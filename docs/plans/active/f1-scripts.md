@@ -1,7 +1,7 @@
 # F1 Scripts
 
 - Started: 2026-12-06
-- State: slice A done 2026-12-07 (SA01-SA08, SA04b / SA05b / SA05c, final review fixes RV01 / RV02; decisions 0022, 0023); next: slice B
+- State: slice A done 2026-12-07 (pushed); slice B tasks done 2026-12-08 (SB00-SB07, SB03b, SB05b); next: slice B final review, then scene v6 (actor into components) before slice C
 - Related: decisions/0022 (the design), plans/active/stage5-roadmap.md (F1, F2, F5, X1, X2), decisions 0011 #12 (time), 0014 (layers, ops), 0015 (components, extensions, P404 Play / Stop), 0021 (AI API)
 
 ## Goal
@@ -51,7 +51,7 @@ Slice B: user scripts
 | SB05 | Safety: main-side watchdog (reload without scripts), crash-loop breaker, Panic Safe stops scripts, trust prompt (lists the output preload powers), output reload restarts scripts fresh | done (6c9a510) | the trust prompt comes before the first load of a project's scripts, the Edit schema import included (top-level code runs there; SB02) |
 | SB06 | Diagnostics stage `Script`, Console lines, `scripts.status`; inspector "Open in editor"; script exceptions carry file / line | done (3e927eb) | |
 | SB05b | Panic Safe stops only project scripts; built-in components (Orbit / Follow) keep running so the camera does not jump during a show | done (0b46183) | user 2026-12-08 (SB05 question 1: b) |
-| SB07 | Scripts write nested Post Process Volume fields (patch paths below `components.<id>.data.<key>`) | todo | user 2026-12-07; may move to F2 |
+| SB07 | Scripts write nested Post Process Volume fields (patch paths below `components.<id>.data.<key>`) | done (50bb0ce) | user 2026-12-07; may move to F2 |
 
 Slice C: plugins
 
@@ -109,6 +109,7 @@ Slice D: spawn (decided after A-C are tried)
 - 2026-12-08: SB06 done (2936b26..3e927eb): runner exceptions of project scripts carry file:line:col, API `scripts.status` (trust, gate, generation, components, changed, diagnostic counts), Open in editor from the inspector and Console lines (no line number: `shell.openPath`). Check 19/1: SC04 move gizmo (known) passed alone. Note: 3e927eb also carries the orchestrator's docs of SB05b / the roadmap idea (staged while the implementer committed).
 - 2026-12-08: scene data model (user): actor folded into components (entity = transform + components, as UE6 Scene Graph / Unity) is planned after slice B and before slice C, so slice C builds the iPhone Camera as a component; designed as a decision with a Fable review. Rotation stored in degrees goes into the same scene version (user ok; stage5-roadmap open questions).
 - 2026-12-08: SB05b done (b740449..0b46183): Panic Safe holds only project (non built-in) modules' instances and systems; built-in Orbit / Follow keep running; held instances' override fields are dropped; `scripts.status` read-only in the rr-mcp bridge. Check 19/1: grade A7 + SC04 (known) passed alone.
+- 2026-12-08: SB07 done (b24edf5..50bb0ce, paused and resumed): override fields go below `data.<key>` at any depth for actor and component data alike; a partial object write owns the leaves it gives (other keys keep their values); post volume rows driven / read-only, `scene.apply` refusal and Keep after Stop on nested paths; the post sync reads effective nested values. Check 19/1: grade A7 (known) passed alone. Slice B tasks all done; next: `--full`, final review.
 
 ## Open questions
 
