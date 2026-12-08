@@ -259,3 +259,60 @@ describe('rotation fields (V606, decision 0024 B): the stored degrees as they ar
     expect(rotationWithAxis([0, 179, 0], 1, 181)).toEqual([0, 181, 0]);
   });
 });
+
+describe('kind switch and Remove in Play (V6R01)', () => {
+  const lit = (): Entity => {
+    const orbit = appSceneRegistry.components.get('orbit')!.defaultData();
+    return { ...lamp, components: [...lamp.components, { id: 'ob', type: 'orbit', data: orbit }] };
+  };
+  function renderAll(scriptFields: readonly string[]) {
+    const e = lit();
+    const store = createEditorScene('main', { version: 7, entities: [e] } as never);
+    const ctx: EntityRowCtx = {
+      entity: e,
+      store,
+      readOnly: false,
+      ...(scriptFields.length > 0 ? { scriptFields } : {}),
+    };
+    const sections = entitySectionSpecs(e, getComponentSections(), appSceneRegistry, undefined, {
+      scriptFields,
+    });
+    act(() =>
+      root.render(
+        <>
+          {sections.flatMap((s) =>
+            s.rows.map((r) => (
+              <EntityRow
+                key={`${s.id}/${r.key}`}
+                section={s}
+                rowKey={r.key}
+                label={r.label}
+                ctx={ctx}
+              />
+            )),
+          )}
+        </>,
+      ),
+    );
+  }
+  const off = (id: string) => {
+    const el = field(id);
+    return el.getAttribute('aria-disabled') === 'true' || el.hasAttribute('disabled');
+  };
+
+  it('a component a script drives can neither switch its kind nor be removed', () => {
+    renderAll([roleFieldOf(lamp, 'intensity'), 'components.ob.data.distance']);
+    expect(off('inspector-actor-sub')).toBe(true);
+    expect(off('inspector-remove-component-light')).toBe(true);
+    expect(off('inspector-remove-component-orbit')).toBe(true);
+  });
+
+  it('a driven Orbit leaves the primary editable; nothing driven: all editable', () => {
+    renderAll(['components.ob.data.distance']);
+    expect(off('inspector-actor-sub')).toBe(false);
+    expect(off('inspector-remove-component-light')).toBe(false);
+    expect(off('inspector-remove-component-orbit')).toBe(true);
+    renderAll([]);
+    expect(off('inspector-remove-component-orbit')).toBe(false);
+  });
+});

@@ -52,6 +52,7 @@
 import { componentEnabled } from './hierarchy';
 import { localMatrix } from './math';
 import { mat4dOf, multiplyPose } from './pose';
+import { KIND_KEY } from './registry';
 import {
   activeModules,
   isBuiltinModuleName,
@@ -194,6 +195,12 @@ export type ScriptRunner = {
   views: Map<string, ViewState>;
   /** SA05c: the active modules' component definitions by type id (this frame's). */
   defs: Map<string, AnyComponentDefinition>;
+  /**
+   * V6R01: the stored type + kind of each component with patch fields, as of the end of the last
+   * frame (`entity id \0 component id`): a kind switch replaces the whole data (other keys), so
+   * the component's fields drop when it changes.
+   */
+  shapes: Map<string, string>;
 };
 
 export type ScriptRunnerStatus = {
@@ -223,6 +230,7 @@ export function createScriptRunner(o: ScriptRunnerOptions = {}): ScriptRunner {
     byId: new Map(),
     views: new Map(),
     defs: new Map(),
+    shapes: new Map(),
   };
   return r;
 }
@@ -269,6 +277,7 @@ function teardownScriptRunner(r: ScriptRunner): void {
   for (const inst of r.instances.values()) destroyInstance(r, inst, ctx);
   r.instances.clear();
   r.views.clear();
+  r.shapes.clear();
   clearOverrides(r.overrides);
 }
 
@@ -560,7 +569,12 @@ export function execScriptRunner(r: ScriptRunner, scene: Scene, f: RunnerFrame):
   pruneOverrides(
     r.overrides,
     (id) => r.byId.has(id),
-    (id, cid) => r.byId.get(id)?.components.some((c) => c.id === cid) ?? false,
+    (id, cid) => {
+      const c = r.byId.get(id)?.components.find((x) => x.id === cid);
+      if (!c) return false;
+      const was = r.shapes.get(`${id}\u0000${cid}`);
+      return was === undefined || was === shapeOf(c);
+    },
   );
   for (const [id, st] of r.views) {
     const e = r.byId.get(id);
@@ -618,6 +632,26 @@ export function execScriptRunner(r: ScriptRunner, scene: Scene, f: RunnerFrame):
   runSystems('lateUpdate', 'before');
   runHook('lateUpdate');
   runSystems('lateUpdate', 'after');
+  recordShapes(r);
+}
+
+/** V6R01: a component's stored type + kind (what its patch fields were written against). */
+function shapeOf(c: ComponentItem): string {
+  const kind = c.data[KIND_KEY];
+  return typeof kind === 'string' ? `${c.type}\u0000${kind}` : c.type;
+}
+
+/** V6R01: the shapes of the components that have patch fields now (end of the frame). */
+function recordShapes(r: ScriptRunner): void {
+  r.shapes.clear();
+  for (const [id, p] of Object.entries(r.overrides.patch)) {
+    if (!p.components) continue;
+    const e = r.byId.get(id);
+    for (const cid of Object.keys(p.components)) {
+      const c = e?.components.find((x) => x.id === cid);
+      if (c) r.shapes.set(`${id}\u0000${cid}`, shapeOf(c));
+    }
+  }
 }
 
 /** Brings the instance set in line with the scene; returns the instances in scene order. */

@@ -892,6 +892,43 @@ describe('script runner: access API (SA05)', () => {
     }).toThrow(/only inside a hook/);
   });
 
+  it('V6R01: a component whose stored kind changes loses its patch fields (another kind, other keys)', () => {
+    const { runner, box, errors } = accessSetup();
+    let writes = 1;
+    box.run = (_self, ctx) => {
+      if (writes-- > 0) ctx.write('l', ['components', 'c-light', 'data', 'intensity'], 9);
+    };
+    const lamp = (kind: string) =>
+      testEntity({
+        id: 'l',
+        name: 'l',
+        parent: null,
+        transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+        role: 'light',
+        sub: kind,
+        data: {
+          color: [1, 1, 1],
+          intensity: 1,
+          ...(kind === 'spot' ? { range: 5, innerAngle: 0.2, outerAngle: 0.4 } : { range: 0 }),
+        },
+        components: [],
+      });
+    const at = (kind: string) =>
+      scene(ent('p', [{ id: 'pc', type: 'probe', data: {} }]), lamp(kind));
+    execScriptRunner(runner, at('point'), frame());
+    expect(errors).toEqual([]);
+    expect(overrideFields(runner.overrides)).toEqual([
+      { id: 'l', fields: ['components.c-light.data.intensity'] },
+    ]);
+    // the same kind: the field stays
+    execScriptRunner(runner, at('point'), frame());
+    expect(overrideFields(runner.overrides)).toHaveLength(1);
+    // switched to spot (the editor replaced the whole data): the field goes
+    execScriptRunner(runner, at('spot'), frame());
+    expect(overrideFields(runner.overrides)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
   it('SB07: nested primary / component data are views too: a write under them goes to the patch', () => {
     const { runner, box, errors } = accessSetup();
     const seen: unknown[] = [];

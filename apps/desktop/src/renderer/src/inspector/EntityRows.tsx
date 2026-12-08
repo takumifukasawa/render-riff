@@ -417,7 +417,8 @@ function TypeRow({ ctx }: { ctx: EntityRowCtx }) {
           className="rr-push-end"
           options={subs.map((s) => ({ value: s.id, label: s.label }))}
           value={roleSub(e) ?? ''}
-          disabled={ctx.readOnly}
+          // V6R01: a switch replaces the whole data, so a field a script drives in it locks it
+          disabled={fieldReadOnly(ctx, rolePath(ctx))}
           onChange={(v) => void setActorSubType(ctx.store, e.id, v)}
         />
       )}
@@ -1260,7 +1261,8 @@ function RemoveComponentRow({ ctx, type }: { ctx: EntityRowCtx; type: string }) 
     <Button
       variant="danger"
       data-testid={`inspector-remove-component-${type}`}
-      disabled={ctx.readOnly || id === undefined}
+      // V6R01: a component a script drives (any field of it) is not removed in Play
+      disabled={id === undefined || fieldReadOnly(ctx, ['components', id])}
       onClick={() => void (id !== undefined && removeComponent(ctx.store, ctx.entity.id, id))}
     >
       Remove
