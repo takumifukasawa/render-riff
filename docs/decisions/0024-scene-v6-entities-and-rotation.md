@@ -165,6 +165,6 @@ Status: draft (2026-12-08). Fable reviewed it (2026-12-08); the user's answers t
 
 ## Open (for the user)
 1. ~~Rotation order~~ decided 2026-12-08: YXZ (roll, then pitch, then yaw; the user's expected order). Today's XYZ applies roll, yaw, pitch.
-2. Signs: keep this scene's right-handed signs (proposed; the numbers differ from Unity / UE).
+2. ~~Signs~~ decided 2026-12-08: right-handed, as today (+y turns left); applied Z, then X, then Y.
 3. `enabled`: today a component's `data.enabled` cannot be written by scripts, while an actor's `data.enabled` (Grid, SDF, Particles, Virtual Camera, Post Process) can. Mesh / Light / Camera have no `enabled`.
 4. Adding or removing the primary from the inspector (Empty <-> Light), or only through the Add menu and the API.
