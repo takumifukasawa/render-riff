@@ -30,3 +30,4 @@ their e2e runs queue instead of contending).
 ## Progress
 - 2026-12-09 CS01 c0a4622: e2e machine-wide lock (scripts/e2e-lock.sh); check 20/0, e2e 277.
 - 2026-12-09 CS02 f74f1f7..ad04d35: e2e related selection (scripts/e2e-select.mjs, areas.json 27 areas, smoke 5 specs), decision 0025; check 24/0 (full, checks.sh changed), docs-only e2e 30 s vs 725 s full.
+- 2026-12-09 CS04 f28680c..a94bcbe: typecheck via related (scripts/typecheck-if-ts.sh), skipped with no type-relevant file; sketches/ in e2e on; check 24/0.
