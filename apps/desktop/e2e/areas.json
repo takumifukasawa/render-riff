@@ -7,7 +7,13 @@
     "areas: a changed file matching an area's paths selects that area's specs. A new spec must appear in an area or in smoke",
     "(scripts/e2e-select.test.mjs fails otherwise). harness check --full and run-check.sh without arguments run every spec."
   ],
-  "smoke": ["scene-render.spec.ts", "hierarchy.spec.ts", "scene-doc.spec.ts"],
+  "smoke": [
+    "stage1.spec.ts",
+    "stage1-ux.spec.ts",
+    "scene-render.spec.ts",
+    "hierarchy.spec.ts",
+    "scene-doc.spec.ts"
+  ],
   "all": [
     "apps/desktop/e2e/fixtures.ts",
     "apps/desktop/e2e/run-check.sh",
