@@ -1,0 +1,29 @@
+# Faster task checks (check-speed)
+
+Started 2026-12-09. User asked (2026-12-09) to do every speed-up listed after scene v6 took ~6 h,
+~40 % of it waiting on checks.
+
+## Goal
+Cut the per-task check time and the reruns, without weakening what `--full` checks before review / push.
+
+## Facts (2026-12-09)
+- A task's `--since` check: e2e ~760 s; every other check together < 2 min.
+- Playwright: 92 spec files, workers 1, the app is shared per worker (fixtures.ts).
+- Flaky e2e on the watch list (tech-debt "e2e budgets that fail only while another GPU app renders"):
+  window-split A11, grade A7, hud "toggle a lane", restart, stage3-panel, stage3 T421.
+- Two e2e runs at once (two worktrees) break the vsync-budget specs (GPU contention).
+
+## Tasks
+| id | title | model | depends |
+|---|---|---|---|
+| CS01 | e2e machine-wide lock: one e2e at a time across worktrees (queue, stale lock) | sonnet | - |
+| CS02 | e2e related selection for `--since` (changed specs + area map + smoke set; unmapped app source -> full); `--full` unchanged; decision 0025 | opus | CS01 |
+| CS03 | flaky e2e triage: reproduce with repeat runs, fix root causes (no budget loosening without a decision) | opus | CS02 |
+
+Parallel worktrees: used from F1 slice C on, for tasks whose files_scope do not overlap (CS01 makes
+their e2e runs queue instead of contending).
+
+## Decision log
+- 2026-12-09 user: "やれるだけやりたい" / "GO" — per-task e2e may run a subset; `--full` before review and push stays the full run.
+
+## Progress
