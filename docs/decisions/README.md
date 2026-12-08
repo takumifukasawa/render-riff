@@ -28,6 +28,7 @@
 | [0023](0023-script-driven-values-in-play.md) | Script-driven values during Play: no ghost, read-only (changes 0022 C) | adopted | 2026-12-07 |
 | [0024](0024-scene-v6-entities-and-rotation.md) | Scene v6 / v7: entity = transform + components (primary component), rotation stored as YXZ degrees (changes 0014, 0015, 0022 C) | adopted | 2026-12-08 |
 | [0025](0025-e2e-related-selection.md) | e2e related selection for `harness check --since` (changed specs + area map + smoke; unmapped app code / e2e infra -> all); `--full` unchanged | adopted | 2026-12-09 |
+| [0026](0026-frame-budget-asserts-attributed.md) | frame-budget e2e asserts (A11, A7, restart) count only over-2-vsync intervals inside the measured action's time (proposal, CS03) | proposed | 2026-12-09 |
 
 ## テンプレート
 
