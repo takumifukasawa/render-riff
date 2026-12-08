@@ -1,6 +1,6 @@
-# 0026: frame-budget e2e asserts count only intervals the measured action can cause (proposal)
+# 0026: frame-budget e2e asserts count only intervals the measured action can cause
 
-Status: proposed (2026-12-09, CS03). Not adopted: the thresholds and asserts are unchanged until a human decides.
+Status: accepted 2026-12-09 (user ok: option A, plus a separate task that investigates idle drops of the output, because the goal is an output that does not drop frames at all). Implemented by CS05; idle-drop investigation CS06.
 
 ## Context
 - window-split A11 and grade A7 fail now and then with ONE host tick interval spanning 3+ vsyncs (25-41 ms at 8.3 ms) in a 10 s / 20 x 300 ms window; restart (2 tests) uses the same assert. Each spec asserts `over 2 vsync == []` over its whole window (scripts/vsync.mjs, F407).

@@ -20,6 +20,8 @@ Cut the per-task check time and the reruns, without weakening what `--full` chec
 | CS02 | e2e related selection for `--since` (changed specs + area map + smoke set; unmapped app source -> full); `--full` unchanged; decision 0025 | opus | CS01 |
 | CS03 | flaky e2e triage: reproduce with repeat runs, fix root causes (no budget loosening without a decision) | opus | CS02 |
 | CS04 | pre-commit: skip typecheck when no TS staged (docs-only commit spends ~30 s in typecheck) | sonnet | - |
+| CS05 | frame-budget asserts attributed to the action (decision 0026 A) | opus | CS03 |
+| CS06 | idle output frame drops: measure, attribute (app vs OS), fix or record | opus | CS05 |
 
 Parallel worktrees: used from F1 slice C on, for tasks whose files_scope do not overlap (CS01 makes
 their e2e runs queue instead of contending).
@@ -32,3 +34,4 @@ their e2e runs queue instead of contending).
 - 2026-12-09 CS02 f74f1f7..ad04d35: e2e related selection (scripts/e2e-select.mjs, areas.json 27 areas, smoke 5 specs), decision 0025; check 24/0 (full, checks.sh changed), docs-only e2e 30 s vs 725 s full.
 - 2026-12-09 CS04 f28680c..a94bcbe: typecheck via related (scripts/typecheck-if-ts.sh), skipped with no type-relevant file; sketches/ in e2e on; check 24/0.
 - 2026-12-09 CS03 e8a8023..511687c: stage3-panel fixed (layout load waits for queued saves; 3/10 -> 30/30), hud stale tick fix (not reproduced), A11/A7 log slow-interval positions; restart / T421 not reproduced; decision 0026 proposed (attribute frame-budget asserts). Check 19/1 (grade A7 known, 2/16 alone).
+- 2026-12-09 user ok on 0026 option A, plus an investigation of idle output drops (goal: the output never drops). Added CS05 (implement A), CS06 (idle drop investigation).
