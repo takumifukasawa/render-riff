@@ -6,7 +6,7 @@
 
 ## いま何をしているか（1〜3 行）
 
-段階5 のロードマップ（[plans/active/stage5-roadmap.md](plans/active/stage5-roadmap.md)）。F7（AI から操作する外部 API + MCP ブリッジ、決定 0021）は完了・push 済み。2026-12-06 に F1 スクリプトを設計した（grilling round 1〜10、決定 [0022](decisions/0022-scripts-components-modules.md)、計画 [plans/active/f1-scripts.md](plans/active/f1-scripts.md)）。F1 の slice A（土台）は 2026-12-07 に完了・push 済み。slice B（ユーザーの script）は SB00〜SB06・SB03b・SB05b が完了、**SB07（入れ子の値を script から書く）は途中で一時停止中**（2026-12-08、ユーザーの移動のため）。
+段階5 のロードマップ（[plans/active/stage5-roadmap.md](plans/active/stage5-roadmap.md)）。F7（AI から操作する外部 API + MCP ブリッジ、決定 0021）は完了・push 済み。2026-12-06 に F1 スクリプトを設計した（grilling round 1〜10、決定 [0022](decisions/0022-scripts-components-modules.md)、計画 [plans/active/f1-scripts.md](plans/active/f1-scripts.md)）。F1 の slice A（土台）は 2026-12-07 に完了・push 済み。slice B（ユーザーの script）も 2026-12-08 に完了（SB00〜SB07、SB03b、SB05b、最終レビュー修正 RB01 / RB02）。次は scene v6（actor を component に統合、回転を度で保存）。
 
 ## 状態
 
@@ -15,7 +15,7 @@
 | 段階1〜3 | 完了・push 済み（main） | plans/completed/ |
 | 段階4 | 4a / 4b / 4c、試用後の作業、最終レビュー修正（RV / PF）、UI kit（0017、UI03-UI12）、応答性（RF01-RF04）、SV01 spike が `stage4` に merge 済み。残りは T408 と backlog（T419 / T420）。SV02 も完了 | 計画の Tasks 表と決定ログ、decisions/0011-0018 |
 | F7 | 完了・試用済み・push 済み（2026-12-06） | plans/completed/f7-ai-control.md |
-| F1 | slice A 完了・push 済み（052040b）。slice B: SB00（自分の props を書ける + `self.state`、0022 C）、SB01（spike、go）、SB02（loader、`rr-script:`）、SB03 / SB03b（editor の project component、range の slider、合わない値は既定値へ）、SB04（`.render-riff/types/`）、SB05 / SB05b（trust prompt、watchdog、breaker、Panic Safe は project scripts だけ止める）、SB06（診断、`scripts.status`、Open in editor）が完了。SB07 は途中: commit b24edf5 / 36b2ac2 まで、書きかけの e2e は `git stash` の `SB07 WIP: e2e scripts.spec.ts` | plans/active/f1-scripts.md、`.harness/state/progress.json` |
+| F1 | slice A 完了・push 済み（052040b）。slice B 完了（SB00〜SB07、SB03b、SB05b、RB01 / RB02）: 自分の props を書ける + `self.state`、`rr-script:` の loader、editor の project component（slider、合わない値は既定値へ）、`.render-riff/types/`、trust prompt / watchdog / breaker / Panic Safe は project scripts だけ、診断と `scripts.status`、入れ子の override。最終レビュー: `--full` 24/0（a9e7ae0）、4 観点 → RB01 / RB02。残る制限: packaged で output window からの `rr-script:` import は未検証（tech-debt 2026-12-08） | plans/active/f1-scripts.md |
 | push | 052040b（slice A）まで push 済み。slice B の commit（3ccc6d5 以降）は未 push。slice B の最終レビューの後、`--full` を通してユーザーの指示で push | `git log --oneline origin/stage4..HEAD` |
 | SV02 | SV02a-i・SV02f・最終レビュー修正（SV02R / SV02R2）まで merge 済み（42f173b）。エンジンが Scene view のパーツを描く形だけになった（フラグと 2D の描画は削除）。ユーザー目視済み | plans/completed/sv02-engine-drawn-gizmo.md |
 | harness | 2.3.1。pre-commit の入口をコミット済み。実装後の検査は `harness check --since auto` | `bash .harness/bin/harness status` / `doctor` |
@@ -23,9 +23,8 @@
 
 ## NEXT（依存順）
 
-1. **SB07 の再開**（task-orchestrate、統括は実装しない）: `git stash list` の `SB07 WIP: e2e scripts.spec.ts` を見て、新しい実装役に「commit b24edf5 / 36b2ac2 の続き（PostProcessRows の driven 表示が途中、e2e は stash にある）」として渡す。`start_commit` は a317931。終わったら slice B の `--full` → 最終レビュー（4 観点）→ 修正 → push（ユーザーの指示で）。
-   - 注意: 3e927eb（SB06 の commit）には統括の docs（SB05b の行、roadmap の VJ の案）が混ざっている（commit の競合）。push 前に直すかはユーザーと相談。
-   - 実装役が動いている間は統括が commit しない（混ざる）。
+1. **slice B の push**（ユーザーの指示で）。push の直前に `--full` を通す。push 前に packaged の app で script を 1 つ手で読ませると、未検証の経路（tech-debt 2026-12-08）が埋まる（任意）。
+   - 3e927eb（SB06 の commit）には統括の docs（SB05b の行、roadmap の VJ の案）が混ざっている。内容は正しい。
 2. slice B の後、slice C の前: **scene v6**（actor を component に統合、回転をファイルに度で保存。ユーザー合意 2026-12-08。decision を Fable のレビュー込みで起こす。stage5-roadmap.md の open questions）。
 3. 残り: T408（LiMixer とのルック比較、人間）、frame-debugger.spec の Q96 判定（相対ルール案）、project.ts resolveOnce の同期 stat、プロジェクターでの配置の確認、Windows のメニューバーの目視。
 4. 後で決める: 見た目の調整（ユーザー 2026-12-05: 後でやる。Storybook は入れず、0017 の design reference page + `vj-tokens.css` で値を詰める）、拡張の付け外し（F5 と一緒に設計）。native wgpu は別セッションで扱う。
