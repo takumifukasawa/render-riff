@@ -103,6 +103,7 @@ Status: accepted (2026-12-08; Fable-reviewed, the user answered the Open items a
   - without `near`, it returns the principal triple;
   - at the singularity (|pitch| = 90) it sets z = 0 and folds the roll into y;
   - with `near`, it returns, among the equivalent triples (x + 360k, ... and the other branch (180 - x, y + 180, z + 180) + 360k), the one nearest `near`.
+  - at the singularity with `near`, it keeps `near`'s z and folds the rest into y (the nearest member of the whole equivalent family; V605), so a gizmo drag through pitch 90 does not jump in z.
 
 **Writers**
 - The rotate gizmo, Pilot and Align to View compose as quaternions, then write `quatToEulerDeg(q, near = the value they wrote last)`. A drag through 180 continues to 181 instead of jumping to -179, and can go past ±180.
