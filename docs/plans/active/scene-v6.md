@@ -1,0 +1,23 @@
+# Scene v6 / v7 (decision 0024)
+
+Goal: an entity is a transform + components (v6, the actor folded into a primary component), and `transform.r` is stored as YXZ Euler degrees (v7). Before F1 slice C.
+
+Acceptance (per task in `.harness/state/stages.json`; the whole):
+- v1..v5 files open and migrate to v7; saved files are v7; the round-trip fixtures agree.
+- No `actor` left in the scene model, the F7 API, scripts or the override patch; `actor` paths are refused with a message naming the new form.
+- The inspector shows and edits stored degrees; a gizmo drag through 180 continues past it.
+- `--full` green.
+
+## Tasks
+
+| id | title | status | commit |
+|---|---|---|---|
+| V601 | scene: accessors (`roleOf`, `primaryDataPath`, `findByPrimary`, rotation read / write); the package's own code onto them (still v5) | todo | |
+| V602 | desktop src onto the accessors, no behaviour change (still v5) | todo | |
+| V603 | test / e2e scene literals and paths onto builders / helpers (still v5) | todo | |
+| V604 | storage v6: actor -> primary component, registry merge, Missing rule, `kind`, `enabled` on every component, migration v5 -> v6 (frozen defaults for v1..v4), schema / file / script types / API docs | todo | |
+| V605 | rotation v7, scene side: YXZ degree functions, `localMatrix`, validation / override, migration v6 -> v7, Orbit / Follow, defaults | todo | |
+| V606 | rotation v7, desktop side: inspector (hint removed), gizmo / Pilot / Align to View nearest-triple writes, e2e | todo | |
+
+## Progress log
+- 2026-12-08: decision 0024 accepted (Fable review; user: YXZ = Z, X, Y applied, right-handed signs, `enabled` on every component, primary add / remove in the inspector).

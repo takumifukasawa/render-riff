@@ -1,6 +1,6 @@
 # 0024: Scene v6 / v7: an entity is a transform + components; rotation stored in degrees
 
-Status: draft (2026-12-08). Fable reviewed it (2026-12-08); the user's answers to Open are pending.
+Status: accepted (2026-12-08; Fable-reviewed, the user answered the Open items and accepted the rest).
 
 ## Context
 - Scene version 5 (decision 0015, 0022 A): an entity is `{id, name, parent, transform, actor: {type, sub?, data}, components: [{id, type, data}]}`. The actor holds the entity's role (Mesh, Light, Camera, ...) and that role's data; components hold generic behaviours (Orbit, Follow, script components).
@@ -168,4 +168,4 @@ Status: draft (2026-12-08). Fable reviewed it (2026-12-08); the user's answers t
 1. ~~Rotation order~~ decided 2026-12-08: YXZ (roll, then pitch, then yaw; the user's expected order). Today's XYZ applies roll, yaw, pitch.
 2. ~~Signs~~ decided 2026-12-08: right-handed, as today (+y turns left); applied Z, then X, then Y.
 3. ~~`enabled`~~ decided 2026-12-08: every component has `data.enabled` (absent = on), like Unity's component checkbox; Mesh off = not drawn, Light off = no light; the Camera shows no Enabled row (off would render nothing). Scripts may write `enabled` of any non-script component (override patch, Play only, 0023). A script component's own `enabled` stays not writable by scripts in v6 (see Later).
-4. Adding or removing the primary from the inspector (Empty <-> Light), or only through the Add menu and the API.
+4. ~~Primary in the inspector~~ decided 2026-12-08: Add Component lists the primary types while the entity has none (Empty -> Light), and the primary can be removed (Light -> Empty), as in Unity; refused on an entity with a Missing component (A).
