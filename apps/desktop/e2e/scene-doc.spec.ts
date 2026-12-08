@@ -14,6 +14,13 @@ import { defaultScene } from '../../../packages/scene/src/defaults';
 import { expect, lastGoodFileOf, launchApp, test } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
+import {
+  rolePathOf,
+  roleSpec,
+  rot,
+  testEntity,
+  withRole,
+} from '../../../packages/scene/src/test-builders';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -23,14 +30,17 @@ const state = (p: Page) =>
   ) as Promise<SceneStateView | null>;
 const apply = (p: Page, ops: SceneOp[], layer?: 'scene' | 'runtime') =>
   p.evaluate(([o, l]) => window.__renderRiffTest!.scene!.apply!(o, l), [ops, layer] as const);
-const cube = (id: string, parent: string | null = null): Entity => ({
-  id,
-  name: id,
-  parent,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0.5, 0] } },
-  components: [],
-});
+const cube = (id: string, parent: string | null = null): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent,
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: 'mesh',
+    sub: 'cube',
+    data: { color: [1, 0.5, 0] },
+    components: [],
+  });
 
 /** The output mirror shows exactly the editor's document (both layers). */
 async function expectInSync(editor: Page, output: Page): Promise<void> {
@@ -81,7 +91,7 @@ test('editor edits reach the output; the scene survives a restart; a bad file fa
       });
       await apply(
         editor,
-        [{ op: 'add', entities: [{ ...cube('spark'), actor: { type: 'empty', data: {} } }] }],
+        [{ op: 'add', entities: [withRole(cube('spark'), roleSpec('empty', undefined, {}))] }],
         'runtime',
       );
       await expectInSync(editor, output);
@@ -96,7 +106,7 @@ test('editor edits reach the output; the scene survives a restart; a bad file fa
       );
       await editor.evaluate(() => window.__renderRiffTest!.scene!.redo!());
       await apply(editor, [
-        { op: 'set', id: 'a', path: ['actor', 'data', 'color'], value: [0, 1, 0] },
+        { op: 'set', id: 'a', path: rolePathOf('mesh', 'color'), value: [0, 1, 0] },
       ]);
       await expectInSync(editor, output);
       expected = (await state(editor))!.scene;

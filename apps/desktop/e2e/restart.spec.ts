@@ -16,6 +16,7 @@ import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { BASE_GLSL, FLOATS, expect, test, type Hook } from './fixtures';
 import { play, stopPlay, toLayout } from './ui';
 import { classifyVsyncs } from '../../../scripts/vsync.mjs';
+import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 test.describe.configure({ mode: 'serial' });
 // Own app: the spec reads particle state and the host clock (F406).
@@ -56,14 +57,15 @@ async function palette(h: Hook, text: string): Promise<void> {
   await expect(h.editor.getByTestId('palette')).toBeHidden();
 }
 
-const spark: Entity = {
+const spark: Entity = testEntity({
   id: 'c403-spark',
   name: 'Spark',
   parent: null,
-  transform: { t: [0, 1, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'empty', data: {} },
+  transform: { t: [0, 1, 0], r: rot(), s: [1, 1, 1] },
+  role: 'empty',
+  data: {},
   components: [],
-};
+});
 
 test('Restart: time ~0, particles at spawn, bloom authored, runtime layer empty, a scene edit stays', async ({
   hook,

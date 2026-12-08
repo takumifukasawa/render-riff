@@ -21,6 +21,7 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import { expect, lastGoodFileOf, launchApp, test, type Launched } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
 import { activateTab, toLayout } from './ui';
+import { roleDataOf, roleTypeOf, rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -29,7 +30,7 @@ const state = (editor: Page) => editor.evaluate(() => window.__renderRiffTest!.s
 const undo = (editor: Page) => editor.evaluate(() => window.__renderRiffTest!.scene!.undo!());
 const mapOfScene = (text: string) =>
   (JSON.parse(text) as { scene: Scene }).scene.entities.map(
-    (e) => (e.actor.data as { map?: string }).map,
+    (e) => (roleDataOf(e) as { map?: string }).map,
   );
 
 test('Rename rewrites references: an SDF map in the open and a second saved scene (not undoable, the applied code moves), a lane file with its Code tab open', async () => {
@@ -39,14 +40,15 @@ test('Rename rewrites references: an SDF map in the open and a second saved scen
   mkdirSync(join(root, 'sdf'), { recursive: true });
   mkdirSync(join(root, 'scenes'), { recursive: true });
   writeFileSync(join(root, 'sdf', 'pb06-map.glsl'), MAP);
-  const blob: Entity = {
+  const blob: Entity = testEntity({
     id: 'pb06-blob',
     name: 'PB06 Blob',
     parent: null,
-    transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-    actor: { type: 'sdf', data: { map: 'pb06-map.glsl', size: [1, 1, 1], color: [1, 1, 1] } },
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: 'sdf',
+    data: { map: 'pb06-map.glsl', size: [1, 1, 1], color: [1, 1, 1] },
     components: [],
-  };
+  });
   const second: Scene = { ...defaultScene(), entities: [blob] };
   writeFileSync(join(root, 'scenes', 'pb06-second.scene.json'), serializeSceneFile(second));
   const userData = join(tmp, 'userData');
@@ -78,7 +80,7 @@ test('Rename rewrites references: an SDF map in the open and a second saved scen
       .poll(
         async () =>
           (await state(editor)).scene.entities.filter(
-            (e) => e.actor.type === 'sdf' && e.actor.data['map'] === 'pb06-map.glsl',
+            (e) => roleTypeOf(e) === 'sdf' && roleDataOf(e)['map'] === 'pb06-map.glsl',
           ).length,
       )
       .toBe(1);
@@ -135,8 +137,8 @@ test('Rename rewrites references: an SDF map in the open and a second saved scen
       mapOfScene(readFileSync(join(root, 'scenes', 'pb06-second.scene.json'), 'utf8')),
     ).toEqual(['pb06-renamed.glsl']);
     // the open scene: in memory but NOT an undo step (PB07, Q131), then written by the autosave
-    const open = (await state(editor)).scene.entities.find((e) => e.actor.type === 'sdf')!;
-    expect(open.actor.data['map']).toBe('pb06-renamed.glsl');
+    const open = (await state(editor)).scene.entities.find((e) => roleTypeOf(e) === 'sdf')!;
+    expect(roleDataOf(open)['map']).toBe('pb06-renamed.glsl');
     expect((await state(editor)).undoDepth).toBe(depth0);
     await expect
       .poll(() => mapOfScene(readFileSync(join(root, 'scenes', 'main.scene.json'), 'utf8')), {
@@ -185,7 +187,7 @@ test('Rename rewrites references: an SDF map in the open and a second saved scen
     await undo(editor);
     const afterUndo = (await state(editor)).scene.entities.find((e) => e.id === open.id)!;
     expect(afterUndo.transform.t[0]).toBe(0);
-    expect(afterUndo.actor.data['map']).toBe('pb06-renamed.glsl');
+    expect(roleDataOf(afterUndo)['map']).toBe('pb06-renamed.glsl');
     expect((await state(editor)).undoDepth).toBe(depth0);
     await expect
       .poll(async () => (await page.evaluate(() => window.__renderRiffStage3!.sdf())).maps)

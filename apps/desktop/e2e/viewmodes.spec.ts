@@ -19,6 +19,7 @@ import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, chooseOption, expectSelected, toLayout } from './ui';
+import { rolePathOf, rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
 type Rgb = [number, number, number];
@@ -68,25 +69,25 @@ test('V402: View Mode + Show Flags change the scene view only', async () => {
       .toBe(true);
 
     // a cube at the origin, an SDF proxy box beside it
-    const cube: Entity = {
+    const cube: Entity = testEntity({
       id: 'vm-cube',
       name: 'vm cube',
       parent: null,
-      transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [0.8, 0.8, 0.8] },
-      actor: { type: 'mesh', sub: 'cube', data: { color: CUBE_COLOR } },
+      transform: { t: [0, 0, 0], r: rot(), s: [0.8, 0.8, 0.8] },
+      role: 'mesh',
+      sub: 'cube',
+      data: { color: CUBE_COLOR },
       components: [],
-    };
-    const sdf: Entity = {
+    });
+    const sdf: Entity = testEntity({
       id: 'vm-sdf',
       name: 'vm sdf',
       parent: null,
-      transform: { t: [0, 1.6, 0], r: [0, 0, 0, 1], s: [0.8, 0.8, 0.8] },
-      actor: {
-        type: 'sdf',
-        data: { map: 'sphere.glsl', size: [0.5, 0.5, 0.5], color: [0.9, 0.5, 0.2] },
-      },
+      transform: { t: [0, 1.6, 0], r: rot(), s: [0.8, 0.8, 0.8] },
+      role: 'sdf',
+      data: { map: 'sphere.glsl', size: [0.5, 0.5, 0.5], color: [0.9, 0.5, 0.2] },
       components: [],
-    };
+    });
     await apply(editor, [{ op: 'add', entities: [cube, sdf] }]);
     await expect
       .poll(async () => (await page.evaluate(() => window.__renderRiffStage3!.meshes())).count)
@@ -109,7 +110,7 @@ test('V402: View Mode + Show Flags change the scene view only', async () => {
     await page.evaluate((s) => window.__renderRiffStage3!.setViewCamera('game', s), look);
     // C402: the game view on the Main Camera's own view (Live empty; its Orbit takes the params)
     await apply(editor, [
-      { op: 'set', id: 'main-camera', path: ['actor', 'data', 'live'], value: null },
+      { op: 'set', id: 'main-camera', path: rolePathOf('camera', 'live'), value: null },
     ]);
     await expect
       .poll(async () => (await page.evaluate(() => window.__renderRiffStage3!.cameras())).live, {

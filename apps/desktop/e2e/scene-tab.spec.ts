@@ -18,6 +18,7 @@ import type {} from '../src/renderer/src/scene-view/scene-tab-boot'; // __render
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test, type Hook } from './fixtures';
 import { activateTab, toLayout, waitDockForWidth } from './ui';
+import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
 
@@ -124,14 +125,16 @@ test('SC08: the scene view tab streams the scene, follows resize, stops when hid
       !!s && s.rgb[0] > 90 && s.rgb[0] > 2.5 * s.rgb[1] && s.rgb[0] > 2.5 * s.rgb[2];
     const before = await sample();
     expect(red(before)).toBe(false);
-    const cube: Entity = {
+    const cube: Entity = testEntity({
       id: 'tab-cube',
       name: 'Tab cube',
       parent: null,
-      transform: { t: at, r: [0, 0, 0, 1], s: [0.8, 0.8, 0.8] },
-      actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0, 0] } },
+      transform: { t: at, r: rot(), s: [0.8, 0.8, 0.8] },
+      role: 'mesh',
+      sub: 'cube',
+      data: { color: [1, 0, 0] },
       components: [],
-    };
+    });
     await apply(editor, [{ op: 'add', entities: [cube] }]);
     await expect.poll(async () => red(await sample()), { timeout: 15_000 }).toBe(true);
     const lit = (await sample())!;

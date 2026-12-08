@@ -30,6 +30,7 @@ import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
 import { activateTab, addIphone, play, toLayout } from './ui';
+import { roleDataOf, rolePathOf, roleTypeOf } from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
 type Pt = { x: number; y: number };
@@ -49,7 +50,7 @@ const gameEye = async (p: Page): Promise<Vec3> => {
 };
 const mainCamera = async (editor: Page) =>
   (await sceneState(editor))!.scene.entities.find((e) => e.id === 'main-camera')!;
-const live = async (editor: Page) => (await mainCamera(editor)).actor.data['live'];
+const live = async (editor: Page) => roleDataOf(await mainCamera(editor))['live'];
 const gizmo = (p: Page) => p.evaluate(() => window.__renderRiffSceneTab!.gizmo());
 const dist = (a: readonly number[], b: readonly number[]) =>
   Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
@@ -119,7 +120,7 @@ test('C402: capture off after a clip falls back to the Main Camera own view; cam
     await addIphone(editor, page);
     expect(await live(editor)).toBeNull();
     await apply(editor, [
-      { op: 'set', id: 'main-camera', path: ['actor', 'data', 'live'], value: 'iphone-camera' },
+      { op: 'set', id: 'main-camera', path: rolePathOf('camera', 'live'), value: 'iphone-camera' },
     ]);
     // no capture yet: the Main Camera's own view (its Orbit around the origin), no real image
     await expect.poll(async () => (await cameras(page)).blend, { timeout: 15_000 }).toBe(1);
@@ -143,7 +144,12 @@ test('C402: capture off after a clip falls back to the Main Camera own view; cam
     // staleness and some slack) the game camera is its own view, the real image is gone
     await page.evaluate(() => window.api!.capture.stopPlayback());
     await apply(editor, [
-      { op: 'set', id: 'capture-source', path: ['actor', 'data', 'enabled'], value: false },
+      {
+        op: 'set',
+        id: 'capture-source',
+        path: rolePathOf('iphoneSource', 'enabled'),
+        value: false,
+      },
     ]);
     const t0 = Date.now();
     await expect
@@ -201,7 +207,7 @@ test('C402 / C403: the Main Camera is the camera: Game view drag, gizmo on the g
       .poll(() => editor.getByTestId('scene-view').getAttribute('data-status'), { timeout: 30_000 })
       .toBe('live');
     const main0 = await mainCamera(editor);
-    expect(main0.actor.data['live']).toBeNull();
+    expect(roleDataOf(main0)['live']).toBeNull();
     expect(main0.components.map((c) => c.type)).toEqual(['orbit']);
     // P404: the behaviours (the Orbit) run in Play; Standalone keeps the Scene view tab in front
     await play(app.hook);
@@ -270,7 +276,7 @@ test('C402 / C403: the Main Camera is the camera: Game view drag, gizmo on the g
     // --- Live = the iPhone Camera, a clip plays: the Main Camera blends to the phone ------------
     await addIphone(editor, page);
     await apply(editor, [
-      { op: 'set', id: 'main-camera', path: ['actor', 'data', 'live'], value: 'iphone-camera' },
+      { op: 'set', id: 'main-camera', path: rolePathOf('camera', 'live'), value: 'iphone-camera' },
     ]);
     await page.evaluate(() => window.api!.capture.play({ file: 'demo.rrclip', loop: true }));
     await expect
@@ -354,7 +360,7 @@ test('cameras persist: an added Virtual Camera, the Live and a moved Main Camera
       await expect
         .poll(async () =>
           (await sceneState(editor))!.scene.entities.some(
-            (e) => e.actor.type === 'virtualCamera' && e.name === 'Virtual Camera',
+            (e) => roleTypeOf(e) === 'virtualCamera' && e.name === 'Virtual Camera',
           ),
         )
         .toBe(true);
@@ -362,7 +368,7 @@ test('cameras persist: an added Virtual Camera, the Live and a moved Main Camera
         (e) => e.name === 'Virtual Camera',
       )!;
       await apply(editor, [
-        { op: 'set', id: 'main-camera', path: ['actor', 'data', 'live'], value: vc.id },
+        { op: 'set', id: 'main-camera', path: rolePathOf('camera', 'live'), value: vc.id },
       ]);
       // the output renders from it (no capture: it is usable)
       await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);

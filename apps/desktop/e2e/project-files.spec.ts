@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { defaultScene, serializeSceneFile, type Entity, type Scene } from '@render-riff/scene';
 import { expect, test, type Hook } from './fixtures';
+import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -65,14 +66,15 @@ test('Project panel context menu: New Folder / New Shader / Rename / Delete / Co
   const sdfFile = join(root, 'sdf', 'pf01-only-b.glsl');
   const sdfRenamed = join(root, 'sdf', 'pf01-renamed.glsl');
   const otherScene = join(root, 'scenes', 'pf01-b.scene.json');
-  const blob: Entity = {
+  const blob: Entity = testEntity({
     id: 'pf01-blob',
     name: 'PF01 Blob',
     parent: null,
-    transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-    actor: { type: 'sdf', data: { map: 'pf01-only-b.glsl', size: [1, 1, 1], color: [1, 1, 1] } },
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: 'sdf',
+    data: { map: 'pf01-only-b.glsl', size: [1, 1, 1], color: [1, 1, 1] },
     components: [],
-  };
+  });
   const otherSceneDoc: Scene = { ...defaultScene(), entities: [blob] };
   let sdfDirMade = false;
   try {

@@ -19,6 +19,7 @@ import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
 import { activateTab, toLayout } from './ui';
+import { roleDataOf, rolePathOf, roleTypeOf } from '../../../packages/scene/src/test-builders';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -30,9 +31,9 @@ const postValues = (page: Page) =>
   page.evaluate(() => window.__renderRiffTest!.graph.failure.postValues());
 const post = async (page: Page, id: string) => (await postValues(page))[id];
 const volume = async (editor: Page) =>
-  (await state(editor))!.scene.entities.find((e) => e.actor.type === POST_PROCESS_ACTOR);
+  (await state(editor))!.scene.entities.find((e) => roleTypeOf(e) === POST_PROCESS_ACTOR);
 const authored = async (editor: Page, group: string, key: string) =>
-  ((await volume(editor))?.actor.data[group] as Record<string, unknown> | undefined)?.[key];
+  (roleDataOf(await volume(editor))[group] as Record<string, unknown> | undefined)?.[key];
 
 /** The stage-3 view open (a restart may have reopened it already: R413). */
 async function openStage3(editor: Page, page: Page): Promise<void> {
@@ -172,10 +173,10 @@ test('the volume authors the look: inspector edit (undo, restart), palette live 
         { timeout: 10_000 },
       );
       // an unrelated scene edit does not reset the live move
-      await editor.evaluate(() =>
-        window.__renderRiffTest!.scene!.apply!([
-          { op: 'set', id: 'grid', path: ['actor', 'data', 'enabled'], value: false },
-        ]),
+      await editor.evaluate(
+        (path) =>
+          window.__renderRiffTest!.scene!.apply!([{ op: 'set', id: 'grid', path, value: false }]),
+        rolePathOf('grid', 'enabled'),
       );
       await page.waitForTimeout(300);
       expect(await post(page, 'bloom.intensity')).toBe(4);
@@ -222,7 +223,7 @@ test('a version-3 scene file migrates to a volume: the game view is identical (r
     // the scene file as a pre-P401 build wrote it: scene version 3, no volume
     const v3 = {
       version: 3,
-      entities: defaultScene().entities.filter((e) => e.actor.type !== POST_PROCESS_ACTOR),
+      entities: defaultScene().entities.filter((e) => roleTypeOf(e) !== POST_PROCESS_ACTOR),
     };
     mkdirSync(join(sketchRoot, 'scenes'), { recursive: true });
     writeFileSync(

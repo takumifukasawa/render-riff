@@ -8,33 +8,35 @@ import type { Entity } from '@render-riff/scene';
 import type { SceneApplyResult, SceneGetResult } from '../src/shared/api/methods-document';
 import { launchApiApp } from './api-client';
 import { expect, test } from './fixtures';
+import {
+  roleSpec,
+  type RoleSpec,
+  rot,
+  testEntity,
+} from '../../../packages/scene/src/test-builders';
 
-const mesh = {
-  type: 'mesh',
-  sub: 'cube',
-  data: { color: [0.8, 0.3, 0.2] },
-} as unknown as Entity['actor'];
+const mesh = roleSpec('mesh', 'cube', { color: [0.8, 0.3, 0.2] }) as unknown as RoleSpec;
 
-const mover: Entity = {
+const mover: Entity = testEntity({
   id: 'sa08-mover',
   name: 'Mover',
   parent: null,
-  transform: { t: [0, 0.5, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: mesh,
+  transform: { t: [0, 0.5, 0], r: rot(), s: [1, 1, 1] },
+  role: mesh,
   components: [{ id: 'mv', type: 'testMover', data: { offset: [0, 1, 0], amplitude: 0 } }],
-};
+});
 
-const orbited: Entity = {
+const orbited: Entity = testEntity({
   id: 'sa08-orbited',
   name: 'Orbited',
   parent: null,
-  transform: { t: [0, 0.5, -8], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: mesh,
+  transform: { t: [0, 0.5, -8], r: rot(), s: [1, 1, 1] },
+  role: mesh,
   components: [
     { id: 'dr', type: 'testDriver', data: { distance: 10 } },
     { id: 'ob', type: 'orbit', data: { target: null, distance: 4, yaw: 0, pitch: 0, lag: 0 } },
   ],
-};
+});
 
 test('scene.get live: the effective values in Play, the authored ones in Edit and after Stop', async () => {
   test.setTimeout(180_000);

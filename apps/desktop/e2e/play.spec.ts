@@ -24,6 +24,7 @@ import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import { BASE_GLSL, FAST_GLSL, expect, launchApp, test, type Hook } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
 import { activateTab, toLayout, uiLayout } from './ui';
+import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ app: 'play' });
@@ -70,14 +71,16 @@ async function dragGameView(editor: Page): Promise<void> {
   await editor.mouse.up();
 }
 
-const cube: Entity = {
+const cube: Entity = testEntity({
   id: 'p404-cube',
   name: 'Cube',
   parent: null,
-  transform: { t: [1, 0.5, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0.2, 0.2] } },
+  transform: { t: [1, 0.5, 0], r: rot(), s: [1, 1, 1] },
+  role: 'mesh',
+  sub: 'cube',
+  data: { color: [1, 0.2, 0.2] },
   components: [],
-};
+});
 
 test('the app starts in Edit with the output window hidden; Edit pauses the Orbit, Play runs it', async ({
   hook,

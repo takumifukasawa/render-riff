@@ -8,6 +8,13 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, toLayout } from './ui';
+import {
+  roleSpec,
+  type RoleSpec,
+  rot,
+  testEntity,
+} from '../../../packages/scene/src/test-builders';
+import type { JsonObject } from '@render-riff/scene';
 
 type Quat = [number, number, number, number];
 const OUT = process.env.G403_SHOTS;
@@ -15,13 +22,14 @@ const PREFIX = process.env.G403_PREFIX ?? 'shot';
 
 const entity = (
   id: string,
-  actor: Entity['actor'],
+  actor: RoleSpec,
   t: [number, number, number],
-  r: Quat = [0, 0, 0, 1],
+  r: Quat = rot(),
   s: [number, number, number] = [1, 1, 1],
-): Entity => ({ id, name: id, parent: null, transform: { t, r, s }, actor, components: [] });
+): Entity =>
+  testEntity({ id, name: id, parent: null, transform: { t, r, s }, role: actor, components: [] });
 const data = (type: string, sub?: string, extra: Record<string, unknown> = {}) =>
-  ({ ...actorDefaultData(sceneRegistry, type, sub), ...extra }) as Entity['actor']['data'];
+  ({ ...actorDefaultData(sceneRegistry, type, sub), ...extra }) as JsonObject;
 const icons = (p: Page) => p.evaluate(() => window.__renderRiffSceneTab!.icons());
 const gizmo = (p: Page) => p.evaluate(() => window.__renderRiffSceneTab!.gizmo());
 
@@ -45,27 +53,23 @@ test('G403: screenshots of the Scene view gizmos and helpers', async () => {
       (es) => window.__renderRiffTest!.scene!.apply!([{ op: 'add', entities: es }]),
       [
         {
-          ...entity(
-            'g-cube',
-            { type: 'mesh', sub: 'cube', data: data('mesh', 'cube') },
-            [0, 0.75, 0],
-          ),
-          transform: { t: [0, 0.75, 0], r: [0, 0, 0, 1], s: [1.5, 1.5, 1.5] },
+          ...entity('g-cube', roleSpec('mesh', 'cube', data('mesh', 'cube')), [0, 0.75, 0]),
+          transform: { t: [0, 0.75, 0], r: rot(), s: [1.5, 1.5, 1.5] },
         },
         entity(
           'g-spot',
-          { type: 'light', sub: 'spot', data: data('light', 'spot', { range: 4 }) },
+          roleSpec('light', 'spot', data('light', 'spot', { range: 4 })),
           [-2.2, 2.4, 1.2],
           rotationFromZ([0.5, 0.6, -0.3]) as Quat,
         ),
         entity(
           'g-point',
-          { type: 'light', sub: 'point', data: data('light', 'point', { range: 3 }) },
+          roleSpec('light', 'point', data('light', 'point', { range: 3 })),
           [2.2, 1.6, 1.4],
         ),
         entity(
           'g-cam',
-          { type: 'virtualCamera', data: data('virtualCamera', undefined, { fov: 50 }) },
+          roleSpec('virtualCamera', undefined, data('virtualCamera', undefined, { fov: 50 })),
           [2.4, 1.2, -2.6],
           rotationFromZ([-0.7, -0.1, 0.7]) as Quat,
         ),

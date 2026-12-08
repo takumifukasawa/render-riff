@@ -23,6 +23,7 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, chooseOption, expectSelected, toLayout } from './ui';
+import { rolePathOf, roleSpecOf, rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
@@ -38,14 +39,17 @@ const apply = (p: Page, ops: SceneOp[]) =>
 
 const CUBE_COLOR: Vec3 = [0.8, 0.7, 0.6];
 
-const cube = (id: string, t: Vec3): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t, r: [0, 0, 0, 1], s: [0.8, 0.8, 0.8] },
-  actor: { type: 'mesh', sub: 'cube', data: { color: CUBE_COLOR } },
-  components: [],
-});
+const cube = (id: string, t: Vec3): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t, r: rot(), s: [0.8, 0.8, 0.8] },
+    role: 'mesh',
+    sub: 'cube',
+    data: { color: CUBE_COLOR },
+    components: [],
+  });
 
 test.describe.configure({ mode: 'serial' });
 
@@ -105,13 +109,13 @@ test('T414: deferred lighting of scene cubes (G-buffer, light direction / colour
           ops.color && {
             op: 'set' as const,
             id: 'sun',
-            path: ['actor', 'data', 'color'],
+            path: rolePathOf('light', 'color'),
             value: ops.color,
           },
           ops.intensity !== undefined && {
             op: 'set' as const,
             id: 'sun',
-            path: ['actor', 'data', 'intensity'],
+            path: rolePathOf('light', 'intensity'),
             value: ops.intensity,
           },
         ].filter((x): x is Exclude<typeof x, false | undefined> => !!x),
@@ -256,7 +260,7 @@ test('T414: deferred lighting of scene cubes (G-buffer, light direction / colour
     await expect(editor.getByTestId('inspector-actor-type')).toHaveText('Light');
     await expectSelected(editor, 'inspector-actor-sub', 'directional');
     const sunActor = async () =>
-      (await state(page))?.scene.entities.find((e) => e.id === 'sun')?.actor;
+      roleSpecOf((await state(page))?.scene.entities.find((e) => e.id === 'sun'));
     const sunLight = async () => (await sunActor())?.data;
     const intensity = editor.getByTestId('inspector-light-intensity');
     await intensity.click();

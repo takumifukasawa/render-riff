@@ -13,6 +13,7 @@ import type {} from '../src/renderer/src/stage3/test-hook'; // Window.__renderRi
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, addIphone, toLayout } from './ui';
+import { rolePathOf, roleSpecOf, rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
 type ViewName = 'game' | 'scene';
@@ -24,14 +25,17 @@ const state = (p: Page) =>
   ) as Promise<SceneStateView | null>;
 const apply = (p: Page, ops: SceneOp[]) =>
   p.evaluate((o) => window.__renderRiffTest!.scene!.apply!(o), ops);
-const cube = (id: string, t: Vec3, color: Rgb): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t, r: [0, 0, 0, 1], s: [0.6, 0.6, 0.6] },
-  actor: { type: 'mesh', sub: 'cube', data: { color } },
-  components: [],
-});
+const cube = (id: string, t: Vec3, color: Rgb): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t, r: rot(), s: [0.6, 0.6, 0.6] },
+    role: 'mesh',
+    sub: 'cube',
+    data: { color },
+    components: [],
+  });
 
 /** 3 m along the camera's forward axis (-Z column of cameraToWorld). */
 const ahead = (c2w: number[]): Vec3 => [
@@ -156,7 +160,7 @@ test('SC02: scene cubes render in the game and scene views (colour edits, remove
       ['cube-game', 'cube-scene'].map((id) => ({
         op: 'set' as const,
         id,
-        path: ['actor', 'data', 'color'],
+        path: rolePathOf('mesh', 'color'),
         value: [0, 0, 1],
       })),
     );
@@ -199,7 +203,7 @@ test('SC02: scene cubes render in the game and scene views (colour edits, remove
       await expect(t).toHaveAttribute('aria-pressed', String(on));
       await expect
         .poll(async () => {
-          const a = (await state(page))?.scene.entities.find((e) => e.id === id)?.actor;
+          const a = roleSpecOf((await state(page))?.scene.entities.find((e) => e.id === id));
           return a?.type === type ? a.data['enabled'] : undefined;
         })
         .toBe(on);

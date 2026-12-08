@@ -21,6 +21,7 @@ import { rawClient } from './api-client';
 import { expect, launchApp, test, type Hook } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
 import { activateTab, toLayout } from './ui';
+import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 const SPIN = (version: number) =>
   [
@@ -44,14 +45,16 @@ const BOOM_LINE =
   "import { K } from './util'; export const Boom = defineComponent({ id: 'boom', update() { throw new Error(`boom ${K}`); } });";
 const BOOM = `import { defineComponent } from 'render-riff';\n${BOOM_LINE}\n`;
 
-const entity = (id: string, type: string): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'empty', data: {} },
-  components: [{ id: 'c', type, data: {} }],
-});
+const entity = (id: string, type: string): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: 'empty',
+    data: {},
+    components: [{ id: 'c', type, data: {} }],
+  });
 
 type Diag = {
   file: string;

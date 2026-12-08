@@ -21,6 +21,7 @@ import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, toLayout } from './ui';
+import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
 type Rgb = readonly [number, number, number];
@@ -167,14 +168,16 @@ test('SV02d: engine-drawn solid gizmo where the editor hit-tests, Scene view onl
 
     // a magenta cube (no gizmo colour), selected
     const at: Vec3 = [0, 1.2, 0];
-    const cube: Entity = {
+    const cube: Entity = testEntity({
       id: 'sv02d-cube',
       name: 'sv02d-cube',
       parent: null,
-      transform: { t: at, r: [0, 0, 0, 1], s: [1.2, 1.2, 1.2] },
-      actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0, 1] } },
+      transform: { t: at, r: rot(), s: [1.2, 1.2, 1.2] },
+      role: 'mesh',
+      sub: 'cube',
+      data: { color: [1, 0, 1] },
       components: [],
-    };
+    });
     await apply(editor, [{ op: 'add', entities: [cube] }]);
     await activateTab(editor, 'Hierarchy');
     await editor.getByTestId('hierarchy-row-sv02d-cube').click();

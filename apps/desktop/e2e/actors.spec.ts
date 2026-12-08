@@ -18,6 +18,14 @@ import { activateTab, toLayout } from './ui';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook'; // Window.__renderRiffStage3 typing
+import {
+  roleDataOf,
+  rolePathOf,
+  roleSpec,
+  roleSpecOf,
+  rot,
+  testEntity,
+} from '../../../packages/scene/src/test-builders';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -41,7 +49,7 @@ test('a version-1 scene file migrates: icons / labels, rewritten as the current 
     id: 'old-cube',
     name: 'Old Cube',
     parent: null,
-    transform: { t: [0, 0.5, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+    transform: { t: [0, 0.5, 0], r: rot(), s: [1, 1, 1] },
     components: { mesh: { primitive: 'cube', color: [1, 0, 0] } },
   };
   const v1 = {
@@ -63,10 +71,10 @@ test('a version-1 scene file migrates: icons / labels, rewritten as the current 
       expect(s.scene.entities.slice(0, 4)).toEqual(legacyDefaultScene().entities.slice(0, 4));
       // C401: the v2 -> v3 step appends the default cameras after the file's entities
       expect(s.scene.entities.slice(5)).toEqual(legacyDefaultScene().entities.slice(4));
-      expect(s.scene.entities[4]).toMatchObject({
-        id: 'old-cube',
-        actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0, 0] } },
-      });
+      expect(s.scene.entities[4]).toMatchObject({ id: 'old-cube' });
+      expect(roleSpecOf(s.scene.entities[4])).toEqual(
+        roleSpec('mesh', 'cube', { color: [1, 0, 0] }),
+      );
       // the output renders the migrated cube (stage-3 mesh instances)
       await expect
         .poll(async () => (await state(output))?.scene.entities.length)
@@ -118,22 +126,26 @@ test('a version-1 scene file migrates: icons / labels, rewritten as the current 
 test('an unknown actor type / component shows Missing, renders nothing and survives a save', async () => {
   test.setTimeout(240_000);
   const userData = mkdtempSync(join(tmpdir(), 'rr-e2e-a401-missing-'));
-  const holo: Entity = {
+  const holo: Entity = testEntity({
     id: 'holo',
     name: 'Hologram',
     parent: null,
-    transform: { t: [0, 1, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-    actor: { type: 'hologram', sub: 'v3', data: { beams: [1, 2, 3], mode: { glow: null } } },
+    transform: { t: [0, 1, 0], r: rot(), s: [1, 1, 1] },
+    role: 'hologram',
+    sub: 'v3',
+    data: { beams: [1, 2, 3], mode: { glow: null } },
     components: [{ id: 'c-wobble', type: 'wobble', data: { amount: 0.5 } }],
-  };
-  const cube: Entity = {
+  });
+  const cube: Entity = testEntity({
     id: 'cube',
     name: 'Cube',
     parent: null,
-    transform: { t: [0, 0.5, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-    actor: { type: 'mesh', sub: 'cube', data: { color: [0, 1, 0] } },
+    transform: { t: [0, 0.5, 0], r: rot(), s: [1, 1, 1] },
+    role: 'mesh',
+    sub: 'cube',
+    data: { color: [0, 1, 0] },
     components: [{ id: 'c-sparkle', type: 'sparkle', data: { rate: 3 } }],
-  };
+  });
   const scene = { version: 5, entities: [...defaultScene().entities, holo, cube] };
   const { root: sketchRoot, path: file } = sketchWithScene('rr-e2e-a401-missing-sk-');
   await writeFile(
@@ -174,17 +186,19 @@ test('an unknown actor type / component shows Missing, renders nothing and survi
       // rename the Missing entity (allowed), edit the cube: the file keeps the unknown data
       await editor.getByTestId('inspector-entity-name').fill('Hologram 2');
       await editor.getByTestId('inspector-entity-name').press('Enter');
-      await editor.evaluate(() =>
-        window.__renderRiffTest!.scene!.apply!([
-          { op: 'set', id: 'cube', path: ['actor', 'data', 'color'], value: [0, 0, 1] },
-        ]),
+      await editor.evaluate(
+        (path) =>
+          window.__renderRiffTest!.scene!.apply!([
+            { op: 'set', id: 'cube', path, value: [0, 0, 1] },
+          ]),
+        rolePathOf('mesh', 'color'),
       );
       await editor.evaluate(() => window.__renderRiffTest!.scene!.flush!());
       const saved = JSON.parse(await readFile(file, 'utf8')) as { scene: { entities: Entity[] } };
       const by = new Map(saved.scene.entities.map((e) => [e.id, e]));
       expect(by.get('holo')).toEqual({ ...holo, name: 'Hologram 2' });
       expect(by.get('cube')!.components).toEqual(cube.components);
-      expect(by.get('cube')!.actor.data['color']).toEqual([0, 0, 1]);
+      expect(roleDataOf(by.get('cube')!)['color']).toEqual([0, 0, 1]);
     } finally {
       await app.close();
     }

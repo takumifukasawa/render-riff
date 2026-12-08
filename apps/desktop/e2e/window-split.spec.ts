@@ -25,6 +25,7 @@ import {
 import { PANIC_BYPASS_PLAYWRIGHT } from '../src/shared/panic-keys';
 import { toLayout } from './ui';
 import { classifyVsyncs } from '../../../scripts/vsync.mjs';
+import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 const FREE_FN = 'free-particles.acceleration';
 
@@ -212,14 +213,16 @@ const sceneState = (p: Page) =>
   p.evaluate(
     () => window.__renderRiffTest!.scene?.state() ?? null,
   ) as Promise<SceneStateView | null>;
-const RV02_CUBE: Entity = {
+const RV02_CUBE: Entity = testEntity({
   id: 'rv02-cube',
   name: 'Cube',
   parent: null,
-  transform: { t: [1, 0.5, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0.2, 0.2] } },
+  transform: { t: [1, 0.5, 0], r: rot(), s: [1, 1, 1] },
+  role: 'mesh',
+  sub: 'cube',
+  data: { color: [1, 0.2, 0.2] },
   components: [],
-};
+});
 const cubeT = async (p: Page) =>
   (await sceneState(p))?.scene.entities.find((e) => e.id === RV02_CUBE.id)?.transform.t ?? null;
 const outputPlaying = (h: Hook) => h.page.evaluate(() => window.__renderRiffTest!.play!.playing());

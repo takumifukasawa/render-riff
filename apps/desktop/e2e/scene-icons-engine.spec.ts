@@ -15,6 +15,7 @@ import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, toLayout } from './ui';
+import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
 type Rgb = readonly [number, number, number];
@@ -117,14 +118,16 @@ test('SV02c: engine-drawn icons at the editor layout, Scene view only, Gizmos to
     // two empties (an icon, no helper), apart; A selected
     const a: Vec3 = [0.6, 1.2, 0.3];
     const b: Vec3 = [-0.6, 1.2, -0.3];
-    const empty = (id: string, t: Vec3): Entity => ({
-      id,
-      name: id,
-      parent: null,
-      transform: { t, r: [0, 0, 0, 1], s: [1, 1, 1] },
-      actor: { type: 'empty', data: {} },
-      components: [],
-    });
+    const empty = (id: string, t: Vec3): Entity =>
+      testEntity({
+        id,
+        name: id,
+        parent: null,
+        transform: { t, r: rot(), s: [1, 1, 1] },
+        role: 'empty',
+        data: {},
+        components: [],
+      });
     await apply(editor, [{ op: 'add', entities: [empty('sv02c-a', a), empty('sv02c-b', b)] }]);
     await activateTab(editor, 'Hierarchy');
     await editor.getByTestId('hierarchy-row-sv02c-a').click();

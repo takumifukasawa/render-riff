@@ -19,6 +19,7 @@ import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, toLayout } from './ui';
+import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 // RF04: latency / frame-rate budgets: run in a worker of their own, so the shared worker app of the
 // earlier spec files is closed and does not render (GPU) next to this spec's app (RF02 failed once
@@ -78,14 +79,16 @@ test('RF02: the drawn object follows the gizmo within a frame budget; one drag =
       cam0[13]! - 3 * cam0[9]!,
       cam0[14]! - 3 * cam0[10]!,
     ];
-    const cube: Entity = {
+    const cube: Entity = testEntity({
       id: 'rf02-cube',
       name: 'RF02 cube',
       parent: null,
-      transform: { t: at, r: [0, 0, 0, 1], s: [0.6, 0.6, 0.6] },
-      actor: { type: 'mesh', sub: 'cube', data: { color: [0.8, 0.8, 0.8] } },
+      transform: { t: at, r: rot(), s: [0.6, 0.6, 0.6] },
+      role: 'mesh',
+      sub: 'cube',
+      data: { color: [0.8, 0.8, 0.8] },
       components: [],
-    };
+    });
     await editor.evaluate(
       (c) => window.__renderRiffTest!.scene!.apply!([{ op: 'add', entities: [c] }]),
       cube,

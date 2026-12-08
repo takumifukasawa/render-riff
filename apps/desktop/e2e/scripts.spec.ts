@@ -24,6 +24,13 @@ import type { Entity } from '@render-riff/scene';
 import type {} from '../src/renderer/src/play/play-boot';
 import { expect, test, type Hook } from './fixtures';
 import { activateTab, toLayout } from './ui';
+import {
+  roleDataOf,
+  rolePathOf,
+  roleTypeOf,
+  rot,
+  testEntity,
+} from '../../../packages/scene/src/test-builders';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ app: 'scripts' });
@@ -34,17 +41,18 @@ const probe = (h: Hook) => h.page.evaluate(() => window.__renderRiffTest!.script
 const status = (h: Hook) => h.page.evaluate(() => window.__renderRiffTest!.scripts!.status());
 const outputPlaying = (h: Hook) => h.page.evaluate(() => window.__renderRiffTest!.play!.playing());
 
-const holder: Entity = {
+const holder: Entity = testEntity({
   id: 'sa03-probe',
   name: 'Probe Holder',
   parent: null,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'empty', data: {} },
+  transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+  role: 'empty',
+  data: {},
   components: [
     { id: 'ok', type: 'testProbe', data: {} },
     { id: 'bad', type: 'testProbe', data: { throwIn: 'update' } },
   ],
-};
+});
 
 test('a built-in test component runs in Play only; a throwing instance is off alone; Stop ends it', async ({
   hook,
@@ -118,14 +126,16 @@ test('a built-in test component runs in Play only; a throwing instance is off al
   expect((await status(hook)).instances).toEqual([]);
 });
 
-const cube: Entity = {
+const cube: Entity = testEntity({
   id: 'sa04-cube',
   name: 'Mover Cube',
   parent: null,
-  transform: { t: [0, 0.5, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'mesh', sub: 'cube', data: { color: [0.8, 0.3, 0.2] } },
+  transform: { t: [0, 0.5, 0], r: rot(), s: [1, 1, 1] },
+  role: 'mesh',
+  sub: 'cube',
+  data: { color: [0.8, 0.3, 0.2] },
   components: [{ id: 'mv', type: 'testMover', data: { offset: [0, 1, 0], amplitude: 0 } }],
-};
+});
 
 /** The centre of the mesh instances' world box as the output's mesh pass packed it. */
 const meshCentre = (h: Hook) =>
@@ -230,7 +240,7 @@ const swinger: Entity = {
   ...cube,
   id: 'sa05b-cube',
   name: 'Swinger',
-  transform: { t: [0, 0.5, 4], r: [0, 0, 0, 1], s: [1, 1, 1] },
+  transform: { t: [0, 0.5, 4], r: rot(), s: [1, 1, 1] },
   components: [{ id: 'sw', type: 'testMover', data: { offset: [0, 0, 0], amplitude: 2 } }],
 };
 
@@ -302,7 +312,7 @@ const keeper: Entity = {
   ...cube,
   id: 'sa07-cube',
   name: 'Keeper',
-  transform: { t: [0, 0.5, -4], r: [0, 0, 0, 1], s: [1, 1, 1] },
+  transform: { t: [0, 0.5, -4], r: rot(), s: [1, 1, 1] },
   components: [{ id: 'mv', type: 'testMover', data: { offset: [0, 1, 0], amplitude: 0 } }],
 };
 
@@ -317,13 +327,14 @@ test('Keep after Stop: a script-driven position and an edited colour are written
   await editor.getByTestId('hierarchy-row-sa07-cube').click();
   const keepPos = editor.getByTestId('inspector-keep-transform-position');
   const keepColor = editor.getByTestId('inspector-keep-mesh-color');
-  const authored = () =>
-    hook.page.evaluate(() => {
-      const e = window
-        .__renderRiffTest!.scene!.state()
-        ?.scene.entities.find((x) => x.id === 'sa07-cube');
-      return e ? { t: e.transform.t, s: e.transform.s, color: e.actor.data['color'] } : null;
-    });
+  const authored = async () => {
+    const e = await hook.page.evaluate(
+      () =>
+        window.__renderRiffTest!.scene!.state()?.scene.entities.find((x) => x.id === 'sa07-cube') ??
+        null,
+    );
+    return e ? { t: e.transform.t, s: e.transform.s, color: roleDataOf(e)['color'] } : null;
+  };
   const start = { t: [0, 0.5, -4], s: [1, 1, 1], color: [0.8, 0.3, 0.2] };
   await expect.poll(authored).toEqual(start);
 
@@ -344,7 +355,7 @@ test('Keep after Stop: a script-driven position and an edited colour are written
   );
   // Play-time edits: the colour (kept) and the scale (not kept)
   await apply(editor, [
-    { op: 'set', id: 'sa07-cube', path: ['actor', 'data', 'color'], value: [0, 1, 0] },
+    { op: 'set', id: 'sa07-cube', path: rolePathOf('mesh', 'color'), value: [0, 1, 0] },
     { op: 'set', id: 'sa07-cube', path: ['transform', 's'], value: [2, 2, 2] },
   ]);
   await keepPos.click();
@@ -380,7 +391,7 @@ const orbited: Entity = {
   ...cube,
   id: 'sa05c-cube',
   name: 'Orbited',
-  transform: { t: [0, 0.5, -8], r: [0, 0, 0, 1], s: [1, 1, 1] },
+  transform: { t: [0, 0.5, -8], r: rot(), s: [1, 1, 1] },
   components: [
     { id: 'dr', type: 'testDriver', data: { distance: 10 } },
     { id: 'ob', type: 'orbit', data: { target: null, distance: 4, yaw: 0, pitch: 0, lag: 0 } },
@@ -481,30 +492,26 @@ test('a script writes a nested Post Process Volume field (bloom.intensity): live
   await hook.page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
     timeout: 30_000,
   });
-  const volumeId = await editor.evaluate(
-    () =>
-      window
-        .__renderRiffTest!.scene!.state()
-        ?.scene.entities.find((e) => e.actor.type === 'postProcess')?.id ?? null,
-  );
+  const volumeId =
+    (
+      await editor.evaluate(() => window.__renderRiffTest!.scene!.state()?.scene.entities ?? [])
+    ).find((e) => roleTypeOf(e) === 'postProcess')?.id ?? null;
   expect(volumeId).not.toBeNull();
   const vid = volumeId!;
-  const authoredIntensity = () =>
-    editor.evaluate(
-      (id) =>
-        (
-          window.__renderRiffTest!.scene!.state()?.scene.entities.find((e) => e.id === id)?.actor
-            .data['bloom'] as Record<string, unknown> | undefined
-        )?.['intensity'] ?? null,
+  const authoredIntensity = async () => {
+    const e = await editor.evaluate(
+      (id) => window.__renderRiffTest!.scene!.state()?.scene.entities.find((x) => x.id === id),
       vid,
     );
+    return (roleDataOf(e)['bloom'] as Record<string, unknown> | undefined)?.['intensity'] ?? null;
+  };
   const live = () =>
     hook.page.evaluate(
       () => window.__renderRiffTest!.graph.failure.postValues()['bloom.intensity'],
     );
   // a known authored value, then the writer component on the volume
   await apply(editor, [
-    { op: 'set', id: vid, path: ['actor', 'data', 'bloom', 'intensity'], value: 1.5 },
+    { op: 'set', id: vid, path: rolePathOf('postProcess', 'bloom', 'intensity'), value: 1.5 },
     {
       op: 'set',
       id: vid,
@@ -557,7 +564,7 @@ test('a script writes a nested Post Process Volume field (bloom.intensity): live
   const bound = {
     op: 'set' as const,
     id: vid,
-    path: ['actor', 'data', 'bloom', 'intensity'],
+    path: rolePathOf('postProcess', 'bloom', 'intensity'),
     value: { param: 'bloom.intensity' },
   };
   await apply(editor, [noWriter, bound]);
@@ -580,7 +587,7 @@ test('a script writes a nested Post Process Volume field (bloom.intensity): live
   expect(await authoredIntensity()).toEqual({ param: 'bloom.intensity' });
   // back to the literal 1.5 with the writer (authored changes: pushed)
   await apply(editor, [
-    { op: 'set', id: vid, path: ['actor', 'data', 'bloom', 'intensity'], value: 1.5 },
+    { op: 'set', id: vid, path: rolePathOf('postProcess', 'bloom', 'intensity'), value: 1.5 },
     writer,
   ]);
   await expect.poll(live, { timeout: 10_000 }).toBe(1.5);

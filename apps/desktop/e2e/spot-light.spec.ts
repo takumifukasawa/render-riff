@@ -20,6 +20,14 @@ import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
 import { activateTab, chooseOption, expectSelected, toLayout } from './ui';
+import {
+  roleSpec,
+  roleSpecOf,
+  roleSubOf,
+  roleTypeOf,
+  rot,
+  testEntity,
+} from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
 type Rgba = [number, number, number, number];
@@ -41,25 +49,29 @@ const SPOT = {
 };
 const SPOT_HEIGHT = 2;
 
-const floor = (): Entity => ({
-  id: 'floor',
-  name: 'floor',
-  parent: null,
-  // top face at y = 0 (a 12 x 0.1 x 12 slab; the cube is unit-sized before scaling)
-  transform: { t: [0, -0.05, 0], r: [0, 0, 0, 1], s: [12, 0.1, 12] },
-  actor: { type: 'mesh', sub: 'cube', data: { color: FLOOR_COLOR } },
-  components: [],
-});
+const floor = (): Entity =>
+  testEntity({
+    id: 'floor',
+    name: 'floor',
+    parent: null,
+    transform: { t: [0, -0.05, 0], r: rot(), s: [12, 0.1, 12] },
+    role: 'mesh',
+    sub: 'cube',
+    data: { color: FLOOR_COLOR },
+    components: [],
+  });
 
-const spotEntity = (id: string, t: Vec3): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  // shines along local -Z: the +Z axis points to the light, so aim +Z up to shine down
-  transform: { t, r: rotationFromZ([0, 1, 0]), s: [1, 1, 1] },
-  actor: { type: 'light', sub: 'spot', data: { ...SPOT, castShadows: false } },
-  components: [],
-});
+const spotEntity = (id: string, t: Vec3): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t, r: rotationFromZ([0, 1, 0]), s: [1, 1, 1] },
+    role: 'light',
+    sub: 'spot',
+    data: { ...SPOT, castShadows: false },
+    components: [],
+  });
 
 test.describe.configure({ mode: 'serial' });
 
@@ -147,7 +159,7 @@ test('A402: a spot light lights the floor inside its cone (CPU reference) and no
     await expect(editor.getByTestId('inspector-light-range')).toBeVisible();
     await expect(editor.getByTestId('inspector-light-outer-angle')).toBeVisible();
     const actor = async () =>
-      (await sceneState(page))?.scene.entities.find((e) => e.id === 'spot')?.actor;
+      roleSpecOf((await sceneState(page))?.scene.entities.find((e) => e.id === 'spot'));
     await chooseOption(editor, 'inspector-actor-sub', 'directional');
     await expect.poll(async () => (await actor())?.sub).toBe('directional');
     expect((await actor())?.data['intensity']).toBe(SPOT.intensity); // shared value kept
@@ -173,7 +185,7 @@ test('A402: a spot light lights the floor inside its cone (CPU reference) and no
       .poll(
         async () =>
           (await sceneState(editor))!.scene.entities.filter(
-            (e) => e.actor.type === 'light' && e.actor.sub === 'spot',
+            (e) => roleTypeOf(e) === 'light' && roleSubOf(e) === 'spot',
           ).length,
       )
       .toBe(2);
@@ -207,11 +219,9 @@ test('A402: a spot light survives a restart', async () => {
         .toBe('file');
       const scene = (await sceneState(again.hook.editor))!.scene;
       expect(scene).toEqual(saved);
-      expect(scene.entities.find((e) => e.id === 'spot')?.actor).toEqual({
-        type: 'light',
-        sub: 'spot',
-        data: { ...SPOT, castShadows: false },
-      });
+      expect(roleSpecOf(scene.entities.find((e) => e.id === 'spot'))).toEqual(
+        roleSpec('light', 'spot', { ...SPOT, castShadows: false }),
+      );
     } finally {
       await again.close();
     }

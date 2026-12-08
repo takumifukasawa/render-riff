@@ -110,21 +110,21 @@ export function rolePathOf(
 }
 
 /** The role data of `entity` (the stored object); throws for an Empty or a missing entity. */
-export function roleDataOf(entity: Entity | undefined): JsonObject {
+export function roleDataOf(entity: Entity | null | undefined): JsonObject {
   const d = entity ? primaryData(entity) : undefined;
   if (!d) throw new Error(`entity ${entity?.id ?? '(none)'} has no role data`);
   return d;
 }
 
 /** The primary type of `entity` (`'empty'` for an Empty). */
-export function roleTypeOf(entity: Entity | undefined): string {
+export function roleTypeOf(entity: Entity | null | undefined): string {
   if (!entity) throw new Error('no entity');
   const r = roleOf(entity);
   return r.kind === 'empty' ? 'empty' : r.type;
 }
 
 /** The kind (sub-type) of `entity`'s role, or undefined. */
-export function roleSubOf(entity: Entity | undefined): string | undefined {
+export function roleSubOf(entity: Entity | null | undefined): string | undefined {
   if (!entity) throw new Error('no entity');
   const r = roleOf(entity);
   return r.kind === 'primary' ? r.sub : undefined;
@@ -138,7 +138,7 @@ export function entityOf(scene: Scene, id: string): Entity {
 }
 
 /** The role of `entity` as one `RoleSpec` (the stored object for v5; compare with `toEqual`). */
-export function roleSpecOf(entity: Entity | undefined): RoleSpec {
+export function roleSpecOf(entity: Entity | null | undefined): RoleSpec {
   if (!entity) throw new Error('no entity');
   return entity.actor as RoleSpec;
 }

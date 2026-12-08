@@ -16,6 +16,7 @@ import { discoveryFile, type ApiInstance } from '../src/main/api/discovery';
 import { rawClient } from './api-client';
 import { expect, launchApp, test, type Hook } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
+import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 const SPIN = [
   "import { defineComponent } from 'render-riff';",
@@ -40,14 +41,16 @@ const HANG = [
   '',
 ].join('\n');
 
-const entity = (id: string, type: string, data: Record<string, unknown> = {}): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'empty', data: {} },
-  components: [{ id: 'c', type, data: data as never }],
-});
+const entity = (id: string, type: string, data: Record<string, unknown> = {}): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: 'empty',
+    data: {},
+    components: [{ id: 'c', type, data: data as never }],
+  });
 
 type Diag = { file: string; stage: string; message: string };
 

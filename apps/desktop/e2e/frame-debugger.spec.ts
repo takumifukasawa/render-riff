@@ -17,6 +17,7 @@ import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, dockTab, toLayout } from './ui';
 import { classifyVsyncs } from '../../../scripts/vsync.mjs';
+import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
 
@@ -29,14 +30,17 @@ const apply = (p: Page, ops: SceneOp[]) =>
 const gameFrames = async (p: Page) =>
   (await p.evaluate(() => window.__renderRiffTest!.graph.stats())).viewFrames['game'] ?? 0;
 
-const cube = (id: string, t: Vec3): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t, r: [0, 0, 0, 1], s: [0.8, 0.8, 0.8] },
-  actor: { type: 'mesh', sub: 'cube', data: { color: [0.8, 0.7, 0.6] } },
-  components: [],
-});
+const cube = (id: string, t: Vec3): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t, r: rot(), s: [0.8, 0.8, 0.8] },
+    role: 'mesh',
+    sub: 'cube',
+    data: { color: [0.8, 0.7, 0.6] },
+    components: [],
+  });
 
 const GLOW_PLUS_X = `Surface surface(Surface s) {
     s.albedo = vec3(0.0);

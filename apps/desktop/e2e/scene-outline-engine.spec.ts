@@ -12,6 +12,7 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, clearSelection, toLayout } from './ui';
+import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
 type Pt = { x: number; y: number };
@@ -25,14 +26,17 @@ const sceneState = (p: Page) =>
 const apply = (p: Page, ops: SceneOp[]) =>
   p.evaluate((o) => window.__renderRiffTest!.scene!.apply!(o), ops);
 
-const cubeEntity = (id: string, t: Vec3, s: number, color: Vec3): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t, r: [0, 0, 0, 1], s: [s, s, s] },
-  actor: { type: 'mesh', sub: 'cube', data: { color } },
-  components: [],
-});
+const cubeEntity = (id: string, t: Vec3, s: number, color: Vec3): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t, r: rot(), s: [s, s, s] },
+    role: 'mesh',
+    sub: 'cube',
+    data: { color },
+    components: [],
+  });
 
 /**
  * Pixels of `view`'s `encoded` in a (2r+1)^2 box around `c` (render px): `strong` = the selection
@@ -205,17 +209,15 @@ test('SV02e: engine-drawn selection outline follows the selected mesh, Scene vie
       {
         op: 'add',
         entities: [
-          {
+          testEntity({
             id: 'sv02e-sdf',
             name: 'sv02e-sdf',
             parent: null,
-            transform: { t: AT, r: [0, 0, 0, 1], s: [2.4, 2.4, 2.4] },
-            actor: {
-              type: 'sdf',
-              data: { map: 'sphere.glsl', size: [0.5, 0.5, 0.5], color: [0.2, 0.4, 0.9] },
-            },
+            transform: { t: AT, r: rot(), s: [2.4, 2.4, 2.4] },
+            role: 'sdf',
+            data: { map: 'sphere.glsl', size: [0.5, 0.5, 0.5], color: [0.2, 0.4, 0.9] },
             components: [],
-          },
+          }),
         ],
       },
     ]);

@@ -17,6 +17,7 @@ import type {} from '../src/renderer/src/stage3/test-hook'; // Window.__renderRi
 import { launchApiApp } from './api-client';
 import { expect, test } from './fixtures';
 import { decodePng, isRed, probe } from './png-probe';
+import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const cli = join(repoRoot, 'tools/rr-mcp/src/cli.ts');
@@ -98,14 +99,16 @@ test('bridge --call: status, scene.apply + capture (pixel probe), GLSL file on d
       c2w![13]! - 3 * c2w![9]!,
       c2w![14]! - 3 * c2w![10]!,
     ];
-    const cube: Entity = {
+    const cube: Entity = testEntity({
       id: 'ai05-red-cube',
       name: 'AI05 red cube',
       parent: null,
-      transform: { t: at, r: [0, 0, 0, 1], s: [1, 1, 1] },
-      actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0, 0] } },
+      transform: { t: at, r: rot(), s: [1, 1, 1] },
+      role: 'mesh',
+      sub: 'cube',
+      data: { color: [1, 0, 0] },
       components: [],
-    };
+    });
     const applied = await call<SceneApplyResult>(
       dir,
       'scene.apply',

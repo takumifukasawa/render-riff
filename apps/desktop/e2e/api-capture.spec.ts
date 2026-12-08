@@ -15,6 +15,7 @@ import { launchApiApp } from './api-client';
 import { expect, test } from './fixtures';
 import { decodePng, isRed, probe } from './png-probe';
 import { activateTab, toLayout } from './ui';
+import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
 
@@ -58,14 +59,16 @@ test('capture: game after a scene.apply (pixel probe), scene view, editor window
     const p0 = await uv();
     expect(isRed(probe(img0, p0.u, p0.v)), `before: ${probe(img0, p0.u, p0.v)}`).toBe(false);
 
-    const cube: Entity = {
+    const cube: Entity = testEntity({
       id: 'ai04-red-cube',
       name: 'AI04 red cube',
       parent: null,
-      transform: { t: at, r: [0, 0, 0, 1], s: [1, 1, 1] },
-      actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0, 0] } },
+      transform: { t: at, r: rot(), s: [1, 1, 1] },
+      role: 'mesh',
+      sub: 'cube',
+      data: { color: [1, 0, 0] },
       components: [],
-    };
+    });
     const applied = await client.result<SceneApplyResult>('scene.apply', {
       ops: [{ op: 'add', entities: [cube] }],
       label: 'AI04 cube',

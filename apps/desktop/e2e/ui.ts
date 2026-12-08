@@ -9,6 +9,7 @@ import { NARROW_BELOW } from '../src/renderer/src/shell/narrow';
 import { legacyDefaultScene } from '../../../packages/scene/src/fixtures-v1';
 import { DEFAULT_ENTITY_IDS } from '../../../packages/scene/src/defaults';
 import type {} from '../src/renderer/src/play/play-boot';
+import { rolePathOf } from '../../../packages/scene/src/test-builders';
 
 export const uiLayout = (p: Page) => p.locator('[data-ui-layout]').getAttribute('data-ui-layout');
 export const dockTab = (p: Page, title: string) => p.locator('.dv-tab', { hasText: title });
@@ -145,16 +146,22 @@ export async function addIphone(
     })
     .toBe(true);
   await editor.evaluate(
-    ({ entities, live, cam }) => {
+    ({ entities, live, cam, livePath }) => {
       const ops: unknown[] = [{ op: 'add', entities }];
       if (live)
-        ops.push({ op: 'set', id: cam.id, path: ['actor', 'data', 'live'], value: cam.live });
+        ops.push({
+          op: 'set',
+          id: cam.id,
+          path: livePath,
+          value: cam.live,
+        });
       window.__renderRiffTest!.scene!.apply!(ops as never);
     },
     {
       entities,
       live: opts.live === true,
       cam: { id: DEFAULT_ENTITY_IDS.mainCamera, live: DEFAULT_ENTITY_IDS.iphoneCamera },
+      livePath: rolePathOf('camera', 'live'),
     },
   );
   await expect

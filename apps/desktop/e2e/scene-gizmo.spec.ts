@@ -18,6 +18,7 @@ import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { paletteRgb, scenePxDistance, type Rgb } from './scene-pixels';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, toLayout } from './ui';
+import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
 type Pt = { x: number; y: number };
@@ -93,14 +94,16 @@ test('SC04: move gizmo: pick, axis / plane drag with undo, Escape, snap, orbit, 
     // a cube 3 m in front of the scene camera (y / z are checked for exact equality later)
     const cam0 = (await sceneCam(output))!;
     const at = ahead(cam0);
-    const cube: Entity = {
+    const cube: Entity = testEntity({
       id: 'gizmo-cube',
       name: 'Gizmo cube',
       parent: null,
-      transform: { t: at, r: [0, 0, 0, 1], s: [0.6, 0.6, 0.6] },
-      actor: { type: 'mesh', sub: 'cube', data: { color: [0.8, 0.8, 0.8] } },
+      transform: { t: at, r: rot(), s: [0.6, 0.6, 0.6] },
+      role: 'mesh',
+      sub: 'cube',
+      data: { color: [0.8, 0.8, 0.8] },
       components: [],
-    };
+    });
     await editor.evaluate(
       (c) => window.__renderRiffTest!.scene!.apply!([{ op: 'add', entities: [c] }]),
       cube,

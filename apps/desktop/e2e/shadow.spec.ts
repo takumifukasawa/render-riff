@@ -27,6 +27,7 @@ import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import type { ReadResult } from '../src/renderer/src/host/graph-test-hook';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, toLayout } from './ui';
+import { roleDataOf, rolePathOf, rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
 
@@ -37,14 +38,17 @@ const state = (p: Page) =>
 const apply = (p: Page, ops: SceneOp[]) =>
   p.evaluate((o) => window.__renderRiffTest!.scene!.apply!(o), ops);
 
-const box = (id: string, t: Vec3, s: Vec3, color: Vec3): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t, r: [0, 0, 0, 1], s },
-  actor: { type: 'mesh', sub: 'cube', data: { color } },
-  components: [],
-});
+const box = (id: string, t: Vec3, s: Vec3, color: Vec3): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t, r: rot(), s },
+    role: 'mesh',
+    sub: 'cube',
+    data: { color },
+    components: [],
+  });
 
 const add = (a: Vec3, b: Vec3, k = 1): Vec3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 const norm = (a: Vec3): Vec3 => {
@@ -105,7 +109,7 @@ test('T415 A4: directional shadow mask vs the CPU mask (IoU >= 0.9), castShadows
     const toLight = norm(add(add([0, 1, 0], [-fwd[0], 0, -fwd[2]], 0.2), right, 0.8));
     await apply(editor, [
       { op: 'add', entities: [cubeE, groundE] },
-      { op: 'set', id: 'grid', path: ['actor', 'data', 'enabled'], value: false },
+      { op: 'set', id: 'grid', path: rolePathOf('grid', 'enabled'), value: false },
       { op: 'set', id: 'sun', path: ['transform', 'r'], value: rotationFromZ(toLight) },
     ]);
     await expect
@@ -224,7 +228,7 @@ test('T415 A4: directional shadow mask vs the CPU mask (IoU >= 0.9), castShadows
 
     // --- castShadows off on the light removes the shadow ----------------------------------------
     await apply(editor, [
-      { op: 'set', id: 'sun', path: ['actor', 'data', 'castShadows'], value: false },
+      { op: 'set', id: 'sun', path: rolePathOf('light', 'castShadows'), value: false },
     ]);
     await expect.poll(async () => (await hook()).lightIndex).toBe(-1);
     await settle();
@@ -234,7 +238,7 @@ test('T415 A4: directional shadow mask vs the CPU mask (IoU >= 0.9), castShadows
     console.log(`[t415] castShadows off: ${offCount} shadowed px`);
     expect(offCount).toBe(0);
     await apply(editor, [
-      { op: 'set', id: 'sun', path: ['actor', 'data', 'castShadows'], value: true },
+      { op: 'set', id: 'sun', path: rolePathOf('light', 'castShadows'), value: true },
     ]);
     await expect.poll(async () => (await hook()).lightIndex).toBe(0);
 
@@ -256,7 +260,7 @@ test('T415 A4: directional shadow mask vs the CPU mask (IoU >= 0.9), castShadows
     await expect
       .poll(
         async () =>
-          (await state(page))?.scene.entities.find((e) => e.id === 'sun')?.actor.data[
+          roleDataOf((await state(page))?.scene.entities.find((e) => e.id === 'sun'))[
             'castShadows'
           ],
       )

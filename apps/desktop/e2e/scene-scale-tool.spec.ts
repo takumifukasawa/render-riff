@@ -17,6 +17,7 @@ import type { PaletteKey } from '../src/renderer/src/stage3/view/editor-palette'
 import { paletteRgb, scenePxDistance } from './scene-pixels';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, toLayout } from './ui';
+import { testEntity } from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
 type Pt = { x: number; y: number };
@@ -92,14 +93,16 @@ test('SV02g: Scale tool: R, engine-drawn cube handles, axis / uniform drag with 
     const s0: Vec3 = [0.6, 0.5, 0.4];
     const h30 = Math.PI / 12;
     const r0: [number, number, number, number] = [0, Math.sin(h30), 0, Math.cos(h30)];
-    const cube: Entity = {
+    const cube: Entity = testEntity({
       id: 'scale-cube',
       name: 'Scale cube',
       parent: null,
       transform: { t: at, r: r0, s: s0 },
-      actor: { type: 'mesh', sub: 'cube', data: { color: [0.8, 0.8, 0.8] } },
+      role: 'mesh',
+      sub: 'cube',
+      data: { color: [0.8, 0.8, 0.8] },
       components: [],
-    };
+    });
     await editor.evaluate(
       (c) => window.__renderRiffTest!.scene!.apply!([{ op: 'add', entities: [c] }]),
       cube,

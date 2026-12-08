@@ -18,6 +18,7 @@ import type { JSHandle, Locator, Page } from '@playwright/test';
 import { expect, launchApp, test, type Launched } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
 import { activateTab, dockTab, toLayout } from './ui';
+import { roleDataOf, roleTypeOf } from '../../../packages/scene/src/test-builders';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -98,8 +99,9 @@ test('Project panel: double-click opens a scene and applies a LUT; drag and drop
     await lut.click();
     const lutOf = async () =>
       (
-        (await state(editor)).scene.entities.find((e) => e.actor.type === 'postProcess')?.actor
-          .data['grade'] as { lut?: { path?: string } } | undefined
+        roleDataOf(
+          (await state(editor)).scene.entities.find((e) => roleTypeOf(e) === 'postProcess'),
+        )['grade'] as { lut?: { path?: string } } | undefined
       )?.lut?.path ?? '';
     expect(await lutOf()).toBe(''); // a click did not apply it
     await lut.dblclick();
@@ -143,7 +145,7 @@ test('Project panel: double-click opens a scene and applies a LUT; drag and drop
     await expect.poll(async () => (await state(editor)).scene.entities.length).toBe(before + 1);
     const s1 = await state(editor);
     const added = s1.scene.entities.find(
-      (e) => e.actor.type === 'sdf' && e.actor.data['map'] === 'pb04-blob.glsl',
+      (e) => roleTypeOf(e) === 'sdf' && roleDataOf(e)['map'] === 'pb04-blob.glsl',
     );
     expect(added).toBeTruthy();
     expect(added!.parent).toBeNull();
@@ -156,14 +158,14 @@ test('Project panel: double-click opens a scene and applies a LUT; drag and drop
     await activateTab(editor, 'Project');
     const dt2 = await startDrag(editor, sdfItem);
     await activateTab(editor, 'Hierarchy');
-    const parentId = s1.scene.entities.find((e) => e.actor.type === 'postProcess')!.id;
+    const parentId = s1.scene.entities.find((e) => roleTypeOf(e) === 'postProcess')!.id;
     const row = editor.getByTestId(`hierarchy-row-${parentId}`);
     expect(await dragOver(row, dt2)).toBe(true);
     await drop(row, null, dt2);
     await expect
       .poll(async () =>
         (await state(editor)).scene.entities.some(
-          (e) => e.actor.type === 'sdf' && e.parent === parentId,
+          (e) => roleTypeOf(e) === 'sdf' && e.parent === parentId,
         ),
       )
       .toBe(true);
@@ -235,7 +237,7 @@ test('Project panel: double-click opens a scene and applies a LUT; drag and drop
     await expect.poll(async () => (await state(editor)).scene.entities.length).toBe(before + 1);
     expect(
       (await state(editor)).scene.entities.some(
-        (e) => e.actor.type === 'sdf' && e.actor.data['map'] === 'pb04-blob.glsl' && !e.parent,
+        (e) => roleTypeOf(e) === 'sdf' && roleDataOf(e)['map'] === 'pb04-blob.glsl' && !e.parent,
       ),
     ).toBe(true);
     // the activated tab stays active after the drag (UE5)
@@ -270,7 +272,7 @@ test('Project panel: double-click opens a scene and applies a LUT; drag and drop
     await centre('drop');
     await expect.poll(async () => (await state(editor)).scene.entities.length).toBe(before + 1);
     const placed = (await state(editor)).scene.entities.find(
-      (e) => e.actor.type === 'sdf' && e.actor.data['map'] === 'pb04-blob.glsl',
+      (e) => roleTypeOf(e) === 'sdf' && roleDataOf(e)['map'] === 'pb04-blob.glsl',
     )!;
     expect(placed.parent).toBeNull();
     expect(placed.transform.t[1]).toBeCloseTo(0, 3);

@@ -23,17 +23,21 @@ import type {} from '../src/renderer/src/play/play-boot';
 import { expect, launchApp, test, type Hook, type Launched } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
 import { play, toLayout } from './ui';
+import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 test.describe.configure({ mode: 'serial' });
 
-const cube = (id: string): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0.5, 0] } },
-  components: [],
-});
+const cube = (id: string): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: 'mesh',
+    sub: 'cube',
+    data: { color: [1, 0.5, 0] },
+    components: [],
+  });
 
 const ids = (scene: { entities: { id: string }[] }) => scene.entities.map((e) => e.id);
 const fileIds = (root: string, name: string) =>

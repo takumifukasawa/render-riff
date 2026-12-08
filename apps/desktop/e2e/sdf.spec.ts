@@ -38,6 +38,14 @@ import {
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, addIphone, dockTab, toLayout } from './ui';
 import { seedSketchRoot } from './sketch-root';
+import {
+  roleDataOf,
+  rolePathOf,
+  roleSpec,
+  roleSpecOf,
+  rot,
+  testEntity,
+} from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
 type Region = { x: number; y: number; width: number; height: number };
@@ -56,14 +64,16 @@ const norm = (a: Vec3): Vec3 => {
   return [a[0] / l, a[1] / l, a[2] / l];
 };
 
-const sdfEntity = (id: string, t: Vec3, scale: number, map = 'sphere.glsl'): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t, r: [0, 0, 0, 1], s: [scale, scale, scale] },
-  actor: { type: 'sdf', data: { map, size: [0.5, 0.5, 0.5], color: [0.9, 0.5, 0.2] } },
-  components: [],
-});
+const sdfEntity = (id: string, t: Vec3, scale: number, map = 'sphere.glsl'): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t, r: rot(), s: [scale, scale, scale] },
+    role: 'sdf',
+    data: { map, size: [0.5, 0.5, 0.5], color: [0.9, 0.5, 0.2] },
+    components: [],
+  });
 
 /** Nearest t >= 0 where `o + d t` (d unit) meets the sphere, or null. */
 function raySphere(o: Vec3, d: Vec3, c: Vec3, r: number): number | null {
@@ -184,7 +194,7 @@ test('T416 A5: an SDF sphere is hidden by nearer real depth and hides the wall b
     const centre = add(add(eye, back, -1.2), side, 0.15);
     await apply(editor, [
       { op: 'add', entities: [sdfEntity('a5-sphere', centre, R / 0.5)] },
-      { op: 'set', id: 'grid', path: ['actor', 'data', 'enabled'], value: false },
+      { op: 'set', id: 'grid', path: rolePathOf('grid', 'enabled'), value: false },
     ]);
     // the map file is loaded + compiled on the output side (sketches/sdf/sphere.glsl, default)
     const sdf = () => page.evaluate(() => window.__renderRiffStage3!.sdf());
@@ -393,18 +403,20 @@ test('T416: the SDF casts into the shadow map (CPU mask IoU), map(p) apply + a f
     const R = 0.3; // world radius: scale 0.6 x the default map's 0.5
     const GAP = 0.45;
     const groundTop = centre[1] - R - GAP;
-    const ground: Entity = {
+    const ground: Entity = testEntity({
       id: 'ground',
       name: 'ground',
       parent: null,
-      transform: { t: [centre[0], groundTop - 0.05, centre[2]], r: [0, 0, 0, 1], s: [8, 0.1, 8] },
-      actor: { type: 'mesh', sub: 'cube', data: { color: [0.7, 0.7, 0.7] } },
+      transform: { t: [centre[0], groundTop - 0.05, centre[2]], r: rot(), s: [8, 0.1, 8] },
+      role: 'mesh',
+      sub: 'cube',
+      data: { color: [0.7, 0.7, 0.7] },
       components: [],
-    };
+    });
     const toLight = norm(add(add([0, 1, 0], [-fwd[0], 0, -fwd[2]], 0.2), right, 0.8));
     await apply(editor, [
       { op: 'add', entities: [ground, sdfEntity('ball', centre, R / 0.5)] },
-      { op: 'set', id: 'grid', path: ['actor', 'data', 'enabled'], value: false },
+      { op: 'set', id: 'grid', path: rolePathOf('grid', 'enabled'), value: false },
       { op: 'set', id: 'sun', path: ['transform', 'r'], value: rotationFromZ(toLight) },
     ]);
     await expect.poll(async () => (await sdf()).drawn, { timeout: 30_000 }).toBe(1);
@@ -592,10 +604,9 @@ test('T416: the SDF casts into the shadow map (CPU mask IoU), map(p) apply + a f
     await expect.poll(async () => (await state(editor))!.scene.entities.length).toBe(before + 1);
     const added = (await state(editor))!.scene.entities.at(-1)!;
     expect(added.name).toBe('SDF Object');
-    expect(added.actor).toMatchObject({
-      type: 'sdf',
-      data: { map: 'sphere.glsl', size: [0.5, 0.5, 0.5] },
-    });
+    expect(roleSpecOf(added)).toMatchObject(
+      roleSpec('sdf', undefined, { map: 'sphere.glsl', size: [0.5, 0.5, 0.5] }),
+    );
     await expect(editor.getByTestId('inspector-section-entity-a-sdf')).toBeVisible();
     const mapField = editor.getByTestId('inspector-sdf-map');
     await expect(mapField).toHaveValue('sphere.glsl');
@@ -604,7 +615,7 @@ test('T416: the SDF casts into the shadow map (CPU mask IoU), map(p) apply + a f
     await expect
       .poll(
         async () =>
-          (await state(page))?.scene.entities.find((e) => e.id === added.id)?.actor.data['map'],
+          roleDataOf((await state(page))?.scene.entities.find((e) => e.id === added.id))['map'],
       )
       .toBe('ring.glsl');
     // the new file is created from the default sphere on the output side and compiled

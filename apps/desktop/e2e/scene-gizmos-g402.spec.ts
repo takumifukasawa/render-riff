@@ -11,6 +11,7 @@
 import type { Page } from '@playwright/test';
 import {
   actorDefaultData,
+  rotationFromQuat,
   rotationFromZ,
   sceneRegistry,
   type Entity,
@@ -24,6 +25,17 @@ import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, toLayout } from './ui';
+import {
+  roleDataOf,
+  rolePathOf,
+  roleSpec,
+  type RoleSpec,
+  roleSubOf,
+  roleTypeOf,
+  rot,
+  testEntity,
+} from '../../../packages/scene/src/test-builders';
+import type { JsonObject } from '@render-riff/scene';
 
 type Vec3 = [number, number, number];
 type Quat = [number, number, number, number];
@@ -43,16 +55,17 @@ const helpers = (p: Page) => p.evaluate(() => window.__renderRiffSceneTab!.helpe
 const pilotId = (p: Page) => p.evaluate(() => window.__renderRiffSceneTab!.pilot());
 const undoDepth = async (p: Page) => (await state(p))!.undoDepth!;
 
-const entity = (id: string, actor: Entity['actor'], t: Vec3, r: Quat = [0, 0, 0, 1]): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t, r, s: [1, 1, 1] },
-  actor,
-  components: [],
-});
+const entity = (id: string, actor: RoleSpec, t: Vec3, r: Quat = rot()): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t, r, s: [1, 1, 1] },
+    role: actor,
+    components: [],
+  });
 const data = (type: string, sub?: string, extra: Record<string, unknown> = {}) =>
-  ({ ...actorDefaultData(sceneRegistry, type, sub), ...extra }) as Entity['actor']['data'];
+  ({ ...actorDefaultData(sceneRegistry, type, sub), ...extra }) as JsonObject;
 
 /** The first two columns of the rotation matrix of a quaternion: right (+X) and up (+Y). */
 function axesOf(q: readonly number[]): { right: Vec3; up: Vec3; forward: Vec3 } {
@@ -110,23 +123,19 @@ test('G402: Point light Range (inspector, falloff readback, range sphere)', asyn
         op: 'add',
         entities: [
           {
-            ...entity(
-              'floor',
-              { type: 'mesh', sub: 'cube', data: { color: FLOOR } },
-              [0, -0.05, 0],
-            ),
-            transform: { t: [0, -0.05, 0], r: [0, 0, 0, 1], s: [12, 0.1, 12] },
+            ...entity('floor', roleSpec('mesh', 'cube', { color: FLOOR }), [0, -0.05, 0]),
+            transform: { t: [0, -0.05, 0], r: rot(), s: [12, 0.1, 12] },
           },
           entity(
             'pt',
-            {
-              type: 'light',
-              sub: 'point',
-              data: data('light', 'point', {
+            roleSpec(
+              'light',
+              'point',
+              data('light', 'point', {
                 intensity: LIGHT.intensity,
                 range: LIGHT.range,
               }),
-            },
+            ),
             [0, LIGHT.height, 0],
           ),
         ],
@@ -195,7 +204,7 @@ test('G402: Point light Range (inspector, falloff readback, range sphere)', asyn
     await range.click();
     await editor.keyboard.type('0');
     await editor.keyboard.press('Enter');
-    await expect.poll(async () => (await entityOf(editor, 'pt'))?.actor.data['range']).toBe(0);
+    await expect.poll(async () => roleDataOf(await entityOf(editor, 'pt'))['range']).toBe(0);
     expect(await undoDepth(editor)).toBe(d0 + 1);
     await expect
       .poll(async () => (await output.evaluate(() => window.__renderRiffStage3!.lights())).data[7])
@@ -219,14 +228,14 @@ test('G402: Point light Range (inspector, falloff readback, range sphere)', asyn
       .poll(
         async () =>
           (await state(editor))!.scene.entities.filter(
-            (e) => e.actor.type === 'light' && e.actor.sub === 'point',
+            (e) => roleTypeOf(e) === 'light' && roleSubOf(e) === 'point',
           ).length,
       )
       .toBe(2);
     const added = (await state(editor))!.scene.entities.find(
-      (e) => e.actor.sub === 'point' && e.id !== 'pt',
+      (e) => roleSubOf(e) === 'point' && e.id !== 'pt',
     )!;
-    expect(added.actor.data['range']).toBe(10);
+    expect(roleDataOf(added)['range']).toBe(10);
   } finally {
     await app.close();
   }
@@ -246,13 +255,13 @@ test('G402: Pilot looks in place and keeps the roll (rolled camera, straight-dow
         entities: [
           entity(
             'r-vcam',
-            { type: 'virtualCamera', data: data('virtualCamera', undefined, { fov: 50 }) },
+            roleSpec('virtualCamera', undefined, data('virtualCamera', undefined, { fov: 50 })),
             at,
-            rolledQ,
+            rotationFromQuat(rolledQ),
           ),
           entity(
             'r-down',
-            { type: 'light', sub: 'directional', data: data('light', 'directional') },
+            roleSpec('light', 'directional', data('light', 'directional')),
             [1.2, 2, 0],
             rotationFromZ([0, 1, 0]) as Quat,
           ),
@@ -368,15 +377,16 @@ test('G402: the Main Camera frustum (near / far plane corners, dashed far, SV02h
         entities: [
           entity(
             'f-vcam',
-            {
-              type: 'virtualCamera',
-              data: data('virtualCamera', undefined, { ...LENS, blendIn: 0 }),
-            },
+            roleSpec(
+              'virtualCamera',
+              undefined,
+              data('virtualCamera', undefined, { ...LENS, blendIn: 0 }),
+            ),
             eye,
           ),
         ],
       },
-      { op: 'set', id: 'main-camera', path: ['actor', 'data', 'live'], value: 'f-vcam' },
+      { op: 'set', id: 'main-camera', path: rolePathOf('camera', 'live'), value: 'f-vcam' },
     ]);
     await expect
       .poll(async () => {
@@ -440,7 +450,9 @@ test('G402: the Main Camera frustum (near / far plane corners, dashed far, SV02h
     expect(p).not.toBeNull();
 
     // a lens edit moves the planes (far 20 -> 8)
-    await apply(editor, [{ op: 'set', id: 'f-vcam', path: ['actor', 'data', 'far'], value: 8 }]);
+    await apply(editor, [
+      { op: 'set', id: 'f-vcam', path: rolePathOf('virtualCamera', 'far'), value: 8 },
+    ]);
     await expect
       .poll(async () =>
         (await editor.evaluate(() => window.__renderRiffSceneTab!.helperLines('cameraMain'))).some(

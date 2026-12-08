@@ -20,17 +20,20 @@ import type { Entity } from '@render-riff/scene';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test, type Hook } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
+import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 test.describe.configure({ mode: 'serial' });
 
-const cube: Entity = {
+const cube: Entity = testEntity({
   id: 'pj04',
   name: 'pj04',
   parent: null,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0.5, 0] } },
+  transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+  role: 'mesh',
+  sub: 'cube',
+  data: { color: [1, 0.5, 0] },
   components: [],
-};
+});
 const EDITED =
   'vec3 acceleration(vec3 position, vec3 velocity, float time) { return vec3(7.0); }\n';
 const SDF = 'float sdfCustom(vec3 p) { return length(p) - 0.5; }\n';

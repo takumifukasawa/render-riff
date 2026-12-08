@@ -23,6 +23,13 @@ import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, addIphone, toLayout } from './ui';
+import {
+  roleSpec,
+  type RoleSpec,
+  rot,
+  testEntity,
+} from '../../../packages/scene/src/test-builders';
+import type { JsonObject } from '@render-riff/scene';
 
 type Vec3 = [number, number, number];
 type Quat = [number, number, number, number];
@@ -93,16 +100,17 @@ async function drag(p: Page, from: Pt, to: Pt, o: { escape?: boolean; steps?: nu
   await p.mouse.up();
 }
 
-const entity = (id: string, actor: Entity['actor'], t: Vec3, r: Quat = [0, 0, 0, 1]): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t, r, s: [1, 1, 1] },
-  actor,
-  components: [],
-});
+const entity = (id: string, actor: RoleSpec, t: Vec3, r: Quat = rot()): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t, r, s: [1, 1, 1] },
+    role: actor,
+    components: [],
+  });
 const data = (type: string, sub?: string, extra: Record<string, unknown> = {}) =>
-  ({ ...actorDefaultData(sceneRegistry, type, sub), ...extra }) as Entity['actor']['data'];
+  ({ ...actorDefaultData(sceneRegistry, type, sub), ...extra }) as JsonObject;
 
 test.describe.configure({ mode: 'serial' });
 
@@ -132,16 +140,12 @@ test('G401: icons select, rotate gizmo on a light (one undo step), spot cone, Pi
         op: 'add',
         entities: [
           {
-            ...entity(
-              'g-cube',
-              { type: 'mesh', sub: 'cube', data: data('mesh', 'cube') },
-              [0, 0.75, 0],
-            ),
-            transform: { t: [0, 0.75, 0], r: [0, 0, 0, 1], s: [1.5, 1.5, 1.5] },
+            ...entity('g-cube', roleSpec('mesh', 'cube', data('mesh', 'cube')), [0, 0.75, 0]),
+            transform: { t: [0, 0.75, 0], r: rot(), s: [1.5, 1.5, 1.5] },
           },
           entity(
             'g-sun',
-            { type: 'light', sub: 'directional', data: data('light', 'directional') },
+            roleSpec('light', 'directional', data('light', 'directional')),
             [-1.6, 2.2, 0.6],
             rotationFromZ([-d0[0], -d0[1], -d0[2]]) as Quat,
           ),
@@ -246,7 +250,7 @@ test('G401: icons select, rotate gizmo on a light (one undo step), spot cone, Pi
         entities: [
           entity(
             'g-spot',
-            { type: 'light', sub: 'spot', data: data('light', 'spot', { range: 3 }) },
+            roleSpec('light', 'spot', data('light', 'spot', { range: 3 })),
             [1.6, 2.4, 0.8],
             rotationFromZ([0, 1, 0]) as Quat,
           ),
@@ -274,7 +278,7 @@ test('G401: icons select, rotate gizmo on a light (one undo step), spot cone, Pi
         entities: [
           entity(
             'g-vcam',
-            { type: 'virtualCamera', data: data('virtualCamera', undefined, { fov: 50 }) },
+            roleSpec('virtualCamera', undefined, data('virtualCamera', undefined, { fov: 50 })),
             pvcAt,
             rotationFromZ(norm([pvcAt[0], pvcAt[1] - 0.6, pvcAt[2]])) as Quat,
           ),

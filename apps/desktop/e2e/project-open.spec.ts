@@ -13,6 +13,7 @@ import type {} from '../src/renderer/src/play/play-boot';
 import { expect, launchApp, test, type Hook, type Launched } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
 import { withLayout } from './ui';
+import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -21,14 +22,16 @@ const readJson = (path: string): unknown => JSON.parse(readFileSync(path, 'utf8'
 const projectsJson = (userData: string) =>
   readJson(join(userData, 'projects.json')) as { last: string | null; recent: string[] };
 
-const cube: Entity = {
+const cube: Entity = testEntity({
   id: 'pj02',
   name: 'pj02',
   parent: null,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0.5, 0] } },
+  transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+  role: 'mesh',
+  sub: 'cube',
+  data: { color: [1, 0.5, 0] },
   components: [],
-};
+});
 
 const writeProjects = (userData: string, last: string | null, recent: string[]) =>
   writeFileSync(

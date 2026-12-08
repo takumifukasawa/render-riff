@@ -16,6 +16,7 @@ import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, toLayout } from './ui';
 import { paletteRgb, rgbDistance, scenePxColor, scenePxDistance } from './scene-pixels';
+import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
 type Pt = { x: number; y: number };
@@ -72,15 +73,17 @@ test('SV02i: free rotate: faint sphere disc, ring priority, trackball drag with 
     const cam0 = (await sceneCam(output))!;
     const at = ahead(cam0);
     const s0: Vec3 = [0.6, 0.5, 0.4];
-    const r0: [number, number, number, number] = [0, 0, 0, 1];
-    const cube: Entity = {
+    const r0 = rot();
+    const cube: Entity = testEntity({
       id: 'free-cube',
       name: 'Free cube',
       parent: null,
       transform: { t: at, r: r0, s: s0 },
-      actor: { type: 'mesh', sub: 'cube', data: { color: [0.8, 0.8, 0.8] } },
+      role: 'mesh',
+      sub: 'cube',
+      data: { color: [0.8, 0.8, 0.8] },
       components: [],
-    };
+    });
     await editor.evaluate(
       (c) => window.__renderRiffTest!.scene!.apply!([{ op: 'add', entities: [c] }]),
       cube,

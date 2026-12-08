@@ -19,6 +19,7 @@ import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, addIphone, play, toLayout } from './ui';
+import { rolePathOf, rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
 type Rgb = readonly [number, number, number];
@@ -44,7 +45,7 @@ const apply = (p: Page, ops: SceneOp[]) =>
 async function setLive(editor: Page, output: Page, mode: 'phone' | 'free'): Promise<void> {
   const live = mode === 'phone' ? 'iphone-camera' : null;
   await apply(editor, [
-    { op: 'set', id: 'main-camera', path: ['actor', 'data', 'live'], value: live },
+    { op: 'set', id: 'main-camera', path: rolePathOf('camera', 'live'), value: live },
   ]);
   await expect
     .poll(async () => (await output.evaluate(() => window.__renderRiffStage3!.cameras())).live, {
@@ -302,14 +303,16 @@ test('V401: helpers only in the scene view, after post (bloom does not touch the
     await setLive(editor, page, 'phone');
 
     // --- depth test: a real object in front of the axis hides it in the scene view -------------
-    const cube: Entity = {
+    const cube: Entity = testEntity({
       id: 'helper-cube',
       name: 'Helper cube',
       parent: null,
-      transform: { t: [0.5, 0, 0], r: [0, 0, 0, 1], s: [0.8, 0.8, 0.8] },
-      actor: { type: 'mesh', sub: 'cube', data: { color: [0, 0, 1] } },
+      transform: { t: [0.5, 0, 0], r: rot(), s: [0.8, 0.8, 0.8] },
+      role: 'mesh',
+      sub: 'cube',
+      data: { color: [0, 0, 1] },
       components: [],
-    };
+    });
     await apply(editor, [{ op: 'add', entities: [cube] }]);
     await expect
       .poll(async () => (await page.evaluate(() => window.__renderRiffStage3!.meshes())).count)

@@ -11,6 +11,7 @@ import type { Entity, SceneOp } from '@render-riff/scene';
 import { expect, launchApp, test } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
+import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -20,14 +21,16 @@ const state = (p: Page) =>
   ) as Promise<SceneStateView | null>;
 const apply = (p: Page, ops: SceneOp[]) =>
   p.evaluate((o) => window.__renderRiffTest!.scene!.apply!(o), ops);
-const cube: Entity = {
+const cube: Entity = testEntity({
   id: 'pj01',
   name: 'pj01',
   parent: null,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0.5, 0] } },
+  transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+  role: 'mesh',
+  sub: 'cube',
+  data: { color: [1, 0.5, 0] },
   components: [],
-};
+});
 const readJson = (path: string): unknown => JSON.parse(readFileSync(path, 'utf8'));
 
 test('a project folder without project.json gets one on open and scenes save there', async () => {

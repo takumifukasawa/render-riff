@@ -17,6 +17,7 @@ import { expect, launchApp, test } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
 import { activateTab, toLayout } from './ui';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
+import { roleDataOf, roleSubOf, roleTypeOf, rot } from '../../../packages/scene/src/test-builders';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -91,9 +92,9 @@ test('hierarchy + inspector: add, edit, undo / redo, rename, reparent, duplicate
       expect(cube).toMatchObject({
         name: 'Cube',
         parent: null,
-        transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-        actor: { type: 'mesh', sub: 'cube' },
+        transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
       });
+      expect([roleTypeOf(cube), roleSubOf(cube)]).toEqual(['mesh', 'cube']);
       await expect(row(editor, boxId)).toHaveAttribute('aria-selected', 'true');
       await expect(editor.getByTestId('inspector-section-entity-transform')).toBeVisible();
       await expect(editor.getByTestId('inspector-section-entity-a-mesh')).toBeVisible();
@@ -122,15 +123,13 @@ test('hierarchy + inspector: add, edit, undo / redo, rename, reparent, duplicate
       await editor.keyboard.press('Enter');
       await expect
         .poll(async () => (await entity(output, boxId))?.transform.r.map((v) => +v.toFixed(4)))
-        .toEqual([0.7071, 0, 0, 0.7071]);
+        .toEqual(rot(90).map((v) => +v.toFixed(4)));
       await expect(rx).toHaveAttribute('aria-valuenow', '90');
 
       // 4) undo / redo with the focus outside the code editor (the hierarchy)
       await row(editor, boxId).click();
       await editor.keyboard.press('Control+z'); // rotation
-      await expect
-        .poll(async () => (await entity(output, boxId))?.transform.r)
-        .toEqual([0, 0, 0, 1]);
+      await expect.poll(async () => (await entity(output, boxId))?.transform.r).toEqual(rot());
       await editor.keyboard.press('Control+z'); // the whole scrub = one step
       await expect.poll(async () => (await entity(output, boxId))?.transform.t[1]).toBe(0);
       await editor.keyboard.press('Control+z'); // typed x
@@ -247,35 +246,30 @@ test('hierarchy + inspector: add, edit, undo / redo, rename, reparent, duplicate
       await editor.getByTestId('hierarchy-add').click();
       await editor.getByTestId('hierarchy-add-point-light').click();
       await expect
-        .poll(async () => (await added(output)).filter((x) => x.actor.type === 'light').length)
+        .poll(async () => (await added(output)).filter((x) => roleTypeOf(x) === 'light').length)
         .toBe(1);
-      const point = (await added(output)).find((x) => x.actor.type === 'light')!;
-      expect(point).toMatchObject({
-        name: 'Point Light',
-        actor: { type: 'light', sub: 'point' },
-      });
+      const point = (await added(output)).find((x) => roleTypeOf(x) === 'light')!;
+      expect(point).toMatchObject({ name: 'Point Light' });
+      expect([roleTypeOf(point), roleSubOf(point)]).toEqual(['light', 'point']);
       await expect(row(editor, point.id)).toHaveAttribute('aria-selected', 'true');
       // 10) S401: Add > Input > iPhone adds the iPhone Source + iPhone Camera (one undo step) and
       // leaves the Main Camera's Live alone (the default scene has neither)
       expect(await entity(output, 'capture-source')).toBeUndefined();
       expect(await entity(output, 'iphone-camera')).toBeUndefined();
-      const liveOf = async () => (await entity(output, 'main-camera'))!.actor.data['live'];
+      const liveOf = async () => roleDataOf((await entity(output, 'main-camera'))!)['live'];
       const liveBefore = await liveOf();
       expect(liveBefore).toBeNull(); // C402: Live empty = the Main Camera's own view
       await editor.getByTestId('hierarchy-add').click();
       await editor.getByTestId('hierarchy-add-iphone').click();
       await expect
         .poll(() => entity(output, 'capture-source'))
-        .toMatchObject({
-          name: 'iPhone Source',
-          parent: null,
-          actor: { type: 'iphoneSource' },
-        });
+        .toMatchObject({ name: 'iPhone Source', parent: null });
+      expect(roleTypeOf(await entity(output, 'capture-source'))).toBe('iphoneSource');
       expect(await entity(output, 'iphone-camera')).toMatchObject({
         name: 'iPhone Camera',
         parent: null,
-        actor: { type: 'iphoneCamera' },
       });
+      expect(roleTypeOf(await entity(output, 'iphone-camera'))).toBe('iphoneCamera');
       expect(await liveOf()).toBe(liveBefore);
       await expect(row(editor, 'capture-source')).toHaveAttribute('aria-selected', 'true');
       await activateTab(editor, 'Hierarchy');

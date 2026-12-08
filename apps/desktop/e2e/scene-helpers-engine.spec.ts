@@ -17,6 +17,8 @@ import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, toLayout } from './ui';
+import { rot, testEntity } from '../../../packages/scene/src/test-builders';
+import type { JsonObject } from '@render-riff/scene';
 
 type Vec3 = [number, number, number];
 type Rgb = readonly [number, number, number];
@@ -114,14 +116,16 @@ test('SV02b: engine-drawn light helpers in the Scene view only, depth-tested, Gi
 
     // a point light with a 1 m range, selected (its range circles are drawn only when selected)
     const at: Vec3 = [0.4, 0.6, 0.4];
-    const bulb: Entity = {
+    const bulb: Entity = testEntity({
       id: 'sv02b-bulb',
       name: 'SV02b bulb',
       parent: null,
-      transform: { t: at, r: [0, 0, 0, 1], s: [1, 1, 1] },
-      actor: { type: 'light', sub: 'point', data: { color: [1, 1, 1], intensity: 1, range: 1 } },
+      transform: { t: at, r: rot(), s: [1, 1, 1] },
+      role: 'light',
+      sub: 'point',
+      data: { color: [1, 1, 1], intensity: 1, range: 1 },
       components: [],
-    };
+    });
     await apply(editor, [{ op: 'add', entities: [bulb] }]);
     await activateTab(editor, 'Hierarchy');
     await editor.getByTestId('hierarchy-row-sv02b-bulb').click();
@@ -165,14 +169,16 @@ test('SV02b: engine-drawn light helpers in the Scene view only, depth-tested, Gi
     console.log(`[sv02b] +x point before the cube ${before}`);
     expect(before).not.toBeNull();
     expect(before!).toBeLessThan(TOL);
-    const cube: Entity = {
+    const cube: Entity = testEntity({
       id: 'sv02b-cube',
       name: 'SV02b cube',
       parent: null,
-      transform: { t: front, r: [0, 0, 0, 1], s: [0.5, 0.5, 0.5] },
-      actor: { type: 'mesh', sub: 'cube', data: { color: [0, 0, 1] } },
+      transform: { t: front, r: rot(), s: [0.5, 0.5, 0.5] },
+      role: 'mesh',
+      sub: 'cube',
+      data: { color: [0, 0, 1] },
       components: [],
-    };
+    });
     await apply(editor, [{ op: 'add', entities: [cube] }]);
     await expect
       .poll(async () => await nearest(page, 'scene', front, SELECTION, 2), { timeout: 15_000 })
@@ -257,22 +263,20 @@ test('SV02h / SV02f: engine-drawn frustum lines, far side capped, no plane fills
       look.target[2] + look.distance * Math.cos(look.pitch) * Math.cos(look.yaw),
     ];
     await page.evaluate((s) => window.__renderRiffStage3!.setViewCamera('scene', s), look);
-    const vcam: Entity = {
+    const vcam: Entity = testEntity({
       id: 'sv02h-vcam',
       name: 'SV02h camera',
       parent: null,
-      transform: { t: camAt, r: [0, 0, 0, 1], s: [1, 1, 1] },
-      actor: {
-        type: 'virtualCamera',
-        data: {
-          ...actorDefaultData(sceneRegistry, 'virtualCamera', undefined),
-          fov: 50,
-          near: 0.3,
-          far: 500,
-        } as Entity['actor']['data'],
-      },
+      transform: { t: camAt, r: rot(), s: [1, 1, 1] },
+      role: 'virtualCamera',
+      data: {
+        ...actorDefaultData(sceneRegistry, 'virtualCamera', undefined),
+        fov: 50,
+        near: 0.3,
+        far: 500,
+      } as JsonObject,
       components: [],
-    };
+    });
     await apply(editor, [{ op: 'add', entities: [vcam] }]);
     // the output's parts: the camera's frustum lines, the far rectangle capped at 1.5 x the
     // distance (SV02h); no plane fills any more (SV02f, user 2026-12-05)

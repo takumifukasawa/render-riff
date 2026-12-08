@@ -20,6 +20,7 @@ import { generateDemoClip } from '../../../packages/frame-format/tools/demo-clip
 import { expect, launchApp, test, type Launched } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
 import { activateTab, dockTab, toLayout } from './ui';
+import { roleDataOf, roleTypeOf } from '../../../packages/scene/src/test-builders';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -125,7 +126,7 @@ test('Project panel review fixes (PF03): Code tab forward, reasons by keyboard, 
     await menu.getByTestId('project-menu-place').click();
     await expect.poll(async () => (await state(editor)).scene.entities.length).toBe(before + 1);
     const placed = (await state(editor)).scene.entities.find(
-      (e) => e.actor.type === 'sdf' && e.actor.data['map'] === 'pf03-a.glsl',
+      (e) => roleTypeOf(e) === 'sdf' && roleDataOf(e)['map'] === 'pf03-a.glsl',
     )!;
     expect(placed.parent).toBeNull();
     expect((await state(editor)).undoDepth).toBe(depth0 + 1);
@@ -151,10 +152,10 @@ test('Project panel review fixes (PF03): Code tab forward, reasons by keyboard, 
     expect(await dropOn(editor.getByTestId('hierarchy-tree'), lut, dt)).toBe('ok');
     await expect.poll(async () => (await state(editor)).scene.entities.length).toBe(before + 1);
     const volumes = (await state(editor)).scene.entities.filter(
-      (e) => e.actor.type === 'postProcess',
+      (e) => roleTypeOf(e) === 'postProcess',
     );
     const added = volumes.at(-1)!;
-    expect((added.actor.data['grade'] as { lut?: { path?: string } } | undefined)?.lut?.path).toBe(
+    expect((roleDataOf(added)['grade'] as { lut?: { path?: string } } | undefined)?.lut?.path).toBe(
       'looks/pf03.cube',
     );
     await expect(editor.getByTestId(`hierarchy-row-${added.id}`)).toHaveAttribute(
@@ -182,7 +183,7 @@ test('Project panel review fixes (PF03): Code tab forward, reasons by keyboard, 
     await expect
       .poll(async () => {
         const e = (await state(editor)).scene.entities.find((x) => x.id === first.id)!;
-        return (e.actor.data['grade'] as { lut?: { path?: string } } | undefined)?.lut?.path;
+        return (roleDataOf(e)['grade'] as { lut?: { path?: string } } | undefined)?.lut?.path;
       })
       .toBe('looks/pf03.cube');
     expect((await state(editor)).undoDepth).toBe(depth1 + 1);
