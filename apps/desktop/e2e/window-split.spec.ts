@@ -1,7 +1,8 @@
 // T411 (decision 0011 #2; plan A11 / A12): the output window and the editor window are two
 // renderer processes linked by a MessagePort.
 //  - A11: an editor long task (200 ms busy loop every 1 s for 10 s) does not stall the output:
-//    output frame-interval p95 changes < 1 ms and no interval spans more than 2 vsync (counted in vsyncs, Q96).
+//    output frame-interval p95 changes < 1 ms and no interval spans more than 2 vsync (counted in vsyncs, Q96)
+//    while an editor busy run (+ 50 ms) is going on (decision 0026: intervals outside them are logged).
 //  - A12: reloading / crashing the editor does not stop the output (its frame counter keeps
 //    advancing, params unchanged) and the editor gets the running sources back; reloading the
 //    output restores it from last-good and the editor links again.
@@ -24,7 +25,8 @@ import {
 } from './fixtures';
 import { PANIC_BYPASS_PLAYWRIGHT } from '../src/shared/panic-keys';
 import { toLayout } from './ui';
-import { classifyVsyncs } from '../../../scripts/vsync.mjs';
+import { attributeOverVsyncs, classifyVsyncs, intervalsOfTicks } from '../../../scripts/vsync.mjs';
+import { alignClocks, describeOutside } from './frame-attribution';
 import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 const FREE_FN = 'free-particles.acceleration';
@@ -53,6 +55,9 @@ const applyFromEditor = (h: Hook, text: string) =>
     FREE_FN,
     text,
   ] as const);
+
+/** Decision 0026: an editor busy run's time runs on this long after the run ends (ms). */
+const A11_TAIL_MS = 50;
 
 const waitHook = (p: Page) =>
   p.waitForFunction(() => window.__renderRiffTest !== undefined, null, { timeout: 90_000 });
@@ -113,6 +118,9 @@ test('A11: an editor long task (200 ms every 1 s, 10 s) does not stall the outpu
     return w.__busyRuns;
   });
   const runs = busyRuns.length;
+  // the busy runs are on the editor's wall clock: shift them to the output's (decision 0026)
+  const clock = await alignClocks(output, editor);
+  const busyRunsOut = busyRuns.map(([a, b]) => [a - clock.offset, b - clock.offset] as const);
   const streamsAfter = await streams();
   const outputLongTasks = await output.evaluate(() => {
     const w = window as unknown as {
@@ -146,7 +154,7 @@ test('A11: an editor long task (200 ms every 1 s, 10 s) does not stall the outpu
     .filter((x) => x.ms > 1.5 * vsync)
     .map(({ ms, end }) => {
       const start = end - ms;
-      const near = busyRuns.reduce((best, r) =>
+      const near = busyRunsOut.reduce((best, r) =>
         Math.abs(start - r[0]) < Math.abs(start - best[0]) ? r : best,
       );
       return {
@@ -164,7 +172,20 @@ test('A11: an editor long task (200 ms every 1 s, 10 s) does not stall the outpu
   expect(runs).toBeGreaterThanOrEqual(8);
   expect(Math.max(...control)).toBeGreaterThan(150);
   expect(Math.abs(pct(busy, 0.95) - pct(base, 0.95))).toBeLessThan(1);
-  expect(long).toEqual([]);
+  // decision 0026: an interval spanning 3+ vsyncs fails only when it overlaps a busy run (+ 50 ms);
+  // the action times are widened by the clock alignment's error bound (stricter, not looser)
+  const actions = busyRunsOut.map(([s0, e0]): [number, number] => [
+    s0 - clock.err,
+    e0 + A11_TAIL_MS + clock.err,
+  ]);
+  const { failing, outside } = attributeOverVsyncs(intervalsOfTicks(busyTicks), actions, vsync);
+  console.log(
+    `[window-split] A11 over 2 vsync: in busy runs ${failing.length}, outside ${outside.length} ${JSON.stringify(describeOutside(outside, t0))}; editor clock offset ${clock.offset.toFixed(2)} ms (+-${clock.err.toFixed(2)})`,
+  );
+  expect(
+    describeOutside(failing, t0),
+    `host tick intervals spanning more than 2 vsync (${vsync.toFixed(2)} ms) during an editor busy run (+ ${A11_TAIL_MS} ms)`,
+  ).toEqual([]);
 });
 
 test('A12: reloading the editor keeps the output running, params unchanged; the editor gets the sources back', async () => {

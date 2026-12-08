@@ -12,7 +12,14 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from './fixtures';
-import { classifyVsyncs } from '../../../scripts/vsync.mjs';
+import {
+  attributeOverVsyncs,
+  classifyVsyncs,
+  intervalsOfTicks,
+  tickAfter,
+  type TickInterval,
+} from '../../../scripts/vsync.mjs';
+import { describeOutside } from './frame-attribution';
 import { clearSelection, withLayout } from './ui';
 import type { Page } from '@playwright/test';
 import { linearToSrgb, srgbToLinear } from '@render-riff/gpu-pass';
@@ -41,6 +48,16 @@ const sample = (
   ] as const);
 const apply = (page: Page, id: string, text: string) =>
   page.evaluate(([i, t]) => window.__renderRiffTest!.userPass.apply(i, t), [id, text] as const);
+/** `apply` with its start on the page's wall clock (the clock of `timing.ticks`; CS05). */
+const applyTimed = (page: Page, id: string, text: string) =>
+  page.evaluate(
+    async ([i, t]) => {
+      const startedAt = performance.timeOrigin + performance.now();
+      const r = await window.__renderRiffTest!.userPass.apply(i, t);
+      return { ...r, startedAt };
+    },
+    [id, text] as const,
+  );
 const frames = async (page: Page, n = 4) => {
   const f0 = await page.evaluate(() => window.__renderRiffTest!.engineStats().frames);
   await expect
@@ -342,6 +359,8 @@ function stats(v: number[]) {
  * still catches a compile / pipeline regression of an order of magnitude.
  */
 const A7_P95_MS = { grade: 250, fullpass: 250 } as const;
+/** Decision 0026: an apply's time runs from the apply to this many frames after the swap's first frame. */
+const A7_AFTER_SWAP_FRAMES = 6;
 
 test('apply latency of both modes over 20 applies (A7)', async ({ hook }) => {
   test.setTimeout(240_000);
@@ -349,16 +368,30 @@ test('apply latency of both modes over 20 applies (A7)', async ({ hook }) => {
   const lat: Record<string, number[]> = { grade: [], fullpass: [] };
   const phases: Record<string, Array<Record<string, number | null>>> = { grade: [], fullpass: [] };
   const swapIntervals: number[] = [];
+  // CS05: the same intervals with their wall-clock times, and each apply's time (decision 0026)
+  const swapTicks: TickInterval[] = [];
+  const applyTimes: Array<[number, number]> = [];
+  const applyOf: Array<{ kind: string; i: number }> = [];
   // CS03: which apply each 2+ vsync interval belongs to (kind, index, phases, offset in its window)
   const slowSwaps: Array<Record<string, unknown>> = [];
   await setPost(page, { 'fullpass.enabled': true, 'fullpass.mode': 'scene' });
   await frames(page, 30);
-  // host tick intervals sampled around each apply (300 ms: the apply takes ~15 ms, so the window covers the swap and the first frames after it)
-  const withIntervals = async (kind: string, i: number, run: () => ReturnType<typeof apply>) => {
-    const iv = page.evaluate(() => window.__renderRiffTest!.timing.intervals(300));
+  // host ticks sampled around each apply (300 ms: the apply takes ~15 ms, so the window covers the swap and the first frames after it)
+  const withIntervals = async (
+    kind: string,
+    i: number,
+    run: () => ReturnType<typeof applyTimed>,
+  ) => {
+    const tk = page.evaluate(() => window.__renderRiffTest!.timing.ticks(300));
     const r = await run();
-    const xs = await iv;
+    const ticks = await tk;
+    const ivs = intervalsOfTicks(ticks);
+    const xs = ivs.map((x) => x.ms);
     swapIntervals.push(...xs);
+    swapTicks.push(...ivs);
+    // the swap's first frame: totalMs runs from the press (just after startedAt) to it
+    applyTimes.push([r.startedAt, tickAfter(ticks, r.startedAt + r.totalMs, A7_AFTER_SWAP_FRAMES)]);
+    applyOf.push({ kind, i });
     let at = 0;
     for (const x of xs) {
       if (x > 1.5 * 8.3)
@@ -376,7 +409,7 @@ test('apply latency of both modes over 20 applies (A7)', async ({ hook }) => {
   };
   for (let i = 0; i < 20; i++) {
     const g = await withIntervals('grade', i, () =>
-      apply(
+      applyTimed(
         page,
         GRADE,
         `vec3 grade(vec3 color, vec2 uv) {\n    return color * ${(0.5 + i * 0.01).toFixed(2)};\n}\n`,
@@ -386,7 +419,7 @@ test('apply latency of both modes over 20 applies (A7)', async ({ hook }) => {
     lat['grade']!.push(g.totalMs);
     phases['grade']!.push(g.phases);
     const f = await withIntervals('fullpass', i, () =>
-      apply(page, FULL, colorShader(0.2 + i * 0.01, 0.3, 0.4)),
+      applyTimed(page, FULL, colorShader(0.2 + i * 0.01, 0.3, 0.4)),
     );
     expect(f.status).toBe('applied');
     lat['fullpass']!.push(f.totalMs);
@@ -419,8 +452,20 @@ test('apply latency of both modes over 20 applies (A7)', async ({ hook }) => {
   expect(lat['fullpass']!.length).toBe(20);
   expect(stats(lat['grade']!).p95).toBeLessThanOrEqual(A7_P95_MS.grade);
   expect(stats(lat['fullpass']!).p95).toBeLessThanOrEqual(A7_P95_MS.fullpass);
+  // decision 0026: an interval spanning 3+ vsyncs fails only when it overlaps an apply's time
+  // (the apply to 6 frames after its swap's first frame); the others are logged (CS06)
+  const { failing, outside } = attributeOverVsyncs(swapTicks, applyTimes, vsync);
+  const label = (xs: typeof failing) =>
+    xs.map((x) => {
+      const a = x.action === null ? null : applyOf[x.action]!;
+      const t0 = x.action === null ? x.start : applyTimes[x.action]![0];
+      return { ...describeOutside([x], t0)[0], kind: a?.kind, i: a?.i };
+    });
+  console.log(
+    `[t409] A7 over 2 vsync: in an apply ${failing.length}, outside ${outside.length} ${JSON.stringify(label(outside))} (at = ms after the apply started)`,
+  );
   expect(
-    over,
-    `host tick intervals spanning more than 2 vsync (${vsync.toFixed(2)} ms) during the swaps (ms)`,
+    label(failing),
+    `host tick intervals spanning more than 2 vsync (${vsync.toFixed(2)} ms) from an apply to ${A7_AFTER_SWAP_FRAMES} frames after its swap (ms)`,
   ).toEqual([]);
 });

@@ -5,7 +5,8 @@
 //    back to the scene's authored value, the runtime layer empty in both windows, the scene edit
 //    still there (no undo step taken or added); the palette lists `scene.restart`; the button is
 //    >= 32 px tall in Show. Frame continuity: no host tick interval spanning more than 2 vsync
-//    while the restart runs (F407: classified by the vsyncs it spans, > 2.5 x the median).
+//    while the restart runs (F407: classified by the vsyncs it spans, > 2.5 x the median), counted
+//    from the click / key to 6 frames after the output's clock reset (decision 0026; the others logged).
 import type { Page } from '@playwright/test';
 import { DEFAULT_ORBIT, type Entity } from '@render-riff/scene';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
@@ -15,7 +16,13 @@ import { seedFreeParticles } from '../../../packages/vfx/src/free/seed';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { BASE_GLSL, FLOATS, expect, test, type Hook } from './fixtures';
 import { play, stopPlay, toLayout } from './ui';
-import { classifyVsyncs } from '../../../scripts/vsync.mjs';
+import {
+  attributeOverVsyncs,
+  classifyVsyncs,
+  intervalsOfTicks,
+  tickAfter,
+} from '../../../scripts/vsync.mjs';
+import { alignClocks, describeOutside } from './frame-attribution';
 import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 test.describe.configure({ mode: 'serial' });
@@ -35,6 +42,79 @@ const state = (p: Page) =>
 const post = (h: Hook) =>
   h.page.evaluate(() => window.__renderRiffTest!.graph.failure.postValues());
 const hostTime = (h: Hook) => h.page.evaluate(() => window.__renderRiffTest!.graph.stats().time);
+
+/** Decision 0026: the restart's time runs from the click / key to this many frames after the reset. */
+const RESTART_AFTER_FRAMES = 6;
+
+/**
+ * CS05: host ticks over `ms` (output wall clock) plus the wall-clock time of the first frame whose
+ * host time went back (the restart reached the output; null if it never did).
+ */
+const ticksAndReset = (page: Page, ms: number) =>
+  page.evaluate(async (m) => {
+    const h = window.__renderRiffTest!;
+    let prev = h.graph.stats().time;
+    let resetAt: number | null = null;
+    let on = true;
+    const watch = () => {
+      if (!on) return;
+      const t = h.graph.stats().time;
+      if (resetAt === null && t < prev - 0.05) resetAt = performance.timeOrigin + performance.now();
+      prev = t;
+      requestAnimationFrame(watch);
+    };
+    requestAnimationFrame(watch);
+    const ticks = await h.timing.ticks(m);
+    on = false;
+    return { ticks, resetAt };
+  }, ms);
+
+/** CS05: records (editor wall clock) when the restart is asked for: a press on the button or Mod+Alt+R. */
+const markRestartAsk = (editor: Page) =>
+  editor.evaluate(() => {
+    const w = window as unknown as { __restartAskAt: number | null };
+    w.__restartAskAt = null;
+    const mark = () => {
+      w.__restartAskAt ??= performance.timeOrigin + performance.now();
+    };
+    window.addEventListener(
+      'pointerdown',
+      (e) => {
+        if ((e.target as Element | null)?.closest?.('[data-testid="header-restart"]')) mark();
+      },
+      { capture: true },
+    );
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.altKey && (e.metaKey || e.ctrlKey) && e.code === 'KeyR') mark();
+      },
+      { capture: true },
+    );
+  });
+
+/**
+ * CS05 (decision 0026): the restart's over-2-vsync intervals: those from the ask (editor clock,
+ * shifted to the output's and widened by the alignment error) to 6 frames after the reset fail;
+ * the rest are logged. No reset seen: the action runs to the end of the window (stricter).
+ */
+async function restartFrames(
+  hook: Hook,
+  sample: { ticks: number[]; resetAt: number | null },
+  vsync: number,
+) {
+  const askAt = await hook.editor.evaluate(
+    () => (window as unknown as { __restartAskAt: number | null }).__restartAskAt,
+  );
+  expect(askAt, 'the restart ask was recorded in the editor').not.toBeNull();
+  const clock = await alignClocks(hook.page, hook.editor);
+  const start = askAt! - clock.offset - clock.err;
+  const end = tickAfter(sample.ticks, sample.resetAt, RESTART_AFTER_FRAMES) + clock.err;
+  const r = attributeOverVsyncs(intervalsOfTicks(sample.ticks), [[start, end]], vsync);
+  const t0 = sample.ticks[0]!;
+  const note = `ask at ${(start - t0).toFixed(0)} ms, reset at ${sample.resetAt === null ? null : (sample.resetAt - t0).toFixed(0)} ms, action end ${Number.isFinite(end) ? (end - t0).toFixed(0) : 'window end'} ms; editor clock offset ${clock.offset.toFixed(2)} ms (+-${clock.err.toFixed(2)})`;
+  return { ...r, t0, note };
+}
 
 async function offSpawn(hook: Hook): Promise<number> {
   const p = await hook.particles(N);
@@ -112,7 +192,8 @@ test('Restart: time ~0, particles at spawn, bloom authored, runtime layer empty,
   await expect(editor.getByTestId('palette')).toBeHidden();
 
   // --- Restart from the header, host tick intervals sampled around it --------------------------
-  const intervals = page.evaluate(() => window.__renderRiffTest!.timing.intervals(1500));
+  await markRestartAsk(editor);
+  const sampled = ticksAndReset(page, 1500);
   await page.waitForTimeout(300);
   await editor.getByTestId('header-restart').click();
   await expect.poll(() => hostTime(hook), { timeout: 5_000 }).toBeLessThan(0.5);
@@ -139,14 +220,20 @@ test('Restart: time ~0, particles at spawn, bloom authored, runtime layer empty,
   expect(await hostTime(hook)).toBeGreaterThan(0.1);
 
   // frame continuity (F407 classification: the vsyncs an interval spans)
-  const iv = await intervals;
+  const sample = await sampled;
+  const iv = intervalsOfTicks(sample.ticks).map((x) => x.ms);
   const { vsync, over, twoVsync } = classifyVsyncs(iv);
   console.log(
     `[c403] restart intervals: n ${iv.length}, vsync ${vsync.toFixed(2)} ms, max ${Math.max(...iv).toFixed(1)} ms, 2 vsync ${twoVsync.length} ${JSON.stringify(twoVsync.map((x) => +x.toFixed(1)))}, over 2 vsync ${over.length} ${JSON.stringify(over.map((x) => +x.toFixed(1)))}`,
   );
-  expect(over, `host tick intervals spanning more than 2 vsync (${vsync.toFixed(2)} ms)`).toEqual(
-    [],
+  const rf = await restartFrames(hook, sample, vsync);
+  console.log(
+    `[c403] restart over 2 vsync: in the restart ${rf.failing.length}, outside ${rf.outside.length} ${JSON.stringify(describeOutside(rf.outside, rf.t0))}; ${rf.note}`,
   );
+  expect(
+    describeOutside(rf.failing, rf.t0),
+    `host tick intervals spanning more than 2 vsync (${vsync.toFixed(2)} ms) from the click to ${RESTART_AFTER_FRAMES} frames after the restart`,
+  ).toEqual([]);
   // P404: Stop brings the Edit history back (no undo step was added by the restart)
   await stopPlay(hook);
   expect((await state(editor))!.undoDepth).toBe(steps);
@@ -204,16 +291,25 @@ test('Restart with the stage-3 view open (Mod+Alt+R): the Orbit params back to t
   for (let i = 1; i <= 12; i++) await page.mouse.move(c0.x + 15 * i, c0.y);
   await page.mouse.up();
   await expect.poll(off).toBeGreaterThan(0.5);
-  const intervals = page.evaluate(() => window.__renderRiffTest!.timing.intervals(600));
+  await markRestartAsk(editor);
+  const sampled = ticksAndReset(page, 600);
   await page.waitForTimeout(200);
   await editor.keyboard.press('ControlOrMeta+Alt+R'); // the key works in the editor
   await expect.poll(off, { timeout: 5_000 }).toBeLessThan(1e-3);
-  const iv = await intervals;
+  const sample = await sampled;
+  const iv = intervalsOfTicks(sample.ticks).map((x) => x.ms);
   const { vsync, over, twoVsync } = classifyVsyncs(iv);
   console.log(
     `[c403] restart (stage 3 open) intervals: n ${iv.length}, vsync ${vsync.toFixed(2)} ms, max ${Math.max(...iv).toFixed(1)} ms, 2 vsync ${twoVsync.length} ${JSON.stringify(twoVsync.map((x) => +x.toFixed(1)))}, over 2 vsync ${JSON.stringify(over.map((x) => +x.toFixed(1)))}`,
   );
   console.log(`[c403] ${hook.consoleLog.filter((l) => l.includes('scene.restart')).at(-1)}`);
-  expect(over).toEqual([]);
+  const rf = await restartFrames(hook, sample, vsync);
+  console.log(
+    `[c403] restart (stage 3 open) over 2 vsync: in the restart ${rf.failing.length}, outside ${rf.outside.length} ${JSON.stringify(describeOutside(rf.outside, rf.t0))}; ${rf.note}`,
+  );
+  expect(
+    describeOutside(rf.failing, rf.t0),
+    `host tick intervals spanning more than 2 vsync (${vsync.toFixed(2)} ms) from Mod+Alt+R to ${RESTART_AFTER_FRAMES} frames after the restart`,
+  ).toEqual([]);
   await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
 });
