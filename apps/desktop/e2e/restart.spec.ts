@@ -22,7 +22,14 @@ import {
   intervalsOfTicks,
   tickAfter,
 } from '../../../scripts/vsync.mjs';
-import { alignClocks, describeOutside } from './frame-attribution';
+import {
+  alignClocks,
+  describeOutside,
+  explainForLog,
+  traceStart,
+  traceStop,
+} from './frame-attribution';
+import type { FrameTrace } from '../../../scripts/frame-trace.mjs';
 import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 test.describe.configure({ mode: 'serial' });
@@ -102,6 +109,7 @@ async function restartFrames(
   hook: Hook,
   sample: { ticks: number[]; resetAt: number | null },
   vsync: number,
+  trace: FrameTrace,
 ) {
   const askAt = await hook.editor.evaluate(
     () => (window as unknown as { __restartAskAt: number | null }).__restartAskAt,
@@ -113,7 +121,15 @@ async function restartFrames(
   const r = attributeOverVsyncs(intervalsOfTicks(sample.ticks), [[start, end]], vsync);
   const t0 = sample.ticks[0]!;
   const note = `ask at ${(start - t0).toFixed(0)} ms, reset at ${sample.resetAt === null ? null : (sample.resetAt - t0).toFixed(0)} ms, action end ${Number.isFinite(end) ? (end - t0).toFixed(0) : 'window end'} ms; editor clock offset ${clock.offset.toFixed(2)} ms (+-${clock.err.toFixed(2)})`;
-  return { ...r, t0, note };
+  // CS06: what the output did in each drop, and the port messages from the ask to the action's end
+  // (ms after the ask; each with its handler time)
+  const msgEnd = Number.isFinite(end) ? end : Infinity;
+  const msgs = trace.messages
+    .filter(([at]) => at >= start - 5 && at <= msgEnd)
+    .map(([at, k]) => `${(at - start).toFixed(1)} ${k}`);
+  const why = explainForLog(trace, [...r.failing, ...r.outside], vsync, t0);
+  const traceNote = `frame trace (CS06): ${JSON.stringify(why)}; messages after the ask ${JSON.stringify(msgs)}`;
+  return { ...r, t0, note: `${note}; ${traceNote}` };
 }
 
 async function offSpawn(hook: Hook): Promise<number> {
@@ -193,6 +209,7 @@ test('Restart: time ~0, particles at spawn, bloom authored, runtime layer empty,
 
   // --- Restart from the header, host tick intervals sampled around it --------------------------
   await markRestartAsk(editor);
+  await traceStart(page);
   const sampled = ticksAndReset(page, 1500);
   await page.waitForTimeout(300);
   await editor.getByTestId('header-restart').click();
@@ -221,12 +238,13 @@ test('Restart: time ~0, particles at spawn, bloom authored, runtime layer empty,
 
   // frame continuity (F407 classification: the vsyncs an interval spans)
   const sample = await sampled;
+  const trace = await traceStop(page);
   const iv = intervalsOfTicks(sample.ticks).map((x) => x.ms);
   const { vsync, over, twoVsync } = classifyVsyncs(iv);
   console.log(
     `[c403] restart intervals: n ${iv.length}, vsync ${vsync.toFixed(2)} ms, max ${Math.max(...iv).toFixed(1)} ms, 2 vsync ${twoVsync.length} ${JSON.stringify(twoVsync.map((x) => +x.toFixed(1)))}, over 2 vsync ${over.length} ${JSON.stringify(over.map((x) => +x.toFixed(1)))}`,
   );
-  const rf = await restartFrames(hook, sample, vsync);
+  const rf = await restartFrames(hook, sample, vsync, trace);
   console.log(
     `[c403] restart over 2 vsync: in the restart ${rf.failing.length}, outside ${rf.outside.length} ${JSON.stringify(describeOutside(rf.outside, rf.t0))}; ${rf.note}`,
   );
@@ -292,18 +310,20 @@ test('Restart with the stage-3 view open (Mod+Alt+R): the Orbit params back to t
   await page.mouse.up();
   await expect.poll(off).toBeGreaterThan(0.5);
   await markRestartAsk(editor);
+  await traceStart(page);
   const sampled = ticksAndReset(page, 600);
   await page.waitForTimeout(200);
   await editor.keyboard.press('ControlOrMeta+Alt+R'); // the key works in the editor
   await expect.poll(off, { timeout: 5_000 }).toBeLessThan(1e-3);
   const sample = await sampled;
+  const trace = await traceStop(page);
   const iv = intervalsOfTicks(sample.ticks).map((x) => x.ms);
   const { vsync, over, twoVsync } = classifyVsyncs(iv);
   console.log(
     `[c403] restart (stage 3 open) intervals: n ${iv.length}, vsync ${vsync.toFixed(2)} ms, max ${Math.max(...iv).toFixed(1)} ms, 2 vsync ${twoVsync.length} ${JSON.stringify(twoVsync.map((x) => +x.toFixed(1)))}, over 2 vsync ${JSON.stringify(over.map((x) => +x.toFixed(1)))}`,
   );
   console.log(`[c403] ${hook.consoleLog.filter((l) => l.includes('scene.restart')).at(-1)}`);
-  const rf = await restartFrames(hook, sample, vsync);
+  const rf = await restartFrames(hook, sample, vsync, trace);
   console.log(
     `[c403] restart (stage 3 open) over 2 vsync: in the restart ${rf.failing.length}, outside ${rf.outside.length} ${JSON.stringify(describeOutside(rf.outside, rf.t0))}; ${rf.note}`,
   );

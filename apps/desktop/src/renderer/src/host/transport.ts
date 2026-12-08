@@ -95,10 +95,23 @@ export function createInProcessPorts(o: InProcessOptions = {}): [EndpointPort, E
   return [port(a, b), port(b, a)];
 }
 
+/**
+ * CS06: test-build tap on the messages a `messagePortEndpoint` receives (the frame trace records
+ * when each arrived and how long its handlers ran). Null outside a trace: one check per message.
+ */
+let messageTap: ((env: Envelope, start: number, ms: number) => void) | null = null;
+export function setMessagePortTap(
+  tap: ((env: Envelope, start: number, ms: number) => void) | null,
+): void {
+  messageTap = tap;
+}
+
 /** A DOM `MessagePort` (a `MessageChannelMain` end handed over by the preload) as an EndpointPort. */
 export function messagePortEndpoint(port: MessagePort): EndpointPort {
   const listeners = new Set<(env: Envelope) => void>();
   const onMessage = (e: MessageEvent) => {
+    const tap = messageTap;
+    const start = tap ? performance.now() : 0;
     for (const l of [...listeners]) {
       try {
         l(e.data as Envelope);
@@ -106,6 +119,7 @@ export function messagePortEndpoint(port: MessagePort): EndpointPort {
         console.error('[transport] message handler failed', err);
       }
     }
+    if (tap) tap(e.data as Envelope, start, performance.now() - start);
   };
   port.addEventListener('message', onMessage);
   port.start();

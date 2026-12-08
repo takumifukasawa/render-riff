@@ -152,6 +152,13 @@ export interface RenderRiffTestHook {
      * display = the output renders at 60 /s, as on the user's 60 Hz output display.
      */
     setDivisor(n: number): void;
+    /**
+     * CS06: start a frame trace of the output process (per host tick: callback time,
+     * getCurrentTexture / submit time, GPU done; main-thread stalls, long animation frames, port
+     * messages). `traceStop` ends it and returns it; scripts/frame-trace.mjs explains the drops.
+     */
+    traceStart(): void;
+    traceStop(): Promise<import('./frame-trace').FrameTrace>;
   };
   /** SC01: scene document (editor) / scene mirror (output). */
   scene?: SceneTestHook;

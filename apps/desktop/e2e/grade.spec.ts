@@ -19,7 +19,14 @@ import {
   tickAfter,
   type TickInterval,
 } from '../../../scripts/vsync.mjs';
-import { describeOutside } from './frame-attribution';
+import {
+  cdpTraceStart,
+  cdpTraceStop,
+  describeOutside,
+  explainForLog,
+  traceStart,
+  traceStop,
+} from './frame-attribution';
 import { clearSelection, withLayout } from './ui';
 import type { Page } from '@playwright/test';
 import { linearToSrgb, srgbToLinear } from '@render-riff/gpu-pass';
@@ -376,6 +383,9 @@ test('apply latency of both modes over 20 applies (A7)', async ({ hook }) => {
   const slowSwaps: Array<Record<string, unknown>> = [];
   await setPost(page, { 'fullpass.enabled': true, 'fullpass.mode': 'scene' });
   await frames(page, 30);
+  // CS06: the output's frame trace over the whole test (what the process did in each drop; log only)
+  await traceStart(page);
+  const cdp = await cdpTraceStart(page);
   // host ticks sampled around each apply (300 ms: the apply takes ~15 ms, so the window covers the swap and the first frames after it)
   const withIntervals = async (
     kind: string,
@@ -425,6 +435,8 @@ test('apply latency of both modes over 20 applies (A7)', async ({ hook }) => {
     lat['fullpass']!.push(f.totalMs);
     phases['fullpass']!.push(f.phases);
   }
+  const trace = await traceStop(page);
+  await cdpTraceStop(page, cdp, test.info().outputPath('a7.trace.json'));
   for (const [k, v] of Object.entries(lat)) {
     const s = stats(v);
     console.log(
@@ -463,6 +475,9 @@ test('apply latency of both modes over 20 applies (A7)', async ({ hook }) => {
     });
   console.log(
     `[t409] A7 over 2 vsync: in an apply ${failing.length}, outside ${outside.length} ${JSON.stringify(label(outside))} (at = ms after the apply started)`,
+  );
+  console.log(
+    `[t409] A7 frame trace (CS06): ${JSON.stringify(explainForLog(trace, [...failing, ...outside], vsync, trace.ticks[0]?.t ?? 0))}`,
   );
   expect(
     label(failing),

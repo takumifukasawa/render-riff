@@ -9,6 +9,7 @@ import type { CaptureLogEntry, RenderRiffTestHook } from './test-hooks';
 import { samplesApplyMetrics } from './apply-metrics';
 import { getStatsEngine, readParticlesEngine } from '../engine/engine';
 import { probeRecords, registerTestModule } from '../scripts/test-probe';
+import { createFrameTracer, startFrameTracer, stopFrameTracer } from './frame-trace';
 
 const CAPTURE_LOG_MAX = 20_000;
 
@@ -45,6 +46,7 @@ export function installOutputTestHooks(): RenderRiffTestHook | null {
   // SA03: the built-in test component (`testProbe`) exists in test builds only
   registerTestModule();
   const engine = service.engine;
+  const tracer = createFrameTracer(engine.host);
   const log: CaptureLogEntry[] = [];
   const unsubs: Array<() => void> = [];
   for (const kind of ['live', 'recorded'] as const) {
@@ -96,6 +98,8 @@ export function installOutputTestHooks(): RenderRiffTestHook | null {
       ticks: async (ms) =>
         (await frameTimes(engine.host.requestFrame, ms)).map((t) => performance.timeOrigin + t),
       setDivisor: (n) => setTimeSkipperDivisor(engine.host.skipper, n),
+      traceStart: () => startFrameTracer(tracer),
+      traceStop: () => stopFrameTracer(tracer),
     },
     scene: {
       state: () => {
