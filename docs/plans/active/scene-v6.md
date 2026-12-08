@@ -13,7 +13,7 @@ Acceptance (per task in `.harness/state/stages.json`; the whole):
 | id | title | status | commit |
 |---|---|---|---|
 | V601 | scene: accessors (`roleOf`, `primaryDataPath`, `findByPrimary`, rotation read / write); the package's own code onto them (still v5) | done | 0a77ed2..9d1cf17 |
-| V602 | desktop src onto the accessors, no behaviour change (still v5) | todo | |
+| V602 | desktop src onto the accessors, no behaviour change (still v5) | done | 6bf2016..5acb271 |
 | V603 | test / e2e scene literals and paths onto builders / helpers (still v5) | todo | |
 | V604 | storage v6: actor -> primary component, registry merge, Missing rule, `kind`, `enabled` on every component, migration v5 -> v6 (frozen defaults for v1..v4), schema / file / script types / API docs | todo | |
 | V605 | rotation v7, scene side: YXZ degree functions, `localMatrix`, validation / override, migration v6 -> v7, Orbit / Follow, defaults | todo | |
@@ -22,3 +22,4 @@ Acceptance (per task in `.harness/state/stages.json`; the whole):
 ## Progress log
 - 2026-12-08: decision 0024 accepted (Fable review; user: YXZ = Z, X, Y applied, right-handed signs, `enabled` on every component, primary add / remove in the inspector).
 - 2026-12-08: V601 done (0a77ed2..9d1cf17): accessors in packages/scene, package code reads through them; check 20/0.
+- 2026-12-08: V602 done (6bf2016..5acb271): desktop reads roles via role-def.ts and the accessors; findByActor / actorData removed; 7 direct actor places left for V604 (listed in the report); check 19/1 (grade A7, known, passed alone).
