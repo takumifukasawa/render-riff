@@ -27,6 +27,7 @@ import {
   POINT_RANGE_IRRADIANCE,
   viewEye,
 } from './helper-gizmos';
+import { rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 const W = 800;
 const H = 450;
@@ -41,14 +42,17 @@ const vcOf = (eye: V3, target: V3 = [0, 0, 0]): ViewCamera =>
     W,
     H,
   )!;
-const light = (sub: string, data: Record<string, unknown>): Entity => ({
-  id: 'l',
-  name: 'l',
-  parent: null,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'light', sub, data: { color: [1, 1, 1], ...data } },
-  components: [],
-});
+const light = (sub: string, data: Record<string, unknown>): Entity =>
+  testEntity({
+    id: 'l',
+    name: 'l',
+    parent: null,
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: 'light',
+    sub: sub,
+    data: { color: [1, 1, 1], ...data },
+    components: [],
+  });
 
 describe('light helpers (G401)', () => {
   const vc = vcOf([6, 2, 6]);

@@ -11,6 +11,7 @@ import {
 } from '@render-riff/scene';
 import { appSceneRegistry } from './app-registry';
 import { createSceneMirror, opsSceneMirror, snapshotSceneMirror } from './scene-mirror';
+import { rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 const Spin = defineComponent({
   id: 'sb03b-mirror',
@@ -19,14 +20,16 @@ const Spin = defineComponent({
 const scene = (speed: unknown): Scene => ({
   version: 5,
   entities: [
-    {
+    testEntity({
       id: 'e1',
       name: 'Cube',
       parent: null,
-      transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-      actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
+      transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+      role: 'mesh',
+      sub: 'cube',
+      data: { color: [1, 1, 1] },
       components: componentList([Spin.id, { speed }]),
-    },
+    }),
   ],
 });
 const empty: Scene = { version: 5, entities: [] };

@@ -22,6 +22,13 @@ import {
 } from './mesh-instances';
 import { createMeshPass, encodeMeshPass, prepareMeshPass, statsMeshPass } from './mesh-pass';
 import { createSceneSystems, syncSceneSystems, type SceneSystemsSource } from './scene-systems';
+import {
+  rolePathOf,
+  roleSpec,
+  rot,
+  testEntity,
+  withRole,
+} from '@render-riff/scene/src/test-builders';
 
 vi.stubGlobal('GPUBufferUsage', { VERTEX: 32, COPY_DST: 8, UNIFORM: 64 });
 
@@ -30,14 +37,17 @@ const cube = (
   t: [number, number, number] = [0, 0, 0],
   color: [number, number, number] = [1, 0.5, 0],
   parent: string | null = null,
-): Entity => ({
-  id,
-  name: id,
-  parent,
-  transform: { t, r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'mesh', sub: 'cube', data: { color } },
-  components: [],
-});
+): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent,
+    transform: { t, r: rot(), s: [1, 1, 1] },
+    role: 'mesh',
+    sub: 'cube',
+    data: { color },
+    components: [],
+  });
 
 type Mirror = SceneSystemsSource & MeshSceneSource;
 const mirror = (scene: Scene, runtime: Scene = emptyScene(), revision = 1): Mirror => ({
@@ -51,11 +61,11 @@ const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
 describe('mesh instances (SC02)', () => {
   it('packs world matrix + linear colour per mesh entity, authored layer then runtime', () => {
     const m = createMeshInstances();
-    const s = scene(cube('a', [1, 2, 3]), cube('b', [0, 1, 0], [0, 0, 1], 'a'), {
-      ...cube('nomesh'),
-      actor: { type: 'empty', data: {} },
-      components: [],
-    });
+    const s = scene(
+      cube('a', [1, 2, 3]),
+      cube('b', [0, 1, 0], [0, 0, 1], 'a'),
+      withRole({ ...cube('nomesh'), components: [] }, roleSpec('empty', undefined, {})),
+    );
     const rt = scene(cube('r', [5, 0, 0], [0.5, 0.5, 0.5]));
     expect(syncMeshInstances(m, mirror(s, rt))).toBe(true);
     expect(m.count).toBe(3);
@@ -128,12 +138,12 @@ describe('scene systems (SC02)', () => {
     let sc = legacyDefaultScene();
     const set = (id: string, path: (string | number)[], value?: unknown) =>
       (sc = applySceneOp(sc, { op: 'set', id, path, value }).scene);
-    set(DEFAULT_ENTITY_IDS.grid, ['actor', 'data', 'enabled'], false);
-    set(DEFAULT_ENTITY_IDS.particles, ['actor', 'data', 'enabled'], false);
+    set(DEFAULT_ENTITY_IDS.grid, rolePathOf('grid', 'enabled'), false);
+    set(DEFAULT_ENTITY_IDS.particles, rolePathOf('particles', 'enabled'), false);
     syncSceneSystems(s, mirror(sc, emptyScene(), 1));
     expect(s).toMatchObject({ particles: false, capture: true, grids: [] });
     sc = applySceneOp(sc, { op: 'remove', id: DEFAULT_ENTITY_IDS.captureSource }).scene;
-    set(DEFAULT_ENTITY_IDS.grid, ['actor', 'data', 'enabled'], true);
+    set(DEFAULT_ENTITY_IDS.grid, rolePathOf('grid', 'enabled'), true);
     set(DEFAULT_ENTITY_IDS.grid, ['transform', 't'], [0, 1, 0]);
     syncSceneSystems(s, mirror(sc, emptyScene(), 2));
     expect(s.capture).toBe(false);
@@ -143,8 +153,8 @@ describe('scene systems (SC02)', () => {
     syncSceneSystems(
       s,
       mirror(
-        scene({ ...cube('x'), actor: { type: 'particles', data: { lane: 'pointcloud' } } }),
-        scene({ ...cube('r'), actor: { type: 'grid', data: { enabled: true } } }),
+        scene(withRole(cube('x'), roleSpec('particles', undefined, { lane: 'pointcloud' }))),
+        scene(withRole(cube('r'), roleSpec('grid', undefined, { enabled: true }))),
         3,
       ),
     );
@@ -154,7 +164,7 @@ describe('scene systems (SC02)', () => {
     // a disabled one or a Missing type never counts
     const src = (enabled: boolean, type = 'iphoneSource') =>
       mirror(
-        scene({ ...cube('i'), actor: { type, data: { enabled } } }),
+        scene(withRole(cube('i'), roleSpec(type, undefined, { enabled }))),
         emptyScene(),
         10 + Number(enabled),
       );

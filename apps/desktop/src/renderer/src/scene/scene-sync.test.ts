@@ -14,15 +14,19 @@ import {
   linkSceneSync,
   onResyncSceneSync,
 } from './scene-sync';
+import { rot, testEntity } from '@render-riff/scene/src/test-builders';
 
-const cube = (id: string) => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
-  components: [],
-});
+const cube = (id: string) =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: 'mesh',
+    sub: 'cube',
+    data: { color: [1, 1, 1] },
+    components: [],
+  });
 
 function synced() {
   const sent: EngineCommand[] = [];

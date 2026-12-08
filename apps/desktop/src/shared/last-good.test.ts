@@ -6,6 +6,7 @@ import {
   postVolumeValues,
 } from '@render-riff/scene';
 import { cleanLastGood, emptyLastGood, parseLastGood, settingParams } from './last-good';
+import { roleTypeOf, rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 describe('P402 setting params', () => {
   it('keeps only the settings (render resolution); live values and the LUT path are dropped', () => {
@@ -69,14 +70,16 @@ describe('last-good document', () => {
     const scene = {
       version: 5,
       entities: [
-        {
+        testEntity({
           id: 'a',
           name: 'Cube',
           parent: null,
-          transform: { t: [0, 1, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-          actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0, 0] } },
+          transform: { t: [0, 1, 0], r: rot(), s: [1, 1, 1] },
+          role: 'mesh',
+          sub: 'cube',
+          data: { color: [1, 0, 0] },
           components: [],
-        },
+        }),
       ],
     };
     expect(parseLastGood({ version: 1, scene: { name: 'main', scene } })?.scene).toEqual({
@@ -94,27 +97,29 @@ describe('last-good document', () => {
   const bigScene = (bytes: number) => ({
     version: 5,
     entities: [
-      {
+      testEntity({
         id: 'a',
         name: 'a',
         parent: null,
-        transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-        actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1], blob: 'x'.repeat(bytes) } },
+        transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+        role: 'mesh',
+        sub: 'cube',
+        data: { color: [1, 1, 1], blob: 'x'.repeat(bytes) },
         components: [],
-      },
+      }),
     ],
   });
   it("P401: an older mirror scene gets a Post Process Volume holding the same file's post params", () => {
     const v3 = {
       version: 3,
-      entities: defaultScene().entities.filter((e) => e.actor.type !== POST_PROCESS_ACTOR),
+      entities: defaultScene().entities.filter((e) => roleTypeOf(e) !== POST_PROCESS_ACTOR),
     };
     const d = parseLastGood({
       version: 1,
       params: { 'bloom.intensity': 3, 'grade.lut.path': 'a.cube' },
       scene: { name: 'main', scene: v3 },
     });
-    const vol = d!.scene!.scene.entities.find((e) => e.actor.type === POST_PROCESS_ACTOR)!;
+    const vol = d!.scene!.scene.entities.find((e) => roleTypeOf(e) === POST_PROCESS_ACTOR)!;
     const got = postVolumeValues(vol);
     expect(got.values['bloom.intensity']).toBe(3);
     expect(got.lutPath).toBe('a.cube');

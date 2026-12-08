@@ -15,6 +15,13 @@ import {
   type ProjectDragPayload,
 } from './project-drop';
 import type { ProjectItem } from './project-model';
+import {
+  rolePathOf,
+  roleSpec,
+  rot,
+  testEntity,
+  withRole,
+} from '@render-riff/scene/src/test-builders';
 
 const sdf: ProjectDragPayload = { kind: 'sdf', path: 'sdf/blob.glsl' };
 const lut: ProjectDragPayload = { kind: 'lut', path: 'luts/warm.cube' };
@@ -22,14 +29,16 @@ const rec: ProjectDragPayload = { kind: 'recording', path: '/recordings/take.rrc
 const shader: ProjectDragPayload = { kind: 'shader', path: 'default/acceleration.glsl' };
 const scenePayload: ProjectDragPayload = { kind: 'scene', path: 'scenes/other.scene.json' };
 
-const entity = (id: string, type: string, parent: string | null = null): Entity => ({
-  id,
-  name: id,
-  parent,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type, data: {} },
-  components: [],
-});
+const entity = (id: string, type: string, parent: string | null = null): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent,
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: type,
+    data: {},
+    components: [],
+  });
 const sceneOf = (...entities: Entity[]): Scene => ({ ...defaultScene(), entities });
 const empty: Scene = { ...defaultScene(), entities: [] };
 
@@ -99,7 +108,7 @@ describe('dropPlan: item + target -> one edit or a reason', () => {
       ok: true,
       kind: 'set',
       entity: 'o',
-      path: ['actor', 'data', 'map'],
+      path: rolePathOf('sdf', 'map'),
       value: 'blob.glsl',
       label: 'Set SDF map',
     });
@@ -107,7 +116,7 @@ describe('dropPlan: item + target -> one edit or a reason', () => {
       ok: true,
       kind: 'set',
       entity: 'v',
-      path: ['actor', 'data', 'grade', 'lut', 'path'],
+      path: rolePathOf('postProcess', 'grade', 'lut', 'path'),
       value: 'luts/warm.cube',
       label: 'Set LUT file',
     });
@@ -255,10 +264,10 @@ describe('PF03 (completeness F7): Place in Scene = the Hierarchy-root drop, with
 describe('PF03 (C6 remainder): a repeated LUT double-click adds no second undo step', () => {
   it('the target already using the LUT = same (nothing to edit)', () => {
     const v = entity('v1', POST_PROCESS_ACTOR);
-    const using: Entity = {
-      ...v,
-      actor: { type: POST_PROCESS_ACTOR, data: { grade: { lut: { path: 'luts/warm.cube' } } } },
-    };
+    const using: Entity = withRole(
+      v,
+      roleSpec(POST_PROCESS_ACTOR, undefined, { grade: { lut: { path: 'luts/warm.cube' } } }),
+    );
     expect(lutApplyPlan(sceneOf(v), [], appSceneRegistry, 'luts/warm.cube')).toEqual({
       ok: true,
       id: 'v1',

@@ -10,22 +10,26 @@ import {
   type Scene,
 } from '@render-riff/scene';
 import { scanSceneRefs } from './project-files-refs';
+import { roleSpec, rot, testEntity, withRole } from '@render-riff/scene/src/test-builders';
 
 /** PF01 (review spec F1): who uses a file, over every scenes/*.scene.json of the project. */
 let tmp: string;
 let root: string;
-const sdf = (id: string, name: string, map: string): Entity => ({
-  id,
-  name,
-  parent: null,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'sdf', data: { map, size: [1, 1, 1], color: [1, 1, 1] } },
-  components: [],
-});
-const post = (id: string, name: string, lut: string): Entity => ({
-  ...sdf(id, name, 'x.glsl'),
-  actor: { type: 'postProcess', data: postProcessData({ 'grade.lut.path': lut }) },
-});
+const sdf = (id: string, name: string, map: string): Entity =>
+  testEntity({
+    id,
+    name,
+    parent: null,
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: 'sdf',
+    data: { map, size: [1, 1, 1], color: [1, 1, 1] },
+    components: [],
+  });
+const post = (id: string, name: string, lut: string): Entity =>
+  withRole(
+    sdf(id, name, 'x.glsl'),
+    roleSpec('postProcess', undefined, postProcessData({ 'grade.lut.path': lut })),
+  );
 const writeScene = (name: string, entities: Entity[]) => {
   const scene: Scene = { ...defaultScene(), entities };
   writeFileSync(join(root, 'scenes', `${name}.scene.json`), serializeSceneFile(scene));

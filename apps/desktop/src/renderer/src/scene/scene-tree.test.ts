@@ -25,6 +25,13 @@ import {
   treeRows,
   uniqueName,
 } from './scene-tree';
+import {
+  roleDataOf,
+  roleSpec,
+  roleSpecOf,
+  rot,
+  withRole,
+} from '@render-riff/scene/src/test-builders';
 
 const e = (id: string, parent: string | null = null, name = id): Entity => ({
   ...cubeEntity(id, name, parent),
@@ -72,7 +79,7 @@ describe('treeRows icons and Missing (A401)', () => {
         entities: [
           ...legacyDefaultScene().entities,
           e('c'),
-          { ...e('h'), actor: { type: 'hologram', data: {} } },
+          withRole(e('h'), roleSpec('hologram', undefined, {})),
         ],
       },
       empty,
@@ -131,9 +138,9 @@ describe('names and ids', () => {
 
   it('a new cube: unit transform, mesh cube with the default colour, a valid entity', () => {
     const c = cubeEntity('c', 'Cube', null);
-    expect(c.transform).toEqual({ t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] });
-    expect(c.actor).toEqual({ type: 'mesh', sub: 'cube', data: { color: DEFAULT_CUBE_COLOR } });
-    expect(c.actor.data['color']).not.toBe(DEFAULT_CUBE_COLOR); // not shared
+    expect(c.transform).toEqual({ t: [0, 0, 0], r: rot(), s: [1, 1, 1] });
+    expect(roleSpecOf(c)).toEqual(roleSpec('mesh', 'cube', { color: DEFAULT_CUBE_COLOR }));
+    expect(roleDataOf(c)['color']).not.toBe(DEFAULT_CUBE_COLOR); // not shared
     expect(c.components).toEqual([]);
     expect(entitiesProblem([c])).toBeNull();
   });

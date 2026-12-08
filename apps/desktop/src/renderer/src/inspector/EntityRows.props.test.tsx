@@ -19,6 +19,7 @@ import { createEditorScene, undoEditorScene, type EditorScene } from '../scene/s
 import { syncProjectComponents } from '../scripts/project-components';
 import { entitySectionSpecs } from './entity-sections';
 import { EntityRow, getComponentSections, type EntityRowCtx } from './EntityRows';
+import { rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -41,14 +42,17 @@ const schemas = [
   { id: Pulse.id, file: 'scripts/pulse.ts', exportName: 'Pulse', props: propsMeta(Pulse) },
 ];
 
-const cube = (id: string, name: string, components: Entity['components'] = []): Entity => ({
-  id,
-  name,
-  parent: null,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
-  components,
-});
+const cube = (id: string, name: string, components: Entity['components'] = []): Entity =>
+  testEntity({
+    id,
+    name,
+    parent: null,
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: 'mesh',
+    sub: 'cube',
+    data: { color: [1, 1, 1] },
+    components,
+  });
 
 let host: HTMLDivElement;
 let root: Root;

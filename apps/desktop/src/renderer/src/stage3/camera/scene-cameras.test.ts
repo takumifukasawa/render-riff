@@ -30,6 +30,14 @@ import {
   type SceneCameras,
   type SceneCamerasFrame,
 } from './scene-cameras';
+import {
+  roleDataOf,
+  roleSpec,
+  roleSpecOf,
+  rot,
+  testEntity,
+  withRole,
+} from '@render-riff/scene/src/test-builders';
 
 const PHONE: Mat4 = mat4([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.5, 1.4, 2, 1]);
 const PHONE_PROJ = perspectiveFov(60, 16 / 9, 0.05, 100);
@@ -124,7 +132,9 @@ const ids = DEFAULT_ENTITY_IDS;
 const withLive = (scene: Scene, live: string | null): Scene => ({
   ...scene,
   entities: scene.entities.map((e) =>
-    e.id === ids.mainCamera ? { ...e, actor: { ...e.actor, data: { ...e.actor.data, live } } } : e,
+    e.id === ids.mainCamera
+      ? withRole(e, { ...roleSpecOf(e), data: { ...roleDataOf(e), live } })
+      : e,
   ),
 });
 const edit = (scene: Scene, id: string, f: (e: Entity) => Entity): Scene => ({
@@ -136,17 +146,16 @@ const pos = (m: Mat4) => [m[12]!, m[13]!, m[14]!];
 const ORBIT_POSE = lookAtCameraToWorld([0, 0, 4], [0, 0, 0]);
 
 /** A shot (Virtual Camera) at `t` looking down -Z, blend-in `blendIn` s (null = the Camera's). */
-const shot = (id: string, t: [number, number, number], blendIn: number | null = 2): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t, r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: {
-    type: 'virtualCamera',
+const shot = (id: string, t: [number, number, number], blendIn: number | null = 2): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t, r: rot(), s: [1, 1, 1] },
+    role: 'virtualCamera',
     data: { enabled: true, fov: 50, near: 0.05, far: 100, blendIn },
-  },
-  components: [],
-});
+    components: [],
+  });
 const plus = (scene: Scene, ...e: Entity[]): Scene => ({
   ...scene,
   entities: [...scene.entities, ...e],
@@ -186,11 +195,12 @@ describe('scene cameras: the Main Camera is the camera (C402)', () => {
     const plain = createSceneCameras();
     load(
       plain,
-      edit(moved(defaultScene()), ids.mainCamera, (e) => ({
-        ...e,
-        actor: { ...e.actor, data: { ...e.actor.data, fov: 60, near: 0.5, far: 20 } },
-        components: [],
-      })),
+      edit(moved(defaultScene()), ids.mainCamera, (e) =>
+        withRole(
+          { ...e, components: [] },
+          { ...roleSpecOf(e), data: { ...roleDataOf(e), fov: 60, near: 0.5, far: 20 } },
+        ),
+      ),
     );
     const r = step(plain);
     expect(pos(r.view.cameraToWorld)).toEqual([1, 2, 3]);
@@ -234,13 +244,20 @@ describe('scene cameras: the Main Camera is the camera (C402)', () => {
     for (const scene of [
       withLive(plus(defaultScene(), shot('a', [0, 1, 0]), shot('b', [0, 2, 0])), 'missing'),
       withLive(
-        plus(defaultScene(), shot('a', [0, 1, 0]), {
-          ...shot('b', [0, 2, 0]),
-          actor: {
-            type: 'virtualCamera',
-            data: { enabled: false, fov: 40, near: 0.05, far: 100, blendIn: null },
-          },
-        }),
+        plus(
+          defaultScene(),
+          shot('a', [0, 1, 0]),
+          withRole(
+            shot('b', [0, 2, 0]),
+            roleSpec('virtualCamera', undefined, {
+              enabled: false,
+              fov: 40,
+              near: 0.05,
+              far: 100,
+              blendIn: null,
+            }),
+          ),
+        ),
         'b',
       ),
     ]) {
@@ -261,10 +278,9 @@ describe('scene cameras: the Main Camera is the camera (C402)', () => {
     expect(s.live).toBe('shot');
     load(
       s,
-      edit(base, 'shot', (e) => ({
-        ...e,
-        actor: { ...e.actor, data: { ...e.actor.data, enabled: false } },
-      })),
+      edit(base, 'shot', (e) =>
+        withRole(e, { ...roleSpecOf(e), data: { ...roleDataOf(e), enabled: false } }),
+      ),
     );
     step(s, { dt: 0.5 });
     expect(s.blend.to).toBe(SELF_VIEW);
@@ -337,10 +353,9 @@ describe('scene cameras: iPhone Camera shots (C401 / C402)', () => {
     const s = createSceneCameras();
     load(
       s,
-      edit(phoneScene, ids.iphoneCamera, (e) => ({
-        ...e,
-        actor: { ...e.actor, data: { ...e.actor.data, enabled: false } },
-      })),
+      edit(phoneScene, ids.iphoneCamera, (e) =>
+        withRole(e, { ...roleSpecOf(e), data: { ...roleDataOf(e), enabled: false } }),
+      ),
     );
     step(s);
     expect(s.blend.to).toBe(SELF_VIEW);
@@ -408,20 +423,18 @@ describe('scene cameras: Orbit / Follow runtime poses (C401)', () => {
 
   it('Follow takes the target pose x its own offset; on the iPhone Camera it composites', () => {
     const s = createSceneCameras();
-    const follower: Entity = {
+    const follower: Entity = testEntity({
       id: 'f',
       name: 'Follower',
       parent: null,
-      transform: { t: [0, 0, 1], r: [0, 0, 0, 1], s: [1, 1, 1] },
-      actor: {
-        type: 'virtualCamera',
-        data: { enabled: true, fov: 50, near: 0.05, far: 100, blendIn: 0 },
-      },
+      transform: { t: [0, 0, 1], r: rot(), s: [1, 1, 1] },
+      role: 'virtualCamera',
+      data: { enabled: true, fov: 50, near: 0.05, far: 100, blendIn: 0 },
       components: componentList([
         'follow',
         { target: ids.iphoneCamera, positionLag: 0, rotationLag: 0 },
       ]),
-    };
+    });
     const scene = withLive(
       { ...legacyDefaultScene(), entities: [...legacyDefaultScene().entities, follower] },
       'f',

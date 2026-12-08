@@ -11,6 +11,7 @@ import {
 } from '@render-riff/scene';
 import { describe, expect, it } from 'vitest';
 import { createPostVolumeOutput, syncPostVolume } from './post-volume';
+import { rolePathOf, rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 const r = createCoreRegistry();
 
@@ -19,14 +20,15 @@ describe('syncPostVolume (RB02)', () => {
     const base: Scene = {
       version: 5,
       entities: [
-        {
+        testEntity({
           id: 'v',
           name: 'v',
           parent: null,
-          transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-          actor: { type: POST_PROCESS_ACTOR, data: postProcessData() },
+          transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+          role: POST_PROCESS_ACTOR,
+          data: postProcessData(),
           components: [],
-        },
+        }),
       ],
     };
     const authored = applySceneOp(
@@ -34,7 +36,7 @@ describe('syncPostVolume (RB02)', () => {
       {
         op: 'set',
         id: 'v',
-        path: ['actor', 'data', 'bloom', 'intensity'],
+        path: rolePathOf('postProcess', 'bloom', 'intensity'),
         value: { param: 'bloom.intensity' },
       },
       { registry: r },
@@ -55,7 +57,7 @@ describe('syncPostVolume (RB02)', () => {
       ov,
       'w',
       authored.entities[0]!,
-      ['actor', 'data', 'bloom', 'intensity'],
+      rolePathOf(authored.entities[0]!, 'bloom', 'intensity'),
       7,
       undefined,
       r,

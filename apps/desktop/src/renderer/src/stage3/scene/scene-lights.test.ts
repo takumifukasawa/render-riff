@@ -8,24 +8,27 @@ import {
 import { spotConeScaleOffset } from '@render-riff/render-graph/standard';
 import { srgbToLinear } from '@render-riff/gpu-pass';
 import { createSceneLights, sceneLightRecords, syncSceneLights } from './scene-lights';
+import { rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 const empty = (): Scene => ({ version: 5, entities: [] });
 /** A401: `l` is the v1-style light (kind = the sub-type, the rest = the actor data). */
 type LightIn = { kind: string } & Record<string, unknown>;
 const light = (id: string, l: LightIn, t: Entity['transform']): Entity => {
   const { kind, ...data } = l;
-  return {
+  return testEntity({
     id,
     name: id,
     parent: null,
     transform: t,
-    actor: { type: 'light', sub: kind, data },
+    role: 'light',
+    sub: kind,
+    data: data,
     components: [],
-  };
+  });
 };
 
 describe('point light range (G402)', () => {
-  const at = { t: [0, 2, 0], r: [0, 0, 0, 1], s: [1, 1, 1] } as Entity['transform'];
+  const at = { t: [0, 2, 0], r: rot(), s: [1, 1, 1] } as Entity['transform'];
   const rangeOf = (data: Record<string, unknown>) => {
     const sl = createSceneLights();
     const scene: Scene = {
@@ -69,7 +72,7 @@ describe('scene lights (T414)', () => {
         light(
           'p',
           { kind: 'point', color: [0.5, 1, 0], intensity: { param: 'x.k' } },
-          { t: [1, 2, 3], r: [0, 0, 0, 1], s: [1, 1, 1] },
+          { t: [1, 2, 3], r: rot(), s: [1, 1, 1] },
         ),
         light(
           'd',
@@ -141,7 +144,7 @@ describe('scene lights: spot (A402)', () => {
     delete bad['outerAngle'];
     const scene: Scene = {
       version: 5,
-      entities: [light('s', bad, { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] })],
+      entities: [light('s', bad, { t: [0, 0, 0], r: rot(), s: [1, 1, 1] })],
     };
     const sl = createSceneLights();
     syncSceneLights(sl, { scene, runtime: empty(), revision: 1 });
@@ -154,7 +157,7 @@ describe('scene lights: spot (A402)', () => {
 describe('scene lights: shadow light (T415)', () => {
   const id = {
     t: [0, 0, 0] as [number, number, number],
-    r: [0, 0, 0, 1] as [number, number, number, number],
+    r: rot() as [number, number, number, number],
     s: [1, 1, 1] as [number, number, number],
   };
   it('the default sun is the shadow light', () => {
@@ -187,7 +190,7 @@ describe('scene lights: shadow light (T415)', () => {
 describe('scene lights: unreadable light fields (R411, review 4b A1)', () => {
   const id = {
     t: [0, 0, 0] as [number, number, number],
-    r: [0, 0, 0, 1] as [number, number, number, number],
+    r: rot() as [number, number, number, number],
     s: [1, 1, 1] as [number, number, number],
   };
   const bad = (l: unknown): LightIn => l as LightIn;

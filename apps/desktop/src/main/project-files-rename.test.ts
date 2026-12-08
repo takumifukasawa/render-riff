@@ -22,32 +22,38 @@ import {
 import { serializeProjectFile, parseProjectFile } from '../shared/project';
 import { renameItem, type FileOpsHost } from './project-files';
 import { readProjectFunctionFiles } from './project-function-files';
+import {
+  roleDataOf,
+  roleSpec,
+  rot,
+  testEntity,
+  withRole,
+} from '@render-riff/scene/src/test-builders';
 
 /** PB06 (Q124 rewrite): Rename rewrites the references in the saved scenes (temp project). */
 let tmp: string;
 let root: string;
 let open: string[];
 let host: FileOpsHost;
-const base: Entity = {
+const base: Entity = testEntity({
   id: 'x',
   name: 'x',
   parent: null,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'sdf', data: {} },
+  transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+  role: 'sdf',
+  data: {},
   components: [],
-};
-const sdf = (id: string, name: string, map: string): Entity => ({
-  ...base,
-  id,
-  name,
-  actor: { type: 'sdf', data: { map, size: [1, 1, 1], color: [1, 1, 1] } },
 });
-const post = (id: string, name: string, lut: string): Entity => ({
-  ...base,
-  id,
-  name,
-  actor: { type: 'postProcess', data: postProcessData({ 'grade.lut.path': lut }) },
-});
+const sdf = (id: string, name: string, map: string): Entity =>
+  withRole(
+    { ...base, id, name },
+    roleSpec('sdf', undefined, { map, size: [1, 1, 1], color: [1, 1, 1] }),
+  );
+const post = (id: string, name: string, lut: string): Entity =>
+  withRole(
+    { ...base, id, name },
+    roleSpec('postProcess', undefined, postProcessData({ 'grade.lut.path': lut })),
+  );
 const writeScene = (name: string, ...entities: Entity[]) => {
   const scene: Scene = { ...defaultScene(), entities };
   writeFileSync(join(root, 'scenes', `${name}.scene.json`), serializeSceneFile(scene));
@@ -58,7 +64,7 @@ const readScene = (name: string): Scene => {
   return r.scene;
 };
 const mapOf = (name: string, i = 0) =>
-  (readScene(name).entities[i]!.actor.data as { map: string }).map;
+  (roleDataOf(readScene(name).entities[i]!) as { map: string }).map;
 const tmpFiles = () => readdirSync(join(root, 'scenes')).filter((f) => f.endsWith('.tmp'));
 
 beforeEach(() => {
@@ -113,7 +119,7 @@ describe('Rename rewrites the saved scenes', () => {
     const cBefore = readFileSync(join(root, 'scenes', 'c.scene.json'), 'utf8');
     const r = await renameItem(host, 'luts', 'colors');
     expect(r).toMatchObject({ ok: true, refs: { updated: [{ scene: 'b', count: 1 }] } });
-    expect(JSON.stringify(readScene('b').entities[0]!.actor.data)).toContain('colors/warm.cube');
+    expect(JSON.stringify(roleDataOf(readScene('b').entities[0]!))).toContain('colors/warm.cube');
     expect(readFileSync(join(root, 'scenes', 'c.scene.json'), 'utf8')).toBe(cBefore);
   });
 

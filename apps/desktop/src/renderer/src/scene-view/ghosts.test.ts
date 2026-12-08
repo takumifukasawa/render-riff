@@ -14,6 +14,13 @@ import { appSceneRegistry } from '../scene/app-registry';
 import type { SceneFrameCameraView } from '../host/scene-tab-stream';
 import { behaviourDriverOf, ghostsOf } from './ghosts';
 import { sceneWorlds } from './gizmo-scene';
+import {
+  roleDataOf,
+  roleSpecOf,
+  rot,
+  testEntity,
+  withRole,
+} from '@render-riff/scene/src/test-builders';
 
 const ids = DEFAULT_ENTITY_IDS;
 const r = appSceneRegistry;
@@ -30,14 +37,16 @@ const actor = (
   type: string,
   data: Record<string, unknown>,
   components: Record<string, JsonObject> = {},
-): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t: [1, 2, 3], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type, data },
-  components: componentList(...Object.entries(components)),
-});
+): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t: [1, 2, 3], r: rot(), s: [1, 1, 1] },
+    role: type,
+    data: data,
+    components: componentList(...Object.entries(components)),
+  });
 const vcam = (id: string, components = {}) =>
   actor(
     id,
@@ -71,10 +80,9 @@ describe('behaviour-driven actors (C403 ghost rule, SA06)', () => {
   });
 
   it('a Main Camera that a Live shot drives keeps the C402 lock instead (no ghost)', () => {
-    const scene = edit(plus(defaultScene(), vcam('shot')), ids.mainCamera, (e) => ({
-      ...e,
-      actor: { ...e.actor, data: { ...e.actor.data, live: 'shot' } },
-    }));
+    const scene = edit(plus(defaultScene(), vcam('shot')), ids.mainCamera, (e) =>
+      withRole(e, { ...roleSpecOf(e), data: { ...roleDataOf(e), live: 'shot' } }),
+    );
     expect(behaviourDriverOf(scene, r, ids.mainCamera)).toBeNull();
   });
 });

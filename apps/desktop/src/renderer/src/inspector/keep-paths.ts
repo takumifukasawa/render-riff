@@ -53,19 +53,13 @@ function dataKeyOf(b: EntitySectionBinding, key: string): string | null {
 }
 
 /**
- * V602: the role data base when no entity is given (v5 storage form). Only the unit tests call
- * `keepPathOfRow` without the entity; V603 moves them and drops this.
- */
-const V5_ROLE_DATA: ScenePath = ['actor', 'data'];
-
-/**
  * The path row `key` of the entity section `b` edits (null: nothing to keep). `entity` = the
- * section's entity: an actor-section row's path is inside its role data (`primaryDataPath`).
+ * section's entity (required): an actor-section row's path is inside its role data (`primaryDataPath`).
  */
 export function keepPathOfRow(
   b: EntitySectionBinding | undefined,
   key: string,
-  entity?: Entity,
+  entity: Entity,
 ): ScenePath | null {
   if (!b || b.missing) return null;
   if (b.component === null && b.actor === undefined) return TRANSFORM_ROWS[key] ?? null;
@@ -74,9 +68,7 @@ export function keepPathOfRow(
       ? b.componentId !== undefined
         ? ['components', b.componentId, 'data']
         : null
-      : entity
-        ? primaryDataPath(entity)
-        : V5_ROLE_DATA;
+      : primaryDataPath(entity);
   if (!base) return null;
   if (key === SUMMARY_ROW) return b.component !== null ? base : null;
   if (b.component === null && key.startsWith('post-')) {

@@ -19,17 +19,20 @@ import {
   type SceneChange,
 } from './scene-store';
 import { createSceneSync, linkSceneSync, onResyncSceneSync } from './scene-sync';
+import { rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 const quiet = { warn: () => {}, error: () => {} };
 const tick = () => new Promise((r) => setTimeout(r, 0));
-const ent = (id: string): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'empty', data: {} },
-  components: [],
-});
+const ent = (id: string): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: 'empty',
+    data: {},
+    components: [],
+  });
 const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
 const setX = (id: string, x: number): SceneOp => ({
   op: 'set',

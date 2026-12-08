@@ -18,15 +18,19 @@ import {
 } from './scene-store';
 import { appSceneRegistry } from './app-registry';
 import { keepFieldsOf } from './scene-keep';
+import { roleDataOf, rolePathOf, rot, testEntity } from '@render-riff/scene/src/test-builders';
 
-const ent = (id: string, x = 0): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t: [x, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
-  components: [],
-});
+const ent = (id: string, x = 0): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t: [x, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: 'mesh',
+    sub: 'cube',
+    data: { color: [1, 1, 1] },
+    components: [],
+  });
 const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
 const setX = (id: string, x: number): SceneOp => ({
   op: 'set',
@@ -37,7 +41,7 @@ const setX = (id: string, x: number): SceneOp => ({
 const color = (id: string, c: number[]): SceneOp => ({
   op: 'set',
   id,
-  path: ['actor', 'data', 'color'],
+  path: rolePathOf('mesh', 'color'),
   value: c,
 });
 const xOf = (s: Scene, id: string) => s.entities.find((e) => e.id === id)!.transform.t[0];
@@ -53,7 +57,7 @@ describe('Keep after Stop (SA07)', () => {
     expect(r).toEqual({ kept: 1, skipped: [] });
     expect(xOf(store.doc.scene, 'a')).toBe(4); // kept
     expect(xOf(store.doc.scene, 'b')).toBe(0); // dropped
-    expect(store.doc.scene.entities[0]!.actor.data['color']).toEqual([1, 1, 1]); // dropped
+    expect(roleDataOf(store.doc.scene.entities[0]!)['color']).toEqual([1, 1, 1]); // dropped
     expect(store.keeps).toEqual([]);
     // one undoable step, labelled
     expect(store.doc.undo).toHaveLength(1);
@@ -140,7 +144,7 @@ describe('keepFieldsOf (RV02: what the output unthrottles)', () => {
     expect(f(['transform', 't', 1])).toEqual([{ id: 'a', field: 'transform.t' }]);
     expect(f(['transform'])).toEqual([{ id: 'a', field: 'transform.' }]);
     expect(f(['actor'])).toEqual([{ id: 'a', field: 'actor.' }]);
-    expect(f(['actor', 'data'])).toEqual([{ id: 'a', field: 'actor.data.' }]);
+    expect(f(rolePathOf('mesh'))).toEqual([{ id: 'a', field: 'actor.data.' }]);
     expect(f(['components'])).toEqual([{ id: 'a', field: 'components.' }]);
     expect(f(['components', 'sp'])).toEqual([{ id: 'a', field: 'components.sp.' }]);
     expect(f(['components', 'sp', 'data'])).toEqual([{ id: 'a', field: 'components.sp.data.' }]);
@@ -150,10 +154,10 @@ describe('keepFieldsOf (RV02: what the output unthrottles)', () => {
     expect(f(['components', 0])).toEqual([{ id: 'a', field: 'components.sp.' }]);
     expect(f(['name'])).toEqual([]);
     // SB07: nested data: a leaf or a group (the group's driven fields lie under it)
-    expect(f(['actor', 'data', 'bloom', 'intensity'])).toEqual([
+    expect(f(rolePathOf('postProcess', 'bloom', 'intensity'))).toEqual([
       { id: 'a', field: 'actor.data.bloom.intensity' },
     ]);
-    expect(f(['actor', 'data', 'bloom'])).toEqual([{ id: 'a', field: 'actor.data.bloom' }]);
+    expect(f(rolePathOf('postProcess', 'bloom'))).toEqual([{ id: 'a', field: 'actor.data.bloom' }]);
     expect(f(['components', 'sp', 'data', 'cfg', 'size'])).toEqual([
       { id: 'a', field: 'components.sp.data.cfg.size' },
     ]);

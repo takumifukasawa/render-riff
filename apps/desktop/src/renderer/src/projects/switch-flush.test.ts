@@ -6,17 +6,21 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Scene } from '@render-riff/scene';
 import type { SceneApi } from '../../../shared/preload-api';
 import type { EngineClient } from '../host/transport';
+import { rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 const scene = (...ids: string[]): Scene => ({
   version: 5,
-  entities: ids.map((id) => ({
-    id,
-    name: id,
-    parent: null,
-    transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-    actor: { type: 'empty', data: {} },
-    components: [],
-  })),
+  entities: ids.map((id) =>
+    testEntity({
+      id,
+      name: id,
+      parent: null,
+      transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+      role: 'empty',
+      data: {},
+      components: [],
+    }),
+  ),
 });
 
 /** A fresh page (scene-boot holds the page's one scene) with a fake main whose saves wait. */

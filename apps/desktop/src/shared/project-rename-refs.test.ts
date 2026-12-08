@@ -14,28 +14,34 @@ import {
   renamedPath,
   sdfMapOfPath,
 } from './project-rename-refs';
+import {
+  roleDataOf,
+  roleSpec,
+  rot,
+  testEntity,
+  withRole,
+} from '@render-riff/scene/src/test-builders';
 
 /** PB06 (Q124 rewrite): the pure part, shared by main (saved scenes) and the editor (open scene). */
-const base: Entity = {
+const base: Entity = testEntity({
   id: 'x',
   name: 'x',
   parent: null,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'sdf', data: {} },
+  transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+  role: 'sdf',
+  data: {},
   components: [],
-};
-const sdf = (id: string, name: string, map: string): Entity => ({
-  ...base,
-  id,
-  name,
-  actor: { type: 'sdf', data: { map, size: [1, 1, 1], color: [1, 1, 1] } },
 });
-const post = (id: string, name: string, lut: string): Entity => ({
-  ...base,
-  id,
-  name,
-  actor: { type: 'postProcess', data: postProcessData({ 'grade.lut.path': lut }) },
-});
+const sdf = (id: string, name: string, map: string): Entity =>
+  withRole(
+    { ...base, id, name },
+    roleSpec('sdf', undefined, { map, size: [1, 1, 1], color: [1, 1, 1] }),
+  );
+const post = (id: string, name: string, lut: string): Entity =>
+  withRole(
+    { ...base, id, name },
+    roleSpec('postProcess', undefined, postProcessData({ 'grade.lut.path': lut })),
+  );
 const sceneOf = (...entities: Entity[]): Scene => ({ ...defaultScene(), entities });
 
 describe('renamedPath', () => {
@@ -100,11 +106,11 @@ describe('renameRefChanges', () => {
   it('the ops rewrite exactly those values (the same ops main and the editor apply)', () => {
     const { changes } = renameRefChanges(scene, { from: 'sdf/sphere.glsl', to: 'sdf/ball.glsl' });
     const next = applySceneOps(scene, renameRefOps(changes)).scene;
-    expect((next.entities[0]!.actor.data as { map: string }).map).toBe('ball.glsl');
-    expect((next.entities[1]!.actor.data as { map: string }).map).toBe('blob.glsl');
+    expect((roleDataOf(next.entities[0]!) as { map: string }).map).toBe('ball.glsl');
+    expect((roleDataOf(next.entities[1]!) as { map: string }).map).toBe('blob.glsl');
     const lut = renameRefChanges(scene, { from: 'luts', to: 'colors' }).changes;
     const next2 = applySceneOps(scene, renameRefOps(lut)).scene;
-    expect(JSON.stringify(next2.entities[2]!.actor.data)).toContain('colors/warm.cube');
+    expect(JSON.stringify(roleDataOf(next2.entities[2]!))).toContain('colors/warm.cube');
   });
 });
 

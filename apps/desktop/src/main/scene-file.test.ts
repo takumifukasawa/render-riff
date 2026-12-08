@@ -21,6 +21,7 @@ import {
 } from '@render-riff/scene';
 import { DEFAULT_SCENE_V1, legacyDefaultScene } from '@render-riff/scene/src/fixtures-v1';
 import { readSceneFile, sceneBackupPath, scenePath, writeSceneFile } from './scene-file';
+import { roleTypeOf, rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 const dirs: string[] = [];
 const tmp = () => {
@@ -35,14 +36,16 @@ afterEach(() => {
 const cube: Scene = {
   version: 5,
   entities: [
-    {
+    testEntity({
       id: 'cube-1',
       name: 'Cube',
       parent: null,
-      transform: { t: [0, 1, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-      actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0, 0] } },
+      transform: { t: [0, 1, 0], r: rot(), s: [1, 1, 1] },
+      role: 'mesh',
+      sub: 'cube',
+      data: { color: [1, 0, 0] },
       components: [],
-    },
+    }),
   ],
 };
 const noLastGood = async () => null;
@@ -82,7 +85,7 @@ describe('scene file (SC01)', () => {
     mkdirSync(join(path, '..'), { recursive: true });
     const v3 = {
       version: 3,
-      entities: defaultScene().entities.filter((e) => e.actor.type !== POST_PROCESS_ACTOR),
+      entities: defaultScene().entities.filter((e) => roleTypeOf(e) !== POST_PROCESS_ACTOR),
     };
     writeFileSync(path, JSON.stringify({ kind: 'render-riff.scene', version: 2, scene: v3 }));
     let asked = 0;
@@ -97,7 +100,7 @@ describe('scene file (SC01)', () => {
       },
     );
     expect(r.origin === 'file' && r.migratedFrom).toBe(3);
-    const vol = r.scene.entities.find((e) => e.actor.type === POST_PROCESS_ACTOR)!;
+    const vol = r.scene.entities.find((e) => roleTypeOf(e) === POST_PROCESS_ACTOR)!;
     expect(postVolumeValues(vol).values['bloom.intensity']).toBe(2.5);
     expect(asked).toBe(1);
     // a current file never asks

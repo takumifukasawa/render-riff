@@ -11,6 +11,13 @@ import { createEditorScene } from '../scene/scene-store';
 import { effectiveEntityOf } from '../scripts/script-overrides';
 import { entitySectionSpecs, SCRIPT_DRIVEN_ROW } from './entity-sections';
 import { EntityRow, getComponentSections, type EntityRowCtx } from './EntityRows';
+import {
+  rolePatchOf,
+  roleSpec,
+  rot,
+  testEntity,
+  withRole,
+} from '@render-riff/scene/src/test-builders';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -26,14 +33,16 @@ afterEach(() => {
   host.remove();
 });
 
-const light: Entity = {
+const light: Entity = testEntity({
   id: 'l',
   name: 'Lamp',
   parent: null,
-  transform: { t: [0, 0.5, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'light', sub: 'point', data: { color: [1, 1, 1], intensity: 4, range: 0 } },
+  transform: { t: [0, 0.5, 0], r: rot(), s: [1, 1, 1] },
+  role: 'light',
+  sub: 'point',
+  data: { color: [1, 1, 1], intensity: 4, range: 0 },
   components: [],
-};
+});
 
 /** Every row of the entity's Transform and actor sections, as the inspector renders them. */
 function renderRows(scriptFields: readonly string[]) {
@@ -41,7 +50,7 @@ function renderRows(scriptFields: readonly string[]) {
   const patch = {
     l: {
       transform: { t: [0, 1.5, 0] as [number, number, number] },
-      actor: { data: { intensity: 9 } },
+      ...rolePatchOf({ intensity: 9 }),
     },
   };
   const ctx: EntityRowCtx = {
@@ -185,14 +194,13 @@ describe('component enabled toggle (SA05b)', () => {
 
 describe('inspector rows of script-driven nested fields (SB07: Post Process Volume)', () => {
   it('a driven nested field is read-only with its effective value; its siblings stay editable', () => {
-    const v: Entity = {
-      ...light,
-      id: 'v',
-      actor: { type: POST_PROCESS_ACTOR, data: postProcessData({ 'bloom.intensity': 2 }) },
-    };
+    const v: Entity = withRole(
+      { ...light, id: 'v' },
+      roleSpec(POST_PROCESS_ACTOR, undefined, postProcessData({ 'bloom.intensity': 2 })),
+    );
     const store = createEditorScene('main', { version: 5, entities: [v] } as never);
     const fields = ['actor.data.bloom.intensity'];
-    const patch = { v: { actor: { data: { bloom: { intensity: 7 } } } } };
+    const patch = { v: rolePatchOf({ bloom: { intensity: 7 } }) };
     const ctx: EntityRowCtx = {
       entity: effectiveEntityOf(v, patch),
       store,

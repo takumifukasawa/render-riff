@@ -43,6 +43,15 @@ import {
   type SceneChange,
 } from './scene-store';
 import { editorSceneKey, subscribeEditorSceneView } from './use-editor-scene';
+import {
+  roleDataOf,
+  rolePathOf,
+  roleSpec,
+  roleSpecOf,
+  roleTypeOf,
+  rot,
+  testEntity,
+} from '@render-riff/scene/src/test-builders';
 
 const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
 const make = (s: Scene = scene()) => {
@@ -58,9 +67,9 @@ const warn = () => vi.spyOn(console, 'warn').mockImplementation(() => {});
 describe('scene edits (SC03)', () => {
   it('actor on / off (SC05, A401): one undo step, absent particles enabled written explicitly', () => {
     const s0 = legacyDefaultScene();
-    delete s0.entities[0]!.actor.data['enabled']; // absent = on
+    delete roleDataOf(s0.entities[0]!)['enabled']; // absent = on
     const { store } = make(s0);
-    const data = (id: string) => byId(store.doc.scene, id).actor.data;
+    const data = (id: string) => roleDataOf(byId(store.doc.scene, id));
     expect(setActorEnabled(store, 'grid', false)).toBe(true);
     expect(data('grid')).toEqual({ enabled: false });
     expect(store.doc.undo).toHaveLength(1);
@@ -90,11 +99,9 @@ describe('scene edits (SC03)', () => {
     const sun = () => byId(store.doc.scene, 'sun');
     const before = structuredClone(sun());
     expect(setActorSubType(store, 'sun', 'point')).toBe(true);
-    expect(sun().actor).toEqual({
-      type: 'light',
-      sub: 'point',
-      data: { color: [1, 1, 1], intensity: 3, range: 10 },
-    });
+    expect(roleSpecOf(sun())).toEqual(
+      roleSpec('light', 'point', { color: [1, 1, 1], intensity: 3, range: 10 }),
+    );
     expect(sun().transform).toEqual(before.transform);
     expect(store.doc.undo).toHaveLength(1);
     expect(setActorSubType(store, 'sun', 'point')).toBe(false); // unchanged
@@ -128,23 +135,24 @@ describe('scene edits (SC03)', () => {
 
   it('A401: a Missing actor is renamed / moved / deleted only (duplicate skips it)', () => {
     warn();
-    const holo: Entity = {
+    const holo: Entity = testEntity({
       id: 'h',
       name: 'Holo',
       parent: null,
-      transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-      actor: { type: 'hologram', data: { beams: 3 } },
+      transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+      role: 'hologram',
+      data: { beams: 3 },
       components: componentList(['wobble', { amount: 1 }]),
-    };
+    });
     const { store } = make(scene(holo, cubeEntity('a', 'A', null)));
     expect(setEntityValue(store, 'h', ['transform', 't', 0], 1)).toBe(false);
-    expect(setEntityValue(store, 'h', ['actor', 'data', 'beams'], 4)).toBe(false);
+    expect(setEntityValue(store, 'h', rolePathOf('hologram', 'beams'), 4)).toBe(false);
     expect(renameEntity(store, 'h', 'Hologram')).toBe(true);
     expect(moveEntity(store, 'h', { parent: 'a', before: null }).ok).toBe(true);
     expect(duplicateEntities(store, ['h'])).toBeNull();
     expect(deleteEntities(store, ['h'])).toBe(true);
     undoEditorScene(store);
-    expect(byId(store.doc.scene, 'h').actor).toEqual(holo.actor);
+    expect(roleSpecOf(byId(store.doc.scene, 'h'))).toEqual(roleSpecOf(holo));
     expect(byId(store.doc.scene, 'h').components).toEqual(holo.components);
   });
 
@@ -166,11 +174,9 @@ describe('scene edits (SC03)', () => {
       ['Cube 1', a],
       ['Cube 2', null],
     ]);
-    expect(byId(store.doc.scene, b).actor).toEqual({
-      type: 'mesh',
-      sub: 'cube',
-      data: { color: [0.8, 0.8, 0.8] },
-    });
+    expect(roleSpecOf(byId(store.doc.scene, b))).toEqual(
+      roleSpec('mesh', 'cube', { color: [0.8, 0.8, 0.8] }),
+    );
     expect(store.doc.undo).toHaveLength(3);
     undoEditorScene(store);
     expect(ids(store.doc.scene)).toEqual([a, b]);
@@ -194,10 +200,9 @@ describe('scene edits (SC03)', () => {
     expect(deleteEntities(store, [DEFAULT_ENTITY_IDS.mainCamera])).toBe(true);
     expect(store.doc.scene.entities).toHaveLength(0);
     expect(addEntity(store, 'camera', null)).toBe(DEFAULT_ENTITY_IDS.mainCamera);
-    expect(byId(store.doc.scene, DEFAULT_ENTITY_IDS.mainCamera).actor).toMatchObject({
-      type: 'camera',
-      data: { live: null },
-    });
+    expect(roleSpecOf(byId(store.doc.scene, DEFAULT_ENTITY_IDS.mainCamera))).toMatchObject(
+      roleSpec('camera', undefined, { live: null }),
+    );
     expect(deleteEntities(store, [DEFAULT_ENTITY_IDS.mainCamera])).toBe(true);
     for (const [kind, id, label] of kinds) {
       // the default's own id is free again: the entity is the default one (id, transform, actor)
@@ -212,7 +217,7 @@ describe('scene edits (SC03)', () => {
       expect(reserved.has(n)).toBe(false);
       const e = byId(store.doc.scene, n);
       expect(e.name).toBe(`${label} 1`);
-      expect(e.actor).toEqual(def(id).actor);
+      expect(roleSpecOf(e)).toEqual(roleSpecOf(def(id)));
       expect(e.components).toEqual(def(id).components);
     }
     undoEditorScene(store);
@@ -221,7 +226,7 @@ describe('scene edits (SC03)', () => {
 
   it('S401: Add > Input > iPhone adds the Source and the Camera in one step, Live unchanged', () => {
     const { store } = make(defaultScene());
-    const live = () => byId(store.doc.scene, DEFAULT_ENTITY_IDS.mainCamera).actor.data['live'];
+    const live = () => roleDataOf(byId(store.doc.scene, DEFAULT_ENTITY_IDS.mainCamera))['live'];
     const before = store.doc.scene.entities.length;
     expect(live()).toBeNull(); // C402: Live empty
     expect(addEntity(store, 'iphone', null)).toBe(DEFAULT_ENTITY_IDS.captureSource);
@@ -230,13 +235,15 @@ describe('scene edits (SC03)', () => {
     expect(byId(store.doc.scene, DEFAULT_ENTITY_IDS.captureSource)).toMatchObject({
       name: 'iPhone Source',
       parent: null,
-      actor: { type: 'iphoneSource', data: { enabled: true } },
     });
+    expect(roleSpecOf(byId(store.doc.scene, DEFAULT_ENTITY_IDS.captureSource))).toEqual(
+      roleSpec('iphoneSource', undefined, { enabled: true }),
+    );
     expect(byId(store.doc.scene, DEFAULT_ENTITY_IDS.iphoneCamera)).toMatchObject({
       name: 'iPhone Camera',
       parent: null,
-      actor: { type: 'iphoneCamera' },
     });
+    expect(roleTypeOf(byId(store.doc.scene, DEFAULT_ENTITY_IDS.iphoneCamera))).toBe('iphoneCamera');
     expect(live()).toBeNull(); // C402: Live empty
     // a second add: fresh ids, unique names; one undo step removes just that pair
     const second = addEntity(store, 'iphone', null)!;
@@ -252,7 +259,7 @@ describe('scene edits (SC03)', () => {
 
   it('C402: camera.next / previous cycle none + shots, live <name> / none (one step each)', () => {
     const { store } = make(legacyDefaultScene());
-    const live = () => byId(store.doc.scene, DEFAULT_ENTITY_IDS.mainCamera).actor.data['live'];
+    const live = () => roleDataOf(byId(store.doc.scene, DEFAULT_ENTITY_IDS.mainCamera))['live'];
     expect(live()).toBe(DEFAULT_ENTITY_IDS.iphoneCamera);
     expect(stepCameraLive(store, { step: 1 })).toBe(true);
     expect(live()).toBe(DEFAULT_ENTITY_IDS.orbitCamera);
@@ -279,16 +286,19 @@ describe('scene edits (SC03)', () => {
     const sun = () => byId(store.doc.scene, 'sun');
     const before = structuredClone(sun());
     expect(setActorSubType(store, 'sun', 'spot')).toBe(true);
-    expect(sun().actor).toMatchObject({
-      type: 'light',
-      sub: 'spot',
-      data: { color: [1, 1, 1], intensity: 3, innerAngle: 0.35, outerAngle: 0.6 },
-    });
+    expect(roleSpecOf(sun())).toMatchObject(
+      roleSpec('light', 'spot', {
+        color: [1, 1, 1],
+        intensity: 3,
+        innerAngle: 0.35,
+        outerAngle: 0.6,
+      }),
+    );
     expect(sun().transform).toEqual(before.transform);
     expect(store.doc.undo).toHaveLength(1);
     expect(validateScene(store.doc.scene).ok).toBe(true);
     expect(setActorSubType(store, 'sun', 'point')).toBe(true);
-    expect(sun().actor.data).toEqual({ color: [1, 1, 1], intensity: 3, range: 10 });
+    expect(roleDataOf(sun())).toEqual({ color: [1, 1, 1], intensity: 3, range: 10 });
     undoEditorScene(store);
     undoEditorScene(store);
     expect(sun()).toEqual(before);
@@ -299,7 +309,7 @@ describe('scene edits (SC03)', () => {
     const id = addEntity(store, 'spot-light', null)!;
     const e = byId(store.doc.scene, id);
     expect(e.name).toBe('Spot Light');
-    expect(e.actor).toMatchObject({ type: 'light', sub: 'spot' });
+    expect(roleSpecOf(e)).toMatchObject({ type: 'light', sub: 'spot' });
     expect(e.transform.t[1]).toBeGreaterThan(0);
     expect(validateScene(store.doc.scene).ok).toBe(true);
   });
@@ -311,7 +321,7 @@ describe('scene edits (SC03)', () => {
       data: [{ path: ['map'], value: 'blob.glsl' }],
     })!;
     const e = byId(store.doc.scene, id);
-    expect(e.actor).toMatchObject({ type: 'sdf', data: { map: 'blob.glsl' } });
+    expect(roleSpecOf(e)).toMatchObject(roleSpec('sdf', undefined, { map: 'blob.glsl' }));
     expect(e.transform.t).toEqual([1, 0, -2]);
     expect(store.doc.undo).toHaveLength(1);
     const v = addEntity(store, 'post-process-volume', 'a', {
@@ -319,7 +329,7 @@ describe('scene edits (SC03)', () => {
     })!;
     const vol = byId(store.doc.scene, v);
     expect(vol.parent).toBe('a');
-    expect((vol.actor.data['grade'] as { lut: { path: string } }).lut.path).toBe('luts/warm.cube');
+    expect((roleDataOf(vol)['grade'] as { lut: { path: string } }).lut.path).toBe('luts/warm.cube');
     expect(store.doc.undo).toHaveLength(2);
     undoEditorScene(store);
     undoEditorScene(store);
@@ -347,7 +357,7 @@ describe('scene edits (SC03)', () => {
     const e = byId(store.doc.scene, id);
     expect(e.name).toBe('Point Light');
     expect(e.parent).toBe('a');
-    expect(e.actor).toMatchObject({ type: 'light', sub: 'point', data: { color: [1, 1, 1] } });
+    expect(roleSpecOf(e)).toMatchObject(roleSpec('light', 'point', { color: [1, 1, 1] }));
     expect(e.transform.t[1]).toBeGreaterThan(0);
     expect(validateScene(store.doc.scene).ok).toBe(true);
     expect(addEntity(store, 'cube', null)).toBeTruthy();
@@ -558,15 +568,17 @@ describe('useEditorScene subscription', () => {
 });
 
 describe('renameFileRefs (PB06: the open scene follows a Project panel rename)', () => {
-  const sdfEntity = (id: string, name: string, map: string): Entity => ({
-    id,
-    name,
-    parent: null,
-    transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-    actor: { type: 'sdf', data: { map, size: [1, 1, 1], color: [1, 1, 1] } },
-    components: [],
-  });
-  const mapOf = (s: Scene, id: string) => (byId(s, id).actor.data as { map: string }).map;
+  const sdfEntity = (id: string, name: string, map: string): Entity =>
+    testEntity({
+      id,
+      name,
+      parent: null,
+      transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+      role: 'sdf',
+      data: { map, size: [1, 1, 1], color: [1, 1, 1] },
+      components: [],
+    });
+  const mapOf = (s: Scene, id: string) => (roleDataOf(byId(s, id)) as { map: string }).map;
   const item = { from: 'sdf/a.glsl', to: 'sdf/b.glsl' };
 
   it('PB07 (Q131): rewrites every reference OUTSIDE the undo history; Undo / Redo do not touch it', () => {

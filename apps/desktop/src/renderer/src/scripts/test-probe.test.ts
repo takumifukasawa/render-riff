@@ -20,18 +20,20 @@ import {
   TEST_POST_WRITER_COMPONENT,
   TEST_PROBE_COMPONENT,
 } from './test-probe';
+import { roleDataOf, rolePatchOf, rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 const scene = (data: Record<string, unknown>): Scene => ({
   version: 5,
   entities: [
-    {
+    testEntity({
       id: 'e',
       name: 'E',
       parent: null,
-      transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-      actor: { type: 'empty', data: {} },
+      transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+      role: 'empty',
+      data: {},
       components: [{ id: 'p', type: TEST_PROBE_COMPONENT, data }],
-    },
+    }),
   ],
 });
 
@@ -88,14 +90,16 @@ describe('testMover (SA04 e2e component)', () => {
   const moverScene = (t: [number, number, number], data: Record<string, unknown>): Scene => ({
     version: 5,
     entities: [
-      {
+      testEntity({
         id: 'm',
         name: 'M',
         parent: null,
-        transform: { t, r: [0, 0, 0, 1], s: [1, 1, 1] },
-        actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
+        transform: { t, r: rot(), s: [1, 1, 1] },
+        role: 'mesh',
+        sub: 'cube',
+        data: { color: [1, 1, 1] },
         components: [{ id: 'mv', type: TEST_MOVER_COMPONENT, data }],
-      },
+      }),
     ],
   });
   const f = (time: number) => ({ time, dt: 0.02, steps: 0, fixedDt: 0.01 });
@@ -128,12 +132,13 @@ describe('testDriver (SA05c e2e component)', () => {
     const s: Scene = {
       version: 5,
       entities: [
-        {
+        testEntity({
           id: 'e',
           name: 'E',
           parent: null,
-          transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-          actor: { type: 'empty', data: {} },
+          transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+          role: 'empty',
+          data: {},
           components: [
             { id: 'd', type: TEST_DRIVER_COMPONENT, data: { distance: 10 } },
             {
@@ -142,7 +147,7 @@ describe('testDriver (SA05c e2e component)', () => {
               data: { target: null, distance: 4, yaw: 0, pitch: 0, lag: 0 },
             },
           ],
-        },
+        }),
       ],
     };
     execScriptRunner(runner, s, { time: 0, dt: 0.02, steps: 1, fixedDt: 0.01 });
@@ -166,19 +171,20 @@ describe('testPostWriter (SB07 e2e component)', () => {
     const s: Scene = {
       version: 5,
       entities: [
-        {
+        testEntity({
           id: 'v',
           name: 'V',
           parent: null,
-          transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-          actor: { type: POST_PROCESS_ACTOR, data },
+          transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+          role: POST_PROCESS_ACTOR,
+          data: data,
           components: [{ id: 'w', type: TEST_POST_WRITER_COMPONENT, data: { intensity: 7 } }],
-        },
+        }),
       ],
     };
     execScriptRunner(runner, s, { time: 0, dt: 0.02, steps: 1, fixedDt: 0.01 });
-    expect(runner.overrides.patch['v']).toEqual({ actor: { data: { bloom: { intensity: 7 } } } });
-    const bloom = effectiveScriptRunner(runner, s).entities[0]!.actor.data['bloom'];
+    expect(runner.overrides.patch['v']).toEqual(rolePatchOf({ bloom: { intensity: 7 } }));
+    const bloom = roleDataOf(effectiveScriptRunner(runner, s).entities[0]!)['bloom'];
     expect(bloom).toMatchObject({ intensity: 7, threshold: 1 });
     expect(statusScriptRunner(runner).instances.map((i) => i.state)).toEqual(['enabled']);
     setPlayingScriptRunner(runner, false);

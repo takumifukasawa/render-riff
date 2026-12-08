@@ -34,24 +34,34 @@ import {
   WHEEL_QUIET_MS,
 } from './pilot';
 import { ringGrabPoint, rotateLayout, ROTATE } from './rotate-math';
+import {
+  rolePathOf,
+  roleSpec,
+  type RoleSpec,
+  rot,
+  rotQuat,
+  testEntity,
+} from '@render-riff/scene/src/test-builders';
+import type { JsonObject } from '@render-riff/scene';
 
 const ent = (
   id: string,
-  actor: Entity['actor'],
+  actor: RoleSpec,
   t: V3 = [0, 0, 0],
   parent: string | null = null,
-): Entity => ({
-  id,
-  name: id,
-  parent,
-  transform: { t, r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor,
-  components: [],
-});
+): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent,
+    transform: { t, r: rot(), s: [1, 1, 1] },
+    role: actor,
+    components: [],
+  });
 const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
 /** The registry's default data of a type (sub-type), so every op validates. */
 const data = (type: string, sub?: string, extra: Record<string, unknown> = {}) =>
-  ({ ...actorDefaultData(appSceneRegistry, type, sub), ...extra }) as Entity['actor']['data'];
+  ({ ...actorDefaultData(appSceneRegistry, type, sub), ...extra }) as JsonObject;
 const camAt = (eye: V3, target: V3): SceneFrameCamera => ({
   view: Array.from(invert(lookAtCameraToWorld(eye, target))),
   proj: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, -1, 0, 0, -0.1, 0],
@@ -63,19 +73,19 @@ const r6 = (a: readonly number[]) => a.map((v) => +v.toFixed(5) + 0);
 function setup() {
   const vcam = ent(
     'vc',
-    { type: 'virtualCamera', data: data('virtualCamera', undefined, { fov: 50 }) },
+    roleSpec('virtualCamera', undefined, data('virtualCamera', undefined, { fov: 50 })),
     [0, 1, 4],
   );
-  const sun = ent('sun', { type: 'light', sub: 'directional', data: data('light', 'directional') });
-  const iph = ent('iph', { type: 'iphoneCamera', data: data('iphoneCamera') });
-  const cube = ent('cube', { type: 'mesh', sub: 'cube', data: data('mesh', 'cube') });
+  const sun = ent('sun', roleSpec('light', 'directional', data('light', 'directional')));
+  const iph = ent('iph', roleSpec('iphoneCamera', undefined, data('iphoneCamera')));
+  const cube = ent('cube', roleSpec('mesh', 'cube', data('mesh', 'cube')));
   const parent: Entity = {
-    ...ent('p', { type: 'empty', data: data('empty') }),
-    transform: { t: [2, 0, 0], r: [0, Math.SQRT1_2, 0, Math.SQRT1_2], s: [1, 1, 1] },
+    ...ent('p', roleSpec('empty', undefined, data('empty'))),
+    transform: { t: [2, 0, 0], r: rotQuat(0, Math.SQRT1_2, 0, Math.SQRT1_2), s: [1, 1, 1] },
   };
   const child = ent(
     'child',
-    { type: 'virtualCamera', data: data('virtualCamera') },
+    roleSpec('virtualCamera', undefined, data('virtualCamera')),
     [0, 0, 1],
     'p',
   );
@@ -286,7 +296,10 @@ describe('pilot (G401)', () => {
 describe('Main Camera Live lock (C402)', () => {
   it('Live names a shot: no Pilot / Align to View on the Main Camera (the note); Live empty: both work', () => {
     const { store, pilot } = setup();
-    const main = ent('main', { type: 'camera', data: data('camera', undefined, { live: 'vc' }) });
+    const main = ent(
+      'main',
+      roleSpec('camera', undefined, data('camera', undefined, { live: 'vc' })),
+    );
     // the rendering Camera first in hierarchy order
     store.doc.scene = { ...store.doc.scene, entities: [main, ...store.doc.scene.entities] };
     const sc = () => store.doc.scene;
@@ -296,14 +309,14 @@ describe('Main Camera Live lock (C402)', () => {
     expect(alignToView(store, appSceneRegistry, 'main', camAt([1, 2, 3], [1, 2, 0]))).toBe(false);
     expect(pilotTargetOf(sc(), appSceneRegistry, 'vc').ok).toBe(true); // the shot itself moves
     // Live cleared: Pilot looks through the Main Camera (its lens), Align moves it
-    setEntityValue(store, 'main', ['actor', 'data', 'live'], null);
+    setEntityValue(store, 'main', rolePathOf('camera', 'live'), null);
     expect(pilotTargetOf(sc(), appSceneRegistry, 'main')).toEqual({ ok: true, fov: 40 });
     expect(startPilot(pilot, 'main')).toBe(true);
     // Live set while piloting: the pilot leaves (the camera is the shot's now)
-    setEntityValue(store, 'main', ['actor', 'data', 'live'], 'vc');
+    setEntityValue(store, 'main', rolePathOf('camera', 'live'), 'vc');
     scenePilot(pilot);
     expect(pilot.id).toBeNull();
-    setEntityValue(store, 'main', ['actor', 'data', 'live'], null);
+    setEntityValue(store, 'main', rolePathOf('camera', 'live'), null);
     expect(alignToView(store, appSceneRegistry, 'main', camAt([1, 2, 3], [1, 2, 0]))).toBe(true);
     expect(r6(tOf(store, 'main').t)).toEqual([1, 2, 3]);
     vi.useRealTimers();
@@ -313,7 +326,7 @@ describe('Main Camera Live lock (C402)', () => {
 describe('rotate gizmo on the document (G401)', () => {
   it('dragging the Y ring turns a directional light about world Y: one undo step; cancel restores', () => {
     const sun: Entity = {
-      ...ent('sun', { type: 'light', sub: 'directional', data: data('light', 'directional') }),
+      ...ent('sun', roleSpec('light', 'directional', data('light', 'directional'))),
       transform: { t: [0, 0, 0], r: rotationFromZ([0, 0, 1]), s: [1, 1, 1] },
     };
     const store = createEditorScene('main', scene(sun));

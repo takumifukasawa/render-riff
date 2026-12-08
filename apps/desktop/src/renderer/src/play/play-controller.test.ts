@@ -15,15 +15,18 @@ import {
   runPlayController,
   watchStorePlayController,
 } from './play-controller';
+import { rot, testEntity } from '@render-riff/scene/src/test-builders';
 
-const ent = (id: string): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'empty', data: {} },
-  components: [],
-});
+const ent = (id: string): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: 'empty',
+    data: {},
+    components: [],
+  });
 const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
 const setX = (x: number): SceneOp => ({
   op: 'set',

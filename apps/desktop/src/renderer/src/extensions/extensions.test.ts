@@ -18,6 +18,7 @@ import {
 import { hasActorIcon } from '../hierarchy/actor-icons';
 import { appSceneRegistry } from '../scene/app-registry';
 import { BUILT_IN_EXTENSIONS, registerBuiltInExtensions } from './index';
+import { roleDataOf, roleSpec, roleTypeOf, withRole } from '@render-riff/scene/src/test-builders';
 
 const ROOT = join(__dirname, '..');
 
@@ -62,7 +63,7 @@ describe('built-in extensions (A401)', () => {
     expect(validateScene({ version: 5, entities: [e] }, r).ok).toBe(true);
     expect(
       validateScene(
-        { version: 5, entities: [{ ...e, actor: { type: IPHONE_SOURCE_ACTOR, data: {} } }] },
+        { version: 5, entities: [withRole(e, roleSpec(IPHONE_SOURCE_ACTOR, undefined, {}))] },
         r,
       ).ok,
     ).toBe(false);
@@ -91,19 +92,19 @@ describe('built-in extensions (A401)', () => {
       'X',
       null,
     );
-    expect(e.actor.data).toEqual({ enabled: true, blendIn: 0.5 });
+    expect(roleDataOf(e)).toEqual({ enabled: true, blendIn: 0.5 });
     expect(validateScene({ version: 5, entities: [e] }, r).ok).toBe(true);
-    const bad = {
-      ...e,
-      actor: { type: IPHONE_CAMERA_ACTOR, data: { enabled: true, blendIn: -1 } },
-    };
+    const bad = withRole(
+      e,
+      roleSpec(IPHONE_CAMERA_ACTOR, undefined, { enabled: true, blendIn: -1 }),
+    );
     expect(validateScene({ version: 5, entities: [bad] }, r).ok).toBe(false);
   });
 
   it('the app registry has them; the default scene has no Missing type in the app', () => {
     expect(appSceneRegistry.actors.has(IPHONE_SOURCE_ACTOR)).toBe(true);
     for (const e of defaultScene().entities) {
-      expect(appSceneRegistry.actors.has(e.actor.type)).toBe(true);
+      expect(appSceneRegistry.actors.has(roleTypeOf(e))).toBe(true);
       for (const c of e.components.map((c) => c.type))
         expect(appSceneRegistry.components.has(c)).toBe(true);
     }

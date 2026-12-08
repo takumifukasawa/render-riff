@@ -150,3 +150,8 @@ export function withRole(entity: Entity, spec: RoleSpec): Entity {
     actor: spec.sub === undefined ? { type: spec.type, data: spec.data } : { ...spec },
   };
 }
+
+/** An override patch entry for role data keys (`{ actor: { data } }` in v5). */
+export function rolePatchOf(data: JsonObject): { actor: { data: JsonObject } } {
+  return { actor: { data } };
+}

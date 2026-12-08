@@ -31,20 +31,29 @@ import { absoluteFile, diagnosticsGet, lineColAt } from './editor/diagnostics';
 import { selectionGet } from './editor/document';
 import { parseSceneApplyParams, sceneApply, sceneGetAuthored, sceneKeep } from './editor/scene';
 import { sceneGetRuntime, appliedSceneSeq } from './output/scene';
+import {
+  roleDataOf,
+  rolePathOf,
+  roleSpec,
+  rot,
+  testEntity,
+  withRole,
+} from '@render-riff/scene/src/test-builders';
 
-const cube = (id: string, extra: Partial<Entity> = {}): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
-  components: [],
-  ...extra,
-});
-const sdf = (id: string, map: string): Entity => ({
-  ...cube(id),
-  actor: { type: 'sdf', data: { map, size: [0.5, 0.5, 0.5], color: [1, 1, 1] } },
-});
+const cube = (id: string, extra: Partial<Entity> = {}): Entity =>
+  withRole(
+    testEntity({
+      id,
+      name: id,
+      parent: null,
+      transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+      components: [],
+      ...extra,
+    }),
+    roleSpec('mesh', 'cube', { color: [1, 1, 1] }),
+  );
+const sdf = (id: string, map: string): Entity =>
+  withRole(cube(id), roleSpec('sdf', undefined, { map, size: [0.5, 0.5, 0.5], color: [1, 1, 1] }));
 
 function make(entities: Entity[] = [cube('a')]) {
   const store = createEditorScene('main', { version: 5, entities } as Scene);
@@ -311,15 +320,15 @@ describe('scene.keep (SA07)', () => {
   it('keep: false unmarks', () => {
     const { rt, store } = make();
     beginPlayEditorScene(store);
-    sceneKeep(rt, { id: 'a', path: ['actor', 'data', 'color'] });
-    expect(sceneKeep(rt, { id: 'a', path: ['actor', 'data', 'color'], keep: false }).keeps).toEqual(
-      [],
-    );
+    sceneKeep(rt, { id: 'a', path: rolePathOf('mesh', 'color') });
+    expect(
+      sceneKeep(rt, { id: 'a', path: rolePathOf('mesh', 'color'), keep: false }).keeps,
+    ).toEqual([]);
     sceneApply(rt, {
-      ops: [{ op: 'set', id: 'a', path: ['actor', 'data', 'color'], value: [0, 1, 0] }],
+      ops: [{ op: 'set', id: 'a', path: rolePathOf('mesh', 'color'), value: [0, 1, 0] }],
     });
     endPlayEditorScene(store);
-    expect(store.doc.scene.entities[0]!.actor.data['color']).toEqual([1, 1, 1]);
+    expect(roleDataOf(store.doc.scene.entities[0]!)['color']).toEqual([1, 1, 1]);
   });
 
   it('refuses with invalid outside Play, for a missing entity / value and bad params', () => {

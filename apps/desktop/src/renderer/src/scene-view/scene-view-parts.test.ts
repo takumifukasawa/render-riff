@@ -36,6 +36,14 @@ import {
   type SceneViewEditorState,
   type ScriptDrivenFields,
 } from './scene-view-parts';
+import {
+  roleDataOf,
+  roleSpecOf,
+  rot,
+  rotQuat,
+  testEntity,
+  withRole,
+} from '@render-riff/scene/src/test-builders';
 
 const ids = DEFAULT_ENTITY_IDS;
 const r = appSceneRegistry;
@@ -50,14 +58,15 @@ const actor = (
   t: V3,
   components: Record<string, JsonObject> = {},
   sub?: string,
-): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t, r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: sub ? { type, sub, data } : { type, data },
-  components: componentList(...Object.entries(components)),
-});
+): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t, r: rot(), s: [1, 1, 1] },
+    role: sub ? { type, sub, data } : { type, data },
+    components: componentList(...Object.entries(components)),
+  });
 const edit = (scene: Scene, id: string, f: (e: Entity) => Entity): Scene => ({
   ...scene,
   entities: scene.entities.map((e) => (e.id === id ? f(e) : e)),
@@ -199,7 +208,7 @@ describe('Scene view parts: output-side lists = editor-side lists (SV02a)', () =
     const c = Math.SQRT1_2;
     const scene = edit(testScene(), 'cube', (e) => ({
       ...e,
-      transform: { ...e.transform, r: [0, c, 0, c] }, // 90 deg about +y
+      transform: { ...e.transform, r: rotQuat(0, c, 0, c) }, // 90 deg about +y
     }));
     const s = state({ selected: ['cube'], tool: 'scale', space: 'world', hover: 'sx' });
     const ed = editorParts(scene, s, false);
@@ -365,10 +374,9 @@ describe('Scene view parts: output-side lists = editor-side lists (SV02a)', () =
   });
 
   it('C402: the Main Camera under a Live shot: the gizmo is locked with the note, no hover', () => {
-    const scene = edit(testScene(), ids.mainCamera, (e) => ({
-      ...e,
-      actor: { ...e.actor, data: { ...e.actor.data, live: 'vc' } },
-    }));
+    const scene = edit(testScene(), ids.mainCamera, (e) =>
+      withRole(e, { ...roleSpecOf(e), data: { ...roleDataOf(e), live: 'vc' } }),
+    );
     const s = state({ selected: [ids.mainCamera], hover: 'y' });
     const ed = editorParts(scene, s, false);
     expect(outputParts(scene, s, false)).toEqual(ed);

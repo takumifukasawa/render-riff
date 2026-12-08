@@ -20,15 +20,18 @@ import {
 } from './scene-refusals';
 import { cubeEntity } from './scene-tree';
 import { createEditorScene, type EditorScene } from './scene-store';
+import { roleDataOf, rolePathOf, rot, testEntity } from '@render-riff/scene/src/test-builders';
 
-const sdf = (id: string, map: string): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'sdf', data: { map, size: [0.5, 0.5, 0.5], color: [1, 1, 1] } },
-  components: [],
-});
+const sdf = (id: string, map: string): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: 'sdf',
+    data: { map, size: [0.5, 0.5, 0.5], color: [1, 1, 1] },
+    components: [],
+  });
 /** `n` SDF objects, each with its own map file (none of them the default sphere). */
 const sdfScene = (n: number): Scene => ({
   version: 5,
@@ -77,14 +80,14 @@ describe('refused scene edits (R415)', () => {
     const s0 = sdfScene(MAX_SDF_MAP_FILES);
     const { store, log } = make({ ...s0, entities: [...s0.entities, sdf('x', 'm0.glsl')] });
     // a file already in use is fine, a new one would be the 17th
-    expect(setEntityValue(store, 'x', ['actor', 'data', 'map'], 'm1.glsl', 'Set SDF map')).toBe(
+    expect(setEntityValue(store, 'x', rolePathOf('sdf', 'map'), 'm1.glsl', 'Set SDF map')).toBe(
       true,
     );
     expect(log.lines).toHaveLength(0);
-    expect(setEntityValue(store, 'x', ['actor', 'data', 'map'], 'new.glsl', 'Set SDF map')).toBe(
+    expect(setEntityValue(store, 'x', rolePathOf('sdf', 'map'), 'new.glsl', 'Set SDF map')).toBe(
       false,
     );
-    expect(store.doc.scene.entities.at(-1)!.actor.data['map']).toBe('m1.glsl');
+    expect(roleDataOf(store.doc.scene.entities.at(-1)!)['map']).toBe('m1.glsl');
     expect(log.lines).toHaveLength(1);
     expect(log.lines[0]).toMatchObject({ level: 'warn', source: 'scene' });
     expect(log.lines[0]!.message).toBe(

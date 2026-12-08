@@ -5,20 +5,22 @@ import {
   noteSceneOpsStage3ClosedNotice,
   noteStage3OpenStage3ClosedNotice,
 } from './stage3-closed-notice';
+import { rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 /** A401: the first key names the added actor's type (`{}` = an empty actor). */
 const add = (components: Record<string, unknown>): SceneOp =>
   ({
     op: 'add',
     entities: [
-      {
+      testEntity({
         id: 'e1',
         name: 'E',
         parent: null,
-        transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-        actor: { type: Object.keys(components)[0] ?? 'empty', data: {} },
+        transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+        role: Object.keys(components)[0] ?? 'empty',
+        data: {},
         components: [],
-      },
+      }),
     ],
   }) as unknown as SceneOp;
 

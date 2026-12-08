@@ -12,34 +12,47 @@ import {
   sdfEntityIds,
   selectionOutlineShapes,
 } from './selection-outline';
+import {
+  roleSpec,
+  type RoleSpec,
+  rot,
+  testEntity,
+  withRole,
+} from '@render-riff/scene/src/test-builders';
 
-const base = (id: string, actor: Entity['actor'], extra: Partial<Entity> = {}): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t: [1, 2, 3], r: [0, 0, 0, 1], s: [2, 2, 2] },
-  actor,
-  components: [],
-  ...extra,
-});
+const base = (id: string, role: RoleSpec, extra: Partial<Entity> = {}): Entity =>
+  withRole(
+    testEntity({
+      id,
+      name: id,
+      parent: null,
+      transform: { t: [1, 2, 3], r: rot(), s: [2, 2, 2] },
+      components: [],
+      ...extra,
+    }),
+    role,
+  );
 const cube = (id: string, extra: Partial<Entity> = {}) =>
-  base(id, { type: 'mesh', sub: 'cube', data: { color: [1, 0, 1] } } as Entity['actor'], extra);
+  base(id, roleSpec('mesh', 'cube', { color: [1, 0, 1] }) as RoleSpec, extra);
 const sdf = (id: string, enabled?: boolean) =>
-  base(id, {
-    type: 'sdf',
-    data: {
+  base(
+    id,
+    roleSpec('sdf', undefined, {
       map: 'sphere.glsl',
       size: [0.5, 0.5, 0.5],
       color: [1, 1, 1],
       ...(enabled === undefined ? {} : { enabled }),
-    },
-  } as Entity['actor']);
+    }) as RoleSpec,
+  );
 const light = (id: string) =>
-  base(id, {
-    type: 'light',
-    sub: 'point',
-    data: { color: [1, 1, 1], intensity: 5, range: 10 },
-  } as unknown as Entity['actor']);
+  base(
+    id,
+    roleSpec('light', 'point', {
+      color: [1, 1, 1],
+      intensity: 5,
+      range: 10,
+    }) as unknown as RoleSpec,
+  );
 const scene = (entities: Entity[]): Scene => ({ version: 5, entities });
 
 const SRC = {

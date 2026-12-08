@@ -19,6 +19,7 @@ import {
   type MenuTarget,
 } from './file-ops-model';
 import { RECORDINGS_FOLDER, type ProjectItem } from './project-model';
+import { roleSpec, rot, testEntity, withRole } from '@render-riff/scene/src/test-builders';
 
 const item = (p: Partial<ProjectItem> & { path: string }): ProjectItem => ({
   name: p.path.slice(p.path.lastIndexOf('/') + 1),
@@ -173,20 +174,19 @@ describe('PF03: New Scene (F8) and Place in Scene (F7) in the context menu', () 
 });
 
 describe('references (Q124: a Rename rewrites them, PB06)', () => {
-  const sdf: Entity = {
+  const sdf: Entity = testEntity({
     id: 'blob',
     name: 'Blob',
     parent: null,
-    transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-    actor: { type: 'sdf', data: { map: 'sphere.glsl', size: [1, 1, 1], color: [1, 1, 1] } },
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: 'sdf',
+    data: { map: 'sphere.glsl', size: [1, 1, 1], color: [1, 1, 1] },
     components: [],
-  };
-  const post: Entity = {
-    ...sdf,
-    id: 'pp',
-    name: 'Grade',
-    actor: { type: 'postProcess', data: postProcessData({ 'grade.lut.path': 'luts/warm.cube' }) },
-  };
+  });
+  const post: Entity = withRole(
+    { ...sdf, id: 'pp', name: 'Grade' },
+    roleSpec('postProcess', undefined, postProcessData({ 'grade.lut.path': 'luts/warm.cube' })),
+  );
   const scene: Scene = { ...defaultScene(), entities: [sdf, post] };
   const refs = [
     ...sceneFileRefs([scene], appSceneRegistry),

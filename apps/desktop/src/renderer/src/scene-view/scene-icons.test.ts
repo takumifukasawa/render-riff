@@ -11,6 +11,7 @@ import { invert, lookAtCameraToWorld } from '../stage3/camera/mat4';
 import { createViewCamera, projectPoint, type V3, type ViewCamera } from './gizmo-math';
 import { sceneWorlds } from './gizmo-scene';
 import { hitIcon, iconLayouts, SCENE_ICON, sceneIconsOf } from './scene-icons';
+import { roleSpec, type RoleSpec, rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 const W = 800;
 const H = 450;
@@ -25,30 +26,31 @@ const vcOf = (eye: V3, target: V3 = [0, 0, 0]): ViewCamera =>
     W,
     H,
   )!;
-const ent = (id: string, actor: Entity['actor'], t: V3, parent: string | null = null): Entity => ({
-  id,
-  name: id,
-  parent,
-  transform: { t, r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor,
-  components: [],
-});
+const ent = (id: string, actor: RoleSpec, t: V3, parent: string | null = null): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent,
+    transform: { t, r: rot(), s: [1, 1, 1] },
+    role: actor,
+    components: [],
+  });
 const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
 
 describe('scene view icons (G401)', () => {
-  const sun = ent('sun', { type: 'light', sub: 'directional', data: {} }, [0, 2, 0]);
-  const spot = ent('spot', { type: 'light', sub: 'spot', data: {} }, [1, 0, 0]);
-  const point = ent('pt', { type: 'light', sub: 'point', data: {} }, [0, 0, 1], 'spot');
-  const grid = ent('grid', { type: 'grid', data: { enabled: true } }, [0, 0, 0]);
-  const empty = ent('e', { type: 'empty', data: {} }, [0, 0, -1]);
-  const cam = ent('vc', { type: 'virtualCamera', data: {} }, [0, 1, 3]);
-  const iphone = ent('iph', { type: 'iphoneCamera', data: {} }, [0, 0, 0]);
+  const sun = ent('sun', roleSpec('light', 'directional', {}), [0, 2, 0]);
+  const spot = ent('spot', roleSpec('light', 'spot', {}), [1, 0, 0]);
+  const point = ent('pt', roleSpec('light', 'point', {}), [0, 0, 1], 'spot');
+  const grid = ent('grid', roleSpec('grid', undefined, { enabled: true }), [0, 0, 0]);
+  const empty = ent('e', roleSpec('empty', undefined, {}), [0, 0, -1]);
+  const cam = ent('vc', roleSpec('virtualCamera', undefined, {}), [0, 1, 3]);
+  const iphone = ent('iph', roleSpec('iphoneCamera', undefined, {}), [0, 0, 0]);
   const unknown = ent('m', { type: 'notRegistered', data: {} }, [0, 0, 0]);
   const cube = cubeEntity('cube', 'Cube', null);
 
   it('one icon per non-mesh actor (both layers), the hierarchy icon id, at the world position', () => {
     const s = scene(sun, spot, point, grid, empty, cam, iphone, unknown, cube);
-    const rt = scene(ent('rt', { type: 'empty', data: {} }, [5, 0, 0]));
+    const rt = scene(ent('rt', roleSpec('empty', undefined, {}), [5, 0, 0]));
     const icons = sceneIconsOf(s, rt, sceneWorlds(s, rt), appSceneRegistry);
     expect(icons.map((i) => [i.id, i.icon])).toEqual([
       ['sun', 'light-directional'],

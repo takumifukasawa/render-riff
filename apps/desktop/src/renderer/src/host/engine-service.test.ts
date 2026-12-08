@@ -4,6 +4,7 @@ import {
   moduleRegistry,
   postProcessData,
   registerModule,
+  type Scene,
 } from '@render-riff/scene';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CompileRequest } from '../../../shared/compiler-protocol';
@@ -28,6 +29,13 @@ import {
   type EngineEndpoint,
 } from './transport';
 import type { MidiSource } from './engine-service';
+import {
+  roleDataOf,
+  rolePathOf,
+  roleSpec,
+  rot,
+  testEntity,
+} from '@render-riff/scene/src/test-builders';
 
 // The service is driven with a stub engine (stubEngine below): route the Engine functions
 // (`<method>Engine(engine, ...)`) to the stub's member of the same name.
@@ -836,14 +844,15 @@ describe('engine service last-good restore (R401)', () => {
     scene: {
       version: 5 as const,
       entities: [
-        {
+        testEntity({
           id: 's1',
           name: 'SDF',
           parent: null,
-          transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-          actor: { type: 'sdf', data: { map: 'sphere.glsl', size: [1, 1, 1], color: [1, 1, 1] } },
+          transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+          role: 'sdf',
+          data: { map: 'sphere.glsl', size: [1, 1, 1], color: [1, 1, 1] },
           components: [],
-        },
+        }),
       ],
     } as never,
   };
@@ -936,10 +945,8 @@ describe('engine service last-good restore (R401)', () => {
       moved: false,
     });
     expect(s.service.sdfMaps()?.files.map((f) => f.file)).toEqual(['sphere.glsl']);
-    const renamed = structuredClone(sdfScene.scene) as unknown as {
-      entities: { actor: { data: { map: string } } }[];
-    };
-    renamed.entities[0]!.actor.data.map = 'ball.glsl';
+    const renamed = structuredClone(sdfScene.scene) as unknown as Scene;
+    roleDataOf(renamed.entities[0]!)['map'] = 'ball.glsl';
     s.client.send({
       type: 'sceneDoc.snapshot',
       name: 'main',
@@ -981,14 +988,16 @@ describe('engine service last-good restore (R401)', () => {
 });
 
 describe('engine service scene mirror (SC01)', () => {
-  const cube = {
+  const cube = testEntity({
     id: 'c1',
     name: 'Cube',
     parent: null,
-    transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-    actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0, 0] } },
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: 'mesh',
+    sub: 'cube',
+    data: { color: [1, 0, 0] },
     components: [],
-  } as const;
+  });
   const scene = (...entities: unknown[]) => ({ version: 5, entities }) as never;
 
   it('mirrors snapshots and op batches; a gap asks for a resync', async () => {
@@ -1076,18 +1085,20 @@ describe('engine service scene mirror (SC01)', () => {
     expect(next.service.scene.scene).toEqual(scene(cube));
   });
   // P401: the winning Post Process Volume authors the host post params; live moves stay
-  const volume = (data: Record<string, unknown> = {}) => ({
-    id: 'pp',
-    name: 'Post Process Volume',
-    parent: null,
-    transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-    actor: { type: 'postProcess', data: { ...postProcessData(), ...data } },
-    components: [],
-  });
+  const volume = (data: Record<string, unknown> = {}) =>
+    testEntity({
+      id: 'pp',
+      name: 'Post Process Volume',
+      parent: null,
+      transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+      role: 'postProcess',
+      data: { ...postProcessData(), ...data },
+      components: [],
+    });
   const intensityOp = (value: number) => ({
     op: 'set' as const,
     id: 'pp',
-    path: ['actor', 'data', 'bloom', 'intensity'],
+    path: rolePathOf('postProcess', 'bloom', 'intensity'),
     value,
   });
 
@@ -1116,7 +1127,7 @@ describe('engine service scene mirror (SC01)', () => {
     });
     await tick();
     expect(post()['bloom.intensity']).toBe(4);
-    expect(s.service.scene.scene.entities[0]!.actor.data['bloom']).toMatchObject({
+    expect(roleDataOf(s.service.scene.scene.entities[0]!)['bloom']).toMatchObject({
       intensity: 2.5, // the authored value is not rewritten by the live move
     });
     // editing the field applies the authored value again
@@ -1140,7 +1151,7 @@ describe('engine service scene mirror (SC01)', () => {
       id: 'rv02Bloom',
       props: {},
       // the volume data's nested groups are not script-writable; its top-level `enabled` is
-      update: (self, ctx) => ctx.write(self.entity, ['actor', 'data', 'enabled'], false),
+      update: (self, ctx) => ctx.write(self.entity, rolePathOf('postProcess', 'enabled'), false),
     });
     registerModule(moduleRegistry, defineModule({ name: 'rv02-post', components: [Bloom] }));
     try {
@@ -1270,22 +1281,20 @@ describe('engine service session values (P403)', () => {
 
 // C403 (decision 0015 Q97): Restart = the output from the app-start state, nothing saved touched
 describe('engine service Restart (C403)', () => {
-  const ent = (
-    id: string,
-    actor: { type: string; sub?: string; data: Record<string, unknown> },
-  ) => ({
-    id,
-    name: id,
-    parent: null,
-    transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-    actor,
-    components: [],
-  });
-  const volume = ent('pp', {
-    type: 'postProcess',
-    data: postProcessData({ 'bloom.intensity': 2.5 }),
-  });
-  const cube = ent('c1', { type: 'mesh', sub: 'cube', data: { color: [1, 0, 0] } });
+  const ent = (id: string, actor: { type: string; sub?: string; data: Record<string, unknown> }) =>
+    testEntity({
+      id,
+      name: id,
+      parent: null,
+      transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+      role: actor,
+      components: [],
+    });
+  const volume = ent(
+    'pp',
+    roleSpec('postProcess', undefined, postProcessData({ 'bloom.intensity': 2.5 })),
+  );
+  const cube = ent('c1', roleSpec('mesh', 'cube', { color: [1, 0, 0] }));
   const doc = { version: 5, entities: [volume, cube] };
   const api = () => {
     const save = vi.fn(async (...a: [Record<string, unknown>]) => void a);
@@ -1424,14 +1433,16 @@ describe('engine service Play / Stop (P404)', () => {
     scene: {
       version: 5,
       entities: [
-        {
+        testEntity({
           id: 'c1',
           name: 'c1',
           parent: null,
-          transform: { t: [x, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-          actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0, 0] } },
+          transform: { t: [x, 0, 0], r: rot(), s: [1, 1, 1] },
+          role: 'mesh',
+          sub: 'cube',
+          data: { color: [1, 0, 0] },
           components: [],
-        },
+        }),
       ],
     } as never,
     runtime: { version: 5 as const, entities: [] },

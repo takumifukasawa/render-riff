@@ -7,6 +7,16 @@ import {
   scriptDrivenOpIndex,
   scriptFieldsOf,
 } from './script-overrides';
+import {
+  roleDataOf,
+  rolePatchOf,
+  rolePathOf,
+  roleSpec,
+  roleSpecOf,
+  rot,
+  testEntity,
+  withRole,
+} from '@render-riff/scene/src/test-builders';
 
 describe('script overrides (editor side, SA04 / SA04b)', () => {
   const e = {
@@ -21,20 +31,22 @@ describe('script overrides (editor side, SA04 / SA04b)', () => {
     expect(scriptFieldsOf(null, 'a')).toEqual([]);
   });
 
-  const cube: Entity = {
+  const cube: Entity = testEntity({
     id: 'a',
     name: 'A',
     parent: null,
-    transform: { t: [0, 0.5, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-    actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
+    transform: { t: [0, 0.5, 0], r: rot(), s: [1, 1, 1] },
+    role: 'mesh',
+    sub: 'cube',
+    data: { color: [1, 1, 1] },
     components: [],
-  };
+  });
 
   it('SA04b: the entity with the effective values of its overridden fields', () => {
     const p = { a: { transform: { t: [0, 1.5, 0] as [number, number, number] } } };
     const out = effectiveEntityOf(cube, p);
-    expect(out.transform).toEqual({ t: [0, 1.5, 0], r: [0, 0, 0, 1], s: [1, 1, 1] });
-    expect(out.actor).toBe(cube.actor);
+    expect(out.transform).toEqual({ t: [0, 1.5, 0], r: rot(), s: [1, 1, 1] });
+    expect(roleSpecOf(out)).toBe(roleSpecOf(cube));
     expect(cube.transform.t).toEqual([0, 0.5, 0]);
     expect(effectiveEntityOf(cube, { b: p.a })).toBe(cube);
     expect(effectiveEntityOf(cube, null)).toBe(cube);
@@ -43,7 +55,7 @@ describe('script overrides (editor side, SA04 / SA04b)', () => {
   it('SA04b: the field a row path edits, and whether a script writes it', () => {
     expect(scriptFieldOfPath(['transform', 't', 1])).toBe('transform.t');
     expect(scriptFieldOfPath(['transform', 'r'])).toBe('transform.r');
-    expect(scriptFieldOfPath(['actor', 'data', 'color', 0])).toBe('actor.data.color');
+    expect(scriptFieldOfPath(rolePathOf('mesh', 'color', 0))).toBe('actor.data.color');
     expect(scriptFieldOfPath(['name'])).toBeNull();
     // SA05c: a component data key
     expect(scriptFieldOfPath(['components', 'c1', 'data', 'speed'])).toBe(
@@ -57,8 +69,8 @@ describe('script overrides (editor side, SA04 / SA04b)', () => {
     const fields = ['transform.t', 'actor.data.intensity'];
     expect(isScriptDrivenPath(fields, ['transform', 't', 0])).toBe(true);
     expect(isScriptDrivenPath(fields, ['transform', 'r'])).toBe(false);
-    expect(isScriptDrivenPath(fields, ['actor', 'data', 'intensity'])).toBe(true);
-    expect(isScriptDrivenPath(fields, ['actor', 'data', 'range'])).toBe(false);
+    expect(isScriptDrivenPath(fields, rolePathOf('light', 'intensity'))).toBe(true);
+    expect(isScriptDrivenPath(fields, rolePathOf('light', 'range'))).toBe(false);
     expect(isScriptDrivenPath(undefined, ['transform', 't'])).toBe(false);
     expect(
       isScriptDrivenPath(['components.o.data.distance'], ['components', 'o', 'data', 'distance']),
@@ -69,26 +81,28 @@ describe('script overrides (editor side, SA04 / SA04b)', () => {
   });
 
   it('SB07: nested data fields (the Post Process Volume): the field a row edits, driven rows', () => {
-    expect(scriptFieldOfPath(['actor', 'data', 'bloom', 'intensity'])).toBe(
+    expect(scriptFieldOfPath(rolePathOf('postProcess', 'bloom', 'intensity'))).toBe(
       'actor.data.bloom.intensity',
     );
-    expect(scriptFieldOfPath(['actor', 'data', 'bloom', 'tint', 1])).toBe('actor.data.bloom.tint');
+    expect(scriptFieldOfPath(rolePathOf('postProcess', 'bloom', 'tint', 1))).toBe(
+      'actor.data.bloom.tint',
+    );
     expect(scriptFieldOfPath(['components', 'c1', 'data', 'cfg', 'size'])).toBe(
       'components.c1.data.cfg.size',
     );
     const fields = ['actor.data.bloom.intensity'];
-    expect(isScriptDrivenPath(fields, ['actor', 'data', 'bloom', 'intensity'])).toBe(true);
-    expect(isScriptDrivenPath(fields, ['actor', 'data', 'bloom', 'threshold'])).toBe(false);
+    expect(isScriptDrivenPath(fields, rolePathOf('postProcess', 'bloom', 'intensity'))).toBe(true);
+    expect(isScriptDrivenPath(fields, rolePathOf('postProcess', 'bloom', 'threshold'))).toBe(false);
     // a control editing the object holding a driven field is read-only too
-    expect(isScriptDrivenPath(fields, ['actor', 'data', 'bloom'])).toBe(true);
-    expect(isScriptDrivenPath(fields, ['actor', 'data', 'bloomy'])).toBe(false);
+    expect(isScriptDrivenPath(fields, rolePathOf('postProcess', 'bloom'))).toBe(true);
+    expect(isScriptDrivenPath(fields, rolePathOf('mesh', 'bloomy'))).toBe(false);
     // the effective entity merges nested values
-    const v: Entity = {
-      ...cube,
-      actor: { type: 'postProcess', data: { bloom: { intensity: 1, threshold: 1 } } },
-    };
-    const out = effectiveEntityOf(v, { a: { actor: { data: { bloom: { intensity: 6 } } } } });
-    expect(out.actor.data['bloom']).toEqual({ intensity: 6, threshold: 1 });
+    const v: Entity = withRole(
+      cube,
+      roleSpec('postProcess', undefined, { bloom: { intensity: 1, threshold: 1 } }),
+    );
+    const out = effectiveEntityOf(v, { a: rolePatchOf({ bloom: { intensity: 6 } }) });
+    expect(roleDataOf(out)['bloom']).toEqual({ intensity: 6, threshold: 1 });
   });
 
   it('SA05c: the effective values of overridden component props', () => {
@@ -121,15 +135,15 @@ describe('scriptDrivenOpIndex (decision 0023: the API refuses Play-time sets of 
       1,
     );
     expect(scriptDrivenOpIndex([set('a', ['transform'])], driven)).toBe(0);
-    expect(scriptDrivenOpIndex([set('b', ['actor', 'data', 'color'])], driven)).toBe(0);
+    expect(scriptDrivenOpIndex([set('b', rolePathOf('mesh', 'color'))], driven)).toBe(0);
     // SB07: fields are nested (`actor.data.my.key` = my -> key): the field, and a set of the
     // object holding it (the parent), are refused
-    expect(scriptDrivenOpIndex([set('b', ['actor', 'data', 'my', 'key'])], driven)).toBe(0);
-    expect(scriptDrivenOpIndex([set('b', ['actor', 'data', 'my'])], driven)).toBe(0);
-    expect(scriptDrivenOpIndex([set('v', ['actor', 'data', 'bloom', 'intensity'])], driven)).toBe(
-      0,
-    );
-    expect(scriptDrivenOpIndex([set('v', ['actor', 'data', 'bloom'])], driven)).toBe(0);
+    expect(scriptDrivenOpIndex([set('b', rolePathOf('mesh', 'my', 'key'))], driven)).toBe(0);
+    expect(scriptDrivenOpIndex([set('b', rolePathOf('mesh', 'my'))], driven)).toBe(0);
+    expect(
+      scriptDrivenOpIndex([set('v', rolePathOf('postProcess', 'bloom', 'intensity'))], driven),
+    ).toBe(0);
+    expect(scriptDrivenOpIndex([set('v', rolePathOf('postProcess', 'bloom'))], driven)).toBe(0);
     expect(scriptDrivenOpIndex([set('v', ['components', 'n', 'data', 'cfg'])], driven)).toBe(0);
     expect(scriptDrivenOpIndex([set('b', ['actor'])], driven)).toBe(0);
     // SA05c: a driven component prop, its component's whole data, the component list
@@ -139,12 +153,12 @@ describe('scriptDrivenOpIndex (decision 0023: the API refuses Play-time sets of 
   });
   it('lets through fields no script writes, other entities and other ops', () => {
     expect(scriptDrivenOpIndex([set('a', ['transform', 's'])], driven)).toBe(-1);
-    expect(scriptDrivenOpIndex([set('a', ['actor', 'data', 'color'])], driven)).toBe(-1);
+    expect(scriptDrivenOpIndex([set('a', rolePathOf('mesh', 'color'))], driven)).toBe(-1);
     // SB07: a sibling of a driven nested field is not driven
-    expect(scriptDrivenOpIndex([set('v', ['actor', 'data', 'bloom', 'threshold'])], driven)).toBe(
-      -1,
-    );
-    expect(scriptDrivenOpIndex([set('v', ['actor', 'data', 'tonemap'])], driven)).toBe(-1);
+    expect(
+      scriptDrivenOpIndex([set('v', rolePathOf('postProcess', 'bloom', 'threshold'))], driven),
+    ).toBe(-1);
+    expect(scriptDrivenOpIndex([set('v', rolePathOf('postProcess', 'tonemap'))], driven)).toBe(-1);
     expect(
       scriptDrivenOpIndex([set('v', ['components', 'n', 'data', 'cfg', 'name'])], driven),
     ).toBe(-1);

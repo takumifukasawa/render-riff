@@ -33,6 +33,7 @@ import {
   type IconCanvas2D,
 } from './icon-billboard';
 import { ICONS_WGSL } from './shaders';
+import { roleSpec, rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 const W = 800;
 const H = 450;
@@ -45,12 +46,12 @@ const actor = (
   t: number[],
   sub?: string,
 ) =>
-  ({
+  testEntity({
     id,
     name: id,
     parent: null,
-    transform: { t, r: [0, 0, 0, 1], s: [1, 1, 1] },
-    actor: sub ? { type, sub, data } : { type, data },
+    transform: { t: t as [number, number, number], r: rot(), s: [1, 1, 1] },
+    role: roleSpec(type, sub, data),
     components: [],
   }) as unknown as Entity;
 

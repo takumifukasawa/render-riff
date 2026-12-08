@@ -7,6 +7,7 @@ import {
 } from './scene-tab-output';
 import type { Scene } from '@render-riff/scene';
 import type { PortLike } from './scene-tab-stream';
+import { rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 const fakeCanvas = () => ({ width: 300, height: 150, dataset: {} }) as unknown as HTMLCanvasElement;
 
@@ -103,18 +104,16 @@ describe('scene tab output: editor parts per frame (SV02a)', () => {
     scene: {
       version: 5,
       entities: [
-        {
+        testEntity({
           id: 'bulb',
           name: 'bulb',
           parent: null,
-          transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-          actor: {
-            type: 'light',
-            sub: 'point',
-            data: { color: [1, 1, 1], intensity: 1, range: 2 },
-          },
+          transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+          role: 'light',
+          sub: 'point',
+          data: { color: [1, 1, 1], intensity: 1, range: 2 },
           components: [],
-        },
+        }),
       ],
     },
     runtime: { version: 5, entities: [] },

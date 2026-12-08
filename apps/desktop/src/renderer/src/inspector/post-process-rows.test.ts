@@ -7,9 +7,10 @@ import { entitySectionSpecs } from './entity-sections';
 import { getComponentSections } from './EntityRows';
 import { filterSections, globalSections, paramKey } from './inspector-model';
 import { POST_VOLUME_DECLS } from './PostProcessRows';
+import { roleTypeOf } from '@render-riff/scene/src/test-builders';
 
 describe('Post Process Volume inspector (P401)', () => {
-  const volume = defaultScene().entities.find((e) => e.actor.type === POST_PROCESS_ACTOR)!;
+  const volume = defaultScene().entities.find((e) => roleTypeOf(e) === POST_PROCESS_ACTOR)!;
 
   it('the section has Enabled, one row per field (declaration labels) and the LUT file', () => {
     const s = entitySectionSpecs(volume, getComponentSections(), appSceneRegistry).find(

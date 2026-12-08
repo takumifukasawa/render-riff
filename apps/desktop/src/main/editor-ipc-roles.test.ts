@@ -6,6 +6,7 @@ import { defaultScene } from '@render-riff/scene';
 import { CHANNELS } from '../shared/channels';
 import { defaultUiLayoutState } from '../shared/ui-layout';
 import { registerSenderRole } from './ipc-guard';
+import { rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 /**
  * Channel-level role checks (V03): the editor-only channels are registered with `['editor']`, so the
@@ -119,14 +120,15 @@ describe('editor-only channels (V03)', () => {
     const scene = {
       version: 5,
       entities: [
-        {
+        testEntity({
           id: 'a',
           name: 'Cube',
           parent: null,
-          transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-          actor: { type: 'empty', data: {} },
+          transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+          role: 'empty',
+          data: {},
           components: [],
-        },
+        }),
       ],
     };
     await call(CHANNELS.sceneSave, editor, 'main', scene);

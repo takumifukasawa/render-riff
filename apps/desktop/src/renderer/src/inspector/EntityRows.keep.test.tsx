@@ -12,6 +12,7 @@ import { setKeepAfterStop } from '../scene/scene-keep';
 import { beginPlayEditorScene, createEditorScene, type EditorScene } from '../scene/scene-store';
 import { entitySectionSpecs } from './entity-sections';
 import { EntityRow, getComponentSections, type EntityRowCtx } from './EntityRows';
+import { rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -45,14 +46,16 @@ afterEach(() => {
   host.remove();
 });
 
-const mesh: Entity = {
+const mesh: Entity = testEntity({
   id: 'm',
   name: 'Cube',
   parent: null,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
+  transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+  role: 'mesh',
+  sub: 'cube',
+  data: { color: [1, 1, 1] },
   components: [],
-};
+});
 
 function render(opts: { keep?: boolean; readOnlyT?: boolean } = {}) {
   last = { ...last, ...opts };

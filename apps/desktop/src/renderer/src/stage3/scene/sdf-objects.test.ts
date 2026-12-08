@@ -2,24 +2,25 @@ import { describe, expect, it } from 'vitest';
 import { srgbToLinear } from '@render-riff/gpu-pass';
 import { sdfMapFiles, type Entity, type Scene } from '@render-riff/scene';
 import { createSdfObjects, syncSdfObjects } from './sdf-objects';
+import { roleSpec, rot, testEntity, withRole } from '@render-riff/scene/src/test-builders';
 
-const sdf = (id: string, map: string, extra: Partial<Entity> = {}, enabled?: boolean): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t: [1, 2, 3], r: [0, 0, 0, 1], s: [2, 2, 2] },
-  actor: {
-    type: 'sdf',
-    data: {
+const sdf = (id: string, map: string, extra: Partial<Entity> = {}, enabled?: boolean): Entity =>
+  withRole(
+    testEntity({
+      id,
+      name: id,
+      parent: null,
+      transform: { t: [1, 2, 3], r: rot(), s: [2, 2, 2] },
+      components: [],
+      ...extra,
+    }),
+    roleSpec('sdf', undefined, {
       map,
       size: [0.5, 0.25, 0.5],
       color: [0.5, 1, 0],
       ...(enabled === undefined ? {} : { enabled }),
-    },
-  },
-  components: [],
-  ...extra,
-});
+    }),
+  );
 const scene = (entities: Entity[]): Scene => ({ version: 5, entities });
 
 describe('sdf objects from the scene (T416)', () => {
@@ -60,14 +61,15 @@ describe('sdf objects from the scene (T416)', () => {
 
   it('a child follows its parent', () => {
     const o = createSdfObjects();
-    const parent: Entity = {
+    const parent: Entity = testEntity({
       id: 'p',
       name: 'p',
       parent: null,
-      transform: { t: [10, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-      actor: { type: 'empty', data: {} },
+      transform: { t: [10, 0, 0], r: rot(), s: [1, 1, 1] },
+      role: 'empty',
+      data: {},
       components: [],
-    };
+    });
     syncSdfObjects(o, {
       scene: scene([parent, sdf('c', 'sphere.glsl', { parent: 'p' })]),
       runtime: scene([]),

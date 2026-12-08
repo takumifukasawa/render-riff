@@ -17,6 +17,7 @@ import {
   type DragLike,
 } from './project-dnd';
 import { PROJECT_ITEM_MIME, encodeDragPayload } from './project-drop';
+import { roleTypeOf } from '@render-riff/scene/src/test-builders';
 
 function fakeDrag(data: Record<string, string> = {}): DragLike & { dataTransfer: DataTransfer } {
   const store = new Map(Object.entries(data));
@@ -81,7 +82,7 @@ describe('PF03 completeness F7: Place in Scene', () => {
     const added = store.doc.scene.entities.at(-1)!;
     expect(store.doc.scene.entities.length).toBe(before + 1);
     expect(added.parent).toBeNull();
-    expect(added.actor.type).toBe('postProcess');
+    expect(roleTypeOf(added)).toBe('postProcess');
     expect(selectedEntityIds(getSelection(getAppSelection()))).toEqual([added.id]);
     expect(canUndoEditorScene(store)).toBe(true);
     undoEditorScene(store);

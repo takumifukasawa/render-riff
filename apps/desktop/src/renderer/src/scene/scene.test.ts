@@ -23,23 +23,23 @@ import {
   undoEditorScene,
 } from './scene-store';
 import { createSceneSync, linkSceneSync, onResyncSceneSync, unlinkSceneSync } from './scene-sync';
+import { roleSpec, rot, testEntity, withRole } from '@render-riff/scene/src/test-builders';
 
 const quiet = { warn: () => {}, error: () => {} };
 const tick = () => new Promise((r) => setTimeout(r, 0));
-const ent = (id: string, parent: string | null = null): Entity => ({
-  id,
-  name: id,
-  parent,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'empty', data: {} },
-  components: [],
-});
+const ent = (id: string, parent: string | null = null): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent,
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: 'empty',
+    data: {},
+    components: [],
+  });
 const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
-const cube = (id: string): Entity => ({
-  ...ent(id),
-  actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
-  components: [],
-});
+const cube = (id: string): Entity =>
+  withRole({ ...ent(id), components: [] }, roleSpec('mesh', 'cube', { color: [1, 1, 1] }));
 const setX = (id: string, x: number): SceneOp => ({
   op: 'set',
   id,

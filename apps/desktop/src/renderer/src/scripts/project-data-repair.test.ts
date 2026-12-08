@@ -22,6 +22,7 @@ import {
   loadEditorScene,
 } from '../scene/scene-store';
 import { bindProjectDataRepair, propFixMessage, repairProjectData } from './project-data-repair';
+import { rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 const Spin = defineComponent({
   id: 'sb03b-spin',
@@ -35,14 +36,16 @@ const register = () =>
 const sceneOf = (data: JsonObject): Scene => ({
   version: 5,
   entities: [
-    {
+    testEntity({
       id: 'e1',
       name: 'Cube',
       parent: null,
-      transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-      actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
+      transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+      role: 'mesh',
+      sub: 'cube',
+      data: { color: [1, 1, 1] },
       components: componentList([Spin.id, data]),
-    },
+    }),
   ],
 });
 const dataOf = (s: { doc: { scene: Scene } }) => s.doc.scene.entities[0]!.components[0]!.data;

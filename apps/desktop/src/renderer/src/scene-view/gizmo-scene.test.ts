@@ -18,6 +18,7 @@ import {
   pickablesOf,
   sceneWorlds,
 } from './gizmo-scene';
+import { roleSpec, rot, rotQuat, testEntity, withRole } from '@render-riff/scene/src/test-builders';
 
 const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
 const down = (x: number, z: number): Ray => ({ o: [x, 10, z], d: [0, -1, 0] });
@@ -26,20 +27,21 @@ const q = Math.SQRT1_2;
 function setup() {
   const parent: Entity = {
     ...cubeEntity('p', 'Parent', null),
-    transform: { t: [1, 0, 0], r: [0, q, 0, q], s: [2, 2, 2] }, // 90 deg about +y, x2
+    transform: { t: [1, 0, 0], r: rotQuat(0, q, 0, q), s: [2, 2, 2] }, // 90 deg about +y, x2
   };
   const child: Entity = {
     ...cubeEntity('c', 'Child', 'p'),
-    transform: { t: [0.5, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+    transform: { t: [0.5, 0, 0], r: rot(), s: [1, 1, 1] },
   };
-  const empty: Entity = {
+  const empty: Entity = testEntity({
     id: 'g',
     name: 'Grid',
     parent: null,
-    transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-    actor: { type: 'grid', data: { enabled: true } },
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: 'grid',
+    data: { enabled: true },
     components: [],
-  };
+  });
   const store = createEditorScene('main', scene(parent, child, empty));
   return { store };
 }
@@ -49,7 +51,7 @@ describe('gizmo on the scene document (SC04)', () => {
     const { store } = setup();
     const rt: Entity = {
       ...cubeEntity('r', 'Runtime', null),
-      transform: { t: [5, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+      transform: { t: [5, 0, 0], r: rot(), s: [1, 1, 1] },
     };
     applyEditorScene(store, { op: 'add', entities: [rt] }, 'runtime');
     const { scene: s, runtime } = store.doc;
@@ -68,19 +70,16 @@ describe('gizmo on the scene document (SC04)', () => {
   });
 
   it('picks SDF objects by their proxy box (half extents x world, R412); disabled ones are not picked', () => {
-    const sdf = (id: string, x: number, enabled?: boolean): Entity => ({
-      ...sdfEntity(id, id, null),
-      transform: { t: [x, 0, 0], r: [0, 0, 0, 1], s: [2, 1, 1] },
-      actor: {
-        type: 'sdf',
-        data: {
+    const sdf = (id: string, x: number, enabled?: boolean): Entity =>
+      withRole(
+        { ...sdfEntity(id, id, null), transform: { t: [x, 0, 0], r: rot(), s: [2, 1, 1] } },
+        roleSpec('sdf', undefined, {
           map: 'sphere.glsl',
           size: [0.25, 0.5, 0.5],
           color: [1, 1, 1],
           ...(enabled === undefined ? {} : { enabled }),
-        },
-      },
-    });
+        }),
+      );
     const store = createEditorScene('main', scene(sdf('s', 0), sdf('off', 4, false)));
     const { scene: sc, runtime } = store.doc;
     const worlds = sceneWorlds(sc, runtime);
@@ -149,7 +148,7 @@ describe('gizmo on the scene document (SC04)', () => {
   it('a root moved along x keeps y / z bit-exact (float64 translation, not the float32 matrix)', () => {
     const e: Entity = {
       ...cubeEntity('r', 'Root', null),
-      transform: { t: [0.1, 2.0449162800700025, 1.364475283693962], r: [0, 0, 0, 1], s: [1, 1, 1] },
+      transform: { t: [0.1, 2.0449162800700025, 1.364475283693962], r: rot(), s: [1, 1, 1] },
     };
     const store = createEditorScene('main', scene(e));
     const worlds = sceneWorlds(store.doc.scene, store.doc.runtime);

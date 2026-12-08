@@ -29,6 +29,7 @@ import { keepPathOfRow } from './keep-paths';
 import { filterSections, globalSections, inspectorSections } from './inspector-model';
 import { decimalsOf, formatNumber, parseNumberText, scrubValue } from './number-field-model';
 import { getComponentSections } from './EntityRows';
+import { roleSpec, roleSpecOf, withRole } from '@render-riff/scene/src/test-builders';
 
 const reg = () => {
   const r = createComponentSections<string>();
@@ -272,7 +273,7 @@ describe('entitySectionSpecs', () => {
         .find((s) => s.id === 'entity-a-light')!
         .rows.map((r) => r.key);
     expect(keys(sun)).toEqual(['light-color', 'light-intensity', 'light-cast-shadows']);
-    const spot = { ...sun, actor: { ...sun.actor, sub: 'spot' } };
+    const spot = withRole(sun, { ...roleSpecOf(sun), sub: 'spot' });
     expect(keys(spot)).toEqual([
       'light-color',
       'light-intensity',
@@ -311,7 +312,7 @@ describe('entitySectionSpecs', () => {
       ['spin-target', 'target'],
       ['component-remove', 'Remove'],
     ]);
-    expect(keepPathOfRow(spin.entity, 'spin-speed')).toEqual([
+    expect(keepPathOfRow(spin.entity, 'spin-speed', e)).toEqual([
       'components',
       'c-spin',
       'data',
@@ -350,11 +351,10 @@ describe('entitySectionSpecs', () => {
   });
 
   it('A401: Missing actor / component: titled Missing, read-only summary', () => {
-    const e = {
-      ...cube,
-      actor: { type: 'hologram', data: { beams: 2 } },
-      components: componentList(['wobble', { size: [4, 4], spacing: 1 }]),
-    } as unknown as Entity;
+    const e = withRole(
+      { ...cube, components: componentList(['wobble', { size: [4, 4], spacing: 1 }]) },
+      roleSpec('hologram', undefined, { beams: 2 }),
+    ) as unknown as Entity;
     const specs = entitySectionSpecs(e, reg(), appSceneRegistry);
     const actor = specs.find((s) => s.id === 'entity-a-hologram')!;
     expect(actor.title).toBe('Missing: hologram (type not loaded)');
