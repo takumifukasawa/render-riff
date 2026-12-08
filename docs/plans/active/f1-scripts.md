@@ -50,7 +50,7 @@ Slice B: user scripts
 | SB04 | Types: `.render-riff/types/*.d.ts` (core + enabled modules), `tsconfig.json` when absent, gitignore hint, `project.writeTypes`; rewritten on open / plugin change | done (adda904) | |
 | SB05 | Safety: main-side watchdog (reload without scripts), crash-loop breaker, Panic Safe stops scripts, trust prompt (lists the output preload powers), output reload restarts scripts fresh | done (6c9a510) | the trust prompt comes before the first load of a project's scripts, the Edit schema import included (top-level code runs there; SB02) |
 | SB06 | Diagnostics stage `Script`, Console lines, `scripts.status`; inspector "Open in editor"; script exceptions carry file / line | done (3e927eb) | |
-| SB05b | Panic Safe stops only project scripts; built-in components (Orbit / Follow) keep running so the camera does not jump during a show | todo | user 2026-12-08 (SB05 question 1: b) |
+| SB05b | Panic Safe stops only project scripts; built-in components (Orbit / Follow) keep running so the camera does not jump during a show | done (0b46183) | user 2026-12-08 (SB05 question 1: b) |
 | SB07 | Scripts write nested Post Process Volume fields (patch paths below `components.<id>.data.<key>`) | todo | user 2026-12-07; may move to F2 |
 
 Slice C: plugins
@@ -107,7 +107,8 @@ Slice D: spawn (decided after A-C are tried)
 - 2026-12-08: SB05 done (8a54a84..6c9a510): trust prompt (kit Dialog; Trust and Run / Don't Run saved per machine and project; Escape = this session; File > Run Project Scripts... to allow again), heartbeat watchdog reloads a hung output without scripts until the next Play, crash-loop breaker, Panic Safe stops the runner (built-ins too), output reload restarts scripts fresh. E2E trusts every project only in unpackaged builds (`RENDER_RIFF_E2E=1`; `RENDER_RIFF_SCRIPT_TRUST=ask` shows the prompt). Check 19/1: grade A7 (known vsync budget) passed alone. Asked the user about the two choices above.
 - 2026-12-08: user answers on SB05: Panic Safe stops only project scripts (SB05b); trust prompt as built (Don't Run remembered per machine, Escape = this session) ok.
 - 2026-12-08: SB06 done (2936b26..3e927eb): runner exceptions of project scripts carry file:line:col, API `scripts.status` (trust, gate, generation, components, changed, diagnostic counts), Open in editor from the inspector and Console lines (no line number: `shell.openPath`). Check 19/1: SC04 move gizmo (known) passed alone. Note: 3e927eb also carries the orchestrator's docs of SB05b / the roadmap idea (staged while the implementer committed).
-- 2026-12-08: scene data model (user): actor folded into components (entity = transform + components, as UE6 Scene Graph / Unity) is planned after slice B and before slice C, so slice C builds the iPhone Camera as a component; designed as a decision with a Fable review. Rotation in degrees is proposed for the same scene version (see stage5-roadmap open questions).
+- 2026-12-08: scene data model (user): actor folded into components (entity = transform + components, as UE6 Scene Graph / Unity) is planned after slice B and before slice C, so slice C builds the iPhone Camera as a component; designed as a decision with a Fable review. Rotation stored in degrees goes into the same scene version (user ok; stage5-roadmap open questions).
+- 2026-12-08: SB05b done (b740449..0b46183): Panic Safe holds only project (non built-in) modules' instances and systems; built-in Orbit / Follow keep running; held instances' override fields are dropped; `scripts.status` read-only in the rr-mcp bridge. Check 19/1: grade A7 + SC04 (known) passed alone.
 
 ## Open questions
 
