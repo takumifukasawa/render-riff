@@ -74,7 +74,7 @@ The smoke mode also opens no window. What packaged adds over variant B is nothin
 - The shim is generated in memory.
 - `stripTypeScriptTypes` is in the same Electron binary (Node 24.22.3).
 
-The remaining packaged-only risk is small: privileged-scheme registration combined with the packaged app's fuses / `asar` integrity. SB02's e2e and the next packaged smoke cover it once the loader is product code, because the smoke can then load a sample project's script.
+The remaining packaged-only risk is small: privileged-scheme registration combined with the packaged app's fuses / `asar` integrity. (Expected at the time: the packaged smoke would cover it once the loader is product code. It does not: the smoke opens no window, see "SB02: productised" below.)
 
 ## What failed or surprised
 
@@ -108,5 +108,5 @@ The spike code (`main/spike-scripts.ts`, `renderer/src/spike/sb01-scripts.ts`, `
 - es-module-lexer replaced the regex (declared dependency of `apps/desktop`, bundled into main because the package ships no `node_modules`). Refused specifiers now have a line / col.
 - Main transforms a whole generation at `scripts:begin` and serves that snapshot (the spike transformed per request); missing imports are found then, named with the importing file and line. No `raw/` URLs.
 - CSP `script-src 'self' rr-script:` is in the source `renderer/index.html`.
-- packaged: the smoke transforms a built-in script (`script=ok`); the window-side import is covered by e2e `project-scripts.spec.ts` (`file://` origin, the same as packaged).
+- packaged: the smoke transforms a built-in script (`script=ok`) in main only; it opens no window, so the import of `rr-script:` from the output window is **not verified in a packaged build** (2026-12-08). e2e `project-scripts.spec.ts` covers the window-side import on the unpackaged app (the same `file://` origin and CSP), not the packaged-only residual risk (fuses / `asar` integrity with the privileged scheme). Check it with a manual packaged run (`docs/tech-debt.md`).
 

@@ -120,3 +120,8 @@ Entries below use one heading per item (date + title).
 ## 2026-12-06 The vitest check fails inside `harness check` but passes alone (F7)
 - In the full `harness check` (vitest runs right after / beside the 12-min e2e) the `vitest (>0 tests)` check failed twice on 2026-12-06 (after F7, and after the F7 trial fix); `npx vitest run` alone passed both times (3074, then 3075 tests). The check runs vitest with `--reporter=json` into a temp file and throws it away, so WHICH test failed is not known. On 37cb1e7 (R702 too) the failures were vitest worker start-up failures under load, not test assertions.
 - Treat as known when `npx vitest run` alone passes. 2026-12-06: the check now prints `FAILED <test>` / `FAILED FILE <file>` lines from the JSON before deleting it; next time read those and look at that test.
+
+## 2026-12-08 Packaged build: the output window's import of `rr-script:` is not verified
+- `scripts/smoke-packaged.sh` checks only main's transform (`script=ok`); the smoke opens no window, and the e2e runs the unpackaged app. So no automated check imports a project script over `rr-script:` from the output window of a packaged build (docs/references/scripts-loading-spike.md "SB02: productised").
+- Residual risk: the privileged-scheme registration combined with the packaged app's fuses / `asar` integrity (no fuses / integrity config today; the code path has no `app.isPackaged` branch).
+- Check: a manual packaged run (open a project with `scripts/`, Play, see the component run and the Console show the generation line). Automating it needs a smoke mode that opens the output window.
