@@ -11,8 +11,27 @@
 import './core'; // the app-wide registry's core types (role reads default to it)
 import { componentIdFor } from './components';
 import { primaryData, primaryDataPath, roleOf } from './role';
+import { registerComponentType, sceneRegistry } from './registry';
 import { rotationFromQuat, rotationQuat } from './math';
 import type { ComponentItem, Entity, JsonObject, Quat, Scene, Transform, Vec3 } from './types';
+
+/**
+ * V6R01: registers plain (non-primary, unvalidated) component types on the app-wide registry, for
+ * tests that write a component's data through the authored-shape check (a Missing type's data is
+ * never written). Idempotent; each vitest file has its own registry.
+ */
+export function registerTestComponentTypes(...ids: string[]): void {
+  for (const id of ids) {
+    if (sceneRegistry.components.has(id)) continue;
+    registerComponentType(sceneRegistry, {
+      id,
+      label: id,
+      owner: 'test',
+      addable: false,
+      defaultData: () => ({}),
+    });
+  }
+}
 
 /** An entity's role (type, optional kind, data) as one value, for helpers that take it. */
 export type RoleSpec = { readonly type: string; readonly sub?: string; readonly data: JsonObject };

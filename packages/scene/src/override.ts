@@ -232,6 +232,12 @@ export function writeOverride(
       throw overrideWriteError(
         `${componentField(cid, 'enabled')}: scripts cannot enable / disable a script component (its data.enabled is the editor's)`,
       );
+    // V6R01: a Missing component (no def, no check) has nothing to check a write against; its data
+    // stays as authored (decision 0024 A "Missing types")
+    if (!def && !check)
+      throw overrideWriteError(
+        `${[`components.${cid}.data`, ...keys].join('.')}: component ${item.type} is Missing (type not loaded): its data cannot be written`,
+      );
     if (keys[0] === KIND_KEY && def && def.kinds.length > 0)
       throw overrideWriteError(
         `${componentField(cid, KIND_KEY)}: scripts cannot switch the kind (it replaces the whole component data)`,

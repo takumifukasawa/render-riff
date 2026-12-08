@@ -213,6 +213,18 @@ function missingProblem(
       ? c['type']
       : null;
   const prevList: unknown[] = Array.isArray(before.components) ? before.components : [];
+  // V6R01 (the v5 rule "a set that turns a known actor into a Missing one is refused"): a known
+  // component never gets an unregistered type, or it would lock itself as Missing
+  if (Array.isArray(next.components)) {
+    for (const item of next.components as unknown[]) {
+      const type = missing(item);
+      if (type === null) continue;
+      const id = (item as { id?: unknown }).id;
+      const was = typeof id === 'string' ? prevList[itemIndex(prevList, id)] : undefined;
+      if (isPlainObject(was) && typeof was['type'] === 'string' && missing(was) === null)
+        return `component ${id} would become Missing (${type} is not a registered type)`;
+    }
+  }
   if (path.length > 2) {
     const key = path[1]!;
     const item = typeof key === 'string' ? prevList[itemIndex(prevList, key)] : prevList[key];

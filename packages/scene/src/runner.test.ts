@@ -31,7 +31,18 @@ import {
   type ScriptErrorReport,
   type SystemDef,
 } from './index';
-import { roleDataOf, rolePathOf, roleSpec, rot, testEntity, withRole } from './test-builders';
+import {
+  registerTestComponentTypes,
+  roleDataOf,
+  rolePathOf,
+  roleSpec,
+  rot,
+  testEntity,
+  withRole,
+} from './test-builders';
+
+// a non-script component type whose data a script writes (a Missing type's data is never written)
+registerTestComponentTypes('nested');
 
 const ent = (id: string, components: SceneEntity['components'] = []): SceneEntity =>
   testEntity({

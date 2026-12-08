@@ -29,10 +29,14 @@ import {
   roleSpec,
   rolePatchOf,
   roleSpecOf,
+  registerTestComponentTypes,
   rot,
   testEntity,
   withRole,
 } from './test-builders';
+
+// the component types these tests write through the authored-shape check (not Missing ones)
+registerTestComponentTypes('spin', 'unknownThing');
 
 const mesh = (id: string, t: [number, number, number] = [0, 0, 0]): Entity =>
   testEntity({
@@ -439,13 +443,29 @@ describe('RV01: robustness of script writes', () => {
       /must be a boolean/,
     );
     // a script component (a check callback, or a type with props) and a Missing one: refused
-    const spin = { ...h, components: [...h.components, { id: 'sp', type: 'spin', data: {} }] };
+    const spin = { ...h, components: [...h.components, { id: 'sp', type: 'lost', data: {} }] };
     expect(() =>
       writeOverride(o, 'i', spin, ['components', 'sp', 'data', 'enabled'], false, (_k, v) => v),
     ).toThrow(/cannot enable \/ disable a script component/);
     expect(() =>
       writeOverride(o, 'i', spin, ['components', 'sp', 'data', 'enabled'], false),
     ).toThrow(/cannot enable \/ disable a script component/);
+  });
+
+  it('V6R01: a Missing component data is not written by a script (no def to check it against)', () => {
+    const o = createOverrides();
+    const h = holder();
+    const lost = {
+      ...h,
+      components: [...h.components, { id: 'w', type: 'wobble', data: { a: 1 } }],
+    };
+    expect(() => writeOverride(o, 'i', lost, ['components', 'w', 'data', 'a'], 2)).toThrow(
+      /component wobble is Missing \(type not loaded\)/,
+    );
+    expect(() => writeOverride(o, 'i', lost, ['components', 'w', 'data', 'b', 'c'], 2)).toThrow(
+      /is Missing/,
+    );
+    expect(o.patch).toEqual({});
   });
 
   it('V604: a script cannot write the kind (it replaces the whole data)', () => {

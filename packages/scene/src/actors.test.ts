@@ -508,6 +508,47 @@ describe('Missing roles / components (A401, V604: decision 0024 A "Missing types
     expect(applySceneOps(r.scene, r.inverse).scene).toEqual(plain);
   });
 
+  it('a set that turns a known component into a Missing one is refused (V6R01)', () => {
+    const plain = scene(ent('p', roleSpec('mesh', 'cube', { color: [1, 1, 1] })));
+    // the primary
+    expect(() =>
+      applySceneOp(plain, {
+        op: 'set',
+        id: 'p',
+        path: ['components', 'c-mesh', 'type'],
+        value: 'hologram',
+      }),
+    ).toThrow(/c-mesh would become Missing \(hologram is not a registered type\)/);
+    // a non-primary known component
+    const followed = applySceneOp(plain, {
+      op: 'set',
+      id: 'p',
+      path: ['components', 'c-follow'],
+      value: {
+        id: 'c-follow',
+        type: 'follow',
+        data: { target: null, positionLag: 0, rotationLag: 0 },
+      },
+    }).scene;
+    expect(() =>
+      applySceneOp(followed, {
+        op: 'set',
+        id: 'p',
+        path: ['components', 'c-follow', 'type'],
+        value: 'wobble',
+      }),
+    ).toThrow(/c-follow would become Missing/);
+    // a whole-item set that swaps the type for an unregistered one
+    expect(() =>
+      applySceneOp(followed, {
+        op: 'set',
+        id: 'p',
+        path: ['components', 'c-follow'],
+        value: { id: 'c-follow', type: 'wobble', data: {} },
+      }),
+    ).toThrow(/c-follow would become Missing/);
+  });
+
   it('an Empty gets a primary with one set (Empty -> Light); a second primary is refused', () => {
     const empty = scene(ent('e', roleSpec('empty')));
     const r = applySceneOp(empty, {
