@@ -169,13 +169,16 @@ test('an unknown actor type / component shows Missing, renders nothing and survi
       await expect(editor.getByTestId('hierarchy-missing-holo')).toHaveText(
         'Missing: hologram (type not loaded)',
       );
-      // inspector: Missing header, read-only transform, the name still editable
+      // inspector: Missing header; V604: a Missing role locks nothing but its own data (the
+      // Missing component is listed like any other: titled Missing, a read-only summary)
       await row(editor, 'holo').click();
       await expect(editor.getByTestId('inspector-actor-type')).toHaveText(
         'Missing: hologram (type not loaded)',
       );
-      await expect(editor.getByTestId('inspector-section-entity-a-hologram')).toBeVisible();
-      await expect(editor.getByTestId('inspector-transform-position-x')).toBeDisabled();
+      await expect(editor.getByTestId('inspector-section-entity-c-hologram')).toContainText(
+        'Missing: hologram (type not loaded)',
+      );
+      await expect(editor.getByTestId('inspector-transform-position-x')).not.toBeDisabled();
       await expect(editor.getByTestId('inspector-section-entity-c-wobble')).toContainText(
         'Missing: wobble (type not loaded)',
       );
@@ -197,7 +200,7 @@ test('an unknown actor type / component shows Missing, renders nothing and survi
       const saved = JSON.parse(await readFile(file, 'utf8')) as { scene: { entities: Entity[] } };
       const by = new Map(saved.scene.entities.map((e) => [e.id, e]));
       expect(by.get('holo')).toEqual({ ...holo, name: 'Hologram 2' });
-      expect(by.get('cube')!.components).toEqual(cube.components);
+      expect(by.get('cube')!.components.slice(1)).toEqual(cube.components.slice(1));
       expect(roleDataOf(by.get('cube')!)['color']).toEqual([0, 0, 1]);
     } finally {
       await app.close();

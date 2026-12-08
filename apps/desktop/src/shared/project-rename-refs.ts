@@ -5,8 +5,8 @@
  * same ops to the open scene as one undoable edit (`scene/scene-edits.ts`), so the two never
  * disagree on what a reference is.
  *
- * Two kinds of reference exist in a scene: an SDF object's map (`actor.data.map`, a file name in
- * `sdf/`) and a Post Process Volume's LUT (`actor.data.grade.lut.path`, `<folder>/<name>.cube`).
+ * Two kinds of reference exist in a scene: an SDF object's map (its primary's `data.map`, a file name in
+ * `sdf/`) and a Post Process Volume's LUT (its `data.grade.lut.path`, `<folder>/<name>.cube`).
  * Both must keep a shape the app can load (`sdf/<name>.glsl`, `<folder>/<name>.cube` with sketch
  * names), so a rename that would make a reference unloadable (`sdf/a.glsl` -> `sdf/a b.glsl`,
  * the `sdf` folder itself, a LUT renamed to `.txt`) is refused up front (`problem`), before

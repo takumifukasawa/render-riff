@@ -208,7 +208,7 @@ test('C402 / C403: the Main Camera is the camera: Game view drag, gizmo on the g
       .toBe('live');
     const main0 = await mainCamera(editor);
     expect(roleDataOf(main0)['live']).toBeNull();
-    expect(main0.components.map((c) => c.type)).toEqual(['orbit']);
+    expect(main0.components.map((c) => c.type)).toEqual(['camera', 'orbit']);
     // P404: the behaviours (the Orbit) run in Play; Standalone keeps the Scene view tab in front
     await play(app.hook);
     await expect.poll(async () => dist(await gameEye(page), orbitEye())).toBeLessThan(1e-3);

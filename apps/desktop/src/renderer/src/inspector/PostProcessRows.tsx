@@ -10,7 +10,7 @@
  * is its only value). When the live param (MIDI, palette `param.set`) differs from the authored
  * value the row shows it as `live <value>` (the output pushes the authored value again only when
  * the field is edited). SB07 (decision 0023): in Play a field a script writes (a nested
- * `actor.data.<group>.<key>` override) shows its effective value, read-only (`fieldReadOnly`); the
+ * `components.<id>.data.<group>.<key>` override) shows its effective value, read-only (`fieldReadOnly`); the
  * section's "Driven by script" row names it. Test ids: `inspector-post-<param id with . -> ->`
  * (+ `-<option>` / `-r|g|b`, `-live`, `-param`).
  */

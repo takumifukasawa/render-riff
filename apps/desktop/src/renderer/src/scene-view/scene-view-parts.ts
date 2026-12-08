@@ -60,7 +60,7 @@ import { iconLayouts, sceneIconsOf, type IconLayout, type SceneIcon } from './sc
 
 /**
  * SA04b: the fields the scripts' override patch holds, per entity (`transform.t|r|s`,
- * `actor.data.<key>`; the output's `script.overrides` / `patchFields` of a frame's patch).
+ * `components.<id>.data.<key>`; the output's `script.overrides` / `patchFields` of a frame's patch).
  */
 export type ScriptDrivenFields = readonly { id: string; fields: readonly string[] }[];
 

@@ -2,6 +2,7 @@
 
 - Date: 2026-11-29
 - Status: adopted (user grilling Q40-Q61 after the 4b / 4c try-out); components (map -> list), Q55 scripts and extensions refined by 0022
+- Superseded in part by 0024 (2026-12-08, V604, scene version 6): the actor is gone; each actor type is a `primary` component type, the sub-type is the component's `data.kind`, paths are `components.<id>.data...` only, and the Missing lock is the 0024 A rule. The rest (cameras, extensions, helpers) stands.
 - Related: 0013 (editor shell, extensions promise), 0014 (scene document, two layers), plans/active/stage4-render-pipeline.md (tasks V401, A401, A402, C401, G401)
 
 ## Context

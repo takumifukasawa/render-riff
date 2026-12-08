@@ -99,7 +99,7 @@ export type ApiLogParams = { method: string; outcome: string; ok: boolean };
 const SCENE_SCHEMA = {
   type: 'object',
   description:
-    'A scene document (packages/scene: version + entities). Entity components are a list [{id, type, data}] (ids unique within the entity).',
+    'A scene document (packages/scene: version + entities). Entity components are a list [{id, type, data}] (ids unique within the entity). Scene version 6: an entity has no actor; its role (Mesh, Light, Camera, ...) is its primary component (the first of a primary type; at most one), its kind is data.kind, and any component may carry data.enabled (absent = on).',
   required: ['version', 'entities'],
   properties: { version: { type: 'integer' }, entities: { type: 'array' } },
 } as const;
@@ -117,7 +117,7 @@ const OP_SCHEMA = {
           minItems: 1,
           items: { type: ['string', 'integer'] },
           description:
-            'Keys from the entity root. A string key into an array picks the item whose id is that string (components: ["components", "<component id from scene.get>", "data", "<field>"]); an integer is an index.',
+            'Keys from the entity root. A string key into an array picks the item whose id is that string (components: ["components", "<component id from scene.get>", "data", "<field>"]; the role\'s data too, e.g. a light\'s intensity); an integer is an index. A path starting "actor" is refused (scene version 6: use components.<id>.data...; the role is the primary component). data.kind cannot be set alone: set the whole data to switch the kind.',
         },
         value: {
           description:
@@ -159,7 +159,7 @@ export const DOCUMENT_API_METHODS: readonly ApiMethodSpec[] = [
     name: 'scene.get',
     target: 'main',
     summary:
-      'The scene: layer authored (the editor document), runtime (the runtime layer: entities that are not saved with the scene, from the output) or live (the effective entities the output renders: authored + the script override patch, so a script-driven transform / actor.data / component prop shows its current value; equals authored in Edit). runtime and live accept afterSeq: wait until the output applied that revision (scene.apply seq), as capture does; an afterSeq from before an editor reload fails at once (invalid, data.reason staleSeq); never reached: timeout.',
+      'The scene: layer authored (the editor document), runtime (the runtime layer: entities that are not saved with the scene, from the output) or live (the effective entities the output renders: authored + the script override patch, so a script-driven transform / component data value shows its current value; equals authored in Edit). runtime and live accept afterSeq: wait until the output applied that revision (scene.apply seq), as capture does; an afterSeq from before an editor reload fails at once (invalid, data.reason staleSeq); never reached: timeout.',
     params: {
       type: 'object',
       required: ['layer'],
@@ -205,7 +205,7 @@ export const DOCUMENT_API_METHODS: readonly ApiMethodSpec[] = [
     name: 'scene.keep',
     target: 'editor',
     summary:
-      'Play only: mark (default) or unmark (keep: false) a value to be written to the authored scene when Play stops, as one undo step "Keep after Stop"; other Play edits are dropped as always. A script-driven value is kept at its value at Stop. id + path as a scene.apply set op (e.g. ["transform","t"], ["actor","data","color"], ["components","<component id>","data"]). invalid (+ data.path) when not playing or the value does not exist. Returns every mark held.',
+      'Play only: mark (default) or unmark (keep: false) a value to be written to the authored scene when Play stops, as one undo step "Keep after Stop"; other Play edits are dropped as always. A script-driven value is kept at its value at Stop. id + path as a scene.apply set op (e.g. ["transform","t"], ["components","<component id>","data","color"], ["components","<component id>","data"]). invalid (+ data.path) when not playing or the value does not exist. Returns every mark held.',
     params: {
       type: 'object',
       required: ['id', 'path'],

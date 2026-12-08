@@ -97,7 +97,7 @@ export function postFieldDef(id: string): PostFieldDef | undefined {
   return FIELD_BY_ID.get(id);
 }
 
-/** The data path of a field id inside `actor.data` (`grade.lut.path` -> grade / lut / path). */
+/** The data path of a field id inside the volume's data (`grade.lut.path` -> grade / lut / path). */
 export const postFieldPath = (id: string): string[] => id.split('.');
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;

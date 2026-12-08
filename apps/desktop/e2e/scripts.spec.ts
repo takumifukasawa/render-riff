@@ -25,6 +25,7 @@ import type {} from '../src/renderer/src/play/play-boot';
 import { expect, test, type Hook } from './fixtures';
 import { activateTab, toLayout } from './ui';
 import {
+  primaryAnd,
   roleDataOf,
   rolePathOf,
   roleTypeOf,
@@ -241,7 +242,9 @@ const swinger: Entity = {
   id: 'sa05b-cube',
   name: 'Swinger',
   transform: { t: [0, 0.5, 4], r: rot(), s: [1, 1, 1] },
-  components: [{ id: 'sw', type: 'testMover', data: { offset: [0, 0, 0], amplitude: 2 } }],
+  components: primaryAnd(cube, [
+    { id: 'sw', type: 'testMover', data: { offset: [0, 0, 0], amplitude: 2 } },
+  ]),
 };
 
 test('the inspector toggle switches a component in Play: disabled freezes its last writes, enabled resumes; Stop drops the edit', async ({
@@ -270,8 +273,10 @@ test('the inspector toggle switches a component in Play: disabled freezes its la
   const authoredEnabled = () =>
     hook.page.evaluate(
       () =>
-        window.__renderRiffTest!.scene!.state()?.scene.entities.find((e) => e.id === 'sa05b-cube')
-          ?.components[0]?.data['enabled'] ?? null,
+        window
+          .__renderRiffTest!.scene!.state()
+          ?.scene.entities.find((e) => e.id === 'sa05b-cube')
+          ?.components.at(-1)?.data['enabled'] ?? null,
     );
 
   await editor.getByTestId('header-play').click();
@@ -313,7 +318,9 @@ const keeper: Entity = {
   id: 'sa07-cube',
   name: 'Keeper',
   transform: { t: [0, 0.5, -4], r: rot(), s: [1, 1, 1] },
-  components: [{ id: 'mv', type: 'testMover', data: { offset: [0, 1, 0], amplitude: 0 } }],
+  components: primaryAnd(cube, [
+    { id: 'mv', type: 'testMover', data: { offset: [0, 1, 0], amplitude: 0 } },
+  ]),
 };
 
 test('Keep after Stop: a script-driven position and an edited colour are written on Stop (one undo step); an unmarked edit is dropped', async ({
@@ -392,10 +399,10 @@ const orbited: Entity = {
   id: 'sa05c-cube',
   name: 'Orbited',
   transform: { t: [0, 0.5, -8], r: rot(), s: [1, 1, 1] },
-  components: [
+  components: primaryAnd(cube, [
     { id: 'dr', type: 'testDriver', data: { distance: 10 } },
     { id: 'ob', type: 'orbit', data: { target: null, distance: 4, yaw: 0, pitch: 0, lag: 0 } },
-  ],
+  ]),
 };
 
 test("a script drives another component's prop in Play (read-only, effective value); Stop restores it; Keep after Stop bakes it", async ({
@@ -475,8 +482,8 @@ test("a script drives another component's prop in Play (read-only, effective val
 });
 
 // SB07 (decision 0022 C, 0023): a script writes a NESTED data field. `testPostWriter` on the Post
-// Process Volume writes its `intensity` into `actor.data.bloom.intensity` through its entity view
-// (`self.entity.actor.data.bloom.intensity = v`). In Play the output's live bloom intensity is the
+// Process Volume writes its `intensity` into the volume's `bloom.intensity` through the untyped
+// view of its primary component (`ctx.getComponent(self.entity, 'postProcess').props.bloom`). In Play the output's live bloom intensity is the
 // written value (the volume sync reads the effective scene), the volume's Bloom intensity row is
 // "Driven by script" (value `bloom.intensity`), read-only with the effective value, its siblings
 // editable; Stop restores the authored value (live and inspector); RB02: a field bound to its

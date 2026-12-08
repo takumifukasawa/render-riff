@@ -15,7 +15,7 @@
  * which the Orbit reads in the same frame's lateUpdate.
  *
  * SB07: `testPostWriter` (same module) writes its `intensity` into a nested field of its entity's
- * actor data every update (`self.entity.actor.data.bloom.intensity`; put on a Post Process Volume).
+ * role data every update (`ctx.getComponent(self.entity, 'postProcess').props.bloom.intensity`; put on a Post Process Volume).
  */
 import {
   COMPONENT_HOOKS,

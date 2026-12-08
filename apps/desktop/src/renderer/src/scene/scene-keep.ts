@@ -3,7 +3,7 @@
  * one value during Play. The inspector's row button, the command `scene.keepAfterStop` and the
  * API method `scene.keep` all end here. A mark is an entity id + a scene path; on Stop the store
  * writes the marked values to the authored scene (scene-store.ts `endPlayEditorScene`). A mark on
- * a script-driven field (`transform.t|r|s`, `actor.data.<key>`, SA05c `components.<id>.data.<key>`
+ * a script-driven field (`transform.t|r|s`, SA05c `components.<id>.data.<key>`
  * or a component's whole data) is also told to the output
  * (`script.keep`) so that field's value reaches the editor unthrottled: the value at Stop is the
  * last frame's, not up to 100 ms old.

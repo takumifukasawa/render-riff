@@ -107,7 +107,7 @@ export type ScriptOutput = {
   /** SA04b: the override patch now (the runner's own object: copy it before keeping it). */
   patch(): OverridePatch;
   /**
-   * SA07: the fields marked "Keep after Stop" (`transform.t`, `actor.data.<key>`; SA05c:
+   * SA07: the fields marked "Keep after Stop" (`transform.t`, V604 the role data too:
    * `components.<id>.data.<key>`; RV02: a structural prefix with a trailing dot, `transform.`,
    * `components.<id>.`, ... see `isKeptField`): a change of one goes out as `script.values` at
    * once, so the editor's value at Stop is the last frame's; a mark on a written field flushes
@@ -122,9 +122,9 @@ export type ScriptOutput = {
 /**
  * SA07 / SA05c: field `field` of entity `id` is marked Keep after Stop (`keep` holds
  * `<entity>\0<field>`): the field itself, or (RV02) a structural prefix holding it, written with a
- * trailing dot (`transform.`, `actor.`, `actor.data.`, `components.`, `components.<id>.`,
+ * trailing dot (`transform.`, `components.`, `components.<id>.`,
  * `components.<id>.data.`). SB07: any object holding it, with or without the trailing dot
- * (`actor.data.bloom` holds `actor.data.bloom.intensity`; the legacy `components.<id>.data`
+ * (`components.<id>.data.bloom` holds `components.<id>.data.bloom.intensity`; the legacy `components.<id>.data`
  * too). Prefixes are cut at the field's dots (data keys contain none).
  */
 export function isKeptField(keep: ReadonlySet<string>, id: string, field: string): boolean {

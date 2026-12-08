@@ -18,7 +18,7 @@ import type { ScriptOverridesEvent } from '../host/protocol';
 
 const EMPTY: readonly string[] = Object.freeze([]);
 
-/** The overridden fields of one entity (`transform.t`, `actor.data.color`, ...). */
+/** The overridden fields of one entity (`transform.t`, `components.<id>.data.color`, ...). */
 export function scriptFieldsOf(e: ScriptOverridesEvent | null, id: string): readonly string[] {
   return e?.entities.find((x) => x.id === id)?.fields ?? EMPTY;
 }
@@ -32,9 +32,9 @@ export function effectiveEntityOf(entity: Entity, patch: OverridePatch | null | 
 }
 
 /**
- * SA04b: the scene field a path edits (`transform.t|r|s`, `actor.data.<key>`; SA05c:
+ * SA04b: the scene field a path edits (`transform.t|r|s`; SA05c:
  * `components.<component id>.data.<key>`; SB07: nested data keys too,
- * `actor.data.bloom.intensity`), or null (a path no script can override). A path into a tuple
+ * `components.<id>.data.bloom.intensity`), or null (a path no script can override). A path into a tuple
  * (`['transform', 't', 1]`) names the tuple's field.
  */
 export function scriptFieldOfPath(path: readonly (string | number)[]): string | null {

@@ -255,7 +255,7 @@ export function setEntityValue(
 }
 
 /**
- * Switch an actor on / off (`actor.data.enabled`, SC05 / A401: grid, iPhone source, particles,
+ * Switch the role (primary component) on / off (its `data.enabled`, SC05 / A401: grid, iPhone source, particles,
  * SDF objects): one step. An absent `enabled` counts as on (`componentEnabled`), so setting it on
  * is a no-op there; a no-op, a missing entity or a refused op records nothing.
  */
@@ -313,7 +313,7 @@ export function setActorSubType(s: EditorScene, id: string, sub: string): boolea
 
 /**
  * C401 / C402: commands `camera.next` / `camera.previous` / `camera.live <name>`: set the rendering
- * Camera's Live (`actor.data.live`) along [none (the Main Camera's own view), the enabled shots in
+ * Camera's Live (its `data.live`) along [none (the Main Camera's own view), the enabled shots in
  * hierarchy order], or to the one named `name` (`none` clears it; packages/scene `nextLive`). One
  * undo step (a scene edit: it is saved with the scene and syncs to the output like any edit).
  * False when nothing changes.

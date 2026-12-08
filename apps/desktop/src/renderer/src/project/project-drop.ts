@@ -106,7 +106,7 @@ export type DropPlan =
       parent: string | null;
       /** The new actor's position (null = identity: a child keeps its parent's place). */
       position: V3 | null;
-      /** Values set in the new actor's data (path inside `actor.data`). */
+      /** Values set in the new entity's primary data (path inside its `data`). */
       data: { path: ScenePath; value: string }[];
     }
   | { ok: true; kind: 'set'; entity: string; path: ScenePath; value: string; label: string }
