@@ -46,6 +46,26 @@ export function composeTRS(t: Vec3, r: Quat, s: Vec3): Mat4 {
   return m;
 }
 
+/**
+ * V601 (decision 0024 B): the stored rotation `transform.r` as a quaternion. Every reader goes
+ * through this, so the stored form can change (v7: Euler degrees) in one place. v5 stores the
+ * quaternion itself.
+ */
+export function rotationQuat(tr: Transform): Quat {
+  const r = tr.r;
+  return [r[0], r[1], r[2], r[3]];
+}
+
+/**
+ * V601: the value to store in `transform.r` for the rotation `q` (a fresh array). `near` = the
+ * value written last, so a writer continues past +-180 instead of jumping (v7); v5 stores the
+ * quaternion itself and ignores `near`.
+ */
+export function rotationFromQuat(q: Quat, near?: Transform['r']): Transform['r'] {
+  void near; // v7: picks the triple nearest it
+  return [q[0], q[1], q[2], q[3]];
+}
+
 export function localMatrix(tr: Transform): Mat4 {
-  return composeTRS(tr.t, tr.r, tr.s);
+  return composeTRS(tr.t, rotationQuat(tr), tr.s);
 }

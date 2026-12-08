@@ -1,5 +1,6 @@
 import { localMatrix, multiply, type Mat4 } from './math';
 import { componentsOfType, type ComponentOf } from './components';
+import { findByPrimary, primaryData } from './role';
 import type { ActorDataMap, Entity, JsonObject, Scene } from './types';
 
 export interface SceneIndex {
@@ -50,7 +51,7 @@ export function worldMatrices(
   return out;
 }
 
-/** A401: every entity whose actor is of `type`, with its data and sub-type, in scene order. */
+/** A401: every entity whose actor is of `type` (V601: a wrapper of `findByPrimary`). */
 export function findByActor<K extends string>(
   scene: Scene,
   type: K,
@@ -59,20 +60,15 @@ export function findByActor<K extends string>(
   data: K extends keyof ActorDataMap ? ActorDataMap[K] : JsonObject;
   sub: string | undefined;
 }[] {
-  type D = K extends keyof ActorDataMap ? ActorDataMap[K] : JsonObject;
-  const out: { entity: Entity; data: D; sub: string | undefined }[] = [];
-  for (const entity of scene.entities)
-    if (entity.actor.type === type)
-      out.push({ entity, data: entity.actor.data as unknown as D, sub: entity.actor.sub });
-  return out;
+  return findByPrimary(scene, type);
 }
 
-/** The actor data of `e` when its actor is of `type`, else undefined. */
+/** The actor data of `e` when its actor is of `type`, else undefined (V601: `primaryData`). */
 export function actorData<K extends keyof ActorDataMap>(
   e: Entity,
   type: K,
 ): ActorDataMap[K] | undefined {
-  return e.actor.type === type ? (e.actor.data as unknown as ActorDataMap[K]) : undefined;
+  return primaryData(e, type) as ActorDataMap[K] | undefined;
 }
 
 /**
@@ -97,6 +93,6 @@ export function componentEnabled(component: unknown): boolean {
 /** T416: every SDF map file referenced by an `sdf` actor in these layers (enabled or not). */
 export function sdfMapFiles(layers: readonly Scene[]): string[] {
   const files = new Set<string>();
-  for (const s of layers) for (const { data } of findByActor(s, 'sdf')) files.add(data.map);
+  for (const s of layers) for (const { data } of findByPrimary(s, 'sdf')) files.add(data.map);
   return [...files];
 }
