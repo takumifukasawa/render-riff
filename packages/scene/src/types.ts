@@ -33,11 +33,21 @@
  * its sub-type is the component's `data.kind`; an Empty has no primary. Version-5 scenes migrate
  * on load: the actor becomes the first component (`migrate.ts`).
  */
-export const SCENE_VERSION = 6 as const;
+/*
+ * V605 (scene version 7, decision 0024 B): `transform.r` is Euler degrees `[x, y, z]`, order YXZ
+ * (`rotation.ts`), kept as given (no wrap). Version-6 scenes migrate on load: the quaternion
+ * becomes the principal triple (`migrate.ts`).
+ */
+export const SCENE_VERSION = 7 as const;
 
 export type Vec3 = [number, number, number];
-/** Quaternion x, y, z, w. */
+/** Quaternion x, y, z, w (run time only: world matrices, rigs, blending; never stored). */
 export type Quat = [number, number, number, number];
+/**
+ * Euler degrees `[x, y, z]`, order YXZ (R = Ry * Rx * Rz; +x looks up, +y turns left, +z rolls
+ * counter-clockwise seen from behind). Kept as given: 720 stays 720.
+ */
+export type EulerDeg = [number, number, number];
 
 /** `<namespace>.<id>`: a global param id. */
 export type ParamRef = string;
@@ -49,7 +59,8 @@ export type JsonObject = { [key: string]: unknown };
 
 export interface Transform {
   t: Vec3;
-  r: Quat;
+  /** Euler degrees (YXZ), |v| <= 1e6. */
+  r: EulerDeg;
   s: Vec3;
 }
 

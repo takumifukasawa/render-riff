@@ -61,10 +61,10 @@ describe('built-in extensions (A401)', () => {
       'X',
       null,
     );
-    expect(validateScene({ version: 6, entities: [e] }, r).ok).toBe(true);
+    expect(validateScene({ version: 7, entities: [e] }, r).ok).toBe(true);
     expect(
       validateScene(
-        { version: 6, entities: [withRole(e, roleSpec(IPHONE_SOURCE_ACTOR, undefined, {}))] },
+        { version: 7, entities: [withRole(e, roleSpec(IPHONE_SOURCE_ACTOR, undefined, {}))] },
         r,
       ).ok,
     ).toBe(false);
@@ -94,12 +94,12 @@ describe('built-in extensions (A401)', () => {
       null,
     );
     expect(roleDataOf(e)).toEqual({ enabled: true, blendIn: 0.5 });
-    expect(validateScene({ version: 6, entities: [e] }, r).ok).toBe(true);
+    expect(validateScene({ version: 7, entities: [e] }, r).ok).toBe(true);
     const bad = withRole(
       e,
       roleSpec(IPHONE_CAMERA_ACTOR, undefined, { enabled: true, blendIn: -1 }),
     );
-    expect(validateScene({ version: 6, entities: [bad] }, r).ok).toBe(false);
+    expect(validateScene({ version: 7, entities: [bad] }, r).ok).toBe(false);
   });
 
   it('the app registry has them; the default scene has no Missing type in the app', () => {

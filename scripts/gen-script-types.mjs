@@ -32,12 +32,22 @@ const CORE_VALUES = [
   ['modules', ['defineModule']],
   ['types', ['Entity']],
   ['core-components', ['Orbit', 'Follow']],
+  ['rotation', ['fromQuat', 'toQuat']],
 ];
 /** Types besides every type of script.ts that scripts meet. */
 const CORE_TYPES = [
   [
     'types',
-    ['Vec3', 'Quat', 'Transform', 'JsonObject', 'ComponentItem', 'EntityToken', 'Animatable'],
+    [
+      'Vec3',
+      'Quat',
+      'EulerDeg',
+      'Transform',
+      'JsonObject',
+      'ComponentItem',
+      'EntityToken',
+      'Animatable',
+    ],
   ],
   ['modules', ['ModuleSpec', 'ModuleDefinition', 'SystemDef', 'SystemStage', 'SystemOrder']],
 ];

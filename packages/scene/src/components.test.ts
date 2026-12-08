@@ -58,9 +58,9 @@ const roundTrip = (s: Scene, op: SceneOp): Scene => {
   return r.scene;
 };
 
-describe('component list (scene version 5; V604: version 6)', () => {
-  it('is version 6 (V604: no actor)', () => {
-    expect(SCENE_VERSION).toBe(6);
+describe('component list (scene version 5; V604: version 6; V605: version 7)', () => {
+  it('is version 7 (V605: rotation in degrees)', () => {
+    expect(SCENE_VERSION).toBe(7);
   });
   it('accepts several components of one type', () => {
     const s = scene(ent('a', [orbit('c-1'), orbit('c-2', 6), follow('c-3')]));
@@ -257,7 +257,7 @@ describe('migration v4 -> v5', () => {
         id: 'cam',
         name: 'Cam',
         parent: null,
-        transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+        transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
         actor: { type: 'camera', data: { live: null, blend: 1, fov: 40, near: 0.1, far: 100 } },
         components: {
           orbit: { target: null, distance: 4, yaw: 0, pitch: 0, lag: 0 },
@@ -268,7 +268,7 @@ describe('migration v4 -> v5', () => {
         id: 'e',
         name: 'E',
         parent: null,
-        transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+        transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
         actor: { type: 'empty', data: {} },
         components: {},
       },
@@ -276,7 +276,7 @@ describe('migration v4 -> v5', () => {
         id: 'post-process',
         name: 'Post Process Volume',
         parent: null,
-        transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+        transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
         actor: { type: 'postProcess', data: {} },
         components: {},
       },
@@ -294,7 +294,7 @@ describe('migration v4 -> v5', () => {
     const m = migrateScene(v4);
     expect(m.ok && m.from).toBe(4);
     const s6 = (m as { scene: Scene }).scene;
-    expect(s6.version).toBe(6);
+    expect(s6.version).toBe(7);
     expect(s6.entities[0]!.components.map((c) => c.id)).toEqual([
       'c-camera',
       'c-orbit',
@@ -319,14 +319,14 @@ describe('migration v4 -> v5', () => {
           id: 'm',
           name: 'M',
           parent: null,
-          transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+          transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
           components: { mesh: { primitive: 'cube', color: [1, 0, 0] } },
         },
       ],
     };
     const r = readScene(v1);
     expect(r.ok).toBe(true);
-    expect(r.ok && r.scene.version).toBe(6);
+    expect(r.ok && r.scene.version).toBe(7);
     expect(r.ok && r.scene.entities.every((e) => Array.isArray(e.components))).toBe(true);
   });
 });

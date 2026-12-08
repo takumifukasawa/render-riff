@@ -17,10 +17,15 @@
  * migrate on load: the legacy `camera` component becomes a camera actor, and a scene without
  * cameras gets the default Main Camera + iPhone Camera + Orbit Camera (`migrate.ts`).
  */
-export declare const SCENE_VERSION: 6;
+export declare const SCENE_VERSION: 7;
 export type Vec3 = [number, number, number];
-/** Quaternion x, y, z, w. */
+/** Quaternion x, y, z, w (run time only: world matrices, rigs, blending; never stored). */
 export type Quat = [number, number, number, number];
+/**
+ * Euler degrees `[x, y, z]`, order YXZ (R = Ry * Rx * Rz; +x looks up, +y turns left, +z rolls
+ * counter-clockwise seen from behind). Kept as given: 720 stays 720.
+ */
+export type EulerDeg = [number, number, number];
 /** `<namespace>.<id>`: a global param id. */
 export type ParamRef = string;
 /** A literal or a reference to a param. */
@@ -35,7 +40,8 @@ export type JsonObject = {
 };
 export interface Transform {
   t: Vec3;
-  r: Quat;
+  /** Euler degrees (YXZ), |v| <= 1e6. */
+  r: EulerDeg;
   s: Vec3;
 }
 /** `mesh` (kind `cube`; more primitives later). Off = not drawn. */

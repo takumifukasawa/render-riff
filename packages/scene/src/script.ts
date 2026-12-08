@@ -183,6 +183,9 @@ export type EntityRef = { readonly id: string } | string;
  * `e.transform = {t, r, s}`, `e.transform.t | r | s = [...]`. `components` are the authored
  * items (the scripts' views: `ctx.getComponent`). V604 (decision 0024 A): there is no `actor`;
  * the role is the primary component, reached like any other (`ctx.getComponent(e, 'light')`).
+ * V605 (decision 0024 B): `e.transform.r` is Euler degrees `[x, y, z]` (order YXZ: roll, then
+ * pitch, then yaw), written as a whole tuple; a quaternion goes through `fromQuat(q)` /
+ * `toQuat(r)` from `render-riff` (a 4-number `r` throws). There is no per-axis write.
  */
 export type EntityView = {
   readonly id: string;

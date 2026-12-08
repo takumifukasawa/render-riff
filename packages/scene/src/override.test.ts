@@ -56,7 +56,7 @@ const light = (id: string): Entity =>
     data: { color: [1, 1, 1], intensity: { param: 'x.y' } },
     components: [],
   });
-const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
 
 describe('effective(authored, patch)', () => {
   it('an empty patch returns the authored scene itself', () => {
@@ -176,7 +176,14 @@ describe('override state (ownership per instance and field)', () => {
     expect(() => writeOverride(o, 'i', a, ['transform', 'q'] as never, [0, 0, 0])).toThrow(/path/);
     expect(() => writeOverride(o, 'i', a, ['transform', 't'], [0, 0])).toThrow(/3 finite/);
     expect(() => writeOverride(o, 'i', a, ['transform', 't'], [0, NaN, 0])).toThrow(/3 finite/);
-    expect(() => writeOverride(o, 'i', a, ['transform', 'r'], [0, 0, 0])).toThrow(/4 finite/);
+    expect(() => writeOverride(o, 'i', a, ['transform', 'r'], [0, 0, 0, 1])).toThrow(
+      'transform.r: rotation is Euler degrees (YXZ); convert a quaternion with fromQuat',
+    );
+    expect(() => writeOverride(o, 'i', a, ['transform', 'r'], [0, 0])).toThrow(/3 finite/);
+    expect(() => writeOverride(o, 'i', a, ['transform', 'r'], [0, 1e7, 0])).toThrow(/1e6/);
+    const o2 = createOverrides();
+    writeOverride(o2, 'i', a, ['transform', 'r'], [0, 720, 0]); // degrees, kept as given
+    expect(o2.patch['a']!.transform!.r).toEqual([0, 720, 0]);
     expect(() => writeOverride(o, 'i', a, rolePathOf(a, 'color'), 'red')).toThrow(/color/);
     expect(() => writeOverride(o, 'i', a, rolePathOf(a, 'color'), [1, 1])).toThrow(/color/);
     // a param ref authored: a number (or a param ref) may override it
@@ -226,7 +233,8 @@ describe('SA04b: the patch off the port (the editor reads the effective values)'
       'x',
       { a: null },
       { a: { transform: { t: [1, 2] } } },
-      { a: { transform: { r: [0, 0, 0] } } },
+      { a: { transform: { r: [0, 0, 0, 1] } } }, // V605: a quaternion
+      { a: { transform: { r: [0, 0, 2e6] } } },
       { a: { transform: { t: [0, NaN, 0] } } },
       { a: { transform: { q: [0, 0, 0] } } },
       { a: { components: { c: { data: { f: () => 1 } } } } },

@@ -51,11 +51,18 @@
  * V604 (decision 0024 C "Earlier steps"): the v1 -> v4 steps do not call `defaults.ts`; the
  * default entities they append (Main Camera, iPhone / Orbit Camera, Post Process Volume) are the
  * frozen v5-shaped copies below, so a later change to the defaults cannot change an old step.
+ *
+ * V605: version 6 -> version 7 (decision 0024 B / C, rotation stored in degrees): each entity's
+ * `transform.r` quaternion becomes Euler degrees (YXZ), the principal triple (x in [-90, 90], y
+ * and z in (-180, 180]; at |x| = 90, z = 0 with the roll folded into y), rounded to
+ * `ROTATION_TIDY` like the defaults (`rotation.ts`). An `r` that is not 4 finite numbers is left
+ * alone (validation reports it).
  */
-import { isPlainObject } from './checks';
+import { finiteTuple, isPlainObject } from './checks';
 import { componentIdFor } from './components';
 import { sceneRegistry } from './core';
 import { KIND_KEY, type SceneRegistry } from './registry';
+import { quatToEulerDeg } from './rotation';
 import { SCENE_VERSION } from './types';
 
 // --- frozen v5-shaped defaults of the v1 -> v4 steps (decision 0024 C) -------------------------
@@ -424,6 +431,21 @@ export function migrateSceneV5(
   return { ...raw, version: 6, entities: entities.map((e) => migrateEntityV5(e, registry)) };
 }
 
+/** One v6 entity -> its v7 entity (the quaternion becomes principal YXZ degrees). */
+function migrateEntityV6(e: unknown): unknown {
+  if (!isPlainObject(e) || !isPlainObject(e['transform'])) return e; // validation reports it
+  const r = e['transform']['r'];
+  if (!finiteTuple(r, 4)) return e;
+  return { ...clone(e), transform: { ...clone(e['transform']), r: quatToEulerDeg(r as number[]) } };
+}
+
+/** v6 scene -> v7 scene: `transform.r` in degrees (see the header). */
+export function migrateSceneV6(raw: Record<string, unknown>): Record<string, unknown> {
+  const entities = raw['entities'];
+  if (!Array.isArray(entities)) return { ...raw, version: 7 };
+  return { ...raw, version: 7, entities: entities.map(migrateEntityV6) };
+}
+
 /**
  * `raw` brought to `SCENE_VERSION` (unchanged when it is already), or why it cannot be.
  * `registry`: the types this build knows (v5 -> v6 puts a sub into `kind` by them).
@@ -436,17 +458,19 @@ export function migrateScene(
   if (!isPlainObject(raw)) return { ok: false, problem: 'scene is not an object' };
   const from = raw['version'];
   if (from === SCENE_VERSION) return { ok: true, scene: raw, from };
-  const to6 = (s: Record<string, unknown>) => migrateSceneV5(migrateSceneV4(s), registry);
-  if (from === 5) return { ok: true, scene: migrateSceneV5(raw, registry), from };
+  const to7 = (s: Record<string, unknown>) =>
+    migrateSceneV6(migrateSceneV5(migrateSceneV4(s), registry));
+  if (from === 6) return { ok: true, scene: migrateSceneV6(raw), from };
+  if (from === 5) return { ok: true, scene: migrateSceneV6(migrateSceneV5(raw, registry)), from };
+  if (from === 4) return { ok: true, scene: to7(raw), from };
+  if (from === 3) return { ok: true, scene: to7(migrateSceneV3(raw, input)), from };
+  if (from === 2) return { ok: true, scene: to7(migrateSceneV3(migrateSceneV2(raw), input)), from };
   if (from === 1)
     return {
       ok: true,
-      scene: to6(migrateSceneV3(migrateSceneV2(migrateSceneV1(raw)), input)),
+      scene: to7(migrateSceneV3(migrateSceneV2(migrateSceneV1(raw)), input)),
       from,
     };
-  if (from === 2) return { ok: true, scene: to6(migrateSceneV3(migrateSceneV2(raw), input)), from };
-  if (from === 3) return { ok: true, scene: to6(migrateSceneV3(raw, input)), from };
-  if (from === 4) return { ok: true, scene: to6(raw), from };
   if (typeof from === 'number' && from > SCENE_VERSION)
     return {
       ok: false,

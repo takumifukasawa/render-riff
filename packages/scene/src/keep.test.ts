@@ -25,7 +25,7 @@ const mesh = (id: string, x = 0): Entity =>
     data: { color: [1, 1, 1] },
     components: [{ id: 'c-1', type: 'orbit', data: { ...ORBIT, enabled: false } }],
   });
-const scene = (...e: Entity[]): Scene => ({ version: 6, entities: e });
+const scene = (...e: Entity[]): Scene => ({ version: 7, entities: e });
 const set = (s: Scene, id: string, path: (string | number)[], value: unknown): Scene =>
   applySceneOp(s, { op: 'set', id, path, value }).scene;
 

@@ -19,7 +19,7 @@ import {
   type JsonObject,
   type Scene,
 } from './index';
-import { roleSpec, rot, rotQuat, testEntity, type RoleSpec } from './test-builders';
+import { roleSpec, rot, testEntity, type RoleSpec } from './test-builders';
 
 const ent = (id: string, o: Partial<Entity> & { role?: RoleSpec } = {}): Entity => {
   const { role, ...rest } = o;
@@ -31,7 +31,7 @@ const ent = (id: string, o: Partial<Entity> & { role?: RoleSpec } = {}): Entity 
   });
   return { ...e, ...rest, components: e.components };
 };
-const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
 const orbit = (o: JsonObject = {}) =>
   componentList([
     'orbit',
@@ -73,6 +73,18 @@ describe('Orbit', () => {
     near(pos(w), [4, 0, 0]);
     // looks down -Z of the camera towards the origin: -Z column = (-1, 0, 0)
     near([-w[8]!, -w[9]!, -w[10]!], [-1, 0, 0]);
+  });
+
+  it('writes the principal YXZ degrees each frame (V605: 179 -> -179 is accepted, not saved)', () => {
+    const { frame } = play();
+    // yaw 90 around the origin: looking along -X = turned +90 (left) about Y
+    const s = frame(scene(ent('cam', { components: orbit({ yaw: 90, pitch: 0, distance: 4 }) })));
+    expect(s.entities[0]!.transform.r).toEqual([0, 90, 0]);
+    // the camera above the target looks down: Orbit pitch 30 is x = -30; yaw 200 is y = -160
+    const s2 = frame(
+      scene(ent('cam', { components: orbit({ yaw: 200, pitch: 30, distance: 4 }) })),
+    );
+    expect(s2.entities[0]!.transform.r).toEqual([-30, -160, 0]);
   });
 
   it('pivots on the target position; the authored transform is not used; scale is kept', () => {
@@ -138,7 +150,7 @@ describe('Orbit', () => {
     const s = frame(
       scene(
         ent('p', {
-          transform: { t: [10, 0, 0], r: rotQuat(0, 0.7071068, 0, 0.7071068), s: [1, 1, 1] },
+          transform: { t: [10, 0, 0], r: rot(0, 90, 0), s: [1, 1, 1] },
         }),
         ent('cam', { parent: 'p', components: orbit({ yaw: 0, distance: 4 }) }),
       ),

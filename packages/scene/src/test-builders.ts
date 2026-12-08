@@ -22,25 +22,9 @@ export function roleSpec(type: string, sub?: string, data: JsonObject = {}): Rol
   return sub === undefined ? { type, data } : { type, sub, data };
 }
 
-/** The stored rotation for Euler degrees (XYZ read order: pitch x, yaw y, roll z; YXZ applied). */
+/** The stored rotation for Euler degrees (YXZ: pitch x, yaw y, roll z); v7 stores them as given. */
 export function rot(x = 0, y = 0, z = 0): Transform['r'] {
-  const h = Math.PI / 360;
-  const [sx, cx, sy, cy, sz, cz] = [
-    Math.sin(x * h),
-    Math.cos(x * h),
-    Math.sin(y * h),
-    Math.cos(y * h),
-    Math.sin(z * h),
-    Math.cos(z * h),
-  ];
-  // q = qy * qx * qz
-  const q: Quat = [
-    cy * sx * cz + sy * cx * sz,
-    sy * cx * cz - cy * sx * sz,
-    cy * cx * sz - sy * sx * cz,
-    cy * cx * cz + sy * sx * sz,
-  ];
-  return rotationFromQuat(q);
+  return [x, y, z];
 }
 
 /** The stored rotation for a quaternion (exact values; for results and legacy numbers). */

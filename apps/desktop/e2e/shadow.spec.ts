@@ -13,7 +13,7 @@
 // generated Shadow section and the Light section's Cast shadows toggle reach the engine.
 import type { Page } from '@playwright/test';
 import type { Entity, SceneOp } from '@render-riff/scene';
-import { composeTRS, rotationFromZ } from '@render-riff/scene';
+import { localMatrix, rotationFromZ } from '@render-riff/scene';
 import { octDecode } from '@render-riff/gpu-pass';
 import {
   invertMat4,
@@ -187,9 +187,7 @@ test('T415 A4: directional shadow mask vs the CPU mask (IoU >= 0.9), castShadows
       0.7152 * r.data[i * r.channels + 1]! +
       0.0722 * r.data[i * r.channels + 2]!;
     const inv = invertMat4(viewProj);
-    const boxes = [cubeE, groundE].map((e) =>
-      composeTRS(e.transform.t, e.transform.r, e.transform.s),
-    );
+    const boxes = [cubeE, groundE].map((e) => localMatrix(e.transform));
     const gpu = new Uint8Array(n);
     const cpu = new Uint8Array(n);
     const valid = new Uint8Array(n);

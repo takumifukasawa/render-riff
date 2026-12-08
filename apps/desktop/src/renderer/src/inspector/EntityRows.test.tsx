@@ -47,7 +47,7 @@ const light: Entity = testEntity({
 
 /** Every row of the entity's Transform and actor sections, as the inspector renders them. */
 function renderRows(scriptFields: readonly string[]) {
-  const store = createEditorScene('main', { version: 6, entities: [light] } as never);
+  const store = createEditorScene('main', { version: 7, entities: [light] } as never);
   const patch = {
     l: {
       transform: { t: [0, 1.5, 0] as [number, number, number] },
@@ -128,7 +128,7 @@ describe('inspector rows of script-driven component props (SA05c)', () => {
         { id: 'sx', type: 'nope.script', data: { speed: 1 } },
       ],
     };
-    const store = createEditorScene('main', { version: 6, entities: [e] } as never);
+    const store = createEditorScene('main', { version: 7, entities: [e] } as never);
     const fields = ['components.ob.data.distance', 'components.sx.data.speed'];
     const patch = {
       l: { components: { ob: { data: { distance: 7 } }, sx: { data: { speed: 3 } } } },
@@ -176,7 +176,7 @@ describe('component enabled toggle (SA05b)', () => {
       ...light,
       components: [{ id: 'mv', type: 'testMover', data: { amplitude: 0 } }],
     } as Entity;
-    const store = createEditorScene('main', { version: 6, entities: [e] } as never);
+    const store = createEditorScene('main', { version: 7, entities: [e] } as never);
     const ctx: EntityRowCtx = { entity: e, store, readOnly: false };
     const sec = entitySectionSpecs(e, getComponentSections(), appSceneRegistry).find(
       (s) => s.id === 'entity-c-testMover',
@@ -199,7 +199,7 @@ describe('inspector rows of script-driven nested fields (SB07: Post Process Volu
       { ...light, id: 'v' },
       roleSpec(POST_PROCESS_ACTOR, undefined, postProcessData({ 'bloom.intensity': 2 })),
     );
-    const store = createEditorScene('main', { version: 6, entities: [v] } as never);
+    const store = createEditorScene('main', { version: 7, entities: [v] } as never);
     const fields = [roleFieldOf(v, 'bloom', 'intensity')];
     const patch = { v: rolePatchOf(v, { bloom: { intensity: 7 } }) };
     const ctx: EntityRowCtx = {

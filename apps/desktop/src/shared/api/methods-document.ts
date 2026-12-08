@@ -117,7 +117,7 @@ const OP_SCHEMA = {
           minItems: 1,
           items: { type: ['string', 'integer'] },
           description:
-            'Keys from the entity root. A string key into an array picks the item whose id is that string (components: ["components", "<component id from scene.get>", "data", "<field>"]; the role\'s data too, e.g. a light\'s intensity); an integer is an index. A path starting "actor" is refused (scene version 6: use components.<id>.data...; the role is the primary component). data.kind cannot be set alone: set the whole data to switch the kind.',
+            'Keys from the entity root. A string key into an array picks the item whose id is that string (components: ["components", "<component id from scene.get>", "data", "<field>"]; the role\'s data too, e.g. a light\'s intensity); an integer is an index. A path starting "actor" is refused (scene version 6: use components.<id>.data...; the role is the primary component). data.kind cannot be set alone: set the whole data to switch the kind. ["transform","r"] is the rotation in Euler degrees [x, y, z], order YXZ (roll around Z, then pitch around X, then yaw around Y; +x looks up, +y turns left, +z rolls counter-clockwise seen from behind; scene version 7), kept as given (720 stays 720), each |v| <= 1e6; a quaternion (4 numbers) is refused.',
         },
         value: {
           description:

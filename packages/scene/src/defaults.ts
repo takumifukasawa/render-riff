@@ -32,9 +32,11 @@ import {
   postProcessData,
 } from './post-process';
 import { componentList } from './components';
+import { quatToEulerDeg, tidyDeg } from './rotation';
 import {
   SCENE_VERSION,
   type Entity,
+  type EulerDeg,
   type JsonObject,
   type Quat,
   type Scene,
@@ -65,8 +67,8 @@ export const DEFAULT_SUN_FROM: readonly [number, number, number] = [0.4, 0.8, 0.
 /** Irradiance of the default light: about PI, so a white surface facing it shows about 1. */
 export const DEFAULT_SUN_INTENSITY = 3;
 
-/** Rotation taking local +Z to unit `to` (a directional light travels along its local -Z). */
-export function rotationFromZ(to: readonly [number, number, number]): Quat {
+/** The quaternion taking local +Z to unit `to` (run time; v1..v6 fixtures stored this). */
+export function quatFromZ(to: readonly [number, number, number]): Quat {
   const l = Math.hypot(to[0], to[1], to[2]);
   const t = [to[0] / l, to[1] / l, to[2] / l] as const;
   if (t[2] < -0.999999) return [0, 1, 0, 0];
@@ -76,11 +78,19 @@ export function rotationFromZ(to: readonly [number, number, number]): Quat {
   return [q[0] / n, q[1] / n, q[2] / n, q[3] / n];
 }
 
+/**
+ * The stored rotation (Euler degrees, YXZ, principal and tidy-rounded) taking local +Z to `to`
+ * (a directional light travels along its local -Z). V605: degrees, not a quaternion.
+ */
+export function rotationFromZ(to: readonly [number, number, number]): EulerDeg {
+  return quatToEulerDeg(quatFromZ(to));
+}
+
 /** The lane id of the stage-1 free particles (packages/vfx `free-particles`). */
 export const FREE_PARTICLES_LANE = 'free-particles';
 
 export function identityTransform(): Transform {
-  return { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] };
+  return { t: [0, 0, 0], r: [0, 0, 0], s: [1, 1, 1] };
 }
 
 /** The Camera actor's default data (live = none). */
@@ -199,11 +209,12 @@ export function defaultOrbitStartTransform(): Transform {
     d * Math.sin(p),
     d * Math.cos(p) * Math.cos(y),
   ];
-  const sy = Math.sin(y / 2);
-  const cy = Math.cos(y / 2);
-  const sx = Math.sin(-p / 2);
-  const cx = Math.cos(-p / 2);
-  return { t: eye, r: [cy * sx, cx * sy, -sy * sx, cy * cx], s: [1, 1, 1] };
+  // V605: YXZ degrees: pitch x = -orbit pitch (Orbit's positive pitch looks down), yaw y
+  return {
+    t: eye,
+    r: [tidyDeg(-DEFAULT_ORBIT.pitch), tidyDeg(DEFAULT_ORBIT.yaw), 0],
+    s: [1, 1, 1],
+  };
 }
 
 export function defaultSceneCameras(): Entity[] {

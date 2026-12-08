@@ -72,7 +72,7 @@ const ent = (
     role: actor,
     components: componentList(...Object.entries(o.components ?? {})),
   });
-const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
 const vcam = (id: string, o: Parameters<typeof ent>[2] = {}, data: object = {}) =>
   ent(
     id,
@@ -287,7 +287,7 @@ describe('migration v2 -> v3 (C401)', () => {
     id,
     name: id,
     parent: null,
-    transform: { t: [1, 2, 3], r: rot(), s: [1, 1, 1] },
+    transform: { t: [1, 2, 3], r: [0, 0, 0, 1], s: [1, 1, 1] },
     actor: { type: 'empty', data: {} },
     components,
   });
@@ -369,9 +369,9 @@ describe('migration v2 -> v3 (C401)', () => {
     if (!r.ok) return;
     expect(roleSpecOf(r.scene.entities.find((e) => e.id === 'cam')).type).toBe(CAMERA_ACTOR);
     const text = serializeSceneFile(r.scene);
-    expect(JSON.parse(text)).toMatchObject({ version: 3, scene: { version: 6 } });
+    expect(JSON.parse(text)).toMatchObject({ version: 3, scene: { version: 7 } });
     expect(parseSceneFile(text)).toEqual({ ok: true, scene: r.scene });
     const s = defaultScene();
-    expect(migrateScene(s)).toEqual({ ok: true, scene: s, from: 6 });
+    expect(migrateScene(s)).toEqual({ ok: true, scene: s, from: 7 });
   });
 });

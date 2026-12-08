@@ -118,7 +118,7 @@ describe('editor-only channels (V03)', () => {
       origin: 'created',
     });
     const scene = {
-      version: 6,
+      version: 7,
       entities: [
         testEntity({
           id: 'a',
@@ -139,7 +139,7 @@ describe('editor-only channels (V03)', () => {
       scene,
     });
     expect(() =>
-      call(CHANNELS.sceneSave, editor, 'main', { version: 6, entities: [{ id: 'x' }] }),
+      call(CHANNELS.sceneSave, editor, 'main', { version: 7, entities: [{ id: 'x' }] }),
     ).toThrow(/invalid scene/);
     expect(() => call(CHANNELS.sceneSave, editor, '../evil', scene)).toThrow(/invalid scene name/);
     await expect(call(CHANNELS.sceneLoad, editor, 'a/b')).rejects.toThrow(/invalid scene name/);

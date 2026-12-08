@@ -16,7 +16,7 @@ import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, toLayout } from './ui';
 import { paletteRgb, rgbDistance, scenePxColor, scenePxDistance } from './scene-pixels';
-import { rot, testEntity } from '../../../packages/scene/src/test-builders';
+import { quatOf, rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
 type Pt = { x: number; y: number };
@@ -133,10 +133,10 @@ test('SV02i: free rotate: faint sphere disc, ring priority, trackball drag with 
     // --- diagonal drag on the disc: a free rotation, position / scale kept, one undo step ----------
     const depth0 = await undoDepth(editor);
     await drag(editor, rf, { x: rf.x + 40, y: rf.y + 30 });
-    await expect.poll(async () => (await rotOf(output, 'free-cube'))?.[3]).not.toBe(1);
+    await expect.poll(async () => (await rotOf(output, 'free-cube')) ?? r0).not.toEqual(r0);
     const e1 = (await entityOf(output, 'free-cube'))!;
     console.log(`[sv02i] free drag -> r ${JSON.stringify(e1.transform.r)}`);
-    const [qx, qy, qz] = e1.transform.r;
+    const [qx, qy, qz] = quatOf(e1.transform);
     // a diagonal drag tumbles about an axis that is neither the view direction nor one screen axis
     expect([qx, qy, qz].filter((v) => Math.abs(v) > 0.02).length).toBeGreaterThanOrEqual(2);
     expect(e1.transform.t).toEqual(at);

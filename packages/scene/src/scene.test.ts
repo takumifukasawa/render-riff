@@ -21,7 +21,7 @@ const ent = (id: string, parent: string | null, t: [number, number, number] = [0
     data: {},
     components: [],
   });
-const scene = (entities: Entity[]): Scene => ({ version: 6, entities });
+const scene = (entities: Entity[]): Scene => ({ version: 7, entities });
 
 describe('hierarchy', () => {
   it('indexes children and orders parents first', () => {
@@ -31,9 +31,8 @@ describe('hierarchy', () => {
     expect(traverse(idx).map((e) => e.id)).toEqual(['a', 'b', 'c']);
   });
   it('composes world matrices (translation, rotation, scale, column-major)', () => {
-    const half = Math.SQRT1_2;
     const a = ent('a', null, [1, 0, 0]);
-    a.transform.r = [0, half, 0, half]; // +90 deg about Y
+    a.transform.r = [0, 90, 0]; // +90 deg about Y
     a.transform.s = [2, 2, 2];
     const b = ent('b', 'a', [0, 0, 1]);
     const w = worldMatrices(scene([a, b])).get('b')!;

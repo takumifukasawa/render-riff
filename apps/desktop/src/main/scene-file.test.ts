@@ -34,7 +34,7 @@ afterEach(() => {
 });
 
 const cube: Scene = {
-  version: 6,
+  version: 7,
   entities: [
     testEntity({
       id: 'cube-1',
@@ -147,7 +147,7 @@ describe('scene file (SC01)', () => {
       JSON.stringify({
         kind: 'render-riff.scene',
         version: 2,
-        scene: { version: 6, entities: [{ ...cube.entities[0], parent: 'cube-1' }] },
+        scene: { version: 7, entities: [{ ...cube.entities[0], parent: 'cube-1' }] },
       }),
     ],
   ])('a %s file is kept as .bad and the editor starts from last-good', async (_what, text) => {

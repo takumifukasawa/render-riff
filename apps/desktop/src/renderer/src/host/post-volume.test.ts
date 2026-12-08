@@ -18,7 +18,7 @@ const r = createCoreRegistry();
 describe('syncPostVolume (RB02)', () => {
   it('a script write over a {param} field gives the live param back when the writer goes', () => {
     const base: Scene = {
-      version: 6,
+      version: 7,
       entities: [
         testEntity({
           id: 'v',

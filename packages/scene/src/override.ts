@@ -9,7 +9,8 @@
  *   be overridden (one component driving another). V604 (decision 0024 A): the role is the
  *   primary component, so its data is a component's too; an `actor` path / patch is refused.
  * - Fields: `transform.t` / `transform.r` / `transform.s` / `components.<component id>.data.<key>`
- *   (SA05c). SB07: a data field may be nested to any depth
+ *   (SA05c). V605: `transform.r` is Euler degrees (YXZ), written as a whole tuple (a quaternion
+ *   is refused with the hint to convert it with `fromQuat`). SB07: a data field may be nested to any depth
  *   (`components.<id>.data.bloom.intensity`): the field name is
  *   the scene path joined with dots (data keys never contain a dot). The patch's data mirrors the
  *   nesting (`{bloom: {intensity: 2}}`) and holds LEAVES only (a plain object that is not a
@@ -42,7 +43,8 @@ import {
 } from './checks';
 import { componentDataProblem, KIND_KEY, type SceneRegistry } from './registry';
 import { ACTOR_GONE } from './validate';
-import type { ComponentItem, Entity, JsonObject, Quat, Scene, Transform, Vec3 } from './types';
+import { rotationProblem } from './rotation';
+import type { ComponentItem, Entity, JsonObject, Scene, Transform, Vec3 } from './types';
 
 /** One entity's overridden fields (a sparse Entity). */
 export type EntityPatch = {
@@ -361,16 +363,22 @@ function readLeaf(data: JsonObject, keys: readonly string[]): { found: boolean; 
 
 const isTransformKey = (k: unknown): k is TransformKey => k === 't' || k === 'r' || k === 's';
 
+/** Why `v` cannot be `transform.<k>` (r: Euler degrees, `rotationProblem`), or null. */
+function transformProblem(k: TransformKey, v: unknown): string | null {
+  if (k === 'r') return rotationProblem(v);
+  return finiteTuple(v, 3) ? null : 'must be 3 finite numbers';
+}
+
 function checkTransform(k: TransformKey, v: unknown): void {
-  const n = k === 'r' ? 4 : 3;
-  if (!finiteTuple(v, n)) throw overrideWriteError(`transform.${k}: must be ${n} finite numbers`);
+  const p = transformProblem(k, v);
+  if (p) throw overrideWriteError(`transform.${k}: ${p}`);
 }
 
 function setTransform(o: Overrides, owner: string, id: string, k: TransformKey, v: number[]): void {
   const t = ((o.patch[id] ??= {}).transform ??= {});
   const prev = t[k];
   const changed = !prev || !sameNums(prev, v);
-  if (changed) (t as Record<TransformKey, Vec3 | Quat>)[k] = v.slice() as Vec3 | Quat;
+  if (changed) (t as Record<TransformKey, Vec3>)[k] = v.slice() as Vec3;
   own(o, owner, id, `transform.${k}`, changed);
 }
 
@@ -571,8 +579,8 @@ export function readOverridePatch(v: unknown): OverridePatch | null {
       if (!isPlainObject(t)) return null;
       const tr: Partial<Transform> = {};
       for (const k of Object.keys(t)) {
-        if (!isTransformKey(k) || !finiteTuple(t[k], k === 'r' ? 4 : 3)) return null;
-        (tr as Record<TransformKey, Vec3 | Quat>)[k] = (t[k] as number[]).slice() as Vec3 | Quat;
+        if (!isTransformKey(k) || transformProblem(k, t[k])) return null;
+        (tr as Record<TransformKey, Vec3>)[k] = (t[k] as number[]).slice() as Vec3;
       }
       e.transform = tr;
     }

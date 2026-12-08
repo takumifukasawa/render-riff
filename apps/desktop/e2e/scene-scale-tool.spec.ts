@@ -17,7 +17,7 @@ import type { PaletteKey } from '../src/renderer/src/stage3/view/editor-palette'
 import { paletteRgb, scenePxDistance } from './scene-pixels';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, toLayout } from './ui';
-import { testEntity } from '../../../packages/scene/src/test-builders';
+import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
 type Pt = { x: number; y: number };
@@ -91,8 +91,7 @@ test('SV02g: Scale tool: R, engine-drawn cube handles, axis / uniform drag with 
     const cam0 = (await sceneCam(output))!;
     const at = ahead(cam0);
     const s0: Vec3 = [0.6, 0.5, 0.4];
-    const h30 = Math.PI / 12;
-    const r0: [number, number, number, number] = [0, Math.sin(h30), 0, Math.cos(h30)];
+    const r0 = rot(0, 30, 0);
     const cube: Entity = testEntity({
       id: 'scale-cube',
       name: 'Scale cube',

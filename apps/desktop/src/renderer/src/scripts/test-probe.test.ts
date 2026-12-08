@@ -23,7 +23,7 @@ import {
 import { roleDataOf, rolePatchOf, rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 const scene = (data: Record<string, unknown>): Scene => ({
-  version: 6,
+  version: 7,
   entities: [
     testEntity({
       id: 'e',
@@ -88,7 +88,7 @@ describe('testProbe (SA03 e2e component)', () => {
 
 describe('testMover (SA04 e2e component)', () => {
   const moverScene = (t: [number, number, number], data: Record<string, unknown>): Scene => ({
-    version: 6,
+    version: 7,
     entities: [
       testEntity({
         id: 'm',
@@ -130,7 +130,7 @@ describe('testDriver (SA05c e2e component)', () => {
     const runner = createScriptRunner({ registry: r });
     setPlayingScriptRunner(runner, true);
     const s: Scene = {
-      version: 6,
+      version: 7,
       entities: [
         testEntity({
           id: 'e',
@@ -169,7 +169,7 @@ describe('testPostWriter (SB07 e2e component)', () => {
     setPlayingScriptRunner(runner, true);
     const data = postProcessData({ 'bloom.intensity': 1 });
     const s: Scene = {
-      version: 6,
+      version: 7,
       entities: [
         testEntity({
           id: 'v',

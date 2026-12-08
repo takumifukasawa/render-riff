@@ -52,7 +52,7 @@ const vol = (id: string, data: object = {}, parent: string | null = null): Entit
   });
 const empty = (id: string, parent: string | null = null): Entity =>
   withRole(vol(id, {}, parent), roleSpec('empty', undefined, {}));
-const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
 
 /** The default scene as P401 found it (scene version 3: no volume). */
 function defaultSceneV3(): Record<string, unknown> {
@@ -144,7 +144,7 @@ describe('migration v3 -> v4 (P401)', () => {
     expect(m.ok).toBe(true);
     if (!m.ok) return;
     const s = m.scene as Scene;
-    expect(s.version).toBe(6);
+    expect(s.version).toBe(7);
     const v = s.entities.find((e) => roleTypeOf(e) === POST_PROCESS_ACTOR)!;
     expect(v.id).toBe(`${DEFAULT_ENTITY_IDS.postProcess}-2`);
     expect(postVolumeValues(v).values['grade.blackout']).toBe(0.5);

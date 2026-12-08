@@ -32,7 +32,7 @@ const ent = (id: string, parent: string | null = null): Entity =>
     data: {},
     components: [],
   });
-const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
 const setX = (id: string, x: number): SceneOp => ({
   op: 'set',
   id,

@@ -2,7 +2,7 @@
 // screen length), point range sphere and spot cone only while selected, camera frustum corners
 // from the projection, near-plane clipping of segments.
 import { describe, expect, it } from 'vitest';
-import { composeTRS, rotationFromZ, type Entity } from '@render-riff/scene';
+import { composeTRS, quatFromZ, type Entity } from '@render-riff/scene';
 import { perspectiveFov } from '../stage3/camera/conventions';
 import { invert, lookAtCameraToWorld } from '../stage3/camera/mat4';
 import {
@@ -57,7 +57,7 @@ const light = (sub: string, data: Record<string, unknown>): Entity =>
 describe('light helpers (G401)', () => {
   const vc = vcOf([6, 2, 6]);
   // aimed down: +Z up, shines along -Z
-  const world = composeTRS([0, 3, 0], rotationFromZ([0, 1, 0]), [1, 1, 1]);
+  const world = composeTRS([0, 3, 0], quatFromZ([0, 1, 0]), [1, 1, 1]);
 
   it('directional: one arrow along local -Z, constant screen length; no extras when selected', () => {
     const e = light('directional', { intensity: 3 });

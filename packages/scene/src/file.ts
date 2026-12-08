@@ -10,7 +10,8 @@
  * same shape) and are rewritten as 3 by the next save. A401:
  * both are 2 (actors, decision 0015); C401: the state is 3 (cameras), the envelope stays 2; P401:
  * the state is 4 (Post Process Volume); SA01: the state is 5 (component list); V604: the state is
- * 6 (no actor: the role is the primary component, decision 0024). Older
+ * 6 (no actor: the role is the primary component, decision 0024); V605: the state is 7
+ * (`transform.r` in Euler degrees, YXZ, decision 0024 B). Older
  * states (envelope 1 + scene 1, scene 2) are read and migrated (`readScene`, `migratedFrom`) and
  * written back as the current version by the next save. A file of a
  * newer envelope / scene version, a foreign / corrupt file or a scene that does not validate is a

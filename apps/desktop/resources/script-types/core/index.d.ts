@@ -4,6 +4,7 @@ export { defineComponent, prop } from './script';
 export { defineModule } from './modules';
 export { Entity } from './types';
 export { Orbit, Follow } from './core-components';
+export { fromQuat, toQuat } from './rotation';
 export type {
   AnyComponentDefinition,
   BooleanProp,
@@ -38,6 +39,7 @@ export type {
 export type {
   Vec3,
   Quat,
+  EulerDeg,
   Transform,
   JsonObject,
   ComponentItem,

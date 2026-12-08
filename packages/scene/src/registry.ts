@@ -316,7 +316,7 @@ function withComponents(base: ComponentItem[], extra: readonly ComponentItem[]):
   return out;
 }
 
-const identity = (): Transform => ({ t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] });
+const identity = (): Transform => ({ t: [0, 0, 0], r: [0, 0, 0], s: [1, 1, 1] });
 
 /**
  * A new entity from `preset`: its primary component first (+ kind, with data), then the

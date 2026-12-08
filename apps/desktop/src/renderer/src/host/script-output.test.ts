@@ -16,7 +16,7 @@ import { createScriptOutput, isKeptField } from './script-output';
 import { rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 const scene = (components: Entity['components']): Scene => ({
-  version: 6,
+  version: 7,
   entities: [
     testEntity({
       id: 'e',
@@ -159,7 +159,7 @@ describe('script output (SA03)', () => {
 describe('script output: the override patch (SA04)', () => {
   const mirror = (s: Scene, revision = 1) => ({
     scene: s,
-    runtime: { version: 6 as const, entities: [] },
+    runtime: { version: 7 as const, entities: [] },
     revision,
     source: 'editor',
   });

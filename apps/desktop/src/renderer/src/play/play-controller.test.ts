@@ -27,7 +27,7 @@ const ent = (id: string): Entity =>
     data: {},
     components: [],
   });
-const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
 const setX = (x: number): SceneOp => ({
   op: 'set',
   id: 'a',
@@ -228,7 +228,7 @@ describe('Play controller (P404)', () => {
     // another scene's override (or one that does not validate): Play from the authored scene
     for (const running of [
       { name: 'other', scene: override, runtime: scene() },
-      { name: 'main', scene: { version: 6, entities: [{ id: 1 }] }, runtime: scene() },
+      { name: 'main', scene: { version: 7, entities: [{ id: 1 }] }, runtime: scene() },
       { name: 'main', scene: override, runtime: scene(ent('a')) }, // id clash across layers
     ]) {
       const s2 = createEditorScene('main', scene(ent('a')));

@@ -34,7 +34,7 @@ const register = () =>
   ]);
 
 const sceneOf = (data: JsonObject): Scene => ({
-  version: 6,
+  version: 7,
   entities: [
     testEntity({
       id: 'e1',

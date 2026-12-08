@@ -101,7 +101,7 @@ let revision = 0;
 function sync(s: SceneCameras, scene: Scene): void {
   syncSceneCameras(
     s,
-    { scene, runtime: { version: 6, entities: [] }, revision: ++revision, source: 'editor' },
+    { scene, runtime: { version: 7, entities: [] }, revision: ++revision, source: 'editor' },
     appSceneRegistry,
   );
 }
@@ -209,7 +209,7 @@ describe('scene cameras: the Main Camera is the camera (C402)', () => {
     expect(Array.from(r.view.proj)).toEqual(Array.from(perspectiveFov(60, 16 / 9, 0.5, 20)));
     // no Camera actor at all: the fixed default view
     const none = createSceneCameras();
-    load(none, { version: 6, entities: [] });
+    load(none, { version: 7, entities: [] });
     step(none);
     expect(none.blend.to).toBe(DEFAULT_VIEW);
   });

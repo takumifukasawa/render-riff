@@ -51,7 +51,7 @@ const ent = (id: string, actor: RoleSpec, parent: string | null = null): Entity 
     role: actor,
     components: [],
   });
-const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
 
 describe('registry (A401, V604: one registry kind)', () => {
   it('core registers the primary types Mesh (Cube), SDF Object, Light, Grid, Particles, cameras, Post Process', () => {
@@ -403,13 +403,13 @@ describe('migration v1 -> v2 (A401)', () => {
     expect(r.ok && r.migratedFrom).toBe(1);
     if (!r.ok) return;
     const text = serializeSceneFile(r.scene);
-    expect(JSON.parse(text)).toMatchObject({ version: 3, scene: { version: 6 } });
+    expect(JSON.parse(text)).toMatchObject({ version: 3, scene: { version: 7 } });
     expect(parseSceneFile(text)).toEqual({ ok: true, scene: r.scene });
   });
 
   it('a current scene passes through unchanged (same object); others are refused', () => {
     const s = defaultScene();
-    expect(migrateScene(s)).toEqual({ ok: true, scene: s, from: 6 });
+    expect(migrateScene(s)).toEqual({ ok: true, scene: s, from: 7 });
     expect(migrateScene({ version: 9, entities: [] }).ok).toBe(false);
     expect(migrateScene({ version: 0, entities: [] }).ok).toBe(false);
     expect(readScene({ version: 1, entities: [{ id: 'x' }] }).ok).toBe(false);

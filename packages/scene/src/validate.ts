@@ -21,6 +21,7 @@ import { sceneRegistry } from './core';
 import { migrateScene, type SceneMigrationInput } from './migrate';
 import { componentDataProblem, type SceneRegistry } from './registry';
 import { primaryComponent } from './role';
+import { rotationProblem } from './rotation';
 import { MAX_SDF_MAP_FILES, SCENE_VERSION, type Entity, type Scene } from './types';
 
 export { isJson, isPlainObject, MAX_SCENE_ID_LEN, MAX_SCENE_NAME_LEN };
@@ -63,7 +64,8 @@ export function entityProblem(
   if (!isPlainObject(t)) return `${at}: transform missing`;
   if (Object.keys(t).length !== 3) return `${at}: transform must be {t, r, s}`;
   if (!finiteTuple(t['t'], 3)) return `${at}: transform.t must be 3 finite numbers`;
-  if (!finiteTuple(t['r'], 4)) return `${at}: transform.r must be 4 finite numbers`;
+  const rp = rotationProblem(t['r']);
+  if (rp) return `${at}: transform.r: ${rp}`;
   if (!finiteTuple(t['s'], 3)) return `${at}: transform.s must be 3 finite numbers`;
   const c = e['components'];
   return (

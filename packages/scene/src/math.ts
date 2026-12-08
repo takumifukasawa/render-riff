@@ -1,3 +1,4 @@
+import { eulerDegToQuat, quatToEulerDeg } from './rotation';
 import type { Quat, Transform, Vec3 } from './types';
 
 /** Column-major 4x4 (m[col * 4 + row]), same as the camera math and WGSL `mat4x4f`. */
@@ -47,23 +48,20 @@ export function composeTRS(t: Vec3, r: Quat, s: Vec3): Mat4 {
 }
 
 /**
- * V601 (decision 0024 B): the stored rotation `transform.r` as a quaternion. Every reader goes
- * through this, so the stored form can change (v7: Euler degrees) in one place. v5 stores the
- * quaternion itself.
+ * V601 / V605 (decision 0024 B): the stored rotation `transform.r` (Euler degrees, YXZ) as a
+ * quaternion. Every reader goes through this.
  */
 export function rotationQuat(tr: Transform): Quat {
-  const r = tr.r;
-  return [r[0], r[1], r[2], r[3]];
+  return eulerDegToQuat(tr.r);
 }
 
 /**
- * V601: the value to store in `transform.r` for the rotation `q` (a fresh array). `near` = the
- * value written last, so a writer continues past +-180 instead of jumping (v7); v5 stores the
- * quaternion itself and ignores `near`.
+ * V601 / V605: the value to store in `transform.r` for the rotation `q` (a fresh array, tidy
+ * degrees): the principal triple, or with `near` (the value written last) the equivalent triple
+ * nearest it, so a writer continues past +-180 instead of jumping.
  */
 export function rotationFromQuat(q: Quat, near?: Transform['r']): Transform['r'] {
-  void near; // v7: picks the triple nearest it
-  return [q[0], q[1], q[2], q[3]];
+  return quatToEulerDeg(q, near);
 }
 
 export function localMatrix(tr: Transform): Mat4 {

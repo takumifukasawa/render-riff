@@ -337,7 +337,7 @@ export function registerCoreTypes(r: SceneRegistry): void {
     component: 'light',
     kind: 'point',
     make: () => ({
-      transform: { t: [...DEFAULT_POINT_LIGHT_POSITION], r: [0, 0, 0, 1], s: [1, 1, 1] },
+      transform: { t: [...DEFAULT_POINT_LIGHT_POSITION], r: [0, 0, 0], s: [1, 1, 1] },
     }),
   });
   registerAddPreset(r, {

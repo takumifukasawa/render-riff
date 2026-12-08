@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import type { Entity, SceneOp } from '@render-riff/scene';
-import { composeTRS, rotationFromZ } from '@render-riff/scene';
+import { localMatrix, rotationFromZ } from '@render-riff/scene';
 import { octDecode } from '@render-riff/gpu-pass';
 import {
   invertMat4,
@@ -474,7 +474,7 @@ test('T416: the SDF casts into the shadow map (CPU mask IoU), map(p) apply + a f
     await expect.poll(async () => (await shadow()).active).toBe(true);
 
     const inv = invertMat4(viewProj);
-    const groundBox = composeTRS(ground.transform.t, ground.transform.r, ground.transform.s);
+    const groundBox = localMatrix(ground.transform);
     const valid = new Uint8Array(n);
     const gpu = new Uint8Array(n);
     const cpu = new Uint8Array(n);

@@ -18,9 +18,16 @@ import {
   pickablesOf,
   sceneWorlds,
 } from './gizmo-scene';
-import { roleSpec, rot, rotQuat, testEntity, withRole } from '@render-riff/scene/src/test-builders';
+import {
+  quatOf,
+  roleSpec,
+  rot,
+  rotQuat,
+  testEntity,
+  withRole,
+} from '@render-riff/scene/src/test-builders';
 
-const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
 const down = (x: number, z: number): Ray => ({ o: [x, 10, z], d: [0, -1, 0] });
 const q = Math.SQRT1_2;
 
@@ -193,7 +200,7 @@ describe('gizmo on the scene document (SC04)', () => {
     const p = store.doc.scene.entities[0]!.transform;
     expect(p.s).toEqual([3, 2, 2]);
     expect(p.t).toEqual([1, 0, 0]);
-    expect(p.r).toEqual([0, q, 0, q]);
+    expect(p.r).toEqual(rotQuat(0, q, 0, q));
     undoEditorScene(store);
     expect(store.doc.scene.entities[0]!.transform.s).toEqual([2, 2, 2]);
   });
@@ -240,15 +247,20 @@ describe('gizmo on the scene document (SC04)', () => {
     expect(store.doc.undo.length).toBe(undo0 + 1);
     const p = store.doc.scene.entities[0]!.transform;
     const want = quatMul(quatAxisAngle([0, 0, -1], Math.PI / 6), [0, q, 0, q]);
-    p.r.forEach((v, i) => expect(v).toBeCloseTo(want[i]!, 9));
+    // the same rotation (q and -q are one; the stored form is Euler degrees, V605)
+    const got = quatOf(p);
+    const sign = Math.sign(
+      got[0] * want[0]! + got[1] * want[1]! + got[2] * want[2]! + got[3] * want[3]!,
+    );
+    got.forEach((v, i) => expect(v * sign).toBeCloseTo(want[i]!, 6));
     expect(p.t).toEqual([1, 0, 0]);
     expect(p.s).toEqual([2, 2, 2]);
     undoEditorScene(store);
-    expect(store.doc.scene.entities[0]!.transform.r).toEqual([0, q, 0, q]);
+    expect(store.doc.scene.entities[0]!.transform.r).toEqual(rotQuat(0, q, 0, q));
     const c = beginGizmoFreeRotate(store, t, sphere, down(1, 0), worlds)!;
     c.update(down(1.4, 0.2), null);
     c.cancel();
-    expect(store.doc.scene.entities[0]!.transform.r).toEqual([0, q, 0, q]);
+    expect(store.doc.scene.entities[0]!.transform.r).toEqual(rotQuat(0, q, 0, q));
     const still = beginGizmoFreeRotate(store, t, sphere, down(1, 0), worlds)!;
     still.update(down(1, 0), null);
     still.end();

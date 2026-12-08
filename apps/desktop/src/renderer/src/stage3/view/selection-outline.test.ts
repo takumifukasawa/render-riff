@@ -53,7 +53,7 @@ const light = (id: string) =>
       range: 10,
     }) as unknown as RoleSpec,
   );
-const scene = (entities: Entity[]): Scene => ({ version: 6, entities });
+const scene = (entities: Entity[]): Scene => ({ version: 7, entities });
 
 const SRC = {
   scene: scene([cube('a'), cube('b'), sdf('s1'), sdf('off', false), sdf('s2'), light('l')]),

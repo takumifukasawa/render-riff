@@ -12,6 +12,7 @@
 import type { Page } from '@playwright/test';
 import {
   componentDefaultData,
+  eulerDegToQuat,
   rotationFromZ,
   sceneRegistry,
   type Entity,
@@ -32,7 +33,6 @@ import {
 import type { JsonObject } from '@render-riff/scene';
 
 type Vec3 = [number, number, number];
-type Quat = [number, number, number, number];
 type Pt = { x: number; y: number };
 
 const state = (p: Page) =>
@@ -51,9 +51,9 @@ const sceneCam = (p: Page) => p.evaluate(() => window.__renderRiffStage3!.sceneC
 const undoDepth = async (p: Page) => (await state(p))!.undoDepth!;
 const undo = (p: Page) => p.evaluate(() => window.__renderRiffTest!.scene!.undo!());
 
-/** Light / camera forward (local -Z) of a rotation quaternion. */
-function forwardOf(q: readonly number[]): Vec3 {
-  const [x, y, z, w] = q as Quat;
+/** Light / camera forward (local -Z) of a stored rotation (V605: Euler degrees). */
+function forwardOf(r: readonly number[]): Vec3 {
+  const [x, y, z, w] = eulerDegToQuat(r);
   // R * (0, 0, 1) = the third column
   const c: Vec3 = [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)];
   return [-c[0], -c[1], -c[2]];
@@ -100,7 +100,12 @@ async function drag(p: Page, from: Pt, to: Pt, o: { escape?: boolean; steps?: nu
   await p.mouse.up();
 }
 
-const entity = (id: string, actor: RoleSpec, t: Vec3, r: Quat = rot()): Entity =>
+const entity = (
+  id: string,
+  actor: RoleSpec,
+  t: Vec3,
+  r: Entity['transform']['r'] = rot(),
+): Entity =>
   testEntity({
     id,
     name: id,
@@ -147,7 +152,7 @@ test('G401: icons select, rotate gizmo on a light (one undo step), spot cone, Pi
             'g-sun',
             roleSpec('light', 'directional', data('light', 'directional')),
             [-1.6, 2.2, 0.6],
-            rotationFromZ([-d0[0], -d0[1], -d0[2]]) as Quat,
+            rotationFromZ([-d0[0], -d0[1], -d0[2]]),
           ),
         ],
       },
@@ -252,7 +257,7 @@ test('G401: icons select, rotate gizmo on a light (one undo step), spot cone, Pi
             'g-spot',
             roleSpec('light', 'spot', data('light', 'spot', { range: 3 })),
             [1.6, 2.4, 0.8],
-            rotationFromZ([0, 1, 0]) as Quat,
+            rotationFromZ([0, 1, 0]),
           ),
         ],
       },
@@ -280,7 +285,7 @@ test('G401: icons select, rotate gizmo on a light (one undo step), spot cone, Pi
             'g-vcam',
             roleSpec('virtualCamera', undefined, data('virtualCamera', undefined, { fov: 50 })),
             pvcAt,
-            rotationFromZ(norm([pvcAt[0], pvcAt[1] - 0.6, pvcAt[2]])) as Quat,
+            rotationFromZ(norm([pvcAt[0], pvcAt[1] - 0.6, pvcAt[2]])),
           ),
         ],
       },

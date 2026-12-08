@@ -58,7 +58,7 @@ const ent = (
     role: actor,
     components: [],
   });
-const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
 /** The registry's default data of a type (sub-type), so every op validates. */
 const data = (type: string, sub?: string, extra: Record<string, unknown> = {}) =>
   ({ ...componentDefaultData(appSceneRegistry, type, sub), ...extra }) as JsonObject;
@@ -137,7 +137,7 @@ describe('pilot (G401)', () => {
     const { lookFreeCamera } = await import('../stage3/view/scene-view');
     const { applyFreeCameraInput } = await import('../stage3/view/input');
     const a = (30 * Math.PI) / 180;
-    setEntityValue(store, 'vc', ['transform', 'r'], [0, 0, Math.sin(a / 2), Math.cos(a / 2)]);
+    setEntityValue(store, 'vc', ['transform', 'r'], rot(0, 0, 30));
     const roll = () => {
       const w = sceneWorlds(store.doc.scene, store.doc.runtime).get('vc')!;
       return Math.asin(w[1]!); // the right vector's elevation

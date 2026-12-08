@@ -15,14 +15,13 @@ import {
   type Entity,
   type SceneRegistry,
 } from './index';
-import { rot } from './test-builders';
 
 const v5 = (...entities: unknown[]) => ({ version: 5, entities });
 const v5Entity = (id: string, actor: unknown, components: unknown[] = []) => ({
   id,
   name: id,
   parent: null,
-  transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
   actor,
   components,
 });
@@ -49,6 +48,7 @@ describe('migration v5 -> v6 (V604)', () => {
     expect(JSON.stringify(raw)).toBe(before); // pure
     expect(l).toEqual({
       ...v5Entity('l', undefined),
+      transform: { t: [0, 0, 0], r: [0, 0, 0], s: [1, 1, 1] }, // and v6 -> v7: degrees
       actor: undefined,
       components: [
         { id: 'c-light', type: 'light', data: { color: [1, 1, 1], intensity: 2, kind: 'point' } },
@@ -138,10 +138,11 @@ describe('two registered primaries on one entity (V604)', () => {
       defaultData: () => ({}),
     });
     const text = serializeSceneFile({
-      version: 6,
+      version: 7,
       entities: [
         {
           ...(v5Entity('lamp', undefined) as unknown as Entity),
+          transform: { t: [0, 0, 0], r: [0, 0, 0], s: [1, 1, 1] } as Entity['transform'],
           components: [
             {
               id: 'c-light',
@@ -168,7 +169,7 @@ describe('two registered primaries on one entity (V604)', () => {
   });
 });
 
-describe('round trip: v1..v5 to the same v6 scene (V604, decision 0024 C)', () => {
+describe('round trip: v1..v5 to the same current scene (V604; V605: v7)', () => {
   it('the legacy default scene written in each older version reads to the same v6 scene', () => {
     const want = legacyDefaultScene();
     const asV5 = want.entities.map(asV5Entity);

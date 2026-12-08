@@ -12,6 +12,7 @@ import type { Page } from '@playwright/test';
 import {
   componentDefaultData,
   rotationFromQuat,
+  eulerDegToQuat,
   rotationFromZ,
   sceneRegistry,
   type Entity,
@@ -55,7 +56,12 @@ const helpers = (p: Page) => p.evaluate(() => window.__renderRiffSceneTab!.helpe
 const pilotId = (p: Page) => p.evaluate(() => window.__renderRiffSceneTab!.pilot());
 const undoDepth = async (p: Page) => (await state(p))!.undoDepth!;
 
-const entity = (id: string, actor: RoleSpec, t: Vec3, r: Quat = rot()): Entity =>
+const entity = (
+  id: string,
+  actor: RoleSpec,
+  t: Vec3,
+  r: Entity['transform']['r'] = rot(),
+): Entity =>
   testEntity({
     id,
     name: id,
@@ -67,9 +73,9 @@ const entity = (id: string, actor: RoleSpec, t: Vec3, r: Quat = rot()): Entity =
 const data = (type: string, sub?: string, extra: Record<string, unknown> = {}) =>
   ({ ...componentDefaultData(sceneRegistry, type, sub), ...extra }) as JsonObject;
 
-/** The first two columns of the rotation matrix of a quaternion: right (+X) and up (+Y). */
-function axesOf(q: readonly number[]): { right: Vec3; up: Vec3; forward: Vec3 } {
-  const [x, y, z, w] = q as Quat;
+/** The rotation matrix columns of a stored rotation (V605: Euler degrees): right (+X), up (+Y). */
+function axesOf(r: readonly number[]): { right: Vec3; up: Vec3; forward: Vec3 } {
+  const [x, y, z, w] = eulerDegToQuat(r);
   return {
     right: [1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)],
     up: [2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)],
@@ -263,7 +269,7 @@ test('G402: Pilot looks in place and keeps the roll (rolled camera, straight-dow
             'r-down',
             roleSpec('light', 'directional', data('light', 'directional')),
             [1.2, 2, 0],
-            rotationFromZ([0, 1, 0]) as Quat,
+            rotationFromZ([0, 1, 0]),
           ),
         ],
       },
@@ -287,7 +293,7 @@ test('G402: Pilot looks in place and keeps the roll (rolled camera, straight-dow
     await expect
       .poll(async () => {
         const c = (await output.evaluate(() => window.__renderRiffStage3!.sceneCamera()))!;
-        return near([c[0]!, c[1]!, c[2]!], axesOf(rolledQ).right, 1e-3);
+        return near([c[0]!, c[1]!, c[2]!], axesOf(rotationFromQuat(rolledQ)).right, 1e-3);
       })
       .toBe(true);
     const box = (await editor.getByTestId('scene-view-canvas').boundingBox())!;

@@ -14,10 +14,10 @@ const ent = (id: string, parent: string | null = null): Entity => ({
   id,
   name: id,
   parent,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+  transform: { t: [0, 0, 0], r: [0, 0, 0], s: [1, 1, 1] },
   components: [],
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
 /** V604: a primary component item (`c-<type>`). */
 const primary = (type: string, data: Record<string, unknown>) => ({ id: `c-${type}`, type, data });
 
@@ -41,7 +41,7 @@ describe('validateScene', () => {
   it.each<[string, unknown, RegExp]>([
     ['not an object', 3, /not an object/],
     ['a wrong version', { version: 1, entities: [] }, /version/],
-    ['entities not an array', { version: 6, entities: {} }, /array/],
+    ['entities not an array', { version: 7, entities: {} }, /array/],
     ['a duplicate id', scene(ent('a'), ent('a')), /duplicate/],
     ['a missing parent', scene(ent('a', 'x')), /does not exist/],
     ['a parent cycle', scene(ent('a', 'b'), ent('b', 'a')), /cycle/],
@@ -231,9 +231,9 @@ describe('scene file envelope', () => {
       JSON.stringify({
         kind: 'render-riff.scene',
         version: 3,
-        scene: { version: 7, entities: [] },
+        scene: { version: 8, entities: [] },
       }),
-      /newer scene version 7/,
+      /newer scene version 8/,
     ],
     [
       'an invalid scene',
@@ -255,7 +255,7 @@ describe('scene file envelope', () => {
         '  "kind": "render-riff.scene",',
         '  "version": 3,',
         '  "scene": {',
-        '    "version": 6,',
+        '    "version": 7,',
         '    "entities": [',
         '      {',
         '        "id": "a",',
@@ -263,7 +263,7 @@ describe('scene file envelope', () => {
         '        "parent": null,',
         '        "transform": {',
         '          "t": [0, 0, 0],',
-        '          "r": [0, 0, 0, 1],',
+        '          "r": [0, 0, 0],',
         '          "s": [1, 1, 1]',
         '        },',
         '        "components": [',
@@ -289,7 +289,7 @@ describe('scene file envelope', () => {
     const e = ent('a');
     const shuffled = {
       components: [{ data: { z: 1, a: [1, 2] }, type: 'blob', id: 'c-blob' }],
-      transform: { s: [1, 1, 1], t: [0, 0, 0], r: [0, 0, 0, 1] },
+      transform: { s: [1, 1, 1], t: [0, 0, 0], r: [0, 0, 0] },
       parent: null,
       name: 'a',
       id: 'a',
@@ -327,7 +327,7 @@ describe('scene file envelope', () => {
     const v5 = JSON.stringify({
       kind: 'render-riff.scene',
       version: 3,
-      scene: { version: 6, entities: [{ ...ent('x'), actor: { type: 'empty', data: {} } }] },
+      scene: { version: 7, entities: [{ ...ent('x'), actor: { type: 'empty', data: {} } }] },
     });
     const r4 = parseSceneFile(v5, {}, 'x.scene.json');
     expect(r4.ok).toBe(false);

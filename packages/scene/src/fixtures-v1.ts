@@ -10,19 +10,28 @@ import {
   DEFAULT_SUN_FROM,
   IPHONE_SOURCE_ACTOR,
   identityTransform,
-  rotationFromZ,
+  quatFromZ,
 } from './defaults';
 import { roleOf } from './role';
+import { eulerDegToQuat } from './rotation';
 import type { Entity, Scene } from './types';
 
 /**
- * V604 (decision 0024 C): `e` (a current entity) in the v2..v5 shape: its primary component as
+ * V605 (decision 0024 C): `e` (a current entity) in the v6 shape: `transform.r` as the quaternion
+ * of its Euler degrees. For migration tests that feed an older version built from today's defaults.
+ */
+export function asV6Entity(e: Entity): Record<string, unknown> {
+  return { ...e, transform: { ...e.transform, r: eulerDegToQuat(e.transform.r) } };
+}
+
+/**
+ * V604 (decision 0024 C): `e` (a current entity) in the v2..v5 shape (rotation as in v6): its primary component as
  * the actor `{type, sub?, data}` (the kind out of the data), an Empty as `{type: 'empty'}`. For
  * migration tests that feed an older version built from today's defaults.
  */
 export function asV5Entity(e: Entity): Record<string, unknown> {
   const role = roleOf(e);
-  const { components, ...rest } = e;
+  const { components, ...rest } = asV6Entity(e) as unknown as Entity;
   if (role.kind === 'empty') return { ...rest, actor: { type: 'empty', data: {} }, components };
   const item = components.find((c) => c.id === role.id)!;
   const others = components.filter((c) => c.id !== role.id);
@@ -89,7 +98,7 @@ export const DEFAULT_SCENE_V1 = {
       id: 'sun',
       name: 'Directional Light',
       parent: null,
-      transform: { t: [0, 3, 0], r: rotationFromZ(DEFAULT_SUN_FROM), s: [1, 1, 1] },
+      transform: { t: [0, 3, 0], r: quatFromZ(DEFAULT_SUN_FROM), s: [1, 1, 1] },
       components: {
         light: { kind: 'directional', color: [1, 1, 1], intensity: 3, castShadows: true },
       },

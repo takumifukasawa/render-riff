@@ -37,7 +37,7 @@ const ent = (id: string, parent: string | null = null): Entity =>
     data: {},
     components: [],
   });
-const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
 const cube = (id: string): Entity =>
   withRole({ ...ent(id), components: [] }, roleSpec('mesh', 'cube', { color: [1, 1, 1] }));
 const setX = (id: string, x: number): SceneOp => ({
@@ -337,7 +337,7 @@ describe('scene autosave', () => {
 });
 
 describe('scene boot (SC05)', () => {
-  const scene: Scene = { version: 6, entities: [] };
+  const scene: Scene = { version: 7, entities: [] };
   it("saves main's substitute for a bad file once, never the renderer's empty fallback", () => {
     const r = (origin: SceneLoadOrigin, problem?: string) =>
       resavesOnBoot({ name: 'main', scene, origin, ...(problem ? { problem } : {}) });

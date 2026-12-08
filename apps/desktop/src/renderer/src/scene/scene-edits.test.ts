@@ -54,7 +54,7 @@ import {
   testEntity,
 } from '@render-riff/scene/src/test-builders';
 
-const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
 const make = (s: Scene = scene()) => {
   const store = createEditorScene('main', s);
   const changes: SceneChange[] = [];

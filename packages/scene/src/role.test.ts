@@ -18,7 +18,7 @@ const ent = (id: string, components: Entity['components']): Entity => ({
   id,
   name: id,
   parent: null,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+  transform: { t: [0, 0, 0], r: [0, 0, 0], s: [1, 1, 1] },
   components,
 });
 const item = (type: string, data: Record<string, unknown>, id = `c-${type}`) => ({
@@ -33,7 +33,7 @@ const sun = ent('sun', [item('light', { kind: 'directional', color: [1, 1, 1], i
 const cube = ent('cube', [item('mesh', { kind: 'cube', color: [0.5, 0.5, 0.5] })]);
 const group = ent('group', [orbit]);
 const alien = ent('alien', [orbit, item('alienThing', { x: 1 })]);
-const scene: Scene = { version: 6, entities: [sun, group, cube, alien] };
+const scene: Scene = { version: 7, entities: [sun, group, cube, alien] };
 
 describe('roleOf (V604: the primary component)', () => {
   it('names the primary type, its component id and its kind (data.kind)', () => {
@@ -111,7 +111,7 @@ describe('primaryData / primaryDataPath', () => {
 describe('findByPrimary', () => {
   it('lists entities of the primary type with data and kind, in scene order', () => {
     const second = ent('sun2', [item('light', { kind: 'point', color: [1, 0, 0], intensity: 1 })]);
-    const s: Scene = { version: 6, entities: [sun, cube, second] };
+    const s: Scene = { version: 7, entities: [sun, cube, second] };
     expect(findByPrimary(s, 'light')).toEqual([
       { entity: sun, data: sun.components[0]!.data, sub: 'directional' },
       { entity: second, data: second.components[0]!.data, sub: 'point' },
@@ -121,22 +121,21 @@ describe('findByPrimary', () => {
   });
 });
 
-describe('rotation helpers (v5: stored as a quaternion)', () => {
+describe('rotation helpers (V605: stored as Euler degrees, YXZ)', () => {
   const h = Math.SQRT1_2;
-  const q: Quat = [0, h, 0, h];
-  it('rotationQuat reads the stored rotation as a quaternion', () => {
-    expect(rotationQuat({ t: [0, 0, 0], r: q, s: [1, 1, 1] })).toEqual(q);
+  const q: Quat = [0, h, 0, h]; // +90 about Y
+  it('rotationQuat reads the stored degrees as a quaternion', () => {
+    const got = rotationQuat({ t: [0, 0, 0], r: [0, 90, 0], s: [1, 1, 1] });
+    got.forEach((v, i) => expect(v).toBeCloseTo(q[i]!, 12));
   });
-  it('rotationFromQuat returns the value to store (near ignored for now)', () => {
-    expect(rotationFromQuat(q)).toEqual(q);
-    expect(rotationFromQuat(q, [0, 0, 0, 1])).toEqual(q);
-    const stored = rotationFromQuat(q);
-    expect(stored).not.toBe(q);
+  it('rotationFromQuat returns the degrees to store (principal, or nearest near)', () => {
+    expect(rotationFromQuat(q)).toEqual([0, 90, 0]);
+    expect(rotationFromQuat(q, [0, 440, 0])).toEqual([0, 450, 0]);
   });
   it('localMatrix builds from rotationQuat', () => {
     const tr = {
       t: [1, 2, 3] as [number, number, number],
-      r: q,
+      r: [10, 20, 30] as [number, number, number],
       s: [2, 2, 2] as [number, number, number],
     };
     expect(Array.from(localMatrix(tr))).toEqual(

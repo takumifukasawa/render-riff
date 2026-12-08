@@ -1,5 +1,6 @@
 export * from './types';
 export * from './math';
+export * from './rotation';
 export * from './hierarchy';
 export * from './role';
 export * from './components';

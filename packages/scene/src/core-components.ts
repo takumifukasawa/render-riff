@@ -83,6 +83,8 @@ function writeWorldPose(ctx: ScriptContext, entity: EntityView, world: Float64Ar
   }
   const d = decomposeRigid(m);
   entity.transform.t = [d.position[0], d.position[1], d.position[2]];
+  // V605 (decision 0024 B): the principal triple each frame (no `near`): a Play-time value going
+  // from 179 to -179 is accepted (it is not saved)
   entity.transform.r = rotationFromQuat(d.rotation);
 }
 

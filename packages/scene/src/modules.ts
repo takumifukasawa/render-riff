@@ -12,6 +12,7 @@
  * functions; the runner (SA03) reads `activeComponentDefinitions` / `moduleSystems`.
  */
 import { Follow, Orbit } from './core-components';
+import { fromQuat, toQuat } from './rotation';
 import type { AnyComponentDefinition, ScriptContext } from './script';
 
 /** The entity stages a system can attach to (decision 0022 B frame order). */
@@ -288,11 +289,14 @@ export function moduleSystems(
 export const CORE_MODULE = 'render-riff';
 export const VFX_MODULE = 'render-riff/vfx';
 
-/** SA06: Orbit and Follow are the core module's components (run by the runner) and exports. */
+/**
+ * SA06: Orbit and Follow are the core module's components (run by the runner) and exports.
+ * V605: the rotation helpers `fromQuat` / `toQuat` too (`transform.r` is Euler degrees).
+ */
 export const coreModule = defineModule({
   name: CORE_MODULE,
   components: [Orbit, Follow],
-  exports: { Orbit, Follow },
+  exports: { Orbit, Follow, fromQuat, toQuat },
 });
 export const vfxModule = defineModule({ name: VFX_MODULE, dependencies: [CORE_MODULE] });
 

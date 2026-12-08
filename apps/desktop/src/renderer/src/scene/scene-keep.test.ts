@@ -31,7 +31,7 @@ const ent = (id: string, x = 0): Entity =>
     data: { color: [1, 1, 1] },
     components: [],
   });
-const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
 const setX = (id: string, x: number): SceneOp => ({
   op: 'set',
   id,
@@ -136,7 +136,7 @@ describe('Keep after Stop (SA07)', () => {
 describe('keepFieldsOf (RV02: what the output unthrottles)', () => {
   it('names driven fields, structural prefixes (trailing dot) and resolves a component index', () => {
     const sc = {
-      version: 6,
+      version: 7,
       entities: [{ ...ent('a'), components: [{ id: 'sp', type: 'spin', data: { speed: 1 } }] }],
     } as Scene;
     const f = (path: (string | number)[]) => keepFieldsOf([{ id: 'a', path }], sc);

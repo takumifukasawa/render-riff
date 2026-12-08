@@ -63,7 +63,7 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
   store = createEditorScene('main', {
-    version: 6,
+    version: 7,
     entities: [
       cube('a', 'A', [{ id: 'c-spin', type: Spin.id, data: { speed: 2 } }]),
       cube('b', 'B', [{ id: 'c-spin', type: Spin.id, data: {} }]),

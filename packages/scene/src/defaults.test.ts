@@ -36,11 +36,11 @@ const ent = (role: Record<string, unknown>): Entity =>
         id: 'a',
         name: 'a',
         parent: null,
-        transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+        transform: { t: [0, 0, 0], r: [0, 0, 0], s: [1, 1, 1] },
         components: [role],
       } as unknown as Entity)
     : testEntity({ id: 'a', role: role as RoleSpec });
-const scene = (e: Entity): Scene => ({ version: 6, entities: [e] });
+const scene = (e: Entity): Scene => ({ version: 7, entities: [e] });
 const item = (type: string, data: unknown) => ({ id: `c-${type}`, type, data });
 
 describe('default scene (SC02, A401 actors)', () => {
@@ -146,7 +146,7 @@ describe('default light (T414)', () => {
     for (const d of [DEFAULT_SUN_FROM, [0, 0, 1], [1, 0, 0], [0, -1, 0.2]] as const) {
       const q = rotationFromZ(d);
       const s: Scene = {
-        version: 6,
+        version: 7,
         entities: [
           testEntity({
             id: 'l',
@@ -168,7 +168,7 @@ describe('default light (T414)', () => {
 
 describe('light castShadows (T415)', () => {
   const withLight = (light: unknown): unknown => ({
-    version: 6,
+    version: 7,
     entities: [
       testEntity({
         id: 'l',
@@ -198,7 +198,7 @@ describe('light castShadows (T415)', () => {
 
 describe('sdf actor (T416)', () => {
   const withSdf = (sdf: unknown): unknown => ({
-    version: 6,
+    version: 7,
     entities: [
       testEntity({
         id: 's',
@@ -244,7 +244,8 @@ describe('default Main Camera pose (P404)', () => {
     for (let k = 0; k < 3; k++) expect(m[8 + k]!).toBeCloseTo(eye[k]! / len, 6);
     // +X column stays horizontal (no roll)
     expect(m[1]!).toBeCloseTo(0, 6);
-    expect(Math.hypot(...tr.r)).toBeCloseTo(1, 9);
+    // V605: Euler degrees (YXZ): pitch down by the orbit pitch, yaw by the orbit yaw, no roll
+    expect(tr.r).toEqual([-25, 35, 0]);
     const main = defaultScene().entities.find((e) => e.id === DEFAULT_ENTITY_IDS.mainCamera)!;
     expect(main.transform).toEqual(tr);
   });

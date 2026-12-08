@@ -36,7 +36,7 @@ import {
 const e = (id: string, parent: string | null = null, name = id): Entity => ({
   ...cubeEntity(id, name, parent),
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
 const empty = scene();
 
 /** Children ids of `parent` (null = roots) in sibling order. */
@@ -75,7 +75,7 @@ describe('treeRows icons and Missing (A401)', () => {
   it('each row carries its actor type icon / label; a Missing type is flagged', () => {
     const rows = treeRows(
       {
-        version: 6,
+        version: 7,
         entities: [
           ...legacyDefaultScene().entities,
           e('c'),

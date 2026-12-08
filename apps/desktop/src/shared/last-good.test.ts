@@ -68,7 +68,7 @@ describe('last-good document', () => {
 
   it('SC01: keeps a valid scene, drops an invalid one or a bad name', () => {
     const scene = {
-      version: 6,
+      version: 7,
       entities: [
         testEntity({
           id: 'a',
@@ -86,7 +86,7 @@ describe('last-good document', () => {
       name: 'main',
       scene,
     });
-    const cyclic = { version: 6, entities: [{ ...scene.entities[0], parent: 'a' }] };
+    const cyclic = { version: 7, entities: [{ ...scene.entities[0], parent: 'a' }] };
     expect(parseLastGood({ version: 1, scene: { name: 'main', scene: cyclic } })?.scene).toBe(
       undefined,
     );
@@ -95,7 +95,7 @@ describe('last-good document', () => {
 
   // R411 (review 4b A4)
   const bigScene = (bytes: number) => ({
-    version: 6,
+    version: 7,
     entities: [
       testEntity({
         id: 'a',

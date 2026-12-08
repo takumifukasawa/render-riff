@@ -21,7 +21,7 @@ import {
 } from '../../../packages/scene/src/test-builders';
 import type { JsonObject } from '@render-riff/scene';
 
-type Quat = [number, number, number, number];
+type Rot = Entity['transform']['r'];
 const OUT = process.env.G403_SHOTS;
 const PREFIX = process.env.G403_PREFIX ?? 'shot';
 
@@ -29,7 +29,7 @@ const entity = (
   id: string,
   actor: RoleSpec,
   t: [number, number, number],
-  r: Quat = rot(),
+  r: Rot = rot(),
   s: [number, number, number] = [1, 1, 1],
 ): Entity =>
   testEntity({ id, name: id, parent: null, transform: { t, r, s }, role: actor, components: [] });
@@ -65,7 +65,7 @@ test('G403: screenshots of the Scene view gizmos and helpers', async () => {
           'g-spot',
           roleSpec('light', 'spot', data('light', 'spot', { range: 4 })),
           [-2.2, 2.4, 1.2],
-          rotationFromZ([0.5, 0.6, -0.3]) as Quat,
+          rotationFromZ([0.5, 0.6, -0.3]),
         ),
         entity(
           'g-point',
@@ -76,7 +76,7 @@ test('G403: screenshots of the Scene view gizmos and helpers', async () => {
           'g-cam',
           roleSpec('virtualCamera', undefined, data('virtualCamera', undefined, { fov: 50 })),
           [2.4, 1.2, -2.6],
-          rotationFromZ([-0.7, -0.1, 0.7]) as Quat,
+          rotationFromZ([-0.7, -0.1, 0.7]),
         ),
       ] as Entity[],
     );
