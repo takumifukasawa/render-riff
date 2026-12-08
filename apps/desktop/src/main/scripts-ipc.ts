@@ -210,7 +210,7 @@ export function installScripts(
         ? beginWithoutScripts(server, info, refused)
         : await beginScripts(server, info);
       if (control && !refused && b.files.length > 0) control.began();
-      const notes = types ? takeTypesNotes(types) : [];
+      const notes = [...(types ? takeTypesNotes(types) : []), ...(control?.takeNotes() ?? [])];
       if (notes.length > 0) b.notes = notes;
       for (const d of b.diagnostics)
         log(`[scripts] ${d.file}:${d.line ?? '?'}:${d.col ?? '?'} ${d.message}`);
@@ -267,11 +267,14 @@ function createSafety(
   admit: (purpose: ScriptLoadPurpose) => Promise<string | null>;
   began: () => void;
   status: () => Promise<Pick<ScriptsMainStatus, 'trust' | 'gate'>>;
+  takeNotes: () => string[];
 } {
   const { gate, trust } = d;
   let killing = false;
   let nextAsk = 1;
   let pending: PendingTrust | null = null;
+  /** RB01: Console lines for the editor, carried by the next `scripts:begin`. */
+  const notes: string[] = [];
   const sendEditor = (channel: string, payload: unknown) => {
     const w = d.editor();
     if (w && !w.webContents.isDestroyed()) w.webContents.send(channel, payload);
@@ -322,12 +325,23 @@ function createSafety(
       if (!isScriptTrustAnswer(a) || !pending || pending.ask.id !== a.id) return;
       const p = pending;
       pending = null;
-      await setTrust(trust, p.key, a.allow ? 'allow' : 'deny', a.remember);
-      log(
-        `[scripts] ${p.key}: scripts ${a.allow ? 'allowed' : 'not allowed'}${a.remember ? '' : ' (this session)'}`,
-      );
-      sendEditor(CHANNELS.scriptsTrustSettled, p.ask.id);
-      p.settle(a.allow);
+      const decision = a.allow ? 'allow' : 'deny';
+      try {
+        await setTrust(trust, p.key, decision, a.remember);
+        log(
+          `[scripts] ${p.key}: scripts ${a.allow ? 'allowed' : 'not allowed'}${a.remember ? '' : ' (this session)'}`,
+        );
+      } catch (e) {
+        // RB01: the answer could not be saved (userData read-only / full): it holds for this
+        // session, and the waiting load goes on all the same
+        trust.session.set(p.key, decision);
+        const why = `could not save the trust answer for ${p.key} (it holds until the app quits): ${e instanceof Error ? e.message : String(e)}`;
+        log(`[scripts] ${why}`);
+        notes.push(`scripts: ${why}`);
+      } finally {
+        sendEditor(CHANNELS.scriptsTrustSettled, p.ask.id);
+        p.settle(a.allow);
+      }
     },
     ['editor'],
   );
@@ -381,6 +395,7 @@ function createSafety(
   return {
     safety,
     admit,
+    takeNotes: () => notes.splice(0),
     // SB06: trust of this project and the gate, for `scripts.status`
     status: async () => {
       const stop = gate.stopped;
