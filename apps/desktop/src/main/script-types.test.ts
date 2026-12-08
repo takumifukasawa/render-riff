@@ -1,4 +1,14 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import ts from 'typescript';
@@ -14,6 +24,8 @@ import {
   projectTsconfigText,
   TYPES_DIR,
   writeProjectTypes,
+  type TypesWriteResult,
+  type WriteTypesOptions,
 } from './script-types';
 
 // the committed bundle (scripts/gen-script-types.mjs; a test there checks it is up to date)
@@ -96,6 +108,70 @@ describe('writeProjectTypes', () => {
   });
 });
 
+// RB01 (review B authz 1): `.render-riff` comes with the project (git carries symlinks); the
+// writer must never write or delete through a symlink, and nothing outside the project changes
+describe('writeProjectTypes and symlinks (RB01)', () => {
+  let outside = '';
+  beforeEach(() => {
+    outside = mkdtempSync(join(tmpdir(), 'rr-types-outside-'));
+    writeFileSync(join(outside, 'keep.txt'), 'mine\n');
+  });
+  afterEach(() => rmSync(outside, { recursive: true, force: true }));
+  const outsideFiles = () => readdirSync(outside).sort();
+
+  it('a symlinked folder inside types/ goes (the link only); its target is untouched', async () => {
+    mkdirSync(join(root, TYPES_DIR), { recursive: true });
+    symlinkSync(outside, join(root, TYPES_DIR, 'x'));
+    const r = await write();
+    expect(outsideFiles()).toEqual(['keep.txt']);
+    expect(readFileSync(join(outside, 'keep.txt'), 'utf8')).toBe('mine\n');
+    expect(existsSync(join(root, TYPES_DIR, 'x'))).toBe(false);
+    expect(r.files).not.toContain('x');
+  });
+
+  it('a symlinked core/ or .d.ts is replaced by a real folder / file, never written through', async () => {
+    mkdirSync(join(root, TYPES_DIR, 'modules'), { recursive: true });
+    symlinkSync(outside, join(root, TYPES_DIR, 'core'));
+    symlinkSync(join(outside, 'keep.txt'), join(root, TYPES_DIR, 'modules', 'vfx.d.ts'));
+    const r = await write(['render-riff/vfx']);
+    expect(outsideFiles()).toEqual(['keep.txt']);
+    expect(readFileSync(join(outside, 'keep.txt'), 'utf8')).toBe('mine\n');
+    expect(lstatSync(join(root, TYPES_DIR, 'core')).isDirectory()).toBe(true);
+    expect(lstatSync(join(root, TYPES_DIR, 'core', 'index.d.ts')).isFile()).toBe(true);
+    expect(lstatSync(join(root, TYPES_DIR, 'modules', 'vfx.d.ts')).isFile()).toBe(true);
+    expect(r.files).toContain('core/index.d.ts');
+  });
+
+  it('a symlink pointing at a file the bundle has the same text as is still replaced', async () => {
+    await write();
+    const core = join(root, TYPES_DIR, 'core', 'index.d.ts');
+    writeFileSync(join(outside, 'same.d.ts'), readFileSync(core, 'utf8'));
+    rmSync(core);
+    symlinkSync(join(outside, 'same.d.ts'), core);
+    await write();
+    expect(lstatSync(core).isSymbolicLink()).toBe(false);
+    expect(outsideFiles()).toEqual(['keep.txt', 'same.d.ts']);
+  });
+
+  it.each(['.render-riff', TYPES_DIR])(
+    'refuses to write when %s is a symlink (nothing outside changes)',
+    async (rel) => {
+      mkdirSync(dirname(join(root, rel)), { recursive: true });
+      symlinkSync(outside, join(root, rel));
+      await expect(write()).rejects.toThrow(/symlink/);
+      expect(outsideFiles()).toEqual(['keep.txt']);
+      expect(readFileSync(join(outside, 'keep.txt'), 'utf8')).toBe('mine\n');
+    },
+  );
+
+  it('a symlinked tsconfig.json is kept, its target untouched', async () => {
+    symlinkSync(join(outside, 'nothing.json'), join(root, 'tsconfig.json')); // dangling
+    const r = await write();
+    expect(r.tsconfig).toBe('kept');
+    expect(outsideFiles()).toEqual(['keep.txt']);
+  });
+});
+
 describe('the app writer (project open, module changes, project.writeTypes)', () => {
   const make = (log: string[] = []) =>
     createProjectTypes({
@@ -146,6 +222,132 @@ describe('the app writer (project open, module changes, project.writeTypes)', ()
   it('smokeTypes passes on the shipped bundle and names a missing one', async () => {
     expect(await smokeTypes(sourceDir, ['render-riff/vfx'])).toBeNull();
     await expect(smokeTypes(join(root, 'nope'), [])).rejects.toThrow(/script types/);
+  });
+});
+
+// RB01 (review B concurrency 4): start-up, scripts:begin and project.writeTypes share one queue
+describe('the app writer queue (RB01)', () => {
+  type Call = { active: readonly string[]; finish: () => void };
+  const fakeWriter = () => {
+    const calls: Call[] = [];
+    let running = 0;
+    let most = 0;
+    const write = (o: WriteTypesOptions) =>
+      new Promise<TypesWriteResult>((resolve) => {
+        running++;
+        most = Math.max(most, running);
+        calls.push({
+          active: o.active,
+          finish: () => {
+            running--;
+            resolve({ dir: '', modules: [...o.active], skipped: [], files: [], tsconfig: 'kept' });
+          },
+        });
+      });
+    return { calls, write, most: () => most };
+  };
+  const makeWith = (write: (o: WriteTypesOptions) => Promise<TypesWriteResult>) =>
+    createProjectTypes({
+      root: () => root,
+      sourceDir: () => sourceDir,
+      defaultActive: () => ['render-riff/vfx'],
+      log: () => {},
+      write,
+    });
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+
+  it('never runs two writes at once; requests waiting meanwhile become one with the latest set', async () => {
+    const w = fakeWriter();
+    const p = makeWith(w.write);
+    const startup = refreshProjectTypes(p);
+    await settle();
+    expect(w.calls).toHaveLength(1);
+    const begin1 = syncProjectTypes(p, ['render-riff/a']);
+    const api = refreshProjectTypes(p);
+    const begin2 = syncProjectTypes(p, ['render-riff/b']);
+    await settle();
+    expect(w.calls).toHaveLength(1); // the first still runs: nothing else started
+    w.calls[0]!.finish();
+    await settle();
+    expect(w.calls).toHaveLength(2);
+    expect(w.calls[1]!.active).toEqual(['render-riff/b']);
+    w.calls[1]!.finish();
+    await Promise.all([startup, begin1, api, begin2]);
+    expect((await api).modules).toEqual(['render-riff/b']);
+    expect(w.most()).toBe(1);
+    expect(p.active).toEqual(['render-riff/b']);
+  });
+
+  it('a request after the queue drained runs again; one for the set already written does not', async () => {
+    const w = fakeWriter();
+    const p = makeWith(w.write);
+    const a = syncProjectTypes(p, ['render-riff/a']);
+    await settle();
+    w.calls[0]!.finish();
+    await a;
+    await syncProjectTypes(p, ['render-riff/a']);
+    expect(w.calls).toHaveLength(1);
+    const b = refreshProjectTypes(p);
+    await settle();
+    expect(w.calls[1]!.active).toEqual(['render-riff/a']); // the last set
+    w.calls[1]!.finish();
+    await b;
+  });
+
+  it('a sync for the set of the write already queued joins it (no second write)', async () => {
+    const w = fakeWriter();
+    const p = makeWith(w.write);
+    const first = syncProjectTypes(p, ['render-riff/a']);
+    await settle();
+    const again = syncProjectTypes(p, ['render-riff/a']);
+    await settle();
+    w.calls[0]!.finish();
+    await Promise.all([first, again]);
+    expect(w.calls).toHaveLength(1);
+  });
+
+  it('a failed write does not wedge the queue, and the same set is tried again next time', async () => {
+    let fail = true;
+    let n = 0;
+    const log: string[] = [];
+    const p = createProjectTypes({
+      root: () => root,
+      sourceDir: () => sourceDir,
+      defaultActive: () => [],
+      log: (l) => log.push(l),
+      write: async (o) => {
+        n++;
+        if (fail) throw new Error('disk full');
+        return { dir: '', modules: [...o.active], skipped: [], files: [], tsconfig: 'kept' };
+      },
+    });
+    await syncProjectTypes(p, ['render-riff/a']);
+    expect(log.join('\n')).toMatch(/could not write the type definitions: Error: disk full/);
+    fail = false;
+    await syncProjectTypes(p, ['render-riff/a']);
+    expect(n).toBe(2);
+    expect(p.active).toEqual(['render-riff/a']);
+  });
+
+  it('a refused write (symlinked .render-riff) leaves one Console line, not one per load', async () => {
+    const outside = mkdtempSync(join(tmpdir(), 'rr-types-outside-'));
+    try {
+      symlinkSync(outside, join(root, '.render-riff'));
+      const log: string[] = [];
+      const p = createProjectTypes({
+        root: () => root,
+        sourceDir: () => sourceDir,
+        defaultActive: () => [],
+        log: (l) => log.push(l),
+      });
+      await expect(refreshProjectTypes(p)).rejects.toThrow(/symlink/);
+      await syncProjectTypes(p, ['render-riff/vfx']);
+      const notes = takeTypesNotes(p);
+      expect(notes.filter((n) => /symlink/.test(n))).toHaveLength(1);
+      expect(readdirSync(outside)).toEqual([]);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 });
 

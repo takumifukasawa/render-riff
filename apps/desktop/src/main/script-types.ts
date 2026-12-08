@@ -13,6 +13,7 @@
  */
 import { readFileSync } from 'node:fs';
 import {
+  lstat,
   mkdir,
   mkdtemp,
   readdir,
@@ -153,20 +154,91 @@ async function bundleFiles(
 const moduleSet = (names: readonly string[]): string[] =>
   [...new Set(names)].filter((n) => n !== CORE_MODULE_NAME && n !== PROJECT_MODULE_NAME).sort();
 
-/** Writes the types folder (only the files that changed; stale ones go) and the tsconfig. */
+/**
+ * RB01: files under the project's types folder, never following a symlink: a symlink (to a file
+ * or a folder) is listed as an entry of its own, so the sweep removes the link, not its target.
+ */
+async function listOwnFiles(dir: string, base = dir): Promise<string[]> {
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  for (const e of entries) {
+    const p = join(dir, e.name);
+    if (e.isDirectory() && !e.isSymbolicLink()) out.push(...(await listOwnFiles(p, base)));
+    else
+      out.push(
+        p
+          .slice(base.length + 1)
+          .split('\\')
+          .join('/'),
+      );
+  }
+  return out.sort();
+}
+
+const lstatOrNull = (p: string) => lstat(p).catch(() => null);
+
+/**
+ * RB01: `.render-riff` and `.render-riff/types` must be real folders (or absent). A symlink there
+ * would send every write and delete outside the project: the call is refused (nothing written).
+ */
+async function checkTypesRoot(root: string): Promise<void> {
+  for (const rel of [dirname(TYPES_DIR), TYPES_DIR]) {
+    const st = await lstatOrNull(join(root, rel));
+    if (st === null) continue;
+    if (st.isSymbolicLink())
+      throw new Error(
+        `script types: ${rel} is a symlink; the type definitions are not written (make it a plain folder or delete it)`,
+      );
+    if (!st.isDirectory())
+      throw new Error(`script types: ${rel} is not a folder; the type definitions are not written`);
+  }
+}
+
+/**
+ * RB01: makes `dir/<rel>`'s parent folders, inside `dir` only: a symlink or a file where a folder
+ * should be is removed (the link itself) and a real folder made.
+ */
+async function mkdirOwn(dir: string, rel: string): Promise<void> {
+  let d = dir;
+  for (const part of rel.split('/').slice(0, -1)) {
+    d = join(d, part);
+    const st = await lstatOrNull(d);
+    if (st?.isDirectory()) continue;
+    if (st !== null) await unlink(d);
+    await mkdir(d);
+  }
+}
+
+/**
+ * Writes the types folder (only the files that changed; stale ones go) and the tsconfig.
+ * RB01: never writes or deletes through a symlink (see `listOwnFiles`, `checkTypesRoot`).
+ */
 export async function writeProjectTypes(o: WriteTypesOptions): Promise<TypesWriteResult> {
   const { files, modules, skipped } = await bundleFiles(o.sourceDir, o.active);
+  await checkTypesRoot(o.root);
   const dir = join(o.root, TYPES_DIR);
+  await mkdir(dir, { recursive: true });
   for (const [rel, text] of files) {
+    await mkdirOwn(dir, rel);
     const p = join(dir, rel);
-    const have = await readFile(p, 'utf8').catch(() => null);
-    if (have === text) continue;
-    await mkdir(dirname(p), { recursive: true });
-    await writeFile(p, text);
+    const st = await lstatOrNull(p);
+    if (st?.isFile() && (await readFile(p, 'utf8').catch(() => null)) === text) continue;
+    if (st?.isDirectory())
+      await rm(p, { recursive: true }); // rm does not follow links inside
+    else if (st !== null) await unlink(p); // a file or a symlink: the entry itself goes
+    // `wx`: a new entry (O_EXCL does not follow a symlink that appeared meanwhile)
+    await writeFile(p, text, { flag: 'wx' });
   }
-  for (const rel of await listFiles(dir)) {
+  for (const rel of await listOwnFiles(dir)) {
     if (files.has(rel)) continue;
-    await unlink(join(dir, rel));
+    await unlink(join(dir, rel)).catch((e: NodeJS.ErrnoException) => {
+      if (e.code !== 'ENOENT') throw e;
+    });
     // drop the folder when that was its last file (a module folder, e.g. modules/@x)
     for (let d = dirname(join(dir, rel)); d !== dir; d = dirname(d))
       if (
@@ -179,13 +251,14 @@ export async function writeProjectTypes(o: WriteTypesOptions): Promise<TypesWrit
   }
   let tsconfig: 'created' | 'kept' = 'kept';
   try {
-    // `wx`: created only when absent (never overwritten, whatever races with us)
+    // `wx`: created only when absent (never overwritten, whatever races with us; a symlink there,
+    // even a dangling one, is EEXIST: never written through)
     await writeFile(join(o.root, 'tsconfig.json'), projectTsconfigText(), { flag: 'wx' });
     tsconfig = 'created';
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
   }
-  return { dir, modules, skipped, files: await listFiles(dir), tsconfig };
+  return { dir, modules, skipped, files: await listOwnFiles(dir), tsconfig };
 }
 
 // --- the app's one writer (project open, module changes, `project.writeTypes`) -----------------
@@ -197,7 +270,12 @@ export type ProjectTypesDeps = {
   /** The enabled modules before the output window has said (the app's always-on ones). */
   defaultActive: () => readonly string[];
   log: (line: string) => void;
+  /** The folder writer (tests: a fake; default `writeProjectTypes`). */
+  write?: (o: WriteTypesOptions) => Promise<TypesWriteResult>;
 };
+
+/** RB01: a write waiting for the one running (requests arriving meanwhile join it). */
+type TypesRequest = { active: readonly string[]; done: Promise<ProjectTypesResult> };
 
 export type ProjectTypes = {
   readonly deps: ProjectTypesDeps;
@@ -207,6 +285,17 @@ export type ProjectTypes = {
   hinted: boolean;
   /** Lines for the editor's Console not delivered yet (`scripts:begin` carries them). */
   notes: string[];
+  /** Write failures already put in `notes` (each message once). */
+  noted: Set<string>;
+  /**
+   * RB01: the module set of the last write queued (null: none, or the last one failed). A sync
+   * for this set does not queue another.
+   */
+  wanted: string[] | null;
+  /** RB01: the write queued behind the running one (null: none). */
+  waiting: TypesRequest | null;
+  /** RB01: settles when every write queued so far has ended (the one queue of the writes). */
+  tail: Promise<void>;
 };
 
 export type ProjectTypesResult = TypesWriteResult & {
@@ -215,19 +304,43 @@ export type ProjectTypesResult = TypesWriteResult & {
 };
 
 export function createProjectTypes(deps: ProjectTypesDeps): ProjectTypes {
-  return { deps, active: null, hinted: false, notes: [] };
+  return {
+    deps,
+    active: null,
+    hinted: false,
+    notes: [],
+    noted: new Set(),
+    wanted: null,
+    waiting: null,
+    tail: Promise.resolve(),
+  };
 }
 
-/**
- * Writes the project's types for `active` (default: the last set, else the app's always-on
- * modules). The first time `.gitignore` lacks `.render-riff` a Console line is queued (once).
- */
-export async function refreshProjectTypes(
+const sameSet = (a: readonly string[] | null, b: readonly string[]): boolean =>
+  a !== null && a.join('\n') === b.join('\n');
+
+/** One write, run by the queue (`refreshProjectTypes`). */
+async function writeTypesNow(
   p: ProjectTypes,
-  active: readonly string[] = p.active ?? p.deps.defaultActive(),
+  active: readonly string[],
 ): Promise<ProjectTypesResult> {
   const root = p.deps.root();
-  const r = await writeProjectTypes({ root, sourceDir: p.deps.sourceDir(), active });
+  let r: TypesWriteResult;
+  try {
+    r = await (p.deps.write ?? writeProjectTypes)({
+      root,
+      sourceDir: p.deps.sourceDir(),
+      active,
+    });
+  } catch (e) {
+    // the editor's Console says it once (main's log has every failure)
+    const line = `scripts: could not write the type definitions: ${e instanceof Error ? e.message : String(e)}`;
+    if (!p.noted.has(line)) {
+      p.noted.add(line);
+      p.notes.push(line);
+    }
+    throw e;
+  }
   p.active = moduleSet(active);
   if (r.skipped.length > 0)
     p.deps.log(`[scripts] no type definitions for module(s): ${r.skipped.join(', ')}`);
@@ -240,13 +353,52 @@ export async function refreshProjectTypes(
 }
 
 /**
+ * Writes the project's types for `active` (default: the last set, else the app's always-on
+ * modules). The first time `.gitignore` lacks `.render-riff` a Console line is queued (once).
+ * RB01: every write goes through one queue (start-up, `scripts:begin`, `project.writeTypes`): two
+ * never run at once, and the requests that arrive while one runs become one write, with the
+ * latest module set (they all get its result).
+ */
+export function refreshProjectTypes(
+  p: ProjectTypes,
+  active?: readonly string[],
+): Promise<ProjectTypesResult> {
+  const w = p.waiting;
+  if (w !== null) {
+    if (active !== undefined) {
+      w.active = active;
+      p.wanted = moduleSet(active);
+    }
+    return w.done;
+  }
+  const set = active ?? p.wanted ?? p.active ?? p.deps.defaultActive();
+  const req: TypesRequest = { active: set, done: Promise.resolve(null as never) };
+  req.done = p.tail.then(() => {
+    if (p.waiting === req) p.waiting = null; // runs now: later requests queue behind it
+    return writeTypesNow(p, req.active);
+  });
+  p.waiting = req;
+  p.wanted = moduleSet(set);
+  p.tail = req.done.then(
+    () => {},
+    () => {
+      // failed: the same set is tried again by the next sync (unless another write is queued)
+      if (p.waiting === null) p.wanted = p.active;
+    },
+  );
+  return req.done;
+}
+
+/**
  * The output window loaded scripts with `active` modules on: rewrite the types when that set
- * changed since the last write (a module was switched on / off). Never throws (a failed write is
- * logged; the load goes on).
+ * differs from the last one written or queued (a module was switched on / off). Never throws (a
+ * failed write is logged; the load goes on).
  */
 export async function syncProjectTypes(p: ProjectTypes, active: readonly string[]): Promise<void> {
-  const next = moduleSet(active);
-  if (p.active !== null && next.join('\n') === p.active.join('\n')) return;
+  if (sameSet(p.wanted, moduleSet(active))) {
+    await p.tail; // that write may still run: the load sees its files
+    return;
+  }
   try {
     await refreshProjectTypes(p, active);
   } catch (e) {
