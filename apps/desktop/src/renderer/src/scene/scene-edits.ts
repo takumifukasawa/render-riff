@@ -380,7 +380,8 @@ export function removeComponent(s: EditorScene, id: string, componentId: string)
  * rolls back to the value before the drag. Null while another drag is open (R412).
  */
 export type ValueDrag = {
-  update: (value: unknown) => void;
+  /** Writes `value`; false when it was not written (refused, or the drag's transaction is gone). */
+  update: (value: unknown) => boolean;
   end: () => void;
   cancel: () => void;
 };
@@ -407,11 +408,13 @@ export function beginValueDrag(
   };
   return {
     update: (value) => {
-      if (!live()) return;
+      if (!live()) return false;
       try {
         applyEditorScene(s, { op: 'set', id, path, value });
+        return true;
       } catch (e) {
         if (!(e instanceof SceneOpError)) throw e;
+        return false;
       }
     },
     end: () => {

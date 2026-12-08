@@ -342,6 +342,21 @@ describe('rotate writes the nearest triple (V606, decision 0024 B Writers)', () 
     expect(rOf(store)).toEqual([80, 0, 20]);
   });
 
+  it('V6R01: a refused write (past |v| <= 1e6) does not move the near value', () => {
+    const store = store1([0, 999_990, 0]);
+    const worlds = sceneWorlds(store.doc.scene, store.doc.runtime);
+    const t = gizmoTargetOf(store.doc.scene, worlds, 'a', 'world')!;
+    const at = (a: number): Ray => ({ o: [Math.cos(a), 10, -Math.sin(a)], d: [0, -1, 0] });
+    const p0 = { x: 0, y: 0 };
+    const m = beginGizmoRotate(store, t, ring('ry', [0, 1, 0]), noCamera, at(0), p0, worlds)!;
+    m.update(at(170 * DEG), null, p0); // 1000160: refused
+    expect(rOf(store)[1]).toBe(999_990);
+    // 340 in all = -20: the nearest to the last WRITTEN value (999990) is 999970, accepted
+    m.update(at(340 * DEG), null, p0);
+    expect(rOf(store)[1]).toBeCloseTo(999_970, 3);
+    m.cancel();
+  });
+
   it('a free rotate starts from the stored multi-turn value (720 stays near 720)', () => {
     const store = store1([0, 720, 0]);
     const worlds = sceneWorlds(store.doc.scene, store.doc.runtime);

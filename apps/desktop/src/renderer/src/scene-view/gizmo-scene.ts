@@ -155,11 +155,12 @@ export function beginGizmoRotate(
       if (angle === null || !Number.isFinite(angle)) return;
       if (!moved && Math.abs(angle) < 1e-12) return;
       moved = true;
-      last = rotationFromQuat(
+      const next = rotationFromQuat(
         rotateLocal(parentWorld, startLocal, quatAxisAngle(ring.axis, angle)),
         last,
       );
-      vd.update(last);
+      // V6R01: `near` is the value written last, so a refused write does not move it
+      if (vd.update(next)) last = next;
     },
     end: () => (moved ? vd.end() : vd.cancel()),
     cancel: () => vd.cancel(),
@@ -231,8 +232,8 @@ export function beginGizmoFreeRotate(
       if (!q || q.some((v) => !Number.isFinite(v))) return;
       if (!moved && Math.abs(q[3]) > 1 - 1e-15) return;
       moved = true;
-      last = rotationFromQuat(rotateLocal(parentWorld, startLocal, q), last);
-      vd.update(last);
+      const next = rotationFromQuat(rotateLocal(parentWorld, startLocal, q), last);
+      if (vd.update(next)) last = next; // V6R01: only a written value moves `near`
     },
     end: () => (moved ? vd.end() : vd.cancel()),
     cancel: () => vd.cancel(),
