@@ -161,10 +161,11 @@ Status: draft (2026-12-08). Fable reviewed it (2026-12-08); the user's answers t
 ## Later (not in this decision)
 - Typed definitions for core components in scripts (`getComponent(e, Light)`).
 - Per-axis rotation writes in scripts.
+- Scripts turning a script component on / off (user 2026-12-08: wanted; Unity `enabled` with `OnEnable` / `OnDisable`, UE `SetActive` / `SetComponentTickEnabled`): needs `onEnable` / `onDisable` hooks and a rule for state across off / on, designed with the hooks of 0022 B.
 - Scene types generated for scripts (UEFN `Assets.digest.verse`), defaults omitted in files, entity paths in API ops, prefabs / file split (SD01; stage5-roadmap open questions).
 
 ## Open (for the user)
 1. ~~Rotation order~~ decided 2026-12-08: YXZ (roll, then pitch, then yaw; the user's expected order). Today's XYZ applies roll, yaw, pitch.
 2. ~~Signs~~ decided 2026-12-08: right-handed, as today (+y turns left); applied Z, then X, then Y.
-3. `enabled`: today a component's `data.enabled` cannot be written by scripts, while an actor's `data.enabled` (Grid, SDF, Particles, Virtual Camera, Post Process) can. Mesh / Light / Camera have no `enabled`.
+3. ~~`enabled`~~ decided 2026-12-08: every component has `data.enabled` (absent = on), like Unity's component checkbox; Mesh off = not drawn, Light off = no light; the Camera shows no Enabled row (off would render nothing). Scripts may write `enabled` of any non-script component (override patch, Play only, 0023). A script component's own `enabled` stays not writable by scripts in v6 (see Later).
 4. Adding or removing the primary from the inspector (Empty <-> Light), or only through the Add menu and the API.
