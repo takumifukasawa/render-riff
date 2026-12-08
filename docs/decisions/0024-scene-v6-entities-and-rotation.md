@@ -164,7 +164,7 @@ Status: draft (2026-12-08). Fable reviewed it (2026-12-08); the user's answers t
 - Scene types generated for scripts (UEFN `Assets.digest.verse`), defaults omitted in files, entity paths in API ops, prefabs / file split (SD01; stage5-roadmap open questions).
 
 ## Open (for the user)
-1. Rotation order YXZ (proposed) or keep XYZ.
+1. ~~Rotation order~~ decided 2026-12-08: YXZ (roll, then pitch, then yaw; the user's expected order). Today's XYZ applies roll, yaw, pitch.
 2. Signs: keep this scene's right-handed signs (proposed; the numbers differ from Unity / UE).
 3. `enabled`: today a component's `data.enabled` cannot be written by scripts, while an actor's `data.enabled` (Grid, SDF, Particles, Virtual Camera, Post Process) can. Mesh / Light / Camera have no `enabled`.
 4. Adding or removing the primary from the inspector (Empty <-> Light), or only through the Add menu and the API.
