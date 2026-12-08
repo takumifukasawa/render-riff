@@ -4,6 +4,10 @@
 // each (scripts/frame-trace.mjs verdicts). Not part of the e2e check (`*.spike.ts`):
 //   npm run build:e2e -w @render-riff/desktop
 //   cd apps/desktop && RENDER_RIFF_BACKGROUND=1 npx playwright test -c playwright.spike.config.ts e2e/idle-frames.spike.ts
+// IDLE_FRONT=1 (a person at the Mac only: it takes the focus): the output window goes full screen on
+// display IDLE_DISPLAY (index in screen.getAllDisplays(), default the last one = an external
+// display when attached) and the app comes to the front before sampling: production-like
+// conditions. Refused when CLAUDECODE is set (agents must never take the focus).
 // CS06_CDP_TRACE=1 adds a Chromium trace per round (e2e/.results; read with scripts/trace-window.mjs).
 // Take the machine-wide e2e lock around it (scripts/e2e-lock.sh) when other worktrees may run e2e.
 import { test } from './fixtures';
@@ -24,6 +28,29 @@ test.use({ app: 'idle-frames' });
 test('idle output: host tick intervals over 2 vsync', async ({ hook }) => {
   test.setTimeout((SECONDS * ROUNDS + 60) * 1000);
   const { page } = hook;
+  if (process.env['IDLE_FRONT'] === '1') {
+    if (process.env['CLAUDECODE'])
+      throw new Error('IDLE_FRONT takes the focus: a person runs it, not an agent');
+    const shown = await hook.app.evaluate(
+      async ({ app, BrowserWindow, screen }, idx) => {
+        const win = BrowserWindow.getAllWindows().find((w) =>
+          /[?&]role=output\b/.test(w.webContents.getURL()),
+        );
+        if (!win) return 'no output window';
+        const ds = screen.getAllDisplays();
+        const d = ds[idx < 0 ? ds.length - 1 : Math.min(idx, ds.length - 1)]!;
+        if (process.platform === 'darwin') app.setActivationPolicy('regular');
+        win.setBounds(d.bounds);
+        win.show();
+        win.setFullScreen(true);
+        app.focus({ steal: true });
+        await new Promise((r) => setTimeout(r, 1500)); // the full-screen animation
+        return `display ${d.id} ${d.bounds.width}x${d.bounds.height} @${d.displayFrequency} Hz, full screen ${win.isFullScreen()}`;
+      },
+      Number(process.env['IDLE_DISPLAY'] ?? -1),
+    );
+    console.log(`[cs06] idle front: ${shown}`);
+  }
   await hook.waitFrames(60);
   let total = 0;
   let totalOver = 0;
