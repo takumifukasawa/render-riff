@@ -20,10 +20,6 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 - `enabled` on every component (`data.enabled`, absent = on): a Mesh switched off is not drawn, a Light switched off gives no light; the inspector shows an Enabled row (not on the Camera). Scripts may write `enabled` of a non-script component (Play only), not a script component's own.
 - Inspector: Add Component offers the primary types while the entity is an Empty (Empty -> Light); the primary can be removed (Light -> Empty). Both are refused on an entity with a Missing component.
 
-### Fixed
-
-- Restart (and `particles.reset`) no longer re-uploads the free particles' 32 MB spawn from the main thread of the output window: the spawn is kept in a GPU buffer and copied on the GPU, so a Restart does not drop output frames on a loaded machine (it took 3-7 ms of main thread, up to 27 ms).
-
 ### Project side
 
 - None: scene files of version 1..6 migrate on open (the actor becomes the first component; v6 -> v7: each quaternion becomes the principal YXZ triple, x in [-90, 90], y / z in (-180, 180], rounded to 1e-6; at pitch +-90, z = 0 with the roll folded into y). Scripts or API clients that write `transform.r` as a quaternion must convert it (`fromQuat`). Scripts or API clients that used `actor` paths or `e.actor` must move to `components.<id>.data...` / `ctx.getComponent`.

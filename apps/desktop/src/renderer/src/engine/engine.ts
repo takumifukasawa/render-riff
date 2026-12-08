@@ -393,8 +393,8 @@ export function getStatsEngine(self: Engine): EngineStats {
 }
 
 /**
- * R416 `particles.reset`: every free particle back to its spawn (the queue write lands before the
- * next frame's compute). False when there is no GPU state (initializing / recovering).
+ * R416 `particles.reset`: every free particle back to its spawn (a GPU buffer copy from the kept spawn,
+ * submitted before the next frame's compute; CS06). False when there is no GPU state (initializing / recovering).
  */
 export function resetParticlesEngine(self: Engine): boolean {
   const gpu = self.gpu;

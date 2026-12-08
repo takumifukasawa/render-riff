@@ -1,6 +1,6 @@
 # 0025: e2e related selection for per-task checks (`harness check --since`)
 
-Status: accepted (2026-12-09; the user agreed the same day that per-task checks may run a subset of the e2e, and that `--full` before the final review and before push stays the full run).
+Status: adopted (2026-12-09; the user agreed the same day that per-task checks may run a subset of the e2e, and that `--full` before the final review and before push stays the full run).
 
 ## Context
 - A task's `harness check --since` took about 760 s, nearly all of it e2e: 92 spec files, about 277 tests, `workers: 1` (plan `docs/plans/active/check-speed.md`). In scene v6 about 40 % of the wall time went into waiting on checks.
