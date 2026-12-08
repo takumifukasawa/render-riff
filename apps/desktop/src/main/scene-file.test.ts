@@ -150,6 +150,26 @@ describe('scene file (SC01)', () => {
         scene: { version: 7, entities: [{ ...cube.entities[0], parent: 'cube-1' }] },
       }),
     ],
+    [
+      // V6R01: main knows the built-in extensions' types (iPhone Source is a primary type)
+      'invalid (two primaries: Mesh + iPhone Source)',
+      JSON.stringify({
+        kind: 'render-riff.scene',
+        version: 2,
+        scene: {
+          version: 7,
+          entities: [
+            {
+              ...cube.entities[0],
+              components: [
+                ...cube.entities[0]!.components,
+                { id: 'c-iphoneSource', type: 'iphoneSource', data: { enabled: true } },
+              ],
+            },
+          ],
+        },
+      }),
+    ],
   ])('a %s file is kept as .bad and the editor starts from last-good', async (_what, text) => {
     const path = scenePath(tmp(), 'main');
     mkdirSync(join(path, '..'), { recursive: true });

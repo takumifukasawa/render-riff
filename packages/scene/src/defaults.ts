@@ -44,7 +44,7 @@ import {
 } from './types';
 
 /**
- * The iPhone extension's capture-source actor type (apps/desktop `extensions/iphone`). Named here
+ * The iPhone extension's capture-source actor type (apps/desktop `shared/extensions/iphone.ts`). Named here
  * as data only, for the default scene and the v1 migration (`captureSource` -> this type); the
  * core never imports the extension, and without it the entity is a Missing one.
  */

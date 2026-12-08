@@ -1,5 +1,6 @@
 import { app, ipcMain } from 'electron';
 import { isSceneName, validateScene, type Scene } from '@render-riff/scene';
+import './scene-registry'; // V6R01: the built-in extensions' scene types
 import { CHANNELS } from '../shared/channels';
 import type { SceneLoadResult } from '../shared/preload-api';
 import { guardedHandle } from './ipc-guard';

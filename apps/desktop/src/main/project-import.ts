@@ -20,6 +20,7 @@ import {
   parseSceneFile,
   serializeSceneFile,
 } from '@render-riff/scene';
+import './scene-registry'; // V6R01: the built-in extensions' scene types
 import { PROJECT_FILE } from '../shared/project';
 import {
   SAMPLE_PROJECT_ENTRIES,

@@ -28,6 +28,7 @@ import {
   type Scene,
   type SceneMigrationInput,
 } from '@render-riff/scene';
+import './scene-registry'; // V6R01: the built-in extensions' scene types
 import type { SceneLoadResult } from '../shared/preload-api';
 import { projectPath } from './project-root';
 

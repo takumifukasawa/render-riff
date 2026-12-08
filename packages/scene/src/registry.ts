@@ -2,7 +2,7 @@
  * A401 (decision 0015) / V604 (decision 0024 A, scene version 6): what component types and
  * Add-menu presets this build knows. Plain data + functions. The core registers its types into the
  * app-wide `sceneRegistry` (`core.ts`); an extension registers more through the same functions
- * (apps/desktop `extensions/`); nothing else knows an extension. Validation, the op applier, the
+ * (apps/desktop `shared/extensions/`); nothing else knows an extension. Validation, the op applier, the
  * editor (icons, Add menu, inspector header) and the renderers all read the registry, so a type
  * that is not registered is Missing everywhere (kept, not rendered, not editable).
  *
@@ -126,7 +126,7 @@ export function createSceneRegistry(): SceneRegistry {
 /**
  * The app-wide registry: the core types (`core.ts` registers them when it loads; the package
  * index loads it), plus what the app's extensions register at start (apps/desktop
- * `extensions/`). Every function that takes a registry defaults to it. It lives here, not in
+ * `shared/extensions/`, in the renderer and in main). Every function that takes a registry defaults to it. It lives here, not in
  * `core.ts`, so `role.ts` can default to it without importing the core types (an import cycle).
  */
 export const sceneRegistry: SceneRegistry = createSceneRegistry();

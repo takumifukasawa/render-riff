@@ -20,6 +20,7 @@ import {
   type JsonObject,
   type Scene,
 } from '@render-riff/scene';
+import './scene-registry'; // V6R01: the built-in extensions' scene types
 import type { ProjectFileRef, ProjectRefsResult } from '../shared/project-files';
 import { assertRealInside } from './project-root';
 import { listSceneNames, scenePath } from './scene-file';

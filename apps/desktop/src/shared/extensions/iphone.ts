@@ -2,7 +2,7 @@
  * The iPhone extension's scene types (decision 0015 "Extensions"): plain data registered into the
  * scene registry, imported by both windows (editor: hierarchy / inspector / Add menu; output:
  * validation and which systems run). It imports the core (`@render-riff/scene`); the core reaches
- * it only through the registration list (`extensions/index.ts`).
+ * it only through the registration list (`shared/extensions/index.ts`).
  *
  * - iPhone Source (`iphoneSource`, v1 `captureSource`): the phone's RGB + depth background, its
  *   frustum gizmo and depth test points, drawn while enabled (`systems: ['capture']`; the

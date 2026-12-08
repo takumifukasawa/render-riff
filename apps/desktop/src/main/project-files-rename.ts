@@ -27,6 +27,7 @@ import {
   sceneFileName,
   serializeSceneFile,
 } from '@render-riff/scene';
+import './scene-registry'; // V6R01: the built-in extensions' scene types
 import {
   noRenameRefs,
   renameRefChanges,
