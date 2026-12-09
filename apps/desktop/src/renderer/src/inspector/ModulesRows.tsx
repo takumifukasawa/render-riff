@@ -17,15 +17,23 @@ export function moduleLine(m: ModuleInfo): string {
 }
 
 export function ModulesList() {
-  const modules = useEngineEvent('scripts.state')?.modules ?? [];
-  if (modules.length === 0)
+  const state = useEngineEvent('scripts.state');
+  const modules = state?.modules ?? [];
+  if (modules.length === 0) {
+    // RC02 CC4: a load that failed before any list existed is an error, not "not loaded yet"
+    const failed = (state?.diagnostics.length ?? 0) > 0;
     return (
-      <span className="rr-readout rr-readout-muted" data-testid="modules-empty">
-        not loaded yet
+      <span
+        className="rr-readout rr-readout-muted"
+        data-testid="modules-empty"
+        data-state={failed ? 'error' : 'empty'}
+      >
+        {failed ? 'could not load the project scripts (see Diagnostics)' : 'not loaded yet'}
       </span>
     );
+  }
   return (
-    <Tooltip text='Read-only. Switch a plugin off in project.json: "settings": { "modules": { "render-riff/midi": { "enabled": false } } } (applies at the next Play / Restart)'>
+    <Tooltip text='Read-only. Switch a plugin off in project.json: "settings": { "modules": { "render-riff/midi": { "enabled": false } } } (applies at the next Play / Restart; the list shows project.json as of the last load)'>
       <ul className="rr-readout" data-testid="modules-list">
         {modules.map((m) => (
           <li

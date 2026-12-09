@@ -7,7 +7,12 @@
  */
 import { useState } from 'react';
 import { getEngineClient, useEngineEvent } from '../host/engine-client';
-import { DEFAULT_MIDI_KEYMAP, parseMidiKeymapText, serializeMidiKeymap } from '../midi/keymap';
+import {
+  DEFAULT_MIDI_KEYMAP,
+  parseMidiKeymapText,
+  serializeMidiKeymap,
+  summarizeMidiKeymap,
+} from '../midi/keymap';
 import { getKeymapPrefsStore, setKeymapPrefs, useKeymapPrefs } from '../midi/keymap-prefs';
 import { DEFAULT_MIDI_TARGETS, MIDI_BINDABLE_TARGETS } from '../midi/targets';
 import { Button, ScrollArea, TextField, Tooltip } from '../kit';
@@ -101,7 +106,7 @@ export function MidiKeymapToggle() {
     <Toggle
       on={prefs.enabled}
       testId="midi-keymap-toggle"
-      title="Keyboard as a MIDI device while the Game view has focus (number keys = slot 1 steps, J K L ; = notes; the keymap below)"
+      title={`Keyboard as a MIDI device while the editor's Game view has focus (not the output window). Keys: ${summarizeMidiKeymap(prefs.keymap ?? DEFAULT_MIDI_KEYMAP)}`}
       onClick={() => setKeymapPrefs(getKeymapPrefsStore(), { enabled: !prefs.enabled })}
     >
       {prefs.enabled ? 'on' : 'off'}

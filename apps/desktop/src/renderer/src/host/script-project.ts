@@ -118,12 +118,16 @@ const moduleDiagnostic = (message: string): ScriptsStateEvent['diagnostics'][num
 async function applyProjectModules(p: ScriptProject): Promise<string[]> {
   if (!p.deps.moduleConfig) return [];
   let raw: unknown;
+  let unreadable: string | null = null;
   try {
     raw = await p.deps.moduleConfig();
-  } catch {
-    raw = undefined; // unreadable: every plugin on (main logs the reason)
+  } catch (e) {
+    // unreadable project.json: every plugin on (main logged the reason); the diagnostic says why
+    raw = undefined;
+    unreadable = e instanceof Error ? e.message : String(e);
   }
-  return applyModuleConfig(p.deps.registry, parseModuleConfig(raw));
+  const notes = applyModuleConfig(p.deps.registry, parseModuleConfig(raw));
+  return unreadable === null ? notes : [unreadable, ...notes];
 }
 
 async function runLoad(p: ScriptProject): Promise<void> {
@@ -162,6 +166,8 @@ async function runLoad(p: ScriptProject): Promise<void> {
     emitState(p, {
       loading: p.waiting !== null,
       diagnostics: [{ file: 'scripts', line: null, col: null, message }],
+      // RC02 CC4: the Modules section lists the registry (error state), not "not loaded yet"
+      modules: moduleListOf(p.deps.registry),
     });
   }
 }

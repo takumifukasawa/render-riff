@@ -79,7 +79,8 @@ export function parseMidiKeymap(raw: unknown): KeymapParse {
     return { ok: false, error: `version must be ${MIDI_KEYMAP_VERSION}` };
   if (!r.keys || typeof r.keys !== 'object' || Array.isArray(r.keys))
     return { ok: false, error: 'keys must be an object (key -> entry)' };
-  const keys: Record<string, MidiKeymapEntry> = {};
+  // null prototype: a "__proto__" key stays an own key, and a lookup never reaches Object.prototype
+  const keys: Record<string, MidiKeymapEntry> = Object.create(null);
   for (const [k, v] of Object.entries(r.keys as Record<string, unknown>)) {
     if (k.length === 0) return { ok: false, error: 'a key name is empty' };
     const e = parseEntry(k, v);
@@ -110,6 +111,20 @@ export const DEFAULT_MIDI_KEYMAP: MidiKeymap = loadDefault();
 
 /** The keymap as JSON text (what the MIDI section's keymap field shows). */
 export const serializeMidiKeymap = (k: MidiKeymap): string => JSON.stringify(k);
+
+/**
+ * One line of what the keys do ("0 cc1:16=127, j note1:60"), for the toggle's tooltip: derived from
+ * the current keymap, so an edited keymap does not leave a stale hint.
+ */
+export function summarizeMidiKeymap(k: MidiKeymap): string {
+  return Object.entries(k.keys)
+    .map(([key, e]) =>
+      e.type === 'cc'
+        ? `${key} cc${e.channel}:${e.number}=${e.value}`
+        : `${key} note${e.channel}:${e.number}`,
+    )
+    .join(', ');
+}
 
 // --- the virtual device ---------------------------------------------------------------------
 
@@ -179,6 +194,8 @@ export type KeyEventLike = {
   ctrlKey: boolean;
   altKey: boolean;
   target: unknown;
+  /** An IME composition is in progress (a JP layout's letters belong to the IME). */
+  isComposing?: boolean;
 };
 
 function isTextTarget(t: unknown): boolean {
@@ -191,6 +208,14 @@ function isTextTarget(t: unknown): boolean {
 
 /** The keymap key of an event, or null when it must not reach the device. */
 export function keymapKeyOf(e: KeyEventLike, enabled: boolean): string | null {
-  if (!enabled || e.metaKey || e.ctrlKey || e.altKey || isTextTarget(e.target)) return null;
+  if (
+    !enabled ||
+    e.metaKey ||
+    e.ctrlKey ||
+    e.altKey ||
+    e.isComposing === true ||
+    isTextTarget(e.target)
+  )
+    return null;
   return typeof e.key === 'string' && e.key.length > 0 ? e.key.toLowerCase() : null;
 }

@@ -43,9 +43,11 @@
 import {
   roleLabel,
   cameraKindOf,
+  cameraLive,
   cameraWarnings,
   drivenBy,
   liveLockNote,
+  liveShotOf,
   isMissingRole,
   missingLabel,
   PROJECT_COMPONENT_OWNER,
@@ -235,13 +237,19 @@ export function entitySectionSpecs<R>(
   const scriptA =
     primaryId === undefined ? [] : componentFieldKeys(o.scriptFields ?? [], primaryId);
   const scriptRow = row(SCRIPT_DRIVEN_ROW, 'Driven by script', ['script', 'override', 'play']);
-  const driven = missing ? undefined : drivenBy(registry, entity);
+  // RC02 CC1: a disabled module's actor drives nothing: no "Driven by" note, no read-only transform
+  const inactiveActor = role.kind === 'primary' ? o.inactiveTypes?.get(role.type) : undefined;
+  const driven = missing || inactiveActor !== undefined ? undefined : drivenBy(registry, entity);
   // SC04: a capture-driven transform shows "Driven by capture" only: the iPhone module's component
   // writes it through the script patch too, which is not a second driver to show
   const scriptT =
     driven !== undefined ? [] : (o.scriptFields ?? []).filter((f) => f.startsWith('transform.'));
   const warnings = scene ? cameraWarnings(scene, registry, entity.id) : [];
-  const lock = scene && !missing ? liveLockNote(scene, registry, entity.id) : null;
+  // RC02 CC1: Live on a shot of a disabled module falls back to the Main Camera's own view: say so
+  const deadShot =
+    scene && !missing ? deadLiveShot(scene, registry, entity, o.inactiveTypes) : null;
+  if (deadShot) warnings.push(deadShot);
+  const lock = scene && !missing && !deadShot ? liveLockNote(scene, registry, entity.id) : null;
   const out: (SectionSpec & { entity: EntitySectionBinding })[] = [
     {
       id: ENTITY_SECTION,
@@ -409,6 +417,22 @@ export function entitySectionSpecs<R>(
   return o.inactiveTypes && o.inactiveTypes.size > 0
     ? markInactive(out, entity, o.inactiveTypes)
     : out;
+}
+
+/** RC02 CC1: the warning when the Main Camera's Live names a shot whose module is disabled. */
+function deadLiveShot(
+  scene: Scene,
+  registry: SceneRegistry,
+  entity: Entity,
+  inactive: ReadonlyMap<string, string> | undefined,
+): string | null {
+  if (!inactive || inactive.size === 0) return null;
+  const shot = liveShotOf(scene, registry, entity.id);
+  if (!shot) return null;
+  const role = roleOf(shot, registry);
+  const module = role.kind === 'primary' ? inactive.get(role.type) : undefined;
+  if (module === undefined || cameraLive(entity) === null) return null;
+  return `Live: ${shot.name} is inactive (${module} is disabled): the Main Camera's own view renders.`;
 }
 
 /** SC04: the sections of components whose module is disabled: a first row says so. */

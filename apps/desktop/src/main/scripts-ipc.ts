@@ -228,12 +228,23 @@ export function installScripts(
     ipcMain,
     CHANNELS.scriptsModuleConfig,
     async (): Promise<unknown> => {
+      let r: Awaited<ReturnType<typeof readProject>>;
       try {
-        const r = await readProject(root());
-        return r.ok ? r.project.settings['modules'] : undefined;
-      } catch {
-        return undefined;
+        r = await readProject(root());
+      } catch (e) {
+        // no project.json is a normal project (every plugin on); any other failure is reported
+        if ((e as NodeJS.ErrnoException)?.code === 'ENOENT') return undefined;
+        const reason = e instanceof Error ? e.message : String(e);
+        log(`[scripts] project.json could not be read: ${reason}`);
+        throw new Error(`project.json could not be read (${reason}): every plugin stays on`, {
+          cause: e,
+        });
       }
+      if (!r.ok) {
+        log(`[scripts] project.json is unusable: ${r.problem}`);
+        throw new Error(`project.json is unusable (${r.problem}): every plugin stays on`);
+      }
+      return r.project.settings['modules'];
     },
     ['output'],
   );
