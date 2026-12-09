@@ -1,7 +1,7 @@
 # F1 Scripts
 
 - Started: 2026-12-06
-- State: slice A done 2026-12-07 (pushed); slice B tasks done 2026-12-08 (SB00-SB07, SB03b, SB05b); slice B final review done 2026-12-08; scene v6 / v7 done 2026-12-08 (decision 0024, plans/completed/scene-v6.md); next: slice C
+- State: slice A done 2026-12-07 (pushed); slice B tasks done 2026-12-08 (SB00-SB07, SB03b, SB05b); slice B final review done 2026-12-08; scene v6 / v7 done 2026-12-08 (decision 0024, plans/completed/scene-v6.md); check-speed done 2026-12-09; slice C in progress
 - Related: decisions/0022 (the design), plans/active/stage5-roadmap.md (F1, F2, F5, X1, X2), decisions 0011 #12 (time), 0014 (layers, ops), 0015 (components, extensions, P404 Play / Stop), 0021 (AI API)
 
 ## Goal
@@ -226,3 +226,4 @@ Scope summary additions (rounds 8-10):
 
 - 2026-12-06 Q58 ok: shared understanding reached; decision 0022 written, plan rewritten as tasks.
 - 2026-12-06 slice A breakdown (SA01-SA08) and models agreed (user ok). SA01 detail agreed: in an op path, a string segment into an array addresses the item whose `id` equals it (numeric index still works), so paths survive reordering and an AI can write ids it reads from `scene.get`.
+- 2026-12-09: slice C started. SC01 (iPhone module) and SC02 (MIDI module) run in parallel worktrees (e2e queue on the machine-wide lock, CS01); then SC04b, SC03, SC04, SC05.
