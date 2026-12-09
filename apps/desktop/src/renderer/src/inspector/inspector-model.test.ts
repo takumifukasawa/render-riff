@@ -26,6 +26,7 @@ describe('inspector sections', () => {
       'output',
       'render',
       'midi',
+      'modules',
       'look',
       'lighting',
       'shadow',

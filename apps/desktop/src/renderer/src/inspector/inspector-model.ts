@@ -85,6 +85,8 @@ export type SectionSpec = {
     script?: readonly string[];
     /** SB03: a schema-defined (project script) component: one row per prop. */
     schema?: boolean;
+    /** SC04: the disabled module defining this component (entity-sections.ts). */
+    inactive?: string;
   };
 };
 
@@ -240,6 +242,12 @@ export function globalSections(): SectionSpec[] {
         custom('midi-keymap', 'Keyboard device', ['keymap', 'debug', 'virtual']),
         custom('midi-keymap-json', 'Keymap', ['json', 'keys']),
       ],
+    },
+    {
+      // SC04: read-only (the toggle UI is F5; project.json settings.modules decides until then)
+      id: 'modules',
+      title: 'Modules',
+      rows: [custom('modules-list', 'Modules', ['plugin', 'enabled', 'disabled', 'dependency'])],
     },
     {
       id: 'look',

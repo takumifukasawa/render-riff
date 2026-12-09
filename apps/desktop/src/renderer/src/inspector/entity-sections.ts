@@ -116,6 +116,11 @@ export type EntitySectionBinding = {
   actor?: string;
   /** The type has no registered section: rows = one read-only summary. */
   unknown?: boolean;
+  /**
+   * SC04: the module that defines this component is disabled (project.json `settings.modules`):
+   * the data is kept, read-only, nothing runs it (row `INACTIVE_ROW`; Remove still works).
+   */
+  inactive?: string;
   /** A registered actor type without a section whose data has `enabled`: an Enabled toggle. */
   autoEnabled?: boolean;
   /** C401: what drives the transform at run time (`capture`): Transform rows are read-only. */
@@ -150,6 +155,8 @@ export const DRIVEN_ROW = 'transform-driven';
 export const SCRIPT_DRIVEN_ROW = 'script-driven';
 /** SB03: a project component's section while a script was saved during Play (Restart to apply). */
 export const SCRIPT_CHANGED_ROW = 'script-changed';
+/** SC04: the first row of a component section whose plugin module is disabled. */
+export const INACTIVE_ROW = 'component-inactive';
 /** SB06: a project component's "Open in editor" row (its script file in the OS's default app). */
 export const SCRIPT_OPEN_ROW = 'script-open';
 /** SB03: the row key of prop `key` of a schema-defined component `type`. */
@@ -215,7 +222,12 @@ export function entitySectionSpecs<R>(
   reg: ComponentSectionRegistry<R>,
   registry: SceneRegistry,
   scene?: Scene,
-  o: { scriptFields?: readonly string[]; scriptsChanged?: boolean } = {},
+  o: {
+    scriptFields?: readonly string[];
+    scriptsChanged?: boolean;
+    /** SC04: component type id -> the disabled module that defines it. */
+    inactiveTypes?: ReadonlyMap<string, string>;
+  } = {},
 ): (SectionSpec & { entity: EntitySectionBinding })[] {
   const missing = isMissingRole(registry, entity);
   const role = roleOf(entity, registry);
@@ -394,5 +406,27 @@ export function entitySectionSpecs<R>(
           },
     );
   }
-  return out;
+  return o.inactiveTypes && o.inactiveTypes.size > 0
+    ? markInactive(out, entity, o.inactiveTypes)
+    : out;
+}
+
+/** SC04: the sections of components whose module is disabled: a first row says so. */
+function markInactive(
+  sections: (SectionSpec & { entity: EntitySectionBinding })[],
+  entity: Entity,
+  inactive: ReadonlyMap<string, string>,
+): (SectionSpec & { entity: EntitySectionBinding })[] {
+  return sections.map((s) => {
+    const cid = s.entity.componentId;
+    const type = cid === undefined ? undefined : entity.components.find((c) => c.id === cid)?.type;
+    const module = type === undefined ? undefined : inactive.get(type);
+    if (module === undefined) return s;
+    return {
+      ...s,
+      title: `${s.title} (inactive)`,
+      rows: [row(INACTIVE_ROW, 'Inactive', ['disabled', 'module', 'plugin']), ...s.rows],
+      entity: { ...s.entity, inactive: module },
+    };
+  });
 }

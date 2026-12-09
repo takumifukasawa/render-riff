@@ -16,6 +16,7 @@ import {
 import { appSceneRegistry } from '../scene/app-registry';
 import { cubeEntity } from '../scene/scene-tree';
 import {
+  INACTIVE_ROW,
   addableComponentTypes,
   componentSummary,
   createComponentSections,
@@ -132,6 +133,22 @@ describe('entitySectionSpecs', () => {
     expect(second.rows[0]!.key).toBe(SCRIPT_DRIVEN_ROW);
     expect(second.entity.script).toEqual(['speed', 'axis']);
     expect(specs.find((s) => s.id === 'entity-transform')!.entity.script).toEqual(['transform.t']);
+  });
+
+  it('SC04: the iPhone Camera of a disabled iphone module shows its section inactive (data kept)', () => {
+    const r = getComponentSections();
+    const s = legacyDefaultScene();
+    const phone = s.entities.find((e) => e.id === 'iphone-camera')!;
+    const specs = entitySectionSpecs(phone, r, appSceneRegistry, s, {
+      inactiveTypes: new Map([['iphoneCamera', 'render-riff/iphone']]),
+    });
+    const sec = specs.find((x) => x.id === 'entity-a-iphoneCamera')!;
+    expect(sec.title).toBe('iPhone Camera (inactive)');
+    expect(sec.rows[0]!.key).toBe(INACTIVE_ROW);
+    expect(sec.entity.inactive).toBe('render-riff/iphone');
+    // the other sections are as before
+    expect(specs.find((x) => x.id === 'entity-transform')!.entity.inactive).toBeUndefined();
+    expect(phone.components.some((c) => c.type === 'iphoneCamera')).toBe(true);
   });
 
   it('C401: cameras: sections, driven transform (iPhone Camera), Orbit / Follow, warnings', () => {
