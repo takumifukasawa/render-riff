@@ -175,7 +175,8 @@ test('the search filters the inspector sections and rows by label', async ({ hoo
 
     // a section title keeps the whole section; keywords find non-param rows
     await search.fill('midi');
-    await expect(section(editor, 'midi').locator('[data-row]')).toHaveCount(MIDI_SLOTS + 3);
+    // SC03: + Keyboard device and Keymap rows (device, slots, reset, bindable, keymap x2)
+    await expect(section(editor, 'midi').locator('[data-row]')).toHaveCount(MIDI_SLOTS + 5);
     await search.fill('projector');
     await expect(sections).toHaveCount(1); // the Output display row (keyword)
     await expect(ins.getByTestId('placement-select')).toBeVisible();

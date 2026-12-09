@@ -132,7 +132,6 @@ export function MidiKeymapEditor() {
       <TextField
         aria-label="MIDI keymap JSON"
         data-testid="midi-keymap-text"
-        size="sm"
         invalid={error !== null}
         value={text}
         onChange={(e) => setText(e.target.value)}
