@@ -12,6 +12,14 @@
  * functions; the runner (SA03) reads `activeComponentDefinitions` / `moduleSystems`.
  */
 import { Follow, Orbit } from './core-components';
+import {
+  latchMidiFeed,
+  MIDI_MODULE,
+  midiFeed,
+  midiScriptApi,
+  type MidiFeed,
+  type MidiScriptApi,
+} from './midi';
 import { fromQuat, toQuat } from './rotation';
 import type { AnyComponentDefinition, ScriptContext } from './script';
 
@@ -300,9 +308,24 @@ export const coreModule = defineModule({
 });
 export const vfxModule = defineModule({ name: VFX_MODULE, dependencies: [CORE_MODULE] });
 
-/** The always-on modules that ship with the app. */
+/**
+ * SC02: the `render-riff/midi` plugin over `feed`: its exports (`cc`, `ccRaw`, `notes`) and the
+ * system that latches the feed at the start of each frame (`update` / `before`; midi.ts).
+ */
+export function createMidiModule(feed: MidiFeed): ModuleDefinition<MidiScriptApi> {
+  return defineModule({
+    name: MIDI_MODULE,
+    dependencies: [CORE_MODULE],
+    systems: [{ stage: 'update', order: 'before', run: () => latchMidiFeed(feed) }],
+    exports: midiScriptApi(feed),
+  });
+}
+export const midiModule = createMidiModule(midiFeed);
+
+/** The modules that ship with the app: the always-on ones, then the plugins (can be disabled). */
 export function registerBuiltinModules(r: ModuleRegistry): void {
   registerModules(r, [coreModule, vfxModule], { builtin: true, alwaysOn: true });
+  registerModules(r, [midiModule], { builtin: true });
 }
 
 export function createBuiltinModuleRegistry(): ModuleRegistry {

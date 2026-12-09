@@ -8,6 +8,7 @@ export * from './script';
 export * from './pose';
 export * from './core-components';
 export * from './modules';
+export * from './midi';
 export * from './runner';
 export * from './override';
 export * from './keep';

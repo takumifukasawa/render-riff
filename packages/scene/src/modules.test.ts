@@ -215,10 +215,12 @@ describe('built-in modules', () => {
     for (const r of [moduleRegistry, createBuiltinModuleRegistry()]) {
       expect(CORE_MODULE).toBe('render-riff');
       expect(VFX_MODULE).toBe('render-riff/vfx');
-      expect(activeModules(r).map((m: ModuleDefinition) => m.name)).toEqual([
-        'render-riff',
-        'render-riff/vfx',
-      ]);
+      // the plugins that ship with the app (SC02 midi, ...) follow, and can be disabled
+      expect(
+        activeModules(r)
+          .map((m: ModuleDefinition) => m.name)
+          .filter((n) => r.modules.get(n)!.alwaysOn),
+      ).toEqual(['render-riff', 'render-riff/vfx']);
       expect(r.modules.get(CORE_MODULE)!.alwaysOn).toBe(true);
       expect(r.modules.get(VFX_MODULE)!.alwaysOn).toBe(true);
       expect(r.modules.get(VFX_MODULE)!.module.dependencies).toEqual([CORE_MODULE]);
