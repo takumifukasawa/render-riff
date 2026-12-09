@@ -59,7 +59,7 @@ Slice C: plugins
 |---|---|---|---|
 | SC01 | iPhone plugin module: `iphoneCamera` driving as a behaviour of the iphone module, `render-riff/iphone` exports (pose, ...), disabled handling | done (merge 7974a4a) | |
 | SC02 | MIDI plugin module: `render-riff/midi` (CC values, note events); panel / mapping UI unchanged | done (2761515) | |
-| SC03 | MIDI debug keymap: virtual device in the editor and dev builds (Game view focus), keymap JSON in the MIDI plugin settings, on / off in the MIDI panel (off by default) | todo | |
+| SC03 | MIDI debug keymap: virtual device in the editor and dev builds (Game view focus), keymap JSON in the MIDI plugin settings, on / off in the MIDI panel (off by default) | done (merge 94d8d9a) | |
 | SC04 | Module list with dependencies (read-only) and the enabled state in `project.json` (hand-edited until F5's toggle UI) | todo | |
 | SC04b | VFX script API: `render-riff/vfx` exports actions such as `burst(vfx, n)` (0022 C) and its `.d.ts`, for use case 2 | todo | slice B review 2026-12-08: no task covered the VFX burst |
 | SC05 | Demo scene in `sketches/` + e2e for the three use cases | todo | |
@@ -231,3 +231,4 @@ Scope summary additions (rounds 8-10):
 - 2026-12-06 Q58 ok: shared understanding reached; decision 0022 written, plan rewritten as tasks.
 - 2026-12-06 slice A breakdown (SA01-SA08) and models agreed (user ok). SA01 detail agreed: in an op path, a string segment into an array addresses the item whose `id` equals it (numeric index still works), so paths survive reordering and an AI can write ids it reads from `scene.get`.
 - 2026-12-09: SC04b (worktree sc04b-vfx-api) and SC03 (worktree sc03-midi-keymap) started in parallel from 3a45be5.
+- 2026-12-09: SC03 done and merged (7fb9bd7, merge 94d8d9a): Inspector MIDI section "Keyboard device" (off by default, remembered per machine, available in every build but inert until turned on); Game view keys -> `midi.virtual` command -> output `receiveMidiMessage` (same path as a real device); keymap JSON with a shipped default (`midi/keymap.default.json`), editable in the section, stored in the editor's localStorage (`rr.midiKeymap`), not project.json (SC04 owns project.json plugin state). Text fields and Cmd/Ctrl/Alt chords ignored. Check 19/1: frame-debugger D401 and restart frame timing under load 13-22 with SC04b's e2e, passed alone.
