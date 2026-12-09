@@ -29,12 +29,15 @@ function setup(onBegin: () => void = () => {}) {
   let playing = false;
   let notes: string[] | undefined;
   let config: unknown;
+  let configError: Error | null = null;
+  let beginError: Error | null = null;
   const inactive: string[][] = [];
   const loader = createScriptLoader({
     registry,
     global: {},
     api: {
       begin: (m, purpose) => {
+        if (beginError) return Promise.reject(beginError);
         inactive.push([...m.inactive]);
         begins.push(++gen);
         purposes.push(purpose);
@@ -64,7 +67,7 @@ function setup(onBegin: () => void = () => {}) {
     loader,
     registry,
     sceneRegistry,
-    moduleConfig: () => Promise.resolve(config),
+    moduleConfig: () => (configError ? Promise.reject(configError) : Promise.resolve(config)),
     playing: () => playing,
     emit: (e) => events.push(e),
     log: () => {},
@@ -80,6 +83,8 @@ function setup(onBegin: () => void = () => {}) {
     setPlaying: (v: boolean) => (playing = v),
     setNotes: (n: string[] | undefined) => (notes = n),
     setConfig: (c: unknown) => (config = c),
+    failConfig: (e: Error | null) => (configError = e),
+    failBegin: (e: Error | null) => (beginError = e),
     inactive,
     save: (v: number) => (version = v),
   };
@@ -114,6 +119,26 @@ describe('script project', () => {
       file: 'project.json',
       message: expect.stringContaining('render-riff/vfx is always on'),
     });
+  });
+
+  it('RC02 CC3: an unreadable project.json keeps every plugin on and says so in a project.json diagnostic', async () => {
+    const { p, events, inactive, failConfig } = setup();
+    failConfig(new Error('project.json is unusable (not JSON): every plugin stays on'));
+    await reloadScriptProject(p);
+    expect(inactive.at(-1)).toEqual([]);
+    expect(events.at(-1)!.diagnostics[0]).toMatchObject({
+      file: 'project.json',
+      message: expect.stringContaining('not JSON'),
+    });
+  });
+
+  it('RC02 CC4: after a failed load the event still lists the modules (an error state, not "not loaded")', async () => {
+    const { p, events, failBegin } = setup();
+    failBegin(new Error('boom'));
+    await reloadScriptProject(p);
+    const e = events.at(-1)!;
+    expect(e.diagnostics[0]!.message).toContain('could not load');
+    expect(e.modules!.length).toBeGreaterThan(0);
   });
 
   it('SB03: a load registers the component types in the scene registry (Missing when gone)', async () => {
