@@ -218,6 +218,8 @@ describe('built-in modules', () => {
       expect(activeModules(r).map((m: ModuleDefinition) => m.name)).toEqual([
         'render-riff',
         'render-riff/vfx',
+        // SC01: the iPhone plugin ships enabled, not always on (iphone-module.test.ts)
+        'render-riff/iphone',
       ]);
       expect(r.modules.get(CORE_MODULE)!.alwaysOn).toBe(true);
       expect(r.modules.get(VFX_MODULE)!.alwaysOn).toBe(true);

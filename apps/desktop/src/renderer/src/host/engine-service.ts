@@ -60,9 +60,10 @@ import type { Engine } from '../engine/engine';
 import { createUserFragment } from '@render-riff/render-graph/standard';
 import { buildSurfacePipeline } from '../stage3/scene/mesh-pass';
 import {
-  drivenBy,
+  iphoneInput,
   isSdfMapFile,
   moduleRegistry,
+  setIphoneSource,
   sdfMapFiles,
   type OverridePatch,
   type PostValue,
@@ -870,6 +871,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         emit: (e) => endpoint.emit({ type: 'scripts.state', ...e }),
       })
     : null;
+  // SC01 (decision 0022 D): the iPhone module (`render-riff/iphone`) reads the phone from the
+  // stage-3 view's capture (no view: disconnected); its IphoneCamera poses the iPhone Camera
+  setIphoneSource(
+    iphoneInput,
+    () => runtime?.iphoneFeed() ?? { pose: null, state: 'disconnected' },
+  );
   // SA03 (decision 0022 B / E): the component scripts run here, in Play only, on the scene mirror
   const scripts = createScriptOutput({
     ...(scriptProject
@@ -883,14 +890,6 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     resolveParam: (id) => {
       const v = runtime?.readParam(id) ?? d.host.post.values()[id];
       return typeof v === 'number' ? v : undefined;
-    },
-    // SA06: the iPhone Camera's pose is the capture pose, not a scene value: a Follow of it
-    // (the Orbit / Follow components run here as scripts) reads it through `ctx.worldMatrix`
-    externalWorld: (id) => {
-      const e = sceneMirror.scene.entities.find((x) => x.id === id);
-      return e && drivenBy(appSceneRegistry, e) === 'capture'
-        ? (runtime?.capturePose() ?? null)
-        : null;
     },
     emit: (e) => endpoint.emit({ type: 'script.error', ...e }),
     // SA04: the overridden fields ("Driven by script", the locked gizmo tools), on change only
@@ -1091,11 +1090,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         particlesReset: particlesReset.set,
         // C403: `scene.restart` too
         sceneRestart: sceneRestart.set,
-        // P404: `play.*` triggers too; Edit pauses the behaviours
+        // P404: `play.*` triggers too
         playTriggers: playTriggers.set,
         // RV04: `camera.switch.*` triggers too
         cameraTriggers: cameraTriggers.set,
-        behavioursPaused: () => !playing,
       });
       // A new runtime starts from its defaults: bring back the saved / last known values.
       for (const [id, v] of Object.entries(paramState)) {

@@ -27,7 +27,6 @@ import type { V3 } from './gizmo-math';
 import { viewCameraOf } from './gizmo-view';
 import { FRUSTUM_CAP } from './helper-gizmos';
 import {
-  GHOST_ALPHA,
   readSceneViewEditorState,
   SCENE_VIEW_MAX_ID_LENGTH,
   SCENE_VIEW_MAX_SELECTED,
@@ -312,7 +311,7 @@ describe('Scene view parts: output-side lists = editor-side lists (SV02a)', () =
     expect(editorParts(scene, s, false, driven).ghosts).toEqual([]);
   });
 
-  it('Play: the capture-driven iPhone Camera gets a ghost frustum + icon; the rotate gizmo sits on it', () => {
+  it('Play: the iPhone Camera has one pose, no ghost (SC01 / 0023: the iPhone module poses it)', () => {
     const base = testScene();
     const iphone = legacyDefaultScene().entities.find((e) => e.id === ids.iphoneCamera)!;
     const scene: Scene = {
@@ -328,26 +327,20 @@ describe('Scene view parts: output-side lists = editor-side lists (SV02a)', () =
     const phone = [camView(ids.iphoneCamera, [1, 1, 5])];
     const ed = editorParts(scene, s, true, undefined, phone);
     expect(outputParts(scene, s, true, undefined, phone)).toEqual(ed);
-    // the default Main Camera's Orbit is a script (no ghost); only the capture-driven actor has one
-    expect(ed.ghosts).toEqual([ids.iphoneCamera]);
-    const ghostLines = ed.lines.filter((l) => l.ghost);
-    expect(ghostLines.length).toBeGreaterThan(0);
-    expect(ghostLines.every((l) => l.dashed && l.alpha === GHOST_ALPHA)).toBe(true);
-    expect(ed.icons.filter((i) => i.id === ids.iphoneCamera).map((i) => i.ghost)).toEqual([
-      false,
-      true,
+    expect(ed.ghosts).toEqual([]);
+    expect(ed.lines.some((l) => l.ghost)).toBe(false);
+    // one icon, where the Game view has the camera this frame
+    expect(ed.icons.filter((i) => i.id === ids.iphoneCamera)).toEqual([
+      expect.objectContaining({ ghost: false, world: [1, 1, 5] }),
     ]);
     expect(ed.gizmo).toMatchObject({
       target: ids.iphoneCamera,
       tool: 'rotate',
-      ghost: true,
+      ghost: false,
       active: 'ry',
     });
     expect(ed.rotate).not.toBeNull();
-    expect(ed.layout).toBeNull();
     expect(ed.selected).toEqual([ids.iphoneCamera, 'cube']);
-    // Edit: no ghost
-    expect(editorParts(scene, s, false, undefined, phone).ghosts).toEqual([]);
   });
 
   it('SV02i: the Rotate tool carries the free-rotate sphere; hover rf survives the port', () => {

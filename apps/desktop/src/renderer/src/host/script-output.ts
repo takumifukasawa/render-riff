@@ -50,12 +50,6 @@ export type ScriptOutputDeps = {
   /** The scene the output renders (null = none yet). */
   scene: () => Scene | null;
   resolveParam: (id: string) => number | undefined;
-  /**
-   * SA06: the world matrix of an entity posed outside the scene (the iPhone Camera's capture
-   * pose; null = the scene's own pose): `ctx.worldMatrix` returns it (a Follow of the iPhone
-   * Camera follows the capture pose).
-   */
-  externalWorld?: (id: string) => ArrayLike<number> | null;
   emit: (e: ScriptErrorEvent) => void;
   /** SA04: the overridden fields changed (or `resendOverrides`). */
   emitOverrides?: (e: ScriptOverridesEvent) => void;
@@ -184,7 +178,6 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
   const runner = createScriptRunner({
     ...(d.registry ? { registry: d.registry } : {}),
     resolveParam: d.resolveParam,
-    ...(d.externalWorld ? { externalWorld: d.externalWorld } : {}),
     onError: (e) => {
       const at = d.locate?.(e.error) ?? null;
       logError(logLine(e, at));

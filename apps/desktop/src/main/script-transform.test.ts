@@ -117,6 +117,23 @@ describe('transformScript', () => {
     ]);
     expect(r.code).toContain('throw');
   });
+  it('SC01: a disabled plugin (render-riff/iphone) import is a diagnostic at its line / col', () => {
+    const off = { ...ctx, modules: { ...ctx.modules, inactive: ['render-riff/iphone'] } };
+    const r = transformScript(
+      'scripts/reader.ts',
+      "import { defineComponent } from 'render-riff';\nimport { getPose } from 'render-riff/iphone';\n",
+      off,
+    );
+    expect(r.problems).toEqual([
+      {
+        file: 'scripts/reader.ts',
+        line: 2,
+        col: 26,
+        message: 'cannot import render-riff/iphone: the module is disabled',
+      },
+    ]);
+    expect(r.code).toContain('throw');
+  });
   it('reports non-erasable syntax with the rule and its position', () => {
     const r = transformScript('scripts/enum.ts', 'const a = 1;\nenum E { A, B }\n', ctx);
     expect(r.problems).toEqual([

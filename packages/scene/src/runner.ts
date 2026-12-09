@@ -133,11 +133,6 @@ export type ScriptRunnerOptions = {
   onError?: (e: ScriptErrorReport) => void;
   /** A number prop's param ref -> its value (undefined = unknown: the prop default is used). */
   resolveParam?: (id: string) => number | undefined;
-  /**
-   * SA06: the world matrix of an entity posed outside the scene (the iPhone Camera's capture
-   * pose; null = the scene's own pose). What `ctx.worldMatrix` returns for it.
-   */
-  externalWorld?: (id: string) => ArrayLike<number> | null;
 };
 
 type InstanceState = 'enabled' | 'disabled' | 'failed';
@@ -170,7 +165,6 @@ export type ScriptRunner = {
   readonly seed: number;
   readonly onError: (e: ScriptErrorReport) => void;
   readonly resolveParam: (id: string) => number | undefined;
-  readonly externalWorld: (id: string) => ArrayLike<number> | null;
   playing: boolean;
   /**
    * SB05b: the project's (non built-in) modules are held (Panic Safe): their instances are torn
@@ -217,7 +211,6 @@ export function createScriptRunner(o: ScriptRunnerOptions = {}): ScriptRunner {
     seed,
     onError: o.onError ?? (() => {}),
     resolveParam: o.resolveParam ?? (() => undefined),
-    externalWorld: o.externalWorld ?? (() => null),
     playing: false,
     holdProject: false,
     instances: new Map(),
@@ -400,8 +393,6 @@ function createEntityView(r: ScriptRunner, st: ViewState): EntityView {
 /** SA06: `ctx.worldMatrix`: the entity's world matrix now (patch included, parents folded in). */
 function worldMatrixOf(r: ScriptRunner, ref: EntityRef): Float64Array | null {
   const walk = (id: string, depth: number): Float64Array | null => {
-    const ext = r.externalWorld(id);
-    if (ext) return mat4dOf(ext);
     const e = r.byId.get(id);
     if (!e) return null;
     const local = mat4dOf(localMatrix(effectiveEntity(e, r.overrides.patch).transform));

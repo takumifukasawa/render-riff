@@ -56,6 +56,30 @@ const CORE_TYPES = [
  * module of the registry without an entry here fails the test.
  */
 const MODULE_TYPES = {
+  // SC01 (packages/scene/src/iphone-module.ts): the exports of `iphoneModuleParts`
+  'render-riff/iphone': `// render-riff/iphone: the iPhone plugin (decision 0022 D). Off in the project: no types, and importing it is a Play diagnostic.
+import type { ComponentDefinition, EulerDeg, Quat, Vec3 } from 'render-riff';
+
+/** disconnected: no phone link and no clip playing; connected: linked, no pose yet; tracking: a fresh pose; lost: a pose arrived before, no fresh frame now. */
+export type IphoneTrackingState = 'disconnected' | 'connected' | 'tracking' | 'lost';
+
+/** The capture pose in the scene's conventions (world space, right-handed, +Y up, the camera looking down -Z). Frozen. */
+export type IphonePose = {
+  readonly position: Readonly<Vec3>;
+  /** Euler degrees, order YXZ (as \`transform.r\`). */
+  readonly rotation: Readonly<EulerDeg>;
+  readonly quaternion: Readonly<Quat>;
+  /** Camera-to-world, column-major 16 numbers. */
+  readonly matrix: readonly number[];
+};
+
+/** The iPhone Camera's component (it writes the capture pose into the entity's transform in Play). */
+export declare const IphoneCamera: ComponentDefinition<Record<never, never>>;
+/** This frame's capture pose (the same for every script of the frame), or null before a pose arrived. The last pose stays while the state is \`lost\`. */
+export declare function getPose(): IphonePose | null;
+/** This frame's tracking state. */
+export declare function getTrackingState(): IphoneTrackingState;
+`,
   'render-riff/vfx':
     '// render-riff/vfx: the VFX module has no script API yet (its components are edited in the inspector).\nexport {};\n',
 };

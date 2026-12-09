@@ -12,6 +12,13 @@
  * functions; the runner (SA03) reads `activeComponentDefinitions` / `moduleSystems`.
  */
 import { Follow, Orbit } from './core-components';
+import {
+  IPHONE_MODULE,
+  iphoneInput,
+  iphoneModuleParts,
+  type IphoneExports,
+  type IphoneInput,
+} from './iphone-module';
 import { fromQuat, toQuat } from './rotation';
 import type { AnyComponentDefinition, ScriptContext } from './script';
 
@@ -300,9 +307,21 @@ export const coreModule = defineModule({
 });
 export const vfxModule = defineModule({ name: VFX_MODULE, dependencies: [CORE_MODULE] });
 
-/** The always-on modules that ship with the app. */
+/** SC01: the iPhone plugin module reading `input` (iphone-module.ts). */
+export function createIphoneModule(input: IphoneInput): ModuleDefinition<IphoneExports> {
+  return defineModule({
+    name: IPHONE_MODULE,
+    dependencies: [CORE_MODULE],
+    ...iphoneModuleParts(input),
+  });
+}
+/** The built-in `render-riff/iphone` (reads the app-wide `iphoneInput`). */
+export const iphoneModule = createIphoneModule(iphoneInput);
+
+/** The modules that ship with the app: the always-on ones, then the plugins (enabled). */
 export function registerBuiltinModules(r: ModuleRegistry): void {
   registerModules(r, [coreModule, vfxModule], { builtin: true, alwaysOn: true });
+  registerModules(r, [iphoneModule], { builtin: true });
 }
 
 export function createBuiltinModuleRegistry(): ModuleRegistry {

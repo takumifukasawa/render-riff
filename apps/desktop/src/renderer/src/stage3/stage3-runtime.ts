@@ -5,7 +5,7 @@
  * engine service (host/engine-service.ts) through protocol messages. The React shell only mounts
  * the canvas surface and renders the HUD from `hud.tick` events.
  */
-import type { OverridePatch } from '@render-riff/scene';
+import { iphoneTrackingState, type IphoneFeed, type OverridePatch } from '@render-riff/scene';
 import {
   type ParamValue,
   type ParamSet,
@@ -52,7 +52,11 @@ import type { RenderHost } from '../host/render-host';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
 import { BACKGROUND_DEBUG_MODES } from './background/params';
 import { bindCameraParams } from './camera/camera-params';
-import { capturePoseCameraRig, sampleCapturePoseCameraRig } from './camera/camera-rig';
+import {
+  captureFreshCameraRig,
+  capturePoseCameraRig,
+  sampleCapturePoseCameraRig,
+} from './camera/camera-rig';
 import { restartSceneCameras } from './camera/scene-cameras';
 import { identity } from './camera/mat4';
 import type { OrientationMode } from './camera/pose-orientation';
@@ -136,8 +140,6 @@ export interface Stage3RuntimeDeps {
   playTriggers?: ParamSet;
   /** RV04: the engine service's `camera.switch.*` triggers (MIDI targets `camera.switch.next` / `previous`). */
   cameraTriggers?: ParamSet;
-  /** P404: Edit = behaviours paused (the engine service's Play state, mirrored from the editor). */
-  behavioursPaused?: () => boolean;
 }
 
 export interface Stage3Runtime {
@@ -178,8 +180,11 @@ export interface Stage3Runtime {
   setParam(id: string, value: ParamValue): boolean;
   /** SA03: a registry param's value by global id (undefined when unknown). */
   readParam(id: string): ParamValue | undefined;
-  /** SA06: the iPhone Camera's pose now (the one the Game view renders from; null: no pose yet). */
-  capturePose(): ArrayLike<number> | null;
+  /**
+   * SC01: the phone as the iPhone module (`render-riff/iphone`) reads it now: the capture pose
+   * (the one the Game view renders from; null: no pose yet) and the tracking state.
+   */
+  iphoneFeed(): IphoneFeed;
   snapshot(): Stage3Hud;
   dispose(): void;
 }
@@ -223,7 +228,6 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     },
     // C401: the Game view's mouse / keys write the live Orbit camera's params
     setParam: (id, value) => setParamById(id, value),
-    behavioursPaused: d.behavioursPaused,
   });
   // 3D grid field (T308): transparent slot BEFORE the lanes (they read / splat this frame's
   // field); its debug views in the overlay slot.
@@ -324,9 +328,12 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   const unStage3Hook = STAGE3_TEST_HOOK ? installStage3TestHook(c, canvas, free) : () => {};
   startStage3View(c);
   // C401: a paused clip holds its frame: the iPhone Camera stays usable (no staleness fallback)
+  // SC01: a phone link or a clip playing is `connected` for the iPhone module
+  let linked = false;
   const unCaptureStatus =
     window.api?.capture?.onStatus((st) => {
       c.rig.held = st.playback?.active === true && st.playback.paused;
+      linked = st.state === 'connected' || st.playback?.active === true;
     }) ?? (() => {});
 
   const hudParamIds = [
@@ -382,7 +389,18 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     },
     setParam: setParamById,
     readParam,
-    capturePose: () => sampleCapturePoseCameraRig(c.rig, performance.now()),
+    iphoneFeed: () => {
+      const now = performance.now();
+      const pose = sampleCapturePoseCameraRig(c.rig, now);
+      return {
+        pose,
+        state: iphoneTrackingState({
+          hasPose: pose !== null,
+          fresh: captureFreshCameraRig(c.rig, now),
+          linked,
+        }),
+      };
+    },
     snapshot: () => {
       const values: Record<string, ParamValue> = {};
       for (const id of hudParamIds) {

@@ -7,6 +7,7 @@ export * from './components';
 export * from './script';
 export * from './pose';
 export * from './core-components';
+export * from './iphone-module';
 export * from './modules';
 export * from './runner';
 export * from './override';

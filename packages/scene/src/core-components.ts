@@ -14,7 +14,8 @@
  *   instance started (the offset), with `positionLag` / `rotationLag` seconds of smoothing.
  *   Without a target, with a target cycle, or while an enabled Orbit is on the entity, it writes
  *   nothing. Several Orbit / Follow on one entity: the last writer wins (Orbit first, as before).
- * - Both skip an iPhone Camera (its pose is the capture pose: `cameraWarnings` says "ignored").
+ * - Both skip an iPhone Camera (its pose is the capture pose, written by the iPhone module's
+ *   `IphoneCamera` component, SC01: `cameraWarnings` says "ignored").
  * - Evaluation order: scene order, then component list order; a mover whose target is moved by
  *   another mover later in scene order sees that one a frame late.
  * - A disabled instance stops writing and keeps its last pose (0022 B, disabled-keeps-writes).
@@ -23,18 +24,11 @@
  */
 import { DEFAULT_ORBIT, FOLLOW_COMPONENT, IPHONE_CAMERA_ACTOR, ORBIT_COMPONENT } from './cameras';
 import { componentEnabled } from './hierarchy';
-import { localMatrix, rotationFromQuat } from './math';
-import {
-  composeRigid,
-  decomposeRigid,
-  invertAffine,
-  lookAtPose,
-  mat4dOf,
-  multiplyPose,
-  slerpQuat,
-} from './pose';
+import { localMatrix } from './math';
+import { composeRigid, decomposeRigid, lookAtPose, mat4dOf, multiplyPose, slerpQuat } from './pose';
 import { defineComponent, prop, type EntityView, type ScriptContext } from './script';
 import { Entity, type Quat, type Vec3 } from './types';
+import { writeWorldPose } from './world-pose';
 
 const ORBIT_MIN_PITCH = -85;
 const ORBIT_MAX_PITCH = 85;
@@ -74,21 +68,7 @@ function leadsBack(ctx: ScriptContext, startId: string, selfId: string): boolean
   return false;
 }
 
-/** Writes the world pose `world` as the entity's local `t` / `r` (parent folded out). */
-function writeWorldPose(ctx: ScriptContext, entity: EntityView, world: Float64Array): void {
-  let m: Float64Array = world;
-  if (entity.parent !== null) {
-    const parent = ctx.worldMatrix(entity.parent);
-    if (parent) m = multiplyPose(invertAffine(parent), world);
-  }
-  const d = decomposeRigid(m);
-  entity.transform.t = [d.position[0], d.position[1], d.position[2]];
-  // V605 (decision 0024 B): the principal triple each frame (no `near`): a Play-time value going
-  // from 179 to -179 is accepted (it is not saved)
-  entity.transform.r = rotationFromQuat(d.rotation);
-}
-
-/** The iPhone Camera (its pose is the capture's): an entity with that primary component. */
+/** The iPhone Camera (SC01: the iPhone module's `IphoneCamera` poses it): an entity with that primary component. */
 const drivenElsewhere = (e: EntityView): boolean =>
   e.components.some((c) => c.type === IPHONE_CAMERA_ACTOR);
 
