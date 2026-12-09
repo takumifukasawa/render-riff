@@ -21,6 +21,8 @@ import {
   setVfxContext,
   takeVfxBursts,
   VFX_MODULE,
+  VFX_WARN_KEY_LIMIT,
+  warnVfxOnce,
   vfxModule,
   vfxScriptApi,
   Entity,
@@ -179,5 +181,18 @@ describe('render-riff/vfx: burst(vfx, n)', () => {
       ['trails', 5],
       ['pointcloud', 1],
     ]);
+  });
+});
+
+describe('RC01: warning keys a script picks are bounded (C-AZ-1)', () => {
+  it('warnVfxOnce keeps at most VFX_WARN_KEY_LIMIT distinct keys per run', () => {
+    const got: string[] = [];
+    const out = createVfxOutput((m) => void got.push(m));
+    for (let i = 0; i < VFX_WARN_KEY_LIMIT * 3; i++) warnVfxOnce(out, `missing:e${i}`, `m${i}`);
+    expect(got).toHaveLength(VFX_WARN_KEY_LIMIT);
+    expect(out.warned.size).toBe(VFX_WARN_KEY_LIMIT);
+    resetVfxOutput(out);
+    warnVfxOnce(out, 'again', 'x');
+    expect(got).toHaveLength(VFX_WARN_KEY_LIMIT + 1);
   });
 });

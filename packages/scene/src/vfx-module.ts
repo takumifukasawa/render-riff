@@ -84,9 +84,12 @@ export function takeVfxBursts(out: VfxOutput): [string, number][] {
   return list;
 }
 
-/** One warning per `key` until `resetVfxOutput`. */
+/** RC01: distinct warning keys kept per run (a script picks them: `burst('e' + frame, 1)`). */
+export const VFX_WARN_KEY_LIMIT = 50;
+
+/** One warning per `key` until `resetVfxOutput`; past `VFX_WARN_KEY_LIMIT` keys, none (bounded). */
 export function warnVfxOnce(out: VfxOutput, key: string, message: string): void {
-  if (out.warned.has(key)) return;
+  if (out.warned.has(key) || out.warned.size >= VFX_WARN_KEY_LIMIT) return;
   out.warned.add(key);
   out.warn(`render-riff/vfx: ${message}`);
 }
