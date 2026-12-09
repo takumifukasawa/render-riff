@@ -27,7 +27,7 @@ User 2026-12-09: F1 slice C (6 tasks + review) spent most of a day in checks, an
 
 | # | Task | State |
 |---|---|---|
-| TS01 | `areas.json`: map `.d.ts` bundle, `protocol.ts`, `sketches/scripts/f1-demo/**` + `f1-demo.scene.json`; decide engine-service | todo (after RC01 / RC02 of F1 slice C) |
+| TS01 | `areas.json`: map `.d.ts` bundle, `protocol.ts`, `sketches/scripts/f1-demo/**` + `f1-demo.scene.json`; decide engine-service | in progress (worktree ts01-areas) |
 | TS02 | Design the rest (directions 1-4, 6, 7) with data; Fable review, then the user | todo |
 
 ## Decision log
