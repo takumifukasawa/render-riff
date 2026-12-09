@@ -5,7 +5,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   componentList,
+  coreModule,
+  createIphoneInput,
+  createIphoneModule,
+  createModuleRegistry,
   createScriptRunner,
+  registerModules,
+  setIphoneSource,
+  type ModuleRegistry,
   defaultScene,
   DEFAULT_ENTITY_IDS,
   effectiveScriptRunner,
@@ -40,14 +47,11 @@ const orbit = (o: JsonObject = {}) =>
 const follow = (target: string | null, o: JsonObject = {}) =>
   componentList(['follow', { target, positionLag: 0, rotationLag: 0, ...o }]);
 
-function play(
-  params: Record<string, number> = {},
-  externalWorld?: (id: string) => number[] | null,
-) {
+function play(params: Record<string, number> = {}, registry?: ModuleRegistry) {
   const p = { ...params };
   const runner = createScriptRunner({
     resolveParam: (id) => p[id],
-    ...(externalWorld ? { externalWorld } : {}),
+    ...(registry ? { registry } : {}),
   });
   setPlayingScriptRunner(runner, true);
   return {
@@ -202,9 +206,13 @@ describe('Follow', () => {
     near(pos(worldOf(s, 'f')), [0, 0, 6]);
   });
 
-  it('follows the external pose of an entity posed outside the scene (the iPhone capture)', () => {
+  it('follows the iPhone Camera at its capture pose (SC01: written by the iPhone module)', () => {
     const phone = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.5, 1.4, 2, 1];
-    const { frame } = play({}, (id) => (id === 'ph' ? phone : null));
+    const input = createIphoneInput();
+    setIphoneSource(input, () => ({ pose: phone, state: 'tracking' }));
+    const registry = createModuleRegistry();
+    registerModules(registry, [coreModule, createIphoneModule(input)], { builtin: true });
+    const { frame } = play({}, registry);
     const s = frame(
       scene(
         ent('ph', { role: roleSpec('iphoneCamera', undefined, { enabled: true }) }),

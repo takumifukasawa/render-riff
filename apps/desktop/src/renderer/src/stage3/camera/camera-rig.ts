@@ -133,11 +133,16 @@ export function capturePoseCameraRig(self: CameraRig): Mat4 | null {
 }
 
 /**
- * SA06: the iPhone Camera's pose at `nowMs` (the interpolated one the Game view renders from;
- * null before a pose arrived): what scripts see as its world matrix (`ctx.worldMatrix`).
+ * SA06 / SC01: the capture pose at `nowMs` (the interpolated one; null before a pose arrived):
+ * what the iPhone module (`render-riff/iphone`) gives scripts and poses the iPhone Camera with.
  */
 export function sampleCapturePoseCameraRig(self: CameraRig, nowMs: number): Mat4 | null {
   return samplePoseInterpolator(self.poses, nowMs)?.cameraToWorld ?? null;
+}
+
+/** A frame arrived within CAPTURE_STALE_MS of `nowMs`, or a paused clip holds its frame. */
+export function captureFreshCameraRig(self: CameraRig, nowMs: number): boolean {
+  return self.held || nowMs - self.lastCaptureMs < CAPTURE_STALE_MS;
 }
 
 export function pushCaptureCameraRig(self: CameraRig, f: CaptureFramePose): void {
@@ -194,7 +199,7 @@ export function captureViewCameraRig(
   return {
     pose: pose.cameraToWorld,
     proj: fp.proj,
-    fresh: self.held || nowMs - self.lastCaptureMs < CAPTURE_STALE_MS,
+    fresh: captureFreshCameraRig(self, nowMs),
     ...clip,
     fit: fp.fit,
     captureCameraToWorld: cap.cameraToWorld,

@@ -9,16 +9,17 @@
  * - **Live choice**: the Camera's `live` when it is usable, else the Camera's OWN view (C402: an
  *   unusable live no longer falls to the next virtual camera in hierarchy order). No Camera actor
  *   at all: a fixed default view (the old free camera's default orbit around the origin). Usable =
- *   enabled, known (not Missing) and, for a capture camera (the iPhone Camera), the capture system
- *   is on (an enabled iPhone Source) and a capture pose exists that is fresh (a frame within
- *   CAPTURE_STALE_MS). So a stopped clip / disabled source never leaves the game camera frozen.
+ *   enabled, known (not Missing) and, for a capture camera (the iPhone Camera), the iPhone module
+ *   is active (SC01: it is what poses it), the capture system is on (an enabled iPhone Source)
+ *   and a capture pose exists that is fresh (a frame within CAPTURE_STALE_MS). So a stopped clip /
+ *   disabled source / disabled iPhone module never leaves the game camera frozen.
  * - **Runtime poses** (the output's runtime transforms; never saved, never in the editor's
- *   document, decision 0014 Q31): a `driven: 'capture'` actor (iPhone Camera) takes the capture
- *   pose; every other actor's pose is its world matrix in the scene this module is given (scale
- *   stripped). SA06: that scene is the EFFECTIVE one (authored + the script override patch), so
- *   an Orbit / Follow (core-module components run by the script runner,
- *   `packages/scene/src/core-components.ts`) has already written its pose into the transform;
- *   nothing here moves an actor but the capture.
+ *   document, decision 0014 Q31): every actor's pose is its world matrix in the scene this module
+ *   is given (scale stripped). SA06 / SC01: that scene is the EFFECTIVE one (authored + the script
+ *   override patch), so an Orbit / Follow (core-module components, `core-components.ts`) and the
+ *   iPhone Camera (the `render-riff/iphone` module's `IphoneCamera`, `iphone-module.ts`: the
+ *   capture pose) have already written their pose into the transform; nothing here moves an
+ *   actor. The capture's LENS (projection, near / far) still comes from the capture view.
  * - **Blend**: switching to X blends from the current view over X's `blendIn` (null = the
  *   Camera's `blend`; back to the Camera's own view: the Camera's `blend`) with smoothstep(weight) (camera-rig.ts `blendCameraViews`). Back to the camera
  *   it came from mid-way reverses (weight 1 - w, at the new camera's rate, as the old phone / free
@@ -33,12 +34,14 @@ import {
   captureDriven,
   componentEnabled,
   defaultScene,
+  IPHONE_MODULE,
+  isModuleActive,
+  moduleRegistry,
   DEFAULT_CAMERA_BLEND,
   DEFAULT_CAMERA_FAR,
   DEFAULT_CAMERA_FOV,
   DEFAULT_CAMERA_NEAR,
   DEFAULT_ORBIT,
-  drivenBy,
   findComponent,
   ORBIT_COMPONENT,
   primaryData,
@@ -176,31 +179,27 @@ export type SceneCamerasFrame = {
   capture: CaptureView;
   /** The capture system is on (an enabled iPhone Source, scene-systems.ts). */
   captureOn: boolean;
-  /** Seconds since the last frame (lags and blends advance by it). */
+  /** Seconds since the last frame (blends advance by it). */
   dt: number;
   /**
-   * P404 Edit (decision 0015 Q110): behaviours are paused: no capture driving (SA06: the script
-   * runner, Play only, runs Orbit / Follow); every camera sits at its authored pose. Absent /
-   * false = Play.
+   * SC01: the iPhone module (`render-riff/iphone`) is active, so the iPhone Camera follows the
+   * capture in Play. Off: a capture camera is not usable (it would show the real image from its
+   * authored pose). Absent = the app-wide module registry's state.
    */
-  paused?: boolean;
+  captureDriving?: boolean;
   aspect: number;
   resolveParam: (id: string) => number | undefined;
 };
 
 /**
- * The runtime pose of entity `id` this frame (memoised per frame): the capture pose of a
- * capture-driven actor, else its world pose in the scene (scale stripped). Null when there is no
- * such entity.
+ * The runtime pose of entity `id` this frame (memoised per frame): its world pose in the
+ * (effective) scene, scale stripped. Null when there is no such entity.
  */
-export function poseOf(s: SceneCameras, id: string, f: SceneCamerasFrame): Mat4 | null {
+export function poseOf(s: SceneCameras, id: string): Mat4 | null {
   const done = s.poses.get(id);
   if (done) return done;
-  const e = s.byId.get(id);
-  if (!e) return null;
-  const authored = rigid(s.world.get(id) ?? mat4());
-  const m = !f.paused && drivenByCapture(s, e) ? f.capture.pose : null;
-  const out = m ?? authored;
+  if (!s.byId.has(id)) return null;
+  const out = rigid(s.world.get(id) ?? mat4());
   s.poses.set(id, out);
   return out;
 }
@@ -209,13 +208,17 @@ const NO_DATA: JsonObject = {};
 /** V602: a camera's role data (decision 0024 accessors). */
 const dataOf = (e: Entity): JsonObject => primaryData(e) ?? NO_DATA;
 
-const drivenByCapture = (s: SceneCameras, e: Entity): boolean =>
-  s.registry !== null && drivenBy(s.registry, e) === 'capture';
+const captureDriving = (f: SceneCamerasFrame): boolean =>
+  f.captureDriving ?? isModuleActive(moduleRegistry, IPHONE_MODULE);
+
+/** A capture camera can show a view: the iPhone module drives it, the capture is on, a pose. */
+const captureShows = (f: SceneCamerasFrame): boolean =>
+  captureDriving(f) && f.captureOn && f.capture.pose !== null;
 
 function usable(v: Virtual, f: SceneCamerasFrame): boolean {
   if (!componentEnabled(dataOf(v.entity))) return false;
   if (v.kind !== 'capture') return true;
-  return f.captureOn && f.capture.pose !== null && f.capture.fresh;
+  return captureShows(f) && f.capture.fresh;
 }
 
 /**
@@ -255,12 +258,12 @@ function viewOf(s: SceneCameras, id: string, f: SceneCamerasFrame): CameraView |
   if (id === DEFAULT_VIEW) return defaultView(f.aspect);
   if (id === SELF_VIEW) {
     if (!s.camera) return defaultView(f.aspect);
-    const pose = poseOf(s, s.camera.id, f)!;
+    const pose = poseOf(s, s.camera.id)!;
     return lensView(pose, dataOf(s.camera), f.aspect, s.cameraComposited ? 1 : 0);
   }
   const v = s.virtuals.find((x) => x.entity.id === id);
   if (!v) return null;
-  const pose = poseOf(s, id, f)!;
+  const pose = poseOf(s, id)!;
   if (v.kind === 'capture') {
     const proj = f.capture.proj;
     return proj
@@ -291,10 +294,10 @@ export function updateSceneCameras(
   s.poses = new Map();
   s.views = new Map();
   // poses once per frame, also for cameras that are not the live one
-  if (s.camera) poseOf(s, s.camera.id, f);
-  for (const v of s.virtuals) poseOf(s, v.entity.id, f);
+  if (s.camera) poseOf(s, s.camera.id);
+  for (const v of s.virtuals) poseOf(s, v.entity.id);
   for (const v of s.virtuals) {
-    if (v.kind === 'capture' && !(f.captureOn && f.capture.pose !== null)) continue;
+    if (v.kind === 'capture' && !captureShows(f)) continue;
     const view = viewOf(s, v.entity.id, f);
     if (view) s.views.set(v.entity.id, view);
   }

@@ -7,6 +7,9 @@
 //  - A runtime exception of a project script lands in diagnostics.get (stage Script) at its source
 //    line / col (the column shift of the rewritten './util' specifier on that line undone).
 //  - A syntax error saved in Edit shows in diagnostics.get (stage Script) with file / line / col.
+// SC01 (decision 0022 D, use case 3): a project script imports `render-riff/iphone` and reads the
+//    capture pose / tracking state while a clip plays (the fake sender's demo clip); the iPhone
+//    Camera is posed by the module's IphoneCamera component on the runner (the same pose).
 // SB03 (decision 0022 C / E): a project component in the editor: Add Component lists it (group
 //    "Project scripts"), the inspector edits its props (authored, undoable), Play uses the value,
 //    a Play edit marked Keep after Stop is written on Stop, a save during Play shows "changed:
@@ -20,7 +23,10 @@ import { discoveryFile, type ApiInstance } from '../src/main/api/discovery';
 import { rawClient } from './api-client';
 import { expect, launchApp, test, type Hook } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
-import { activateTab, toLayout } from './ui';
+import { activateTab, addIphone, play, toLayout } from './ui';
+import { generateDemoClip } from '../../../packages/frame-format/tools/demo-clip';
+import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
+import type {} from '../src/renderer/src/stage3/test-hook';
 import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 const SPIN = (version: number) =>
@@ -130,10 +136,10 @@ test('project scripts: spin.ts runs in Play, a save applies on Restart, errors c
       'project.writeTypes',
       {},
     );
-    // SC02: the MIDI plugin is on by default, so its types are written too
+    // SC01 / SC02: the iPhone and MIDI plugins ship enabled, so their .d.ts are written too
     expect(written).toMatchObject({
       tsconfig: 'kept',
-      modules: ['render-riff/midi', 'render-riff/vfx'],
+      modules: ['render-riff/iphone', 'render-riff/midi', 'render-riff/vfx'],
     });
     expect(readFileSync(join(typesDir, 'modules', 'vfx.d.ts'), 'utf8')).toContain('export');
     expect(readFileSync(join(typesDir, 'modules', 'midi.d.ts'), 'utf8')).toContain('ccRaw');
@@ -578,5 +584,99 @@ test('script diagnostics: exception place, scripts.status, Open in editor', asyn
     await launched.close();
     rmSync(root, { recursive: true, force: true });
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// SC01: the script writes what it reads: position = the pose's, scale 2 while tracking (1 else),
+// y = -100 without a pose
+const READER = [
+  "import { defineComponent } from 'render-riff';",
+  "import { getPose, getTrackingState } from 'render-riff/iphone';",
+  '',
+  'export const Reader = defineComponent({',
+  "  id: 'poseReader',",
+  '  update(self) {',
+  '    const p = getPose();',
+  "    const k = getTrackingState() === 'tracking' ? 2 : 1;",
+  '    self.entity.transform.t = p ? [p.position[0], p.position[1], p.position[2]] : [0, -100, 0];',
+  '    self.entity.transform.s = [k, k, k];',
+  '  },',
+  '});',
+  '',
+].join('\n');
+
+test('SC01: a project script reads the iPhone pose (render-riff/iphone) while a clip plays', async () => {
+  test.setTimeout(240_000);
+  const root = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-sc01-')));
+  mkdirSync(join(root, 'scripts'), { recursive: true });
+  writeFileSync(join(root, 'scripts', 'reader.ts'), READER);
+  const userData = mkdtempSync(join(tmpdir(), 'rr-e2e-sc01-ud-'));
+  mkdirSync(join(userData, 'recordings'), { recursive: true });
+  writeFileSync(
+    join(userData, 'recordings', 'demo.rrclip'),
+    await generateDemoClip({ seconds: 3 }),
+  );
+  const launched = await launchApp({ sketchRoot: root, userData });
+  const { hook } = launched;
+  const { editor, page } = hook;
+  const patchOf = (id: string) =>
+    page.evaluate((x) => window.__renderRiffTest!.scripts!.patch()[x]?.transform ?? null, id);
+  try {
+    // the module's types are written for VS Code (it is enabled), the script loads cleanly
+    await expect
+      .poll(async () => (await scriptsState(hook))?.generation ?? 0, { timeout: 30_000 })
+      .toBeGreaterThan(0);
+    expect((await scriptsState(hook))!.diagnostics).toEqual([]);
+    expect(
+      readFileSync(join(root, '.render-riff', 'types', 'modules', 'iphone.d.ts'), 'utf8'),
+    ).toContain('getTrackingState');
+
+    // the stage-3 view (the capture's consumer), the iPhone, the reader entity
+    await expect
+      .poll(() => editor.evaluate(() => window.__renderRiffTest!.scene?.state()?.origin ?? null), {
+        timeout: 30_000,
+      })
+      .toBeTruthy();
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
+    await addIphone(editor, page);
+    await editor.evaluate(
+      (o) => window.__renderRiffTest!.scene!.apply!(o as never),
+      [{ op: 'add', entities: [entity('sc01-reader', 'poseReader')] }],
+    );
+
+    // Play, no clip yet: no pose (not tracking), the iPhone Camera is not posed
+    await play(hook);
+    await expect
+      .poll(() => patchOf('sc01-reader'), { timeout: 20_000 })
+      .toEqual({ t: [0, -100, 0], s: [1, 1, 1] });
+    expect(await patchOf('iphone-camera')).toBeNull();
+
+    // a clip plays: tracking, the script reads the pose the iPhone Camera is posed with
+    await page.evaluate(() => window.api!.capture.play({ file: 'demo.rrclip', loop: true }));
+    await expect
+      .poll(async () => (await patchOf('sc01-reader'))?.s ?? null, { timeout: 15_000 })
+      .toEqual([2, 2, 2]);
+    const both = await page.evaluate(() => {
+      const p = window.__renderRiffTest!.scripts!.patch();
+      return { reader: p['sc01-reader']?.transform?.t, cam: p['iphone-camera']?.transform?.t };
+    });
+    expect(both.cam).toBeDefined();
+    expect(both.reader![1]).not.toBe(-100);
+    // same frame, same sample (the module samples once per frame)
+    for (let i = 0; i < 3; i++) expect(both.reader![i]).toBeCloseTo(both.cam![i]!, 6);
+
+    // the clip stops: lost (no fresh frame after the staleness window), the last pose stays
+    await page.evaluate(() => window.api!.capture.stopPlayback());
+    await expect
+      .poll(async () => (await patchOf('sc01-reader'))?.s ?? null, { timeout: 10_000 })
+      .toEqual([1, 1, 1]);
+    expect((await patchOf('sc01-reader'))!.t![1]).not.toBe(-100);
+  } finally {
+    await launched.close();
+    rmSync(root, { recursive: true, force: true });
+    rmSync(userData, { recursive: true, force: true });
   }
 });

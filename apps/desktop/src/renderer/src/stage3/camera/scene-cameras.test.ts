@@ -8,6 +8,11 @@ import {
   DEFAULT_ENTITY_IDS,
   effectiveScriptRunner,
   execScriptRunner,
+  iphoneInput,
+  IPHONE_MODULE,
+  moduleRegistry,
+  setIphoneSource,
+  setModuleEnabled,
   ORBIT_PARAM_IDS,
   restartScriptRunner,
   setPlayingScriptRunner,
@@ -23,6 +28,7 @@ import {
   createSceneCameras,
   DEFAULT_VIEW,
   liveOrbitParams,
+  poseOf,
   restartSceneCameras,
   SELF_VIEW,
   syncSceneCameras,
@@ -71,26 +77,23 @@ const frame = (o: Partial<SceneCamerasFrame> = {}): SceneCamerasFrame => ({
 });
 
 // SA06: Orbit / Follow are core-module components run by the script runner (Play only), which
-// writes their pose into the scene the cameras read. The helpers below do what the output does
-// per frame: run the runner on the authored scene, hand the cameras the effective one.
+// writes their pose into the scene the cameras read. SC01: so does the iPhone module's
+// IphoneCamera (the capture pose, from the app-wide `iphoneInput` the output feeds). The helpers
+// below do what the output does per frame: feed the phone, run the runner on the authored scene,
+// hand the cameras the effective one.
 type Rig = {
   runner: ScriptRunner;
   scene: Scene;
   resolve: (id: string) => number | undefined;
-  captureWorld: (id: string) => number[] | null;
 };
 const rigs = new WeakMap<SceneCameras, Rig>();
 const rigOf = (s: SceneCameras): Rig => {
   let r = rigs.get(s);
   if (!r) {
     const rig: Rig = {
-      runner: createScriptRunner({
-        resolveParam: (id) => rig.resolve(id),
-        externalWorld: (id) => rig.captureWorld(id),
-      }),
+      runner: createScriptRunner({ resolveParam: (id) => rig.resolve(id) }),
       scene: defaultScene(),
       resolve: (id) => params[id],
-      captureWorld: () => null,
     };
     rigs.set(s, (r = rig));
   }
@@ -113,17 +116,17 @@ const restart = (s: SceneCameras) => {
   restartScriptRunner(rigOf(s).runner);
   restartSceneCameras(s);
 };
-function step(s: SceneCameras, o: Partial<SceneCamerasFrame> = {}) {
-  const f = frame(o);
+/** `paused`: Edit (P404: the runner runs nothing, every camera at its authored pose). */
+function step(s: SceneCameras, o: Partial<SceneCamerasFrame> & { paused?: boolean } = {}) {
+  const { paused, ...rest } = o;
+  const f = frame(rest);
   const rig = rigOf(s);
   rig.resolve = f.resolveParam;
-  // the iPhone Camera's capture pose, as the output feeds the runner
-  rig.captureWorld = (id) =>
-    id === DEFAULT_ENTITY_IDS.iphoneCamera && !f.paused && f.capture.pose
-      ? Array.from(f.capture.pose)
-      : null;
-  setPlayingScriptRunner(rig.runner, !f.paused);
-  if (!f.paused)
+  // the capture pose, as the output feeds the iPhone module (stage3-runtime iphoneFeed)
+  const pose = f.capture.pose ? Array.from(f.capture.pose) : null;
+  setIphoneSource(iphoneInput, () => ({ pose, state: pose ? 'tracking' : 'disconnected' }));
+  setPlayingScriptRunner(rig.runner, !paused);
+  if (!paused)
     execScriptRunner(rig.runner, rig.scene, { time: 0, dt: f.dt, steps: 0, fixedDt: 1 / 120 });
   sync(s, effectiveScriptRunner(rig.runner, rig.scene));
   return updateSceneCameras(s, f, appSceneRegistry);
@@ -298,9 +301,30 @@ describe('scene cameras: iPhone Camera shots (C401 / C402)', () => {
     const r = step(s);
     expect(s.live).toBe(ids.iphoneCamera);
     expect(r.mode).toBe('phone');
-    expect(Array.from(r.view.cameraToWorld)).toEqual(Array.from(PHONE));
+    // SC01: the pose is the iPhone module's write, through the scene's float32 world matrices
+    near(Array.from(r.view.cameraToWorld), Array.from(PHONE));
     expect(r.view.proj).toBe(PHONE_PROJ);
     expect(r.view.background).toBe(1);
+  });
+
+  it('the iPhone module disabled: the iPhone Camera is not usable (no frustum view), no crash', () => {
+    const s = createSceneCameras();
+    load(s, legacyDefaultScene());
+    setModuleEnabled(moduleRegistry, IPHONE_MODULE, false);
+    try {
+      const r = step(s, { captureDriving: false });
+      expect(s.blend.to).toBe(SELF_VIEW);
+      expect(s.live).toBeNull();
+      expect(r.view.background).toBe(0);
+      expect(s.views.has(ids.iphoneCamera)).toBe(false);
+      // nothing posed it: the authored pose
+      expect(pos(poseOf(s, ids.iphoneCamera)!)).toEqual([0, 0, 0]);
+    } finally {
+      setModuleEnabled(moduleRegistry, IPHONE_MODULE, true);
+    }
+    // absent flag = the app-wide registry's state (enabled again): usable
+    step(s);
+    expect(s.blend.to).toBe(ids.iphoneCamera);
   });
 
   it('no pose yet: the Main Camera own view at once (C402: not the Orbit Camera), no background', () => {
@@ -500,6 +524,6 @@ describe('scene cameras: Edit pauses behaviours (P404)', () => {
     load(legacy, phone);
     const pv = step(legacy, { paused: true });
     expect(pos(pv.view.cameraToWorld)).toEqual([0, 0, 0]); // the iPhone Camera's authored pose
-    expect(pos(step(legacy).view.cameraToWorld)).toEqual([0.5, 1.4, 2]); // the capture pose
+    near(pos(step(legacy).view.cameraToWorld), [0.5, 1.4, 2]); // the capture pose
   });
 });

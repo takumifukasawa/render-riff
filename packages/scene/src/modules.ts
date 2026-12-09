@@ -13,6 +13,13 @@
  */
 import { Follow, Orbit } from './core-components';
 import {
+  IPHONE_MODULE,
+  iphoneInput,
+  iphoneModuleParts,
+  type IphoneExports,
+  type IphoneInput,
+} from './iphone-module';
+import {
   latchMidiFeed,
   MIDI_MODULE,
   midiFeed,
@@ -308,6 +315,17 @@ export const coreModule = defineModule({
 });
 export const vfxModule = defineModule({ name: VFX_MODULE, dependencies: [CORE_MODULE] });
 
+/** SC01: the iPhone plugin module reading `input` (iphone-module.ts). */
+export function createIphoneModule(input: IphoneInput): ModuleDefinition<IphoneExports> {
+  return defineModule({
+    name: IPHONE_MODULE,
+    dependencies: [CORE_MODULE],
+    ...iphoneModuleParts(input),
+  });
+}
+/** The built-in `render-riff/iphone` (reads the app-wide `iphoneInput`). */
+export const iphoneModule = createIphoneModule(iphoneInput);
+
 /**
  * SC02: the `render-riff/midi` plugin over `feed`: its exports (`cc`, `ccRaw`, `notes`) and the
  * system that latches the feed at the start of each frame (`update` / `before`; midi.ts).
@@ -325,7 +343,7 @@ export const midiModule = createMidiModule(midiFeed);
 /** The modules that ship with the app: the always-on ones, then the plugins (can be disabled). */
 export function registerBuiltinModules(r: ModuleRegistry): void {
   registerModules(r, [coreModule, vfxModule], { builtin: true, alwaysOn: true });
-  registerModules(r, [midiModule], { builtin: true });
+  registerModules(r, [iphoneModule, midiModule], { builtin: true });
 }
 
 export function createBuiltinModuleRegistry(): ModuleRegistry {
