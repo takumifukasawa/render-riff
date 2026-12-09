@@ -45,7 +45,7 @@ bash scripts/agent/wt-merge.sh <name> <TASK_ID> "<マージの題: 何が入っ�
 
 終了コード: 0 = 取り込み・片付け済み / 2 = 競合（worktree とブランチは残してある）/ 1 = 取り込む前に拒否（理由を表示）。
 
-0 のあと `bash .harness/bin/harness check` を回して結果を自分で見る。計画ファイル（`docs/plans/active/<slug>.md`）の進捗にマージを追記してコミットする。
+0 のあと、取り込み後の検査は**マージで競合を解いたときだけ**回す（`bash .harness/bin/harness check --since <取り込む前の HEAD>`、結果は自分で見る）。競合なしの取り込みは、実装役の `--since` と、後で回す `--full` が同じものを見るので省く。`--full` は最終レビューの前と push の前の 2 回だけ（レビューの修正の後は `--since` で、push 前の `--full` にまとめてよい）。ユーザー 2026-12-09: 検査で丸一日かかったため。計画ファイル（`docs/plans/active/<slug>.md`）の進捗にマージを追記してコミットする。
 
 ## 5. 競合したら（終了コード 2）
 

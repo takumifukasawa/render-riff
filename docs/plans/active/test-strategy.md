@@ -1,0 +1,34 @@
+# Test strategy review (draft, 2026-12-09)
+
+## Why
+
+User 2026-12-09: F1 slice C (6 tasks + review) spent most of a day in checks, and the app keeps growing. Re-think how we test so the per-task cost stays flat as the app grows.
+
+## Facts (measured 2026-12-09)
+
+- Every task check of slice C ran the WHOLE e2e suite (92-94 specs, 11-14 min of a 12-15 min check), because `--since` (decision 0025) widened to all specs: changed files missing from `apps/desktop/e2e/areas.json` (`host/engine-service.ts`, `host/protocol.ts`, `resources/script-types/**/*.d.ts`) or classified as e2e fixtures (`sketches/**`). Six full e2e runs that day (SC03, SC04b, merged check, SC04, SC05, `--full`), plus re-runs.
+- Last full e2e (`e2e/.results/last-report.json`, 2026-12-09 18:18): 94 specs, 284 tests, 874 s wall, `workers: 1` (one app per worker, decision 0025 / CS01 machine-wide lock), median test 1.0 s, p90 6.3 s.
+- Cost is concentrated: `stage3.spec.ts` 206 s (24 %; 11 tests, max 100 s), top 10 specs 53 %. 29 of 94 specs read pixels / screenshots.
+- The e2e lock serialises worktrees: two parallel implementers wait for each other's e2e (SC04b 28 min).
+- Timing-sensitive specs (frame budgets, vsync: frame-debugger D401, window-split A11, stage3 T315, grade A7, restart) fail under load 13-26 and are re-run alone by hand in almost every task.
+- Unit tests (vitest, ~140 files / ~1500 tests) take about 1 min; typecheck is the longest fast check.
+
+## Directions to weigh (not decided)
+
+1. Selection precision: close the `areas.json` gaps; treat hub files (engine-service) by import graph instead of "unmapped = all"; a cap so an unmapped file costs smoke + its importers, not 94 specs.
+2. Move logic out of e2e: e2e that assert API values only (no pixels, no timing) could run against the output / editor logic in vitest (jsdom or a headless engine-service harness) — e2e keeps the cross-window, IPC, GPU and focus paths.
+3. Split the heavy specs: `stage3.spec.ts` and the pixel specs into a "gpu" tier run by `--full` / nightly, not by task checks.
+4. Timing specs: separate tier with their own retry / quiet-machine rule, or relative thresholds (Q96 idea), so load does not turn them into manual re-runs.
+5. Process: no merged check after a clean merge; `--full` only before the final review and before push (adopted 2026-12-09, worktree-task skill).
+6. Parallelism: more than one worker (several apps) for specs that do not need the GPU / vsync, instead of one machine-wide lane.
+
+## Tasks
+
+| # | Task | State |
+|---|---|---|
+| TS01 | `areas.json`: map `.d.ts` bundle, `protocol.ts`, `sketches/scripts/f1-demo/**` + `f1-demo.scene.json`; decide engine-service | todo (after RC01 / RC02 of F1 slice C) |
+| TS02 | Design the rest (directions 1-4, 6) with data; Fable review, then the user | todo |
+
+## Decision log
+
+- 2026-12-09: user adopted directions 5 (process) and TS01; asked for a wider test-method review as the app grows.
