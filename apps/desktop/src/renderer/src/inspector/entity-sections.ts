@@ -220,11 +220,14 @@ export function entitySectionSpecs<R>(
   const missing = isMissingRole(registry, entity);
   const role = roleOf(entity, registry);
   const primaryId = role.kind === 'primary' ? role.id : undefined;
-  const scriptT = (o.scriptFields ?? []).filter((f) => f.startsWith('transform.'));
   const scriptA =
     primaryId === undefined ? [] : componentFieldKeys(o.scriptFields ?? [], primaryId);
   const scriptRow = row(SCRIPT_DRIVEN_ROW, 'Driven by script', ['script', 'override', 'play']);
   const driven = missing ? undefined : drivenBy(registry, entity);
+  // SC04: a capture-driven transform shows "Driven by capture" only: the iPhone module's component
+  // writes it through the script patch too, which is not a second driver to show
+  const scriptT =
+    driven !== undefined ? [] : (o.scriptFields ?? []).filter((f) => f.startsWith('transform.'));
   const warnings = scene ? cameraWarnings(scene, registry, entity.id) : [];
   const lock = scene && !missing ? liveLockNote(scene, registry, entity.id) : null;
   const out: (SectionSpec & { entity: EntitySectionBinding })[] = [

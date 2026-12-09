@@ -164,6 +164,13 @@ describe('entitySectionSpecs', () => {
     ]);
     expect(phone[1]!.rows[0]!.key).toBe('transform-driven');
     expect(phone[1]!.entity.driven).toBe('capture');
+    // SC04: while playing, the iPhone module's component writes the pose: one label, "Driven by
+    // capture" (not also "Driven by script")
+    const playing = entitySectionSpecs(by('iphone-camera'), r, appSceneRegistry, s, {
+      scriptFields: ['transform.t', 'transform.r'],
+    });
+    expect(playing[1]!.rows.map((x) => x.key)).toEqual(phone[1]!.rows.map((x) => x.key));
+    expect(playing[1]!.entity.script).toBeUndefined();
     expect(phone[2]!.entity.sectionType).toBe('camera:capture');
     expect(phone[2]!.rows.map((x) => x.key)).toEqual([
       'capture-camera-enabled',
