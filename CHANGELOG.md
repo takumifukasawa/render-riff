@@ -17,6 +17,7 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Added
 
+- Scripts: `render-riff/midi` (a plugin module, on by default): `cc(channel, controller)` (0..1) and `ccRaw(channel, controller)` (0..127) give the latest CC value, `notes()` the note on / off events of the current frame (`{type, channel, note, velocity, velocityRaw}`). Channels are 1..16 as in the MIDI panel. Values are latched at the start of each frame, so every hook of a frame reads the same ones. When the module is disabled, its types are not written and importing it is a Play diagnostic with file:line. The MIDI panel, mapping and slot bindings are unchanged.
 - `enabled` on every component (`data.enabled`, absent = on): a Mesh switched off is not drawn, a Light switched off gives no light; the inspector shows an Enabled row (not on the Camera). Scripts may write `enabled` of a non-script component (Play only), not a script component's own.
 - Inspector: Add Component offers the primary types while the entity is an Empty (Empty -> Light); the primary can be removed (Light -> Empty). Both are refused on an entity with a Missing component.
 
