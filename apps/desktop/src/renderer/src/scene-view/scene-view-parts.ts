@@ -16,19 +16,19 @@
  * - `selected`: every selected entity id (the shape outline, SV02e).
  *
  * What it draws is what the overlay drew before SV02a: helpers / icons / gizmo only while Gizmos
- * is on and a frame camera exists; the piloted actor gets no frustum, icon, helper or gizmo; in
- * Play a behaviour-driven actor also gets a ghost (dashed frustum + translucent icon) at its
- * authored pose, where the gizmo sits; the Main Camera under a Live shot is locked (greyed).
+ * is on and a frame camera exists; the piloted actor gets no frustum, icon, helper or gizmo; the
+ * Main Camera under a Live shot is locked (greyed).
  * SA04b (decision 0023): `scene` is the document as it renders (in Play: the scripts' override
  * patch applied, `effective`), so the gizmo, icons, helpers and picking follow the effective pose;
- * a script-driven actor gets no ghost. In Play a gizmo tool that would change a field a script
+ * a script-driven actor gets no ghost. SC01: the iPhone Camera (the last C403 ghost driver) is
+ * posed by the iPhone module's script component now, so nothing gets a ghost any more: the
+ * `ghost` fields below stay false / empty (the drawing paths are unused plumbing). In Play a gizmo tool that would change a field a script
  * writes (`scriptDriven`: Move = `transform.t`, Rotate = `transform.r`, Scale = `transform.s`) is
  * locked like C402 (greyed, not draggable) with the note "Driven by script: <field>"; the other
  * tools still work.
  */
 import { liveLockNote, type Mat4, type Scene, type SceneRegistry } from '@render-riff/scene';
 import type { SceneFrameCamera, SceneFrameCameraView } from '../host/scene-tab-stream';
-import { ghostsOf } from './ghosts';
 import {
   createViewCamera,
   gizmoBasis,
@@ -46,7 +46,6 @@ import type { ToolHandle } from './gizmo-view';
 import {
   frustumHelpers,
   frustumStyle,
-  ghostFrustumHelpers,
   lightHelpers,
   viewEye,
   type FrustumHelpers,
@@ -56,7 +55,7 @@ import {
 import { rotateLayout, type RotateLayout } from './rotate-math';
 import { FREE_HANDLE, withFreeSphere } from './free-rotate-math';
 import { SCALE_HANDLES, scaleLayout, type ScaleLayout } from './scale-math';
-import { iconLayouts, sceneIconsOf, type IconLayout, type SceneIcon } from './scene-icons';
+import { iconLayouts, sceneIconsOf, type IconLayout } from './scene-icons';
 
 /**
  * SA04b: the fields the scripts' override patch holds, per entity (`transform.t|r|s`,
@@ -264,13 +263,7 @@ export function sceneViewPartsOf(i: SceneViewPartsInput): SceneViewParts {
     ? (liveLockNote(scene, registry, t.id) ??
       (i.playing ? scriptLockNote(i.scriptDriven, t.id, state.tool) : null))
     : null;
-  // C403: the behaviour-driven actors of this frame get a ghost at their authored pose
   const frameCameras: readonly SceneFrameCameraView[] = i.camera?.cameras ?? [];
-  // P404: in Edit the behaviours are paused (every actor at its authored pose): no ghosts
-  const ghosts = i.playing
-    ? ghostsOf(scene, registry, worlds, frameCameras).filter((gh) => gh.id !== piloted)
-    : [];
-  const ghostIds = ghosts.map((gh) => gh.id);
   const helpers: HelperLine[] = [];
   // SV02h: every frustum's far side is capped relative to the Scene view camera's distance
   const eye = viewEye(vc);
@@ -280,16 +273,11 @@ export function sceneViewPartsOf(i: SceneViewPartsInput): SceneViewParts {
   // the cameras where the Game view has them this frame (runtime poses)
   const at = new Map<string, V3>();
   for (const v of frameCameras) {
-    // the Main Camera's entry is the rendered (blended) view: its icon stays at the actor,
-    // unless a behaviour drives it (C403: then the icon is live, the ghost at the actor)
-    if (v.main) {
-      if (ghostIds.includes(v.id)) at.set(v.id, translationOf(v.c2w));
-      continue;
-    }
+    // the Main Camera's entry is the rendered (blended) view: its icon stays at the actor
+    if (v.main) continue;
     at.set(v.id, translationOf(v.c2w));
     if (v.id !== piloted) frustum(frustumHelpers(v.c2w, v.proj, frustumStyle(v.live), { eye }));
   }
-  for (const gh of ghosts) frustum(ghostFrustumHelpers(gh.authored, gh.proj, eye));
   // G402: the Main Camera frustum last (on top of a settled live camera's)
   for (const v of frameCameras)
     if (v.main && v.id !== piloted)
@@ -298,12 +286,7 @@ export function sceneViewPartsOf(i: SceneViewPartsInput): SceneViewParts {
     const w: Mat4 | undefined = worlds.get(e.id);
     if (w && e.id !== piloted) helpers.push(...lightHelpers(e, w, e.id === id, vc));
   }
-  const live = sceneIconsOf(scene, runtime, worlds, registry, at, piloted);
-  const ghostIcons = ghosts.flatMap((gh): SceneIcon[] => {
-    const icon = live.find((x) => x.id === gh.id);
-    return icon ? [{ ...icon, world: translationOf(gh.authored), ghost: true as const }] : [];
-  });
-  const all = [...live, ...ghostIcons];
+  const all = sceneIconsOf(scene, runtime, worlds, registry, at, piloted);
   return {
     lines: helpers.map(sceneViewLineOf),
     icons: all.map((x) => ({
@@ -323,11 +306,11 @@ export function sceneViewPartsOf(i: SceneViewPartsInput): SceneViewParts {
           hover: locked ? null : state.hover,
           active: state.active,
           locked,
-          ghost: ghostIds.includes(t.id),
+          ghost: false,
         }
       : null,
     selected,
-    ghosts: ghostIds,
+    ghosts: [],
     helpers,
     layout,
     rotate,
