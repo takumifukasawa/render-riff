@@ -19,7 +19,6 @@ import {
   newComponentId,
   readScene,
   SCENE_VERSION,
-  SceneOpError,
   undoSceneDoc,
   validateScene,
   type ComponentItem,
@@ -160,7 +159,7 @@ describe('op paths address list items by id', () => {
         path: ['components', 'c-nope', 'data', 'distance'],
         value: 1,
       }),
-    ).toThrow(SceneOpError);
+    ).toThrow(expect.objectContaining({ name: 'SceneOpError' }));
   });
 });
 
@@ -191,7 +190,7 @@ describe('add / remove a component item with ops', () => {
   });
   it('removing an absent item fails', () => {
     expect(() => applySceneOp(base, { op: 'set', id: 'a', path: ['components', 'c-x'] })).toThrow(
-      SceneOpError,
+      expect.objectContaining({ name: 'SceneOpError' }),
     );
   });
   it('add + remove inside a transaction are one undo step', () => {

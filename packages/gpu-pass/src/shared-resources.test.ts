@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  SharedResourceMismatchError,
+  createSharedResourceMismatchError,
+  isSharedResourceMismatchError,
+  type SharedResourceMismatchError,
   type SharedBufferDecl,
   type SharedBufferExpect,
   createSharedResourceRegistry,
@@ -34,7 +36,7 @@ function mismatch(f: () => unknown): SharedResourceMismatchError {
   try {
     f();
   } catch (e) {
-    expect(e).toBeInstanceOf(SharedResourceMismatchError);
+    expect(isSharedResourceMismatchError(e)).toBe(true);
     return e as SharedResourceMismatchError;
   }
   throw new Error('expected a SharedResourceMismatchError');
@@ -150,5 +152,26 @@ describe('SharedResourceRegistry', () => {
     undeclare();
     expect(getSharedResource(r, 'field.density')).toBeNull();
     declareSharedResource(r, { ...DECL, provider: 'field2' });
+  });
+});
+
+describe('SharedResourceMismatchError', () => {
+  it('factory fields, message, name, stack and guard', () => {
+    const e = createSharedResourceMismatchError('a.b', ['p1', 'p2']);
+    expect(e).toBeInstanceOf(Error);
+    expect(e.name).toBe('SharedResourceMismatchError');
+    expect(e.resource).toBe('a.b');
+    expect(e.problems).toEqual(['p1', 'p2']);
+    expect(e.message).toBe('shared resource "a.b": p1; p2');
+    expect(typeof e.stack).toBe('string');
+    expect(isSharedResourceMismatchError(e)).toBe(true);
+    expect(isSharedResourceMismatchError(new Error('x'))).toBe(false);
+    expect(isSharedResourceMismatchError(undefined)).toBe(false);
+  });
+
+  it('structured clone drops the custom name, so the guard is false on a clone', () => {
+    const c = structuredClone(createSharedResourceMismatchError('a.b', ['p']));
+    expect(c.message).toBe('shared resource "a.b": p');
+    expect(isSharedResourceMismatchError(c)).toBe(false);
   });
 });

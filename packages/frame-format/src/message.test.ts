@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FrameFormatError,
+  isFrameFormatError,
+  type FrameFormatError,
   MESSAGE_HEADER_BYTES,
   MessageKind,
   createMessageReader,
@@ -24,10 +25,14 @@ describe('message framing', () => {
 
   it('decodeMessageBytes rejects truncated or trailing bytes', () => {
     const m = encodeMessage(MessageKind.stop, bytes(1, 2));
-    expect(() => decodeMessageBytes(m.subarray(0, m.length - 1))).toThrow(FrameFormatError);
+    expect(() => decodeMessageBytes(m.subarray(0, m.length - 1))).toThrow(
+      expect.objectContaining({ name: 'FrameFormatError' }),
+    );
     const extra = new Uint8Array(m.length + 1);
     extra.set(m);
-    expect(() => decodeMessageBytes(extra)).toThrow(FrameFormatError);
+    expect(() => decodeMessageBytes(extra)).toThrow(
+      expect.objectContaining({ name: 'FrameFormatError' }),
+    );
   });
 });
 
@@ -92,7 +97,9 @@ describe('MessageReader', () => {
       expect(() => pushMessageReader(r, header(kind, 64 * 1024 + 1))).toThrow(
         /message-too-large|exceeds|>/,
       );
-      expect(() => decodeMessageBytes(header(kind, 64 * 1024 + 1))).toThrow(FrameFormatError);
+      expect(() => decodeMessageBytes(header(kind, 64 * 1024 + 1))).toThrow(
+        expect.objectContaining({ name: 'FrameFormatError' }),
+      );
     }
     // a frame header of the same size is fine (just incomplete), as is the largest control size
     expect(
@@ -112,10 +119,12 @@ describe('MessageReader', () => {
     } catch (e) {
       err = e;
     }
-    expect(err).toBeInstanceOf(FrameFormatError);
+    expect(isFrameFormatError(err)).toBe(true);
     expect((err as FrameFormatError).code).toBe('message-too-large');
     // The stream is unusable after a framing error.
-    expect(() => pushMessageReader(r, bytes(0))).toThrow(FrameFormatError);
+    expect(() => pushMessageReader(r, bytes(0))).toThrow(
+      expect.objectContaining({ name: 'FrameFormatError' }),
+    );
   });
 
   it('accepts a message exactly at the size limit', () => {

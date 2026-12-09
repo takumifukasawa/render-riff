@@ -21,14 +21,17 @@ const MAX_PACKET_BYTES = 4 * 1024 * 1024;
 /** usbmuxd Result numbers. */
 export const UsbmuxResult = { ok: 0, badCommand: 1, badDevice: 2, connectionRefused: 3 } as const;
 
-export class UsbmuxError extends Error {
-  override readonly name = 'UsbmuxError';
-  constructor(
-    message: string,
-    readonly code: number | null = null,
-  ) {
-    super(message);
-  }
+export type UsbmuxError = Error & { name: 'UsbmuxError'; code: number | null };
+
+export function createUsbmuxError(message: string, code: number | null = null): UsbmuxError {
+  const e = new Error(message) as UsbmuxError;
+  e.name = 'UsbmuxError';
+  e.code = code;
+  return e;
+}
+
+export function isUsbmuxError(e: unknown): e is UsbmuxError {
+  return e instanceof Error && e.name === 'UsbmuxError' && 'code' in e;
 }
 
 export interface UsbDevice {
@@ -60,10 +63,10 @@ export function decodeUsbmuxPacket(
   const b = Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength);
   const total = b.readUInt32LE(0);
   if (total < USBMUX_HEADER_BYTES || total > MAX_PACKET_BYTES) {
-    throw new UsbmuxError(`usbmux: bad packet length ${String(total)}`);
+    throw createUsbmuxError(`usbmux: bad packet length ${String(total)}`);
   }
   if (b.readUInt32LE(8) !== MESSAGE_PLIST) {
-    throw new UsbmuxError(`usbmux: unsupported message type ${String(b.readUInt32LE(8))}`);
+    throw createUsbmuxError(`usbmux: unsupported message type ${String(b.readUInt32LE(8))}`);
   }
   if (buf.length < total) return null;
   return {
@@ -115,7 +118,7 @@ function createExchange(sock: net.Socket): Exchange {
 /** Wait for one packet. Leftover bytes after it stay in `rest`. */
 function readPacketExchange(self: Exchange, timeoutMs: number): Promise<PlistDict> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => done(new UsbmuxError('usbmux: reply timeout')), timeoutMs);
+    const timer = setTimeout(() => done(createUsbmuxError('usbmux: reply timeout')), timeoutMs);
     const done = (err: Error | null, v?: PlistDict) => {
       clearTimeout(timer);
       self.sock.off('data', onData);
@@ -133,15 +136,15 @@ function readPacketExchange(self: Exchange, timeoutMs: number): Promise<PlistDic
         self.sock.pause();
         done(null, parsePlist(pkt.xml) as PlistDict);
       } catch (e) {
-        done(e instanceof Error ? e : new UsbmuxError(String(e)));
+        done(e instanceof Error ? e : createUsbmuxError(String(e)));
       }
     };
     const onData = (c: Buffer) => {
       self.buf = Buffer.concat([self.buf, c]);
       tryParse();
     };
-    const onErr = (e: Error) => done(new UsbmuxError(`usbmux: ${e.message}`));
-    const onClose = () => done(new UsbmuxError('usbmux: connection closed before reply'));
+    const onErr = (e: Error) => done(createUsbmuxError(`usbmux: ${e.message}`));
+    const onClose = () => done(createUsbmuxError('usbmux: connection closed before reply'));
     self.sock.on('data', onData);
     self.sock.on('error', onErr);
     self.sock.on('close', onClose);
@@ -160,9 +163,9 @@ function takeRestExchange(self: Exchange): Buffer {
 function assertOkReply(reply: PlistDict, what: string): void {
   const n = reply['Number'];
   if (reply['MessageType'] !== 'Result' || typeof n !== 'number') {
-    throw new UsbmuxError(`usbmux: unexpected reply to ${what}`);
+    throw createUsbmuxError(`usbmux: unexpected reply to ${what}`);
   }
-  if (n !== UsbmuxResult.ok) throw new UsbmuxError(`usbmux: ${what} failed (Result ${n})`, n);
+  if (n !== UsbmuxResult.ok) throw createUsbmuxError(`usbmux: ${what} failed (Result ${n})`, n);
 }
 export type UsbmuxClient = {
   readonly socketPath: string;
@@ -193,11 +196,11 @@ function requestUsbmuxClient(
     const sock = net.connect(self.socketPath);
     const timer = setTimeout(() => {
       sock.destroy();
-      reject(new UsbmuxError('usbmux: connect timeout'));
+      reject(createUsbmuxError('usbmux: connect timeout'));
     }, self.timeoutMs);
     sock.once('error', (e) => {
       clearTimeout(timer);
-      reject(new UsbmuxError(`usbmux: cannot reach ${self.socketPath}: ${e.message}`));
+      reject(createUsbmuxError(`usbmux: cannot reach ${self.socketPath}: ${e.message}`));
     });
     sock.once('connect', () => {
       clearTimeout(timer);
@@ -226,7 +229,7 @@ export async function listDevicesUsbmuxClient(self: UsbmuxClient): Promise<UsbDe
   const { ex, reply } = await requestUsbmuxClient(self, { MessageType: 'ListDevices' });
   ex.sock.destroy();
   const list = reply['DeviceList'];
-  if (!Array.isArray(list)) throw new UsbmuxError('usbmux: ListDevices reply has no DeviceList');
+  if (!Array.isArray(list)) throw createUsbmuxError('usbmux: ListDevices reply has no DeviceList');
   return list.map(toDevice).filter((d): d is UsbDevice => d !== null && d.connectionType === 'USB');
 }
 

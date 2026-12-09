@@ -21,7 +21,7 @@
 import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import {
   MAX_SCENE_FILE_BYTES,
-  SceneOpError,
+  isSceneOpError,
   applySceneOps,
   parseSceneFile,
   sceneFileName,
@@ -132,7 +132,7 @@ export async function planSceneRewrites(
       });
     } catch (e) {
       await discard(plan.staged);
-      const why = e instanceof SceneOpError ? e.message : errText(e);
+      const why = isSceneOpError(e) ? e.message : errText(e);
       return { reason: `scene "${name}" could not be prepared for ${item.to}: ${why}` };
     }
   }

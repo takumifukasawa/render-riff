@@ -7,7 +7,8 @@ import { buildPlist, parsePlist } from './plist';
 import { startFakeUsbmuxd, type FakeUsbmuxd } from './testing/fake-usbmuxd';
 import {
   UsbmuxClient,
-  UsbmuxError,
+  createUsbmuxError,
+  isUsbmuxError,
   decodeUsbmuxPacket,
   encodeUsbmuxPacket,
   toNetworkPort,
@@ -154,11 +155,32 @@ describe('UsbmuxClient against a fake usbmuxd', () => {
     const port = (closed.address() as net.AddressInfo).port;
     await new Promise<void>((r) => closed.close(() => r()));
     await expect(client.connect(9, port)).rejects.toMatchObject({ name: 'UsbmuxError', code: 3 });
-    await expect(client.connect(42, port)).rejects.toBeInstanceOf(UsbmuxError);
+    await expect(client.connect(42, port)).rejects.toMatchObject({ name: 'UsbmuxError' });
   });
 
   it('fails fast when usbmuxd is not there', async () => {
     const c = createUsbmuxClient({ socketPath: `${mux.socketPath}.missing`, timeoutMs: 500 });
     await expect(c.listDevices()).rejects.toThrow(/usbmux/);
+  });
+});
+
+describe('UsbmuxError', () => {
+  it('factory fields, name, stack and guard', () => {
+    const e = createUsbmuxError('usbmux: x', 3);
+    expect(e).toBeInstanceOf(Error);
+    expect(e.name).toBe('UsbmuxError');
+    expect(e.message).toBe('usbmux: x');
+    expect(e.code).toBe(3);
+    expect(typeof e.stack).toBe('string');
+    expect(isUsbmuxError(e)).toBe(true);
+    expect(createUsbmuxError('y').code).toBeNull();
+    expect(isUsbmuxError(new Error('x'))).toBe(false);
+    expect(isUsbmuxError(null)).toBe(false);
+  });
+
+  it('structured clone drops the custom name, so the guard is false on a clone', () => {
+    const c = structuredClone(createUsbmuxError('usbmux: x', 3));
+    expect(c.message).toBe('usbmux: x');
+    expect(isUsbmuxError(c)).toBe(false);
   });
 });

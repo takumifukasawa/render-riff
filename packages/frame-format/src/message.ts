@@ -1,4 +1,4 @@
-import { FrameFormatError } from './errors';
+import { createFrameFormatError, isFrameFormatError, type FrameFormatError } from './errors';
 
 /** Message kinds (header byte 4). Unknown kinds must be passed through / skipped by readers. */
 export const MessageKind = {
@@ -36,9 +36,10 @@ export interface RawMessage {
 
 export function encodeMessage(kind: number, payload: Uint8Array): Uint8Array {
   if (!Number.isInteger(kind) || kind < 0 || kind > 255) {
-    throw new FrameFormatError('bad-header', `kind ${kind} is not a u8`);
+    throw createFrameFormatError('bad-header', `kind ${kind} is not a u8`);
   }
-  if (payload.length > 0xffffffff) throw new FrameFormatError('message-too-large', 'payload > u32');
+  if (payload.length > 0xffffffff)
+    throw createFrameFormatError('message-too-large', 'payload > u32');
   const out = new Uint8Array(MESSAGE_HEADER_BYTES + payload.length);
   new DataView(out.buffer).setUint32(0, payload.length, true);
   out[4] = kind;
@@ -51,17 +52,18 @@ export function decodeMessageBytes(
   bytes: Uint8Array,
   maxPayloadBytes = DEFAULT_MAX_PAYLOAD_BYTES,
 ): RawMessage {
-  if (bytes.length < MESSAGE_HEADER_BYTES) throw new FrameFormatError('truncated', 'short header');
+  if (bytes.length < MESSAGE_HEADER_BYTES)
+    throw createFrameFormatError('truncated', 'short header');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const len = view.getUint32(0, true);
   const limit = isControlKind(bytes[4]!)
     ? Math.min(maxPayloadBytes, DEFAULT_MAX_CONTROL_PAYLOAD_BYTES)
     : maxPayloadBytes;
   if (len > limit) {
-    throw new FrameFormatError('message-too-large', `${len} > ${limit} bytes`);
+    throw createFrameFormatError('message-too-large', `${len} > ${limit} bytes`);
   }
   if (bytes.length !== MESSAGE_HEADER_BYTES + len) {
-    throw new FrameFormatError(
+    throw createFrameFormatError(
       'truncated',
       `expected ${MESSAGE_HEADER_BYTES + len} bytes, got ${bytes.length}`,
     );
@@ -107,11 +109,11 @@ export function messageReaderBufferedBytes(r: MessageReader): number {
 }
 
 export function pushMessageReader(r: MessageReader, chunk: Uint8Array): RawMessage[] {
-  if (r.failed) throw new FrameFormatError('reader-failed', r.failed.message);
+  if (r.failed) throw createFrameFormatError('reader-failed', r.failed.message);
   try {
     return pushInner(r, chunk);
   } catch (e) {
-    if (e instanceof FrameFormatError) r.failed = e;
+    if (isFrameFormatError(e)) r.failed = e;
     throw e;
   }
 }
@@ -149,7 +151,7 @@ function payloadLength(r: MessageReader, bytes: Uint8Array, at: number): number 
     (bytes[at]! | (bytes[at + 1]! << 8) | (bytes[at + 2]! << 16) | (bytes[at + 3]! << 24)) >>> 0;
   const limit = isControlKind(bytes[at + 4]!) ? r.maxControl : r.max;
   if (len > limit) {
-    throw new FrameFormatError('message-too-large', `${len} > ${limit} bytes`);
+    throw createFrameFormatError('message-too-large', `${len} > ${limit} bytes`);
   }
   return len;
 }

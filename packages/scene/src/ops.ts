@@ -54,8 +54,16 @@ export type SceneOp =
   /** Move `id` under `parent` (null = root); `index` = its final index (default: unchanged). */
   | { op: 'reparent'; id: string; parent: string | null; index?: number };
 
-export class SceneOpError extends Error {
-  override name = 'SceneOpError';
+export type SceneOpError = Error & { name: 'SceneOpError' };
+
+export function createSceneOpError(message: string): SceneOpError {
+  const e = new Error(message) as SceneOpError;
+  e.name = 'SceneOpError';
+  return e;
+}
+
+export function isSceneOpError(e: unknown): e is SceneOpError {
+  return e instanceof Error && e.name === 'SceneOpError';
 }
 
 export interface SceneOpOptions {
@@ -73,7 +81,7 @@ export interface SceneOpResult {
 
 const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
 const fail = (msg: string): never => {
-  throw new SceneOpError(msg);
+  throw createSceneOpError(msg);
 };
 
 /** Deep copy of a JSON value (throws on anything that is not plain JSON). */

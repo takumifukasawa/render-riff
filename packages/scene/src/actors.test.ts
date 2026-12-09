@@ -20,7 +20,6 @@ import {
   registerComponentKind,
   registerComponentType,
   sceneRegistry,
-  SceneOpError,
   roleIcon,
   roleLabel,
   serializeSceneFile,
@@ -189,7 +188,7 @@ describe('registry (A401, V604: one registry kind)', () => {
         { op: 'add', entities: [{ ...e, components: [e.components[0]!] }] },
         { registry: r },
       ),
-    ).toThrow(SceneOpError);
+    ).toThrow(expect.objectContaining({ name: 'SceneOpError' }));
   });
 
   it('switching a light kind keeps shared values and resets the rest (one set of the data)', () => {

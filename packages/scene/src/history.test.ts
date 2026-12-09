@@ -13,7 +13,7 @@ import {
   beginPlaySceneDoc,
   endPlaySceneDoc,
   redoSceneDoc,
-  SceneOpError,
+  isSceneOpError,
   undoSceneDoc,
   type Entity,
   type Scene,
@@ -59,7 +59,7 @@ describe('applySceneDocUntracked (PB07)', () => {
   it('is all or nothing and refused inside a transaction', () => {
     const doc = createSceneDoc(scene(ent('a')));
     expect(() => applySceneDocUntracked(doc, [setX('a', 1), setX('missing', 2)])).toThrow(
-      SceneOpError,
+      expect.objectContaining({ name: 'SceneOpError' }),
     );
     expect(xOf(doc, 'a')).toBe(0);
     beginSceneTx(doc, 'drag');
@@ -111,7 +111,7 @@ describe('transactions', () => {
     const doc = createSceneDoc(scene(ent('a')));
     beginSceneTx(doc, 'bad');
     expect(() => applySceneDoc(doc, [setX('a', 1), { op: 'remove', id: 'x' }])).toThrow(
-      SceneOpError,
+      expect.objectContaining({ name: 'SceneOpError' }),
     );
     expect(xOf(doc, 'a')).toBe(0);
     expect(commitSceneTx(doc)).toBeNull();
@@ -311,7 +311,7 @@ describe('property: random op sequences then full undo return to the start', () 
           try {
             applySceneDoc(doc, randomOp(doc.scene, r, next));
           } catch (e) {
-            expect(e).toBeInstanceOf(SceneOpError);
+            expect(isSceneOpError(e)).toBe(true);
             refused++;
           }
         }

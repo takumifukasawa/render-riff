@@ -1,4 +1,4 @@
-import { FrameFormatError, type FrameFormatErrorCode } from './errors';
+import { createFrameFormatError, type FrameFormatErrorCode } from './errors';
 
 /** Small typed readers over parsed JSON. Unknown keys are ignored (forward compatibility). */
 export type Fields = {
@@ -9,13 +9,13 @@ export type Fields = {
 
 export function createFields(value: unknown, path: string, code: FrameFormatErrorCode): Fields {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new FrameFormatError(code, `${path} must be an object`);
+    throw createFrameFormatError(code, `${path} must be an object`);
   }
   return { obj: value as Record<string, unknown>, path, code };
 }
 
 export function fieldsFail(f: Fields, key: string, what: string): never {
-  throw new FrameFormatError(f.code, `${f.path}.${key} ${what}`);
+  throw createFrameFormatError(f.code, `${f.path}.${key} ${what}`);
 }
 
 export function fieldsHas(f: Fields, key: string): boolean {
@@ -68,7 +68,7 @@ export function parseJson(bytes: Uint8Array, code: FrameFormatErrorCode): unknow
   try {
     return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   } catch (e) {
-    throw new FrameFormatError(code, `invalid UTF-8 JSON (${(e as Error).message})`);
+    throw createFrameFormatError(code, `invalid UTF-8 JSON (${(e as Error).message})`);
   }
 }
 

@@ -12,7 +12,7 @@
  */
 import {
   applySceneOp,
-  SceneOpError,
+  isSceneOpError,
   type SceneOpOptions,
   type SceneOp,
   type ScenePath,
@@ -103,7 +103,7 @@ export function keptOps(
       cur = applySceneOp(cur, op, opts).scene;
       ops.push(op);
     } catch (e) {
-      if (!(e instanceof SceneOpError)) throw e;
+      if (!isSceneOpError(e)) throw e;
       skipped.push(m);
     }
   }
