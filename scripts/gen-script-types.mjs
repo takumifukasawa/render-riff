@@ -52,12 +52,47 @@ const CORE_TYPES = [
   ['modules', ['ModuleSpec', 'ModuleDefinition', 'SystemDef', 'SystemStage', 'SystemOrder']],
 ];
 /**
+ * SC02: `render-riff/midi` (packages/scene/src/midi.ts). Self-contained (a project has only these
+ * files); a test checks it against the runtime's types (`MidiScriptApi`, `MidiNoteEvent`).
+ */
+const MIDI_TYPES = `// render-riff/midi: MIDI input (a plugin module: when it is disabled this file is not written).
+// The values are latched at the start of each frame: every hook of one frame (each fixedUpdate
+// step, update, lateUpdate) reads the same CC values and note events. onEnable / start see the
+// previous frame's (on the first frame of a Play: the CC values at Play, no notes).
+
+/** One note event of the current frame. */
+export type MidiNoteEvent = {
+  /** \`off\` also for a note on with velocity 0. */
+  readonly type: 'on' | 'off';
+  /** 1..16. */
+  readonly channel: number;
+  /** 0..127 (60 = middle C). */
+  readonly note: number;
+  /** 0..1 (raw / 127). */
+  readonly velocity: number;
+  /** 0..127. */
+  readonly velocityRaw: number;
+};
+
+/**
+ * The latest value of control change \`controller\` (0..127) on \`channel\` (1..16, as the MIDI
+ * panel shows it), normalised to 0..1. 0 until the control moves. Throws on an argument out of range.
+ */
+export declare function cc(channel: number, controller: number): number;
+/** Same as \`cc\`, raw: an integer 0..127. */
+export declare function ccRaw(channel: number, controller: number): number;
+/** The note on / off events of this frame, in arrival order (empty when none came). */
+export declare function notes(): readonly MidiNoteEvent[];
+`;
+
+/**
  * `render-riff/<name>` modules that ship with the app, by the text of their `.d.ts`. A built-in
  * module of the registry without an entry here fails the test.
  */
 const MODULE_TYPES = {
   'render-riff/vfx':
     '// render-riff/vfx: the VFX module has no script API yet (its components are edited in the inspector).\nexport {};\n',
+  'render-riff/midi': MIDI_TYPES,
 };
 
 const HEADER =
