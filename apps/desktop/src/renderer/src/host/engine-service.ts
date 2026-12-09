@@ -266,7 +266,14 @@ export interface EngineServiceDeps {
 /** What the service needs of the MIDI input (midi/midi-input.ts `MidiInput`). */
 export type MidiSource = Pick<
   MidiInput,
-  'slots' | 'onMidiSlots' | 'getState' | 'subscribe' | 'startLearn' | 'cancelLearn' | 'resetMapping'
+  | 'slots'
+  | 'onMidiSlots'
+  | 'getState'
+  | 'subscribe'
+  | 'startLearn'
+  | 'cancelLearn'
+  | 'resetMapping'
+  | 'receive'
 >;
 
 /** Functions applied through host user pipelines (T409 post, T414 surface). */
@@ -837,6 +844,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     else midiIn?.startLearn(slot);
   });
   endpoint.onCommand('midi.resetMapping', () => midiIn?.resetMapping());
+  // SC03: the editor's debug keymap (a virtual device) -> the same path as a real device's message
+  endpoint.onCommand('midi.virtual', ({ data }) => midiIn?.receive(data));
 
   // --- engine status + stage-1 surface -------------------------------------------------------
   endpoint.emit({ type: 'engine.status', status: getStatusEngine(engine) });

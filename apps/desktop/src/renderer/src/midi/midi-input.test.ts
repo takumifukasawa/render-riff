@@ -189,6 +189,19 @@ describe('MidiInput', () => {
     ]);
   });
 
+  it('SC03: receive (the editor keymap device) is receiveMidiMessage', async () => {
+    const { midi } = await setup();
+    const got: number[][] = [];
+    onMidiMessageMidiInput(midi, (d) => got.push(Array.from(d)));
+    midi.receive([0xb0, 16, 127]);
+    midi.receive([0x90, 60, 100]);
+    expect(midi.slots[0]).toBe(1);
+    expect(got).toEqual([
+      [0xb0, 16, 127],
+      [0x90, 60, 100],
+    ]);
+  });
+
   it('reports unavailable when access is denied', async () => {
     const midi = createMidiInput({
       requestAccess: () => Promise.reject(new Error('denied')),

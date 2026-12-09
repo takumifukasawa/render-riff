@@ -85,6 +85,8 @@ export type EngineCommand =
   | { type: 'midi.learn'; slot: number | null }
   /** Back to the default (nanoKONTROL2) mapping. */
   | { type: 'midi.resetMapping' }
+  /** SC03: one raw message of the editor's virtual MIDI device (the debug keymap), fed to the output's MIDI input like a real device's. */
+  | { type: 'midi.virtual'; data: number[] }
   /** Show / hide the capture debug view (a dev view drawn in the output window). */
   | { type: 'captureDebug.toggle' }
   /** Show / hide the stage-3 view (Cmd/Ctrl+Shift+C, View menu: the editor sends the new state). */
