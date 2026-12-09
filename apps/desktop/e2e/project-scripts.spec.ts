@@ -10,6 +10,10 @@
 // SC01 (decision 0022 D, use case 3): a project script imports `render-riff/iphone` and reads the
 //    capture pose / tracking state while a clip plays (the fake sender's demo clip); the iPhone
 //    Camera is posed by the module's IphoneCamera component on the runner (the same pose).
+// SC04b (decision 0022 C): a project script imports `burst` from `render-riff/vfx` and bursts the
+//    Trails lane (Throttle 0, asleep) through a ref(Entity) prop once its `fire` prop turns on in
+//    Play: the lane's alive count goes up from 0 (the VFX dev hook's stats); a burst at a missing
+//    entity every frame does not turn the script off.
 // SB03 (decision 0022 C / E): a project component in the editor: Add Component lists it (group
 //    "Project scripts"), the inspector edits its props (authored, undoable), Play uses the value,
 //    a Play edit marked Keep after Stop is written on Stop, a save during Play shows "changed:
@@ -674,6 +678,125 @@ test('SC01: a project script reads the iPhone pose (render-riff/iphone) while a 
       .poll(async () => (await patchOf('sc01-reader'))?.s ?? null, { timeout: 10_000 })
       .toEqual([1, 1, 1]);
     expect((await patchOf('sc01-reader'))!.t![1]).not.toBe(-100);
+  } finally {
+    await launched.close();
+    rmSync(root, { recursive: true, force: true });
+    rmSync(userData, { recursive: true, force: true });
+  }
+});
+
+// SC04b: bursts the target's VFX lane every 0.1 s while `fire` is on; every frame it also bursts a
+// missing entity (a Console warning, never a throw that turns the script off)
+const BURSTER = [
+  "import { defineComponent, prop, Entity } from 'render-riff';",
+  "import { burst } from 'render-riff/vfx';",
+  '',
+  'export const Burster = defineComponent({',
+  "  id: 'burster',",
+  '  props: {',
+  '    target: prop.ref(Entity),',
+  '    fire: prop.boolean({ default: false }),',
+  '    count: prop.number({ default: 1000 }),',
+  '  },',
+  '  state: () => ({ next: 0 }),',
+  '  update(self, ctx) {',
+  "    burst('sc04b-nobody', 1);",
+  '    if (!self.props.fire || ctx.time < self.state.next) return;',
+  '    self.state.next = ctx.time + 0.1;',
+  '    burst(self.props.target, self.props.count);',
+  '  },',
+  '});',
+  '',
+].join('\n');
+
+test('SC04b: a project script bursts a VFX lane (render-riff/vfx) when its prop turns on', async () => {
+  test.setTimeout(240_000);
+  const root = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-sc04b-')));
+  mkdirSync(join(root, 'scripts'), { recursive: true });
+  writeFileSync(join(root, 'scripts', 'burster.ts'), BURSTER);
+  const userData = mkdtempSync(join(tmpdir(), 'rr-e2e-sc04b-ud-'));
+  mkdirSync(join(userData, 'recordings'), { recursive: true });
+  writeFileSync(
+    join(userData, 'recordings', 'demo.rrclip'),
+    await generateDemoClip({ seconds: 3 }),
+  );
+  const launched = await launchApp({ sketchRoot: root, userData });
+  const { hook } = launched;
+  const { editor, page } = hook;
+  // the Trails lane (Throttle 0: asleep, it spawns only what the script bursts)
+  const trails = () =>
+    page.evaluate(() => {
+      const s = (
+        window as unknown as {
+          __renderRiffVfx?: {
+            stats(): { id: string; alive: number | null; sleeping: boolean; throttle: number }[];
+          };
+        }
+      ).__renderRiffVfx
+        ?.stats()
+        .find((x) => x.id === 'trails');
+      return s ? { alive: s.alive ?? 0, sleeping: s.sleeping, throttle: s.throttle } : null;
+    });
+  try {
+    await expect
+      .poll(async () => (await scriptsState(hook))?.generation ?? 0, { timeout: 30_000 })
+      .toBeGreaterThan(0);
+    expect((await scriptsState(hook))!.diagnostics).toEqual([]);
+    expect(
+      readFileSync(join(root, '.render-riff', 'types', 'modules', 'vfx.d.ts'), 'utf8'),
+    ).toContain('export declare function burst(');
+
+    await expect
+      .poll(() => editor.evaluate(() => window.__renderRiffTest!.scene?.state()?.origin ?? null), {
+        timeout: 30_000,
+      })
+      .toBeTruthy();
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
+    await addIphone(editor, page);
+    const sparks = testEntity({
+      id: 'sc04b-sparks',
+      name: 'Sparks',
+      role: 'particles',
+      data: { lane: 'trails' },
+    });
+    const burster: Entity = {
+      ...entity('sc04b-burster', 'burster'),
+      components: [
+        { id: 'c', type: 'burster', data: { target: 'sc04b-sparks', fire: false, count: 1000 } },
+      ],
+    };
+    await editor.evaluate(
+      (o) => window.__renderRiffTest!.scene!.apply!(o as never),
+      [{ op: 'add', entities: [sparks, burster] }],
+    );
+    await page.evaluate(() => window.api!.capture.play({ file: 'demo.rrclip', loop: true }));
+    await expect.poll(trails, { timeout: 30_000 }).toMatchObject({ throttle: 0, sleeping: true });
+
+    // Play with `fire` off: the clip plays, the lane stays asleep and empty
+    await play(hook);
+    // (the Main Camera's Orbit and the iPhone Camera run as well: only the burster is looked at)
+    const bursterState = async () =>
+      (await page.evaluate(() => window.__renderRiffTest!.scripts!.status()))?.instances.find(
+        (i) => i.entity === 'sc04b-burster',
+      )?.state ?? null;
+    await expect.poll(bursterState, { timeout: 20_000 }).toBe('enabled');
+    await page.waitForTimeout(1500);
+    expect(await trails()).toMatchObject({ alive: 0, sleeping: true });
+
+    // `fire` on (a Play edit): the bursts wake the lane and its particles go up
+    await editor.evaluate(
+      (o) => window.__renderRiffTest!.scene!.apply!(o as never),
+      [{ op: 'set', id: 'sc04b-burster', path: ['components', 'c', 'data', 'fire'], value: true }],
+    );
+    await expect
+      .poll(async () => (await trails())?.alive ?? 0, { timeout: 20_000 })
+      .toBeGreaterThan(0);
+    expect((await trails())!.throttle).toBe(0);
+    // the missing-entity burst every frame warned, it did not turn the script off
+    expect(await bursterState()).toBe('enabled');
   } finally {
     await launched.close();
     rmSync(root, { recursive: true, force: true });
