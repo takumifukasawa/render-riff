@@ -130,8 +130,13 @@ test('project scripts: spin.ts runs in Play, a save applies on Restart, errors c
       'project.writeTypes',
       {},
     );
-    expect(written).toMatchObject({ tsconfig: 'kept', modules: ['render-riff/vfx'] });
+    // SC02: the MIDI plugin is on by default, so its types are written too
+    expect(written).toMatchObject({
+      tsconfig: 'kept',
+      modules: ['render-riff/midi', 'render-riff/vfx'],
+    });
     expect(readFileSync(join(typesDir, 'modules', 'vfx.d.ts'), 'utf8')).toContain('export');
+    expect(readFileSync(join(typesDir, 'modules', 'midi.d.ts'), 'utf8')).toContain('ccRaw');
 
     // the component on an entity: nothing runs in Edit
     await expect
