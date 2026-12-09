@@ -26,6 +26,7 @@ import {
   holdProjectScriptRunner,
   midiFeed,
   resetMidiFeed,
+  resetScriptWarn,
   resetVfxOutput,
   restartScriptRunner,
   setPlayingScriptRunner,
@@ -64,6 +65,13 @@ export type ScriptOutputDeps = {
   vfx?: VfxOutput;
   /** SC04b: n particles on the output's VFX lane `lane` this frame; false = no such lane runs. */
   burst?: (lane: string, n: number) => boolean;
+  /** RC01 (C2): drop the bursts handed to the lanes that no step consumed yet (Restart / Stop). */
+  clearBursts?: () => void;
+  /**
+   * RC01 (CC2): the output's lanes have a live capture to spawn from (a burst spawns nothing
+   * without one: it is accepted by `burst`, then warned about once per run). Absent = not checked.
+   */
+  captureLive?: () => boolean;
   addClient: (c: HostClient) => () => void;
   /** The scene the output renders (null = none yet). */
   scene: () => Scene | null;
@@ -209,13 +217,30 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
   const vfx = d.vfx ?? vfxOutput;
   setVfxContext(vfx, () => (runner.playing ? runner.lastCtx : null));
   const flushBursts = () => {
-    for (const [lane, n] of takeVfxBursts(vfx))
+    const requests = takeVfxBursts(vfx);
+    // RC01 (C1): requests made while not playing (a Stop's onDestroy) belong to no run
+    if (!runner.playing) return;
+    for (const [lane, n] of requests) {
       if (!(d.burst?.(lane, n) ?? false))
         warnVfxOnce(
           vfx,
           `output-lane:${lane}`,
           `burst: no VFX lane "${lane}" runs in the output (3D view closed or unknown lane); ignored`,
         );
+      else if (d.captureLive && !d.captureLive())
+        warnVfxOnce(
+          vfx,
+          'no-capture',
+          'burst: no live capture (phone / clip) to spawn from, so nothing appears; dropped',
+        );
+    }
+  };
+  // a new run (Play / Restart): the MIDI notes, the burst requests and the warnings of the old one end
+  const resetRun = () => {
+    resetMidiFeed(d.midi ?? midiFeed); // SC02: notes from before Play belong to no frame
+    resetVfxOutput(vfx);
+    d.clearBursts?.();
+    resetScriptWarn();
   };
   // SB02: the runner waits for a Play / Restart load (the token of the newest one)
   let gated = false;
@@ -238,7 +263,11 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
       void reload(p)
         .catch(() => {})
         .finally(() => {
-          if (token === loadToken) gated = false;
+          if (token !== loadToken) return;
+          gated = false;
+          // RC01 (C3): notes that came during the load belong to no frame; the first frame's CC
+          // values are the ones at the gate's opening
+          resetMidiFeed(d.midi ?? midiFeed);
         });
     });
   };
@@ -342,8 +371,7 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
     setPlaying: (p, press = true) => {
       keep.clear();
       if (p && !runner.playing) {
-        resetMidiFeed(d.midi ?? midiFeed); // SC02: notes from before Play belong to no frame
-        resetVfxOutput(vfx);
+        resetRun();
         if (press) release();
         requestReload(press ? 'play' : 'resume'); // SB02: Play runs what is saved now
       }
@@ -354,6 +382,11 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
         loadToken++;
       }
       setPlayingScriptRunner(runner, p);
+      // RC01 (C1): the teardown's hooks (onDestroy) may have burst: those requests end with the run
+      if (!p) {
+        resetVfxOutput(vfx);
+        d.clearBursts?.();
+      }
       sendAll();
     },
     restart: () => {
@@ -362,9 +395,8 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
         release();
         requestReload('play'); // SB02: Restart applies the saved scripts
       }
-      resetMidiFeed(d.midi ?? midiFeed);
-      resetVfxOutput(vfx);
       restartScriptRunner(runner);
+      resetRun(); // RC01 (C1): after the teardown, whose onDestroy bursts belong to the old run
       sendAll();
     },
     held: () => held,

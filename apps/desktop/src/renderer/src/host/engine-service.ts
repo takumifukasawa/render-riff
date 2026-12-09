@@ -172,7 +172,7 @@ import type {
   PlayLinkState,
   ScriptsStateEvent,
 } from './protocol';
-import type { MidiInput } from '../midi/midi-input';
+import { isMidiMessage, type MidiInput } from '../midi/midi-input';
 import type { RenderHost } from './render-host';
 import {
   acquireDeviceRenderHost,
@@ -302,6 +302,11 @@ const CLOSED_VIEW_PARAMS: ReadonlyMap<string, ParamDecl> = new Map(
 const MIDI_STATE_MS = 33;
 
 export interface EngineService {
+  /**
+   * RC01 (C5): ends the scripts' hold on this service: the script runner leaves the frame loop and
+   * the process-wide warn sink / iPhone source (closures over this service) are cleared.
+   */
+  dispose(): void;
   /** The stage-1 apply controller (null without the compiler API). Test hooks / measure only. */
   readonly controller: ApplyController | null;
   readonly engine: Engine;
@@ -846,7 +851,19 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   });
   endpoint.onCommand('midi.resetMapping', () => midiIn?.resetMapping());
   // SC03: the editor's debug keymap (a virtual device) -> the same path as a real device's message
-  endpoint.onCommand('midi.virtual', ({ data }) => midiIn?.receive(data));
+  // RC01 (C-AZ-3 / C4): a malformed message is dropped (no throw); a message that cannot be
+  // delivered (no MIDI input here, or a bad payload) is counted and logged at debug level, not lost silently
+  let midiDropped = 0;
+  const dropMidi = (why: string) => {
+    midiDropped++;
+    if (midiDropped === 1 || midiDropped % 100 === 0)
+      console.debug(`[midi] virtual message dropped (${why}); ${midiDropped} dropped so far`);
+  };
+  endpoint.onCommand('midi.virtual', ({ data }) => {
+    if (!isMidiMessage(data)) return dropMidi('malformed');
+    if (!midiIn) return dropMidi('no MIDI input in this output');
+    midiIn.receive(data);
+  });
 
   // --- engine status + stage-1 surface -------------------------------------------------------
   endpoint.emit({ type: 'engine.status', status: getStatusEngine(engine) });
@@ -913,6 +930,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     safe: () => d.host.panic.mode() === 'bypass',
     // SC04b: `render-riff/vfx` bursts go to the stage-3 view's VFX lanes (none while it is closed)
     burst: (lane, n) => runtime?.burstVfx(lane, n) ?? false,
+    // RC01: a Restart / Stop ends the run's bursts that no lane step consumed yet; a burst needs a live capture
+    clearBursts: () => runtime?.clearBursts(),
+    captureLive: () => runtime?.captureLive() ?? false,
   });
   // RV02: the Post Process Volume follows script writes (after the scripts, before the views)
   addClientRenderHost(d.host, { order: SCRIPT_CLIENT_ORDER + 10, frame: () => syncPost() });
@@ -1548,6 +1568,11 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       editorLinked = port !== null; // P404: a new editor link / none
       if (port !== null) editorLinks++;
       if (linkSceneTabOutput(sceneTab, port)) syncScene();
+    },
+    dispose: () => {
+      scripts.dispose();
+      setScriptWarnSink(null);
+      setIphoneSource(iphoneInput, null);
     },
     playing: () => playing,
     scripts: () => scripts.status(),

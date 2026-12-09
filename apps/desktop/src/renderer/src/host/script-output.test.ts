@@ -706,3 +706,126 @@ describe('script output: render-riff/vfx bursts (SC04b)', () => {
     expect(t.warnings).toHaveLength(2);
   });
 });
+
+describe('RC01: run boundaries of the output (C1 / C3 / CC2)', () => {
+  function runSetup(o: { captureLive?: () => boolean; withReload?: boolean } = {}) {
+    const warnings: string[] = [];
+    const vfx = createVfxOutput((m) => warnings.push(m));
+    const midi = createMidiFeed();
+    const cleared: string[] = [];
+    const Burster = defineComponent({
+      id: 'burster',
+      update: () => {},
+      onDestroy: () => vfxScriptApi(vfx).burst('e', 7),
+    });
+    const registry = createModuleRegistry();
+    registerModules(registry, [coreModule, createVfxModule(vfx)], {
+      builtin: true,
+      alwaysOn: true,
+    });
+    registerModule(registry, defineModule({ name: 'project', components: [Burster] }));
+    let client: HostClient | null = null;
+    const bursts: string[] = [];
+    let finishLoad: (() => void) | null = null;
+    const out = createScriptOutput({
+      registry,
+      vfx,
+      midi,
+      burst: (l, n) => {
+        bursts.push(`${l} ${n}`);
+        return true;
+      },
+      clearBursts: () => void cleared.push('clear'),
+      ...(o.captureLive ? { captureLive: o.captureLive } : {}),
+      ...(o.withReload ? { reload: () => new Promise<void>((r) => void (finishLoad = r)) } : {}),
+      addClient: (c) => {
+        client = c;
+        return () => {};
+      },
+      scene: () =>
+        scene([
+          { id: 'p', type: 'particles', data: { lane: 'pointcloud' } },
+          { id: 'b', type: 'burster', data: {} },
+        ]),
+      resolveParam: () => undefined,
+      emit: () => {},
+    });
+    return {
+      vfx,
+      out,
+      midi,
+      bursts,
+      warnings,
+      cleared,
+      frame: () => client!.frame(hostFrame()),
+      finish: () => finishLoad!(),
+    };
+  }
+
+  it('C1: an onDestroy burst of a Restart does not land in the new run', () => {
+    const t = runSetup();
+    t.out.setPlaying(true);
+    t.frame(); // lastCtx exists
+    t.out.restart(); // teardown: onDestroy bursts into the queue
+    expect(t.vfx.requests.size).toBe(0);
+    t.frame();
+    expect(t.bursts).toEqual([]);
+  });
+
+  it('C1: an onDestroy burst of a Stop does not fire in Edit', () => {
+    const t = runSetup();
+    t.out.setPlaying(true);
+    t.frame();
+    t.out.setPlaying(false);
+    t.frame();
+    expect(t.bursts).toEqual([]);
+    expect(t.cleared.length).toBeGreaterThan(0); // handed-over bursts end with the run
+  });
+
+  it('C2: Restart clears the bursts already handed to the lanes', () => {
+    const t = runSetup();
+    t.out.setPlaying(true);
+    const before = t.cleared.length;
+    t.out.restart();
+    expect(t.cleared.length).toBeGreaterThan(before);
+  });
+
+  it('C3: notes received while the Play load is pending belong to no frame', async () => {
+    const t = runSetup({ withReload: true });
+    t.out.setPlaying(true);
+    await Promise.resolve();
+    pushMidiMessage(t.midi, [0x90, 60, 100]);
+    pushMidiMessage(t.midi, [0xb0, 1, 50]);
+    t.finish();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(t.midi.pending).toEqual([]);
+    expect(t.midi.frame[1]).toBe(50); // the CC values at the gate's opening
+    pushMidiMessage(t.midi, [0x90, 61, 100]);
+    expect(t.midi.pending).toHaveLength(1);
+  });
+
+  it('CC2: a burst with no live capture warns once per run, still goes to the lane', () => {
+    let live = false;
+    const t = runSetup({ captureLive: () => live });
+    t.out.setPlaying(true);
+    const Burst = () => vfxScriptApi(t.vfx).burst('e', 3);
+    t.frame(); // the runner's context exists from its first frame
+    Burst();
+    t.frame();
+    Burst();
+    t.frame();
+    expect(t.bursts).toEqual(['pointcloud 3', 'pointcloud 3']);
+    expect(t.warnings.filter((w) => /no live capture/.test(w))).toHaveLength(1);
+    t.out.restart();
+    t.frame();
+    Burst();
+    t.frame();
+    expect(t.warnings.filter((w) => /no live capture/.test(w))).toHaveLength(2);
+    live = true;
+    t.out.restart();
+    t.frame();
+    Burst();
+    t.frame();
+    expect(t.warnings.filter((w) => /no live capture/.test(w))).toHaveLength(2);
+  });
+});
