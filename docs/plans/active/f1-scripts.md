@@ -57,8 +57,8 @@ Slice C: plugins
 
 | # | Task | State | Notes |
 |---|---|---|---|
-| SC01 | iPhone plugin module: `iphoneCamera` driving as a behaviour of the iphone module, `render-riff/iphone` exports (pose, ...), disabled handling | todo | |
-| SC02 | MIDI plugin module: `render-riff/midi` (CC values, note events); panel / mapping UI unchanged | todo | |
+| SC01 | iPhone plugin module: `iphoneCamera` driving as a behaviour of the iphone module, `render-riff/iphone` exports (pose, ...), disabled handling | done (merge 7974a4a) | |
+| SC02 | MIDI plugin module: `render-riff/midi` (CC values, note events); panel / mapping UI unchanged | done (2761515) | |
 | SC03 | MIDI debug keymap: virtual device in the editor and dev builds (Game view focus), keymap JSON in the MIDI plugin settings, on / off in the MIDI panel (off by default) | todo | |
 | SC04 | Module list with dependencies (read-only) and the enabled state in `project.json` (hand-edited until F5's toggle UI) | todo | |
 | SC04b | VFX script API: `render-riff/vfx` exports actions such as `burst(vfx, n)` (0022 C) and its `.d.ts`, for use case 2 | todo | slice B review 2026-12-08: no task covered the VFX burst |
@@ -116,6 +116,7 @@ Slice D: spawn (decided after A-C are tried)
 - 2026-12-09: slice C started. SC01 (iPhone module) and SC02 (MIDI module) run in parallel worktrees (e2e queue on the machine-wide lock, CS01); then SC04b, SC03, SC04, SC05.
 - 2026-12-09: SC01 done: `render-riff/iphone` plugin module (`packages/scene/src/iphone-module.ts`, registered as a built-in plugin, enabled, not always on): `IphoneCamera` (type `iphoneCamera`) writes the capture pose to the override patch in `update`; exports `getPose` / `getTrackingState` / `IphoneCamera` (sampled once per frame by an update-before system from `iphoneInput`, fed by the output's stage-3 runtime); `scene-cameras.ts` no longer drives the capture, a capture camera is usable only while the module is active; runner `externalWorld` and the C403 capture ghost removed (0023). Disabled module: no instance, no types, import = Play diagnostic; the editor does not yet show it as inactive (SC04). e2e `project-scripts.spec.ts` SC01 test (a project script reads the pose while the demo clip plays).
 - 2026-12-09: SC02 done: `render-riff/midi` plugin module (`packages/scene/src/midi.ts`; `cc` / `ccRaw` / `notes` over `midiFeed`, latched by its `update` / `before` system; channels 1..16), the output's MIDI input feeds it (`onMidiMessageMidiInput`; `receiveMidiMessage` for SC03's virtual device), Play / Restart reset it, `.d.ts` in `MODULE_TYPES` checked against the runtime types.
+- 2026-12-09: SC02 done and merged (08bc104, conflict fix 2761515): `render-riff/midi` (channels 1..16 like the panel, CC / notes latched per frame; onEnable / start see the previous frame, accepted). Orchestrator decisions on SC01 questions: iPhone Camera in Play shows only "Driven by capture", Keep of the capture pose stays; editor display of disabled plugin components and the dead C403 ghost code go to SC04. Check 18/2: grade A7 (in the apply window, load 10-40; 3/3 alone at load 5-7) and a sketch-files vitest timeout (passed alone). Next: SC04b and SC03 in parallel worktrees (prompts from `.claude/skills/worktree-task/prompt-template.md` + `.harness/state/instructions/slice-c-common.txt`), then SC04, SC05.
 
 ## Open questions
 

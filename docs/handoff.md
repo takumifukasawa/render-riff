@@ -26,7 +26,7 @@
 
 1. slice B は push 済み（bc507d8、2026-12-08）。packaged の app で script を 1 つ手で読ませると、未検証の経路（tech-debt 2026-12-08）が埋まる（任意）。
    - 3e927eb（SB06 の commit）には統括の docs（SB05b の行、roadmap の VJ の案）が混ざっている。内容は正しい。
-2. **F1 slice C**（SC01〜SC05、SC04b。plans/active/f1-scripts.md）。files_scope が重ならないタスク（iPhone / MIDI の plugin module など）は worktree で並べる。scene v6 / v7 と check-speed は完了・未 push（push はユーザーの指示で。直前に `--full`）。
+2. **F1 slice C**（plans/active/f1-scripts.md、state は `.harness/state/progress.json`）。SC01（iPhone module）・SC02（MIDI module）は完了・`stage4` に merge 済み・未 push。次は SC04b（VFX API）と SC03（MIDI debug keymap）を Orca worktree で並べる（`scripts/agent/wt-new.sh`、指示は worktree-task の prompt-template + `.harness/state/instructions/slice-c-common.txt`）。その後 SC04（受け入れ条件に SC01 の残り 4 件を追加済み）、SC05。トークン節約の運用は prompt-template の Notes と memory。
 3. 残り: T408（LiMixer とのルック比較、人間）、frame-debugger.spec の Q96 判定（相対ルール案）、project.ts resolveOnce の同期 stat、プロジェクターでの配置の確認、Windows のメニューバーの目視。
 4. 後で決める: 見た目の調整（ユーザー 2026-12-05: 後でやる。Storybook は入れず、0017 の design reference page + `vj-tokens.css` で値を詰める）、拡張の付け外し（F5 と一緒に設計）。native wgpu は別セッションで扱う。
 
