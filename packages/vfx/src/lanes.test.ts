@@ -8,6 +8,7 @@ import {
   frameLaneController,
   setThrottleLaneController,
   sleepingLaneController,
+  burstLaneController,
 } from './lanes';
 import { POINT_CLOUD } from './effects/point-cloud';
 import { resolveEffect } from './schema';
@@ -47,6 +48,40 @@ describe('lane config', () => {
 });
 
 describe('LaneController', () => {
+  it('SC04b: a burst adds n to the next step only, wakes a sleeping lane, ignores the throttle', () => {
+    const l = pointCloud();
+    expect(sleepingLaneController(l)).toBe(true);
+    burstLaneController(l, 30);
+    burstLaneController(l, 12);
+    expect(frameLaneController(l, 1 / 60, false)).toEqual({ run: true, spawnRequest: 42 });
+    expect(frameLaneController(l, 1 / 60, false)).toEqual({ run: true, spawnRequest: 0 });
+    // on top of this step's own spawning
+    setThrottleLaneController(l, 1);
+    burstLaneController(l, 5);
+    expect(frameLaneController(l, 1 / 60, true).spawnRequest).toBe(76_800 + 5);
+  });
+
+  it('SC04b: a burst stays awake 1 s at Throttle 0, then sleeps; capped by the capacity', () => {
+    const l = pointCloud();
+    burstLaneController(l, 1);
+    let t = 0;
+    while (t < 0.99) {
+      expect(frameLaneController(l, 0.1, false).run).toBe(true);
+      t += 0.1;
+    }
+    expect(frameLaneController(l, 0.1, false).run).toBe(false);
+    burstLaneController(l, 1e9);
+    expect(frameLaneController(l, 0.1, false).spawnRequest).toBe(l.effect.def.capacity);
+  });
+
+  it('SC04b: burst ignores non-positive and non-finite counts', () => {
+    const l = pointCloud();
+    burstLaneController(l, 0);
+    burstLaneController(l, -3);
+    burstLaneController(l, Number.NaN);
+    expect(frameLaneController(l, 1 / 60, false)).toEqual({ run: false, spawnRequest: 0 });
+  });
+
   it('defaults to Throttle 0 and asleep: no dispatch, no draw', () => {
     const l = pointCloud();
     expect(throttleLaneController(l)).toBe(0);

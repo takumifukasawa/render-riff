@@ -122,6 +122,8 @@ export type LaneController = {
   readonly rate: RateAccumulator;
   readonly index: number;
   readonly effect: ResolvedEffect;
+  /** SC04b: particles requested by `burstLaneController` for the next step (on top of its own). */
+  burst: number;
 };
 
 export function createLaneController(index: number, effect: ResolvedEffect): LaneController {
@@ -131,6 +133,7 @@ export function createLaneController(index: number, effect: ResolvedEffect): Lan
     rate: createRateAccumulator(),
     index,
     effect,
+    burst: 0,
   };
   return self;
 }
@@ -151,12 +154,28 @@ export function sleepingLaneController(self: LaneController): boolean {
   return sleepingSleepTimer(self.sleep);
 }
 
+/**
+ * SC04b (`burst(vfx, n)` of `render-riff/vfx`): n more particles on the lane's next step, whatever
+ * its Throttle (an explicit count, as Unity's `ParticleSystem.Emit`). A sleeping lane wakes: it
+ * stays awake at least `SLEEP_AFTER_S` after the burst's step, then sleeps again at Throttle 0
+ * (its particles stop drawing then). Requests add up until that step and are capped by the
+ * capacity; the GPU caps them again by the free slots, and spawns nothing without a live capture
+ * (lanes spawn from it). Non-positive / non-finite n: nothing.
+ */
+export function burstLaneController(self: LaneController, n: number): void {
+  if (!(n > 0) || !Number.isFinite(n)) return;
+  self.burst = Math.min(self.burst + Math.floor(n), self.effect.def.capacity);
+}
+
 /** Advance by dt; `captureRefreshed` = a new depth frame went live since the last frame. */
 export function frameLaneController(
   self: LaneController,
   dt: number,
   captureRefreshed: boolean,
 ): LaneFrame {
+  const burst = self.burst;
+  self.burst = 0;
+  if (burst > 0) self.sleep.low = 0; // a burst wakes the lane
   if (updateSleepTimer(self.sleep, self.throttleValue, dt)) {
     resetRateAccumulator(self.rate);
     return { run: false, spawnRequest: 0 };
@@ -173,5 +192,5 @@ export function frameLaneController(
         : Number(s['gridCols'] ?? 0) * Number(s['gridRows'] ?? 0);
     n = burstCount(base, self.throttleValue, cap);
   }
-  return { run: true, spawnRequest: n };
+  return { run: true, spawnRequest: Math.min(n + burst, cap) };
 }

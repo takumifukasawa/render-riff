@@ -60,6 +60,7 @@ import {
   sleepingLaneController,
   throttleLaneController,
   frameLaneController,
+  burstLaneController,
 } from './lanes';
 import type { EffectDef } from './schema';
 
@@ -246,6 +247,21 @@ export function resetVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic
   self: VfxLayer<O, D>,
 ): void {
   for (const l of self.lanes) if (l.gpu) resetLaneGpu(l.gpu);
+}
+
+/**
+ * SC04b: n more particles on lane `id`'s next simulated step (`burstLaneController`: whatever the
+ * Throttle, a sleeping lane wakes). False when the layer has no such lane.
+ */
+export function burstVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+  id: string,
+  n: number,
+): boolean {
+  const l = self.lanes.find((x) => idLaneController(x.ctl) === id);
+  if (!l) return false;
+  burstLaneController(l.ctl, n);
+  return true;
 }
 
 /** Same as `params(id).set('throttle', v)` (clamped to 0..1; non-finite = 0). */

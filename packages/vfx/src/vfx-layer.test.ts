@@ -21,8 +21,9 @@ import {
   simulateVfxLayer,
   drawTransparentVfxLayer,
   resetVfxLayer,
+  burstVfxLayer,
 } from './vfx-layer';
-import { DEFAULT_LANE_CONFIG } from './lanes';
+import { DEFAULT_LANE_CONFIG, frameLaneController } from './lanes';
 import { LANE_FLAG, LANE_UNIFORM_BYTES } from './layout';
 
 const any = (): unknown => new Proxy(function () {}, { get: () => any(), apply: () => any() });
@@ -148,5 +149,17 @@ describe('VfxLayer compute node + draw hooks (T406)', () => {
     expect(laneFlags.map((f) => (f & LANE_FLAG.reset) !== 0)).toEqual(
       Array.from({ length: lanes }, () => [true, false]).flat(),
     );
+  });
+});
+
+describe('burstVfxLayer (SC04b)', () => {
+  it('queues n on the named lane for its next step; an unknown lane is false', () => {
+    const l = createVfxLayer({ log: { info() {}, warn() {} } });
+    expect(burstVfxLayer(l, 'pointcloud', 25)).toBe(true);
+    expect(burstVfxLayer(l, 'nope', 25)).toBe(false);
+    const pc = l.lanes.find((x) => x.ctl.effect.def.id === 'pointcloud')!;
+    const other = l.lanes.find((x) => x.ctl.effect.def.id !== 'pointcloud')!;
+    expect(frameLaneController(pc.ctl, 1 / 120, false)).toEqual({ run: true, spawnRequest: 25 });
+    expect(frameLaneController(other.ctl, 1 / 120, false).spawnRequest).toBe(0);
   });
 });
