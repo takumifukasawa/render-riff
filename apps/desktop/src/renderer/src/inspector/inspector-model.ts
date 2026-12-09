@@ -236,6 +236,9 @@ export function globalSections(): SectionSpec[] {
         ),
         custom('midi-reset', 'Reset mapping'),
         custom('midi-bindable', 'Bindable params', ['targets']),
+        // SC03: the debug keymap (keyboard -> a virtual MIDI device in the Game view)
+        custom('midi-keymap', 'Keyboard device', ['keymap', 'debug', 'virtual']),
+        custom('midi-keymap-json', 'Keymap', ['json', 'keys']),
       ],
     },
     {

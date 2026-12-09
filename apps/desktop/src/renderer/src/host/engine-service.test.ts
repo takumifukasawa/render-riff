@@ -147,6 +147,7 @@ function fakeMidiSource() {
     startLearn: () => {},
     cancelLearn: () => {},
     resetMapping: () => {},
+    receive: vi.fn(),
   };
   return {
     source: src as unknown as MidiSource,
@@ -549,6 +550,7 @@ describe('engine service (engine side of the protocol)', () => {
       }),
       cancelLearn: vi.fn(),
       resetMapping: vi.fn(),
+      receive: vi.fn(),
     };
     const s = setup({ midi: midi as unknown as MidiSource });
     const editor = connectEditor(s.endpoint);
@@ -569,6 +571,10 @@ describe('engine service (engine side of the protocol)', () => {
     expect(midi.startLearn).toHaveBeenCalledWith(2);
     expect(midi.cancelLearn).toHaveBeenCalledTimes(1);
     expect(midi.resetMapping).toHaveBeenCalledTimes(1);
+    // SC03: the editor's debug keymap device -> the output's MIDI input, as a raw message
+    editor.client.send({ type: 'midi.virtual', data: [0xb0, 16, 127] });
+    await tick();
+    expect(midi.receive).toHaveBeenCalledWith([0xb0, 16, 127]);
     expect(editor.last('midi.state')).toMatchObject({ learning: 2 });
   });
 

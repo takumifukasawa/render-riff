@@ -4,7 +4,8 @@
  * output process like the Scene view tab (SC08: transferred ImageBitmaps into a `bitmaprenderer`
  * canvas) and only while the tab is visible. In Edit it shows the same world with the behaviours
  * paused. Input on the picture reaches that world: drag / wheel / A D W S move the Main Camera's
- * Orbit (C402), as in the output window; keys only while the tab has focus.
+ * Orbit (C402), as in the output window; keys only while the tab has focus. SC03: with the MIDI
+ * section's Keyboard device on, mapped keys feed a virtual MIDI device instead (midi/keymap.ts).
  *
  * GV01 (decision 0020): the toolbar's size menu (iPhone Camera = the output's frame, the default;
  * Free Aspect / 16:9 / 9:16 / 4:3 / 1920x1080 / 1080x1920 = a second Main Camera render at that
@@ -23,8 +24,10 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { execCommand } from '../commands/registry';
+import { attachMidiKeymap } from '../midi/keymap-attach';
+import { getKeymapPrefsStore } from '../midi/keymap-prefs';
 import { getWindowCommands } from '../commands/window-commands';
-import { useEngineEvent } from '../host/engine-client';
+import { getEngineClient, useEngineEvent } from '../host/engine-client';
 import { sceneTabPixelSize } from '../host/scene-tab-stream';
 import { usePlayState } from '../play/play-commands';
 import { playLabel } from '../play/play-mode';
@@ -180,9 +183,14 @@ export function GameViewPanel() {
       (id) => void execCommand(getWindowCommands(), id),
       el,
     );
+    // SC03: the MIDI debug keymap (off by default; a mapped key is consumed before the keys above)
+    const detachMidiKeys = attachMidiKeymap(el, getKeymapPrefsStore(), (data) =>
+      getEngineClient().send({ type: 'midi.virtual', data: [...data] }),
+    );
     const focus = () => el.focus({ preventScroll: true });
     el.addEventListener('pointerdown', focus);
     return () => {
+      detachMidiKeys();
       el.removeEventListener('pointerdown', focus);
       el.removeEventListener('pointerdown', onPanDown, { capture: true });
       el.removeEventListener('pointermove', onPanMove, { capture: true });

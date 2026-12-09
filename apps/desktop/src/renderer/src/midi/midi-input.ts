@@ -67,6 +67,8 @@ export type MidiInput = {
   startLearn(slot: number): void;
   cancelLearn(): void;
   resetMapping(): void;
+  /** SC03: one raw message from a virtual device (`receiveMidiMessage`). */
+  receive(d: Readonly<ArrayLike<number>>): void;
 };
 
 export function createMidiInput(opts: MidiInputOptions = {}): MidiInput {
@@ -90,6 +92,7 @@ export function createMidiInput(opts: MidiInputOptions = {}): MidiInput {
     startLearn: (slot) => startLearnMidiInput(self, slot),
     cancelLearn: () => cancelLearnMidiInput(self),
     resetMapping: () => resetMappingMidiInput(self),
+    receive: (d) => receiveMidiMessage(self, d),
   } as MidiInput;
   self.state = {
     status: 'idle',

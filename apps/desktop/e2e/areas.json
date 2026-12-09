@@ -466,6 +466,7 @@
       ],
       "specs": [
         "show-deck.spec.ts",
+        "midi-keymap.spec.ts",
         "hud.spec.ts",
         "inspector.spec.ts",
         "header.spec.ts",

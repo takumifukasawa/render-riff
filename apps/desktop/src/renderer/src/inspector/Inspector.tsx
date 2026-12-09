@@ -53,7 +53,14 @@ import {
   LookStartControl,
   type LookProps,
 } from './LookRows';
-import { MidiBindableList, MidiDeviceControl, MidiResetControl, MidiSlotControl } from './MidiRows';
+import {
+  MidiBindableList,
+  MidiDeviceControl,
+  MidiKeymapEditor,
+  MidiKeymapToggle,
+  MidiResetControl,
+  MidiSlotControl,
+} from './MidiRows';
 import { ParamRow } from './ParamRow';
 
 export type InspectorProps = {
@@ -143,6 +150,8 @@ export const CUSTOM_ROWS: Readonly<Record<string, (ctx: Ctx) => ReactNode>> = {
   ),
   'midi-reset': () => <MidiResetControl />,
   'midi-bindable': () => <MidiBindableList />,
+  'midi-keymap': () => <MidiKeymapToggle />,
+  'midi-keymap-json': () => <MidiKeymapEditor />,
   'look-start': (c) => <LookStartControl {...c.look} />,
   'look-fg': (c) => <LookFgControl {...c.look} />,
   'look-font-size': (c) => <LookFontSizeControl {...c.look} />,
