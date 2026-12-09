@@ -3,6 +3,7 @@ import {
   createBuiltinModuleRegistry,
   defineComponent,
   defineModule,
+  IPHONE_MODULE,
   prop,
   registerModule,
   setModuleEnabled,
@@ -57,6 +58,22 @@ describe('script API objects', () => {
     expect(info.active['render-riff']).toEqual(Object.keys(api['render-riff']!).sort());
     expect(info.active['render-riff/vfx']).toEqual([]);
     expect(info.inactive).toEqual(['@someone/off']);
+  });
+});
+
+describe('SC01: the iPhone plugin in the script API', () => {
+  it('enabled: render-riff/iphone exports the pose API; disabled: listed inactive (no shim)', () => {
+    const r = createBuiltinModuleRegistry();
+    const api = scriptApiOf(r);
+    expect(scriptModulesInfo(r, api).active[IPHONE_MODULE]).toEqual([
+      'IphoneCamera',
+      'getPose',
+      'getTrackingState',
+    ]);
+    setModuleEnabled(r, IPHONE_MODULE, false);
+    const off = scriptModulesInfo(r, api);
+    expect(off.active[IPHONE_MODULE]).toBeUndefined();
+    expect(off.inactive).toContain(IPHONE_MODULE);
   });
 });
 
