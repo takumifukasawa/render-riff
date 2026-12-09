@@ -136,12 +136,13 @@ test('project scripts: spin.ts runs in Play, a save applies on Restart, errors c
       'project.writeTypes',
       {},
     );
-    // SC01: the iPhone plugin ships enabled, so its .d.ts is written too
+    // SC01 / SC02: the iPhone and MIDI plugins ship enabled, so their .d.ts are written too
     expect(written).toMatchObject({
       tsconfig: 'kept',
-      modules: ['render-riff/iphone', 'render-riff/vfx'],
+      modules: ['render-riff/iphone', 'render-riff/midi', 'render-riff/vfx'],
     });
     expect(readFileSync(join(typesDir, 'modules', 'vfx.d.ts'), 'utf8')).toContain('export');
+    expect(readFileSync(join(typesDir, 'modules', 'midi.d.ts'), 'utf8')).toContain('ccRaw');
 
     // the component on an entity: nothing runs in Edit
     await expect

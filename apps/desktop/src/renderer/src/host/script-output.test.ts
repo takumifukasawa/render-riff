@@ -1,13 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   coreModule,
+  createMidiFeed,
   createModuleRegistry,
   defineComponent,
   defineModule,
   prop,
   registerModule,
+  pushMidiMessage,
   registerModules,
   type Entity,
+  type MidiFeed,
   type Scene,
 } from '@render-riff/scene';
 import type { HostClient, HostFrame } from './render-host';
@@ -43,7 +46,7 @@ const hostFrame = (o: Partial<HostFrame> = {}): HostFrame => ({
   ...o,
 });
 
-function setup(o: { safe?: () => boolean } = {}) {
+function setup(o: { safe?: () => boolean; midi?: MidiFeed } = {}) {
   const calls: string[] = [];
   const Spin = defineComponent({
     id: 'spin',
@@ -83,6 +86,7 @@ function setup(o: { safe?: () => boolean } = {}) {
     now: () => clock.now,
     logError: (m) => logged.push(m),
     ...(o.safe ? { safe: o.safe } : {}),
+    ...(o.midi ? { midi: o.midi } : {}),
   });
   return {
     out,
@@ -125,6 +129,20 @@ describe('script output (SA03)', () => {
     expect(t.calls).toEqual(['update 2 t=0.5', 'destroy']);
     t.frame({ time: 0 });
     expect(t.calls.at(-1)).toBe('update 2 t=0');
+  });
+
+  it('SC02: Play and Restart drop the MIDI notes queued before them and take the CC values', () => {
+    const midi = createMidiFeed();
+    const t = setup({ midi });
+    pushMidiMessage(midi, [0x90, 60, 100]);
+    pushMidiMessage(midi, [0xb0, 1, 50]);
+    t.out.setPlaying(true);
+    expect(midi.pending).toEqual([]);
+    expect(midi.frame[1]).toBe(50);
+    pushMidiMessage(midi, [0x90, 61, 100]);
+    t.out.restart();
+    expect(midi.pending).toEqual([]);
+    expect(midi.notes).toEqual([]);
   });
 
   it('an exception goes to the console and to `script.error` (component type, entity, stage)', () => {

@@ -472,6 +472,40 @@ export const Spin = defineComponent({
     expect(await check(files, ['render-riff/vfx'])()).toEqual([]);
   }, 60_000);
 
+  it('SC02: render-riff/midi types CC values and note events; disabled, its import is an error', async () => {
+    const files = {
+      'scripts/knob.ts': `import { defineComponent } from 'render-riff';
+import { cc, ccRaw, notes, type MidiNoteEvent } from 'render-riff/midi';
+export const Knob = defineComponent({
+  id: 'knob',
+  update(self) {
+    const v: number = cc(1, 16) + ccRaw(1, 16) / 127;
+    const hits: readonly MidiNoteEvent[] = notes().filter((n) => n.type === 'on' && n.channel === 10);
+    void [self, v, hits.map((n) => n.velocity + n.velocityRaw + n.note)];
+  },
+});
+`,
+    };
+    expect(await check(files, ['render-riff/vfx', 'render-riff/midi'])()).toEqual([]);
+    expect(existsSync(join(root, TYPES_DIR, 'modules', 'midi.d.ts'))).toBe(true);
+    rmSync(root, { recursive: true, force: true });
+    root = mkdtempSync(join(tmpdir(), 'rr-types-'));
+    // (the callbacks' parameters lose their types too: more errors follow)
+    expect(await check(files, ['render-riff/vfx'])()).toContainEqual(
+      expect.stringMatching(/scripts\/knob\.ts TS2307 Cannot find module 'render-riff\/midi'/),
+    );
+    expect(existsSync(join(root, TYPES_DIR, 'modules', 'midi.d.ts'))).toBe(false);
+    rmSync(root, { recursive: true, force: true });
+    root = mkdtempSync(join(tmpdir(), 'rr-types-'));
+    const wrong = await check(
+      {
+        'scripts/a.ts': `import { cc } from 'render-riff/midi';\nexport const v: string = cc(1);\n`,
+      },
+      ['render-riff/midi'],
+    )();
+    expect(wrong.join('\n')).toMatch(/scripts\/a\.ts TS2554/);
+  }, 60_000);
+
   it('enum, namespace and parameter properties are errors (erasableSyntaxOnly)', async () => {
     const problems = await check({
       'scripts/a.ts': `export enum E { A }\nexport class C { constructor(public x: number) {} }\n`,

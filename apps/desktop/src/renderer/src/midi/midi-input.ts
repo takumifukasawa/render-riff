@@ -40,6 +40,8 @@ export interface MidiInputOptions {
 }
 
 type SlotsListener = (slots: Readonly<Float32Array>) => void;
+/** SC02: every raw message (status + data bytes) any connected input sends, before slot mapping. */
+type MessageListener = (data: Readonly<ArrayLike<number>>) => void;
 
 function defaultStorage(): MidiStorage | null {
   try {
@@ -58,6 +60,7 @@ export type MidiInput = {
   state: MidiState;
   readonly slotListeners: Set<SlotsListener>;
   readonly stateListeners: Set<(s: MidiState) => void>;
+  readonly messageListeners: Set<MessageListener>;
   onMidiSlots(cb: SlotsListener): () => void;
   getState(): MidiState;
   subscribe(cb: (s: MidiState) => void): () => void;
@@ -80,6 +83,7 @@ export function createMidiInput(opts: MidiInputOptions = {}): MidiInput {
     initPromise: null,
     slotListeners: new Set<SlotsListener>(),
     stateListeners: new Set<(s: MidiState) => void>(),
+    messageListeners: new Set<MessageListener>(),
     onMidiSlots: (cb) => onMidiSlotsMidiInput(self, cb),
     getState: () => getStateMidiInput(self),
     subscribe: (cb) => subscribeMidiInput(self, cb),
@@ -125,6 +129,15 @@ export function onMidiSlotsMidiInput(self: MidiInput, cb: SlotsListener): () => 
   return () => self.slotListeners.delete(cb);
 }
 
+/**
+ * SC02: subscribe to every raw MIDI message (the `render-riff/midi` script module's feed reads
+ * CC and note messages from here). Returns unsubscribe.
+ */
+export function onMidiMessageMidiInput(self: MidiInput, cb: MessageListener): () => void {
+  self.messageListeners.add(cb);
+  return () => self.messageListeners.delete(cb);
+}
+
 export function startLearnMidiInput(self: MidiInput, slot: number): void {
   if (!Number.isInteger(slot) || slot < 0 || slot >= MIDI_SLOTS) return;
   setStateMidiInput(self, { learning: slot });
@@ -144,6 +157,7 @@ export function disposeMidiInput(self: MidiInput): void {
   detachAllMidiInput(self);
   self.slotListeners.clear();
   self.stateListeners.clear();
+  self.messageListeners.clear();
 }
 
 // --- internals ---
@@ -183,7 +197,9 @@ function scanMidiInput(self: MidiInput): void {
   const devices: MidiDevice[] = [];
   for (const input of self.access.inputs.values()) {
     if (input.state === 'connected') {
-      input.onmidimessage = (e) => onMessageMidiInput(self, e);
+      input.onmidimessage = (e) => {
+        if (e.data) receiveMidiMessage(self, e.data);
+      };
       devices.push({ id: input.id, name: input.name ?? input.id });
     } else {
       input.onmidimessage = null;
@@ -192,9 +208,14 @@ function scanMidiInput(self: MidiInput): void {
   setStateMidiInput(self, { devices });
 }
 
-function onMessageMidiInput(self: MidiInput, e: MIDIMessageEvent): void {
-  const d = e.data;
-  if (!d || d.length < 3) return;
+/**
+ * One raw MIDI message, as a device sends it (Web MIDI's `MIDIMessageEvent.data`). SC02: also the
+ * entry point of a virtual device (SC03's debug keymap): it goes to the message listeners (the
+ * script module) and, for a control change, to the slots / learn like a real knob.
+ */
+export function receiveMidiMessage(self: MidiInput, d: Readonly<ArrayLike<number>>): void {
+  for (const cb of self.messageListeners) cb(d);
+  if (d.length < 3) return;
   const status = d[0]!;
   if ((status & 0xf0) !== 0xb0) return; // control change only
   const channel = status & 0x0f;

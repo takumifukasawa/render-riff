@@ -59,6 +59,16 @@ describe('script API objects', () => {
     expect(info.active['render-riff/vfx']).toEqual([]);
     expect(info.inactive).toEqual(['@someone/off']);
   });
+
+  it('SC02: render-riff/midi gives cc / ccRaw / notes; disabled, it is listed inactive', () => {
+    const r = createBuiltinModuleRegistry();
+    const api = scriptApiOf(r);
+    expect(scriptModulesInfo(r, api).active['render-riff/midi']).toEqual(['cc', 'ccRaw', 'notes']);
+    setModuleEnabled(r, 'render-riff/midi', false);
+    const info = scriptModulesInfo(r, scriptApiOf(r));
+    expect(info.active['render-riff/midi']).toBeUndefined();
+    expect(info.inactive).toEqual(['render-riff/midi']);
+  });
 });
 
 describe('SC01: the iPhone plugin in the script API', () => {

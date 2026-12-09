@@ -1,5 +1,7 @@
 // SB04: the committed `.d.ts` bundle (apps/desktop/resources/script-types) is generated from the
 // packages/scene sources, and it describes exactly the API the output window gives scripts.
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
@@ -57,4 +59,43 @@ describe('apps/desktop/resources/script-types', () => {
       expect(exportsOf(join(SCRIPT_TYPES_DIR, rel)), name).toEqual(Object.keys(api[name]).sort());
     }
   });
+
+  it('render-riff/midi: the hand-written .d.ts has the runtime types (SC02)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rr-midi-types-'));
+    try {
+      const probe = join(dir, 'probe.ts');
+      const dts = JSON.stringify(join(SCRIPT_TYPES_DIR, 'modules', 'midi'));
+      const src = JSON.stringify(
+        join(import.meta.dirname, '..', 'packages', 'scene', 'src', 'midi'),
+      );
+      writeFileSync(
+        probe,
+        `import * as d from ${dts};
+import type { MidiNoteEvent, MidiScriptApi } from ${src};
+type Eq<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+export const ok: [
+  Eq<typeof d.cc, MidiScriptApi['cc']>,
+  Eq<typeof d.ccRaw, MidiScriptApi['ccRaw']>,
+  Eq<typeof d.notes, MidiScriptApi['notes']>,
+  Eq<d.MidiNoteEvent, MidiNoteEvent>,
+] = [true, true, true, true];
+`,
+      );
+      const program = ts.createProgram([probe], {
+        target: ts.ScriptTarget.ES2022,
+        module: ts.ModuleKind.ESNext,
+        moduleResolution: ts.ModuleResolutionKind.Bundler,
+        lib: ['lib.es2022.d.ts'],
+        types: [],
+        strict: true,
+        noEmit: true,
+      });
+      const problems = ts
+        .getPreEmitDiagnostics(program)
+        .map((x) => ts.flattenDiagnosticMessageText(x.messageText, ' '));
+      expect(problems).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
