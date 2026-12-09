@@ -2,6 +2,7 @@
 import { type IphoneExports, type IphoneInput } from './iphone-module';
 import { type MidiFeed, type MidiScriptApi } from './midi';
 import { fromQuat, toQuat } from './rotation';
+import { type VfxOutput, type VfxScriptApi } from './vfx-module';
 import type { AnyComponentDefinition, ScriptContext } from './script';
 /** The entity stages a system can attach to (decision 0022 B frame order). */
 export declare const SYSTEM_STAGES: readonly ['fixedUpdate', 'update', 'lateUpdate'];
@@ -108,7 +109,6 @@ export declare function moduleSystems(
 ): SystemDef[];
 /** Entities, components, params, time, random. */
 export declare const CORE_MODULE = 'render-riff';
-export declare const VFX_MODULE = 'render-riff/vfx';
 /**
  * SA06: Orbit and Follow are the core module's components (run by the runner) and exports.
  * V605: the rotation helpers `fromQuat` / `toQuat` too (`transform.r` is Euler degrees).
@@ -174,7 +174,10 @@ export declare const coreModule: ModuleDefinition<{
   fromQuat: typeof fromQuat;
   toQuat: typeof toQuat;
 }>;
-export declare const vfxModule: ModuleDefinition<NoExports>;
+/** SC04b: the always-on `render-riff/vfx` over `out`: its exports (`burst`; vfx-module.ts). */
+export declare function createVfxModule(out: VfxOutput): ModuleDefinition<VfxScriptApi>;
+/** The built-in `render-riff/vfx` (writes into the app-wide `vfxOutput`). */
+export declare const vfxModule: ModuleDefinition<VfxScriptApi>;
 /** SC01: the iPhone plugin module reading `input` (iphone-module.ts). */
 export declare function createIphoneModule(input: IphoneInput): ModuleDefinition<IphoneExports>;
 /** The built-in `render-riff/iphone` (reads the app-wide `iphoneInput`). */
