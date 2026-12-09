@@ -374,6 +374,12 @@ export interface ScriptsApi {
    * trusted / stopped answers a generation with no files and the reason as its diagnostic.
    */
   begin(modules: ScriptModulesInfo, purpose?: ScriptLoadPurpose): Promise<ScriptsBegin>;
+  /**
+   * SC04: the project's `settings.modules` as written in project.json (read fresh from the file;
+   * `undefined` when absent or the file is unusable). The output turns it into the modules'
+   * enabled state before each load. Absent: all plugins on.
+   */
+  moduleConfig?(): Promise<unknown>;
   /** SB05: the watchdog's heartbeat (every second; `live` = project scripts may be running). */
   heartbeat(live: boolean): void;
   /**

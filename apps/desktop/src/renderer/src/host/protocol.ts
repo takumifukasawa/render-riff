@@ -19,7 +19,14 @@
 import type { FieldStats } from '@render-riff/field';
 import type { ParamValue } from '@render-riff/params';
 import type { GraphCapture } from '@render-riff/render-graph';
-import type { OverridePatch, PropMeta, Scene, SceneLayer, SceneOp } from '@render-riff/scene';
+import type {
+  ModuleInfo,
+  OverridePatch,
+  PropMeta,
+  Scene,
+  SceneLayer,
+  SceneOp,
+} from '@render-riff/scene';
 import type { ScriptDiagnostic } from '../../../shared/scripts';
 import type { FreeParticlesStats } from '@render-riff/vfx';
 import type { EditorDiagnostic } from '../editor/diagnostics';
@@ -369,6 +376,11 @@ export type ScriptsStateEvent = {
   diagnostics: ScriptDiagnostic[];
   /** SB04: info lines main wants in the Console once (e.g. the `.gitignore` hint). */
   notes?: string[];
+  /**
+   * SC04: every registered module with its state (decision 0022 D), as of the last load: the
+   * editor's module list and the inactive look of a disabled plugin's components.
+   */
+  modules?: ModuleInfo[];
 };
 
 /**

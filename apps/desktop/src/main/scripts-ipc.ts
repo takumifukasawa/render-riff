@@ -28,6 +28,7 @@ import {
 } from '../shared/script-tools';
 import { guardedHandle, guardedOn } from './ipc-guard';
 import { openScriptFile } from './script-open';
+import { readProject } from './project-function-files';
 import { syncProjectTypes, takeTypesNotes, type ProjectTypes } from './script-types';
 import {
   beginScripts,
@@ -219,6 +220,20 @@ export function installScripts(
       for (const d of b.diagnostics)
         log(`[scripts] ${d.file}:${d.line ?? '?'}:${d.col ?? '?'} ${d.message}`);
       return b;
+    },
+    ['output'],
+  );
+  // SC04: the project's `settings.modules`, read fresh from project.json at each load
+  guardedHandle(
+    ipcMain,
+    CHANNELS.scriptsModuleConfig,
+    async (): Promise<unknown> => {
+      try {
+        const r = await readProject(root());
+        return r.ok ? r.project.settings['modules'] : undefined;
+      } catch {
+        return undefined;
+      }
     },
     ['output'],
   );

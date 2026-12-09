@@ -17,7 +17,14 @@
  */
 import type { ScriptsStateEvent } from './protocol';
 import { strongerPurpose, type ScriptLoadPurpose } from '../../../shared/script-safety';
-import { propsMeta, type ModuleRegistry, type SceneRegistry } from '@render-riff/scene';
+import {
+  applyModuleConfig,
+  moduleListOf,
+  parseModuleConfig,
+  propsMeta,
+  type ModuleRegistry,
+  type SceneRegistry,
+} from '@render-riff/scene';
 import { syncProjectComponents } from '../scripts/project-components';
 import {
   applyScriptLoad,
@@ -35,6 +42,11 @@ export type ScriptProjectDeps = {
    * mirror's op applier takes edits of their props. Absent: not registered (tests).
    */
   sceneRegistry?: SceneRegistry;
+  /**
+   * SC04: the project's `settings.modules` as written (project.json, read fresh); applied to the
+   * registry before each load. Absent: every plugin stays on.
+   */
+  moduleConfig?: () => Promise<unknown>;
   /** The output runs Play now. */
   playing: () => boolean;
   emit: (e: ScriptsStateEvent) => void;
@@ -94,6 +106,26 @@ export function scriptsStateOf(load: ScriptLoad): ScriptsStateEvent {
   };
 }
 
+/** The project.json problem of the module config as a diagnostic (no line: the file is JSON). */
+const moduleDiagnostic = (message: string): ScriptsStateEvent['diagnostics'][number] => ({
+  file: 'project.json',
+  line: null,
+  col: null,
+  message,
+});
+
+/** Reads `settings.modules` and applies it to the registry; the notes (ignored entries). */
+async function applyProjectModules(p: ScriptProject): Promise<string[]> {
+  if (!p.deps.moduleConfig) return [];
+  let raw: unknown;
+  try {
+    raw = await p.deps.moduleConfig();
+  } catch {
+    raw = undefined; // unreadable: every plugin on (main logs the reason)
+  }
+  return applyModuleConfig(p.deps.registry, parseModuleConfig(raw));
+}
+
 async function runLoad(p: ScriptProject): Promise<void> {
   const purpose = p.waitingPurpose;
   p.waiting = null;
@@ -101,6 +133,8 @@ async function runLoad(p: ScriptProject): Promise<void> {
   p.savedDuringLoad = false;
   const log = p.deps.log ?? defaultLog;
   try {
+    // SC04: which modules are on comes first: the load's import check and the `.d.ts` follow it
+    const moduleNotes = await applyProjectModules(p);
     const load = await loadScripts(p.deps.loader, purpose);
     p.files = load.files.length;
     applyScriptLoad(p.deps.registry, load);
@@ -114,6 +148,8 @@ async function runLoad(p: ScriptProject): Promise<void> {
     );
     emitState(p, {
       ...state,
+      diagnostics: [...moduleNotes.map(moduleDiagnostic), ...state.diagnostics],
+      modules: moduleListOf(p.deps.registry),
       // main sends a note once, with one generation: keep it for an editor that links later
       notes: [...new Set([...(p.state.notes ?? []), ...load.notes])],
       changed: p.savedDuringLoad && p.deps.playing(),
