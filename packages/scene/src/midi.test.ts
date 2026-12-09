@@ -90,10 +90,11 @@ describe('render-riff/midi: note events of the current frame', () => {
   it('note on / off within one frame, in arrival order, several events', () => {
     const { feed, send } = fake();
     const api = midiScriptApi(feed);
-    send(on(1, 60, 127), on(10, 36, 64), off(1, 60, 32), on(1, 62, 0));
+    send(on(1, 62, 100), on(1, 60, 127), on(10, 36, 64), off(1, 60, 32), on(1, 62, 0));
     expect(api.notes()).toEqual([]); // not latched yet
     latchMidiFeed(feed);
     const want: MidiNoteEvent[] = [
+      { type: 'on', channel: 1, note: 62, velocity: 100 / 127, velocityRaw: 100 },
       { type: 'on', channel: 1, note: 60, velocity: 1, velocityRaw: 127 },
       { type: 'on', channel: 10, note: 36, velocity: 64 / 127, velocityRaw: 64 },
       { type: 'off', channel: 1, note: 60, velocity: 32 / 127, velocityRaw: 32 },
@@ -115,6 +116,19 @@ describe('render-riff/midi: note events of the current frame', () => {
     send(off(1, 60));
     latchMidiFeed(feed);
     expect(api.notes().map((n) => `${n.type}${n.note}`)).toEqual(['off60']);
+  });
+
+  it('RC01 (C4): a note-off whose note-on came before the reset is dropped (no stuck note)', () => {
+    const { feed, send } = fake();
+    const api = midiScriptApi(feed);
+    send(on(1, 60, 100)); // held across Play
+    resetMidiFeed(feed);
+    send(off(1, 60), off(1, 61)); // orphans: no throw, no event
+    latchMidiFeed(feed);
+    expect(api.notes()).toEqual([]);
+    send(on(1, 60, 90), off(1, 60)); // a pair of the new run passes
+    latchMidiFeed(feed);
+    expect(api.notes().map((n) => `${n.type}${n.note}`)).toEqual(['on60', 'off60']);
   });
 
   it('reset (Play / Restart) drops the queued notes and takes the CC values as they are', () => {

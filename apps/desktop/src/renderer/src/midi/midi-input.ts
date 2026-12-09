@@ -216,6 +216,19 @@ function scanMidiInput(self: MidiInput): void {
  * entry point of a virtual device (SC03's debug keymap): it goes to the message listeners (the
  * script module) and, for a control change, to the slots / learn like a real knob.
  */
+/**
+ * RC01 (C-AZ-3): a raw MIDI message from outside this module (the editor's virtual keyboard over
+ * the protocol is typed only): an array of finite numbers, at most `MIDI_MESSAGE_MAX_LENGTH` long.
+ */
+export const MIDI_MESSAGE_MAX_LENGTH = 16;
+export function isMidiMessage(d: unknown): d is number[] {
+  return (
+    Array.isArray(d) &&
+    d.length <= MIDI_MESSAGE_MAX_LENGTH &&
+    d.every((x) => typeof x === 'number' && Number.isFinite(x))
+  );
+}
+
 export function receiveMidiMessage(self: MidiInput, d: Readonly<ArrayLike<number>>): void {
   for (const cb of self.messageListeners) cb(d);
   if (d.length < 3) return;

@@ -27,6 +27,8 @@ import {
   reanchorFreeParticlesPass,
   resetVfxLayer,
   burstVfxLayer,
+  clearBurstsVfxLayer,
+  captureLiveVfxLayer,
   statsFreeParticlesPass,
   paramSetsVfxLayer,
   laneIdsVfxLayer,
@@ -172,6 +174,10 @@ export interface Stage3Runtime {
   resetParticles(): void;
   /** SC04b `burst(vfx, n)`: n particles on VFX lane `lane`'s next step; false = no such lane. */
   burstVfx(lane: string, n: number): boolean;
+  /** RC01 (C2): drop the bursts no lane step consumed yet (a script Restart / Stop). */
+  clearBursts(): void;
+  /** RC01 (CC2): the VFX lanes have a live capture to spawn from (as of the last step). */
+  captureLive(): boolean;
   /**
    * C403 Restart: this view's params back to the values it was created with (its defaults; the
    * host post / panic / trigger sets are the engine service's), the VFX lanes respawned and the
@@ -381,6 +387,8 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     reanchorFree: () => reanchorFreeParticlesPass(free),
     resetParticles: () => resetVfxLayer(layer),
     burstVfx: (lane, n) => burstVfxLayer(layer, lane, n),
+    clearBursts: () => clearBurstsVfxLayer(layer),
+    captureLive: () => captureLiveVfxLayer(layer),
     restart: () => {
       for (const { set, values } of startValues) applyParamValues(set, values);
       // the PointCloud follower's "manual" memory: the restart's writes are not the operator's

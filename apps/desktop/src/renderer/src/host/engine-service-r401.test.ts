@@ -37,6 +37,8 @@ vi.mock('../stage3/stage3-runtime', () => ({
       fieldAction: () => {},
       reanchorFree: () => {},
       resetParticles: () => {},
+      clearBursts: () => {},
+      captureLive: () => false,
       burstVfx: () => false,
       restart,
       setParam: set as unknown as Stage3Runtime['setParam'],

@@ -10,7 +10,7 @@
  */
 import { finiteTuple, isAnimatableNumber, isId, isPlainObject } from './checks';
 import type { ComponentTypeDef } from './registry';
-import { scriptWarn } from './script-warn';
+import { scriptWarnOnce } from './script-warn';
 import { overrideWriteError, type OverridePath } from './override';
 import type {
   Animatable,
@@ -341,8 +341,6 @@ export type ComponentDefinition<
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any definition, whatever its props
 export type AnyComponentDefinition = ComponentDefinition<any>;
 
-const warnedReserved = new Set<string>();
-
 /** RV01: onTimeline / onSeek / events are reserved until F2 (never called): say so once per type. */
 function warnReserved(spec: {
   id: string;
@@ -351,9 +349,10 @@ function warnReserved(spec: {
   events?: unknown;
 }): void {
   const used = (['onTimeline', 'onSeek', 'events'] as const).filter((k) => spec[k] !== undefined);
-  if (used.length === 0 || warnedReserved.has(spec.id)) return;
-  warnedReserved.add(spec.id);
-  scriptWarn(
+  if (used.length === 0) return;
+  // once per type and run (RC01: `resetScriptWarn` on Play / Restart; bounded like every warning)
+  scriptWarnOnce(
+    `reserved:${spec.id}`,
     `defineComponent ${spec.id}: ${used.join(' / ')} reserved until F2 (timeline); they are stored but never called`,
   );
 }

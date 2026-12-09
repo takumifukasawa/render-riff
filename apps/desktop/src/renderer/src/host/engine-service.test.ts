@@ -4,6 +4,8 @@ import {
   moduleRegistry,
   postProcessData,
   registerModule,
+  resetScriptWarn,
+  scriptWarn,
   type Scene,
 } from '@render-riff/scene';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -576,6 +578,51 @@ describe('engine service (engine side of the protocol)', () => {
     await tick();
     expect(midi.receive).toHaveBeenCalledWith([0xb0, 16, 127]);
     expect(editor.last('midi.state')).toMatchObject({ learning: 2 });
+  });
+
+  it('RC01 (C-AZ-3 / C4): a malformed midi.virtual payload is dropped without a throw, counted at debug level', async () => {
+    const m = fakeMidiSource();
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    try {
+      const s = setup({ midi: m.source });
+      const editor = connectEditor(s.endpoint);
+      const send = (data: unknown) => editor.client.send({ type: 'midi.virtual', data } as never);
+      send(undefined);
+      send('0x90');
+      send([0x90, 'x', 1]);
+      send([0x90, NaN, 1]);
+      send(new Array(1000).fill(1));
+      await tick();
+      expect(
+        (m.source as unknown as { receive: ReturnType<typeof vi.fn> }).receive,
+      ).not.toHaveBeenCalled();
+      expect(debug.mock.calls.some((c) => /dropped \(malformed\)/.test(String(c[0])))).toBe(true);
+      send([0x90, 60, 100]);
+      await tick();
+      expect(
+        (m.source as unknown as { receive: ReturnType<typeof vi.fn> }).receive,
+      ).toHaveBeenCalledWith([0x90, 60, 100]);
+    } finally {
+      debug.mockRestore();
+    }
+  });
+
+  it('RC01 (C5): dispose clears the process-wide warn sink', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const s = setup();
+      const editor = connectEditor(s.endpoint);
+      scriptWarn('first');
+      await tick();
+      expect(editor.last('script.warn')).toMatchObject({ message: 'first' });
+      s.service.dispose();
+      scriptWarn('second');
+      await tick();
+      expect(editor.last('script.warn')).toMatchObject({ message: 'first' });
+    } finally {
+      warn.mockRestore();
+      resetScriptWarn();
+    }
   });
 
   it('T411: captureDebug.toggle flips the debug view state for every window', async () => {

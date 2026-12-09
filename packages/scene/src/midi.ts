@@ -61,6 +61,12 @@ export type MidiFeed = {
   pending: MidiNoteEvent[];
   /** Note events of the current frame (frozen). */
   notes: readonly MidiNoteEvent[];
+  /**
+   * RC01 (C4): the notes (`channel0 * 128 + note`) whose note-on this run saw (`resetMidiFeed`
+   * starts a run): a note-off without one is dropped, so a key held across Play / Restart never
+   * reaches a script as an off without its on.
+   */
+  readonly held: Set<number>;
 };
 
 export function createMidiFeed(): MidiFeed {
@@ -69,6 +75,7 @@ export function createMidiFeed(): MidiFeed {
     frame: new Uint8Array(CHANNELS * CONTROLLERS),
     pending: [],
     notes: Object.freeze([]),
+    held: new Set(),
   };
 }
 
@@ -89,6 +96,9 @@ export function pushMidiMessage(feed: MidiFeed, data: ArrayLike<number>): void {
   }
   if (kind !== 0x90 && kind !== 0x80) return;
   const type = kind === 0x90 && b > 0 ? 'on' : 'off';
+  const key = channel0 * CONTROLLERS + a;
+  if (type === 'on') feed.held.add(key);
+  else if (!feed.held.delete(key)) return; // RC01: its note-on belongs to an earlier run
   feed.pending.push(
     Object.freeze({ type, channel: channel0 + 1, note: a, velocity: b / 127, velocityRaw: b }),
   );
@@ -110,6 +120,7 @@ export function latchMidiFeed(feed: MidiFeed): void {
 export function resetMidiFeed(feed: MidiFeed): void {
   feed.pending = [];
   feed.notes = Object.freeze([]);
+  feed.held.clear();
   feed.frame.set(feed.live);
 }
 
