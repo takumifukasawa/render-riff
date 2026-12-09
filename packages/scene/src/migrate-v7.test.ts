@@ -18,7 +18,6 @@ import {
   quatFromZ,
   readScene,
   rotationFromZ,
-  SceneOpError,
   serializeSceneFile,
   validateScene,
   type Entity,
@@ -126,7 +125,7 @@ describe('a quaternion in a v7 scene (V605)', () => {
     const s = scene([0, 0, 0]);
     expect(() =>
       applySceneOps(s, [{ op: 'set', id: 'a', path: ['transform', 'r'], value: [0, 0, 0, 1] }]),
-    ).toThrow(SceneOpError);
+    ).toThrow(expect.objectContaining({ name: 'SceneOpError' }));
     expect(() =>
       applySceneOps(s, [{ op: 'set', id: 'a', path: ['transform', 'r'], value: [0, 0, 0, 1] }]),
     ).toThrow(/convert a quaternion with fromQuat/);

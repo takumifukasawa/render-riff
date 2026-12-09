@@ -16,7 +16,7 @@
 import {
   fixedComponents,
   projectPropFixes,
-  SceneOpError,
+  isSceneOpError,
   type PropFix,
   type SceneOp,
   type SceneRegistry,
@@ -65,7 +65,7 @@ export function repairProjectData(
   try {
     applyEditorSceneUntracked(store, propFixOps(store, fixes));
   } catch (e) {
-    if (!(e instanceof SceneOpError)) throw e;
+    if (!isSceneOpError(e)) throw e;
     appendConsoleLog(log, {
       level: 'warn',
       source: 'script',

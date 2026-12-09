@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   applySceneOp,
   applySceneOps,
+  createSceneOpError,
+  isSceneOpError,
   MAX_SDF_MAP_FILES,
-  SceneOpError,
   sceneOpsShapeProblem,
   type Entity,
   type Scene,
@@ -126,7 +127,7 @@ describe('set', () => {
     ['a prototype key', { op: 'set', id: 'a', path: ['components', '__proto__'], value: {} }],
     ['deleting a required key', { op: 'set', id: 'a', path: ['transform'] }],
   ])('rejects %s and leaves the scene unchanged', (_what, op) => {
-    expect(() => applySceneOp(base, op)).toThrow(SceneOpError);
+    expect(() => applySceneOp(base, op)).toThrow(expect.objectContaining({ name: 'SceneOpError' }));
   });
   it("R415: refuses a map change that would be the scene's 17th distinct SDF map file", () => {
     const sdf = (id: string, map: string): Entity =>
@@ -184,7 +185,9 @@ describe('add', () => {
     ['an invalid entity', { op: 'add', entities: [{ ...ent('x'), name: 3 } as unknown as Entity] }],
     ['an empty batch', { op: 'add', entities: [] }],
   ])('rejects %s', (_what, op) => {
-    expect(() => applySceneOp(scene(ent('a')), op)).toThrow(SceneOpError);
+    expect(() => applySceneOp(scene(ent('a')), op)).toThrow(
+      expect.objectContaining({ name: 'SceneOpError' }),
+    );
   });
   it('rejects an id reserved by the other layer', () => {
     expect(() =>
@@ -203,7 +206,9 @@ describe('remove', () => {
     expect(ids(roundTrip(base, { op: 'remove', id: 'c' }))).toEqual(['a<-', 'k<-', 'b<a', 'd<-']);
   });
   it('rejects an unknown id', () => {
-    expect(() => applySceneOp(base, { op: 'remove', id: 'x' })).toThrow(SceneOpError);
+    expect(() => applySceneOp(base, { op: 'remove', id: 'x' })).toThrow(
+      expect.objectContaining({ name: 'SceneOpError' }),
+    );
   });
 });
 
@@ -232,7 +237,7 @@ describe('reparent', () => {
     ['an unknown entity', { op: 'reparent', id: 'x', parent: null }],
     ['an index out of range', { op: 'reparent', id: 'a', parent: null, index: 4 }],
   ])('rejects %s', (_what, op) => {
-    expect(() => applySceneOp(base, op)).toThrow(SceneOpError);
+    expect(() => applySceneOp(base, op)).toThrow(expect.objectContaining({ name: 'SceneOpError' }));
   });
 });
 
@@ -244,7 +249,7 @@ describe('applySceneOps', () => {
         { op: 'add', entities: [ent('b')] },
         { op: 'remove', id: 'nope' },
       ]),
-    ).toThrow(SceneOpError);
+    ).toThrow(expect.objectContaining({ name: 'SceneOpError' }));
     expect(ids(s)).toEqual(['a<-']);
   });
   it('returns the inverse in apply order', () => {
@@ -289,5 +294,18 @@ describe('sceneOpsShapeProblem (AI03)', () => {
     expect(sceneOpsShapeProblem([{ op: 'add', entities: [] }])).toMatchObject({
       path: ['ops', 0, 'entities'],
     });
+  });
+});
+
+describe('SceneOpError', () => {
+  it('factory and guard', () => {
+    const e = createSceneOpError('nope');
+    expect(e).toBeInstanceOf(Error);
+    expect(e.name).toBe('SceneOpError');
+    expect(e.message).toBe('nope');
+    expect(typeof e.stack).toBe('string');
+    expect(isSceneOpError(e)).toBe(true);
+    expect(isSceneOpError(new Error('nope'))).toBe(false);
+    expect(isSceneOpError('SceneOpError')).toBe(false);
   });
 });

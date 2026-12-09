@@ -26,7 +26,7 @@ import {
   primaryData,
   primaryDataPath,
   requiredComponentsOf,
-  SceneOpError,
+  isSceneOpError,
   switchedKindData,
   takenComponentIds,
   type ComponentItem,
@@ -97,7 +97,7 @@ function transact<T>(
     return r;
   } catch (e) {
     cancelEditorScene(s);
-    if (e instanceof SceneOpError) {
+    if (isSceneOpError(e)) {
       reportOpRefusal(s, label, e.message, entity);
       return null;
     }
@@ -413,7 +413,7 @@ export function beginValueDrag(
         applyEditorScene(s, { op: 'set', id, path, value });
         return true;
       } catch (e) {
-        if (!(e instanceof SceneOpError)) throw e;
+        if (!isSceneOpError(e)) throw e;
         return false;
       }
     },
@@ -465,7 +465,7 @@ export function renameFileRefs(
   try {
     applyEditorSceneUntracked(s, renameRefOps(changes));
   } catch (e) {
-    if (e instanceof SceneOpError) return { ok: false, reason: 'the scene refused the new name' };
+    if (isSceneOpError(e)) return { ok: false, reason: 'the scene refused the new name' };
     throw e;
   }
   return { ok: true, count: changes.length };

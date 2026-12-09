@@ -20,7 +20,6 @@ import {
   repairProjectProps,
   fixedComponents,
   propsMeta,
-  SceneOpError,
   syncProjectComponentTypes,
   unregisterComponentType,
   SCENE_VERSION,
@@ -137,7 +136,7 @@ describe('syncProjectComponentTypes', () => {
     const path = ['components', 'c-spin', 'data', 'speed'];
     // Missing: data cannot be set
     expect(() => applySceneOp(s, { op: 'set', id: 'e1', path, value: 3 }, { registry: r })).toThrow(
-      SceneOpError,
+      expect.objectContaining({ name: 'SceneOpError' }),
     );
     syncProjectComponentTypes(r, [schema(Spin)]);
     const next = applySceneOp(s, { op: 'set', id: 'e1', path, value: 3 }, { registry: r }).scene;
@@ -220,6 +219,8 @@ describe('projectPropFixes / repairProjectProps (SB03b)', () => {
     expect(validateScene(res.scene, r).ok).toBe(true);
     // its inverse would restore the misfit, which the applier refuses: the editor applies the repair
     // outside the undo history
-    expect(() => applySceneOp(res.scene, res.inverse[0]!, { registry: r })).toThrow(SceneOpError);
+    expect(() => applySceneOp(res.scene, res.inverse[0]!, { registry: r })).toThrow(
+      expect.objectContaining({ name: 'SceneOpError' }),
+    );
   });
 });

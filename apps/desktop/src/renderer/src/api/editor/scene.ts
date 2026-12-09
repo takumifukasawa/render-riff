@@ -7,7 +7,7 @@
 import {
   applySceneOp,
   sceneOpsShapeProblem,
-  SceneOpError,
+  isSceneOpError,
   type KeepMark,
   type SceneOp,
 } from '@render-riff/scene';
@@ -126,7 +126,7 @@ export function sceneApply(
   try {
     applyEditorScene(store, ops, 'scene', label);
   } catch (e) {
-    if (!(e instanceof SceneOpError)) throw e;
+    if (!isSceneOpError(e)) throw e;
     const r = reportOpRefusal(store, label, e.message, null);
     throw createApiError('invalid', `${label} was not applied: ${r.reason}`, {
       path: ['ops', refusedOpIndex(store, ops)],

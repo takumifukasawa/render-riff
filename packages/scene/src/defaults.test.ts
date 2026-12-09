@@ -9,7 +9,6 @@ import {
   rotationFromZ,
   worldMatrices,
   FREE_PARTICLES_LANE,
-  SceneOpError,
   validateScene,
   isSdfMapFile,
   IPHONE_SOURCE_ACTOR,
@@ -123,7 +122,7 @@ describe('primary component data validation (SC02 fields, A401, V604)', () => {
         path: rolePathOf('grid', 'enabled'),
         value: 'off',
       }),
-    ).toThrow(SceneOpError);
+    ).toThrow(expect.objectContaining({ name: 'SceneOpError' }));
     const r = applySceneOp(s, {
       op: 'set',
       id: DEFAULT_ENTITY_IDS.grid,
