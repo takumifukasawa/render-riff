@@ -10,6 +10,7 @@ export * from './core-components';
 export * from './iphone-module';
 export * from './modules';
 export * from './midi';
+export * from './vfx-module';
 export * from './runner';
 export * from './override';
 export * from './keep';

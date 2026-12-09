@@ -26,10 +26,16 @@ import {
   holdProjectScriptRunner,
   midiFeed,
   resetMidiFeed,
+  resetVfxOutput,
   restartScriptRunner,
   setPlayingScriptRunner,
+  setVfxContext,
   statusScriptRunner,
+  takeVfxBursts,
+  vfxOutput,
+  warnVfxOnce,
   type MidiFeed,
+  type VfxOutput,
   type ModuleRegistry,
   type OverridePatch,
   type Scene,
@@ -51,6 +57,13 @@ export type ScriptOutputDeps = {
   registry?: ModuleRegistry;
   /** SC02: the `render-riff/midi` feed, reset on Play / Restart (default: the app-wide one). */
   midi?: MidiFeed;
+  /**
+   * SC04b: the `render-riff/vfx` output (default: the app-wide one): it reaches the runner while
+   * playing, its requests are handed to `burst` after each scripts' frame, reset on Play / Restart.
+   */
+  vfx?: VfxOutput;
+  /** SC04b: n particles on the output's VFX lane `lane` this frame; false = no such lane runs. */
+  burst?: (lane: string, n: number) => boolean;
   addClient: (c: HostClient) => () => void;
   /** The scene the output renders (null = none yet). */
   scene: () => Scene | null;
@@ -192,6 +205,18 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
       d.emit(scriptErrorEvent(e, at));
     },
   });
+  // SC04b: `burst` reaches the runner only while it plays on this output
+  const vfx = d.vfx ?? vfxOutput;
+  setVfxContext(vfx, () => (runner.playing ? runner.lastCtx : null));
+  const flushBursts = () => {
+    for (const [lane, n] of takeVfxBursts(vfx))
+      if (!(d.burst?.(lane, n) ?? false))
+        warnVfxOnce(
+          vfx,
+          `output-lane:${lane}`,
+          `burst: no VFX lane "${lane}" runs in the output (3D view closed or unknown lane); ignored`,
+        );
+  };
   // SB02: the runner waits for a Play / Restart load (the token of the newest one)
   let gated = false;
   let loadToken = 0;
@@ -276,6 +301,7 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
       if (!held && d.safe?.()) hold();
       const scene = d.scene();
       if (scene && !gated) execScriptRunner(runner, scene, f);
+      flushBursts();
       sendAll();
     },
   });
@@ -317,6 +343,7 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
       keep.clear();
       if (p && !runner.playing) {
         resetMidiFeed(d.midi ?? midiFeed); // SC02: notes from before Play belong to no frame
+        resetVfxOutput(vfx);
         if (press) release();
         requestReload(press ? 'play' : 'resume'); // SB02: Play runs what is saved now
       }
@@ -336,6 +363,7 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
         requestReload('play'); // SB02: Restart applies the saved scripts
       }
       resetMidiFeed(d.midi ?? midiFeed);
+      resetVfxOutput(vfx);
       restartScriptRunner(runner);
       sendAll();
     },
@@ -353,6 +381,7 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
     },
     dispose: () => {
       setPlayingScriptRunner(runner, false);
+      setVfxContext(vfx, null);
       remove();
     },
   };

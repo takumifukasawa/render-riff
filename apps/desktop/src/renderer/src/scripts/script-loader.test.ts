@@ -56,7 +56,7 @@ describe('script API objects', () => {
     );
     const info = scriptModulesInfo(r, api);
     expect(info.active['render-riff']).toEqual(Object.keys(api['render-riff']!).sort());
-    expect(info.active['render-riff/vfx']).toEqual([]);
+    expect(info.active['render-riff/vfx']).toEqual(['burst']); // SC04b
     expect(info.inactive).toEqual(['@someone/off']);
   });
 

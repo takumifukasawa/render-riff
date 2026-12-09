@@ -907,6 +907,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     emitValues: (e) => endpoint.emit({ type: 'script.values', ...e }),
     // SB05: Panic Safe stops the scripts (until a Play / Restart made with Safe off)
     safe: () => d.host.panic.mode() === 'bypass',
+    // SC04b: `render-riff/vfx` bursts go to the stage-3 view's VFX lanes (none while it is closed)
+    burst: (lane, n) => runtime?.burstVfx(lane, n) ?? false,
   });
   // RV02: the Post Process Volume follows script writes (after the scripts, before the views)
   addClientRenderHost(d.host, { order: SCRIPT_CLIENT_ORDER + 10, frame: () => syncPost() });

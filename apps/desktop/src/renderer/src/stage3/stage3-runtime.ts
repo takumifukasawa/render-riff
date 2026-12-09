@@ -26,6 +26,7 @@ import {
   createFreeParticlesPass,
   reanchorFreeParticlesPass,
   resetVfxLayer,
+  burstVfxLayer,
   statsFreeParticlesPass,
   paramSetsVfxLayer,
   laneIdsVfxLayer,
@@ -169,6 +170,8 @@ export interface Stage3Runtime {
   reanchorFree(): void;
   /** R416 `particles.reset`: every VFX lane kills its particles on its next step (they respawn). */
   resetParticles(): void;
+  /** SC04b `burst(vfx, n)`: n particles on VFX lane `lane`'s next step; false = no such lane. */
+  burstVfx(lane: string, n: number): boolean;
   /**
    * C403 Restart: this view's params back to the values it was created with (its defaults; the
    * host post / panic / trigger sets are the engine service's), the VFX lanes respawned and the
@@ -377,6 +380,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     fieldAction: (a) => fieldCtl.act(a),
     reanchorFree: () => reanchorFreeParticlesPass(free),
     resetParticles: () => resetVfxLayer(layer),
+    burstVfx: (lane, n) => burstVfxLayer(layer, lane, n),
     restart: () => {
       for (const { set, values } of startValues) applyParamValues(set, values);
       // the PointCloud follower's "manual" memory: the restart's writes are not the operator's

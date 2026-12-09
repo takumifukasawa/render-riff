@@ -3,12 +3,15 @@ import {
   coreModule,
   createMidiFeed,
   createModuleRegistry,
+  createVfxModule,
+  createVfxOutput,
   defineComponent,
   defineModule,
   prop,
   registerModule,
   pushMidiMessage,
   registerModules,
+  vfxScriptApi,
   type Entity,
   type MidiFeed,
   type Scene,
@@ -629,5 +632,77 @@ describe('isKeptField (SB07: nested data fields)', () => {
     expect(isKeptField(keep('components.'), 'e', c)).toBe(true);
     expect(isKeptField(keep('components.m.'), 'e', c)).toBe(false);
     expect(isKeptField(keep('transform.'), 'e', 'transform.t')).toBe(true);
+  });
+});
+
+describe('script output: render-riff/vfx bursts (SC04b)', () => {
+  function vfxSetup(lane: string) {
+    const warnings: string[] = [];
+    const vfx = createVfxOutput((m) => warnings.push(m));
+    const Burster = defineComponent({
+      id: 'burster',
+      update: () => vfxScriptApi(vfx).burst('e', 4),
+    });
+    const registry = createModuleRegistry();
+    registerModules(registry, [coreModule, createVfxModule(vfx)], {
+      builtin: true,
+      alwaysOn: true,
+    });
+    registerModule(registry, defineModule({ name: 'project', components: [Burster] }));
+    let client: HostClient | null = null;
+    const bursts: string[] = [];
+    const out = createScriptOutput({
+      registry,
+      vfx,
+      burst: (l, n) => {
+        bursts.push(`${l} ${n}`);
+        return l === 'pointcloud';
+      },
+      addClient: (c) => {
+        client = c;
+        return () => {};
+      },
+      scene: () =>
+        scene([
+          { id: 'p', type: 'particles', data: { lane } },
+          { id: 'b', type: 'burster', data: {} },
+        ]),
+      resolveParam: () => undefined,
+      emit: () => {},
+    });
+    return { vfx, out, bursts, warnings, frame: () => client!.frame(hostFrame()) };
+  }
+
+  it('hands the frame’s requests to the VFX layer after the scripts ran, only in Play', () => {
+    const t = vfxSetup('pointcloud');
+    t.frame();
+    expect(t.bursts).toEqual([]);
+    t.out.setPlaying(true);
+    t.frame();
+    t.frame();
+    expect(t.bursts).toEqual(['pointcloud 4', 'pointcloud 4']);
+    expect(t.warnings).toEqual([]);
+    t.out.setPlaying(false);
+    vfxScriptApi(t.vfx).burst('e', 1); // e.g. a timer callback after Stop
+    t.frame();
+    expect(t.bursts).toHaveLength(2);
+    expect(t.warnings).toEqual([
+      'render-riff/vfx: burst works only in Play on the output; ignored',
+    ]);
+    t.out.dispose();
+    expect(t.vfx.context).toBeNull();
+  });
+
+  it('a lane the output does not run: one warning per Play / Restart', () => {
+    const t = vfxSetup('ghost');
+    t.out.setPlaying(true);
+    t.frame();
+    t.frame();
+    expect(t.bursts).toEqual(['ghost 4', 'ghost 4']);
+    expect(t.warnings).toHaveLength(1);
+    expect(t.warnings[0]).toMatch(/no VFX lane "ghost" runs in the output/);
+    t.out.restart();
+    t.frame();
+    expect(t.warnings).toHaveLength(2);
   });
 });

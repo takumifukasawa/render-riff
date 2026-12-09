@@ -86,6 +86,29 @@ export declare function notes(): readonly MidiNoteEvent[];
 `;
 
 /**
+ * SC04b: `render-riff/vfx` (packages/scene/src/vfx-module.ts). Self-contained; a test checks it
+ * against the runtime's types (`VfxScriptApi`, `VfxTarget`) and compiles a script using it.
+ */
+const VFX_TYPES = `// render-riff/vfx: actions on VFX components (always on). Works in Play on the output only.
+
+/**
+ * A VFX as a script holds one: an entity (a view from a \`ref(Entity)\` prop, \`ctx.findEntity\`,
+ * \`self.entity\`, or its id: its first VFX component) or a VFX component view
+ * (\`ctx.getComponent(e, 'particles')\`).
+ */
+export type VfxTarget = string | { readonly id: string };
+
+/**
+ * Spawns \`n\` particles (an integer >= 0) on the VFX lane of \`vfx\` this frame, whatever the
+ * lane's Throttle (a sleeping lane wakes for at least a second; nothing spawns without a live
+ * capture). Not in Play, no VFX (an unset ref), no / a disabled / a non-VFX component, or the free
+ * particles: nothing happens and the Console gets one warning (again after Play / Restart); the
+ * script keeps running. Throws when \`n\` is not an integer >= 0.
+ */
+export declare function burst(vfx: VfxTarget | null | undefined, n: number): void;
+`;
+
+/**
  * `render-riff/<name>` modules that ship with the app, by the text of their `.d.ts`. A built-in
  * module of the registry without an entry here fails the test.
  */
@@ -114,8 +137,7 @@ export declare function getPose(): IphonePose | null;
 /** This frame's tracking state. */
 export declare function getTrackingState(): IphoneTrackingState;
 `,
-  'render-riff/vfx':
-    '// render-riff/vfx: the VFX module has no script API yet (its components are edited in the inspector).\nexport {};\n',
+  'render-riff/vfx': VFX_TYPES,
   'render-riff/midi': MIDI_TYPES,
 };
 
