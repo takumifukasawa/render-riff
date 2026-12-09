@@ -24,3 +24,6 @@ apps/ios/CaptureCore/.build
 
 # Generated from packages/scene types (scripts/gen-scene-schema.mjs); a test compares bytes
 schemas
+
+# Agent screenshots / captures (capture-result skill)
+.capture-result
