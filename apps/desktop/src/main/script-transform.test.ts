@@ -65,6 +65,29 @@ describe('resolveSpecifier', () => {
   });
 });
 
+describe('a disabled render-riff/midi (SC02)', () => {
+  it('importing it is a diagnostic with file:line, the file becomes an error module', () => {
+    const off: TransformContext = {
+      ...ctx,
+      modules: { active: ctx.modules.active, inactive: ['render-riff/midi'] },
+    };
+    const src = [
+      "import { defineComponent } from 'render-riff';",
+      "import { cc } from 'render-riff/midi';",
+      "export default defineComponent({ id: 'knob', update: () => void cc(1, 1) });",
+    ].join('\n');
+    const r = transformScript('scripts/knob.ts', src, off);
+    expect(r.problems).toEqual([
+      expect.objectContaining({
+        file: 'scripts/knob.ts',
+        line: 2,
+        message: expect.stringContaining('cannot import render-riff/midi: the module is disabled'),
+      }),
+    ]);
+    expect(r.edits).toEqual([]);
+  });
+});
+
 describe('transformScript', () => {
   it('strips types keeping positions and rewrites the specifiers with an edit each', () => {
     const src = [

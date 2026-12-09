@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { STORAGE_KEY, type MidiStorage, createMidiInput, initMidiInput } from './midi-input';
+import {
+  STORAGE_KEY,
+  type MidiStorage,
+  createMidiInput,
+  initMidiInput,
+  onMidiMessageMidiInput,
+  receiveMidiMessage,
+} from './midi-input';
 import { defaultNanoKontrol2Mapping } from './mapping';
 type FakeInput = {
   onmidimessage: ((e: { data: Uint8Array }) => void) | null;
@@ -147,6 +154,39 @@ describe('MidiInput', () => {
     access.onstatechange?.();
     sendFakeInput(k, 0xb0, 16, 0);
     expect(midi.slots[0]).toBe(0);
+  });
+
+  it('SC02: passes every raw message (notes too) to message listeners until unsubscribed', async () => {
+    const { access, midi } = await setup();
+    const k = createFakeInput('a', 'x');
+    plugFakeAccess(access, k);
+    const got: number[][] = [];
+    const off = onMidiMessageMidiInput(midi, (d) => got.push(Array.from(d)));
+    sendFakeInput(k, 0x90, 60, 100);
+    sendFakeInput(k, 0xb0, 16, 127);
+    expect(got).toEqual([
+      [0x90, 60, 100],
+      [0xb0, 16, 127],
+    ]);
+    expect(midi.slots[0]).toBe(1); // the slots still follow the CC
+    off();
+    sendFakeInput(k, 0x80, 60, 0);
+    expect(got).toHaveLength(2);
+  });
+
+  it('SC02: receiveMidiMessage feeds a virtual device like a real one (slots, learn, listeners)', async () => {
+    const { midi } = await setup();
+    const got: number[][] = [];
+    onMidiMessageMidiInput(midi, (d) => got.push(Array.from(d)));
+    receiveMidiMessage(midi, [0xb0, 17, 127]);
+    expect(midi.slots[1]).toBe(1);
+    midi.startLearn(4);
+    receiveMidiMessage(midi, [0xb5, 70, 127]);
+    expect(midi.getState().mapping[4]).toEqual({ channel: 5, cc: 70 });
+    expect(got).toEqual([
+      [0xb0, 17, 127],
+      [0xb5, 70, 127],
+    ]);
   });
 
   it('reports unavailable when access is denied', async () => {

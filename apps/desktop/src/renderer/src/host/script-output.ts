@@ -24,9 +24,12 @@ import {
   execScriptRunner,
   overrideFields,
   holdProjectScriptRunner,
+  midiFeed,
+  resetMidiFeed,
   restartScriptRunner,
   setPlayingScriptRunner,
   statusScriptRunner,
+  type MidiFeed,
   type ModuleRegistry,
   type OverridePatch,
   type Scene,
@@ -46,6 +49,8 @@ export const SCRIPT_CLIENT_ORDER = -50;
 export type ScriptOutputDeps = {
   /** Default: the app-wide module registry. */
   registry?: ModuleRegistry;
+  /** SC02: the `render-riff/midi` feed, reset on Play / Restart (default: the app-wide one). */
+  midi?: MidiFeed;
   addClient: (c: HostClient) => () => void;
   /** The scene the output renders (null = none yet). */
   scene: () => Scene | null;
@@ -318,6 +323,7 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
     setPlaying: (p, press = true) => {
       keep.clear();
       if (p && !runner.playing) {
+        resetMidiFeed(d.midi ?? midiFeed); // SC02: notes from before Play belong to no frame
         if (press) release();
         requestReload(press ? 'play' : 'resume'); // SB02: Play runs what is saved now
       }
@@ -336,6 +342,7 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
         release();
         requestReload('play'); // SB02: Restart applies the saved scripts
       }
+      resetMidiFeed(d.midi ?? midiFeed);
       restartScriptRunner(runner);
       sendAll();
     },
