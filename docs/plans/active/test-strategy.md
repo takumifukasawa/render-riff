@@ -32,4 +32,4 @@ User 2026-12-09: F1 slice C (6 tasks + review) spent most of a day in checks, an
 
 ## Decision log
 
-- 2026-12-09: user adopted directions 5 (process) and TS01; asked for a wider test-method review as the app grows. User added direction 7 (unit tests first, modules define the impact scope, integration between module pairs).
+- 2026-12-09: user adopted directions 5 (process) and TS01; asked for a wider test-method review as the app grows. User added direction 7 (unit tests first, modules define the impact scope, integration between module pairs). User: separate code-level tests from build-level load / performance tests too; the test classification is to be settled concretely with the user in TS02 (a discussion, not decided by the orchestrator).
