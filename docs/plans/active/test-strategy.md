@@ -27,9 +27,10 @@ User 2026-12-09: F1 slice C (6 tasks + review) spent most of a day in checks, an
 
 | # | Task | State |
 |---|---|---|
-| TS01 | `areas.json`: map `.d.ts` bundle, `protocol.ts`, `sketches/scripts/f1-demo/**` + `f1-demo.scene.json`; decide engine-service | in progress (worktree ts01-areas) |
+| TS01 | `areas.json`: map `.d.ts` bundle, `protocol.ts`, `sketches/scripts/f1-demo/**` + `f1-demo.scene.json`; decide engine-service | done (merge 27c8256) |
 | TS02 | Design the rest (directions 1-4, 6, 7) with data; Fable review, then the user | todo |
 
 ## Decision log
 
 - 2026-12-09: user adopted directions 5 (process) and TS01; asked for a wider test-method review as the app grows. User added direction 7 (unit tests first, modules define the impact scope, integration between module pairs). User: separate code-level tests from build-level load / performance tests too; the test classification is to be settled concretely with the user in TS02 (a discussion, not decided by the orchestrator).
+- 2026-12-09: TS01 done (4ef13a9..55ba176, merge 27c8256): `allExcept` in areas.json; `resources/script-types/**` -> scripts runner area (7 specs); F1 demo seed -> `f1-demo.spec.ts`. Replay of the four slice C task ranges: 94 -> 94 specs each (no gain). Still "all": `host/engine-service.ts` (every spec boots the engine through fixtures.ts), `host/protocol.ts` (imported by 54 app files), `stage3/stage3-runtime.ts`, `shared/channels.ts`, `e2e/sketch-root.ts` (imported by fixtures.ts). Without engine-service / protocol, SC03's range would select 28. So table edits cannot help; the gain needs TS02 (module boundaries / import graph, unit and module-pair tests instead of e2e for hub changes).
