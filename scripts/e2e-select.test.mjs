@@ -132,6 +132,28 @@ describe('selectE2eSpecs', () => {
     expect(r.specs).toContain('other.spec.ts');
   });
 
+  it('allExcept: a file in `all` that an allExcept glob matches goes through the areas instead', () => {
+    const m = {
+      ...map,
+      all: [...map.all, 'sketches/**'],
+      allExcept: ['sketches/scenes/demo.scene.json'],
+      areas: [
+        ...map.areas,
+        { name: 'demo seed', paths: ['sketches/scenes/demo.scene.json'], specs: ['demo.spec.ts'] },
+      ],
+    };
+    const r = selectE2eSpecs({
+      changed: ['sketches/scenes/demo.scene.json'],
+      specs: [...specs, 'demo.spec.ts'],
+      map: m,
+    });
+    expect(r.all).toBe(false);
+    expect(r.specs).toContain('demo.spec.ts');
+    expect(selectE2eSpecs({ changed: ['sketches/default/main.glsl'], specs, map: m }).all).toBe(
+      true,
+    );
+  });
+
   it('a spec that no longer exists is not selected', () => {
     const r = sel(['apps/desktop/e2e/gone.spec.ts']);
     expect(r.all).toBe(false);
@@ -223,6 +245,43 @@ describe('the real map (apps/desktop/e2e/areas.json)', () => {
     expect(pick(['scripts/e2e-launch.mjs']).all).toBe(true);
     expect(pick(['apps/desktop/electron.vite.config.ts']).all).toBe(true);
     expect(pick(['sketches/default/main.glsl']).all).toBe(true);
+  });
+
+  it('TS01: script types, the F1 demo seed; protocol / engine-service stay all', () => {
+    const importers = e2eImporters(root);
+    const pick = (changed) => selectE2eSpecs({ changed, specs: realSpecs, map: real, importers });
+    const types = pick([
+      'apps/desktop/resources/script-types/core/index.d.ts',
+      'apps/desktop/resources/script-types/modules/midi.d.ts',
+    ]);
+    expect(types.all).toBe(false);
+    expect(types.specs).toEqual(
+      expect.arrayContaining(['project-scripts.spec.ts', 'f1-demo.spec.ts']),
+    );
+    for (const f of [
+      'sketches/scenes/f1-demo.scene.json',
+
+      'sketches/scripts/f1-demo/midi-mover.ts',
+    ]) {
+      const r = pick([f]);
+      expect(r.all, f).toBe(false);
+      expect(r.specs, f).toContain('f1-demo.spec.ts');
+      expect(r.specs.length, f).toBeLessThanOrEqual(real.smoke.length + 1);
+    }
+    expect(pick(['sketches/scripts/f1-demo/README.md']).all).toBe(false); // docs: neutral
+    // other sketches/** (copied into every e2e project) and the engine hubs keep selecting everything
+    expect(pick(['sketches/project.json']).all).toBe(true);
+    expect(pick(['sketches/scenes/other.scene.json']).all).toBe(true);
+    expect(pick(['apps/desktop/src/renderer/src/host/protocol.ts']).all).toBe(true);
+    expect(pick(['apps/desktop/src/renderer/src/host/engine-service.ts']).all).toBe(true);
+    for (const f of [
+      'apps/desktop/e2e/fixtures.ts',
+      'apps/desktop/playwright.config.ts',
+      'apps/desktop/e2e/run-check.sh',
+      'apps/desktop/package.json',
+    ]) {
+      expect(pick([f]).all, f).toBe(true);
+    }
   });
 
   it('helpers imported by fixtures.ts reach every spec', () => {

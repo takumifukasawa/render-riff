@@ -59,6 +59,7 @@ export function loadAreas(file) {
   return {
     smoke: m.smoke ?? [],
     all: m.all ?? [],
+    allExcept: m.allExcept ?? [],
     neutral: m.neutral ?? [],
     appCode: m.appCode ?? [],
     areas: m.areas ?? [],
@@ -124,7 +125,10 @@ export function e2eImporters(root) {
  */
 export function selectE2eSpecs({ changed, specs, map, importers = {} }) {
   const exists = new Set(specs);
-  const isAll = matcher(map.all);
+  const isAllGlob = matcher(map.all);
+  const isAllExcept = matcher(map.allExcept);
+  // `allExcept` carves files out of `all` (e.g. the F1 demo seed under sketches/**): they go through the areas.
+  const isAll = (f) => isAllGlob(f) && !isAllExcept(f);
   const isNeutral = matcher(map.neutral);
   const isApp = matcher(map.appCode);
   const areas = (map.areas ?? []).map((a) => ({ ...a, match: matcher(a.paths) }));

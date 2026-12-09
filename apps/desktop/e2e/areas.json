@@ -2,7 +2,7 @@
   "$comment": [
     "CS02 (docs/decisions/0025-e2e-related-selection.md): which e2e specs `harness check --since` runs.",
     "Read by scripts/e2e-select.mjs. Paths are globs relative to the repo (** spans folders, * does not, {a,b}).",
-    "smoke: always run. all: a change runs every spec. neutral: never selects anything (docs, Swift side).",
+    "smoke: always run. all: a change runs every spec (allExcept carves files out of it: the F1 demo seed, left out of the e2e sketch root unless a spec asks for it). neutral: never selects anything (docs, Swift side).",
     "appCode: app code; a non-test file here that no area's paths match runs every spec (safe side).",
     "areas: a changed file matching an area's paths selects that area's specs. A new spec must appear in an area or in smoke",
     "(scripts/e2e-select.test.mjs fails otherwise). harness check --full and run-check.sh without arguments run every spec."
@@ -37,9 +37,15 @@
     "Cargo.toml",
     "Cargo.lock"
   ],
+  "allExcept": ["sketches/scenes/f1-demo.scene.json", "sketches/scripts/f1-demo/**"],
   "neutral": ["**/*.md", "packages/frame-format-swift/**", "packages/*/examples/**"],
   "appCode": ["apps/desktop/**", "packages/**", "crates/**", "tools/**"],
   "areas": [
+    {
+      "name": "f1 demo seed",
+      "paths": ["sketches/scenes/f1-demo.scene.json", "sketches/scripts/f1-demo/**"],
+      "specs": ["f1-demo.spec.ts"]
+    },
     {
       "name": "inspector",
       "paths": [
@@ -176,6 +182,7 @@
         "apps/desktop/src/shared/api/methods-scripts.ts",
         "apps/desktop/src/preload/scripts.ts",
         "apps/desktop/src/renderer/src/host/script-*.ts",
+        "apps/desktop/resources/script-types/**",
         "apps/desktop/src/renderer/src/play/script-caches.ts"
       ],
       "specs": [
