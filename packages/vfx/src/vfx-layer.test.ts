@@ -22,6 +22,8 @@ import {
   drawTransparentVfxLayer,
   resetVfxLayer,
   burstVfxLayer,
+  clearBurstsVfxLayer,
+  captureLiveVfxLayer,
 } from './vfx-layer';
 import { DEFAULT_LANE_CONFIG, frameLaneController } from './lanes';
 import { LANE_FLAG, LANE_UNIFORM_BYTES } from './layout';
@@ -161,5 +163,32 @@ describe('burstVfxLayer (SC04b)', () => {
     const other = l.lanes.find((x) => x.ctl.effect.def.id !== 'pointcloud')!;
     expect(frameLaneController(pc.ctl, 1 / 120, false)).toEqual({ run: true, spawnRequest: 25 });
     expect(frameLaneController(other.ctl, 1 / 120, false).spawnRequest).toBe(0);
+  });
+});
+
+describe('RC01: bursts handed to a lane end with the run (C2)', () => {
+  const pending = (l: ReturnType<typeof createVfxLayer>) =>
+    l.lanes.find((x) => x.ctl.effect.def.id === 'pointcloud')!.ctl.burst;
+
+  it('resetVfxLayer drops a burst no step consumed yet', () => {
+    const l = createVfxLayer({ log: { info() {}, warn() {} } });
+    burstVfxLayer(l, 'pointcloud', 25);
+    expect(pending(l)).toBe(25);
+    resetVfxLayer(l);
+    expect(pending(l)).toBe(0);
+  });
+
+  it('clearBurstsVfxLayer drops it too', () => {
+    const l = createVfxLayer({ log: { info() {}, warn() {} } });
+    burstVfxLayer(l, 'pointcloud', 25);
+    clearBurstsVfxLayer(l);
+    expect(pending(l)).toBe(0);
+  });
+
+  it('CC2: captureLiveVfxLayer is false until a frame with a live capture was simulated', () => {
+    const l = createVfxLayer({ log: { info() {}, warn() {} } });
+    expect(captureLiveVfxLayer(l)).toBe(false);
+    l.lastFrameId = 3; // what simulateVfxLayer records for a live capture
+    expect(captureLiveVfxLayer(l)).toBe(true);
   });
 });

@@ -246,7 +246,30 @@ export function anyAwakeVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnos
 export function resetVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
   self: VfxLayer<O, D>,
 ): void {
-  for (const l of self.lanes) if (l.gpu) resetLaneGpu(l.gpu);
+  for (const l of self.lanes) {
+    l.ctl.burst = 0; // RC01 (C2): a burst handed over but not yet stepped must not outlive the reset
+    if (l.gpu) resetLaneGpu(l.gpu);
+  }
+}
+
+/**
+ * RC01 (C2): drop the bursts handed to lanes (`burstVfxLayer`) that no step has consumed yet,
+ * keeping the particles alive (a script Restart / Stop: its requests end with the run).
+ */
+export function clearBurstsVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+): void {
+  for (const l of self.lanes) l.ctl.burst = 0;
+}
+
+/**
+ * RC01 (CC2): the last simulated frame had a live capture (RGB + depth + pose). Lanes spawn from
+ * it: a burst spawns nothing while this is false.
+ */
+export function captureLiveVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+): boolean {
+  return self.lastFrameId !== null;
 }
 
 /**
