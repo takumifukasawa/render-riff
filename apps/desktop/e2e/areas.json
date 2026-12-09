@@ -152,6 +152,7 @@
         "api-seq.spec.ts",
         "scripts.spec.ts",
         "project-scripts.spec.ts",
+        "f1-demo.spec.ts",
         "project-rename-refs.spec.ts",
         "project-dnd.spec.ts",
         "project-ux.spec.ts",
@@ -180,6 +181,7 @@
       "specs": [
         "scripts.spec.ts",
         "project-scripts.spec.ts",
+        "f1-demo.spec.ts",
         "script-safety.spec.ts",
         "api-live.spec.ts",
         "play.spec.ts",
@@ -467,6 +469,7 @@
       "specs": [
         "show-deck.spec.ts",
         "midi-keymap.spec.ts",
+        "f1-demo.spec.ts",
         "hud.spec.ts",
         "inspector.spec.ts",
         "header.spec.ts",
