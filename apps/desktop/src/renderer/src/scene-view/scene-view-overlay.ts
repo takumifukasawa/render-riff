@@ -11,11 +11,8 @@
  *   scale handles) on the selected authored entity (not on the piloted one). Gizmos off = none
  *   of them. C402: on the Main Camera while a Live shot drives it the gizmo is greyed, not
  *   draggable, with the note "Live: <name> drives the camera" (editor UI text under the gizmo
- *   origin, live-lock-note.ts). C403: an actor a behaviour drives this frame (Orbit /
- *   Follow / iPhone Camera, ghosts.ts) is drawn twice: its live pose normally (icon + frustum
- *   where it renders from) and its authored pose as a ghost (translucent icon, dashed frustum);
- *   the gizmo (always on the authored transform) and a ghost-icon click work on the ghost.
- *   SA04b (decision 0023): a SCRIPT-driven actor gets no ghost: in Play the layouts, picks and
+ *   origin, live-lock-note.ts).
+ *   SA04b (decision 0023): a SCRIPT-driven actor is drawn once, at its effective pose: in Play the layouts, picks and
  *   drags use the document with the frame's override patch applied (`playDocOf`: the pose the
  *   picture shows), and a tool whose field a script writes is locked ("Driven by script: <field>").
  * - input (scene-view-input.ts): gizmo handles first, then icons (a click selects), then the
@@ -146,7 +143,6 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
     const icons = parts.iconLayouts;
     const target = parts.gizmo?.target ?? null;
     const locked = parts.gizmo?.locked ?? null;
-    const ghostIds = parts.ghosts;
     gizmoView.layout = layout;
     gizmoView.rotate = rotate;
     gizmoView.scale = scale;
@@ -154,7 +150,6 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
     gizmoView.helpers = helpers;
     gizmoView.target = target;
     gizmoView.locked = locked;
-    gizmoView.ghosts = ghostIds;
     if (locked) gizmoView.hover = null;
     // C402: the Live-lock note (editor UI text; the engine draws the greyed gizmo)
     const n = liveLockNotePlacement({ locked, layout, rotate, scale });
@@ -264,7 +259,6 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
     gizmoView.helpers = [];
     gizmoView.target = null;
     gizmoView.locked = null;
-    gizmoView.ghosts = [];
     gizmoView.hover = null;
     gizmoView.active = null;
   };

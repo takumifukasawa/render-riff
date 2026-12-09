@@ -54,7 +54,6 @@ const gizmoOf = (p: Partial<SceneViewGizmo> = {}): SceneViewGizmo => ({
   hover: null,
   active: null,
   locked: null,
-  ghost: false,
   ...p,
 });
 

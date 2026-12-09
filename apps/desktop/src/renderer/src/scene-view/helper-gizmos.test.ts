@@ -20,7 +20,6 @@ import {
   FRUSTUM_CAP,
   frustumHelpers,
   frustumLines,
-  ghostFrustumHelpers,
   HELPER,
   lightHelpers,
   pointRange,
@@ -213,11 +212,6 @@ describe('far side capped for display (SV02h)', () => {
   it('SV02f: lines only (the near / far plane fills were removed)', () => {
     const h = frustumHelpers(c2w, proj, 'cameraLive', { eye: [0, 4, 5] });
     expect(Object.keys(h).sort()).toEqual(['capped', 'farDepth', 'lines']);
-  });
-  it('ghost frustums follow the same rule (all dashed)', () => {
-    const g = ghostFrustumHelpers(c2w, proj, [0, 4, 5]);
-    expect(g.lines.every((l) => l.style === 'ghost' && l.dashed)).toBe(true);
-    expect(g.lines[1]!.a[2]).toBeCloseTo(5 - FRUSTUM_CAP.viewMul * 4, 5);
   });
   it('the Main Camera keeps its dashed far side when capped', () => {
     const l = frustumLines(c2w, proj, false, true, [0, 4, 5]);

@@ -19,7 +19,7 @@
  * - Virtual / iPhone Cameras: the frustum from the camera's runtime pose + projection as the Game
  *   view uses them (sent with the frame: lens fov / near / far, the game view's aspect); the live
  *   one in the live colour.
- * - SV02h (Unity-like): every frustum (cameras, the Main Camera, C403 ghosts) keeps its real near
+ * - SV02h (Unity-like): every frustum (cameras, the Main Camera) keeps its real near
  *   plane, and the far side is capped for display relative to the Scene view's distance
  *   (`displayFarDepth`), so the box shape still reads when the real far is far outside the view.
  *   Lines only: SV02h's near / far plane fills were removed in SV02f (user 2026-12-05).
@@ -41,14 +41,7 @@ import {
   type ViewCamera,
 } from './gizmo-math';
 
-export type HelperStyle =
-  | 'light'
-  | 'lightSelected'
-  | 'camera'
-  | 'cameraLive'
-  | 'cameraMain'
-  /** C403: the authored-pose frustum of a behaviour-driven camera (dashed, translucent). */
-  | 'ghost';
+export type HelperStyle = 'light' | 'lightSelected' | 'camera' | 'cameraLive' | 'cameraMain';
 export type HelperLine = {
   a: V3;
   b: V3;
@@ -208,8 +201,6 @@ export type FrustumHelpers = {
 export type FrustumOptions = {
   /** The Main Camera: the far rectangle dashed. */
   main?: boolean;
-  /** Every line dashed (C403 ghost). */
-  dashed?: boolean;
   /** The Scene view camera position (the far cap); absent / null: the real far. */
   eye?: V3 | null;
 };
@@ -248,21 +239,19 @@ export function frustumHelpers(
   const flc = capped ? fl.map((f, i) => add(nl[i]!, scale(sub(f, nl[i]!), t))) : fl;
   const n = nl.map((p) => xformPoint(c2w, p));
   const f = flc.map((p) => xformPoint(c2w, p));
-  const all = o.dashed === true;
-  const dash = all ? { dashed: true } : {};
-  const farDash = all || o.main ? { dashed: true } : {};
+  const farDash = o.main ? { dashed: true } : {};
   const lines: HelperLine[] = [];
   for (let i = 0; i < 4; i++) {
-    lines.push({ a: n[i]!, b: n[(i + 1) % 4]!, style, ...dash });
+    lines.push({ a: n[i]!, b: n[(i + 1) % 4]!, style });
     lines.push({ a: f[i]!, b: f[(i + 1) % 4]!, style, ...farDash });
-    lines.push({ a: n[i]!, b: f[i]!, style, ...dash });
+    lines.push({ a: n[i]!, b: f[i]!, style });
   }
   // the up side: a small triangle over the near rectangle's top edge (which way is up)
   const top = sub(n[3]!, n[0]!);
   const mid = scale(add(n[2]!, n[3]!), 0.5);
   lines.push(
-    { a: n[3]!, b: add(mid, scale(top, 0.4)), style, ...dash },
-    { a: add(mid, scale(top, 0.4)), b: n[2]!, style, ...dash },
+    { a: n[3]!, b: add(mid, scale(top, 0.4)), style },
+    { a: add(mid, scale(top, 0.4)), b: n[2]!, style },
   );
   return { lines, farDepth, capped };
 }
@@ -281,18 +270,6 @@ export function frustumLines(
   eye: V3 | null = null,
 ): HelperLine[] {
   return frustumHelpers(c2w, proj, frustumStyle(live, main), { main, eye }).lines;
-}
-
-/**
- * C403: the ghost frustum of a behaviour-driven camera: its AUTHORED pose (`c2w`, scale stripped)
- * with the lens the frame carries, every line dashed in the ghost style; SV02h: same far cap.
- */
-export function ghostFrustumHelpers(
-  c2w: ArrayLike<number>,
-  proj: ArrayLike<number>,
-  eye: V3 | null = null,
-): FrustumHelpers {
-  return frustumHelpers(c2w, proj, 'ghost', { dashed: true, eye });
 }
 
 /** The Scene view camera's position (perspective: the point every view ray starts from). */

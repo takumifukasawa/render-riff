@@ -71,8 +71,6 @@ describe('editor-only helpers (V401)', () => {
       color: 'camera',
       dashed: false,
       arrow: false,
-      ghost: false,
-      alpha: 1,
       depth: 'test',
     };
     const own = { gizmos: false, capture: false, pose: null, intrinsics: null };
@@ -82,19 +80,17 @@ describe('editor-only helpers (V401)', () => {
     );
   });
 
-  it('SV02b: an editor helper keeps its colour, dash, ghost alpha, arrow and depth mode', () => {
+  it('SV02b: an editor helper keeps its colour, dash, arrow and depth mode', () => {
     const base: SceneViewLine = {
       a: [0, 0, 0],
       b: [0, 1, 0],
-      color: 'ghost',
+      color: 'camera',
       dashed: true,
       arrow: false,
-      ghost: true,
-      alpha: 0.6,
       depth: 'test',
     };
     const g = sceneViewLineSegment(base);
-    expect(g.color).toEqual([...rgbaOf('ghost').slice(0, 3), 0.6]);
+    expect(g.color).toEqual([...rgbaOf('camera').slice(0, 3), 1]);
     expect(g.dash).toEqual(HELPER_DASH);
     expect(g.depthTest).toBe(true);
     expect(g.widthPx).toBe(HELPER_WIDTH.helper);
@@ -103,8 +99,6 @@ describe('editor-only helpers (V401)', () => {
       ...base,
       color: 'lightSelected',
       dashed: false,
-      ghost: false,
-      alpha: 1,
       arrow: true,
       depth: 'always',
     });
@@ -218,7 +212,6 @@ describe('the helper pass on a device change (SV02R)', () => {
         hover: null,
         active: null,
         locked: null,
-        ghost: false,
       },
       layout,
       rotate: null,
@@ -229,8 +222,6 @@ describe('the helper pass on a device change (SV02R)', () => {
       color: 'light',
       dashed: false,
       arrow: false,
-      ghost: false,
-      alpha: 1,
       depth: 'test',
     };
     const p = createHelperPass({
@@ -241,7 +232,7 @@ describe('the helper pass on a device change (SV02R)', () => {
       frame: () => ({
         pxPerCss: 1,
         lines: [line],
-        icons: [{ id: 'a', icon: 'camera', x: 10, y: 10, selected: true, ghost: false }],
+        icons: [{ id: 'a', icon: 'camera', x: 10, y: 10, selected: true }],
         viewport: { width: W, height: H },
         gizmo,
         selected: ['a'],

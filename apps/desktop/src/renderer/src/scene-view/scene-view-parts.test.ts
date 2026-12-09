@@ -197,9 +197,8 @@ describe('Scene view parts: output-side lists = editor-side lists (SV02a)', () =
     expect(ed.lines.filter((l) => l.color === 'lightSelected').length).toBeGreaterThan(64);
     expect(ed.lines.some((l) => l.color === 'cameraMain')).toBe(true);
     expect(ed.lines.some((l) => l.color === 'camera')).toBe(true);
-    expect(ed.icons.find((i) => i.id === 'bulb')).toMatchObject({ selected: true, ghost: false });
+    expect(ed.icons.find((i) => i.id === 'bulb')).toMatchObject({ selected: true });
     expect(ed.icons.some((i) => i.id === 'cube')).toBe(false); // meshes have no icon
-    expect(ed.ghosts).toEqual([]);
     expect(ed.selected).toEqual(['bulb']);
   });
 
@@ -255,7 +254,7 @@ describe('Scene view parts: output-side lists = editor-side lists (SV02a)', () =
     );
   });
 
-  it('SA04b Play: no ghost for script-driven actors; the gizmo on the effective pose; a driven field locks its tool', () => {
+  it('SA04b Play: script-driven actors are drawn once; the gizmo on the effective pose; a driven field locks its tool', () => {
     // the scene as it renders: the scripts moved the cube up by 1 and the light / camera too
     const moved = (sc: Scene, id: string, t: V3) =>
       edit(sc, id, (e) => ({ ...e, transform: { ...e.transform, t } }));
@@ -272,20 +271,13 @@ describe('Scene view parts: output-side lists = editor-side lists (SV02a)', () =
     const s = state({ selected: ['cube'], hover: 'x' });
     const ed = editorParts(scene, s, true, driven);
     expect(outputParts(scene, s, true, driven)).toEqual(ed);
-    // SA06: Orbit is a script too: the Orbit-driven Main Camera has no ghost either
-    expect(ed.ghosts).toEqual([]);
-    expect(ed.icons.filter((i) => i.id === 'bulb').map((i) => i.ghost)).toEqual([false]);
-    expect(ed.icons.filter((i) => i.id === 'vc').map((i) => i.ghost)).toEqual([false]);
+    // SA06: Orbit is a script too: one icon each
+    expect(ed.icons.filter((i) => i.id === 'bulb')).toHaveLength(1);
+    expect(ed.icons.filter((i) => i.id === 'vc')).toHaveLength(1);
     expect(ed.icons.find((i) => i.id === 'bulb')!.world).toEqual([2, 2, 0]);
-    // no dashed ghost box around the cube
-    const box = ed.lines.filter((l) => l.color === 'ghost');
-    expect(box.every((l) => !l.a.every((v, k) => Math.abs(v - [0.5, 1, 0.5][k]!) < 1e-6))).toBe(
-      true,
-    );
     // the gizmo sits where the cube renders; Move changes the driven position: locked
     expect(ed.gizmo).toMatchObject({
       target: 'cube',
-      ghost: false,
       origin: [0, 1.5, 0],
       locked: 'Driven by script: position',
       hover: null,
@@ -308,10 +300,9 @@ describe('Scene view parts: output-side lists = editor-side lists (SV02a)', () =
     expect(editorParts(scene, ss, true, sc).gizmo!.locked).toBe('Driven by script: scale');
     // Edit: nothing is locked even if a stale list arrives
     expect(editorParts(scene, s, false, driven).gizmo!.locked).toBeNull();
-    expect(editorParts(scene, s, false, driven).ghosts).toEqual([]);
   });
 
-  it('Play: the iPhone Camera has one pose, no ghost (SC01 / 0023: the iPhone module poses it)', () => {
+  it('Play: the iPhone Camera has one pose (SC01 / 0023: the iPhone module poses it)', () => {
     const base = testScene();
     const iphone = legacyDefaultScene().entities.find((e) => e.id === ids.iphoneCamera)!;
     const scene: Scene = {
@@ -327,16 +318,13 @@ describe('Scene view parts: output-side lists = editor-side lists (SV02a)', () =
     const phone = [camView(ids.iphoneCamera, [1, 1, 5])];
     const ed = editorParts(scene, s, true, undefined, phone);
     expect(outputParts(scene, s, true, undefined, phone)).toEqual(ed);
-    expect(ed.ghosts).toEqual([]);
-    expect(ed.lines.some((l) => l.ghost)).toBe(false);
     // one icon, where the Game view has the camera this frame
     expect(ed.icons.filter((i) => i.id === ids.iphoneCamera)).toEqual([
-      expect.objectContaining({ ghost: false, world: [1, 1, 5] }),
+      expect.objectContaining({ world: [1, 1, 5] }),
     ]);
     expect(ed.gizmo).toMatchObject({
       target: ids.iphoneCamera,
       tool: 'rotate',
-      ghost: false,
       active: 'ry',
     });
     expect(ed.rotate).not.toBeNull();

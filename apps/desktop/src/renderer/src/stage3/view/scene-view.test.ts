@@ -344,8 +344,6 @@ describe('scene view (T421)', () => {
       color: 'camera',
       dashed: false,
       arrow: false,
-      ghost: false,
-      alpha: 1,
       depth: 'test',
     } as const;
     let viewport: { width: number; height: number } | null = null;
@@ -362,7 +360,7 @@ describe('scene view (T421)', () => {
           lines: [line],
           iconLayouts: [
             { id: 'c', icon: 'camera', x: 40, y: 30, w: 2 },
-            { id: 'l', icon: 'light-point', x: 50, y: 60, w: 1, ghost: true },
+            { id: 'l', icon: 'light-point', x: 50, y: 60, w: 1 },
           ],
           selected: ['l'],
           ...gizmoParts,
@@ -401,8 +399,8 @@ describe('scene view (T421)', () => {
       pxPerCss: 960 / 1600,
       lines: [line],
       icons: [
-        { id: 'c', icon: 'camera', x: 40, y: 30, selected: false, ghost: false },
-        { id: 'l', icon: 'light-point', x: 50, y: 60, selected: true, ghost: true },
+        { id: 'c', icon: 'camera', x: 40, y: 30, selected: false },
+        { id: 'l', icon: 'light-point', x: 50, y: 60, selected: true },
       ],
       viewport: { width: 1600, height: 900 },
       gizmo: EMPTY_GIZMO_MESH,
@@ -421,7 +419,6 @@ describe('scene view (T421)', () => {
       hover: 'x',
       active: null,
       locked: null,
-      ghost: false,
     };
     gizmoParts = { gizmo, layout, rotate: null };
     const withGizmo = sv.helperFrame(cam).gizmo!;

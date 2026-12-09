@@ -9,9 +9,9 @@
  * output (host/scene-view-parts-output.ts) computes the same lists from its scene mirror and the
  * engine draws the world-space half in the Scene view (stage3/view/helper-pass.ts):
  *
- * - `lines`: light / camera helper segments (world endpoints, colour key, dashed, ghost alpha,
+ * - `lines`: light / camera helper segments (world endpoints, colour key, dashed,
  *   depth-tested: helpers hide behind real geometry, 0018 SV02-Q2.4);
- * - `icons`: actor icons (world position, icon id, ghost, selected);
+ * - `icons`: actor icons (world position, icon id, selected);
  * - `gizmo`: the transform gizmo (tool, origin + basis, hover / active handle, Live lock note);
  * - `selected`: every selected entity id (the shape outline, SV02e).
  *
@@ -20,9 +20,8 @@
  * Main Camera under a Live shot is locked (greyed).
  * SA04b (decision 0023): `scene` is the document as it renders (in Play: the scripts' override
  * patch applied, `effective`), so the gizmo, icons, helpers and picking follow the effective pose;
- * a script-driven actor gets no ghost. SC01: the iPhone Camera (the last C403 ghost driver) is
- * posed by the iPhone module's script component now, so nothing gets a ghost any more: the
- * `ghost` fields below stay false / empty (the drawing paths are unused plumbing). In Play a gizmo tool that would change a field a script
+ *
+ * a script-driven actor is drawn once, at its effective pose. In Play a gizmo tool that would change a field a script
  * writes (`scriptDriven`: Move = `transform.t`, Rotate = `transform.r`, Scale = `transform.s`) is
  * locked like C402 (greyed, not draggable) with the note "Driven by script: <field>"; the other
  * tools still work.
@@ -86,9 +85,6 @@ export function scriptLockNote(
   return fields?.includes(field) ? `Driven by script: ${FIELD_NAMES[field]}` : null;
 }
 
-/** C403: the ghost is drawn at this opacity (it reads as "not where it renders from"). */
-export const GHOST_ALPHA = 0.6;
-
 /**
  * What only the editor knows of its Scene view (sent to the output as `sceneView.state`, on change
  * only). Plain, structured-clone-able data.
@@ -127,10 +123,6 @@ export type SceneViewLine = {
   dashed: boolean;
   /** An arrow head at `b` (the light direction arrows). */
   arrow: boolean;
-  /** C403: part of a ghost (the authored pose of a behaviour-driven actor). */
-  ghost: boolean;
-  /** Opacity (`GHOST_ALPHA` for a ghost, else 1). */
-  alpha: number;
   /** `test`: hidden behind real geometry (helpers); `always`: drawn over it. */
   depth: 'test' | 'always';
 };
@@ -141,7 +133,6 @@ export type SceneViewIcon = {
   /** Icon id (`roleIcon`, hierarchy/actor-icon-shapes.ts). */
   icon: string;
   world: V3;
-  ghost: boolean;
   selected: boolean;
 };
 
@@ -159,8 +150,6 @@ export type SceneViewGizmo = {
   active: ToolHandle | null;
   /** C402: greyed, not draggable, with this note (the Main Camera under a Live shot), else null. */
   locked: string | null;
-  /** C403: it sits on the ghost of the target's authored pose. */
-  ghost: boolean;
 };
 
 export type SceneViewParts = {
@@ -170,8 +159,6 @@ export type SceneViewParts = {
   gizmo: SceneViewGizmo | null;
   /** Every selected entity id (the selection outline). */
   selected: string[];
-  /** C403: the actors drawn as a ghost of their authored pose this frame. */
-  ghosts: string[];
   // --- screen space (CSS px of the viewport: the editor hit-tests these) ---
   helpers: HelperLine[];
   layout: GizmoLayout | null;
@@ -188,7 +175,7 @@ export type SceneViewPartsInput = {
   runtime: Scene;
   registry: SceneRegistry;
   state: SceneViewEditorState;
-  /** P404: Play (Edit pauses the behaviours: no ghosts). */
+  /** P404: Play (Edit pauses the behaviours). */
   playing: boolean;
   /** SA04b: the fields the scripts' override patch holds (Play only: locks the tool's handles). */
   scriptDriven?: ScriptDrivenFields;
@@ -206,7 +193,6 @@ export const EMPTY_SCENE_VIEW_PARTS: Readonly<SceneViewParts> = Object.freeze({
   icons: [],
   gizmo: null,
   selected: [],
-  ghosts: [],
   helpers: [],
   layout: null,
   rotate: null,
@@ -216,15 +202,12 @@ export const EMPTY_SCENE_VIEW_PARTS: Readonly<SceneViewParts> = Object.freeze({
 
 /** A helper as the engine draws it. */
 export function sceneViewLineOf(l: HelperLine): SceneViewLine {
-  const ghost = l.style === 'ghost';
   return {
     a: l.a,
     b: l.b,
     color: l.style,
     dashed: l.dashed === true,
     arrow: l.arrow === true,
-    ghost,
-    alpha: ghost ? GHOST_ALPHA : 1,
     depth: 'test',
   };
 }
@@ -293,7 +276,6 @@ export function sceneViewPartsOf(i: SceneViewPartsInput): SceneViewParts {
       id: x.id,
       icon: x.icon,
       world: x.world,
-      ghost: x.ghost === true,
       selected: x.id === id,
     })),
     gizmo: t
@@ -306,11 +288,9 @@ export function sceneViewPartsOf(i: SceneViewPartsInput): SceneViewParts {
           hover: locked ? null : state.hover,
           active: state.active,
           locked,
-          ghost: false,
         }
       : null,
     selected,
-    ghosts: [],
     helpers,
     layout,
     rotate,

@@ -8,11 +8,7 @@ import { ACTOR_ICON_SHAPES, FALLBACK_ICON_SHAPES } from '../../hierarchy/actor-i
 import type { SceneFrameCamera } from '../../host/scene-tab-stream';
 import { viewCameraOf } from '../../scene-view/gizmo-view';
 import { hitIcon, SCENE_ICON } from '../../scene-view/scene-icons';
-import {
-  GHOST_ALPHA,
-  sceneViewPartsOf,
-  type SceneViewEditorState,
-} from '../../scene-view/scene-view-parts';
+import { sceneViewPartsOf, type SceneViewEditorState } from '../../scene-view/scene-view-parts';
 import { appSceneRegistry } from '../../scene/app-registry';
 import { perspectiveFov } from '../camera/conventions';
 import { invert, lookAtCameraToWorld } from '../camera/mat4';
@@ -130,7 +126,7 @@ function recorder() {
 }
 
 describe('icon atlas (SV02c)', () => {
-  it('one row per id of the shared set + the fallback box, four looks each, no overlap', () => {
+  it('one row per id of the shared set + the fallback box, two looks each, no overlap', () => {
     const a = createIconAtlasLayout(2);
     expect(a.ids).toEqual([...Object.keys(ACTOR_ICON_SHAPES), ICON_FALLBACK_KEY]);
     expect(iconAtlasIds()).toEqual(a.ids);
@@ -150,14 +146,14 @@ describe('icon atlas (SV02c)', () => {
       }
     }
     // an id without a drawing (an extension's own) gets the fallback box
-    expect(iconAtlasCell(a, 'no-such-icon', true, false)).toBe(a.cells.get(ICON_FALLBACK_KEY)![1]);
-    expect(iconAtlasCell(a, 'light-point', false, true)).toBe(a.cells.get('light-point')![2]);
+    expect(iconAtlasCell(a, 'no-such-icon', true)).toBe(a.cells.get(ICON_FALLBACK_KEY)![1]);
+    expect(iconAtlasCell(a, 'light-point', false)).toBe(a.cells.get('light-point')![0]);
     // the scale is quantised (no rebuild on float noise), cells grow with it
     expect(createIconAtlasLayout(2.0001).scale).toBe(2);
     expect(createIconAtlasLayout(1).cellPx).toBe(ICON_CELL_CSS);
   });
 
-  it('rasterised from actorIconShapes: every stroke of every icon, four looks, the 2D overlay look', () => {
+  it('rasterised from actorIconShapes: every stroke of every icon, two looks, the 2D overlay look', () => {
     const a = createIconAtlasLayout(1, ['light-point', 'virtual-camera', ICON_FALLBACK_KEY]);
     const { g, calls } = recorder();
     const paths: string[] = [];
@@ -169,31 +165,24 @@ describe('icon atlas (SV02c)', () => {
     const want = (id: string) =>
       ACTOR_ICON_SHAPES[id]!.flatMap((s) => ('path' in s ? [s.path] : []));
     expect(paths).toEqual(
-      [want('light-point'), want('virtual-camera')].flatMap((p) => [...p, ...p, ...p, ...p]),
+      [want('light-point'), want('virtual-camera')].flatMap((p) => [...p, ...p]),
     );
     // the dashed body of the virtual camera keeps its dash; the fallback row draws the box
     const rects = calls.filter((c) => c.op === 'rect');
-    expect(rects.filter((c) => c.dash.length > 0).length).toBe(4);
+    expect(rects.filter((c) => c.dash.length > 0).length).toBe(2);
     const box = (FALLBACK_ICON_SHAPES[0] as { rect: readonly number[] }).rect;
-    expect(rects.filter((c) => JSON.stringify(c.arg) === JSON.stringify(box)).length).toBe(4);
-    // per cell: the disc (arc + fill), the ring stroke; the selected looks in the selection colour,
-    // the ghost looks translucent with a dashed ring
+    expect(rects.filter((c) => JSON.stringify(c.arg) === JSON.stringify(box)).length).toBe(2);
+    // per cell: the disc (arc + fill), the ring stroke; the selected look in the selection colour
     const rings = calls.filter(
       (c, k) => c.op === 'stroke' && calls[k - 1]?.op === 'fill' && calls[k - 2]?.op === 'arc',
     );
-    expect(rings.length).toBe(3 * 4);
+    expect(rings.length).toBe(3 * 2);
     ICON_LOOKS.forEach((look, col) => {
       for (let row = 0; row < 3; row++) {
-        const r = rings[row * 4 + col]!;
-        expect(r.alpha).toBe(look.ghost ? GHOST_ALPHA : 1);
-        expect(r.dash.length > 0).toBe(look.ghost);
-        expect(r.stroke).toBe(
-          look.selected
-            ? EDITOR_PALETTE.selection
-            : look.ghost
-              ? EDITOR_PALETTE.ghost
-              : EDITOR_PALETTE.icon,
-        );
+        const r = rings[row * 2 + col]!;
+        expect(r.alpha).toBe(1);
+        expect(r.dash.length).toBe(0);
+        expect(r.stroke).toBe(look.selected ? EDITOR_PALETTE.selection : EDITOR_PALETTE.icon);
       }
     });
     // the disc radius is the overlay's (22 px disc)
@@ -253,8 +242,8 @@ describe('icon quads (SV02c)', () => {
       // constant size: ICON_CELL_CSS CSS px whatever the distance (the 22 px disc inside it)
       expect(((Math.max(...xs) - Math.min(...xs)) / 2) * W).toBeCloseTo(ICON_CELL_CSS, 4);
       expect(((Math.max(...ys) - Math.min(...ys)) / 2) * H).toBeCloseTo(ICON_CELL_CSS, 4);
-      // its texture cell is the icon's look (selected tint, ghost)
-      const c = iconAtlasCell(atlas, icon.icon, icon.selected, icon.ghost);
+      // its texture cell is the icon's look (selected tint)
+      const c = iconAtlasCell(atlas, icon.icon, icon.selected);
       expect(Math.min(...v.map((p) => p[2]!))).toBeCloseTo(c.u0, 6);
       expect(Math.max(...v.map((p) => p[3]!))).toBeCloseTo(c.v1, 6);
     });
@@ -275,23 +264,11 @@ describe('icon quads (SV02c)', () => {
     expect(by).toBeCloseTo(clip[1]! / clip[3]!, 6);
   });
 
-  it('ghost icons (Play) use the ghost look; nothing without icons or a viewport', () => {
+  it('nothing is expanded without icons or a viewport', () => {
     const atlas = createIconAtlasLayout(1);
-    const icons = iconBillboardsOf(
-      [
-        { id: 'a', icon: 'camera', x: 100, y: 50, w: 3, ghost: true },
-        { id: 'a', icon: 'camera', x: 120, y: 60, w: 2 },
-      ],
-      'a',
-    );
-    expect(icons.map((i) => [i.ghost, i.selected])).toEqual([
-      [true, true],
-      [false, true],
-    ]);
-    const q = expandIcons(icons, { width: W, height: H }, atlas);
-    const ghostCell = iconAtlasCell(atlas, 'camera', true, true);
-    expect(q.data[2]).toBeCloseTo(ghostCell.u0, 6);
-    expect(q.data[3]).toBeCloseTo(ghostCell.v0, 6);
+    const icons = iconBillboardsOf([{ id: 'a', icon: 'camera', x: 100, y: 50, w: 3 }], 'a');
+    expect(icons.map((i) => i.selected)).toEqual([true]);
+    expect(expandIcons(icons, { width: W, height: H }, atlas).vertices).toBe(6);
     expect(expandIcons([], { width: W, height: H }, atlas).vertices).toBe(0);
     expect(expandIcons(icons, { width: 0, height: H }, atlas).vertices).toBe(0);
   });

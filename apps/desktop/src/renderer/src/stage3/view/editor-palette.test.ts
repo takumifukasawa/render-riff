@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { addAxes, addEditorGrid, createLineBuilder, toFloat32LineBuilder } from './geometry';
 import { EDITOR_PALETTE, GRID, hexBytes, rgbaOf, type PaletteKey } from './editor-palette';
 import { helperSegments, helperVertexColors } from './helper-pass';
-import { GHOST_ALPHA } from '../../scene-view/scene-view-parts';
 
 function luminance(hex: string): number {
   const c = hexBytes(hex).map((v) => v / 255);
@@ -31,7 +30,6 @@ const LINES: PaletteKey[] = [
   'capture',
   'icon',
   'locked',
-  'ghost',
 ];
 const DARKER = '#0a0a0a';
 /** Vertex data is Float32: compare after the same rounding (no looser than that). */
@@ -110,21 +108,6 @@ describe('editor palette (G403)', () => {
     expect(contrast(EDITOR_PALETTE.icon, EDITOR_PALETTE.iconBg)).toBeGreaterThanOrEqual(3);
     expect(contrast(EDITOR_PALETTE.active, EDITOR_PALETTE.iconBg)).toBeGreaterThanOrEqual(3);
     expect(contrast(EDITOR_PALETTE.iconBg, '#808080')).toBeGreaterThanOrEqual(3);
-  });
-
-  it('C403: the ghost (drawn translucent) >= 3:1 on the dark backgrounds as blended', () => {
-    const blend = (fg: string, bg: string, a: number) =>
-      '#' +
-      hexBytes(fg)
-        .map((v, i) => Math.round(a * v + (1 - a) * hexBytes(bg)[i]!))
-        .map((v) => v.toString(16).padStart(2, '0'))
-        .join('');
-    for (const bg of ['#1c1919', DARKER]) {
-      expect(contrast(blend(EDITOR_PALETTE.ghost, bg, GHOST_ALPHA), bg), bg).toBeGreaterThanOrEqual(
-        3,
-      );
-    }
-    expect(GHOST_ALPHA).toBeLessThan(1); // translucent: reads as "not the live pose"
   });
 
   it.each(['#808080', '#cccccc', '#ffffff'])(
