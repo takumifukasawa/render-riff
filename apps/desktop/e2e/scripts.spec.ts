@@ -207,20 +207,11 @@ test('a script moves a mesh in Play through the override patch; Stop restores th
     .poll(() => editor.getByTestId('scene-view').getAttribute('data-status'), { timeout: 30_000 })
     .toBe('live');
   await expect.poll(async () => (await gizmo()).locked).toBe('Driven by script: position');
-  expect((await gizmo()).ghost).toBe(false);
-  // (SA06: the default Main Camera's Orbit is a script too: no ghost anywhere)
-  expect(
-    Object.keys(await editor.evaluate(() => window.__renderRiffSceneTab!.ghostIcons())),
-  ).toEqual([]);
   await expect
     .poll(async () => (await outputGizmo())?.locked ?? null)
     .toBe('Driven by script: position');
   const og = (await outputGizmo())!;
-  expect(og.ghost).toBe(false);
   expect(og.origin.map((v) => +v.toFixed(4) + 0)).toEqual([0, 1.5, 0]);
-  expect(
-    (await hook.page.evaluate(() => window.__renderRiffTest!.sceneTab!.stats().parts))!.ghosts,
-  ).not.toContain('sa04-cube');
   await hook.waitFrames(10);
   expect(await meshCentre(hook)).toEqual([0, 1.5, 0]);
   expect(await authored()).toEqual([0, 0.5, 0]);

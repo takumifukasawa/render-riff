@@ -43,11 +43,6 @@ export type GizmoView = {
   active: ToolHandle | null;
   /** C402: the gizmo is locked (greyed, not draggable) with this note, else null. */
   locked: string | null;
-  /**
-   * C403: the actors drawn as a ghost of their authored pose this frame (behaviour-driven: Orbit /
-   * Follow / capture); the gizmo on such an actor sits on its ghost.
-   */
-  ghosts: string[];
 };
 
 export const gizmoView: GizmoView = {
@@ -62,7 +57,6 @@ export const gizmoView: GizmoView = {
   hover: null,
   active: null,
   locked: null,
-  ghosts: [],
 };
 
 /** The view camera for the shown frame over the picture box (null without either). */
@@ -130,14 +124,12 @@ export function clientHandles(v: GizmoView): Partial<Record<ToolHandle, V2>> | n
 }
 
 /**
- * G401 test hook: each drawn icon's centre in client CSS px (C403: the live icon; `ghosts` =
- * the ghost icons of the authored poses instead).
+ * G401 test hook: each drawn icon's centre in client CSS px.
  */
-export function clientIcons(v: GizmoView, ghosts = false): Record<string, V2> {
+export function clientIcons(v: GizmoView): Record<string, V2> {
   const r = v.rect;
   const out: Record<string, V2> = {};
   if (!r) return out;
-  for (const i of v.icons)
-    if ((i.ghost === true) === ghosts) out[i.id] = { x: r.left + i.x, y: r.top + i.y };
+  for (const i of v.icons) out[i.id] = { x: r.left + i.x, y: r.top + i.y };
   return out;
 }

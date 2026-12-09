@@ -64,6 +64,7 @@ import {
   isSdfMapFile,
   moduleRegistry,
   setIphoneSource,
+  setScriptWarnSink,
   sdfMapFiles,
   type OverridePatch,
   type PostValue,
@@ -876,12 +877,15 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         loader: createScriptLoader({ api: d.scripts, registry: moduleRegistry }),
         registry: moduleRegistry,
         sceneRegistry: appSceneRegistry, // SB03
+        ...(d.scripts.moduleConfig ? { moduleConfig: () => d.scripts!.moduleConfig!() } : {}), // SC04
         playing: () => playing,
         emit: (e) => endpoint.emit({ type: 'scripts.state', ...e }),
       })
     : null;
   // SC01 (decision 0022 D): the iPhone module (`render-riff/iphone`) reads the phone from the
   // stage-3 view's capture (no view: disconnected); its IphoneCamera poses the iPhone Camera
+  // SC04: warnings of the script API (vfx burst no-ops, reserved hooks) reach the editor's Console
+  setScriptWarnSink((message) => endpoint.emit({ type: 'script.warn', message }));
   setIphoneSource(
     iphoneInput,
     () => runtime?.iphoneFeed() ?? { pose: null, state: 'disconnected' },

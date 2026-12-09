@@ -1,7 +1,7 @@
 /**
  * Editor-only helpers (V401, decision 0015 Q40): the helper grid, the world axes and the capture
  * frustum; SV02b (decision 0018 addendum "SV02 look and rollout"): + the light / camera helpers
- * and ghost frustums of the editor's Scene view parts (scene-view/scene-view-parts.ts, computed with the camera about to be used); SV02c: + the actor
+ * of the editor's Scene view parts (scene-view/scene-view-parts.ts, computed with the camera about to be used); SV02c: + the actor
  * icons (icon-billboard.ts: atlas quads at the editor's icon layout, constant size, on top of
  * everything the pass draws, never depth-tested: the G401 pick rule); SV02d: + the transform gizmo
  * (gizmo-mesh.ts: solid unlit meshes from the editor's hit-tested layout, over everything, the
@@ -150,7 +150,6 @@ const HELPER_PALETTE: Record<SceneViewLine['color'], PaletteKey> = {
   camera: 'camera',
   cameraLive: 'cameraLive',
   cameraMain: 'cameraMain',
-  ghost: 'ghost',
 };
 
 /** SV02b: a Scene view helper (SV02a part list) as the line renderer draws it. */
@@ -161,7 +160,7 @@ export function sceneViewLineSegment(l: SceneViewLine): LineSegment {
   return {
     a: l.a as LineV3,
     b: l.b as LineV3,
-    color: [r, g, b, l.alpha],
+    color: [r, g, b, 1],
     widthPx: strong ? HELPER_WIDTH.strong : HELPER_WIDTH.helper,
     dash: l.dashed ? HELPER_DASH : null,
     depthTest: l.depth === 'test',
@@ -173,7 +172,7 @@ export function sceneViewLineSegment(l: SceneViewLine): LineSegment {
 export type HelperFrame = {
   /** Render px per CSS px of the picture (line widths are CSS px). */
   pxPerCss: number;
-  /** The editor's helpers (light / camera helpers, ghost frustums). */
+  /** The editor's helpers (light / camera helpers). */
   lines: readonly SceneViewLine[];
   /** SV02c: the actor icons at the editor's layout (far to near). */
   icons?: readonly IconBillboard[];

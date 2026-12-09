@@ -20,6 +20,7 @@ const GLOBAL_SECTIONS = [
   'render',
   'output',
   'midi',
+  'modules', // SC04: the read-only module list
   'look',
   'lighting', // T415: generated from the stage-3 `lighting.*` / `shadow.*` params
   'shadow',

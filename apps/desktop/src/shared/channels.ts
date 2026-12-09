@@ -138,6 +138,11 @@ export const CHANNELS = {
    * over `rr-script:`). main -> output `scripts:changed`: a file under scripts/ changed. Output only.
    */
   scriptsBegin: 'scripts:begin',
+  /**
+   * SC04: output -> main (invoke): the project's `settings.modules` (project.json) as written, read
+   * fresh from the file before each script load (`undefined`: none / unusable). Output only.
+   */
+  scriptsModuleConfig: 'scripts:module-config',
   scriptsChanged: 'scripts:changed',
   /**
    * SB05: output -> main `scripts:heartbeat` (send, every second: `{live}`, main's watchdog).

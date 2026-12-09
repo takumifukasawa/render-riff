@@ -14,6 +14,7 @@ export function createScriptsApi(ipc: IpcRenderer): ScriptsApi {
         { active: modules.active, inactive: modules.inactive },
         purpose,
       ) as Promise<ScriptsBegin>,
+    moduleConfig: () => ipc.invoke(CHANNELS.scriptsModuleConfig),
     heartbeat: (live: boolean) => ipc.send(CHANNELS.scriptsHeartbeat, { live: live === true }),
     trustAsking: async () => (await ipc.invoke(CHANNELS.scriptsTrustPending)) !== null,
     onChanged: (cb) => {

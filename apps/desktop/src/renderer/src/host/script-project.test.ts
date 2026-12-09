@@ -28,11 +28,14 @@ function setup(onBegin: () => void = () => {}) {
   const events: ScriptsStateEvent[] = [];
   let playing = false;
   let notes: string[] | undefined;
+  let config: unknown;
+  const inactive: string[][] = [];
   const loader = createScriptLoader({
     registry,
     global: {},
     api: {
-      begin: (_m, purpose) => {
+      begin: (m, purpose) => {
+        inactive.push([...m.inactive]);
         begins.push(++gen);
         purposes.push(purpose);
         onBegin();
@@ -61,6 +64,7 @@ function setup(onBegin: () => void = () => {}) {
     loader,
     registry,
     sceneRegistry,
+    moduleConfig: () => Promise.resolve(config),
     playing: () => playing,
     emit: (e) => events.push(e),
     log: () => {},
@@ -75,11 +79,43 @@ function setup(onBegin: () => void = () => {}) {
     events,
     setPlaying: (v: boolean) => (playing = v),
     setNotes: (n: string[] | undefined) => (notes = n),
+    setConfig: (c: unknown) => (config = c),
+    inactive,
     save: (v: number) => (version = v),
   };
 }
 
 describe('script project', () => {
+  it('SC04: project.json modules switch plugins off before the load; the event lists every module', async () => {
+    const { p, events, inactive, setConfig } = setup();
+    await reloadScriptProject(p);
+    expect(inactive.at(-1)).toEqual([]);
+    expect(events.at(-1)!.modules!.every((m) => m.state === 'enabled')).toBe(true);
+    setConfig({ 'render-riff/midi': { enabled: false } });
+    await reloadScriptProject(p);
+    expect(inactive.at(-1)).toEqual(['render-riff/midi']);
+    const e = events.at(-1)!;
+    expect(e.modules!.find((m) => m.name === 'render-riff/midi')).toMatchObject({
+      state: 'disabled',
+    });
+    expect(e.diagnostics).toEqual([]);
+    // the entry gone: on again at the next load
+    setConfig(undefined);
+    await reloadScriptProject(p);
+    expect(inactive.at(-1)).toEqual([]);
+  });
+
+  it('SC04: an always-on module in project.json modules is ignored with a project.json diagnostic', async () => {
+    const { p, events, inactive, setConfig } = setup();
+    setConfig({ 'render-riff/vfx': { enabled: false } });
+    await reloadScriptProject(p);
+    expect(inactive.at(-1)).toEqual([]);
+    expect(events.at(-1)!.diagnostics[0]).toMatchObject({
+      file: 'project.json',
+      message: expect.stringContaining('render-riff/vfx is always on'),
+    });
+  });
+
   it('SB03: a load registers the component types in the scene registry (Missing when gone)', async () => {
     const { p, sceneRegistry, setFiles } = setup();
     await reloadScriptProject(p);

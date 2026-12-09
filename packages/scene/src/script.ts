@@ -10,6 +10,7 @@
  */
 import { finiteTuple, isAnimatableNumber, isId, isPlainObject } from './checks';
 import type { ComponentTypeDef } from './registry';
+import { scriptWarn } from './script-warn';
 import { overrideWriteError, type OverridePath } from './override';
 import type {
   Animatable,
@@ -352,7 +353,7 @@ function warnReserved(spec: {
   const used = (['onTimeline', 'onSeek', 'events'] as const).filter((k) => spec[k] !== undefined);
   if (used.length === 0 || warnedReserved.has(spec.id)) return;
   warnedReserved.add(spec.id);
-  (globalThis as { console?: { warn(m: string): void } }).console?.warn(
+  scriptWarn(
     `defineComponent ${spec.id}: ${used.join(' / ')} reserved until F2 (timeline); they are stored but never called`,
   );
 }

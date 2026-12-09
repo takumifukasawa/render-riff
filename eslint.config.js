@@ -17,6 +17,7 @@ export default tseslint.config(
       '.harness/**',
       '.agents/**',
       '.claude/**',
+      '.capture-result/**',
     ],
   },
   js.configs.recommended,

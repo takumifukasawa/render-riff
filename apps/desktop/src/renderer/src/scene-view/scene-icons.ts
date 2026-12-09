@@ -27,15 +27,13 @@ export const SCENE_ICON = {
 /** Actor types that are not given an icon (their geometry is drawn and picked). */
 export const ICONLESS_ACTORS: ReadonlySet<string> = new Set(['mesh', 'sdf']);
 
-/** `ghost` (C403): the authored pose of a behaviour-driven actor (drawn translucent, pickable). */
-export type SceneIcon = { id: string; icon: string; world: V3; ghost?: true };
+export type SceneIcon = { id: string; icon: string; world: V3 };
 export type IconLayout = {
   id: string;
   icon: string;
   x: number;
   y: number;
   w: number;
-  ghost?: true;
 };
 
 /**
@@ -74,7 +72,6 @@ export function iconLayouts(vc: ViewCamera, icons: readonly SceneIcon[]): IconLa
         x: p.x,
         y: p.y,
         w: p.w,
-        ...(i.ghost ? { ghost: true as const } : {}),
       });
   }
   return out.sort((a, b) => b.w - a.w);

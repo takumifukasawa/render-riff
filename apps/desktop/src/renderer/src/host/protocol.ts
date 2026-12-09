@@ -19,7 +19,14 @@
 import type { FieldStats } from '@render-riff/field';
 import type { ParamValue } from '@render-riff/params';
 import type { GraphCapture } from '@render-riff/render-graph';
-import type { OverridePatch, PropMeta, Scene, SceneLayer, SceneOp } from '@render-riff/scene';
+import type {
+  ModuleInfo,
+  OverridePatch,
+  PropMeta,
+  Scene,
+  SceneLayer,
+  SceneOp,
+} from '@render-riff/scene';
 import type { ScriptDiagnostic } from '../../../shared/scripts';
 import type { FreeParticlesStats } from '@render-riff/vfx';
 import type { EditorDiagnostic } from '../editor/diagnostics';
@@ -315,6 +322,12 @@ export interface MidiStateEvent {
   slots: number[];
 }
 
+/**
+ * SC04: a warning the script API raised in the output window (render-riff/vfx `burst` no-ops,
+ * reserved hooks): the editor's Console shows it. Once per target / type is the raiser's job.
+ */
+export type ScriptWarnEvent = { message: string };
+
 /** SA03: what `script.error` carries (the runner's report without the thrown value). */
 export type ScriptErrorEvent =
   | {
@@ -369,6 +382,11 @@ export type ScriptsStateEvent = {
   diagnostics: ScriptDiagnostic[];
   /** SB04: info lines main wants in the Console once (e.g. the `.gitignore` hint). */
   notes?: string[];
+  /**
+   * SC04: every registered module with its state (decision 0022 D), as of the last load: the
+   * editor's module list and the inactive look of a disabled plugin's components.
+   */
+  modules?: ModuleInfo[];
 };
 
 /**
@@ -434,6 +452,7 @@ export type EngineEvent =
    * instance (or skipped that module system) until Restart. The editor's Console shows it.
    */
   | ({ type: 'script.error' } & ScriptErrorEvent)
+  | ({ type: 'script.warn' } & ScriptWarnEvent)
   /** SA04: the overridden fields changed (the inspector's "Driven by script"). */
   | ({ type: 'script.overrides' } & ScriptOverridesEvent)
   /** SA04b: the effective values of the overridden fields (the inspector's read-only rows). */

@@ -241,20 +241,16 @@ test('C402 / C403: the Main Camera is the camera: Game view drag, gizmo on the g
     await selectInHierarchy(editor, 'main-camera');
     await expect.poll(async () => (await gizmo(editor)).target).toBe('main-camera');
     await expect.poll(async () => (await gizmo(editor)).handles?.x ?? null).not.toBeNull();
-    // the Orbit writes the transform: the move tool is locked, nothing is drawn as a ghost
+    // the Orbit writes the transform: the move tool is locked, one pose
     await expect.poll(async () => (await gizmo(editor)).locked).toBe('Driven by script: position');
-    expect((await gizmo(editor)).ghost).toBe(false);
-    const ghostIcons = () => editor.evaluate(() => window.__renderRiffSceneTab!.ghostIcons());
     const liveIcons = () => editor.evaluate(() => window.__renderRiffSceneTab!.icons());
     const at = (w: Vec3) => editor.evaluate((x) => window.__renderRiffSceneTab!.clientPoint(x), w);
     const t0 = main0.transform.t as Vec3;
-    expect((await ghostIcons())['main-camera'] ?? null).toBeNull();
     const px = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
     // the icon where the Game view renders from (the effective pose)
     await expect
       .poll(async () => px((await liveIcons())['main-camera']!, (await at(await gameEye(page)))!))
       .toBeLessThan(2);
-    expect((await editor.evaluate(() => window.__renderRiffSceneTab!.helpers())).ghost).toBe(0);
     // a drag of the locked handle changes nothing: no authored edit, the Game view stays
     const origin = (await editor.evaluate(
       (w) => window.__renderRiffSceneTab!.clientPoint(w),
@@ -296,8 +292,7 @@ test('C402 / C403: the Main Camera is the camera: Game view drag, gizmo on the g
     const lockNote = editor.getByTestId('scene-view-live-lock');
     await expect(lockNote).toHaveText(note);
     await expect(lockNote).not.toHaveAttribute('hidden');
-    // C403: a Main Camera driven by a Live shot keeps the C402 lock, no ghost
-    expect((await gizmo(editor)).ghost).toBe(false);
+    // C403: a Main Camera driven by a Live shot keeps the C402 lock
     const before = (await mainCamera(editor)).transform.t;
     const hx2 = (await gizmo(editor)).handles!.x!;
     await drag(editor, hx2, pushX(hx2));

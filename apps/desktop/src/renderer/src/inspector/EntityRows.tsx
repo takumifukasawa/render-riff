@@ -91,6 +91,7 @@ import {
   DRIVEN_ROW,
   SCRIPT_DRIVEN_ROW,
   SCRIPT_CHANGED_ROW,
+  INACTIVE_ROW,
   SCRIPT_OPEN_ROW,
   propRowKey,
   LIVE_LOCK_ROW,
@@ -1293,6 +1294,20 @@ function ScriptOpenRow({ type }: { type: string }) {
   );
 }
 
+/** SC04: the component's module is disabled in project.json: data kept, nothing runs it. */
+function InactiveRow({ module }: { module: string }) {
+  return (
+    <Readout
+      muted
+      truncate
+      testId="inspector-component-inactive"
+      tip={`${module} is disabled in project.json (settings.modules): the data is kept, nothing runs this component, and it shows as Missing-like until the module is on again.`}
+    >
+      {`${module} is disabled`}
+    </Readout>
+  );
+}
+
 function ScriptChangedRow() {
   return (
     <span className="rr-row rr-row-loose">
@@ -1544,10 +1559,14 @@ export function renderEntityRow(section: SectionSpec, key: string, ctx0: EntityR
   // component's data). C401: a driven transform (the iPhone Camera) is read-only: the runtime
   // pose drives it. C402: so is the Main Camera's while a Live shot drives it (the note row
   // clears the Live)
-  const ctx1 = b.driven !== undefined || b.lock !== undefined ? { ...ctx0, readOnly: true } : ctx0;
+  const ctx1 =
+    b.driven !== undefined || b.lock !== undefined || b.inactive !== undefined
+      ? { ...ctx0, readOnly: true }
+      : ctx0;
   const ctx = b.componentId !== undefined ? { ...ctx1, componentId: b.componentId } : ctx1;
   if (key === DRIVEN_ROW && b.driven !== undefined) return <DrivenRow by={b.driven} />;
   if (key === SCRIPT_DRIVEN_ROW && b.script) return <ScriptDrivenRow fields={b.script} />;
+  if (key === INACTIVE_ROW && b.inactive !== undefined) return <InactiveRow module={b.inactive} />;
   if (key === SCRIPT_CHANGED_ROW) return <ScriptChangedRow />;
   if (key === SCRIPT_OPEN_ROW && b.component !== null) return <ScriptOpenRow type={b.component} />;
   if (key === LIVE_LOCK_ROW && b.lock !== undefined)
@@ -1557,7 +1576,7 @@ export function renderEntityRow(section: SectionSpec, key: string, ctx0: EntityR
   if (b.component !== null && key === COMPONENT_ENABLED_ROW)
     return <ComponentEnabledToggle ctx={ctx} type={b.component} />;
   if (b.component !== null && key === REMOVE_COMPONENT_ROW)
-    return <RemoveComponentRow ctx={ctx} type={b.component} />;
+    return <RemoveComponentRow ctx={b.inactive !== undefined ? ctx0 : ctx} type={b.component} />;
   // V604: the primary's Remove (-> Empty; refused next to a Missing component)
   if (b.actor !== undefined && b.componentId !== undefined && key === REMOVE_COMPONENT_ROW)
     return <RemoveComponentRow ctx={ctx} type={b.actor} />;

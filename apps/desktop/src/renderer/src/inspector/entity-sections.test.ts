@@ -16,6 +16,7 @@ import {
 import { appSceneRegistry } from '../scene/app-registry';
 import { cubeEntity } from '../scene/scene-tree';
 import {
+  INACTIVE_ROW,
   addableComponentTypes,
   componentSummary,
   createComponentSections,
@@ -134,6 +135,22 @@ describe('entitySectionSpecs', () => {
     expect(specs.find((s) => s.id === 'entity-transform')!.entity.script).toEqual(['transform.t']);
   });
 
+  it('SC04: the iPhone Camera of a disabled iphone module shows its section inactive (data kept)', () => {
+    const r = getComponentSections();
+    const s = legacyDefaultScene();
+    const phone = s.entities.find((e) => e.id === 'iphone-camera')!;
+    const specs = entitySectionSpecs(phone, r, appSceneRegistry, s, {
+      inactiveTypes: new Map([['iphoneCamera', 'render-riff/iphone']]),
+    });
+    const sec = specs.find((x) => x.id === 'entity-a-iphoneCamera')!;
+    expect(sec.title).toBe('iPhone Camera (inactive)');
+    expect(sec.rows[0]!.key).toBe(INACTIVE_ROW);
+    expect(sec.entity.inactive).toBe('render-riff/iphone');
+    // the other sections are as before
+    expect(specs.find((x) => x.id === 'entity-transform')!.entity.inactive).toBeUndefined();
+    expect(phone.components.some((c) => c.type === 'iphoneCamera')).toBe(true);
+  });
+
   it('C401: cameras: sections, driven transform (iPhone Camera), Orbit / Follow, warnings', () => {
     const r = getComponentSections();
     const s = legacyDefaultScene(); // S401: the default has no iPhone; the iPhone Camera is in this one
@@ -164,6 +181,13 @@ describe('entitySectionSpecs', () => {
     ]);
     expect(phone[1]!.rows[0]!.key).toBe('transform-driven');
     expect(phone[1]!.entity.driven).toBe('capture');
+    // SC04: while playing, the iPhone module's component writes the pose: one label, "Driven by
+    // capture" (not also "Driven by script")
+    const playing = entitySectionSpecs(by('iphone-camera'), r, appSceneRegistry, s, {
+      scriptFields: ['transform.t', 'transform.r'],
+    });
+    expect(playing[1]!.rows.map((x) => x.key)).toEqual(phone[1]!.rows.map((x) => x.key));
+    expect(playing[1]!.entity.script).toBeUndefined();
     expect(phone[2]!.entity.sectionType).toBe('camera:capture');
     expect(phone[2]!.rows.map((x) => x.key)).toEqual([
       'capture-camera-enabled',

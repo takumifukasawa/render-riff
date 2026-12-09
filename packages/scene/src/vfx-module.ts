@@ -26,6 +26,7 @@
  * the output takes them after the scripts' frame (`takeVfxBursts`) and hands them to its VFX
  * layer before the frame simulates, so a burst shows the same frame. Plain data + functions.
  */
+import { scriptWarn } from './script-warn';
 import { FREE_PARTICLES_LANE } from './defaults';
 import type { ScriptContext, UntypedComponentView } from './script';
 
@@ -58,10 +59,7 @@ export type VfxOutput = {
   readonly warn: (message: string) => void;
 };
 
-const consoleWarn = (m: string): void =>
-  (globalThis as { console?: { warn(m: string): void } }).console?.warn(m);
-
-export function createVfxOutput(warn: (message: string) => void = consoleWarn): VfxOutput {
+export function createVfxOutput(warn: (message: string) => void = scriptWarn): VfxOutput {
   return { context: null, requests: new Map(), warned: new Set(), warn };
 }
 

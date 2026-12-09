@@ -14,6 +14,10 @@
 //    Trails lane (Throttle 0, asleep) through a ref(Entity) prop once its `fire` prop turns on in
 //    Play: the lane's alive count goes up from 0 (the VFX dev hook's stats); a burst at a missing
 //    entity every frame does not turn the script off.
+// SC04 (decision 0022 D): project.json `settings.modules` switches a plugin off ({"enabled": false});
+//    its types leave `.render-riff/types/`, a project script importing it gets the import
+//    diagnostic at Play, the Inspector's read-only Modules list shows it disabled; the entry gone
+//    and Play again: types back, no diagnostic.
 // SB03 (decision 0022 C / E): a project component in the editor: Add Component lists it (group
 //    "Project scripts"), the inspector edits its props (authored, undoable), Play uses the value,
 //    a Play edit marked Keep after Stop is written on Stop, a save during Play shows "changed:
@@ -27,7 +31,7 @@ import { discoveryFile, type ApiInstance } from '../src/main/api/discovery';
 import { rawClient } from './api-client';
 import { expect, launchApp, test, type Hook } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
-import { activateTab, addIphone, play, toLayout } from './ui';
+import { activateTab, addIphone, play, stopPlay, toLayout } from './ui';
 import { generateDemoClip } from '../../../packages/frame-format/tools/demo-clip';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook';
@@ -801,5 +805,84 @@ test('SC04b: a project script bursts a VFX lane (render-riff/vfx) when its prop 
     await launched.close();
     rmSync(root, { recursive: true, force: true });
     rmSync(userData, { recursive: true, force: true });
+  }
+});
+
+// SC04: the project's module switches (project.json settings.modules, hand-edited until F5)
+const PROJECT_JSON = (modules?: Record<string, { enabled: boolean }>) =>
+  JSON.stringify(
+    {
+      kind: 'render-riff.project',
+      version: 1,
+      project: { name: 'sc04', settings: modules ? { modules } : {} },
+    },
+    null,
+    2,
+  );
+const MIDI_USER = [
+  "import { cc } from 'render-riff/midi';",
+  "import { defineComponent } from 'render-riff';",
+  "export const MidiUser = defineComponent({ id: 'midiUser', update() { cc(1, 1); } });",
+  '',
+].join('\n');
+
+test('SC04: project.json disables the midi module: types gone, import diagnostic at Play, the list says disabled', async () => {
+  test.setTimeout(240_000);
+  const root = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-sc04-')));
+  mkdirSync(join(root, 'scripts'), { recursive: true });
+  writeFileSync(join(root, 'scripts', 'midi-user.ts'), MIDI_USER);
+  writeFileSync(
+    join(root, 'project.json'),
+    PROJECT_JSON({ 'render-riff/midi': { enabled: false } }),
+  );
+  const launched = await launchApp({ sketchRoot: root });
+  const { hook } = launched;
+  const { editor } = hook;
+  const types = join(root, '.render-riff', 'types', 'modules');
+  const midiModule = async () =>
+    (await scriptsState(hook))?.modules?.find((m) => m.name === 'render-riff/midi') ?? null;
+  const importDiagnostic = async () =>
+    ((await scriptsState(hook))?.diagnostics ?? []).filter((d) =>
+      /render-riff\/midi/.test(d.message),
+    );
+  try {
+    await expect
+      .poll(async () => (await scriptsState(hook))?.generation ?? 0, { timeout: 30_000 })
+      .toBeGreaterThan(0);
+    // the module list: midi disabled, iphone on; the project.json note-free
+    expect(await midiModule()).toMatchObject({ state: 'disabled', alwaysOn: false });
+    expect(readdirSync(types).sort()).toEqual(['iphone.d.ts', 'vfx.d.ts']);
+
+    // Play: the script that imports it has its import diagnostic (the file stays off)
+    await play(hook);
+    await expect
+      .poll(async () => (await importDiagnostic()).length, { timeout: 30_000 })
+      .toBeGreaterThan(0);
+    expect((await importDiagnostic())[0]).toMatchObject({ file: 'scripts/midi-user.ts' });
+    expect((await importDiagnostic())[0]!.message).toMatch(/disabled/);
+
+    // the Inspector's Modules section (nothing selected): read-only, one line per module
+    const line = editor.getByTestId('module-render-riff/midi');
+    await expect(editor.getByTestId('inspector-section-modules')).toBeVisible({ timeout: 15_000 });
+    if (!(await line.isVisible())) await editor.getByTestId('inspector-toggle-modules').click();
+    await expect(line).toHaveAttribute('data-state', 'disabled');
+    await expect(line).toContainText('disabled in project.json');
+    await expect(editor.getByTestId('module-render-riff/iphone')).toHaveAttribute(
+      'data-state',
+      'enabled',
+    );
+
+    // the entry removed: the next Play loads it again, the types are back
+    await stopPlay(hook);
+    writeFileSync(join(root, 'project.json'), PROJECT_JSON());
+    await play(hook);
+    await expect.poll(async () => (await midiModule())?.state, { timeout: 30_000 }).toBe('enabled');
+    await expect
+      .poll(() => readdirSync(types).sort(), { timeout: 15_000 })
+      .toEqual(['iphone.d.ts', 'midi.d.ts', 'vfx.d.ts']);
+    expect(await importDiagnostic()).toEqual([]);
+  } finally {
+    await launched.close();
+    rmSync(root, { recursive: true, force: true });
   }
 });

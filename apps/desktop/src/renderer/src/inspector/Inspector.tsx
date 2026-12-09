@@ -61,6 +61,7 @@ import {
   MidiResetControl,
   MidiSlotControl,
 } from './MidiRows';
+import { ModulesList } from './ModulesRows';
 import { ParamRow } from './ParamRow';
 
 export type InspectorProps = {
@@ -80,6 +81,14 @@ function entityOf(view: EditorSceneView | null, item: SelectionItem) {
   return runtime ? { entity: runtime, readOnly: true } : null;
 }
 
+/** SC04: component type id -> the disabled module defining it (from `scripts.state`). */
+function inactiveTypesOf(scripts: ScriptsStateEvent | null): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const m of scripts?.modules ?? [])
+    if (m.state !== 'enabled') for (const c of m.components) out.set(c, m.name);
+  return out;
+}
+
 /** SC03: a selected scene entity's sections (Entity, Transform, its components). */
 function entitySectionsOf(
   view: EditorSceneView | null,
@@ -95,6 +104,8 @@ function entitySectionsOf(
           scriptFields: scriptFieldsOf(overrides, found.entity.id),
           // SB03: a script saved during Play ("changed: Restart to apply" on project components)
           scriptsChanged: view.store.play !== null && scripts?.changed === true,
+          // SC04: components of a disabled plugin module show as inactive
+          inactiveTypes: inactiveTypesOf(scripts),
         })
       : [];
   };
@@ -150,6 +161,7 @@ export const CUSTOM_ROWS: Readonly<Record<string, (ctx: Ctx) => ReactNode>> = {
   ),
   'midi-reset': () => <MidiResetControl />,
   'midi-bindable': () => <MidiBindableList />,
+  'modules-list': () => <ModulesList />,
   'midi-keymap': () => <MidiKeymapToggle />,
   'midi-keymap-json': () => <MidiKeymapEditor />,
   'look-start': (c) => <LookStartControl {...c.look} />,

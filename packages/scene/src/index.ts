@@ -9,6 +9,8 @@ export * from './pose';
 export * from './core-components';
 export * from './iphone-module';
 export * from './modules';
+export * from './module-config';
+export * from './script-warn';
 export * from './midi';
 export * from './vfx-module';
 export * from './runner';

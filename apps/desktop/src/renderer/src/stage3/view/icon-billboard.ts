@@ -5,11 +5,10 @@
  * (the G401 pick rule: an occluded icon is still drawn and pickable).
  *
  * - **Atlas**: one cell per icon id of the shared set (hierarchy/actor-icon-shapes.ts, the SAME
- *   data the hierarchy's SVG draws) + the fallback box, in four looks
- *   (plain, selected, ghost, selected ghost). Each cell is the whole icon as the old 2D overlay drew it
+ *   data the hierarchy's SVG draws) + the fallback box, in two looks
+ *   (plain, selected). Each cell is the whole icon as the old 2D overlay drew it
  *   (G401): dark disc, ring, the 16 x 16 drawing scaled to 14 px; the
- *   selected look in the selection colour (ring 2 px), the ghost look translucent with a dashed
- *   ring. Rasterised on a 2D canvas at the picture's render px per CSS px, so a cell maps 1:1 to
+ *   selected look in the selection colour (ring 2 px). Rasterised on a 2D canvas at the picture's render px per CSS px, so a cell maps 1:1 to
  *   the pixels it covers.
  * - **Quads**: placed at the icon layouts the editor hit-tests (scene-view/scene-icons.ts
  *   `iconLayouts`, CSS px of the picture, far to near), mapped to clip space over the same
@@ -25,7 +24,6 @@ import {
   type IconShape,
 } from '../../hierarchy/actor-icon-shapes';
 import { SCENE_ICON, type IconLayout } from '../../scene-view/scene-icons';
-import { GHOST_ALPHA } from '../../scene-view/scene-view-parts';
 import { EDITOR_PALETTE } from './editor-palette';
 
 /** A cell's side in CSS px: the disc + its ring stroke + an anti-aliasing margin. */
@@ -35,15 +33,10 @@ export const ICON_FALLBACK_KEY = '#fallback';
 export const ICON_VERTEX_FLOATS = 4;
 export const ICON_QUAD_VERTICES = 6;
 
-/** The four looks of a cell, by index `(selected ? 1 : 0) + (ghost ? 2 : 0)`. */
-export type IconLook = { selected: boolean; ghost: boolean };
-export const ICON_LOOKS: readonly IconLook[] = [
-  { selected: false, ghost: false },
-  { selected: true, ghost: false },
-  { selected: false, ghost: true },
-  { selected: true, ghost: true },
-];
-const lookIndex = (selected: boolean, ghost: boolean) => (selected ? 1 : 0) + (ghost ? 2 : 0);
+/** The two looks of a cell, by index `selected ? 1 : 0`. */
+export type IconLook = { selected: boolean };
+export const ICON_LOOKS: readonly IconLook[] = [{ selected: false }, { selected: true }];
+const lookIndex = (selected: boolean) => (selected ? 1 : 0);
 
 /** One cell of the atlas: its pixel rect and texture coordinates. */
 export type IconAtlasCell = {
@@ -65,7 +58,7 @@ export type IconAtlasLayout = {
   height: number;
   /** Icon ids in row order (the set's ids, then ICON_FALLBACK_KEY). */
   ids: readonly string[];
-  /** Per id: the cells of the four looks (ICON_LOOKS order). */
+  /** Per id: the cells of the two looks (ICON_LOOKS order). */
   cells: ReadonlyMap<string, readonly IconAtlasCell[]>;
 };
 
@@ -115,15 +108,10 @@ export function createIconAtlasLayout(
 }
 
 /** The cell of an icon id in a look (an id without a drawing: the fallback box). */
-export function iconAtlasCell(
-  a: IconAtlasLayout,
-  icon: string,
-  selected: boolean,
-  ghost: boolean,
-): IconAtlasCell {
+export function iconAtlasCell(a: IconAtlasLayout, icon: string, selected: boolean): IconAtlasCell {
   const row = a.cells.get(icon) ?? a.cells.get(ICON_FALLBACK_KEY);
   if (!row) throw new Error('icon atlas without a fallback row');
-  return row[lookIndex(selected, ghost)]!;
+  return row[lookIndex(selected)]!;
 }
 
 /** The 2D canvas calls the rasteriser makes (a CanvasRenderingContext2D / its offscreen twin). */
@@ -159,24 +147,17 @@ export function drawIconLook(
   path: (d: string) => Path2D,
 ): void {
   const r = SCENE_ICON.sizePx / 2;
-  const { selected, ghost } = look;
+  const { selected } = look;
   g.save();
-  if (ghost) g.globalAlpha = GHOST_ALPHA;
   g.beginPath();
   g.arc(0, 0, r, 0, Math.PI * 2);
   g.fillStyle = EDITOR_PALETTE.iconBg;
-  if (!ghost) g.globalAlpha = 0.85;
+  g.globalAlpha = 0.85;
   g.fill();
-  g.globalAlpha = ghost ? GHOST_ALPHA : 1;
+  g.globalAlpha = 1;
   g.lineWidth = selected ? 2 : 1;
-  g.strokeStyle = selected
-    ? EDITOR_PALETTE.selection
-    : ghost
-      ? EDITOR_PALETTE.ghost
-      : EDITOR_PALETTE.icon;
-  g.setLineDash(ghost ? [3, 3] : []);
+  g.strokeStyle = selected ? EDITOR_PALETTE.selection : EDITOR_PALETTE.icon;
   g.stroke();
-  g.setLineDash([]);
   // the 16 x 16 drawing scaled to 14 px, centred
   const k = 14 / 16;
   g.save();
@@ -247,7 +228,6 @@ export type IconBillboard = {
   x: number;
   y: number;
   selected: boolean;
-  ghost: boolean;
 };
 
 /**
@@ -264,7 +244,6 @@ export function iconBillboardsOf(
     x: l.x,
     y: l.y,
     selected: l.id === selected,
-    ghost: l.ghost === true,
   }));
 }
 
@@ -304,7 +283,7 @@ export function expandIcons(
   };
   for (const i of icons) {
     const [cx, cy] = clipOfCss(i.x, i.y, viewport);
-    const c = iconAtlasCell(atlas, i.icon, i.selected, i.ghost);
+    const c = iconAtlasCell(atlas, i.icon, i.selected);
     const l = cx - hx;
     const r = cx + hx;
     const t = cy + hy;

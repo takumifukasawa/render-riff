@@ -35,8 +35,6 @@ export const EDITOR_PALETTE = {
   iconBg: '#1e1e1e', // token-exempt: gizmo / helper colour (scene content, not UI)
   /** A locked (greyed, not draggable) gizmo. */
   locked: '#8c8c8c', // token-exempt: gizmo / helper colour (scene content, not UI)
-  /** The ghost of a behaviour-driven actor's authored pose (drawn translucent). */
-  ghost: '#e6dcff', // token-exempt: gizmo / helper colour (scene content, not UI)
   /** Under every 2D stroke so it reads on light objects too. */
   outline: '#000000', // token-exempt: gizmo / helper colour (scene content, not UI)
   /** The ground grid: minor lines every `GRID.step`, a stronger line every `GRID.majorEvery`. */
