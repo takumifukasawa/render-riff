@@ -14,6 +14,7 @@ import type {
   EventOf,
   MidiStateEvent,
   ScriptErrorEvent,
+  ScriptWarnEvent,
   ScriptsStateEvent,
 } from '../host/protocol';
 import type { PanicMode } from '../host/panic';
@@ -205,6 +206,11 @@ export function scriptErrorEntry(e: ScriptErrorEvent): ConsoleEntry {
   };
 }
 
+/** SC04: a warning of the script API (raised in the output window). */
+export function scriptWarnEntry(e: ScriptWarnEvent): ConsoleEntry {
+  return { level: 'warn', source: 'script', message: e.message };
+}
+
 /**
  * SB02: the Console lines of a `scripts.state` (only what changed since `prev`): each load
  * problem of a newly loaded generation (`scripts/a.ts:2:5 message`), and "changed: Restart to
@@ -242,7 +248,12 @@ export type ConsoleFeedDeps = {
   engine?: {
     on<
       T extends
-        'function.diagnostics' | 'midi.state' | 'hud.tick' | 'script.error' | 'scripts.state',
+        | 'function.diagnostics'
+        | 'midi.state'
+        | 'hud.tick'
+        | 'script.error'
+        | 'script.warn'
+        | 'scripts.state',
     >(
       type: T,
       h: (e: EventOf<T>) => void,
@@ -293,6 +304,7 @@ export function startConsoleFeeds(log: ConsoleLog, deps: ConsoleFeedDeps): () =>
       }),
     );
     offs.push(e.on('script.error', (x) => add(scriptErrorEntry(x))));
+    offs.push(e.on('script.warn', (x) => add(scriptWarnEntry(x))));
     let scriptsState: ScriptsStateEvent | null = null;
     const early = deps.scriptsState?.() ?? null;
     if (early && early !== seededScriptsState) {

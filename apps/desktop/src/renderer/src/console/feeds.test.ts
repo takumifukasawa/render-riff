@@ -337,6 +337,21 @@ describe('startConsoleFeeds (U04)', () => {
     ]);
   });
 
+  it('SC04: a script API warning raised in the output window is a warn line in the Console', () => {
+    const log = createConsoleLog();
+    const engine = fakeEngine();
+    startConsoleFeeds(log, {
+      engine: engine as unknown as NonNullable<ConsoleFeedDeps['engine']>,
+    });
+    engine.emit('script.warn', {
+      type: 'script.warn',
+      message: 'render-riff/vfx: burst works only in Play on the output; ignored',
+    });
+    expect(linesConsoleLog(log).map((l) => `${l.level}|${l.source}|${l.message}`)).toEqual([
+      'warn|script|render-riff/vfx: burst works only in Play on the output; ignored',
+    ]);
+  });
+
   it('SB06: an exception of a project script carries file / line / col in the line and the file to open', () => {
     expect(
       scriptErrorEntry({

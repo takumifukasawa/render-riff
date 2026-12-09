@@ -322,6 +322,12 @@ export interface MidiStateEvent {
   slots: number[];
 }
 
+/**
+ * SC04: a warning the script API raised in the output window (render-riff/vfx `burst` no-ops,
+ * reserved hooks): the editor's Console shows it. Once per target / type is the raiser's job.
+ */
+export type ScriptWarnEvent = { message: string };
+
 /** SA03: what `script.error` carries (the runner's report without the thrown value). */
 export type ScriptErrorEvent =
   | {
@@ -446,6 +452,7 @@ export type EngineEvent =
    * instance (or skipped that module system) until Restart. The editor's Console shows it.
    */
   | ({ type: 'script.error' } & ScriptErrorEvent)
+  | ({ type: 'script.warn' } & ScriptWarnEvent)
   /** SA04: the overridden fields changed (the inspector's "Driven by script"). */
   | ({ type: 'script.overrides' } & ScriptOverridesEvent)
   /** SA04b: the effective values of the overridden fields (the inspector's read-only rows). */

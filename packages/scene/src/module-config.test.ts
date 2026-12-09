@@ -99,3 +99,19 @@ describe('moduleListOf', () => {
     expect(moduleListOf(r).at(-1)).toMatchObject({ name: 'project', kind: 'project' });
   });
 });
+
+describe('scriptWarn (SC04)', () => {
+  it('goes to console.warn and to the installed sink; a throwing sink is ignored', async () => {
+    const { scriptWarn, setScriptWarnSink } = await import('./script-warn');
+    const got: string[] = [];
+    setScriptWarnSink((m) => got.push(m));
+    scriptWarn('one');
+    setScriptWarnSink(() => {
+      throw new Error('boom');
+    });
+    expect(() => scriptWarn('two')).not.toThrow();
+    setScriptWarnSink(null);
+    scriptWarn('three');
+    expect(got).toEqual(['one']);
+  });
+});
