@@ -5,9 +5,12 @@
  * (midi/targets.config.json `bindable`). The MIDI input is on the output side (T411): this shows
  * its `midi.state` and sends `midi.learn` / `midi.resetMapping`.
  */
+import { useState } from 'react';
 import { getEngineClient, useEngineEvent } from '../host/engine-client';
+import { DEFAULT_MIDI_KEYMAP, parseMidiKeymapText, serializeMidiKeymap } from '../midi/keymap';
+import { getKeymapPrefsStore, setKeymapPrefs, useKeymapPrefs } from '../midi/keymap-prefs';
 import { DEFAULT_MIDI_TARGETS, MIDI_BINDABLE_TARGETS } from '../midi/targets';
-import { Button, ScrollArea, Tooltip } from '../kit';
+import { Button, ScrollArea, TextField, Tooltip } from '../kit';
 import { Toggle } from './controls';
 
 export function MidiDeviceControl() {
@@ -85,5 +88,75 @@ export function MidiBindableList() {
         </ul>
       </ScrollArea>
     </Tooltip>
+  );
+}
+
+/**
+ * SC03: the debug keymap's switch (a virtual MIDI device fed from the keyboard while the Game view
+ * has focus; off by default, an editor preference: midi/keymap-prefs.ts).
+ */
+export function MidiKeymapToggle() {
+  const prefs = useKeymapPrefs();
+  return (
+    <Toggle
+      on={prefs.enabled}
+      testId="midi-keymap-toggle"
+      title="Keyboard as a MIDI device while the Game view has focus (number keys = slot 1 steps, J K L ; = notes; the keymap below)"
+      onClick={() => setKeymapPrefs(getKeymapPrefsStore(), { enabled: !prefs.enabled })}
+    >
+      {prefs.enabled ? 'on' : 'off'}
+    </Toggle>
+  );
+}
+
+/** SC03: the keymap as JSON (midi/keymap.ts format): edit or paste, Apply; Default = the shipped one. */
+export function MidiKeymapEditor() {
+  const prefs = useKeymapPrefs();
+  const current = serializeMidiKeymap(prefs.keymap ?? DEFAULT_MIDI_KEYMAP);
+  const [text, setText] = useState(current);
+  const [prev, setPrev] = useState(current);
+  const [error, setError] = useState<string | null>(null);
+  if (current !== prev) {
+    setPrev(current);
+    setText(current);
+    setError(null);
+  }
+  const apply = () => {
+    const r = parseMidiKeymapText(text);
+    if (!r.ok) return setError(r.error);
+    setError(null);
+    setKeymapPrefs(getKeymapPrefsStore(), { keymap: r.keymap });
+  };
+  return (
+    <>
+      <TextField
+        aria-label="MIDI keymap JSON"
+        data-testid="midi-keymap-text"
+        size="sm"
+        invalid={error !== null}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') apply();
+        }}
+      />
+      <Button data-testid="midi-keymap-apply" tip="Use this keymap" onClick={apply}>
+        apply
+      </Button>
+      <Button
+        data-testid="midi-keymap-default"
+        tip="Back to the shipped keymap"
+        onClick={() => setKeymapPrefs(getKeymapPrefsStore(), { keymap: null })}
+      >
+        default
+      </Button>
+      {error !== null && (
+        <Tooltip text={error}>
+          <span className="rr-readout rr-readout-muted rr-truncate" data-testid="midi-keymap-error">
+            {error}
+          </span>
+        </Tooltip>
+      )}
+    </>
   );
 }
