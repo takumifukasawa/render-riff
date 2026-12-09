@@ -6,6 +6,7 @@ import {
   keyDownKeymap,
   keyUpKeymap,
   keymapKeyOf,
+  summarizeMidiKeymap,
   parseMidiKeymap,
   parseMidiKeymapText,
   releaseAllKeymap,
@@ -321,5 +322,29 @@ describe('SC03 attach (Game view element)', () => {
     });
     el.dispatchEvent(key('keydown', '0'));
     expect(sent).toEqual([[0x91, 50, 90]]);
+  });
+
+  it('RC02 C-AZ-5: a "__proto__" / "constructor" key is an own key, not the prototype', () => {
+    const r = parseMidiKeymapText(
+      '{"version":1,"keys":{"__proto__":{"type":"note","channel":1,"number":60},"a":{"type":"note","channel":1,"number":61}}}',
+    );
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(Object.keys(r.keymap.keys).sort()).toEqual(['__proto__', 'a']);
+    expect(Object.getPrototypeOf(r.keymap.keys)).toBeNull();
+    expect(r.keymap.keys['constructor']).toBeUndefined();
+  });
+
+  it('RC02 CC5: key events during IME composition do not reach the device', () => {
+    const e = { key: 'j', metaKey: false, ctrlKey: false, altKey: false, target: null };
+    expect(keymapKeyOf(e, true)).toBe('j');
+    expect(keymapKeyOf({ ...e, isComposing: true }, true)).toBeNull();
+  });
+
+  it('RC02 CC5: the summary follows the keymap', () => {
+    const r = parseMidiKeymapText(
+      '{"version":1,"keys":{"x":{"type":"cc","channel":2,"number":7,"value":9},"Y":{"type":"note","channel":1,"number":60}}}',
+    );
+    expect(r.ok && summarizeMidiKeymap(r.keymap)).toBe('x cc2:7=9, y note1:60');
   });
 });
