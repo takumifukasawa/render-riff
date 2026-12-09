@@ -20,6 +20,7 @@ User 2026-12-09: F1 slice C (6 tasks + review) spent most of a day in checks, an
 3. Split the heavy specs: `stage3.spec.ts` and the pixel specs into a "gpu" tier run by `--full` / nightly, not by task checks.
 4. Timing specs: separate tier with their own retry / quiet-machine rule, or relative thresholds (Q96 idea), so load does not turn them into manual re-runs.
 5. Process: no merged check after a clean merge; `--full` only before the final review and before push (adopted 2026-12-09, worktree-task skill).
+7. Module-scoped testing (user 2026-12-09): split the implementation into modules so a change's impact is defined per module; test inside a module with unit tests; integration only where needed, between two modules (e.g. editor <-> output protocol over a fake transport, scene <-> vfx); e2e only for what needs real Electron / GPU / focus / vsync. Selection then follows the module dependency graph. Candidate first target: the hubs every task touches (`host/engine-service.ts`, `host/protocol.ts`).
 6. Parallelism: more than one worker (several apps) for specs that do not need the GPU / vsync, instead of one machine-wide lane.
 
 ## Tasks
@@ -27,8 +28,8 @@ User 2026-12-09: F1 slice C (6 tasks + review) spent most of a day in checks, an
 | # | Task | State |
 |---|---|---|
 | TS01 | `areas.json`: map `.d.ts` bundle, `protocol.ts`, `sketches/scripts/f1-demo/**` + `f1-demo.scene.json`; decide engine-service | todo (after RC01 / RC02 of F1 slice C) |
-| TS02 | Design the rest (directions 1-4, 6) with data; Fable review, then the user | todo |
+| TS02 | Design the rest (directions 1-4, 6, 7) with data; Fable review, then the user | todo |
 
 ## Decision log
 
-- 2026-12-09: user adopted directions 5 (process) and TS01; asked for a wider test-method review as the app grows.
+- 2026-12-09: user adopted directions 5 (process) and TS01; asked for a wider test-method review as the app grows. User added direction 7 (unit tests first, modules define the impact scope, integration between module pairs).
