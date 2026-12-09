@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs';
 import { loadShaderCompiler, wasmEntryPath } from '@render-riff/shader-compiler-wasm';
 import {
-  SharedResourceMismatchError,
   createSharedResourceRegistry,
   listSharedResources,
   acquireSharedResource,
@@ -230,7 +229,9 @@ describe('shared-buffer contracts', () => {
       ['field.density', 20480, ['field-debug']],
       ['field.grid', 1, ['field-debug']],
     ]);
-    expect(() => createFieldPass({ shared })).toThrow(SharedResourceMismatchError);
+    expect(() => createFieldPass({ shared })).toThrow(
+      expect.objectContaining({ name: 'SharedResourceMismatchError' }),
+    );
   });
 
   it('a reader written against another element size fails at registration', () => {

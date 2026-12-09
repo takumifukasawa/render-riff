@@ -1,5 +1,4 @@
 import {
-  SharedResourceMismatchError,
   createSharedResourceRegistry,
   declareSharedResource,
   listSharedResources,
@@ -74,7 +73,7 @@ describe('field blocks (SplatDensity / AvoidDensity)', () => {
       version: 2,
     });
     expect(() => createVfxLayer({ config: ONE_LANE, effects: fx(def), shared: bad })).toThrow(
-      SharedResourceMismatchError,
+      expect.objectContaining({ name: 'SharedResourceMismatchError' }),
     );
   });
 

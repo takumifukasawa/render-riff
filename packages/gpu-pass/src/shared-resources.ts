@@ -64,14 +64,27 @@ export interface SharedUse {
   release(): void;
 }
 
-export class SharedResourceMismatchError extends Error {
-  constructor(
-    readonly resource: string,
-    readonly problems: readonly string[],
-  ) {
-    super(`shared resource "${resource}": ${problems.join('; ')}`);
-    this.name = 'SharedResourceMismatchError';
-  }
+export type SharedResourceMismatchError = Error & {
+  name: 'SharedResourceMismatchError';
+  readonly resource: string;
+  readonly problems: readonly string[];
+};
+
+export function createSharedResourceMismatchError(
+  resource: string,
+  problems: readonly string[],
+): SharedResourceMismatchError {
+  const e = new Error(
+    `shared resource "${resource}": ${problems.join('; ')}`,
+  ) as unknown as SharedResourceMismatchError & { resource: string; problems: readonly string[] };
+  e.name = 'SharedResourceMismatchError';
+  e.resource = resource;
+  e.problems = problems;
+  return e;
+}
+
+export function isSharedResourceMismatchError(e: unknown): e is SharedResourceMismatchError {
+  return e instanceof Error && e.name === 'SharedResourceMismatchError' && 'resource' in e;
 }
 
 const NAME_RE = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/;
@@ -150,14 +163,14 @@ export function declareSharedResource(
     problems.push(`name must be "<owner>.<resource>" identifiers (got "${decl.name}")`);
   if (!Number.isInteger(decl.elements) || decl.elements < 1)
     problems.push(`elements must be an integer >= 1 (got ${decl.elements})`);
-  if (problems.length) throw new SharedResourceMismatchError(decl.name, problems);
+  if (problems.length) throw createSharedResourceMismatchError(decl.name, problems);
   const e = entryOf(reg, decl.name);
   if (e.state)
-    throw new SharedResourceMismatchError(decl.name, [
+    throw createSharedResourceMismatchError(decl.name, [
       `already provided by ${e.state.decl.provider}; ${decl.provider} cannot provide it too`,
     ]);
   for (const u of e.uses) problems.push(...compareShared(decl, u.user, u.expect));
-  if (problems.length) throw new SharedResourceMismatchError(decl.name, problems);
+  if (problems.length) throw createSharedResourceMismatchError(decl.name, problems);
   e.state = { decl: { ...decl }, buffer: null, elements: decl.elements, generation: 0 };
   return () => undeclare(reg, decl.name, decl.provider);
 }
@@ -179,12 +192,12 @@ export function provideSharedResource(
 ): SharedBufferState {
   const e = reg.entries.get(name);
   if (!e?.state)
-    throw new SharedResourceMismatchError(name, ['provide() before declare() (not declared)']);
+    throw createSharedResourceMismatchError(name, ['provide() before declare() (not declared)']);
   const n = elements ?? e.state.elements;
   const problems: string[] = [];
   const next = { ...e.state.decl, elements: n };
   for (const u of e.uses) problems.push(...compareShared(next, u.user, u.expect));
-  if (problems.length) throw new SharedResourceMismatchError(name, problems);
+  if (problems.length) throw createSharedResourceMismatchError(name, problems);
   e.state = {
     decl: next,
     buffer,
@@ -206,11 +219,11 @@ export function acquireSharedResource(
   const problems = checkLayout(`${user} expectation`, expect);
   if (!['read', 'write', 'read-write'].includes(expect.access))
     problems.push(`${user} expectation: access must be read | write | read-write`);
-  if (problems.length) throw new SharedResourceMismatchError(expect.name, problems);
+  if (problems.length) throw createSharedResourceMismatchError(expect.name, problems);
   const e = entryOf(reg, expect.name);
   if (e.state) {
     const p = compareShared(e.state.decl, user, expect);
-    if (p.length) throw new SharedResourceMismatchError(expect.name, p);
+    if (p.length) throw createSharedResourceMismatchError(expect.name, p);
   }
   const frozen = { ...expect };
   const u: SharedUse = {
