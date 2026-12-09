@@ -230,3 +230,4 @@ Scope summary additions (rounds 8-10):
 
 - 2026-12-06 Q58 ok: shared understanding reached; decision 0022 written, plan rewritten as tasks.
 - 2026-12-06 slice A breakdown (SA01-SA08) and models agreed (user ok). SA01 detail agreed: in an op path, a string segment into an array addresses the item whose `id` equals it (numeric index still works), so paths survive reordering and an AI can write ids it reads from `scene.get`.
+- 2026-12-09: SC04b (worktree sc04b-vfx-api) and SC03 (worktree sc03-midi-keymap) started in parallel from 3a45be5.
