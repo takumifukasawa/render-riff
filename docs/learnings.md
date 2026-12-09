@@ -239,3 +239,12 @@ Symptom: a worktree / the main tree shows `100644 -> 100755` on `cli.ts` after s
 
 ## 2026-12-06 Checks flake when Spotlight / Defender index dev folders
 Symptom: load average ~60 on 12 cores, e2e timing specs and whole-run vitest (worker start-up) fail, then pass alone. Cause: Spotlight re-indexing node_modules / target / e2e outputs on every build (plus Defender scanning). The user excluded ~/Documents/developer, ~/Documents/working and ~/orca/workspaces from Spotlight (load ~13 after). If it recurs: `uptime`, `ps -Ao pcpu,comm -r | head`, and `mdfind 'kMDItemFSContentChangeDate >= $time.now(-3600)'` to see what is being re-indexed.
+
+## 2026-12-09 ESLint / Prettier pick up `.capture-result/`
+Symptom: a commit (or a merge commit) fails lint with `'__stamp' is not defined` in `.capture-result/**/stamp.js`. Cause: capture-result writes its viewer into `<repo>/.capture-result/` (excluded from git via `.git/info/exclude`), but `npm run lint` / `format:check` scan the whole tree. If it recurs: move the folder out (or pass `--out-root` outside the repo) until SC04 adds `.capture-result/` to the ESLint / Prettier ignores.
+
+## 2026-12-09 macOS `find -mmin` takes whole minutes only
+Symptom: a shell lock treated a fresh lock (pid not written yet) as stale, and two e2e runs started at once. Cause: `find -mmin -0.17` errors out on macOS (`illegal trailing character`) and prints nothing. If it recurs: compare mtimes in whole seconds (`stat -f %m` on macOS, `stat -c %Y` on Linux) against `date +%s` (scripts/e2e-lock.sh, CSR01). [harness候補]
+
+## 2026-12-09 Orca rewrites `.task-board/tasks.json` in the main checkout
+Symptom: `wt-merge.sh` refuses with "uncommitted changes" in `.task-board/tasks.json` that no agent made. Cause: the Orca app writes its task board there (tracked file, user 2026-12-07). If it recurs: ask the user, then commit it on its own (`chore: task board state`); never checkout / stash it away.

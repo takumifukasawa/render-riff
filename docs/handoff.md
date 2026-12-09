@@ -16,10 +16,10 @@
 | 段階4 | 4a / 4b / 4c、試用後の作業、最終レビュー修正（RV / PF）、UI kit（0017、UI03-UI12）、応答性（RF01-RF04）、SV01 spike が `stage4` に merge 済み。残りは T408 と backlog（T419 / T420）。SV02 も完了 | 計画の Tasks 表と決定ログ、decisions/0011-0018 |
 | F7 | 完了・試用済み・push 済み（2026-12-06） | plans/completed/f7-ai-control.md |
 | F1 | slice A 完了・push 済み（052040b）。slice B 完了（SB00〜SB07、SB03b、SB05b、RB01 / RB02）: 自分の props を書ける + `self.state`、`rr-script:` の loader、editor の project component（slider、合わない値は既定値へ）、`.render-riff/types/`、trust prompt / watchdog / breaker / Panic Safe は project scripts だけ、診断と `scripts.status`、入れ子の override。最終レビュー: `--full` 24/0（a9e7ae0）、4 観点 → RB01 / RB02。残る制限: packaged で output window からの `rr-script:` import は未検証（tech-debt 2026-12-08） | plans/active/f1-scripts.md |
-| push | 052040b（slice A）まで push 済み。slice B の commit（3ccc6d5 以降）は未 push。slice B の最終レビューの後、`--full` を通してユーザーの指示で push | `git log --oneline origin/stage4..HEAD` |
+| push | `stage4` は 9e850e1（scene v6 / v7、check-speed）まで push 済み（2026-12-09）。slice C の commit（SC01 / SC02 の merge 以降）は未 push。slice C の最終レビューの後、`--full` を通してユーザーの指示で push | `git log --oneline origin/stage4..HEAD` |
 | SV02 | SV02a-i・SV02f・最終レビュー修正（SV02R / SV02R2）まで merge 済み（42f173b）。エンジンが Scene view のパーツを描く形だけになった（フラグと 2D の描画は削除）。ユーザー目視済み | plans/completed/sv02-engine-drawn-gizmo.md |
 | 検査の高速化 | 完了（CS01〜CS06、CSR01、2026-12-09）。タスクの `--since` は関係する e2e だけ（areas.json + smoke 5 本、docs だけなら 30 s）、`--full` は全部。e2e は機械全体で 1 本ずつ（`scripts/e2e-lock.sh`）なので worktree を並べてよい。人の作業: 本番の機材で `IDLE_FRONT=1` の idle spike（tech-debt RF01 "CS06"） | plans/completed/check-speed.md、decisions/0025・0026 |
-| harness | 2.3.1。pre-commit の入口をコミット済み。実装後の検査は `harness check --since auto` | `bash .harness/bin/harness status` / `doctor` |
+| harness | 2.5.1。実装後の検査は `harness check --since auto`（e2e は関係する spec だけ、決定 0025）。push の前に `--full` | `bash .harness/bin/harness status` / `doctor` |
 | プロジェクトのスキル | `worktree-task` / `dev-run`（`scripts/agent/`）。汎用版は agent-skills の PR #2（`parallel-worktree-task` / `skill-candidates-from-logs`、レビュー待ち） | `.agents/skills/`、docs/README.md |
 
 ## NEXT（依存順）
