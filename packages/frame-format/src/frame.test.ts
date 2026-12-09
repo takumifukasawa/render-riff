@@ -3,7 +3,7 @@ import {
   ARKIT_CONVENTIONS,
   CLOCK_BASE,
   FORMAT_VERSION,
-  FrameFormatError,
+  isFrameFormatError,
   MessageKind,
   decodeFramePayload,
   decodeMessage,
@@ -156,13 +156,17 @@ describe('frame encode/decode', () => {
   });
 
   it('rejects a frame without rgb or depth', () => {
-    expect(() => encodeFramePayload(meta, sections().slice(1))).toThrow(FrameFormatError);
+    expect(() => encodeFramePayload(meta, sections().slice(1))).toThrow(
+      expect.objectContaining({ name: 'FrameFormatError' }),
+    );
   });
 
   it('rejects f32 sections whose data does not match width/height/stride', () => {
     const s = sections();
     s[1] = { ...s[1]!, data: new Float32Array(11) };
-    expect(() => encodeFramePayload(meta, s)).toThrow(FrameFormatError);
+    expect(() => encodeFramePayload(meta, s)).toThrow(
+      expect.objectContaining({ name: 'FrameFormatError' }),
+    );
   });
 
   it('rejects bad magic, unsupported versions, and out-of-range sections', () => {
@@ -173,7 +177,9 @@ describe('frame encode/decode', () => {
     const badVersion = good.slice();
     new DataView(badVersion.buffer).setUint16(4, 2, true);
     expect(() => decodeFramePayload(badVersion)).toThrow(/version/);
-    expect(() => decodeFramePayload(good.subarray(0, good.length - 1))).toThrow(FrameFormatError);
+    expect(() => decodeFramePayload(good.subarray(0, good.length - 1))).toThrow(
+      expect.objectContaining({ name: 'FrameFormatError' }),
+    );
   });
 
   it('frame message goes through decodeMessage', () => {
@@ -196,7 +202,7 @@ describe('frame encode/decode', () => {
       try {
         decodeFramePayload(one(sec));
       } catch (e) {
-        return e instanceof FrameFormatError ? e.code : 'other';
+        return isFrameFormatError(e) ? e.code : 'other';
       }
       return null;
     };
@@ -284,13 +290,13 @@ describe('orientation / displayTransform (optional, stage 3)', () => {
   it('rejects bad values when encoding', () => {
     expect(() =>
       encodeFramePayload({ ...base, orientation: 'sideways' as never }, sections),
-    ).toThrow(FrameFormatError);
+    ).toThrow(expect.objectContaining({ name: 'FrameFormatError' }));
     expect(() => encodeFramePayload({ ...base, displayTransform: [1, 0, 0, 1] }, sections)).toThrow(
-      FrameFormatError,
+      expect.objectContaining({ name: 'FrameFormatError' }),
     );
     expect(() =>
       encodeFramePayload({ ...base, displayTransform: [1, 0, 0, 1, NaN, 0] }, sections),
-    ).toThrow(FrameFormatError);
+    ).toThrow(expect.objectContaining({ name: 'FrameFormatError' }));
   });
 
   it('decoder ignores an unknown orientation name but rejects a mistyped field', () => {
@@ -313,9 +319,11 @@ describe('orientation / displayTransform (optional, stage 3)', () => {
     expect('orientation' in decodeFramePayload(withJson({ orientation: 'faceUp' })).meta).toBe(
       false,
     );
-    expect(() => decodeFramePayload(withJson({ orientation: 3 }))).toThrow(FrameFormatError);
+    expect(() => decodeFramePayload(withJson({ orientation: 3 }))).toThrow(
+      expect.objectContaining({ name: 'FrameFormatError' }),
+    );
     expect(() => decodeFramePayload(withJson({ displayTransform: [1, 2] }))).toThrow(
-      FrameFormatError,
+      expect.objectContaining({ name: 'FrameFormatError' }),
     );
   });
 });

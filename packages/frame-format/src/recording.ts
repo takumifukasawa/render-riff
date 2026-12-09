@@ -3,7 +3,7 @@
  * Layout is specified in README.md "Recording (.rrclip)". Pure: no file system; the writer
  * takes a `ClipSink`, the reader a `ByteSource` (a file handle in the app, bytes in tests).
  */
-import { FrameFormatError } from './errors';
+import { createFrameFormatError } from './errors';
 import { decodeFramePayload } from './frame';
 import {
   DEFAULT_MAX_PAYLOAD_BYTES,
@@ -45,7 +45,7 @@ export function bytesSource(bytes: Uint8Array): ByteSource {
     size: bytes.length,
     read: (offset, length) => {
       if (offset < 0 || offset + length > bytes.length) {
-        return Promise.reject(new FrameFormatError('truncated', 'read past end'));
+        return Promise.reject(createFrameFormatError('truncated', 'read past end'));
       }
       return Promise.resolve(bytes.slice(offset, offset + length));
     },
@@ -201,12 +201,12 @@ export async function readClipFrame(r: ClipReader, index: number): Promise<ClipF
   if (!entry) throw new RangeError(`frame index ${index} out of range 0..${r.entries.length}`);
   // The index is untrusted (a tampered file): check the entry before allocating for it.
   if (!entryInBounds(entry, r.source.size)) {
-    throw new FrameFormatError('bad-header', `clip entry ${index} is out of bounds`);
+    throw createFrameFormatError('bad-header', `clip entry ${index} is out of bounds`);
   }
   const head = await r.source.read(entry.offset, MESSAGE_HEADER_BYTES);
   const len = new DataView(head.buffer, head.byteOffset, head.byteLength).getUint32(0, true);
   if (head[4] !== MessageKind.frame || MESSAGE_HEADER_BYTES + len !== entry.size) {
-    throw new FrameFormatError('bad-header', `clip entry ${index} is not a frame message`);
+    throw createFrameFormatError('bad-header', `clip entry ${index} is not a frame message`);
   }
   const bytes = await r.source.read(entry.offset, entry.size);
   return { entry, index, payload: bytes.subarray(MESSAGE_HEADER_BYTES) };
@@ -236,11 +236,11 @@ function buildTimeline(entries: readonly ClipEntry[]): Float64Array {
 
 function checkHeader(h: Uint8Array): void {
   for (let i = 0; i < 4; i++) {
-    if (h[i] !== CLIP_MAGIC[i]) throw new FrameFormatError('bad-magic', 'not an .rrclip file');
+    if (h[i] !== CLIP_MAGIC[i]) throw createFrameFormatError('bad-magic', 'not an .rrclip file');
   }
   const v = new DataView(h.buffer, h.byteOffset, h.byteLength);
   if (v.getUint16(4, true) !== CLIP_VERSION) {
-    throw new FrameFormatError('unsupported-version', `clip version ${v.getUint16(4, true)}`);
+    throw createFrameFormatError('unsupported-version', `clip version ${v.getUint16(4, true)}`);
   }
 }
 
@@ -318,7 +318,8 @@ async function scanIndex(source: ByteSource): Promise<ClipEntry[]> {
 
 /** Open a clip: use the footer index if it is intact, else rebuild it by scanning. */
 export async function openClip(source: ByteSource): Promise<ClipReader> {
-  if (source.size < CLIP_HEADER_BYTES) throw new FrameFormatError('truncated', 'short clip header');
+  if (source.size < CLIP_HEADER_BYTES)
+    throw createFrameFormatError('truncated', 'short clip header');
   checkHeader(await source.read(0, CLIP_HEADER_BYTES));
   const indexed = await readIndex(source).catch(() => null);
   if (indexed) return createClipReader(source, indexed, false);

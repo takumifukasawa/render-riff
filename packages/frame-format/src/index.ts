@@ -1,5 +1,6 @@
 // @render-riff/frame-format — wire format v1 (source of truth). Spec: ../README.md
-export { FrameFormatError, type FrameFormatErrorCode } from './errors';
+export { createFrameFormatError, isFrameFormatError } from './errors';
+export type { FrameFormatError, FrameFormatErrorCode } from './errors';
 export { canonicalJson } from './canonical-json';
 export {
   DEFAULT_MAX_CONTROL_PAYLOAD_BYTES,

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FrameFormatError,
   MessageKind,
   decodeMessage,
   decodeMessageBytes,
@@ -69,9 +68,13 @@ describe('control messages', () => {
     const extra = encodeMessage(MessageKind.ping, new TextEncoder().encode('{"t0":5,"later":1}'));
     expect(decodeMessage(decodeMessageBytes(extra))).toEqual({ kind: 'ping', t0: 5 });
     const missing = encodeMessage(MessageKind.pong, new TextEncoder().encode('{"t0":5}'));
-    expect(() => decodeMessage(decodeMessageBytes(missing))).toThrow(FrameFormatError);
+    expect(() => decodeMessage(decodeMessageBytes(missing))).toThrow(
+      expect.objectContaining({ name: 'FrameFormatError' }),
+    );
     const notJson = encodeMessage(MessageKind.ping, new TextEncoder().encode('{'));
-    expect(() => decodeMessage(decodeMessageBytes(notJson))).toThrow(FrameFormatError);
+    expect(() => decodeMessage(decodeMessageBytes(notJson))).toThrow(
+      expect.objectContaining({ name: 'FrameFormatError' }),
+    );
   });
 
   it('passes unknown message kinds through untouched', () => {

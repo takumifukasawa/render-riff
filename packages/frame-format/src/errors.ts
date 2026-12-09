@@ -9,11 +9,24 @@ export type FrameFormatErrorCode =
   | 'bad-control'
   | 'reader-failed';
 
-export class FrameFormatError extends Error {
+export type FrameFormatError = Error & {
+  name: 'FrameFormatError';
   readonly code: FrameFormatErrorCode;
-  constructor(code: FrameFormatErrorCode, message: string) {
-    super(`${code}: ${message}`);
-    this.name = 'FrameFormatError';
-    this.code = code;
-  }
+};
+
+export function createFrameFormatError(
+  code: FrameFormatErrorCode,
+  message: string,
+): FrameFormatError {
+  const e = new Error(`${code}: ${message}`) as Error & {
+    name: 'FrameFormatError';
+    code: FrameFormatErrorCode;
+  };
+  e.name = 'FrameFormatError';
+  e.code = code;
+  return e;
+}
+
+export function isFrameFormatError(e: unknown): e is FrameFormatError {
+  return e instanceof Error && e.name === 'FrameFormatError' && 'code' in e;
 }
