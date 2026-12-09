@@ -31,7 +31,8 @@
 import { IPHONE_CAMERA_ACTOR } from './cameras';
 import { rotationFromQuat } from './math';
 import { decomposeRigid } from './pose';
-import { defineComponent } from './script';
+import type { SystemDef } from './modules';
+import { defineComponent, type ComponentDefinition } from './script';
 import type { EulerDeg, Quat, Vec3 } from './types';
 import { writeWorldPose } from './world-pose';
 
@@ -117,8 +118,18 @@ export function iphoneTrackingState(o: {
   return o.linked ? 'connected' : 'disconnected';
 }
 
+/** The iPhone Camera's component definition (no props). */
+export type IphoneCameraDefinition = ComponentDefinition<Record<never, never>>;
+
+/** What `render-riff/iphone` exports to scripts. */
+export type IphoneExports = {
+  readonly IphoneCamera: IphoneCameraDefinition;
+  readonly getPose: () => IphonePose | null;
+  readonly getTrackingState: () => IphoneTrackingState;
+};
+
 /** The `IphoneCamera` component of the module reading `i`. */
-export function createIphoneCamera(i: IphoneInput) {
+export function createIphoneCamera(i: IphoneInput): IphoneCameraDefinition {
   return defineComponent({
     id: IPHONE_CAMERA_ACTOR,
     update(self, ctx) {
@@ -129,13 +140,15 @@ export function createIphoneCamera(i: IphoneInput) {
 }
 
 /** The module's parts for `i` (assembled by `defineModule` in modules.ts). */
-export function iphoneModuleParts(i: IphoneInput) {
+export function iphoneModuleParts(i: IphoneInput): {
+  components: IphoneCameraDefinition[];
+  systems: SystemDef[];
+  exports: IphoneExports;
+} {
   const IphoneCamera = createIphoneCamera(i);
   return {
     components: [IphoneCamera],
-    systems: [
-      { stage: 'update' as const, order: 'before' as const, run: () => sampleIphoneInput(i) },
-    ],
+    systems: [{ stage: 'update', order: 'before', run: () => sampleIphoneInput(i) }],
     exports: {
       IphoneCamera,
       getPose: (): IphonePose | null => i.pose,
