@@ -151,6 +151,23 @@ describe('entitySectionSpecs', () => {
     expect(phone.components.some((c) => c.type === 'iphoneCamera')).toBe(true);
   });
 
+  it('RC02 CC1: with iphone disabled the iPhone Camera transform is not driven; a Live on it warns', () => {
+    const r = getComponentSections();
+    const s = legacyDefaultScene();
+    const inactiveTypes = new Map([['iphoneCamera', 'render-riff/iphone']]);
+    const phone = s.entities.find((e) => e.id === 'iphone-camera')!;
+    const t = entitySectionSpecs(phone, r, appSceneRegistry, s, { inactiveTypes }).find(
+      (x) => x.id === 'entity-transform',
+    )!;
+    expect(t.rows.map((x) => x.key)).not.toContain('transform-driven');
+    expect(t.entity.driven).toBeUndefined();
+    const main = s.entities.find((e) => e.id === 'main-camera')!;
+    const specs = entitySectionSpecs(main, r, appSceneRegistry, s, { inactiveTypes });
+    const w = specs.find((x) => x.id === 'entity-camera-warnings')!;
+    expect(w.entity.warnings![0]).toMatch(/iPhone Camera.*render-riff\/iphone.*disabled/);
+    expect(specs.find((x) => x.id === 'entity-transform')!.entity.lock).toBeUndefined();
+  });
+
   it('C401: cameras: sections, driven transform (iPhone Camera), Orbit / Follow, warnings', () => {
     const r = getComponentSections();
     const s = legacyDefaultScene(); // S401: the default has no iPhone; the iPhone Camera is in this one
