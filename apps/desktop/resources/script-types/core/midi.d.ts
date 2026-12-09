@@ -56,6 +56,12 @@ export type MidiFeed = {
   pending: MidiNoteEvent[];
   /** Note events of the current frame (frozen). */
   notes: readonly MidiNoteEvent[];
+  /**
+   * RC01 (C4): the notes (`channel0 * 128 + note`) whose note-on this run saw (`resetMidiFeed`
+   * starts a run): a note-off without one is dropped, so a key held across Play / Restart never
+   * reaches a script as an off without its on.
+   */
+  readonly held: Set<number>;
 };
 export declare function createMidiFeed(): MidiFeed;
 /**

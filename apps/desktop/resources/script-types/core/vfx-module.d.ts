@@ -41,7 +41,9 @@ export declare function setVfxContext(
 export declare function resetVfxOutput(out: VfxOutput): void;
 /** The requests since the last take, `[lane, n]` in first-request order (and forgets them). */
 export declare function takeVfxBursts(out: VfxOutput): [string, number][];
-/** One warning per `key` until `resetVfxOutput`. */
+/** RC01: distinct warning keys kept per run (a script picks them: `burst('e' + frame, 1)`). */
+export declare const VFX_WARN_KEY_LIMIT = 50;
+/** One warning per `key` until `resetVfxOutput`; past `VFX_WARN_KEY_LIMIT` keys, none (bounded). */
 export declare function warnVfxOnce(out: VfxOutput, key: string, message: string): void;
 /** `burst(vfx, n)` over `out` (see the file comment). */
 export declare function burstVfx(
