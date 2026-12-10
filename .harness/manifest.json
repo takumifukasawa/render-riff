@@ -1,8 +1,8 @@
 {
   "harness_version": "2.6.0",
   "source": "https://github.com/takumifukasawa/agent-harness.git",
-  "source_ref": "feat/task-test-scope",
-  "source_commit": "6551940919be8ab3a8a60c4e0f3b9b081ac03f8b",
+  "source_ref": "main",
+  "source_commit": "0f27c8b31f7dff74f600e993c511c79ff882bbe7",
   "installed_at": "2026-12-10",
   "agents": "claude,codex",
   "files": [
@@ -44,9 +44,9 @@
     {"path":"CLAUDE.md","src":"adapters/claude/CLAUDE.md.template","ownership":"managed","sha256":"fcaf5d8406e36b729c4fb77c017027bc2d5eab1e","source_sha256":""},
     {"path":".harness/adapters/claude.settings.fragment.json","src":"adapters/claude/settings.fragment.json","ownership":"managed","sha256":"220b3f4da2052b175bc6581c522893da3dea981d","source_sha256":""},
     {"path":".harness/scripts/push-gate.sh","src":"adapters/claude/push-gate.sh","ownership":"managed","sha256":"5a00c5aceab77a898ac0d0133dc55d0e53651443","source_sha256":""},
-    {"path":".claude/agents/implementer.md","src":"docs-template/roles/implementer.md","ownership":"generated","sha256":"d9e5e9d3ede93e54ad8ded124954f77585dd756b","source_sha256":"19454a658e966acb05a2cb75d9a1c92916cefba2"},
+    {"path":".claude/agents/implementer.md","src":"docs-template/roles/implementer.md","ownership":"generated","sha256":"09be70a45af9cd6abb7a08bc62353d6612bb8728","source_sha256":"070d8c402c49b8770c9b229d55f05cb11d7a7f32"},
     {"path":".claude/agents/reviewer.md","src":"docs-template/roles/reviewer.md","ownership":"generated","sha256":"1e2baec0768b2b3f02b281fbf48e96a38d8cd53d","source_sha256":"8ce7658a4d82d774b1768e8188664bff5a5f2257"},
-    {"path":".agents/skills/role-implementer/SKILL.md","src":"docs-template/roles/implementer.md","ownership":"generated","sha256":"e07815627f6466931a50575cf730bafb36259d53","source_sha256":"19454a658e966acb05a2cb75d9a1c92916cefba2"},
+    {"path":".agents/skills/role-implementer/SKILL.md","src":"docs-template/roles/implementer.md","ownership":"generated","sha256":"72642a1ea9e3906df143c5ffbd65d5131dabfa73","source_sha256":"070d8c402c49b8770c9b229d55f05cb11d7a7f32"},
     {"path":".agents/skills/role-reviewer/SKILL.md","src":"docs-template/roles/reviewer.md","ownership":"generated","sha256":"7a5326a71c9b37e2b66a1c1bc6ca439fb3215bbb","source_sha256":"8ce7658a4d82d774b1768e8188664bff5a5f2257"},
     {"path":".codex/hooks.json","src":"adapters/codex/hooks.json","ownership":"managed","sha256":"0bed6c2dec668ee3022fb0efb16ee9bf6b22711c","source_sha256":""},
     {"path":".harness/scripts/codex-deny.sh","src":"adapters/codex/deny.sh","ownership":"managed","sha256":"ef2c5e9cc24ac4ba4363ec2577ee807f81c388b8","source_sha256":""},
