@@ -12,6 +12,7 @@ orchestrator から渡される: タスク id、受け入れ条件、読むべ�
 2. テストを通す最小の実装を書く（Green）。
 3. 規律と `docs/architecture.md` の不変条件に沿って整える（Refactor）。
 4. `harness check --since <start_commit>` を回し（このタスクで変わったファイルに関係する検査だけ。`start_commit` は orchestrator が指示に書く）、出力をそのまま戻り値に含める。全部回す `--full` は最終レビューの前と push の前に orchestrator が回すので、ここでは付けない。
+   - 作業ツリーに `.harness/state/task-scope.json`（このタスクが変える範囲。orchestrator が `harness task start` で書く）があれば、検査は `WARN out of scope: <file>` で範囲の外の変更を言う。意図しない変更なら戻す。**要件のせいで範囲が広がったなら、このファイルの `paths` に足し、report に「何を足したか・なぜか」を書く**（orchestrator がマージのときに宣言と実際の差分を突き合わせる）。WARN を消すために関係の無いパスまで足さない。
 5. コミットまで完結させる（プロジェクトのコミット規約に従う）。
 
 ## やらないこと

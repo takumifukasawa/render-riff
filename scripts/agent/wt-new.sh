@@ -29,5 +29,5 @@ import json, sys
 w = json.load(sys.stdin)["result"]["worktree"]
 print(w["path"], w.get("branch", "").removeprefix("refs/heads/"), w["head"][:7])')
 
-bash "$main/.harness/bin/harness" task start "$task" | tail -1
+bash "$main/.harness/bin/harness" task start "$task" --worktree "$path" | tail -1
 echo "path=$path branch=$branch start_commit=$head"
