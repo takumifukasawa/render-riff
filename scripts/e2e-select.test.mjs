@@ -1,16 +1,27 @@
-// e2e-select.mjs (CS02): which e2e specs a `harness check --since` run needs. Pure selection logic
-// plus the map file (apps/desktop/e2e/areas.json) checked against the real spec files. No Electron.
+// e2e-select.mjs (CS02 / TS04, decisions 0025 and 0027): which e2e specs a `harness check --since`
+// run needs. Pure selection logic, the import / type-only helpers on a temp repo, the map file
+// (apps/desktop/e2e/areas.json) checked against the real files, and a replay of real task ranges.
+// No Electron.
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import process from 'node:process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import {
   e2eImporters,
+  formatSelection,
   globToRegExp,
   loadAreas,
+  parseImports,
+  readScopeAreas,
+  resolveImport,
   selectE2eSpecs,
-  formatSelection,
+  selectForRepo,
+  smokeOnlyWarning,
+  typeOnlyChecker,
+  valueImporterGraph,
 } from './e2e-select.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -22,7 +33,12 @@ const realSpecs = readdirSync(e2eDir)
 // A small map so the rule tests do not depend on how the real map is drawn.
 const map = {
   smoke: ['smoke-a.spec.ts', 'smoke-b.spec.ts'],
-  all: ['apps/desktop/e2e/fixtures.ts', 'apps/desktop/playwright.config.ts', 'package-lock.json'],
+  all: [
+    'apps/desktop/e2e/fixtures.ts',
+    'apps/desktop/playwright.config.ts',
+    'package-lock.json',
+    'apps/desktop/src/shared/build-flags.ts',
+  ],
   neutral: ['**/*.md'],
   appCode: ['apps/desktop/**', 'packages/**', 'crates/**'],
   areas: [
@@ -36,7 +52,24 @@ const map = {
       paths: ['packages/scene/**', 'apps/desktop/src/renderer/src/scene/**'],
       specs: ['scene-doc.spec.ts', 'inspector.spec.ts'],
     },
+    {
+      name: 'console',
+      paths: ['apps/desktop/src/renderer/src/console/**'],
+      specs: ['con.spec.ts'],
+    },
   ],
+  coreSets: {
+    main: ['window-chrome.spec.ts'],
+    output: ['play.spec.ts', 'window-split.spec.ts'],
+    look: ['design-ref.spec.ts'],
+  },
+  compositionPoints: [
+    { set: 'main', paths: ['apps/desktop/src/main/index.ts'] },
+    { set: 'output', paths: ['apps/desktop/src/renderer/src/host/engine-service.ts'] },
+    { set: 'look', paths: ['**/*.css'] },
+  ],
+  coreSetTriggers: [{ set: 'look', paths: ['apps/desktop/src/renderer/**/*.{tsx,css}'] }],
+  typeOnlyExcept: ['apps/desktop/src/shared/channels.ts'],
 };
 const specs = [
   'smoke-a.spec.ts',
@@ -44,60 +77,56 @@ const specs = [
   'inspector.spec.ts',
   'p401.spec.ts',
   'scene-doc.spec.ts',
+  'con.spec.ts',
   'other.spec.ts',
   'helper-user.spec.ts',
+  'window-chrome.spec.ts',
+  'play.spec.ts',
+  'window-split.spec.ts',
+  'design-ref.spec.ts',
 ];
-const sel = (changed, importers = {}) => selectE2eSpecs({ changed, specs, map, importers });
+const SMOKE = ['smoke-a.spec.ts', 'smoke-b.spec.ts'];
+const sel = (changed, opts = {}) => selectE2eSpecs({ changed, specs, map, ...opts });
+// value importer graph for the rule tests: key is imported by the listed files
+const graph = (edges) => (f) => edges[f] ?? [];
 
-describe('selectE2eSpecs', () => {
-  it('unmapped app source -> every spec', () => {
-    const r = sel(['apps/desktop/src/renderer/src/host/render-host.ts']);
-    expect(r.all).toBe(true);
-    expect(r.reasons.join(' ')).toContain('apps/desktop/src/renderer/src/host/render-host.ts');
-  });
-
-  it('crates / unmapped package source -> every spec', () => {
-    expect(sel(['crates/shader-compiler/src/lib.rs']).all).toBe(true);
-    expect(sel(['packages/gpu-pass/src/pass.ts']).all).toBe(true);
-  });
-
+describe('selectE2eSpecs: kept rules', () => {
   it('only a spec changed -> smoke + that spec', () => {
     const r = sel(['apps/desktop/e2e/other.spec.ts']);
     expect(r.all).toBe(false);
-    expect(r.specs).toEqual(['other.spec.ts', 'smoke-a.spec.ts', 'smoke-b.spec.ts']);
+    expect(r.specs).toEqual(['other.spec.ts', ...SMOKE]);
+    expect(r.warnings).toEqual([]);
   });
 
   it('inspector source -> the inspector area specs + smoke', () => {
-    const r = sel(['apps/desktop/src/renderer/src/inspector/EntityRows.tsx']);
+    const r = sel(['apps/desktop/src/renderer/src/inspector/inspector-model.ts']);
     expect(r.all).toBe(false);
-    expect(r.specs).toEqual([
-      'inspector.spec.ts',
-      'p401.spec.ts',
-      'smoke-a.spec.ts',
-      'smoke-b.spec.ts',
-    ]);
+    expect(r.specs).toEqual(['inspector.spec.ts', 'p401.spec.ts', ...SMOKE]);
     expect(r.reasons.join(' ')).toContain('inspector');
   });
 
   it('packages/scene source -> the scene area (union with other areas)', () => {
     const r = sel(['packages/scene/src/ops.ts', 'apps/desktop/src/renderer/src/inspector/x.ts']);
     expect(r.all).toBe(false);
-    expect(r.specs).toEqual([
-      'inspector.spec.ts',
-      'p401.spec.ts',
-      'scene-doc.spec.ts',
-      'smoke-a.spec.ts',
-      'smoke-b.spec.ts',
-    ]);
+    expect(r.specs).toEqual(['inspector.spec.ts', 'p401.spec.ts', 'scene-doc.spec.ts', ...SMOKE]);
   });
 
-  it('e2e fixture / Playwright config / lock file -> every spec', () => {
+  it('e2e fixture / Playwright config / lock file / build-flags -> every spec', () => {
     expect(sel(['apps/desktop/e2e/fixtures.ts']).all).toBe(true);
     expect(sel(['apps/desktop/playwright.config.ts']).all).toBe(true);
     expect(sel(['package-lock.json']).all).toBe(true);
+    expect(sel(['apps/desktop/src/shared/build-flags.ts']).all).toBe(true);
   });
 
-  it('tests and docs only -> smoke only', () => {
+  it('an `all` file wins over everything else', () => {
+    const r = sel(['apps/desktop/src/renderer/src/inspector/x.ts', 'package-lock.json'], {
+      scopeAreas: ['console'],
+    });
+    expect(r.all).toBe(true);
+    expect(r.specs).toEqual([...specs].sort());
+  });
+
+  it('tests and docs only -> smoke only, no warning', () => {
     const r = sel([
       'apps/desktop/src/renderer/src/inspector/EntityRows.test.tsx',
       'packages/scene/src/ops.test.ts',
@@ -106,24 +135,26 @@ describe('selectE2eSpecs', () => {
       'scripts/check-raw-values.test.mjs',
     ]);
     expect(r.all).toBe(false);
-    expect(r.specs).toEqual(['smoke-a.spec.ts', 'smoke-b.spec.ts']);
+    expect(r.specs).toEqual(SMOKE);
+    expect(r.warnings).toEqual([]);
   });
 
   it('nothing changed -> smoke only', () => {
-    expect(sel([]).specs).toEqual(['smoke-a.spec.ts', 'smoke-b.spec.ts']);
+    expect(sel([]).specs).toEqual(SMOKE);
   });
 
   it('an e2e helper -> the specs that import it', () => {
     const r = sel(['apps/desktop/e2e/ui.ts'], {
-      'apps/desktop/e2e/ui.ts': ['helper-user.spec.ts'],
+      importers: { 'apps/desktop/e2e/ui.ts': ['helper-user.spec.ts'] },
     });
     expect(r.all).toBe(false);
-    expect(r.specs).toEqual(['helper-user.spec.ts', 'smoke-a.spec.ts', 'smoke-b.spec.ts']);
+    expect(r.specs).toEqual(['helper-user.spec.ts', ...SMOKE]);
   });
 
   it('a non-app file a spec imports (scripts/vsync.mjs) -> its importers', () => {
-    const r = sel(['scripts/vsync.mjs'], { 'scripts/vsync.mjs': ['helper-user.spec.ts'] });
-    expect(r.all).toBe(false);
+    const r = sel(['scripts/vsync.mjs'], {
+      importers: { 'scripts/vsync.mjs': ['helper-user.spec.ts'] },
+    });
     expect(r.specs).toContain('helper-user.spec.ts');
   });
 
@@ -157,15 +188,139 @@ describe('selectE2eSpecs', () => {
   it('a spec that no longer exists is not selected', () => {
     const r = sel(['apps/desktop/e2e/gone.spec.ts']);
     expect(r.all).toBe(false);
-    expect(r.specs).toEqual(['smoke-a.spec.ts', 'smoke-b.spec.ts']);
+    expect(r.specs).toEqual(SMOKE);
+  });
+});
+
+describe('selectE2eSpecs: unmapped app code (0027)', () => {
+  it('a composition point -> its core set, no warning', () => {
+    const r = sel(['apps/desktop/src/main/index.ts']);
+    expect(r.all).toBe(false);
+    expect(r.specs).toEqual([...SMOKE, 'window-chrome.spec.ts'].sort());
+    expect(r.warnings).toEqual([]);
+    expect(r.reasons.join(' ')).toContain('core set: main');
+    const out = sel(['apps/desktop/src/renderer/src/host/engine-service.ts']);
+    expect(out.specs).toEqual(expect.arrayContaining(['play.spec.ts', 'window-split.spec.ts']));
   });
 
-  it('one unmapped file wins over mapped ones', () => {
-    const r = sel([
-      'apps/desktop/src/renderer/src/inspector/x.ts',
-      'apps/desktop/src/main/index.ts',
+  it('neighbourhood: the areas of value importers up to two levels up', () => {
+    const f = 'apps/desktop/src/renderer/src/host/util.ts';
+    const mid = 'apps/desktop/src/renderer/src/host/mid.ts';
+    const edges = {
+      [f]: [mid, 'apps/desktop/src/renderer/src/scene/direct.ts'],
+      [mid]: ['apps/desktop/src/renderer/src/inspector/two-up.ts'],
+      'apps/desktop/src/renderer/src/inspector/two-up.ts': [
+        'apps/desktop/src/renderer/src/console/three-up.ts',
+      ],
+    };
+    const r = sel([f], { valueImportersOf: graph(edges) });
+    expect(r.all).toBe(false);
+    // scene (1 up) and inspector (2 up); console is 3 up -> not selected
+    expect(r.specs).toEqual(['inspector.spec.ts', 'p401.spec.ts', 'scene-doc.spec.ts', ...SMOKE]);
+    expect(r.reasons.join(' ')).toMatch(/import の近傍: .*scene/);
+    expect(r.warnings).toEqual([]);
+  });
+
+  it('neighbourhood skips test files that import the changed file', () => {
+    const f = 'apps/desktop/src/renderer/src/host/util.ts';
+    const r = sel([f], {
+      valueImportersOf: graph({ [f]: ['apps/desktop/src/renderer/src/inspector/util.test.ts'] }),
+    });
+    expect(r.specs).toEqual(SMOKE);
+    expect(r.warnings).toEqual([smokeOnlyWarning(f)]);
+  });
+
+  it('nothing matched -> smoke only + a warning naming the file', () => {
+    const f = 'apps/desktop/src/renderer/src/host/lonely.ts';
+    const r = sel([f]);
+    expect(r.all).toBe(false);
+    expect(r.specs).toEqual(SMOKE);
+    expect(r.warnings).toEqual([
+      `smoke only: ${f}. add it to an area in areas.json or to test_scope.areas`,
     ]);
-    expect(r.all).toBe(true);
+    expect(r.reasons.join(' ')).toContain(`smoke だけ: ${f}`);
+  });
+
+  it('crates / unmapped package source with no importers -> smoke only + warning (not every spec)', () => {
+    const r = sel(['crates/shader-compiler/src/lib.rs', 'packages/gpu-pass/src/pass.ts']);
+    expect(r.all).toBe(false);
+    expect(r.specs).toEqual(SMOKE);
+    expect(r.warnings).toHaveLength(2);
+  });
+
+  it('an unmapped file a spec imports by value -> that spec, no warning', () => {
+    const f = 'apps/desktop/src/shared/stage3-toggle.ts';
+    const r = sel([f], { importers: { [f]: ['helper-user.spec.ts'] } });
+    expect(r.specs).toEqual(['helper-user.spec.ts', ...SMOKE]);
+    expect(r.warnings).toEqual([]);
+  });
+
+  it('type-only / constant-only files widen nothing (no neighbourhood, no warning)', () => {
+    const f = 'apps/desktop/src/renderer/src/host/protocol.ts';
+    const r = sel([f], {
+      isTypeOnly: (x) => x === f,
+      valueImportersOf: graph({ [f]: ['apps/desktop/src/renderer/src/inspector/a.ts'] }),
+    });
+    expect(r.specs).toEqual(SMOKE);
+    expect(r.warnings).toEqual([]);
+    expect(r.reasons.join(' ')).toContain('型・定数だけ');
+  });
+
+  it('typeOnlyExcept (shared/channels.ts) still widens through its importers', () => {
+    const f = 'apps/desktop/src/shared/channels.ts';
+    const r = sel([f], {
+      isTypeOnly: () => true,
+      valueImportersOf: graph({ [f]: ['apps/desktop/src/renderer/src/console/feeds.ts'] }),
+    });
+    expect(r.specs).toEqual(['con.spec.ts', ...SMOKE].sort());
+  });
+
+  it('a type-only file that an area maps still selects its area', () => {
+    const r = sel(['apps/desktop/src/renderer/src/inspector/types.ts'], { isTypeOnly: () => true });
+    expect(r.specs).toEqual(['inspector.spec.ts', 'p401.spec.ts', ...SMOKE]);
+  });
+
+  it('renderer *.tsx / *.css (mapped or not) -> the look core set', () => {
+    const mapped = sel(['apps/desktop/src/renderer/src/inspector/Inspector.tsx']);
+    expect(mapped.specs).toEqual(
+      ['design-ref.spec.ts', 'inspector.spec.ts', 'p401.spec.ts', ...SMOKE].sort(),
+    );
+    const css = sel(['apps/desktop/src/renderer/src/styles/vj-tokens.css']);
+    expect(css.specs).toEqual(['design-ref.spec.ts', ...SMOKE].sort());
+    expect(css.warnings).toEqual([]);
+    // a test tsx does not count; a renderer .ts does not either
+    expect(sel(['apps/desktop/src/renderer/src/inspector/Inspector.test.tsx']).specs).toEqual(
+      SMOKE,
+    );
+    expect(sel(['apps/desktop/src/renderer/src/inspector/model.ts']).specs).not.toContain(
+      'design-ref.spec.ts',
+    );
+  });
+});
+
+describe('selectE2eSpecs: declared scope (HARNESS_TASK_SCOPE areas)', () => {
+  it('adds the declared areas to the diff selection (union, never drops)', () => {
+    const r = sel(['apps/desktop/src/renderer/src/inspector/x.ts'], { scopeAreas: ['console'] });
+    expect(r.specs).toEqual(['con.spec.ts', 'inspector.spec.ts', 'p401.spec.ts', ...SMOKE].sort());
+    expect(r.reasons.join(' ')).toContain('宣言したエリア: console');
+  });
+
+  it('an unknown area name -> a warning, not a failure', () => {
+    const r = sel([], { scopeAreas: ['no such area', 'scene'] });
+    expect(r.all).toBe(false);
+    expect(r.specs).toEqual(['inspector.spec.ts', 'scene-doc.spec.ts', ...SMOKE].sort());
+    expect(r.warnings).toEqual([expect.stringContaining('unknown area "no such area"')]);
+  });
+});
+
+describe('formatSelection', () => {
+  it('says how many of all were chosen and why', () => {
+    const r = sel(['apps/desktop/src/renderer/src/inspector/x.ts']);
+    const line = formatSelection(r, 92);
+    expect(line).toMatch(/選んだ spec 4 本/);
+    expect(line).toMatch(/全 92 本/);
+    expect(line).toMatch(/inspector/);
+    expect(formatSelection(sel(['package-lock.json']), 92)).toMatch(/全 92 本を回す/);
   });
 });
 
@@ -178,23 +333,165 @@ describe('globToRegExp', () => {
     expect(globToRegExp('**/*.md').test('README.md')).toBe(true);
     expect(globToRegExp('**/*.md').test('docs/a/b.md')).toBe(true);
     expect(globToRegExp('a.b').test('axb')).toBe(false);
+    expect(globToRegExp('src/**/*.{tsx,css}').test('src/a/b/C.tsx')).toBe(true);
   });
 });
 
-describe('formatSelection', () => {
-  it('says how many of all were chosen and why', () => {
-    const r = sel(['apps/desktop/src/renderer/src/inspector/x.ts']);
-    const line = formatSelection(r, 92);
-    expect(line).toMatch(/選んだ spec 4 本/);
-    expect(line).toMatch(/全 92 本/);
-    expect(line).toMatch(/inspector/);
-    expect(formatSelection(sel(['apps/desktop/src/main/index.ts']), 92)).toMatch(/全 92 本を回す/);
+describe('parseImports', () => {
+  it('tells type-only imports from value imports', () => {
+    const src = [
+      "import type { A } from './a';",
+      "import { type B, type C } from './b';",
+      "import { type D, e } from './d';",
+      "import f from './f';",
+      "import './side-effect';",
+      "export type { G } from './g';",
+      "export * from './h';",
+      "const i = await import('./i');",
+      'import {\n  type J,\n  k,\n} from "./j";',
+    ].join('\n');
+    expect(parseImports(src)).toEqual([
+      { spec: './a', typeOnly: true },
+      { spec: './b', typeOnly: true },
+      { spec: './d', typeOnly: false },
+      { spec: './f', typeOnly: false },
+      { spec: './side-effect', typeOnly: false },
+      { spec: './g', typeOnly: true },
+      { spec: './h', typeOnly: false },
+      { spec: './i', typeOnly: false },
+      { spec: './j', typeOnly: false },
+    ]);
+  });
+});
+
+describe('helpers on a temp repo', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'e2e-select-'));
+  const put = (rel, text) => {
+    mkdirSync(dirname(join(tmp, rel)), { recursive: true });
+    writeFileSync(join(tmp, rel), text);
+  };
+  put('apps/desktop/src/shared/hooks.ts', 'export type Hook = { a: number };\n');
+  put('apps/desktop/src/shared/toggle.ts', "export const TOGGLE = 'x';\n");
+  put('apps/desktop/src/shared/util.ts', 'export function u() { return 1; }\n');
+  put(
+    'apps/desktop/src/renderer/src/a.ts',
+    "import { u } from '@shared/util';\nimport type { Hook } from '@shared/hooks';\nimport { s } from '@render-riff/pkg/standard';\nexport const a = () => u() + s;\n",
+  );
+  put('apps/desktop/src/renderer/src/a.test.ts', "import { a } from './a';\n");
+  put(
+    'packages/pkg/package.json',
+    JSON.stringify({
+      name: '@render-riff/pkg',
+      main: './src/index.ts',
+      exports: { '.': './src/index.ts', './standard': './src/std/index.ts' },
+    }),
+  );
+  put('packages/pkg/src/index.ts', "export * from './std';\n");
+  put('packages/pkg/src/std/index.ts', 'export const s = 1;\n');
+  put(
+    'apps/desktop/e2e/helper.ts',
+    "import { TOGGLE } from '../src/shared/toggle';\nimport type { Hook } from '../src/shared/hooks';\nexport const h = TOGGLE;\n",
+  );
+  put('apps/desktop/e2e/one.spec.ts', "import { h } from './helper';\n");
+  put('apps/desktop/e2e/two.spec.ts', "import type { Hook } from '../src/shared/hooks';\n");
+  put(
+    'apps/desktop/src/shared/types-and-consts.ts',
+    [
+      "import type { Hook } from './hooks';",
+      'export interface I { h: Hook }',
+      'export type T = 1 | 2;',
+      "export const NAMES = ['a', 'b'] as const;",
+      'export const LIMITS = { max: -1, on: true, none: null } satisfies Record<string, unknown>;',
+      "export type { Hook } from './hooks';",
+    ].join('\n'),
+  );
+  put('apps/desktop/src/shared/with-fn.ts', 'export type T = 1;\nexport const f = () => 1;\n');
+  put('apps/desktop/src/shared/with-side.ts', "import './x';\nexport type T = 1;\n");
+  put('apps/desktop/src/shared/with-let.ts', 'export let n = 1;\n');
+  put('apps/desktop/src/shared/with-call.ts', 'export const n = Number(1);\n');
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+
+  it('resolveImport: relative, @shared, @render-riff package exports', () => {
+    const from = 'apps/desktop/src/renderer/src/a.ts';
+    expect(resolveImport(tmp, from, '@shared/util')).toBe('apps/desktop/src/shared/util.ts');
+    expect(resolveImport(tmp, from, '@render-riff/pkg/standard')).toBe(
+      'packages/pkg/src/std/index.ts',
+    );
+    expect(resolveImport(tmp, from, '@render-riff/pkg')).toBe('packages/pkg/src/index.ts');
+    expect(resolveImport(tmp, from, 'react')).toBe(null);
+  });
+
+  it('e2eImporters counts value imports only (through helpers)', () => {
+    const imp = e2eImporters(tmp);
+    expect(imp['apps/desktop/src/shared/toggle.ts']).toEqual(['one.spec.ts']);
+    expect(imp['apps/desktop/e2e/helper.ts']).toEqual(['one.spec.ts']);
+    expect(imp['apps/desktop/src/shared/hooks.ts']).toBeUndefined();
+  });
+
+  it('valueImporterGraph: production value importers, no tests, no type edges', () => {
+    const g = valueImporterGraph(tmp);
+    expect(g('apps/desktop/src/shared/util.ts')).toEqual(['apps/desktop/src/renderer/src/a.ts']);
+    expect(g('packages/pkg/src/std/index.ts')).toEqual([
+      'apps/desktop/src/renderer/src/a.ts',
+      'packages/pkg/src/index.ts',
+    ]);
+    expect(g('apps/desktop/src/shared/hooks.ts')).toEqual([]);
+    expect(g('apps/desktop/src/renderer/src/a.ts')).toEqual([]); // only a.test.ts imports it
+  });
+
+  it('typeOnlyChecker: types, type imports / exports and literal consts only', () => {
+    const check = typeOnlyChecker(tmp);
+    expect(check('apps/desktop/src/shared/hooks.ts')).toBe(true);
+    expect(check('apps/desktop/src/shared/toggle.ts')).toBe(true);
+    expect(check('apps/desktop/src/shared/types-and-consts.ts')).toBe(true);
+    expect(check('apps/desktop/src/shared/util.ts')).toBe(false);
+    expect(check('apps/desktop/src/shared/with-fn.ts')).toBe(false);
+    expect(check('apps/desktop/src/shared/with-side.ts')).toBe(false);
+    expect(check('apps/desktop/src/shared/with-let.ts')).toBe(false);
+    expect(check('apps/desktop/src/shared/with-call.ts')).toBe(false);
+    expect(check('apps/desktop/src/shared/missing.ts')).toBe(false);
+  });
+
+  it('readScopeAreas: `areas` (or test_scope.areas) of the scope file; none -> []', () => {
+    put('scope-a.json', JSON.stringify({ task: 'T1', paths: ['x/**'], areas: ['inspector'] }));
+    put('scope-b.json', JSON.stringify({ test_scope: { areas: ['console'] } }));
+    put('scope-c.json', JSON.stringify({ task: 'T1', paths: ['x/**'] }));
+    expect(readScopeAreas(join(tmp, 'scope-a.json'))).toEqual(['inspector']);
+    expect(readScopeAreas(join(tmp, 'scope-b.json'))).toEqual(['console']);
+    expect(readScopeAreas(join(tmp, 'scope-c.json'))).toEqual([]);
+    expect(readScopeAreas(join(tmp, 'missing.json'))).toEqual([]);
+    expect(readScopeAreas(undefined)).toEqual([]);
+  });
+
+  it('CLI: SUBSET / summary / spec lines on stdout, warnings on stderr, scope from HARNESS_TASK_SCOPE', () => {
+    put('scope-cli.json', JSON.stringify({ areas: ['console', 'nope'] }));
+    const r = spawnSync(
+      process.execPath,
+      [join(root, 'scripts/e2e-select.mjs'), 'apps/desktop/src/renderer/src/host/no-such-file.ts'],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        env: { ...process.env, HARNESS_TASK_SCOPE: join(tmp, 'scope-cli.json') },
+      },
+    );
+    expect(r.status).toBe(0);
+    const lines = r.stdout.trim().split('\n');
+    expect(lines[0]).toBe('SUBSET');
+    expect(lines[1]).toMatch(/^e2e: 選んだ spec \d+ 本/);
+    for (const l of lines.slice(2)) expect(l).toMatch(/^e2e\/[\w.-]+\.spec\.ts$/);
+    expect(lines).toContain('e2e/scene-refused.spec.ts'); // an area 'console' spec
+    expect(r.stderr).toContain('smoke only: apps/desktop/src/renderer/src/host/no-such-file.ts');
+    expect(r.stderr).toContain('unknown area "nope"');
   });
 });
 
 describe('the real map (apps/desktop/e2e/areas.json)', () => {
   const real = loadAreas(join(e2eDir, 'areas.json'));
   const mapped = new Set([...real.smoke, ...real.areas.flatMap((a) => a.specs)]);
+  const tracked = spawnSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' })
+    .stdout.split('\n')
+    .filter(Boolean);
+  const pick = (changed, scopeAreas = []) => selectForRepo(root, changed, { scopeAreas }).result;
 
   it('every spec file is in the smoke set or in an area', () => {
     const missing = realSpecs.filter((s) => !mapped.has(s));
@@ -206,23 +503,64 @@ describe('the real map (apps/desktop/e2e/areas.json)', () => {
     ).toEqual([]);
   });
 
-  it('every spec the map names exists', () => {
-    const stale = [...mapped].filter((s) => !realSpecs.includes(s));
+  it('every spec the map names exists (areas and core sets)', () => {
+    const named = [...mapped, ...Object.values(real.coreSets).flat()];
+    const stale = named.filter((s) => !realSpecs.includes(s));
     expect(stale, 'areas.json が存在しない spec を挙げている。消すか名前を直す。').toEqual([]);
   });
 
-  it('every area path matches at least one tracked file', () => {
-    const files = spawnSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' }).stdout.split(
-      '\n',
-    );
-    const dead = real.areas.flatMap((a) =>
-      a.paths
-        .filter((p) => !files.some((f) => globToRegExp(p).test(f)))
-        .map((p) => `${a.name}: ${p}`),
+  it('every area / composition point / trigger path matches at least one tracked file', () => {
+    const groups = [
+      ...real.areas.map((a) => [a.name, a.paths]),
+      ...real.compositionPoints.map((p) => [`compositionPoints ${p.set}`, p.paths]),
+      ...real.coreSetTriggers.map((p) => [`coreSetTriggers ${p.set}`, p.paths]),
+      ['typeOnlyExcept', real.typeOnlyExcept],
+    ];
+    const dead = groups.flatMap(([name, paths]) =>
+      paths
+        .filter((p) => !tracked.some((f) => globToRegExp(p).test(f)))
+        .map((p) => `${name}: ${p}`),
     );
     expect(
       dead,
       'areas.json の paths がどのファイルにも当たらない（移動・改名の跡）。今の場所に直す。',
+    ).toEqual([]);
+  });
+
+  it('every core set a composition point or trigger names exists', () => {
+    const names = [...real.compositionPoints, ...real.coreSetTriggers].map((p) => p.set);
+    expect(names.filter((n) => !real.coreSets[n])).toEqual([]);
+  });
+
+  it('every src file an `all` file imports by value is itself in `all` (build config reads it)', () => {
+    const isAll = (f) =>
+      real.all.some((g) => globToRegExp(g).test(f)) &&
+      !real.allExcept.some((g) => globToRegExp(g).test(f));
+    const start = tracked.filter((f) => isAll(f) && /\.(ts|tsx|mts|mjs|js)$/.test(f));
+    const seen = new Set();
+    const stack = [...start];
+    const missing = [];
+    while (stack.length) {
+      const f = stack.pop();
+      let src;
+      try {
+        src = readFileSync(join(root, f), 'utf8');
+      } catch {
+        continue;
+      }
+      for (const { spec, typeOnly } of parseImports(src)) {
+        if (typeOnly) continue;
+        const to = resolveImport(root, f, spec);
+        if (!to || seen.has(to) || !/^(apps\/desktop\/src|packages)\//.test(to)) continue;
+        seen.add(to);
+        if (!isAll(to)) missing.push(`${to} (imported by ${f})`);
+        stack.push(to);
+      }
+    }
+    expect(seen.has('apps/desktop/src/shared/build-flags.ts')).toBe(true);
+    expect(
+      missing,
+      'ビルド設定・e2e 基盤が値で import する src のファイルが areas.json の all に無い。all に足す（決定 0027）。',
     ).toEqual([]);
   });
 
@@ -231,25 +569,58 @@ describe('the real map (apps/desktop/e2e/areas.json)', () => {
     expect(real.smoke.length).toBeLessThanOrEqual(5);
   });
 
-  it('typical changes select a subset, unmapped core code selects all', () => {
-    const importers = e2eImporters(root);
-    const pick = (changed) => selectE2eSpecs({ changed, specs: realSpecs, map: real, importers });
-    const insp = pick(['apps/desktop/src/renderer/src/inspector/EntityRows.tsx']);
+  it('typical changes select a subset; e2e infra and build-flags select all', () => {
+    const insp = pick(['apps/desktop/src/renderer/src/inspector/inspector-model.ts']);
     expect(insp.all).toBe(false);
     expect(insp.specs).toContain('inspector.spec.ts');
     expect(insp.specs.length).toBeLessThan(realSpecs.length / 2);
     expect(pick(['docs/handoff.md']).specs).toEqual([...real.smoke].sort());
-    expect(pick(['apps/desktop/src/renderer/src/host/render-host.ts']).all).toBe(true);
-    expect(pick(['apps/desktop/e2e/fixtures.ts']).all).toBe(true);
-    expect(pick(['apps/desktop/e2e/run-check.sh']).all).toBe(true);
-    expect(pick(['scripts/e2e-launch.mjs']).all).toBe(true);
-    expect(pick(['apps/desktop/electron.vite.config.ts']).all).toBe(true);
-    expect(pick(['sketches/default/main.glsl']).all).toBe(true);
+    for (const f of [
+      'apps/desktop/e2e/fixtures.ts',
+      'apps/desktop/e2e/run-check.sh',
+      'scripts/e2e-launch.mjs',
+      'apps/desktop/electron.vite.config.ts',
+      'apps/desktop/playwright.config.ts',
+      'apps/desktop/package.json',
+      'apps/desktop/src/shared/build-flags.ts',
+      'sketches/default/main.glsl',
+      'sketches/project.json',
+      'sketches/scenes/other.scene.json',
+    ]) {
+      expect(pick([f]).all, f).toBe(true);
+    }
   });
 
-  it('TS01: script types, the F1 demo seed; protocol / engine-service stay all', () => {
-    const importers = e2eImporters(root);
-    const pick = (changed) => selectE2eSpecs({ changed, specs: realSpecs, map: real, importers });
+  it('composition points select their core set, not every spec', () => {
+    const main = pick(['apps/desktop/src/main/index.ts']);
+    expect(main.all).toBe(false);
+    expect(main.specs).toEqual(expect.arrayContaining(real.coreSets.main));
+    const editor = pick(['apps/desktop/src/renderer/src/App.tsx']);
+    expect(editor.specs).toEqual(
+      expect.arrayContaining([...real.coreSets.editor, ...real.coreSets.look]),
+    );
+    const out = pick(['apps/desktop/src/renderer/src/host/engine-service.ts']);
+    expect(out.all).toBe(false);
+    expect(out.specs).toEqual(expect.arrayContaining(real.coreSets.output));
+    expect(out.specs.length).toBeLessThan(realSpecs.length);
+  });
+
+  it('protocol.ts / preload-api.ts are type-only (smoke); channels.ts is excepted and widens', () => {
+    for (const f of [
+      'apps/desktop/src/renderer/src/host/protocol.ts',
+      'apps/desktop/src/shared/preload-api.ts',
+    ]) {
+      const r = pick([f]);
+      expect(r.all, f).toBe(false);
+      expect(r.specs, f).toEqual([...real.smoke].sort());
+      expect(r.warnings, f).toEqual([]);
+    }
+    const ch = pick(['apps/desktop/src/shared/channels.ts']);
+    expect(ch.all).toBe(false);
+    expect(ch.specs.length).toBeGreaterThan(real.smoke.length);
+  });
+
+  it('TS01: script types and the F1 demo seed select a subset', () => {
     const types = pick([
       'apps/desktop/resources/script-types/core/index.d.ts',
       'apps/desktop/resources/script-types/modules/midi.d.ts',
@@ -260,7 +631,6 @@ describe('the real map (apps/desktop/e2e/areas.json)', () => {
     );
     for (const f of [
       'sketches/scenes/f1-demo.scene.json',
-
       'sketches/scripts/f1-demo/midi-mover.ts',
     ]) {
       const r = pick([f]);
@@ -269,19 +639,13 @@ describe('the real map (apps/desktop/e2e/areas.json)', () => {
       expect(r.specs.length, f).toBeLessThanOrEqual(real.smoke.length + 1);
     }
     expect(pick(['sketches/scripts/f1-demo/README.md']).all).toBe(false); // docs: neutral
-    // other sketches/** (copied into every e2e project) and the engine hubs keep selecting everything
-    expect(pick(['sketches/project.json']).all).toBe(true);
-    expect(pick(['sketches/scenes/other.scene.json']).all).toBe(true);
-    expect(pick(['apps/desktop/src/renderer/src/host/protocol.ts']).all).toBe(true);
-    expect(pick(['apps/desktop/src/renderer/src/host/engine-service.ts']).all).toBe(true);
-    for (const f of [
-      'apps/desktop/e2e/fixtures.ts',
-      'apps/desktop/playwright.config.ts',
-      'apps/desktop/e2e/run-check.sh',
-      'apps/desktop/package.json',
-    ]) {
-      expect(pick([f]).all, f).toBe(true);
-    }
+  });
+
+  it('declared areas add their specs to the real selection', () => {
+    const r = pick(['docs/handoff.md'], ['console', 'no such area']);
+    const consoleSpecs = real.areas.find((a) => a.name === 'console').specs;
+    expect(r.specs).toEqual(expect.arrayContaining(consoleSpecs));
+    expect(r.warnings).toHaveLength(1);
   });
 
   it('helpers imported by fixtures.ts reach every spec', () => {
@@ -289,10 +653,47 @@ describe('the real map (apps/desktop/e2e/areas.json)', () => {
     const fixtureUsers = importers['apps/desktop/e2e/fixtures.ts'] ?? [];
     expect(fixtureUsers.length).toBeGreaterThan(realSpecs.length / 2);
     const src = readFileSync(join(e2eDir, 'fixtures.ts'), 'utf8');
-    for (const m of src.matchAll(/from '\.\/([\w-]+)'/g)) {
+    for (const m of src.matchAll(/^import \{[^}]*\} from '\.\/([\w-]+)'/gm)) {
+      if (/^import \{\s*(type\s+[^,}]+,?\s*)+\}/.test(m[0])) continue;
       expect((importers[`apps/desktop/e2e/${m[1]}.ts`] ?? []).length).toBeGreaterThanOrEqual(
         fixtureUsers.length,
       );
     }
   });
+});
+
+// Replay over real task ranges on this branch (TS02 draft rev. 3, §2.4 "slice C"): the changed files
+// of each range, selected with today's map and graph. Skipped when the commits are not in the clone.
+describe('replay: slice C task ranges', () => {
+  const has = (sha) =>
+    spawnSync('git', ['cat-file', '-e', `${sha}^{commit}`], { cwd: root }).status === 0;
+  const changedIn = (range) =>
+    spawnSync('git', ['diff', '--name-only', range], { cwd: root, encoding: 'utf8' })
+      .stdout.split('\n')
+      .filter(Boolean);
+  const real = loadAreas(join(e2eDir, 'areas.json'));
+  const areaSpecs = (...names) => names.flatMap((n) => real.areas.find((a) => a.name === n).specs);
+  const cases = [
+    // SC03: MIDI debug keymap (game view, inspector, midi, engine-service, protocol)
+    ['3a45be5', '7fb9bd7f', ['show deck / midi', 'inspector', 'game view'], 40],
+    // SC04b: VFX lanes take bursts (script output, stage3-runtime, packages/scene, packages/vfx)
+    ['3a45be5', '23e3150f', ['scripts runner', 'scene ops / packages/scene'], 55],
+    // SC04: script modules in the inspector (also changes shared/channels.ts)
+    [
+      '51be0a6',
+      'db0f50a9',
+      ['scripts runner', 'inspector', 'scene view / gizmo'],
+      realSpecs.length,
+    ],
+  ];
+  for (const [a, b, areas, max] of cases) {
+    it.skipIf(!has(a) || !has(b))(`${a}..${b}: a subset with ${areas.join(', ')}`, () => {
+      const r = selectForRepo(root, changedIn(`${a}..${b}`)).result;
+      expect(r.all).toBe(false);
+      expect(r.specs.length).toBeLessThan(realSpecs.length);
+      expect(r.specs.length).toBeLessThanOrEqual(max);
+      expect(r.specs).toEqual(expect.arrayContaining(areaSpecs(...areas)));
+      expect(r.specs).toEqual(expect.arrayContaining(real.smoke));
+    });
+  }
 });
