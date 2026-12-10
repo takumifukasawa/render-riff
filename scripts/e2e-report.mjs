@@ -1,0 +1,57 @@
+// e2e-report.mjs (TS03): where run-check.sh keeps the Playwright JSON report, and per-spec seconds from it.
+//   node scripts/e2e-report.mjs targets <full|subset>   -> file names (under apps/desktop/e2e/.results/) to write
+//   node scripts/e2e-report.mjs [report.json] [--top N]  -> per-spec seconds, slowest first (default: last-full-report.json)
+// A subset run must not overwrite the full-run report: timings of the whole suite are what tuning needs.
+import console from 'node:console';
+import process from 'node:process';
+import { readFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const RESULTS_DIR = 'apps/desktop/e2e/.results';
+
+/** File names to write for a run: the last report always; the full-run one only when every spec ran. */
+export function reportTargets(isFull) {
+  return isFull ? ['last-report.json', 'last-full-report.json'] : ['last-report.json'];
+}
+
+/** [{ spec, seconds, tests }] from a Playwright JSON report, slowest first (wall time = sum of test durations). */
+export function specSeconds(report) {
+  const rows = (report.suites ?? []).map((s) => {
+    let ms = 0;
+    let tests = 0;
+    const walk = (suite) => {
+      for (const sp of suite.specs ?? []) {
+        for (const te of sp.tests ?? []) {
+          tests += 1;
+          ms += (te.results ?? []).reduce((a, r) => a + (r.duration ?? 0), 0);
+        }
+      }
+      for (const c of suite.suites ?? []) walk(c);
+    };
+    walk(s);
+    return { spec: basename(s.file ?? s.title), seconds: Math.round(ms / 100) / 10, tests };
+  });
+  return rows.sort((a, b) => b.seconds - a.seconds);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  if (args[0] === 'targets') {
+    console.log(reportTargets(args[1] === 'full').join('\n'));
+  } else {
+    const topAt = args.indexOf('--top');
+    const top = topAt >= 0 ? Number(args[topAt + 1]) : Infinity;
+    const rest = args.filter((a, i) => i !== topAt && i !== topAt + 1);
+    const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+    const file = rest[0] ?? join(root, RESULTS_DIR, 'last-full-report.json');
+    const rows = specSeconds(JSON.parse(readFileSync(file, 'utf8'))).slice(0, top);
+    for (const r of rows)
+      console.log(
+        `${String(r.seconds).padStart(7)} s  ${String(r.tests).padStart(3)} tests  ${r.spec}`,
+      );
+    console.log(
+      `${rows.reduce((a, r) => a + r.seconds, 0).toFixed(1)} s total (${rows.length} specs)`,
+    );
+  }
+}
