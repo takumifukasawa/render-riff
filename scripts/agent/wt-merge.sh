@@ -39,6 +39,15 @@ if len(hit) != 1:
     sys.exit(f"wt-merge: expected one worktree named {name}, found {len(hit)} (orca worktree list)")
 print(hit[0]["path"], hit[0]["branch"].removeprefix("refs/heads/"))' "$name")
 
+# Test scope (TS03): keep the task's final scope next to its report and show declared vs actual.
+# Informational only: never fails the merge. Nothing happens for a task without task-scope.json.
+scope_report() {
+  [ -f "$path/.harness/state/task-scope.json" ] || return 0
+  cp "$path/.harness/state/task-scope.json" ".harness/state/reports/$task-scope.json" || return 0
+  git diff --name-only "$1...$branch" | node scripts/agent/scope-diff.mjs ".harness/state/reports/$task-scope.json" || true
+  echo "wt-merge: scope saved to .harness/state/reports/$task-scope.json (merge commit: Test-Scope: areas=[...] paths=[...])"
+}
+
 cleanup() {
   # Dependencies changed by the merged branch: refresh the main checkout's node_modules + Electron binary.
   if git diff --quiet "$1" HEAD -- package-lock.json; then :; else
@@ -51,6 +60,7 @@ cleanup() {
   test -x node_modules/electron/dist/Electron.app/Contents/MacOS/Electron \
     || test -x node_modules/electron/dist/electron \
     || node node_modules/electron/install.js
+  scope_report "$1"
   out=$(orca worktree rm --worktree "path:$path" --force --delete-branch --json 2>&1) || true
   if printf '%s' "$out" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("ok") else 1)' 2>/dev/null; then
     echo "wt-merge: removed worktree $path and branch $branch"

@@ -57,7 +57,10 @@ report=$(mktemp)
 RENDER_RIFF_BACKGROUND=1 npx playwright test --reporter=json ${spec_args[@]+"${spec_args[@]}"} >"$report" 2>/dev/null
 rc=$?
 # Keep the last report (gitignored) for per-spec timings, e.g. to tune the smoke set in areas.json.
+# A run of every spec (no spec filter) also becomes last-full-report.json; a subset never overwrites it.
+# Per-spec seconds: node scripts/e2e-report.mjs [--top N]. TS03.
 mkdir -p e2e/.results && cp "$report" e2e/.results/last-report.json 2>/dev/null
+[ ${#spec_args[@]} -eq 0 ] && cp "$report" e2e/.results/last-full-report.json 2>/dev/null
 counts=$(node -e '
 try {
   const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).stats;

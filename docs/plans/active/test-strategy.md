@@ -33,6 +33,16 @@ User 2026-12-09: F1 slice C (6 tasks + review) spent most of a day in checks, an
 | TS04 | Selector per 0027: `e2e-select.mjs` reads `HARNESS_TASK_SCOPE` (areas union), unmapped code -> core sets + neighbourhood (2 levels) + look rule, type-only / constant-only rule (not channels), build-flags in all; core sets in `areas.json`; replay test over the slice C ranges | done (merge 43a246b) |
 | TS05 | `engine-service.ts`: a shared context and the sections F2 (timeline) touches split into feature files (behaviour unchanged) | todo (after TS03 / TS04) |
 
+## S and B tiers (TS03, user decision Q5 2026-12-10)
+
+Not part of task checks (`harness check --since`); run by hand.
+
+- S (soak, long run): run before pushing a release-relevant change and before a release. Both scripts are headed with their full usage.
+  - `scripts/soak-ui.mjs`: UI soak of the BUILT test-hook app (Electron in background mode, no focus steal). `npm run build:e2e -w @render-riff/desktop` once, then `caffeinate -dims node scripts/soak-ui.mjs --mode idle|busy --minutes 15 [--interval 30] [--out out/soak/<mode>.json] [--assert]` (`--assert` fails on endurance criteria for runs of 30 min or more; `--analyze <file>` re-reads saved samples). Wrap in `scripts/frontmost-watch.sh` to prove no focus steal.
+  - `scripts/live-soak.mjs`: robustness soak against the real iPhone (phone app installed, Mac app quit, one client only): `node scripts/live-soak.mjs --scenario cycles --n 5 --target auto [--out file.json]`, `--scenario steady --target usb:<id> --seconds 20`. The device comes from `RENDER_RIFF_DEVICE` or the single connected iPhone (`scripts/resolve-device.mjs`).
+- B (build / environment): `scripts/smoke-packaged.sh` builds the unsigned arm64 .app and runs the packaged smoke (macOS arm64 only now). A Windows variant is added when Windows has a build target.
+- Measurement: a run of every spec keeps `apps/desktop/e2e/.results/last-full-report.json` (a subset run only writes `last-report.json`); `node scripts/e2e-report.mjs [--top N]` prints per-spec seconds.
+
 ## Decision log
 
 - 2026-12-09: user adopted directions 5 (process) and TS01; asked for a wider test-method review as the app grows. User added direction 7 (unit tests first, modules define the impact scope, integration between module pairs). User: separate code-level tests from build-level load / performance tests too; the test classification is to be settled concretely with the user in TS02 (a discussion, not decided by the orchestrator).

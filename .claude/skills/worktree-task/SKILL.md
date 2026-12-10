@@ -39,6 +39,7 @@ bash scripts/agent/wt-merge.sh <name> <TASK_ID> "<マージの題: 何が入っ�
 
 スクリプトがやること（手で組み立てない理由もここ）:
 - 拒否して止まる: main checkout に未コミットの変更がある（ユーザーや Codex のものかもしれない。**動かす前にユーザーに聞く**。stash / checkout / reset で消さない）、worktree に未コミットの変更がある、取り込むコミットが無い、マージが既に開いている。
+- worktree の `.harness/state/task-scope.json`（このタスクの最終スコープ）を `.harness/state/reports/<TASK_ID>-scope.json` へ写し、「declared vs actual」（ブランチの変更のうち `paths` のどれにも合わないファイルと宣言済み `areas`）を表示する（情報のみ。失敗させない。`task-scope.json` が無いタスクでは何も出ない）。統括はマージメッセージ（題の後の本文）に最終スコープを `Test-Scope: areas=[...] paths=[...]` の 1 行で書く。
 - 実装役の report を worktree から main の `.harness/state/reports/` へ写す（無ければ）。
 - `git merge --no-ff`（`Merge <TASK_ID>: <題>` + Co-Authored-By。別のモデル名にするなら `RR_COAUTHOR="..."`）。
 - **マージが成功して MERGE_HEAD が無いときだけ**、`package-lock.json` が変わっていれば `npm install`、Electron 本体の確認、`orca worktree rm --force --delete-branch`、`harness task done`。マージとワークツリー削除を 1 行に繋がない（learnings「Do not chain merge and remove」）。
