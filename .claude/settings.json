@@ -18,6 +18,15 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "d=\"${CLAUDE_PROJECT_DIR:-.}\"; f=\"$d/.harness/bin/harness\"; if [ -f \"$f\" ]; then cd \"$d\" && bash \"$f\" autoupdate session-start 2>/dev/null; fi; exit 0",
+            "timeout": 90
+          }
+        ]
       }
     ],
     "PreToolUse": [
@@ -28,6 +37,18 @@
             "type": "command",
             "command": "f=\"${CLAUDE_PROJECT_DIR:-.}/.harness/scripts/push-gate.sh\"; if [ -f \"$f\" ]; then bash \"$f\"; fi; exit 0",
             "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "d=\"${CLAUDE_PROJECT_DIR:-.}\"; f=\"$d/.harness/bin/harness\"; if [ -f \"$f\" ]; then cd \"$d\" && bash \"$f\" autoupdate check --notify 2>/dev/null; fi; exit 0",
+            "async": true,
+            "timeout": 120
           }
         ]
       }
