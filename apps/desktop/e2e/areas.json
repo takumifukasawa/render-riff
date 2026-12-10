@@ -1,12 +1,55 @@
 {
   "$comment": [
-    "CS02 (docs/decisions/0025-e2e-related-selection.md): which e2e specs `harness check --since` runs.",
+    "CS02 / TS04 (docs/decisions/0025-e2e-related-selection.md, 0027-e2e-scope-areas-and-unmapped-default.md): which e2e specs `harness check --since` runs.",
     "Read by scripts/e2e-select.mjs. Paths are globs relative to the repo (** spans folders, * does not, {a,b}).",
     "smoke: always run. all: a change runs every spec (allExcept carves files out of it: the F1 demo seed, left out of the e2e sketch root unless a spec asks for it). neutral: never selects anything (docs, Swift side).",
-    "appCode: app code; a non-test file here that no area's paths match runs every spec (safe side).",
+    "all also holds every src file a build config or e2e infra file imports by value (shared/build-flags.ts, main/last-good-name.ts; scripts/e2e-select.test.mjs checks it).",
     "areas: a changed file matching an area's paths selects that area's specs. A new spec must appear in an area or in smoke",
-    "(scripts/e2e-select.test.mjs fails otherwise). harness check --full and run-check.sh without arguments run every spec."
+    "(scripts/e2e-select.test.mjs fails otherwise). harness check --full and run-check.sh without arguments run every spec.",
+    "appCode: app code. A non-test file here that no area matches (0027): type-only / constant-only files select nothing (except typeOnlyExcept);",
+    "otherwise the core set of its compositionPoints entry + the areas of the production files that import it by value (2 levels up);",
+    "nothing matched -> smoke only and a warning. coreSetTriggers: any changed file matching adds that core set (renderer tsx / css -> look).",
+    "The areas a task declares (test_scope.areas -> HARNESS_TASK_SCOPE) are added to the selection."
   ],
+  "coreSets": {
+    "main": [
+      "window-chrome.spec.ts",
+      "output-placement.spec.ts",
+      "project-open.spec.ts",
+      "api.spec.ts"
+    ],
+    "editor": ["header.spec.ts", "ui-layout.spec.ts", "narrow.spec.ts"],
+    "output": ["window-split.spec.ts", "session-resume.spec.ts", "play.spec.ts", "scripts.spec.ts"],
+    "look": [
+      "design-ref.spec.ts",
+      "design-stable.spec.ts",
+      "kit-gallery.spec.ts",
+      "selection-look.spec.ts",
+      "header-fit.spec.ts"
+    ]
+  },
+  "compositionPoints": [
+    {
+      "set": "main",
+      "paths": [
+        "apps/desktop/src/main/{index,smoke}.ts",
+        "apps/desktop/src/preload/{index,role-api}.ts"
+      ]
+    },
+    { "set": "editor", "paths": ["apps/desktop/src/renderer/src/{App,main}.tsx"] },
+    {
+      "set": "output",
+      "paths": [
+        "apps/desktop/src/renderer/src/host/{engine-service,output-boot,render-host}.ts",
+        "apps/desktop/src/renderer/src/stage3/stage3-runtime.ts",
+        "apps/desktop/src/renderer/src/engine/{engine.ts,EngineView.tsx}",
+        "apps/desktop/src/renderer/src/{output-main,OutputApp}.tsx"
+      ]
+    },
+    { "set": "look", "paths": ["**/*.css"] }
+  ],
+  "coreSetTriggers": [{ "set": "look", "paths": ["apps/desktop/src/renderer/**/*.{tsx,css}"] }],
+  "typeOnlyExcept": ["apps/desktop/src/shared/channels.ts"],
   "smoke": [
     "stage1.spec.ts",
     "stage1-ux.spec.ts",
@@ -23,6 +66,8 @@
     "apps/desktop/tsconfig*.json",
     "apps/desktop/src/renderer/index.html",
     "apps/desktop/src/renderer/*.html",
+    "apps/desktop/src/shared/build-flags.ts",
+    "apps/desktop/src/main/last-good-name.ts",
     "package.json",
     "package-lock.json",
     "tsconfig.base.json",

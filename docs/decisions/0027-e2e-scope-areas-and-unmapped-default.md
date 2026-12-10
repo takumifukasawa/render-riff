@@ -25,3 +25,10 @@ Status: adopted (2026-12-10, user: TS02 Q1 (a), Q2 (c)). Replaces the "unmapped 
 - Q2 (a) every spec (today): the cost that motivated TS02.
 - Q2 (b) neighbourhood only: same cost as (c), misses more (no core sets, no look rule).
 - Q2 (d) unmapped code fails the check: certain, but every new file needs a map edit and stops implementers.
+
+## Implementation notes (TS04, 2026-12-10)
+- `scripts/e2e-select.mjs` reads the new `areas.json` keys `coreSets`, `compositionPoints` (unmapped file -> set), `coreSetTriggers` (any changed file -> set) and `typeOnlyExcept`.
+- The look rule is a trigger on every renderer `*.tsx` / `*.css`, mapped or not (as in the TS02 replay, which is what catches SV02g); unmapped `*.css` elsewhere is a composition point of the look set.
+- `all` also holds `main/last-good-name.ts`: `e2e/fixtures.ts` imports it by value, and the test "every src file an `all` file imports by value is in `all`" covers e2e infra as well as the build config.
+- Warnings (smoke-only files, unknown declared areas) go to stderr, so `run-check.sh` keeps reading stdout unchanged (line 1 `ALL` / `SUBSET`, line 2 summary, then specs).
+- Not in this task: the `sketches/**` sub-folder areas (TS02 draft §2.2 rule 3) and the estimated-seconds notice (rule 9).
