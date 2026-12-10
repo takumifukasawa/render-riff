@@ -1,0 +1,27 @@
+# 0027: e2e scope by feature areas; unmapped app code selects smoke + neighbourhood + core sets, not every spec
+
+Status: adopted (2026-12-10, user: TS02 Q1 (a), Q2 (c)). Replaces the "unmapped app code -> every spec" rule of [0025](0025-e2e-related-selection.md); the rest of 0025 (related selection, smoke, `--full` before the final review and before push) stays.
+
+## Context
+- Replaying the selector over the 216 tasks since 2026-11-25: 178 (82 %) selected all 94 specs (874 s each, estimate from the last full run). The main cause was 0025's rule for app code that no area in `apps/desktop/e2e/areas.json` maps (composition points such as `main/index.ts`, `App.tsx`, `engine-service.ts`), not a few hubs alone (plan [test-strategy](../plans/active/test-strategy.md), TS02 draft rev. 3, reviewed by Fable twice).
+- harness 2.6.0 lets a task declare its `test_scope`; `harness check --since` passes it to checks as `HARNESS_TASK_SCOPE` and reports out-of-scope changes (agent-harness #17 / #18).
+
+## Decision
+1. **Scope unit (Q1 (a))**: the e2e unit stays the feature area of `areas.json` (vertical: main + shared + preload + renderer). Directories (52 modules under `apps/desktop/src` and `packages`) are used by the machine only: import-graph neighbourhood and `vitest related`. A task declares its scope by area names (`test_scope.areas`), with at least one real glob in `test_scope.paths` until the harness writes the scope file without `paths` (agent-harness plan stage 7).
+2. **Unmapped app code (Q2 (c))**: instead of every spec, select
+   - the core set of the composition point if the file is one (main, editor, output; listed next to the areas),
+   - the areas of the production files that import the changed file by value, up to two levels up (neighbourhood),
+   - the look core set when a renderer `*.tsx` / `*.css` changed,
+   - otherwise smoke only, with a warning that names the file ("add it to an area or to test_scope").
+3. Rules kept or added in every case: a file a spec imports by value selects that spec (type-only imports do not count); a deleted or renamed file selects every spec (harness behaviour); `shared/build-flags.ts` and other files the build config reads select every spec; type-only / constant-only files do not widen e2e, except `shared/channels.ts` until a contract test covers it; the declared `test_scope.areas` are added to what the diff selects (never used to drop it).
+
+## Consequences
+- Estimated (replay, not measured): total e2e time −16 % against today, all-spec tasks 82 % -> 32 %. The p75 task check stays at 874 s: selection alone does not keep per-task time flat; moving assertions out of e2e (TS02 stages 4-5) does.
+- Accepted cost: a regression outside the selection first fails at `--full` (before the final review / before push), possibly after several merged tasks. Of three real regressions in the replay, the rules catch two (SV02g, P403); U06 (a moved UI entry point) relies on the declared scope and `--full`.
+
+## Rejected
+- Q1 (b) directories as the e2e unit: a feature spreads over layers; flat `main/` (57 files) would select every main spec for one file; the only gain (naming) is not needed.
+- Q1 (c) a `modules.json` of every file: duplicates the import graph.
+- Q2 (a) every spec (today): the cost that motivated TS02.
+- Q2 (b) neighbourhood only: same cost as (c), misses more (no core sets, no look rule).
+- Q2 (d) unmapped code fails the check: certain, but every new file needs a map edit and stops implementers.
