@@ -24,10 +24,10 @@
 
 ## NEXT（依存順）
 
-1. **テスト方法の見直し**（[plans/active/test-strategy.md](plans/active/test-strategy.md)）。
-   - TS01: `apps/desktop/e2e/areas.json` の漏れを埋める（`.d.ts` の bundle、`host/protocol.ts`、`sketches/scripts/f1-demo/**` と `f1-demo.scene.json`。`engine-service.ts` の扱いを決める）。slice C では漏れのせいで、どのタスクの `--since` も全 e2e（94 spec、約 14 分）を回していた。
-   - TS02: テストの分類は**ユーザーと具体的に相談して詰める**（ユーザー 2026-12-09）。論点: 単体テストを第一にし、module に分けて影響範囲を module 単位で決める、結合は module 2 つ、e2e は Electron / GPU / フォーカス / vsync だけ。コードレベルのテストと、ビルド単位の負荷・性能テストを分ける。94 spec を分類し、`engine-service.ts` の分け方を案にして Fable にレビューさせてから相談する。
-   - 検査の運用（2026-12-09 から）: 競合なしの取り込みでは取り込み後の検査を省く、`--full` は最終レビューの前と push の前だけ（worktree-task スキル）。
+1. **テスト方法の見直し**（[plans/active/test-strategy.md](plans/active/test-strategy.md)）。TS01〜TS04 は済み（2026-12-10。決定 [0027](decisions/0027-e2e-scope-areas-and-unmapped-default.md)、e2e の選び方を作り直した）。
+   - **次は TS05**（`engine-service.ts` の context と timeline 部分の分割。推定 2〜3 時間）。**ユーザーの確認を取ってから始める**。2 つに分ける案（context だけ → timeline の切り出し）を推奨済み。
+   - 小さい残り: `run-check.sh` と `.harness/checks.sh` の古いコメント（unmapped → 全部）、main で一度全 spec を回して `last-full-report.json` を作る（`node scripts/e2e-report.mjs --top 10`）。
+   - stage4 は push していない（TS03 / TS04、決定 0027、harness 2.7.1 ほか）。
 2. A7（grade）が slice C の後、load average 6.5 でも単独で 3 回中 1 回落ちた。output の毎フレームの処理（iPhone の姿勢、MIDI の値の固定、警告）が増えた影響か、9e850e1 と今で数十回ずつ回して比べる（TS02 のタイミングの段と一緒に扱ってよい）。
 3. F1 の試用（ユーザー）: デモ `sketches/scenes/f1-demo.scene.json`、Inspector の MIDI "Keyboard device"、Modules セクション。確かめてほしい決定: keyboard device は packaged でも使える（既定 off）、keymap は localStorage。その後 slice D（spawn）を決める。
 4. 残り: T408（LiMixer とのルック比較、人間）、packaged の app で `rr-script:` の import（tech-debt 2026-12-08）、project.ts resolveOnce の同期 stat、プロジェクターでの配置の確認、Windows のメニューバーの目視。
