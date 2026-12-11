@@ -74,7 +74,7 @@ describe('Engine', () => {
     f.tick();
     const sizes = g.device.createBuffer.mock.calls.map(([d]) => d.size);
     expect(sizes).toContain(32_000_000);
-    expect(sizes).toContain(112);
+    expect(sizes).toContain(128);
     expect(lastCompute()?.code).toBe(INITIAL);
     // the orbit draw (graph pass stage1-particles), then the host's full-screen passes (3 each):
     // T407 bloom (prefilter + 7 levels x 2 blurs + 6 downsamples + 7 combines = 28 at 1080p),
@@ -182,6 +182,9 @@ describe('Engine', () => {
       .filter(([b]) => (b as GPUBuffer).label === 'params')
       .at(-1)![2] as Float32Array;
     expect(params[1]).toBeCloseTo(0.008, 6);
+    // TL09: no main director -> timelineTime / timelineDeltaTime (floats 28 / 29) = time / deltaTime
+    expect(params[28]).toBe(params[0]);
+    expect(params[29]).toBe(params[1]);
   });
 
   it('setFreeParticlesPaused skips the compute dispatch and keeps drawing; resume steps again', async () => {

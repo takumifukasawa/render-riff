@@ -25,7 +25,7 @@ import type {
   SharedUse,
   ShadowTargets,
 } from '@render-riff/gpu-pass';
-import { acquireSharedResource } from '@render-riff/gpu-pass';
+import { acquireSharedResource, timelineClockOf } from '@render-riff/gpu-pass';
 import { sharedSlots } from './codegen';
 import {
   capacityLaneGpu,
@@ -440,6 +440,7 @@ export function simulateVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnos
         midi,
         camera: sim.cameraBuffer,
         capture,
+        timeline: timelineClockOf(sim),
       });
   }
 }

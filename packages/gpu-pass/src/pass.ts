@@ -118,6 +118,9 @@ export interface FrameContext<C extends PassCamera = PassCamera> {
   /** Seconds since the previous frame (0 on the first). */
   dt: number;
   frameIndex: number;
+  /** TL09: main director seconds / dt (`timelineTime` uniform); absent = no main director. */
+  timelineTime?: number;
+  timelineDt?: number;
 }
 
 /**
@@ -138,6 +141,9 @@ export interface SimContext<C extends PassCamera = PassCamera> {
   /** Steps due this frame (may be 0: draw hooks still draw the current state). */
   steps: number;
   frameIndex: number;
+  /** TL09: the frame's main director seconds / dt, split over the steps; absent = none. */
+  timelineTime?: number;
+  timelineDt?: number;
 }
 
 /**

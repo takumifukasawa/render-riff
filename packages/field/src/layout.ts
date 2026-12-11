@@ -4,7 +4,11 @@
  * over the same grid (`field.grid`): stage 3 has `density`; `velocity` (e.g. 3 x i32 fixed point
  * per cell) is added later as its own contract without touching the density readers.
  */
-import type { SharedBufferLayout } from '@render-riff/gpu-pass';
+import {
+  resolveTimelineUniforms,
+  type SharedBufferLayout,
+  type TimelineClock,
+} from '@render-riff/gpu-pass';
 import { FIELD_FIXED_SCALE, FIELD_MAX_ADD, FIELD_MAX_FIXED } from './fixed-point';
 import type { FieldGrid } from './grid';
 
@@ -73,7 +77,7 @@ export const FIELD_UPDATE_LAYOUT = {
   maxFixed: FIELD_MAX_FIXED,
   midiLength: 16,
   params: {
-    size: 112,
+    size: 128,
     fields: [
       { name: 'originCell', type: 'vec4', offset: 0, size: 16 },
       { name: 'dims', type: 'uvec4', offset: 16, size: 16 },
@@ -82,6 +86,8 @@ export const FIELD_UPDATE_LAYOUT = {
       { name: 'decay', type: 'float', offset: 40, size: 4 },
       { name: 'diffusion', type: 'float', offset: 44, size: 4 },
       { name: 'midiPacked', type: 'vec4[4]', offset: 48, size: 64 },
+      { name: 'timelineTime', type: 'float', offset: 112, size: 4 },
+      { name: 'timelineDeltaTime', type: 'float', offset: 116, size: 4 },
     ],
   },
 } as const;
@@ -92,12 +98,16 @@ export interface FieldUpdateUniform {
   decay: number;
   diffusion: number;
   midi?: ArrayLike<number> | null;
+  /** Main director clock for this step (resolved by the caller); absent = time / dt. */
+  timeline?: TimelineClock | null;
+  /** Step `index` of `count` in the frame (splits the timeline dt); absent = whole frame. */
+  timelineStep?: { index: number; count: number };
 }
 
-/** The template's `Params` (112 bytes). */
+/** The template's `Params` (128 bytes). */
 export function writeFieldUpdateParams(out: ArrayBuffer, g: FieldGrid, p: FieldUpdateUniform) {
-  const f = new Float32Array(out, 0, 28);
-  const u = new Uint32Array(out, 0, 28);
+  const f = new Float32Array(out, 0, 32);
+  const u = new Uint32Array(out, 0, 32);
   f[0] = g.origin[0];
   f[1] = g.origin[1];
   f[2] = g.origin[2];
@@ -111,6 +121,9 @@ export function writeFieldUpdateParams(out: ArrayBuffer, g: FieldGrid, p: FieldU
   f[10] = p.decay;
   f[11] = p.diffusion;
   for (let k = 0; k < 16; k++) f[12 + k] = p.midi?.[k] ?? 0;
+  const t = resolveTimelineUniforms({ time: p.time, dt: p.dt }, p.timeline, p.timelineStep);
+  f[28] = t.timelineTime;
+  f[29] = t.timelineDeltaTime;
 }
 
 export const FIELD_UPDATE_PARAMS_BYTES = FIELD_UPDATE_LAYOUT.params.size;

@@ -32,6 +32,11 @@
  * `renderGraph`.
  */
 import {
+  timelineFieldsOf,
+  type TimelineClock,
+  type TimelineClockFields,
+} from '@render-riff/gpu-pass';
+import {
   RenderGraph,
   renderSize,
   type GraphJSON,
@@ -116,6 +121,13 @@ export interface HostFrame {
   simDt: number;
   /** Rendered frames before this one. */
   index: number;
+  /**
+   * TL09: the main director's seconds / dt (the `timelineTime` / `timelineDeltaTime` shader
+   * uniforms), set by `setTimelineRenderHost`. Absent = no main director: each shader kind reads
+   * its own time / dt.
+   */
+  timelineTime?: number;
+  timelineDt?: number;
 }
 
 export interface HostClient {
@@ -307,6 +319,10 @@ export type RenderHost = {
   index: number;
   /** C403: `HostFrame.time` of the last rendered frame. */
   lastTime: number;
+  /** TL09: the main director clock (null = none); stamped onto every HostFrame / FrameInfo. */
+  timeline: TimelineClock | null;
+  /** The frame whose clients are running now: a clock set by an earlier client lands on it. */
+  frameInFlight: HostFrame | null;
   graph_: RenderGraph | null;
   /** Passes added before the device (and so the graph) exists, in order. */
   readonly pendingPasses: Array<{ pass: GraphPass; at: InsertAt }>;
@@ -372,6 +388,8 @@ export function createRenderHost(o: RenderHostOptions = {}): RenderHost {
     handle: null,
     index: 0,
     lastTime: 0,
+    timeline: null,
+    frameInFlight: null,
     graph_: null,
     pendingPasses: [],
     views: [],
@@ -427,15 +445,21 @@ export function createRenderHost(o: RenderHostOptions = {}): RenderHost {
         fixedDt,
         simDt: steps * fixedDt,
         index: self.index++,
+        ...timelineFieldsOfClock(self.timeline),
       };
       self.lastTime = frame.time;
-      for (const c of [...self.clients]) {
-        if (!self.clients.includes(c)) continue; // removed by an earlier client this frame
-        try {
-          c.frame(frame);
-        } catch (e) {
-          self.log.error('[host] client frame failed', e);
+      self.frameInFlight = frame;
+      try {
+        for (const c of [...self.clients]) {
+          if (!self.clients.includes(c)) continue; // removed by an earlier client this frame
+          try {
+            c.frame(frame);
+          } catch (e) {
+            self.log.error('[host] client frame failed', e);
+          }
         }
+      } finally {
+        self.frameInFlight = null;
       }
       renderGraphRenderHost(self, frame);
     },
@@ -685,6 +709,26 @@ export function failedPassesRenderHost(self: RenderHost): string[] {
 }
 
 /**
+ * TL09: set the main director's clock (`timelineTime` / `timelineDeltaTime` of every user shader
+ * kind): its seconds and the seconds this frame advances it. `null` = no main director; each kind
+ * then reads its own time / dt. The timeline runtime (TL08) calls it once per frame from a client
+ * of low `order`: the frame being dispatched and every later frame carry it until it is changed.
+ */
+export function setTimelineRenderHost(self: RenderHost, clock: TimelineClock | null): void {
+  self.timeline = clock ? { time: clock.time, dt: clock.dt } : null;
+  const f = self.frameInFlight;
+  if (!f) return;
+  delete f.timelineTime;
+  delete f.timelineDt;
+  Object.assign(f, timelineFieldsOfClock(self.timeline));
+}
+
+/** The clock as HostFrame / FrameInfo fields (`{}` for none). */
+function timelineFieldsOfClock(c: TimelineClock | null): TimelineClockFields {
+  return c ? { timelineTime: c.time, timelineDt: c.dt } : {};
+}
+
+/**
  * C403 Restart: shader `time` (HostFrame.time, the one clock of the Engine and every view) is 0 on
  * the next tick and the step accumulator's leftover is dropped. Not a first tick: the frame's real
  * dt and the render cadence continue, so the restart costs no frame.
@@ -858,6 +902,7 @@ function renderGraphRenderHost(self: RenderHost, f: HostFrame): void {
       frameIndex: f.index,
       steps: f.steps,
       fixedDt: f.fixedDt,
+      ...timelineFieldsOf(f),
     });
     if (mode === 'blackout') blackoutOutputs(encoder, views);
     device.queue.submit([encoder.finish()]);

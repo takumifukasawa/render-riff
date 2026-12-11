@@ -1,3 +1,5 @@
+import { resolveTimelineUniforms, type TimelineClock } from '@render-riff/gpu-pass';
+
 /**
  * The GPU contract of the stage-4 user fragment templates (T401, decision 0011 #8) as the host
  * sees it: bind group 0 (Frame uniform, previous frame, capture RGB / depth, sampler, scene), the
@@ -5,9 +7,10 @@
  * shader-compiler WASM (crates/shader-compiler/src/fragment_template.rs); the renderer cannot
  * load the WASM, so a vitest in apps/desktop compares this module against the real layout.
  *
- * Frame uniform (std140, 176 B): resolution vec2 @0, time @8, deltaTime @12, audioPacked
+ * Frame uniform (std140, 192 B): resolution vec2 @0, time @8, deltaTime @12, audioPacked
  * vec4[2] @16, midiPacked vec4[4] @48, paramsPacked vec4[4] @112 (`rrAudio(i)`, `rrMidi(i)`,
- * `rrParam(i)` read them). Plain data + functions.
+ * `rrParam(i)` read them), timelineTime @176, timelineDeltaTime @180 (TL09: the main director's
+ * seconds; `time` / `dt` without one). Plain data + functions.
  */
 
 export const FRAGMENT_BIND_GROUP = 0;
@@ -18,7 +21,7 @@ export const FRAGMENT_DEPTH_BINDING = 3;
 export const FRAGMENT_SAMPLER_BINDING = 4;
 export const FRAGMENT_SCENE_BINDING = 5;
 
-export const FRAGMENT_FRAME_BYTES = 176;
+export const FRAGMENT_FRAME_BYTES = 192;
 export const FRAGMENT_PARAMS = 16;
 export const FRAGMENT_MIDI = 16;
 export const FRAGMENT_AUDIO = 8;
@@ -65,7 +68,8 @@ vec3 grade(vec3 color, vec2 uv) {
 
 /** Default text of the full fragment pass (passes the scene through). */
 export const DEFAULT_FULL_PASS_GLSL = `// Whole fragment shader (VEDA / KodeLife style), run as a full-screen pass.
-// In: vUv (0..1, (0,0) top-left), resolution, time, deltaTime, rrParam(0..7), rrMidi(0..15),
+// In: vUv (0..1, (0,0) top-left), resolution, time, deltaTime, timelineTime, timelineDeltaTime
+// (main director seconds; = time / deltaTime without one), rrParam(0..7), rrMidi(0..15),
 // rrAudio(0..7), rrSceneLod(uv, 0.0) (the pass input), rrPrevLod(uv, 0.0) (this pass's output
 // last frame), rrCaptureLod(uv, 0.0), rrDepthFetch(ivec2). Out: outColor (linear, may be > 1).
 // Turn it on with the fullpass.enabled param; fullpass.mode picks before bloom (scene) or after
@@ -80,7 +84,8 @@ export const DEFAULT_SURFACE_GLSL = `// surface(): the material of every scene m
 // scene's light entities (deferred). s.albedo = the mesh colour (linear), s.roughness = 0.5,
 // s.metallic = 0, s.emissive = 0 (linear, may be > 1: glows through bloom), s.normal = the world
 // normal (unit). Also visible: vWorldPos, vObjectPos (-0.5..0.5 on the cube), vNormal, vColor,
-// time, deltaTime, resolution, rrMidi(i), rrAudio(i); rrParam(i) reads 0 for now.
+// time, deltaTime, timelineTime, timelineDeltaTime, resolution, rrMidi(i), rrAudio(i); rrParam(i)
+// reads 0 for now.
 // No texture() / derivatives in a slot.
 Surface surface(Surface s) {
     return s;
@@ -98,8 +103,9 @@ const FRAME_FLOATS = FRAGMENT_FRAME_BYTES / 4;
 const AUDIO_AT = 4;
 const MIDI_AT = 12;
 const PARAMS_AT = 28;
+const TIMELINE_AT = 44;
 
-/** Fill `out` (44 floats) with the Frame uniform. Missing / short inputs read as 0. */
+/** Fill `out` (48 floats) with the Frame uniform. Missing / short inputs read as 0. */
 export function writeFrameUniform(
   out: Float32Array,
   o: {
@@ -109,6 +115,8 @@ export function writeFrameUniform(
     dt: number;
     params: ArrayLike<number>;
     inputs?: FrameInputs;
+    /** Main director clock (`timelineTime` / `timelineDeltaTime`); absent = `time` / `dt`. */
+    timeline?: TimelineClock | null;
   },
 ): Float32Array {
   if (out.length < FRAME_FLOATS) throw new Error('writeFrameUniform: out too small');
@@ -122,6 +130,9 @@ export function writeFrameUniform(
   const midi = o.inputs?.midi?.();
   if (midi) for (let i = 0; i < FRAGMENT_MIDI; i++) out[MIDI_AT + i] = midi[i] ?? 0;
   for (let i = 0; i < FRAGMENT_PARAMS; i++) out[PARAMS_AT + i] = o.params[i] ?? 0;
+  const t = resolveTimelineUniforms({ time: o.time, dt: o.dt }, o.timeline);
+  out[TIMELINE_AT] = t.timelineTime;
+  out[TIMELINE_AT + 1] = t.timelineDeltaTime;
   return out;
 }
 

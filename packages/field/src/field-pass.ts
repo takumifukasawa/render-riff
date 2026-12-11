@@ -25,6 +25,7 @@ import {
   type Pass,
   type RevisionSlot,
   type SimContext,
+  timelineClockOf,
   type PipelineApplyResult,
   type SharedResourceRegistry,
   createRevisionSlot,
@@ -635,6 +636,8 @@ export function simulateFieldPass<O extends FieldApplyOutcome, D extends FieldDi
       decay: p.decay,
       diffusion: p.diffusion,
       midi: self.o.midiSlots?.() ?? null,
+      timeline: timelineClockOf(sim),
+      timelineStep: { index: i, count: steps },
     });
     g.device.queue.writeBuffer(g.updStage, i * FIELD_UPDATE_PARAMS_BYTES, self.updData);
   }

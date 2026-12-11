@@ -35,7 +35,9 @@ import {
   FIELD_GRID_CONTRACT,
   FIELD_GRID_WGSL,
   FIELD_UPDATE_LAYOUT,
+  FIELD_UPDATE_PARAMS_BYTES,
   writeFieldGrid,
+  writeFieldUpdateParams,
 } from './layout';
 import { createFieldParams, nextFieldDebugView } from './params';
 import { DEFAULT_FIELD_UPDATE } from './shaders';
@@ -176,6 +178,24 @@ describe('layout', () => {
     expect([...new Float32Array(b, 0, 4)]).toEqual([-2, 0, -4, 0.125]);
     expect([...new Uint32Array(b, 16, 4)]).toEqual([32, 20, 32, 20480]);
     expect([...new Float32Array(b, 32, 4)]).toEqual([1, 8, 256, 4096]);
+  });
+
+  it('TL09: update Params timelineTime / timelineDeltaTime: own time / dt, or the timeline clock', () => {
+    const g = makeGrid({ size: [4, 2.5, 4], cell: 0.125, center: [0, 1.25, -2] });
+    const b = new ArrayBuffer(FIELD_UPDATE_PARAMS_BYTES);
+    expect(FIELD_UPDATE_PARAMS_BYTES).toBe(128);
+    writeFieldUpdateParams(b, g, { time: 3, dt: 0.5, decay: 1, diffusion: 1 });
+    expect([...new Float32Array(b, 112, 2)]).toEqual([3, 0.5]);
+    writeFieldUpdateParams(b, g, {
+      time: 3,
+      dt: 0.5,
+      decay: 1,
+      diffusion: 1,
+      timeline: { time: 20, dt: 1 },
+      timelineStep: { index: 1, count: 2 },
+    });
+    expect([...new Float32Array(b, 32, 2)]).toEqual([3, 0.5]);
+    expect([...new Float32Array(b, 112, 2)]).toEqual([20, 0.5]);
   });
 
   it('params: debug off by default; H cycles off -> slice -> boxes -> both', () => {

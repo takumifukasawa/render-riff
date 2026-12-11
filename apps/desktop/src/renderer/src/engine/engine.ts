@@ -30,6 +30,7 @@ import {
   stageRevision,
   setRevisionSlotInitial,
   replaceRevisionSlotLive,
+  timelineClockOf,
 } from '@render-riff/gpu-pass';
 import {
   FREE_LAYOUT,
@@ -926,6 +927,7 @@ function frameEngine(self: Engine, f: HostFrame): void {
   writeParamsFreeParticlesGpu(gpu.free, {
     time: f.time,
     deltaTime: f.fixedDt,
+    timeline: timelineClockOf(f),
     width: size.width,
     height: size.height,
     midi: self.midiSource?.(),

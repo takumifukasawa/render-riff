@@ -13,7 +13,7 @@
  * Plain object + closures.
  */
 import type { GraphPass } from '../pass';
-import { SRGB_WGSL } from '@render-riff/gpu-pass';
+import { SRGB_WGSL, timelineClockOf } from '@render-riff/gpu-pass';
 import {
   FRAGMENT_PARAMS,
   FRAME_FLOAT_COUNT,
@@ -257,6 +257,7 @@ export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V
           height: dst.height,
           time: ctx.frame.time,
           dt: ctx.frame.dt,
+          timeline: timelineClockOf(ctx.frame),
           params,
           ...(o.inputs ? { inputs: o.inputs } : {}),
         }) as Float32Array<ArrayBuffer>,

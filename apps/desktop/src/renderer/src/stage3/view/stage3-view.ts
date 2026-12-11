@@ -115,7 +115,7 @@ import {
   type Stage3Inputs,
 } from '@render-riff/render-graph/standard';
 import type { PassContext } from '@render-riff/render-graph';
-import { srgbColorToLinear } from '@render-riff/gpu-pass';
+import { srgbColorToLinear, timelineFieldsOf } from '@render-riff/gpu-pass';
 import type { CaptureTextures, Pass } from '../pipeline/pass';
 import { clampTargetSize, shouldDropFrame } from './frame-guards';
 import { attachInput, type Stage3Action } from './input';
@@ -660,6 +660,7 @@ function drawShadowCastersStage3View(
     time: ctx.frame.time,
     dt: ctx.frame.dt,
     frameIndex: ctx.frame.frameIndex,
+    ...timelineFieldsOf(ctx.frame),
   };
   for (const p of self.shadowCasters) {
     if (self.brokenCasters.has(p)) continue;

@@ -82,11 +82,11 @@ describe('freeDrawCount', () => {
 });
 
 describe('FreeParticlesGpu', () => {
-  it('allocates 32 B x count + the 112 B Params uniform and seeds the buffer', () => {
+  it('allocates 32 B x count + the 128 B Params uniform and seeds the buffer', () => {
     const f = fakeDevice();
     const g = createFreeParticlesGpu(f.device, { count: 1000, format: 'bgra8unorm' });
     // particles, reseed flag + its readback, the GPU copy of the spawn (CS06), params
-    expect(f.created.map((c) => c.size)).toEqual([32_000, 4, 4, 32_000, 112]);
+    expect(f.created.map((c) => c.size)).toEqual([32_000, 4, 4, 32_000, 128]);
     expect(f.raw.queue.writeBuffer).toHaveBeenCalledTimes(1);
     expect(g.count).toBe(1000);
   });

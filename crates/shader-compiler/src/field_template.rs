@@ -48,7 +48,7 @@ pub const FIELD_FIXED_SCALE: u32 = 256;
 pub const FIELD_MAX_FIXED: u32 = 1 << 31;
 
 /// `uniform Params` (std140) size.
-pub const FIELD_PARAMS_SIZE: u32 = 112;
+pub const FIELD_PARAMS_SIZE: u32 = 128;
 pub const FIELD_PARAMS_FIELDS: &[Field] = &[
     Field {
         glsl_name: "originCell",
@@ -91,6 +91,18 @@ pub const FIELD_PARAMS_FIELDS: &[Field] = &[
         glsl_type: "vec4[4]",
         offset: 48,
         size: 64,
+    },
+    Field {
+        glsl_name: "timelineTime",
+        glsl_type: "float",
+        offset: 112,
+        size: 4,
+    },
+    Field {
+        glsl_name: "timelineDeltaTime",
+        glsl_type: "float",
+        offset: 116,
+        size: 4,
     },
 ];
 
@@ -157,6 +169,8 @@ layout(std140, set = {FIELD_BIND_GROUP}, binding = {FIELD_BINDING_PARAMS}) unifo
     float decay;
     float diffusion;
     vec4 midiPacked[{midi4}];
+    float timelineTime;
+    float timelineDeltaTime;
 }};
 
 const float FIELD_FIXED_SCALE = {scale}.0;

@@ -27,6 +27,8 @@ struct Params {
   resolution: vec2<f32>,
   audioPacked: array<vec4<f32>, 2>,
   midiPacked: array<vec4<f32>, 4>,
+  timelineTime: f32,
+  timelineDeltaTime: f32,
 }
 
 @group(0) @binding(0) var<storage, read> particles: array<Particle>;

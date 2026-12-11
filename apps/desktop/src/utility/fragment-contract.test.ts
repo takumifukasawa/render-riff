@@ -88,6 +88,8 @@ describe('fragment template contract mirror (T409)', () => {
     // writeFrameUniform's float offsets x 4
     expect([at['resolution'], at['time'], at['deltaTime']]).toEqual([0, 8, 12]);
     expect([at['audioPacked'], at['midiPacked'], at['paramsPacked']]).toEqual([16, 48, 112]);
+    // TL09: appended at the end (writeFrameUniform floats 44 / 45)
+    expect([at['timelineTime'], at['timelineDeltaTime']]).toEqual([176, 180]);
   });
 
   it('the default grade() slot and the default full pass compile', () => {

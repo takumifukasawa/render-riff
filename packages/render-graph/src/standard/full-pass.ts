@@ -18,6 +18,7 @@
  * good pipeline keeps drawing. Capture RGB / depth are 1x1 zero textures unless `capture()` gives
  * views (not wired to the host yet).
  */
+import { timelineClockOf } from '@render-riff/gpu-pass';
 import type { GraphPass } from '../pass';
 import { scaleSize } from '../resources';
 import {
@@ -268,6 +269,7 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
           height,
           time: ctx.frame.time,
           dt: ctx.frame.dt,
+          timeline: timelineClockOf(ctx.frame),
           params,
           ...(o.inputs ? { inputs: o.inputs } : {}),
         }) as Float32Array<ArrayBuffer>,

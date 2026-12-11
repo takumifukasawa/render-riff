@@ -85,7 +85,12 @@ fn full_pass_compiles_and_keeps_raw_sampling_available() {
 #[test]
 fn frame_layout_matches_naga() {
     let last = FRAGMENT_FRAME_FIELDS.last().unwrap();
-    assert_eq!(last.offset + last.size, FRAGMENT_FRAME_SIZE);
+    // std140 rounds the block up to 16 B.
+    assert_eq!(
+        (last.offset + last.size + 15) / 16 * 16,
+        FRAGMENT_FRAME_SIZE
+    );
+    assert_eq!(last.glsl_name, "timelineDeltaTime");
     let c = compile_fragment(
         FragmentKind::Full,
         "void main() { outColor = vec4(time); }\n",

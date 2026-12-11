@@ -123,13 +123,15 @@ describe('shader-compiler WASM', () => {
     expect(l.workgroupSize).toBe(64);
     expect([l.bindGroup, l.particlesBinding, l.paramsBinding]).toEqual([0, 0, 1]);
     expect(l.particle.size).toBe(32);
-    expect(l.params.size).toBe(112);
+    expect(l.params.size).toBe(128);
     expect(l.params.fields.map((f) => [f.name, f.offset])).toEqual([
       ['time', 0],
       ['deltaTime', 4],
       ['resolution', 8],
       ['audioPacked', 16],
       ['midiPacked', 48],
+      ['timelineTime', 112],
+      ['timelineDeltaTime', 116],
     ]);
   });
 
@@ -163,7 +165,7 @@ describe('shader-compiler WASM', () => {
   it('exposes the fragment template layout', () => {
     const l = sc.fragmentTemplateLayout();
     expect([l.bindGroup, l.frameBinding, l.sceneBinding]).toEqual([0, 0, 5]);
-    expect(l.frame.size).toBe(176);
+    expect(l.frame.size).toBe(192);
     expect(l.vertexWgsl).toContain('@vertex');
     expect(l.slotForbidden).toContain('texture');
   });

@@ -27,6 +27,12 @@ export interface FrameInfo {
    */
   steps?: number;
   fixedDt?: number;
+  /**
+   * TL09: the main director's seconds / dt this frame (the `timelineTime` / `timelineDeltaTime`
+   * shader uniforms). Absent = no main director: each shader kind reads its own time / dt.
+   */
+  timelineTime?: number;
+  timelineDt?: number;
 }
 
 /** Steps a compute hook must run this frame (see `FrameInfo`). */

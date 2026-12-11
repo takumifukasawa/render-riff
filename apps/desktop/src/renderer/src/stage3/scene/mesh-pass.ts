@@ -32,6 +32,7 @@ import {
   beginShadowPass,
   GBUFFER_WGSL,
   gbufferColorTargets,
+  timelineClockOf,
   type ShadowTargets,
 } from '@render-riff/gpu-pass';
 import {
@@ -345,6 +346,7 @@ export function prepareMeshPass(self: MeshPass, ctx: FrameContext): void {
     height: ctx.cam.outputHeight,
     time: ctx.time,
     dt: ctx.dt,
+    timeline: timelineClockOf(ctx),
     params: [],
   });
   device.queue.writeBuffer(self.frameBuf!, 0, self.frameData);
