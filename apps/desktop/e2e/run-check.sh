@@ -5,8 +5,9 @@
 # Without arguments (harness check --full, a plain harness check): every spec.
 # With arguments (harness check --since: the `related` command in .harness/checks.sh passes the
 # changed files, repo-relative): only the specs scripts/e2e-select.mjs picks from them (changed specs
-# + apps/desktop/e2e/areas.json + smoke; unmapped app code or e2e infra -> every spec). CS02,
-# docs/decisions/0025-e2e-related-selection.md.
+# + apps/desktop/e2e/areas.json + smoke; app code no area covers -> its composition point's core set
+# + import neighbourhood; files in `all` (e2e infra, config, lock files) -> every spec). CS02 / TS04,
+# docs/decisions/0025-e2e-related-selection.md, 0027-e2e-scope-areas-and-unmapped-default.md.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 
