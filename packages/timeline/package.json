@@ -1,0 +1,17 @@
+{
+  "name": "@render-riff/timeline",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "renderRiff": {
+    "env": "browser"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@render-riff/scene": "*"
+  }
+}

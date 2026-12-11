@@ -1,0 +1,18 @@
+# @render-riff/timeline
+
+Timeline assets (decision `docs/decisions/0028-f2-timeline.md`): types, parse / validate, the
+canonical file layout and the tick helpers. Pure: no DOM, no fs; runtime dependency
+`@render-riff/scene` only (enforced by `scripts/check-package-deps.mjs` `RUNTIME_ALLOWLIST`).
+
+| Module        | What                                                                                                                                                                                               |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `types.ts`    | The asset as stored in `timelines/<name>.timeline.json` (tracks, clips, curves, keys, custom easings, audio, markers), director component data, defaults, limits (0028 §13), `createTimelineAsset` |
+| `ticks.ts`    | int32 ticks: `isTick`, `ticksPerFrame` (undefined when not integral), tick / second / frame conversions, `frameLockedTicks`, `evaluationTicks`, `snapTicksToFrame`                                 |
+| `validate.ts` | `validateTimeline(value)` -> `{ok: true, timeline}` or `{ok: false, errors: [{path, message}]}` (JSON paths such as `$.tracks[0].clips[1].curves[0].keys[3].tick`)                                 |
+| `file.ts`     | `parseTimelineFile(text, file?)` (16 MB limit + JSON + validate), `serializeTimelineFile` (canonical layout), file names                                                                           |
+
+Parsing fills in nothing: `tickResolution`, `displayRate` and `evaluation` are required in the file
+(the defaults 24000 / 60 / `subFrame` are what `createTimelineAsset` writes), optional fields stay
+absent, so `serializeTimelineFile(parse(x))` is the same JSON as `x`. Canonical text: 2-space
+indent, keys in the order of the types, one line per curve key / easing key / marker, number
+arrays on one line (see the header of `file.ts`).

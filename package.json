@@ -15,6 +15,7 @@
     "packages/render-graph",
     "packages/scene",
     "packages/shader-compiler-wasm",
+    "packages/timeline",
     "packages/vfx"
   ],
   "scripts": {
