@@ -27,7 +27,7 @@
 1. **テスト方法の見直し**（[plans/active/test-strategy.md](plans/active/test-strategy.md)）。TS01〜TS05 は済み（TS05 は 2026-12-11 に TS05a / TS05b の 2 段で完了: `host/engine-service/` に `context.ts`、`play.ts`、`scripts.ts`、`params.ts`。F2 の `timeline.ts` も同じ形 `createTimeline(ctx, deps)` + areas.json の行で足す）。
    - 小さい残りも済み（2026-12-11）: 古いコメントを 0027 に合わせた（fc8fb67）。全 spec の実行で `last-full-report.json` を作った（282 passed / 0 flaky、754 s。`node scripts/e2e-report.mjs --top 10`）。段 4-5（e2e から assertion を外す）は計画の決定ログどおり、F2 と並行で段 1 の計測を見て決める。
    - stage4 は push していない（TS03〜TS05、決定 0027、harness 2.8.0 ほか）。push に `--full` は要らない（harness 2.8.0）。区切りで push する。
-2. **F2 Timeline の設計**（[plans/active/f2-timeline.md](plans/active/f2-timeline.md)、2026-12-11 開始）。草稿 r1 → Fable のレビュー → ユーザーとの grilling → 決定記録 → タスク分解。草稿は `.harness/state/reports/F2-draft-r1.md`（gitignore）。
+2. **F2 Timeline**（[plans/active/f2-timeline.md](plans/active/f2-timeline.md)、決定 [0028](decisions/0028-f2-timeline.md)）。設計は決定済み（U1〜U8、2026-12-11）。実装 TL01〜TL12 の途中で、**負荷のためユーザーの指示で一時停止中**（2026-12-11）。再開: TL01 は worktree `tl01` の WIP f7b1dc8 から（`harness check --since 4b75e41` から）、TL05 / TL09 は worktree `tl05` / `tl09` で最初から（TL09 は範囲を広げる）。その後 TL02 / TL04 / TL07。順序は計画の Tasks 表の下。
 3. A7（grade）が slice C の後、load average 6.5 でも単独で 3 回中 1 回落ちた。output の毎フレームの処理（iPhone の姿勢、MIDI の値の固定、警告）が増えた影響か、9e850e1 と今で数十回ずつ回して比べる（TS02 のタイミングの段と一緒に扱ってよい）。
 4. F1 の試用（ユーザー）: デモ `sketches/scenes/f1-demo.scene.json`、Inspector の MIDI "Keyboard device"、Modules セクション。確かめてほしい決定: keyboard device は packaged でも使える（既定 off）、keymap は localStorage。その後 slice D（spawn）を決める。
 5. 残り: T408（LiMixer とのルック比較、人間）、packaged の app で `rr-script:` の import（tech-debt 2026-12-08）、project.ts resolveOnce の同期 stat、プロジェクターでの配置の確認、Windows のメニューバーの目視。
