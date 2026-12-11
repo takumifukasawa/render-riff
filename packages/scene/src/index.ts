@@ -15,6 +15,7 @@ export * from './midi';
 export * from './vfx-module';
 export * from './runner';
 export * from './override';
+export * from './timeline-layer';
 export * from './keep';
 export * from './validate';
 export * from './ops';

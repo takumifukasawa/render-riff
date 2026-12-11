@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  applyTimelineOutput,
+  bindTimelineLayer,
   coreModule,
   createMidiFeed,
   createModuleRegistry,
@@ -177,6 +179,51 @@ describe('script output (SA03)', () => {
     t.out.setPlaying(true);
     expect(() => t.frame()).not.toThrow();
     expect(t.calls).toEqual([]);
+  });
+});
+
+describe('script output: the timeline layer (TL06)', () => {
+  const mirror = (s: Scene) => ({ scene: s, revision: 1 });
+  it('the view shows the timeline layer over the patch (new revision on a layer change); fields export; Stop clears', () => {
+    const t = setup();
+    const authored = scene([{ id: 'c', type: 'spin', data: { speed: 3 } }]);
+    t.setScene(authored);
+    t.out.setPlaying(true);
+    t.frame({ time: 0.25 });
+    const m = mirror(authored);
+    const v0 = t.out.view(m);
+    expect(v0.scene.entities[0]!.transform.t).toEqual([0.25, 0, 0]);
+    bindTimelineLayer(t.out.timelineLayer(), {
+      fields: [
+        {
+          target: 'entity',
+          entity: 'e',
+          field: 'transform.t',
+          path: ['transform', 't'],
+          tuple: true,
+          size: 3,
+        },
+      ],
+      activations: [],
+    });
+    applyTimelineOutput(t.out.timelineLayer(), {
+      fields: [
+        { numbers: [0, 5, 0], weights: [1, 1, 1], written: [0, 1, 0], values: [null, null, null] },
+      ],
+      activations: [],
+      changedFields: [0],
+      changedFieldCount: 1,
+      changedActivations: [],
+      changedActivationCount: 0,
+    });
+    const v1 = t.out.view(m);
+    expect(v1.revision).not.toBe(v0.revision);
+    // y from the timeline, x from the script patch below
+    expect(v1.scene.entities[0]!.transform.t).toEqual([0.25, 5, 0]);
+    expect(t.out.timelineFields()).toEqual([{ id: 'e', fields: ['transform.t'] }]);
+    t.out.setPlaying(false);
+    expect(t.out.timelineFields()).toEqual([]);
+    expect(t.out.view(m).scene).toBe(authored);
   });
 });
 

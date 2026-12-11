@@ -76,6 +76,17 @@ import {
   type Overrides,
 } from './override';
 import {
+  createTimelineLayer,
+  clearTimelineLayer,
+  effectiveTimeline,
+  timelineActivation,
+  timelineEntity,
+  timelineHeldWarning,
+  timelineHolds,
+  type TimelineLayer,
+} from './timeline-layer';
+import { scriptWarnOnce } from './script-warn';
+import {
   propWriteValue,
   type AnyComponentDefinition,
   hostTimeline,
@@ -202,6 +213,12 @@ export type ScriptRunner = {
   lastCtx: ScriptContext | null;
   /** SA04: the override patch the scripts write (cleared by Stop / Restart). */
   readonly overrides: Overrides;
+  /**
+   * TL06 (0028 §5): the timeline layer, on top of the patch (its own write port: the timeline
+   * evaluation applies its output here; Stop clears it). Activation `enabled` is read by the
+   * instances' onEnable / onDisable.
+   */
+  readonly timelineLayer: TimelineLayer;
   /** Who `ctx.write` writes as right now (an instance / system key; null = outside a hook). */
   owner: string | null;
   /** The frame's authored entities by id, in scene order (`ctx.write` checks values on these). */
@@ -242,6 +259,7 @@ export function createScriptRunner(o: ScriptRunnerOptions = {}): ScriptRunner {
     random: () => nextRandom(r),
     lastCtx: null,
     overrides: createOverrides(),
+    timelineLayer: createTimelineLayer(),
     owner: null,
     byId: new Map(),
     views: new Map(),
@@ -325,11 +343,34 @@ function teardownScriptRunner(r: ScriptRunner): void {
   r.views.clear();
   r.shapes.clear();
   clearOverrides(r.overrides);
+  clearTimelineLayer(r.timelineLayer);
 }
 
-/** SA04: the scene as it renders (the override patch over `authored`). */
+/** SA04: the scene as it renders (the override patch over `authored`, TL06 the timeline layer on top). */
 export function effectiveScriptRunner(r: ScriptRunner, authored: Scene): Scene {
-  return effective(authored, r.overrides.patch);
+  return effectiveTimeline(effective(authored, r.overrides.patch), r.timelineLayer);
+}
+
+/** TL06: one entity as it renders (patch, then the timeline layer). */
+function entityNow(r: ScriptRunner, e: Entity): Entity {
+  return timelineEntity(effectiveEntity(e, r.overrides.patch), r.timelineLayer);
+}
+
+/**
+ * TL06 (0028 §5): a script write to a field the timeline holds stays in the patch (hidden while
+ * held) and warns once per writer type (a component type, a module's systems).
+ */
+function warnTimelineHeld(r: ScriptRunner, id: string, path: OverridePath): void {
+  const layer = r.timelineLayer;
+  if (layer.held.size === 0 && layer.activations.size === 0) return;
+  const fields =
+    path.length === 1 ? ['transform.t', 'transform.r', 'transform.s'] : [path.join('.')];
+  const field = fields.find((f) => timelineHolds(layer, id, f));
+  if (field === undefined || r.owner === null) return;
+  const parts = r.owner.split('\u0000');
+  const who = parts[0] === 'system' ? `the ${parts[1]} system` : `${parts[2]} (a script component)`;
+  const type = parts[0] === 'system' ? `system:${parts[1]}` : parts[2]!;
+  scriptWarnOnce(`timeline-held:${type}`, timelineHeldWarning(who, id, field));
 }
 
 const idOf = (ref: EntityRef): unknown =>
@@ -346,6 +387,7 @@ function writeScriptRunner(
   const id = idOf(target);
   const e = typeof id === 'string' ? r.byId.get(id) : undefined;
   if (!e) throw new Error(`ctx.write: no entity ${String(id)} in the scene`);
+  warnTimelineHeld(r, e.id, path);
   if (path[0] === 'components') {
     const item = e.components.find((c) => c.id === path[1]);
     const def = item ? r.defs.get(item.type) : undefined;
@@ -373,6 +415,13 @@ function componentDataNow(
   item: ComponentItem,
 ): (key: string) => { found: boolean; value?: unknown } {
   return (key) => {
+    // TL06: a value the timeline layer holds shows over the patch
+    const e = r.timelineLayer.byEntity.has(id) ? r.byId.get(id) : undefined;
+    if (e && timelineHolds(r.timelineLayer, id, `components.${item.id}.data.${key}`)) {
+      const c = entityNow(r, e).components.find((x) => x.id === item.id);
+      if (c && Object.prototype.hasOwnProperty.call(c.data, key))
+        return { found: true, value: c.data[key] };
+    }
     const p = Object.prototype.hasOwnProperty.call(r.overrides.patch, id)
       ? r.overrides.patch[id]!.components
       : undefined;
@@ -412,7 +461,7 @@ function entityViewOf(r: ScriptRunner, e: Entity): EntityView {
 
 function createEntityView(r: ScriptRunner, st: ViewState): EntityView {
   const id = st.last.id;
-  const cur = (): Entity => effectiveEntity(st.last, r.overrides.patch);
+  const cur = (): Entity => entityNow(r, st.last);
   const write = (path: OverridePath, v: unknown): void => writeScriptRunner(r, id, path, v);
   const transform = {} as Transform;
   for (const k of ['t', 'r', 's'] as const) {
@@ -448,7 +497,7 @@ function worldMatrixOf(r: ScriptRunner, ref: EntityRef): Float64Array | null {
   const walk = (id: string, depth: number): Float64Array | null => {
     const e = r.byId.get(id);
     if (!e) return null;
-    const local = mat4dOf(localMatrix(effectiveEntity(e, r.overrides.patch).transform));
+    const local = mat4dOf(localMatrix(entityNow(r, e).transform));
     if (e.parent === null || depth > r.byId.size) return local;
     const parent = walk(e.parent, depth + 1);
     return parent ? multiplyPose(parent, local) : local;
@@ -498,6 +547,12 @@ function componentViews(
 function componentDataView(r: ScriptRunner, id: string, item: ComponentItem): JsonObject {
   return dataView(
     () => {
+      // TL06: with the timeline layer on top when it drives this entity
+      const e = r.byId.get(id);
+      if (e && (r.timelineLayer.byEntity.has(id) || r.timelineLayer.activations.has(id))) {
+        const c = entityNow(r, e).components.find((x) => x.id === item.id);
+        if (c) return c.data;
+      }
       const p = Object.prototype.hasOwnProperty.call(r.overrides.patch, id)
         ? r.overrides.patch[id]!.components
         : undefined;
@@ -765,14 +820,17 @@ function syncInstances(
     order.push(inst);
   }
   r.instances = next;
+  // TL06 (0028 §7): an activation of the timeline layer gives every component its `enabled`
+  const enabledNow = (inst: Instance): boolean =>
+    timelineActivation(r.timelineLayer, inst.self.entity.id) ?? componentEnabled(inst.item.data);
   for (const inst of order) {
-    if (inst.state === 'enabled' && !componentEnabled(inst.item.data)) {
+    if (inst.state === 'enabled' && !enabledNow(inst)) {
       inst.state = 'disabled';
       callHook(r, inst, 'onDisable', ctx);
     }
   }
   for (const inst of order) {
-    if (inst.state !== 'disabled' || !componentEnabled(inst.item.data)) continue;
+    if (inst.state !== 'disabled' || !enabledNow(inst)) continue;
     inst.state = 'enabled';
     inst.awake = true;
     callHook(r, inst, 'onEnable', ctx);

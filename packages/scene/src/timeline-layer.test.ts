@@ -1,0 +1,352 @@
+/**
+ * TL06 (decision 0028 §5 / §7, plan A1-2): the timeline layer on top of the script patch:
+ * composition order, untouched tuple channels from below, ease weights, script writes to held
+ * fields (kept in the patch, one warning per type), activation, clearing, driven-field export.
+ */
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  applyTimelineOutput,
+  bindTimelineLayer,
+  clearTimelineLayer,
+  createModuleRegistry,
+  createOverrides,
+  createScriptRunner,
+  createTimelineLayer,
+  defineComponent,
+  defineModule,
+  effective,
+  effectiveScriptRunner,
+  effectiveTimeline,
+  execScriptRunner,
+  registerModule,
+  resetScriptWarn,
+  setPlayingScriptRunner,
+  setScriptWarnSink,
+  setTimelineEvaluatorScriptRunner,
+  timelineDrivenFields,
+  timelineHolds,
+  writeOverride,
+  type ComponentSelf,
+  type Entity,
+  type RunnerFrame,
+  type Scene,
+  type TimelineLayer,
+  type TimelineLayerOutput,
+  type TimelineLayerSource,
+} from './index';
+import { registerTestComponentTypes, rot, testEntity } from './test-builders';
+
+registerTestComponentTypes('nested');
+
+const ent = (id: string, components: Entity['components'] = []): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t: [1, 2, 3], r: rot(), s: [1, 1, 1] },
+    role: 'empty',
+    data: {},
+    components,
+  });
+const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
+const frame = (): RunnerFrame => ({ time: 0, dt: 1 / 60, steps: 0, fixedDt: 1 / 120 });
+const byId = (s: Scene, id: string): Entity => s.entities.find((e) => e.id === id)!;
+
+/** A hand-made bound timeline + output (the shape `@render-riff/timeline` produces). */
+function fakeTimeline(
+  fields: { entity: string; field: string; size?: number; tuple?: boolean; target?: 'param' }[],
+  activations: string[] = [],
+) {
+  const source: TimelineLayerSource = {
+    fields: fields.map((f) => ({
+      target: f.target ?? 'entity',
+      entity: f.entity,
+      field: f.field,
+      path: f.field.split('.'),
+      tuple: f.tuple ?? true,
+      size: f.size ?? 3,
+    })),
+    activations: activations.map((entity) => ({ entity })),
+  };
+  const out = {
+    fields: source.fields.map((f) => ({
+      numbers: new Float64Array(f.size),
+      weights: new Float64Array(f.size).fill(1),
+      written: new Uint8Array(f.size),
+      values: new Array<string | boolean | null>(f.size).fill(null),
+    })),
+    activations: activations.map(() => ({ enabled: false })),
+    changedFields: new Int32Array(fields.length),
+    changedFieldCount: 0,
+    changedActivations: new Int32Array(activations.length),
+    changedActivationCount: 0,
+  };
+  /** Sets channels of field `i` (undefined = not written) and marks it changed. */
+  const set = (i: number, chans: (number | string | boolean | undefined)[], w = 1) => {
+    const f = out.fields[i]!;
+    f.written.fill(0);
+    chans.forEach((v, c) => {
+      if (v === undefined) return;
+      f.written[c] = 1;
+      f.weights[c] = w;
+      if (typeof v === 'number') {
+        f.numbers[c] = v;
+        f.values[c] = null;
+      } else f.values[c] = v;
+    });
+    out.changedFields[out.changedFieldCount++] = i;
+  };
+  const activate = (i: number, enabled: boolean) => {
+    out.activations[i]!.enabled = enabled;
+    out.changedActivations[out.changedActivationCount++] = i;
+  };
+  /** Apply to `layer` and reset the changed lists (as the next evaluation would). */
+  const apply = (layer: TimelineLayer): boolean => {
+    const r = applyTimelineOutput(layer, out as TimelineLayerOutput);
+    out.changedFieldCount = 0;
+    out.changedActivationCount = 0;
+    return r;
+  };
+  return { source, out, set, activate, apply };
+}
+
+afterEach(() => {
+  setScriptWarnSink(null);
+  resetScriptWarn();
+});
+
+describe('timeline layer: composition (A1-2)', () => {
+  it('order authored -> script patch -> timeline; untouched tuple channels come from below', () => {
+    const s = scene(ent('a'));
+    const o = createOverrides();
+    writeOverride(o, 'script', byId(s, 'a'), ['transform', 't'], [10, 20, 30]);
+    const layer = createTimelineLayer();
+    const tl = fakeTimeline([{ entity: 'a', field: 'transform.t' }]);
+    bindTimelineLayer(layer, tl.source);
+    tl.set(0, [100, undefined, undefined]); // only x
+    tl.apply(layer);
+    const out = effectiveTimeline(effective(s, o.patch), layer);
+    expect(byId(out, 'a').transform.t).toEqual([100, 20, 30]);
+    // without the patch the untouched channels are the authored ones
+    expect(byId(effectiveTimeline(s, layer), 'a').transform.t).toEqual([100, 2, 3]);
+    // the authored scene is not touched
+    expect(byId(s, 'a').transform.t).toEqual([1, 2, 3]);
+  });
+
+  it('a number channel composes base + (v - base) * w over the value below', () => {
+    const s = scene(ent('a'));
+    const layer = createTimelineLayer();
+    const tl = fakeTimeline([{ entity: 'a', field: 'transform.t' }]);
+    bindTimelineLayer(layer, tl.source);
+    tl.set(0, [11, undefined, 6], 0.5);
+    tl.apply(layer);
+    expect(byId(effectiveTimeline(s, layer), 'a').transform.t).toEqual([6, 2, 4.5]);
+  });
+
+  it('component data: nested scalar, tuple channel, non-number value', () => {
+    const c = {
+      id: 'n1',
+      type: 'nested',
+      data: { cfg: { size: 1, color: [0.1, 0.2, 0.3] }, mode: 'a' },
+    };
+    const s = scene(ent('a', [c]));
+    const layer = createTimelineLayer();
+    const tl = fakeTimeline([
+      { entity: 'a', field: 'components.n1.data.cfg.size', size: 1, tuple: false },
+      { entity: 'a', field: 'components.n1.data.cfg.color', size: 3 },
+      { entity: 'a', field: 'components.n1.data.mode', size: 1, tuple: false },
+    ]);
+    bindTimelineLayer(layer, tl.source);
+    tl.set(0, [5]);
+    tl.set(1, [undefined, 0.9, undefined]);
+    tl.set(2, ['b']);
+    tl.apply(layer);
+    const data = byId(effectiveTimeline(s, layer), 'a').components.find((x) => x.id === 'n1')!.data;
+    expect(data).toEqual({ cfg: { size: 5, color: [0.1, 0.9, 0.3] }, mode: 'b' });
+    expect(c.data.cfg.size).toBe(1);
+  });
+
+  it('param slots are not entity fields (A2 param port): skipped', () => {
+    const layer = createTimelineLayer();
+    const tl = fakeTimeline([
+      { entity: '', field: 'speed', size: 1, tuple: false, target: 'param' },
+    ]);
+    bindTimelineLayer(layer, tl.source);
+    tl.set(0, [3]);
+    tl.apply(layer);
+    expect(layer.held.size).toBe(0);
+  });
+
+  it('a frame with nothing changed leaves the layer (and its revision) alone', () => {
+    const layer = createTimelineLayer();
+    const tl = fakeTimeline([{ entity: 'a', field: 'transform.t' }]);
+    bindTimelineLayer(layer, tl.source);
+    tl.set(0, [1, 1, 1]);
+    expect(tl.apply(layer)).toBe(true);
+    const rev = layer.revision;
+    expect(tl.apply(layer)).toBe(false);
+    expect(layer.revision).toBe(rev);
+  });
+
+  it('held set, clear (Stop / wrap stop) and the driven-field export', () => {
+    const s = scene(ent('a', [{ id: 'n1', type: 'nested', data: {} }]), ent('b'));
+    const layer = createTimelineLayer();
+    const tl = fakeTimeline(
+      [
+        { entity: 'b', field: 'transform.s' },
+        { entity: 'b', field: 'transform.t' },
+      ],
+      ['a'],
+    );
+    bindTimelineLayer(layer, tl.source);
+    tl.set(0, [2, undefined, undefined]);
+    tl.activate(0, true);
+    tl.apply(layer);
+    expect(timelineHolds(layer, 'b', 'transform.s')).toBe(true);
+    expect(timelineHolds(layer, 'b', 'transform.t')).toBe(false);
+    expect(timelineHolds(layer, 'a', 'components.n1.data.enabled')).toBe(true);
+    expect(timelineDrivenFields(layer, s)).toEqual([
+      {
+        id: 'a',
+        fields: byId(s, 'a')
+          .components.map((c) => `components.${c.id}.data.enabled`)
+          .sort(),
+      },
+      { id: 'b', fields: ['transform.s'] },
+    ]);
+    clearTimelineLayer(layer);
+    expect(timelineDrivenFields(layer, s)).toEqual([]);
+    expect(effectiveTimeline(s, layer)).toBe(s);
+  });
+});
+
+// ---- with the script runner -------------------------------------------------------------------
+
+function runnerSetup() {
+  const log: string[] = [];
+  const Mover = defineComponent({
+    id: 'mover',
+    update: (self: ComponentSelf) => {
+      self.entity.transform.t = [7, 8, 9];
+    },
+  });
+  const Other = defineComponent({
+    id: 'other',
+    update: (self: ComponentSelf) => {
+      self.entity.transform.t = [7, 8, 9];
+    },
+  });
+  const Probe = defineComponent({
+    id: 'probe',
+    onEnable: (self: ComponentSelf) => void log.push(`onEnable:${self.entity.id}`),
+    onDisable: (self: ComponentSelf) => void log.push(`onDisable:${self.entity.id}`),
+  });
+  const reg = createModuleRegistry();
+  registerModule(reg, defineModule({ name: 'project', components: [Mover, Other, Probe] }));
+  const runner = createScriptRunner({ registry: reg });
+  const warnings: string[] = [];
+  setScriptWarnSink((m) => warnings.push(m));
+  return { runner, log, warnings };
+}
+
+describe('timeline layer in the script runner (A1-2)', () => {
+  it('a script write to a held field stays in the patch and shows again outside the clip; one warning per type', () => {
+    const { runner, warnings } = runnerSetup();
+    const s = scene(
+      ent('a', [{ id: 'm1', type: 'mover', data: {} }]),
+      ent('b', [{ id: 'm2', type: 'mover', data: {} }]),
+      ent('c', [{ id: 'o1', type: 'other', data: {} }]),
+    );
+    const tl = fakeTimeline([
+      { entity: 'a', field: 'transform.t' },
+      { entity: 'b', field: 'transform.t' },
+      { entity: 'c', field: 'transform.t' },
+    ]);
+    bindTimelineLayer(runner.timelineLayer, tl.source);
+    // inside the clip: x and y written on every entity
+    let inClip = true;
+    setTimelineEvaluatorScriptRunner(runner, () => {
+      for (let i = 0; i < 3; i++) tl.set(i, inClip ? [100, 200, undefined] : []);
+      tl.apply(runner.timelineLayer);
+      return null;
+    });
+    setPlayingScriptRunner(runner, true);
+    execScriptRunner(runner, s, frame());
+    execScriptRunner(runner, s, frame());
+    // the script's write is kept in the patch...
+    expect(runner.overrides.patch['a']?.transform?.t).toEqual([7, 8, 9]);
+    // ...hidden by the timeline on the channels it writes, visible on the others
+    expect(byId(effectiveScriptRunner(runner, s), 'a').transform.t).toEqual([100, 200, 9]);
+    // one warning per component type (mover twice, other once), not per frame / entity
+    expect(warnings.filter((w) => w.includes('timeline'))).toHaveLength(2);
+    expect(warnings[0]).toMatch(
+      /mover.*transform\.t.*timeline overrides it; put the script on a child entity/,
+    );
+    // outside the clip the script's value shows again
+    inClip = false;
+    execScriptRunner(runner, s, frame());
+    expect(byId(effectiveScriptRunner(runner, s), 'a').transform.t).toEqual([7, 8, 9]);
+    expect(runner.timelineLayer.held.size).toBe(0);
+  });
+
+  it('ctx.scene and entity views read the timeline value', () => {
+    const { runner } = runnerSetup();
+    const s = scene(ent('a'));
+    const tl = fakeTimeline([{ entity: 'a', field: 'transform.t' }]);
+    bindTimelineLayer(runner.timelineLayer, tl.source);
+    const seen: unknown[] = [];
+    setTimelineEvaluatorScriptRunner(runner, (ctx) => {
+      tl.set(0, [5, 5, 5]);
+      tl.apply(runner.timelineLayer);
+      seen.push(ctx.findEntity('a')!.transform.t);
+      return null;
+    });
+    setPlayingScriptRunner(runner, true);
+    execScriptRunner(runner, s, frame());
+    execScriptRunner(runner, s, frame());
+    expect(seen[1]).toEqual([5, 5, 5]);
+  });
+
+  it('Stop clears the layer', () => {
+    const { runner } = runnerSetup();
+    const s = scene(ent('a'));
+    const tl = fakeTimeline([{ entity: 'a', field: 'transform.t' }]);
+    bindTimelineLayer(runner.timelineLayer, tl.source);
+    setPlayingScriptRunner(runner, true);
+    tl.set(0, [5, 5, 5]);
+    tl.apply(runner.timelineLayer);
+    expect(byId(effectiveScriptRunner(runner, s), 'a').transform.t).toEqual([5, 5, 5]);
+    setPlayingScriptRunner(runner, false);
+    expect(effectiveScriptRunner(runner, s)).toBe(s);
+  });
+
+  it('activation goes through the same port: every component enabled, script instances get onDisable / onEnable', () => {
+    const { runner, log } = runnerSetup();
+    const s = scene(
+      ent('a', [
+        { id: 'p1', type: 'probe', data: { enabled: false } },
+        { id: 'n1', type: 'nested', data: {} },
+      ]),
+    );
+    const tl = fakeTimeline([], ['a']);
+    bindTimelineLayer(runner.timelineLayer, tl.source);
+    setPlayingScriptRunner(runner, true);
+    execScriptRunner(runner, s, frame());
+    expect(log).toEqual([]); // authored enabled: false
+    tl.activate(0, true); // inside a clip: true over the authored false
+    tl.apply(runner.timelineLayer);
+    const comps = byId(effectiveScriptRunner(runner, s), 'a').components;
+    expect(comps.every((c) => c.data['enabled'] === true)).toBe(true);
+    execScriptRunner(runner, s, frame());
+    expect(log).toEqual(['onEnable:a']);
+    tl.activate(0, false); // outside
+    tl.apply(runner.timelineLayer);
+    execScriptRunner(runner, s, frame());
+    expect(log).toEqual(['onEnable:a', 'onDisable:a']);
+    expect(
+      byId(effectiveScriptRunner(runner, s), 'a').components.every(
+        (c) => c.data['enabled'] === false,
+      ),
+    ).toBe(true);
+  });
+});
