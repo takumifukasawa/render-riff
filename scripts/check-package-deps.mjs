@@ -30,6 +30,8 @@ const NODE_BUILTINS = new Set(builtinModules);
 const RUNTIME_ALLOWLIST = {
   // decision 0011 #22: no Electron / capture / React / vfx; only the host <-> pass contract
   '@render-riff/render-graph': ['@render-riff/gpu-pass'],
+  // decision 0028 §15: pure timeline data / evaluation over the scene types
+  '@render-riff/timeline': ['@render-riff/scene'],
 };
 
 // import ... from 'x' | export ... from 'x' | import 'x' | import('x') | require('x')

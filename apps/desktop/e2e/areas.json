@@ -677,6 +677,11 @@
         "apps/desktop/src/renderer/src/ui/timings-model.ts"
       ],
       "specs": ["failure.spec.ts", "header.spec.ts", "api-commands.spec.ts", "window-split.spec.ts"]
+    },
+    {
+      "name": "timeline",
+      "paths": ["packages/timeline/**"],
+      "specs": []
     }
   ]
 }
