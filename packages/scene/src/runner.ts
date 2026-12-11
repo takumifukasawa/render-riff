@@ -9,12 +9,15 @@
  *   `start`); `onDisable` + `onDestroy` when the item / entity goes, on Stop and on Restart.
  *   An instance that never ran enabled is dropped without hooks.
  * - Frame order: lifecycle (destroy / disable, then enable / start) -> update-before systems ->
- *   (timeline evaluation, onTimeline: F2, no-ops) -> (fixedUpdate-before systems -> fixedUpdate
+ *   timeline evaluation (TL05: the injected `evaluateTimeline`) -> onSeek (when it seeked) ->
+ *   onTimeline (only while it returns a clock) -> (fixedUpdate-before systems -> fixedUpdate
  *   -> fixedUpdate-after systems) x `steps` -> update -> update-after systems -> lateUpdate-before
  *   systems -> lateUpdate -> lateUpdate-after systems. Instances run in scene order, then
  *   component list order.
  * - Clocks: `ctx.time` / `ctx.dt` = the host frame, `ctx.fixedDt` = the fixed step,
- *   `ctx.timeline.time` = `ctx.time` until F2. `ctx.random` is seeded (mulberry32) and goes back
+ *   `ctx.timeline` = the clock `evaluateTimeline` returned this frame (before the evaluation: the
+ *   previous frame's); without an evaluator or when it returns null, the host clock
+ *   (`hostTimeline`). `ctx.random` is seeded (mulberry32) and goes back
  *   to the seed on Play and on Restart.
  * - Props are read live from the item's data of this frame with the override patch (an inspector
  *   edit takes effect while running; SA05c: a value another script wrote shows at once, also to a
@@ -75,13 +78,16 @@ import {
 import {
   propWriteValue,
   type AnyComponentDefinition,
+  hostTimeline,
   type ComponentHookName,
   type ComponentSelf,
+  type ComponentStageName,
   type EntityRef,
   type EntityView,
   type PropSchema,
   type PropsSchema,
   type ScriptContext,
+  type ScriptTimeline,
   type UntypedComponentView,
 } from './script';
 import {
@@ -112,7 +118,7 @@ export type ScriptErrorReport =
       entity: string;
       entityName: string;
       component: string;
-      stage: ComponentHookName;
+      stage: ComponentStageName;
       message: string;
       error: unknown;
     }
@@ -133,7 +139,18 @@ export type ScriptRunnerOptions = {
   onError?: (e: ScriptErrorReport) => void;
   /** A number prop's param ref -> its value (undefined = unknown: the prop default is used). */
   resolveParam?: (id: string) => number | undefined;
+  /** TL05: see `ScriptRunner.evaluateTimeline`. */
+  evaluateTimeline?: TimelineEvaluator;
 };
+
+/**
+ * TL05 (decision 0028 §6): the timeline evaluation of one frame, run after the update-before
+ * systems. It writes the timeline values (its own layer, TL08) and returns the main director's
+ * clock, or null when there is no director (then `ctx.timeline` is the host clock and no
+ * `onTimeline` runs). `seeked`: the director jumped this frame (`onSeek` runs before `onTimeline`).
+ */
+export type TimelineEvaluator = (ctx: ScriptContext, f: RunnerFrame) => TimelineEvaluation | null;
+export type TimelineEvaluation = { clock: ScriptTimeline; seeked?: boolean };
 
 type InstanceState = 'enabled' | 'disabled' | 'failed';
 
@@ -165,6 +182,10 @@ export type ScriptRunner = {
   readonly seed: number;
   readonly onError: (e: ScriptErrorReport) => void;
   readonly resolveParam: (id: string) => number | undefined;
+  /** TL05: the timeline evaluation (null = none: the host clock, no onTimeline). */
+  evaluateTimeline: TimelineEvaluator | null;
+  /** TL05: what `ctx.timeline` reads right now. */
+  timeline: ScriptTimeline;
   playing: boolean;
   /**
    * SB05b: the project's (non built-in) modules are held (Panic Safe): their instances are torn
@@ -211,6 +232,8 @@ export function createScriptRunner(o: ScriptRunnerOptions = {}): ScriptRunner {
     seed,
     onError: o.onError ?? (() => {}),
     resolveParam: o.resolveParam ?? (() => undefined),
+    evaluateTimeline: o.evaluateTimeline ?? null,
+    timeline: hostTimeline(0, 0),
     playing: false,
     holdProject: false,
     instances: new Map(),
@@ -260,7 +283,37 @@ export function restartScriptRunner(r: ScriptRunner): void {
   resetScriptRunner(r);
 }
 
+/** TL05: sets (or clears with null) the timeline evaluation; see `TimelineEvaluator`. */
+export function setTimelineEvaluatorScriptRunner(
+  r: ScriptRunner,
+  evaluate: TimelineEvaluator | null,
+): void {
+  r.evaluateTimeline = evaluate;
+}
+
+/**
+ * TL05 (decision 0028 §6): the main director jumped to `clock` outside a frame (a `timeline.seek`
+ * handled between frames): `ctx.timeline` becomes `clock` and every enabled instance's `onSeek`
+ * runs (scene order). Nothing in Edit or before the first Play frame.
+ */
+export function seekScriptRunner(r: ScriptRunner, clock: ScriptTimeline): void {
+  if (!r.playing || !r.lastCtx) return;
+  r.timeline = clock;
+  runTimelineHook(r, 'onSeek', r.lastCtx);
+}
+
+function runTimelineHook(r: ScriptRunner, hook: 'onTimeline' | 'onSeek', ctx: ScriptContext): void {
+  for (const inst of r.instances.values()) {
+    if (inst.state !== 'enabled') continue;
+    const fn = inst.def[hook];
+    if (!fn) continue;
+    const t = r.timeline.time;
+    guardHook(r, inst, hook, () => fn(inst.self as unknown as ComponentSelf<PropsSchema>, t, ctx));
+  }
+}
+
 function resetScriptRunner(r: ScriptRunner): void {
+  r.timeline = hostTimeline(0, 0);
   r.rng = r.seed;
   r.failedSystems.clear();
 }
@@ -548,7 +601,9 @@ function makeCtx(r: ScriptRunner, scene: Scene, f: RunnerFrame): ScriptContext {
     time: f.time,
     dt: f.dt,
     fixedDt: f.fixedDt,
-    timeline: { time: f.time },
+    get timeline() {
+      return r.timeline;
+    },
     random: r.random,
   };
 }
@@ -612,7 +667,15 @@ export function execScriptRunner(r: ScriptRunner, scene: Scene, f: RunnerFrame):
   };
 
   runSystems('update', 'before');
-  // F2: timeline evaluation and onTimeline go here (no-ops in F1)
+  // TL05: timeline evaluation, then onSeek / onTimeline (0028 §6)
+  const evaluated = r.evaluateTimeline ? r.evaluateTimeline(ctx, f) : null;
+  if (evaluated) {
+    r.timeline = evaluated.clock;
+    if (evaluated.seeked) runTimelineHook(r, 'onSeek', ctx);
+    runTimelineHook(r, 'onTimeline', ctx);
+  } else {
+    r.timeline = hostTimeline(f.time, f.dt);
+  }
   for (let i = 0; i < f.steps; i++) {
     runSystems('fixedUpdate', 'before');
     runHook('fixedUpdate');
@@ -737,9 +800,19 @@ function callHook(
 ): void {
   const fn = inst.def[hook];
   if (!fn) return;
+  guardHook(r, inst, hook, () => fn(inst.self as unknown as ComponentSelf<PropsSchema>, ctx));
+}
+
+/** Runs one hook of `inst` as its owner; an exception fails the instance and is reported. */
+function guardHook(
+  r: ScriptRunner,
+  inst: Instance,
+  hook: ComponentStageName,
+  call: () => void,
+): void {
   r.owner = inst.key;
   try {
-    fn(inst.self as unknown as ComponentSelf<PropsSchema>, ctx);
+    call();
   } catch (error) {
     inst.state = 'failed';
     r.onError({

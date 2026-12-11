@@ -20,6 +20,7 @@ import {
   type Props,
   type PropsData,
   type ScriptContext,
+  type ScriptTimeline,
   type Vec3,
 } from './index';
 import { rot } from './test-builders';
@@ -280,19 +281,51 @@ describe('SB00: self.props writable, self.state typed', () => {
   });
 });
 
-describe('RV01: reserved hooks warn once per type', () => {
-  it('onTimeline / onSeek / events log one warning per type', () => {
+describe('RV01 / TL05: reserved hooks warn once per type', () => {
+  it('events logs one warning per type; onTimeline / onSeek / previewInEdit do not warn', () => {
     const warn = vi
       .spyOn((globalThis as unknown as { console: { warn(m: string): void } }).console, 'warn')
       .mockImplementation(() => {});
     try {
       defineComponent({ id: 'rv01-warn', onTimeline: () => {}, events: { a: () => {} } });
-      defineComponent({ id: 'rv01-warn', onSeek: () => {} });
-      defineComponent({ id: 'rv01-plain', update: () => {} });
+      defineComponent({ id: 'rv01-warn', events: { b: () => {} } });
+      defineComponent({
+        id: 'rv01-tl',
+        onTimeline: () => {},
+        onSeek: () => {},
+        previewInEdit: true,
+      });
       expect(warn).toHaveBeenCalledTimes(1);
-      expect(String(warn.mock.calls[0]![0])).toMatch(/rv01-warn.*onTimeline \/ events.*F2/);
+      expect(String(warn.mock.calls[0]![0])).toMatch(/rv01-warn.*events.*slice C/);
     } finally {
       warn.mockRestore();
     }
+  });
+});
+
+describe('TL05: timeline hooks in defineComponent', () => {
+  it('onTimeline / onSeek take (self, t, ctx); previewInEdit is kept', () => {
+    const D = defineComponent({
+      id: 'tl05-hooks',
+      props: { k: prop.number({ default: 1 }) },
+      previewInEdit: true,
+      onTimeline: (self, t, ctx) => {
+        expectTypeOf(t).toEqualTypeOf<number>();
+        expectTypeOf(self.props.k).toEqualTypeOf<number>();
+        expectTypeOf(ctx.timeline).toEqualTypeOf<ScriptTimeline>();
+      },
+      onSeek: (_self, t, ctx) => {
+        expectTypeOf(t).toEqualTypeOf<number>();
+        expectTypeOf(ctx.timeline.playing).toEqualTypeOf<boolean>();
+      },
+    });
+    expect(D.previewInEdit).toBe(true);
+    expect(typeof D.onTimeline).toBe('function');
+  });
+
+  it('previewInEdit must be a boolean', () => {
+    expect(() =>
+      defineComponent({ id: 'tl05-bad', previewInEdit: 'yes' as unknown as boolean }),
+    ).toThrow(/previewInEdit must be a boolean/);
   });
 });

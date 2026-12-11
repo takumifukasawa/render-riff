@@ -105,6 +105,7 @@ describe('camera types (C401)', () => {
     ).toEqual([
       ['orbit', true],
       ['follow', true],
+      ['timelineDirector', true],
       ['output', false],
     ]);
     const g = presetGroups(r).find((x) => x.group === 'Camera')!;

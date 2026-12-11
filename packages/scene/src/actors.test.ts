@@ -76,12 +76,13 @@ describe('registry (A401, V604: one registry kind)', () => {
     // the Empty is no type; the iPhone extension is not core
     expect(r.components.has('empty')).toBe(false);
     expect(r.components.has(IPHONE_SOURCE_ACTOR)).toBe(false);
-    // C401: Orbit / Follow are addable; the legacy v1 output stays registered, not offered
+    // C401: Orbit / Follow (TL05: Timeline Director) are addable; the legacy v1 output stays registered, not offered
     expect(
       [...r.components.values()].filter((c) => !c.primary).map((c) => [c.id, c.addable]),
     ).toEqual([
       ['orbit', true],
       ['follow', true],
+      ['timelineDirector', true],
       ['output', false],
     ]);
   });

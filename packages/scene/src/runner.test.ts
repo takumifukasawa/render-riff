@@ -17,7 +17,9 @@ import {
   prop,
   registerModule,
   restartScriptRunner,
+  seekScriptRunner,
   setModuleEnabled,
+  setTimelineEvaluatorScriptRunner,
   setPlayingScriptRunner,
   statusScriptRunner,
   effectiveScriptRunner,
@@ -29,7 +31,9 @@ import {
   type Scene,
   type ScriptContext,
   type ScriptErrorReport,
+  type ScriptTimeline,
   type SystemDef,
+  type TimelineEvaluator,
 } from './index';
 import {
   registerTestComponentTypes,
@@ -1238,5 +1242,168 @@ describe('SB05b: holding the project modules (Panic Safe)', () => {
     holdProjectScriptRunner(runner, false);
     execScriptRunner(runner, s, frame());
     expect(log).toContain('mine');
+  });
+});
+
+describe('TL05: timeline hook (0028 §6)', () => {
+  const clock = (time: number, o: Partial<ScriptTimeline> = {}): ScriptTimeline => ({
+    time,
+    frame: time * 60,
+    tick: time * 24000,
+    dt: 1 / 60,
+    playing: true,
+    ...o,
+  });
+
+  function tlSetup(evaluate?: TimelineEvaluator) {
+    const merged: string[] = [];
+    const seen: { hook: string; t: number; ctxTime: number }[] = [];
+    const T = defineComponent({
+      id: 'tl-probe',
+      update: () => void merged.push('update'),
+      fixedUpdate: () => void merged.push('fixedUpdate'),
+      onTimeline: (_s, t, ctx) => {
+        merged.push('onTimeline');
+        seen.push({ hook: 'onTimeline', t, ctxTime: ctx.timeline.time });
+      },
+      onSeek: (_s, t, ctx) => {
+        merged.push('onSeek');
+        seen.push({ hook: 'onSeek', t, ctxTime: ctx.timeline.time });
+      },
+    });
+    const r = createModuleRegistry();
+    registerModule(
+      r,
+      defineModule({
+        name: 'project',
+        components: [T],
+        systems: [
+          { stage: 'update', order: 'before', run: () => void merged.push('update-before') },
+          {
+            stage: 'fixedUpdate',
+            order: 'before',
+            run: () => void merged.push('fixedUpdate-before'),
+          },
+        ],
+      }),
+    );
+    const errors: ScriptErrorReport[] = [];
+    const runner = createScriptRunner({
+      registry: r,
+      onError: (e) => errors.push(e),
+      ...(evaluate ? { evaluateTimeline: evaluate } : {}),
+    });
+    const s = scene(ent('a', [{ id: 'c', type: 'tl-probe', data: {} }]));
+    return { runner, merged, seen, errors, s };
+  }
+
+  it('update-before -> evaluation -> onTimeline -> fixedUpdate (A1-1)', () => {
+    const out: { merged: string[] } = { merged: [] };
+    const { runner, s, merged } = tlSetup(() => {
+      out.merged.push('evaluate');
+      return { clock: clock(2) };
+    });
+    out.merged = merged;
+    setPlayingScriptRunner(runner, true);
+    execScriptRunner(runner, s, frame({ steps: 1 }));
+    expect(merged).toEqual([
+      'update-before',
+      'evaluate',
+      'onTimeline',
+      'fixedUpdate-before',
+      'fixedUpdate',
+      'update',
+    ]);
+  });
+
+  it('onTimeline gets t = the director seconds and ctx.timeline = the returned clock', () => {
+    const { runner, s, seen } = tlSetup(() => ({ clock: clock(3.25, { playing: false, dt: 0 }) }));
+    setPlayingScriptRunner(runner, true);
+    execScriptRunner(runner, s, frame({ time: 9 }));
+    expect(seen).toEqual([{ hook: 'onTimeline', t: 3.25, ctxTime: 3.25 }]);
+    expect(runner.lastCtx!.timeline).toEqual({
+      time: 3.25,
+      frame: 195,
+      tick: 78000,
+      dt: 0,
+      playing: false,
+    });
+  });
+
+  it('a seek frame calls onSeek before onTimeline', () => {
+    const { runner, s, merged } = tlSetup(() => ({ clock: clock(1), seeked: true }));
+    setPlayingScriptRunner(runner, true);
+    execScriptRunner(runner, s, frame({ steps: 0 }));
+    expect(merged.filter((m) => m.startsWith('on'))).toEqual(['onSeek', 'onTimeline']);
+  });
+
+  it('seekScriptRunner: onSeek between frames, ctx.timeline follows; nothing in Edit', () => {
+    const { runner, s, seen } = tlSetup(() => ({ clock: clock(0) }));
+    seekScriptRunner(runner, clock(5));
+    expect(seen).toEqual([]);
+    setPlayingScriptRunner(runner, true);
+    execScriptRunner(runner, s, frame());
+    seen.length = 0;
+    seekScriptRunner(runner, clock(5, { dt: 0 }));
+    expect(seen).toEqual([{ hook: 'onSeek', t: 5, ctxTime: 5 }]);
+  });
+
+  it('no director (no evaluator / null): no onTimeline, ctx.timeline = the host clock', () => {
+    for (const evaluate of [undefined, () => null]) {
+      const { runner, s, merged } = tlSetup(evaluate);
+      setPlayingScriptRunner(runner, true);
+      execScriptRunner(runner, s, frame({ time: 0.5, dt: 0.02 }));
+      expect(merged).not.toContain('onTimeline');
+      expect(runner.lastCtx!.timeline).toEqual({
+        time: 0.5,
+        frame: 30,
+        tick: 12000,
+        dt: 0.02,
+        playing: true,
+      });
+    }
+  });
+
+  it('Edit runs no evaluation and no onTimeline', () => {
+    let n = 0;
+    const { runner, s, merged } = tlSetup(() => (n++, { clock: clock(0) }));
+    execScriptRunner(runner, s, frame());
+    expect(n).toBe(0);
+    expect(merged).toEqual([]);
+  });
+
+  it('a throwing onTimeline fails only that instance (stage onTimeline)', () => {
+    const Bad = defineComponent({
+      id: 'tl-bad',
+      onTimeline: () => {
+        throw new Error('tl boom');
+      },
+      update: () => {},
+    });
+    const r = createModuleRegistry();
+    registerModule(r, defineModule({ name: 'project', components: [Bad] }));
+    const errors: ScriptErrorReport[] = [];
+    const runner = createScriptRunner({
+      registry: r,
+      onError: (e) => errors.push(e),
+      evaluateTimeline: () => ({ clock: clock(0) }),
+    });
+    setPlayingScriptRunner(runner, true);
+    const s = scene(ent('a', [{ id: 'c', type: 'tl-bad', data: {} }]));
+    execScriptRunner(runner, s, frame());
+    execScriptRunner(runner, s, frame());
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ kind: 'component', stage: 'onTimeline', message: 'tl boom' });
+    expect(statusScriptRunner(runner).instances[0]!.state).toBe('failed');
+  });
+
+  it('setTimelineEvaluatorScriptRunner wires the evaluation later (TL08)', () => {
+    const { runner, s, merged } = tlSetup();
+    setPlayingScriptRunner(runner, true);
+    execScriptRunner(runner, s, frame());
+    expect(merged).not.toContain('onTimeline');
+    setTimelineEvaluatorScriptRunner(runner, () => ({ clock: clock(1) }));
+    execScriptRunner(runner, s, frame());
+    expect(merged).toContain('onTimeline');
   });
 });

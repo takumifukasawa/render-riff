@@ -254,9 +254,43 @@ export type ScriptContext = {
   readonly time: number;
   readonly dt: number;
   readonly fixedDt: number;
-  readonly timeline: { readonly time: number };
+  /**
+   * TL05 (decision 0028 §6): the main director's clock (the first enabled `timelineDirector`).
+   * Without one (or before a director is wired) it follows the host clock: `time` = `ctx.time`,
+   * `dt` = `ctx.dt`, `tick` / `frame` at the default rates (24000 ticks/s, 60 fps),
+   * `playing` = true while Play runs.
+   */
+  readonly timeline: ScriptTimeline;
   readonly random: () => number;
 };
+
+/** TL05: `ctx.timeline` (decision 0028 §6). */
+export type ScriptTimeline = {
+  /** Seconds (`tick / tickResolution`). */
+  readonly time: number;
+  /** Display frames (`tick / ticksPerFrame`, unrounded). */
+  readonly frame: number;
+  /** Ticks (may be unrounded: the audio clock). */
+  readonly tick: number;
+  /** Seconds since the previous frame; 0 on pause, at the end and on a seek frame. */
+  readonly dt: number;
+  readonly playing: boolean;
+};
+
+/** TL05: the default tick resolution (ticks per second) and display rate (decision 0028 §1). */
+export const DEFAULT_TICK_RESOLUTION = 24000;
+export const DEFAULT_DISPLAY_RATE = 60;
+
+/** TL05: `ctx.timeline` while no director drives it: the host clock at the default rates. */
+export function hostTimeline(time: number, dt: number): ScriptTimeline {
+  return {
+    time,
+    frame: time * DEFAULT_DISPLAY_RATE,
+    tick: time * DEFAULT_TICK_RESOLUTION,
+    dt,
+    playing: true,
+  };
+}
 
 /**
  * One component instance as its own hooks see it (`self`): the same object for the instance's
@@ -292,6 +326,15 @@ export type ComponentHook<P extends PropsSchema, S extends object = NoState> = (
   self: ComponentSelf<P, S>,
   ctx: ScriptContext,
 ) => void;
+/**
+ * TL05 (decision 0028 §6): `onTimeline` / `onSeek`: `t` = the main director's seconds
+ * (`ctx.timeline.time`).
+ */
+export type ComponentTimelineHook<P extends PropsSchema, S extends object = NoState> = (
+  self: ComponentSelf<P, S>,
+  t: number,
+  ctx: ScriptContext,
+) => void;
 /** A function a timeline event track may call (F2). */
 export type ComponentEvent<P extends PropsSchema, S extends object = NoState> = (
   self: ComponentSelf<P, S>,
@@ -310,6 +353,8 @@ export const COMPONENT_HOOKS = [
   'onDestroy',
 ] as const;
 export type ComponentHookName = (typeof COMPONENT_HOOKS)[number];
+/** TL05: every stage a component's code runs in (the lifecycle hooks + the timeline hooks). */
+export type ComponentStageName = ComponentHookName | 'onTimeline' | 'onSeek';
 
 export type ComponentSpec<P extends PropsSchema, S extends object = NoState> = {
   /** The component type id, stored in scenes (not the file name: renaming the file keeps it). */
@@ -324,11 +369,19 @@ export type ComponentSpec<P extends PropsSchema, S extends object = NoState> = {
   lateUpdate?: ComponentHook<P, S>;
   onDisable?: ComponentHook<P, S>;
   onDestroy?: ComponentHook<P, S>;
-  /** Reserved for F2: right after the timeline writes values (also while scrubbing in Edit). */
-  onTimeline?: (self: ComponentSelf<P, S>, t: number) => void;
-  /** Reserved for F2: the timeline jumped to `t`. */
-  onSeek?: (self: ComponentSelf<P, S>, t: number) => void;
-  /** Functions timeline event tracks call (F2). Stored, not called in F1. */
+  /**
+   * TL05 (decision 0028 §6): every frame right after the timeline evaluation (after the
+   * update-before systems, before fixedUpdate), also while paused; only while a director runs.
+   */
+  onTimeline?: ComponentTimelineHook<P, S>;
+  /** TL05: the main director jumped to `t` (a seek; a loop wrap is no seek). */
+  onSeek?: ComponentTimelineHook<P, S>;
+  /**
+   * TL05 (decision 0028 §9): `onTimeline` also runs in Edit while the timeline Preview is on
+   * (those instances get no `start` / `update`). Default false: Edit runs no user code.
+   */
+  previewInEdit?: boolean;
+  /** Functions timeline event tracks call (F2 slice C). Stored, not called yet. */
   events?: { readonly [name: string]: ComponentEvent<P, S> };
 };
 
@@ -341,19 +394,13 @@ export type ComponentDefinition<
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any definition, whatever its props
 export type AnyComponentDefinition = ComponentDefinition<any>;
 
-/** RV01: onTimeline / onSeek / events are reserved until F2 (never called): say so once per type. */
-function warnReserved(spec: {
-  id: string;
-  onTimeline?: unknown;
-  onSeek?: unknown;
-  events?: unknown;
-}): void {
-  const used = (['onTimeline', 'onSeek', 'events'] as const).filter((k) => spec[k] !== undefined);
-  if (used.length === 0) return;
+/** RV01 / TL05: `events` is reserved until F2 slice C (never called): say so once per type. */
+function warnReserved(spec: { id: string; events?: unknown }): void {
+  if (spec.events === undefined) return;
   // once per type and run (RC01: `resetScriptWarn` on Play / Restart; bounded like every warning)
   scriptWarnOnce(
     `reserved:${spec.id}`,
-    `defineComponent ${spec.id}: ${used.join(' / ')} reserved until F2 (timeline); they are stored but never called`,
+    `defineComponent ${spec.id}: events reserved until F2 slice C (timeline event tracks); they are stored but never called`,
   );
 }
 
@@ -361,6 +408,8 @@ export function defineComponent<const P extends PropsSchema = NoProps, S extends
   spec: ComponentSpec<P, S>,
 ): ComponentDefinition<P, S> {
   if (!isId(spec.id)) throw new Error('defineComponent: id must be a non-empty string');
+  if (spec.previewInEdit !== undefined && typeof spec.previewInEdit !== 'boolean')
+    throw new Error(`defineComponent ${spec.id}: previewInEdit must be a boolean`);
   warnReserved(spec);
   const props = (spec.props ?? {}) as P;
   for (const [key, p] of Object.entries(props)) {
