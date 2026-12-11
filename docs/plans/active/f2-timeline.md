@@ -83,7 +83,7 @@ New e2e area (proposed, add in TL01 / TL07): `timeline` = `packages/timeline/**`
 | TL11 | Editor: "Driven by timeline" read-only fields (inspector, gizmo handles), `scene.apply` refusal for held fields (0023 analog) | sonnet | `apps/desktop/src/renderer/src/inspector/**`, `scene-view/**`, `apps/desktop/src/renderer/src/api/**` | A1-6 | `apps/desktop/src/renderer/src/inspector/**`; areas `inspector`, `scene view / gizmo`, `MCP / API` | todo |
 | TL12 | e2e `timeline.spec.ts` (A1-8) with a sample timeline in the e2e seed, and the A1-9 frame-budget measurement | sonnet | `apps/desktop/e2e/timeline.spec.ts`, `sketches/timelines/**` (seed) | A1-8, A1-9 | `apps/desktop/e2e/timeline.spec.ts`; areas `timeline` | todo |
 
-Order: TL01 -> TL02 / TL04 (parallel) -> TL03 -> TL05 -> TL06 -> TL07 / TL09 (parallel) -> TL08 -> TL10 / TL11 (parallel) -> TL12. A2, B1, B2 and C tasks are split when A1 lands.
+Order (revised 2026-12-11, user: run what can run in parallel): TL01 / TL05 / TL09 in parallel (TL05 and TL09 do not need packages/timeline; TL09 falls back to host time until TL08 wires the director) -> TL02 / TL04 / TL07 (after TL01) -> TL03 -> TL06 (after TL03, TL05) -> TL08 -> TL10 / TL11 (parallel) -> TL12. A2, B1, B2 and C tasks are split when A1 lands.
 
 ## Decision log
 
