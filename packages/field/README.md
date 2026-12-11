@@ -62,6 +62,7 @@ never throwing per frame.
 ## Live `fieldUpdate`
 
 ```glsl
+// Also visible: timelineTime / timelineDeltaTime (main director seconds; time / deltaTime without one).
 float fieldUpdate(float density, float neighborMean, vec3 position, float time) {
     float d = mix(density, neighborMean, 1.0 - exp(-diffusion * deltaTime));
     return d * exp(-decay * deltaTime);

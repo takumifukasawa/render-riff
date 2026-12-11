@@ -27,6 +27,7 @@ import {
   beginShadowPass,
   gbufferColorTargets,
   type ShadowTargets,
+  type TimelineClock,
 } from '@render-riff/gpu-pass';
 import { B, generateLaneShaders, EXT_GROUP, type LaneShaders, type SharedSlot } from '../codegen';
 import {
@@ -120,6 +121,8 @@ export interface LaneSimInput {
   camera: GPUBuffer;
   /** Host capture textures (@render-riff/gpu-pass); null until RGB + depth + pose are live. */
   capture: CaptureTextures | null;
+  /** Main director clock of this frame (`timelineTime` uniform); absent = each step's own time. */
+  timeline?: TimelineClock | null;
 }
 
 interface ExtKernel {
@@ -664,6 +667,8 @@ function stageStepsLaneGpu(self: LaneGpu, f: LaneSimInput, n: number): number[] 
       throttle: f.throttle,
       laneSeed: 0,
       midi: f.midi ?? undefined,
+      timeline: f.timeline ?? null,
+      timelineStep: { index: i, count: n },
     });
     self.device.queue.writeBuffer(self.updStage, i * VFX_UPDATE_LAYOUT.params.size, self.updData);
   }

@@ -122,6 +122,23 @@ describe('frame uniform (fragment contract)', () => {
     expect(out[28]).toBeCloseTo(0.1, 6); // paramsPacked @112
     expect(out[29]).toBeCloseTo(0.2, 6);
     expect(out[30]).toBe(0);
+    // no timeline: timelineTime @176 / timelineDeltaTime @180 = time / dt
+    expect(out[44]).toBe(2.5);
+    expect(out[45]).toBeCloseTo(0.016, 6);
+  });
+
+  it('TL09: timelineTime / timelineDeltaTime come from the timeline clock when given', () => {
+    const out = new Float32Array(FRAME_FLOAT_COUNT);
+    writeFrameUniform(out, {
+      width: 1,
+      height: 1,
+      time: 2.5,
+      dt: 0.016,
+      params: [],
+      timeline: { time: 90, dt: 0.5 },
+    });
+    expect([out[2], out[3]]).toEqual([2.5, Math.fround(0.016)]);
+    expect([out[44], out[45]]).toEqual([90, 0.5]);
   });
 });
 

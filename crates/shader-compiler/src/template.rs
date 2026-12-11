@@ -86,7 +86,7 @@ pub const PARTICLE_FIELDS: &[Field] = &[
 ];
 
 /// `uniform Params` (std140) total size in bytes.
-pub const PARAMS_SIZE: u32 = 112;
+pub const PARAMS_SIZE: u32 = 128;
 /// `uniform Params` members. WGSL forbids uniform arrays with a 4-byte stride
 /// (`array<f32, N>`), so `audio[8]` / `midi[16]` are packed four per `vec4`
 /// (`audio[i] == audioPacked[i / 4][i % 4]`) and unpacked by `main` into
@@ -121,6 +121,18 @@ pub const PARAMS_FIELDS: &[Field] = &[
         glsl_type: "vec4[4]",
         offset: 48,
         size: 64,
+    },
+    Field {
+        glsl_name: "timelineTime",
+        glsl_type: "float",
+        offset: 112,
+        size: 4,
+    },
+    Field {
+        glsl_name: "timelineDeltaTime",
+        glsl_type: "float",
+        offset: 116,
+        size: 4,
     },
 ];
 
@@ -404,6 +416,8 @@ layout(std140, set = {BIND_GROUP}, binding = {BINDING_PARAMS}) uniform Params {{
     vec2 resolution;
     vec4 audioPacked[{audio4}];
     vec4 midiPacked[{midi4}];
+    float timelineTime;
+    float timelineDeltaTime;
 }};
 
 const uint PARTICLE_COUNT = {particle_count}u;

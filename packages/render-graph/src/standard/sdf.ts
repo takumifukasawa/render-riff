@@ -38,6 +38,8 @@ import {
   GBUFFER_NORMAL,
   GBUFFER_VELOCITY,
   gbufferColorTargets,
+  timelineClockOf,
+  type TimelineClockFields,
 } from '@render-riff/gpu-pass';
 import type { GraphPass, PassContext } from '../pass';
 import {
@@ -78,7 +80,7 @@ export const SDF_SHADOW_FORMAT: GPUTextureFormat = 'depth32float';
 export const DEFAULT_SDF_MAP_GLSL = `// map(p): the signed distance (object units) from p to the surface of this SDF object.
 // p is in the object's own space: the entity's transform places it, its SDF "Size" is the proxy
 // box's half extents (the march only runs inside that box: keep the surface in it). Negative =
-// inside. Also visible: time, deltaTime, resolution, rrParam(i), rrMidi(i), rrAudio(i).
+// inside. Also visible: time, deltaTime, timelineTime, timelineDeltaTime, resolution, rrParam(i), rrMidi(i), rrAudio(i).
 // Optional material: define  Surface surface(Surface s) { ... return s; }  (vWorldPos /
 // vObjectPos = the hit point; s.albedo = the SDF colour, s.normal = the gradient normal).
 float map(vec3 p) {
@@ -558,7 +560,7 @@ export function createSdfPass<V = unknown>(o: SdfPassOptions<V>): SdfPass<V> {
 /** Once per frame: settings, records, upload (the objects buffer grows by doubling). */
 export function prepareFrameSdfPass<V>(
   self: SdfPass<V>,
-  frame: { time: number; dt: number; frameIndex: number },
+  frame: { time: number; dt: number; frameIndex: number } & TimelineClockFields,
   device: GPUDevice,
 ): void {
   self.stats.frame = frame.frameIndex;
@@ -618,6 +620,7 @@ export function prepareFrameSdfPass<V>(
     height: size?.height ?? 0,
     time: frame.time,
     dt: frame.dt,
+    timeline: timelineClockOf(frame),
     params: [],
   });
   device.queue.writeBuffer(self.frameBuf!, 0, self.frameData);

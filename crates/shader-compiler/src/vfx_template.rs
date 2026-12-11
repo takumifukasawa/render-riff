@@ -74,7 +74,7 @@ pub const VFX_PARTICLE_FIELDS: &[Field] = &[
 ];
 
 /// `uniform Params` (std140) size.
-pub const VFX_PARAMS_SIZE: u32 = 80;
+pub const VFX_PARAMS_SIZE: u32 = 96;
 pub const VFX_PARAMS_FIELDS: &[Field] = &[
     Field {
         glsl_name: "time",
@@ -105,6 +105,18 @@ pub const VFX_PARAMS_FIELDS: &[Field] = &[
         glsl_type: "vec4[4]",
         offset: 16,
         size: 64,
+    },
+    Field {
+        glsl_name: "timelineTime",
+        glsl_type: "float",
+        offset: 80,
+        size: 4,
+    },
+    Field {
+        glsl_name: "timelineDeltaTime",
+        glsl_type: "float",
+        offset: 84,
+        size: 4,
     },
 ];
 
@@ -178,6 +190,8 @@ layout(std140, set = {VFX_BIND_GROUP}, binding = {VFX_BINDING_PARAMS}) uniform P
     float throttle;
     float laneSeed;
     vec4 midiPacked[{midi4}];
+    float timelineTime;
+    float timelineDeltaTime;
 }};
 
 float midi[{MIDI_LEN}];

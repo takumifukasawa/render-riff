@@ -21,6 +21,7 @@ import {
   setRenderResolutionRenderHost,
   resetFailedPassesRenderHost,
   restartClockRenderHost,
+  setTimelineRenderHost,
 } from './render-host';
 import { HOST_QUEUES } from './host-graph';
 
@@ -113,6 +114,25 @@ describe('RenderHost', () => {
     expect(b!.steps).toBe(2);
     expect(c!.simDt).toBeCloseTo(0.016, 9);
     expect(statsRenderHost(host)).toMatchObject({ rendered: 3, steps: 5, droppedSteps: 0 });
+  });
+
+  it('TL09 setTimelineRenderHost: the clock lands on the frame being dispatched and later ones; null clears', async () => {
+    const { f, host } = setup();
+    await acquireDeviceRenderHost(host);
+    const r = recorder(0);
+    let next: { time: number; dt: number } | null = null;
+    addClientRenderHost(host, { order: -10, frame: () => setTimelineRenderHost(host, next) });
+    addClientRenderHost(host, r.client);
+    f.tick();
+    expect(r.frames[0]!.timelineTime).toBeUndefined();
+    expect(r.frames[0]!.timelineDt).toBeUndefined();
+    next = { time: 12.5, dt: 0.25 };
+    f.tick();
+    expect(r.frames[1]).toMatchObject({ timelineTime: 12.5, timelineDt: 0.25 });
+    next = null;
+    f.tick();
+    expect('timelineTime' in r.frames[2]!).toBe(false);
+    expect('timelineDt' in r.frames[2]!).toBe(false);
   });
 
   it('C403 restartClockRenderHost: time 0 on the next frame, real dt kept, no first-frame step', async () => {

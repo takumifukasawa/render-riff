@@ -625,7 +625,7 @@ mod tests {
         assert_eq!(r.fragments[0].fragment_id, "fieldUpdate");
         let l = field_layout();
         assert_eq!(l.fixed_scale, 256);
-        assert_eq!(l.params.size, 112);
+        assert_eq!(l.params.size, 128);
     }
 
     #[test]
@@ -659,7 +659,7 @@ mod tests {
         assert_eq!(r.fragments[0].fragment_id, "map");
         let l = fragment_layout();
         assert_eq!(l.sdf_object_size, 176);
-        assert_eq!(l.frame.size, 176);
+        assert_eq!(l.frame.size, 192);
         assert_eq!(l.scene_binding, 5);
     }
 }

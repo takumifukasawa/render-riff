@@ -80,7 +80,8 @@ pub const FRAGMENT_MIDI_LEN: usize = 16;
 pub const FRAGMENT_AUDIO_LEN: usize = 8;
 
 /// `uniform Frame` (std140) size in bytes.
-pub const FRAGMENT_FRAME_SIZE: u32 = 176;
+/// 184 B of fields, rounded up to the 16 B std140 block alignment.
+pub const FRAGMENT_FRAME_SIZE: u32 = 192;
 pub const FRAGMENT_FRAME_FIELDS: &[Field] = &[
     Field {
         glsl_name: "resolution",
@@ -117,6 +118,18 @@ pub const FRAGMENT_FRAME_FIELDS: &[Field] = &[
         glsl_type: "vec4[4]",
         offset: 112,
         size: 64,
+    },
+    Field {
+        glsl_name: "timelineTime",
+        glsl_type: "float",
+        offset: 176,
+        size: 4,
+    },
+    Field {
+        glsl_name: "timelineDeltaTime",
+        glsl_type: "float",
+        offset: 180,
+        size: 4,
     },
 ];
 
@@ -361,6 +374,8 @@ layout(std140, set = 0, binding = 0) uniform Frame {
     vec4 audioPacked[2];
     vec4 midiPacked[4];
     vec4 paramsPacked[4];
+    float timelineTime;
+    float timelineDeltaTime;
 };
 layout(set = 0, binding = 1) uniform texture2D rrPrevTex;
 layout(set = 0, binding = 2) uniform texture2D rrCaptureTex;
@@ -408,6 +423,8 @@ layout(std140, set = {group}, binding = 0) uniform Frame {{
     vec4 audioPacked[2];
     vec4 midiPacked[4];
     vec4 paramsPacked[4];
+    float timelineTime;
+    float timelineDeltaTime;
 }};
 
 float rrParam(int i) {{ return paramsPacked[i / 4][i % 4]; }}
@@ -501,6 +518,8 @@ layout(std140, set = {frame}, binding = 0) uniform Frame {{
     vec4 audioPacked[2];
     vec4 midiPacked[4];
     vec4 paramsPacked[4];
+    float timelineTime;
+    float timelineDeltaTime;
 }};
 
 // One SDF object: object -> world, its inverse, the proxy box half extents (object units), the

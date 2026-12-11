@@ -21,7 +21,7 @@ describe('free-particles layout mirror', () => {
     expect(FREE_PARAMS_FLOATS * 4).toBe(FREE_LAYOUT.params.size);
   });
 
-  it('packs Params as Float32Array(28)', () => {
+  it('packs Params as Float32Array(32)', () => {
     const out = new Float32Array(FREE_PARAMS_FLOATS).fill(-1);
     const audio = Array.from({ length: 8 }, (_, i) => i + 1);
     const midi = Array.from({ length: 16 }, (_, i) => 100 + i);
@@ -29,12 +29,27 @@ describe('free-particles layout mirror', () => {
     expect(Array.from(out.slice(0, 4))).toEqual([2.5, 0.25, 640, 480]);
     expect(Array.from(out.slice(4, 12))).toEqual(audio);
     expect(Array.from(out.slice(12, 28))).toEqual(midi);
+    // no timeline: timelineTime / timelineDeltaTime = time / deltaTime
+    expect(Array.from(out.slice(28, 30))).toEqual([2.5, 0.25]);
+  });
+
+  it('TL09: timelineTime / timelineDeltaTime come from the timeline clock when given', () => {
+    const out = new Float32Array(FREE_PARAMS_FLOATS).fill(-1);
+    writeFreeParams(out, {
+      time: 2.5,
+      deltaTime: 0.25,
+      width: 1,
+      height: 1,
+      timeline: { time: 40, dt: 0.5 },
+    });
+    expect(Array.from(out.slice(0, 2))).toEqual([2.5, 0.25]);
+    expect(Array.from(out.slice(28, 30))).toEqual([40, 0.5]);
   });
 
   it('zeroes audio / midi when not given (stage 1)', () => {
     const out = new Float32Array(FREE_PARAMS_FLOATS).fill(-1);
     writeFreeParams(out, { time: 1, deltaTime: 0.5, width: 1, height: 1 });
-    expect(Array.from(out.slice(4))).toEqual(new Array(24).fill(0));
+    expect(Array.from(out.slice(4, 28))).toEqual(new Array(24).fill(0));
   });
 
   it('computes a 1-D dispatch size', () => {

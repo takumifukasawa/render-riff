@@ -21,6 +21,7 @@ import {
   type FrameContext,
   type Pass,
   type PassCamera,
+  timelineFieldsOf,
 } from '@render-riff/gpu-pass';
 import { frameSteps, type GraphPass, type PassContext } from '../pass';
 
@@ -72,6 +73,7 @@ export function stage3Pass<C extends PassCamera, V = unknown>(
       time: ctx.frame.time,
       dt: ctx.frame.dt,
       frameIndex: ctx.frame.frameIndex,
+      ...timelineFieldsOf(ctx.frame),
     };
   };
   return {
@@ -95,6 +97,7 @@ export function stage3Pass<C extends PassCamera, V = unknown>(
             fixedDt,
             steps,
             frameIndex: frame.frameIndex,
+            ...timelineFieldsOf(frame),
           });
         }
       : undefined,

@@ -44,7 +44,9 @@ The template owns `#version 450`, the structs and buffers, bindings,
 1,000,000, max 65535 \* 64 = 4,194,240 for a 1-D dispatch), the bounds check,
 and `main` (`v += acceleration(p, v, time) * deltaTime; p += v * deltaTime;`,
 `.w` of both vec4 preserved). Visible to the fragment: `time`, `deltaTime`,
-`resolution`, `float audio[8]`, `float midi[16]` (stage 1: audio/midi are 0).
+`resolution`, `float audio[8]`, `float midi[16]` (stage 1: audio/midi are 0),
+`timelineTime` / `timelineDeltaTime` (main director seconds; `time` / `deltaTime`
+when there is none, TL09).
 
 ```rust
 assemble_particle_compute(fragment, &TemplateOptions) -> Result<Assembly { glsl, fragments }, LocatedDiagnostic>
@@ -96,18 +98,20 @@ back and clears it. `templateLayout()` returns `reseedsBinding`, `particleSeed`,
 
 `struct Particle` (stride 32): `vec4 position` @0, `vec4 velocity` @16.
 
-`Params` (std140, 112 bytes, f32 little-endian):
+`Params` (std140, 128 bytes, f32 little-endian):
 
-| offset | size | member                | meaning                                |
-| ------ | ---- | --------------------- | -------------------------------------- |
-| 0      | 4    | `float time`          | seconds                                |
-| 4      | 4    | `float deltaTime`     | seconds                                |
-| 8      | 8    | `vec2 resolution`     | pixels                                 |
-| 16     | 32   | `vec4 audioPacked[2]` | `audio[i] = audioPacked[i / 4][i % 4]` |
-| 48     | 64   | `vec4 midiPacked[4]`  | `midi[i] = midiPacked[i / 4][i % 4]`   |
+| offset | size | member                    | meaning                                |
+| ------ | ---- | ------------------------- | -------------------------------------- |
+| 0      | 4    | `float time`              | seconds                                |
+| 4      | 4    | `float deltaTime`         | seconds                                |
+| 8      | 8    | `vec2 resolution`         | pixels                                 |
+| 16     | 32   | `vec4 audioPacked[2]`     | `audio[i] = audioPacked[i / 4][i % 4]` |
+| 48     | 64   | `vec4 midiPacked[4]`      | `midi[i] = midiPacked[i / 4][i % 4]`   |
+| 112    | 4    | `float timelineTime`      | main director seconds (TL09)           |
+| 116    | 4    | `float timelineDeltaTime` | main director dt (TL09)                |
 
-As a `Float32Array(28)`: `[0]=time, [1]=deltaTime, [2..4]=resolution,
-[4..12]=audio[0..8], [12..28]=midi[0..16]`. Why packed: WGSL rejects uniform
+As a `Float32Array(32)`: `[0]=time, [1]=deltaTime, [2..4]=resolution,
+[4..12]=audio[0..8], [12..28]=midi[0..16], [28]=timelineTime, [29]=timelineDeltaTime`. Why packed: WGSL rejects uniform
 arrays whose element stride is not a multiple of 16 (`array<f32, 8>`), and
 naga writes std140 `float[8]` as exactly that; `main` unpacks into private
 `float audio[8]` / `midi[16]`. `tests/template.rs` checks these offsets against
@@ -128,8 +132,8 @@ count; the renderer dispatches indirectly), `index = alive[i]`, then
 `v += update(p, v, age, lifetime, time) * deltaTime; p += v * deltaTime`.
 Ageing / killing / spawning are renderer-owned WGSL kernels sharing the same
 buffers (`packages/vfx/src`). Visible to the
-fragment: `time`, `deltaTime`, `throttle`, `float midi[16]`,
-`uint particleIndex`, `float particleSeed` (0..1), `vec4 particleColor`.
+fragment: `time`, `deltaTime`, `timelineTime`, `timelineDeltaTime` (TL09),
+`throttle`, `float midi[16]`, `uint particleIndex`, `float particleSeed` (0..1), `vec4 particleColor`.
 
 ```rust
 assemble_vfx_update(fragment, &VfxTemplateOptions) -> Result<Assembly, LocatedDiagnostic>
@@ -141,12 +145,13 @@ compile_vfx_update(fragment, &VfxTemplateOptions) -> ParticleCompile   // same s
 | 0       | `buffer Particles { Particle particles[]; }` | storage rw, 64 B/particle                                  |
 | 1       | `buffer AliveList { uint alive[]; }`         | storage rw (read only in practice)                         |
 | 2       | `buffer Counters { uint counters[]; }`       | storage rw (`[0]` = alive count; atomics on the WGSL side) |
-| 3       | `uniform Params { ... }`                     | uniform, 80 B                                              |
+| 3       | `uniform Params { ... }`                     | uniform, 96 B                                              |
 
 `Particle` (AoS, stride 64): `vec4 position` (w = age s) @0, `vec4 velocity`
 (w = lifetime s) @16, `vec4 color` @32, `vec4 attrib` (x = size m, y = seed) @48.
 `Params`: `time` @0, `deltaTime` @4, `throttle` @8, `laneSeed` @12,
-`vec4 midiPacked[4]` @16. `tests/vfx_template.rs` checks them against naga's
+`vec4 midiPacked[4]` @16, `timelineTime` @80, `timelineDeltaTime` @84.
+`tests/vfx_template.rs` checks them against naga's
 IR. WASM: `compile(src, { template: 'vfxUpdate' })`, layout via
 `vfxTemplateLayout()`. The desktop compiler utility selects the template from
 the request's fragment id (`compileOptionsFor`, `shared/compiler-protocol.ts`),
@@ -171,17 +176,18 @@ fragment and writes `dst[i] = uint(clamp(d, 0, 2^31 / 256) * 256 + 0.5)`
 (NaN -> 0). Cell index `i = x + dims.x * (y + dims.y * z)`, `position` = cell
 centre (world m). Visible to the fragment: `time`, `deltaTime`, `decay`,
 `diffusion` (1/s, the field's params), `cellSize` (m), `uvec3 cell`,
-`float midi[16]`.
+`float midi[16]`, `timelineTime`, `timelineDeltaTime` (TL09).
 
 | binding | GLSL                         | WebGPU                                  |
 | ------- | ---------------------------- | --------------------------------------- |
 | 0       | `buffer Src { uint src[]; }` | storage rw (read in practice), 4 B/cell |
 | 1       | `buffer Dst { uint dst[]; }` | storage rw, 4 B/cell                    |
-| 2       | `uniform Params { ... }`     | uniform, 112 B                          |
+| 2       | `uniform Params { ... }`     | uniform, 128 B                          |
 
 `Params` (std140): `vec4 originCell` @0 (xyz = min corner m, w = cell m),
 `uvec4 dims` @16 (x, y, z, total cells), `time` @32, `deltaTime` @36, `decay`
-@40, `diffusion` @44, `vec4 midiPacked[4]` @48. Fixed point: scale 256,
+@40, `diffusion` @44, `vec4 midiPacked[4]` @48, `timelineTime` @112,
+`timelineDeltaTime` @116. Fixed point: scale 256,
 max stored value 2^31 (`FIELD_FIXED_SCALE`, `FIELD_MAX_FIXED`).
 `tests/field_template.rs` checks the offsets against naga's IR. WASM:
 `compile(src, { template: 'fieldUpdate' })`, layout via
@@ -198,14 +204,14 @@ Errors from naga and Tint map back through the same WGSL -> GLSL map.
 
 Two modes, one input contract (`FRAGMENT_PRELUDE`, bind group 0):
 
-| binding | GLSL                                                                                                                             | WebGPU                                  |
-| ------- | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| 0       | `uniform Frame { vec2 resolution; float time; float deltaTime; vec4 audioPacked[2]; vec4 midiPacked[4]; vec4 paramsPacked[4]; }` | uniform, 176 B                          |
-| 1       | `texture2D rrPrevTex` (previous frame)                                                                                           | float, filterable                       |
-| 2       | `texture2D rrCaptureTex` (capture RGB)                                                                                           | float, filterable                       |
-| 3       | `texture2D rrDepthTex` (capture depth)                                                                                           | unfilterable-float, `rrDepthFetch` only |
-| 4       | `sampler rrSmp`                                                                                                                  | filtering                               |
-| 5       | `texture2D rrSceneTex` (pass input; the slot's source)                                                                           | float, filterable                       |
+| binding | GLSL                                                                                                                                                                          | WebGPU                                  |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| 0       | `uniform Frame { vec2 resolution; float time; float deltaTime; vec4 audioPacked[2]; vec4 midiPacked[4]; vec4 paramsPacked[4]; float timelineTime; float timelineDeltaTime; }` | uniform, 192 B                          |
+| 1       | `texture2D rrPrevTex` (previous frame)                                                                                                                                        | float, filterable                       |
+| 2       | `texture2D rrCaptureTex` (capture RGB)                                                                                                                                        | float, filterable                       |
+| 3       | `texture2D rrDepthTex` (capture depth)                                                                                                                                        | unfilterable-float, `rrDepthFetch` only |
+| 4       | `sampler rrSmp`                                                                                                                                                               | filtering                               |
+| 5       | `texture2D rrSceneTex` (pass input; the slot's source)                                                                                                                        | float, filterable                       |
 
 In: `vec2 vUv` (location 0, from the library full-screen vertex shader
 `FULLSCREEN_VERTEX_WGSL`, entry `vs`). Out: `vec4 outColor` (location 0).
