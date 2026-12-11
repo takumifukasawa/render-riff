@@ -8,3 +8,5 @@ export * from './easing';
 export * from './easing-custom';
 export * from './curve';
 export * from './clip';
+export * from './bind';
+export * from './eval';
