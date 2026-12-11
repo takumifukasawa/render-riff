@@ -17,6 +17,7 @@ import { createLastGoodApi } from './last-good';
 import { createSessionValuesApi } from './session-values';
 import { createScriptsApi, createScriptToolsApi, createScriptTrustApi } from './scripts';
 import { createSketchApi } from './sketch';
+import { createTimelineFilesApi } from './timeline';
 import { createAssetsApi, createSceneApi, createUiLayoutApi } from './ui-layout';
 import type { PlacementState } from '../shared/output-placement';
 import type { PlaySettings } from '../shared/play-settings';
@@ -94,6 +95,7 @@ const full: PreloadApi = {
     },
   },
   sketch: createSketchApi(ipcRenderer),
+  timelineFiles: createTimelineFilesApi(ipcRenderer),
   menu: createMenuApi(),
   lastGood: createLastGoodApi(ipcRenderer),
   sessionValues: createSessionValuesApi(ipcRenderer),

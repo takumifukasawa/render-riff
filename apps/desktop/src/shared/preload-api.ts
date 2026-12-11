@@ -38,6 +38,17 @@ import type {
 } from './project-switch';
 import type { Scene } from '@render-riff/scene';
 import type { ApiCall, ApiReply } from './api/protocol';
+import type { TimelineSnapshot } from './timeline-files';
+
+/**
+ * TL07 (decision 0028): the project's `timelines/*.timeline.json`, read-only, both windows.
+ * `get` pulls the current snapshot (call it once after load); `onSnapshot` receives every later one
+ * (compare `seq`: a snapshot older than the one already held is dropped).
+ */
+export interface TimelineFilesApi {
+  get(): Promise<TimelineSnapshot>;
+  onSnapshot(cb: (snapshot: TimelineSnapshot) => void): () => void;
+}
 
 /** Shape of `window.api` exposed by the preload script. Later tasks extend it. */
 export interface SketchApi {
@@ -336,6 +347,8 @@ export interface PreloadApi {
     restart(): Promise<void>;
   };
   sketch: SketchApi;
+  /** TL07: both windows. */
+  timelineFiles: TimelineFilesApi;
   capture: CaptureApi;
   menu: MenuApi;
   /** Output window only. */

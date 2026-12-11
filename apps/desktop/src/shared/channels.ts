@@ -76,6 +76,9 @@ export const CHANNELS = {
    * (`scene:remember`) and New Scene (`scene:create`). Editor only.
    */
   sceneList: 'scene:list',
+  /** TL07 (decision 0028): `timelines/*.timeline.json`; main -> both windows push, either window pulls. */
+  timelineSnapshot: 'timeline:snapshot',
+  timelineGet: 'timeline:get',
   sceneOpenName: 'scene:open-name',
   sceneRemember: 'scene:remember',
   sceneCreate: 'scene:create',
