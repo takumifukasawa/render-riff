@@ -3,7 +3,7 @@
 # 書式:  check [fast] "<表示名>" "<コマンド>"
 #   fast を付けた検査は pre-commit（harness check --fast）でも走る。数秒で終わるものだけに付ける。
 #   on "<パス…>" を付けた検査は、そのパスが変わったときだけ普段の harness check で回る（時間のかかる検査に付ける。
-#   パスは広めに取る）。harness check --full では全部回る。on を付けた検査があると、push の前に --full が求められる。
+#   パスは広めに取る）。harness check --full では全部回る。on を付けた検査があると push の関門が --full を求めるが、このリポジトリは git config harness.pushRequiresCheck false で外している（決定 0028）。
 #   並列に回すなら、このファイルの先頭（最初の check より前）に CHECK_JOBS=auto（または数）を書く。
 #   他の検査と同時に走らせられない検査（同じポート・固定の一時ファイル・同じ DB を使う）は
 #   check serial "<表示名>" "<コマンド>" で登録する。既定は直列。

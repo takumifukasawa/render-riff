@@ -41,7 +41,8 @@ Open the capture debug panel (Cmd/Ctrl+Shift+D) and connect. Target `auto` means
 ```sh
 bash .harness/bin/harness install     # once per clone (restores the managed check scripts)
 bash .harness/bin/harness check       # checks relevant to your diff
-bash .harness/bin/harness check --full  # everything, before pushing
+bash .harness/bin/harness check --full  # everything, before a plan's final review / a release (decision 0028)
+git config harness.pushRequiresCheck false  # once per clone: push does not require --full (decision 0028)
 ```
 
 Individual commands: `npm test` (vitest), `npm run typecheck`, `npm run lint`, `npm run format:check`; end-to-end tests are `npm run test:e2e -w @render-riff/desktop` (launches the app in background mode and needs WebGPU), `npm run measure` (apply latency), `npm run smoke:packaged` (builds the unsigned `.app` and compiles once through it).
