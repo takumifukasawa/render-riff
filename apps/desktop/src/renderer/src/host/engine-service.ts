@@ -67,7 +67,6 @@ import {
   type ScriptRunnerStatus,
 } from '@render-riff/scene';
 import { SCRIPT_CLIENT_ORDER } from './script-output';
-import { stopScriptProject } from './script-project';
 import {
   applySdfMaps,
   createSdfMaps,
@@ -104,7 +103,6 @@ import {
   statsGameTabOutput,
   type GameTabOutputStats,
 } from './game-tab-output';
-import { isPlayRequest, isPlayTarget, type PlayRequest } from '../play/play-mode';
 import type { EngineStatus } from '../engine/status';
 import {
   createApplyController,
@@ -142,7 +140,7 @@ import {
   setStateSceneViewPartsOutput,
 } from './scene-view-parts-output';
 import { appSceneRegistry } from '../scene/app-registry';
-import type { FunctionApplied, MidiStateEvent, PlayLinkState, ScriptsStateEvent } from './protocol';
+import type { FunctionApplied, MidiStateEvent, ScriptsStateEvent } from './protocol';
 import { isMidiMessage, type MidiInput } from '../midi/midi-input';
 import type { RenderHost } from './render-host';
 import {
@@ -160,6 +158,7 @@ import {
 import { isRenderResolutionPreset } from './render-resolution';
 import { createPostVolumeOutput, syncPostVolume } from './post-volume';
 import { createEngineContext, MIDI_SLOTS, type EngineContext } from './engine-service/context';
+import { createPlay } from './engine-service/play';
 import { createScripts } from './engine-service/scripts';
 import type { OutputSurfaces, SurfaceName } from './surfaces';
 import { canvasOutputSurfaces, subscribeOutputSurfaces, attachOutputSurfaces } from './surfaces';
@@ -340,12 +339,7 @@ function whenEngineReady(engine: Engine, timeoutMs: number): Promise<boolean> {
   });
 }
 
-/**
- * RV02: the same Play request from the output side (its keys, MIDI) again within this window is
- * one request: two sources firing in the same moment (a key and a MIDI edge; Restart on both)
- * reach the editor once. Well under a deliberate second press.
- */
-export const PLAY_REQUEST_DEDUPE_MS = 50;
+export { PLAY_REQUEST_DEDUPE_MS } from './engine-service/play';
 
 export function startEngineService(d: EngineServiceDeps): EngineService {
   const { endpoint, engine } = d;
@@ -888,77 +882,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   };
   const playTriggers = createPlayTriggers();
   const cameraTriggers = createCameraTriggers();
-  const requestPlay = (action: PlayRequest, from: string) => {
-    if (ctx.editorLinked) {
-      // RV02 (decision 0013: latching actions send the requested absolute state): a toggle here
-      // becomes Play or Stop from the state this output runs in, so a key and a MIDI edge (or a
-      // double press across the round trip to the editor) give one Play, not Play then Stop
-      const asked: PlayRequest = action === 'toggle' ? (ctx.playing ? 'stop' : 'play') : action;
-      const now = performance.now();
-      if (
-        ctx.lastRequest &&
-        ctx.lastRequest.action === asked &&
-        now - ctx.lastRequest.at < PLAY_REQUEST_DEDUPE_MS
-      ) {
-        console.info(`[engine] play.${asked} (${from}): the same request just went, ignored`);
-        return;
-      }
-      ctx.lastRequest = { action: asked, at: now };
-      endpoint.emit({ type: 'play.request', action: asked });
-      return;
-    }
-    // no editor: Restart still restarts the output (C403); Play / Stop need the editor's scene
-    if (action === 'restart') restart(from);
-    else console.warn(`[engine] play.${action} (${from}): no editor linked, ignored`);
-  };
-  // SA07: the editor's "Keep after Stop" marks on script-driven fields (their values go out unthrottled)
-  endpoint.onCommand('script.keep', ({ fields }) => {
-    scripts.setKeep(
-      Array.isArray(fields)
-        ? fields.filter((f) => typeof f?.id === 'string' && typeof f.field === 'string')
-        : [],
-    );
-  });
-  endpoint.onCommand('play.set', ({ playing: p, restart: r, target, authored }) => {
-    const next = p === true;
-    // RV02: the editor sends the authored scene; without it only a fresh Play (restart: its
-    // snapshot is the still identical authored scene) may take the mirror. A re-link's snapshot
-    // can be the override (output reload while playing): it is never taken as the authored scene.
-    if (next && authored && typeof authored.name === 'string' && authored.scene)
-      ctx.authoredMirror = { name: authored.name, scene: authored.scene };
-    else if (next && !ctx.playing && r === true && ctx.sceneMirror.name !== null)
-      ctx.authoredMirror = { name: ctx.sceneMirror.name, scene: ctx.sceneMirror.scene };
-    if (!next) ctx.authoredMirror = null;
-    ctx.playTarget = next ? (isPlayTarget(target) ? target : (ctx.playTarget ?? 'pie')) : null;
-    const wasPlaying = ctx.playing;
-    ctx.playing = next;
-    // SA03: Stop tears the instances down, Play starts them fresh. SB05: a Play without a
-    // restart is a re-link's resend (the output reloaded), not a press: stopped scripts stay off
-    scripts.setPlaying(next, r === true);
-    // SB02: Stop imports a save made during the Play (the props schema of Edit)
-    if (wasPlaying && !next && scriptProject) stopScriptProject(scriptProject);
-    if (r === true) restart(next ? 'play' : 'stop');
-    console.info(`[engine] play.set: ${next ? 'Play' : 'Edit'}${r === true ? ' (restarted)' : ''}`);
-    endpoint.emit({ type: 'play.state', playing: ctx.playing });
-  });
-  // RV02: a new editor link asks first (before its snapshot / play.set): an editor that reloaded
-  // while this output plays adopts the running Play instead of dropping it to Edit
-  endpoint.handle('play.link', (): PlayLinkState => ({
-    playing: ctx.playing,
-    target: ctx.playing ? ctx.playTarget : null,
-    relinked: ctx.editorLinks > 1,
-    scene:
-      ctx.playing && ctx.sceneMirror.name !== null && ctx.sceneMirror.source === 'editor'
-        ? {
-            name: ctx.sceneMirror.name,
-            scene: ctx.sceneMirror.scene,
-            runtime: ctx.sceneMirror.runtime,
-          }
-        : null,
-  }));
-  endpoint.onCommand('play.request', ({ action }) => {
-    if (isPlayRequest(action)) requestPlay(action, 'command');
-  });
+  // P404 / RV02: Play state from the editor, Play requests to it (engine-service/play.ts)
+  const { requestPlay } = createPlay(ctx, { scripts, scriptProject, restart });
   const MONITOR_SURFACE: Record<MonitorName, SurfaceName> = {
     game: 'gameMonitor',
   };
