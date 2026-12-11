@@ -204,11 +204,32 @@ export type ScriptContext = {
   readonly time: number;
   readonly dt: number;
   readonly fixedDt: number;
-  readonly timeline: {
-    readonly time: number;
-  };
+  /**
+   * TL05 (decision 0028 §6): the main director's clock (the first enabled `timelineDirector`).
+   * Without one (or before a director is wired) it follows the host clock: `time` = `ctx.time`,
+   * `dt` = `ctx.dt`, `tick` / `frame` at the default rates (24000 ticks/s, 60 fps),
+   * `playing` = true while Play runs.
+   */
+  readonly timeline: ScriptTimeline;
   readonly random: () => number;
 };
+/** TL05: `ctx.timeline` (decision 0028 §6). */
+export type ScriptTimeline = {
+  /** Seconds (`tick / tickResolution`). */
+  readonly time: number;
+  /** Display frames (`tick / ticksPerFrame`, unrounded). */
+  readonly frame: number;
+  /** Ticks (may be unrounded: the audio clock). */
+  readonly tick: number;
+  /** Seconds since the previous frame; 0 on pause, at the end and on a seek frame. */
+  readonly dt: number;
+  readonly playing: boolean;
+};
+/** TL05: the default tick resolution (ticks per second) and display rate (decision 0028 §1). */
+export declare const DEFAULT_TICK_RESOLUTION = 24000;
+export declare const DEFAULT_DISPLAY_RATE = 60;
+/** TL05: `ctx.timeline` while no director drives it: the host clock at the default rates. */
+export declare function hostTimeline(time: number, dt: number): ScriptTimeline;
 /**
  * One component instance as its own hooks see it (`self`): the same object for the instance's
  * whole life; `props` read live (the stored data of this frame with the override patch).
@@ -241,6 +262,15 @@ export type ComponentHook<P extends PropsSchema, S extends object = NoState> = (
   self: ComponentSelf<P, S>,
   ctx: ScriptContext,
 ) => void;
+/**
+ * TL05 (decision 0028 §6): `onTimeline` / `onSeek`: `t` = the main director's seconds
+ * (`ctx.timeline.time`).
+ */
+export type ComponentTimelineHook<P extends PropsSchema, S extends object = NoState> = (
+  self: ComponentSelf<P, S>,
+  t: number,
+  ctx: ScriptContext,
+) => void;
 /** A function a timeline event track may call (F2). */
 export type ComponentEvent<P extends PropsSchema, S extends object = NoState> = (
   self: ComponentSelf<P, S>,
@@ -258,6 +288,8 @@ export declare const COMPONENT_HOOKS: readonly [
   'onDestroy',
 ];
 export type ComponentHookName = (typeof COMPONENT_HOOKS)[number];
+/** TL05: every stage a component's code runs in (the lifecycle hooks + the timeline hooks). */
+export type ComponentStageName = ComponentHookName | 'onTimeline' | 'onSeek';
 export type ComponentSpec<P extends PropsSchema, S extends object = NoState> = {
   /** The component type id, stored in scenes (not the file name: renaming the file keeps it). */
   id: string;
@@ -271,11 +303,19 @@ export type ComponentSpec<P extends PropsSchema, S extends object = NoState> = {
   lateUpdate?: ComponentHook<P, S>;
   onDisable?: ComponentHook<P, S>;
   onDestroy?: ComponentHook<P, S>;
-  /** Reserved for F2: right after the timeline writes values (also while scrubbing in Edit). */
-  onTimeline?: (self: ComponentSelf<P, S>, t: number) => void;
-  /** Reserved for F2: the timeline jumped to `t`. */
-  onSeek?: (self: ComponentSelf<P, S>, t: number) => void;
-  /** Functions timeline event tracks call (F2). Stored, not called in F1. */
+  /**
+   * TL05 (decision 0028 §6): every frame right after the timeline evaluation (after the
+   * update-before systems, before fixedUpdate), also while paused; only while a director runs.
+   */
+  onTimeline?: ComponentTimelineHook<P, S>;
+  /** TL05: the main director jumped to `t` (a seek; a loop wrap is no seek). */
+  onSeek?: ComponentTimelineHook<P, S>;
+  /**
+   * TL05 (decision 0028 §9): `onTimeline` also runs in Edit while the timeline Preview is on
+   * (those instances get no `start` / `update`). Default false: Edit runs no user code.
+   */
+  previewInEdit?: boolean;
+  /** Functions timeline event tracks call (F2 slice C). Stored, not called yet. */
   events?: {
     readonly [name: string]: ComponentEvent<P, S>;
   };

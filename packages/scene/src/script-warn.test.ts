@@ -48,11 +48,11 @@ describe('RC01: script warnings are bounded per run', () => {
   });
 
   it('a reserved-hook warning is given again after a reset (C-AZ-2)', () => {
-    defineComponent({ id: 'rc01-res', onSeek: () => {} });
-    defineComponent({ id: 'rc01-res', onSeek: () => {} });
+    defineComponent({ id: 'rc01-res', events: { e: () => {} } });
+    defineComponent({ id: 'rc01-res', events: { e: () => {} } });
     expect(got.filter((m) => m.includes('rc01-res'))).toHaveLength(1);
     resetScriptWarn();
-    defineComponent({ id: 'rc01-res', onSeek: () => {} });
+    defineComponent({ id: 'rc01-res', events: { e: () => {} } });
     expect(got.filter((m) => m.includes('rc01-res'))).toHaveLength(2);
   });
 });

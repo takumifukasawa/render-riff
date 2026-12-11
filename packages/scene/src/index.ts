@@ -27,4 +27,5 @@ export * from './core';
 export * from './migrate';
 export * from './checks';
 export * from './cameras';
+export * from './timeline-director';
 export * from './post-process';

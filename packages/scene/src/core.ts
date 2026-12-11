@@ -35,6 +35,12 @@ import {
   sceneRegistry,
   type SceneRegistry,
 } from './registry';
+import {
+  defaultTimelineDirectorData,
+  TIMELINE_DIRECTOR_COMPONENT,
+  TIMELINE_DIRECTOR_PROPS,
+  timelineDirectorProblem,
+} from './timeline-director';
 import { DEFAULT_SDF_MAP_FILE, isSdfMapFile, type JsonObject } from './types';
 
 /** Default colour of a new cube (sRGB-authored, light grey). */
@@ -280,6 +286,16 @@ export function registerCoreTypes(r: SceneRegistry): void {
       secondsProblem(c, 'positionLag', false) ??
       secondsProblem(c, 'rotationLag', false) ??
       enabledProblem(c),
+  });
+  // TL05 (decision 0028 §8): plays a timeline asset; the inspector draws its props (no section)
+  registerComponentType(r, {
+    id: TIMELINE_DIRECTOR_COMPONENT,
+    label: 'Timeline Director',
+    owner: 'core',
+    addable: true,
+    defaultData: () => defaultTimelineDirectorData(),
+    props: TIMELINE_DIRECTOR_PROPS,
+    validate: (d) => timelineDirectorProblem(d),
   });
 
   // Legacy v1 component (R411): kept on migrated entities, never read, not offered in Add
