@@ -23,10 +23,7 @@ import {
   type LastGoodParam,
 } from '../../../shared/last-good';
 import {
-  type ParamDecl,
   type ParamValue,
-  coerce,
-  setParamAny,
   createParamRegistry,
   registerParamSet,
   createControlBindings,
@@ -118,11 +115,8 @@ import {
 import { MEASURE_COUNT, runMeasure } from '../live/measure';
 import { applyFieldUpdate } from '../stage3/field/active-field';
 import { createStage3Runtime, STAGE3_AUTOSHOW, type Stage3Runtime } from '../stage3/stage3-runtime';
-import { LIGHTING_PARAMS } from '../stage3/scene/lighting-params';
-import { SHADOW_PARAMS } from '../stage3/scene/shadow-params';
-import { SDF_PARAMS } from '../stage3/scene/sdf-params';
 import { applyLaneUpdate } from '../stage3/vfx/active-layer';
-import { createUserPassApply, loadGradeLut, type UserPassApply } from './user-passes';
+import { createUserPassApply, type UserPassApply } from './user-passes';
 import { mergeSceneSettings } from '../stage3/view/scene-view';
 import { openMonitorWindow, type MonitorWindow, type OpenMonitorOptions } from './monitor-windows';
 import {
@@ -158,6 +152,7 @@ import {
 import { isRenderResolutionPreset } from './render-resolution';
 import { createPostVolumeOutput, syncPostVolume } from './post-volume';
 import { createEngineContext, MIDI_SLOTS, type EngineContext } from './engine-service/context';
+import { createParams } from './engine-service/params';
 import { createPlay } from './engine-service/play';
 import { createScripts } from './engine-service/scripts';
 import type { OutputSurfaces, SurfaceName } from './surfaces';
@@ -257,17 +252,6 @@ const USER_PASS_FUNCTION_IDS = [
 
 /** T416: an SDF map file's function id (`sdf.<name>`). */
 const isSdfMapId = (id: string): boolean => sdfMapFileOf(id) !== null;
-
-/**
- * R413 (review 4b F1): stage-3 params the editor sets while the view is closed (the Inspector's
- * Lighting / Shadow / SDF sections): checked against their declaration, kept in `paramState` and
- * applied when the view opens (and saved in last-good meanwhile).
- */
-const CLOSED_VIEW_PARAMS: ReadonlyMap<string, ParamDecl> = new Map(
-  [LIGHTING_PARAMS, SHADOW_PARAMS, SDF_PARAMS].flatMap((schema) =>
-    schema.params.map((p): [string, ParamDecl] => [`${schema.id}.${p.id}`, p]),
-  ),
-);
 
 /** Slot meters in the editor: at most this often (ms). */
 const MIDI_STATE_MS = 33;
@@ -986,41 +970,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   endpoint.onCommand('particles.reset', () => resetParticles('command'));
   // P404: Restart = Stop + Play, owned by the editor's Play state (a local restart without one)
   endpoint.onCommand('scene.restart', () => requestPlay('restart', 'command'));
-  endpoint.onCommand('param.set', ({ id, value }) => {
-    ctx.userParams.add(id);
-    // host post params (`bloom.*`, `tonemap.*`, T407) exist without the stage-3 view
-    if (d.host.post.set(id, value)) return;
-    if (id.startsWith('panic.')) {
-      setParamAny(d.host.panic.set, id.slice('panic.'.length), value);
-      return;
-    }
-    if (ctx.runtime) {
-      if (!ctx.runtime.setParam(id, value)) console.warn(`[engine] param.set: no param ${id}`);
-      return;
-    }
-    // R413 (review 4b F1): the view is closed: a Lighting / Shadow / SDF value waits for it
-    const decl = CLOSED_VIEW_PARAMS.get(id);
-    if (!decl) {
-      console.warn(`[engine] param.set: ${id} needs the stage-3 view (closed)`);
-      return;
-    }
-    const c = coerce(decl, value);
-    if (!c.ok) {
-      console.warn(`[engine] param.set: ${id}: ${c.error}`);
-      return;
-    }
-    ctx.paramState[id] = (Array.isArray(c.value) ? [...c.value] : c.value) as LastGoodParam;
-  });
-
-  const setLut = (path: string) =>
-    loadGradeLut(d.host, d.sketch, path).then((status) => {
-      ctx.lut = status;
-      if (status.error) console.warn(`[post] grade.lut: ${status.error}`);
-    });
-  endpoint.onCommand('grade.lut', ({ path }) => {
-    ctx.userParams.add(LAST_GOOD_LUT_ID);
-    void setLut(path);
-  });
+  // param.set, grade.lut, render.resolution (engine-service/params.ts)
+  const { setLut } = createParams(ctx, { host: d.host, sketch: d.sketch });
 
   subscribeOutputSurfaces(d.surfaces, (name, canvas) => {
     if (name === 'stage1') attachStage1(canvas);
@@ -1190,12 +1141,6 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // The monitors' canvases die with this page: close their windows with it.
   globalThis.addEventListener?.('pagehide', () => {
     for (const m of [...ctx.monitors.keys()]) closeMonitor(m, true);
-  });
-
-  // --- render resolution (all views) ---------------------------------------------------------
-  endpoint.onCommand('render.resolution', ({ preset }) => {
-    ctx.userParams.add(LAST_GOOD_RESOLUTION_ID);
-    setRenderResolutionRenderHost(d.host, preset);
   });
 
   // --- dev: measure (measure builds only: it replaces the live stage-1 shader, R401) ----------
