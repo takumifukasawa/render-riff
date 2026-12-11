@@ -2,7 +2,7 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-12-09
+最終更新: 2026-12-11
 
 ## いま何をしているか（1〜3 行）
 
@@ -19,15 +19,14 @@
 | push | `stage4` は b6a6887（F1 slice C、2026-12-09）まで push 済み。push 前の `--full` は 2 回とも 23/1（A11、次に A7。どちらもタイミングの既知の失敗）で、ユーザーが手で push | `git log --oneline origin/stage4..HEAD` |
 | SV02 | SV02a-i・SV02f・最終レビュー修正（SV02R / SV02R2）まで merge 済み（42f173b）。エンジンが Scene view のパーツを描く形だけになった（フラグと 2D の描画は削除）。ユーザー目視済み | plans/completed/sv02-engine-drawn-gizmo.md |
 | 検査の高速化 | 完了（CS01〜CS06、CSR01、2026-12-09）。タスクの `--since` は関係する e2e だけ（areas.json + smoke 5 本、docs だけなら 30 s）、`--full` は全部。e2e は機械全体で 1 本ずつ（`scripts/e2e-lock.sh`）なので worktree を並べてよい。人の作業: 本番の機材で `IDLE_FRONT=1` の idle spike（tech-debt RF01 "CS06"） | plans/completed/check-speed.md、decisions/0025・0026 |
-| harness | 2.5.1。実装後の検査は `harness check --since auto`（e2e は関係する spec だけ、決定 0025）。push の前に `--full` | `bash .harness/bin/harness status` / `doctor` |
+| harness | 2.7.1。実装後の検査は `harness check --since auto`（e2e は関係する spec だけ、決定 0025）。push の前に `--full` | `bash .harness/bin/harness status` / `doctor` |
 | プロジェクトのスキル | `worktree-task` / `dev-run`（`scripts/agent/`）。汎用版は agent-skills の PR #2（`parallel-worktree-task` / `skill-candidates-from-logs`、レビュー待ち） | `.agents/skills/`、docs/README.md |
 
 ## NEXT（依存順）
 
-1. **テスト方法の見直し**（[plans/active/test-strategy.md](plans/active/test-strategy.md)）。TS01〜TS04 は済み（2026-12-10。決定 [0027](decisions/0027-e2e-scope-areas-and-unmapped-default.md)、e2e の選び方を作り直した）。
-   - **次は TS05**（`engine-service.ts` の context と timeline 部分の分割。推定 2〜3 時間）。**ユーザーの確認を取ってから始める**。2 つに分ける案（context だけ → timeline の切り出し）を推奨済み。
+1. **テスト方法の見直し**（[plans/active/test-strategy.md](plans/active/test-strategy.md)）。TS01〜TS05 は済み（TS05 は 2026-12-11 に TS05a / TS05b の 2 段で完了: `host/engine-service/` に `context.ts`、`play.ts`、`scripts.ts`、`params.ts`。F2 の `timeline.ts` も同じ形 `createTimeline(ctx, deps)` + areas.json の行で足す）。
    - 小さい残り: `run-check.sh` と `.harness/checks.sh` の古いコメント（unmapped → 全部）、main で一度全 spec を回して `last-full-report.json` を作る（`node scripts/e2e-report.mjs --top 10`）。
-   - stage4 は push していない（TS03 / TS04、決定 0027、harness 2.7.1 ほか）。
+   - stage4 は push していない（TS03〜TS05、決定 0027、harness 2.7.1 ほか）。push の前に `--full`。
 2. A7（grade）が slice C の後、load average 6.5 でも単独で 3 回中 1 回落ちた。output の毎フレームの処理（iPhone の姿勢、MIDI の値の固定、警告）が増えた影響か、9e850e1 と今で数十回ずつ回して比べる（TS02 のタイミングの段と一緒に扱ってよい）。
 3. F1 の試用（ユーザー）: デモ `sketches/scenes/f1-demo.scene.json`、Inspector の MIDI "Keyboard device"、Modules セクション。確かめてほしい決定: keyboard device は packaged でも使える（既定 off）、keymap は localStorage。その後 slice D（spawn）を決める。
 4. 残り: T408（LiMixer とのルック比較、人間）、packaged の app で `rr-script:` の import（tech-debt 2026-12-08）、project.ts resolveOnce の同期 stat、プロジェクターでの配置の確認、Windows のメニューバーの目視。
