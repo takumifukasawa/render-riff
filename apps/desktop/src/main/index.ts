@@ -36,6 +36,7 @@ import { openProjectAtStart, projectRoot, sampleDir } from './project';
 import { checkSampleProjectDir } from './project-new';
 import { registerUiLayoutIpc } from './ui-layout-ipc';
 import { registerSceneIpc } from './scene-ipc';
+import { registerTimelineIpc } from './timeline-ipc';
 import { registerProjectFilesIpc } from './project-files-ipc';
 import { registerChromeIpc, watchMaximized } from './chrome-ipc';
 import {
@@ -92,6 +93,7 @@ registerLastGoodIpc(projectRoot); // RV01: one last-good file per project
 registerSessionValuesIpc();
 registerUiLayoutIpc(projectRoot);
 const sceneIpc = registerSceneIpc(projectRoot);
+const timelineIpc = registerTimelineIpc(projectRoot); // TL07
 registerPlaySettingsIpc();
 // PJ02: File > New / Open / Open Recent and the first-start picker (the menu is rebuilt when the recent list changes)
 registerProjectIpc(() => recentChanged());
@@ -286,6 +288,7 @@ function createOutputWindow(): void {
     log: (l) => console.log(l),
   });
   const win = createAppWindow('output');
+  timelineIpc.watchFor(win); // TL07
   // the user dragged / resized the windowed output: remember it (T423; ignored in background mode)
   win.on('moved', () => placer?.noteBounds(win.getBounds()));
   win.on('resized', () => placer?.noteBounds(win.getBounds()));
@@ -311,6 +314,7 @@ function createEditorWindow(): void {
   watchMaximized(win);
   // the editor shows the sketch files (external-change pushes) and the capture status
   sketchIpc.watchFor(win);
+  timelineIpc.watchFor(win); // TL07
   capture?.addStatusWindow(win);
   // the output goes beside the editor: place it again once the editor has its real bounds
   win.once('ready-to-show', () => placer?.place(false));

@@ -44,6 +44,7 @@ export const OUTPUT_POWERS = {
   sketch: 'Read and write the project’s sketch files',
   capture:
     'Find and connect to iPhones over USB and Wi-Fi (local network), record their feed to the app’s data folder and play recordings',
+  timelineFiles: 'Read the project’s timeline files (read-only)',
   menu: null,
   lastGood: 'Read and write the project’s last-good state file',
   sessionValues: 'Read and write the live values the app keeps while it runs',

@@ -680,7 +680,12 @@
     },
     {
       "name": "timeline",
-      "paths": ["packages/timeline/**"],
+      "paths": [
+        "packages/timeline/**",
+        "apps/desktop/src/main/timeline-*.ts",
+        "apps/desktop/src/shared/timeline-files.ts",
+        "apps/desktop/src/preload/timeline.ts"
+      ],
       "specs": []
     }
   ]
