@@ -138,11 +138,7 @@ import { SHADOW_PARAMS } from '../stage3/scene/shadow-params';
 import { SDF_PARAMS } from '../stage3/scene/sdf-params';
 import { applyLaneUpdate } from '../stage3/vfx/active-layer';
 import { createUserPassApply, loadGradeLut, type UserPassApply } from './user-passes';
-import {
-  DEFAULT_SCENE_SETTINGS,
-  mergeSceneSettings,
-  type SceneViewSettings,
-} from '../stage3/view/scene-view';
+import { mergeSceneSettings } from '../stage3/view/scene-view';
 import { openMonitorWindow, type MonitorWindow, type OpenMonitorOptions } from './monitor-windows';
 import {
   createSceneTabOutput,
@@ -503,7 +499,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     for (const id of USER_PASS_FUNCTION_IDS)
       appliers.set(id, async (text) => (await userPasses.apply(id, text)) ?? null);
   }
-  d.host.user.inputs.midi = () => midi;
+  d.host.user.inputs.midi = () => ctx.midi;
   /** The applier of a function id: the fixed ones, or an SDF map file's (`sdf.<name>`, T416). */
   const applierOf = (id: string): ((text: string) => Promise<ApplyOutcome | null>) | undefined =>
     appliers.get(id) ??
@@ -566,7 +562,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const readParams = (): void => {
     for (const [id, v] of Object.entries(d.host.post.values()))
       ctx.paramState[id] = v as LastGoodParam;
-    const hud = runtime?.snapshot().params;
+    const hud = ctx.runtime?.snapshot().params;
     if (hud) for (const [id, v] of Object.entries(hud)) ctx.paramState[id] = v as LastGoodParam;
     ctx.paramState[LAST_GOOD_LUT_ID] = ctx.lut.path;
     ctx.paramState[LAST_GOOD_RESOLUTION_ID] = renderResolutionRenderHost(d.host);
@@ -595,7 +591,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           ? { scene: { name: ctx.sceneMirror.name, scene: ctx.sceneMirror.scene } }
           : {}),
       // R413: a reopen the start restore is about to do counts as open (a save meanwhile keeps it)
-      stage3Open: stage3Open || reopenPending,
+      stage3Open: ctx.stage3Open || ctx.reopenPending,
     };
     savedParams = JSON.stringify(doc.params);
     if (doc.scene) ctx.lastSavedScene = doc.scene;
@@ -616,7 +612,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     if (
       JSON.stringify(settingParams(ctx.paramState)) !== savedParams ||
       ctx.sceneMirror.revision !== ctx.savedSceneRevision ||
-      (stage3Open || reopenPending) !== savedStage3Open
+      (ctx.stage3Open || ctx.reopenPending) !== savedStage3Open
     )
       void saveLastGood();
   };
@@ -640,7 +636,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         console.warn(`[engine] session value ${id}: ${String(e)}`);
         continue;
       }
-      if (runtime?.setParam(id, v as ParamValue)) continue;
+      if (ctx.runtime?.setParam(id, v as ParamValue)) continue;
       ctx.paramState[id] = v;
     }
   };
@@ -701,7 +697,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   endpoint.onCommand('sceneDoc.ops', (msg) => {
     noteOpSceneTabOutput(sceneTab, msg.seq);
     const r = opsSceneMirror(ctx.sceneMirror, msg);
-    runtime?.boostScene(); // RF02: show the edit on the next frame, not the next divisor tick
+    ctx.runtime?.boostScene(); // RF02: show the edit on the next frame, not the next divisor tick
     syncPost();
     if (r !== 'resync' || resyncAsked) return;
     resyncAsked = true;
@@ -768,12 +764,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   });
 
   // --- MIDI mirror ---------------------------------------------------------------------------
-  const midi = new Float32Array(MIDI_SLOTS);
-  const midiListeners = new Set<(s: Float32Array) => void>();
-  setMidiSourceEngine(engine, () => midi);
+  setMidiSourceEngine(engine, () => ctx.midi);
   const setSlots = (slots: ArrayLike<number>) => {
-    for (let i = 0; i < MIDI_SLOTS; i++) midi[i] = slots[i] ?? 0;
-    for (const l of [...midiListeners]) l(midi);
+    for (let i = 0; i < MIDI_SLOTS; i++) ctx.midi[i] = slots[i] ?? 0;
+    for (const l of [...ctx.midiListeners]) l(ctx.midi);
   };
   // T411: the output window's own Web MIDI input
   const midiIn = d.midi;
@@ -836,15 +830,6 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   };
 
   // --- stage 3 -------------------------------------------------------------------------------
-  let stage3Open = d.stage3Open ?? STAGE3_AUTOSHOW;
-  /** R413: the editor opened / closed the view this session (the start restore never overrides it). */
-  let userStage3 = false;
-  /** R413: the start restore will reopen the view (saved last-good `stage3Open`). */
-  let reopenPending = false;
-  /** R413: monitor windows asked for while the view was closed: opened with it. */
-  const pendingMonitors = new Set<MonitorName>();
-  const monitors = new Map<MonitorName, { win: MonitorWindow; detach: () => void }>();
-  let runtime: Stage3Runtime | null = null;
   // SB02 (decision 0022 E): the project's scripts/** loaded into the module registry (`project`)
   const scriptProject = d.scripts
     ? createScriptProject({
@@ -862,7 +847,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   setScriptWarnSink((message) => endpoint.emit({ type: 'script.warn', message }));
   setIphoneSource(
     iphoneInput,
-    () => runtime?.iphoneFeed() ?? { pose: null, state: 'disconnected' },
+    () => ctx.runtime?.iphoneFeed() ?? { pose: null, state: 'disconnected' },
   );
   // SA03 (decision 0022 B / E): the component scripts run here, in Play only, on the scene mirror
   const scripts = createScriptOutput({
@@ -875,7 +860,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     addClient: (c) => addClientRenderHost(d.host, c),
     scene: () => (ctx.sceneMirror.source === 'none' ? null : ctx.sceneMirror.scene),
     resolveParam: (id) => {
-      const v = runtime?.readParam(id) ?? d.host.post.values()[id];
+      const v = ctx.runtime?.readParam(id) ?? d.host.post.values()[id];
       return typeof v === 'number' ? v : undefined;
     },
     emit: (e) => endpoint.emit({ type: 'script.error', ...e }),
@@ -886,10 +871,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     // SB05: Panic Safe stops the scripts (until a Play / Restart made with Safe off)
     safe: () => d.host.panic.mode() === 'bypass',
     // SC04b: `render-riff/vfx` bursts go to the stage-3 view's VFX lanes (none while it is closed)
-    burst: (lane, n) => runtime?.burstVfx(lane, n) ?? false,
+    burst: (lane, n) => ctx.runtime?.burstVfx(lane, n) ?? false,
     // RC01: a Restart / Stop ends the run's bursts that no lane step consumed yet; a burst needs a live capture
-    clearBursts: () => runtime?.clearBursts(),
-    captureLive: () => runtime?.captureLive() ?? false,
+    clearBursts: () => ctx.runtime?.clearBursts(),
+    captureLive: () => ctx.runtime?.captureLive() ?? false,
   });
   // RV02: the Post Process Volume follows script writes (after the scripts, before the views)
   addClientRenderHost(d.host, { order: SCRIPT_CLIENT_ORDER + 10, frame: () => syncPost() });
@@ -897,9 +882,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const particlesReset = createParticlesResetTrigger();
   const resetParticles = (from: string) => {
     const free = resetParticlesEngine(engine);
-    runtime?.resetParticles();
+    ctx.runtime?.resetParticles();
     console.info(
-      `[engine] particles.reset (${from}): free particles ${free ? 're-seeded' : 'not running'}, VFX lanes ${runtime ? 'respawn' : 'closed'}`,
+      `[engine] particles.reset (${from}): free particles ${free ? 're-seeded' : 'not running'}, VFX lanes ${ctx.runtime ? 'respawn' : 'closed'}`,
     );
   };
   // C403 `scene.restart` (decision 0015 Q97): the output from the app-start state. Shader time 0
@@ -919,7 +904,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     scripts.restart(); // SA03: every instance torn down, ctx.random back to its seed
     resetParticles('restart');
     for (const set of d.host.post.sets) resetParams(set);
-    runtime?.restart();
+    ctx.runtime?.restart();
     for (const id of Object.keys(ctx.paramState))
       if (!LAST_GOOD_SETTING_PARAM_IDS.has(id) && !RESERVED_PARAM_IDS.has(id))
         delete ctx.paramState[id];
@@ -1025,9 +1010,6 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   endpoint.onCommand('play.request', ({ action }) => {
     if (isPlayRequest(action)) requestPlay(action, 'command');
   });
-  let sceneSettings: SceneViewSettings = { ...DEFAULT_SCENE_SETTINGS };
-  /** RF02: `scene.input` messages of the editor handled (counted in order, after the input). */
-  let sceneInputs = 0;
   const MONITOR_SURFACE: Record<MonitorName, SurfaceName> = {
     game: 'gameMonitor',
   };
@@ -1045,37 +1027,37 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       scriptDriven: scripts.drivenFields(),
     }),
   });
-  const syncScene = () => runtime?.setSceneSurfaces({ tab: sceneTab.surface });
+  const syncScene = () => ctx.runtime?.setSceneSurfaces({ tab: sceneTab.surface });
   // GV01: set once the Game view tab output exists (below)
   let syncGameTab: () => void = () => {};
   const syncMonitors = () => {
-    runtime?.setGameMonitor(canvasOutputSurfaces(d.surfaces, 'gameMonitor'));
+    ctx.runtime?.setGameMonitor(canvasOutputSurfaces(d.surfaces, 'gameMonitor'));
     syncScene();
     syncGameTab();
   };
   const syncStage3 = () => {
     const canvas = canvasOutputSurfaces(d.surfaces, 'stage3');
-    if (stage3Open && canvas && !runtime) {
-      runtime = createStage3Runtime({
+    if (ctx.stage3Open && canvas && !ctx.runtime) {
+      ctx.runtime = createStage3Runtime({
         canvas,
         host: d.host,
         engine,
         compile: compiler ? (req) => compiler.compile(req) : null,
         sketch: d.sketch,
-        midiSlots: () => midi,
+        midiSlots: () => ctx.midi,
         onMidiSlots: (cb) => {
-          midiListeners.add(cb);
-          return () => void midiListeners.delete(cb);
+          ctx.midiListeners.add(cb);
+          return () => void ctx.midiListeners.delete(cb);
         },
         onDiagnostics: emitDiagnostics,
-        sceneSettings: () => sceneSettings,
+        sceneSettings: () => ctx.sceneSettings,
         // SC02: the stage-3 views render the mirror's entities; SA04: with the scripts' override
         // patch applied (the effective scene, its own revision: no op crosses the port)
         scene: () => scripts.view(ctx.sceneMirror),
         // SA04b: the patch rides on each Scene view tab frame (the editor lays its hit-tests out
         // on the effective pose of the picture it shows)
         sceneOverrides: () => scripts.patch(),
-        sceneInputs: () => sceneInputs,
+        sceneInputs: () => ctx.sceneInputs,
         // T414: the applied surface() material
         surface: (dev) => surfaceSlot.current(dev),
         // T416: the applied map(p) pipeline of each SDF map file
@@ -1092,41 +1074,41 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       // A new runtime starts from its defaults: bring back the saved / last known values.
       for (const [id, v] of Object.entries(ctx.paramState)) {
         if (!id.startsWith('bloom.') && !id.startsWith('tonemap.') && !RESERVED_PARAM_IDS.has(id))
-          runtime.setParam(id, v as ParamValue);
+          ctx.runtime.setParam(id, v as ParamValue);
       }
       syncMonitors();
-    } else if (runtime && (!stage3Open || !canvas)) {
+    } else if (ctx.runtime && (!ctx.stage3Open || !canvas)) {
       readParams(); // the view's params as they are now, not as of the last HUD tick
-      runtime.dispose();
-      runtime = null;
+      ctx.runtime.dispose();
+      ctx.runtime = null;
     }
   };
   const setStage3Open = (open: boolean) => {
-    if (open === stage3Open) return;
-    stage3Open = open;
+    if (open === ctx.stage3Open) return;
+    ctx.stage3Open = open;
     syncStage3();
     // the monitors show views of the stage-3 runtime: they close with it (R401)
-    if (!open) for (const m of [...monitors.keys()]) closeMonitor(m, true);
+    if (!open) for (const m of [...ctx.monitors.keys()]) closeMonitor(m, true);
     endpoint.emit({ type: 'stage3.open', open });
     // R413: monitor windows asked for while it was closed
     if (open)
-      for (const m of [...pendingMonitors]) {
-        pendingMonitors.delete(m);
+      for (const m of [...ctx.pendingMonitors]) {
+        ctx.pendingMonitors.delete(m);
         setMonitorOpen(m, true);
       }
     // R413 (review 4b F1): a restart comes back with the view as it is now
     if (ctx.lastGoodRead) void saveLastGood();
   };
-  endpoint.emit({ type: 'stage3.open', open: stage3Open });
+  endpoint.emit({ type: 'stage3.open', open: ctx.stage3Open });
   endpoint.onCommand('stage3.setOpen', ({ open }) => {
-    userStage3 = true;
-    reopenPending = false;
+    ctx.userStage3 = true;
+    ctx.reopenPending = false;
     setStage3Open(open);
   });
-  endpoint.onCommand('stage3.input', ({ input }) => runtime?.input(input));
-  endpoint.onCommand('stage3.orientationMode', ({ mode }) => runtime?.setOrientationMode(mode));
-  endpoint.onCommand('field.action', ({ action }) => runtime?.fieldAction(action));
-  endpoint.onCommand('free.reanchor', () => runtime?.reanchorFree());
+  endpoint.onCommand('stage3.input', ({ input }) => ctx.runtime?.input(input));
+  endpoint.onCommand('stage3.orientationMode', ({ mode }) => ctx.runtime?.setOrientationMode(mode));
+  endpoint.onCommand('field.action', ({ action }) => ctx.runtime?.fieldAction(action));
+  endpoint.onCommand('free.reanchor', () => ctx.runtime?.reanchorFree());
   endpoint.onCommand('particles.reset', () => resetParticles('command'));
   // P404: Restart = Stop + Play, owned by the editor's Play state (a local restart without one)
   endpoint.onCommand('scene.restart', () => requestPlay('restart', 'command'));
@@ -1138,8 +1120,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       setParamAny(d.host.panic.set, id.slice('panic.'.length), value);
       return;
     }
-    if (runtime) {
-      if (!runtime.setParam(id, value)) console.warn(`[engine] param.set: no param ${id}`);
+    if (ctx.runtime) {
+      if (!ctx.runtime.setParam(id, value)) console.warn(`[engine] param.set: no param ${id}`);
       return;
     }
     // R413 (review 4b F1): the view is closed: a Lighting / Shadow / SDF value waits for it
@@ -1168,7 +1150,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
 
   subscribeOutputSurfaces(d.surfaces, (name, canvas) => {
     if (name === 'stage1') attachStage1(canvas);
-    else if (name === 'gameMonitor') runtime?.setGameMonitor(canvas);
+    else if (name === 'gameMonitor') ctx.runtime?.setGameMonitor(canvas);
     else syncStage3();
   });
   const s1 = canvasOutputSurfaces(d.surfaces, 'stage1');
@@ -1185,9 +1167,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     // start over on the new one (nothing in flight; a late bitmap is closed)
     resetFrameSender(sceneTab.sender);
     resetFrameSender(gameTab.sender);
-    if (runtime) {
-      runtime.dispose();
-      runtime = null;
+    if (ctx.runtime) {
+      ctx.runtime.dispose();
+      ctx.runtime = null;
     }
     syncStage3();
     // T409: the user pipelines belonged to the lost device; build them again from the last-good
@@ -1225,8 +1207,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       ? t
       : null,
   );
-  const panicBindings = createControlBindings(panicRegistry, panicTargets, midi);
-  midiListeners.add((slots) => {
+  const panicBindings = createControlBindings(panicRegistry, panicTargets, ctx.midi);
+  ctx.midiListeners.add((slots) => {
     applyControlSlots(panicBindings, slots);
     if (pollParticlesResetTrigger(particlesReset)) resetParticles('MIDI');
     if (pollSceneRestartTrigger(sceneRestart)) requestPlay('restart', 'MIDI');
@@ -1242,28 +1224,28 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const emitMonitors = () =>
     endpoint.emit({
       type: 'monitor.state',
-      open: { game: monitors.has('game') },
-      scene: { ...sceneSettings },
+      open: { game: ctx.monitors.has('game') },
+      scene: { ...ctx.sceneSettings },
     });
   const openMonitor = d.openMonitor ?? ((name, o) => openMonitorWindow(name, o));
   const closeMonitor = (m: MonitorName, closeWindow: boolean) => {
-    const e = monitors.get(m);
+    const e = ctx.monitors.get(m);
     if (!e) return;
-    monitors.delete(m);
+    ctx.monitors.delete(m);
     e.detach();
     if (closeWindow) e.win.close();
     emitMonitors();
   };
   const setMonitorOpen = (m: MonitorName, open: boolean) => {
     if (!open) {
-      pendingMonitors.delete(m);
+      ctx.pendingMonitors.delete(m);
       return closeMonitor(m, true);
     }
-    if (monitors.has(m)) return;
-    if (!stage3Open) {
+    if (ctx.monitors.has(m)) return;
+    if (!ctx.stage3Open) {
       // R401: the monitors are views of the stage-3 runtime; without it they would stay black.
       // R413 (review 4b F1): the request is kept and the window opens with the view.
-      pendingMonitors.add(m);
+      ctx.pendingMonitors.add(m);
       console.info(`[engine] monitor ${m}: opens with the stage-3 view`);
       emitMonitors(); // the editor's button goes back to the real (closed) state
       return;
@@ -1274,7 +1256,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       return;
     }
     const unSurface = attachOutputSurfaces(d.surfaces, MONITOR_SURFACE[m], win.canvas);
-    monitors.set(m, { win, detach: unSurface });
+    ctx.monitors.set(m, { win, detach: unSurface });
     emitMonitors();
   };
   emitMonitors();
@@ -1287,8 +1269,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     setMonitorOpen(monitor, open === true);
   });
   endpoint.onCommand('scene.input', ({ input }) => {
-    runtime?.sceneInput(input);
-    sceneInputs++;
+    ctx.runtime?.sceneInput(input);
+    ctx.sceneInputs++;
   });
   endpoint.onCommand('sceneTab.set', ({ open, width, height }) => {
     if (setSceneTabOutput(sceneTab, open, width, height)) syncScene();
@@ -1300,17 +1282,17 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       return;
     }
     // SV02R: the state is the one source of Gizmos; the scene setting follows it at once
-    const patch = gizmosSettingSceneViewPartsOutput(sceneTab.parts, sceneSettings);
+    const patch = gizmosSettingSceneViewPartsOutput(sceneTab.parts, ctx.sceneSettings);
     if (patch) {
-      sceneSettings = mergeSceneSettings(sceneSettings, patch);
-      runtime?.setSceneSettings(sceneSettings);
+      ctx.sceneSettings = mergeSceneSettings(ctx.sceneSettings, patch);
+      ctx.runtime?.setSceneSettings(ctx.sceneSettings);
       emitMonitors();
     }
   });
   // P404 PIE: the Game view tab streams the picture the output renders anyway (stage 3 when open)
   // GV01: a Game view size of another aspect = a second Main Camera render while the tab is open
   const gameTab = createGameTabOutput(d.gameTab);
-  syncGameTab = () => runtime?.setGameTabSurface(gameTab.surface);
+  syncGameTab = () => ctx.runtime?.setGameTabSurface(gameTab.surface);
   endpoint.onCommand('gameTab.set', ({ open, width, height }) => {
     if (setGameTabOutput(gameTab, open, width, height)) syncGameTab();
   });
@@ -1321,19 +1303,19 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     if (!gameTab.open) return;
     offerGameTabOutput(
       gameTab,
-      runtime
+      ctx.runtime
         ? canvasOutputSurfaces(d.surfaces, 'stage3')
         : canvasOutputSurfaces(d.surfaces, 'stage1'),
     );
   });
   endpoint.onCommand('scene.settings', ({ settings }) => {
-    sceneSettings = mergeSceneSettings(sceneSettings, settings);
-    runtime?.setSceneSettings(sceneSettings);
+    ctx.sceneSettings = mergeSceneSettings(ctx.sceneSettings, settings);
+    ctx.runtime?.setSceneSettings(ctx.sceneSettings);
     emitMonitors();
   });
   // The monitors' canvases die with this page: close their windows with it.
   globalThis.addEventListener?.('pagehide', () => {
-    for (const m of [...monitors.keys()]) closeMonitor(m, true);
+    for (const m of [...ctx.monitors.keys()]) closeMonitor(m, true);
   });
 
   // --- render resolution (all views) ---------------------------------------------------------
@@ -1369,10 +1351,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   }
 
   // --- capture debug view (a dev view in the output window; T411) ----------------------------
-  let captureDebugOpen = d.captureDebugOpen ?? false;
   endpoint.onCommand('captureDebug.toggle', () => {
-    captureDebugOpen = !captureDebugOpen;
-    endpoint.emit({ type: 'captureDebug.open', open: captureDebugOpen });
+    ctx.captureDebugOpen = !ctx.captureDebugOpen;
+    endpoint.emit({ type: 'captureDebug.open', open: ctx.captureDebugOpen });
   });
 
   // --- SB02: project scripts: the first load (props schemas, diagnostics), then every save ------
@@ -1392,13 +1373,13 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     endpoint.emit({ type: 'sources.current', sources: Object.fromEntries(ctx.applied) });
   endpoint.onConnect(() => {
     endpoint.emit({ type: 'engine.status', status: getStatusEngine(engine) });
-    endpoint.emit({ type: 'stage3.open', open: stage3Open });
+    endpoint.emit({ type: 'stage3.open', open: ctx.stage3Open });
     emitMonitors();
     if (controller)
       endpoint.emit({ type: 'apply.metrics', samples: samplesApplyMetrics(controller.metrics) });
     emitMidi();
     emitSources();
-    endpoint.emit({ type: 'captureDebug.open', open: captureDebugOpen });
+    endpoint.emit({ type: 'captureDebug.open', open: ctx.captureDebugOpen });
     scripts.resendOverrides(); // SA04
     if (scriptProject) endpoint.emit({ type: 'scripts.state', ...scriptProject.state }); // SB02
   });
@@ -1423,7 +1404,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         lastGood: { state: ctx.restore.state, skipped: [...ctx.restore.skipped] },
         reseeds: s.reseeds,
       },
-      stage3: runtime?.snapshot() ?? null,
+      stage3: ctx.runtime?.snapshot() ?? null,
     });
     saveParamsIfChanged();
     checkRestoreStable();
@@ -1470,7 +1451,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           const sources = Object.entries(saved.sources).filter(([id]) => applierOf(id));
           // R413 (review 4b F1): the stage-3 view was open; reopened under the marker below (a
           // view the editor opened / closed meanwhile is the user's choice and stays)
-          const reopen = saved.stage3Open === true && !userStage3 && !stage3Open;
+          const reopen = saved.stage3Open === true && !ctx.userStage3 && !ctx.stage3Open;
           if (saved.restoring) {
             ctx.restore.state = 'skipped';
             ctx.restore.skipped = sources.map(([id]) => id);
@@ -1482,7 +1463,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           }
           for (const [id, v] of sources) if (!ctx.userApplied.has(id)) ctx.applied.set(id, v);
           if (sources.length === 0 && !reopen) return;
-          reopenPending = reopen;
+          ctx.reopenPending = reopen;
           if (!(await whenEngineReady(engine, 30_000))) {
             // R411 (review 4b F4): the restore never ran; SDF map texts that never went live must
             // not block their files' auto-load (the other texts stay for the next start)
@@ -1494,11 +1475,11 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           ctx.restore.state = 'restoring';
           await saveLastGood(); // the marker is on disk before any saved code runs
           // the stage-3 view first (the restored surface / SDF sources then draw in it)
-          if (reopenPending && !userStage3) {
-            reopenPending = false;
+          if (ctx.reopenPending && !ctx.userStage3) {
+            ctx.reopenPending = false;
             setStage3Open(true);
           }
-          reopenPending = false;
+          ctx.reopenPending = false;
           for (const [id, text] of sources) {
             if (ctx.userApplied.has(id)) continue; // the editor applied this function meanwhile
             const apply = applierOf(id)!;
@@ -1520,7 +1501,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     controller,
     engine,
     userPasses,
-    stage3: () => runtime,
+    stage3: () => ctx.runtime,
     scene: ctx.sceneMirror,
     restored,
     linkSceneTab: (port) => {
@@ -1550,11 +1531,11 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         return () => void sceneTab.taps.delete(tap);
       }
       return onEveryGraphFrameRenderHost(d.host, () =>
-        cb(canvasOutputSurfaces(d.surfaces, runtime ? 'stage3' : 'stage1')),
+        cb(canvasOutputSurfaces(d.surfaces, ctx.runtime ? 'stage3' : 'stage1')),
       );
     },
     sceneViewState: () =>
-      !sceneTab.open || !sceneTab.surface ? 'tabClosed' : runtime ? 'open' : 'stage3Closed',
+      !sceneTab.open || !sceneTab.surface ? 'tabClosed' : ctx.runtime ? 'open' : 'stage3Closed',
     sdfMaps: () => (sdfMaps ? statsSdfMaps(sdfMaps) : null),
   };
 }
