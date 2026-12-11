@@ -126,6 +126,7 @@ Entries below use one heading per item (date + title).
 
 ## 2026-12-05 narrow.spec "narrow Production: labelled rail" is intermittent
 - Failed once in GV01's task check (2bd80b4), passed when re-run alone. Next time: keep the error-context and compare with the header changes (HDR01) and the Game view toolbar.
+- 2026-12-12: "overflow guard: 760 x 900 and 1440 x 900" (Production 760 x 900, drawer inspector) failed twice under load (TL09 task check; check after merging TL04 / TL09, load ~8, other e2e queued); passed alone (26 passed). Not caused by the timeline uniforms (no layout change).
 
 ## 2026-12-05 Game view toolbar labels may be cut off
 - GV01's aspect menu sits in a narrow Select slot; long entries (e.g. "1920x1080") may truncate at small tab widths. Look-tuning item (0017).
