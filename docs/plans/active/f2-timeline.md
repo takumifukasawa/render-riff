@@ -29,7 +29,9 @@ To be split after the design is accepted.
 - 2026-12-11: plan created. Process: draft (facts from the code, the megademo and the decisions above, options, open questions) -> Fable review -> grilling with the user -> decision record -> tasks.
 
 - 2026-12-11 (user): curves need not match Unity. Marionetter matched Unity's AnimationCurve parameters only because the timeline was exported from Unity, and Unity's curve evaluation is unpublished (it was guesswork). F2 picks a well-defined curve function and documents its math.
+- 2026-12-11 (user): easing beyond linear / constant (ease-in etc., arbitrary custom easing curves); borrowing UE's curve functions is a fast route (not required). The intended way of using the timeline is close to UE Sequencer.
+- 2026-12-11 (user): timeline time should be integer-based (frame counts), not float seconds.
 
 ## Progress
 
-- 2026-12-11: design draft r1 requested.
+- 2026-12-11: design draft r1 written (`.harness/state/reports/F2-draft-r1.md`, 18 open questions, slices A-D); Fable review requested, with the two user inputs above.
