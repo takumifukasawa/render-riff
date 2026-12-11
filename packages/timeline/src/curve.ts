@@ -169,14 +169,27 @@ export function curveKeyIndex(c: BoundCurve, t: number): number {
   return findSegment(c, t);
 }
 
-/** The value of a number curve at `t` (NaN for no keys). */
-export function evalCurve(c: BoundCurve, t: number): number {
+/**
+ * The value of a number curve at `t` written to `out[index]` (NaN for no keys). The per-frame
+ * form: V8 boxes a double returned from a call it does not inline (16 B each), a typed-array
+ * store does not, so evaluators that must not allocate per frame use this one.
+ */
+export function evalCurveInto(c: BoundCurve, t: number, out: Float64Array, index: number): void {
   const n = c.count;
   const xs = c.xs;
   const vs = c.values;
-  if (n === 0) return NaN;
-  if (n === 1 || t < xs[0]!) return vs[0]!;
-  if (t >= xs[n - 1]!) return vs[n - 1]!;
+  if (n === 0) {
+    out[index] = NaN;
+    return;
+  }
+  if (n === 1 || t < xs[0]!) {
+    out[index] = vs[0]!;
+    return;
+  }
+  if (t >= xs[n - 1]!) {
+    out[index] = vs[n - 1]!;
+    return;
+  }
   const i = findSegment(c, t);
   const x0 = xs[i]!;
   const hx = xs[i + 1]! - x0;
@@ -185,21 +198,31 @@ export function evalCurve(c: BoundCurve, t: number): number {
   const v1 = vs[i + 1]!;
   switch (c.modes[i]) {
     case INTERP_LINEAR:
-      return v0 + (v1 - v0) * s;
+      out[index] = v0 + (v1 - v0) * s;
+      return;
     case INTERP_CUBIC: {
       const h = hx / c.unitsPerSecond;
       const s2 = s * s;
       const s3 = s2 * s;
-      return (
+      out[index] =
         (2 * s3 - 3 * s2 + 1) * v0 +
         (s3 - 2 * s2 + s) * h * c.outTangents[i]! +
         (-2 * s3 + 3 * s2) * v1 +
-        (s3 - s2) * h * c.inTangents[i + 1]!
-      );
+        (s3 - s2) * h * c.inTangents[i + 1]!;
+      return;
     }
     case INTERP_EASE:
-      return v0 + (v1 - v0) * c.eases[i]!(s);
+      out[index] = v0 + (v1 - v0) * c.eases[i]!(s);
+      return;
     default:
-      return v0;
+      out[index] = v0;
   }
+}
+
+const evalScratch = new Float64Array(1);
+
+/** The value of a number curve at `t` (NaN for no keys). See `evalCurveInto`. */
+export function evalCurve(c: BoundCurve, t: number): number {
+  evalCurveInto(c, t, evalScratch, 0);
+  return evalScratch[0]!;
 }
