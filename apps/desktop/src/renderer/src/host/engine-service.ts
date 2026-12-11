@@ -117,7 +117,7 @@ import {
   statsGameTabOutput,
   type GameTabOutputStats,
 } from './game-tab-output';
-import { isPlayRequest, isPlayTarget, type PlayRequest, type PlayTarget } from '../play/play-mode';
+import { isPlayRequest, isPlayTarget, type PlayRequest } from '../play/play-mode';
 import type { EngineStatus } from '../engine/status';
 import {
   createApplyController,
@@ -529,17 +529,6 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       void saveLastGood();
     }
   };
-  // P404 Play / Stop (decision 0015 Q110): the editor owns the state; the output runs in it.
-  // Edit (the start) = behaviours paused. Play / Stop come with C403's restart (`play.set`).
-  let playing = false;
-  /** P404: an editor is linked (a Play request has somewhere to go). */
-  let editorLinked = false;
-  /** P404: the authored scene while playing (last-good keeps it, not the Play override). */
-  let authoredMirror: { name: string; scene: Scene } | null = null;
-  /** RV02: where the running world is shown (the editor says so; reported back on a new link). */
-  let playTarget: PlayTarget | null = null;
-  /** RV02: editor links this page has had (a second one = the editor reloaded / crashed). */
-  let editorLinks = 0;
   // P401: the winning Post Process Volume authors the host post params (live values stay until
   // that field is edited); run after every mirror change. RV02: it reads the effective scene
   // (`scripts.view`: a script write to a volume's data counts) and also runs every host frame
@@ -596,9 +585,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         : {}),
       // P404: while playing the mirror holds the Play override: last-good keeps the authored scene
       // (RV02: never the override; unknown authored = the scene this page last saved, or none)
-      ...(playing
-        ? authoredMirror
-          ? { scene: authoredMirror }
+      ...(ctx.playing
+        ? ctx.authoredMirror
+          ? { scene: ctx.authoredMirror }
           : ctx.lastSavedScene
             ? { scene: ctx.lastSavedScene }
             : {}
@@ -863,7 +852,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         registry: moduleRegistry,
         sceneRegistry: appSceneRegistry, // SB03
         ...(d.scripts.moduleConfig ? { moduleConfig: () => d.scripts!.moduleConfig!() } : {}), // SC04
-        playing: () => playing,
+        playing: () => ctx.playing,
         emit: (e) => endpoint.emit({ type: 'scripts.state', ...e }),
       })
     : null;
@@ -965,24 +954,22 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   };
   const playTriggers = createPlayTriggers();
   const cameraTriggers = createCameraTriggers();
-  // RV02: the last request passed on (dedupe: the same one again within PLAY_REQUEST_DEDUPE_MS)
-  let lastRequest: { action: PlayRequest; at: number } | null = null;
   const requestPlay = (action: PlayRequest, from: string) => {
-    if (editorLinked) {
+    if (ctx.editorLinked) {
       // RV02 (decision 0013: latching actions send the requested absolute state): a toggle here
       // becomes Play or Stop from the state this output runs in, so a key and a MIDI edge (or a
       // double press across the round trip to the editor) give one Play, not Play then Stop
-      const asked: PlayRequest = action === 'toggle' ? (playing ? 'stop' : 'play') : action;
+      const asked: PlayRequest = action === 'toggle' ? (ctx.playing ? 'stop' : 'play') : action;
       const now = performance.now();
       if (
-        lastRequest &&
-        lastRequest.action === asked &&
-        now - lastRequest.at < PLAY_REQUEST_DEDUPE_MS
+        ctx.lastRequest &&
+        ctx.lastRequest.action === asked &&
+        now - ctx.lastRequest.at < PLAY_REQUEST_DEDUPE_MS
       ) {
         console.info(`[engine] play.${asked} (${from}): the same request just went, ignored`);
         return;
       }
-      lastRequest = { action: asked, at: now };
+      ctx.lastRequest = { action: asked, at: now };
       endpoint.emit({ type: 'play.request', action: asked });
       return;
     }
@@ -1004,13 +991,13 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     // snapshot is the still identical authored scene) may take the mirror. A re-link's snapshot
     // can be the override (output reload while playing): it is never taken as the authored scene.
     if (next && authored && typeof authored.name === 'string' && authored.scene)
-      authoredMirror = { name: authored.name, scene: authored.scene };
-    else if (next && !playing && r === true && ctx.sceneMirror.name !== null)
-      authoredMirror = { name: ctx.sceneMirror.name, scene: ctx.sceneMirror.scene };
-    if (!next) authoredMirror = null;
-    playTarget = next ? (isPlayTarget(target) ? target : (playTarget ?? 'pie')) : null;
-    const wasPlaying = playing;
-    playing = next;
+      ctx.authoredMirror = { name: authored.name, scene: authored.scene };
+    else if (next && !ctx.playing && r === true && ctx.sceneMirror.name !== null)
+      ctx.authoredMirror = { name: ctx.sceneMirror.name, scene: ctx.sceneMirror.scene };
+    if (!next) ctx.authoredMirror = null;
+    ctx.playTarget = next ? (isPlayTarget(target) ? target : (ctx.playTarget ?? 'pie')) : null;
+    const wasPlaying = ctx.playing;
+    ctx.playing = next;
     // SA03: Stop tears the instances down, Play starts them fresh. SB05: a Play without a
     // restart is a re-link's resend (the output reloaded), not a press: stopped scripts stay off
     scripts.setPlaying(next, r === true);
@@ -1018,16 +1005,16 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     if (wasPlaying && !next && scriptProject) stopScriptProject(scriptProject);
     if (r === true) restart(next ? 'play' : 'stop');
     console.info(`[engine] play.set: ${next ? 'Play' : 'Edit'}${r === true ? ' (restarted)' : ''}`);
-    endpoint.emit({ type: 'play.state', playing });
+    endpoint.emit({ type: 'play.state', playing: ctx.playing });
   });
   // RV02: a new editor link asks first (before its snapshot / play.set): an editor that reloaded
   // while this output plays adopts the running Play instead of dropping it to Edit
   endpoint.handle('play.link', (): PlayLinkState => ({
-    playing,
-    target: playing ? playTarget : null,
-    relinked: editorLinks > 1,
+    playing: ctx.playing,
+    target: ctx.playing ? ctx.playTarget : null,
+    relinked: ctx.editorLinks > 1,
     scene:
-      playing && ctx.sceneMirror.name !== null && ctx.sceneMirror.source === 'editor'
+      ctx.playing && ctx.sceneMirror.name !== null && ctx.sceneMirror.source === 'editor'
         ? {
             name: ctx.sceneMirror.name,
             scene: ctx.sceneMirror.scene,
@@ -1054,7 +1041,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     partsSource: () => ({
       doc: scripts.view(ctx.sceneMirror),
       registry: appSceneRegistry,
-      playing,
+      playing: ctx.playing,
       scriptDriven: scripts.drivenFields(),
     }),
   });
@@ -1246,7 +1233,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     for (const a of pollPlayTriggers(playTriggers)) requestPlay(a, 'MIDI');
     // RV04: the editor owns the scene (Live is a scene edit): hand the step over
     for (const action of pollCameraTriggers(cameraTriggers)) {
-      if (editorLinked) endpoint.emit({ type: 'camera.request', action });
+      if (ctx.editorLinked) endpoint.emit({ type: 'camera.request', action });
       else console.warn(`[engine] camera.${action} (MIDI): no editor linked, ignored`);
     }
   });
@@ -1537,8 +1524,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     scene: ctx.sceneMirror,
     restored,
     linkSceneTab: (port) => {
-      editorLinked = port !== null; // P404: a new editor link / none
-      if (port !== null) editorLinks++;
+      ctx.editorLinked = port !== null; // P404: a new editor link / none
+      if (port !== null) ctx.editorLinks++;
       if (linkSceneTabOutput(sceneTab, port)) syncScene();
     },
     dispose: () => {
@@ -1546,7 +1533,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       setScriptWarnSink(null);
       setIphoneSource(iphoneInput, null);
     },
-    playing: () => playing,
+    playing: () => ctx.playing,
     scripts: () => scripts.status(),
     scriptPatch: () => structuredClone(scripts.patch()),
     scriptsState: () => (scriptProject ? structuredClone(scriptProject.state) : null),
