@@ -59,28 +59,15 @@ import type { Engine } from '../engine/engine';
 import { createUserFragment } from '@render-riff/render-graph/standard';
 import { buildSurfacePipeline } from '../stage3/scene/mesh-pass';
 import {
-  iphoneInput,
   isSdfMapFile,
-  moduleRegistry,
-  setIphoneSource,
-  setScriptWarnSink,
   sdfMapFiles,
   type OverridePatch,
   type PostValue,
   type Scene,
   type ScriptRunnerStatus,
 } from '@render-riff/scene';
-import { createScriptOutput, SCRIPT_CLIENT_ORDER } from './script-output';
-import {
-  createScriptProject,
-  locateScriptProjectError,
-  noteScriptsChanged,
-  reloadScriptProject,
-  scriptProjectLive,
-  stopScriptProject,
-} from './script-project';
-import { SCRIPT_HEARTBEAT_MS, type ScriptLoadPurpose } from '../../../shared/script-safety';
-import { createScriptLoader } from '../scripts/script-loader';
+import { SCRIPT_CLIENT_ORDER } from './script-output';
+import { stopScriptProject } from './script-project';
 import {
   applySdfMaps,
   createSdfMaps,
@@ -173,6 +160,7 @@ import {
 import { isRenderResolutionPreset } from './render-resolution';
 import { createPostVolumeOutput, syncPostVolume } from './post-volume';
 import { createEngineContext, MIDI_SLOTS, type EngineContext } from './engine-service/context';
+import { createScripts } from './engine-service/scripts';
 import type { OutputSurfaces, SurfaceName } from './surfaces';
 import { canvasOutputSurfaces, subscribeOutputSurfaces, attachOutputSurfaces } from './surfaces';
 import { withTransfer, type EngineEndpoint } from './transport';
@@ -830,52 +818,13 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   };
 
   // --- stage 3 -------------------------------------------------------------------------------
-  // SB02 (decision 0022 E): the project's scripts/** loaded into the module registry (`project`)
-  const scriptProject = d.scripts
-    ? createScriptProject({
-        loader: createScriptLoader({ api: d.scripts, registry: moduleRegistry }),
-        registry: moduleRegistry,
-        sceneRegistry: appSceneRegistry, // SB03
-        ...(d.scripts.moduleConfig ? { moduleConfig: () => d.scripts!.moduleConfig!() } : {}), // SC04
-        playing: () => ctx.playing,
-        emit: (e) => endpoint.emit({ type: 'scripts.state', ...e }),
-      })
-    : null;
-  // SC01 (decision 0022 D): the iPhone module (`render-riff/iphone`) reads the phone from the
-  // stage-3 view's capture (no view: disconnected); its IphoneCamera poses the iPhone Camera
-  // SC04: warnings of the script API (vfx burst no-ops, reserved hooks) reach the editor's Console
-  setScriptWarnSink((message) => endpoint.emit({ type: 'script.warn', message }));
-  setIphoneSource(
-    iphoneInput,
-    () => ctx.runtime?.iphoneFeed() ?? { pose: null, state: 'disconnected' },
-  );
-  // SA03 (decision 0022 B / E): the component scripts run here, in Play only, on the scene mirror
-  const scripts = createScriptOutput({
-    ...(scriptProject
-      ? {
-          reload: (purpose: ScriptLoadPurpose) => reloadScriptProject(scriptProject, purpose),
-          locate: (e: unknown) => locateScriptProjectError(scriptProject, e),
-        }
-      : {}),
-    addClient: (c) => addClientRenderHost(d.host, c),
-    scene: () => (ctx.sceneMirror.source === 'none' ? null : ctx.sceneMirror.scene),
-    resolveParam: (id) => {
-      const v = ctx.runtime?.readParam(id) ?? d.host.post.values()[id];
-      return typeof v === 'number' ? v : undefined;
-    },
-    emit: (e) => endpoint.emit({ type: 'script.error', ...e }),
-    // SA04: the overridden fields ("Driven by script", the locked gizmo tools), on change only
-    emitOverrides: (e) => endpoint.emit({ type: 'script.overrides', ...e }),
-    // SA04b: their effective values (the inspector's read-only rows; throttled)
-    emitValues: (e) => endpoint.emit({ type: 'script.values', ...e }),
-    // SB05: Panic Safe stops the scripts (until a Play / Restart made with Safe off)
-    safe: () => d.host.panic.mode() === 'bypass',
-    // SC04b: `render-riff/vfx` bursts go to the stage-3 view's VFX lanes (none while it is closed)
-    burst: (lane, n) => ctx.runtime?.burstVfx(lane, n) ?? false,
-    // RC01: a Restart / Stop ends the run's bursts that no lane step consumed yet; a burst needs a live capture
-    clearBursts: () => ctx.runtime?.clearBursts(),
-    captureLive: () => ctx.runtime?.captureLive() ?? false,
+  // SB02 / SA03: project scripts + the component script runner (engine-service/scripts.ts)
+  const scriptsFeature = createScripts(ctx, {
+    host: d.host,
+    api: d.scripts,
+    setInterval: d.setInterval,
   });
+  const { scripts, scriptProject } = scriptsFeature;
   // RV02: the Post Process Volume follows script writes (after the scripts, before the views)
   addClientRenderHost(d.host, { order: SCRIPT_CLIENT_ORDER + 10, frame: () => syncPost() });
   // R416 `particles.reset`: the free particles back to their spawn, every VFX lane respawned
@@ -1357,16 +1306,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   });
 
   // --- SB02: project scripts: the first load (props schemas, diagnostics), then every save ------
-  if (scriptProject && d.scripts) {
-    d.scripts.onChanged(() => noteScriptsChanged(scriptProject));
-    // SB05: main's watchdog hears this page every second (before the first load: its top-level
-    // code may hang the page); `live` = project code may be running now
-    const scriptsApi = d.scripts;
-    const beat = () => scriptsApi.heartbeat(scriptProjectLive(scriptProject, scripts.running()));
-    beat();
-    (d.setInterval ?? ((cb, ms) => setInterval(cb, ms)))(beat, SCRIPT_HEARTBEAT_MS);
-    void reloadScriptProject(scriptProject);
-  }
+  scriptsFeature.startProject();
 
   // --- connect snapshot (T411): a window that (re)connects gets the current state ---------------
   const emitSources = () =>
@@ -1509,11 +1449,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       if (port !== null) ctx.editorLinks++;
       if (linkSceneTabOutput(sceneTab, port)) syncScene();
     },
-    dispose: () => {
-      scripts.dispose();
-      setScriptWarnSink(null);
-      setIphoneSource(iphoneInput, null);
-    },
+    dispose: () => scriptsFeature.dispose(),
     playing: () => ctx.playing,
     scripts: () => scripts.status(),
     scriptPatch: () => structuredClone(scripts.patch()),
