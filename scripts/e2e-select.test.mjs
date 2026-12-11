@@ -620,6 +620,22 @@ describe('the real map (apps/desktop/e2e/areas.json)', () => {
     expect(ch.specs.length).toBeGreaterThan(real.smoke.length);
   });
 
+  it('TS05b: engine-service feature files select their area; context.ts the output core set', () => {
+    const area = (name) => real.areas.find((a) => a.name === name).specs;
+    const engineService = 'apps/desktop/src/renderer/src/host/engine-service';
+    for (const [f, specs] of [
+      [`${engineService}/play.ts`, area('play / restart')],
+      [`${engineService}/scripts.ts`, area('scripts runner')],
+      [`${engineService}/params.ts`, area('post / grade')],
+      [`${engineService}/context.ts`, real.coreSets.output],
+    ]) {
+      const r = pick([f]);
+      expect(r.all, f).toBe(false);
+      expect(r.warnings, f).toEqual([]);
+      expect(r.specs, f).toEqual([...new Set([...real.smoke, ...specs])].sort());
+    }
+  });
+
   it('TS01: script types and the F1 demo seed select a subset', () => {
     const types = pick([
       'apps/desktop/resources/script-types/core/index.d.ts',

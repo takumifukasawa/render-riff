@@ -41,6 +41,7 @@
       "set": "output",
       "paths": [
         "apps/desktop/src/renderer/src/host/{engine-service,output-boot,render-host}.ts",
+        "apps/desktop/src/renderer/src/host/engine-service/context.ts",
         "apps/desktop/src/renderer/src/stage3/stage3-runtime.ts",
         "apps/desktop/src/renderer/src/engine/{engine.ts,EngineView.tsx}",
         "apps/desktop/src/renderer/src/{output-main,OutputApp}.tsx"
@@ -227,6 +228,7 @@
         "apps/desktop/src/shared/api/methods-scripts.ts",
         "apps/desktop/src/preload/scripts.ts",
         "apps/desktop/src/renderer/src/host/script-*.ts",
+        "apps/desktop/src/renderer/src/host/engine-service/scripts.ts",
         "apps/desktop/resources/script-types/**",
         "apps/desktop/src/renderer/src/play/script-caches.ts"
       ],
@@ -245,6 +247,7 @@
       "paths": [
         "packages/render-graph/src/standard/{bloom,grade,grade-math,lut,post,post-math,tonemap}.ts",
         "apps/desktop/src/renderer/src/host/post-*.ts",
+        "apps/desktop/src/renderer/src/host/engine-service/params.ts",
         "apps/desktop/src/renderer/src/inspector/PostProcessRows.tsx",
         "packages/scene/src/post-process.ts"
       ],
@@ -482,7 +485,8 @@
         "apps/desktop/src/renderer/src/host/play-triggers.ts",
         "apps/desktop/src/renderer/src/host/scene-restart.ts",
         "apps/desktop/src/renderer/src/host/camera-triggers.ts",
-        "apps/desktop/src/renderer/src/ui/restart-commands.ts"
+        "apps/desktop/src/renderer/src/ui/restart-commands.ts",
+        "apps/desktop/src/renderer/src/host/engine-service/play.ts"
       ],
       "specs": [
         "play.spec.ts",

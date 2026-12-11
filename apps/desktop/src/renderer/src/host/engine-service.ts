@@ -23,10 +23,7 @@ import {
   type LastGoodParam,
 } from '../../../shared/last-good';
 import {
-  type ParamDecl,
   type ParamValue,
-  coerce,
-  setParamAny,
   createParamRegistry,
   registerParamSet,
   createControlBindings,
@@ -59,28 +56,14 @@ import type { Engine } from '../engine/engine';
 import { createUserFragment } from '@render-riff/render-graph/standard';
 import { buildSurfacePipeline } from '../stage3/scene/mesh-pass';
 import {
-  iphoneInput,
   isSdfMapFile,
-  moduleRegistry,
-  setIphoneSource,
-  setScriptWarnSink,
   sdfMapFiles,
   type OverridePatch,
   type PostValue,
   type Scene,
   type ScriptRunnerStatus,
 } from '@render-riff/scene';
-import { createScriptOutput, SCRIPT_CLIENT_ORDER } from './script-output';
-import {
-  createScriptProject,
-  locateScriptProjectError,
-  noteScriptsChanged,
-  reloadScriptProject,
-  scriptProjectLive,
-  stopScriptProject,
-} from './script-project';
-import { SCRIPT_HEARTBEAT_MS, type ScriptLoadPurpose } from '../../../shared/script-safety';
-import { createScriptLoader } from '../scripts/script-loader';
+import { SCRIPT_CLIENT_ORDER } from './script-output';
 import {
   applySdfMaps,
   createSdfMaps,
@@ -117,7 +100,6 @@ import {
   statsGameTabOutput,
   type GameTabOutputStats,
 } from './game-tab-output';
-import { isPlayRequest, isPlayTarget, type PlayRequest } from '../play/play-mode';
 import type { EngineStatus } from '../engine/status';
 import {
   createApplyController,
@@ -133,11 +115,8 @@ import {
 import { MEASURE_COUNT, runMeasure } from '../live/measure';
 import { applyFieldUpdate } from '../stage3/field/active-field';
 import { createStage3Runtime, STAGE3_AUTOSHOW, type Stage3Runtime } from '../stage3/stage3-runtime';
-import { LIGHTING_PARAMS } from '../stage3/scene/lighting-params';
-import { SHADOW_PARAMS } from '../stage3/scene/shadow-params';
-import { SDF_PARAMS } from '../stage3/scene/sdf-params';
 import { applyLaneUpdate } from '../stage3/vfx/active-layer';
-import { createUserPassApply, loadGradeLut, type UserPassApply } from './user-passes';
+import { createUserPassApply, type UserPassApply } from './user-passes';
 import { mergeSceneSettings } from '../stage3/view/scene-view';
 import { openMonitorWindow, type MonitorWindow, type OpenMonitorOptions } from './monitor-windows';
 import {
@@ -155,7 +134,7 @@ import {
   setStateSceneViewPartsOutput,
 } from './scene-view-parts-output';
 import { appSceneRegistry } from '../scene/app-registry';
-import type { FunctionApplied, MidiStateEvent, PlayLinkState, ScriptsStateEvent } from './protocol';
+import type { FunctionApplied, MidiStateEvent, ScriptsStateEvent } from './protocol';
 import { isMidiMessage, type MidiInput } from '../midi/midi-input';
 import type { RenderHost } from './render-host';
 import {
@@ -173,6 +152,9 @@ import {
 import { isRenderResolutionPreset } from './render-resolution';
 import { createPostVolumeOutput, syncPostVolume } from './post-volume';
 import { createEngineContext, MIDI_SLOTS, type EngineContext } from './engine-service/context';
+import { createParams } from './engine-service/params';
+import { createPlay } from './engine-service/play';
+import { createScripts } from './engine-service/scripts';
 import type { OutputSurfaces, SurfaceName } from './surfaces';
 import { canvasOutputSurfaces, subscribeOutputSurfaces, attachOutputSurfaces } from './surfaces';
 import { withTransfer, type EngineEndpoint } from './transport';
@@ -271,17 +253,6 @@ const USER_PASS_FUNCTION_IDS = [
 /** T416: an SDF map file's function id (`sdf.<name>`). */
 const isSdfMapId = (id: string): boolean => sdfMapFileOf(id) !== null;
 
-/**
- * R413 (review 4b F1): stage-3 params the editor sets while the view is closed (the Inspector's
- * Lighting / Shadow / SDF sections): checked against their declaration, kept in `paramState` and
- * applied when the view opens (and saved in last-good meanwhile).
- */
-const CLOSED_VIEW_PARAMS: ReadonlyMap<string, ParamDecl> = new Map(
-  [LIGHTING_PARAMS, SHADOW_PARAMS, SDF_PARAMS].flatMap((schema) =>
-    schema.params.map((p): [string, ParamDecl] => [`${schema.id}.${p.id}`, p]),
-  ),
-);
-
 /** Slot meters in the editor: at most this often (ms). */
 const MIDI_STATE_MS = 33;
 
@@ -352,12 +323,7 @@ function whenEngineReady(engine: Engine, timeoutMs: number): Promise<boolean> {
   });
 }
 
-/**
- * RV02: the same Play request from the output side (its keys, MIDI) again within this window is
- * one request: two sources firing in the same moment (a key and a MIDI edge; Restart on both)
- * reach the editor once. Well under a deliberate second press.
- */
-export const PLAY_REQUEST_DEDUPE_MS = 50;
+export { PLAY_REQUEST_DEDUPE_MS } from './engine-service/play';
 
 export function startEngineService(d: EngineServiceDeps): EngineService {
   const { endpoint, engine } = d;
@@ -830,52 +796,13 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   };
 
   // --- stage 3 -------------------------------------------------------------------------------
-  // SB02 (decision 0022 E): the project's scripts/** loaded into the module registry (`project`)
-  const scriptProject = d.scripts
-    ? createScriptProject({
-        loader: createScriptLoader({ api: d.scripts, registry: moduleRegistry }),
-        registry: moduleRegistry,
-        sceneRegistry: appSceneRegistry, // SB03
-        ...(d.scripts.moduleConfig ? { moduleConfig: () => d.scripts!.moduleConfig!() } : {}), // SC04
-        playing: () => ctx.playing,
-        emit: (e) => endpoint.emit({ type: 'scripts.state', ...e }),
-      })
-    : null;
-  // SC01 (decision 0022 D): the iPhone module (`render-riff/iphone`) reads the phone from the
-  // stage-3 view's capture (no view: disconnected); its IphoneCamera poses the iPhone Camera
-  // SC04: warnings of the script API (vfx burst no-ops, reserved hooks) reach the editor's Console
-  setScriptWarnSink((message) => endpoint.emit({ type: 'script.warn', message }));
-  setIphoneSource(
-    iphoneInput,
-    () => ctx.runtime?.iphoneFeed() ?? { pose: null, state: 'disconnected' },
-  );
-  // SA03 (decision 0022 B / E): the component scripts run here, in Play only, on the scene mirror
-  const scripts = createScriptOutput({
-    ...(scriptProject
-      ? {
-          reload: (purpose: ScriptLoadPurpose) => reloadScriptProject(scriptProject, purpose),
-          locate: (e: unknown) => locateScriptProjectError(scriptProject, e),
-        }
-      : {}),
-    addClient: (c) => addClientRenderHost(d.host, c),
-    scene: () => (ctx.sceneMirror.source === 'none' ? null : ctx.sceneMirror.scene),
-    resolveParam: (id) => {
-      const v = ctx.runtime?.readParam(id) ?? d.host.post.values()[id];
-      return typeof v === 'number' ? v : undefined;
-    },
-    emit: (e) => endpoint.emit({ type: 'script.error', ...e }),
-    // SA04: the overridden fields ("Driven by script", the locked gizmo tools), on change only
-    emitOverrides: (e) => endpoint.emit({ type: 'script.overrides', ...e }),
-    // SA04b: their effective values (the inspector's read-only rows; throttled)
-    emitValues: (e) => endpoint.emit({ type: 'script.values', ...e }),
-    // SB05: Panic Safe stops the scripts (until a Play / Restart made with Safe off)
-    safe: () => d.host.panic.mode() === 'bypass',
-    // SC04b: `render-riff/vfx` bursts go to the stage-3 view's VFX lanes (none while it is closed)
-    burst: (lane, n) => ctx.runtime?.burstVfx(lane, n) ?? false,
-    // RC01: a Restart / Stop ends the run's bursts that no lane step consumed yet; a burst needs a live capture
-    clearBursts: () => ctx.runtime?.clearBursts(),
-    captureLive: () => ctx.runtime?.captureLive() ?? false,
+  // SB02 / SA03: project scripts + the component script runner (engine-service/scripts.ts)
+  const scriptsFeature = createScripts(ctx, {
+    host: d.host,
+    api: d.scripts,
+    setInterval: d.setInterval,
   });
+  const { scripts, scriptProject } = scriptsFeature;
   // RV02: the Post Process Volume follows script writes (after the scripts, before the views)
   addClientRenderHost(d.host, { order: SCRIPT_CLIENT_ORDER + 10, frame: () => syncPost() });
   // R416 `particles.reset`: the free particles back to their spawn, every VFX lane respawned
@@ -939,77 +866,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   };
   const playTriggers = createPlayTriggers();
   const cameraTriggers = createCameraTriggers();
-  const requestPlay = (action: PlayRequest, from: string) => {
-    if (ctx.editorLinked) {
-      // RV02 (decision 0013: latching actions send the requested absolute state): a toggle here
-      // becomes Play or Stop from the state this output runs in, so a key and a MIDI edge (or a
-      // double press across the round trip to the editor) give one Play, not Play then Stop
-      const asked: PlayRequest = action === 'toggle' ? (ctx.playing ? 'stop' : 'play') : action;
-      const now = performance.now();
-      if (
-        ctx.lastRequest &&
-        ctx.lastRequest.action === asked &&
-        now - ctx.lastRequest.at < PLAY_REQUEST_DEDUPE_MS
-      ) {
-        console.info(`[engine] play.${asked} (${from}): the same request just went, ignored`);
-        return;
-      }
-      ctx.lastRequest = { action: asked, at: now };
-      endpoint.emit({ type: 'play.request', action: asked });
-      return;
-    }
-    // no editor: Restart still restarts the output (C403); Play / Stop need the editor's scene
-    if (action === 'restart') restart(from);
-    else console.warn(`[engine] play.${action} (${from}): no editor linked, ignored`);
-  };
-  // SA07: the editor's "Keep after Stop" marks on script-driven fields (their values go out unthrottled)
-  endpoint.onCommand('script.keep', ({ fields }) => {
-    scripts.setKeep(
-      Array.isArray(fields)
-        ? fields.filter((f) => typeof f?.id === 'string' && typeof f.field === 'string')
-        : [],
-    );
-  });
-  endpoint.onCommand('play.set', ({ playing: p, restart: r, target, authored }) => {
-    const next = p === true;
-    // RV02: the editor sends the authored scene; without it only a fresh Play (restart: its
-    // snapshot is the still identical authored scene) may take the mirror. A re-link's snapshot
-    // can be the override (output reload while playing): it is never taken as the authored scene.
-    if (next && authored && typeof authored.name === 'string' && authored.scene)
-      ctx.authoredMirror = { name: authored.name, scene: authored.scene };
-    else if (next && !ctx.playing && r === true && ctx.sceneMirror.name !== null)
-      ctx.authoredMirror = { name: ctx.sceneMirror.name, scene: ctx.sceneMirror.scene };
-    if (!next) ctx.authoredMirror = null;
-    ctx.playTarget = next ? (isPlayTarget(target) ? target : (ctx.playTarget ?? 'pie')) : null;
-    const wasPlaying = ctx.playing;
-    ctx.playing = next;
-    // SA03: Stop tears the instances down, Play starts them fresh. SB05: a Play without a
-    // restart is a re-link's resend (the output reloaded), not a press: stopped scripts stay off
-    scripts.setPlaying(next, r === true);
-    // SB02: Stop imports a save made during the Play (the props schema of Edit)
-    if (wasPlaying && !next && scriptProject) stopScriptProject(scriptProject);
-    if (r === true) restart(next ? 'play' : 'stop');
-    console.info(`[engine] play.set: ${next ? 'Play' : 'Edit'}${r === true ? ' (restarted)' : ''}`);
-    endpoint.emit({ type: 'play.state', playing: ctx.playing });
-  });
-  // RV02: a new editor link asks first (before its snapshot / play.set): an editor that reloaded
-  // while this output plays adopts the running Play instead of dropping it to Edit
-  endpoint.handle('play.link', (): PlayLinkState => ({
-    playing: ctx.playing,
-    target: ctx.playing ? ctx.playTarget : null,
-    relinked: ctx.editorLinks > 1,
-    scene:
-      ctx.playing && ctx.sceneMirror.name !== null && ctx.sceneMirror.source === 'editor'
-        ? {
-            name: ctx.sceneMirror.name,
-            scene: ctx.sceneMirror.scene,
-            runtime: ctx.sceneMirror.runtime,
-          }
-        : null,
-  }));
-  endpoint.onCommand('play.request', ({ action }) => {
-    if (isPlayRequest(action)) requestPlay(action, 'command');
-  });
+  // P404 / RV02: Play state from the editor, Play requests to it (engine-service/play.ts)
+  const { requestPlay } = createPlay(ctx, { scripts, scriptProject, restart });
   const MONITOR_SURFACE: Record<MonitorName, SurfaceName> = {
     game: 'gameMonitor',
   };
@@ -1112,41 +970,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   endpoint.onCommand('particles.reset', () => resetParticles('command'));
   // P404: Restart = Stop + Play, owned by the editor's Play state (a local restart without one)
   endpoint.onCommand('scene.restart', () => requestPlay('restart', 'command'));
-  endpoint.onCommand('param.set', ({ id, value }) => {
-    ctx.userParams.add(id);
-    // host post params (`bloom.*`, `tonemap.*`, T407) exist without the stage-3 view
-    if (d.host.post.set(id, value)) return;
-    if (id.startsWith('panic.')) {
-      setParamAny(d.host.panic.set, id.slice('panic.'.length), value);
-      return;
-    }
-    if (ctx.runtime) {
-      if (!ctx.runtime.setParam(id, value)) console.warn(`[engine] param.set: no param ${id}`);
-      return;
-    }
-    // R413 (review 4b F1): the view is closed: a Lighting / Shadow / SDF value waits for it
-    const decl = CLOSED_VIEW_PARAMS.get(id);
-    if (!decl) {
-      console.warn(`[engine] param.set: ${id} needs the stage-3 view (closed)`);
-      return;
-    }
-    const c = coerce(decl, value);
-    if (!c.ok) {
-      console.warn(`[engine] param.set: ${id}: ${c.error}`);
-      return;
-    }
-    ctx.paramState[id] = (Array.isArray(c.value) ? [...c.value] : c.value) as LastGoodParam;
-  });
-
-  const setLut = (path: string) =>
-    loadGradeLut(d.host, d.sketch, path).then((status) => {
-      ctx.lut = status;
-      if (status.error) console.warn(`[post] grade.lut: ${status.error}`);
-    });
-  endpoint.onCommand('grade.lut', ({ path }) => {
-    ctx.userParams.add(LAST_GOOD_LUT_ID);
-    void setLut(path);
-  });
+  // param.set, grade.lut, render.resolution (engine-service/params.ts)
+  const { setLut } = createParams(ctx, { host: d.host, sketch: d.sketch });
 
   subscribeOutputSurfaces(d.surfaces, (name, canvas) => {
     if (name === 'stage1') attachStage1(canvas);
@@ -1318,12 +1143,6 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     for (const m of [...ctx.monitors.keys()]) closeMonitor(m, true);
   });
 
-  // --- render resolution (all views) ---------------------------------------------------------
-  endpoint.onCommand('render.resolution', ({ preset }) => {
-    ctx.userParams.add(LAST_GOOD_RESOLUTION_ID);
-    setRenderResolutionRenderHost(d.host, preset);
-  });
-
   // --- dev: measure (measure builds only: it replaces the live stage-1 shader, R401) ----------
   let measured = false;
   if (d.devMeasure ?? MEASURE_COUNT > 0) {
@@ -1357,16 +1176,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   });
 
   // --- SB02: project scripts: the first load (props schemas, diagnostics), then every save ------
-  if (scriptProject && d.scripts) {
-    d.scripts.onChanged(() => noteScriptsChanged(scriptProject));
-    // SB05: main's watchdog hears this page every second (before the first load: its top-level
-    // code may hang the page); `live` = project code may be running now
-    const scriptsApi = d.scripts;
-    const beat = () => scriptsApi.heartbeat(scriptProjectLive(scriptProject, scripts.running()));
-    beat();
-    (d.setInterval ?? ((cb, ms) => setInterval(cb, ms)))(beat, SCRIPT_HEARTBEAT_MS);
-    void reloadScriptProject(scriptProject);
-  }
+  scriptsFeature.startProject();
 
   // --- connect snapshot (T411): a window that (re)connects gets the current state ---------------
   const emitSources = () =>
@@ -1509,11 +1319,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       if (port !== null) ctx.editorLinks++;
       if (linkSceneTabOutput(sceneTab, port)) syncScene();
     },
-    dispose: () => {
-      scripts.dispose();
-      setScriptWarnSink(null);
-      setIphoneSource(iphoneInput, null);
-    },
+    dispose: () => scriptsFeature.dispose(),
     playing: () => ctx.playing,
     scripts: () => scripts.status(),
     scriptPatch: () => structuredClone(scripts.patch()),
