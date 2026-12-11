@@ -19,7 +19,7 @@
 | push | `stage4` は b6a6887（F1 slice C、2026-12-09）まで push 済み。push 前の `--full` は 2 回とも 23/1（A11、次に A7。どちらもタイミングの既知の失敗）で、ユーザーが手で push | `git log --oneline origin/stage4..HEAD` |
 | SV02 | SV02a-i・SV02f・最終レビュー修正（SV02R / SV02R2）まで merge 済み（42f173b）。エンジンが Scene view のパーツを描く形だけになった（フラグと 2D の描画は削除）。ユーザー目視済み | plans/completed/sv02-engine-drawn-gizmo.md |
 | 検査の高速化 | 完了（CS01〜CS06、CSR01、2026-12-09）。タスクの `--since` は関係する e2e だけ（areas.json + smoke 5 本、docs だけなら 30 s）、`--full` は全部。e2e は機械全体で 1 本ずつ（`scripts/e2e-lock.sh`）なので worktree を並べてよい。人の作業: 本番の機材で `IDLE_FRONT=1` の idle spike（tech-debt RF01 "CS06"） | plans/completed/check-speed.md、decisions/0025・0026 |
-| harness | 2.8.0。実装後の検査は `harness check --since auto`（e2e は関係する spec だけ、決定 0025）。`--full` は最終レビューとリリースの前（2.8.0 から push には要らない） | `bash .harness/bin/harness status` / `doctor` |
+| harness | 2.8.1。実装後の検査は `harness check --since auto`（e2e は関係する spec だけ、決定 0025）。`--full` は最終レビューとリリースの前（2.8.0 から push には要らない） | `bash .harness/bin/harness status` / `doctor` |
 | プロジェクトのスキル | `worktree-task` / `dev-run`（`scripts/agent/`）。汎用版は agent-skills の PR #2（`parallel-worktree-task` / `skill-candidates-from-logs`、レビュー待ち） | `.agents/skills/`、docs/README.md |
 
 ## NEXT（依存順）
