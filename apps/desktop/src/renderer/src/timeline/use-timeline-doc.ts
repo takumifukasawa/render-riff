@@ -34,7 +34,8 @@ export function useTimelineDoc(
     (cb: () => void) =>
       docs && name
         ? subscribeTimelineDocs(docs, (c) => {
-            if (c.name !== name) return;
+            // `loaded` carries no file: every file present then was announced by its own `added`
+            if (c.kind === 'loaded' || c.name !== name) return;
             version.current++;
             cb();
           })
