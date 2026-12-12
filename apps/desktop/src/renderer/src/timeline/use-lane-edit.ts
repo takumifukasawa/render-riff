@@ -5,6 +5,8 @@
  * press on the ruler at the end line drags the duration. A drag is one replace transaction
  * (`edit-drag.ts`): moves are applied at most once per animation frame, pointerup commits,
  * Escape cancels (start document and selection back), a lost pointer capture keeps what was done.
+ * A drag belongs to the document it began on: when the panel unmounts or shows another file
+ * mid-drag, it is cancelled there (an open transaction would leave that file busy).
  */
 import {
   useCallback,
@@ -43,7 +45,15 @@ type Live = {
 };
 
 type Press =
-  | { kind: 'drag'; id: number; drag: Drag; clips: PanelSelection['clips']; tick: number | null }
+  | {
+      kind: 'drag';
+      id: number;
+      /** The document the drag began on (the panel's target may change mid-drag). */
+      target: EditTarget;
+      drag: Drag;
+      clips: PanelSelection['clips'];
+      tick: number | null;
+    }
   | { kind: 'marquee'; id: number; base: PanelSelection; mods: SelectMods; rect: LaneRect };
 
 export type LaneEdit = {
@@ -90,13 +100,13 @@ export function useLaneEdit(
   const flush = useCallback(() => {
     raf.current = 0;
     const p = press.current;
-    if (!target || !p) return;
+    if (!p) return;
     const l = liveRef.current;
     if (p.kind === 'drag') {
       if (p.tick === null) return;
       const tick = p.tick;
       p.tick = null;
-      if (!moveDrag(target, p.drag, tick)) return;
+      if (!moveDrag(p.target, p.drag, tick)) return;
       setInvalid(p.drag.invalid);
       setSelection({ keys: p.drag.selection, clips: p.clips });
       report(p.drag.invalid ? p.drag.problem : null);
@@ -104,26 +114,42 @@ export function useLaneEdit(
       const refs = keysInRect(l.asset, l.rows, l.viewport, l.rowH, p.rect);
       setSelection(marqueeSelection(p.base, refs, p.mods));
     }
-  }, [target, setSelection, report]);
+  }, [setSelection, report]);
   const schedule = () => {
     if (!raf.current) raf.current = requestAnimationFrame(flush);
   };
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
+  // unmounted, or another file shown, mid-press: cancel the drag on its own document (the
+  // pointer capture is gone with the element or belongs to the other file's view)
+  useEffect(
+    () => () => {
+      const p = press.current;
+      if (!p) return;
+      press.current = null;
+      cancelAnimationFrame(raf.current);
+      raf.current = 0;
+      if (p.kind === 'drag') cancelDrag(p.target, p.drag);
+      setMarquee(null);
+      setInvalid(false);
+      setDragging(false);
+    },
+    [target],
+  );
 
   const finish = (commit: boolean) => {
     const p = press.current;
-    if (!p || !target) return;
+    if (!p) return;
     cancelAnimationFrame(raf.current);
     if (commit) flush();
     raf.current = 0;
     press.current = null;
     if (p.kind === 'drag') {
       if (commit) {
-        const r = endDrag(target, p.drag);
+        const r = endDrag(p.target, p.drag);
         setSelection({ keys: r.selection, clips: p.clips });
         report(r.problem);
       } else {
-        setSelection({ keys: cancelDrag(target, p.drag), clips: p.clips });
+        setSelection({ keys: cancelDrag(p.target, p.drag), clips: p.clips });
         report(null);
       }
       setInvalid(false);
@@ -159,6 +185,7 @@ export function useLaneEdit(
     press.current = {
       kind: 'drag',
       id: e.pointerId,
+      target,
       drag,
       clips: plan.selection.clips,
       tick: null,
