@@ -9,6 +9,8 @@
  * - Play / Stop followed from `ctx.playing` before each frame and before a transport / seek /
  *   wait acts (RF1); Restart through `restart()`;
  * - the project's timeline files (TL07 snapshots; an older seq is dropped; a change rebinds);
+ * - TB4: the `timeline.state` push event (./timeline-push.ts): on every change and every 250 ms
+ *   while a clock runs; sent again on every new editor link;
  * - the transport: `timeline.preview` / `timeline.transport` commands, `timeline.state` /
  *   `timeline.seek` requests (seek answers after the frame that evaluated it). Each names a
  *   director (TL17; default: the main director); Preview applies to every director.
@@ -24,11 +26,13 @@ import { addClientRenderHost, setTimelineRenderHost, type RenderHost } from '../
 import { SCRIPT_CLIENT_ORDER, type ScriptOutput } from '../script-output';
 import type { EngineContext } from './context';
 import { hasParam, resolveParam } from '@render-riff/params';
+import { createTimelinePusher } from './timeline-push';
 import { releaseTimelineParams, type TimelineParamTarget } from './timeline-params';
 import {
   createTimelineCore,
   evaluateTimelineCore,
   findTimelineDirectorRun,
+  syncTimelineDirectors,
   restartTimelineCore,
   seekTimelineCore,
   takeTimelineCoreStartSeeked,
@@ -52,6 +56,8 @@ export type TimelineDeps = {
   scripts: ScriptOutput;
   /** TL07: the project's timeline files (absent: no project; nothing is evaluated). */
   api: TimelineFilesApi | undefined;
+  /** TB4: the wall clock (ms) of the `timeline.state` event's `at` (tests). */
+  now?: () => number;
 };
 
 export type TimelineFeature = {
@@ -125,8 +131,15 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
     },
     params,
   );
+  const pusher = createTimelinePusher({
+    core,
+    emit: (e) => endpoint.emit(e),
+    ...(deps.now ? { now: deps.now } : {}),
+  });
   let evaluated = false;
   let shaderClock = false;
+  // TB4: the scene the directors were last followed in (Edit without Preview evaluates nothing)
+  let followedScene: unknown = null;
   // TL13 / TL17: each waiter gets the state of the director it asked about
   type Waiter = { director: TimelineDirectorId | undefined; done: (s: TimelineState) => void };
   let waiters: Waiter[] = [];
@@ -172,6 +185,13 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
       }
       // a frame that did not evaluate (scripts held, a pending load) answers nobody
       if (evaluated) answer();
+      // TB4: a scene change (directors added / removed / re-pointed) shows without a read
+      const scene = ctx.sceneMirror.scene;
+      if (scene !== followedScene) {
+        followedScene = scene;
+        if (!evaluated) syncTimelineDirectors(core, scene);
+      }
+      pusher.update();
     },
   });
 
@@ -182,6 +202,7 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
    */
   const followPlaying = () => {
     setTimelineCorePlaying(core, ctx.playing);
+    pusher.update();
     if (!timelineCoreRunning(core)) answer();
   };
   const setPreview = (on: boolean) => {
@@ -195,6 +216,7 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
           ? '[timeline] Edit Preview on: the timeline drives the scene in Edit'
           : '[timeline] Edit Preview off: the authored values are back',
       );
+    pusher.force();
     if (!timelineCoreRunning(core)) answer();
   };
   const directorOf = (id: TimelineDirectorId | undefined) =>
@@ -205,7 +227,9 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
   const state = (director?: TimelineDirectorId) => timelineCoreState(core, directorOf(director));
   const setTransport = (playing: boolean, director?: TimelineDirectorId) => {
     followPlaying();
-    return setTimelineCoreTransport(directorOf(director), playing, core.params);
+    const ok = setTimelineCoreTransport(directorOf(director), playing, core.params);
+    pusher.force();
+    return ok;
   };
   const wait = (director?: TimelineDirectorId): Promise<TimelineState> =>
     new Promise((resolve) => {
@@ -232,6 +256,7 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
     const tick = seekTick(d, to);
     if (!d || tick === null) return Promise.resolve(timelineCoreState(core, d));
     const clock = seekTimelineCore(core, d, tick);
+    pusher.force();
     // onSeek once, for the main director only (the evaluating frame reports none)
     if (clock && d === core.directors[0]) scripts.seekTimeline(clock);
     // no clock yet (Play / Preview just turned on): the playhead (Edit) or the Play seek is set
@@ -248,10 +273,13 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
   endpoint.handle('timeline.state', (req) => state(req?.director));
   endpoint.handle('timeline.seek', (to) => seek(to ?? {}));
 
+  // TB4: a new editor link gets the current state (as the other state-like events)
+  endpoint.onConnect(() => pusher.force());
   let off: (() => void) | null = null;
   const take = (snap: TimelineSnapshot) => {
     if (setTimelineSnapshot(core, snap))
       console.info(`[engine] timelines: snapshot ${snap.seq} (${snap.timelines.length} files)`);
+    pusher.update();
   };
   return {
     core,
@@ -269,6 +297,7 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
       // RA1: Play / Stop with restart: the switch first, so the Edit playhead is kept (0028 §9)
       followPlaying();
       restartTimelineCore(core);
+      pusher.force();
     },
     start: () => {
       if (!api) return;
@@ -281,6 +310,7 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
     },
     dispose: () => {
       off?.();
+      pusher.dispose();
       removePre();
       removePost();
       scripts.setTimelineEvaluator(null);

@@ -23,6 +23,7 @@ const CACHED = [
   'script.overrides',
   'script.values',
   'scripts.state',
+  'timeline.state',
 ] as const;
 type CachedType = (typeof CACHED)[number];
 

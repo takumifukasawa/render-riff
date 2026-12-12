@@ -25,6 +25,7 @@ import {
   previewTimeline,
   type TimelineTransport,
 } from '../../api/timeline-transport';
+import type { TimelineStateEvent } from '../protocol';
 import { isApiError } from '../../../../shared/api/protocol';
 
 // RF1: the host frame loop is driven by hand (no requestAnimationFrame here)
@@ -85,6 +86,7 @@ const scene = {
 /** The feature over fakes: `frame()` runs one host frame like the app (pre hook, runner, post hook). */
 function setup(timeline: TimelineAsset = asset()) {
   const emitted: { type: string; message?: string }[] = [];
+  const connects: (() => void)[] = [];
   const postRegistry = createParamRegistry();
   const post = createParamSet(
     defineParams('bloom', [{ id: 'k', label: 'k', type: 'float', default: 1 }]),
@@ -107,6 +109,7 @@ function setup(timeline: TimelineAsset = asset()) {
       emit: (e: { type: string; message?: string }) => void emitted.push(e),
       onCommand: () => {},
       handle: () => {},
+      onConnect: (cb: () => void) => void connects.push(cb),
     },
     playing: false,
     sceneMirror: { scene, seq: 7 },
@@ -130,6 +133,7 @@ function setup(timeline: TimelineAsset = asset()) {
       host,
       scripts,
       api: undefined,
+      now: () => Date.now(),
     } as unknown as TimelineDeps,
   );
   setTimelineSnapshot(f.core, {
@@ -148,7 +152,7 @@ function setup(timeline: TimelineAsset = asset()) {
     }
     post!.frame!({} as never);
   };
-  return { f, ctx, frame, emitted, seeks, results, raw, post, panic };
+  return { f, ctx, frame, emitted, connects, seeks, results, raw, post, panic };
 }
 
 describe('TL18: the param write port resolves host post params, panic and the stage-3 view', () => {
@@ -470,5 +474,114 @@ describe('RA1: no allocation per evaluated frame (A2 review F6)', () => {
     expect(t.raw[0]).not.toBeNull();
     expect(t.raw[1]).toBe(t.raw[0]);
     expect(t.raw[2]).toBe(t.raw[0]);
+  });
+});
+
+/** TB4: the `timeline.state` pushes of a setup. */
+const pushes = (t: ReturnType<typeof setup>) =>
+  t.emitted.filter((e) => e.type === 'timeline.state') as unknown as TimelineStateEvent[];
+
+describe('TB4: timeline.state push (0029 §5)', () => {
+  it('sends nothing while idle', () => {
+    vi.useFakeTimers();
+    const t = setup();
+    t.frame(); // the first frame follows the scene's directors (the initial state)
+    const n = pushes(t).length;
+    expect(n).toBeLessThanOrEqual(2);
+    for (let i = 0; i < 10; i++) t.frame();
+    vi.advanceTimersByTime(2000);
+    expect(pushes(t)).toHaveLength(n);
+  });
+
+  it('Preview on / transport / seek / Preview off each push at once; the payload follows 0029', () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    const t = setup();
+    t.f.setPreview(true);
+    expect(pushes(t)).toHaveLength(1);
+    expect(pushes(t)[0]).toMatchObject({ previewing: true, playing: false, at: 1_000_000 });
+    t.frame(); // the clock exists (paused: Edit Preview starts paused)
+    t.f.setTransport(true);
+    const afterFrame = pushes(t).at(-1)!;
+    expect(afterFrame.playing).toBe(true);
+    expect(afterFrame.directors).toEqual([
+      expect.objectContaining({
+        entity: 'dir',
+        component: 'd',
+        timeline: 'intro',
+        playing: true,
+        wrap: 'hold',
+        duration: 1000,
+        tickResolution: 1000,
+      }),
+    ]);
+    const n = pushes(t).length;
+    t.f.setTransport(false);
+    expect(pushes(t)).toHaveLength(n + 1);
+    expect(pushes(t).at(-1)).toMatchObject({ playing: false });
+    void t.f.seek({ tick: 400 });
+    expect(pushes(t)).toHaveLength(n + 2);
+    expect(pushes(t).at(-1)!.directors[0]!.tick).toBe(400);
+    t.f.setPreview(false);
+    expect(pushes(t)).toHaveLength(n + 3);
+    expect(pushes(t).at(-1)).toMatchObject({ previewing: false, playing: false });
+    // idle again
+    vi.advanceTimersByTime(2000);
+    t.frame();
+    expect(pushes(t)).toHaveLength(n + 3);
+  });
+
+  it('every 250 ms while a clock runs, none once it stops; frames alone do not push', () => {
+    vi.useFakeTimers({ now: 5000 });
+    const t = setup({ ...asset(), duration: 100_000 } as TimelineAsset);
+    t.ctx.playing = true;
+    t.frame();
+    const n = pushes(t).length;
+    expect(n).toBeGreaterThan(0);
+    for (let i = 0; i < 20; i++) t.frame(); // a running tick is not a change
+    expect(pushes(t)).toHaveLength(n);
+    vi.advanceTimersByTime(250);
+    expect(pushes(t)).toHaveLength(n + 1);
+    vi.advanceTimersByTime(750);
+    expect(pushes(t)).toHaveLength(n + 4);
+    expect(pushes(t).at(-1)!.at).toBe(5000 + 1000);
+    t.f.setTransport(false); // pause: one push, then silence
+    const m = pushes(t).length;
+    vi.advanceTimersByTime(2000);
+    expect(pushes(t)).toHaveLength(m);
+  });
+
+  it('Play / Stop push; a clock that ends under hold pushes once (playing false)', () => {
+    vi.useFakeTimers();
+    const t = setup();
+    t.ctx.playing = true;
+    t.frame();
+    for (let i = 0; i < 12; i++) t.frame(); // dt 0.1 s each: past the 1 s end
+    const last = pushes(t).at(-1)!;
+    expect(last.directors[0]).toMatchObject({ playing: false, tick: 1000 });
+    const n = pushes(t).length;
+    vi.advanceTimersByTime(1000);
+    expect(pushes(t)).toHaveLength(n);
+    t.ctx.playing = false;
+    t.frame();
+    expect(pushes(t).length).toBeGreaterThan(n);
+  });
+
+  it('a new link gets the current state', () => {
+    vi.useFakeTimers();
+    const t = setup();
+    t.f.setPreview(true);
+    const n = pushes(t).length;
+    for (const cb of t.connects) cb();
+    expect(pushes(t)).toHaveLength(n + 1);
+    expect(pushes(t).at(-1)!.previewing).toBe(true);
+  });
+
+  it('a seek in Edit without Preview moves the playhead in the event', () => {
+    vi.useFakeTimers();
+    const t = setup();
+    t.f.state(); // follows the scene's directors
+    void t.f.seek({ tick: 300 });
+    expect(pushes(t).at(-1)).toMatchObject({ previewing: false, playing: false });
+    expect(pushes(t).at(-1)!.directors[0]!.tick).toBe(300);
   });
 });

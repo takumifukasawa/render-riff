@@ -292,6 +292,41 @@ export interface TimelineState {
   seq: number | null;
 }
 
+/** TB4: one director in the `timeline.state` event. */
+export interface TimelineDirectorState {
+  entity: string;
+  component: string;
+  /** The director's `timeline` file name ("" = none). */
+  timeline: string;
+  /** The playhead (ticks) when the event was made. */
+  tick: number;
+  /** Its clock advances now (Play, or Edit Preview and not paused / ended). */
+  playing: boolean;
+  wrap: 'loop' | 'hold' | 'stop';
+  /** Ticks; 0 when its timeline is unknown. */
+  duration: number;
+  /** Ticks per second; 0 when its timeline is unknown. */
+  tickResolution: number;
+}
+
+/**
+ * TB4 (0029 §5): pushed to the editor on every change (preview, transport, seek, directors,
+ * Play / Stop) and every 250 ms while a clock runs; nothing while idle. The editor interpolates
+ * the playhead from `at` and computes wrap / hold itself.
+ */
+export interface TimelineStateEvent {
+  /** Edit Preview is on. */
+  previewing: boolean;
+  /** Some director's clock advances now. */
+  playing: boolean;
+  /** The scene seq of the last frame that evaluated the timeline. */
+  seq: number | null;
+  /** Wall clock (ms): `performance.timeOrigin + performance.now()` when the event was made. */
+  at: number;
+  /** The enabled directors in scene order ([0] is the main director). */
+  directors: TimelineDirectorState[];
+}
+
 /** TL08: where `timeline.seek` goes (the first of `tick`, `frame`, `seconds` given). */
 export interface TimelineSeekTarget {
   tick?: number;
@@ -514,6 +549,8 @@ export type EngineEvent =
   | ({ type: 'script.warn' } & ScriptWarnEvent)
   /** SA04: the overridden fields changed (the inspector's "Driven by script"). */
   | ({ type: 'script.overrides' } & ScriptOverridesEvent)
+  /** TB4 (decision 0029 §5): the timeline runtime's state, pushed on change and every 250 ms while a clock runs. */
+  | ({ type: 'timeline.state' } & TimelineStateEvent)
   /** SA04b: the effective values of the overridden fields (the inspector's read-only rows). */
   | ({ type: 'script.values' } & ScriptValuesEvent)
   /** SB02: the project scripts loaded / changed / failed to load (Console, diagnostics, Play bar). */
