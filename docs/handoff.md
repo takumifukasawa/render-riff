@@ -2,7 +2,7 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-12-11
+最終更新: 2026-12-12
 
 ## いま何をしているか（1〜3 行）
 
@@ -27,7 +27,7 @@
 1. **テスト方法の見直し**（[plans/active/test-strategy.md](plans/active/test-strategy.md)）。TS01〜TS05 は済み（TS05 は 2026-12-11 に TS05a / TS05b の 2 段で完了: `host/engine-service/` に `context.ts`、`play.ts`、`scripts.ts`、`params.ts`。F2 の `timeline.ts` も同じ形 `createTimeline(ctx, deps)` + areas.json の行で足す）。
    - 小さい残りも済み（2026-12-11）: 古いコメントを 0027 に合わせた（fc8fb67）。全 spec の実行で `last-full-report.json` を作った（282 passed / 0 flaky、754 s。`node scripts/e2e-report.mjs --top 10`）。段 4-5（e2e から assertion を外す）は計画の決定ログどおり、F2 と並行で段 1 の計測を見て決める。
    - stage4 は push していない（TS03〜TS05、決定 0027、harness 2.8.0 ほか）。push に `--full` は要らない（harness 2.8.0）。区切りで push する。
-2. **F2 Timeline**（[plans/active/f2-timeline.md](plans/active/f2-timeline.md)、決定 [0028](decisions/0028-f2-timeline.md)）。**A0 + A1 完了**（2026-12-12）: TL01〜TL15 と最終レビューの修正 RF1〜RF4 を stage4 にマージ済み。`harness check --full` は pass=23 fail=1（window-split A11、tech-debt 既知、単独で通過）。使い方は `sketches/README.md`。次は A2（params / activation、既定 `none` / 複数 director / clip easing / Edit Preview の UI）のタスク分解から。A2 に持ち越した論点は計画の決定ログ（activation の 1 フレーム遅れ、複数 director の layer）。
+2. **F2 Timeline**（[plans/active/f2-timeline.md](plans/active/f2-timeline.md)、決定 [0028](decisions/0028-f2-timeline.md)）。**A0 + A1 + A2 完了**（2026-12-12）: A2 は TL16〜TL22・TL20b と最終レビューの修正 RA1〜RA3。複数 director、param track（base、既定 `none`、`liveOverride` は MIDI を表示）、activation（同じフレームで onEnable / onDisable）、clip ease、director の Inspector（timeline の dropdown と Edit Preview の切り替え）。`--full` は pass=24 fail=0（修正の前）、修正はそれぞれ `--since` で pass=20 fail=0。サンプル `sketches/timelines/a2-sample.timeline.json`。次は B1（editor の timeline document + Timeline panel）のタスク分解から。stage4 は push していない（origin より 162 commit 先）。
 3. A7（grade）が slice C の後、load average 6.5 でも単独で 3 回中 1 回落ちた。output の毎フレームの処理（iPhone の姿勢、MIDI の値の固定、警告）が増えた影響か、9e850e1 と今で数十回ずつ回して比べる（TS02 のタイミングの段と一緒に扱ってよい）。
 4. F1 の試用（ユーザー）: デモ `sketches/scenes/f1-demo.scene.json`、Inspector の MIDI "Keyboard device"、Modules セクション。確かめてほしい決定: keyboard device は packaged でも使える（既定 off）、keymap は localStorage。その後 slice D（spawn）を決める。
 5. 残り: T408（LiMixer とのルック比較、人間）、packaged の app で `rr-script:` の import（tech-debt 2026-12-08）、project.ts resolveOnce の同期 stat、プロジェクターでの配置の確認、Windows のメニューバーの目視。
