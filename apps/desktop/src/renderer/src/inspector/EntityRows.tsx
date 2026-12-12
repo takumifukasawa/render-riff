@@ -20,6 +20,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import {
   roleLabel,
+  TIMELINE_DIRECTOR_COMPONENT,
   roleIcon,
   componentById,
   componentEnabled,
@@ -83,11 +84,13 @@ import { SCENE_RESTART_COMMAND } from '../ui/restart-commands';
 import { decimalsOf } from './number-field-model';
 import { clampProp, colorOfHex, hexOfColor, numberStepOf, refOptions } from './prop-values';
 import { Note, Readout, Row, Toggle } from './controls';
+import { DirectorPreviewRow, DirectorTimelineRow } from './DirectorRows';
 import {
   ADD_COMPONENT_ROW,
   addableComponentTypes,
   CAMERA_WARNINGS_ROW,
   CAPTURE_CAMERA_SECTION,
+  DIRECTOR_PREVIEW_ROW,
   DRIVEN_ROW,
   SCRIPT_DRIVEN_ROW,
   TIMELINE_DRIVEN_ROW,
@@ -1599,8 +1602,13 @@ export function renderEntityRow(section: SectionSpec, key: string, ctx0: EntityR
   if (b.actor !== undefined && b.componentId !== undefined && key === REMOVE_COMPONENT_ROW)
     return <RemoveComponentRow ctx={ctx} type={b.actor} />;
   if (b.autoEnabled && b.actor !== undefined) return <EnabledToggle ctx={ctx} type={b.actor} />;
+  if (b.schema && b.component === TIMELINE_DIRECTOR_COMPONENT && key === DIRECTOR_PREVIEW_ROW)
+    return <DirectorPreviewRow ctx={ctx} type={b.component} />;
   if (b.schema && b.component !== null) {
     const type = b.component;
+    // TL21: the director's `timeline` is a dropdown of the project's timeline files
+    if (type === TIMELINE_DIRECTOR_COMPONENT && key === propRowKey(type, 'timeline'))
+      return <DirectorTimelineRow ctx={ctx} type={type} />;
     const meta = appSceneRegistry.components
       .get(type)
       ?.props?.find((m) => propRowKey(type, m.key) === key);
