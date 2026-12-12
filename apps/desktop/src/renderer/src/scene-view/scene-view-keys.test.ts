@@ -82,7 +82,8 @@ describe('scene view keys (SC04)', () => {
   });
 
   it('no scene view key is also an editor keymap row', () => {
-    const rows = keymapFor('editor');
+    // TB5: panel-scoped rows (the Timeline's F / K / Space) act only with that panel focused
+    const rows = keymapFor('editor').filter((r) => r.scope === undefined);
     for (const k of SCENE_VIEW_KEYS) {
       const hit = rows.filter((r) => matchChord(parseChord(r.key), key(k.key), 'mac'));
       expect(

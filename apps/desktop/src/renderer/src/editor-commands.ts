@@ -11,6 +11,7 @@ import { getFunctionSessions } from './editor/functions/app-functions';
 import { dirtyIdsFunctionSessions } from './editor/functions/sessions';
 import { startSceneEditCommands } from './hierarchy/scene-edit-commands';
 import { registerTimelineCommands } from './commands/timeline-commands';
+import { registerTimelineEditCommands } from './timeline/commands';
 import { registerPlayCommands } from './play/play-commands';
 import { startProjectCommands } from './projects/project-commands';
 import { startSceneFileCommands } from './scene/scene-commands';
@@ -28,6 +29,8 @@ export function startEditorDocumentCommands(): () => void {
     registerPlayCommands(reg),
     // TL10: timeline.play / pause / stop / seek / preview (0028 §6)
     registerTimelineCommands(reg),
+    // TB5: timeline.undo / redo / addKey / deleteSelection / stepFrame / goTo* / frameAll / playPause
+    registerTimelineEditCommands(reg),
     // PJ02: File > New / Open / Open Recent (decision 0016); unsaved shader text asks before a switch
     startProjectCommands(reg, () => dirtyIdsFunctionSessions(getFunctionSessions())),
     // R704: editor.apply {function?, text?} (Cmd/Ctrl+Enter, the Apply button, the API)

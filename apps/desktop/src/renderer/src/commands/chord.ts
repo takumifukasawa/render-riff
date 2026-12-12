@@ -3,7 +3,7 @@
  * CodeMirror key syntax. Pure; no DOM.
  *
  * Modifiers: `Mod` (Cmd on macOS, Ctrl elsewhere), `Ctrl`, `Cmd` (= `Meta`), `Shift`, `Alt`
- * (= `Option`). The last part is the key (`event.key`, case-insensitive: `D`, `1`, `Enter`, `.`).
+ * (= `Option`). The last part is the key (`event.key`, case-insensitive: `D`, `1`, `Enter`, `.`, `ArrowLeft`, `Home`; `Space` for the space bar).
  *
  * `Mod` alone is satisfied by either Cmd or Ctrl on every platform (the behaviour before U01, and
  * how the e2e specs drive the app: Playwright presses Control on macOS). The platform picks the
@@ -44,7 +44,8 @@ const MODIFIERS: Record<string, keyof Omit<Chord, 'key'>> = {
 
 export function parseChord(text: string): Chord {
   const parts = text.split('+');
-  const key = parts.pop()?.trim().toLowerCase() ?? '';
+  const raw = parts.pop()?.trim().toLowerCase() ?? '';
+  const key = raw === 'space' ? ' ' : raw; // TB5: `event.key` of the space bar is ' '
   if (!key) throw new Error(`chord without a key: "${text}"`);
   const c: Chord = { mod: false, ctrl: false, meta: false, shift: false, alt: false, key };
   for (const p of parts) {
@@ -100,7 +101,11 @@ export function chordsOverlap(a: Chord, b: Chord, platform: Platform): boolean {
 }
 
 const keyLabel = (key: string): string =>
-  key.length === 1 ? key.toUpperCase() : key[0]!.toUpperCase() + key.slice(1);
+  key === ' '
+    ? 'Space'
+    : key.length === 1
+      ? key.toUpperCase()
+      : key[0]!.toUpperCase() + key.slice(1);
 
 export function formatChord(c: Chord, platform: Platform): string {
   const parts: string[] = [];

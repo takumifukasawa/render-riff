@@ -87,6 +87,14 @@ function loaded(h: ReturnType<typeof harness>, duration = 600): TimelineDocs {
 }
 
 describe('TimelineDocs: store and status', () => {
+  it('TB5: the first snapshot emits loaded once, also with 0 files; later ones do not', () => {
+    const h = harness();
+    applyTimelineSnapshot(h.docs, snap(1));
+    expect(h.changes.filter((c) => c.kind === 'loaded')).toHaveLength(1);
+    applyTimelineSnapshot(h.docs, snap(2, ok('a', 1, asset(600))));
+    expect(h.changes.filter((c) => c.kind === 'loaded')).toHaveLength(1);
+  });
+
   it('a snapshot adds a document per valid file, saved, with its own history', () => {
     const h = harness();
     applyTimelineSnapshot(h.docs, snap(1, ok('a', 1, asset(600)), ok('b', 2, asset(900))));
@@ -94,7 +102,7 @@ describe('TimelineDocs: store and status', () => {
     expect(timelineDoc(h.docs, 'b')!.duration).toBe(900);
     expect(timelineDocStatus(h.docs, 'a')).toBe('saved');
     expect(timelineDocFile(h.docs, 'a')!.history).not.toBe(timelineDocFile(h.docs, 'b')!.history);
-    expect(h.changes.filter((c) => c.kind === 'added').map((c) => c.name)).toEqual(['a', 'b']);
+    expect(h.changes.flatMap((c) => (c.kind === 'added' ? [c.name] : []))).toEqual(['a', 'b']);
   });
 
   it('an edit is unsaved until its save is answered; an open transaction counts as unsaved', async () => {
@@ -352,7 +360,7 @@ describe('TimelineDocs: outside changes (takeover)', () => {
     applyTimelineSnapshot(h.docs, snap(2));
     expect(timelineDoc(h.docs, 'a')).toBeNull();
     expect(timelineDoc(h.docs, 'b')!.duration).toBe(700);
-    expect(h.changes.filter((c) => c.kind === 'removed').map((c) => c.name)).toEqual(['a']);
+    expect(h.changes.flatMap((c) => (c.kind === 'removed' ? [c.name] : []))).toEqual(['a']);
     expect(h.logs).toHaveLength(1);
   });
 });

@@ -1,4 +1,5 @@
 /**
+ * TB5 (0029 §4): `timeline.apply` / `timeline.create` also live here (the editor owns documents).
  * TB3 (decision 0029 §3): `timeline.list` / `timeline.get` answer from the editor's timeline
  * documents (the editor target, as `scene.get {layer: 'authored'}`), so a read after an edit in
  * the editor (panel, `timeline.apply`) sees it without a race with the output's copy.
@@ -8,15 +9,33 @@
  * - A file never valid in this session shows its problems (bad / unreadable).
  * - `snapshot` is the newest main snapshot the editor applied (0: the files are not known yet).
  */
-import type {
-  TimelineGetResult,
-  TimelineListEntry,
-  TimelineListResult,
+import {
+  TIMELINE_APPLY_MAX_BYTES,
+  TIMELINE_APPLY_MAX_OPS,
+  type TimelineApplyResult,
+  type TimelineCreateResult,
+  type TimelineGetResult,
+  type TimelineListEntry,
+  type TimelineListResult,
 } from '../../../../shared/api/methods-timeline';
 import { createApiError } from '../../../../shared/api/protocol';
-import type { TimelineAsset } from '@render-riff/timeline';
+import type { TimelineCreateOptions, TimelineWriteResult } from '../../../../shared/timeline-files';
+import {
+  estimateDocOpsBytes,
+  isTimelineName,
+  type DocOp,
+  type TimelineAsset,
+} from '@render-riff/timeline';
 import { getTimelineDocs } from '../../timeline/docs-boot';
-import { timelineDocStatus, type TimelineDocFile, type TimelineDocs } from '../../timeline/docs';
+import { getEditorScene } from '../../scene/scene-boot';
+import { flushTimelineSync, timelineSyncSeq } from '../../scene/timeline-sync';
+import {
+  applyTimelineSnapshot,
+  editTimelineDoc,
+  timelineDocStatus,
+  type TimelineDocFile,
+  type TimelineDocs,
+} from '../../timeline/docs';
 import { registerApiHandler, type ApiHandlerRegistry } from '../registry';
 
 export type EditorTimelineSources = () => TimelineDocs | null;
@@ -79,14 +98,219 @@ export function timelineGet(docs: TimelineDocs | null, params: unknown): Timelin
   return entryOf(docs, f);
 }
 
-/** Registers `timeline.list` / `timeline.get` on the editor's registry. Returns unregister. */
+// ---- TB5: timeline.apply / timeline.create ------------------------------------------------------
+
+export const DEFAULT_TIMELINE_EDIT_LABEL = 'API timeline edit';
+
+/** What `timeline.apply` / `create` need beyond the documents. */
+export type EditorTimelineEditing = {
+  /** The seq of the newest batch sent to the output (scene or timeline: one series). */
+  seq(): number;
+  /** Create the file through main (editor role). Rejects with main's reason. */
+  create(name: string, opts: TimelineCreateOptions): Promise<TimelineWriteResult>;
+};
+
+/** The editor window's: the scene sync's seq (flushed first) and the preload's create. */
+export const editorTimelineEditing: EditorTimelineEditing = {
+  seq: () => {
+    const t = getEditorScene()?.timelineSync;
+    if (!t) throw createApiError('noEditor', 'the scene is not loaded yet');
+    flushTimelineSync(t); // a file that appeared is on the output before this seq
+    return timelineSyncSeq(t);
+  },
+  create: (name, opts) => {
+    const api = window.api?.timelineFiles;
+    if (!api) return Promise.reject(new Error('the timeline files are not available'));
+    return api.create(name, opts);
+  },
+};
+
+const NOT_READY = 'the timeline files are not loaded yet';
+
+/** `data.path` of every refusal is relative to the call's params. */
+const bad = (message: string, path: (string | number)[], data: Record<string, unknown> = {}) =>
+  createApiError('invalid', message, { path, ...data });
+
+/** The ops of a `timeline.apply` call; throws `invalid` + `data.path`. */
+export function parseTimelineApplyOps(raw: unknown): DocOp[] {
+  if (!Array.isArray(raw) || raw.length === 0) throw bad('ops must be a non-empty array', ['ops']);
+  if (raw.length > TIMELINE_APPLY_MAX_OPS)
+    throw bad(`at most ${TIMELINE_APPLY_MAX_OPS} ops per call (got ${raw.length})`, ['ops']);
+  const ops: DocOp[] = [];
+  raw.forEach((o: unknown, i) => {
+    if (!isRecord(o)) throw bad('an op must be an object {op, path, ...}', ['ops', i]);
+    const kind = o['op'];
+    if (kind !== 'set' && kind !== 'insert' && kind !== 'remove')
+      throw bad('op must be "set", "insert" or "remove"', ['ops', i, 'op']);
+    const path = o['path'];
+    if (
+      !Array.isArray(path) ||
+      !path.every((k) => typeof k === 'string' || (Number.isInteger(k) && (k as number) >= 0))
+    )
+      throw bad('path must be a list of ids (strings) and indices (integers >= 0)', [
+        'ops',
+        i,
+        'path',
+      ]);
+    if (path.length === 0)
+      throw bad('replacing the whole timeline (path []) is not allowed here', ['ops', i, 'path']);
+    const allowed =
+      kind === 'insert'
+        ? ['op', 'path', 'index', 'value']
+        : kind === 'set'
+          ? ['op', 'path', 'value']
+          : ['op', 'path'];
+    for (const k of Object.keys(o))
+      if (!allowed.includes(k)) throw bad(`${kind} does not take "${k}"`, ['ops', i, k]);
+    if (kind !== 'remove' && !('value' in o))
+      throw bad(`${kind} needs a value`, ['ops', i, 'value']);
+    if (kind === 'insert' && 'index' in o) {
+      const ix = o['index'];
+      if (typeof ix !== 'number' || !Number.isInteger(ix) || ix < 0)
+        throw bad('index must be an integer >= 0', ['ops', i, 'index']);
+    }
+    ops.push(o as unknown as DocOp);
+  });
+  if (estimateDocOpsBytes(ops) > TIMELINE_APPLY_MAX_BYTES)
+    throw bad(`the ops hold more than ${TIMELINE_APPLY_MAX_BYTES / (1024 * 1024)} MB`, ['ops']);
+  return ops;
+}
+
+function timelineFileOf(docs: TimelineDocs | null, name: unknown): TimelineDocFile {
+  if (typeof name !== 'string' || name === '') throw bad('expected a timeline name', ['name']);
+  if (!docs) throw createApiError('noEditor', NOT_READY);
+  const f = docs.files.get(name);
+  if (!f) {
+    const names = byName(docs).map((x) => x.name);
+    throw bad(
+      `no timeline "${name}" (timelines/${name}.timeline.json); timeline.list shows ${names.length === 0 ? 'none' : names.join(', ')}; timeline.create makes one`,
+      ['name'],
+      { names },
+    );
+  }
+  if (!f.history) {
+    const why = f.disk?.problems.slice(0, 3).join('; ') ?? 'unknown';
+    throw bad(
+      `timeline "${name}" has no valid version to edit: the file on disk is ${f.disk?.status ?? 'unreadable'} (${why}); fix or delete the file`,
+      ['name'],
+      { status: f.disk?.status ?? 'unreadable', problems: f.disk?.problems.slice(0, 5) ?? [] },
+    );
+  }
+  return f;
+}
+
+/**
+ * `timeline.apply {name, ops, label?}` (decision 0029 §4): the ops as ONE undo step on the
+ * editor's document, validated in full. Refusals (also written to the Console) are `invalid` +
+ * `data.path` or `busy`; nothing applies. Returns the seq of the batch sent to the output.
+ */
+export function timelineApply(
+  docs: TimelineDocs | null,
+  ed: EditorTimelineEditing,
+  params: unknown,
+): TimelineApplyResult {
+  const p = isRecord(params) ? params : {};
+  const ops = parseTimelineApplyOps(p['ops']);
+  const label = p['label'];
+  if (label !== undefined && (typeof label !== 'string' || label.trim() === ''))
+    throw bad('label must be a non-empty string', ['label']);
+  const f = timelineFileOf(docs, p['name']);
+  const name = f.name;
+  const what = typeof label === 'string' ? label : DEFAULT_TIMELINE_EDIT_LABEL;
+  const refuse = (e: ReturnType<typeof createApiError>) => {
+    docs!.deps.log('warn', `${what} was not applied to timeline ${name}: ${e.message}`);
+    return e;
+  };
+  if (f.history!.tx !== null)
+    throw refuse(
+      createApiError('busy', `timeline "${name}" is being edited by a drag: try again`, {
+        reason: 'a drag is open on this timeline',
+      }),
+    );
+  const r = editTimelineDoc(docs!, name, ops, what);
+  if (!r.ok) {
+    const e = r.error;
+    if (e.reason === 'busy')
+      throw refuse(
+        createApiError('busy', `timeline "${name}": ${e.message}`, { reason: e.message }),
+      );
+    if (e.reason === 'op')
+      throw refuse(
+        bad(
+          `op ${e.opIndex} does not apply at ${JSON.stringify(e.path)}: ${e.message}`,
+          ['ops', e.opIndex],
+          { opPath: [...e.path], detail: e.message },
+        ),
+      );
+    const problems = e.problems.slice(0, 5).map((x) => ({ path: x.path, message: x.message }));
+    throw refuse(
+      bad(
+        `the timeline would not be valid: ${problems.map((x) => `${x.path}: ${x.message}`).join('; ')}`,
+        ['ops'],
+        { problems, problemCount: e.problems.length },
+      ),
+    );
+  }
+  return { seq: ed.seq(), opCount: r.ops.length };
+}
+
+const positiveInt = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isInteger(v) && v > 0;
+
+/** `timeline.create {name, duration?, displayRate?}`: the file through main, then its document. */
+export async function timelineCreate(
+  docs: TimelineDocs | null,
+  ed: EditorTimelineEditing,
+  params: unknown,
+): Promise<TimelineCreateResult> {
+  const p = isRecord(params) ? params : {};
+  const name = p['name'];
+  if (!isTimelineName(name))
+    throw bad(
+      'name must be letters, digits, "-" or "_" (timelines/<name>.timeline.json; not a reserved device name)',
+      ['name'],
+    );
+  const opts: TimelineCreateOptions = {};
+  if (p['duration'] !== undefined) {
+    if (!positiveInt(p['duration']))
+      throw bad('duration must be a positive whole number of display frames', ['duration']);
+    opts.duration = p['duration'];
+  }
+  const rate = p['displayRate'];
+  if (rate !== undefined) {
+    if (!isRecord(rate) || !positiveInt(rate['num']) || !positiveInt(rate['den']))
+      throw bad('displayRate must be {num, den} (positive integers)', ['displayRate']);
+    opts.displayRate = { num: rate['num'], den: rate['den'] };
+  }
+  if (!docs) throw createApiError('noEditor', NOT_READY);
+  if (docs.files.has(name))
+    throw bad(`timeline "${name}" already exists (timeline.apply edits it)`, ['name']);
+  try {
+    await ed.create(name, opts);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    docs.deps.log('warn', `timeline.create ${name} failed: ${msg}`);
+    throw bad(
+      `could not create timeline "${name}": ${msg.replace(/^Error invoking remote method '[^']*': (Error: )?/, '')}`,
+      ['name'],
+    );
+  }
+  // learn the new file now (main also pushes it; an older snapshot is dropped by its seq)
+  if (docs.deps.get) applyTimelineSnapshot(docs, await docs.deps.get());
+  return { seq: ed.seq(), name };
+}
+
+/** Registers `timeline.list` / `get` / `apply` / `create` on the editor's registry. Returns unregister. */
 export function registerEditorTimelineHandlers(
   api: ApiHandlerRegistry,
   src: EditorTimelineSources = getTimelineDocs,
+  ed: EditorTimelineEditing = editorTimelineEditing,
 ): () => void {
   const offs = [
     registerApiHandler(api, 'timeline.list', () => timelineList(src())),
     registerApiHandler(api, 'timeline.get', (p) => timelineGet(src(), p)),
+    registerApiHandler(api, 'timeline.apply', (p) => timelineApply(src(), ed, p)),
+    registerApiHandler(api, 'timeline.create', (p) => timelineCreate(src(), ed, p)),
   ];
   return () => {
     for (const off of offs) off();

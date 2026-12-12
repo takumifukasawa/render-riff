@@ -8,7 +8,7 @@
 // field is refused (`timeline-driven`).
 // A1-9: at the A0-6 scale (50 tracks / 10 000 keys / 100 fields) the output's frame intervals stay
 // inside the 0026 budget while the clock runs, and hold / paused frames do not rebuild the view.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Entity } from '@render-riff/scene';
 import {
@@ -345,6 +345,95 @@ test('timeline: 50 tracks / 10 000 keys / 100 fields stay inside the frame budge
     await client.result('timeline.seek', { seconds: 2 });
     await output.evaluate(() => window.__renderRiffTest!.timing.ticks(300));
     expect((await meshes()).rebuilds).toBe(r0);
+  } finally {
+    await app.close();
+  }
+});
+
+// TB5 (decision 0029 §4): `timeline.create` / `timeline.apply` / `commands.run timeline.undo` on the
+// editor's documents: one seq series (a following `scene.get {afterSeq}` waits on it), the edit is
+// autosaved to the file, refusals name the problem path.
+test('timeline: create / apply / undo through the API (seq, autosave, refusals)', async () => {
+  test.setTimeout(120_000);
+  const { app, client } = await launchApiApp();
+  const { sketchRoot } = app.hook;
+  try {
+    const file = join(sketchRoot, 'timelines', 'api-made.timeline.json');
+    const onDisk = () => (JSON.parse(readFileSync(file, 'utf8')) as TimelineAsset).duration;
+    type Entry = { name: string; status: string; duration?: number; unsaved?: boolean };
+    const entry = async () =>
+      (await client.result<{ timelines: Entry[] }>('timeline.list')).timelines.find(
+        (t) => t.name === 'api-made',
+      );
+
+    // create: 120 display frames at 60 = 2 s = 48000 ticks; the file exists and the editor lists it
+    const created = await client.result<{ seq: number; name: string }>('timeline.create', {
+      name: 'api-made',
+      duration: 120,
+    });
+    expect(created.name).toBe('api-made');
+    expect(await entry()).toMatchObject({ status: 'ok', duration: 48_000 });
+    expect(onDisk()).toBe(48_000);
+    await client.result('scene.get', { layer: 'live', afterSeq: created.seq }); // the series is shared
+    expect(await client.refused('timeline.create', { name: 'api-made' })).toMatchObject({
+      code: 'invalid',
+    });
+
+    // apply: one undo step, a seq on the same series, autosaved
+    const applied = await client.result<{ seq: number; opCount: number }>('timeline.apply', {
+      name: 'api-made',
+      ops: [{ op: 'set', path: ['duration'], value: 96_000 }],
+      label: 'TB5 longer',
+    });
+    expect(applied.opCount).toBe(1);
+    expect(applied.seq).toBeGreaterThan(created.seq);
+    await client.result('scene.get', { layer: 'live', afterSeq: applied.seq });
+    const got = await client.result<{ timeline: TimelineAsset; unsaved?: boolean }>(
+      'timeline.get',
+      { name: 'api-made' },
+    );
+    expect(got.timeline.duration).toBe(96_000);
+    await expect.poll(onDisk, { timeout: 15_000 }).toBe(96_000);
+
+    // refusals: the problem path, nothing applied
+    const miss = await client.refused('timeline.apply', {
+      name: 'nope',
+      ops: [{ op: 'set', path: ['duration'], value: 1 }],
+    });
+    expect(miss).toMatchObject({ code: 'invalid', path: ['name'] });
+    expect(
+      await client.refused('timeline.apply', {
+        name: 'api-made',
+        ops: [{ op: 'set', path: [], value: {} }],
+      }),
+    ).toMatchObject({ code: 'invalid', path: ['ops', 0, 'path'] });
+    expect(
+      await client.refused('timeline.apply', {
+        name: 'api-made',
+        ops: [{ op: 'set', path: ['tracks', 'missing', 'binding'], value: 'x' }],
+      }),
+    ).toMatchObject({ code: 'invalid', path: ['ops', 0] });
+    const invalid = await client.refused('timeline.apply', {
+      name: 'api-made',
+      ops: [{ op: 'set', path: ['duration'], value: -1 }],
+    });
+    expect(invalid).toMatchObject({ code: 'invalid', path: ['ops'] });
+    expect(invalid['problems']).toBeDefined();
+    expect((await entry())?.duration).toBe(96_000);
+
+    // undo through the command (the only file with history; no panel is open): back to 48000
+    expect(
+      await client.result('commands.run', { id: 'timeline.undo', args: { name: 'api-made' } }),
+    ).toMatchObject({ result: { done: true, name: 'api-made' } });
+    expect((await entry())?.duration).toBe(48_000);
+    await expect.poll(onDisk, { timeout: 15_000 }).toBe(48_000);
+    // panel commands have no panel yet
+    expect(await client.refused('commands.run', { id: 'timeline.addKey' })).toMatchObject({
+      code: 'disabled',
+    });
+    // redo brings the edit back
+    await client.result('commands.run', { id: 'timeline.redo', args: { name: 'api-made' } });
+    expect((await entry())?.duration).toBe(96_000);
   } finally {
     await app.close();
   }

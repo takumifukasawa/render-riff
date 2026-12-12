@@ -4,7 +4,8 @@
  * editor is the output's only source of timeline files (main no longer sends them there).
  *
  * - `timelineDoc.snapshot {seq, files}` right after the scene snapshot of every new link and
- *   resync (the same seq: not a new batch), and as a new batch when a file appeared or went away
+ *   resync (the same seq: not a new batch), and as a new batch when a file appeared or went away or the editor first learned the files (TB5:
+ *   `loaded`, also with 0 files: the output leaves `files: null`)
  *   (one per task turn however many changed). `files` is null until the editor knows them (main's
  *   first snapshot).
  * - `timelineDoc.ops {seq, name, ops}` for every change of a document (edit, drag move = the
@@ -68,7 +69,7 @@ export function createTimelineSync(
 ): TimelineSync {
   const t: TimelineSync = { scene, docs, dirty: false, unsubscribe: () => {} };
   const unsub = subscribeTimelineDocs(docs, (c) => {
-    if (c.kind === 'added' || c.kind === 'removed') {
+    if (c.kind === 'added' || c.kind === 'removed' || c.kind === 'loaded') {
       if (!t.dirty) defer(() => flushTimelineSync(t));
       t.dirty = true;
       return;

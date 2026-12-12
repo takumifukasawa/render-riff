@@ -1,0 +1,70 @@
+/**
+ * EDITOR window (TB5, decision 0029 §7): what the timeline commands (`timeline.undo|redo|addKey|
+ * deleteSelection|stepFrame|goToStart|goToEnd|frameAll|playPause`, commands.ts) need from the
+ * Timeline panel.
+ *
+ * - Focus: the panel's focusable root carries `timelinePanelProps()`. The timeline keys are
+ *   enabled only while the focus is inside it (and not in a text field / the code editor, which
+ *   keep their own keys), and `scene.undo|redo|delete|...` are disabled there (`timelineFocused`).
+ * - The panel hook: the commands that depend on the panel's state (its selection, the track under
+ *   edit, the zoom) call back into it. The panel (TB7b / c) registers a `TimelinePanelHandle` while
+ *   mounted (`registerTimelinePanel`); until then they answer "no Timeline panel".
+ */
+import type { TimelineDirectorParam } from '../../../shared/api/methods-timeline';
+import { focusScope } from '../hierarchy/hierarchy-state';
+
+/** The attribute that marks the Timeline panel's root (`timelinePanelProps`). */
+export const TIMELINE_PANEL_ATTR = 'data-timeline-panel';
+
+/** Props for the panel's focusable root: `<div tabIndex={0} {...timelinePanelProps()}>`. */
+export function timelinePanelProps(): Record<typeof TIMELINE_PANEL_ATTR, string> {
+  return { [TIMELINE_PANEL_ATTR]: '' };
+}
+
+/** Is `el` inside the Timeline panel? */
+export const inTimelinePanel = (el: Element | null): boolean =>
+  el?.closest(`[${TIMELINE_PANEL_ATTR}]`) != null;
+
+/**
+ * The timeline keys act: the focus is in the Timeline panel and not in a text field (the detail
+ * row's number fields keep Backspace / Space / Cmd+Z) or the code editor.
+ */
+export function timelineFocused(el: Element | null = activeElement()): boolean {
+  if (!el || !inTimelinePanel(el)) return false;
+  const s = focusScope(el);
+  return s !== 'text' && s !== 'code';
+}
+
+/** The panel has the focus (a text field in it included): the scene keys stay off there. */
+export const timelinePanelHasFocus = (el: Element | null = activeElement()): boolean =>
+  inTimelinePanel(el);
+
+function activeElement(): Element | null {
+  return typeof document === 'undefined' ? null : document.activeElement;
+}
+
+/** What the panel gives the commands. Every call acts on what the panel shows now. */
+export type TimelinePanelHandle = {
+  /** The timeline file the panel shows (null: none open). */
+  timeline(): string | null;
+  /** The director the panel follows (omit: the main director). */
+  director?(): TimelineDirectorParam | undefined;
+  /** `timeline.addKey`: a key at the playhead on the panel's current track / curve (0029 D2). */
+  addKey(): unknown;
+  /** `timeline.deleteSelection`: the selected keys / clips. */
+  deleteSelection(): unknown;
+  /** `timeline.frameAll`: zoom to the whole timeline. */
+  frameAll(): unknown;
+};
+
+let panel: TimelinePanelHandle | null = null;
+
+/** The Timeline panel registers itself while mounted. Returns the unregister function. */
+export function registerTimelinePanel(handle: TimelinePanelHandle): () => void {
+  panel = handle;
+  return () => {
+    if (panel === handle) panel = null;
+  };
+}
+
+export const getTimelinePanel = (): TimelinePanelHandle | null => panel;

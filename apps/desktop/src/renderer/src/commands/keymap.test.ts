@@ -29,6 +29,8 @@ function recorder() {
       id,
       title: id,
       run: (args) => runs.push({ id, args }),
+      // TB5: the timeline keys act only with the Timeline panel focused (not here)
+      ...(id.startsWith('timeline.') ? { enabled: () => false } : {}),
     });
   }
   return { reg, runs };
@@ -46,6 +48,8 @@ describe('keymap table (U01)', () => {
           for (let j = i + 1; j < rows.length; j++) {
             const a = rows[i]!;
             const b = rows[j]!;
+            // TB5: a panel-scoped row may precede a row with the same chord (scene.undo)
+            if (a.scope === 'timeline' && b.scope === undefined) continue;
             expect(
               chordsOverlap(parseChord(a.key), parseChord(b.key), p),
               `${w}/${p}: ${a.key} (${a.command}) vs ${b.key} (${b.command})`,
