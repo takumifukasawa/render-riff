@@ -8,6 +8,7 @@
 import { iphoneTrackingState, type IphoneFeed, type OverridePatch } from '@render-riff/scene';
 import {
   type ParamValue,
+  type ParamRegistry,
   type ParamSet,
   type ResolvedParam,
   setParam,
@@ -192,6 +193,8 @@ export interface Stage3Runtime {
   readParam(id: string): ParamValue | undefined;
   /** TL18: a registry param's set by global id (the timeline's param write port holds it). */
   resolveParam?(id: string): ResolvedParam | null;
+  /** TB7b: the view's param registry (`params.declared` lists it while the view is open). */
+  paramRegistry?: ParamRegistry;
   /**
    * SC01: the phone as the iPhone module (`render-riff/iphone`) reads it now: the capture pose
    * (the one the Game view renders from; null: no pose yet) and the tracking state.
@@ -405,6 +408,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     setParam: setParamById,
     readParam,
     resolveParam: (id) => resolveParam(params, id),
+    paramRegistry: params,
     iphoneFeed: () => {
       const now = performance.now();
       const pose = sampleCapturePoseCameraRig(c.rig, now);

@@ -1,0 +1,209 @@
+import { describe, expect, it } from 'vitest';
+import { createSceneRegistry, registerComponentType, type Entity } from '@render-riff/scene';
+import type { TimelineAsset } from '@render-riff/timeline';
+import type { DeclaredParam } from '../host/protocol';
+import {
+  addKeysAtPlayhead,
+  addTrackFromChoice,
+  curveValueAt,
+  entityCurveValue,
+  entityTrackChoices,
+  paramChannelValue,
+  paramTrackChoices,
+  rebindOps,
+  removeRowsOps,
+  rowKeyTargets,
+  type TrackChoice,
+} from './edit-tracks';
+import { applyValid, gestureAsset, TPF } from './gesture-fixtures';
+import type { CurveSpec } from './gesture-refs';
+import { buildRows, flattenRows } from './view-model';
+
+/** TB7b (decision 0029 §7, D2, D4): + Track, remove, rebind and keys at the playhead. */
+
+const registry = createSceneRegistry();
+registerComponentType(registry, {
+  id: 'spin',
+  label: 'Spin',
+  owner: 'project',
+  addable: true,
+  defaultData: () => ({ speed: 1 }),
+  props: [
+    { key: 'enabled', kind: 'boolean', label: 'Enabled', default: true },
+    { key: 'speed', kind: 'number', label: 'Speed', default: 1 },
+    { key: 'tint', kind: 'color', label: 'Tint', default: [1, 1, 1] },
+    { key: 'name', kind: 'string', label: 'Name', default: '' },
+  ],
+});
+const cam: Entity = {
+  id: 'e1',
+  name: 'Cam',
+  parent: null,
+  transform: { t: [1, 2, 3], r: [0, 90, 0], s: [1, 1, 1] },
+  components: [
+    { id: 'a', type: 'spin', data: { speed: 4, tint: [0.5, 0.25, 1] } },
+    { id: 'b', type: 'spin', data: { speed: 9 } },
+  ],
+} as unknown as Entity;
+const bloom: DeclaredParam = {
+  id: 'post.bloom',
+  type: 'float',
+  range: { min: 0, max: 4 },
+  tuple: 0,
+  value: 0.5,
+};
+const tint: DeclaredParam = {
+  id: 'grade.tint',
+  type: 'color',
+  range: null,
+  tuple: 3,
+  value: [1, 0.5, 0],
+};
+const choice = (id: string): TrackChoice =>
+  entityTrackChoices(cam, registry).find((c) => c.id === id)!;
+const rows = (a: TimelineAsset) =>
+  flattenRows(buildRows({ asset: a, scene: null, declaredParams: null }), new Set());
+const rowById = (a: TimelineAsset, id: string) => rows(a).find((r) => r.row.id === id)!.row;
+
+describe('timeline + Track', () => {
+  it('lists transform, numeric schema props per component and Activation', () => {
+    expect(entityTrackChoices(cam, registry).map((c) => c.id)).toEqual([
+      'transform.t',
+      'transform.r',
+      'transform.s',
+      'spin/speed',
+      'spin/tint',
+      'spin#1/speed',
+      'spin#1/tint',
+      'activation',
+    ]);
+    expect(choice('spin#1/speed').label).toBe('Spin#1 Speed');
+  });
+
+  it('lists declared params not tracked yet', () => {
+    const ids = paramTrackChoices(gestureAsset(), [bloom, tint]).map((c) => c.id);
+    expect(ids).toEqual(['param:grade.tint']);
+  });
+
+  it('a transform track: one clip over the timeline, a key per channel at the playhead with the scene value', () => {
+    const a = gestureAsset();
+    const r = addTrackFromChoice(a, choice('transform.t'), {
+      binding: 'Cam',
+      entity: cam,
+      playheadTick: 4100,
+      tpf: TPF,
+    });
+    if ('problem' in r) throw new Error(r.problem);
+    expect(r.trackId).toBe('Cam.t');
+    const b = applyValid(a, r.ops);
+    const t = b.tracks.find((x) => x.id === 'Cam.t')!;
+    expect(t).toMatchObject({ kind: 'property', binding: 'Cam' });
+    if (t.kind !== 'property') return;
+    expect(t.clips[0]).toMatchObject({ start: 0, duration: a.duration });
+    expect(t.clips[0]!.curves.map((c) => [c.channel, c.keys[0]!.tick, c.keys[0]!.value])).toEqual([
+      [0, 4000, 1],
+      [1, 4000, 2],
+      [2, 4000, 3],
+    ]);
+    // a second one gets a fresh id
+    const again = addTrackFromChoice(b, choice('transform.t'), {
+      binding: 'Cam',
+      entity: cam,
+      playheadTick: 0,
+      tpf: TPF,
+    });
+    expect('trackId' in again && again.trackId).toBe('Cam.t-2');
+  });
+
+  it('component, activation and param tracks', () => {
+    const a = gestureAsset();
+    const ctx = { binding: 'Cam', entity: cam, playheadTick: 0, tpf: TPF };
+    const sp = addTrackFromChoice(a, choice('spin#1/speed'), ctx);
+    if ('problem' in sp) throw new Error(sp.problem);
+    const b = applyValid(a, sp.ops);
+    const t = b.tracks.find((x) => x.id === sp.trackId)!;
+    expect(t.kind === 'property' && t.clips[0]!.curves[0]).toMatchObject({
+      component: 'spin#1',
+      property: 'speed',
+      keys: [{ value: 9 }],
+    });
+    const act = addTrackFromChoice(b, choice('activation'), ctx);
+    if ('problem' in act) throw new Error(act.problem);
+    const p = addTrackFromChoice(b, paramTrackChoices(b, [tint])[0]!, { ...ctx, entity: null });
+    if ('problem' in p) throw new Error(p.problem);
+    const c = applyValid(applyValid(b, act.ops), p.ops);
+    expect(c.tracks.find((x) => x.id === act.trackId)).toMatchObject({
+      kind: 'activation',
+      binding: 'Cam',
+    });
+    const pt = c.tracks.find((x) => x.id === p.trackId)!;
+    expect(pt.kind === 'param' && pt.clips[0]!.curves.map((x) => x.keys[0]!.value)).toEqual([
+      1, 0.5, 0,
+    ]);
+  });
+
+  it('a prop without a value on the entity is refused with a reason', () => {
+    const bare = { ...cam, components: [{ id: 'a', type: 'spin', data: {} }] } as unknown as Entity;
+    const r = addTrackFromChoice(gestureAsset(), choice('spin/speed'), {
+      binding: 'Cam',
+      entity: bare,
+      playheadTick: 0,
+      tpf: TPF,
+    });
+    expect(r).toEqual({ problem: 'Spin Speed: no value on "Cam"' });
+  });
+});
+
+describe('timeline remove / rebind', () => {
+  it('removing a binding row removes every track under it', () => {
+    const a = gestureAsset();
+    const b = applyValid(a, removeRowsOps(a, [rowById(a, 'binding:Cam')]));
+    expect(b.tracks.map((t) => t.id)).toEqual(['p1']);
+  });
+
+  it('rebind sets the binding of the row tracks (params untouched)', () => {
+    const a = gestureAsset();
+    const b = applyValid(a, rebindOps(a, ['mv', 'act', 'p1'], 'Hero'));
+    expect(b.tracks.map((t) => (t.kind === 'param' ? t.param : t.binding))).toEqual([
+      'Hero',
+      'Hero',
+      'post.bloom',
+    ]);
+  });
+});
+
+describe('timeline add key at the playhead (D2)', () => {
+  it('a curve with keys takes its own value at the playhead', () => {
+    const a = gestureAsset();
+    const [x] = rowKeyTargets(a, rowById(a, 'binding:Cam/prop:transform.t/ch:0'));
+    expect(curveValueAt(a, x!, 4000 + 200)).toBeCloseTo(0.5);
+    const r = addKeysAtPlayhead(a, TPF, [x!], 4000 + 1200, () => 99);
+    expect(r.problems).toEqual([]);
+    const b = applyValid(a, r.ops);
+    const c = b.tracks[0]!.kind === 'property' ? b.tracks[0]!.clips[0]!.curves[0]! : null;
+    expect(c!.keys.find((k) => k.tick === 1200)!.value).toBeCloseTo(2 + (1 / 18.5) * 1, 0);
+    expect(r.keys).toEqual([{ trackId: 'mv', clipId: 'c1', curve: 'transform.t:0', tick: 1200 }]);
+  });
+
+  it('a binding row keys every curve under it; no clip at the playhead is a problem', () => {
+    const a = gestureAsset();
+    const targets = rowKeyTargets(a, rowById(a, 'binding:Cam'));
+    expect(
+      targets.map((t) => `${t.trackId}:${'property' in t.curve ? t.curve.property : ''}`),
+    ).toEqual(['mv:transform.t', 'mv:transform.t', 'mv:intensity']);
+    const r = addKeysAtPlayhead(a, TPF, targets, 16_000, () => 1);
+    expect(r.ops).toEqual([]);
+    expect(r.problems).toHaveLength(3);
+  });
+
+  it('scene / param fallback values', () => {
+    expect(entityCurveValue(cam, { property: 'transform.r', channel: 1 })).toBe(90);
+    const spec = (c: object) => c as CurveSpec;
+    expect(entityCurveValue(cam, spec({ component: 'spin', property: 'tint', channel: 1 }))).toBe(
+      0.25,
+    );
+    expect(entityCurveValue(cam, spec({ component: 'light', property: 'intensity' }))).toBeNull();
+    expect(paramChannelValue(tint, 2)).toBe(0);
+    expect(paramChannelValue(bloom, undefined)).toBe(0.5);
+  });
+});
