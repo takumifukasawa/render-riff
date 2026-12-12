@@ -63,6 +63,7 @@ import { useEditorScene } from '../scene/use-editor-scene';
 import { useSelection } from '../selection/selection';
 import { getTimelineDocs } from './docs-boot';
 import {
+  panelUnavailable,
   registerTimelinePanel,
   timelinePanelProps,
   type TimelinePanelTransport,
@@ -123,6 +124,7 @@ import {
 } from './view-model';
 
 const FALLBACK_VIEWPORT: Viewport = { originTick: 0, pxPerTick: 1 };
+const READ_ONLY = 'This timeline is read-only here (its document is not loaded for editing)';
 
 /**
  * The panel: the timeline document the toolbar Select shows (TB7c: the selected entity's director,
@@ -152,8 +154,8 @@ export function TimelinePanel() {
         ? ({ kind: 'ok', name: source.file, asset: docView.asset } as const)
         : !director && source.file
           ? panelFileTimeline(source.file, files)
-          : panelTimeline(director, files),
-    [director, docView, files, source.file],
+          : panelTimeline(director, files, scene !== null),
+    [director, docView, files, source.file, scene],
   );
   const dirView = useTimelineDirector(director?.entity ?? '', director?.component ?? '');
   const { params, refresh } = useDeclaredParams(docView !== null);
@@ -264,31 +266,8 @@ export function TimelinePanel() {
     </>
   );
 
-  if (shown.kind !== 'ok') {
-    return (
-      <div
-        className="rr-timeline bg-vj-panel"
-        data-testid="timeline-panel"
-        data-state="empty"
-        tabIndex={0}
-        {...timelinePanelProps()}
-      >
-        <div className="rr-tl-toolbar" data-testid="timeline-nav">
-          {head}
-          {note && (
-            <span className="rr-truncate rr-tl-info" role="status" data-testid="timeline-note">
-              {note}
-            </span>
-          )}
-        </div>
-        <div className="rr-timeline-empty flex min-h-0 flex-1 text-xs text-vj-panel-fg-muted">
-          <span className="rr-truncate" data-testid="timeline-empty">
-            {shown.message}
-          </span>
-        </div>
-      </div>
-    );
-  }
+  if (shown.kind !== 'ok')
+    return <TimelineEmpty head={head} note={note} message={shown.message} director={director} />;
   return (
     <TimelineView
       name={shown.name}
@@ -302,6 +281,58 @@ export function TimelinePanel() {
         note: director ? note : (note ?? 'No director plays this timeline: edited without Preview'),
       }}
     />
+  );
+}
+
+/**
+ * The panel without a timeline to show (`message` says why). RB2 (L6): it still registers the
+ * panel hook, so K / Delete / F answer with that reason instead of "no Timeline panel".
+ */
+export function TimelineEmpty(p: {
+  head: ReactNode;
+  note: string | null;
+  message: string;
+  director: PanelDirector | null;
+}) {
+  const live = useRef(p);
+  useEffect(() => {
+    live.current = p;
+  });
+  useEffect(() => {
+    const none = () => panelUnavailable(`No timeline shown: ${live.current.message}`);
+    return registerTimelinePanel({
+      timeline: () => null,
+      director: () => {
+        const d = live.current.director;
+        return d ? { entity: d.entity, component: d.component } : undefined;
+      },
+      addKey: none,
+      deleteSelection: none,
+      frameAll: none,
+    });
+  }, []);
+  return (
+    <div
+      className="rr-timeline bg-vj-panel"
+      data-testid="timeline-panel"
+      data-state="empty"
+      tabIndex={0}
+      {...timelinePanelProps()}
+    >
+      <div className="rr-tl-toolbar" data-testid="timeline-nav">
+        {p.head}
+        {p.note && (
+          <span className="rr-truncate rr-tl-info" role="status" data-testid="timeline-note">
+            {p.note}
+          </span>
+        )}
+      </div>
+      <div className="rr-timeline-empty flex min-h-0 flex-1 text-xs text-vj-panel-fg-muted">
+        <span className="rr-truncate" data-testid="timeline-empty">
+          {p.message}
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -645,11 +676,12 @@ function TimelineViewBody({
   const addKeyRef = useRef<(() => unknown) | null>(null);
   actions.current = {
     addKey: () => {
+      if (!target) return panelUnavailable(READ_ONLY);
       if (!addKeyRef.current) return hint('Select a track row to key');
       return addKeyRef.current();
     },
     deleteSelection: () => {
-      if (!target) return;
+      if (!target) return panelUnavailable(READ_ONLY);
       const ops = deleteSelectionOps(asset, selection);
       if (ops.length === 0) return hint('Nothing selected to delete');
       const p = target.apply(ops, 'Delete');
@@ -676,23 +708,24 @@ function TimelineViewBody({
   };
   const frameAllRef = useRef(() => {});
   frameAllRef.current = () => setViewport(frameAll(asset.duration, lanes.w, tpf));
-  const editing = target !== null;
-  useEffect(() => {
-    if (!editing) return;
-    return registerTimelinePanel({
-      timeline: () => nameRef.current,
-      director: () => directorRef.current ?? undefined,
-      addKey: () => actions.current.addKey(),
-      deleteSelection: () => actions.current.deleteSelection(),
-      frameAll: () => frameAllRef.current(),
-      transport: {
-        step: (d) => transportRef.current.step(d),
-        goToStart: () => transportRef.current.goToStart(),
-        goToEnd: () => transportRef.current.goToEnd(),
-        playPause: () => transportRef.current.playPause(),
-      },
-    });
-  }, [editing]);
+  // RB2 (L6): registered read-only too (K / Delete answer why; F and the transport work)
+  useEffect(
+    () =>
+      registerTimelinePanel({
+        timeline: () => nameRef.current,
+        director: () => directorRef.current ?? undefined,
+        addKey: () => actions.current.addKey(),
+        deleteSelection: () => actions.current.deleteSelection(),
+        frameAll: () => frameAllRef.current(),
+        transport: {
+          step: (d) => transportRef.current.step(d),
+          goToStart: () => transportRef.current.goToStart(),
+          goToEnd: () => transportRef.current.goToEnd(),
+          playPause: () => transportRef.current.playPause(),
+        },
+      }),
+    [],
+  );
 
   const labels = useMemo(
     () => rulerTicks(viewport, lanes.w, tpf, asset.displayRate).filter((k) => k.major),

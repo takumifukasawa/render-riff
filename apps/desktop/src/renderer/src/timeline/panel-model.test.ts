@@ -53,6 +53,11 @@ describe('TB7a: panelTimeline', () => {
   });
   it('says why nothing is shown', () => {
     expect(panelTimeline(null, null).kind).toBe('empty');
+    // RB2 (L8): before the scene loads the panel says so, not "no director"
+    expect(panelTimeline(null, null, false)).toEqual({
+      kind: 'empty',
+      message: 'Loading the scene',
+    });
     expect(panelTimeline({ ...dir, timeline: '' }, snap([]))).toMatchObject({ kind: 'empty' });
     expect(panelTimeline(dir, null)).toMatchObject({ message: 'Loading timelines' });
     expect(panelTimeline(dir, snap([]))).toMatchObject({

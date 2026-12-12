@@ -13,7 +13,7 @@ import { getTimelinePanel, inTimelinePanel } from './commands-panel';
 import { applyTimelineSnapshot, createTimelineDocs, timelineDoc, type TimelineDocs } from './docs';
 import { docsEditTarget } from './edit-target';
 import { gestureAsset } from './gesture-fixtures';
-import { TimelineView, type TimelineViewProps } from './TimelinePanel';
+import { TimelineEmpty, TimelineView, type TimelineViewProps } from './TimelinePanel';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -243,6 +243,25 @@ describe('Timeline panel transport and scrub (DOM)', () => {
     expect(tid('timeline-row-binding:Cam').getAttribute('aria-selected')).toBe('false');
     expect(document.querySelector('[data-testid="timeline-problem"]')).toBeNull();
     expect(getTimelinePanel()!.timeline()).toBe('b');
+  });
+
+  it('a read-only or empty panel registers and answers with its own reason', () => {
+    const docs = docsWith();
+    const { t } = fakeTransport();
+    act(() => root.render(<TimelineView {...props(docs, t)} edit={null} />));
+    const ro = getTimelinePanel()!;
+    expect(() => ro.addKey()).toThrow(/read-only/);
+    expect(() => ro.deleteSelection()).toThrow(/read-only/);
+    act(() => void ro.frameAll()); // F still fits the view
+    act(() =>
+      root.render(
+        <TimelineEmpty head={null} note={null} message="Loading the scene" director={null} />,
+      ),
+    );
+    const empty = getTimelinePanel()!;
+    expect(empty.timeline()).toBeNull();
+    expect(() => empty.addKey()).toThrow(/No timeline shown: Loading the scene/);
+    expect(() => empty.frameAll()).toThrow(/Loading the scene/);
   });
 
   it('timeline.deleteSelection / frameAll / addKey through the panel hook', () => {
