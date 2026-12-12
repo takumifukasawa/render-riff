@@ -42,6 +42,7 @@ import type { Entity, Scene, SceneRegistry } from '@render-riff/scene';
 import { ticksPerFrame, type TimelineAsset } from '@render-riff/timeline';
 import {
   Button,
+  IconButton,
   Notice,
   readTimelineTokens,
   Select,
@@ -111,6 +112,7 @@ import { playheadTick, useTimelineDirector, type TimelineDirectorView } from './
 import { useTimelineFiles } from './use-timeline-files';
 import { readKeyValues, type KeyValueNeed, type KeyValues } from './key-values';
 import {
+  clampViewport,
   createFlattenMemo,
   createRowsMemo,
   createVisibleMemo,
@@ -119,6 +121,7 @@ import {
   scrollByPx,
   tickToX,
   zoomAround,
+  ZOOM_STEP,
   type FlatRow,
   type Viewport,
 } from './view-model';
@@ -437,6 +440,18 @@ function TimelineViewBody({
     if (bodyRef.current) setRowH(readTimelineTokens(bodyRef.current).rowH);
   }, []);
 
+  // RB2 (L9): every zoom / sideways scroll keeps part of the timeline in view (clampViewport)
+  const bounds = useRef({ duration: asset.duration, w: lanes.w });
+  useEffect(() => {
+    bounds.current = { duration: asset.duration, w: lanes.w };
+  });
+  const setView = useCallback(
+    (f: (v: Viewport) => Viewport) =>
+      setViewport((v) => clampViewport(f(v), bounds.current.duration, bounds.current.w)),
+    [],
+  );
+  const zoomBy = (factor: number) => setView((v) => zoomAround(v, factor, lanes.w / 2, tpf));
+
   // wheel: Mod = zoom around the pointer, Shift / horizontal = scroll sideways, else vertical list
   useEffect(() => {
     const el = bodyRef.current;
@@ -456,14 +471,14 @@ function TimelineViewBody({
       e.preventDefault();
       if (a.kind === 'zoom') {
         const x = e.clientX - box.getBoundingClientRect().left;
-        setViewport((v) => zoomAround(v, a.factor, x, tpf));
+        setView((v) => zoomAround(v, a.factor, x, tpf));
       } else {
-        setViewport((v) => scrollByPx(v, a.dx));
+        setView((v) => scrollByPx(v, a.dx));
       }
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [asset, tpf]);
+  }, [asset, tpf, setView]);
 
   // ---- TB7b editing ----------------------------------------------------------------------------
   const target = edit?.target ?? null;
@@ -803,6 +818,30 @@ function TimelineViewBody({
           {Math.round(asset.duration / tpf)} frames @{' '}
           {asset.displayRate.num / asset.displayRate.den} fps{target ? '' : ' · read-only'}
         </span>
+        <IconButton
+          size="sm"
+          label="Zoom out (Mod+wheel)"
+          data-testid="timeline-zoom-out"
+          onClick={() => zoomBy(1 / ZOOM_STEP)}
+        >
+          −
+        </IconButton>
+        <IconButton
+          size="sm"
+          label="Zoom in (Mod+wheel)"
+          data-testid="timeline-zoom-in"
+          onClick={() => zoomBy(ZOOM_STEP)}
+        >
+          +
+        </IconButton>
+        <Button
+          size="sm"
+          data-testid="timeline-zoom-fit"
+          tip="Zoom to fit the whole timeline (F)"
+          onClick={() => frameAllRef.current()}
+        >
+          Fit
+        </Button>
         {target && edit && (
           <TimelineEditBar
             asset={asset}

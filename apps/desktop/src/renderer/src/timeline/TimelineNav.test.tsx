@@ -246,6 +246,25 @@ describe('Timeline panel transport and scrub (DOM)', () => {
     expect(tid('timeline-frame').textContent).toBe('0');
   });
 
+  it('the toolbar zoom buttons zoom around the lane centre and Fit frames all (RB2 L9)', () => {
+    const docs = docsWith();
+    const asset = timelineDoc(docs, 'a')!;
+    const tpf = ticksPerFrame(asset.tickResolution, asset.displayRate)!;
+    const { t } = fakeTransport();
+    act(() => root.render(<TimelineView {...props(docs, t)} />));
+    pointer(tid('timeline-ruler'), 'pointerdown', tpf * 5);
+    pointer(tid('timeline-ruler'), 'pointerup', tpf * 5);
+    const x = () =>
+      parseFloat(tid('timeline-playhead').style.transform.slice('translateX('.length));
+    expect(x()).toBe(tpf * 5); // 1 px per tick before layout (the zoom-in limit)
+    click(tid('timeline-zoom-out'));
+    expect(x()).toBeCloseTo((tpf * 5) / 1.5);
+    click(tid('timeline-zoom-in'));
+    expect(x()).toBeCloseTo(tpf * 5);
+    click(tid('timeline-zoom-fit'));
+    expect(x()).not.toBeCloseTo(tpf * 5);
+  });
+
   it('a file no director uses: the playhead is local, play and Preview are off', async () => {
     const docs = docsWith();
     const asset = timelineDoc(docs, 'a')!;

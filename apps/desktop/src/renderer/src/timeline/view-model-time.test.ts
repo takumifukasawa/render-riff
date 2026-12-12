@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  clampViewport,
   frameAll,
   pxPerFrame,
   rulerTicks,
@@ -97,5 +98,20 @@ describe('rulerTicks', () => {
   it('handles a scrolled origin', () => {
     const t = rulerTicks(vp(4000, 10), 100, TPF, { num: 60, den: 1 });
     expect(t.every((x) => x.tick >= 4000 && x.tick <= 8000)).toBe(true);
+  });
+});
+
+describe('clampViewport (RB2 L9)', () => {
+  const v = (originTick: number): Viewport => ({ originTick, pxPerTick: 0.01 });
+  it('keeps at least the margin of [0, duration] in view', () => {
+    // 800 px, 20 px margin: origin in [-(780 / 0.01), 10000 - 20 / 0.01]
+    expect(clampViewport(scrollByPx(v(0), 1e9), 10_000, 800).originTick).toBe(8000);
+    expect(clampViewport(scrollByPx(v(0), -1e9), 10_000, 800).originTick).toBe(-78_000);
+  });
+  it('leaves a viewport in range (and one not laid out yet) as it is', () => {
+    const a = v(500);
+    expect(clampViewport(a, 10_000, 800)).toBe(a);
+    const far = v(1e9);
+    expect(clampViewport(far, 10_000, 0)).toBe(far);
   });
 });

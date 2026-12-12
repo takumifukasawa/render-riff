@@ -58,6 +58,27 @@ export const scrollByPx = (v: Viewport, dxPx: number): Viewport => ({
   pxPerTick: v.pxPerTick,
 });
 
+/**
+ * RB2 (review L9): keep at least `marginPx` of `[0, duration]` in view: the origin is clamped so
+ * neither a sideways scroll nor a zoom pushes the whole timeline off the lane area. A width of 0
+ * (not laid out yet) leaves the viewport as it is.
+ */
+export function clampViewport(
+  v: Viewport,
+  duration: number,
+  widthPx: number,
+  marginPx = 20,
+): Viewport {
+  if (widthPx <= 0) return v;
+  const lo = -(widthPx - marginPx) / v.pxPerTick;
+  const hi = duration - marginPx / v.pxPerTick;
+  const originTick = clamp(v.originTick, Math.min(lo, hi), Math.max(lo, hi));
+  return originTick === v.originTick ? v : { originTick, pxPerTick: v.pxPerTick };
+}
+
+/** Zoom step of the toolbar's zoom buttons. */
+export const ZOOM_STEP = 1.5;
+
 /** Fit `[0, duration]` into `widthPx` with `marginPx` on both sides (command `timeline.frameAll`). */
 export function frameAll(
   duration: number,
