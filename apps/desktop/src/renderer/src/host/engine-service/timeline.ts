@@ -18,6 +18,7 @@
  */
 import type { TimelineFilesApi } from '../../../../shared/preload-api';
 import type { TimelineSnapshot } from '../../../../shared/timeline-files';
+import type { ScriptTimeline } from '@render-riff/scene';
 import type { TimelineDirectorId, TimelineSeekTarget, TimelineState } from '../protocol';
 import { addClientRenderHost, setTimelineRenderHost, type RenderHost } from '../render-host';
 import { SCRIPT_CLIENT_ORDER, type ScriptOutput } from '../script-output';
@@ -56,11 +57,14 @@ export type TimelineDeps = {
 export type TimelineFeature = {
   readonly core: TimelineCore;
   /**
-   * `timeline.state` now: of `director` (TL17; default the main director), among the directors
-   * the last evaluation / transport call saw (a read does not follow the scene). An unknown
-   * director answers `director: null`.
+   * `timeline.state` now: of `director` (TL17; default the main director). RA1: follows the
+   * scene's directors first (also in Edit before any Play / Preview), so the answer and the
+   * transport / seek that follow it see the same directors. An unknown director answers
+   * `director: null`.
    */
   state(director?: TimelineDirectorId): TimelineState;
+  /** RA1: follow the editor's Play / Stop now (play.set calls it; Stop releases the param holds at once). */
+  followPlaying(): void;
   /** Edit Preview on / off (0028 §9; every director). */
   setPreview(on: boolean): void;
   /** Transport play / pause of a director's clock (default the main one); false: no clock now. */
@@ -75,7 +79,7 @@ export type TimelineFeature = {
   whenEvaluated(): Promise<void>;
   /** TL13: the live scene of mirror revision `mirrorSeq` already carries the timeline values. */
   settled(mirrorSeq: number | null): boolean;
-  /** C403 / Play with restart: the clock back to 0 (after the runner's restart). */
+  /** C403 / Play or Stop with restart: the clocks back to 0 (after the runner's restart; follows Play / Stop first). */
   restart(): void;
   /** Reads the timeline files and follows their snapshots. */
   start(): void;
@@ -135,13 +139,21 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
     for (const r of w) r.done(stateOf(r.director));
   };
 
+  // RA1: one answer object for every frame (the runner reads it at once; no allocation per frame)
+  const result: { clock: ScriptTimeline; seeked: boolean } = {
+    clock: null as unknown as ScriptTimeline,
+    seeked: false,
+  };
   scripts.setTimelineEvaluator((_c, f) => {
     const clock = evaluateTimelineCore(core, ctx.sceneMirror.scene, f.dt, ctx.sceneMirror.seq);
     evaluated = true;
     shaderClock = clock !== null;
     setTimelineRenderHost(host, clock);
     const seeked = takeTimelineCoreStartSeeked(core);
-    return clock ? (seeked ? { clock, seeked } : { clock }) : null;
+    if (!clock) return null;
+    result.clock = clock;
+    result.seeked = seeked;
+    return result;
   });
   const removePre = addClientRenderHost(host, {
     order: SCRIPT_CLIENT_ORDER - 1,
@@ -187,9 +199,10 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
   };
   const directorOf = (id: TimelineDirectorId | undefined) =>
     timelineCoreDirector(core, ctx.sceneMirror.scene, id);
-  // the directors as the last evaluation / transport call saw them (a read does not sync: a
-  // director shows once the timeline has run, as before TL17)
-  const state = (director?: TimelineDirectorId) => stateOf(director);
+  // RA1: a read follows the scene's directors too (cheap and allocation-free while unchanged):
+  // in Edit nothing else syncs them before Play / Preview, and the transport checks the director
+  // with this read before it acts
+  const state = (director?: TimelineDirectorId) => timelineCoreState(core, directorOf(director));
   const setTransport = (playing: boolean, director?: TimelineDirectorId) => {
     followPlaying();
     return setTimelineCoreTransport(directorOf(director), playing, core.params);
@@ -243,6 +256,7 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
   return {
     core,
     state,
+    followPlaying,
     setPreview,
     setTransport,
     seek,
@@ -251,7 +265,11 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
       followPlaying(); // a Play / Stop before its first frame is not settled yet
       return timelineCoreSettled(core, mirrorSeq);
     },
-    restart: () => restartTimelineCore(core),
+    restart: () => {
+      // RA1: Play / Stop with restart: the switch first, so the Edit playhead is kept (0028 §9)
+      followPlaying();
+      restartTimelineCore(core);
+    },
     start: () => {
       if (!api) return;
       off = api.onSnapshot(take);

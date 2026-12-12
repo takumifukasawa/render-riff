@@ -564,6 +564,32 @@ describe('param track liveOverride (TL19, A2-2)', () => {
     expect(r.gain()).toBe(15);
   });
 
+  it('a renamed timeline (its clock restarts at 0) ends the pause (RA1)', () => {
+    const t = asset([overrideTrack(true)]);
+    const r = rig({ intro: t, outro: t });
+    playAt(r, 1500);
+    midiMove(r, 0.75);
+    r.step(0.1);
+    expect(r.gain()).toBe(50);
+    const renamed = sceneOf(director('d', 'outro'));
+    r.step(0, renamed); // the new clock at 0
+    r.step(0.1, renamed);
+    expect(r.gain()).toBe(10); // the clip's pre-hold, not base 50
+  });
+
+  it('a director removed and added again (a fresh clock) ends the pause (RA1)', () => {
+    const r = rig({ intro: asset([overrideTrack(true)]) });
+    playAt(r, 1500);
+    midiMove(r, 0.75);
+    r.step(0.1);
+    expect(r.gain()).toBe(50);
+    r.step(0.1, sceneOf()); // removed: base
+    const back = sceneOf(director('d'));
+    r.step(0, back);
+    r.step(0.1, back);
+    expect(r.gain()).toBe(10);
+  });
+
   it('non-MIDI live writes never pause', () => {
     const r = rig({ intro: asset([overrideTrack(true)]) });
     playAt(r, 1500);

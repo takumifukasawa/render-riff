@@ -106,6 +106,8 @@ export type TimelineCore = {
   /** The runner's layer stack: one layer per enabled director, in scene order. */
   readonly stack: TimelineStack;
   readonly warn: (message: string) => void;
+  /** `warn` once per message (made once: the per-frame param commit passes it, no closure per frame). */
+  readonly warnOnce: (message: string) => void;
   /** Warnings given since the last snapshot (each once). */
   readonly warned: Set<string>;
   snapshotSeq: number;
@@ -132,9 +134,10 @@ export function createTimelineCore(
   warn: (message: string) => void,
   params: TimelineParamPort | null = null,
 ): TimelineCore {
-  return {
+  const core: TimelineCore = {
     stack,
     warn,
+    warnOnce: (message) => warnOnce(core, message),
     warned: new Set(),
     snapshotSeq: 0,
     files: new Map(),
@@ -147,6 +150,7 @@ export function createTimelineCore(
     frames: 0,
     params,
   };
+  return core;
 }
 
 function createDirectorRun(
@@ -237,8 +241,12 @@ export function syncTimelineDirectors(core: TimelineCore, scene: Scene): void {
     run.data = ref.data;
     next.push(run);
   }
-  for (const d of list)
-    if (!taken.has(`${d.entity}\u0000${d.component}`)) clearTimelineLayer(d.layer);
+  for (const d of list) {
+    if (taken.has(`${d.entity}\u0000${d.component}`)) continue;
+    clearTimelineLayer(d.layer);
+    // RA1: its clock is gone; added again it starts afresh (a restart ends a liveOverride pause)
+    if (core.params) unpauseTimelineParams(core.params, d);
+  }
   core.directors = next;
   setTimelineStackLayers(
     core.stack,
@@ -401,6 +409,8 @@ function syncDirectorRun(core: TimelineCore, d: TimelineDirectorRun, scene: Scen
   if (renamed || !d.clock) {
     // a new director or a renamed timeline: its clock from the start (Edit: the playhead)
     if (renamed && !core.playing) d.editTick = 0;
+    // RA1 (0028 §5): a clock that (re)starts ends a liveOverride pause like a seek / Restart
+    if (core.params) unpauseTimelineParams(core.params, d);
     d.clock = running(core) ? newClock(core, d) : null;
     return;
   }
@@ -503,7 +513,7 @@ export function evaluateTimelineCore(
     else d.startSeeked = false; // onSeek is the main director's
   }
   // a param no evaluated director wrote this frame goes back to its base
-  if (params) commitTimelineParams(params, (m) => warnOnce(core, m));
+  if (params) commitTimelineParams(params, core.warnOnce);
   if (core.conflictsDirty) warnConflicts(core);
   if (!any) return null;
   core.seq = seq;
@@ -551,7 +561,12 @@ export function setTimelineCorePlaying(core: TimelineCore, playing: boolean): vo
   core.starting = running(core);
 }
 
-/** Restart (scene.restart; Play with restart): every clock back to tick 0. The runner cleared the layers. */
+/**
+ * Restart (scene.restart; Play / Stop with restart): every clock back to tick 0. The runner
+ * cleared the layers. Called after the core followed Play / Stop (RA1): a clock dropped by that
+ * switch is not there, so the Edit playhead survives Play / Stop with restart (0028 §9); a
+ * Restart in Edit Preview (a clock there) sets it to 0.
+ */
 export function restartTimelineCore(core: TimelineCore): void {
   for (const d of core.directors) {
     resetOutput(d);
@@ -559,8 +574,8 @@ export function restartTimelineCore(core: TimelineCore): void {
     d.stopCleared = false;
     d.playSeek = null;
     const c = d.clock;
-    if (!core.playing) d.editTick = 0;
     if (!c) continue;
+    if (!core.playing) d.editTick = 0;
     if (core.playing && timelineDirectorPlayOnAwake(d.data)) restartTimelineClock(c);
     else {
       seekTimelineClock(c, 0);

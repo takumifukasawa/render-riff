@@ -892,7 +892,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const playTriggers = createPlayTriggers();
   const cameraTriggers = createCameraTriggers();
   // P404 / RV02: Play state from the editor, Play requests to it (engine-service/play.ts)
-  const { requestPlay } = createPlay(ctx, { scripts, scriptProject, restart });
+  const { requestPlay } = createPlay(ctx, {
+    scripts,
+    scriptProject,
+    restart,
+    followPlaying: () => timeline.followPlaying(),
+  });
   const MONITOR_SURFACE: Record<MonitorName, SurfaceName> = {
     game: 'gameMonitor',
   };
