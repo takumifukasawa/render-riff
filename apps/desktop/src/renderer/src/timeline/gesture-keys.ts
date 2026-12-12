@@ -1,0 +1,303 @@
+/**
+ * Timeline panel gestures on keys (decision 0029 §1, §7, D2, D5): key move, key add at the
+ * playhead, delete selection. Every function is pure: it reads the drag-start document and
+ * returns the ops that turn it into the result, so a drag calls `replaceDocTx` with each move's
+ * ops. The ops never make the document invalid (`checkTimelineDoc`).
+ *
+ * Choices (the task left them open):
+ * - Key move: the key under the pointer (the anchor) lands on a display frame; the whole
+ *   selection moves by the same tick delta (sub-frame offsets between keys are kept).
+ * - Keys never leave their clip: the delta is CLAMPED so every selected key stays in
+ *   `[0, clip duration]` (a key already outside, e.g. after a start trim, may only move inward).
+ * - A key landing on an unselected key of its curve makes the position invalid: the move keeps
+ *   the last valid position (the gesture state machine does that) and the keys jump over the
+ *   occupied frame once a free one is reached. Keys crossing neighbours are re-sorted in one
+ *   consistent result (remove + insert ops).
+ * - Key add: a key already at the snapped playhead tick gets the new value (no second key).
+ *   A new number key copies the interpolation (and ease) of its left neighbour, else the right
+ *   one, else `cubic` (auto tangents); strings / booleans / bindings are `constant`.
+ * - Delete: a curve that loses all its keys is removed (a curve needs one key); deleted clips
+ *   take their keys with them.
+ */
+import type {
+  DocOp,
+  Interpolation,
+  KeyValue,
+  TimelineAsset,
+  TimelineKey,
+} from '@render-riff/timeline';
+import { snapToDisplayFrame } from './view-model-time';
+import {
+  clipPath,
+  curveIdOf,
+  curvePath,
+  findClip,
+  findCurveIndex,
+  findKeyIndex,
+  keyRefId,
+  type ClipRef,
+  type CurveSpec,
+  type KeyRef,
+} from './gesture-refs';
+
+/** One computed position of a gesture. `invalid`: the pointer position cannot be applied. */
+export type KeyMoveResult =
+  | { valid: true; ops: DocOp[]; selection: KeyRef[]; delta: number }
+  | { valid: false; delta: number };
+
+type CurveGroup = {
+  clip: ClipRef;
+  clipStart: number;
+  clipDuration: number;
+  curveIndex: number;
+  keys: readonly TimelineKey[];
+  /** Selected key indices, ascending. */
+  moved: number[];
+  refs: KeyRef[];
+};
+
+function groupSelection(start: TimelineAsset, selection: readonly KeyRef[]): CurveGroup[] {
+  const groups = new Map<string, CurveGroup>();
+  const seen = new Set<string>();
+  for (const r of selection) {
+    const id = keyRefId(r);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const found = findClip(start, r);
+    if (!found) continue;
+    const curveIndex = findCurveIndex(found.clip, r.curve);
+    if (curveIndex < 0) continue;
+    const keys = found.clip.curves![curveIndex]!.keys;
+    const keyIndex = findKeyIndex(keys, r.tick);
+    if (keyIndex < 0) continue;
+    const gid = `${r.trackId}\u0000${r.clipId}\u0000${curveIndex}`;
+    let g = groups.get(gid);
+    if (!g) {
+      g = {
+        clip: { trackId: r.trackId, clipId: r.clipId },
+        clipStart: found.clip.start,
+        clipDuration: found.clip.duration,
+        curveIndex,
+        keys,
+        moved: [],
+        refs: [],
+      };
+      groups.set(gid, g);
+    }
+    g.moved.push(keyIndex);
+    g.refs.push(r);
+  }
+  for (const g of groups.values()) g.moved.sort((x, y) => x - y);
+  return [...groups.values()];
+}
+
+/** The ops moving the group's selected keys by `d` (keys re-sorted when they cross others). */
+function groupMoveOps(g: CurveGroup, d: number): DocOp[] | null {
+  const movedSet = new Set(g.moved);
+  const fixedTicks = new Set<number>();
+  g.keys.forEach((k, i) => {
+    if (!movedSet.has(i)) fixedTicks.add(k.tick);
+  });
+  for (const i of g.moved) if (fixedTicks.has(g.keys[i]!.tick + d)) return null;
+
+  // Final order: every key with its new tick, sorted.
+  const final = g.keys.map((k, i) => ({ i, tick: movedSet.has(i) ? k.tick + d : k.tick }));
+  final.sort((x, y) => x.tick - y.tick);
+  const finalIndex = new Map<number, number>();
+  final.forEach((e, j) => finalIndex.set(e.i, j));
+  const base = curvePath(g.clip, g.curveIndex);
+  if (g.moved.every((i) => finalIndex.get(i) === i))
+    return g.moved.map((i) => ({
+      op: 'set',
+      path: [...base, 'keys', i, 'tick'],
+      value: g.keys[i]!.tick + d,
+    }));
+  const ops: DocOp[] = [];
+  for (let j = g.moved.length - 1; j >= 0; j--)
+    ops.push({ op: 'remove', path: [...base, 'keys', g.moved[j]!] });
+  const inserts = g.moved.map((i) => ({ i, at: finalIndex.get(i)! })).sort((x, y) => x.at - y.at);
+  for (const { i, at } of inserts)
+    ops.push({
+      op: 'insert',
+      path: [...base, 'keys'],
+      index: at,
+      value: { ...g.keys[i]!, tick: g.keys[i]!.tick + d },
+    });
+  return ops;
+}
+
+/**
+ * Move the selected keys so the anchor key lands on the display frame nearest to its start
+ * tick + `pointerDelta` (ticks). See the file comment for clamping and collisions.
+ */
+export function keyMoveOps(
+  start: TimelineAsset,
+  tpf: number,
+  selection: readonly KeyRef[],
+  anchor: KeyRef,
+  pointerDelta: number,
+): KeyMoveResult {
+  const groups = groupSelection(start, selection);
+  const anchorClip = findClip(start, anchor);
+  if (groups.length === 0 || !anchorClip) return { valid: true, ops: [], selection: [], delta: 0 };
+  const anchorAbs = anchorClip.clip.start + anchor.tick;
+
+  // Allowed delta: each key at t stays in [min(0, t), max(duration, t)].
+  let lo = -Infinity;
+  let hi = Infinity;
+  for (const g of groups)
+    for (const i of g.moved) {
+      const t = g.keys[i]!.tick;
+      lo = Math.max(lo, Math.min(0, t) - t);
+      hi = Math.min(hi, Math.max(g.clipDuration, t) - t);
+    }
+  // Keep the anchor on a frame inside the allowed range (none: do not move).
+  const dLo = Math.ceil((anchorAbs + lo) / tpf) * tpf - anchorAbs;
+  const dHi = Math.floor((anchorAbs + hi) / tpf) * tpf - anchorAbs;
+  let d = snapToDisplayFrame(anchorAbs + pointerDelta, tpf) - anchorAbs;
+  d = dLo > dHi ? 0 : Math.min(dHi, Math.max(dLo, d));
+  if (d === 0) return { valid: true, ops: [], selection: groups.flatMap((g) => g.refs), delta: 0 };
+
+  const ops: DocOp[] = [];
+  for (const g of groups) {
+    const o = groupMoveOps(g, d);
+    if (!o) return { valid: false, delta: d };
+    ops.push(...o);
+  }
+  const moved = groups.flatMap((g) => g.refs.map((r) => ({ ...r, tick: r.tick + d })));
+  return { valid: true, ops, selection: moved, delta: d };
+}
+
+export type AddKeyInput = {
+  trackId: string;
+  curve: CurveSpec;
+  /** Playhead tick (snapped to the nearest display frame). */
+  playheadTick: number;
+  /** The value shown at the playhead (0029 D2), supplied by the caller. */
+  value: KeyValue;
+};
+
+export type AddKeyResult =
+  | { ok: true; ops: DocOp[]; key: KeyRef }
+  | { ok: false; reason: 'no-track' | 'no-clip' | 'value-type' | 'not-keyable'; message: string };
+
+const valueKind = (v: KeyValue): string =>
+  typeof v === 'object' ? 'binding' : typeof v === 'number' ? 'number' : typeof v;
+
+/** The clip of the track at `tick`: the one containing it, else one ending exactly there. */
+function clipAt(clips: readonly { start: number; duration: number }[], tick: number): number {
+  const i = clips.findIndex((c) => c.start <= tick && tick < c.start + c.duration);
+  return i >= 0 ? i : clips.findIndex((c) => c.start + c.duration === tick);
+}
+
+/** Add a key at the playhead (command `timeline.addKey`, 0029 §7 / D2). */
+export function addKeyOps(start: TimelineAsset, tpf: number, input: AddKeyInput): AddKeyResult {
+  const track = start.tracks.find((t) => t.id === input.trackId);
+  if (!track) return { ok: false, reason: 'no-track', message: `no track ${input.trackId}` };
+  if (track.kind !== 'property' && track.kind !== 'param')
+    return { ok: false, reason: 'not-keyable', message: `a ${track.kind} track has no keys` };
+  const tick = snapToDisplayFrame(input.playheadTick, tpf);
+  const ci = clipAt(track.clips, tick);
+  if (ci < 0)
+    return { ok: false, reason: 'no-clip', message: 'no clip of the track at the playhead' };
+  const clip = track.clips[ci]!;
+  const ref: ClipRef = { trackId: track.id, clipId: clip.id };
+  const rel = tick - clip.start;
+  const curveId = curveIdOf(input.curve);
+  const key: KeyRef = { ...ref, curve: curveId, tick: rel };
+  const isNumber = typeof input.value === 'number';
+  const curveIndex = findCurveIndex(clip, curveId);
+
+  if (curveIndex < 0) {
+    const newKey: TimelineKey = {
+      tick: rel,
+      value: input.value,
+      interpolation: isNumber ? 'cubic' : 'constant',
+    };
+    return {
+      ok: true,
+      ops: [
+        {
+          op: 'insert',
+          path: [...clipPath(ref), 'curves'],
+          value: { ...input.curve, keys: [newKey] },
+        },
+      ],
+      key,
+    };
+  }
+  const keys = clip.curves[curveIndex]!.keys;
+  if (keys.length > 0 && valueKind(keys[0]!.value) !== valueKind(input.value))
+    return {
+      ok: false,
+      reason: 'value-type',
+      message: `the curve holds ${valueKind(keys[0]!.value)} values, not ${valueKind(input.value)}`,
+    };
+  const base = curvePath(ref, curveIndex);
+  const at = findKeyIndex(keys, rel);
+  if (at >= 0)
+    return {
+      ok: true,
+      ops: [{ op: 'set', path: [...base, 'keys', at, 'value'], value: input.value }],
+      key,
+    };
+
+  let index = 0;
+  while (index < keys.length && keys[index]!.tick < rel) index++;
+  const neighbour = keys[index - 1] ?? keys[index];
+  const interpolation: Interpolation = !isNumber
+    ? 'constant'
+    : (neighbour?.interpolation ?? 'cubic');
+  const newKey: TimelineKey = { tick: rel, value: input.value, interpolation };
+  if (interpolation === 'ease' && neighbour?.ease !== undefined) newKey.ease = neighbour.ease;
+  return { ok: true, ops: [{ op: 'insert', path: [...base, 'keys'], index, value: newKey }], key };
+}
+
+export type SelectionToDelete = { keys: readonly KeyRef[]; clips?: readonly ClipRef[] };
+
+/** Delete the selected keys and clips (command `timeline.deleteSelection`). */
+export function deleteSelectionOps(start: TimelineAsset, sel: SelectionToDelete): DocOp[] {
+  const ops: DocOp[] = [];
+  const deletedClips = new Set<string>();
+  for (const c of sel.clips ?? []) {
+    const id = `${c.trackId}\u0000${c.clipId}`;
+    if (deletedClips.has(id) || !findClip(start, c)) continue;
+    deletedClips.add(id);
+    ops.push({ op: 'remove', path: clipPath(c) });
+  }
+  // Per clip: curve index -> selected key indices.
+  const perClip = new Map<string, { ref: ClipRef; curves: Map<number, Set<number>> }>();
+  for (const r of sel.keys) {
+    const cid = `${r.trackId}\u0000${r.clipId}`;
+    if (deletedClips.has(cid)) continue;
+    const found = findClip(start, r);
+    if (!found) continue;
+    const curveIndex = findCurveIndex(found.clip, r.curve);
+    if (curveIndex < 0) continue;
+    const keyIndex = findKeyIndex(found.clip.curves![curveIndex]!.keys, r.tick);
+    if (keyIndex < 0) continue;
+    let e = perClip.get(cid);
+    if (!e) {
+      e = { ref: { trackId: r.trackId, clipId: r.clipId }, curves: new Map() };
+      perClip.set(cid, e);
+    }
+    let s = e.curves.get(curveIndex);
+    if (!s) e.curves.set(curveIndex, (s = new Set()));
+    s.add(keyIndex);
+  }
+  for (const { ref, curves } of perClip.values()) {
+    const clip = findClip(start, ref)!.clip;
+    // Descending curve indices: removing a curve does not shift the ones still to visit.
+    for (const ci of [...curves.keys()].sort((a, b) => b - a)) {
+      const idx = curves.get(ci)!;
+      const base = curvePath(ref, ci);
+      if (idx.size === clip.curves![ci]!.keys.length) {
+        ops.push({ op: 'remove', path: base });
+        continue;
+      }
+      for (const ki of [...idx].sort((a, b) => b - a))
+        ops.push({ op: 'remove', path: [...base, 'keys', ki] });
+    }
+  }
+  return ops;
+}
