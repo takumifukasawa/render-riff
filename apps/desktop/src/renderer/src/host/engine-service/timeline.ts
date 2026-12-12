@@ -25,6 +25,7 @@ import {
   evaluateTimelineCore,
   restartTimelineCore,
   seekTimelineCore,
+  takeTimelineCoreStartSeeked,
   setTimelineCorePlaying,
   setTimelineCorePreview,
   setTimelineCoreTransport,
@@ -104,7 +105,8 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
     evaluated = true;
     shaderClock = clock !== null;
     setTimelineRenderHost(host, clock);
-    return clock ? { clock } : null;
+    const seeked = takeTimelineCoreStartSeeked(core);
+    return clock ? (seeked ? { clock, seeked } : { clock }) : null;
   });
   const removePre = addClientRenderHost(host, {
     order: SCRIPT_CLIENT_ORDER - 1,

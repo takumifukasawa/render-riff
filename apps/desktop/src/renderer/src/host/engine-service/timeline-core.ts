@@ -82,6 +82,8 @@ export type TimelineCore = {
   editTick: number;
   /** RF1: a seek in Play before its clock exists: the clock starts there (ticks), else null. */
   playSeek: number | null;
+  /** RF4: the Play clock started at a `playSeek`: its first frame reports a seek (onSeek once). */
+  startSeeked: boolean;
   /** RF1: Play / Preview on since the last evaluating frame (the layer is not applied yet). */
   starting: boolean;
   /** Seq of the last frame that evaluated. */
@@ -116,6 +118,7 @@ export function createTimelineCore(
     stopCleared: false,
     editTick: 0,
     playSeek: null,
+    startSeeked: false,
     starting: false,
     seq: null,
     frames: 0,
@@ -213,7 +216,10 @@ function newClock(core: TimelineCore): TimelineClock | null {
       wrap,
       timelineDirectorPlayOnAwake(d.data),
     );
-    if (core.playSeek !== null) seekTimelineClock(p, core.playSeek);
+    if (core.playSeek !== null) {
+      seekTimelineClock(p, core.playSeek);
+      core.startSeeked = true;
+    }
     core.playSeek = null;
     return p;
   }
@@ -338,6 +344,13 @@ export function evaluateTimelineCore(
   return scriptClockOf(core);
 }
 
+/** RF4: whether the clock that just evaluated started at a seek (once; the runner calls onSeek). */
+export function takeTimelineCoreStartSeeked(core: TimelineCore): boolean {
+  const s = core.startSeeked;
+  core.startSeeked = false;
+  return s;
+}
+
 /** The clock as `ctx.timeline` (the reused object; null without a clock). */
 export function scriptClockOf(core: TimelineCore): ScriptTimeline | null {
   const c = core.clock;
@@ -361,6 +374,7 @@ export function setTimelineCorePlaying(core: TimelineCore, playing: boolean): vo
   core.playing = playing;
   core.clock = null;
   core.playSeek = null;
+  core.startSeeked = false;
   core.starting = running(core);
   resetOutput(core);
 }
