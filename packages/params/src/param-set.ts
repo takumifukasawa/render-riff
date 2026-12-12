@@ -5,9 +5,14 @@
  * - normalized get / set (0..1, for MIDI knobs; scalar params only)
  * - change subscription (fires only on an actual change)
  * - JSON (de)serialization with a schema version and per-value validation
+ * - holds (TL18, decision 0028 §5 params): a param a timeline track takes is HELD. Its shown value
+ *   is written only through the hold's own port (`writeHeldParam`); every other write
+ *   (`setParamAny`: MIDI, palette / `param.set`, Game view mouse, Post Process Volume, presets)
+ *   goes to the hold's `base` instead, and `releaseParam` shows the base again.
  */
 import {
   coerce,
+  coerceNumber,
   declErrors,
   fromNormalized,
   isLiveSafe,
@@ -72,11 +77,26 @@ export interface LoadOptions {
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/** Who made a live write (TL18; TL19's `liveOverride` pauses a track on a MIDI move). */
+export type ParamWriteSource = 'live' | 'midi';
+
+/** A held param (see the module header): the value under the hold and the live writes it took. */
+export type ParamHold = {
+  /** The value the param returns to on release; live writes while held land here. */
+  base: ParamValue;
+  /** Live writes taken since the hold began (any source). */
+  liveWrites: number;
+  /** Of those, the ones from a MIDI control (`applyControlSlots`). */
+  midiWrites: number;
+};
+
 export type ParamSet<Ds extends readonly ParamDecl[] = readonly ParamDecl[]> = {
   readonly schema: ParamSchema<Ds>;
   readonly id: string;
   readonly vals: Record<string, ParamValue>;
   readonly listeners: Set<ParamListener>;
+  /** Held params by id (TL18). */
+  readonly holds: Map<string, ParamHold>;
 };
 
 export function createParamSet<Ds extends readonly ParamDecl[] = readonly ParamDecl[]>(
@@ -85,7 +105,13 @@ export function createParamSet<Ds extends readonly ParamDecl[] = readonly ParamD
 ): ParamSet<Ds> {
   const vals: Record<string, ParamValue> = {};
   for (const d of schema.params) vals[d.id] = coerceOrThrow(d, d.default);
-  const set: ParamSet<Ds> = { schema, id: schema.id, vals, listeners: new Set() };
+  const set: ParamSet<Ds> = {
+    schema,
+    id: schema.id,
+    vals,
+    listeners: new Set(),
+    holds: new Map(),
+  };
   if (initial)
     for (const [k, v] of Object.entries(initial)) setParamAny(set, k, v as ParamValue, true);
   return set;
@@ -124,20 +150,89 @@ export function setParam<Ds extends readonly ParamDecl[], K extends ParamId<Ds>>
   setParamAny(p, id, value as ParamValue);
 }
 
-/** Untyped set (registry / bindings / loaders). Throws on unknown ids and wrong types. */
+/**
+ * Untyped set (registry / bindings / loaders). Throws on unknown ids and wrong types. A held
+ * param keeps its shown value: the write becomes the hold's base (counted per `source`).
+ */
 export function setParamAny<Ds extends readonly ParamDecl[]>(
   p: ParamSet<Ds>,
   id: string,
   value: ParamValue,
   silent = false,
+  source: ParamWriteSource = 'live',
 ): void {
   const d = paramDecl(p, id);
   const r = coerce(d, value);
   if (!r.ok) throw new Error(`${p.schema.id}.${id}: ${r.error}`);
+  const h = p.holds.size > 0 ? p.holds.get(id) : undefined;
+  if (h) {
+    h.base = r.value;
+    h.liveWrites++;
+    if (source === 'midi') h.midiWrites++;
+    return;
+  }
+  showParam(p, id, r.value, silent);
+}
+
+function showParam(p: ParamSet, id: string, value: ParamValue, silent: boolean): void {
   const prev = p.vals[id]!;
-  if (sameValue(prev, r.value)) return;
-  p.vals[id] = r.value;
-  if (!silent) for (const cb of p.listeners) cb({ id, value: r.value, previous: prev });
+  if (sameValue(prev, value)) return;
+  p.vals[id] = value;
+  if (!silent && p.listeners.size > 0)
+    for (const cb of p.listeners) cb({ id, value, previous: prev });
+}
+
+/**
+ * Hold param `id` (TL18): its current value becomes the base. Already held: the same hold (its
+ * base kept). Throws on an unknown id.
+ */
+export function holdParam(p: ParamSet<readonly ParamDecl[]>, id: string): ParamHold {
+  paramDecl(p, id);
+  let h = p.holds.get(id);
+  if (!h) p.holds.set(id, (h = { base: p.vals[id]!, liveWrites: 0, midiWrites: 0 }));
+  return h;
+}
+
+/** The hold of `id`, or undefined (not held). */
+export const heldParam = (p: ParamSet<readonly ParamDecl[]>, id: string): ParamHold | undefined =>
+  p.holds.size > 0 ? p.holds.get(id) : undefined;
+
+/**
+ * The shown value of a held param (the hold's own port): checked against the declaration like
+ * `setParamAny` (a float / int is brought into range without allocating). Returns an error
+ * (nothing written) for a wrong type or a param that is not held.
+ */
+export function writeHeldParam(
+  p: ParamSet<readonly ParamDecl[]>,
+  id: string,
+  value: ParamValue,
+): string | null {
+  if (!heldParam(p, id)) return `${p.schema.id}.${id} is not held`;
+  const d = paramDecl(p, id);
+  if (d.type === 'float' || d.type === 'int') {
+    if (typeof value !== 'number' || !Number.isFinite(value))
+      return `${p.schema.id}.${id}: expected a finite number`;
+    showParam(p, id, coerceNumber(d, value), false);
+    return null;
+  }
+  const r = coerce(d, value);
+  if (!r.ok) return `${p.schema.id}.${id}: ${r.error}`;
+  showParam(p, id, r.value, false);
+  return null;
+}
+
+/** Release the hold of `id` (no-op when not held): the base is shown again. */
+export function releaseParam(p: ParamSet<readonly ParamDecl[]>, id: string): void {
+  const h = heldParam(p, id);
+  if (!h) return;
+  p.holds.delete(id);
+  showParam(p, id, h.base, false);
+}
+
+/** The value under any hold (the base of a held param, else the shown value): what to save. */
+export function liveParamValue(p: ParamSet<readonly ParamDecl[]>, id: string): ParamValue {
+  const h = heldParam(p, id);
+  return h ? h.base : p.vals[id]!;
 }
 
 /** 0..1 position of a scalar param (NaN for non-scalars / range-less numbers). */
@@ -153,12 +248,13 @@ export function setParamNormalized<Ds extends readonly ParamDecl[]>(
   p: ParamSet<Ds>,
   id: ParamId<Ds>,
   v01: number,
+  source: ParamWriteSource = 'live',
 ): boolean {
   const d = paramDecl(p, id);
   if (!isScalar(d)) return false;
   const v = fromNormalized(d, v01);
   if (v === null) return false;
-  setParamAny(p, id, v);
+  setParamAny(p, id, v, false, source);
   return true;
 }
 
