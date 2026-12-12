@@ -19,6 +19,7 @@ import { createPostVolumeOutput, type PostVolumeOutput } from '../post-volume';
 import type { LastGoodRestoreState } from '../protocol';
 import type { EngineEndpoint } from '../transport';
 import type { LutStatus } from '../user-passes';
+import { createTimelineParamPort, type TimelineParamPort } from './timeline-params';
 
 export const MIDI_SLOTS = 16;
 
@@ -38,6 +39,11 @@ export type EngineContext = {
   readonly userApplied: Set<string>;
   /** Param ids the editor set this session (the start restore never overrides them). */
   readonly userParams: Set<string>;
+  /**
+   * TL18: the timeline's param write port (its resolver is set by ./timeline.ts). A param it holds
+   * is saved with its base (`timelineParamBases`), never with the value the timeline shows.
+   */
+  readonly timelineParams: TimelineParamPort;
   lut: LutStatus;
   /** Start restore + crash-loop breaker state (R401; `hud.tick` `engine.lastGood`). */
   readonly restore: { state: LastGoodRestoreState; skipped: string[]; baseFrame: number | null };
@@ -132,6 +138,7 @@ export function createEngineContext(o: EngineContextOptions): EngineContext {
     paramState: {},
     userApplied: new Set(),
     userParams: new Set(),
+    timelineParams: createTimelineParamPort(),
     lut: { path: '', error: '' },
     restore: { state: 'none', skipped: [], baseFrame: null },
     autoGuard: { running: 0, baseFrame: null },

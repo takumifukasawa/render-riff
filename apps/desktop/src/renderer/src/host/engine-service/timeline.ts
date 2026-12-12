@@ -22,6 +22,8 @@ import type { TimelineDirectorId, TimelineSeekTarget, TimelineState } from '../p
 import { addClientRenderHost, setTimelineRenderHost, type RenderHost } from '../render-host';
 import { SCRIPT_CLIENT_ORDER, type ScriptOutput } from '../script-output';
 import type { EngineContext } from './context';
+import { hasParam, resolveParam } from '@render-riff/params';
+import { releaseTimelineParams, type TimelineParamTarget } from './timeline-params';
 import {
   createTimelineCore,
   evaluateTimelineCore,
@@ -97,10 +99,28 @@ export function seekTick(
 export function createTimeline(ctx: EngineContext, deps: TimelineDeps): TimelineFeature {
   const { endpoint } = ctx;
   const { host, scripts, api } = deps;
-  const core = createTimelineCore(scripts.timelineStack(), (message) => {
-    console.warn(message);
-    endpoint.emit({ type: 'script.warn', message });
-  });
+  // TL18: param tracks write the host post params, `panic.*` and (while open) the stage-3 view's
+  // registry; the view opening / closing re-resolves
+  const params = ctx.timelineParams;
+  params.resolve = (id): TimelineParamTarget | null => {
+    const post = resolveParam(host.post.registry, id);
+    if (post) return post;
+    const view = ctx.runtime?.resolveParam?.(id);
+    if (view) return view;
+    const panic = id.startsWith('panic.') ? id.slice('panic.'.length) : null;
+    return panic !== null && hasParam(host.panic.set, panic)
+      ? { set: host.panic.set, param: panic }
+      : null;
+  };
+  params.resolveKey = () => ctx.runtime;
+  const core = createTimelineCore(
+    scripts.timelineStack(),
+    (message) => {
+      console.warn(message);
+      endpoint.emit({ type: 'script.warn', message });
+    },
+    params,
+  );
   let evaluated = false;
   let shaderClock = false;
   // TL13 / TL17: each waiter gets the state of the director it asked about
@@ -247,6 +267,7 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
       removePost();
       scripts.setTimelineEvaluator(null);
       setTimelineRenderHost(host, null);
+      releaseTimelineParams(params);
       answer();
     },
   };

@@ -157,6 +157,7 @@ import { createParams } from './engine-service/params';
 import { createPlay } from './engine-service/play';
 import { createScripts } from './engine-service/scripts';
 import { createTimeline, type TimelineFeature } from './engine-service/timeline';
+import { timelineParamBase, timelineParamBases } from './engine-service/timeline-params';
 import type { OutputSurfaces, SurfaceName } from './surfaces';
 import { canvasOutputSurfaces, subscribeOutputSurfaces, attachOutputSurfaces } from './surfaces';
 import { withTransfer, type EngineEndpoint } from './transport';
@@ -513,7 +514,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // after the scripts (a no-op while the view's revision is unchanged)
   const postSource = () => scripts.view(ctx.sceneMirror);
   // RB02: the live value a script write over a `{param}` field replaced comes back after Stop
-  const livePost = (id: string) => d.host.post.values()[id] as PostValue | undefined;
+  // TL18: a param the timeline holds answers its base (the live value under the timeline)
+  const livePost = (id: string) =>
+    (timelineParamBase(ctx.timelineParams, id) ?? d.host.post.values()[id]) as
+      PostValue | undefined;
   const syncPost = (): void =>
     syncPostVolume(
       ctx.postVolume,
@@ -546,6 +550,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       ctx.paramState[id] = v as LastGoodParam;
     const hud = ctx.runtime?.snapshot().params;
     if (hud) for (const [id, v] of Object.entries(hud)) ctx.paramState[id] = v as LastGoodParam;
+    // TL18: a param a timeline track holds is saved with its base, never the timeline's value
+    timelineParamBases(ctx.timelineParams, ctx.paramState);
     ctx.paramState[LAST_GOOD_LUT_ID] = ctx.lut.path;
     ctx.paramState[LAST_GOOD_RESOLUTION_ID] = renderResolutionRenderHost(d.host);
   };

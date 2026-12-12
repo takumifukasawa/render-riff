@@ -180,6 +180,6 @@ export function applyControlSlots(b: ControlBindings, slots: ArrayLike<number>):
       }
       continue;
     }
-    setParamNormalized(r.set, r.param, v);
+    setParamNormalized(r.set, r.param, v, 'midi');
   }
 }
