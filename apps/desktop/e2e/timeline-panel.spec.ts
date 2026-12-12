@@ -1,5 +1,5 @@
-// TB8 (decision 0029, B1-4): the Timeline panel end to end. Scrubbing the ruler moves the output
-// picture, K adds a key (document + output + file on disk) and Cmd/Ctrl+Z with the focus in the
+// TB8 (decision 0029, B1-4): the Timeline panel end to end. Scrubbing the ruler moves the picture
+// (RB3: the Scene view's, B1-4, and the game's), K adds a key (document + output + file on disk) and Cmd/Ctrl+Z with the focus in the
 // panel undoes just that (the scene is untouched), closing the panel turns Preview off.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,7 +14,7 @@ import { launchApiApp } from './api-client';
 import { expect, test } from './fixtures';
 import { decodePng, isRed, probe } from './png-probe';
 import { rot, testEntity } from '../../../packages/scene/src/test-builders';
-import { dockTab } from './ui';
+import { activateTab, dockTab } from './ui';
 
 const TPF = 400; // 24000 ticks/s at 60 fps
 const cube: Entity = testEntity({
@@ -120,6 +120,23 @@ test('timeline panel: scrub moves the picture; K adds a key and Cmd+Z undoes it;
       });
       return isRed(probe(decodePng(c.path), at!.u, at!.v));
     };
+    // RB3 (B1-4): the Scene view picture (the editor's Edit-mode view, where Edit Preview matters)
+    await activateTab(editor, 'Scene view');
+    const sceneOpen = () => output.evaluate(() => window.__renderRiffTest!.sceneTab!.stats().open);
+    await expect.poll(sceneOpen, { timeout: 30_000 }).toBe(true);
+    // inside the cube at frame 0 (x 0), off the origin where the director's icon sits, on the side
+    // away from +x (where the cube goes)
+    const atScene = await output.evaluate(() =>
+      window.__renderRiffStage3!.project([-0.35, -0.2, 0], 'scene'),
+    );
+    expect(atScene).not.toBeNull();
+    const redInScene = async (seq: number | null) => {
+      const c = await client.result<CaptureResult>('capture', {
+        target: 'scene',
+        afterSeq: seq ?? undefined,
+      });
+      return isRed(probe(decodePng(c.path), atScene!.u, atScene!.v));
+    };
     await live(applied.seq);
 
     // show the panel: Preview turns on, the panel follows the scene's director
@@ -172,11 +189,13 @@ test('timeline panel: scrub moves the picture; K adds a key and Cmd+Z undoes it;
     expect(s0.previewing).toBe(true);
     expect(cubeX(await live(s0.seq))).toBeLessThan(1); // the cube's authored x is 0.5
     expect(await redAt(s0.seq)).toBe(true);
+    expect(await redInScene(s0.seq)).toBe(true);
     const s90 = await scrubTo(90);
     const x90 = cubeX(await live(s90.seq));
     expect(x90).toBeGreaterThan(1);
     expect(x90).toBeLessThan(30);
     expect(await redAt(s90.seq)).toBe(false);
+    expect(await redInScene(s90.seq)).toBe(false);
 
     // ---- + Key: K with the focus in the panel adds a key at the playhead on the selected curve
     const authoredBefore = await client.result<SceneGetResult>('scene.get', { layer: 'authored' });
