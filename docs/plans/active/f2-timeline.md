@@ -1,6 +1,6 @@
 # F2 Timeline (stage 5, E5)
 
-Status: A0, A1, A2 done (2026-12-12); B1 designed (decision [0029](../../decisions/0029-f2-b1-timeline-editing.md)), in progress.
+Status: A0, A1, A2 done (2026-12-12); B1 done (2026-12-13, decision [0029](../../decisions/0029-f2-b1-timeline-editing.md)); next: the X1 renderer-coupling survey (stage5-roadmap), then B2.
 
 ## Goal
 
@@ -186,3 +186,4 @@ B1 order (2026-12-12, decision 0029): TB1 / TB6a / TB4 in parallel -> TB2 / TB6b
 - 2026-12-13: RB1 merged (check pass=20 fail=0): all 8 store / API findings fixed test-first (open drag transaction cancelled on unmount / file change, editor-wins takeover stays dirty and saves, save retry 1 / 2 / 5 / 10 / then 30 s with a `failed` status, apply / create refused before the scene loads, 16 MB and label caps, rev / reload lows, Escape cancels a marquee); `timeline.list.snapshot` is now the editor rev.
 - 2026-12-13: RB3 merged (58468dc2; check pass=20 fail=0): the resync race reproduced in a failing test (output at seq S with the old timeline file) and is fixed by sending the files inside the scene snapshot on link / resync (0029 §3 updated); files kept across an editor reload; preview-rule lows; quit waits up to 5 s for queued saves; temp file opened `wx` under a random name; output mirror checks message shape and asks for a resync on a bad one; save IPC test matches production; Play edit survives Stop (test); B1-4 e2e also captures the Scene view.
 - 2026-12-13: RB2 merged (5982d5a5; check pass=20 fail=0): + Key / K / + Track's first key take the value at the press (Edit: fresh `params.declared`; Play: the output's live value through the new `scene.liveEntities` request, ahead of the curve); TimelineView keyed by file and director; panel-level tests (lane drag, Escape mid-drag, lost pointer capture, marquee, ruler duration drag); L2-L12 fixed (memo now hits; fit-all decimation; zoom control; hints; Loading state; 0-track hint); toolbar shows Unsaved / Saving… / Save failed. Left as tech-debt: a refused drag move logs once per changed frame. All review findings are fixed; next: `--full` on the merged result.
+- 2026-12-13: B1 done. `harness check --full` at fbc90b8b after RB1-RB3: pass=24 fail=0 (933 s). Not yet looked at in a running app by a human / capture.
