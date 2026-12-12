@@ -14,6 +14,7 @@ import {
   type Viewport,
 } from './view-model';
 import { visibleRowWindow } from './panel-model';
+import { rowKeyDrawId } from './edit-selection';
 import type { FrameRate } from '@render-riff/timeline';
 
 export type VisibleMemo = ReturnType<typeof createVisibleMemo>;
@@ -25,6 +26,15 @@ export type LaneScene = {
   /** Timeline length in ticks (the end line). */
   duration: number;
   memo: VisibleMemo;
+  /** TB7b: what the editing marks (absent: nothing selected). */
+  marks?: LaneMarks;
+};
+
+/** TB7b: selected keys (`rowKeyDrawId`) and clips (`<track>/<clip>`); `invalid`: the drag is at a position it cannot apply. */
+export type LaneMarks = {
+  keys: ReadonlySet<string>;
+  clips: ReadonlySet<string>;
+  invalid: boolean;
 };
 
 function diamond(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
@@ -68,9 +78,11 @@ export function drawLanes(
       const bh = t.rowH - 2 * t.clipInset;
       ctx.fillStyle = t.clipFill;
       ctx.fillRect(x0, top, x1 - x0, bh);
-      ctx.strokeStyle = t.clipEdge;
-      ctx.lineWidth = t.lineW;
+      const picked = !!s.marks?.clips.has(`${c.trackId}/${c.id}`);
+      ctx.strokeStyle = picked ? (s.marks!.invalid ? t.invalid : t.clipSelected) : t.clipEdge;
+      ctx.lineWidth = picked ? 2 * t.lineW : t.lineW;
       ctx.strokeRect(x0, top, x1 - x0, bh);
+      ctx.lineWidth = t.lineW;
       if (c.easeIn > 0 || c.easeOut > 0) {
         ctx.strokeStyle = t.ease;
         ctx.beginPath();
@@ -88,7 +100,14 @@ export function drawLanes(
     for (const k of s.memo.keys(fr.row, range.start - margin, range.end + margin)) {
       const x = tickToX(s.viewport, k.tick);
       diamond(ctx, x, yc, t.keyR);
-      ctx.fillStyle = k.kind === 'marker' ? t.marker : t.key;
+      const picked = !!s.marks?.keys.has(rowKeyDrawId(k));
+      ctx.fillStyle = picked
+        ? s.marks!.invalid
+          ? t.invalid
+          : t.keySelected
+        : k.kind === 'marker'
+          ? t.marker
+          : t.key;
       ctx.fill();
       ctx.strokeStyle = t.keyEdge;
       ctx.lineWidth = t.lineW;
@@ -113,6 +132,8 @@ export function drawRuler(
   v: Viewport,
   ticksPerFrame: number,
   displayRate: FrameRate,
+  /** TB7b: the end line (the duration handle) in editing; absent = none. */
+  endTick?: number,
 ): void {
   ctx.fillStyle = t.rulerBg;
   ctx.fillRect(0, 0, w, h);
@@ -121,5 +142,12 @@ export function drawRuler(
   for (const k of rulerTicks(v, w, ticksPerFrame, displayRate)) {
     const len = k.major ? t.tickMajor : t.tickMinor;
     ctx.fillRect(Math.round(k.x), h - t.lineW - len, t.lineW, len);
+  }
+  if (endTick !== undefined) {
+    const xe = tickToX(v, endTick);
+    if (xe >= 0 && xe <= w) {
+      ctx.fillStyle = t.end;
+      ctx.fillRect(xe - t.lineW, 0, 2 * t.lineW, h);
+    }
   }
 }

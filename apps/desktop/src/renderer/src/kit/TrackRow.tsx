@@ -19,6 +19,8 @@ export type TrackRowProps = {
   /** The reason a row is red (unresolved binding, unsupported param); null = fine. */
   problem?: string | null;
   selected?: boolean;
+  /** TB7b: a press on the row selects it (the panel's track actions act on it). */
+  onSelect?: () => void;
   /** Line number from the top of the list: the panel windows its rows, the row sits at index x row height. */
   index?: number;
   testId?: string;
@@ -33,6 +35,7 @@ export function TrackRow({
   onToggle,
   problem,
   selected,
+  onSelect,
   index,
   testId,
 }: TrackRowProps) {
@@ -50,6 +53,7 @@ export function TrackRow({
       data-problem={problem ? '' : undefined}
       data-testid={testId}
       style={{ ['--rr-i' as string]: index ?? 0, ['--rr-depth' as string]: depth }}
+      onClick={onSelect}
     >
       <ListRow
         as="button"
@@ -59,7 +63,10 @@ export function TrackRow({
         aria-hidden={expandable ? undefined : true}
         tabIndex={-1}
         disabled={!expandable}
-        onClick={onToggle}
+        onClick={(e) => {
+          e.stopPropagation(); // the toggle does not select the row
+          onToggle?.();
+        }}
       >
         {expandable ? (expanded ? '▾' : '▸') : ''}
       </ListRow>

@@ -162,6 +162,11 @@
   --vj-timeline-playhead: var(--vj-state-danger-border);
   --vj-timeline-problem: var(--vj-state-danger-fg);
   --vj-timeline-end: var(--vj-control-border);
+  /* TB7b: editing marks (selected key / clip, a drag at an invalid position, the marquee) */
+  --vj-timeline-key-selected: var(--vj-panel-fg);
+  --vj-timeline-clip-selected: var(--vj-focus-ring);
+  --vj-timeline-invalid: var(--vj-state-danger-border);
+  --vj-timeline-marquee: var(--vj-focus-ring);
 
   /* ---- size: timeline panel (TB7a) ---- */
   --vj-size-timeline-row: 24px;

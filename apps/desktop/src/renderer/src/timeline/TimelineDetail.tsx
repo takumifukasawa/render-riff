@@ -1,0 +1,214 @@
+/**
+ * TB7b (decision 0029 §7 / D7): the Timeline panel's detail row for the selection, and the number
+ * field edits it shares with the toolbar's duration. One key: value (kit NumberField), interpolation
+ * and ease. Several keys: interpolation / ease for all. One clip: ease in / out (frames, easing) and
+ * extrapolation. A NumberField drag is one replace transaction of the document (ops from the drag
+ * start), a typed value one undo step; a refusal is reported by the panel.
+ */
+import type {
+  DocOp,
+  Extrapolation,
+  Interpolation,
+  NamedEasing,
+  TimelineAsset,
+} from '@render-riff/timeline';
+import { useCallback, useRef } from 'react';
+import { NumberField, Select, type NumberFieldProps, type SelectOption } from '../kit';
+import {
+  clipEaseCurveOps,
+  clipEaseFramesOps,
+  clipExtrapolationOps,
+  INTERPOLATIONS,
+  interpolationOps,
+  keyValueOps,
+  NAMED_EASINGS,
+  type Detail,
+} from './edit-detail';
+import type { EditTarget } from './edit-target';
+
+type Report = (problem: string | null) => void;
+
+export type NumberEdit = (
+  label: string,
+  opsOf: (start: TimelineAsset, v: number) => DocOp[],
+) => Pick<NumberFieldProps, 'onDragStart' | 'onDrag' | 'onDragEnd' | 'onDragCancel' | 'onSubmit'>;
+
+/**
+ * The NumberField callbacks of a document number: a drag = one replace transaction (ops from the
+ * document at the drag start), a typed value = one undo step. One drag at a time: the start
+ * document lives in a ref, so a re-render during the drag (the value changes) keeps it.
+ */
+export function useNumberEdit(target: EditTarget | null, report: Report): NumberEdit {
+  const start = useRef<TimelineAsset | null>(null);
+  return useCallback(
+    (label, opsOf) => ({
+      onDragStart: () => {
+        const doc = target?.doc() ?? null;
+        start.current = doc && target!.begin(label) ? doc : null;
+      },
+      onDrag: (v) => {
+        if (start.current && target) report(target.replace(opsOf(start.current, v)));
+      },
+      onDragEnd: () => {
+        if (start.current && target) report(target.commit());
+        start.current = null;
+      },
+      onDragCancel: () => {
+        if (start.current && target) target.cancel();
+        start.current = null;
+        report(null);
+      },
+      onSubmit: (v) => {
+        const doc = target?.doc();
+        if (doc && target) report(target.apply(opsOf(doc, v), label));
+      },
+    }),
+    [target, report],
+  );
+}
+
+const INTERP_OPTIONS: SelectOption[] = INTERPOLATIONS.map((i) => ({
+  value: i,
+  label: i[0]!.toUpperCase() + i.slice(1),
+}));
+const EASE_OPTIONS: SelectOption[] = NAMED_EASINGS.map((e) => ({ value: e, label: e }));
+const EXTRAP_OPTIONS: SelectOption[] = [
+  { value: 'hold', label: 'Hold' },
+  { value: 'none', label: 'None' },
+];
+
+export type TimelineDetailProps = {
+  detail: Detail;
+  asset: TimelineAsset;
+  target: EditTarget;
+  tpf: number;
+  report: Report;
+  numberEdit: NumberEdit;
+};
+
+export function TimelineDetail({
+  detail,
+  asset,
+  target,
+  tpf,
+  report,
+  numberEdit,
+}: TimelineDetailProps) {
+  const apply = (ops: DocOp[], label: string) => report(target.apply(ops, label));
+  const frames = (ticks: number) => Math.round(ticks / tpf);
+  if (detail.kind === 'clip') {
+    const { ref } = detail;
+    const eased = detail.trackKind !== 'activation';
+    const easeField = (side: 'in' | 'out') => (
+      <>
+        <span className="rr-tl-detail-label">{side === 'in' ? 'Ease in' : 'Ease out'}</span>
+        <NumberField
+          label={side === 'in' ? 'Ease in (frames)' : 'Ease out (frames)'}
+          testId={`timeline-detail-ease-${side}`}
+          value={frames(side === 'in' ? detail.easeIn : detail.easeOut)}
+          step={1}
+          precision={0}
+          disabled={!eased}
+          {...numberEdit('Clip ease', (doc, v) => clipEaseFramesOps(doc, ref, side, v, tpf))}
+        />
+        <Select
+          size="sm"
+          aria-label={side === 'in' ? 'Ease in curve' : 'Ease out curve'}
+          testId={`timeline-detail-ease-${side}-curve`}
+          options={EASE_OPTIONS}
+          value={side === 'in' ? detail.easeInCurve : detail.easeOutCurve}
+          disabled={!eased}
+          onChange={(v) =>
+            apply(clipEaseCurveOps(asset, ref, side, v as NamedEasing), 'Clip ease curve')
+          }
+        />
+      </>
+    );
+    const extrap = (side: 'pre' | 'post') => (
+      <>
+        <span className="rr-tl-detail-label">{side === 'pre' ? 'Before' : 'After'}</span>
+        <Select
+          size="sm"
+          aria-label={side === 'pre' ? 'Pre-extrapolation' : 'Post-extrapolation'}
+          testId={`timeline-detail-${side}`}
+          options={EXTRAP_OPTIONS}
+          value={side === 'pre' ? detail.pre : detail.post}
+          onChange={(v) =>
+            apply(clipExtrapolationOps(asset, ref, side, v as Extrapolation), 'Clip extrapolation')
+          }
+        />
+      </>
+    );
+    return (
+      <div className="rr-tl-detail" data-testid="timeline-detail" data-kind="clip">
+        <span className="rr-truncate rr-tl-detail-name">
+          Clip {ref.clipId} · {frames(detail.start)}–{frames(detail.start + detail.duration)}
+        </span>
+        {easeField('in')}
+        {easeField('out')}
+        {extrap('pre')}
+        {extrap('post')}
+      </div>
+    );
+  }
+  const refs = detail.kind === 'key' ? [detail.ref] : detail.refs;
+  const interpolation = detail.kind === 'key' ? detail.key.interpolation : detail.interpolation;
+  const ease = detail.kind === 'key' ? (detail.key.ease ?? null) : detail.ease;
+  const setInterp = (i: Interpolation) =>
+    apply(interpolationOps(asset, refs, i), 'Key interpolation');
+  return (
+    <div className="rr-tl-detail" data-testid="timeline-detail" data-kind={detail.kind}>
+      <span className="rr-truncate rr-tl-detail-name">
+        {detail.kind === 'key'
+          ? `Key ${detail.ref.curve} @ ${frames(detail.tick)}`
+          : `${detail.refs.length} keys`}
+      </span>
+      {detail.kind === 'key' && (
+        <>
+          <span className="rr-tl-detail-label">Value</span>
+          {detail.numeric ? (
+            <NumberField
+              label="Key value"
+              testId="timeline-detail-value"
+              value={detail.key.value as number}
+              step={0.01}
+              precision={3}
+              {...numberEdit('Key value', (doc, v) => keyValueOps(doc, detail.ref, v))}
+            />
+          ) : (
+            <span className="rr-truncate rr-tl-detail-text" data-testid="timeline-detail-value">
+              {JSON.stringify(detail.key.value)}
+            </span>
+          )}
+        </>
+      )}
+      <span className="rr-tl-detail-label">Interpolation</span>
+      <Select
+        size="sm"
+        aria-label="Interpolation"
+        testId="timeline-detail-interpolation"
+        options={
+          detail.numeric
+            ? INTERP_OPTIONS
+            : INTERP_OPTIONS.map((o) => ({ ...o, disabled: o.value !== 'constant' }))
+        }
+        value={interpolation}
+        placeholder="Mixed"
+        onChange={(v) => setInterp(v as Interpolation)}
+      />
+      {interpolation === 'ease' && (
+        <Select
+          size="sm"
+          aria-label="Key ease"
+          testId="timeline-detail-ease"
+          options={EASE_OPTIONS}
+          value={ease}
+          placeholder="Mixed"
+          onChange={(v) =>
+            apply(interpolationOps(asset, refs, 'ease', v as NamedEasing), 'Key ease')
+          }
+        />
+      )}
+    </div>
+  );
+}
