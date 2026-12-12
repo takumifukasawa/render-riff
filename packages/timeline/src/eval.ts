@@ -113,11 +113,12 @@ export function evalBoundTimeline(bound: BoundTimeline, T: number, out: Timeline
   for (let k = 0; k < tracks.length; k++) {
     const track = tracks[k]!;
     const sample = track.sample;
-    const inClip = sampleClips(track.clips, t, sample);
     if (track.kind === 'activation') {
-      acts[track.activation]!.enabled = inClip;
+      // activation clips default to extrapolation none (0028 §7)
+      acts[track.activation]!.enabled = sampleClips(track.clips, t, sample, 'none');
       continue;
     }
+    const inClip = sampleClips(track.clips, t, sample);
     if (!inClip) continue;
     const clip = track.boundClips[sample.index]!;
     const r = sample.r;

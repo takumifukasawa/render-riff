@@ -238,4 +238,31 @@ describe('bindTimeline (0028 §4, A0-4)', () => {
     evalBoundTimeline(b, 24_000, o);
     expect(o.activations[0]!.enabled).toBe(false);
   });
+  it('activation clips default to extrapolation none; an explicit hold keeps the entity enabled (TL16)', () => {
+    const track = (id: string, c: object): TimelineTrack =>
+      ({
+        id,
+        kind: 'activation',
+        binding: 'Lamp',
+        clips: [{ id: 'c', start: 100, duration: 100, ...c }],
+      }) as TimelineTrack;
+    const enabledAt = (c: object, t: number) => {
+      const b = bindTimeline(asset([track('act', c)]), scene(ent('e1', 'Lamp')));
+      const o = createTimelineOutput(b);
+      evalBoundTimeline(b, t, o);
+      return o.activations[0]!.enabled;
+    };
+    for (const [t, want] of [
+      [50, false],
+      [100, true],
+      [199, true],
+      [200, false],
+      [5000, false],
+    ] as const)
+      expect(enabledAt({}, t), `default at ${t}`).toBe(want);
+    expect(enabledAt({ postExtrapolation: 'hold' }, 5000)).toBe(true);
+    expect(enabledAt({ postExtrapolation: 'hold' }, 50)).toBe(false);
+    expect(enabledAt({ preExtrapolation: 'hold' }, 50)).toBe(true);
+    expect(enabledAt({ preExtrapolation: 'hold' }, 5000)).toBe(false);
+  });
 });

@@ -55,6 +55,22 @@ describe('serializeTimelineFile: canonical layout and round-trip', () => {
     if (!r.ok) throw new Error(JSON.stringify(r.errors));
     expect(JSON.parse(serializeTimelineFile(r.timeline))).toEqual(JSON.parse(text));
   });
+  it('an activation clip without the extrapolation fields round-trips without adding them (TL16)', () => {
+    const t = createTimelineAsset(48_000);
+    t.tracks.push({
+      id: 'act',
+      kind: 'activation',
+      binding: 'Cube',
+      clips: [{ id: 'c', start: 0, duration: 10 }],
+    });
+    const text = serializeTimelineFile(t);
+    expect(text).not.toContain('xtrapolation');
+    const r = parseTimelineFile(text);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    expect(r.timeline.tracks[0]).toMatchObject({ clips: [{ id: 'c', start: 0, duration: 10 }] });
+    expect(JSON.stringify(r.timeline)).not.toContain('xtrapolation');
+    expect(serializeTimelineFile(r.timeline)).toBe(text);
+  });
   it('the canonical text is a fixed point: same bytes again', () => {
     const once = serializeTimelineFile(fullTimeline());
     const r = parseTimelineFile(once);

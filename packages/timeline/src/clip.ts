@@ -13,7 +13,7 @@
  * `base + (clipValue − base)·w` (`blendClipValue`); non-numbers take the clip value while `w > 0`.
  */
 import { resolveEasing, type BoundEasings, type EasingFn } from './easing';
-import type { ClipBase, ClipEase } from './types';
+import type { ClipBase, ClipEase, Extrapolation } from './types';
 
 /** Where a track samples: clip `index` at clip-relative tick `r`. */
 export type ClipSample = { index: number; r: number };
@@ -24,9 +24,15 @@ export function createClipSample(): ClipSample {
 
 /**
  * Pick the clip of `clips` (start order, no overlaps) sampled at absolute tick `t` and write it to
- * `out`. Returns false (and `out.index = -1`) when nothing is written at `t`.
+ * `out`. `defaultExtrapolation` stands for an absent field (`hold`; activation tracks pass `none`,
+ * 0028 §7). Returns false (and `out.index = -1`) when nothing is written at `t`.
  */
-export function sampleClips(clips: readonly ClipBase[], t: number, out: ClipSample): boolean {
+export function sampleClips(
+  clips: readonly ClipBase[],
+  t: number,
+  out: ClipSample,
+  defaultExtrapolation: Extrapolation = 'hold',
+): boolean {
   // last clip with start <= t
   let lo = 0;
   let hi = clips.length;
@@ -43,14 +49,14 @@ export function sampleClips(clips: readonly ClipBase[], t: number, out: ClipSamp
       out.r = t - c.start;
       return true;
     }
-    if ((c.postExtrapolation ?? 'hold') === 'hold') {
+    if ((c.postExtrapolation ?? defaultExtrapolation) === 'hold') {
       out.index = prev;
       out.r = c.duration;
       return true;
     }
   }
   const next = clips[lo];
-  if (next && (next.preExtrapolation ?? 'hold') === 'hold') {
+  if (next && (next.preExtrapolation ?? defaultExtrapolation) === 'hold') {
     out.index = lo;
     out.r = 0;
     return true;
