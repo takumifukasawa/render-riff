@@ -215,6 +215,65 @@ function bench(modes: readonly Interpolation[]): { ms: number; bytes: number } {
   return { ms, bytes: growth[10]! };
 }
 
+describe('param clip default extrapolation (0028 §7, TL22)', () => {
+  const paramAsset = (extra: Record<string, unknown> = {}): TimelineAsset => {
+    const a = createTimelineAsset(96_000);
+    a.tracks = [
+      {
+        id: 'p',
+        kind: 'param',
+        param: 'fx.gain',
+        clips: [
+          {
+            id: 'c',
+            start: 24_000,
+            duration: 24_000,
+            curves: [{ keys: [lin(0, 5), lin(24_000, 9)] }],
+            ...extra,
+          },
+        ],
+      },
+    ];
+    return a;
+  };
+  const written = (a: TimelineAsset, t: number): number => {
+    const b = bindTimeline(a, scene(ent('e', 'A')));
+    const o = createTimelineOutput(b);
+    evalBoundTimeline(b, t, o);
+    return o.fields[0]!.written[0]!;
+  };
+
+  it('writes nothing before the first clip and after the last by default (shows base)', () => {
+    expect(written(paramAsset(), 0)).toBe(0);
+    expect(written(paramAsset(), 12_000)).toBe(0);
+    expect(written(paramAsset(), 30_000)).toBe(1);
+    expect(written(paramAsset(), 60_000)).toBe(0);
+  });
+
+  it('an explicit hold is kept', () => {
+    const a = paramAsset({ preExtrapolation: 'hold', postExtrapolation: 'hold' });
+    expect(written(a, 0)).toBe(1);
+    expect(written(a, 60_000)).toBe(1);
+  });
+
+  it('property clips still hold by default', () => {
+    const a = oneTrack([
+      {
+        id: 'c',
+        start: 24_000,
+        duration: 24_000,
+        curves: [{ property: 'transform.t', channel: 0, keys: [lin(0, 1)] }],
+      },
+    ]);
+    const b = bindTimeline(a, scene(ent('e', 'A')));
+    const o = createTimelineOutput(b);
+    evalBoundTimeline(b, 0, o);
+    expect(o.fields[0]!.written[0]).toBe(1);
+    evalBoundTimeline(b, 90_000, o);
+    expect(o.fields[0]!.written[0]).toBe(1);
+  });
+});
+
 describe('evalBoundTimeline bench (A0-6)', () => {
   it('evaluates 50 tracks / 10 000 keys / 100 fields under 0.2 ms per frame without allocating', () => {
     // evalBoundTimeline creates no object, array or closure per frame. What V8 may still add is

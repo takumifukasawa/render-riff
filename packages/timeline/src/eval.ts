@@ -118,7 +118,8 @@ export function evalBoundTimeline(bound: BoundTimeline, T: number, out: Timeline
       acts[track.activation]!.enabled = sampleClips(track.clips, t, sample, 'none');
       continue;
     }
-    const inClip = sampleClips(track.clips, t, sample);
+    // param clips default to extrapolation none too (0028 §7); property clips to hold
+    const inClip = sampleClips(track.clips, t, sample, track.kind === 'param' ? 'none' : 'hold');
     if (!inClip) continue;
     const clip = track.boundClips[sample.index]!;
     const r = sample.r;

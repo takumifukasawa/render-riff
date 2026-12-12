@@ -23,8 +23,10 @@ import {
   seekTimelineCore,
   setTimelineCorePlaying,
   setTimelineCorePreview,
+  setTimelineCoreTransport,
   setTimelineSnapshot,
   type TimelineCore,
+  type TimelineDirectorRun,
 } from './timeline-core';
 import {
   createTimelineParamPort,
@@ -192,6 +194,25 @@ describe('timeline param write port (TL18, A2-1)', () => {
     seekTimelineCore(r.core, mainTimelineDirector(r.core), 0);
     r.step();
     expect(r.gain()).toBe(4);
+  });
+
+  it('clips without extrapolation fields default to none: a seek before the first clip shows base (TL22)', () => {
+    const track: TimelineAsset['tracks'][number] = {
+      id: 'g',
+      kind: 'param',
+      param: 'fx.gain',
+      clips: [gainClip('c', 1000, 10, 20)],
+    };
+    const r = rig({ intro: asset([track]) });
+    setParamAny(r.set, 'gain', 2);
+    playAt(r, 1500);
+    expect(r.gain()).toBe(15);
+    seekTimelineCore(r.core, mainTimelineDirector(r.core), 0);
+    r.step();
+    expect(r.gain()).toBe(2);
+    seekTimelineCore(r.core, mainTimelineDirector(r.core), 2500);
+    r.step();
+    expect(r.gain()).toBe(2);
   });
 
   it('extrapolation hold keeps the clip value outside the clip (0028 §3)', () => {
@@ -440,19 +461,80 @@ describe('param track liveOverride (TL19, A2-2)', () => {
     expect(heldParam(r.set, 'gain')!.base).toBe(50);
   });
 
-  it('on: a MIDI move pauses the track (last value stays, base takes MIDI)', () => {
+  it('on: a MIDI move pauses the track: it stops writing, the base shows and follows MIDI', () => {
     const r = rig({ intro: asset([overrideTrack(true)]) });
     playAt(r, 1500);
     midiMove(r, 0.75);
     r.step(0.1);
-    expect(r.gain()).toBe(15); // the last timeline value
-    expect(heldParam(r.set, 'gain')!.base).toBe(50);
+    expect(r.gain()).toBe(50); // base (the MIDI value), not the last timeline value
+    expect(heldParam(r.set, 'gain')).toBeUndefined(); // the hold is released
+    // a later MIDI move shows at once
+    midiMove(r, 1);
+    expect(r.gain()).toBe(100);
     r.step(0.1);
-    expect(r.gain()).toBe(15);
-    // outside the clip the base (the MIDI value) shows; re-entering stays paused
+    expect(r.gain()).toBe(100);
     seekTimelineCore(r.core, r.core.directors[0]!, 1000); // a seek ends the pause
     r.step();
     expect(r.gain()).toBe(10);
+  });
+
+  it('after the pause ends the track takes the param again with the then-current value as base', () => {
+    const r = rig({ intro: asset([overrideTrack(true)]) });
+    playAt(r, 1500);
+    midiMove(r, 0.75);
+    r.step(0.1);
+    midiMove(r, 1);
+    seekTimelineCore(r.core, r.core.directors[0]!, 1500);
+    r.step();
+    expect(heldParam(r.set, 'gain')!.base).toBe(100);
+    expect(r.gain()).toBe(15);
+    setTimelineCorePlaying(r.core, false);
+    expect(r.gain()).toBe(100);
+  });
+
+  it('Restart ends the pause', () => {
+    const r = rig({ intro: asset([overrideTrack(true)]) });
+    playAt(r, 1500);
+    midiMove(r, 0.75);
+    r.step(0.1);
+    restartTimelineCore(r.core);
+    seekTimelineCore(r.core, r.core.directors[0]!, 1500);
+    r.step();
+    expect(r.gain()).toBe(15);
+  });
+
+  it('play at the end (starts over) ends the pause', () => {
+    const r = rig({ intro: asset([overrideTrack(true)]) });
+    const d = (): TimelineDirectorRun => mainTimelineDirector(r.core)!;
+    playAt(r, 1500);
+    midiMove(r, 0.75);
+    r.step(0.1);
+    expect(r.gain()).toBe(50);
+    setTimelineCoreTransport(d(), false, r.port);
+    d().clock!.ended = true;
+    setTimelineCoreTransport(d(), true, r.port);
+    r.step(); // the start-over frame (tick 0)
+    for (let i = 0; i < 5; i++) r.step(0.1); // tick 500
+    expect(r.gain()).toBe(10); // not paused (a pause would show base 50): pre-hold of the clip
+    for (let i = 0; i < 10; i++) r.step(0.1); // tick 1500
+    expect(r.gain()).toBeCloseTo(15, 5);
+  });
+
+  it('Preview off ends the pause', () => {
+    const r = rig({ intro: asset([overrideTrack(true)]) });
+    setTimelineCorePreview(r.core, true);
+    r.step();
+    seekTimelineCore(r.core, mainTimelineDirector(r.core), 1500);
+    r.step();
+    midiMove(r, 0.75);
+    r.step(0.1);
+    expect(r.gain()).toBe(50);
+    setTimelineCorePreview(r.core, false);
+    setTimelineCorePreview(r.core, true);
+    r.step();
+    seekTimelineCore(r.core, mainTimelineDirector(r.core), 1500);
+    r.step();
+    expect(r.gain()).toBe(15);
   });
 
   it('stays paused across leaving and re-entering a clip, until a seek', () => {
