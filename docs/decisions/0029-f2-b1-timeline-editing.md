@@ -40,7 +40,7 @@
 
 ### 3. Mirror and read order (one seq series)
 - The editor's scene sync and timeline sync share **one seq counter**. The output mirror accepts `sceneDoc.*` and `timelineDoc.*` batches as "previous + 1".
-  - `timelineDoc.snapshot {seq, files}` is sent on link, on resync and on takeover. `timelineDoc.ops {seq, name, ops}` carries edits; a drag move sends `[...the previous move's inverse, ...the new ops]` as one batch.
+  - On link and on resync the timeline files travel inside the scene snapshot (`sceneDoc.snapshot.timelines`, one message, so an `afterSeq` wait never sees a new scene with an old timeline; RB3, 2026-12-13); Play / Stop / reset snapshots carry none and the output keeps its files, as it does when a reloaded editor links with `files: null`. `timelineDoc.snapshot {seq, files}` is sent only when the set of files changes (added, removed, loaded); a takeover goes as a root `set` op. `timelineDoc.ops {seq, name, ops}` carries edits; a drag move sends `[...the previous move's inverse, ...the new ops]` as one batch.
 - `timeline.apply` / `timeline.create` return `{seq}`. The following `timeline.seek` and `scene.get {afterSeq}` / `capture {afterSeq}` wait on it unchanged (`timelineCoreSettled` reads the mirror seq). There is no second sequence (0028 §6).
 - **`timeline.get` / `timeline.list` move to the editor target** (as `scene.get {layer:'authored'}`). `list` shows `unsaved` per file; its `snapshot` is the editor's rev.
 - Main stops pushing timeline snapshots to the output; the editor is the only source.
