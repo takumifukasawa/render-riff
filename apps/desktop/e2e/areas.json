@@ -692,9 +692,10 @@
         "apps/desktop/src/renderer/src/api/{output,editor}/timeline.ts",
         "apps/desktop/src/renderer/src/scene/timeline-sync.ts",
         "apps/desktop/src/renderer/src/commands/timeline-commands.ts",
-        "apps/desktop/src/renderer/src/timeline/{commands,commands-panel,docs,docs-boot}.ts"
+        "apps/desktop/src/renderer/src/timeline/{commands,commands-panel,docs,docs-boot}.ts",
+        "apps/desktop/src/renderer/src/timeline/{TimelinePanel,TimelineNav,panel-model,panel-transport,preview-rule,preview-boot,new-timeline}.{ts,tsx}"
       ],
-      "specs": ["timeline.spec.ts"]
+      "specs": ["timeline.spec.ts", "timeline-panel.spec.ts"]
     }
   ]
 }
