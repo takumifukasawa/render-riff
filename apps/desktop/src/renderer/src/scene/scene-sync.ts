@@ -9,6 +9,10 @@
  *
  * While the link is down nothing is sent (the client would refuse it anyway); the snapshot at the
  * next link carries the current state. The output never edits the authored scene.
+ *
+ * TB3 (decision 0029 §3): one seq series. The timeline documents' batches (scene/timeline-sync.ts)
+ * take their numbers from this counter (`nextSeqSceneSync`), and their snapshot follows the scene
+ * snapshot of every link and resync (`followers`).
  */
 import type { EngineCommand } from '../host/protocol';
 import type { Scene } from '@render-riff/scene';
@@ -34,6 +38,11 @@ export type SceneSync = {
   linked: boolean;
   /** RF03: the document after each recent batch (oldest first), for `docAtSeqSceneSync`. */
   recent: SyncedDoc[];
+  /**
+   * TB3: called after the scene snapshot of a new link or a resync was sent (the timeline sync
+   * sends its snapshot at the same seq). Not after Play / Stop / reset snapshots.
+   */
+  followers: Array<() => void>;
   unsubscribe: () => void;
 };
 
@@ -49,6 +58,7 @@ export function createSceneSync(store: EditorScene, deps: SceneSyncDeps, base = 
     snapshotSeq: null,
     linked: false,
     recent: [],
+    followers: [],
     unsubscribe: () => {},
   };
   s.unsubscribe = subscribeEditorScene(store, (c) => {
@@ -56,11 +66,8 @@ export function createSceneSync(store: EditorScene, deps: SceneSyncDeps, base = 
     // `seq` to the caller, who waits for the output to report it); the snapshot of the next
     // link carries the latest one
     if (c.kind === 'ops') {
-      s.seq++;
+      nextSeqSceneSync(s);
       if (!s.linked) return;
-      s.recent.push({ seq: s.seq, scene: store.doc.scene, runtime: store.doc.runtime });
-      if (s.recent.length > SCENE_SYNC_POSE_RING)
-        s.recent.splice(0, s.recent.length - SCENE_SYNC_POSE_RING);
       if (!deps.send({ type: 'sceneDoc.ops', seq: s.seq, layer: c.layer, ops: c.ops }))
         s.linked = false; // refused: the next link sends a snapshot
       return;
@@ -74,6 +81,25 @@ export function createSceneSync(store: EditorScene, deps: SceneSyncDeps, base = 
   });
   return s;
 }
+
+/**
+ * The next batch number of the one series (a scene batch, or TB3 a timeline batch: the scene
+ * document is unchanged at it, so a frame of that seq finds its pose).
+ */
+export function nextSeqSceneSync(s: SceneSync): number {
+  s.seq++;
+  if (s.linked) {
+    s.recent.push({ seq: s.seq, scene: s.store.doc.scene, runtime: s.store.doc.runtime });
+    if (s.recent.length > SCENE_SYNC_POSE_RING)
+      s.recent.splice(0, s.recent.length - SCENE_SYNC_POSE_RING);
+  }
+  return s.seq;
+}
+
+const follow = (s: SceneSync): void => {
+  if (!s.linked) return;
+  for (const f of [...s.followers]) f();
+};
 
 export function sendSnapshotSceneSync(s: SceneSync): void {
   const { doc, name } = s.store;
@@ -110,6 +136,7 @@ export function docAtSeqSceneSync(s: SceneSync, seq: number | null | undefined):
 export function linkSceneSync(s: SceneSync): void {
   s.linked = true;
   sendSnapshotSceneSync(s);
+  follow(s);
 }
 
 export function unlinkSceneSync(s: SceneSync): void {
@@ -126,6 +153,7 @@ export function onResyncSceneSync(s: SceneSync, seq: number | null): void {
   if (!s.linked) return;
   if (s.snapshotSeq !== null && (seq === null || seq < s.snapshotSeq)) return;
   sendSnapshotSceneSync(s);
+  follow(s);
 }
 
 export function disposeSceneSync(s: SceneSync): void {

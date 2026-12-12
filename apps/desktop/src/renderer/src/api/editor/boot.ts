@@ -16,6 +16,7 @@ import {
 } from '../registry';
 import { registerEditorDocumentHandlers } from './document';
 import { editorStatusPart, pageEditorStatusSources } from './status';
+import { registerEditorTimelineHandlers } from './timeline';
 
 let registry: ApiHandlerRegistry | null = null;
 let booted = false;
@@ -33,5 +34,6 @@ export function bootEditorApi(control: ControlApi | undefined = window.api?.cont
   registerApiHandler(reg, API_INTERNAL.editorStatus, () => editorStatusPart(sources));
   registerCommandApiHandlers(reg, getWindowCommands(), 'editor'); // AI02 commands.list / run
   registerEditorDocumentHandlers(reg);
+  registerEditorTimelineHandlers(reg); // TB3: timeline.list / get from the editor's documents
   connectApiHandlerRegistry(reg, control);
 }

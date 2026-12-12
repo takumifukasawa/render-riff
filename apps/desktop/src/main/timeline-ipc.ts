@@ -24,16 +24,18 @@ const DEBOUNCE_MS = 100;
 
 /**
  * F2 timeline files IPC (decision 0028 §11, TL07). Main watches `<project>/timelines/` and pushes
- * a full `TimelineSnapshot` to the output and the editor window (`timeline:snapshot`) whenever a
- * file was added / removed / changed; either window can also pull the current one
- * (`timeline:get`, e.g. right after it loaded). `root` is main/project.ts `projectRoot()`.
+ * a full `TimelineSnapshot` to the watched windows (`timeline:snapshot`) whenever a file was
+ * added / removed / changed; the editor can also pull the current one (`timeline:get`, e.g. right
+ * after it loaded). `root` is main/project.ts `projectRoot()`. TB3 (decision 0029 §3): only the
+ * editor window is watched and may read; the output gets its timelines from the editor (the
+ * editor's documents, mirrored on the scene's seq series).
  *
  * TB2 (decision 0029 §2): the editor writes through `timeline:save {name, text}` and
  * `timeline:create {name, duration?, displayRate?}` (editor role only). Writes and scans run in
  * one queue; a write puts its signature + entry (with a new `rev`) into the scan cache, so the
  * watcher's echo of it finds nothing changed and pushes nothing. The new snapshot goes to every
- * window but the writer (the output still takes its timelines from main until TB3); `create`
- * goes to the editor too (it learns the new file like any other).
+ * watched window but the writer; `create` goes to the editor too (it learns the new file like any
+ * other).
  */
 export function registerTimelineIpc(root: () => string): {
   watchFor(win: BrowserWindow): void;
@@ -136,10 +138,15 @@ export function registerTimelineIpc(root: () => string): {
     void refresh(true);
   };
 
-  guardedHandle(ipcMain, CHANNELS.timelineGet, async () => {
-    start();
-    return refresh();
-  });
+  guardedHandle(
+    ipcMain,
+    CHANNELS.timelineGet,
+    async () => {
+      start();
+      return refresh();
+    },
+    ['editor'],
+  );
   guardedHandle(
     ipcMain,
     CHANNELS.timelineSave,

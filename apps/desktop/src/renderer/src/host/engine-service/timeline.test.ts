@@ -132,7 +132,6 @@ function setup(timeline: TimelineAsset = asset()) {
     {
       host,
       scripts,
-      api: undefined,
       now: () => Date.now(),
     } as unknown as TimelineDeps,
   );

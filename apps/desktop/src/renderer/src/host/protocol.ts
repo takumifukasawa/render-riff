@@ -28,6 +28,8 @@ import type {
   SceneOp,
 } from '@render-riff/scene';
 import type { ScriptDiagnostic } from '../../../shared/scripts';
+import type { TimelineFileEntry } from '../../../shared/timeline-files';
+import type { DocOp } from '@render-riff/timeline';
 import type { FreeParticlesStats } from '@render-riff/vfx';
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import type { EngineStatus } from '../engine/status';
@@ -217,7 +219,16 @@ export type EngineCommand =
    * number `seq` = the previous one + 1. A batch that does not follow (or does not apply) is
    * dropped and the output asks for a snapshot.
    */
-  | { type: 'sceneDoc.ops'; seq: number; layer: SceneLayer; ops: SceneOp[] };
+  | { type: 'sceneDoc.ops'; seq: number; layer: SceneLayer; ops: SceneOp[] }
+  /**
+   * TB3 (decision 0029 §3): the editor's timeline documents, on the scene's seq series (the output
+   * mirror accepts `sceneDoc.*` and `timelineDoc.*` batches as previous + 1; a gap asks with
+   * `sceneDoc.resync`). Every file after the scene snapshot of each link / resync (the same seq),
+   * and as a new batch when a file appeared or went away. `files` null: not known yet.
+   */
+  | { type: 'timelineDoc.snapshot'; seq: number; files: TimelineFileEntry[] | null }
+  /** TB3: one timeline file's edit (previous + 1); not validated by the output. */
+  | { type: 'timelineDoc.ops'; seq: number; name: string; ops: DocOp[] };
 
 /** A whole scene document as the editor sends it (SC01). */
 export interface SceneSnapshot {
