@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 // TL21 (decision 0028 §8 / §9): the Timeline Director's `timeline` dropdown (project files, missing
-// name kept and marked) and its Edit Preview toggle (state from `timeline.state`, drives
-// `timeline.preview`, disabled with a reason without a usable timeline).
+// name kept and marked) and its Edit Preview toggle (state from the `timeline.state` push event
+// (TB4), drives `timeline.preview`, disabled with a reason without a usable timeline).
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setEngineClient } from '../host/engine-client';
+import { clearLatestEvents, setEngineClient } from '../host/engine-client';
+import type { TimelineStateEvent } from '../host/protocol';
 import { appSceneRegistry } from '../scene/app-registry';
 import { createEditorScene, type EditorScene } from '../scene/scene-store';
 import { entitySectionSpecs } from './entity-sections';
@@ -30,6 +31,32 @@ const request = vi.fn(async () => ({
   seq: 1,
 }));
 
+const handlers = new Map<string, (e: unknown) => void>();
+/** The output's push: director `d` / `c-dir` (or none) with `previewing`. */
+const push = async (previewing: boolean, withDirector = true) => {
+  const event: TimelineStateEvent = {
+    previewing,
+    playing: false,
+    seq: 1,
+    at: 1,
+    directors: withDirector
+      ? [
+          {
+            entity: 'd',
+            component: 'c-dir',
+            timeline: 'intro',
+            tick: 0,
+            playing: false,
+            wrap: 'hold',
+            duration: 1000,
+            tickResolution: 1000,
+          },
+        ]
+      : [],
+  };
+  await act(async () => handlers.get('timeline.state')!({ type: 'timeline.state', ...event }));
+};
+
 const files = (names: string[]): TimelineSnapshot => ({
   seq: 1,
   timelines: names.map((name) => ({ name, status: 'ok', timeline: {} as never })),
@@ -39,7 +66,16 @@ function setup(timeline: string, snapshot: TimelineSnapshot) {
   (window as unknown as { api: unknown }).api = {
     timelineFiles: { get: async () => snapshot, onSnapshot: () => () => undefined },
   };
-  setEngineClient({ on: () => () => undefined, send, request } as never);
+  handlers.clear();
+  clearLatestEvents(['timeline.state']);
+  setEngineClient({
+    on: (type: string, cb: (e: unknown) => void) => {
+      handlers.set(type, cb);
+      return () => void handlers.delete(type);
+    },
+    send,
+    request,
+  } as never);
   store = createEditorScene('main', {
     version: 7,
     entities: [
@@ -104,64 +140,37 @@ describe('Timeline Director rows (TL21)', () => {
     expect(toggle().disabled).toBe(true);
   });
 
-  it('a usable timeline: the toggle mirrors previewing and sends timeline.preview for the director', async () => {
+  it('a usable timeline: the toggle mirrors previewing from the push and sends timeline.preview for the director', async () => {
     setup('intro', files(['intro', 'outro']));
     await render();
     expect(field('inspector-prop-timelineDirector-timeline')?.textContent).toContain('intro');
+    // no state pushed yet: the director is not known as an enabled one
+    expect(toggle().disabled).toBe(true);
+    await push(false);
     expect(toggle().disabled).toBe(false);
     expect(toggle().getAttribute('aria-pressed')).toBe('false');
-    expect(request).toHaveBeenCalledWith('timeline.state', {
-      director: { entity: 'd', component: 'c-dir' },
-    });
-    previewing = true;
     await act(async () => toggle().click());
     expect(send).toHaveBeenCalledWith({ type: 'timeline.preview', on: true });
+  });
+
+  it('a Preview toggled elsewhere (palette / MCP) shows at once, with no polling', async () => {
+    setup('intro', files(['intro']));
+    await render();
+    await push(false);
+    request.mockClear();
+    await push(true);
     expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    await push(false);
+    expect(toggle().getAttribute('aria-pressed')).toBe('false');
+    // a director the output no longer lists (disabled / removed) disables the toggle again
+    await push(true, false);
+    expect(toggle().disabled).toBe(true);
+    expect(request).not.toHaveBeenCalledWith('timeline.state', expect.anything());
   });
 
   it('Play disables the toggle', async () => {
     setup('intro', files(['intro']));
     await render(true);
     expect(toggle().disabled).toBe(true);
-  });
-
-  it('an older timeline.state answer arriving after a newer one is ignored (RA1)', async () => {
-    setup('intro', files(['intro']));
-    // every timeline.state waits until the test answers it (previewing given per call)
-    const calls: ((previewing: boolean) => void)[] = [];
-    request.mockImplementation(
-      () =>
-        new Promise((resolve) =>
-          calls.push((p) =>
-            resolve({
-              director: { entity: 'd', component: 'c-dir', timeline: 'intro' },
-              tick: 0,
-              frame: 0,
-              seconds: 0,
-              playing: false,
-              previewing: p,
-              seq: 1,
-            }),
-          ),
-        ),
-    );
-    const answer = async (i: number, p: boolean) => {
-      await act(async () => calls[i]!(p));
-    };
-    await render();
-    await answer(0, false); // mount
-    // click 1: previewTimeline asks the state, sends, asks again; then the row refreshes (#3)
-    await act(async () => toggle().click());
-    await answer(1, false);
-    await answer(2, true);
-    // click 2 before refresh #3 answered: #4, #5, then refresh #6
-    await act(async () => toggle().click());
-    await answer(4, false);
-    await answer(5, true);
-    expect(calls.length).toBe(7);
-    await answer(6, true); // the newer refresh
-    await answer(3, false); // the older one, late
-    expect(toggle().getAttribute('aria-pressed')).toBe('true');
-    request.mockReset();
   });
 });

@@ -1,18 +1,18 @@
 /**
  * TL21 (decision 0028 §8 / §9): the Timeline Director's `timeline` dropdown (the project's timeline
  * files) and its Edit Preview toggle. The files come from main's TL07 snapshot (the source of
- * `timeline.list`); `previewing` comes from `timeline.state` of THIS director, asked on mount, on
- * every `script.overrides` (the timeline layer changed) and after a toggle.
+ * `timeline.list`); `previewing` comes from the output's `timeline.state` push event (TB4), so a
+ * toggle from the palette / MCP shows at once; nothing is polled.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ScenePath } from '@render-riff/scene';
-import type { ApiTimelineState } from '../../../shared/api/methods-timeline';
 import type { TimelineSnapshot } from '../../../shared/timeline-files';
 import { previewTimeline } from '../api/timeline-transport';
 import { clientTransport } from '../commands/timeline-commands';
-import { getEngineClient, useEngineEvent } from '../host/engine-client';
+import { getEngineClient } from '../host/engine-client';
 import { Select } from '../kit';
 import { setEntityValue } from '../scene/scene-edits';
+import { useTimelineDirector } from '../timeline/state';
 import type { EntityRowCtx } from './EntityRows';
 import { Toggle } from './controls';
 import { directorTimelineOptions, previewToggleState } from './director-timeline-model';
@@ -34,33 +34,6 @@ function useTimelineFiles(): TimelineSnapshot | null {
     };
   }, []);
   return files;
-}
-
-/**
- * `timeline.state` of one director (null: not asked yet / the output is not answering). RA1: only
- * the answer to the latest request is taken (the mount / `script.overrides` effect and a toggle's
- * refresh ask independently; an older answer arriving late is dropped).
- */
-function useDirectorState(
-  entity: string,
-  component: string,
-): [ApiTimelineState | null, () => Promise<void>] {
-  const [state, setState] = useState<ApiTimelineState | null>(null);
-  const overrides = useEngineEvent('script.overrides');
-  const latest = useRef(0);
-  const fetchState = useCallback(async (): Promise<void> => {
-    const id = ++latest.current;
-    const s = await getEngineClient()
-      .request('timeline.state', { director: { entity, component } })
-      .catch(() => null);
-    if (id === latest.current) setState(s);
-  }, [entity, component]);
-  useEffect(() => {
-    void fetchState();
-    // unmount / a newer ask: an answer still on its way is not taken
-    return () => void ++latest.current;
-  }, [fetchState, overrides]);
-  return [state, fetchState];
 }
 
 /** The director item's `timeline` name ("" = none assigned). */
@@ -97,20 +70,20 @@ export function DirectorTimelineRow(p: { ctx: EntityRowCtx; type: string }) {
 export function DirectorPreviewRow(p: { ctx: EntityRowCtx; type: string }) {
   const { ctx, type } = p;
   const files = useTimelineFiles();
-  const [state, refresh] = useDirectorState(ctx.entity.id, ctx.componentId ?? '');
+  const view = useTimelineDirector(ctx.entity.id, ctx.componentId ?? '');
   const toggle = previewToggleState({
     timeline: timelineNameOf(ctx, type),
     files,
     playing: ctx.store.play !== null,
-    active: state?.director != null,
-    previewing: state?.previewing ?? false,
+    active: view !== null,
+    previewing: view?.previewing ?? false,
   });
   const disabled = toggle.disabled || ctx.componentId === undefined;
   const click = () => {
     const director = { entity: ctx.entity.id, component: ctx.componentId ?? '' };
-    void previewTimeline(clientTransport(getEngineClient()), { on: !toggle.on, director })
-      .catch(() => undefined)
-      .then(refresh);
+    void previewTimeline(clientTransport(getEngineClient()), { on: !toggle.on, director }).catch(
+      () => undefined,
+    );
   };
   return (
     <Toggle

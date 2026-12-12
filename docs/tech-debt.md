@@ -153,9 +153,6 @@ Entries below use one heading per item (date + title).
 - A wrong accept (just after Preview / Play starts) is harmless: the write lands in the authored layer and the timeline layer hides it (0028 §5). A wrong refuse (just after Stop / Preview off) rejects a legitimate edit once with `invalid` / `timeline-driven`; a retry after one frame succeeds.
 - Fix only if it bites: make the `timeline.preview` / `timeline.play` / `stop` answers wait for the `script.overrides` event of the evaluating frame.
 
-## 2026-12-12 Edit Preview toggle state has no push event (F2 A2, TL21)
-- The director inspector re-reads `timeline.state` on mount, on `script.overrides` and after its own toggle; a Preview toggled from the palette / MCP shows there late. Planned with the Timeline panel (B1): an engine event for `previewing`.
-
 ## 2026-12-12 First-frame activation deferral is set once per Play (F2 A2 review, concurrency)
 - `runner.activationSettled` (packages/scene/src/runner.ts) turns true after the first evaluation unconditionally. If the timeline snapshot arrives after Play started, or an entity is added by `scene.apply` during Play, an entity the timeline keeps disabled still gets onEnable / start then onDisable once.
 - Fix only if a script relies on it: defer per entity until the first evaluation that covers its binding (fix cost high: bind-time bookkeeping per entity).
