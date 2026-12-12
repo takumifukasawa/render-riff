@@ -87,7 +87,9 @@ export function setTimelineClockPlaying(clock: TimelineClock, playing: boolean):
 
 /**
  * Advance one frame by host `dtSeconds` (clamped to `[0, MAX_CLOCK_DT]`; non-finite = 0).
- * Read the result from the clock's fields.
+ * Read the result from the clock's fields. `dt` is what the playhead advanced: 0 on a pending
+ * (creation / restart / seek) frame and while paused or ended; the frame that reaches the end
+ * under `hold` / `stop` gets the remainder `(duration - prevTick) / tickResolution` (0028 §6).
  */
 export function stepTimelineClock(clock: TimelineClock, dtSeconds: number): void {
   clock.prevTick = clock.tick;

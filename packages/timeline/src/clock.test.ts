@@ -97,6 +97,18 @@ describe('clock', () => {
     expect(c.dt).toBe(0);
   });
 
+  it('RF1: the frame that reaches the end has the remainder as dt; 0 from the next frame (0028 §6)', () => {
+    const c = createTimelineClock(RES, 1000, 'stop');
+    seekTimelineClock(c, 980);
+    stepTimelineClock(c, 0);
+    expect(c.dt).toBe(0); // seek frame
+    stepTimelineClock(c, 0.1);
+    expect(c.ended).toBe(true);
+    expect(c.dt).toBeCloseTo(0.02); // advanced 20 ticks up to the end, not the host 0.1
+    stepTimelineClock(c, 0.1);
+    expect(c.dt).toBe(0);
+  });
+
   it('stop ends and flags the layer removal; restart resets', () => {
     const c = createTimelineClock(RES, 1000, 'stop');
     seekTimelineClock(c, 999);

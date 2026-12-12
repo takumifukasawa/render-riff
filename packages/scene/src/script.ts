@@ -216,7 +216,8 @@ export type UntypedComponentView = {
  * `random` = seeded, reset by Restart. Filled by the runner (SA03).
  *
  * SA04: `scene` is the EFFECTIVE scene at the start of the frame (authored + the override patch:
- * what renders). `write` is the one write primitive: it sets a transform field or a component
+ * what renders); from the timeline evaluation on (`onSeek`, `onTimeline`, the later hooks) it also
+ * carries this frame's timeline values (RF1, 0028 §6). `write` is the one write primitive: it sets a transform field or a component
  * data key of an entity in the output-local override patch (never the authored scene; Stop / Restart
  * drop it). The writing instance owns the field until it is destroyed or another instance writes
  * it. A path that cannot be written or a value of the wrong shape throws (the hook's instance
@@ -272,7 +273,10 @@ export type ScriptTimeline = {
   readonly frame: number;
   /** Ticks (may be unrounded: the audio clock). */
   readonly tick: number;
-  /** Seconds since the previous frame; 0 on pause, at the end and on a seek frame. */
+  /**
+   * Seconds the playhead advanced since the previous frame; 0 on pause, on a seek frame and once
+   * the clock has ended (the frame that reaches the end has the time up to the end).
+   */
   readonly dt: number;
   readonly playing: boolean;
 };
