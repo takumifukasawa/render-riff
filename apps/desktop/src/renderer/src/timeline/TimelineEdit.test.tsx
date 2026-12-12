@@ -231,6 +231,19 @@ describe('Timeline panel editing (DOM)', () => {
     expect(tid('timeline-problem').textContent).toBe('duration: refused');
   });
 
+  it('a NumberField drag that cannot open its transaction says why (RB2 L11)', () => {
+    const docs = docsWith(gestureAsset());
+    const p = props(docs);
+    const target = { ...p.edit!.target, begin: () => false };
+    act(() => root.render(<TimelineView {...p} edit={{ ...p.edit!, target }} />));
+    const field = tid('timeline-duration');
+    pointer(field, 'pointerdown', 10);
+    pointer(field, 'pointermove', 60);
+    pointer(field, 'pointerup', 60);
+    expect(tid('timeline-problem').textContent).toBe('Cannot edit now (another edit is open)');
+    expect(timelineDoc(docs, 'a')!.duration).toBe(240_000);
+  });
+
   it('the bad-file banner offers Reload from disk', () => {
     const docs = docsWith(gestureAsset());
     const p = props(docs);
