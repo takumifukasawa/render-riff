@@ -36,8 +36,17 @@ test.beforeEach(async ({ hook }) => {
   await hook.waitFrames(5);
   await settleWatcher(hook.editor);
 });
-test.afterEach(async () => {
+test.afterEach(async ({ hook }) => {
   await writeFile(sketchFile, original);
+  // Wait for the editor to adopt the restored text: the watcher event is debounced (100 ms) and
+  // would otherwise land inside the next spec of the shared app (ui-layout.spec read the editor
+  // text while it swapped back to the default sketch: UIF5).
+  const head = original
+    .split('\n')
+    .find((l) => l.trim() !== '')
+    ?.trim();
+  if (head)
+    await expect(hook.editor.locator('.cm-content')).toContainText(head, { timeout: 10_000 });
 });
 
 test('Cmd+S saves the file without applying', async ({ hook }) => {
