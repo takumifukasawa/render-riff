@@ -4,7 +4,7 @@
  * snapshot), the bad-file banner and an `EditTarget` on it. Null without the store (design
  * reference, tests) or before the file was ever valid.
  */
-import { useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { TimelineAsset } from '@render-riff/timeline';
 import { getTimelineDocs } from './docs-boot';
 import {
@@ -28,15 +28,28 @@ export function useTimelineDoc(
   name: string | null,
   docs: TimelineDocs | null = getTimelineDocs(),
 ): TimelineDocView | null {
-  const asset = useSyncExternalStore(docs ? (cb) => subscribeTimelineDocs(docs, cb) : noop, () =>
-    docs && name ? timelineDoc(docs, name) : null,
+  // a counter of this file's changes (document, status, banner) is the external snapshot
+  const version = useRef(0);
+  const subscribe = useCallback(
+    (cb: () => void) =>
+      docs && name
+        ? subscribeTimelineDocs(docs, (c) => {
+            if (c.name !== name) return;
+            version.current++;
+            cb();
+          })
+        : noop(),
+    [docs, name],
   );
-  // the banner changes with a `status` change, which re-renders through the store above only
-  // when the document changes too; read it on every render (cheap)
+  const v = useSyncExternalStore(subscribe, () => version.current);
+  const asset = docs && name ? timelineDoc(docs, name) : null;
   const banner = docs && name ? timelineDocBanner(docs, name) : null;
+  const bannerKey = banner ? `${banner.message}\n${banner.problems.join('\n')}` : '';
   const target = useMemo(() => (docs && name ? docsEditTarget(docs, name) : null), [docs, name]);
   return useMemo(
     () => (asset && target ? { asset, banner, target } : null),
-    [asset, banner, target],
+    // `banner` is a new object per read: its text is the identity
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [asset, bannerKey, target, v],
   );
 }

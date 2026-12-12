@@ -176,4 +176,18 @@ describe('Timeline panel editing (DOM)', () => {
     expect(timelineDoc(docs, 'a')!.duration).toBe(240_000);
     expect(tid('timeline-problem').textContent).toBe('duration: refused');
   });
+
+  it('the bad-file banner offers Reload from disk', () => {
+    const docs = docsWith(gestureAsset());
+    const p = props(docs);
+    let reloads = 0;
+    const edit = {
+      ...p.edit!,
+      banner: { message: 'cannot read', problems: [], action: 'reload' as const },
+      onReload: () => reloads++,
+    };
+    act(() => root.render(<TimelineView {...p} edit={edit} />));
+    act(() => tid('timeline-reload').click());
+    expect(reloads).toBe(1);
+  });
 });
