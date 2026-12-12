@@ -486,7 +486,8 @@
         "apps/desktop/src/renderer/src/host/scene-restart.ts",
         "apps/desktop/src/renderer/src/host/camera-triggers.ts",
         "apps/desktop/src/renderer/src/ui/restart-commands.ts",
-        "apps/desktop/src/renderer/src/host/engine-service/play.ts"
+        "apps/desktop/src/renderer/src/host/engine-service/play.ts",
+        "apps/desktop/src/renderer/src/host/engine-service/{timeline,timeline-core}.ts"
       ],
       "specs": [
         "play.spec.ts",
@@ -684,7 +685,8 @@
         "packages/timeline/**",
         "apps/desktop/src/main/timeline-*.ts",
         "apps/desktop/src/shared/timeline-files.ts",
-        "apps/desktop/src/preload/timeline.ts"
+        "apps/desktop/src/preload/timeline.ts",
+        "apps/desktop/src/renderer/src/host/engine-service/{timeline,timeline-core}.ts"
       ],
       "specs": []
     }

@@ -34,7 +34,10 @@ import {
   resetScriptWarn,
   resetVfxOutput,
   restartScriptRunner,
+  seekScriptRunner,
   setPlayingScriptRunner,
+  setPreviewScriptRunner,
+  setTimelineEvaluatorScriptRunner,
   setVfxContext,
   statusScriptRunner,
   takeVfxBursts,
@@ -47,7 +50,9 @@ import {
   type Scene,
   type ScriptErrorReport,
   type TimelineLayer,
+  type TimelineEvaluator,
   type ScriptRunnerStatus,
+  type ScriptTimeline,
 } from '@render-riff/scene';
 import type { ScriptLoadPurpose } from '../../../shared/script-safety';
 import type { ScriptErrorEvent, ScriptOverridesEvent, ScriptValuesEvent } from './protocol';
@@ -140,6 +145,15 @@ export type ScriptOutput = {
   timelineLayer(): TimelineLayer;
   /** TL06: the fields the timeline drives now (entity id + field; activations expanded). */
   timelineFields(): { id: string; fields: string[] }[];
+  /** TL08: the timeline evaluation of every runner frame (null: none; the host clock). */
+  setTimelineEvaluator(evaluate: TimelineEvaluator | null): void;
+  /** TL08: the main director jumped between frames: `onSeek` once (Play / Edit Preview). */
+  seekTimeline(clock: ScriptTimeline): void;
+  /**
+   * TL08 (0028 §9): Edit Preview. In Edit the runner then runs the timeline evaluation and the
+   * `previewInEdit` instances' onTimeline; off tears them down (authored values back).
+   */
+  setPreview(on: boolean): void;
   /**
    * SA07: the fields marked "Keep after Stop" (`transform.t`, V604 the role data too:
    * `components.<id>.data.<key>`; RV02: a structural prefix with a trailing dot, `transform.`,
@@ -426,6 +440,12 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
     patch: () => runner.overrides.patch,
     timelineLayer: () => runner.timelineLayer,
     timelineFields: () => timelineDrivenFields(runner.timelineLayer, d.scene()),
+    setTimelineEvaluator: (evaluate) => setTimelineEvaluatorScriptRunner(runner, evaluate),
+    seekTimeline: (clock) => seekScriptRunner(runner, clock),
+    setPreview: (on) => {
+      setPreviewScriptRunner(runner, on);
+      sendAll();
+    },
     resendOverrides: () => {
       sendOverrides(true);
       sendValues(true);
