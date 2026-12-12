@@ -100,6 +100,8 @@ export type TimelineLayer = {
   held: Set<string>;
   /** Bumped on every change of what the layer shows (renderers / views compare it). */
   revision: number;
+  /** Bumped when an entity's activation changes (TL20: the runner re-syncs script lifecycles). */
+  activationRevision: number;
 };
 
 const TRANSFORM_FIELDS: Readonly<Record<string, 't' | 'r' | 's'>> = {
@@ -118,6 +120,7 @@ export function createTimelineLayer(): TimelineLayer {
     activations: new Map(),
     held: new Set(),
     revision: 0,
+    activationRevision: 0,
   };
 }
 
@@ -136,6 +139,7 @@ export function bindTimelineLayer(layer: TimelineLayer, source: TimelineLayerSou
   }
   layer.activationEntities = source.activations.map((a) => a.entity);
   const had = layer.held.size > 0 || layer.activations.size > 0;
+  if (layer.activations.size > 0) layer.activationRevision++;
   layer.held.clear();
   layer.activations.clear();
   if (had) layer.revision++;
@@ -204,6 +208,7 @@ export function applyTimelineOutput(layer: TimelineLayer, out: TimelineLayerOutp
     if (id === undefined || !a) continue;
     if (layer.activations.get(id) === a.enabled) continue;
     layer.activations.set(id, a.enabled);
+    layer.activationRevision++;
     changed = true;
   }
   if (changed) layer.revision++;
@@ -213,6 +218,7 @@ export function applyTimelineOutput(layer: TimelineLayer, out: TimelineLayerOutp
 /** Stop / wrap `stop` / the director gone: the layer shows nothing (the binding stays). */
 export function clearTimelineLayer(layer: TimelineLayer): void {
   const had = layer.held.size > 0 || layer.activations.size > 0;
+  if (layer.activations.size > 0) layer.activationRevision++;
   for (const f of layer.slots) {
     if (!f) continue;
     f.written.fill(0);
@@ -414,16 +420,25 @@ export type TimelineStack = {
   layers: readonly TimelineLayer[];
   /** Added to the layers' revisions so the stack revision only grows when layers come and go. */
   base: number;
+  /** Same for the activation revisions (TL20). */
+  activationBase: number;
 };
 
 export function createTimelineStack(): TimelineStack {
-  return { layers: [createTimelineLayer()], base: 0 };
+  return { layers: [createTimelineLayer()], base: 0, activationBase: 0 };
 }
 
 /** The stack's revision: bumped by every change of what any layer shows and by `setTimelineStackLayers`. */
 export function timelineStackRevision(stack: TimelineStack): number {
   let r = stack.base;
   for (const l of stack.layers) r += l.revision;
+  return r;
+}
+
+/** Bumped whenever any entity's activation changes or layers come and go (TL20). No allocation. */
+export function timelineStackActivationRevision(stack: TimelineStack): number {
+  let r = stack.activationBase;
+  for (const l of stack.layers) r += l.activationRevision;
   return r;
 }
 
@@ -435,10 +450,16 @@ export function setTimelineStackLayers(
   if (layers.length === stack.layers.length && layers.every((l, i) => l === stack.layers[i]))
     return;
   const before = timelineStackRevision(stack);
+  const beforeActivation = timelineStackActivationRevision(stack);
   stack.layers = layers.slice();
   let sum = 0;
-  for (const l of stack.layers) sum += l.revision;
+  let activationSum = 0;
+  for (const l of stack.layers) {
+    sum += l.revision;
+    activationSum += l.activationRevision;
+  }
   stack.base = before + 1 - sum;
+  stack.activationBase = beforeActivation + 1 - activationSum;
 }
 
 /** Stop / Restart: every layer shows nothing (the bindings stay). */
