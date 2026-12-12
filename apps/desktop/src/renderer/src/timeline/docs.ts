@@ -15,8 +15,9 @@
  *   store has seen (its own saves return theirs) is skipped. Fallback: the hashes of the last 8
  *   texts written; a matching entry is an echo.
  * - Outside changes: taken over as one undo step "Changed outside the app" (consecutive ones merge)
- *   when nothing is unsaved; else the editor's version wins (overwrites the file at the next save)
- *   and the Console says so. A file that became bad / unreadable keeps the last valid version and
+ *   when nothing is unsaved; else the editor's version wins and the Console says so: the file
+ *   counts as unsaved (`diskDiffersRev`) until main writes a save after that outside version, also
+ *   when the transaction is then cancelled or a save in flight was older. A file that became bad / unreadable keeps the last valid version and
  *   its history and shows a banner (`timelineDocBanner`) until a save or Reload from disk. A file
  *   deleted on disk drops its document unless it has unsaved edits.
  *
@@ -85,6 +86,13 @@ export type TimelineDocFile = {
   inFlight: number;
   /** The newest save failed (no later one succeeded). */
   saveFailed: boolean;
+  /**
+   * The editor kept its version over an outside change (0029 §2): the file on disk holds that
+   * outside version (its rev) until a save main answers with a newer rev. Counts as unsaved.
+   */
+  diskDiffersRev: number | null;
+  /** A save was sent after `diskDiffersRev` was set (its answer clears it). */
+  sentSinceDiffers: boolean;
   writtenHashes: string[];
   disk: TimelineDiskProblem | null;
   timer: unknown;
@@ -150,10 +158,14 @@ export function timelineDoc(docs: TimelineDocs, name: string): TimelineAsset | n
   return (docs.files.get(name)?.history?.doc as TimelineAsset | undefined) ?? null;
 }
 
+/** The document is not what the file on disk holds (an edit, or the editor won a takeover). */
+const pending = (f: TimelineDocFile): boolean =>
+  f.history !== null && (f.history.doc !== f.savedDoc || f.diskDiffersRev !== null);
+
 /** Unsaved edits, an open transaction or a save in flight. */
 export function timelineDocBusy(f: TimelineDocFile): boolean {
   const h = f.history;
-  return h !== null && (h.tx !== null || f.inFlight > 0 || h.doc !== f.savedDoc);
+  return h !== null && (h.tx !== null || f.inFlight > 0 || pending(f));
 }
 
 export type TimelineDocStatus = 'saved' | 'unsaved' | 'saving';
@@ -164,8 +176,9 @@ export function timelineDocStatus(docs: TimelineDocs, name: string): TimelineDoc
   const h = f.history;
   if (!h) return 'saved';
   if (h.tx !== null) return 'unsaved';
-  if (f.inFlight > 0 && h.doc === f.sentDoc) return 'saving';
-  return h.doc === f.savedDoc ? 'saved' : 'unsaved';
+  if (f.inFlight > 0 && h.doc === f.sentDoc && (f.diskDiffersRev === null || f.sentSinceDiffers))
+    return 'saving';
+  return pending(f) ? 'unsaved' : 'saved';
 }
 
 export type TimelineDocBanner = { message: string; problems: string[]; action: 'reload' };
@@ -319,7 +332,7 @@ function cancelTimer(docs: TimelineDocs, f: TimelineDocFile): void {
 function schedule(docs: TimelineDocs, f: TimelineDocFile): void {
   cancelTimer(docs, f);
   const h = f.history;
-  if (!h || h.tx || h.doc === f.savedDoc) return;
+  if (!h || h.tx || !pending(f)) return;
   const set = docs.deps.setTimer ?? ((cb, ms) => setTimeout(cb, ms));
   f.timer = set(() => {
     f.timer = null;
@@ -336,12 +349,13 @@ export function saveTimelineDocNow(docs: TimelineDocs, name: string): Promise<vo
   if (!f) return docs.chain;
   cancelTimer(docs, f);
   const h = f.history;
-  if (!h || h.doc === f.savedDoc) return docs.chain;
+  if (!h || !pending(f)) return docs.chain;
   const doc = h.doc;
   const text = serializeTimelineFile(doc as TimelineAsset);
   f.writtenHashes = [...f.writtenHashes, timelineTextHash(text)].slice(-TIMELINE_WRITTEN_HASHES);
   f.inFlight++;
   f.sentDoc = doc;
+  if (f.diskDiffersRev !== null) f.sentSinceDiffers = true;
   let sent: Promise<TimelineWriteResult>;
   try {
     sent = docs.deps.save(name, text); // now, not after the previous save answered
@@ -355,6 +369,13 @@ export function saveTimelineDocNow(docs: TimelineDocs, name: string): Promise<vo
       f.savedDoc = doc; // main answers in the order the saves were sent
       f.saveFailed = false;
       f.disk = null; // the file holds a valid version again
+      // written after the outside version the editor won over: the file is ours again
+      if (f.diskDiffersRev !== null && r.rev > f.diskDiffersRev) {
+        f.diskDiffersRev = null;
+        f.sentSinceDiffers = false;
+      }
+      // still differs (the outside write came after this save): save again
+      if (f.inFlight === 0 && f.timer === null) schedule(docs, f);
       emit(docs, { kind: 'status', name });
     },
     (e: unknown) => {
@@ -406,6 +427,8 @@ function newFile(e: TimelineFileEntry): TimelineDocFile {
     rev: e.rev ?? 0,
     inFlight: 0,
     saveFailed: false,
+    diskDiffersRev: null,
+    sentSinceDiffers: false,
     writtenHashes: [],
     disk: diskProblem(e),
     timer: null,
@@ -488,7 +511,12 @@ function outsideChange(docs: TimelineDocs, f: TimelineDocFile, e: TimelineFileEn
       `${file} changed on disk, but it has unsaved edits in the app: the app's version is kept and overwrites the file at the next save`,
     );
     f.disk = null;
-    schedule(docs, f);
+    // unsaved until a save main writes after this version (the commit / cancel of an open
+    // transaction or the answer of a save in flight arms it; an armed timer stays)
+    f.diskDiffersRev = e.rev ?? f.rev;
+    f.sentSinceDiffers = false;
+    emit(docs, { kind: 'status', name: f.name });
+    if (!f.history.tx && f.inFlight === 0 && f.timer === null) schedule(docs, f);
     return;
   }
   takeover(docs, f, e.timeline);
@@ -503,6 +531,8 @@ function takeover(docs: TimelineDocs, f: TimelineDocFile, timeline: TimelineAsse
   }
   f.savedDoc = h.doc;
   f.disk = null;
+  f.diskDiffersRev = null;
+  f.sentSinceDiffers = false;
   if (r.ops.length > 0) emit(docs, { kind: 'ops', name: f.name, ops: r.ops, source: 'takeover' });
   emit(docs, { kind: 'status', name: f.name });
   return true;

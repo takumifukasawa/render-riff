@@ -403,3 +403,66 @@ describe('TimelineDocs: outside changes (takeover)', () => {
     expect(h.logs).toHaveLength(1);
   });
 });
+
+describe('TimelineDocs: the editor wins over an outside change (RB1, 0029 §2)', () => {
+  it('during a transaction that is then cancelled: the doc stays unsaved and is saved over the file', async () => {
+    const h = harness();
+    const docs = loaded(h);
+    beginTimelineDocTx(docs, 'a', 'replace');
+    replaceTimelineDocTx(docs, 'a', setDuration(650));
+    applyTimelineSnapshot(docs, snap(2, ok('a', 2, asset(1200))));
+    expect(h.logs[0]!.message).toMatch(/overwrites the file at the next save/);
+    cancelTimelineDocTx(docs, 'a');
+    expect(timelineDoc(docs, 'a')!.duration).toBe(600);
+    expect(timelineDocStatus(docs, 'a')).toBe('unsaved');
+    h.tick();
+    expect(h.saves).toHaveLength(1);
+    expect(JSON.parse(h.saves[0]!.text).duration).toBe(600);
+    expect(timelineDocStatus(docs, 'a')).toBe('saving');
+    h.saves[0]!.resolve(3);
+    await flushMicro();
+    expect(timelineDocStatus(docs, 'a')).toBe('saved');
+    expect(h.timers.size).toBe(0);
+  });
+
+  it('during a save in flight: once it is answered (older than the outside write) it saves again', async () => {
+    const h = harness();
+    const docs = loaded(h);
+    editTimelineDoc(docs, 'a', setDuration(700));
+    h.tick();
+    applyTimelineSnapshot(docs, snap(2, ok('a', 3, asset(1200))));
+    expect(timelineDoc(docs, 'a')!.duration).toBe(700);
+    h.saves[0]!.resolve(2); // main wrote ours before the outside write
+    await flushMicro();
+    expect(timelineDocStatus(docs, 'a')).toBe('unsaved');
+    h.tick();
+    expect(h.saves).toHaveLength(2);
+    expect(JSON.parse(h.saves[1]!.text).duration).toBe(700);
+    h.saves[1]!.resolve(4);
+    await flushMicro();
+    expect(timelineDocStatus(docs, 'a')).toBe('saved');
+  });
+
+  it('a save answered after the outside write needs no second save', async () => {
+    const h = harness();
+    const docs = loaded(h);
+    editTimelineDoc(docs, 'a', setDuration(700));
+    h.tick();
+    applyTimelineSnapshot(docs, snap(2, ok('a', 3, asset(1200))));
+    h.saves[0]!.resolve(4);
+    await flushMicro();
+    expect(timelineDocStatus(docs, 'a')).toBe('saved');
+    expect(h.timers.size).toBe(0);
+  });
+
+  it('a later outside change is not taken over while the file still differs', () => {
+    const h = harness();
+    const docs = loaded(h);
+    beginTimelineDocTx(docs, 'a', 'replace');
+    applyTimelineSnapshot(docs, snap(2, ok('a', 2, asset(1200))));
+    cancelTimelineDocTx(docs, 'a');
+    applyTimelineSnapshot(docs, snap(3, ok('a', 3, asset(1300))));
+    expect(timelineDoc(docs, 'a')!.duration).toBe(600);
+    expect(h.logs).toHaveLength(2);
+  });
+});
