@@ -439,6 +439,7 @@ function TimelineViewBody({
   const [selection, setSelection] = useState<PanelSelection>(EMPTY_SELECTION);
   const [rowSel, setRowSel] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  /** A refused edit: shown in the panel and written to the Console. */
   const report = useCallback((p: string | null) => {
     setProblem(p);
     if (p)
@@ -448,6 +449,8 @@ function TimelineViewBody({
         message: `timeline ${p}`,
       });
   }, []);
+  /** RB2: a hint (nothing to act on, e.g. no row selected): shown in the panel only. */
+  const hint = useCallback((h: string) => setProblem(h), []);
   // a key stays selected while its tick still exists (undo / apply / takeover, 0029 §7)
   useEffect(() => setSelection((s) => pruneSelection(asset, s)), [asset]);
   const laneEdit = useLaneEdit(
@@ -642,13 +645,13 @@ function TimelineViewBody({
   const addKeyRef = useRef<(() => unknown) | null>(null);
   actions.current = {
     addKey: () => {
-      if (!addKeyRef.current) return report('Select a track row to key');
+      if (!addKeyRef.current) return hint('Select a track row to key');
       return addKeyRef.current();
     },
     deleteSelection: () => {
       if (!target) return;
       const ops = deleteSelectionOps(asset, selection);
-      if (ops.length === 0) return report('Nothing selected to delete');
+      if (ops.length === 0) return hint('Nothing selected to delete');
       const p = target.apply(ops, 'Delete');
       report(p);
       if (!p) setSelection(EMPTY_SELECTION);
@@ -754,6 +757,7 @@ function TimelineViewBody({
             row={selectedRow}
             playheadTick={playheadNow}
             report={report}
+            hint={hint}
             numberEdit={numberEdit}
             onKeysAdded={onKeysAdded}
             addKeyRef={addKeyRef}

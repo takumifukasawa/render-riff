@@ -8,6 +8,7 @@ import { createSceneRegistry, type Scene } from '@render-riff/scene';
 import { ticksPerFrame } from '@render-riff/timeline';
 import type { ApiTimelineState } from '../../../shared/api/methods-timeline';
 import type { TimelineTransport } from '../api/timeline-transport';
+import { getConsoleLog, linesConsoleLog } from '../console/console-log';
 import { getTimelinePanel, inTimelinePanel } from './commands-panel';
 import { applyTimelineSnapshot, createTimelineDocs, timelineDoc, type TimelineDocs } from './docs';
 import { docsEditTarget } from './edit-target';
@@ -250,11 +251,14 @@ describe('Timeline panel transport and scrub (DOM)', () => {
     act(() => root.render(<TimelineView {...props(docs, t)} />));
     const panel = getTimelinePanel()!;
     const before = timelineDoc(docs, 'a');
-    act(() => void panel.deleteSelection()); // nothing selected: a refusal line, no edit
+    const logged = linesConsoleLog(getConsoleLog()).length;
+    act(() => void panel.deleteSelection()); // nothing selected: a hint, no edit
     expect(timelineDoc(docs, 'a')).toBe(before);
     expect(tid('timeline-problem').textContent).toMatch(/Nothing selected/);
     act(() => void panel.addKey()); // no track row selected
     expect(tid('timeline-problem').textContent).toMatch(/track row/);
+    // RB2 (L5): hints are not Console warnings
+    expect(linesConsoleLog(getConsoleLog()).length).toBe(logged);
     act(() => void panel.frameAll());
   });
 });

@@ -49,6 +49,8 @@ export type TimelineEditBarProps = {
   row: Row | null;
   playheadTick: () => number;
   report: (problem: string | null) => void;
+  /** RB2: a hint, not a refusal (shown in the panel, not written to the Console). */
+  hint?: (text: string) => void;
   numberEdit: NumberEdit;
   /** Keys added at the playhead (the panel selects them). */
   onKeysAdded: (keys: KeyRef[]) => void;
@@ -140,7 +142,8 @@ export function TimelineEditBar({ addKeyRef, ...p }: TimelineEditBarProps) {
       const problem = target.apply(r.ops, 'Add key');
       report(problem ?? (r.problems.length > 0 ? r.problems.join('; ') : null));
       if (!problem) p.onKeysAdded(r.keys);
-    } else report(r.problems[0] ?? 'Select a track row to key');
+    } else if (r.problems.length > 0) report(r.problems[0]!);
+    else (p.hint ?? report)('Select a track row to key');
   };
   // the answer acts on what the bar shows then (the latest render's closures)
   const latest = useRef({ keyWith, trackWith });
