@@ -692,7 +692,7 @@
         "apps/desktop/src/renderer/src/api/output/timeline.ts",
         "apps/desktop/src/renderer/src/commands/timeline-commands.ts"
       ],
-      "specs": []
+      "specs": ["timeline.spec.ts"]
     }
   ]
 }

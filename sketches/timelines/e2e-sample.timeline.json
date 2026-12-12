@@ -1,0 +1,54 @@
+{
+  "format": "render-riff.timeline",
+  "version": 1,
+  "tickResolution": 24000,
+  "displayRate": { "num": 60, "den": 1 },
+  "evaluation": "subFrame",
+  "duration": 96000,
+  "tracks": [
+    {
+      "id": "cube-move",
+      "kind": "property",
+      "binding": "Cube",
+      "clips": [
+        {
+          "id": "cube-clip",
+          "start": 0,
+          "duration": 96000,
+          "curves": [
+            {
+              "property": "transform.t",
+              "channel": 0,
+              "keys": [
+                { "tick": 0, "value": 0, "interpolation": "linear" },
+                { "tick": 48000, "value": 40, "interpolation": "linear" }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "lamp-intensity",
+      "kind": "property",
+      "binding": "Lamp",
+      "clips": [
+        {
+          "id": "lamp-clip",
+          "start": 0,
+          "duration": 96000,
+          "curves": [
+            {
+              "component": "light",
+              "property": "intensity",
+              "keys": [
+                { "tick": 0, "value": 1, "interpolation": "linear" },
+                { "tick": 48000, "value": 5, "interpolation": "linear" }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,306 @@
+// TL12 (decision 0028, F2 A1-8 / A1-9): the timeline end to end through the API socket.
+//
+// A1-8: a hand-written timeline (the seeded `sketches/timelines/e2e-sample.timeline.json`: the
+// Cube's `transform.t` x and the Lamp's `intensity`, linear, frame 120 = tick 48000). Play ->
+// `timeline.seek {frame: 120}` -> `scene.get {layer: 'live', afterSeq}` shows the curve values and
+// the game view's pixel at the cube's old place is no longer red; Stop restores the authored
+// values; Edit + `timeline.preview on` + seek gives the same values; `scene.apply` on a held
+// field is refused (`timeline-driven`).
+// A1-9: at the A0-6 scale (50 tracks / 10 000 keys / 100 fields) the output's frame intervals stay
+// inside the 0026 budget while the clock runs, and hold / paused frames do not rebuild the view.
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Entity } from '@render-riff/scene';
+import {
+  parseTimelineFile,
+  serializeTimelineFile,
+  createTimelineAsset,
+} from '@render-riff/timeline';
+import type { TimelineAsset, TimelineTrack } from '@render-riff/timeline';
+import type { SceneApplyResult, SceneGetResult } from '../src/shared/api/methods-document';
+import type { ApiTimelineState } from '../src/shared/api/methods-timeline';
+import type { CaptureResult } from '../src/shared/api/methods-capture';
+import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
+import type {} from '../src/renderer/src/stage3/test-hook'; // Window.__renderRiffStage3 typing
+import {
+  medianOf,
+  intervalsOfTicks,
+  OVER_FACTOR,
+  TWO_VSYNC_FACTOR,
+} from '../../../scripts/vsync.mjs';
+import { launchApiApp } from './api-client';
+import { expect, test } from './fixtures';
+import { decodePng, isRed, probe } from './png-probe';
+import { roleSpec, rot, testEntity } from '../../../packages/scene/src/test-builders';
+import type { RoleSpec } from '../../../packages/scene/src/test-builders';
+
+const cube: Entity = testEntity({
+  id: 'tl12-cube',
+  name: 'Cube',
+  transform: { t: [0.5, 0, 0], r: rot(), s: [1, 1, 1] },
+  role: 'mesh',
+  sub: 'cube',
+  data: { color: [1, 0, 0] },
+});
+const lamp: Entity = testEntity({
+  id: 'tl12-lamp',
+  name: 'Lamp',
+  transform: { t: [0, 3, 2], r: rot(), s: [1, 1, 1] },
+  role: roleSpec('light', 'point', { color: [1, 1, 1], intensity: 2 }) as unknown as RoleSpec,
+});
+const director = (timeline: string): Entity =>
+  testEntity({
+    id: 'tl12-director',
+    name: 'Director',
+    components: [
+      { id: 'dir', type: 'timelineDirector', data: { timeline, playOnAwake: false, wrap: 'hold' } },
+    ],
+  });
+
+const find = (r: SceneGetResult, id: string) => r.scene.entities.find((e) => e.id === id)!;
+const intensityOf = (e: Entity) =>
+  e.components.find((c) => c.type === 'light')!.data['intensity'] as number;
+
+test('timeline: Play + seek shows the curve values and pixels; Stop restores; Edit preview matches; held fields refuse apply', async () => {
+  test.setTimeout(240_000);
+  const { app, client } = await launchApiApp();
+  const { editor, page: output } = app.hook;
+  try {
+    const state = (m: string, p?: object) => client.result<ApiTimelineState>(m, p);
+    const live = (afterSeq?: number | null) =>
+      client.result<SceneGetResult>('scene.get', {
+        layer: 'live',
+        ...(afterSeq == null ? {} : { afterSeq }),
+      });
+
+    // NOTE: a seek does not advance the scene seq, so `afterSeq` (already reached) cannot gate on
+    // the seeking frame (finding for TL12, see the report): read until the curve value shows.
+    const liveAt = async (seq: number | null, x: number, intensity: number) => {
+      let last: SceneGetResult = await live(seq);
+      await expect
+        .poll(
+          async () => {
+            last = await live(seq);
+            const c = find(last, 'tl12-cube').transform.t[0];
+            return (
+              Math.abs(c - x) < 1e-4 &&
+              Math.abs(intensityOf(find(last, 'tl12-lamp')) - intensity) < 1e-4
+            );
+          },
+          { timeout: 15_000, message: `live x ${x}, intensity ${intensity}` },
+        )
+        .toBe(true);
+      return last;
+    };
+
+    // the seeded sample is a valid file the app lists
+    const list = await client.result<{ timelines: Array<{ name: string; status: string }> }>(
+      'timeline.list',
+    );
+    expect(list.timelines.find((t) => t.name === 'e2e-sample')?.status).toBe('ok');
+
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await output.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
+    const applied = await client.result<SceneApplyResult>('scene.apply', {
+      ops: [{ op: 'add', entities: [cube, lamp, director('e2e-sample')] }],
+      label: 'TL12 scene',
+    });
+    await live(applied.seq);
+
+    // authored: the cube's x and the lamp's intensity before any timeline
+    const edit0 = await live(applied.seq);
+    expect(find(edit0, 'tl12-cube').transform.t[0]).toBe(0.5);
+    expect(intensityOf(find(edit0, 'tl12-lamp'))).toBe(2);
+
+    const at = await output.evaluate(() => window.__renderRiffStage3!.project([0, 0, 0], 'game'));
+    expect(at).not.toBeNull();
+    const pixelAfter = async (seq: number | null) => {
+      const c = await client.result<CaptureResult>('capture', {
+        target: 'game',
+        afterSeq: seq ?? undefined,
+      });
+      const img = decodePng(c.path);
+      return probe(img, at!.u, at!.v);
+    };
+
+    // Play (the director waits: playOnAwake false), seek frame 0 -> the curve start
+    await client.result('commands.run', { id: 'play.toggle' });
+    await expect
+      .poll(async () => (await state('timeline.state')).director?.timeline, { timeout: 30_000 })
+      .toBe('e2e-sample');
+    const s0 = await state('timeline.seek', { frame: 0 });
+    await liveAt(s0.seq, 0, 1);
+    // authored is untouched
+    const a0 = await client.result<SceneGetResult>('scene.get', { layer: 'authored' });
+    expect(find(a0, 'tl12-cube').transform.t[0]).toBe(0.5);
+    await expect
+      .poll(async () => isRed(await pixelAfter(s0.seq)), {
+        timeout: 15_000,
+        message: 'frame 0 red',
+      })
+      .toBe(true);
+
+    // frame 120 = tick 48000: x 40, intensity 5; the cube left the pixel
+    const s120 = await state('timeline.seek', { frame: 120 });
+    expect(s120).toMatchObject({ tick: 48_000, playing: false });
+    await liveAt(s120.seq, 40, 5);
+    await expect
+      .poll(async () => isRed(await pixelAfter(s120.seq)), {
+        timeout: 15_000,
+        message: 'frame 120 red',
+      })
+      .toBe(false);
+    // halfway
+    const s60 = await state('timeline.seek', { frame: 60 });
+    await liveAt(s60.seq, 20, 3);
+
+    // Stop (leave Play): live == authored again
+    await client.result('commands.run', { id: 'play.toggle' });
+    await expect
+      .poll(async () => find(await live(), 'tl12-cube').transform.t[0], { timeout: 30_000 })
+      .toBe(0.5);
+    expect(intensityOf(find(await live(), 'tl12-lamp'))).toBe(2);
+
+    // Edit + preview on + seek: the same values
+    const on = await state('timeline.preview', { on: true });
+    expect(on.previewing).toBe(true);
+    const e120 = await state('timeline.seek', { frame: 120 });
+    await liveAt(e120.seq, 40, 5);
+
+    // a held field refuses scene.apply
+    const refused = await client.refused('scene.apply', {
+      ops: [{ op: 'set', id: 'tl12-cube', path: ['transform', 't', 0], value: 3 }],
+    });
+    expect(refused).toMatchObject({ code: 'invalid', refusal: 'timeline-driven' });
+
+    // preview off: authored again
+    await state('timeline.preview', { on: false });
+    await expect
+      .poll(async () => find(await live(), 'tl12-cube').transform.t[0], { timeout: 30_000 })
+      .toBe(0.5);
+  } finally {
+    await app.close();
+  }
+});
+
+// ---- A1-9 ------------------------------------------------------------------------------------
+
+const BENCH_TRACKS = 50;
+const KEYS_PER_CURVE = 100; // 50 tracks x 2 curves x 100 keys = 10 000 keys, 100 fields
+
+/** The A0-6 scale: 50 tracks, 2 curves (t.x, t.y) of 100 linear keys each, 1 s apart. */
+function benchTimeline(): TimelineAsset {
+  const asset = createTimelineAsset(KEYS_PER_CURVE * 24_000);
+  const keys = (phase: number) =>
+    Array.from({ length: KEYS_PER_CURVE }, (_, k) => ({
+      tick: k * 24_000,
+      value: Math.sin((k + phase) * 0.7) * 2,
+      interpolation: 'linear' as const,
+    }));
+  asset.tracks = Array.from({ length: BENCH_TRACKS }, (_, i): TimelineTrack => ({
+    id: `b${i}`,
+    kind: 'property',
+    binding: `B${i}`,
+    clips: [
+      {
+        id: `c${i}`,
+        start: 0,
+        duration: asset.duration,
+        curves: [
+          { property: 'transform.t', channel: 0, keys: keys(i) },
+          { property: 'transform.t', channel: 1, keys: keys(i + 3) },
+        ],
+      },
+    ],
+  }));
+  return asset;
+}
+
+test('timeline: 50 tracks / 10 000 keys / 100 fields stay inside the frame budget; paused frames do not rebuild', async () => {
+  test.setTimeout(300_000);
+  const { app, client } = await launchApiApp();
+  const { editor, page: output, sketchRoot } = app.hook;
+  try {
+    const text = serializeTimelineFile(benchTimeline());
+    const parsed = parseTimelineFile(text, 'bench');
+    expect(parsed.ok ? [] : parsed.errors.slice(0, 3)).toEqual([]);
+    mkdirSync(join(sketchRoot, 'timelines'), { recursive: true });
+    writeFileSync(join(sketchRoot, 'timelines', 'bench.timeline.json'), text);
+    await expect
+      .poll(
+        async () =>
+          (
+            await client.result<{ timelines: Array<{ name: string; status: string }> }>(
+              'timeline.list',
+            )
+          ).timelines.find((t) => t.name === 'bench')?.status,
+        { timeout: 30_000 },
+      )
+      .toBe('ok');
+
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await output.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
+    const cubes = Array.from({ length: BENCH_TRACKS }, (_, i) =>
+      testEntity({
+        id: `bench-${i}`,
+        name: `B${i}`,
+        transform: {
+          t: [(i % 10) * 0.4 - 2, Math.floor(i / 10) * 0.4 - 1, 0],
+          r: rot(),
+          s: [0.2, 0.2, 0.2],
+        },
+        role: 'mesh',
+        sub: 'cube',
+        data: { color: [0.2, 0.6, 1] },
+      }),
+    );
+    const applied = await client.result<SceneApplyResult>('scene.apply', {
+      ops: [{ op: 'add', entities: [...cubes, director('bench')] }],
+    });
+    await client.result('scene.get', { layer: 'live', afterSeq: applied.seq });
+    await client.result('commands.run', { id: 'play.toggle' });
+    await expect
+      .poll(async () => (await client.result<ApiTimelineState>('timeline.state')).director !== null)
+      .toBe(true);
+
+    const meshes = () => output.evaluate(() => window.__renderRiffStage3!.meshes());
+    await client.result('timeline.seek', { seconds: 1 });
+    await output.evaluate(() => window.__renderRiffTest!.timing.ticks(500)); // warm up
+    await client.result('timeline.play');
+
+    // the clock runs: output frame intervals over 8 s
+    const ticks = await output.evaluate(() => window.__renderRiffTest!.timing.ticks(8000));
+    const ivs = intervalsOfTicks(ticks).map((x: { ms: number }) => x.ms);
+    const sorted = [...ivs].sort((a, b) => a - b);
+    const vsync = medianOf(ivs);
+    const p95 = sorted[Math.floor(sorted.length * 0.95)]!;
+    const over = ivs.filter((x) => x > OVER_FACTOR * vsync);
+    const st = await client.result<ApiTimelineState>('timeline.state');
+    console.log(
+      `[tl12] A1-9 frames ${ivs.length}, vsync ${vsync.toFixed(1)} ms, p95 ${p95.toFixed(1)} ms, max ${sorted.at(-1)!.toFixed(1)} ms, over 2.5 vsync ${over.length} ${JSON.stringify(over.map((x) => +x.toFixed(1)))}, playhead ${st.seconds.toFixed(1)} s`,
+    );
+    expect(st.playing).toBe(true);
+    expect(ivs.length).toBeGreaterThan(200);
+    // 0026: the p95 interval is a normal frame (<= 1.5 vsync); 3+ vsync hitches are the machine's
+    // (logged above) unless they are frequent (> 1 % of the frames)
+    expect(p95).toBeLessThanOrEqual(TWO_VSYNC_FACTOR * vsync);
+    expect(over.length).toBeLessThanOrEqual(Math.ceil(ivs.length * 0.01));
+
+    // paused: no rebuild of the mesh view over many frames, then also after a seek to the same spot
+    await client.result('timeline.pause');
+    const paused = await client.result<ApiTimelineState>('timeline.seek', { seconds: 2 });
+    await client.result('scene.get', { layer: 'live', afterSeq: paused.seq });
+    const r0 = (await meshes()).rebuilds;
+    await output.evaluate(() => window.__renderRiffTest!.timing.ticks(700));
+    expect((await meshes()).rebuilds).toBe(r0);
+    await client.result('timeline.seek', { seconds: 2 });
+    await output.evaluate(() => window.__renderRiffTest!.timing.ticks(300));
+    expect((await meshes()).rebuilds).toBe(r0);
+  } finally {
+    await app.close();
+  }
+});
