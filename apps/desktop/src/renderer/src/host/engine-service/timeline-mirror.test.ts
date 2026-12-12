@@ -180,6 +180,56 @@ describe('RB3: an editor reload keeps the files until the new editor knows them'
   });
 });
 
+describe('RB3: a malformed timelineDoc message keeps the previous state', () => {
+  it('a snapshot whose files are not an array (or hold a bad entry) asks for a resync, files kept', () => {
+    const t = setup();
+    snapshotTimelineMirror(t.core, t.m, { seq: 10, files: [ok('intro', asset())] });
+    const before = t.core.files.get('intro');
+    for (const files of [
+      {},
+      'x',
+      [null],
+      [{ name: 3, status: 'ok' }],
+      [{ name: 'a', status: 'ok', timeline: null }],
+    ])
+      expect(() =>
+        expect(snapshotTimelineMirror(t.core, t.m, { seq: 11, files: files as never })).toBe(
+          'resync',
+        ),
+      ).not.toThrow();
+    expect(t.core.files.get('intro')).toBe(before);
+    expect(t.core.filesKnown).toBe(true);
+    expect(t.m.seq).toBe(10);
+  });
+
+  it('a root set to something that is not a valid timeline asks for a resync, the asset kept', () => {
+    const t = setup();
+    snapshotTimelineMirror(t.core, t.m, { seq: 10, files: [ok('intro', asset())] });
+    const before = t.core.files.get('intro');
+    for (const value of [null, 3, { format: 'nope' }])
+      expect(
+        opsTimelineMirror(t.core, t.m, {
+          seq: 11,
+          name: 'intro',
+          ops: [{ op: 'set', path: [], value }],
+        }),
+      ).toBe('resync');
+    expect(t.core.files.get('intro')).toBe(before);
+    expect(t.m.seq).toBe(10);
+  });
+
+  it('a binding that throws warns once instead of throwing in the frame loop', () => {
+    const t = setup();
+    const broken = { ...asset(), tracks: null } as unknown as TimelineAsset;
+    snapshotTimelineMirror(t.core, t.m, { seq: 10, files: [ok('intro', broken)] });
+    t.play(true);
+    expect(() => t.run()).not.toThrow();
+    expect(() => t.run()).not.toThrow();
+    expect(t.warnings.filter((w) => w.includes('intro'))).toHaveLength(1);
+    expect(t.xOf('cube')).toBe(5);
+  });
+});
+
 describe('TB3: timelineDoc.ops', () => {
   it('applies the next batch into the asset copy: the value changes, the Play playhead stays', () => {
     const t = setup();

@@ -393,7 +393,7 @@ export function timelineCoreSettled(core: TimelineCore, mirrorSeq: number | null
 function syncDirectorRun(core: TimelineCore, d: TimelineDirectorRun, scene: Scene): void {
   const name = directorTimeline(d.data);
   const asset = assetOf(core, name);
-  if (!asset) {
+  const unbind = () => {
     // no usable timeline: no layer, no clock
     if (d.bound) {
       clearTimelineLayer(d.layer);
@@ -407,14 +407,25 @@ function syncDirectorRun(core: TimelineCore, d: TimelineDirectorRun, scene: Scen
     d.bindAsset = null;
     d.playSeek = null;
     d.timelineName = name;
-    return;
-  }
+  };
+  if (!asset) return unbind();
   const renamed = name !== d.timelineName;
   d.asset = asset;
   d.timelineName = name;
   // a new scene (it carries the director's `bindings`) or asset rebinds
   if (d.bindScene !== scene || d.bindAsset !== asset) {
-    d.bound = bindTimeline(asset, scene, d.data as { bindings?: unknown });
+    let bound: ReturnType<typeof bindTimeline>;
+    try {
+      bound = bindTimeline(asset, scene, d.data as { bindings?: unknown });
+    } catch (e) {
+      // RB3 (authz L2): an asset the output cannot bind (an editor bug): no binding, one warning
+      warnOnce(
+        core,
+        `[timeline] ${name}: cannot bind (${e instanceof Error ? e.message : String(e)})`,
+      );
+      return unbind();
+    }
+    d.bound = bound;
     d.bindScene = scene;
     d.bindAsset = asset;
     // unresolved bindings and overlaps come as bind warnings (one Console line each)
