@@ -7,10 +7,12 @@
  * - A file with a valid version is the editor's document (`status: 'ok'`, also while the file on
  *   disk became bad: the app keeps the last valid one); `unsaved` says it differs from the file.
  * - A file never valid in this session shows its problems (bad / unreadable).
- * - `snapshot` is the newest main snapshot the editor applied (0: the files are not known yet).
+ * - `snapshot` is the editor's rev (0029 §3, `TimelineDocs.rev`): it grows with every change of
+ *   the documents, the files or their saved state, editor edits included (0: not known yet).
  */
 import {
   TIMELINE_APPLY_MAX_BYTES,
+  TIMELINE_APPLY_MAX_LABEL,
   TIMELINE_APPLY_MAX_OPS,
   type TimelineApplyResult,
   type TimelineCreateResult,
@@ -21,8 +23,12 @@ import {
 import { createApiError } from '../../../../shared/api/protocol';
 import type { TimelineCreateOptions, TimelineWriteResult } from '../../../../shared/timeline-files';
 import {
+  MAX_TIMELINE_FILE_BYTES,
+  applyDocOps,
   estimateDocOpsBytes,
+  estimateJsonBytes,
   isTimelineName,
+  serializeTimelineFile,
   type DocOp,
   type TimelineAsset,
 } from '@render-riff/timeline';
@@ -65,7 +71,7 @@ function entryOf(
 
 export function timelineList(docs: TimelineDocs | null): TimelineListResult {
   return {
-    snapshot: docs?.seq ?? 0,
+    snapshot: docs?.rev ?? 0,
     timelines: byName(docs).map((f): TimelineListEntry => {
       const e = entryOf(docs!, f);
       if (e.status !== 'ok') return e;
@@ -104,6 +110,12 @@ export const DEFAULT_TIMELINE_EDIT_LABEL = 'API timeline edit';
 
 /** What `timeline.apply` / `create` need beyond the documents. */
 export type EditorTimelineEditing = {
+  /**
+   * The edit can be answered with a seq (the scene and its timeline sync are loaded). Checked
+   * before anything applies: an edit answered `noEditor` after it applied would be doubled by a
+   * client's retry. Absent: always ready.
+   */
+  ready?(): boolean;
   /** The seq of the newest batch sent to the output (scene or timeline: one series). */
   seq(): number;
   /** Create the file through main (editor role). Rejects with main's reason. */
@@ -112,6 +124,7 @@ export type EditorTimelineEditing = {
 
 /** The editor window's: the scene sync's seq (flushed first) and the preload's create. */
 export const editorTimelineEditing: EditorTimelineEditing = {
+  ready: () => !!getEditorScene()?.timelineSync,
   seq: () => {
     const t = getEditorScene()?.timelineSync;
     if (!t) throw createApiError('noEditor', 'the scene is not loaded yet');
@@ -126,10 +139,40 @@ export const editorTimelineEditing: EditorTimelineEditing = {
 };
 
 const NOT_READY = 'the timeline files are not loaded yet';
+const SCENE_NOT_READY = 'the scene is not loaded yet; nothing was applied';
+
+/** Refuse before anything applies when the result's seq can't be given (see `ready`). */
+function assertReady(ed: EditorTimelineEditing): void {
+  if (ed.ready && !ed.ready()) throw createApiError('noEditor', SCENE_NOT_READY);
+}
 
 /** `data.path` of every refusal is relative to the call's params. */
 const bad = (message: string, path: (string | number)[], data: Record<string, unknown> = {}) =>
   createApiError('invalid', message, { path, ...data });
+
+function utf8Bytes(s: string): number {
+  let n = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+      n += 4; // a surrogate pair
+      i++;
+    } else n += 3;
+  }
+  return n;
+}
+
+/**
+ * The bytes of `doc` as a timeline file, or null when it is surely below the 16 MB file limit
+ * (the cheap estimate, cached per subtree, is far under it: a file is at most a few times the
+ * estimate's size, so only a large document is serialized).
+ */
+export function timelineFileBytesNearLimit(doc: unknown): number | null {
+  if (estimateJsonBytes(doc) < MAX_TIMELINE_FILE_BYTES / 8) return null;
+  return utf8Bytes(serializeTimelineFile(doc as TimelineAsset));
+}
 
 /** The ops of a `timeline.apply` call; throws `invalid` + `data.path`. */
 export function parseTimelineApplyOps(raw: unknown): DocOp[] {
@@ -204,7 +247,33 @@ function timelineFileOf(docs: TimelineDocs | null, name: unknown): TimelineDocFi
  * editor's document, validated in full. Refusals (also written to the Console) are `invalid` +
  * `data.path` or `busy`; nothing applies. Returns the seq of the batch sent to the output.
  */
+/** Refusals `applyChecked` already wrote to the Console (with their apply-time wording). */
+const loggedRefusals = new WeakSet<object>();
+
 export function timelineApply(
+  docs: TimelineDocs | null,
+  ed: EditorTimelineEditing,
+  params: unknown,
+): TimelineApplyResult {
+  try {
+    return applyChecked(docs, ed, params);
+  } catch (e) {
+    // every refusal goes to the Console once (0029 §4), the shape / name ones too
+    if (docs && !(typeof e === 'object' && e !== null && loggedRefusals.has(e))) {
+      const p = isRecord(params) ? params : {};
+      const label = typeof p['label'] === 'string' && p['label'] !== '' ? p['label'] : null;
+      const name = typeof p['name'] === 'string' && p['name'] !== '' ? p['name'] : '?';
+      const msg = e instanceof Error ? e.message : String(e);
+      docs.deps.log(
+        'warn',
+        `${label ?? DEFAULT_TIMELINE_EDIT_LABEL} was not applied to timeline ${name}: ${msg}`,
+      );
+    }
+    throw e;
+  }
+}
+
+function applyChecked(
   docs: TimelineDocs | null,
   ed: EditorTimelineEditing,
   params: unknown,
@@ -214,11 +283,25 @@ export function timelineApply(
   const label = p['label'];
   if (label !== undefined && (typeof label !== 'string' || label.trim() === ''))
     throw bad('label must be a non-empty string', ['label']);
+  if (typeof label === 'string' && label.length > TIMELINE_APPLY_MAX_LABEL)
+    throw bad(`label is at most ${TIMELINE_APPLY_MAX_LABEL} characters (got ${label.length})`, [
+      'label',
+    ]);
+  // the label is kept in the undo step: it counts toward the call's bytes (values are cached)
+  if (
+    typeof label === 'string' &&
+    estimateDocOpsBytes(ops) + 16 + 2 * label.length > TIMELINE_APPLY_MAX_BYTES
+  )
+    throw bad(`the ops and label hold more than ${TIMELINE_APPLY_MAX_BYTES / (1024 * 1024)} MB`, [
+      'ops',
+    ]);
   const f = timelineFileOf(docs, p['name']);
+  assertReady(ed);
   const name = f.name;
   const what = typeof label === 'string' ? label : DEFAULT_TIMELINE_EDIT_LABEL;
   const refuse = (e: ReturnType<typeof createApiError>) => {
     docs!.deps.log('warn', `${what} was not applied to timeline ${name}: ${e.message}`);
+    loggedRefusals.add(e);
     return e;
   };
   if (f.history!.tx !== null)
@@ -227,6 +310,22 @@ export function timelineApply(
         reason: 'a drag is open on this timeline',
       }),
     );
+  // the result must still fit a timeline file (main refuses to write more than 16 MB): refused
+  // here, before it applies, not by every autosave after it
+  const pre = applyDocOps(f.history!.doc, ops);
+  if (pre.ok) {
+    const bytes = timelineFileBytesNearLimit(pre.doc);
+    if (bytes !== null && bytes > MAX_TIMELINE_FILE_BYTES) {
+      const mb = (n: number) => String(Math.round((n / (1024 * 1024)) * 10) / 10);
+      throw refuse(
+        bad(
+          `the timeline file would be ${mb(bytes)} MB, larger than the ${mb(MAX_TIMELINE_FILE_BYTES)} MB limit`,
+          ['ops'],
+          { problems: [{ path: '$', message: `larger than ${mb(MAX_TIMELINE_FILE_BYTES)} MB` }] },
+        ),
+      );
+    }
+  }
   const r = editTimelineDoc(docs!, name, ops, what);
   if (!r.ok) {
     const e = r.error;
@@ -285,6 +384,7 @@ export async function timelineCreate(
   if (!docs) throw createApiError('noEditor', NOT_READY);
   if (docs.files.has(name))
     throw bad(`timeline "${name}" already exists (timeline.apply edits it)`, ['name']);
+  assertReady(ed);
   try {
     await ed.create(name, opts);
   } catch (e) {

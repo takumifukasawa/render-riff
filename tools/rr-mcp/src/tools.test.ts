@@ -25,6 +25,7 @@ describe('buildTools', () => {
     expect(apply.inputSchema['required']).toEqual(['name', 'ops']);
     expect(apply.description).toContain('not direct file writes');
     expect(tools[1]!.inputSchema['required']).toEqual(['name']);
+    expect(tools[1]!.description).toContain('not direct file writes');
   });
 
   it('a method the repo does not know yet still becomes a pass-through tool', () => {
