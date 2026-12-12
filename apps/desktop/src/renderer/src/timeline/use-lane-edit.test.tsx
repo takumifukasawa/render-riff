@@ -127,6 +127,20 @@ describe('useLaneEdit: the drag transaction follows its own file (RB1)', () => {
     act(() => current.lane!.ruler.onPointerUp(ev(0)));
     expect(txOf(docs, 'a')).toBeNull();
   });
+
+  it('Escape cancels a marquee: it is an active press and cancel() puts the selection back', () => {
+    const docs = twoFiles();
+    act(() => root.render(<Probe target={docsEditTarget(docs, 'a')} />));
+    // rows: [] -> an empty lane press starts a marquee
+    act(() => current.lane!.lanes.onPointerDown(ev(10)));
+    expect(current.lane!.marquee).not.toBeNull();
+    expect(current.lane!.dragging).toBe(true); // the panel's Escape listener is armed
+    let did = false;
+    act(() => void (did = current.lane!.cancel()));
+    expect(did).toBe(true);
+    expect(current.lane!.marquee).toBeNull();
+    expect(current.lane!.dragging).toBe(false);
+  });
 });
 
 describe('useNumberEdit: the drag transaction follows its own file (RB1)', () => {

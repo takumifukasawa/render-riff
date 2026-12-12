@@ -61,6 +61,7 @@ export type LaneEdit = {
   marquee: LaneRect | null;
   /** A drag is at a position it cannot apply. */
   invalid: boolean;
+  /** A press is active (a drag or a marquee): the panel arms its Escape listener on this. */
   dragging: boolean;
   lanes: {
     onPointerDown: (e: PointerEvent<HTMLElement>) => void;
@@ -71,7 +72,7 @@ export type LaneEdit = {
   };
   /** The ruler: a press at the end line drags the duration (the rest as the lanes). */
   ruler: LaneEdit['lanes'];
-  /** Escape while dragging: cancel. True when it did. */
+  /** Escape during a drag or a marquee: cancel. True when it did. */
   cancel: () => boolean;
 };
 
@@ -153,8 +154,8 @@ export function useLaneEdit(
         report(null);
       }
       setInvalid(false);
-      setDragging(false);
     } else setMarquee(null);
+    setDragging(false);
   };
 
   const begin = (
@@ -177,6 +178,7 @@ export function useLaneEdit(
       };
       setSelection(plan.base);
       setMarquee(press.current.rect);
+      setDragging(true);
       return;
     }
     setSelection(plan.selection);
@@ -247,7 +249,10 @@ export function useLaneEdit(
       if (!press.current) return false;
       const p = press.current;
       press.current = null;
+      cancelAnimationFrame(raf.current);
+      raf.current = 0;
       setMarquee(null);
+      setDragging(false);
       setSelection(p.base);
       return true;
     }
