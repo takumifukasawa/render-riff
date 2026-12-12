@@ -23,6 +23,7 @@ import {
   execScriptRunner,
   registerModule,
   resetScriptWarn,
+  restartScriptRunner,
   setPlayingScriptRunner,
   setScriptWarnSink,
   setTimelineEvaluatorScriptRunner,
@@ -555,6 +556,76 @@ describe('timeline layer in the script runner (A1-2)', () => {
     next = true; // enabled again: onEnable, no second start
     execScriptRunner(runner, s, frame());
     expect(log).toEqual(['onEnable', 'onTimeline', 'update']);
+  });
+
+  it('TL20b: an entity the timeline starts disabled gets no lifecycle burst on the first Play frame (also after Restart); others keep the order', () => {
+    const log: string[] = [];
+    const mk = (id: string) =>
+      defineComponent({
+        id,
+        onEnable: () => void log.push(`onEnable:${id}`),
+        onDisable: () => void log.push(`onDisable:${id}`),
+        start: () => void log.push(`start:${id}`),
+        update: () => void log.push(`update:${id}`),
+      });
+    const reg = createModuleRegistry();
+    registerModule(
+      reg,
+      defineModule({
+        name: 'project',
+        components: [mk('gated'), mk('plain')],
+      }),
+    );
+    const runner = createScriptRunner({ registry: reg });
+    const s = scene(
+      ent('a', [{ id: 'g1', type: 'gated', data: {} }]),
+      ent('b', [{ id: 'p1', type: 'plain', data: {} }]),
+    );
+    const tl = fakeTimeline([], ['a']);
+    bindTimelineLayer(runner.timelineLayer, tl.source);
+    let next = false;
+    setTimelineEvaluatorScriptRunner(runner, () => {
+      tl.activate(0, next);
+      tl.apply(runner.timelineLayer);
+      return {
+        clock: { time: 0, dt: 0, duration: 0, playing: true, speed: 1, loop: false },
+      } as never;
+    });
+    for (const round of ['play', 'restart']) {
+      log.length = 0;
+      next = false;
+      if (round === 'play') setPlayingScriptRunner(runner, true);
+      else restartScriptRunner(runner);
+      log.length = 0; // (the teardown's own onDisable of the previous round)
+      execScriptRunner(runner, s, frame());
+      expect(log.filter((l) => l.endsWith(':a') || l.includes('gated'))).toEqual([]);
+      expect(log.slice(0, 2)).toEqual(['onEnable:plain', 'start:plain']);
+      log.length = 0;
+      next = true;
+      execScriptRunner(runner, s, frame());
+      expect(log.indexOf('onEnable:gated')).toBeGreaterThanOrEqual(0);
+      expect(log.indexOf('start:gated')).toBe(log.indexOf('onEnable:gated') + 1);
+      expect(log).not.toContain('onDisable:gated');
+    }
+  });
+
+  it('TL20b: an activation entity with no activation value (director idle) is enabled after the first evaluation', () => {
+    const log: string[] = [];
+    const Probe = defineComponent({
+      id: 'probe',
+      onEnable: () => void log.push('onEnable'),
+      start: () => void log.push('start'),
+    });
+    const reg = createModuleRegistry();
+    registerModule(reg, defineModule({ name: 'project', components: [Probe] }));
+    const runner = createScriptRunner({ registry: reg });
+    const s = scene(ent('a', [{ id: 'p1', type: 'probe', data: {} }]));
+    const tl = fakeTimeline([], ['a']);
+    bindTimelineLayer(runner.timelineLayer, tl.source);
+    setTimelineEvaluatorScriptRunner(runner, () => null);
+    setPlayingScriptRunner(runner, true);
+    execScriptRunner(runner, s, frame());
+    expect(log).toEqual(['onEnable', 'start']);
   });
 
   it('TL20: activation toggles every component of the entity, works on an Empty, leaves the children alone', () => {

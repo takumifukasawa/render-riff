@@ -509,6 +509,12 @@ export function timelineStackDrives(stack: TimelineStack, id: string): boolean {
   return false;
 }
 
+/** TL20b: some layer is bound to an activation track of entity `id` (whether or not it shows a value now). */
+export function timelineStackHasActivationTrack(stack: TimelineStack, id: string): boolean {
+  for (const l of stack.layers) if (l.activationEntities.includes(id)) return true;
+  return false;
+}
+
 /** The `enabled` the stack gives every component of entity `id` (the topmost activation), or undefined. */
 export function timelineStackActivation(stack: TimelineStack, id: string): boolean | undefined {
   for (let i = stack.layers.length - 1; i >= 0; i--) {

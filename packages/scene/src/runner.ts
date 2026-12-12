@@ -83,6 +83,7 @@ import {
   timelineHeldWarning,
   timelineStackActivation,
   timelineStackActivationRevision,
+  timelineStackHasActivationTrack,
   timelineStackActive,
   timelineStackDrives,
   timelineStackEntity,
@@ -233,6 +234,12 @@ export type ScriptRunner = {
   frameLayerRevision: number;
   /** TL20: the stack's activation revision the lifecycle was last synced against. */
   syncedActivationRevision: number;
+  /**
+   * TL20b: the timeline has been evaluated since Play / Restart. Until then the layer shows no
+   * activation yet, so the first lifecycle sync defers the first enable of instances on entities
+   * a bound timeline has an activation track for (the sync after the evaluation decides).
+   */
+  activationSettled: boolean;
   /** SA04: the override patch the scripts write (cleared by Stop / Restart). */
   readonly overrides: Overrides;
   /**
@@ -291,6 +298,7 @@ export function createScriptRunner(o: ScriptRunnerOptions = {}): ScriptRunner {
     frameBase: EMPTY_SCENE,
     frameLayerRevision: 0,
     syncedActivationRevision: 0,
+    activationSettled: false,
     overrides: createOverrides(),
     timelineLayer: stack.layers[0]!,
     timelineStack: stack,
@@ -385,6 +393,7 @@ function resetScriptRunner(r: ScriptRunner): void {
   r.timeline = hostTimeline(0, 0);
   r.rng = r.seed;
   r.failedSystems.clear();
+  r.activationSettled = false;
 }
 
 function teardownScriptRunner(r: ScriptRunner): void {
@@ -395,6 +404,7 @@ function teardownScriptRunner(r: ScriptRunner): void {
   r.shapes.clear();
   clearOverrides(r.overrides);
   clearTimelineStack(r.timelineStack);
+  r.activationSettled = false;
 }
 
 /** SA04: the scene as it renders (the override patch over `authored`, TL06 the timeline layer on top). */
@@ -727,7 +737,7 @@ export function execScriptRunner(r: ScriptRunner, scene: Scene, f: RunnerFrame):
   const defs = new Map<string, AnyComponentDefinition>();
   for (const m of modules) for (const c of m.components) defs.set(c.id, c);
   r.defs = defs;
-  const order = syncInstances(r, ctx.scene, defs, ctx, true);
+  const order = syncInstances(r, ctx.scene, defs, ctx, true, !r.activationSettled);
   const runSystems = (stage: SystemDef['stage'], o: SystemDef['order']): void => {
     for (const m of modules) {
       for (const [k, s] of m.systems.entries()) {
@@ -814,8 +824,13 @@ function evaluateTimelineStage(r: ScriptRunner, ctx: ScriptContext, f: RunnerFra
   refreshTimelineScene(r, ctx);
   // TL20 (0028 §7): the evaluation changed an activation: onEnable / onDisable (and `start`) run
   // now, before onTimeline / fixedUpdate / update of this frame
-  if (timelineStackActivationRevision(r.timelineStack) !== r.syncedActivationRevision) {
-    syncInstances(r, ctx.scene, r.defs, ctx, r.playing);
+  // (TL20b: also the first frame after Play / Restart, whose first enables were deferred)
+  if (
+    !r.activationSettled ||
+    timelineStackActivationRevision(r.timelineStack) !== r.syncedActivationRevision
+  ) {
+    r.activationSettled = true;
+    syncInstances(r, ctx.scene, r.defs, ctx, r.playing, false);
   }
   if (evaluated) {
     r.timeline = evaluated.clock;
@@ -839,7 +854,7 @@ function previewFrame(r: ScriptRunner, scene: Scene, f: RunnerFrame): void {
     for (const c of m.components) if (c.previewInEdit === true) defs.set(c.id, c);
   }
   r.defs = defs;
-  syncInstances(r, ctx.scene, defs, ctx, false);
+  syncInstances(r, ctx.scene, defs, ctx, false, !r.activationSettled);
   evaluateTimelineStage(r, ctx, f);
   recordShapes(r);
 }
@@ -871,6 +886,8 @@ function syncInstances(
   ctx: ScriptContext,
   /** False in Edit Preview: instances get no `start` (TL08). */
   start: boolean,
+  /** TL20b: the timeline has not been evaluated yet; see `ScriptRunner.activationSettled`. */
+  deferActivated = false,
 ): Instance[] {
   const wanted: {
     key: string;
@@ -924,8 +941,13 @@ function syncInstances(
   r.instances = next;
   // TL06 (0028 §7): an activation of the timeline layer gives every component its `enabled`
   const enabledNow = (inst: Instance): boolean =>
-    timelineStackActivation(r.timelineStack, inst.self.entity.id) ??
-    componentEnabled(inst.item.data);
+    (timelineStackActivation(r.timelineStack, inst.self.entity.id) ??
+      componentEnabled(inst.item.data)) &&
+    !(
+      deferActivated &&
+      !inst.awake &&
+      timelineStackHasActivationTrack(r.timelineStack, inst.self.entity.id)
+    );
   for (const inst of order) {
     if (inst.state === 'enabled' && !enabledNow(inst)) {
       inst.state = 'disabled';
