@@ -135,6 +135,8 @@ export type ScriptOutput = {
   fields(): ScriptOverridesEvent['entities'];
   /** SA04b: the overridden fields as last sent (the same array while the set is unchanged). */
   drivenFields(): ScriptOverridesEvent['entities'];
+  /** TL11: the timeline's held fields as last sent (a stable reference while unchanged). */
+  timelineDrivenFields(): ScriptOverridesEvent['entities'];
   /** SA04b: the override patch now (the runner's own object: copy it before keeping it). */
   patch(): OverridePatch;
   /**
@@ -300,15 +302,19 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
     });
   };
   // the fields last sent (a key of ids + fields: the set, not the values)
-  let sentKey = '[]';
+  let sentKey = '[[],[]]';
   let sent: ScriptOverridesEvent['entities'] = [];
+  // TL11: the timeline layer's held fields (same change-only rule; the reference stays while unchanged)
+  let sentTimeline: ScriptOverridesEvent['entities'] = [];
   const sendOverrides = (force: boolean) => {
     const entities = overrideFields(runner.overrides);
-    const key = JSON.stringify(entities);
+    const timeline = timelineDrivenFields(runner.timelineLayer, d.scene());
+    const key = JSON.stringify([entities, timeline]);
     if (!force && key === sentKey) return;
     sentKey = key;
     sent = entities;
-    d.emitOverrides?.({ entities: sent });
+    sentTimeline = timeline;
+    d.emitOverrides?.({ entities: sent, ...(timeline.length > 0 ? { timeline } : {}) });
   };
   // SA04b: the values last sent (by patch revision; an empty patch goes out at once)
   const now = d.now ?? (() => performance.now());
@@ -437,6 +443,7 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
     view,
     fields: () => overrideFields(runner.overrides),
     drivenFields: () => sent,
+    timelineDrivenFields: () => sentTimeline,
     patch: () => runner.overrides.patch,
     timelineLayer: () => runner.timelineLayer,
     timelineFields: () => timelineDrivenFields(runner.timelineLayer, d.scene()),

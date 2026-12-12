@@ -43,6 +43,7 @@ type PartsKey = {
   registry: SceneRegistry;
   playing: boolean;
   scriptDriven: ScriptDrivenFields | undefined;
+  timelineDriven: ScriptDrivenFields | undefined;
   camera: SceneFrameCamera | null;
 };
 
@@ -90,6 +91,7 @@ export type SceneViewPartsFrame = {
    * `doc` is then the effective scene (the script output's view of the mirror).
    */
   scriptDriven?: ScriptDrivenFields;
+  timelineDriven?: ScriptDrivenFields;
   camera: SceneFrameCamera | null;
 };
 
@@ -111,6 +113,7 @@ export function frameSceneViewPartsOutput(
     k.registry === f.registry &&
     k.playing === f.playing &&
     k.scriptDriven === f.scriptDriven &&
+    k.timelineDriven === f.timelineDriven &&
     sameFrameCamera(k.camera, f.camera)
   ) {
     o.reused++;
@@ -124,6 +127,7 @@ export function frameSceneViewPartsOutput(
     registry: f.registry,
     playing: f.playing,
     scriptDriven: f.scriptDriven,
+    timelineDriven: f.timelineDriven,
     camera: f.camera,
   };
   o.parts = sceneViewPartsOf({
@@ -133,6 +137,7 @@ export function frameSceneViewPartsOutput(
     state: o.state,
     playing: f.playing,
     ...(f.scriptDriven ? { scriptDriven: f.scriptDriven } : {}),
+    ...(f.timelineDriven ? { timelineDriven: f.timelineDriven } : {}),
     camera: f.camera,
   });
   o.frames++;

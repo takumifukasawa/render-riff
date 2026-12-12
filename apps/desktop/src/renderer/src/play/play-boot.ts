@@ -15,7 +15,12 @@ import type { PlaySettings } from '../../../shared/play-settings';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
 import { onEngineLink } from '../host/editor-boot';
-import { clearLatestEvents, getEngineClient, latestEvent } from '../host/engine-client';
+import {
+  clearLatestEvents,
+  clearScriptCachesKeepTimeline,
+  getEngineClient,
+  latestEvent,
+} from '../host/engine-client';
 import type { PlayLinkState } from '../host/protocol';
 import { getEditorScene, onEditorSceneReady } from '../scene/scene-boot';
 import type { EditorScene } from '../scene/scene-store';
@@ -145,8 +150,11 @@ export function bootPlay(): void {
     if (s) watchStorePlayController(c, s.store);
   });
   // RV02: the script caches belong to one Play (and one output)
-  clearScriptCachesOnPlayEnd(c, onEngineLink, () =>
-    clearLatestEvents(['script.overrides', 'script.values']),
+  // TL11: the timeline layer's held fields outlive Play (Edit Preview) while the output is there
+  clearScriptCachesOnPlayEnd(c, onEngineLink, (linkDown) =>
+    linkDown
+      ? clearLatestEvents(['script.overrides', 'script.values'])
+      : clearScriptCachesKeepTimeline(),
   );
   // a show machine: start in Play Standalone (the app's first editor link only)
   void window.api?.playSettings

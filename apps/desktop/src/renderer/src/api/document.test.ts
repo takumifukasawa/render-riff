@@ -229,6 +229,42 @@ describe('scene.apply (AI03)', () => {
     expect(store.doc.scene.entities[0]!.name).toBe('a');
   });
 
+  it('TL11: a set of a timeline-held field is refused with invalid, in Play and in Edit', () => {
+    const { rt, store, log } = make();
+    const held = () => [{ id: 'a', fields: ['transform.t'] }];
+    const call = () =>
+      sceneApply(
+        rt,
+        {
+          ops: [
+            { op: 'set', id: 'a', path: ['transform', 's'], value: [2, 2, 2] },
+            { op: 'set', id: 'a', path: ['transform', 't'], value: [1, 2, 3] },
+          ],
+        },
+        () => [],
+        held,
+      );
+    const e = refusal(call);
+    expect(e).toMatchObject({
+      code: 'invalid',
+      data: { path: ['ops', 1], refusal: 'timeline-driven' },
+    });
+    expect(e.message).toContain('timeline');
+    // all or nothing
+    expect(store.doc.scene.entities[0]!.transform.s).toEqual([1, 1, 1]);
+    expect(log.lines.filter((l) => l.source === 'scene')).toHaveLength(1);
+    beginPlayEditorScene(store);
+    expect(refusal(call).data).toMatchObject({ refusal: 'timeline-driven' });
+    // a field the timeline does not hold still applies
+    sceneApply(
+      rt,
+      { ops: [{ op: 'set', id: 'a', path: ['transform', 's'], value: [2, 2, 2] }] },
+      () => [],
+      held,
+    );
+    expect(store.doc.scene.entities[0]!.transform.s).toEqual([2, 2, 2]);
+  });
+
   it('in Play a set of a script-driven field is refused with invalid + the op (decision 0023)', () => {
     const { rt, store, log } = make();
     const driven = () => [{ id: 'a', fields: ['transform.t'] }];

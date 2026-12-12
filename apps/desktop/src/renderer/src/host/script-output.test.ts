@@ -225,6 +225,50 @@ describe('script output: the timeline layer (TL06)', () => {
     expect(t.out.timelineFields()).toEqual([]);
     expect(t.out.view(m).scene).toBe(authored);
   });
+
+  it('TL11: the held set goes out with script.overrides on change only; Stop sends it empty', () => {
+    const t = setup();
+    const authored = scene([{ id: 'c', type: 'spin', data: { speed: 3 } }]);
+    t.setScene(authored);
+    t.out.setPlaying(true);
+    t.frame({ time: 0.25 });
+    expect(t.overrides.every((o) => o.timeline === undefined)).toBe(true);
+    bindTimelineLayer(t.out.timelineLayer(), {
+      fields: [
+        {
+          target: 'entity',
+          entity: 'e',
+          field: 'transform.t',
+          path: ['transform', 't'],
+          tuple: true,
+          size: 3,
+        },
+      ],
+      activations: [],
+    });
+    applyTimelineOutput(t.out.timelineLayer(), {
+      fields: [
+        { numbers: [0, 5, 0], weights: [1, 1, 1], written: [0, 1, 0], values: [null, null, null] },
+      ],
+      activations: [],
+      changedFields: [0],
+      changedFieldCount: 1,
+      changedActivations: [],
+      changedActivationCount: 0,
+    });
+    t.frame({ time: 0.3 });
+    expect(t.overrides.at(-1)!.timeline).toEqual([{ id: 'e', fields: ['transform.t'] }]);
+    expect(t.out.timelineDrivenFields()).toEqual([{ id: 'e', fields: ['transform.t'] }]);
+    const n = t.overrides.length;
+    t.frame({ time: 0.35 });
+    expect(t.overrides).toHaveLength(n); // unchanged: nothing sent
+    const held = t.out.timelineDrivenFields();
+    t.frame({ time: 0.4 });
+    expect(t.out.timelineDrivenFields()).toBe(held);
+    t.out.setPlaying(false);
+    expect(t.overrides.at(-1)!.timeline).toBeUndefined();
+    expect(t.out.timelineDrivenFields()).toEqual([]);
+  });
 });
 
 describe('script output: the override patch (SA04)', () => {

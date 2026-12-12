@@ -96,11 +96,14 @@ export type ScriptDrivenFields = () => readonly { id: string; fields: readonly s
  * `scene.apply`: all ops as ONE undo step; refusals come back as ApiErrors. SA05 (decision 0023):
  * during Play a `set` of a field a script writes (`driven`) is refused with `invalid`
  * (`data.path` = the op, `data.refusal: 'script-driven'`); nothing of the list applies.
+ * TL11 (0028 §5): the same for a field the timeline layer holds (`timelineDriven`; Play and Edit
+ * Preview), `data.refusal: 'timeline-driven'`.
  */
 export function sceneApply(
   rt: EditorSceneRuntime | null,
   params: unknown,
   driven: ScriptDrivenFields = () => [],
+  timelineDriven: ScriptDrivenFields = () => [],
 ): SceneApplyResult {
   const { store, sync } = loaded(rt);
   const { ops, label } = parseSceneApplyParams(params);
@@ -108,6 +111,17 @@ export function sceneApply(
     reportBusyRefusal(store, label, store.doc.open!.tx);
     throw createApiError('busy', `${label} was not applied: ${BUSY_REASON}`, {
       reason: BUSY_REASON,
+    });
+  }
+  const held = scriptDrivenOpIndex(ops, timelineDriven(), store.doc.scene);
+  if (held >= 0) {
+    const op = ops[held] as Extract<SceneOp, { op: 'set' }>;
+    const detail = `${op.id} ${op.path.join('.')} is driven by the timeline (read-only while it holds the field)`;
+    reportOpRefusal(store, label, detail, op.id);
+    throw createApiError('invalid', `${label} was not applied: ${detail}`, {
+      path: ['ops', held],
+      refusal: 'timeline-driven',
+      detail,
     });
   }
   if (playingEditorScene(store)) {

@@ -14,16 +14,17 @@ import { subscribePlayController, type PlayController } from './play-controller'
 export function clearScriptCachesOnPlayEnd(
   c: PlayController,
   onLink: (cb: (up: boolean) => void) => () => void,
-  clear: () => void,
+  /** `linkDown`: the output is gone (nothing of it is kept); else Play ended. */
+  clear: (linkDown: boolean) => void,
 ): () => void {
   let playing = isPlaying(c.state);
   const offPlay = subscribePlayController(c, () => {
     const now = isPlaying(c.state);
-    if (playing && !now) clear();
+    if (playing && !now) clear(false);
     playing = now;
   });
   const offLink = onLink((up) => {
-    if (!up) clear();
+    if (!up) clear(true);
   });
   return () => {
     offPlay();

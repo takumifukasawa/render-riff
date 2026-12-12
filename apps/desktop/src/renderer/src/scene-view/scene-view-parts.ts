@@ -86,6 +86,21 @@ export function scriptLockNote(
 }
 
 /**
+ * TL11 (decision 0028 §5): the lock note of `tool` on `id` while the timeline layer holds the
+ * field it changes ("Driven by timeline: position"; Play and Edit Preview), else null.
+ */
+export function timelineLockNote(
+  held: ScriptDrivenFields | undefined,
+  id: string,
+  tool: GizmoTool,
+): string | null {
+  const field = TOOL_FIELD[tool];
+  return held?.find((x) => x.id === id)?.fields.includes(field)
+    ? `Driven by timeline: ${FIELD_NAMES[field]}`
+    : null;
+}
+
+/**
  * What only the editor knows of its Scene view (sent to the output as `sceneView.state`, on change
  * only). Plain, structured-clone-able data.
  */
@@ -179,6 +194,8 @@ export type SceneViewPartsInput = {
   playing: boolean;
   /** SA04b: the fields the scripts' override patch holds (Play only: locks the tool's handles). */
   scriptDriven?: ScriptDrivenFields;
+  /** TL11: the fields the timeline layer holds (the tool that changes one is locked). */
+  timelineDriven?: ScriptDrivenFields;
   /** The frame's camera (null: no frame yet). */
   camera: SceneFrameCamera | null;
   /**
@@ -244,7 +261,8 @@ export function sceneViewPartsOf(i: SceneViewPartsInput): SceneViewParts {
   // SA04b: so is a tool whose field a script writes (Play only)
   const locked = t
     ? (liveLockNote(scene, registry, t.id) ??
-      (i.playing ? scriptLockNote(i.scriptDriven, t.id, state.tool) : null))
+      (i.playing ? scriptLockNote(i.scriptDriven, t.id, state.tool) : null) ??
+      timelineLockNote(i.timelineDriven, t.id, state.tool))
     : null;
   const frameCameras: readonly SceneFrameCameraView[] = i.camera?.cameras ?? [];
   const helpers: HelperLine[] = [];

@@ -10,7 +10,12 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useEngineEvent } from '../host/engine-client';
 import type { ScriptOverridesEvent, ScriptsStateEvent, ScriptValuesEvent } from '../host/protocol';
-import { effectiveEntityOf, scriptFieldsOf } from '../scripts/script-overrides';
+import {
+  effectiveEntityOf,
+  mergeDrivenFields,
+  scriptFieldsOf,
+  timelineFieldsOf,
+} from '../scripts/script-overrides';
 import { useSelection, type Selection, type SelectionItem } from '../selection/selection';
 import { useEditorScene, type EditorSceneView } from '../scene/use-editor-scene';
 import { entitySectionSpecs } from './entity-sections';
@@ -102,6 +107,8 @@ function entitySectionsOf(
     return found && view
       ? entitySectionSpecs(found.entity, getComponentSections(), appSceneRegistry, view.scene, {
           scriptFields: scriptFieldsOf(overrides, found.entity.id),
+          // TL11: "Driven by timeline" (Play and Edit Preview)
+          timelineFields: found.readOnly ? [] : timelineFieldsOf(overrides, found.entity.id),
           // SB03: a script saved during Play ("changed: Restart to apply" on project components)
           scriptsChanged: view.store.play !== null && scripts?.changed === true,
           // SC04: components of a disabled plugin module show as inactive
@@ -124,8 +131,12 @@ function entityCtx(
   const found = view ? entityOf(view, { kind: 'entity', id }) : null;
   if (!found || !view) return null;
   // RV02: only during Play (a late script.overrides never marks an Edit row)
-  const scriptFields =
-    found.readOnly || view.store.play === null ? [] : scriptFieldsOf(overrides, id);
+  const own = found.readOnly || view.store.play === null ? [] : scriptFieldsOf(overrides, id);
+  // TL11: the timeline layer's held fields are read-only too (Play and Edit Preview)
+  const scriptFields = mergeDrivenFields(
+    own,
+    found.readOnly ? [] : timelineFieldsOf(overrides, id),
+  );
   // SA07: in Play an authored entity's rows can be marked Keep after Stop
   const keep = !found.readOnly && view.store.play !== null ? { keep: view.keeps } : {};
   if (scriptFields.length === 0) return { ...found, store: view.store, ...keep };

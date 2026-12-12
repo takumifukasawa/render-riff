@@ -39,7 +39,12 @@ export function registerEditorDocumentHandlers(reg: ApiHandlerRegistry): void {
     sceneGetAuthored(getEditorScene()),
   );
   registerApiHandler(reg, 'scene.apply', (p) =>
-    sceneApply(getEditorScene(), p, () => latestEvent('script.overrides')?.entities ?? []),
+    sceneApply(
+      getEditorScene(),
+      p,
+      () => latestEvent('script.overrides')?.entities ?? [],
+      () => latestEvent('script.overrides')?.timeline ?? [],
+    ),
   );
   registerApiHandler(reg, 'scene.keep', (p) =>
     sceneKeep(getEditorScene(), p, (c) => void getEngineClient().send(c)),
