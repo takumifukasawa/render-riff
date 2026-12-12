@@ -10,3 +10,6 @@ export * from './curve';
 export * from './clip';
 export * from './bind';
 export * from './eval';
+export * from './doc-ops';
+export * from './doc-history';
+export * from './timeline-doc';
