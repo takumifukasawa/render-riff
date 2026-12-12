@@ -4,7 +4,7 @@
  * `timeline.list`); `previewing` comes from `timeline.state` of THIS director, asked on mount, on
  * every `script.overrides` (the timeline layer changed) and after a toggle.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ScenePath } from '@render-riff/scene';
 import type { ApiTimelineState } from '../../../shared/api/methods-timeline';
 import type { TimelineSnapshot } from '../../../shared/timeline-files';
@@ -36,29 +36,31 @@ function useTimelineFiles(): TimelineSnapshot | null {
   return files;
 }
 
-/** `timeline.state` of one director (null: not asked yet / the output is not answering). */
+/**
+ * `timeline.state` of one director (null: not asked yet / the output is not answering). RA1: only
+ * the answer to the latest request is taken (the mount / `script.overrides` effect and a toggle's
+ * refresh ask independently; an older answer arriving late is dropped).
+ */
 function useDirectorState(
   entity: string,
   component: string,
 ): [ApiTimelineState | null, () => Promise<void>] {
   const [state, setState] = useState<ApiTimelineState | null>(null);
   const overrides = useEngineEvent('script.overrides');
-  const fetchState = useCallback(
-    (): Promise<ApiTimelineState | null> =>
-      getEngineClient()
-        .request('timeline.state', { director: { entity, component } })
-        .catch(() => null),
-    [entity, component],
-  );
+  const latest = useRef(0);
+  const fetchState = useCallback(async (): Promise<void> => {
+    const id = ++latest.current;
+    const s = await getEngineClient()
+      .request('timeline.state', { director: { entity, component } })
+      .catch(() => null);
+    if (id === latest.current) setState(s);
+  }, [entity, component]);
   useEffect(() => {
-    let alive = true;
-    void fetchState().then((s) => alive && setState(s));
-    return () => {
-      alive = false;
-    };
+    void fetchState();
+    // unmount / a newer ask: an answer still on its way is not taken
+    return () => void ++latest.current;
   }, [fetchState, overrides]);
-  const refresh = useCallback(async () => setState(await fetchState()), [fetchState]);
-  return [state, refresh];
+  return [state, fetchState];
 }
 
 /** The director item's `timeline` name ("" = none assigned). */
