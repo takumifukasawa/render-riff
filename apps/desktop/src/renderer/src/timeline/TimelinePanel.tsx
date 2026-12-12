@@ -62,7 +62,11 @@ import { appSceneRegistry } from '../scene/app-registry';
 import { useEditorScene } from '../scene/use-editor-scene';
 import { useSelection } from '../selection/selection';
 import { getTimelineDocs } from './docs-boot';
-import { registerTimelinePanel, timelinePanelProps } from './commands-panel';
+import {
+  registerTimelinePanel,
+  timelinePanelProps,
+  type TimelinePanelTransport,
+} from './commands-panel';
 import { deleteSelectionOps } from './gesture-keys';
 import { createNewTimeline } from './new-timeline';
 import { createPanelTransport, stepTick } from './panel-transport';
@@ -619,6 +623,19 @@ export function TimelineView({
   nameRef.current = name;
   const directorRef = useRef(directorParam);
   directorRef.current = directorParam;
+  // TB7d: the toolbar's transport, for the keys (the latest closures)
+  const transportRef = useRef<TimelinePanelTransport>({
+    step: () => {},
+    goToStart: () => {},
+    goToEnd: () => {},
+    playPause: () => {},
+  });
+  transportRef.current = {
+    step,
+    goToStart: () => moveTo(0, true),
+    goToEnd: () => moveTo(asset.duration, true),
+    playPause: () => panelTransport?.play(!(dirView?.director.playing ?? false)),
+  };
   const frameAllRef = useRef(() => {});
   frameAllRef.current = () => setViewport(frameAll(asset.duration, lanes.w, tpf));
   const editing = target !== null;
@@ -630,6 +647,12 @@ export function TimelineView({
       addKey: () => actions.current.addKey(),
       deleteSelection: () => actions.current.deleteSelection(),
       frameAll: () => frameAllRef.current(),
+      transport: {
+        step: (d) => transportRef.current.step(d),
+        goToStart: () => transportRef.current.goToStart(),
+        goToEnd: () => transportRef.current.goToEnd(),
+        playPause: () => transportRef.current.playPause(),
+      },
     });
   }, [editing]);
 
@@ -664,10 +687,10 @@ export function TimelineView({
           live={director !== null}
           playing={dirView?.director.playing ?? false}
           previewing={dirView?.previewing ?? false}
-          onStart={() => moveTo(0, true)}
+          onStart={() => transportRef.current.goToStart()}
           onStep={step}
-          onPlayPause={() => panelTransport?.play(!(dirView?.director.playing ?? false))}
-          onEnd={() => moveTo(asset.duration, true)}
+          onPlayPause={() => transportRef.current.playPause()}
+          onEnd={() => transportRef.current.goToEnd()}
           onPreview={setTimelinePreview}
           readoutRef={readoutRef}
           readoutTip={secondsTip(playheadNow(), asset.tickResolution, tpf)}

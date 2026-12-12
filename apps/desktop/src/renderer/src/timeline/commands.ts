@@ -119,14 +119,17 @@ export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
   };
   const panelEnabled = (_a?: unknown, source?: CommandSource) => source === 'api' || deps.focused();
 
-  const directorOf = (args: unknown): TimelineDirectorParam | undefined => {
-    const d = (args as { director?: TimelineDirectorParam } | null | undefined)?.director;
-    return d ?? deps.panel()?.director?.();
-  };
+  const directorArg = (args: unknown): TimelineDirectorParam | undefined =>
+    (args as { director?: TimelineDirectorParam } | null | undefined)?.director;
+  const directorOf = (args: unknown): TimelineDirectorParam | undefined =>
+    directorArg(args) ?? deps.panel()?.director?.();
   const withDirector = <T extends object>(base: T, args: unknown) => {
     const director = directorOf(args);
     return director ? { ...base, director } : base;
   };
+  /** The panel's transport when a panel is registered and the call names no director. */
+  const panelTransport = (args: unknown) =>
+    directorArg(args) ? undefined : deps.panel()?.transport;
   const transportEnabled = (_a?: unknown, source?: CommandSource) =>
     source === 'api' || deps.focused();
 
@@ -174,6 +177,8 @@ export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
       title: 'Timeline: Step the playhead by frames (default +1)',
       run: async (args) => {
         const delta = (args as { delta?: number } | null | undefined)?.delta ?? 1;
+        const pt = panelTransport(args);
+        if (pt) return pt.step(delta);
         const t = deps.transport();
         const director = directorOf(args);
         const s = await t.state(director);
@@ -187,7 +192,11 @@ export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
     {
       id: 'timeline.goToStart',
       title: 'Timeline: Go to the start',
-      run: (args) => seekTimeline(deps.transport(), withDirector({ tick: 0 }, args)),
+      run: (args) => {
+        const pt = panelTransport(args);
+        if (pt) return pt.goToStart();
+        return seekTimeline(deps.transport(), withDirector({ tick: 0 }, args));
+      },
       enabled: transportEnabled,
       disabledReason: FOCUS_REASON,
       args: DIRECTOR_ONLY,
@@ -196,6 +205,8 @@ export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
       id: 'timeline.goToEnd',
       title: 'Timeline: Go to the end',
       run: async (args) => {
+        const pt = panelTransport(args);
+        if (pt) return pt.goToEnd();
         const t = deps.transport();
         const s = await t.state(directorOf(args));
         const file = s.director?.timeline;
@@ -221,6 +232,8 @@ export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
       id: 'timeline.playPause',
       title: "Timeline: Play / pause the director's clock",
       run: async (args) => {
+        const pt = panelTransport(args);
+        if (pt) return pt.playPause();
         const t = deps.transport();
         const s = await t.state(directorOf(args));
         return playTimeline(t, !s.playing, withDirector({}, args));

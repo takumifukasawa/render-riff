@@ -235,6 +235,56 @@ describe('timeline edit commands (TB5)', () => {
   });
 });
 
+describe('transport follows the panel (TB7d)', () => {
+  const ids = [
+    'timeline.stepFrame',
+    'timeline.goToStart',
+    'timeline.goToEnd',
+    'timeline.playPause',
+  ];
+  function withPanelTransport(opts: { director?: boolean } = {}) {
+    const log: string[] = [];
+    const transport = {
+      step: (d: number) => log.push(`step ${d}`),
+      goToStart: () => log.push('start'),
+      goToEnd: () => log.push('end'),
+      playPause: () => log.push('playPause'),
+    };
+    const dir = { entity: 'e2', component: 'c2' };
+    const f = fixture({ panel: { transport, ...(opts.director ? { director: () => dir } : {}) } });
+    return { f, log };
+  }
+
+  it('with a panel registered, the keys call the panel transport (not the main director)', async () => {
+    // the panel shows an unassigned file (no director) or a director: either way the panel decides
+    for (const director of [false, true]) {
+      const { f, log } = withPanelTransport({ director });
+      await run(f.reg, 'timeline.stepFrame', { delta: -2 });
+      await run(f.reg, 'timeline.stepFrame');
+      await run(f.reg, 'timeline.goToStart');
+      await run(f.reg, 'timeline.goToEnd');
+      await run(f.reg, 'timeline.playPause');
+      expect(log).toEqual(['step -2', 'step 1', 'start', 'end', 'playPause']);
+      expect(f.calls).toEqual([]);
+    }
+  });
+
+  it('an explicit director arg still goes to that director through the engine transport', async () => {
+    const { f, log } = withPanelTransport();
+    const dir = { entity: 'x', component: 'y' };
+    await run(f.reg, 'timeline.goToStart', { director: dir });
+    expect(f.calls.at(-1)).toEqual(['seek', { tick: 0, director: dir }]);
+    expect(log).toEqual([]);
+  });
+
+  it('with no panel registered, the main director is driven as before', async () => {
+    const f = fixture({ panel: null });
+    for (const id of ids) await run(f.reg, id);
+    const kinds = f.calls.map((c) => c[0]).filter((k) => k !== 'state');
+    expect(kinds).toEqual(['seek', 'seek', 'seek', 'transport']);
+  });
+});
+
 describe('keys: timeline before scene (TB5)', () => {
   const rows = keymapFor('editor').map((entry) => ({ entry, chord: parseChord(entry.key) }));
   const ev = (key: string, m = '') => ({

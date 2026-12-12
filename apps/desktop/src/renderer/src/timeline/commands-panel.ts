@@ -43,12 +43,25 @@ function activeElement(): Element | null {
   return typeof document === 'undefined' ? null : document.activeElement;
 }
 
+/**
+ * TB7d: the panel's transport, what its toolbar buttons do for the shown timeline (the director it
+ * follows, else its local playhead). The keys use it while a panel is registered.
+ */
+export type TimelinePanelTransport = {
+  step(delta: number): unknown;
+  goToStart(): unknown;
+  goToEnd(): unknown;
+  playPause(): unknown;
+};
+
 /** What the panel gives the commands. Every call acts on what the panel shows now. */
 export type TimelinePanelHandle = {
   /** The timeline file the panel shows (null: none open). */
   timeline(): string | null;
   /** The director the panel follows (omit: the main director). */
   director?(): TimelineDirectorParam | undefined;
+  /** `timeline.stepFrame|goToStart|goToEnd|playPause` (no `director` arg): as the toolbar. */
+  transport?: TimelinePanelTransport;
   /** `timeline.addKey`: a key at the playhead on the panel's current track / curve (0029 D2). */
   addKey(): unknown;
   /** `timeline.deleteSelection`: the selected keys / clips. */
