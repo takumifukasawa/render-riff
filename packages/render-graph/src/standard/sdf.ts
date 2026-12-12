@@ -26,7 +26,7 @@
  * shadow provider through `drawShadowSdfPass` with the light's Camera block; the depth copy is a
  * 1x1 far texture there (no early-out).
  *
- * Bind groups: 0 = Camera (gpu-pass CAMERA_WGSL), 1 = Frame (fragment-contract.ts, 176 B),
+ * Bind groups: 0 = Camera (gpu-pass CAMERA_WGSL), 1 = Frame (fragment-contract.ts, `FRAGMENT_FRAME_BYTES` = 192 B),
  * 2 = object records (read-only storage, `SDF_OBJECT_BYTES` each) + the depth copy (unfilterable
  * float) + a non-filtering sampler. Mirrors the template constants (fragmentTemplateLayout();
  * apps/desktop utility fragment-contract.test.ts compares them). Plain data + functions.

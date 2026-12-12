@@ -19,7 +19,7 @@
  * bypass skips user code: the built-in material draws). Velocity = camera motion only
  * (`prevViewProj`; per-instance previous matrices are not kept yet).
  * Bindings: group 0 = the Camera block (vertex + fragment), group 1 = the fragment `Frame`
- * uniform (render-graph `fragment-contract.ts`, 176 B: resolution, time, dt, ...).
+ * uniform (render-graph `fragment-contract.ts`, `FRAGMENT_FRAME_BYTES` = 192 B: resolution, time, dt, ...).
  * T415 shadow caster: `drawShadow` draws the same instances depth-only (the vertex stage, no
  * fragment) into the shadow map with the light's Camera block (bind group cached per buffer).
  * Plain data + functions.
