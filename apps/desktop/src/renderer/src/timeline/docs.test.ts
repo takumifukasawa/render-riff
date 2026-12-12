@@ -26,6 +26,8 @@ import {
   timelineDocStatus,
   undoTimelineDoc,
   TIMELINE_AUTOSAVE_MS,
+  TIMELINE_SAVE_RETRY_MS,
+  timelineSaveRetryMs,
   TIMELINE_BAD_FILE_BANNER,
   type TimelineDocs,
   type TimelineDocsChange,
@@ -464,5 +466,42 @@ describe('TimelineDocs: the editor wins over an outside change (RB1, 0029 §2)',
     applyTimelineSnapshot(docs, snap(3, ok('a', 3, asset(1300))));
     expect(timelineDoc(docs, 'a')!.duration).toBe(600);
     expect(h.logs).toHaveLength(2);
+  });
+});
+
+describe('TimelineDocs: a failed save (RB1)', () => {
+  it('is retried with backoff without a new edit; the status is failed until a save succeeds', async () => {
+    const h = harness();
+    const docs = loaded(h);
+    editTimelineDoc(docs, 'a', setDuration(700));
+    h.tick();
+    h.saves[0]!.reject(new Error('EACCES'));
+    await flushMicro();
+    expect(timelineDocStatus(docs, 'a')).toBe('failed');
+    expect(h.logs).toHaveLength(1);
+    expect(h.logs[0]).toMatchObject({ level: 'error' });
+    expect(h.logs[0]!.message).toMatch(/Could not save timelines\/a\.timeline\.json: EACCES.*retr/);
+    const delays = () => [...h.timers.values()].map((t) => t.ms);
+    expect(delays()).toEqual([TIMELINE_SAVE_RETRY_MS[0]]);
+    // the retry fails again: a longer wait
+    [...h.timers.values()][0]!.cb();
+    h.timers.clear();
+    expect(h.saves).toHaveLength(2);
+    expect(timelineDocStatus(docs, 'a')).toBe('saving');
+    h.saves[1]!.reject(new Error('EACCES'));
+    await flushMicro();
+    expect(delays()).toEqual([TIMELINE_SAVE_RETRY_MS[1]]);
+    [...h.timers.values()][0]!.cb();
+    h.timers.clear();
+    h.saves[2]!.resolve(3);
+    await flushMicro();
+    expect(timelineDocStatus(docs, 'a')).toBe('saved');
+    expect(h.timers.size).toBe(0);
+  });
+
+  it('the wait stops growing at the last step', () => {
+    const last = TIMELINE_SAVE_RETRY_MS[TIMELINE_SAVE_RETRY_MS.length - 1]!;
+    expect(timelineSaveRetryMs(1)).toBe(TIMELINE_SAVE_RETRY_MS[0]);
+    expect(timelineSaveRetryMs(99)).toBe(last);
   });
 });

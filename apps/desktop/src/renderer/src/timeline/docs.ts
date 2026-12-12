@@ -53,6 +53,11 @@ import type {
 } from '../../../shared/timeline-files';
 
 export const TIMELINE_AUTOSAVE_MS = 400;
+/** The waits before retrying a failed save (the n-th failure in a row waits the n-th; then the last). */
+export const TIMELINE_SAVE_RETRY_MS: readonly number[] = [1000, 2000, 5000, 10_000, 30_000];
+
+export const timelineSaveRetryMs = (failures: number): number =>
+  TIMELINE_SAVE_RETRY_MS[Math.min(Math.max(failures, 1), TIMELINE_SAVE_RETRY_MS.length) - 1]!;
 /** How many written texts are remembered for the echo fallback. */
 export const TIMELINE_WRITTEN_HASHES = 8;
 
@@ -86,6 +91,8 @@ export type TimelineDocFile = {
   inFlight: number;
   /** The newest save failed (no later one succeeded). */
   saveFailed: boolean;
+  /** Failed saves in a row (the retry backoff). */
+  failures: number;
   /**
    * The editor kept its version over an outside change (0029 §2): the file on disk holds that
    * outside version (its rev) until a save main answers with a newer rev. Counts as unsaved.
@@ -168,7 +175,12 @@ export function timelineDocBusy(f: TimelineDocFile): boolean {
   return h !== null && (h.tx !== null || f.inFlight > 0 || pending(f));
 }
 
-export type TimelineDocStatus = 'saved' | 'unsaved' | 'saving';
+/**
+ * What the panel shows per file: `failed` = the newest save failed and the document is still not
+ * on disk (it is retried with backoff, `TIMELINE_SAVE_RETRY_MS`); a `status` change is emitted on
+ * every transition.
+ */
+export type TimelineDocStatus = 'saved' | 'unsaved' | 'saving' | 'failed';
 
 export function timelineDocStatus(docs: TimelineDocs, name: string): TimelineDocStatus | null {
   const f = docs.files.get(name);
@@ -178,7 +190,8 @@ export function timelineDocStatus(docs: TimelineDocs, name: string): TimelineDoc
   if (h.tx !== null) return 'unsaved';
   if (f.inFlight > 0 && h.doc === f.sentDoc && (f.diskDiffersRev === null || f.sentSinceDiffers))
     return 'saving';
-  return pending(f) ? 'unsaved' : 'saved';
+  if (!pending(f)) return 'saved';
+  return f.saveFailed ? 'failed' : 'unsaved';
 }
 
 export type TimelineDocBanner = { message: string; problems: string[]; action: 'reload' };
@@ -329,7 +342,11 @@ function cancelTimer(docs: TimelineDocs, f: TimelineDocFile): void {
 }
 
 /** Arm the autosave of `f` (not while a transaction is open: the commit arms it). */
-function schedule(docs: TimelineDocs, f: TimelineDocFile): void {
+function schedule(
+  docs: TimelineDocs,
+  f: TimelineDocFile,
+  ms = docs.deps.debounceMs ?? TIMELINE_AUTOSAVE_MS,
+): void {
   cancelTimer(docs, f);
   const h = f.history;
   if (!h || h.tx || !pending(f)) return;
@@ -337,7 +354,7 @@ function schedule(docs: TimelineDocs, f: TimelineDocFile): void {
   f.timer = set(() => {
     f.timer = null;
     saveTimelineDocNow(docs, f.name);
-  }, docs.deps.debounceMs ?? TIMELINE_AUTOSAVE_MS);
+  }, ms);
 }
 
 /**
@@ -368,6 +385,7 @@ export function saveTimelineDocNow(docs: TimelineDocs, name: string): Promise<vo
       f.rev = Math.max(f.rev, r.rev);
       f.savedDoc = doc; // main answers in the order the saves were sent
       f.saveFailed = false;
+      f.failures = 0;
       f.disk = null; // the file holds a valid version again
       // written after the outside version the editor won over: the file is ours again
       if (f.diskDiffersRev !== null && r.rev > f.diskDiffersRev) {
@@ -381,10 +399,16 @@ export function saveTimelineDocNow(docs: TimelineDocs, name: string): Promise<vo
     (e: unknown) => {
       f.inFlight--;
       f.saveFailed = true;
+      f.failures++;
+      // retried with backoff (a transient error: disk full, a locked file); an edit meanwhile
+      // saves sooner, a transaction's commit arms it
+      const wait = timelineSaveRetryMs(f.failures);
+      const retry = f.inFlight === 0 && f.timer === null && pending(f) && !f.history?.tx;
       docs.deps.log(
         'error',
-        `Could not save ${timelineFileName(name)}: ${e instanceof Error ? e.message : String(e)}`,
+        `Could not save ${timelineFileName(name)}: ${e instanceof Error ? e.message : String(e)}; ${retry ? `retrying in ${wait / 1000} s` : 'the next save retries'}`,
       );
+      if (retry) schedule(docs, f, wait);
       emit(docs, { kind: 'status', name });
     },
   );
@@ -427,6 +451,7 @@ function newFile(e: TimelineFileEntry): TimelineDocFile {
     rev: e.rev ?? 0,
     inFlight: 0,
     saveFailed: false,
+    failures: 0,
     diskDiffersRev: null,
     sentSinceDiffers: false,
     writtenHashes: [],
