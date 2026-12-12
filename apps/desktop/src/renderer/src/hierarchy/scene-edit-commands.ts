@@ -19,6 +19,9 @@
  *   Hierarchy's Add menu, the registry's presets: lights, grid, particles, iPhone source too): at
  *   the root; selects it. A deleted default entity comes back with its own id.
  *
+ * TB5 (decision 0029 §7): `scene.undo|redo|delete|duplicate|rename` are also disabled while the
+ * Timeline panel has the focus (timeline/commands-panel.ts); its own commands take the keys.
+ *
  * R412: all of them are disabled while a drag is open (`editorSceneBusy`: the gizmo or an
  * inspector field scrub holds its transaction; Cmd is also the gizmo's snap key, so Cmd+Z mid-drag
  * is a real case): the drag stays one undo step and its Escape still restores.
@@ -37,6 +40,7 @@ import { enumArgSchema, objectArgSchema } from '../commands/args-schema';
 import { appSceneRegistry } from '../scene/app-registry';
 import { startCameraCommands } from './camera-commands';
 import { getEngineClient } from '../host/engine-client';
+import { timelinePanelHasFocus } from '../timeline/commands-panel';
 import { getEditorScene } from '../scene/scene-boot';
 import { keepProblem, setKeepAfterStop } from '../scene/scene-keep';
 import { isAddPreset } from '../scene/scene-tree';
@@ -76,6 +80,7 @@ const scope = () => focusScope(typeof document === 'undefined' ? null : document
 /** Keys and buttons: not while a text field has the focus; the API has no focus (source `api`). */
 const outsideText = (source?: CommandSource) => {
   if (source === 'api') return true;
+  if (timelinePanelHasFocus()) return false; // TB5: the Timeline panel has its own undo / redo
   const s = scope();
   return s !== 'code' && s !== 'text';
 };
@@ -93,7 +98,8 @@ const inSceneEditWithSelection = (_args?: unknown, source?: CommandSource) =>
   idle() !== null &&
   (source === 'api'
     ? selectedAuthored().length > 0
-    : entityKeysEnabled(
+    : !timelinePanelHasFocus() && // TB5: Delete in the Timeline panel deletes keys / clips
+      entityKeysEnabled(
         typeof document === 'undefined' ? null : document.activeElement,
         selectedAuthored().length > 0,
       ));

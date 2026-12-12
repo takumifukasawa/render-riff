@@ -25,7 +25,8 @@ function claimers(s: ShortcutEntry, win: WindowKind = 'editor'): string[] {
   if (fieldActionKey(x as unknown as KeyboardEvent, editable)) out.push(`field:${x.key}`);
   const keymap = new Set(
     keymapFor(win)
-      .filter((r) => matchChord(parseChord(r.key), x, 'mac'))
+      // TB5: panel-scoped rows (the Timeline's F / K / Space) act only with that panel focused
+      .filter((r) => r.scope === undefined && matchChord(parseChord(r.key), x, 'mac'))
       .map((r) => `keymap:${r.command}`),
   );
   out.push(...keymap);

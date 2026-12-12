@@ -32,6 +32,12 @@ export type KeymapEntry = {
   windows: readonly WindowKind[];
   /** Only while the code editor has focus (bound inside CodeMirror). Default: the whole window. */
   when?: 'editorFocus';
+  /**
+   * TB5: the command is enabled only while that panel has the focus. Such a row may share its
+   * chord with a later row (`timeline.undo` before `scene.undo`): the dispatcher runs the first
+   * enabled one, and the scene command is disabled inside the panel.
+   */
+  scope?: 'timeline';
 };
 
 const up = (k: string) => k.toUpperCase();
@@ -54,6 +60,31 @@ export const KEYMAP: readonly KeymapEntry[] = [
   // its own delete-to-line-end, but the dispatcher binds in the capture phase first) and not an
   // Electron menu accelerator; the output window has no palette.
   { key: 'Mod+K', command: 'palette.toggle', windows: ['editor'] },
+  // TB5 (decision 0029 §7): the Timeline panel's keys, enabled only while it has the focus
+  // (timeline/commands.ts); they come before the scene rows that share a chord (Mod+Z, Delete).
+  { key: 'Mod+Z', command: 'timeline.undo', windows: ['editor'], scope: 'timeline' },
+  { key: 'Mod+Shift+Z', command: 'timeline.redo', windows: ['editor'], scope: 'timeline' },
+  { key: 'Delete', command: 'timeline.deleteSelection', windows: ['editor'], scope: 'timeline' },
+  { key: 'Backspace', command: 'timeline.deleteSelection', windows: ['editor'], scope: 'timeline' },
+  { key: 'K', command: 'timeline.addKey', windows: ['editor'], scope: 'timeline' },
+  {
+    key: 'ArrowLeft',
+    command: 'timeline.stepFrame',
+    args: { delta: -1 },
+    windows: ['editor'],
+    scope: 'timeline',
+  },
+  {
+    key: 'ArrowRight',
+    command: 'timeline.stepFrame',
+    args: { delta: 1 },
+    windows: ['editor'],
+    scope: 'timeline',
+  },
+  { key: 'Home', command: 'timeline.goToStart', windows: ['editor'], scope: 'timeline' },
+  { key: 'End', command: 'timeline.goToEnd', windows: ['editor'], scope: 'timeline' },
+  { key: 'F', command: 'timeline.frameAll', windows: ['editor'], scope: 'timeline' },
+  { key: 'Space', command: 'timeline.playPause', windows: ['editor'], scope: 'timeline' },
   { key: 'Mod+Z', command: 'scene.undo', windows: ['editor'] },
   { key: 'Mod+Shift+Z', command: 'scene.redo', windows: ['editor'] },
   { key: 'Delete', command: 'scene.delete', windows: ['editor'] },
