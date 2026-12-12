@@ -3,7 +3,7 @@
  * windows about `<project>/timelines/<name>.timeline.json`. In A1 the files are read-only for the
  * app (no ops, no writes); a change on disk re-sends the whole snapshot.
  */
-import type { TimelineAsset } from '@render-riff/timeline';
+import type { FrameRate, TimelineAsset } from '@render-riff/timeline';
 
 /**
  * - `ok`: parsed and validated.
@@ -12,10 +12,24 @@ import type { TimelineAsset } from '@render-riff/timeline';
  * - `unreadable`: the file could not be read (EACCES, a lock on Windows, a link out of the
  *   project...); it may be fine, so no `.bad` copy is made.
  */
-export type TimelineFileEntry =
+export type TimelineFileEntry = (
   | { name: string; status: 'ok'; timeline: TimelineAsset }
   | { name: string; status: 'bad'; problems: string[]; kept: boolean }
-  | { name: string; status: 'unreadable'; problem: string };
+  | { name: string; status: 'unreadable'; problem: string }
+) & {
+  /**
+   * TB2 (decision 0029 §2): main's revision of this entry, new for every read of a changed file
+   * and every app write (monotonic in one main process). Main always sets it; the editor looks
+   * only at entries whose rev it has not seen (its own saves return theirs).
+   */
+  rev?: number;
+};
+
+/** TB2 `timeline:create` options: `duration` in display frames (default 600), `displayRate` (60/1). */
+export type TimelineCreateOptions = { duration?: number; displayRate?: FrameRate };
+
+/** TB2 `timeline:save` / `timeline:create` answer: the rev of the entry main now holds. */
+export type TimelineWriteResult = { rev: number };
 
 /** The state of the project's `timelines/` folder, entries sorted by name. */
 export type TimelineSnapshot = {

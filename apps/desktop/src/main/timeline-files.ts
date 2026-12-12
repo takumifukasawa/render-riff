@@ -1,15 +1,24 @@
 /**
  * F2 timeline files (decision 0028 §11 / §13, TL07): reads `<project>/timelines/<name>.timeline.json`
- * into a `TimelineSnapshot`. Read-only (A1: no ops, no writes to timeline files). Follows the scene
+ * into a `TimelineSnapshot`. TB2 (decision 0029 §2): the editor's saves and New timeline write
+ * through `writeTimelineFile` / `createTimelineFile`, which return the cache entry of what they
+ * wrote (its signature + a fresh `rev`), so the scan that follows the watcher's echo of that write
+ * reuses it instead of reporting a change. Follows the scene
  * file convention (scene-file.ts): the size is checked on disk first; a file whose content is
  * unusable (too large, not JSON, invalid) is copied to `<file>.bad`; a file that could not be
  * *read* may be fine, so it is reported `unreadable` without a copy.
  * Unchanged files (same size + mtime) are not read again.
  */
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { link, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { basename, dirname } from 'node:path';
 import {
   MAX_TIMELINE_FILE_BYTES,
   TIMELINES_DIR,
+  createTimelineAsset,
+  serializeTimelineFile,
+  validateTimeline,
+  type FrameRate,
+  type TimelineAsset,
   TIMELINE_FILE_SUFFIX,
   isTimelineName,
   parseTimelineFile,
@@ -17,6 +26,7 @@ import {
 } from '@render-riff/timeline';
 import {
   MAX_TIMELINE_PROBLEMS,
+  type TimelineCreateOptions,
   type TimelineFileEntry,
   type TimelineSnapshot,
 } from '../shared/timeline-files';
@@ -70,11 +80,24 @@ export function cacheChanged(prev: TimelineCache, next: TimelineCache): boolean 
   return false;
 }
 
+let revCounter = 0;
+/** A main revision for a newly read / written entry (monotonic per main process, decision 0029 §2). */
+export const nextTimelineRev = (): number => ++revCounter;
+
 /** A file changed within this long ago is re-read once after `RETRY_DELAY_MS` before it counts as bad. */
 const RECENT_WRITE_MS = 1000;
 const RETRY_DELAY_MS = 200;
 
 async function readEntry(
+  root: string,
+  name: string,
+  log: (msg: string) => void,
+): Promise<TimelineCacheEntry> {
+  const r = await readEntryOnce(root, name, log);
+  return { sig: r.sig, entry: { ...r.entry, rev: nextTimelineRev() } };
+}
+
+async function readEntryOnce(
   root: string,
   name: string,
   log: (msg: string) => void,
@@ -171,4 +194,85 @@ export async function scanTimelines(
 /** The snapshot a cache stands for (entries sorted by name, as `scanTimelines` inserts them). */
 export function snapshotFromCache(seq: number, cache: TimelineCache): TimelineSnapshot {
   return { seq, timelines: [...cache.values()].map((v) => v.entry) };
+}
+
+let tmpSeq = 0;
+
+/**
+ * Write `text` to `path` atomically: a temp file whose name does not end in `.timeline.json` (the
+ * watcher and the scan ignore it), stat it, rename it over `path`. The rename keeps size + mtime,
+ * so the returned signature is the one the next scan sees.
+ */
+async function writeAtomic(path: string, text: string, exclusive: boolean): Promise<string> {
+  await mkdir(dirname(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.${++tmpSeq}.tmp`;
+  try {
+    await writeFile(tmp, text, 'utf8');
+    const sig = fileSignature(await stat(tmp));
+    if (exclusive) {
+      // link fails when `path` exists (no check-then-write race); the temp name goes after
+      await link(tmp, path).catch((e: NodeJS.ErrnoException) => {
+        throw e.code === 'EEXIST' ? new Error(`${basename(path)} already exists`) : e;
+      });
+      await rm(tmp, { force: true });
+    } else await rename(tmp, path);
+    return sig;
+  } catch (e) {
+    await rm(tmp, { force: true });
+    throw e;
+  }
+}
+
+/**
+ * TB2 `timeline:save`: parse + size-check `text` (before the disk is touched), write it atomically
+ * and return the cache entry of what was written (callers serialize the writes per file).
+ */
+export async function writeTimelineFile(
+  root: string,
+  name: string,
+  text: string,
+): Promise<TimelineCacheEntry> {
+  const path = timelinePath(root, name); // throws on a bad name
+  const r = parseTimelineFile(text, timelineFileName(name));
+  if (!r.ok) throw new Error(`invalid timeline: ${r.errors[0]?.message ?? ''}`);
+  await assertRealInside(root, path); // RV01: a linked timelines/ may not lead out
+  const sig = await writeAtomic(path, text, false);
+  return { sig, entry: { name, status: 'ok', timeline: r.timeline, rev: nextTimelineRev() } };
+}
+
+const positiveInt = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= 2 ** 31 - 1;
+
+/**
+ * New timeline defaults (decision 0029 §7 U9 / D6): 600 display frames at 60/1, 24000 ticks/s,
+ * subFrame. `duration` is in display frames. Throws on a bad option.
+ */
+export function defaultTimelineFor(opts: TimelineCreateOptions): TimelineAsset {
+  const base = createTimelineAsset(1);
+  const rate: FrameRate = opts.displayRate ?? base.displayRate;
+  if (!rate || !positiveInt(rate.num) || !positiveInt(rate.den))
+    throw new Error('invalid displayRate (positive integers num / den)');
+  const frames = opts.duration ?? 600;
+  if (!positiveInt(frames)) throw new Error('invalid duration (a positive whole number of frames)');
+  const t: TimelineAsset = {
+    ...base,
+    displayRate: { num: rate.num, den: rate.den },
+    duration: Math.round((frames * base.tickResolution * rate.den) / rate.num),
+  };
+  const v = validateTimeline(t);
+  if (!v.ok) throw new Error(`invalid timeline options: ${v.errors[0]?.message ?? ''}`);
+  return t;
+}
+
+/** TB2 `timeline:create`: a new file with the defaults; an existing file is refused. */
+export async function createTimelineFile(
+  root: string,
+  name: string,
+  opts: TimelineCreateOptions,
+): Promise<TimelineCacheEntry> {
+  const path = timelinePath(root, name);
+  const timeline = defaultTimelineFor(opts);
+  await assertRealInside(root, path);
+  const sig = await writeAtomic(path, serializeTimelineFile(timeline), true);
+  return { sig, entry: { name, status: 'ok', timeline, rev: nextTimelineRev() } };
 }

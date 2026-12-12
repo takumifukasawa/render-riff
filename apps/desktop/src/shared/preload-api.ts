@@ -38,7 +38,11 @@ import type {
 } from './project-switch';
 import type { Scene } from '@render-riff/scene';
 import type { ApiCall, ApiReply } from './api/protocol';
-import type { TimelineSnapshot } from './timeline-files';
+import type {
+  TimelineCreateOptions,
+  TimelineSnapshot,
+  TimelineWriteResult,
+} from './timeline-files';
 
 /**
  * TL07 (decision 0028): the project's `timelines/*.timeline.json`, read-only, both windows.
@@ -48,6 +52,10 @@ import type { TimelineSnapshot } from './timeline-files';
 export interface TimelineFilesApi {
   get(): Promise<TimelineSnapshot>;
   onSnapshot(cb: (snapshot: TimelineSnapshot) => void): () => void;
+  /** TB2: editor window only (main refuses the output). Writes `text` atomically; its rev. */
+  save(name: string, text: string): Promise<TimelineWriteResult>;
+  /** TB2: editor window only. A new file with the defaults; an existing one is refused. */
+  create(name: string, opts?: TimelineCreateOptions): Promise<TimelineWriteResult>;
 }
 
 /** Shape of `window.api` exposed by the preload script. Later tasks extend it. */
