@@ -505,3 +505,39 @@ describe('TimelineDocs: a failed save (RB1)', () => {
     expect(timelineSaveRetryMs(99)).toBe(last);
   });
 });
+
+describe('TimelineDocs: takeover and Reload edge cases (RB1)', () => {
+  it('an outside version the history refuses shows the banner (not "saved" while the file differs)', () => {
+    const h = harness();
+    const docs = loaded(h);
+    const broken = { ...asset(600), duration: -5 } as TimelineAsset;
+    applyTimelineSnapshot(docs, snap(2, ok('a', 2, broken)));
+    expect(timelineDoc(docs, 'a')!.duration).toBe(600);
+    const banner = timelineDocBanner(docs, 'a');
+    expect(banner).not.toBeNull();
+    expect(banner!.problems.length).toBeGreaterThan(0);
+    expect(h.logs[0]!.message).toMatch(/not taken over/);
+  });
+
+  it('a failed Reload from disk resolves false and says why (no unhandled rejection)', async () => {
+    const h = harness({ get: () => Promise.reject(new Error('ipc gone')) });
+    const docs = loaded(h);
+    await expect(reloadTimelineDocFromDisk(docs, 'a')).resolves.toBe(false);
+    expect(h.logs.at(-1)!.message).toMatch(
+      /Could not reload timelines\/a\.timeline\.json.*ipc gone/,
+    );
+  });
+
+  it('a file dropped while Reload waits is left alone', async () => {
+    let answer: (s: TimelineSnapshot) => void = () => {};
+    const h = harness({ get: () => new Promise((r) => (answer = r)) });
+    const docs = loaded(h);
+    const pendingReload = reloadTimelineDocFromDisk(docs, 'a');
+    applyTimelineSnapshot(docs, snap(2)); // deleted on disk, nothing unsaved: dropped
+    expect(timelineDocFile(docs, 'a')).toBeNull();
+    const before = h.changes.length;
+    answer(snap(3, ok('a', 9, asset(900))));
+    expect(await pendingReload).toBe(false);
+    expect(h.changes.slice(before).filter((c) => c.kind === 'ops')).toEqual([]);
+  });
+});

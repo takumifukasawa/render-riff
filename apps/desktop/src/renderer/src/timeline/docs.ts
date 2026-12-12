@@ -551,7 +551,19 @@ function takeover(docs: TimelineDocs, f: TimelineDocFile, timeline: TimelineAsse
   const h = f.history!;
   const r = takeoverDoc(h, timeline);
   if (!r.ok) {
-    docs.deps.log('warn', `${timelineFileName(f.name)} changed on disk but was not taken over`);
+    // the file on disk is not the document and the app can't use it: the banner says so (else
+    // the status would read "saved" while they differ); the next save or a Reload clears it
+    const e = r.error;
+    const problems =
+      e.reason === 'invalid'
+        ? e.problems.slice(0, 5).map((p) => (p.path ? `${p.path}: ${p.message}` : p.message))
+        : [e.message];
+    f.disk = { status: 'bad', problems };
+    docs.deps.log(
+      'warn',
+      `${timelineFileName(f.name)} changed on disk but was not taken over: ${problems.join('; ')}`,
+    );
+    emit(docs, { kind: 'status', name: f.name });
     return false;
   }
   f.savedDoc = h.doc;
@@ -566,7 +578,7 @@ function takeover(docs: TimelineDocs, f: TimelineDocFile, timeline: TimelineAsse
 /**
  * The banner's Reload from disk: read main's current snapshot and take the file over even with
  * unsaved edits (one undo step; an open transaction is cancelled first). False when the file is
- * still unusable or gone (the banner stays).
+ * still unusable or gone (the banner stays), or main could not be asked (logged; never rejects).
  */
 export async function reloadTimelineDocFromDisk(
   docs: TimelineDocs,
@@ -574,7 +586,18 @@ export async function reloadTimelineDocFromDisk(
 ): Promise<boolean> {
   const f = docs.files.get(name);
   if (!f || !docs.deps.get) return false;
-  const snap = await docs.deps.get();
+  let snap: TimelineSnapshot;
+  try {
+    snap = await docs.deps.get();
+  } catch (err) {
+    docs.deps.log(
+      'warn',
+      `Could not reload ${timelineFileName(name)} from disk: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return false;
+  }
+  // a snapshot applied meanwhile may have dropped (or replaced) the file: leave it alone
+  if (docs.files.get(name) !== f) return false;
   const e = snap.timelines.find((t) => t.name === name);
   if (e?.rev !== undefined) f.rev = Math.max(f.rev, e.rev);
   if (!e || e.status !== 'ok') {
