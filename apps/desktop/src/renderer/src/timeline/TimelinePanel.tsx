@@ -15,7 +15,8 @@
  * tooltips and the list's semantics. The playhead is a DOM line moved through a ref per frame.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ticksPerFrame } from '@render-riff/timeline';
+import type { Scene } from '@render-riff/scene';
+import { ticksPerFrame, type TimelineAsset } from '@render-riff/timeline';
 import {
   readTimelineTokens,
   ScrollArea,
@@ -29,12 +30,13 @@ import { drawLanes, drawRuler } from './lane-draw';
 import {
   frameLabel,
   mainDirector,
+  type PanelDirector,
   panelTimeline,
   secondsTip,
   visibleRowWindow,
   wheelAction,
 } from './panel-model';
-import { playheadTick, useTimelineDirector } from './state';
+import { playheadTick, useTimelineDirector, type TimelineDirectorView } from './state';
 import { useTimelineFiles } from './use-timeline-files';
 import {
   createFlattenMemo,
@@ -51,29 +53,60 @@ import {
 
 const FALLBACK_VIEWPORT: Viewport = { originTick: 0, pxPerTick: 1 };
 
+/** The panel: the main director's timeline file (main's snapshot), the scene and the output's state. */
 export function TimelinePanel() {
   const files = useTimelineFiles();
   const view = useEditorScene();
   const scene = view?.scene ?? null;
   const director = useMemo(() => mainDirector(scene), [scene]);
   const shown = useMemo(() => panelTimeline(director, files), [director, files]);
-  const asset = shown.kind === 'ok' ? shown.asset : null;
   const dirView = useTimelineDirector(director?.entity ?? '', director?.component ?? '');
+  if (shown.kind !== 'ok') {
+    return (
+      <div
+        className="rr-timeline rr-timeline-empty bg-vj-panel text-xs text-vj-panel-fg-muted"
+        data-testid="timeline-panel"
+        data-state="empty"
+      >
+        <span className="rr-truncate" data-testid="timeline-empty">
+          {shown.message}
+        </span>
+      </div>
+    );
+  }
+  return (
+    <TimelineView
+      name={shown.name}
+      asset={shown.asset}
+      scene={scene}
+      director={director}
+      dirView={dirView}
+    />
+  );
+}
 
+export type TimelineViewProps = {
+  name: string;
+  asset: TimelineAsset;
+  scene: Scene | null;
+  director: PanelDirector | null;
+  /** The director's state from the output (null: none yet); drives the playhead. */
+  dirView: TimelineDirectorView | null;
+};
+
+/** The panel's content for one timeline (also drawn by the design reference page with fixtures). */
+export function TimelineView({ name, asset, scene, director, dirView }: TimelineViewProps) {
   const rowsMemo = useRef(createRowsMemo()).current;
   const flattenMemo = useRef(createFlattenMemo()).current;
   const visibleMemo = useRef(createVisibleMemo()).current;
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const roots = useMemo(
-    () =>
-      asset
-        ? rowsMemo({ asset, scene, director: director?.data as never, declaredParams: null })
-        : [],
+    () => rowsMemo({ asset, scene, director: director?.data as never, declaredParams: null }),
     [asset, scene, director, rowsMemo],
   );
   const rows = useMemo(() => flattenMemo(roots, collapsed), [roots, collapsed, flattenMemo]);
 
-  const tpf = asset ? (ticksPerFrame(asset.tickResolution, asset.displayRate) ?? 1) : 1;
+  const tpf = ticksPerFrame(asset.tickResolution, asset.displayRate) ?? 1;
   const [viewport, setViewport] = useState<Viewport>(FALLBACK_VIEWPORT);
   const [lanes, setLanes] = useState({ w: 0, h: 0 });
   const [scrollTop, setScrollTop] = useState(0);
@@ -84,25 +117,24 @@ export function TimelinePanel() {
 
   // fit the whole timeline once per file (and once the lane width is known)
   const fitted = useRef<string | null>(null);
-  const fitKey = asset ? `${shown.kind === 'ok' ? shown.name : ''}:${asset.duration}` : null;
+  const fitKey = `${name}:${asset.duration}`;
   useEffect(() => {
-    if (!asset || !fitKey || lanes.w <= 0 || fitted.current === fitKey) return;
+    if (lanes.w <= 0 || fitted.current === fitKey) return;
     fitted.current = fitKey;
     setViewport(frameAll(asset.duration, lanes.w, tpf));
-  }, [asset, fitKey, lanes.w, tpf]);
+  }, [asset.duration, fitKey, lanes.w, tpf]);
 
   const onSize = useCallback((w: number, h: number) => setLanes({ w, h }), []);
   // the row height is a token: read it where the panel is
   const [rowH, setRowH] = useState(0);
-  const hasAsset = asset !== null;
   useLayoutEffect(() => {
     if (bodyRef.current) setRowH(readTimelineTokens(bodyRef.current).rowH);
-  }, [hasAsset]);
+  }, []);
 
   // wheel: Mod = zoom around the pointer, Shift / horizontal = scroll sideways, else vertical list
   useEffect(() => {
     const el = bodyRef.current;
-    if (!el || !asset) return;
+    if (!el) return;
     const onWheel = (e: WheelEvent) => {
       const box = lanesBoxRef.current;
       const overLanes = !!box && box.contains(e.target as Node);
@@ -129,7 +161,6 @@ export function TimelinePanel() {
 
   const drawLaneCanvas = useCallback(
     (ctx: CanvasRenderingContext2D, w: number, h: number, t: Parameters<typeof drawLanes>[3]) => {
-      if (!asset) return;
       drawLanes(ctx, w, h, t, {
         rows,
         viewport,
@@ -142,7 +173,6 @@ export function TimelinePanel() {
   );
   const drawRulerCanvas = useCallback(
     (ctx: CanvasRenderingContext2D, w: number, h: number, t: Parameters<typeof drawRuler>[3]) => {
-      if (!asset) return;
       drawRuler(ctx, w, h, t, viewport, tpf, asset.displayRate);
     },
     [asset, viewport, tpf],
@@ -173,9 +203,8 @@ export function TimelinePanel() {
   }, [dirView, viewport, lanes.w]);
 
   const labels = useMemo(
-    () =>
-      asset ? rulerTicks(viewport, lanes.w, tpf, asset.displayRate).filter((k) => k.major) : [],
-    [asset, viewport, lanes.w, tpf],
+    () => rulerTicks(viewport, lanes.w, tpf, asset.displayRate).filter((k) => k.major),
+    [asset.displayRate, viewport, lanes.w, tpf],
   );
 
   const toggle = (id: string) =>
@@ -185,25 +214,11 @@ export function TimelinePanel() {
       return next;
     });
 
-  if (!asset) {
-    return (
-      <div
-        className="rr-timeline rr-timeline-empty bg-vj-panel text-xs text-vj-panel-fg-muted"
-        data-testid="timeline-panel"
-        data-state="empty"
-      >
-        <span className="rr-truncate" data-testid="timeline-empty">
-          {shown.kind === 'empty' ? shown.message : ''}
-        </span>
-      </div>
-    );
-  }
-
   return (
     <div className="rr-timeline bg-vj-panel" data-testid="timeline-panel" tabIndex={0}>
       <div className="rr-tl-toolbar">
         <span className="rr-truncate rr-tl-name" data-testid="timeline-name">
-          {shown.kind === 'ok' ? shown.name : ''}
+          {name}
         </span>
         <span className="rr-tl-info" data-testid="timeline-info">
           {Math.round(asset.duration / tpf)} frames @{' '}

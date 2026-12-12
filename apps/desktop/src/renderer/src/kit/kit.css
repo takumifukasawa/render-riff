@@ -2286,3 +2286,17 @@ button.rr-tree-toggle {
   flex: 1 1 0;
   min-height: 0;
 }
+.rr-gallery-timeline {
+  position: relative;
+  height: calc(4 * var(--vj-size-timeline-row));
+}
+.rr-gallery-timeline-lane {
+  position: relative;
+  height: var(--vj-size-timeline-row);
+  margin-top: var(--vj-space-2);
+}
+.rr-gallery-timeline-cell {
+  position: relative;
+  width: 100%;
+  height: var(--vj-size-timeline-row);
+}

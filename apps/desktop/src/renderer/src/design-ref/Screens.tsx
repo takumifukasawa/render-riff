@@ -21,6 +21,8 @@ import { DEFAULT_GIZMO_SETTINGS } from '../scene-view/gizmo-settings';
 import { askSceneIn, createSceneNotices, showSceneErrorIn } from '../scene/scene-notice';
 import { createSelection, setSelection } from '../selection/selection';
 import { ShowDeck } from '../show/ShowDeck';
+import { TimelineView } from '../timeline/TimelinePanel';
+import { timelineFixture } from './timeline-fixture';
 import { FOLDER_START, hudFixture, installFixtures, type Fixtures } from './fixtures';
 
 const noop = () => {};
@@ -124,6 +126,13 @@ export const SCREENS: Screen[] = [
     render: () => (
       <Header layout="production" projectName="Fixture project" hud={hudFixture('bloom')} />
     ),
+  },
+  {
+    id: 'timeline',
+    title: 'Timeline panel (TB7a)',
+    note: 'Read-only: track list with a red unresolved binding, ruler, clip lanes, ease ramps, key diamonds, paused playhead.',
+    size: 'panel',
+    render: () => <TimelineView {...timelineFixture()} />,
   },
   {
     id: 'notice-error',
