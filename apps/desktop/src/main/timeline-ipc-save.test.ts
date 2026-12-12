@@ -17,6 +17,8 @@ import { registerSenderRole } from './ipc-guard';
  */
 const watchCbs: ((e: string, filename: string | null) => void)[] = [];
 const handlers = new Map<string, (e: unknown, ...a: unknown[]) => unknown>();
+const appEvents = new Map<string, (e: { preventDefault(): void }) => void>();
+const quit = vi.fn();
 
 vi.mock('node:fs', async (orig) => ({
   ...(await orig<typeof import('node:fs')>()),
@@ -26,7 +28,10 @@ vi.mock('node:fs', async (orig) => ({
   },
 }));
 vi.mock('electron', () => ({
-  app: { on: () => {} },
+  app: {
+    on: (ev: string, cb: (e: { preventDefault(): void }) => void) => appEvents.set(ev, cb),
+    quit: () => quit(),
+  },
   ipcMain: {
     handle: (ch: string, fn: (e: unknown, ...a: unknown[]) => unknown) => handlers.set(ch, fn),
   },
@@ -122,5 +127,23 @@ describe('timeline:save / timeline:create (TB2)', () => {
     await expect(
       call(CHANNELS.timelineCreate, editor.webContents, { name: 'intro' }),
     ).rejects.toThrow(/already exists/);
+  });
+
+  it('RB3: quit waits (bounded) for a save still queued, then quits again', async () => {
+    const save = call(CHANNELS.timelineSave, editor.webContents, { name: 'q', text: text(300) });
+    const prevented = vi.fn();
+    appEvents.get('will-quit')!({ preventDefault: prevented });
+    expect(prevented).toHaveBeenCalledTimes(1);
+    expect(quit).not.toHaveBeenCalled();
+    await save;
+    await sleep(0);
+    expect(quit).toHaveBeenCalledTimes(1);
+    expect(readFileSync(join(root, 'timelines', `q${TIMELINE_FILE_SUFFIX}`), 'utf8')).toBe(
+      text(300),
+    );
+    // the quit issued again goes through
+    const again = vi.fn();
+    appEvents.get('will-quit')!({ preventDefault: again });
+    expect(again).not.toHaveBeenCalled();
   });
 });
