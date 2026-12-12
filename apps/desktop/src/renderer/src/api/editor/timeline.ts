@@ -104,6 +104,12 @@ export const DEFAULT_TIMELINE_EDIT_LABEL = 'API timeline edit';
 
 /** What `timeline.apply` / `create` need beyond the documents. */
 export type EditorTimelineEditing = {
+  /**
+   * The edit can be answered with a seq (the scene and its timeline sync are loaded). Checked
+   * before anything applies: an edit answered `noEditor` after it applied would be doubled by a
+   * client's retry. Absent: always ready.
+   */
+  ready?(): boolean;
   /** The seq of the newest batch sent to the output (scene or timeline: one series). */
   seq(): number;
   /** Create the file through main (editor role). Rejects with main's reason. */
@@ -112,6 +118,7 @@ export type EditorTimelineEditing = {
 
 /** The editor window's: the scene sync's seq (flushed first) and the preload's create. */
 export const editorTimelineEditing: EditorTimelineEditing = {
+  ready: () => !!getEditorScene()?.timelineSync,
   seq: () => {
     const t = getEditorScene()?.timelineSync;
     if (!t) throw createApiError('noEditor', 'the scene is not loaded yet');
@@ -126,6 +133,12 @@ export const editorTimelineEditing: EditorTimelineEditing = {
 };
 
 const NOT_READY = 'the timeline files are not loaded yet';
+const SCENE_NOT_READY = 'the scene is not loaded yet; nothing was applied';
+
+/** Refuse before anything applies when the result's seq can't be given (see `ready`). */
+function assertReady(ed: EditorTimelineEditing): void {
+  if (ed.ready && !ed.ready()) throw createApiError('noEditor', SCENE_NOT_READY);
+}
 
 /** `data.path` of every refusal is relative to the call's params. */
 const bad = (message: string, path: (string | number)[], data: Record<string, unknown> = {}) =>
@@ -215,6 +228,7 @@ export function timelineApply(
   if (label !== undefined && (typeof label !== 'string' || label.trim() === ''))
     throw bad('label must be a non-empty string', ['label']);
   const f = timelineFileOf(docs, p['name']);
+  assertReady(ed);
   const name = f.name;
   const what = typeof label === 'string' ? label : DEFAULT_TIMELINE_EDIT_LABEL;
   const refuse = (e: ReturnType<typeof createApiError>) => {
@@ -285,6 +299,7 @@ export async function timelineCreate(
   if (!docs) throw createApiError('noEditor', NOT_READY);
   if (docs.files.has(name))
     throw bad(`timeline "${name}" already exists (timeline.apply edits it)`, ['name']);
+  assertReady(ed);
   try {
     await ed.create(name, opts);
   } catch (e) {

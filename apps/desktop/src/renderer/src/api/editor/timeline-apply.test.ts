@@ -15,7 +15,7 @@ import { createApiHandlerRegistry, dispatchApiCall } from '../registry';
 import { registerEditorTimelineHandlers, type EditorTimelineEditing } from './timeline';
 
 /** TB5 (decision 0029 §4): timeline.apply / timeline.create on the editor's documents. */
-function fixture(opts: { createFails?: string } = {}) {
+function fixture(opts: { createFails?: string; notReady?: boolean } = {}) {
   const logs: string[] = [];
   const docs = createTimelineDocs({
     save: () => new Promise(() => {}),
@@ -37,7 +37,11 @@ function fixture(opts: { createFails?: string } = {}) {
   });
   const created: [string, unknown][] = [];
   const ed: EditorTimelineEditing = {
-    seq: () => seq,
+    ready: () => !opts.notReady,
+    seq: () => {
+      if (opts.notReady) throw new Error('seq read before the scene loaded');
+      return seq;
+    },
     create: (name, o) => {
       if (opts.createFails) return Promise.reject(new Error(opts.createFails));
       created.push([name, o]);
@@ -190,5 +194,22 @@ describe('timeline.create (TB5)', () => {
     expect(e).toMatchObject({ code: 'invalid', data: { path: ['name'] } });
     expect(e.message).toContain('EEXIST');
     expect(e.message).not.toContain('Error invoking');
+  });
+});
+
+describe('timeline.apply / create before the scene loads (RB1)', () => {
+  it('refuses with noEditor BEFORE applying, so a retry does not double the edit', async () => {
+    const f = fixture({ notReady: true });
+    const e = fail(await f.call('timeline.apply', { name: 'intro', ops: [dur(300_000)] }));
+    expect(e.code).toBe('noEditor');
+    expect(timelineDoc(f.docs, 'intro')!.duration).toBe(240_000);
+    expect(f.changes.filter((c) => c.kind === 'ops')).toEqual([]);
+  });
+
+  it('timeline.create does not make the file', async () => {
+    const f = fixture({ notReady: true });
+    const e = fail(await f.call('timeline.create', { name: 'fresh' }));
+    expect(e.code).toBe('noEditor');
+    expect(f.created).toEqual([]);
   });
 });
