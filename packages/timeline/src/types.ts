@@ -117,9 +117,9 @@ export type ClipBase = {
   id: string;
   start: number;
   duration: number;
-  /** Default `hold` (`none` on an activation track). Must be `none` when the clip eases in. */
+  /** Default `none` on activation and param tracks, `hold` on property tracks. Must be (effectively) `none` when the clip eases in. */
   preExtrapolation?: Extrapolation;
-  /** Default `hold` (`none` on an activation track). Must be `none` when the clip eases out. */
+  /** Default `none` on activation and param tracks, `hold` on property tracks. Must be (effectively) `none` when the clip eases out. */
   postExtrapolation?: Extrapolation;
 };
 
