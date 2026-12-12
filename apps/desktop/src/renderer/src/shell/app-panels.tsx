@@ -11,6 +11,7 @@ import { HierarchyPanel } from '../hierarchy/HierarchyPanel';
 import { GameViewPanel } from '../game-view/GameViewPanel';
 import { SceneViewPanel } from '../scene-view/SceneViewPanel';
 import { Stage3Readouts } from '../stage3/Stage3Readouts';
+import { TimelinePanel } from '../timeline/TimelinePanel';
 import { PANELS, type PanelId } from '../../../shared/panels';
 import { PANEL_IDS } from './layouts';
 import { createPanelRegistry, registerPanel, type PanelRegistry } from './panels';
@@ -62,8 +63,8 @@ export function createAppPanels(): PanelRegistry {
     [P.inspector]: slotPanel(P.inspector),
     [P.console]: ConsolePanel,
     [P.developer]: slotPanel(P.developer),
-    // V01: the place is reserved (decision 0013); the timeline itself is a later stage
-    [P.timeline]: placeholderPanel('Timeline — later'),
+    // TB7a: the read-only timeline of the main director (timeline/TimelinePanel.tsx)
+    [P.timeline]: TimelinePanel,
     // SC08: the output's scene view streamed into the tab (scene-view/SceneViewPanel.tsx)
     [P.sceneView]: SceneViewPanel,
     // P404 PIE: the running world streamed from the output (game-view/GameViewPanel.tsx)

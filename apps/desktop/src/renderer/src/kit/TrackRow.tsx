@@ -1,0 +1,70 @@
+/**
+ * TrackRow (TB7a, decision 0029 §7): one line of the Timeline track list. A ListRow (tree look,
+ * the one selection look) with an indent per `depth`, an expand toggle, a kind mark and a
+ * truncating label. A `problem` row is red and carries the reason as its tooltip. The row height is
+ * `--vj-size-timeline-row` for every row, so the list lines up with the lanes drawn next to it.
+ */
+import { ListRow } from './ListRow';
+
+export type TrackRowKind = 'binding' | 'property' | 'channel' | 'param' | 'activation' | 'event';
+
+export type TrackRowProps = {
+  label: string;
+  depth: number;
+  kind: TrackRowKind;
+  /** Has children: shows the toggle. */
+  expandable?: boolean;
+  expanded?: boolean;
+  onToggle?: () => void;
+  /** The reason a row is red (unresolved binding, unsupported param); null = fine. */
+  problem?: string | null;
+  selected?: boolean;
+  /** Line number from the top of the list: the panel windows its rows, the row sits at index x row height. */
+  index?: number;
+  testId?: string;
+};
+
+export function TrackRow({
+  label,
+  depth,
+  kind,
+  expandable,
+  expanded,
+  onToggle,
+  problem,
+  selected,
+  index,
+  testId,
+}: TrackRowProps) {
+  return (
+    <ListRow
+      variant="tree"
+      role="treeitem"
+      aria-level={depth + 1}
+      aria-expanded={expandable ? !!expanded : undefined}
+      selected={selected}
+      tone={problem ? 'error' : undefined}
+      tip={problem ?? undefined}
+      className="rr-track-row"
+      data-kind={kind}
+      data-problem={problem ? '' : undefined}
+      data-testid={testId}
+      style={{ ['--rr-i' as string]: index ?? 0, ['--rr-depth' as string]: depth }}
+    >
+      <ListRow
+        as="button"
+        variant="tree"
+        className="rr-lrow-sub rr-tree-toggle rr-track-toggle"
+        aria-label={expandable ? `${expanded ? 'Collapse' : 'Expand'} ${label}` : undefined}
+        aria-hidden={expandable ? undefined : true}
+        tabIndex={-1}
+        disabled={!expandable}
+        onClick={onToggle}
+      >
+        {expandable ? (expanded ? '▾' : '▸') : ''}
+      </ListRow>
+      <span className="rr-track-mark" aria-hidden />
+      <span className="rr-truncate rr-track-label">{label}</span>
+    </ListRow>
+  );
+}
