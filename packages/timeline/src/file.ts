@@ -24,12 +24,17 @@ export const TIMELINES_DIR = 'timelines';
 export const TIMELINE_FILE_SUFFIX = '.timeline.json';
 const TIMELINE_NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
+/** Windows device names: `CON.timeline.json` etc. cannot be created there (any extension part). */
+const WINDOWS_RESERVED_RE = /^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$/i;
+
 export function isTimelineName(name: unknown): name is string {
-  return typeof name === 'string' && TIMELINE_NAME_RE.test(name);
+  return typeof name === 'string' && TIMELINE_NAME_RE.test(name) && !WINDOWS_RESERVED_RE.test(name);
 }
 
 /** `timelines/<name>.timeline.json` (relative to the sketch folder). Throws on an invalid name. */
 export function timelineFileName(name: string): string {
+  if (typeof name === 'string' && TIMELINE_NAME_RE.test(name) && WINDOWS_RESERVED_RE.test(name))
+    throw new Error(`invalid timeline name: ${name} (a reserved Windows device name)`);
   if (!isTimelineName(name)) throw new Error(`invalid timeline name: ${String(name)}`);
   return `${TIMELINES_DIR}/${name}${TIMELINE_FILE_SUFFIX}`;
 }

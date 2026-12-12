@@ -6,6 +6,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -187,6 +188,22 @@ describe('scene file (SC01)', () => {
     expect(readFileSync(sceneBackupPath(path), 'utf8')).toBe(text);
     expect(readFileSync(path, 'utf8')).toBe(text); // the next save replaces it, not the load
     expect(logs.join('\n')).toMatch(/kept a copy/);
+  });
+
+  it('a symlink at <file>.bad is not written through; the file is kept and not saved over', async () => {
+    const path = scenePath(tmp(), 'main');
+    mkdirSync(join(path, '..'), { recursive: true });
+    writeFileSync(path, '{ nope');
+    const victim = join(path, '..', 'victim.txt');
+    symlinkSync(victim, sceneBackupPath(path)); // dangling
+    const r = await readSceneFile(
+      path,
+      'main',
+      async () => cube,
+      () => {},
+    );
+    expect(r.origin).toBe('unreadable');
+    expect(existsSync(victim)).toBe(false);
   });
 
   it('without a last-good scene a bad file starts from the default scene (SC05)', async () => {

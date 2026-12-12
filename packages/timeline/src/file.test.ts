@@ -162,4 +162,13 @@ describe('timeline file names (0014 Q33)', () => {
     expect(isTimelineName('')).toBe(false);
     expect(() => timelineFileName('../x')).toThrow();
   });
+
+  it('rejects Windows reserved device names (any case), with a clear message', () => {
+    for (const n of ['CON', 'nul', 'Aux', 'PRN', 'COM1', 'com9', 'LPT3', 'lpt0'])
+      expect(isTimelineName(n)).toBe(false);
+    expect(() => timelineFileName('con')).toThrow(/reserved Windows device name/);
+    expect(isTimelineName('console')).toBe(true);
+    expect(isTimelineName('com10')).toBe(true);
+    expect(isTimelineName('con-1')).toBe(true);
+  });
 });
