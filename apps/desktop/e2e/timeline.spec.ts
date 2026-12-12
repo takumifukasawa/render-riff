@@ -118,8 +118,16 @@ test('timeline: Play + seek shows the curve values and pixels; Stop restores; Ed
 
     // Play (the director waits: playOnAwake false), seek frame 0 -> the curve start
     await client.result('commands.run', { id: 'play.toggle' });
+    // wait for the first Play frame: RA1 shows the director in Edit too, so its presence does
+    // not mean Play; `seq` is set only by a frame that evaluated the timeline (no Preview so far)
     await expect
-      .poll(async () => (await state('timeline.state')).director?.timeline, { timeout: 30_000 })
+      .poll(
+        async () => {
+          const s = await state('timeline.state');
+          return s.seq !== null ? s.director?.timeline : null;
+        },
+        { timeout: 30_000 },
+      )
       .toBe('e2e-sample');
     const s0 = await state('timeline.seek', { frame: 0 });
     await liveAt(s0.seq, 0, 1);
