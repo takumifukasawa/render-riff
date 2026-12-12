@@ -12,7 +12,7 @@ import type {
   NamedEasing,
   TimelineAsset,
 } from '@render-riff/timeline';
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { NumberField, Select, type NumberFieldProps, type SelectOption } from '../kit';
 import {
   clipEaseCurveOps,
@@ -36,26 +36,39 @@ export type NumberEdit = (
 /**
  * The NumberField callbacks of a document number: a drag = one replace transaction (ops from the
  * document at the drag start), a typed value = one undo step. One drag at a time: the start
- * document lives in a ref, so a re-render during the drag (the value changes) keeps it.
+ * document and the drag's own target live in a ref, so a re-render during the drag (the value
+ * changes) keeps them. When the target changes (another file shown) or the panel unmounts
+ * mid-drag, the drag is cancelled on its own document and the field's later callbacks do nothing.
  */
 export function useNumberEdit(target: EditTarget | null, report: Report): NumberEdit {
-  const start = useRef<TimelineAsset | null>(null);
+  const drag = useRef<{ target: EditTarget; start: TimelineAsset } | null>(null);
+  useEffect(
+    () => () => {
+      const d = drag.current;
+      drag.current = null;
+      if (d) d.target.cancel();
+    },
+    [target],
+  );
   return useCallback(
     (label, opsOf) => ({
       onDragStart: () => {
         const doc = target?.doc() ?? null;
-        start.current = doc && target!.begin(label) ? doc : null;
+        drag.current = doc && target!.begin(label) ? { target: target!, start: doc } : null;
       },
       onDrag: (v) => {
-        if (start.current && target) report(target.replace(opsOf(start.current, v)));
+        const d = drag.current;
+        if (d) report(d.target.replace(opsOf(d.start, v)));
       },
       onDragEnd: () => {
-        if (start.current && target) report(target.commit());
-        start.current = null;
+        const d = drag.current;
+        drag.current = null;
+        if (d) report(d.target.commit());
       },
       onDragCancel: () => {
-        if (start.current && target) target.cancel();
-        start.current = null;
+        const d = drag.current;
+        drag.current = null;
+        if (d) d.target.cancel();
         report(null);
       },
       onSubmit: (v) => {

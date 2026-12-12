@@ -15,8 +15,9 @@
  *   store has seen (its own saves return theirs) is skipped. Fallback: the hashes of the last 8
  *   texts written; a matching entry is an echo.
  * - Outside changes: taken over as one undo step "Changed outside the app" (consecutive ones merge)
- *   when nothing is unsaved; else the editor's version wins (overwrites the file at the next save)
- *   and the Console says so. A file that became bad / unreadable keeps the last valid version and
+ *   when nothing is unsaved; else the editor's version wins and the Console says so: the file
+ *   counts as unsaved (`diskDiffersRev`) until main writes a save after that outside version, also
+ *   when the transaction is then cancelled or a save in flight was older. A file that became bad / unreadable keeps the last valid version and
  *   its history and shows a banner (`timelineDocBanner`) until a save or Reload from disk. A file
  *   deleted on disk drops its document unless it has unsaved edits.
  *
@@ -52,6 +53,11 @@ import type {
 } from '../../../shared/timeline-files';
 
 export const TIMELINE_AUTOSAVE_MS = 400;
+/** The waits before retrying a failed save (the n-th failure in a row waits the n-th; then the last). */
+export const TIMELINE_SAVE_RETRY_MS: readonly number[] = [1000, 2000, 5000, 10_000, 30_000];
+
+export const timelineSaveRetryMs = (failures: number): number =>
+  TIMELINE_SAVE_RETRY_MS[Math.min(Math.max(failures, 1), TIMELINE_SAVE_RETRY_MS.length) - 1]!;
 /** How many written texts are remembered for the echo fallback. */
 export const TIMELINE_WRITTEN_HASHES = 8;
 
@@ -85,6 +91,15 @@ export type TimelineDocFile = {
   inFlight: number;
   /** The newest save failed (no later one succeeded). */
   saveFailed: boolean;
+  /** Failed saves in a row (the retry backoff). */
+  failures: number;
+  /**
+   * The editor kept its version over an outside change (0029 §2): the file on disk holds that
+   * outside version (its rev) until a save main answers with a newer rev. Counts as unsaved.
+   */
+  diskDiffersRev: number | null;
+  /** A save was sent after `diskDiffersRev` was set (its answer clears it). */
+  sentSinceDiffers: boolean;
   writtenHashes: string[];
   disk: TimelineDiskProblem | null;
   timer: unknown;
@@ -108,6 +123,11 @@ export type TimelineDocs = {
   files: Map<string, TimelineDocFile>;
   /** The newest snapshot seq applied (an older one arriving late is dropped). */
   seq: number;
+  /**
+   * The editor's revision of the timelines (0029 §3, `timeline.list.snapshot`): grows with every
+   * change reported to the listeners (documents, files, status); 0 until the first snapshot.
+   */
+  rev: number;
   deps: TimelineDocsDeps;
   listeners: Set<(c: TimelineDocsChange) => void>;
   /** Settles when every save sent so far has. */
@@ -115,7 +135,14 @@ export type TimelineDocs = {
 };
 
 export function createTimelineDocs(deps: TimelineDocsDeps): TimelineDocs {
-  return { files: new Map(), seq: 0, deps, listeners: new Set(), chain: Promise.resolve() };
+  return {
+    files: new Map(),
+    seq: 0,
+    rev: 0,
+    deps,
+    listeners: new Set(),
+    chain: Promise.resolve(),
+  };
 }
 
 export function subscribeTimelineDocs(
@@ -127,6 +154,7 @@ export function subscribeTimelineDocs(
 }
 
 function emit(docs: TimelineDocs, c: TimelineDocsChange): void {
+  docs.rev++;
   for (const cb of [...docs.listeners]) cb(c);
 }
 
@@ -150,13 +178,22 @@ export function timelineDoc(docs: TimelineDocs, name: string): TimelineAsset | n
   return (docs.files.get(name)?.history?.doc as TimelineAsset | undefined) ?? null;
 }
 
+/** The document is not what the file on disk holds (an edit, or the editor won a takeover). */
+const pending = (f: TimelineDocFile): boolean =>
+  f.history !== null && (f.history.doc !== f.savedDoc || f.diskDiffersRev !== null);
+
 /** Unsaved edits, an open transaction or a save in flight. */
 export function timelineDocBusy(f: TimelineDocFile): boolean {
   const h = f.history;
-  return h !== null && (h.tx !== null || f.inFlight > 0 || h.doc !== f.savedDoc);
+  return h !== null && (h.tx !== null || f.inFlight > 0 || pending(f));
 }
 
-export type TimelineDocStatus = 'saved' | 'unsaved' | 'saving';
+/**
+ * What the panel shows per file: `failed` = the newest save failed and the document is still not
+ * on disk (it is retried with backoff, `TIMELINE_SAVE_RETRY_MS`); a `status` change is emitted on
+ * every transition.
+ */
+export type TimelineDocStatus = 'saved' | 'unsaved' | 'saving' | 'failed';
 
 export function timelineDocStatus(docs: TimelineDocs, name: string): TimelineDocStatus | null {
   const f = docs.files.get(name);
@@ -164,8 +201,10 @@ export function timelineDocStatus(docs: TimelineDocs, name: string): TimelineDoc
   const h = f.history;
   if (!h) return 'saved';
   if (h.tx !== null) return 'unsaved';
-  if (f.inFlight > 0 && h.doc === f.sentDoc) return 'saving';
-  return h.doc === f.savedDoc ? 'saved' : 'unsaved';
+  if (f.inFlight > 0 && h.doc === f.sentDoc && (f.diskDiffersRev === null || f.sentSinceDiffers))
+    return 'saving';
+  if (!pending(f)) return 'saved';
+  return f.saveFailed ? 'failed' : 'unsaved';
 }
 
 export type TimelineDocBanner = { message: string; problems: string[]; action: 'reload' };
@@ -316,15 +355,19 @@ function cancelTimer(docs: TimelineDocs, f: TimelineDocFile): void {
 }
 
 /** Arm the autosave of `f` (not while a transaction is open: the commit arms it). */
-function schedule(docs: TimelineDocs, f: TimelineDocFile): void {
+function schedule(
+  docs: TimelineDocs,
+  f: TimelineDocFile,
+  ms = docs.deps.debounceMs ?? TIMELINE_AUTOSAVE_MS,
+): void {
   cancelTimer(docs, f);
   const h = f.history;
-  if (!h || h.tx || h.doc === f.savedDoc) return;
+  if (!h || h.tx || !pending(f)) return;
   const set = docs.deps.setTimer ?? ((cb, ms) => setTimeout(cb, ms));
   f.timer = set(() => {
     f.timer = null;
     saveTimelineDocNow(docs, f.name);
-  }, docs.deps.debounceMs ?? TIMELINE_AUTOSAVE_MS);
+  }, ms);
 }
 
 /**
@@ -336,12 +379,13 @@ export function saveTimelineDocNow(docs: TimelineDocs, name: string): Promise<vo
   if (!f) return docs.chain;
   cancelTimer(docs, f);
   const h = f.history;
-  if (!h || h.doc === f.savedDoc) return docs.chain;
+  if (!h || !pending(f)) return docs.chain;
   const doc = h.doc;
   const text = serializeTimelineFile(doc as TimelineAsset);
   f.writtenHashes = [...f.writtenHashes, timelineTextHash(text)].slice(-TIMELINE_WRITTEN_HASHES);
   f.inFlight++;
   f.sentDoc = doc;
+  if (f.diskDiffersRev !== null) f.sentSinceDiffers = true;
   let sent: Promise<TimelineWriteResult>;
   try {
     sent = docs.deps.save(name, text); // now, not after the previous save answered
@@ -354,16 +398,30 @@ export function saveTimelineDocNow(docs: TimelineDocs, name: string): Promise<vo
       f.rev = Math.max(f.rev, r.rev);
       f.savedDoc = doc; // main answers in the order the saves were sent
       f.saveFailed = false;
+      f.failures = 0;
       f.disk = null; // the file holds a valid version again
+      // written after the outside version the editor won over: the file is ours again
+      if (f.diskDiffersRev !== null && r.rev > f.diskDiffersRev) {
+        f.diskDiffersRev = null;
+        f.sentSinceDiffers = false;
+      }
+      // still differs (the outside write came after this save): save again
+      if (f.inFlight === 0 && f.timer === null) schedule(docs, f);
       emit(docs, { kind: 'status', name });
     },
     (e: unknown) => {
       f.inFlight--;
       f.saveFailed = true;
+      f.failures++;
+      // retried with backoff (a transient error: disk full, a locked file); an edit meanwhile
+      // saves sooner, a transaction's commit arms it
+      const wait = timelineSaveRetryMs(f.failures);
+      const retry = f.inFlight === 0 && f.timer === null && pending(f) && !f.history?.tx;
       docs.deps.log(
         'error',
-        `Could not save ${timelineFileName(name)}: ${e instanceof Error ? e.message : String(e)}`,
+        `Could not save ${timelineFileName(name)}: ${e instanceof Error ? e.message : String(e)}; ${retry ? `retrying in ${wait / 1000} s` : 'the next save retries'}`,
       );
+      if (retry) schedule(docs, f, wait);
       emit(docs, { kind: 'status', name });
     },
   );
@@ -406,6 +464,9 @@ function newFile(e: TimelineFileEntry): TimelineDocFile {
     rev: e.rev ?? 0,
     inFlight: 0,
     saveFailed: false,
+    failures: 0,
+    diskDiffersRev: null,
+    sentSinceDiffers: false,
     writtenHashes: [],
     disk: diskProblem(e),
     timer: null,
@@ -488,7 +549,12 @@ function outsideChange(docs: TimelineDocs, f: TimelineDocFile, e: TimelineFileEn
       `${file} changed on disk, but it has unsaved edits in the app: the app's version is kept and overwrites the file at the next save`,
     );
     f.disk = null;
-    schedule(docs, f);
+    // unsaved until a save main writes after this version (the commit / cancel of an open
+    // transaction or the answer of a save in flight arms it; an armed timer stays)
+    f.diskDiffersRev = e.rev ?? f.rev;
+    f.sentSinceDiffers = false;
+    emit(docs, { kind: 'status', name: f.name });
+    if (!f.history.tx && f.inFlight === 0 && f.timer === null) schedule(docs, f);
     return;
   }
   takeover(docs, f, e.timeline);
@@ -498,11 +564,25 @@ function takeover(docs: TimelineDocs, f: TimelineDocFile, timeline: TimelineAsse
   const h = f.history!;
   const r = takeoverDoc(h, timeline);
   if (!r.ok) {
-    docs.deps.log('warn', `${timelineFileName(f.name)} changed on disk but was not taken over`);
+    // the file on disk is not the document and the app can't use it: the banner says so (else
+    // the status would read "saved" while they differ); the next save or a Reload clears it
+    const e = r.error;
+    const problems =
+      e.reason === 'invalid'
+        ? e.problems.slice(0, 5).map((p) => (p.path ? `${p.path}: ${p.message}` : p.message))
+        : [e.message];
+    f.disk = { status: 'bad', problems };
+    docs.deps.log(
+      'warn',
+      `${timelineFileName(f.name)} changed on disk but was not taken over: ${problems.join('; ')}`,
+    );
+    emit(docs, { kind: 'status', name: f.name });
     return false;
   }
   f.savedDoc = h.doc;
   f.disk = null;
+  f.diskDiffersRev = null;
+  f.sentSinceDiffers = false;
   if (r.ops.length > 0) emit(docs, { kind: 'ops', name: f.name, ops: r.ops, source: 'takeover' });
   emit(docs, { kind: 'status', name: f.name });
   return true;
@@ -511,7 +591,7 @@ function takeover(docs: TimelineDocs, f: TimelineDocFile, timeline: TimelineAsse
 /**
  * The banner's Reload from disk: read main's current snapshot and take the file over even with
  * unsaved edits (one undo step; an open transaction is cancelled first). False when the file is
- * still unusable or gone (the banner stays).
+ * still unusable or gone (the banner stays), or main could not be asked (logged; never rejects).
  */
 export async function reloadTimelineDocFromDisk(
   docs: TimelineDocs,
@@ -519,7 +599,18 @@ export async function reloadTimelineDocFromDisk(
 ): Promise<boolean> {
   const f = docs.files.get(name);
   if (!f || !docs.deps.get) return false;
-  const snap = await docs.deps.get();
+  let snap: TimelineSnapshot;
+  try {
+    snap = await docs.deps.get();
+  } catch (err) {
+    docs.deps.log(
+      'warn',
+      `Could not reload ${timelineFileName(name)} from disk: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return false;
+  }
+  // a snapshot applied meanwhile may have dropped (or replaced) the file: leave it alone
+  if (docs.files.get(name) !== f) return false;
   const e = snap.timelines.find((t) => t.name === name);
   if (e?.rev !== undefined) f.rev = Math.max(f.rev, e.rev);
   if (!e || e.status !== 'ok') {

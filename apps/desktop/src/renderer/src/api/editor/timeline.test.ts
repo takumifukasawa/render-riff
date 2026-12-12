@@ -40,7 +40,7 @@ describe('editor timeline handlers (TB3)', () => {
     expect(await f.call('timeline.list')).toMatchObject({
       ok: true,
       result: {
-        snapshot: 3,
+        snapshot: f.docs.rev,
         timelines: [
           {
             name: 'intro',
@@ -94,5 +94,16 @@ describe('editor timeline handlers (TB3)', () => {
       ok: false,
       error: { code: 'invalid' },
     });
+  });
+});
+
+describe('timeline.list snapshot is the editor rev (RB1, 0029 §3)', () => {
+  it('grows on an editor edit (not only on main snapshots)', async () => {
+    const f = fixture();
+    const before = (await f.call('timeline.list')) as { result: { snapshot: number } };
+    expect(before.result.snapshot).toBeGreaterThan(0);
+    editTimelineDoc(f.docs, 'intro', [{ op: 'set', path: ['duration'], value: 60_000 }]);
+    const after = (await f.call('timeline.list')) as { result: { snapshot: number } };
+    expect(after.result.snapshot).toBeGreaterThan(before.result.snapshot);
   });
 });

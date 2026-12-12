@@ -26,6 +26,8 @@ import {
   timelineDocStatus,
   undoTimelineDoc,
   TIMELINE_AUTOSAVE_MS,
+  TIMELINE_SAVE_RETRY_MS,
+  timelineSaveRetryMs,
   TIMELINE_BAD_FILE_BANNER,
   type TimelineDocs,
   type TimelineDocsChange,
@@ -401,5 +403,141 @@ describe('TimelineDocs: outside changes (takeover)', () => {
     expect(timelineDoc(h.docs, 'b')!.duration).toBe(700);
     expect(h.changes.flatMap((c) => (c.kind === 'removed' ? [c.name] : []))).toEqual(['a']);
     expect(h.logs).toHaveLength(1);
+  });
+});
+
+describe('TimelineDocs: the editor wins over an outside change (RB1, 0029 §2)', () => {
+  it('during a transaction that is then cancelled: the doc stays unsaved and is saved over the file', async () => {
+    const h = harness();
+    const docs = loaded(h);
+    beginTimelineDocTx(docs, 'a', 'replace');
+    replaceTimelineDocTx(docs, 'a', setDuration(650));
+    applyTimelineSnapshot(docs, snap(2, ok('a', 2, asset(1200))));
+    expect(h.logs[0]!.message).toMatch(/overwrites the file at the next save/);
+    cancelTimelineDocTx(docs, 'a');
+    expect(timelineDoc(docs, 'a')!.duration).toBe(600);
+    expect(timelineDocStatus(docs, 'a')).toBe('unsaved');
+    h.tick();
+    expect(h.saves).toHaveLength(1);
+    expect(JSON.parse(h.saves[0]!.text).duration).toBe(600);
+    expect(timelineDocStatus(docs, 'a')).toBe('saving');
+    h.saves[0]!.resolve(3);
+    await flushMicro();
+    expect(timelineDocStatus(docs, 'a')).toBe('saved');
+    expect(h.timers.size).toBe(0);
+  });
+
+  it('during a save in flight: once it is answered (older than the outside write) it saves again', async () => {
+    const h = harness();
+    const docs = loaded(h);
+    editTimelineDoc(docs, 'a', setDuration(700));
+    h.tick();
+    applyTimelineSnapshot(docs, snap(2, ok('a', 3, asset(1200))));
+    expect(timelineDoc(docs, 'a')!.duration).toBe(700);
+    h.saves[0]!.resolve(2); // main wrote ours before the outside write
+    await flushMicro();
+    expect(timelineDocStatus(docs, 'a')).toBe('unsaved');
+    h.tick();
+    expect(h.saves).toHaveLength(2);
+    expect(JSON.parse(h.saves[1]!.text).duration).toBe(700);
+    h.saves[1]!.resolve(4);
+    await flushMicro();
+    expect(timelineDocStatus(docs, 'a')).toBe('saved');
+  });
+
+  it('a save answered after the outside write needs no second save', async () => {
+    const h = harness();
+    const docs = loaded(h);
+    editTimelineDoc(docs, 'a', setDuration(700));
+    h.tick();
+    applyTimelineSnapshot(docs, snap(2, ok('a', 3, asset(1200))));
+    h.saves[0]!.resolve(4);
+    await flushMicro();
+    expect(timelineDocStatus(docs, 'a')).toBe('saved');
+    expect(h.timers.size).toBe(0);
+  });
+
+  it('a later outside change is not taken over while the file still differs', () => {
+    const h = harness();
+    const docs = loaded(h);
+    beginTimelineDocTx(docs, 'a', 'replace');
+    applyTimelineSnapshot(docs, snap(2, ok('a', 2, asset(1200))));
+    cancelTimelineDocTx(docs, 'a');
+    applyTimelineSnapshot(docs, snap(3, ok('a', 3, asset(1300))));
+    expect(timelineDoc(docs, 'a')!.duration).toBe(600);
+    expect(h.logs).toHaveLength(2);
+  });
+});
+
+describe('TimelineDocs: a failed save (RB1)', () => {
+  it('is retried with backoff without a new edit; the status is failed until a save succeeds', async () => {
+    const h = harness();
+    const docs = loaded(h);
+    editTimelineDoc(docs, 'a', setDuration(700));
+    h.tick();
+    h.saves[0]!.reject(new Error('EACCES'));
+    await flushMicro();
+    expect(timelineDocStatus(docs, 'a')).toBe('failed');
+    expect(h.logs).toHaveLength(1);
+    expect(h.logs[0]).toMatchObject({ level: 'error' });
+    expect(h.logs[0]!.message).toMatch(/Could not save timelines\/a\.timeline\.json: EACCES.*retr/);
+    const delays = () => [...h.timers.values()].map((t) => t.ms);
+    expect(delays()).toEqual([TIMELINE_SAVE_RETRY_MS[0]]);
+    // the retry fails again: a longer wait
+    [...h.timers.values()][0]!.cb();
+    h.timers.clear();
+    expect(h.saves).toHaveLength(2);
+    expect(timelineDocStatus(docs, 'a')).toBe('saving');
+    h.saves[1]!.reject(new Error('EACCES'));
+    await flushMicro();
+    expect(delays()).toEqual([TIMELINE_SAVE_RETRY_MS[1]]);
+    [...h.timers.values()][0]!.cb();
+    h.timers.clear();
+    h.saves[2]!.resolve(3);
+    await flushMicro();
+    expect(timelineDocStatus(docs, 'a')).toBe('saved');
+    expect(h.timers.size).toBe(0);
+  });
+
+  it('the wait stops growing at the last step', () => {
+    const last = TIMELINE_SAVE_RETRY_MS[TIMELINE_SAVE_RETRY_MS.length - 1]!;
+    expect(timelineSaveRetryMs(1)).toBe(TIMELINE_SAVE_RETRY_MS[0]);
+    expect(timelineSaveRetryMs(99)).toBe(last);
+  });
+});
+
+describe('TimelineDocs: takeover and Reload edge cases (RB1)', () => {
+  it('an outside version the history refuses shows the banner (not "saved" while the file differs)', () => {
+    const h = harness();
+    const docs = loaded(h);
+    const broken = { ...asset(600), duration: -5 } as TimelineAsset;
+    applyTimelineSnapshot(docs, snap(2, ok('a', 2, broken)));
+    expect(timelineDoc(docs, 'a')!.duration).toBe(600);
+    const banner = timelineDocBanner(docs, 'a');
+    expect(banner).not.toBeNull();
+    expect(banner!.problems.length).toBeGreaterThan(0);
+    expect(h.logs[0]!.message).toMatch(/not taken over/);
+  });
+
+  it('a failed Reload from disk resolves false and says why (no unhandled rejection)', async () => {
+    const h = harness({ get: () => Promise.reject(new Error('ipc gone')) });
+    const docs = loaded(h);
+    await expect(reloadTimelineDocFromDisk(docs, 'a')).resolves.toBe(false);
+    expect(h.logs.at(-1)!.message).toMatch(
+      /Could not reload timelines\/a\.timeline\.json.*ipc gone/,
+    );
+  });
+
+  it('a file dropped while Reload waits is left alone', async () => {
+    let answer: (s: TimelineSnapshot) => void = () => {};
+    const h = harness({ get: () => new Promise((r) => (answer = r)) });
+    const docs = loaded(h);
+    const pendingReload = reloadTimelineDocFromDisk(docs, 'a');
+    applyTimelineSnapshot(docs, snap(2)); // deleted on disk, nothing unsaved: dropped
+    expect(timelineDocFile(docs, 'a')).toBeNull();
+    const before = h.changes.length;
+    answer(snap(3, ok('a', 9, asset(900))));
+    expect(await pendingReload).toBe(false);
+    expect(h.changes.slice(before).filter((c) => c.kind === 'ops')).toEqual([]);
   });
 });

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { createTimelineAsset } from '@render-riff/timeline';
+import {
+  MAX_TIMELINE_FILE_BYTES,
+  createTimelineAsset,
+  serializeTimelineFile,
+  type TimelineAsset,
+} from '@render-riff/timeline';
 import { fullTimeline } from '@render-riff/timeline/src/test-fixtures';
 import type { TimelineFileEntry } from '../../../../shared/timeline-files';
 import {
@@ -12,10 +17,11 @@ import {
   type TimelineDocsChange,
 } from '../../timeline/docs';
 import { createApiHandlerRegistry, dispatchApiCall } from '../registry';
+import { TIMELINE_APPLY_MAX_LABEL } from '../../../../shared/api/methods-timeline';
 import { registerEditorTimelineHandlers, type EditorTimelineEditing } from './timeline';
 
 /** TB5 (decision 0029 §4): timeline.apply / timeline.create on the editor's documents. */
-function fixture(opts: { createFails?: string } = {}) {
+function fixture(opts: { createFails?: string; notReady?: boolean } = {}) {
   const logs: string[] = [];
   const docs = createTimelineDocs({
     save: () => new Promise(() => {}),
@@ -37,7 +43,11 @@ function fixture(opts: { createFails?: string } = {}) {
   });
   const created: [string, unknown][] = [];
   const ed: EditorTimelineEditing = {
-    seq: () => seq,
+    ready: () => !opts.notReady,
+    seq: () => {
+      if (opts.notReady) throw new Error('seq read before the scene loaded');
+      return seq;
+    },
     create: (name, o) => {
       if (opts.createFails) return Promise.reject(new Error(opts.createFails));
       created.push([name, o]);
@@ -190,5 +200,109 @@ describe('timeline.create (TB5)', () => {
     expect(e).toMatchObject({ code: 'invalid', data: { path: ['name'] } });
     expect(e.message).toContain('EEXIST');
     expect(e.message).not.toContain('Error invoking');
+  });
+});
+
+describe('timeline.apply / create before the scene loads (RB1)', () => {
+  it('refuses with noEditor BEFORE applying, so a retry does not double the edit', async () => {
+    const f = fixture({ notReady: true });
+    const e = fail(await f.call('timeline.apply', { name: 'intro', ops: [dur(300_000)] }));
+    expect(e.code).toBe('noEditor');
+    expect(timelineDoc(f.docs, 'intro')!.duration).toBe(240_000);
+    expect(f.changes.filter((c) => c.kind === 'ops')).toEqual([]);
+  });
+
+  it('timeline.create does not make the file', async () => {
+    const f = fixture({ notReady: true });
+    const e = fail(await f.call('timeline.create', { name: 'fresh' }));
+    expect(e.code).toBe('noEditor');
+    expect(f.created).toEqual([]);
+  });
+});
+
+describe('timeline.apply limits (RB1)', () => {
+  const bigTrack = (id: string, n: number) => ({
+    id,
+    kind: 'param',
+    param: 'post.bloom',
+    clips: [
+      {
+        id: `${id}-c`,
+        start: 0,
+        duration: n * 10 + 10,
+        curves: [
+          {
+            keys: Array.from({ length: n }, (_, i) => ({
+              tick: i * 10,
+              value: i + 0.123456789,
+              interpolation: 'linear',
+            })),
+          },
+        ],
+      },
+    ],
+  });
+
+  it('refuses a result larger than the 16 MB file limit; nothing applies', async () => {
+    const base = createTimelineAsset(100_000_000);
+    const tracks: unknown[] = [];
+    base.tracks = tracks as TimelineAsset['tracks'];
+    while (serializeTimelineFile(base).length < MAX_TIMELINE_FILE_BYTES - 1_000_000)
+      tracks.push(bigTrack(`t${tracks.length}`, 50_000));
+    const logs: string[] = [];
+    const docs = createTimelineDocs({
+      save: () => new Promise(() => {}),
+      log: (_l, m) => void logs.push(m),
+      setTimer: () => 0,
+      clearTimer: () => {},
+    });
+    applyTimelineSnapshot(docs, {
+      seq: 1,
+      timelines: [{ name: 'big', status: 'ok', timeline: base, rev: 1 }],
+    });
+    const reg = createApiHandlerRegistry('editor');
+    registerEditorTimelineHandlers(reg, () => docs, {
+      seq: () => 1,
+      create: () => Promise.reject(),
+    });
+    const r = await dispatchApiCall(reg, {
+      id: 1,
+      method: 'timeline.apply',
+      params: {
+        name: 'big',
+        ops: [{ op: 'insert', path: ['tracks'], value: bigTrack('more', 40_000) }],
+      },
+    });
+    const e = fail(r);
+    expect(e.code).toBe('invalid');
+    expect(e.data?.['path']).toEqual(['ops']);
+    expect(e.message).toMatch(/16 MB/);
+    expect(timelineDoc(docs, 'big')!.tracks).toHaveLength(tracks.length);
+    expect(logs.join('\n')).toMatch(/was not applied/);
+  });
+
+  it(`caps the label at ${TIMELINE_APPLY_MAX_LABEL} characters`, async () => {
+    const f = fixture();
+    const long = 'x'.repeat(TIMELINE_APPLY_MAX_LABEL + 1);
+    const e = fail(await f.call('timeline.apply', { name: 'intro', label: long, ops: [dur(1)] }));
+    expect(e).toMatchObject({ code: 'invalid', data: { path: ['label'] } });
+    expect(timelineDoc(f.docs, 'intro')!.duration).toBe(240_000);
+    const okLabel = 'y'.repeat(TIMELINE_APPLY_MAX_LABEL);
+    expect(
+      await f.call('timeline.apply', { name: 'intro', label: okLabel, ops: [dur(300_000)] }),
+    ).toMatchObject({ ok: true });
+  });
+});
+
+describe('timeline.apply refusals all go to the Console (RB1, 0029 §4)', () => {
+  it('shape, label and name refusals are logged once each', async () => {
+    const f = fixture();
+    await f.call('timeline.apply', { name: 'intro', ops: [] });
+    await f.call('timeline.apply', { name: 'intro', label: '', ops: [dur(1)] });
+    await f.call('timeline.apply', { name: 'nope', ops: [dur(1)] });
+    await f.call('timeline.apply', { name: 'intro', ops: [dur(-5)] });
+    expect(f.logs).toHaveLength(4);
+    expect(f.logs[0]).toMatch(/not applied to timeline intro: ops must be a non-empty array/);
+    expect(f.logs[2]).toMatch(/not applied to timeline nope: no timeline "nope"/);
   });
 });
