@@ -30,7 +30,7 @@ import {
 } from './entity-sections';
 import { keepPathOfRow } from './keep-paths';
 import { filterSections, globalSections, inspectorSections } from './inspector-model';
-import { decimalsOf, formatNumber, parseNumberText, scrubValue } from './number-field-model';
+import { decimalsOf, formatNumber, parseNumberText, scrubValue } from '../kit';
 import { getComponentSections } from './EntityRows';
 import {
   primaryAnd,

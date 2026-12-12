@@ -72,7 +72,9 @@ import { fieldDropProps } from '../project/project-dnd';
 import {
   Button,
   ColorField,
+  decimalsOf,
   DropdownMenu,
+  NumberField,
   Select,
   Slider,
   TextField,
@@ -81,7 +83,6 @@ import {
   type SelectOption,
 } from '../kit';
 import { SCENE_RESTART_COMMAND } from '../ui/restart-commands';
-import { decimalsOf } from './number-field-model';
 import { clampProp, colorOfHex, hexOfColor, numberStepOf, refOptions } from './prop-values';
 import { Note, Readout, Row, Toggle } from './controls';
 import { DirectorPreviewRow, DirectorTimelineRow } from './DirectorRows';
@@ -110,7 +111,6 @@ import {
   type ComponentSectionRegistry,
 } from './entity-sections';
 import type { SectionSpec } from './inspector-model';
-import { NumberField } from './NumberField';
 import { registerPostProcessSections } from './PostProcessRows';
 
 export type EntityRowCtx = {

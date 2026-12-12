@@ -14,6 +14,7 @@ import {
   ListBox,
   ListRow,
   Notice,
+  NumberField,
   Section,
   Select,
   Slider,
@@ -28,6 +29,16 @@ import { TEXT_LONG, TEXT_SHORT, type StableBlock, type StableCtx } from './stabl
 const noop = () => {};
 const row = (children: React.ReactNode) => <div className="rr-stable-row">{children}</div>;
 const stack = (children: React.ReactNode) => <div className="rr-stable-stack">{children}</div>;
+/** NumberField callbacks of a display-only block. */
+const NUMBER_NOOP = {
+  step: 0.001,
+  precision: 3,
+  onDragStart: noop,
+  onDrag: noop,
+  onDragEnd: noop,
+  onDragCancel: noop,
+  onSubmit: noop,
+};
 const st = (name: string) => ({ 'data-stable': name });
 
 const stateProps = (c: StableCtx) => ({
@@ -382,6 +393,39 @@ export const PART_BLOCKS: StableBlock[] = [
               <Spinbutton aria-label="Other" value={0}>
                 0.000
               </Spinbutton>
+            )}
+          </FieldRow>
+        </>,
+      ),
+  },
+  {
+    id: 'numberfield',
+    title: 'NumberField (drag / type)',
+    texts: ['0', '-12345.678', '88888.888', '1'],
+    states: ['hover', 'focus-visible', 'disabled'],
+    items: '.rr-field, .rr-number',
+    render: (c) =>
+      stack(
+        <>
+          <FieldRow label="Ease in">
+            {() => (
+              <NumberField
+                {...NUMBER_NOOP}
+                label="Ease in"
+                testId="stable-numberfield"
+                value={Number(c.text) || 0}
+                disabled={c.disabled}
+              />
+            )}
+          </FieldRow>
+          <FieldRow label="Other">
+            {() => (
+              <NumberField
+                {...NUMBER_NOOP}
+                label="Other"
+                testId="stable-numberfield-other"
+                value={0}
+              />
             )}
           </FieldRow>
         </>,
