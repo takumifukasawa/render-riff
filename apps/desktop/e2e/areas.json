@@ -686,7 +686,11 @@
         "apps/desktop/src/main/timeline-*.ts",
         "apps/desktop/src/shared/timeline-files.ts",
         "apps/desktop/src/preload/timeline.ts",
-        "apps/desktop/src/renderer/src/host/engine-service/{timeline,timeline-core}.ts"
+        "apps/desktop/src/renderer/src/host/engine-service/{timeline,timeline-core}.ts",
+        "apps/desktop/src/shared/api/methods-timeline.ts",
+        "apps/desktop/src/renderer/src/api/timeline-transport.ts",
+        "apps/desktop/src/renderer/src/api/output/timeline.ts",
+        "apps/desktop/src/renderer/src/commands/timeline-commands.ts"
       ],
       "specs": []
     }

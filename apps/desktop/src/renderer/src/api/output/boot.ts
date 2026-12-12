@@ -19,6 +19,7 @@ import type { Scene } from '@render-riff/scene';
 import type { SceneMirror } from '../../scene/scene-mirror';
 import { CAPTURE_INTERNAL } from '../../../../shared/api/methods-capture';
 import { captureOutputFrame, type OutputCaptureSources } from './capture';
+import { registerOutputTimelineHandlers, type OutputTimelineSources } from './timeline';
 import { sceneGetLiveAfter, sceneGetRuntimeAfter } from './scene';
 import { outputStatusPart, type OutputStatusSources } from './status';
 
@@ -35,6 +36,8 @@ export type OutputDocumentSources = {
   mirror: () => SceneMirror | null;
   /** SA08: the effective scene (authored + the scripts' override patch) of the mirror. */
   effective: (m: SceneMirror) => Scene;
+  /** TL10: the engine service's timeline feature (`timeline.*` methods). */
+  timeline?: OutputTimelineSources;
 };
 
 export function bootOutputApi(
@@ -54,6 +57,7 @@ export function bootOutputApi(
   registerApiHandler(reg, DOCUMENT_INTERNAL.sceneGetLive, (p) =>
     sceneGetLiveAfter({ mirror: doc.mirror, playing: status.playing, effective: doc.effective }, p),
   );
+  if (doc.timeline) registerOutputTimelineHandlers(reg, doc.timeline); // TL10 timeline.*
   if (capture)
     registerApiHandler(reg, CAPTURE_INTERNAL.frame, (p) => captureOutputFrame(capture, p));
   connectApiHandlerRegistry(reg, control);

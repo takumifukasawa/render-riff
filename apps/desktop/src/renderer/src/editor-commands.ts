@@ -10,6 +10,7 @@ import { startEditorApplyCommand } from './editor/apply-command';
 import { getFunctionSessions } from './editor/functions/app-functions';
 import { dirtyIdsFunctionSessions } from './editor/functions/sessions';
 import { startSceneEditCommands } from './hierarchy/scene-edit-commands';
+import { registerTimelineCommands } from './commands/timeline-commands';
 import { registerPlayCommands } from './play/play-commands';
 import { startProjectCommands } from './projects/project-commands';
 import { startSceneFileCommands } from './scene/scene-commands';
@@ -25,6 +26,8 @@ export function startEditorDocumentCommands(): () => void {
     startSceneEditCommands(reg),
     // P404 (C403's Restart = Stop + Play)
     registerPlayCommands(reg),
+    // TL10: timeline.play / pause / stop / seek / preview (0028 §6)
+    registerTimelineCommands(reg),
     // PJ02: File > New / Open / Open Recent (decision 0016); unsaved shader text asks before a switch
     startProjectCommands(reg, () => dirtyIdsFunctionSessions(getFunctionSessions())),
     // R704: editor.apply {function?, text?} (Cmd/Ctrl+Enter, the Apply button, the API)

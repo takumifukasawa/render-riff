@@ -6,6 +6,7 @@ import { initWebGPUSmoke } from './smoke';
 import { runCompilerSmoke } from './compiler-client';
 import { bootOutput } from './host/output-boot';
 import { getWindowCommands } from './commands/window-commands';
+import { registerTimelineCommands } from './commands/timeline-commands';
 import { registerOutputPlayCommands } from './play/play-commands';
 
 void initWebGPUSmoke();
@@ -14,6 +15,7 @@ bootOutput();
 // P404 (+ C403 Restart): the keys work with the output focused too. AI02: window level (the
 // external API lists them whatever React has mounted)
 registerOutputPlayCommands(getWindowCommands());
+registerTimelineCommands(getWindowCommands()); // TL10
 // Build-time switches. The hook and self-test modules are only reachable through dynamic imports
 // behind these constants, so a production build (flags unset) contains no `__renderRiffTest`.
 const SELFTEST = import.meta.env.VITE_RENDER_RIFF_SELFTEST === '1';
