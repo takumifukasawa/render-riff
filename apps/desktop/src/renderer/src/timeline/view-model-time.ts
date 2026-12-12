@@ -1,0 +1,120 @@
+/**
+ * Timeline panel view model, time axis (decision 0029 §7, §8 D5). Plain data + functions, no
+ * React / DOM: the panel draws from these numbers. A `Viewport` is the right-hand lane area:
+ * `originTick` is the tick at x = 0 (horizontal scroll), `pxPerTick` the zoom. Ticks stay
+ * unrounded; editing snaps to display frames through `snapToDisplayFrame`.
+ */
+import type { FrameRate } from '@render-riff/timeline';
+
+export type Viewport = { readonly originTick: number; readonly pxPerTick: number };
+
+export const MIN_PX_PER_FRAME = 0.01;
+export const MAX_PX_PER_FRAME = 400;
+/** Smallest distance between two ruler labels. */
+export const MIN_MAJOR_PX = 60;
+/** Smallest distance between two ruler ticks. */
+export const MIN_MINOR_PX = 6;
+
+export const tickToX = (v: Viewport, tick: number): number => (tick - v.originTick) * v.pxPerTick;
+export const xToTick = (v: Viewport, x: number): number => x / v.pxPerTick + v.originTick;
+export const pxPerFrame = (v: Viewport, ticksPerFrame: number): number =>
+  v.pxPerTick * ticksPerFrame;
+
+/** Round to the nearest display frame (ties away from zero upward as `Math.round`). */
+export const snapToDisplayFrame = (tick: number, ticksPerFrame: number): number =>
+  Math.round(tick / ticksPerFrame) * ticksPerFrame;
+
+export function visibleTickRange(v: Viewport, widthPx: number): { start: number; end: number } {
+  return { start: xToTick(v, 0), end: xToTick(v, widthPx) };
+}
+
+/** Integer frames touching the visible range: `first` = floor of the left edge, `last` = ceil of the right edge. */
+export function visibleFrameRange(
+  v: Viewport,
+  widthPx: number,
+  ticksPerFrame: number,
+): { first: number; last: number } {
+  const r = visibleTickRange(v, widthPx);
+  return { first: Math.floor(r.start / ticksPerFrame), last: Math.ceil(r.end / ticksPerFrame) };
+}
+
+const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
+
+/** Zoom by `factor` keeping the tick under `anchorX` where it is. Clamped to the zoom limits. */
+export function zoomAround(
+  v: Viewport,
+  factor: number,
+  anchorX: number,
+  ticksPerFrame: number,
+): Viewport {
+  const ppf = clamp(pxPerFrame(v, ticksPerFrame) * factor, MIN_PX_PER_FRAME, MAX_PX_PER_FRAME);
+  const pxPerTick = ppf / ticksPerFrame;
+  const anchorTick = xToTick(v, anchorX);
+  return { originTick: anchorTick - anchorX / pxPerTick, pxPerTick };
+}
+
+export const scrollByPx = (v: Viewport, dxPx: number): Viewport => ({
+  originTick: v.originTick + dxPx / v.pxPerTick,
+  pxPerTick: v.pxPerTick,
+});
+
+/** Fit `[0, duration]` into `widthPx` with `marginPx` on both sides (command `timeline.frameAll`). */
+export function frameAll(
+  duration: number,
+  widthPx: number,
+  ticksPerFrame: number,
+  marginPx = 20,
+): Viewport {
+  const usable = Math.max(1, widthPx - 2 * marginPx);
+  const ppf = clamp(
+    (usable / Math.max(1, duration)) * ticksPerFrame,
+    MIN_PX_PER_FRAME,
+    MAX_PX_PER_FRAME,
+  );
+  const pxPerTick = ppf / ticksPerFrame;
+  return { originTick: -marginPx / pxPerTick, pxPerTick };
+}
+
+export type RulerTick = { tick: number; x: number; frame: number; major: boolean };
+
+/** Frame steps tried for labels: 1-2-5 decades plus whole-second multiples of the display rate. */
+function stepCandidates(fps: number): number[] {
+  const set = new Set<number>();
+  for (let e = 0; e <= 9; e++) for (const m of [1, 2, 5]) set.add(m * 10 ** e);
+  for (const s of [1, 2, 5, 10, 30, 60, 120, 300, 600, 1800, 3600])
+    set.add(Math.max(1, Math.round(fps * s)));
+  return [...set].sort((a, b) => a - b);
+}
+
+/**
+ * Ruler ticks over `[0, widthPx]`. Labels (`major`) are on frames that are multiples of a step
+ * chosen so neighbours are >= `MIN_MAJOR_PX` apart (every frame at high zoom, whole seconds when
+ * zoomed out); minor ticks subdivide the step by 10 / 5 / 2 while they stay >= `MIN_MINOR_PX`.
+ */
+export function rulerTicks(
+  v: Viewport,
+  widthPx: number,
+  ticksPerFrame: number,
+  displayRate: FrameRate,
+): RulerTick[] {
+  const ppf = pxPerFrame(v, ticksPerFrame);
+  const fps = displayRate.num / displayRate.den;
+  const step = stepCandidates(fps).find((s) => s * ppf >= MIN_MAJOR_PX) ?? 1e10;
+  let div = 1;
+  for (const d of [10, 5, 2]) {
+    if (step % d === 0 && (step / d) * ppf >= MIN_MINOR_PX) {
+      div = d;
+      break;
+    }
+  }
+  const sub = step / div;
+  const { first, last } = visibleFrameRange(v, widthPx, ticksPerFrame);
+  const out: RulerTick[] = [];
+  for (let f = Math.ceil(first / sub) * sub; f <= last; f += sub) {
+    const tick = f * ticksPerFrame;
+    const x = tickToX(v, tick);
+    if (x < 0 || x > widthPx) continue;
+    out.push({ tick, x, frame: f, major: f % step === 0 });
+  }
+  return out;
+}

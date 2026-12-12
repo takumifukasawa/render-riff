@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest';
+import {
+  frameAll,
+  pxPerFrame,
+  rulerTicks,
+  scrollByPx,
+  snapToDisplayFrame,
+  tickToX,
+  visibleFrameRange,
+  visibleTickRange,
+  xToTick,
+  zoomAround,
+  type Viewport,
+} from './view-model-time';
+
+const TPF = 400; // 24000 ticks/s at 60 fps
+const vp = (originTick = 0, ppf = 10): Viewport => ({ originTick, pxPerTick: ppf / TPF });
+
+describe('tick <-> x', () => {
+  it('maps with scroll and zoom and round-trips', () => {
+    const v = vp(4000, 10);
+    expect(tickToX(v, 4000)).toBe(0);
+    expect(tickToX(v, 4400)).toBeCloseTo(10);
+    expect(xToTick(v, 10)).toBeCloseTo(4400);
+    expect(xToTick(v, tickToX(v, 12345))).toBeCloseTo(12345);
+    expect(pxPerFrame(v, TPF)).toBeCloseTo(10);
+  });
+  it('visible ranges', () => {
+    const v = vp(4000, 10);
+    expect(visibleTickRange(v, 100)).toEqual({ start: 4000, end: 8000 });
+    expect(visibleFrameRange(v, 105, TPF)).toEqual({ first: 10, last: 21 });
+  });
+});
+
+describe('snapping', () => {
+  it('snaps to the nearest display frame', () => {
+    expect(snapToDisplayFrame(199, TPF)).toBe(0);
+    expect(snapToDisplayFrame(201, TPF)).toBe(400);
+    expect(snapToDisplayFrame(-201, TPF)).toBe(-400);
+  });
+});
+
+describe('zoom / scroll', () => {
+  it('zoomAround keeps the tick under the anchor fixed', () => {
+    const v = vp(4000, 10);
+    const anchor = 37;
+    const before = xToTick(v, anchor);
+    const z = zoomAround(v, 2, anchor, TPF);
+    expect(pxPerFrame(z, TPF)).toBeCloseTo(20);
+    expect(xToTick(z, anchor)).toBeCloseTo(before);
+  });
+  it('clamps zoom', () => {
+    const z = zoomAround(vp(0, 10), 1e9, 0, TPF);
+    expect(pxPerFrame(z, TPF)).toBeLessThanOrEqual(400);
+    const o = zoomAround(vp(0, 10), 1e-9, 0, TPF);
+    expect(pxPerFrame(o, TPF)).toBeGreaterThanOrEqual(0.01);
+  });
+  it('scrollByPx moves the origin', () => {
+    const s = scrollByPx(vp(0, 10), 40);
+    expect(s.originTick).toBeCloseTo(1600);
+  });
+  it('frameAll fits the duration with margin', () => {
+    const v = frameAll(240_000, 600, TPF, 20);
+    expect(tickToX(v, 0)).toBeCloseTo(20);
+    expect(tickToX(v, 240_000)).toBeCloseTo(580);
+  });
+});
+
+describe('rulerTicks', () => {
+  const frames = (ppf: number, w = 800) =>
+    rulerTicks(vp(0, ppf), w, TPF, { num: 60, den: 1 }).filter((t) => t.major);
+  it('labels stay at least 60 px apart at any zoom', () => {
+    for (const ppf of [0.01, 0.1, 1, 3, 10, 40, 400]) {
+      const maj = frames(ppf, 4000);
+      for (let i = 1; i < maj.length; i++)
+        expect(maj[i]!.x - maj[i - 1]!.x).toBeGreaterThanOrEqual(60 - 1e-6);
+    }
+  });
+  it('uses every frame at high zoom and covers the visible range', () => {
+    const all = rulerTicks(vp(0, 400), 800, TPF, { num: 60, den: 1 });
+    expect(all.some((t) => t.major && t.frame === 1)).toBe(true);
+    expect(all[0]!.x).toBeGreaterThanOrEqual(-1e-6);
+    expect(all.at(-1)!.x).toBeLessThanOrEqual(800 + 1e-6);
+  });
+  it('adds minor ticks that are not too dense', () => {
+    const all = rulerTicks(vp(0, 3), 800, TPF, { num: 60, den: 1 });
+    const minors = all.filter((t) => !t.major);
+    expect(minors.length).toBeGreaterThan(0);
+    const xs = all.map((t) => t.x);
+    for (let i = 1; i < xs.length; i++)
+      expect(xs[i]! - xs[i - 1]!).toBeGreaterThanOrEqual(6 - 1e-6);
+  });
+  it('is aligned to seconds when the step is a second or more', () => {
+    const maj = frames(0.5, 4000);
+    for (const t of maj) expect(t.frame % 60).toBe(0);
+  });
+  it('handles a scrolled origin', () => {
+    const t = rulerTicks(vp(4000, 10), 100, TPF, { num: 60, den: 1 });
+    expect(t.every((x) => x.tick >= 4000 && x.tick <= 8000)).toBe(true);
+  });
+});
