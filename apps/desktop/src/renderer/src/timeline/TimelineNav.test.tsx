@@ -221,6 +221,31 @@ describe('Timeline panel transport and scrub (DOM)', () => {
     expect(readout.getAttribute('data-tip')).toBe(secondsTip(tpf * 30, asset.tickResolution, tpf));
   });
 
+  it('Escape during a ruler scrub puts the playhead back (RB2 L2)', async () => {
+    const docs = docsWith();
+    const asset = timelineDoc(docs, 'a')!;
+    const tpf = ticksPerFrame(asset.tickResolution, asset.displayRate)!;
+    const { t, calls } = fakeTransport();
+    act(() => root.render(<TimelineView {...props(docs, t)} />));
+    const ruler = tid('timeline-ruler');
+    pointer(ruler, 'pointerdown', tpf * 3);
+    pointer(ruler, 'pointermove', tpf * 6);
+    runFrames();
+    expect(tid('timeline-frame').textContent).toBe('6');
+    act(
+      () =>
+        void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
+    );
+    expect(tid('timeline-frame').textContent).toBe('0');
+    pointer(ruler, 'pointermove', tpf * 8); // the scrub is over: moves do nothing
+    pointer(ruler, 'pointerup', tpf * 8);
+    runFrames();
+    await flush();
+    const seeks = calls.filter((c) => c[0] === 'seek').map((c) => (c[1] as { tick: number }).tick);
+    expect(seeks.at(-1)).toBe(0);
+    expect(tid('timeline-frame').textContent).toBe('0');
+  });
+
   it('a file no director uses: the playhead is local, play and Preview are off', async () => {
     const docs = docsWith();
     const asset = timelineDoc(docs, 'a')!;

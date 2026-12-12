@@ -640,6 +640,29 @@ function TimelineViewBody({
       });
   };
   const scrubbing = () => scrub.current?.active === true;
+  // RB2 (L2): Escape during a scrub puts the playhead back where the press found it
+  const scrubEsc = useRef<((e: KeyboardEvent) => void) | null>(null);
+  const endScrubEsc = () => {
+    if (scrubEsc.current) window.removeEventListener('keydown', scrubEsc.current, true);
+    scrubEsc.current = null;
+  };
+  useEffect(() => endScrubEsc, []);
+  const startScrubEsc = (el: HTMLElement, pointerId: number) => {
+    endScrubEsc();
+    const from = playheadNow();
+    const onKey = (k: KeyboardEvent) => {
+      if (k.key !== 'Escape' || !scrubbing()) return;
+      k.preventDefault();
+      k.stopPropagation();
+      endScrubEsc();
+      scrub.current = { tick: from, active: false, releasedAt: Date.now() };
+      scrubSent.current = from;
+      moveTo(from, true);
+      el.releasePointerCapture?.(pointerId);
+    };
+    scrubEsc.current = onKey;
+    window.addEventListener('keydown', onKey, true);
+  };
   const rulerEdit = target ? laneEdit.ruler : null;
   const rulerProps = {
     onPointerDown: (e: PointerEvent<HTMLElement>) => {
@@ -648,6 +671,7 @@ function TimelineViewBody({
       if (rulerEdit && Math.abs(x - tickToX(viewport, asset.duration)) <= DURATION_HANDLE_PX)
         return rulerEdit.onPointerDown(e);
       e.currentTarget.setPointerCapture?.(e.pointerId);
+      startScrubEsc(e.currentTarget, e.pointerId);
       scrubSent.current = null;
       scrubAt(e);
     },
@@ -656,16 +680,19 @@ function TimelineViewBody({
       else rulerEdit?.onPointerMove(e);
     },
     onPointerUp: (e: PointerEvent<HTMLElement>) => {
+      endScrubEsc();
       if (scrubbing()) {
         scrubAt(e);
         scrub.current = { ...scrub.current!, active: false, releasedAt: Date.now() };
       } else rulerEdit?.onPointerUp(e);
     },
     onPointerCancel: (e: PointerEvent<HTMLElement>) => {
+      endScrubEsc();
       if (scrubbing()) scrub.current = { ...scrub.current!, active: false };
       else rulerEdit?.onPointerCancel(e);
     },
     onLostPointerCapture: (e: PointerEvent<HTMLElement>) => {
+      endScrubEsc();
       if (scrubbing()) scrub.current = { ...scrub.current!, active: false };
       else rulerEdit?.onLostPointerCapture(e);
     },
