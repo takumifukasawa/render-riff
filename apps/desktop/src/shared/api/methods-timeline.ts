@@ -1,6 +1,8 @@
 /**
- * The timeline methods of the external API (TL10, decision 0028 §6 / §9 / §11): the main
- * director's transport and the project's timeline files. Answered by the output window (the engine
+ * The timeline methods of the external API (TL10, decision 0028 §6 / §9 / §11): the directors'
+ * transport and the project's timeline files. TL17: every transport method and `timeline.state`
+ * take an optional `director` ({entity, component}, the shape of `timeline.state.director`;
+ * default: the main director = the first enabled one in scene order; unknown = `invalid`). Answered by the output window (the engine
  * service owns the clock and the files' last snapshot). The palette commands `timeline.play` /
  * `pause` / `stop` / `seek` / `preview` do the same through `commands.run`.
  *
@@ -25,10 +27,24 @@ export type ApiTimelineState = {
   seq: number | null;
 };
 
-/** One of `tick` / `frame` / `seconds` (exactly one, a finite number >= 0). */
-export type TimelineSeekParams = { tick?: number; frame?: number; seconds?: number };
+/**
+ * TL17: a director (a `timelineDirector` component). `timeline` is accepted and ignored, so a
+ * `timeline.state.director` can be passed back as it is.
+ */
+export type TimelineDirectorParam = { entity: string; component: string; timeline?: string };
 
-export type TimelinePreviewParams = { on?: boolean };
+/** One of `tick` / `frame` / `seconds` (exactly one, a finite number >= 0), on `director`. */
+export type TimelineSeekParams = {
+  tick?: number;
+  frame?: number;
+  seconds?: number;
+  director?: TimelineDirectorParam;
+};
+
+export type TimelinePreviewParams = { on?: boolean; director?: TimelineDirectorParam };
+
+/** `timeline.state` / `play` / `pause` / `stop`. */
+export type TimelineDirectorParams = { director?: TimelineDirectorParam };
 
 /** One row of `timeline.list`. */
 export type TimelineListEntry =
@@ -56,6 +72,27 @@ export type TimelineGetResult =
 
 const NO_PARAMS = { type: 'object', properties: {}, additionalProperties: false } as const;
 
+/** TL17: the `director` param (the shape of `timeline.state.director`; `timeline` is ignored). */
+export const TIMELINE_DIRECTOR_PARAM_SCHEMA = {
+  type: 'object',
+  required: ['entity', 'component'],
+  properties: {
+    entity: { type: 'string', minLength: 1 },
+    component: { type: 'string', minLength: 1 },
+    timeline: { type: 'string' },
+  },
+  additionalProperties: false,
+} as const;
+
+const DIRECTOR_PARAMS = {
+  type: 'object',
+  properties: { director: TIMELINE_DIRECTOR_PARAM_SCHEMA },
+  additionalProperties: false,
+} as const;
+
+const DIRECTOR_NOTE =
+  ' Optional director {entity, component} (as timeline.state.director; default the main director = the first enabled in scene order; unknown is invalid).';
+
 const STATE_SCHEMA = {
   type: 'object',
   required: ['director', 'tick', 'frame', 'seconds', 'playing', 'previewing', 'seq'],
@@ -82,8 +119,9 @@ export const TIMELINE_API_METHODS: readonly ApiMethodSpec[] = [
     name: 'timeline.state',
     target: 'output',
     summary:
-      'The main director now: {director {entity, component, timeline} | null, tick, frame, seconds, playing, previewing, seq}. seq = the scene seq of the last frame that evaluated it (afterSeq of scene.get / capture).',
-    params: NO_PARAMS,
+      'A director now (several directors each have their own clock and stack in scene order, the later on top): {director {entity, component, timeline} | null, tick, frame, seconds, playing, previewing, seq}. seq = the scene seq of the last frame that evaluated it (afterSeq of scene.get / capture).' +
+      DIRECTOR_NOTE,
+    params: DIRECTOR_PARAMS,
     result: STATE_SCHEMA,
   },
   {
@@ -143,16 +181,18 @@ export const TIMELINE_API_METHODS: readonly ApiMethodSpec[] = [
     name: 'timeline.seek',
     target: 'output',
     summary:
-      'Move the main director to one of tick / frame / seconds (exactly one, >= 0; in Edit the playhead moves even without Preview). Answers timeline.state after the frame that evaluated it: wait scene.get / capture on its seq. Refused with disabled while the scene has no director.',
+      'Move a director to one of tick / frame / seconds (exactly one, >= 0; in Edit the playhead moves even without Preview). Answers timeline.state after the frame that evaluated it: wait scene.get / capture on its seq. Refused with disabled while the scene has no director.' +
+      DIRECTOR_NOTE,
     params: {
       type: 'object',
       properties: {
         tick: { type: 'number', minimum: 0 },
         frame: { type: 'number', minimum: 0 },
         seconds: { type: 'number', minimum: 0 },
+        director: TIMELINE_DIRECTOR_PARAM_SCHEMA,
       },
       minProperties: 1,
-      maxProperties: 1,
+      maxProperties: 2,
       additionalProperties: false,
     },
     result: STATE_SCHEMA,
@@ -161,34 +201,38 @@ export const TIMELINE_API_METHODS: readonly ApiMethodSpec[] = [
     name: 'timeline.play',
     target: 'output',
     summary:
-      "Start the main director's clock (independent of the editor's Play / Stop). Answers timeline.state. Refused with disabled while the scene has no director.",
-    params: NO_PARAMS,
+      "Start a director's clock (independent of the editor's Play / Stop). Answers timeline.state. Refused with disabled while the scene has no director." +
+      DIRECTOR_NOTE,
+    params: DIRECTOR_PARAMS,
     result: STATE_SCHEMA,
   },
   {
     name: 'timeline.pause',
     target: 'output',
     summary:
-      "Pause the main director's clock (evaluation continues at the playhead). Answers timeline.state. Refused with disabled while the scene has no director.",
-    params: NO_PARAMS,
+      "Pause a director's clock (evaluation continues at the playhead). Answers timeline.state. Refused with disabled while the scene has no director." +
+      DIRECTOR_NOTE,
+    params: DIRECTOR_PARAMS,
     result: STATE_SCHEMA,
   },
   {
     name: 'timeline.stop',
     target: 'output',
     summary:
-      "Transport stop of the timeline: pause and seek to tick 0 (not the editor's Play Stop: Play / Stop is play.stop). Answers timeline.state after the frame that evaluated it.",
-    params: NO_PARAMS,
+      "Transport stop of a director: pause and seek to tick 0 (not the editor's Play Stop: Play / Stop is play.stop). Answers timeline.state after the frame that evaluated it." +
+      DIRECTOR_NOTE,
+    params: DIRECTOR_PARAMS,
     result: STATE_SCHEMA,
   },
   {
     name: 'timeline.preview',
     target: 'output',
     summary:
-      'Edit Preview on / off (omit on to toggle): Edit shows the timeline values instead of the authored scene. Answers timeline.state.',
+      'Edit Preview on / off (omit on to toggle) for every director: Edit shows the timeline values instead of the authored scene. Answers timeline.state (of director when given).' +
+      DIRECTOR_NOTE,
     params: {
       type: 'object',
-      properties: { on: { type: 'boolean' } },
+      properties: { on: { type: 'boolean' }, director: TIMELINE_DIRECTOR_PARAM_SCHEMA },
       additionalProperties: false,
     },
     result: STATE_SCHEMA,

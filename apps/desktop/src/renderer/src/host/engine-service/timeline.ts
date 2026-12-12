@@ -3,26 +3,29 @@
  * ./timeline-core.ts (plain functions, vitest); this wires them:
  *
  * - the script runner's timeline evaluation (every runner frame of Play, and of Edit while
- *   Preview is on): the main director's clock steps, its values go into the runner's timeline
- *   layer, its seconds / dt into the shaders (`setTimelineRenderHost`; null without a director);
+ *   Preview is on): every director's clock steps, its values go into its own layer of the
+ *   runner's timeline stack (TL17); the main director's seconds / dt go into the shaders
+ *   (`setTimelineRenderHost`; null without a director);
  * - Play / Stop followed from `ctx.playing` before each frame and before a transport / seek /
  *   wait acts (RF1); Restart through `restart()`;
  * - the project's timeline files (TL07 snapshots; an older seq is dropped; a change rebinds);
  * - the transport: `timeline.preview` / `timeline.transport` commands, `timeline.state` /
- *   `timeline.seek` requests (seek answers after the frame that evaluated it).
+ *   `timeline.seek` requests (seek answers after the frame that evaluated it). Each names a
+ *   director (TL17; default: the main director); Preview applies to every director.
  *
  * Panic Safe needs nothing here: the runner holds the project's definitions (no project
  * `onTimeline`), the evaluation keeps running.
  */
 import type { TimelineFilesApi } from '../../../../shared/preload-api';
 import type { TimelineSnapshot } from '../../../../shared/timeline-files';
-import type { TimelineSeekTarget, TimelineState } from '../protocol';
+import type { TimelineDirectorId, TimelineSeekTarget, TimelineState } from '../protocol';
 import { addClientRenderHost, setTimelineRenderHost, type RenderHost } from '../render-host';
 import { SCRIPT_CLIENT_ORDER, type ScriptOutput } from '../script-output';
 import type { EngineContext } from './context';
 import {
   createTimelineCore,
   evaluateTimelineCore,
+  findTimelineDirectorRun,
   restartTimelineCore,
   seekTimelineCore,
   takeTimelineCoreStartSeeked,
@@ -31,9 +34,11 @@ import {
   setTimelineCoreTransport,
   setTimelineSnapshot,
   timelineCoreRunning,
+  timelineCoreDirector,
   timelineCoreSettled,
   timelineCoreState,
   type TimelineCore,
+  type TimelineDirectorRun,
 } from './timeline-core';
 
 /** A seek's answer waits at most this long for a frame that evaluates it (no frames: hidden). */
@@ -48,18 +53,22 @@ export type TimelineDeps = {
 
 export type TimelineFeature = {
   readonly core: TimelineCore;
-  /** `timeline.state` now. */
-  state(): TimelineState;
-  /** Edit Preview on / off (0028 §9). */
+  /**
+   * `timeline.state` now: of `director` (TL17; default the main director), among the directors
+   * the last evaluation / transport call saw (a read does not follow the scene). An unknown
+   * director answers `director: null`.
+   */
+  state(director?: TimelineDirectorId): TimelineState;
+  /** Edit Preview on / off (0028 §9; every director). */
   setPreview(on: boolean): void;
-  /** Transport play / pause of the main director's clock; false: no clock now. */
-  setTransport(playing: boolean): boolean;
-  /** Seek the main director; resolves after the frame that evaluated it (its seq). */
+  /** Transport play / pause of a director's clock (default the main one); false: no clock now. */
+  setTransport(playing: boolean, director?: TimelineDirectorId): boolean;
+  /** Seek a director (`to.director`, default the main one); resolves after the frame that evaluated it (its seq). */
   seek(to: TimelineSeekTarget): Promise<TimelineState>;
   /**
    * TL13: resolves after the next frame that evaluated the timeline (at once in Edit without
    * Preview; at most `TIMELINE_SEEK_WAIT_MS`): a transport / Preview change has shown by
-   * then, and `timeline.state` carries that frame's seq.
+   * then, and `timeline.state` carries that frame's seq. Every director evaluates in that frame.
    */
   whenEvaluated(): Promise<void>;
   /** TL13: the live scene of mirror revision `mirrorSeq` already carries the timeline values. */
@@ -71,13 +80,16 @@ export type TimelineFeature = {
   dispose(): void;
 };
 
-/** The tick `to` names (`tick`, else `frame`, else `seconds`); null when it names none / no timeline. */
-export function seekTick(core: TimelineCore, to: TimelineSeekTarget): number | null {
+/** The tick `to` names (`tick`, else `frame`, else `seconds`) on director `d`; null when it names none / no timeline. */
+export function seekTick(
+  d: Pick<TimelineDirectorRun, 'asset' | 'bound'> | null,
+  to: TimelineSeekTarget,
+): number | null {
   const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
   if (num(to.tick)) return to.tick;
-  const tpf = core.bound?.ticksPerFrame;
+  const tpf = d?.bound?.ticksPerFrame;
   if (num(to.frame) && tpf) return to.frame * tpf;
-  const res = core.asset?.tickResolution;
+  const res = d?.asset?.tickResolution;
   if (num(to.seconds) && res) return to.seconds * res;
   return null;
 }
@@ -85,19 +97,22 @@ export function seekTick(core: TimelineCore, to: TimelineSeekTarget): number | n
 export function createTimeline(ctx: EngineContext, deps: TimelineDeps): TimelineFeature {
   const { endpoint } = ctx;
   const { host, scripts, api } = deps;
-  const core = createTimelineCore(scripts.timelineLayer(), (message) => {
+  const core = createTimelineCore(scripts.timelineStack(), (message) => {
     console.warn(message);
     endpoint.emit({ type: 'script.warn', message });
   });
   let evaluated = false;
   let shaderClock = false;
-  let waiters: ((s: TimelineState) => void)[] = [];
+  // TL13 / TL17: each waiter gets the state of the director it asked about
+  type Waiter = { director: TimelineDirectorId | undefined; done: (s: TimelineState) => void };
+  let waiters: Waiter[] = [];
+  const stateOf = (director: TimelineDirectorId | undefined) =>
+    timelineCoreState(core, findTimelineDirectorRun(core, director));
   const answer = () => {
     if (waiters.length === 0) return;
-    const s = timelineCoreState(core);
     const w = waiters;
     waiters = [];
-    for (const r of w) r(s);
+    for (const r of w) r.done(stateOf(r.director));
   };
 
   scripts.setTimelineEvaluator((_c, f) => {
@@ -150,21 +165,29 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
       );
     if (!timelineCoreRunning(core)) answer();
   };
-  const setTransport = (playing: boolean) => {
+  const directorOf = (id: TimelineDirectorId | undefined) =>
+    timelineCoreDirector(core, ctx.sceneMirror.scene, id);
+  // the directors as the last evaluation / transport call saw them (a read does not sync: a
+  // director shows once the timeline has run, as before TL17)
+  const state = (director?: TimelineDirectorId) => stateOf(director);
+  const setTransport = (playing: boolean, director?: TimelineDirectorId) => {
     followPlaying();
-    return setTimelineCoreTransport(core, playing);
+    return setTimelineCoreTransport(directorOf(director), playing);
   };
-  const wait = (): Promise<TimelineState> =>
+  const wait = (director?: TimelineDirectorId): Promise<TimelineState> =>
     new Promise((resolve) => {
       const t = setTimeout(() => {
-        waiters = waiters.filter((w) => w !== done);
-        resolve(timelineCoreState(core));
+        waiters = waiters.filter((w) => w !== waiter);
+        resolve(stateOf(director));
       }, TIMELINE_SEEK_WAIT_MS);
-      const done = (s: TimelineState) => {
-        clearTimeout(t);
-        resolve(s);
+      const waiter: Waiter = {
+        director,
+        done: (s) => {
+          clearTimeout(t);
+          resolve(s);
+        },
       };
-      waiters.push(done);
+      waiters.push(waiter);
     });
   const whenEvaluated = async (): Promise<void> => {
     followPlaying();
@@ -172,22 +195,24 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
   };
   const seek = (to: TimelineSeekTarget): Promise<TimelineState> => {
     followPlaying();
-    const tick = seekTick(core, to);
-    if (tick === null) return Promise.resolve(timelineCoreState(core));
-    const clock = seekTimelineCore(core, tick, ctx.sceneMirror.scene);
-    if (clock)
-      scripts.seekTimeline(clock); // onSeek once (the evaluating frame reports none)
+    const d = directorOf(to.director);
+    const tick = seekTick(d, to);
+    if (!d || tick === null) return Promise.resolve(timelineCoreState(core, d));
+    const clock = seekTimelineCore(core, d, tick);
+    // onSeek once, for the main director only (the evaluating frame reports none)
+    if (clock && d === core.directors[0]) scripts.seekTimeline(clock);
     // no clock yet (Play / Preview just turned on): the playhead (Edit) or the Play seek is set
     // and the next frame creates the clock at it; Edit without Preview evaluates nothing
-    else if (!timelineCoreRunning(core)) return Promise.resolve(timelineCoreState(core));
-    return wait();
+    else if (!clock && !timelineCoreRunning(core))
+      return Promise.resolve(timelineCoreState(core, d));
+    return wait(to.director);
   };
 
   endpoint.onCommand('timeline.preview', ({ on }) => setPreview(on === true));
-  endpoint.onCommand('timeline.transport', ({ action }) => {
-    if (action === 'play' || action === 'pause') setTransport(action === 'play');
+  endpoint.onCommand('timeline.transport', ({ action, director }) => {
+    if (action === 'play' || action === 'pause') setTransport(action === 'play', director);
   });
-  endpoint.handle('timeline.state', () => timelineCoreState(core));
+  endpoint.handle('timeline.state', (req) => state(req?.director));
   endpoint.handle('timeline.seek', (to) => seek(to ?? {}));
 
   let off: (() => void) | null = null;
@@ -197,7 +222,7 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
   };
   return {
     core,
-    state: () => timelineCoreState(core),
+    state,
     setPreview,
     setTransport,
     seek,

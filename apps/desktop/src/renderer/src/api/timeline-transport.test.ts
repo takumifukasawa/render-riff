@@ -9,6 +9,7 @@ import {
   seekProblem,
   seekTimeline,
   stopTimeline,
+  timelineState,
   type TimelineTransport,
 } from './timeline-transport';
 
@@ -129,5 +130,75 @@ describe('transport operations', () => {
     expect((await previewTimeline(f.t, undefined)).previewing).toBe(true);
     expect((await previewTimeline(f.t, {})).previewing).toBe(false);
     expect(set).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('TL17: a director param', () => {
+  /** e1/timeline-director and e1/d2 exist; others answer director null (unknown). */
+  function twoDirectors() {
+    const f = fakeTransport();
+    const asked: unknown[] = [];
+    f.t.state = (d) => {
+      asked.push(d);
+      if (d && d.component !== 'timeline-director' && d.component !== 'd2')
+        return Promise.resolve({ ...f.s, director: null });
+      return Promise.resolve({
+        ...f.s,
+        director: { entity: 'e1', component: d?.component ?? 'timeline-director', timeline: 'x' },
+      });
+    };
+    const transport = f.t.transport;
+    f.t.transport = (p, d) => {
+      f.calls.push(`director ${d ? d.component : 'main'}`);
+      return transport(p, d);
+    };
+    return { ...f, asked };
+  }
+  const d2 = { entity: 'e1', component: 'd2', timeline: 'x' };
+
+  it('goes to the transport without its timeline key; defaults to the main director', async () => {
+    const f = twoDirectors();
+    expect((await playTimeline(f.t, true, { director: d2 })).director?.component).toBe('d2');
+    await playTimeline(f.t, false);
+    await stopTimeline(f.t, { director: d2 });
+    await seekTimeline(f.t, { seconds: 1, director: d2 });
+    expect(f.calls).toEqual([
+      'director d2',
+      'transport true',
+      'director main',
+      'transport false',
+      'director d2',
+      'transport false',
+      'seek {"tick":0,"director":{"entity":"e1","component":"d2"}}',
+      'seek {"seconds":1,"director":{"entity":"e1","component":"d2"}}',
+    ]);
+    expect(f.asked[0]).toEqual({ entity: 'e1', component: 'd2' });
+    expect((await timelineState(f.t, { director: d2 })).director?.component).toBe('d2');
+    expect((await timelineState(f.t, undefined)).director?.component).toBe('timeline-director');
+  });
+
+  it('an unknown director is invalid (path director) for every method; nothing runs', async () => {
+    const f = twoDirectors();
+    const director = { entity: 'e1', component: 'nope' };
+    for (const p of [
+      timelineState(f.t, { director }),
+      playTimeline(f.t, true, { director }),
+      stopTimeline(f.t, { director }),
+      seekTimeline(f.t, { tick: 1, director }),
+      previewTimeline(f.t, { on: true, director }),
+    ])
+      expect(await errorOf(p)).toMatchObject({ code: 'invalid', data: { path: ['director'] } });
+    expect(f.calls).toEqual([]);
+  });
+
+  it('a malformed director or an extra key is invalid', async () => {
+    const f = twoDirectors();
+    expect(seekProblem({ tick: 1, director: { entity: 'e1' } })).toMatch(/component/);
+    expect(seekProblem({ tick: 1, director: { ...d2, x: 1 } })).toMatch(/unknown key x/);
+    expect(seekProblem({ director: d2 })).toMatch(/exactly one/);
+    expect(seekProblem({ tick: 1, director: d2 })).toBeNull();
+    expect((await errorOf(playTimeline(f.t, true, { other: 1 }))).code).toBe('invalid');
+    expect((await errorOf(timelineState(f.t, { director: 'd2' }))).code).toBe('invalid');
+    expect(() => parsePreviewParams({ director: {} })).toThrow();
   });
 });

@@ -252,6 +252,15 @@ export function timelineDrivenFields(
   scene: Scene | null,
 ): { id: string; fields: string[] }[] {
   const by = new Map<string, Set<string>>();
+  addDrivenFields(by, layer, scene);
+  return sortedDriven(by);
+}
+
+function addDrivenFields(
+  by: Map<string, Set<string>>,
+  layer: TimelineLayer,
+  scene: Scene | null,
+): void {
   const add = (id: string, field: string) => {
     let s = by.get(id);
     if (!s) by.set(id, (s = new Set()));
@@ -267,8 +276,10 @@ export function timelineDrivenFields(
       for (const c of e.components) add(e.id, `components.${c.id}.data.enabled`);
     }
   }
-  return [...by.keys()].sort().map((id) => ({ id, fields: [...by.get(id)!].sort() }));
 }
+
+const sortedDriven = (by: Map<string, Set<string>>): { id: string; fields: string[] }[] =>
+  [...by.keys()].sort().map((id) => ({ id, fields: [...by.get(id)!].sort() }));
 
 /**
  * The warning for a script write to a held field (0028 §5); `who` names the writer (a component
@@ -389,4 +400,109 @@ function composeScalar(f: TimelineLayerField, below: unknown): unknown | undefin
   const nv = f.values[0];
   if (nv !== null && nv !== undefined) return nv;
   return blend(f, 0, isAnimatableNumber(below) ? numberOf(below) : null);
+}
+
+// ---- several directors (TL17) -------------------------------------------------------------------
+
+/**
+ * TL17 (0028 §5): the timeline layers of every enabled director, stacked in scene order (a later
+ * layer on top: it composes over the earlier ones, so it wins a field both write). The runner
+ * holds one stack; a new stack has one default layer (a lone timeline layer, as TL06).
+ */
+export type TimelineStack = {
+  /** Bottom to top. */
+  layers: readonly TimelineLayer[];
+  /** Added to the layers' revisions so the stack revision only grows when layers come and go. */
+  base: number;
+};
+
+export function createTimelineStack(): TimelineStack {
+  return { layers: [createTimelineLayer()], base: 0 };
+}
+
+/** The stack's revision: bumped by every change of what any layer shows and by `setTimelineStackLayers`. */
+export function timelineStackRevision(stack: TimelineStack): number {
+  let r = stack.base;
+  for (const l of stack.layers) r += l.revision;
+  return r;
+}
+
+/** The layers (bottom to top) the stack shows; a no-op when they are the same. Allocates (bind time). */
+export function setTimelineStackLayers(
+  stack: TimelineStack,
+  layers: readonly TimelineLayer[],
+): void {
+  if (layers.length === stack.layers.length && layers.every((l, i) => l === stack.layers[i]))
+    return;
+  const before = timelineStackRevision(stack);
+  stack.layers = layers.slice();
+  let sum = 0;
+  for (const l of stack.layers) sum += l.revision;
+  stack.base = before + 1 - sum;
+}
+
+/** Stop / Restart: every layer shows nothing (the bindings stay). */
+export function clearTimelineStack(stack: TimelineStack): void {
+  for (const l of stack.layers) clearTimelineLayer(l);
+}
+
+const layerEmpty = (l: TimelineLayer): boolean => l.held.size === 0 && l.activations.size === 0;
+
+/** Some layer shows something now. */
+export function timelineStackActive(stack: TimelineStack): boolean {
+  for (const l of stack.layers) if (!layerEmpty(l)) return true;
+  return false;
+}
+
+/** `below` with every layer on top, in order (`below` itself when nothing applies). */
+export function effectiveTimelineStack(below: Scene, stack: TimelineStack): Scene {
+  if (stack.layers.length === 1) return effectiveTimeline(below, stack.layers[0]!);
+  if (!timelineStackActive(stack)) return below;
+  let out: Entity[] | null = null;
+  for (let i = 0; i < below.entities.length; i++) {
+    const e = below.entities[i]!;
+    const next = timelineStackEntity(e, stack);
+    if (next === e) continue;
+    out ??= below.entities.slice();
+    out[i] = next;
+  }
+  return out ? { ...below, entities: out } : below;
+}
+
+/** One entity with every layer on top, in order (`e` itself when none has anything for it). */
+export function timelineStackEntity(e: Entity, stack: TimelineStack): Entity {
+  let cur = e;
+  for (const l of stack.layers) if (!layerEmpty(l)) cur = timelineEntity(cur, l);
+  return cur;
+}
+
+/** Some layer holds field `field` of entity `id` now (see `timelineHolds`). */
+export function timelineStackHolds(stack: TimelineStack, id: string, field: string): boolean {
+  for (const l of stack.layers) if (timelineHolds(l, id, field)) return true;
+  return false;
+}
+
+/** Some layer is bound to a field of entity `id` or gives it an activation now. */
+export function timelineStackDrives(stack: TimelineStack, id: string): boolean {
+  for (const l of stack.layers) if (l.byEntity.has(id) || l.activations.has(id)) return true;
+  return false;
+}
+
+/** The `enabled` the stack gives every component of entity `id` (the topmost activation), or undefined. */
+export function timelineStackActivation(stack: TimelineStack, id: string): boolean | undefined {
+  for (let i = stack.layers.length - 1; i >= 0; i--) {
+    const a = stack.layers[i]!.activations.get(id);
+    if (a !== undefined) return a;
+  }
+  return undefined;
+}
+
+/** The union of the fields every layer drives now (see `timelineDrivenFields`). */
+export function timelineStackDrivenFields(
+  stack: TimelineStack,
+  scene: Scene | null,
+): { id: string; fields: string[] }[] {
+  const by = new Map<string, Set<string>>();
+  for (const l of stack.layers) addDrivenFields(by, l, scene);
+  return sortedDriven(by);
 }

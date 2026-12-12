@@ -69,7 +69,7 @@ Params, bottom to top: declared default; Post Process Volume push (0014 two-laye
 - Activation clips default to `preExtrapolation` / `postExtrapolation` = `none` (other tracks: `hold`): visible inside the clip, hidden outside; an explicit `hold` keeps the entity on after the clip (user, 2026-12-12; UE Spawn / Unity Activation track default).
 
 ### 8. Director component
-`{type: "timelineDirector", data: {timeline: "<name>", bindings?: {...}, playOnAwake: true, wrap: "hold", enabled: true}}`. Several per scene (0014 Q33); slice A1 evaluates the first and warns about the rest, A2 evaluates all (§5 order).
+`{type: "timelineDirector", data: {timeline: "<name>", bindings?: {...}, playOnAwake: true, wrap: "hold", enabled: true}}`. Several per scene (0014 Q33); slice A1 evaluates the first and warns about the rest, A2 evaluates all (§5 order). TL17: one timeline layer per director; a field (channel) two directors animate warns once at bind. The transport / `timeline.state` take an optional `director: {entity, component}` (the shape of `timeline.state.director`; its `timeline` key is ignored; default the main director; unknown = `invalid`); Edit Preview applies to every director.
 
 ### 9. Edit mode
 - Edit shows the authored scene unless **Preview** is on. Preview turns on automatically while the Timeline panel is open (UE Sequencer) and can be toggled off; closing the panel or toggling off restores the authored values. Before the panel exists (A1), `timeline.preview on|off` is a transport / API toggle for tests and MCP.

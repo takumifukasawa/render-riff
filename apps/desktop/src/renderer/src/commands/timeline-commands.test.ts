@@ -27,6 +27,10 @@ function fixture(sendOk = true) {
     },
     request: (type: string, req: unknown) => {
       requests.push([type, req]);
+      // TL17: a director other than e/c is not in the scene
+      const d = (req as { director?: { entity: string; component: string } }).director;
+      if (type === 'timeline.state' && d && (d.entity !== 'e' || d.component !== 'c'))
+        return Promise.resolve({ ...state, director: null });
       if (type === 'timeline.seek')
         state = { ...state, tick: (req as { tick?: number }).tick ?? 99, seq: state.seq + 1 };
       return Promise.resolve(state);
@@ -49,7 +53,7 @@ describe('timeline commands', () => {
     );
     expect(infos.find((i) => i.id === 'timeline.seek')).toMatchObject({ argsOptional: false });
     expect(infos.find((i) => i.id === 'timeline.preview')).toMatchObject({ argsOptional: true });
-    expect(infos.find((i) => i.id === 'timeline.play')).toMatchObject({ args: null });
+    expect(infos.find((i) => i.id === 'timeline.play')).toMatchObject({ argsOptional: true });
     for (const i of infos) expect(i.effects).toEqual([]); // not refused from the API
   });
 
@@ -96,5 +100,37 @@ describe('timeline commands', () => {
     await expect(
       runCommandFromApi(down.reg, { id: 'timeline.play', allowRelaunch: false }),
     ).rejects.toMatchObject({ apiError: { code: 'noOutput' } });
+  });
+
+  it('TL17: a director param goes to the engine; an unknown one is invalid', async () => {
+    const f = fixture();
+    const director = { entity: 'e', component: 'c' };
+    const r = await runCommandFromApi(f.reg, {
+      id: 'timeline.play',
+      args: { director: { ...director, timeline: 'intro' } }, // a state.director passed back
+      allowRelaunch: false,
+    });
+    expect(r).toMatchObject({ result: { playing: true } });
+    expect(f.sent).toEqual([{ type: 'timeline.transport', action: 'play', director }]);
+    await runCommandFromApi(f.reg, {
+      id: 'timeline.seek',
+      args: { frame: 3, director },
+      allowRelaunch: false,
+    });
+    expect(f.requests.at(-1)).toEqual(['timeline.seek', { frame: 3, director }]);
+    await expect(
+      runCommandFromApi(f.reg, {
+        id: 'timeline.pause',
+        args: { director: { entity: 'e', component: 'nope' } },
+        allowRelaunch: false,
+      }),
+    ).rejects.toMatchObject({ apiError: { code: 'invalid', data: { path: ['director'] } } });
+    await expect(
+      runCommandFromApi(f.reg, {
+        id: 'timeline.stop',
+        args: { director: { entity: 'e' } },
+        allowRelaunch: false,
+      }),
+    ).rejects.toMatchObject({ apiError: { code: 'invalid' } });
   });
 });

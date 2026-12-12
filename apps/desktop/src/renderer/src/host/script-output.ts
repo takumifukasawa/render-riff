@@ -19,15 +19,17 @@
  * scene ops), and an empty one at once on Stop / Restart.
  *
  * TL06 (decision 0028 §5): the runner's timeline layer sits on top of the patch in `view` (the
- * timeline evaluation, TL08, applies its output to `timelineLayer()`); `timelineFields()` lists the
- * fields it drives now for the editor ("Driven by timeline", TL11). Stop / Restart clear it.
+ * timeline evaluation, TL08, applies its output to `timelineStack()`: one layer per director, TL17);
+ * `timelineFields()` lists the fields they drive now (the union) for the editor ("Driven by
+ * timeline", TL11). Stop / Restart clear them.
  */
 import {
   createScriptRunner,
   effectiveScriptRunner,
   execScriptRunner,
   overrideFields,
-  timelineDrivenFields,
+  timelineStackDrivenFields,
+  timelineStackRevision,
   holdProjectScriptRunner,
   midiFeed,
   resetMidiFeed,
@@ -49,7 +51,7 @@ import {
   type OverridePatch,
   type Scene,
   type ScriptErrorReport,
-  type TimelineLayer,
+  type TimelineStack,
   type TimelineEvaluator,
   type ScriptRunnerStatus,
   type ScriptTimeline,
@@ -140,12 +142,13 @@ export type ScriptOutput = {
   /** SA04b: the override patch now (the runner's own object: copy it before keeping it). */
   patch(): OverridePatch;
   /**
-   * TL06: the timeline layer (0028 §5) on top of the patch: the timeline evaluation (TL08) binds
-   * and applies its output to it (`bindTimelineLayer` / `applyTimelineOutput` /
-   * `clearTimelineLayer`); Stop / Restart clear it.
+   * TL06 / TL17: the timeline layers (0028 §5) on top of the patch, one per director in scene
+   * order: the timeline evaluation (TL08) sets them (`setTimelineStackLayers`), binds and applies
+   * its output to each (`bindTimelineLayer` / `applyTimelineOutput` / `clearTimelineLayer`);
+   * Stop / Restart clear them.
    */
-  timelineLayer(): TimelineLayer;
-  /** TL06: the fields the timeline drives now (entity id + field; activations expanded). */
+  timelineStack(): TimelineStack;
+  /** TL06: the fields the timeline drives now (entity id + field; activations expanded; every layer). */
   timelineFields(): { id: string; fields: string[] }[];
   /** TL08: the timeline evaluation of every runner frame (null: none; the host clock). */
   setTimelineEvaluator(evaluate: TimelineEvaluator | null): void;
@@ -308,7 +311,7 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
   let sentTimeline: ScriptOverridesEvent['entities'] = [];
   const sendOverrides = (force: boolean) => {
     const entities = overrideFields(runner.overrides);
-    const timeline = timelineDrivenFields(runner.timelineLayer, d.scene());
+    const timeline = timelineStackDrivenFields(runner.timelineStack, d.scene());
     const key = JSON.stringify([entities, timeline]);
     if (!force && key === sentKey) return;
     sentKey = key;
@@ -380,7 +383,7 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
   let viewRevision = 0;
   const view = <M extends ScriptViewSource>(m: M): M => {
     const patch = runner.overrides.revision;
-    const timeline = runner.timelineLayer.revision;
+    const timeline = timelineStackRevision(runner.timelineStack);
     if (
       cache &&
       cache.from === m &&
@@ -445,8 +448,8 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
     drivenFields: () => sent,
     timelineDrivenFields: () => sentTimeline,
     patch: () => runner.overrides.patch,
-    timelineLayer: () => runner.timelineLayer,
-    timelineFields: () => timelineDrivenFields(runner.timelineLayer, d.scene()),
+    timelineStack: () => runner.timelineStack,
+    timelineFields: () => timelineStackDrivenFields(runner.timelineStack, d.scene()),
     setTimelineEvaluator: (evaluate) => setTimelineEvaluatorScriptRunner(runner, evaluate),
     seekTimeline: (clock) => seekScriptRunner(runner, clock),
     setPreview: (on) => {

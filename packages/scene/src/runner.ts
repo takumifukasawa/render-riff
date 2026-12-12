@@ -77,14 +77,18 @@ import {
   type Overrides,
 } from './override';
 import {
-  createTimelineLayer,
-  clearTimelineLayer,
-  effectiveTimeline,
-  timelineActivation,
-  timelineEntity,
+  clearTimelineStack,
+  createTimelineStack,
+  effectiveTimelineStack,
   timelineHeldWarning,
-  timelineHolds,
+  timelineStackActivation,
+  timelineStackActive,
+  timelineStackDrives,
+  timelineStackEntity,
+  timelineStackHolds,
+  timelineStackRevision,
   type TimelineLayer,
+  type TimelineStack,
 } from './timeline-layer';
 import { scriptWarnOnce } from './script-warn';
 import {
@@ -234,6 +238,12 @@ export type ScriptRunner = {
    * instances' onEnable / onDisable.
    */
   readonly timelineLayer: TimelineLayer;
+  /**
+   * TL17 (0028 §5): the timeline layers of every director, stacked in scene order (a later
+   * director on top). Starts with `timelineLayer` as its one layer; the timeline evaluation sets
+   * one layer per director (`setTimelineStackLayers`). Everything reads the stack.
+   */
+  readonly timelineStack: TimelineStack;
   /** Who `ctx.write` writes as right now (an instance / system key; null = outside a hook). */
   owner: string | null;
   /** The frame's authored entities by id, in scene order (`ctx.write` checks values on these). */
@@ -259,6 +269,7 @@ const EMPTY_SCENE: Scene = { version: SCENE_VERSION, entities: [] };
 
 export function createScriptRunner(o: ScriptRunnerOptions = {}): ScriptRunner {
   const seed = (o.seed ?? 1) >>> 0;
+  const stack = createTimelineStack();
   const r: ScriptRunner = {
     registry: o.registry ?? moduleRegistry,
     seed,
@@ -277,7 +288,8 @@ export function createScriptRunner(o: ScriptRunnerOptions = {}): ScriptRunner {
     frameBase: EMPTY_SCENE,
     frameLayerRevision: 0,
     overrides: createOverrides(),
-    timelineLayer: createTimelineLayer(),
+    timelineLayer: stack.layers[0]!,
+    timelineStack: stack,
     owner: null,
     byId: new Map(),
     views: new Map(),
@@ -378,17 +390,17 @@ function teardownScriptRunner(r: ScriptRunner): void {
   r.views.clear();
   r.shapes.clear();
   clearOverrides(r.overrides);
-  clearTimelineLayer(r.timelineLayer);
+  clearTimelineStack(r.timelineStack);
 }
 
 /** SA04: the scene as it renders (the override patch over `authored`, TL06 the timeline layer on top). */
 export function effectiveScriptRunner(r: ScriptRunner, authored: Scene): Scene {
-  return effectiveTimeline(effective(authored, r.overrides.patch), r.timelineLayer);
+  return effectiveTimelineStack(effective(authored, r.overrides.patch), r.timelineStack);
 }
 
 /** TL06: one entity as it renders (patch, then the timeline layer). */
 function entityNow(r: ScriptRunner, e: Entity): Entity {
-  return timelineEntity(effectiveEntity(e, r.overrides.patch), r.timelineLayer);
+  return timelineStackEntity(effectiveEntity(e, r.overrides.patch), r.timelineStack);
 }
 
 /**
@@ -396,11 +408,11 @@ function entityNow(r: ScriptRunner, e: Entity): Entity {
  * held) and warns once per writer type (a component type, a module's systems).
  */
 function warnTimelineHeld(r: ScriptRunner, id: string, path: OverridePath): void {
-  const layer = r.timelineLayer;
-  if (layer.held.size === 0 && layer.activations.size === 0) return;
+  const stack = r.timelineStack;
+  if (!timelineStackActive(stack)) return;
   const fields =
     path.length === 1 ? ['transform.t', 'transform.r', 'transform.s'] : [path.join('.')];
-  const field = fields.find((f) => timelineHolds(layer, id, f));
+  const field = fields.find((f) => timelineStackHolds(stack, id, f));
   if (field === undefined || r.owner === null) return;
   const parts = r.owner.split('\u0000');
   const who = parts[0] === 'system' ? `the ${parts[1]} system` : `${parts[2]} (a script component)`;
@@ -451,8 +463,8 @@ function componentDataNow(
 ): (key: string) => { found: boolean; value?: unknown } {
   return (key) => {
     // TL06: a value the timeline layer holds shows over the patch
-    const e = r.timelineLayer.byEntity.has(id) ? r.byId.get(id) : undefined;
-    if (e && timelineHolds(r.timelineLayer, id, `components.${item.id}.data.${key}`)) {
+    const e = timelineStackDrives(r.timelineStack, id) ? r.byId.get(id) : undefined;
+    if (e && timelineStackHolds(r.timelineStack, id, `components.${item.id}.data.${key}`)) {
       const c = entityNow(r, e).components.find((x) => x.id === item.id);
       if (c && Object.prototype.hasOwnProperty.call(c.data, key))
         return { found: true, value: c.data[key] };
@@ -584,7 +596,7 @@ function componentDataView(r: ScriptRunner, id: string, item: ComponentItem): Js
     () => {
       // TL06: with the timeline layer on top when it drives this entity
       const e = r.byId.get(id);
-      if (e && (r.timelineLayer.byEntity.has(id) || r.timelineLayer.activations.has(id))) {
+      if (e && timelineStackDrives(r.timelineStack, id)) {
         const c = entityNow(r, e).components.find((x) => x.id === item.id);
         if (c) return c.data;
       }
@@ -774,8 +786,8 @@ function beginFrame(r: ScriptRunner, scene: Scene, f: RunnerFrame): ScriptContex
   }
   // the scripts see the effective scene (their own writes of the previous frames)
   r.frameBase = effective(scene, r.overrides.patch);
-  r.frameLayerRevision = r.timelineLayer.revision;
-  const ctx = makeCtx(r, effectiveTimeline(r.frameBase, r.timelineLayer), f);
+  r.frameLayerRevision = timelineStackRevision(r.timelineStack);
+  const ctx = makeCtx(r, effectiveTimelineStack(r.frameBase, r.timelineStack), f);
   r.lastCtx = ctx;
   return ctx;
 }
@@ -786,9 +798,10 @@ function beginFrame(r: ScriptRunner, scene: Scene, f: RunnerFrame): ScriptContex
  * timeline values. Script writes made during the frame still show only through the entity views.
  */
 function refreshTimelineScene(r: ScriptRunner, ctx: ScriptContext): void {
-  if (r.timelineLayer.revision === r.frameLayerRevision) return;
-  r.frameLayerRevision = r.timelineLayer.revision;
-  (ctx as { scene: Scene }).scene = effectiveTimeline(r.frameBase, r.timelineLayer);
+  const rev = timelineStackRevision(r.timelineStack);
+  if (rev === r.frameLayerRevision) return;
+  r.frameLayerRevision = rev;
+  (ctx as { scene: Scene }).scene = effectiveTimelineStack(r.frameBase, r.timelineStack);
 }
 
 /** TL05: timeline evaluation, then onSeek / onTimeline (0028 §6). */
@@ -902,7 +915,8 @@ function syncInstances(
   r.instances = next;
   // TL06 (0028 §7): an activation of the timeline layer gives every component its `enabled`
   const enabledNow = (inst: Instance): boolean =>
-    timelineActivation(r.timelineLayer, inst.self.entity.id) ?? componentEnabled(inst.item.data);
+    timelineStackActivation(r.timelineStack, inst.self.entity.id) ??
+    componentEnabled(inst.item.data);
   for (const inst of order) {
     if (inst.state === 'enabled' && !enabledNow(inst)) {
       inst.state = 'disabled';

@@ -1,19 +1,23 @@
 /**
- * TL08 (decision 0028 §6 / §8 / §9): the timeline runtime's decisions, plain data + functions with
- * no window / endpoint / host in reach (the wiring is ./timeline.ts). It picks the main director
- * (the first enabled `timelineDirector` in scene order; the others are warned once and ignored in
- * A1), binds its timeline to the authored scene, keeps the director's clock across Play / Stop /
- * Restart / seek / Edit Preview and writes each frame's values into the runner's timeline layer.
+ * TL08 / TL17 (decision 0028 §5 / §6 / §8 / §9): the timeline runtime's decisions, plain data +
+ * functions with no window / endpoint / host in reach (the wiring is ./timeline.ts). Every enabled
+ * `timelineDirector` is evaluated with its own clock, binding and timeline layer; the layers stack
+ * in scene order (a later director on top; a field two directors write warns once at bind). The
+ * MAIN director (the first enabled one in scene order) drives `ctx.timeline`, `onTimeline` /
+ * `onSeek` and the shader clock. Each director's clock is kept across Play / Stop / Restart / seek
+ * / Edit Preview and writes each frame's values into its layer.
  *
- * - Play: the clock starts at tick 0 (`playOnAwake` false: paused at 0); Restart goes back to 0;
- *   Stop drops the clock (the runner clears the layer). `wrap: stop` at the end clears the layer.
- * - Edit Preview: a paused clock at the Edit playhead (kept across Play and toggles); the
- *   transport may play / pause / seek it. Off drops the clock (the runner restores authored).
- * - A seek between frames returns the clock for the runner's `onSeek` (once); the frame that
- *   evaluates it reports no seek, and a loop wrap is not a seek.
- * - A new timeline snapshot, a scene change or a director change rebinds; a director's renamed
- *   `timeline` restarts its clock at 0. Missing / bad files and bind problems warn once each
- *   (until the next snapshot) and never throw.
+ * - Play: every clock starts at tick 0 (`playOnAwake` false: paused at 0); Restart goes back to 0;
+ *   Stop drops the clocks (the runner clears the layers). `wrap: stop` at the end clears that
+ *   director's layer.
+ * - Edit Preview (every director): a paused clock at that director's Edit playhead (kept across
+ *   Play and toggles); the transport may play / pause / seek it. Off drops the clocks.
+ * - A seek between frames returns the clock (the main director's goes to the runner's `onSeek`,
+ *   once); the frame that evaluates it reports no seek, and a loop wrap is not a seek.
+ * - A new timeline snapshot, a scene change or a director change rebinds that director; a
+ *   renamed `timeline` restarts only its clock at 0; a director disabled / removed drops only its
+ *   layer and clock. Missing / bad files and bind problems warn once each (until the next
+ *   snapshot) and never throw.
  */
 import {
   bindTimeline,
@@ -35,6 +39,8 @@ import {
   bindTimelineLayer,
   clearTimelineLayer,
   componentEnabled,
+  createTimelineLayer,
+  setTimelineStackLayers,
   TIMELINE_DIRECTOR_COMPONENT,
   timelineDirectorPlayOnAwake,
   timelineDirectorWrap,
@@ -42,11 +48,12 @@ import {
   type Scene,
   type ScriptTimeline,
   type TimelineLayer,
+  type TimelineStack,
 } from '@render-riff/scene';
 import type { TimelineFileEntry, TimelineSnapshot } from '../../../../shared/timeline-files';
-import type { TimelineState } from '../protocol';
+import type { TimelineDirectorId, TimelineState } from '../protocol';
 
-export type { TimelineState };
+export type { TimelineDirectorId, TimelineState };
 
 /** A `timelineDirector` component of the scene. */
 export type TimelineDirectorRef = {
@@ -55,17 +62,14 @@ export type TimelineDirectorRef = {
   readonly data: JsonObject;
 };
 
-export type TimelineCore = {
+/** One enabled director's runtime: its clock, binding and timeline layer. */
+export type TimelineDirectorRun = {
+  readonly entity: string;
+  readonly component: string;
+  /** The component's data in the scene last seen. */
+  data: JsonObject;
+  /** Its own layer in the runner's stack (0028 §5: one per director, scene order). */
   readonly layer: TimelineLayer;
-  readonly warn: (message: string) => void;
-  /** Warnings given since the last snapshot (each once). */
-  readonly warned: Set<string>;
-  snapshotSeq: number;
-  readonly files: Map<string, TimelineFileEntry>;
-  /** Play (the editor's state) vs Edit. */
-  playing: boolean;
-  preview: boolean;
-  director: TimelineDirectorRef | null;
   /** The director's `timeline` the clock belongs to. */
   timelineName: string;
   asset: TimelineAsset | null;
@@ -73,7 +77,6 @@ export type TimelineCore = {
   /** The inputs of `bound` (rebind when one changes). */
   bindScene: Scene | null;
   bindAsset: TimelineAsset | null;
-  bindDirector: string;
   out: TimelineOutput | null;
   clock: TimelineClock | null;
   /** The layer was cleared by `wrap: stop` (not filled again until the clock moves back). */
@@ -84,44 +87,74 @@ export type TimelineCore = {
   playSeek: number | null;
   /** RF4: the Play clock started at a `playSeek`: its first frame reports a seek (onSeek once). */
   startSeeked: boolean;
+  /** Reused `ctx.timeline` value (no allocation per frame). */
+  readonly scriptClock: { -readonly [K in keyof ScriptTimeline]: ScriptTimeline[K] };
+};
+
+export type TimelineCore = {
+  /** The runner's layer stack: one layer per enabled director, in scene order. */
+  readonly stack: TimelineStack;
+  readonly warn: (message: string) => void;
+  /** Warnings given since the last snapshot (each once). */
+  readonly warned: Set<string>;
+  snapshotSeq: number;
+  readonly files: Map<string, TimelineFileEntry>;
+  /** Play (the editor's state) vs Edit. */
+  playing: boolean;
+  preview: boolean;
+  /** The enabled directors in scene order; [0] is the main director. */
+  directors: TimelineDirectorRun[];
+  /** A binding or the director list changed: look for fields two directors write (once). */
+  conflictsDirty: boolean;
   /** RF1: Play / Preview on since the last evaluating frame (the layer is not applied yet). */
   starting: boolean;
   /** Seq of the last frame that evaluated. */
   seq: number | null;
   /** Frames evaluated (a seek's answer waits for the next one). */
   frames: number;
-  /** Reused `ctx.timeline` value (no allocation per frame). */
-  readonly scriptClock: { -readonly [K in keyof ScriptTimeline]: ScriptTimeline[K] };
 };
 
 export function createTimelineCore(
-  layer: TimelineLayer,
+  stack: TimelineStack,
   warn: (message: string) => void,
 ): TimelineCore {
   return {
-    layer,
+    stack,
     warn,
     warned: new Set(),
     snapshotSeq: 0,
     files: new Map(),
     playing: false,
     preview: false,
-    director: null,
-    timelineName: '',
+    directors: [],
+    conflictsDirty: false,
+    starting: false,
+    seq: null,
+    frames: 0,
+  };
+}
+
+function createDirectorRun(
+  entity: string,
+  component: string,
+  data: JsonObject,
+): TimelineDirectorRun {
+  return {
+    entity,
+    component,
+    data,
+    layer: createTimelineLayer(),
+    timelineName: directorTimeline(data),
     asset: null,
     bound: null,
     bindScene: null,
     bindAsset: null,
-    bindDirector: '',
     out: null,
     clock: null,
     stopCleared: false,
     editTick: 0,
     playSeek: null,
     startSeeked: false,
-    starting: false,
-    seq: null,
-    frames: 0,
     scriptClock: { time: 0, frame: 0, tick: 0, dt: 0, playing: false },
   };
 }
@@ -132,25 +165,14 @@ const warnOnce = (core: TimelineCore, message: string): void => {
   core.warn(message);
 };
 
-/**
- * The directors of `scene` in scene order: `main` = the first enabled one; `ignored` = the other
- * enabled ones (A1 evaluates one director; 0028 §8).
- */
-export function findTimelineDirectors(scene: Scene): {
-  main: TimelineDirectorRef | null;
-  ignored: TimelineDirectorRef[];
-} {
-  let main: TimelineDirectorRef | null = null;
-  const ignored: TimelineDirectorRef[] = [];
-  for (const e of scene.entities) {
-    for (const c of e.components) {
-      if (c.type !== TIMELINE_DIRECTOR_COMPONENT || !componentEnabled(c.data)) continue;
-      const ref = { entity: e.id, component: c.id, data: c.data };
-      if (main) ignored.push(ref);
-      else main = ref;
-    }
-  }
-  return { main, ignored };
+/** The enabled directors of `scene` in scene order (the first is the main director; 0028 §6). */
+export function findTimelineDirectors(scene: Scene): TimelineDirectorRef[] {
+  const out: TimelineDirectorRef[] = [];
+  for (const e of scene.entities)
+    for (const c of e.components)
+      if (c.type === TIMELINE_DIRECTOR_COMPONENT && componentEnabled(c.data))
+        out.push({ entity: e.id, component: c.id, data: c.data });
+  return out;
 }
 
 /** A new snapshot of the project's timeline files (an older `seq` is dropped: false). */
@@ -163,10 +185,80 @@ export function setTimelineSnapshot(core: TimelineCore, snap: TimelineSnapshot):
   return true;
 }
 
-const directorTimeline = (d: TimelineDirectorRef | null): string => {
-  const t = d?.data['timeline'];
+function directorTimeline(data: JsonObject | null | undefined): string {
+  const t = data?.['timeline'];
   return typeof t === 'string' ? t : '';
-};
+}
+
+const runLabel = (d: TimelineDirectorRun): string => `${d.entity}/${d.component}`;
+
+/**
+ * Follows the enabled directors of `scene` (scene order). No allocation while the list is the
+ * same; a change keeps the runs of the directors still there, drops the others (their layers
+ * leave the stack) and sets the stack's layers.
+ */
+export function syncTimelineDirectors(core: TimelineCore, scene: Scene): void {
+  const list = core.directors;
+  let i = 0;
+  let same = true;
+  for (const e of scene.entities) {
+    for (const c of e.components) {
+      if (c.type !== TIMELINE_DIRECTOR_COMPONENT || !componentEnabled(c.data)) continue;
+      const d = list[i];
+      if (same && d && d.entity === e.id && d.component === c.id) d.data = c.data;
+      else same = false;
+      i++;
+    }
+  }
+  if (same && i === list.length) return;
+  const prev = new Map(list.map((d) => [`${d.entity}\u0000${d.component}`, d]));
+  const next: TimelineDirectorRun[] = [];
+  const taken = new Set<string>();
+  for (const ref of findTimelineDirectors(scene)) {
+    const key = `${ref.entity}\u0000${ref.component}`;
+    if (taken.has(key)) continue;
+    taken.add(key);
+    const run = prev.get(key) ?? createDirectorRun(ref.entity, ref.component, ref.data);
+    run.data = ref.data;
+    next.push(run);
+  }
+  for (const d of list)
+    if (!taken.has(`${d.entity}\u0000${d.component}`)) clearTimelineLayer(d.layer);
+  core.directors = next;
+  setTimelineStackLayers(
+    core.stack,
+    next.map((d) => d.layer),
+  );
+  core.conflictsDirty = true;
+}
+
+/** The main director's run (the first enabled one), or null. */
+export const mainTimelineDirector = (core: TimelineCore): TimelineDirectorRun | null =>
+  core.directors[0] ?? null;
+
+/** The run of director `id` among the ones last synced (no scene read), or null. */
+export function findTimelineDirectorRun(
+  core: TimelineCore,
+  id: TimelineDirectorId | undefined,
+): TimelineDirectorRun | null {
+  if (!id) return mainTimelineDirector(core);
+  for (const d of core.directors)
+    if (d.entity === id.entity && d.component === id.component) return d;
+  return null;
+}
+
+/**
+ * Director `id` of `scene` (the main director without `id`), after following the scene's
+ * directors; null: no such enabled director (unknown) / no director at all.
+ */
+export function timelineCoreDirector(
+  core: TimelineCore,
+  scene: Scene,
+  id?: TimelineDirectorId,
+): TimelineDirectorRun | null {
+  syncTimelineDirectors(core, scene);
+  return findTimelineDirectorRun(core, id);
+}
 
 /** The asset of `name`, or null (warned once: missing / bad / unreadable). */
 function assetOf(core: TimelineCore, name: string): TimelineAsset | null {
@@ -193,21 +285,20 @@ function assetOf(core: TimelineCore, name: string): TimelineAsset | null {
 }
 
 /** The layer shows nothing; the next evaluation fills it from a fresh output. */
-function clearLayer(core: TimelineCore): void {
-  clearTimelineLayer(core.layer);
-  resetOutput(core);
+function clearLayer(d: TimelineDirectorRun): void {
+  clearTimelineLayer(d.layer);
+  resetOutput(d);
 }
 
 /** The next evaluation writes every field again (after the runner or we cleared the layer). */
-function resetOutput(core: TimelineCore): void {
-  core.out = core.bound ? createTimelineOutput(core.bound) : null;
+function resetOutput(d: TimelineDirectorRun): void {
+  d.out = d.bound ? createTimelineOutput(d.bound) : null;
 }
 
-/** A fresh clock for the current asset: Play = tick 0 (playOnAwake), Edit = the Edit playhead. */
-function newClock(core: TimelineCore): TimelineClock | null {
-  const a = core.asset;
-  const d = core.director;
-  if (!a || !d) return null;
+/** A fresh clock for the run's asset: Play = tick 0 (playOnAwake), Edit = the Edit playhead. */
+function newClock(core: TimelineCore, d: TimelineDirectorRun): TimelineClock | null {
+  const a = d.asset;
+  if (!a) return null;
   const wrap: TimelineWrap = timelineDirectorWrap(d.data);
   if (core.playing) {
     const p = createTimelineClock(
@@ -216,15 +307,15 @@ function newClock(core: TimelineCore): TimelineClock | null {
       wrap,
       timelineDirectorPlayOnAwake(d.data),
     );
-    if (core.playSeek !== null) {
-      seekTimelineClock(p, core.playSeek);
-      core.startSeeked = true;
+    if (d.playSeek !== null) {
+      seekTimelineClock(p, d.playSeek);
+      d.startSeeked = true;
     }
-    core.playSeek = null;
+    d.playSeek = null;
     return p;
   }
   const c = createTimelineClock(a.tickResolution, a.duration, wrap, false);
-  seekTimelineClock(c, core.editTick);
+  seekTimelineClock(c, d.editTick);
   return c;
 }
 
@@ -234,9 +325,12 @@ const running = (core: TimelineCore): boolean => core.playing || core.preview;
 /** Play or Edit Preview: the runner evaluates the timeline stage every frame (with or without a director). */
 export const timelineCoreRunning = (core: TimelineCore): boolean => running(core);
 
-/** The director's clock steps every frame now (Play, or Edit Preview) and a timeline is bound. */
-export const timelineCoreEvaluating = (core: TimelineCore): boolean =>
-  running(core) && core.bound !== null && core.clock !== null;
+/** Some director's clock steps every frame now (Play, or Edit Preview) and its timeline is bound. */
+export function timelineCoreEvaluating(core: TimelineCore): boolean {
+  if (!running(core)) return false;
+  for (const d of core.directors) if (d.bound !== null && d.clock !== null) return true;
+  return false;
+}
 
 /**
  * TL13: the effective scene a `scene.get {layer: 'live'}` shows already carries the timeline's
@@ -252,67 +346,107 @@ export function timelineCoreSettled(core: TimelineCore, mirrorSeq: number | null
 }
 
 /**
- * Follows `scene` (the authored scene): the main director, its asset, the binding. Called by
- * `evaluateTimelineCore` every evaluated frame; cheap when nothing changed.
+ * Follows `scene` (the authored scene) for one director: its asset, the binding, its clock.
+ * Called by `evaluateTimelineCore` every evaluated frame; cheap when nothing changed.
  */
-export function syncTimelineCore(core: TimelineCore, scene: Scene): void {
-  const { main, ignored } = findTimelineDirectors(scene);
-  for (const d of ignored)
-    warnOnce(
-      core,
-      `[timeline] more than one Timeline Director: ${d.entity}/${d.component} is ignored (the first enabled one, ${main!.entity}/${main!.component}, drives the timeline)`,
-    );
-  const prev = core.director;
-  const sameDirector =
-    !!prev && !!main && prev.entity === main.entity && prev.component === main.component;
-  const name = directorTimeline(main);
-  core.director = main;
-  const asset = main ? assetOf(core, name) : null;
-  if (!main || !asset) {
-    // director gone / disabled / no usable timeline: no layer, no clock
-    if (core.bound) clearTimelineLayer(core.layer);
-    core.asset = null;
-    core.bound = null;
-    core.out = null;
-    core.clock = null;
-    core.bindScene = null;
-    core.bindAsset = null;
-    core.playSeek = null;
-    core.timelineName = name;
+function syncDirectorRun(core: TimelineCore, d: TimelineDirectorRun, scene: Scene): void {
+  const name = directorTimeline(d.data);
+  const asset = assetOf(core, name);
+  if (!asset) {
+    // no usable timeline: no layer, no clock
+    if (d.bound) {
+      clearTimelineLayer(d.layer);
+      core.conflictsDirty = true;
+    }
+    d.asset = null;
+    d.bound = null;
+    d.out = null;
+    d.clock = null;
+    d.bindScene = null;
+    d.bindAsset = null;
+    d.playSeek = null;
+    d.timelineName = name;
     return;
   }
-  const directorKey = JSON.stringify([main.entity, main.component, main.data['bindings'] ?? null]);
-  const renamed = !!prev && (!sameDirector || name !== core.timelineName);
-  core.asset = asset;
-  core.timelineName = name;
-  if (core.bindScene !== scene || core.bindAsset !== asset || core.bindDirector !== directorKey) {
-    core.bound = bindTimeline(asset, scene, main.data as { bindings?: unknown });
-    core.bindScene = scene;
-    core.bindAsset = asset;
-    core.bindDirector = directorKey;
+  const renamed = name !== d.timelineName;
+  d.asset = asset;
+  d.timelineName = name;
+  // a new scene (it carries the director's `bindings`) or asset rebinds
+  if (d.bindScene !== scene || d.bindAsset !== asset) {
+    d.bound = bindTimeline(asset, scene, d.data as { bindings?: unknown });
+    d.bindScene = scene;
+    d.bindAsset = asset;
     // unresolved bindings and overlaps come as bind warnings (one Console line each)
-    for (const w of core.bound.warnings) warnOnce(core, `[timeline] ${name}: ${w}`);
-    bindTimelineLayer(core.layer, core.bound);
-    resetOutput(core);
-    core.stopCleared = false;
+    for (const w of d.bound.warnings) warnOnce(core, `[timeline] ${name}: ${w}`);
+    bindTimelineLayer(d.layer, d.bound);
+    resetOutput(d);
+    d.stopCleared = false;
+    core.conflictsDirty = true;
   }
-  if (renamed || !core.clock) {
+  if (renamed || !d.clock) {
     // a new director or a renamed timeline: its clock from the start (Edit: the playhead)
-    if (renamed && !core.playing) core.editTick = 0;
-    core.clock = running(core) ? newClock(core) : null;
+    if (renamed && !core.playing) d.editTick = 0;
+    d.clock = running(core) ? newClock(core, d) : null;
     return;
   }
-  const c = core.clock;
+  const c = d.clock;
   c.tickResolution = asset.tickResolution;
   c.duration = asset.duration;
-  c.wrap = timelineDirectorWrap(main.data);
+  c.wrap = timelineDirectorWrap(d.data);
   if (c.tick > c.duration) seekTimelineClock(c, c.duration);
 }
 
 /**
- * One frame (Play, or Edit Preview): follow the scene, advance the clock by `dt`, evaluate and
- * write the layer. Returns the main director's clock for `ctx.timeline` / `onTimeline`, or null
- * (no director / timeline: the host clock).
+ * A field two directors write (a channel both animate, or an activation of the same entity): one
+ * Console warning per field at bind (0028 §5: the later director in scene order wins). Allocates;
+ * runs only after a binding / director change.
+ */
+function warnConflicts(core: TimelineCore): void {
+  core.conflictsDirty = false;
+  if (core.directors.length < 2) return;
+  // field key -> channel -> the directors animating it (scene order)
+  const by = new Map<string, { entity: string; field: string; channels: Map<number, string[]> }>();
+  const add = (entity: string, field: string, channel: number, who: string) => {
+    const key = `${entity}\u0000${field}`;
+    let e = by.get(key);
+    if (!e) by.set(key, (e = { entity, field, channels: new Map() }));
+    let list = e.channels.get(channel);
+    if (!list) e.channels.set(channel, (list = []));
+    if (!list.includes(who)) list.push(who);
+  };
+  for (const d of core.directors) {
+    const bound = d.bound;
+    if (!bound) continue;
+    const who = runLabel(d);
+    for (const t of bound.tracks) {
+      if (t.kind === 'activation') {
+        const a = bound.activations[t.activation];
+        if (a) add(a.entity, 'activation (every component enabled)', 0, who);
+        continue;
+      }
+      for (const c of t.boundClips)
+        for (const cv of c.curves) {
+          const f = bound.fields[cv.slot];
+          if (f && f.target === 'entity') add(f.entity, f.field, cv.channel, who);
+        }
+    }
+  }
+  for (const e of by.values()) {
+    let who: string[] | null = null;
+    for (const list of e.channels.values())
+      if (list.length > 1 && (!who || list.length > who.length)) who = list;
+    if (!who) continue;
+    warnOnce(
+      core,
+      `[timeline] ${e.field} of ${e.entity} is driven by more than one Timeline Director (${who.join(', ')}): the later in scene order (${who.at(-1)!}) wins`,
+    );
+  }
+}
+
+/**
+ * One frame (Play, or Edit Preview): follow the scene, advance every director's clock by `dt`,
+ * evaluate and write each layer. Returns the main director's clock for `ctx.timeline` /
+ * `onTimeline`, or null (no main director / timeline: the host clock).
  */
 export function evaluateTimelineCore(
   core: TimelineCore,
@@ -321,147 +455,167 @@ export function evaluateTimelineCore(
   seq: number | null,
 ): ScriptTimeline | null {
   if (!running(core)) return null;
-  syncTimelineCore(core, scene);
+  syncTimelineDirectors(core, scene);
   core.starting = false;
-  const c = core.clock;
-  const bound = core.bound;
-  if (!c || !bound) return null;
-  stepTimelineClock(c, dt);
-  if (!core.playing) core.editTick = c.tick;
-  if (c.stopped) {
-    if (!core.stopCleared) {
-      clearLayer(core);
-      core.stopCleared = true;
+  let main: ScriptTimeline | null = null;
+  let any = false;
+  const list = core.directors;
+  for (let i = 0; i < list.length; i++) {
+    const d = list[i]!;
+    syncDirectorRun(core, d, scene);
+    const c = d.clock;
+    const bound = d.bound;
+    if (!c || !bound) continue;
+    any = true;
+    stepTimelineClock(c, dt);
+    if (!core.playing) d.editTick = c.tick;
+    if (c.stopped) {
+      if (!d.stopCleared) {
+        clearLayer(d);
+        d.stopCleared = true;
+      }
+    } else {
+      d.stopCleared = false;
+      if (!d.out) resetOutput(d);
+      evalBoundTimeline(bound, c.tick, d.out!);
+      applyTimelineOutput(d.layer, d.out!);
     }
-  } else {
-    core.stopCleared = false;
-    if (!core.out) resetOutput(core);
-    evalBoundTimeline(bound, c.tick, core.out!);
-    applyTimelineOutput(core.layer, core.out!);
+    if (i === 0) main = scriptClockOf(d);
+    else d.startSeeked = false; // onSeek is the main director's
   }
+  if (core.conflictsDirty) warnConflicts(core);
+  if (!any) return null;
   core.seq = seq;
   core.frames++;
-  return scriptClockOf(core);
+  return main;
 }
 
-/** RF4: whether the clock that just evaluated started at a seek (once; the runner calls onSeek). */
+/** RF4: whether the main clock that just evaluated started at a seek (once; the runner calls onSeek). */
 export function takeTimelineCoreStartSeeked(core: TimelineCore): boolean {
-  const s = core.startSeeked;
-  core.startSeeked = false;
+  const d = mainTimelineDirector(core);
+  if (!d) return false;
+  const s = d.startSeeked;
+  d.startSeeked = false;
   return s;
 }
 
-/** The clock as `ctx.timeline` (the reused object; null without a clock). */
-export function scriptClockOf(core: TimelineCore): ScriptTimeline | null {
-  const c = core.clock;
-  if (!c || !core.bound) return null;
-  const s = core.scriptClock;
+/** A director's clock as `ctx.timeline` (its reused object; null without a clock). */
+export function scriptClockOf(d: TimelineDirectorRun | null): ScriptTimeline | null {
+  const c = d?.clock;
+  if (!d || !c || !d.bound) return null;
+  const s = d.scriptClock;
   s.tick = c.tick;
   s.time = c.tick / c.tickResolution;
-  s.frame = c.tick / core.bound.ticksPerFrame;
+  s.frame = c.tick / d.bound.ticksPerFrame;
   s.dt = c.dt;
   s.playing = c.playing;
   return s;
 }
 
 /**
- * Play (`playing` true) / Stop (false) of the editor. Play: the clock starts afresh on the first
- * frame; Stop: the clock goes (the runner clears the layer; Edit Preview then starts from the Edit
- * playhead). No-op when unchanged.
+ * Play (`playing` true) / Stop (false) of the editor. Play: every clock starts afresh on the
+ * first frame; Stop: the clocks go (the runner clears the layers; Edit Preview then starts from
+ * each Edit playhead). No-op when unchanged.
  */
 export function setTimelineCorePlaying(core: TimelineCore, playing: boolean): void {
   if (playing === core.playing) return;
   core.playing = playing;
-  core.clock = null;
-  core.playSeek = null;
-  core.startSeeked = false;
+  for (const d of core.directors) {
+    d.clock = null;
+    d.playSeek = null;
+    d.startSeeked = false;
+    resetOutput(d);
+  }
   core.starting = running(core);
-  resetOutput(core);
 }
 
-/** Restart (scene.restart; Play with restart): the clock back to tick 0. The runner cleared the layer. */
+/** Restart (scene.restart; Play with restart): every clock back to tick 0. The runner cleared the layers. */
 export function restartTimelineCore(core: TimelineCore): void {
-  resetOutput(core);
-  core.stopCleared = false;
-  core.playSeek = null;
-  const c = core.clock;
-  if (!core.playing) core.editTick = 0;
-  if (!c || !core.director) return;
-  if (core.playing && timelineDirectorPlayOnAwake(core.director.data)) restartTimelineClock(c);
-  else {
-    seekTimelineClock(c, 0);
-    setTimelineClockPlaying(c, false);
+  for (const d of core.directors) {
+    resetOutput(d);
+    d.stopCleared = false;
+    d.playSeek = null;
+    const c = d.clock;
+    if (!core.playing) d.editTick = 0;
+    if (!c) continue;
+    if (core.playing && timelineDirectorPlayOnAwake(d.data)) restartTimelineClock(c);
+    else {
+      seekTimelineClock(c, 0);
+      setTimelineClockPlaying(c, false);
+    }
   }
 }
 
-/** Edit Preview on / off. Off drops the clock (the runner restores the authored values). */
+/** Edit Preview on / off (every director). Off drops the clocks (the runner restores the authored values). */
 export function setTimelineCorePreview(core: TimelineCore, on: boolean): void {
   if (on === core.preview) return;
   core.preview = on;
   if (!core.playing) {
-    core.clock = null;
+    for (const d of core.directors) {
+      d.clock = null;
+      resetOutput(d);
+    }
     core.starting = on;
-    resetOutput(core);
   }
 }
 
-/** Transport play / pause of the main director's clock (Play, or Edit Preview). */
-export function setTimelineCoreTransport(core: TimelineCore, playing: boolean): boolean {
-  const c = core.clock;
-  if (!c) return false;
+/** Transport play / pause of director `d`'s clock (Play, or Edit Preview); false: no clock now. */
+export function setTimelineCoreTransport(d: TimelineDirectorRun | null, playing: boolean): boolean {
+  const c = d?.clock;
+  if (!d || !c) return false;
   if (playing && c.ended) seekTimelineClock(c, 0); // play at the end starts over
   setTimelineClockPlaying(c, playing);
-  if (playing) core.stopCleared = false;
+  if (playing) d.stopCleared = false;
   return true;
 }
 
 /**
- * The main director's timeline length (ticks): the bound asset's, else (Edit without Preview, no
- * sync yet) the one `scene`'s main director names in the files; Infinity when unknown.
+ * The director's timeline length (ticks): the bound asset's, else (Edit without Preview, no
+ * sync yet) the one its `timeline` names in the files; Infinity when unknown.
  */
-function durationOf(core: TimelineCore, scene: Scene | undefined): number {
-  if (core.asset) return core.asset.duration;
-  if (!scene) return Infinity;
-  const f = core.files.get(directorTimeline(findTimelineDirectors(scene).main));
+function durationOf(core: TimelineCore, d: TimelineDirectorRun): number {
+  if (d.asset) return d.asset.duration;
+  const f = core.files.get(directorTimeline(d.data));
   return f?.status === 'ok' ? f.timeline.duration : Infinity;
 }
 
 /**
- * Seek to `tick`: the clock jumps (clamped to [0, duration]; the next frame evaluates it with dt
- * 0). Returns the clock for the runner's `onSeek` (null: no clock now; in Edit the playhead still
- * moves, in Play the clock starts there). `scene` (the authored scene) names the director whose
- * duration clamps a seek without a clock.
+ * Seek director `d` to `tick`: its clock jumps (clamped to [0, duration]; the next frame
+ * evaluates it with dt 0). Returns the clock (the main director's goes to the runner's `onSeek`;
+ * null: no clock now; in Edit the playhead still moves, in Play the clock starts there).
  */
 export function seekTimelineCore(
   core: TimelineCore,
+  d: TimelineDirectorRun | null,
   tick: number,
-  scene?: Scene,
 ): ScriptTimeline | null {
-  const c = core.clock;
-  const t = Math.min(Math.max(0, Number.isFinite(tick) ? tick : 0), durationOf(core, scene));
-  if (!core.playing) core.editTick = t;
+  if (!d) return null;
+  const c = d.clock;
+  const t = Math.min(Math.max(0, Number.isFinite(tick) ? tick : 0), durationOf(core, d));
+  if (!core.playing) d.editTick = t;
   if (!c) {
-    if (core.playing) core.playSeek = t;
+    if (core.playing) d.playSeek = t;
     return null;
   }
   seekTimelineClock(c, tick);
   c.dt = 0; // a seek frame advances nothing
-  if (!core.playing) core.editTick = c.tick;
-  core.stopCleared = false;
-  return scriptClockOf(core);
+  if (!core.playing) d.editTick = c.tick;
+  d.stopCleared = false;
+  return scriptClockOf(d);
 }
 
-/** `timeline.state`. */
-export function timelineCoreState(core: TimelineCore): TimelineState {
-  const d = core.director;
-  const c = core.clock;
-  const s = c ? scriptClockOf(core) : null;
-  const tick = s ? s.tick : core.playing ? 0 : core.editTick;
-  const res = core.asset?.tickResolution ?? 0;
-  const tpf = core.bound?.ticksPerFrame ?? 0;
+/** `timeline.state` of director `d` (null: no such director; `director` is null then). */
+export function timelineCoreState(
+  core: TimelineCore,
+  d: TimelineDirectorRun | null = mainTimelineDirector(core),
+): TimelineState {
+  const s = scriptClockOf(d);
+  const tick = s ? s.tick : core.playing || !d ? 0 : d.editTick;
+  const res = d?.asset?.tickResolution ?? 0;
+  const tpf = d?.bound?.ticksPerFrame ?? 0;
   return {
     director: d
-      ? { entity: d.entity, component: d.component, timeline: directorTimeline(d) }
+      ? { entity: d.entity, component: d.component, timeline: directorTimeline(d.data) }
       : null,
     tick,
     frame: s ? s.frame : tpf > 0 ? tick / tpf : 0,
