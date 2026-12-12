@@ -18,6 +18,15 @@ describe('buildTools', () => {
     expect(t.description).toContain('capture');
   });
 
+  it('TB5: timeline_apply / timeline_create are tools and say to use them, not file writes', () => {
+    const tools = buildTools(['timeline.apply', 'timeline.create']);
+    expect(tools.map((t) => t.name)).toEqual(['timeline_apply', 'timeline_create']);
+    const apply = tools[0]!;
+    expect(apply.inputSchema['required']).toEqual(['name', 'ops']);
+    expect(apply.description).toContain('not direct file writes');
+    expect(tools[1]!.inputSchema['required']).toEqual(['name']);
+  });
+
   it('a method the repo does not know yet still becomes a pass-through tool', () => {
     const [t] = buildTools(['future.thing']);
     expect(t).toMatchObject({ name: 'future_thing', method: 'future.thing' });
