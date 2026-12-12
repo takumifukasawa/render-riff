@@ -73,23 +73,14 @@ test('timeline: Play + seek shows the curve values and pixels; Stop restores; Ed
         ...(afterSeq == null ? {} : { afterSeq }),
       });
 
-    // NOTE: a seek does not advance the scene seq, so `afterSeq` (already reached) cannot gate on
-    // the seeking frame (finding for TL12, see the report): read until the curve value shows.
+    // `timeline.seek` answers with a seq that `afterSeq` waits on: a read after it shows the seek
     const liveAt = async (seq: number | null, x: number, intensity: number) => {
-      let last: SceneGetResult = await live(seq);
-      await expect
-        .poll(
-          async () => {
-            last = await live(seq);
-            const c = find(last, 'tl12-cube').transform.t[0];
-            return (
-              Math.abs(c - x) < 1e-4 &&
-              Math.abs(intensityOf(find(last, 'tl12-lamp')) - intensity) < 1e-4
-            );
-          },
-          { timeout: 15_000, message: `live x ${x}, intensity ${intensity}` },
-        )
-        .toBe(true);
+      const last = await live(seq);
+      expect(
+        find(last, 'tl12-cube').transform.t[0],
+        `seq ${seq}, live seq ${last.seq}`,
+      ).toBeCloseTo(x, 4);
+      expect(intensityOf(find(last, 'tl12-lamp'))).toBeCloseTo(intensity, 4);
       return last;
     };
 
@@ -135,33 +126,24 @@ test('timeline: Play + seek shows the curve values and pixels; Stop restores; Ed
     // authored is untouched
     const a0 = await client.result<SceneGetResult>('scene.get', { layer: 'authored' });
     expect(find(a0, 'tl12-cube').transform.t[0]).toBe(0.5);
-    await expect
-      .poll(async () => isRed(await pixelAfter(s0.seq)), {
-        timeout: 15_000,
-        message: 'frame 0 red',
-      })
-      .toBe(true);
+    expect(isRed(await pixelAfter(s0.seq))).toBe(true);
 
     // frame 120 = tick 48000: x 40, intensity 5; the cube left the pixel
     const s120 = await state('timeline.seek', { frame: 120 });
     expect(s120).toMatchObject({ tick: 48_000, playing: false });
     await liveAt(s120.seq, 40, 5);
-    await expect
-      .poll(async () => isRed(await pixelAfter(s120.seq)), {
-        timeout: 15_000,
-        message: 'frame 120 red',
-      })
-      .toBe(false);
+    expect(isRed(await pixelAfter(s120.seq))).toBe(false);
     // halfway
     const s60 = await state('timeline.seek', { frame: 60 });
     await liveAt(s60.seq, 20, 3);
 
     // Stop (leave Play): live == authored again
     await client.result('commands.run', { id: 'play.toggle' });
-    await expect
-      .poll(async () => find(await live(), 'tl12-cube').transform.t[0], { timeout: 30_000 })
-      .toBe(0.5);
-    expect(intensityOf(find(await live(), 'tl12-lamp'))).toBe(2);
+    // Stop swaps the scene back: wait for the editor latest revision, then read
+    const stopped = await client.result<SceneGetResult>('scene.get', { layer: 'authored' });
+    const afterStop = await live(stopped.seq);
+    expect(find(afterStop, 'tl12-cube').transform.t[0]).toBe(0.5);
+    expect(intensityOf(find(afterStop, 'tl12-lamp'))).toBe(2);
 
     // Edit + preview on + seek: the same values
     const on = await state('timeline.preview', { on: true });

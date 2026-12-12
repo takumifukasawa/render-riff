@@ -28,6 +28,8 @@ import {
   setTimelineCorePreview,
   setTimelineCoreTransport,
   setTimelineSnapshot,
+  timelineCoreRunning,
+  timelineCoreSettled,
   timelineCoreState,
   type TimelineCore,
 } from './timeline-core';
@@ -52,6 +54,14 @@ export type TimelineFeature = {
   setTransport(playing: boolean): boolean;
   /** Seek the main director; resolves after the frame that evaluated it (its seq). */
   seek(to: TimelineSeekTarget): Promise<TimelineState>;
+  /**
+   * TL13: resolves after the next frame that evaluated the timeline (at once in Edit without
+   * Preview; at most `TIMELINE_SEEK_WAIT_MS`): a transport / Preview change has shown by
+   * then, and `timeline.state` carries that frame's seq.
+   */
+  whenEvaluated(): Promise<void>;
+  /** TL13: the live scene of mirror revision `mirrorSeq` already carries the timeline values. */
+  settled(mirrorSeq: number | null): boolean;
   /** C403 / Play with restart: the clock back to 0 (after the runner's restart). */
   restart(): void;
   /** Reads the timeline files and follows their snapshots. */
@@ -110,7 +120,8 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
         shaderClock = false;
         setTimelineRenderHost(host, null);
       }
-      answer();
+      // a frame that did not evaluate (scripts held, a pending load) answers nobody
+      if (evaluated) answer();
     },
   });
 
@@ -120,14 +131,8 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
     console.info(`[engine] timeline.preview: ${on ? 'on' : 'off'}`);
   };
   const setTransport = (playing: boolean) => setTimelineCoreTransport(core, playing);
-  const seek = (to: TimelineSeekTarget): Promise<TimelineState> => {
-    const tick = seekTick(core, to);
-    if (tick === null) return Promise.resolve(timelineCoreState(core));
-    const clock = seekTimelineCore(core, tick);
-    if (clock)
-      scripts.seekTimeline(clock); // onSeek once (the evaluating frame reports none)
-    else return Promise.resolve(timelineCoreState(core));
-    return new Promise((resolve) => {
+  const wait = (): Promise<TimelineState> =>
+    new Promise((resolve) => {
       const t = setTimeout(() => {
         waiters = waiters.filter((w) => w !== done);
         resolve(timelineCoreState(core));
@@ -138,6 +143,19 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
       };
       waiters.push(done);
     });
+  const whenEvaluated = async (): Promise<void> => {
+    if (timelineCoreRunning(core)) await wait();
+  };
+  const seek = (to: TimelineSeekTarget): Promise<TimelineState> => {
+    const tick = seekTick(core, to);
+    if (tick === null) return Promise.resolve(timelineCoreState(core));
+    const clock = seekTimelineCore(core, tick);
+    if (clock)
+      scripts.seekTimeline(clock); // onSeek once (the evaluating frame reports none)
+    // no clock yet (Preview just turned on): the playhead is set and the next frame creates the
+    // clock at it; Edit without Preview evaluates nothing
+    else if (!timelineCoreRunning(core)) return Promise.resolve(timelineCoreState(core));
+    return wait();
   };
 
   endpoint.onCommand('timeline.preview', ({ on }) => setPreview(on === true));
@@ -158,6 +176,8 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
     setPreview,
     setTransport,
     seek,
+    whenEvaluated,
+    settled: (mirrorSeq) => timelineCoreSettled(core, mirrorSeq),
     restart: () => restartTimelineCore(core),
     start: () => {
       if (!api) return;

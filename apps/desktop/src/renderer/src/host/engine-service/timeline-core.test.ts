@@ -30,6 +30,7 @@ import {
   setTimelineCorePreview,
   setTimelineCoreTransport,
   setTimelineSnapshot,
+  timelineCoreSettled,
   timelineCoreState,
   type TimelineCore,
 } from './timeline-core';
@@ -391,5 +392,21 @@ describe('TL08: Edit Preview (A1-5)', () => {
     t.run();
     expect(seconds(t.core)).toBeCloseTo(0.7); // Edit: the Preview playhead
     expect(t.x()).toBeCloseTo(7);
+  });
+});
+
+describe('TL13: the live scene carries the timeline for a mirror revision', () => {
+  it('settled once a frame evaluated that revision; nothing evaluated: always', () => {
+    const t = setup(sceneOf(director('d')));
+    expect(timelineCoreSettled(t.core, 9)).toBe(true); // Edit, no Preview
+    t.play(true);
+    expect(timelineCoreSettled(t.core, 7)).toBe(true); // no director bound yet
+    t.run(); // evaluated at mirror seq 7
+    expect(timelineCoreSettled(t.core, 7)).toBe(true);
+    expect(timelineCoreSettled(t.core, 6)).toBe(true);
+    expect(timelineCoreSettled(t.core, 8)).toBe(false); // a newer revision in flight
+    expect(timelineCoreSettled(t.core, null)).toBe(true);
+    t.play(false);
+    expect(timelineCoreSettled(t.core, 8)).toBe(true);
   });
 });
