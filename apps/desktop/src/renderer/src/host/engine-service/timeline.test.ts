@@ -11,6 +11,14 @@ import type { HostClient } from '../render-host';
 import type { EngineContext } from './context';
 import { setTimelineSnapshot } from './timeline-core';
 import { createTimeline, seekTick, type TimelineDeps } from './timeline';
+import { createTimelineParamPort } from './timeline-params';
+import {
+  createParamRegistry,
+  createParamSet,
+  defineParams,
+  registerParamSet,
+  resolveParam,
+} from '@render-riff/params';
 
 // RF1: the host frame loop is driven by hand (no requestAnimationFrame here)
 vi.mock('../render-host', () => ({
@@ -70,8 +78,24 @@ const scene = {
 /** The feature over fakes: `frame()` runs one host frame like the app (pre hook, runner, post hook). */
 function setup() {
   const emitted: { type: string; message?: string }[] = [];
-  const host = { clients: [] as HostClient[] };
+  const postRegistry = createParamRegistry();
+  const post = createParamSet(
+    defineParams('bloom', [{ id: 'k', label: 'k', type: 'float', default: 1 }]),
+  );
+  registerParamSet(postRegistry, post);
+  const panic = createParamSet(
+    defineParams('panic', [
+      { id: 'mode', label: 'm', type: 'enum', default: 'off', options: ['off', 'on'] },
+    ]),
+  );
+  const host = {
+    clients: [] as HostClient[],
+    post: { registry: postRegistry },
+    panic: { set: panic },
+  };
   const ctx = {
+    timelineParams: createTimelineParamPort(),
+    runtime: null as { resolveParam?: (id: string) => ReturnType<typeof resolveParam> } | null,
     endpoint: {
       emit: (e: { type: string; message?: string }) => void emitted.push(e),
       onCommand: () => {},
@@ -111,8 +135,28 @@ function setup() {
     if (ctx.playing || preview) results.push(evaluate?.({} as never, rf) ?? null);
     post!.frame!({} as never);
   };
-  return { f, ctx, frame, emitted, seeks, results };
+  return { f, ctx, frame, emitted, seeks, results, post, panic };
 }
+
+describe('TL18: the param write port resolves host post params, panic and the stage-3 view', () => {
+  it('post / panic / the open view; re-resolves when the view opens or closes', () => {
+    const t = setup();
+    const port = t.ctx.timelineParams;
+    expect(port.resolve!('bloom.k')?.set).toBe(t.post);
+    expect(port.resolve!('panic.mode')).toEqual({ set: t.panic, param: 'mode' });
+    expect(port.resolve!('panic.nope')).toBeNull();
+    expect(port.resolve!('lighting.sun')).toBeNull();
+    const view = createParamRegistry();
+    const lighting = createParamSet(
+      defineParams('lighting', [{ id: 'sun', label: 's', type: 'float', default: 0 }]),
+    );
+    registerParamSet(view, lighting);
+    const before = port.resolveKey();
+    t.ctx.runtime = { resolveParam: (id) => resolveParam(view, id) };
+    expect(port.resolveKey()).not.toBe(before);
+    expect(port.resolve!('lighting.sun')?.set).toBe(lighting);
+  });
+});
 
 /** Whether `p` settles within the microtask queue (no timers). */
 async function settledNow(p: Promise<unknown>): Promise<boolean> {
