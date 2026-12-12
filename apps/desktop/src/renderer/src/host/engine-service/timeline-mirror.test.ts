@@ -157,6 +157,29 @@ describe('TB3: timelineDoc.snapshot on the one seq series', () => {
   });
 });
 
+describe('RB3: an editor reload keeps the files until the new editor knows them', () => {
+  it('files: null after files were known keeps them (a director keeps driving in Play)', () => {
+    const t = setup();
+    snapshotTimelineMirror(t.core, t.m, { seq: 10, files: [ok('intro', asset())] });
+    t.play(true);
+    t.run(0.5);
+    const x = t.xOf('cube');
+    expect(x).not.toBe(5);
+    // the reloaded editor links (a higher seq epoch) before main told it the files
+    t.m.seq = 5000;
+    expect(snapshotTimelineMirror(t.core, t.m, { seq: 5000, files: null })).toBe('applied');
+    expect(t.core.filesKnown).toBe(true);
+    expect(t.core.files.has('intro')).toBe(true);
+    t.run(0);
+    expect(t.xOf('cube')).toBe(x);
+    expect(t.warnings).toEqual([]);
+    // its 'loaded' batch replaces them
+    expect(snapshotTimelineMirror(t.core, t.m, { seq: 5001, files: [] })).toBe('applied');
+    expect(t.core.files.has('intro')).toBe(false);
+    expect(t.m.seq).toBe(5001);
+  });
+});
+
 describe('TB3: timelineDoc.ops', () => {
   it('applies the next batch into the asset copy: the value changes, the Play playhead stays', () => {
     const t = setup();

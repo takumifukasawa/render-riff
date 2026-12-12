@@ -40,14 +40,16 @@ export type TimelineDocOpsMessage = { seq: number; name: string; ops: DocOp[] };
 /**
  * Take the editor's files. A snapshot that is the next batch moves the seq on; one at the mirror's
  * seq (after a link / resync scene snapshot) leaves it; one past a gap asks for a resync (the
- * files are taken anyway: they are the newest).
+ * files are taken anyway: they are the newest). RB3: `files: null` (a reloaded editor that does not
+ * know the files yet) keeps files already known, so a director in Play does not drop until the
+ * editor's `loaded` batch (one app session: a project switch relaunches the app).
  */
 export function snapshotTimelineMirror(
   core: TimelineCore,
   m: TimelineMirrorSeq,
   msg: TimelineDocSnapshotMessage,
 ): 'applied' | 'resync' {
-  replaceTimelineFiles(core, msg.files);
+  if (msg.files !== null || !core.filesKnown) replaceTimelineFiles(core, msg.files);
   if (m.source !== 'editor' || m.seq === null || !Number.isInteger(msg.seq)) return 'applied';
   if (msg.seq === m.seq + 1) m.seq = msg.seq;
   else if (msg.seq > m.seq + 1) return 'resync';
