@@ -18,6 +18,9 @@
  *   renamed `timeline` restarts only its clock at 0; a director disabled / removed drops only its
  *   layer and clock. Missing / bad files and bind problems warn once each (until the next
  *   snapshot) and never throw.
+ * - TL18: param tracks write through the param write port (./timeline-params.ts): each evaluated
+ *   director's param slots in scene order (a later director wins), committed after the frame;
+ *   Stop / Preview off release every hold (the params show their base).
  */
 import {
   bindTimeline,
@@ -51,6 +54,13 @@ import {
   type TimelineStack,
 } from '@render-riff/scene';
 import type { TimelineFileEntry, TimelineSnapshot } from '../../../../shared/timeline-files';
+import {
+  beginTimelineParams,
+  commitTimelineParams,
+  gatherTimelineParams,
+  releaseTimelineParams,
+  type TimelineParamPort,
+} from './timeline-params';
 import type { TimelineDirectorId, TimelineState } from '../protocol';
 
 export type { TimelineDirectorId, TimelineState };
@@ -112,11 +122,14 @@ export type TimelineCore = {
   seq: number | null;
   /** Frames evaluated (a seek's answer waits for the next one). */
   frames: number;
+  /** TL18: the param write port (null: param tracks write nothing). */
+  readonly params: TimelineParamPort | null;
 };
 
 export function createTimelineCore(
   stack: TimelineStack,
   warn: (message: string) => void,
+  params: TimelineParamPort | null = null,
 ): TimelineCore {
   return {
     stack,
@@ -131,6 +144,7 @@ export function createTimelineCore(
     starting: false,
     seq: null,
     frames: 0,
+    params,
   };
 }
 
@@ -427,7 +441,8 @@ function warnConflicts(core: TimelineCore): void {
       for (const c of t.boundClips)
         for (const cv of c.curves) {
           const f = bound.fields[cv.slot];
-          if (f && f.target === 'entity') add(f.entity, f.field, cv.channel, who);
+          // TL18: a param two directors write (entity '': the message names the param)
+          if (f) add(f.entity, f.field, cv.channel, who);
         }
     }
   }
@@ -438,7 +453,7 @@ function warnConflicts(core: TimelineCore): void {
     if (!who) continue;
     warnOnce(
       core,
-      `[timeline] ${e.field} of ${e.entity} is driven by more than one Timeline Director (${who.join(', ')}): the later in scene order (${who.at(-1)!}) wins`,
+      `[timeline] ${e.entity === '' ? `param ${e.field}` : `${e.field} of ${e.entity}`} is driven by more than one Timeline Director (${who.join(', ')}): the later in scene order (${who.at(-1)!}) wins`,
     );
   }
 }
@@ -460,6 +475,8 @@ export function evaluateTimelineCore(
   let main: ScriptTimeline | null = null;
   let any = false;
   const list = core.directors;
+  const params = core.params;
+  if (params) beginTimelineParams(params);
   for (let i = 0; i < list.length; i++) {
     const d = list[i]!;
     syncDirectorRun(core, d, scene);
@@ -479,10 +496,13 @@ export function evaluateTimelineCore(
       if (!d.out) resetOutput(d);
       evalBoundTimeline(bound, c.tick, d.out!);
       applyTimelineOutput(d.layer, d.out!);
+      if (params) gatherTimelineParams(params, bound, d.out!);
     }
     if (i === 0) main = scriptClockOf(d);
     else d.startSeeked = false; // onSeek is the main director's
   }
+  // a param no evaluated director wrote this frame goes back to its base
+  if (params) commitTimelineParams(params, (m) => warnOnce(core, m));
   if (core.conflictsDirty) warnConflicts(core);
   if (!any) return null;
   core.seq = seq;
@@ -520,6 +540,7 @@ export function scriptClockOf(d: TimelineDirectorRun | null): ScriptTimeline | n
 export function setTimelineCorePlaying(core: TimelineCore, playing: boolean): void {
   if (playing === core.playing) return;
   core.playing = playing;
+  if (core.params) releaseTimelineParams(core.params);
   for (const d of core.directors) {
     d.clock = null;
     d.playSeek = null;
@@ -551,6 +572,7 @@ export function setTimelineCorePreview(core: TimelineCore, on: boolean): void {
   if (on === core.preview) return;
   core.preview = on;
   if (!core.playing) {
+    if (core.params) releaseTimelineParams(core.params);
     for (const d of core.directors) {
       d.clock = null;
       resetOutput(d);
