@@ -71,10 +71,19 @@ describe('utf16ToUtf8Offset', () => {
   });
 });
 
+// naga numbers expression handles (`_eN`) by position; template changes (uniform fields, prelude)
+// shift N. Derive the handle of the `velocity` load from the compiler output instead of hard-coding.
+const velocityHandle = (wgsl: string): string => {
+  const m = /let (_e\d+) = velocity_1;/.exec(wgsl);
+  if (!m) throw new Error('no `let _eN = velocity_1;` in the WGSL: the template shape changed');
+  return m[1]!;
+};
+
 describe('backmapWebGpuMessage (compiler output)', () => {
-  it('maps a message on `(_e32 * 0.1f)` to the GLSL expression `velocity * 0.1`', () => {
+  it('maps a message on `(_eN * 0.1f)` to the GLSL expression `velocity * 0.1`', () => {
     const r = compile(DEFAULT);
-    const msg = messageAt(r.wgsl, '(_e32 * 0.1f)');
+    const h = velocityHandle(r.wgsl);
+    const msg = messageAt(r.wgsl, `(${h} * 0.1f)`);
     const b = backmapWebGpuMessage(msg, r, FRAG);
     expect(b.range).not.toBeNull();
     expect(DEFAULT.slice(b.range!.from, b.range!.to)).toBe('velocity * 0.1');
@@ -85,14 +94,15 @@ describe('backmapWebGpuMessage (compiler output)', () => {
     const r = compile(JAPANESE);
     // The WGSL is ASCII: the comment is dropped, so only the GLSL side shifts.
     expect([...r.wgsl].every((c) => c.charCodeAt(0) < 0x80)).toBe(true);
-    const msg = messageAt(r.wgsl, '(_e32 * 0.1f)');
+    const h = velocityHandle(r.wgsl);
+    const msg = messageAt(r.wgsl, `(${h} * 0.1f)`);
     const b = backmapWebGpuMessage(msg, r, FRAG);
     expect(JAPANESE.slice(b.range!.from, b.range!.to)).toBe('velocity * 0.1');
     // UTF-16 range differs from the UTF-8 byte range in the fragment.
     const entry = lookupWgslByte(r.map, msg.offset)!;
     expect(entry.glsl.bytes.start).toBeGreaterThan(entry.glsl.utf16.start);
-    // And the identifier use `_e32` maps to the `velocity` use site, not the parameter.
-    const use = backmapWebGpuMessage(messageAt(r.wgsl, '_e32 * 0.1f'), r, FRAG);
+    // And the identifier use `_eN` maps to the `velocity` use site, not the parameter.
+    const use = backmapWebGpuMessage(messageAt(r.wgsl, `${h} * 0.1f`), r, FRAG);
     expect(JAPANESE.slice(use.range!.from, use.range!.to)).toBe('velocity');
     expect(use.range!.from).toBe(JAPANESE.indexOf('velocity * 0.1'));
   });
@@ -114,9 +124,9 @@ describe('backmapWebGpuMessage (compiler output)', () => {
 
   it('maps a variable use to the use site (Expr-inside-Stmt rule, mirrors Rust)', () => {
     const r = compile(DEFAULT);
-    // `velocity_1` in `let _e32 = velocity_1;` is a reference to the local copy
+    // `velocity_1` in `let _eN = velocity_1;` is a reference to the local copy
     // of the parameter; its Expr span would be the parameter declaration.
-    const at = r.wgsl.indexOf('velocity_1;', r.wgsl.indexOf('let _e32'));
+    const at = r.wgsl.indexOf('velocity_1;', r.wgsl.indexOf(`let ${velocityHandle(r.wgsl)}`));
     const b = backmapWebGpuMessage({ ...messageAt(r.wgsl, 'velocity_1;', at) }, r, FRAG);
     expect(b.range).not.toBeNull();
     const text = DEFAULT.slice(b.range!.from, b.range!.to);

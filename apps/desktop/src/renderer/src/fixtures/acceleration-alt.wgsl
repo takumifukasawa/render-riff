@@ -14,6 +14,8 @@ struct Params {
     resolution: vec2<f32>,
     audioPacked: array<vec4<f32>, 2>,
     midiPacked: array<vec4<f32>, 4>,
+    timelineTime: f32,
+    timelineDeltaTime: f32,
 }
 
 struct Reseeds {
@@ -42,17 +44,17 @@ fn acceleration(position: vec3<f32>, velocity: vec3<f32>, time: f32) -> vec3<f32
     position_1 = position;
     velocity_1 = velocity;
     time_1 = time;
-    let _e21 = position_1;
-    let _e25 = time_1;
-    let _e28 = position_1;
-    let _e32 = time_1;
-    let _e37 = position_1;
-    let _e41 = time_1;
-    flow = vec3<f32>(sin(((_e21.y * 3f) + _e25)), sin(((_e28.z * 3f) + (_e32 * 1.3f))), sin(((_e37.x * 3f) + (_e41 * 0.7f))));
-    let _e48 = flow;
-    let _e51 = position_1;
-    let _e55 = velocity_1;
-    return (((_e48 * 1.5f) - (_e51 * 1.2f)) - (_e55 * 0.5f));
+    let _e25 = position_1;
+    let _e29 = time_1;
+    let _e32 = position_1;
+    let _e36 = time_1;
+    let _e41 = position_1;
+    let _e45 = time_1;
+    flow = vec3<f32>(sin(((_e25.y * 3f) + _e29)), sin(((_e32.z * 3f) + (_e36 * 1.3f))), sin(((_e41.x * 3f) + (_e45 * 0.7f))));
+    let _e52 = flow;
+    let _e55 = position_1;
+    let _e59 = velocity_1;
+    return (((_e52 * 1.5f) - (_e55 * 1.2f)) - (_e59 * 0.5f));
 }
 
 fn renderRiffNeedsReseed(p: vec3<f32>, v: vec3<f32>) -> bool {
@@ -63,13 +65,13 @@ fn renderRiffNeedsReseed(p: vec3<f32>, v: vec3<f32>) -> bool {
 
     p_1 = p;
     v_1 = v;
-    let _e22 = p_1;
-    ep = ((bitcast<vec3<u32>>(_e22) >> vec3(23u)) & vec3(255u));
-    let _e31 = v_1;
-    ev = ((bitcast<vec3<u32>>(_e31) >> vec3(23u)) & vec3(255u));
-    let _e40 = ep;
-    let _e45 = ev;
-    return (any((_e40 >= vec3(147u))) || any((_e45 == vec3(255u))));
+    let _e26 = p_1;
+    ep = ((bitcast<vec3<u32>>(_e26) >> vec3(23u)) & vec3(255u));
+    let _e35 = v_1;
+    ev = ((bitcast<vec3<u32>>(_e35) >> vec3(23u)) & vec3(255u));
+    let _e44 = ep;
+    let _e49 = ev;
+    return (any((_e44 >= vec3(147u))) || any((_e49 == vec3(255u))));
 }
 
 fn renderRiffRand(n: u32) -> f32 {
@@ -77,21 +79,21 @@ fn renderRiffRand(n: u32) -> f32 {
     var t: u32;
 
     n_1 = n;
-    let _e20 = n_1;
-    t = (PARTICLE_SEED + (_e20 * 1831565813u));
-    let _e25 = t;
-    let _e26 = t;
+    let _e24 = n_1;
+    t = (PARTICLE_SEED + (_e24 * 1831565813u));
+    let _e29 = t;
     let _e30 = t;
-    t = ((_e25 ^ (_e26 >> 15u)) * (_e30 | 1u));
     let _e34 = t;
-    let _e35 = t;
-    let _e36 = t;
-    let _e37 = t;
+    t = ((_e29 ^ (_e30 >> 15u)) * (_e34 | 1u));
+    let _e38 = t;
+    let _e39 = t;
+    let _e40 = t;
     let _e41 = t;
-    t = (_e34 ^ (_e35 + ((_e36 ^ (_e37 >> 7u)) * (_e41 | 61u))));
-    let _e47 = t;
-    let _e48 = t;
-    return (f32((_e47 ^ (_e48 >> 14u))) / 4294967300f);
+    let _e45 = t;
+    t = (_e38 ^ (_e39 + ((_e40 ^ (_e41 >> 7u)) * (_e45 | 61u))));
+    let _e51 = t;
+    let _e52 = t;
+    return (f32((_e51 ^ (_e52 >> 14u))) / 4294967300f);
 }
 
 fn renderRiffSpawn(index: u32, p_2: ptr<function, vec3<f32>>, v_2: ptr<function, vec3<f32>>) {
@@ -103,32 +105,32 @@ fn renderRiffSpawn(index: u32, p_2: ptr<function, vec3<f32>>, v_2: ptr<function,
     var r: f32;
 
     index_1 = index;
-    let _e22 = index_1;
-    n_2 = (_e22 * 3u);
-    let _e26 = n_2;
-    let _e29 = renderRiffRand((_e26 + 1u));
-    z = ((_e29 * 2f) - 1f);
-    let _e35 = n_2;
-    let _e38 = renderRiffRand((_e35 + 2u));
-    phi = (_e38 * 6.2831855f);
-    let _e44 = z;
-    let _e45 = z;
-    s = sqrt(max(0f, (1f - (_e44 * _e45))));
-    let _e53 = n_2;
-    let _e56 = renderRiffRand((_e53 + 3u));
-    r = (0.2f + (1.3f * pow(_e56, 0.33333334f)));
-    let _e64 = s;
-    let _e65 = phi;
-    let _e68 = r;
-    let _e70 = z;
-    let _e71 = r;
-    let _e73 = s;
-    let _e74 = phi;
-    let _e77 = r;
-    (*p_2) = vec3<f32>(((_e64 * cos(_e65)) * _e68), (_e70 * _e71), ((_e73 * sin(_e74)) * _e77));
-    let _e80 = (*p_2);
-    let _e83 = (*p_2);
-    (*v_2) = vec3<f32>(_e80.z, 0f, -(_e83.x));
+    let _e26 = index_1;
+    n_2 = (_e26 * 3u);
+    let _e30 = n_2;
+    let _e33 = renderRiffRand((_e30 + 1u));
+    z = ((_e33 * 2f) - 1f);
+    let _e39 = n_2;
+    let _e42 = renderRiffRand((_e39 + 2u));
+    phi = (_e42 * 6.2831855f);
+    let _e48 = z;
+    let _e49 = z;
+    s = sqrt(max(0f, (1f - (_e48 * _e49))));
+    let _e57 = n_2;
+    let _e60 = renderRiffRand((_e57 + 3u));
+    r = (0.2f + (1.3f * pow(_e60, 0.33333334f)));
+    let _e68 = s;
+    let _e69 = phi;
+    let _e72 = r;
+    let _e74 = z;
+    let _e75 = r;
+    let _e77 = s;
+    let _e78 = phi;
+    let _e81 = r;
+    (*p_2) = vec3<f32>(((_e68 * cos(_e69)) * _e72), (_e74 * _e75), ((_e77 * sin(_e78)) * _e81));
+    let _e84 = (*p_2);
+    let _e87 = (*p_2);
+    (*v_2) = vec3<f32>(_e84.z, 0f, -(_e87.x));
     return;
 }
 
@@ -139,79 +141,79 @@ fn main_1() {
     var p_3: vec3<f32>;
     var v_3: vec3<f32>;
 
-    let _e19 = gl_GlobalInvocationID_1;
-    index_2 = _e19.x;
-    let _e22 = index_2;
-    if (_e22 >= PARTICLE_COUNT) {
+    let _e23 = gl_GlobalInvocationID_1;
+    index_2 = _e23.x;
+    let _e26 = index_2;
+    if (_e26 >= PARTICLE_COUNT) {
         {
             return;
         }
     }
-    let _e26 = global_1.audioPacked[0];
     let _e30 = global_1.audioPacked[0];
     let _e34 = global_1.audioPacked[0];
     let _e38 = global_1.audioPacked[0];
-    let _e42 = global_1.audioPacked[1];
+    let _e42 = global_1.audioPacked[0];
     let _e46 = global_1.audioPacked[1];
     let _e50 = global_1.audioPacked[1];
     let _e54 = global_1.audioPacked[1];
-    audio = array<f32, 8>(_e26.x, _e30.y, _e34.z, _e38.w, _e42.x, _e46.y, _e50.z, _e54.w);
-    let _e59 = global_1.midiPacked[0];
+    let _e58 = global_1.audioPacked[1];
+    audio = array<f32, 8>(_e30.x, _e34.y, _e38.z, _e42.w, _e46.x, _e50.y, _e54.z, _e58.w);
     let _e63 = global_1.midiPacked[0];
     let _e67 = global_1.midiPacked[0];
     let _e71 = global_1.midiPacked[0];
-    let _e75 = global_1.midiPacked[1];
+    let _e75 = global_1.midiPacked[0];
     let _e79 = global_1.midiPacked[1];
     let _e83 = global_1.midiPacked[1];
     let _e87 = global_1.midiPacked[1];
-    let _e91 = global_1.midiPacked[2];
+    let _e91 = global_1.midiPacked[1];
     let _e95 = global_1.midiPacked[2];
     let _e99 = global_1.midiPacked[2];
     let _e103 = global_1.midiPacked[2];
-    let _e107 = global_1.midiPacked[3];
+    let _e107 = global_1.midiPacked[2];
     let _e111 = global_1.midiPacked[3];
     let _e115 = global_1.midiPacked[3];
     let _e119 = global_1.midiPacked[3];
-    midi = array<f32, 16>(_e59.x, _e63.y, _e67.z, _e71.w, _e75.x, _e79.y, _e83.z, _e87.w, _e91.x, _e95.y, _e99.z, _e103.w, _e107.x, _e111.y, _e115.z, _e119.w);
-    let _e122 = index_2;
-    let _e124 = global.particles[_e122];
-    pos = _e124.position;
-    let _e127 = index_2;
-    let _e129 = global.particles[_e127];
-    vel = _e129.velocity;
-    let _e132 = pos;
-    p_3 = _e132.xyz;
-    let _e135 = vel;
-    v_3 = _e135.xyz;
-    let _e138 = v_3;
-    let _e139 = p_3;
-    let _e140 = v_3;
-    let _e141 = global_1.time;
-    let _e142 = acceleration(_e139, _e140, _e141);
-    let _e143 = global_1.deltaTime;
-    v_3 = (_e138 + (_e142 * _e143));
-    let _e146 = p_3;
-    let _e147 = v_3;
-    let _e148 = global_1.deltaTime;
-    p_3 = (_e146 + (_e147 * _e148));
-    let _e151 = p_3;
-    let _e152 = v_3;
-    let _e153 = renderRiffNeedsReseed(_e151, _e152);
-    if _e153 {
+    let _e123 = global_1.midiPacked[3];
+    midi = array<f32, 16>(_e63.x, _e67.y, _e71.z, _e75.w, _e79.x, _e83.y, _e87.z, _e91.w, _e95.x, _e99.y, _e103.z, _e107.w, _e111.x, _e115.y, _e119.z, _e123.w);
+    let _e126 = index_2;
+    let _e128 = global.particles[_e126];
+    pos = _e128.position;
+    let _e131 = index_2;
+    let _e133 = global.particles[_e131];
+    vel = _e133.velocity;
+    let _e136 = pos;
+    p_3 = _e136.xyz;
+    let _e139 = vel;
+    v_3 = _e139.xyz;
+    let _e142 = v_3;
+    let _e143 = p_3;
+    let _e144 = v_3;
+    let _e145 = global_1.time;
+    let _e146 = acceleration(_e143, _e144, _e145);
+    let _e147 = global_1.deltaTime;
+    v_3 = (_e142 + (_e146 * _e147));
+    let _e150 = p_3;
+    let _e151 = v_3;
+    let _e152 = global_1.deltaTime;
+    p_3 = (_e150 + (_e151 * _e152));
+    let _e155 = p_3;
+    let _e156 = v_3;
+    let _e157 = renderRiffNeedsReseed(_e155, _e156);
+    if _e157 {
         {
-            let _e154 = index_2;
-            renderRiffSpawn(_e154, (&p_3), (&v_3));
+            let _e158 = index_2;
+            renderRiffSpawn(_e158, (&p_3), (&v_3));
             global_2.reseeded = 1u;
         }
     }
-    let _e160 = index_2;
-    let _e163 = p_3;
-    let _e164 = pos;
-    global.particles[_e160].position = vec4<f32>(_e163.x, _e163.y, _e163.z, _e164.w);
-    let _e170 = index_2;
-    let _e173 = v_3;
-    let _e174 = vel;
-    global.particles[_e170].velocity = vec4<f32>(_e173.x, _e173.y, _e173.z, _e174.w);
+    let _e164 = index_2;
+    let _e167 = p_3;
+    let _e168 = pos;
+    global.particles[_e164].position = vec4<f32>(_e167.x, _e167.y, _e167.z, _e168.w);
+    let _e174 = index_2;
+    let _e177 = v_3;
+    let _e178 = vel;
+    global.particles[_e174].velocity = vec4<f32>(_e177.x, _e177.y, _e177.z, _e178.w);
     return;
 }
 

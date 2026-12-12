@@ -3,10 +3,9 @@
 // WebGPU (Dawn/Tint in Electron 45, Apple M-series, 2026-11-25) rejects with a
 // positioned getCompilationInfo() message. The messages below were recorded
 // from the dev self-test (VITE_RENDER_RIFF_SELFTEST=1); they are NOT
-// substitution tests. Vitest has no WebGPU, so the recorded offset/length are
-// replayed through the back-mapping. R416 moved the same expression to offset 983 / line 44 (the
-// template's `Reseeds` struct + binding are declared before the functions); the text at the
-// position is drift-guarded below.
+// substitution tests. Vitest has no WebGPU, so the recorded message text is
+// replayed through the back-mapping at the position of the same WGSL text in the current compiler
+// output (recorded at offset 983 / line 44 in R416; the position moves with the template preamble).
 import { describe, expect, it } from 'vitest';
 import { loadShaderCompiler } from '@render-riff/shader-compiler-wasm';
 import { backmapWebGpuMessage } from './wgsl-backmap';
@@ -53,9 +52,21 @@ describe('natural WebGPU-only errors map back to the GLSL', () => {
     const r = sc.compile(glsl);
     expect(r.diagnostics).toEqual([]); // naga accepts it
     const wgsl = r.wgsl!;
-    // The recorded position still points at the same WGSL text (drift guard).
-    expect(wgsl.slice(message.offset, message.offset + message.length)).toBe(wgslText);
-    const b = backmapWebGpuMessage(message, { wgsl, map: r.map }, 'acceleration');
+    // The recorded message text is replayed at the position of the same WGSL text in the current
+    // compiler output (the offset shifts whenever the template's preamble changes, e.g. uniform
+    // fields; Dawn reports the span of exactly this text).
+    const offset = wgsl.indexOf(wgslText);
+    expect(offset).toBeGreaterThanOrEqual(0);
+    expect(wgsl.indexOf(wgslText, offset + 1)).toBe(-1);
+    const head = wgsl.slice(0, offset);
+    const positioned = {
+      ...message,
+      offset,
+      length: wgslText.length,
+      lineNum: head.split('\n').length,
+      linePos: offset - head.lastIndexOf('\n'),
+    };
+    const b = backmapWebGpuMessage(positioned, { wgsl, map: r.map }, 'acceleration');
     expect(b.range).not.toBeNull();
     expect(glsl.slice(b.range!.from, b.range!.to)).toBe(glslText);
   });
