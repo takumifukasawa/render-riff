@@ -33,6 +33,129 @@ export function mainDirector(scene: Scene | null): PanelDirector | null {
   return null;
 }
 
+// ---- TB7c: which timeline the panel shows (decision 0029 §7, U2) -------------------------------
+
+const directorOf = (
+  e: Scene['entities'][number],
+  c: Scene['entities'][number]['components'][number],
+): PanelDirector => {
+  const t = (c.data as Record<string, unknown> | undefined)?.['timeline'];
+  return { entity: e.id, component: c.id, timeline: typeof t === 'string' ? t : '', data: c.data };
+};
+
+/** Every Timeline Director of the scene (enabled or not), in scene order. */
+export function sceneDirectors(scene: Scene | null): PanelDirector[] {
+  const out: PanelDirector[] = [];
+  for (const e of scene?.entities ?? [])
+    for (const c of e.components)
+      if (c.type === TIMELINE_DIRECTOR_COMPONENT) out.push(directorOf(e, c));
+  return out;
+}
+
+/** The director of entity `id` (its first enabled one, else its first one); null: none. */
+export function entityDirector(scene: Scene | null, id: string | null): PanelDirector | null {
+  const e = id ? scene?.entities.find((x) => x.id === id) : undefined;
+  if (!e) return null;
+  const all = e.components.filter((c) => c.type === TIMELINE_DIRECTOR_COMPONENT);
+  const c = all.find((x) => componentEnabled(x.data)) ?? all[0];
+  return c ? directorOf(e, c) : null;
+}
+
+/** What the user / the selection picked (null: nothing yet = the main director). */
+export type PanelChoice =
+  { kind: 'director'; entity: string; component: string } | { kind: 'file'; name: string } | null;
+
+/** What the panel shows: a director (and its file), or a file no director uses (no Preview). */
+export type PanelSource = { director: PanelDirector | null; file: string | null };
+
+/**
+ * The choice made concrete: a picked director while it exists; a picked file (with the first
+ * director that uses it, once one does); else the main director.
+ */
+export function resolvePanelChoice(scene: Scene | null, choice: PanelChoice): PanelSource {
+  const all = sceneDirectors(scene);
+  if (choice?.kind === 'director') {
+    const d = all.find((x) => x.entity === choice.entity && x.component === choice.component);
+    if (d) return { director: d, file: d.timeline || null };
+  } else if (choice?.kind === 'file') {
+    const d = all.find((x) => x.timeline === choice.name);
+    return { director: d ?? null, file: choice.name };
+  }
+  const main = mainDirector(scene);
+  return { director: main, file: main?.timeline || null };
+}
+
+/** Selection follow: the selected entity's director, else the choice stays (the last one shown). */
+export function followSelection(
+  scene: Scene | null,
+  selected: string | null,
+  current: PanelChoice,
+): PanelChoice {
+  const d = entityDirector(scene, selected);
+  return d ? { kind: 'director', entity: d.entity, component: d.component } : current;
+}
+
+/** The toolbar Select's value of a source. */
+export function sourceValue(s: PanelSource): string | null {
+  if (s.director) return `director:${s.director.entity}/${s.director.component}`;
+  return s.file ? `file:${s.file}` : null;
+}
+
+/** The choice of a Select value (null: not one of ours). */
+export function choiceOfValue(value: string): PanelChoice {
+  if (value.startsWith('file:')) return { kind: 'file', name: value.slice(5) };
+  if (!value.startsWith('director:')) return null;
+  const [entity, component] = value.slice(9).split('/');
+  return entity && component ? { kind: 'director', entity, component } : null;
+}
+
+/** The project's timeline files no director of the scene uses (sorted). */
+export function unassignedFiles(scene: Scene | null, files: Iterable<string>): string[] {
+  const used = new Set(sceneDirectors(scene).map((d) => d.timeline));
+  return [...new Set(files)].filter((f) => !used.has(f)).sort();
+}
+
+/** The toolbar Select: the scene's directors, then the files no director uses. */
+export function timelineOptions(
+  scene: Scene | null,
+  files: Iterable<string>,
+): { value: string; label: string }[] {
+  const name = (id: string) => scene?.entities.find((e) => e.id === id)?.name ?? id;
+  return [
+    ...sceneDirectors(scene).map((d) => ({
+      value: sourceValue({ director: d, file: null })!,
+      label: `${name(d.entity)} · ${d.timeline || '(no timeline)'}`,
+    })),
+    ...unassignedFiles(scene, files).map((f) => ({
+      value: `file:${f}`,
+      label: `${f} (no director)`,
+    })),
+  ];
+}
+
+/** What the panel shows of a file no director uses (`message` says why it cannot). */
+export function panelFileTimeline(name: string, files: TimelineSnapshot | null): PanelTimeline {
+  if (!files) return { kind: 'empty', message: 'Loading timelines' };
+  const f = files.timelines.find((t) => t.name === name);
+  if (!f) return { kind: 'empty', message: `No file timelines/${name}.timeline.json` };
+  if (f.status === 'ok') return { kind: 'ok', name: f.name, asset: f.timeline };
+  const why = f.status === 'bad' ? (f.problems[0] ?? 'invalid') : f.problem;
+  return { kind: 'empty', message: `${f.name}: ${why}` };
+}
+
+/** The playhead position of a pointer at `x` on the ruler: a whole display frame in [0, duration]. */
+export function scrubFrame(
+  x: number,
+  viewport: { originTick: number; pxPerTick: number },
+  tpf: number,
+  duration: number,
+): { frame: number; tick: number } {
+  const raw = viewport.originTick + x / viewport.pxPerTick;
+  const last = Math.floor(duration / tpf);
+  const frame = Math.max(0, Math.min(last, Math.round(raw / tpf)));
+  return { frame, tick: frame * tpf };
+}
+
 /** What the panel can show of the director's timeline file (`message` says why not). */
 export type PanelTimeline =
   { kind: 'ok'; name: string; asset: TimelineAsset } | { kind: 'empty'; message: string };

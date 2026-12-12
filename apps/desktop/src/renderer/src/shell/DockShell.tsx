@@ -76,6 +76,7 @@ import {
   usesRail,
 } from './narrow';
 import { findPanel, listPanels, type PanelRegistry } from './panels';
+import { dockPanelPresence, setPanelPresences } from './panel-presence';
 import { installDockDragPreview } from './dock-drag-preview';
 import { attachSpringTabs } from './spring-tabs';
 import { createViewKeeper, restoreViewKeeper, type ViewKeeper } from './view-keeper';
@@ -473,6 +474,21 @@ export function DockShell({ registry, layout, docks, closed, onChange, onLayout 
   const rootRef = useRef<HTMLDivElement>(null);
   /** A panel `panel.show` asked for while switching to the layout that holds it. */
   const pending = useRef<string | null>(null);
+  const drawerRef = useRef(drawer);
+
+  /** TB7c: which panels are shown / hidden / closed (shell/panel-presence.ts); not mid-rebuild. */
+  const publishPresence = () => {
+    const api = apiRef.current;
+    if (!api || loading.current) return;
+    const l = latest.current;
+    setPanelPresences(
+      dockPanelPresence(
+        listPanels(l.registry).map((p) => p.id),
+        api.panels,
+        { on: l.rail, panels: RAIL_PANELS, drawer: drawerRef.current },
+      ),
+    );
+  };
 
   const show = (api: DockviewApi, name: UiLayoutName, withRail: boolean) => {
     loading.current = true;
@@ -485,6 +501,7 @@ export function DockShell({ registry, layout, docks, closed, onChange, onLayout 
     }
     shown.current = { layout: name, rail: withRail };
     rootRef.current?.setAttribute('data-dock-shown', `${name}:${withRail ? 'rail' : 'off'}`);
+    publishPresence();
   };
 
   /** Shows `id` where the current view has it: the drawer (rail panels when narrow) or the dock. */
@@ -552,6 +569,14 @@ export function DockShell({ registry, layout, docks, closed, onChange, onLayout 
     e.api.onDidLayoutChange(save);
     // a tab click inside a group changes no layout, but the active tab is part of the saved state
     e.api.onDidActivePanelChange(save);
+    // TB7c: panel presence (a tab switch in an unfocused group only changes a panel's visibility)
+    e.api.onDidLayoutChange(publishPresence);
+    e.api.onDidActivePanelChange(publishPresence);
+    e.api.onDidRemovePanel(publishPresence);
+    e.api.onDidAddPanel((p) => {
+      p.api.onDidVisibilityChange(publishPresence);
+      publishPresence();
+    });
     show(e.api, latest.current.layout, latest.current.rail);
   };
 
@@ -566,6 +591,12 @@ export function DockShell({ registry, layout, docks, closed, onChange, onLayout 
       reveal(id);
     }
   }, [layout, rail]);
+
+  // TB7c: the drawer (narrow rail) opening / closing changes presence too
+  useEffect(() => {
+    drawerRef.current = drawer;
+    publishPresence();
+  }, [drawer, rail, layout]);
 
   // UI07: a tab / group drag shows the kit drag chip, not dockview's own ghost
   useEffect(() => installDockDragPreview(), []);
