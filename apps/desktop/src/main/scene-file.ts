@@ -31,6 +31,7 @@ import {
 import './scene-registry'; // V6R01: the built-in extensions' scene types
 import type { SceneLoadResult } from '../shared/preload-api';
 import { projectPath } from './project-root';
+import { copyBackupNoLinks } from './safe-backup';
 
 /** `<root>/scenes/<name>.scene.json` (throws on an invalid name). */
 export function scenePath(root: string, name: string): string {
@@ -62,7 +63,7 @@ export async function readSceneFile(
     let keep = !readable;
     if (readable) {
       try {
-        await copyFile(path, to);
+        await copyBackupNoLinks(path, to);
       } catch (e) {
         kept = `could not keep a copy: ${String(e)}; the file is not saved over`;
         keep = true;

@@ -6,7 +6,7 @@
  * *read* may be fine, so it is reported `unreadable` without a copy.
  * Unchanged files (same size + mtime) are not read again.
  */
-import { copyFile, readFile, readdir, stat } from 'node:fs/promises';
+import { readFile, readdir, stat } from 'node:fs/promises';
 import {
   MAX_TIMELINE_FILE_BYTES,
   TIMELINES_DIR,
@@ -21,6 +21,7 @@ import {
   type TimelineSnapshot,
 } from '../shared/timeline-files';
 import { assertRealInside, projectPath } from './project-root';
+import { copyBackupNoLinks } from './safe-backup';
 
 /** `<root>/timelines/<name>.timeline.json` (throws on an invalid name). */
 export function timelinePath(root: string, name: string): string {
@@ -69,6 +70,10 @@ export function cacheChanged(prev: TimelineCache, next: TimelineCache): boolean 
   return false;
 }
 
+/** A file changed within this long ago is re-read once after `RETRY_DELAY_MS` before it counts as bad. */
+const RECENT_WRITE_MS = 1000;
+const RETRY_DELAY_MS = 200;
+
 async function readEntry(
   root: string,
   name: string,
@@ -86,7 +91,7 @@ async function readEntry(
     const to = timelineBackupPath(path);
     let kept = true;
     try {
-      await copyFile(path, to);
+      await copyBackupNoLinks(path, to);
     } catch {
       kept = false;
     }
@@ -107,8 +112,20 @@ async function readEntry(
       return await bad(sig, [
         `${file}: too large (${s.size} bytes, limit ${MAX_TIMELINE_FILE_BYTES})`,
       ]);
-    const text = await readFile(path, 'utf8');
-    const r = parseTimelineFile(text, file);
+    let text = await readFile(path, 'utf8');
+    let r = parseTimelineFile(text, file);
+    if (!r.ok && Date.now() - s.mtimeMs < RECENT_WRITE_MS) {
+      // modified a moment ago: a non-atomic write may be half done; read once more before judging
+      await new Promise((res) => setTimeout(res, RETRY_DELAY_MS));
+      const s2 = await stat(path);
+      sig = fileSignature(s2);
+      if (s2.size > MAX_TIMELINE_FILE_BYTES)
+        return await bad(sig, [
+          `${file}: too large (${s2.size} bytes, limit ${MAX_TIMELINE_FILE_BYTES})`,
+        ]);
+      text = await readFile(path, 'utf8');
+      r = parseTimelineFile(text, file);
+    }
     if (!r.ok)
       return await bad(
         sig,

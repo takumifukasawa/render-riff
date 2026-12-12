@@ -100,6 +100,35 @@ describe('scanTimelines', () => {
     expect(readFileSync(join(root, 'timelines', file('broken')), 'utf8')).toBe('{ nope');
   });
 
+  it('a dangling or live symlink at <file>.bad is refused: nothing is written through it', async () => {
+    const root = project();
+    mkdirSync(join(root, 'timelines'));
+    const victim = join(root, 'victim.txt');
+    const p = join(root, 'timelines', file('broken'));
+    writeFileSync(p, '{ nope');
+    symlinkSync(victim, `${p}.bad`); // dangling
+    const snap = snapshotFromCache(1, await scanTimelines(root, new Map(), quiet));
+    const e = snap.timelines[0]!;
+    expect(e.status === 'bad' && e.kept).toBe(false);
+    expect(existsSync(victim)).toBe(false);
+    writeFileSync(victim, 'keep');
+    const again = snapshotFromCache(2, await scanTimelines(root, new Map(), quiet));
+    expect(again.timelines[0]!.status === 'bad' && again.timelines[0]!.kept).toBe(false);
+    expect(readFileSync(victim, 'utf8')).toBe('keep');
+  });
+
+  it('a file caught half-written is read again before it counts as bad', async () => {
+    const root = project();
+    mkdirSync(join(root, 'timelines'));
+    const p = join(root, 'timelines', file('a'));
+    writeFileSync(p, '{ "version"');
+    const good = await validText();
+    setTimeout(() => writeFileSync(p, good), 60);
+    const cache = await scanTimelines(root, new Map(), quiet);
+    expect(cache.get('a')!.entry.status).toBe('ok');
+    expect(existsSync(`${p}.bad`)).toBe(false);
+  });
+
   it('a file above the size limit is bad without being parsed', async () => {
     const root = project();
     mkdirSync(join(root, 'timelines'));
