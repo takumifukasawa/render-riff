@@ -133,6 +133,60 @@ describe('Timeline panel editing (DOM)', () => {
     expect(tid('timeline-detail').getAttribute('data-kind')).toBe('keys');
   });
 
+  it('+ Key on an empty param channel takes the value read at the press, not the last fetch', async () => {
+    const asset = gestureAsset();
+    const p1 = asset.tracks.find((t) => t.id === 'p1')!;
+    if (p1.kind === 'param') p1.clips[0]!.curves[0]!.keys = [];
+    const docs = docsWith(asset);
+    const base = props(docs);
+    const bloom = (value: number) => ({
+      id: 'post.bloom',
+      type: 'float' as const,
+      range: null,
+      tuple: 0,
+      value,
+    });
+    const edit: TimelineEdit = {
+      ...base.edit!,
+      params: [bloom(0.1)],
+      readValues: (need) => {
+        expect(need).toEqual({ entities: [], params: true });
+        return Promise.resolve({ live: false, liveEntity: () => null, params: [bloom(0.7)] });
+      },
+    };
+    act(() => root.render(<TimelineView {...base} edit={edit} />));
+    act(() => tid('timeline-row-param:p1').click());
+    await act(async () => tid('timeline-add-key').click());
+    const t = timelineDoc(docs, 'a')!.tracks.find((x) => x.id === 'p1')!;
+    const keys = t.kind === 'param' ? t.clips[0]!.curves[0]!.keys : [];
+    expect(keys.map((k) => k.value)).toEqual([0.7]);
+  });
+
+  it('+ Key in Play takes the output live value over the curve and the document', async () => {
+    const docs = docsWith(gestureAsset());
+    const base = props(docs);
+    const live = { ...cam, transform: { t: [40, 50, 60], r: [0, 0, 0], s: [1, 1, 1] } } as Entity;
+    const edit: TimelineEdit = {
+      ...base.edit!,
+      readValues: (need) => {
+        expect(need.entities).toEqual(['e1']);
+        return Promise.resolve({
+          live: true,
+          liveEntity: (id) => (id === 'e1' ? live : null),
+          params: null,
+        });
+      },
+    };
+    act(() => root.render(<TimelineView {...base} edit={edit} />));
+    act(() => tid('timeline-row-binding:Cam').click());
+    await act(async () => tid('timeline-add-key').click());
+    const t = timelineDoc(docs, 'a')!.tracks[0]!;
+    const curves = t.kind === 'property' ? t.clips[0]!.curves : [];
+    const at = (i: number) => curves[i]!.keys.find((k) => k.tick === 2000)?.value;
+    // x / y: the live transform; the light intensity: no live value there, so the curve
+    expect([at(0), at(1), at(2)]).toEqual([40, 50, 1]);
+  });
+
   it('Remove drops the selected row tracks; + Track adds one from the selected entity', () => {
     const docs = docsWith(gestureAsset());
     rerender(docs);

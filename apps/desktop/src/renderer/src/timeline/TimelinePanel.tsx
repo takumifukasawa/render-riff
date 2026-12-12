@@ -108,6 +108,7 @@ import {
 } from './panel-model';
 import { playheadTick, useTimelineDirector, type TimelineDirectorView } from './state';
 import { useTimelineFiles } from './use-timeline-files';
+import { readKeyValues, type KeyValueNeed, type KeyValues } from './key-values';
 import {
   createFlattenMemo,
   createRowsMemo,
@@ -161,6 +162,26 @@ export function TimelinePanel() {
     [scene, entityId],
   );
   const name = shown.kind === 'ok' ? shown.name : null;
+  // RB2 (0029 D2): + Key reads the current values at the press (Play: the output's live ones)
+  const store = view?.store ?? null;
+  const readValues = useCallback(
+    (need: KeyValueNeed) =>
+      readKeyValues(
+        {
+          playing: () => !!store && playingEditorScene(store),
+          declared: () =>
+            getEngineClient()
+              .request('params.declared', {})
+              .then((r) => r.params),
+          liveEntities: (ids) =>
+            getEngineClient()
+              .request('scene.liveEntities', { ids: [...ids] })
+              .then((r) => r.entities),
+        },
+        need,
+      ),
+    [store],
+  );
   const edit = useMemo<TimelineEdit | null>(
     () =>
       docView && name
@@ -176,9 +197,10 @@ export function TimelinePanel() {
             refreshParams: refresh,
             entity,
             registry: appSceneRegistry,
+            readValues,
           }
         : null,
-    [docView, name, params, refresh, entity],
+    [docView, name, params, refresh, entity, readValues],
   );
 
   // TB7c: the toolbar Select and New timeline
@@ -296,6 +318,8 @@ export type TimelineEdit = {
   /** The entity selected in the scene (+ Track / Rebind). */
   entity: Entity | null;
   registry: SceneRegistry;
+  /** RB2 (0029 D2): the values a new key takes, read at the press (absent: the scene's, at once). */
+  readValues?: ((need: KeyValueNeed) => Promise<KeyValues>) | undefined;
 };
 
 export type TimelineViewProps = {
@@ -615,11 +639,11 @@ function TimelineViewBody({
 
   // TB7c: the commands that need the panel (TB5 commands-panel.ts) while it edits a timeline
   const actions = useRef({ addKey: (): unknown => null, deleteSelection: (): unknown => null });
-  const addKeyRef = useRef<(() => void) | null>(null);
+  const addKeyRef = useRef<(() => unknown) | null>(null);
   actions.current = {
     addKey: () => {
       if (!addKeyRef.current) return report('Select a track row to key');
-      addKeyRef.current();
+      return addKeyRef.current();
     },
     deleteSelection: () => {
       if (!target) return;
@@ -733,6 +757,7 @@ function TimelineViewBody({
             numberEdit={numberEdit}
             onKeysAdded={onKeysAdded}
             addKeyRef={addKeyRef}
+            readValues={edit.readValues}
           />
         )}
       </div>

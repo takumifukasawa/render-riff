@@ -315,7 +315,8 @@ export function curveValueAt(
 
 /**
  * Keys at the playhead on every target (D2): the curve's value there, else `fallback` (the
- * scene's / param's current value). Targets whose key cannot be added come back in `problems`.
+ * scene's / param's current value). RB2: `live` (Play: the output's live value) wins over both
+ * where it has a value. Targets whose key cannot be added come back in `problems`.
  */
 export function addKeysAtPlayhead(
   asset: TimelineAsset,
@@ -323,13 +324,14 @@ export function addKeysAtPlayhead(
   targets: readonly KeyTarget[],
   playheadTick: number,
   fallback: (t: KeyTarget) => KeyValue | null,
+  live?: (t: KeyTarget) => KeyValue | null,
 ): { ops: DocOp[]; keys: KeyRef[]; problems: string[] } {
   const tick = snapToDisplayFrame(playheadTick, tpf);
   const ops: DocOp[] = [];
   const keys: KeyRef[] = [];
   const problems: string[] = [];
   for (const target of targets) {
-    const value = curveValueAt(asset, target, tick) ?? fallback(target);
+    const value = live?.(target) ?? curveValueAt(asset, target, tick) ?? fallback(target);
     if (value === null) {
       problems.push(`${curveIdOf(target.curve)}: no value to key`);
       continue;
