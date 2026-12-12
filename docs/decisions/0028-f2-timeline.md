@@ -49,7 +49,7 @@ Entity fields, bottom to top: (1) authored scene; (2) Play-time editor edits (P4
 - Tuple fields: channels the timeline does not animate take the value of layers 1-3 in that frame. Driven display is per field.
 Params, bottom to top: declared default; Post Process Volume push (0014 two-layer rule); live writes (MIDI slot changes, palette / `param.set`, Game view mouse); **timeline param track** through its own write port (not added to `userParams`, not stored as a session value).
 - When a track takes a param it remembers the current value as **base**; live writes while it holds update the base. Outside clips (`none`), on Stop, when the director stops or goes, the param returns to base. Seeking before a clip shows base.
-- Per param track `liveOverride` (default **off**): off = the timeline wins inside clips; on = a MIDI move on that param pauses that track (its last value stays, base takes the MIDI value) until Stop or a seek.
+- Per param track `liveOverride` (default **off**): off = the timeline wins inside clips; on = a MIDI move on that param pauses that track until Stop or a seek: the paused track stops writing, so the param shows base, which follows MIDI (user, 2026-12-12; replaces "its last value stays"). A restart (Play at the end, Restart) ends the pause like a seek.
 
 ### 6. Clock and transport
 - One clock per director: `T`, `playing`. Each frame evaluates, then advances: the first Play frame evaluates tick 0. `ctx.timeline.dt` (s) is 0 on pause, on a seek frame and on frames after the end; the frame that reaches the end carries the remaining time. A seek that arrives before the first Play frame starts the Play clock there and calls `onSeek` once; a plain Play from 0 does not.
@@ -66,7 +66,7 @@ Params, bottom to top: declared default; Post Process Volume push (0014 two-laye
 
 ### 7. Activation
 - Inside a clip the bound entity's **every component** (primary and script) has `enabled` true, outside (where extrapolation writes nothing) false, through the timeline write port (so script instances get `onDisable` / `onEnable`; works on an Empty). Children are not affected; the scene format does not change. Authored `enabled: false` is true inside a clip (the timeline is on top).
-- Activation clips default to `preExtrapolation` / `postExtrapolation` = `none` (other tracks: `hold`): visible inside the clip, hidden outside; an explicit `hold` keeps the entity on after the clip (user, 2026-12-12; UE Spawn / Unity Activation track default).
+- Activation and param clips default to `preExtrapolation` / `postExtrapolation` = `none` (property tracks: `hold`; param default user 2026-12-12: outside clips the param shows base, so a seek before the first clip shows base): visible inside the clip, hidden outside; an explicit `hold` keeps the entity on after the clip (user, 2026-12-12; UE Spawn / Unity Activation track default).
 
 ### 8. Director component
 `{type: "timelineDirector", data: {timeline: "<name>", bindings?: {...}, playOnAwake: true, wrap: "hold", enabled: true}}`. Several per scene (0014 Q33); slice A1 evaluates the first and warns about the rest, A2 evaluates all (§5 order). TL17: one timeline layer per director; a field (channel) two directors animate warns once at bind. The transport / `timeline.state` take an optional `director: {entity, component}` (the shape of `timeline.state.director`; its `timeline` key is ignored; default the main director; unknown = `invalid`); Edit Preview applies to every director.
