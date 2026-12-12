@@ -3,11 +3,12 @@
  * port and seq counter (one series; host/engine-service/timeline-mirror.ts is the other end). The
  * editor is the output's only source of timeline files (main no longer sends them there).
  *
- * - `timelineDoc.snapshot {seq, files}` right after the scene snapshot of every new link and
- *   resync (the same seq: not a new batch), and as a new batch when a file appeared or went away or the editor first learned the files (TB5:
- *   `loaded`, also with 0 files: the output leaves `files: null`)
- *   (one per task turn however many changed). `files` is null until the editor knows them (main's
- *   first snapshot).
+ * - The files ride in the scene snapshot of every new link and resync (`sceneDoc.snapshot.timelines`,
+ *   RB3: one message, so the output never shows that seq with the old files).
+ * - `timelineDoc.snapshot {seq, files}` as a new batch when a file appeared or went away or the
+ *   editor first learned the files (TB5: `loaded`, also with 0 files: the output leaves
+ *   `files: null`) (one per task turn however many changed). `files` is null until the editor
+ *   knows them (main's first snapshot).
  * - `timelineDoc.ops {seq, name, ops}` for every change of a document (edit, drag move = the
  *   previous move's inverse + the new ops, undo / redo, takeover), seq = previous + 1.
  *
@@ -48,7 +49,7 @@ const send = (t: TimelineSync, cmd: EngineCommand): void => {
   if (!t.scene.deps.send(cmd)) t.scene.linked = false; // refused: the next link sends a snapshot
 };
 
-/** The files at the current seq (after the scene snapshot of a link / resync). */
+/** The files at the current seq (a new batch: `flushTimelineSync`). */
 export function sendSnapshotTimelineSync(t: TimelineSync): void {
   if (!t.scene.linked) return;
   send(t, { type: 'timelineDoc.snapshot', seq: t.scene.seq, files: timelineSyncFiles(t.docs) });
@@ -80,12 +81,13 @@ export function createTimelineSync(
     if (scene.linked) send(t, { type: 'timelineDoc.ops', seq, name: c.name, ops: c.ops });
   });
   const follower = () => {
-    t.dirty = false; // the snapshot carries every file
-    sendSnapshotTimelineSync(t);
+    t.dirty = false; // the scene snapshot carried every file
   };
   scene.followers.push(follower);
+  scene.timelineFiles = () => timelineSyncFiles(docs);
   t.unsubscribe = () => {
     unsub();
+    scene.timelineFiles = null;
     const i = scene.followers.indexOf(follower);
     if (i >= 0) scene.followers.splice(i, 1);
   };

@@ -8,9 +8,9 @@
  * the scene mirror's `seq` is the last batch of either kind applied, and `afterSeq` /
  * `timelineCoreSettled` wait on timeline edits unchanged.
  *
- * - `timelineDoc.snapshot {seq, files}`: every file (null: the editor does not know them yet). Sent
- *   after the scene snapshot of every new link and resync (the same seq: no new batch), and as a
- *   new batch (previous + 1) when a file appeared or went away. The channel is ordered, so a
+ * - `timelineDoc.snapshot {seq, files}`: every file (null: the editor does not know them yet), as a
+ *   new batch (previous + 1) when a file appeared or went away. RB3: a link / resync carries the
+ *   files inside its `sceneDoc.snapshot` (`sceneSnapshotTimelineMirror`, the same seq). The channel is ordered, so a
  *   snapshot always holds the newest files; only the seq bookkeeping depends on it following.
  * - `timelineDoc.ops {seq, name, ops}`: an edit of one file (edit, drag move, undo / redo,
  *   takeover), applied to that file's asset without reading files. Not validated here (the editor
@@ -52,6 +52,19 @@ export function snapshotTimelineMirror(
   if (msg.seq === m.seq + 1) m.seq = msg.seq;
   else if (msg.seq > m.seq + 1) return 'resync';
   return 'applied';
+}
+
+/**
+ * RB3: the timeline files a link / resync scene snapshot carries (applied right after the scene
+ * part, in the same task: no frame sees its seq with the old files). Absent: nothing to do.
+ */
+export function sceneSnapshotTimelineMirror(
+  core: TimelineCore,
+  m: TimelineMirrorSeq,
+  snap: { seq: number; timelines?: TimelineFileEntry[] | null },
+): 'applied' | 'resync' {
+  if (snap.timelines === undefined) return 'applied';
+  return snapshotTimelineMirror(core, m, { seq: snap.seq, files: snap.timelines });
 }
 
 /** Apply one file's edit (the next batch only); `resync` leaves everything as it was. */

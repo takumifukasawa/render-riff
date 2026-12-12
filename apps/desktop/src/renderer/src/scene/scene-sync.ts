@@ -11,9 +11,11 @@
  * next link carries the current state. The output never edits the authored scene.
  *
  * TB3 (decision 0029 §3): one seq series. The timeline documents' batches (scene/timeline-sync.ts)
- * take their numbers from this counter (`nextSeqSceneSync`), and their snapshot follows the scene
- * snapshot of every link and resync (`followers`).
+ * take their numbers from this counter (`nextSeqSceneSync`). RB3: the scene snapshot of every link
+ * and resync carries the timeline files (`timelineFiles`) in the same message, so the output never
+ * reaches that seq with the old files (a frame may run between two messages).
  */
+import type { TimelineFileEntry } from '../../../shared/timeline-files';
 import type { EngineCommand } from '../host/protocol';
 import type { Scene } from '@render-riff/scene';
 import { subscribeEditorScene, type EditorScene } from './scene-store';
@@ -39,10 +41,12 @@ export type SceneSync = {
   /** RF03: the document after each recent batch (oldest first), for `docAtSeqSceneSync`. */
   recent: SyncedDoc[];
   /**
-   * TB3: called after the scene snapshot of a new link or a resync was sent (the timeline sync
-   * sends its snapshot at the same seq). Not after Play / Stop / reset snapshots.
+   * TB3: called after the scene snapshot of a new link or a resync was sent (it carried every
+   * timeline file). Not after Play / Stop / reset snapshots.
    */
   followers: Array<() => void>;
+  /** RB3: the timeline files a link / resync snapshot carries (null: no timeline sync). */
+  timelineFiles: (() => TimelineFileEntry[] | null) | null;
   unsubscribe: () => void;
 };
 
@@ -59,6 +63,7 @@ export function createSceneSync(store: EditorScene, deps: SceneSyncDeps, base = 
     linked: false,
     recent: [],
     followers: [],
+    timelineFiles: null,
     unsubscribe: () => {},
   };
   s.unsubscribe = subscribeEditorScene(store, (c) => {
@@ -101,7 +106,8 @@ const follow = (s: SceneSync): void => {
   for (const f of [...s.followers]) f();
 };
 
-export function sendSnapshotSceneSync(s: SceneSync): void {
+/** `withTimelines` (a link / resync): the timeline files go in the same message (RB3). */
+export function sendSnapshotSceneSync(s: SceneSync, withTimelines = false): void {
   const { doc, name } = s.store;
   // RF03: a snapshot replaces the state wholesale (load / Play / Stop): older poses are another scene
   s.recent = [{ seq: s.seq, scene: doc.scene, runtime: doc.runtime }];
@@ -111,6 +117,7 @@ export function sendSnapshotSceneSync(s: SceneSync): void {
     seq: s.seq,
     scene: doc.scene,
     runtime: doc.runtime,
+    ...(withTimelines && s.timelineFiles ? { timelines: s.timelineFiles() } : {}),
   });
   if (!ok) s.linked = false;
   else s.snapshotSeq = s.seq;
@@ -135,7 +142,7 @@ export function docAtSeqSceneSync(s: SceneSync, seq: number | null | undefined):
 /** A new link to the output window: start with a snapshot. */
 export function linkSceneSync(s: SceneSync): void {
   s.linked = true;
-  sendSnapshotSceneSync(s);
+  sendSnapshotSceneSync(s, true);
   follow(s);
 }
 
@@ -152,7 +159,7 @@ export function unlinkSceneSync(s: SceneSync): void {
 export function onResyncSceneSync(s: SceneSync, seq: number | null): void {
   if (!s.linked) return;
   if (s.snapshotSeq !== null && (seq === null || seq < s.snapshotSeq)) return;
-  sendSnapshotSceneSync(s);
+  sendSnapshotSceneSync(s, true);
   follow(s);
 }
 

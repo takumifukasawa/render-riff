@@ -156,7 +156,11 @@ import { createParams } from './engine-service/params';
 import { createPlay } from './engine-service/play';
 import { createScripts } from './engine-service/scripts';
 import { createTimeline, type TimelineFeature } from './engine-service/timeline';
-import { opsTimelineMirror, snapshotTimelineMirror } from './engine-service/timeline-mirror';
+import {
+  opsTimelineMirror,
+  sceneSnapshotTimelineMirror,
+  snapshotTimelineMirror,
+} from './engine-service/timeline-mirror';
 import { timelineParamBase, timelineParamBases } from './engine-service/timeline-params';
 import type { OutputSurfaces, SurfaceName } from './surfaces';
 import { canvasOutputSurfaces, subscribeOutputSurfaces, attachOutputSurfaces } from './surfaces';
@@ -667,8 +671,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     // time 0, particles re-seeded, live values dropped). The last-good restore before the
     // editor's first snapshot, a re-link or a resync of the same scene keep the live values.
     const before = ctx.sceneMirror.source === 'editor' ? ctx.sceneMirror.name : null;
-    if (!snapshotSceneMirror(ctx.sceneMirror, snap))
-      console.warn('[engine] scene snapshot refused (does not validate)');
+    const sceneOk = snapshotSceneMirror(ctx.sceneMirror, snap);
+    // RB3: the timeline files of a link / resync, in the same task as the scene part
+    if (sceneSnapshotTimelineMirror(timeline.core, ctx.sceneMirror, snap) === 'resync') askResync();
+    if (!sceneOk) console.warn('[engine] scene snapshot refused (does not validate)');
     else if (before !== null && ctx.sceneMirror.name !== before) {
       restart(`scene.open ${String(ctx.sceneMirror.name)}`);
       tryResumeSession();

@@ -212,8 +212,10 @@ export type EngineCommand =
    * SC01 (decision 0014 Q17): the editor owns the scene document; the output only mirrors it.
    * The whole document (both layers) on every new link (editor or output (re)loaded) and when the
    * output asks (`sceneDoc.resync`). `seq` = the editor's batch counter at the snapshot.
+   * RB3: `timelines` (link / resync only) = the timeline files at the same seq, in the same
+   * message, so no frame sees the seq with the old files; absent: the timeline files are kept.
    */
-  | ({ type: 'sceneDoc.snapshot' } & SceneSnapshot)
+  | ({ type: 'sceneDoc.snapshot'; timelines?: TimelineFileEntry[] | null } & SceneSnapshot)
   /**
    * Ops applied in the editor since the last batch (edits, undo / redo, runtime changes), batch
    * number `seq` = the previous one + 1. A batch that does not follow (or does not apply) is
@@ -223,8 +225,8 @@ export type EngineCommand =
   /**
    * TB3 (decision 0029 §3): the editor's timeline documents, on the scene's seq series (the output
    * mirror accepts `sceneDoc.*` and `timelineDoc.*` batches as previous + 1; a gap asks with
-   * `sceneDoc.resync`). Every file after the scene snapshot of each link / resync (the same seq),
-   * and as a new batch when a file appeared or went away. `files` null: not known yet.
+   * `sceneDoc.resync`). Every file as a new batch when a file appeared or went away (RB3: a link /
+   * resync carries them in `sceneDoc.snapshot.timelines`). `files` null: not known yet.
    */
   | { type: 'timelineDoc.snapshot'; seq: number; files: TimelineFileEntry[] | null }
   /** TB3: one timeline file's edit (previous + 1); not validated by the output. */
