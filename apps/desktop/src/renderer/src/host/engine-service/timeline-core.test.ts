@@ -400,7 +400,8 @@ describe('TL13: the live scene carries the timeline for a mirror revision', () =
     const t = setup(sceneOf(director('d')));
     expect(timelineCoreSettled(t.core, 9)).toBe(true); // Edit, no Preview
     t.play(true);
-    expect(timelineCoreSettled(t.core, 7)).toBe(true); // no director bound yet
+    // RF1: Play is not settled until its first frame evaluated (the layer is not applied yet)
+    expect(timelineCoreSettled(t.core, 7)).toBe(false);
     t.run(); // evaluated at mirror seq 7
     expect(timelineCoreSettled(t.core, 7)).toBe(true);
     expect(timelineCoreSettled(t.core, 6)).toBe(true);
@@ -408,5 +409,45 @@ describe('TL13: the live scene carries the timeline for a mirror revision', () =
     expect(timelineCoreSettled(t.core, null)).toBe(true);
     t.play(false);
     expect(timelineCoreSettled(t.core, 8)).toBe(true);
+  });
+});
+
+describe('RF1: Play / Preview start, seek without a clock', () => {
+  it('not settled right after Play / Preview on until a frame evaluated; no director: settled after it', () => {
+    const t = setup(sceneOf(director('d')));
+    setTimelineCorePreview(t.core, true);
+    setPreviewScriptRunner(t.runner, true);
+    expect(timelineCoreSettled(t.core, 7)).toBe(false);
+    t.run();
+    expect(timelineCoreSettled(t.core, 7)).toBe(true);
+    const none = setup(sceneOf());
+    none.play(true);
+    expect(timelineCoreSettled(none.core, 7)).toBe(false);
+    none.run(); // no director: nothing to wait for from now on
+    expect(timelineCoreSettled(none.core, 8)).toBe(true);
+  });
+
+  it('a seek in Play before the clock exists starts the clock there', () => {
+    const t = setup(sceneOf(director('d')));
+    t.play(true);
+    expect(seekTimelineCore(t.core, 500)).toBeNull();
+    t.run();
+    expect(seconds(t.core)).toBe(0.5);
+    expect(t.x()).toBeCloseTo(5);
+    t.run();
+    expect(seconds(t.core)).toBeCloseTo(0.6);
+    // Stop / Play again: the old seek is gone
+    t.play(false);
+    t.play(true);
+    t.run();
+    expect(seconds(t.core)).toBe(0);
+  });
+
+  it('a seek without a clock is clamped to the duration (the scene names the director)', () => {
+    const t = setup(sceneOf(director('d')));
+    seekTimelineCore(t.core, 1e300, t.s.scene);
+    expect(timelineCoreState(t.core).tick).toBe(1000);
+    seekTimelineCore(t.core, -5, t.s.scene);
+    expect(timelineCoreState(t.core).tick).toBe(0);
   });
 });

@@ -5,7 +5,8 @@
  * - the script runner's timeline evaluation (every runner frame of Play, and of Edit while
  *   Preview is on): the main director's clock steps, its values go into the runner's timeline
  *   layer, its seconds / dt into the shaders (`setTimelineRenderHost`; null without a director);
- * - Play / Stop followed from `ctx.playing` before each frame; Restart through `restart()`;
+ * - Play / Stop followed from `ctx.playing` before each frame and before a transport / seek /
+ *   wait acts (RF1); Restart through `restart()`;
  * - the project's timeline files (TL07 snapshots; an older seq is dropped; a change rebinds);
  * - the transport: `timeline.preview` / `timeline.transport` commands, `timeline.state` /
  *   `timeline.seek` requests (seek answers after the frame that evaluated it).
@@ -108,7 +109,7 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
   const removePre = addClientRenderHost(host, {
     order: SCRIPT_CLIENT_ORDER - 1,
     frame: () => {
-      setTimelineCorePlaying(core, ctx.playing);
+      followPlaying();
       evaluated = false;
     },
   });
@@ -125,12 +126,32 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
     },
   });
 
+  /**
+   * RF1: the core follows the editor's Play / Stop before a frame and before a transport / seek
+   * acts (a seek issued between Play and its first frame lands on the Play clock). Nothing
+   * evaluates any more (Stop, Preview off): the waiters get the state now, not after the timeout.
+   */
+  const followPlaying = () => {
+    setTimelineCorePlaying(core, ctx.playing);
+    if (!timelineCoreRunning(core)) answer();
+  };
   const setPreview = (on: boolean) => {
+    const changed = on !== core.preview;
     setTimelineCorePreview(core, on);
     scripts.setPreview(on);
-    console.info(`[engine] timeline.preview: ${on ? 'on' : 'off'}`);
+    // RF1: shown in the app Console (the timeline's other lines go there too)
+    if (changed)
+      core.warn(
+        on
+          ? '[timeline] Edit Preview on: the timeline drives the scene in Edit'
+          : '[timeline] Edit Preview off: the authored values are back',
+      );
+    if (!timelineCoreRunning(core)) answer();
   };
-  const setTransport = (playing: boolean) => setTimelineCoreTransport(core, playing);
+  const setTransport = (playing: boolean) => {
+    followPlaying();
+    return setTimelineCoreTransport(core, playing);
+  };
   const wait = (): Promise<TimelineState> =>
     new Promise((resolve) => {
       const t = setTimeout(() => {
@@ -144,16 +165,18 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
       waiters.push(done);
     });
   const whenEvaluated = async (): Promise<void> => {
+    followPlaying();
     if (timelineCoreRunning(core)) await wait();
   };
   const seek = (to: TimelineSeekTarget): Promise<TimelineState> => {
+    followPlaying();
     const tick = seekTick(core, to);
     if (tick === null) return Promise.resolve(timelineCoreState(core));
-    const clock = seekTimelineCore(core, tick);
+    const clock = seekTimelineCore(core, tick, ctx.sceneMirror.scene);
     if (clock)
       scripts.seekTimeline(clock); // onSeek once (the evaluating frame reports none)
-    // no clock yet (Preview just turned on): the playhead is set and the next frame creates the
-    // clock at it; Edit without Preview evaluates nothing
+    // no clock yet (Play / Preview just turned on): the playhead (Edit) or the Play seek is set
+    // and the next frame creates the clock at it; Edit without Preview evaluates nothing
     else if (!timelineCoreRunning(core)) return Promise.resolve(timelineCoreState(core));
     return wait();
   };
@@ -177,7 +200,10 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
     setTransport,
     seek,
     whenEvaluated,
-    settled: (mirrorSeq) => timelineCoreSettled(core, mirrorSeq),
+    settled: (mirrorSeq) => {
+      followPlaying(); // a Play / Stop before its first frame is not settled yet
+      return timelineCoreSettled(core, mirrorSeq);
+    },
     restart: () => restartTimelineCore(core),
     start: () => {
       if (!api) return;

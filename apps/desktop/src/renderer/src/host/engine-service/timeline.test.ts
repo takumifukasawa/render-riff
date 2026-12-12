@@ -1,7 +1,26 @@
-import { describe, expect, it } from 'vitest';
-import { createTimelineLayer } from '@render-riff/scene';
-import { createTimelineCore } from './timeline-core';
-import { seekTick } from './timeline';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  createTimelineLayer,
+  type RunnerFrame,
+  type Scene,
+  type TimelineEvaluator,
+} from '@render-riff/scene';
+import type { TimelineAsset } from '@render-riff/timeline';
+import { testEntity } from '@render-riff/scene/src/test-builders';
+import type { HostClient } from '../render-host';
+import type { EngineContext } from './context';
+import { createTimelineCore, setTimelineSnapshot } from './timeline-core';
+import { createTimeline, seekTick, type TimelineDeps } from './timeline';
+
+// RF1: the host frame loop is driven by hand (no requestAnimationFrame here)
+vi.mock('../render-host', () => ({
+  addClientRenderHost: (h: { clients: HostClient[] }, c: HostClient) => {
+    h.clients.push(c);
+    h.clients.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    return () => void h.clients.splice(h.clients.indexOf(c), 1);
+  },
+  setTimelineRenderHost: () => {},
+}));
 
 describe('TL08: timeline.seek target', () => {
   it('tick first, then frame, then seconds; null without a timeline', () => {
@@ -12,5 +31,169 @@ describe('TL08: timeline.seek target', () => {
     expect(seekTick(core, { frame: 3, seconds: 9 })).toBe(300);
     expect(seekTick(core, { seconds: 0.5 })).toBe(500);
     expect(seekTick(core, { seconds: Number.NaN })).toBeNull();
+  });
+});
+
+/** 1 s timeline at 1000 ticks/s, 10 frames/s, no tracks. */
+const asset = (): TimelineAsset =>
+  ({
+    format: 'render-riff.timeline',
+    version: 1,
+    tickResolution: 1000,
+    displayRate: { num: 10, den: 1 },
+    evaluation: 'subFrame',
+    duration: 1000,
+    tracks: [],
+  }) as unknown as TimelineAsset;
+
+const scene = {
+  version: 7,
+  entities: [
+    testEntity({
+      id: 'dir',
+      name: 'Director',
+      components: [
+        {
+          id: 'd',
+          type: 'timelineDirector',
+          data: { timeline: 'intro', playOnAwake: true, wrap: 'hold' },
+        },
+      ],
+    }),
+  ],
+} as Scene;
+
+/** The feature over fakes: `frame()` runs one host frame like the app (pre hook, runner, post hook). */
+function setup() {
+  const emitted: { type: string; message?: string }[] = [];
+  const host = { clients: [] as HostClient[] };
+  const ctx = {
+    endpoint: {
+      emit: (e: { type: string; message?: string }) => void emitted.push(e),
+      onCommand: () => {},
+      handle: () => {},
+    },
+    playing: false,
+    sceneMirror: { scene, seq: 7 },
+  };
+  let evaluate: TimelineEvaluator | null = null;
+  let preview = false;
+  const seeks: number[] = [];
+  const layer = createTimelineLayer();
+  const scripts = {
+    timelineLayer: () => layer,
+    setTimelineEvaluator: (e: TimelineEvaluator | null) => void (evaluate = e),
+    setPreview: (on: boolean) => void (preview = on),
+    seekTimeline: (c: { tick: number }) => void seeks.push(c.tick),
+  };
+  const f = createTimeline(
+    ctx as unknown as EngineContext,
+    {
+      host,
+      scripts,
+      api: undefined,
+    } as unknown as TimelineDeps,
+  );
+  setTimelineSnapshot(f.core, {
+    seq: 1,
+    timelines: [{ name: 'intro', status: 'ok', timeline: asset() }],
+  });
+  const rf: RunnerFrame = { time: 0, dt: 0.1, steps: 0, fixedDt: 1 / 60 };
+  const frame = () => {
+    const [pre, post] = host.clients;
+    pre!.frame!({} as never);
+    // the runner: Play every frame, Edit only with Preview on
+    if (ctx.playing || preview) evaluate?.({} as never, rf);
+    post!.frame!({} as never);
+  };
+  return { f, ctx, frame, emitted, seeks };
+}
+
+/** Whether `p` settles within the microtask queue (no timers). */
+async function settledNow(p: Promise<unknown>): Promise<boolean> {
+  let done = false;
+  void p.then(() => (done = true));
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+  return done;
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('RF1: timeline.seek across a Play / Stop transition', () => {
+  it('a seek right after Play (Edit Preview clock still there) lands on the Play clock', async () => {
+    const t = setup();
+    t.f.setPreview(true);
+    t.frame();
+    t.ctx.playing = true; // Play requested; the next frame has not run yet
+    const p = t.f.seek({ tick: 500 });
+    t.frame();
+    expect((await p).tick).toBe(500);
+    expect(t.f.state()).toMatchObject({ tick: 500, playing: true });
+  });
+
+  it('a seek right after Play (no clock yet) lands on the Play clock', async () => {
+    const t = setup();
+    t.ctx.playing = true;
+    const p = t.f.seek({ tick: 500 });
+    t.frame();
+    expect((await p).tick).toBe(500);
+    t.frame();
+    expect(t.f.state().tick).toBeCloseTo(600);
+  });
+
+  it('a seek right after Stop moves the Edit playhead (not the dropped Play clock)', async () => {
+    const t = setup();
+    t.ctx.playing = true;
+    t.frame();
+    t.frame();
+    t.ctx.playing = false; // Stop requested
+    const p = t.f.seek({ tick: 600 });
+    expect((await p).tick).toBe(600);
+    expect(t.seeks).toEqual([]); // no onSeek for the Play clock being dropped
+    t.frame();
+    expect(t.f.state()).toMatchObject({ tick: 600, playing: false });
+  });
+
+  it('Play before its first frame is not settled (scene.get afterSeq waits for it)', () => {
+    const t = setup();
+    expect(t.f.settled(7)).toBe(true);
+    t.ctx.playing = true;
+    expect(t.f.settled(7)).toBe(false);
+    t.frame();
+    expect(t.f.settled(7)).toBe(true);
+  });
+
+  it('a seek past the end in Edit (no clock) is clamped to the duration', async () => {
+    const t = setup();
+    expect((await t.f.seek({ tick: 1e300 })).tick).toBe(1000);
+    expect(t.f.state().tick).toBe(1000);
+  });
+});
+
+describe('RF1: Edit Preview off releases the waiters; Preview shows in the app Console', () => {
+  it('a pending seek resolves when Preview goes off (not after the 1 s timeout)', async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    t.f.setPreview(true);
+    t.frame();
+    const p = t.f.seek({ tick: 300 });
+    const w = t.f.whenEvaluated();
+    t.f.setPreview(false);
+    expect(await settledNow(p)).toBe(true);
+    expect(await settledNow(w)).toBe(true);
+  });
+
+  it('Preview on / off goes to the app Console once per change', () => {
+    const t = setup();
+    t.f.setPreview(true);
+    t.f.setPreview(true);
+    t.f.setPreview(false);
+    const lines = t.emitted.filter((e) => e.type === 'script.warn' && /Preview/.test(e.message!));
+    expect(lines.map((e) => e.message)).toEqual([
+      expect.stringMatching(/Edit Preview on/),
+      expect.stringMatching(/Edit Preview off/),
+    ]);
   });
 });

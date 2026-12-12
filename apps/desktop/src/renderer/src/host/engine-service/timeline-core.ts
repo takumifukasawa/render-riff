@@ -80,6 +80,10 @@ export type TimelineCore = {
   stopCleared: boolean;
   /** The Edit Preview playhead (ticks). */
   editTick: number;
+  /** RF1: a seek in Play before its clock exists: the clock starts there (ticks), else null. */
+  playSeek: number | null;
+  /** RF1: Play / Preview on since the last evaluating frame (the layer is not applied yet). */
+  starting: boolean;
   /** Seq of the last frame that evaluated. */
   seq: number | null;
   /** Frames evaluated (a seek's answer waits for the next one). */
@@ -111,6 +115,8 @@ export function createTimelineCore(
     clock: null,
     stopCleared: false,
     editTick: 0,
+    playSeek: null,
+    starting: false,
     seq: null,
     frames: 0,
     scriptClock: { time: 0, frame: 0, tick: 0, dt: 0, playing: false },
@@ -200,13 +206,17 @@ function newClock(core: TimelineCore): TimelineClock | null {
   const d = core.director;
   if (!a || !d) return null;
   const wrap: TimelineWrap = timelineDirectorWrap(d.data);
-  if (core.playing)
-    return createTimelineClock(
+  if (core.playing) {
+    const p = createTimelineClock(
       a.tickResolution,
       a.duration,
       wrap,
       timelineDirectorPlayOnAwake(d.data),
     );
+    if (core.playSeek !== null) seekTimelineClock(p, core.playSeek);
+    core.playSeek = null;
+    return p;
+  }
   const c = createTimelineClock(a.tickResolution, a.duration, wrap, false);
   seekTimelineClock(c, core.editTick);
   return c;
@@ -229,6 +239,8 @@ export const timelineCoreEvaluating = (core: TimelineCore): boolean =>
  * evaluates it; a read with `afterSeq` waits for that. True when nothing is evaluated.
  */
 export function timelineCoreSettled(core: TimelineCore, mirrorSeq: number | null): boolean {
+  // RF1: right after Play / Preview on the clock is not there yet, but the next frame applies it
+  if (running(core) && core.starting) return false;
   if (!timelineCoreEvaluating(core) || mirrorSeq === null) return true;
   return core.seq !== null && core.seq >= mirrorSeq;
 }
@@ -259,6 +271,7 @@ export function syncTimelineCore(core: TimelineCore, scene: Scene): void {
     core.clock = null;
     core.bindScene = null;
     core.bindAsset = null;
+    core.playSeek = null;
     core.timelineName = name;
     return;
   }
@@ -303,6 +316,7 @@ export function evaluateTimelineCore(
 ): ScriptTimeline | null {
   if (!running(core)) return null;
   syncTimelineCore(core, scene);
+  core.starting = false;
   const c = core.clock;
   const bound = core.bound;
   if (!c || !bound) return null;
@@ -346,6 +360,8 @@ export function setTimelineCorePlaying(core: TimelineCore, playing: boolean): vo
   if (playing === core.playing) return;
   core.playing = playing;
   core.clock = null;
+  core.playSeek = null;
+  core.starting = running(core);
   resetOutput(core);
 }
 
@@ -353,6 +369,7 @@ export function setTimelineCorePlaying(core: TimelineCore, playing: boolean): vo
 export function restartTimelineCore(core: TimelineCore): void {
   resetOutput(core);
   core.stopCleared = false;
+  core.playSeek = null;
   const c = core.clock;
   if (!core.playing) core.editTick = 0;
   if (!c || !core.director) return;
@@ -369,6 +386,7 @@ export function setTimelineCorePreview(core: TimelineCore, on: boolean): void {
   core.preview = on;
   if (!core.playing) {
     core.clock = null;
+    core.starting = on;
     resetOutput(core);
   }
 }
@@ -384,13 +402,34 @@ export function setTimelineCoreTransport(core: TimelineCore, playing: boolean): 
 }
 
 /**
- * Seek to `tick`: the clock jumps (clamped; the next frame evaluates it with dt 0). Returns the
- * clock for the runner's `onSeek` (null: no clock now; in Edit the playhead still moves).
+ * The main director's timeline length (ticks): the bound asset's, else (Edit without Preview, no
+ * sync yet) the one `scene`'s main director names in the files; Infinity when unknown.
  */
-export function seekTimelineCore(core: TimelineCore, tick: number): ScriptTimeline | null {
+function durationOf(core: TimelineCore, scene: Scene | undefined): number {
+  if (core.asset) return core.asset.duration;
+  if (!scene) return Infinity;
+  const f = core.files.get(directorTimeline(findTimelineDirectors(scene).main));
+  return f?.status === 'ok' ? f.timeline.duration : Infinity;
+}
+
+/**
+ * Seek to `tick`: the clock jumps (clamped to [0, duration]; the next frame evaluates it with dt
+ * 0). Returns the clock for the runner's `onSeek` (null: no clock now; in Edit the playhead still
+ * moves, in Play the clock starts there). `scene` (the authored scene) names the director whose
+ * duration clamps a seek without a clock.
+ */
+export function seekTimelineCore(
+  core: TimelineCore,
+  tick: number,
+  scene?: Scene,
+): ScriptTimeline | null {
   const c = core.clock;
-  if (!core.playing) core.editTick = Math.max(0, Number.isFinite(tick) ? tick : 0);
-  if (!c) return null;
+  const t = Math.min(Math.max(0, Number.isFinite(tick) ? tick : 0), durationOf(core, scene));
+  if (!core.playing) core.editTick = t;
+  if (!c) {
+    if (core.playing) core.playSeek = t;
+    return null;
+  }
   seekTimelineClock(c, tick);
   c.dt = 0; // a seek frame advances nothing
   if (!core.playing) core.editTick = c.tick;
