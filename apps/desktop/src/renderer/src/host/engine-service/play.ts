@@ -23,6 +23,11 @@ export type PlayDeps = {
   scriptProject: ScriptProject | null;
   /** C403 `scene.restart` (the entry's; shared with the scene snapshot and MIDI). */
   restart: (from: string) => void;
+  /**
+   * RA1: the timeline follows Play / Stop now (Stop releases its param holds in this frame;
+   * Play with restart keeps the Edit playhead). Absent: it follows on the next frame.
+   */
+  followPlaying?: () => void;
 };
 
 export type PlayFeature = {
@@ -80,6 +85,7 @@ export function createPlay(ctx: EngineContext, deps: PlayDeps): PlayFeature {
     // SA03: Stop tears the instances down, Play starts them fresh. SB05: a Play without a
     // restart is a re-link's resend (the output reloaded), not a press: stopped scripts stay off
     scripts.setPlaying(next, r === true);
+    deps.followPlaying?.();
     // SB02: Stop imports a save made during the Play (the props schema of Edit)
     if (wasPlaying && !next && scriptProject) stopScriptProject(scriptProject);
     if (r === true) restart(next ? 'play' : 'stop');

@@ -108,12 +108,11 @@ export function parsePreviewParams(v: unknown): TimelinePreviewParams {
   return v as TimelinePreviewParams;
 }
 
-/** TL17: the state of `director`; an unknown one (not an enabled director of the scene) is `invalid`. */
-async function stateOf(
-  t: TimelineTransport,
-  director: TimelineDirectorRef | undefined,
-): Promise<ApiTimelineState> {
-  const s = await t.state(director);
+/**
+ * `s` (an answer about `director`); a named director the answer does not know (not an enabled
+ * director of the scene, or one gone by the time an operation ran: RA1) is `invalid`.
+ */
+function named(director: TimelineDirectorRef | undefined, s: ApiTimelineState): ApiTimelineState {
   if (director && !s.director)
     throw createApiError(
       'invalid',
@@ -121,6 +120,14 @@ async function stateOf(
       { path: ['director'] },
     );
   return s;
+}
+
+/** TL17: the state of `director`; an unknown one (not an enabled director of the scene) is `invalid`. */
+async function stateOf(
+  t: TimelineTransport,
+  director: TimelineDirectorRef | undefined,
+): Promise<ApiTimelineState> {
+  return named(director, await t.state(director));
 }
 
 /** The scene has no director: there is no clock to run (`disabled`, 0028 §8); an unknown one: `invalid`. */
@@ -157,7 +164,7 @@ export async function playTimeline(
   const director = directorRef(parseDirectorParams(params).director);
   await requireDirector(t, director);
   await t.transport(playing, director);
-  return t.state(director);
+  return stateOf(t, director);
 }
 
 /** Timeline stop = pause and back to tick 0 (not the editor's Play Stop). */
@@ -168,7 +175,7 @@ export async function stopTimeline(
   const director = directorRef(parseDirectorParams(params).director);
   await requireDirector(t, director);
   await t.transport(false, director);
-  return t.seek(director ? { tick: 0, director } : { tick: 0 });
+  return named(director, await t.seek(director ? { tick: 0, director } : { tick: 0 }));
 }
 
 export async function seekTimeline(
@@ -178,12 +185,13 @@ export async function seekTimeline(
   const to = parseSeekParams(params);
   const director = directorRef(to.director);
   await requireDirector(t, director);
-  return t.seek(director ? { ...to, director } : to);
+  return named(director, await t.seek(director ? { ...to, director } : to));
 }
 
 /**
- * Preview on / off (every director); no `on` toggles. Works without a director (the toggle is the
- * transport's); a named director must exist and its state is the answer.
+ * Preview on / off; no `on` toggles. Preview is global (0028 §8 / §9: every director): `director`
+ * only selects whose state is the answer (it must exist). Works without a director (the toggle
+ * is the transport's).
  */
 export async function previewTimeline(
   t: TimelineTransport,
@@ -194,5 +202,5 @@ export async function previewTimeline(
   const before = await stateOf(t, director);
   const next = on ?? !before.previewing;
   await t.setPreview(next);
-  return t.state(director);
+  return stateOf(t, director);
 }

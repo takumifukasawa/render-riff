@@ -191,6 +191,27 @@ describe('TL17: a director param', () => {
     expect(f.calls).toEqual([]);
   });
 
+  it('a named director gone by the time the operation ran is invalid, not director null (RA1)', async () => {
+    for (const run of [
+      (t: TimelineTransport) => playTimeline(t, true, { director: d2 }),
+      (t: TimelineTransport) => stopTimeline(t, { director: d2 }),
+      (t: TimelineTransport) => seekTimeline(t, { tick: 1, director: d2 }),
+      (t: TimelineTransport) => previewTimeline(t, { on: true, director: d2 }),
+    ]) {
+      const f = twoDirectors();
+      // removed between the check and the action: the action's answer has director null
+      const gone = { ...f.s, director: null };
+      const state = f.t.state;
+      let asked = 0;
+      f.t.state = (d) => (asked++ === 0 ? state(d) : Promise.resolve(gone));
+      f.t.seek = () => Promise.resolve(gone);
+      expect(await errorOf(run(f.t))).toMatchObject({
+        code: 'invalid',
+        data: { path: ['director'] },
+      });
+    }
+  });
+
   it('a malformed director or an extra key is invalid', async () => {
     const f = twoDirectors();
     expect(seekProblem({ tick: 1, director: { entity: 'e1' } })).toMatch(/component/);

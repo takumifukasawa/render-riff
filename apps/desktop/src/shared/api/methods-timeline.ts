@@ -228,7 +228,7 @@ export const TIMELINE_API_METHODS: readonly ApiMethodSpec[] = [
     name: 'timeline.preview',
     target: 'output',
     summary:
-      'Edit Preview on / off (omit on to toggle) for every director: Edit shows the timeline values instead of the authored scene. Answers timeline.state (of director when given).' +
+      'Edit Preview on / off (omit on to toggle): Edit shows the timeline values instead of the authored scene. Preview always applies to every director; director only selects whose timeline.state is answered (unknown: invalid).' +
       DIRECTOR_NOTE,
     params: {
       type: 'object',

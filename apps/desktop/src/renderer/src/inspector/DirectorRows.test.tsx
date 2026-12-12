@@ -124,4 +124,44 @@ describe('Timeline Director rows (TL21)', () => {
     await render(true);
     expect(toggle().disabled).toBe(true);
   });
+
+  it('an older timeline.state answer arriving after a newer one is ignored (RA1)', async () => {
+    setup('intro', files(['intro']));
+    // every timeline.state waits until the test answers it (previewing given per call)
+    const calls: ((previewing: boolean) => void)[] = [];
+    request.mockImplementation(
+      () =>
+        new Promise((resolve) =>
+          calls.push((p) =>
+            resolve({
+              director: { entity: 'd', component: 'c-dir', timeline: 'intro' },
+              tick: 0,
+              frame: 0,
+              seconds: 0,
+              playing: false,
+              previewing: p,
+              seq: 1,
+            }),
+          ),
+        ),
+    );
+    const answer = async (i: number, p: boolean) => {
+      await act(async () => calls[i]!(p));
+    };
+    await render();
+    await answer(0, false); // mount
+    // click 1: previewTimeline asks the state, sends, asks again; then the row refreshes (#3)
+    await act(async () => toggle().click());
+    await answer(1, false);
+    await answer(2, true);
+    // click 2 before refresh #3 answered: #4, #5, then refresh #6
+    await act(async () => toggle().click());
+    await answer(4, false);
+    await answer(5, true);
+    expect(calls.length).toBe(7);
+    await answer(6, true); // the newer refresh
+    await answer(3, false); // the older one, late
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    request.mockReset();
+  });
 });

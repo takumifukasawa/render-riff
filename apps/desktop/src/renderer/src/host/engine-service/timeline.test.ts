@@ -16,9 +16,16 @@ import {
   createParamRegistry,
   createParamSet,
   defineParams,
+  getParam,
   registerParamSet,
   resolveParam,
 } from '@render-riff/params';
+import {
+  playTimeline,
+  previewTimeline,
+  type TimelineTransport,
+} from '../../api/timeline-transport';
+import { isApiError } from '../../../../shared/api/protocol';
 
 // RF1: the host frame loop is driven by hand (no requestAnimationFrame here)
 vi.mock('../render-host', () => ({
@@ -76,7 +83,7 @@ const scene = {
 } as Scene;
 
 /** The feature over fakes: `frame()` runs one host frame like the app (pre hook, runner, post hook). */
-function setup() {
+function setup(timeline: TimelineAsset = asset()) {
   const emitted: { type: string; message?: string }[] = [];
   const postRegistry = createParamRegistry();
   const post = createParamSet(
@@ -107,7 +114,9 @@ function setup() {
   let evaluate: TimelineEvaluator | null = null;
   let preview = false;
   const seeks: number[] = [];
+  // a copy of each frame's answer (the evaluator reuses one object); `raw` keeps the objects
   const results: ({ seeked?: boolean } | null)[] = [];
+  const raw: (object | null)[] = [];
   const stack = createTimelineStack();
   const scripts = {
     timelineStack: () => stack,
@@ -125,17 +134,21 @@ function setup() {
   );
   setTimelineSnapshot(f.core, {
     seq: 1,
-    timelines: [{ name: 'intro', status: 'ok', timeline: asset() }],
+    timelines: [{ name: 'intro', status: 'ok', timeline }],
   });
   const rf: RunnerFrame = { time: 0, dt: 0.1, steps: 0, fixedDt: 1 / 60 };
   const frame = () => {
     const [pre, post] = host.clients;
     pre!.frame!({} as never);
     // the runner: Play every frame, Edit only with Preview on
-    if (ctx.playing || preview) results.push(evaluate?.({} as never, rf) ?? null);
+    if (ctx.playing || preview) {
+      const r = evaluate?.({} as never, rf) ?? null;
+      raw.push(r);
+      results.push(r ? { ...r } : null);
+    }
     post!.frame!({} as never);
   };
-  return { f, ctx, frame, emitted, seeks, results, post, panic };
+  return { f, ctx, frame, emitted, seeks, results, raw, post, panic };
 }
 
 describe('TL18: the param write port resolves host post params, panic and the stage-3 view', () => {
@@ -304,5 +317,158 @@ describe('TL17: the transport names a director', () => {
     const p = t.f.seek({ tick: 5, director: nope });
     expect(await settledNow(p)).toBe(true);
     expect((await p).director).toBeNull();
+  });
+});
+
+/** The output's in-process transport over the feature (as api/output/timeline.ts). */
+const transportOf = (f: ReturnType<typeof setup>['f']): TimelineTransport => ({
+  state: (director) => Promise.resolve(f.state(director)),
+  transport: (playing, director) => {
+    f.setTransport(playing, director);
+    return f.whenEvaluated();
+  },
+  setPreview: (on) => {
+    f.setPreview(on);
+    return f.whenEvaluated();
+  },
+  seek: (to) => f.seek(to),
+});
+
+/** Runs host frames until `p` settles (a transport answer waits for the evaluating frame). */
+async function drive<T>(t: ReturnType<typeof setup>, p: Promise<T>): Promise<T> {
+  for (let i = 0; i < 5 && !(await settledNow(p)); i++) t.frame();
+  return p;
+}
+
+describe("RA1: Edit before any Play / Preview sees the scene's directors (A2 review F1 / F4)", () => {
+  const d = { entity: 'dir', component: 'd' };
+  const withD2 = {
+    version: 7,
+    entities: [
+      testEntity({
+        id: 'dir',
+        name: 'Director',
+        components: [
+          { id: 'd', type: 'timelineDirector', data: { timeline: 'intro', wrap: 'hold' } },
+          { id: 'd2', type: 'timelineDirector', data: { timeline: 'intro', wrap: 'hold' } },
+        ],
+      }),
+    ],
+  } as Scene;
+
+  it("timeline.state names the scene's directors with no frame run yet", () => {
+    const t = setup();
+    expect(t.f.state().director).toMatchObject(d);
+    expect(t.f.state(d).director).toMatchObject(d);
+    // a director added in Edit shows at once
+    t.ctx.sceneMirror.scene = withD2;
+    expect(t.f.state({ entity: 'dir', component: 'd2' }).director).toMatchObject({
+      component: 'd2',
+    });
+  });
+
+  it("the director's Edit Preview toggle (timeline.preview {director}) works before any Play", async () => {
+    const t = setup();
+    const s = await drive(t, previewTimeline(transportOf(t.f), { on: true, director: d }));
+    expect(s).toMatchObject({ director: d, previewing: true });
+  });
+
+  it('play {director} in Edit Preview; a director removed since the last frame is invalid', async () => {
+    const t = setup();
+    t.ctx.sceneMirror.scene = withD2;
+    await drive(t, previewTimeline(transportOf(t.f), { on: true }));
+    const d2 = { entity: 'dir', component: 'd2' };
+    expect(await drive(t, playTimeline(transportOf(t.f), true, { director: d2 }))).toMatchObject({
+      director: { component: 'd2' },
+      playing: true,
+    });
+    t.ctx.sceneMirror.scene = scene; // d2 removed since the last frame
+    const e = await playTimeline(transportOf(t.f), false, { director: d2 }).catch((x) => x);
+    expect(isApiError(e) && e.apiError.code).toBe('invalid');
+  });
+});
+
+/** The 1 s timeline with a param track holding bloom.k at 5 over the whole range. */
+const paramAsset = (): TimelineAsset =>
+  ({
+    ...asset(),
+    tracks: [
+      {
+        id: 'p',
+        kind: 'param',
+        param: 'bloom.k',
+        clips: [
+          {
+            id: 'c',
+            start: 0,
+            duration: 1000,
+            preExtrapolation: 'hold',
+            postExtrapolation: 'hold',
+            curves: [
+              {
+                keys: [
+                  { tick: 0, value: 5, interpolation: 'linear' },
+                  { tick: 1000, value: 5, interpolation: 'linear' },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  }) as unknown as TimelineAsset;
+
+describe('RA1: Play / Stop follow at once (A2 review F5)', () => {
+  it('Stop releases the param holds before the next frame', () => {
+    const t = setup(paramAsset());
+    t.ctx.playing = true;
+    t.frame();
+    expect(getParam(t.post, 'k')).toBe(5);
+    t.ctx.playing = false; // play.set Stop
+    t.f.followPlaying();
+    expect(getParam(t.post, 'k')).toBe(1);
+  });
+
+  it('Play with restart from Edit keeps the Edit playhead (Stop with restart too)', async () => {
+    const t = setup();
+    t.f.setPreview(true);
+    t.frame();
+    await drive(t, t.f.seek({ tick: 600 }));
+    // play.set {playing: true, restart: true}: followPlaying, then the engine's restart
+    t.ctx.playing = true;
+    t.f.followPlaying();
+    t.f.restart();
+    t.frame();
+    t.frame();
+    expect(t.f.state().tick).toBeCloseTo(100); // Play from 0
+    // play.set {playing: false, restart: true}
+    t.ctx.playing = false;
+    t.f.followPlaying();
+    t.f.restart();
+    t.frame();
+    expect(t.f.state().tick).toBe(600); // the Edit Preview playhead
+  });
+
+  it('Restart in Edit Preview goes back to 0', async () => {
+    const t = setup();
+    t.f.setPreview(true);
+    t.frame();
+    await drive(t, t.f.seek({ tick: 600 }));
+    t.f.restart();
+    t.frame();
+    expect(t.f.state().tick).toBe(0);
+  });
+});
+
+describe('RA1: no allocation per evaluated frame (A2 review F6)', () => {
+  it('the evaluator answers with one reused object', () => {
+    const t = setup();
+    t.ctx.playing = true;
+    t.frame();
+    t.frame();
+    t.frame();
+    expect(t.raw[0]).not.toBeNull();
+    expect(t.raw[1]).toBe(t.raw[0]);
+    expect(t.raw[2]).toBe(t.raw[0]);
   });
 });
