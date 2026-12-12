@@ -244,6 +244,15 @@ describe('Timeline panel editing (DOM)', () => {
     expect(timelineDoc(docs, 'a')!.duration).toBe(240_000);
   });
 
+  it('a timeline without tracks says how to add one (RB2 L12)', () => {
+    const empty = gestureAsset();
+    empty.tracks = [];
+    rerender(docsWith(empty));
+    expect(tid('timeline-no-tracks').textContent).toMatch(/\+ Track/);
+    rerender(docsWith(gestureAsset()));
+    expect(document.querySelector('[data-testid="timeline-no-tracks"]')).toBeNull();
+  });
+
   it('the bad-file banner offers Reload from disk', () => {
     const docs = docsWith(gestureAsset());
     const p = props(docs);

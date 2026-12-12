@@ -912,6 +912,15 @@ function TimelineViewBody({
             onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
           >
             <div className="rr-tl-list-content" style={{ ['--rr-rows' as string]: rows.length }}>
+              {rows.length === 0 && (
+                // RB2 (L12): an empty timeline says how to start
+                <span
+                  className="rr-truncate text-xs text-vj-panel-fg-muted"
+                  data-testid="timeline-no-tracks"
+                >
+                  {target ? 'No tracks: select an entity, then + Track' : 'No tracks'}
+                </span>
+              )}
               <TrackRows
                 rows={rows}
                 scrollTop={scrollTop}
