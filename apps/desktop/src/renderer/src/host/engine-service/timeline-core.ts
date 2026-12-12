@@ -111,6 +111,11 @@ export type TimelineCore = {
   /** Warnings given since the last snapshot (each once). */
   readonly warned: Set<string>;
   snapshotSeq: number;
+  /**
+   * TB3: the files are known (a snapshot came: main's in tests, the editor's mirror in the app).
+   * Before, a director's timeline is not looked up and nothing warns.
+   */
+  filesKnown: boolean;
   readonly files: Map<string, TimelineFileEntry>;
   /** Play (the editor's state) vs Edit. */
   playing: boolean;
@@ -140,6 +145,7 @@ export function createTimelineCore(
     warnOnce: (message) => warnOnce(core, message),
     warned: new Set(),
     snapshotSeq: 0,
+    filesKnown: false,
     files: new Map(),
     playing: false,
     preview: false,
@@ -198,10 +204,22 @@ export function findTimelineDirectors(scene: Scene): TimelineDirectorRef[] {
 export function setTimelineSnapshot(core: TimelineCore, snap: TimelineSnapshot): boolean {
   if (snap.seq <= core.snapshotSeq) return false;
   core.snapshotSeq = snap.seq;
-  core.files.clear();
-  for (const t of snap.timelines) core.files.set(t.name, t);
-  core.warned.clear(); // a still bad file / binding warns again after a change on disk
+  replaceTimelineFiles(core, snap.timelines);
   return true;
+}
+
+/**
+ * TB3: the whole set of timeline files (null: not known yet). A director's asset that is the same
+ * object as before keeps its binding (a director rebinds only when its asset changed).
+ */
+export function replaceTimelineFiles(
+  core: TimelineCore,
+  files: readonly TimelineFileEntry[] | null,
+): void {
+  core.files.clear();
+  core.filesKnown = files !== null;
+  if (files) for (const t of files) core.files.set(t.name, t);
+  core.warned.clear(); // a still bad file / binding warns again after a change
 }
 
 function directorTimeline(data: JsonObject | null | undefined): string {
@@ -288,7 +306,7 @@ function assetOf(core: TimelineCore, name: string): TimelineAsset | null {
   if (name === '') return null;
   const f = core.files.get(name);
   if (f?.status === 'ok') return f.timeline;
-  if (core.snapshotSeq === 0) return null; // the files are not known yet
+  if (!core.filesKnown) return null; // the files are not known yet
   if (!f)
     warnOnce(
       core,
