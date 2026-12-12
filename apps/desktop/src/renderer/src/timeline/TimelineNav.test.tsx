@@ -14,6 +14,8 @@ import { applyTimelineSnapshot, createTimelineDocs, timelineDoc, type TimelineDo
 import { docsEditTarget } from './edit-target';
 import { gestureAsset } from './gesture-fixtures';
 import { TimelineEmpty, TimelineView, type TimelineViewProps } from './TimelinePanel';
+import { TIP_FOLLOW_MS } from './TimelineNav';
+import { secondsTip } from './panel-model';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -202,6 +204,21 @@ describe('Timeline panel transport and scrub (DOM)', () => {
     expect(calls.filter((c) => c[0] === 'seek')).toEqual([
       ['seek', { tick: tpf * 5, director: { entity: 'd', component: 'c' } }],
     ]);
+  });
+
+  it('the frame readout tooltip follows the playhead while hovered (RB2 L10)', async () => {
+    const docs = docsWith();
+    const asset = timelineDoc(docs, 'a')!;
+    const tpf = ticksPerFrame(asset.tickResolution, asset.displayRate)!;
+    const { t } = fakeTransport();
+    act(() => root.render(<TimelineView {...props(docs, t)} />));
+    const readout = tid('timeline-frame');
+    act(() => void readout.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
+    expect(readout.getAttribute('data-tip')).toBe(secondsTip(0, asset.tickResolution, tpf));
+    pointer(tid('timeline-ruler'), 'pointerdown', tpf * 30);
+    pointer(tid('timeline-ruler'), 'pointerup', tpf * 30);
+    await act(() => new Promise((r) => setTimeout(r, TIP_FOLLOW_MS * 2)));
+    expect(readout.getAttribute('data-tip')).toBe(secondsTip(tpf * 30, asset.tickResolution, tpf));
   });
 
   it('a file no director uses: the playhead is local, play and Preview are off', async () => {

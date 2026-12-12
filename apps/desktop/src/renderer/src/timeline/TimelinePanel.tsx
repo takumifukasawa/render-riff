@@ -764,7 +764,7 @@ function TimelineViewBody({
           onEnd={() => transportRef.current.goToEnd()}
           onPreview={setTimelinePreview}
           readoutRef={readoutRef}
-          readoutTip={secondsTip(playheadNow(), asset.tickResolution, tpf)}
+          readoutTip={() => secondsTip(playheadNow(), asset.tickResolution, tpf)}
           note={nav.note}
         />
       )}
