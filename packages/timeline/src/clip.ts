@@ -24,7 +24,7 @@ export function createClipSample(): ClipSample {
 
 /**
  * Pick the clip of `clips` (start order, no overlaps) sampled at absolute tick `t` and write it to
- * `out`. `defaultExtrapolation` stands for an absent field (`hold`; activation tracks pass `none`,
+ * `out`. `defaultExtrapolation` stands for an absent field (`hold`; activation and param tracks pass `none`,
  * 0028 §7). Returns false (and `out.index = -1`) when nothing is written at `t`.
  */
 export function sampleClips(
