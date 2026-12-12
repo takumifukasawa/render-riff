@@ -1,16 +1,21 @@
 /**
  * TL10 commands (decision 0028 §6 / §9): `timeline.play`, `timeline.pause`, `timeline.stop`,
- * `timeline.seek {tick | frame | seconds}` and `timeline.preview {on?}`: the main director's
- * transport from the palette and `commands.run`, independent of Play / Stop (`timeline.stop` =
+ * `timeline.seek {tick | frame | seconds}` and `timeline.preview {on?}`: a director's transport
+ * (TL17: optional `director {entity, component}`, default the main director) from the palette and
+ * `commands.run`, independent of Play / Stop (`timeline.stop` =
  * pause + seek to tick 0; the editor's Play Stop stays `play.stop`). Registered at window level in
  * both windows; each reaches the engine service through its engine client (the editor over the
  * MessagePort, the output in-process). Results are the `timeline.state` after the call.
  */
-import type { ApiTimelineState } from '../../../shared/api/methods-timeline';
+import {
+  TIMELINE_DIRECTOR_PARAM_SCHEMA,
+  type ApiTimelineState,
+} from '../../../shared/api/methods-timeline';
 import { createApiError } from '../../../shared/api/protocol';
 import { getEngineClient } from '../host/engine-client';
 import type { EngineClient } from '../host/transport';
 import {
+  directorProblem,
   playTimeline,
   previewTimeline,
   seekProblem,
@@ -29,9 +34,15 @@ function sent(ok: boolean): Promise<void> {
 /** The transport over an engine client. */
 export function clientTransport(client: Pick<EngineClient, 'send' | 'request'>): TimelineTransport {
   return {
-    state: () => client.request('timeline.state', {}),
-    transport: (playing) =>
-      sent(client.send({ type: 'timeline.transport', action: playing ? 'play' : 'pause' })),
+    state: (director) => client.request('timeline.state', director ? { director } : {}),
+    transport: (playing, director) =>
+      sent(
+        client.send({
+          type: 'timeline.transport',
+          action: playing ? 'play' : 'pause',
+          ...(director ? { director } : {}),
+        }),
+      ),
     setPreview: (on) => sent(client.send({ type: 'timeline.preview', on })),
     seek: (to) => client.request('timeline.seek', to),
   };
@@ -43,8 +54,23 @@ const SEEK_ARGS_SCHEMA = {
     tick: { type: 'number', minimum: 0 },
     frame: { type: 'number', minimum: 0 },
     seconds: { type: 'number', minimum: 0 },
+    director: TIMELINE_DIRECTOR_PARAM_SCHEMA,
   },
   additionalProperties: false,
+} as const;
+
+/** TL17: `{director?}` of play / pause / stop (no args: the main director). */
+const DIRECTOR_ARGS = {
+  schema: {
+    type: 'object',
+    properties: { director: TIMELINE_DIRECTOR_PARAM_SCHEMA },
+    additionalProperties: false,
+  },
+  optional: true,
+  check: (a: unknown) => {
+    const d = (a as { director?: unknown } | null | undefined)?.director;
+    return d === undefined ? null : directorProblem(d);
+  },
 } as const;
 
 /** The five commands over `transport()` (resolved per run: the client may be replaced). */
@@ -55,18 +81,21 @@ export function timelineCommands(transport: () => TimelineTransport): Command[] 
   return [
     {
       id: 'timeline.play',
-      title: "Timeline: Play (the main director's clock)",
-      run: run((t) => playTimeline(t, true)),
+      title: "Timeline: Play (a director's clock; default the main one)",
+      run: run((t, a) => playTimeline(t, true, a)),
+      args: DIRECTOR_ARGS,
     },
     {
       id: 'timeline.pause',
-      title: "Timeline: Pause (the main director's clock)",
-      run: run((t) => playTimeline(t, false)),
+      title: "Timeline: Pause (a director's clock; default the main one)",
+      run: run((t, a) => playTimeline(t, false, a)),
+      args: DIRECTOR_ARGS,
     },
     {
       id: 'timeline.stop',
       title: 'Timeline: Stop (pause and back to the start; Play / Stop is play.stop)',
-      run: run((t) => stopTimeline(t)),
+      run: run((t, a) => stopTimeline(t, a)),
+      args: DIRECTOR_ARGS,
     },
     {
       id: 'timeline.seek',
@@ -81,7 +110,7 @@ export function timelineCommands(transport: () => TimelineTransport): Command[] 
       args: {
         schema: {
           type: 'object',
-          properties: { on: { type: 'boolean' } },
+          properties: { on: { type: 'boolean' }, director: TIMELINE_DIRECTOR_PARAM_SCHEMA },
           additionalProperties: false,
         },
         optional: true,

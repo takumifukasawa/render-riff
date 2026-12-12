@@ -1,7 +1,7 @@
 /**
  * The output window's timeline methods of the external API (TL10, decision 0028 §6 / §11):
- * `timeline.state` / `play` / `pause` / `stop` / `seek` / `preview` over the engine service's main
- * director, `timeline.list` / `get` over the files of its last snapshot (TL07). The transport
+ * `timeline.state` / `play` / `pause` / `stop` / `seek` / `preview` over the engine service's
+ * directors (TL17: optional `director`, default the main one), `timeline.list` / `get` over the files of its last snapshot (TL07). The transport
  * rules are api/timeline-transport.ts (shared with the palette commands).
  */
 import type {
@@ -18,6 +18,7 @@ import {
   previewTimeline,
   seekTimeline,
   stopTimeline,
+  timelineState,
   type TimelineTransport,
 } from '../timeline-transport';
 
@@ -36,10 +37,10 @@ function feature(src: OutputTimelineSources): EngineService['timeline'] {
 /** The in-process transport over the service's feature. */
 export function inProcessTransport(f: EngineService['timeline']): TimelineTransport {
   return {
-    state: () => Promise.resolve(f.state()),
+    state: (director) => Promise.resolve(f.state(director)),
     // TL13: answer after the frame that evaluated the change (its seq is the state's `seq`)
-    transport: (playing) => {
-      f.setTransport(playing);
+    transport: (playing, director) => {
+      f.setTransport(playing, director);
       return f.whenEvaluated();
     },
     setPreview: (on) => {
@@ -97,13 +98,13 @@ export function registerOutputTimelineHandlers(
 ): () => void {
   const t = () => inProcessTransport(feature(src));
   const offs = [
-    registerApiHandler(api, 'timeline.state', () => feature(src).state()),
+    registerApiHandler(api, 'timeline.state', (p) => timelineState(t(), p)),
     registerApiHandler(api, 'timeline.list', () => timelineList(feature(src))),
     registerApiHandler(api, 'timeline.get', (p) => timelineGet(feature(src), p)),
     registerApiHandler(api, 'timeline.seek', (p) => seekTimeline(t(), p)),
-    registerApiHandler(api, 'timeline.play', () => playTimeline(t(), true)),
-    registerApiHandler(api, 'timeline.pause', () => playTimeline(t(), false)),
-    registerApiHandler(api, 'timeline.stop', () => stopTimeline(t())),
+    registerApiHandler(api, 'timeline.play', (p) => playTimeline(t(), true, p)),
+    registerApiHandler(api, 'timeline.pause', (p) => playTimeline(t(), false, p)),
+    registerApiHandler(api, 'timeline.stop', (p) => stopTimeline(t(), p)),
     registerApiHandler(api, 'timeline.preview', (p) => previewTimeline(t(), p)),
   ];
   return () => {

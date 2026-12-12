@@ -193,7 +193,7 @@ describe('script output: the timeline layer (TL06)', () => {
     const m = mirror(authored);
     const v0 = t.out.view(m);
     expect(v0.scene.entities[0]!.transform.t).toEqual([0.25, 0, 0]);
-    bindTimelineLayer(t.out.timelineLayer(), {
+    bindTimelineLayer(t.out.timelineStack().layers[0]!, {
       fields: [
         {
           target: 'entity',
@@ -206,7 +206,7 @@ describe('script output: the timeline layer (TL06)', () => {
       ],
       activations: [],
     });
-    applyTimelineOutput(t.out.timelineLayer(), {
+    applyTimelineOutput(t.out.timelineStack().layers[0]!, {
       fields: [
         { numbers: [0, 5, 0], weights: [1, 1, 1], written: [0, 1, 0], values: [null, null, null] },
       ],
@@ -233,7 +233,7 @@ describe('script output: the timeline layer (TL06)', () => {
     t.out.setPlaying(true);
     t.frame({ time: 0.25 });
     expect(t.overrides.every((o) => o.timeline === undefined)).toBe(true);
-    bindTimelineLayer(t.out.timelineLayer(), {
+    bindTimelineLayer(t.out.timelineStack().layers[0]!, {
       fields: [
         {
           target: 'entity',
@@ -246,7 +246,7 @@ describe('script output: the timeline layer (TL06)', () => {
       ],
       activations: [],
     });
-    applyTimelineOutput(t.out.timelineLayer(), {
+    applyTimelineOutput(t.out.timelineStack().layers[0]!, {
       fields: [
         { numbers: [0, 5, 0], weights: [1, 1, 1], written: [0, 1, 0], values: [null, null, null] },
       ],

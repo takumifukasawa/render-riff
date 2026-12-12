@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  createTimelineLayer,
+  createTimelineStack,
   type RunnerFrame,
   type Scene,
   type TimelineEvaluator,
@@ -9,7 +9,7 @@ import type { TimelineAsset } from '@render-riff/timeline';
 import { testEntity } from '@render-riff/scene/src/test-builders';
 import type { HostClient } from '../render-host';
 import type { EngineContext } from './context';
-import { createTimelineCore, setTimelineSnapshot } from './timeline-core';
+import { setTimelineSnapshot } from './timeline-core';
 import { createTimeline, seekTick, type TimelineDeps } from './timeline';
 
 // RF1: the host frame loop is driven by hand (no requestAnimationFrame here)
@@ -24,13 +24,17 @@ vi.mock('../render-host', () => ({
 
 describe('TL08: timeline.seek target', () => {
   it('tick first, then frame, then seconds; null without a timeline', () => {
-    const core = createTimelineCore(createTimelineLayer(), () => {});
-    expect(seekTick(core, { seconds: 1 })).toBeNull();
-    expect(seekTick(core, { tick: 5 })).toBe(5);
-    Object.assign(core, { asset: { tickResolution: 1000 }, bound: { ticksPerFrame: 100 } });
-    expect(seekTick(core, { frame: 3, seconds: 9 })).toBe(300);
-    expect(seekTick(core, { seconds: 0.5 })).toBe(500);
-    expect(seekTick(core, { seconds: Number.NaN })).toBeNull();
+    const none = { asset: null, bound: null };
+    expect(seekTick(none, { seconds: 1 })).toBeNull();
+    expect(seekTick(none, { tick: 5 })).toBe(5);
+    expect(seekTick(null, { tick: 5 })).toBe(5);
+    const d = {
+      asset: { tickResolution: 1000 },
+      bound: { ticksPerFrame: 100 },
+    } as unknown as Parameters<typeof seekTick>[0];
+    expect(seekTick(d, { frame: 3, seconds: 9 })).toBe(300);
+    expect(seekTick(d, { seconds: 0.5 })).toBe(500);
+    expect(seekTick(d, { seconds: Number.NaN })).toBeNull();
   });
 });
 
@@ -80,9 +84,9 @@ function setup() {
   let preview = false;
   const seeks: number[] = [];
   const results: ({ seeked?: boolean } | null)[] = [];
-  const layer = createTimelineLayer();
+  const stack = createTimelineStack();
   const scripts = {
-    timelineLayer: () => layer,
+    timelineStack: () => stack,
     setTimelineEvaluator: (e: TimelineEvaluator | null) => void (evaluate = e),
     setPreview: (on: boolean) => void (preview = on),
     seekTimeline: (c: { tick: number }) => void seeks.push(c.tick),
@@ -210,5 +214,51 @@ describe('RF1: Edit Preview off releases the waiters; Preview shows in the app C
       expect.stringMatching(/Edit Preview on/),
       expect.stringMatching(/Edit Preview off/),
     ]);
+  });
+});
+
+describe('TL17: the transport names a director', () => {
+  const two = {
+    version: 7,
+    entities: [
+      testEntity({
+        id: 'dir',
+        name: 'Director',
+        components: [
+          { id: 'd', type: 'timelineDirector', data: { timeline: 'intro', wrap: 'hold' } },
+          { id: 'd2', type: 'timelineDirector', data: { timeline: 'intro', wrap: 'hold' } },
+        ],
+      }),
+    ],
+  } as Scene;
+  const d2 = { entity: 'dir', component: 'd2' };
+
+  it('a seek on a director answers its state after the evaluating frame; no onSeek for a non-main one', async () => {
+    const t = setup();
+    t.ctx.sceneMirror.scene = two;
+    t.ctx.playing = true;
+    t.frame();
+    const p = t.f.seek({ tick: 500, director: d2 });
+    expect(await settledNow(p)).toBe(false);
+    t.frame();
+    expect(await p).toMatchObject({ director: { component: 'd2' }, tick: 500 });
+    expect(t.seeks).toEqual([]); // onSeek is the main director's
+    expect(t.f.state().tick).toBeCloseTo(100); // main untouched
+    expect(t.f.setTransport(false, d2)).toBe(true);
+    t.frame();
+    expect(t.f.state(d2)).toMatchObject({ tick: 500, playing: false });
+    expect(t.f.state().playing).toBe(true);
+  });
+
+  it('an unknown director: state director null; a seek answers at once', async () => {
+    const t = setup();
+    t.ctx.playing = true;
+    t.frame();
+    const nope = { entity: 'dir', component: 'nope' };
+    expect(t.f.state(nope).director).toBeNull();
+    expect(t.f.setTransport(true, nope)).toBe(false);
+    const p = t.f.seek({ tick: 5, director: nope });
+    expect(await settledNow(p)).toBe(true);
+    expect((await p).director).toBeNull();
   });
 });

@@ -149,8 +149,11 @@ export type EngineCommand =
    * panel drives it later). Off restores the authored values; it shows only in Edit.
    */
   | { type: 'timeline.preview'; on: boolean }
-  /** TL08 (0028 §6): play / pause the main director's clock (Play, or Edit with Preview on). */
-  | { type: 'timeline.transport'; action: 'play' | 'pause' }
+  /**
+   * TL08 (0028 §6): play / pause a director's clock (Play, or Edit with Preview on); TL17:
+   * `director` names one (default: the main director; an unknown one does nothing).
+   */
+  | { type: 'timeline.transport'; action: 'play' | 'pause'; director?: TimelineDirectorId }
   /** Load a 3D LUT for the grade (`<sketch>/<name>.cube`, under the sketches root); '' clears it. */
   | { type: 'grade.lut'; path: string }
   /** Render resolution preset of every view (decision 0011 #13): reallocates the targets once. */
@@ -261,8 +264,11 @@ export interface EngineRequests {
    * editor) instead of silently dropping the output to Edit.
    */
   'play.link': { req: Record<string, never>; res: PlayLinkState };
-  /** TL08 (0028 §6): `timeline.state` of the main director now. */
-  'timeline.state': { req: Record<string, never>; res: TimelineState };
+  /**
+   * TL08 (0028 §6): `timeline.state` of the main director now; TL17: of `director` (its
+   * `director` is null when the scene has no such enabled director).
+   */
+  'timeline.state': { req: { director?: TimelineDirectorId }; res: TimelineState };
   /**
    * TL08 (0028 §6): seek the main director (one of `tick` / `frame` / `seconds`; in Edit the
    * playhead moves even without Preview). Answers after the frame that evaluated it (its `seq`).
@@ -291,6 +297,14 @@ export interface TimelineSeekTarget {
   tick?: number;
   frame?: number;
   seconds?: number;
+  /** TL17: the director to seek (default: the main director). */
+  director?: TimelineDirectorId;
+}
+
+/** TL17: a `timelineDirector` component (entity id + component id), as `timeline.state.director` names it. */
+export interface TimelineDirectorId {
+  entity: string;
+  component: string;
 }
 
 /** RV02: the output's Play state on a new editor link (`play.link`). */
