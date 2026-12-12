@@ -390,6 +390,23 @@ describe('entitySectionSpecs', () => {
     ]);
   });
 
+  it('TL21: the Timeline Director section: timeline, then Edit Preview (no Keep path), then the rest', () => {
+    const e = { ...cube, components: componentList(['timelineDirector', { timeline: 'intro' }]) };
+    const sec = entitySectionSpecs(e, reg(), appSceneRegistry).find(
+      (s) => s.id === 'entity-c-timelineDirector',
+    )!;
+    expect(sec.rows.map((r) => r.key)).toEqual([
+      'component-enabled',
+      'timelineDirector-timeline',
+      'director-edit-preview',
+      'timelineDirector-playOnAwake',
+      'timelineDirector-wrap',
+      'component-remove',
+    ]);
+    expect(keepPathOfRow(sec.entity, 'director-edit-preview', e)).toBeNull();
+    expect(keepPathOfRow(sec.entity, 'timelineDirector-timeline', e)).not.toBeNull();
+  });
+
   it('SB03: a project component: one row per prop; Missing again when its type goes', () => {
     const Spin = defineComponent({
       id: 'spin',

@@ -42,6 +42,7 @@
  */
 import {
   roleLabel,
+  TIMELINE_DIRECTOR_COMPONENT,
   cameraKindOf,
   cameraLive,
   cameraWarnings,
@@ -166,6 +167,8 @@ export const INACTIVE_ROW = 'component-inactive';
 /** SB06: a project component's "Open in editor" row (its script file in the OS's default app). */
 export const SCRIPT_OPEN_ROW = 'script-open';
 /** SB03: the row key of prop `key` of a schema-defined component `type`. */
+/** TL21: the Timeline Director's Edit Preview row (no `timelineDirector-` prefix: not a data key, no Keep button). */
+export const DIRECTOR_PREVIEW_ROW = 'director-edit-preview';
 export const propRowKey = (type: string, key: string) => `${type}-${key}`;
 /** C402: the Transform section's Live note (+ Clear Live) on the Main Camera under a Live shot. */
 export const LIVE_LOCK_ROW = 'transform-live-lock';
@@ -409,7 +412,12 @@ export function entitySectionSpecs<R>(
           // `enabled` is the generic Enabled row above
           ...props
             .filter((m) => m.key !== 'enabled')
-            .map((m) => row(propRowKey(ctype, m.key), m.label, [m.key, m.kind])),
+            .flatMap((m) => [
+              row(propRowKey(ctype, m.key), m.label, [m.key, m.kind]),
+              ...(ctype === TIMELINE_DIRECTOR_COMPONENT && m.key === 'timeline'
+                ? [row(DIRECTOR_PREVIEW_ROW, 'Edit Preview', ['preview', 'timeline', 'edit'])]
+                : []),
+            ]),
           ...remove,
         ],
         entity: { ...bind, schema: true },
