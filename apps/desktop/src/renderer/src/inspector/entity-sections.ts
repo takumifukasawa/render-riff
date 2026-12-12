@@ -141,6 +141,8 @@ export type EntitySectionBinding = {
    * section: data keys; SA05c: a component section: its data keys), row `SCRIPT_DRIVEN_ROW`.
    */
   script?: readonly string[];
+  /** TL11: the fields of this section the timeline layer holds (row `TIMELINE_DRIVEN_ROW`). */
+  timeline?: readonly string[];
   /**
    * SB03: a component type defined by a props schema (a project script component) without its
    * own section: one row per prop (`<type>-<prop key>`, EntityRows.tsx draws the control).
@@ -155,6 +157,8 @@ export const CAMERA_WARNINGS_ROW = 'camera-warnings';
 export const DRIVEN_ROW = 'transform-driven';
 /** SA04: "Driven by script" (Transform / the actor section). */
 export const SCRIPT_DRIVEN_ROW = 'script-driven';
+/** TL11 (decision 0028 §5): "Driven by timeline" (same places as the script row). */
+export const TIMELINE_DRIVEN_ROW = 'timeline-driven';
 /** SB03: a project component's section while a script was saved during Play (Restart to apply). */
 export const SCRIPT_CHANGED_ROW = 'script-changed';
 /** SC04: the first row of a component section whose plugin module is disabled. */
@@ -226,6 +230,8 @@ export function entitySectionSpecs<R>(
   scene?: Scene,
   o: {
     scriptFields?: readonly string[];
+    /** TL11: the fields the timeline layer holds on this entity. */
+    timelineFields?: readonly string[];
     scriptsChanged?: boolean;
     /** SC04: component type id -> the disabled module that defines it. */
     inactiveTypes?: ReadonlyMap<string, string>;
@@ -237,6 +243,14 @@ export function entitySectionSpecs<R>(
   const scriptA =
     primaryId === undefined ? [] : componentFieldKeys(o.scriptFields ?? [], primaryId);
   const scriptRow = row(SCRIPT_DRIVEN_ROW, 'Driven by script', ['script', 'override', 'play']);
+  const timelineRow = row(TIMELINE_DRIVEN_ROW, 'Driven by timeline', [
+    'timeline',
+    'held',
+    'read-only',
+  ]);
+  const timeA =
+    primaryId === undefined ? [] : componentFieldKeys(o.timelineFields ?? [], primaryId);
+  const timeT = (o.timelineFields ?? []).filter((f) => f.startsWith('transform.'));
   // RC02 CC1: a disabled module's actor drives nothing: no "Driven by" note, no read-only transform
   const inactiveActor = role.kind === 'primary' ? o.inactiveTypes?.get(role.type) : undefined;
   const driven = missing || inactiveActor !== undefined ? undefined : drivenBy(registry, entity);
@@ -276,6 +290,7 @@ export function entitySectionSpecs<R>(
       title: 'Transform',
       rows: [
         ...(scriptT.length > 0 ? [scriptRow] : []),
+        ...(timeT.length > 0 ? [timelineRow] : []),
         ...(driven !== undefined ? [row(DRIVEN_ROW, 'Driven by', ['runtime', 'read-only'])] : []),
         ...(lock !== null ? [row(LIVE_LOCK_ROW, 'Live', ['clear live', 'read-only', 'shot'])] : []),
         row('transform-position', 'Position', ['translate', 'move']),
@@ -288,6 +303,7 @@ export function entitySectionSpecs<R>(
         ...(driven !== undefined ? { driven } : {}),
         ...(lock !== null ? { lock } : {}),
         ...(scriptT.length > 0 ? { script: scriptT } : {}),
+        ...(timeT.length > 0 ? { timeline: timeT } : {}),
       },
     },
   ];
@@ -339,6 +355,10 @@ export function entitySectionSpecs<R>(
     actorSection.rows = [scriptRow, ...actorSection.rows];
     actorSection.entity = { ...actorSection.entity, script: scriptA };
   }
+  if (timeA.length > 0 && actorSection && actorSection.id === actorSectionId(type)) {
+    actorSection.rows = [timelineRow, ...actorSection.rows];
+    actorSection.entity = { ...actorSection.entity, timeline: timeA };
+  }
   const required = new Set(
     entity.components.flatMap((c) => registry.components.get(c.type)?.requires ?? []),
   );
@@ -363,12 +383,20 @@ export function entitySectionSpecs<R>(
     // SA05c: the props of this component a script writes
     const scriptC = componentFieldKeys(o.scriptFields ?? [], item.id);
     const openFirst = project ? [row(SCRIPT_OPEN_ROW, 'Script', ['open', 'editor', 'file'])] : [];
-    const scriptFirst = [...openFirst, ...changedFirst, ...(scriptC.length > 0 ? [scriptRow] : [])];
+    // TL11: the props the timeline holds
+    const timeC = componentFieldKeys(o.timelineFields ?? [], item.id);
+    const scriptFirst = [
+      ...openFirst,
+      ...changedFirst,
+      ...(scriptC.length > 0 ? [scriptRow] : []),
+      ...(timeC.length > 0 ? [timelineRow] : []),
+    ];
     const bind = {
       id: entity.id,
       component: ctype,
       componentId: item.id,
       ...(scriptC.length > 0 ? { script: scriptC } : {}),
+      ...(timeC.length > 0 ? { timeline: timeC } : {}),
     };
     const props = !def && typeDef?.props ? typeDef.props : null;
     if (props) {

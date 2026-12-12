@@ -83,6 +83,8 @@ export type SectionSpec = {
     lock?: string;
     /** SA04: the fields a script overrides ("Driven by script"). */
     script?: readonly string[];
+    /** TL11: the fields the timeline layer holds ("Driven by timeline"). */
+    timeline?: readonly string[];
     /** SB03: a schema-defined (project script) component: one row per prop. */
     schema?: boolean;
     /** SC04: the disabled module defining this component (entity-sections.ts). */

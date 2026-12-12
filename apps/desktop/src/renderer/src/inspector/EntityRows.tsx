@@ -90,6 +90,7 @@ import {
   CAPTURE_CAMERA_SECTION,
   DRIVEN_ROW,
   SCRIPT_DRIVEN_ROW,
+  TIMELINE_DRIVEN_ROW,
   SCRIPT_CHANGED_ROW,
   INACTIVE_ROW,
   SCRIPT_OPEN_ROW,
@@ -117,6 +118,7 @@ export type EntityRowCtx = {
   /**
    * SA04b (decision 0023): the fields of this entity a script writes now (Play; `transform.t`,
    * `components.<id>.data.<key>`): a control editing one is read-only (`fieldReadOnly`).
+   * TL11: also the fields the timeline layer holds (merged in: `mergeDrivenFields`).
    */
   scriptFields?: readonly string[];
   /**
@@ -962,6 +964,21 @@ function ScriptDrivenRow({ fields }: { fields: readonly string[] }) {
   );
 }
 
+/** TL11: the "Driven by timeline" row: the held fields; their rows are read-only (not saved). */
+function TimelineDrivenRow({ fields }: { fields: readonly string[] }) {
+  const names = fields.map((f) => SCRIPT_FIELD_LABELS[f] ?? f).join(', ');
+  return (
+    <Readout
+      muted
+      truncate
+      testId="inspector-timeline-driven"
+      tip="The timeline drives these values while it plays or previews: read-only here (edit the timeline instead)."
+    >
+      {names}
+    </Readout>
+  );
+}
+
 /** C402: "Live: <name> drives the camera" + Clear Live (one undo step; the gizmo frees up). */
 function LiveLockRow({ note, ctx }: { note: string; ctx: EntityRowCtx }) {
   return (
@@ -1566,6 +1583,7 @@ export function renderEntityRow(section: SectionSpec, key: string, ctx0: EntityR
   const ctx = b.componentId !== undefined ? { ...ctx1, componentId: b.componentId } : ctx1;
   if (key === DRIVEN_ROW && b.driven !== undefined) return <DrivenRow by={b.driven} />;
   if (key === SCRIPT_DRIVEN_ROW && b.script) return <ScriptDrivenRow fields={b.script} />;
+  if (key === TIMELINE_DRIVEN_ROW && b.timeline) return <TimelineDrivenRow fields={b.timeline} />;
   if (key === INACTIVE_ROW && b.inactive !== undefined) return <InactiveRow module={b.inactive} />;
   if (key === SCRIPT_CHANGED_ROW) return <ScriptChangedRow />;
   if (key === SCRIPT_OPEN_ROW && b.component !== null) return <ScriptOpenRow type={b.component} />;

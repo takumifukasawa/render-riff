@@ -63,6 +63,19 @@ export function clearLatestEvents(types: readonly CachedType[]): void {
   }
 }
 
+/**
+ * TL11: Play ended (the output is still there): forget the scripts' override patch and values, but
+ * keep the timeline layer's held fields (Edit Preview may still hold them; the output only resends
+ * on a change). A cache without timeline fields is dropped as `clearLatestEvents` does.
+ */
+export function clearScriptCachesKeepTimeline(): void {
+  const o = latest.get('script.overrides') as EventOf<'script.overrides'> | undefined;
+  clearLatestEvents(['script.values']);
+  if (!o?.timeline?.length) return clearLatestEvents(['script.overrides']);
+  latest.set('script.overrides', { type: 'script.overrides', entities: [], timeline: o.timeline });
+  for (const l of [...(listeners.get('script.overrides') ?? [])]) l();
+}
+
 function subscribeLatest(type: CachedType, cb: () => void): () => void {
   let set = listeners.get(type);
   if (!set) listeners.set(type, (set = new Set()));

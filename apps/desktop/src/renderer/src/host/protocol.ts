@@ -431,7 +431,15 @@ export type ScriptsStateEvent = {
  * `transform.t|r|s`, SA05c `components.<id>.data.<key>`. Sent when the set
  * changes (never per frame: no values), on every new editor link and after Stop / Restart (empty).
  */
-export type ScriptOverridesEvent = { entities: { id: string; fields: string[] }[] };
+export type ScriptOverridesEvent = {
+  entities: { id: string; fields: string[] }[];
+  /**
+   * TL11 (decision 0028 §5): the fields the timeline layer holds now ("Driven by timeline": the
+   * inspector rows and gizmo tools are read-only, `scene.apply` refuses them), in Play and in Edit
+   * Preview. Absent = none. Same change-only rule as `entities`.
+   */
+  timeline?: { id: string; fields: string[] }[];
+};
 
 /**
  * SA04b (decision 0023): the effective values of the overridden fields (the patch, plain JSON),

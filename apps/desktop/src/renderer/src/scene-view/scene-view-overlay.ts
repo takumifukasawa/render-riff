@@ -25,7 +25,7 @@
  * Plain functions; `gizmoView` keeps what is on screen (input + test hook).
  */
 import { liveLockNote, patchFields, type Scene } from '@render-riff/scene';
-import { getEngineClient } from '../host/engine-client';
+import { getEngineClient, latestEvent } from '../host/engine-client';
 import { entityItems, selectedEntityIds } from '../hierarchy/hierarchy-state';
 import { appSceneRegistry } from '../scene/app-registry';
 import { getEditorScene, onEditorSceneReady } from '../scene/scene-boot';
@@ -127,6 +127,7 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
     // (drag math, picks) stays on the current document
     // SA04b: in Play on the effective pose (the frame's override patch; the output does the same)
     const overrides = c.camera?.overrides;
+    const timelineHeld = latestEvent('script.overrides')?.timeline;
     const parts =
       s && vc
         ? sceneViewPartsOf({
@@ -135,6 +136,8 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
             state: view,
             playing: playing(),
             ...(overrides ? { scriptDriven: patchFields(overrides) } : {}),
+            // TL11: the timeline layer's held fields (Play and Edit Preview)
+            ...(timelineHeld ? { timelineDriven: timelineHeld } : {}),
             camera: c.camera,
             vc,
           })

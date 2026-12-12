@@ -34,6 +34,7 @@ import {
   sceneViewPartsOf,
   type SceneViewEditorState,
   type ScriptDrivenFields,
+  timelineLockNote,
 } from './scene-view-parts';
 import {
   roleDataOf,
@@ -141,10 +142,12 @@ function editorParts(
   playing: boolean,
   scriptDriven?: ScriptDrivenFields,
   extraCameras: SceneFrameCameraView[] = [],
+  timelineDriven?: ScriptDrivenFields,
 ) {
   const cam = frame(extraCameras);
   const rect = { left: 10, top: 20, width: s.viewport.width, height: s.viewport.height };
   return sceneViewPartsOf({
+    ...(timelineDriven ? { timelineDriven } : {}),
     scene,
     runtime: EMPTY,
     registry: r,
@@ -300,6 +303,22 @@ describe('Scene view parts: output-side lists = editor-side lists (SV02a)', () =
     expect(editorParts(scene, ss, true, sc).gizmo!.locked).toBe('Driven by script: scale');
     // Edit: nothing is locked even if a stale list arrives
     expect(editorParts(scene, s, false, driven).gizmo!.locked).toBeNull();
+  });
+
+  it('TL11: a tool whose field the timeline holds is locked (Edit Preview too), only that tool', () => {
+    const scene = testScene();
+    const held: ScriptDrivenFields = [{ id: 'cube', fields: ['transform.t'] }];
+    expect(timelineLockNote(held, 'cube', 'move')).toBe('Driven by timeline: position');
+    expect(timelineLockNote(held, 'cube', 'rotate')).toBeNull();
+    expect(timelineLockNote(held, 'bulb', 'move')).toBeNull();
+    expect(timelineLockNote(undefined, 'cube', 'move')).toBeNull();
+    const mv = state({ selected: ['cube'], tool: 'move', hover: null });
+    // not playing (Edit Preview): still locked
+    expect(editorParts(scene, mv, false, undefined, [], held).gizmo!.locked).toBe(
+      'Driven by timeline: position',
+    );
+    const rt = state({ selected: ['cube'], tool: 'rotate', hover: null });
+    expect(editorParts(scene, rt, false, undefined, [], held).gizmo!.locked).toBeNull();
   });
 
   it('Play: the iPhone Camera has one pose (SC01 / 0023: the iPhone module poses it)', () => {

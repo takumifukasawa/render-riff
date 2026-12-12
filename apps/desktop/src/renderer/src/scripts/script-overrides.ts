@@ -23,6 +23,24 @@ export function scriptFieldsOf(e: ScriptOverridesEvent | null, id: string): read
   return e?.entities.find((x) => x.id === id)?.fields ?? EMPTY;
 }
 
+/** TL11: the fields the timeline layer holds on one entity (`script.overrides.timeline`). */
+export function timelineFieldsOf(e: ScriptOverridesEvent | null, id: string): readonly string[] {
+  return e?.timeline?.find((x) => x.id === id)?.fields ?? EMPTY;
+}
+
+/**
+ * TL11: a control editing one of the timeline-held fields is read-only like a script-driven one:
+ * the two sets merged (order kept, no duplicates). Composition is timeline over script (0028 §5).
+ */
+export function mergeDrivenFields(
+  script: readonly string[],
+  timeline: readonly string[],
+): readonly string[] {
+  if (timeline.length === 0) return script;
+  if (script.length === 0) return timeline;
+  return [...script, ...timeline.filter((f) => !script.includes(f))];
+}
+
 /**
  * SA04b: `entity` with the scripts' effective values (the `script.values` patch) of its
  * overridden fields; `entity` itself when the patch has none for it.

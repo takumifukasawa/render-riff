@@ -26,6 +26,7 @@ import {
   SCRIPT_CHANGED_ROW,
   SCRIPT_DRIVEN_ROW,
   SUMMARY_ROW,
+  TIMELINE_DRIVEN_ROW,
 } from './entity-sections';
 import { keepPathOfRow } from './keep-paths';
 import { filterSections, globalSections, inspectorSections } from './inspector-model';
@@ -89,6 +90,23 @@ describe('component section registry', () => {
 
 describe('entitySectionSpecs', () => {
   const cube = cubeEntity('c', 'Cube', null);
+
+  it('TL11: "Driven by timeline" first in Transform / the actor section for held fields', () => {
+    const plain = entitySectionSpecs(cube, reg(), appSceneRegistry);
+    expect(plain.flatMap((s) => s.rows.map((x) => x.key))).not.toContain(TIMELINE_DRIVEN_ROW);
+    const t = entitySectionSpecs(cube, reg(), appSceneRegistry, undefined, {
+      timelineFields: ['transform.t'],
+    });
+    const tr = t.find((s) => s.id === 'entity-transform')!;
+    expect(tr.rows[0]!.key).toBe(TIMELINE_DRIVEN_ROW);
+    expect(tr.rows[0]!.label).toBe('Driven by timeline');
+    expect(tr.entity.timeline).toEqual(['transform.t']);
+    const a = entitySectionSpecs(cube, reg(), appSceneRegistry, undefined, {
+      timelineFields: [roleFieldOf(cube, 'color')],
+    });
+    expect(a.find((s) => s.id === 'entity-a-mesh')!.rows[0]!.key).toBe(TIMELINE_DRIVEN_ROW);
+    expect(a.find((s) => s.id === 'entity-transform')!.rows[0]!.key).not.toBe(TIMELINE_DRIVEN_ROW);
+  });
 
   it('SA04: "Driven by script" first in Transform / the actor section for overridden fields', () => {
     const plain = entitySectionSpecs(cube, reg(), appSceneRegistry);

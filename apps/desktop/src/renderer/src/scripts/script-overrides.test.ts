@@ -3,6 +3,8 @@ import type { Entity, Scene } from '@render-riff/scene';
 import {
   effectiveEntityOf,
   isScriptDrivenPath,
+  mergeDrivenFields,
+  timelineFieldsOf,
   scriptFieldOfPath,
   scriptDrivenOpIndex,
   scriptFieldsOf,
@@ -195,5 +197,36 @@ describe('scriptDrivenOpIndex: a component addressed by index (RV02)', () => {
     expect(scriptDrivenOpIndex([set(['components', 0, 'data', 'speed'])], driven, scene)).toBe(-1);
     expect(scriptDrivenOpIndex([set(['components', 1, 'data', 'gain'])], driven, scene)).toBe(-1);
     expect(scriptDrivenOpIndex([set(['components', 5, 'data', 'speed'])], driven, scene)).toBe(-1);
+  });
+});
+
+describe('TL11: the timeline layer held fields (editor side)', () => {
+  it('timelineFieldsOf reads the timeline set of the event per entity', () => {
+    const e = {
+      entities: [{ id: 'a', fields: ['transform.t'] }],
+      timeline: [{ id: 'b', fields: ['transform.r'] }],
+    };
+    expect(timelineFieldsOf(e, 'b')).toEqual(['transform.r']);
+    expect(timelineFieldsOf(e, 'a')).toEqual([]);
+    expect(timelineFieldsOf({ entities: [] }, 'a')).toEqual([]);
+    expect(timelineFieldsOf(null, 'a')).toEqual([]);
+  });
+
+  it('mergeDrivenFields: script fields first, no duplicates', () => {
+    expect(mergeDrivenFields(['transform.t'], [])).toEqual(['transform.t']);
+    expect(mergeDrivenFields([], ['transform.r'])).toEqual(['transform.r']);
+    expect(
+      mergeDrivenFields(['transform.t', 'transform.r'], ['transform.r', 'transform.s']),
+    ).toEqual(['transform.t', 'transform.r', 'transform.s']);
+  });
+
+  it('the held set drives the same op refusal as the script set (scriptDrivenOpIndex)', () => {
+    const held = [{ id: 'a', fields: ['transform.t'] }];
+    const set = (path: (string | number)[]) =>
+      ({ op: 'set', id: 'a', path, value: [0, 0, 0] }) as const;
+    expect(scriptDrivenOpIndex([set(['transform', 's']), set(['transform', 't', 1])], held)).toBe(
+      1,
+    );
+    expect(scriptDrivenOpIndex([set(['transform', 's'])], held)).toBe(-1);
   });
 });

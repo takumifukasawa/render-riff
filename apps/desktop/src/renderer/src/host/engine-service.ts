@@ -895,6 +895,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       registry: appSceneRegistry,
       playing: ctx.playing,
       scriptDriven: scripts.drivenFields(),
+      timelineDriven: scripts.timelineDrivenFields(),
     }),
   });
   const syncScene = () => ctx.runtime?.setSceneSurfaces({ tab: sceneTab.surface });
