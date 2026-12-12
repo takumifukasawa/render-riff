@@ -10,8 +10,11 @@ describe('timeline methods in the catalogue (TL10)', () => {
   });
   it('seek takes exactly one of tick / frame / seconds (TL17: plus an optional director)', () => {
     const p = table.get('timeline.seek')!.params as Record<string, unknown>;
-    expect(p['minProperties']).toBe(1);
-    expect(p['maxProperties']).toBe(2);
+    expect(p['oneOf']).toEqual([
+      { required: ['tick'] },
+      { required: ['frame'] },
+      { required: ['seconds'] },
+    ]);
     expect(Object.keys(p['properties'] as object)).toEqual([
       'tick',
       'frame',
