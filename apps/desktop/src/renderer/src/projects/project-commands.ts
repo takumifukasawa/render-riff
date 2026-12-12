@@ -23,6 +23,7 @@ import { runPlayController } from '../play/play-controller';
 import { isPlaying } from '../play/play-mode';
 import { pageFlowErrors, setFlowError } from './flow-error';
 import { flushEditorScene } from '../scene/scene-boot';
+import { flushEditorTimelines } from '../timeline/docs-boot';
 import { askScene } from '../scene/scene-notice';
 import { pageProjectDialogs, projectFlowUi } from './project-dialogs';
 import {
@@ -39,7 +40,11 @@ export function pageSwitchDeps(unsavedCode: () => readonly string[]): SwitchPrep
     playing: () => isPlaying(getPlayController().state),
     stop: () => void runPlayController(getPlayController(), 'stop'),
     // PF04: the autosave records a failed write (an edit made meanwhile is no failure)
-    flushScene: flushEditorScene,
+    // TB2: the timeline files are flushed with the scene (both must reach the disk)
+    flushScene: async () => {
+      const scene = await flushEditorScene();
+      return (await flushEditorTimelines()) && scene;
+    },
     unsavedCode,
     // RV01: the window's capture status (useProjectCommands keeps the store subscribed)
     recording: () => getSourceStore().snapshot.status?.recording?.active === true,

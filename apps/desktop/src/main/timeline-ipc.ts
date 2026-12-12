@@ -1,26 +1,39 @@
 import { watch, type FSWatcher } from 'node:fs';
 import { app, ipcMain, type BrowserWindow } from 'electron';
-import { TIMELINES_DIR } from '@render-riff/timeline';
+import { TIMELINES_DIR, isTimelineName } from '@render-riff/timeline';
 import { CHANNELS } from '../shared/channels';
-import type { TimelineSnapshot } from '../shared/timeline-files';
+import type {
+  TimelineCreateOptions,
+  TimelineSnapshot,
+  TimelineWriteResult,
+} from '../shared/timeline-files';
 import { guardedHandle } from './ipc-guard';
 import { projectPath } from './project-root';
 import {
   cacheChanged,
+  createTimelineFile,
   isTimelineWatchEvent,
   scanTimelines,
   snapshotFromCache,
+  writeTimelineFile,
   type TimelineCache,
+  type TimelineCacheEntry,
 } from './timeline-files';
 
 const DEBOUNCE_MS = 100;
 
 /**
- * F2 timeline files IPC (decision 0028 §11, TL07; read-only). Main watches
- * `<project>/timelines/` and pushes a full `TimelineSnapshot` to the output and the editor window
- * (`timeline:snapshot`) whenever a file was added / removed / changed; either window can also pull
- * the current one (`timeline:get`, e.g. right after it loaded). No channel writes a timeline file.
- * `root` is main/project.ts `projectRoot()`.
+ * F2 timeline files IPC (decision 0028 §11, TL07). Main watches `<project>/timelines/` and pushes
+ * a full `TimelineSnapshot` to the output and the editor window (`timeline:snapshot`) whenever a
+ * file was added / removed / changed; either window can also pull the current one
+ * (`timeline:get`, e.g. right after it loaded). `root` is main/project.ts `projectRoot()`.
+ *
+ * TB2 (decision 0029 §2): the editor writes through `timeline:save {name, text}` and
+ * `timeline:create {name, duration?, displayRate?}` (editor role only). Writes and scans run in
+ * one queue; a write puts its signature + entry (with a new `rev`) into the scan cache, so the
+ * watcher's echo of it finds nothing changed and pushes nothing. The new snapshot goes to every
+ * window but the writer (the output still takes its timelines from main until TB3); `create`
+ * goes to the editor too (it learns the new file like any other).
  */
 export function registerTimelineIpc(root: () => string): {
   watchFor(win: BrowserWindow): void;
@@ -45,11 +58,40 @@ export function registerTimelineIpc(root: () => string): {
         if (!force && !cacheChanged(cache, next)) return;
         cache = next;
         current = snapshotFromCache(++seq, cache);
-        for (const w of windows)
-          if (!w.isDestroyed()) w.webContents.send(CHANNELS.timelineSnapshot, current);
+        push();
       });
     scanning = run;
     return run.then(() => current);
+  };
+
+  const push = (except?: unknown) => {
+    for (const w of windows)
+      if (!w.isDestroyed() && w.webContents !== except)
+        w.webContents.send(CHANNELS.timelineSnapshot, current);
+  };
+
+  /** Run a write in the scan queue and record what it wrote as the cache's entry. */
+  const write = (
+    run: () => Promise<TimelineCacheEntry>,
+    except: unknown,
+  ): Promise<TimelineWriteResult> => {
+    const done = scanning
+      .catch(() => {})
+      .then(async () => {
+        const w = await run();
+        // entries stay sorted by name (snapshotFromCache keeps the insertion order)
+        cache = new Map(
+          [...new Map(cache).set(w.entry.name, w)].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+        );
+        current = snapshotFromCache(++seq, cache);
+        push(except);
+        return { rev: w.entry.rev ?? 0 };
+      });
+    scanning = done.then(
+      () => {},
+      () => {},
+    );
+    return done;
   };
 
   const schedule = () => {
@@ -98,6 +140,33 @@ export function registerTimelineIpc(root: () => string): {
     start();
     return refresh();
   });
+  guardedHandle(
+    ipcMain,
+    CHANNELS.timelineSave,
+    (e, req: unknown) => {
+      const { name, text } = (req ?? {}) as { name?: unknown; text?: unknown };
+      if (!isTimelineName(name)) throw new Error('invalid timeline name');
+      if (typeof text !== 'string') throw new Error('invalid timeline text');
+      start();
+      return write(() => writeTimelineFile(root(), name, text), e.sender);
+    },
+    ['editor'],
+  );
+  guardedHandle(
+    ipcMain,
+    CHANNELS.timelineCreate,
+    (_e, req: unknown) => {
+      const { name, duration, displayRate } = (req ?? {}) as { name?: unknown } & Record<
+        string,
+        unknown
+      >;
+      if (!isTimelineName(name)) throw new Error('invalid timeline name');
+      const opts = { duration, displayRate } as TimelineCreateOptions;
+      start();
+      return write(() => createTimelineFile(root(), name, opts), undefined);
+    },
+    ['editor'],
+  );
   app.on('will-quit', () => {
     disposed = true;
     clearTimeout(timer);

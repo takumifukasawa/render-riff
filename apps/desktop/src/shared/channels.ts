@@ -79,6 +79,9 @@ export const CHANNELS = {
   /** TL07 (decision 0028): `timelines/*.timeline.json`; main -> both windows push, either window pulls. */
   timelineSnapshot: 'timeline:snapshot',
   timelineGet: 'timeline:get',
+  /** TB2 (decision 0029 §2): editor only; main writes atomically and suppresses its own echo. */
+  timelineSave: 'timeline:save',
+  timelineCreate: 'timeline:create',
   sceneOpenName: 'scene:open-name',
   sceneRemember: 'scene:remember',
   sceneCreate: 'scene:create',
