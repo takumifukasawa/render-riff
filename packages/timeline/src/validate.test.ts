@@ -144,6 +144,32 @@ describe('validateTimeline: clips', () => {
       /none/,
     );
   });
+  it('param clips: ease with an absent extrapolation is valid (default none); explicit hold is not; property clips need explicit none (RA2)', () => {
+    const paramClip = (extra: object) => ({
+      id: 'z',
+      start: 0,
+      duration: 1000,
+      easeIn: { ticks: 10 },
+      easeOut: { ticks: 10 },
+      curves: [{ keys: [{ tick: 0, value: 0, interpolation: 'linear' }] }],
+      ...extra,
+    });
+    const build = (extra: object) => {
+      const t = fullTimeline() as any;
+      t.tracks.push({ id: 'ptr', kind: 'param', param: 'fx.amount', clips: [paramClip(extra)] });
+      return { t, p: `$.tracks[${t.tracks.length - 1}].clips[0]` };
+    };
+    for (const extra of [{}, { preExtrapolation: 'none', postExtrapolation: 'none' }]) {
+      const r = validateTimeline(build(extra).t);
+      expect(r.ok, JSON.stringify(r)).toBe(true);
+    }
+    for (const f of ['preExtrapolation', 'postExtrapolation']) {
+      const { t, p } = build({ [f]: 'hold' });
+      const r = validateTimeline(t);
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.errors.map((e) => e.path)).toContain(`${p}.${f}`);
+    }
+  });
   it('a zero-tick ease does not need none', () => {
     const t = fullTimeline() as any;
     t.tracks[0].clips[1].easeIn = { ticks: 0 };

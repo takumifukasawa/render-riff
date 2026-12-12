@@ -197,6 +197,9 @@ export type BoundTimeline = {
 
 export const timelineFieldKey = (entity: string, field: string): string =>
   `${entity}\u0000${field}`;
+/** `panic.*` params (the panic switch) are never driven by a timeline. */
+const isPanicParam = (id: string): boolean => id.startsWith('panic.');
+
 export const timelineParamKey = (param: string): string => `\u0001${param}`;
 
 type SlotDraft = {
@@ -442,6 +445,13 @@ export function bindTimeline(
   const bindings: TimelineTrackBinding[] = [];
   for (const track of asset.tracks) {
     if (track.kind === 'param') {
+      if (isPanicParam(track.param)) {
+        // The panic switch is a safety control: a timeline must not drive it (RA2).
+        cx.warnings.push(
+          `track ${track.id}: param "${track.param}" is a panic control the timeline must not drive; the track is not evaluated`,
+        );
+        continue;
+      }
       const boundClips: BoundTrackClip[] = track.clips.map((clip) => {
         const curves: BoundTrackCurve[] = [];
         clip.curves.forEach((c, k) => {

@@ -238,6 +238,20 @@ describe('bindTimeline (0028 §4, A0-4)', () => {
     evalBoundTimeline(b, 24_000, o);
     expect(o.activations[0]!.enabled).toBe(false);
   });
+  it('a param track targeting panic.* is not bound: one warning (RA2)', () => {
+    const a = asset([
+      {
+        id: 'pp',
+        kind: 'param',
+        param: 'panic.mode',
+        clips: [{ id: 'c', start: 0, duration: 24_000, curves: [{ keys: [lin(0, 2)] }] }],
+      },
+    ]);
+    const b = bindTimeline(a, scene(ent('e1', 'Lamp')));
+    expect(b.fieldIndex.has(timelineParamKey('panic.mode'))).toBe(false);
+    expect(b.tracks.length).toBe(0);
+    expect(b.warnings.filter((w) => w.includes('panic.mode'))).toHaveLength(1);
+  });
   it('activation clips default to extrapolation none; an explicit hold keeps the entity enabled (TL16)', () => {
     const track = (id: string, c: object): TimelineTrack =>
       ({

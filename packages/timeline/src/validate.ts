@@ -342,13 +342,15 @@ function checkClip(cx: Cx, c: Obj, path: string, kind: ClipKind): [number, numbe
   if (kind === 'activation') return range;
   const easeIn = checkClipEase(cx, c['easeIn'], at(path, 'easeIn'));
   const easeOut = checkClipEase(cx, c['easeOut'], at(path, 'easeOut'));
-  if (easeIn > 0 && c['preExtrapolation'] !== 'none')
+  // The effective default is `none` on a param track, `hold` on a property track (0028 §7).
+  const defaultExtrapolation = kind === 'param' ? 'none' : 'hold';
+  if (easeIn > 0 && (c['preExtrapolation'] ?? defaultExtrapolation) !== 'none')
     fail(
       cx,
       at(path, 'preExtrapolation'),
       'must be none when the clip eases in (easeIn.ticks > 0)',
     );
-  if (easeOut > 0 && c['postExtrapolation'] !== 'none')
+  if (easeOut > 0 && (c['postExtrapolation'] ?? defaultExtrapolation) !== 'none')
     fail(
       cx,
       at(path, 'postExtrapolation'),

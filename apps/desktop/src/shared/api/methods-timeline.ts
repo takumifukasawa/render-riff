@@ -191,8 +191,8 @@ export const TIMELINE_API_METHODS: readonly ApiMethodSpec[] = [
         seconds: { type: 'number', minimum: 0 },
         director: TIMELINE_DIRECTOR_PARAM_SCHEMA,
       },
-      minProperties: 1,
-      maxProperties: 2,
+      // Exactly one of tick / frame / seconds (the optional director is free).
+      oneOf: [{ required: ['tick'] }, { required: ['frame'] }, { required: ['seconds'] }],
       additionalProperties: false,
     },
     result: STATE_SCHEMA,
