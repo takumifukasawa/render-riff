@@ -15,6 +15,7 @@ import {
   TAKEOVER_LABEL,
   undoDoc,
   type DocCheck,
+  type DocEditCheck,
 } from './doc-history';
 import { applyDocOps, type DocOp } from './doc-ops';
 
@@ -197,6 +198,45 @@ describe('doc history: replace transactions (drags)', () => {
     expect(takeoverDoc(h, base())).toMatchObject({ ok: false, error: { reason: 'busy' } });
     commitDocTx(h);
     expect(undoDoc(h)).not.toBeNull();
+  });
+
+  it('drag moves use the edit check against the start document; commit runs the full check once', () => {
+    const start = base();
+    const calls = { full: 0, edit: 0 };
+    const full: DocCheck = (doc) => {
+      calls.full++;
+      return sorted(doc);
+    };
+    const edit: DocEditCheck = (prev, next) => {
+      calls.edit++;
+      expect(prev).toBe(start);
+      return sorted(next);
+    };
+    const h = createDocHistory({ doc: start, check: full, checkEdit: edit });
+    beginDocTx(h, 'replace');
+    for (let t = 1; t < 9; t++) expect(replaceDocTx(h, moveKey(start, 'a', t)).ok).toBe(true);
+    expect(replaceDocTx(h, moveKey(start, 'a', 10)).ok).toBe(false); // ties with b
+    expect(calls).toEqual({ full: 0, edit: 9 });
+    expect(commitDocTx(h)).not.toBeNull();
+    expect(calls).toEqual({ full: 1, edit: 9 });
+    // Append transactions and takeovers use the full check only.
+    beginDocTx(h, 'append');
+    applyDoc(h, [{ op: 'set', path: ['n'], value: 3 }]);
+    commitDocTx(h);
+    takeoverDoc(h, base());
+    expect(calls).toEqual({ full: 3, edit: 9 });
+  });
+
+  it('a commit the full check refuses restores the start document and throws', () => {
+    const start = base();
+    const lax: DocEditCheck = () => null;
+    const h = createDocHistory({ doc: start, check: sorted, checkEdit: lax });
+    beginDocTx(h, 'replace');
+    expect(replaceDocTx(h, [{ op: 'set', path: ['keys', 'b', 't'], value: 30 }]).ok).toBe(true);
+    expect(() => commitDocTx(h)).toThrow(/full check/);
+    expect(h.doc).toBe(start);
+    expect(h.tx).toBeNull();
+    expect(h.undo).toHaveLength(0);
   });
 
   it('replaceDocTx without a replace transaction is refused', () => {

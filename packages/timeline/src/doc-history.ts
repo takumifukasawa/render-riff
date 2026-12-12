@@ -8,7 +8,9 @@
  *   the document at the drag start, and each move (`replaceDocTx`) applies ops computed from that
  *   start document, so the step at commit holds only the final difference however many moves
  *   there were. A move that does not apply or check keeps the last valid state; cancel returns
- *   the start document itself (`===`).
+ *   the start document itself (`===`). Moves may use a cheaper `checkEdit` (prev = the start
+ *   document, next = the moved one) that must agree with `check`; the commit then runs `check`
+ *   once on the result.
  * - Caps: at most `maxSteps` steps and `maxBytes` (estimated) per document; the oldest drop first.
  *   The newest step always stays.
  * - An outside change (the file changed on disk) is taken over as one step that replaces the
@@ -22,6 +24,11 @@ import { applyDocOps, estimateDocOpsBytes, type DocOp, type DocPath } from './do
 export type DocProblem = { path: string; message: string };
 /** Checks a whole document: null when valid, else its problems. */
 export type DocCheck = (doc: unknown) => readonly DocProblem[] | null;
+/**
+ * Checks `next`, an edit of the valid document `prev`, giving the same result as `DocCheck` on
+ * `next` (e.g. by re-checking only the parts `next` does not share with `prev`).
+ */
+export type DocEditCheck = (prev: unknown, next: unknown) => readonly DocProblem[] | null;
 
 export type DocStep = {
   label: string;
@@ -55,6 +62,8 @@ export type DocHistory = {
   /** The last change was a takeover (the next one merges into it). */
   mergeTakeover: boolean;
   check: DocCheck | null;
+  /** Used for replace-transaction moves only (all other edits run `check`). */
+  checkEdit: DocEditCheck | null;
   maxSteps: number;
   maxBytes: number;
 };
@@ -80,6 +89,7 @@ export type CheckedDocOpsResult =
 export function createDocHistory(init: {
   doc: unknown;
   check?: DocCheck;
+  checkEdit?: DocEditCheck;
   maxSteps?: number;
   maxBytes?: number;
 }): DocHistory {
@@ -91,6 +101,7 @@ export function createDocHistory(init: {
     tx: null,
     mergeTakeover: false,
     check: init.check ?? null,
+    checkEdit: init.checkEdit ?? null,
     maxSteps: init.maxSteps ?? DOC_HISTORY_MAX_STEPS,
     maxBytes: init.maxBytes ?? DOC_HISTORY_MAX_BYTES,
   };
@@ -174,7 +185,9 @@ export function beginDocTx(h: DocHistory, mode: DocTxMode, label = DEFAULT_LABEL
 export function replaceDocTx(h: DocHistory, ops: readonly DocOp[]): DocEditResult {
   const tx = h.tx;
   if (tx?.mode !== 'replace') return busy('no drag is in progress');
-  const r = applyCheckedDocOps(tx.start, ops, h.check);
+  const { checkEdit } = h;
+  const check: DocCheck | null = checkEdit ? (doc) => checkEdit(tx.start, doc) : h.check;
+  const r = applyCheckedDocOps(tx.start, ops, check);
   if (!r.ok) return r;
   const mirror = [...tx.inverse, ...r.ops];
   tx.ops = r.ops;
@@ -184,7 +197,11 @@ export function replaceDocTx(h: DocHistory, ops: readonly DocOp[]): DocEditResul
   return { ok: true, ops: mirror };
 }
 
-/** Close the open transaction as one undo step (none when it changed nothing). */
+/**
+ * Close the open transaction as one undo step (none when it changed nothing). A replace
+ * transaction whose moves used `checkEdit` is checked once in full here; should that fail (the
+ * two checks disagree: a bug), the start document is restored and this throws.
+ */
 export function commitDocTx(h: DocHistory): DocStep | null {
   const tx = h.tx;
   if (!tx) return null;
@@ -192,6 +209,15 @@ export function commitDocTx(h: DocHistory): DocStep | null {
   if (tx.ops.length === 0) {
     h.doc = tx.start;
     return null;
+  }
+  if (tx.mode === 'replace' && h.checkEdit && h.check) {
+    const problems = h.check(h.doc);
+    if (problems) {
+      h.doc = tx.start;
+      throw new Error(
+        `doc history: the full check refuses a drag result the edit check accepted: ${problems[0]?.path} ${problems[0]?.message}`,
+      );
+    }
   }
   const step = makeStep(tx.label, 'edit', tx.ops, tx.inverse);
   pushStep(h, step);

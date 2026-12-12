@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { applyDoc, beginDocTx, commitDocTx, replaceDocTx, undoDoc } from './doc-history';
 import { applyDocOps, type DocOp } from './doc-ops';
 import { fullTimeline } from './test-fixtures';
-import { applyTimelineOps, checkTimelineDoc, createTimelineHistory } from './timeline-doc';
+import {
+  applyTimelineOps,
+  checkTimelineDoc,
+  checkTimelineEdit,
+  createTimelineHistory,
+} from './timeline-doc';
 import type { PropertyTrack, TimelineAsset } from './types';
 
 declare const console: { info(...args: unknown[]): void };
@@ -59,6 +64,41 @@ describe('timeline binding', () => {
   });
 });
 
+describe('timeline binding: drag moves', () => {
+  it('checkTimelineEdit matches checkTimelineDoc', () => {
+    const prev = fullTimeline();
+    const ok = applyDocOps(prev, [
+      { op: 'set', path: ['tracks', 0, 'clips', 0, 'duration'], value: 47_000 },
+    ]);
+    const dup = applyDocOps(prev, [
+      { op: 'set', path: ['tracks', 0, 'clips', 1, 'id'], value: 'm1' },
+    ]);
+    if (!ok.ok || !dup.ok) throw new Error('ops');
+    expect(checkTimelineEdit(prev, ok.doc)).toBeNull();
+    expect(checkTimelineEdit(prev, dup.doc)).toEqual(checkTimelineDoc(dup.doc));
+    expect(checkTimelineEdit(prev, dup.doc)![0]!.path).toBe('$.tracks[3].markers[0].id');
+  });
+
+  it('a drag move that clashes with an unchanged track is refused; the commit keeps the last valid move', () => {
+    const h = createTimelineHistory(fullTimeline());
+    beginDocTx(h, 'replace');
+    const path = ['tracks', 'cam-move', 'clips', 'c2', 'start'];
+    expect(replaceDocTx(h, [{ op: 'set', path, value: 50_000 }]).ok).toBe(true);
+    const valid = h.doc;
+    const clash = [
+      {
+        op: 'set',
+        path: ['tracks', 0, 'clips', 1],
+        value: { ...(fullTimeline().tracks[0] as PropertyTrack).clips[1]!, id: 'a2' },
+      },
+    ] as DocOp[];
+    expect(replaceDocTx(h, clash)).toMatchObject({ ok: false, error: { reason: 'invalid' } });
+    expect(h.doc).toBe(valid);
+    expect(commitDocTx(h)).not.toBeNull();
+    expect(checkTimelineDoc(h.doc)).toBeNull();
+  });
+});
+
 /** 50 property tracks × 1 clip × 1 curve × 200 keys = 10 000 keys. */
 function bigTimeline(): TimelineAsset {
   const t = fullTimeline();
@@ -108,7 +148,7 @@ function moveOps(start: TimelineAsset, from: number, tick: number): DocOp[] {
 }
 
 describe('timeline binding: cost at 50 tracks / 10 000 keys', () => {
-  it('measures apply + validate per drag move', () => {
+  it('measures apply + incremental check per drag move', () => {
     const start = bigTimeline();
     expect(checkTimelineDoc(start)).toBeNull();
     const h = createTimelineHistory(start);
@@ -134,17 +174,25 @@ describe('timeline binding: cost at 50 tracks / 10 000 keys', () => {
     for (let i = 0; i < 200; i++) checkTimelineDoc(start);
     const validateMs = (Date.now() - t0) / 200;
 
+    const moved = applyTimelineOpsUnchecked(start, moveOps(start, 100, 90_001));
+    t0 = Date.now();
+    for (let i = 0; i < moves; i++) checkTimelineEdit(start, moved);
+    const editMs = (Date.now() - t0) / moves;
+
     t0 = Date.now();
     for (let i = 0; i < moves; i++)
       applyTimelineOpsUnchecked(start, moveOps(start, 100, 90_001 + i));
     const applyMs = (Date.now() - t0) / moves;
 
     console.info(
-      `[TB1 perf] 50 tracks / 10000 keys: replaceDocTx move (apply + validate) ${moveMs.toFixed(3)} ms, ` +
-        `validateTimeline ${validateMs.toFixed(3)} ms, apply ops only ${applyMs.toFixed(4)} ms`,
+      `[TB1b perf] 50 tracks / 10000 keys: replaceDocTx move (apply + incremental check) ${moveMs.toFixed(4)} ms, ` +
+        `checkTimelineEdit ${editMs.toFixed(4)} ms, full validateTimeline ${validateMs.toFixed(3)} ms, ` +
+        `apply ops only ${applyMs.toFixed(4)} ms`,
     );
     // Not a budget assertion (machine load varies): a sanity bound only.
     expect(moveMs).toBeLessThan(100);
+    // Relative (both scale with load): a move must stay far below one full validation.
+    expect(moveMs).toBeLessThan(validateMs / 5);
   });
 });
 
