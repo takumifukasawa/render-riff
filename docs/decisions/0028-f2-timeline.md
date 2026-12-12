@@ -63,6 +63,7 @@ Params, bottom to top: declared default; Post Process Volume push (0014 two-laye
 
 ### 7. Activation
 - Inside a clip the bound entity's **every component** (primary and script) has `enabled` true, outside (where extrapolation writes nothing) false, through the timeline write port (so script instances get `onDisable` / `onEnable`; works on an Empty). Children are not affected; the scene format does not change. Authored `enabled: false` is true inside a clip (the timeline is on top).
+- Activation clips default to `preExtrapolation` / `postExtrapolation` = `none` (other tracks: `hold`): visible inside the clip, hidden outside; an explicit `hold` keeps the entity on after the clip (user, 2026-12-12; UE Spawn / Unity Activation track default).
 
 ### 8. Director component
 `{type: "timelineDirector", data: {timeline: "<name>", bindings?: {...}, playOnAwake: true, wrap: "hold", enabled: true}}`. Several per scene (0014 Q33); slice A1 evaluates the first and warns about the rest, A2 evaluates all (§5 order).
