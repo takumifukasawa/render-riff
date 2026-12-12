@@ -5,7 +5,8 @@
  * default: the main director = the first enabled one in scene order; unknown = `invalid`). The
  * transport is answered by the output window (the engine service owns the clocks); TB3 (decision
  * 0029 §3): `timeline.list` / `get` by the editor window (it owns the timeline documents and is the
- * output's only source of them). The palette commands `timeline.play` /
+ * output's only source of them). TB5 (0029 §4): `timeline.apply` / `timeline.create` on the editor
+ * (the editor owns the documents, undo and the files). The palette commands `timeline.play` /
  * `pause` / `stop` / `seek` / `preview` do the same through `commands.run`.
  *
  * `timeline.seek` and every transport call answer `TimelineState`; its `seq` is the scene seq of
@@ -73,6 +74,30 @@ export type TimelineGetResult =
   | { name: string; status: 'ok'; timeline: unknown; unsaved?: boolean }
   | { name: string; status: 'bad'; problems: string[] }
   | { name: string; status: 'unreadable'; problem: string };
+
+/** One generic document op (packages/timeline doc-ops: set / insert / remove with id paths). */
+export type TimelineApiOp =
+  | { op: 'set'; path: (string | number)[]; value: unknown }
+  | { op: 'insert'; path: (string | number)[]; index?: number; value: unknown }
+  | { op: 'remove'; path: (string | number)[] };
+
+export type TimelineApplyParams = { name: string; ops: TimelineApiOp[]; label?: string };
+
+/** `timeline.apply` answer: `seq` is the scene seq (afterSeq of scene.get / capture); `opCount` = ops that changed something. */
+export type TimelineApplyResult = { seq: number; opCount: number };
+
+export type TimelineCreateParams = {
+  name: string;
+  /** Display frames (default 600). */
+  duration?: number;
+  displayRate?: { num: number; den: number };
+};
+
+export type TimelineCreateResult = { seq: number; name: string };
+
+/** Limits of one `timeline.apply` (shape check; decision 0029 §4). */
+export const TIMELINE_APPLY_MAX_OPS = 5000;
+export const TIMELINE_APPLY_MAX_BYTES = 8 * 1024 * 1024;
 
 const NO_PARAMS = { type: 'object', properties: {}, additionalProperties: false } as const;
 
@@ -181,6 +206,71 @@ export const TIMELINE_API_METHODS: readonly ApiMethodSpec[] = [
         problems: { type: 'array', items: { type: 'string' } },
         problem: { type: 'string' },
       },
+    },
+  },
+  {
+    name: 'timeline.apply',
+    target: 'editor',
+    summary:
+      "Edit a project timeline (timelines/<name>.timeline.json) with generic ops as ONE undo step: set {path, value} / insert {path, index?, value} / remove {path}. A path starts at the file root (timeline.get shows it); a string segment addresses an array item by its id (tracks, clips, keys...), a number by index. The whole result is validated; nothing applies when an op does not apply or the result is invalid (invalid + data.path: ['ops', i] for an op, ['ops'] + data.problems [{path, message}] for validation). busy while a drag is open on that file. Replacing the root (path []) is refused. Returns {seq, opCount}: wait timeline.seek / scene.get / capture afterSeq on seq. While the editor runs use timeline.apply / timeline.create, not direct file writes (unsaved edits in the editor win over the file). Flow: timeline.get -> timeline.apply -> timeline.seek {frame} -> scene.get {layer: live, afterSeq} / capture.",
+    params: {
+      type: 'object',
+      required: ['name', 'ops'],
+      properties: {
+        name: { type: 'string', minLength: 1, description: 'timeline.list name.' },
+        ops: {
+          type: 'array',
+          minItems: 1,
+          maxItems: TIMELINE_APPLY_MAX_OPS,
+          items: {
+            type: 'object',
+            required: ['op', 'path'],
+            properties: {
+              op: { enum: ['set', 'insert', 'remove'] },
+              path: { type: 'array', minItems: 1, items: { type: ['string', 'integer'] } },
+              index: { type: 'integer', minimum: 0, description: 'insert only (default: append).' },
+              value: { description: 'set / insert only.' },
+            },
+            additionalProperties: false,
+          },
+        },
+        label: { type: 'string', description: 'The undo step name.' },
+      },
+      additionalProperties: false,
+    },
+    result: {
+      type: 'object',
+      required: ['seq', 'opCount'],
+      properties: { seq: { type: 'integer' }, opCount: { type: 'integer' } },
+    },
+  },
+  {
+    name: 'timeline.create',
+    target: 'editor',
+    summary:
+      'Create timelines/<name>.timeline.json (an existing file is refused with invalid): duration in display frames (default 600), displayRate {num, den} (default 60/1), 24000 ticks/s. Not undoable. Returns {seq, name}; the file is then in timeline.list / get and a timeline.apply target.',
+    params: {
+      type: 'object',
+      required: ['name'],
+      properties: {
+        name: { type: 'string', minLength: 1 },
+        duration: { type: 'integer', minimum: 1, description: 'Display frames.' },
+        displayRate: {
+          type: 'object',
+          required: ['num', 'den'],
+          properties: {
+            num: { type: 'integer', minimum: 1 },
+            den: { type: 'integer', minimum: 1 },
+          },
+          additionalProperties: false,
+        },
+      },
+      additionalProperties: false,
+    },
+    result: {
+      type: 'object',
+      required: ['seq', 'name'],
+      properties: { seq: { type: 'integer' }, name: { type: 'string' } },
     },
   },
   {
