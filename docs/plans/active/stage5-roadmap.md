@@ -37,6 +37,8 @@ Claude's first read (to be checked in the design round): portability comes in ti
 
 Data formats fixed early (scene file, script API, node graph output) decide what a player has to understand, so X1 is considered from F1 on, not only at F6.
 
+User, 2026-12-12: switching the renderer side itself (e.g. a WebGL build on PaleGL) is likely, not only exporting to another player. Whenever it is implemented, new code should already assume it: a defined middle layer between the scene / timeline / scripts / editor and the renderer, and a defined set of capabilities (what a backend can and cannot do) so features are offered or hidden per backend. Next step: a read-only survey of where code depends on WebGPU / the current engine directly, then a design draft (Fable review, grilling) and a decision record.
+
 ### X2 Easy for an AI to drive
 
 The design should make it easy for an AI to give the editor instructions (CLI, a terminal-like window, etc.; user). Claude's first read:
