@@ -17,12 +17,17 @@
  * `sceneOverrides`: in step with the picture); the inspector gets `script.values` (the patch, a
  * copy) when it changed, at most every `SCRIPT_VALUES_INTERVAL_MS` (a readout, not a stream of
  * scene ops), and an empty one at once on Stop / Restart.
+ *
+ * TL06 (decision 0028 §5): the runner's timeline layer sits on top of the patch in `view` (the
+ * timeline evaluation, TL08, applies its output to `timelineLayer()`); `timelineFields()` lists the
+ * fields it drives now for the editor ("Driven by timeline", TL11). Stop / Restart clear it.
  */
 import {
   createScriptRunner,
   effectiveScriptRunner,
   execScriptRunner,
   overrideFields,
+  timelineDrivenFields,
   holdProjectScriptRunner,
   midiFeed,
   resetMidiFeed,
@@ -41,6 +46,7 @@ import {
   type OverridePatch,
   type Scene,
   type ScriptErrorReport,
+  type TimelineLayer,
   type ScriptRunnerStatus,
 } from '@render-riff/scene';
 import type { ScriptLoadPurpose } from '../../../shared/script-safety';
@@ -126,6 +132,14 @@ export type ScriptOutput = {
   drivenFields(): ScriptOverridesEvent['entities'];
   /** SA04b: the override patch now (the runner's own object: copy it before keeping it). */
   patch(): OverridePatch;
+  /**
+   * TL06: the timeline layer (0028 §5) on top of the patch: the timeline evaluation (TL08) binds
+   * and applies its output to it (`bindTimelineLayer` / `applyTimelineOutput` /
+   * `clearTimelineLayer`); Stop / Restart clear it.
+   */
+  timelineLayer(): TimelineLayer;
+  /** TL06: the fields the timeline drives now (entity id + field; activations expanded). */
+  timelineFields(): { id: string; fields: string[] }[];
   /**
    * SA07: the fields marked "Keep after Stop" (`transform.t`, V604 the role data too:
    * `components.<id>.data.<key>`; RV02: a structural prefix with a trailing dot, `transform.`,
@@ -340,17 +354,20 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
     scene: Scene;
     revision: number;
     patch: number;
+    timeline: number;
     out: ScriptViewSource;
   } | null = null;
   let viewRevision = 0;
   const view = <M extends ScriptViewSource>(m: M): M => {
     const patch = runner.overrides.revision;
+    const timeline = runner.timelineLayer.revision;
     if (
       cache &&
       cache.from === m &&
       cache.scene === m.scene &&
       cache.revision === m.revision &&
-      cache.patch === patch
+      cache.patch === patch &&
+      cache.timeline === timeline
     )
       return cache.out as M;
     const out: M = {
@@ -358,7 +375,7 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
       scene: effectiveScriptRunner(runner, m.scene),
       revision: ++viewRevision,
     };
-    cache = { from: m, scene: m.scene, revision: m.revision, patch, out };
+    cache = { from: m, scene: m.scene, revision: m.revision, patch, timeline, out };
     return out;
   };
   return {
@@ -407,6 +424,8 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
     fields: () => overrideFields(runner.overrides),
     drivenFields: () => sent,
     patch: () => runner.overrides.patch,
+    timelineLayer: () => runner.timelineLayer,
+    timelineFields: () => timelineDrivenFields(runner.timelineLayer, d.scene()),
     resendOverrides: () => {
       sendOverrides(true);
       sendValues(true);
