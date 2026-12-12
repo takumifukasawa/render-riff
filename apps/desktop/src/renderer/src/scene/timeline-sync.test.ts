@@ -123,6 +123,16 @@ describe('TB3: timeline sync (editor -> output, one seq series)', () => {
     expect(t.core.filesKnown).toBe(false);
   });
 
+  it('TB5: a first snapshot with 0 files lets the output leave files: null', () => {
+    const t = linked();
+    linkSceneSync(t.scene);
+    expect(t.core.filesKnown).toBe(false);
+    applyTimelineSnapshot(t.docs, snap(1));
+    t.runDeferred();
+    expect(t.sent.at(-1)).toMatchObject({ type: 'timelineDoc.snapshot', files: [] });
+    expect(t.core.filesKnown).toBe(true);
+  });
+
   it('scene ops and timeline ops share one counter: each is previous + 1, mirrored in order', () => {
     const t = linked();
     applyTimelineSnapshot(t.docs, snap(1, ok('a', 1, createTimelineAsset(600))));

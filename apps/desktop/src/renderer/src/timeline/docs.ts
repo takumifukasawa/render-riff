@@ -98,6 +98,8 @@ export type TimelineDocsChange =
     }
   /** A file appeared (or became valid for the first time), or was dropped. */
   | { kind: 'added' | 'removed'; name: string }
+  /** The first snapshot from main was applied (with 0 files none of the others is emitted). */
+  | { kind: 'loaded' }
   /** Saved / unsaved / banner / transaction state changed. */
   | { kind: 'status'; name: string };
 
@@ -394,6 +396,7 @@ function isEcho(f: TimelineDocFile, e: TimelineFileEntry): boolean {
  */
 export function applyTimelineSnapshot(docs: TimelineDocs, snap: TimelineSnapshot): void {
   if (snap.seq <= docs.seq) return;
+  const first = docs.seq === 0;
   docs.seq = snap.seq;
   const seen = new Set<string>();
   for (const e of snap.timelines) {
@@ -425,6 +428,7 @@ export function applyTimelineSnapshot(docs: TimelineDocs, snap: TimelineSnapshot
     docs.files.delete(f.name);
     emit(docs, { kind: 'removed', name: f.name });
   }
+  if (first) emit(docs, { kind: 'loaded' }); // the output leaves `files: null` (0 files: no 'added')
 }
 
 function outsideChange(docs: TimelineDocs, f: TimelineDocFile, e: TimelineFileEntry): void {
