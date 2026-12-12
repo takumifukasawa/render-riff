@@ -8,7 +8,9 @@
  *   (`setTimelineRenderHost`; null without a director);
  * - Play / Stop followed from `ctx.playing` before each frame and before a transport / seek /
  *   wait acts (RF1); Restart through `restart()`;
- * - the project's timeline files (TL07 snapshots; an older seq is dropped; a change rebinds);
+ * - the project's timeline files: TB3 (decision 0029 §3) the editor's documents mirrored into
+ *   `core.files` (./timeline-mirror.ts; wired with the scene mirror in host/engine-service.ts, one
+ *   seq series); an edited asset rebinds its director;
  * - TB4: the `timeline.state` push event (./timeline-push.ts): on every change and every 250 ms
  *   while a clock runs; sent again on every new editor link;
  * - the transport: `timeline.preview` / `timeline.transport` commands, `timeline.state` /
@@ -18,8 +20,6 @@
  * Panic Safe needs nothing here: the runner holds the project's definitions (no project
  * `onTimeline`), the evaluation keeps running.
  */
-import type { TimelineFilesApi } from '../../../../shared/preload-api';
-import type { TimelineSnapshot } from '../../../../shared/timeline-files';
 import type { ScriptTimeline } from '@render-riff/scene';
 import type { TimelineDirectorId, TimelineSeekTarget, TimelineState } from '../protocol';
 import { addClientRenderHost, setTimelineRenderHost, type RenderHost } from '../render-host';
@@ -39,7 +39,6 @@ import {
   setTimelineCorePlaying,
   setTimelineCorePreview,
   setTimelineCoreTransport,
-  setTimelineSnapshot,
   timelineCoreRunning,
   timelineCoreDirector,
   timelineCoreSettled,
@@ -54,8 +53,6 @@ export const TIMELINE_SEEK_WAIT_MS = 1000;
 export type TimelineDeps = {
   host: RenderHost;
   scripts: ScriptOutput;
-  /** TL07: the project's timeline files (absent: no project; nothing is evaluated). */
-  api: TimelineFilesApi | undefined;
   /** TB4: the wall clock (ms) of the `timeline.state` event's `at` (tests). */
   now?: () => number;
 };
@@ -87,8 +84,6 @@ export type TimelineFeature = {
   settled(mirrorSeq: number | null): boolean;
   /** C403 / Play or Stop with restart: the clocks back to 0 (after the runner's restart; follows Play / Stop first). */
   restart(): void;
-  /** Reads the timeline files and follows their snapshots. */
-  start(): void;
   dispose(): void;
 };
 
@@ -108,7 +103,7 @@ export function seekTick(
 
 export function createTimeline(ctx: EngineContext, deps: TimelineDeps): TimelineFeature {
   const { endpoint } = ctx;
-  const { host, scripts, api } = deps;
+  const { host, scripts } = deps;
   // TL18: param tracks write the host post params, `panic.*` and (while open) the stage-3 view's
   // registry; the view opening / closing re-resolves
   const params = ctx.timelineParams;
@@ -275,12 +270,6 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
 
   // TB4: a new editor link gets the current state (as the other state-like events)
   endpoint.onConnect(() => pusher.force());
-  let off: (() => void) | null = null;
-  const take = (snap: TimelineSnapshot) => {
-    if (setTimelineSnapshot(core, snap))
-      console.info(`[engine] timelines: snapshot ${snap.seq} (${snap.timelines.length} files)`);
-    pusher.update();
-  };
   return {
     core,
     state,
@@ -299,17 +288,7 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
       restartTimelineCore(core);
       pusher.force();
     },
-    start: () => {
-      if (!api) return;
-      off = api.onSnapshot(take);
-      api
-        .get()
-        .then(take, (e: unknown) =>
-          core.warn(`[timeline] the timeline files could not be read: ${String(e)}`),
-        );
-    },
     dispose: () => {
-      off?.();
       pusher.dispose();
       removePre();
       removePost();

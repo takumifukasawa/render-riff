@@ -66,8 +66,8 @@ beforeAll(async () => {
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 describe('timeline:save / timeline:create (TB2)', () => {
-  it('the output window cannot save or create', () => {
-    for (const ch of [CHANNELS.timelineSave, CHANNELS.timelineCreate])
+  it('the output window cannot save, create or read (TB3: its timelines come from the editor)', () => {
+    for (const ch of [CHANNELS.timelineSave, CHANNELS.timelineCreate, CHANNELS.timelineGet])
       expect(() => call(ch, output.webContents, { name: 'a', text: text(600) })).toThrow(
         /not available to this window/,
       );
@@ -96,7 +96,7 @@ describe('timeline:save / timeline:create (TB2)', () => {
       text(1200),
     );
     expect(editor.sent.length).toBe(ed0); // its own writes are never pushed back to it
-    expect(output.sent.length).toBe(out0 + 2); // until TB3 the output follows main's snapshots
+    expect(output.sent.length).toBe(out0 + 2); // another watched window gets each save once
     const last = output.sent.at(-1)!;
     const a = last.timelines.find((t) => t.name === 'a')!;
     expect(a.rev).toBe(r2!.rev);

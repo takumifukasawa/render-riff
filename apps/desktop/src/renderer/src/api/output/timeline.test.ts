@@ -1,21 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { TimelineAsset } from '@render-riff/timeline';
 import { isApiError } from '../../../../shared/api/protocol';
-import type { TimelineFileEntry } from '../../../../shared/timeline-files';
 import type { EngineService } from '../../host/engine-service';
 import { createApiHandlerRegistry, dispatchApiCall } from '../registry';
 import { registerOutputTimelineHandlers } from './timeline';
-
-const asset = {
-  tickResolution: 24000,
-  duration: 48000,
-  tracks: [{}, {}],
-} as unknown as TimelineAsset;
-const entries: TimelineFileEntry[] = [
-  { name: 'zeta', status: 'bad', problems: ['duration must be > 0'], kept: true },
-  { name: 'intro', status: 'ok', timeline: asset },
-  { name: 'locked', status: 'unreadable', problem: 'EACCES' },
-];
 
 function fixture(director = true) {
   const calls: string[] = [];
@@ -55,7 +42,6 @@ function fixture(director = true) {
       return Promise.resolve();
     },
     settled: () => true,
-    files: () => ({ snapshot: 3, entries }),
   };
   const reg = createApiHandlerRegistry('output');
   let src: EngineService['timeline'] | null = feature;
@@ -66,13 +52,11 @@ function fixture(director = true) {
 }
 
 describe('output timeline handlers', () => {
-  it('registers the eight methods', () => {
+  it('registers the six transport methods (TB3: list / get on the editor)', () => {
     const reg = createApiHandlerRegistry('output');
     registerOutputTimelineHandlers(reg, () => null);
     expect([...reg.handlers.keys()].sort()).toEqual(
-      ['get', 'list', 'pause', 'play', 'preview', 'seek', 'state', 'stop'].map(
-        (n) => `timeline.${n}`,
-      ),
+      ['pause', 'play', 'preview', 'seek', 'state', 'stop'].map((n) => `timeline.${n}`),
     );
   });
 
@@ -113,38 +97,6 @@ describe('output timeline handlers', () => {
     expect(await f.call('timeline.pause')).toMatchObject({ result: { seq: 9 } });
     expect(await f.call('timeline.preview', { on: true })).toMatchObject({ result: { seq: 10 } });
     expect(f.calls.filter((c) => c === 'evaluated')).toHaveLength(3);
-  });
-
-  it('list is sorted and summarizes', async () => {
-    const f = fixture();
-    expect(await f.call('timeline.list')).toMatchObject({
-      ok: true,
-      result: {
-        snapshot: 3,
-        timelines: [
-          { name: 'intro', status: 'ok', tickResolution: 24000, duration: 48000, tracks: 2 },
-          { name: 'locked', status: 'unreadable', problem: 'EACCES' },
-          { name: 'zeta', status: 'bad', problems: ['duration must be > 0'] },
-        ],
-      },
-    });
-  });
-
-  it('get returns the asset, the problems, or invalid with the known names', async () => {
-    const f = fixture();
-    expect(await f.call('timeline.get', { name: 'intro' })).toMatchObject({
-      result: { name: 'intro', status: 'ok', timeline: asset },
-    });
-    expect(await f.call('timeline.get', { name: 'zeta' })).toMatchObject({
-      result: { status: 'bad', problems: ['duration must be > 0'] },
-    });
-    const miss = await f.call('timeline.get', { name: 'nope' });
-    expect(miss).toMatchObject({ ok: false, error: { code: 'invalid' } });
-    expect(JSON.stringify(miss)).toContain('intro, locked, zeta');
-    expect(await f.call('timeline.get', {})).toMatchObject({
-      ok: false,
-      error: { code: 'invalid' },
-    });
   });
 
   it('answers noOutput while the service is down', async () => {

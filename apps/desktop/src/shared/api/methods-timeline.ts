@@ -2,8 +2,10 @@
  * The timeline methods of the external API (TL10, decision 0028 §6 / §9 / §11): the directors'
  * transport and the project's timeline files. TL17: every transport method and `timeline.state`
  * take an optional `director` ({entity, component}, the shape of `timeline.state.director`;
- * default: the main director = the first enabled one in scene order; unknown = `invalid`). Answered by the output window (the engine
- * service owns the clock and the files' last snapshot). The palette commands `timeline.play` /
+ * default: the main director = the first enabled one in scene order; unknown = `invalid`). The
+ * transport is answered by the output window (the engine service owns the clocks); TB3 (decision
+ * 0029 §3): `timeline.list` / `get` by the editor window (it owns the timeline documents and is the
+ * output's only source of them). The palette commands `timeline.play` /
  * `pause` / `stop` / `seek` / `preview` do the same through `commands.run`.
  *
  * `timeline.seek` and every transport call answer `TimelineState`; its `seq` is the scene seq of
@@ -54,19 +56,21 @@ export type TimelineListEntry =
       tickResolution: number;
       duration: number;
       tracks: number;
+      /** TB3: the editor's document differs from the file (edits not saved yet). */
+      unsaved: boolean;
     }
   | { name: string; status: 'bad'; problems: string[] }
   | { name: string; status: 'unreadable'; problem: string };
 
 export type TimelineListResult = {
-  /** Snapshot seq of main's scan (0: the files are not known yet). */
+  /** The newest snapshot of main's scan the editor applied (0: the files are not known yet). */
   snapshot: number;
   timelines: TimelineListEntry[];
 };
 
 /** `timeline.get`: the entry's file (`timeline` is the asset, JSON as on disk). */
 export type TimelineGetResult =
-  | { name: string; status: 'ok'; timeline: unknown }
+  | { name: string; status: 'ok'; timeline: unknown; unsaved?: boolean }
   | { name: string; status: 'bad'; problems: string[] }
   | { name: string; status: 'unreadable'; problem: string };
 
@@ -126,9 +130,9 @@ export const TIMELINE_API_METHODS: readonly ApiMethodSpec[] = [
   },
   {
     name: 'timeline.list',
-    target: 'output',
+    target: 'editor',
     summary:
-      'The project timelines/<name>.timeline.json files: name, status (ok / bad / unreadable) and for ok the tickResolution, duration (ticks) and track count.',
+      "The project timelines/<name>.timeline.json files as the editor holds them: name, status (ok / bad / unreadable) and for ok the tickResolution, duration (ticks), track count and unsaved (the editor's document differs from the file).",
     params: NO_PARAMS,
     result: {
       type: 'object',
@@ -146,6 +150,7 @@ export const TIMELINE_API_METHODS: readonly ApiMethodSpec[] = [
               tickResolution: { type: 'integer' },
               duration: { type: 'number' },
               tracks: { type: 'integer' },
+              unsaved: { type: 'boolean' },
               problems: { type: 'array', items: { type: 'string' } },
               problem: { type: 'string' },
             },
@@ -156,9 +161,9 @@ export const TIMELINE_API_METHODS: readonly ApiMethodSpec[] = [
   },
   {
     name: 'timeline.get',
-    target: 'output',
+    target: 'editor',
     summary:
-      'One timeline file by name (as timeline.list shows it): the validated asset for status ok, the problems for bad / unreadable. An unknown name is invalid.',
+      "One timeline by name (as timeline.list shows it): the editor's document for status ok (with unsaved edits; also while the file on disk became bad), the problems for bad / unreadable. An unknown name is invalid.",
     params: {
       type: 'object',
       required: ['name'],
@@ -172,6 +177,7 @@ export const TIMELINE_API_METHODS: readonly ApiMethodSpec[] = [
         name: { type: 'string' },
         status: { enum: ['ok', 'bad', 'unreadable'] },
         timeline: { type: 'object' },
+        unsaved: { type: 'boolean' },
         problems: { type: 'array', items: { type: 'string' } },
         problem: { type: 'string' },
       },

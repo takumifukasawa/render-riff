@@ -15,6 +15,7 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 - Scripts: `EntityView.actor` is removed. Reach the role like any component: `ctx.getComponent(e, 'light')` (untyped view; its `props` write to the override patch). Regenerated script types (`render-riff` d.ts) follow on project open.
 - A `set` that gives a known component an unregistered type (e.g. `components.<id>.type`) is refused ("would become Missing"), and a script cannot write the data of a Missing component (only the editor removes it). Scene files and saves are checked in main with the built-in extensions' types too, so a file with two primary components (e.g. Mesh + iPhone Source) is refused there as in the windows.
 - During Play, a component a script drives (any field of it) cannot have its kind switched or be removed in the inspector; when a component's stored kind changes, the scripts' override fields on it are dropped.
+- Timeline (F2, TB3, decision 0029 §3): `timeline.list` / `timeline.get` are answered by the editor window from its timeline documents (edits show at once, before they are saved); `list` entries with status ok carry `unsaved`, `get` carries `unsaved` too, and `snapshot` is the newest main scan the editor applied. The output plays the editor's documents (mirrored on the scene's seq series, so `scene.get {afterSeq}` / `capture {afterSeq}` wait on timeline edits too); without an editor no timeline is evaluated.
 
 ### Added
 

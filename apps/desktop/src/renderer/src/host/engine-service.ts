@@ -7,7 +7,6 @@
  */
 import { isMonitorName, type MonitorName } from '../../../shared/monitors';
 import type { PreloadApi, SketchApi } from '../../../shared/preload-api';
-import type { TimelineFileEntry } from '../../../shared/timeline-files';
 import {
   cleanSessionValues,
   createSessionSender,
@@ -157,6 +156,7 @@ import { createParams } from './engine-service/params';
 import { createPlay } from './engine-service/play';
 import { createScripts } from './engine-service/scripts';
 import { createTimeline, type TimelineFeature } from './engine-service/timeline';
+import { opsTimelineMirror, snapshotTimelineMirror } from './engine-service/timeline-mirror';
 import { timelineParamBase, timelineParamBases } from './engine-service/timeline-params';
 import type { OutputSurfaces, SurfaceName } from './surfaces';
 import { canvasOutputSurfaces, subscribeOutputSurfaces, attachOutputSurfaces } from './surfaces';
@@ -207,8 +207,6 @@ export interface EngineServiceDeps {
   sessionValues?: PreloadApi['sessionValues'] | undefined;
   /** SB02: the project scripts loader (absent = no project scripts: only the app's modules run). */
   scripts?: PreloadApi['scripts'] | undefined;
-  /** TL07 / TL08: the project's timeline files (absent = no timelines: nothing is evaluated). */
-  timelineFiles?: PreloadApi['timelineFiles'] | undefined;
   /** Capture debug view open at start (dev flag VITE_CAPTURE_DEBUG_AUTOSHOW). */
   captureDebugOpen?: boolean;
   /** Stage-3 view open at start (dev flag VITE_CAMERA_VIEW). */
@@ -316,10 +314,7 @@ export interface EngineService {
   readonly timeline: Pick<
     TimelineFeature,
     'state' | 'setPreview' | 'setTransport' | 'seek' | 'whenEvaluated' | 'settled'
-  > & {
-    /** TL10: the project's timeline files of the last snapshot (`timeline.list` / `get`). */
-    files(): { snapshot: number; entries: TimelineFileEntry[] };
-  };
+  >;
 }
 
 /** Wait (bounded) until the engine has a running / ready GPU state (init done). */
@@ -682,14 +677,29 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     syncPost();
     tryResumeSession();
   });
+  const askResync = () => {
+    if (resyncAsked) return;
+    resyncAsked = true;
+    endpoint.emit({ type: 'sceneDoc.resync', seq: ctx.sceneMirror.seq });
+  };
   endpoint.onCommand('sceneDoc.ops', (msg) => {
     noteOpSceneTabOutput(sceneTab, msg.seq);
     const r = opsSceneMirror(ctx.sceneMirror, msg);
     ctx.runtime?.boostScene(); // RF02: show the edit on the next frame, not the next divisor tick
     syncPost();
-    if (r !== 'resync' || resyncAsked) return;
-    resyncAsked = true;
-    endpoint.emit({ type: 'sceneDoc.resync', seq: ctx.sceneMirror.seq });
+    if (r === 'resync') askResync();
+  });
+  // TB3 (decision 0029 §3): the editor's timeline documents on the same seq series; an edited
+  // asset rebinds its director at the next evaluating frame (the playhead is kept)
+  endpoint.onCommand('timelineDoc.snapshot', (msg) => {
+    if (snapshotTimelineMirror(timeline.core, ctx.sceneMirror, msg) === 'resync') askResync();
+    ctx.runtime?.boostScene();
+  });
+  endpoint.onCommand('timelineDoc.ops', (msg) => {
+    noteOpSceneTabOutput(sceneTab, msg.seq);
+    const r = opsTimelineMirror(timeline.core, ctx.sceneMirror, msg);
+    ctx.runtime?.boostScene();
+    if (r === 'resync') askResync();
   });
 
   endpoint.handle('function.apply', async ({ id, text }): Promise<FunctionApplied> => {
@@ -826,7 +836,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   });
   const { scripts, scriptProject } = scriptsFeature;
   // TL08: the main director's clock, the timeline layer, Edit Preview (engine-service/timeline.ts)
-  const timeline = createTimeline(ctx, { host: d.host, scripts, api: d.timelineFiles });
+  const timeline = createTimeline(ctx, { host: d.host, scripts });
   // RV02: the Post Process Volume follows script writes (after the scripts, before the views)
   addClientRenderHost(d.host, { order: SCRIPT_CLIENT_ORDER + 10, frame: () => syncPost() });
   // R416 `particles.reset`: the free particles back to their spawn, every VFX lane respawned
@@ -1208,7 +1218,6 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
 
   // --- SB02: project scripts: the first load (props schemas, diagnostics), then every save ------
   scriptsFeature.startProject();
-  timeline.start(); // TL08: the timeline files (TL07 snapshots)
 
   // --- connect snapshot (T411): a window that (re)connects gets the current state ---------------
   const emitSources = () =>
@@ -1362,10 +1371,6 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       seek: timeline.seek,
       whenEvaluated: timeline.whenEvaluated,
       settled: timeline.settled,
-      files: () => ({
-        snapshot: timeline.core.snapshotSeq,
-        entries: [...timeline.core.files.values()],
-      }),
     },
     playing: () => ctx.playing,
     scripts: () => scripts.status(),

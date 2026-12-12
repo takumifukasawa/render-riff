@@ -288,7 +288,7 @@ function createOutputWindow(): void {
     log: (l) => console.log(l),
   });
   const win = createAppWindow('output');
-  timelineIpc.watchFor(win); // TL07
+  // TB3 (decision 0029 §3): no timeline files for the output: the editor mirrors its documents
   // the user dragged / resized the windowed output: remember it (T423; ignored in background mode)
   win.on('moved', () => placer?.noteBounds(win.getBounds()));
   win.on('resized', () => placer?.noteBounds(win.getBounds()));
@@ -314,7 +314,7 @@ function createEditorWindow(): void {
   watchMaximized(win);
   // the editor shows the sketch files (external-change pushes) and the capture status
   sketchIpc.watchFor(win);
-  timelineIpc.watchFor(win); // TL07
+  timelineIpc.watchFor(win); // TL07 / TB2: the editor owns the timeline documents
   capture?.addStatusWindow(win);
   // the output goes beside the editor: place it again once the editor has its real bounds
   win.once('ready-to-show', () => placer?.place(false));

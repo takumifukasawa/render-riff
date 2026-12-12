@@ -45,7 +45,6 @@ export function bootOutput(): void {
     sessionValues: window.api?.sessionValues,
     // SB02: the project scripts loader (main serves scripts/** over rr-script:)
     scripts: window.api?.scripts,
-    timelineFiles: window.api?.timelineFiles, // TL08: the project's timelines (TL07)
     midi: getMidi(),
     captureDebugOpen: CAPTURE_DEBUG_AUTOSHOW,
   });

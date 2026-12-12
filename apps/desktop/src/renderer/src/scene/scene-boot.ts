@@ -32,11 +32,16 @@ import {
   unlinkSceneSync,
   type SceneSync,
 } from './scene-sync';
+import { getTimelineDocs } from '../timeline/docs-boot';
+import type { TimelineDocs } from '../timeline/docs';
+import { createTimelineSync, type TimelineSync } from './timeline-sync';
 
 export type EditorSceneRuntime = {
   store: EditorScene;
   autosave: SceneAutosave | null;
   sync: SceneSync;
+  /** TB3: the timeline documents' mirror on the same port and seq series (null: no documents). */
+  timelineSync: TimelineSync | null;
   loaded: SceneLoadResult;
 };
 
@@ -200,6 +205,8 @@ export function bootEditorScene(deps: {
    */
   prepare?: (store: EditorScene) => void;
   name?: string;
+  /** TB3: the page's timeline documents (default: `getTimelineDocs()` once the scene loaded). */
+  timelineDocs?: TimelineDocs | null;
 }): Promise<EditorSceneRuntime | null> {
   if (booting) return booting;
   booting = (async () => {
@@ -219,6 +226,9 @@ export function bootEditorScene(deps: {
     const autosave = autosaveFor(store, loaded);
     const sync = createSceneSync(store, { send: (cmd) => deps.client.send(cmd) }, newSeqBase());
     deps.client.on('sceneDoc.resync', (e) => onResyncSceneSync(sync, e.seq));
+    // TB3 (decision 0029 §3): the editor is the output's only source of timeline files
+    const docs = deps.timelineDocs === undefined ? getTimelineDocs() : deps.timelineDocs;
+    const timelineSync = docs ? createTimelineSync(sync, docs) : null;
     // C403: the output restarted (any source: key, palette, header, MIDI): the runtime layer goes
     deps.client.on('scene.restarted', () => clearRuntimeEditorScene(store));
     deps.prepare?.(store);
@@ -232,7 +242,7 @@ export function bootEditorScene(deps: {
         const a = current?.autosave;
         if (a) void flushSceneAutosave(a);
       });
-    current = { store, autosave, sync, loaded };
+    current = { store, autosave, sync, timelineSync, loaded };
     repairProjectData(store);
     for (const cb of [...readyListeners]) cb();
     return current;
