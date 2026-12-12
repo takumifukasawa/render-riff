@@ -290,21 +290,46 @@ describe('timeline layer in the script runner (A1-2)', () => {
   });
 
   it('ctx.scene and entity views read the timeline value', () => {
-    const { runner } = runnerSetup();
-    const s = scene(ent('a'));
+    // RF1: ctx.scene carries this frame's timeline values from onTimeline on (the first
+    // evaluating frame too), not the previous frame's
+    const seen: { hook: string; scene: unknown; view: unknown }[] = [];
+    const Reader = defineComponent({
+      id: 'reader',
+      onTimeline: (_s, _t, ctx) =>
+        void seen.push({
+          hook: 'onTimeline',
+          scene: ctx.scene.entities[0]!.transform.t,
+          view: ctx.findEntity('a')!.transform.t,
+        }),
+      update: (_s, ctx) =>
+        void seen.push({
+          hook: 'update',
+          scene: ctx.scene.entities[0]!.transform.t,
+          view: ctx.findEntity('a')!.transform.t,
+        }),
+    });
+    const reg = createModuleRegistry();
+    registerModule(reg, defineModule({ name: 'project', components: [Reader] }));
+    const runner = createScriptRunner({ registry: reg });
+    const s = scene(ent('a', [{ id: 'r', type: 'reader', data: {} }]));
     const tl = fakeTimeline([{ entity: 'a', field: 'transform.t' }]);
     bindTimelineLayer(runner.timelineLayer, tl.source);
-    const seen: unknown[] = [];
-    setTimelineEvaluatorScriptRunner(runner, (ctx) => {
-      tl.set(0, [5, 5, 5]);
+    let v = 5;
+    setTimelineEvaluatorScriptRunner(runner, () => {
+      tl.set(0, [v, v, v]);
       tl.apply(runner.timelineLayer);
-      seen.push(ctx.findEntity('a')!.transform.t);
-      return null;
+      return { clock: { time: 0, frame: 0, tick: 0, dt: 0, playing: true } };
     });
     setPlayingScriptRunner(runner, true);
     execScriptRunner(runner, s, frame());
+    v = 6;
     execScriptRunner(runner, s, frame());
-    expect(seen[1]).toEqual([5, 5, 5]);
+    expect(seen).toEqual([
+      { hook: 'onTimeline', scene: [5, 5, 5], view: [5, 5, 5] },
+      { hook: 'update', scene: [5, 5, 5], view: [5, 5, 5] },
+      { hook: 'onTimeline', scene: [6, 6, 6], view: [6, 6, 6] },
+      { hook: 'update', scene: [6, 6, 6], view: [6, 6, 6] },
+    ]);
   });
 
   it('Stop clears the layer', () => {
