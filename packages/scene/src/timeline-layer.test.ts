@@ -176,6 +176,28 @@ describe('timeline layer: composition (A1-2)', () => {
     expect(c.data.cfg.size).toBe(1);
   });
 
+  it('a non-number field switches to the clip value while w > 0 (A2-5, entity side)', () => {
+    const s = scene(
+      ent('a', [{ id: 'n1', type: 'nested', data: { mode: 'a', cfg: { size: 10 } } }]),
+    );
+    const layer = createTimelineLayer();
+    const tl = fakeTimeline([
+      { entity: 'a', field: 'components.n1.data.mode', size: 1, tuple: false },
+      { entity: 'a', field: 'components.n1.data.cfg.size', size: 1, tuple: false },
+    ]);
+    bindTimelineLayer(layer, tl.source);
+    tl.set(0, ['b'], 0.01); // a tiny weight already shows the new value
+    tl.set(1, [20], 0.25); // a number blends from the value below
+    tl.apply(layer);
+    const data = byId(effectiveTimeline(s, layer), 'a').components.find((x) => x.id === 'n1')!.data;
+    expect(data).toEqual({ mode: 'b', cfg: { size: 12.5 } });
+    tl.set(0, []); // w = 0: not written, the value below shows
+    tl.apply(layer);
+    expect(
+      byId(effectiveTimeline(s, layer), 'a').components.find((x) => x.id === 'n1')!.data['mode'],
+    ).toBe('a');
+  });
+
   it('param slots are not entity fields (A2 param port): skipped', () => {
     const layer = createTimelineLayer();
     const tl = fakeTimeline([
@@ -483,5 +505,84 @@ describe('timeline layer in the script runner (A1-2)', () => {
         (c) => c.data['enabled'] === false,
       ),
     ).toBe(true);
+  });
+
+  it('TL20: activation changes reach the script instances in the same frame, before onTimeline / update', () => {
+    const log: string[] = [];
+    const Probe = defineComponent({
+      id: 'probe',
+      onEnable: () => void log.push('onEnable'),
+      onDisable: () => void log.push('onDisable'),
+      start: () => void log.push('start'),
+      onTimeline: () => void log.push('onTimeline'),
+      update: () => void log.push('update'),
+    });
+    const reg = createModuleRegistry();
+    registerModule(reg, defineModule({ name: 'project', components: [Probe] }));
+    const runner = createScriptRunner({ registry: reg });
+    const s = scene(ent('a', [{ id: 'p1', type: 'probe', data: {} }]));
+    const tl = fakeTimeline([], ['a']);
+    bindTimelineLayer(runner.timelineLayer, tl.source);
+    let next: boolean | null = false;
+    setTimelineEvaluatorScriptRunner(runner, () => {
+      if (next !== null) {
+        tl.activate(0, next);
+        tl.apply(runner.timelineLayer);
+      }
+      return {
+        clock: { time: 0, dt: 0, duration: 0, playing: true, speed: 1, loop: false },
+      } as never;
+    });
+    setPlayingScriptRunner(runner, true);
+    tl.activate(0, false); // the clip has not started: disabled from the very first frame
+    tl.apply(runner.timelineLayer);
+    next = false;
+    execScriptRunner(runner, s, frame());
+    expect(log).toEqual([]);
+    log.length = 0;
+    next = true;
+    execScriptRunner(runner, s, frame());
+    expect(log).toEqual(['onEnable', 'start', 'onTimeline', 'update']);
+    log.length = 0;
+    next = null; // nothing changes: no lifecycle work
+    execScriptRunner(runner, s, frame());
+    expect(log).toEqual(['onTimeline', 'update']);
+    log.length = 0;
+    next = false;
+    execScriptRunner(runner, s, frame());
+    expect(log).toEqual(['onDisable']);
+    log.length = 0;
+    next = true; // enabled again: onEnable, no second start
+    execScriptRunner(runner, s, frame());
+    expect(log).toEqual(['onEnable', 'onTimeline', 'update']);
+  });
+
+  it('TL20: activation toggles every component of the entity, works on an Empty, leaves the children alone', () => {
+    const { runner } = runnerSetup();
+    const s = scene(
+      ent('a', [
+        { id: 'n1', type: 'nested', data: { enabled: false } },
+        { id: 'p1', type: 'probe', data: {} },
+      ]),
+      ent('empty'),
+      { ...ent('kid', [{ id: 'n2', type: 'nested', data: { enabled: false } }]), parent: 'a' },
+    );
+    const tl = fakeTimeline([], ['a', 'empty']);
+    bindTimelineLayer(runner.timelineLayer, tl.source);
+    setPlayingScriptRunner(runner, true);
+    tl.activate(0, true);
+    tl.activate(1, true);
+    tl.apply(runner.timelineLayer);
+    const out = effectiveScriptRunner(runner, s);
+    expect(byId(out, 'a').components.map((c) => c.data['enabled'])).toEqual([true, true]);
+    expect(byId(out, 'empty').components).toEqual([]);
+    expect(byId(out, 'kid').components[0]!.data['enabled']).toBe(false);
+    expect(() => execScriptRunner(runner, s, frame())).not.toThrow();
+    tl.activate(0, false);
+    tl.activate(1, false);
+    tl.apply(runner.timelineLayer);
+    expect(
+      byId(effectiveScriptRunner(runner, s), 'a').components.map((c) => c.data['enabled']),
+    ).toEqual([false, false]);
   });
 });

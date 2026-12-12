@@ -82,6 +82,7 @@ import {
   effectiveTimelineStack,
   timelineHeldWarning,
   timelineStackActivation,
+  timelineStackActivationRevision,
   timelineStackActive,
   timelineStackDrives,
   timelineStackEntity,
@@ -230,6 +231,8 @@ export type ScriptRunner = {
    */
   frameBase: Scene;
   frameLayerRevision: number;
+  /** TL20: the stack's activation revision the lifecycle was last synced against. */
+  syncedActivationRevision: number;
   /** SA04: the override patch the scripts write (cleared by Stop / Restart). */
   readonly overrides: Overrides;
   /**
@@ -287,6 +290,7 @@ export function createScriptRunner(o: ScriptRunnerOptions = {}): ScriptRunner {
     lastCtx: null,
     frameBase: EMPTY_SCENE,
     frameLayerRevision: 0,
+    syncedActivationRevision: 0,
     overrides: createOverrides(),
     timelineLayer: stack.layers[0]!,
     timelineStack: stack,
@@ -808,6 +812,11 @@ function refreshTimelineScene(r: ScriptRunner, ctx: ScriptContext): void {
 function evaluateTimelineStage(r: ScriptRunner, ctx: ScriptContext, f: RunnerFrame): void {
   const evaluated = r.evaluateTimeline ? r.evaluateTimeline(ctx, f) : null;
   refreshTimelineScene(r, ctx);
+  // TL20 (0028 §7): the evaluation changed an activation: onEnable / onDisable (and `start`) run
+  // now, before onTimeline / fixedUpdate / update of this frame
+  if (timelineStackActivationRevision(r.timelineStack) !== r.syncedActivationRevision) {
+    syncInstances(r, ctx.scene, r.defs, ctx, r.playing);
+  }
   if (evaluated) {
     r.timeline = evaluated.clock;
     if (evaluated.seeked) runTimelineHook(r, 'onSeek', ctx);
@@ -933,6 +942,7 @@ function syncInstances(
       callHook(r, inst, 'start', ctx);
     }
   }
+  r.syncedActivationRevision = timelineStackActivationRevision(r.timelineStack);
   return order;
 }
 
