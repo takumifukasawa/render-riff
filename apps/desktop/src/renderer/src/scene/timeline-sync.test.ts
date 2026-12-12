@@ -21,7 +21,12 @@ import {
   undoTimelineDoc,
 } from '../timeline/docs';
 import { createSceneMirror, opsSceneMirror, snapshotSceneMirror } from './scene-mirror';
-import { applyEditorScene, createEditorScene } from './scene-store';
+import {
+  applyEditorScene,
+  beginPlayEditorScene,
+  createEditorScene,
+  endPlayEditorScene,
+} from './scene-store';
 import {
   createSceneSync,
   docAtSeqSceneSync,
@@ -54,11 +59,24 @@ const cube = (id: string) =>
 
 /** The editor's scene + timeline syncs wired to an output mirror (as engine-service.ts does). */
 function linked(
-  opts: { drop?: (c: EngineCommand) => boolean; after?: (c: EngineCommand) => void } = {},
+  opts: {
+    drop?: (c: EngineCommand) => boolean;
+    after?: (c: EngineCommand) => void;
+    save?: (name: string, text: string) => void;
+  } = {},
 ) {
   const sent: EngineCommand[] = [];
   const store = createEditorScene('main', { version: 7, entities: [] });
-  const docs = createTimelineDocs({ save: async () => ({ rev: 0 }), log: () => {} });
+  const timers: Array<() => void> = [];
+  const docs = createTimelineDocs({
+    save: async (name, text) => {
+      opts.save?.(name, text);
+      return { rev: 0 };
+    },
+    log: () => {},
+    setTimer: (cb) => timers.push(cb),
+    clearTimer: () => {},
+  });
   const deferred: Array<() => void> = [];
   const mirror = createSceneMirror();
   const core = createTimelineCore(
@@ -99,9 +117,13 @@ function linked(
     const e = core.files.get(name);
     return e?.status === 'ok' ? e.timeline : null;
   };
+  const runTimers = () => {
+    for (const cb of timers.splice(0)) cb();
+  };
   return {
     store,
     docs,
+    runTimers,
     scene,
     sync,
     sent,
@@ -247,6 +269,25 @@ describe('TB3: timeline sync (editor -> output, one seq series)', () => {
     const atS = seen.filter((x) => x.seq !== null && x.seq >= s);
     expect(atS.length).toBeGreaterThan(0);
     expect(atS.map((x) => x.duration)).toEqual(atS.map(() => 800));
+  });
+
+  it('RB3 (B1-2): a timeline edit made in Play stays after Stop (document, output, file)', () => {
+    const saved: string[] = [];
+    const t = linked({ save: (_n, text) => saved.push(text) });
+    applyTimelineSnapshot(t.docs, snap(1, ok('a', 1, createTimelineAsset(600))));
+    linkSceneSync(t.scene);
+    t.runDeferred();
+    beginPlayEditorScene(t.store);
+    editTimelineDoc(t.docs, 'a', setDuration(900));
+    expect(t.outAsset('a')?.duration).toBe(900);
+    endPlayEditorScene(t.store);
+    t.runDeferred();
+    expect(timelineDoc(t.docs, 'a')?.duration).toBe(900);
+    expect(t.outAsset('a')?.duration).toBe(900);
+    expect(t.mirror.seq).toBe(t.scene.seq);
+    expect(t.resyncs()).toBe(0);
+    t.runTimers(); // the autosave
+    expect(saved.map((x) => (JSON.parse(x) as { duration: number }).duration)).toEqual([900]);
   });
 
   it('edits while unlinked are revisions; the next link carries them', () => {
