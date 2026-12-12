@@ -169,6 +169,27 @@ test('timeline: Play + seek shows the curve values and pixels; Stop restores; Ed
 
 // ---- A1-9 ------------------------------------------------------------------------------------
 
+const BENCH_WINDOW_MS = 8000;
+
+type Measure = { ivs: number[]; vsync: number; p95: number; max: number; over: number[] };
+
+/** Host tick intervals of a window: the median is the vsync, p95, and the 3+ vsync intervals. */
+function measure(ticks: Parameters<typeof intervalsOfTicks>[0]): Measure {
+  const ivs = intervalsOfTicks(ticks).map((x: { ms: number }) => x.ms);
+  const sorted = [...ivs].sort((a, b) => a - b);
+  const vsync = medianOf(ivs);
+  return {
+    ivs,
+    vsync,
+    p95: sorted[Math.floor(sorted.length * 0.95)]!,
+    max: sorted.at(-1)!,
+    over: ivs.filter((x) => x > OVER_FACTOR * vsync),
+  };
+}
+
+const describeMeasure = (m: Measure) =>
+  `frames ${m.ivs.length}, vsync ${m.vsync.toFixed(1)} ms, p95 ${m.p95.toFixed(1)} ms, max ${m.max.toFixed(1)} ms, over 2.5 vsync ${m.over.length} ${JSON.stringify(m.over.map((x) => +x.toFixed(1)))}`;
+
 const BENCH_TRACKS = 50;
 const KEYS_PER_CURVE = 100; // 50 tracks x 2 curves x 100 keys = 10 000 keys, 100 fields
 
@@ -240,11 +261,23 @@ test('timeline: 50 tracks / 10 000 keys / 100 fields stay inside the frame budge
         data: { color: [0.2, 0.6, 1] },
       }),
     );
+    const appliedCubes = await client.result<SceneApplyResult>('scene.apply', {
+      ops: [{ op: 'add', entities: cubes }],
+    });
+    await client.result('scene.get', { layer: 'live', afterSeq: appliedCubes.seq });
+    await client.result('commands.run', { id: 'play.toggle' });
+
+    // control window (0026 option B): the same 50 cubes, no director, same length, same process
+    await output.evaluate(() => window.__renderRiffTest!.timing.ticks(500)); // warm up
+    const baseline = measure(
+      await output.evaluate((ms) => window.__renderRiffTest!.timing.ticks(ms), BENCH_WINDOW_MS),
+    );
+    console.log(`[tl14] A1-9 baseline ${describeMeasure(baseline)}`);
+
     const applied = await client.result<SceneApplyResult>('scene.apply', {
-      ops: [{ op: 'add', entities: [...cubes, director('bench')] }],
+      ops: [{ op: 'add', entities: [director('bench')] }],
     });
     await client.result('scene.get', { layer: 'live', afterSeq: applied.seq });
-    await client.result('commands.run', { id: 'play.toggle' });
     await expect
       .poll(async () => (await client.result<ApiTimelineState>('timeline.state')).director !== null)
       .toBe(true);
@@ -255,22 +288,44 @@ test('timeline: 50 tracks / 10 000 keys / 100 fields stay inside the frame budge
     await client.result('timeline.play');
 
     // the clock runs: output frame intervals over 8 s
-    const ticks = await output.evaluate(() => window.__renderRiffTest!.timing.ticks(8000));
-    const ivs = intervalsOfTicks(ticks).map((x: { ms: number }) => x.ms);
-    const sorted = [...ivs].sort((a, b) => a - b);
-    const vsync = medianOf(ivs);
-    const p95 = sorted[Math.floor(sorted.length * 0.95)]!;
-    const over = ivs.filter((x) => x > OVER_FACTOR * vsync);
-    const st = await client.result<ApiTimelineState>('timeline.state');
-    console.log(
-      `[tl12] A1-9 frames ${ivs.length}, vsync ${vsync.toFixed(1)} ms, p95 ${p95.toFixed(1)} ms, max ${sorted.at(-1)!.toFixed(1)} ms, over 2.5 vsync ${over.length} ${JSON.stringify(over.map((x) => +x.toFixed(1)))}, playhead ${st.seconds.toFixed(1)} s`,
-    );
-    expect(st.playing).toBe(true);
-    expect(ivs.length).toBeGreaterThan(200);
     // 0026: the p95 interval is a normal frame (<= 1.5 vsync); 3+ vsync hitches are the machine's
-    // (logged above) unless they are frequent (> 1 % of the frames)
-    expect(p95).toBeLessThanOrEqual(TWO_VSYNC_FACTOR * vsync);
-    expect(over.length).toBeLessThanOrEqual(Math.ceil(ivs.length * 0.01));
+    // unless they are frequent (> 1 % of the frames). TL14: the machine itself sometimes drops the
+    // output to ~60 Hz for a whole test (2 of 7 runs with the smoke specs: the control window above,
+    // no director, had p95 16.3-17.0 ms / max 25-26 ms, and the timeline windows matched it at
+    // 16.4-16.7 ms; the other 5 runs were 9.1-9.3 ms in both). So the budget is judged against the
+    // control window of the same process (0026 option B): a window passes when it is inside the
+    // budget, or when the control is itself outside it (a degraded machine) and the timeline is no
+    // worse than the control (p95 <= 1.25 x the control's, hitches <= the control's + 1 %). A
+    // timeline that costs too much is worse than the control, or outside the budget while the
+    // control is inside it. Up to 3 windows; the first passing one ends the test; each is logged.
+    const withinBudget = (m: Measure) =>
+      m.p95 <= TWO_VSYNC_FACTOR * m.vsync && m.over.length <= Math.ceil(m.ivs.length * 0.01);
+    const baselineDegraded = !withinBudget(baseline);
+    const passes = (m: Measure) =>
+      withinBudget(m) ||
+      (baselineDegraded &&
+        m.p95 <= 1.25 * baseline.p95 &&
+        m.over.length <= baseline.over.length + Math.ceil(m.ivs.length * 0.01));
+    const windows: Measure[] = [];
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const ticks = await output.evaluate(
+        (ms) => window.__renderRiffTest!.timing.ticks(ms),
+        BENCH_WINDOW_MS,
+      );
+      const m = measure(ticks);
+      windows.push(m);
+      const at = await client.result<ApiTimelineState>('timeline.state');
+      console.log(
+        `[tl14] A1-9 timeline #${attempt + 1} ${describeMeasure(m)}, playhead ${at.seconds.toFixed(1)} s`,
+      );
+      expect(at.playing).toBe(true);
+      expect(m.ivs.length).toBeGreaterThan(200);
+      if (passes(m)) break;
+    }
+    expect(
+      windows.some(passes),
+      `no timeline window inside the budget; baseline ${describeMeasure(baseline)}`,
+    ).toBe(true);
 
     // paused: no rebuild of the mesh view over many frames, then also after a seek to the same spot
     await client.result('timeline.pause');
