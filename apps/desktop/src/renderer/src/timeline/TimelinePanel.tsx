@@ -318,8 +318,19 @@ export type TimelineViewProps = {
 
 const pageTransport = (): TimelineTransport => clientTransport(getEngineClient());
 
-/** The panel's content for one timeline (also drawn by the design reference page with fixtures). */
-export function TimelineView({
+/**
+ * The panel's content for one timeline (also drawn by the design reference page with fixtures).
+ * RB2: keyed by the file and the director, so a timeline switch starts afresh (selection, row,
+ * problem text, scrub, local playhead, fit) instead of carrying the previous file's view state.
+ */
+export function TimelineView(props: TimelineViewProps) {
+  const d = props.director;
+  return (
+    <TimelineViewBody key={`${props.name}|${d ? `${d.entity}/${d.component}` : ''}`} {...props} />
+  );
+}
+
+function TimelineViewBody({
   name,
   asset,
   scene,

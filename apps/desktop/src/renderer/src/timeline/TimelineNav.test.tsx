@@ -85,7 +85,10 @@ function docsWith(): TimelineDocs {
   });
   applyTimelineSnapshot(docs, {
     seq: 1,
-    timelines: [{ name: 'a', status: 'ok', timeline: gestureAsset(), rev: 1 }],
+    timelines: [
+      { name: 'a', status: 'ok', timeline: gestureAsset(), rev: 1 },
+      { name: 'b', status: 'ok', timeline: gestureAsset(), rev: 1 },
+    ],
   });
   return docs;
 }
@@ -216,6 +219,29 @@ describe('Timeline panel transport and scrub (DOM)', () => {
     expect(tid('timeline-frame').textContent).toBe('2');
     expect(calls).toEqual([]);
     expect(getTimelinePanel()?.director?.()).toBeUndefined();
+  });
+
+  it('a timeline switch starts the view afresh (no scrub, row or problem carried over)', () => {
+    const docs = docsWith();
+    const asset = timelineDoc(docs, 'a')!;
+    const tpf = ticksPerFrame(asset.tickResolution, asset.displayRate)!;
+    const { t } = fakeTransport();
+    act(() => root.render(<TimelineView {...props(docs, t)} />));
+    pointer(tid('timeline-ruler'), 'pointerdown', tpf * 5);
+    pointer(tid('timeline-ruler'), 'pointerup', tpf * 5);
+    act(() => tid('timeline-row-binding:Cam').click());
+    act(() => void getTimelinePanel()!.deleteSelection());
+    expect(tid('timeline-frame').textContent).toBe('5');
+    expect(tid('timeline-row-binding:Cam').getAttribute('aria-selected')).toBe('true');
+    const b = props(docs, t, { ...DIRECTOR, entity: 'd2', timeline: 'b' });
+    const edit = { ...b.edit!, target: docsEditTarget(docs, 'b') };
+    act(() =>
+      root.render(<TimelineView {...b} name="b" asset={timelineDoc(docs, 'b')!} edit={edit} />),
+    );
+    expect(tid('timeline-frame').textContent).toBe('0');
+    expect(tid('timeline-row-binding:Cam').getAttribute('aria-selected')).toBe('false');
+    expect(document.querySelector('[data-testid="timeline-problem"]')).toBeNull();
+    expect(getTimelinePanel()!.timeline()).toBe('b');
   });
 
   it('timeline.deleteSelection / frameAll / addKey through the panel hook', () => {
