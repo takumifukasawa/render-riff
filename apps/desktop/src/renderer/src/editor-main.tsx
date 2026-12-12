@@ -7,6 +7,7 @@ import { setFunctionFiles } from './editor/functions/app-functions';
 import { bootEditor } from './host/editor-boot';
 import { getEngineClient } from './host/engine-client';
 import { bootEditorScene } from './scene/scene-boot';
+import { bootTimelineDocs } from './timeline/docs-boot';
 import { bootSceneTab } from './scene-view/scene-tab-boot';
 import { bootPlay, onPlayLink, preparePlayStore } from './play/play-boot';
 import { bootGameTab } from './game-view/game-tab-boot';
@@ -21,6 +22,8 @@ void bootEditorScene({
   onLink: onPlayLink,
   prepare: preparePlayStore,
 });
+// TB2 (decision 0029 §2): the editor owns the timeline documents (undo per file, autosave)
+bootTimelineDocs();
 // SC08: the Scene view tab's link to the output (size requests, frame port)
 bootSceneTab();
 // P404: the Play state machine (owned here, mirrored to the output)
