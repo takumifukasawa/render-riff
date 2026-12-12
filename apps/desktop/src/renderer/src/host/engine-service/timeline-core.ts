@@ -59,6 +59,7 @@ import {
   commitTimelineParams,
   gatherTimelineParams,
   releaseTimelineParams,
+  unpauseTimelineParams,
   type TimelineParamPort,
 } from './timeline-params';
 import type { TimelineDirectorId, TimelineState } from '../protocol';
@@ -496,7 +497,7 @@ export function evaluateTimelineCore(
       if (!d.out) resetOutput(d);
       evalBoundTimeline(bound, c.tick, d.out!);
       applyTimelineOutput(d.layer, d.out!);
-      if (params) gatherTimelineParams(params, bound, d.out!);
+      if (params) gatherTimelineParams(params, bound, d.out!, d);
     }
     if (i === 0) main = scriptClockOf(d);
     else d.startSeeked = false; // onSeek is the main director's
@@ -554,6 +555,7 @@ export function setTimelineCorePlaying(core: TimelineCore, playing: boolean): vo
 export function restartTimelineCore(core: TimelineCore): void {
   for (const d of core.directors) {
     resetOutput(d);
+    if (core.params) unpauseTimelineParams(core.params, d);
     d.stopCleared = false;
     d.playSeek = null;
     const c = d.clock;
@@ -612,6 +614,7 @@ export function seekTimelineCore(
   tick: number,
 ): ScriptTimeline | null {
   if (!d) return null;
+  if (core.params) unpauseTimelineParams(core.params, d);
   const c = d.clock;
   const t = Math.min(Math.max(0, Number.isFinite(tick) ? tick : 0), durationOf(core, d));
   if (!core.playing) d.editTick = t;

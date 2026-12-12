@@ -9,7 +9,10 @@
  *   (`timelineParamBases`).
  * - The first frame a track writes the param, the hold takes the current value as BASE. While
  *   held, every other write (`setParamAny`) lands in the base; MIDI writes are counted apart
- *   (`ParamHold.midiWrites`: TL19's `liveOverride` reads it).
+ *   (`ParamHold.midiWrites`). A track with
+ *   `liveOverride` pauses on the first MIDI write while held (TL19, A2-2): it stops writing (the
+ *   shown value stays at its last timeline value, base = the MIDI value) until Stop / Preview
+ *   off or a seek of its director (`unpauseTimelineParams`); outside clips the base shows as usual.
  * - Each frame (`beginTimelineParams` -> `gatherTimelineParams` per evaluated director, in scene
  *   order -> `commitTimelineParams`): a later director overwrites a channel an earlier one wrote
  *   (the later director wins, as for entity fields). Numbers compose `base + (v − base)·w` (clip
@@ -56,6 +59,14 @@ export type TimelineParamEntry = {
   target: TimelineParamTarget | null;
   /** The set the hold is on (null: not held by the timeline). */
   held: ParamSet | null;
+  /** TL19: the (last) writing track's `liveOverride`. */
+  liveOverride: boolean;
+  /** TL19: a MIDI move paused the track (until Stop / a seek of `owner`); the hold keeps its last shown value. */
+  paused: boolean;
+  /** TL19: the hold's `midiWrites` already accounted for. */
+  seenMidi: number;
+  /** TL19: who wrote it last (a director run; see `gatherTimelineParams`). */
+  owner: object | null;
 };
 
 export type TimelineParamPort = {
@@ -98,6 +109,10 @@ function entryOf(port: TimelineParamPort, id: string, size: number): TimelinePar
       resolved: false,
       target: null,
       held: null,
+      liveOverride: false,
+      paused: false,
+      seenMidi: 0,
+      owner: null,
     };
     port.entries.set(id, e);
     port.list.push(e);
@@ -131,6 +146,8 @@ export function gatherTimelineParams(
   port: TimelineParamPort,
   bound: BoundTimeline,
   out: TimelineOutput,
+  /** TL19: identifies the director for `unpauseTimelineParams` (default: `bound`). */
+  owner: object = bound,
 ): void {
   const slots = bound.fields;
   for (let i = 0; i < slots.length; i++) {
@@ -149,6 +166,8 @@ export function gatherTimelineParams(
       e.written[ch] = 1;
       e.any = true;
       e.tuple = s.tuple;
+      e.liveOverride = s.liveOverride;
+      e.owner = owner;
     }
   }
 }
@@ -163,7 +182,21 @@ function release(e: TimelineParamEntry): void {
 
 /** Release every hold the timeline has (Stop, Preview off, dispose): each param shows its base. */
 export function releaseTimelineParams(port: TimelineParamPort): void {
-  for (const e of port.list) release(e);
+  for (const e of port.list) {
+    release(e);
+    e.paused = false;
+  }
+}
+
+/** A seek of director `owner` (TL19): its paused tracks follow the timeline again. */
+export function unpauseTimelineParams(port: TimelineParamPort, owner: object): void {
+  for (const e of port.list) {
+    if (e.owner !== owner || !e.paused) continue;
+    e.paused = false;
+    const t = e.target;
+    const h = e.held && t ? heldParam(t.set, t.param) : undefined;
+    if (h) e.seenMidi = h.midiWrites; // moves while paused are already in base
+  }
 }
 
 function resolveEntry(port: TimelineParamPort, e: TimelineParamEntry): void {
@@ -198,9 +231,13 @@ export function commitTimelineParams(port: TimelineParamPort, warn: (m: string) 
       );
       continue;
     }
+    if (e.paused) continue; // a MIDI move took the param (TL19): the shown value stays
     if (!e.held) {
-      holdParam(t.set, t.param);
+      e.seenMidi = holdParam(t.set, t.param).midiWrites;
       e.held = t.set;
+    } else if (e.liveOverride && heldParam(t.set, t.param)!.midiWrites > e.seenMidi) {
+      e.paused = true; // base took the MIDI value (setParamAny); the track stops writing
+      continue;
     }
     const err = writeEntry(port, e, t);
     if (err) warn(`[timeline] param ${e.id}: ${err}; the track does not write it`);
