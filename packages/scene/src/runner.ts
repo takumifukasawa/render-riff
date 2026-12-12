@@ -199,6 +199,13 @@ export type ScriptRunner = {
   timeline: ScriptTimeline;
   playing: boolean;
   /**
+   * TL08 (0028 §9): Edit Preview is on. While not playing, a frame runs only the timeline
+   * evaluation and the `onSeek` / `onTimeline` of the definitions declaring `previewInEdit: true`
+   * (no systems, no `start` / `update`); those instances exist only while previewing (Play and
+   * Preview off tear them down with the layer and their patch fields).
+   */
+  preview: boolean;
+  /**
    * SB05b: the project's (non built-in) modules are held (Panic Safe): their instances are torn
    * down on the next frame (onDisable / onDestroy, their patch fields dropped) and neither they
    * nor their systems run; built-in modules (`render-riff`, ...) keep running.
@@ -252,6 +259,7 @@ export function createScriptRunner(o: ScriptRunnerOptions = {}): ScriptRunner {
     evaluateTimeline: o.evaluateTimeline ?? null,
     timeline: hostTimeline(0, 0),
     playing: false,
+    preview: false,
     holdProject: false,
     instances: new Map(),
     failedSystems: new Set(),
@@ -282,6 +290,8 @@ function nextRandom(r: ScriptRunner): number {
 export function setPlayingScriptRunner(r: ScriptRunner, playing: boolean): void {
   if (playing === r.playing) return;
   if (playing) {
+    // TL08: the Edit Preview instances (and what they and the layer showed) end with Edit
+    if (r.instances.size > 0 || r.preview) teardownScriptRunner(r);
     resetScriptRunner(r);
     r.playing = true;
   } else {
@@ -301,6 +311,20 @@ export function restartScriptRunner(r: ScriptRunner): void {
   resetScriptRunner(r);
 }
 
+/**
+ * TL08 (0028 §9): Edit Preview on / off (see `ScriptRunner.preview`). Off in Edit tears the
+ * preview instances down (onDisable / onDestroy) and clears their patch fields and the timeline
+ * layer: the authored values show again. In Play it only records the choice for the next Edit.
+ */
+export function setPreviewScriptRunner(r: ScriptRunner, preview: boolean): void {
+  if (preview === r.preview) return;
+  r.preview = preview;
+  if (!preview && !r.playing) {
+    teardownScriptRunner(r);
+    r.lastCtx = null;
+  }
+}
+
 /** TL05: sets (or clears with null) the timeline evaluation; see `TimelineEvaluator`. */
 export function setTimelineEvaluatorScriptRunner(
   r: ScriptRunner,
@@ -312,10 +336,11 @@ export function setTimelineEvaluatorScriptRunner(
 /**
  * TL05 (decision 0028 §6): the main director jumped to `clock` outside a frame (a `timeline.seek`
  * handled between frames): `ctx.timeline` becomes `clock` and every enabled instance's `onSeek`
- * runs (scene order). Nothing in Edit or before the first Play frame.
+ * runs (scene order). Nothing in Edit (TL08: except during Edit Preview, for its `previewInEdit`
+ * instances) or before the first frame.
  */
 export function seekScriptRunner(r: ScriptRunner, clock: ScriptTimeline): void {
-  if (!r.playing || !r.lastCtx) return;
+  if ((!r.playing && !r.preview) || !r.lastCtx) return;
   r.timeline = clock;
   runTimelineHook(r, 'onSeek', r.lastCtx);
 }
@@ -665,35 +690,18 @@ function makeCtx(r: ScriptRunner, scene: Scene, f: RunnerFrame): ScriptContext {
 
 /** One host frame. Does nothing in Edit. */
 export function execScriptRunner(r: ScriptRunner, scene: Scene, f: RunnerFrame): void {
-  if (!r.playing) return;
-  r.byId = new Map(scene.entities.map((e) => [e.id, e]));
-  pruneOverrides(
-    r.overrides,
-    (id) => r.byId.has(id),
-    (id, cid) => {
-      const c = r.byId.get(id)?.components.find((x) => x.id === cid);
-      if (!c) return false;
-      const was = r.shapes.get(`${id}\u0000${cid}`);
-      return was === undefined || was === shapeOf(c);
-    },
-  );
-  for (const [id, st] of r.views) {
-    const e = r.byId.get(id);
-    if (e) st.last = e;
-    else r.views.delete(id);
+  if (!r.playing) {
+    if (r.preview) previewFrame(r, scene, f);
+    return;
   }
-  // the scripts see the effective scene (their own writes of the previous frames)
-  const view = effectiveScriptRunner(r, scene);
-  const ctx = makeCtx(r, view, f);
-  r.lastCtx = ctx;
+  const ctx = beginFrame(r, scene, f);
   const modules = activeModules(r.registry).filter(
     (m) => !r.holdProject || isBuiltinModuleName(m.name),
   );
   const defs = new Map<string, AnyComponentDefinition>();
   for (const m of modules) for (const c of m.components) defs.set(c.id, c);
   r.defs = defs;
-  const order = syncInstances(r, view, defs, ctx);
-
+  const order = syncInstances(r, ctx.scene, defs, ctx, true);
   const runSystems = (stage: SystemDef['stage'], o: SystemDef['order']): void => {
     for (const m of modules) {
       for (const [k, s] of m.systems.entries()) {
@@ -722,15 +730,7 @@ export function execScriptRunner(r: ScriptRunner, scene: Scene, f: RunnerFrame):
   };
 
   runSystems('update', 'before');
-  // TL05: timeline evaluation, then onSeek / onTimeline (0028 §6)
-  const evaluated = r.evaluateTimeline ? r.evaluateTimeline(ctx, f) : null;
-  if (evaluated) {
-    r.timeline = evaluated.clock;
-    if (evaluated.seeked) runTimelineHook(r, 'onSeek', ctx);
-    runTimelineHook(r, 'onTimeline', ctx);
-  } else {
-    r.timeline = hostTimeline(f.time, f.dt);
-  }
+  evaluateTimelineStage(r, ctx, f);
   for (let i = 0; i < f.steps; i++) {
     runSystems('fixedUpdate', 'before');
     runHook('fixedUpdate');
@@ -741,6 +741,60 @@ export function execScriptRunner(r: ScriptRunner, scene: Scene, f: RunnerFrame):
   runSystems('lateUpdate', 'before');
   runHook('lateUpdate');
   runSystems('lateUpdate', 'after');
+  recordShapes(r);
+}
+
+/** The frame's authored entities, the patch pruned, the views updated; the frame's context. */
+function beginFrame(r: ScriptRunner, scene: Scene, f: RunnerFrame): ScriptContext {
+  r.byId = new Map(scene.entities.map((e) => [e.id, e]));
+  pruneOverrides(
+    r.overrides,
+    (id) => r.byId.has(id),
+    (id, cid) => {
+      const c = r.byId.get(id)?.components.find((x) => x.id === cid);
+      if (!c) return false;
+      const was = r.shapes.get(`${id}\u0000${cid}`);
+      return was === undefined || was === shapeOf(c);
+    },
+  );
+  for (const [id, st] of r.views) {
+    const e = r.byId.get(id);
+    if (e) st.last = e;
+    else r.views.delete(id);
+  }
+  // the scripts see the effective scene (their own writes of the previous frames)
+  const ctx = makeCtx(r, effectiveScriptRunner(r, scene), f);
+  r.lastCtx = ctx;
+  return ctx;
+}
+
+/** TL05: timeline evaluation, then onSeek / onTimeline (0028 §6). */
+function evaluateTimelineStage(r: ScriptRunner, ctx: ScriptContext, f: RunnerFrame): void {
+  const evaluated = r.evaluateTimeline ? r.evaluateTimeline(ctx, f) : null;
+  if (evaluated) {
+    r.timeline = evaluated.clock;
+    if (evaluated.seeked) runTimelineHook(r, 'onSeek', ctx);
+    runTimelineHook(r, 'onTimeline', ctx);
+  } else {
+    r.timeline = hostTimeline(f.time, f.dt);
+  }
+}
+
+/**
+ * TL08 (0028 §9): an Edit Preview frame: the instances of the `previewInEdit: true` definitions
+ * (onEnable, never `start`), the timeline evaluation and their onSeek / onTimeline. No systems,
+ * no fixedUpdate / update / lateUpdate. Panic Safe holds the project's definitions here too.
+ */
+function previewFrame(r: ScriptRunner, scene: Scene, f: RunnerFrame): void {
+  const ctx = beginFrame(r, scene, f);
+  const defs = new Map<string, AnyComponentDefinition>();
+  for (const m of activeModules(r.registry)) {
+    if (r.holdProject && !isBuiltinModuleName(m.name)) continue;
+    for (const c of m.components) if (c.previewInEdit === true) defs.set(c.id, c);
+  }
+  r.defs = defs;
+  syncInstances(r, ctx.scene, defs, ctx, false);
+  evaluateTimelineStage(r, ctx, f);
   recordShapes(r);
 }
 
@@ -769,6 +823,8 @@ function syncInstances(
   scene: Scene,
   defs: Map<string, AnyComponentDefinition>,
   ctx: ScriptContext,
+  /** False in Edit Preview: instances get no `start` (TL08). */
+  start: boolean,
 ): Instance[] {
   const wanted: {
     key: string;
@@ -834,7 +890,7 @@ function syncInstances(
     inst.state = 'enabled';
     inst.awake = true;
     callHook(r, inst, 'onEnable', ctx);
-    if (inst.state === 'enabled' && !inst.started) {
+    if (start && inst.state === 'enabled' && !inst.started) {
       inst.started = true;
       callHook(r, inst, 'start', ctx);
     }

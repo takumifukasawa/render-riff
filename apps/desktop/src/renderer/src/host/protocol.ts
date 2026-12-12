@@ -144,6 +144,13 @@ export type EngineCommand =
    * to the 100 ms interval. The full set each time; ends with Stop / Restart.
    */
   | { type: 'script.keep'; fields: { id: string; field: string }[] }
+  /**
+   * TL08 (decision 0028 §9): Edit Preview on / off (the A1 transport / API toggle; the Timeline
+   * panel drives it later). Off restores the authored values; it shows only in Edit.
+   */
+  | { type: 'timeline.preview'; on: boolean }
+  /** TL08 (0028 §6): play / pause the main director's clock (Play, or Edit with Preview on). */
+  | { type: 'timeline.transport'; action: 'play' | 'pause' }
   /** Load a 3D LUT for the grade (`<sketch>/<name>.cube`, under the sketches root); '' clears it. */
   | { type: 'grade.lut'; path: string }
   /** Render resolution preset of every view (decision 0011 #13): reallocates the targets once. */
@@ -254,6 +261,36 @@ export interface EngineRequests {
    * editor) instead of silently dropping the output to Edit.
    */
   'play.link': { req: Record<string, never>; res: PlayLinkState };
+  /** TL08 (0028 §6): `timeline.state` of the main director now. */
+  'timeline.state': { req: Record<string, never>; res: TimelineState };
+  /**
+   * TL08 (0028 §6): seek the main director (one of `tick` / `frame` / `seconds`; in Edit the
+   * playhead moves even without Preview). Answers after the frame that evaluated it (its `seq`).
+   */
+  'timeline.seek': { req: TimelineSeekTarget; res: TimelineState };
+}
+
+/** TL08: `timeline.state` (0028 §6). */
+export interface TimelineState {
+  /** The main director (null: none in the scene). */
+  director: { entity: string; component: string; timeline: string } | null;
+  /** The playhead (ticks). */
+  tick: number;
+  /** Display frames (unrounded). */
+  frame: number;
+  seconds: number;
+  playing: boolean;
+  /** Edit Preview is on (it shows only in Edit). */
+  previewing: boolean;
+  /** The scene seq (`scene.get` / `capture` `afterSeq`) of the last frame that evaluated it. */
+  seq: number | null;
+}
+
+/** TL08: where `timeline.seek` goes (the first of `tick`, `frame`, `seconds` given). */
+export interface TimelineSeekTarget {
+  tick?: number;
+  frame?: number;
+  seconds?: number;
 }
 
 /** RV02: the output's Play state on a new editor link (`play.link`). */

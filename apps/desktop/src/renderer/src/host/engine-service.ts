@@ -155,6 +155,7 @@ import { createEngineContext, MIDI_SLOTS, type EngineContext } from './engine-se
 import { createParams } from './engine-service/params';
 import { createPlay } from './engine-service/play';
 import { createScripts } from './engine-service/scripts';
+import { createTimeline, type TimelineFeature } from './engine-service/timeline';
 import type { OutputSurfaces, SurfaceName } from './surfaces';
 import { canvasOutputSurfaces, subscribeOutputSurfaces, attachOutputSurfaces } from './surfaces';
 import { withTransfer, type EngineEndpoint } from './transport';
@@ -204,6 +205,8 @@ export interface EngineServiceDeps {
   sessionValues?: PreloadApi['sessionValues'] | undefined;
   /** SB02: the project scripts loader (absent = no project scripts: only the app's modules run). */
   scripts?: PreloadApi['scripts'] | undefined;
+  /** TL07 / TL08: the project's timeline files (absent = no timelines: nothing is evaluated). */
+  timelineFiles?: PreloadApi['timelineFiles'] | undefined;
   /** Capture debug view open at start (dev flag VITE_CAPTURE_DEBUG_AUTOSHOW). */
   captureDebugOpen?: boolean;
   /** Stage-3 view open at start (dev flag VITE_CAMERA_VIEW). */
@@ -303,6 +306,12 @@ export interface EngineService {
   captureTap(target: 'game' | 'scene', cb: (canvas: HTMLCanvasElement | null) => void): () => void;
   /** AI04: whether the Scene view tab renders (open tab and the stage-3 view). */
   sceneViewState(): 'open' | 'stage3Closed' | 'tabClosed';
+  /**
+   * TL08 (decision 0028 §6 / §9): the main director's transport: `state()` (`timeline.state`
+   * with the frame's scene seq), `setPreview` (Edit Preview), `setTransport` (play / pause),
+   * `seek` (answers after the frame that evaluated it). Also over the protocol.
+   */
+  readonly timeline: Pick<TimelineFeature, 'state' | 'setPreview' | 'setTransport' | 'seek'>;
 }
 
 /** Wait (bounded) until the engine has a running / ready GPU state (init done). */
@@ -803,6 +812,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     setInterval: d.setInterval,
   });
   const { scripts, scriptProject } = scriptsFeature;
+  // TL08: the main director's clock, the timeline layer, Edit Preview (engine-service/timeline.ts)
+  const timeline = createTimeline(ctx, { host: d.host, scripts, api: d.timelineFiles });
   // RV02: the Post Process Volume follows script writes (after the scripts, before the views)
   addClientRenderHost(d.host, { order: SCRIPT_CLIENT_ORDER + 10, frame: () => syncPost() });
   // R416 `particles.reset`: the free particles back to their spawn, every VFX lane respawned
@@ -829,6 +840,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     const t0 = performance.now();
     restartClockRenderHost(d.host);
     scripts.restart(); // SA03: every instance torn down, ctx.random back to its seed
+    timeline.restart(); // TL08: the director's clock back to 0 (0028 §6)
     resetParticles('restart');
     for (const set of d.host.post.sets) resetParams(set);
     ctx.runtime?.restart();
@@ -1177,6 +1189,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
 
   // --- SB02: project scripts: the first load (props schemas, diagnostics), then every save ------
   scriptsFeature.startProject();
+  timeline.start(); // TL08: the timeline files (TL07 snapshots)
 
   // --- connect snapshot (T411): a window that (re)connects gets the current state ---------------
   const emitSources = () =>
@@ -1319,7 +1332,16 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       if (port !== null) ctx.editorLinks++;
       if (linkSceneTabOutput(sceneTab, port)) syncScene();
     },
-    dispose: () => scriptsFeature.dispose(),
+    dispose: () => {
+      timeline.dispose();
+      scriptsFeature.dispose();
+    },
+    timeline: {
+      state: timeline.state,
+      setPreview: timeline.setPreview,
+      setTransport: timeline.setTransport,
+      seek: timeline.seek,
+    },
     playing: () => ctx.playing,
     scripts: () => scripts.status(),
     scriptPatch: () => structuredClone(scripts.patch()),

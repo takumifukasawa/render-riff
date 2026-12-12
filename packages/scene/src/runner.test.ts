@@ -20,6 +20,7 @@ import {
   seekScriptRunner,
   setModuleEnabled,
   setTimelineEvaluatorScriptRunner,
+  setPreviewScriptRunner,
   setPlayingScriptRunner,
   statusScriptRunner,
   effectiveScriptRunner,
@@ -1405,5 +1406,121 @@ describe('TL05: timeline hook (0028 §6)', () => {
     setTimelineEvaluatorScriptRunner(runner, () => ({ clock: clock(1) }));
     execScriptRunner(runner, s, frame());
     expect(merged).toContain('onTimeline');
+  });
+});
+
+describe('TL08: Edit Preview (0028 §9)', () => {
+  const clock = (time: number): ScriptTimeline => ({
+    time,
+    frame: time * 60,
+    tick: time * 24000,
+    dt: 0,
+    playing: false,
+  });
+
+  function previewSetup() {
+    const log: string[] = [];
+    const hooks = (name: string) => ({
+      onEnable: () => void log.push(`${name} onEnable`),
+      start: () => void log.push(`${name} start`),
+      update: () => void log.push(`${name} update`),
+      onTimeline: (_s: unknown, t: number) => void log.push(`${name} onTimeline ${t}`),
+      onSeek: (_s: unknown, t: number) => void log.push(`${name} onSeek ${t}`),
+      onDisable: () => void log.push(`${name} onDisable`),
+      onDestroy: () => void log.push(`${name} onDestroy`),
+    });
+    const P = defineComponent({
+      id: 'pv-on',
+      previewInEdit: true,
+      ...hooks('pv'),
+      onTimeline: (self, t, ctx) => {
+        log.push(`pv onTimeline ${t}`);
+        ctx.write(self.entity.id, ['transform', 't'], [t, 0, 0]);
+      },
+    });
+    const N = defineComponent({ id: 'pv-off', ...hooks('plain') });
+    const r = createModuleRegistry();
+    registerModule(
+      r,
+      defineModule({
+        name: 'project',
+        components: [P, N],
+        systems: [{ stage: 'update', order: 'before', run: () => void log.push('system') }],
+      }),
+    );
+    let evaluated = 0;
+    const runner = createScriptRunner({
+      registry: r,
+      evaluateTimeline: () => (evaluated++, { clock: clock(2) }),
+    });
+    const s = scene(
+      ent('a', [{ id: 'c', type: 'pv-on', data: {} }]),
+      ent('b', [{ id: 'd', type: 'pv-off', data: {} }]),
+    );
+    return { runner, log, s, evaluated: () => evaluated };
+  }
+
+  it('Preview in Edit: evaluation + onTimeline of previewInEdit instances only, no start / update / systems', () => {
+    const { runner, log, s, evaluated } = previewSetup();
+    setPreviewScriptRunner(runner, true);
+    execScriptRunner(runner, s, frame());
+    expect(evaluated()).toBe(1);
+    expect(log).toEqual(['pv onEnable', 'pv onTimeline 2']);
+    expect(effectiveScriptRunner(runner, s).entities[0]!.transform.t).toEqual([2, 0, 0]);
+  });
+
+  it('Preview off tears the instances down and restores the authored values', () => {
+    const { runner, log, s } = previewSetup();
+    setPreviewScriptRunner(runner, true);
+    execScriptRunner(runner, s, frame());
+    log.length = 0;
+    setPreviewScriptRunner(runner, false);
+    expect(log).toEqual(['pv onDisable', 'pv onDestroy']);
+    expect(effectiveScriptRunner(runner, s).entities[0]!.transform.t).toEqual(
+      s.entities[0]!.transform.t,
+    );
+    execScriptRunner(runner, s, frame());
+    expect(log).toEqual(['pv onDisable', 'pv onDestroy']);
+  });
+
+  it('Play tears the preview instances down and starts every instance fresh', () => {
+    const { runner, log, s } = previewSetup();
+    setPreviewScriptRunner(runner, true);
+    execScriptRunner(runner, s, frame());
+    log.length = 0;
+    setPlayingScriptRunner(runner, true);
+    expect(log).toEqual(['pv onDisable', 'pv onDestroy']);
+    log.length = 0;
+    execScriptRunner(runner, s, frame());
+    expect(log).toContain('pv start');
+    expect(log).toContain('plain update');
+    // Stop with Preview still on: the next Edit frame previews again
+    setPlayingScriptRunner(runner, false);
+    log.length = 0;
+    execScriptRunner(runner, s, frame());
+    expect(log).toEqual(['pv onEnable', 'pv onTimeline 2']);
+  });
+
+  it('seekScriptRunner reaches the preview instances (onSeek once)', () => {
+    const { runner, log, s } = previewSetup();
+    setPreviewScriptRunner(runner, true);
+    execScriptRunner(runner, s, frame());
+    log.length = 0;
+    seekScriptRunner(runner, clock(1));
+    expect(log).toEqual(['pv onSeek 1']);
+  });
+
+  it('Panic Safe (held project): the evaluation runs, the project onTimeline does not', () => {
+    const { runner, log, s, evaluated } = previewSetup();
+    holdProjectScriptRunner(runner, true);
+    setPreviewScriptRunner(runner, true);
+    execScriptRunner(runner, s, frame());
+    expect(evaluated()).toBe(1);
+    expect(log).toEqual([]);
+    // and in Play
+    setPlayingScriptRunner(runner, true);
+    execScriptRunner(runner, s, frame());
+    expect(evaluated()).toBe(2);
+    expect(log.filter((l) => l.includes('onTimeline'))).toEqual([]);
   });
 });
