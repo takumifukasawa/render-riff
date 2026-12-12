@@ -42,6 +42,7 @@ import type { Entity, Scene, SceneRegistry } from '@render-riff/scene';
 import { ticksPerFrame, type TimelineAsset } from '@render-riff/timeline';
 import {
   Button,
+  IconButton,
   Notice,
   readTimelineTokens,
   Select,
@@ -63,6 +64,7 @@ import { useEditorScene } from '../scene/use-editor-scene';
 import { useSelection } from '../selection/selection';
 import { getTimelineDocs } from './docs-boot';
 import {
+  panelUnavailable,
   registerTimelinePanel,
   timelinePanelProps,
   type TimelinePanelTransport,
@@ -73,7 +75,7 @@ import { createPanelTransport, stepTick } from './panel-transport';
 import { setTimelinePreview } from './preview-boot';
 import { TimelineNav } from './TimelineNav';
 import { DURATION_HANDLE_PX } from './use-lane-edit';
-import { reloadTimelineDocFromDisk, type TimelineDocBanner } from './docs';
+import { reloadTimelineDocFromDisk, type TimelineDocBanner, type TimelineDocStatus } from './docs';
 import { selectionDetail } from './edit-detail';
 import {
   EMPTY_SELECTION,
@@ -108,7 +110,9 @@ import {
 } from './panel-model';
 import { playheadTick, useTimelineDirector, type TimelineDirectorView } from './state';
 import { useTimelineFiles } from './use-timeline-files';
+import { readKeyValues, type KeyValueNeed, type KeyValues } from './key-values';
 import {
+  clampViewport,
   createFlattenMemo,
   createRowsMemo,
   createVisibleMemo,
@@ -117,11 +121,19 @@ import {
   scrollByPx,
   tickToX,
   zoomAround,
+  ZOOM_STEP,
   type FlatRow,
   type Viewport,
 } from './view-model';
 
 const FALLBACK_VIEWPORT: Viewport = { originTick: 0, pxPerTick: 1 };
+const SAVE_STATUS_TEXT: Record<TimelineDocStatus, string> = {
+  saved: 'Saved',
+  unsaved: 'Unsaved',
+  saving: 'Saving…',
+  failed: 'Save failed (retrying; see the Console)',
+};
+const READ_ONLY = 'This timeline is read-only here (its document is not loaded for editing)';
 
 /**
  * The panel: the timeline document the toolbar Select shows (TB7c: the selected entity's director,
@@ -151,8 +163,8 @@ export function TimelinePanel() {
         ? ({ kind: 'ok', name: source.file, asset: docView.asset } as const)
         : !director && source.file
           ? panelFileTimeline(source.file, files)
-          : panelTimeline(director, files),
-    [director, docView, files, source.file],
+          : panelTimeline(director, files, scene !== null),
+    [director, docView, files, source.file, scene],
   );
   const dirView = useTimelineDirector(director?.entity ?? '', director?.component ?? '');
   const { params, refresh } = useDeclaredParams(docView !== null);
@@ -161,12 +173,33 @@ export function TimelinePanel() {
     [scene, entityId],
   );
   const name = shown.kind === 'ok' ? shown.name : null;
+  // RB2 (0029 D2): + Key reads the current values at the press (Play: the output's live ones)
+  const store = view?.store ?? null;
+  const readValues = useCallback(
+    (need: KeyValueNeed) =>
+      readKeyValues(
+        {
+          playing: () => !!store && playingEditorScene(store),
+          declared: () =>
+            getEngineClient()
+              .request('params.declared', {})
+              .then((r) => r.params),
+          liveEntities: (ids) =>
+            getEngineClient()
+              .request('scene.liveEntities', { ids: [...ids] })
+              .then((r) => r.entities),
+        },
+        need,
+      ),
+    [store],
+  );
   const edit = useMemo<TimelineEdit | null>(
     () =>
       docView && name
         ? {
             target: docView.target,
             banner: docView.banner,
+            saveStatus: docView.status,
             onReload: () => {
               const docs = getTimelineDocs();
               if (docs) void reloadTimelineDocFromDisk(docs, name);
@@ -176,9 +209,10 @@ export function TimelinePanel() {
             refreshParams: refresh,
             entity,
             registry: appSceneRegistry,
+            readValues,
           }
         : null,
-    [docView, name, params, refresh, entity],
+    [docView, name, params, refresh, entity, readValues],
   );
 
   // TB7c: the toolbar Select and New timeline
@@ -242,31 +276,8 @@ export function TimelinePanel() {
     </>
   );
 
-  if (shown.kind !== 'ok') {
-    return (
-      <div
-        className="rr-timeline bg-vj-panel"
-        data-testid="timeline-panel"
-        data-state="empty"
-        tabIndex={0}
-        {...timelinePanelProps()}
-      >
-        <div className="rr-tl-toolbar" data-testid="timeline-nav">
-          {head}
-          {note && (
-            <span className="rr-truncate rr-tl-info" role="status" data-testid="timeline-note">
-              {note}
-            </span>
-          )}
-        </div>
-        <div className="rr-timeline-empty flex min-h-0 flex-1 text-xs text-vj-panel-fg-muted">
-          <span className="rr-truncate" data-testid="timeline-empty">
-            {shown.message}
-          </span>
-        </div>
-      </div>
-    );
-  }
+  if (shown.kind !== 'ok')
+    return <TimelineEmpty head={head} note={note} message={shown.message} director={director} />;
   return (
     <TimelineView
       name={shown.name}
@@ -283,11 +294,65 @@ export function TimelinePanel() {
   );
 }
 
+/**
+ * The panel without a timeline to show (`message` says why). RB2 (L6): it still registers the
+ * panel hook, so K / Delete / F answer with that reason instead of "no Timeline panel".
+ */
+export function TimelineEmpty(p: {
+  head: ReactNode;
+  note: string | null;
+  message: string;
+  director: PanelDirector | null;
+}) {
+  const live = useRef(p);
+  useEffect(() => {
+    live.current = p;
+  });
+  useEffect(() => {
+    const none = () => panelUnavailable(`No timeline shown: ${live.current.message}`);
+    return registerTimelinePanel({
+      timeline: () => null,
+      director: () => {
+        const d = live.current.director;
+        return d ? { entity: d.entity, component: d.component } : undefined;
+      },
+      addKey: none,
+      deleteSelection: none,
+      frameAll: none,
+    });
+  }, []);
+  return (
+    <div
+      className="rr-timeline bg-vj-panel"
+      data-testid="timeline-panel"
+      data-state="empty"
+      tabIndex={0}
+      {...timelinePanelProps()}
+    >
+      <div className="rr-tl-toolbar" data-testid="timeline-nav">
+        {p.head}
+        {p.note && (
+          <span className="rr-truncate rr-tl-info" role="status" data-testid="timeline-note">
+            {p.note}
+          </span>
+        )}
+      </div>
+      <div className="rr-timeline-empty flex min-h-0 flex-1 text-xs text-vj-panel-fg-muted">
+        <span className="rr-truncate" data-testid="timeline-empty">
+          {p.message}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 /** TB7b: what the panel edits with (absent: read-only, e.g. the design reference). */
 export type TimelineEdit = {
   target: EditTarget;
   /** The file on disk cannot be read (the next edit overwrites it). */
   banner: TimelineDocBanner | null;
+  /** RB2 (review M5): the file's save state, shown in the toolbar unless saved. */
+  saveStatus?: TimelineDocStatus | null;
   onReload: () => void;
   /** The params the output declares (null: not known yet). */
   params: readonly DeclaredParam[] | null;
@@ -296,6 +361,8 @@ export type TimelineEdit = {
   /** The entity selected in the scene (+ Track / Rebind). */
   entity: Entity | null;
   registry: SceneRegistry;
+  /** RB2 (0029 D2): the values a new key takes, read at the press (absent: the scene's, at once). */
+  readValues?: ((need: KeyValueNeed) => Promise<KeyValues>) | undefined;
 };
 
 export type TimelineViewProps = {
@@ -318,8 +385,19 @@ export type TimelineViewProps = {
 
 const pageTransport = (): TimelineTransport => clientTransport(getEngineClient());
 
-/** The panel's content for one timeline (also drawn by the design reference page with fixtures). */
-export function TimelineView({
+/**
+ * The panel's content for one timeline (also drawn by the design reference page with fixtures).
+ * RB2: keyed by the file and the director, so a timeline switch starts afresh (selection, row,
+ * problem text, scrub, local playhead, fit) instead of carrying the previous file's view state.
+ */
+export function TimelineView(props: TimelineViewProps) {
+  const d = props.director;
+  return (
+    <TimelineViewBody key={`${props.name}|${d ? `${d.entity}/${d.component}` : ''}`} {...props} />
+  );
+}
+
+function TimelineViewBody({
   name,
   asset,
   scene,
@@ -371,6 +449,18 @@ export function TimelineView({
     if (bodyRef.current) setRowH(readTimelineTokens(bodyRef.current).rowH);
   }, []);
 
+  // RB2 (L9): every zoom / sideways scroll keeps part of the timeline in view (clampViewport)
+  const bounds = useRef({ duration: asset.duration, w: lanes.w });
+  useEffect(() => {
+    bounds.current = { duration: asset.duration, w: lanes.w };
+  });
+  const setView = useCallback(
+    (f: (v: Viewport) => Viewport) =>
+      setViewport((v) => clampViewport(f(v), bounds.current.duration, bounds.current.w)),
+    [],
+  );
+  const zoomBy = (factor: number) => setView((v) => zoomAround(v, factor, lanes.w / 2, tpf));
+
   // wheel: Mod = zoom around the pointer, Shift / horizontal = scroll sideways, else vertical list
   useEffect(() => {
     const el = bodyRef.current;
@@ -390,20 +480,21 @@ export function TimelineView({
       e.preventDefault();
       if (a.kind === 'zoom') {
         const x = e.clientX - box.getBoundingClientRect().left;
-        setViewport((v) => zoomAround(v, a.factor, x, tpf));
+        setView((v) => zoomAround(v, a.factor, x, tpf));
       } else {
-        setViewport((v) => scrollByPx(v, a.dx));
+        setView((v) => scrollByPx(v, a.dx));
       }
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [asset, tpf]);
+  }, [asset, tpf, setView]);
 
   // ---- TB7b editing ----------------------------------------------------------------------------
   const target = edit?.target ?? null;
   const [selection, setSelection] = useState<PanelSelection>(EMPTY_SELECTION);
   const [rowSel, setRowSel] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  /** A refused edit: shown in the panel and written to the Console. */
   const report = useCallback((p: string | null) => {
     setProblem(p);
     if (p)
@@ -413,6 +504,8 @@ export function TimelineView({
         message: `timeline ${p}`,
       });
   }, []);
+  /** RB2: a hint (nothing to act on, e.g. no row selected): shown in the panel only. */
+  const hint = useCallback((h: string) => setProblem(h), []);
   // a key stays selected while its tick still exists (undo / apply / takeover, 0029 §7)
   useEffect(() => setSelection((s) => pruneSelection(asset, s)), [asset]);
   const laneEdit = useLaneEdit(
@@ -571,6 +664,29 @@ export function TimelineView({
       });
   };
   const scrubbing = () => scrub.current?.active === true;
+  // RB2 (L2): Escape during a scrub puts the playhead back where the press found it
+  const scrubEsc = useRef<((e: KeyboardEvent) => void) | null>(null);
+  const endScrubEsc = () => {
+    if (scrubEsc.current) window.removeEventListener('keydown', scrubEsc.current, true);
+    scrubEsc.current = null;
+  };
+  useEffect(() => endScrubEsc, []);
+  const startScrubEsc = (el: HTMLElement, pointerId: number) => {
+    endScrubEsc();
+    const from = playheadNow();
+    const onKey = (k: KeyboardEvent) => {
+      if (k.key !== 'Escape' || !scrubbing()) return;
+      k.preventDefault();
+      k.stopPropagation();
+      endScrubEsc();
+      scrub.current = { tick: from, active: false, releasedAt: Date.now() };
+      scrubSent.current = from;
+      moveTo(from, true);
+      el.releasePointerCapture?.(pointerId);
+    };
+    scrubEsc.current = onKey;
+    window.addEventListener('keydown', onKey, true);
+  };
   const rulerEdit = target ? laneEdit.ruler : null;
   const rulerProps = {
     onPointerDown: (e: PointerEvent<HTMLElement>) => {
@@ -579,6 +695,7 @@ export function TimelineView({
       if (rulerEdit && Math.abs(x - tickToX(viewport, asset.duration)) <= DURATION_HANDLE_PX)
         return rulerEdit.onPointerDown(e);
       e.currentTarget.setPointerCapture?.(e.pointerId);
+      startScrubEsc(e.currentTarget, e.pointerId);
       scrubSent.current = null;
       scrubAt(e);
     },
@@ -587,16 +704,19 @@ export function TimelineView({
       else rulerEdit?.onPointerMove(e);
     },
     onPointerUp: (e: PointerEvent<HTMLElement>) => {
+      endScrubEsc();
       if (scrubbing()) {
         scrubAt(e);
         scrub.current = { ...scrub.current!, active: false, releasedAt: Date.now() };
       } else rulerEdit?.onPointerUp(e);
     },
     onPointerCancel: (e: PointerEvent<HTMLElement>) => {
+      endScrubEsc();
       if (scrubbing()) scrub.current = { ...scrub.current!, active: false };
       else rulerEdit?.onPointerCancel(e);
     },
     onLostPointerCapture: (e: PointerEvent<HTMLElement>) => {
+      endScrubEsc();
       if (scrubbing()) scrub.current = { ...scrub.current!, active: false };
       else rulerEdit?.onLostPointerCapture(e);
     },
@@ -604,16 +724,17 @@ export function TimelineView({
 
   // TB7c: the commands that need the panel (TB5 commands-panel.ts) while it edits a timeline
   const actions = useRef({ addKey: (): unknown => null, deleteSelection: (): unknown => null });
-  const addKeyRef = useRef<(() => void) | null>(null);
+  const addKeyRef = useRef<(() => unknown) | null>(null);
   actions.current = {
     addKey: () => {
-      if (!addKeyRef.current) return report('Select a track row to key');
-      addKeyRef.current();
+      if (!target) return panelUnavailable(READ_ONLY);
+      if (!addKeyRef.current) return hint('Select a track row to key');
+      return addKeyRef.current();
     },
     deleteSelection: () => {
-      if (!target) return;
+      if (!target) return panelUnavailable(READ_ONLY);
       const ops = deleteSelectionOps(asset, selection);
-      if (ops.length === 0) return report('Nothing selected to delete');
+      if (ops.length === 0) return hint('Nothing selected to delete');
       const p = target.apply(ops, 'Delete');
       report(p);
       if (!p) setSelection(EMPTY_SELECTION);
@@ -638,23 +759,24 @@ export function TimelineView({
   };
   const frameAllRef = useRef(() => {});
   frameAllRef.current = () => setViewport(frameAll(asset.duration, lanes.w, tpf));
-  const editing = target !== null;
-  useEffect(() => {
-    if (!editing) return;
-    return registerTimelinePanel({
-      timeline: () => nameRef.current,
-      director: () => directorRef.current ?? undefined,
-      addKey: () => actions.current.addKey(),
-      deleteSelection: () => actions.current.deleteSelection(),
-      frameAll: () => frameAllRef.current(),
-      transport: {
-        step: (d) => transportRef.current.step(d),
-        goToStart: () => transportRef.current.goToStart(),
-        goToEnd: () => transportRef.current.goToEnd(),
-        playPause: () => transportRef.current.playPause(),
-      },
-    });
-  }, [editing]);
+  // RB2 (L6): registered read-only too (K / Delete answer why; F and the transport work)
+  useEffect(
+    () =>
+      registerTimelinePanel({
+        timeline: () => nameRef.current,
+        director: () => directorRef.current ?? undefined,
+        addKey: () => actions.current.addKey(),
+        deleteSelection: () => actions.current.deleteSelection(),
+        frameAll: () => frameAllRef.current(),
+        transport: {
+          step: (d) => transportRef.current.step(d),
+          goToStart: () => transportRef.current.goToStart(),
+          goToEnd: () => transportRef.current.goToEnd(),
+          playPause: () => transportRef.current.playPause(),
+        },
+      }),
+    [],
+  );
 
   const labels = useMemo(
     () => rulerTicks(viewport, lanes.w, tpf, asset.displayRate).filter((k) => k.major),
@@ -693,7 +815,7 @@ export function TimelineView({
           onEnd={() => transportRef.current.goToEnd()}
           onPreview={setTimelinePreview}
           readoutRef={readoutRef}
-          readoutTip={secondsTip(playheadNow(), asset.tickResolution, tpf)}
+          readoutTip={() => secondsTip(playheadNow(), asset.tickResolution, tpf)}
           note={nav.note}
         />
       )}
@@ -705,6 +827,40 @@ export function TimelineView({
           {Math.round(asset.duration / tpf)} frames @{' '}
           {asset.displayRate.num / asset.displayRate.den} fps{target ? '' : ' · read-only'}
         </span>
+        {edit?.saveStatus && edit.saveStatus !== 'saved' && (
+          <span
+            className="rr-truncate rr-tl-info"
+            role="status"
+            data-testid="timeline-save-status"
+            data-status={edit.saveStatus}
+          >
+            {SAVE_STATUS_TEXT[edit.saveStatus]}
+          </span>
+        )}
+        <IconButton
+          size="sm"
+          label="Zoom out (Mod+wheel)"
+          data-testid="timeline-zoom-out"
+          onClick={() => zoomBy(1 / ZOOM_STEP)}
+        >
+          −
+        </IconButton>
+        <IconButton
+          size="sm"
+          label="Zoom in (Mod+wheel)"
+          data-testid="timeline-zoom-in"
+          onClick={() => zoomBy(ZOOM_STEP)}
+        >
+          +
+        </IconButton>
+        <Button
+          size="sm"
+          data-testid="timeline-zoom-fit"
+          tip="Zoom to fit the whole timeline (F)"
+          onClick={() => frameAllRef.current()}
+        >
+          Fit
+        </Button>
         {target && edit && (
           <TimelineEditBar
             asset={asset}
@@ -719,9 +875,11 @@ export function TimelineView({
             row={selectedRow}
             playheadTick={playheadNow}
             report={report}
+            hint={hint}
             numberEdit={numberEdit}
             onKeysAdded={onKeysAdded}
             addKeyRef={addKeyRef}
+            readValues={edit.readValues}
           />
         )}
       </div>
@@ -773,6 +931,15 @@ export function TimelineView({
             onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
           >
             <div className="rr-tl-list-content" style={{ ['--rr-rows' as string]: rows.length }}>
+              {rows.length === 0 && (
+                // RB2 (L12): an empty timeline says how to start
+                <span
+                  className="rr-truncate text-xs text-vj-panel-fg-muted"
+                  data-testid="timeline-no-tracks"
+                >
+                  {target ? 'No tracks: select an entity, then + Track' : 'No tracks'}
+                </span>
+              )}
               <TrackRows
                 rows={rows}
                 scrollTop={scrollTop}

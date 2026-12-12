@@ -5,7 +5,7 @@
  * the panel's playhead loop through `readoutRef`), the Edit Preview toggle and a note (a file no
  * director uses has no Preview; a refusal).
  */
-import type { ReactNode, Ref } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { IconButton, Toggle, Tooltip } from '../kit';
 
 const GLYPH = { width: 10, height: 10, viewBox: '0 0 10 10', fill: 'currentColor' } as const;
@@ -37,11 +37,34 @@ export type TimelineNavProps = {
   onEnd: () => void;
   onPreview: (on: boolean) => void;
   readoutRef: Ref<HTMLSpanElement>;
-  readoutTip: string;
+  /**
+   * The readout's tooltip (seconds) at the playhead now. RB2 (L10): read when the pointer / focus
+   * enters and every TIP_FOLLOW_MS while it stays, so it follows a playing clock.
+   */
+  readoutTip: () => string;
   note: string | null;
 };
 
+/** How often the readout tooltip re-reads the playhead while hovered / focused. */
+export const TIP_FOLLOW_MS = 100;
+
 export function TimelineNav({ readoutRef, ...p }: TimelineNavProps) {
+  const readTip = useRef(p.readoutTip);
+  useEffect(() => {
+    readTip.current = p.readoutTip;
+  });
+  const [tip, setTip] = useState('');
+  const follow = useRef(0);
+  const stopTip = () => {
+    clearInterval(follow.current);
+    follow.current = 0;
+  };
+  const followTip = () => {
+    stopTip();
+    setTip(readTip.current());
+    follow.current = window.setInterval(() => setTip(readTip.current()), TIP_FOLLOW_MS);
+  };
+  useEffect(() => stopTip, []);
   return (
     <div className="rr-tl-toolbar" data-testid="timeline-nav">
       {p.head}
@@ -82,8 +105,16 @@ export function TimelineNav({ readoutRef, ...p }: TimelineNavProps) {
       <IconButton size="sm" label="Go to end (End)" data-testid="timeline-end" onClick={p.onEnd}>
         <Glyph d={ICONS.end} />
       </IconButton>
-      <Tooltip text={p.readoutTip}>
-        <span className="rr-tl-info rr-tl-frame" data-testid="timeline-frame" ref={readoutRef}>
+      <Tooltip text={tip}>
+        <span
+          className="rr-tl-info rr-tl-frame"
+          data-testid="timeline-frame"
+          ref={readoutRef}
+          onMouseEnter={followTip}
+          onMouseLeave={stopTip}
+          onFocus={followTip}
+          onBlur={stopTip}
+        >
           0
         </span>
       </Tooltip>

@@ -34,25 +34,32 @@ export function visibleClips(clips: readonly RowClip[], start: number, end: numb
   return clips.filter((c) => c.start <= end && c.start + c.duration >= start);
 }
 
-type Entry = { start: number; end: number; keys: readonly RowKey[]; clips: readonly RowClip[] };
+type Entry<T> = { start: number; end: number; items: readonly T[] };
 
-/** Visible keys and clips of a row, cached per row for the last range asked. */
+/**
+ * Visible keys and clips of a row, cached per row for the last range asked. RB2 (review L3): keys
+ * and clips have their own entries, so the painter's two calls with different ranges (keys with a
+ * margin for the diamonds) both hit on an unchanged frame.
+ */
 export function createVisibleMemo(): {
   keys: (row: Row, start: number, end: number) => readonly RowKey[];
   clips: (row: Row, start: number, end: number) => readonly RowClip[];
 } {
-  const cache = new WeakMap<Row, Entry>();
-  const entry = (row: Row, start: number, end: number): Entry => {
-    const hit = cache.get(row);
-    if (hit && hit.start === start && hit.end === end) return hit;
-    const { lo, hi } = keyIndexRange(row.keys, start, end);
-    const keys = lo === 0 && hi === row.keys.length ? row.keys : row.keys.slice(lo, hi);
-    const e: Entry = { start, end, keys, clips: visibleClips(row.clips, start, end) };
-    cache.set(row, e);
-    return e;
+  const cached = <T>(compute: (row: Row, start: number, end: number) => readonly T[]) => {
+    const cache = new WeakMap<Row, Entry<T>>();
+    return (row: Row, start: number, end: number): readonly T[] => {
+      const hit = cache.get(row);
+      if (hit && hit.start === start && hit.end === end) return hit.items;
+      const items = compute(row, start, end);
+      cache.set(row, { start, end, items });
+      return items;
+    };
   };
   return {
-    keys: (row, start, end) => entry(row, start, end).keys,
-    clips: (row, start, end) => entry(row, start, end).clips,
+    keys: cached((row, start, end) => {
+      const { lo, hi } = keyIndexRange(row.keys, start, end);
+      return lo === 0 && hi === row.keys.length ? row.keys : row.keys.slice(lo, hi);
+    }),
+    clips: cached((row, start, end) => visibleClips(row.clips, start, end)),
   };
 }

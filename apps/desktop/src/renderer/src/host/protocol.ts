@@ -20,6 +20,7 @@ import type { FieldStats } from '@render-riff/field';
 import type { ParamValue } from '@render-riff/params';
 import type { GraphCapture } from '@render-riff/render-graph';
 import type {
+  Entity,
   ModuleInfo,
   OverridePatch,
   PropMeta,
@@ -293,6 +294,12 @@ export interface EngineRequests {
    * `+ Track` param picker lists them; a param track naming none of them shows as unsupported.
    */
   'params.declared': { req: Record<string, never>; res: { params: DeclaredParam[] } };
+  /**
+   * RB2 (decision 0029 D2): the entities with these ids as the output renders them now (the
+   * effective scene: authored + the scripts' patch + the timeline layer; null: not there). The
+   * Timeline panel's `+ Key` in Play takes the live value of a channel without keys from them.
+   */
+  'scene.liveEntities': { req: { ids: string[] }; res: { entities: (Entity | null)[] } };
 }
 
 /** TB7b: one declared param (`params.declared`). */

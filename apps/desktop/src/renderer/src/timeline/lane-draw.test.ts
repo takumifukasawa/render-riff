@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createTimelineAsset, type TimelineKey, type TimelineTrack } from '@render-riff/timeline';
 import type { TimelineTokens } from '../kit';
-import { drawLanes } from './lane-draw';
+import { drawLanes, KEY_MIN_PX, type LaneMarks } from './lane-draw';
 import { gestureAsset } from './gesture-fixtures';
-import { selectedClipIds, selectedKeyDrawIds } from './edit-selection';
-import { buildRows, createVisibleMemo, flattenRows } from './view-model';
+import { rowKeyDrawId, selectedClipIds, selectedKeyDrawIds } from './edit-selection';
+import { buildRows, createVisibleMemo, flattenRows, frameAll } from './view-model';
 
 const tokens: TimelineTokens = {
   laneBg: 'a',
@@ -108,6 +108,70 @@ describe('TB7a: drawLanes draws only the visible range', () => {
 
   it('a range with no keys draws none', () => {
     expect(draw(-1_000_000, 0.1).keys).toBe(0);
+  });
+});
+
+describe('RB2 (L4): fit-all decimates keys closer than KEY_MIN_PX', () => {
+  /** One track with `n` keys over 100 000 ticks. */
+  function denseAsset(n: number) {
+    const a = createTimelineAsset(100_000);
+    const keys: TimelineKey[] = [];
+    for (let i = 0; i < n; i++)
+      keys.push({ tick: Math.floor((i * 100_000) / n), value: i, interpolation: 'linear' });
+    a.tracks = [
+      {
+        id: 't',
+        kind: 'property',
+        binding: 'Cam',
+        clips: [
+          {
+            id: 'c',
+            start: 0,
+            duration: 100_000,
+            curves: [{ property: 'transform.t', channel: 0, keys }],
+          },
+        ],
+      },
+    ];
+    return a;
+  }
+  const fit = (asset: ReturnType<typeof createTimelineAsset>, w: number, marks?: LaneMarks) => {
+    const rows = flattenRows(buildRows({ asset, scene: null, declaredParams: null }), new Set());
+    const { ctx } = countingCtx();
+    const t0 = performance.now();
+    const keys = drawLanes(ctx, w, 24 * 60, tokens, {
+      rows,
+      viewport: frameAll(asset.duration, w, 1),
+      scrollTop: 0,
+      duration: asset.duration,
+      memo: createVisibleMemo(),
+      ...(marks ? { marks } : {}),
+    });
+    return { keys, ms: performance.now() - t0, rows };
+  };
+
+  it('10 000 keys in one row draw at most one per KEY_MIN_PX', () => {
+    const r = fit(denseAsset(10_000), 800);
+    expect(r.keys).toBeGreaterThan(100);
+    expect(r.keys).toBeLessThanOrEqual(800 / KEY_MIN_PX + 1);
+  });
+
+  it('50 tracks x 200 keys at fit-all stay bounded by the width per row, in a few ms', () => {
+    const asset = bigAsset();
+    const r = fit(asset, 400);
+    const visibleRows = r.rows.filter((x) => x.summary).length;
+    expect(r.keys).toBeLessThanOrEqual(visibleRows * (400 / KEY_MIN_PX + 1));
+    expect(r.ms).toBeLessThan(50);
+  });
+
+  it('a selected key is drawn even when a neighbour is closer than KEY_MIN_PX', () => {
+    const asset = denseAsset(10_000);
+    const all = fit(asset, 800).keys;
+    const rows = flattenRows(buildRows({ asset, scene: null, declaredParams: null }), new Set());
+    const row = rows.find((x) => x.row.keys.length > 0)!.row;
+    const ids = new Set(row.keys.slice(1, 4).map((k) => rowKeyDrawId(k)));
+    const marked = fit(asset, 800, { keys: ids, clips: new Set(), invalid: false }).keys;
+    expect(marked).toBeGreaterThan(all);
   });
 });
 

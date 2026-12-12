@@ -163,7 +163,10 @@ export type PanelTimeline =
 export function panelTimeline(
   director: PanelDirector | null,
   files: TimelineSnapshot | null,
+  /** RB2 (L8): the editor scene is there (before it loads no director is known yet). */
+  sceneLoaded = true,
 ): PanelTimeline {
+  if (!director && !sceneLoaded) return { kind: 'empty', message: 'Loading the scene' };
   if (!director) return { kind: 'empty', message: 'No Timeline Director in the scene' };
   if (!director.timeline)
     return { kind: 'empty', message: 'The Timeline Director has no timeline' };

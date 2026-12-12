@@ -28,6 +28,9 @@ import type { EditTarget } from './edit-target';
 
 type Report = (problem: string | null) => void;
 
+/** A drag whose transaction cannot open (another edit holds the document). */
+export const BEGIN_REFUSED = 'Cannot edit now (another edit is open)';
+
 export type NumberEdit = (
   label: string,
   opsOf: (start: TimelineAsset, v: number) => DocOp[],
@@ -55,6 +58,8 @@ export function useNumberEdit(target: EditTarget | null, report: Report): Number
       onDragStart: () => {
         const doc = target?.doc() ?? null;
         drag.current = doc && target!.begin(label) ? { target: target!, start: doc } : null;
+        // RB2 (L11): a drag that cannot open its transaction says why (as the lanes do)
+        if (doc && !drag.current) report(BEGIN_REFUSED);
       },
       onDrag: (v) => {
         const d = drag.current;

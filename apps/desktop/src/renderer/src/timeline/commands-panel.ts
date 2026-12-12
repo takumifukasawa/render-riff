@@ -8,9 +8,12 @@
  *   keep their own keys), and `scene.undo|redo|delete|...` are disabled there (`timelineFocused`).
  * - The panel hook: the commands that depend on the panel's state (its selection, the track under
  *   edit, the zoom) call back into it. The panel (TB7b / c) registers a `TimelinePanelHandle` while
- *   mounted (`registerTimelinePanel`); until then they answer "no Timeline panel".
+ *   mounted (`registerTimelinePanel`); until then they answer "no Timeline panel". RB2: it
+ *   registers in every state; a read-only or empty panel answers with its own reason
+ *   (`panelUnavailable`).
  */
 import type { TimelineDirectorParam } from '../../../shared/api/methods-timeline';
+import { createApiError } from '../../../shared/api/protocol';
 import { focusScope } from '../hierarchy/hierarchy-state';
 
 /** The attribute that marks the Timeline panel's root (`timelinePanelProps`). */
@@ -81,3 +84,11 @@ export function registerTimelinePanel(handle: TimelinePanelHandle): () => void {
 }
 
 export const getTimelinePanel = (): TimelinePanelHandle | null => panel;
+
+/**
+ * RB2: what a registered panel's `addKey` / `deleteSelection` / `frameAll` throw when it cannot act
+ * (read-only, or no timeline shown): a `disabled` ApiError with the panel's own reason.
+ */
+export function panelUnavailable(reason: string): never {
+  throw createApiError('disabled', reason, { reason: 'panelUnavailable' });
+}

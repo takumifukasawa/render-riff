@@ -39,6 +39,13 @@ describe('createVisibleMemo', () => {
     expect(m.keys(x, 0, 1e9)).not.toBe(m.keys(other, 0, 1e9));
     expect(m.keys(x, 0, 1e9)).toBe(x.keys);
   });
+  it('keys and clips asked with different ranges both hit on the next identical call (RB2 L3)', () => {
+    const m = createVisibleMemo();
+    const clips = m.clips(x, 0, 6000);
+    const keys = m.keys(x, -10, 6010);
+    expect(m.clips(x, 0, 6000)).toBe(clips);
+    expect(m.keys(x, -10, 6010)).toBe(keys);
+  });
   it('clips overlapping the range', () => {
     expect(visibleClips(x.clips, 12500, 19000).map((c) => c.id)).toEqual([]);
     expect(visibleClips(x.clips, 11000, 21000).map((c) => c.id)).toEqual(['c1', 'c2']);

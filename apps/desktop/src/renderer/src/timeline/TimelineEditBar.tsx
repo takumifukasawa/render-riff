@@ -5,7 +5,7 @@
  * row's tracks and Rebind of an unresolved binding to the selected entity. Every action is one
  * undo step of the timeline document; a refusal is reported by the panel.
  */
-import { useLayoutEffect } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import type { Entity, Scene, SceneRegistry } from '@render-riff/scene';
 import type { DocOp, TimelineAsset } from '@render-riff/timeline';
 import { Button, DropdownMenu, NumberField, type MenuItem } from '../kit';
@@ -26,6 +26,7 @@ import {
   type KeyTarget,
   type TrackChoice,
 } from './edit-tracks';
+import type { KeyValueNeed, KeyValues } from './key-values';
 import type { NumberEdit } from './TimelineDetail';
 import type { KeyRef } from './gesture-refs';
 import type { Row } from './view-model';
@@ -48,11 +49,18 @@ export type TimelineEditBarProps = {
   row: Row | null;
   playheadTick: () => number;
   report: (problem: string | null) => void;
+  /** RB2: a hint, not a refusal (shown in the panel, not written to the Console). */
+  hint?: (text: string) => void;
   numberEdit: NumberEdit;
   /** Keys added at the playhead (the panel selects them). */
   onKeysAdded: (keys: KeyRef[]) => void;
   /** TB7c: `+ Key` for command `timeline.addKey` (K); null while there is nothing to key. */
-  addKeyRef?: { current: (() => void) | null };
+  addKeyRef?: { current: (() => unknown) | null };
+  /**
+   * RB2 (0029 D2): read the current values at the press (Edit: fresh params; Play: the output's
+   * live values). Absent (tests, the design reference): the scene / last known params, at once.
+   */
+  readValues?: ((need: KeyValueNeed) => Promise<KeyValues>) | undefined;
 };
 
 export function TimelineEditBar({ addKeyRef, ...p }: TimelineEditBarProps) {
@@ -77,40 +85,84 @@ export function TimelineEditBar({ addKeyRef, ...p }: TimelineEditBarProps) {
         ? [{ id: 'none:param', label: 'No untracked params', enabled: false }]
         : paramChoices.map((c) => ({ id: c.id, label: c.label, testId: `timeline-add-${c.id}` }))),
   ];
-  const addTrack = (id: string) => {
-    const choice = choices.get(id);
-    if (!choice) return;
+  /** The track for `choice` (an entity's first key from `from`, the entity's values now). */
+  const trackWith = (choice: TrackChoice, from: Entity | null, tick: number) => {
     const r = addTrackFromChoice(asset, choice, {
       binding: entity?.name ?? '',
-      entity: choice.kind === 'param' ? null : entity,
-      playheadTick: p.playheadTick(),
+      entity: choice.kind === 'param' ? null : from,
+      playheadTick: tick,
       tpf,
     });
     if ('problem' in r) report(r.problem);
     else apply(r.ops, `Add track ${r.trackId}`);
   };
+  const addTrack = (id: string) => {
+    const choice = choices.get(id);
+    if (!choice) return;
+    const tick = p.playheadTick();
+    // RB2 (D2): in Play an entity's first key takes the value the output shows
+    if (!p.readValues || choice.kind === 'param' || !entity) return trackWith(choice, entity, tick);
+    const at = entity;
+    return p.readValues({ entities: [at.id], params: false }).then(
+      (v) => latest.current.trackWith(choice, (v.live && v.liveEntity(at.id)) || at, tick),
+      () => latest.current.trackWith(choice, at, tick),
+    );
+  };
 
   // + Key: the curves under the selected row, at the playhead (D2)
   const targets = row ? rowKeyTargets(asset, row) : [];
   const resolver = p.scene ? createBindingResolver(p.scene, p.director as never) : null;
-  const sceneValue = (t: KeyTarget) => {
-    if (t.binding === null) {
-      const track = asset.tracks.find((x) => x.id === t.trackId);
-      const param =
-        track?.kind === 'param' ? p.params?.find((x) => x.id === track.param) : undefined;
-      return param ? paramChannelValue(param, t.curve.channel) : null;
-    }
-    const id = resolver ? resolveBinding(resolver, t.binding).entity : null;
-    const e = id ? p.scene!.entities.find((x) => x.id === id) : undefined;
-    return e ? entityCurveValue(e, t.curve) : null;
+  const entityOf = (t: KeyTarget): string | null =>
+    resolver && t.binding !== null ? resolveBinding(resolver, t.binding).entity : null;
+  const paramValue = (t: KeyTarget, params: readonly DeclaredParam[] | null) => {
+    const track = asset.tracks.find((x) => x.id === t.trackId);
+    const param = track?.kind === 'param' ? params?.find((x) => x.id === track.param) : undefined;
+    return param ? paramChannelValue(param, t.curve.channel) : null;
   };
-  const addKey = () => {
-    const r = addKeysAtPlayhead(asset, tpf, targets, p.playheadTick(), sceneValue);
+  /** Keys at `tick`; `v`: the values read at the press (null: the scene / last known params). */
+  const keyWith = (tick: number, v: KeyValues | null) => {
+    const params = v?.params ?? p.params;
+    const sceneValue = (t: KeyTarget) => {
+      if (t.binding === null) return paramValue(t, params);
+      const id = entityOf(t);
+      const e = id ? p.scene!.entities.find((x) => x.id === id) : undefined;
+      return e ? entityCurveValue(e, t.curve) : null;
+    };
+    // Play: the output's live value wins over the curve (D2)
+    const live = v?.live
+      ? (t: KeyTarget) => {
+          if (t.binding === null) return v.params ? paramValue(t, v.params) : null;
+          const id = entityOf(t);
+          const e = id ? v.liveEntity(id) : null;
+          return e ? entityCurveValue(e, t.curve) : null;
+        }
+      : undefined;
+    const r = addKeysAtPlayhead(asset, tpf, targets, tick, sceneValue, live);
     if (r.ops.length > 0) {
       const problem = target.apply(r.ops, 'Add key');
       report(problem ?? (r.problems.length > 0 ? r.problems.join('; ') : null));
       if (!problem) p.onKeysAdded(r.keys);
-    } else report(r.problems[0] ?? 'Select a track row to key');
+    } else if (r.problems.length > 0) report(r.problems[0]!);
+    else (p.hint ?? report)('Select a track row to key');
+  };
+  // the answer acts on what the bar shows then (the latest render's closures)
+  const latest = useRef({ keyWith, trackWith });
+  useLayoutEffect(() => {
+    latest.current = { keyWith, trackWith };
+  });
+  const addKey = () => {
+    const tick = p.playheadTick();
+    if (!p.readValues) return keyWith(tick, null);
+    const ids = new Set<string>();
+    for (const t of targets) {
+      const id = entityOf(t);
+      if (id) ids.add(id);
+    }
+    const need = { entities: [...ids], params: targets.some((t) => t.binding === null) };
+    return p.readValues(need).then(
+      (v) => latest.current.keyWith(tick, v),
+      () => latest.current.keyWith(tick, null),
+    );
   };
 
   const canKey = targets.length > 0;

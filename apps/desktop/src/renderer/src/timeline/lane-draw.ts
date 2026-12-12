@@ -46,6 +46,9 @@ function diamond(ctx: CanvasRenderingContext2D, x: number, y: number, r: number)
   ctx.closePath();
 }
 
+/** Keys nearer than this (px) to the last drawn one in a row are not drawn again (decimation). */
+export const KEY_MIN_PX = 2;
+
 /** The clip lanes: alternating row bands, clip bars with ease ramps, keys and event markers. */
 export function drawLanes(
   ctx: CanvasRenderingContext2D,
@@ -97,10 +100,15 @@ export function drawLanes(
         ctx.stroke();
       }
     }
+    // RB2 (L4): at fit-all thousands of keys share a few pixels: a key closer than KEY_MIN_PX to
+    // the last one drawn in the row is skipped (a selected key is always drawn)
+    let lastX = -Infinity;
     for (const k of s.memo.keys(fr.row, range.start - margin, range.end + margin)) {
       const x = tickToX(s.viewport, k.tick);
-      diamond(ctx, x, yc, t.keyR);
       const picked = !!s.marks?.keys.has(rowKeyDrawId(k));
+      if (!picked && x - lastX < KEY_MIN_PX) continue;
+      lastX = x;
+      diamond(ctx, x, yc, t.keyR);
       ctx.fillStyle = picked
         ? s.marks!.invalid
           ? t.invalid

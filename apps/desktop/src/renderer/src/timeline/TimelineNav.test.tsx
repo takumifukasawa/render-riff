@@ -8,11 +8,14 @@ import { createSceneRegistry, type Scene } from '@render-riff/scene';
 import { ticksPerFrame } from '@render-riff/timeline';
 import type { ApiTimelineState } from '../../../shared/api/methods-timeline';
 import type { TimelineTransport } from '../api/timeline-transport';
+import { getConsoleLog, linesConsoleLog } from '../console/console-log';
 import { getTimelinePanel, inTimelinePanel } from './commands-panel';
 import { applyTimelineSnapshot, createTimelineDocs, timelineDoc, type TimelineDocs } from './docs';
 import { docsEditTarget } from './edit-target';
 import { gestureAsset } from './gesture-fixtures';
-import { TimelineView, type TimelineViewProps } from './TimelinePanel';
+import { TimelineEmpty, TimelineView, type TimelineViewProps } from './TimelinePanel';
+import { TIP_FOLLOW_MS } from './TimelineNav';
+import { secondsTip } from './panel-model';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -85,7 +88,10 @@ function docsWith(): TimelineDocs {
   });
   applyTimelineSnapshot(docs, {
     seq: 1,
-    timelines: [{ name: 'a', status: 'ok', timeline: gestureAsset(), rev: 1 }],
+    timelines: [
+      { name: 'a', status: 'ok', timeline: gestureAsset(), rev: 1 },
+      { name: 'b', status: 'ok', timeline: gestureAsset(), rev: 1 },
+    ],
   });
   return docs;
 }
@@ -200,6 +206,65 @@ describe('Timeline panel transport and scrub (DOM)', () => {
     ]);
   });
 
+  it('the frame readout tooltip follows the playhead while hovered (RB2 L10)', async () => {
+    const docs = docsWith();
+    const asset = timelineDoc(docs, 'a')!;
+    const tpf = ticksPerFrame(asset.tickResolution, asset.displayRate)!;
+    const { t } = fakeTransport();
+    act(() => root.render(<TimelineView {...props(docs, t)} />));
+    const readout = tid('timeline-frame');
+    act(() => void readout.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
+    expect(readout.getAttribute('data-tip')).toBe(secondsTip(0, asset.tickResolution, tpf));
+    pointer(tid('timeline-ruler'), 'pointerdown', tpf * 30);
+    pointer(tid('timeline-ruler'), 'pointerup', tpf * 30);
+    await act(() => new Promise((r) => setTimeout(r, TIP_FOLLOW_MS * 2)));
+    expect(readout.getAttribute('data-tip')).toBe(secondsTip(tpf * 30, asset.tickResolution, tpf));
+  });
+
+  it('Escape during a ruler scrub puts the playhead back (RB2 L2)', async () => {
+    const docs = docsWith();
+    const asset = timelineDoc(docs, 'a')!;
+    const tpf = ticksPerFrame(asset.tickResolution, asset.displayRate)!;
+    const { t, calls } = fakeTransport();
+    act(() => root.render(<TimelineView {...props(docs, t)} />));
+    const ruler = tid('timeline-ruler');
+    pointer(ruler, 'pointerdown', tpf * 3);
+    pointer(ruler, 'pointermove', tpf * 6);
+    runFrames();
+    expect(tid('timeline-frame').textContent).toBe('6');
+    act(
+      () =>
+        void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
+    );
+    expect(tid('timeline-frame').textContent).toBe('0');
+    pointer(ruler, 'pointermove', tpf * 8); // the scrub is over: moves do nothing
+    pointer(ruler, 'pointerup', tpf * 8);
+    runFrames();
+    await flush();
+    const seeks = calls.filter((c) => c[0] === 'seek').map((c) => (c[1] as { tick: number }).tick);
+    expect(seeks.at(-1)).toBe(0);
+    expect(tid('timeline-frame').textContent).toBe('0');
+  });
+
+  it('the toolbar zoom buttons zoom around the lane centre and Fit frames all (RB2 L9)', () => {
+    const docs = docsWith();
+    const asset = timelineDoc(docs, 'a')!;
+    const tpf = ticksPerFrame(asset.tickResolution, asset.displayRate)!;
+    const { t } = fakeTransport();
+    act(() => root.render(<TimelineView {...props(docs, t)} />));
+    pointer(tid('timeline-ruler'), 'pointerdown', tpf * 5);
+    pointer(tid('timeline-ruler'), 'pointerup', tpf * 5);
+    const x = () =>
+      parseFloat(tid('timeline-playhead').style.transform.slice('translateX('.length));
+    expect(x()).toBe(tpf * 5); // 1 px per tick before layout (the zoom-in limit)
+    click(tid('timeline-zoom-out'));
+    expect(x()).toBeCloseTo((tpf * 5) / 1.5);
+    click(tid('timeline-zoom-in'));
+    expect(x()).toBeCloseTo(tpf * 5);
+    click(tid('timeline-zoom-fit'));
+    expect(x()).not.toBeCloseTo(tpf * 5);
+  });
+
   it('a file no director uses: the playhead is local, play and Preview are off', async () => {
     const docs = docsWith();
     const asset = timelineDoc(docs, 'a')!;
@@ -218,17 +283,62 @@ describe('Timeline panel transport and scrub (DOM)', () => {
     expect(getTimelinePanel()?.director?.()).toBeUndefined();
   });
 
+  it('a timeline switch starts the view afresh (no scrub, row or problem carried over)', () => {
+    const docs = docsWith();
+    const asset = timelineDoc(docs, 'a')!;
+    const tpf = ticksPerFrame(asset.tickResolution, asset.displayRate)!;
+    const { t } = fakeTransport();
+    act(() => root.render(<TimelineView {...props(docs, t)} />));
+    pointer(tid('timeline-ruler'), 'pointerdown', tpf * 5);
+    pointer(tid('timeline-ruler'), 'pointerup', tpf * 5);
+    act(() => tid('timeline-row-binding:Cam').click());
+    act(() => void getTimelinePanel()!.deleteSelection());
+    expect(tid('timeline-frame').textContent).toBe('5');
+    expect(tid('timeline-row-binding:Cam').getAttribute('aria-selected')).toBe('true');
+    const b = props(docs, t, { ...DIRECTOR, entity: 'd2', timeline: 'b' });
+    const edit = { ...b.edit!, target: docsEditTarget(docs, 'b') };
+    act(() =>
+      root.render(<TimelineView {...b} name="b" asset={timelineDoc(docs, 'b')!} edit={edit} />),
+    );
+    expect(tid('timeline-frame').textContent).toBe('0');
+    expect(tid('timeline-row-binding:Cam').getAttribute('aria-selected')).toBe('false');
+    expect(document.querySelector('[data-testid="timeline-problem"]')).toBeNull();
+    expect(getTimelinePanel()!.timeline()).toBe('b');
+  });
+
+  it('a read-only or empty panel registers and answers with its own reason', () => {
+    const docs = docsWith();
+    const { t } = fakeTransport();
+    act(() => root.render(<TimelineView {...props(docs, t)} edit={null} />));
+    const ro = getTimelinePanel()!;
+    expect(() => ro.addKey()).toThrow(/read-only/);
+    expect(() => ro.deleteSelection()).toThrow(/read-only/);
+    act(() => void ro.frameAll()); // F still fits the view
+    act(() =>
+      root.render(
+        <TimelineEmpty head={null} note={null} message="Loading the scene" director={null} />,
+      ),
+    );
+    const empty = getTimelinePanel()!;
+    expect(empty.timeline()).toBeNull();
+    expect(() => empty.addKey()).toThrow(/No timeline shown: Loading the scene/);
+    expect(() => empty.frameAll()).toThrow(/Loading the scene/);
+  });
+
   it('timeline.deleteSelection / frameAll / addKey through the panel hook', () => {
     const docs = docsWith();
     const { t } = fakeTransport();
     act(() => root.render(<TimelineView {...props(docs, t)} />));
     const panel = getTimelinePanel()!;
     const before = timelineDoc(docs, 'a');
-    act(() => void panel.deleteSelection()); // nothing selected: a refusal line, no edit
+    const logged = linesConsoleLog(getConsoleLog()).length;
+    act(() => void panel.deleteSelection()); // nothing selected: a hint, no edit
     expect(timelineDoc(docs, 'a')).toBe(before);
     expect(tid('timeline-problem').textContent).toMatch(/Nothing selected/);
     act(() => void panel.addKey()); // no track row selected
     expect(tid('timeline-problem').textContent).toMatch(/track row/);
+    // RB2 (L5): hints are not Console warnings
+    expect(linesConsoleLog(getConsoleLog()).length).toBe(logged);
     act(() => void panel.frameAll());
   });
 });
