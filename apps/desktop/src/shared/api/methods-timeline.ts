@@ -98,6 +98,8 @@ export type TimelineCreateResult = { seq: number; name: string };
 /** Limits of one `timeline.apply` (shape check; decision 0029 §4). */
 export const TIMELINE_APPLY_MAX_OPS = 5000;
 export const TIMELINE_APPLY_MAX_BYTES = 8 * 1024 * 1024;
+/** `timeline.apply`'s `label` (the undo step name), in characters. */
+export const TIMELINE_APPLY_MAX_LABEL = 200;
 
 const NO_PARAMS = { type: 'object', properties: {}, additionalProperties: false } as const;
 
@@ -234,7 +236,12 @@ export const TIMELINE_API_METHODS: readonly ApiMethodSpec[] = [
             additionalProperties: false,
           },
         },
-        label: { type: 'string', description: 'The undo step name.' },
+        label: {
+          type: 'string',
+          minLength: 1,
+          maxLength: TIMELINE_APPLY_MAX_LABEL,
+          description: 'The undo step name.',
+        },
       },
       additionalProperties: false,
     },

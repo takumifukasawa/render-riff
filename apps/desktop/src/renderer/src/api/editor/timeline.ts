@@ -11,6 +11,7 @@
  */
 import {
   TIMELINE_APPLY_MAX_BYTES,
+  TIMELINE_APPLY_MAX_LABEL,
   TIMELINE_APPLY_MAX_OPS,
   type TimelineApplyResult,
   type TimelineCreateResult,
@@ -21,8 +22,12 @@ import {
 import { createApiError } from '../../../../shared/api/protocol';
 import type { TimelineCreateOptions, TimelineWriteResult } from '../../../../shared/timeline-files';
 import {
+  MAX_TIMELINE_FILE_BYTES,
+  applyDocOps,
   estimateDocOpsBytes,
+  estimateJsonBytes,
   isTimelineName,
+  serializeTimelineFile,
   type DocOp,
   type TimelineAsset,
 } from '@render-riff/timeline';
@@ -144,6 +149,30 @@ function assertReady(ed: EditorTimelineEditing): void {
 const bad = (message: string, path: (string | number)[], data: Record<string, unknown> = {}) =>
   createApiError('invalid', message, { path, ...data });
 
+function utf8Bytes(s: string): number {
+  let n = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+      n += 4; // a surrogate pair
+      i++;
+    } else n += 3;
+  }
+  return n;
+}
+
+/**
+ * The bytes of `doc` as a timeline file, or null when it is surely below the 16 MB file limit
+ * (the cheap estimate, cached per subtree, is far under it: a file is at most a few times the
+ * estimate's size, so only a large document is serialized).
+ */
+export function timelineFileBytesNearLimit(doc: unknown): number | null {
+  if (estimateJsonBytes(doc) < MAX_TIMELINE_FILE_BYTES / 8) return null;
+  return utf8Bytes(serializeTimelineFile(doc as TimelineAsset));
+}
+
 /** The ops of a `timeline.apply` call; throws `invalid` + `data.path`. */
 export function parseTimelineApplyOps(raw: unknown): DocOp[] {
   if (!Array.isArray(raw) || raw.length === 0) throw bad('ops must be a non-empty array', ['ops']);
@@ -227,6 +256,18 @@ export function timelineApply(
   const label = p['label'];
   if (label !== undefined && (typeof label !== 'string' || label.trim() === ''))
     throw bad('label must be a non-empty string', ['label']);
+  if (typeof label === 'string' && label.length > TIMELINE_APPLY_MAX_LABEL)
+    throw bad(`label is at most ${TIMELINE_APPLY_MAX_LABEL} characters (got ${label.length})`, [
+      'label',
+    ]);
+  // the label is kept in the undo step: it counts toward the call's bytes (values are cached)
+  if (
+    typeof label === 'string' &&
+    estimateDocOpsBytes(ops) + 16 + 2 * label.length > TIMELINE_APPLY_MAX_BYTES
+  )
+    throw bad(`the ops and label hold more than ${TIMELINE_APPLY_MAX_BYTES / (1024 * 1024)} MB`, [
+      'ops',
+    ]);
   const f = timelineFileOf(docs, p['name']);
   assertReady(ed);
   const name = f.name;
@@ -241,6 +282,22 @@ export function timelineApply(
         reason: 'a drag is open on this timeline',
       }),
     );
+  // the result must still fit a timeline file (main refuses to write more than 16 MB): refused
+  // here, before it applies, not by every autosave after it
+  const pre = applyDocOps(f.history!.doc, ops);
+  if (pre.ok) {
+    const bytes = timelineFileBytesNearLimit(pre.doc);
+    if (bytes !== null && bytes > MAX_TIMELINE_FILE_BYTES) {
+      const mb = (n: number) => String(Math.round((n / (1024 * 1024)) * 10) / 10);
+      throw refuse(
+        bad(
+          `the timeline file would be ${mb(bytes)} MB, larger than the ${mb(MAX_TIMELINE_FILE_BYTES)} MB limit`,
+          ['ops'],
+          { problems: [{ path: '$', message: `larger than ${mb(MAX_TIMELINE_FILE_BYTES)} MB` }] },
+        ),
+      );
+    }
+  }
   const r = editTimelineDoc(docs!, name, ops, what);
   if (!r.ok) {
     const e = r.error;
