@@ -1,0 +1,351 @@
+/**
+ * Timeline panel editing, tracks and keys at the playhead (TB7b, decision 0029 §7 / D2 / D4).
+ *
+ * - `+ Track` choices: from the selected entity (Transform position / rotation / scale, the
+ *   numeric props of its schema-defined components, Activation) or a param the output declares
+ *   (`params.declared`). A new track binds the entity BY NAME (0028 §11: only the timeline is
+ *   edited); a name several entities share is used anyway and the row shows red (D4).
+ * - A new property / param track gets one clip over the whole timeline with one key per channel
+ *   at the playhead, holding the value shown now (D2), so it appears with its rows at once.
+ * - Remove: every track under a row. Rebind: a track's binding becomes another entity's name.
+ * - Add key at the playhead (D2): the value the curve has there; a channel without keys takes the
+ *   scene's (or the param's) current value.
+ * Plain data + functions.
+ */
+import type { ComponentItem, Entity, PropMeta, Scene, SceneRegistry } from '@render-riff/scene';
+import {
+  bindCurve,
+  evalCurve,
+  type DocOp,
+  type KeyValue,
+  type PropertyCurve,
+  type TimelineAsset,
+  type TimelineKey,
+  type TimelineTrack,
+  type TransformProperty,
+} from '@render-riff/timeline';
+import type { DeclaredParam } from '../host/protocol';
+import { addKeyOps, addTrackOps, removeTracksOps } from './gesture';
+import { curveIdOf, type AnyCurve, type CurveSpec, type KeyRef } from './gesture-refs';
+import { snapToDisplayFrame, type Row } from './view-model';
+
+export type TrackChoice =
+  | { id: string; label: string; kind: 'transform'; property: TransformProperty }
+  | {
+      id: string;
+      label: string;
+      kind: 'component';
+      /** `<type id>[#n]` (n-th component of the type, 0-based; no suffix for the first). */
+      component: string;
+      property: string;
+      /** Channels of a tuple prop (vec3 / colour 3); 0 = a single number. */
+      channels: number;
+    }
+  | { id: string; label: string; kind: 'activation' }
+  | { id: string; label: string; kind: 'param'; param: DeclaredParam };
+
+const TRANSFORM: readonly { property: TransformProperty; label: string }[] = [
+  { property: 'transform.t', label: 'Position' },
+  { property: 'transform.r', label: 'Rotation' },
+  { property: 'transform.s', label: 'Scale' },
+];
+
+/** The `<type>[#n]` address of each component of the entity (0028 §2). */
+export function componentAddresses(e: Entity): { item: ComponentItem; address: string }[] {
+  const seen = new Map<string, number>();
+  return e.components.map((item) => {
+    const n = seen.get(item.type) ?? 0;
+    seen.set(item.type, n + 1);
+    return { item, address: n === 0 ? item.type : `${item.type}#${n}` };
+  });
+}
+
+const numericChannels = (m: PropMeta): number | null =>
+  m.kind === 'number' ? 0 : m.kind === 'vec3' || m.kind === 'color' ? 3 : null;
+
+/** What `+ Track` offers for an entity. */
+export function entityTrackChoices(e: Entity, registry: SceneRegistry): TrackChoice[] {
+  const out: TrackChoice[] = TRANSFORM.map((t) => ({
+    id: t.property,
+    label: t.label,
+    kind: 'transform' as const,
+    property: t.property,
+  }));
+  for (const { item, address } of componentAddresses(e)) {
+    const def = registry.components.get(item.type);
+    for (const m of def?.props ?? []) {
+      const channels = numericChannels(m);
+      if (channels === null || m.key === 'enabled') continue;
+      out.push({
+        id: `${address}/${m.key}`,
+        label: `${def!.label}${address === item.type ? '' : address.slice(item.type.length)} ${m.label}`,
+        kind: 'component',
+        component: address,
+        property: m.key,
+        channels,
+      });
+    }
+  }
+  out.push({ id: 'activation', label: 'Activation', kind: 'activation' });
+  return out;
+}
+
+/** What `+ Track` offers for params (every declared param; the ones already tracked are left out). */
+export function paramTrackChoices(
+  asset: TimelineAsset,
+  params: readonly DeclaredParam[],
+): TrackChoice[] {
+  const used = new Set(asset.tracks.flatMap((t) => (t.kind === 'param' ? [t.param] : [])));
+  return params
+    .filter((p) => !used.has(p.id))
+    .map((p) => ({ id: `param:${p.id}`, label: p.id, kind: 'param' as const, param: p }));
+}
+
+/** The scene value of a curve's target on an entity (null: no such field / not a value). */
+export function entityCurveValue(e: Entity, curve: CurveSpec): KeyValue | null {
+  const ch = curve.channel;
+  if ('property' in curve && !('component' in curve)) {
+    const prop = (curve as { property: string }).property;
+    const v = e.transform[prop.slice('transform.'.length) as 't' | 'r' | 's'];
+    const x = v?.[ch ?? 0];
+    return typeof x === 'number' ? x : null;
+  }
+  if (!('component' in curve)) return null;
+  const cc = curve as { component: string; property: string };
+  const found = componentAddresses(e).find((c) => c.address === cc.component);
+  if (!found) return null;
+  let v: unknown = found.item.data;
+  for (const part of cc.property.split('.')) {
+    if (v === null || typeof v !== 'object') return null;
+    v = (v as Record<string, unknown>)[part];
+  }
+  if (ch !== undefined) v = Array.isArray(v) ? v[ch] : undefined;
+  return typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean' ? v : null;
+}
+
+/** The current value of a param channel (null: not a value). */
+export function paramChannelValue(p: DeclaredParam, channel: number | undefined): KeyValue | null {
+  const v = p.value;
+  const x = channel === undefined ? v : Array.isArray(v) ? v[channel] : undefined;
+  return typeof x === 'number' || typeof x === 'string' || typeof x === 'boolean' ? x : null;
+}
+
+const keyOf = (tick: number, value: KeyValue): TimelineKey => ({
+  tick,
+  value,
+  interpolation: typeof value === 'number' ? 'cubic' : 'constant',
+});
+
+const idPart = (s: string): string => s.replace(/[^A-Za-z0-9_.-]+/g, '-').replace(/^-+|-+$/g, '');
+
+/** An id no track, clip or marker of the file uses (ids are unique in a file): `<base>`, `<base>-2`, ... */
+export function uniqueFileId(asset: TimelineAsset, base: string): string {
+  const used = new Set<string>();
+  for (const t of asset.tracks) {
+    used.add(t.id);
+    if (t.kind === 'event') for (const m of t.markers) used.add(m.id);
+    else for (const c of t.clips) used.add(c.id);
+  }
+  if (!used.has(base)) return base;
+  for (let i = 2; ; i++) if (!used.has(`${base}-${i}`)) return `${base}-${i}`;
+}
+
+export type AddTrackContext = {
+  /** The binding name (the entity's name); unused for params. */
+  binding: string;
+  /** The entity the choice was made from (values of the new keys); null for params. */
+  entity: Entity | null;
+  playheadTick: number;
+  tpf: number;
+};
+
+/** Ops of a new track for `choice`; a problem text when it cannot be made. */
+export function addTrackFromChoice(
+  asset: TimelineAsset,
+  choice: TrackChoice,
+  ctx: AddTrackContext,
+): { ops: DocOp[]; trackId: string } | { problem: string } {
+  const at = Math.min(
+    Math.max(0, snapToDisplayFrame(ctx.playheadTick, ctx.tpf)),
+    Math.max(0, asset.duration - ctx.tpf),
+  );
+  const clip = { id: '', start: 0, duration: asset.duration };
+  const channelsOf = (n: number): (number | undefined)[] =>
+    n === 0 ? [undefined] : Array.from({ length: n }, (_, i) => i);
+  let track: TimelineTrack;
+  let base: string;
+  if (choice.kind === 'activation') {
+    base = `${ctx.binding}.activation`;
+    track = { id: '', kind: 'activation', binding: ctx.binding, clips: [clip] };
+  } else if (choice.kind === 'param') {
+    base = choice.param.id;
+    const curves = [];
+    for (const ch of channelsOf(choice.param.tuple)) {
+      const v = paramChannelValue(choice.param, ch);
+      if (v === null) return { problem: `param ${choice.param.id} has no value to key` };
+      curves.push({ ...(ch === undefined ? {} : { channel: ch }), keys: [keyOf(at, v)] });
+    }
+    track = { id: '', kind: 'param', param: choice.param.id, clips: [{ ...clip, curves }] };
+  } else {
+    if (!ctx.entity) return { problem: 'select an entity first' };
+    const specs: CurveSpec[] =
+      choice.kind === 'transform'
+        ? [0, 1, 2].map((channel) => ({ property: choice.property, channel }))
+        : channelsOf(choice.channels).map((ch) => ({
+            component: choice.component,
+            property: choice.property,
+            ...(ch === undefined ? {} : { channel: ch }),
+          }));
+    const curves: PropertyCurve[] = [];
+    for (const s of specs) {
+      const v = entityCurveValue(ctx.entity, s);
+      if (v === null) return { problem: `${choice.label}: no value on "${ctx.entity.name}"` };
+      curves.push({ ...(s as PropertyCurve), keys: [keyOf(at, v)] });
+    }
+    base = `${ctx.binding}.${choice.kind === 'transform' ? choice.property.slice('transform.'.length) : choice.property}`;
+    track = { id: '', kind: 'property', binding: ctx.binding, clips: [{ ...clip, curves }] };
+  }
+  track.id = uniqueFileId(asset, idPart(base) || 'track');
+  track.clips[0]!.id = uniqueFileId(asset, `${track.id}.clip`);
+  const ops = addTrackOps(asset, track);
+  return ops ? { ops, trackId: track.id } : { problem: `track ${track.id} exists` };
+}
+
+/** Every track id under a row (a binding row: all its tracks). */
+export function rowTrackIds(row: Row): string[] {
+  const out = new Set<string>();
+  const walk = (r: Row): void => {
+    if (r.trackId) out.add(r.trackId);
+    for (const c of r.clips) out.add(c.trackId);
+    for (const c of r.children) walk(c);
+  };
+  walk(row);
+  return [...out];
+}
+
+/** Remove every track under the rows. */
+export function removeRowsOps(asset: TimelineAsset, rows: readonly Row[]): DocOp[] {
+  return removeTracksOps(asset, [...new Set(rows.flatMap(rowTrackIds))]);
+}
+
+/** Bind the (non-param) tracks to `name` instead. */
+export function rebindOps(
+  asset: TimelineAsset,
+  trackIds: readonly string[],
+  name: string,
+): DocOp[] {
+  const ids = new Set(trackIds);
+  return asset.tracks
+    .filter((t) => ids.has(t.id) && t.kind !== 'param' && t.binding !== name)
+    .map((t) => ({ op: 'set', path: ['tracks', t.id, 'binding'], value: name }));
+}
+
+/** The entity a new track from the selection binds, by name: the selected entity (null: none). */
+export function selectedEntity(scene: Scene | null, id: string | null): Entity | null {
+  if (!scene || !id) return null;
+  return scene.entities.find((e) => e.id === id) ?? null;
+}
+
+// ---- keys at the playhead (D2) -----------------------------------------------------------------
+
+/** A curve a key can be added to: its track and its spec (curve without keys). */
+export type KeyTarget = { trackId: string; curve: CurveSpec; binding: string | null };
+
+/** The track-list row id a curve of a track shows in (as `buildRows`). */
+function curveRowId(t: TimelineTrack, c: AnyCurve): string {
+  const ch = c.channel === undefined ? '' : `/ch:${c.channel}`;
+  if (t.kind === 'param') return `param:${t.id}${ch}`;
+  if (t.kind !== 'property') return '';
+  const key =
+    'component' in c ? `${c.component}/${c.property}` : (c as { property: string }).property;
+  return `binding:${t.binding}/prop:${key}${ch}`;
+}
+
+const specOf = (c: AnyCurve): CurveSpec => {
+  const spec: Record<string, unknown> = { ...c };
+  delete spec['keys'];
+  return spec as CurveSpec;
+};
+
+/** The curves shown in `row` or under it (a binding row: all its property curves). */
+export function rowKeyTargets(asset: TimelineAsset, row: Row): KeyTarget[] {
+  const out = new Map<string, KeyTarget>();
+  for (const t of asset.tracks) {
+    if (t.kind !== 'property' && t.kind !== 'param') continue;
+    for (const clip of t.clips)
+      for (const c of clip.curves as AnyCurve[]) {
+        const id = curveRowId(t, c);
+        if (id !== row.id && !id.startsWith(`${row.id}/`)) continue;
+        const k = `${t.id}\u0000${curveIdOf(c)}`;
+        if (!out.has(k))
+          out.set(k, {
+            trackId: t.id,
+            curve: specOf(c),
+            binding: t.kind === 'property' ? t.binding : null,
+          });
+      }
+  }
+  return [...out.values()];
+}
+
+/** The value the curve shows at absolute `tick` (null: no clip there or no keys). */
+export function curveValueAt(
+  asset: TimelineAsset,
+  target: KeyTarget,
+  tick: number,
+): KeyValue | null {
+  const t = asset.tracks.find((x) => x.id === target.trackId);
+  if (!t || (t.kind !== 'property' && t.kind !== 'param')) return null;
+  const clip = (t.clips as { start: number; duration: number; curves: AnyCurve[] }[]).find(
+    (c) => c.start <= tick && tick <= c.start + c.duration,
+  );
+  const id = curveIdOf(target.curve);
+  const curve = clip?.curves.find((c) => curveIdOf(c) === id);
+  if (!clip || !curve || curve.keys.length === 0) return null;
+  const rel = tick - clip.start;
+  const first = curve.keys[0]!;
+  if (typeof first.value !== 'number') {
+    let v: KeyValue = first.value;
+    for (const k of curve.keys) if (k.tick <= rel) v = k.value;
+    return v;
+  }
+  const v = evalCurve(bindCurve(curve.keys, asset.tickResolution), rel);
+  return Number.isFinite(v) ? v : null;
+}
+
+/**
+ * Keys at the playhead on every target (D2): the curve's value there, else `fallback` (the
+ * scene's / param's current value). Targets whose key cannot be added come back in `problems`.
+ */
+export function addKeysAtPlayhead(
+  asset: TimelineAsset,
+  tpf: number,
+  targets: readonly KeyTarget[],
+  playheadTick: number,
+  fallback: (t: KeyTarget) => KeyValue | null,
+): { ops: DocOp[]; keys: KeyRef[]; problems: string[] } {
+  const tick = snapToDisplayFrame(playheadTick, tpf);
+  const ops: DocOp[] = [];
+  const keys: KeyRef[] = [];
+  const problems: string[] = [];
+  for (const target of targets) {
+    const value = curveValueAt(asset, target, tick) ?? fallback(target);
+    if (value === null) {
+      problems.push(`${curveIdOf(target.curve)}: no value to key`);
+      continue;
+    }
+    const r = addKeyOps(asset, tpf, {
+      trackId: target.trackId,
+      curve: target.curve,
+      playheadTick: tick,
+      value,
+    });
+    if (!r.ok) {
+      problems.push(r.message);
+      continue;
+    }
+    ops.push(...r.ops);
+    keys.push(r.key);
+  }
+  return { ops, keys, problems };
+}

@@ -41,7 +41,7 @@ import {
 } from '../scene/scene-edits';
 import { getAppSelection, setSelection } from '../selection/selection';
 import { useEditorScene } from '../scene/use-editor-scene';
-import { Button, TextField, Tooltip } from '../kit';
+import { Button, NumberField, TextField, Tooltip } from '../kit';
 import { Note, Readout, Segmented, Toggle } from './controls';
 import {
   ENABLED_KEYWORDS,
@@ -50,7 +50,6 @@ import {
   type EntityRowDef,
 } from './entity-sections';
 import { paramKey, sliderRange } from './inspector-model';
-import { NumberField } from './NumberField';
 import { fieldDropProps } from '../project/project-dnd';
 import {
   fieldReadOnly,

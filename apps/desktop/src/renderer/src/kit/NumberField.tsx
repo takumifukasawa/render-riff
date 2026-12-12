@@ -1,11 +1,13 @@
 /**
- * A number field of the entity inspector (SC03; Unity / Blender style): drag it left / right to
- * scrub the value (Shift x10, Alt x0.1; Escape during the drag puts the value back), click (or
+ * NumberField (SC03; kit part since TB7b, decision 0029 D7; Unity / Blender style): drag it left /
+ * right to scrub the value (Shift x10, Alt x0.1; Escape during the drag puts the value back), click (or
  * Enter) to type a value (Enter / leaving the field commits, Escape cancels). The owner maps the
- * callbacks to ONE scene transaction per drag / per typed entry (scene-edits.ts).
+ * callbacks to ONE transaction per drag / per typed entry (the Inspector: scene-edits.ts; the
+ * Timeline panel's detail row: a replace transaction of the timeline document).
  */
 import { useEffect, useRef, useState } from 'react';
-import { Spinbutton, TextField } from '../kit';
+import { Spinbutton } from './Spinbutton';
+import { TextField } from './TextField';
 import {
   formatNumber,
   parseNumberText,

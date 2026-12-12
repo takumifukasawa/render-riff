@@ -22,6 +22,10 @@ export type TimelineTokens = {
   keyEdge: string;
   marker: string;
   end: string;
+  /** TB7b: a selected key / clip edge, and the mark of a drag at an invalid position. */
+  keySelected: string;
+  clipSelected: string;
+  invalid: string;
   rowH: number;
   rulerH: number;
   keyR: number;
@@ -53,6 +57,9 @@ export function readTimelineTokens(el: Element): TimelineTokens {
     keyEdge: col(cs, '--vj-timeline-key-edge'),
     marker: col(cs, '--vj-timeline-marker'),
     end: col(cs, '--vj-timeline-end'),
+    keySelected: col(cs, '--vj-timeline-key-selected'),
+    clipSelected: col(cs, '--vj-timeline-clip-selected'),
+    invalid: col(cs, '--vj-timeline-invalid'),
     rowH: px(cs, '--vj-size-timeline-row'),
     rulerH: px(cs, '--vj-size-timeline-ruler'),
     keyR: px(cs, '--vj-size-timeline-key'),

@@ -17,6 +17,7 @@ import {
   ListRow,
   Menu,
   Notice,
+  NumberField,
   ScrollArea,
   Section,
   Select,
@@ -46,6 +47,7 @@ const MENU = [
   { id: 'delete', label: 'Delete (disabled)', enabled: false },
   { id: 'reveal', label: 'Reveal' },
 ];
+const noop = () => {};
 
 /** A tiny lane for the Timeline card: one clip with ease ramps and three keys, tokens only. */
 function galleryLane(ctx: CanvasRenderingContext2D, w: number, h: number, t: TimelineTokens) {
@@ -420,6 +422,35 @@ export function PartsGallery() {
             <Spinbutton aria-label="Locked" value={0} disabled>
               0.000
             </Spinbutton>
+          </div>
+        </Card>
+        <Card title="NumberField (drag / type)">
+          <div className="rr-gallery-row">
+            <NumberField
+              label="Ease in"
+              testId="gallery-numberfield"
+              value={12}
+              step={1}
+              precision={0}
+              onDragStart={noop}
+              onDrag={noop}
+              onDragEnd={noop}
+              onDragCancel={noop}
+              onSubmit={noop}
+            />
+            <NumberField
+              label="Value"
+              testId="gallery-numberfield-locked"
+              value={0.25}
+              step={0.01}
+              precision={3}
+              disabled
+              onDragStart={noop}
+              onDrag={noop}
+              onDragEnd={noop}
+              onDragCancel={noop}
+              onSubmit={noop}
+            />
           </div>
         </Card>
         <Card title="Button link / caption / card">

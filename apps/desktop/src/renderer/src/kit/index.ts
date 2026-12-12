@@ -16,6 +16,14 @@ export { FieldRow, type FieldIds, type FieldRowProps } from './FieldRow';
 export { Section, type SectionProps } from './Section';
 export { ListRow, ListBox, type ListRowProps, type ListBoxProps } from './ListRow';
 export { Spinbutton, type SpinbuttonProps } from './Spinbutton';
+export { NumberField, type NumberFieldProps } from './NumberField';
+export {
+  decimalsOf,
+  formatNumber,
+  parseNumberText,
+  scrubValue,
+  SCRUB_THRESHOLD_PX,
+} from './number-field-model';
 export { Dialog, DialogContainer, type DialogProps } from './Dialog';
 export { ChipRow, type ChipRowItem, type ChipRowProps } from './ChipRow';
 export { Chip, type ChipProps, type ChipTone } from './Chip';

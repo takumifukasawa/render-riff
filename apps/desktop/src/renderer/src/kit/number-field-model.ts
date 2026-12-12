@@ -1,5 +1,5 @@
 /**
- * The pure part of the inspector's number field (SC03, NumberField.tsx): drag-scrub maths, typed
+ * The pure part of the kit NumberField (SC03, NumberField.tsx): drag-scrub maths, typed
  * entry parsing and the shown text.
  */
 

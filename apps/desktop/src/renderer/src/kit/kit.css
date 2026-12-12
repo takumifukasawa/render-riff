@@ -2283,8 +2283,67 @@ button.rr-tree-toggle {
   user-select: none;
 }
 .rr-tl-lane-area {
+  position: relative;
   flex: 1 1 0;
   min-height: 0;
+  overflow: hidden;
+}
+/* TB7b: the marquee over the lanes, the detail row, the refusal line */
+.rr-tl-marquee {
+  position: absolute;
+  box-sizing: border-box;
+  border: var(--vj-border-w) solid var(--vj-timeline-marquee);
+  pointer-events: none;
+}
+.rr-tl-toolbar .rr-number,
+.rr-tl-detail .rr-number {
+  flex: none;
+  width: var(--vj-size-select-narrow);
+}
+.rr-tl-toolbar > .rr-tl-info {
+  flex: 1 1 0;
+}
+.rr-tl-detail-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--vj-space-3);
+  box-sizing: border-box;
+  height: var(--vj-size-control-md);
+  padding: 0 var(--vj-space-2);
+  background: var(--vj-panel-header);
+  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
+}
+.rr-tl-detail {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--vj-space-2);
+  min-width: 0;
+}
+.rr-tl-detail .rr-select-wrap {
+  flex: none;
+  width: var(--vj-size-select);
+}
+.rr-tl-detail-name {
+  flex: 0 1 var(--vj-size-slot-wide);
+  min-width: 0;
+  color: var(--vj-panel-fg);
+}
+.rr-tl-detail-label {
+  flex: none;
+  color: var(--vj-panel-fg-muted);
+  font-size: var(--vj-type-size-xs);
+}
+.rr-tl-detail-text {
+  flex: 0 1 var(--vj-size-slot-name);
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.rr-tl-problem {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--vj-state-danger-fg);
 }
 .rr-gallery-timeline {
   position: relative;

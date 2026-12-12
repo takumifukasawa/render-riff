@@ -27,6 +27,7 @@ import { SCRIPT_CLIENT_ORDER, type ScriptOutput } from '../script-output';
 import type { EngineContext } from './context';
 import { hasParam, resolveParam } from '@render-riff/params';
 import { createTimelinePusher } from './timeline-push';
+import { listDeclaredParams } from './params-declared';
 import { releaseTimelineParams, type TimelineParamTarget } from './timeline-params';
 import {
   createTimelineCore,
@@ -267,6 +268,13 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
   });
   endpoint.handle('timeline.state', (req) => state(req?.director));
   endpoint.handle('timeline.seek', (to) => seek(to ?? {}));
+  // TB7b (0029 §6): the params this backend declares now (the Timeline panel's param picker)
+  endpoint.handle('params.declared', () => ({
+    params: listDeclaredParams({
+      registries: [host.post.registry, ctx.runtime?.paramRegistry],
+      sets: [{ prefix: 'panic', set: host.panic.set }],
+    }),
+  }));
 
   // TB4: a new editor link gets the current state (as the other state-like events)
   endpoint.onConnect(() => pusher.force());

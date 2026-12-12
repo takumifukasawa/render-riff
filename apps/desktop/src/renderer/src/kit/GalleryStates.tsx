@@ -13,6 +13,7 @@ import {
   IconButton,
   ListBox,
   ListRow,
+  NumberField,
   Select,
   Slider,
   Spinbutton,
@@ -27,6 +28,19 @@ const OPTIONS = [
   { value: 'b', label: 'Option B' },
 ];
 const noop = () => {};
+/** A display-only NumberField (the States row does not edit). */
+const numberProps = (label: string, value: number) => ({
+  label,
+  value,
+  step: 0.01,
+  precision: 3,
+  testId: `states-number-${label.toLowerCase()}`,
+  onDragStart: noop,
+  onDrag: noop,
+  onDragEnd: noop,
+  onDragCancel: noop,
+  onSubmit: noop,
+});
 
 /** Sets `data-force` on the first element (or the `target` match) inside, after every render. */
 function Forced({
@@ -451,6 +465,24 @@ const ROWS: Row[] = [
           0.000
         </Spinbutton>
       ),
+    },
+  },
+  {
+    part: 'NumberField',
+    cells: {
+      default: <NumberField {...numberProps('Default', 1)} />,
+      hover: (
+        <Forced state="hover">
+          <NumberField {...numberProps('Hover', 1)} />
+        </Forced>
+      ),
+      'focus-visible': (
+        <Forced state="focus-visible">
+          <NumberField {...numberProps('Focus', 1)} />
+        </Forced>
+      ),
+      disabled: <NumberField {...numberProps('Locked', 1)} disabled />,
+      empty: <NumberField {...numberProps('Zero', 0)} />,
     },
   },
   {

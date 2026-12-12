@@ -285,6 +285,27 @@ export interface EngineRequests {
    * playhead moves even without Preview). Answers after the frame that evaluated it (its `seq`).
    */
   'timeline.seek': { req: TimelineSeekTarget; res: TimelineState };
+  /**
+   * TB7b (decision 0029 §6, X1): the params the output (the backend) declares now: the host post
+   * chain, `panic.*` and, while the stage-3 view is open, its registry. The Timeline panel's
+   * `+ Track` param picker lists them; a param track naming none of them shows as unsupported.
+   */
+  'params.declared': { req: Record<string, never>; res: { params: DeclaredParam[] } };
+}
+
+/** TB7b: one declared param (`params.declared`). */
+export interface DeclaredParam {
+  /** Global id (`<namespace>.<id>`). */
+  id: string;
+  type: 'float' | 'int' | 'bool' | 'enum' | 'color' | 'vec2' | 'vec3';
+  /** Numeric bounds (null: none / not numeric). */
+  range: { min?: number; max?: number } | null;
+  /** Channels of a vector param (vec2 2, vec3 / color 3); 0 = a single value. */
+  tuple: number;
+  /** Enum options. */
+  options?: string[];
+  /** The current value (D2: the value a new key takes when the track has no key yet). */
+  value: ParamValue;
 }
 
 /** TL08: `timeline.state` (0028 §6). */

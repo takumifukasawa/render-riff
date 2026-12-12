@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { createTimelineAsset, type TimelineKey, type TimelineTrack } from '@render-riff/timeline';
 import type { TimelineTokens } from '../kit';
 import { drawLanes } from './lane-draw';
+import { gestureAsset } from './gesture-fixtures';
+import { selectedClipIds, selectedKeyDrawIds } from './edit-selection';
 import { buildRows, createVisibleMemo, flattenRows } from './view-model';
 
 const tokens: TimelineTokens = {
@@ -18,6 +20,9 @@ const tokens: TimelineTokens = {
   keyEdge: 'k',
   marker: 'l',
   end: 'm',
+  keySelected: 'sel',
+  clipSelected: 'clipsel',
+  invalid: 'bad',
   rowH: 24,
   rulerH: 28,
   keyR: 5,
@@ -103,5 +108,52 @@ describe('TB7a: drawLanes draws only the visible range', () => {
 
   it('a range with no keys draws none', () => {
     expect(draw(-1_000_000, 0.1).keys).toBe(0);
+  });
+});
+
+describe('TB7b: drawLanes marks the selection', () => {
+  /** Colours assigned to fillStyle / strokeStyle, in order. */
+  function styleCtx() {
+    const styles: string[] = [];
+    const ctx = new Proxy(
+      {},
+      {
+        get: () => () => undefined,
+        set: (_t, k: string, v: unknown) => {
+          if (k === 'fillStyle' || k === 'strokeStyle') styles.push(String(v));
+          return true;
+        },
+      },
+    ) as unknown as CanvasRenderingContext2D;
+    return { ctx, styles };
+  }
+  const asset = gestureAsset();
+  const rows = flattenRows(buildRows({ asset, scene: null, declaredParams: null }), new Set());
+  const sel = {
+    keys: [{ trackId: 'mv', clipId: 'c1', curve: 'transform.t:0', tick: 400 }],
+    clips: [{ trackId: 'mv', clipId: 'c2' }],
+  };
+  const draw = (invalid: boolean) => {
+    const { ctx, styles } = styleCtx();
+    drawLanes(ctx, 800, 400, tokens, {
+      rows,
+      viewport: { originTick: 0, pxPerTick: 0.02 },
+      scrollTop: 0,
+      duration: asset.duration,
+      memo: createVisibleMemo(),
+      marks: { keys: selectedKeyDrawIds(asset, sel), clips: selectedClipIds(sel), invalid },
+    });
+    return styles;
+  };
+
+  it('selected keys and clips get their colours; an invalid drag marks them red', () => {
+    const ok = draw(false);
+    // the key is drawn on its channel row and on the collapsed summaries above it: here the leaf
+    expect(ok.filter((c) => c === 'sel').length).toBeGreaterThan(0);
+    expect(ok.filter((c) => c === 'clipsel').length).toBeGreaterThan(0);
+    expect(ok).not.toContain('bad');
+    const bad = draw(true);
+    expect(bad).toContain('bad');
+    expect(bad).not.toContain('sel');
   });
 });
