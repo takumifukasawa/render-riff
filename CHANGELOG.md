@@ -42,6 +42,11 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 - `enabled` on every component (`data.enabled`, absent = on): a Mesh switched off is not drawn, a Light switched off gives no light; the inspector shows an Enabled row (not on the Camera). Scripts may write `enabled` of a non-script component (Play only), not a script component's own.
 - Inspector: Add Component offers the primary types while the entity is an Empty (Empty -> Light); the primary can be removed (Light -> Empty). Both are refused on an entity with a Missing component.
 
+### Fixed
+
+- Timeline (F2, RA1): in Edit, before any Play or Preview, `timeline.state`, the transport's `director` argument and the Timeline Director inspector's Edit Preview toggle see the scene's directors (the toggle was disabled with a wrong reason and `timeline.preview {director}` was refused). A named director removed by the time a `timeline.play` / `pause` / `stop` / `seek` / `preview` ran answers `invalid` instead of `director: null`. `timeline.preview` always applies to every director; `director` only selects whose state is answered.
+- Timeline (F2, RA1): a `liveOverride` pause ends when its director's clock restarts for any reason (the director's `timeline` renamed, the director disabled / removed and added again), like a seek or Restart. Stop releases the timeline's param holds at once (no frame where a held value survives Stop), and Play / Stop with restart keep the Edit Preview playhead.
+
 ### Project side
 
 - None: scene files of version 1..6 migrate on open (the actor becomes the first component; v6 -> v7: each quaternion becomes the principal YXZ triple, x in [-90, 90], y / z in (-180, 180], rounded to 1e-6; at pitch +-90, z = 0 with the roll folded into y). Scripts or API clients that write `transform.r` as a quaternion must convert it (`fromQuat`). Scripts or API clients that used `actor` paths or `e.actor` must move to `components.<id>.data...` / `ctx.getComponent`.
