@@ -211,3 +211,28 @@ export async function chooseOption(page: Page, testId: string, value: string): P
 export async function expectSelected(page: Page, testId: string, value: string): Promise<void> {
   await expect(page.getByTestId(testId)).toHaveAttribute('data-value', value);
 }
+
+/**
+ * TB7a: Production's bottom group now defaults to 280 px (was 180), so the Scene view / Game view
+ * are 100 px shorter. A spec whose geometry assumes the old room drags the sash above the bottom
+ * group down by `by` px (the editor window cannot grow: it is already as tall as the display, and
+ * the global window size stays because design-ref baselines depend on it).
+ */
+export async function giveSceneViewRoom(editor: Page, by = 100): Promise<void> {
+  const tab = dockTab(editor, 'Console').first();
+  const tb = (await tab.boundingBox())!;
+  const sashes = editor.locator('.dv-sash');
+  let box: { x: number; y: number; width: number; height: number } | null = null;
+  for (let i = 0; i < (await sashes.count()); i++) {
+    const b = await sashes.nth(i).boundingBox();
+    if (b && b.width > b.height && Math.abs(b.y + b.height / 2 - tb.y) < 12) box = b;
+  }
+  if (!box) throw new Error('giveSceneViewRoom: the sash above the bottom group was not found');
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await editor.mouse.move(x, y);
+  await editor.mouse.down();
+  for (let k = 1; k <= 10; k++) await editor.mouse.move(x, y + (by * k) / 10);
+  await editor.mouse.up();
+  await expect.poll(async () => (await tab.boundingBox())!.y - tb.y).toBeGreaterThan(by - 4);
+}

@@ -24,7 +24,7 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
-import { activateTab, toLayout } from './ui';
+import { activateTab, giveSceneViewRoom, toLayout } from './ui';
 import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 // RF04: latency / frame-rate budgets: run in a worker of their own, so the shared worker app of the
@@ -316,6 +316,7 @@ test('RF04: gizmo drag in real-like conditions (large view, DPR 2, 120 and 60 /s
       .poll(async () => (await state(editor))?.origin, { timeout: 30_000 })
       .toBe('created');
     await toLayout(editor, 'production');
+    await giveSceneViewRoom(editor);
     await activateTab(editor, 'Scene view');
     await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
     await output.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
