@@ -9,6 +9,7 @@
  * *read* may be fine, so it is reported `unreadable` without a copy.
  * Unchanged files (same size + mtime) are not read again.
  */
+import { randomUUID } from 'node:crypto';
 import { link, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
 import {
@@ -197,6 +198,28 @@ export function snapshotFromCache(seq: number, cache: TimelineCache): TimelineSn
 }
 
 let tmpSeq = 0;
+/** RB3: names tried before a temp file is given up (each taken name is someone else's entry). */
+const TEMP_TRIES = 8;
+
+/**
+ * RB3 (authz L1): create the temp file exclusively (`wx`: an existing entry, a planted symlink
+ * included, is never opened or followed) under a name with a random part; a taken name is left
+ * alone and another one tried.
+ */
+async function writeTemp(path: string, text: string): Promise<string> {
+  for (let i = 0; ; i++) {
+    const tmp = `${path}.${process.pid}.${++tmpSeq}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(tmp, text, { encoding: 'utf8', flag: 'wx' });
+      return tmp;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST' && i + 1 < TEMP_TRIES) continue;
+      // not EEXIST: the open succeeded or failed on a name nobody had (a partial write is ours)
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') await rm(tmp, { force: true });
+      throw e;
+    }
+  }
+}
 
 /**
  * Write `text` to `path` atomically: a temp file whose name does not end in `.timeline.json` (the
@@ -205,9 +228,8 @@ let tmpSeq = 0;
  */
 async function writeAtomic(path: string, text: string, exclusive: boolean): Promise<string> {
   await mkdir(dirname(path), { recursive: true });
-  const tmp = `${path}.${process.pid}.${++tmpSeq}.tmp`;
+  const tmp = await writeTemp(path, text);
   try {
-    await writeFile(tmp, text, 'utf8');
     const sig = fileSignature(await stat(tmp));
     if (exclusive) {
       // link fails when `path` exists (no check-then-write race); the temp name goes after
