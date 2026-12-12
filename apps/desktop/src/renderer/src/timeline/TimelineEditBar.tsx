@@ -5,6 +5,7 @@
  * row's tracks and Rebind of an unresolved binding to the selected entity. Every action is one
  * undo step of the timeline document; a refusal is reported by the panel.
  */
+import { useLayoutEffect } from 'react';
 import type { Entity, Scene, SceneRegistry } from '@render-riff/scene';
 import type { DocOp, TimelineAsset } from '@render-riff/timeline';
 import { Button, DropdownMenu, NumberField, type MenuItem } from '../kit';
@@ -50,9 +51,11 @@ export type TimelineEditBarProps = {
   numberEdit: NumberEdit;
   /** Keys added at the playhead (the panel selects them). */
   onKeysAdded: (keys: KeyRef[]) => void;
+  /** TB7c: `+ Key` for command `timeline.addKey` (K); null while there is nothing to key. */
+  addKeyRef?: { current: (() => void) | null };
 };
 
-export function TimelineEditBar(p: TimelineEditBarProps) {
+export function TimelineEditBar({ addKeyRef, ...p }: TimelineEditBarProps) {
   const { asset, target, tpf, entity, row, report } = p;
   const apply = (ops: DocOp[], label: string) =>
     ops.length === 0 ? report(null) : report(target.apply(ops, label));
@@ -109,6 +112,11 @@ export function TimelineEditBar(p: TimelineEditBarProps) {
       if (!problem) p.onKeysAdded(r.keys);
     } else report(r.problems[0] ?? 'Select a track row to key');
   };
+
+  const canKey = targets.length > 0;
+  useLayoutEffect(() => {
+    if (addKeyRef) addKeyRef.current = canKey ? addKey : null;
+  });
 
   const trackIds = row ? rowTrackIds(row) : [];
   const unresolved =

@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { ent, sampleAsset, sceneOf } from './view-model-fixtures';
 import {
+  choiceOfValue,
+  entityDirector,
+  followSelection,
+  panelFileTimeline,
+  resolvePanelChoice,
+  scrubFrame,
+  sourceValue,
+  timelineOptions,
+  unassignedFiles,
   mainDirector,
   maxScrollTop,
   panelTimeline,
@@ -88,5 +97,83 @@ describe('TB7a: row window and texts', () => {
   });
   it('seconds tooltip', () => {
     expect(secondsTip(24000, 24000, 400)).toBe('1.000 s (frame 60)');
+  });
+});
+
+describe('TB7c: which timeline the panel shows', () => {
+  const dir = (id: string, name: string, timeline: string, enabled = true) => {
+    const e = ent(id, name);
+    (e.components as unknown[]).push({
+      id: `c-${id}`,
+      type: 'timelineDirector',
+      data: { timeline, ...(enabled ? {} : { enabled: false }) },
+    });
+    return e;
+  };
+  const scene = sceneOf(ent('a', 'A'), dir('d1', 'Intro', 'intro'), dir('d2', 'Outro', 'outro'));
+
+  it('nothing picked: the main director', () => {
+    const s = resolvePanelChoice(scene, null);
+    expect(s.director?.entity).toBe('d1');
+    expect(s.file).toBe('intro');
+  });
+
+  it('follows the selected entity director; another selection keeps the last one', () => {
+    let c = followSelection(scene, 'd2', null);
+    expect(c).toEqual({ kind: 'director', entity: 'd2', component: 'c-d2' });
+    c = followSelection(scene, 'a', c);
+    expect(resolvePanelChoice(scene, c).file).toBe('outro');
+    expect(followSelection(scene, null, c)).toBe(c);
+  });
+
+  it('a picked director that is gone falls back to the main one', () => {
+    const c = { kind: 'director', entity: 'zz', component: 'c' } as const;
+    expect(resolvePanelChoice(scene, c).director?.entity).toBe('d1');
+  });
+
+  it('an unassigned file has no director until one uses it', () => {
+    const c = { kind: 'file', name: 'loose' } as const;
+    expect(resolvePanelChoice(scene, c)).toEqual({ director: null, file: 'loose' });
+    const s2 = sceneOf(dir('d3', 'Later', 'loose'));
+    expect(resolvePanelChoice(s2, c).director?.entity).toBe('d3');
+  });
+
+  it('the Select lists directors then the files no director uses; values round-trip', () => {
+    const opts = timelineOptions(scene, ['outro', 'loose', 'intro', 'b']);
+    expect(opts.map((o) => o.label)).toEqual([
+      'Intro · intro',
+      'Outro · outro',
+      'b (no director)',
+      'loose (no director)',
+    ]);
+    for (const o of opts) {
+      const s = resolvePanelChoice(scene, choiceOfValue(o.value));
+      expect(sourceValue(s)).toBe(o.value);
+    }
+    expect(unassignedFiles(scene, ['intro'])).toEqual([]);
+    expect(choiceOfValue('nope')).toBeNull();
+  });
+
+  it('entityDirector prefers an enabled director of the entity', () => {
+    const e = dir('d4', 'Two', 'off', false);
+    (e.components as unknown[]).push({
+      id: 'c-on',
+      type: 'timelineDirector',
+      data: { timeline: 'on' },
+    });
+    expect(entityDirector(sceneOf(e), 'd4')?.timeline).toBe('on');
+    expect(entityDirector(scene, 'a')).toBeNull();
+  });
+
+  it('panelFileTimeline says why an unassigned file cannot be shown', () => {
+    expect(panelFileTimeline('x', null)).toEqual({ kind: 'empty', message: 'Loading timelines' });
+    expect(panelFileTimeline('x', { seq: 1, timelines: [] }).kind).toBe('empty');
+  });
+
+  it('scrubFrame snaps to whole frames inside the timeline', () => {
+    const v = { originTick: 0, pxPerTick: 0.01 }; // 100 ticks per px
+    expect(scrubFrame(14, v, 400, 24000)).toEqual({ frame: 4, tick: 1600 }); // 1400 ticks = 3.5 f
+    expect(scrubFrame(-50, v, 400, 24000).frame).toBe(0);
+    expect(scrubFrame(10000, v, 400, 24000).frame).toBe(60);
   });
 });

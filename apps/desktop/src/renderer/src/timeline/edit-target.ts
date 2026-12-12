@@ -6,9 +6,8 @@
  * (the panel shows it and writes it to the Console). Plain data + functions.
  *
  * Commit after a drag: the moves were checked incrementally (`checkTimelineEdit`); the commit runs
- * the full check. To keep the store and the output mirror in step, the full check runs here FIRST
- * and a refused result cancels the transaction (the store sends the mirror back to the start);
- * only then `commitTimelineDocTx`, whose own throw is then not expected (caught all the same).
+ * the full check (`commitTimelineDocTx`), which on refusal cancels the transaction (the store sends
+ * the mirror back to the start) and returns the problems.
  */
 import type { DocEditResult, DocOp, DocProblem, TimelineAsset } from '@render-riff/timeline';
 import {
@@ -18,7 +17,6 @@ import {
   editTimelineDoc,
   replaceTimelineDocTx,
   timelineDoc,
-  timelineDocFile,
   type TimelineDocs,
 } from './docs';
 
@@ -56,21 +54,10 @@ export function docsEditTarget(docs: TimelineDocs, name: string): EditTarget {
     begin: (label) => beginTimelineDocTx(docs, name, 'replace', label),
     replace: (ops) => editProblem(replaceTimelineDocTx(docs, name, ops)),
     commit: () => {
-      const h = timelineDocFile(docs, name)?.history;
-      if (!h?.tx) return null;
-      if (h.tx.mode === 'replace' && h.tx.ops.length > 0 && h.check) {
-        const problems = h.check(h.doc);
-        if (problems) {
-          cancelTimelineDocTx(docs, name);
-          return `The drag result is not a valid timeline (${problemText(problems[0])}); it was undone`;
-        }
-      }
-      try {
-        commitTimelineDocTx(docs, name);
-        return null;
-      } catch (e) {
-        return e instanceof Error ? e.message : String(e);
-      }
+      const r = commitTimelineDocTx(docs, name);
+      return r.ok
+        ? null
+        : `The drag result is not a valid timeline (${problemText(r.problems[0])}); it was undone`;
     },
     cancel: () => void cancelTimelineDocTx(docs, name),
   };

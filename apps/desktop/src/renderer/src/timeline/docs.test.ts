@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   TAKEOVER_LABEL,
+  applyDocOps,
   createTimelineAsset,
   serializeTimelineFile,
   type DocOp,
@@ -145,6 +146,44 @@ describe('TimelineDocs: store and status', () => {
       ['a', 'undo'],
       ['a', 'redo'],
     ]);
+  });
+});
+
+describe('TimelineDocs: commit refused by the full check (TB7c)', () => {
+  it('returns the problems, restores the start document and sends the mirror back (no throw)', () => {
+    const h = harness();
+    const docs = loaded(h);
+    const start = timelineDoc(docs, 'a')!;
+    // a mirror fed only by the emitted ops
+    let mirror: unknown = start;
+    subscribeTimelineDocs(docs, (c) => {
+      if (c.kind !== 'ops') return;
+      const r = applyDocOps(mirror, c.ops);
+      expect(r.ok).toBe(true);
+      if (r.ok) mirror = r.doc;
+    });
+    expect(beginTimelineDocTx(docs, 'a', 'replace')).toBe(true);
+    expect(replaceTimelineDocTx(docs, 'a', setDuration(650)).ok).toBe(true);
+    expect((mirror as TimelineAsset).duration).toBe(650);
+    // the incremental move check accepted it; the full check (run by the commit) does not
+    timelineDocFile(docs, 'a')!.history!.check = () => [{ path: 'duration', message: 'nope' }];
+    const r = commitTimelineDocTx(docs, 'a');
+    expect(r).toEqual({ ok: false, problems: [{ path: 'duration', message: 'nope' }] });
+    expect(timelineDoc(docs, 'a')).toBe(start);
+    expect(mirror).toEqual(start);
+    expect(timelineDocFile(docs, 'a')!.history!.tx).toBeNull();
+    expect(timelineDocFile(docs, 'a')!.history!.undo).toHaveLength(0);
+    expect(timelineDocStatus(docs, 'a')).toBe('saved');
+  });
+
+  it('an accepted commit returns its step', () => {
+    const h = harness();
+    const docs = loaded(h);
+    beginTimelineDocTx(docs, 'a', 'replace', 'Drag');
+    replaceTimelineDocTx(docs, 'a', setDuration(650));
+    const r = commitTimelineDocTx(docs, 'a');
+    expect(r.ok && r.step?.label).toBe('Drag');
+    expect(timelineDoc(docs, 'a')!.duration).toBe(650);
   });
 });
 

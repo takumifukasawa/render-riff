@@ -15,6 +15,7 @@ import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
 import { DockShell } from './DockShell';
 import { closedPanels, DEFAULT_LAYOUTS } from './layouts';
+import { panelPresence } from './panel-presence';
 import { createPanelRegistry, registerPanel } from './panels';
 import { useUiLayout } from './useUiLayout';
 
@@ -222,5 +223,24 @@ describe('PNL01: Window > Panels > Scene view / Game view', () => {
     });
     await expectShownInProduction(m, 'scene-view', SCENE);
     await expectShownInProduction(m, 'game-view', GAME);
+  });
+});
+
+describe('TB7c: panel presence (the Timeline Preview rule reads it)', () => {
+  it('behind Console: hidden; its tab: shown; closed tab and Show: closed', async () => {
+    const m = await mount(defaultUiLayoutState());
+    expect(panelPresence('timeline')).toBe('hidden');
+    expect(panelPresence('console')).toBe('shown');
+    await menuShowPanel('timeline');
+    expect(panelPresence('timeline')).toBe('shown');
+    expect(panelPresence('console')).toBe('hidden');
+    await run('layout.toggleShowProduction');
+    expect(layout(m)).toBe('show');
+    expect(panelPresence('timeline')).toBe('closed');
+    await run('layout.toggleShowProduction');
+    expect(panelPresence('timeline')).not.toBe('closed');
+    await menuShowPanel('timeline');
+    await closeTab(m, 'Timeline');
+    expect(panelPresence('timeline')).toBe('closed');
   });
 });

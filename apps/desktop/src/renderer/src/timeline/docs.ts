@@ -40,6 +40,7 @@ import {
   type DocEditResult,
   type DocHistory,
   type DocOp,
+  type DocProblem,
   type DocStep,
   type DocTxMode,
   type TimelineAsset,
@@ -231,13 +232,43 @@ export function replaceTimelineDocTx(
   return r;
 }
 
-export function commitTimelineDocTx(docs: TimelineDocs, name: string): DocStep | null {
+export type TimelineDocCommit =
+  { ok: true; step: DocStep | null } | { ok: false; problems: readonly DocProblem[] };
+
+/**
+ * End the open transaction as one undo step. Drag moves were checked incrementally; a replace
+ * transaction runs the full check here first. A refused result does not throw: the transaction is
+ * cancelled (start document back, the mirror gets the inverse ops) and the problems come back.
+ */
+export function commitTimelineDocTx(docs: TimelineDocs, name: string): TimelineDocCommit {
   const f = docs.files.get(name);
-  if (!f?.history?.tx) return null;
-  const step = commitDocTx(f.history);
+  const h = f?.history;
+  if (!f || !h?.tx) return { ok: true, step: null };
+  if (h.tx.mode === 'replace' && h.tx.ops.length > 0 && h.check) {
+    const problems = h.check(h.doc);
+    if (problems && problems.length > 0) {
+      cancelTimelineDocTx(docs, name);
+      return { ok: false, problems };
+    }
+  }
+  const inverse = h.tx.inverse;
+  let step: DocStep | null;
+  try {
+    step = commitDocTx(h);
+  } catch (e) {
+    // the same check ran above, so this is not expected; the history is at the start document
+    // already, the mirror still has to be sent back
+    if (inverse.length > 0) emit(docs, { kind: 'ops', name, ops: inverse, source: 'tx' });
+    emit(docs, { kind: 'status', name });
+    schedule(docs, f);
+    return {
+      ok: false,
+      problems: [{ path: '', message: e instanceof Error ? e.message : String(e) }],
+    };
+  }
   emit(docs, { kind: 'status', name });
   schedule(docs, f);
-  return step;
+  return { ok: true, step };
 }
 
 /** Drop the open transaction; returns the mirror ops back to the start document. */
