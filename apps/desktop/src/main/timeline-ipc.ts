@@ -21,6 +21,8 @@ import {
 } from './timeline-files';
 
 const DEBOUNCE_MS = 100;
+/** RB3: how long a quit waits for saves still queued (behind a folder scan). */
+const QUIT_WAIT_MS = 5000;
 
 /**
  * F2 timeline files IPC (decision 0028 §11, TL07). Main watches `<project>/timelines/` and pushes
@@ -36,6 +38,9 @@ const DEBOUNCE_MS = 100;
  * watcher's echo of it finds nothing changed and pushes nothing. The new snapshot goes to every
  * watched window but the writer; `create` goes to the editor too (it learns the new file like any
  * other).
+ *
+ * RB3: a save that arrives while quitting (the editor's pagehide flush) may wait behind a folder
+ * scan; `will-quit` is held once until the queued writes finished (bounded), then quits again.
  */
 export function registerTimelineIpc(root: () => string): {
   watchFor(win: BrowserWindow): void;
@@ -50,6 +55,8 @@ export function registerTimelineIpc(root: () => string): {
   let watcher: FSWatcher | undefined;
   let watchingFolder = false;
   let disposed = false;
+  const writes = new Set<Promise<unknown>>();
+  let quitHeld = false;
 
   /** Scans are serialized; the snapshot is pushed only when something changed (or `force`). */
   const refresh = (force = false): Promise<TimelineSnapshot> => {
@@ -92,6 +99,11 @@ export function registerTimelineIpc(root: () => string): {
     scanning = done.then(
       () => {},
       () => {},
+    );
+    writes.add(done);
+    void done.then(
+      () => writes.delete(done),
+      () => writes.delete(done),
     );
     return done;
   };
@@ -174,7 +186,18 @@ export function registerTimelineIpc(root: () => string): {
     },
     ['editor'],
   );
-  app.on('will-quit', () => {
+  app.on('will-quit', (e) => {
+    if (writes.size > 0 && !quitHeld) {
+      quitHeld = true;
+      e.preventDefault();
+      let timer: NodeJS.Timeout | undefined;
+      const timeout = new Promise<void>((r) => (timer = setTimeout(r, QUIT_WAIT_MS)));
+      void Promise.race([Promise.allSettled([...writes]), timeout]).then(() => {
+        clearTimeout(timer);
+        app.quit();
+      });
+      return;
+    }
     disposed = true;
     clearTimeout(timer);
     watcher?.close();

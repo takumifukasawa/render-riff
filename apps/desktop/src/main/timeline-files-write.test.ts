@@ -1,7 +1,17 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   TIMELINE_FILE_SUFFIX,
   createTimelineAsset,
@@ -15,6 +25,13 @@ import {
   writeTimelineFile,
   type TimelineCache,
 } from './timeline-files';
+
+/** RB3: the temp names' random part, set by a test (else the real one). */
+const nextIds: string[] = [];
+vi.mock('node:crypto', async (orig) => {
+  const real = await orig<typeof import('node:crypto')>();
+  return { ...real, randomUUID: () => nextIds.shift() ?? real.randomUUID() };
+});
 
 /** TB2 (decision 0029 §2): main writes timeline files; the written signature goes into the cache. */
 const dirs: string[] = [];
@@ -88,6 +105,31 @@ describe('writeTimelineFile', () => {
 });
 
 describe('createTimelineFile', () => {
+  it('RB3: a pre-placed entry at the temp name is never followed: another name is taken', async () => {
+    const root = project();
+    const outside = join(project(), 'victim.txt');
+    writeFileSync(outside, 'keep');
+    mkdirSync(join(root, 'timelines'));
+    const p = join(root, 'timelines', file('a'));
+    // the next temp name (any pid / counter) carries this id: put a link there
+    nextIds.push('planted', 'fresh');
+    // the link has to match the full temp name: every counter value the module may use, with and
+    // without the random part
+    for (let n = 1; n <= 64; n++) {
+      symlinkSync(outside, `${p}.${process.pid}.${n}.planted.tmp`);
+      symlinkSync(outside, `${p}.${process.pid}.${n}.tmp`);
+    }
+    await writeTimelineFile(root, 'a', text(600));
+    expect(readFileSync(outside, 'utf8')).toBe('keep');
+    expect(readFileSync(p, 'utf8')).toBe(text(600));
+    expect(lstatSync(p).isSymbolicLink()).toBe(false);
+    // the planted links are left alone (not ours), no temp of ours is left
+    const left = readdirSync(join(root, 'timelines')).filter(
+      (n) => !n.includes('planted') && !/\.\d+\.tmp$/.test(n),
+    );
+    expect(left).toEqual([file('a')]);
+  });
+
   it('defaults: 600 frames at 60, 24000 ticks/s, subFrame', () => {
     const t = defaultTimelineFor({});
     expect(t.tickResolution).toBe(24_000);

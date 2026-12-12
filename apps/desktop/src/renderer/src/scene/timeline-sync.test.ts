@@ -5,7 +5,11 @@ import { createTimelineAsset, type DocOp, type TimelineAsset } from '@render-rif
 import type { TimelineFileEntry, TimelineSnapshot } from '../../../shared/timeline-files';
 import type { EngineCommand } from '../host/protocol';
 import { createTimelineCore } from '../host/engine-service/timeline-core';
-import { opsTimelineMirror, snapshotTimelineMirror } from '../host/engine-service/timeline-mirror';
+import {
+  opsTimelineMirror,
+  sceneSnapshotTimelineMirror,
+  snapshotTimelineMirror,
+} from '../host/engine-service/timeline-mirror';
 import {
   applyTimelineSnapshot,
   beginTimelineDocTx,
@@ -17,7 +21,12 @@ import {
   undoTimelineDoc,
 } from '../timeline/docs';
 import { createSceneMirror, opsSceneMirror, snapshotSceneMirror } from './scene-mirror';
-import { applyEditorScene, createEditorScene } from './scene-store';
+import {
+  applyEditorScene,
+  beginPlayEditorScene,
+  createEditorScene,
+  endPlayEditorScene,
+} from './scene-store';
 import {
   createSceneSync,
   docAtSeqSceneSync,
@@ -49,10 +58,25 @@ const cube = (id: string) =>
   });
 
 /** The editor's scene + timeline syncs wired to an output mirror (as engine-service.ts does). */
-function linked(opts: { drop?: (c: EngineCommand) => boolean } = {}) {
+function linked(
+  opts: {
+    drop?: (c: EngineCommand) => boolean;
+    after?: (c: EngineCommand) => void;
+    save?: (name: string, text: string) => void;
+  } = {},
+) {
   const sent: EngineCommand[] = [];
   const store = createEditorScene('main', { version: 7, entities: [] });
-  const docs = createTimelineDocs({ save: async () => ({ rev: 0 }), log: () => {} });
+  const timers: Array<() => void> = [];
+  const docs = createTimelineDocs({
+    save: async (name, text) => {
+      opts.save?.(name, text);
+      return { rev: 0 };
+    },
+    log: () => {},
+    setTimer: (cb) => timers.push(cb),
+    clearTimer: () => {},
+  });
   const deferred: Array<() => void> = [];
   const mirror = createSceneMirror();
   const core = createTimelineCore(
@@ -65,10 +89,14 @@ function linked(opts: { drop?: (c: EngineCommand) => boolean } = {}) {
   const output = (c: EngineCommand) => {
     if (opts.drop?.(c)) return;
     let r: 'applied' | 'resync' = 'applied';
-    if (c.type === 'sceneDoc.snapshot') snapshotSceneMirror(mirror, c);
-    else if (c.type === 'sceneDoc.ops') r = opsSceneMirror(mirror, c);
+    if (c.type === 'sceneDoc.snapshot') {
+      snapshotSceneMirror(mirror, c);
+      r = sceneSnapshotTimelineMirror(core, mirror, c);
+    } else if (c.type === 'sceneDoc.ops') r = opsSceneMirror(mirror, c);
     else if (c.type === 'timelineDoc.snapshot') r = snapshotTimelineMirror(core, mirror, c);
     else if (c.type === 'timelineDoc.ops') r = opsTimelineMirror(core, mirror, c);
+    // each message is its own task on the output: a frame may run between two of them
+    opts.after?.(c);
     if (r === 'resync') {
       resyncs++;
       onResyncSceneSync(scene, mirror.seq);
@@ -89,9 +117,13 @@ function linked(opts: { drop?: (c: EngineCommand) => boolean } = {}) {
     const e = core.files.get(name);
     return e?.status === 'ok' ? e.timeline : null;
   };
+  const runTimers = () => {
+    for (const cb of timers.splice(0)) cb();
+  };
   return {
     store,
     docs,
+    runTimers,
     scene,
     sync,
     sent,
@@ -104,22 +136,21 @@ function linked(opts: { drop?: (c: EngineCommand) => boolean } = {}) {
 }
 
 describe('TB3: timeline sync (editor -> output, one seq series)', () => {
-  it('a link sends the scene snapshot, then the timeline files at the same seq', () => {
+  it('a link sends the scene snapshot carrying the timeline files (one message)', () => {
     const t = linked();
     applyTimelineSnapshot(t.docs, snap(1, ok('a', 1, createTimelineAsset(600))));
     t.runDeferred();
     linkSceneSync(t.scene);
     const types = t.sent.map((c) => c.type);
-    expect(types).toEqual(['sceneDoc.snapshot', 'timelineDoc.snapshot']);
-    const [s, tl] = t.sent as unknown as [{ seq: number }, { seq: number }];
-    expect(tl.seq).toBe(s.seq);
+    expect(types).toEqual(['sceneDoc.snapshot']);
+    expect(t.sent[0]).toMatchObject({ timelines: [{ name: 'a', status: 'ok' }] });
     expect(t.outAsset('a')?.duration).toBe(600);
   });
 
   it('files are null until main told the editor (no false "missing file" on the output)', () => {
     const t = linked();
     linkSceneSync(t.scene);
-    expect(t.sent.at(-1)).toMatchObject({ type: 'timelineDoc.snapshot', files: null });
+    expect(t.sent.at(-1)).toMatchObject({ type: 'sceneDoc.snapshot', timelines: null });
     expect(t.core.filesKnown).toBe(false);
   });
 
@@ -189,7 +220,7 @@ describe('TB3: timeline sync (editor -> output, one seq series)', () => {
     // an edit of the new file in the same turn: the snapshot goes first
     editTimelineDoc(t.docs, 'b', setDuration(61));
     t.runDeferred();
-    const after = t.sent.slice(2).map((c) => [c.type, (c as { seq: number }).seq]);
+    const after = t.sent.slice(1).map((c) => [c.type, (c as { seq: number }).seq]);
     expect(after).toEqual([
       ['timelineDoc.snapshot', before + 1],
       ['timelineDoc.ops', before + 2],
@@ -204,7 +235,7 @@ describe('TB3: timeline sync (editor -> output, one seq series)', () => {
     expect(t.mirror.seq).toBe(t.scene.seq);
   });
 
-  it('a lost batch: the output asks for a resync and gets both snapshots back', () => {
+  it('a lost batch: the output asks for a resync and gets the files back in the snapshot', () => {
     let dropNext = false;
     const t = linked({
       drop: (c) => c.type === 'timelineDoc.ops' && dropNext && !(dropNext = false),
@@ -217,8 +248,46 @@ describe('TB3: timeline sync (editor -> output, one seq series)', () => {
     expect(t.resyncs()).toBe(1);
     expect(t.outAsset('a')?.duration).toBe(800);
     expect(t.mirror.seq).toBe(t.scene.seq);
-    const tail = t.sent.slice(-2).map((c) => c.type);
-    expect(tail).toEqual(['sceneDoc.snapshot', 'timelineDoc.snapshot']);
+    expect(t.sent.at(-1)).toMatchObject({ type: 'sceneDoc.snapshot', timelines: [{ name: 'a' }] });
+  });
+
+  it('RB3: a resync never lets the output reach the seq with the old timeline files', () => {
+    // a frame between two messages reports the mirror's seq: `afterSeq` waits resolve at it
+    let dropNext = false;
+    const seen: Array<{ seq: number | null; duration: number | undefined }> = [];
+    const t: ReturnType<typeof linked> = linked({
+      drop: (c) => c.type === 'timelineDoc.ops' && dropNext && !(dropNext = false),
+      after: () => seen.push({ seq: t.mirror.seq, duration: t.outAsset('a')?.duration }),
+    });
+    applyTimelineSnapshot(t.docs, snap(1, ok('a', 1, createTimelineAsset(600))));
+    linkSceneSync(t.scene);
+    dropNext = true;
+    editTimelineDoc(t.docs, 'a', setDuration(700)); // lost
+    editTimelineDoc(t.docs, 'a', setDuration(800)); // a gap: resync
+    const s = t.scene.seq;
+    expect(t.resyncs()).toBe(1);
+    const atS = seen.filter((x) => x.seq !== null && x.seq >= s);
+    expect(atS.length).toBeGreaterThan(0);
+    expect(atS.map((x) => x.duration)).toEqual(atS.map(() => 800));
+  });
+
+  it('RB3 (B1-2): a timeline edit made in Play stays after Stop (document, output, file)', () => {
+    const saved: string[] = [];
+    const t = linked({ save: (_n, text) => saved.push(text) });
+    applyTimelineSnapshot(t.docs, snap(1, ok('a', 1, createTimelineAsset(600))));
+    linkSceneSync(t.scene);
+    t.runDeferred();
+    beginPlayEditorScene(t.store);
+    editTimelineDoc(t.docs, 'a', setDuration(900));
+    expect(t.outAsset('a')?.duration).toBe(900);
+    endPlayEditorScene(t.store);
+    t.runDeferred();
+    expect(timelineDoc(t.docs, 'a')?.duration).toBe(900);
+    expect(t.outAsset('a')?.duration).toBe(900);
+    expect(t.mirror.seq).toBe(t.scene.seq);
+    expect(t.resyncs()).toBe(0);
+    t.runTimers(); // the autosave
+    expect(saved.map((x) => (JSON.parse(x) as { duration: number }).duration)).toEqual([900]);
   });
 
   it('edits while unlinked are revisions; the next link carries them', () => {

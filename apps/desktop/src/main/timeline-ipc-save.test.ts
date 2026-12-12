@@ -17,6 +17,8 @@ import { registerSenderRole } from './ipc-guard';
  */
 const watchCbs: ((e: string, filename: string | null) => void)[] = [];
 const handlers = new Map<string, (e: unknown, ...a: unknown[]) => unknown>();
+const appEvents = new Map<string, (e: { preventDefault(): void }) => void>();
+const quit = vi.fn();
 
 vi.mock('node:fs', async (orig) => ({
   ...(await orig<typeof import('node:fs')>()),
@@ -26,7 +28,10 @@ vi.mock('node:fs', async (orig) => ({
   },
 }));
 vi.mock('electron', () => ({
-  app: { on: () => {} },
+  app: {
+    on: (ev: string, cb: (e: { preventDefault(): void }) => void) => appEvents.set(ev, cb),
+    quit: () => quit(),
+  },
   ipcMain: {
     handle: (ch: string, fn: (e: unknown, ...a: unknown[]) => unknown) => handlers.set(ch, fn),
   },
@@ -53,14 +58,17 @@ const call = (ch: string, sender: object, ...args: unknown[]) =>
 
 const output = fakeWindow('output');
 const editor = fakeWindow('editor');
+/** Another editor-role window (e.g. a second editor page): main's pushes reach every watched one. */
+const other = fakeWindow('editor');
 
 beforeAll(async () => {
   process.env['ELECTRON_RENDERER_URL'] = 'http://localhost:5173';
   mkdirSync(join(root, 'timelines'));
   const { registerTimelineIpc } = await import('./timeline-ipc');
   const ipc = registerTimelineIpc(() => root);
-  ipc.watchFor(output.win as never);
+  // as main/index.ts: only editor windows are watched (TB3: the output gets nothing from main)
   ipc.watchFor(editor.win as never);
+  ipc.watchFor(other.win as never);
   await sleep(200); // the initial (forced) scan
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -85,8 +93,8 @@ describe('timeline:save / timeline:create (TB2)', () => {
     ).rejects.toThrow(/invalid timeline/);
   });
 
-  it('save v1 -> save v2 -> the watcher echoes: v2 on disk, the writer gets nothing, the output gets each save once', async () => {
-    const out0 = output.sent.length;
+  it('save v1 -> save v2 -> the watcher echoes: v2 on disk, the writer gets nothing, another watched window each save once', async () => {
+    const out0 = other.sent.length;
     const ed0 = editor.sent.length;
     const v1 = call(CHANNELS.timelineSave, editor.webContents, { name: 'a', text: text(600) });
     const v2 = call(CHANNELS.timelineSave, editor.webContents, { name: 'a', text: text(1200) });
@@ -96,8 +104,9 @@ describe('timeline:save / timeline:create (TB2)', () => {
       text(1200),
     );
     expect(editor.sent.length).toBe(ed0); // its own writes are never pushed back to it
-    expect(output.sent.length).toBe(out0 + 2); // another watched window gets each save once
-    const last = output.sent.at(-1)!;
+    expect(other.sent.length).toBe(out0 + 2); // another watched window gets each save once
+    expect(output.sent).toEqual([]); // TB3: main never pushes timeline snapshots to the output
+    const last = other.sent.at(-1)!;
     const a = last.timelines.find((t) => t.name === 'a')!;
     expect(a.rev).toBe(r2!.rev);
 
@@ -105,12 +114,13 @@ describe('timeline:save / timeline:create (TB2)', () => {
     for (let i = 0; i < 4; i++) fire();
     await sleep(400);
     expect(editor.sent.length).toBe(ed0);
-    expect(output.sent.length).toBe(out0 + 2);
+    expect(other.sent.length).toBe(out0 + 2);
+    expect(output.sent).toEqual([]);
     const got = (await call(CHANNELS.timelineGet, editor.webContents)) as TimelineSnapshot;
     expect(got.timelines.find((t) => t.name === 'a')!.rev).toBe(r2!.rev);
   });
 
-  it('create: a new file pushed to both windows; an existing one is refused', async () => {
+  it('create: a new file pushed to the editor windows (not the output); an existing one is refused', async () => {
     const ed0 = editor.sent.length;
     const r = (await call(CHANNELS.timelineCreate, editor.webContents, {
       name: 'intro',
@@ -119,8 +129,28 @@ describe('timeline:save / timeline:create (TB2)', () => {
     const e = editor.sent.at(-1)!.timelines.find((t) => t.name === 'intro')!;
     expect(e.rev).toBe(r.rev);
     expect(editor.sent.at(-1)!.timelines.map((t) => t.name)).toEqual(['a', 'intro']);
+    expect(other.sent.at(-1)!.timelines.map((t) => t.name)).toEqual(['a', 'intro']);
+    expect(output.sent).toEqual([]);
     await expect(
       call(CHANNELS.timelineCreate, editor.webContents, { name: 'intro' }),
     ).rejects.toThrow(/already exists/);
+  });
+
+  it('RB3: quit waits (bounded) for a save still queued, then quits again', async () => {
+    const save = call(CHANNELS.timelineSave, editor.webContents, { name: 'q', text: text(300) });
+    const prevented = vi.fn();
+    appEvents.get('will-quit')!({ preventDefault: prevented });
+    expect(prevented).toHaveBeenCalledTimes(1);
+    expect(quit).not.toHaveBeenCalled();
+    await save;
+    await sleep(0);
+    expect(quit).toHaveBeenCalledTimes(1);
+    expect(readFileSync(join(root, 'timelines', `q${TIMELINE_FILE_SUFFIX}`), 'utf8')).toBe(
+      text(300),
+    );
+    // the quit issued again goes through
+    const again = vi.fn();
+    appEvents.get('will-quit')!({ preventDefault: again });
+    expect(again).not.toHaveBeenCalled();
   });
 });
