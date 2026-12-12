@@ -691,7 +691,8 @@
         "apps/desktop/src/renderer/src/api/timeline-transport.ts",
         "apps/desktop/src/renderer/src/api/{output,editor}/timeline.ts",
         "apps/desktop/src/renderer/src/scene/timeline-sync.ts",
-        "apps/desktop/src/renderer/src/commands/timeline-commands.ts"
+        "apps/desktop/src/renderer/src/commands/timeline-commands.ts",
+        "apps/desktop/src/renderer/src/timeline/{commands,commands-panel,docs,docs-boot}.ts"
       ],
       "specs": ["timeline.spec.ts"]
     }
