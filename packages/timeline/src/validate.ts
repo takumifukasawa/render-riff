@@ -544,6 +544,67 @@ function checkTimeModel(cx: Cx, raw: Obj): void {
  * valid; else the problems, each with its JSON path.
  */
 export function validateTimeline(raw: unknown): TimelineValidation {
+  return validateWith(raw, null);
+}
+
+// ---- incremental check (drag moves) -------------------------------------------------------------
+
+/**
+ * Documents that passed a check. Documents are immutable (doc-ops), so a document that passed
+ * stays valid: `validateTimelineEdit` trusts the tracks of one.
+ */
+const validDocs = new WeakSet<object>();
+/** The track objects of a valid document. */
+const trackSets = new WeakMap<object, ReadonlySet<unknown>>();
+/** The ids of a valid track in file order, with their paths relative to the track. */
+const trackIds = new WeakMap<object, readonly (readonly [string, string])[]>();
+
+function idsOf(track: Obj): readonly (readonly [string, string])[] {
+  let ids = trackIds.get(track);
+  if (ids) return ids;
+  const list: [string, string][] = [['.id', track['id'] as string]];
+  for (const f of ['clips', 'markers']) {
+    const items = track[f];
+    if (Array.isArray(items))
+      items.forEach((c: Obj, i) => list.push([`.${f}[${i}].id`, c['id'] as string]));
+  }
+  ids = list;
+  trackIds.set(track, ids);
+  return ids;
+}
+
+/**
+ * A track known valid (it is in a valid previous document with the same easings): its own rules
+ * hold, so only the file-wide id uniqueness is re-checked, in the same order as `checkTrack`.
+ */
+function replayTrackIds(cx: Cx, t: Obj, path: string): void {
+  for (const [rel, id] of idsOf(t)) {
+    if (cx.ids.has(id)) fail(cx, path + rel, `duplicate id "${id}" (ids are unique in a file)`);
+    cx.ids.add(id);
+  }
+}
+
+/**
+ * Validate `next`, an edit of `prev` (a drag move), with the same verdict and problems as
+ * `validateTimeline(next)` but without re-walking the tracks `next` shares with `prev` (`===`):
+ * those are re-checked only for file-wide id uniqueness. Everything document-wide (top-level
+ * fields, time model, audio, easings, the track limit, ids across tracks / clips / markers) and
+ * every changed or added track is checked fully. Falls back to the full check when `prev` is not
+ * valid or `easings` changed (custom easing references of every track depend on it).
+ */
+export function validateTimelineEdit(prev: unknown, next: unknown): TimelineValidation {
+  if (!isPlainObject(prev) || !isPlainObject(next) || prev['easings'] !== next['easings'])
+    return validateWith(next, null);
+  if (!validDocs.has(prev) && !validateWith(prev, null).ok) return validateWith(next, null);
+  let known = trackSets.get(prev);
+  if (!known) {
+    known = new Set(prev['tracks'] as unknown[]);
+    trackSets.set(prev, known);
+  }
+  return validateWith(next, known);
+}
+
+function validateWith(raw: unknown, known: ReadonlySet<unknown> | null): TimelineValidation {
   const cx: Cx = { errors: [], ids: new Set(), easings: new Set() };
   if (!isPlainObject(raw)) {
     fail(cx, '$', 'not a timeline (expected an object)');
@@ -597,9 +658,13 @@ export function validateTimeline(raw: unknown): TimelineValidation {
   if (!Array.isArray(tracks)) fail(cx, '$.tracks', 'tracks must be an array');
   else if (tracks.length > MAX_TIMELINE_TRACKS)
     fail(cx, '$.tracks', `at most ${MAX_TIMELINE_TRACKS} tracks per file (has ${tracks.length})`);
-  else tracks.forEach((t, i) => checkTrack(cx, t, idx('$.tracks', i)));
+  else
+    tracks.forEach((t, i) => {
+      if (known?.has(t)) replayTrackIds(cx, t as Obj, idx('$.tracks', i));
+      else checkTrack(cx, t, idx('$.tracks', i));
+    });
 
-  return cx.errors.length === 0
-    ? { ok: true, timeline: raw as unknown as TimelineAsset }
-    : { ok: false, errors: cx.errors };
+  if (cx.errors.length > 0) return { ok: false, errors: cx.errors };
+  validDocs.add(raw);
+  return { ok: true, timeline: raw as unknown as TimelineAsset };
 }
