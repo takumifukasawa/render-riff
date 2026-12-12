@@ -24,3 +24,11 @@ export { pointRect } from './position';
 export { TextContextMenu, runTextAction } from './TextContextMenu';
 export { isTextSurface, textMenuEntries, type TextMenuAction } from './text-menu-model';
 export { setDragPreview, dragPreviewLabel } from './drag-preview';
+export { TrackRow, type TrackRowKind, type TrackRowProps } from './TrackRow';
+export {
+  TimelineCanvas,
+  readTimelineTokens,
+  type TimelineCanvasProps,
+  type TimelineTokens,
+} from './TimelineCanvas';
+export { TimelinePlayhead } from './TimelinePlayhead';

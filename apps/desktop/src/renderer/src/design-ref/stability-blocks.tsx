@@ -21,6 +21,7 @@ import {
   Tabs,
   TextField,
   Toggle,
+  TrackRow,
 } from '../kit';
 import { TEXT_LONG, TEXT_SHORT, type StableBlock, type StableCtx } from './stable-layout';
 
@@ -329,6 +330,34 @@ export const PART_BLOCKS: StableBlock[] = [
             <span className="rr-truncate">{c.text}</span>
           </ListRow>
         </ListBox>
+      </div>
+    ),
+  },
+  {
+    id: 'trackrow',
+    title: 'TrackRow (Timeline track list)',
+    states: ['hover', 'focus-visible', 'selected'],
+    items: '.rr-lrow.rr-track-row',
+    render: (c) => (
+      <div
+        role="tree"
+        aria-label="Stable tracks"
+        style={{
+          position: 'relative',
+          width: '16rem',
+          height: 'calc(2 * var(--vj-size-timeline-row))',
+        }}
+      >
+        <TrackRow
+          label={c.text}
+          depth={1}
+          kind="property"
+          expandable
+          selected={c.state === 'selected'}
+          problem={c.invalid ? 'No entity' : null}
+          index={0}
+        />
+        <TrackRow label="Static row" depth={0} kind="binding" index={1} />
       </div>
     ),
   },

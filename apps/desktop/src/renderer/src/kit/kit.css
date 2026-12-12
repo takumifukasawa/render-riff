@@ -2124,3 +2124,179 @@ button.rr-tree-toggle {
   flex-direction: column;
   gap: var(--vj-space-2);
 }
+
+/* Timeline parts (TB7a): TrackRow, TimelineCanvas, TimelinePlayhead. Tokens only. */
+.rr-track-row {
+  position: absolute;
+  top: calc(var(--rr-i, 0) * var(--vj-size-timeline-row));
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--vj-size-timeline-row);
+  padding-left: calc(var(--vj-space-1) + var(--rr-depth, 0) * var(--vj-size-timeline-indent));
+  padding-right: var(--vj-space-2);
+  gap: var(--vj-space-1);
+}
+.rr-track-row .rr-track-toggle {
+  height: var(--vj-size-timeline-row);
+}
+.rr-track-row[data-kind='binding'] .rr-track-label {
+  color: var(--vj-panel-fg);
+}
+.rr-track-row:not([data-kind='binding']) .rr-track-label {
+  color: var(--vj-panel-fg-muted);
+}
+.rr-track-row[data-problem] .rr-track-label {
+  color: var(--vj-timeline-problem);
+}
+.rr-track-row[data-problem] {
+  box-shadow: inset var(--vj-border-w-strong) 0 0 var(--vj-state-danger-border);
+}
+.rr-track-label {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.rr-track-mark {
+  flex: none;
+  width: var(--vj-size-strip);
+  height: var(--vj-size-icon-sm);
+  background: var(--vj-timeline-clip-edge);
+}
+.rr-track-row[data-kind='activation'] .rr-track-mark,
+.rr-track-row[data-kind='event'] .rr-track-mark {
+  background: var(--vj-timeline-marker);
+}
+.rr-track-row[data-kind='param'] .rr-track-mark {
+  background: var(--vj-timeline-key);
+}
+.rr-tl-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.rr-tl-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--vj-size-timeline-playhead);
+  margin-left: calc(var(--vj-size-timeline-playhead) / -2);
+  background: var(--vj-timeline-playhead);
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* Timeline panel layout (TB7a): toolbar over [track list | ruler + lanes]. */
+.rr-timeline {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--vj-panel-fg);
+  outline: none;
+}
+.rr-timeline-empty {
+  align-items: center;
+  justify-content: center;
+  padding: var(--vj-space-3);
+}
+.rr-tl-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--vj-space-3);
+  box-sizing: border-box;
+  height: var(--vj-size-control-md);
+  padding: 0 var(--vj-space-2);
+  background: var(--vj-panel-header);
+  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
+}
+.rr-tl-name {
+  flex: 0 1 var(--vj-size-slot-name);
+  min-width: 0;
+}
+.rr-tl-info {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--vj-panel-fg-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rr-tl-body {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+}
+.rr-tl-list {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: var(--vj-size-timeline-list);
+  min-height: 0;
+  border-right: var(--vj-border-w) solid var(--vj-panel-border);
+}
+.rr-tl-list-head {
+  flex: none;
+  height: var(--vj-size-timeline-ruler);
+  background: var(--vj-timeline-ruler-bg);
+  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
+}
+.rr-tl-list-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.rr-tl-list-content {
+  position: relative;
+  height: calc(var(--rr-rows, 0) * var(--vj-size-timeline-row));
+}
+.rr-tl-lanes {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+.rr-tl-ruler {
+  position: relative;
+  flex: none;
+  height: var(--vj-size-timeline-ruler);
+  overflow: hidden;
+}
+.rr-tl-ruler .rr-tl-canvas {
+  position: absolute;
+  inset: 0;
+}
+.rr-tl-ruler-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: var(--vj-space-0) var(--vj-space-1);
+  color: var(--vj-timeline-ruler-fg);
+  font-size: var(--vj-type-size-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  user-select: none;
+}
+.rr-tl-lane-area {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.rr-gallery-timeline {
+  position: relative;
+  height: calc(4 * var(--vj-size-timeline-row));
+}
+.rr-gallery-timeline-lane {
+  position: relative;
+  height: var(--vj-size-timeline-row);
+  margin-top: var(--vj-space-2);
+}
+.rr-gallery-timeline-cell {
+  position: relative;
+  width: 100%;
+  height: var(--vj-size-timeline-row);
+}

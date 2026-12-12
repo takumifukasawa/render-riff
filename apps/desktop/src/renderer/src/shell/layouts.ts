@@ -35,7 +35,7 @@ const P = PANEL_IDS;
 export const DEFAULT_LAYOUTS: Record<UiLayoutName, LayoutTree> = {
   // left Project | Hierarchy | Source (U08: the input and its clip playback sit with the project
   // and the scene tree, the things that make the picture, not with the bottom readouts); centre
-  // Code | Scene view | Game view over Console | Timeline (a reserved place, V01) |
+  // Code | Scene view | Game view over Console | Timeline (TB7a: 280 px, decision 0029 D3) |
   // Developer | Frame Debugger | Stage 3 (U10); right Inspector.
   production: {
     kind: 'split',
@@ -50,7 +50,7 @@ export const DEFAULT_LAYOUTS: Record<UiLayoutName, LayoutTree> = {
           {
             kind: 'tabs',
             panels: [P.console, P.timeline, P.developer, P.frameDebugger, P.stage3],
-            size: 180,
+            size: 280,
           },
         ],
       },

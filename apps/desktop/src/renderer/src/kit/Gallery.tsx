@@ -25,7 +25,11 @@ import {
   Tabs,
   TextField,
   Toggle,
+  TimelineCanvas,
+  TimelinePlayhead,
   Tooltip,
+  TrackRow,
+  type TimelineTokens,
 } from './index';
 import { GalleryVariants } from './GalleryVariants';
 
@@ -42,6 +46,42 @@ const MENU = [
   { id: 'delete', label: 'Delete (disabled)', enabled: false },
   { id: 'reveal', label: 'Reveal' },
 ];
+
+/** A tiny lane for the Timeline card: one clip with ease ramps and three keys, tokens only. */
+function galleryLane(ctx: CanvasRenderingContext2D, w: number, h: number, t: TimelineTokens) {
+  ctx.fillStyle = t.laneBg;
+  ctx.fillRect(0, 0, w, h);
+  const x0 = w * 0.1;
+  const x1 = w * 0.9;
+  const top = t.clipInset;
+  const bh = t.rowH - 2 * t.clipInset;
+  ctx.fillStyle = t.clipFill;
+  ctx.fillRect(x0, top, x1 - x0, bh);
+  ctx.strokeStyle = t.clipEdge;
+  ctx.lineWidth = t.lineW;
+  ctx.strokeRect(x0, top, x1 - x0, bh);
+  ctx.strokeStyle = t.ease;
+  ctx.beginPath();
+  ctx.moveTo(x0, top + bh);
+  ctx.lineTo(x0 + w * 0.15, top);
+  ctx.moveTo(x1 - w * 0.15, top);
+  ctx.lineTo(x1, top + bh);
+  ctx.stroke();
+  for (const f of [0.2, 0.5, 0.8]) {
+    const x = w * f;
+    const y = t.rowH / 2;
+    ctx.beginPath();
+    ctx.moveTo(x, y - t.keyR);
+    ctx.lineTo(x + t.keyR, y);
+    ctx.lineTo(x, y + t.keyR);
+    ctx.lineTo(x - t.keyR, y);
+    ctx.closePath();
+    ctx.fillStyle = t.key;
+    ctx.fill();
+    ctx.strokeStyle = t.keyEdge;
+    ctx.stroke();
+  }
+}
 
 const slug = (title: string) =>
   title
@@ -429,6 +469,24 @@ export function PartsGallery() {
                 { id: 'e', label: 'Epsilon' },
               ]}
             />
+          </div>
+        </Card>
+        <Card title="Timeline parts (TB7a)">
+          <div className="rr-gallery-timeline" role="tree" aria-label="Gallery tracks">
+            <TrackRow label="Camera" depth={0} kind="binding" expandable expanded index={0} />
+            <TrackRow label="Position" depth={1} kind="property" expandable index={1} />
+            <TrackRow label="x" depth={2} kind="channel" selected index={2} />
+            <TrackRow
+              label="Ghost (unresolved)"
+              depth={0}
+              kind="activation"
+              problem="No entity named Ghost"
+              index={3}
+            />
+          </div>
+          <div className="rr-gallery-timeline-lane">
+            <TimelineCanvas draw={galleryLane} />
+            <TimelinePlayhead />
           </div>
         </Card>
       </div>

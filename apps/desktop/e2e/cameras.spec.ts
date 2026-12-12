@@ -29,7 +29,7 @@ import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
-import { activateTab, addIphone, play, toLayout } from './ui';
+import { activateTab, addIphone, giveSceneViewRoom, play, toLayout } from './ui';
 import { roleDataOf, rolePathOf, roleTypeOf } from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
@@ -198,6 +198,7 @@ test('C402 / C403: the Main Camera is the camera: Game view drag, gizmo on the g
       .poll(async () => (await sceneState(editor))?.origin, { timeout: 30_000 })
       .toBe('created');
     await toLayout(editor, 'production');
+    await giveSceneViewRoom(editor);
     await activateTab(editor, 'Scene view');
     await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
     await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {

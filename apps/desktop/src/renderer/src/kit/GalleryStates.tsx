@@ -19,6 +19,7 @@ import {
   Tabs,
   TextField,
   Toggle,
+  TrackRow,
 } from './index';
 
 const OPTIONS = [
@@ -64,6 +65,23 @@ const STATES = [
 type StateName = (typeof STATES)[number];
 
 type Row = { part: string; cells: Partial<Record<StateName, ReactNode>> };
+
+/** One Timeline track row in its own relative box (the part is absolutely placed). */
+function TrackRowCell(p: { selected?: boolean; problem?: string }) {
+  return (
+    <div className="rr-gallery-timeline-cell" role="tree" aria-label="Track row">
+      <TrackRow
+        label="Position"
+        depth={1}
+        kind="property"
+        expandable
+        selected={p.selected}
+        problem={p.problem}
+        index={0}
+      />
+    </div>
+  );
+}
 
 const ROWS: Row[] = [
   {
@@ -330,6 +348,24 @@ const ROWS: Row[] = [
           />
         </Forced>
       ),
+    },
+  },
+  {
+    part: 'TrackRow',
+    cells: {
+      default: <TrackRowCell />,
+      hover: (
+        <Forced state="hover" target=".rr-lrow">
+          <TrackRowCell />
+        </Forced>
+      ),
+      'focus-visible': (
+        <Forced state="focus-visible" target=".rr-lrow">
+          <TrackRowCell />
+        </Forced>
+      ),
+      pressed: <TrackRowCell selected />,
+      error: <TrackRowCell problem="No entity named Ghost" />,
     },
   },
   {

@@ -14,7 +14,7 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
-import { activateTab, toLayout } from './ui';
+import { activateTab, giveSceneViewRoom, toLayout } from './ui';
 import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
@@ -105,6 +105,7 @@ test('SV02c: engine-drawn icons at the editor layout, Scene view only, Gizmos to
       .poll(async () => (await sceneState(editor))?.origin, { timeout: 30_000 })
       .toBe('created');
     await toLayout(editor, 'production');
+    await giveSceneViewRoom(editor);
     await activateTab(editor, 'Scene view');
     await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
     await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
