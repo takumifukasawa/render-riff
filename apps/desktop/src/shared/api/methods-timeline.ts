@@ -64,7 +64,10 @@ export type TimelineListEntry =
   | { name: string; status: 'unreadable'; problem: string };
 
 export type TimelineListResult = {
-  /** The newest snapshot of main's scan the editor applied (0: the files are not known yet). */
+  /**
+   * The editor's rev of the timelines (0029 §3): grows with every change of the documents, the
+   * files or their saved state, editor / API edits included (0: the files are not known yet).
+   */
   snapshot: number;
   timelines: TimelineListEntry[];
 };
@@ -159,7 +162,7 @@ export const TIMELINE_API_METHODS: readonly ApiMethodSpec[] = [
     name: 'timeline.list',
     target: 'editor',
     summary:
-      "The project timelines/<name>.timeline.json files as the editor holds them: name, status (ok / bad / unreadable) and for ok the tickResolution, duration (ticks), track count and unsaved (the editor's document differs from the file).",
+      "The project timelines/<name>.timeline.json files as the editor holds them: name, status (ok / bad / unreadable) and for ok the tickResolution, duration (ticks), track count and unsaved (the editor's document differs from the file). snapshot is the editor's rev: it grows with every change (edits included), so a changed snapshot means re-read.",
     params: NO_PARAMS,
     result: {
       type: 'object',
@@ -255,7 +258,7 @@ export const TIMELINE_API_METHODS: readonly ApiMethodSpec[] = [
     name: 'timeline.create',
     target: 'editor',
     summary:
-      'Create timelines/<name>.timeline.json (an existing file is refused with invalid): duration in display frames (default 600), displayRate {num, den} (default 60/1), 24000 ticks/s. Not undoable. Returns {seq, name}; the file is then in timeline.list / get and a timeline.apply target.',
+      'Create timelines/<name>.timeline.json (an existing file is refused with invalid): duration in display frames (default 600), displayRate {num, den} (default 60/1), 24000 ticks/s. Not undoable. Returns {seq, name}; the file is then in timeline.list / get and a timeline.apply target. While the editor runs use timeline.apply / timeline.create, not direct file writes (unsaved edits in the editor win over the file).',
     params: {
       type: 'object',
       required: ['name'],

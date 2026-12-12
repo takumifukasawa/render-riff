@@ -7,7 +7,8 @@
  * - A file with a valid version is the editor's document (`status: 'ok'`, also while the file on
  *   disk became bad: the app keeps the last valid one); `unsaved` says it differs from the file.
  * - A file never valid in this session shows its problems (bad / unreadable).
- * - `snapshot` is the newest main snapshot the editor applied (0: the files are not known yet).
+ * - `snapshot` is the editor's rev (0029 §3, `TimelineDocs.rev`): it grows with every change of
+ *   the documents, the files or their saved state, editor edits included (0: not known yet).
  */
 import {
   TIMELINE_APPLY_MAX_BYTES,
@@ -70,7 +71,7 @@ function entryOf(
 
 export function timelineList(docs: TimelineDocs | null): TimelineListResult {
   return {
-    snapshot: docs?.seq ?? 0,
+    snapshot: docs?.rev ?? 0,
     timelines: byName(docs).map((f): TimelineListEntry => {
       const e = entryOf(docs!, f);
       if (e.status !== 'ok') return e;
@@ -246,7 +247,33 @@ function timelineFileOf(docs: TimelineDocs | null, name: unknown): TimelineDocFi
  * editor's document, validated in full. Refusals (also written to the Console) are `invalid` +
  * `data.path` or `busy`; nothing applies. Returns the seq of the batch sent to the output.
  */
+/** Refusals `applyChecked` already wrote to the Console (with their apply-time wording). */
+const loggedRefusals = new WeakSet<object>();
+
 export function timelineApply(
+  docs: TimelineDocs | null,
+  ed: EditorTimelineEditing,
+  params: unknown,
+): TimelineApplyResult {
+  try {
+    return applyChecked(docs, ed, params);
+  } catch (e) {
+    // every refusal goes to the Console once (0029 §4), the shape / name ones too
+    if (docs && !(typeof e === 'object' && e !== null && loggedRefusals.has(e))) {
+      const p = isRecord(params) ? params : {};
+      const label = typeof p['label'] === 'string' && p['label'] !== '' ? p['label'] : null;
+      const name = typeof p['name'] === 'string' && p['name'] !== '' ? p['name'] : '?';
+      const msg = e instanceof Error ? e.message : String(e);
+      docs.deps.log(
+        'warn',
+        `${label ?? DEFAULT_TIMELINE_EDIT_LABEL} was not applied to timeline ${name}: ${msg}`,
+      );
+    }
+    throw e;
+  }
+}
+
+function applyChecked(
   docs: TimelineDocs | null,
   ed: EditorTimelineEditing,
   params: unknown,
@@ -274,6 +301,7 @@ export function timelineApply(
   const what = typeof label === 'string' ? label : DEFAULT_TIMELINE_EDIT_LABEL;
   const refuse = (e: ReturnType<typeof createApiError>) => {
     docs!.deps.log('warn', `${what} was not applied to timeline ${name}: ${e.message}`);
+    loggedRefusals.add(e);
     return e;
   };
   if (f.history!.tx !== null)

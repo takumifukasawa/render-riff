@@ -123,6 +123,11 @@ export type TimelineDocs = {
   files: Map<string, TimelineDocFile>;
   /** The newest snapshot seq applied (an older one arriving late is dropped). */
   seq: number;
+  /**
+   * The editor's revision of the timelines (0029 §3, `timeline.list.snapshot`): grows with every
+   * change reported to the listeners (documents, files, status); 0 until the first snapshot.
+   */
+  rev: number;
   deps: TimelineDocsDeps;
   listeners: Set<(c: TimelineDocsChange) => void>;
   /** Settles when every save sent so far has. */
@@ -130,7 +135,14 @@ export type TimelineDocs = {
 };
 
 export function createTimelineDocs(deps: TimelineDocsDeps): TimelineDocs {
-  return { files: new Map(), seq: 0, deps, listeners: new Set(), chain: Promise.resolve() };
+  return {
+    files: new Map(),
+    seq: 0,
+    rev: 0,
+    deps,
+    listeners: new Set(),
+    chain: Promise.resolve(),
+  };
 }
 
 export function subscribeTimelineDocs(
@@ -142,6 +154,7 @@ export function subscribeTimelineDocs(
 }
 
 function emit(docs: TimelineDocs, c: TimelineDocsChange): void {
+  docs.rev++;
   for (const cb of [...docs.listeners]) cb(c);
 }
 

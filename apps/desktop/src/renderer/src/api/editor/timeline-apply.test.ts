@@ -293,3 +293,16 @@ describe('timeline.apply limits (RB1)', () => {
     ).toMatchObject({ ok: true });
   });
 });
+
+describe('timeline.apply refusals all go to the Console (RB1, 0029 §4)', () => {
+  it('shape, label and name refusals are logged once each', async () => {
+    const f = fixture();
+    await f.call('timeline.apply', { name: 'intro', ops: [] });
+    await f.call('timeline.apply', { name: 'intro', label: '', ops: [dur(1)] });
+    await f.call('timeline.apply', { name: 'nope', ops: [dur(1)] });
+    await f.call('timeline.apply', { name: 'intro', ops: [dur(-5)] });
+    expect(f.logs).toHaveLength(4);
+    expect(f.logs[0]).toMatch(/not applied to timeline intro: ops must be a non-empty array/);
+    expect(f.logs[2]).toMatch(/not applied to timeline nope: no timeline "nope"/);
+  });
+});
