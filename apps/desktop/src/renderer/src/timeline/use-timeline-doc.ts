@@ -11,7 +11,9 @@ import {
   subscribeTimelineDocs,
   timelineDoc,
   timelineDocBanner,
+  timelineDocStatus,
   type TimelineDocBanner,
+  type TimelineDocStatus,
   type TimelineDocs,
 } from './docs';
 import { docsEditTarget, type EditTarget } from './edit-target';
@@ -20,6 +22,8 @@ export type TimelineDocView = {
   asset: TimelineAsset;
   banner: TimelineDocBanner | null;
   target: EditTarget;
+  /** RB2: the file's save state (status changes re-render through the `status` change). */
+  status: TimelineDocStatus | null;
 };
 
 const noop = () => () => {};
@@ -45,12 +49,13 @@ export function useTimelineDoc(
   const v = useSyncExternalStore(subscribe, () => version.current);
   const asset = docs && name ? timelineDoc(docs, name) : null;
   const banner = docs && name ? timelineDocBanner(docs, name) : null;
+  const status = docs && name ? timelineDocStatus(docs, name) : null;
   const bannerKey = banner ? `${banner.message}\n${banner.problems.join('\n')}` : '';
   const target = useMemo(() => (docs && name ? docsEditTarget(docs, name) : null), [docs, name]);
   return useMemo(
-    () => (asset && target ? { asset, banner, target } : null),
+    () => (asset && target ? { asset, banner, target, status } : null),
     // `banner` is a new object per read: its text is the identity
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [asset, bannerKey, target, v],
+    [asset, bannerKey, target, status, v],
   );
 }

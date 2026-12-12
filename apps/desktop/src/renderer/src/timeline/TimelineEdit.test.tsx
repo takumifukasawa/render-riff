@@ -253,6 +253,17 @@ describe('Timeline panel editing (DOM)', () => {
     expect(document.querySelector('[data-testid="timeline-no-tracks"]')).toBeNull();
   });
 
+  it('the toolbar shows the save state unless saved (RB2, review M5)', () => {
+    const docs = docsWith(gestureAsset());
+    const p = props(docs);
+    act(() => root.render(<TimelineView {...p} edit={{ ...p.edit!, saveStatus: 'saved' }} />));
+    expect(document.querySelector('[data-testid="timeline-save-status"]')).toBeNull();
+    act(() => root.render(<TimelineView {...p} edit={{ ...p.edit!, saveStatus: 'failed' }} />));
+    expect(tid('timeline-save-status').textContent).toMatch(/Save failed/);
+    act(() => root.render(<TimelineView {...p} edit={{ ...p.edit!, saveStatus: 'unsaved' }} />));
+    expect(tid('timeline-save-status').textContent).toBe('Unsaved');
+  });
+
   it('the bad-file banner offers Reload from disk', () => {
     const docs = docsWith(gestureAsset());
     const p = props(docs);

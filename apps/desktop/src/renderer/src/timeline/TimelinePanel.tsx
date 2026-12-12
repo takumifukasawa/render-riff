@@ -75,7 +75,7 @@ import { createPanelTransport, stepTick } from './panel-transport';
 import { setTimelinePreview } from './preview-boot';
 import { TimelineNav } from './TimelineNav';
 import { DURATION_HANDLE_PX } from './use-lane-edit';
-import { reloadTimelineDocFromDisk, type TimelineDocBanner } from './docs';
+import { reloadTimelineDocFromDisk, type TimelineDocBanner, type TimelineDocStatus } from './docs';
 import { selectionDetail } from './edit-detail';
 import {
   EMPTY_SELECTION,
@@ -127,6 +127,12 @@ import {
 } from './view-model';
 
 const FALLBACK_VIEWPORT: Viewport = { originTick: 0, pxPerTick: 1 };
+const SAVE_STATUS_TEXT: Record<TimelineDocStatus, string> = {
+  saved: 'Saved',
+  unsaved: 'Unsaved',
+  saving: 'Saving…',
+  failed: 'Save failed (retrying; see the Console)',
+};
 const READ_ONLY = 'This timeline is read-only here (its document is not loaded for editing)';
 
 /**
@@ -193,6 +199,7 @@ export function TimelinePanel() {
         ? {
             target: docView.target,
             banner: docView.banner,
+            saveStatus: docView.status,
             onReload: () => {
               const docs = getTimelineDocs();
               if (docs) void reloadTimelineDocFromDisk(docs, name);
@@ -344,6 +351,8 @@ export type TimelineEdit = {
   target: EditTarget;
   /** The file on disk cannot be read (the next edit overwrites it). */
   banner: TimelineDocBanner | null;
+  /** RB2 (review M5): the file's save state, shown in the toolbar unless saved. */
+  saveStatus?: TimelineDocStatus | null;
   onReload: () => void;
   /** The params the output declares (null: not known yet). */
   params: readonly DeclaredParam[] | null;
@@ -818,6 +827,16 @@ function TimelineViewBody({
           {Math.round(asset.duration / tpf)} frames @{' '}
           {asset.displayRate.num / asset.displayRate.den} fps{target ? '' : ' · read-only'}
         </span>
+        {edit?.saveStatus && edit.saveStatus !== 'saved' && (
+          <span
+            className="rr-truncate rr-tl-info"
+            role="status"
+            data-testid="timeline-save-status"
+            data-status={edit.saveStatus}
+          >
+            {SAVE_STATUS_TEXT[edit.saveStatus]}
+          </span>
+        )}
         <IconButton
           size="sm"
           label="Zoom out (Mod+wheel)"
