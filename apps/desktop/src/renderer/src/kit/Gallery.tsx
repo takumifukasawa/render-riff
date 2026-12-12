@@ -412,24 +412,6 @@ export function PartsGallery() {
             <span className="rr-truncate">0 errors Status line: open the Console</span>
           </ListRow>
         </Card>
-        <Card title="Timeline parts (TB7a)">
-          <div className="rr-gallery-timeline" role="tree" aria-label="Gallery tracks">
-            <TrackRow label="Camera" depth={0} kind="binding" expandable expanded index={0} />
-            <TrackRow label="Position" depth={1} kind="property" expandable index={1} />
-            <TrackRow label="x" depth={2} kind="channel" selected index={2} />
-            <TrackRow
-              label="Ghost (unresolved)"
-              depth={0}
-              kind="activation"
-              problem="No entity named Ghost"
-              index={3}
-            />
-          </div>
-          <div className="rr-gallery-timeline-lane">
-            <TimelineCanvas draw={galleryLane} />
-            <TimelinePlayhead />
-          </div>
-        </Card>
         <Card title="Spinbutton (scrub number)">
           <div className="rr-gallery-row">
             <Spinbutton aria-label="Scale" value={1.5} tip="Scale: drag to change, click to type">
@@ -487,6 +469,24 @@ export function PartsGallery() {
                 { id: 'e', label: 'Epsilon' },
               ]}
             />
+          </div>
+        </Card>
+        <Card title="Timeline parts (TB7a)">
+          <div className="rr-gallery-timeline" role="tree" aria-label="Gallery tracks">
+            <TrackRow label="Camera" depth={0} kind="binding" expandable expanded index={0} />
+            <TrackRow label="Position" depth={1} kind="property" expandable index={1} />
+            <TrackRow label="x" depth={2} kind="channel" selected index={2} />
+            <TrackRow
+              label="Ghost (unresolved)"
+              depth={0}
+              kind="activation"
+              problem="No entity named Ghost"
+              index={3}
+            />
+          </div>
+          <div className="rr-gallery-timeline-lane">
+            <TimelineCanvas draw={galleryLane} />
+            <TimelinePlayhead />
           </div>
         </Card>
       </div>
