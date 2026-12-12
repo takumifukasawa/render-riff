@@ -54,8 +54,9 @@ export type TimelineDeps = {
 export type TimelineFeature = {
   readonly core: TimelineCore;
   /**
-   * `timeline.state` now: of `director` (TL17; default the main director). An unknown director
-   * answers `director: null`.
+   * `timeline.state` now: of `director` (TL17; default the main director), among the directors
+   * the last evaluation / transport call saw (a read does not follow the scene). An unknown
+   * director answers `director: null`.
    */
   state(director?: TimelineDirectorId): TimelineState;
   /** Edit Preview on / off (0028 §9; every director). */
@@ -166,7 +167,9 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
   };
   const directorOf = (id: TimelineDirectorId | undefined) =>
     timelineCoreDirector(core, ctx.sceneMirror.scene, id);
-  const state = (director?: TimelineDirectorId) => timelineCoreState(core, directorOf(director));
+  // the directors as the last evaluation / transport call saw them (a read does not sync: a
+  // director shows once the timeline has run, as before TL17)
+  const state = (director?: TimelineDirectorId) => stateOf(director);
   const setTransport = (playing: boolean, director?: TimelineDirectorId) => {
     followPlaying();
     return setTimelineCoreTransport(directorOf(director), playing);
