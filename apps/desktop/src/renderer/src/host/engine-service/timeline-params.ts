@@ -10,9 +10,11 @@
  * - The first frame a track writes the param, the hold takes the current value as BASE. While
  *   held, every other write (`setParamAny`) lands in the base; MIDI writes are counted apart
  *   (`ParamHold.midiWrites`). A track with
- *   `liveOverride` pauses on the first MIDI write while held (TL19, A2-2): it stops writing (the
- *   shown value stays at its last timeline value, base = the MIDI value) until Stop / Preview
- *   off or a seek of its director (`unpauseTimelineParams`); outside clips the base shows as usual.
+ *   `liveOverride` pauses on the first MIDI write while held (TL19, A2-2; TL22): it stops writing
+ *   and releases the hold, so the param shows base (= the MIDI value) and later MIDI moves are
+ *   plain writes, visible at once. The pause ends on Stop / Preview off, a seek, Restart or a
+ *   play-at-end restart of its director (`unpauseTimelineParams`); the track then holds the param
+ *   again with the then-current value as base.
  * - Each frame (`beginTimelineParams` -> `gatherTimelineParams` per evaluated director, in scene
  *   order -> `commitTimelineParams`): a later director overwrites a channel an earlier one wrote
  *   (the later director wins, as for entity fields). Numbers compose `base + (v − base)·w` (clip
@@ -61,7 +63,7 @@ export type TimelineParamEntry = {
   held: ParamSet | null;
   /** TL19: the (last) writing track's `liveOverride`. */
   liveOverride: boolean;
-  /** TL19: a MIDI move paused the track (until Stop / a seek of `owner`); the hold keeps its last shown value. */
+  /** TL19: a MIDI move paused the track (until Stop / Preview off / a seek, Restart or restart of `owner`); TL22: the hold is released, the param shows base. */
   paused: boolean;
   /** TL19: the hold's `midiWrites` already accounted for. */
   seenMidi: number;
@@ -236,7 +238,10 @@ export function commitTimelineParams(port: TimelineParamPort, warn: (m: string) 
       e.seenMidi = holdParam(t.set, t.param).midiWrites;
       e.held = t.set;
     } else if (e.liveOverride && heldParam(t.set, t.param)!.midiWrites > e.seenMidi) {
-      e.paused = true; // base took the MIDI value (setParamAny); the track stops writing
+      // base took the MIDI value (setParamAny); the track stops writing and lets go of the
+      // param: it shows base, and later MIDI moves are plain writes (visible at once)
+      e.paused = true;
+      release(e);
       continue;
     }
     const err = writeEntry(port, e, t);

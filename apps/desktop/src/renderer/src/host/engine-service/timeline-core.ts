@@ -584,10 +584,18 @@ export function setTimelineCorePreview(core: TimelineCore, on: boolean): void {
 }
 
 /** Transport play / pause of director `d`'s clock (Play, or Edit Preview); false: no clock now. */
-export function setTimelineCoreTransport(d: TimelineDirectorRun | null, playing: boolean): boolean {
+export function setTimelineCoreTransport(
+  d: TimelineDirectorRun | null,
+  playing: boolean,
+  params: TimelineParamPort | null = null,
+): boolean {
   const c = d?.clock;
   if (!d || !c) return false;
-  if (playing && c.ended) seekTimelineClock(c, 0); // play at the end starts over
+  if (playing && c.ended) {
+    // play at the end starts over (a restart: it ends a liveOverride pause, TL22)
+    if (params) unpauseTimelineParams(params, d);
+    seekTimelineClock(c, 0);
+  }
   setTimelineClockPlaying(c, playing);
   if (playing) d.stopCleared = false;
   return true;

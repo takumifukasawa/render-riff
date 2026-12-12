@@ -192,7 +192,7 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
   const state = (director?: TimelineDirectorId) => stateOf(director);
   const setTransport = (playing: boolean, director?: TimelineDirectorId) => {
     followPlaying();
-    return setTimelineCoreTransport(directorOf(director), playing);
+    return setTimelineCoreTransport(directorOf(director), playing, core.params);
   };
   const wait = (director?: TimelineDirectorId): Promise<TimelineState> =>
     new Promise((resolve) => {
