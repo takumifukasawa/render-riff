@@ -147,3 +147,12 @@ Entries below use one heading per item (date + title).
 ## 2026-12-12 Timeline evaluation boxes fractional doubles across non-inlined calls (TL03)
 - `evalBoundTimeline` creates no object / array / closure per frame, and curve values go through `evalCurveInto` (a typed-array store, not a returned double). V8 still boxes a fractional double (16 B HeapNumber) where it crosses a call it did not inline: the `T` argument, each track's clip-relative tick `r` passed to `evalCurveInto`, an easing's result (`EasingFn`, `clipEaseWeight`). Measured at the A0-6 scale: ~8 B per frame when inlined, ~400 B per frame when not (it depends on what ran before; `packages/timeline/src/eval.test.ts` bench bounds it at one boxed double per track + one per eased curve).
 - Short-lived young-generation garbage (~24 KB/s at 60 fps). Fix only if a frame-time profile shows scavenges: pass ticks through a Float64Array and make easings write into one (`(s, out, i) => void`).
+
+## 2026-12-12 `scene.apply` held-field refusal reads a cached held set (F2 final review)
+- The refusal of a `set` on a timeline-held field (0028 §5, TL11) reads the editor's cached `script.overrides` `timeline` set. The output sends it after the frame that changed it, so the cache is one frame + IPC (tens of ms) stale.
+- A wrong accept (just after Preview / Play starts) is harmless: the write lands in the authored layer and the timeline layer hides it (0028 §5). A wrong refuse (just after Stop / Preview off) rejects a legitimate edit once with `invalid` / `timeline-driven`; a retry after one frame succeeds.
+- Fix only if it bites: make the `timeline.preview` / `timeline.play` / `stop` answers wait for the `script.overrides` event of the evaluating frame.
+
+## 2026-12-12 Edit Preview has no UI toggle; the director's `timeline` prop is a free string (F2 A1)
+- Edit Preview is toggled only by `timeline.preview` (API / palette) until the Timeline panel (A2 / B1) turns it on while the panel is open (0028 §9).
+- The Timeline Director's `timeline` prop is a free string in the inspector; a dropdown over `timeline.list` comes later. A typo shows as one Console warning (missing file).

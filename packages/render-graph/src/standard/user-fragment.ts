@@ -285,7 +285,7 @@ export interface FragmentDraw {
   encoder: GPUCommandEncoder;
   label: string;
   pipeline: GPURenderPipeline;
-  /** Frame uniform buffer (176 B). */
+  /** Frame uniform buffer (`FRAGMENT_FRAME_BYTES`, 192 B). */
   frame: GPUBuffer;
   scene: GPUTextureView;
   /** Previous frame of this pass; absent = a 1x1 zero texture. */
