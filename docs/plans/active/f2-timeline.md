@@ -1,6 +1,6 @@
 # F2 Timeline (stage 5, E5)
 
-Status: design accepted (decision [0028](../../decisions/0028-f2-timeline.md), 2026-12-11); slice A0 next.
+Status: A0, A1, A2 done (2026-12-12); B1 designed (decision [0029](../../decisions/0029-f2-b1-timeline-editing.md)), in progress.
 
 ## Goal
 
@@ -46,11 +46,30 @@ Logic is checked with vitest on plain functions; e2e only for cross-window / GPU
 - A2-4 several directors: later in scene order wins with one warning; main = first enabled.
 - A2-5 clip ease in / out blends from base by the weight; non-numeric fields switch while `w > 0`.
 
-### B1 editor timeline document + Timeline panel (vitest + one e2e)
-- B1-1 panel model edits produce ops; undo per timeline file, never mixed with the scene undo; Cmd+Z follows the focused panel.
-- B1-2 `timeline.apply` checks like `scene.apply`; Play-time timeline edits survive Stop; outside file changes are taken when nothing is unsaved.
-- B1-3 Preview turns on with the panel and off when it closes (authored restored); toggle works.
-- B1-4 e2e: drag the playhead -> the Scene view picture changes (seq wait); add a key, Cmd+Z removes it.
+### B1 editor timeline document + Timeline panel (vitest + one e2e; design: decision 0029)
+- B1-1 Panel edits and `timeline.apply` produce generic ops (0029 §1).
+  - Undo is per timeline file, never mixed with the scene undo; Cmd+Z and the panel keys are commands enabled only with the Timeline panel focused (`scene.undo` / `scene.delete` disabled there).
+  - A drag is one replace transaction: after 1000 moves the undo entry holds only the final diff, and cancel returns the start document (`===`).
+  - Invalid drag positions keep the last valid state.
+- B1-2 Saving, outside changes and the mirror.
+  - `timeline.apply` / `create` checks follow 0029 §4 and return the shared seq.
+  - `timeline.get` / `list` answer from the editor.
+  - Play-time timeline edits survive Stop.
+  - Main suppresses its own echoes: "save v1 -> save v2 -> v1 echo" leaves v2, adds no step and logs nothing.
+  - An outside change is taken over as one undo step when nothing is unsaved and no transaction is open; consecutive takeovers merge into one step.
+  - A file that became bad keeps the last valid version and shows a banner.
+  - History is capped at 200 steps / 64 MB per file.
+  - The output mirror follows `timelineDoc.*` on the one seq series; existing `timeline.spec.ts` still passes.
+- B1-3 Preview turns on when the panel is first shown, stays on while it is hidden behind another tab and goes off (authored restored) when the panel is closed or toggled off.
+  - The `timeline.state` push event updates the panel toolbar and the TL21 inspector at once (also for palette / MCP changes).
+- B1-4 e2e:
+  - Dragging the playhead changes the Scene view picture (seq wait).
+  - Add a key, then Cmd+Z removes it.
+  - Closing the panel restores the authored values.
+- B1-5 X1:
+  - The param picker lists `params.declared` from the output; a missing param shows as unsupported.
+  - The mirror / event code does not import `render-host`.
+  - A Play-time key drag stays within the 0026 frame budget.
 
 ### B2 Record mode (vitest)
 - B2-1 an inspector / gizmo edit while recording becomes a key op at the playhead; B2-2 without Record driven fields stay read-only; B2-3 recording a field with no track creates the track and clip.
@@ -96,8 +115,21 @@ New e2e area (proposed, add in TL01 / TL07): `timeline` = `packages/timeline/**`
 | TL21 | Director inspector: `timeline` dropdown from the project's timeline files, and an Edit Preview toggle next to it (stays after B1) | sonnet | `apps/desktop/src/renderer/src/inspector/**`, `api/**` (read `timeline.list` / `state`) | review carry-over | areas `inspector`, `timeline` | done |
 | TL20b | First-frame deferral: an entity the timeline starts disabled gets no `onEnable` / `start` / `onDisable` on the first Play frame / after Restart | sonnet | `packages/scene/src/runner.ts` | A2-3 | areas `scripts runner`, `timeline` | done |
 | TL22 | Param clips default extrapolation `none`; `liveOverride` pause shows MIDI (base) and ends on play-at-end restart (user 2026-12-12) | sonnet | `packages/timeline/**`, `host/engine-service/timeline-params.ts` | A2-1, A2-2 | areas `timeline` | done |
+| TB1 | Generic doc ops / history in `packages/timeline` (set / insert / remove with id paths, replace transactions, 200 steps / 64 MB cap), timeline binding with `validateTimeline`; measure apply + validate at 50 tracks / 10 000 keys | opus | `packages/timeline/src/doc-*.ts`, `timeline-doc.ts` | B1-1 (ops, replace tx) | `packages/timeline/**`; areas `timeline` | todo |
+| TB6a | Panel view model: tick <-> x, zoom, row tree (binding rows, child rows, summary keys, `problem`), visible-range keys, hit test | sonnet | `apps/desktop/src/renderer/src/timeline/view-model*.ts` | B1-1 (model) | `apps/desktop/src/renderer/src/timeline/**`; areas `timeline` | todo |
+| TB4 | Push event `timeline.state` (0029 §5 payload, on change + 250 ms while playing), editor subscription and playhead interpolation, TL21 inspector on the event, Preview state sent per link; core free of `render-host` | sonnet | `host/engine-service/timeline{,-core}.ts`, `host/protocol.ts`, `inspector/DirectorRows.tsx`, `renderer/src/timeline/state.ts` | B1-3 (event), B1-5 | areas `timeline`, `inspector` | todo |
+| TB2 | Editor store `TimelineDocs`, `timeline:save` / `create` IPC, echo suppression in main (signature into the scan cache, rev), autosave + flush, takeover rules (open tx = unsaved, merged takeover step, bad file keeps last valid + banner) | opus | `renderer/src/timeline/docs.ts`, `main/timeline-{files,ipc}.ts`, `shared/channels.ts`, preload | B1-2 (save, echo, takeover) | `apps/desktop/src/main/timeline-*.ts`, `renderer/src/timeline/**`; areas `timeline`, `project / files` | todo |
+| TB6b | Gestures -> ops from the start document (keys, clips, ease handles, tracks), invalid-position rules, selection identity | opus | `renderer/src/timeline/gesture*.ts` | B1-1 (gestures) | `apps/desktop/src/renderer/src/timeline/**`; areas `timeline` | todo |
+| TB7a | Read-only Timeline panel (from the current snapshot): parts, tokens, gallery / design-ref blocks, registration in `app-panels`, bottom group default 280 px | sonnet | `renderer/src/timeline/Timeline*.tsx`, `kit/**`, `styles/vj-tokens.css`, `design-ref/**`, `shell/{app-panels.tsx,layouts.ts}` | 0017 rules (early look for the user) | areas `timeline`, `ui layout` | todo |
+| TB3 | Mirror on one seq series (shared counter with the scene sync, `timelineDoc.snapshot` / `ops`, resync, main stops pushing to the output), `timeline.get` / `list` on the editor target; output frame time during Play-time drags | opus | `scene/scene-sync.ts`, `host/engine-service/timeline-core.ts` / `timeline-mirror.ts`, `api/editor/timeline.ts`, `api/output/timeline.ts`, `shared/api/methods-timeline.ts`, `e2e/areas.json` | B1-2 (mirror, reads), B1-5 | areas `timeline`, `MCP / API`, `scene ops / packages/scene` | todo |
+| TB5 | `timeline.apply` / `timeline.create` (API + MCP), panel commands and keymap (`timeline.undo|redo|addKey|deleteSelection|stepFrame|goToStart|goToEnd|frameAll|playPause`), `scene.*` disabled inside the panel | sonnet | `shared/api/methods-timeline.ts`, `api/editor/timeline.ts`, `tools/rr-mcp/**`, `commands/**`, `hierarchy/scene-edit-commands.ts` | B1-1 (Cmd+Z), B1-2 (apply) | areas `MCP / API`, `palette / commands`, `timeline` | todo |
+| TB7b | Panel editing: drags, detail row (`NumberField` moved into the kit), `+ Track` from entity / param (`params.declared` request), track remove / rebind, duration | opus | `renderer/src/timeline/**`, `kit/**`, `host/**` (params request) | B1-1, B1-5 | areas `timeline`, `inspector` | todo |
+| TB7c | Toolbar transport, timeline Select (selection follow, unassigned files without Preview), Preview first-shown / closed rule, event subscription, New timeline (file + director; Play: file only) | sonnet | `renderer/src/timeline/**`, `shell/**` | B1-3 | areas `timeline`, `ui layout` | todo |
+| TB8 | e2e `timeline-panel.spec.ts` (B1-4: scrub -> picture, add key -> Cmd+Z, close panel -> authored) | sonnet | `apps/desktop/e2e/**` | B1-3, B1-4 | `apps/desktop/e2e/timeline-panel.spec.ts`; areas `timeline` | todo |
 
 Order (revised 2026-12-11, user: run what can run in parallel): TL01 / TL05 / TL09 in parallel (TL05 and TL09 do not need packages/timeline; TL09 falls back to host time until TL08 wires the director) -> TL02 / TL04 / TL07 (after TL01) -> TL03 -> TL06 (after TL03, TL05) -> TL08 -> TL10 / TL11 (parallel) -> TL12. A2, B1, B2 and C tasks are split when A1 lands. A2 order (2026-12-12): TL16 / TL17 in parallel -> TL18 (after TL17: both rewrite `timeline-core.ts`) / TL20 (after TL16) / TL21 (after TL17) -> TL19 (after TL18).
+
+B1 order (2026-12-12, decision 0029): TB1 / TB6a / TB4 in parallel -> TB2 / TB6b / TB7a (after TB1; TB7a after TB6a) -> TB3 (after TB2) -> TB5 (after TB3: shared seq) / TB7b (after TB6b, TB7a, TB2) -> TB7c (after TB7b, TB4, TB5) -> TB8.
 
 ## Decision log
 
@@ -109,6 +141,8 @@ Order (revised 2026-12-11, user: run what can run in parallel): TL01 / TL05 / TL
 - 2026-12-11: draft r2 (integer ticks, curve / easing math, bindings without ids, one composition order, slices A0 / A1 / A2 / B1 / B2 / C) after the Fable review of r1 (30 findings, all applied or answered).
 - 2026-12-11 (user answers to r2 U1-U8): U1 ticks + display rate (24000 / 60); U2 sub-frame default, frame-locked per timeline; U3 named easing (sine..circ In / Out / InOut) + custom easing in A0, clip ease in / out in A2, back / elastic / bounce and weighted tangents later; U4 names + director bindings table, unique-name fallback, ambiguous = unresolved; U5 `timelineTime` / `timelineDeltaTime` shader uniforms in A1; U6 timeline wins by default, per param track `liveOverride` (default off: on = a MIDI move pauses that track until Stop or seek), in A2; U7 activation = every component of the bound entity itself (no children, no format change); U8 Edit Preview on while the Timeline panel is open (toggleable; closing / off restores authored), `onTimeline` in Preview only for `previewInEdit: true` (narrows 0022); A1 keeps a transport / API preview toggle. Designer defaults D1-D20 stand. Recorded as decision 0028; A0 / A1 split into TL01-TL12.
 - 2026-12-12 (user): A2 split TL16-TL21 agreed. Activation calls `onEnable` / `onDisable` in the same frame (re-sync after evaluation, TL20), not one frame late. Before B1 the Edit Preview toggle lives in the director's inspector next to the `timeline` dropdown (TL21). Orchestrator: several directors stack one layer each (0028 §5 "directors stacked"), not one merged apply.
+
+- 2026-12-12 (user): B1 questions answered with the recommendations of draft r2 (after the Fable review, 26 findings applied): U1 Preview on when the panel is first shown, kept until closed / toggled off; U2 follow the selection + toolbar Select (unassigned files not previewed); U3 no curve editor in B1; U6 outside change = one undo step (consecutive merged), a bad file keeps the last valid version + banner, history 200 steps / 64 MB per file; U9 New timeline creates the file and assigns / adds a director (Play: file only). Designer defaults D1-D7 stand. -> decision 0029; tasks TB1-TB8.
 
 ## Progress
 
