@@ -413,3 +413,88 @@ describe('timeline param write port (TL18, A2-1)', () => {
     expect(r.port.list.length).toBe(n);
   });
 });
+
+describe('param track liveOverride (TL19, A2-2)', () => {
+  const overrideTrack = (
+    liveOverride: boolean,
+    clip: Partial<ParamClip> = { preExtrapolation: 'hold', postExtrapolation: 'hold' },
+  ): TimelineAsset['tracks'][number] => ({
+    id: 'g',
+    kind: 'param',
+    param: 'fx.gain',
+    liveOverride,
+    clips: [gainClip('c', 1000, 10, 20, clip)],
+  });
+  const midiMove = (r: Rig, v: number): void => {
+    const registry = createParamRegistry();
+    registerParamSet(registry, r.set);
+    applyControlSlots(createControlBindings(registry, ['fx.gain'], [0]), [v]);
+  };
+
+  it('off: a MIDI move only updates base; the timeline keeps winning', () => {
+    const r = rig({ intro: asset([overrideTrack(false)]) });
+    playAt(r, 1500);
+    midiMove(r, 0.75);
+    r.step(0.1);
+    expect(r.gain()).toBe(16);
+    expect(heldParam(r.set, 'gain')!.base).toBe(50);
+  });
+
+  it('on: a MIDI move pauses the track (last value stays, base takes MIDI)', () => {
+    const r = rig({ intro: asset([overrideTrack(true)]) });
+    playAt(r, 1500);
+    midiMove(r, 0.75);
+    r.step(0.1);
+    expect(r.gain()).toBe(15); // the last timeline value
+    expect(heldParam(r.set, 'gain')!.base).toBe(50);
+    r.step(0.1);
+    expect(r.gain()).toBe(15);
+    // outside the clip the base (the MIDI value) shows; re-entering stays paused
+    seekTimelineCore(r.core, r.core.directors[0]!, 1000); // a seek ends the pause
+    r.step();
+    expect(r.gain()).toBe(10);
+  });
+
+  it('stays paused across leaving and re-entering a clip, until a seek', () => {
+    const r = rig({ intro: asset([overrideTrack(true, NONE)]) });
+    playAt(r, 1500);
+    midiMove(r, 0.75);
+    r.step(0.1);
+    for (let i = 0; i < 6; i++) r.step(0.1); // tick 2200: past the clip (none): base
+    expect(r.gain()).toBe(50);
+    const d = r.core.directors[0]!;
+    d.clock!.tick = 1200; // loop-like re-entry without a seek
+    r.step();
+    expect(r.gain()).toBe(50); // still paused
+    seekTimelineCore(r.core, d, 1200);
+    r.step();
+    expect(r.gain()).toBe(12);
+  });
+
+  it('Stop ends the pause', () => {
+    const r = rig({ intro: asset([overrideTrack(true)]) });
+    playAt(r, 1500);
+    midiMove(r, 0.75);
+    r.step(0.1);
+    setTimelineCorePlaying(r.core, false);
+    expect(r.gain()).toBe(50);
+    playAt(r, 1500);
+    expect(r.gain()).toBe(15);
+  });
+
+  it('non-MIDI live writes never pause', () => {
+    const r = rig({ intro: asset([overrideTrack(true)]) });
+    playAt(r, 1500);
+    setParamAny(r.set, 'gain', 7);
+    r.step(0.1);
+    expect(r.gain()).toBe(16);
+  });
+
+  it('only the overridden track pauses; MIDI before the track takes the param does not', () => {
+    const r = rig({ intro: asset([overrideTrack(true)]) });
+    midiMove(r, 0.75); // not held yet: plain write
+    playAt(r, 1500);
+    expect(r.gain()).toBe(15);
+    expect(heldParam(r.set, 'gain')!.base).toBe(50);
+  });
+});
