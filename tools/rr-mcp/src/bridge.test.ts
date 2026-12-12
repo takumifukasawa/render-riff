@@ -241,6 +241,9 @@ describe('isReadOnlyMethod', () => {
         'scene.get',
         'scripts.status',
         'selection.get',
+        'timeline.get',
+        'timeline.list',
+        'timeline.state',
       ].sort(),
     );
     expect(isReadOnlyMethod('scene.apply')).toBe(false);

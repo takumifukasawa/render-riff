@@ -14,6 +14,7 @@ import { DOCUMENT_API_METHODS } from './methods-document';
 import { PROJECT_API_METHODS } from './methods-project';
 import type { ApiMethodSpec } from './protocol';
 import { SCRIPTS_API_METHODS } from './methods-scripts';
+import { TIMELINE_API_METHODS } from './methods-timeline';
 
 export const API_METHOD_MODULES: readonly (readonly ApiMethodSpec[])[] = [
   CORE_API_METHODS,
@@ -22,6 +23,7 @@ export const API_METHOD_MODULES: readonly (readonly ApiMethodSpec[])[] = [
   CAPTURE_API_METHODS,
   PROJECT_API_METHODS,
   SCRIPTS_API_METHODS,
+  TIMELINE_API_METHODS,
 ];
 
 export const API_METHODS: readonly ApiMethodSpec[] = API_METHOD_MODULES.flat();

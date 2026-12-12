@@ -97,6 +97,11 @@ const EXPECTED_EFFECTS: Record<string, string> = {
   'editor:sceneView.rotateTool': '',
   'editor:sceneView.scaleTool': '',
   'editor:stage3.toggle': '',
+  'editor:timeline.pause': '',
+  'editor:timeline.play': '',
+  'editor:timeline.preview': '',
+  'editor:timeline.seek': '',
+  'editor:timeline.stop': '',
   'output:captureDebug.toggle': 'output',
   'output:output.toggleFullscreen': 'output',
   'output:panic.blackout': 'output',
@@ -107,6 +112,11 @@ const EXPECTED_EFFECTS: Record<string, string> = {
   'output:play.toggle': '',
   'output:scene.restart': '',
   'output:stage3.toggle': '',
+  'output:timeline.pause': '',
+  'output:timeline.play': '',
+  'output:timeline.preview': '',
+  'output:timeline.seek': '',
+  'output:timeline.stop': '',
 };
 
 const outputEntityIds = async (p: Page): Promise<string[]> => {

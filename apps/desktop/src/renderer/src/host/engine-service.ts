@@ -7,6 +7,7 @@
  */
 import { isMonitorName, type MonitorName } from '../../../shared/monitors';
 import type { PreloadApi, SketchApi } from '../../../shared/preload-api';
+import type { TimelineFileEntry } from '../../../shared/timeline-files';
 import {
   cleanSessionValues,
   createSessionSender,
@@ -311,7 +312,10 @@ export interface EngineService {
    * with the frame's scene seq), `setPreview` (Edit Preview), `setTransport` (play / pause),
    * `seek` (answers after the frame that evaluated it). Also over the protocol.
    */
-  readonly timeline: Pick<TimelineFeature, 'state' | 'setPreview' | 'setTransport' | 'seek'>;
+  readonly timeline: Pick<TimelineFeature, 'state' | 'setPreview' | 'setTransport' | 'seek'> & {
+    /** TL10: the project's timeline files of the last snapshot (`timeline.list` / `get`). */
+    files(): { snapshot: number; entries: TimelineFileEntry[] };
+  };
 }
 
 /** Wait (bounded) until the engine has a running / ready GPU state (init done). */
@@ -1342,6 +1346,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       setPreview: timeline.setPreview,
       setTransport: timeline.setTransport,
       seek: timeline.seek,
+      files: () => ({
+        snapshot: timeline.core.snapshotSeq,
+        entries: [...timeline.core.files.values()],
+      }),
     },
     playing: () => ctx.playing,
     scripts: () => scripts.status(),
