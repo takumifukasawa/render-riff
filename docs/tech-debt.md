@@ -160,3 +160,6 @@ Entries below use one heading per item (date + title).
 ## 2026-12-12 Every scene identity change rebinds every director (F2 A2 review, concurrency)
 - `timeline-core.ts` rebinds all directors when the scene object changes (also Play-time P404 edits). Present since A1; with several directors the cost scales with their number. No correctness impact; revisit if the bind shows in the frame budget (0026).
 
+
+## 2026-12-13 A refused timeline drag move logs once per changed frame
+`renderer/src/timeline/use-lane-edit.ts`: while a drag keeps landing on a refused position (the incremental check rejects it), the Console gets one line per changed frame, not one per drag. Harmless but noisy. Fix: remember the last refused reason per drag and log only when it changes. Found in the B1 final review follow-up (RB2).
