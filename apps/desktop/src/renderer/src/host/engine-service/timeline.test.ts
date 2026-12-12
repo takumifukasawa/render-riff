@@ -79,6 +79,7 @@ function setup() {
   let evaluate: TimelineEvaluator | null = null;
   let preview = false;
   const seeks: number[] = [];
+  const results: ({ seeked?: boolean } | null)[] = [];
   const layer = createTimelineLayer();
   const scripts = {
     timelineLayer: () => layer,
@@ -103,10 +104,10 @@ function setup() {
     const [pre, post] = host.clients;
     pre!.frame!({} as never);
     // the runner: Play every frame, Edit only with Preview on
-    if (ctx.playing || preview) evaluate?.({} as never, rf);
+    if (ctx.playing || preview) results.push(evaluate?.({} as never, rf) ?? null);
     post!.frame!({} as never);
   };
-  return { f, ctx, frame, emitted, seeks };
+  return { f, ctx, frame, emitted, seeks, results };
 }
 
 /** Whether `p` settles within the microtask queue (no timers). */
@@ -141,6 +142,20 @@ describe('RF1: timeline.seek across a Play / Stop transition', () => {
     expect((await p).tick).toBe(500);
     t.frame();
     expect(t.f.state().tick).toBeCloseTo(600);
+  });
+
+  it('a seek before the first Play frame reports seeked once; a plain Play does not', async () => {
+    const t = setup();
+    t.ctx.playing = true;
+    const p = t.f.seek({ tick: 500 });
+    t.frame();
+    await p;
+    t.frame();
+    expect(t.results.map((r) => r?.seeked === true)).toEqual([true, false]);
+    const u = setup();
+    u.ctx.playing = true;
+    u.frame();
+    expect(u.results.map((r) => r?.seeked === true)).toEqual([false]);
   });
 
   it('a seek right after Stop moves the Edit playhead (not the dropped Play clock)', async () => {
