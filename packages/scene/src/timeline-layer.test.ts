@@ -8,23 +8,33 @@ import {
   applyTimelineOutput,
   bindTimelineLayer,
   clearTimelineLayer,
+  clearTimelineStack,
   createModuleRegistry,
   createOverrides,
   createScriptRunner,
   createTimelineLayer,
+  createTimelineStack,
   defineComponent,
   defineModule,
   effective,
   effectiveScriptRunner,
   effectiveTimeline,
+  effectiveTimelineStack,
   execScriptRunner,
   registerModule,
   resetScriptWarn,
   setPlayingScriptRunner,
   setScriptWarnSink,
   setTimelineEvaluatorScriptRunner,
+  setTimelineStackLayers,
   timelineDrivenFields,
   timelineHolds,
+  timelineStackActivation,
+  timelineStackDrivenFields,
+  timelineStackDrives,
+  timelineStackEntity,
+  timelineStackHolds,
+  timelineStackRevision,
   writeOverride,
   type ComponentSelf,
   type Entity,
@@ -217,6 +227,106 @@ describe('timeline layer: composition (A1-2)', () => {
     clearTimelineLayer(layer);
     expect(timelineDrivenFields(layer, s)).toEqual([]);
     expect(effectiveTimeline(s, layer)).toBe(s);
+  });
+});
+
+describe('timeline stack: several directors, one layer each (TL17, A2-4)', () => {
+  it('layers compose in order: the later on top (blends over the earlier), untouched channels from below', () => {
+    const s = scene(ent('a'), ent('b'));
+    const l1 = createTimelineLayer();
+    const l2 = createTimelineLayer();
+    const t1 = fakeTimeline([{ entity: 'a', field: 'transform.t' }]);
+    const t2 = fakeTimeline([
+      { entity: 'a', field: 'transform.t' },
+      { entity: 'b', field: 'transform.s' },
+    ]);
+    bindTimelineLayer(l1, t1.source);
+    bindTimelineLayer(l2, t2.source);
+    t1.set(0, [100, 200, undefined]);
+    t1.apply(l1);
+    t2.set(0, [10, undefined, undefined]); // the later wins on x
+    t2.set(1, [5, undefined, undefined]);
+    t2.apply(l2);
+    const stack = createTimelineStack();
+    setTimelineStackLayers(stack, [l1, l2]);
+    const out = effectiveTimelineStack(s, stack);
+    expect(byId(out, 'a').transform.t).toEqual([10, 200, 3]);
+    expect(byId(out, 'b').transform.s).toEqual([5, 1, 1]);
+    expect(timelineStackEntity(byId(s, 'a'), stack).transform.t).toEqual([10, 200, 3]);
+    // a weight on the later layer blends over the earlier layer's value
+    t2.set(0, [0, undefined, undefined], 0.5);
+    t2.apply(l2);
+    expect(byId(effectiveTimelineStack(s, stack), 'a').transform.t).toEqual([50, 200, 3]);
+    // the reverse order: the other director on top
+    setTimelineStackLayers(stack, [l2, l1]);
+    expect(byId(effectiveTimelineStack(s, stack), 'a').transform.t).toEqual([100, 200, 3]);
+  });
+
+  it('holds / drives / activation / driven fields are the union (the later activation wins)', () => {
+    const s = scene(ent('a', [{ id: 'n1', type: 'nested', data: {} }]), ent('b'), ent('c'));
+    const l1 = createTimelineLayer();
+    const l2 = createTimelineLayer();
+    const t1 = fakeTimeline([{ entity: 'b', field: 'transform.s' }], ['a']);
+    const t2 = fakeTimeline([{ entity: 'c', field: 'transform.t' }], ['a']);
+    bindTimelineLayer(l1, t1.source);
+    bindTimelineLayer(l2, t2.source);
+    t1.set(0, [2, undefined, undefined]);
+    t1.activate(0, true);
+    t1.apply(l1);
+    t2.set(0, [3, undefined, undefined]);
+    t2.activate(0, false);
+    t2.apply(l2);
+    const stack = createTimelineStack();
+    setTimelineStackLayers(stack, [l1, l2]);
+    expect(timelineStackHolds(stack, 'b', 'transform.s')).toBe(true);
+    expect(timelineStackHolds(stack, 'c', 'transform.t')).toBe(true);
+    expect(timelineStackHolds(stack, 'c', 'transform.s')).toBe(false);
+    expect(timelineStackDrives(stack, 'a')).toBe(true);
+    expect(timelineStackDrives(stack, 'b')).toBe(true);
+    expect(timelineStackDrives(stack, 'x')).toBe(false);
+    expect(timelineStackActivation(stack, 'a')).toBe(false);
+    expect(timelineStackDrivenFields(stack, s)).toEqual([
+      { id: 'a', fields: ['components.n1.data.enabled'] },
+      { id: 'b', fields: ['transform.s'] },
+      { id: 'c', fields: ['transform.t'] },
+    ]);
+    clearTimelineStack(stack);
+    expect(timelineStackDrivenFields(stack, s)).toEqual([]);
+    expect(effectiveTimelineStack(s, stack)).toBe(s);
+  });
+
+  it('the revision only grows: a layer change, a layer dropped or added', () => {
+    const l1 = createTimelineLayer();
+    const l2 = createTimelineLayer();
+    const t1 = fakeTimeline([{ entity: 'a', field: 'transform.t' }]);
+    bindTimelineLayer(l1, t1.source);
+    const stack = createTimelineStack();
+    setTimelineStackLayers(stack, [l1, l2]);
+    const seen = [timelineStackRevision(stack)];
+    t1.set(0, [1, 1, 1]);
+    t1.apply(l1);
+    seen.push(timelineStackRevision(stack));
+    setTimelineStackLayers(stack, [l2]); // the director with the changes goes
+    seen.push(timelineStackRevision(stack));
+    setTimelineStackLayers(stack, [l2]); // the same layers: unchanged
+    seen.push(timelineStackRevision(stack));
+    setTimelineStackLayers(stack, [l2, l1]);
+    seen.push(timelineStackRevision(stack));
+    expect(seen[1]!).toBeGreaterThan(seen[0]!);
+    expect(seen[2]!).toBeGreaterThan(seen[1]!);
+    expect(seen[3]!).toBe(seen[2]!);
+    expect(seen[4]!).toBeGreaterThan(seen[3]!);
+  });
+
+  it('a new stack holds one default layer (a lone timeline layer works as before)', () => {
+    const stack = createTimelineStack();
+    expect(stack.layers).toHaveLength(1);
+    const s = scene(ent('a'));
+    const t1 = fakeTimeline([{ entity: 'a', field: 'transform.t' }]);
+    bindTimelineLayer(stack.layers[0]!, t1.source);
+    t1.set(0, [9, undefined, undefined]);
+    t1.apply(stack.layers[0]!);
+    expect(byId(effectiveTimelineStack(s, stack), 'a').transform.t).toEqual([9, 2, 3]);
   });
 });
 
