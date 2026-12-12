@@ -73,6 +73,12 @@ frame without allocating), `snapshotParams`, `resetParams(set, id?)`, `subscribe
 `applyParamValues(set, partial, { strict?, liveOnly? })`, `paramSetToJSON` / `loadParamSet(set, json | text, opts)`,
 `getParamNormalized` / `setParamNormalized`, `paramDecl`, `hasParam`.
 
+Holds (TL18, the timeline's param write port): `holdParam(set, id)` takes the current value as
+the hold's `base`; then only `writeHeldParam(set, id, v)` changes the shown value, and every
+`setParamAny` / `setParamNormalized` write goes to the base (counted in `liveWrites`, MIDI ones from
+`applyControlSlots` also in `midiWrites`). `releaseParam` shows the base again; `heldParam` /
+`liveParamValue` read the hold / the value under it.
+
 ### JSON (schema version 1)
 
 ```json
