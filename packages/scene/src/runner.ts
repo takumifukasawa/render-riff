@@ -38,7 +38,8 @@
  *   snapshot of non-script components.
  * - Writes (SA04, `ctx.write`; SA05: entity views call the same primitive): to the output-local
  *   override patch (`override.ts`), owned by the writing instance (`<entity>\0<component>\0<type>`)
- *   or system; `ctx.scene` is the effective scene at the frame's start (authored + patch). A destroyed /
+ *   or system; `ctx.scene` is the effective scene at the frame's start (authored + patch; from the
+ *   timeline evaluation on, under this frame's timeline values). A destroyed /
  *   removed instance's fields are dropped, so are a removed entity's; Stop and Restart clear the
  *   patch. `effectiveScriptRunner(r, scene)` is what the output renders.
  * - A failed instance keeps the values it wrote (its fields stay in the patch) until it is
@@ -218,6 +219,13 @@ export type ScriptRunner = {
   readonly random: () => number;
   /** The last frame's context (teardown hooks on Stop / Restart see it). */
   lastCtx: ScriptContext | null;
+  /**
+   * RF1: the frame's start under the timeline layer (authored + patch) and the layer revision
+   * `lastCtx.scene` was built at: the timeline stage rebuilds `ctx.scene` over it when the
+   * evaluation changed the layer (onTimeline and later see this frame's timeline values).
+   */
+  frameBase: Scene;
+  frameLayerRevision: number;
   /** SA04: the override patch the scripts write (cleared by Stop / Restart). */
   readonly overrides: Overrides;
   /**
@@ -266,6 +274,8 @@ export function createScriptRunner(o: ScriptRunnerOptions = {}): ScriptRunner {
     rng: seed,
     random: () => nextRandom(r),
     lastCtx: null,
+    frameBase: EMPTY_SCENE,
+    frameLayerRevision: 0,
     overrides: createOverrides(),
     timelineLayer: createTimelineLayer(),
     owner: null,
@@ -763,14 +773,28 @@ function beginFrame(r: ScriptRunner, scene: Scene, f: RunnerFrame): ScriptContex
     else r.views.delete(id);
   }
   // the scripts see the effective scene (their own writes of the previous frames)
-  const ctx = makeCtx(r, effectiveScriptRunner(r, scene), f);
+  r.frameBase = effective(scene, r.overrides.patch);
+  r.frameLayerRevision = r.timelineLayer.revision;
+  const ctx = makeCtx(r, effectiveTimeline(r.frameBase, r.timelineLayer), f);
   r.lastCtx = ctx;
   return ctx;
+}
+
+/**
+ * RF1 (0028 §6, A1-1): `ctx.scene` follows the main director: after the evaluation changed the
+ * layer it is the frame's start (authored + the patch at the frame's start) under this frame's
+ * timeline values. Script writes made during the frame still show only through the entity views.
+ */
+function refreshTimelineScene(r: ScriptRunner, ctx: ScriptContext): void {
+  if (r.timelineLayer.revision === r.frameLayerRevision) return;
+  r.frameLayerRevision = r.timelineLayer.revision;
+  (ctx as { scene: Scene }).scene = effectiveTimeline(r.frameBase, r.timelineLayer);
 }
 
 /** TL05: timeline evaluation, then onSeek / onTimeline (0028 §6). */
 function evaluateTimelineStage(r: ScriptRunner, ctx: ScriptContext, f: RunnerFrame): void {
   const evaluated = r.evaluateTimeline ? r.evaluateTimeline(ctx, f) : null;
+  refreshTimelineScene(r, ctx);
   if (evaluated) {
     r.timeline = evaluated.clock;
     if (evaluated.seeked) runTimelineHook(r, 'onSeek', ctx);
