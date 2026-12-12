@@ -36,6 +36,8 @@ export type OutputDocumentSources = {
   mirror: () => SceneMirror | null;
   /** SA08: the effective scene (authored + the scripts' override patch) of the mirror. */
   effective: (m: SceneMirror) => Scene;
+  /** TL13: the effective scene of the mirror carries the timeline's values (see SceneGetWaitDeps). */
+  settled?: (m: SceneMirror) => boolean;
   /** TL10: the engine service's timeline feature (`timeline.*` methods). */
   timeline?: OutputTimelineSources;
 };
@@ -55,7 +57,15 @@ export function bootOutputApi(
     sceneGetRuntimeAfter({ mirror: doc.mirror, playing: status.playing }, p),
   );
   registerApiHandler(reg, DOCUMENT_INTERNAL.sceneGetLive, (p) =>
-    sceneGetLiveAfter({ mirror: doc.mirror, playing: status.playing, effective: doc.effective }, p),
+    sceneGetLiveAfter(
+      {
+        mirror: doc.mirror,
+        playing: status.playing,
+        effective: doc.effective,
+        ...(doc.settled ? { settled: doc.settled } : {}),
+      },
+      p,
+    ),
   );
   if (doc.timeline) registerOutputTimelineHandlers(reg, doc.timeline); // TL10 timeline.*
   if (capture)

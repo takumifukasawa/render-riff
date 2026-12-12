@@ -54,6 +54,11 @@ export type SceneGetWaitDeps = {
   playing: () => boolean;
   /** The effective scene of a mirror (live layer; default: the mirror's authored scene). */
   effective?: (m: SceneMirror) => Scene;
+  /**
+   * TL13 (live layer): the effective scene of this mirror already carries the scripts' / timeline's
+   * values (a frame evaluated its revision). A read with `afterSeq` waits for it.
+   */
+  settled?: (m: SceneMirror) => boolean;
   /** Poll step (ms) and clock, injectable for tests. */
   pollMs?: number;
   sleep?: (ms: number) => Promise<void>;
@@ -97,7 +102,7 @@ async function sceneGetAfter(
     const seen = appliedSceneSeq(d.mirror());
     const st = afterSeqState(after, seen);
     if (st === 'stale') throw staleSeqError(after, seen);
-    if (st === 'ready') return read();
+    if (st === 'ready' && (layer !== 'live' || !d.settled || d.settled(d.mirror()!))) return read();
     if (now() >= end)
       throw createApiError(
         'timeout',

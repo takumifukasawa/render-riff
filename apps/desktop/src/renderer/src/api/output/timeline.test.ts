@@ -49,6 +49,12 @@ function fixture(director = true) {
       calls.push('seek');
       return Promise.resolve(state());
     },
+    whenEvaluated: () => {
+      seq++; // the frame that evaluated the change
+      calls.push('evaluated');
+      return Promise.resolve();
+    },
+    settled: () => true,
     files: () => ({ snapshot: 3, entries }),
   };
   const reg = createApiHandlerRegistry('output');
@@ -99,6 +105,14 @@ describe('output timeline handlers', () => {
     });
     await f.call('timeline.play');
     expect(await f.call('timeline.stop')).toMatchObject({ result: { playing: false, tick: 0 } });
+  });
+
+  it('play / pause / preview answer after the evaluating frame (its seq, TL13)', async () => {
+    const f = fixture();
+    expect(await f.call('timeline.play')).toMatchObject({ result: { seq: 8 } });
+    expect(await f.call('timeline.pause')).toMatchObject({ result: { seq: 9 } });
+    expect(await f.call('timeline.preview', { on: true })).toMatchObject({ result: { seq: 10 } });
+    expect(f.calls.filter((c) => c === 'evaluated')).toHaveLength(3);
   });
 
   it('list is sorted and summarizes', async () => {

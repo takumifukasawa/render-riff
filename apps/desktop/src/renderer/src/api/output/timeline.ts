@@ -37,13 +37,14 @@ function feature(src: OutputTimelineSources): EngineService['timeline'] {
 export function inProcessTransport(f: EngineService['timeline']): TimelineTransport {
   return {
     state: () => Promise.resolve(f.state()),
+    // TL13: answer after the frame that evaluated the change (its seq is the state's `seq`)
     transport: (playing) => {
       f.setTransport(playing);
-      return Promise.resolve();
+      return f.whenEvaluated();
     },
     setPreview: (on) => {
       f.setPreview(on);
-      return Promise.resolve();
+      return f.whenEvaluated();
     },
     seek: (to) => f.seek(to),
   };

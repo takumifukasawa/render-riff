@@ -76,6 +76,7 @@ export function bootOutput(): void {
     {
       mirror: () => service?.scene ?? null,
       effective: (m) => service?.liveScene(m) ?? m.scene,
+      settled: (m) => service?.timeline.settled(m.seq) ?? true, // TL13
       timeline: () => service?.timeline ?? null, // TL10
     },
     // AI04: capture taps exist only while a capture is pending

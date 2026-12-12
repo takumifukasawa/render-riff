@@ -215,6 +215,24 @@ function newClock(core: TimelineCore): TimelineClock | null {
 /** The clock now runs: Play, or Edit with Preview on. */
 const running = (core: TimelineCore): boolean => core.playing || core.preview;
 
+/** Play or Edit Preview: the runner evaluates the timeline stage every frame (with or without a director). */
+export const timelineCoreRunning = (core: TimelineCore): boolean => running(core);
+
+/** The director's clock steps every frame now (Play, or Edit Preview) and a timeline is bound. */
+export const timelineCoreEvaluating = (core: TimelineCore): boolean =>
+  running(core) && core.bound !== null && core.clock !== null;
+
+/**
+ * TL13: the effective scene a `scene.get {layer: 'live'}` shows already carries the timeline's
+ * values for the mirror revision `mirrorSeq`. A revision that arrived after the last evaluating
+ * frame (a Play / Stop swap in flight, a `scene.apply`) is shown without them until the next frame
+ * evaluates it; a read with `afterSeq` waits for that. True when nothing is evaluated.
+ */
+export function timelineCoreSettled(core: TimelineCore, mirrorSeq: number | null): boolean {
+  if (!timelineCoreEvaluating(core) || mirrorSeq === null) return true;
+  return core.seq !== null && core.seq >= mirrorSeq;
+}
+
 /**
  * Follows `scene` (the authored scene): the main director, its asset, the binding. Called by
  * `evaluateTimelineCore` every evaluated frame; cheap when nothing changed.

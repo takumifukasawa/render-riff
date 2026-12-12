@@ -598,6 +598,28 @@ describe('scene.get runtime afterSeq (R703, S1)', () => {
     expect((await sceneGetLiveAfter({ ...d, effective: undefined }, {})).scene).toBe(m.scene);
   });
 
+  it('live: afterSeq also waits until the effective scene is settled (TL13)', async () => {
+    const m = mk(5);
+    let t = 0;
+    let settled = false;
+    const d = {
+      mirror: () => m,
+      playing: () => true,
+      now: () => t,
+      sleep: async (ms: number) => {
+        t += ms;
+        if (t >= 60) settled = true;
+      },
+      settled: () => settled,
+    };
+    expect((await sceneGetLiveAfter(d, { afterSeq: 5 })).seq).toBe(5);
+    expect(t).toBeGreaterThanOrEqual(60);
+    // never settled: times out
+    await expect(
+      sceneGetLiveAfter({ ...d, settled: () => false }, { afterSeq: 5, waitMs: 100 }),
+    ).rejects.toMatchObject({ apiError: { code: 'timeout' } });
+  });
+
   it('answers at once without afterSeq, times out, and rejects a stale afterSeq', async () => {
     const m = mk(3);
     let t = 0;
