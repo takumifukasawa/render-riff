@@ -6,17 +6,17 @@ by a live-editable GLSL `fieldUpdate`. Depends only on WebGPU types, `@render-ri
 (Pass, shared-buffer contract) and `@render-riff/params`. No Electron, React, capture or
 compiler imports (`scripts/check-package-deps.mjs`).
 
-| File             | Role                                                                                         |
-| ---------------- | -------------------------------------------------------------------------------------------- |
-| `grid.ts`        | Box config (default 4 x 2.5 x 4 m, cell 0.125 m -> 32 x 20 x 32), index math, recentre       |
-| `fixed-point.ts` | Density <-> u32 (scale 256), add clamp, overflow bound                                       |
-| `step-cpu.ts`    | CPU mirror of one decay + diffusion step (template `main` + default fragment)                |
-| `layout.ts`      | Shared contracts `field.density` / `field.grid`, `FieldGrid` uniform, template layout mirror |
-| `params.ts`      | `FIELD_PARAMS` (namespace `field`): decay, diffusion, depth splat, size / cell, debug view   |
-| `shaders.ts`     | Built-in update WGSL, depth splat kernel, debug slice / boxes                                |
-| `field-pass.ts`  | `FieldPass` (transparent slot, before the VFX lanes), live `fieldUpdate`, recentre           |
-| `debug-pass.ts`  | `FieldDebugPass` (overlay slot): slice heatmap + boxes above a threshold, default off        |
-| `timer.ts`       | GPU ms per named pass (timestamp-query, CPU fallback)                                        |
+| File             | Role                                                                                                                                                   |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `grid.ts`        | Box config (default 4 x 2.5 x 4 m, cell 0.125 m -> 32 x 20 x 32), index math, recentre                                                                 |
+| `fixed-point.ts` | Density <-> u32 (scale 256), add clamp, overflow bound                                                                                                 |
+| `step-cpu.ts`    | CPU mirror of one decay + diffusion step (template `main` + default fragment)                                                                          |
+| `layout.ts`      | Shared contracts `field.density` / `field.grid`, `FieldGrid` uniform, template layout mirror                                                           |
+| `params.ts`      | The param set over the catalogue's `FIELD_PARAMS` (`@render-riff/features`, namespace `field`: decay, diffusion, depth splat, size / cell, debug view) |
+| `shaders.ts`     | Built-in update WGSL, depth splat kernel, debug slice / boxes                                                                                          |
+| `field-pass.ts`  | `FieldPass` (transparent slot, before the VFX lanes), live `fieldUpdate`, recentre                                                                     |
+| `debug-pass.ts`  | `FieldDebugPass` (overlay slot): slice heatmap + boxes above a threshold, default off                                                                  |
+| `timer.ts`       | GPU ms per named pass (timestamp-query, CPU fallback)                                                                                                  |
 
 ## Grid
 
