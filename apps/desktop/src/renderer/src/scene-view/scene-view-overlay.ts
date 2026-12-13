@@ -31,6 +31,7 @@ import { appSceneRegistry } from '../scene/app-registry';
 import { getEditorScene, onEditorSceneReady } from '../scene/scene-boot';
 import type { EditorScene } from '../scene/scene-store';
 import { fieldEditRecords } from '../edit/field-edit';
+import type { StampGuard } from '../host/effective-values';
 import { getAppRecorder } from '../timeline/record-session';
 import { getAppRecordState, setRecordRefusal, subscribeRecord } from '../timeline/record-state';
 import { playDocOf, shownDocOf } from './shown-doc';
@@ -143,6 +144,11 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
   const pilot = getAppPilot();
   const store = () => getEditorScene()?.store ?? null;
   const selectedId = () => selectedEntityIds(getSelection(sel))[0] ?? null;
+  /** RR4: what a stamped frame must agree with (the editor's timeline version, the primary). */
+  const stampGuardOf = (): StampGuard => ({
+    seq: getEditorScene()?.sync?.seq ?? null,
+    selected: selectedId(),
+  });
   const playing = () => isPlaying(getPlayController().state);
   // SA04b: the document as the picture shows it (Play: the frame's override patch applied)
   // TBR2 (0031 D16): + the selection's timeline-held values (Play and Edit Preview)
@@ -273,6 +279,8 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
           getAppRecordState().director,
           c.camera?.effective?.stamp,
           () => (stale = true),
+          // RR4: a frame older than the last timeline commit / for another selection is stale
+          stampGuardOf(),
         );
         const m = beginHandle(s, t, handle, ray, at, worlds, opts);
         return stale ? STALE_FRAME : m;

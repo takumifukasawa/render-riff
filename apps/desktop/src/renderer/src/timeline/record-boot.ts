@@ -68,6 +68,7 @@ export function bootRecord(): void {
   const rec = createRecorder({
     state,
     env: () => env,
+    syncSeq: () => getEditorScene()?.sync?.seq ?? null,
     primary: () => getSelection(selection).find((x) => x.kind === 'entity')?.id ?? null,
     docs: getTimelineDocs,
     registry: appSceneRegistry,

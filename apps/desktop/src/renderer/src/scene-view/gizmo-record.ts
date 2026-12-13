@@ -18,7 +18,7 @@
  * Plain data + functions.
  */
 import type { Entity, Scene, ScenePath } from '@render-riff/scene';
-import { stampTickOf, type StampDirector } from '../host/effective-values';
+import { stampTickOf, type StampDirector, type StampGuard } from '../host/effective-values';
 import type { EffectiveStamp } from '../host/protocol';
 import { beginFieldDrag, type FieldDrag } from '../edit/field-edit';
 import type { RecordDrag, Recorder } from '../timeline/record-session';
@@ -162,7 +162,8 @@ export function deferGizmoMove(
 /**
  * What a gizmo record press needs of the frame on screen: the entity `id` as the frame shows it
  * (`scene`: the shown document, the frame's held values laid on) and whether the frame's `stamp`
- * tick of the pinned `director` shows the key (a frame without a stamp is never fresh).
+ * tick of the pinned `director` shows the key (a frame without a stamp is never fresh). RR4: `guard`
+ * (the editor's timeline version and primary selection): a frame older than either is not fresh.
  */
 export function recordOptsOf(
   scene: Scene,
@@ -170,12 +171,13 @@ export function recordOptsOf(
   director: StampDirector | null,
   stamp: EffectiveStamp | null | undefined,
   onStale: () => void,
+  guard?: StampGuard,
 ): GizmoRecordOpts {
   const e = id === null ? undefined : scene.entities.find((x) => x.id === id);
   return {
     ...(e ? { shown: e } : {}),
     fresh: (shows) => {
-      const at = director === null ? null : stampTickOf(stamp, director);
+      const at = director === null ? null : stampTickOf(stamp, director, guard);
       return at !== null && shows(at);
     },
     stale: onStale,
