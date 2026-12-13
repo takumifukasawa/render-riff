@@ -14,7 +14,7 @@
  * section's "Driven by script" row names it. Test ids: `inspector-post-<param id with . -> ->`
  * (+ `-<option>` / `-r|g|b`, `-live`, `-param`).
  */
-import { useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { ParamDecl } from '@render-riff/params';
 import {
   findPreset,
@@ -32,13 +32,8 @@ import {
 import { useEngineEvent } from '../host/engine-client';
 import { BLOOM_PARAMS, GRADE_PARAMS, TONEMAP_PARAMS } from '../host/post-params';
 import { appSceneRegistry } from '../scene/app-registry';
-import {
-  addEntity,
-  beginValueDrag,
-  setActorEnabled,
-  setEntityValue,
-  type ValueDrag,
-} from '../scene/scene-edits';
+import { beginFieldDrag, setFieldValue, useFieldDrag } from '../edit/field-edit';
+import { addEntity, setActorEnabled, setEntityValue } from '../scene/scene-edits';
 import { getAppSelection, setSelection } from '../selection/selection';
 import { useEditorScene } from '../scene/use-editor-scene';
 import { Button, NumberField, TextField, Tooltip } from '../kit';
@@ -114,8 +109,9 @@ function PostNumber(p: {
   label: string;
   testId: string;
 }) {
-  const drag = useRef<ValueDrag | null>(null);
+  const drag = useFieldDrag();
   const { min, max } = sliderRange(p.decl);
+  const opts = { shown: p.ctx.entity };
   return (
     <NumberField
       value={p.value}
@@ -124,20 +120,21 @@ function PostNumber(p: {
       label={p.label}
       testId={p.testId}
       disabled={fieldReadOnly(p.ctx, p.path)}
-      onDragStart={() => {
-        drag.current = beginValueDrag(p.ctx.store, p.ctx.entity.id, p.path, `Drag ${p.label}`);
-      }}
-      onDrag={(v) => drag.current?.update(p.encode(v))}
-      onDragEnd={() => {
-        drag.current?.end();
-        drag.current = null;
-      }}
-      onDragCancel={() => {
-        drag.current?.cancel();
-        drag.current = null;
-      }}
+      onDragStart={() =>
+        drag.begin(beginFieldDrag(p.ctx.store, p.ctx.entity.id, p.path, `Drag ${p.label}`, opts))
+      }
+      onDrag={(v) => drag.update(p.encode(v))}
+      onDragEnd={() => drag.end()}
+      onDragCancel={() => drag.cancel()}
       onSubmit={(v) =>
-        void setEntityValue(p.ctx.store, p.ctx.entity.id, p.path, p.encode(v), `Set ${p.label}`)
+        void setFieldValue(
+          p.ctx.store,
+          p.ctx.entity.id,
+          p.path,
+          p.encode(v),
+          `Set ${p.label}`,
+          opts,
+        )
       }
     />
   );

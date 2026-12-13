@@ -7,12 +7,24 @@
  * sections are shown open (the remembered state is not changed, the headers do not toggle). In a wide dock the sections flow
  * into columns.
  */
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useEngineEvent } from '../host/engine-client';
 import type { ScriptOverridesEvent, ScriptsStateEvent, ScriptValuesEvent } from '../host/protocol';
-import { mergeDrivenFields, scriptFieldsOf, timelineFieldsOf } from '../scripts/script-overrides';
+import { scriptFieldsOf, timelineFieldsOf } from '../scripts/script-overrides';
 import { shownEntityOf } from '../scene-view/shown-doc';
 import { useSelection, type Selection, type SelectionItem } from '../selection/selection';
+import {
+  echoedEntity,
+  getAppRecorder,
+  subscribeRecorder,
+  type RecordEcho,
+} from '../timeline/record-session';
+import {
+  getAppRecordEnv,
+  getAppRecordState,
+  recordActive,
+  useRecordState,
+} from '../timeline/record-state';
 import { useEditorScene, type EditorSceneView } from '../scene/use-editor-scene';
 import { entitySectionSpecs } from './entity-sections';
 import { EntityRow, getComponentSections, type EntityRowCtx } from './EntityRows';
@@ -34,7 +46,7 @@ import {
 } from '../ui/OutputPlacementControl';
 import { RenderResolutionControl } from '../ui/RenderResolutionControl';
 import { Section, TextField, Tooltip } from '../kit';
-import { Row } from './controls';
+import { Note, Row } from './controls';
 import {
   filterSections,
   inspectorSections,
@@ -71,7 +83,12 @@ export type InspectorProps = {
   selection?: Selection;
 };
 
-type Ctx = { look: LookProps; scene: EditorSceneView | null };
+/** TBR3a: Record for the inspector: active, the entity it records (the first selected), echoes. */
+type RecordView = { active: boolean; entity: string | null; echoes: readonly RecordEcho[] };
+
+type Ctx = { look: LookProps; scene: EditorSceneView | null; record?: RecordView };
+
+const NO_ECHOES: readonly RecordEcho[] = [];
 
 /** The entity behind a selected item (authored first, then the runtime layer; read-only). */
 function entityOf(view: EditorSceneView | null, item: SelectionItem) {
@@ -118,34 +135,70 @@ function entitySectionsOf(
  * SA04b (decision 0023): in Play a row shows the scripts' effective values (`script.values`) and
  * the fields a script writes (`script.overrides`) are read-only. TBR2: a timeline-held field of the
  * selected entity shows its effective value (`script.values` `effective`) in Play and Edit Preview.
+ * TBR3a (0031 F3 / B2-2): the held fields are passed on their own (not merged into the script
+ * ones): read-only, unless Record is active for this entity and the field can record; a keyed
+ * value shows at once (local echo, D16) until the output's values show it.
  */
-function entityCtx(
+export function entityCtx(
   view: EditorSceneView | null,
   id: string,
   overrides: ScriptOverridesEvent | null,
   values: ScriptValuesEvent | null,
+  record: RecordView | null = null,
+  now: number = Date.now(),
 ): EntityRowCtx | null {
   const found = view ? entityOf(view, { kind: 'entity', id }) : null;
   if (!found || !view) return null;
   // RV02: only during Play (a late script.overrides never marks an Edit row)
-  const own = found.readOnly || view.store.play === null ? [] : scriptFieldsOf(overrides, id);
-  // TL11: the timeline layer's held fields are read-only too (Play and Edit Preview)
-  const scriptFields = mergeDrivenFields(
-    own,
-    found.readOnly ? [] : timelineFieldsOf(overrides, id),
-  );
+  const scriptFields =
+    found.readOnly || view.store.play === null ? [] : scriptFieldsOf(overrides, id);
+  // TL11: the timeline layer's held fields (Play and Edit Preview)
+  const timelineFields = found.readOnly ? [] : timelineFieldsOf(overrides, id);
   // SA07: in Play an authored entity's rows can be marked Keep after Stop
   const keep = !found.readOnly && view.store.play !== null ? { keep: view.keeps } : {};
-  if (scriptFields.length === 0) return { ...found, store: view.store, ...keep };
+  const recording = !!record?.active && !found.readOnly && record.entity === id;
+  const echoes = record?.echoes ?? NO_ECHOES;
+  if (scriptFields.length === 0 && timelineFields.length === 0 && echoes.length === 0)
+    return { ...found, store: view.store, ...(recording ? { recording } : {}), ...keep };
+  // TBR2 (0031 D16): the scripts' patch, then the selection's timeline-held values (Play and
+  // Edit Preview): a timeline-driven row shows the value the picture shows
+  const shown = shownEntityOf(found.entity, values);
   return {
-    // TBR2 (0031 D16): the scripts' patch, then the selection's timeline-held values (Play and
-    // Edit Preview): a timeline-driven row shows the value the picture shows
-    entity: shownEntityOf(found.entity, values),
+    entity: echoes.length > 0 ? echoedEntity(shown, echoes, values, now) : shown,
     readOnly: found.readOnly,
     store: view.store,
-    scriptFields,
+    ...(scriptFields.length > 0 ? { scriptFields } : {}),
+    ...(timelineFields.length > 0 ? { timelineFields } : {}),
+    ...(recording ? { recording } : {}),
     ...keep,
   };
+}
+
+/** TBR3a: Record as the inspector needs it (re-renders on Record, the output state, echoes). */
+function useRecordView(selection: readonly SelectionItem[]): RecordView {
+  useRecordState();
+  const timelineState = useEngineEvent('timeline.state');
+  const rec = getAppRecorder();
+  useSyncExternalStore(
+    (cb) => (rec ? subscribeRecorder(rec, cb) : () => {}),
+    () => rec?.rev ?? 0,
+  );
+  const state = getAppRecordState();
+  const env = getAppRecordEnv();
+  void timelineState; // the suspension reads the output's latest timeline.state
+  return {
+    active: !!env && recordActive(state, env),
+    entity: selection.find((x) => x.kind === 'entity')?.id ?? null,
+    echoes: rec?.echoes ?? NO_ECHOES,
+  };
+}
+
+/** TBR3a (0031 D19): the last refused record edit of the selection (Console has it too). */
+function RecordRefusalNote({ selection }: { selection: readonly SelectionItem[] }) {
+  useRecordState();
+  const r = getAppRecordState().refusal;
+  if (!r || !selection.some((x) => x.id === r.entity)) return null;
+  return <Note testId="inspector-record-refusal">{`${r.label} was not keyed: ${r.reason}`}</Note>;
 }
 
 /** Non-param rows by key (inspector-model.ts names them; a missing key is a test failure). */
@@ -236,7 +289,7 @@ function EntityEntityRow(p: { section: SectionSpec; rowKey: string; label: strin
   const overrides = useEngineEvent('script.overrides');
   const values = useEngineEvent('script.values');
   const ctx = p.section.entity
-    ? entityCtx(p.ctx.scene, p.section.entity.id, overrides, values)
+    ? entityCtx(p.ctx.scene, p.section.entity.id, overrides, values, p.ctx.record ?? null)
     : null;
   return ctx ? <EntityRow section={p.section} rowKey={p.rowKey} label={p.label} ctx={ctx} /> : null;
 }
@@ -264,7 +317,8 @@ export function Inspector({ look, selection: own }: InspectorProps) {
     [enginePost, stage3Params],
   );
   const searching = query.trim() !== '';
-  const ctx: Ctx = { look, scene };
+  const record = useRecordView(selection);
+  const ctx: Ctx = { look, scene, record };
   return (
     <div className="bg-vj-panel text-vj-panel-fg min-h-full text-xs" data-slot="inspector">
       <div className="bg-vj-panel border-vj-panel-border sticky top-0 z-10 border-b p-1.5">
@@ -278,6 +332,7 @@ export function Inspector({ look, selection: own }: InspectorProps) {
             if (e.key === 'Escape') setQuery('');
           }}
         />
+        <RecordRefusalNote selection={selection} />
       </div>
       {shown.length === 0 ? (
         <div className="text-vj-panel-fg-muted p-2" data-testid="inspector-empty">

@@ -291,6 +291,36 @@ describe('engine service (engine side of the protocol)', () => {
     warn.mockRestore();
   });
 
+  it('TBR3a: editor.selection sets the effective-values selection with no Scene view state; it wins over the Scene view one', async () => {
+    const s = setup();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(s.service.effectiveSelection()).toBeNull();
+    s.client.send({ type: 'editor.selection', selected: ['a'] });
+    await tick();
+    expect(s.service.sceneViewState()).toBe('tabClosed');
+    expect(s.service.effectiveSelection()).toEqual(['a']);
+    s.client.send({ type: 'editor.selection', selected: [3] as never });
+    await tick();
+    expect(warn).toHaveBeenCalledWith('[engine] editor.selection refused (malformed)');
+    expect(s.service.effectiveSelection()).toEqual(['a']);
+    s.client.send({
+      type: 'sceneView.state',
+      state: {
+        selected: ['b'],
+        tool: 'move',
+        space: 'world',
+        gizmos: true,
+        hover: null,
+        active: null,
+        piloted: null,
+        viewport: { width: 640, height: 360 },
+      },
+    });
+    await tick();
+    expect(s.service.effectiveSelection()).toEqual(['a']);
+    warn.mockRestore();
+  });
+
   it('stage3.setOpen sets the open state (engine-side truth) and emits it once per change', async () => {
     const s = setup();
     s.client.send({ type: 'stage3.setOpen', open: true });

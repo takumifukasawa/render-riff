@@ -89,4 +89,15 @@ describe('formatError', () => {
     );
     expect(formatError('busy', 'drag', {})).toBe('error busy: drag');
   });
+
+  it('D24: a timeline-driven refusal names the tool that keys the field', () => {
+    const text = formatError('invalid', 'not applied', {
+      path: ['ops', 0],
+      refusal: 'timeline-driven',
+      hint: 'timeline.apply',
+    });
+    expect(text.split('\n').at(-1)).toBe(
+      'hint: the timeline holds this field; key it with the timeline_apply tool (timeline.apply) on the timeline that drives it',
+    );
+  });
 });

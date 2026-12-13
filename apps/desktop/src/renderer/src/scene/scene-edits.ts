@@ -431,6 +431,41 @@ export function beginValueDrag(
 }
 
 /**
+ * Decision 0031 D6 (TBR3a): a gesture that does not write the scene (a Record drag writes timeline
+ * keys) still holds the scene the way a drag does: an empty coalescing transaction, so
+ * `editorSceneBusy` is true and the R412 guards hold (other edits, `scene.apply`, undo / redo and
+ * delete are refused until it ends). Null while another drag is open (reported once, R412).
+ * `held()` turns false when a scene load, Play or Stop closed the transaction under the gesture.
+ */
+export type SceneGestureLock = {
+  held: () => boolean;
+  /** End the lock (nothing is recorded unless another op joined it, which then is one step). */
+  release: () => void;
+};
+
+export function beginSceneGestureLock(s: EditorScene, label: string): SceneGestureLock | null {
+  if (editorSceneBusy(s)) {
+    reportBusyRefusal(s, label, s.doc.open!.tx);
+    return null;
+  }
+  beginEditorScene(s, label, { coalesce: true });
+  const tx = s.doc.open!.tx;
+  let open = true;
+  const held = () => {
+    if (open && s.doc.open?.tx !== tx) open = false;
+    return open;
+  };
+  return {
+    held,
+    release: () => {
+      if (!held()) return;
+      open = false;
+      commitEditorScene(s);
+    },
+  };
+}
+
+/**
  * PB06 (Q124 rewrite): why the open scene's references to a renamed project file / folder cannot
  * follow it right now (a reason), or null (they can, or nothing refers to the item). Asked BEFORE
  * the rename so a refusal leaves everything as it was: a new name a reference could not load,

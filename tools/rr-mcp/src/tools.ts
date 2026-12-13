@@ -78,7 +78,19 @@ export function formatResult(
   return [{ type: 'text', text: JSON.stringify(result ?? null, null, 2) }];
 }
 
+/**
+ * The MCP text of a refused call: the code first, the data as JSON. Decision 0031 D24: a refusal
+ * that names another method (`data.hint`, e.g. `timeline.apply` for a `timeline-driven` field)
+ * ends with a line saying which tool to use instead.
+ */
 export function formatError(code: string, message: string, data: Record<string, unknown>): string {
   const extra = Object.keys(data).length > 0 ? `\n${JSON.stringify(data)}` : '';
-  return `error ${code}: ${message}${extra}`;
+  const hint = typeof data['hint'] === 'string' ? data['hint'] : null;
+  const use =
+    hint === null
+      ? ''
+      : data['refusal'] === 'timeline-driven'
+        ? `\nhint: the timeline holds this field; key it with the ${toolName(hint)} tool (${hint}) on the timeline that drives it`
+        : `\nhint: use the ${toolName(hint)} tool (${hint})`;
+  return `error ${code}: ${message}${extra}${use}`;
 }

@@ -90,6 +90,7 @@ export const HOST_NON_RENDERER = [
     'scene-tab-stream',
     'scene-view-parts-output',
     'script-output',
+    'selection-link',
     'script-project',
     'time-accumulator',
     'time-skipper',

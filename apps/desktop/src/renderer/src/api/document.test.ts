@@ -247,9 +247,9 @@ describe('scene.apply (AI03)', () => {
     const e = refusal(call);
     expect(e).toMatchObject({
       code: 'invalid',
-      data: { path: ['ops', 1], refusal: 'timeline-driven' },
+      data: { path: ['ops', 1], refusal: 'timeline-driven', hint: 'timeline.apply' },
     });
-    expect(e.message).toContain('timeline');
+    expect(e.message).toContain('timeline.apply');
     // all or nothing
     expect(store.doc.scene.entities[0]!.transform.s).toEqual([1, 1, 1]);
     expect(log.lines.filter((l) => l.source === 'scene')).toHaveLength(1);
