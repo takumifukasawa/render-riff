@@ -9,6 +9,8 @@ import { getEngineClient } from './host/engine-client';
 import { bootEditorScene } from './scene/scene-boot';
 import { bootTimelineDocs } from './timeline/docs-boot';
 import { bootTimelinePreview } from './timeline/preview-boot';
+import { bootRecord } from './timeline/record-boot';
+import { bootSelectionLink } from './selection/selection-link-boot';
 import { bootSceneTab } from './scene-view/scene-tab-boot';
 import { bootPlay, onPlayLink, preparePlayStore } from './play/play-boot';
 import { bootGameTab } from './game-view/game-tab-boot';
@@ -27,6 +29,9 @@ void bootEditorScene({
 bootTimelineDocs();
 // TB7c (0029 §5): Edit Preview on when the Timeline panel is first shown, off when it is closed
 bootTimelinePreview();
+// TBR3a (0031 D6 / D7 / D16): Record mode, and the selection on the link (effective values)
+bootRecord();
+bootSelectionLink();
 // SC08: the Scene view tab's link to the output (size requests, frame port)
 bootSceneTab();
 // P404: the Play state machine (owned here, mirrored to the output)

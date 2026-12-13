@@ -207,6 +207,13 @@ export type EngineCommand =
    * (helpers, icons, gizmo) from it, its scene mirror and each frame's camera.
    */
   | { type: 'sceneView.state'; state: SceneViewStateMessage }
+  /**
+   * TBR3a (decision 0031 D16): the editor's selected entity ids (the window's selection, entities
+   * only, in order), sent on change and on every new link, whether a Scene view tab is open or
+   * not. The output computes the effective values for these (`script.values` `effective`); before
+   * the first one it falls back to the Scene view state's `selected`.
+   */
+  | { type: 'editor.selection'; selected: string[] }
   /** `npm run measure` (VITE_RENDER_RIFF_MEASURE=N): run the scripted applies on the engine side. */
   | { type: 'dev.measure'; count: number }
   /**

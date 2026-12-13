@@ -133,6 +133,7 @@ import {
   gizmosSettingSceneViewPartsOutput,
   setStateSceneViewPartsOutput,
 } from './scene-view-parts-output';
+import { pickSelection, readSelectionIds } from './selection-link';
 import { appSceneRegistry } from '../scene/app-registry';
 import type { FunctionApplied, MidiStateEvent, ScriptsStateEvent } from './protocol';
 import { isMidiMessage, type MidiInput } from '../midi/midi-input';
@@ -310,6 +311,8 @@ export interface EngineService {
   captureTap(target: 'game' | 'scene', cb: (canvas: HTMLCanvasElement | null) => void): () => void;
   /** AI04: whether the Scene view tab renders (open tab and the stage-3 view). */
   sceneViewState(): 'open' | 'stage3Closed' | 'tabClosed';
+  /** TBR3a: the entity ids the effective values are computed for (null: none known yet). */
+  effectiveSelection(): readonly string[] | null;
   /**
    * TL08 (decision 0028 §6 / §9): the main director's transport: `state()` (`timeline.state`
    * with the frame's scene seq), `setPreview` (Edit Preview), `setTransport` (play / pause),
@@ -932,8 +935,21 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       timelineDriven: scripts.timelineDrivenFields(),
     }),
   });
-  // TBR2 (0031 D16): the effective values are computed for the editor's Scene view selection
-  scripts.setSelectionSource(() => sceneTab.parts.state?.selected ?? null);
+  // TBR2 (0031 D16): the effective values are computed for the editor's selection. TBR3a: its own
+  // message (`editor.selection`), so the inspector gets them without a Scene view tab; before the
+  // first one, the Scene view state's
+  let editorSelected: readonly string[] | null = null;
+  endpoint.onCommand('editor.selection', ({ selected }) => {
+    const ids = readSelectionIds(selected);
+    if (!ids) {
+      console.warn('[engine] editor.selection refused (malformed)');
+      return;
+    }
+    editorSelected = ids;
+  });
+  const effectiveSelection = () =>
+    pickSelection(editorSelected, sceneTab.parts.state?.selected ?? null);
+  scripts.setSelectionSource(effectiveSelection);
   const syncScene = () => ctx.runtime?.setSceneSurfaces({ tab: sceneTab.surface });
   // GV01: set once the Game view tab output exists (below)
   let syncGameTab: () => void = () => {};
@@ -1403,6 +1419,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         cb(canvasOutputSurfaces(d.surfaces, ctx.runtime ? 'stage3' : 'stage1')),
       );
     },
+    effectiveSelection,
     sceneViewState: () =>
       !sceneTab.open || !sceneTab.surface ? 'tabClosed' : ctx.runtime ? 'open' : 'stage3Closed',
     sdfMaps: () => (sdfMaps ? statsSdfMaps(sdfMaps) : null),

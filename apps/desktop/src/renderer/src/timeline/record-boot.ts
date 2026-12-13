@@ -1,0 +1,100 @@
+/**
+ * EDITOR window (decision 0031 D6 / D7, task TBR3a): the page's Record state wired to the editor.
+ *
+ * - The environment (`RecordEnv`): what the Timeline panel shows (its registered hook while the
+ *   panel is not closed), the output's `timeline.state`, the link, Play, Edit Preview (D8).
+ * - The off rule (D7): the panel closes, Edit Preview goes off, the recorded file is bad / gone.
+ *   "Another timeline shown" is checked at every press (and by the panel, TBR4: `syncRecord`).
+ * - The gesture's cancel events that do not reach the session itself: the link lost, the clock
+ *   started (suspended), Record off.
+ * - The latest `script.values` for the local echo.
+ */
+import { appendConsoleLog, getConsoleLog } from '../console/console-log';
+import { clientTransport } from '../commands/timeline-commands';
+import { onEngineLink } from '../host/editor-boot';
+import { getEngineClient, latestEvent } from '../host/engine-client';
+import { appSceneRegistry } from '../scene/app-registry';
+import { getEditorScene } from '../scene/scene-boot';
+import { playingEditorScene } from '../scene/scene-store';
+import { PANEL_IDS } from '../shell/layouts';
+import { panelPresence, subscribePanelPresence } from '../shell/panel-presence';
+import { getTimelinePanel } from './commands-panel';
+import { subscribeTimelineDocs, timelineDocBanner } from './docs';
+import { getTimelineDocs } from './docs-boot';
+import { setTimelinePreview } from './preview-boot';
+import { cancelRecordGesture, createRecorder, setAppRecorder } from './record-session';
+import {
+  getAppRecordState,
+  recordSuspension,
+  setAppRecordEnv,
+  syncRecord,
+  type RecordEnv,
+} from './record-state';
+import { timelineDirectorView } from './state';
+
+let booted = false;
+
+export function bootRecord(): void {
+  if (booted) return;
+  booted = true;
+  let linked = false;
+  const env: RecordEnv = {
+    shown: () => {
+      if (panelPresence(PANEL_IDS.timeline) === 'closed') return null;
+      const panel = getTimelinePanel();
+      const file = panel?.timeline() ?? null;
+      if (!panel || !file) return null;
+      const d = panel.director?.();
+      return { file, director: d ? { entity: d.entity, component: d.component } : null };
+    },
+    directorView: (d) => timelineDirectorView(latestEvent('timeline.state'), d.entity, d.component),
+    linked: () => linked,
+    playing: () => {
+      const rt = getEditorScene();
+      return !!rt && playingEditorScene(rt.store);
+    },
+    now: () => Date.now(),
+    setPreview: (on) => setTimelinePreview(on),
+  };
+  const state = getAppRecordState();
+  const rec = createRecorder({
+    state,
+    env: () => env,
+    docs: getTimelineDocs,
+    registry: appSceneRegistry,
+    log: (message) =>
+      appendConsoleLog(getConsoleLog(), { level: 'warn', source: 'scene', message }),
+    seek: (director, tick) =>
+      void clientTransport(getEngineClient())
+        .seek({ tick, director })
+        .catch((e: unknown) => console.warn('[record] seek to the key frame failed', e)),
+  });
+  setAppRecorder(rec);
+  setAppRecordEnv(env);
+
+  const client = getEngineClient();
+  subscribePanelPresence(() =>
+    syncRecord(state, env, { panelClosed: panelPresence(PANEL_IDS.timeline) === 'closed' }),
+  );
+  client.on('timeline.state', (e) => {
+    syncRecord(state, env, { previewing: e.previewing });
+    // the clock started / the director went away: a gesture in progress ends now
+    if (rec.active && recordSuspension(state, env))
+      cancelRecordGesture(rec, `Record is suspended: ${recordSuspension(state, env)}`);
+  });
+  client.on('script.values', (v) => {
+    rec.values = v;
+  });
+  onEngineLink((up) => {
+    linked = up;
+    if (!up) cancelRecordGesture(rec, 'the output link was lost');
+    setAppRecordEnv(env); // re-read the suspension
+  });
+  const docs = getTimelineDocs();
+  if (docs)
+    subscribeTimelineDocs(docs, (c) => {
+      if (!state.on || !('name' in c) || c.name !== state.file) return;
+      if (c.kind === 'removed' || (c.kind === 'status' && timelineDocBanner(docs, c.name)))
+        syncRecord(state, env, { fileBad: true });
+    });
+}

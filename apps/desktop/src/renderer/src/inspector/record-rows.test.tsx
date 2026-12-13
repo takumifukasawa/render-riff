@@ -39,6 +39,7 @@ import {
 import { entitySectionSpecs } from './entity-sections';
 import { EntityRow, getComponentSections, type EntityRowCtx } from './EntityRows';
 import { entityCtx } from './Inspector';
+import type { ScriptValuesEvent } from '../host/protocol';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -142,9 +143,9 @@ const view = (): EditorSceneView =>
   }) as unknown as EditorSceneView;
 
 /** The cube's Transform rows with the timeline holding its position (as `script.overrides` says). */
-function renderCube(recording: boolean): EntityRowCtx {
+function renderCube(recording: boolean, values: ScriptValuesEvent | null = null): EntityRowCtx {
   const overrides = { entities: [], timeline: [{ id: 'cube', fields: ['transform.t'] }] } as never;
-  const ctx = entityCtx(view(), 'cube', overrides, null, {
+  const ctx = entityCtx(view(), 'cube', overrides, values, {
     active: recording,
     entity: 'cube',
     echoes: rec.echoes,
@@ -202,6 +203,22 @@ describe('inspector with Record (TBR3a)', () => {
     const ctx = renderCube(false);
     expect(ctx.timelineFields).toEqual(['transform.t']);
     expect(ctx.scriptFields).toBeUndefined();
+  });
+
+  it('shows the held values the output sends for the selection (editor.selection: no Scene view tab needed)', () => {
+    // the output computes `effective` for the editor's selection message (engine-service test);
+    // the inspector shows it as it comes, with no Scene view state involved
+    const values = {
+      type: 'script.values',
+      patch: {},
+      effective: {
+        held: { cube: { transform: { t: [4, 5, 6] } } },
+        stamp: { 'dir\u0000c-dir': 0 },
+      },
+    } as unknown as ScriptValuesEvent;
+    renderCube(false, values);
+    expect(field('inspector-transform-position-x').getAttribute('aria-valuenow')).toBe('4');
+    expect(disabled('inspector-transform-position-x')).toBe(true);
   });
 
   it('B2-2: without Record a timeline-held field is read-only; the others stay editable', () => {
