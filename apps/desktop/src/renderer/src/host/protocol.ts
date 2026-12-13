@@ -532,11 +532,35 @@ export type ScriptOverridesEvent = {
 };
 
 /**
+ * TBR2 (decision 0031 D16, shared contract): director (`directorStampKey`: `<entity>\0<component>`)
+ * -> the tick its timeline was evaluated at for the payload that carries the stamp.
+ */
+export type EffectiveStamp = { readonly [director: string]: number };
+
+/**
+ * TBR2 (decision 0031 D16): the selected entities' timeline-held fields as the picture shows them
+ * (host/effective-values.ts), stamped with the ticks they belong to. Plain data (renderer-neutral).
+ */
+export type EffectiveValues = {
+  /** Selected entity id -> its timeline-held fields' effective values (may be empty). */
+  readonly held: OverridePatch;
+  readonly stamp: EffectiveStamp;
+};
+
+/**
  * SA04b (decision 0023): the effective values of the overridden fields (the patch, plain JSON),
  * for the inspector's read-only rows. Sent when they changed, at most every 100 ms, an empty
  * patch at once after Stop / Restart, and on every new editor link.
  */
-export type ScriptValuesEvent = { patch: OverridePatch };
+export type ScriptValuesEvent = {
+  patch: OverridePatch;
+  /**
+   * TBR2 (decision 0031 D16): the selected entities' timeline-held fields as rendered, stamped
+   * `{director: tick}` (Play and Edit Preview; absent when nothing is selected or the timeline
+   * does not evaluate). Same throttle as `patch`.
+   */
+  effective?: EffectiveValues;
+};
 
 export type EngineEvent =
   /** Engine lifecycle (status line). */

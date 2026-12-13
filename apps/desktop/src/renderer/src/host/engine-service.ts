@@ -932,6 +932,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       timelineDriven: scripts.timelineDrivenFields(),
     }),
   });
+  // TBR2 (0031 D16): the effective values are computed for the editor's Scene view selection
+  scripts.setSelectionSource(() => sceneTab.parts.state?.selected ?? null);
   const syncScene = () => ctx.runtime?.setSceneSurfaces({ tab: sceneTab.surface });
   // GV01: set once the Game view tab output exists (below)
   let syncGameTab: () => void = () => {};
@@ -961,7 +963,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         scene: () => scripts.view(ctx.sceneMirror),
         // SA04b: the patch rides on each Scene view tab frame (the editor lays its hit-tests out
         // on the effective pose of the picture it shows)
-        sceneOverrides: () => scripts.patch(),
+        // TBR2: a snapshot (one copy per patch change, not one per frame)
+        sceneOverrides: () => scripts.framePatch(),
+        // TBR2 (0031 D16): the selection's timeline-held fields as rendered, stamped with the ticks
+        sceneEffective: () => scripts.effectiveValues(),
         sceneInputs: () => ctx.sceneInputs,
         // T414: the applied surface() material
         surface: (dev) => surfaceSlot.current(dev),

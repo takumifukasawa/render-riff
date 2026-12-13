@@ -22,6 +22,7 @@
  * Plain data + functions (no class).
  */
 import { readOverridePatch, type OverridePatch } from '@render-riff/scene';
+import { readEffectiveValues, type EffectiveValues } from './effective-values';
 import type { Size } from './render-resolution';
 
 /** Unacknowledged frames allowed on the port (SC07: 2 kept every frame, 0 drops at 60 /s). */
@@ -73,6 +74,12 @@ export type SceneFrameCamera = {
    * crosses the scene port.
    */
   overrides?: OverridePatch;
+  /**
+   * TBR2 (decision 0031 D16): the selected entities' timeline-held fields as this frame shows
+   * them, stamped `{director: tick}` (Play and Edit Preview; absent when nothing is selected or
+   * the timeline does not evaluate). The editor lays the gizmo out on them (`playDocOf`).
+   */
+  effective?: EffectiveValues;
 };
 
 /** One camera of a frame (G401): column-major camera-to-world and projection, `live` = blended to. */
@@ -122,6 +129,10 @@ export function readSceneFrameCamera(v: unknown): SceneFrameCamera | null {
   if (c.overrides !== undefined) {
     const p = readOverridePatch(c.overrides);
     if (p) out.overrides = p;
+  }
+  if (c.effective !== undefined) {
+    const e = readEffectiveValues(c.effective);
+    if (e) out.effective = e;
   }
   if (Array.isArray(c.cameras)) {
     // a malformed entry is dropped, the frame stays usable

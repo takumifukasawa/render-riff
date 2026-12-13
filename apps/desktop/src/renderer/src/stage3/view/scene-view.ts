@@ -24,6 +24,7 @@
  * Plain data + functions (no class).
  */
 import type { OverridePatch } from '@render-riff/scene';
+import type { EffectiveValues } from '../../host/effective-values';
 import type { GraphPass } from '@render-riff/render-graph';
 import type { Stage3Inputs } from '@render-riff/render-graph/standard';
 import {
@@ -193,6 +194,7 @@ export function sceneFrameCamera(
   docSeq?: number | null,
   inputSeq?: number | null,
   overrides?: OverridePatch | null,
+  effective?: EffectiveValues | null,
 ): SceneFrameCamera {
   const out: SceneFrameCamera = {
     view: Array.from(cam.view),
@@ -203,9 +205,11 @@ export function sceneFrameCamera(
   if (cameras) out.cameras = cameras;
   if (typeof docSeq === 'number') out.docSeq = docSeq;
   if (typeof inputSeq === 'number') out.inputSeq = inputSeq;
-  // SA04b: the override patch (a copy: the runner mutates its own; posted with the frame)
-  if (overrides && Object.keys(overrides).length > 0)
-    out.overrides = JSON.parse(JSON.stringify(overrides)) as OverridePatch;
+  // SA04b: the override patch; TBR2: a snapshot the script output never mutates (`framePatch`),
+  // attached as it is (it was JSON-cloned here on every frame)
+  if (overrides) out.overrides = overrides;
+  // TBR2 (0031 D16): the selection's held fields as rendered, stamped `{director: tick}`
+  if (effective) out.effective = effective;
   return out;
 }
 
@@ -269,8 +273,13 @@ export interface SceneViewDeps {
   docSeq?: () => number | null;
   /** RF02: editor `scene.input` messages handled so far (sent with each tab frame; null = unknown). */
   inputSeq?: () => number | null;
-  /** SA04b: the scripts' override patch now (sent with each tab frame; null = none). */
+  /**
+   * SA04b: the scripts' override patch now (sent with each tab frame; null = none). TBR2: a
+   * snapshot never mutated afterwards (it is attached without a copy).
+   */
   overrides?: () => OverridePatch | null;
+  /** TBR2 (0031 D16): the selection's effective values now (sent with each tab frame; null = none). */
+  effective?: () => EffectiveValues | null;
   /** Wall clock for the boost (ms; default performance.now; tests pass a fake). */
   now?: () => number;
 }
@@ -420,7 +429,14 @@ export function createSceneView(d: SceneViewDeps): SceneView {
     afterSubmit: () =>
       s.surfaces.tab?.onFrame(
         s.cam
-          ? sceneFrameCamera(s.cam, d.cameras?.(), d.docSeq?.(), d.inputSeq?.(), d.overrides?.())
+          ? sceneFrameCamera(
+              s.cam,
+              d.cameras?.(),
+              d.docSeq?.(),
+              d.inputSeq?.(),
+              d.overrides?.(),
+              d.effective?.(),
+            )
           : null,
       ),
     camera: () => s.inputs,
@@ -485,7 +501,14 @@ export function createSceneView(d: SceneViewDeps): SceneView {
         dpr: globalThis.devicePixelRatio || 1,
       });
       const parts = tab?.parts?.(() =>
-        sceneFrameCamera(cam, d.cameras?.(), d.docSeq?.(), d.inputSeq?.(), d.overrides?.()),
+        sceneFrameCamera(
+          cam,
+          d.cameras?.(),
+          d.docSeq?.(),
+          d.inputSeq?.(),
+          d.overrides?.(),
+          d.effective?.(),
+        ),
       );
       // SV02c: the icons at the editor's layout (CSS px of `viewport`), the first selected tinted
       const icons =

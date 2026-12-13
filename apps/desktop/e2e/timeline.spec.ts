@@ -22,6 +22,7 @@ import type { ApiTimelineState } from '../src/shared/api/methods-timeline';
 import type { CaptureResult } from '../src/shared/api/methods-capture';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook'; // Window.__renderRiffStage3 typing
+import type {} from '../src/renderer/src/scene-view/scene-tab-boot'; // Window.__renderRiffSceneTab
 import {
   medianOf,
   intervalsOfTicks,
@@ -29,6 +30,7 @@ import {
   TWO_VSYNC_FACTOR,
 } from '../../../scripts/vsync.mjs';
 import { launchApiApp } from './api-client';
+import { activateTab, toLayout } from './ui';
 import { expect, test } from './fixtures';
 import { decodePng, isRed, probe } from './png-probe';
 import { roleSpec, rot, testEntity } from '../../../packages/scene/src/test-builders';
@@ -229,50 +231,70 @@ function benchTimeline(): TimelineAsset {
   return asset;
 }
 
+type ApiApp = Awaited<ReturnType<typeof launchApiApp>>;
+
+/** The bench timeline file (seen by the app as `ok`), the stage-3 view open, the 50 cubes added. */
+async function setupBench({ app, client }: ApiApp): Promise<void> {
+  const { editor, page: output, sketchRoot } = app.hook;
+  const text = serializeTimelineFile(benchTimeline());
+  const parsed = parseTimelineFile(text, 'bench');
+  expect(parsed.ok ? [] : parsed.errors.slice(0, 3)).toEqual([]);
+  mkdirSync(join(sketchRoot, 'timelines'), { recursive: true });
+  writeFileSync(join(sketchRoot, 'timelines', 'bench.timeline.json'), text);
+  await expect
+    .poll(
+      async () =>
+        (
+          await client.result<{ timelines: Array<{ name: string; status: string }> }>(
+            'timeline.list',
+          )
+        ).timelines.find((t) => t.name === 'bench')?.status,
+      { timeout: 30_000 },
+    )
+    .toBe('ok');
+
+  await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+  await output.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+    timeout: 30_000,
+  });
+  const cubes = Array.from({ length: BENCH_TRACKS }, (_, i) =>
+    testEntity({
+      id: `bench-${i}`,
+      name: `B${i}`,
+      transform: {
+        t: [(i % 10) * 0.4 - 2, Math.floor(i / 10) * 0.4 - 1, 0],
+        r: rot(),
+        s: [0.2, 0.2, 0.2],
+      },
+      role: 'mesh',
+      sub: 'cube',
+      data: { color: [0.2, 0.6, 1] },
+    }),
+  );
+  const appliedCubes = await client.result<SceneApplyResult>('scene.apply', {
+    ops: [{ op: 'add', entities: cubes }],
+  });
+  await client.result('scene.get', { layer: 'live', afterSeq: appliedCubes.seq });
+}
+
+/** The bench director added and bound (`timeline.state` names it). */
+async function addBenchDirector({ client }: ApiApp): Promise<void> {
+  const applied = await client.result<SceneApplyResult>('scene.apply', {
+    ops: [{ op: 'add', entities: [director('bench')] }],
+  });
+  await client.result('scene.get', { layer: 'live', afterSeq: applied.seq });
+  await expect
+    .poll(async () => (await client.result<ApiTimelineState>('timeline.state')).director !== null)
+    .toBe(true);
+}
+
 test('timeline: 50 tracks / 10 000 keys / 100 fields stay inside the frame budget; paused frames do not rebuild', async () => {
   test.setTimeout(300_000);
-  const { app, client } = await launchApiApp();
-  const { editor, page: output, sketchRoot } = app.hook;
+  const launched = await launchApiApp();
+  const { app, client } = launched;
+  const { page: output } = app.hook;
   try {
-    const text = serializeTimelineFile(benchTimeline());
-    const parsed = parseTimelineFile(text, 'bench');
-    expect(parsed.ok ? [] : parsed.errors.slice(0, 3)).toEqual([]);
-    mkdirSync(join(sketchRoot, 'timelines'), { recursive: true });
-    writeFileSync(join(sketchRoot, 'timelines', 'bench.timeline.json'), text);
-    await expect
-      .poll(
-        async () =>
-          (
-            await client.result<{ timelines: Array<{ name: string; status: string }> }>(
-              'timeline.list',
-            )
-          ).timelines.find((t) => t.name === 'bench')?.status,
-        { timeout: 30_000 },
-      )
-      .toBe('ok');
-
-    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
-    await output.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
-      timeout: 30_000,
-    });
-    const cubes = Array.from({ length: BENCH_TRACKS }, (_, i) =>
-      testEntity({
-        id: `bench-${i}`,
-        name: `B${i}`,
-        transform: {
-          t: [(i % 10) * 0.4 - 2, Math.floor(i / 10) * 0.4 - 1, 0],
-          r: rot(),
-          s: [0.2, 0.2, 0.2],
-        },
-        role: 'mesh',
-        sub: 'cube',
-        data: { color: [0.2, 0.6, 1] },
-      }),
-    );
-    const appliedCubes = await client.result<SceneApplyResult>('scene.apply', {
-      ops: [{ op: 'add', entities: cubes }],
-    });
-    await client.result('scene.get', { layer: 'live', afterSeq: appliedCubes.seq });
+    await setupBench(launched);
     await client.result('commands.run', { id: 'play.toggle' });
 
     // control window (0026 option B): the same 50 cubes, no director, same length, same process
@@ -282,13 +304,7 @@ test('timeline: 50 tracks / 10 000 keys / 100 fields stay inside the frame budge
     );
     console.log(`[tl14] A1-9 baseline ${describeMeasure(baseline)}`);
 
-    const applied = await client.result<SceneApplyResult>('scene.apply', {
-      ops: [{ op: 'add', entities: [director('bench')] }],
-    });
-    await client.result('scene.get', { layer: 'live', afterSeq: applied.seq });
-    await expect
-      .poll(async () => (await client.result<ApiTimelineState>('timeline.state')).director !== null)
-      .toBe(true);
+    await addBenchDirector(launched);
 
     const meshes = () => output.evaluate(() => window.__renderRiffStage3!.meshes());
     await client.result('timeline.seek', { seconds: 1 });
@@ -345,6 +361,102 @@ test('timeline: 50 tracks / 10 000 keys / 100 fields stay inside the frame budge
     await client.result('timeline.seek', { seconds: 2 });
     await output.evaluate(() => window.__renderRiffTest!.timing.ticks(300));
     expect((await meshes()).rebuilds).toBe(r0);
+  } finally {
+    await app.close();
+  }
+});
+
+// TBR2 (decision 0031 D16): the output sends the SELECTED entity's timeline-held values with each
+// Scene view frame (and `script.values`), stamped with the evaluated ticks. In Edit Preview the
+// editor's gizmo is laid out on the pose the picture shows (not the authored one), and the frame
+// budget at the A1-9 scale with the Scene view shown and one cube selected stays within the 0026
+// budget, judged against a window with nothing selected (same process, option B as A1-9).
+test('timeline: Edit Preview lays the gizmo on the shown pose of the selected entity; one selected entity stays inside the frame budget', async () => {
+  test.setTimeout(300_000);
+  const launched = await launchApiApp();
+  const { app, client } = launched;
+  const { editor, page: output } = app.hook;
+  try {
+    await setupBench(launched);
+    await addBenchDirector(launched);
+    await toLayout(editor, 'production');
+    await activateTab(editor, 'Scene view');
+    await expect
+      .poll(() => editor.getByTestId('scene-view').getAttribute('data-status'), { timeout: 30_000 })
+      .toBe('live');
+    expect((await client.result<{ items: unknown[] }>('selection.get')).items).toEqual([]);
+
+    const on = await client.result<ApiTimelineState>('timeline.preview', { on: true });
+    expect(on.previewing).toBe(true);
+    await client.result('timeline.play');
+
+    // control: preview clock running, Scene view shown, nothing selected (no effective values sent)
+    await output.evaluate(() => window.__renderRiffTest!.timing.ticks(500)); // warm up
+    const control = measure(
+      await output.evaluate((ms) => window.__renderRiffTest!.timing.ticks(ms), BENCH_WINDOW_MS),
+    );
+    console.log(`[tbr2] nothing selected ${describeMeasure(control)}`);
+
+    // select from the Hierarchy (it may share a dock group with the Scene view), then show the view
+    await activateTab(editor, 'Hierarchy');
+    await editor.getByTestId('hierarchy-row-bench-0').click();
+    await activateTab(editor, 'Scene view');
+    await expect
+      .poll(() => editor.getByTestId('scene-view').getAttribute('data-status'), { timeout: 30_000 })
+      .toBe('live');
+    await expect
+      .poll(async () => (await editor.evaluate(() => window.__renderRiffSceneTab!.gizmo())).target)
+      .toBe('bench-0');
+    const withinBudget = (m: Measure) =>
+      m.p95 <= TWO_VSYNC_FACTOR * m.vsync && m.over.length <= Math.ceil(m.ivs.length * 0.01);
+    const controlDegraded = !withinBudget(control);
+    const passes = (m: Measure) =>
+      withinBudget(m) ||
+      (controlDegraded &&
+        m.p95 <= 1.25 * control.p95 &&
+        m.over.length <= control.over.length + Math.ceil(m.ivs.length * 0.01));
+    const windows: Measure[] = [];
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const m = measure(
+        await output.evaluate((ms) => window.__renderRiffTest!.timing.ticks(ms), BENCH_WINDOW_MS),
+      );
+      windows.push(m);
+      console.log(`[tbr2] one selected #${attempt + 1} ${describeMeasure(m)}`);
+      expect(m.ivs.length).toBeGreaterThan(200);
+      if (passes(m)) break;
+    }
+    expect(
+      windows.some(passes),
+      `no window with one selected entity inside the budget; nothing selected ${describeMeasure(control)}`,
+    ).toBe(true);
+
+    // paused at 1 s: the gizmo origin is at the timeline value the picture shows, not the authored t
+    await client.result('timeline.pause');
+    const sought = await client.result<ApiTimelineState>('timeline.seek', { seconds: 1 });
+    const authored = (await client.result<SceneGetResult>('scene.get', { layer: 'authored' }))
+      .scene;
+    const t0 = find({ scene: authored } as SceneGetResult, 'bench-0').transform.t;
+    // the live value at 1 s (the seek's seq does not order the read: poll until it moved, TL12)
+    let shown: [number, number, number] = [0, 0, 0];
+    await expect
+      .poll(async () => {
+        const live = await client.result<SceneGetResult>('scene.get', {
+          layer: 'live',
+          afterSeq: sought.seq,
+        });
+        shown = find(live, 'bench-0').transform.t as [number, number, number];
+        return Math.hypot(shown[0] - t0[0], shown[1] - t0[1]);
+      })
+      .toBeGreaterThan(0.5);
+    const gap = async (world: [number, number, number]) =>
+      editor.evaluate((w) => {
+        const h = window.__renderRiffSceneTab!;
+        const at = h.clientPoint(w);
+        const handle = h.latencyLog().frames.at(-1)?.handle ?? null;
+        return at && handle ? Math.hypot(at.x - handle.x, at.y - handle.y) : Infinity;
+      }, world);
+    await expect.poll(() => gap(shown), { timeout: 10_000 }).toBeLessThan(2);
+    expect(await gap(t0 as [number, number, number])).toBeGreaterThan(10);
   } finally {
     await app.close();
   }

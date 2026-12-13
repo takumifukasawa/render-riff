@@ -98,8 +98,9 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
   const selectedId = () => selectedEntityIds(getSelection(sel))[0] ?? null;
   const playing = () => isPlaying(getPlayController().state);
   // SA04b: the document as the picture shows it (Play: the frame's override patch applied)
+  // TBR2 (0031 D16): + the selection's timeline-held values (Play and Edit Preview)
   const asShown = <D extends { scene: Scene; runtime: Scene }>(doc: D) =>
-    playDocOf(doc, playing(), c.camera?.overrides);
+    playDocOf(doc, playing(), c.camera?.overrides, c.camera?.effective?.held);
 
   const redraw = () => {
     const r = canvas.getBoundingClientRect();

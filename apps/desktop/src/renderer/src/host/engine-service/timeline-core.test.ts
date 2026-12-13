@@ -34,9 +34,11 @@ import {
   setTimelineSnapshot,
   timelineCoreDirector,
   timelineCoreSettled,
+  timelineCoreStamp,
   timelineCoreState,
   type TimelineCore,
 } from './timeline-core';
+import { directorStampKey } from '../effective-values';
 
 /** 1 s timeline at 1000 ticks/s, 10 frames/s: Cube x = 10 * seconds over [0, 1 s]. */
 function asset(duration = 1000, channel = 0, from = 0, to = 10): TimelineAsset {
@@ -569,5 +571,52 @@ describe('TL17: several directors (A2-4)', () => {
     t.run();
     expect(t.core.directors).toBe(list);
     expect(t.runner.timelineStack.layers).toBe(layers);
+  });
+});
+
+describe('TBR2: the {director: tick} stamp (0031 D16)', () => {
+  const files = () => snap(1, ok('intro'), ok('lift', asset(1000, 1, 0, 20)));
+  const k1 = directorStampKey({ entity: 'dir', component: 'd1' });
+  const k2 = directorStampKey({ entity: 'dir', component: 'd2' });
+
+  it('null while nothing evaluates (Edit without Preview); each director at the tick it evaluated', () => {
+    const t = setup(sceneOf(director('d1'), director('d2', { timeline: 'lift' })), files());
+    t.run();
+    expect(timelineCoreStamp(t.core, null)).toBeNull();
+    t.play(true);
+    t.run();
+    t.run();
+    expect(timelineCoreStamp(t.core, null)).toEqual({ [k1]: 100, [k2]: 100 });
+  });
+
+  it('a seek between frames does not change the stamp until a frame evaluates it', () => {
+    const t = setup(sceneOf(director('d1'), director('d2', { timeline: 'lift' })), files());
+    t.play(true);
+    t.run();
+    const before = timelineCoreStamp(t.core, null);
+    seekTimelineCore(
+      t.core,
+      timelineCoreDirector(t.core, t.s.scene, { entity: 'dir', component: 'd2' }),
+      500,
+    );
+    expect(timelineCoreStamp(t.core, before)).toBe(before);
+    t.run();
+    // the frame after a seek shows the sought tick (the clock does not step past it)
+    expect(timelineCoreStamp(t.core, before)).toEqual({ [k1]: 100, [k2]: 500 });
+  });
+
+  it('the same object while no tick changed (no allocation on a paused frame); Preview at the Edit playhead', () => {
+    const t = setup(sceneOf(director('d1')), files());
+    setTimelineCorePreview(t.core, true);
+    setPreviewScriptRunner(t.runner, true);
+    t.run();
+    seekTimelineCore(t.core, mainTimelineDirector(t.core), 300);
+    t.run();
+    const a = timelineCoreStamp(t.core, null);
+    expect(a).toEqual({ [k1]: 300 });
+    t.run();
+    expect(timelineCoreStamp(t.core, a)).toBe(a);
+    setTimelineCorePreview(t.core, false);
+    expect(timelineCoreStamp(t.core, a)).toBeNull();
   });
 });

@@ -44,6 +44,7 @@ import {
   timelineCoreRunning,
   timelineCoreDirector,
   timelineCoreSettled,
+  timelineCoreStamp,
   timelineCoreState,
   type TimelineCore,
   type TimelineDirectorRun,
@@ -128,6 +129,8 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
     },
     params,
   );
+  // TBR2 (0031 D16): the `{director: tick}` stamp of the effective values
+  scripts.setStampSource((prev) => timelineCoreStamp(core, prev));
   const pusher = createTimelinePusher({
     core,
     emit: (e) => endpoint.emit(e),
@@ -305,6 +308,7 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
       removePre();
       removePost();
       scripts.setTimelineEvaluator(null);
+      scripts.setStampSource(null);
       setTimelineRenderHost(host, null);
       releaseTimelineParams(params);
       answer();

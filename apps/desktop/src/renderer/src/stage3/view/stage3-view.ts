@@ -26,6 +26,7 @@
  * id go live together. `stop()` releases every GPU resource and the subscription.
  */
 import type { OverridePatch } from '@render-riff/scene';
+import type { EffectiveValues } from '../../host/effective-values';
 import {
   sectionAsFloat32,
   type DecodedSection,
@@ -268,6 +269,8 @@ export interface Stage3ViewOptions {
    * carry it; null / absent = none).
    */
   sceneOverrides?: () => OverridePatch | null;
+  /** TBR2 (0031 D16): the selection's effective values (the Scene view tab frames carry them). */
+  sceneEffective?: () => EffectiveValues | null;
   /** T414: the applied `surface()` pipeline on a device (null / absent = built-in material). */
   surface?: (device: GPUDevice) => GPURenderPipeline | null;
   /** T414: a light intensity given as `{ param }` (absent / undefined = 1). */
@@ -723,6 +726,7 @@ export function setSceneSurfacesStage3View(
     docSeq: () => self.o.scene?.()?.seq ?? null,
     inputSeq: () => self.o.sceneInputs?.() ?? null,
     overrides: () => self.o.sceneOverrides?.() ?? null,
+    effective: () => self.o.sceneEffective?.() ?? null,
     cameras: () => {
       const out: SceneFrameCameraView[] = [...self.cameras.views].map(([id, v]) => ({
         id,
