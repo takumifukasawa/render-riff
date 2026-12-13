@@ -69,6 +69,7 @@ export const HOST_NON_RENDERER = [
   ...[
     'camera-triggers',
     'editor-boot',
+    'effective-values',
     'editor-link',
     'engine-client',
     'engine-port',

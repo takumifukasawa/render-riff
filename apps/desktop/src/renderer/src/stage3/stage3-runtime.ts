@@ -6,6 +6,7 @@
  * the canvas surface and renders the HUD from `hud.tick` events.
  */
 import { iphoneTrackingState, type IphoneFeed, type OverridePatch } from '@render-riff/scene';
+import type { EffectiveValues } from '../host/effective-values';
 import {
   type ParamValue,
   type ParamRegistry,
@@ -133,6 +134,8 @@ export interface Stage3RuntimeDeps {
   sceneInputs?: () => number;
   /** SA04b: the scripts' override patch the scene renders with (sent with each tab frame). */
   sceneOverrides?: () => OverridePatch | null;
+  /** TBR2 (0031 D16): the selection's effective values (sent with each tab frame). */
+  sceneEffective?: () => EffectiveValues | null;
   /** T414: the applied `surface()` pipeline on a device (null = built-in material). */
   surface?: (device: GPUDevice) => GPURenderPipeline | null;
   /** T416: the applied `map(p)` pipeline of an SDF map file (null = not compiled yet). */
@@ -233,6 +236,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     scene: d.scene,
     sceneInputs: d.sceneInputs,
     sceneOverrides: d.sceneOverrides,
+    sceneEffective: d.sceneEffective,
     surface: d.surface,
     sdfPipeline: d.sdfPipeline,
     // T414: a light intensity given as `{ param }` reads this view's registry (C401: the Orbit

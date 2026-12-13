@@ -33,15 +33,9 @@ import {
   type Vec3,
 } from '@render-riff/scene';
 
-/** Director (`directorStampKey`) -> the tick it was evaluated at. */
-export type EffectiveStamp = { readonly [director: string]: number };
+import type { EffectiveStamp, EffectiveValues } from './protocol';
 
-/** D16: the selected entities' held fields as shown, stamped with the ticks they belong to. */
-export type EffectiveValues = {
-  /** Selected entity id -> its timeline-held fields' effective values (may be empty). */
-  readonly held: OverridePatch;
-  readonly stamp: EffectiveStamp;
-};
+export type { EffectiveStamp, EffectiveValues };
 
 /** A `timelineDirector` component (entity id + component id). */
 export type StampDirector = { readonly entity: string; readonly component: string };

@@ -21,6 +21,7 @@ import {
 import type { HostClient, HostFrame } from './render-host';
 import type { ScriptErrorEvent, ScriptOverridesEvent, ScriptValuesEvent } from './protocol';
 import { createScriptOutput, isKeptField } from './script-output';
+import { directorStampKey } from './effective-values';
 import { registerTestComponentTypes, rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 // V6R01: `other` is a registered (plain) type here: a script never writes a Missing component's data
@@ -918,5 +919,136 @@ describe('RC01: run boundaries of the output (C1 / C3 / CC2)', () => {
     Burst();
     t.frame();
     expect(t.warnings.filter((w) => /no live capture/.test(w))).toHaveLength(2);
+  });
+});
+
+describe('TBR2: effective values of the selection (0031 D16)', () => {
+  const k = directorStampKey({ entity: 'dir', component: 'd' });
+  /** Bind the default layer to e's transform.t and write y = `y`. */
+  const hold = (t: ReturnType<typeof setup>, y: number) => {
+    const layer = t.out.timelineStack().layers[0]!;
+    if (layer.slots.length === 0)
+      bindTimelineLayer(layer, {
+        fields: [
+          {
+            target: 'entity',
+            entity: 'e',
+            field: 'transform.t',
+            path: ['transform', 't'],
+            tuple: true,
+            size: 3,
+          },
+        ],
+        activations: [],
+      });
+    applyTimelineOutput(layer, {
+      fields: [
+        { numbers: [0, y, 0], weights: [1, 1, 1], written: [0, 1, 0], values: [null, null, null] },
+      ],
+      activations: [],
+      changedFields: [0],
+      changedFieldCount: 1,
+      changedActivations: [],
+      changedActivationCount: 0,
+    });
+  };
+  const wired = () => {
+    const t = setup();
+    t.setScene(scene([{ id: 'c', type: 'spin', data: { speed: 3 } }]));
+    let selected: readonly string[] = [];
+    let tick: number | null = 100;
+    const stampCalls = { n: 0 };
+    t.out.setSelectionSource(() => selected);
+    t.out.setStampSource((prev) => {
+      stampCalls.n++;
+      if (tick === null) return null;
+      return prev && prev[k] === tick ? prev : { [k]: tick };
+    });
+    return {
+      t,
+      stampCalls,
+      select: (ids: readonly string[]) => (selected = ids),
+      setTick: (v: number | null) => (tick = v),
+    };
+  };
+
+  it('nothing selected: no effective values, the stamp is not even asked (no per-frame allocation)', () => {
+    const w = wired();
+    w.t.out.setPlaying(true);
+    hold(w.t, 5);
+    w.t.frame({ time: 0.25 });
+    expect(w.t.out.effectiveValues()).toBeNull();
+    expect(w.stampCalls.n).toBe(0);
+    expect(w.t.values.every((v) => v.effective === undefined)).toBe(true);
+  });
+
+  it('selected + evaluated: the held fields as rendered with the stamp; the same object while unchanged', () => {
+    const w = wired();
+    w.t.out.setPlaying(true);
+    hold(w.t, 5);
+    w.select(['e']);
+    w.t.frame({ time: 0.25 });
+    const a = w.t.out.effectiveValues()!;
+    // x from the script patch (speed 3 writes t.x = time), y from the timeline
+    expect(a).toEqual({ held: { e: { transform: { t: [0.25, 5, 0] } } }, stamp: { [k]: 100 } });
+    expect(w.t.out.effectiveValues()).toBe(a);
+    // the values event carries them (selected entity only)
+    expect(w.t.values.at(-1)!.effective).toEqual(a);
+    w.setTick(200);
+    hold(w.t, 6);
+    w.t.clock.now = 1000;
+    w.t.frame({ time: 0.25 });
+    const b = w.t.out.effectiveValues()!;
+    expect(b).not.toBe(a);
+    expect(b.stamp).toEqual({ [k]: 200 });
+    expect(a.held['e']!.transform!.t).toEqual([0.25, 5, 0]); // a snapshot: never mutated
+    expect(w.t.values.at(-1)!.effective).toEqual(b);
+  });
+
+  it('selected but not held: an empty held patch, still stamped (a record start knows the tick)', () => {
+    const w = wired();
+    w.select(['e']);
+    w.t.frame();
+    expect(w.t.out.effectiveValues()).toEqual({ held: {}, stamp: { [k]: 100 } });
+  });
+
+  it('no evaluation (Edit without Preview): null; deselecting sends values without effective once', () => {
+    const w = wired();
+    w.setTick(null);
+    w.select(['e']);
+    w.t.frame();
+    expect(w.t.out.effectiveValues()).toBeNull();
+    w.setTick(100);
+    w.t.clock.now = 1000;
+    w.t.frame();
+    expect(w.t.values.at(-1)!.effective).toBeDefined();
+    w.select([]);
+    w.t.clock.now = 2000;
+    w.t.frame();
+    expect(w.t.values.at(-1)!.effective).toBeUndefined();
+    const n = w.t.values.length;
+    w.t.clock.now = 3000;
+    w.t.frame();
+    expect(w.t.values).toHaveLength(n);
+  });
+});
+
+describe('TBR2: the frame patch snapshot (review: no JSON clone per frame)', () => {
+  it('null while empty; one copy per patch revision, the same object on still frames', () => {
+    const t = setup();
+    t.setScene(scene([{ id: 'c', type: 'spin', data: { speed: 3 } }]));
+    expect(t.out.framePatch()).toBeNull();
+    t.out.setPlaying(true);
+    t.frame({ time: 0.25 });
+    const a = t.out.framePatch()!;
+    expect(a).toEqual({ e: { transform: { t: [0.25, 0, 0] } } });
+    expect(a).not.toBe(t.out.patch());
+    expect(t.out.framePatch()).toBe(a);
+    t.frame({ time: 0.5 });
+    const b = t.out.framePatch()!;
+    expect(b).not.toBe(a);
+    expect(a).toEqual({ e: { transform: { t: [0.25, 0, 0] } } }); // never mutated
+    t.out.setPlaying(false);
+    expect(t.out.framePatch()).toBeNull();
   });
 });

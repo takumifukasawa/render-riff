@@ -22,6 +22,13 @@
  * timeline evaluation, TL08, applies its output to `timelineStack()`: one layer per director, TL17);
  * `timelineFields()` lists the fields they drive now (the union) for the editor ("Driven by
  * timeline", TL11). Stop / Restart clear them.
+ *
+ * TBR2 (decision 0031 D16): `effectiveValues()` = the SELECTED entities' timeline-held fields as
+ * rendered, stamped `{director: tick}` (./effective-values.ts); they ride on each Scene view frame
+ * and on `script.values`. The selection (`setSelectionSource`: the editor's `sceneView.state`) and
+ * the stamp (`setStampSource`: the timeline core) are wired after creation. Nothing is computed while
+ * nothing is selected or the timeline does not evaluate. `framePatch()` is the scripts' patch as an
+ * immutable snapshot (one copy per patch revision, not one per frame).
  */
 import {
   createScriptRunner,
@@ -58,6 +65,7 @@ import {
 } from '@render-riff/scene';
 import type { ScriptLoadPurpose } from '../../../shared/script-safety';
 import type { ScriptErrorEvent, ScriptOverridesEvent, ScriptValuesEvent } from './protocol';
+import { selectedHeldPatch, type EffectiveStamp, type EffectiveValues } from './effective-values';
 import type { HostClient } from './render-host';
 
 /** SA04b: `script.values` goes out at most this often (ms) while the values change. */
@@ -142,6 +150,25 @@ export type ScriptOutput = {
   /** SA04b: the override patch now (the runner's own object: copy it before keeping it). */
   patch(): OverridePatch;
   /**
+   * TBR2: the override patch as a snapshot never mutated afterwards (a new copy only when the
+   * patch changed; the same object on still frames), or null when empty. A Scene view frame
+   * carries it as it is.
+   */
+  framePatch(): OverridePatch | null;
+  /**
+   * TBR2 (0031 D16): the selected entities' held fields as rendered + the `{director: tick}`
+   * stamp, a snapshot (the same object while nothing changed); null when nothing is selected or
+   * the timeline does not evaluate now.
+   */
+  effectiveValues(): EffectiveValues | null;
+  /** TBR2: where the selection comes from (the editor's Scene view state; default none). */
+  setSelectionSource(selected: (() => readonly string[] | null) | null): void;
+  /**
+   * TBR2: the stamp of what the timeline layers show now (`timelineCoreStamp`): returns `prev`
+   * when unchanged, null when the timeline does not evaluate. Absent: no effective values.
+   */
+  setStampSource(stamp: ((prev: EffectiveStamp | null) => EffectiveStamp | null) | null): void;
+  /**
    * TL06 / TL17: the timeline layers (0028 §5) on top of the patch, one per director in scene
    * order: the timeline evaluation (TL08) sets them (`setTimelineStackLayers`), binds and applies
    * its output to each (`bindTimelineLayer` / `applyTimelineOutput` / `clearTimelineLayer`);
@@ -189,6 +216,12 @@ export function isKeptField(keep: ReadonlySet<string>, id: string, field: string
     if (has(`${prefix}.`) || (n >= 2 && has(prefix))) return true;
   }
   return false;
+}
+
+/** No entity in the patch (no allocation, unlike `Object.keys`). */
+function isEmptyPatch(p: OverridePatch): boolean {
+  for (const k in p) if (Object.prototype.hasOwnProperty.call(p, k)) return false;
+  return true;
 }
 
 /** SB02: the place of a project script's exception (`file` / `line` / `col`, when known). */
@@ -319,9 +352,54 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
     sentTimeline = timeline;
     d.emitOverrides?.({ entities: sent, ...(timeline.length > 0 ? { timeline } : {}) });
   };
+  // TBR2: the patch snapshot (one copy per revision)
+  let snapRevision = -1;
+  let snap: OverridePatch | null = null;
+  const framePatch = (): OverridePatch | null => {
+    const o = runner.overrides;
+    if (o.revision === snapRevision) return snap;
+    snapRevision = o.revision;
+    snap = isEmptyPatch(o.patch) ? null : (JSON.parse(JSON.stringify(o.patch)) as OverridePatch);
+    return snap;
+  };
+  // TBR2 (0031 D16): the selection's effective values (computed only while something is selected)
+  let selectionSource: (() => readonly string[] | null) | null = null;
+  let stampSource: ((prev: EffectiveStamp | null) => EffectiveStamp | null) | null = null;
+  let stamp: EffectiveStamp | null = null;
+  let eff: {
+    selected: readonly string[];
+    scene: Scene | null;
+    patch: number;
+    timeline: number;
+    stamp: EffectiveStamp;
+    out: EffectiveValues;
+  } | null = null;
+  const effectiveValues = (): EffectiveValues | null => {
+    const selected = selectionSource?.();
+    if (!selected || selected.length === 0 || !stampSource) return null;
+    stamp = stampSource(stamp);
+    if (!stamp) return null;
+    const scene = d.scene();
+    const patch = runner.overrides.revision;
+    const timeline = timelineStackRevision(runner.timelineStack);
+    if (
+      eff &&
+      eff.selected === selected &&
+      eff.scene === scene &&
+      eff.patch === patch &&
+      eff.timeline === timeline &&
+      eff.stamp === stamp
+    )
+      return eff.out;
+    const held =
+      selectedHeldPatch(scene, runner.overrides.patch, runner.timelineStack, selected) ?? {};
+    eff = { selected, scene, patch, timeline, stamp, out: { held, stamp } };
+    return eff.out;
+  };
   // SA04b: the values last sent (by patch revision; an empty patch goes out at once)
   const now = d.now ?? (() => performance.now());
   let valuesRevision = -1;
+  let valuesEffective: EffectiveValues | null = null;
   let valuesEmpty = true;
   let valuesAt = -Infinity;
   // SA07: `<entity>\0<field>` of the fields marked Keep after Stop
@@ -332,14 +410,20 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
   const sendValues = (force: boolean) => {
     if (!d.emitValues) return;
     const o = runner.overrides;
-    const empty = Object.keys(o.patch).length === 0;
-    if (!force && (o.revision === valuesRevision || (empty && valuesEmpty))) return;
+    const effective = effectiveValues();
+    if (!force && o.revision === valuesRevision && effective === valuesEffective) return;
+    const empty = isEmptyPatch(o.patch) && effective === null;
+    if (!force && empty && valuesEmpty) return;
     const t = now();
     if (!force && !empty && t - valuesAt < SCRIPT_VALUES_INTERVAL_MS && !keepWritten()) return;
     valuesRevision = o.revision;
+    valuesEffective = effective;
     valuesEmpty = empty;
     valuesAt = t;
-    d.emitValues({ patch: JSON.parse(JSON.stringify(o.patch)) as OverridePatch });
+    d.emitValues({
+      patch: framePatch() ?? {},
+      ...(effective ? { effective } : {}),
+    });
   };
   const sendAll = () => {
     sendOverrides(false);
@@ -448,6 +532,15 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
     drivenFields: () => sent,
     timelineDrivenFields: () => sentTimeline,
     patch: () => runner.overrides.patch,
+    framePatch,
+    effectiveValues,
+    setSelectionSource: (selected) => {
+      selectionSource = selected;
+    },
+    setStampSource: (s) => {
+      stampSource = s;
+      stamp = null;
+    },
     timelineStack: () => runner.timelineStack,
     timelineFields: () => timelineStackDrivenFields(runner.timelineStack, d.scene()),
     setTimelineEvaluator: (evaluate) => setTimelineEvaluatorScriptRunner(runner, evaluate),

@@ -319,5 +319,11 @@ describe('scene tab stream (SC08)', () => {
     expect(
       readSceneFrameCamera({ ...cam, overrides: { cube: { transform: { t: [0] } } } }),
     ).toEqual(cam);
+    // TBR2: the selection's effective values with their {director: tick} stamp; malformed: dropped
+    const effective = { held: overrides, stamp: { 'dir\u0000c': 4800 } };
+    expect(readSceneFrameCamera({ ...cam, effective })).toEqual({ ...cam, effective });
+    expect(
+      readSceneFrameCamera({ ...cam, effective: { held: overrides, stamp: { x: 'a' } } }),
+    ).toEqual(cam);
   });
 });

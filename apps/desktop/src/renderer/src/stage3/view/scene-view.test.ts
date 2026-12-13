@@ -588,4 +588,19 @@ describe('RF02 frame camera', () => {
     expect(sceneFrameCamera(cam, undefined, 7).docSeq).toBe(7);
     expect(sceneFrameCamera(cam, undefined, 0).docSeq).toBe(0);
   });
+
+  it('TBR2: carries the patch snapshot as it is (no per-frame clone) and the effective values', async () => {
+    const { sceneFrameCamera } = await import('./scene-view');
+    const cam = sceneCameraFrame(createFreeCamera(), gameFrame(createCameraRig(), 64, 64), 64, 64);
+    const patch = { e: { transform: { t: [1, 2, 3] as [number, number, number] } } };
+    const effective = {
+      held: { e: { transform: { t: [4, 5, 6] as [number, number, number] } } },
+      stamp: { 'd\u0000c': 9 },
+    };
+    const f = sceneFrameCamera(cam, undefined, null, null, patch, effective);
+    expect(f.overrides).toBe(patch);
+    expect(f.effective).toBe(effective);
+    const none = sceneFrameCamera(cam, undefined, null, null, null, null);
+    expect('overrides' in none || 'effective' in none).toBe(false);
+  });
 });

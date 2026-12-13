@@ -126,6 +126,7 @@ function setup(timeline: TimelineAsset = asset()) {
     setTimelineEvaluator: (e: TimelineEvaluator | null) => void (evaluate = e),
     setPreview: (on: boolean) => void (preview = on),
     seekTimeline: (c: { tick: number }) => void seeks.push(c.tick),
+    setStampSource: () => {},
   };
   const f = createTimeline(
     ctx as unknown as EngineContext,
