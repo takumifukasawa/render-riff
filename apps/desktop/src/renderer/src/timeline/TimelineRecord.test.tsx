@@ -140,6 +140,13 @@ describe('toolbar Record button', () => {
 });
 
 describe('Scene view overlay parts', () => {
+  it('in Play the badge tells keys (stay) from Play edits (dropped at Stop); not in Edit (RR2 M4, D5)', () => {
+    act(() => root.render(<RecordBadge file="intro" frame={12} suspended={null} />));
+    expect(tid('scene-view-rec-play')).toBeNull();
+    act(() => root.render(<RecordBadge file="intro" frame={12} suspended={null} play />));
+    expect(tid('scene-view-rec-play')!.textContent).toBe('Play: only keys stay after Stop');
+  });
+
   it('the badge shows REC, the timeline and the frame; suspended is marked', () => {
     act(() => root.render(<RecordBadge file="intro" frame={12} suspended={null} />));
     expect(tid('scene-view-rec-badge')!.textContent).toBe('RECintrof12');

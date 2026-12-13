@@ -228,6 +228,16 @@ describe('inspector with Record (TBR3a)', () => {
     expect(disabled('inspector-transform-scale-x')).toBe(false);
   });
 
+  it('M4 / D5: in Play with Record the held row says keyed edits stay after Stop; in Edit it does not', () => {
+    expect(setRecord(state, env, true)).toBeNull();
+    renderCube(true);
+    expect(field('inspector-timeline-driven').textContent).not.toMatch(/stay after Stop/);
+    store.play = {} as never; // a Play session is on
+    renderCube(true);
+    expect(field('inspector-timeline-driven').textContent).toBe('position (keys stay after Stop)');
+    store.play = null;
+  });
+
   it('B2-1: with Record a typed value keys the shown timeline at the playhead, no scene write, echoed', () => {
     expect(setRecord(state, env, true)).toBeNull();
     renderCube(true);

@@ -1002,16 +1002,27 @@ function ScriptDrivenRow({ fields }: { fields: readonly string[] }) {
 }
 
 /** TL11: the "Driven by timeline" row: the held fields; their rows are read-only (not saved). */
-function TimelineDrivenRow({ fields }: { fields: readonly string[] }) {
+function TimelineDrivenRow({
+  fields,
+  playRecording = false,
+}: {
+  fields: readonly string[];
+  /** Record is active in Play: an edit of a held field that can record is a key (RR2, 0031 D5). */
+  playRecording?: boolean;
+}) {
   const names = fields.map((f) => SCRIPT_FIELD_LABELS[f] ?? f).join(', ');
   return (
     <Readout
       muted
       truncate
       testId="inspector-timeline-driven"
-      tip="The timeline drives these values while it plays or previews: read-only here (edit the timeline instead)."
+      tip={
+        playRecording
+          ? 'Recording in Play: an edit of these values that can record becomes a key and stays after Stop; any other edit is a Play edit and is dropped at Stop.'
+          : 'The timeline drives these values while it plays or previews: read-only here (edit the timeline instead).'
+      }
     >
-      {names}
+      {playRecording ? `${names} (keys stay after Stop)` : names}
     </Readout>
   );
 }
@@ -1623,7 +1634,13 @@ export function renderEntityRow(section: SectionSpec, key: string, ctx0: EntityR
   const ctx = b.componentId !== undefined ? { ...ctx1, componentId: b.componentId } : ctx1;
   if (key === DRIVEN_ROW && b.driven !== undefined) return <DrivenRow by={b.driven} />;
   if (key === SCRIPT_DRIVEN_ROW && b.script) return <ScriptDrivenRow fields={b.script} />;
-  if (key === TIMELINE_DRIVEN_ROW && b.timeline) return <TimelineDrivenRow fields={b.timeline} />;
+  if (key === TIMELINE_DRIVEN_ROW && b.timeline)
+    return (
+      <TimelineDrivenRow
+        fields={b.timeline}
+        playRecording={ctx0.recording === true && ctx0.store.play !== null}
+      />
+    );
   if (key === INACTIVE_ROW && b.inactive !== undefined) return <InactiveRow module={b.inactive} />;
   if (key === SCRIPT_CHANGED_ROW) return <ScriptChangedRow />;
   if (key === SCRIPT_OPEN_ROW && b.component !== null) return <ScriptOpenRow type={b.component} />;
