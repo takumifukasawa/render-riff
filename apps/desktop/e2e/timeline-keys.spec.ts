@@ -180,14 +180,13 @@ async function setRecord(c: Ctx, on: boolean) {
 const marker = (c: Ctx, id: string) => c.editor.getByTestId(id);
 const POS = 'inspector-key-transform-position';
 
-/** The playhead at `frame`. A seek right after Preview turned on can be lost before the output's
- * first evaluation (seq null), so it is repeated until the state shows the frame. */
+/** The playhead at `frame`: one seek, then wait for the state to show it (no re-issuing). */
 async function seek(c: Ctx, frame: number) {
+  const s = await c.state('timeline.seek', { frame });
+  await c.live(s.seq);
   await expect
     .poll(
       async () => {
-        const s = await c.state('timeline.seek', { frame });
-        await c.live(s.seq);
         const at = await c.state('timeline.state');
         return at.frame === frame && at.seq !== null;
       },
@@ -195,6 +194,19 @@ async function seek(c: Ctx, frame: number) {
     )
     .toBe(true);
 }
+
+test('timeline keys: one seek issued right after Edit Preview turned on is not lost (RK2 seekTick)', async () => {
+  test.setTimeout(120_000);
+  const c = await setup('tbk0', 'empty');
+  try {
+    await selectCube(c.editor);
+    await showTimeline(c); // Preview turns on here
+    await seek(c, 30); // the very first seek, issued once
+    expect((await c.state('timeline.state')).frame).toBe(30);
+  } finally {
+    await c.app.close();
+  }
+});
 
 test('timeline keys: untracked -> click -> track + clip + key; animated -> click; keyed -> click removes (track stays); Undo', async () => {
   test.setTimeout(300_000);
