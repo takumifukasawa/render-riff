@@ -42,7 +42,12 @@ import {
   type DocStep,
   type TimelineAsset,
 } from '@render-riff/timeline';
-import { heldEntityOf, stampTickOf, type StampDirector } from '../host/effective-values';
+import {
+  heldEntityOf,
+  stampTickOf,
+  type StampDirector,
+  type StampGuard,
+} from '../host/effective-values';
 import type { ScriptValuesEvent } from '../host/protocol';
 import { beginSceneGestureLock, isAuthored, type SceneGestureLock } from '../scene/scene-edits';
 import { editorSceneBusy, subscribeEditorScene, type EditorScene } from '../scene/scene-store';
@@ -92,6 +97,8 @@ export type RecorderDeps = {
   cancelFrame?: (handle: unknown) => void;
   /** D12: the primary (first) selected entity id (absent: not checked). */
   primary?: () => string | null;
+  /** RR4: the timeline version the editor last sent (a stamp must be at least that; absent: not checked). */
+  syncSeq?: () => number | null;
   /** The echo expiry timer (default `setTimeout` / `clearTimeout`). */
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
@@ -317,6 +324,31 @@ function refuse(rec: Recorder, p: RecordPress, reason: string): null {
   return null;
 }
 
+/**
+ * RR4: what a stamp must agree with to be fresh now: the editor's timeline version (a record
+ * commit / Undo / lane edit since is in the picture) and its primary selected entity.
+ */
+export function recordStampGuard(rec: Recorder): StampGuard {
+  return { seq: rec.deps.syncSeq?.() ?? null, selected: rec.deps.primary?.() ?? null };
+}
+
+/**
+ * RR4: the entity a press starts its values from. The inspector's `shown` (the output's held
+ * values laid on) only while the output's stamp is fresh for the director; else the document's
+ * entity (a picture older than the last timeline edit / for another selection is not a start).
+ */
+function startEntityOf(
+  rec: Recorder,
+  p: RecordPress,
+  entity: Entity,
+  director: StampDirector,
+): Entity {
+  if (!p.shown) return entity;
+  const eff = rec.values?.effective;
+  if (!eff) return p.shown;
+  return stampTickOf(eff.stamp, director, recordStampGuard(rec)) === null ? entity : p.shown;
+}
+
 /** Pin a gesture at the press (D6), or refuse (reported). */
 function press(rec: Recorder, p: RecordPress, kind: RecordGestureKind): Pinned | null {
   const { state } = rec.deps;
@@ -375,7 +407,7 @@ function press(rec: Recorder, p: RecordPress, kind: RecordGestureKind): Pinned |
     director,
     start,
     edit: docsEditTarget(docs, file),
-    startValue: valueAtPath(p.shown ?? entity, p.path),
+    startValue: valueAtPath(startEntityOf(rec, p, entity, director), p.path),
     exact,
   };
 }
