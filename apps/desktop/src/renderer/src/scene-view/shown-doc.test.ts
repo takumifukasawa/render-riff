@@ -59,6 +59,19 @@ describe('shownDocOf (RF03)', () => {
 });
 
 describe('playDocOf (SA04b)', () => {
+  it('RR3 L4: the same inputs give the same document (a redraw copies nothing)', () => {
+    const doc = {
+      scene: { version: 7, entities: [cube('a', 0)] } as unknown as Scene,
+      runtime: { version: 7, entities: [] } as unknown as Scene,
+    };
+    const held = { a: { transform: { t: [1, 2, 3] as [number, number, number] } } };
+    const first = playDocOf(doc, false, undefined, held);
+    expect(first).not.toBe(doc);
+    expect(playDocOf(doc, false, undefined, held)).toBe(first);
+    const next = { a: { transform: { t: [4, 2, 3] as [number, number, number] } } };
+    expect(playDocOf(doc, false, undefined, next)).not.toBe(first);
+  });
+
   const doc = {
     scene: { version: 7, entities: [cube('a', 0), cube('b', 3)] } as unknown as Scene,
     runtime: { version: 7, entities: [] } as unknown as Scene,

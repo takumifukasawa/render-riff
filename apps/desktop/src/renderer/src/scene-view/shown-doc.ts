@@ -54,6 +54,40 @@ export function playDocOf(
   overrides: OverridePatch | undefined,
   held?: OverridePatch,
 ): DocPair {
+  // RR3 (perf L4): a redraw with nothing new (same document, same frame's patches) is the same
+  // answer: the scene's entity list is not copied again
+  const m = lastPlayDoc;
+  if (
+    m &&
+    m.doc === doc &&
+    m.scene === doc.scene &&
+    m.runtime === doc.runtime &&
+    m.playing === playing &&
+    m.overrides === overrides &&
+    m.held === held
+  )
+    return m.out;
+  const out = playDocUncached(doc, playing, overrides, held);
+  lastPlayDoc = { doc, scene: doc.scene, runtime: doc.runtime, playing, overrides, held, out };
+  return out;
+}
+
+let lastPlayDoc: {
+  doc: DocPair;
+  scene: Scene;
+  runtime: Scene;
+  playing: boolean;
+  overrides: OverridePatch | undefined;
+  held: OverridePatch | undefined;
+  out: DocPair;
+} | null = null;
+
+function playDocUncached(
+  doc: DocPair,
+  playing: boolean,
+  overrides: OverridePatch | undefined,
+  held: OverridePatch | undefined,
+): DocPair {
   let scene = playing && overrides ? effective(doc.scene, overrides) : doc.scene;
   if (held) scene = effective(scene, held);
   return scene === doc.scene ? doc : { scene, runtime: doc.runtime };
