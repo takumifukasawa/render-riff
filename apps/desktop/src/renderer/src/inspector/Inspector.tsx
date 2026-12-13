@@ -10,12 +10,8 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useEngineEvent } from '../host/engine-client';
 import type { ScriptOverridesEvent, ScriptsStateEvent, ScriptValuesEvent } from '../host/protocol';
-import {
-  effectiveEntityOf,
-  mergeDrivenFields,
-  scriptFieldsOf,
-  timelineFieldsOf,
-} from '../scripts/script-overrides';
+import { mergeDrivenFields, scriptFieldsOf, timelineFieldsOf } from '../scripts/script-overrides';
+import { shownEntityOf } from '../scene-view/shown-doc';
 import { useSelection, type Selection, type SelectionItem } from '../selection/selection';
 import { useEditorScene, type EditorSceneView } from '../scene/use-editor-scene';
 import { entitySectionSpecs } from './entity-sections';
@@ -120,7 +116,8 @@ function entitySectionsOf(
 
 /**
  * SA04b (decision 0023): in Play a row shows the scripts' effective values (`script.values`) and
- * the fields a script writes (`script.overrides`) are read-only.
+ * the fields a script writes (`script.overrides`) are read-only. TBR2: a timeline-held field of the
+ * selected entity shows its effective value (`script.values` `effective`) in Play and Edit Preview.
  */
 function entityCtx(
   view: EditorSceneView | null,
@@ -141,7 +138,9 @@ function entityCtx(
   const keep = !found.readOnly && view.store.play !== null ? { keep: view.keeps } : {};
   if (scriptFields.length === 0) return { ...found, store: view.store, ...keep };
   return {
-    entity: effectiveEntityOf(found.entity, values?.patch),
+    // TBR2 (0031 D16): the scripts' patch, then the selection's timeline-held values (Play and
+    // Edit Preview): a timeline-driven row shows the value the picture shows
+    entity: shownEntityOf(found.entity, values),
     readOnly: found.readOnly,
     store: view.store,
     scriptFields,

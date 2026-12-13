@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Scene } from '@render-riff/scene';
 import { applyEditorScene, createEditorScene } from '../scene/scene-store';
 import { createSceneSync, linkSceneSync } from '../scene/scene-sync';
-import { playDocOf, shownDocOf } from './shown-doc';
+import { playDocOf, shownDocOf, shownEntityOf } from './shown-doc';
 import { rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 const cube = (id: string, x: number) =>
@@ -76,5 +76,47 @@ describe('playDocOf (SA04b)', () => {
     expect(playDocOf(doc, false, p)).toBe(doc);
     expect(playDocOf(doc, true, undefined)).toBe(doc);
     expect(playDocOf(doc, true, {})).toBe(doc);
+  });
+});
+
+describe('TBR2: the timeline-held values of the frame (0031 D16)', () => {
+  const doc = {
+    scene: { version: 7, entities: [cube('a', 0), cube('b', 3)] } as unknown as Scene,
+    runtime: { version: 7, entities: [] } as unknown as Scene,
+  };
+  const held = { a: { transform: { t: [0, 0, 7] as [number, number, number] } } };
+  it('Edit Preview (not playing): the gizmo is laid out on the held pose the picture shows', () => {
+    const out = playDocOf(doc, false, undefined, held);
+    expect(out.scene.entities[0]!.transform.t).toEqual([0, 0, 7]);
+    expect(out.scene.entities[1]).toBe(doc.scene.entities[1]);
+    expect(out.runtime).toBe(doc.runtime);
+  });
+  it('Play: script patch first, the held values on top (they are the composed values)', () => {
+    const patch = {
+      a: {
+        transform: {
+          t: [9, 9, 9] as [number, number, number],
+          s: [2, 2, 2] as [number, number, number],
+        },
+      },
+    };
+    const out = playDocOf(doc, true, patch, held);
+    expect(out.scene.entities[0]!.transform.t).toEqual([0, 0, 7]);
+    expect(out.scene.entities[0]!.transform.s).toEqual([2, 2, 2]);
+  });
+  it('no held values: unchanged behaviour', () => {
+    expect(playDocOf(doc, false, undefined, undefined)).toBe(doc);
+    expect(playDocOf(doc, false, undefined, {})).toBe(doc);
+  });
+  it('shownEntityOf: the inspector reads the patch then the held values of `script.values`', () => {
+    const a = doc.scene.entities[0]!;
+    expect(shownEntityOf(a, null)).toBe(a);
+    expect(shownEntityOf(a, { patch: {} })).toBe(a);
+    const shown = shownEntityOf(a, {
+      patch: { a: { transform: { s: [3, 3, 3] } } },
+      effective: { held, stamp: { 'd\u0000c': 0 } },
+    });
+    expect(shown.transform.t).toEqual([0, 0, 7]);
+    expect(shown.transform.s).toEqual([3, 3, 3]);
   });
 });
