@@ -108,6 +108,22 @@ describe('toolbar Record button', () => {
     expect(tid('timeline-note')!.textContent).toMatch(/^Record suspended: the timeline is playing/);
   });
 
+  it('the tip follows the state: keys while active, the reason while suspended (RR2 L2)', () => {
+    const tipOf = () => tid('timeline-record')!.getAttribute('data-tip');
+    act(() => root.render(<TimelineView {...view(rec({ on: true, active: true }))} />));
+    expect(tipOf()).toMatch(/become keys at the playhead/);
+    act(() =>
+      root.render(
+        <TimelineView
+          {...view(rec({ on: true, suspended: 'the timeline is playing (pause it to record)' }))}
+        />,
+      ),
+    );
+    expect(tipOf()).toBe(
+      'Record suspended: the timeline is playing (pause it to record) (click to stop)',
+    );
+  });
+
   it('is disabled while off when there is nothing to record into', () => {
     act(() =>
       root.render(
