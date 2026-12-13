@@ -294,7 +294,10 @@ export function planTrackClip(
  * amendment (review spec M2): the extended side loses its ease (extend-start: `easeIn`,
  * extend-end: `easeOut`), so the key at the new edge has weight 1.
  */
-function plannedClip(track: PropertyTrack | undefined, plan: RecordClipPlan): PropertyClip | null {
+export function plannedClip(
+  track: PropertyTrack | undefined,
+  plan: RecordClipPlan,
+): PropertyClip | null {
   if (plan.kind === 'new-clip')
     return { id: plan.clipId, start: plan.start, duration: plan.duration, curves: [] };
   if (plan.kind === 'new-track') return null;
