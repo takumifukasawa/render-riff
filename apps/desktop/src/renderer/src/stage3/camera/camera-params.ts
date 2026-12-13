@@ -25,7 +25,7 @@ import type { FitMode } from '../camera/projection';
 import type { OrientationMode } from './pose-orientation';
 
 /** Declarations + defaults: the catalogue's (`@render-riff/features` camera.ts, X1-5). */
-export { CAMERA_FIT_MODES, CAMERA_PARAMS } from '@render-riff/features';
+export { CAMERA_PARAMS } from '@render-riff/features';
 
 /** What `camera.orientationMode` drives (the stage-3 view). */
 export interface OrientationModeTarget {

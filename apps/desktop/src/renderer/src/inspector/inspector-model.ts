@@ -11,12 +11,13 @@
  * - Render / Output / MIDI / Editor look hold controls that are not params (commands, IPC): their
  *   rows are named here (label = what the search matches) and rendered by key.
  * - Lighting / Shadow (T415) are generated the same way from the stage-3 view's `lighting` /
- *   `shadow` declarations (stage3/scene/*-params.ts; values from the HUD's stage-3 params).
+ *   `shadow` declarations (the catalogue, `@render-riff/features`; values from the HUD's stage-3 params).
  * - SDF (T416) is generated the same way from the stage-3 view's `sdf` declarations (it was the
  *   reserved "SDF — 4c" section). The `reserved` field stays for later placeholders.
  * - The selection's sections come first (SC03: a scene entity's, entity-sections.ts), then the
  *   global sections.
  */
+import { LIGHTING_PARAMS, SDF_PARAMS, SHADOW_PARAMS } from '@render-riff/features';
 import type { ParamDecl, ParamSchema } from '@render-riff/params';
 import {
   BLOOM_PARAMS,
@@ -25,9 +26,6 @@ import {
   TONEMAP_PARAMS,
 } from '../host/post-params';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
-import { LIGHTING_PARAMS } from '../stage3/scene/lighting-params';
-import { SHADOW_PARAMS } from '../stage3/scene/shadow-params';
-import { SDF_PARAMS } from '../stage3/scene/sdf-params';
 import { MIDI_SLOTS } from '../midi/mapping';
 import { PRESETS } from '../look/presets';
 import type { SelectionItem } from '../selection/selection';

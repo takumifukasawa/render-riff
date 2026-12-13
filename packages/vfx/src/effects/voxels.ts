@@ -11,9 +11,6 @@ import { curveParams, type CurveKey } from '../curve';
 import { LANE_EFFECT_DEFAULTS, VOXELS_UPDATE } from '@render-riff/features';
 import type { EffectDef } from '../schema';
 
-/** The default `update` body: the catalogue's (`@render-riff/features` lanes.ts). */
-export { VOXELS_UPDATE } from '@render-riff/features';
-
 /** Size over normalised life: full size, easing down, vanishing at the end. */
 export const VOXELS_SIZE_CURVE: readonly CurveKey[] = [
   { t: 0, v: 1 },
