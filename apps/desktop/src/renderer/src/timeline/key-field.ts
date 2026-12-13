@@ -232,6 +232,29 @@ function heldFields(
   for (const clip of t.clips) for (const c of clip.curves) out(fieldKeyOfCurve(c));
 }
 
+/**
+ * The director a key of `field` lands in when no timeline is named (the later one holds it, D23):
+ * the last enabled director whose timeline has a track on the entity's field; undefined: none.
+ */
+export function holdingDirector(
+  directors: readonly RecordDirector[],
+  entity: Entity,
+  field: MarkerField,
+): string | undefined {
+  for (let i = directors.length - 1; i >= 0; i--) {
+    const d = directors[i]!;
+    if (!d.enabled || !d.asset) continue;
+    let held = false;
+    for (const t of d.asset.tracks) {
+      if (field.kind === 'param') held = t.kind === 'param' && paramKey(t.param) === field.key;
+      else if (t.kind === 'property')
+        heldFields(t, d.resolver, entity.id, (k) => void (held ||= k === field.key));
+      if (held) return d.id;
+    }
+  }
+  return undefined;
+}
+
 /** One pass over the tracks (and the other directors' tracks); not memoised. */
 export function buildFieldTrackIndex(input: FieldTrackIndexInput): FieldTrackIndex {
   builds++;

@@ -273,6 +273,19 @@ describe('scene.apply (AI03)', () => {
       held,
     );
     expect(store.doc.scene.entities[0]!.transform.s).toEqual([2, 2, 2]);
+    // L4: the director that holds the field is named, so the command lands in that timeline
+    const named = refusal(() =>
+      sceneApply(
+        rt,
+        { ops: [{ op: 'set', id: 'a', path: ['transform', 't'], value: [1, 2, 3] }] },
+        () => [],
+        held,
+        (id, path) => (id === 'a' && path.join('.') === 'transform.t' ? 'dir2' : undefined),
+      ),
+    );
+    expect(named.data).toMatchObject({
+      commandArgs: { entity: 'a', path: ['transform', 't'], director: 'dir2' },
+    });
   });
 
   it('in Play a set of a script-driven field is refused with invalid + the op (decision 0023)', () => {

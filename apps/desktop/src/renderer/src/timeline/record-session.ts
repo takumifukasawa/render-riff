@@ -60,7 +60,7 @@ import {
 } from './docs';
 import { docsEditTarget, type EditTarget } from './edit-target';
 import { assetTicksPerFrame, type KeyRef } from './gesture-refs';
-import { keyFieldOps, markerField, type KeyFieldRefusal } from './key-field';
+import { holdingDirector, keyFieldOps, markerField, type KeyFieldRefusal } from './key-field';
 import {
   beginRecord,
   keyFrameShown,
@@ -322,6 +322,24 @@ export function recordDirectors(scene: Scene, docs: TimelineDocs): RecordDirecto
       });
     }
   return out;
+}
+
+/**
+ * 0032 L4: the director entity whose timeline holds `path` of `entityId` (the last one), for the
+ * `scene.apply` hint's `commandArgs`; undefined when the editor has no scene / docs / holder.
+ */
+export function holdingDirectorOf(
+  rec: Recorder,
+  scene: Scene,
+  entityId: string,
+  path: ScenePath,
+): string | undefined {
+  const docs = rec.deps.docs();
+  const entity = scene.entities.find((e) => e.id === entityId);
+  if (!docs || !entity) return undefined;
+  const field = markerField({ kind: 'path', entity, registry: rec.deps.registry, path });
+  if ('problem' in field) return undefined;
+  return holdingDirector(recordDirectors(scene, docs), entity, field);
 }
 
 /** D18: the shown director's resolver, cached by (scene, director data). */

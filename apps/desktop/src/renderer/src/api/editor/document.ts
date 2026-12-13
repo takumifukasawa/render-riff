@@ -19,6 +19,7 @@ import { getAppSelection } from '../../selection/selection';
 import { registerApiHandler, type ApiHandlerRegistry } from '../registry';
 import { apiLog, consoleRead } from './console';
 import { diagnosticsGet } from './diagnostics';
+import { getAppRecorder, holdingDirectorOf } from '../../timeline/record-session';
 import { sceneApply, sceneGetAuthored, sceneKeep } from './scene';
 
 /** The open project's folder (R704: absolute diagnostics paths); null when unknown. */
@@ -44,6 +45,11 @@ export function registerEditorDocumentHandlers(reg: ApiHandlerRegistry): void {
       p,
       () => latestEvent('script.overrides')?.entities ?? [],
       () => latestEvent('script.overrides')?.timeline ?? [],
+      (id, path) => {
+        const rec = getAppRecorder();
+        const scene = getEditorScene()?.store.doc.scene;
+        return rec && scene ? holdingDirectorOf(rec, scene, id, path) : undefined;
+      },
     ),
   );
   registerApiHandler(reg, 'scene.keep', (p) =>

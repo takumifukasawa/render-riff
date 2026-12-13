@@ -10,6 +10,7 @@ import {
   isSceneOpError,
   type KeepMark,
   type SceneOp,
+  type ScenePath,
 } from '@render-riff/scene';
 import type { EngineCommand } from '../../host/protocol';
 import type {
@@ -105,13 +106,14 @@ export type ScriptDrivenFields = () => readonly { id: string; fields: readonly s
  * Preview), `data.refusal: 'timeline-driven'`. Decision 0031 D24: the API never records (Record
  * mode is the editor UI's): the refusal stays with Record on, and `data.hint: 'timeline.apply'`
  * names the way to key the field; 0032 D13 names `data.command: 'timeline.keyField'` (with
- * `data.commandArgs` {entity, path}, run through `commands.run`) first.
+ * `data.commandArgs` {entity, path, director?}: the director holding the field when known; run through `commands.run`) first.
  */
 export function sceneApply(
   rt: EditorSceneRuntime | null,
   params: unknown,
   driven: ScriptDrivenFields = () => [],
   timelineDriven: ScriptDrivenFields = () => [],
+  holdingDirector: (entity: string, path: ScenePath) => string | undefined = () => undefined,
 ): SceneApplyResult {
   const { store, sync } = loaded(rt);
   const { ops, label } = parseSceneApplyParams(params);
@@ -124,6 +126,7 @@ export function sceneApply(
   const held = scriptDrivenOpIndex(ops, timelineDriven(), store.doc.scene);
   if (held >= 0) {
     const op = ops[held] as Extract<SceneOp, { op: 'set' }>;
+    const director = holdingDirector(op.id, op.path);
     const detail = `${op.id} ${op.path.join('.')} is driven by the timeline (read-only while it holds the field; key it with commands.run ${TIMELINE_DRIVEN_COMMAND} {entity, path, value?}, or edit the timeline with ${TIMELINE_DRIVEN_HINT})`;
     reportOpRefusal(store, label, detail, op.id);
     throw createApiError('invalid', `${label} was not applied: ${detail}`, {
@@ -131,7 +134,11 @@ export function sceneApply(
       refusal: 'timeline-driven',
       hint: TIMELINE_DRIVEN_HINT,
       command: TIMELINE_DRIVEN_COMMAND,
-      commandArgs: { entity: op.id, path: op.path },
+      commandArgs: {
+        entity: op.id,
+        path: op.path,
+        ...(director === undefined ? {} : { director }),
+      },
       detail,
     });
   }

@@ -45,6 +45,7 @@ import {
   createRecorder,
   keyFieldAt,
   keyFieldAtPlayhead,
+  holdingDirectorOf,
   recordFieldEdit,
   targetOf,
   echoedEntity,
@@ -1260,6 +1261,16 @@ describe('click-to-key (0032 D1 / D10 / D11)', () => {
     expect(click(s, 'remove')).toMatchObject({ ok: false, reason: 'no-key' });
     expect(click(s, 'remove')).toMatchObject({ ok: false, reason: 'no-key' });
     expect(fieldTrackIndexBuilds()).toBe(n2);
+  });
+
+  it('L4: holdingDirectorOf names the director whose timeline holds the field', () => {
+    const s = setup();
+    const path = ['transform', 't'];
+    expect(holdingDirectorOf(s.rec, s.store.doc.scene, 'cube', path)).toBeUndefined();
+    expect(click(s, 'add')).toMatchObject({ ok: true });
+    expect(holdingDirectorOf(s.rec, s.store.doc.scene, 'cube', path)).toBe(DIRECTOR.entity);
+    expect(holdingDirectorOf(s.rec, s.store.doc.scene, 'cube', ['transform', 's'])).toBeUndefined();
+    expect(holdingDirectorOf(s.rec, s.store.doc.scene, 'nobody', path)).toBeUndefined();
   });
 
   it('the API form: a frame and a value, no seek, no output needed', () => {
