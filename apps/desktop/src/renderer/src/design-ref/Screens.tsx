@@ -13,9 +13,10 @@ import { Header } from '../header/Header';
 import { SceneNoticeStrip } from '../header/SceneNoticeStrip';
 import { HierarchyPanel } from '../hierarchy/HierarchyPanel';
 import { Inspector } from '../inspector/Inspector';
-import { DialogContainer } from '../kit';
+import { Button, DialogContainer } from '../kit';
 import { FolderPicker } from '../projects/FolderPicker';
 import { ProjectPanel } from '../project/ProjectPanel';
+import { RecordBadge, RecordKeyNotice } from '../scene-view/RecordOverlay';
 import { SceneViewToolbar } from '../scene-view/SceneViewPanel';
 import { DEFAULT_GIZMO_SETTINGS } from '../scene-view/gizmo-settings';
 import { askSceneIn, createSceneNotices, showSceneErrorIn } from '../scene/scene-notice';
@@ -133,6 +134,41 @@ export const SCREENS: Screen[] = [
     note: 'Read-only: track list with a red unresolved binding, ruler, clip lanes, ease ramps, key diamonds, paused playhead.',
     size: 'wide',
     render: () => <TimelineView {...timelineFixture()} />,
+  },
+  {
+    id: 'timeline-record',
+    title: 'Timeline panel: Record on (TBR4)',
+    note: 'Record button pressed (red), red ruler tint and playhead halo; the note names why Record is suspended or went off.',
+    size: 'wide',
+    render: () => (
+      <TimelineView
+        {...timelineFixture()}
+        nav={{
+          head: (
+            <Button size="sm" tip="New timeline">
+              New
+            </Button>
+          ),
+          note: null,
+          record: { on: true, active: true, unavailable: null, onToggle: noop },
+        }}
+      />
+    ),
+  },
+  {
+    id: 'scene-record',
+    title: 'Scene view: Record badge and key notice (TBR4)',
+    note: 'REC <timeline> f<frame> (top right) and, after a key, "Keyed <Field> at f<frame>" with Undo (bottom right).',
+    size: 'panel',
+    render: () => (
+      <div className="rr-viewport rr-viewport-scene">
+        <RecordBadge file="intro" frame={24} suspended={null} />
+        <RecordKeyNotice
+          notice={{ id: 1, text: 'Keyed Cube transform.t at f24', file: 'intro' }}
+          onUndo={noop}
+        />
+      </div>
+    ),
   },
   {
     id: 'notice-error',
