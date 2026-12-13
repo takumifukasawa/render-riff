@@ -5,7 +5,14 @@
  * key of the actor / component section, or (the summary row of a script / unknown component) the
  * component's whole data = all its props.
  */
-import { postFieldPath, primaryDataPath, type Entity, type ScenePath } from '@render-riff/scene';
+import {
+  postFieldPath,
+  primaryDataPath,
+  type Entity,
+  type ScenePath,
+  type SceneRegistry,
+} from '@render-riff/scene';
+import { recordableField } from '../timeline/record';
 import { COMPONENT_ENABLED_ROW, SUMMARY_ROW, type EntitySectionBinding } from './entity-sections';
 import { paramKey } from './inspector-model';
 import { POST_VOLUME_DECLS } from './PostProcessRows';
@@ -77,4 +84,21 @@ export function keepPathOfRow(
   }
   const k = dataKeyOf(b, key);
   return k ? [...base, k] : null;
+}
+
+/**
+ * TBK3 (decision 0032 D3): the field path of a row's key marker: the row's Keep path when it is a
+ * recordable field (`recordableField`: a transform tuple or a numeric / vec3 / colour prop of a
+ * component), else null (no slot: the name, Enabled, a summary row, a non-numeric prop, a nested
+ * post-process prop). Decided by the row kind, never by state.
+ */
+export function fieldPathOfRow(
+  b: EntitySectionBinding | undefined,
+  key: string,
+  entity: Entity,
+  registry: SceneRegistry,
+): ScenePath | null {
+  const path = keepPathOfRow(b, key, entity);
+  if (!path || 'problem' in recordableField(entity, registry, path)) return null;
+  return path;
 }
