@@ -328,6 +328,20 @@ export function timelineCoreDirector(
   return findTimelineDirectorRun(core, id);
 }
 
+/**
+ * The director's timeline file as known now: its bound asset, else the loaded file by name (a
+ * director binds only with its first evaluated frame; RK2 L8: a seek before it needs the asset's
+ * time model). Never warns.
+ */
+export function timelineCoreAssetOf(
+  core: TimelineCore,
+  d: TimelineDirectorRun,
+): TimelineAsset | null {
+  if (d.asset) return d.asset;
+  const f = core.files.get(directorTimeline(d.data));
+  return f?.status === 'ok' ? f.timeline : null;
+}
+
 /** The asset of `name`, or null (warned once: missing / bad / unreadable). */
 function assetOf(core: TimelineCore, name: string): TimelineAsset | null {
   if (name === '') return null;

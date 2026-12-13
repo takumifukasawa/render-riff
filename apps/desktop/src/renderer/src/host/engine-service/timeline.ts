@@ -26,12 +26,14 @@ import { addClientRenderHost, setTimelineRenderHost, type RenderHost } from '../
 import { SCRIPT_CLIENT_ORDER, type ScriptOutput } from '../script-output';
 import type { EngineContext } from './context';
 import { hasParam, resolveParam } from '@render-riff/params';
+import { ticksPerFrame } from '@render-riff/timeline';
 import { createTimelinePusher } from './timeline-push';
 import { listDeclaredParams } from './params-declared';
 import { handleLiveEntities } from './live-entities';
 import { releaseTimelineParams, type TimelineParamTarget } from './timeline-params';
 import {
   createTimelineCore,
+  timelineCoreAssetOf,
   evaluateTimelineCore,
   findTimelineDirectorRun,
   syncTimelineDirectors,
@@ -97,7 +99,11 @@ export function seekTick(
 ): number | null {
   const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
   if (num(to.tick)) return to.tick;
-  const tpf = d?.bound?.ticksPerFrame;
+  // RK2 L8: the bound timeline appears with the first evaluation; a seek before it (Preview just
+  // turned on) reads the same ticks per frame from the asset instead of being dropped
+  const a = d?.asset;
+  const tpf =
+    d?.bound?.ticksPerFrame ?? (a ? ticksPerFrame(a.tickResolution, a.displayRate) : undefined);
   if (num(to.frame) && tpf) return to.frame * tpf;
   const res = d?.asset?.tickResolution;
   if (num(to.seconds) && res) return to.seconds * res;
@@ -253,7 +259,7 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
   const seek = (to: TimelineSeekTarget): Promise<TimelineState> => {
     followPlaying();
     const d = directorOf(to.director);
-    const tick = seekTick(d, to);
+    const tick = seekTick(d && { asset: timelineCoreAssetOf(core, d), bound: d.bound }, to);
     if (!d || tick === null) return Promise.resolve(timelineCoreState(core, d));
     const clock = seekTimelineCore(core, d, tick);
     pusher.force();

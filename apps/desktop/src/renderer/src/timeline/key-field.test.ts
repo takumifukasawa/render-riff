@@ -211,8 +211,18 @@ describe('fieldTrackIndex (D5: memoised per document)', () => {
     expect(fieldTrackIndexBuilds()).toBe(n0 + 2);
     expect(fieldTrackIndex({ ...inp, asset: b })).toBe(second);
     expect(fieldTrackIndexBuilds()).toBe(n0 + 2);
-    // another resolver: rebuilt
-    fieldTrackIndex({ ...inp, asset: b, resolver: createBindingResolver(scene, { bindings: {} }) });
+    // an equivalent resolver / directors built apart (a click's, the API's): the marker's entry hits
+    const same = createBindingResolver(scene, { bindings: {} });
+    expect(
+      fieldTrackIndex({ ...inp, asset: b, resolver: same, directors: [...inp.directors] }),
+    ).toBe(second);
+    expect(fieldTrackIndexBuilds()).toBe(n0 + 2);
+    // another resolver (other bindings): rebuilt
+    fieldTrackIndex({
+      ...inp,
+      asset: b,
+      resolver: createBindingResolver(scene, { bindings: { Other: cam.id } }),
+    });
     expect(fieldTrackIndexBuilds()).toBe(n0 + 3);
   });
 });

@@ -60,7 +60,7 @@ import {
 } from './docs';
 import { docsEditTarget, type EditTarget } from './edit-target';
 import { assetTicksPerFrame, type KeyRef } from './gesture-refs';
-import { keyFieldOps, markerField, type KeyFieldRefusal } from './key-field';
+import { holdingDirector, keyFieldOps, markerField, type KeyFieldRefusal } from './key-field';
 import {
   beginRecord,
   keyFrameShown,
@@ -80,6 +80,7 @@ import {
   type RecordEnv,
   type RecordState,
 } from './record-state';
+import { isScriptDrivenPath } from '../scripts/script-overrides';
 import { playheadTick } from './state';
 
 /** How long a local echo waits at most for the output's values (ms). */
@@ -98,6 +99,11 @@ export type RecorderDeps = {
   /** At most one drag move per animation frame (default `requestAnimationFrame`). */
   frame?: (cb: () => void) => unknown;
   cancelFrame?: (handle: unknown) => void;
+  /**
+   * 0032 L5: the fields the scripts write on an entity (`script.overrides`); a key of one is
+   * refused like the marker's `script-driven` block (absent: none).
+   */
+  scriptFields?: (entity: string) => readonly string[];
   /** D12: the primary (first) selected entity id (absent: not checked). */
   primary?: () => string | null;
   /** RR4: the timeline version the editor last sent (a stamp must be at least that; absent: not checked). */
@@ -316,6 +322,24 @@ export function recordDirectors(scene: Scene, docs: TimelineDocs): RecordDirecto
       });
     }
   return out;
+}
+
+/**
+ * 0032 L4: the director entity whose timeline holds `path` of `entityId` (the last one), for the
+ * `scene.apply` hint's `commandArgs`; undefined when the editor has no scene / docs / holder.
+ */
+export function holdingDirectorOf(
+  rec: Recorder,
+  scene: Scene,
+  entityId: string,
+  path: ScenePath,
+): string | undefined {
+  const docs = rec.deps.docs();
+  const entity = scene.entities.find((e) => e.id === entityId);
+  if (!docs || !entity) return undefined;
+  const field = markerField({ kind: 'path', entity, registry: rec.deps.registry, path });
+  if ('problem' in field) return undefined;
+  return holdingDirector(recordDirectors(scene, docs), entity, field);
 }
 
 /** D18: the shown director's resolver, cached by (scene, director data). */
@@ -612,7 +636,8 @@ export type KeyFieldAnswer =
   | {
       readonly ok: false;
       readonly kind: KeyFieldRefusalKind;
-      readonly reason: KeyFieldRefusal | 'target' | 'output' | 'clock' | 'press' | 'apply';
+      readonly reason:
+        KeyFieldRefusal | 'script-driven' | 'target' | 'output' | 'clock' | 'press' | 'apply';
       readonly problem: string;
     };
 
@@ -679,6 +704,11 @@ export function keyFieldAt(rec: Recorder, req: KeyFieldRequest, at: KeyFieldAt):
         },
   );
   if ('problem' in field) return refused('invalid', 'press', field.problem);
+  if (
+    req.row.kind === 'path' &&
+    isScriptDrivenPath(rec.deps.scriptFields?.(req.entity), req.row.path)
+  )
+    return refused('disabled', 'script-driven', 'a script drives this field');
   const tpf = assetTicksPerFrame(t.start);
   if (tpf === undefined)
     return refused('disabled', 'time-model', 'the timeline time model is invalid');

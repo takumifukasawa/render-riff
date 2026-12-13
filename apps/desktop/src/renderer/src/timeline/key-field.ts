@@ -170,13 +170,47 @@ let builds = 0;
 /** How many indices were built so far (tests / the render budget count rebuilds). */
 export const fieldTrackIndexBuilds = (): number => builds;
 
+/**
+ * Two resolvers resolve every name alike: the same director bindings over the same entities.
+ * The marker's resolvers and a click's / the API's are built apart (record-session), so the memo
+ * compares by content when the identities differ (cheap: bindings and entity objects only).
+ */
+function sameResolver(a: BindingResolver, b: BindingResolver): boolean {
+  if (a === b) return true;
+  if (a.entities.size !== b.entities.size) return false;
+  const ta = Object.keys(a.table);
+  if (ta.length !== Object.keys(b.table).length) return false;
+  for (const k of ta) if (a.table[k] !== b.table[k]) return false;
+  for (const [id, e] of a.entities) if (b.entities.get(id) !== e) return false;
+  return true;
+}
+
+const sameDirectors = (a: readonly RecordDirector[], b: readonly RecordDirector[]): boolean =>
+  a === b ||
+  (a.length === b.length &&
+    a.every((d, i) => {
+      const o = b[i]!;
+      return (
+        d.id === o.id &&
+        d.enabled === o.enabled &&
+        d.file === o.file &&
+        d.asset === o.asset &&
+        sameResolver(d.resolver, o.resolver)
+      );
+    }));
+
+/**
+ * Same index input. The marker's frame, a click and the API each build their own `directors` and
+ * resolvers, so identity alone would let a click evict the marker's entry (review RK2 / state L1):
+ * equal content hits.
+ */
 const sameInput = (a: FieldTrackIndexInput, b: FieldTrackIndexInput): boolean =>
   a.file === b.file &&
   a.director === b.director &&
-  a.resolver === b.resolver &&
   a.entity.id === b.entity.id &&
   a.entity.name === b.entity.name &&
-  a.directors === b.directors;
+  sameResolver(a.resolver, b.resolver) &&
+  sameDirectors(a.directors, b.directors);
 
 /** The field index of `input.asset` for the entity (memoised: rebuilt per new document). */
 export function fieldTrackIndex(input: FieldTrackIndexInput): FieldTrackIndex {
@@ -196,6 +230,29 @@ function heldFields(
 ): void {
   if (resolveBinding(resolver, t.binding).entity !== entityId) return;
   for (const clip of t.clips) for (const c of clip.curves) out(fieldKeyOfCurve(c));
+}
+
+/**
+ * The director a key of `field` lands in when no timeline is named (the later one holds it, D23):
+ * the last enabled director whose timeline has a track on the entity's field; undefined: none.
+ */
+export function holdingDirector(
+  directors: readonly RecordDirector[],
+  entity: Entity,
+  field: MarkerField,
+): string | undefined {
+  for (let i = directors.length - 1; i >= 0; i--) {
+    const d = directors[i]!;
+    if (!d.enabled || !d.asset) continue;
+    let held = false;
+    for (const t of d.asset.tracks) {
+      if (field.kind === 'param') held = t.kind === 'param' && paramKey(t.param) === field.key;
+      else if (t.kind === 'property')
+        heldFields(t, d.resolver, entity.id, (k) => void (held ||= k === field.key));
+      if (held) return d.id;
+    }
+  }
+  return undefined;
 }
 
 /** One pass over the tracks (and the other directors' tracks); not memoised. */

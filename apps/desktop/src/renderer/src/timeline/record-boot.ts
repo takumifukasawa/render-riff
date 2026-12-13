@@ -17,6 +17,7 @@ import { appendConsoleLog, getConsoleLog } from '../console/console-log';
 import { clientTransport } from '../commands/timeline-commands';
 import { onEngineLink } from '../host/editor-boot';
 import { getEngineClient, latestEvent } from '../host/engine-client';
+import { scriptFieldsOf } from '../scripts/script-overrides';
 import { appSceneRegistry } from '../scene/app-registry';
 import { getEditorScene } from '../scene/scene-boot';
 import { playingEditorScene } from '../scene/scene-store';
@@ -71,6 +72,7 @@ export function bootRecord(): void {
     syncSeq: () => getEditorScene()?.sync?.seq ?? null,
     primary: () => getSelection(selection).find((x) => x.kind === 'entity')?.id ?? null,
     docs: getTimelineDocs,
+    scriptFields: (id) => scriptFieldsOf(latestEvent('script.overrides'), id),
     registry: appSceneRegistry,
     log: (message) =>
       appendConsoleLog(getConsoleLog(), { level: 'warn', source: 'scene', message }),
