@@ -8,6 +8,7 @@ import {
 } from '@render-riff/scene';
 import {
   createBindingResolver,
+  createTimelineAsset,
   type ParamTrack,
   type PropertyClip,
   type PropertyTrack,
@@ -335,6 +336,43 @@ describe('markerState: blocked reasons (persistent, first wins)', () => {
     const e = stateAt(a, fieldOf(T), 4400, OK_ENV, { directors: [later, me] });
     expect(e).toMatchObject({ state: 'keyed', blocked: null, alsoHeldBy: 'd2' });
   });
+  it('param tracks get the same later / earlier director check (D23 / D8, TBK2)', () => {
+    const later: RecordDirector = {
+      id: 'd2',
+      enabled: true,
+      file: 'other',
+      asset: gestureAsset(),
+      resolver,
+    };
+    const me: RecordDirector = { id: 'd1', enabled: true, file: 'main', asset: a, resolver };
+    const s = stateAt(a, paramField('post.bloom'), 0, OK_ENV, { directors: [me, later] });
+    expect(s.blocked).toEqual({
+      reason: 'later-director',
+      text: 'a later director (d2, timeline other, track p1) holds this field; edit it there',
+    });
+    expect(s.action).toBeNull();
+    // a param this file has no track for is still blocked by the later one first
+    const noTrack = { ...later, asset: gestureAsset() };
+    expect(
+      stateAt(createTimelineAsset(24000), paramField('post.bloom'), 0, OK_ENV, {
+        directors: [me, noTrack],
+      }).blocked?.reason,
+    ).toBe('later-director');
+    const e = stateAt(a, paramField('post.bloom'), 0, OK_ENV, { directors: [later, me] });
+    expect(e).toMatchObject({ blocked: null, alsoHeldBy: 'd2' });
+    for (const action of ['add', 'remove'] as const)
+      expect(
+        keyFieldOps(
+          keyInput({
+            index: indexInput({ asset: a, directors: [me, later] }),
+            field: paramField('post.bloom'),
+            action,
+            tick: 0,
+            shown: 1,
+          }),
+        ),
+      ).toMatchObject({ ok: false, reason: 'later-director' });
+  });
   it('script-driven field, clock running (document-only state), param without a track', () => {
     expect(
       markerState(fieldTrackIndex(indexInput({ asset: a })), fieldOf(T), 4400, {
@@ -417,6 +455,20 @@ describe('keyFieldOps add (U2 b, U1 a values)', () => {
   it('add on keyed: a no-op (no ops, never a removal)', () => {
     const r = keyFieldOps(keyInput({ tick: 4400 }));
     expect(r).toMatchObject({ ok: true, ops: [], keys: [], note: 'already keyed' });
+  });
+
+  it('replace (a given value, 0032 D13): keys the value as is, an existing key gets it', () => {
+    const r = run(keyInput({ tick: 4400, replace: true, shown: [7, 8, 9] }));
+    expect(r.keys).toEqual(['mv/c1/transform.t:0@400', 'mv/c1/transform.t:1@400']);
+    const c = clipOf(r.doc, 'mv', 'c1');
+    expect(keysOf(c, 'transform.t:0').find((k) => k[0] === 400)![1]).toBe(7);
+    expect(keysOf(c, 'transform.t:1').find((k) => k[0] === 400)![1]).toBe(8);
+    expect(keysOf(c, 'transform.t:2')).toEqual([]); // U2 b: z is not pinned
+    // an animated tick: the given value, not the curve value
+    const a = run(keyInput({ tick: 5200, replace: true, shown: [7, 8, 9] }));
+    expect(keysOf(clipOf(a.doc, 'mv', 'c1'), 'transform.t:0').find((k) => k[0] === 1200)![1]).toBe(
+      7,
+    );
   });
 
   it('a one-channel row keys its channel only', () => {

@@ -164,7 +164,7 @@ describe('Scene view overlay parts', () => {
     act(() =>
       root.render(
         <RecordKeyNotice
-          notice={{ id: 1, text: 'Keyed Cube transform.t at f6', file: 'a' }}
+          notice={{ id: 1, text: 'Keyed Cube transform.t at f6', file: 'a', origin: 'record' }}
           onUndo={onUndo}
         />,
       ),
@@ -180,7 +180,7 @@ describe('Scene view overlay parts', () => {
     act(() =>
       root.render(
         <RecordKeyNotice
-          notice={{ id: 1, text: 'Keyed Cube transform.t at f6', file: 'a' }}
+          notice={{ id: 1, text: 'Keyed Cube transform.t at f6', file: 'a', origin: 'record' }}
           onUndo={onUndo}
           undoProblem={reason}
         />,

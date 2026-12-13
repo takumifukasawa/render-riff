@@ -154,7 +154,7 @@ export type FieldTrackIndex = {
   readonly tracks: ReadonlyMap<string, KeyTrack>;
   /** The binding of a new track for an untracked field (D15 (2)-(4)), else the D22 refusal. */
   readonly newBinding: RecordBinding | { problem: string };
-  /** Field key -> the D23 text of the first later director holding it. */
+  /** Field key -> the D23 text of the first later director holding it (params too). */
   readonly later: ReadonlyMap<string, string>;
   /** Field key -> the first earlier director holding it (D8: allowed, the tip says so). */
   readonly earlier: ReadonlyMap<string, string>;
@@ -214,15 +214,17 @@ export function buildFieldTrackIndex(input: FieldTrackIndexInput): FieldTrackInd
     if (i === at || !d.enabled || !d.asset || d.file === input.file) return;
     const isLater = i > at;
     for (const t of d.asset.tracks) {
-      if (t.kind !== 'property') continue;
-      heldFields(t, d.resolver, entity.id, (k) => {
+      const held = (k: string) => {
         if (isLater && !later.has(k))
           later.set(
             k,
             `a later director (${d.id}, timeline ${d.file}, track ${t.id}) holds this field; edit it there`,
           );
         else if (!isLater && !earlier.has(k)) earlier.set(k, d.id);
-      });
+      };
+      // params: the same check as entity fields (D23 / D8; orchestrator decision, TBK2)
+      if (t.kind === 'param') held(paramKey(t.param));
+      else if (t.kind === 'property') heldFields(t, d.resolver, entity.id, held);
     }
   });
   return { asset, tracks, newBinding: newBindingOf(resolver, entity), later, earlier };
@@ -345,7 +347,7 @@ export function markerState(
   else if (env.directorProblem !== null) blocked = blockedOf('director', env.directorProblem);
   else if (!track && field.kind === 'path' && 'problem' in index.newBinding)
     blocked = blockedOf('binding', index.newBinding.problem);
-  else if (field.kind === 'path' && index.later.has(field.key))
+  else if (index.later.has(field.key))
     blocked = blockedOf('later-director', index.later.get(field.key));
   else if (env.scriptDriven) blocked = blockedOf('script-driven');
   else if (env.clockRunning) blocked = blockedOf('clock-running');
@@ -356,7 +358,7 @@ export function markerState(
     : env.clockRunning
       ? 'animated'
       : trackState(track, field, tick);
-  const alsoHeldBy = (field.kind === 'path' && index?.earlier.get(field.key)) || null;
+  const alsoHeldBy = index?.earlier.get(field.key) ?? null;
   return {
     state,
     blocked,
@@ -381,6 +383,11 @@ export type KeyFieldInput = {
    * used for a channel without a curve value at the tick (U1 a). Null: none.
    */
   readonly shown: number | readonly number[] | null;
+  /**
+   * `shown` is the key value as is (`timeline.keyField {value}`, 0032 D13): no curve value is
+   * read and a key already at the tick gets this value (U2 b channels as without it).
+   */
+  readonly replace?: boolean;
 };
 
 export type KeyFieldRefusal =
@@ -482,8 +489,7 @@ export function keyFieldOps(input: KeyFieldInput): KeyFieldResult {
   const tick = keyFrameTick(asset, input.tick, tpf);
   const frame = Math.round(tick / tpf);
   const track = index.tracks.get(field.key);
-  if (field.kind === 'path' && index.later.has(field.key))
-    return refuse('later-director', index.later.get(field.key)!);
+  if (index.later.has(field.key)) return refuse('later-director', index.later.get(field.key)!);
   if (!track && field.kind === 'param')
     return refuse('param-no-track', BLOCKED_TEXT['param-no-track']);
 
@@ -559,10 +565,11 @@ export function keyFieldOps(input: KeyFieldInput): KeyFieldResult {
   for (const ch of addChannels(track, clip, field)) {
     const spec = curveSpecOf(field, ch);
     const existing = clip.curves.find((c) => curveIdOf(c) === curveIdOf(spec));
-    if (existing && findKeyIndex(existing.keys, rel) >= 0) {
-      continue; // already keyed: skipped, never updated
-    }
-    const value = curveValue(asset, track, field, ch, tick) ?? shownChannel(input.shown, field, ch);
+    // already keyed: skipped, never updated (unless the value is given as is)
+    if (!input.replace && existing && findKeyIndex(existing.keys, rel) >= 0) continue;
+    const value = input.replace
+      ? shownChannel(input.shown, field, ch)
+      : (curveValue(asset, track, field, ch, tick) ?? shownChannel(input.shown, field, ch));
     if (value === null) return refuse('value', `no value to key on channel ${ch ?? 0}`);
     toKey.push({ ch, value });
   }

@@ -1,20 +1,24 @@
 /**
- * EDITOR window (decision 0031 U3 b, task TBR4): after each recorded key a short notice "Keyed
- * <Field> at f<frame>" with an Undo action. The Scene view shows it (SceneViewPanel's overlay),
- * the Console gets the same line; Undo removes exactly that key (review state M1 / spec L4): the
- * inverse of that record step, in the timeline file's own history, because Cmd+Z outside the
- * Timeline panel is the scene's undo.
+ * EDITOR window (decision 0031 U3 b, task TBR4; 0032 D11, task TBK2): after each keyed step a
+ * short notice with an Undo action: "Keyed <Field> at f<frame>" for a record, "Keyed <Field> at
+ * f<n> in <timeline>" / "Removed key <Field> at f<n> in <timeline>" for a marker click or
+ * `timeline.keyField` / `removeFieldKey`. The Scene view shows it (SceneViewPanel's overlay), the
+ * Console gets the same line; Undo removes exactly that step (review state M1 / spec L4): its
+ * inverse, in the timeline file's own history, because Cmd+Z outside the Timeline panel is the
+ * scene's undo.
  * - The step is still the newest one: `timeline.undo` (redo works as usual).
  * - Later edits, a panel undo / redo, `timeline.apply` or a takeover came after it: the inverse is
- *   applied as a new step, but only while every part the record wrote is still as it wrote it;
- *   otherwise (the key is gone or changed) the action is disabled with the reason
- *   (`recordNoticeUndoProblem`).
+ *   applied as a new step, but only while every part the step wrote is still as it wrote it; a
+ *   removed item (the inverse inserts it) needs its parent, its own absence (id / key tick) and
+ *   the same neighbours, not an unchanged array (0032 D11). Otherwise (the key is gone, changed
+ *   or re-added) the action is disabled with the reason (`recordNoticeUndoProblem`).
  * A U7 extension that removed a clip ease says so ("ease in removed", 0031 amendment).
  *
- * A key is a new echo of the record session (`Recorder.echoes`: one per typed value and one per
- * finished drag), so this module only watches the recorder and never touches the session.
- * One notice at a time (a newer key replaces it), gone after `RECORD_NOTICE_MS`, when Record goes
- * off, or once undone. Plain data + functions.
+ * The recorder publishes every step with its origin (`subscribeRecordSteps`: `record` | `click`),
+ * so this module only listens and never touches the session; a click with Record off has a
+ * notice too. One notice at a time (a newer step replaces it), gone after `RECORD_NOTICE_MS`, once
+ * undone, or when Record goes off for a `record` notice (a `click` notice stays). Plain data +
+ * functions.
  */
 import { useSyncExternalStore } from 'react';
 import {
@@ -38,10 +42,11 @@ import {
 import { getTimelineDocs } from './docs-boot';
 import { editProblem } from './edit-target';
 import {
-  subscribeRecorder,
-  type RecordEcho,
+  subscribeRecordSteps,
+  type PublishedRecordStep,
   type Recorder,
   type RecordStep,
+  type RecordStepOrigin,
 } from './record-session';
 import { getAppRecordState, subscribeRecord, type RecordState } from './record-state';
 
@@ -54,6 +59,8 @@ export type RecordNotice = {
   text: string;
   /** The timeline file the key went into (Undo acts on it). */
   file: string;
+  /** 0032 D11: Record off dismisses a `record` notice only. */
+  origin: RecordStepOrigin;
   /** The record step (Undo inverts exactly it; absent: nothing to undo). */
   step?: RecordStep;
 };
@@ -98,12 +105,19 @@ function show(
   deps: RecordNoticeDeps,
   text: string,
   file: string,
+  origin: RecordStepOrigin,
   step?: RecordStep,
 ): RecordNotice {
   const clear = deps.clearTimer ?? ((h) => clearTimeout(h as number));
   const set = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
   if (s.timer !== null) clear(s.timer);
-  const notice: RecordNotice = { id: s.nextId++, text, file, ...(step ? { step } : {}) };
+  const notice: RecordNotice = {
+    id: s.nextId++,
+    text,
+    file,
+    origin,
+    ...(step ? { step } : {}),
+  };
   s.notice = notice;
   s.timer = set(() => {
     if (s.notice === notice) dismissRecordNotice(s);
@@ -123,29 +137,30 @@ export function dismissRecordNotice(
   emit(s);
 }
 
-/** "transform.t" of ['transform', 't'] (the field the key is on). */
-export const fieldText = (path: readonly (string | number)[]): string => path.join('.');
-
 /** The frame of `tick` in `asset` (display frames, rounded). */
 export function frameOfTick(asset: TimelineAsset, tick: number): number {
   const tpf = ticksPerFrame(asset.tickResolution, asset.displayRate) ?? 1;
   return Math.round(tick / tpf);
 }
 
-/** The text of a notice for the key `echo` wrote into `file`. */
-export function keyedText(
+/**
+ * The text of a notice for a published step: a record keeps the B2a text ("Keyed <entity> <path>
+ * at f<n>"); a click names the row and the timeline (0032 D1 / D11).
+ */
+export function stepText(
   deps: Pick<RecordNoticeDeps, 'docs' | 'entityName'>,
-  file: string,
-  echo: RecordEcho,
+  p: PublishedRecordStep,
 ): string {
+  const file = p.step.file;
   const docs = deps.docs();
   const asset = docs ? timelineDoc(docs, file) : null;
-  const frame = asset ? frameOfTick(asset, echo.tick) : null;
-  const name = deps.entityName(echo.entity) ?? echo.entity;
-  const ease = echo.target.easeRemoved;
-  return `Keyed ${name} ${fieldText(echo.path)}${frame === null ? '' : ` at f${frame}`}${
-    ease ? `, ease ${ease} removed` : ''
-  }`;
+  const frame = asset ? frameOfTick(asset, p.tick) : null;
+  const name = deps.entityName(p.entity) ?? p.entity;
+  const at = frame === null ? '' : ` at f${frame}`;
+  const ease = p.easeRemoved ? `, ease ${p.easeRemoved} removed` : '';
+  if (p.origin === 'record') return `Keyed ${name} ${p.field}${at}${ease}`;
+  const verb = p.action === 'add' ? 'Keyed' : 'Removed key';
+  return `${verb} ${name} ${p.field}${at} in ${file}${ease}`;
 }
 
 // ---- Undo of exactly that key (review state M1) -------------------------------------------------
@@ -202,7 +217,35 @@ function samePart(after: unknown, now: unknown, op: DocOp): boolean {
   if (a === 'gone' || n === 'gone') return a === n;
   // every array item on the way is the same part (a curve inserted before ours shifts indices)
   if (!a.items.every((x, i) => itemIdentity(x) === itemIdentity(n.items[i]))) return false;
+  if (op.op === 'insert') {
+    const site = sameInsertSite(a.value, n.value, op.value, op.index);
+    if (site !== null) return site;
+  }
   return sameJson(a.value, n.value);
+}
+
+/**
+ * 0032 D11: the inverse of a removal inserts the item back. The parent array must be there, the
+ * item absent (no item with its id / key tick: re-added means disabled) and its neighbours the
+ * same items; other edits in the array do not matter. Null: the item has no identity (then the
+ * whole array must be unchanged, as before).
+ */
+function sameInsertSite(
+  after: unknown,
+  now: unknown,
+  item: unknown,
+  index: number | undefined,
+): boolean | null {
+  const id = itemIdentity(item);
+  if (id === null) return null;
+  if (!Array.isArray(after) || !Array.isArray(now)) return false;
+  if (now.some((x) => itemIdentity(x) === id)) return false;
+  const i = index ?? after.length;
+  if (i > now.length) return false;
+  return (
+    itemIdentity(after[i - 1]) === itemIdentity(now[i - 1]) &&
+    itemIdentity(after[i]) === itemIdentity(now[i])
+  );
 }
 
 const UNDO_CHANGED = 'the key was changed or removed since (undo it in the Timeline panel)';
@@ -273,30 +316,24 @@ export function undoRecordNotice(
 }
 
 /**
- * Watch `rec`: a new echo is a key. Returns the unsubscribe function. Record off clears the notice.
+ * Watch `rec`: every published step shows its notice. Returns the unsubscribe function. Record
+ * off clears a `record` notice (a click's stays, 0032 D11).
  */
 export function watchRecordKeys(
   s: RecordNoticeStore,
   rec: Recorder,
   deps: RecordNoticeDeps,
 ): () => void {
-  const seen = new WeakSet<RecordEcho>(rec.echoes);
-  const offRec = subscribeRecorder(rec, () => {
-    for (const e of rec.echoes) {
-      if (seen.has(e)) continue;
-      seen.add(e);
-      const file = deps.state.file;
-      if (!file) continue;
-      const text = keyedText(deps, file, e);
-      show(s, deps, text, file, e.step);
-      deps.log(text);
-    }
+  const offSteps = subscribeRecordSteps(rec, (p) => {
+    const text = stepText(deps, p);
+    show(s, deps, text, p.step.file, p.origin, p.step);
+    deps.log(text);
   });
   const offState = subscribeRecord(deps.state, () => {
-    if (!deps.state.on) dismissRecordNotice(s, deps);
+    if (!deps.state.on && s.notice?.origin === 'record') dismissRecordNotice(s, deps);
   });
   return () => {
-    offRec();
+    offSteps();
     offState();
   };
 }

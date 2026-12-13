@@ -81,16 +81,22 @@ export function formatResult(
 /**
  * The MCP text of a refused call: the code first, the data as JSON. Decision 0031 D24: a refusal
  * that names another method (`data.hint`, e.g. `timeline.apply` for a `timeline-driven` field)
- * ends with a line saying which tool to use instead.
+ * ends with a line saying which tool to use instead; 0032 D13: a `data.command`
+ * (`timeline.keyField`, run with `commands.run`) is named first.
  */
 export function formatError(code: string, message: string, data: Record<string, unknown>): string {
   const extra = Object.keys(data).length > 0 ? `\n${JSON.stringify(data)}` : '';
   const hint = typeof data['hint'] === 'string' ? data['hint'] : null;
+  const command = typeof data['command'] === 'string' ? data['command'] : null;
+  const first =
+    command === null
+      ? ''
+      : `the ${toolName('commands.run')} tool (${JSON.stringify({ id: command, args: data['commandArgs'] ?? {} })}; add "value" / "frame" as needed), or with `;
   const use =
     hint === null
       ? ''
       : data['refusal'] === 'timeline-driven'
-        ? `\nhint: the timeline holds this field; key it with the ${toolName(hint)} tool (${hint}) on the timeline that drives it`
+        ? `\nhint: the timeline holds this field; key it with ${first}the ${toolName(hint)} tool (${hint}) on the timeline that drives it`
         : `\nhint: use the ${toolName(hint)} tool (${hint})`;
   return `error ${code}: ${message}${extra}${use}`;
 }

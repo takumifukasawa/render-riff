@@ -59,6 +59,8 @@ import {
   type TimelineDocs,
 } from './docs';
 import { docsEditTarget, type EditTarget } from './edit-target';
+import { assetTicksPerFrame, type KeyRef } from './gesture-refs';
+import { keyFieldOps, markerField, type KeyFieldRefusal } from './key-field';
 import {
   beginRecord,
   keyFrameShown,
@@ -78,6 +80,7 @@ import {
   type RecordEnv,
   type RecordState,
 } from './record-state';
+import { playheadTick } from './state';
 
 /** How long a local echo waits at most for the output's values (ms). */
 export const RECORD_ECHO_MS = 2000;
@@ -147,6 +150,26 @@ export type Recorder = {
   echoTimer: unknown;
   rev: number;
   readonly listeners: Set<() => void>;
+  /** 0032 D11: every keyed step, record or click (the notice listens here). */
+  readonly stepListeners: Set<(s: PublishedRecordStep) => void>;
+};
+
+/** Who made a timeline step through the recorder (0032 D11). */
+export type RecordStepOrigin = 'record' | 'click';
+
+/** A step the recorder made, published to its step listeners (the notice, 0032 D11). */
+export type PublishedRecordStep = {
+  readonly origin: RecordStepOrigin;
+  readonly step: RecordStep;
+  /** The entity id (its name is looked up for the text). */
+  readonly entity: string;
+  /** The field's text: the path for a record ("transform.t.0"), the row label for a click. */
+  readonly field: string;
+  /** The key tick (absolute). */
+  readonly tick: number;
+  readonly action: 'add' | 'remove';
+  /** M2: the clip ease the U7 extension removed. */
+  readonly easeRemoved: 'in' | 'out' | null;
 };
 
 export function createRecorder(deps: RecorderDeps): Recorder {
@@ -158,6 +181,7 @@ export function createRecorder(deps: RecorderDeps): Recorder {
     echoTimer: null,
     rev: 0,
     listeners: new Set(),
+    stepListeners: new Set(),
   };
   // Record off (any reason) ends a gesture and the echoes
   subscribeRecord(deps.state, () => {
@@ -172,6 +196,20 @@ export function createRecorder(deps: RecorderDeps): Recorder {
 export function subscribeRecorder(rec: Recorder, cb: () => void): () => void {
   rec.listeners.add(cb);
   return () => void rec.listeners.delete(cb);
+}
+
+/** 0032 D11: listen to every keyed step (record and click). */
+export function subscribeRecordSteps(
+  rec: Recorder,
+  cb: (s: PublishedRecordStep) => void,
+): () => void {
+  rec.stepListeners.add(cb);
+  return () => void rec.stepListeners.delete(cb);
+}
+
+/** Publish a keyed step to the step listeners. */
+export function publishRecordStep(rec: Recorder, s: PublishedRecordStep): void {
+  for (const cb of [...rec.stepListeners]) cb(s);
 }
 
 function notify(rec: Recorder): void {
@@ -349,6 +387,40 @@ function startEntityOf(
   return stampTickOf(eff.stamp, director, recordStampGuard(rec)) === null ? entity : p.shown;
 }
 
+type PressTail = {
+  start: TimelineAsset;
+  scene: Scene;
+  entity: Entity;
+  resolver: BindingResolver;
+};
+
+/**
+ * The checks a record press and a click share (in this order, texts pinned by the press tests):
+ * the file loaded, not bad, no transaction on it (D19), no scene drag, the entity authored, the
+ * director in the scene. A refusal never cancels the other transaction.
+ */
+function pressTail(
+  docs: TimelineDocs,
+  store: EditorScene,
+  entityId: string,
+  file: string,
+  director: StampDirector,
+): PressTail | string {
+  const f = timelineDocFile(docs, file);
+  const start = timelineDoc(docs, file);
+  if (!f?.history || !start) return `timeline ${file} is not loaded`;
+  if (timelineDocBanner(docs, file))
+    return `the file of timeline ${file} cannot be read (Reload it first)`;
+  if (f.history.tx !== null) return `a drag is open on timeline ${file}`;
+  if (editorSceneBusy(store)) return 'a drag is in progress; release it first';
+  const scene = store.doc.scene;
+  const entity = scene.entities.find((e) => e.id === entityId);
+  if (!entity || !isAuthored(scene, entityId)) return 'only authored entities can be recorded';
+  const resolver = directorResolver(scene, director);
+  if (!resolver) return 'the director is not in the scene';
+  return { start, scene, entity, resolver };
+}
+
 /** Pin a gesture at the press (D6), or refuse (reported). */
 function press(rec: Recorder, p: RecordPress, kind: RecordGestureKind): Pinned | null {
   const { state } = rec.deps;
@@ -367,20 +439,9 @@ function press(rec: Recorder, p: RecordPress, kind: RecordGestureKind): Pinned |
     recordOff(state, 'another timeline is shown');
     return refuse(rec, p, 'Record turned off: another timeline is shown');
   }
-  // D19: refused, and the other transaction stays as it is
-  const f = timelineDocFile(docs, file);
-  const start = timelineDoc(docs, file);
-  if (!f?.history || !start) return refuse(rec, p, `timeline ${file} is not loaded`);
-  if (timelineDocBanner(docs, file))
-    return refuse(rec, p, `the file of timeline ${file} cannot be read (Reload it first)`);
-  if (f.history.tx !== null) return refuse(rec, p, `a drag is open on timeline ${file}`);
-  if (editorSceneBusy(p.store)) return refuse(rec, p, 'a drag is in progress; release it first');
-  const scene = p.store.doc.scene;
-  const entity = scene.entities.find((e) => e.id === p.entity);
-  if (!entity || !isAuthored(scene, p.entity))
-    return refuse(rec, p, 'only authored entities can be recorded');
-  const resolver = directorResolver(scene, director);
-  if (!resolver) return refuse(rec, p, 'the director is not in the scene');
+  const t = pressTail(docs, p.store, p.entity, file, director);
+  if (typeof t === 'string') return refuse(rec, p, t);
+  const { start, entity, resolver, scene } = t;
   const playhead = recordPlayhead(state, env);
   if (playhead === null) return refuse(rec, p, 'no timeline state from the output yet');
   const r = beginRecord({
@@ -456,6 +517,15 @@ function echo(
     until: now + RECORD_ECHO_MS,
   });
   setEchoes(rec, kept);
+  publishRecordStep(rec, {
+    origin: 'record',
+    step,
+    entity: p.entity,
+    field: p.path.join('.'),
+    tick: pin.target.tick,
+    action: 'add',
+    easeRemoved: pin.target.easeRemoved,
+  });
 }
 
 const samePath = (a: ScenePath, b: ScenePath): boolean =>
@@ -482,6 +552,214 @@ export function recordFieldEdit(rec: Recorder, p: RecordPress, value: unknown): 
   setRecordRefusal(rec.deps.state, null);
   echo(rec, pin, p, value, r.ops);
   return true;
+}
+
+// ---- click-to-key (decision 0032, task TBK2) ----------------------------------------------------
+
+/** Where a marker click / `timeline.keyField` keys (0032 D1). */
+export type KeyTarget = {
+  readonly file: string;
+  readonly director: StampDirector;
+  /** Record is on (its pinned target) vs the timeline the panel shows. */
+  readonly record: boolean;
+};
+
+/**
+ * 0032 D1: Record on: its pinned `(file, director)`; else the timeline the panel shows with its
+ * director (also a panel behind another tab); null: the panel is closed or shows no director.
+ */
+export function targetOf(rec: Recorder): KeyTarget | null {
+  const { state } = rec.deps;
+  if (state.on && state.file && state.director)
+    return { file: state.file, director: state.director, record: true };
+  const shown = rec.deps.env()?.shown();
+  return shown?.director ? { file: shown.file, director: shown.director, record: false } : null;
+}
+
+/** The row a click keys: a field of the entity or a numeric param (U4 b). */
+export type KeyFieldRow =
+  | { readonly kind: 'path'; readonly path: ScenePath }
+  | { readonly kind: 'param'; readonly param: string; readonly channel?: number };
+
+export type KeyFieldRequest = {
+  store: EditorScene;
+  /** The primary selected entity (D2); the `entity` of `timeline.keyField`. */
+  entity: string;
+  row: KeyFieldRow;
+  /** Captured at pointerdown (never a toggle, 0032 "Rejected"). */
+  action: 'add' | 'remove';
+  /** The row's label ("Position"): the Console line, the notice, the undo step. */
+  label: string;
+  /** The value the row shows (U1 a: used where the track has no curve value at the tick). */
+  shown: number | readonly number[] | null;
+};
+
+/** Why a click was refused, for the API's error code. */
+export type KeyFieldRefusalKind = 'busy' | 'disabled' | 'invalid';
+
+export type KeyFieldAnswer =
+  | {
+      readonly ok: true;
+      readonly file: string;
+      readonly director: StampDirector;
+      readonly tick: number;
+      readonly frame: number;
+      readonly action: 'add' | 'remove';
+      /** The keys added / removed (empty with `note`: already keyed, nothing changed). */
+      readonly keys: readonly KeyRef[];
+      readonly note?: 'already keyed';
+    }
+  | {
+      readonly ok: false;
+      readonly kind: KeyFieldRefusalKind;
+      readonly reason: KeyFieldRefusal | 'target' | 'output' | 'clock' | 'press' | 'apply';
+      readonly problem: string;
+    };
+
+export type KeyFieldAt = {
+  readonly target: KeyTarget;
+  /** `api`: no seek; the tick is `frame` or the director's current key frame (0032 D13). */
+  readonly source?: 'api';
+  /** A display frame (API); absent: the director's playhead (D1 key frame). */
+  readonly frame?: number;
+  /** The key value as is (API `value`): every keyed channel, an existing key's value replaced. */
+  readonly value?: number | readonly number[];
+};
+
+const keyStepLabel = (action: 'add' | 'remove', label: string): string =>
+  action === 'add' ? `Key ${label}` : `Remove key ${label}`;
+
+/**
+ * A key added / removed at the playhead of the click target (0032 D1 / D4 / D10 / D11): one
+ * timeline undo step, never a scene write (U1 a), with Record on or off. Refusals go to the
+ * Console and the inspector note (D10) and never cancel another transaction. The step is
+ * published with origin `click` (the notice and its Undo).
+ */
+export function keyFieldAt(rec: Recorder, req: KeyFieldRequest, at: KeyFieldAt): KeyFieldAnswer {
+  const { state } = rec.deps;
+  setRecordRefusal(state, null);
+  const refused = (
+    kind: KeyFieldRefusalKind,
+    reason: Extract<KeyFieldAnswer, { ok: false }>['reason'],
+    problem: string,
+  ): KeyFieldAnswer => {
+    rec.deps.log(
+      req.action === 'add'
+        ? `${req.label} was not keyed: ${problem}`
+        : `${req.label}: the key was not removed: ${problem}`,
+    );
+    setRecordRefusal(state, { entity: req.entity, label: req.label, reason: problem });
+    return { ok: false, kind, reason, problem };
+  };
+  const env = rec.deps.env();
+  const docs = rec.deps.docs();
+  if (!env || !docs) return refused('disabled', 'target', 'the timeline is not loaded');
+  const { file, director } = at.target;
+  // the output's state: needed for the playhead (an API `frame` does not need it)
+  const view = env.directorView(director);
+  if (at.frame === undefined) {
+    if (!env.linked()) return refused('disabled', 'output', 'no output window linked');
+    if (!view) return refused('disabled', 'output', 'the director is disabled or not running');
+    if (view.director.playing) return refused('disabled', 'clock', 'pause to key');
+  }
+  const t = pressTail(docs, req.store, req.entity, file, director);
+  if (typeof t === 'string')
+    return refused(
+      t.startsWith('a drag') ? 'busy' : t.startsWith('only authored') ? 'invalid' : 'disabled',
+      'press',
+      t,
+    );
+  const field = markerField(
+    req.row.kind === 'path'
+      ? { kind: 'path', entity: t.entity, registry: rec.deps.registry, path: req.row.path }
+      : {
+          kind: 'param',
+          param: req.row.param,
+          ...(req.row.channel === undefined ? {} : { channel: req.row.channel }),
+        },
+  );
+  if ('problem' in field) return refused('invalid', 'press', field.problem);
+  const tpf = assetTicksPerFrame(t.start);
+  if (tpf === undefined)
+    return refused('disabled', 'time-model', 'the timeline time model is invalid');
+  const tick =
+    at.frame !== undefined ? at.frame * tpf : view ? playheadTick(view, env.now()) : null;
+  if (tick === null) return refused('disabled', 'output', 'no timeline state from the output yet');
+  // the API names no row: the value shown is the entity's (the output's held values when fresh)
+  const shown =
+    at.value ??
+    req.shown ??
+    (at.source === 'api' && req.row.kind === 'path'
+      ? numericValue(valueAtPath(apiShownEntity(rec, t.entity, director), req.row.path))
+      : null);
+  const r = keyFieldOps({
+    index: {
+      asset: t.start,
+      file,
+      director: director.entity,
+      resolver: t.resolver,
+      entity: t.entity,
+      directors: recordDirectors(t.scene, docs),
+    },
+    field,
+    tick,
+    action: req.action,
+    shown,
+    ...(at.value !== undefined ? { replace: true } : {}),
+  });
+  if (!r.ok)
+    return refused(
+      r.reason === 'value' || r.reason === 'no-key' ? 'invalid' : 'disabled',
+      r.reason,
+      r.problem,
+    );
+  const answer = {
+    ok: true as const,
+    file,
+    director,
+    tick: r.tick,
+    frame: r.frame,
+    action: r.action,
+    keys: r.keys,
+  };
+  if (r.ops.length === 0) return { ...answer, ...(r.note ? { note: r.note } : {}) };
+  const edit = docsEditTarget(docs, file);
+  const label = keyStepLabel(req.action, req.label);
+  const err = edit.apply(r.ops, label);
+  if (err) return refused('busy', 'apply', err);
+  const h = timelineDocFile(docs, file)?.history;
+  publishRecordStep(rec, {
+    origin: 'click',
+    step: { file, label, start: t.start, ops: r.ops, docStep: h?.undo.at(-1) ?? null },
+    entity: req.entity,
+    field: req.label,
+    tick: r.tick,
+    action: r.action,
+    easeRemoved: r.easeRemoved,
+  });
+  // D1: Edit Preview shows the key frame (paused Play and the API: no seek)
+  if (at.source !== 'api' && !env.playing() && view && view.director.tick !== r.tick)
+    rec.deps.seek?.(director, r.tick);
+  return answer;
+}
+
+/** The entity as the output shows it when its stamp is fresh for `director` (RR4), else authored. */
+function apiShownEntity(rec: Recorder, entity: Entity, director: StampDirector): Entity {
+  const eff = rec.values?.effective;
+  if (!eff || stampTickOf(eff.stamp, director, recordStampGuard(rec)) === null) return entity;
+  return heldEntityOf(entity, eff.held);
+}
+
+/** A marker click (0032 D1): the target is `targetOf`, the tick the director's playhead. */
+export function keyFieldAtPlayhead(rec: Recorder, req: KeyFieldRequest): KeyFieldAnswer {
+  const target = targetOf(rec);
+  if (!target) {
+    const problem = 'no timeline shown in the Timeline panel';
+    rec.deps.log(`${req.label} was not keyed: ${problem}`);
+    setRecordRefusal(rec.deps.state, { entity: req.entity, label: req.label, reason: problem });
+    return { ok: false, kind: 'disabled', reason: 'target', problem };
+  }
+  return keyFieldAt(rec, req, { target });
 }
 
 // ---- drag ---------------------------------------------------------------------------------------

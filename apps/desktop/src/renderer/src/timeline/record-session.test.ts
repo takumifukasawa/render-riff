@@ -43,6 +43,10 @@ import {
 import {
   beginRecordDrag,
   createRecorder,
+  keyFieldAt,
+  keyFieldAtPlayhead,
+  recordFieldEdit,
+  targetOf,
   echoedEntity,
   RECORD_ECHO_MS,
   subscribeRecorder,
@@ -906,5 +910,338 @@ describe('the stamp guard at the inspector press (RR4)', () => {
     on(s);
     s.rec.values = guarded(5);
     expect(startAfterDrag(s)).toBe(9);
+  });
+});
+
+// ---- TBK2: characterization of the press refusals (pinned before the press is split) -----------
+
+describe('press refusals: texts and order (B2a behaviour, pinned by TBK2)', () => {
+  /** Each condition makes its own refusal true and leaves the earlier ones false. */
+  const conditions: { name: string; text: string; make: (s: Setup) => void }[] = [
+    {
+      name: 'Record off',
+      text: 'Record is off',
+      make: (s) => recordOff(s.state, null),
+    },
+    {
+      name: 'the clock runs',
+      text: 'Record is suspended: the timeline is playing (pause it to record)',
+      make: (s) => void (s.env.view!.playing = true),
+    },
+    {
+      name: 'another timeline shown',
+      text: 'Record turned off: another timeline is shown',
+      make: (s) => void (s.env.shownFile = 'other'),
+    },
+    {
+      name: 'the file not loaded',
+      text: 'timeline gone is not loaded',
+      make: (s) => {
+        s.state.file = 'gone';
+        s.env.shownFile = 'gone';
+        s.env.view!.timeline = 'gone';
+      },
+    },
+    {
+      name: 'the bad-file banner',
+      text: 'the file of timeline main cannot be read (Reload it first)',
+      make: (s) => void (timelineDocFile(s.docs, 'main')!.disk = { status: 'bad', problems: [] }),
+    },
+    {
+      name: 'a lane transaction',
+      text: 'a drag is open on timeline main',
+      make: (s) => void beginTimelineDocTx(s.docs, 'main', 'replace', 'Lane drag'),
+    },
+    {
+      name: 'a scene drag',
+      text: 'a drag is in progress; release it first',
+      make: (s) => void beginValueDrag(s.store, 'cube', ['name'], 'Drag'),
+    },
+    {
+      name: 'an entity that is not authored',
+      text: 'only authored entities can be recorded',
+      make: () => {}, // the press below names a missing entity for this one
+    },
+    {
+      name: 'the director gone from the scene',
+      text: 'the director is not in the scene',
+      make: (s) =>
+        void (s.store.doc.scene = {
+          ...s.store.doc.scene,
+          entities: s.store.doc.scene.entities.filter((e) => e.id !== 'dir'),
+        }),
+    },
+  ];
+
+  const press = (s: Setup, entity: string, kind: 'typed' | 'drag'): string | undefined => {
+    s.logs.length = 0;
+    const p = { store: s.store, entity, path: ['transform', 't', 0], label: 'Set Position x' };
+    if (kind === 'typed') expect(recordFieldEdit(s.rec, p, 5)).toBe(false);
+    else expect(beginRecordDrag(s.rec, p)).toBeNull();
+    return s.logs.at(-1);
+  };
+
+  for (const kind of ['typed', 'drag'] as const)
+    conditions.forEach((c, i) => {
+      it(`${kind}: ${c.name} refuses first, whatever later conditions also hold`, () => {
+        const s = setup();
+        on(s);
+        // the later conditions first, then this one (later ones must not win)
+        for (const later of conditions.slice(i).reverse()) later.make(s);
+        // the not-authored condition (and every one before it) presses on a missing entity
+        const entity = i <= 7 ? 'nope' : 'cube';
+        const file = s.state.file ?? 'main';
+        const before = timelineDoc(s.docs, file);
+        expect(press(s, entity, kind)).toBe(`Set Position x was not keyed: ${c.text}`);
+        expect(s.state.refusal).toEqual({ entity, label: 'Set Position x', reason: c.text });
+        // nothing keyed, the scene not written
+        expect(timelineDoc(s.docs, file)).toBe(before);
+        expect(s.sceneOps).toEqual([]);
+        if (c.name === 'another timeline shown') expect(s.state.on).toBe(false);
+      });
+    });
+
+  it('typed: a record drag in progress refuses before anything else; then a non-number', () => {
+    const s = setup();
+    on(s);
+    const d = beginRecordDrag(s.rec, {
+      store: s.store,
+      entity: 'cube',
+      path: ['transform', 't', 0],
+      label: 'Drag',
+    })!;
+    s.env.view!.playing = true; // would refuse with "Record is suspended"
+    const p = {
+      store: s.store,
+      entity: 'cube',
+      path: ['transform', 't', 0],
+      label: 'Set Position x',
+    };
+    expect(recordFieldEdit(s.rec, p, 'x')).toBe(false);
+    expect(s.logs.at(-1)).toBe('Set Position x was not keyed: a record drag is in progress');
+    d.cancel();
+    expect(recordFieldEdit(s.rec, p, 'x')).toBe(false);
+    expect(s.logs.at(-1)).toBe('Set Position x was not keyed: only numbers can be recorded');
+  });
+
+  it('drag: a record drag in progress refuses a second one', () => {
+    const s = setup();
+    on(s);
+    const p = { store: s.store, entity: 'cube', path: ['transform', 't', 0], label: 'Drag' };
+    const d = beginRecordDrag(s.rec, p)!;
+    expect(beginRecordDrag(s.rec, p)).toBeNull();
+    expect(s.logs.at(-1)).toBe('Drag was not keyed: a record drag is in progress');
+    d.cancel();
+  });
+
+  it('the press clears the last refusal and a refusal sets it again (L5)', () => {
+    const s = setup();
+    on(s);
+    beginTimelineDocTx(s.docs, 'main', 'replace', 'Lane drag');
+    const p = {
+      store: s.store,
+      entity: 'cube',
+      path: ['transform', 't', 0],
+      label: 'Set Position x',
+    };
+    recordFieldEdit(s.rec, p, 5);
+    const first = s.state.refusal;
+    recordFieldEdit(s.rec, p, 5);
+    expect(s.state.refusal).not.toBe(first);
+    expect(s.state.refusal).toEqual(first);
+  });
+});
+
+// ---- TBK2: click-to-key through the session (decision 0032) -------------------------------------
+
+describe('click-to-key (0032 D1 / D10 / D11)', () => {
+  const watch = (s: Setup) => {
+    const notices = createRecordNoticeStore();
+    watchRecordKeys(notices, s.rec, {
+      state: s.state,
+      docs: () => s.docs,
+      entityName: (id) => (id === 'cube' ? 'Cube' : null),
+      log: (m) => s.logs.push(m),
+      setTimer: () => 0,
+      clearTimer: () => {},
+    });
+    return notices;
+  };
+  const click = (s: Setup, action: 'add' | 'remove', shown: number[] = [1, 2, 3]) =>
+    keyFieldAtPlayhead(s.rec, {
+      store: s.store,
+      entity: 'cube',
+      row: { kind: 'path', path: ['transform', 't'] },
+      action,
+      label: 'Position',
+      shown,
+    });
+  const keysAt = (s: Setup) =>
+    posTrack(s.docs)!.clips[0]!.curves.map((c) => c.keys.map((k) => [k.tick, k.value]));
+
+  it('targetOf: Record on -> its pinned target; off -> the shown timeline; none without a director', () => {
+    const s = setup();
+    expect(targetOf(s.rec)).toEqual({ file: 'main', director: DIRECTOR, record: false });
+    on(s);
+    s.env.shownFile = 'other';
+    expect(targetOf(s.rec)).toEqual({ file: 'main', director: DIRECTOR, record: true });
+    recordOff(s.state, null);
+    expect(targetOf(s.rec)).toMatchObject({ file: 'other', record: false });
+    s.env.shown = () => ({ file: 'loose', director: null });
+    expect(targetOf(s.rec)).toBeNull();
+    s.env.shownFile = null;
+    s.env.shown = () => null;
+    expect(targetOf(s.rec)).toBeNull();
+  });
+
+  it('Record off: a click keys an untracked field (track + clip + key), one undo step, no scene write, notice', () => {
+    const s = setup();
+    const notices = watch(s);
+    const scene = s.store.doc.scene;
+    const r = click(s, 'add');
+    expect(r).toMatchObject({ ok: true, file: 'main', tick: 10 * TPF, frame: 10, action: 'add' });
+    expect(r.ok && r.keys).toHaveLength(3);
+    expect(s.store.doc.scene).toBe(scene);
+    expect(s.sceneOps).toEqual([]);
+    expect(keysAt(s)).toEqual([[[10 * TPF, 1]], [[10 * TPF, 2]], [[10 * TPF, 3]]]);
+    expect(timelineDocFile(s.docs, 'main')!.history!.undo).toHaveLength(1);
+    expect(notices.notice).toMatchObject({
+      text: 'Keyed Cube Position at f10 in main',
+      origin: 'click',
+    });
+    expect(s.logs.at(-1)).toBe('Keyed Cube Position at f10 in main');
+    // its Undo removes the click-made track too (U3 a)
+    expect(undoRecordNotice(notices, s.docs, { clearTimer: () => {} })).toBe(true);
+    expect(posTrack(s.docs)).toBeUndefined();
+  });
+
+  it('Record turning off keeps a click notice', () => {
+    const s = setup();
+    on(s);
+    const notices = watch(s);
+    expect(click(s, 'add').ok).toBe(true);
+    recordOff(s.state, null);
+    expect(notices.notice?.text).toBe('Keyed Cube Position at f10 in main');
+  });
+
+  it('remove: "Removed key", Undo works after an unrelated edit, disabled once the key is re-added', () => {
+    const s = setup();
+    click(s, 'add'); // f10: new track
+    s.env.view!.tick = 20 * TPF;
+    click(s, 'add'); // f20: in the same clip, at the curve values (U1 a)
+    s.env.view!.tick = 10 * TPF;
+    const notices = watch(s);
+    const r = click(s, 'remove');
+    expect(r).toMatchObject({ ok: true, action: 'remove', frame: 10 });
+    expect(notices.notice?.text).toBe('Removed key Cube Position at f10 in main');
+    expect(keysAt(s)).toEqual([[[20 * TPF, 1]], [[20 * TPF, 2]], [[20 * TPF, 3]]]);
+    // unrelated edits, one in the same keys array (the f20 key's value) and the duration
+    const t = posTrack(s.docs)!;
+    editTimelineDoc(
+      s.docs,
+      'main',
+      [
+        {
+          op: 'set',
+          path: ['tracks', t.id, 'clips', 0, 'curves', 0, 'keys', 0, 'value'],
+          value: 9,
+        },
+        { op: 'set', path: ['duration'], value: RES * 20 },
+      ],
+      'Lane',
+    );
+    expect(recordNoticeUndoProblem(notices.notice, s.docs)).toBeNull();
+    expect(undoRecordNotice(notices, s.docs, { clearTimer: () => {} })).toBe(true);
+    expect(keysAt(s)).toEqual([
+      [
+        [10 * TPF, 1],
+        [20 * TPF, 9],
+      ],
+      [
+        [10 * TPF, 2],
+        [20 * TPF, 2],
+      ],
+      [
+        [10 * TPF, 3],
+        [20 * TPF, 3],
+      ],
+    ]);
+    expect(timelineDoc(s.docs, 'main')!.duration).toBe(RES * 20);
+    // removed again, then re-added at the same tick: the removal's Undo is disabled
+    click(s, 'remove');
+    const removal = notices.notice;
+    click(s, 'add');
+    expect(recordNoticeUndoProblem(removal, s.docs)).toMatch(/changed or removed/);
+  });
+
+  it('Record on + a typed value + an add click = one key (add on keyed is a no-op)', () => {
+    const s = setup();
+    on(s);
+    setFieldValue(s.store, 'cube', ['transform', 't', 0], 5, 'Set Position x', opts(s.rec));
+    const steps = timelineDocFile(s.docs, 'main')!.history!.undo.length;
+    const r = click(s, 'add', [5, 2, 3]);
+    expect(r).toMatchObject({ ok: true, keys: [], note: 'already keyed' });
+    expect(timelineDocFile(s.docs, 'main')!.history!.undo).toHaveLength(steps);
+    expect(keysAt(s)).toEqual([[[10 * TPF, 5]]]);
+  });
+
+  it('refusals (D10): Console + inspector note; an open lane transaction stays open', () => {
+    const s = setup();
+    expect(beginTimelineDocTx(s.docs, 'main', 'replace', 'Lane drag')).toBe(true);
+    expect(click(s, 'add')).toMatchObject({ ok: false, kind: 'busy' });
+    expect(s.logs.at(-1)).toBe('Position was not keyed: a drag is open on timeline main');
+    expect(s.state.refusal).toEqual({
+      entity: 'cube',
+      label: 'Position',
+      reason: 'a drag is open on timeline main',
+    });
+    expect(timelineDocFile(s.docs, 'main')!.history!.tx).not.toBeNull();
+    commitTimelineDocTx(s.docs, 'main');
+    s.env.view!.playing = true;
+    expect(click(s, 'add')).toMatchObject({ ok: false, problem: 'pause to key' });
+    s.env.view!.playing = false;
+    s.env.isLinked = false;
+    expect(click(s, 'add')).toMatchObject({ ok: false, problem: 'no output window linked' });
+    s.env.isLinked = true;
+    expect(click(s, 'remove')).toMatchObject({ ok: false, reason: 'no-key' });
+    expect(s.logs.at(-1)).toBe('Position: the key was not removed: no key at f10');
+    s.env.shownFile = null;
+    expect(click(s, 'add')).toMatchObject({ ok: false, reason: 'target' });
+    expect(s.sceneOps).toEqual([]);
+  });
+
+  it('Edit Preview seeks an off-frame playhead to the key frame; paused Play does not (D1)', () => {
+    const s = setup({ tick: 10 * TPF + 150 });
+    expect(click(s, 'add')).toMatchObject({ ok: true, tick: 10 * TPF });
+    expect(s.seeks).toEqual([10 * TPF]);
+    const t = setup({ tick: 10 * TPF + 150 });
+    t.env.isPlaying = true;
+    expect(click(t, 'add')).toMatchObject({ ok: true });
+    expect(t.seeks).toEqual([]);
+  });
+
+  it('the API form: a frame and a value, no seek, no output needed', () => {
+    const s = setup();
+    s.env.isLinked = false;
+    const r = keyFieldAt(
+      s.rec,
+      {
+        store: s.store,
+        entity: 'cube',
+        row: { kind: 'path', path: ['transform', 't'] },
+        action: 'add',
+        label: 'transform.t',
+        shown: null,
+      },
+      {
+        target: { file: 'main', director: DIRECTOR, record: false },
+        source: 'api',
+        frame: 30,
+        value: [7, 8, 9],
+      },
+    );
+    expect(r).toMatchObject({ ok: true, tick: 30 * TPF, frame: 30 });
+    expect(keysAt(s)).toEqual([[[30 * TPF, 7]], [[30 * TPF, 8]], [[30 * TPF, 9]]]);
+    expect(s.seeks).toEqual([]);
   });
 });

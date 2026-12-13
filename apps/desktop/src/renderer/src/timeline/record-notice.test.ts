@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createTimelineAsset } from '@render-riff/timeline';
 import { applyTimelineSnapshot, createTimelineDocs, editTimelineDoc, timelineDoc } from './docs';
-import type { RecordEcho, Recorder } from './record-session';
+import { publishRecordStep, type Recorder, type RecordStep } from './record-session';
 import { createRecordState, type RecordState } from './record-state';
 import {
   RECORD_NOTICE_MS,
@@ -33,7 +33,12 @@ function fixture() {
   const state: RecordState = createRecordState();
   state.on = true;
   state.file = 'intro';
-  const rec = { echoes: [], listeners: new Set<() => void>(), rev: 0 } as unknown as Recorder;
+  const rec = {
+    echoes: [],
+    listeners: new Set<() => void>(),
+    stepListeners: new Set(),
+    rev: 0,
+  } as unknown as Recorder;
   const timers: { fn: () => void; ms: number; live: boolean }[] = [];
   const log = vi.fn();
   const store = createRecordNoticeStore();
@@ -54,19 +59,18 @@ function fixture() {
     path: string[],
     tick: number,
     easeRemoved: 'in' | 'out' | null = null,
+    origin: 'record' | 'click' = 'record',
+    action: 'add' | 'remove' = 'add',
   ) => {
-    const echo = {
+    publishRecordStep(rec, {
+      origin,
+      step: { file: 'intro' } as unknown as RecordStep,
       entity,
-      path,
-      value: 1,
-      director: { entity: 'dir', component: 'c' },
+      field: path.join('.'),
       tick,
-      target: { easeRemoved },
-      seen: null,
-      until: 1,
-    } as unknown as RecordEcho;
-    (rec as unknown as { echoes: RecordEcho[] }).echoes = [...rec.echoes, echo];
-    for (const cb of [...rec.listeners]) cb();
+      action,
+      easeRemoved,
+    });
   };
   return { docs, state, rec, store, timers, log, off, key };
 }
@@ -82,7 +86,7 @@ describe('record notice', () => {
     f.key('e9', ['x'], 400);
     expect(f.store.notice?.text).toBe('Keyed e9 x at f1');
     expect(f.timers[0]!.live).toBe(false); // the first timer was replaced
-    // an echo already seen does not notify again
+    // a recorder change without a new step does not notify again
     for (const cb of [...f.rec.listeners]) cb();
     expect(f.log).toHaveBeenCalledTimes(2);
   });
@@ -117,11 +121,39 @@ describe('record notice', () => {
       'Other edit',
     );
     f.key('e1', ['a'], 0);
+    delete (f.store.notice as { step?: unknown }).step; // a notice without a step
     expect(recordNoticeUndoProblem(f.store.notice, f.docs)).toMatch(/nothing to undo/);
     expect(undoRecordNotice(f.store, f.docs, { clearTimer: () => {} })).toBe(false);
     expect(timelineDoc(f.docs, 'intro')!.duration).toBe(before.duration * 2);
     expect(f.store.notice).not.toBeNull();
     dismissRecordNotice(f.store);
     expect(undoRecordNotice(f.store, f.docs)).toBe(false);
+  });
+
+  it('a click step (0032 D11): names the row and the timeline; removal says "Removed key"', () => {
+    const f = fixture();
+    f.key('e1', ['Position'], 800 * 3, null, 'click');
+    expect(f.store.notice).toMatchObject({
+      text: 'Keyed Cube Position at f6 in intro',
+      origin: 'click',
+    });
+    expect(f.log).toHaveBeenLastCalledWith('Keyed Cube Position at f6 in intro');
+    f.key('e1', ['Position'], 400, null, 'click', 'remove');
+    expect(f.store.notice?.text).toBe('Removed key Cube Position at f1 in intro');
+    f.key('e1', ['Position'], 400, 'out', 'click');
+    expect(f.store.notice?.text).toBe('Keyed Cube Position at f1 in intro, ease out removed');
+  });
+
+  it('Record turning off keeps a click notice (only a record notice goes)', () => {
+    const f = fixture();
+    f.key('e1', ['Position'], 0, null, 'click');
+    f.state.on = false;
+    for (const cb of [...f.state.listeners]) cb();
+    expect(f.store.notice?.origin).toBe('click');
+    f.state.on = true;
+    f.key('e1', ['a'], 0);
+    f.state.on = false;
+    for (const cb of [...f.state.listeners]) cb();
+    expect(f.store.notice).toBeNull();
   });
 });
