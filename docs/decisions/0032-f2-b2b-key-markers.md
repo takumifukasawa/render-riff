@@ -87,3 +87,12 @@ TBK1-TBK7 (table and order in the plan f2-timeline): TBK1 pure model (`clipAtTic
   - The editor render budget (§3) is exceeded or the output frame budget regresses with the Inspector open.
   - Users need to fix a value with Preview off and key it (U1 b / c), per-channel markers (U2 c), or a track removed together with its last key (U3 b).
   - Non-numeric keys, the edit journal or param track creation are asked for (U5, §4).
+
+## Amendments from the final review (2026-12-13)
+
+- The action is fixed at pointerdown and sent on click, after a pending typed value commits on blur, so the key holds the committed value.
+- Param markers work with nothing selected. The click passes the first authored entity as the carrier, because `pressTail` needs one; a refusal then shows only in the Console. Later: let `keyFieldAt` take param rows without an entity.
+- Vector and colour params have one marker per row, on its first line; the other lines keep an empty slot so the sliders align (U2 c stays rejected).
+- Locked rows (read-only, driven, Live lock, inactive) keep an empty slot of the same width, with no reason text.
+- With Record off, markers follow the Timeline panel's shown file (selection follow, Select, close), so the tip and the click target agree.
+- The API refuses script-driven fields with the marker's reason; the `timeline-driven` hint's `commandArgs` carry the director.
