@@ -16,7 +16,14 @@
  *   bad-file banner, a scene transaction (another drag); a refusal never cancels the other one.
  *   (`timeline.apply` is synchronous in the editor: it cannot be in flight during a press.)
  * - Local echo (D16): after a keyed edit the inspector shows the written value until a
- *   `script.values` stamped with the key's tick for the director shows it (or 2 s pass).
+ *   `script.values` stamped with the key's frame for the director shows it (or 2 s pass; the
+ *   expiry re-renders on its own). A drag that keyed nothing (released at its start value)
+ *   leaves no echo, so no "Keyed" notice either.
+ * - Paused Play (0031 amendment, review spec M1): no seek (D1); the key goes to the frame the
+ *   paused tick rounds to, and a picture stamped with any tick of that frame counts as showing it.
+ * - D12: only the primary (first) selected entity records; another one edits as with Record off.
+ * - Lost pointer capture (window blur, ...) CANCELS a record drag (D6, `RecordDrag.lost`); a scene
+ *   drag keeps what was done (R412).
  *
  * Plain data + functions; `getAppRecorder()` is the page's (record-boot.ts), tests make their own.
  */
@@ -31,6 +38,8 @@ import {
 import {
   createBindingResolver,
   type BindingResolver,
+  type DocOp,
+  type DocStep,
   type TimelineAsset,
 } from '@render-riff/timeline';
 import { heldEntityOf, stampTickOf, type StampDirector } from '../host/effective-values';
@@ -47,6 +56,7 @@ import {
 import { docsEditTarget, type EditTarget } from './edit-target';
 import {
   beginRecord,
+  keyFrameShown,
   recordableField,
   recordOps,
   type RecordDirector,
@@ -80,6 +90,22 @@ export type RecorderDeps = {
   /** At most one drag move per animation frame (default `requestAnimationFrame`). */
   frame?: (cb: () => void) => unknown;
   cancelFrame?: (handle: unknown) => void;
+  /** D12: the primary (first) selected entity id (absent: not checked). */
+  primary?: () => string | null;
+  /** The echo expiry timer (default `setTimeout` / `clearTimeout`). */
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  clearTimer?: (handle: unknown) => void;
+};
+
+/** One keyed record step: what the notice's Undo inverts (review state M1). */
+export type RecordStep = {
+  readonly file: string;
+  readonly label: string;
+  /** The document the step was computed from and its ops (the inverse is derived from them). */
+  readonly start: TimelineAsset;
+  readonly ops: readonly DocOp[];
+  /** The history step it made (the newest one right after; a plain `timeline.undo` then). */
+  readonly docStep: DocStep | null;
 };
 
 /** D16: a written value shown until the output's values show it. */
@@ -90,6 +116,14 @@ export type RecordEcho = {
   /** The director and the key tick (its values event settles the echo). */
   readonly director: StampDirector;
   readonly tick: number;
+  /** The pinned target (its frame rule: `keyFrameShown`). */
+  readonly target: RecordTarget;
+  /** Edit Preview (seeked to the key tick): only that tick shows the key; paused Play: its frame. */
+  readonly exact: boolean;
+  /** The value shown before the edit (paused Play off the key tick settles on a change from it). */
+  readonly before: unknown;
+  /** The keyed step (the notice's Undo). */
+  readonly step: RecordStep;
   /** The `script.values` event seen when it was written (a newer one can settle it). */
   readonly seen: ScriptValuesEvent | null;
   readonly until: number;
@@ -102,6 +136,8 @@ export type Recorder = {
   echoes: readonly RecordEcho[];
   /** The latest `script.values` (record-boot.ts keeps it; echoes compare against it). */
   values: ScriptValuesEvent | null;
+  /** The pending echo expiry (review state L1: an expired echo re-renders the inspector). */
+  echoTimer: unknown;
   rev: number;
   readonly listeners: Set<() => void>;
 };
@@ -112,6 +148,7 @@ export function createRecorder(deps: RecorderDeps): Recorder {
     active: null,
     echoes: [],
     values: null,
+    echoTimer: null,
     rev: 0,
     listeners: new Set(),
   };
@@ -137,8 +174,33 @@ function notify(rec: Recorder): void {
 
 function setEchoes(rec: Recorder, echoes: readonly RecordEcho[]): void {
   rec.echoes = echoes;
+  scheduleEchoExpiry(rec);
   notify(rec);
 }
+
+/** Review state L1: when the first echo times out, drop the expired ones and notify. */
+function scheduleEchoExpiry(rec: Recorder): void {
+  const clear = rec.deps.clearTimer ?? ((h: unknown) => clearTimeout(h as number));
+  const set = rec.deps.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+  if (rec.echoTimer !== null) clear(rec.echoTimer);
+  rec.echoTimer = null;
+  if (rec.echoes.length === 0) return;
+  const now = nowOf(rec);
+  const first = Math.min(...rec.echoes.map((e) => e.until));
+  rec.echoTimer = set(
+    () => {
+      rec.echoTimer = null;
+      const t = nowOf(rec);
+      setEchoes(
+        rec,
+        rec.echoes.filter((e) => t < e.until),
+      );
+    },
+    Math.max(0, first - now),
+  );
+}
+
+const nowOf = (rec: Recorder): number => rec.deps.env()?.now() ?? Date.now();
 
 // ---- routing ------------------------------------------------------------------------------------
 
@@ -154,6 +216,8 @@ export function recordRoutes(
 ): boolean {
   const env = rec.deps.env();
   if (!env || !rec.deps.docs() || !recordActive(rec.deps.state, env)) return false;
+  // D12: the primary selected entity only (another one edits as with Record off)
+  if (rec.deps.primary && rec.deps.primary() !== id) return false;
   const e = store.doc.scene.entities.find((x) => x.id === id);
   return !!e && !('problem' in recordableField(e, rec.deps.registry, path));
 }
@@ -186,6 +250,8 @@ type Pinned = {
   start: TimelineAsset;
   edit: EditTarget;
   startValue: unknown;
+  /** Edit Preview (seeked to the key tick, D1) vs paused Play (no seek: the key's frame). */
+  exact: boolean;
 };
 
 /** The directors of `scene` in evaluation order with their documents and resolvers (D23). */
@@ -242,6 +308,9 @@ function numericValue(v: unknown): number | readonly number[] | null {
   return null;
 }
 
+/** The typed-value change tolerance (float noise only: a typed value is the key value, D4). */
+export const TYPED_TOLERANCE = 1e-6;
+
 function refuse(rec: Recorder, p: RecordPress, reason: string): null {
   rec.deps.log(`${p.label} was not keyed: ${reason}`);
   setRecordRefusal(rec.deps.state, { entity: p.entity, label: p.label, reason });
@@ -251,6 +320,8 @@ function refuse(rec: Recorder, p: RecordPress, reason: string): null {
 /** Pin a gesture at the press (D6), or refuse (reported). */
 function press(rec: Recorder, p: RecordPress, kind: RecordGestureKind): Pinned | null {
   const { state } = rec.deps;
+  // L5: a new gesture clears the last refusal (a refusal below sets it again)
+  setRecordRefusal(state, null);
   const env = rec.deps.env();
   const docs = rec.deps.docs();
   if (!env || !docs || !state.on || !state.file || !state.director)
@@ -293,9 +364,11 @@ function press(rec: Recorder, p: RecordPress, kind: RecordGestureKind): Pinned |
     kind,
   });
   if (!r.ok) return refuse(rec, p, r.problem);
-  // D1: Edit Preview shows the key frame first (paused Play: no seek)
+  // D1: Edit Preview shows the key frame first (paused Play: no seek, the key goes to the frame
+  // the paused tick rounds to: 0031 amendment, review spec M1)
+  const exact = !env.playing();
   const view = env.directorView(director);
-  if (!env.playing() && view && view.director.tick !== r.target.tick)
+  if (exact && view && view.director.tick !== r.target.tick)
     rec.deps.seek?.(director, r.target.tick);
   return {
     target: r.target,
@@ -303,6 +376,7 @@ function press(rec: Recorder, p: RecordPress, kind: RecordGestureKind): Pinned |
     start,
     edit: docsEditTarget(docs, file),
     startValue: valueAtPath(p.shown ?? entity, p.path),
+    exact,
   };
 }
 
@@ -311,9 +385,28 @@ function writeOf(pin: Pinned, value: number | readonly number[], step: number) {
   return s === null ? { value, step } : { value, start: s, step };
 }
 
-function echo(rec: Recorder, pin: Pinned, p: RecordPress, value: unknown): void {
-  const env = rec.deps.env();
-  const now = env ? env.now() : Date.now();
+/** The record step just made (the history's newest step is the one `apply` / `commit` pushed). */
+function stepOf(rec: Recorder, pin: Pinned, p: RecordPress, ops: readonly DocOp[]): RecordStep {
+  const docs = rec.deps.docs();
+  const h = docs ? timelineDocFile(docs, pin.target.file)?.history : null;
+  return {
+    file: pin.target.file,
+    label: stepLabel(p.label),
+    start: pin.start,
+    ops,
+    docStep: h?.undo.at(-1) ?? null,
+  };
+}
+
+function echo(
+  rec: Recorder,
+  pin: Pinned,
+  p: RecordPress,
+  value: unknown,
+  ops: readonly DocOp[],
+): void {
+  const step = stepOf(rec, pin, p, ops);
+  const now = nowOf(rec);
   const kept = rec.echoes.filter(
     (e) => now < e.until && !(e.entity === p.entity && samePath(e.path, p.path)),
   );
@@ -323,6 +416,10 @@ function echo(rec: Recorder, pin: Pinned, p: RecordPress, value: unknown): void 
     value,
     director: pin.director,
     tick: pin.target.tick,
+    target: pin.target,
+    exact: pin.exact,
+    before: pin.startValue,
+    step,
     seen: rec.values,
     until: now + RECORD_ECHO_MS,
   });
@@ -343,13 +440,15 @@ export function recordFieldEdit(rec: Recorder, p: RecordPress, value: unknown): 
   if (v === null) return refuse(rec, p, 'only numbers can be recorded') ?? false;
   const pin = press(rec, p, 'typed');
   if (!pin) return false;
-  const r = recordOps(pin.start, pin.target, writeOf(pin, v, p.step ?? 0));
+  // review spec L3: a typed value is the key value (D4): any change keys, however small (the U4
+  // half-step tolerance is for drags); only float noise counts as no change
+  const r = recordOps(pin.start, pin.target, writeOf(pin, v, 2 * TYPED_TOLERANCE));
   if (!r.ok) return refuse(rec, p, r.problem) ?? false;
-  if (r.ops.length === 0) return true; // nothing changed
+  if (r.ops.length === 0) return true; // the value shown, typed again: nothing to key
   const err = pin.edit.apply(r.ops, stepLabel(p.label));
   if (err) return refuse(rec, p, err) ?? false;
   setRecordRefusal(rec.deps.state, null);
-  echo(rec, pin, p, value);
+  echo(rec, pin, p, value, r.ops);
   return true;
 }
 
@@ -361,6 +460,10 @@ export type RecordDrag = {
   update: (value: unknown) => boolean;
   end: () => void;
   cancel: () => void;
+  /** The pointer capture was lost (window blur, ...): cancelled (D6), unlike a scene drag. */
+  lost: () => void;
+  /** Does a picture stamped `stampTick` (pinned director) show the key frame (start values)? */
+  shows: (stampTick: number) => boolean;
   readonly target: RecordTarget;
 };
 
@@ -394,7 +497,8 @@ export function beginRecordDrag(rec: Recorder, p: RecordPress): RecordDrag | nul
   const step = p.step ?? 0;
   let done = false;
   let pending: number | readonly number[] | null = null;
-  let last: unknown = undefined;
+  /** The last value applied and its ops (undefined: the document is the start one). */
+  let last: { value: unknown; ops: readonly DocOp[] } | undefined = undefined;
   let handle: unknown = null;
   const unsubs: (() => void)[] = [];
 
@@ -424,7 +528,8 @@ export function beginRecordDrag(rec: Recorder, p: RecordPress): RecordDrag | nul
     }
     const err = pin.edit.replace(r.ops);
     if (err) setRecordRefusal(state, { entity: p.entity, label: p.label, reason: err });
-    else last = v;
+    // review state M2: back at the start value (no ops): nothing to key, no echo / notice
+    else last = r.ops.length > 0 ? { value: v, ops: r.ops } : undefined;
   };
   const cancel = (reason: string | null) => {
     if (done) return;
@@ -466,10 +571,12 @@ export function beginRecordDrag(rec: Recorder, p: RecordPress): RecordDrag | nul
       }
       if (last !== undefined) {
         setRecordRefusal(state, null);
-        echo(rec, pin, p, last);
+        echo(rec, pin, p, last.value, last.ops);
       }
     },
     cancel: () => cancel(null),
+    lost: () => cancel('the pointer was lost (the window lost focus?); nothing was keyed'),
+    shows: (stampTick) => keyFrameShown(pin.target, stampTick, pin.exact),
   };
   const run: RecordGestureRun = { drag, cancel };
   rec.active = run;
@@ -512,8 +619,13 @@ export function echoLive(
   if (now >= e.until) return false;
   if (!values || values === e.seen) return true;
   const eff = values.effective;
-  if (!eff || stampTickOf(eff.stamp, e.director) !== e.tick) return true;
-  return !sameValue(valueAtPath(heldEntityOf(entity, eff.held), e.path), e.value);
+  const at = eff ? stampTickOf(eff.stamp, e.director) : null;
+  if (!eff || at === null || !keyFrameShown(e.target, at, e.exact)) return true;
+  const shown = valueAtPath(heldEntityOf(entity, eff.held), e.path);
+  if (sameValue(shown, e.value)) return false;
+  // paused Play off the key tick (review spec M1): the picture shows the curve between frames,
+  // not the key value; a value that moved from the one shown before is the output's answer
+  return at === e.tick || sameValue(shown, e.before);
 }
 
 function sameValue(a: unknown, b: unknown): boolean {

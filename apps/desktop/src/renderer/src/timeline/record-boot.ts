@@ -8,6 +8,10 @@
  * - The gesture's cancel events that do not reach the session itself: the link lost, the clock
  *   started (suspended), Record off.
  * - The latest `script.values` for the local echo.
+ * - D12: the primary (first) selected entity is the one that records; a selection change clears
+ *   the inspector's refusal note (review spec L5).
+ * - Review state L3: a `timeline.state` sent before Record's own Preview-on arrived does not turn
+ *   Record off (`syncRecord` filters it like the preview rule, RB3).
  */
 import { appendConsoleLog, getConsoleLog } from '../console/console-log';
 import { clientTransport } from '../commands/timeline-commands';
@@ -16,6 +20,7 @@ import { getEngineClient, latestEvent } from '../host/engine-client';
 import { appSceneRegistry } from '../scene/app-registry';
 import { getEditorScene } from '../scene/scene-boot';
 import { playingEditorScene } from '../scene/scene-store';
+import { getAppSelection, getSelection, subscribeSelection } from '../selection/selection';
 import { PANEL_IDS } from '../shell/layouts';
 import { panelPresence, subscribePanelPresence } from '../shell/panel-presence';
 import { getTimelinePanel } from './commands-panel';
@@ -28,6 +33,7 @@ import {
   getAppRecordState,
   recordSuspension,
   setAppRecordEnv,
+  setRecordRefusal,
   syncRecord,
   type RecordEnv,
 } from './record-state';
@@ -58,9 +64,11 @@ export function bootRecord(): void {
     setPreview: (on) => setTimelinePreview(on),
   };
   const state = getAppRecordState();
+  const selection = getAppSelection();
   const rec = createRecorder({
     state,
     env: () => env,
+    primary: () => getSelection(selection).find((x) => x.kind === 'entity')?.id ?? null,
     docs: getTimelineDocs,
     registry: appSceneRegistry,
     log: (message) =>
@@ -74,6 +82,7 @@ export function bootRecord(): void {
   bootRecordNotice(rec); // TBR4: U3 b, "Keyed <Field> at f<frame>" + Undo
   setAppRecordEnv(env);
 
+  subscribeSelection(selection, () => setRecordRefusal(state, null));
   const client = getEngineClient();
   subscribePanelPresence(() =>
     syncRecord(state, env, { panelClosed: panelPresence(PANEL_IDS.timeline) === 'closed' }),

@@ -43,6 +43,11 @@ export type FieldDrag = {
   update: (value: unknown) => boolean;
   end: () => void;
   cancel: () => void;
+  /**
+   * The pointer capture was lost (window blur, ...): a record drag cancels (0031 D6); absent (the
+   * scene's drag): the owner ends it, keeping what was done (R412).
+   */
+  lost?: () => void;
 };
 
 function recorderFor(
@@ -120,6 +125,8 @@ export function useFieldDrag(): {
   update: (value: unknown) => void;
   end: () => void;
   cancel: () => void;
+  /** The pointer capture was lost: `FieldDrag.lost`, else `end` (NumberField's `onDragLost`). */
+  lost: () => void;
 } {
   const ref = useRef<FieldDrag | null>(null);
   useEffect(
@@ -143,6 +150,12 @@ export function useFieldDrag(): {
       cancel: () => {
         ref.current?.cancel();
         ref.current = null;
+      },
+      lost: () => {
+        const d = ref.current;
+        ref.current = null;
+        if (d?.lost) d.lost();
+        else d?.end();
       },
     }),
     [],

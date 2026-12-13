@@ -18,7 +18,11 @@
  */
 import { useSyncExternalStore } from 'react';
 import type { StampDirector } from '../host/effective-values';
+import { PREVIEW_ECHO_MS } from './preview-rule';
 import { playheadTick, type TimelineDirectorView } from './state';
+
+/** Review spec L5: how long the inspector's refusal note stays at most (ms). */
+export const RECORD_REFUSAL_MS = 6000;
 
 /** What the record state reads of the editor and the output (the boot wires the real one). */
 export type RecordEnv = {
@@ -50,20 +54,43 @@ export type RecordState = {
   director: StampDirector | null;
   /** Why Record went off the last time (null: turned off by the user, or never on). */
   offReason: string | null;
-  /** The last refused record edit (the inspector shows it; cleared by the next keyed edit / off). */
+  /**
+   * The last refused record edit (the inspector shows it). Cleared by the next record gesture,
+   * a selection change (record-boot.ts), Record off, or after RECORD_REFUSAL_MS (review spec L5).
+   */
   refusal: RecordRefusal | null;
+  refusalTimer: unknown;
+  /**
+   * Review state L3 (RB3 for Record): until when (env.now()) a `previewing: false` push is taken
+   * as sent before Record's own Preview-on arrived (0: none pending).
+   */
+  previewSentUntil: number;
+  readonly timers: RecordTimers;
   /** Grows with every change (the React snapshot). */
   rev: number;
   readonly listeners: Set<() => void>;
 };
 
-export function createRecordState(): RecordState {
+export type RecordTimers = {
+  set: (fn: () => void, ms: number) => unknown;
+  clear: (handle: unknown) => void;
+};
+
+const DEFAULT_TIMERS: RecordTimers = {
+  set: (fn, ms) => setTimeout(fn, ms),
+  clear: (h) => clearTimeout(h as number),
+};
+
+export function createRecordState(timers: RecordTimers = DEFAULT_TIMERS): RecordState {
   return {
     on: false,
     file: null,
     director: null,
     offReason: null,
     refusal: null,
+    refusalTimer: null,
+    previewSentUntil: 0,
+    timers,
     rev: 0,
     listeners: new Set(),
   };
@@ -100,8 +127,11 @@ export function setRecord(state: RecordState, env: RecordEnv, on: boolean): stri
   state.file = shown.file;
   state.director = { entity: shown.director.entity, component: shown.director.component };
   state.offReason = null;
-  state.refusal = null;
-  if (!env.playing()) env.setPreview(true);
+  clearRefusal(state);
+  if (!env.playing()) {
+    env.setPreview(true);
+    state.previewSentUntil = env.now() + PREVIEW_ECHO_MS;
+  }
   changed(state);
   return null;
 }
@@ -113,7 +143,8 @@ export function recordOff(state: RecordState, reason: string | null): void {
   state.file = null;
   state.director = null;
   state.offReason = reason;
-  state.refusal = null;
+  state.previewSentUntil = 0;
+  clearRefusal(state);
   changed(state);
 }
 
@@ -134,7 +165,14 @@ export function syncRecord(
   facts: RecordFacts = {},
 ): string | null {
   if (!state.on) return null;
-  const reason = offReasonOf(state, env, facts);
+  let f = facts;
+  if (f.previewing === true)
+    state.previewSentUntil = 0; // the echo of Record's Preview on
+  else if (f.previewing === false && env.now() < state.previewSentUntil) {
+    f = { ...f }; // L3: a push from before the command (RB3)
+    delete f.previewing;
+  }
+  const reason = offReasonOf(state, env, f);
   if (reason) recordOff(state, reason);
   return reason;
 }
@@ -174,9 +212,22 @@ export function recordPlayhead(state: RecordState, env: RecordEnv): number | nul
   return view ? playheadTick(view, env.now()) : null;
 }
 
+function clearRefusal(state: RecordState): void {
+  if (state.refusalTimer !== null) state.timers.clear(state.refusalTimer);
+  state.refusalTimer = null;
+  state.refusal = null;
+}
+
+/** Set (or clear) the last refusal; a refusal clears itself after RECORD_REFUSAL_MS (L5). */
 export function setRecordRefusal(state: RecordState, refusal: RecordRefusal | null): void {
   if (state.refusal === refusal) return;
+  clearRefusal(state);
   state.refusal = refusal;
+  if (refusal)
+    state.refusalTimer = state.timers.set(() => {
+      state.refusalTimer = null;
+      if (state.refusal === refusal) setRecordRefusal(state, null);
+    }, RECORD_REFUSAL_MS);
   changed(state);
 }
 
