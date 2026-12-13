@@ -77,7 +77,7 @@ export function clearScriptCachesKeepTimeline(): void {
   for (const l of [...(listeners.get('script.overrides') ?? [])]) l();
 }
 
-function subscribeLatest(type: CachedType, cb: () => void): () => void {
+export function subscribeLatest(type: CachedType, cb: () => void): () => void {
   let set = listeners.get(type);
   if (!set) listeners.set(type, (set = new Set()));
   set.add(cb);

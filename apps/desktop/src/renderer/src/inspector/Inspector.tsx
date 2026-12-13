@@ -25,6 +25,7 @@ import {
   recordActive,
   useRecordState,
 } from '../timeline/record-state';
+import { useRecordNotice } from '../timeline/record-notice';
 import { useEditorScene, type EditorSceneView } from '../scene/use-editor-scene';
 import { entitySectionSpecs } from './entity-sections';
 import { EntityRow, getComponentSections, type EntityRowCtx } from './EntityRows';
@@ -201,6 +202,25 @@ function RecordRefusalNote({ selection }: { selection: readonly SelectionItem[] 
   return <Note testId="inspector-record-refusal">{`${r.label} was not keyed: ${r.reason}`}</Note>;
 }
 
+/**
+ * TBK6 (0032 D11): the key notice ("Keyed Position at f12 in main") as an overlay hanging from the
+ * header: it takes no room, so a notice appearing or going never moves a section (0017 UI08).
+ */
+export function InspectorKeyNotice() {
+  const notice = useRecordNotice();
+  if (!notice) return null;
+  return (
+    <div
+      role="status"
+      key={notice.id}
+      data-testid="inspector-key-notice"
+      className="bg-vj-panel border-vj-panel-border text-vj-panel-fg pointer-events-none absolute inset-x-0 top-full truncate border-b px-2 py-1"
+    >
+      {notice.text}
+    </div>
+  );
+}
+
 /** Non-param rows by key (inspector-model.ts names them; a missing key is a test failure). */
 export const CUSTOM_ROWS: Readonly<Record<string, (ctx: Ctx) => ReactNode>> = {
   // P401: the global Post / Grade sections became the Post Process Volume (a scene actor)
@@ -322,6 +342,7 @@ export function Inspector({ look, selection: own }: InspectorProps) {
   return (
     <div className="bg-vj-panel text-vj-panel-fg min-h-full text-xs" data-slot="inspector">
       <div className="bg-vj-panel border-vj-panel-border sticky top-0 z-10 border-b p-1.5">
+        <InspectorKeyNotice />
         <TextField
           placeholder="Search"
           aria-label="Search the inspector"
