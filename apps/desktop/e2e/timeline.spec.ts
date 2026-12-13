@@ -9,6 +9,7 @@
 // A1-9: at the A0-6 scale (50 tracks / 10 000 keys / 100 fields) the output's frame intervals stay
 // inside the 0026 budget while the clock runs, and hold / paused frames do not rebuild the view.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { loadavg } from 'node:os';
 import { join } from 'node:path';
 import type { Entity } from '@render-riff/scene';
 import {
@@ -390,44 +391,67 @@ test('timeline: Edit Preview lays the gizmo on the shown pose of the selected en
     expect(on.previewing).toBe(true);
     await client.result('timeline.play');
 
-    // control: preview clock running, Scene view shown, nothing selected (no effective values sent)
-    await output.evaluate(() => window.__renderRiffTest!.timing.ticks(500)); // warm up
-    const control = measure(
-      await output.evaluate((ms) => window.__renderRiffTest!.timing.ticks(ms), BENCH_WINDOW_MS),
-    );
-    console.log(`[tbr2] nothing selected ${describeMeasure(control)}`);
-
-    // select from the Hierarchy (it may share a dock group with the Scene view), then show the view
-    await activateTab(editor, 'Hierarchy');
-    await editor.getByTestId('hierarchy-row-bench-0').click();
-    await activateTab(editor, 'Scene view');
-    await expect
-      .poll(() => editor.getByTestId('scene-view').getAttribute('data-status'), { timeout: 30_000 })
-      .toBe('live');
-    await expect
-      .poll(async () => (await editor.evaluate(() => window.__renderRiffSceneTab!.gizmo())).target)
-      .toBe('bench-0');
-    const withinBudget = (m: Measure) =>
-      m.p95 <= TWO_VSYNC_FACTOR * m.vsync && m.over.length <= Math.ceil(m.ivs.length * 0.01);
-    const controlDegraded = !withinBudget(control);
-    const passes = (m: Measure) =>
-      withinBudget(m) ||
-      (controlDegraded &&
-        m.p95 <= 1.25 * control.p95 &&
-        m.over.length <= control.over.length + Math.ceil(m.ivs.length * 0.01));
-    const windows: Measure[] = [];
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const m = measure(
+    // RR3 (perf M2): control (nothing selected: no effective values sent) and treatment (bench-0
+    // selected) are measured as PAIRS, alternating, so both see the same machine load; up to 3
+    // pairs, one passing pair is enough. A pair passes when the treatment is inside the budget, or
+    // when its own control is over budget (the machine) and the treatment is within 1.25x of that
+    // control's p95 and its over-count + 1%. Thresholds and factors are the TBR2 ones.
+    const waitForScene = async () =>
+      expect
+        .poll(() => editor.getByTestId('scene-view').getAttribute('data-status'), {
+          timeout: 30_000,
+        })
+        .toBe('live');
+    const setSelected = async (on: boolean) => {
+      // select from the Hierarchy (it may share a dock group with the Scene view), then show the view
+      await activateTab(editor, 'Hierarchy');
+      if (on) await editor.getByTestId('hierarchy-row-bench-0').click();
+      // a pointer press on the tree's own empty area clears the selection (rows fill the view here)
+      else await editor.getByTestId('hierarchy-tree').dispatchEvent('pointerdown', { button: 0 });
+      await activateTab(editor, 'Scene view');
+      await waitForScene();
+      await expect
+        .poll(
+          async () => (await editor.evaluate(() => window.__renderRiffSceneTab!.gizmo())).target,
+        )
+        .toBe(on ? 'bench-0' : null);
+      await output.evaluate(() => window.__renderRiffTest!.timing.ticks(500)); // warm up
+    };
+    const window8s = async () =>
+      measure(
         await output.evaluate((ms) => window.__renderRiffTest!.timing.ticks(ms), BENCH_WINDOW_MS),
       );
-      windows.push(m);
-      console.log(`[tbr2] one selected #${attempt + 1} ${describeMeasure(m)}`);
-      expect(m.ivs.length).toBeGreaterThan(200);
-      if (passes(m)) break;
+    const withinBudget = (m: Measure) =>
+      m.p95 <= TWO_VSYNC_FACTOR * m.vsync && m.over.length <= Math.ceil(m.ivs.length * 0.01);
+    const pairPasses = (c: Measure, t: Measure) =>
+      withinBudget(t) ||
+      (!withinBudget(c) &&
+        t.p95 <= 1.25 * c.p95 &&
+        t.over.length <= c.over.length + Math.ceil(t.ivs.length * 0.01));
+    const pairs: { control: Measure; treated: Measure }[] = [];
+    await output.evaluate(() => window.__renderRiffTest!.timing.ticks(500)); // warm up
+    for (let pair = 0; pair < 3; pair++) {
+      if (pair > 0) await setSelected(false);
+      const control = await window8s();
+      console.log(`[tbr2] pair ${pair + 1} nothing selected ${describeMeasure(control)}`);
+      await setSelected(true);
+      const treated = await window8s();
+      console.log(`[tbr2] pair ${pair + 1} one selected ${describeMeasure(treated)}`);
+      expect(control.ivs.length).toBeGreaterThan(200);
+      expect(treated.ivs.length).toBeGreaterThan(200);
+      pairs.push({ control, treated });
+      if (pairPasses(control, treated)) break;
     }
     expect(
-      windows.some(passes),
-      `no window with one selected entity inside the budget; nothing selected ${describeMeasure(control)}`,
+      pairs.some((x) => pairPasses(x.control, x.treated)),
+      `no pair with one selected entity inside the budget (load average ${loadavg()
+        .map((x) => x.toFixed(1))
+        .join(' ')}; every control over budget = the machine, otherwise the selection): ${pairs
+        .map(
+          (x, i) =>
+            `#${i + 1} nothing selected [${describeMeasure(x.control)}] one selected [${describeMeasure(x.treated)}]`,
+        )
+        .join('; ')}`,
     ).toBe(true);
 
     // paused at 1 s: the gizmo origin is at the timeline value the picture shows, not the authored t
