@@ -38,7 +38,7 @@ import {
   timelineCoreState,
   type TimelineCore,
 } from './timeline-core';
-import { directorStampKey } from '../effective-values';
+import { directorStampKey, selectionStampKey, STAMP_SEQ_KEY } from '../effective-values';
 
 /** 1 s timeline at 1000 ticks/s, 10 frames/s: Cube x = 10 * seconds over [0, 1 s]. */
 function asset(duration = 1000, channel = 0, from = 0, to = 10): TimelineAsset {
@@ -586,7 +586,7 @@ describe('TBR2: the {director: tick} stamp (0031 D16)', () => {
     t.play(true);
     t.run();
     t.run();
-    expect(timelineCoreStamp(t.core, null)).toEqual({ [k1]: 100, [k2]: 100 });
+    expect(timelineCoreStamp(t.core, null)).toMatchObject({ [k1]: 100, [k2]: 100 });
   });
 
   it('a seek between frames does not change the stamp until a frame evaluates it', () => {
@@ -602,7 +602,7 @@ describe('TBR2: the {director: tick} stamp (0031 D16)', () => {
     expect(timelineCoreStamp(t.core, before)).toBe(before);
     t.run();
     // the frame after a seek shows the sought tick (the clock does not step past it)
-    expect(timelineCoreStamp(t.core, before)).toEqual({ [k1]: 100, [k2]: 500 });
+    expect(timelineCoreStamp(t.core, before)).toMatchObject({ [k1]: 100, [k2]: 500 });
   });
 
   it('the same object while no tick changed (no allocation on a paused frame); Preview at the Edit playhead', () => {
@@ -613,10 +613,37 @@ describe('TBR2: the {director: tick} stamp (0031 D16)', () => {
     seekTimelineCore(t.core, mainTimelineDirector(t.core), 300);
     t.run();
     const a = timelineCoreStamp(t.core, null);
-    expect(a).toEqual({ [k1]: 300 });
+    expect(a).toMatchObject({ [k1]: 300 });
     t.run();
     expect(timelineCoreStamp(t.core, a)).toBe(a);
     setTimelineCorePreview(t.core, false);
     expect(timelineCoreStamp(t.core, a)).toBeNull();
+  });
+
+  it('RR3 L2: carries the snapshot version and the primary selection; a new one is a new stamp', () => {
+    const t = setup(sceneOf(director('d1')), files());
+    t.play(true);
+    t.run();
+    const a = timelineCoreStamp(t.core, null, 'x')!;
+    expect(a[STAMP_SEQ_KEY]).toBe(t.core.snapshotSeq);
+    expect(a[selectionStampKey('x')]).toBe(1);
+    expect(timelineCoreStamp(t.core, a, 'x')).toBe(a);
+    const b = timelineCoreStamp(t.core, a, 'y')!;
+    expect(b).not.toBe(a);
+    expect(b[selectionStampKey('y')]).toBe(1);
+    expect(selectionStampKey('x') in b).toBe(false);
+    const none = timelineCoreStamp(t.core, b, null)!;
+    expect(none).not.toBe(b);
+    expect(Object.keys(none)).toHaveLength(2);
+    // a new timeline snapshot is built from on the next evaluating frame: a new stamp then, not before
+    const before = t.core.snapshotSeq;
+    expect(
+      setTimelineSnapshot(t.core, snap(before + 1, ok('intro'), ok('lift', asset(1000, 1, 0, 20)))),
+    ).toBe(true);
+    expect(timelineCoreStamp(t.core, none, null)).toBe(none);
+    t.run();
+    const c = timelineCoreStamp(t.core, none, null)!;
+    expect(c).not.toBe(none);
+    expect(c[STAMP_SEQ_KEY]).toBe(before + 1);
   });
 });

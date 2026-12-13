@@ -130,7 +130,7 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
     params,
   );
   // TBR2 (0031 D16): the `{director: tick}` stamp of the effective values
-  scripts.setStampSource((prev) => timelineCoreStamp(core, prev));
+  scripts.setStampSource((prev, primary) => timelineCoreStamp(core, prev, primary));
   const pusher = createTimelinePusher({
     core,
     emit: (e) => endpoint.emit(e),

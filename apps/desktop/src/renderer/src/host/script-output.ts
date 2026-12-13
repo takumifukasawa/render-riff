@@ -167,7 +167,9 @@ export type ScriptOutput = {
    * TBR2: the stamp of what the timeline layers show now (`timelineCoreStamp`): returns `prev`
    * when unchanged, null when the timeline does not evaluate. Absent: no effective values.
    */
-  setStampSource(stamp: ((prev: EffectiveStamp | null) => EffectiveStamp | null) | null): void;
+  setStampSource(
+    stamp: ((prev: EffectiveStamp | null, primary: string | null) => EffectiveStamp | null) | null,
+  ): void;
   /**
    * TL06 / TL17: the timeline layers (0028 §5) on top of the patch, one per director in scene
    * order: the timeline evaluation (TL08) sets them (`setTimelineStackLayers`), binds and applies
@@ -364,10 +366,11 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
   };
   // TBR2 (0031 D16): the selection's effective values (computed only while something is selected)
   let selectionSource: (() => readonly string[] | null) | null = null;
-  let stampSource: ((prev: EffectiveStamp | null) => EffectiveStamp | null) | null = null;
+  let stampSource:
+    ((prev: EffectiveStamp | null, primary: string | null) => EffectiveStamp | null) | null = null;
   let stamp: EffectiveStamp | null = null;
   let eff: {
-    selected: readonly string[];
+    primary: string | null;
     scene: Scene | null;
     patch: number;
     timeline: number;
@@ -377,14 +380,14 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
   const effectiveValues = (): EffectiveValues | null => {
     const selected = selectionSource?.();
     if (!selected || selected.length === 0 || !stampSource) return null;
-    stamp = stampSource(stamp);
+    stamp = stampSource(stamp, selected[0] ?? null);
     if (!stamp) return null;
     const scene = d.scene();
     const patch = runner.overrides.revision;
     const timeline = timelineStackRevision(runner.timelineStack);
     if (
       eff &&
-      eff.selected === selected &&
+      eff.primary === (selected[0] ?? null) &&
       eff.scene === scene &&
       eff.patch === patch &&
       eff.timeline === timeline &&
@@ -393,7 +396,7 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
       return eff.out;
     const held =
       selectedHeldPatch(scene, runner.overrides.patch, runner.timelineStack, selected) ?? {};
-    eff = { selected, scene, patch, timeline, stamp, out: { held, stamp } };
+    eff = { primary: selected[0] ?? null, scene, patch, timeline, stamp, out: { held, stamp } };
     return eff.out;
   };
   // SA04b: the values last sent (by patch revision; an empty patch goes out at once)
