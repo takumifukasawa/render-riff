@@ -43,6 +43,7 @@ import {
 import {
   beginRecordDrag,
   createRecorder,
+  recordFieldEdit,
   echoedEntity,
   RECORD_ECHO_MS,
   subscribeRecorder,
@@ -906,5 +907,144 @@ describe('the stamp guard at the inspector press (RR4)', () => {
     on(s);
     s.rec.values = guarded(5);
     expect(startAfterDrag(s)).toBe(9);
+  });
+});
+
+// ---- TBK2: characterization of the press refusals (pinned before the press is split) -----------
+
+describe('press refusals: texts and order (B2a behaviour, pinned by TBK2)', () => {
+  /** Each condition makes its own refusal true and leaves the earlier ones false. */
+  const conditions: { name: string; text: string; make: (s: Setup) => void }[] = [
+    {
+      name: 'Record off',
+      text: 'Record is off',
+      make: (s) => recordOff(s.state, null),
+    },
+    {
+      name: 'the clock runs',
+      text: 'Record is suspended: the timeline is playing (pause it to record)',
+      make: (s) => void (s.env.view!.playing = true),
+    },
+    {
+      name: 'another timeline shown',
+      text: 'Record turned off: another timeline is shown',
+      make: (s) => void (s.env.shownFile = 'other'),
+    },
+    {
+      name: 'the file not loaded',
+      text: 'timeline gone is not loaded',
+      make: (s) => {
+        s.state.file = 'gone';
+        s.env.shownFile = 'gone';
+        s.env.view!.timeline = 'gone';
+      },
+    },
+    {
+      name: 'the bad-file banner',
+      text: 'the file of timeline main cannot be read (Reload it first)',
+      make: (s) => void (timelineDocFile(s.docs, 'main')!.disk = { status: 'bad', problems: [] }),
+    },
+    {
+      name: 'a lane transaction',
+      text: 'a drag is open on timeline main',
+      make: (s) => void beginTimelineDocTx(s.docs, 'main', 'replace', 'Lane drag'),
+    },
+    {
+      name: 'a scene drag',
+      text: 'a drag is in progress; release it first',
+      make: (s) => void beginValueDrag(s.store, 'cube', ['name'], 'Drag'),
+    },
+    {
+      name: 'an entity that is not authored',
+      text: 'only authored entities can be recorded',
+      make: () => {}, // the press below names a missing entity for this one
+    },
+    {
+      name: 'the director gone from the scene',
+      text: 'the director is not in the scene',
+      make: (s) =>
+        void (s.store.doc.scene = {
+          ...s.store.doc.scene,
+          entities: s.store.doc.scene.entities.filter((e) => e.id !== 'dir'),
+        }),
+    },
+  ];
+
+  const press = (s: Setup, entity: string, kind: 'typed' | 'drag'): string | undefined => {
+    s.logs.length = 0;
+    const p = { store: s.store, entity, path: ['transform', 't', 0], label: 'Set Position x' };
+    if (kind === 'typed') expect(recordFieldEdit(s.rec, p, 5)).toBe(false);
+    else expect(beginRecordDrag(s.rec, p)).toBeNull();
+    return s.logs.at(-1);
+  };
+
+  for (const kind of ['typed', 'drag'] as const)
+    conditions.forEach((c, i) => {
+      it(`${kind}: ${c.name} refuses first, whatever later conditions also hold`, () => {
+        const s = setup();
+        on(s);
+        // the later conditions first, then this one (later ones must not win)
+        for (const later of conditions.slice(i).reverse()) later.make(s);
+        // the not-authored condition (and every one before it) presses on a missing entity
+        const entity = i <= 7 ? 'nope' : 'cube';
+        const file = s.state.file ?? 'main';
+        const before = timelineDoc(s.docs, file);
+        expect(press(s, entity, kind)).toBe(`Set Position x was not keyed: ${c.text}`);
+        expect(s.state.refusal).toEqual({ entity, label: 'Set Position x', reason: c.text });
+        // nothing keyed, the scene not written
+        expect(timelineDoc(s.docs, file)).toBe(before);
+        expect(s.sceneOps).toEqual([]);
+        if (c.name === 'another timeline shown') expect(s.state.on).toBe(false);
+      });
+    });
+
+  it('typed: a record drag in progress refuses before anything else; then a non-number', () => {
+    const s = setup();
+    on(s);
+    const d = beginRecordDrag(s.rec, {
+      store: s.store,
+      entity: 'cube',
+      path: ['transform', 't', 0],
+      label: 'Drag',
+    })!;
+    s.env.view!.playing = true; // would refuse with "Record is suspended"
+    const p = {
+      store: s.store,
+      entity: 'cube',
+      path: ['transform', 't', 0],
+      label: 'Set Position x',
+    };
+    expect(recordFieldEdit(s.rec, p, 'x')).toBe(false);
+    expect(s.logs.at(-1)).toBe('Set Position x was not keyed: a record drag is in progress');
+    d.cancel();
+    expect(recordFieldEdit(s.rec, p, 'x')).toBe(false);
+    expect(s.logs.at(-1)).toBe('Set Position x was not keyed: only numbers can be recorded');
+  });
+
+  it('drag: a record drag in progress refuses a second one', () => {
+    const s = setup();
+    on(s);
+    const p = { store: s.store, entity: 'cube', path: ['transform', 't', 0], label: 'Drag' };
+    const d = beginRecordDrag(s.rec, p)!;
+    expect(beginRecordDrag(s.rec, p)).toBeNull();
+    expect(s.logs.at(-1)).toBe('Drag was not keyed: a record drag is in progress');
+    d.cancel();
+  });
+
+  it('the press clears the last refusal and a refusal sets it again (L5)', () => {
+    const s = setup();
+    on(s);
+    beginTimelineDocTx(s.docs, 'main', 'replace', 'Lane drag');
+    const p = {
+      store: s.store,
+      entity: 'cube',
+      path: ['transform', 't', 0],
+      label: 'Set Position x',
+    };
+    recordFieldEdit(s.rec, p, 5);
+    const first = s.state.refusal;
+    recordFieldEdit(s.rec, p, 5);
+    expect(s.state.refusal).not.toBe(first);
+    expect(s.state.refusal).toEqual(first);
   });
 });
