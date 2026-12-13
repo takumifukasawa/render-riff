@@ -6,7 +6,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { packageDepViolations, RUNTIME_ALLOWLIST } from './check-package-deps.mjs';
+import {
+  desktopRuntimeDepViolations,
+  packageDepViolations,
+  RUNTIME_ALLOWLIST,
+} from './check-package-deps.mjs';
 
 const roots = [];
 afterEach(() => {
@@ -100,5 +104,37 @@ describe('RUNTIME_ALLOWLIST (C7)', () => {
     expect(packageDepViolations(root).join('\n')).toContain(
       '@render-riff/scene is not declared in packages/features/package.json',
     );
+  });
+});
+
+// X1-7: electron-vite externalizes every runtime `dependencies` entry of apps/desktop for main, so a
+// workspace package listed there is imported as raw TS source and main crashes at launch.
+describe('desktopRuntimeDepViolations (X1-7)', () => {
+  function desktop(pj) {
+    const root = mkdtempSync(join(tmpdir(), 'desk-deps-'));
+    roots.push(root);
+    mkdirSync(join(root, 'apps', 'desktop'), { recursive: true });
+    writeFileSync(join(root, 'apps', 'desktop', 'package.json'), JSON.stringify(pj));
+    return root;
+  }
+  it('is empty when workspace packages are devDependencies only', () => {
+    const root = desktop({
+      dependencies: { react: '^19' },
+      devDependencies: { '@render-riff/scene': '*' },
+    });
+    expect(desktopRuntimeDepViolations(root)).toEqual([]);
+  });
+  it('flags every @render-riff/* package in dependencies, with the fix', () => {
+    const root = desktop({ dependencies: { '@render-riff/scene': '*', react: '^19' } });
+    const v = desktopRuntimeDepViolations(root);
+    expect(v).toHaveLength(1);
+    expect(v[0]).toContain('@render-riff/scene');
+    expect(v[0]).toContain('move it to devDependencies');
+    expect(v[0]).toContain('electron-vite externalizes runtime dependencies');
+  });
+  it('passes when there is no apps/desktop', () => {
+    const root = mkdtempSync(join(tmpdir(), 'desk-none-'));
+    roots.push(root);
+    expect(desktopRuntimeDepViolations(root)).toEqual([]);
   });
 });

@@ -1,3 +1,4 @@
+import './crash-guard-boot';
 import { app, BrowserWindow, Menu, MessageChannelMain, screen, session } from 'electron';
 import { join } from 'node:path';
 import { recordingsDir, setupCapture } from './capture-ipc';
