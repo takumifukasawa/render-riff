@@ -694,7 +694,9 @@
         "apps/desktop/src/renderer/src/scene/timeline-sync.ts",
         "apps/desktop/src/renderer/src/commands/timeline-commands.ts",
         "apps/desktop/src/renderer/src/timeline/{commands,commands-panel,docs,docs-boot}.ts",
-        "apps/desktop/src/renderer/src/timeline/{TimelinePanel,TimelineNav,panel-model,panel-transport,preview-rule,preview-boot,new-timeline}.{ts,tsx}"
+        "apps/desktop/src/renderer/src/timeline/{TimelinePanel,TimelineNav,panel-model,panel-transport,preview-rule,preview-boot,new-timeline}.{ts,tsx}",
+        "apps/desktop/src/renderer/src/timeline/{key-field,key-values,record,record-boot,record-notice,record-session,record-state,record-ui}.ts",
+        "apps/desktop/src/renderer/src/timeline/{gesture,gesture-clips,gesture-keys,gesture-refs,edit-target,state,view-model-time,use-timeline-doc}.ts"
       ],
       "specs": [
         "timeline.spec.ts",
@@ -702,6 +704,22 @@
         "timeline-record.spec.ts",
         "timeline-keys.spec.ts"
       ]
+    },
+    {
+      "name": "timeline keys (B2a / B2b: record, key markers, click-to-key)",
+      "paths": [
+        "apps/desktop/src/renderer/src/inspector/{key-marker-rows,key-marker-wiring,key-marker-fixtures,keep-paths}.{ts,tsx}",
+        "apps/desktop/src/renderer/src/inspector/{EntityRows,ParamRow,Inspector}.tsx",
+        "apps/desktop/src/renderer/src/kit/{KeyMarker.tsx,index.ts}",
+        "apps/desktop/src/renderer/src/host/engine-client.ts",
+        "apps/desktop/src/renderer/src/api/commands-api.ts",
+        "apps/desktop/src/renderer/src/api/editor/scene.ts",
+        "apps/desktop/src/renderer/src/commands/registry.ts",
+        "apps/desktop/src/renderer/src/palette/**",
+        "apps/desktop/src/shared/api/{methods-commands,methods-document}.ts",
+        "tools/rr-mcp/src/tools.ts"
+      ],
+      "specs": ["timeline-keys.spec.ts", "timeline-record.spec.ts", "api-commands.spec.ts"]
     }
   ]
 }
