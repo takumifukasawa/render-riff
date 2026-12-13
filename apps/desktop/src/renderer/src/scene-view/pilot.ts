@@ -39,12 +39,15 @@ import {
 } from '@render-riff/scene';
 import type { Stage3Input } from '../host/protocol';
 import type { SceneFrameCamera } from '../host/scene-tab-stream';
-import { beginValueDrag, isAuthored, setEntityValue, type ValueDrag } from '../scene/scene-edits';
+import { fieldEditRecords, setFieldValue } from '../edit/field-edit';
+import type { Recorder } from '../timeline/record-session';
+import { beginValueDrag, isAuthored, type ValueDrag } from '../scene/scene-edits';
 import { roleTypeDef } from '../scene/role-def';
 import type { EditorScene } from '../scene/scene-store';
 import { inv4, mul4, translationOf, type V3 } from './gizmo-math';
 import { sceneWorlds } from './gizmo-scene';
-import { timelinePilotNote, type ScriptDrivenFields } from './scene-view-parts';
+import { timelineLockNote, timelinePilotNote, type ScriptDrivenFields } from './scene-view-parts';
+import { GIZMO_STEP } from './gizmo-record';
 import { quatFromMatrix } from './rotate-math';
 
 /** A piloted light's fov (vertical degrees). */
@@ -170,6 +173,13 @@ export type Pilot = {
   /** The piloted actor (null: not piloting). */
   id: string | null;
   gesture: Gesture | null;
+  /**
+   * RR2 (L1, U9 a): why the Pilot last stopped by itself (the timeline took the piloted actor
+   * mid-Pilot); the Scene view shows it. Cleared by the next `startPilot`.
+   */
+  stopReason: string | null;
+  /** Counts those stops (a repeated reason is a new event for the Scene view). */
+  stopSeq: number;
   /** The actor's world pose we last sent or wrote (to tell an edit from elsewhere). */
   last: { eye: V3; forward: V3; up: V3 } | null;
   readonly listeners: Set<() => void>;
@@ -186,6 +196,8 @@ export function createPilot(d: PilotDeps): Pilot {
     },
     id: null,
     gesture: null,
+    stopReason: null,
+    stopSeq: 0,
     last: null,
     listeners: new Set(),
   };
@@ -218,10 +230,19 @@ export function startPilot(p: Pilot, id: string): boolean {
   if (!check.ok || !look) return false;
   if (p.id !== null && p.id !== id) finishGesture(p, true);
   p.id = id;
+  p.stopReason = null;
   p.last = look;
   p.deps.send({ kind: 'look', ...look, fovYDeg: check.fov });
   notify(p);
   return true;
+}
+
+/** The Pilot stops by itself: leave and keep the reason for the Scene view (RR2 L1). */
+function stopPilotFor(p: Pilot, reason: string): void {
+  stopPilot(p);
+  p.stopReason = reason;
+  p.stopSeq++;
+  notify(p);
 }
 
 /** Leave pilot mode (an open gesture commits what it did). */
@@ -254,7 +275,11 @@ function openGesture(p: Pilot): Gesture | null {
   const s = p.deps.store();
   if (!s || p.id === null || !isAuthored(s.doc.scene, p.id)) return null;
   // TBR3b (U9 a): the timeline took the camera since the Pilot started (Preview on): no write
-  if (timelinePilotNote(p.deps.timelineHeld(), p.id) !== null) return null;
+  const held = timelinePilotNote(p.deps.timelineHeld(), p.id);
+  if (held !== null) {
+    stopPilotFor(p, held);
+    return null;
+  }
   const vd = beginValueDrag(s, p.id, ['transform'], 'Pilot');
   if (!vd) return null;
   p.gesture = {
@@ -334,7 +359,15 @@ export function framePilot(p: Pilot, cam: SceneFrameCamera | null): void {
  * (undo, the inspector) = the view follows.
  */
 export function scenePilot(p: Pilot): void {
-  if (p.id === null || p.gesture) return;
+  if (p.id === null) return;
+  // RR2 (L1, U9 a): the timeline took the piloted actor (Preview on, a Play frame), even mid-gesture:
+  // the Pilot stops (an open gesture commits what it did) and the reason is kept for the Scene view
+  const held = timelinePilotNote(p.deps.timelineHeld(), p.id);
+  if (held !== null) {
+    stopPilotFor(p, held);
+    return;
+  }
+  if (p.gesture) return;
   const s = p.deps.store();
   if (!s) return;
   const check = pilotTargetOf(s.doc.scene, p.deps.registry, p.id, p.deps.timelineHeld());
@@ -349,19 +382,72 @@ export function scenePilot(p: Pilot): void {
   p.deps.send({ kind: 'look', ...look, fovYDeg: check.fov });
 }
 
-/** Align to View: the actor's transform = the Scene view camera's pose (one undo step). */
+/** What Align to View needs of the timeline (RR2, decision 0031 B2-2 / D5). */
+export type AlignOpts = {
+  /** The fields the timeline layer holds now (default: none). */
+  timelineHeld?: ScriptDrivenFields | undefined;
+  /** The recorder (default the page's); tests pass their own. */
+  recorder?: Recorder | null;
+};
+
+/** The transform fields Align to View writes (scale is kept) and the tool that holds each. */
+const ALIGN_FIELDS = [
+  ['t', 'move'],
+  ['r', 'rotate'],
+] as const;
+
+/**
+ * RR2 (0031 B2-2): why Align to View cannot write `id` now, from the timeline: it holds position /
+ * rotation and the edit would not record (Record off / suspended, or the field cannot record).
+ * Null: nothing held, or every held field records.
+ */
+export function alignHeldNote(s: EditorScene, id: string, o: AlignOpts = {}): string | null {
+  for (const [key, tool] of ALIGN_FIELDS) {
+    const note = timelineLockNote(o.timelineHeld, id, tool);
+    if (note === null) continue;
+    const records = fieldEditRecords(s, id, ['transform', key], {
+      ...(o.recorder !== undefined ? { recorder: o.recorder } : {}),
+    });
+    if (!records) return note;
+  }
+  return null;
+}
+
+/**
+ * Align to View: the actor's transform = the Scene view camera's pose (position + rotation, scale
+ * kept): one undo step. RR2: a field the timeline holds is keyed at the playhead while Record is
+ * active (edit/field-edit.ts) and the authored scene is not written for it; without Record it is
+ * refused (`alignHeldNote`).
+ */
 export function alignToView(
   s: EditorScene,
   registry: SceneRegistry,
   id: string | null,
   cam: SceneFrameCamera | null,
+  o: AlignOpts = {},
 ): boolean {
   if (id === null || !cam || !isAuthored(s.doc.scene, id)) return false;
   const e = s.doc.scene.entities.find((x) => x.id === id)!;
   if (drivenBy(registry, e) !== undefined) return false;
   if (liveLockNote(s.doc.scene, registry, id) !== null) return false; // C402
+  if (alignHeldNote(s, id, o) !== null) return false;
   const c2w = frameCameraToWorld(cam);
   const parent = e.parent === null ? null : worldOf(s, e.parent);
   const tr = c2w && transformForPose(e, parent, c2w);
-  return tr ? setEntityValue(s, id, ['transform'], tr, 'Align to View') : false;
+  if (!tr) return false;
+  const heldAny = ALIGN_FIELDS.some(([, tool]) => timelineLockNote(o.timelineHeld, id, tool));
+  const opts = {
+    shown: e,
+    ...(o.recorder !== undefined ? { recorder: o.recorder } : {}),
+  };
+  // nothing held: the one scene step it always was
+  if (!heldAny) return setFieldValue(s, id, ['transform'], tr, 'Align to View', opts);
+  let ok = true;
+  for (const [key] of ALIGN_FIELDS)
+    ok =
+      setFieldValue(s, id, ['transform', key], tr[key], 'Align to View', {
+        ...opts,
+        step: GIZMO_STEP[key] * 2,
+      }) && ok;
+  return ok;
 }

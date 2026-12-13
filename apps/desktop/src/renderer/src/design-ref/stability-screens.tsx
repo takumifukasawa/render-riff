@@ -114,6 +114,9 @@ const noPilot = {
   piloting: null,
   check: { ok: true as const, fov: 50 },
   canAlign: true,
+  alignNote: null,
+  stopReason: null,
+  stopSeq: 0,
   lock: null,
 };
 

@@ -31,6 +31,8 @@ export type NavRecord = {
   on: boolean;
   /** Edits write keys now (on and not suspended). */
   active: boolean;
+  /** Why Record is suspended while on (null / absent: not). */
+  suspended?: string | null;
   /** Why Record cannot be turned on now (null: it can; ignored while on). */
   unavailable: string | null;
   onToggle: () => void;
@@ -149,7 +151,9 @@ export function TimelineNav({ readoutRef, ...p }: TimelineNavProps) {
           disabled={!p.record.on && p.record.unavailable !== null}
           tip={
             p.record.on
-              ? 'Record on: edits in the Inspector and Scene view become keys at the playhead (click to stop)'
+              ? p.record.active || !p.record.suspended
+                ? 'Record on: edits in the Inspector and Scene view become keys at the playhead (click to stop)'
+                : `Record suspended: ${p.record.suspended} (click to stop)`
               : (p.record.unavailable ??
                 'Record: edits in the Inspector and Scene view become keys at the playhead')
           }

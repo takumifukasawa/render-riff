@@ -261,6 +261,7 @@ export function TimelinePanel() {
   const record: NavRecord = {
     on: rui.on,
     active: rui.active,
+    suspended: rui.suspended,
     unavailable: recordUnavailable(),
     onToggle: onRecordToggle,
   };

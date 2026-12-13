@@ -15,11 +15,25 @@ import {
   useRecordNotice,
   type RecordNotice,
 } from '../timeline/record-notice';
+import { useSyncExternalStore } from 'react';
+import { getEditorScene, onEditorSceneReady } from '../scene/scene-boot';
+import { subscribeEditorSceneView } from '../scene/use-editor-scene';
 import { getAppRecordState } from '../timeline/record-state';
 import { useRecordUi } from '../timeline/record-ui';
 
-/** The REC badge. `frame` null: not known yet. */
-export function RecordBadge(p: { file: string; frame: number | null; suspended: string | null }) {
+/** RR2 (0031 D5): the badge's second line in Play: what stays after Stop and what does not. */
+export const RECORD_PLAY_LINE = 'Play: only keys stay after Stop';
+
+/**
+ * The REC badge. `frame` null: not known yet. `play`: a Play session is on: its second line tells
+ * the keyed edits (they stay) from the Play edits (dropped at Stop).
+ */
+export function RecordBadge(p: {
+  file: string;
+  frame: number | null;
+  suspended: string | null;
+  play?: boolean;
+}) {
   const badge = (
     <div
       className="rr-rec-badge"
@@ -30,6 +44,11 @@ export function RecordBadge(p: { file: string; frame: number | null; suspended: 
       <span>REC</span>
       <span className="rr-truncate">{p.file}</span>
       <span className="rr-rec-badge-frame">{p.frame === null ? '' : `f${p.frame}`}</span>
+      {p.play && (
+        <span className="rr-rec-badge-play rr-truncate" data-testid="scene-view-rec-play">
+          {RECORD_PLAY_LINE}
+        </span>
+      )}
     </div>
   );
   return p.suspended ? <Tooltip text={`Record suspended: ${p.suspended}`}>{badge}</Tooltip> : badge;
@@ -64,6 +83,11 @@ export function RecordOverlay() {
   const notice = useRecordNotice();
   const ev = useEngineEvent('timeline.state');
   const state = getAppRecordState();
+  const get = () => getEditorScene()?.store ?? null;
+  const play = useSyncExternalStore(
+    (cb) => subscribeEditorSceneView(get, onEditorSceneReady, cb),
+    () => get()?.play != null,
+  );
   let frame: number | null = null;
   if (ui.on && state.director && ui.file) {
     const view = timelineDirectorView(ev, state.director.entity, state.director.component);
@@ -73,7 +97,9 @@ export function RecordOverlay() {
   }
   return (
     <>
-      {ui.on && ui.file && <RecordBadge file={ui.file} frame={frame} suspended={ui.suspended} />}
+      {ui.on && ui.file && (
+        <RecordBadge file={ui.file} frame={frame} suspended={ui.suspended} play={play} />
+      )}
       {notice && <RecordKeyNotice notice={notice} onUndo={() => void undoPageRecordNotice()} />}
     </>
   );

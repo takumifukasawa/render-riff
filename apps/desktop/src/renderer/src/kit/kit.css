@@ -2219,6 +2219,7 @@ button.rr-tree-toggle {
   align-items: center;
   gap: var(--vj-space-2);
   box-sizing: border-box;
+  flex-wrap: wrap;
   width: var(--vj-size-slot-wide);
   padding: var(--vj-space-1) var(--vj-space-2);
   border-radius: var(--vj-radius-control);
@@ -2239,6 +2240,11 @@ button.rr-tree-toggle {
   min-width: 4ch;
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+.rr-rec-badge > .rr-rec-badge-play {
+  flex: 1 0 100%;
+  min-width: 0;
+  opacity: 0.8;
 }
 .rr-rec-notice {
   position: absolute;

@@ -28,6 +28,7 @@ import {
   PILOT_REASON_DRIVEN,
   pilotTargetOf,
   scenePilot,
+  type PilotDeps,
   SCENE_VIEW_FOV,
   startPilot,
   stopPilot,
@@ -70,7 +71,7 @@ const camAt = (eye: V3, target: V3): SceneFrameCamera => ({
 });
 const r6 = (a: readonly number[]) => a.map((v) => +v.toFixed(5) + 0);
 
-function setup() {
+function setup(over: { timelineHeld?: PilotDeps['timelineHeld'] } = {}) {
   const vcam = ent(
     'vc',
     roleSpec('virtualCamera', undefined, data('virtualCamera', undefined, { fov: 50 })),
@@ -96,6 +97,7 @@ function setup() {
     store: () => store,
     registry: appSceneRegistry,
     send: (i) => sent.push(i),
+    ...over,
   });
   return { store, sent, pilot };
 }
@@ -452,5 +454,30 @@ describe('rotate gizmo on the document (G401)', () => {
     m2.cancel();
     expect(r6(tOf(store as never, 'sun').r)).toEqual(r6(rotationFromZ([0, 0, 1])));
     expect(store.doc.undo.length).toBe(undo0);
+  });
+});
+
+describe('Pilot follows the timeline hold (RR2 L1, 0031 U9 a)', () => {
+  it('the timeline takes the camera mid-Pilot: the Pilot stops and keeps the reason; a restart clears it', () => {
+    let held: { id: string; fields: string[] }[] | undefined;
+    const { store, pilot } = setup({ timelineHeld: () => held });
+    expect(startPilot(pilot, 'vc')).toBe(true);
+    expect(pilot.stopReason).toBeNull();
+    held = [{ id: 'vc', fields: ['transform.t'] }];
+    scenePilot(pilot);
+    expect(pilot.id).toBeNull();
+    expect(pilot.stopReason).toBe('Driven by timeline: position');
+    expect(startPilot(pilot, 'vc')).toBe(false);
+    held = undefined;
+    expect(startPilot(pilot, 'vc')).toBe(true);
+    expect(pilot.stopReason).toBeNull();
+    // mid-gesture: committed, then stopped
+    navPilot(pilot, 'press');
+    framePilot(pilot, camAt([0.5, 1, 4], [0.5, 1, 0]));
+    held = [{ id: 'vc', fields: ['transform.t'] }];
+    scenePilot(pilot);
+    expect(pilot.id).toBeNull();
+    expect(editorSceneBusy(store)).toBe(false);
+    vi.useRealTimers();
   });
 });

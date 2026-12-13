@@ -108,6 +108,22 @@ describe('toolbar Record button', () => {
     expect(tid('timeline-note')!.textContent).toMatch(/^Record suspended: the timeline is playing/);
   });
 
+  it('the tip follows the state: keys while active, the reason while suspended (RR2 L2)', () => {
+    const tipOf = () => tid('timeline-record')!.getAttribute('data-tip');
+    act(() => root.render(<TimelineView {...view(rec({ on: true, active: true }))} />));
+    expect(tipOf()).toMatch(/become keys at the playhead/);
+    act(() =>
+      root.render(
+        <TimelineView
+          {...view(rec({ on: true, suspended: 'the timeline is playing (pause it to record)' }))}
+        />,
+      ),
+    );
+    expect(tipOf()).toBe(
+      'Record suspended: the timeline is playing (pause it to record) (click to stop)',
+    );
+  });
+
   it('is disabled while off when there is nothing to record into', () => {
     act(() =>
       root.render(
@@ -124,6 +140,13 @@ describe('toolbar Record button', () => {
 });
 
 describe('Scene view overlay parts', () => {
+  it('in Play the badge tells keys (stay) from Play edits (dropped at Stop); not in Edit (RR2 M4, D5)', () => {
+    act(() => root.render(<RecordBadge file="intro" frame={12} suspended={null} />));
+    expect(tid('scene-view-rec-play')).toBeNull();
+    act(() => root.render(<RecordBadge file="intro" frame={12} suspended={null} play />));
+    expect(tid('scene-view-rec-play')!.textContent).toBe('Play: only keys stay after Stop');
+  });
+
   it('the badge shows REC, the timeline and the frame; suspended is marked', () => {
     act(() => root.render(<RecordBadge file="intro" frame={12} suspended={null} />));
     expect(tid('scene-view-rec-badge')!.textContent).toBe('RECintrof12');

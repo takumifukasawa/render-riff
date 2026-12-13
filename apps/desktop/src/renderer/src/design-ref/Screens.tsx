@@ -61,6 +61,9 @@ const noPilot = {
   piloting: null,
   check: { ok: true as const, fov: 50 },
   canAlign: true,
+  alignNote: null,
+  stopReason: null,
+  stopSeq: 0,
   lock: null,
 };
 
@@ -158,11 +161,11 @@ export const SCREENS: Screen[] = [
   {
     id: 'scene-record',
     title: 'Scene view: Record badge and key notice (TBR4)',
-    note: 'REC <timeline> f<frame> (top right) and, after a key, "Keyed <Field> at f<frame>" with Undo (bottom right).',
+    note: 'REC <timeline> f<frame> (top right; in Play a second line: only keys stay after Stop) and, after a key, "Keyed <Field> at f<frame>" with Undo (bottom right).',
     size: 'panel',
     render: () => (
       <div className="rr-viewport rr-viewport-scene">
-        <RecordBadge file="intro" frame={24} suspended={null} />
+        <RecordBadge file="intro" frame={24} suspended={null} play />
         <RecordKeyNotice
           notice={{ id: 1, text: 'Keyed Cube transform.t at f24', file: 'intro' }}
           onUndo={noop}
