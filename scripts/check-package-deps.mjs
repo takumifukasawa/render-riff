@@ -7,7 +7,8 @@
 //     tests / examples / tools (they must run in a browser);
 //  4. packages listed in RUNTIME_ALLOWLIST depend at runtime only on the packages listed there
 //     (the package graph, decision 0030 §2 / §4 C7).
-//  5. (X1-7) apps/desktop `dependencies` lists no @render-riff/* package (they are bundled: devDependencies).
+//  5. (X1-7) apps/desktop `dependencies` (also optional / peer, RX1) lists no @render-riff/* package
+//     (they are bundled: devDependencies).
 // Usage: node scripts/check-package-deps.mjs [repoRoot]   (exit 1 with a fix hint per violation)
 import console from 'node:console';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -45,11 +46,15 @@ export const RUNTIME_ALLOWLIST = {
   '@render-riff/field': ['@render-riff/gpu-pass', '@render-riff/params', '@render-riff/features'],
   // decision 0028 §15: pure timeline data / evaluation over the scene types
   '@render-riff/timeline': ['@render-riff/scene'],
+  // decision 0030 §2 / X1-6 (RX1): WebGPU types and the host <-> pass contract only; the timeline
+  // clock fields are a structural copy, not an import of @render-riff/timeline
+  '@render-riff/gpu-pass': [],
 };
 
-// import ... from 'x' | export ... from 'x' | import 'x' | import('x') | require('x')
+// import ... from 'x' | export ... from 'x' | import 'x' | import('x') | import(`x`) | require('x')
+// (run on comment-stripped text, so `import(/* @vite-ignore */ 'x')` matches too)
 const SPEC_RE =
-  /(?:^|[^.\w$])(?:import|export)\s[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]|(?:^|[^.\w$])import\s*['"]([^'"]+)['"]|(?:^|[^.\w$])(?:import|require)\s*\(\s*['"]([^'"]+)['"]\s*\)/gm;
+  /(?:^|[^.\w$])(?:import|export)\s[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]|(?:^|[^.\w$])import\s*['"]([^'"]+)['"]|(?:^|[^.\w$])(?:import|require)\s*\(\s*(?:['"]([^'"]+)['"]|`([^`$]+)`)\s*\)/gm;
 
 function walk(dir, out = []) {
   for (const name of readdirSync(dir)) {
@@ -65,8 +70,65 @@ function walk(dir, out = []) {
 const pkgName = (spec) =>
   spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0];
 
+const REGEX_PREV = '(,=:[!&|?{};+-*%~^';
+const REGEX_WORDS = new Set(['return', 'typeof', 'case', 'in', 'of', 'void', 'delete', 'throw']);
+
+/**
+ * `src` without comments; string, template and regex literals are kept, so a `/*` or `//` inside
+ * one hides nothing (same lexer as apps/desktop/src/renderer/src/host/import-graph.ts).
+ */
 function stripComments(src) {
-  return src.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1');
+  let out = '';
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    const next = src[i + 1];
+    if (c === '/' && next === '/') {
+      while (i < src.length && src[i] !== '\n') i++;
+    } else if (c === '/' && next === '*') {
+      const end = src.indexOf('*/', i + 2);
+      i = end < 0 ? src.length : end + 2;
+      out += ' ';
+    } else if (c === "'" || c === '"' || c === '`') {
+      let j = i + 1;
+      while (j < src.length && src[j] !== c && !(c !== '`' && src[j] === '\n'))
+        j += src[j] === '\\' ? 2 : 1;
+      out += src.slice(i, j + 1);
+      i = j + 1;
+    } else if (c === '/' && regexAllowed(out)) {
+      const end = regexEnd(src, i);
+      out += src.slice(i, end);
+      i = end;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
+
+function regexAllowed(before) {
+  const t = before.trimEnd();
+  if (t === '') return true;
+  if (REGEX_PREV.includes(t[t.length - 1])) return true;
+  const w = /[A-Za-z_$][\w$]*$/.exec(t);
+  return !!w && REGEX_WORDS.has(w[0]);
+}
+
+function regexEnd(src, start) {
+  let inClass = false;
+  for (let j = start + 1; j < src.length && src[j] !== '\n'; j++) {
+    const ch = src[j];
+    if (ch === '\\') j++;
+    else if (ch === '[') inClass = true;
+    else if (ch === ']') inClass = false;
+    else if (ch === '/' && !inClass) {
+      let k = j + 1;
+      while (k < src.length && /[a-z]/.test(src[k])) k++;
+      return k;
+    }
+  }
+  return start + 1;
 }
 
 /** Every violation under `root/packages` as a message with the fix (empty = ok). */
@@ -107,7 +169,7 @@ export function packageDepViolations(root) {
         isTest || /^(examples|tools|scripts)\//.test(rel) || /(^|\/)vite\.config\./.test(rel);
       const src = stripComments(readFileSync(file, 'utf8'));
       for (const m of src.matchAll(SPEC_RE)) {
-        const spec = m[1] ?? m[2] ?? m[3];
+        const spec = m[1] ?? m[2] ?? m[3] ?? m[4];
         if (!spec) continue;
         const at = `${relative(root, file)}: import '${spec}'`;
         if (spec.startsWith('.') || spec.startsWith('/')) {
@@ -140,7 +202,9 @@ export function packageDepViolations(root) {
         violations.push(
           dev.has(p)
             ? `${at}: ${p} is only a devDependency of packages/${name}; library code may import dependencies / peerDependencies only.`
-            : `${at}: ${p} is not declared in packages/${name}/package.json. Declare it (and keep the dependency direction: packages never depend on apps/*).`,
+            : allow && !allow.includes(p)
+              ? `${at}: ${p} is outside the package graph of ${pj.name} (may depend only on ${allow.join(', ') || 'nothing'} at runtime; decision 0030 §2 / C7, RUNTIME_ALLOWLIST). Move neutral data it needs into @render-riff/features (or the package it may read), or inject it through an interface the package declares.`
+              : `${at}: ${p} is not declared in packages/${name}/package.json. Declare it (and keep the dependency direction: packages never depend on apps/*).`,
         );
       }
     }
@@ -161,12 +225,14 @@ export function desktopRuntimeDepViolations(root) {
   } catch {
     return [];
   }
-  return Object.keys(pj.dependencies ?? {})
-    .filter((d) => d.startsWith('@render-riff/'))
-    .map(
-      (d) =>
-        `apps/desktop/package.json: ${d} is listed under dependencies; move it to devDependencies (electron-vite externalizes runtime dependencies, so main would import its raw TS source and crash at launch; devDependencies are bundled).`,
-    );
+  return ['dependencies', 'optionalDependencies', 'peerDependencies'].flatMap((field) =>
+    Object.keys(pj[field] ?? {})
+      .filter((d) => d.startsWith('@render-riff/'))
+      .map(
+        (d) =>
+          `apps/desktop/package.json: ${d} is listed under ${field}; move it to devDependencies (electron-vite externalizes runtime dependencies, so main would import its raw TS source and crash at launch; devDependencies are bundled).`,
+      ),
+  );
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {

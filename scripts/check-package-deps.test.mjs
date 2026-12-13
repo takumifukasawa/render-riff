@@ -46,6 +46,57 @@ describe('RUNTIME_ALLOWLIST (C7)', () => {
     ]);
     for (const p of ['@render-riff/vfx', '@render-riff/field'])
       expect(RUNTIME_ALLOWLIST[p]).toContain('@render-riff/features');
+    // RX1: gpu-pass (WebGPU types + the host <-> pass contract) depends on nothing
+    expect(RUNTIME_ALLOWLIST['@render-riff/gpu-pass']).toEqual([]);
+  });
+
+  it('fails any runtime dependency of gpu-pass (RX1)', () => {
+    const root = repo({
+      gp: { name: '@render-riff/gpu-pass', dependencies: { '@render-riff/timeline': '*' } },
+    });
+    const v = packageDepViolations(root);
+    expect(v).toHaveLength(1);
+    expect(v[0]).toContain('@render-riff/gpu-pass may depend only on nothing');
+    expect(v[0]).toContain('got @render-riff/timeline');
+  });
+
+  it('an undeclared import outside the allowlist names C7, not "Declare it" (RX1, L8)', () => {
+    const root = repo({
+      features: {
+        name: '@render-riff/features',
+        dependencies: { '@render-riff/scene': '*' },
+        src: "import { FREE_LAYOUT } from '@render-riff/vfx';\nexport const y = FREE_LAYOUT;\n",
+      },
+    });
+    const v = packageDepViolations(root);
+    expect(v).toHaveLength(1);
+    expect(v[0]).toContain(
+      '@render-riff/vfx is outside the package graph of @render-riff/features',
+    );
+    expect(v[0]).not.toContain('Declare it');
+    expect(v[0]).toContain('Move neutral data it needs into @render-riff/features');
+  });
+
+  it('sees template-literal / commented dynamic imports, and a /* inside a string hides nothing (RX1, L1 / L2)', () => {
+    const root = repo({
+      features: {
+        name: '@render-riff/features',
+        dependencies: { '@render-riff/scene': '*' },
+        src: [
+          "const glob = 'src/*';",
+          "import { X } from '@render-riff/params';",
+          '/** doc */',
+          'void import(`@render-riff/field`);',
+          "void import(/* @vite-ignore */ '@render-riff/timeline');",
+          'export const y = [glob, X];',
+          '',
+        ].join('\n'),
+      },
+    });
+    const v = packageDepViolations(root).join('\n');
+    expect(v).toContain("import '@render-riff/params'");
+    expect(v).toContain("import '@render-riff/field'");
+    expect(v).toContain("import '@render-riff/timeline'");
   });
 
   it('accepts features -> params, scene', () => {
@@ -131,6 +182,16 @@ describe('desktopRuntimeDepViolations (X1-7)', () => {
     expect(v[0]).toContain('@render-riff/scene');
     expect(v[0]).toContain('move it to devDependencies');
     expect(v[0]).toContain('electron-vite externalizes runtime dependencies');
+  });
+  it('also flags optionalDependencies / peerDependencies (RX1, L8)', () => {
+    const root = desktop({
+      optionalDependencies: { '@render-riff/vfx': '*' },
+      peerDependencies: { '@render-riff/field': '*' },
+    });
+    const v = desktopRuntimeDepViolations(root);
+    expect(v).toHaveLength(2);
+    expect(v[0]).toContain('@render-riff/vfx is listed under optionalDependencies');
+    expect(v[1]).toContain('@render-riff/field is listed under peerDependencies');
   });
   it('passes when there is no apps/desktop', () => {
     const root = mkdtempSync(join(tmpdir(), 'desk-none-'));

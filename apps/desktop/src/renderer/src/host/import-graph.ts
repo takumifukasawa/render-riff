@@ -45,18 +45,152 @@ export function createGraphIo(
   };
 }
 
-export type ImportEdge = { spec: string; type: boolean };
+/** One imported / re-exported binding: `name` in the target module, `as` in this one (`*` = all). */
+export type ImportName = { name: string; as: string };
 
-/** Every import edge of a source text, in order of appearance per kind. */
-export function importEdgesOf(text: string): ImportEdge[] {
-  const out: ImportEdge[] = [];
-  const stat = /(?:^|\n)\s*(import|export)\s+(type\s+)?([^'";]*?)\s*from\s*['"]([^'"]+)['"]/g;
-  for (let m = stat.exec(text); m; m = stat.exec(text)) out.push({ spec: m[4]!, type: !!m[2] });
-  const bare = /(?:^|\n)\s*import\s+['"]([^'"]+)['"]/g;
-  for (let m = bare.exec(text); m; m = bare.exec(text)) out.push({ spec: m[1]!, type: false });
-  const dyn = /import\(\s*['"]([^'"]+)['"]\s*\)/g;
-  for (let m = dyn.exec(text); m; m = dyn.exec(text)) out.push({ spec: m[1]!, type: false });
+/**
+ * One edge. `names`: the bindings it takes from the target (`default`, `*` for a namespace import,
+ * `export *`, a side-effect or a dynamic import). `reexport`: an `export ... from` edge.
+ */
+export type ImportEdge = { spec: string; type: boolean; names: ImportName[]; reexport: boolean };
+
+const REGEX_PREV = '(,=:[!&|?{};+-*%~^';
+const REGEX_WORDS = new Set(['return', 'typeof', 'case', 'in', 'of', 'void', 'delete', 'throw']);
+
+/**
+ * `text` without `//` and `/* *\/` comments; string, template and regex literals are kept (a
+ * `'WebGPU'` literal is what C5 counts; a `//` inside a string or regex is not a comment). A `/` is
+ * a regex start after an operator / `(` / `,` / keyword (`return`, `typeof`, ...) and when it
+ * closes on the same line; otherwise a division. `${}` nesting inside templates is not parsed.
+ */
+export function stripComments(text: string): string {
+  let out = '';
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i]!;
+    const next = text[i + 1];
+    if (c === '/' && next === '/') {
+      while (i < text.length && text[i] !== '\n') i++;
+    } else if (c === '/' && next === '*') {
+      const end = text.indexOf('*/', i + 2);
+      i = end < 0 ? text.length : end + 2;
+    } else if (c === "'" || c === '"' || c === '`') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== c && !(c !== '`' && text[j] === '\n'))
+        j += text[j] === '\\' ? 2 : 1;
+      out += text.slice(i, j + 1);
+      i = j + 1;
+    } else if (c === '/' && regexAllowed(out)) {
+      const end = regexEnd(text, i);
+      out += text.slice(i, end);
+      i = end;
+    } else {
+      out += c;
+      i++;
+    }
+  }
   return out;
+}
+
+function regexAllowed(before: string): boolean {
+  const t = before.trimEnd();
+  if (t === '') return true;
+  if (REGEX_PREV.includes(t[t.length - 1]!)) return true;
+  const w = /[A-Za-z_$][\w$]*$/.exec(t);
+  return !!w && REGEX_WORDS.has(w[0]);
+}
+
+/** End index (exclusive, flags included) of the regex literal at `start`, or `start + 1`. */
+function regexEnd(text: string, start: number): number {
+  let inClass = false;
+  for (let j = start + 1; j < text.length && text[j] !== '\n'; j++) {
+    const ch = text[j];
+    if (ch === '\\') j++;
+    else if (ch === '[') inClass = true;
+    else if (ch === ']') inClass = false;
+    else if (ch === '/' && !inClass) {
+      let k = j + 1;
+      while (k < text.length && /[a-z]/.test(text[k]!)) k++;
+      return k;
+    }
+  }
+  return start + 1; // no closing `/` on the line: a division
+}
+
+/** The bindings of an import / export clause (the part between `import [type]` and `from`). */
+function namesOfClause(clause: string): ImportName[] {
+  const out: ImportName[] = [];
+  let rest = clause.trim();
+  const braces = /\{([^}]*)\}/.exec(rest);
+  if (braces) {
+    for (const part of braces[1]!.split(',')) {
+      const m = /^\s*(?:type\s+)?([\w$]+)(?:\s+as\s+([\w$]+))?\s*$/.exec(part);
+      if (m) out.push({ name: m[1]!, as: m[2] ?? m[1]! });
+    }
+    rest = rest.replace(braces[0], '');
+  }
+  const star = /\*(?:\s+as\s+([\w$]+))?/.exec(rest);
+  if (star) {
+    out.push({ name: '*', as: star[1] ?? '*' });
+    rest = rest.replace(star[0], '');
+  }
+  const def = /^\s*([\w$]+)/.exec(rest);
+  if (def) out.unshift({ name: 'default', as: def[1]! });
+  return out;
+}
+
+const ALL: ImportName[] = [{ name: '*', as: '*' }];
+
+/**
+ * Every import edge of a source text (comments stripped first, so a comment inside a multi-line
+ * specifier list cannot hide the edge), in order of appearance per kind.
+ */
+export function importEdgesOf(source: string): ImportEdge[] {
+  const text = stripComments(source);
+  const out: ImportEdge[] = [];
+  const stat = /(?:^|\n|;)\s*(import|export)\s+(type\s+)?([^'";]*?)\s*from\s*['"]([^'"]+)['"]/g;
+  for (let m = stat.exec(text); m; m = stat.exec(text))
+    out.push({
+      spec: m[4]!,
+      type: !!m[2],
+      names: namesOfClause(m[3]!),
+      reexport: m[1] === 'export',
+    });
+  const bare = /(?:^|\n|;)\s*import\s*['"]([^'"]+)['"]/g;
+  for (let m = bare.exec(text); m; m = bare.exec(text))
+    out.push({ spec: m[1]!, type: false, names: ALL, reexport: false });
+  // `import('x')` and a template literal without `${}` (Vite bundles both statically)
+  const dyn = /\bimport\(\s*(?:['"]([^'"]+)['"]|`([^`$]+)`)\s*\)/g;
+  for (let m = dyn.exec(text); m; m = dyn.exec(text))
+    out.push({ spec: (m[1] ?? m[2])!, type: false, names: ALL, reexport: false });
+  return out;
+}
+
+/**
+ * The names a source text re-exports from its own imports without `from` (`import { A } from 'x';
+ * export { A as B };`): exported name -> the import edge and the name in its target.
+ */
+export function localReexportsOf(source: string): Map<string, { edge: ImportEdge; name: string }> {
+  const text = stripComments(source);
+  const imported = new Map<string, { edge: ImportEdge; name: string }>();
+  for (const e of importEdgesOf(text))
+    if (!e.reexport) for (const n of e.names) imported.set(n.as, { edge: e, name: n.name });
+  const out = new Map<string, { edge: ImportEdge; name: string }>();
+  const re = /(?:^|\n|;)\s*export\s+(?:type\s+)?\{([^}]*)\}\s*(?!\s*from)(?=;|\n|$)/g;
+  for (let m = re.exec(text); m; m = re.exec(text))
+    for (const n of namesOfClause(`{${m[1]!}}`)) {
+      const src = imported.get(n.name);
+      if (src) out.set(n.as, src);
+    }
+  return out;
+}
+
+/** True when the text declares `name` itself (`export type name`, `export const name`, ...). */
+export function declaresExport(source: string, name: string): boolean {
+  const n = name.replace(/\$/g, '\\$');
+  return new RegExp(
+    `\\bexport\\s+(?:declare\\s+)?(?:default\\s+)?(?:abstract\\s+)?(?:type|interface|const|let|var|function\\*?|async\\s+function|class|enum|namespace)\\s+${n}\\b`,
+  ).test(stripComments(source));
 }
 
 /** Value import specifiers of a source text (static, side-effect and dynamic imports). */

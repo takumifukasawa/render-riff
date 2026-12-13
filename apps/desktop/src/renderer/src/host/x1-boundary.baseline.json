@@ -1,5 +1,7 @@
 {
+  "_format": 2,
   "_regenerate": "X1_UPDATE_BASELINE=1 npx vitest run apps/desktop/src/renderer/src/host/x1-boundary.test.ts",
+  "_accept": "X1_UPDATE_BASELINE=all X1_BASELINE_DECISION=<00NN> npx vitest run apps/desktop/src/renderer/src/host/x1-boundary.test.ts (only with a decision; records the new entries under _growth)",
   "_classes": "leak = renderer coupling that stays until a DTO / protocol message replaces it; misplaced = neutral data or editor code that lives in a renderer package / directory and moves out (decision 0030 §5 X1-4 / X1-5); C4 / C5 misplaced = a neutral type outside the modules the protocol may import (moves to host/protocol/** or packages/features), or renderer-only code outside the renderer directories (moves into them)",
   "C1": {
     "leak": [],
@@ -7,9 +9,14 @@
   },
   "C2": {
     "leak": [
-      "renderer/src/frame-debugger/FrameDebuggerPanel.tsx -> @render-riff/render-graph",
-      "renderer/src/frame-debugger/model.ts -> @render-riff/render-graph",
-      "renderer/src/frame-debugger/store.ts -> @render-riff/render-graph"
+      "renderer/src/frame-debugger/FrameDebuggerPanel.tsx -> @render-riff/render-graph {CapturePass}",
+      "renderer/src/frame-debugger/FrameDebuggerPanel.tsx -> @render-riff/render-graph {CaptureSnapshot}",
+      "renderer/src/frame-debugger/FrameDebuggerPanel.tsx -> @render-riff/render-graph {GraphCapture}",
+      "renderer/src/frame-debugger/model.ts -> @render-riff/render-graph {CapturePass}",
+      "renderer/src/frame-debugger/model.ts -> @render-riff/render-graph {CaptureSnapshot}",
+      "renderer/src/frame-debugger/model.ts -> @render-riff/render-graph {GraphCapture}",
+      "renderer/src/frame-debugger/store.ts -> @render-riff/render-graph {CaptureSnapshot}",
+      "renderer/src/frame-debugger/store.ts -> @render-riff/render-graph {GraphCapture}"
     ],
     "misplaced": []
   },
@@ -19,26 +26,28 @@
   },
   "C4": {
     "leak": [
-      "renderer/src/host/protocol.ts -> @render-riff/field",
-      "renderer/src/host/protocol.ts -> @render-riff/render-graph",
-      "renderer/src/host/protocol.ts -> @render-riff/vfx",
-      "renderer/src/host/protocol.ts -> renderer/src/editor/diagnostics.ts",
-      "renderer/src/host/protocol.ts -> renderer/src/host/render-host.ts",
-      "renderer/src/host/protocol.ts -> renderer/src/stage3/vfx/vfx-layer.ts",
-      "renderer/src/host/protocol.ts -> renderer/src/stage3/view/stage3-view.ts"
+      "renderer/src/host/protocol.ts -> @render-riff/field {FieldStats}",
+      "renderer/src/host/protocol.ts -> @render-riff/render-graph {GraphCapture}",
+      "renderer/src/host/protocol.ts -> @render-riff/vfx {FreeParticlesStats}",
+      "renderer/src/host/protocol.ts -> renderer/src/editor/diagnostics.ts {EditorDiagnostic}",
+      "renderer/src/host/protocol.ts -> renderer/src/host/render-host.ts {HostStats}",
+      "renderer/src/host/protocol.ts -> renderer/src/stage3/vfx/vfx-layer.ts {VfxLaneStats}",
+      "renderer/src/host/protocol.ts -> renderer/src/stage3/view/stage3-view.ts {Stage3ViewState}"
     ],
     "misplaced": [
-      "renderer/src/host/protocol.ts -> renderer/src/engine/status.ts",
-      "renderer/src/host/protocol.ts -> renderer/src/host/panic.ts",
-      "renderer/src/host/protocol.ts -> renderer/src/host/render-resolution.ts",
-      "renderer/src/host/protocol.ts -> renderer/src/host/scene-settings.ts",
-      "renderer/src/host/protocol.ts -> renderer/src/live/apply-metrics.ts",
-      "renderer/src/host/protocol.ts -> renderer/src/midi/mapping.ts",
-      "renderer/src/host/protocol.ts -> renderer/src/play/play-mode.ts",
-      "renderer/src/host/protocol.ts -> renderer/src/scene-view/scene-view-parts.ts",
-      "renderer/src/host/protocol.ts -> renderer/src/stage3/camera/pose-orientation.ts",
-      "renderer/src/host/protocol.ts -> renderer/src/stage3/field/keys.ts",
-      "renderer/src/host/protocol.ts -> renderer/src/stage3/view/input.ts"
+      "renderer/src/host/protocol.ts -> renderer/src/engine/status.ts {EngineStatus}",
+      "renderer/src/host/protocol.ts -> renderer/src/host/panic.ts {PanicMode}",
+      "renderer/src/host/protocol.ts -> renderer/src/host/render-resolution.ts {RenderResolutionPreset}",
+      "renderer/src/host/protocol.ts -> renderer/src/host/scene-settings.ts {SceneViewSettings}",
+      "renderer/src/host/protocol.ts -> renderer/src/live/apply-metrics.ts {ApplyOutcomeStatus}",
+      "renderer/src/host/protocol.ts -> renderer/src/live/apply-metrics.ts {ApplySample}",
+      "renderer/src/host/protocol.ts -> renderer/src/midi/mapping.ts {MidiBinding}",
+      "renderer/src/host/protocol.ts -> renderer/src/play/play-mode.ts {PlayRequest}",
+      "renderer/src/host/protocol.ts -> renderer/src/play/play-mode.ts {PlayTarget}",
+      "renderer/src/host/protocol.ts -> renderer/src/scene-view/scene-view-parts.ts {SceneViewStateMessage}",
+      "renderer/src/host/protocol.ts -> renderer/src/stage3/camera/pose-orientation.ts {OrientationMode}",
+      "renderer/src/host/protocol.ts -> renderer/src/stage3/field/keys.ts {FieldAction}",
+      "renderer/src/host/protocol.ts -> renderer/src/stage3/view/input.ts {Stage3Action}"
     ]
   },
   "C5": {
@@ -79,5 +88,6 @@
       "renderer/src/stage3/view/input.ts",
       "renderer/src/stage3/view/shortcut-table.ts"
     ]
-  }
+  },
+  "_growth": {}
 }
