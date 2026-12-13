@@ -53,9 +53,10 @@ import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
 import { getFunctionSessions, sdfMapFunctionId } from '../editor/functions/app-functions';
 import { selectFunctionSessions } from '../editor/functions/sessions';
+import { beginFieldDrag, setFieldValue, useFieldDrag } from '../edit/field-edit';
+import { fieldRecordable } from '../timeline/record-session';
 import {
   addComponent,
-  beginValueDrag,
   clearCameraLive,
   removeComponent,
   renameEntity,
@@ -63,7 +64,6 @@ import {
   setComponentEnabled,
   setActorSubType,
   setEntityValue,
-  type ValueDrag,
 } from '../scene/scene-edits';
 import { roleSub, roleTypeDef } from '../scene/role-def';
 import { sdfMapRefusalOf, useSceneRefusal } from '../scene/scene-refusals';
@@ -121,9 +121,15 @@ export type EntityRowCtx = {
   /**
    * SA04b (decision 0023): the fields of this entity a script writes now (Play; `transform.t`,
    * `components.<id>.data.<key>`): a control editing one is read-only (`fieldReadOnly`).
-   * TL11: also the fields the timeline layer holds (merged in: `mergeDrivenFields`).
    */
   scriptFields?: readonly string[];
+  /**
+   * TL11: the fields the timeline layer holds (Play and Edit Preview): read-only too, unless
+   * `recording` and the field can record (TBR3a, decision 0031 B2-1 / B2-2).
+   */
+  timelineFields?: readonly string[];
+  /** TBR3a: Record is active for this entity (on, not suspended, the first selected, authored). */
+  recording?: boolean;
   /**
    * SA07: set in Play for an authored entity: the values marked "Keep after Stop" (a row with a
    * path shows its Keep button; `keep-paths.ts`).
@@ -142,9 +148,23 @@ const rowComponent = (ctx: EntityRowCtx, type: string): ComponentItem | undefine
   findComponent(ctx.entity, type);
 export type EntityRowRender = (ctx: EntityRowCtx) => ReactNode;
 
-/** SA04b: a control editing `path` is read-only (the row, or a script writes that field). */
-export const fieldReadOnly = (ctx: EntityRowCtx, path: ScenePath): boolean =>
-  ctx.readOnly || isScriptDrivenPath(ctx.scriptFields, path);
+/**
+ * SA04b: a control editing `path` is read-only (the row, or a script writes that field). TL11 /
+ * TBR3a (0031 B2-2): a timeline-held field too, unless Record is active and the field can record
+ * (its edit then becomes a key; edit/field-edit.ts routes it).
+ */
+export const fieldReadOnly = (ctx: EntityRowCtx, path: ScenePath): boolean => {
+  if (ctx.readOnly) return true;
+  if (isScriptDrivenPath(ctx.timelineFields, path))
+    return !(ctx.recording && fieldRecordable(appSceneRegistry, ctx.entity, path));
+  return isScriptDrivenPath(ctx.scriptFields, path);
+};
+
+/** TBR3a: the field-edit options of a row (the shown entity = the record's start values). */
+const fieldOpts = (ctx: EntityRowCtx, step?: number) => ({
+  shown: ctx.entity,
+  ...(step !== undefined ? { step } : {}),
+});
 
 const NO_DATA: JsonObject = {};
 /** V602: the row entity's role data (decision 0024 accessors; `{}` for an Empty). */
@@ -165,7 +185,7 @@ function SceneNumber(p: {
   label: string;
   testId: string;
 }) {
-  const drag = useRef<ValueDrag | null>(null);
+  const drag = useFieldDrag();
   const encodeAtStart = useRef<(v: number) => unknown>((v) => v);
   const { store, entity } = p.ctx;
   const readOnly = fieldReadOnly(p.ctx, p.path);
@@ -180,18 +200,23 @@ function SceneNumber(p: {
       disabled={readOnly}
       onDragStart={() => {
         encodeAtStart.current = encode;
-        drag.current = beginValueDrag(store, entity.id, p.path, `Drag ${p.label}`);
+        drag.begin(
+          beginFieldDrag(store, entity.id, p.path, `Drag ${p.label}`, fieldOpts(p.ctx, p.step)),
+        );
       }}
-      onDrag={(v) => drag.current?.update(encodeAtStart.current(v))}
-      onDragEnd={() => {
-        drag.current?.end();
-        drag.current = null;
-      }}
-      onDragCancel={() => {
-        drag.current?.cancel();
-        drag.current = null;
-      }}
-      onSubmit={(v) => void setEntityValue(store, entity.id, p.path, encode(v), `Set ${p.label}`)}
+      onDrag={(v) => drag.update(encodeAtStart.current(v))}
+      onDragEnd={() => drag.end()}
+      onDragCancel={() => drag.cancel()}
+      onSubmit={(v) =>
+        void setFieldValue(
+          store,
+          entity.id,
+          p.path,
+          encode(v),
+          `Set ${p.label}`,
+          fieldOpts(p.ctx, p.step),
+        )
+      }
     />
   );
 }
@@ -678,7 +703,14 @@ function BlendInRow({ ctx }: { ctx: EntityRowCtx }) {
         tip="Uses the Camera's blend; click to set this camera's own"
         disabled={fieldReadOnly(ctx, path)}
         onClick={() =>
-          void setEntityValue(ctx.store, ctx.entity.id, path, fallback, 'Set blend-in')
+          void setFieldValue(
+            ctx.store,
+            ctx.entity.id,
+            path,
+            fallback,
+            'Set blend-in',
+            fieldOpts(ctx),
+          )
         }
       >
         {`Camera's (${fallback} s)`}
@@ -699,7 +731,9 @@ function BlendInRow({ ctx }: { ctx: EntityRowCtx }) {
         data-testid="inspector-camera-blend-in-reset"
         tip="Use the Camera's blend"
         disabled={fieldReadOnly(ctx, path)}
-        onClick={() => void setEntityValue(ctx.store, ctx.entity.id, path, null, 'Reset blend-in')}
+        onClick={() =>
+          void setFieldValue(ctx.store, ctx.entity.id, path, null, 'Reset blend-in', fieldOpts(ctx))
+        }
       >
         Camera's
       </Button>
@@ -1407,7 +1441,7 @@ function PropSlider(p: {
   label: string;
   testId: string;
 }) {
-  const drag = useRef<ValueDrag | null>(null);
+  const drag = useFieldDrag();
   const dragging = useRef(false);
   const { store, entity } = p.ctx;
   const step = numberStepOf(p.meta);
@@ -1422,16 +1456,18 @@ function PropSlider(p: {
       disabled={fieldReadOnly(p.ctx, p.path)}
       onDragStart={() => {
         dragging.current = true;
-        drag.current = beginValueDrag(store, entity.id, p.path, `Drag ${p.label}`);
+        drag.begin(
+          beginFieldDrag(store, entity.id, p.path, `Drag ${p.label}`, fieldOpts(p.ctx, step)),
+        );
       }}
       onDragEnd={() => {
         dragging.current = false;
-        drag.current?.end();
-        drag.current = null;
+        drag.end();
       }}
       onChange={(v) => {
-        if (dragging.current) drag.current?.update(v);
-        else void setEntityValue(store, entity.id, p.path, v, `Set ${p.label}`);
+        if (dragging.current) drag.update(v);
+        else
+          void setFieldValue(store, entity.id, p.path, v, `Set ${p.label}`, fieldOpts(p.ctx, step));
       }}
     />
   );
@@ -1454,8 +1490,9 @@ function PropControl({ ctx, type, meta }: { ctx: EntityRowCtx; type: string; met
   const label = `${type} ${meta.label}`;
   const testId = `inspector-prop-${type}-${meta.key}`;
   const readOnly = fieldReadOnly(ctx, path) || item === undefined;
+  // TBR3a: through the router (a colour is recordable; the other kinds always write the scene)
   const set = (value: unknown) =>
-    void setEntityValue(ctx.store, ctx.entity.id, path, value, `Set ${label}`);
+    void setFieldValue(ctx.store, ctx.entity.id, path, value, `Set ${label}`, fieldOpts(ctx));
   switch (meta.kind) {
     case 'number': {
       if (
