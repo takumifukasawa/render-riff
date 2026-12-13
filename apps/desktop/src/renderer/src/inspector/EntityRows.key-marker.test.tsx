@@ -18,12 +18,16 @@ let host: HTMLDivElement;
 let root: Root;
 let p: MarkerPage;
 let clicks: KeyClick[];
+let onKey: (() => void) | null;
+let store: ReturnType<typeof createEditorScene>;
+const position = () => store.doc.scene.entities.find((e) => e.id === 'cube')!.transform.t;
 beforeEach(() => {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
   p = markerPage({ components: 1, tracks: 1, keys: 3 });
   clicks = [];
+  onKey = null;
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -34,13 +38,21 @@ function render(readOnly = false) {
   const entity = p.entity();
   const ctx: EntityRowCtx = {
     entity,
-    store: createEditorScene('main', p.scene),
+    store: (store = createEditorScene('main', p.scene)),
     readOnly,
   };
   const sections = entitySectionSpecs(entity, getComponentSections(), appSceneRegistry);
   act(() =>
     root.render(
-      <KeyMarkerWiringProvider wiring={{ store: p.store, key: (c) => void clicks.push(c) }}>
+      <KeyMarkerWiringProvider
+        wiring={{
+          store: p.store,
+          key: (c) => {
+            onKey?.();
+            clicks.push(c);
+          },
+        }}
+      >
         {sections.flatMap((s) =>
           s.rows.map((r) => (
             <EntityRow
@@ -63,6 +75,15 @@ const down = (el: Element, button = 0) =>
   act(() => {
     el.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button }));
   });
+const click = (el: Element) =>
+  act(() => {
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  });
+/** A full press: pointerdown, then click (the action is sent on the click). */
+const press = (el: Element, button = 0) => {
+  down(el, button);
+  click(el);
+};
 const vecRow = () =>
   [...host.querySelectorAll<HTMLElement>('[data-slot="key-marker"]')]
     .map((m) => m.dataset.testid!)
@@ -77,9 +98,11 @@ describe('key markers on entity rows (0032)', () => {
     expect(vecRow()).toBeTruthy();
   });
 
-  it('the pointerdown action is the one sent (add on untracked, remove on keyed)', () => {
+  it('the action decided at pointerdown is sent on click (add on untracked, remove on keyed)', () => {
     render();
     down(marker('transform-position')!);
+    expect(clicks).toHaveLength(0);
+    click(marker('transform-position')!);
     expect(clicks).toHaveLength(1);
     expect(clicks[0]).toMatchObject({
       entity: 'cube',
@@ -89,21 +112,21 @@ describe('key markers on entity rows (0032)', () => {
     });
     const keyed = host.querySelector<HTMLElement>(`[data-state="keyed"]`)!;
     expect(keyed).toBeTruthy();
-    down(keyed);
+    press(keyed);
     expect(clicks[1]?.action).toBe('remove');
     expect(clicks[1]?.row.kind).toBe('path');
   });
 
   it('a secondary button and a blocked marker send nothing', () => {
     render();
-    down(marker('transform-position')!, 2);
+    press(marker('transform-position')!, 2);
     act(() => {
       p.env.isLinked = false;
       p.notify();
     });
     const blocked = marker('transform-position')!;
     expect(blocked.dataset.blocked).toBeTruthy();
-    down(blocked);
+    press(blocked);
     expect(clicks).toHaveLength(0);
   });
 
@@ -122,10 +145,50 @@ describe('key markers on entity rows (0032)', () => {
     expect(host.querySelectorAll('[data-row]').length).toBe(before);
   });
 
-  it('a read-only entity has no slot', () => {
+  it('L2: a read-only / locked row keeps an empty slot of the same box (the layout does not shift)', () => {
+    render();
+    const live = marker('transform-position')!;
+    expect(live).toBeTruthy();
+    const rows = host.querySelectorAll('[data-slot="key-marker"]').length;
+    act(() => root.unmount());
+    root = createRoot(host);
     render(true);
     expect(host.querySelector('[data-slot="key-marker"]')).toBeNull();
-    expect(host.querySelector('.rr-key-marker-empty')).toBeNull();
+    const empties = host.querySelectorAll<HTMLElement>('.rr-key-marker-empty');
+    expect(empties.length).toBe(rows);
+    expect(empties[0]!.style.width).toBe('var(--vj-key-marker-slot)');
+    expect(
+      host.querySelector('[data-testid="inspector-key-transform-position-empty"]'),
+    ).toBeTruthy();
+  });
+
+  it('M1: a typed value commits (blur) before the key is sent', () => {
+    Element.prototype.setPointerCapture ??= () => {};
+    const at: unknown[] = [];
+    onKey = () => at.push(position());
+    render();
+    const spin = host.querySelector<HTMLElement>(
+      '[data-row="transform-position"] [role="spinbutton"]',
+    );
+    expect(spin).toBeTruthy();
+    // a click without a drag opens the typing field
+    act(() => {
+      spin!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
+      spin!.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, button: 0 }));
+    });
+    const input = host.querySelector<HTMLInputElement>('[data-row="transform-position"] input')!;
+    expect(input).toBeTruthy();
+    act(() => {
+      input.focus();
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      set.call(input, '7');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const before = position();
+    press(marker('transform-position')!);
+    expect(at).toHaveLength(1);
+    expect(at[0]).not.toEqual(before); // the typed value was in the scene when the key was sent
+    expect(at[0]).toMatchObject([7, expect.anything(), expect.anything()]);
   });
 });
 

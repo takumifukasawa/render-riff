@@ -30,6 +30,15 @@ const down = (el: Element, init: PointerEventInit = {}) =>
       new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, ...init }),
     );
   });
+const click = (el: Element) =>
+  act(() => {
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+  });
+/** A full press: pointerdown then click. */
+const press = (el: Element, init: PointerEventInit = {}) => {
+  down(el, init);
+  click(el);
+};
 
 const STATES: KeyMarkerState[] = ['untracked', 'animated', 'partial', 'keyed'];
 
@@ -40,8 +49,8 @@ describe('KeyMarker', () => {
     ['partial', 'mixed', 'add'],
     ['keyed', 'true', 'remove'],
   ] as const)('%s: aria-pressed %s, the click sends %s', (state, pressed, action) => {
-    const onPointerDown = vi.fn();
-    render(<KeyMarker state={state} label="Position" tip="Key it" onPointerDown={onPointerDown} />);
+    const onKey = vi.fn();
+    render(<KeyMarker state={state} label="Position" tip="Key it" onKey={onKey} />);
     const el = marker();
     expect(el.dataset.state).toBe(state);
     expect(el.getAttribute('aria-pressed')).toBe(pressed);
@@ -50,33 +59,66 @@ describe('KeyMarker', () => {
     expect(el.hasAttribute('aria-disabled')).toBe(false);
     expect(keyMarkerAction(state)).toBe(action);
     down(el);
-    expect(onPointerDown).toHaveBeenCalledExactlyOnceWith(action);
+    expect(onKey).not.toHaveBeenCalled(); // decided at pointerdown, sent on click
+    click(el);
+    expect(onKey).toHaveBeenCalledExactlyOnceWith(action);
+  });
+
+  it('a state change between pointerdown and click does not change the action (never a toggle)', () => {
+    const onKey = vi.fn();
+    render(<KeyMarker state="untracked" label="X" tip="t" onKey={onKey} />);
+    down(marker());
+    render(<KeyMarker state="keyed" label="X" tip="t" onKey={onKey} />);
+    click(marker());
+    expect(onKey).toHaveBeenCalledExactlyOnceWith('add');
+  });
+
+  it('a click without a pointerdown (keyboard, script) does nothing', () => {
+    const onKey = vi.fn();
+    render(<KeyMarker state="untracked" label="X" tip="t" onKey={onKey} />);
+    click(marker());
+    expect(onKey).not.toHaveBeenCalled();
+  });
+
+  it('pointerdown blurs a focused text field so its typed value commits before the click', () => {
+    const order: string[] = [];
+    const onKey = vi.fn(() => void order.push('key'));
+    render(
+      <>
+        <input data-testid="f" onBlur={() => order.push('blur')} />
+        <KeyMarker state="untracked" label="X" tip="t" onKey={onKey} />
+      </>,
+    );
+    const input = document.querySelector<HTMLInputElement>('[data-testid="f"]')!;
+    act(() => input.focus());
+    press(marker());
+    expect(order).toEqual(['blur', 'key']);
   });
 
   it('blocked: data-blocked and aria-disabled carry the reason, a press does nothing', () => {
-    const onPointerDown = vi.fn();
+    const onKey = vi.fn();
     render(
       <KeyMarker
         state="animated"
         label="Position"
         tip="Key it"
         blocked="Pause to key"
-        onPointerDown={onPointerDown}
+        onKey={onKey}
       />,
     );
     const el = marker();
     expect(el.dataset.blocked).toBe('Pause to key');
     expect(el.getAttribute('aria-disabled')).toBe('true');
     expect(el.dataset.state).toBe('animated'); // the shape of the state stays
-    down(el);
-    expect(onPointerDown).not.toHaveBeenCalled();
+    press(el);
+    expect(onKey).not.toHaveBeenCalled();
   });
 
   it('only the primary button acts', () => {
-    const onPointerDown = vi.fn();
-    render(<KeyMarker state="untracked" label="X" tip="t" onPointerDown={onPointerDown} />);
-    down(marker(), { button: 2 });
-    expect(onPointerDown).not.toHaveBeenCalled();
+    const onKey = vi.fn();
+    render(<KeyMarker state="untracked" label="X" tip="t" onKey={onKey} />);
+    press(marker(), { button: 2 });
+    expect(onKey).not.toHaveBeenCalled();
   });
 
   it('the tip shows on hover; a blocked marker shows the reason instead', () => {

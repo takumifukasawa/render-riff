@@ -44,6 +44,7 @@ function render(rows: ParamRowSpec[]) {
 const down = (el: Element) =>
   act(() => {
     el.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 }));
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
   });
 const markers = () => [...host.querySelectorAll<HTMLElement>('[data-slot="key-marker"]')];
 

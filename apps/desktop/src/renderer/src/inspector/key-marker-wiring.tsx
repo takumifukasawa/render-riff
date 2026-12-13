@@ -42,7 +42,7 @@ export type KeyClick = {
 
 export type KeyMarkerWiring = {
   store: KeyMarkerStore;
-  /** A pointerdown on a live marker (the action is the one captured at pointerdown). */
+  /** A click on a live marker (the action is the one decided at the pointerdown before it). */
   key: (click: KeyClick) => void;
 };
 
@@ -90,6 +90,22 @@ export const useKeyMarkerWiring = (): KeyMarkerWiring => useContext(Ctx) ?? page
 
 const MemoMarker = memo(KeyMarker);
 
+/** An empty slot of the marker's width: the row keeps its layout without a marker (0017 UI08). */
+export function EmptyKeySlot(p: { testId: string }) {
+  return (
+    <span
+      className="rr-key-marker-empty"
+      data-testid={`${p.testId}-empty`}
+      aria-hidden
+      style={{
+        flex: 'none',
+        width: 'var(--vj-key-marker-slot)',
+        height: 'var(--vj-key-marker-slot)',
+      }}
+    />
+  );
+}
+
 /**
  * The marker slot of one row. `field` null: no slot at all (the row is not animatable). A field
  * without a view (no target / not the primary entity) keeps an empty slot of the marker's width,
@@ -121,19 +137,7 @@ export function RowKeyMarker(p: {
     [w],
   );
   if (!p.field) return null;
-  if (!view)
-    return (
-      <span
-        className="rr-key-marker-empty"
-        data-testid={`${p.testId}-empty`}
-        aria-hidden
-        style={{
-          flex: 'none',
-          width: 'var(--vj-key-marker-slot)',
-          height: 'var(--vj-key-marker-slot)',
-        }}
-      />
-    );
+  if (!view) return <EmptyKeySlot testId={p.testId} />;
   return (
     <MemoMarker
       state={view.state}
@@ -141,7 +145,7 @@ export function RowKeyMarker(p: {
       tip={view.tip}
       label={p.label}
       testId={p.testId}
-      onPointerDown={press}
+      onKey={press}
     />
   );
 }
