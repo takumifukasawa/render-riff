@@ -31,6 +31,8 @@ export type ApiCommandInfo = {
   argsOptional: boolean;
   /** Why `commands.run` refuses it whatever the state (policy, 0021 G), else null. */
   refused: string | null;
+  /** A toggle's state now (`timeline.toggleRecord`: Record on); null = not a toggle. */
+  checked: boolean | null;
 };
 
 export type CommandsListResult = {
@@ -83,7 +85,7 @@ export const COMMANDS_API_METHODS: readonly ApiMethodSpec[] = [
     name: 'commands.list',
     target: 'main',
     summary:
-      'Every command of both windows: id, title, window, enabled, disabledReason, effects, args schema.',
+      'Every command of both windows: id, title, window, enabled, disabledReason, effects, args schema, checked (the state of a toggle, null = not a toggle).',
     params: { type: 'object', properties: {}, additionalProperties: false },
     result: {
       type: 'object',
@@ -103,6 +105,7 @@ export const COMMANDS_API_METHODS: readonly ApiMethodSpec[] = [
               'args',
               'argsOptional',
               'refused',
+              'checked',
             ],
             properties: {
               id: { type: 'string' },
@@ -114,6 +117,7 @@ export const COMMANDS_API_METHODS: readonly ApiMethodSpec[] = [
               args: { type: ['object', 'null'] },
               argsOptional: { type: 'boolean' },
               refused: { type: ['string', 'null'] },
+              checked: { type: ['boolean', 'null'] },
             },
           },
         },

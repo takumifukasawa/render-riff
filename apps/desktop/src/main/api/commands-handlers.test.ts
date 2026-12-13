@@ -20,6 +20,7 @@ const info = (id: string, window: 'editor' | 'output'): ApiCommandInfo => ({
   args: null,
   argsOptional: false,
   refused: null,
+  checked: null,
 });
 
 type Win = {

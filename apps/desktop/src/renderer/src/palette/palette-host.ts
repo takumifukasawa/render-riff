@@ -6,7 +6,12 @@
 import type { ParamValue } from '@render-riff/params';
 import { paletteArgOf } from '../commands/args-schema';
 import type { CommandRegistry } from '../commands/registry';
-import { commandIsEnabled, disabledReasonOf, listCommands } from '../commands/registry';
+import {
+  commandChecked,
+  commandIsEnabled,
+  disabledReasonOf,
+  listCommands,
+} from '../commands/registry';
 import { GLOBAL_PARAM_SOURCES, paramRows } from '../inspector/inspector-model';
 import { commandKey, paramKey, pushRecent, type Entry } from './palette-model';
 
@@ -38,6 +43,7 @@ export function buildEntries(
         id: c.id,
         title: c.title,
         ...(arg ? { arg } : {}),
+        checked: commandChecked(c),
         disabled: commandIsEnabled(c) ? null : disabledReasonOf(c),
       };
     });

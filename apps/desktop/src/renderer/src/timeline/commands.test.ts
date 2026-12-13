@@ -396,7 +396,7 @@ describe('timeline.toggleRecord (TBR4, decision 0031 D17)', () => {
         transport: () => ({}) as TimelineTransport,
         panel: () => null,
         focused: () => false,
-        record: { toggle, unavailable: () => (on ? null : unavailable) },
+        record: { toggle, unavailable: () => (on ? null : unavailable), isOn: () => on },
       }),
     );
     return { reg, toggle };
@@ -414,6 +414,16 @@ describe('timeline.toggleRecord (TBR4, decision 0031 D17)', () => {
       result: { on: false, file: null },
     });
     expect(toggle).toHaveBeenCalledTimes(3);
+  });
+
+  it('lists `checked` (D14): the Record state for toggleRecord, null for other commands', async () => {
+    const { reg } = rec(null);
+    const checked = (id: string) =>
+      listCommandInfos(reg, 'editor').find((i) => i.id === id)!.checked;
+    expect(checked('timeline.toggleRecord')).toBe(false);
+    await run(reg, 'timeline.toggleRecord');
+    expect(checked('timeline.toggleRecord')).toBe(true);
+    expect(checked('timeline.undo')).toBeNull();
   });
 
   it('is listed with its enabled state and the reason; has no default key (D17)', async () => {

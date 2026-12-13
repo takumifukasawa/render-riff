@@ -289,6 +289,16 @@ function PaletteRow(p: {
         {choice && <span className="font-mono">{entry.id} </span>}
         {title}
       </span>
+      {!choice && entry.kind === 'command' && entry.checked !== null && (
+        <span
+          aria-hidden
+          data-testid="palette-check"
+          className="font-mono text-xs"
+          data-checked={entry.checked}
+        >
+          {entry.checked ? '✓' : '○'}
+        </span>
+      )}
       {!choice && <span className="font-mono text-xs">{entry.id}</span>}
       {side && (
         <span className={`ml-auto min-w-0 text-xs ${disabled ? '' : 'font-mono'}`}>{side}</span>

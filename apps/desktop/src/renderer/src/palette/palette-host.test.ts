@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createCommandRegistry, registerCommand } from '../commands/registry';
+import { createCommandRegistry, registerCommand, registerCommands } from '../commands/registry';
 import { enumArgSchema, objectArgSchema } from '../commands/args-schema';
 import {
   buildEntries,
@@ -37,6 +37,19 @@ describe('withFocusAt', () => {
       }),
     ).toThrow('x');
     expect(document.activeElement?.id).toBe('b');
+  });
+});
+
+describe('buildEntries checked (D14)', () => {
+  it('carries the command checked state (null when it has none)', () => {
+    const reg = createCommandRegistry();
+    registerCommands(reg, [
+      { id: 'a.on', title: 'A', run: () => {}, checked: () => true },
+      { id: 'a.plain', title: 'B', run: () => {} },
+    ]);
+    const e = buildEntries(reg, undefined, false).filter((x) => x.kind === 'command');
+    expect(e.find((x) => x.id === 'a.on')).toMatchObject({ checked: true });
+    expect(e.find((x) => x.id === 'a.plain')).toMatchObject({ checked: null });
   });
 });
 

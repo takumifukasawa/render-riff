@@ -21,6 +21,8 @@ export type CommandEntry = {
   arg?: PaletteArg;
   /** Null = enabled now; else the text for the greyed row. */
   disabled: string | null;
+  /** D14: a toggle's state (null = not a toggle). */
+  checked: boolean | null;
 };
 
 export type ParamEntry = {
