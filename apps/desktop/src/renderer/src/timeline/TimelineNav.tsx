@@ -3,10 +3,11 @@
  * timeline (`head`, from the panel), the transport (start, step back, play / pause, step forward,
  * end), the playhead readout in display frames (seconds in the tooltip; the text is written by
  * the panel's playhead loop through `readoutRef`), the Edit Preview toggle and a note (a file no
- * director uses has no Preview; a refusal).
+ * director uses has no Preview; a refusal; why Record is suspended). TBR4 (decision 0031 D9): the
+ * Record button after Preview (red while on, `aria-pressed`).
  */
 import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
-import { IconButton, Toggle, Tooltip } from '../kit';
+import { Button, IconButton, Toggle, Tooltip } from '../kit';
 
 const GLYPH = { width: 10, height: 10, viewBox: '0 0 10 10', fill: 'currentColor' } as const;
 
@@ -25,6 +26,16 @@ const Glyph = ({ d }: { d: ReactNode }) => (
   </svg>
 );
 
+/** The toolbar's Record button (TBR4). */
+export type NavRecord = {
+  on: boolean;
+  /** Edits write keys now (on and not suspended). */
+  active: boolean;
+  /** Why Record cannot be turned on now (null: it can; ignored while on). */
+  unavailable: string | null;
+  onToggle: () => void;
+};
+
 export type TimelineNavProps = {
   head: ReactNode;
   /** The panel follows a director: transport and Preview act (false: a file no director uses). */
@@ -37,6 +48,8 @@ export type TimelineNavProps = {
   onEnd: () => void;
   onPreview: (on: boolean) => void;
   readoutRef: Ref<HTMLSpanElement>;
+  /** TBR4: the Record button (absent: none, the design reference's plain panel). */
+  record?: NavRecord | undefined;
   /**
    * The readout's tooltip (seconds) at the playhead now. RB2 (L10): read when the pointer / focus
    * enters and every TIP_FOLLOW_MS while it stays, so it follows a playing clock.
@@ -126,6 +139,28 @@ export function TimelineNav({ readoutRef, ...p }: TimelineNavProps) {
       >
         Preview
       </Toggle>
+      {p.record && (
+        <Button
+          size="sm"
+          variant={p.record.on ? 'danger' : 'default'}
+          aria-pressed={p.record.on}
+          data-testid="timeline-record"
+          data-active={p.record.active ? '' : undefined}
+          disabled={!p.record.on && p.record.unavailable !== null}
+          tip={
+            p.record.on
+              ? 'Record on: edits in the Inspector and Scene view become keys at the playhead (click to stop)'
+              : (p.record.unavailable ??
+                'Record: edits in the Inspector and Scene view become keys at the playhead')
+          }
+          onClick={p.record.onToggle}
+        >
+          <svg {...GLYPH} aria-hidden="true" className="rr-rec-dot">
+            <circle cx="5" cy="5" r="4" />
+          </svg>
+          Rec
+        </Button>
+      )}
       {p.note && (
         <Tooltip text={p.note} ifTruncated>
           <span className="rr-truncate rr-tl-info" role="status" data-testid="timeline-note">

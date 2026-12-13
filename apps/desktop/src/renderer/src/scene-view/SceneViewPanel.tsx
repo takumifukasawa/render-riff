@@ -72,6 +72,7 @@ import {
   subscribeSceneTabClient,
 } from './scene-tab-client';
 import { placePictureCanvas } from './picture-fit';
+import { RecordOverlay } from './RecordOverlay';
 import { attachSceneViewOverlay } from './scene-view-overlay';
 import { MOVE_TOOL_COMMAND, ROTATE_TOOL_COMMAND, SCALE_TOOL_COMMAND } from './scene-view-keys';
 import {
@@ -258,6 +259,7 @@ export function SceneViewPanel() {
           visibility: overlay ? 'hidden' : 'visible',
         }}
       />
+      {!overlay && <RecordOverlay />}
       {!overlay && (
         <SceneViewToolbar
           tool={gizmo.tool}

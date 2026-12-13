@@ -160,6 +160,12 @@
   --vj-timeline-key-edge: var(--vj-panel);
   --vj-timeline-marker: var(--vj-asset-lut);
   --vj-timeline-playhead: var(--vj-state-danger-border);
+  /* Record (decision 0031 D9): the ruler tint, the playhead halo and the Scene view badge / notice */
+  --vj-timeline-record-tint: color-mix(in srgb, var(--vj-state-danger-bg) 70%, transparent);
+  --vj-timeline-record-tint-idle: color-mix(in srgb, var(--vj-state-danger-bg) 30%, transparent);
+  --vj-timeline-record-halo: var(--vj-state-danger-fg);
+  --vj-record-badge-bg: var(--vj-control-danger);
+  --vj-record-badge-fg: var(--vj-control-on-fg);
   --vj-timeline-problem: var(--vj-state-danger-fg);
   --vj-timeline-end: var(--vj-control-border);
   /* TB7b: editing marks (selected key / clip, a drag at an invalid position, the marquee) */

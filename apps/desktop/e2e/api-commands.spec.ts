@@ -110,6 +110,7 @@ const EXPECTED_EFFECTS: Record<string, string> = {
   'editor:timeline.seek': '',
   'editor:timeline.stepFrame': '',
   'editor:timeline.stop': '',
+  'editor:timeline.toggleRecord': '',
   'editor:timeline.undo': '',
   'output:captureDebug.toggle': 'output',
   'output:output.toggleFullscreen': 'output',

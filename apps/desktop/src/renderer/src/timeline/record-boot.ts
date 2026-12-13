@@ -22,6 +22,7 @@ import { getTimelinePanel } from './commands-panel';
 import { subscribeTimelineDocs, timelineDocBanner } from './docs';
 import { getTimelineDocs } from './docs-boot';
 import { setTimelinePreview } from './preview-boot';
+import { bootRecordNotice } from './record-notice';
 import { cancelRecordGesture, createRecorder, setAppRecorder } from './record-session';
 import {
   getAppRecordState,
@@ -70,6 +71,7 @@ export function bootRecord(): void {
         .catch((e: unknown) => console.warn('[record] seek to the key frame failed', e)),
   });
   setAppRecorder(rec);
+  bootRecordNotice(rec); // TBR4: U3 b, "Keyed <Field> at f<frame>" + Undo
   setAppRecordEnv(env);
 
   const client = getEngineClient();
