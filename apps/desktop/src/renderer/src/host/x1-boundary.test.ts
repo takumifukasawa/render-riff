@@ -16,6 +16,7 @@ import * as prettier from 'prettier';
 import { describe, expect, it } from 'vitest';
 import { createGraphIo, type GraphIo } from './import-graph';
 import {
+  C5_TARGET_DECLARATION,
   collectX1Hits,
   compareX1Baseline,
   emptyBaseline,
@@ -257,6 +258,26 @@ describe('X1-2 ratchets C4 (protocol imports) and C5 (GPU / WGSL identifiers) on
     expect(problems[1]).toBe(
       "C5 count grew: packages/scene/src/shader-text.ts [wgsl]: 1 (baseline 0): editor-visible code names a GPU / WGSL / 'WebGPU' identifier. Fix: refer to the renderer by catalogue feature / param / slot id, tag shader text with its language ({language, text}) in a protocol DTO, or keep the code in the renderer (decision 0030 §4 C5).",
     );
+  });
+
+  it("C5 exemption: only the profile module's shaderTarget values are target declarations (X1-4)", () => {
+    const io = fixtureIo({
+      [ENTRY]: '',
+      [`/${C5_TARGET_DECLARATION.file}`]: [
+        "export type ShaderTarget = 'wgsl' | 'glsl-es-300' | 'three';",
+        "export const WEBGPU_PROFILE = { id: 'webgpu', shaderTarget: 'wgsl' };",
+        "export const OTHER = { shaderTarget: 'glsl-es-300', template: 'wgsl' };",
+        '',
+      ].join('\n'),
+      '/packages/features/src/slots.ts': "export const P = { shaderTarget: 'wgsl' };\n",
+    });
+    const hits = collectX1Hits(io, '/d');
+    // Other wgsl text in the profile module and any shaderTarget outside it still count.
+    expect(hits.map((h) => `${h.rule} ${h.key} ${h.count}`)).toEqual([
+      'C5 packages/features/src/profiles.ts [wgsl] 1',
+      'C5 packages/features/src/slots.ts [wgsl] 1',
+    ]);
+    expect(compareX1Baseline(hits, emptyBaseline())).toHaveLength(2);
   });
 
   it('C5: a count that fell fails until the baseline shrinks; update keeps classes and lowers counts', () => {

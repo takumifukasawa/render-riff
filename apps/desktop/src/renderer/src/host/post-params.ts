@@ -9,7 +9,6 @@
  * comparison (T408) tunes them.
  */
 import {
-  defineParams,
   ParamRegistry,
   ParamSet,
   type ParamValue,
@@ -24,15 +23,15 @@ import {
   listParams,
 } from '@render-riff/params';
 import {
-  BLOOM_MAX_LEVELS,
+  BLOOM_PARAMS,
   DEFAULT_BLOOM_SETTINGS,
   DEFAULT_FULL_PASS_SETTINGS,
   DEFAULT_GRADE_SETTINGS,
   DEFAULT_TONEMAP_SETTINGS,
-  FULL_PASS_BLENDS,
-  FULL_PASS_MODES,
+  FULL_PASS_PARAM_DECLS,
   FULL_PASS_PARAMS,
-  TONEMAP_MODES,
+  GRADE_PARAMS,
+  TONEMAP_PARAMS,
   type BloomSettings,
   type FullPassBlend,
   type FullPassMode,
@@ -41,284 +40,10 @@ import {
   type PostSettingsSource,
   type TonemapMode,
   type TonemapSettings,
-} from '@render-riff/render-graph/standard';
+} from '@render-riff/features';
 
-const B = DEFAULT_BLOOM_SETTINGS;
-const T = DEFAULT_TONEMAP_SETTINGS;
-
-export const BLOOM_PARAMS = defineParams('bloom', [
-  { id: 'enabled', label: 'bloom', group: 'post', type: 'bool', default: B.enabled, midi: true },
-  {
-    id: 'threshold',
-    label: 'threshold',
-    group: 'post',
-    type: 'float',
-    default: B.threshold,
-    min: 0,
-    max: 10,
-    midi: true,
-    description: 'Bright pass: scene-linear max channel where the bloom starts (soft knee below).',
-  },
-  {
-    id: 'knee',
-    label: 'knee',
-    group: 'post',
-    type: 'float',
-    default: B.knee,
-    min: 0,
-    max: 1,
-    midi: true,
-    description: 'Soft knee as a fraction of the threshold (0 = hard cut).',
-  },
-  {
-    id: 'intensity',
-    label: 'intensity',
-    group: 'post',
-    type: 'float',
-    default: B.intensity,
-    min: 0,
-    max: 10,
-    midi: true,
-    description: 'Scale of the added bloom energy (the level weights sum to 1).',
-  },
-  {
-    id: 'spread',
-    label: 'spread',
-    group: 'post',
-    type: 'float',
-    default: B.spread,
-    min: 0,
-    max: 1,
-    midi: true,
-    description: 'URP "scatter": 0 = tight (finest level only), 1 = widest (coarsest level only).',
-  },
-  {
-    id: 'tint',
-    label: 'tint',
-    group: 'post',
-    type: 'color',
-    default: B.tint,
-    max: 4,
-    description: 'Linear RGB multiplier of the bloom.',
-  },
-  {
-    id: 'levels',
-    label: 'levels',
-    group: 'post',
-    type: 'int',
-    default: B.levels,
-    min: 1,
-    max: BLOOM_MAX_LEVELS,
-    midi: true,
-    description: 'Blur levels (mips of half the render size); more = wider glow.',
-  },
-]);
-
-export const TONEMAP_PARAMS = defineParams('tonemap', [
-  {
-    id: 'mode',
-    label: 'tonemap',
-    group: 'post',
-    type: 'enum',
-    default: T.mode,
-    options: TONEMAP_MODES,
-    midi: true,
-    description:
-      'aces = ACES (Hill fit), narkowicz = ACES fit (Narkowicz), neutral = Khronos PBR Neutral, none = clamp.',
-  },
-  {
-    id: 'exposure',
-    label: 'exposure',
-    group: 'post',
-    type: 'float',
-    default: T.exposure,
-    min: -8,
-    max: 8,
-    midi: true,
-    unit: 'EV',
-    description: 'Scene exposure before the tonemap curve (EV stops).',
-  },
-]);
-
-const G = DEFAULT_GRADE_SETTINGS;
-
-/**
- * The built-in grade operations (T409): Recolor, Blackout, Vignette, chromatic aberration, LUT
- * strength, and `user0..3` = `rrParam(0..3)` of the user `grade()` slot. Math: grade-math.ts.
- */
-export const GRADE_PARAMS = defineParams('grade', [
-  {
-    id: 'recolor.enabled',
-    label: 'recolor',
-    group: 'grade',
-    type: 'bool',
-    default: G.recolor.enabled,
-    midi: true,
-  },
-  {
-    id: 'recolor.amount',
-    label: 'recolor amount',
-    group: 'grade',
-    type: 'float',
-    default: G.recolor.amount,
-    min: 0,
-    max: 1,
-    midi: true,
-    description: 'Mix of the luminance-mapped gradient over the picture.',
-  },
-  {
-    id: 'recolor.dark',
-    label: 'recolor dark',
-    group: 'grade',
-    type: 'color',
-    default: G.recolor.dark,
-  },
-  {
-    id: 'recolor.mid',
-    label: 'recolor mid',
-    group: 'grade',
-    type: 'color',
-    default: G.recolor.mid,
-  },
-  {
-    id: 'recolor.light',
-    label: 'recolor light',
-    group: 'grade',
-    type: 'color',
-    default: G.recolor.light,
-  },
-  {
-    id: 'blackout',
-    label: 'blackout',
-    group: 'grade',
-    type: 'float',
-    default: G.blackout,
-    min: 0,
-    max: 1,
-    midi: true,
-    description: 'Fade to black (1 = black).',
-  },
-  {
-    id: 'vignette.intensity',
-    label: 'vignette',
-    group: 'grade',
-    type: 'float',
-    default: G.vignette.intensity,
-    min: 0,
-    max: 1,
-    midi: true,
-  },
-  {
-    id: 'vignette.smoothness',
-    label: 'vignette smoothness',
-    group: 'grade',
-    type: 'float',
-    default: G.vignette.smoothness,
-    min: 0,
-    max: 1,
-    midi: true,
-    description: 'Width of the falloff (0 = only the very corners, 1 = from the centre).',
-  },
-  {
-    id: 'ca.amount',
-    label: 'chromatic aberration',
-    group: 'grade',
-    type: 'float',
-    default: G.ca.amount,
-    min: 0,
-    max: 0.05,
-    midi: true,
-    description: 'Red / blue split in UV units (0.01 = 1 % of the width at the edge).',
-  },
-  {
-    id: 'ca.radial',
-    label: 'CA radial',
-    group: 'grade',
-    type: 'float',
-    default: G.ca.radial,
-    min: 0,
-    max: 1,
-    midi: true,
-    description: '0 = constant horizontal split, 1 = grows from the centre.',
-  },
-  {
-    id: 'lut.strength',
-    label: 'LUT',
-    group: 'grade',
-    type: 'float',
-    default: G.lutStrength,
-    min: 0,
-    max: 1,
-    midi: true,
-    description: 'Mix of the 3D LUT (.cube, command grade.lut) over the picture.',
-  },
-  ...[0, 1, 2, 3].map((i) => ({
-    id: `user${i}`,
-    label: `grade user ${i}`,
-    group: 'grade',
-    type: 'float' as const,
-    default: 0,
-    min: 0,
-    max: 1,
-    midi: true,
-    description: `rrParam(${i}) in the user grade() slot.`,
-  })),
-]);
-
-const F = DEFAULT_FULL_PASS_SETTINGS;
-
-/** The full fragment-shader pass (T409): placement, blend, own resolution scale, `rrParam(0..7)`. */
-export const FULL_PASS_PARAM_DECLS = defineParams('fullpass', [
-  {
-    id: 'enabled',
-    label: 'full pass',
-    group: 'fullpass',
-    type: 'bool',
-    default: F.enabled,
-    midi: true,
-  },
-  {
-    id: 'mode',
-    label: 'placement',
-    group: 'fullpass',
-    type: 'enum',
-    default: F.mode,
-    options: FULL_PASS_MODES,
-    description:
-      'scene = before bloom (linear HDR, replaces / adds to the scene); post = after the tonemap.',
-  },
-  {
-    id: 'blend',
-    label: 'blend',
-    group: 'fullpass',
-    type: 'enum',
-    default: F.blend,
-    options: FULL_PASS_BLENDS,
-    description: 'replace = the shader output overwrites the target; add = added to it.',
-  },
-  {
-    id: 'scale',
-    label: 'scale',
-    group: 'fullpass',
-    type: 'float',
-    default: F.scale,
-    min: 0.25,
-    max: 1,
-    step: 0.25,
-    description: "The pass's own resolution scale (decision 0011 #13).",
-  },
-  ...Array.from({ length: FULL_PASS_PARAMS }, (_, i) => ({
-    id: `p${i}`,
-    label: `full pass p${i}`,
-    group: 'fullpass',
-    type: 'float' as const,
-    default: 0,
-    min: 0,
-    max: 1,
-    midi: true,
-    description: `rrParam(${i}) in the full pass shader.`,
-  })),
-]);
+/** The declarations live in the catalogue (`packages/features` post.ts, X1-4). */
+export { BLOOM_PARAMS, FULL_PASS_PARAM_DECLS, GRADE_PARAMS, TONEMAP_PARAMS };
 
 export interface PostParams {
   bloom: ParamSet<typeof BLOOM_PARAMS.params>;

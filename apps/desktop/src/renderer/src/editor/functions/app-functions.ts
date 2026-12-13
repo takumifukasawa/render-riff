@@ -33,7 +33,7 @@ import {
   DEFAULT_GRADE_GLSL,
   DEFAULT_SDF_MAP_GLSL,
   DEFAULT_SURFACE_GLSL,
-} from '@render-riff/render-graph/standard';
+} from '@render-riff/features';
 import { isSdfMapFile, SDF_MAP_SKETCH } from '@render-riff/scene';
 import { effectForLane } from '@render-riff/vfx';
 import { sanitizeFunctionFiles, type FunctionFiles } from '../../../../shared/function-files';

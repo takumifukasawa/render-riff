@@ -41,6 +41,7 @@ import {
   type ShadowFit,
   type ShadowResolution,
 } from './shadow-fit';
+import { DEFAULT_SHADOW, MAX_PCF_RADIUS, type ShadowSettings } from '@render-riff/features';
 
 export * from './shadow-fit';
 
@@ -65,29 +66,7 @@ export const NO_SHADOW_WGSL = /* wgsl */ `
 fn shadowFactor(world: vec3f, n: vec3f, lightIndex: u32) -> f32 { return 1.0; }
 `;
 
-export interface ShadowSettings {
-  enabled: boolean;
-  resolution: ShadowResolution;
-  /** Constant depth bias, in shadow texels (world size of one texel along the light). */
-  bias: number;
-  /** Receiver offset along its normal, in shadow texels. */
-  normalBias: number;
-  /** PCF kernel radius in texels (0..4; taps = (2 r + 1)^2, each a 2x2 hardware compare). */
-  pcfRadius: number;
-  /** Fitted frustum slice length from the game camera (m). */
-  distance: number;
-}
-
-export const DEFAULT_SHADOW: ShadowSettings = {
-  enabled: true,
-  resolution: '2048',
-  bias: 1,
-  normalBias: 1.5,
-  pcfRadius: 1,
-  distance: 20,
-};
-
-export const MAX_PCF_RADIUS = 4;
+export { DEFAULT_SHADOW, MAX_PCF_RADIUS, type ShadowSettings };
 
 /** Where a caster draws: the map's depth view (depth-only, load + store). */
 export interface ShadowCasterTarget {

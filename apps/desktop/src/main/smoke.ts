@@ -1,4 +1,4 @@
-import { DEFAULT_SDF_MAP_GLSL, DEFAULT_SURFACE_GLSL } from '@render-riff/render-graph/standard';
+import { DEFAULT_SDF_MAP_GLSL, DEFAULT_SURFACE_GLSL } from '@render-riff/features';
 import {
   SDF_MAP_FRAGMENT_ID,
   SURFACE_FRAGMENT_ID,

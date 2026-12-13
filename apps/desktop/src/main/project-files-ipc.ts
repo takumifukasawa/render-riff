@@ -16,7 +16,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { DEFAULT_SDF_MAP_GLSL } from '@render-riff/render-graph/standard';
+import { DEFAULT_SDF_MAP_GLSL } from '@render-riff/features';
 import { CHANNELS } from '../shared/channels';
 import { isProjectFileTarget } from '../shared/project-files';
 import { guardedHandle } from './ipc-guard';

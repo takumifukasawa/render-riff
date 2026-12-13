@@ -5,13 +5,9 @@
     "leak": ["renderer/src/engine/EngineView.tsx -> @render-riff/vfx"],
     "misplaced": [
       "renderer/src/editor/functions/app-functions.ts -> @render-riff/field",
-      "renderer/src/editor/functions/app-functions.ts -> @render-riff/render-graph",
       "renderer/src/editor/functions/app-functions.ts -> @render-riff/vfx",
-      "renderer/src/host/post-params.ts -> @render-riff/render-graph",
       "renderer/src/show/show-deck-model.ts -> @render-riff/field",
       "renderer/src/show/show-deck-model.ts -> @render-riff/vfx",
-      "renderer/src/stage3/scene/sdf-params.ts -> @render-riff/render-graph",
-      "renderer/src/stage3/scene/shadow-params.ts -> @render-riff/render-graph",
       "renderer/src/stage3/vfx/VfxHud.tsx -> @render-riff/vfx",
       "renderer/src/stage3/vfx/lane-config.ts -> @render-riff/vfx",
       "renderer/src/stage3/vfx/lane-controls.ts -> @render-riff/vfx"
@@ -23,14 +19,11 @@
       "renderer/src/frame-debugger/model.ts -> @render-riff/render-graph",
       "renderer/src/frame-debugger/store.ts -> @render-riff/render-graph"
     ],
-    "misplaced": ["renderer/src/stage3/scene/lighting-params.ts -> @render-riff/render-graph"]
+    "misplaced": []
   },
   "C3": {
     "leak": [],
-    "misplaced": [
-      "main/project-files-ipc.ts -> @render-riff/render-graph",
-      "main/smoke.ts -> @render-riff/render-graph"
-    ]
+    "misplaced": []
   },
   "C4": {
     "leak": [
@@ -59,7 +52,6 @@
   "C5": {
     "leak": {
       "main/smoke.ts [wgsl]": 2,
-      "packages/features/src/profiles.ts [wgsl]": 2,
       "renderer/src/editor/DiagnosticsPanel.tsx [wgsl]": 13,
       "renderer/src/editor/ErrorStrip.tsx [wgsl]": 1,
       "renderer/src/editor/diagnostics.ts ['WebGPU']": 1,

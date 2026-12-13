@@ -10,27 +10,16 @@
  */
 import type { RenderGraph } from '../graph';
 import { declareResource, addGraphPass } from '../graph';
-import { bloomTextures, createBloomPass, type BloomSettings } from './bloom';
-import { DEFAULT_FULL_PASS_SETTINGS, createFullPass, type FullPassSettings } from './full-pass';
+import { bloomTextures, createBloomPass } from './bloom';
+import { DEFAULT_FULL_PASS_SETTINGS, createFullPass } from './full-pass';
 import type { FrameInputs } from './fragment-contract';
 import { createGradePasses, createLutHolder, type LutHolder } from './grade';
-import { DEFAULT_GRADE_SETTINGS, type GradeSettings } from './grade-math';
-import { createTonemapPass, type TonemapSettings } from './tonemap';
+import { DEFAULT_GRADE_SETTINGS } from './grade-math';
+import { createTonemapPass } from './tonemap';
 import { createUserFragment, type UserFragment } from './user-fragment';
+import { type PostSettingsSource } from '@render-riff/features';
 
-export interface PostSettingsSource {
-  bloom(): BloomSettings;
-  /**
-   * V402: the bloom term one view's tonemap adds (the scene view's Show Flags). Absent = `bloom()`
-   * for every view. The bloom pass itself is skipped per view with `View.exclude`.
-   */
-  bloomFor?(view: string): BloomSettings;
-  tonemap(): TonemapSettings;
-  /** Absent = grade defaults (everything off). */
-  grade?(): GradeSettings;
-  /** Absent = the full pass disabled. */
-  fullPass?(): FullPassSettings;
-}
+export type { PostSettingsSource };
 
 export interface PostNames {
   bloom: string;

@@ -10,18 +10,13 @@
  */
 import type { GraphPass } from '../pass';
 import type { BloomSettings } from './bloom';
-import { exposureScale, POST_COMMON_WGSL, tonemapModeIndex, type TonemapMode } from './post-math';
+import { exposureScale, POST_COMMON_WGSL, tonemapModeIndex } from './post-math';
+import { DEFAULT_TONEMAP_SETTINGS, type TonemapSettings } from '@render-riff/features';
 
 const FRAGMENT = 2;
 const UNIFORM_COPY_DST = 0x0040 | 0x0008;
 
-export interface TonemapSettings {
-  mode: TonemapMode;
-  /** EV stops (0 = unchanged). */
-  exposure: number;
-}
-
-export const DEFAULT_TONEMAP_SETTINGS: TonemapSettings = { mode: 'aces', exposure: 0 };
+export { DEFAULT_TONEMAP_SETTINGS, type TonemapSettings };
 
 export const TONEMAP_WGSL = /* wgsl */ `
 ${POST_COMMON_WGSL}

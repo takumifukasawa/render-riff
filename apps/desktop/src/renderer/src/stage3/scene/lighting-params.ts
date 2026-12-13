@@ -2,41 +2,11 @@
  * Deferred lighting controls (T414), namespace `lighting`: MIDI targets / the registry address
  * them as `lighting.ambient` etc. Read every frame by the stage-3 view's lighting pass.
  */
-import { createParamSet, defineParams, getParam, type ParamSet } from '@render-riff/params';
-import type { LightingSettings } from '@render-riff/render-graph/standard';
+import { createParamSet, getParam, type ParamSet } from '@render-riff/params';
+import { LIGHTING_PARAMS, type LightingSettings } from '@render-riff/features';
 
-export const LIGHTING_PARAMS = defineParams('lighting', [
-  {
-    id: 'enabled',
-    label: 'deferred lighting',
-    group: 'lighting',
-    type: 'bool',
-    default: true,
-    description: 'Light the G-buffer (off: lit surfaces show only their emissive).',
-  },
-  {
-    id: 'direct',
-    label: 'lights',
-    group: 'lighting',
-    type: 'float',
-    default: 1,
-    min: 0,
-    max: 4,
-    midi: true,
-    description: 'Scale of every light entity (directional / point).',
-  },
-  {
-    id: 'ambient',
-    label: 'ambient',
-    group: 'lighting',
-    type: 'float',
-    default: 1,
-    min: 0,
-    max: 4,
-    midi: true,
-    description: 'Scale of the ambient term (cube-mip sky IBL).',
-  },
-]);
+/** The declarations live in the catalogue (`packages/features`, X1-4). */
+export { LIGHTING_PARAMS };
 
 export type LightingParamSet = ParamSet<typeof LIGHTING_PARAMS.params>;
 

@@ -23,43 +23,14 @@
  */
 import type { GraphPass } from '../pass';
 import type { TextureDecl, TextureHandle } from '../resources';
-import {
-  BLOOM_MAX_LEVELS,
-  BLUR_WGSL,
-  bloomLevelWeights,
-  POST_COMMON_WGSL,
-  type Rgb,
-} from './post-math';
+import { BLOOM_MAX_LEVELS, BLUR_WGSL, bloomLevelWeights, POST_COMMON_WGSL } from './post-math';
+import { DEFAULT_BLOOM_SETTINGS, type BloomSettings } from '@render-riff/features';
 
 /** GPUShaderStage.FRAGMENT / GPUBufferUsage.UNIFORM | COPY_DST (spec values). */
 const FRAGMENT = 2;
 const UNIFORM_COPY_DST = 0x0040 | 0x0008;
 
-export interface BloomSettings {
-  enabled: boolean;
-  /** Bright-pass threshold (linear scene value; max channel). */
-  threshold: number;
-  /** Soft knee as a fraction of the threshold (0 = hard). */
-  knee: number;
-  /** Added energy scale (linear). */
-  intensity: number;
-  /** 0..1: weight moves to the coarser levels as it grows (URP "scatter" meaning). */
-  spread: number;
-  /** Linear RGB multiplier of the bloom. */
-  tint: Rgb;
-  /** Levels (mips) used, 1..BLOOM_MAX_LEVELS (capped by the texture's mip count). */
-  levels: number;
-}
-
-export const DEFAULT_BLOOM_SETTINGS: BloomSettings = {
-  enabled: true,
-  threshold: 1,
-  knee: 0.5,
-  intensity: 1,
-  spread: 0.7,
-  tint: [1, 1, 1],
-  levels: 7,
-};
+export { DEFAULT_BLOOM_SETTINGS, type BloomSettings };
 
 /** The two textures the bloom needs: half the render size, BLOOM_MAX_LEVELS mips each. */
 export function bloomTextures(names: { levels: string; combine: string }): TextureDecl[] {
