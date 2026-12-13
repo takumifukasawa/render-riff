@@ -52,7 +52,6 @@
   "C5": {
     "leak": {
       "main/smoke.ts [wgsl]": 2,
-      "packages/features/src/profiles.ts [wgsl]": 2,
       "renderer/src/editor/DiagnosticsPanel.tsx [wgsl]": 13,
       "renderer/src/editor/ErrorStrip.tsx [wgsl]": 1,
       "renderer/src/editor/diagnostics.ts ['WebGPU']": 1,

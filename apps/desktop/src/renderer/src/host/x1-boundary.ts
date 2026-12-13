@@ -71,6 +71,27 @@ const C5_KINDS: [string, RegExp][] = [
   ["'WebGPU'", /(['"`])WebGPU\1/g],
 ];
 
+/**
+ * The one C5 exemption (X1-4, decision 0030 §3): a target profile's `shaderTarget` names the
+ * template family that target wraps the GLSL bodies in (`'wgsl'` for the editor's renderer). It
+ * declares a target; it is not a renderer leak. Only in the profile module, and only the
+ * `ShaderTarget` union and `shaderTarget:` property values: any other wgsl text there, and a
+ * `shaderTarget: 'wgsl'` in any other file, still counts.
+ */
+export const C5_TARGET_DECLARATION = {
+  file: 'packages/features/src/profiles.ts',
+  declarations: [/\btype ShaderTarget\s*=[^;]*;/g, /\bshaderTarget\s*:\s*(['"])wgsl\1/g],
+} as const;
+
+/** `text` (comments stripped) without the target declarations C5 exempts in `file`. */
+function withoutTargetDeclarations(file: string, text: string): string {
+  if (file !== C5_TARGET_DECLARATION.file) return text;
+  let out = text;
+  for (const re of C5_TARGET_DECLARATION.declarations)
+    out = out.replace(re, (m) => m.replace(/(['"])wgsl\1/g, "''"));
+  return out;
+}
+
 /** The command that rewrites the baseline (shrink only; `all` also accepts current new hits). */
 export const REGENERATE =
   'X1_UPDATE_BASELINE=1 npx vitest run apps/desktop/src/renderer/src/host/x1-boundary.test.ts';
@@ -214,7 +235,7 @@ export function collectX1Hits(io: GraphIo, desktopSrc: string): X1Hit[] {
     for (const f of sourceFilesUnder(io, io.join(repoRoot, 'packages', p, 'src'))) c5Files.add(f);
   for (const f of c5Files) {
     if (isTestFile(f)) continue;
-    const text = stripComments(io.read(f));
+    const text = withoutTargetDeclarations(rel(f), stripComments(io.read(f)));
     for (const [kind, re] of C5_KINDS) {
       const n = text.match(re)?.length ?? 0;
       if (n > 0) add('C5', `${rel(f)} [${kind}]`, `${rel(f)} [${kind}]`, n);
