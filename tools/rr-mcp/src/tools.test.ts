@@ -100,4 +100,17 @@ describe('formatError', () => {
       'hint: the timeline holds this field; key it with the timeline_apply tool (timeline.apply) on the timeline that drives it',
     );
   });
+
+  it('0032 D13: with a command, timeline.keyField through commands_run comes first', () => {
+    const text = formatError('invalid', 'not applied', {
+      path: ['ops', 0],
+      refusal: 'timeline-driven',
+      hint: 'timeline.apply',
+      command: 'timeline.keyField',
+      commandArgs: { entity: 'a', path: ['transform', 't'] },
+    });
+    expect(text.split('\n').at(-1)).toBe(
+      'hint: the timeline holds this field; key it with the commands_run tool ({"id":"timeline.keyField","args":{"entity":"a","path":["transform","t"]}}; add "value" / "frame" as needed), or with the timeline_apply tool (timeline.apply) on the timeline that drives it',
+    );
+  });
 });

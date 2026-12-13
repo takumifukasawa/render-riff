@@ -247,9 +247,19 @@ describe('scene.apply (AI03)', () => {
     const e = refusal(call);
     expect(e).toMatchObject({
       code: 'invalid',
-      data: { path: ['ops', 1], refusal: 'timeline-driven', hint: 'timeline.apply' },
+      data: {
+        path: ['ops', 1],
+        refusal: 'timeline-driven',
+        hint: 'timeline.apply',
+        // 0032 D13: the command that keys the field is named first
+        command: 'timeline.keyField',
+        commandArgs: { entity: 'a', path: ['transform', 't'] },
+      },
     });
-    expect(e.message).toContain('timeline.apply');
+    expect(e.message).toContain('timeline.keyField');
+    expect(e.message.indexOf('timeline.keyField')).toBeLessThan(
+      e.message.indexOf('timeline.apply'),
+    );
     // all or nothing
     expect(store.doc.scene.entities[0]!.transform.s).toEqual([1, 1, 1]);
     expect(log.lines.filter((l) => l.source === 'scene')).toHaveLength(1);

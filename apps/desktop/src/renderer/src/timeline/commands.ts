@@ -13,6 +13,13 @@
  * - `timeline.toggleRecord` {on?} (decision 0031 D17; no default key): Record mode on / off (flips
  *   without `on`). Needs no focus: the palette and the API run it. Turning on needs a timeline
  *   shown in the panel and played by a director; an answer {on, file}.
+ * - `timeline.keyField` {entity, path, director?, frame?, value?} / `timeline.removeFieldKey`
+ *   {entity, path, director?, frame?} (decision 0032 D13): what an Inspector key marker click does,
+ *   for the API (source `api` only). The target: `director` (its timeline), else the click target
+ *   (Record's pinned one, else the panel's); `director` is required when no panel shows a
+ *   timeline. No seek: the tick is `frame` or the director's current key frame. `value` keys as is
+ *   (an existing key's value is replaced). One timeline undo step, never a scene write; the answer
+ *   {seq, file, director, tick, frame, action, keys}.
  *
  * Keys and the palette need the Timeline panel focused; the external API (source `api`) has no
  * focus and runs them when they have something to act on.
@@ -43,6 +50,17 @@ import { getTimelineDocs } from './docs-boot';
 import { getTimelinePanel, timelineFocused, type TimelinePanelHandle } from './commands-panel';
 import { getAppRecordState } from './record-state';
 import { recordUnavailable, toggleRecord } from './record-ui';
+import {
+  getAppRecorder,
+  keyFieldAt,
+  targetOf,
+  type KeyTarget,
+  type Recorder,
+} from './record-session';
+import { editorTimelineEditing } from '../api/editor/timeline';
+import { getEditorScene } from '../scene/scene-boot';
+import type { EditorScene } from '../scene/scene-store';
+import { TIMELINE_DIRECTOR_COMPONENT } from '@render-riff/scene';
 
 export type TimelineEditDeps = {
   docs(): TimelineDocs | null;
@@ -55,6 +73,15 @@ export type TimelineEditDeps = {
     toggle(on: boolean | undefined): { on: boolean; file: string | null; refusal: string | null };
     unavailable(): string | null;
     isOn(): boolean;
+  };
+  /** 0032 D13: `timeline.keyField` / `removeFieldKey` (absent: not registered). */
+  keys?: {
+    recorder(): Recorder | null;
+    store(): EditorScene | null;
+    /** The seq of the batch sent to the output (after the edit). */
+    seq(): number;
+    /** The answer can carry a seq (checked before anything applies; absent: always). */
+    ready?(): boolean;
   };
 };
 
@@ -101,6 +128,55 @@ const STEP_ARGS = {
       : 'delta must be a non-zero whole number of frames';
   },
 } as const;
+
+const NO_KEY_TARGET =
+  'no Timeline panel shows a timeline: pass {director} (the timeline director to key into)';
+const KEY_FIELD_REASON =
+  'For the external API (commands.run); in the editor click the key marker of an Inspector row';
+
+type KeyFieldArgs = {
+  entity: string;
+  path: (string | number)[];
+  director?: TimelineDirectorParam;
+  frame?: number;
+  value?: number | number[];
+};
+
+/** The args of `timeline.keyField` (with `value`) / `timeline.removeFieldKey`. */
+const keyFieldArgs = (withValue: boolean) =>
+  ({
+    schema: {
+      type: 'object',
+      required: ['entity', 'path'],
+      properties: {
+        entity: { type: 'string', minLength: 1, description: 'The entity id.' },
+        path: {
+          type: 'array',
+          minItems: 1,
+          items: { type: ['string', 'integer'] },
+          description:
+            'The field as in scene.apply, e.g. ["transform", "t"] or ["components", "<id>", "data", "<prop>"] (a channel: [..., 0]).',
+        },
+        director: TIMELINE_DIRECTOR_PARAM_SCHEMA,
+        frame: {
+          type: 'integer',
+          minimum: 0,
+          description: "Display frame (default: the director's current key frame; no seek).",
+        },
+        ...(withValue
+          ? {
+              value: {
+                type: ['number', 'array'],
+                items: { type: 'number' },
+                description:
+                  'The key value as is (a number, or a tuple for a tuple field); default: the curve value at the tick, else the value shown.',
+              },
+            }
+          : {}),
+      },
+      additionalProperties: false,
+    },
+  }) as const;
 
 /** The timeline edit commands over `deps` (resolved per run). */
 export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
@@ -156,6 +232,83 @@ export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
     optional: true,
   } as const;
   const record = deps.record;
+  const keys = deps.keys;
+
+  /** `timeline.keyField` / `removeFieldKey` (0032 D13). */
+  const keyFieldRun = (action: 'add' | 'remove') => (args?: unknown) => {
+    const k = keys!;
+    const id = action === 'add' ? 'timeline.keyField' : 'timeline.removeFieldKey';
+    const a = args as KeyFieldArgs;
+    const rec = k.recorder();
+    const store = k.store();
+    if (!rec || !store || (k.ready && !k.ready()))
+      throw createApiError('noEditor', 'the scene is not loaded yet; nothing was keyed');
+    let target: KeyTarget | null;
+    if (a.director) {
+      const c = store.doc.scene.entities
+        .find((e) => e.id === a.director!.entity)
+        ?.components.find(
+          (x) => x.id === a.director!.component && x.type === TIMELINE_DIRECTOR_COMPONENT,
+        );
+      if (!c)
+        throw createApiError(
+          'invalid',
+          `${id}: no timeline director ${a.director.entity}/${a.director.component}`,
+          {
+            path: ['args', 'director'],
+          },
+        );
+      const file = (c.data as { timeline?: unknown } | undefined)?.timeline;
+      if (typeof file !== 'string' || file === '')
+        throw createApiError('invalid', `${id}: the director plays no timeline`, {
+          path: ['args', 'director'],
+        });
+      if (a.director.timeline !== undefined && a.director.timeline !== file)
+        throw createApiError(
+          'invalid',
+          `${id}: the director plays "${file}", not "${a.director.timeline}"`,
+          {
+            path: ['args', 'director', 'timeline'],
+          },
+        );
+      target = {
+        file,
+        director: { entity: a.director.entity, component: a.director.component },
+        record: false,
+      };
+    } else target = targetOf(rec);
+    if (!target)
+      throw createApiError('disabled', `${id}: ${NO_KEY_TARGET}`, { reason: 'noTarget' });
+    const r = keyFieldAt(
+      rec,
+      {
+        store,
+        entity: a.entity,
+        row: { kind: 'path', path: a.path },
+        action,
+        label: `${a.entity} ${a.path.join('.')}`,
+        shown: null,
+      },
+      {
+        target,
+        source: 'api',
+        ...(a.frame !== undefined ? { frame: a.frame } : {}),
+        ...(action === 'add' && a.value !== undefined ? { value: a.value } : {}),
+      },
+    );
+    if (!r.ok) throw createApiError(r.kind, `${id}: ${r.problem}`, { reason: r.reason });
+    return {
+      seq: k.seq(),
+      file: r.file,
+      director: r.director,
+      tick: r.tick,
+      frame: r.frame,
+      action: r.action,
+      keys: r.keys,
+      ...(r.note ? { note: r.note } : {}),
+    };
+  };
+  const apiOnly = (_a?: unknown, source?: CommandSource) => source === 'api';
 
   return [
     ...(record
@@ -178,6 +331,27 @@ export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
               'Record needs a timeline shown in the Timeline panel and played by a director',
             args: recordArgs,
             checked: () => record.isOn(),
+          } satisfies Command,
+        ]
+      : []),
+    ...(keys
+      ? [
+          {
+            id: 'timeline.keyField',
+            title: 'Timeline: Key an entity field at the playhead or a frame (API)',
+            run: keyFieldRun('add'),
+            enabled: apiOnly,
+            disabledReason: KEY_FIELD_REASON,
+            args: keyFieldArgs(true),
+          } satisfies Command,
+          {
+            id: 'timeline.removeFieldKey',
+            title: "Timeline: Remove an entity field's key at the playhead or a frame (API)",
+            run: keyFieldRun('remove'),
+            enabled: apiOnly,
+            disabledReason: KEY_FIELD_REASON,
+            args: keyFieldArgs(false),
+            effects: ['destructive'],
           } satisfies Command,
         ]
       : []),
@@ -305,6 +479,12 @@ export function registerTimelineEditCommands(reg: CommandRegistry): () => void {
         toggle: (on) => toggleRecord(on),
         unavailable: () => recordUnavailable(),
         isOn: () => getAppRecordState().on,
+      },
+      keys: {
+        recorder: getAppRecorder,
+        store: () => getEditorScene()?.store ?? null,
+        seq: () => editorTimelineEditing.seq(),
+        ready: () => editorTimelineEditing.ready?.() ?? true,
       },
     }),
   );

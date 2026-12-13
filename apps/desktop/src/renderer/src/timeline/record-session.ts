@@ -685,6 +685,13 @@ export function keyFieldAt(rec: Recorder, req: KeyFieldRequest, at: KeyFieldAt):
   const tick =
     at.frame !== undefined ? at.frame * tpf : view ? playheadTick(view, env.now()) : null;
   if (tick === null) return refused('disabled', 'output', 'no timeline state from the output yet');
+  // the API names no row: the value shown is the entity's (the output's held values when fresh)
+  const shown =
+    at.value ??
+    req.shown ??
+    (at.source === 'api' && req.row.kind === 'path'
+      ? numericValue(valueAtPath(apiShownEntity(rec, t.entity, director), req.row.path))
+      : null);
   const r = keyFieldOps({
     index: {
       asset: t.start,
@@ -697,7 +704,7 @@ export function keyFieldAt(rec: Recorder, req: KeyFieldRequest, at: KeyFieldAt):
     field,
     tick,
     action: req.action,
-    shown: at.value ?? req.shown,
+    shown,
     ...(at.value !== undefined ? { replace: true } : {}),
   });
   if (!r.ok)
@@ -734,6 +741,13 @@ export function keyFieldAt(rec: Recorder, req: KeyFieldRequest, at: KeyFieldAt):
   if (at.source !== 'api' && !env.playing() && view && view.director.tick !== r.tick)
     rec.deps.seek?.(director, r.tick);
   return answer;
+}
+
+/** The entity as the output shows it when its stamp is fresh for `director` (RR4), else authored. */
+function apiShownEntity(rec: Recorder, entity: Entity, director: StampDirector): Entity {
+  const eff = rec.values?.effective;
+  if (!eff || stampTickOf(eff.stamp, director, recordStampGuard(rec)) === null) return entity;
+  return heldEntityOf(entity, eff.held);
 }
 
 /** A marker click (0032 D1): the target is `targetOf`, the tick the director's playhead. */

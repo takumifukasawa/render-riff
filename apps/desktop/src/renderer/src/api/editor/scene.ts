@@ -40,6 +40,8 @@ export const DEFAULT_API_EDIT_LABEL = 'API edit';
 
 /** D24: the method that keys a timeline-held field (the `timeline-driven` refusal's `data.hint`). */
 export const TIMELINE_DRIVEN_HINT = 'timeline.apply';
+/** 0032 D13: the command named first (`data.command`, run with `commands.run`). */
+export const TIMELINE_DRIVEN_COMMAND = 'timeline.keyField';
 
 function loaded(rt: EditorSceneRuntime | null): EditorSceneRuntime {
   if (!rt) throw createApiError('noEditor', 'the scene is not loaded yet');
@@ -102,7 +104,8 @@ export type ScriptDrivenFields = () => readonly { id: string; fields: readonly s
  * TL11 (0028 §5): the same for a field the timeline layer holds (`timelineDriven`; Play and Edit
  * Preview), `data.refusal: 'timeline-driven'`. Decision 0031 D24: the API never records (Record
  * mode is the editor UI's): the refusal stays with Record on, and `data.hint: 'timeline.apply'`
- * names the way to key the field.
+ * names the way to key the field; 0032 D13 names `data.command: 'timeline.keyField'` (with
+ * `data.commandArgs` {entity, path}, run through `commands.run`) first.
  */
 export function sceneApply(
   rt: EditorSceneRuntime | null,
@@ -121,12 +124,14 @@ export function sceneApply(
   const held = scriptDrivenOpIndex(ops, timelineDriven(), store.doc.scene);
   if (held >= 0) {
     const op = ops[held] as Extract<SceneOp, { op: 'set' }>;
-    const detail = `${op.id} ${op.path.join('.')} is driven by the timeline (read-only while it holds the field; key it with timeline.apply)`;
+    const detail = `${op.id} ${op.path.join('.')} is driven by the timeline (read-only while it holds the field; key it with commands.run ${TIMELINE_DRIVEN_COMMAND} {entity, path, value?}, or edit the timeline with ${TIMELINE_DRIVEN_HINT})`;
     reportOpRefusal(store, label, detail, op.id);
     throw createApiError('invalid', `${label} was not applied: ${detail}`, {
       path: ['ops', held],
       refusal: 'timeline-driven',
       hint: TIMELINE_DRIVEN_HINT,
+      command: TIMELINE_DRIVEN_COMMAND,
+      commandArgs: { entity: op.id, path: op.path },
       detail,
     });
   }
