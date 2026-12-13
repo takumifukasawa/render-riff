@@ -99,6 +99,7 @@
 
 - **Paused Play off a frame (review spec M1 / state M4).** Adopted: a record press in paused Play starts when the shown frame's stamp tick rounds to the same display frame as the key tick; the key goes to that nearest frame (at most half a frame from the shown pose); no seek in Play (D1 unchanged). Rejected: refusing with "step to a frame (, / .) first" (correct keys, one more step every time); seeking to the frame on press in Play (changes D1, runs scripts' `onSeek`).
 - **U7 extension into a clip ease (review spec M2).** Adopted: extending a clip sets the ease on the extended side to 0 (extend-start: `easeIn`, extend-end: `easeOut`), the key notice says so ("ease in removed"), and the same undo step restores it. Rejected: refusing with a reason (dead end for a normal edit, the reason U7 c was dropped); a new gap clip (the value jumps, U7 b was dropped).
+- **Small typed changes (review spec L3, orchestrator).** A typed inspector value is keyed whenever it differs from the shown value by more than 1e-6 (float noise only), not by half a drag step: D4 makes the typed value the key value.
 
 ## Tasks
 
