@@ -13,6 +13,7 @@ import {
   frameOfTick,
   undoPageRecordNotice,
   useRecordNotice,
+  useRecordNoticeUndoProblem,
   type RecordNotice,
 } from '../timeline/record-notice';
 import { useSyncExternalStore } from 'react';
@@ -55,7 +56,12 @@ export function RecordBadge(p: {
 }
 
 /** The key notice with its Undo. */
-export function RecordKeyNotice(p: { notice: RecordNotice; onUndo: () => void }) {
+export function RecordKeyNotice(p: {
+  notice: RecordNotice;
+  onUndo: () => void;
+  /** Why Undo cannot remove exactly that key now (null / absent: it can). */
+  undoProblem?: string | null;
+}) {
   return (
     <div
       className="rr-rec-notice"
@@ -67,7 +73,13 @@ export function RecordKeyNotice(p: { notice: RecordNotice; onUndo: () => void })
       <Tooltip text={p.notice.text} ifTruncated>
         <span className="rr-truncate">{p.notice.text}</span>
       </Tooltip>
-      <Button size="sm" data-testid="scene-view-key-undo" onClick={p.onUndo}>
+      <Button
+        size="sm"
+        data-testid="scene-view-key-undo"
+        onClick={p.onUndo}
+        disabled={!!p.undoProblem}
+        {...(p.undoProblem ? { tip: p.undoProblem } : {})}
+      >
         Undo
       </Button>
     </div>
@@ -81,6 +93,7 @@ export function RecordKeyNotice(p: { notice: RecordNotice; onUndo: () => void })
 export function RecordOverlay() {
   const ui = useRecordUi();
   const notice = useRecordNotice();
+  const undoProblem = useRecordNoticeUndoProblem();
   const ev = useEngineEvent('timeline.state');
   const state = getAppRecordState();
   const get = () => getEditorScene()?.store ?? null;
@@ -100,7 +113,13 @@ export function RecordOverlay() {
       {ui.on && ui.file && (
         <RecordBadge file={ui.file} frame={frame} suspended={ui.suspended} play={play} />
       )}
-      {notice && <RecordKeyNotice notice={notice} onUndo={() => void undoPageRecordNotice()} />}
+      {notice && (
+        <RecordKeyNotice
+          notice={notice}
+          onUndo={() => void undoPageRecordNotice()}
+          undoProblem={undoProblem}
+        />
+      )}
     </>
   );
 }

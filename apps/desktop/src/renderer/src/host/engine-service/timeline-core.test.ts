@@ -119,6 +119,7 @@ function setup(scene: Scene, files = snap(1, ok())) {
   const runner = createScriptRunner({ registry });
   const core = createTimelineCore(runner.timelineStack, (m) => warnings.push(m));
   setTimelineSnapshot(core, files);
+  const mirror = { seq: 7 };
   const sc = { scene };
   const s = {
     get scene() {
@@ -129,7 +130,7 @@ function setup(scene: Scene, files = snap(1, ok())) {
     },
   };
   setTimelineEvaluatorScriptRunner(runner, (_ctx, f) => {
-    const clock = evaluateTimelineCore(core, s.scene, f.dt, 7);
+    const clock = evaluateTimelineCore(core, s.scene, f.dt, mirror.seq);
     return clock ? { clock } : null;
   });
   const withProbes = (sceneIn: Scene): Scene => ({
@@ -152,7 +153,7 @@ function setup(scene: Scene, files = snap(1, ok())) {
     setTimelineCorePlaying(core, on);
     setPlayingScriptRunner(runner, on);
   };
-  return { core, runner, warnings, log, run, x, y, play, s };
+  return { core, runner, warnings, log, run, x, y, play, s, mirror };
 }
 
 const seconds = (core: TimelineCore) => timelineCoreState(core).seconds;
@@ -625,7 +626,8 @@ describe('TBR2: the {director: tick} stamp (0031 D16)', () => {
     t.play(true);
     t.run();
     const a = timelineCoreStamp(t.core, null, 'x')!;
-    expect(a[STAMP_SEQ_KEY]).toBe(t.core.snapshotSeq);
+    // RR4: the stamp names the mirror batch (one series with the editor's) the frame evaluated
+    expect(a[STAMP_SEQ_KEY]).toBe(7);
     expect(a[selectionStampKey('x')]).toBe(1);
     expect(timelineCoreStamp(t.core, a, 'x')).toBe(a);
     const b = timelineCoreStamp(t.core, a, 'y')!;
@@ -635,15 +637,13 @@ describe('TBR2: the {director: tick} stamp (0031 D16)', () => {
     const none = timelineCoreStamp(t.core, b, null)!;
     expect(none).not.toBe(b);
     expect(Object.keys(none)).toHaveLength(2);
-    // a new timeline snapshot is built from on the next evaluating frame: a new stamp then, not before
-    const before = t.core.snapshotSeq;
-    expect(
-      setTimelineSnapshot(t.core, snap(before + 1, ok('intro'), ok('lift', asset(1000, 1, 0, 20)))),
-    ).toBe(true);
+    // a new mirror batch (a timeline edit / snapshot) is built from on the next evaluating frame:
+    // a new stamp then, not before
+    t.mirror.seq = 8;
     expect(timelineCoreStamp(t.core, none, null)).toBe(none);
     t.run();
     const c = timelineCoreStamp(t.core, none, null)!;
     expect(c).not.toBe(none);
-    expect(c[STAMP_SEQ_KEY]).toBe(before + 1);
+    expect(c[STAMP_SEQ_KEY]).toBe(8);
   });
 });

@@ -37,6 +37,7 @@ import {
   sceneWorlds,
   type GizmoMove,
 } from './gizmo-scene';
+import { selectionStampKey, STAMP_SEQ_KEY } from '../host/effective-values';
 import {
   deferGizmoMove,
   GIZMO_STALE_REASON,
@@ -315,6 +316,40 @@ describe('recordOptsOf: the frame on screen', () => {
     expect(o.fresh!(isKey)).toBe(true);
     const later = recordOptsOf(scene, 'cube', DIRECTOR, { [stampKey]: KEY_TICK + TPF }, () => {});
     expect(later.fresh!(isKey)).toBe(false);
+  });
+
+  it('RR4: a stamp older than the editor timeline version, or for another selection, is not fresh', () => {
+    const stamp = {
+      [stampKey]: KEY_TICK,
+      [STAMP_SEQ_KEY]: 4,
+      [selectionStampKey('cube')]: 1,
+    };
+    const of = (guard: { seq: number; selected: string }) =>
+      recordOptsOf(scene, 'cube', DIRECTOR, stamp, () => {}, guard).fresh!(isKey);
+    expect(of({ seq: 4, selected: 'cube' })).toBe(true);
+    expect(of({ seq: 5, selected: 'cube' })).toBe(false); // a timeline commit not in the frame yet
+    expect(of({ seq: 4, selected: 'other' })).toBe(false); // the selection changed
+  });
+
+  it('RR4: a press right after a timeline commit waits for a frame that has it (deferred, not the old pose)', () => {
+    const stamp = (seq: number) => ({
+      [stampKey]: KEY_TICK,
+      [STAMP_SEQ_KEY]: seq,
+      [selectionStampKey('cube')]: 1,
+    });
+    let frame = stamp(4);
+    let staled = 0;
+    const attempt = () => {
+      const o = recordOptsOf(scene, 'cube', DIRECTOR, frame, () => staled++, {
+        seq: 5,
+        selected: 'cube',
+      });
+      return o.fresh!(isKey) ? 'started' : (o.stale!(), STALE_FRAME);
+    };
+    expect(attempt()).toBe(STALE_FRAME);
+    expect(staled).toBe(1);
+    frame = stamp(5);
+    expect(attempt()).toBe('started');
   });
 
   it('no stamp, another director or no director: never fresh', () => {

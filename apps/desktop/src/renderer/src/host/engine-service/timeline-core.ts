@@ -141,7 +141,7 @@ export type TimelineCore = {
   starting: boolean;
   /** Seq of the last frame that evaluated. */
   seq: number | null;
-  /** RR3: the timeline snapshot version (`snapshotSeq`) the last evaluating frame built from. */
+  /** RR3 / RR4: the mirror batch seq (else `snapshotSeq`) the last evaluating frame built from. */
   evalSnapshotSeq: number;
   /** RR3: the last stamp handed out, its key count and the selection key it was made for. */
   stampOut: EffectiveStamp | null;
@@ -575,7 +575,8 @@ export function evaluateTimelineCore(
   if (core.conflictsDirty) warnConflicts(core);
   if (!any) return null;
   core.seq = seq;
-  core.evalSnapshotSeq = core.snapshotSeq;
+  // RR4: the mirror batch (one series with the editor's scene / timeline batches) built from
+  core.evalSnapshotSeq = seq ?? core.snapshotSeq;
   core.frames++;
   return main;
 }

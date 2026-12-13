@@ -173,4 +173,23 @@ describe('Scene view overlay parts', () => {
     click(tid('scene-view-key-undo')!);
     expect(onUndo).toHaveBeenCalledTimes(1);
   });
+
+  it('RR4: the notice Undo is disabled with the reason as its tip while the key cannot be undone', () => {
+    const onUndo = vi.fn();
+    const reason = 'the key was changed or removed since (undo it in the Timeline panel)';
+    act(() =>
+      root.render(
+        <RecordKeyNotice
+          notice={{ id: 1, text: 'Keyed Cube transform.t at f6', file: 'a' }}
+          onUndo={onUndo}
+          undoProblem={reason}
+        />,
+      ),
+    );
+    const b = tid('scene-view-key-undo') as HTMLButtonElement;
+    expect(b.disabled).toBe(true);
+    click(b);
+    expect(onUndo).not.toHaveBeenCalled();
+    expect(document.body.innerHTML).toContain(reason);
+  });
 });

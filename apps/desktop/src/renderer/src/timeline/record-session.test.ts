@@ -8,6 +8,7 @@ import {
 } from '@render-riff/scene';
 import { createTimelineAsset, type PropertyTrack, type TimelineAsset } from '@render-riff/timeline';
 import { appSceneRegistry } from '../scene/app-registry';
+import { selectionStampKey, STAMP_SEQ_KEY } from '../host/effective-values';
 import { beginValueDrag, setActorEnabled, setEntityValue } from '../scene/scene-edits';
 import {
   beginPlayEditorScene,
@@ -97,7 +98,7 @@ type Env = RecordEnv & {
   preview: Mock<(on: boolean) => void>;
 };
 
-function setup(opts: { tick?: number; primary?: string } = {}) {
+function setup(opts: { tick?: number; primary?: string; syncSeq?: number } = {}) {
   const scene: Scene = { version: 7, entities: [directorEntity('main'), cube()] };
   const store = createEditorScene('main', scene);
   const docs = createTimelineDocs({
@@ -169,6 +170,7 @@ function setup(opts: { tick?: number; primary?: string } = {}) {
     setTimer,
     clearTimer,
     ...(opts.primary !== undefined ? { primary: () => opts.primary ?? null } : {}),
+    ...(opts.syncSeq !== undefined ? { syncSeq: () => opts.syncSeq! } : {}),
   });
   // the scene-op spy: every scene-layer op the store emits
   const sceneOps: SceneOp[] = [];
@@ -851,5 +853,58 @@ describe('the inspector refusal note clears (review spec L5)', () => {
     const drag = beginFieldDrag(s.store, 'cube', ['transform', 't', 0], 'Drag', opts(s.rec))!;
     expect(s.state.refusal).toBeNull();
     drag.cancel();
+  });
+});
+
+describe('the stamp guard at the inspector press (RR4)', () => {
+  const guarded = (seq: number, selected = 'cube'): ScriptValuesEvent =>
+    ({
+      patch: {},
+      effective: {
+        held: { cube: { transform: { t: [9, 2, 3] } } },
+        stamp: {
+          ...stampOf(10 * TPF),
+          [STAMP_SEQ_KEY]: seq,
+          [selectionStampKey(selected)]: 1,
+        },
+      },
+    }) as unknown as ScriptValuesEvent;
+  const shownAt9 = (s: Setup): Entity => {
+    const c = cubeOf(s);
+    return { ...c, transform: { ...c.transform, t: [9, 2, 3] } } as Entity;
+  };
+  const startAfterDrag = (s: Setup): unknown => {
+    const drag = beginFieldDrag(
+      s.store,
+      'cube',
+      ['transform', 't', 0],
+      'Drag',
+      opts(s.rec, shownAt9(s)),
+    )!;
+    drag.update(4);
+    s.runFrames();
+    drag.end();
+    return s.rec.echoes[0]?.before;
+  };
+
+  it('a stamp older than the editor timeline version starts from the document value', () => {
+    const s = setup({ syncSeq: 5, primary: 'cube' });
+    on(s);
+    s.rec.values = guarded(4);
+    expect(startAfterDrag(s)).toBe(1);
+  });
+
+  it('a stamp for another selection starts from the document value', () => {
+    const s = setup({ syncSeq: 5, primary: 'cube' });
+    on(s);
+    s.rec.values = guarded(5, 'other');
+    expect(startAfterDrag(s)).toBe(1);
+  });
+
+  it('a fresh stamp starts from the picture (the shown value)', () => {
+    const s = setup({ syncSeq: 5, primary: 'cube' });
+    on(s);
+    s.rec.values = guarded(5);
+    expect(startAfterDrag(s)).toBe(9);
   });
 });
