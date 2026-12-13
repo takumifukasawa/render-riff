@@ -608,3 +608,28 @@ describe('enabled on every component (V604, decision 0024 Open 3)', () => {
     ).toThrow(/mesh\.enabled must be a boolean/);
   });
 });
+
+describe('ComponentTypeDef.feature (X1, decision 0030 §2)', () => {
+  it('core types that only a renderer feature gives meaning name it; the rest are core', () => {
+    const r = createCoreRegistry();
+    const feature = (id: string) => r.components.get(id)?.feature;
+    expect(feature('sdf')).toBe('sdf');
+    expect(feature('particles')).toBe('vfx.lane');
+    expect(feature('postProcess')).toBe('post.tonemap');
+    expect(feature('mesh')).toBeUndefined();
+    expect(feature('light')).toBeUndefined();
+  });
+
+  it('a registered type keeps its feature', () => {
+    const r = createCoreRegistry();
+    registerComponentType(r, {
+      id: 'fog',
+      label: 'Fog',
+      owner: 'core',
+      addable: true,
+      feature: 'post.fog',
+      defaultData: () => ({}),
+    });
+    expect(r.components.get('fog')?.feature).toBe('post.fog');
+  });
+});

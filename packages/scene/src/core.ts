@@ -134,6 +134,7 @@ export function registerCoreTypes(r: SceneRegistry): void {
     addable: true,
     id: 'sdf',
     label: 'SDF Object',
+    feature: 'sdf',
     icon: 'sdf',
     owner: 'core',
     defaultData: () => ({
@@ -220,6 +221,7 @@ export function registerCoreTypes(r: SceneRegistry): void {
     addable: true,
     id: 'particles',
     label: 'Particles',
+    feature: 'vfx.lane',
     icon: 'particles',
     owner: 'core',
     defaultData: () => ({ lane: FREE_PARTICLES_LANE, enabled: true }),

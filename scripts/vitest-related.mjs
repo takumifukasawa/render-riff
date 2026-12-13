@@ -29,6 +29,7 @@ export const STRUCTURAL_TESTS = [
   `${R}/commands/keymap.test.ts`,
   `${R}/scene/extensions.test.ts`,
   'apps/desktop/src/shared/build-flags.test.ts',
+  'packages/features/src/coverage.test.ts',
 ];
 const STRUCTURAL_PREFIXES = ['apps/desktop/src/', 'packages/'];
 

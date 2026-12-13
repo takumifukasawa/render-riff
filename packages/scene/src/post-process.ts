@@ -199,6 +199,8 @@ export function registerPostProcessType(r: SceneRegistry): void {
     label: POST_PROCESS_LABEL,
     icon: 'post-process',
     owner: 'core',
+    // X1 (0030 §2): the volume's values feed the post chain; tone mapping is its always-on stage
+    feature: 'post.tonemap',
     defaultData: () => postProcessData(),
     validate: (d) => postProcessProblem(d),
   });

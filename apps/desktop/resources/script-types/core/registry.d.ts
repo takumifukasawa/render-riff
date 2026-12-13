@@ -44,6 +44,14 @@ export type ComponentTypeDef = {
   /** Components an entity with this component carries (added with it, cannot be removed). */
   requires?: readonly string[];
   /**
+   * X1 (decision 0030 §2): the renderer feature that gives this component meaning (a feature id
+   * of `@render-riff/features`, e.g. `sdf`, `vfx.lane`); absent = every renderer draws or reads it
+   * (core). An export target without the feature keeps the component's data unchanged and reports
+   * it (F6). Not `requires` (that names components). The ids are checked by the features package's
+   * coverage test (C8).
+   */
+  feature?: string;
+  /**
    * Output systems an entity with this primary switches on while its data is not
    * `enabled: false` (the stage-3 views know `capture`: the capture background + gizmo). How an
    * extension's type reaches a core system without the core naming the extension.
