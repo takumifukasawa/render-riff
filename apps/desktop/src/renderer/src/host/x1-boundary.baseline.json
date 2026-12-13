@@ -2,19 +2,12 @@
   "_regenerate": "X1_UPDATE_BASELINE=1 npx vitest run apps/desktop/src/renderer/src/host/x1-boundary.test.ts",
   "_classes": "leak = renderer coupling that stays until a DTO / protocol message replaces it; misplaced = neutral data or editor code that lives in a renderer package / directory and moves out (decision 0030 §5 X1-4 / X1-5); C4 / C5 misplaced = a neutral type outside the modules the protocol may import (moves to host/protocol/** or packages/features), or renderer-only code outside the renderer directories (moves into them)",
   "C1": {
-    "leak": ["renderer/src/engine/EngineView.tsx -> @render-riff/vfx"],
+    "leak": [],
     "misplaced": [
-      "renderer/src/editor/functions/app-functions.ts -> @render-riff/field",
       "renderer/src/editor/functions/app-functions.ts -> @render-riff/render-graph",
-      "renderer/src/editor/functions/app-functions.ts -> @render-riff/vfx",
       "renderer/src/host/post-params.ts -> @render-riff/render-graph",
-      "renderer/src/show/show-deck-model.ts -> @render-riff/field",
-      "renderer/src/show/show-deck-model.ts -> @render-riff/vfx",
       "renderer/src/stage3/scene/sdf-params.ts -> @render-riff/render-graph",
-      "renderer/src/stage3/scene/shadow-params.ts -> @render-riff/render-graph",
-      "renderer/src/stage3/vfx/VfxHud.tsx -> @render-riff/vfx",
-      "renderer/src/stage3/vfx/lane-config.ts -> @render-riff/vfx",
-      "renderer/src/stage3/vfx/lane-controls.ts -> @render-riff/vfx"
+      "renderer/src/stage3/scene/shadow-params.ts -> @render-riff/render-graph"
     ]
   },
   "C2": {
@@ -80,8 +73,6 @@
       "renderer/src/engine/status.ts",
       "renderer/src/stage3/Stage3Readouts.tsx",
       "renderer/src/stage3/Stage3View.tsx",
-      "renderer/src/stage3/background/params.ts",
-      "renderer/src/stage3/camera/camera-params.ts",
       "renderer/src/stage3/camera/conventions.ts",
       "renderer/src/stage3/camera/free-camera.ts",
       "renderer/src/stage3/camera/mat4.ts",
@@ -95,7 +86,6 @@
       "renderer/src/stage3/scene/shadow-params.ts",
       "renderer/src/stage3/stage3-shell.ts",
       "renderer/src/stage3/vfx/VfxHud.tsx",
-      "renderer/src/stage3/vfx/lane-config.ts",
       "renderer/src/stage3/vfx/lane-controls.ts",
       "renderer/src/stage3/vfx/param-overlay.ts",
       "renderer/src/stage3/view/input.ts",

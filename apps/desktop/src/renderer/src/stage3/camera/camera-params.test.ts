@@ -6,7 +6,9 @@ import {
   registerParamSet,
   resolveParam,
 } from '@render-riff/params';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import type { CameraFitMode } from '@render-riff/features';
+import type { FitMode } from './projection';
 import { DEFAULT_ORBIT, ORBIT_PARAM_IDS } from '@render-riff/scene';
 import { createCameraRig, pushCaptureCameraRig, captureViewCameraRig } from './camera-rig';
 import type { OrientationMode } from './pose-orientation';
@@ -102,5 +104,11 @@ describe('camera params (fit mode / crop offset)', () => {
       default: DEFAULT_ORBIT.distance,
       midi: true,
     });
+  });
+});
+
+describe('camera params (catalogue, X1-5)', () => {
+  it("the catalogue's fit modes are the projection's", () => {
+    expectTypeOf<CameraFitMode>().toEqualTypeOf<FitMode>();
   });
 });

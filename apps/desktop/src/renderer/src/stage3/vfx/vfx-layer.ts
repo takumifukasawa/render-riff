@@ -19,7 +19,7 @@ import { createApplyController, type ApplyOutcome } from '../../live/apply-contr
 export type AppVfxLayer = VfxLayer<ApplyOutcome, EditorDiagnostic>;
 export type VfxLaneStats = PackageLaneStats;
 
-import { appLaneConfig } from './lane-config';
+import { appLaneConfig } from '../../../../shared/lane-config';
 
 export { appLaneConfig };
 

@@ -7,7 +7,7 @@
 import { useEffect, useRef } from 'react';
 import { useEngineEvent } from '../host/engine-client';
 import { getOutputSurfaces, attachOutputSurfaces } from '../host/surfaces';
-import { FREE_LAYOUT } from '@render-riff/vfx';
+import { FREE_PARTICLES_DEFAULT_COUNT } from '@render-riff/features';
 import { describeStatus } from './status';
 
 export function EngineCanvas() {
@@ -46,7 +46,7 @@ export function EngineStatusLine({ show = false }: { show?: boolean } = {}) {
         <>
           {' '}
           · {(hud?.fps ?? 0).toFixed(0)} fps ·{' '}
-          {(hud?.particleCount ?? FREE_LAYOUT.defaultParticleCount).toLocaleString()} particles
+          {(hud?.particleCount ?? FREE_PARTICLES_DEFAULT_COUNT).toLocaleString()} particles
         </>
       )}
     </div>

@@ -14,7 +14,7 @@ import {
   type FunctionRoute,
 } from '../editor/functions/app-functions';
 import { applyFieldUpdate, seedFieldSource } from './field/active-field';
-import { appLaneConfig } from './vfx/lane-config';
+import { appLaneConfig } from '../../../shared/lane-config';
 import { applyLaneUpdate, seedLaneSource } from './vfx/active-layer';
 
 const laneIdOf = (fnId: string): string | null =>

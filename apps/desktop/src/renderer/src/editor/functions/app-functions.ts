@@ -5,7 +5,7 @@
  *   the editable function of the free-particles lane (template kind `particle`, fragment
  *   `acceleration`); file `sketches/default/acceleration.glsl` (unchanged since stage 1); applied
  *   through the stage-1 apply controller into the Engine.
- * - one `vfx.<lane>.update` per lane of the lane config (`stage3/vfx/lanes.config.json`),
+ * - one `vfx.<lane>.update` per lane of the lane config (`src/shared/lanes.config.json`),
  *   file `sketches/vfx-<lane>/update.glsl`; applied through the stage-3 layer
  *   (`stage3/vfx/active-layer.ts`), queued while the stage-3 view is closed.
  *
@@ -27,7 +27,6 @@
  * `getFunctionRegistry().register(...)`; the switcher, shortcut, per-function files, unsaved-edit
  * keeping and diagnostics need nothing else.
  */
-import { DEFAULT_FIELD_UPDATE } from '@render-riff/field';
 import {
   DEFAULT_FULL_PASS_GLSL,
   DEFAULT_GRADE_GLSL,
@@ -35,7 +34,7 @@ import {
   DEFAULT_SURFACE_GLSL,
 } from '@render-riff/render-graph/standard';
 import { isSdfMapFile, SDF_MAP_SKETCH } from '@render-riff/scene';
-import { effectForLane } from '@render-riff/vfx';
+import { DEFAULT_FIELD_UPDATE, laneEffectInfo } from '@render-riff/features';
 import { sanitizeFunctionFiles, type FunctionFiles } from '../../../../shared/function-files';
 import {
   renamedPath,
@@ -43,7 +42,7 @@ import {
   type RenamedItem,
 } from '../../../../shared/project-rename-refs';
 import type { ApplyOutcome } from '../../live/apply-controller';
-import { appLaneConfig } from '../../stage3/vfx/lane-config';
+import { appLaneConfig } from '../../../../shared/lane-config';
 import {
   FunctionRegistry,
   type EditableFunction,
@@ -323,8 +322,8 @@ export function fixedFunctionFiles(registry: FunctionRegistry): FunctionFiles {
 /** One function per configured lane (with its mapped file). */
 export function laneFunctions(config = appLaneConfig(), route?: FunctionRoute): EditableFunction[] {
   return config.lanes.map((entry) => {
-    const e = effectForLane(entry);
-    return mappedFunction(laneFunction(e.def.id, e.def.name, e.def.update.source, route));
+    const e = laneEffectInfo(entry);
+    return mappedFunction(laneFunction(e.id, e.name, e.update, route));
   });
 }
 
@@ -347,8 +346,8 @@ export function createAppFunctionRegistry(free: FreeFunction): FunctionRegistry 
     route ? { ...freeFn, apply: (text) => route(FREE_PARTICLES_FUNCTION_ID, text) } : freeFn,
   );
   for (const entry of appLaneConfig().lanes) {
-    const e = effectForLane(entry);
-    registerFixed(fresh, laneFunction(e.def.id, e.def.name, e.def.update.source, route));
+    const e = laneEffectInfo(entry);
+    registerFixed(fresh, laneFunction(e.id, e.name, e.update, route));
   }
   registerFixed(fresh, fieldFunction(undefined, route));
   registerFixed(fresh, postGradeFunction(route));

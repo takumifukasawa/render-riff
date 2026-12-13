@@ -11,7 +11,7 @@ import {
   type ParamRegistry,
   type ParamValue,
 } from '@render-riff/params';
-import { FREE_PARTICLES_LANE_ID } from '@render-riff/vfx';
+import { FREE_PARTICLES_LANE_ID } from '@render-riff/features';
 import {
   FIELD_FUNCTION_ID,
   FREE_PARTICLES_FUNCTION_ID,
