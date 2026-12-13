@@ -175,3 +175,6 @@ Entries below use one heading per item (date + title).
 - Non-literal dynamic imports (`import('@render-riff/' + name)`) are invisible to X1 and C7. Vite cannot bundle them either, so they fail at run time rather than leak; an eslint `no-restricted-syntax` rule on `ImportExpression[source.type!='Literal']` would refuse them up front.
 - `crash-guard-boot` being main's first import (`apps/desktop/src/main/index.ts:1`) is not tested (review X1 L7); `packages/features/src/coverage.test.ts`'s slot check takes `SLOT_IDS` as its own input (L9; `function-slots.test.ts` is the real check). Both outside RX1's files.
 - The baseline growth guard compares each commit with its parent from `_format` 2 on, so it needs the git history (a shallow clone skips the commits it cannot read).
+
+## 2026-12-13 Timeline drag cost on the output sits at the 0.8 ms p95 line
+A record drag (TBR3b) and a lane key drag (TB3) at 50 tracks / 10 000 keys measure p95 0.76-0.83 ms on the output, against a 0.8 ms target. The record / edit path itself is ~0.1 ms; the rest is `timeline-core`'s rebind + evaluate on every applied op. Fix if a heavier timeline stutters during drags: rebind only the changed track (incremental bind) instead of the whole director.
