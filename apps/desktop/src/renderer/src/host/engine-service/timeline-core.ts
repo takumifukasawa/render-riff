@@ -63,6 +63,7 @@ import {
   type TimelineParamPort,
 } from './timeline-params';
 import type { TimelineDirectorId, TimelineState } from '../protocol';
+import { directorStampKey, type EffectiveStamp } from '../effective-values';
 
 export type { TimelineDirectorId, TimelineState };
 
@@ -98,6 +99,11 @@ export type TimelineDirectorRun = {
   playSeek: number | null;
   /** RF4: the Play clock started at a `playSeek`: its first frame reports a seek (onSeek once). */
   startSeeked: boolean;
+  /**
+   * TBR2 (0031 D16): the tick the last evaluating frame evaluated this director at (its layer
+   * shows that tick); null: not evaluated in it (no clock / binding, Stop, Preview off).
+   */
+  evalTick: number | null;
   /** Reused `ctx.timeline` value (no allocation per frame). */
   readonly scriptClock: { -readonly [K in keyof ScriptTimeline]: ScriptTimeline[K] };
 };
@@ -180,6 +186,7 @@ function createDirectorRun(
     editTick: 0,
     playSeek: null,
     startSeeked: false,
+    evalTick: null,
     scriptClock: { time: 0, frame: 0, tick: 0, dt: 0, playing: false },
   };
 }
@@ -520,11 +527,13 @@ export function evaluateTimelineCore(
   for (let i = 0; i < list.length; i++) {
     const d = list[i]!;
     syncDirectorRun(core, d, scene);
+    d.evalTick = null;
     const c = d.clock;
     const bound = d.bound;
     if (!c || !bound) continue;
     any = true;
     stepTimelineClock(c, dt);
+    d.evalTick = c.tick;
     if (!core.playing) d.editTick = c.tick;
     if (c.stopped) {
       if (!d.stopCleared) {
@@ -548,6 +557,31 @@ export function evaluateTimelineCore(
   core.seq = seq;
   core.frames++;
   return main;
+}
+
+/**
+ * TBR2 (0031 D16, shared contract): the `{director: tick}` stamp of what the layers show now: each
+ * director evaluated by the last evaluating frame at its tick. `prev` itself when it says the same
+ * (no allocation on a paused / held frame); null when the timeline does not evaluate (Edit without
+ * Preview) or no director has a clock.
+ */
+export function timelineCoreStamp(
+  core: TimelineCore,
+  prev: EffectiveStamp | null,
+): EffectiveStamp | null {
+  if (!running(core)) return null;
+  let n = 0;
+  let same = prev !== null;
+  for (const d of core.directors) {
+    if (d.evalTick === null) continue;
+    n++;
+    if (same && prev![directorStampKey(d)] !== d.evalTick) same = false;
+  }
+  if (n === 0) return null;
+  if (same && Object.keys(prev!).length === n) return prev;
+  const out: { [k: string]: number } = {};
+  for (const d of core.directors) if (d.evalTick !== null) out[directorStampKey(d)] = d.evalTick;
+  return out;
 }
 
 /** RF4: whether the main clock that just evaluated started at a seek (once; the runner calls onSeek). */
@@ -585,6 +619,7 @@ export function setTimelineCorePlaying(core: TimelineCore, playing: boolean): vo
     d.clock = null;
     d.playSeek = null;
     d.startSeeked = false;
+    d.evalTick = null;
     resetOutput(d);
   }
   core.starting = running(core);
@@ -621,6 +656,7 @@ export function setTimelineCorePreview(core: TimelineCore, on: boolean): void {
     if (core.params) releaseTimelineParams(core.params);
     for (const d of core.directors) {
       d.clock = null;
+      d.evalTick = null;
       resetOutput(d);
     }
     core.starting = on;
