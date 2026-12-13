@@ -52,6 +52,7 @@ import {
   subscribeRecorder,
   type Recorder,
 } from './record-session';
+import { fieldTrackIndexBuilds } from './key-field';
 import { PREVIEW_ECHO_MS } from './preview-rule';
 import {
   createRecordState,
@@ -102,7 +103,9 @@ type Env = RecordEnv & {
   preview: Mock<(on: boolean) => void>;
 };
 
-function setup(opts: { tick?: number; primary?: string; syncSeq?: number } = {}) {
+function setup(
+  opts: { tick?: number; primary?: string; syncSeq?: number; scriptFields?: string[] } = {},
+) {
   const scene: Scene = { version: 7, entities: [directorEntity('main'), cube()] };
   const store = createEditorScene('main', scene);
   const docs = createTimelineDocs({
@@ -175,6 +178,7 @@ function setup(opts: { tick?: number; primary?: string; syncSeq?: number } = {})
     clearTimer,
     ...(opts.primary !== undefined ? { primary: () => opts.primary ?? null } : {}),
     ...(opts.syncSeq !== undefined ? { syncSeq: () => opts.syncSeq! } : {}),
+    ...(opts.scriptFields !== undefined ? { scriptFields: () => opts.scriptFields! } : {}),
   });
   // the scene-op spy: every scene-layer op the store emits
   const sceneOps: SceneOp[] = [];
@@ -1218,6 +1222,44 @@ describe('click-to-key (0032 D1 / D10 / D11)', () => {
     t.env.isPlaying = true;
     expect(click(t, 'add')).toMatchObject({ ok: true });
     expect(t.seeks).toEqual([]);
+  });
+
+  it('L5: the API refuses a script-driven field like the marker does (UI / API parity)', () => {
+    const s = setup({ scriptFields: ['transform.t'] });
+    const r = keyFieldAt(
+      s.rec,
+      {
+        store: s.store,
+        entity: 'cube',
+        row: { kind: 'path', path: ['transform', 't'] },
+        action: 'add',
+        label: 'transform.t',
+        shown: null,
+      },
+      { target: { file: 'main', director: DIRECTOR, record: false }, source: 'api', frame: 30 },
+    );
+    expect(r).toMatchObject({ ok: false, reason: 'script-driven' });
+    expect(posTrack(s.docs)).toBeUndefined();
+    // a field the script does not write still keys
+    const t = setup({ scriptFields: ['transform.s'] });
+    expect(click(t, 'add')).toMatchObject({ ok: true });
+  });
+
+  it('L1: clicks reuse the index: one build per document, a refused click builds none', () => {
+    const s = setup();
+    const n0 = fieldTrackIndexBuilds();
+    expect(click(s, 'add')).toMatchObject({ ok: true });
+    // the committed document is new: one build for the click's own op
+    const n1 = fieldTrackIndexBuilds();
+    expect(n1 - n0).toBe(1);
+    // the next click sees the new document (one build); refused / no-op clicks on it build none
+    expect(click(s, 'add')).toMatchObject({ ok: true, note: 'already keyed' });
+    const n2 = fieldTrackIndexBuilds();
+    expect(n2 - n1).toBe(1);
+    s.env.view!.tick = 20 * TPF;
+    expect(click(s, 'remove')).toMatchObject({ ok: false, reason: 'no-key' });
+    expect(click(s, 'remove')).toMatchObject({ ok: false, reason: 'no-key' });
+    expect(fieldTrackIndexBuilds()).toBe(n2);
   });
 
   it('the API form: a frame and a value, no seek, no output needed', () => {
