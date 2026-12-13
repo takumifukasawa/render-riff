@@ -98,6 +98,16 @@ export function SceneViewPanel() {
   const pilot = usePilotUi();
   const sceneStore = useEditorSceneStore();
   const [dropNote, setDropNote] = useState<string | null>(null);
+  // RR2 (L1, 0031 U9 a): the Pilot stopped because the timeline took the camera: say why
+  const [stopSeen, setStopSeen] = useState(0);
+  useEffect(() => {
+    if (!pilot.stopReason) return;
+    const seq = pilot.stopSeq;
+    const t = setTimeout(() => setStopSeen(seq), 4000);
+    return () => clearTimeout(t);
+  }, [pilot.stopReason, pilot.stopSeq]);
+  const stopNote =
+    pilot.stopReason && pilot.stopSeq !== stopSeen ? `Pilot stopped: ${pilot.stopReason}` : null;
   useEffect(() => {
     if (!dropNote) return;
     const t = setTimeout(() => setDropNote(null), 4000);
@@ -272,9 +282,9 @@ export function SceneViewPanel() {
         />
       )}
       {overlay}
-      {dropNote && (
+      {(dropNote ?? stopNote) && (
         <div role="status" data-testid="scene-view-drop-note" className="rr-overlay-note">
-          {dropNote}
+          {dropNote ?? stopNote}
         </div>
       )}
     </div>
@@ -394,7 +404,9 @@ export function SceneViewToolbar({
         tip={
           pilot.canAlign
             ? 'Align to View: the selected actor takes the Scene view camera pose'
-            : (pilot.lock ?? 'Select an actor (not the runtime-driven iPhone Camera)')
+            : (pilot.lock ??
+              pilot.alignNote ??
+              'Select an actor (not the runtime-driven iPhone Camera)')
         }
         data-testid="scene-view-align"
         onClick={() => run(ALIGN_TO_VIEW_COMMAND)}
