@@ -13,3 +13,4 @@ export * from './eval';
 export * from './doc-ops';
 export * from './doc-history';
 export * from './timeline-doc';
+export * from './shader-clock';

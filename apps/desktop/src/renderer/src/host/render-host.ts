@@ -33,9 +33,9 @@
  */
 import {
   timelineFieldsOf,
-  type TimelineClock,
-  type TimelineClockFields,
-} from '@render-riff/gpu-pass';
+  timelineFieldsOfClock,
+  type TimelineShaderClock,
+} from '@render-riff/timeline';
 import {
   RenderGraph,
   renderSize,
@@ -320,7 +320,7 @@ export type RenderHost = {
   /** C403: `HostFrame.time` of the last rendered frame. */
   lastTime: number;
   /** TL09: the main director clock (null = none); stamped onto every HostFrame / FrameInfo. */
-  timeline: TimelineClock | null;
+  timeline: TimelineShaderClock | null;
   /** The frame whose clients are running now: a clock set by an earlier client lands on it. */
   frameInFlight: HostFrame | null;
   graph_: RenderGraph | null;
@@ -714,18 +714,13 @@ export function failedPassesRenderHost(self: RenderHost): string[] {
  * then reads its own time / dt. The timeline runtime (TL08) calls it once per frame from a client
  * of low `order`: the frame being dispatched and every later frame carry it until it is changed.
  */
-export function setTimelineRenderHost(self: RenderHost, clock: TimelineClock | null): void {
+export function setTimelineRenderHost(self: RenderHost, clock: TimelineShaderClock | null): void {
   self.timeline = clock ? { time: clock.time, dt: clock.dt } : null;
   const f = self.frameInFlight;
   if (!f) return;
   delete f.timelineTime;
   delete f.timelineDt;
   Object.assign(f, timelineFieldsOfClock(self.timeline));
-}
-
-/** The clock as HostFrame / FrameInfo fields (`{}` for none). */
-function timelineFieldsOfClock(c: TimelineClock | null): TimelineClockFields {
-  return c ? { timelineTime: c.time, timelineDt: c.dt } : {};
 }
 
 /**
