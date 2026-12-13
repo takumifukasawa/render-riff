@@ -101,6 +101,18 @@ export function timelineLockNote(
 }
 
 /**
+ * TBR3b (decision 0031 U9 a): the lock note that stops a Pilot of `id` while the timeline holds
+ * one of its transform fields (the Pilot writes the whole transform), else null.
+ */
+export function timelinePilotNote(held: ScriptDrivenFields | undefined, id: string): string | null {
+  for (const tool of ['move', 'rotate', 'scale'] as const) {
+    const note = timelineLockNote(held, id, tool);
+    if (note !== null) return note;
+  }
+  return null;
+}
+
+/**
  * What only the editor knows of its Scene view (sent to the output as `sceneView.state`, on change
  * only). Plain, structured-clone-able data.
  */
@@ -116,6 +128,11 @@ export type SceneViewEditorState = {
   active: ToolHandle | null;
   /** G401 Pilot: the actor the Scene view camera flies as (null: not piloting). */
   piloted: string | null;
+  /**
+   * TBR3b (0031): the tool's field of the gizmo's entity records now (Record active, recordable,
+   * authored): the timeline lock note is lifted for that tool (script and Live locks stay).
+   */
+  recording?: boolean;
   /** The picture's size in CSS px: screen-constant sizes (arrows, gizmo) are measured in it. */
   viewport: { width: number; height: number };
 };
@@ -262,7 +279,7 @@ export function sceneViewPartsOf(i: SceneViewPartsInput): SceneViewParts {
   const locked = t
     ? (liveLockNote(scene, registry, t.id) ??
       (i.playing ? scriptLockNote(i.scriptDriven, t.id, state.tool) : null) ??
-      timelineLockNote(i.timelineDriven, t.id, state.tool))
+      (state.recording === true ? null : timelineLockNote(i.timelineDriven, t.id, state.tool)))
     : null;
   const frameCameras: readonly SceneFrameCameraView[] = i.camera?.cameras ?? [];
   const helpers: HelperLine[] = [];
@@ -376,6 +393,7 @@ export function readSceneViewEditorState(
     active: handleOf(s.active),
     piloted: idOf(s.piloted),
     viewport: { width: vp.width, height: vp.height },
+    ...(s.recording === true ? { recording: true } : {}),
   };
 }
 
@@ -388,6 +406,7 @@ export function sameSceneViewEditorState(a: SceneViewEditorState, b: SceneViewEd
     a.hover === b.hover &&
     a.active === b.active &&
     a.piloted === b.piloted &&
+    (a.recording === true) === (b.recording === true) &&
     a.viewport.width === b.viewport.width &&
     a.viewport.height === b.viewport.height &&
     a.selected.length === b.selected.length &&
