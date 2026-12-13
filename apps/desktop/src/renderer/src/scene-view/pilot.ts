@@ -44,6 +44,7 @@ import { roleTypeDef } from '../scene/role-def';
 import type { EditorScene } from '../scene/scene-store';
 import { inv4, mul4, translationOf, type V3 } from './gizmo-math';
 import { sceneWorlds } from './gizmo-scene';
+import { timelinePilotNote, type ScriptDrivenFields } from './scene-view-parts';
 import { quatFromMatrix } from './rotate-math';
 
 /** A piloted light's fov (vertical degrees). */
@@ -66,6 +67,7 @@ export function pilotTargetOf(
   scene: Scene,
   registry: SceneRegistry,
   id: string | null,
+  timelineHeld?: ScriptDrivenFields,
 ): PilotCheck {
   const e = id === null ? undefined : scene.entities.find((x) => x.id === id);
   if (!e) return { ok: false, reason: PILOT_REASON_NONE };
@@ -76,6 +78,10 @@ export function pilotTargetOf(
   // C402: while a Live shot drives the Main Camera, piloting it would move nothing on screen
   const lock = liveLockNote(scene, registry, e.id);
   if (lock !== null) return { ok: false, reason: lock };
+  // TBR3b (0031 U9 a): a camera / light whose transform the timeline holds cannot be piloted (the
+  // Pilot writes the scene transform, which the timeline would override every frame)
+  const held = timelinePilotNote(timelineHeld, e.id);
+  if (held !== null) return { ok: false, reason: held };
   if (type === 'light') return { ok: true, fov: PILOT_LIGHT_FOV };
   const fov = primaryData(e)?.['fov'];
   return {
@@ -133,6 +139,8 @@ export type PilotDeps = {
   store: () => EditorScene | null;
   registry: SceneRegistry;
   send: (i: Stage3Input) => void;
+  /** TBR3b (U9 a): the fields the timeline layer holds now (default: none). */
+  timelineHeld?: () => ScriptDrivenFields | undefined;
   /**
    * RF02: `scene.input` messages sent so far (scene-input.ts). A gesture that ended commits with
    * the first frame whose `inputSeq` has caught up with this count (a frame rendered before the
@@ -171,6 +179,7 @@ export function createPilot(d: PilotDeps): Pilot {
   return {
     deps: {
       ...d,
+      timelineHeld: d.timelineHeld ?? (() => undefined),
       sent: d.sent ?? (() => 0),
       setTimer: d.setTimer ?? ((cb, ms) => setTimeout(cb, ms)),
       clearTimer: d.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>)),
@@ -203,7 +212,7 @@ const samePose = (a: { eye: V3; forward: V3; up: V3 }, b: { eye: V3; forward: V3
 export function startPilot(p: Pilot, id: string): boolean {
   const s = p.deps.store();
   if (!s) return false;
-  const check = pilotTargetOf(s.doc.scene, p.deps.registry, id);
+  const check = pilotTargetOf(s.doc.scene, p.deps.registry, id, p.deps.timelineHeld());
   const world = check.ok ? worldOf(s, id) : null;
   const look = world && actorLook(world);
   if (!check.ok || !look) return false;
@@ -244,6 +253,8 @@ function openGesture(p: Pilot): Gesture | null {
   }
   const s = p.deps.store();
   if (!s || p.id === null || !isAuthored(s.doc.scene, p.id)) return null;
+  // TBR3b (U9 a): the timeline took the camera since the Pilot started (Preview on): no write
+  if (timelinePilotNote(p.deps.timelineHeld(), p.id) !== null) return null;
   const vd = beginValueDrag(s, p.id, ['transform'], 'Pilot');
   if (!vd) return null;
   p.gesture = {
@@ -326,7 +337,7 @@ export function scenePilot(p: Pilot): void {
   if (p.id === null || p.gesture) return;
   const s = p.deps.store();
   if (!s) return;
-  const check = pilotTargetOf(s.doc.scene, p.deps.registry, p.id);
+  const check = pilotTargetOf(s.doc.scene, p.deps.registry, p.id, p.deps.timelineHeld());
   const world = check.ok ? worldOf(s, p.id) : null;
   const look = world && actorLook(world);
   if (!check.ok || !look) {
