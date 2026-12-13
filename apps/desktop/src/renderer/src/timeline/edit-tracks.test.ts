@@ -8,6 +8,7 @@ import {
   curveValueAt,
   entityCurveValue,
   entityTrackChoices,
+  newPropertyTrack,
   paramChannelValue,
   paramTrackChoices,
   rebindOps,
@@ -154,6 +155,43 @@ describe('timeline + Track', () => {
   });
 });
 
+describe('TBR1 D3: the shared new property track builder', () => {
+  it('builds <binding>.<prop> with one clip [0, duration) and only the given curves', () => {
+    const a = gestureAsset();
+    const r = newPropertyTrack(
+      a,
+      'Cam',
+      't',
+      [{ spec: { property: 'transform.t', channel: 1 }, value: 7 }],
+      1200,
+    );
+    if ('problem' in r) throw new Error(r.problem);
+    expect(r).toMatchObject({ trackId: 'Cam.t', clipId: 'Cam.t.clip' });
+    const b = applyValid(a, r.ops);
+    expect(b.tracks.at(-1)).toEqual({
+      id: 'Cam.t',
+      kind: 'property',
+      binding: 'Cam',
+      clips: [
+        {
+          id: 'Cam.t.clip',
+          start: 0,
+          duration: a.duration,
+          curves: [
+            {
+              property: 'transform.t',
+              channel: 1,
+              keys: [{ tick: 1200, value: 7, interpolation: 'cubic' }],
+            },
+          ],
+        },
+      ],
+    });
+    const again = newPropertyTrack(b, 'Cam', 't', [], 0);
+    expect(again).toMatchObject({ trackId: 'Cam.t-2', clipId: 'Cam.t-2.clip' });
+  });
+});
+
 describe('timeline remove / rebind', () => {
   it('removing a binding row removes every track under it', () => {
     const a = gestureAsset();
@@ -194,6 +232,27 @@ describe('timeline add key at the playhead (D2)', () => {
     const r = addKeysAtPlayhead(a, TPF, targets, 16_000, () => 1);
     expect(r.ops).toEqual([]);
     expect(r.problems).toHaveLength(3);
+  });
+
+  it('TBR1 D1: K keys the frame the picture shows (frameLocked: floor), clamped to the last frame', () => {
+    const a = gestureAsset();
+    const [x] = rowKeyTargets(a, rowById(a, 'binding:Cam/prop:transform.t/ch:0'));
+    const sub = addKeysAtPlayhead(a, TPF, [x!], 4000 + 1200 + 300, () => 1);
+    expect(sub.keys[0]!.tick).toBe(1600);
+    const locked = addKeysAtPlayhead(
+      { ...a, evaluation: 'frameLocked' },
+      TPF,
+      [x!],
+      4000 + 1200 + 300,
+      () => 1,
+    );
+    expect(locked.keys[0]!.tick).toBe(1200);
+    // a clip reaching the end: the playhead at `duration` keys the last frame
+    const b = { ...a, duration: 12_000 };
+    const end = addKeysAtPlayhead(b, TPF, [x!], 12_000, () => 1);
+    expect(end.keys).toEqual([
+      { trackId: 'mv', clipId: 'c1', curve: 'transform.t:0', tick: 8000 - TPF },
+    ]);
   });
 
   it('scene / param fallback values', () => {
