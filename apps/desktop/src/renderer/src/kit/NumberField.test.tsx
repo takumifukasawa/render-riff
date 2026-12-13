@@ -29,7 +29,7 @@ const pointer = (type: string, clientX: number) => {
   return e;
 };
 
-function mount() {
+function mount(extra: Partial<NumberFieldProps> = {}) {
   const calls = {
     onDragStart: vi.fn(),
     onDrag: vi.fn(),
@@ -44,6 +44,7 @@ function mount() {
     label: 'Position x',
     testId: 'f',
     ...calls,
+    ...extra,
   };
   act(() => root.render(createElement(NumberField, props)));
   const el = host.querySelector<HTMLElement>('[data-testid="f"]')!;
@@ -66,6 +67,18 @@ describe('NumberField drag (R412)', () => {
     fire(pointer('pointerup', 60));
     expect(calls.onDrag).toHaveBeenCalledTimes(2);
     expect(calls.onDragEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it('with onDragLost (a record drag, 0031 D6) the lost capture goes there, not to onDragEnd', () => {
+    const onDragLost = vi.fn();
+    const { calls, fire } = mount({ onDragLost });
+    fire(pointer('pointerdown', 0));
+    fire(pointer('pointermove', 20));
+    fire(pointer('lostpointercapture', 20));
+    expect(onDragLost).toHaveBeenCalledTimes(1);
+    expect(calls.onDragEnd).not.toHaveBeenCalled();
+    fire(pointer('pointerup', 20));
+    expect(calls.onDragEnd).not.toHaveBeenCalled();
   });
 
   it('the lostpointercapture that follows a normal pointerup changes nothing', () => {

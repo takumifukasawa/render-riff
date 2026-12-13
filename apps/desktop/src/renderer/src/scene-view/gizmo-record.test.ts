@@ -24,6 +24,7 @@ import {
 import { createRecorder, type Recorder } from '../timeline/record-session';
 import {
   createRecordState,
+  recordOff,
   setRecord,
   type RecordEnv,
   type RecordState,
@@ -70,7 +71,14 @@ function directorEntity(): Entity {
   return e;
 }
 
-function setup(over: { t?: [number, number, number]; asset?: TimelineAsset } = {}) {
+function setup(
+  over: {
+    t?: [number, number, number];
+    asset?: TimelineAsset;
+    /** Paused Play at this (possibly off-frame) tick instead of Edit Preview at KEY_TICK. */
+    pausedPlayAt?: number;
+  } = {},
+) {
   const cube = entityOfPreset('cube', 'cube', 'Cube', null);
   cube.transform = { ...cube.transform, t: over.t ?? [1, 2, 3], r: [0, 170, 0], s: [1, 1, 1] };
   const scene: Scene = { version: 7, entities: [directorEntity(), cube] };
@@ -90,7 +98,7 @@ function setup(over: { t?: [number, number, number]; asset?: TimelineAsset } = {
   const view: TimelineDirectorState = {
     ...DIRECTOR,
     timeline: 'main',
-    tick: KEY_TICK,
+    tick: over.pausedPlayAt ?? KEY_TICK,
     playing: false,
     wrap: 'loop',
     duration: RES * 10,
@@ -100,7 +108,7 @@ function setup(over: { t?: [number, number, number]; asset?: TimelineAsset } = {
     shown: () => ({ file: 'main', director: DIRECTOR }),
     directorView: () => ({ director: view, previewing: true, at: 0 }),
     linked: () => true,
-    playing: () => false,
+    playing: () => over.pausedPlayAt !== undefined,
     now: () => 0,
     setPreview: () => {},
   };
@@ -287,8 +295,8 @@ describe('deferGizmoMove: wait up to 2 frames, else refuse', () => {
     expect(attempt).not.toHaveBeenCalled();
   });
 
-  it('the refusal text names the picture', () => {
-    expect(GIZMO_STALE_REASON).toMatch(/waiting for the picture/);
+  it('the refusal text says the picture did not reach the key frame (it gave up waiting)', () => {
+    expect(GIZMO_STALE_REASON).toMatch(/did not reach the key frame/);
   });
 });
 
@@ -299,21 +307,98 @@ describe('recordOptsOf: the frame on screen', () => {
   };
   const stampKey = `${DIRECTOR.entity}\0${DIRECTOR.component}`;
 
-  it('fresh only when the stamp of the pinned director equals the key tick', () => {
+  const isKey = (t: number) => t === KEY_TICK;
+
+  it('fresh when the drag says the stamp of the pinned director shows the key', () => {
     const o = recordOptsOf(scene, 'cube', DIRECTOR, { [stampKey]: KEY_TICK }, () => {});
     expect(o.shown?.id).toBe('cube');
-    expect(o.fresh!(KEY_TICK)).toBe(true);
-    expect(o.fresh!(KEY_TICK + TPF)).toBe(false);
+    expect(o.fresh!(isKey)).toBe(true);
+    const later = recordOptsOf(scene, 'cube', DIRECTOR, { [stampKey]: KEY_TICK + TPF }, () => {});
+    expect(later.fresh!(isKey)).toBe(false);
   });
 
   it('no stamp, another director or no director: never fresh', () => {
-    expect(recordOptsOf(scene, 'cube', DIRECTOR, null, () => {}).fresh!(KEY_TICK)).toBe(false);
+    expect(recordOptsOf(scene, 'cube', DIRECTOR, null, () => {}).fresh!(isKey)).toBe(false);
+    expect(recordOptsOf(scene, 'cube', DIRECTOR, { other: KEY_TICK }, () => {}).fresh!(isKey)).toBe(
+      false,
+    );
     expect(
-      recordOptsOf(scene, 'cube', DIRECTOR, { other: KEY_TICK }, () => {}).fresh!(KEY_TICK),
+      recordOptsOf(scene, 'cube', null, { [stampKey]: KEY_TICK }, () => {}).fresh!(isKey),
     ).toBe(false);
+  });
+
+  it('paused Play off a frame: the paused picture starts the drag; the key is the nearest frame (review spec M1)', () => {
+    const paused = KEY_TICK + 150; // 10.375 frames: the key goes to frame 10
+    const s = setup({ pausedPlayAt: paused });
+    const { worlds, t } = targetOf(s);
+    const o = recordOptsOf(s.store.doc.scene, 'cube', DIRECTOR, { [stampKey]: paused }, () => {
+      throw new Error('stale');
+    });
+    const m = beginGizmoMove(s.store, t, 'x', down(1, 3), worlds, { ...o, recorder: s.rec })!;
+    expect(m).not.toBeNull();
+    m.update(down(2, 3), null);
+    s.runFrames();
+    m.end();
+    const keys = s.track('Cube.t')!.clips[0]!.curves.find((c) => c.channel === 0)!.keys;
+    expect(keys).toEqual([expect.objectContaining({ tick: KEY_TICK, value: 2 })]);
+  });
+
+  it('paused Play: a picture of another frame is still stale', () => {
+    const s = setup({ pausedPlayAt: KEY_TICK + 150 });
+    const { worlds, t } = targetOf(s);
+    const stale = vi.fn();
+    const o = recordOptsOf(
+      s.store.doc.scene,
+      'cube',
+      DIRECTOR,
+      { [stampKey]: KEY_TICK + TPF },
+      stale,
+    );
     expect(
-      recordOptsOf(scene, 'cube', null, { [stampKey]: KEY_TICK }, () => {}).fresh!(KEY_TICK),
-    ).toBe(false);
+      beginGizmoMove(s.store, t, 'x', down(1, 3), worlds, { ...o, recorder: s.rec }),
+    ).toBeNull();
+    expect(stale).toHaveBeenCalledOnce();
+  });
+});
+
+describe('gizmo: lost pointer capture (review state M3, D6)', () => {
+  it('a record move is cancelled: nothing keyed, the scene released', () => {
+    const s = setup();
+    const { worlds, t } = targetOf(s);
+    const before = timelineDoc(s.docs, 'main');
+    const m = beginGizmoMove(s.store, t, 'x', down(1, 3), worlds, opts(s, { fresh: true }))!;
+    m.update(down(2, 3), null);
+    s.runFrames();
+    m.lost!();
+    expect(timelineDoc(s.docs, 'main')).toBe(before);
+    expect(editorSceneBusy(s.store)).toBe(false);
+    expect(s.logs.at(-1)).toMatch(/not keyed: the pointer was lost/);
+  });
+
+  it('a scene move (Record off) keeps what was done (R412)', () => {
+    const s = setup();
+    recordOff(s.state, null);
+    const { worlds, t } = targetOf(s);
+    const m = beginGizmoMove(s.store, t, 'x', down(1, 3), worlds, opts(s, { fresh: true }))!;
+    m.update(down(2, 3), null);
+    m.lost!();
+    expect(s.store.doc.scene.entities.find((e) => e.id === 'cube')!.transform.t[0]).toBe(2);
+    expect(editorSceneBusy(s.store)).toBe(false);
+  });
+
+  it('a deferred move forwards lost to the started move', () => {
+    const inner = {
+      handle: 'x' as const,
+      update: vi.fn(),
+      end: vi.fn(),
+      cancel: vi.fn(),
+      lost: vi.fn(),
+    };
+    const d = deferGizmoMove('x', () => inner, vi.fn());
+    d.frame();
+    d.move.lost!();
+    expect(inner.lost).toHaveBeenCalledOnce();
+    expect(inner.end).not.toHaveBeenCalled();
   });
 });
 

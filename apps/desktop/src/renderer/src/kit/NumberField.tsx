@@ -29,6 +29,11 @@ export type NumberFieldProps = {
   onDrag: (v: number) => void;
   onDragEnd: () => void;
   onDragCancel: () => void;
+  /**
+   * The pointer capture was taken away mid-drag (window lost focus, ...). Absent: `onDragEnd`
+   * (R412 keeps what was done); a record drag passes its cancel here (0031 D6).
+   */
+  onDragLost?: () => void;
   onSubmit: (v: number) => void;
 };
 
@@ -134,12 +139,13 @@ export function NumberField(p: NumberFieldProps) {
         if (pr?.dragging) p.onDragCancel();
       }}
       // R412: the capture was taken away without a pointerup (window lost focus, ...): keep what
-      // was done and close the transaction, as the gizmo does (after a pointerup: press is null)
+      // was done and close the transaction, as the gizmo does (after a pointerup: press is null);
+      // the owner may handle it otherwise (`onDragLost`: a record drag cancels, 0031 D6)
       onLostPointerCapture={(e) => {
         const pr = press.current;
         if (!pr || pr.id !== e.pointerId) return;
         press.current = null;
-        if (pr.dragging) p.onDragEnd();
+        if (pr.dragging) (p.onDragLost ?? p.onDragEnd)();
       }}
       onKeyDown={(e) => {
         if (p.disabled) return;
