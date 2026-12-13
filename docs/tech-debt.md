@@ -163,3 +163,6 @@ Entries below use one heading per item (date + title).
 
 ## 2026-12-13 A refused timeline drag move logs once per changed frame
 `renderer/src/timeline/use-lane-edit.ts`: while a drag keeps landing on a refused position (the incremental check rejects it), the Console gets one line per changed frame, not one per drag. Harmless but noisy. Fix: remember the last refused reason per drag and log only when it changes. Found in the B1 final review follow-up (RB2).
+
+## 2026-12-13 Main's crash guard cannot catch an ESM import-resolution failure of the bundle
+`apps/desktop/src/main/crash-guard.ts` (X1-7) is main's first import and, in background mode, turns uncaught errors into stderr + exit 1 instead of Electron's native dialog. A failure to resolve the main bundle's own ESM imports happens before any code runs, so Electron's dialog can still appear on the user's screen in that case (the X1-4 incident). The cause that produced it is now refused by `check-package-deps.mjs` rule 5. Fix if it recurs from another cause: a small CJS entry as `package.json` `main` that installs the guard and then `import()`s the bundle.
