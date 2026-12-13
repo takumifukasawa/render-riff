@@ -2,7 +2,7 @@
  * Gallery (UI05): every kit part in every variant (size, tone, density) and state, in one matrix,
  * so a token change can be reviewed in one place. Dev only (reached through Gallery.tsx).
  */
-import { Button, Chip, IconButton, Notice, Select, TextField, Toggle } from './index';
+import { Button, Chip, IconButton, KeyMarker, Notice, Select, TextField, Toggle } from './index';
 
 const SIZES = ['sm', 'md', 'lg'] as const;
 const TONES = ['default', 'primary', 'danger', 'ok', 'warn', 'ghost'] as const;
@@ -64,6 +64,19 @@ export function GalleryVariants() {
                 {`${tone} button`}
               </Chip>
             ))}
+          </Line>
+        ))}
+      </Matrix>
+      <Matrix title="KeyMarker: state x blocked">
+        {(['untracked', 'animated', 'partial', 'keyed'] as const).map((state) => (
+          <Line key={state} label={state}>
+            <KeyMarker state={state} label="Position" tip={`Key Position (${state})`} />
+            <KeyMarker
+              state={state}
+              label="Position"
+              tip="unused"
+              blocked="Pause to key (the clock is running)"
+            />
           </Line>
         ))}
       </Matrix>

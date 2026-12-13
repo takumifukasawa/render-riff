@@ -2439,3 +2439,68 @@ button.rr-tree-toggle {
   width: 100%;
   height: var(--vj-size-timeline-row);
 }
+
+/* Inspector key marker (decision 0032 D12): a fixed slot, the diamond inside it; every state has
+   the same box so a state change never moves a sibling (UI08) */
+.rr-key-marker {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--vj-key-marker-slot);
+  height: var(--vj-key-marker-slot);
+  padding: 0;
+  border: 0;
+  border-radius: var(--vj-radius-control);
+  background: transparent;
+  color: var(--vj-key-marker-fg);
+  cursor: pointer;
+}
+.rr-key-marker > svg {
+  width: var(--vj-key-marker-size);
+  height: var(--vj-key-marker-size);
+}
+.rr-key-marker-shape {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.25;
+  stroke-linejoin: round;
+}
+.rr-key-marker-fill {
+  fill: var(--vj-key-marker-keyed);
+  stroke: none;
+}
+.rr-key-marker:is(:hover, [data-force~='hover']):not([data-blocked]) {
+  background: var(--vj-control-hover);
+}
+.rr-key-marker[data-state='untracked'] {
+  color: var(--vj-key-marker-fg-muted);
+}
+/* not animated: a smaller diamond than the animated one (not colour alone) */
+.rr-key-marker[data-state='untracked'] .rr-key-marker-shape {
+  transform: scale(0.6);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.rr-key-marker[data-state='keyed'] .rr-key-marker-shape {
+  fill: var(--vj-key-marker-keyed);
+  stroke: var(--vj-key-marker-keyed);
+}
+.rr-key-marker[data-state='partial'] .rr-key-marker-shape {
+  stroke: var(--vj-key-marker-keyed);
+}
+.rr-key-marker[data-blocked] {
+  color: var(--vj-key-marker-blocked);
+  cursor: not-allowed;
+}
+.rr-key-marker[data-blocked] .rr-key-marker-shape {
+  stroke: var(--vj-key-marker-blocked);
+  stroke-dasharray: 2 1.5;
+}
+.rr-key-marker[data-blocked][data-state='keyed'] .rr-key-marker-shape {
+  fill: color-mix(in srgb, var(--vj-key-marker-blocked) 55%, transparent);
+}
+.rr-key-marker[data-blocked] .rr-key-marker-fill {
+  fill: color-mix(in srgb, var(--vj-key-marker-blocked) 55%, transparent);
+}
