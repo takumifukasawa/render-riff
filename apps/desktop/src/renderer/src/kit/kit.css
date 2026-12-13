@@ -1219,6 +1219,11 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
   width: 100%;
   min-width: 0;
 }
+/* a key marker / Keep button after the axes stays on the row (0032 D12): the axes give way */
+.rr-field-control > .rr-axes {
+  flex: 1 1 0;
+  width: auto;
+}
 .rr-columns {
   column-width: 20rem;
   column-gap: 0;

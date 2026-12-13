@@ -17,7 +17,7 @@
  * as numbers or `param <id>`, lag) and Follow (target, lags); the "Camera warnings" section lists
  * what breaks the line-up with the real image (packages/scene `cameraWarnings`).
  */
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   roleLabel,
   TIMELINE_DIRECTOR_COMPONENT,
@@ -47,7 +47,11 @@ import { appSceneRegistry } from '../scene/app-registry';
 import { useEngineEvent } from '../host/engine-client';
 import { openScriptInEditor } from '../scripts/open-script';
 import { isScriptDrivenPath } from '../scripts/script-overrides';
-import { keepPathOfRow } from './keep-paths';
+import { fieldPathOfRow, keepPathOfRow } from './keep-paths';
+import type { MarkerField } from '../timeline/key-field';
+import { markerFieldOfRow } from './key-marker-rows';
+import { RowKeyMarker } from './key-marker-wiring';
+import { valueAtPath } from '../timeline/record-session';
 import { PANEL_IDS } from '../../../shared/panels';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
@@ -1716,6 +1720,60 @@ function KeepButton({ ctx, path, rowKey }: { ctx: EntityRowCtx; path: ScenePath;
   );
 }
 
+/** The numbers a row shows at `path` (null: not a number / numeric tuple). */
+function shownAt(entity: Entity, path: ScenePath): number | readonly number[] | null {
+  const v = valueAtPath(entity, path);
+  if (typeof v === 'number') return v;
+  return Array.isArray(v) && v.every((x) => typeof x === 'number') ? (v as number[]) : null;
+}
+
+/**
+ * TBK6 (decision 0032 D3 / D2): the key marker slot of an animatable row of the primary authored
+ * entity. The field object is stable per (entity, row, path) (the marker store caches per field).
+ */
+function EntityKeyMarker(p: {
+  section: SectionSpec;
+  rowKey: string;
+  label: string;
+  ctx: EntityRowCtx;
+}) {
+  const { ctx, section } = p;
+  const b = section.entity;
+  const locked =
+    ctx.readOnly || b?.driven !== undefined || b?.lock !== undefined || b?.inactive !== undefined;
+  const path = locked ? null : fieldPathOfRow(b, p.rowKey, ctx.entity, appSceneRegistry);
+  const pathKey = path ? path.join('\u0000') : null;
+  const id = ctx.entity.id;
+  const entityRef = useRef(ctx.entity);
+  useEffect(() => {
+    entityRef.current = ctx.entity;
+  });
+  // stable per row (the marker store caches per field): rebuilt when the path or entity changes,
+  // not on a value edit (adjusted during render, as ParamRow's held value)
+  const fieldKey = pathKey === null ? null : `${id}\u0001${pathKey}`;
+  const [made, setMade] = useState<{ key: string | null; field: MarkerField | null }>({
+    key: null,
+    field: null,
+  });
+  let field = made.field;
+  if (made.key !== fieldKey) {
+    field = fieldKey === null ? null : markerFieldOfRow(b, p.rowKey, ctx.entity, appSceneRegistry);
+    setMade({ key: fieldKey, field });
+  }
+  if (!path) return null;
+  return (
+    <RowKeyMarker
+      field={field}
+      entity={id}
+      scriptDriven={isScriptDrivenPath(ctx.scriptFields, path)}
+      row={{ kind: 'path', path }}
+      label={p.label}
+      shown={() => shownAt(entityRef.current, path)}
+      testId={`inspector-key-${p.rowKey}`}
+    />
+  );
+}
+
 export function EntityRow(p: {
   section: SectionSpec;
   rowKey: string;
@@ -1726,6 +1784,7 @@ export function EntityRow(p: {
   return (
     <Row label={p.label} rowKey={p.rowKey}>
       {renderEntityRow(p.section, p.rowKey, p.ctx)}
+      <EntityKeyMarker section={p.section} rowKey={p.rowKey} label={p.label} ctx={p.ctx} />
       {keepPath && <KeepButton ctx={p.ctx} path={keepPath} rowKey={p.rowKey} />}
     </Row>
   );

@@ -6,11 +6,13 @@
  * reports the sent value (`held-value.ts`): a focused slider still shows MIDI / external changes. Test ids: `param-<id with . -> ->` (+ `-<option>`
  * for an enum, `-r|g|b` / `-x|y|z` for a component).
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ParamValue } from '@render-riff/params';
 import { getEngineClient } from '../host/engine-client';
 import { Slider } from '../kit';
 import { Row, Segmented, Toggle } from './controls';
+import { markerFieldOfParam } from './key-marker-rows';
+import { RowKeyMarker, useMarkerEntity } from './key-marker-wiring';
 import {
   changedHeld,
   expiredHeld,
@@ -97,19 +99,53 @@ function NumberControl({ row, value }: { row: ParamRowSpec; value: unknown }) {
   const { shown, change, handlers } = useHeldValue(value, typeof value === 'number' ? value : def);
   const { min, max, step } = sliderRange(d);
   return (
-    <Slider
-      testId={`param-${paramKey(row.id)}`}
-      label={d.label}
-      min={min}
-      max={max}
-      step={step}
-      value={shown}
-      valueText={(v) => formatValue(v, d)}
-      rootProps={handlers}
-      onChange={(v) => {
-        change(v);
-        send(row.id, v);
+    <>
+      <Slider
+        testId={`param-${paramKey(row.id)}`}
+        label={d.label}
+        min={min}
+        max={max}
+        step={step}
+        value={shown}
+        valueText={(v) => formatValue(v, d)}
+        rootProps={handlers}
+        onChange={(v) => {
+          change(v);
+          send(row.id, v);
+        }}
+      />
+      <ParamKeyMarker
+        param={row.id}
+        label={d.label}
+        shown={() => shown}
+        testId={`param-key-${paramKey(row.id)}`}
+      />
+    </>
+  );
+}
+
+/** TBK6 (0032 U4 b): the marker of a numeric param (or one channel of a colour / vector param). */
+function ParamKeyMarker(p: {
+  param: string;
+  channel?: number;
+  label: string;
+  shown: () => number;
+  testId: string;
+}) {
+  const entity = useMarkerEntity();
+  const field = useMemo(() => markerFieldOfParam(p.param, p.channel), [p.param, p.channel]);
+  return (
+    <RowKeyMarker
+      field={field}
+      entity={entity}
+      row={{
+        kind: 'param',
+        param: p.param,
+        ...(p.channel === undefined ? {} : { channel: p.channel }),
       }}
+      label={p.label}
+      shown={p.shown}
+      testId={p.testId}
     />
   );
 }
@@ -149,6 +185,13 @@ function VectorControl({ row, value }: { row: ParamRowSpec; value: unknown }) {
               change(next);
               send(row.id, next);
             }}
+          />
+          <ParamKeyMarker
+            param={row.id}
+            channel={i}
+            label={`${d.label} ${c}`}
+            shown={() => shown[i]!}
+            testId={`param-key-${paramKey(row.id)}-${c}`}
           />
           {swatch && i === 0 && (
             <span className="rr-swatch" style={{ background: swatch }} aria-hidden />
