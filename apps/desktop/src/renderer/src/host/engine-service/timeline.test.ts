@@ -187,6 +187,24 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('RK2 L8: a frame seek right after Preview turns on (before the first evaluation)', () => {
+  it('lands on the frame: the asset gives the ticks per frame before the timeline is bound', async () => {
+    const t = setup();
+    t.f.setPreview(true);
+    // nothing evaluated yet: no bound timeline, state frame 0 / seq null
+    const p = t.f.seek({ frame: 5 });
+    t.frame();
+    const s = await p;
+    expect(s).toMatchObject({ tick: 500, frame: 5, seq: expect.any(Number) });
+    expect(t.f.state()).toMatchObject({ tick: 500, frame: 5 });
+  });
+
+  it('seekTick computes a frame from the asset when nothing is bound', () => {
+    const d = { asset: { tickResolution: 1000, displayRate: { num: 10, den: 1 } }, bound: null };
+    expect(seekTick(d as unknown as Parameters<typeof seekTick>[0], { frame: 3 })).toBe(300);
+  });
+});
+
 describe('RF1: timeline.seek across a Play / Stop transition', () => {
   it('a seek right after Play (Edit Preview clock still there) lands on the Play clock', async () => {
     const t = setup();
