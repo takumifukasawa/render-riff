@@ -41,6 +41,7 @@ import {
 } from './docs';
 import { getTimelineDocs } from './docs-boot';
 import { getTimelinePanel, timelineFocused, type TimelinePanelHandle } from './commands-panel';
+import { getAppRecordState } from './record-state';
 import { recordUnavailable, toggleRecord } from './record-ui';
 
 export type TimelineEditDeps = {
@@ -53,6 +54,7 @@ export type TimelineEditDeps = {
   record?: {
     toggle(on: boolean | undefined): { on: boolean; file: string | null; refusal: string | null };
     unavailable(): string | null;
+    isOn(): boolean;
   };
 };
 
@@ -175,6 +177,7 @@ export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
             disabledReason:
               'Record needs a timeline shown in the Timeline panel and played by a director',
             args: recordArgs,
+            checked: () => record.isOn(),
           } satisfies Command,
         ]
       : []),
@@ -298,7 +301,11 @@ export function registerTimelineEditCommands(reg: CommandRegistry): () => void {
       transport: () => clientTransport(getEngineClient()),
       panel: getTimelinePanel,
       focused: () => timelineFocused(),
-      record: { toggle: (on) => toggleRecord(on), unavailable: () => recordUnavailable() },
+      record: {
+        toggle: (on) => toggleRecord(on),
+        unavailable: () => recordUnavailable(),
+        isOn: () => getAppRecordState().on,
+      },
     }),
   );
 }

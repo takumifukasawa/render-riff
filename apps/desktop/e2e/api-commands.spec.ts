@@ -177,6 +177,8 @@ test('commands.list / commands.run over the external API (opt-in app)', async ()
       type: 'object',
       required: ['kind'],
     });
+    expect(find('editor', 'scene.addCube')?.checked).toBeNull();
+    expect(find('editor', 'timeline.toggleRecord')?.checked).toBe(false);
     expect(find('editor', 'scene.delete')?.effects).toEqual(['destructive']);
     expect(find('editor', 'project.open')?.effects).toEqual(['dialog', 'relaunch']);
     expect(find('output', 'output.toggleFullscreen')).toMatchObject({

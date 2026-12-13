@@ -21,6 +21,7 @@ const cmd = (id: string, title: string, extra: Partial<CommandEntry> = {}): Comm
   id,
   title,
   disabled: null,
+  checked: null,
   ...extra,
 });
 const param = (id: string, label: string, decl: ParamDecl, current?: number): ParamEntry => ({

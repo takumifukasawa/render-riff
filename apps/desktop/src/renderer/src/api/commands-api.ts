@@ -27,6 +27,7 @@ import {
   commandIsEnabled,
   disabledReasonOf,
   findCommand,
+  commandChecked,
   listCommands,
   type Command,
   type CommandRegistry,
@@ -53,6 +54,7 @@ export function commandInfo(cmd: Command, window: ApiCommandWindow): ApiCommandI
     args: cmd.args ? cmd.args.schema : null,
     argsOptional: !cmd.args || cmd.args.optional === true,
     refused: apiRefusal(cmd, false),
+    checked: commandChecked(cmd),
   };
 }
 

@@ -44,6 +44,8 @@ export type Command = {
   enabled?: (args?: unknown, source?: CommandSource) => boolean;
   /** Why the command is not available (the palette shows it on a greyed row). */
   disabledReason?: string;
+  /** D14: a toggle's state now (the palette's check, `commands.list` `checked`); none = not a toggle. */
+  checked?: () => boolean;
   /** AI02: what it does beyond its window (none = only window / document state). */
   effects?: readonly CommandEffect[];
   /**
@@ -112,6 +114,11 @@ export function commandIsEnabled(cmd: Command, source?: CommandSource): boolean 
   if (arg && arg.values.length > 0)
     return arg.values.some((v) => cmd.enabled!(arg.toArgs(v), source));
   return cmd.enabled(undefined, source);
+}
+
+/** A toggle's state (null = the command is not a toggle). */
+export function commandChecked(cmd: Pick<Command, 'checked'>): boolean | null {
+  return cmd.checked ? cmd.checked() : null;
 }
 
 /** Shown when a command declares no `disabledReason` of its own. */

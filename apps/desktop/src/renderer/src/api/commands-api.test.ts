@@ -97,6 +97,7 @@ describe('commands.list.window', () => {
       args: objectArgSchema('kind', enumArgSchema(['cube', 'grid'])),
       argsOptional: false,
       refused: null,
+      checked: null,
     });
     expect(list[2]).toMatchObject({
       enabled: false,
