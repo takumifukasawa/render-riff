@@ -112,7 +112,8 @@
         "project-dnd.spec.ts",
         "scripts.spec.ts",
         "sdf.spec.ts",
-        "show-deck.spec.ts"
+        "show-deck.spec.ts",
+        "timeline-keys.spec.ts"
       ]
     },
     {
@@ -695,7 +696,12 @@
         "apps/desktop/src/renderer/src/timeline/{commands,commands-panel,docs,docs-boot}.ts",
         "apps/desktop/src/renderer/src/timeline/{TimelinePanel,TimelineNav,panel-model,panel-transport,preview-rule,preview-boot,new-timeline}.{ts,tsx}"
       ],
-      "specs": ["timeline.spec.ts", "timeline-panel.spec.ts", "timeline-record.spec.ts"]
+      "specs": [
+        "timeline.spec.ts",
+        "timeline-panel.spec.ts",
+        "timeline-record.spec.ts",
+        "timeline-keys.spec.ts"
+      ]
     }
   ]
 }
