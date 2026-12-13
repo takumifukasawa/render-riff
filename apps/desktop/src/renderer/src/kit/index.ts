@@ -40,3 +40,10 @@ export {
   type TimelineTokens,
 } from './TimelineCanvas';
 export { TimelinePlayhead } from './TimelinePlayhead';
+export {
+  KeyMarker,
+  keyMarkerAction,
+  type KeyMarkerAction,
+  type KeyMarkerProps,
+  type KeyMarkerState,
+} from './KeyMarker';

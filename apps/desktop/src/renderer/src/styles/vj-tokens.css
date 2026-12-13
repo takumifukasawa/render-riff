@@ -184,6 +184,13 @@
   --vj-size-timeline-ruler-tick: 6px;
   --vj-size-timeline-ruler-tick-major: 12px;
   --vj-size-timeline-indent: 12px;
+  /* F2 B2b (decision 0032 D12): the Inspector key marker (fixed slot, same box in every state) */
+  --vj-key-marker-size: 12px;
+  --vj-key-marker-slot: var(--vj-size-control-sm);
+  --vj-key-marker-fg: var(--vj-panel-fg);
+  --vj-key-marker-fg-muted: var(--vj-panel-fg-muted);
+  --vj-key-marker-keyed: var(--vj-timeline-key);
+  --vj-key-marker-blocked: var(--vj-panel-fg-inert);
 
   /* ---- size: control heights (the active one is --vj-control-h, set by density below), icons ---- */
   --vj-size-control-sm: 24px;

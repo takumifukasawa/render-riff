@@ -47,7 +47,7 @@ test('design reference: the kit part blocks match their baselines', async ({ hoo
       await expect(g.getByTestId(id)).toHaveScreenshot(`part-${slug(id)}.png`, SHOT);
     // the variant matrices (size x tone x density)
     const matrices = await testIds(g, '[data-testid^="gallery-matrix-"]');
-    expect(matrices, matrices.join('|')).toHaveLength(5);
+    expect(matrices, matrices.join('|')).toHaveLength(6);
     for (const id of matrices)
       await expect(g.getByTestId(id)).toHaveScreenshot(`variants-${slug(id)}.png`, SHOT);
   } finally {
@@ -132,6 +132,7 @@ test('design reference: every editor screen (real component, fixture data) match
       'details-sdf',
       'details-particles',
       'details-post',
+      'details-keys',
       'hierarchy',
       'project',
       'console',

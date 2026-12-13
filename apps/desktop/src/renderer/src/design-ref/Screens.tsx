@@ -13,7 +13,7 @@ import { Header } from '../header/Header';
 import { SceneNoticeStrip } from '../header/SceneNoticeStrip';
 import { HierarchyPanel } from '../hierarchy/HierarchyPanel';
 import { Inspector } from '../inspector/Inspector';
-import { Button, DialogContainer } from '../kit';
+import { Button, DialogContainer, FieldRow, KeyMarker, NumberField, Section } from '../kit';
 import { FolderPicker } from '../projects/FolderPicker';
 import { ProjectPanel } from '../project/ProjectPanel';
 import { RecordBadge, RecordKeyNotice } from '../scene-view/RecordOverlay';
@@ -44,6 +44,47 @@ function Details({ id }: { id: string | null }) {
     return s;
   }, [id]);
   return <Inspector look={LOOK} selection={selection} />;
+}
+
+/**
+ * Key markers (decision 0032): one animatable row per marker state, with the blocked flag on the
+ * last two. The markers sit in one fixed slot at the row's right end, so the controls do not move.
+ */
+function KeyRows() {
+  const rows = [
+    ['Untracked', 'untracked', null],
+    ['Animated', 'animated', null],
+    ['Partial', 'partial', null],
+    ['Keyed', 'keyed', null],
+    ['Later director', 'animated', 'Held by a later director (Outro)'],
+    ['Clock running', 'keyed', 'Pause to key'],
+  ] as const;
+  return (
+    <Section title="Key markers" testId="keys-section">
+      {rows.map(([label, state, blocked], i) => (
+        <FieldRow key={label} label={label}>
+          <NumberField
+            label={label}
+            value={i / 4}
+            step={0.01}
+            precision={2}
+            testId={`keys-number-${i}`}
+            onDragStart={noop}
+            onDrag={noop}
+            onDragEnd={noop}
+            onDragCancel={noop}
+            onSubmit={noop}
+          />
+          <KeyMarker
+            state={state}
+            blocked={blocked}
+            label={label}
+            tip={`${state === 'keyed' ? 'Remove key' : 'Add key'} at f12 in Main`}
+          />
+        </FieldRow>
+      ))}
+    </Section>
+  );
 }
 
 /** Scene notices in a state of their own (an error / a question), not the page's. */
@@ -252,6 +293,13 @@ export const SCREENS: Screen[] = [
     note: 'Post / Grade rows with sliders and the LUT field.',
     size: 'panel',
     render: (f) => <Details id={f.ids.post} />,
+  },
+  {
+    id: 'details-keys',
+    title: 'Details: key markers',
+    note: 'Key marker states in a row (untracked, animated, partial, keyed) and blocked.',
+    size: 'panel',
+    render: () => <KeyRows />,
   },
   {
     id: 'details-empty',
