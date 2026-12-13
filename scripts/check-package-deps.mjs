@@ -7,6 +7,7 @@
 //     tests / examples / tools (they must run in a browser);
 //  4. packages listed in RUNTIME_ALLOWLIST depend at runtime only on the packages listed there
 //     (the package graph, decision 0030 §2 / §4 C7).
+//  5. (X1-7) apps/desktop `dependencies` lists no @render-riff/* package (they are bundled: devDependencies).
 // Usage: node scripts/check-package-deps.mjs [repoRoot]   (exit 1 with a fix hint per violation)
 import console from 'node:console';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -148,8 +149,29 @@ export function packageDepViolations(root) {
   return violations;
 }
 
+/**
+ * X1-7: apps/desktop `dependencies` must not list `@render-riff/*` workspace packages. electron-vite
+ * externalizes every runtime dependency for main, so such a package would be imported as raw TS
+ * source with extensionless ESM paths and main crashes at launch (docs/learnings.md 2026-12-13).
+ */
+export function desktopRuntimeDepViolations(root) {
+  let pj;
+  try {
+    pj = JSON.parse(readFileSync(join(root, 'apps', 'desktop', 'package.json'), 'utf8'));
+  } catch {
+    return [];
+  }
+  return Object.keys(pj.dependencies ?? {})
+    .filter((d) => d.startsWith('@render-riff/'))
+    .map(
+      (d) =>
+        `apps/desktop/package.json: ${d} is listed under dependencies; move it to devDependencies (electron-vite externalizes runtime dependencies, so main would import its raw TS source and crash at launch; devDependencies are bundled).`,
+    );
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
-  const violations = packageDepViolations(resolve(process.argv[2] ?? '.'));
+  const repoRoot = resolve(process.argv[2] ?? '.');
+  const violations = [...packageDepViolations(repoRoot), ...desktopRuntimeDepViolations(repoRoot)];
   if (violations.length > 0) {
     console.error(`package dependency direction: ${violations.length} violation(s)`);
     for (const v of violations) console.error(`  - ${v}`);
