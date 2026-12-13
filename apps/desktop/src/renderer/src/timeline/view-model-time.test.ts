@@ -4,7 +4,10 @@ import {
   frameAll,
   pxPerFrame,
   rulerTicks,
+  keyFrameTick,
+  lastFrameTick,
   scrollByPx,
+  shownFrameTick,
   snapToDisplayFrame,
   tickToX,
   visibleFrameRange,
@@ -113,5 +116,27 @@ describe('clampViewport (RB2 L9)', () => {
     expect(clampViewport(a, 10_000, 800)).toBe(a);
     const far = v(1e9);
     expect(clampViewport(far, 10_000, 0)).toBe(far);
+  });
+});
+
+describe('TBR1 D1: the frame the picture shows (K and Record)', () => {
+  it('subFrame takes the nearest frame, frameLocked the frame holding the tick', () => {
+    expect(shownFrameTick(TPF + 199, TPF, 'subFrame')).toBe(TPF);
+    expect(shownFrameTick(TPF + 200, TPF, 'subFrame')).toBe(2 * TPF);
+    expect(shownFrameTick(2 * TPF - 1, TPF, 'frameLocked')).toBe(TPF);
+    expect(shownFrameTick(2 * TPF, TPF, 'frameLocked')).toBe(2 * TPF);
+  });
+
+  it('a key tick is clamped to [0, the last frame]', () => {
+    const asset = { duration: 10 * TPF, evaluation: 'subFrame' as const };
+    expect(keyFrameTick(asset, 10 * TPF, TPF)).toBe(9 * TPF);
+    expect(keyFrameTick(asset, 9 * TPF + 300, TPF)).toBe(9 * TPF);
+    expect(keyFrameTick(asset, -50, TPF)).toBe(0);
+    expect(keyFrameTick({ ...asset, evaluation: 'frameLocked' }, 3 * TPF + 399, TPF)).toBe(3 * TPF);
+    // a duration off the frame grid: the last frame START inside the timeline
+    expect(keyFrameTick({ duration: 2.5 * TPF, evaluation: 'subFrame' }, 9 * TPF, TPF)).toBe(
+      2 * TPF,
+    );
+    expect(lastFrameTick(TPF / 2, TPF)).toBe(0);
   });
 });

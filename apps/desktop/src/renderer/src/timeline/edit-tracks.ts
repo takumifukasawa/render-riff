@@ -27,7 +27,7 @@ import {
 import type { DeclaredParam } from '../host/protocol';
 import { addKeyOps, addTrackOps, removeTracksOps } from './gesture';
 import { curveIdOf, type AnyCurve, type CurveSpec, type KeyRef } from './gesture-refs';
-import { snapToDisplayFrame, type Row } from './view-model';
+import { keyFrameTick, snapToDisplayFrame, type Row } from './view-model';
 
 export type TrackChoice =
   | { id: string; label: string; kind: 'transform'; property: TransformProperty }
@@ -314,7 +314,8 @@ export function curveValueAt(
 }
 
 /**
- * Keys at the playhead on every target (D2): the curve's value there, else `fallback` (the
+ * Keys at the playhead on every target (D2) at the frame the picture shows, clamped to the last
+ * frame (decision 0031 D1, shared with Record): the curve's value there, else `fallback` (the
  * scene's / param's current value). RB2: `live` (Play: the output's live value) wins over both
  * where it has a value. Targets whose key cannot be added come back in `problems`.
  */
@@ -326,7 +327,7 @@ export function addKeysAtPlayhead(
   fallback: (t: KeyTarget) => KeyValue | null,
   live?: (t: KeyTarget) => KeyValue | null,
 ): { ops: DocOp[]; keys: KeyRef[]; problems: string[] } {
-  const tick = snapToDisplayFrame(playheadTick, tpf);
+  const tick = keyFrameTick(asset, playheadTick, tpf);
   const ops: DocOp[] = [];
   const keys: KeyRef[] = [];
   const problems: string[] = [];

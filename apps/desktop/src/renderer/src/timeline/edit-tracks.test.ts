@@ -196,6 +196,27 @@ describe('timeline add key at the playhead (D2)', () => {
     expect(r.problems).toHaveLength(3);
   });
 
+  it('TBR1 D1: K keys the frame the picture shows (frameLocked: floor), clamped to the last frame', () => {
+    const a = gestureAsset();
+    const [x] = rowKeyTargets(a, rowById(a, 'binding:Cam/prop:transform.t/ch:0'));
+    const sub = addKeysAtPlayhead(a, TPF, [x!], 4000 + 1200 + 300, () => 1);
+    expect(sub.keys[0]!.tick).toBe(1600);
+    const locked = addKeysAtPlayhead(
+      { ...a, evaluation: 'frameLocked' },
+      TPF,
+      [x!],
+      4000 + 1200 + 300,
+      () => 1,
+    );
+    expect(locked.keys[0]!.tick).toBe(1200);
+    // a clip reaching the end: the playhead at `duration` keys the last frame
+    const b = { ...a, duration: 12_000 };
+    const end = addKeysAtPlayhead(b, TPF, [x!], 12_000, () => 1);
+    expect(end.keys).toEqual([
+      { trackId: 'mv', clipId: 'c1', curve: 'transform.t:0', tick: 8000 - TPF },
+    ]);
+  });
+
   it('scene / param fallback values', () => {
     expect(entityCurveValue(cam, { property: 'transform.r', channel: 1 })).toBe(90);
     const spec = (c: object) => c as CurveSpec;

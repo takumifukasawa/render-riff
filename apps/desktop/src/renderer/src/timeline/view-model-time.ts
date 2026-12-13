@@ -4,7 +4,7 @@
  * `originTick` is the tick at x = 0 (horizontal scroll), `pxPerTick` the zoom. Ticks stay
  * unrounded; editing snaps to display frames through `snapToDisplayFrame`.
  */
-import type { FrameRate } from '@render-riff/timeline';
+import type { FrameRate, TimelineEvaluation } from '@render-riff/timeline';
 
 export type Viewport = { readonly originTick: number; readonly pxPerTick: number };
 
@@ -23,6 +23,36 @@ export const pxPerFrame = (v: Viewport, ticksPerFrame: number): number =>
 /** Round to the nearest display frame (ties away from zero upward as `Math.round`). */
 export const snapToDisplayFrame = (tick: number, ticksPerFrame: number): number =>
   Math.round(tick / ticksPerFrame) * ticksPerFrame;
+
+/**
+ * The display frame the picture shows at playhead `tick` (decision 0031 D1): `subFrame` the
+ * nearest frame, `frameLocked` the frame holding the tick (floor). Shared by `K` and Record.
+ */
+export const shownFrameTick = (
+  tick: number,
+  ticksPerFrame: number,
+  evaluation: TimelineEvaluation,
+): number =>
+  evaluation === 'frameLocked'
+    ? Math.floor(tick / ticksPerFrame) * ticksPerFrame
+    : snapToDisplayFrame(tick, ticksPerFrame);
+
+/**
+ * The start of the last display frame inside `[0, duration)`: `duration - tpf` on the frame grid
+ * (D1), the last frame start before `duration` otherwise, and 0 for a timeline shorter than a frame.
+ */
+export const lastFrameTick = (duration: number, ticksPerFrame: number): number =>
+  Math.max(0, Math.ceil(duration / ticksPerFrame) - 1) * ticksPerFrame;
+
+/** The tick a key (or a new track's key) at playhead `tick` goes to (D1): the shown frame, clamped. */
+export function keyFrameTick(
+  asset: { readonly duration: number; readonly evaluation: TimelineEvaluation },
+  tick: number,
+  ticksPerFrame: number,
+): number {
+  const t = shownFrameTick(tick, ticksPerFrame, asset.evaluation);
+  return Math.min(Math.max(0, t), lastFrameTick(asset.duration, ticksPerFrame));
+}
 
 export function visibleTickRange(v: Viewport, widthPx: number): { start: number; end: number } {
   return { start: xToTick(v, 0), end: xToTick(v, widthPx) };
