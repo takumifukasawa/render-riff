@@ -73,7 +73,9 @@ import { deleteSelectionOps } from './gesture-keys';
 import { createNewTimeline } from './new-timeline';
 import { createPanelTransport, stepTick } from './panel-transport';
 import { setTimelinePreview } from './preview-boot';
-import { TimelineNav } from './TimelineNav';
+import { TimelineNav, type NavRecord } from './TimelineNav';
+import { getAppRecordEnv, getAppRecordState, syncRecord } from './record-state';
+import { recordUnavailable, toggleRecord, useRecordUi } from './record-ui';
 import { DURATION_HANDLE_PX } from './use-lane-edit';
 import { reloadTimelineDocFromDisk, type TimelineDocBanner, type TimelineDocStatus } from './docs';
 import { selectionDetail } from './edit-detail';
@@ -244,6 +246,26 @@ export function TimelinePanel() {
       },
     );
   };
+  // TBR4: Record. The state's file / director are checked against what the panel shows after
+  // every render (D7: a change of the shown file turns Record off; the press-time check is not
+  // enough for the badge and the red playhead)
+  const rui = useRecordUi();
+  useEffect(() => {
+    const env = getAppRecordEnv();
+    if (env) syncRecord(getAppRecordState(), env);
+  });
+  const onRecordToggle = () => {
+    const r = toggleRecord();
+    setNote(r.refusal);
+  };
+  const record: NavRecord = {
+    on: rui.on,
+    active: rui.active,
+    unavailable: recordUnavailable(),
+    onToggle: onRecordToggle,
+  };
+  // the reason Record is suspended / went off by itself wins over the panel's own note
+  const navNote = (n: string | null) => (n === null && !rui.note ? null : (rui.note ?? n));
   const value = sourceValue(source);
   const head = (
     <>
@@ -277,7 +299,9 @@ export function TimelinePanel() {
   );
 
   if (shown.kind !== 'ok')
-    return <TimelineEmpty head={head} note={note} message={shown.message} director={director} />;
+    return (
+      <TimelineEmpty head={head} note={navNote(note)} message={shown.message} director={director} />
+    );
   return (
     <TimelineView
       name={shown.name}
@@ -288,7 +312,10 @@ export function TimelinePanel() {
       edit={edit}
       nav={{
         head,
-        note: director ? note : (note ?? 'No director plays this timeline: edited without Preview'),
+        note: navNote(
+          director ? note : (note ?? 'No director plays this timeline: edited without Preview'),
+        ),
+        record,
       }}
     />
   );
@@ -378,7 +405,7 @@ export type TimelineViewProps = {
    * TB7c: the first toolbar row (timeline Select / New from the panel, transport, frame readout,
    * Preview); absent: none (the design reference). The transport acts on `director`.
    */
-  nav?: { head: ReactNode; note: string | null } | null;
+  nav?: { head: ReactNode; note: string | null; record?: NavRecord } | null;
   /** The `timeline.*` transport (tests pass a fake; default the page's engine client). */
   transport?: () => TimelineTransport;
 };
@@ -795,6 +822,8 @@ function TimelineViewBody({
     <div
       className="rr-timeline bg-vj-panel"
       data-testid="timeline-panel"
+      // TBR4: red playhead / ruler while Record writes keys (suspended: tinted, not red)
+      data-record={nav?.record?.on ? (nav.record.active ? 'active' : 'suspended') : undefined}
       tabIndex={0}
       {...timelinePanelProps()}
       // the panel takes focus on a press (its commands act while it has focus, 0029 §7)
@@ -814,6 +843,7 @@ function TimelineViewBody({
           onPlayPause={() => transportRef.current.playPause()}
           onEnd={() => transportRef.current.goToEnd()}
           onPreview={setTimelinePreview}
+          record={nav.record}
           readoutRef={readoutRef}
           readoutTip={() => secondsTip(playheadNow(), asset.tickResolution, tpf)}
           note={nav.note}

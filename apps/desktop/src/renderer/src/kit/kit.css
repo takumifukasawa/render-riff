@@ -2188,6 +2188,80 @@ button.rr-tree-toggle {
   will-change: transform;
 }
 
+/* Record (TBR4, decision 0031 D9): red ruler / playhead while keys are written, the toolbar dot, the
+   Scene view badge and key notice. Only colour / shadow change: no box moves. */
+.rr-rec-dot {
+  flex: none;
+  margin-right: var(--vj-space-1);
+  color: var(--vj-state-danger-border);
+}
+.rr-btn[aria-pressed='true'] .rr-rec-dot {
+  color: var(--vj-record-badge-fg);
+}
+.rr-timeline[data-record] .rr-tl-ruler::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--vj-timeline-record-tint-idle);
+  pointer-events: none;
+}
+.rr-timeline[data-record='active'] .rr-tl-ruler::after {
+  background: var(--vj-timeline-record-tint);
+}
+.rr-timeline[data-record='active'] .rr-tl-playhead {
+  box-shadow: 0 0 0 var(--vj-border-w) var(--vj-timeline-record-halo);
+}
+.rr-rec-badge {
+  position: absolute;
+  top: var(--vj-space-2);
+  right: var(--vj-space-2);
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-2);
+  box-sizing: border-box;
+  width: var(--vj-size-slot-wide);
+  padding: var(--vj-space-1) var(--vj-space-2);
+  border-radius: var(--vj-radius-control);
+  background: var(--vj-record-badge-bg);
+  color: var(--vj-record-badge-fg);
+  font-size: var(--vj-type-size-xs);
+  pointer-events: none;
+}
+.rr-rec-badge[data-suspended] {
+  opacity: 0.55;
+}
+.rr-rec-badge > .rr-truncate {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.rr-rec-badge-frame {
+  flex: none;
+  min-width: 4ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.rr-rec-notice {
+  position: absolute;
+  right: var(--vj-space-2);
+  bottom: var(--vj-space-2);
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-2);
+  box-sizing: border-box;
+  width: calc(var(--vj-size-slot-wide) + var(--vj-size-slot-time));
+  max-width: calc(100% - 2 * var(--vj-space-2));
+  padding: var(--vj-space-1) var(--vj-space-2);
+  border: var(--vj-border-w) solid var(--vj-control-border);
+  border-radius: var(--vj-radius-control);
+  background: var(--vj-control-bg);
+  color: var(--vj-control-fg);
+  font-size: var(--vj-text-size);
+}
+.rr-rec-notice > .rr-truncate {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
 /* Timeline panel layout (TB7a): toolbar over [track list | ruler + lanes]. */
 .rr-timeline {
   display: flex;
