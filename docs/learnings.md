@@ -248,3 +248,6 @@ Symptom: a shell lock treated a fresh lock (pid not written yet) as stale, and t
 
 ## 2026-12-09 Orca rewrites `.task-board/tasks.json` in the main checkout
 Symptom: `wt-merge.sh` refuses with "uncommitted changes" in `.task-board/tasks.json` that no agent made. Cause: the Orca app writes its task board there (tracked file, user 2026-12-07). If it recurs: ask the user, then commit it on its own (`chore: task board state`); never checkout / stash it away.
+
+## 2026-12-13 A workspace package under desktop `dependencies` crashes main with a native dialog
+Symptom: every e2e launch shows "A JavaScript error occurred in the main process ... ERR_MODULE_NOT_FOUND ... packages/<pkg>/src/<file>" on the user's screen (even in background mode), and the e2e run takes hours (each spec waits for a window that never comes). Cause: electron-vite externalizes every runtime `dependencies` entry of apps/desktop for main, so a `@render-riff/*` package listed there is imported as raw TS source with extensionless ESM paths. If it recurs: list `@render-riff/*` packages under `devDependencies` (they are bundled); launch main once (e2e build + one smoke spec) before a full e2e run. Follow-up X1-7: a check that refuses workspace packages in desktop `dependencies`, and background mode must not show Electron's native uncaught-exception dialog.
