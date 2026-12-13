@@ -50,7 +50,7 @@ import { isScriptDrivenPath } from '../scripts/script-overrides';
 import { fieldPathOfRow, keepPathOfRow } from './keep-paths';
 import type { MarkerField } from '../timeline/key-field';
 import { markerFieldOfRow } from './key-marker-rows';
-import { RowKeyMarker } from './key-marker-wiring';
+import { EmptyKeySlot, RowKeyMarker } from './key-marker-wiring';
 import { valueAtPath } from '../timeline/record-session';
 import { PANEL_IDS } from '../../../shared/panels';
 import { execCommand } from '../commands/registry';
@@ -1741,7 +1741,10 @@ function EntityKeyMarker(p: {
   const b = section.entity;
   const locked =
     ctx.readOnly || b?.driven !== undefined || b?.lock !== undefined || b?.inactive !== undefined;
-  const path = locked ? null : fieldPathOfRow(b, p.rowKey, ctx.entity, appSceneRegistry);
+  // L2 (0032 D3): the slot is decided by the row kind, not by state: a locked row (read-only,
+  // script / Live driven, module off) keeps an empty slot of the same width
+  const rowPath = fieldPathOfRow(b, p.rowKey, ctx.entity, appSceneRegistry);
+  const path = locked ? null : rowPath;
   const pathKey = path ? path.join('\u0000') : null;
   const id = ctx.entity.id;
   const entityRef = useRef(ctx.entity);
@@ -1760,7 +1763,8 @@ function EntityKeyMarker(p: {
     field = fieldKey === null ? null : markerFieldOfRow(b, p.rowKey, ctx.entity, appSceneRegistry);
     setMade({ key: fieldKey, field });
   }
-  if (!path) return null;
+  if (!rowPath) return null;
+  if (!path) return <EmptyKeySlot testId={`inspector-key-${p.rowKey}`} />;
   return (
     <RowKeyMarker
       field={field}

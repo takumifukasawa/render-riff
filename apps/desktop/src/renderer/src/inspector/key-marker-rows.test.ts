@@ -23,7 +23,12 @@ import {
 import { fieldTrackIndexBuilds, type MarkerField } from '../timeline/key-field';
 import { recordOff, setRecord } from '../timeline/record-state';
 import { DIRECTOR, markerPage, TPF, VEC_TYPE, type MarkerPage } from './key-marker-fixtures';
-import { keyMarkerView, markerFieldOfParam, markerFieldOfRow } from './key-marker-rows';
+import {
+  keyMarkerTipText,
+  keyMarkerView,
+  markerFieldOfParam,
+  markerFieldOfRow,
+} from './key-marker-rows';
 
 /** TBK3 (decision 0032 D3): which inspector rows get a key marker, and for which field. */
 
@@ -173,6 +178,7 @@ describe('markerFieldOfRow / markerFieldOfParam', () => {
 const vecField = (p: MarkerPage, i: number) => p.fields[3 + i]!;
 const viewOf = (p: MarkerPage, f: MarkerField, entity = 'cube', sd = false) =>
   keyMarkerView(p.store, f, entity, sd);
+const tipOf = (p: MarkerPage, f: MarkerField) => keyMarkerTipText(viewOf(p, f)!);
 
 /** One lane-drag move: clip `t<i>c0` of `main` starts at `start` (a replace transaction). */
 const moveClip = (p: MarkerPage, i: number, start: number) =>
@@ -195,19 +201,14 @@ describe('key marker views (D1 / D2 / D4 / D8 tips)', () => {
       state: 'keyed',
       blocked: null,
       action: 'remove',
-      tip: 'Remove the key at f0 in main',
     });
-    expect(viewOf(p, vecField(p, 1))).toMatchObject({
-      state: 'untracked',
-      action: 'add',
-      tip: 'Add a track and a key at f0 in main',
-    });
+    expect(tipOf(p, vecField(p, 0))).toBe('Remove the key at f0 in main');
+    expect(viewOf(p, vecField(p, 1))).toMatchObject({ state: 'untracked', action: 'add' });
+    expect(tipOf(p, vecField(p, 1))).toBe('Add a track and a key at f0 in main');
     // D4: the key tick is the shown frame (401 ticks = f1)
     p.push({ tick: TPF + 1 });
-    expect(viewOf(p, vecField(p, 0))).toMatchObject({
-      state: 'animated',
-      tip: 'Add a key at f1 in main',
-    });
+    expect(viewOf(p, vecField(p, 0))).toMatchObject({ state: 'animated' });
+    expect(tipOf(p, vecField(p, 0))).toBe('Add a key at f1 in main');
   });
 
   it('blocked: the reason with the timeline name replaces the tip; no action', () => {
@@ -254,7 +255,21 @@ describe('key marker views (D1 / D2 / D4 / D8 tips)', () => {
     p.notify();
     expect(viewOf(p, vecField(p, 0))).toBeNull();
     p.page.primary = null;
-    expect(p.source.read()).toBeNull();
+    expect(p.source.read()?.entity).toBe(''); // M2: the frame stays (param rows still read it)
+    expect(viewOf(p, vecField(p, 0), 'cube')).toBeNull(); // an entity row has no marker
+  });
+
+  it('M2: with nothing selected a param with a track has a live marker; an entity row has none', () => {
+    const p = markerPage({ param: 'fx.p' });
+    p.page.primary = null;
+    p.notify();
+    const param = markerFieldOfParam('fx.p');
+    const v = viewOf(p, param, '');
+    expect(v).toMatchObject({ state: 'keyed', blocked: null, action: 'remove' });
+    expect(viewOf(p, param, 'cube')).toBeNull();
+    p.page.primary = 'cube';
+    p.notify();
+    expect(viewOf(p, param, 'cube')).toMatchObject({ state: 'keyed' });
   });
 
   it('the file not loaded / the director disabled: blocked with their texts', () => {
@@ -287,7 +302,8 @@ describe('key marker views (D1 / D2 / D4 / D8 tips)', () => {
     const runs = p.store.runs;
     const v1 = viewOf(p, vecField(p, 1));
     expect(p.store.runs).toBe(runs + 1);
-    expect(v1).not.toBe(v0); // the frame number is in the tip
+    expect(v1).toBe(v0); // the frame number is read when the tip opens: a scrub keeps the view
+    expect(keyMarkerTipText(v1!)).toBe('Add a track and a key at f5 in main');
     // the same shown frame: the frame object is reused, no row re-runs
     p.push({ tick: 5 * TPF + 3 });
     expect(viewOf(p, vecField(p, 1))).toBe(v1);

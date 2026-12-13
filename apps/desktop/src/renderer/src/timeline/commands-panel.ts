@@ -74,12 +74,31 @@ export type TimelinePanelHandle = {
 };
 
 let panel: TimelinePanelHandle | null = null;
+const listeners = new Set<() => void>();
+
+/**
+ * RK1 (review state M): the panel's shown file / director changed (or the panel came / went). The
+ * handle's getters read refs that change during render and tell nobody, so the Inspector's key
+ * markers (which show and key the panel's timeline while Record is off) subscribe here.
+ */
+export function subscribeTimelinePanel(cb: () => void): () => void {
+  listeners.add(cb);
+  return () => void listeners.delete(cb);
+}
+
+export function notifyTimelinePanel(): void {
+  for (const cb of [...listeners]) cb();
+}
 
 /** The Timeline panel registers itself while mounted. Returns the unregister function. */
 export function registerTimelinePanel(handle: TimelinePanelHandle): () => void {
   panel = handle;
+  notifyTimelinePanel();
   return () => {
-    if (panel === handle) panel = null;
+    if (panel === handle) {
+      panel = null;
+      notifyTimelinePanel();
+    }
   };
 }
 

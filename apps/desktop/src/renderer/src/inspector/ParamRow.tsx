@@ -12,7 +12,7 @@ import { getEngineClient } from '../host/engine-client';
 import { Slider } from '../kit';
 import { Row, Segmented, Toggle } from './controls';
 import { markerFieldOfParam } from './key-marker-rows';
-import { RowKeyMarker, useMarkerEntity } from './key-marker-wiring';
+import { EmptyKeySlot, RowKeyMarker, useMarkerEntity } from './key-marker-wiring';
 import {
   changedHeld,
   expiredHeld,
@@ -124,25 +124,20 @@ function NumberControl({ row, value }: { row: ParamRowSpec; value: unknown }) {
   );
 }
 
-/** TBK6 (0032 U4 b): the marker of a numeric param (or one channel of a colour / vector param). */
+/** TBK6 (0032 U4 b): the marker of a numeric param row (a colour / vector row has one, L1). */
 function ParamKeyMarker(p: {
   param: string;
-  channel?: number;
   label: string;
-  shown: () => number;
+  shown: () => number | readonly number[];
   testId: string;
 }) {
   const entity = useMarkerEntity();
-  const field = useMemo(() => markerFieldOfParam(p.param, p.channel), [p.param, p.channel]);
+  const field = useMemo(() => markerFieldOfParam(p.param), [p.param]);
   return (
     <RowKeyMarker
       field={field}
       entity={entity}
-      row={{
-        kind: 'param',
-        param: p.param,
-        ...(p.channel === undefined ? {} : { channel: p.channel }),
-      }}
+      row={{ kind: 'param', param: p.param }}
       label={p.label}
       shown={p.shown}
       testId={p.testId}
@@ -186,13 +181,18 @@ function VectorControl({ row, value }: { row: ParamRowSpec; value: unknown }) {
               send(row.id, next);
             }}
           />
-          <ParamKeyMarker
-            param={row.id}
-            channel={i}
-            label={`${d.label} ${c}`}
-            shown={() => shown[i]!}
-            testId={`param-key-${paramKey(row.id)}-${c}`}
-          />
+          {/* L1 (0032 U2 b): one marker per vector / colour row (the first line; the others keep an
+              empty slot so the sliders stay aligned), keying the whole value like a tuple */}
+          {i === 0 ? (
+            <ParamKeyMarker
+              param={row.id}
+              label={d.label}
+              shown={() => shown}
+              testId={`param-key-${paramKey(row.id)}`}
+            />
+          ) : (
+            <EmptyKeySlot testId={`param-key-${paramKey(row.id)}-${c}`} />
+          )}
           {swatch && i === 0 && (
             <span className="rr-swatch" style={{ background: swatch }} aria-hidden />
           )}

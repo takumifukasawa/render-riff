@@ -17,13 +17,26 @@ import {
 import { KeyMarker, type KeyMarkerAction } from '../kit';
 import { subscribeLatest } from '../host/engine-client';
 import { getEditorScene, onEditorSceneReady } from '../scene/scene-boot';
+import {
+  createPanelThrottle,
+  changePanelThrottle,
+  disposePanelThrottle,
+} from '../scene/panel-throttle';
+import { isAuthored } from '../scene/scene-edits';
 import { subscribeEditorSceneView } from '../scene/use-editor-scene';
+import { subscribePanelPresence } from '../shell/panel-presence';
+import { subscribeTimelinePanel } from '../timeline/commands-panel';
 import { getAppSelection, getSelection, subscribeSelection } from '../selection/selection';
 import { subscribeTimelineDocs } from '../timeline/docs';
 import { getTimelineDocs } from '../timeline/docs-boot';
 import type { KeyFieldRow } from '../timeline/record-session';
 import { getAppRecorder, keyFieldAtPlayhead } from '../timeline/record-session';
-import { getAppRecordEnv, getAppRecordState, subscribeRecord } from '../timeline/record-state';
+import {
+  getAppRecordEnv,
+  getAppRecordState,
+  setRecordRefusal,
+  subscribeRecord,
+} from '../timeline/record-state';
 import type { MarkerField } from '../timeline/key-field';
 import {
   createKeyMarkerSource,
@@ -42,11 +55,12 @@ export type KeyClick = {
 
 export type KeyMarkerWiring = {
   store: KeyMarkerStore;
-  /** A pointerdown on a live marker (the action is the one captured at pointerdown). */
+  /** A click on a live marker (the action is the one decided at the pointerdown before it). */
   key: (click: KeyClick) => void;
 };
 
-function createPageWiring(): KeyMarkerWiring {
+/** The page's wiring (exported for its test). */
+export function createPageWiring(): KeyMarkerWiring {
   const state = getAppRecordState();
   const get = () => getEditorScene()?.store ?? null;
   const source = createKeyMarkerSource({
@@ -57,14 +71,25 @@ function createPageWiring(): KeyMarkerWiring {
     primary: () => getSelection(getAppSelection()).find((x) => x.kind === 'entity')?.id ?? null,
     subscribe: (cb) => {
       const docs = getTimelineDocs();
+      // RF04: a drag edits the scene at the pointer rate; the markers follow it like the panels
+      const throttle = createPanelThrottle({ notify: cb });
       const offs = [
         docs ? subscribeTimelineDocs(docs, cb) : () => {},
         subscribeRecord(state, cb),
         subscribeLatest('timeline.state', cb),
-        subscribeEditorSceneView(get, onEditorSceneReady, cb),
+        subscribeEditorSceneView(get, onEditorSceneReady, () =>
+          changePanelThrottle(throttle, get()?.doc.open?.coalesce === true),
+        ),
         subscribeSelection(getAppSelection(), cb),
+        // with Record off the target is the Timeline panel's shown file / director (D1): the panel
+        // following the selection, its Select, and closing it must reach the markers
+        subscribeTimelinePanel(cb),
+        subscribePanelPresence(cb),
       ];
-      return () => offs.forEach((off) => off());
+      return () => {
+        offs.forEach((off) => off());
+        disposePanelThrottle(throttle);
+      };
     },
   });
   return {
@@ -72,7 +97,19 @@ function createPageWiring(): KeyMarkerWiring {
     key: (c) => {
       const rec = getAppRecorder();
       const store = get();
-      if (rec && store) keyFieldAtPlayhead(rec, { store, ...c });
+      if (!rec || !store) return;
+      // a param is global: with nothing selected (entity '') any authored entity carries the click
+      const scene = store.doc.scene;
+      const entity = c.entity || (scene.entities.find((e) => isAuthored(scene, e.id))?.id ?? '');
+      const answer = keyFieldAtPlayhead(rec, { store, ...c, entity });
+      // the Inspector note of a refused removal says "not removed" (review L3)
+      if (!answer.ok && c.action === 'remove')
+        setRecordRefusal(rec.deps.state, {
+          entity,
+          label: c.label,
+          reason: answer.problem,
+          action: 'remove',
+        });
     },
   };
 }
@@ -89,6 +126,22 @@ export function KeyMarkerWiringProvider(p: { wiring: KeyMarkerWiring; children: 
 export const useKeyMarkerWiring = (): KeyMarkerWiring => useContext(Ctx) ?? pageWiring();
 
 const MemoMarker = memo(KeyMarker);
+
+/** An empty slot of the marker's width: the row keeps its layout without a marker (0017 UI08). */
+export function EmptyKeySlot(p: { testId: string }) {
+  return (
+    <span
+      className="rr-key-marker-empty"
+      data-testid={`${p.testId}-empty`}
+      aria-hidden
+      style={{
+        flex: 'none',
+        width: 'var(--vj-key-marker-slot)',
+        height: 'var(--vj-key-marker-slot)',
+      }}
+    />
+  );
+}
 
 /**
  * The marker slot of one row. `field` null: no slot at all (the row is not animatable). A field
@@ -121,19 +174,7 @@ export function RowKeyMarker(p: {
     [w],
   );
   if (!p.field) return null;
-  if (!view)
-    return (
-      <span
-        className="rr-key-marker-empty"
-        data-testid={`${p.testId}-empty`}
-        aria-hidden
-        style={{
-          flex: 'none',
-          width: 'var(--vj-key-marker-slot)',
-          height: 'var(--vj-key-marker-slot)',
-        }}
-      />
-    );
+  if (!view) return <EmptyKeySlot testId={p.testId} />;
   return (
     <MemoMarker
       state={view.state}
@@ -141,7 +182,7 @@ export function RowKeyMarker(p: {
       tip={view.tip}
       label={p.label}
       testId={p.testId}
-      onPointerDown={press}
+      onKey={press}
     />
   );
 }

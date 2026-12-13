@@ -23,6 +23,7 @@ import {
   getAppRecordEnv,
   getAppRecordState,
   recordActive,
+  recordRefusalText,
   useRecordState,
 } from '../timeline/record-state';
 import { useRecordNotice } from '../timeline/record-notice';
@@ -199,7 +200,7 @@ function RecordRefusalNote({ selection }: { selection: readonly SelectionItem[] 
   useRecordState();
   const r = getAppRecordState().refusal;
   if (!r || !selection.some((x) => x.id === r.entity)) return null;
-  return <Note testId="inspector-record-refusal">{`${r.label} was not keyed: ${r.reason}`}</Note>;
+  return <Note testId="inspector-record-refusal">{recordRefusalText(r)}</Note>;
 }
 
 /**

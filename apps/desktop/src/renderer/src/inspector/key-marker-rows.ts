@@ -75,7 +75,10 @@ export function markerFieldOfParam(param: string, channel?: number): MarkerField
 // ---- the frame (D1 / D2 / D4 / D5 / D6) ---------------------------------------------------------
 
 export type KeyMarkerFrame = {
-  /** The primary selected entity (D2): only its rows show markers. */
+  /**
+   * The primary selected entity (D2): only its rows show markers. '' when nothing authored is
+   * selected: entity rows have no marker then, param rows (global) still do (review M2).
+   */
   readonly entity: string;
   /** The target timeline (file name; every tip names it, D1) and director. */
   readonly timeline: string;
@@ -109,6 +112,9 @@ export type KeyMarkerDeps = {
   /** Everything the frame reads besides `read`'s own inputs notifies through this. */
   subscribe: (cb: () => void) => () => void;
 };
+
+/** Stands for "no primary entity" in the field index (id '': no track resolves to it). */
+const NO_ENTITY = { id: '', name: '' } as Entity;
 
 type Target = { file: string; director: StampDirector };
 
@@ -231,8 +237,11 @@ export function createKeyMarkerSource(deps: KeyMarkerDeps): KeyMarkerSource {
     if (!env || !docs || !scene) return null;
     const target = targetOf(deps.record, env);
     const id = deps.primary();
-    const entity = id === null ? undefined : scene.entities.find((e) => e.id === id);
-    if (!target || !entity) return null;
+    if (!target) return null;
+    // no (known) primary entity: params are global, so the frame still exists (entity '': it
+    // resolves no property track, so the index holds only param tracks)
+    const entity: Entity =
+      (id === null ? undefined : scene.entities.find((e) => e.id === id)) ?? NO_ENTITY;
     refreshScene(cache, scene);
     const slot = cache.slots.find(
       (s) => s.entity.id === target.director.entity && s.component.id === target.director.component,
@@ -256,7 +265,7 @@ export function createKeyMarkerSource(deps: KeyMarkerDeps): KeyMarkerSource {
     const resolver = slot
       ? resolverOf(cache, scene, slot)
       : resolverOf(cache, scene, {
-          entity: { id: '', name: '' } as Entity,
+          entity: NO_ENTITY,
           component: { id: '', data: undefined },
         });
     const input: FieldTrackIndexInput | null = asset
@@ -330,8 +339,12 @@ export type KeyMarkerView = {
   readonly state: KeyMarkerState;
   /** The blocked reason with the timeline name (the tooltip; null: live). */
   readonly blocked: string | null;
-  /** The live tooltip: what a click does, the frame and the timeline (D1). */
-  readonly tip: string;
+  /**
+   * The live tooltip: what a click does, the frame and the timeline (D1). A function: the frame
+   * number is read when the tooltip opens, so a scrub does not change the view (and re-render
+   * every marker). A blocked marker's tip is its reason (a string).
+   */
+  readonly tip: string | (() => string);
   readonly action: 'add' | 'remove' | null;
   /** `markerState`'s token. */
   readonly token: string;
@@ -386,9 +399,11 @@ export function keyMarkerView(
     const m = markerState(frame.index, field, frame.tick, { ...frame.env, scriptDriven });
     const held = m.alsoHeldBy === null ? '' : ` (also held by ${frame.nameOf(m.alsoHeldBy)})`;
     const blocked = m.blocked ? `${capital(m.blocked.text)} (timeline ${frame.timeline})` : null;
-    // a blocked marker shows the reason only: its tip does not follow the frame
-    const tip = blocked ?? `${LIVE_TIP[m.state]} at f${frame.frame} in ${frame.timeline}${held}`;
-    key = `${m.token}\n${tip}`;
+    // a blocked marker shows the reason only; a live one reads the frame number lazily (the memo
+    // key is the token and the static text, so a scrub re-renders no marker, review state low)
+    const text = (f: number): string => `${LIVE_TIP[m.state]} at f${f} in ${frame.timeline}${held}`;
+    const tip = blocked ?? (() => text(store.source.read()?.frame ?? frame.frame));
+    key = `${m.token}\n${blocked ?? text(0)}`;
     view =
       c?.view && c.key === key
         ? c.view
@@ -397,6 +412,10 @@ export function keyMarkerView(
   store.rows.set(field, { frame, entity, scriptDriven, key, view });
   return view;
 }
+
+/** The tooltip text now (a live view's frame number is read here). */
+export const keyMarkerTipText = (v: KeyMarkerView): string =>
+  typeof v.tip === 'function' ? v.tip() : v.tip;
 
 const noSubscribe = () => () => {};
 

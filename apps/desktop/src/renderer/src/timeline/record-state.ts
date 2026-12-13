@@ -45,7 +45,16 @@ export type RecordRefusal = {
   entity: string | null;
   label: string;
   reason: string;
+  /** A marker click's action (absent: a record edit / key). A removal reads "was not removed". */
+  action?: 'add' | 'remove';
 };
+
+/** The one-line text of a refusal (the Inspector note): a refused removal is not "not keyed". */
+export function recordRefusalText(r: RecordRefusal): string {
+  return r.action === 'remove'
+    ? `${r.label}: the key was not removed: ${r.reason}`
+    : `${r.label} was not keyed: ${r.reason}`;
+}
 
 export type RecordState = {
   on: boolean;
