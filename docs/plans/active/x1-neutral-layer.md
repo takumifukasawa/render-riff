@@ -16,3 +16,4 @@ Stop new WebGPU coupling outside the renderer (ratchets), add the backend-free f
 
 ## Progress
 - 2026-12-13: X1-1 merged (b58fb491; check pass=20 fail=0): shared import walker `host/import-graph.ts`; ratchets C1 / C2 / C3 / C6 in `host/x1-boundary.ts` with a generated baseline (C1 12 hits in the 9 files 0030 names, C2 4, C3 2, C6 26; leak vs misplaced); `X1_UPDATE_BASELINE=1` only shrinks, `=all` accepts new hits (only with a decision). Gap found: `vitest related` does not select the structural tests when only editor / main files change (they import only the rule modules) -> fixed in X1-2.
+- 2026-12-13: X1-2 merged (check pass=20 fail=0): C4 (protocol imports; 18 baseline entries, 7 leak / 11 misplaced) and C5 (WebGPU identifiers per file; 9 entries, 6 / 3); rule text and Invariants rows in docs/architecture.md; `scripts/vitest-related.mjs` always selects the 8 whole-tree structural tests (`STRUCTURAL_TESTS`) when apps/desktop/src or packages change.
