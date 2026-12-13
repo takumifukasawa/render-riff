@@ -1,6 +1,6 @@
 # F2 Timeline (stage 5, E5)
 
-Status: A0, A1, A2 done (2026-12-12); B1 done (2026-12-13, decision [0029](../../decisions/0029-f2-b1-timeline-editing.md)); next: the X1 renderer-coupling survey (stage5-roadmap), then B2.
+Status: A0, A1, A2 done (2026-12-12); B1 done (2026-12-13, decision [0029](../../decisions/0029-f2-b1-timeline-editing.md)); X1 A1-A3 done (2026-12-13, [plan](../completed/x1-neutral-layer.md)); next: B2.
 
 ## Goal
 

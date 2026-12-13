@@ -1,6 +1,6 @@
 # X1 renderer-neutral layer, A1-A3
 
-Status: started 2026-12-13. Decision: [0030](../../decisions/0030-x1-renderer-neutral-layer.md) (user answers 2026-12-13: export / demo-distribution targets; A1-A3 now; A4 / A5 with F6).
+Status: done 2026-12-13 (X1-1..X1-7, review fixes RX1 / RX2; final `--full` at b4f74a23 pass=24 fail=0). A4 / A5 with F6. Decision: [0030](../../decisions/0030-x1-renderer-neutral-layer.md) (user answers 2026-12-13: export / demo-distribution targets; A1-A3 now; A4 / A5 with F6).
 
 ## Goal
 Stop new WebGPU coupling outside the renderer (ratchets), add the backend-free feature catalogue `packages/features` with per-target declarations, and move the neutral data there. No behaviour change.
@@ -25,3 +25,4 @@ Stop new WebGPU coupling outside the renderer (ratchets), add the backend-free f
 - 2026-12-13: X1 `harness check --full` at 64188b85: pass=24 fail=0 (928 s; api-capture passed). Final review started (spec vs 0030; ratchet effectiveness / behaviour preservation).
 - 2026-12-13: X1 final review: spec 0/1/6 (behaviour preserved: bundled old vs new exports, 0 value differences; all §5 acceptance met), checks 1/5/9 (H1: C4 / C2 keyed per file -> import target, so a new type from an already-baselined target passes; M1 baseline can grow silently via `=all` / hand edits; M2 comment quotes inside multi-line import lists drop edges; M3 type re-export via local / shared barrels passes C2 / C4; M4 `navigator?.gpu` not counted; M5 `tools/rr-mcp/src/no-launch.test.ts` missing from STRUCTURAL_TESTS). Fixes: RX1 (ratchet hardening, opus), RX2 (spec medium + cleanups incl. gpu-pass zero-deps in C7 moved to RX1, sonnet).
 - 2026-12-13: RX2 merged (pass=20 fail=0): inspector reads the param declarations from features (C6 -3), docs, `LANE_EFFECT_NAMES` single name source, `FREE_PARTICLES_LANE_ID` from scene, dead re-exports removed; `lane.acceleration` default body stays a sketch file (tech-debt, F6). RX1 merged (pass=20 fail=0): C1-C4 keyed per imported name (baseline `_format` 2), growth guard (working tree vs HEAD and each commit vs its parent; `=all` needs `X1_BASELINE_DECISION`), comments in import lists, re-export following, `navigator?.gpu`, `no-launch.test.ts` in STRUCTURAL_TESTS + coverage test, gpu-pass zero deps in C7; remaining gaps (type aliases, non-literal dynamic import, crash-guard-first untested) in tech-debt. Next: `--full`, then close X1.
+- 2026-12-13: final `harness check --full` at b4f74a23: pass=24 fail=0 (935 s), doctor FAIL 0. X1 A1-A3 done.

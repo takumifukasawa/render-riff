@@ -67,6 +67,7 @@ Filled in per feature by its own plan.
 - 2026-12-06: scope F1-F6 agreed as needed (user). Middle layer recorded as a memo.
 - 2026-12-06: order agreed (user ok): F7 minimal slice -> F1 -> F2 -> F3 / F5 -> F4 -> F6. X2 layer 1 is a standing rule from now; layer 2 (core API) early; layer 3 fronts thin, terminal panel later.
 - 2026-12-06: X1 widened to VFX and maybe a shader graph; X2 (AI-drivable design) and F7 added (user).
+- 2026-12-13: X1 A1-A3 done (plan in completed/x1-neutral-layer.md; ratchets C1-C8, packages/features).
 - 2026-12-13: X1 decided (0030, user answers to draft r2): export-target framing, A1-A3 now (X1-1..X1-6), A4 / A5 with F6, render-host split deferred.
 
 ## Progress log
