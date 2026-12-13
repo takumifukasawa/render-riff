@@ -6,7 +6,7 @@
 import { ParamSet, type ParamValues, createParamSet } from '@render-riff/params';
 import { FIELD_DEBUG_VIEWS, FIELD_PARAMS, type FieldDebugView } from '@render-riff/features';
 
-export { FIELD_DEBUG_VIEWS, FIELD_PARAMS, FIELD_SLICE_AXES } from '@render-riff/features';
+export { FIELD_DEBUG_VIEWS, FIELD_SLICE_AXES } from '@render-riff/features';
 export type { FieldDebugView } from '@render-riff/features';
 
 export type FieldParams = ParamValues<typeof FIELD_PARAMS.params>;

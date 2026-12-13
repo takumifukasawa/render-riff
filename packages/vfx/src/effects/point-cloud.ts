@@ -6,9 +6,6 @@
 import { LANE_EFFECT_DEFAULTS, POINT_CLOUD_UPDATE } from '@render-riff/features';
 import type { EffectDef } from '../schema';
 
-/** The default `update` body: the catalogue's (`@render-riff/features` lanes.ts). */
-export { POINT_CLOUD_UPDATE } from '@render-riff/features';
-
 export const POINT_CLOUD: EffectDef = {
   schema: 'render-riff.vfx-effect',
   version: 1,

@@ -34,7 +34,7 @@ import {
   updateSleepTimer,
 } from './spawn';
 
-export { LANE_CONFIG_VERSION, type LaneConfig, type LaneConfigEntry } from '@render-riff/features';
+export type { LaneConfig } from '@render-riff/features';
 
 export const DEFAULT_LANE_CONFIG: LaneConfig = {
   version: LANE_CONFIG_VERSION,

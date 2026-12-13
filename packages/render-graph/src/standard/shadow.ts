@@ -66,7 +66,7 @@ export const NO_SHADOW_WGSL = /* wgsl */ `
 fn shadowFactor(world: vec3f, n: vec3f, lightIndex: u32) -> f32 { return 1.0; }
 `;
 
-export { DEFAULT_SHADOW, MAX_PCF_RADIUS, type ShadowSettings };
+export { DEFAULT_SHADOW, type ShadowSettings };
 
 /** Where a caster draws: the map's depth view (depth-only, load + store). */
 export interface ShadowCasterTarget {

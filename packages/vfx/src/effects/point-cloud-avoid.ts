@@ -10,9 +10,6 @@ import { LANE_EFFECT_DEFAULTS, FIELD_AVOID_UPDATE } from '@render-riff/features'
 import type { EffectDef } from '../schema';
 import { POINT_CLOUD } from './point-cloud';
 
-/** The default `update` body: the catalogue's (`@render-riff/features` lanes.ts). */
-export { FIELD_AVOID_UPDATE } from '@render-riff/features';
-
 export const POINT_CLOUD_AVOID: EffectDef = {
   ...POINT_CLOUD,
   id: 'pointcloudAvoid',

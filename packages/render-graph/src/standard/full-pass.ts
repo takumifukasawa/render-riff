@@ -31,8 +31,6 @@ import { POST_COMMON_WGSL } from './post-math';
 import { drawUserFragment, fragmentShared, type UserFragment } from './user-fragment';
 import {
   DEFAULT_FULL_PASS_SETTINGS,
-  FULL_PASS_BLENDS,
-  FULL_PASS_MODES,
   FULL_PASS_PARAMS,
   type FullPassBlend,
   type FullPassMode,
@@ -43,15 +41,7 @@ const FRAGMENT = 2;
 const UNIFORM_COPY_DST = 0x0040 | 0x0008;
 const TARGET_USAGE = 0x04 | 0x10 | 0x01; // TEXTURE_BINDING | RENDER_ATTACHMENT | COPY_SRC
 
-export {
-  DEFAULT_FULL_PASS_SETTINGS,
-  FULL_PASS_BLENDS,
-  FULL_PASS_MODES,
-  FULL_PASS_PARAMS,
-  type FullPassBlend,
-  type FullPassMode,
-  type FullPassSettings,
-};
+export { DEFAULT_FULL_PASS_SETTINGS, type FullPassBlend, type FullPassMode, type FullPassSettings };
 
 /** Guard (texel exact, same size) and upsampling composite of the pass's output. */
 export const FULL_PASS_BLIT_WGSL = /* wgsl */ `
