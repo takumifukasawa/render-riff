@@ -25,7 +25,6 @@
  * confidence are uploaded and the pose is pushed to the rig, so pose, RGB and depth of one frame
  * id go live together. `stop()` releases every GPU resource and the subscription.
  */
-import type { OverridePatch } from '@render-riff/scene';
 import type { EffectiveValues } from '../../host/effective-values';
 import {
   sectionAsFloat32,
@@ -120,7 +119,7 @@ import { srgbColorToLinear, timelineFieldsOf } from '@render-riff/gpu-pass';
 import type { CaptureTextures, Pass } from '../pipeline/pass';
 import { clampTargetSize, shouldDropFrame } from './frame-guards';
 import { attachInput, type Stage3Action } from './input';
-import type { Stage3Input } from '../../host/protocol';
+import type { FramePatch, Stage3Input } from '../../host/protocol';
 import type { SceneFrameCameraView } from '../../host/scene-tab-stream';
 import { createHelperPass } from './helper-pass';
 import { selectionOutlineShapes } from './selection-outline';
@@ -268,7 +267,7 @@ export interface Stage3ViewOptions {
    * SA04b: the scripts' override patch the scene was rendered with (the Scene view tab frames
    * carry it; null / absent = none).
    */
-  sceneOverrides?: () => OverridePatch | null;
+  sceneOverrides?: () => FramePatch | null;
   /** TBR2 (0031 D16): the selection's effective values (the Scene view tab frames carry them). */
   sceneEffective?: () => EffectiveValues | null;
   /** T414: the applied `surface()` pipeline on a device (null / absent = built-in material). */

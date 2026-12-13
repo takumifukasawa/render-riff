@@ -64,7 +64,12 @@ import {
   type ScriptTimeline,
 } from '@render-riff/scene';
 import type { ScriptLoadPurpose } from '../../../shared/script-safety';
-import type { ScriptErrorEvent, ScriptOverridesEvent, ScriptValuesEvent } from './protocol';
+import type {
+  FramePatch,
+  ScriptErrorEvent,
+  ScriptOverridesEvent,
+  ScriptValuesEvent,
+} from './protocol';
 import { selectedHeldPatch, type EffectiveStamp, type EffectiveValues } from './effective-values';
 import type { HostClient } from './render-host';
 
@@ -154,7 +159,7 @@ export type ScriptOutput = {
    * patch changed; the same object on still frames), or null when empty. A Scene view frame
    * carries it as it is.
    */
-  framePatch(): OverridePatch | null;
+  framePatch(): FramePatch | null;
   /**
    * TBR2 (0031 D16): the selected entities' held fields as rendered + the `{director: tick}`
    * stamp, a snapshot (the same object while nothing changed); null when nothing is selected or
@@ -356,12 +361,14 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
   };
   // TBR2: the patch snapshot (one copy per revision)
   let snapRevision = -1;
-  let snap: OverridePatch | null = null;
-  const framePatch = (): OverridePatch | null => {
+  let snap: FramePatch | null = null;
+  const framePatch = (): FramePatch | null => {
     const o = runner.overrides;
     if (o.revision === snapRevision) return snap;
     snapRevision = o.revision;
-    snap = isEmptyPatch(o.patch) ? null : (JSON.parse(JSON.stringify(o.patch)) as OverridePatch);
+    snap = isEmptyPatch(o.patch)
+      ? null
+      : (JSON.parse(JSON.stringify(o.patch)) as unknown as FramePatch);
     return snap;
   };
   // TBR2 (0031 D16): the selection's effective values (computed only while something is selected)
@@ -424,7 +431,8 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
     valuesEmpty = empty;
     valuesAt = t;
     d.emitValues({
-      patch: framePatch() ?? {},
+      // read-only by contract: the event is posted (structured clone) and never mutated here
+      patch: (framePatch() ?? {}) as OverridePatch,
       ...(effective ? { effective } : {}),
     });
   };

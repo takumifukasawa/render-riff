@@ -1,4 +1,5 @@
 import type { SceneFrameCamera } from '../../host/scene-tab-stream';
+import type { FramePatch } from '../../host/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import type { GraphPass } from '@render-riff/render-graph';
 import type { HostView, RenderHost } from '../../host/render-host';
@@ -597,7 +598,14 @@ describe('RF02 frame camera', () => {
       held: { e: { transform: { t: [4, 5, 6] as [number, number, number] } } },
       stamp: { 'd\u0000c': 9 },
     };
-    const f = sceneFrameCamera(cam, undefined, null, null, patch, effective);
+    const f = sceneFrameCamera(
+      cam,
+      undefined,
+      null,
+      null,
+      patch as unknown as FramePatch,
+      effective,
+    );
     expect(f.overrides).toBe(patch);
     expect(f.effective).toBe(effective);
     const none = sceneFrameCamera(cam, undefined, null, null, null, null);
