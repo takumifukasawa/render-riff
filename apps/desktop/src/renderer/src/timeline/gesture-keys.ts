@@ -35,6 +35,7 @@ import {
   findCurveIndex,
   findKeyIndex,
   keyRefId,
+  type AnyCurve,
   type ClipRef,
   type CurveSpec,
   type KeyRef,
@@ -201,46 +202,60 @@ export function addKeyOps(start: TimelineAsset, tpf: number, input: AddKeyInput)
   if (ci < 0)
     return { ok: false, reason: 'no-clip', message: 'no clip of the track at the playhead' };
   const clip = track.clips[ci]!;
-  const ref: ClipRef = { trackId: track.id, clipId: clip.id };
-  const rel = tick - clip.start;
-  const curveId = curveIdOf(input.curve);
+  return keyInClipOps(
+    { trackId: track.id, clipId: clip.id },
+    clip.curves,
+    input.curve,
+    tick - clip.start,
+    input.value,
+  );
+}
+
+/**
+ * Key `value` at clip-relative `rel` on the curve `spec` of a clip whose curves are `curves`
+ * (0029 D2, shared with Record 0031 D2): a key already there gets the value only; a new key takes
+ * its left neighbour's interpolation (and ease), else the right one's; a missing curve is
+ * inserted with this one key (`cubic`, `auto` tangents; non-numbers `constant`). The ops address
+ * `curves` by index, so they apply to the clip as given (a caller that changes the clip first,
+ * e.g. Record's left extension, passes the changed curves).
+ */
+export function keyInClipOps(
+  ref: ClipRef,
+  curves: readonly AnyCurve[],
+  spec: CurveSpec,
+  rel: number,
+  value: KeyValue,
+): AddKeyResult {
+  const curveId = curveIdOf(spec);
   const key: KeyRef = { ...ref, curve: curveId, tick: rel };
-  const isNumber = typeof input.value === 'number';
-  const curveIndex = findCurveIndex(clip, curveId);
+  const isNumber = typeof value === 'number';
+  const curveIndex = curves.findIndex((c) => curveIdOf(c) === curveId);
 
   if (curveIndex < 0) {
     const newKey: TimelineKey = {
       tick: rel,
-      value: input.value,
+      value,
       interpolation: isNumber ? 'cubic' : 'constant',
     };
     return {
       ok: true,
       ops: [
-        {
-          op: 'insert',
-          path: [...clipPath(ref), 'curves'],
-          value: { ...input.curve, keys: [newKey] },
-        },
+        { op: 'insert', path: [...clipPath(ref), 'curves'], value: { ...spec, keys: [newKey] } },
       ],
       key,
     };
   }
-  const keys = clip.curves[curveIndex]!.keys;
-  if (keys.length > 0 && valueKind(keys[0]!.value) !== valueKind(input.value))
+  const keys = curves[curveIndex]!.keys;
+  if (keys.length > 0 && valueKind(keys[0]!.value) !== valueKind(value))
     return {
       ok: false,
       reason: 'value-type',
-      message: `the curve holds ${valueKind(keys[0]!.value)} values, not ${valueKind(input.value)}`,
+      message: `the curve holds ${valueKind(keys[0]!.value)} values, not ${valueKind(value)}`,
     };
   const base = curvePath(ref, curveIndex);
   const at = findKeyIndex(keys, rel);
   if (at >= 0)
-    return {
-      ok: true,
-      ops: [{ op: 'set', path: [...base, 'keys', at, 'value'], value: input.value }],
-      key,
-    };
+    return { ok: true, ops: [{ op: 'set', path: [...base, 'keys', at, 'value'], value }], key };
 
   let index = 0;
   while (index < keys.length && keys[index]!.tick < rel) index++;
@@ -248,7 +263,7 @@ export function addKeyOps(start: TimelineAsset, tpf: number, input: AddKeyInput)
   const interpolation: Interpolation = !isNumber
     ? 'constant'
     : (neighbour?.interpolation ?? 'cubic');
-  const newKey: TimelineKey = { tick: rel, value: input.value, interpolation };
+  const newKey: TimelineKey = { tick: rel, value, interpolation };
   if (interpolation === 'ease' && neighbour?.ease !== undefined) newKey.ease = neighbour.ease;
   return { ok: true, ops: [{ op: 'insert', path: [...base, 'keys'], index, value: newKey }], key };
 }
