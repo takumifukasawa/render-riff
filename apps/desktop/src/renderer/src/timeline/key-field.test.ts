@@ -457,6 +457,20 @@ describe('keyFieldOps add (U2 b, U1 a values)', () => {
     expect(r).toMatchObject({ ok: true, ops: [], keys: [], note: 'already keyed' });
   });
 
+  it('replace (a given value, 0032 D13): keys the value as is, an existing key gets it', () => {
+    const r = run(keyInput({ tick: 4400, replace: true, shown: [7, 8, 9] }));
+    expect(r.keys).toEqual(['mv/c1/transform.t:0@400', 'mv/c1/transform.t:1@400']);
+    const c = clipOf(r.doc, 'mv', 'c1');
+    expect(keysOf(c, 'transform.t:0').find((k) => k[0] === 400)![1]).toBe(7);
+    expect(keysOf(c, 'transform.t:1').find((k) => k[0] === 400)![1]).toBe(8);
+    expect(keysOf(c, 'transform.t:2')).toEqual([]); // U2 b: z is not pinned
+    // an animated tick: the given value, not the curve value
+    const a = run(keyInput({ tick: 5200, replace: true, shown: [7, 8, 9] }));
+    expect(keysOf(clipOf(a.doc, 'mv', 'c1'), 'transform.t:0').find((k) => k[0] === 1200)![1]).toBe(
+      7,
+    );
+  });
+
   it('a one-channel row keys its channel only', () => {
     const r = run(keyInput({ field: fieldOf(['transform', 't', 1]), tick: 5200, shown: 8 }));
     expect(r.keys).toEqual(['mv/c1/transform.t:1@1200']);

@@ -383,6 +383,11 @@ export type KeyFieldInput = {
    * used for a channel without a curve value at the tick (U1 a). Null: none.
    */
   readonly shown: number | readonly number[] | null;
+  /**
+   * `shown` is the key value as is (`timeline.keyField {value}`, 0032 D13): no curve value is
+   * read and a key already at the tick gets this value (U2 b channels as without it).
+   */
+  readonly replace?: boolean;
 };
 
 export type KeyFieldRefusal =
@@ -560,10 +565,11 @@ export function keyFieldOps(input: KeyFieldInput): KeyFieldResult {
   for (const ch of addChannels(track, clip, field)) {
     const spec = curveSpecOf(field, ch);
     const existing = clip.curves.find((c) => curveIdOf(c) === curveIdOf(spec));
-    if (existing && findKeyIndex(existing.keys, rel) >= 0) {
-      continue; // already keyed: skipped, never updated
-    }
-    const value = curveValue(asset, track, field, ch, tick) ?? shownChannel(input.shown, field, ch);
+    // already keyed: skipped, never updated (unless the value is given as is)
+    if (!input.replace && existing && findKeyIndex(existing.keys, rel) >= 0) continue;
+    const value = input.replace
+      ? shownChannel(input.shown, field, ch)
+      : (curveValue(asset, track, field, ch, tick) ?? shownChannel(input.shown, field, ch));
     if (value === null) return refuse('value', `no value to key on channel ${ch ?? 0}`);
     toKey.push({ ch, value });
   }

@@ -208,7 +208,7 @@ export const SCREENS: Screen[] = [
       <div className="rr-viewport rr-viewport-scene">
         <RecordBadge file="intro" frame={24} suspended={null} play />
         <RecordKeyNotice
-          notice={{ id: 1, text: 'Keyed Cube transform.t at f24', file: 'intro' }}
+          notice={{ id: 1, text: 'Keyed Cube transform.t at f24', file: 'intro', origin: 'record' }}
           onUndo={noop}
         />
       </div>
