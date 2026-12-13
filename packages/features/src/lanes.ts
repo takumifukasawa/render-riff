@@ -11,7 +11,8 @@
  * Lane id = effect id. Version 1 (`throttleMidiSlot`) is retired: a lane's Throttle is the param
  * `vfx.<effect>.throttle`, bound to a control slot by the host's slot -> param id targets.
  */
-import { LANE_EFFECTS } from './catalogue';
+import { LANE_EFFECTS, LANE_EFFECT_NAMES } from './catalogue';
+import { FREE_PARTICLES_LANE } from '@render-riff/scene';
 
 /** A lane effect of the catalogue (`vfx.effect.<name>`). */
 export type LaneEffect = (typeof LANE_EFFECTS)[number];
@@ -35,7 +36,7 @@ export type LaneConfig = {
 export const THROTTLE_PARAM = 'throttle';
 
 /** The free-particles lane (stage 1's particles; not an effect of the lane config). */
-export const FREE_PARTICLES_LANE_ID = 'free-particles';
+export const FREE_PARTICLES_LANE_ID: typeof FREE_PARTICLES_LANE = FREE_PARTICLES_LANE;
 
 /** Free-particles count before any override (the stage-1 template's `PARTICLE_COUNT`). */
 export const FREE_PARTICLES_DEFAULT_COUNT = 1_000_000;
@@ -70,10 +71,10 @@ vec3 update(vec3 position, vec3 velocity, float age, float lifetime, float time)
 /** Each lane effect's display name and default `update` body (catalogue order). */
 export const LANE_EFFECT_DEFAULTS: Readonly<Record<LaneEffect, { name: string; update: string }>> =
   {
-    pointcloud: { name: 'Point cloud', update: POINT_CLOUD_UPDATE },
-    voxels: { name: 'Voxels', update: VOXELS_UPDATE },
-    trails: { name: 'Trails', update: TRAILS_UPDATE },
-    pointcloudAvoid: { name: 'Point cloud (field avoid demo)', update: FIELD_AVOID_UPDATE },
+    pointcloud: { name: LANE_EFFECT_NAMES.pointcloud, update: POINT_CLOUD_UPDATE },
+    voxels: { name: LANE_EFFECT_NAMES.voxels, update: VOXELS_UPDATE },
+    trails: { name: LANE_EFFECT_NAMES.trails, update: TRAILS_UPDATE },
+    pointcloudAvoid: { name: LANE_EFFECT_NAMES.pointcloudAvoid, update: FIELD_AVOID_UPDATE },
   };
 
 const isLaneEffect = (e: string): e is LaneEffect =>

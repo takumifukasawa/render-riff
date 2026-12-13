@@ -37,11 +37,12 @@ export type SlotId = (typeof SLOT_IDS)[number];
 /** The feature id of slot `id` (`slot:<id>`): a target lists the slots it can wrap. */
 export const slotFeature = (id: string): FeatureId => `slot:${id}`;
 
-const EFFECT_LABELS: Record<(typeof LANE_EFFECTS)[number], string> = {
+/** Each lane effect's display name: the one source (the editor's lane list and the feature label). */
+export const LANE_EFFECT_NAMES: Readonly<Record<(typeof LANE_EFFECTS)[number], string>> = {
   pointcloud: 'Point cloud',
   voxels: 'Voxels',
   trails: 'Trails',
-  pointcloudAvoid: 'Point cloud (avoid)',
+  pointcloudAvoid: 'Point cloud (field avoid demo)',
 };
 
 const SLOT_LABELS: Record<SlotId, string> = {
@@ -65,7 +66,10 @@ export const FEATURES: readonly FeatureDef[] = [
   { id: 'post.lut', label: 'LUT' },
   { id: 'post.fullPass', label: 'Full-screen pass' },
   { id: 'vfx.lane', label: 'VFX lanes' },
-  ...LANE_EFFECTS.map((e) => ({ id: laneEffectFeature(e), label: `VFX · ${EFFECT_LABELS[e]}` })),
+  ...LANE_EFFECTS.map((e) => ({
+    id: laneEffectFeature(e),
+    label: `VFX · ${LANE_EFFECT_NAMES[e]}`,
+  })),
   { id: 'vfx.trails', label: 'VFX trails' },
   { id: 'vfx.fieldCoupling', label: 'VFX field coupling' },
   { id: 'vfx.freeParticles', label: 'Free particles' },
