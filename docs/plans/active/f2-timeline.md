@@ -1,6 +1,6 @@
 # F2 Timeline (stage 5, E5)
 
-Status: A0, A1, A2 done (2026-12-12); B1 done (2026-12-13, decision [0029](../../decisions/0029-f2-b1-timeline-editing.md)); X1 A1-A3 done (2026-12-13, [plan](../completed/x1-neutral-layer.md)); B2a implemented, review fixes RR1-RR3 in progress (decision [0031](../../decisions/0031-f2-b2-record-mode.md), tasks TBR1-TBR6, 2026-12-13); B2b after B2a.
+Status: A0, A1, A2 done (2026-12-12); B1 done (2026-12-13, decision [0029](../../decisions/0029-f2-b1-timeline-editing.md)); X1 A1-A3 done (2026-12-13, [plan](../completed/x1-neutral-layer.md)); B2a done 2026-12-13 (final `--full` 23dd50a0 pass=24 fail=0; decision [0031](../../decisions/0031-f2-b2-record-mode.md), tasks TBR1-TBR6, 2026-12-13); B2b after B2a.
 
 ## Goal
 
@@ -211,3 +211,4 @@ B2 order (2026-12-13, decision 0031): TBR1 ∥ TBR2 -> TBR3a -> TBR3b ∥ TBR4 -
 - 2026-12-13: RR2 merged (pass=20 fail=0): Align to View on a held position / rotation keys at the playhead while recording, else refused "Driven by timeline: ..."; Pilot stops with the reason when the timeline takes the camera (also mid-gesture); Rec tip shows the suspension reason; D5 in Play: REC badge second line "Play: only keys stay after Stop", held rows "(keys stay after Stop)" + tip. Known: the Pilot command's palette disabledReason is static (registered once); the toolbar tip is live.
 - 2026-12-13: RR4 merged (pass=19 fail=1: frame-debugger D401 page closed, passed alone): stamp guard wired in the gizmo (scene-view-overlay, `recordOptsOf`) and the inspector press; RR3's stamp seq was always 0 in production (`setTimelineSnapshot` had no app caller), so the stamp now carries the mirror batch seq (`evaluateTimelineCore`); inspector scrub cancels on lost capture; notice Undo disabled with the reason. Open edges to tech-debt: an inspector press on a stale stamp starts from the document value (not the held one), `echoLive` reads the stamp unguarded.
 - 2026-12-13: B2a `--full` at eba0ca0f: pass=23 fail=1 — `scripts/e2e-select.test.mjs` (protocol.ts must be type-only): RR3's `declare const frameSnapshot: unique symbol` brand; `--since` had not selected that test. RR5 merged: string-keyed type-only brand; `scripts/e2e-select.test.mjs` in STRUCTURAL_TESTS (+ test).
+- 2026-12-13: B2a `--full` at 23dd50a0: pass=24 fail=0 (957 s), doctor FAIL 0. B2a done; next: B2b (key markers + click-to-key, then the items 0031 leaves for later).
