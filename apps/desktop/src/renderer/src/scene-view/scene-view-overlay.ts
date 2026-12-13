@@ -24,11 +24,15 @@
  *
  * Plain functions; `gizmoView` keeps what is on screen (input + test hook).
  */
-import { liveLockNote, patchFields, type Scene } from '@render-riff/scene';
+import { liveLockNote, patchFields, type Mat4, type Scene } from '@render-riff/scene';
 import { getEngineClient, latestEvent } from '../host/engine-client';
 import { entityItems, selectedEntityIds } from '../hierarchy/hierarchy-state';
 import { appSceneRegistry } from '../scene/app-registry';
 import { getEditorScene, onEditorSceneReady } from '../scene/scene-boot';
+import type { EditorScene } from '../scene/scene-store';
+import { fieldEditRecords } from '../edit/field-edit';
+import { getAppRecorder } from '../timeline/record-session';
+import { getAppRecordState, setRecordRefusal, subscribeRecord } from '../timeline/record-state';
 import { playDocOf, shownDocOf } from './shown-doc';
 import { subscribeEditorSceneView } from '../scene/use-editor-scene';
 import {
@@ -37,18 +41,29 @@ import {
   setSelection,
   subscribeSelection,
 } from '../selection/selection';
-import { hitGizmo, pickEntity } from './gizmo-math';
+import { hitGizmo, pickEntity, type Ray, type V2 } from './gizmo-math';
 import {
   beginGizmoMove,
   beginGizmoFreeRotate,
   beginGizmoRotate,
   beginGizmoScale,
   gizmoTargetOf,
+  type GizmoMove,
+  type GizmoTarget,
   pickablesOf,
   sceneWorlds,
 } from './gizmo-scene';
+import {
+  deferGizmoMove,
+  GIZMO_STALE_REASON,
+  recordOptsOf,
+  STALE_FRAME,
+  type DeferredGizmoMove,
+  type GizmoRecordOpts,
+  type MoveAttempt,
+} from './gizmo-record';
 import { getGizmoSettingsStore, setGizmoSettings, subscribeGizmoSettings } from './gizmo-settings';
-import { gizmoView, rayAt, viewCameraOf } from './gizmo-view';
+import { gizmoView, rayAt, viewCameraOf, type ToolHandle } from './gizmo-view';
 import { getPlayController } from '../play/play-boot';
 import { isPlaying } from '../play/play-mode';
 import { framePilot, navPilot, scenePilot, stopPilot, subscribePilot } from './pilot';
@@ -89,6 +104,38 @@ export type SceneViewOverlayDeps = {
   note: HTMLElement;
 };
 
+/** How long a refusal note stays under the gizmo (ms). */
+const REFUSAL_NOTE_MS = 4000;
+const TOOL_PATH = {
+  move: ['transform', 't'],
+  rotate: ['transform', 'r'],
+  scale: ['transform', 's'],
+} as const;
+const TOOL_LABEL = { move: 'Move', rotate: 'Rotate', scale: 'Scale' } as const;
+
+/** The begin function of the handle's tool. */
+function beginHandle(
+  s: EditorScene,
+  t: GizmoTarget,
+  handle: ToolHandle,
+  ray: Ray,
+  at: V2,
+  worlds: Map<string, Mat4>,
+  opts: GizmoRecordOpts,
+): GizmoMove | null {
+  if (isScaleHandle(handle))
+    return gizmoView.scale ? beginGizmoScale(s, t, gizmoView.scale, handle, at, opts) : null;
+  if (isFreeHandle(handle)) {
+    const sp = gizmoView.rotate?.sphere;
+    return sp ? beginGizmoFreeRotate(s, t, sp, ray, worlds, opts) : null;
+  }
+  if (!isRingHandle(handle)) return beginGizmoMove(s, t, handle, ray, worlds, opts);
+  const ring = gizmoView.rotate?.rings.find((x) => x.handle === handle);
+  return ring && gizmoView.vc
+    ? beginGizmoRotate(s, t, ring, gizmoView.vc, ray, at, worlds, opts)
+    : null;
+}
+
 export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
   const { client: c, root: el, canvas, note } = d;
   const settings = getGizmoSettingsStore();
@@ -101,6 +148,24 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
   // TBR2 (0031 D16): + the selection's timeline-held values (Play and Edit Preview)
   const asShown = <D extends { scene: Scene; runtime: Scene }>(doc: D) =>
     playDocOf(doc, playing(), c.camera?.overrides, c.camera?.effective?.held);
+
+  // TBR3b: a refusal of a gizmo record press ("inside the clip's ease", "waiting for the picture")
+  // shows under the gizmo (Console + the inspector's refusal line carry it too)
+  let refusalNote: string | null = null;
+  let refusalTimer: ReturnType<typeof setTimeout> | null = null;
+  const showRefusal = (text: string | null) => {
+    if (refusalTimer !== null) clearTimeout(refusalTimer);
+    refusalTimer = null;
+    refusalNote = text;
+    if (text !== null)
+      refusalTimer = setTimeout(() => {
+        refusalTimer = null;
+        refusalNote = null;
+        redraw();
+      }, REFUSAL_NOTE_MS);
+  };
+  /** The gizmo's drag is held by a stale frame: it waits for the stamped one (frame()). */
+  let deferred: DeferredGizmoMove | null = null;
 
   const redraw = () => {
     const r = canvas.getBoundingClientRect();
@@ -119,6 +184,13 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
       hover: gizmoView.hover,
       active: gizmoView.active,
       piloted: pilot.id,
+      // TBR3b: the tool's field records now: the timeline lock is lifted for it
+      ...(s &&
+      id !== null &&
+      id !== pilot.id &&
+      fieldEditRecords(s, id, TOOL_PATH[settings.state.tool])
+        ? { recording: true }
+        : {}),
       viewport: { width: r.width, height: r.height },
     };
     // SV02a: the output computes the same parts from this state (on change) and draws them
@@ -156,7 +228,7 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
     gizmoView.locked = locked;
     if (locked) gizmoView.hover = null;
     // C402: the Live-lock note (editor UI text; the engine draws the greyed gizmo)
-    const n = liveLockNotePlacement({ locked, layout, rotate, scale });
+    const n = liveLockNotePlacement({ locked: locked ?? refusalNote, layout, rotate, scale });
     note.hidden = n === null;
     if (n) {
       if (note.textContent !== n.text) note.textContent = n.text;
@@ -179,25 +251,50 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
     beginMove: (handle, ray, at) => {
       const s = store();
       if (!s) return null;
-      // SA04b: the pose the picture shows (the drag edits a field no script writes)
-      const shown = asShown(s.doc);
-      const worlds = sceneWorlds(shown.scene, shown.runtime);
+      deferred = null;
+      showRefusal(null);
       const id = selectedId();
       if (id === pilot.id) return null;
       if (id !== null && liveLockNote(s.doc.scene, appSceneRegistry, id) !== null) return null;
-      const t = gizmoTargetOf(shown.scene, worlds, id, settings.state.space);
-      if (!t) return null;
-      if (isScaleHandle(handle))
-        return gizmoView.scale ? beginGizmoScale(s, t, gizmoView.scale, handle, at) : null;
-      if (isFreeHandle(handle)) {
-        const sp = gizmoView.rotate?.sphere;
-        return sp ? beginGizmoFreeRotate(s, t, sp, ray, worlds) : null;
+      const tool = settings.state.tool;
+      const label = TOOL_LABEL[tool];
+      const state = getAppRecordState();
+      const before = state.refusal;
+      const attempt = (): MoveAttempt => {
+        // SA04b: the pose the picture shows (the drag edits a field no script writes)
+        const shown = asShown(s.doc);
+        const worlds = sceneWorlds(shown.scene, shown.runtime);
+        const t = gizmoTargetOf(shown.scene, worlds, id, settings.state.space);
+        if (!t) return null;
+        let stale = false;
+        const opts = recordOptsOf(
+          shown.scene,
+          id,
+          getAppRecordState().director,
+          c.camera?.effective?.stamp,
+          () => (stale = true),
+        );
+        const m = beginHandle(s, t, handle, ray, at, worlds, opts);
+        return stale ? STALE_FRAME : m;
+      };
+      const r = attempt();
+      if (r !== STALE_FRAME) {
+        // a record press the session refused says why (D4 ease, a drag open, ...)
+        if (r === null && state.refusal !== before && state.refusal)
+          showRefusal(state.refusal.reason);
+        return r;
       }
-      if (!isRingHandle(handle)) return beginGizmoMove(s, t, handle, ray, worlds);
-      const ring = gizmoView.rotate?.rings.find((x) => x.handle === handle);
-      return ring && gizmoView.vc
-        ? beginGizmoRotate(s, t, ring, gizmoView.vc, ray, at, worlds)
-        : null;
+      // 0031 stamp rule: the frame on screen is not at the key tick: wait up to 2 frames
+      const d = deferGizmoMove(handle, attempt, () => {
+        const rec = getAppRecorder();
+        if (!rec || id === null) return;
+        rec.deps.log(`${label} was not keyed: ${GIZMO_STALE_REASON}`);
+        setRecordRefusal(rec.deps.state, { entity: id, label, reason: GIZMO_STALE_REASON });
+        showRefusal(GIZMO_STALE_REASON);
+        redraw();
+      });
+      deferred = d;
+      return d.move;
     },
     click: (at, ray) => {
       const s = store();
@@ -232,6 +329,7 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
   });
   const onFrame = () => {
     framePilot(pilot, c.camera);
+    deferred?.frame();
     redraw();
   };
   const onScene = () => {
@@ -245,11 +343,14 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
     subscribeSelection(sel, redraw),
     subscribeGizmoSettings(settings, redraw),
     subscribePilot(pilot, redraw),
+    subscribeRecord(getAppRecordState(), redraw), // the lock lifts / returns with Record
   ];
   const ro = new ResizeObserver(redraw);
   ro.observe(canvas);
   redraw();
   return () => {
+    showRefusal(null);
+    deferred = null;
     input.detach();
     stopPilot(pilot);
     for (const off of offs) off();

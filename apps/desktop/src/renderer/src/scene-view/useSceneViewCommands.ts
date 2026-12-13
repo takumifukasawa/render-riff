@@ -13,6 +13,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import { liveLockNote } from '@render-riff/scene';
+import { latestEvent } from '../host/engine-client';
 import { useCommand } from '../commands/window-commands';
 import { selectedEntityIds } from '../hierarchy/hierarchy-state';
 import { appSceneRegistry } from '../scene/app-registry';
@@ -40,6 +41,7 @@ export const PILOT_COMMAND = 'sceneView.pilot';
 export const ALIGN_TO_VIEW_COMMAND = 'sceneView.alignToView';
 
 const store = () => getEditorScene()?.store ?? null;
+const timelineHeld = () => latestEvent('script.overrides')?.timeline;
 const selectedId = () => selectedEntityIds(getSelection(getAppSelection()))[0] ?? null;
 
 export type PilotUi = {
@@ -56,7 +58,7 @@ function pilotUiNow(): PilotUi {
   const s = store();
   const id = selectedId();
   const check: PilotCheck = s
-    ? pilotTargetOf(s.doc.scene, appSceneRegistry, id)
+    ? pilotTargetOf(s.doc.scene, appSceneRegistry, id, timelineHeld())
     : { ok: false, reason: PILOT_REASON_NONE };
   const e = s && id !== null ? s.doc.scene.entities.find((x) => x.id === id) : undefined;
   const lock = s && e ? liveLockNote(s.doc.scene, appSceneRegistry, e.id) : null;
@@ -122,7 +124,9 @@ export function useSceneViewCommands(client: SceneTabClient): void {
       const s = store();
       if (getAppPilot().id !== null) return true;
       return (
-        !!s && !editorSceneBusy(s) && pilotTargetOf(s.doc.scene, appSceneRegistry, selectedId()).ok
+        !!s &&
+        !editorSceneBusy(s) &&
+        pilotTargetOf(s.doc.scene, appSceneRegistry, selectedId(), timelineHeld()).ok
       );
     },
     { disabledReason: 'Select a camera or a light (the iPhone Camera follows the capture)' },

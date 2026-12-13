@@ -3,15 +3,16 @@
  * What the gizmo is on (the first selected AUTHORED entity: runtime-layer entities are not
  * movable), what a click can pick (meshes, both layers: the bounds = unit cube x world matrix, as
  * the mesh pass draws them; R412: SDF objects too, by their proxy box), and a move = one coalescing transaction through
- * `beginValueDrag` on `transform.t` (live `set` ops while dragging, one undo step on release,
- * Escape restores). The parent's world matrix is taken at the start, so a child moved in world
+ * the field router on `transform.t` (live `set` ops while dragging, one undo step on release,
+ * Escape restores; TBR3b: while Record is active on a recordable field the same drag keys the
+ * timeline instead, from the pose of the stamped frame: `GizmoRecordOpts`, gizmo-record.ts). The parent's world matrix is taken at the start, so a child moved in world
  * space gets the matching LOCAL position.
  *
  * Plain data + functions.
  */
 import { rotationFromQuat, rotationQuat, type Mat4 } from '@render-riff/scene';
-import { beginValueDrag } from '../scene/scene-edits';
 import type { EditorScene } from '../scene/scene-store';
+import { beginGizmoField, GIZMO_STEP, type GizmoRecordOpts } from './gizmo-record';
 import {
   beginGizmoDrag,
   dragGizmo,
@@ -98,14 +99,19 @@ export function beginGizmoMove(
   handle: Handle,
   ray: Ray,
   worlds: Map<string, Mat4>,
+  opts: GizmoRecordOpts = {},
 ): GizmoMove | null {
-  const e = store.doc.scene.entities.find((x) => x.id === target.id);
-  if (!e) return null;
+  const authored = store.doc.scene.entities.find((x) => x.id === target.id);
+  if (!authored) return null;
+  const e = opts.shown?.id === target.id ? opts.shown : authored; // TBR3b: the pose on screen
   const drag = beginGizmoDrag(handle, target.position, target.basis, ray);
   if (!drag) return null;
   const parentWorld = e.parent === null ? null : (worlds.get(e.parent) ?? null);
   const startLocal: V3 = [...e.transform.t];
-  const vd = beginValueDrag(store, target.id, ['transform', 't'], 'Move');
+  const vd = beginGizmoField(store, target.id, ['transform', 't'], 'Move', GIZMO_STEP.t, {
+    ...opts,
+    shown: e,
+  });
   if (!vd) return null;
   let moved = false;
   return {
@@ -137,15 +143,20 @@ export function beginGizmoRotate(
   ray: Ray,
   at: V2,
   worlds: Map<string, Mat4>,
+  opts: GizmoRecordOpts = {},
 ): GizmoMove | null {
-  const e = store.doc.scene.entities.find((x) => x.id === target.id);
-  if (!e) return null;
+  const authored = store.doc.scene.entities.find((x) => x.id === target.id);
+  if (!authored) return null;
+  const e = opts.shown?.id === target.id ? opts.shown : authored; // TBR3b: the pose on screen
   const drag = beginRotateDrag(vc, ring, target.position, ray, at);
   if (!drag) return null;
   const parentWorld = e.parent === null ? null : (worlds.get(e.parent) ?? null);
   const startLocal = rotationQuat(e.transform);
   let last = e.transform.r; // V605: each write is the triple nearest the one written before
-  const vd = beginValueDrag(store, target.id, ['transform', 'r'], 'Rotate');
+  const vd = beginGizmoField(store, target.id, ['transform', 'r'], 'Rotate', GIZMO_STEP.r, {
+    ...opts,
+    shown: e,
+  });
   if (!vd) return null;
   let moved = false;
   return {
@@ -179,13 +190,18 @@ export function beginGizmoScale(
   layout: ScaleLayout,
   handle: ScaleHandle,
   at: V2,
+  opts: GizmoRecordOpts = {},
 ): GizmoMove | null {
-  const e = store.doc.scene.entities.find((x) => x.id === target.id);
-  if (!e) return null;
+  const authored = store.doc.scene.entities.find((x) => x.id === target.id);
+  if (!authored) return null;
+  const e = opts.shown?.id === target.id ? opts.shown : authored; // TBR3b: the pose on screen
   const drag = beginScaleDrag(layout, handle, e.transform.s, at);
   if (!drag) return null;
   const startLocal = drag.start;
-  const vd = beginValueDrag(store, target.id, ['transform', 's'], 'Scale');
+  const vd = beginGizmoField(store, target.id, ['transform', 's'], 'Scale', GIZMO_STEP.s, {
+    ...opts,
+    shown: e,
+  });
   if (!vd) return null;
   let moved = false;
   return {
@@ -214,15 +230,20 @@ export function beginGizmoFreeRotate(
   sphere: FreeSphere,
   ray: Ray,
   worlds: Map<string, Mat4>,
+  opts: GizmoRecordOpts = {},
 ): GizmoMove | null {
-  const e = store.doc.scene.entities.find((x) => x.id === target.id);
-  if (!e) return null;
+  const authored = store.doc.scene.entities.find((x) => x.id === target.id);
+  if (!authored) return null;
+  const e = opts.shown?.id === target.id ? opts.shown : authored; // TBR3b: the pose on screen
   const drag = beginFreeRotate(target.position, sphere.radius, ray);
   if (!drag) return null;
   const parentWorld = e.parent === null ? null : (worlds.get(e.parent) ?? null);
   const startLocal = rotationQuat(e.transform);
   let last = e.transform.r; // V605: each write is the triple nearest the one written before
-  const vd = beginValueDrag(store, target.id, ['transform', 'r'], 'Rotate');
+  const vd = beginGizmoField(store, target.id, ['transform', 'r'], 'Rotate', GIZMO_STEP.r, {
+    ...opts,
+    shown: e,
+  });
   if (!vd) return null;
   let moved = false;
   return {
