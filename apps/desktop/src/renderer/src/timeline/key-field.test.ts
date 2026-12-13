@@ -8,6 +8,7 @@ import {
 } from '@render-riff/scene';
 import {
   createBindingResolver,
+  createTimelineAsset,
   type ParamTrack,
   type PropertyClip,
   type PropertyTrack,
@@ -334,6 +335,43 @@ describe('markerState: blocked reasons (persistent, first wins)', () => {
     // earlier director: allowed, the tip says so
     const e = stateAt(a, fieldOf(T), 4400, OK_ENV, { directors: [later, me] });
     expect(e).toMatchObject({ state: 'keyed', blocked: null, alsoHeldBy: 'd2' });
+  });
+  it('param tracks get the same later / earlier director check (D23 / D8, TBK2)', () => {
+    const later: RecordDirector = {
+      id: 'd2',
+      enabled: true,
+      file: 'other',
+      asset: gestureAsset(),
+      resolver,
+    };
+    const me: RecordDirector = { id: 'd1', enabled: true, file: 'main', asset: a, resolver };
+    const s = stateAt(a, paramField('post.bloom'), 0, OK_ENV, { directors: [me, later] });
+    expect(s.blocked).toEqual({
+      reason: 'later-director',
+      text: 'a later director (d2, timeline other, track p1) holds this field; edit it there',
+    });
+    expect(s.action).toBeNull();
+    // a param this file has no track for is still blocked by the later one first
+    const noTrack = { ...later, asset: gestureAsset() };
+    expect(
+      stateAt(createTimelineAsset(24000), paramField('post.bloom'), 0, OK_ENV, {
+        directors: [me, noTrack],
+      }).blocked?.reason,
+    ).toBe('later-director');
+    const e = stateAt(a, paramField('post.bloom'), 0, OK_ENV, { directors: [later, me] });
+    expect(e).toMatchObject({ blocked: null, alsoHeldBy: 'd2' });
+    for (const action of ['add', 'remove'] as const)
+      expect(
+        keyFieldOps(
+          keyInput({
+            index: indexInput({ asset: a, directors: [me, later] }),
+            field: paramField('post.bloom'),
+            action,
+            tick: 0,
+            shown: 1,
+          }),
+        ),
+      ).toMatchObject({ ok: false, reason: 'later-director' });
   });
   it('script-driven field, clock running (document-only state), param without a track', () => {
     expect(
