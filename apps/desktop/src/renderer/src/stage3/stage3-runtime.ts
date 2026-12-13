@@ -5,7 +5,7 @@
  * engine service (host/engine-service.ts) through protocol messages. The React shell only mounts
  * the canvas surface and renders the HUD from `hud.tick` events.
  */
-import { iphoneTrackingState, type IphoneFeed, type OverridePatch } from '@render-riff/scene';
+import { iphoneTrackingState, type IphoneFeed } from '@render-riff/scene';
 import type { EffectiveValues } from '../host/effective-values';
 import {
   type ParamValue,
@@ -53,7 +53,7 @@ import { FIELD_FUNCTION_ID, laneFunctionId } from '../editor/functions/app-funct
 import { loadFieldSource, loadLaneSources } from './function-apply';
 import type { Engine } from '../engine/engine';
 import { getFreeParticlesEngine, setFreeParticlesPausedEngine } from '../engine/engine';
-import type { Stage3Hud, Stage3Input } from '../host/protocol';
+import type { FramePatch, Stage3Hud, Stage3Input } from '../host/protocol';
 import type { RenderHost } from '../host/render-host';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
 import { BACKGROUND_DEBUG_MODES } from './background/params';
@@ -133,7 +133,7 @@ export interface Stage3RuntimeDeps {
   /** RF02: `scene.input` messages the editor sent that were handled so far (sent with each tab frame). */
   sceneInputs?: () => number;
   /** SA04b: the scripts' override patch the scene renders with (sent with each tab frame). */
-  sceneOverrides?: () => OverridePatch | null;
+  sceneOverrides?: () => FramePatch | null;
   /** TBR2 (0031 D16): the selection's effective values (sent with each tab frame). */
   sceneEffective?: () => EffectiveValues | null;
   /** T414: the applied `surface()` pipeline on a device (null = built-in material). */

@@ -1384,6 +1384,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     restored,
     linkSceneTab: (port) => {
       ctx.editorLinked = port !== null; // P404: a new editor link / none
+      // RR3 (perf L5): a gone editor's selection is not computed for (a new link re-sends it)
+      if (port === null) editorSelected = null;
       if (port !== null) ctx.editorLinks++;
       if (linkSceneTabOutput(sceneTab, port)) syncScene();
     },

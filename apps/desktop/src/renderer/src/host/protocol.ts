@@ -538,6 +538,21 @@ export type ScriptOverridesEvent = {
   timeline?: { id: string; fields: string[] }[];
 };
 
+declare const frameSnapshot: unique symbol;
+/**
+ * RR3 (perf L3): the scripts' override patch as a FRAME carries it: a deep read-only copy taken
+ * once per patch revision (`scripts.framePatch()`, the only maker), attached to every frame of
+ * that revision without a copy. The brand keeps a provider from handing a live (mutable) patch to
+ * the frame path: the type can only come from `framePatch`.
+ */
+export type FramePatch = DeepReadonly<OverridePatch> & { readonly [frameSnapshot]: true };
+
+type DeepReadonly<T> = T extends readonly (infer U)[]
+  ? readonly DeepReadonly<U>[]
+  : T extends object
+    ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
+    : T;
+
 /**
  * TBR2 (decision 0031 D16, shared contract): director (`directorStampKey`: `<entity>\0<component>`)
  * -> the tick its timeline was evaluated at for the payload that carries the stamp.

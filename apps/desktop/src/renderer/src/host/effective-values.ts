@@ -2,8 +2,8 @@
  * TBR2 (decision 0031 D16): the EFFECTIVE values of the selected entities' timeline-held fields,
  * as the picture shows them, for the editor (gizmo layout, inspector, record start values).
  *
- * - The output computes them for the selection only (`sceneView.state.selected`): one or a few
- *   entities, independent of the track count. Nothing is computed (and nothing allocated) while
+ * - The output computes them for the PRIMARY selected entity only (`HELD_SELECTION_CAP`, RR3):
+ *   one entity, independent of the selection size and the track count. Nothing is computed (and nothing allocated) while
  *   nothing is selected or the timeline does not evaluate (Edit without Preview).
  * - `held` has the override patch shape (`OverridePatch`): the selected entities' held fields with
  *   the value of the composed entity (authored -> script patch -> timeline stack, 0028 §5), so
@@ -43,14 +43,44 @@ export type StampDirector = { readonly entity: string; readonly component: strin
 /** The stamp key of a director (`<entity>\0<component>`: ids may contain any other character). */
 export const directorStampKey = (d: StampDirector): string => `${d.entity}\u0000${d.component}`;
 
-/** The tick director `d` was evaluated at for the payload stamped `stamp`, or null (not in it). */
+/**
+ * RR3 (state L2): the stamp also names the timeline snapshot version its layers were built from and
+ * the primary selected entity its held values are for, as reserved keys (two leading separators: no
+ * director key starts so). `stampTickOf` ignores them unless given a `StampGuard`.
+ */
+export const STAMP_SEQ_KEY = '\u0000\u0000seq';
+/** The reserved stamp key naming the primary selected entity `id`. */
+export const selectionStampKey = (id: string): string => `\u0000\u0000sel\u0000${id}`;
+
+/**
+ * What the editor knows NOW, that a stamp must agree with to be fresh: `seq` the timeline snapshot
+ * version it last sent (the stamp's must be at least that: a record commit / Undo / lane edit
+ * since then is in the values), `selected` its primary selected entity id (the stamp must be for
+ * it). A field left out / null is not checked.
+ */
+export type StampGuard = { readonly seq?: number | null; readonly selected?: string | null };
+
+const has = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
+
+/**
+ * The tick director `d` was evaluated at for the payload stamped `stamp`, or null (not in it, or
+ * the stamp fails `guard`: it predates the editor's timeline version / is for another selection).
+ */
 export function stampTickOf(
   stamp: EffectiveStamp | null | undefined,
   d: StampDirector,
+  guard?: StampGuard,
 ): number | null {
   if (!stamp) return null;
+  if (guard) {
+    if (guard.seq != null) {
+      const seq = has(stamp, STAMP_SEQ_KEY) ? stamp[STAMP_SEQ_KEY]! : null;
+      if (seq === null || seq < guard.seq) return null;
+    }
+    if (guard.selected != null && !has(stamp, selectionStampKey(guard.selected))) return null;
+  }
   const k = directorStampKey(d);
-  return Object.prototype.hasOwnProperty.call(stamp, k) ? stamp[k]! : null;
+  return has(stamp, k) ? stamp[k]! : null;
 }
 
 /** Same keys and ticks. */
@@ -91,9 +121,29 @@ function addHeldField(p: EntityPatch, now: Entity, f: TimelineLayerField): void 
 }
 
 /**
- * D16: the held fields of the `selected` entities of `scene` (the authored mirror) as they render:
- * the scripts' `patch` then the timeline `stack` on top. Null when none of them has a held field
- * or an activation now. Allocates only for a selected entity the stack drives.
+ * RR3 (perf M1): how many of the selected entities get effective values: the PRIMARY one (the
+ * first), like recording (D12) and the gizmo / inspector, which show one entity. Bounds the
+ * per-frame cost whatever the selection size.
+ */
+export const HELD_SELECTION_CAP = 1;
+
+const indexes = new WeakMap<Scene, Map<string, Entity>>();
+/** id -> entity of `scene`, built once per scene object (a scene is replaced, never mutated). */
+export function entityIndexOf(scene: Scene): ReadonlyMap<string, Entity> {
+  let m = indexes.get(scene);
+  if (!m) {
+    m = new Map();
+    for (const e of scene.entities) if (!m.has(e.id)) m.set(e.id, e);
+    indexes.set(scene, m);
+  }
+  return m;
+}
+
+/**
+ * D16: the held fields of the first `HELD_SELECTION_CAP` of the `selected` entities of `scene`
+ * (the authored mirror) as they render: the scripts' `patch` then the timeline `stack` on top.
+ * Null when none of them has a held field or an activation now. Allocates only for a selected
+ * entity the stack drives.
  */
 export function selectedHeldPatch(
   scene: Scene | null,
@@ -103,7 +153,9 @@ export function selectedHeldPatch(
 ): OverridePatch | null {
   if (!scene || selected.length === 0) return null;
   let out: OverridePatch | null = null;
-  for (const id of selected) {
+  const n = Math.min(selected.length, HELD_SELECTION_CAP);
+  for (let i = 0; i < n; i++) {
+    const id = selected[i]!;
     const activation = timelineStackActivation(stack, id);
     let any = activation !== undefined;
     for (const l of stack.layers) {
@@ -112,7 +164,7 @@ export function selectedHeldPatch(
       if (fields) for (const f of fields) if (f.held) any = true;
     }
     if (!any) continue;
-    const e = scene.entities.find((x) => x.id === id);
+    const e = entityIndexOf(scene).get(id);
     if (!e) continue;
     const now = timelineStackEntity(effectiveEntity(e, patch), stack);
     const p: EntityPatch = {};

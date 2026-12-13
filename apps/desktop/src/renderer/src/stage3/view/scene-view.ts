@@ -43,7 +43,7 @@ import {
   addPassRenderHost,
   addViewRenderHost,
 } from '../../host/render-host';
-import type { Stage3Input } from '../../host/protocol';
+import type { FramePatch, Stage3Input } from '../../host/protocol';
 import type { Size } from '../../host/render-resolution';
 import type { SceneFrameCamera, SceneFrameCameraView } from '../../host/scene-tab-stream';
 import type { SceneViewParts } from '../../scene-view/scene-view-parts';
@@ -193,7 +193,7 @@ export function sceneFrameCamera(
   cameras?: SceneFrameCameraView[],
   docSeq?: number | null,
   inputSeq?: number | null,
-  overrides?: OverridePatch | null,
+  overrides?: FramePatch | null,
   effective?: EffectiveValues | null,
 ): SceneFrameCamera {
   const out: SceneFrameCamera = {
@@ -207,7 +207,8 @@ export function sceneFrameCamera(
   if (typeof inputSeq === 'number') out.inputSeq = inputSeq;
   // SA04b: the override patch; TBR2: a snapshot the script output never mutates (`framePatch`),
   // attached as it is (it was JSON-cloned here on every frame)
-  if (overrides) out.overrides = overrides;
+  // a FramePatch is read-only data: the editor reads it off the port as a copy
+  if (overrides) out.overrides = overrides as OverridePatch;
   // TBR2 (0031 D16): the selection's held fields as rendered, stamped `{director: tick}`
   if (effective) out.effective = effective;
   return out;
@@ -277,7 +278,7 @@ export interface SceneViewDeps {
    * SA04b: the scripts' override patch now (sent with each tab frame; null = none). TBR2: a
    * snapshot never mutated afterwards (it is attached without a copy).
    */
-  overrides?: () => OverridePatch | null;
+  overrides?: () => FramePatch | null;
   /** TBR2 (0031 D16): the selection's effective values now (sent with each tab frame; null = none). */
   effective?: () => EffectiveValues | null;
   /** Wall clock for the boost (ms; default performance.now; tests pass a fake). */

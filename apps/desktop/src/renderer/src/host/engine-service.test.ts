@@ -321,6 +321,18 @@ describe('engine service (engine side of the protocol)', () => {
     warn.mockRestore();
   });
 
+  it('RR3 L5: the editor link dropping forgets its selection (no computing for a gone editor)', async () => {
+    const s = setup();
+    s.client.send({ type: 'editor.selection', selected: ['a'] });
+    await tick();
+    expect(s.service.effectiveSelection()).toEqual(['a']);
+    s.service.linkSceneTab(null);
+    expect(s.service.effectiveSelection()).toBeNull();
+    s.client.send({ type: 'editor.selection', selected: ['b'] });
+    await tick();
+    expect(s.service.effectiveSelection()).toEqual(['b']);
+  });
+
   it('stage3.setOpen sets the open state (engine-side truth) and emits it once per change', async () => {
     const s = setup();
     s.client.send({ type: 'stage3.setOpen', open: true });

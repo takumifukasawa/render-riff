@@ -27,6 +27,10 @@ import {
   sameStamp,
   selectedHeldPatch,
   stampTickOf,
+  HELD_SELECTION_CAP,
+  entityIndexOf,
+  STAMP_SEQ_KEY,
+  selectionStampKey,
 } from './effective-values';
 
 registerTestComponentTypes('nested');
@@ -153,6 +157,61 @@ describe('selectedHeldPatch (D16)', () => {
     const held = selectedHeldPatch(s, {}, stackOf(layer), ['a'])!;
     layer.byEntity.get('a')![0]!.numbers[0] = 99;
     expect(held['a']!.transform!.t).toEqual([5, 5, 5]);
+  });
+});
+
+describe('RR3 M1: the primary selected entity only, entities by Map', () => {
+  it('a big selection of driven entities computes the first one only', () => {
+    const ents = Array.from({ length: 2000 }, (_, i) => ent(`e${i}`));
+    const s = scene(...ents);
+    const stack = stackOf(
+      layerWith(
+        ents.map((e) => ({ entity: e.id, field: 'transform.t' })),
+        ents.map(() => [1, 2, 3]),
+      ),
+    );
+    const held = selectedHeldPatch(
+      s,
+      {},
+      stack,
+      ents.map((e) => e.id),
+    )!;
+    expect(Object.keys(held)).toEqual(['e0']);
+    expect(HELD_SELECTION_CAP).toBe(1);
+  });
+  it('the id index is built once per scene object', () => {
+    const s = scene(ent('a'), ent('b'));
+    const a = entityIndexOf(s);
+    expect(entityIndexOf(s)).toBe(a);
+    expect(a.get('b')).toBe(s.entities[1]);
+    expect(entityIndexOf(scene(ent('a')))).not.toBe(a);
+  });
+});
+
+describe('RR3 L2: the stamp names the timeline version and the selection', () => {
+  const d1 = { entity: 'dir', component: 'c' };
+  const stamp = {
+    [directorStampKey(d1)]: 40,
+    [STAMP_SEQ_KEY]: 7,
+    [selectionStampKey('a')]: 1,
+  };
+  it('without a guard the reserved keys change nothing', () => {
+    expect(stampTickOf(stamp, d1)).toBe(40);
+  });
+  it('a stamp older than the editor timeline version is not fresh', () => {
+    expect(stampTickOf(stamp, d1, { seq: 7 })).toBe(40);
+    expect(stampTickOf(stamp, d1, { seq: 6 })).toBe(40);
+    expect(stampTickOf(stamp, d1, { seq: 8 })).toBeNull();
+    expect(stampTickOf({ [directorStampKey(d1)]: 40 }, d1, { seq: 1 })).toBeNull();
+  });
+  it('a stamp for another primary selection is not fresh', () => {
+    expect(stampTickOf(stamp, d1, { selected: 'a' })).toBe(40);
+    expect(stampTickOf(stamp, d1, { selected: 'b' })).toBeNull();
+    expect(stampTickOf(stamp, d1, { selected: null, seq: null })).toBe(40);
+  });
+  it('the reserved keys survive the port reader', () => {
+    const r = readEffectiveValues({ held: {}, stamp })!;
+    expect(r.stamp).toEqual(stamp);
   });
 });
 

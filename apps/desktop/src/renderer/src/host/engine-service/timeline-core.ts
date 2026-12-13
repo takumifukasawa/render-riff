@@ -63,7 +63,12 @@ import {
   type TimelineParamPort,
 } from './timeline-params';
 import type { TimelineDirectorId, TimelineState } from '../protocol';
-import { directorStampKey, type EffectiveStamp } from '../effective-values';
+import {
+  directorStampKey,
+  selectionStampKey,
+  STAMP_SEQ_KEY,
+  type EffectiveStamp,
+} from '../effective-values';
 
 export type { TimelineDirectorId, TimelineState };
 
@@ -104,6 +109,8 @@ export type TimelineDirectorRun = {
    * shows that tick); null: not evaluated in it (no clock / binding, Stop, Preview off).
    */
   evalTick: number | null;
+  /** RR3: `directorStampKey` of this director, made once. */
+  stampKey: string;
   /** Reused `ctx.timeline` value (no allocation per frame). */
   readonly scriptClock: { -readonly [K in keyof ScriptTimeline]: ScriptTimeline[K] };
 };
@@ -134,6 +141,13 @@ export type TimelineCore = {
   starting: boolean;
   /** Seq of the last frame that evaluated. */
   seq: number | null;
+  /** RR3: the timeline snapshot version (`snapshotSeq`) the last evaluating frame built from. */
+  evalSnapshotSeq: number;
+  /** RR3: the last stamp handed out, its key count and the selection key it was made for. */
+  stampOut: EffectiveStamp | null;
+  stampCount: number;
+  stampSelected: string | null;
+  stampSelectedKey: string | null;
   /** Frames evaluated (a seek's answer waits for the next one). */
   frames: number;
   /** TL18: the param write port (null: param tracks write nothing). */
@@ -159,6 +173,11 @@ export function createTimelineCore(
     conflictsDirty: false,
     starting: false,
     seq: null,
+    evalSnapshotSeq: 0,
+    stampOut: null,
+    stampCount: 0,
+    stampSelected: null,
+    stampSelectedKey: null,
     frames: 0,
     params,
   };
@@ -187,6 +206,7 @@ function createDirectorRun(
     playSeek: null,
     startSeeked: false,
     evalTick: null,
+    stampKey: directorStampKey({ entity, component }),
     scriptClock: { time: 0, frame: 0, tick: 0, dt: 0, playing: false },
   };
 }
@@ -555,32 +575,50 @@ export function evaluateTimelineCore(
   if (core.conflictsDirty) warnConflicts(core);
   if (!any) return null;
   core.seq = seq;
+  core.evalSnapshotSeq = core.snapshotSeq;
   core.frames++;
   return main;
 }
 
 /**
  * TBR2 (0031 D16, shared contract): the `{director: tick}` stamp of what the layers show now: each
- * director evaluated by the last evaluating frame at its tick. `prev` itself when it says the same
- * (no allocation on a paused / held frame); null when the timeline does not evaluate (Edit without
+ * director evaluated by the last evaluating frame at its tick. RR3 (state L2): plus the timeline
+ * snapshot version those layers were built from (`STAMP_SEQ_KEY`) and, with `selected` (the
+ * primary selected entity), the key naming it, so the editor can tell values from before its own
+ * commit / selection change. `prev` itself when it says the same (no allocation, no key string
+ * built, on a paused / held frame); null when the timeline does not evaluate (Edit without
  * Preview) or no director has a clock.
  */
 export function timelineCoreStamp(
   core: TimelineCore,
   prev: EffectiveStamp | null,
+  selected: string | null = null,
 ): EffectiveStamp | null {
   if (!running(core)) return null;
+  if (selected !== core.stampSelected) {
+    core.stampSelected = selected;
+    core.stampSelectedKey = selected === null ? null : selectionStampKey(selected);
+  }
+  const selKey = core.stampSelectedKey;
+  const seq = core.evalSnapshotSeq;
   let n = 0;
-  let same = prev !== null;
+  let same = prev !== null && prev[STAMP_SEQ_KEY] === seq && (selKey === null || selKey in prev);
   for (const d of core.directors) {
     if (d.evalTick === null) continue;
     n++;
-    if (same && prev![directorStampKey(d)] !== d.evalTick) same = false;
+    if (same && prev![d.stampKey] !== d.evalTick) same = false;
   }
   if (n === 0) return null;
-  if (same && Object.keys(prev!).length === n) return prev;
-  const out: { [k: string]: number } = {};
-  for (const d of core.directors) if (d.evalTick !== null) out[directorStampKey(d)] = d.evalTick;
+  n += selKey === null ? 1 : 2;
+  if (same) {
+    const count = prev === core.stampOut ? core.stampCount : Object.keys(prev!).length;
+    if (count === n) return prev;
+  }
+  const out: { [k: string]: number } = { [STAMP_SEQ_KEY]: seq };
+  if (selKey !== null) out[selKey] = 1;
+  for (const d of core.directors) if (d.evalTick !== null) out[d.stampKey] = d.evalTick;
+  core.stampOut = out;
+  core.stampCount = n;
   return out;
 }
 

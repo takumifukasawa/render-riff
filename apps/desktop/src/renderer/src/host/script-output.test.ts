@@ -958,15 +958,18 @@ describe('TBR2: effective values of the selection (0031 D16)', () => {
     let selected: readonly string[] = [];
     let tick: number | null = 100;
     const stampCalls = { n: 0 };
+    const primaries: (string | null)[] = [];
     t.out.setSelectionSource(() => selected);
-    t.out.setStampSource((prev) => {
+    t.out.setStampSource((prev, primary) => {
       stampCalls.n++;
+      primaries.push(primary);
       if (tick === null) return null;
       return prev && prev[k] === tick ? prev : { [k]: tick };
     });
     return {
       t,
       stampCalls,
+      primaries,
       select: (ids: readonly string[]) => (selected = ids),
       setTick: (v: number | null) => (tick = v),
     };
@@ -980,6 +983,18 @@ describe('TBR2: effective values of the selection (0031 D16)', () => {
     expect(w.t.out.effectiveValues()).toBeNull();
     expect(w.stampCalls.n).toBe(0);
     expect(w.t.values.every((v) => v.effective === undefined)).toBe(true);
+  });
+
+  it('RR3: the stamp is asked for the primary (first) selected entity, and a second entity changes nothing', () => {
+    const w = wired();
+    w.t.out.setPlaying(true);
+    hold(w.t, 5);
+    w.select(['e', 'other']);
+    w.t.frame({ time: 0.25 });
+    const a = w.t.out.effectiveValues()!;
+    expect(w.primaries.at(-1)).toBe('e');
+    w.select(['e', 'third']);
+    expect(w.t.out.effectiveValues()).toBe(a);
   });
 
   it('selected + evaluated: the held fields as rendered with the stamp; the same object while unchanged', () => {
