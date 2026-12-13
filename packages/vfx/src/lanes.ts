@@ -3,7 +3,8 @@
  * per-frame spawn request. The GPU side (gpu/lane-gpu.ts) only executes what
  * `LaneController.frame()` decides.
  *
- * Config (the app's `lanes.config.json`, version 2):
+ * Config (the app's `shared/lanes.config.json`, version 2; schema + structural parse in
+ * `@render-riff/features` lanes.ts):
  *   { "version": 2, "lanes": [ { "effect": "<effect id>",
  *                                "params": { "<node id>": { "<param>": value } } } ] }
  * `params` overrides node params of the built-in effect (e.g. `{"spawn": {"includeNonHuman":
@@ -12,8 +13,14 @@
  * `throttleMidiSlot`): a lane's Throttle is the param `vfx.<effect>.throttle` (lane-params.ts),
  * bound to a control slot by the host's slot -> param id targets.
  */
+import {
+  LANE_CONFIG_VERSION,
+  parseLaneConfig as parseLaneConfigShape,
+  type LaneConfig,
+  type LaneConfigEntry,
+} from '@render-riff/features';
 import { BUILTIN_EFFECTS, BUILTIN_EFFECT_LIST } from './effects';
-import { resolveEffect, type EffectDef, type ParamValue, type ResolvedEffect } from './schema';
+import { resolveEffect, type EffectDef, type ResolvedEffect } from './schema';
 import {
   burstCount,
   clamp01,
@@ -27,68 +34,22 @@ import {
   updateSleepTimer,
 } from './spawn';
 
-export interface LaneConfigEntry {
-  effect: string;
-  params: Record<string, Record<string, ParamValue>>;
-}
-
-export const LANE_CONFIG_VERSION = 2;
-
-export interface LaneConfig {
-  version: typeof LANE_CONFIG_VERSION;
-  lanes: LaneConfigEntry[];
-}
+export { LANE_CONFIG_VERSION, type LaneConfig, type LaneConfigEntry } from '@render-riff/features';
 
 export const DEFAULT_LANE_CONFIG: LaneConfig = {
   version: LANE_CONFIG_VERSION,
   lanes: [...BUILTIN_EFFECT_LIST.map((e) => ({ effect: e.id, params: {} }))],
 };
 
-const isObj = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/** Validate a lane config; unknown effects, bad slots or invalid param overrides are errors. */
+/**
+ * Validate a lane config: the catalogue's structural parse (`@render-riff/features`) with these
+ * effects, plus every param override validated against the effect's blocks (`effectForLane`).
+ */
 export function parseLaneConfig(
   v: unknown,
   effects: ReadonlyMap<string, EffectDef> = BUILTIN_EFFECTS,
 ): { ok: true; config: LaneConfig } | { ok: false; errors: string[] } {
-  const errors: string[] = [];
-  if (isObj(v) && v['version'] === 1)
-    return {
-      ok: false,
-      errors: [
-        'lane config: version 1 is retired (throttleMidiSlot moved to the MIDI slot -> param targets, e.g. "vfx.pointcloud.throttle"); use { version: 2, lanes: [{ effect, params }] }',
-      ],
-    };
-  if (!isObj(v) || v['version'] !== LANE_CONFIG_VERSION || !Array.isArray(v['lanes']))
-    return { ok: false, errors: ['lane config: expected { version: 2, lanes: [...] }'] };
-  const ids = new Set<string>();
-  const lanes: LaneConfigEntry[] = [];
-  v['lanes'].forEach((l: unknown, i) => {
-    const where = `lanes[${i}]`;
-    if (!isObj(l)) return errors.push(`${where}: expected an object`);
-    const effect = l['effect'];
-    if (typeof effect !== 'string' || !effects.has(effect))
-      return errors.push(`${where}.effect: unknown effect ${JSON.stringify(effect)}`);
-    if ('throttleMidiSlot' in l)
-      return errors.push(`${where}.throttleMidiSlot: moved to the MIDI slot -> param targets`);
-    if (ids.has(effect))
-      return errors.push(`${where}.effect: ${effect} is already a lane (lane ids are effect ids)`);
-    ids.add(effect);
-    const params = l['params'] ?? {};
-    if (!isObj(params) || !Object.values(params).every(isObj))
-      return errors.push(`${where}.params: expected { node: { param: value } }`);
-    const entry: LaneConfigEntry = { effect, params: params as LaneConfigEntry['params'] };
-    try {
-      effectForLane(entry, effects);
-    } catch (e) {
-      return errors.push(`${where}: ${e instanceof Error ? e.message : String(e)}`);
-    }
-    lanes.push(entry);
-  });
-  return errors.length > 0
-    ? { ok: false, errors }
-    : { ok: true, config: { version: LANE_CONFIG_VERSION, lanes } };
+  return parseLaneConfigShape(v, { effects, checkEntry: (entry) => effectForLane(entry, effects) });
 }
 
 /** The lane's effect with the config's param overrides applied (validated). */

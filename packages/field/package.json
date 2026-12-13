@@ -13,6 +13,7 @@
     "example": "tsx examples/cpu-sim.ts"
   },
   "dependencies": {
+    "@render-riff/features": "*",
     "@render-riff/gpu-pass": "*",
     "@render-riff/params": "*"
   },

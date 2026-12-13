@@ -7,8 +7,12 @@
  *   label, the slot's current value (`midi.state`) and the CC bound to it.
  * - Reserved places (disabled, labelled) for what later stages add.
  */
-import { FIELD_PARAMS } from '@render-riff/field';
-import { THROTTLE_PARAM } from '@render-riff/vfx';
+import {
+  BACKGROUND_PARAMS,
+  CAMERA_PARAMS,
+  FIELD_PARAMS,
+  THROTTLE_PARAM,
+} from '@render-riff/features';
 import { fromNormalized, type ParamDecl, type ParamSchema } from '@render-riff/params';
 import { panicName } from '../../../shared/panic-keys';
 import { POST_PARAM_SOURCES } from '../inspector/inspector-model';
@@ -16,8 +20,6 @@ import type { MidiStateEvent } from '../host/protocol';
 import { PANIC_PARAMS } from '../host/panic';
 import { MIDI_SLOTS } from '../midi/mapping';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
-import { BACKGROUND_PARAMS } from '../stage3/background/params';
-import { CAMERA_PARAMS } from '../stage3/camera/camera-params';
 
 export const BANK_SIZE = 8;
 export const DECK_BANKS = ['A', 'B'] as const;

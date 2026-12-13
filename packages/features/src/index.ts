@@ -7,3 +7,7 @@ export * from './lighting';
 export * from './shadow';
 export * from './sdf';
 export * from './slots';
+export * from './lanes';
+export * from './field';
+export * from './background';
+export * from './camera';

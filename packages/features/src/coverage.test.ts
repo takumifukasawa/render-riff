@@ -11,7 +11,7 @@ import { LANE_EFFECTS, SLOT_IDS } from './catalogue';
 import { CORE_COMPONENT_TYPES, featureCoverageProblems, type CoverageInput } from './coverage';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../../..');
-const LANES_CONFIG = 'apps/desktop/src/renderer/src/stage3/vfx/lanes.config.json';
+const LANES_CONFIG = 'apps/desktop/src/shared/lanes.config.json';
 
 function appLaneEffects(): string[] {
   const json = JSON.parse(readFileSync(join(REPO, LANES_CONFIG), 'utf8')) as {

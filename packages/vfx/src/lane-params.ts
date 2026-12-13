@@ -19,7 +19,9 @@ import {
 import type { ParamDef } from './blocks';
 import type { ResolvedEffect, ResolvedNode } from './schema';
 
-export const THROTTLE_PARAM = 'throttle';
+import { THROTTLE_PARAM } from '@render-riff/features';
+
+export { THROTTLE_PARAM } from '@render-riff/features';
 
 export const laneParamsId = (effectId: string): string => `vfx.${effectId}`;
 

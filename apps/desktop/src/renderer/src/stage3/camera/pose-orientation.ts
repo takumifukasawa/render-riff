@@ -21,6 +21,7 @@
  * noisy roll near the 45 degree boundary never flips the view. A camera pointing nearly straight up
  * or down (gravity mostly along the optical axis) says nothing about roll: the current value is kept.
  */
+import { ORIENTATION_MODES, type OrientationMode } from '@render-riff/features';
 import type { FrameMeta, InterfaceOrientation } from '@render-riff/frame-format';
 
 /** `pose` / `metadata`: where the value came from; `locked`: frozen by the `lock` mode; `default`: nothing known. */
@@ -35,8 +36,8 @@ export type OrientationSource = 'pose' | 'metadata' | 'locked' | 'default';
  *   resolved); a fresh stream / reset does not change it.
  * - `auto4`: all four orientations from the pose (T314 / T315).
  */
-export const ORIENTATION_MODES = ['landscape', 'lock', 'auto4'] as const;
-export type OrientationMode = (typeof ORIENTATION_MODES)[number];
+/** The modes: the catalogue's (`@render-riff/features` camera.ts, X1-5). */
+export { ORIENTATION_MODES, type OrientationMode } from '@render-riff/features';
 
 export function nextOrientationMode(m: OrientationMode): OrientationMode {
   return ORIENTATION_MODES[(ORIENTATION_MODES.indexOf(m) + 1) % ORIENTATION_MODES.length]!;

@@ -14,7 +14,7 @@ export type FeatureDef = { id: FeatureId; label: string };
 
 /**
  * The effects of the app's lane config (`lanes.config.json`; one feature per effect / block
- * family). Moves together with the lane-config schema in X1-5; the C8 test checks the config.
+ * family). Schema, parser and per-effect defaults: lanes.ts; the C8 test checks the config.
  */
 export const LANE_EFFECTS = ['pointcloud', 'voxels', 'trails', 'pointcloudAvoid'] as const;
 

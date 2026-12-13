@@ -7,9 +7,11 @@
 import { useRef, useState } from 'react';
 import { Button, Slider, Tooltip } from '../../kit';
 import type { ParamValue } from '@render-riff/params';
-import { FREE_PARTICLES_LANE_ID, type FreeParticlesStats } from '@render-riff/vfx';
+import { FREE_PARTICLES_LANE_ID } from '@render-riff/features';
 import type { EngineCommand, Stage3Hud } from '../../host/protocol';
 import type { VfxLaneStats } from './vfx-layer';
+
+type FreeParticlesStats = Stage3Hud['free'];
 import {
   functionErrors,
   FIELD_LANE_ID,

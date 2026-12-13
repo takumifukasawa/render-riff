@@ -8,14 +8,11 @@
  * Default off (Throttle 0, asleep) like every lane.
  */
 import { curveParams, type CurveKey } from '../curve';
+import { LANE_EFFECT_DEFAULTS, VOXELS_UPDATE } from '@render-riff/features';
 import type { EffectDef } from '../schema';
 
-export const VOXELS_UPDATE = `// Voxels update: return an acceleration (m/s^2) for one particle.
-// Visible: time, deltaTime, throttle, midi[16], particleIndex, particleSeed, particleColor.
-vec3 update(vec3 position, vec3 velocity, float age, float lifetime, float time) {
-    return vec3(0.0, 0.1, 0.0);
-}
-`;
+/** The default `update` body: the catalogue's (`@render-riff/features` lanes.ts). */
+export { VOXELS_UPDATE } from '@render-riff/features';
 
 /** Size over normalised life: full size, easing down, vanishing at the end. */
 export const VOXELS_SIZE_CURVE: readonly CurveKey[] = [
@@ -28,7 +25,7 @@ export const VOXELS: EffectDef = {
   schema: 'render-riff.vfx-effect',
   version: 1,
   id: 'voxels',
-  name: 'Voxels',
+  name: LANE_EFFECT_DEFAULTS.voxels.name,
   capacity: 8192,
   nodes: [
     {
