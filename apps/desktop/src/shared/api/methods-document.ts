@@ -185,7 +185,7 @@ export const DOCUMENT_API_METHODS: readonly ApiMethodSpec[] = [
     name: 'scene.apply',
     target: 'editor',
     summary:
-      'Apply scene ops as ONE undo step (same validation as the inspector); refused with busy (a drag is open), invalid (+ data.path) or a cap. Returns the scene revision seq.',
+      'Apply scene ops as ONE undo step (same validation as the inspector); refused with busy (a drag is open), invalid (+ data.path) or a cap. A set of a field the timeline holds (Play / Edit Preview) is refused (data.refusal timeline-driven, data.hint timeline.apply): the API never records keys; edit the timeline with timeline.apply. Returns the scene revision seq.',
     params: {
       type: 'object',
       required: ['ops'],

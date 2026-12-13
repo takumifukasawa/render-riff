@@ -38,6 +38,9 @@ import {
 
 export const DEFAULT_API_EDIT_LABEL = 'API edit';
 
+/** D24: the method that keys a timeline-held field (the `timeline-driven` refusal's `data.hint`). */
+export const TIMELINE_DRIVEN_HINT = 'timeline.apply';
+
 function loaded(rt: EditorSceneRuntime | null): EditorSceneRuntime {
   if (!rt) throw createApiError('noEditor', 'the scene is not loaded yet');
   return rt;
@@ -97,7 +100,9 @@ export type ScriptDrivenFields = () => readonly { id: string; fields: readonly s
  * during Play a `set` of a field a script writes (`driven`) is refused with `invalid`
  * (`data.path` = the op, `data.refusal: 'script-driven'`); nothing of the list applies.
  * TL11 (0028 §5): the same for a field the timeline layer holds (`timelineDriven`; Play and Edit
- * Preview), `data.refusal: 'timeline-driven'`.
+ * Preview), `data.refusal: 'timeline-driven'`. Decision 0031 D24: the API never records (Record
+ * mode is the editor UI's): the refusal stays with Record on, and `data.hint: 'timeline.apply'`
+ * names the way to key the field.
  */
 export function sceneApply(
   rt: EditorSceneRuntime | null,
@@ -116,11 +121,12 @@ export function sceneApply(
   const held = scriptDrivenOpIndex(ops, timelineDriven(), store.doc.scene);
   if (held >= 0) {
     const op = ops[held] as Extract<SceneOp, { op: 'set' }>;
-    const detail = `${op.id} ${op.path.join('.')} is driven by the timeline (read-only while it holds the field)`;
+    const detail = `${op.id} ${op.path.join('.')} is driven by the timeline (read-only while it holds the field; key it with timeline.apply)`;
     reportOpRefusal(store, label, detail, op.id);
     throw createApiError('invalid', `${label} was not applied: ${detail}`, {
       path: ['ops', held],
       refusal: 'timeline-driven',
+      hint: TIMELINE_DRIVEN_HINT,
       detail,
     });
   }
