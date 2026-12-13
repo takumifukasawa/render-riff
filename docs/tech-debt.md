@@ -178,3 +178,6 @@ Entries below use one heading per item (date + title).
 
 ## 2026-12-13 Timeline drag cost on the output sits at the 0.8 ms p95 line
 A record drag (TBR3b) and a lane key drag (TB3) at 50 tracks / 10 000 keys measure p95 0.76-0.83 ms on the output, against a 0.8 ms target. The record / edit path itself is ~0.1 ms; the rest is `timeline-core`'s rebind + evaluate on every applied op. Fix if a heavier timeline stutters during drags: rebind only the changed track (incremental bind) instead of the whole director.
+
+## 2026-12-13 The TBR2 frame-budget e2e fails when the machine itself is over budget
+`timeline.spec.ts` "Edit Preview lays the gizmo on the shown pose ...; one selected entity stays inside the frame budget" failed in the B2a `--full` (6dc27b0b) with load average ~8.5: the nothing-selected control itself measured p95 17.3 ms at vsync 8.4 ms, so no window could pass. Run alone right after, it passed twice. Known failure under heavy machine load (another project's checks); not caused by a change when the control window is over budget too. Fix if it keeps recurring: report the control's own budget miss as "machine over budget" (decision needed: that changes what the test asserts).
