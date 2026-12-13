@@ -10,6 +10,10 @@
  *   (Home / End), `timeline.playPause` (Space): the director's transport (as `timeline.seek` /
  *   `play` / `pause`), the panel's director or the main one.
  *
+ * - `timeline.toggleRecord` {on?} (decision 0031 D17; no default key): Record mode on / off (flips
+ *   without `on`). Needs no focus: the palette and the API run it. Turning on needs a timeline
+ *   shown in the panel and played by a director; an answer {on, file}.
+ *
  * Keys and the palette need the Timeline panel focused; the external API (source `api`) has no
  * focus and runs them when they have something to act on.
  */
@@ -37,6 +41,7 @@ import {
 } from './docs';
 import { getTimelineDocs } from './docs-boot';
 import { getTimelinePanel, timelineFocused, type TimelinePanelHandle } from './commands-panel';
+import { recordUnavailable, toggleRecord } from './record-ui';
 
 export type TimelineEditDeps = {
   docs(): TimelineDocs | null;
@@ -44,6 +49,11 @@ export type TimelineEditDeps = {
   panel(): TimelinePanelHandle | null;
   /** The timeline keys act (focus in the panel). */
   focused(): boolean;
+  /** Record mode: toggle (returns the state after it and why it could not turn on) and why not now. */
+  record?: {
+    toggle(on: boolean | undefined): { on: boolean; file: string | null; refusal: string | null };
+    unavailable(): string | null;
+  };
 };
 
 const FOCUS_REASON = 'Focus the Timeline panel';
@@ -133,7 +143,41 @@ export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
   const transportEnabled = (_a?: unknown, source?: CommandSource) =>
     source === 'api' || deps.focused();
 
+  const recordArgs = {
+    schema: {
+      type: 'object',
+      properties: {
+        on: { type: 'boolean', description: 'true: on, false: off (omit: flip it).' },
+      },
+      additionalProperties: false,
+    },
+    optional: true,
+  } as const;
+  const record = deps.record;
+
   return [
+    ...(record
+      ? [
+          {
+            id: 'timeline.toggleRecord',
+            title:
+              'Timeline: Record mode on / off (edits in the Inspector / Scene view become keys)',
+            run: (args?: unknown) => {
+              const on = (args as { on?: unknown } | null | undefined)?.on;
+              const r = record.toggle(typeof on === 'boolean' ? on : undefined);
+              if (r.refusal)
+                throw createApiError('disabled', r.refusal, { reason: 'recordUnavailable' });
+              return { on: r.on, file: r.file };
+            },
+            enabled: (args?: unknown) =>
+              (args as { on?: unknown } | null | undefined)?.on === false ||
+              record.unavailable() === null,
+            disabledReason:
+              'Record needs a timeline shown in the Timeline panel and played by a director',
+            args: recordArgs,
+          } satisfies Command,
+        ]
+      : []),
     {
       id: 'timeline.undo',
       title: 'Timeline: Undo',
@@ -254,6 +298,7 @@ export function registerTimelineEditCommands(reg: CommandRegistry): () => void {
       transport: () => clientTransport(getEngineClient()),
       panel: getTimelinePanel,
       focused: () => timelineFocused(),
+      record: { toggle: (on) => toggleRecord(on), unavailable: () => recordUnavailable() },
     }),
   );
 }

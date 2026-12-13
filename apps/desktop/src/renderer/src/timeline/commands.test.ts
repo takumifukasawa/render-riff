@@ -378,3 +378,60 @@ describe('panel focus and the hook (TB5)', () => {
     expect(getTimelinePanel()).toBeNull();
   });
 });
+
+describe('timeline.toggleRecord (TBR4, decision 0031 D17)', () => {
+  const rec = (unavailable: string | null) => {
+    let on = false;
+    const toggle = vi.fn((want: boolean | undefined) => {
+      const next = want ?? !on;
+      if (next && unavailable) return { on, file: null, refusal: unavailable };
+      on = next;
+      return { on, file: on ? 'intro' : null, refusal: null };
+    });
+    const reg = createCommandRegistry();
+    registerCommands(
+      reg,
+      timelineEditCommands({
+        docs: () => null,
+        transport: () => ({}) as TimelineTransport,
+        panel: () => null,
+        focused: () => false,
+        record: { toggle, unavailable: () => (on ? null : unavailable) },
+      }),
+    );
+    return { reg, toggle };
+  };
+
+  it('runs without panel focus: flips, or sets {on}; the answer is the state', async () => {
+    const { reg, toggle } = rec(null);
+    expect(await run(reg, 'timeline.toggleRecord')).toMatchObject({
+      result: { on: true, file: 'intro' },
+    });
+    expect(await run(reg, 'timeline.toggleRecord', { on: true })).toMatchObject({
+      result: { on: true },
+    });
+    expect(await run(reg, 'timeline.toggleRecord', { on: false })).toMatchObject({
+      result: { on: false, file: null },
+    });
+    expect(toggle).toHaveBeenCalledTimes(3);
+  });
+
+  it('is listed with its enabled state and the reason; has no default key (D17)', async () => {
+    const { reg } = rec('no timeline is shown in the Timeline panel');
+    const info = listCommandInfos(reg, 'editor').find((i) => i.id === 'timeline.toggleRecord')!;
+    expect(info).toMatchObject({ enabled: false, argsOptional: true });
+    expect(info.disabledReason).toMatch(/shown in the Timeline panel/);
+    // turning off is always allowed
+    expect(await run(reg, 'timeline.toggleRecord', { on: false })).toMatchObject({
+      result: { on: false },
+    });
+    expect(KEYMAP.some((k) => k.command === 'timeline.toggleRecord')).toBe(false);
+  });
+
+  it('a turn-on with nothing to record into is a `disabled` error', async () => {
+    const { reg } = rec('no director plays this timeline: assign it to a director first');
+    await expect(run(reg, 'timeline.toggleRecord', { on: true })).rejects.toMatchObject({
+      apiError: { code: 'disabled' },
+    });
+  });
+});
