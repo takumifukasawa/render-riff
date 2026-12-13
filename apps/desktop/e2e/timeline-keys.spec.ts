@@ -7,6 +7,7 @@
 //  - a param row with a track keys / removes like `K` (U4 b);
 //  - `commands.run timeline.keyField` gives the same file result as the click;
 //  - the output frame budget with the key-marker Inspector open on a timeline-driven selection.
+//  - RK3: the same budget with the Inspector visible and 31 marker rows, in Edit Preview play and scrub.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { join } from 'node:path';
