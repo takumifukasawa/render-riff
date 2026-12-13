@@ -538,14 +538,14 @@ export type ScriptOverridesEvent = {
   timeline?: { id: string; fields: string[] }[];
 };
 
-declare const frameSnapshot: unique symbol;
 /**
  * RR3 (perf L3): the scripts' override patch as a FRAME carries it: a deep read-only copy taken
  * once per patch revision (`scripts.framePatch()`, the only maker), attached to every frame of
  * that revision without a copy. The brand keeps a provider from handing a live (mutable) patch to
  * the frame path: the type can only come from `framePatch`.
+ * Type-only (protocol.ts holds no value declarations): the brand is a string-keyed property.
  */
-export type FramePatch = DeepReadonly<OverridePatch> & { readonly [frameSnapshot]: true };
+export type FramePatch = DeepReadonly<OverridePatch> & { readonly __frameSnapshot: true };
 
 type DeepReadonly<T> = T extends readonly (infer U)[]
   ? readonly DeepReadonly<U>[]

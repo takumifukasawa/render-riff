@@ -33,6 +33,8 @@ export const STRUCTURAL_TESTS = [
   'packages/features/src/coverage.test.ts',
   // the focus rule (AGENTS.md): no Electron launch / spawn in the MCP server, scanned with readdirSync
   'tools/rr-mcp/src/no-launch.test.ts',
+  // RR5: reads protocol.ts / preload-api.ts / channels.ts and e2e/areas.json (must stay type-only)
+  'scripts/e2e-select.test.mjs',
 ];
 const STRUCTURAL_PREFIXES = ['apps/desktop/src/', 'packages/', 'tools/'];
 /** Folders whose `<name>/src` hold the tests that vitest-related.test.mjs checks against the list. */

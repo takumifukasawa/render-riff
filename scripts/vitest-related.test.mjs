@@ -34,6 +34,14 @@ describe('relatedRoots', () => {
     const t = STRUCTURAL_TESTS[0];
     expect(relatedRoots([t])).toEqual([t, ...STRUCTURAL_TESTS.slice(1)]);
   });
+  it('runs scripts/e2e-select.test.mjs when protocol.ts / preload-api.ts / channels.ts change (RR5)', () => {
+    for (const f of [
+      'apps/desktop/src/renderer/src/host/protocol.ts',
+      'apps/desktop/src/shared/preload-api.ts',
+      'apps/desktop/src/shared/channels.ts',
+    ])
+      expect(relatedRoots([f])).toContain('scripts/e2e-select.test.mjs');
+  });
   it('adds them for a change under tools/ too (the focus rule test scans tools/rr-mcp/src, RX1)', () => {
     const f = 'tools/rr-mcp/src/new-tool.ts';
     expect(relatedRoots([f])).toEqual([f, ...STRUCTURAL_TESTS]);
