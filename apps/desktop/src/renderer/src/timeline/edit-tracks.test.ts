@@ -8,6 +8,7 @@ import {
   curveValueAt,
   entityCurveValue,
   entityTrackChoices,
+  newPropertyTrack,
   paramChannelValue,
   paramTrackChoices,
   rebindOps,
@@ -151,6 +152,43 @@ describe('timeline + Track', () => {
       tpf: TPF,
     });
     expect(r).toEqual({ problem: 'Spin Speed: no value on "Cam"' });
+  });
+});
+
+describe('TBR1 D3: the shared new property track builder', () => {
+  it('builds <binding>.<prop> with one clip [0, duration) and only the given curves', () => {
+    const a = gestureAsset();
+    const r = newPropertyTrack(
+      a,
+      'Cam',
+      't',
+      [{ spec: { property: 'transform.t', channel: 1 }, value: 7 }],
+      1200,
+    );
+    if ('problem' in r) throw new Error(r.problem);
+    expect(r).toMatchObject({ trackId: 'Cam.t', clipId: 'Cam.t.clip' });
+    const b = applyValid(a, r.ops);
+    expect(b.tracks.at(-1)).toEqual({
+      id: 'Cam.t',
+      kind: 'property',
+      binding: 'Cam',
+      clips: [
+        {
+          id: 'Cam.t.clip',
+          start: 0,
+          duration: a.duration,
+          curves: [
+            {
+              property: 'transform.t',
+              channel: 1,
+              keys: [{ tick: 1200, value: 7, interpolation: 'cubic' }],
+            },
+          ],
+        },
+      ],
+    });
+    const again = newPropertyTrack(b, 'Cam', 't', [], 0);
+    expect(again).toMatchObject({ trackId: 'Cam.t-2', clipId: 'Cam.t-2.clip' });
   });
 });
 
