@@ -65,6 +65,7 @@ import { useSelection } from '../selection/selection';
 import { getTimelineDocs } from './docs-boot';
 import {
   panelUnavailable,
+  notifyTimelinePanel,
   registerTimelinePanel,
   timelinePanelProps,
   type TimelinePanelTransport,
@@ -772,6 +773,10 @@ function TimelineViewBody({
   nameRef.current = name;
   const directorRef = useRef(directorParam);
   directorRef.current = directorParam;
+  // RK1: the shown file / director are refs (read by the panel handle): tell the Inspector's markers
+  useEffect(() => {
+    notifyTimelinePanel();
+  }, [name, directorParam?.entity, directorParam?.component]);
   // TB7d: the toolbar's transport, for the keys (the latest closures)
   const transportRef = useRef<TimelinePanelTransport>({
     step: () => {},

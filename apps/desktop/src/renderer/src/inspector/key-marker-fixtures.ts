@@ -98,7 +98,27 @@ export type MarkerPageEnv = RecordEnv & {
   clock: number;
 };
 
-export function markerPage(o: { components?: number; tracks?: number; keys?: number } = {}) {
+/** A param track of `param` in `main`: one clip from 0, one linear key at tick 0. */
+function addParamTrack(a: TimelineAsset, param: string): TimelineAsset {
+  a.tracks.push({
+    id: 'tp',
+    kind: 'param',
+    param,
+    clips: [
+      {
+        id: 'tpc',
+        start: 0,
+        duration: 800,
+        curves: [{ keys: [{ tick: 0, value: 0, interpolation: 'linear' }] }],
+      },
+    ],
+  } as never);
+  return a;
+}
+
+export function markerPage(
+  o: { components?: number; tracks?: number; keys?: number; param?: string } = {},
+) {
   registerVecType();
   const components = o.components ?? 2;
   const scene: Scene = { version: 7, entities: [directorEntity('main'), cube(components)] };
@@ -111,7 +131,14 @@ export function markerPage(o: { components?: number; tracks?: number; keys?: num
   applyTimelineSnapshot(docs, {
     seq: 1,
     timelines: [
-      { name: 'main', status: 'ok', timeline: vecAsset(o.tracks ?? 1, o.keys ?? 3), rev: 1 },
+      {
+        name: 'main',
+        status: 'ok',
+        timeline: ((a) => (o.param ? addParamTrack(a, o.param) : a))(
+          vecAsset(o.tracks ?? 1, o.keys ?? 3),
+        ),
+        rev: 1,
+      },
       { name: 'other', status: 'ok', timeline: createTimelineAsset(RES * 10), rev: 1 },
     ],
   });

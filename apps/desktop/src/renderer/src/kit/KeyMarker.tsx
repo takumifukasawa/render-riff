@@ -11,7 +11,7 @@
  * `blocked` keeps the shape of the state and adds the muted / dashed look; the reason replaces the
  * tip. `aria-disabled` (not `disabled`) keeps the tooltip reachable.
  */
-import { useRef, type PointerEvent } from 'react';
+import { useReducer, useRef, type PointerEvent } from 'react';
 import { Tooltip } from './Tooltip';
 
 export type KeyMarkerState = 'untracked' | 'animated' | 'partial' | 'keyed';
@@ -21,8 +21,11 @@ export type KeyMarkerProps = {
   state: KeyMarkerState;
   /** Why a click does nothing (also the tooltip); absent / null: the marker is live. */
   blocked?: string | null;
-  /** Tooltip while live: what a click does, the frame and the timeline. */
-  tip: string;
+  /**
+   * Tooltip while live: what a click does, the frame and the timeline. A function is called when
+   * the pointer enters (the text may depend on the frame; the marker does not re-render per frame).
+   */
+  tip: string | (() => string);
   /** The field the marker belongs to ("Position"); the accessible name is "Key <label>". */
   label: string;
   /** A click on a live marker, with the action decided at the pointerdown before it. */
@@ -45,6 +48,7 @@ export function keyMarkerAction(state: KeyMarkerState): KeyMarkerAction {
 export function KeyMarker({ state, blocked, tip, label, onKey, testId }: KeyMarkerProps) {
   const reason = blocked || undefined;
   const armed = useRef<KeyMarkerAction | null>(null);
+  const [, refresh] = useReducer((n: number) => n + 1, 0);
   const press = (e: PointerEvent<HTMLElement>) => {
     armed.current = null;
     if (reason || e.button !== 0) return;
@@ -76,6 +80,7 @@ export function KeyMarker({ state, blocked, tip, label, onKey, testId }: KeyMark
       onPointerDown={press}
       onPointerCancel={() => (armed.current = null)}
       onClick={click}
+      onMouseEnter={typeof tip === 'function' ? refresh : undefined}
     >
       <svg viewBox="0 0 12 12" width="100%" height="100%" aria-hidden="true" focusable="false">
         <path className="rr-key-marker-shape" d="M6 1.5 10.5 6 6 10.5 1.5 6Z" />
@@ -83,5 +88,5 @@ export function KeyMarker({ state, blocked, tip, label, onKey, testId }: KeyMark
       </svg>
     </button>
   );
-  return <Tooltip text={reason ?? tip}>{el}</Tooltip>;
+  return <Tooltip text={reason ?? (typeof tip === 'function' ? tip() : tip)}>{el}</Tooltip>;
 }

@@ -17,6 +17,7 @@ import {
 } from '../timeline/key-field';
 import { markerPage, TPF, type MarkerPage } from './key-marker-fixtures';
 import {
+  keyMarkerTipText,
   keyMarkerView,
   useKeyMarker,
   type KeyMarkerStore,
@@ -164,5 +165,22 @@ describe('editor render budget (0032 §3)', () => {
     expect(fieldTrackIndexBuilds() - builds).toBe(0);
     expect(renders).toBe(0);
     expect(p.store.runs - runs).toBe(0);
+  });
+
+  it('scrubbing the paused playhead between keys: 0 index builds, 0 KeyMarker renders per frame', () => {
+    const p = markerPage({ components: TRACKS, tracks: TRACKS, keys: KEYS });
+    mount(p);
+    act(() => p.push({ tick: TPF })); // f1: every row leaves `keyed` (keys sit on even frames)
+    renders = 0;
+    const builds = fieldTrackIndexBuilds();
+    // odd frames only: the state token does not change, only the frame number in the tip
+    for (let f = 3; f <= 99; f += 2) act(() => p.push({ tick: f * TPF }));
+    measured['scrub builds'] = fieldTrackIndexBuilds() - builds;
+    measured['scrub renders'] = renders;
+    expect(fieldTrackIndexBuilds() - builds).toBe(0);
+    expect(renders).toBe(0);
+    // the tip still names the frame (read when it opens)
+    const view = keyMarkerView(p.store, p.fields[3]!, 'cube')!;
+    expect(keyMarkerTipText(view)).toMatch(/at f99 in main$/);
   });
 });

@@ -49,7 +49,7 @@ const down = (el: Element) =>
 const markers = () => [...host.querySelectorAll<HTMLElement>('[data-slot="key-marker"]')];
 
 describe('key markers on param rows (0032 U4 b)', () => {
-  it('float: one marker; bool / enum: none; vec3: one per channel', () => {
+  it('float: one marker; bool / enum: none; vec3: one marker for the row (L1)', () => {
     render([
       spec('bloom.strength', { type: 'float', label: 'Strength', default: 0, min: 0, max: 1 }),
       spec('fx.on', { type: 'bool', label: 'On', default: false }),
@@ -58,10 +58,10 @@ describe('key markers on param rows (0032 U4 b)', () => {
     ]);
     expect(markers().map((m) => m.dataset.testid)).toEqual([
       'param-key-bloom-strength',
-      'param-key-fx-dir-x',
-      'param-key-fx-dir-y',
-      'param-key-fx-dir-z',
+      'param-key-fx-dir',
     ]);
+    // the other two lines keep an empty slot, so the sliders stay aligned
+    expect(host.querySelectorAll('.rr-key-marker-empty')).toHaveLength(2);
   });
 
   it('a param without a track is blocked and a press sends nothing', () => {
@@ -73,5 +73,35 @@ describe('key markers on param rows (0032 U4 b)', () => {
     expect(m.dataset.blocked).toMatch(/track/);
     down(m);
     expect(clicks).toHaveLength(0);
+  });
+
+  it('L1: a colour row has one marker; its click keys the whole value, no channel', () => {
+    p = markerPage({ param: 'fx.tint' });
+    render([
+      spec('fx.tint', { type: 'color', label: 'Tint', default: [1, 0.5, 0.25], min: 0, max: 1 }),
+    ]);
+    expect(markers()).toHaveLength(1);
+    down(markers()[0]!);
+    expect(clicks).toHaveLength(1);
+    expect(clicks[0]).toMatchObject({
+      row: { kind: 'param', param: 'fx.tint' },
+      label: 'Tint',
+      shown: [1, 0.5, 0.25],
+    });
+    expect(clicks[0]!.row).not.toHaveProperty('channel');
+  });
+
+  it('M2: with nothing selected a param with a track has a live marker (params are global)', () => {
+    p = markerPage({ param: 'bloom.strength' });
+    p.page.primary = null;
+    render([
+      spec('bloom.strength', { type: 'float', label: 'Strength', default: 0, min: 0, max: 1 }),
+    ]);
+    const m = markers()[0]!;
+    expect(m.dataset.state).toBe('keyed');
+    expect(m.dataset.blocked).toBeUndefined();
+    down(m);
+    expect(clicks).toHaveLength(1);
+    expect(clicks[0]).toMatchObject({ entity: '', action: 'remove' });
   });
 });
