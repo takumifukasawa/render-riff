@@ -20,6 +20,7 @@ import { applyValid, gestureAsset, key, TPF } from './gesture-fixtures';
 import {
   beginRecord,
   changedChannels,
+  keyFrameShown,
   laterDirectorConflict,
   MAX_LEFT_EXTENSION_KEYS,
   planTrackClip,
@@ -283,7 +284,7 @@ describe('target clip and keys', () => {
     record(gestureAsset(), near, 7);
   });
 
-  it('U7: before the first clip the next clip grows to the left; keys and the ease region move', () => {
+  it('U7: before the first clip the next clip grows to the left; keys move, the ease in goes', () => {
     const a = gestureAsset();
     const t = begin({ playheadTick: 2000, path: X0 });
     expect(t.clip).toEqual({
@@ -294,9 +295,12 @@ describe('target clip and keys', () => {
       duration: 10_000,
       shift: 2000,
     });
+    expect(t.easeRemoved).toBe('in');
     const r = record(a, t, 7);
     const c = clipOf(r.doc, 'mv', 'c1');
-    expect(c).toMatchObject({ start: 2000, duration: 10_000, easeIn: { ticks: 800 } });
+    expect(c).toMatchObject({ start: 2000, duration: 10_000, easeOut: { ticks: 400 } });
+    // 0031 amendment (review spec M2): the extended side's ease is removed in the same ops
+    expect(c.easeIn).toBeUndefined();
     expect(curveKeys(c, 'transform.t:0').map((k) => k[0])).toEqual([0, 2000, 2400, 2800, 10_000]);
     expect(curveKeys(c, 'transform.t:0')[0]).toEqual([0, 7, 'linear']);
     // y: keyed at its own (held) value; the light curve is another field: shifted, not keyed
@@ -397,8 +401,55 @@ describe('clip ease (D4)', () => {
     const typed = begin({ playheadTick: 4400 });
     expect(typed.easeWeight).toBeLessThan(1);
     expect(begin({ playheadTick: 4800, kind: 'drag' }).easeWeight).toBe(1);
-    // a left extension starts the ease at the new start: refused for a drag too
-    expect(beginRecord(input({ playheadTick: 2000, kind: 'drag' }))).toMatchObject({ ok: false });
+  });
+
+  it('a U7 extension removes the ease on the extended side: a drag records (review spec M2)', () => {
+    // left: c1's easeIn would start at the new start (weight 0) -> removed, weight 1
+    const left = begin({ playheadTick: 2000, kind: 'drag', path: X0 });
+    expect(left).toMatchObject({ easeWeight: 1, easeRemoved: 'in' });
+    // right: c1's easeOut would end at the new end (weight < 1 at end - tpf) -> removed
+    const right = begin({ playheadTick: 14_000, kind: 'drag', path: X0 });
+    expect(right).toMatchObject({ easeWeight: 1, easeRemoved: 'out' });
+    const a = gestureAsset();
+    const r = recordOps(a, right, { value: 7, step: 0.01 });
+    if (!r.ok) throw new Error(r.problem);
+    const c = clipOf(applyValid(a, r.ops), 'mv', 'c1');
+    expect(c.easeOut).toBeUndefined();
+    expect(c.easeIn).toEqual({ ticks: 800, ease: 'quadIn' });
+    // the same undo step restores it: the inverse of the ops brings the ease back
+    const applied = applyCheckedDocOps(a, r.ops, null);
+    if (!applied.ok) throw new Error('not applied');
+    const back = applyCheckedDocOps(applied.doc, applied.inverse, null);
+    if (!back.ok) throw new Error('not undone');
+    expect(clipOf(back.doc as TimelineAsset, 'mv', 'c1')).toEqual(clipOf(a, 'mv', 'c1'));
+  });
+
+  it('an extension without an ease on that side removes nothing; inside a clip nothing', () => {
+    const a = gestureAsset();
+    delete clipOf(a, 'mv', 'c1').easeOut;
+    expect(begin({ asset: a, playheadTick: 14_000, path: X0 }).easeRemoved).toBeNull();
+    expect(begin({ playheadTick: 4800, path: X0 }).easeRemoved).toBeNull();
+  });
+});
+
+describe('keyFrameShown (D1 frame rule, review spec M1)', () => {
+  it('exact (Edit Preview, seeked): only the key tick; paused Play: the same display frame', () => {
+    const t = begin({ playheadTick: 5000, path: X0 }); // subFrame: key at 5200 (frame 13)
+    expect(t.tick).toBe(5200);
+    expect(keyFrameShown(t, 5200, true)).toBe(true);
+    expect(keyFrameShown(t, 5000, true)).toBe(false);
+    expect(keyFrameShown(t, 5000, false)).toBe(true); // 12.5 frames rounds to 13
+    expect(keyFrameShown(t, 5399, false)).toBe(true);
+    expect(keyFrameShown(t, 4999, false)).toBe(false);
+    expect(keyFrameShown(t, 5400, false)).toBe(false);
+  });
+
+  it('a paused clock at the very end (tick = duration) shows the last frame', () => {
+    const a = gestureAsset();
+    const t = begin({ asset: a, playheadTick: a.duration, path: X0 });
+    expect(t.tick).toBe(a.duration - TPF);
+    expect(keyFrameShown(t, a.duration, false)).toBe(true);
+    expect(keyFrameShown(t, a.duration, true)).toBe(false);
   });
 });
 

@@ -126,6 +126,7 @@ function PostNumber(p: {
       onDrag={(v) => drag.update(p.encode(v))}
       onDragEnd={() => drag.end()}
       onDragCancel={() => drag.cancel()}
+      onDragLost={() => drag.lost()}
       onSubmit={(v) =>
         void setFieldValue(
           p.ctx.store,

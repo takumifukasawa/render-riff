@@ -4,12 +4,16 @@
  * - `beginGizmoField`: the field drag a gizmo tool holds (`transform.t|r|s`): through the router
  *   (edit/field-edit.ts), so it is a record drag while Record is active on a recordable field and
  *   the scene's coalescing drag otherwise. A record drag starts only from the STAMPED frame (the
- *   `{director: tick}` stamp of the frame on screen equals the key tick the press pinned, so the
- *   start values are the pose the picture shows at that tick; D14 unwrap, U4 start value); a frame
- *   at another tick is "stale": the press is cancelled again (its seek stays) and `stale` is told.
+ *   `{director: tick}` stamp of the frame on screen shows the key the press pinned, so the start
+ *   values are the pose the picture shows there; D14 unwrap, U4 start value): in Edit Preview the
+ *   key tick itself (the press seeks there), in paused Play any tick of the key's display frame
+ *   (no seek; 0031 amendment, review spec M1). Another frame is "stale": the press is cancelled
+ *   again (its seek stays) and `stale` is told.
  * - `deferGizmoMove`: a press on a stale frame waits up to `GIZMO_WAIT_FRAMES` frames for the
  *   stamped one (the pointer may move meanwhile: the latest ray is applied once it starts), else
- *   refuses with "waiting for the picture".
+ *   refuses ("the picture did not reach the key frame").
+ * - Lost pointer capture: a record drag is cancelled (D6), a scene drag keeps what was done (R412)
+ *   (`GizmoMove.lost`, `endGizmoField`).
  *
  * Plain data + functions.
  */
@@ -17,7 +21,7 @@ import type { Entity, Scene, ScenePath } from '@render-riff/scene';
 import { stampTickOf, type StampDirector } from '../host/effective-values';
 import type { EffectiveStamp } from '../host/protocol';
 import { beginFieldDrag, type FieldDrag } from '../edit/field-edit';
-import type { Recorder } from '../timeline/record-session';
+import type { RecordDrag, Recorder } from '../timeline/record-session';
 import type { EditorScene } from '../scene/scene-store';
 import type { Ray, Snap, V2 } from './gizmo-math';
 import type { GizmoMove } from './gizmo-scene';
@@ -26,7 +30,8 @@ import type { GizmoMove } from './gizmo-scene';
 export const GIZMO_WAIT_FRAMES = 2;
 
 /** The reason a press that never got a stamped frame is refused. */
-export const GIZMO_STALE_REASON = 'waiting for the picture (the frame shown is at another tick)';
+export const GIZMO_STALE_REASON =
+  'the picture did not reach the key frame in time (press again once it shows)';
 
 /** U4 change tolerance of the gizmo's tuples (half of the step): ~float noise, not a real move. */
 export const GIZMO_STEP = { t: 0.001, r: 0.1, s: 0.001 } as const;
@@ -34,18 +39,32 @@ export const GIZMO_STEP = { t: 0.001, r: 0.1, s: 0.001 } as const;
 export type GizmoRecordOpts = {
   /** The entity as the frame on screen shows it (start values: move / unwrap / change test). */
   shown?: Entity;
-  /** Does the frame on screen carry the stamp for `tick`, the key tick a record press pinned? */
-  fresh?: (tick: number) => boolean;
+  /**
+   * Does the frame on screen show the key a record press pinned? `shows` is the drag's test of a
+   * stamp tick (`RecordDrag.shows`: the key tick, or its frame in paused Play).
+   */
+  fresh?: (shows: (stampTick: number) => boolean) => boolean;
   /** Told when a record press was cancelled for a stale frame (the move is then null). */
   stale?: () => void;
   /** The recorder (default the page's); tests pass their own. */
   recorder?: Recorder | null;
 };
 
-const recordTickOf = (d: FieldDrag): number | null => {
-  const t = (d as { target?: { tick?: unknown } }).target?.tick;
-  return typeof t === 'number' ? t : null;
+/** The record drag's stamp test (null: a scene drag). */
+const recordShowsOf = (d: FieldDrag): RecordDrag['shows'] | null => {
+  const f = (d as Partial<RecordDrag>).shows;
+  return typeof f === 'function' ? f : null;
 };
+
+/**
+ * The pointer capture was lost: a record drag is cancelled (D6), a scene drag ends as on release
+ * (R412 keeps what was done); `moved` false: nothing to keep either way.
+ */
+export function lostGizmoField(d: FieldDrag, moved: boolean): void {
+  if (d.lost) d.lost();
+  else if (moved) d.end();
+  else d.cancel();
+}
 
 /**
  * The drag of `path` (one of the transform tuples) on entity `id`; null when refused (reported by
@@ -65,8 +84,8 @@ export function beginGizmoField(
     ...(opts.recorder !== undefined ? { recorder: opts.recorder } : {}),
   });
   if (!drag || !opts.fresh) return drag;
-  const tick = recordTickOf(drag);
-  if (tick === null || opts.fresh(tick)) return drag; // a scene drag, or the stamped frame
+  const shows = recordShowsOf(drag);
+  if (shows === null || opts.fresh(shows)) return drag; // a scene drag, or the stamped frame
   drag.cancel();
   opts.stale?.();
   return null;
@@ -113,6 +132,11 @@ export function deferGizmoMove(
         if (inner) inner.cancel();
         over = true;
       },
+      lost: () => {
+        if (inner?.lost) inner.lost();
+        else inner?.end();
+        over = true;
+      },
     },
     frame: () => {
       if (inner || over) return;
@@ -138,7 +162,7 @@ export function deferGizmoMove(
 /**
  * What a gizmo record press needs of the frame on screen: the entity `id` as the frame shows it
  * (`scene`: the shown document, the frame's held values laid on) and whether the frame's `stamp`
- * carries the pinned `director`'s tick `tick` (a frame without a stamp is never fresh).
+ * tick of the pinned `director` shows the key (a frame without a stamp is never fresh).
  */
 export function recordOptsOf(
   scene: Scene,
@@ -150,7 +174,10 @@ export function recordOptsOf(
   const e = id === null ? undefined : scene.entities.find((x) => x.id === id);
   return {
     ...(e ? { shown: e } : {}),
-    fresh: (tick) => director !== null && stampTickOf(stamp, director) === tick,
+    fresh: (shows) => {
+      const at = director === null ? null : stampTickOf(stamp, director);
+      return at !== null && shows(at);
+    },
     stale: onStale,
   };
 }

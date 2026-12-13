@@ -31,6 +31,7 @@ import {
   type PropertyCurve,
   type PropertyTrack,
   type TimelineAsset,
+  type TimelineEvaluation,
   type TransformCurve,
   type TransformProperty,
 } from '@render-riff/timeline';
@@ -288,7 +289,11 @@ export function planTrackClip(
   };
 }
 
-/** The target clip as it is once the plan is applied (keys shifted for `extend-start`). */
+/**
+ * The target clip as it is once the plan is applied (keys shifted for `extend-start`). 0031
+ * amendment (review spec M2): the extended side loses its ease (extend-start: `easeIn`,
+ * extend-end: `easeOut`), so the key at the new edge has weight 1.
+ */
 function plannedClip(track: PropertyTrack | undefined, plan: RecordClipPlan): PropertyClip | null {
   if (plan.kind === 'new-clip')
     return { id: plan.clipId, start: plan.start, duration: plan.duration, curves: [] };
@@ -296,8 +301,12 @@ function plannedClip(track: PropertyTrack | undefined, plan: RecordClipPlan): Pr
   const clip = track?.clips.find((c) => c.id === plan.clipId);
   if (!clip) return null;
   if (plan.kind === 'clip') return clip;
-  if (plan.kind === 'extend-end') return { ...clip, duration: plan.duration };
-  return {
+  if (plan.kind === 'extend-end') {
+    const out: PropertyClip = { ...clip, duration: plan.duration };
+    delete out.easeOut;
+    return out;
+  }
+  const out: PropertyClip = {
     ...clip,
     start: plan.start,
     duration: plan.duration,
@@ -306,6 +315,8 @@ function plannedClip(track: PropertyTrack | undefined, plan: RecordClipPlan): Pr
       keys: c.keys.map((k) => ({ ...k, tick: k.tick + plan.shift })),
     })),
   };
+  delete out.easeIn;
+  return out;
 }
 
 // ---- the pinned target (contract with TBR3a) ----------------------------------------------------
@@ -329,6 +340,14 @@ export type RecordTarget = {
   readonly clip: RecordClipPlan;
   /** Clip ease weight at the tick (1: none); gizmo / scrub records were refused below 1 (D4). */
   readonly easeWeight: number;
+  /**
+   * 0031 amendment (review spec M2): the U7 extension removes the ease on the extended side (in
+   * the same ops, so the same undo step); null: no ease removed.
+   */
+  readonly easeRemoved: 'in' | 'out' | null;
+  /** The timeline's length and evaluation mode (the D1 frame rule of `keyFrameShown`). */
+  readonly duration: number;
+  readonly evaluation: TimelineEvaluation;
   /** The resolver pinned at the press (the record never re-resolves). */
   readonly resolver: BindingResolver;
 };
@@ -380,8 +399,10 @@ export function beginRecord(input: BeginRecordInput): BeginRecordResult {
   const track = bound.trackId
     ? (asset.tracks.find((t) => t.id === bound.trackId) as PropertyTrack)
     : undefined;
+  let easeRemoved: 'in' | 'out' | null = null;
   if (track) {
     clip = planTrackClip(asset, track, tick, tpf);
+    easeRemoved = removedEase(track, clip);
     const c = plannedClip(track, clip);
     if (c && (c.easeIn || c.easeOut))
       easeWeight = clipEaseWeight(bindClipEase(c, bindEasings(asset.easings)), tick - c.start);
@@ -405,9 +426,31 @@ export function beginRecord(input: BeginRecordInput): BeginRecordResult {
       tpf,
       clip,
       easeWeight,
+      easeRemoved,
+      duration: asset.duration,
+      evaluation: asset.evaluation,
       resolver: input.resolver,
     },
   };
+}
+
+/** The ease a U7 extension removes (the extended side's, when the clip has one). */
+function removedEase(track: PropertyTrack, plan: RecordClipPlan): 'in' | 'out' | null {
+  if (plan.kind !== 'extend-start' && plan.kind !== 'extend-end') return null;
+  const c = track.clips.find((x) => x.id === plan.clipId);
+  if (plan.kind === 'extend-start') return c?.easeIn ? 'in' : null;
+  return c?.easeOut ? 'out' : null;
+}
+
+/**
+ * Does a picture evaluated at `stampTick` show the key frame of `target`? `exact` (Edit Preview,
+ * which seeks to the key tick first, D1): only that tick. Otherwise (paused Play, no seek; 0031
+ * amendment, review spec M1): a tick the D1 rule maps to the same display frame (at most half a
+ * frame from the key with `subFrame`, the clamp to the last frame included).
+ */
+export function keyFrameShown(target: RecordTarget, stampTick: number, exact: boolean): boolean {
+  if (stampTick === target.tick) return true;
+  return !exact && keyFrameTick(target, stampTick, target.tpf) === target.tick;
 }
 
 // ---- one step / drag move -----------------------------------------------------------------------
@@ -543,6 +586,9 @@ export function recordOps(
       ops.push({ op: 'set', path: [...clipPath(ref), 'curves', i, 'keys'], value: c.keys }),
     );
   }
+  if (target.easeRemoved === 'in') ops.push({ op: 'remove', path: [...clipPath(ref), 'easeIn'] });
+  else if (target.easeRemoved === 'out')
+    ops.push({ op: 'remove', path: [...clipPath(ref), 'easeOut'] });
   // keyed curves in channel order; each key op addresses the curves as they are after the
   // previous ones (a missing curve is appended)
   let curves = clip.curves as PropertyCurve[];

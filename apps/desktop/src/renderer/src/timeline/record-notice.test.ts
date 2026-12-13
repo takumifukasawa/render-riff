@@ -1,23 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createTimelineAsset } from '@render-riff/timeline';
-import {
-  applyTimelineSnapshot,
-  canUndoTimelineDoc,
-  createTimelineDocs,
-  editTimelineDoc,
-  timelineDoc,
-} from './docs';
+import { applyTimelineSnapshot, createTimelineDocs, editTimelineDoc, timelineDoc } from './docs';
 import type { RecordEcho, Recorder } from './record-session';
 import { createRecordState, type RecordState } from './record-state';
 import {
   RECORD_NOTICE_MS,
   createRecordNoticeStore,
   dismissRecordNotice,
+  recordNoticeUndoProblem,
   undoRecordNotice,
   watchRecordKeys,
 } from './record-notice';
 
-/** TBR4 (decision 0031 U3 b): "Keyed <Field> at f<frame>" with an Undo that undoes that key. */
+/**
+ * TBR4 (decision 0031 U3 b): "Keyed <Field> at f<frame>" with an Undo. The Undo of exactly that
+ * key (review state M1) runs on real record steps in record-session.test.ts.
+ */
 
 const RES = 24000; // the default display rate is 60 fps -> 400 ticks per frame
 
@@ -51,16 +49,22 @@ function fixture() {
     clearTimer: (h: unknown) => void (timers[h as number]!.live = false),
   };
   const off = watchRecordKeys(store, rec, deps);
-  const key = (entity: string, path: string[], tick: number) => {
+  const key = (
+    entity: string,
+    path: string[],
+    tick: number,
+    easeRemoved: 'in' | 'out' | null = null,
+  ) => {
     const echo = {
       entity,
       path,
       value: 1,
       director: { entity: 'dir', component: 'c' },
       tick,
+      target: { easeRemoved },
       seen: null,
       until: 1,
-    } as RecordEcho;
+    } as unknown as RecordEcho;
     (rec as unknown as { echoes: RecordEcho[] }).echoes = [...rec.echoes, echo];
     for (const cb of [...rec.listeners]) cb();
   };
@@ -94,29 +98,30 @@ describe('record notice', () => {
     expect(f.store.notice).toBeNull();
   });
 
-  it('Undo undoes that key in the timeline file history and dismisses the notice', () => {
+  it('says when the U7 extension removed a clip ease (0031 amendment)', () => {
     const f = fixture();
+    f.key('e1', ['transform', 't'], 400, 'in');
+    expect(f.store.notice?.text).toBe('Keyed Cube transform.t at f1, ease in removed');
+    f.key('e1', ['transform', 't'], 400, 'out');
+    expect(f.store.notice?.text).toBe('Keyed Cube transform.t at f1, ease out removed');
+  });
+
+  it('a notice without a record step cannot undo: disabled with a reason, it stays up', () => {
+    const f = fixture();
+    // another timeline step exists: it is NOT undone by the notice (review state M1)
     const before = timelineDoc(f.docs, 'intro')!;
     editTimelineDoc(
       f.docs,
       'intro',
       [{ op: 'set', path: ['duration'], value: before.duration * 2 }] as never,
-      'Record x',
+      'Other edit',
     );
-    expect(canUndoTimelineDoc(f.docs, 'intro')).toBe(true);
     f.key('e1', ['a'], 0);
-    expect(undoRecordNotice(f.store, f.docs, { clearTimer: () => {} })).toBe(true);
-    expect(timelineDoc(f.docs, 'intro')!.duration).toBe(before.duration);
-    expect(f.store.notice).toBeNull();
-    // nothing up, nothing to undo
-    expect(undoRecordNotice(f.store, f.docs)).toBe(false);
-  });
-
-  it('Undo with nothing to undo only dismisses', () => {
-    const f = fixture();
-    f.key('e1', ['a'], 0);
+    expect(recordNoticeUndoProblem(f.store.notice, f.docs)).toMatch(/nothing to undo/);
     expect(undoRecordNotice(f.store, f.docs, { clearTimer: () => {} })).toBe(false);
-    expect(f.store.notice).toBeNull();
+    expect(timelineDoc(f.docs, 'intro')!.duration).toBe(before.duration * 2);
+    expect(f.store.notice).not.toBeNull();
     dismissRecordNotice(f.store);
+    expect(undoRecordNotice(f.store, f.docs)).toBe(false);
   });
 });

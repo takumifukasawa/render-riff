@@ -134,13 +134,15 @@ export function attachSceneViewInput(d: SceneViewInputDeps): SceneViewInput {
   const release = (id: number) => {
     if (canvas.hasPointerCapture?.(id)) canvas.releasePointerCapture(id);
   };
-  const finishMove = (commit: boolean) => {
+  /** `lost`: the capture was taken away (a record drag cancels, a scene drag keeps, 0031 D6). */
+  const finishMove = (how: 'end' | 'cancel' | 'lost') => {
     if (press?.kind !== 'move') return;
     const p = press;
     press = null;
     if (!p.cancelled) {
-      if (commit) p.move.end();
-      else p.move.cancel();
+      if (how === 'cancel') p.move.cancel();
+      else if (how === 'lost' && p.move.lost) p.move.lost();
+      else p.move.end();
     }
     d.setHandles(hover, null);
   };
@@ -231,7 +233,7 @@ export function attachSceneViewInput(d: SceneViewInputDeps): SceneViewInput {
     if (e.button === 2) rmb = false;
     const p = press;
     if (!p || e.pointerId !== p.id) return;
-    if (p.kind === 'move') finishMove(true);
+    if (p.kind === 'move') finishMove('end');
     else {
       press = null;
       if (p.kind === 'pending') {
@@ -242,21 +244,22 @@ export function attachSceneViewInput(d: SceneViewInputDeps): SceneViewInput {
     release(e.pointerId);
   };
 
-  // the pointer was taken away (window lost focus, capture released): keep what was done
+  // the pointer was taken away (window lost focus, capture released): a scene drag keeps what was
+  // done (R412), a record drag is cancelled (0031 D6: `GizmoMove.lost`)
   const endCamera = () => {
     if (press?.kind === 'camera') d.navigate?.('release');
     press = null;
   };
   const onLost = (e: PointerEvent) => {
     if (press && e.pointerId === press.id) {
-      if (press.kind === 'move') finishMove(true);
+      if (press.kind === 'move') finishMove('lost');
       else endCamera();
     }
     rmb = false;
   };
   const onCancel = (e: PointerEvent) => {
     if (press && e.pointerId === press.id) {
-      if (press.kind === 'move') finishMove(false);
+      if (press.kind === 'move') finishMove('cancel');
       else endCamera();
     }
     rmb = false;
@@ -311,7 +314,7 @@ export function attachSceneViewInput(d: SceneViewInputDeps): SceneViewInput {
     rmb: () => rmb,
     dragging: () => press?.kind === 'move',
     detach: () => {
-      if (press?.kind === 'move') finishMove(true);
+      if (press?.kind === 'move') finishMove('lost');
       else endCamera();
       press = null;
       canvas.removeEventListener('pointerdown', onDown);

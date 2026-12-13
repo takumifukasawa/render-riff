@@ -21,17 +21,36 @@ import type { ScriptValuesEvent, TimelineDirectorState } from '../host/protocol'
 import {
   applyTimelineSnapshot,
   beginTimelineDocTx,
+  canRedoTimelineDoc,
   canUndoTimelineDoc,
+  commitTimelineDocTx,
   createTimelineDocs,
+  editTimelineDoc,
+  redoTimelineDoc,
   timelineDoc,
   timelineDocFile,
   undoTimelineDoc,
   type TimelineDocs,
 } from './docs';
 import { beginFieldDrag, fieldEditRecords, setFieldValue } from '../edit/field-edit';
-import { createRecorder, echoedEntity, RECORD_ECHO_MS, type Recorder } from './record-session';
+import {
+  createRecordNoticeStore,
+  recordNoticeUndoProblem,
+  undoRecordNotice,
+  watchRecordKeys,
+} from './record-notice';
+import {
+  beginRecordDrag,
+  createRecorder,
+  echoedEntity,
+  RECORD_ECHO_MS,
+  subscribeRecorder,
+  type Recorder,
+} from './record-session';
+import { PREVIEW_ECHO_MS } from './preview-rule';
 import {
   createRecordState,
+  RECORD_REFUSAL_MS,
   recordOff,
   recordStatus,
   setRecord,
@@ -70,6 +89,7 @@ function timeline(): TimelineAsset {
 }
 
 type Env = RecordEnv & {
+  clock: number;
   view: TimelineDirectorState | null;
   isLinked: boolean;
   isPlaying: boolean;
@@ -77,7 +97,7 @@ type Env = RecordEnv & {
   preview: Mock<(on: boolean) => void>;
 };
 
-function setup(opts: { tick?: number } = {}) {
+function setup(opts: { tick?: number; primary?: string } = {}) {
   const scene: Scene = { version: 7, entities: [directorEntity('main'), cube()] };
   const store = createEditorScene('main', scene);
   const docs = createTimelineDocs({
@@ -119,12 +139,21 @@ function setup(opts: { tick?: number } = {}) {
     playing() {
       return this.isPlaying;
     },
-    now: () => 0,
+    clock: 0,
+    now() {
+      return this.clock;
+    },
     setPreview(on) {
       this.preview(on);
     },
   };
-  const state = createRecordState();
+  const timers: { fn: () => void; ms: number; live: boolean }[] = [];
+  const setTimer = (fn: () => void, ms: number) => timers.push({ fn, ms, live: true }) - 1;
+  const clearTimer = (h: unknown) => void (timers[h as number]!.live = false);
+  const runTimers = () => {
+    for (const t of timers.splice(0)) if (t.live) t.fn();
+  };
+  const state = createRecordState({ set: setTimer, clear: clearTimer });
   const logs: string[] = [];
   const seeks: number[] = [];
   const frames: (() => void)[] = [];
@@ -137,6 +166,9 @@ function setup(opts: { tick?: number } = {}) {
     seek: (_d, tick) => seeks.push(tick),
     frame: (cb) => frames.push(cb),
     cancelFrame: () => {},
+    setTimer,
+    clearTimer,
+    ...(opts.primary !== undefined ? { primary: () => opts.primary ?? null } : {}),
   });
   // the scene-op spy: every scene-layer op the store emits
   const sceneOps: SceneOp[] = [];
@@ -146,7 +178,20 @@ function setup(opts: { tick?: number } = {}) {
   const runFrames = () => {
     for (const f of frames.splice(0)) f();
   };
-  return { store, docs, env, state, rec, logs, seeks, frames, runFrames, sceneOps };
+  return {
+    store,
+    docs,
+    env,
+    state,
+    rec,
+    logs,
+    seeks,
+    frames,
+    runFrames,
+    sceneOps,
+    timers,
+    runTimers,
+  };
 }
 
 type Setup = ReturnType<typeof setup>;
@@ -193,9 +238,27 @@ describe('record state (D7 / D8)', () => {
       const s = setup();
       on(s);
       change(s);
+      s.env.clock = PREVIEW_ECHO_MS; // past Record's own Preview-on (L3)
       expect(syncRecord(s.state, s.env, facts)).not.toBeNull();
       expect(s.state.on).toBe(false);
     }
+  });
+
+  it('a stale Preview-off push sent before Record turned Preview on is ignored (review state L3)', () => {
+    const s = setup();
+    on(s);
+    expect(syncRecord(s.state, s.env, { previewing: false })).toBeNull();
+    expect(s.state.on).toBe(true);
+    // the echo arrives: later Preview-off pushes count again
+    expect(syncRecord(s.state, s.env, { previewing: true })).toBeNull();
+    expect(syncRecord(s.state, s.env, { previewing: false })).toMatch(/Preview was turned off/);
+    // and without an echo the window ends after PREVIEW_ECHO_MS
+    const t = setup();
+    on(t);
+    t.env.clock = PREVIEW_ECHO_MS - 1;
+    expect(syncRecord(t.state, t.env, { previewing: false })).toBeNull();
+    t.env.clock = PREVIEW_ECHO_MS;
+    expect(syncRecord(t.state, t.env, { previewing: false })).not.toBeNull();
   });
 
   it('Preview off in Play does not turn it off (paused Play records, U2 a)', () => {
@@ -509,5 +572,284 @@ describe('local echo (D16)', () => {
     expect(s.rec.echoes).toHaveLength(1);
     recordOff(s.state, null);
     expect(s.rec.echoes).toHaveLength(0);
+  });
+});
+
+// ---- B2a review fixes (task RR1) ----------------------------------------------------------------
+
+const stampOf = (tick: number) => ({ [`${DIRECTOR.entity}\u0000${DIRECTOR.component}`]: tick });
+const valuesAt = (tick: number, held: Record<string, unknown>): ScriptValuesEvent =>
+  ({ patch: {}, effective: { held, stamp: stampOf(tick) } }) as unknown as ScriptValuesEvent;
+const cubeOf = (s: Setup) => s.store.doc.scene.entities.find((e) => e.id === 'cube')!;
+
+describe('paused Play off a frame (review spec M1 / state M4)', () => {
+  it('the key goes to the nearest frame; a picture at any tick of that frame shows it', () => {
+    const s = setup({ tick: 10 * TPF + 250 }); // 10.625 frames: the nearest is 11
+    on(s);
+    s.env.isPlaying = true;
+    const drag = beginRecordDrag(s.rec, {
+      store: s.store,
+      entity: 'cube',
+      path: ['transform', 't', 0],
+      label: 'Move',
+    })!;
+    expect(drag).not.toBeNull();
+    expect(drag.target.tick).toBe(11 * TPF);
+    expect(s.seeks).toEqual([]); // D1: no seek in Play
+    expect(drag.shows(10 * TPF + 250)).toBe(true); // the paused picture
+    expect(drag.shows(11 * TPF)).toBe(true);
+    expect(drag.shows(10 * TPF + 150)).toBe(false); // another frame
+    drag.cancel();
+  });
+
+  it('Edit Preview still needs the key tick itself (it seeks there first)', () => {
+    const s = setup({ tick: 10 * TPF + 150 });
+    on(s);
+    const drag = beginRecordDrag(s.rec, {
+      store: s.store,
+      entity: 'cube',
+      path: ['transform', 't', 0],
+      label: 'Move',
+    })!;
+    expect(s.seeks).toEqual([10 * TPF]);
+    expect(drag.shows(10 * TPF + 150)).toBe(false);
+    expect(drag.shows(10 * TPF)).toBe(true);
+    drag.cancel();
+  });
+
+  it('the echo clears when the paused picture answers with a value other than the one before', () => {
+    const s = setup({ tick: 10 * TPF + 150 });
+    on(s);
+    s.env.isPlaying = true;
+    const authored = cubeOf(s);
+    setFieldValue(
+      s.store,
+      'cube',
+      ['transform', 't', 0],
+      5,
+      'Set Position x',
+      opts(s.rec, authored),
+    );
+    // a frame from before the key: still the value shown before (1): echoed
+    const pre = valuesAt(10 * TPF + 150, { cube: { transform: { t: [1, 2, 3] } } });
+    expect(echoedEntity(authored, s.rec.echoes, pre, 0).transform.t[0]).toBe(5);
+    // the key evaluated between frames (the curve near, not at, the key): the echo goes
+    const post = valuesAt(10 * TPF + 150, { cube: { transform: { t: [4.9, 2, 3] } } });
+    expect(echoedEntity(authored, s.rec.echoes, post, 0)).toBe(authored);
+  });
+});
+
+describe('a drag that keys nothing (review state M2)', () => {
+  it('released at its start value: no step, no echo, no notice', () => {
+    const s = setup();
+    on(s);
+    const notices = createRecordNoticeStore();
+    watchRecordKeys(notices, s.rec, {
+      state: s.state,
+      docs: () => s.docs,
+      entityName: () => 'Cube',
+      log: () => {},
+      setTimer: () => 0,
+      clearTimer: () => {},
+    });
+    const start = timelineDoc(s.docs, 'main');
+    const drag = beginFieldDrag(
+      s.store,
+      'cube',
+      ['transform', 't', 0],
+      'Drag',
+      opts(s.rec, cubeOf(s)),
+    )!;
+    drag.update(4);
+    s.runFrames();
+    drag.update(1); // back to the start value
+    s.runFrames();
+    drag.end();
+    expect(timelineDoc(s.docs, 'main')).toBe(start);
+    expect(canUndoTimelineDoc(s.docs, 'main')).toBe(false);
+    expect(s.rec.echoes).toEqual([]);
+    expect(notices.notice).toBeNull();
+  });
+});
+
+describe('lost pointer capture cancels a record drag (review state M3, D6)', () => {
+  it('lost(): the start document is back, nothing committed, the scene released', () => {
+    const s = setup();
+    on(s);
+    const start = timelineDoc(s.docs, 'main');
+    const drag = beginFieldDrag(s.store, 'cube', ['transform', 't', 0], 'Drag', opts(s.rec))!;
+    drag.update(4);
+    s.runFrames();
+    expect(drag.lost).toBeTypeOf('function');
+    drag.lost!();
+    expect(timelineDoc(s.docs, 'main')).toBe(start);
+    expect(canUndoTimelineDoc(s.docs, 'main')).toBe(false);
+    expect(editorSceneBusy(s.store)).toBe(false);
+    expect(s.logs.at(-1)).toMatch(/Drag was not keyed: the pointer was lost/);
+  });
+
+  it('a scene drag has no lost(): its owner keeps what was done (R412)', () => {
+    const s = setup();
+    const drag = beginFieldDrag(s.store, 'cube', ['transform', 't', 0], 'Drag', opts(s.rec))!;
+    expect(drag.lost).toBeUndefined();
+    drag.end();
+  });
+});
+
+describe('notice Undo removes exactly that key (review state M1 / spec L4)', () => {
+  function keyed() {
+    const s = setup();
+    on(s);
+    const notices = createRecordNoticeStore();
+    watchRecordKeys(notices, s.rec, {
+      state: s.state,
+      docs: () => s.docs,
+      entityName: () => 'Cube',
+      log: () => {},
+      setTimer: () => 0,
+      clearTimer: () => {},
+    });
+    const before = timelineDoc(s.docs, 'main')!;
+    setFieldValue(
+      s.store,
+      'cube',
+      ['transform', 't', 0],
+      5,
+      'Set Position x',
+      opts(s.rec, cubeOf(s)),
+    );
+    expect(notices.notice?.text).toBe('Keyed Cube transform.t.0 at f10');
+    return { s, notices, before };
+  }
+  const undo = (k: ReturnType<typeof keyed>) =>
+    undoRecordNotice(k.notices, k.s.docs, { clearTimer: () => {} });
+
+  it('right after the key: the plain timeline undo (redo works)', () => {
+    const k = keyed();
+    expect(recordNoticeUndoProblem(k.notices.notice, k.s.docs)).toBeNull();
+    expect(undo(k)).toBe(true);
+    expect(timelineDoc(k.s.docs, 'main')).toEqual(k.before);
+    expect(k.notices.notice).toBeNull();
+    expect(canRedoTimelineDoc(k.s.docs, 'main')).toBe(true);
+  });
+
+  it('after a later edit elsewhere: the key goes, the later edit stays', () => {
+    const k = keyed();
+    // a later timeline step (a lane edit / timeline.apply): the duration
+    editTimelineDoc(k.s.docs, 'main', [{ op: 'set', path: ['duration'], value: RES * 20 }], 'Lane');
+    expect(recordNoticeUndoProblem(k.notices.notice, k.s.docs)).toBeNull();
+    expect(undo(k)).toBe(true);
+    const doc = timelineDoc(k.s.docs, 'main')!;
+    expect(doc.duration).toBe(RES * 20);
+    expect(posTrack(k.s.docs)).toBeUndefined();
+    // one more undo step ("Undo Record ..."): the history is intact
+    expect(undoTimelineDoc(k.s.docs, 'main')).not.toBeNull();
+    expect(posTrack(k.s.docs)).toBeDefined();
+  });
+
+  it('after a takeover with the same content: still the key', () => {
+    const k = keyed();
+    const now = timelineDoc(k.s.docs, 'main')!;
+    applyTimelineSnapshot(k.s.docs, {
+      seq: 2,
+      timelines: [
+        { name: 'main', status: 'ok', timeline: JSON.parse(JSON.stringify(now)), rev: 2 },
+        { name: 'other', status: 'ok', timeline: timeline(), rev: 2 },
+      ],
+    });
+    expect(recordNoticeUndoProblem(k.notices.notice, k.s.docs)).toBeNull();
+    expect(undo(k)).toBe(true);
+    expect(posTrack(k.s.docs)).toBeUndefined();
+  });
+
+  it('the key already undone in the panel, or changed since: disabled with a reason', () => {
+    const k = keyed();
+    undoTimelineDoc(k.s.docs, 'main'); // Cmd+Z in the Timeline panel
+    expect(recordNoticeUndoProblem(k.notices.notice, k.s.docs)).toMatch(/changed or removed/);
+    expect(undo(k)).toBe(false);
+    expect(k.notices.notice).not.toBeNull(); // stays up, with the reason
+    expect(timelineDoc(k.s.docs, 'main')).toEqual(k.before); // the step before is untouched
+    redoTimelineDoc(k.s.docs, 'main');
+    expect(recordNoticeUndoProblem(k.notices.notice, k.s.docs)).toBeNull();
+    // the key's value changed by a later edit
+    const t = posTrack(k.s.docs)!;
+    editTimelineDoc(
+      k.s.docs,
+      'main',
+      [
+        {
+          op: 'set',
+          path: ['tracks', t.id, 'clips', 0, 'curves', 0, 'keys', 0, 'value'],
+          value: 9,
+        },
+      ],
+      'Edit key',
+    );
+    expect(recordNoticeUndoProblem(k.notices.notice, k.s.docs)).toMatch(/changed or removed/);
+  });
+});
+
+describe('the echo expiry re-renders (review state L1)', () => {
+  it('a timer drops the expired echo and notifies', () => {
+    const s = setup();
+    on(s);
+    setFieldValue(s.store, 'cube', ['transform', 't', 0], 5, 'Set Position x', opts(s.rec));
+    expect(s.rec.echoes).toHaveLength(1);
+    const timer = s.timers.find((t) => t.live && t.ms === RECORD_ECHO_MS);
+    expect(timer).toBeDefined();
+    const seen = vi.fn();
+    subscribeRecorder(s.rec, seen);
+    s.env.clock = RECORD_ECHO_MS;
+    timer!.fn();
+    expect(s.rec.echoes).toEqual([]);
+    expect(seen).toHaveBeenCalled();
+  });
+});
+
+describe('only the primary selected entity records (review state L4, D12)', () => {
+  it('another selected entity edits as with Record off', () => {
+    const s = setup({ primary: 'dir' });
+    on(s);
+    expect(fieldEditRecords(s.store, 'cube', ['transform', 't', 0], opts(s.rec))).toBe(false);
+    setFieldValue(s.store, 'cube', ['transform', 't', 0], 5, 'Set Position x', opts(s.rec));
+    expect(posTrack(s.docs)).toBeUndefined();
+    expect(cubeOf(s).transform.t[0]).toBe(5);
+    const t = setup({ primary: 'cube' });
+    on(t);
+    expect(fieldEditRecords(t.store, 'cube', ['transform', 't', 0], opts(t.rec))).toBe(true);
+  });
+});
+
+describe('a typed change below half a step is keyed (review spec L3)', () => {
+  it('Rotation step 0.5: typing 0.1 keys 0.1 (a typed value is the key value, D4)', () => {
+    const s = setup();
+    on(s);
+    expect(
+      setFieldValue(s.store, 'cube', ['transform', 't', 0], 1.1, 'Set Position x', {
+        ...opts(s.rec, cubeOf(s)),
+        step: 0.5,
+      }),
+    ).toBe(true);
+    expect(posTrack(s.docs)!.clips[0]!.curves[0]!.keys[0]!.value).toBe(1.1);
+  });
+});
+
+describe('the inspector refusal note clears (review spec L5)', () => {
+  it('after RECORD_REFUSAL_MS, and at the next record gesture', () => {
+    const s = setup();
+    on(s);
+    expect(beginTimelineDocTx(s.docs, 'main', 'replace', 'Lane drag')).toBe(true);
+    setFieldValue(s.store, 'cube', ['transform', 't', 0], 5, 'Set Position x', opts(s.rec));
+    expect(s.state.refusal).not.toBeNull();
+    const t = s.timers.find((x) => x.live && x.ms === RECORD_REFUSAL_MS)!;
+    t.fn();
+    expect(s.state.refusal).toBeNull();
+    // refused again, then the next gesture goes through: cleared at its press
+    setFieldValue(s.store, 'cube', ['transform', 't', 0], 5, 'Set Position x', opts(s.rec));
+    expect(s.state.refusal).not.toBeNull();
+    commitTimelineDocTx(s.docs, 'main');
+    const drag = beginFieldDrag(s.store, 'cube', ['transform', 't', 0], 'Drag', opts(s.rec))!;
+    expect(s.state.refusal).toBeNull();
+    drag.cancel();
   });
 });

@@ -12,7 +12,7 @@
  */
 import { rotationFromQuat, rotationQuat, type Mat4 } from '@render-riff/scene';
 import type { EditorScene } from '../scene/scene-store';
-import { beginGizmoField, GIZMO_STEP, type GizmoRecordOpts } from './gizmo-record';
+import { beginGizmoField, GIZMO_STEP, lostGizmoField, type GizmoRecordOpts } from './gizmo-record';
 import {
   beginGizmoDrag,
   dragGizmo,
@@ -87,6 +87,11 @@ export type GizmoMove = {
   end(): void;
   /** Escape: back to where it was, no undo step. */
   cancel(): void;
+  /**
+   * The pointer capture was lost (window blur, the view detached): a record drag is cancelled
+   * (0031 D6), a scene drag keeps what was done (R412). Absent: `end`.
+   */
+  lost?(): void;
 };
 
 /**
@@ -126,6 +131,7 @@ export function beginGizmoMove(
     },
     end: () => (moved ? vd.end() : vd.cancel()),
     cancel: () => vd.cancel(),
+    lost: () => lostGizmoField(vd, moved),
   };
 }
 
@@ -175,6 +181,7 @@ export function beginGizmoRotate(
     },
     end: () => (moved ? vd.end() : vd.cancel()),
     cancel: () => vd.cancel(),
+    lost: () => lostGizmoField(vd, moved),
   };
 }
 
@@ -216,6 +223,7 @@ export function beginGizmoScale(
     },
     end: () => (moved ? vd.end() : vd.cancel()),
     cancel: () => vd.cancel(),
+    lost: () => lostGizmoField(vd, moved),
   };
 }
 
@@ -258,5 +266,6 @@ export function beginGizmoFreeRotate(
     },
     end: () => (moved ? vd.end() : vd.cancel()),
     cancel: () => vd.cancel(),
+    lost: () => lostGizmoField(vd, moved),
   };
 }
