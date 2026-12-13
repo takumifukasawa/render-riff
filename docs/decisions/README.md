@@ -33,6 +33,7 @@
 | [0028](0028-f2-timeline.md) | F2 Timeline: integer-tick asset, UE-Sequencer-like tracks / clips / easing (exact math), bindings by name, timeline as the top layer, Edit preview (changes 0022) | adopted | 2026-12-11 |
 | [0029](0029-f2-b1-timeline-editing.md) | F2 B1 timeline editing: editor-owned timeline documents (generic ops, replace transactions, undo per file), one seq series with editor-target reads, echo suppression in main, `timeline.state` push, Timeline panel (refines 0028 §9 / §11) | adopted | 2026-12-12 |
 | [0030](0030-x1-renderer-neutral-layer.md) | X1 renderer-neutral layer: export targets declare features, backend-free feature catalogue (`packages/features`), ratchets against new WebGPU coupling; A1-A3 now, protocol DTOs / gating with F6 (amends 0011 #22) | adopted | 2026-12-13 |
+| [0031](0031-f2-b2-record-mode.md) | F2 B2 Record mode: field edits become keys at the playhead through a router at the field call sites, selection-restricted effective values, B2a now (inspector + gizmo + toolbar / badge, undo via an Undo action), key markers / Pilot / params / edit journal later (refines 0028 §5, 0029 §7 / §8; amends nothing) | adopted | 2026-12-13 |
 
 ## テンプレート
 
