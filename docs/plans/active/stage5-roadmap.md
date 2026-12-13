@@ -39,6 +39,8 @@ Data formats fixed early (scene file, script API, node graph output) decide what
 
 User, 2026-12-12: switching the renderer side itself (e.g. a WebGL build on PaleGL) is likely, not only exporting to another player. Whenever it is implemented, new code should already assume it: a defined middle layer between the scene / timeline / scripts / editor and the renderer, and a defined set of capabilities (what a backend can and cannot do) so features are offered or hidden per backend. Next step: a read-only survey of where code depends on WebGPU / the current engine directly, then a design draft (Fable review, grilling) and a decision record.
 
+User, 2026-12-13 (answers to draft r2): the second renderer (PaleGL WebGL2, three.js) is mainly an export / distribution player target ("配る用途ですねデモを"), not an in-app switch; the editor stays WebGPU (a "view as export target" preview comes with F6). Decided in [0030](../../decisions/0030-x1-renderer-neutral-layer.md): `packages/features` catalogue + target profiles with per-effect feature ids, ratchets C1-C8; tasks X1-1..X1-6 (A1-A3) now; protocol DTOs and gating / fit report (A4 / A5) with F6.
+
 ### X2 Easy for an AI to drive
 
 The design should make it easy for an AI to give the editor instructions (CLI, a terminal-like window, etc.; user). Claude's first read:
@@ -65,6 +67,7 @@ Filled in per feature by its own plan.
 - 2026-12-06: scope F1-F6 agreed as needed (user). Middle layer recorded as a memo.
 - 2026-12-06: order agreed (user ok): F7 minimal slice -> F1 -> F2 -> F3 / F5 -> F4 -> F6. X2 layer 1 is a standing rule from now; layer 2 (core API) early; layer 3 fronts thin, terminal panel later.
 - 2026-12-06: X1 widened to VFX and maybe a shader graph; X2 (AI-drivable design) and F7 added (user).
+- 2026-12-13: X1 decided (0030, user answers to draft r2): export-target framing, A1-A3 now (X1-1..X1-6), A4 / A5 with F6, render-host split deferred.
 
 ## Progress log
 
