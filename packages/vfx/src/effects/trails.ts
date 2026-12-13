@@ -10,20 +10,17 @@
  * (EmitTrailEvents) and the strips consume them the next frame (trails.ts). Head life is spread
  * 1.2 .. 1.6 s (mean 1.4) so the heads do not all die in the same frame.
  */
+import { LANE_EFFECT_DEFAULTS, TRAILS_UPDATE } from '@render-riff/features';
 import type { EffectDef } from '../schema';
 
-export const TRAILS_UPDATE = `// Trails update: return an acceleration (m/s^2) for one head.
-// Drag and turbulence are update-stage blocks of the effect graph; this is the live-editable part.
-vec3 update(vec3 position, vec3 velocity, float age, float lifetime, float time) {
-    return vec3(0.0);
-}
-`;
+/** The default `update` body: the catalogue's (`@render-riff/features` lanes.ts). */
+export { TRAILS_UPDATE } from '@render-riff/features';
 
 export const TRAILS: EffectDef = {
   schema: 'render-riff.vfx-effect',
   version: 1,
   id: 'trails',
-  name: 'Trails',
+  name: LANE_EFFECT_DEFAULTS.trails.name,
   capacity: 1024,
   nodes: [
     {

@@ -2,3 +2,7 @@
 export * from './catalogue';
 export * from './profiles';
 export * from './coverage';
+export * from './lanes';
+export * from './field';
+export * from './background';
+export * from './camera';

@@ -14,6 +14,7 @@
     "example:build": "vite build examples --outDir ../dist/example --emptyOutDir"
   },
   "dependencies": {
+    "@render-riff/features": "*",
     "@render-riff/gpu-pass": "*",
     "@render-riff/params": "*"
   },

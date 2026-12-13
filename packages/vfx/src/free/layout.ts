@@ -3,6 +3,7 @@
 // layout.test.ts asserts FREE_LAYOUT deep-equals templateLayout(), so a template
 // change that is not mirrored here fails Vitest.
 
+import { FREE_PARTICLES_DEFAULT_COUNT } from '@render-riff/features';
 import { resolveTimelineUniforms, type TimelineClock } from '@render-riff/gpu-pass';
 
 export const FREE_LAYOUT = {
@@ -17,7 +18,8 @@ export const FREE_LAYOUT = {
   particleSeed: 1,
   /** R416: a particle with |position| >= 2^20 m (1,048,576) on any axis is re-seeded. */
   reseedBoundExp: 20,
-  defaultParticleCount: 1_000_000,
+  /** The catalogue's (`@render-riff/features` lanes.ts). */
+  defaultParticleCount: FREE_PARTICLES_DEFAULT_COUNT,
   maxParticleCount: 4_194_240,
   audioLength: 8,
   midiLength: 16,

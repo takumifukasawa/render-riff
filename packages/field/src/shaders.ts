@@ -18,15 +18,8 @@ import {
 } from './fixed-point';
 import { FIELD_GRID_WGSL } from './layout';
 
-/** The editable fragment's default (GLSL, the `fieldUpdate` template). */
-export const DEFAULT_FIELD_UPDATE = `// Field update: return the new density of one cell (runs once per cell per frame).
-// Visible: time, deltaTime, timelineTime, timelineDeltaTime (main director; = time / deltaTime
-// without one), decay, diffusion (field params, 1/s), cellSize, uvec3 cell, midi[16].
-float fieldUpdate(float density, float neighborMean, vec3 position, float time) {
-    float d = mix(density, neighborMean, 1.0 - exp(-diffusion * deltaTime));
-    return d * exp(-decay * deltaTime);
-}
-`;
+/** The editable fragment's default (GLSL, the `fieldUpdate` template): the catalogue's (`@render-riff/features` field.ts). */
+export { DEFAULT_FIELD_UPDATE } from '@render-riff/features';
 
 const f = (n: number) => n.toFixed(1);
 

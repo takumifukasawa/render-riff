@@ -21,6 +21,7 @@
  * lanes.config.json entry (it is not an effect of the VfxLayer: its simulation is the host's
  * `acceleration`).
  */
+import { FREE_PARTICLES_LANE_ID } from '@render-riff/features';
 import { type FrameContext, type FrameTargets, type Pass } from '@render-riff/gpu-pass';
 import {
   defineParams,
@@ -44,7 +45,7 @@ import type { FreeParticlesGpu } from './free-gpu';
 import { drawWorldFreeParticlesGpu } from './free-gpu';
 import { FREE_WORLD_DEFAULTS, pointInFront, type FreeWorldLook } from './world';
 
-export const FREE_PARTICLES_LANE_ID = 'free-particles';
+export { FREE_PARTICLES_LANE_ID } from '@render-riff/features';
 
 const worldParam = (axis: 'x' | 'y' | 'z', def: number) => ({
   id: `world.${axis}`,
