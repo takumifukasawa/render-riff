@@ -273,4 +273,17 @@ describe('inspector with Record (TBR3a)', () => {
     expect(editorSceneBusy(store)).toBe(false);
     expect(timelineDoc(docs, 'main')!.tracks).toHaveLength(1);
   });
+
+  it('RR4: a lost pointer capture cancels the record scrub (nothing is keyed)', () => {
+    expect(setRecord(state, env, true)).toBeNull();
+    renderCube(true);
+    const el = field('inspector-transform-position-x');
+    fire(el, pointer('pointerdown', 0));
+    fire(el, pointer('pointermove', 30));
+    expect(rec.active).not.toBeNull();
+    fire(el, pointer('lostpointercapture', 30));
+    expect(rec.active).toBeNull();
+    expect(timelineDoc(docs, 'main')!.tracks).toHaveLength(0); // nothing keyed
+    expect(editorSceneBusy(store)).toBe(false);
+  });
 });
