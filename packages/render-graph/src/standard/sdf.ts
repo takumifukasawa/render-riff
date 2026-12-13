@@ -49,6 +49,12 @@ import {
   writeFrameUniform,
 } from './fragment-contract';
 import { invertMat4, type Aabb, type Mat4Like } from './shadow-fit';
+import {
+  DEFAULT_SDF,
+  DEFAULT_SDF_MAP_GLSL,
+  SDF_MAX_STEPS,
+  type SdfSettings,
+} from '@render-riff/features';
 
 type Vec3 = [number, number, number];
 
@@ -63,8 +69,7 @@ export const SDF_SAMPLER_BINDING = 2;
 /** Bytes per object record: model, invModel (mat4), halfSize, color, march (vec4). */
 export const SDF_OBJECT_BYTES = 176;
 export const SDF_OBJECT_FLOATS = SDF_OBJECT_BYTES / 4;
-/** The template's march loop bound (`maxSteps` is clamped to it). */
-export const SDF_MAX_STEPS = 512;
+export { SDF_MAX_STEPS };
 
 /** The graph queue of the SDF pass (after `background`: the capture depth is in `depth`). */
 export const SDF_QUEUE = 'sdf';
@@ -76,40 +81,9 @@ export const SDF_DEPTH_FORMAT: GPUTextureFormat = 'depth32float';
 /** The shadow pipeline's depth format (render-graph `shadow.ts` SHADOW_MAP_FORMAT). */
 export const SDF_SHADOW_FORMAT: GPUTextureFormat = 'depth32float';
 
-/** The default `map(p)` text: a sphere filling the default proxy box. */
-export const DEFAULT_SDF_MAP_GLSL = `// map(p): the signed distance (object units) from p to the surface of this SDF object.
-// p is in the object's own space: the entity's transform places it, its SDF "Size" is the proxy
-// box's half extents (the march only runs inside that box: keep the surface in it). Negative =
-// inside. Also visible: time, deltaTime, timelineTime, timelineDeltaTime, resolution, rrParam(i), rrMidi(i), rrAudio(i).
-// Optional material: define  Surface surface(Surface s) { ... return s; }  (vWorldPos /
-// vObjectPos = the hit point; s.albedo = the SDF colour, s.normal = the gradient normal).
-float map(vec3 p) {
-    return length(p) - 0.5;
-}
-`;
+export { DEFAULT_SDF_MAP_GLSL };
 
-export interface SdfSettings {
-  enabled: boolean;
-  /** Sphere-tracing steps per pixel (1..SDF_MAX_STEPS). */
-  maxSteps: number;
-  /** Hit threshold: map(p) below this (object units) is a hit. */
-  epsilon: number;
-  /** Clip the march to the real depth already in the view (off: march the whole box). */
-  earlyOut: boolean;
-  /** Central-difference step of the normal (object units). */
-  normalEpsilon: number;
-  /** SDF objects cast into the directional shadow map. */
-  castShadows: boolean;
-}
-
-export const DEFAULT_SDF: SdfSettings = {
-  enabled: true,
-  maxSteps: 96,
-  epsilon: 0.0005,
-  earlyOut: true,
-  normalEpsilon: 0.001,
-  castShadows: true,
-};
+export { DEFAULT_SDF, type SdfSettings };
 
 /** One object to draw this frame. */
 export interface SdfObjectInput {

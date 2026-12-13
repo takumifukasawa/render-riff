@@ -18,34 +18,9 @@
  *   result decoded again; `strength` mixes it over the input.
  */
 import { luma, type Rgb } from './post-math';
+import { DEFAULT_GRADE_SETTINGS, type GradeSettings } from '@render-riff/features';
 
-export interface GradeSettings {
-  /** Recolor on / off and mix amount (0..1). */
-  recolor: { enabled: boolean; amount: number; dark: Rgb; mid: Rgb; light: Rgb };
-  /** Fade to black, 0..1. */
-  blackout: number;
-  vignette: { intensity: number; smoothness: number };
-  ca: { amount: number; radial: number };
-  /** 0 = LUT off. */
-  lutStrength: number;
-  /** `rrParam(0..3)` of the user `grade()` slot. */
-  user: readonly [number, number, number, number];
-}
-
-export const DEFAULT_GRADE_SETTINGS: GradeSettings = {
-  recolor: {
-    enabled: false,
-    amount: 1,
-    dark: [0.02, 0.02, 0.08],
-    mid: [0.6, 0.15, 0.35],
-    light: [1, 0.9, 0.6],
-  },
-  blackout: 0,
-  vignette: { intensity: 0, smoothness: 0.6 },
-  ca: { amount: 0, radial: 1 },
-  lutStrength: 0,
-  user: [0, 0, 0, 0],
-};
+export { DEFAULT_GRADE_SETTINGS, type GradeSettings };
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;

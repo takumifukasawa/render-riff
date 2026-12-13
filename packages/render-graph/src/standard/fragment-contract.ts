@@ -1,4 +1,9 @@
 import { resolveTimelineUniforms, type TimelineClock } from '@render-riff/gpu-pass';
+import {
+  DEFAULT_FULL_PASS_GLSL,
+  DEFAULT_GRADE_GLSL,
+  DEFAULT_SURFACE_GLSL,
+} from '@render-riff/features';
 
 /**
  * The GPU contract of the stage-4 user fragment templates (T401, decision 0011 #8) as the host
@@ -56,41 +61,7 @@ fn vs(@builtin(vertex_index) i: u32) -> RrVsOut {
 }
 `;
 
-/** Default text of the `grade` slot (identity). */
-export const DEFAULT_GRADE_GLSL = `// grade(): display-linear [0, 1] in and out, after the tonemap and the built-in grade.
-// color = the pixel, uv = 0..1 (0,0 top-left). rrParam(0..3) = grade.user0..3 params,
-// rrMidi(i), rrAudio(i), time, resolution; rrSceneLod / rrPrevLod / rrCaptureLod(uv, 0.0) and
-// rrSceneFetch(ivec2) for neighbours (texture() and derivatives are not allowed in a slot).
-vec3 grade(vec3 color, vec2 uv) {
-    return color;
-}
-`;
-
-/** Default text of the full fragment pass (passes the scene through). */
-export const DEFAULT_FULL_PASS_GLSL = `// Whole fragment shader (VEDA / KodeLife style), run as a full-screen pass.
-// In: vUv (0..1, (0,0) top-left), resolution, time, deltaTime, timelineTime, timelineDeltaTime
-// (main director seconds; = time / deltaTime without one), rrParam(0..7), rrMidi(0..15),
-// rrAudio(0..7), rrSceneLod(uv, 0.0) (the pass input), rrPrevLod(uv, 0.0) (this pass's output
-// last frame), rrCaptureLod(uv, 0.0), rrDepthFetch(ivec2). Out: outColor (linear, may be > 1).
-// Turn it on with the fullpass.enabled param; fullpass.mode picks before bloom (scene) or after
-// the tonemap (post).
-void main() {
-    outColor = vec4(rrSceneLod(vUv, 0.0).rgb, 1.0);
-}
-`;
-
-/** Default text of the `surface()` slot (identity: the mesh colour, roughness 0.5, metallic 0). */
-export const DEFAULT_SURFACE_GLSL = `// surface(): the material of every scene mesh, written to the G-buffer and lit by the
-// scene's light entities (deferred). s.albedo = the mesh colour (linear), s.roughness = 0.5,
-// s.metallic = 0, s.emissive = 0 (linear, may be > 1: glows through bloom), s.normal = the world
-// normal (unit). Also visible: vWorldPos, vObjectPos (-0.5..0.5 on the cube), vNormal, vColor,
-// time, deltaTime, timelineTime, timelineDeltaTime, resolution, rrMidi(i), rrAudio(i); rrParam(i)
-// reads 0 for now.
-// No texture() / derivatives in a slot.
-Surface surface(Surface s) {
-    return s;
-}
-`;
+export { DEFAULT_FULL_PASS_GLSL, DEFAULT_GRADE_GLSL, DEFAULT_SURFACE_GLSL };
 
 export interface FrameInputs {
   /** 16 normalized MIDI slots (`rrMidi(i)`); absent = zeros. */

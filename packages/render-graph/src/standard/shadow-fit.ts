@@ -24,13 +24,13 @@
  */
 
 import type { Vec3 } from './brdf';
+import { SHADOW_RESOLUTIONS, type ShadowResolution } from '@render-riff/features';
 
 /** Column-major 4x4. */
 export type Mat4Like = ArrayLike<number>;
 export type Aabb = { min: Vec3; max: Vec3 };
 
-export const SHADOW_RESOLUTIONS = ['1024', '2048', '4096'] as const;
-export type ShadowResolution = (typeof SHADOW_RESOLUTIONS)[number];
+export { SHADOW_RESOLUTIONS, type ShadowResolution };
 
 /** Radius quantum (m): the frustum sphere is rounded up to this, against float noise. */
 export const RADIUS_QUANTUM = 1 / 64;

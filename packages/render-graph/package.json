@@ -17,7 +17,8 @@
     "example": "tsx examples/plan.ts"
   },
   "dependencies": {
-    "@render-riff/gpu-pass": "*"
+    "@render-riff/gpu-pass": "*",
+    "@render-riff/features": "*"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

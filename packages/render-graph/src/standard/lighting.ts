@@ -31,6 +31,7 @@ import { createCubeMipAmbient, type AmbientProvider } from './ambient';
 import { BRDF_WGSL } from './brdf';
 import { LIGHT_BYTES, LIGHT_WGSL, type LightList } from './lights';
 import { NO_SHADOW_WGSL, type ShadowProvider } from './shadow';
+import { DEFAULT_LIGHTING, type LightingSettings } from '@render-riff/features';
 
 export const LIGHTING_QUEUE = 'lighting';
 export const LIGHTING_PASS = 'lighting';
@@ -70,17 +71,7 @@ export function gbufferClearPass<V = unknown>(o: GBufferClearOptions = {}): Grap
   };
 }
 
-export interface LightingSettings {
-  enabled: boolean;
-  /** Ambient term scale (0 = off). */
-  ambient: number;
-  /** Direct light scale. */
-  direct: number;
-  /** V402: multiply the shadow factor (default true; the scene view's Shadows Show Flag). */
-  shadows?: boolean;
-}
-
-export const DEFAULT_LIGHTING: LightingSettings = { enabled: true, ambient: 1, direct: 1 };
+export { DEFAULT_LIGHTING, type LightingSettings };
 
 export interface LightingPassOptions<V> {
   name?: string;

@@ -29,33 +29,28 @@ import {
 } from './fragment-contract';
 import { POST_COMMON_WGSL } from './post-math';
 import { drawUserFragment, fragmentShared, type UserFragment } from './user-fragment';
+import {
+  DEFAULT_FULL_PASS_SETTINGS,
+  FULL_PASS_BLENDS,
+  FULL_PASS_MODES,
+  FULL_PASS_PARAMS,
+  type FullPassBlend,
+  type FullPassMode,
+  type FullPassSettings,
+} from '@render-riff/features';
 
 const FRAGMENT = 2;
 const UNIFORM_COPY_DST = 0x0040 | 0x0008;
 const TARGET_USAGE = 0x04 | 0x10 | 0x01; // TEXTURE_BINDING | RENDER_ATTACHMENT | COPY_SRC
 
-export const FULL_PASS_MODES = ['scene', 'post'] as const;
-export type FullPassMode = (typeof FULL_PASS_MODES)[number];
-export const FULL_PASS_BLENDS = ['replace', 'add'] as const;
-export type FullPassBlend = (typeof FULL_PASS_BLENDS)[number];
-/** `rrParam(0..7)` of the full pass. */
-export const FULL_PASS_PARAMS = 8;
-
-export interface FullPassSettings {
-  enabled: boolean;
-  mode: FullPassMode;
-  blend: FullPassBlend;
-  /** Own resolution scale, (0, 1]. */
-  scale: number;
-  params: readonly number[];
-}
-
-export const DEFAULT_FULL_PASS_SETTINGS: FullPassSettings = {
-  enabled: false,
-  mode: 'scene',
-  blend: 'replace',
-  scale: 1,
-  params: new Array<number>(FULL_PASS_PARAMS).fill(0),
+export {
+  DEFAULT_FULL_PASS_SETTINGS,
+  FULL_PASS_BLENDS,
+  FULL_PASS_MODES,
+  FULL_PASS_PARAMS,
+  type FullPassBlend,
+  type FullPassMode,
+  type FullPassSettings,
 };
 
 /** Guard (texel exact, same size) and upsampling composite of the pass's output. */

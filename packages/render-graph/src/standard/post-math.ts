@@ -11,6 +11,7 @@
  *
  * Written from the published formulas only (no engine code copied). Plain functions.
  */
+import { BLOOM_MAX_LEVELS, TONEMAP_MODES, type TonemapMode } from '@render-riff/features';
 
 /** Largest value the post chain keeps (half float max is 65504; headroom for sums). */
 export const POST_MAX = 10000;
@@ -34,8 +35,7 @@ export function finite(x: number): number {
 
 // --- tonemap ------------------------------------------------------------------------------------
 
-export const TONEMAP_MODES = ['aces', 'narkowicz', 'neutral', 'none'] as const;
-export type TonemapMode = (typeof TONEMAP_MODES)[number];
+export { TONEMAP_MODES, type TonemapMode };
 
 /**
  * Stephen Hill's ACES fit: sRGB-linear -> ACES AP1-ish input matrix (rows).
@@ -169,8 +169,7 @@ export const BLOOM_BLUR_RADIUS = 4;
 export const BLOOM_BLUR_SIGMA = 2;
 export const BLOOM_BLUR_WEIGHTS = gaussianWeights(BLOOM_BLUR_RADIUS, BLOOM_BLUR_SIGMA);
 
-/** Most levels the bloom texture holds (mips of one texture). */
-export const BLOOM_MAX_LEVELS = 8;
+export { BLOOM_MAX_LEVELS };
 
 /**
  * Weight of each bloom level in the combine, from `spread` in [0, 1] (URP's "scatter" meaning: a
