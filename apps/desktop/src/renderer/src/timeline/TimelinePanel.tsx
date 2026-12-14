@@ -501,9 +501,22 @@ function TimelineViewBody({
     setViewport(frameAll(asset.duration, lanes.w, tpf));
   }, [asset.duration, fitKey, lanes.w, tpf]);
 
+  // the row height is a token: read it where the panel is (RC1, L4: on mount, on every lane
+  // resize and lazily at a press, so a stylesheet applied after the last render still reads; a
+  // mount-only read left rowH 0 and every Dope lane press ignored, CE7)
+  const [rowH, setRowH] = useState(0);
+  const readRowH = useCallback(() => {
+    const h = bodyRef.current ? readTimelineTokens(bodyRef.current).rowH : 0;
+    if (h > 0) setRowH(h);
+    return h;
+  }, []);
+  useLayoutEffect(() => void readRowH(), [readRowH]);
   const onSize = useCallback(
-    (w: number, h: number) => setLanes((l) => (l.w === w && l.h === h ? l : { w, h })),
-    [],
+    (w: number, h: number) => {
+      readRowH();
+      setLanes((l) => (l.w === w && l.h === h ? l : { w, h }));
+    },
+    [readRowH],
   );
   // CE5a (0033 D1): the Dope / Curves mode and the value axis are panel session state
   const [mode, setMode] = useState<TimelineMode>('dope');
@@ -511,16 +524,6 @@ function TimelineViewBody({
   modeRef.current = mode;
   const [valueRange, setValueRange] = useState<ValueRange>(() => defaultValueRange(0));
   const laneAreaRef = useRef<HTMLDivElement>(null);
-  // the row height is a token: read it where the panel is
-  const [rowH, setRowH] = useState(0);
-  // (retried until the body exists and the token reads: the body mounts after the timeline file
-  // loads, so a mount-only read left rowH 0 and every Dope lane press ignored, CE7)
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs every commit until it reads
-  useLayoutEffect(() => {
-    if (rowH > 0 || !bodyRef.current) return;
-    const h = readTimelineTokens(bodyRef.current).rowH;
-    if (h > 0) setRowH(h);
-  });
 
   // RB2 (L9): every zoom / sideways scroll keeps part of the timeline in view (clampViewport)
   const bounds = useRef({ duration: asset.duration, w: lanes.w });
@@ -615,7 +618,7 @@ function TimelineViewBody({
   );
   const laneEdit = useLaneEdit(
     target,
-    { rows, viewport, rowH, scrollTop, asset, selection, curves: curvesLive },
+    { rows, viewport, rowH, readRowH, scrollTop, asset, selection, curves: curvesLive },
     setSelection,
     report,
   );
@@ -669,8 +672,9 @@ function TimelineViewBody({
     );
     if (next !== prev) setSession(next);
   }, [mode, asset, selectedRow, selection.keys]);
+  /** Frame the shown curves (the selected keys when given); `valueOnly` keeps the time viewport. */
   const frameShown = useCallback(
-    (s: CurvesSession, keys: readonly KeyRef[] = []) => {
+    (s: CurvesSession, keys: readonly KeyRef[] = [], valueOnly = false) => {
       const scale =
         lanes.w > 0 && lanes.h > 0
           ? frameCurves({
@@ -682,19 +686,24 @@ function TimelineViewBody({
             })
           : null;
       if (!scale) return false;
-      setViewport(
-        clampViewport(
-          { originTick: scale.originTick, pxPerTick: scale.pxPerTick },
-          asset.duration,
-          lanes.w,
-        ),
-      );
+      if (!valueOnly)
+        setViewport(
+          clampViewport(
+            { originTick: scale.originTick, pxPerTick: scale.pxPerTick },
+            asset.duration,
+            lanes.w,
+          ),
+        );
       setValueRange({ valueTop: scale.valueTop, pxPerValue: scale.pxPerValue });
       return true;
     },
     [asset, lanes.w, lanes.h],
   );
+  // RC1 (review M1): a view switch (the toggle, `C`, the API's timeline.toggleCurves) during a
+  // press cancels it as Escape does (start document, transaction closed): the other view's
+  // handlers must not finish a press they did not start
   const enterCurves = () => {
+    laneEdit.cancel();
     setSelection(enterCurvesSelection);
     const next = updateCurvesSession(
       session,
@@ -704,12 +713,14 @@ function TimelineViewBody({
     setSession(next);
     if (!framed.current && lanes.w > 0 && lanes.h > 0) {
       framed.current = true;
-      if (!frameShown(next)) setValueRange(defaultValueRange(lanes.h));
+      // RC1 (0033 §5-1): the toggle keeps the time zoom, so the first entry frames the values only
+      if (!frameShown(next, [], true)) setValueRange(defaultValueRange(lanes.h));
     }
     modeRef.current = 'curves';
     setMode('curves');
   };
   const leaveCurves = () => {
+    laneEdit.cancel();
     modeRef.current = 'dope';
     setMode('dope');
   };
@@ -1157,8 +1168,11 @@ function TimelineViewBody({
           ]}
         />
       )}
-      {target && (problem || detail) && (
-        <div className="rr-tl-detail-bar">
+      {/* RC1 (review H1, 0017): the detail bar keeps its slot while the panel edits, empty when
+          nothing is selected, so a selection or a problem appearing mid-gesture never moves the
+          lanes under the pointer */}
+      {target && (
+        <div className="rr-tl-detail-bar" data-testid="timeline-detail-bar">
           {detail && (
             <TimelineDetail
               detail={detail}

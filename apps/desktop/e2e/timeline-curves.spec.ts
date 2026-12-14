@@ -471,6 +471,18 @@ test('timeline curves: Dope has one clip bar per Position (clip gestures on that
     await editor.mouse.move(X(60), (yx + yy) / 2, { steps: 4 });
     await editor.mouse.move(X(90), yy + 30, { steps: 4 });
     await expect(editor.getByTestId('timeline-marquee')).toBeVisible();
+    // RC1 (review H1): the box covers exactly the press-to-pointer rectangle (the detail bar
+    // appearing with the first caught key does not move the lanes), so from the x row to the z
+    // row it holds the middle key of each channel
+    const zRow = (await editor.getByTestId(ROW_X.replace(/0$/, '2')).boundingBox())!;
+    expect(yy + 30).toBeGreaterThan(zRow.y);
+    expect(yy + 30).toBeLessThan(zRow.y + zRow.height);
+    await expect(editor.getByTestId('timeline-detail')).toContainText('3 keys');
+    const box = (await editor.getByTestId('timeline-marquee').boundingBox())!;
+    expect(Math.abs(box.y - (yx - 8))).toBeLessThanOrEqual(1);
+    expect(Math.abs(box.y + box.height - (yy + 30))).toBeLessThanOrEqual(1);
+    expect(Math.abs(box.x - X(30))).toBeLessThanOrEqual(1);
+    expect(Math.abs(box.x + box.width - X(90))).toBeLessThanOrEqual(1);
     await editor.mouse.up();
     await expect(editor.getByTestId('timeline-marquee')).toHaveCount(0);
     expect(await c.asset()).toEqual(base);
@@ -478,13 +490,13 @@ test('timeline curves: Dope has one clip bar per Position (clip gestures on that
     await editor.keyboard.press('t');
     await expect(editor.getByTestId('timeline-key-menu')).toBeVisible();
     await editor.getByTestId('timeline-key-menu-flat').click();
-    // two or more keys of the channel rows took `flat`; the clip itself did not move
+    // the three keys of the channel rows took `flat`; the clip itself did not move
     await expect
       .poll(async () => {
         const a = await c.asset();
         return [0, 1, 2].filter((ci) => keysOf(a, ci)[1]!.tangentMode === 'user').length;
       })
-      .toBeGreaterThanOrEqual(2);
+      .toBe(3);
     expect(clipOf(await c.asset()).start).toBe(0);
     await undo(c);
     await expect.poll(async () => await c.asset()).toEqual(base);

@@ -284,6 +284,51 @@ describe('Curves editing in the Timeline panel (CE5b)', () => {
     expect(timelineDocFile(docs, 'a')!.history!.tx).toBeNull();
   });
 
+  it('a view switch mid-drag (API toggleCurves) cancels the drag: start document, no tx (RC1)', () => {
+    const docs = curves();
+    const s = scaleOf();
+    const start = timelineDoc(docs, 'a');
+    const undo0 = undoCount(docs);
+    const at = px(s, C1 + 20 * F, 10);
+    pointer('pointerdown', at.x, at.y);
+    const to = px(s, C1 + 25 * F, 8);
+    pointer('pointermove', to.x, to.y);
+    runFrames();
+    expect(timelineDoc(docs, 'a')).not.toBe(start);
+    act(() => void getTimelinePanel()!.toggleCurves!());
+    expect(getTimelinePanel()!.curvesShown!()).toBe(false);
+    expect(timelineDoc(docs, 'a')).toBe(start);
+    expect(timelineDocFile(docs, 'a')!.history!.tx).toBeNull();
+    // the rest of the press lands on the Dope lanes: nothing more happens
+    const lanes = tid('timeline-lanes');
+    const send = (type: string) => {
+      const e = new MouseEvent(type, { bubbles: true, clientX: 300, clientY: 40, button: 0 });
+      Object.defineProperty(e, 'pointerId', { value: 1 });
+      act(() => void lanes.dispatchEvent(e));
+    };
+    send('pointermove');
+    runFrames();
+    send('pointerup');
+    expect(timelineDoc(docs, 'a')).toBe(start);
+    expect(undoCount(docs)).toBe(undo0);
+    expect(timelineDocFile(docs, 'a')!.history!.tx).toBeNull();
+  });
+
+  it('a view switch mid box select cancels it (the selection before the press)', () => {
+    curves();
+    const s = scaleOf();
+    const a = px(s, C1 - 2 * F, 11);
+    const b = px(s, C1 + 22 * F, 7);
+    const before = getTimelinePanel()!.selectedKeys!();
+    pointer('pointerdown', a.x, a.y);
+    pointer('pointermove', b.x, b.y);
+    runFrames();
+    expect(getTimelinePanel()!.selectedKeys!()).toEqual([x1(20, F)]);
+    act(() => void getTimelinePanel()!.toggleCurves!());
+    expect(getTimelinePanel()!.selectedKeys!()).toEqual(before);
+    expect(document.querySelector('[data-testid="timeline-curves-box"]')).toBeNull();
+  });
+
   it('dims rows with nothing drawn in Curves, with the reason (D6)', () => {
     const asset = curvesAsset();
     asset.tracks.push({
@@ -310,6 +355,8 @@ describe('Curves editing in the Timeline panel (CE5b)', () => {
 
   it('Fit in Curves frames the values as A does', () => {
     curves();
+    // (the first entry keeps the Dope time zoom, RC1: Fit frames time and values)
+    act(() => tid('timeline-zoom-fit').click());
     const framed = scaleOf();
     // pan the values away (middle drag), then Fit
     pointer('pointerdown', 100, 100, { button: 1 });
