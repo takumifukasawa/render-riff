@@ -299,6 +299,20 @@ describe('Timeline lanes: pointer wiring (DOM)', () => {
     }
   });
 
+  it('the detail bar keeps its slot with no selection (a selection never moves the lanes, RC1 H1)', () => {
+    const docs = docsWith();
+    render(docs);
+    const bar = tid('timeline-detail-bar');
+    expect(bar.children.length).toBe(0);
+    const lanes = tid('timeline-lanes');
+    const y = rowY(X_ROW);
+    pointer(lanes, 'pointerdown', 4400, y);
+    pointer(lanes, 'pointerup', 4400, y);
+    rerender(docs);
+    expect(tid('timeline-detail-bar')).toBe(bar);
+    expect(bar.children.length).toBeGreaterThan(0);
+  });
+
   it('a marquee on an empty lane selects the keys inside it', () => {
     const docs = docsWith();
     render(docs);

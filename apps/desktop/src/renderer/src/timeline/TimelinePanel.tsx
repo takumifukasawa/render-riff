@@ -1168,8 +1168,11 @@ function TimelineViewBody({
           ]}
         />
       )}
-      {target && (problem || detail) && (
-        <div className="rr-tl-detail-bar">
+      {/* RC1 (review H1, 0017): the detail bar keeps its slot while the panel edits, empty when
+          nothing is selected, so a selection or a problem appearing mid-gesture never moves the
+          lanes under the pointer */}
+      {target && (
+        <div className="rr-tl-detail-bar" data-testid="timeline-detail-bar">
           {detail && (
             <TimelineDetail
               detail={detail}
