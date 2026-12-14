@@ -118,6 +118,13 @@ describe('timeline edit commands (TB5)', () => {
         'frameSelection',
         'frameAllCurves',
         'tangentMenu', // CE5c
+        'splitClip', // CL2
+        'addClip',
+        'duplicateClip',
+        'copyClip',
+        'pasteClip',
+        'trimClipStart',
+        'trimClipEnd',
       ]
         .map((n) => `timeline.${n}`)
         .sort(),
