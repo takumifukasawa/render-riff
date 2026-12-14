@@ -58,7 +58,10 @@ const move = (el: HTMLElement, x: number, y: number) =>
       new MouseEvent('pointermove', { bubbles: true, clientX: x, clientY: y, buttons: 0 }),
     );
   });
-const tip = () => host.querySelector('[data-testid="timeline-curve-tip"]')?.textContent ?? null;
+const tip = () =>
+  host.querySelector<HTMLElement>('[data-testid="timeline-curve-tip"]')!.hidden
+    ? null
+    : host.querySelector('[data-testid="timeline-curve-tip"]')!.textContent;
 
 describe('RC7: curve segment tooltip', () => {
   it('names the interpolation of the segment; none on a key or off the curve', () => {

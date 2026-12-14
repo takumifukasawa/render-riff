@@ -69,10 +69,22 @@ export function TimelineCurves(p: TimelineCurvesProps) {
     e.currentTarget.setPointerCapture?.(e.pointerId);
     pan.current = { x: e.clientX, y: e.clientY };
   };
-  /** RC7: the interpolation of the segment under the pointer, drawn beside it (no layout change). */
-  const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
+  /**
+   * RC7: the interpolation of the segment under the pointer, drawn beside it (no layout change).
+   * The text is state (a render only when it changes); the position is written to the element.
+   */
+  const [tip, setTipState] = useState<string | null>(null);
+  const tipNow = useRef<string | null>(null);
+  /** (a same-value setState can still cost a render: only set on a change) */
+  const setTip = (t: string | null) => {
+    if (tipNow.current === t) return;
+    tipNow.current = t;
+    setTipState(t);
+  };
+  const tipEl = useRef<HTMLDivElement>(null);
   const hover = (e: PointerEvent<HTMLElement>) => {
-    if (e.buttons !== 0) return setTip(null);
+    // (a drag or a box select is running: its readout / box is up; no hover then)
+    if (e.buttons !== 0 || readout || p.box) return setTip(null);
     const r = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - r.left;
     const y = e.clientY - r.top;
@@ -85,7 +97,11 @@ export function TimelineCurves(p: TimelineCurvesProps) {
       y,
     });
     const text = segmentLabelOf(asset, hit);
-    setTip(text === null ? null : { x, y, text });
+    if (text !== null && tipEl.current) {
+      tipEl.current.style.left = `${x}px`;
+      tipEl.current.style.top = `${y}px`;
+    }
+    setTip(text);
   };
   const onPointerMove = (e: PointerEvent<HTMLElement>) => {
     const last = pan.current;
@@ -123,16 +139,15 @@ export function TimelineCurves(p: TimelineCurvesProps) {
       onLostPointerCapture={(e) => endPan() || edit?.onLostPointerCapture(e)}
     >
       <TimelineCanvas draw={draw} onSize={p.onSize} />
-      {tip && (
-        <div
-          role="tooltip"
-          data-testid="timeline-curve-tip"
-          className="rr-popup rr-tooltip rr-tl-curve-tip"
-          style={{ left: tip.x, top: tip.y }}
-        >
-          {tip.text}
-        </div>
-      )}
+      <div
+        ref={tipEl}
+        role="tooltip"
+        data-testid="timeline-curve-tip"
+        className="rr-popup rr-tooltip rr-tl-curve-tip"
+        hidden={tip === null}
+      >
+        {tip}
+      </div>
       {box && (
         <div
           className="rr-tl-marquee"
