@@ -513,9 +513,13 @@ function TimelineViewBody({
   const laneAreaRef = useRef<HTMLDivElement>(null);
   // the row height is a token: read it where the panel is
   const [rowH, setRowH] = useState(0);
+  // (retried until the body exists and the token reads: the body mounts after the timeline file
+  // loads, so a mount-only read left rowH 0 and every Dope lane press ignored, CE7)
   useLayoutEffect(() => {
-    if (bodyRef.current) setRowH(readTimelineTokens(bodyRef.current).rowH);
-  }, []);
+    if (rowH > 0 || !bodyRef.current) return;
+    const h = readTimelineTokens(bodyRef.current).rowH;
+    if (h > 0) setRowH(h);
+  });
 
   // RB2 (L9): every zoom / sideways scroll keeps part of the timeline in view (clampViewport)
   const bounds = useRef({ duration: asset.duration, w: lanes.w });
