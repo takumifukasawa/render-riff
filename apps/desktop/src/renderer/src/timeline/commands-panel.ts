@@ -134,6 +134,19 @@ export const getTimelinePanel = (): TimelinePanelHandle | null => panel;
  * RB2: what a registered panel's `addKey` / `deleteSelection` / `frameAll` throw when it cannot act
  * (read-only, or no timeline shown): a `disabled` ApiError with the panel's own reason.
  */
+/**
+ * RC4: the hint for a tangent-mode / interpolation change that left keys alone (not numbers).
+ * `skipped` is the count or the command answer `{skipped}`; none skipped gives no hint.
+ */
+export function skippedHint(skipped: unknown): string | null {
+  const n =
+    typeof skipped === 'object' && skipped !== null
+      ? (skipped as { skipped?: unknown }).skipped
+      : skipped;
+  if (typeof n !== 'number' || !(n > 0)) return null;
+  return `${n} ${n === 1 ? 'key' : 'keys'} left alone (not numbers)`;
+}
+
 export function panelUnavailable(reason: string): never {
   throw createApiError('disabled', reason, { reason: 'panelUnavailable' });
 }

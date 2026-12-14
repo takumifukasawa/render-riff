@@ -70,6 +70,7 @@ import {
   panelUnavailable,
   notifyTimelinePanel,
   registerTimelinePanel,
+  skippedHint,
   timelinePanelProps,
   type TimelinePanelTransport,
 } from './commands-panel';
@@ -982,8 +983,12 @@ function TimelineViewBody({
           ]
         : null;
       const t = goToKeyTick(asset, ids, playheadNow(), delta, tpf);
-      if (t === null) return hint(delta < 0 ? 'No previous key' : 'No next key');
+      if (t === null) {
+        hint(delta < 0 ? 'No previous key' : 'No next key');
+        return { moved: false };
+      }
       moveTo(t, true);
+      return { moved: true, tick: t };
     },
     selectedKeys: () => selection.keys,
   };
@@ -1010,9 +1015,12 @@ function TimelineViewBody({
     const cmd = findCommand(getWindowCommands(), action.command);
     if (!cmd) return report(`${action.command} is not available`);
     try {
-      void Promise.resolve(cmd.run(action.args)).catch((e: unknown) =>
-        report(e instanceof Error ? e.message : String(e)),
-      );
+      void Promise.resolve(cmd.run(action.args))
+        .then((answer) => {
+          const h = skippedHint(answer);
+          if (h) hint(h);
+        })
+        .catch((e: unknown) => report(e instanceof Error ? e.message : String(e)));
     } catch (e) {
       report(e instanceof Error ? e.message : String(e));
     }
@@ -1128,7 +1136,11 @@ function TimelineViewBody({
         <Button
           size="sm"
           data-testid="timeline-zoom-fit"
-          tip="Zoom to fit the whole timeline (F)"
+          tip={
+            mode === 'curves'
+              ? 'Frame every curve (A); F frames the selected keys'
+              : 'Zoom to fit the whole timeline (F)'
+          }
           onClick={() =>
             mode === 'curves' ? curvesActions.current.frameAll() : frameAllRef.current()
           }
@@ -1180,6 +1192,7 @@ function TimelineViewBody({
               target={target}
               tpf={tpf}
               report={report}
+              hint={hint}
               numberEdit={numberEdit}
             />
           )}
