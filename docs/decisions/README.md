@@ -37,6 +37,7 @@
 | [0032](0032-f2-b2b-key-markers.md) | F2 B2b Inspector key markers and click-to-key: a marker per animatable row (untracked / animated / partial / keyed + blocked), a click adds / removes a key at the playhead with Record on or off and never writes the scene, `timeline.keyField` / `removeFieldKey`, `commands.list` `checked` (refines 0031 B2b; amends nothing) | adopted | 2026-12-13 |
 | [0033](0033-f2-curve-editor.md) | F2 CE curve editor: Dope / Curves toggle in the Timeline panel, tangent modes Auto / User / Break stored + Flat / Linear / Constant actions, shape-kept key insert, one clip bar per compound property with key-only channel rows, `timeline.setTangentMode` / `setInterpolation` / `goToKey` (refines 0029 §9; amends nothing) | adopted | 2026-12-14 |
 | [0034](0034-inspector-scope.md) | Inspector shows the selection only; global sections (Post Process shortcut, Output, Render, MIDI, Modules, Editor look) only with nothing selected; a separate settings panel later | adopted | 2026-12-15 |
+| [0035](0035-f2-clip-operations.md) | F2 clip operations: split at the playhead partitions keys with shape-kept boundary keys, `+ Clip` in gaps, duplicate / copy / paste, trim / extend to the playhead; no overlap in a track; AE shortcuts (Mod+Shift+D, Alt+[ / ], Mod+D); first clip still spans the timeline (refines 0029 §9, keeps 0031 D3) | adopted | 2026-12-15 |
 
 ## テンプレート
 

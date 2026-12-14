@@ -290,3 +290,11 @@ Order: CE0 -> (CE1 ∥ CE-perf ∥ CE2 after TP1 / TP2 merge ∥ CE-kit after TP
 - 2026-12-15 (user): Dope does not show what ease a key has (asked how UE / After Effects show it). User approved: key glyph by interpolation in Dope, AE-like (cubic circle, linear diamond, ease hourglass, constant square; a key whose in / out sides differ draws two half shapes); Curves shows each segment's interpolation (small mark / tooltip). Task RC6 (Dope glyphs, now) and RC7 (Curves segment marks, after RC5 merges: curve-draw.ts).
 - 2026-12-15: RC5 merged (check pass=20 fail=0): `effectiveTangentSides` (packages/timeline curve-edit.ts); the detail row shows the Tangent select / slope fields only for effective sides, "No curve here (...)" in place otherwise, tooltips on Tangent and slope; Curves handles already followed the rule (`cubicSides` now calls the helper). Kit: optional `tip` on NumberField, `.rr-tl-detail-muted`.
 - 2026-12-15: RC6 merged (check pass=20 fail=0): Dope key glyphs by interpolation (cubic circle, linear diamond, ease hourglass, constant square; left half = previous key's interpolation, right half = own); `glyphLeft` / `glyphRight` on RowKey (view-model-rows.ts). Bench (no-op ctx, 5000 keys): median 0.118 -> 0.17-0.20 ms per lane draw, over the +10% aim; accepted by the orchestrator: the absolute cost stays far under a frame and a real canvas fill per key dominates. RC7 (Curves segment marks) next.
+
+## Slice CL: clip operations (decision 0035, 2026-12-15)
+
+| ID | Task | Status |
+|---|---|---|
+| CL1 | packages/timeline pure ops: split (partition + shape-kept boundary keys), add in gap, duplicate, copy / paste, trim / extend to tick; overlap refusal with reasons | todo |
+| CL2 | Commands + keymap (Mod+Shift+D, Alt+[ / ], Mod+D, Mod+C / V in timeline scope) + API + undo | todo |
+| CL3 | Panel UI: `+ Clip` in a gap (context menu / double-click), clip context menu, refusal hints; e2e | todo |
