@@ -111,14 +111,31 @@ test('timeline panel: scrub moves the picture; K adds a key and Cmd+Z undoes it;
       });
     const cubeX = (r: SceneGetResult) =>
       r.scene.entities.find((e) => e.id === 'tb8-cube')!.transform.t[0];
-    const at = await output.evaluate(() => window.__renderRiffStage3!.project([0, 0, 0], 'game'));
-    expect(at).not.toBeNull();
+    // `project` is null until the view has rendered a frame (its last camera is set by the frame):
+    // wait for that rather than reading once (TK1)
+    const projected = async (world: [number, number, number], view: 'game' | 'scene') => {
+      let found: { u: number; v: number; distance: number } | null = null;
+      await expect
+        .poll(
+          async () => {
+            found = await output.evaluate(([w, v]) => window.__renderRiffStage3!.project(w, v), [
+              world,
+              view,
+            ] as const);
+            return found !== null;
+          },
+          { timeout: 30_000 },
+        )
+        .toBe(true);
+      return found!;
+    };
+    const at = await projected([0, 0, 0], 'game');
     const redAt = async (seq: number | null) => {
       const c = await client.result<CaptureResult>('capture', {
         target: 'game',
         afterSeq: seq ?? undefined,
       });
-      return isRed(probe(decodePng(c.path), at!.u, at!.v));
+      return isRed(probe(decodePng(c.path), at.u, at.v));
     };
     // RB3 (B1-4): the Scene view picture (the editor's Edit-mode view, where Edit Preview matters)
     await activateTab(editor, 'Scene view');
@@ -126,16 +143,13 @@ test('timeline panel: scrub moves the picture; K adds a key and Cmd+Z undoes it;
     await expect.poll(sceneOpen, { timeout: 30_000 }).toBe(true);
     // inside the cube at frame 0 (x 0), off the origin where the director's icon sits, on the side
     // away from +x (where the cube goes)
-    const atScene = await output.evaluate(() =>
-      window.__renderRiffStage3!.project([-0.35, -0.2, 0], 'scene'),
-    );
-    expect(atScene).not.toBeNull();
+    const atScene = await projected([-0.35, -0.2, 0], 'scene');
     const redInScene = async (seq: number | null) => {
       const c = await client.result<CaptureResult>('capture', {
         target: 'scene',
         afterSeq: seq ?? undefined,
       });
-      return isRed(probe(decodePng(c.path), atScene!.u, atScene!.v));
+      return isRed(probe(decodePng(c.path), atScene.u, atScene.v));
     };
     await live(applied.seq);
 
