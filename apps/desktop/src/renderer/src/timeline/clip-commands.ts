@@ -61,6 +61,8 @@ export type ClipAnswer =
 
 type ClipKind = 'split' | 'add' | 'duplicate' | 'copy' | 'paste' | 'trimStart' | 'trimEnd';
 
+/** Shown after a split whose cut fell inside an `ease` segment (0035 amendment). */
+export const RESHAPED_EASE = 'The eased segment at the cut was re-shaped';
 const FOCUS_REASON = 'Focus the Timeline panel';
 const READ_ONLY = 'This timeline is read-only here (its document is not loaded for editing)';
 
@@ -252,6 +254,7 @@ export function execClipCommand(deps: ClipCommandDeps, kind: ClipKind, args: unk
       if (!e.ok) throw applyError(spec.id, file, e);
     }
     if (spec.selects) ctx?.select(r.clip);
+    if (r.reshapedEase) ctx?.hint(RESHAPED_EASE);
     return done(r.clip);
   };
 

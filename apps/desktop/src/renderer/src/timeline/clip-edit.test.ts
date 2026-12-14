@@ -162,6 +162,20 @@ describe('splitClip', () => {
     expectSameEval(a, b, 'cv', 0, 48000);
   });
 
+  it('flags a cut inside an ease segment (the segment is re-shaped), not other cuts', () => {
+    const a = curveAsset();
+    const track = a.tracks.find((t) => t.id === 'cv') as unknown as { clips: GestureClip[] };
+    const key = track.clips[0]!.curves![0]!.keys[2]!; // tick 4000 -> 8000
+    key.interpolation = 'ease';
+    key.ease = 'quadIn';
+    const inside = splitClip(a, TPF, cv1, 2000 + 6000);
+    expect(inside).toMatchObject({ ok: true, reshapedEase: true });
+    const before = splitClip(a, TPF, cv1, 2000 + 2000);
+    expect(before.ok && before.reshapedEase).toBeFalsy();
+    const onKey = splitClip(a, TPF, cv1, 2000 + 4000);
+    expect(onKey.ok && onKey.reshapedEase).toBeFalsy();
+  });
+
   it('partitions keys (before -> left, at / after -> right, re-based) with a key at the cut on both sides', () => {
     const a = curveAsset();
     const r = splitClip(a, TPF, cv1, 2000 + 6000);
