@@ -65,6 +65,11 @@ type Live = {
   rows: readonly FlatRow[];
   viewport: Viewport;
   rowH: number;
+  /**
+   * Reads the row height token now (RC1, L4: the stylesheet may apply after the last render; a
+   * press with `rowH` 0 reads it instead of being ignored). Returns 0 when it does not read.
+   */
+  readRowH?: () => number;
   scrollTop: number;
   asset: TimelineAsset;
   selection: PanelSelection;
@@ -359,12 +364,16 @@ export function useLaneEdit(
     report(null);
   };
 
+  const rowHNow = (l: Live) => (l.rowH > 0 ? l.rowH : (l.readRowH?.() ?? 0));
+
   const lanes: LaneEdit['lanes'] = {
     onPointerDown: (e) => {
       const l = liveRef.current;
-      if (!target || e.button !== 0 || press.current || l.rowH <= 0) return;
+      if (!target || e.button !== 0 || press.current) return;
+      const rowH = rowHNow(l);
+      if (rowH <= 0) return;
       const at = local(e);
-      const hit = hitTest({ rows: l.rows, viewport: l.viewport, rowHeight: l.rowH, ...at });
+      const hit = hitTest({ rows: l.rows, viewport: l.viewport, rowHeight: rowH, ...at });
       const plan = planPress(l.asset, hit, l.selection, selectMods(e, IS_MAC));
       begin(e, plan, xToTick(l.viewport, at.x), at);
     },
@@ -372,11 +381,12 @@ export function useLaneEdit(
       const p = press.current;
       if (!p || p.id !== e.pointerId) return;
       const at = local(e);
-      if (p.kind === 'drag') p.next = xToTick(liveRef.current.viewport, at.x);
+      // (a Curves press never reads the Dope pointer: RC1, a view switch mid-press)
+      if (p.kind === 'drag' && !p.curves) p.next = xToTick(liveRef.current.viewport, at.x);
       else if (p.kind === 'marquee') {
         p.rect = { ...p.rect, x1: at.x, y1: at.y };
         setMarquee(p.rect);
-      }
+      } else return;
       schedule();
     },
     onPointerUp: (e) => {
@@ -475,6 +485,7 @@ export function useLaneEdit(
       const p = press.current;
       if (!p || p.id !== e.pointerId) return;
       const at = canvasAt(e);
+      // (a Dope press never reads the Curves pointer: RC1)
       if (p.kind === 'drag' && p.curves) {
         p.curves.mods = gestureMods(e);
         p.next = inputAt(p.curves.scale, at, p.curves.mods);
@@ -525,10 +536,12 @@ export function useLaneEdit(
       });
       if (hit.kind === 'key' || hit.kind === 'handle') refs = [hit.key];
     } else {
+      const rowH = rowHNow(l);
+      if (rowH <= 0) return false;
       const hit = hitTest({
         rows: l.rows,
         viewport: l.viewport,
-        rowHeight: l.rowH,
+        rowHeight: rowH,
         x,
         y: y + l.scrollTop,
       });
