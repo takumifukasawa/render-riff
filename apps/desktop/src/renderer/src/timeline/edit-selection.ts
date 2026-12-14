@@ -10,7 +10,7 @@
  *   pressed item starts no drag.
  * - A press on an empty lane starts a marquee: plain replaces the selection with the keys inside,
  *   Shift adds them, Cmd toggles them.
- * - A key on a collapsed (summary) row stands for every key of the row at that tick: pressing it
+ * - A key on a collapsed row stands for every key of the row at that tick: pressing it
  *   selects them all.
  * Keys and clips are selected apart: a plain key press drops the selected clips and vice versa.
  */
@@ -197,7 +197,7 @@ export function keysInRect(
   const seen = new Set<string>();
   for (let i = first; i <= last; i++) {
     const fr = rows[i]!;
-    if (!fr.summary) continue;
+    if (!fr.hitKeys) continue;
     for (const k of fr.row.keys) {
       if (k.kind !== 'key' || k.tick < t0 || k.tick > t1) continue;
       const r = keyRefFromRowKey(asset, k);

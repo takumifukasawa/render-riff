@@ -1,8 +1,8 @@
 /**
  * Timeline panel view model, hit test (decision 0029 §7). A pointer position over the lane area
  * resolves to one target. Priority: key / marker > ease handle > clip edge > clip body > empty
- * lane. Tolerances are in px. Keys and clips of a row count only when the row draws them
- * (`FlatRow.summary`: a leaf or a collapsed row). Ease handles sit in the top band of the row
+ * lane. Tolerances are in px. Keys and clips of a row count only when the row hits them
+ * (`FlatRow.hitKeys` / `hitClips`, CE2: a channel row has keys only, its tint is empty lane). Ease handles sit in the top band of the row
  * lane at `start + easeIn` / `end - easeOut`; edges are the clip start / end; a narrow clip
  * shrinks its edge tolerance to a third of its width so the body stays reachable.
  */
@@ -63,10 +63,10 @@ export function hitTest(input: HitInput): HitResult {
   const tick = xToTick(viewport, x);
   const index = Math.floor(y / rowHeight);
   const row = y >= 0 && index < rows.length ? rows[index]! : null;
-  if (!row || !row.summary) return { kind: 'empty', row, tick };
+  if (!row) return { kind: 'empty', row, tick };
 
   // Keys: nearest within keyPx (binary search around the tick, since keys are sorted).
-  const keys = row.row.keys;
+  const keys = row.hitKeys ? row.row.keys : [];
   if (keys.length > 0) {
     const reach = tol.keyPx / viewport.pxPerTick;
     let best: RowKey | null = null;
@@ -83,7 +83,7 @@ export function hitTest(input: HitInput): HitResult {
     if (best) return { kind: 'key', row, key: best };
   }
 
-  const clips = row.row.clips;
+  const clips = row.hitClips ? row.row.clips : [];
   const inBand = y - index * rowHeight <= rowHeight * tol.handleBand;
 
   if (inBand) {
