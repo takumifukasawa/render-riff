@@ -241,6 +241,8 @@ test('narrow Production: labelled rail + resizable drawer + one console line; th
     await expect.poll(() => narrowState(editor)).toBe('off');
     await expect(editor.getByTestId('panel-rail')).toHaveCount(0);
     await expect(editor.getByTestId('console-status')).toHaveCount(0);
+    // the code editor mounts after the resize: wait for it before marking its node
+    await expect(editor.locator('.cm-editor')).toHaveCount(1);
     await editor.evaluate(() =>
       document.querySelector('.cm-editor')!.setAttribute('data-u07', '1'),
     );
@@ -456,6 +458,7 @@ test('Window > Panels: a closed tab comes back with its state; a hidden tab is a
     // local state in the inspector (its search text) and a mark on its DOM node
     const search = editor.getByTestId('inspector-search');
     await search.fill('grade');
+    await expect(editor.locator('[data-slot="inspector"]')).toHaveCount(1);
     await editor.evaluate(() =>
       document.querySelector('[data-slot="inspector"]')!.setAttribute('data-u07', '1'),
     );
