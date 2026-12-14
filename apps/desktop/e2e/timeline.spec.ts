@@ -298,58 +298,62 @@ test('timeline: 50 tracks / 10 000 keys / 100 fields stay inside the frame budge
     await setupBench(launched);
     await client.result('commands.run', { id: 'play.toggle' });
 
-    // control window (0026 option B): the same 50 cubes, no director, same length, same process
-    await output.evaluate(() => window.__renderRiffTest!.timing.ticks(500)); // warm up
-    const baseline = measure(
-      await output.evaluate((ms) => window.__renderRiffTest!.timing.ticks(ms), BENCH_WINDOW_MS),
-    );
-    console.log(`[tl14] A1-9 baseline ${describeMeasure(baseline)}`);
-
     await addBenchDirector(launched);
-
     const meshes = () => output.evaluate(() => window.__renderRiffStage3!.meshes());
     await client.result('timeline.seek', { seconds: 1 });
     await output.evaluate(() => window.__renderRiffTest!.timing.ticks(500)); // warm up
-    await client.result('timeline.play');
 
-    // the clock runs: output frame intervals over 8 s
     // 0026: the p95 interval is a normal frame (<= 1.5 vsync); 3+ vsync hitches are the machine's
     // unless they are frequent (> 1 % of the frames). TL14: the machine itself sometimes drops the
-    // output to ~60 Hz for a whole test (2 of 7 runs with the smoke specs: the control window above,
-    // no director, had p95 16.3-17.0 ms / max 25-26 ms, and the timeline windows matched it at
-    // 16.4-16.7 ms; the other 5 runs were 9.1-9.3 ms in both). So the budget is judged against the
-    // control window of the same process (0026 option B): a window passes when it is inside the
-    // budget, or when the control is itself outside it (a degraded machine) and the timeline is no
-    // worse than the control (p95 <= 1.25 x the control's, hitches <= the control's + 1 %). A
-    // timeline that costs too much is worse than the control, or outside the budget while the
-    // control is inside it. Up to 3 windows; the first passing one ends the test; each is logged.
+    // output to ~60 Hz for a whole test. RC3 (review CE M3): the control is measured again before
+    // every treated window (RR3 alternating pairs), because load changes between a single control
+    // and a later treated window failed this test without any timeline cost. Control = the same 50
+    // cubes and the same director with the clock not stepping (paused), treated = playing. A pair
+    // passes when the treated window is inside the budget, or when its own control is outside it
+    // (a degraded machine) and the treated window is no worse than that control (p95 <= 1.25 x the
+    // control's, hitches <= the control's + 1 %). Thresholds are unchanged. Up to 3 pairs; the
+    // first passing pair ends the test; each window is logged.
+    const window8s = async () =>
+      measure(
+        await output.evaluate((ms) => window.__renderRiffTest!.timing.ticks(ms), BENCH_WINDOW_MS),
+      );
     const withinBudget = (m: Measure) =>
       m.p95 <= TWO_VSYNC_FACTOR * m.vsync && m.over.length <= Math.ceil(m.ivs.length * 0.01);
-    const baselineDegraded = !withinBudget(baseline);
-    const passes = (m: Measure) =>
-      withinBudget(m) ||
-      (baselineDegraded &&
-        m.p95 <= 1.25 * baseline.p95 &&
-        m.over.length <= baseline.over.length + Math.ceil(m.ivs.length * 0.01));
-    const windows: Measure[] = [];
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const ticks = await output.evaluate(
-        (ms) => window.__renderRiffTest!.timing.ticks(ms),
-        BENCH_WINDOW_MS,
-      );
-      const m = measure(ticks);
-      windows.push(m);
+    const pairPasses = (c: Measure, t: Measure) =>
+      withinBudget(t) ||
+      (!withinBudget(c) &&
+        t.p95 <= 1.25 * c.p95 &&
+        t.over.length <= c.over.length + Math.ceil(t.ivs.length * 0.01));
+    const pairs: { control: Measure; treated: Measure }[] = [];
+    for (let pair = 0; pair < 3; pair++) {
+      await client.result('timeline.pause');
+      await output.evaluate(() => window.__renderRiffTest!.timing.ticks(300)); // settle
+      const control = await window8s();
+      console.log(`[tl14] A1-9 pair ${pair + 1} control (paused) ${describeMeasure(control)}`);
+      await client.result('timeline.seek', { seconds: 1 });
+      await client.result('timeline.play');
+      await output.evaluate(() => window.__renderRiffTest!.timing.ticks(300)); // settle
+      const treated = await window8s();
       const at = await client.result<ApiTimelineState>('timeline.state');
       console.log(
-        `[tl14] A1-9 timeline #${attempt + 1} ${describeMeasure(m)}, playhead ${at.seconds.toFixed(1)} s`,
+        `[tl14] A1-9 pair ${pair + 1} timeline (playing) ${describeMeasure(treated)}, playhead ${at.seconds.toFixed(1)} s`,
       );
       expect(at.playing).toBe(true);
-      expect(m.ivs.length).toBeGreaterThan(200);
-      if (passes(m)) break;
+      expect(control.ivs.length).toBeGreaterThan(200);
+      expect(treated.ivs.length).toBeGreaterThan(200);
+      pairs.push({ control, treated });
+      if (pairPasses(control, treated)) break;
     }
     expect(
-      windows.some(passes),
-      `no timeline window inside the budget; baseline ${describeMeasure(baseline)}`,
+      pairs.some((x) => pairPasses(x.control, x.treated)),
+      `no pair with the timeline playing inside the budget (load average ${loadavg()
+        .map((x) => x.toFixed(1))
+        .join(' ')}; every control over budget = the machine, otherwise the timeline): ${pairs
+        .map(
+          (x, i) =>
+            `#${i + 1} paused [${describeMeasure(x.control)}] playing [${describeMeasure(x.treated)}]`,
+        )
+        .join('; ')}`,
     ).toBe(true);
 
     // paused: no rebuild of the mesh view over many frames, then also after a seek to the same spot
