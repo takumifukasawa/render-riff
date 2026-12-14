@@ -21,6 +21,7 @@ import {
   Spinbutton,
   Tabs,
   TextField,
+  TimelineModeToggle,
   Toggle,
   TrackRow,
 } from '../kit';
@@ -343,6 +344,25 @@ export const PART_BLOCKS: StableBlock[] = [
         </ListBox>
       </div>
     ),
+  },
+  {
+    id: 'timeline-mode',
+    title: 'TimelineModeToggle (Dope | Curves)',
+    texts: [TEXT_SHORT],
+    states: ['hover', 'focus-visible', 'pressed', 'disabled'],
+    items: '.rr-tl-mode .rr-btn, [data-stable]',
+    force: '.rr-tl-mode .rr-btn',
+    render: (c) =>
+      row(
+        <>
+          <TimelineModeToggle
+            mode={c.pressed ? 'curves' : 'dope'}
+            onMode={noop}
+            disabled={c.disabled}
+          />
+          <Button {...st('after')}>{c.text}</Button>
+        </>,
+      ),
   },
   {
     id: 'trackrow',

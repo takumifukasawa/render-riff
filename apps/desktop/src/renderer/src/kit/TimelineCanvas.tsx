@@ -7,6 +7,20 @@
  */
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
+/** CE-kit: vector channel hues, scalar slots 1..8 (`curveColor`), grid, zero line, handle mark and
+ *  the shade of a clip ease range (`--vj-timeline-curve-*`). */
+export type CurveTokens = {
+  x: string;
+  y: string;
+  z: string;
+  w: string;
+  scalar: string[];
+  grid: string;
+  zero: string;
+  handle: string;
+  easeShade: string;
+};
+
 /** Colours (CSS colour strings) and sizes (px) the painters use, read from `--vj-timeline-*`. */
 export type TimelineTokens = {
   laneBg: string;
@@ -28,6 +42,9 @@ export type TimelineTokens = {
   keySelected: string;
   clipSelected: string;
   invalid: string;
+  /** CE-kit: the Curves view marks; always set by `readTimelineTokens` (optional only so hand-built
+   *  token objects of Dope tests stay valid). */
+  curves?: CurveTokens;
   rowH: number;
   /** TP1: dash length (px) of the end line in the lanes. */
   endDash: number;
@@ -65,6 +82,17 @@ export function readTimelineTokens(el: Element): TimelineTokens {
     keySelected: col(cs, '--vj-timeline-key-selected'),
     clipSelected: col(cs, '--vj-timeline-clip-selected'),
     invalid: col(cs, '--vj-timeline-invalid'),
+    curves: {
+      x: col(cs, '--vj-timeline-curve-x'),
+      y: col(cs, '--vj-timeline-curve-y'),
+      z: col(cs, '--vj-timeline-curve-z'),
+      w: col(cs, '--vj-timeline-curve-w'),
+      scalar: Array.from({ length: 8 }, (_, i) => col(cs, `--vj-timeline-curve-scalar-${i + 1}`)),
+      grid: col(cs, '--vj-timeline-curve-grid'),
+      zero: col(cs, '--vj-timeline-curve-zero'),
+      handle: col(cs, '--vj-timeline-curve-handle'),
+      easeShade: col(cs, '--vj-timeline-curve-ease-shade'),
+    },
     rowH: px(cs, '--vj-size-timeline-row'),
     endDash: px(cs, '--vj-size-timeline-end-dash'),
     rulerH: px(cs, '--vj-size-timeline-ruler'),
@@ -75,6 +103,40 @@ export function readTimelineTokens(el: Element): TimelineTokens {
     font: `${col(cs, '--vj-type-size-xs')} ${col(cs, '--vj-font-ui')}`,
     lineW: px(cs, '--vj-border-w') || 1,
   };
+}
+
+/**
+ * The colour of a curve: a vector channel (`x` .. `w`), or a scalar by its slot (0-based, wraps
+ * past 8). Callers pass what the curve is, never a literal colour.
+ */
+export function curveColor(t: CurveTokens, c: 'x' | 'y' | 'z' | 'w' | number): string {
+  if (c === 'x') return t.x;
+  if (c === 'y') return t.y;
+  if (c === 'z') return t.z;
+  if (c === 'w') return t.w;
+  return t.scalar[((Math.trunc(c) % 8) + 8) % 8]!;
+}
+
+/**
+ * TP1's end line, shared by the Dope lanes and the Curves canvas: the time after `x` shaded and a
+ * dashed line at `x` (the playhead is the solid red DOM line, see `TimelinePlayhead`).
+ */
+export function drawEndLine(
+  ctx: CanvasRenderingContext2D,
+  t: Pick<TimelineTokens, 'afterEnd' | 'end' | 'endDash' | 'lineW'>,
+  x: number,
+  w: number,
+  h: number,
+): void {
+  if (x < w) {
+    ctx.fillStyle = t.afterEnd;
+    ctx.fillRect(Math.max(0, x), 0, w - Math.max(0, x), h);
+  }
+  if (x >= 0 && x <= w) {
+    ctx.fillStyle = t.end;
+    const dash = Math.max(1, t.endDash);
+    for (let y = 0; y < h; y += 2 * dash) ctx.fillRect(x, y, t.lineW, Math.min(dash, h - y));
+  }
 }
 
 export type TimelineCanvasProps = {

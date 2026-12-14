@@ -36,10 +36,18 @@ export { TrackRow, type TrackRowKind, type TrackRowProps } from './TrackRow';
 export {
   TimelineCanvas,
   readTimelineTokens,
+  drawEndLine,
+  curveColor,
+  type CurveTokens,
   type TimelineCanvasProps,
   type TimelineTokens,
 } from './TimelineCanvas';
 export { TimelinePlayhead } from './TimelinePlayhead';
+export {
+  TimelineModeToggle,
+  type TimelineMode,
+  type TimelineModeToggleProps,
+} from './TimelineModeToggle';
 export {
   KeyMarker,
   keyMarkerAction,

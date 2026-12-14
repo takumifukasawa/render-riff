@@ -2457,6 +2457,19 @@ button.rr-tree-toggle {
   min-width: 0;
   color: var(--vj-state-danger-fg);
 }
+.rr-tl-mode {
+  display: inline-flex;
+  flex: none;
+  gap: 0;
+}
+.rr-tl-mode .rr-btn[data-mode='curves'] {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.rr-tl-mode .rr-btn[data-mode='dope'] {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
 .rr-gallery-timeline {
   position: relative;
   height: calc(4 * var(--vj-size-timeline-row));
@@ -2465,6 +2478,16 @@ button.rr-tree-toggle {
   position: relative;
   height: var(--vj-size-timeline-row);
   margin-top: var(--vj-space-2);
+}
+.rr-gallery-timeline-curves {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-2);
+  margin-top: var(--vj-space-2);
+}
+.rr-gallery-timeline-curve-canvas {
+  position: relative;
+  height: calc(4 * var(--vj-size-timeline-row));
 }
 .rr-gallery-timeline-cell {
   position: relative;
