@@ -2407,6 +2407,78 @@ button.rr-tree-toggle {
   border: var(--vj-border-w) solid var(--vj-timeline-marquee);
   pointer-events: none;
 }
+/* CE5a: the Curves view: the canvas fills the lane area, a swatch per shown channel over it */
+.rr-tl-curves {
+  position: absolute;
+  inset: 0;
+}
+.rr-tl-curves .rr-tl-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.rr-tl-swatches {
+  position: absolute;
+  top: var(--vj-space-1);
+  left: var(--vj-space-1);
+  right: var(--vj-space-1);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vj-space-1);
+  pointer-events: none;
+}
+.rr-tl-swatches .rr-btn {
+  flex: none;
+  pointer-events: auto;
+  gap: var(--vj-space-1);
+}
+.rr-tl-swatches .rr-btn:not([aria-pressed='true']) {
+  opacity: 0.5;
+}
+.rr-tl-swatch-dot {
+  display: inline-block;
+  width: var(--vj-space-2);
+  height: var(--vj-space-2);
+  border-radius: var(--vj-radius-control);
+  background: var(--rr-swatch, var(--vj-panel-fg-muted));
+}
+.rr-tl-swatches [data-hue='x'] {
+  --rr-swatch: var(--vj-timeline-curve-x);
+}
+.rr-tl-swatches [data-hue='y'] {
+  --rr-swatch: var(--vj-timeline-curve-y);
+}
+.rr-tl-swatches [data-hue='z'] {
+  --rr-swatch: var(--vj-timeline-curve-z);
+}
+.rr-tl-swatches [data-hue='w'] {
+  --rr-swatch: var(--vj-timeline-curve-w);
+}
+.rr-tl-swatches [data-hue='scalar-1'] {
+  --rr-swatch: var(--vj-timeline-curve-scalar-1);
+}
+.rr-tl-swatches [data-hue='scalar-2'] {
+  --rr-swatch: var(--vj-timeline-curve-scalar-2);
+}
+.rr-tl-swatches [data-hue='scalar-3'] {
+  --rr-swatch: var(--vj-timeline-curve-scalar-3);
+}
+.rr-tl-swatches [data-hue='scalar-4'] {
+  --rr-swatch: var(--vj-timeline-curve-scalar-4);
+}
+.rr-tl-swatches [data-hue='scalar-5'] {
+  --rr-swatch: var(--vj-timeline-curve-scalar-5);
+}
+.rr-tl-swatches [data-hue='scalar-6'] {
+  --rr-swatch: var(--vj-timeline-curve-scalar-6);
+}
+.rr-tl-swatches [data-hue='scalar-7'] {
+  --rr-swatch: var(--vj-timeline-curve-scalar-7);
+}
+.rr-tl-swatches [data-hue='scalar-8'] {
+  --rr-swatch: var(--vj-timeline-curve-scalar-8);
+}
 .rr-tl-toolbar .rr-number,
 .rr-tl-detail .rr-number {
   flex: none;
