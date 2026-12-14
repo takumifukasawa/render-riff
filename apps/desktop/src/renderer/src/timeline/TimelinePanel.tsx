@@ -1308,6 +1308,7 @@ function TimelineViewBody({
                 hidden={session.hidden}
                 onToggleCurve={(id) => setSession((c) => (c ? toggleCurveHidden(c, id) : c))}
                 selectedKeys={selectedKeyIds}
+                selection={selection.keys}
                 colorParams={edit?.colorIds ?? null}
                 onSize={onSize}
                 edit={target ? laneEdit.curves : null}
