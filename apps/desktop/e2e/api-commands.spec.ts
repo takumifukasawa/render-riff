@@ -117,6 +117,7 @@ const EXPECTED_EFFECTS: Record<string, string> = {
   'editor:timeline.setTangentMode': '',
   'editor:timeline.stepFrame': '',
   'editor:timeline.stop': '',
+  'editor:timeline.tangentMenu': '',
   'editor:timeline.toggleCurves': '',
   'editor:timeline.toggleRecord': '',
   'editor:timeline.undo': '',

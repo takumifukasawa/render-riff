@@ -28,7 +28,8 @@
  *   clip-relative) is required, and `name` / `director` when no panel shows a file.
  * - `timeline.goToKey` {delta} (Mod+[ / Mod+]), `timeline.toggleCurves`, `timeline.frameSelection`
  *   (F in Curves), `timeline.frameAllCurves` (A in Curves): through the panel hook; the view
- *   commands are enabled for the API while a panel is registered.
+ *   commands are enabled for the API while a panel is registered. `timeline.tangentMenu` (T, CE5c)
+ *   opens the key menu for the selected keys (the panel hook; needs a key selection).
  *
  * Keys and the palette need the Timeline panel focused; the external API (source `api`) has no
  * focus and runs them when they have something to act on.
@@ -259,6 +260,7 @@ const GO_TO_KEY_ARGS = {
 
 const CURVES_ONLY = 'Show the Curves view (Timeline: Toggle Curves)';
 const NO_CURVES = 'the Timeline panel has no Curves view yet';
+const NO_MENU = 'the Timeline panel has no key menu';
 const NO_KEYS = 'select keys (or pass {keys}) in the Timeline panel';
 
 const NO_KEY_TARGET =
@@ -652,6 +654,19 @@ export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
       enabled: viewEnabled,
       disabledReason: FOCUS_REASON,
       args: GO_TO_KEY_ARGS,
+    },
+    {
+      id: 'timeline.tangentMenu',
+      title: 'Timeline: Open the tangent / interpolation menu for the selected keys',
+      run: () => {
+        const p = needPanel();
+        if (!p.tangentMenu) throw createApiError('disabled', NO_MENU, { reason: 'noMenu' });
+        return p.tangentMenu();
+      },
+      enabled: (_a, source) =>
+        (source === 'api' ? deps.panel() !== null : deps.focused()) &&
+        (deps.panel()?.selectedKeys?.().length ?? 0) > 0,
+      disabledReason: `${FOCUS_REASON}; ${NO_KEYS}`,
     },
     {
       id: 'timeline.toggleCurves',

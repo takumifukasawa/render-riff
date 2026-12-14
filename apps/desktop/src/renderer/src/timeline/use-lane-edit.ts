@@ -31,6 +31,7 @@ import { yToValue, type CurveId, type CurvesScale, type ShownCurve } from './cur
 import { boxCurves, planCurvesPress } from './curves-press';
 import { cancelDrag, endDrag, modsDrag, moveDrag, startDrag, type Drag } from './edit-drag';
 import {
+  keyRefsAt,
   keysInRect,
   marqueeSelection,
   planPress,
@@ -121,6 +122,12 @@ export type LaneEdit = {
   curveDrag: Drag | null;
   /** Escape during a drag or a marquee: cancel. True when it did. */
   cancel: () => boolean;
+  /**
+   * CE5c: a right-click at the pointer (`currentTarget` = the lane area, either view). When it is
+   * on a key (Curves: or a handle) the key is selected unless it is already (so the menu acts on
+   * the selection that holds it) and this returns true; else false.
+   */
+  pickKeyAt: (e: { clientX: number; clientY: number; currentTarget: HTMLElement }) => boolean;
 };
 
 const sameKeys = (a: readonly KeyRef[], b: readonly KeyRef[]): boolean =>
@@ -499,5 +506,50 @@ export function useLaneEdit(
     return true;
   };
 
-  return { marquee, invalid, dragging, lanes, ruler, curves, box, curveDrag, cancel };
+  const pickKeyAt: LaneEdit['pickKeyAt'] = (e) => {
+    const l = liveRef.current;
+    if (!target || press.current) return false;
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    const y = e.clientY - r.top;
+    let refs: KeyRef[] = [];
+    if (l.curves) {
+      const hit = hitCurves({
+        asset: l.asset,
+        curves: l.curves.visible,
+        selection: l.selection.keys,
+        scale: l.curves.scale,
+        x,
+        y,
+        cycle: null,
+      });
+      if (hit.kind === 'key' || hit.kind === 'handle') refs = [hit.key];
+    } else {
+      const hit = hitTest({
+        rows: l.rows,
+        viewport: l.viewport,
+        rowHeight: l.rowH,
+        x,
+        y: y + l.scrollTop,
+      });
+      if (hit.kind === 'key') refs = keyRefsAt(l.asset, hit.row, hit.key);
+    }
+    if (refs.length === 0) return false;
+    const held = new Set(l.selection.keys.map(keyRefId));
+    if (!refs.some((k) => held.has(keyRefId(k)))) select({ keys: refs, clips: [] });
+    return true;
+  };
+
+  return {
+    marquee,
+    invalid,
+    dragging,
+    lanes,
+    ruler,
+    curves,
+    box,
+    curveDrag,
+    cancel,
+    pickKeyAt,
+  };
 }

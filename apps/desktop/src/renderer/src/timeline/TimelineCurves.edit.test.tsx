@@ -9,6 +9,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createSceneRegistry, type Entity, type Scene } from '@render-riff/scene';
 import { evalCurve, type TimelineAsset, type TimelineKey } from '@render-riff/timeline';
+import { getWindowCommands } from '../commands/window-commands';
+import { registerCommands } from '../commands/registry';
 import { getTimelinePanel } from './commands-panel';
 import { curvesAsset, x1 } from './curve-fixtures';
 import { keyHandles } from './curve-hit';
@@ -212,7 +214,7 @@ describe('Curves editing in the Timeline panel (CE5b)', () => {
     const k = xKeys(docs)[1]!;
     expect(k.tangentMode).toBe('user');
     expect(typeof k.tangent).toBe('number');
-    expect(tid('timeline-curves').dataset.readout).toMatch(/^out -?\d+\.\d{3}\/f$/);
+    expect(tid('timeline-curves').dataset.readout).toMatch(/^out -?\d+\.\d{3}\/s$/);
     key('keydown', 'Alt', { altKey: true });
     runFrames();
     const b = xKeys(docs)[1]!;
@@ -316,5 +318,106 @@ describe('Curves editing in the Timeline panel (CE5b)', () => {
     expect(scaleOf().valueTop).not.toBe(framed.valueTop);
     act(() => tid('timeline-zoom-fit').click());
     expect(scaleOf()).toEqual(framed);
+  });
+});
+
+describe('Key menu (CE5c, 0033 D11)', () => {
+  let ran: { id: string; args: unknown }[] = [];
+  let off = () => {};
+  beforeEach(() => {
+    ran = [];
+    const log = (id: string) => ({
+      id,
+      title: id,
+      run: (args?: unknown) => void ran.push({ id, args }),
+    });
+    off = registerCommands(getWindowCommands(), [
+      log('timeline.setTangentMode'),
+      log('timeline.setInterpolation'),
+    ]);
+  });
+  afterEach(() => off());
+
+  const contextmenu = (x: number, y: number) => {
+    const e = new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: x,
+      clientY: y,
+    });
+    act(() => void tid('timeline-curves').dispatchEvent(e));
+    return e;
+  };
+  const menu = () => document.querySelector('[data-testid="timeline-key-menu"]');
+
+  it('a right-click on a key selects it and opens the menu; the items run the CE6 commands', () => {
+    curves();
+    const s = scaleOf();
+    const at = px(s, C1 + 20 * F, 10);
+    const e = contextmenu(at.x, at.y);
+    expect(e.defaultPrevented).toBe(true);
+    expect(getTimelinePanel()!.selectedKeys!()).toEqual([x1(20, F)]);
+    expect(menu()).not.toBeNull();
+    const items = [...document.querySelectorAll('[data-testid^="timeline-key-menu-"]')].map((n) =>
+      n.getAttribute('data-testid')!.replace('timeline-key-menu-', ''),
+    );
+    expect(items).toEqual(['auto', 'user', 'break', 'flat', 'linear', 'constant', 'cubic', 'ease']);
+    act(() => tid('timeline-key-menu-flat').click());
+    expect(menu()).toBeNull();
+    act(() => void contextmenu(at.x, at.y));
+    act(() => tid('timeline-key-menu-ease').click());
+    act(() => void contextmenu(at.x, at.y));
+    act(() => tid('timeline-key-menu-cubic').click());
+    expect(ran).toEqual([
+      { id: 'timeline.setTangentMode', args: { mode: 'flat' } },
+      { id: 'timeline.setInterpolation', args: { interpolation: 'ease', ease: 'sineInOut' } },
+      { id: 'timeline.setInterpolation', args: { interpolation: 'cubic' } },
+    ]);
+  });
+
+  it('a right-click on a key inside the selection keeps the whole selection', () => {
+    curves();
+    const s = scaleOf();
+    const a = px(s, C1 - 2 * F, 11);
+    const b = px(s, C1 + 22 * F, -1); // x keys at frames 0 and 20
+    pointer('pointerdown', a.x, a.y);
+    pointer('pointermove', b.x, b.y);
+    runFrames();
+    pointer('pointerup', b.x, b.y);
+    const before = getTimelinePanel()!.selectedKeys!();
+    expect(before.length).toBeGreaterThan(1);
+    const at = px(s, C1 + 20 * F, 10);
+    contextmenu(at.x, at.y);
+    expect(getTimelinePanel()!.selectedKeys!()).toEqual(before);
+    expect(menu()).not.toBeNull();
+  });
+
+  it('a right-click on empty space opens nothing', () => {
+    curves();
+    const s = scaleOf();
+    const at = px(s, C1 + 8 * F, 9);
+    const e = contextmenu(at.x, at.y);
+    expect(e.defaultPrevented).toBe(true);
+    expect(menu()).toBeNull();
+  });
+
+  it('T (the handle) opens the menu for the selected keys only', () => {
+    curves();
+    const h = getTimelinePanel()!;
+    act(() => void h.tangentMenu!());
+    expect(menu()).toBeNull();
+    const at = px(scaleOf(), C1 + 20 * F, 10);
+    pointer('pointerdown', at.x, at.y);
+    pointer('pointerup', at.x, at.y);
+    act(() => void h.tangentMenu!());
+    expect(menu()).not.toBeNull();
+    // Escape closes it
+    act(
+      () =>
+        void document
+          .querySelector('[role="menu"]')!
+          .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
+    );
+    expect(menu()).toBeNull();
   });
 });
