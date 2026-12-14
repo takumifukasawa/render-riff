@@ -96,7 +96,7 @@ const run = (reg: ReturnType<typeof createCommandRegistry>, id: string, args?: u
   runCommandFromApi(reg, { id, args });
 
 describe('timeline edit commands (TB5)', () => {
-  it('are the nine ids, listed for the palette / commands.list', () => {
+  it('are the ids, listed for the palette / commands.list', () => {
     const { reg } = fixture();
     expect(
       listCommandInfos(reg, 'editor')
@@ -113,6 +113,10 @@ describe('timeline edit commands (TB5)', () => {
         'goToEnd',
         'frameAll',
         'playPause',
+        'goToKey', // CE6
+        'toggleCurves',
+        'frameSelection',
+        'frameAllCurves',
       ]
         .map((n) => `timeline.${n}`)
         .sort(),

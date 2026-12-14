@@ -50,6 +50,9 @@ describe('keymap table (U01)', () => {
             const b = rows[j]!;
             // TB5: a panel-scoped row may precede a row with the same chord (scene.undo)
             if (a.scope === 'timeline' && b.scope === undefined) continue;
+            // CE6: F frames the keys while Curves is shown (the row is disabled in Dope), else all
+            if (a.command === 'timeline.frameSelection' && b.command === 'timeline.frameAll')
+              continue;
             expect(
               chordsOverlap(parseChord(a.key), parseChord(b.key), p),
               `${w}/${p}: ${a.key} (${a.command}) vs ${b.key} (${b.command})`,
