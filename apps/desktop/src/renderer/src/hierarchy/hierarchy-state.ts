@@ -3,6 +3,7 @@
  * outside it: which entity is being renamed (command `scene.rename` / F2 starts it, the panel
  * shows the field). One per page; plain data + functions.
  */
+import { escapeClaimed } from '../kit/escape-claims';
 import { useSyncExternalStore } from 'react';
 import type { SelectionItem } from '../selection/selection';
 
@@ -127,4 +128,23 @@ export function focusScope(el: Element | null): FocusScope {
 /** Whether the entity keys (delete / duplicate / rename) act with the focus on `el`. */
 export function entityKeysEnabled(el: Element | null, hasSelection: boolean): boolean {
   return hasSelection && focusScope(el) === 'scene-edit';
+}
+
+/** Open menus, dialogs and the palette own Escape (they close themselves). */
+const OVERLAYS = '[role="menu"], [role="dialog"], [role="listbox"], [role="tooltip"]';
+
+/**
+ * FX1 (decision 0034 §2): whether Escape clears the selection with the focus on `el`. In the
+ * Hierarchy, the Scene view or the Inspector, outside text fields and the code editor, with no
+ * overlay open and no Escape claim (a drag in progress); never with nothing selected. The
+ * Timeline panel is none of those scopes, so its own Escape stays.
+ */
+export function escapeDeselectEnabled(el: Element | null, hasSelection: boolean): boolean {
+  if (!hasSelection || !el) return false;
+  const doc = el.ownerDocument;
+  if (doc.querySelector(OVERLAYS)) return false;
+  if (escapeClaimed()) return false;
+  const scope = focusScope(el);
+  if (scope === 'code' || scope === 'text') return false;
+  return scope === 'scene-edit' || el.closest('[data-slot="inspector"]') !== null;
 }

@@ -64,6 +64,7 @@ import { getAppSelection, getSelection, setSelection } from '../selection/select
 import {
   entityItems,
   entityKeysEnabled,
+  escapeDeselectEnabled,
   focusScope,
   getHierarchyState,
   selectedEntityIds,
@@ -155,6 +156,24 @@ export function startSceneEditCommands(reg: CommandRegistry): () => void {
       enabled: inSceneEditWithSelection,
       disabledReason: SCOPE_REASON,
       effects: ['destructive'],
+    },
+    {
+      id: 'scene.deselect',
+      title: 'Deselect all',
+      // selection is not an undo step
+      run: () => setSelection(getAppSelection(), []),
+      enabled: (_args, source) => {
+        const has = getSelection(getAppSelection()).length > 0;
+        if (source === 'api') return has;
+        return (
+          !timelinePanelHasFocus() &&
+          escapeDeselectEnabled(
+            typeof document === 'undefined' ? null : document.activeElement,
+            has,
+          )
+        );
+      },
+      disabledReason: 'Nothing selected, or Escape belongs to the focused control',
     },
     {
       id: 'scene.duplicate',

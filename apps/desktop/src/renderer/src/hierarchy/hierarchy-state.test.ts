@@ -6,12 +6,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { parseChord } from '../commands/chord';
 import { keymapFor } from '../commands/keymap';
 import { createCommandRegistry, registerCommand } from '../commands/registry';
+import { addEscapeClaim } from '../kit/escape-claims';
 import { dispatchKey } from '../commands/window-commands';
 import {
   addSceneEditScope,
   createHierarchyState,
   entityItems,
   entityKeysEnabled,
+  escapeDeselectEnabled,
   focusScope,
   sceneEditScopeOf,
   sceneEditScopeProps,
@@ -189,5 +191,77 @@ describe('entity keys follow the focus (real predicate, real keymap rows)', () =
     // no selection: never
     (document.getElementById('tree') as HTMLElement).focus();
     expect(entityKeysEnabled(document.activeElement, false)).toBe(false);
+  });
+});
+
+describe('Escape deselects (FX1, decision 0034 §2)', () => {
+  const html = `
+    <div data-slot="hierarchy"><div id="tree" role="tree" tabindex="0"></div>
+      <input id="rename" type="text"></div>
+    <div data-scene-edit-scope="scene-view"><canvas id="view" tabindex="0"></canvas></div>
+    <div data-slot="inspector">
+      <div id="spin" role="spinbutton" tabindex="0"></div>
+      <input id="search" type="text"></div>
+    <div data-slot="timeline"><div id="tl" tabindex="0"></div></div>
+    <div id="other" tabindex="0"></div>`;
+  const el = (id: string) => document.getElementById(id);
+
+  it('works in the Hierarchy, the Scene view and the Inspector; not in text fields or elsewhere', () => {
+    dom(html);
+    for (const [id, want] of [
+      ['tree', true],
+      ['view', true],
+      ['spin', true],
+      ['rename', false],
+      ['search', false],
+      ['other', false],
+    ] as const)
+      expect(escapeDeselectEnabled(el(id), true), id).toBe(want);
+  });
+
+  it('does nothing with nothing selected', () => {
+    dom(html);
+    expect(escapeDeselectEnabled(el('tree'), false)).toBe(false);
+  });
+
+  it('yields to a menu / dialog, and to a claimed Escape (drag, Pilot)', () => {
+    dom(`${html}<div role="menu"></div>`);
+    expect(escapeDeselectEnabled(el('tree'), true)).toBe(false);
+    dom(`${html}<div role="dialog"></div>`);
+    expect(escapeDeselectEnabled(el('view'), true)).toBe(false);
+    dom(html);
+    let busy = true;
+    const off = addEscapeClaim(() => busy);
+    expect(escapeDeselectEnabled(el('view'), true)).toBe(false);
+    busy = false;
+    expect(escapeDeselectEnabled(el('view'), true)).toBe(true);
+    off();
+    busy = true;
+    expect(escapeDeselectEnabled(el('view'), true)).toBe(true);
+  });
+
+  it('the keymap binds Escape to scene.deselect, run only when enabled', () => {
+    const entries = keymapFor('editor').map((entry) => ({ entry, chord: parseChord(entry.key) }));
+    for (const enabled of [true, false]) {
+      const reg = createCommandRegistry();
+      const run = vi.fn();
+      registerCommand(reg, {
+        id: 'scene.deselect',
+        title: 'Deselect all',
+        run,
+        enabled: () => enabled,
+      });
+      const e = {
+        key: 'Escape',
+        metaKey: false,
+        ctrlKey: false,
+        shiftKey: false,
+        altKey: false,
+        preventDefault: vi.fn(),
+        stopPropagation: vi.fn(),
+      };
+      expect(dispatchKey(reg, entries, e, 'mac')).toBe(enabled ? 'scene.deselect' : null);
+      expect(e.preventDefault).toHaveBeenCalledTimes(enabled ? 1 : 0);
+    }
   });
 });

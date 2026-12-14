@@ -83,6 +83,7 @@ const EXPECTED_EFFECTS: Record<string, string> = {
   'editor:scene.addCubeChild': '',
   'editor:scene.addSdf': '',
   'editor:scene.delete': 'destructive',
+  'editor:scene.deselect': '',
   'editor:scene.duplicate': '',
   'editor:scene.keepAfterStop': '',
   'editor:scene.new': 'dialog',

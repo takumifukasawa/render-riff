@@ -315,3 +315,51 @@ test('V6R01: Add Component gives an Empty a primary (Light); Remove on the prima
     window.__renderRiffTest!.scene!.apply!([{ op: 'remove', id: 'v6r01-empty' }]),
   );
 });
+
+test('FX1: Escape clears the selection in the Hierarchy and the Scene view; the Inspector shows the global sections', async ({
+  hook,
+}) => {
+  const { editor } = hook;
+  await editor.evaluate(() =>
+    window.__renderRiffTest!.scene!.apply!([
+      {
+        op: 'add',
+        entities: [
+          {
+            id: 'fx1-empty',
+            name: 'FX1 Empty',
+            parent: null,
+            transform: { t: [0, 0, 0], r: [0, 0, 0], s: [1, 1, 1] },
+            components: [],
+          },
+        ],
+      },
+    ]),
+  );
+  const selectedCount = () =>
+    editor.evaluate(
+      () =>
+        document.querySelectorAll('[data-testid^="hierarchy-row-"][aria-selected="true"]').length,
+    );
+  await withLayout(editor, 'production', async () => {
+    await activateTab(editor, 'Hierarchy');
+    const row = editor.getByTestId('hierarchy-row-fx1-empty');
+    await row.click();
+    await expect(editor.getByTestId('inspector-actor-type')).toHaveText('Empty');
+    await editor.keyboard.press('Escape');
+    await expect(section(editor, 'render')).toBeVisible();
+    await expect.poll(selectedCount).toBe(0);
+
+    // the Scene view: focus its root, select again, Escape
+    await row.click();
+    await expect(editor.getByTestId('inspector-actor-type')).toHaveText('Empty');
+    await activateTab(editor, 'Scene view');
+    await editor.getByTestId('scene-view').focus();
+    await editor.keyboard.press('Escape');
+    await expect(section(editor, 'render')).toBeVisible();
+    await expect.poll(selectedCount).toBe(0);
+  });
+  await editor.evaluate(() =>
+    window.__renderRiffTest!.scene!.apply!([{ op: 'remove', id: 'fx1-empty' }]),
+  );
+});
