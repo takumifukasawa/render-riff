@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { createSceneRegistry, registerComponentType } from '@render-riff/scene';
+import { createTimelineAsset } from '@render-riff/timeline';
 import { ent, sampleAsset, sceneOf } from './view-model-fixtures';
 import {
   buildRows,
@@ -123,5 +125,48 @@ describe('memo', () => {
     const x = f(a, c);
     expect(f(a, c)).toBe(x);
     expect(f(a, new Set())).not.toBe(x);
+  });
+});
+
+describe('RC2 M3: colour props of components are r / g / b', () => {
+  const registry = createSceneRegistry();
+  registerComponentType(registry, {
+    id: 'spin',
+    label: 'Spin',
+    owner: 'project',
+    addable: true,
+    defaultData: () => ({}),
+    props: [
+      { key: 'tint', kind: 'color', label: 'Tint', default: [1, 1, 1] },
+      { key: 'axis', kind: 'vec3', label: 'Axis', default: [0, 1, 0] },
+    ],
+  });
+  const key = { tick: 0, value: 0, interpolation: 'linear' as const };
+  const asset = createTimelineAsset(24_000);
+  asset.tracks = [
+    {
+      id: 'mv',
+      kind: 'property',
+      binding: 'Cam',
+      clips: [
+        {
+          id: 'c',
+          start: 0,
+          duration: 1000,
+          curves: [0, 1, 2].flatMap((channel) => [
+            { component: 'spin', property: 'tint', channel, keys: [key] },
+            { component: 'spin', property: 'axis', channel, keys: [key] },
+          ]),
+        },
+      ],
+    },
+  ];
+  it('by the registry prop kind, never by name', () => {
+    const rows = buildRows({ asset, scene, declaredParams: null, registry });
+    const cam = rows[0]!;
+    const labels = (label: string) =>
+      cam.children.find((c) => c.label === `spin ${label}`)!.children.map((c) => c.label);
+    expect(labels('tint')).toEqual(['r', 'g', 'b']);
+    expect(labels('axis')).toEqual(['x', 'y', 'z']);
   });
 });

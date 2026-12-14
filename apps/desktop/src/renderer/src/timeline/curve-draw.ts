@@ -14,6 +14,7 @@ import {
   type Extrapolation,
   type TimelineAsset,
 } from '@render-riff/timeline';
+import type { SceneRegistry } from '@render-riff/scene';
 import { curveColor, drawEndLine, type TimelineTokens } from '../kit';
 import { keyHandles } from './curve-hit';
 import {
@@ -26,7 +27,7 @@ import {
 } from './curve-view';
 import { keyRefId, type GestureClip } from './gesture-refs';
 import { rulerTicks, tickToX, xToTick } from './view-model-time';
-import { channelLabel } from './view-model-rows';
+import { channelLabel, isColorPropCurve } from './view-model-rows';
 
 /** Keys nearer than this (px) to the last drawn one on a curve are not drawn again (a selected key always is). */
 export const CURVE_KEY_MIN_PX = 2;
@@ -36,6 +37,9 @@ export const GRID_MIN_PX = 40;
 const HANDLE_MARK_PX = 3;
 /** Padding (px) around the readout text and from the canvas edges. */
 const PAD = 4;
+
+/** Drawn in the corner when no curve is drawn (RC2 M4). */
+export const EMPTY_HINT = 'No curves shown. Pick a row with number keys, or select keys.';
 
 /** What the painter marks (selected keys: `keyRefId`; `invalid`: the drag is at a position it cannot apply). */
 export type CurvesMarks = {
@@ -80,17 +84,27 @@ const hueColor = (t: NonNullable<TimelineTokens['curves']>, hue: ShownCurve['hue
     : curveColor(t, hue as 'x' | 'y' | 'z' | 'w');
 
 /**
- * The letter at a curve's right end: x y z w, or r g b a when the param track's declared type is
- * colour (decided by `colorParams`, never by name); `value` for a single-value curve.
+ * The text at a curve's right end: the letter x y z w, or r g b a when the curve is colour (a
+ * param track's declared type, `colorParams`, or a component prop of kind `color` in `registry`;
+ * never by name); `value` for a single-value curve. When several properties are shown the
+ * property's short name leads (`Pos x`, `Scl x`); a single-value curve is just that name.
  */
 export function curveLabelOf(
   asset: TimelineAsset,
   c: ShownCurve,
   colorParams?: ReadonlySet<string> | null,
+  registry?: SceneRegistry,
 ): string {
   const track = asset.tracks.find((t) => t.id === c.trackId);
-  const color = track?.kind === 'param' && !!colorParams?.has(track.param);
-  return channelLabel(c.channel, color);
+  let color = track?.kind === 'param' && !!colorParams?.has(track.param);
+  if (!color && track?.kind === 'property') {
+    const curve = curveInstances(asset, c)[0]?.curve;
+    color =
+      !!curve && isColorPropCurve(curve as { component?: string; property?: string }, registry);
+  }
+  const letter = channelLabel(c.channel, color);
+  if (c.prop == null) return letter;
+  return c.channel === undefined ? c.prop : `${c.prop} ${letter}`;
 }
 
 function diamond(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
@@ -346,6 +360,13 @@ export function drawCurves(
   drawGrid(ctx, w, h, t, s);
   drawEndLine(ctx, t, tickToX(s.scale, s.duration), w, h);
   const out: Drawn = { vertices: 0, keys: 0, handles: 0 };
+  if (s.curves.length === 0) {
+    ctx.font = t.font;
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = t.rulerFg;
+    ctx.fillText(EMPTY_HINT, PAD * 2, PAD * 2);
+  }
   for (const c of s.curves) {
     drawCurve(ctx, w, h, t, s, c, s.marks?.keys, out);
     stats.curves++;

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createSceneRegistry, registerComponentType } from '@render-riff/scene';
 import { createTimelineAsset, type TimelineAsset } from '@render-riff/timeline';
 import { curveBinds, toShownCurves, type CurvesScale } from './curve-view';
 import { curveLabelOf, drawCurves, gridStep, stepDecimals, type CurvesScene } from './curve-draw';
@@ -192,6 +193,74 @@ describe('labels', () => {
     const t = curvesAsset();
     const [x] = ids(X);
     expect(curveLabelOf(t, x!, new Set(['mv']))).toBe('x');
+  });
+});
+
+describe('RC2 M2 / M3: curve labels', () => {
+  const registry = createSceneRegistry();
+  registerComponentType(registry, {
+    id: 'spin',
+    label: 'Spin',
+    owner: 'project',
+    addable: true,
+    defaultData: () => ({}),
+    props: [{ key: 'tint', kind: 'color', label: 'Tint', default: [1, 1, 1] }],
+  });
+  const key = { tick: 0, value: 0, interpolation: 'linear' as const };
+  const asset = createTimelineAsset(24_000);
+  asset.tracks = [
+    {
+      id: 'mv',
+      kind: 'property',
+      binding: 'Cam',
+      clips: [
+        {
+          id: 'c',
+          start: 0,
+          duration: 1000,
+          curves: [
+            { property: 'transform.t', channel: 0, keys: [key] },
+            { property: 'transform.s', channel: 0, keys: [key] },
+            { component: 'spin', property: 'tint', channel: 1, keys: [key] },
+          ],
+        },
+      ],
+    },
+  ];
+  it('a component colour prop reads r g b a (registry prop kind)', () => {
+    const [g] = toShownCurves([{ trackId: 'mv', curve: 'spin/tint:1' }], asset);
+    expect(curveLabelOf(asset, g!, null, registry)).toBe('g');
+    expect(curveLabelOf(asset, g!, null, createSceneRegistry())).toBe('y');
+  });
+  it('several properties: the label names the property', () => {
+    const shown = toShownCurves(
+      [
+        { trackId: 'mv', curve: 'transform.t:0' },
+        { trackId: 'mv', curve: 'transform.s:0' },
+        { trackId: 'mv', curve: 'spin/tint:1' },
+      ],
+      asset,
+    );
+    expect(shown.map((c) => curveLabelOf(asset, c, null, registry))).toEqual([
+      'Pos x',
+      'Scl x',
+      'tint g',
+    ]);
+  });
+});
+
+describe('RC2 M4: empty view', () => {
+  it('no shown curves: one hint line, nothing else drawn for curves', () => {
+    const { calls } = run({ curves: [] });
+    expect(
+      calls.some((c) => c.op === 'fillText' && /No curves shown/.test(String(c.args[0]))),
+    ).toBe(true);
+  });
+  it('with curves there is no hint', () => {
+    const { calls } = run({ curves: ids(X) });
+    expect(
+      calls.some((c) => c.op === 'fillText' && /No curves shown/.test(String(c.args[0]))),
+    ).toBe(false);
   });
 });
 

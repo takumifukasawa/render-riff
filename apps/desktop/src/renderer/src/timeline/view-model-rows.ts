@@ -16,7 +16,7 @@ import {
   type TimelineBindingSource,
   type TimelineTrack,
 } from '@render-riff/timeline';
-import type { Entity, Scene } from '@render-riff/scene';
+import { sceneRegistry, type Entity, type Scene, type SceneRegistry } from '@render-riff/scene';
 
 export type RowKind = 'binding' | 'property' | 'channel' | 'param' | 'activation' | 'event';
 
@@ -83,6 +83,8 @@ export type RowsInput = {
   declaredParams: ReadonlySet<string> | null;
   /** Ids of the declared params whose type is `color` (channels r / g / b / a, never by name). */
   colorParams?: ReadonlySet<string> | null;
+  /** Where component prop kinds come from (default: the app-wide `sceneRegistry`). */
+  registry?: SceneRegistry;
 };
 
 const TRANSFORM_LABEL: Record<string, string> = {
@@ -93,6 +95,20 @@ const TRANSFORM_LABEL: Record<string, string> = {
 const XYZ = ['x', 'y', 'z', 'w'];
 
 const RGBA = ['r', 'g', 'b', 'a'];
+
+/**
+ * Whether a property curve addresses a component prop whose declared kind is `color` (the
+ * registry's prop metadata, never the name). Transform curves and props without metadata are not.
+ */
+export function isColorPropCurve(
+  c: { component?: string; property?: string },
+  registry: SceneRegistry = sceneRegistry,
+): boolean {
+  if (c.component === undefined || c.property === undefined) return false;
+  const hash = c.component.lastIndexOf('#');
+  const type = hash < 0 ? c.component : c.component.slice(0, hash);
+  return registry.components.get(type)?.props?.find((m) => m.key === c.property)?.kind === 'color';
+}
 
 /** The label of a channel row / curve letter: x y z w, or r g b a for a colour value. */
 export const channelLabel = (c: number | undefined, color = false): string =>
@@ -205,9 +221,33 @@ function propInfo(c: PropertyCurve): PropInfo {
   return { key: c.property, label: TRANSFORM_LABEL[c.property] ?? c.property, component: null };
 }
 
+/**
+ * The name of one curve as the rows show it: `Position x`, `light intensity`, `post.bloom r`
+ * (the property row label plus the channel letter; colour by declared type, never by name).
+ */
+export function curveRowLabel(
+  track: TimelineTrack,
+  curve: PropertyCurve | { channel?: number },
+  colorParams?: ReadonlySet<string> | null,
+  registry?: SceneRegistry,
+): string {
+  if (track.kind === 'param') {
+    const letter =
+      curve.channel === undefined
+        ? ''
+        : channelLabel(curve.channel, !!colorParams?.has(track.param));
+    return letter ? `${track.param} ${letter}` : track.param;
+  }
+  if (!('property' in curve)) return track.id;
+  const label = propInfo(curve).label;
+  return curve.channel === undefined
+    ? label
+    : `${label} ${channelLabel(curve.channel, isColorPropCurve(curve, registry))}`;
+}
+
 /** Build the row tree (roots in first-appearance order of the bindings / params). */
 export function buildRows(input: RowsInput): Row[] {
-  const { asset, scene, director, declaredParams, colorParams } = input;
+  const { asset, scene, director, declaredParams, colorParams, registry } = input;
   const resolver = scene ? createBindingResolver(scene, director) : null;
   const roots: Row[] = [];
   const bindingRows = new Map<string, Row>();
@@ -343,7 +383,7 @@ export function buildRows(input: RowsInput): Row[] {
               ch = makeRow(
                 `${pid}/ch:${curve.channel}`,
                 'channel',
-                channelLabel(curve.channel),
+                channelLabel(curve.channel, isColorPropCurve(curve, registry)),
                 p.row.problem,
                 t.id,
               );
@@ -433,7 +473,8 @@ const sameInput = (a: RowsInput, b: RowsInput): boolean =>
   a.scene === b.scene &&
   a.director === b.director &&
   a.declaredParams === b.declaredParams &&
-  a.colorParams === b.colorParams;
+  a.colorParams === b.colorParams &&
+  a.registry === b.registry;
 
 /** `buildRows` that returns the previous tree while the input objects are identical. */
 export function createRowsMemo(): (input: RowsInput) => Row[] {

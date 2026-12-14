@@ -21,6 +21,7 @@ import {
   clipExtrapolationOps,
   INTERPOLATIONS,
   interpolationOps,
+  keyCurveName,
   keyValueOps,
   NAMED_EASINGS,
   tangentFieldOps,
@@ -210,7 +211,7 @@ export function TimelineDetail({
     <div className="rr-tl-detail" data-testid="timeline-detail" data-kind={detail.kind}>
       <span className="rr-truncate rr-tl-detail-name">
         {detail.kind === 'key'
-          ? `Key ${detail.ref.curve} @ ${frames(detail.tick)}`
+          ? `${keyCurveName(asset, detail.ref)} @ ${frames(detail.tick)}`
           : `${detail.refs.length} keys`}
       </span>
       {detail.kind === 'key' && (
@@ -243,7 +244,7 @@ export function TimelineDetail({
             : INTERP_OPTIONS.map((o) => ({ ...o, disabled: o.value !== 'constant' }))
         }
         value={interpolation}
-        placeholder="Mixed"
+        placeholder="—"
         onChange={(v) => setInterp(v as Interpolation)}
       />
       {interpolation === 'ease' && (
@@ -253,7 +254,7 @@ export function TimelineDetail({
           testId="timeline-detail-ease"
           options={EASE_OPTIONS}
           value={ease}
-          placeholder="Mixed"
+          placeholder="—"
           onChange={(v) =>
             apply(interpolationOps(asset, refs, 'ease', v as NamedEasing), 'Key ease')
           }
