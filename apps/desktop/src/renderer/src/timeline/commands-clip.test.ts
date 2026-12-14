@@ -10,6 +10,7 @@ import {
   registerCommands,
 } from '../commands/registry';
 import { dispatchKey } from '../commands/window-commands';
+import { pickedRowTrack } from './clip-commands';
 import { timelineEditCommands } from './commands';
 import type { ClipPanelContext, TimelinePanelHandle } from './commands-panel';
 import { applyTimelineSnapshot, createTimelineDocs, timelineDoc, timelineDocFile } from './docs';
@@ -362,6 +363,16 @@ describe('clip commands (api)', () => {
       reason: 'overlap',
     });
     expect([on('t'), on('u')]).toEqual([1, 1]);
+  });
+
+  it('the most recent pick wins, both orders (S2, pickedRowTrack)', () => {
+    // row picked after the clip: the row is the target
+    expect(pickedRowTrack('u', true, 'row')).toBe('u');
+    // clip picked after the row: the row is hidden, the clip's track is the target
+    expect(pickedRowTrack('u', true, 'clip')).toBeNull();
+    // no clip selected: the row stays whatever came last
+    expect(pickedRowTrack('u', false, 'clip')).toBe('u');
+    expect(pickedRowTrack(null, true, 'row')).toBeNull();
   });
 
   it('keys / palette need the panel focus, the API does not', () => {

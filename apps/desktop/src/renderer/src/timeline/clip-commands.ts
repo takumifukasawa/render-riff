@@ -192,9 +192,24 @@ function targetClip(
   return track && clip ? { trackId: track.id, clipId: clip.id } : null;
 }
 
+/** What the user picked last in the panel (a track row or a clip). */
+export type LastPick = 'row' | 'clip';
+
 /**
- * The track an add / paste goes to: `track`, else the picked row (the row click is the most recent
- * explicit choice of a track; a clip click does not move the row), else the selected clip's.
+ * The picked row as the clip commands see it: the most recent pick wins, so a clip picked after
+ * the row hides the row (its track is the target through the selection).
+ */
+export function pickedRowTrack(
+  row: string | null,
+  clipsSelected: boolean,
+  last: LastPick,
+): string | null {
+  return clipsSelected && last === 'clip' ? null : row;
+}
+
+/**
+ * The track an add / paste goes to: `track`, else the picked row (`ctx.trackId()`: null once a clip was
+ * picked after the row, see `pickedRowTrack`), else the selected clip's.
  */
 function targetTrack(a: ClipArgs, ctx: ClipPanelContext | undefined): string | null {
   return a.track ?? ctx?.trackId() ?? ctx?.selectedClips()[0]?.trackId ?? null;
