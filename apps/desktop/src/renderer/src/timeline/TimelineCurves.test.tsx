@@ -181,21 +181,32 @@ describe('Curves view in the Timeline panel (CE5a)', () => {
     expect(sw().getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('the first entry frames the shown curves; later entries keep the zoom', () => {
+  it('the first entry frames the shown values and keeps the Dope time zoom; later entries keep the zoom', () => {
     mount();
     act(() => tid('timeline-row-binding:Cam').click());
+    act(() => tid('timeline-zoom-in').click());
+    const ruler = () =>
+      [...document.querySelectorAll('.rr-tl-ruler-label')].map(
+        (e) => `${(e as HTMLElement).dataset.frame}@${(e as HTMLElement).style.transform}`,
+      );
+    const dopeRuler = ruler();
+    expect(dopeRuler.length).toBeGreaterThan(0);
     mode('curves');
     const first = view();
     expect(first.ppv).toBeGreaterThan(0);
-    // curves span ticks 4000..12000 of 240000: framed far tighter than the whole timeline
-    expect(first.ppt).toBeGreaterThan(800 / 240_000 + 1e-9);
+    // RC1 (0033 §5-1 "the toggle keeps the time zoom"): the first entry frames only the values;
+    // the time axis stays the Dope one
+    expect(ruler()).toEqual(dopeRuler);
+    mode('dope');
+    expect(ruler()).toEqual(dopeRuler);
     act(() => tid('timeline-zoom-in').click());
+    mode('curves');
     const zoomed = view();
     expect(zoomed.ppt).toBeGreaterThan(first.ppt);
+    expect(zoomed.ppv).toBe(first.ppv);
     mode('dope');
     mode('curves');
-    expect(view().ppt).toBe(zoomed.ppt);
-    expect(view().origin).toBe(zoomed.origin);
+    expect(view()).toEqual(zoomed);
   });
 
   it('the panel handle: curvesShown / toggleCurves / frameSelection / frameAllCurves', () => {

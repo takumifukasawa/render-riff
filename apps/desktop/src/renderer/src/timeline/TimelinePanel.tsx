@@ -672,8 +672,9 @@ function TimelineViewBody({
     );
     if (next !== prev) setSession(next);
   }, [mode, asset, selectedRow, selection.keys]);
+  /** Frame the shown curves (the selected keys when given); `valueOnly` keeps the time viewport. */
   const frameShown = useCallback(
-    (s: CurvesSession, keys: readonly KeyRef[] = []) => {
+    (s: CurvesSession, keys: readonly KeyRef[] = [], valueOnly = false) => {
       const scale =
         lanes.w > 0 && lanes.h > 0
           ? frameCurves({
@@ -685,13 +686,14 @@ function TimelineViewBody({
             })
           : null;
       if (!scale) return false;
-      setViewport(
-        clampViewport(
-          { originTick: scale.originTick, pxPerTick: scale.pxPerTick },
-          asset.duration,
-          lanes.w,
-        ),
-      );
+      if (!valueOnly)
+        setViewport(
+          clampViewport(
+            { originTick: scale.originTick, pxPerTick: scale.pxPerTick },
+            asset.duration,
+            lanes.w,
+          ),
+        );
       setValueRange({ valueTop: scale.valueTop, pxPerValue: scale.pxPerValue });
       return true;
     },
@@ -711,7 +713,8 @@ function TimelineViewBody({
     setSession(next);
     if (!framed.current && lanes.w > 0 && lanes.h > 0) {
       framed.current = true;
-      if (!frameShown(next)) setValueRange(defaultValueRange(lanes.h));
+      // RC1 (0033 §5-1): the toggle keeps the time zoom, so the first entry frames the values only
+      if (!frameShown(next, [], true)) setValueRange(defaultValueRange(lanes.h));
     }
     modeRef.current = 'curves';
     setMode('curves');

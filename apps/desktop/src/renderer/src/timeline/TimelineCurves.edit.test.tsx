@@ -355,6 +355,8 @@ describe('Curves editing in the Timeline panel (CE5b)', () => {
 
   it('Fit in Curves frames the values as A does', () => {
     curves();
+    // (the first entry keeps the Dope time zoom, RC1: Fit frames time and values)
+    act(() => tid('timeline-zoom-fit').click());
     const framed = scaleOf();
     // pan the values away (middle drag), then Fit
     pointer('pointerdown', 100, 100, { button: 1 });
