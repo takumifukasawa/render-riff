@@ -83,7 +83,26 @@ export const KEYMAP: readonly KeymapEntry[] = [
   },
   { key: 'Home', command: 'timeline.goToStart', windows: ['editor'], scope: 'timeline' },
   { key: 'End', command: 'timeline.goToEnd', windows: ['editor'], scope: 'timeline' },
+  // CE6 (0033 D11 / D13): F frames the selected keys in Curves, else (disabled there) the whole
+  // timeline; A frames every curve (Curves only); Mod+[ / Mod+] go to the previous / next key.
+  // The `T` tangent menu is a panel gesture (CE5c).
+  { key: 'F', command: 'timeline.frameSelection', windows: ['editor'], scope: 'timeline' },
   { key: 'F', command: 'timeline.frameAll', windows: ['editor'], scope: 'timeline' },
+  { key: 'A', command: 'timeline.frameAllCurves', windows: ['editor'], scope: 'timeline' },
+  {
+    key: 'Mod+[',
+    command: 'timeline.goToKey',
+    args: { delta: -1 },
+    windows: ['editor'],
+    scope: 'timeline',
+  },
+  {
+    key: 'Mod+]',
+    command: 'timeline.goToKey',
+    args: { delta: 1 },
+    windows: ['editor'],
+    scope: 'timeline',
+  },
   { key: 'Space', command: 'timeline.playPause', windows: ['editor'], scope: 'timeline' },
   { key: 'Mod+Z', command: 'scene.undo', windows: ['editor'] },
   { key: 'Mod+Shift+Z', command: 'scene.redo', windows: ['editor'] },

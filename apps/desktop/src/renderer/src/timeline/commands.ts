@@ -21,6 +21,15 @@
  *   (an existing key's value is replaced). One timeline undo step, never a scene write; the answer
  *   {seq, file, director, tick, frame, action, keys}.
  *
+ * - `timeline.setTangentMode` {mode, keys?, name?, director?} / `timeline.setInterpolation`
+ *   {interpolation, ease?, keys?, name?, director?} (decision 0033 D13): the keys' tangent mode /
+ *   segment interpolation as ONE undo step; answer {seq, file, keys, skipped}. The editor acts on
+ *   the panel's key selection; from the API `keys` ([{track, clip, curve, tick}], tick
+ *   clip-relative) is required, and `name` / `director` when no panel shows a file.
+ * - `timeline.goToKey` {delta} (Mod+[ / Mod+]), `timeline.toggleCurves`, `timeline.frameSelection`
+ *   (F in Curves), `timeline.frameAllCurves` (A in Curves): through the panel hook; the view
+ *   commands are enabled for the API while a panel is registered.
+ *
  * Keys and the palette need the Timeline panel focused; the external API (source `api`) has no
  * focus and runs them when they have something to act on.
  */
@@ -41,6 +50,7 @@ import { playTimeline, seekTimeline, type TimelineTransport } from '../api/timel
 import {
   canRedoTimelineDoc,
   canUndoTimelineDoc,
+  editTimelineDoc,
   redoTimelineDoc,
   timelineDoc,
   undoTimelineDoc,
@@ -48,6 +58,12 @@ import {
 } from './docs';
 import { getTimelineDocs } from './docs-boot';
 import { getTimelinePanel, timelineFocused, type TimelinePanelHandle } from './commands-panel';
+import {
+  apiKeyRefs,
+  curveKeyRefs,
+  interpolationOps,
+  type InterpolationOpsResult,
+} from './tangent-commands';
 import { getAppRecordState } from './record-state';
 import { recordUnavailable, toggleRecord } from './record-ui';
 import {
@@ -61,6 +77,13 @@ import { editorTimelineEditing } from '../api/editor/timeline';
 import { getEditorScene } from '../scene/scene-boot';
 import type { EditorScene } from '../scene/scene-store';
 import { TIMELINE_DIRECTOR_COMPONENT } from '@render-riff/scene';
+import {
+  tangentModeOps,
+  type DocOp,
+  type Interpolation,
+  type TangentAction,
+  type TimelineAsset,
+} from '@render-riff/timeline';
 
 export type TimelineEditDeps = {
   docs(): TimelineDocs | null;
@@ -129,6 +152,115 @@ const STEP_ARGS = {
   },
 } as const;
 
+const KEYS_SCHEMA = {
+  type: 'array',
+  minItems: 1,
+  items: {
+    type: 'object',
+    required: ['track', 'clip', 'curve', 'tick'],
+    properties: {
+      track: { type: 'string', minLength: 1 },
+      clip: { type: 'string', minLength: 1 },
+      curve: {
+        type: 'string',
+        description:
+          'The curve id: "<property>:<channel>" (e.g. "transform.t:0"), "<component>/<property>:<channel>", or ":<channel>" for a param curve (channel empty without one).',
+      },
+      tick: { type: 'number', description: 'Key tick, relative to the clip start (as stored).' },
+    },
+    additionalProperties: false,
+  },
+  description:
+    'The keys to edit. Required from the API; the editor defaults to the key selection of the Timeline panel.',
+} as const;
+
+const TARGET_PROPS = {
+  keys: KEYS_SCHEMA,
+  name: {
+    type: 'string',
+    minLength: 1,
+    description: 'The timeline file (default: the one the panel shows; required without a panel).',
+  },
+  director: TIMELINE_DIRECTOR_PARAM_SCHEMA,
+} as const;
+
+const TANGENT_MODES = ['auto', 'user', 'break', 'flat'] as const;
+const INTERPOLATIONS = ['constant', 'linear', 'cubic', 'ease'] as const;
+
+const SET_TANGENT_MODE_ARGS = {
+  schema: {
+    type: 'object',
+    required: ['mode'],
+    properties: {
+      mode: {
+        enum: [...TANGENT_MODES],
+        description:
+          'auto: slope from neighbours; user: one slope (value per second) for both sides; break: separate in / out slopes; flat: user with slope 0 (break: both sides 0). The curve keeps its shape when switching (auto -> user stores the resolved slope). Non-number keys are skipped.',
+      },
+      ...TARGET_PROPS,
+    },
+    additionalProperties: false,
+  },
+  check: (a: unknown) =>
+    TANGENT_MODES.includes((a as { mode?: never } | null)?.mode as never)
+      ? null
+      : `mode must be one of ${TANGENT_MODES.join(', ')}`,
+} as const;
+
+const SET_INTERPOLATION_ARGS = {
+  schema: {
+    type: 'object',
+    required: ['interpolation'],
+    properties: {
+      interpolation: {
+        enum: [...INTERPOLATIONS],
+        description:
+          "The segment starting at each key (a key's interpolation decides the segment to the next key). Non-number keys allow constant only (others are skipped).",
+      },
+      ease: {
+        type: ['string', 'object'],
+        description: 'The easing (a name such as "cubicInOut"); required with ease only.',
+      },
+      ...TARGET_PROPS,
+    },
+    additionalProperties: false,
+  },
+  check: (a: unknown) => {
+    const o = (a ?? {}) as { interpolation?: unknown; ease?: unknown };
+    if (!INTERPOLATIONS.includes(o.interpolation as never))
+      return `interpolation must be one of ${INTERPOLATIONS.join(', ')}`;
+    if (o.interpolation === 'ease' && o.ease === undefined)
+      return 'ease is required with interpolation ease';
+    if (o.interpolation !== 'ease' && o.ease !== undefined)
+      return 'ease only with interpolation ease';
+    return null;
+  },
+} as const;
+
+const GO_TO_KEY_ARGS = {
+  schema: {
+    type: 'object',
+    required: ['delta'],
+    properties: {
+      delta: {
+        type: 'integer',
+        description: 'Keys to move the playhead: -1 the previous key, +1 the next.',
+      },
+    },
+    additionalProperties: false,
+  },
+  check: (a: unknown) => {
+    const d = (a as { delta?: unknown } | null | undefined)?.delta;
+    return typeof d === 'number' && Number.isInteger(d) && d !== 0
+      ? null
+      : 'delta must be a non-zero whole number of keys';
+  },
+} as const;
+
+const CURVES_ONLY = 'Show the Curves view (Timeline: Toggle Curves)';
+const NO_CURVES = 'the Timeline panel has no Curves view yet';
+const NO_KEYS = 'select keys (or pass {keys}) in the Timeline panel';
+
 const NO_KEY_TARGET =
   'no Timeline panel shows a timeline: pass {director} (the timeline director to key into)';
 const KEY_FIELD_REASON =
@@ -177,6 +309,27 @@ const keyFieldArgs = (withValue: boolean) =>
       additionalProperties: false,
     },
   }) as const;
+
+/** The timeline file a director plays (`invalid` + `data.path` when it does not exist / plays none). */
+function directorFile(store: EditorScene, d: TimelineDirectorParam, id: string): string {
+  const c = store.doc.scene.entities
+    .find((e) => e.id === d.entity)
+    ?.components.find((x) => x.id === d.component && x.type === TIMELINE_DIRECTOR_COMPONENT);
+  if (!c)
+    throw createApiError('invalid', `${id}: no timeline director ${d.entity}/${d.component}`, {
+      path: ['args', 'director'],
+    });
+  const file = (c.data as { timeline?: unknown } | undefined)?.timeline;
+  if (typeof file !== 'string' || file === '')
+    throw createApiError('invalid', `${id}: the director plays no timeline`, {
+      path: ['args', 'director'],
+    });
+  if (d.timeline !== undefined && d.timeline !== file)
+    throw createApiError('invalid', `${id}: the director plays "${file}", not "${d.timeline}"`, {
+      path: ['args', 'director', 'timeline'],
+    });
+  return file;
+}
 
 /** The timeline edit commands over `deps` (resolved per run). */
 export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
@@ -245,32 +398,7 @@ export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
       throw createApiError('noEditor', 'the scene is not loaded yet; nothing was keyed');
     let target: KeyTarget | null;
     if (a.director) {
-      const c = store.doc.scene.entities
-        .find((e) => e.id === a.director!.entity)
-        ?.components.find(
-          (x) => x.id === a.director!.component && x.type === TIMELINE_DIRECTOR_COMPONENT,
-        );
-      if (!c)
-        throw createApiError(
-          'invalid',
-          `${id}: no timeline director ${a.director.entity}/${a.director.component}`,
-          {
-            path: ['args', 'director'],
-          },
-        );
-      const file = (c.data as { timeline?: unknown } | undefined)?.timeline;
-      if (typeof file !== 'string' || file === '')
-        throw createApiError('invalid', `${id}: the director plays no timeline`, {
-          path: ['args', 'director'],
-        });
-      if (a.director.timeline !== undefined && a.director.timeline !== file)
-        throw createApiError(
-          'invalid',
-          `${id}: the director plays "${file}", not "${a.director.timeline}"`,
-          {
-            path: ['args', 'director', 'timeline'],
-          },
-        );
+      const file = directorFile(store, a.director, id);
       target = {
         file,
         director: { entity: a.director.entity, component: a.director.component },
@@ -309,6 +437,91 @@ export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
     };
   };
   const apiOnly = (_a?: unknown, source?: CommandSource) => source === 'api';
+
+  /** The panel's own view commands: enabled for the API while a panel is registered. */
+  const viewEnabled = (_a?: unknown, source?: CommandSource) =>
+    source === 'api' ? deps.panel() !== null : deps.focused();
+  const curvesEnabled = (a?: unknown, source?: CommandSource) =>
+    viewEnabled(a, source) && deps.panel()?.curvesShown?.() === true;
+  const viewCall = <K extends 'toggleCurves' | 'frameSelection' | 'frameAllCurves'>(name: K) => {
+    const p = needPanel();
+    const f = p[name];
+    if (!f) throw createApiError('disabled', NO_CURVES, { reason: 'noCurves' });
+    return f.call(p);
+  };
+
+  /** `setTangentMode` / `setInterpolation`: the target file, the keys, the ops as one step. */
+  const keyEdit =
+    (
+      id: string,
+      label: (a: Record<string, unknown>) => string,
+      build: (
+        asset: TimelineAsset,
+        refs: ReturnType<typeof curveKeyRefs>['refs'],
+        a: Record<string, unknown>,
+      ) => { ops: DocOp[]; skipped: number },
+    ) =>
+    (args?: unknown, source?: CommandSource) => {
+      const k = keys!;
+      const a = (args ?? {}) as Record<string, unknown>;
+      const docs = deps.docs();
+      if (!docs || (k.ready && !k.ready()))
+        throw createApiError('noEditor', 'the scene is not loaded yet; nothing was edited');
+      let file: string | null | undefined = nameArg(a);
+      if (file === undefined && a['director']) {
+        const store = k.store();
+        if (!store)
+          throw createApiError('noEditor', 'the scene is not loaded yet; nothing was edited');
+        file = directorFile(store, a['director'] as TimelineDirectorParam, id);
+      }
+      file ??= deps.panel()?.timeline();
+      if (!file)
+        throw createApiError('disabled', `${id}: ${NO_KEY_TARGET.replace('key into', 'edit')}`, {
+          reason: 'noTarget',
+        });
+      const asset = timelineDoc(docs, file);
+      if (!asset)
+        throw createApiError('invalid', `${id}: no timeline "${file}"`, { path: ['args', 'name'] });
+      let keyRefs;
+      if (a['keys'] !== undefined || source === 'api') {
+        try {
+          keyRefs = apiKeyRefs(a['keys']);
+        } catch (e) {
+          throw createApiError('invalid', `${id}: ${(e as Error).message}`, {
+            path: ['args', 'keys'],
+          });
+        }
+      } else keyRefs = deps.panel()?.selectedKeys?.() ?? [];
+      const resolved = curveKeyRefs(asset, keyRefs);
+      const r = build(asset, resolved.refs, a);
+      const skipped = resolved.skipped + r.skipped;
+      if (r.ops.length > 0) {
+        const e = editTimelineDoc(docs, file, r.ops, label(a));
+        if (!e.ok) {
+          const m = e.error;
+          if (m.reason === 'busy')
+            throw createApiError('busy', `${id}: timeline "${file}": ${m.message}`, {
+              reason: m.message,
+            });
+          throw createApiError(
+            'invalid',
+            m.reason === 'op'
+              ? `${id}: op ${m.opIndex} does not apply: ${m.message}`
+              : `${id}: the timeline would not be valid: ${m.problems
+                  .slice(0, 3)
+                  .map((x) => `${x.path}: ${x.message}`)
+                  .join('; ')}`,
+            { path: ['args'] },
+          );
+        }
+      }
+      return { seq: k.seq(), file, keys: resolved.refs.length - r.skipped, skipped };
+    };
+  const keyEditEnabled = (a?: unknown, source?: CommandSource) =>
+    source === 'api' ||
+    (deps.focused() &&
+      ((a as { keys?: unknown } | null | undefined)?.keys !== undefined ||
+        (deps.panel()?.selectedKeys?.().length ?? 0) > 0));
 
   return [
     ...(record
@@ -392,6 +605,74 @@ export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
       run: () => needPanel().frameAll(),
       enabled: panelEnabled,
       disabledReason: FOCUS_REASON,
+    },
+    ...(keys
+      ? [
+          {
+            id: 'timeline.setTangentMode',
+            title:
+              'Timeline: Set the tangent mode of the selected keys (auto / user / break / flat)',
+            run: keyEdit(
+              'timeline.setTangentMode',
+              (a) => `Tangent mode ${String(a['mode'])}`,
+              (asset, refs, a) => tangentModeOps(asset, refs, a['mode'] as TangentAction),
+            ),
+            enabled: keyEditEnabled,
+            disabledReason: `${FOCUS_REASON}; ${NO_KEYS}`,
+            args: SET_TANGENT_MODE_ARGS,
+          } satisfies Command,
+          {
+            id: 'timeline.setInterpolation',
+            title:
+              'Timeline: Set the interpolation of the selected keys (constant / linear / cubic / ease)',
+            run: keyEdit(
+              'timeline.setInterpolation',
+              (a) => `Interpolation ${String(a['interpolation'])}`,
+              (asset, refs, a): InterpolationOpsResult =>
+                interpolationOps(asset, refs, {
+                  interpolation: a['interpolation'] as Interpolation,
+                  ease: a['ease'],
+                }),
+            ),
+            enabled: keyEditEnabled,
+            disabledReason: `${FOCUS_REASON}; ${NO_KEYS}`,
+            args: SET_INTERPOLATION_ARGS,
+          } satisfies Command,
+        ]
+      : []),
+    {
+      id: 'timeline.goToKey',
+      title: 'Timeline: Go to the previous / next key (delta -1 / +1)',
+      run: (args) => {
+        const delta = (args as { delta: number }).delta;
+        const p = needPanel();
+        if (!p.goToKey) throw createApiError('disabled', NO_CURVES, { reason: 'noCurves' });
+        return p.goToKey(delta);
+      },
+      enabled: viewEnabled,
+      disabledReason: FOCUS_REASON,
+      args: GO_TO_KEY_ARGS,
+    },
+    {
+      id: 'timeline.toggleCurves',
+      title: 'Timeline: Toggle Dope Sheet / Curves',
+      run: () => viewCall('toggleCurves'),
+      enabled: viewEnabled,
+      disabledReason: FOCUS_REASON,
+    },
+    {
+      id: 'timeline.frameSelection',
+      title: 'Timeline: Zoom to the selected keys (Curves view)',
+      run: () => viewCall('frameSelection'),
+      enabled: curvesEnabled,
+      disabledReason: `${FOCUS_REASON}; ${CURVES_ONLY}`,
+    },
+    {
+      id: 'timeline.frameAllCurves',
+      title: 'Timeline: Zoom to every shown curve (Curves view)',
+      run: () => viewCall('frameAllCurves'),
+      enabled: curvesEnabled,
+      disabledReason: `${FOCUS_REASON}; ${CURVES_ONLY}`,
     },
     {
       id: 'timeline.stepFrame',

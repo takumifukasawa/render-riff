@@ -15,6 +15,7 @@
 import type { TimelineDirectorParam } from '../../../shared/api/methods-timeline';
 import { createApiError } from '../../../shared/api/protocol';
 import { focusScope } from '../hierarchy/hierarchy-state';
+import type { KeyRef } from './gesture-refs';
 
 /** The attribute that marks the Timeline panel's root (`timelinePanelProps`). */
 export const TIMELINE_PANEL_ATTR = 'data-timeline-panel';
@@ -71,6 +72,26 @@ export type TimelinePanelHandle = {
   deleteSelection(): unknown;
   /** `timeline.frameAll`: zoom to the whole timeline. */
   frameAll(): unknown;
+  /**
+   * CE6 (0033 D13): the Curves view. Optional until the view exists (CE5a): a panel without them
+   * answers the commands with "not available".
+   *
+   * - `curvesShown`: the right area shows Curves (not Dope). Gates `frameSelection` /
+   *   `frameAllCurves` (and so their keys F / A, which fall through to `frameAll` in Dope).
+   * - `toggleCurves`: switch Dope <-> Curves (keeps key selection, playhead, zoom; 0033 §5-1).
+   * - `frameSelection`: zoom time + value to the selected keys (nothing selected: as
+   *   `frameAllCurves`). `frameAllCurves`: to every shown curve.
+   * - `selectedKeys`: the panel's key selection (clips excluded): what a key-menu / palette
+   *   `setTangentMode` / `setInterpolation` acts on.
+   * - `goToKey(delta)`: move the playhead to the previous (-1) / next (+1) key of the picked
+   *   row's curves (Mod+[ / Mod+]).
+   */
+  curvesShown?(): boolean;
+  toggleCurves?(): unknown;
+  frameSelection?(): unknown;
+  frameAllCurves?(): unknown;
+  selectedKeys?(): readonly KeyRef[];
+  goToKey?(delta: number): unknown;
 };
 
 let panel: TimelinePanelHandle | null = null;
