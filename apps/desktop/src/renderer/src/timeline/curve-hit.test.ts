@@ -4,6 +4,7 @@ import {
   HANDLE_PX,
   hitCurves,
   keyHandles,
+  segmentLabelOf,
   screenSlope,
   valueSlope,
   type CurvesHit,
@@ -148,5 +149,53 @@ describe('slope conversion', () => {
     const s: CurvesScale = { originTick: 0, pxPerTick: 0.03, valueTop: 0, pxPerValue: 7 };
     expect(valueSlope(s, screenSlope(s, 2.5, 24_000), 24_000)).toBeCloseTo(2.5);
     expect(screenSlope(s, 1, 24_000)).toBeLessThan(0); // rising = up = negative y
+  });
+});
+
+describe('RC7: segment interpolation label', () => {
+  const tpf = 24_000 / 60;
+  function labelled() {
+    const asset = curvesAsset();
+    const keys = (asset.tracks[0] as { clips: { curves: { keys: Record<string, unknown>[] }[] }[] })
+      .clips[0]!.curves[0]!.keys;
+    keys[0]!.interpolation = 'linear';
+    keys[1]!.interpolation = 'ease';
+    keys[1]!.ease = 'quadInOut';
+    keys[2]!.interpolation = 'constant';
+    return asset;
+  }
+  const hit = (asset: ReturnType<typeof curvesAsset>, frame: number) => {
+    const curve = shown[0]!;
+    const clip = { trackId: 'mv', clipId: 'c1' };
+    return segmentLabelOf(asset, {
+      kind: 'curve',
+      curve,
+      clip,
+      tick: (10 + frame) * tpf,
+      value: 0,
+    });
+  };
+
+  it('names the interpolation of the key the segment leaves', () => {
+    const a = labelled();
+    expect(hit(a, 10)).toBe('Linear');
+    expect(hit(a, 40)).toBe('Ease: quadInOut');
+    const c = curvesAsset();
+    expect(hit(c, 10)).toBe('Cubic');
+    const k = (c.tracks[0] as { clips: { curves: { keys: { interpolation: string }[] }[] }[] })
+      .clips[0]!.curves[0]!.keys;
+    k[0]!.interpolation = 'constant';
+    expect(hit(c, 10)).toBe('Constant');
+  });
+
+  it('a custom easing is named as is; no segment past the last key or for other hits', () => {
+    const a = labelled();
+    const k = (a.tracks[0] as { clips: { curves: { keys: { ease?: string }[] }[] }[] }).clips[0]!
+      .curves[0]!.keys;
+    k[1]!.ease = 'custom:snap';
+    expect(hit(a, 40)).toBe('Ease: custom:snap');
+    expect(hit(a, 60)).toBeNull(); // on the last key: nothing leaves it
+    expect(hit(a, 80)).toBeNull(); // held after the last key
+    expect(segmentLabelOf(a, { kind: 'empty' })).toBeNull();
   });
 });

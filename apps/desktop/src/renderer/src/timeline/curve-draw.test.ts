@@ -61,6 +61,21 @@ describe('drawCurves', () => {
     expect(letter!.args[0]).toBe('x');
   });
 
+  it('RC7: keys use the Dope glyphs: shape by interpolation, half shapes where the sides differ', () => {
+    const a = curvesAsset();
+    const keys = (a.tracks[0] as { clips: { curves: { keys: { interpolation: string }[] }[] }[] })
+      .clips[0]!.curves[0]!.keys;
+    keys[0]!.interpolation = 'linear';
+    keys[1]!.interpolation = 'constant';
+    keys[2]!.interpolation = 'cubic';
+    const { calls, stats } = run({ curves: ids(X) }, a);
+    expect(stats.keys).toBe(4);
+    // c2's cubic key: a full circle; c1's last key: left square, right circle = one half arc
+    expect(count(calls, 'arc')).toBe(2);
+    const plain = run({ curves: ids(X) });
+    expect(count(plain.calls, 'arc')).toBe(4);
+  });
+
   it('draws curves in the given order (the last on top)', () => {
     const { calls } = run({ curves: ids(Y, X) });
     const firstFill = (color: string) =>
