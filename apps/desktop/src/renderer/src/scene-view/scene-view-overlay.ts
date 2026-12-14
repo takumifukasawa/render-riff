@@ -27,6 +27,7 @@
 import { liveLockNote, patchFields, type Mat4, type Scene } from '@render-riff/scene';
 import { getEngineClient, latestEvent } from '../host/engine-client';
 import { entityItems, selectedEntityIds } from '../hierarchy/hierarchy-state';
+import { addEscapeClaim } from '../kit/escape-claims';
 import { appSceneRegistry } from '../scene/app-registry';
 import { getEditorScene, onEditorSceneReady } from '../scene/scene-boot';
 import type { EditorScene } from '../scene/scene-store';
@@ -335,6 +336,8 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
       return true;
     },
   });
+  // FX1: a gizmo drag / Pilot own Escape (scene.deselect stays off)
+  const offEscapeClaim = addEscapeClaim(() => input.dragging() || pilot.id !== null);
   const onFrame = () => {
     framePilot(pilot, c.camera);
     deferred?.frame();
@@ -359,6 +362,7 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
   return () => {
     showRefusal(null);
     deferred = null;
+    offEscapeClaim();
     input.detach();
     stopPilot(pilot);
     for (const off of offs) off();

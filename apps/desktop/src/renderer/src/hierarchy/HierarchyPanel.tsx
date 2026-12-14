@@ -52,6 +52,7 @@ import {
   setRenaming,
   useRenaming,
 } from './hierarchy-state';
+import { addEscapeClaim } from '../kit/escape-claims';
 import { ActorIcon } from './actor-icons';
 import { isContextMenuKey } from '../kit';
 import { dropProject, leaveProjectDrop, overProjectDrop } from '../project/project-dnd';
@@ -193,7 +194,11 @@ export function HierarchyPanel() {
       setDrag(null);
     };
     window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+    const offClaim = addEscapeClaim(() => true); // FX1: scene.deselect stays off during the drag
+    return () => {
+      offClaim();
+      window.removeEventListener('keydown', onKey, true);
+    };
   }, [drag?.active]);
 
   const select = (id: string | null) =>

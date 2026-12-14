@@ -119,6 +119,8 @@ export const KEYMAP: readonly KeymapEntry[] = [
   { key: 'Backspace', command: 'scene.delete', windows: ['editor'] },
   { key: 'Mod+D', command: 'scene.duplicate', windows: ['editor'] },
   { key: 'F2', command: 'scene.rename', windows: ['editor'] },
+  // FX1 (decision 0034 §2): Escape clears the selection (the Inspector then shows the scene settings)
+  { key: 'Escape', command: 'scene.deselect', windows: ['editor'] },
   // C401: the Main Camera's live camera (hierarchy/camera-commands.ts; plain V is the stage-3
   // view's own key, stage3/view/input.ts). Was the phone / free switch (`stage3.input` viewSwitch).
   { key: 'Mod+Shift+V', command: 'camera.next', windows: ['editor'] },

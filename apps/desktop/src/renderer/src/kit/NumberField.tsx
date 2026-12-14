@@ -5,6 +5,7 @@
  * callbacks to ONE transaction per drag / per typed entry (the Inspector: scene-edits.ts; the
  * Timeline panel's detail row: a replace transaction of the timeline document).
  */
+import { addEscapeClaim } from './escape-claims';
 import { useEffect, useRef, useState } from 'react';
 import { Spinbutton } from './Spinbutton';
 import { TextField } from './TextField';
@@ -59,7 +60,11 @@ export function NumberField(p: NumberFieldProps) {
       latest.current.onDragCancel();
     };
     window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+    const offClaim = addEscapeClaim(() => !!press.current?.dragging); // FX1: not a deselect
+    return () => {
+      offClaim();
+      window.removeEventListener('keydown', onKey, true);
+    };
   }, []);
 
   // unmounted mid-drag (the entity went away): close the transaction
