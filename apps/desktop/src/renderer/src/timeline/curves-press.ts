@@ -140,11 +140,10 @@ export function curveDragReadout(
           : undefined;
     if (perSecond === undefined) return null;
     const abs = f.clip.start + k.tick;
-    const perFrame = (perSecond * tpf) / asset.tickResolution;
     return {
       x: (abs - scale.originTick) * scale.pxPerTick,
       y: valueToY(scale, k.value),
-      text: `${spec.side} ${perFrame.toFixed(VALUE_DECIMALS)}/f`,
+      text: `${spec.side} ${perSecond.toFixed(VALUE_DECIMALS)}/s`,
     };
   }
   return null;

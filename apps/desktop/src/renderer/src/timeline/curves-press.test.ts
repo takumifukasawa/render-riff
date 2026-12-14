@@ -125,7 +125,7 @@ describe('curveDragReadout', () => {
     target.cancel();
   });
 
-  it('a handle drag names the side and the slope per frame', () => {
+  it('a handle drag names the side and the slope per second (the unit of the detail fields)', () => {
     const { target } = docsWithAsset(curvesAsset(24_000, 60));
     const d = startDrag(
       target,
@@ -136,9 +136,9 @@ describe('curveDragReadout', () => {
     )!;
     // before a move the key is auto: nothing stored to show
     expect(curveDragReadout(target.doc()!, d, scale, TPF)).toBeNull();
-    // 10 frames right, 1 value up: 0.1 per frame
+    // 10 frames right at 60 fps, 1 value up: 0.1 per frame = 6 per second
     moveDrag(target, d, { tick: 40 * TPF, value: 11, mods: NO_MODS });
-    expect(curveDragReadout(target.doc()!, d, scale, TPF)!.text).toBe('out 0.100/f');
+    expect(curveDragReadout(target.doc()!, d, scale, TPF)!.text).toBe('out 6.000/s');
     target.cancel();
   });
 });
