@@ -27,7 +27,10 @@ import {
   TextField,
   Toggle,
   TimelineCanvas,
+  TimelineModeToggle,
   TimelinePlayhead,
+  curveColor,
+  drawEndLine,
   Tooltip,
   TrackRow,
   type TimelineTokens,
@@ -48,6 +51,32 @@ const MENU = [
   { id: 'reveal', label: 'Reveal' },
 ];
 const noop = () => {};
+
+/** The Curves canvas in small: grid + zero line, the four channel hues, an ease shade, the shared end line. */
+function galleryCurves(ctx: CanvasRenderingContext2D, w: number, h: number, t: TimelineTokens) {
+  ctx.fillStyle = t.laneBg;
+  ctx.fillRect(0, 0, w, h);
+  const c = t.curves!;
+  ctx.fillStyle = c.easeShade;
+  ctx.fillRect(w * 0.1, 0, w * 0.2, h);
+  ctx.fillStyle = c.grid;
+  for (let i = 1; i < 4; i++) ctx.fillRect(0, Math.round((h * i) / 4), w, t.lineW);
+  ctx.fillStyle = c.zero;
+  ctx.fillRect(0, Math.round(h / 2), w, t.lineW);
+  ctx.lineWidth = t.lineW;
+  (['x', 'y', 'z', 'w', 0, 1, 2, 3, 4, 5, 6, 7] as const).forEach((k, i) => {
+    ctx.strokeStyle = curveColor(c, k);
+    ctx.beginPath();
+    for (let x = 0; x <= w; x += 2) {
+      const y =
+        h / 2 + Math.sin((x / w) * Math.PI * 2 + i * 0.5) * (h / 2 - 4) * (0.35 + (i % 4) * 0.2);
+      if (x === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  });
+  drawEndLine(ctx, t, w * 0.85, w, h);
+}
 
 /** A tiny lane for the Timeline card: one clip with ease ramps and three keys, tokens only. */
 function galleryLane(ctx: CanvasRenderingContext2D, w: number, h: number, t: TimelineTokens) {
@@ -518,6 +547,13 @@ export function PartsGallery() {
           <div className="rr-gallery-timeline-lane">
             <TimelineCanvas draw={galleryLane} />
             <TimelinePlayhead />
+          </div>
+          <div className="rr-gallery-timeline-curves">
+            <TimelineModeToggle mode="curves" onMode={noop} />
+            <div className="rr-gallery-timeline-curve-canvas">
+              <TimelineCanvas draw={galleryCurves} />
+              <TimelinePlayhead />
+            </div>
           </div>
         </Card>
       </div>

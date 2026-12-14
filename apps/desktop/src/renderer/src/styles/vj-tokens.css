@@ -177,6 +177,25 @@
   --vj-timeline-invalid: var(--vj-state-danger-border);
   --vj-timeline-marquee: var(--vj-focus-ring);
 
+  /* CE-kit (decision 0033 D10): the Curves view. One hue per vector channel / scalar slot; apart from
+     the Record red / invalid mark (hue >= 25 deg) and >= 3:1 on --vj-panel (timeline-curve-tokens.test) */
+  --vj-timeline-curve-x: #f472b6;
+  --vj-timeline-curve-y: #4ade80;
+  --vj-timeline-curve-z: #60a5fa;
+  --vj-timeline-curve-w: #c084fc;
+  --vj-timeline-curve-scalar-1: #fbbf24;
+  --vj-timeline-curve-scalar-2: #2dd4bf;
+  --vj-timeline-curve-scalar-3: #a3e635;
+  --vj-timeline-curve-scalar-4: #38bdf8;
+  --vj-timeline-curve-scalar-5: #818cf8;
+  --vj-timeline-curve-scalar-6: #fb923c;
+  --vj-timeline-curve-scalar-7: #e879f9;
+  --vj-timeline-curve-scalar-8: #94a3b8;
+  --vj-timeline-curve-grid: var(--vj-panel-border);
+  --vj-timeline-curve-zero: var(--vj-control-border);
+  --vj-timeline-curve-handle: var(--vj-panel-fg);
+  --vj-timeline-curve-ease-shade: color-mix(in srgb, var(--vj-panel-fg) 10%, transparent);
+
   /* ---- size: timeline panel (TB7a) ---- */
   --vj-size-timeline-row: 24px;
   --vj-size-timeline-ruler: 28px;

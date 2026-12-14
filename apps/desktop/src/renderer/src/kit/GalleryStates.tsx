@@ -20,6 +20,7 @@ import {
   Tabs,
   TextField,
   Toggle,
+  TimelineModeToggle,
   TrackRow,
 } from './index';
 
@@ -362,6 +363,24 @@ const ROWS: Row[] = [
           />
         </Forced>
       ),
+    },
+  },
+  {
+    part: 'TimelineModeToggle',
+    cells: {
+      default: <TimelineModeToggle mode="dope" onMode={noop} />,
+      hover: (
+        <Forced state="hover" target='[data-mode="curves"]'>
+          <TimelineModeToggle mode="dope" onMode={noop} />
+        </Forced>
+      ),
+      'focus-visible': (
+        <Forced state="focus-visible" target='[data-mode="curves"]'>
+          <TimelineModeToggle mode="dope" onMode={noop} />
+        </Forced>
+      ),
+      pressed: <TimelineModeToggle mode="curves" onMode={noop} />,
+      disabled: <TimelineModeToggle mode="dope" onMode={noop} disabled />,
     },
   },
   {
