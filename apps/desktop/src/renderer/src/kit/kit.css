@@ -2528,6 +2528,10 @@ button.rr-tree-toggle {
   min-width: 0;
   font-variant-numeric: tabular-nums;
 }
+.rr-tl-detail-muted {
+  color: var(--vj-panel-fg-muted);
+  font-size: var(--vj-type-size-xs);
+}
 .rr-tl-problem {
   flex: 1 1 0;
   min-width: 0;

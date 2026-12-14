@@ -25,6 +25,7 @@ import {
   keyCurveName,
   keyValueOps,
   NAMED_EASINGS,
+  noCurveText,
   tangentFieldOps,
   tangentModeDetailOps,
   type Detail,
@@ -197,6 +198,7 @@ export function TimelineDetail({
   // to skip), so only the tangent mode change can leave keys alone
   const setInterp = (i: Interpolation) =>
     apply(interpolationOps(asset, refs, i), 'Key interpolation');
+  const sides = detail.sides;
   const tangentMode: TangentMode | null =
     detail.kind === 'key' ? (detail.tangent?.mode ?? null) : detail.tangentMode;
   const setTangentMode = (m: TangentMode) => {
@@ -214,6 +216,7 @@ export function TimelineDetail({
         label={
           side === 'both' ? 'Tangent slope (per second)' : `Tangent ${side} slope (per second)`
         }
+        tip="Steepness at this key, in value per second"
         testId={`timeline-detail-tangent${id}`}
         value={side === 'in' ? t.in : t.out}
         step={0.01}
@@ -275,39 +278,52 @@ export function TimelineDetail({
           }
         />
       )}
-      <span className="rr-tl-detail-label">Tangent</span>
-      <Select
-        size="sm"
-        aria-label="Tangent mode"
-        testId="timeline-detail-tangent-mode"
-        options={TANGENT_OPTIONS}
-        value={tangentMode}
-        placeholder="—"
-        disabled={detail.kind === 'key' && !detail.numeric}
-        onChange={(v) => setTangentMode(v as TangentMode)}
-      />
-      {detail.kind === 'key' && detail.tangent && (
+      {sides.in || sides.out ? (
         <>
-          {detail.tangent.mode === 'user' && slopeField(detail.tangent, 'both')}
-          {detail.tangent.mode === 'break' && (
+          <span className="rr-tl-detail-label">Tangent</span>
+          <Select
+            size="sm"
+            aria-label="Tangent mode"
+            tip="How the curve leaves and enters this key"
+            testId="timeline-detail-tangent-mode"
+            options={TANGENT_OPTIONS}
+            value={tangentMode}
+            placeholder="—"
+            onChange={(v) => setTangentMode(v as TangentMode)}
+          />
+          {detail.kind === 'key' && detail.tangent && (
             <>
-              <span className="rr-tl-detail-label">In</span>
-              {slopeField(detail.tangent, 'in')}
-              <span className="rr-tl-detail-label">Out</span>
-              {slopeField(detail.tangent, 'out')}
+              {detail.tangent.mode === 'user' && slopeField(detail.tangent, 'both')}
+              {detail.tangent.mode === 'break' && (
+                <>
+                  {sides.in && <span className="rr-tl-detail-label">In</span>}
+                  {sides.in && slopeField(detail.tangent, 'in')}
+                  {sides.out && <span className="rr-tl-detail-label">Out</span>}
+                  {sides.out && slopeField(detail.tangent, 'out')}
+                </>
+              )}
+              {detail.tangent.mode === 'auto' && (
+                <Tooltip text="Resolved from the neighbouring keys (value per second)">
+                  <span
+                    className="rr-truncate rr-tl-detail-text"
+                    data-testid="timeline-detail-tangent-auto"
+                  >
+                    {(sides.out ? detail.tangent.out : detail.tangent.in).toFixed(3)}
+                  </span>
+                </Tooltip>
+              )}
             </>
           )}
-          {detail.tangent.mode === 'auto' && (
-            <Tooltip text="Resolved from the neighbouring keys (value per second)">
-              <span
-                className="rr-truncate rr-tl-detail-text"
-                data-testid="timeline-detail-tangent-auto"
-              >
-                {detail.tangent.out.toFixed(3)}
-              </span>
-            </Tooltip>
-          )}
         </>
+      ) : (
+        <Tooltip text={noCurveText(detail)}>
+          <span
+            className="rr-truncate rr-tl-detail-text rr-tl-detail-muted"
+            data-testid="timeline-detail-no-curve"
+          >
+            {noCurveText(detail)}
+          </span>
+        </Tooltip>
       )}
     </div>
   );

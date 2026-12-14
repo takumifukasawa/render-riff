@@ -7,6 +7,7 @@
  */
 import {
   NAMED_EASINGS,
+  effectiveTangentSides,
   resolvedTangents,
   tangentModeOps,
   type DocOp,
@@ -15,6 +16,7 @@ import {
   type Interpolation,
   type KeyValue,
   type NamedEasing,
+  type EffectiveTangentSides,
   type TangentAction,
   type TangentMode,
   type TimelineAsset,
@@ -51,6 +53,8 @@ export type KeyDetail = {
   numeric: boolean;
   /** Number keys only (null otherwise). `auto`: the resolved slopes (read-only in the row). */
   tangent: KeyTangent | null;
+  /** RC5: which tangent sides shape the curve (the row shows only those). */
+  sides: EffectiveTangentSides;
 };
 export type KeysDetail = {
   kind: 'keys';
@@ -61,6 +65,8 @@ export type KeysDetail = {
   numeric: boolean;
   /** The tangent mode of the number keys; null when mixed (or none is a number). */
   tangentMode: TangentMode | null;
+  /** RC5: a side is listed when it is effective for any selected key. */
+  sides: { in: boolean; out: boolean };
 };
 export type ClipDetail = {
   kind: 'clip';
@@ -100,6 +106,29 @@ function keyTangent(asset: TimelineAsset, ref: KeyRef): KeyTangent | null {
   return { mode, in: r.in[at.keyIndex] ?? 0, out: r.out[at.keyIndex] ?? 0 };
 }
 
+/** Which tangent sides of a key matter (RC5; every side is off for a missing key). */
+function keySides(asset: TimelineAsset, ref: KeyRef): EffectiveTangentSides {
+  const at = resolveKeyRef(asset, ref);
+  if (!at) return { in: false, out: false };
+  return effectiveTangentSides(at.clip.curves![at.curveIndex]!.keys, at.keyIndex);
+}
+
+/** The muted text that replaces the Tangent select when no side matters (RC5). */
+export function noCurveText(detail: KeyDetail | KeysDetail): string {
+  if (detail.kind === 'keys') return 'No curve here (not cubic, or end keys)';
+  const { sides, key } = detail;
+  if (sides.reasonIn === 'not-number') return 'No curve here (not a number)';
+  const parts: string[] = [];
+  if (sides.reasonOut === 'not-cubic') {
+    parts.push(`${key.interpolation[0]!.toUpperCase()}${key.interpolation.slice(1)} after`);
+  }
+  if (sides.reasonIn === 'not-cubic') parts.push('previous key not Cubic');
+  if (sides.reasonIn === 'first-key' && sides.reasonOut === 'last-key') parts.push('only key');
+  else if (sides.reasonIn === 'first-key') parts.push('first key');
+  else if (sides.reasonOut === 'last-key') parts.push('last key');
+  return `No curve here (${parts.join(', ')})`;
+}
+
 /** What the detail row shows (null: nothing selected it can edit). */
 export function selectionDetail(asset: TimelineAsset, sel: PanelSelection): Detail | null {
   if (sel.keys.length > 0) {
@@ -116,6 +145,7 @@ export function selectionDetail(asset: TimelineAsset, sel: PanelSelection): Deta
         tick: at.tick,
         numeric: typeof at.key.value === 'number',
         tangent: keyTangent(asset, ref),
+        sides: keySides(asset, ref),
       };
     }
     const modes = new Set(
@@ -132,6 +162,10 @@ export function selectionDetail(asset: TimelineAsset, sel: PanelSelection): Deta
       ease: found.every((x) => (x.at.key.ease ?? null) === e0) ? e0 : null,
       numeric: found.every((x) => typeof x.at.key.value === 'number'),
       tangentMode: modes.size === 1 ? [...modes][0]! : null,
+      sides: {
+        in: found.some((x) => keySides(asset, x.ref).in),
+        out: found.some((x) => keySides(asset, x.ref).out),
+      },
     };
   }
   if (sel.clips.length !== 1) return null;
