@@ -3,8 +3,9 @@
  * ticks into the ops of one replace transaction. Plain data + functions, no React / DOM.
  *
  * Use:
- *   const g = beginGesture(doc, spec, pointerTick, selectedKeys);  // + beginDocTx(h, 'replace')
- *   on move:   const s = moveGesture(g, tick); if (s && s.docChanged) replaceDocTx(h, s.ops);
+ *   const g = beginGesture(doc, spec, pointer, selectedKeys);  // + beginDocTx(h, 'replace')
+ *   on move:   const s = moveGesture(g, pointer); if (s && s.docChanged) replaceDocTx(h, s.ops);
+ *   on a modifier change: remodGesture(g, mods) (re-runs the last pointer with the new modifiers)
  *   on up:     endGesture(g) -> commitDocTx(h); selection = result.selection
  *   on Escape: cancelGesture(g) -> cancelDocTx(h) (the start document); selection restored
  *
@@ -12,7 +13,9 @@
  * since pointerdown, never from the previous move. `moveGesture` returns null when the snapped
  * position did not change (0029 §7 "a move whose snapped tick did not change does nothing").
  * An invalid position (a key landing on another) keeps the last valid ops: `docChanged` false,
- * `invalid` true (the panel marks the dragged item). `pointerTick` is `xToTick` of the pointer.
+ * `invalid` true (the panel marks the dragged item). The pointer is a `GestureInput`
+ * `{tick, value, mods}` (0033 D8; `tick` = `xToTick` of the pointer) or, for the Dope sheet, the
+ * tick alone (value 0, no modifiers: Dope gestures ignore both).
  */
 import type { DocOp, TimelineAsset } from '@render-riff/timeline';
 import {
@@ -23,6 +26,15 @@ import {
   shiftKeyRefs,
 } from './gesture-clips';
 import { keyMoveOps } from './gesture-keys';
+import {
+  curveKeyMoveOps,
+  handleDragOps,
+  tickInput,
+  type CurveHandleSpec,
+  type CurveKeyMoveSpec,
+  type GestureInput,
+  type GestureMods,
+} from './gesture-curves';
 import {
   assetTicksPerFrame,
   findClip,
@@ -35,6 +47,7 @@ import {
 export * from './gesture-refs';
 export * from './gesture-keys';
 export * from './gesture-clips';
+export * from './gesture-curves';
 
 export type GestureSpec =
   /** Drag the selected keys; `anchor` is the key under the pointer. */
@@ -42,7 +55,11 @@ export type GestureSpec =
   | { kind: 'clip-move'; clip: ClipRef }
   | { kind: 'clip-resize'; clip: ClipRef; side: 'start' | 'end' }
   | { kind: 'ease'; clip: ClipRef; side: 'in' | 'out' }
-  | { kind: 'duration' };
+  | { kind: 'duration' }
+  /** Curves view: drag the selected keys in time and value (0033 D8). */
+  | CurveKeyMoveSpec
+  /** Curves view: drag a tangent handle of a key (0033 D4). */
+  | CurveHandleSpec;
 
 export type GestureStep = {
   /** The ops from the start document to this position (pass to `replaceDocTx`). */
@@ -62,6 +79,10 @@ export type Gesture = {
   readonly tpf: number;
   /** The pointer tick at pointerdown. */
   readonly originTick: number;
+  /** The pointer at pointerdown. */
+  readonly origin: GestureInput;
+  /** The last pointer (a modifier change re-runs it). */
+  lastInput: GestureInput;
   /** The key selection at pointerdown (restored on cancel). */
   readonly startSelection: readonly KeyRef[];
   /** The key selection the gesture moves (key-move: the selection, holding the anchor). */
@@ -78,34 +99,40 @@ export type Gesture = {
 export function beginGesture(
   start: TimelineAsset,
   spec: GestureSpec,
-  pointerTick: number,
+  pointer: number | GestureInput,
   selection: readonly KeyRef[],
 ): Gesture | null {
   const tpf = assetTicksPerFrame(start);
   if (tpf === undefined) return null;
+  const origin = typeof pointer === 'number' ? tickInput(pointer) : pointer;
   let moving: readonly KeyRef[] = selection;
-  if (spec.kind === 'key-move') {
+  if (spec.kind === 'key-move' || spec.kind === 'curve-key-move') {
     if (!resolveKeyRef(start, spec.anchor)) return null;
     if (!selection.some((r) => sameKeyRef(r, spec.anchor))) moving = [spec.anchor];
+  } else if (spec.kind === 'curve-handle') {
+    if (!handleDragOps(start, spec, origin)) return null;
   } else if (spec.kind !== 'duration' && !findClip(start, spec.clip)) return null;
   const g: Gesture = {
     spec,
     start,
     tpf,
-    originTick: pointerTick,
+    originTick: origin.tick,
+    origin,
+    lastInput: origin,
     startSelection: [...selection],
     moving,
     last: { ops: [], docChanged: false, selection: [...moving], invalid: false },
     lastPos: '',
   };
-  g.lastPos = compute(g, 0)?.pos ?? '';
+  g.lastPos = compute(g, origin)?.pos ?? '';
   return g;
 }
 
 type Computed = { ops: DocOp[]; selection: KeyRef[]; invalid: boolean; pos: string } | null;
 
-function compute(g: Gesture, delta: number): Computed {
+function compute(g: Gesture, input: GestureInput): Computed {
   const { spec, start, tpf } = g;
+  const delta = input.tick - g.originTick;
   switch (spec.kind) {
     case 'key-move': {
       const r = keyMoveOps(start, tpf, g.moving, spec.anchor, delta);
@@ -135,15 +162,41 @@ function compute(g: Gesture, delta: number): Computed {
       const r = durationOps(start, tpf, delta);
       return { ops: r.ops, selection: [...g.moving], invalid: r.blocked, pos: `${r.value}` };
     }
+    case 'curve-key-move': {
+      const r = curveKeyMoveOps(start, tpf, g.moving, spec, g.origin, input);
+      if (!r.valid) return null;
+      return {
+        ops: r.ops,
+        selection: r.selection,
+        invalid: false,
+        pos: `${r.delta}|${r.valueDelta}`,
+      };
+    }
+    case 'curve-handle': {
+      // Pointerdown on the handle changes nothing until the pointer moves.
+      if (input === g.origin)
+        return { ops: [], selection: [...g.startSelection], invalid: false, pos: '' };
+      const r = handleDragOps(start, spec, input);
+      return (
+        r && {
+          ops: r.ops,
+          selection: [...g.startSelection],
+          invalid: r.clamped,
+          pos: `${r.slope}|${input.mods.alt}`,
+        }
+      );
+    }
   }
 }
 
 /**
- * The pointer moved to `pointerTick`. Returns the step to apply, or null when nothing changed
- * (same snapped position, same validity).
+ * The pointer moved. Returns the step to apply, or null when nothing changed (same snapped
+ * position, same validity).
  */
-export function moveGesture(g: Gesture, pointerTick: number): GestureStep | null {
-  const c = compute(g, pointerTick - g.originTick);
+export function moveGesture(g: Gesture, pointer: number | GestureInput): GestureStep | null {
+  const input = typeof pointer === 'number' ? tickInput(pointer) : pointer;
+  g.lastInput = input;
+  const c = compute(g, input);
   if (!c) {
     // Invalid: keep the last valid ops.
     if (g.last.invalid) return null;
@@ -160,6 +213,11 @@ export function moveGesture(g: Gesture, pointerTick: number): GestureStep | null
     invalid: c.invalid,
   };
   return g.last;
+}
+
+/** A modifier was pressed or released mid-drag: re-run the last pointer with `mods` (0033 D8). */
+export function remodGesture(g: Gesture, mods: GestureMods): GestureStep | null {
+  return moveGesture(g, { ...g.lastInput, mods });
 }
 
 /** Pointerup: the last valid step (commit the transaction; empty ops = nothing changed). */

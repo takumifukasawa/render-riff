@@ -4,7 +4,9 @@
  * only a move whose snapped position changed reaches the document (`docChanged`); a refused move
  * keeps the last valid state and marks the drag invalid. Pointerup commits one undo step, Escape
  * cancels back to the start document and selection. Plain data + functions; the panel calls
- * `moveDrag` at most once per animation frame.
+ * `moveDrag` at most once per animation frame. The pointer is the Dope tick or a Curves
+ * `GestureInput` `{tick, value, mods}`; `modsDrag` re-runs the last pointer when a modifier
+ * changes mid-drag (0033 D8).
  */
 import type { TimelineAsset } from '@render-riff/timeline';
 import {
@@ -12,8 +14,12 @@ import {
   cancelGesture,
   endGesture,
   moveGesture,
+  remodGesture,
   type Gesture,
+  type GestureInput,
+  type GestureMods,
   type GestureSpec,
+  type GestureStep,
   type KeyRef,
 } from './gesture';
 import type { EditTarget } from './edit-target';
@@ -32,20 +38,28 @@ export type Drag = {
 export function startDrag(
   target: EditTarget,
   spec: GestureSpec,
-  pointerTick: number,
+  pointer: number | GestureInput,
   selection: readonly KeyRef[],
   label: string,
 ): Drag | null {
   const doc: TimelineAsset | null = target.doc();
   if (!doc) return null;
-  const gesture = beginGesture(doc, spec, pointerTick, selection);
+  const gesture = beginGesture(doc, spec, pointer, selection);
   if (!gesture || !target.begin(label)) return null;
   return { gesture, invalid: false, selection: [...gesture.moving], problem: null };
 }
 
 /** The pointer moved; true when the document or the invalid mark changed. */
-export function moveDrag(target: EditTarget, d: Drag, pointerTick: number): boolean {
-  const step = moveGesture(d.gesture, pointerTick);
+export function moveDrag(target: EditTarget, d: Drag, pointer: number | GestureInput): boolean {
+  return applyStep(target, d, moveGesture(d.gesture, pointer));
+}
+
+/** A modifier changed mid-drag; true when the document or the invalid mark changed. */
+export function modsDrag(target: EditTarget, d: Drag, mods: GestureMods): boolean {
+  return applyStep(target, d, remodGesture(d.gesture, mods));
+}
+
+function applyStep(target: EditTarget, d: Drag, step: GestureStep | null): boolean {
   if (!step) return false;
   if (step.docChanged) {
     const problem = target.replace(step.ops);
