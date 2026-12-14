@@ -7,7 +7,7 @@ import {
 } from '@render-riff/scene';
 import { roleSpec, testEntity } from '@render-riff/scene/src/test-builders';
 import { appSceneRegistry } from '../scene/app-registry';
-import { entityTrackChoices } from '../timeline/edit-tracks';
+import { entityTrackChoices, isKeyableParam } from '../timeline/edit-tracks';
 import { recordableField } from '../timeline/record';
 import { getComponentSections } from './EntityRows';
 import { entitySectionSpecs } from './entity-sections';
@@ -150,6 +150,16 @@ describe('fieldPathOfRow (D3)', () => {
           if (r.key.startsWith('post-'))
             expect(fieldPathOfRow(s.entity, r.key, post, registry)).toBeNull();
     }
+  });
+});
+
+describe('+ Track offers params as numeric rows have markers (TP2)', () => {
+  it('only numeric declared kinds are offered (the param rows with a marker are the numeric ones)', () => {
+    const kinds = ['float', 'int', 'bool', 'enum', 'color', 'vec2', 'vec3'] as const;
+    const offered = kinds.filter((type) =>
+      isKeyableParam({ id: 'x.y', type, range: null, tuple: 0, value: 0 }),
+    );
+    expect(offered).toEqual(['float', 'int', 'color', 'vec2', 'vec3']);
   });
 });
 

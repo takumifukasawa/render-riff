@@ -90,15 +90,82 @@ export function entityTrackChoices(e: Entity, registry: SceneRegistry): TrackCho
   return out;
 }
 
-/** What `+ Track` offers for params (every declared param; the ones already tracked are left out). */
+/**
+ * Whether a declared param can be keyed as numbers (TP2): float / int and the vectors / colour.
+ * By the declared kind, not the name: bool (flags, actions such as `camera.switch.next`) and
+ * enum (strings) are left out of `+ Track`. A track that already uses one still resolves (the rows
+ * look the id up in the declared set, not in these choices).
+ */
+export const isKeyableParam = (p: DeclaredParam): boolean =>
+  p.type === 'float' ||
+  p.type === 'int' ||
+  p.type === 'vec2' ||
+  p.type === 'vec3' ||
+  p.type === 'color';
+
+/** What `+ Track` offers for params (the numeric declared params; the ones already tracked are left out). */
 export function paramTrackChoices(
   asset: TimelineAsset,
   params: readonly DeclaredParam[],
 ): TrackChoice[] {
   const used = new Set(asset.tracks.flatMap((t) => (t.kind === 'param' ? [t.param] : [])));
   return params
-    .filter((p) => !used.has(p.id))
+    .filter((p) => isKeyableParam(p) && !used.has(p.id))
     .map((p) => ({ id: `param:${p.id}`, label: p.id, kind: 'param' as const, param: p }));
+}
+
+/** One line of the `+ Track` menu (structurally a kit `MenuItem`). */
+export type TrackMenuItem = {
+  id: string;
+  label: string;
+  heading?: boolean;
+  enabled?: boolean;
+  testId?: string;
+};
+
+/** The first segment of a param id (`bloom.intensity` -> `bloom`): its group in the menu. */
+const paramGroup = (id: string): string => {
+  const dot = id.indexOf('.');
+  return dot < 0 ? id : id.slice(0, dot);
+};
+
+/**
+ * The `+ Track` menu (TP2): the selected entity's own props under its header, then, in their own
+ * "Scene params" section (shown with no entity too), the numeric scene params under one sub-header
+ * per prefix so a long list stays scannable. `paramsKnown`: the output has answered.
+ */
+export function trackMenuItems(
+  entity: Entity | null,
+  entityChoices: readonly TrackChoice[],
+  paramChoices: readonly TrackChoice[],
+  paramsKnown: boolean,
+): TrackMenuItem[] {
+  const item = (c: TrackChoice): TrackMenuItem => ({
+    id: c.id,
+    label: c.label,
+    testId: `timeline-add-${c.id}`,
+  });
+  const items: TrackMenuItem[] = [
+    { id: 'h:entity', label: entity ? `Entity "${entity.name}"` : 'Entity', heading: true },
+    ...(entity
+      ? entityChoices.map(item)
+      : [{ id: 'none:entity', label: 'Select an entity in the Hierarchy', enabled: false }]),
+    { id: 'h:param', label: 'Scene params', heading: true },
+  ];
+  if (!paramsKnown)
+    return [...items, { id: 'none:param', label: 'Asking the output…', enabled: false }];
+  if (paramChoices.length === 0)
+    return [...items, { id: 'none:param', label: 'No untracked numeric params', enabled: false }];
+  const groups = new Map<string, TrackChoice[]>();
+  for (const c of paramChoices) {
+    const g = paramGroup(c.label);
+    groups.set(g, [...(groups.get(g) ?? []), c]);
+  }
+  for (const [g, list] of [...groups].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    items.push({ id: `h:param:${g}`, label: g, heading: true });
+    items.push(...list.map(item));
+  }
+  return items;
 }
 
 /** The scene value of a curve's target on an entity (null: no such field / not a value). */

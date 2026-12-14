@@ -23,6 +23,7 @@ import {
   removeRowsOps,
   rowKeyTargets,
   rowTrackIds,
+  trackMenuItems,
   type KeyTarget,
   type TrackChoice,
 } from './edit-tracks';
@@ -73,18 +74,7 @@ export function TimelineEditBar({ addKeyRef, ...p }: TimelineEditBarProps) {
   const choices = new Map<string, TrackChoice>(
     [...entityChoices, ...paramChoices].map((c) => [c.id, c]),
   );
-  const items: MenuItem[] = [
-    { id: 'h:entity', label: entity ? `Entity "${entity.name}"` : 'Entity', heading: true },
-    ...(entity
-      ? entityChoices.map((c) => ({ id: c.id, label: c.label, testId: `timeline-add-${c.id}` }))
-      : [{ id: 'none:entity', label: 'Select an entity in the Hierarchy', enabled: false }]),
-    { id: 'h:param', label: 'Params', heading: true },
-    ...(p.params === null
-      ? [{ id: 'none:param', label: 'Asking the output…', enabled: false }]
-      : paramChoices.length === 0
-        ? [{ id: 'none:param', label: 'No untracked params', enabled: false }]
-        : paramChoices.map((c) => ({ id: c.id, label: c.label, testId: `timeline-add-${c.id}` }))),
-  ];
+  const items: MenuItem[] = trackMenuItems(entity, entityChoices, paramChoices, p.params !== null);
   /** The track for `choice` (an entity's first key from `from`, the entity's values now). */
   const trackWith = (choice: TrackChoice, from: Entity | null, tick: number) => {
     const r = addTrackFromChoice(asset, choice, {
