@@ -232,10 +232,12 @@ test('timeline panel: scrub moves the picture; K adds a key and Cmd+Z undoes it;
     const ticks = await ticksNow();
     const added = ticks.find((t) => ![0, 60 * TPF, 120 * TPF].includes(t))!;
     expect(Math.abs(added - s30.tick)).toBeLessThanOrEqual(TPF);
-    // the output changed: the cubic through the new key bends the curve at frame 45
-    await expect
-      .poll(async () => Math.abs((await seek45()) - before45), { timeout: 30_000 })
-      .toBeGreaterThan(1e-3);
+    // RC2 (0033 U4 a): K keeps the drawn shape: the new key is a `user` key carrying the curve's
+    // slope, so the picture between the keys does not bend (an `auto` key would)
+    const g = await get();
+    const kept = g.status === 'ok' ? (g.timeline as File).tracks[0]!.clips[0]!.curves[0]!.keys : [];
+    expect(kept.find((k) => k.tick === added)).toMatchObject({ tangentMode: 'user' });
+    expect(Math.abs((await seek45()) - before45)).toBeLessThan(0.05);
     // the file on disk follows after the autosave
     await expect.poll(onDisk, { timeout: 30_000 }).toEqual(ticks);
     await expect
@@ -251,7 +253,9 @@ test('timeline panel: scrub moves the picture; K adds a key and Cmd+Z undoes it;
     await editor.getByTestId('timeline-ruler').click();
     await editor.keyboard.press('ControlOrMeta+z');
     await expect.poll(ticksNow).toEqual([0, 60 * TPF, 120 * TPF]);
-    expect(await seek45()).toBeCloseTo(before45, 3);
+    await expect
+      .poll(async () => Math.abs((await seek45()) - before45), { timeout: 30_000 })
+      .toBeLessThan(5e-4);
     await expect.poll(onDisk, { timeout: 30_000 }).toEqual([0, 60 * TPF, 120 * TPF]);
     const authoredAfter = await client.result<SceneGetResult>('scene.get', { layer: 'authored' });
     // (the seq is one series shared with the timeline documents, so it moves; the scene does not)
