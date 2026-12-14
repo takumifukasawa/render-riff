@@ -239,14 +239,17 @@ describe('Curves view in the Timeline panel (CE5a)', () => {
     const h = getTimelinePanel()!;
     act(() => tid('timeline-row-binding:Cam').click());
     // playhead 6000; keys of Cam at 4000 / 4400 / 4800 / 12000 (clip c1), 20000 (c2)
-    act(() => void h.goToKey!(1));
+    let answer: unknown;
+    act(() => void (answer = h.goToKey!(1)));
+    expect(answer).toMatchObject({ moved: true, tick: expect.any(Number) });
     expect(tid('timeline-playhead').style.transform).toContain('translateX(');
     act(() => void h.goToKey!(-1));
     act(() => void h.goToKey!(-1));
     act(() => void h.goToKey!(-1));
     act(() => void h.goToKey!(-1));
     // before the first key: a hint, no throw
-    act(() => void h.goToKey!(-1));
+    act(() => void (answer = h.goToKey!(-1)));
+    expect(answer).toEqual({ moved: false });
     expect(tid('timeline-problem').textContent).toBe('No previous key');
   });
 });

@@ -37,7 +37,12 @@ const kx = (tick: number): KeyRef => ({
   tick,
 });
 
-function setup(sel: PanelSelection, userAt?: number, tweak?: (a: TimelineAsset) => void) {
+function setup(
+  sel: PanelSelection,
+  userAt?: number,
+  tweak?: (a: TimelineAsset) => void,
+  hint?: (h: string) => void,
+) {
   let asset0 = gestureAsset();
   tweak?.(asset0);
   if (userAt !== undefined)
@@ -65,6 +70,7 @@ function setup(sel: PanelSelection, userAt?: number, tweak?: (a: TimelineAsset) 
         target={target}
         tpf={400}
         report={() => bump((n) => n + 1)}
+        hint={hint}
         numberEdit={numberEdit}
       />
     );
@@ -99,6 +105,28 @@ const keyAt = (docs: TimelineDocs, tick: number) => {
   if (t.kind !== 'property') throw new Error('fixture');
   return t.clips[0]!.curves[0]!.keys.find((k) => k.tick === tick)!;
 };
+
+describe('detail row skipped hint (RC4)', () => {
+  const stringKey = (a: TimelineAsset) => {
+    const t = a.tracks[0]!;
+    if (t.kind !== 'property') throw new Error('fixture');
+    t.clips[0]!.curves[0]!.keys[1]!.value = 'x';
+  };
+  it('a tangent mode change that skips keys says how many were left alone', () => {
+    const hints: string[] = [];
+    setup({ keys: [kx(0), kx(400), kx(800)], clips: [] }, undefined, stringKey, (h) =>
+      hints.push(h),
+    );
+    pick('timeline-detail-tangent-mode', 'user');
+    expect(hints).toEqual(['1 key left alone (not numbers)']);
+  });
+  it('no skipped key, no hint', () => {
+    const hints: string[] = [];
+    setup({ keys: [kx(0), kx(800)], clips: [] }, undefined, undefined, (h) => hints.push(h));
+    pick('timeline-detail-tangent-mode', 'user');
+    expect(hints).toEqual([]);
+  });
+});
 
 describe('detail row tangents (CE5c)', () => {
   it('Auto shows the resolved slope read-only; the mode select switches to User then Break', () => {

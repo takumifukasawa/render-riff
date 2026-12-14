@@ -13,6 +13,7 @@ import type {
   TangentMode,
   TimelineAsset,
 } from '@render-riff/timeline';
+import { tangentModeOps } from '@render-riff/timeline';
 import { useCallback, useEffect, useRef } from 'react';
 import { NumberField, Select, Tooltip, type NumberFieldProps, type SelectOption } from '../kit';
 import {
@@ -30,6 +31,8 @@ import {
   type KeyTangent,
 } from './edit-detail';
 import type { EditTarget } from './edit-target';
+import { skippedHint } from './commands-panel';
+import { curveKeyRefs } from './tangent-commands';
 
 type Report = (problem: string | null) => void;
 
@@ -111,6 +114,8 @@ export type TimelineDetailProps = {
   target: EditTarget;
   tpf: number;
   report: Report;
+  /** RC4: a note that is not a problem (keys left alone), shown like the panel's hints. */
+  hint?: (h: string) => void;
   numberEdit: NumberEdit;
 };
 
@@ -120,6 +125,7 @@ export function TimelineDetail({
   target,
   tpf,
   report,
+  hint,
   numberEdit,
 }: TimelineDetailProps) {
   const apply = (ops: DocOp[], label: string) => report(target.apply(ops, label));
@@ -182,6 +188,13 @@ export function TimelineDetail({
   const refs = detail.kind === 'key' ? [detail.ref] : detail.refs;
   const interpolation = detail.kind === 'key' ? detail.key.interpolation : detail.interpolation;
   const ease = detail.kind === 'key' ? (detail.key.ease ?? null) : detail.ease;
+  /** RC4: after a change, say how many keys it left alone */
+  const noteSkipped = (skipped: number) => {
+    const h = skippedHint(skipped);
+    if (h) hint?.(h);
+  };
+  // the interpolation select offers only `constant` when a non-number key is selected (nothing
+  // to skip), so only the tangent mode change can leave keys alone
   const setInterp = (i: Interpolation) =>
     apply(interpolationOps(asset, refs, i), 'Key interpolation');
   const tangentMode: TangentMode | null =
@@ -189,6 +202,8 @@ export function TimelineDetail({
   const setTangentMode = (m: TangentMode) => {
     const ops = tangentModeDetailOps(asset, refs, m);
     if (ops.length > 0) apply(ops, 'Tangent mode');
+    const r = curveKeyRefs(asset, refs);
+    noteSkipped(r.skipped + tangentModeOps(asset, r.refs, m).skipped);
   };
   /** One slope field (value per second): `side` is the stored field it edits. */
   const slopeField = (t: KeyTangent, side: 'both' | 'in' | 'out') => {
