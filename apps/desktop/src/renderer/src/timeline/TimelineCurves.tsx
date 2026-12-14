@@ -1,16 +1,19 @@
 /**
  * The Curves view of the Timeline panel's right area (CE5a, decision 0033): a canvas painted by
  * `drawCurves` (CE4) with a swatch per shown channel on top (a click hides / shows it, D2) and
- * middle-drag panning (D9). Read-only here: key and handle gestures come with CE5b. The time
- * viewport is the panel's shared one; the value range is the panel's session state.
+ * middle-drag panning (D9). CE5b: the left button edits through the panel's `useLaneEdit` (`edit`:
+ * key / handle drags, Alt+click insert, box select); the box and the drag readout are drawn here.
+ * The time viewport is the panel's shared one; the value range is the panel's session state.
  *
  * The playhead is the panel's DOM line over this box; the end line is drawn by the painter.
  */
 import { useCallback, useRef, type PointerEvent } from 'react';
 import type { TimelineAsset } from '@render-riff/timeline';
 import { Button, TimelineCanvas, type TimelineTokens } from '../kit';
-import { drawCurves, curveLabelOf } from './curve-draw';
+import { drawCurves, curveLabelOf, type CurvesReadout } from './curve-draw';
 import type { CurvesScale, ShownCurve } from './curve-view';
+import type { LaneRect } from './edit-selection';
+import type { LaneEdit } from './use-lane-edit';
 
 export type TimelineCurvesProps = {
   asset: TimelineAsset;
@@ -25,10 +28,20 @@ export type TimelineCurvesProps = {
   onSize: (w: number, h: number) => void;
   /** Middle-drag: move the view by this many px (the content follows the pointer). */
   onPan: (dxPx: number, dyPx: number) => void;
+  /** CE5b: the left button's editing (absent: read-only). */
+  edit?: LaneEdit['curves'] | null;
+  /** The box select (canvas px), null when none. */
+  box?: LaneRect | null;
+  /** The drag readout, null when none. */
+  readout?: CurvesReadout | null;
+  /** A drag is at a position it cannot apply (the selected keys are marked). */
+  invalid?: boolean;
 };
 
 export function TimelineCurves(p: TimelineCurvesProps) {
-  const { asset, scale, shown, hidden, selectedKeys, colorParams } = p;
+  const { asset, scale, shown, hidden, selectedKeys, colorParams, edit = null } = p;
+  const readout = p.readout ?? null;
+  const invalid = p.invalid ?? false;
   const draw = useCallback(
     (ctx: CanvasRenderingContext2D, w: number, h: number, t: TimelineTokens) => {
       drawCurves(ctx, w, h, t, {
@@ -37,28 +50,33 @@ export function TimelineCurves(p: TimelineCurvesProps) {
         curves: shown.filter((c) => !hidden.has(c.id)),
         duration: asset.duration,
         colorParams: colorParams ?? null,
-        marks: { keys: selectedKeys, invalid: false },
+        marks: { keys: selectedKeys, invalid },
+        readout,
       });
     },
-    [asset, scale, shown, hidden, selectedKeys, colorParams],
+    [asset, scale, shown, hidden, selectedKeys, colorParams, invalid, readout],
   );
 
   const pan = useRef<{ x: number; y: number } | null>(null);
   const onPointerDown = (e: PointerEvent<HTMLElement>) => {
-    if (e.button !== 1) return;
+    if (e.button !== 1) return edit?.onPointerDown(e);
     e.preventDefault();
     e.currentTarget.setPointerCapture?.(e.pointerId);
     pan.current = { x: e.clientX, y: e.clientY };
   };
   const onPointerMove = (e: PointerEvent<HTMLElement>) => {
     const last = pan.current;
-    if (!last) return;
+    if (!last) return edit?.onPointerMove(e);
     p.onPan(e.clientX - last.x, e.clientY - last.y);
     pan.current = { x: e.clientX, y: e.clientY };
   };
+  /** Ends a pan; false when no pan was running (the event belongs to the editing). */
   const endPan = () => {
+    const was = pan.current !== null;
     pan.current = null;
+    return was;
   };
+  const box = p.box ?? null;
 
   return (
     <div
@@ -68,13 +86,27 @@ export function TimelineCurves(p: TimelineCurvesProps) {
       data-px-per-tick={scale.pxPerTick}
       data-value-top={scale.valueTop}
       data-px-per-value={scale.pxPerValue}
+      data-invalid={invalid ? '' : undefined}
+      data-readout={readout?.text}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onPointerUp={endPan}
-      onPointerCancel={endPan}
-      onLostPointerCapture={endPan}
+      onPointerUp={(e) => endPan() || edit?.onPointerUp(e)}
+      onPointerCancel={(e) => endPan() || edit?.onPointerCancel(e)}
+      onLostPointerCapture={(e) => endPan() || edit?.onLostPointerCapture(e)}
     >
       <TimelineCanvas draw={draw} onSize={p.onSize} />
+      {box && (
+        <div
+          className="rr-tl-marquee"
+          data-testid="timeline-curves-box"
+          style={{
+            left: Math.min(box.x0, box.x1),
+            top: Math.min(box.y0, box.y1),
+            width: Math.abs(box.x1 - box.x0),
+            height: Math.abs(box.y1 - box.y0),
+          }}
+        />
+      )}
       <div className="rr-tl-swatches" role="group" aria-label="Shown curves">
         {shown.map((c) => {
           const label = curveLabelOf(asset, c, colorParams);

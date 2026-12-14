@@ -114,6 +114,7 @@ import {
 } from './curves-nav';
 import { useDeclaredParams } from './use-declared-params';
 import { useLaneEdit } from './use-lane-edit';
+import { curveDragReadout, curvesRowDim } from './curves-press';
 import { useTimelineDoc } from './use-timeline-doc';
 import { drawLanes, drawRuler, type LaneMarks } from './lane-draw';
 import {
@@ -586,10 +587,26 @@ function TimelineViewBody({
   /** RB2: a hint (nothing to act on, e.g. no row selected): shown in the panel only. */
   const hint = useCallback((h: string) => setProblem(h), []);
   // a key stays selected while its tick still exists (undo / apply / takeover, 0029 §7)
-  useEffect(() => setSelection((s) => pruneSelection(asset, s)), [asset]);
+  // CE5b: set only when something was pruned (an updater that returns the same state still
+  // renders the panel once more after every document change, e.g. per drag move)
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
+  useEffect(() => {
+    const s = selectionRef.current;
+    const next = pruneSelection(asset, s);
+    if (next !== s) setSelection(next);
+  }, [asset]);
+  // CE5a / CE5b: the Curves session (shown set, sticky) and the view a Curves press edits in
+  const [session, setSession] = useState<CurvesSession | null>(null);
+  const curvesScale = useMemo(() => ({ ...viewport, ...valueRange }), [viewport, valueRange]);
+  const visible = useMemo(() => (session ? visibleCurves(session) : []), [session]);
+  const curvesLive = useMemo(
+    () => (mode === 'curves' && session ? { scale: curvesScale, visible } : null),
+    [mode, session, curvesScale, visible],
+  );
   const laneEdit = useLaneEdit(
     target,
-    { rows, viewport, rowH, scrollTop, asset, selection },
+    { rows, viewport, rowH, scrollTop, asset, selection, curves: curvesLive },
     setSelection,
     report,
   );
@@ -614,20 +631,34 @@ function TimelineViewBody({
     [rows, rowSel],
   );
   // ---- CE5a: the Curves view (0033): shown set (sticky), framing, previous / next key ---------------
-  const [session, setSession] = useState<CurvesSession | null>(null);
   const framed = useRef(false);
   const selectedKeyIds = useMemo(() => keyRefIds(selection.keys), [selection.keys]);
-  const curvesScale = useMemo(() => ({ ...viewport, ...valueRange }), [viewport, valueRange]);
+  const readout = useMemo(
+    () =>
+      mode === 'curves' && laneEdit.curveDrag
+        ? curveDragReadout(asset, laneEdit.curveDrag, curvesScale, tpf)
+        : null,
+    [mode, laneEdit.curveDrag, asset, curvesScale, tpf],
+  );
+  // D6: rows with nothing drawn in Curves are dimmed with the reason (per shown row)
+  const dimOf = useMemo(() => {
+    if (mode !== 'curves') return undefined;
+    const memo = new Map<string, boolean>();
+    return (row: FlatRow['row']) => curvesRowDim(asset, row, memo);
+  }, [mode, asset]);
   // a pick change recomputes the set while Curves is shown (hidden ids that are still shown stay)
+  // (CE5b: set only on a change, as the selection pruning above: no extra render per drag move)
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
   useEffect(() => {
     if (mode !== 'curves') return;
-    setSession((prev) =>
-      updateCurvesSession(
-        prev,
-        { asset, pickedRow: selectedRow, selection: selection.keys },
-        false,
-      ),
+    const prev = sessionRef.current;
+    const next = updateCurvesSession(
+      prev,
+      { asset, pickedRow: selectedRow, selection: selection.keys },
+      false,
     );
+    if (next !== prev) setSession(next);
   }, [mode, asset, selectedRow, selection.keys]);
   const frameShown = useCallback(
     (s: CurvesSession, keys: readonly KeyRef[] = []) => {
@@ -1047,7 +1078,9 @@ function TimelineViewBody({
           size="sm"
           data-testid="timeline-zoom-fit"
           tip="Zoom to fit the whole timeline (F)"
-          onClick={() => frameAllRef.current()}
+          onClick={() =>
+            mode === 'curves' ? curvesActions.current.frameAll() : frameAllRef.current()
+          }
         >
           Fit
         </Button>
@@ -1138,6 +1171,7 @@ function TimelineViewBody({
                 onToggle={toggle}
                 selected={target || mode === 'curves' ? rowSel : null}
                 onSelect={target || mode === 'curves' ? setRowSel : undefined}
+                dimOf={dimOf}
               />
             </div>
           </ScrollArea>
@@ -1188,6 +1222,10 @@ function TimelineViewBody({
                 selectedKeys={selectedKeyIds}
                 colorParams={edit?.colorIds ?? null}
                 onSize={onSize}
+                edit={target ? laneEdit.curves : null}
+                box={laneEdit.box}
+                readout={readout}
+                invalid={laneEdit.invalid}
                 onPan={(dx, dy) => {
                   setView((v) => scrollByPx(v, -dx));
                   setValueRange((r) => panValueByPx(r, dy));
@@ -1228,6 +1266,8 @@ function TrackRows(p: {
   /** TB7b: the selected row (its track actions), and the press that selects one. */
   selected?: string | null;
   onSelect?: ((id: string) => void) | undefined;
+  /** CE5b (0033 D6): why a row is dimmed in Curves (undefined: Dope). */
+  dimOf?: ((row: FlatRow['row']) => string | null) | undefined;
 }) {
   const { first, last } =
     p.rowH > 0
@@ -1247,6 +1287,7 @@ function TrackRows(p: {
         expanded={fr.expanded}
         onToggle={() => p.onToggle(r.id)}
         problem={r.problem?.message ?? null}
+        dimmed={p.dimOf?.(r) ?? null}
         selected={p.selected === r.id}
         onSelect={p.onSelect ? () => p.onSelect!(r.id) : undefined}
         index={i}

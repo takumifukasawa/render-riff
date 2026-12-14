@@ -18,6 +18,8 @@ export type TrackRowProps = {
   onToggle?: () => void;
   /** The reason a row is red (unresolved binding, unsupported param); null = fine. */
   problem?: string | null;
+  /** CE5b: the reason a row is dimmed (nothing of it is drawn in the current view); null = not dimmed. */
+  dimmed?: string | null;
   selected?: boolean;
   /** TB7b: a press on the row selects it (the panel's track actions act on it). */
   onSelect?: () => void;
@@ -34,6 +36,7 @@ export function TrackRow({
   expanded,
   onToggle,
   problem,
+  dimmed,
   selected,
   onSelect,
   index,
@@ -47,10 +50,11 @@ export function TrackRow({
       aria-expanded={expandable ? !!expanded : undefined}
       selected={selected}
       tone={problem ? 'error' : undefined}
-      tip={problem ?? undefined}
+      tip={problem ?? dimmed ?? undefined}
       className="rr-track-row"
       data-kind={kind}
       data-problem={problem ? '' : undefined}
+      data-dimmed={dimmed ? '' : undefined}
       data-testid={testId}
       style={{ ['--rr-i' as string]: index ?? 0, ['--rr-depth' as string]: depth }}
       onClick={onSelect}
