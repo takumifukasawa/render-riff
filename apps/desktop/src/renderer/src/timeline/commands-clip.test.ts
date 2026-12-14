@@ -276,6 +276,94 @@ describe('clip commands (api)', () => {
     ).toMatchObject({ ok: true });
   });
 
+  it('{clip} alone finds its track; an unknown clip / track is a refusal (M2)', async () => {
+    const f = fixture({ selected: [{ trackId: 't', clipId: 'c' }] });
+    expect(await result(f.run('timeline.splitClip', { clip: 'zz', tick: 8 * TPF }))).toMatchObject({
+      ok: false,
+      reason: 'no-clip',
+    });
+    expect(
+      await result(f.run('timeline.splitClip', { track: 'nope', clip: 'c', tick: 8 * TPF })),
+    ).toMatchObject({ ok: false });
+    expect(f.clips()).toHaveLength(1);
+    expect(await result(f.run('timeline.splitClip', { clip: 'c', tick: 8 * TPF }))).toMatchObject({
+      ok: true,
+      track: 't',
+    });
+    expect(f.clips().map((c) => c.start)).toEqual([0, 8 * TPF]);
+  });
+
+  it('{clip} alone ignores the panel selection (another clip selected)', async () => {
+    const f = fixture({ selected: [{ trackId: 't', clipId: 'c' }] });
+    await f.run('timeline.splitClip', { clip: 'c', tick: 8 * TPF });
+    const second = f.clips()[1]!.id;
+    const r = await result(f.run('timeline.splitClip', { clip: second, tick: 12 * TPF }));
+    expect(r).toMatchObject({ ok: true, track: 't' });
+    expect(f.clips().map((c) => c.start)).toEqual([0, 8 * TPF, 12 * TPF]);
+  });
+
+  it('another file by {name}: never the panel state; explicit args are required (M2)', async () => {
+    const f = fixture({ selected: [{ trackId: 't', clipId: 'c' }] });
+    applyTimelineSnapshot(f.docs, {
+      seq: 2,
+      timelines: [
+        { name: 'main', status: 'ok', timeline: baseAsset(), rev: 1 },
+        { name: 'other', status: 'ok', timeline: baseAsset(), rev: 1 },
+      ],
+    });
+    // nothing named: no panel selection / playhead is borrowed
+    expect(await code(f.run('timeline.splitClip', { name: 'other' }))).toBe('invalid');
+    expect(
+      await result(f.run('timeline.splitClip', { name: 'other', tick: 8 * TPF })),
+    ).toMatchObject({
+      ok: false,
+      reason: 'no-clip',
+    });
+    expect(await result(f.run('timeline.addClip', { name: 'other', tick: 8 * TPF }))).toMatchObject(
+      {
+        ok: false,
+        reason: 'no-track',
+      },
+    );
+    expect(f.state.hints).toEqual([]);
+    expect(f.state.selects).toEqual([]);
+    const other = () =>
+      (timelineDoc(f.docs, 'other')!.tracks[0] as unknown as { clips: unknown[] }).clips;
+    expect(other()).toHaveLength(1);
+    expect(
+      await result(f.run('timeline.splitClip', { name: 'other', clip: 'c', tick: 8 * TPF })),
+    ).toMatchObject({ ok: true, file: 'other' });
+    expect(other()).toHaveLength(2);
+    expect(f.clips()).toHaveLength(1);
+    expect(f.state.selects).toEqual([]);
+  });
+
+  it("paste / add go to the picked row, over the selected clip's track (S2)", async () => {
+    const f = fixture({ selected: [{ trackId: 't', clipId: 'c' }], row: 'u' });
+    const asset = baseAsset();
+    asset.tracks.push({ id: 'u', kind: 'property', binding: 'Cam', clips: [] } as never);
+    applyTimelineSnapshot(f.docs, {
+      seq: 2,
+      timelines: [{ name: 'main', status: 'ok', timeline: asset, rev: 2 }],
+    });
+    const on = (id: string) =>
+      (
+        timelineDoc(f.docs, 'main')!.tracks.find((t) => t.id === id) as unknown as {
+          clips: unknown[];
+        }
+      ).clips.length;
+    await f.run('timeline.copyClip');
+    expect(await result(f.run('timeline.pasteClip'))).toMatchObject({ ok: true, track: 'u' });
+    expect([on('t'), on('u')]).toEqual([1, 1]);
+    // no row picked: the selected clip's track (refused: it overlaps the clip there)
+    f.state.row = null;
+    expect(await result(f.run('timeline.pasteClip'))).toMatchObject({
+      ok: false,
+      reason: 'overlap',
+    });
+    expect([on('t'), on('u')]).toEqual([1, 1]);
+  });
+
   it('keys / palette need the panel focus, the API does not', () => {
     const f = fixture({ focused: false, selected: [{ trackId: 't', clipId: 'c' }] });
     for (const id of [
