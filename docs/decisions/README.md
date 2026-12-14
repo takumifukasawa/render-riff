@@ -35,6 +35,7 @@
 | [0030](0030-x1-renderer-neutral-layer.md) | X1 renderer-neutral layer: export targets declare features, backend-free feature catalogue (`packages/features`), ratchets against new WebGPU coupling; A1-A3 now, protocol DTOs / gating with F6 (amends 0011 #22) | adopted | 2026-12-13 |
 | [0031](0031-f2-b2-record-mode.md) | F2 B2 Record mode: field edits become keys at the playhead through a router at the field call sites, selection-restricted effective values, B2a now (inspector + gizmo + toolbar / badge, undo via an Undo action), key markers / Pilot / params / edit journal later (refines 0028 §5, 0029 §7 / §8; amends nothing) | adopted | 2026-12-13 |
 | [0032](0032-f2-b2b-key-markers.md) | F2 B2b Inspector key markers and click-to-key: a marker per animatable row (untracked / animated / partial / keyed + blocked), a click adds / removes a key at the playhead with Record on or off and never writes the scene, `timeline.keyField` / `removeFieldKey`, `commands.list` `checked` (refines 0031 B2b; amends nothing) | adopted | 2026-12-13 |
+| [0033](0033-f2-curve-editor.md) | F2 CE curve editor: Dope / Curves toggle in the Timeline panel, tangent modes Auto / User / Break stored + Flat / Linear / Constant actions, shape-kept key insert, one clip bar per compound property with key-only channel rows, `timeline.setTangentMode` / `setInterpolation` / `goToKey` (refines 0029 §9; amends nothing) | adopted | 2026-12-14 |
 
 ## テンプレート
 
