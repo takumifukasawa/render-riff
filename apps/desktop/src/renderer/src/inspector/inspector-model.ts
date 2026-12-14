@@ -286,12 +286,22 @@ export function selectionSections(
   return first ? [...sectionsOf(first)] : [];
 }
 
-/** What the inspector shows: the selection's sections, then the global sections. */
+/**
+ * What the inspector shows (decision 0034): the selection's sections only while something is
+ * selected (search included), the global sections when nothing is.
+ */
 export function inspectorSections(
   items: readonly SelectionItem[],
   sectionsOf?: SelectionSectionsOf,
 ): SectionSpec[] {
-  return [...selectionSections(items, sectionsOf), ...globalSections()];
+  return items.length > 0 ? selectionSections(items, sectionsOf) : globalSections();
+}
+
+/** The line shown when no section is listed: a search with no hit, or a selection without sections. */
+export function inspectorEmptyText(query: string, hasSelection: boolean): string {
+  const q = query.trim();
+  if (q !== '') return `Nothing matches “${q}”`;
+  return hasSelection ? 'Nothing to edit for this item. Press Esc for scene settings.' : '';
 }
 
 const norm = (s: string) => s.toLowerCase().trim();

@@ -505,15 +505,10 @@ describe('entitySectionSpecs', () => {
     expect(componentSummary({ long: 'x'.repeat(200) }, 20)).toHaveLength(20);
   });
 
-  it('the inspector: the selected entity first, then the global sections; search works on them', () => {
+  it('the inspector: only the selected entity sections (decision 0034); globals when nothing is selected', () => {
     const sectionsOf = () => entitySectionSpecs(cube, reg(), appSceneRegistry);
     const all = inspectorSections([{ kind: 'entity', id: 'c' }], sectionsOf);
-    expect(all.map((s) => s.id)).toEqual([
-      'entity',
-      'entity-transform',
-      'entity-a-mesh',
-      ...globalSections().map((s) => s.id),
-    ]);
+    expect(all.map((s) => s.id)).toEqual(['entity', 'entity-transform', 'entity-a-mesh']);
     expect(inspectorSections([], sectionsOf).map((s) => s.id)).toEqual(
       globalSections().map((s) => s.id),
     );
@@ -531,6 +526,8 @@ describe('entitySectionSpecs', () => {
     expect(r.map((s) => s.id)).toEqual(['entity-transform']);
     expect(r[0]!.rows.map((x) => x.label)).toEqual(['Rotation']);
     expect(filterSections(all, 'color').map((s) => s.id)).toContain('entity-a-mesh');
+    // global rows no longer match while something is selected
+    expect(filterSections(all, 'bloom').map((s) => s.id)).not.toContain('post-volume');
   });
 });
 

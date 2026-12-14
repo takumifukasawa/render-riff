@@ -338,7 +338,8 @@ test('timeline keys: a param row with a track keys and removes; timeline.keyFiel
   const c = await setup('tbk7c', 'param');
   const { app, client, editor } = c;
   try {
-    await selectCube(editor);
+    // nothing selected: the global param rows are listed only then (decision 0034)
+    await activateTab(editor, 'Inspector');
     await showTimeline(c);
 
     // ---- the param row (a track exists): animated at frame 30 -> click keys -> click removes
@@ -358,6 +359,9 @@ test('timeline keys: a param row with a track keys and removes; timeline.keyFiel
     await marker(c, param).click();
     await expect.poll(paramTicks, { timeout: 30_000 }).toEqual([0, 60 * TPF]);
     expect((await c.asset()).tracks.filter((t) => t.kind === 'param')).toHaveLength(1);
+
+    // the transform marker below is the cube's own row: select it now (the globals above need nothing selected)
+    await selectCube(editor);
 
     // ---- commands.run timeline.keyField: the same file result as the marker click (frame 30)
     const answer = await client.result<{ action: string; tick: number; frame: number }>(
@@ -452,12 +456,12 @@ function benchTimeline(): TimelineAsset {
 }
 
 /**
- * RK3 (review B2b M2 / L7): 0032 §3 names 30 marker rows; the plain cube's Inspector has 21 (3
- * transform rows + 18 global param rows), and the core components (light, orbit, follow) have no
+ * RK3 (review B2b M2 / L7): 0032 §3 names 30 marker rows; a plain cube's Inspector (selection only,
+ * decision 0034) has 3 transform marker rows, and the core components (light, orbit, follow) have no
  * recordable props. bench-0 is therefore a cube carrying a project-script component `benchprops`
- * with 10 numeric props (scripts/benchprops.ts, written into the e2e sketch root): 31 rows.
+ * with 28 numeric props (scripts/benchprops.ts, written into the e2e sketch root): 31 rows.
  */
-const BENCH_PROPS = 10;
+const BENCH_PROPS = 28;
 const benchPropsScript = [
   "import { defineComponent, prop } from 'render-riff';",
   '',
