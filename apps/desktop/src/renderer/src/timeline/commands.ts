@@ -31,6 +31,9 @@
  *   commands are enabled for the API while a panel is registered. `timeline.tangentMenu` (T, CE5c)
  *   opens the key menu for the selected keys (the panel hook; needs a key selection).
  *
+ * - `timeline.splitClip|addClip|duplicateClip|copyClip|pasteClip|trimClipStart|trimClipEnd`
+ *   (CL2, decision 0035; clip-commands.ts): the clip operations as one undo step each.
+ *
  * Keys and the palette need the Timeline panel focused; the external API (source `api`) has no
  * focus and runs them when they have something to act on.
  */
@@ -65,6 +68,7 @@ import {
   interpolationOps,
   type InterpolationOpsResult,
 } from './tangent-commands';
+import { clipCommands, createClipClipboardStore, type ClipClipboardStore } from './clip-commands';
 import { getAppRecordState } from './record-state';
 import { recordUnavailable, toggleRecord } from './record-ui';
 import {
@@ -92,6 +96,8 @@ export type TimelineEditDeps = {
   panel(): TimelinePanelHandle | null;
   /** The timeline keys act (focus in the panel). */
   focused(): boolean;
+  /** CL2: the clip clipboard (default: one per registration). */
+  clipboard?: ClipClipboardStore;
   /** Record mode: toggle (returns the state after it and why it could not turn on) and why not now. */
   record?: {
     toggle(on: boolean | undefined): { on: boolean; file: string | null; refusal: string | null };
@@ -388,6 +394,7 @@ export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
   } as const;
   const record = deps.record;
   const keys = deps.keys;
+  const clipboard = deps.clipboard ?? createClipClipboardStore();
 
   /** `timeline.keyField` / `removeFieldKey` (0032 D13). */
   const keyFieldRun = (action: 'add' | 'remove') => (args?: unknown) => {
@@ -642,6 +649,12 @@ export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
           } satisfies Command,
         ]
       : []),
+    ...clipCommands({
+      docs: deps.docs,
+      panel: deps.panel,
+      focused: deps.focused,
+      clipboard,
+    }),
     {
       id: 'timeline.goToKey',
       title: 'Timeline: Go to the previous / next key (delta -1 / +1)',

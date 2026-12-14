@@ -61,6 +61,8 @@ const PUNCTUATION_CODES: Record<string, string> = {
   '.': 'Period',
   ',': 'Comma',
   '/': 'Slash',
+  '[': 'BracketLeft',
+  ']': 'BracketRight',
 };
 
 /** The physical key (`KeyboardEvent.code`) of a letter / digit / punctuation chord key, else null. */

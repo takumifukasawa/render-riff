@@ -15,7 +15,7 @@
 import type { TimelineDirectorParam } from '../../../shared/api/methods-timeline';
 import { createApiError } from '../../../shared/api/protocol';
 import { focusScope } from '../hierarchy/hierarchy-state';
-import type { KeyRef } from './gesture-refs';
+import type { ClipRef, KeyRef } from './gesture-refs';
 
 /** The attribute that marks the Timeline panel's root (`timelinePanelProps`). */
 export const TIMELINE_PANEL_ATTR = 'data-timeline-panel';
@@ -58,6 +58,26 @@ export type TimelinePanelTransport = {
   playPause(): unknown;
 };
 
+/**
+ * CL2 (decision 0035): what the clip commands need from the panel (commands in clip-commands.ts).
+ * Optional on the handle: a panel without it answers them as "not available".
+ *
+ * - `selectedClips`: the panel's clip selection. `trackId`: the picked track row's track (null: a
+ *   binding row or none), the target of add / paste when no clip is selected.
+ * - `playhead`: the playhead tick now (absolute, not snapped).
+ * - `editable`: false while the timeline is read-only here.
+ * - `hint`: shows a short message in the panel's problem slot (a refusal).
+ * - `select`: select the clip an operation made (the new right half, the copy, the pasted clip).
+ */
+export type ClipPanelContext = {
+  selectedClips(): readonly ClipRef[];
+  trackId(): string | null;
+  playhead(): number;
+  editable(): boolean;
+  hint(message: string): void;
+  select(ref: ClipRef): void;
+};
+
 /** What the panel gives the commands. Every call acts on what the panel shows now. */
 export type TimelinePanelHandle = {
   /** The timeline file the panel shows (null: none open). */
@@ -97,6 +117,8 @@ export type TimelinePanelHandle = {
   selectedKeys?(): readonly KeyRef[];
   goToKey?(delta: number): unknown;
   tangentMenu?(): unknown;
+  /** CL2: the clip commands' view of the panel (selection, playhead, hint). */
+  clips?: ClipPanelContext;
 };
 
 let panel: TimelinePanelHandle | null = null;
