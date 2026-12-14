@@ -295,7 +295,8 @@ Order: CE0 -> (CE1 ∥ CE-perf ∥ CE2 after TP1 / TP2 merge ∥ CE-kit after TP
 
 | ID | Task | Status |
 |---|---|---|
-| CL1 | packages/timeline pure ops: split (partition + shape-kept boundary keys), add in gap, duplicate, copy / paste, trim / extend to tick; overlap refusal with reasons | todo |
+| CL1 | packages/timeline pure ops: split (partition + shape-kept boundary keys), add in gap, duplicate, copy / paste, trim / extend to tick; overlap refusal with reasons | done |
 | CL2 | Commands + keymap (Mod+Shift+D, Alt+[ / ], Mod+D, Mod+C / V in timeline scope) + API + undo | todo |
 | CL3 | Panel UI: `+ Clip` in a gap (context menu / double-click), clip context menu, refusal hints; e2e | todo |
 - 2026-12-15: after RC5 + RC6 merged, timeline-curves + timeline-panel (+ smoke) e2e on stage4: 26 passed (load ~10).
+- 2026-12-15: CL1 merged (check pass=20 fail=0): timeline/clip-edit.ts `splitClip` / `addClipInGap` / `duplicateClip` / `copyClip` / `pasteClip` / `trimClipStart` / `trimClipEnd` -> {ok, ops, clip} | {ok:false, reason, message}; split adds shape-kept cut keys and freezes neighbouring auto tangents. Import from './clip-edit' (not the gesture barrel: cycle). Ticks absolute, unsnapped (CL2 snaps). Amendments in 0035 (ease split, activation).

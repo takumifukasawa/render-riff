@@ -37,3 +37,8 @@ The user takes AE and UE as the usability reference.
 ## Not in this decision
 
 Nesting (precomp / subsequence / Control clip), loop / speed, showing keys left outside a trimmed clip (today hidden), overlap blending.
+
+## Amendments (CL1, 2026-12-15, orchestrator)
+
+- Splitting inside an `ease` segment keeps that easing on both halves, so the shape of that one segment changes (a named easing cannot be cut into two named easings). Constant, linear and cubic segments stay identical (tested to 1e-6). Rejected: leaving the next key hidden outside the left clip (hidden keys, rejected above). CL3 shows a hint when a split re-shapes an ease segment.
+- Activation tracks: the split leaves the left post / right pre extrapolation unset (`none`) instead of `hold`; nothing changes while the halves touch, and `hold` would keep the entity enabled past the clip after a later trim.
