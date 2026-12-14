@@ -214,6 +214,20 @@ describe.each(cases)(
       expect(Number.isFinite(k2.tangent)).toBe(true);
     });
 
+    it('a modifier change before the first move changes nothing (RC1, review L1)', () => {
+      const { tpf, start, scale, at } = setup(tr, fps, ppf, ppv);
+      Object.assign(xKeys(start)[1]!, { tangentMode: 'user', tangent: 4 });
+      const spec: CurveHandleSpec = { kind: 'curve-handle', key: x1(20, tpf), side: 'out', scale };
+      // pressed a few px off the handle centre (within the hit radius)
+      const g = beginGesture(start, spec, at(32, 10.5), [])!;
+      expect(remodGesture(g, mods({ shift: true }))).toBeNull();
+      expect(remodGesture(g, mods())).toBeNull();
+      expect(endGesture(g).ops).toEqual([]);
+      // the first real move still drags the slope
+      const s = moveGesture(g, at(34, 11))!;
+      expect(s.docChanged).toBe(true);
+    });
+
     it('Alt breaks first: the other side keeps its slope; a break key moves one side', () => {
       const { tpf, start, scale, at } = setup(tr, fps, ppf, ppv);
       Object.assign(xKeys(start)[1]!, { tangentMode: 'user', tangent: 4 });

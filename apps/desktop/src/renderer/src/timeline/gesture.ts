@@ -173,8 +173,9 @@ function compute(g: Gesture, input: GestureInput): Computed {
       };
     }
     case 'curve-handle': {
-      // Pointerdown on the handle changes nothing until the pointer moves.
-      if (input === g.origin)
+      // Pointerdown on the handle changes nothing until the pointer moves (by position: a
+      // modifier change re-runs the press point as a new input, RC1)
+      if (input.tick === g.origin.tick && input.value === g.origin.value)
         return { ops: [], selection: [...g.startSelection], invalid: false, pos: '' };
       const r = handleDragOps(start, spec, input);
       return (
