@@ -360,6 +360,9 @@ test('timeline keys: a param row with a track keys and removes; timeline.keyFiel
     await expect.poll(paramTicks, { timeout: 30_000 }).toEqual([0, 60 * TPF]);
     expect((await c.asset()).tracks.filter((t) => t.kind === 'param')).toHaveLength(1);
 
+    // the transform marker below is the cube's own row: select it now (the globals above need nothing selected)
+    await selectCube(editor);
+
     // ---- commands.run timeline.keyField: the same file result as the marker click (frame 30)
     const answer = await client.result<{ action: string; tick: number; frame: number }>(
       'commands.run',
