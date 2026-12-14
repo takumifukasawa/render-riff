@@ -167,7 +167,10 @@
   --vj-record-badge-bg: var(--vj-control-danger);
   --vj-record-badge-fg: var(--vj-control-on-fg);
   --vj-timeline-problem: var(--vj-state-danger-fg);
-  --vj-timeline-end: var(--vj-control-border);
+  /* TP1: the end line is dashed, lighter than the ruler ticks, with a shade over the time after it;
+     the playhead is the red line with a head on the ruler (not confusable with the end) */
+  --vj-timeline-end: var(--vj-panel-fg-muted);
+  --vj-timeline-after-end: color-mix(in srgb, black 35%, transparent);
   /* TB7b: editing marks (selected key / clip, a drag at an invalid position, the marquee) */
   --vj-timeline-key-selected: var(--vj-panel-fg);
   --vj-timeline-clip-selected: var(--vj-focus-ring);
@@ -181,6 +184,8 @@
   --vj-size-timeline-key: 5px;
   --vj-size-timeline-clip-inset: 3px;
   --vj-size-timeline-playhead: 2px;
+  --vj-size-timeline-playhead-head: 11px;
+  --vj-size-timeline-end-dash: 4px;
   --vj-size-timeline-ruler-tick: 6px;
   --vj-size-timeline-ruler-tick-major: 12px;
   --vj-size-timeline-indent: 12px;

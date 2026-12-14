@@ -144,6 +144,21 @@ test('timeline panel: scrub moves the picture; K adds a key and Cmd+Z undoes it;
     const preview = editor.getByTestId('timeline-preview');
     await expect(preview).toHaveAttribute('aria-checked', 'true');
     await expect.poll(async () => (await state('timeline.state')).previewing).toBe(true);
+    // ---- TP1: every text of the panel is on the type scale (12 px body, 11 px ruler labels), not 16 px
+    const sizes = await editor.getByTestId('timeline-panel').evaluate((root) => {
+      const px = (el: Element) => parseFloat(getComputedStyle(el).fontSize);
+      const texts = [root, ...root.querySelectorAll('*')].filter((el) =>
+        [...el.childNodes].some((n) => n.nodeType === 3 && (n.textContent ?? '').trim()),
+      );
+      return texts.map((el) => ({ cls: el.className.toString().slice(0, 40), px: px(el) }));
+    });
+    expect(sizes.length).toBeGreaterThan(3);
+    expect(sizes.filter((t) => t.px > 12)).toEqual([]);
+    expect(
+      await editor.getByTestId('timeline-panel').evaluate((r) => getComputedStyle(r).fontSize),
+    ).toBe('12px');
+    // the playhead has a head and the end is labelled
+    await expect(editor.getByTestId('timeline-end-label')).toHaveText('end');
     // ---- the playhead: press + drag on the ruler. One calibration probe maps x to frames.
     const ruler = editor.getByTestId('timeline-ruler');
     const settledState = async () => {

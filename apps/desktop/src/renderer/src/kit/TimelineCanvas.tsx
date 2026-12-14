@@ -22,11 +22,15 @@ export type TimelineTokens = {
   keyEdge: string;
   marker: string;
   end: string;
+  /** TP1: the shade over the time after the end line. */
+  afterEnd: string;
   /** TB7b: a selected key / clip edge, and the mark of a drag at an invalid position. */
   keySelected: string;
   clipSelected: string;
   invalid: string;
   rowH: number;
+  /** TP1: dash length (px) of the end line in the lanes. */
+  endDash: number;
   rulerH: number;
   keyR: number;
   clipInset: number;
@@ -57,10 +61,12 @@ export function readTimelineTokens(el: Element): TimelineTokens {
     keyEdge: col(cs, '--vj-timeline-key-edge'),
     marker: col(cs, '--vj-timeline-marker'),
     end: col(cs, '--vj-timeline-end'),
+    afterEnd: col(cs, '--vj-timeline-after-end'),
     keySelected: col(cs, '--vj-timeline-key-selected'),
     clipSelected: col(cs, '--vj-timeline-clip-selected'),
     invalid: col(cs, '--vj-timeline-invalid'),
     rowH: px(cs, '--vj-size-timeline-row'),
+    endDash: px(cs, '--vj-size-timeline-end-dash'),
     rulerH: px(cs, '--vj-size-timeline-ruler'),
     keyR: px(cs, '--vj-size-timeline-key'),
     clipInset: px(cs, '--vj-size-timeline-clip-inset'),
