@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { bindCurve, evalCurve } from './curve';
 import {
   curvePath,
+  effectiveTangentSides,
   curveSlopeAt,
   resolvedTangents,
   tangentModeOps,
@@ -331,5 +332,47 @@ describe('curvePath', () => {
       ticksPerPixel: 1,
     });
     expect(pairs(one)).toEqual([[50, 3]]);
+  });
+});
+
+describe('effectiveTangentSides (RC5)', () => {
+  const lin = (tick: number) => k(tick, 1, { interpolation: 'linear' });
+  it('cubic inner key: both sides', () => {
+    const keys = [k(0, 0), k(10, 1), k(20, 0)];
+    expect(effectiveTangentSides(keys, 1)).toEqual({ in: true, out: true });
+  });
+  it('end keys lose the missing side', () => {
+    const keys = [k(0, 0), k(10, 1)];
+    expect(effectiveTangentSides(keys, 0)).toMatchObject({
+      in: false,
+      out: true,
+      reasonIn: 'first-key',
+    });
+    expect(effectiveTangentSides(keys, 1)).toMatchObject({
+      in: true,
+      out: false,
+      reasonOut: 'last-key',
+    });
+  });
+  it('a non-cubic key has no Out; In follows the previous key', () => {
+    const keys = [k(0, 0), lin(10), k(20, 0)];
+    expect(effectiveTangentSides(keys, 1)).toMatchObject({
+      in: true,
+      out: false,
+      reasonOut: 'not-cubic',
+    });
+    expect(effectiveTangentSides(keys, 2)).toMatchObject({
+      in: false,
+      out: false,
+      reasonIn: 'not-cubic',
+    });
+  });
+  it('a non-number key has none', () => {
+    const keys = [k(0, 0), k(10, true as unknown as number)];
+    expect(effectiveTangentSides(keys, 1)).toMatchObject({
+      in: false,
+      out: false,
+      reasonIn: 'not-number',
+    });
   });
 });

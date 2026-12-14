@@ -23,6 +23,8 @@ export type NumberFieldProps = {
   precision: number;
   /** Accessible name (e.g. "Position x"). */
   label: string;
+  /** Tooltip text; default "<label>: drag to change, click to type". */
+  tip?: string;
   testId: string;
   disabled?: boolean;
   onDragStart: () => void;
@@ -102,7 +104,8 @@ export function NumberField(p: NumberFieldProps) {
     );
   }
 
-  const tip = p.disabled ? `${p.label} (read-only)` : `${p.label}: drag to change, click to type`;
+  const tip =
+    p.tip ?? (p.disabled ? `${p.label} (read-only)` : `${p.label}: drag to change, click to type`);
   return (
     <Spinbutton
       aria-label={p.label}

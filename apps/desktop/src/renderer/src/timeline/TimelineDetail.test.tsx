@@ -44,6 +44,12 @@ function setup(
   hint?: (h: string) => void,
 ) {
   let asset0 = gestureAsset();
+  // RC5: the row shows tangent fields only where they matter, so the fixture curve starts cubic
+  const t0 = asset0.tracks[0]!;
+  if (t0.kind === 'property') {
+    for (const k of t0.clips[0]!.curves[0]!.keys)
+      if (typeof k.value === 'number') k.interpolation = 'cubic';
+  }
   tweak?.(asset0);
   if (userAt !== undefined)
     asset0 = applyValid(asset0, tangentModeDetailOps(asset0, [kx(userAt)], 'user'));
@@ -190,5 +196,81 @@ describe('RC2 wording (review L6)', () => {
       keys[1]!.interpolation = 'linear';
     });
     expect(tid('timeline-detail-interpolation')!.textContent).toBe('—');
+  });
+});
+
+describe('detail row shows only effective tangent parameters (RC5)', () => {
+  const setInterp =
+    (...modes: Array<'cubic' | 'linear' | 'constant'>) =>
+    (a: TimelineAsset) => {
+      const t = a.tracks[0]!;
+      if (t.kind !== 'property') throw new Error('fixture');
+      t.clips[0]!.curves[0]!.keys.forEach((k, i) => {
+        if (modes[i]) k.interpolation = modes[i]!;
+      });
+    };
+  const breakAt = (tick: number) => (a: TimelineAsset) => {
+    const t = a.tracks[0]!;
+    if (t.kind !== 'property') throw new Error('fixture');
+    t.clips[0]!.curves[0]!.keys.find((k) => k.tick === tick)!.tangentMode = 'break';
+  };
+  it('Break on a cubic inner key: In and Out both', () => {
+    setup({ keys: [kx(400)], clips: [] }, undefined, breakAt(400));
+    expect(tid('timeline-detail-tangent-in')).not.toBeNull();
+    expect(tid('timeline-detail-tangent-out')).not.toBeNull();
+  });
+  it('Break, previous key linear: only Out', () => {
+    setup({ keys: [kx(400)], clips: [] }, undefined, (a) => {
+      setInterp('linear', 'cubic')(a);
+      breakAt(400)(a);
+    });
+    expect(tid('timeline-detail-tangent-in')).toBeNull();
+    expect(tid('timeline-detail-tangent-out')).not.toBeNull();
+  });
+  it('Break, this key linear: only In', () => {
+    setup({ keys: [kx(400)], clips: [] }, undefined, (a) => {
+      setInterp('cubic', 'linear')(a);
+      breakAt(400)(a);
+    });
+    expect(tid('timeline-detail-tangent-in')).not.toBeNull();
+    expect(tid('timeline-detail-tangent-out')).toBeNull();
+  });
+  it('first key cubic: Out only; last key: In only', () => {
+    setup({ keys: [kx(0)], clips: [] }, undefined, breakAt(0));
+    expect(tid('timeline-detail-tangent-in')).toBeNull();
+    expect(tid('timeline-detail-tangent-out')).not.toBeNull();
+    act(() => root.unmount());
+    root = createRoot(host);
+    setup({ keys: [kx(8000)], clips: [] }, undefined, breakAt(8000));
+    expect(tid('timeline-detail-tangent-in')).not.toBeNull();
+    expect(tid('timeline-detail-tangent-out')).toBeNull();
+  });
+  it('no effective side: the select is replaced by a muted reason', () => {
+    setup({ keys: [kx(0)], clips: [] }, undefined, setInterp('linear', 'linear'));
+    expect(tid('timeline-detail-tangent-mode')).toBeNull();
+    expect(tid('timeline-detail-no-curve')!.textContent).toBe(
+      'No curve here (Linear after, first key)',
+    );
+  });
+  it('a lone key has no curve at all', () => {
+    // channel 1 holds a single key
+    setup({ keys: [{ ...kx(400), curve: 'transform.t:1' }], clips: [] });
+    expect(tid('timeline-detail-no-curve')!.textContent).toBe('No curve here (only key)');
+  });
+  it('several keys: the select stays when any selected key has an effective side', () => {
+    setup(
+      { keys: [kx(0), kx(8000)], clips: [] },
+      undefined,
+      setInterp('linear', 'linear', 'linear', 'linear'),
+    );
+    expect(tid('timeline-detail-tangent-mode')).toBeNull();
+    act(() => root.unmount());
+    root = createRoot(host);
+    setup(
+      { keys: [kx(0), kx(8000)], clips: [] },
+      undefined,
+      setInterp('cubic', 'linear', 'linear', 'linear'),
+    );
+    expect(tid('timeline-detail-tangent-mode')).not.toBeNull();
   });
 });
