@@ -151,9 +151,9 @@ describe('RB2 (L4): fit-all decimates keys closer than KEY_MIN_PX', () => {
   };
 
   it('10 000 keys in one row draw at most one per KEY_MIN_PX', () => {
-    const r = fit(denseAsset(10_000), 800);
+    const r = fit(denseAsset(10_000), 1200);
     expect(r.keys).toBeGreaterThan(100);
-    expect(r.keys).toBeLessThanOrEqual(800 / KEY_MIN_PX + 1);
+    expect(r.keys).toBeLessThanOrEqual(1200 / KEY_MIN_PX + 1);
   });
 
   it('50 tracks x 200 keys at fit-all stay bounded by the width per row, in a few ms', () => {

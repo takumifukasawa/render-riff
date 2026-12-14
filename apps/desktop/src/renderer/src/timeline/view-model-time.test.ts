@@ -63,9 +63,9 @@ describe('zoom / scroll', () => {
     const s = scrollByPx(vp(0, 10), 40);
     expect(s.originTick).toBeCloseTo(1600);
   });
-  it('frameAll fits the duration with margin', () => {
+  it('frameAll starts at frame 0 and leaves the margin after the end (TP1)', () => {
     const v = frameAll(240_000, 600, TPF, 20);
-    expect(tickToX(v, 0)).toBeCloseTo(20);
+    expect(tickToX(v, 0)).toBeCloseTo(0);
     expect(tickToX(v, 240_000)).toBeCloseTo(580);
   });
 });
@@ -104,18 +104,30 @@ describe('rulerTicks', () => {
   });
 });
 
-describe('clampViewport (RB2 L9)', () => {
+describe('clampViewport (RB2 L9, TP1: never below frame 0)', () => {
   const v = (originTick: number): Viewport => ({ originTick, pxPerTick: 0.01 });
-  it('keeps at least the margin of [0, duration] in view', () => {
-    // 800 px, 20 px margin: origin in [-(780 / 0.01), 10000 - 20 / 0.01]
+  it('keeps at least the margin of [0, duration] in view and never shows negative ticks', () => {
+    // 800 px, 20 px margin: origin in [0, 10000 - 20 / 0.01]
     expect(clampViewport(scrollByPx(v(0), 1e9), 10_000, 800).originTick).toBe(8000);
-    expect(clampViewport(scrollByPx(v(0), -1e9), 10_000, 800).originTick).toBe(-78_000);
+    expect(clampViewport(scrollByPx(v(0), -1e9), 10_000, 800).originTick).toBe(0);
+    expect(clampViewport(v(-5), 10_000, 800).originTick).toBe(0);
   });
-  it('leaves a viewport in range (and one not laid out yet) as it is', () => {
+  it('leaves a viewport in range as it is; a width of 0 only takes the lower bound', () => {
     const a = v(500);
     expect(clampViewport(a, 10_000, 800)).toBe(a);
     const far = v(1e9);
     expect(clampViewport(far, 10_000, 0)).toBe(far);
+    expect(clampViewport(v(-300), 10_000, 0).originTick).toBe(0);
+  });
+  it('a zoom out near the left edge keeps the left edge at frame 0, no negative ruler frames', () => {
+    const z = clampViewport(zoomAround(v(100), 0.1, 400, TPF), 10_000, 800);
+    expect(z.originTick).toBe(0);
+    expect(visibleFrameRange(z, 800, TPF).first).toBe(0);
+  });
+  it('a zoom in keeps the tick under the anchor when the origin stays in range', () => {
+    const a = v(2000);
+    const z = clampViewport(zoomAround(a, 2, 300, TPF), 1_000_000, 800);
+    expect(xToTick(z, 300)).toBeCloseTo(xToTick(a, 300));
   });
 });
 

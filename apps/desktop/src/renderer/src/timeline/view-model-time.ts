@@ -89,9 +89,10 @@ export const scrollByPx = (v: Viewport, dxPx: number): Viewport => ({
 });
 
 /**
- * RB2 (review L9): keep at least `marginPx` of `[0, duration]` in view: the origin is clamped so
- * neither a sideways scroll nor a zoom pushes the whole timeline off the lane area. A width of 0
- * (not laid out yet) leaves the viewport as it is.
+ * RB2 (review L9), TP1: the viewport never shows a frame below 0 and keeps at least `marginPx` of
+ * `[0, duration]` in view: the origin is clamped to `[0, duration - marginPx / pxPerTick]`, so
+ * neither a sideways scroll nor a zoom out pushes the timeline off the lane area or reveals
+ * negative time. A width of 0 (not laid out yet) only takes the lower bound.
  */
 export function clampViewport(
   v: Viewport,
@@ -99,31 +100,32 @@ export function clampViewport(
   widthPx: number,
   marginPx = 20,
 ): Viewport {
-  if (widthPx <= 0) return v;
-  const lo = -(widthPx - marginPx) / v.pxPerTick;
-  const hi = duration - marginPx / v.pxPerTick;
-  const originTick = clamp(v.originTick, Math.min(lo, hi), Math.max(lo, hi));
+  const hi = widthPx > 0 ? Math.max(0, duration - marginPx / v.pxPerTick) : Infinity;
+  const originTick = clamp(v.originTick, 0, hi);
   return originTick === v.originTick ? v : { originTick, pxPerTick: v.pxPerTick };
 }
 
 /** Zoom step of the toolbar's zoom buttons. */
 export const ZOOM_STEP = 1.5;
 
-/** Fit `[0, duration]` into `widthPx` with `marginPx` on both sides (command `timeline.frameAll`). */
+/**
+ * Fit `[0, duration]` into `widthPx` with `marginPx` on the right (command `timeline.frameAll`);
+ * the left edge is frame 0 itself, the viewport never shows time below it (TP1).
+ */
 export function frameAll(
   duration: number,
   widthPx: number,
   ticksPerFrame: number,
   marginPx = 20,
 ): Viewport {
-  const usable = Math.max(1, widthPx - 2 * marginPx);
+  const usable = Math.max(1, widthPx - marginPx);
   const ppf = clamp(
     (usable / Math.max(1, duration)) * ticksPerFrame,
     MIN_PX_PER_FRAME,
     MAX_PX_PER_FRAME,
   );
   const pxPerTick = ppf / ticksPerFrame;
-  return { originTick: -marginPx / pxPerTick, pxPerTick };
+  return { originTick: 0, pxPerTick };
 }
 
 export type RulerTick = { tick: number; x: number; frame: number; major: boolean };
