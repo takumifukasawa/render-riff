@@ -2159,6 +2159,10 @@ button.rr-tree-toggle {
 .rr-track-row[data-problem] {
   box-shadow: inset var(--vj-border-w-strong) 0 0 var(--vj-state-danger-border);
 }
+.rr-track-row[data-dimmed] .rr-track-label,
+.rr-track-row[data-dimmed] .rr-track-mark {
+  opacity: var(--vj-opacity-dimmed);
+}
 .rr-track-label {
   flex: 1 1 0;
   min-width: 0;

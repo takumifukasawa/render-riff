@@ -3,13 +3,13 @@
 // drag move, wired like the app (the document through `useTimelineDoc`, so every applied move
 // re-renders the panel and its track list, `TrackRows`, which is not memoized). Numbers are printed
 // for the task report. Measured at CE-perf: ~1.8 commits per move (the drag's own state and the
-// applied document each render the panel once); the assert pins "at most two" so that a further
-// echo is caught. One per move is CE5b's goal (at most one apply per frame, 0033 §5).
+// applied document each render the panel once). CE5b: the applied document and the drag's
+// selection / invalid mark land in one render, so one per move (Dope and Curves drags, 0033 §5).
 import { act, Profiler } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSceneRegistry, type Entity, type Scene } from '@render-riff/scene';
-import { applyTimelineSnapshot, createTimelineDocs, type TimelineDocs } from './docs';
+import { applyTimelineSnapshot, createTimelineDocs, timelineDoc, type TimelineDocs } from './docs';
 import { gestureAsset, TPF } from './gesture-fixtures';
 import { TimelineView } from './TimelinePanel';
 import { useTimelineDoc } from './use-timeline-doc';
@@ -162,8 +162,8 @@ function rowY(id: string): number {
 const X_ROW = 'binding:Cam/prop:transform.t/ch:0';
 const MOVES = 40;
 
-describe('CE-perf: panel renders per lane drag move', () => {
-  it('a key drag renders the panel at most twice per move', () => {
+describe('CE-perf / CE5b: panel renders per drag move', () => {
+  it('a Dope key drag renders the panel once per move', () => {
     const docs = docsWith();
     render(docs);
     runFrames();
@@ -183,6 +183,61 @@ describe('CE-perf: panel renders per lane drag move', () => {
     console.info(
       `[CE-perf renders] ${MOVES} moves: ${commits} panel commits (${perMove.toFixed(2)} per move), render ${ms.toFixed(3)} ms per move (jsdom)`,
     );
-    expect(perMove).toBeLessThanOrEqual(2);
+    expect(perMove).toBeGreaterThan(0.5); // the drag did apply
+    expect(perMove).toBeLessThanOrEqual(1);
+  });
+
+  it('a Curves key drag (time and value) renders the panel once per move', () => {
+    // the canvas has a size here: entering Curves frames the shown curves
+    const rect = HTMLCanvasElement.prototype.getBoundingClientRect;
+    HTMLCanvasElement.prototype.getBoundingClientRect = () =>
+      ({
+        width: 800,
+        height: 300,
+        left: 0,
+        top: 0,
+        right: 800,
+        bottom: 300,
+        x: 0,
+        y: 0,
+      }) as DOMRect;
+    try {
+      const docs = docsWith();
+      render(docs);
+      runFrames();
+      act(() => tid('timeline-row-binding:Cam').click());
+      act(() => (document.querySelector('[data-mode="curves"]') as HTMLElement).click());
+      runFrames();
+      const area = tid('timeline-curves');
+      const v = {
+        origin: Number(area.dataset.originTick),
+        ppt: Number(area.dataset.pxPerTick),
+        top: Number(area.dataset.valueTop),
+        ppv: Number(area.dataset.pxPerValue),
+      };
+      // the x key at tick 4800, value 2 (clip c1 starts at 4000)
+      const x = (4800 - v.origin) * v.ppt;
+      const y = (v.top - 2) * v.ppv;
+      pointer(area, 'pointerdown', x, y);
+      runFrames();
+      const before = timelineDoc(docs, 'a');
+      commits = 0;
+      renderMs = 0;
+      for (let i = 1; i <= MOVES; i++) {
+        pointer(area, 'pointermove', x + (i % 3) * TPF * v.ppt + (i % 2), y - (i % 5) * 7);
+        runFrames();
+      }
+      const perMove = commits / MOVES;
+      const ms = renderMs / MOVES;
+      expect(timelineDoc(docs, 'a')).not.toBe(before);
+      pointer(area, 'pointerup', x, y);
+      console.info(
+        `[CE5b renders] Curves ${MOVES} moves: ${commits} panel commits (${perMove.toFixed(2)} per move), render ${ms.toFixed(3)} ms per move (jsdom)`,
+      );
+      expect(perMove).toBeGreaterThan(0.5); // the drag did apply
+      expect(perMove).toBeLessThanOrEqual(1);
+    } finally {
+      HTMLCanvasElement.prototype.getBoundingClientRect = rect;
+    }
   });
 });

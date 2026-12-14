@@ -7,6 +7,14 @@
  * Escape cancels (start document and selection back), a lost pointer capture keeps what was done.
  * A drag belongs to the document it began on: when the panel unmounts or shows another file
  * mid-drag, it is cancelled there (an open transaction would leave that file busy).
+ *
+ * CE5b (decision 0033 D7 / D8 / D14): the Curves view's pointer (`curves`) goes the same way: a
+ * press resolves through `hitCurves` and `planCurvesPress` (handle / key drag in one replace
+ * transaction, Alt+click shape-kept insert as one undo step, box select in time x value); a
+ * modifier pressed or released mid-drag re-runs the last pointer (`modsDrag`), applied in the same
+ * animation frame as a move. The applied document and the drag's selection / invalid mark land in
+ * one render (`flushSync` around the apply: the document comes through `useSyncExternalStore`).
+ * A Record drag holds the file's transaction too, so the two refuse each other.
  */
 import {
   useCallback,
@@ -16,8 +24,12 @@ import {
   useState,
   type PointerEvent,
 } from 'react';
+import { flushSync } from 'react-dom';
 import type { TimelineAsset } from '@render-riff/timeline';
-import { cancelDrag, endDrag, moveDrag, startDrag, type Drag } from './edit-drag';
+import { hitCurves, type CurvesHitCycle } from './curve-hit';
+import { yToValue, type CurveId, type CurvesScale, type ShownCurve } from './curve-view';
+import { boxCurves, planCurvesPress } from './curves-press';
+import { cancelDrag, endDrag, modsDrag, moveDrag, startDrag, type Drag } from './edit-drag';
 import {
   keysInRect,
   marqueeSelection,
@@ -28,12 +40,25 @@ import {
   type SelectMods,
 } from './edit-selection';
 import type { EditTarget } from './edit-target';
+import {
+  assetTicksPerFrame,
+  boxSelectKeys,
+  keyRefId,
+  shapeKeptKeyOps,
+  type GestureInput,
+  type GestureMods,
+  type GestureSpec,
+  type KeyRef,
+} from './gesture';
 import { hitTest, tickToX, xToTick, type FlatRow, type Viewport } from './view-model';
 
 /** How close (px) to the end line a ruler press drags the duration. */
 export const DURATION_HANDLE_PX = 6;
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform);
+
+/** The Curves view a press in it needs (CE5b): its scale and the visible curves in draw order. */
+export type CurvesLive = { scale: CurvesScale; visible: readonly ShownCurve[] };
 
 type Live = {
   rows: readonly FlatRow[];
@@ -42,6 +67,8 @@ type Live = {
   scrollTop: number;
   asset: TimelineAsset;
   selection: PanelSelection;
+  /** Set while the Curves view is shown. */
+  curves?: CurvesLive | null;
 };
 
 type Press =
@@ -52,9 +79,23 @@ type Press =
       target: EditTarget;
       drag: Drag;
       clips: PanelSelection['clips'];
-      tick: number | null;
+      /** The newest pointer not applied yet (null: none). */
+      next: number | GestureInput | null;
+      /** A Curves drag: its modifiers (a change re-runs the last pointer) and the view it began in. */
+      curves: { mods: GestureMods; remod: boolean; scale: CurvesScale } | null;
     }
-  | { kind: 'marquee'; id: number; base: PanelSelection; mods: SelectMods; rect: LaneRect };
+  | { kind: 'marquee'; id: number; base: PanelSelection; mods: SelectMods; rect: LaneRect }
+  /** Curves box select (canvas px; the scale of the press). */
+  | {
+      kind: 'box';
+      id: number;
+      base: KeyRef[];
+      mods: GestureMods;
+      rect: LaneRect;
+      scale: CurvesScale;
+      curves: CurveId[];
+      dirty: boolean;
+    };
 
 export type LaneEdit = {
   /** The marquee in lane coordinates (scrolled: y from the first row), null when none. */
@@ -72,9 +113,32 @@ export type LaneEdit = {
   };
   /** The ruler: a press at the end line drags the duration (the rest as the lanes). */
   ruler: LaneEdit['lanes'];
+  /** CE5b: the Curves view's pointer (left button; the view keeps middle-drag panning). */
+  curves: LaneEdit['lanes'];
+  /** The Curves box select in canvas px, null when none. */
+  box: LaneRect | null;
+  /** The running Curves drag (its readout), null when none. */
+  curveDrag: Drag | null;
   /** Escape during a drag or a marquee: cancel. True when it did. */
   cancel: () => boolean;
 };
+
+const sameKeys = (a: readonly KeyRef[], b: readonly KeyRef[]): boolean =>
+  a === b || (a.length === b.length && a.every((r, i) => keyRefId(r) === keyRefId(b[i]!)));
+
+const gestureMods = (e: {
+  shiftKey: boolean;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+}) => ({
+  shift: e.shiftKey,
+  mod: IS_MAC ? e.metaKey : e.ctrlKey,
+  alt: e.altKey,
+});
+
+const sameMods = (a: GestureMods, b: GestureMods): boolean =>
+  a.shift === b.shift && a.mod === b.mod && a.alt === b.alt;
 
 export function useLaneEdit(
   target: EditTarget | null,
@@ -91,31 +155,81 @@ export function useLaneEdit(
   const [marquee, setMarquee] = useState<LaneRect | null>(null);
   const [invalid, setInvalid] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [box, setBox] = useState<LaneRect | null>(null);
+  const [curveDrag, setCurveDrag] = useState<Drag | null>(null);
+  /** The last Curves key click (a click at the same point cycles coincident keys, D7). */
+  const cycle = useRef<CurvesHitCycle | null>(null);
 
   const local = (e: PointerEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top + liveRef.current.scrollTop };
   };
 
-  // apply the newest pointer position (at most once per animation frame)
+  /** Set the selection unless it holds the same keys and clips (no render for nothing). */
+  const select = useCallback(
+    (next: PanelSelection) => {
+      const cur = liveRef.current.selection;
+      if (
+        sameKeys(cur.keys, next.keys) &&
+        cur.clips.length === next.clips.length &&
+        cur.clips.every((c, i) => c === next.clips[i])
+      )
+        return;
+      setSelection(next);
+    },
+    [setSelection],
+  );
+
+  // apply the newest pointer position (at most once per animation frame); the document change
+  // and the state below render together (CE5b: one render per applied move)
+  const apply = useCallback(
+    (p: Press) => {
+      const l = liveRef.current;
+      if (p.kind === 'drag') {
+        let changed: boolean;
+        if (p.next !== null) {
+          const next = p.next;
+          p.next = null;
+          if (p.curves) p.curves.remod = false;
+          changed = moveDrag(p.target, p.drag, next);
+        } else if (p.curves?.remod) {
+          p.curves.remod = false;
+          changed = modsDrag(p.target, p.drag, p.curves.mods);
+        } else return;
+        if (!changed) return;
+        setInvalid(p.drag.invalid);
+        select({ keys: p.drag.selection, clips: p.clips });
+        report(p.drag.invalid ? p.drag.problem : null);
+      } else if (p.kind === 'marquee') {
+        const refs = keysInRect(l.asset, l.rows, l.viewport, l.rowH, p.rect);
+        setSelection(marqueeSelection(p.base, refs, p.mods));
+      } else {
+        if (!p.dirty) return;
+        p.dirty = false;
+        const { x0, y0, x1, y1 } = p.rect;
+        const sel = boxSelectKeys(
+          l.asset,
+          p.curves,
+          {
+            tick0: xToTick(p.scale, x0),
+            tick1: xToTick(p.scale, x1),
+            value0: yToValue(p.scale, y0),
+            value1: yToValue(p.scale, y1),
+          },
+          p.base,
+          p.mods,
+        );
+        setBox(p.rect);
+        select({ keys: sel, clips: [] });
+      }
+    },
+    [setSelection, select, report],
+  );
   const flush = useCallback(() => {
     raf.current = 0;
     const p = press.current;
-    if (!p) return;
-    const l = liveRef.current;
-    if (p.kind === 'drag') {
-      if (p.tick === null) return;
-      const tick = p.tick;
-      p.tick = null;
-      if (!moveDrag(p.target, p.drag, tick)) return;
-      setInvalid(p.drag.invalid);
-      setSelection({ keys: p.drag.selection, clips: p.clips });
-      report(p.drag.invalid ? p.drag.problem : null);
-    } else {
-      const refs = keysInRect(l.asset, l.rows, l.viewport, l.rowH, p.rect);
-      setSelection(marqueeSelection(p.base, refs, p.mods));
-    }
-  }, [setSelection, report]);
+    if (p) flushSync(() => apply(p));
+  }, [apply]);
   const schedule = () => {
     if (!raf.current) raf.current = requestAnimationFrame(flush);
   };
@@ -131,11 +245,37 @@ export function useLaneEdit(
       raf.current = 0;
       if (p.kind === 'drag') cancelDrag(p.target, p.drag);
       setMarquee(null);
+      setBox(null);
+      setCurveDrag(null);
       setInvalid(false);
       setDragging(false);
     },
     [target],
   );
+
+  // CE5b (0033 D3 / D4): a modifier pressed or released during a Curves drag re-runs the last
+  // pointer with it (in the next animation frame, as a move)
+  useEffect(() => {
+    if (!dragging) return;
+    const onKey = (e: KeyboardEvent) => {
+      const p = press.current;
+      if (p?.kind !== 'drag' || !p.curves) return;
+      const mods = gestureMods(e);
+      if (sameMods(mods, p.curves.mods)) return;
+      p.curves.mods = mods;
+      if (p.next !== null && typeof p.next !== 'number') p.next = { ...p.next, mods };
+      else p.curves.remod = true;
+      schedule();
+    };
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('keyup', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('keyup', onKey, true);
+    };
+    // `schedule` only reads refs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dragging]);
 
   const finish = (commit: boolean) => {
     const p = press.current;
@@ -154,7 +294,9 @@ export function useLaneEdit(
         report(null);
       }
       setInvalid(false);
-    } else setMarquee(null);
+      setCurveDrag(null);
+    } else if (p.kind === 'marquee') setMarquee(null);
+    else setBox(null);
     setDragging(false);
   };
 
@@ -182,17 +324,31 @@ export function useLaneEdit(
       return;
     }
     setSelection(plan.selection);
-    const drag = startDrag(target, plan.spec, tick, plan.selection.keys, plan.label);
+    beginDrag(e, plan.spec, tick, plan.selection, plan.label, null);
+  };
+
+  const beginDrag = (
+    e: PointerEvent<HTMLElement>,
+    spec: GestureSpec,
+    pointer: number | GestureInput,
+    selection: PanelSelection,
+    label: string,
+    curves: { mods: GestureMods; scale: CurvesScale } | null,
+  ) => {
+    if (!target) return;
+    const drag = startDrag(target, spec, pointer, selection.keys, label);
     if (!drag) return report('Cannot edit now (another edit is open)');
     press.current = {
       kind: 'drag',
       id: e.pointerId,
       target,
       drag,
-      clips: plan.selection.clips,
-      tick: null,
+      clips: selection.clips,
+      next: null,
+      curves: curves && { ...curves, remod: false },
     };
     setDragging(true);
+    if (curves) setCurveDrag(drag);
     report(null);
   };
 
@@ -209,8 +365,8 @@ export function useLaneEdit(
       const p = press.current;
       if (!p || p.id !== e.pointerId) return;
       const at = local(e);
-      if (p.kind === 'drag') p.tick = xToTick(liveRef.current.viewport, at.x);
-      else {
+      if (p.kind === 'drag') p.next = xToTick(liveRef.current.viewport, at.x);
+      else if (p.kind === 'marquee') {
         p.rect = { ...p.rect, x1: at.x, y1: at.y };
         setMarquee(p.rect);
       }
@@ -244,21 +400,104 @@ export function useLaneEdit(
     },
   };
 
-  const cancel = () => {
-    if (press.current?.kind !== 'drag') {
-      if (!press.current) return false;
+  // ---- CE5b: the Curves view ------------------------------------------------------------------
+  const canvasAt = (e: PointerEvent<HTMLElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const inputAt = (s: CurvesScale, at: { x: number; y: number }, mods: GestureMods) => ({
+    tick: xToTick(s, at.x),
+    value: yToValue(s, at.y),
+    mods,
+  });
+
+  const curves: LaneEdit['curves'] = {
+    onPointerDown: (e) => {
+      const l = liveRef.current;
+      const c = l.curves;
+      if (!target || !c || e.button !== 0 || press.current) return;
+      const at = canvasAt(e);
+      const mods = gestureMods(e);
+      const hit = hitCurves({
+        asset: l.asset,
+        curves: c.visible,
+        selection: l.selection.keys,
+        scale: c.scale,
+        ...at,
+        cycle: cycle.current,
+      });
+      cycle.current = hit.kind === 'key' ? hit.cycle : null;
+      const plan = planCurvesPress(hit, l.selection.keys, mods, c.scale);
+      if (plan.kind === 'select') return select({ keys: plan.selection, clips: [] });
+      if (plan.kind === 'insert') {
+        const tpf = assetTicksPerFrame(l.asset);
+        if (tpf === undefined) return report('the timeline time model is invalid');
+        const r = shapeKeptKeyOps(l.asset, tpf, plan.curve, plan.tick);
+        if (!r.ok) return report(r.message);
+        const problem = target.apply(r.ops, 'Add key');
+        report(problem);
+        if (!problem) select({ keys: [r.key], clips: [] });
+        return;
+      }
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      if (plan.kind === 'box') {
+        const rect = { x0: at.x, y0: at.y, x1: at.x, y1: at.y };
+        press.current = {
+          kind: 'box',
+          id: e.pointerId,
+          base: plan.base,
+          mods,
+          rect,
+          scale: c.scale,
+          curves: boxCurves(c.visible),
+          dirty: false,
+        };
+        select({ keys: plan.base, clips: [] });
+        setBox(rect);
+        setDragging(true);
+        return;
+      }
+      const selection = { keys: plan.selection, clips: [] };
+      select(selection);
+      beginDrag(e, plan.spec, inputAt(c.scale, at, mods), selection, plan.label, {
+        mods,
+        scale: c.scale,
+      });
+    },
+    onPointerMove: (e) => {
       const p = press.current;
-      press.current = null;
-      cancelAnimationFrame(raf.current);
-      raf.current = 0;
-      setMarquee(null);
-      setDragging(false);
-      setSelection(p.base);
+      if (!p || p.id !== e.pointerId) return;
+      const at = canvasAt(e);
+      if (p.kind === 'drag' && p.curves) {
+        p.curves.mods = gestureMods(e);
+        p.next = inputAt(p.curves.scale, at, p.curves.mods);
+      } else if (p.kind === 'box') {
+        p.rect = { ...p.rect, x1: at.x, y1: at.y };
+        p.dirty = true;
+      } else return;
+      schedule();
+    },
+    onPointerUp: lanes.onPointerUp,
+    onPointerCancel: lanes.onPointerCancel,
+    onLostPointerCapture: lanes.onLostPointerCapture,
+  };
+
+  const cancel = () => {
+    const p = press.current;
+    if (!p) return false;
+    if (p.kind === 'drag') {
+      finish(false);
       return true;
     }
-    finish(false);
+    press.current = null;
+    cancelAnimationFrame(raf.current);
+    raf.current = 0;
+    setMarquee(null);
+    setBox(null);
+    setDragging(false);
+    setSelection(p.kind === 'box' ? { keys: p.base, clips: [] } : p.base);
     return true;
   };
 
-  return { marquee, invalid, dragging, lanes, ruler, cancel };
+  return { marquee, invalid, dragging, lanes, ruler, curves, box, curveDrag, cancel };
 }

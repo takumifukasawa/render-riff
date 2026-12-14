@@ -257,6 +257,8 @@
   --vj-border-w-strong: 2px;
   --vj-ring-w: 2px;
   --vj-opacity-dragging: 0.6;
+  /* CE5b: a row whose content the current view does not draw (Timeline track list in Curves) */
+  --vj-opacity-dimmed: 0.45;
 
   /* ---- radius ---- */
   --vj-radius-sm: 2px;
