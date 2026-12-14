@@ -161,7 +161,7 @@ describe('RB2 (L4): fit-all decimates keys closer than KEY_MIN_PX', () => {
   it('50 tracks x 200 keys at fit-all stay bounded by the width per row, in a few ms', () => {
     const asset = bigAsset();
     const r = fit(asset, 400);
-    const visibleRows = r.rows.filter((x) => x.summary).length;
+    const visibleRows = r.rows.filter((x) => x.drawKeys).length;
     expect(r.keys).toBeLessThanOrEqual(visibleRows * (400 / KEY_MIN_PX + 1));
     expect(r.ms).toBeLessThan(50);
   });

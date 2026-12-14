@@ -99,11 +99,16 @@ describe('flattenRows', () => {
   it('lists expanded rows, summary only on leaves and collapsed rows', () => {
     const flat = flattenRows(rows, new Set());
     expect(flat.map((f) => f.index)).toEqual(flat.map((_, i) => i));
-    expect(flat[0]).toMatchObject({ expanded: true, summary: false });
-    expect(flat.find((f) => f.row.id.endsWith('ch:0'))!.summary).toBe(true);
+    expect(flat[0]).toMatchObject({ expanded: true, drawKeys: false, drawClips: false });
+    expect(flat.find((f) => f.row.id.endsWith('ch:0'))!.drawKeys).toBe(true);
     const collapsed = flattenRows(rows, new Set(['binding:Cam']));
     expect(collapsed.map((f) => f.row.id)).toEqual(['binding:Cam', 'param:p1']);
-    expect(collapsed[0]).toMatchObject({ expanded: false, summary: true, hasChildren: true });
+    expect(collapsed[0]).toMatchObject({
+      expanded: false,
+      drawKeys: true,
+      drawClips: true,
+      hasChildren: true,
+    });
   });
 });
 

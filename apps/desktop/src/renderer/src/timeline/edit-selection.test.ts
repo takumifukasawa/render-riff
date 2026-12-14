@@ -40,7 +40,7 @@ const kx = (tick: number): KeyRef => ({
 const SHIFT = { shift: true, toggle: false };
 const CMD = { shift: false, toggle: true };
 const X_ROW = 'binding:Cam/prop:transform.t/ch:0';
-
+const POS_ROW = 'binding:Cam/prop:transform.t';
 describe('timeline press planning', () => {
   it('a plain press on a key selects it alone and drags it', () => {
     const rows = rowsOf();
@@ -83,9 +83,14 @@ describe('timeline press planning', () => {
     ]);
   });
 
-  it('clip body / edge / ease handle select the clip and start move / resize / ease', () => {
+  it('CE2: clip body / edge / ease handle (on the property row) select the clip and start move / resize / ease', () => {
     const rows = rowsOf();
-    const body = planPress(asset, at(rows, X_ROW, 6000), EMPTY_SELECTION, NO_MODS);
+    // a press on the channel row's tint is no clip gesture: a marquee
+    expect(planPress(asset, at(rows, X_ROW, 6000), EMPTY_SELECTION, NO_MODS)).toEqual({
+      kind: 'marquee',
+      base: EMPTY_SELECTION,
+    });
+    const body = planPress(asset, at(rows, POS_ROW, 6000), EMPTY_SELECTION, NO_MODS);
     expect(body.kind === 'drag' && body.spec).toEqual({
       kind: 'clip-move',
       clip: { trackId: 'mv', clipId: 'c1' },
@@ -94,17 +99,17 @@ describe('timeline press planning', () => {
       keys: [],
       clips: [{ trackId: 'mv', clipId: 'c1' }],
     });
-    const edge = planPress(asset, at(rows, X_ROW, 24000), EMPTY_SELECTION, NO_MODS);
+    const edge = planPress(asset, at(rows, POS_ROW, 24000), EMPTY_SELECTION, NO_MODS);
     expect(edge.kind === 'drag' && edge.spec).toMatchObject({ kind: 'clip-resize', side: 'end' });
-    const ease = planPress(asset, at(rows, X_ROW, 4800, 0.2), EMPTY_SELECTION, NO_MODS);
-    // 4800 is a key too: keys win; the out handle at 12000 - 400
-    expect(ease.kind === 'drag' && ease.spec.kind).toBe('key-move');
+    const ease = planPress(asset, at(rows, POS_ROW, 4800, 0.2), EMPTY_SELECTION, NO_MODS);
+    // the property row has no keys while expanded: 4800 is the in handle (it was a key on the channel row)
+    expect(ease.kind === 'drag' && ease.spec).toMatchObject({ kind: 'ease', side: 'in' });
     const zoomed = hitTest({
       rows,
       viewport: { originTick: 0, pxPerTick: 0.05 },
       rowHeight: ROW,
       x: 11600 * 0.05,
-      y: (rowIndex(rows, X_ROW) + 0.2) * ROW,
+      y: (rowIndex(rows, POS_ROW) + 0.2) * ROW,
     });
     const out = planPress(asset, zoomed, EMPTY_SELECTION, NO_MODS);
     expect(out.kind === 'drag' && out.spec).toMatchObject({ kind: 'ease', side: 'out' });

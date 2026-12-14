@@ -49,6 +49,9 @@ function diamond(ctx: CanvasRenderingContext2D, x: number, y: number, r: number)
 /** Keys nearer than this (px) to the last drawn one in a row are not drawn again (decimation). */
 export const KEY_MIN_PX = 2;
 
+/** Opacity of the clip-range tint on a channel row (CE2). */
+const TINT_ALPHA = 0.35;
+
 /** The clip lanes: alternating row bands, clip bars with ease ramps, keys and event markers. */
 export function drawLanes(
   ctx: CanvasRenderingContext2D,
@@ -72,9 +75,18 @@ export function drawLanes(
     }
     ctx.fillStyle = t.laneLine;
     ctx.fillRect(0, y0 + t.rowH - t.lineW, w, t.lineW);
-    if (!fr.summary) continue;
     const yc = y0 + t.rowH / 2;
-    for (const c of s.memo.clips(fr.row, range.start, range.end)) {
+    if (fr.drawTint) {
+      // CE2: a channel row shows its clip range as a faint tint under its keys
+      ctx.fillStyle = t.clipFill;
+      ctx.globalAlpha = TINT_ALPHA;
+      for (const c of s.memo.clips(fr.row, range.start, range.end)) {
+        const x0 = tickToX(s.viewport, c.start);
+        ctx.fillRect(x0, y0, tickToX(s.viewport, c.start + c.duration) - x0, t.rowH - t.lineW);
+      }
+      ctx.globalAlpha = 1;
+    }
+    for (const c of fr.drawClips ? s.memo.clips(fr.row, range.start, range.end) : []) {
       const x0 = tickToX(s.viewport, c.start);
       const x1 = tickToX(s.viewport, c.start + c.duration);
       const top = y0 + t.clipInset;
@@ -103,7 +115,9 @@ export function drawLanes(
     // RB2 (L4): at fit-all thousands of keys share a few pixels: a key closer than KEY_MIN_PX to
     // the last one drawn in the row is skipped (a selected key is always drawn)
     let lastX = -Infinity;
-    for (const k of s.memo.keys(fr.row, range.start - margin, range.end + margin)) {
+    for (const k of fr.drawKeys
+      ? s.memo.keys(fr.row, range.start - margin, range.end + margin)
+      : []) {
       const x = tickToX(s.viewport, k.tick);
       const picked = !!s.marks?.keys.has(rowKeyDrawId(k));
       if (!picked && x - lastX < KEY_MIN_PX) continue;

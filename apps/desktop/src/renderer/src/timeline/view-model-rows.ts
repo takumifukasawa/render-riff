@@ -3,7 +3,7 @@
  * one row per binding (entity) holding its property / activation / event tracks as child rows;
  * property rows hold one child row per channel; a param track is its own top-level row. A row's
  * `keys` / `clips` are the union of its descendants' (sorted by tick), drawn when the row is a
- * leaf or collapsed (`FlatRow.summary`). `problem` marks rows the panel shows red.
+ * leaf or collapsed (`FlatRow.drawKeys` / `drawClips`, CE2). `problem` marks rows the panel shows red.
  * Plain data + functions; `createRowsMemo` / `createFlattenMemo` keep results by input identity.
  */
 import {
@@ -383,9 +383,32 @@ export type FlatRow = {
   index: number;
   expanded: boolean;
   hasChildren: boolean;
-  /** Draw this row's keys / clips: a leaf, or a collapsed row (the union of its children's). */
-  summary: boolean;
+  /**
+   * What the lane draws (and hits) on this row (CE2, decision 0033 U2 a). Leaf and collapsed rows:
+   * clips and keys (a collapsed row: the union of its children's). A property / param row with
+   * channel rows keeps its one clip bar while expanded, without keys. A channel row draws only its
+   * keys over a tint of its clip range: a press on the tint is a marquee, never a clip gesture.
+   * Expanded binding rows draw nothing.
+   */
+  drawClips: boolean;
+  drawKeys: boolean;
+  /** Faint clip range under the keys of a channel row. */
+  drawTint: boolean;
+  hitClips: boolean;
+  hitKeys: boolean;
 };
+
+/** The draw / hit flags of a row (see `FlatRow`). */
+function rowFlags(
+  row: Row,
+  expanded: boolean,
+): Pick<FlatRow, 'drawClips' | 'drawKeys' | 'drawTint' | 'hitClips' | 'hitKeys'> {
+  if (row.kind === 'channel')
+    return { drawClips: false, drawKeys: true, drawTint: true, hitClips: false, hitKeys: true };
+  const clips = !expanded || row.kind === 'property' || row.kind === 'param';
+  const keys = !expanded;
+  return { drawClips: clips, drawKeys: keys, drawTint: false, hitClips: clips, hitKeys: keys };
+}
 
 /** Visible rows in order; `collapsed` holds the ids of collapsed rows. */
 export function flattenRows(roots: readonly Row[], collapsed: ReadonlySet<string>): FlatRow[] {
@@ -393,7 +416,7 @@ export function flattenRows(roots: readonly Row[], collapsed: ReadonlySet<string
   const walk = (r: Row): void => {
     const hasChildren = r.children.length > 0;
     const expanded = hasChildren && !collapsed.has(r.id);
-    out.push({ row: r, index: out.length, expanded, hasChildren, summary: !expanded });
+    out.push({ row: r, index: out.length, expanded, hasChildren, ...rowFlags(r, expanded) });
     if (expanded) for (const c of r.children) walk(c);
   };
   for (const r of roots) walk(r);

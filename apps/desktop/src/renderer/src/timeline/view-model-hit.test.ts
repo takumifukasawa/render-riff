@@ -20,7 +20,9 @@ const at = (rowIdx: number, x: number, dy = RH * 0.75): HitInput => ({
   x,
   y: rowIdx * RH + dy,
 });
-const xch0 = rowOf('transform.t/ch:0'); // clip c1 4000..12000 (x 100..300), c2 20000..24000 (x 500..600)
+const xch0 = rowOf('transform.t/ch:0'); // keys; its clips c1 4000..12000 (x 100..300), c2 20000..24000 (x 500..600)
+// CE2: clip gestures live on the property row (the channel rows only tint the clip range)
+const xpos = rowOf('transform.t');
 
 describe('hitTest', () => {
   it('hits a key within tolerance, nearest first', () => {
@@ -33,25 +35,25 @@ describe('hitTest', () => {
     expect(hitTest(at(xch0, 100)).kind).toBe('key'); // key at the clip start
   });
   it('clip body, away from keys / edges / handles', () => {
-    const r = hitTest(at(xch0, 150));
+    const r = hitTest(at(xpos, 150));
     expect(r.kind).toBe('clip-body');
     if (r.kind === 'clip-body') expect(r.clip.id).toBe('c1');
   });
   it('clip edge (lower half, no key nearby)', () => {
-    const r = hitTest(at(xch0, 600 - 3)); // c2 end at x 600; key at tick 20000 is x 500
+    const r = hitTest(at(xpos, 600 - 3)); // c2 end at x 600; key at tick 20000 is x 500
     expect(r.kind).toBe('clip-edge');
     if (r.kind === 'clip-edge') expect(r).toMatchObject({ side: 'end' });
   });
   it('ease handles in the top band at start+easeIn / end-easeOut', () => {
     // c1 easeIn 800 => tick 4800 => x 120; easeOut 400 => tick 11600 => x 290
-    expect(hitTest(at(xch0, 120, 3))).toMatchObject({ kind: 'ease-handle', side: 'in' });
-    expect(hitTest(at(xch0, 290, 3))).toMatchObject({ kind: 'ease-handle', side: 'out' });
+    expect(hitTest(at(xpos, 120, 3))).toMatchObject({ kind: 'ease-handle', side: 'in' });
+    expect(hitTest(at(xpos, 290, 3))).toMatchObject({ kind: 'ease-handle', side: 'out' });
     // the same x in the lower half is the clip body
-    expect(hitTest(at(xch0, 120, RH * 0.8)).kind).toBe('clip-body');
+    expect(hitTest(at(xpos, 120, RH * 0.8)).kind).toBe('clip-body');
   });
   it('a clip with no ease has its handles on the edges (handle wins in the top band)', () => {
     expect(hitTest(at(xch0, 500 + 2, 2))).toMatchObject({ kind: 'key' }); // key still wins
-    expect(hitTest(at(xch0, 600, 2))).toMatchObject({ kind: 'ease-handle', side: 'out' });
+    expect(hitTest(at(xpos, 600, 2))).toMatchObject({ kind: 'ease-handle', side: 'out' });
   });
   it('empty lane gives the tick and the row; below the rows gives no row', () => {
     const e = hitTest(at(xch0, 400));
@@ -66,16 +68,21 @@ describe('hitTest', () => {
   it('narrow clips keep a reachable body', () => {
     const tiny = { originTick: 0, pxPerTick: 0.001 }; // c2 is 4 px wide
     const r = hitTest({
-      ...at(xch0, 0),
+      ...at(xpos, 0),
       viewport: tiny,
       x: 22,
-      y: xch0 * RH + 15,
+      y: xpos * RH + 15,
       tolerances: { keyPx: 1 },
     });
     expect(r.kind === 'clip-body' || r.kind === 'clip-edge').toBe(true);
   });
-  it('expanded parents draw no keys / clips, so they are not hit', () => {
+  it('expanded binding rows draw no keys / clips, so they are not hit', () => {
     expect(hitTest(at(0, 200)).kind).toBe('empty');
+  });
+  it('CE2: a channel row hits its keys, its tint is empty lane (a marquee, never a clip gesture)', () => {
+    expect(hitTest(at(xch0, 150)).kind).toBe('empty');
+    expect(hitTest(at(xch0, 120, 3)).kind).toBe('empty');
+    expect(hitTest(at(xch0, 600 - 3)).kind).toBe('empty'); // c2 end edge
   });
   it('collapsed parent hits the union of its children', () => {
     const c = flattenRows(rows, new Set(['binding:Cam']));
