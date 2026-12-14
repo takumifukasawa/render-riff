@@ -104,6 +104,14 @@ export const KEYMAP: readonly KeymapEntry[] = [
     windows: ['editor'],
     scope: 'timeline',
   },
+  // CL2 (decision 0035 §4, AE-style): the clip keys. Mod+Shift+D shadows captureDebug.toggle only
+  // while the panel has the focus (the row comes first; outside it the global row runs).
+  { key: 'Mod+Shift+D', command: 'timeline.splitClip', windows: ['editor'], scope: 'timeline' },
+  { key: 'Alt+[', command: 'timeline.trimClipStart', windows: ['editor'], scope: 'timeline' },
+  { key: 'Alt+]', command: 'timeline.trimClipEnd', windows: ['editor'], scope: 'timeline' },
+  { key: 'Mod+D', command: 'timeline.duplicateClip', windows: ['editor'], scope: 'timeline' },
+  { key: 'Mod+C', command: 'timeline.copyClip', windows: ['editor'], scope: 'timeline' },
+  { key: 'Mod+V', command: 'timeline.pasteClip', windows: ['editor'], scope: 'timeline' },
   { key: 'Space', command: 'timeline.playPause', windows: ['editor'], scope: 'timeline' },
   { key: 'Mod+Z', command: 'scene.undo', windows: ['editor'] },
   { key: 'Mod+Shift+Z', command: 'scene.redo', windows: ['editor'] },

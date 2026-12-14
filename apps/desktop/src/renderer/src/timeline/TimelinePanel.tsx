@@ -72,6 +72,7 @@ import {
   registerTimelinePanel,
   skippedHint,
   timelinePanelProps,
+  type ClipPanelContext,
   type TimelinePanelTransport,
 } from './commands-panel';
 import { deleteSelectionOps } from './gesture-keys';
@@ -992,6 +993,16 @@ function TimelineViewBody({
     },
     selectedKeys: () => selection.keys,
   };
+  // CL2: the clip commands' view of the panel (clip-commands.ts)
+  const clipCtx = useRef<ClipPanelContext>(null as never);
+  clipCtx.current = {
+    selectedClips: () => selection.clips,
+    trackId: () => selectedRow?.trackId ?? null,
+    playhead: playheadNow,
+    editable: () => target !== null,
+    hint,
+    select: (ref) => setSelection({ keys: [], clips: [ref] }),
+  };
   // CE5c (0033 D11): the key menu (right-click on a key, `T`); its items are the CE6 commands
   const [keyMenu, setKeyMenu] = useState<{ x: number; y: number } | null>(null);
   const lastPointer = useRef<{ x: number; y: number } | null>(null);
@@ -1041,6 +1052,14 @@ function TimelineViewBody({
         selectedKeys: () => curvesActions.current.selectedKeys(),
         goToKey: (d) => curvesActions.current.goToKey(d),
         tangentMenu: () => menuActions.current.open(),
+        clips: {
+          selectedClips: () => clipCtx.current.selectedClips(),
+          trackId: () => clipCtx.current.trackId(),
+          playhead: () => clipCtx.current.playhead(),
+          editable: () => clipCtx.current.editable(),
+          hint: (m) => clipCtx.current.hint(m),
+          select: (r) => clipCtx.current.select(r),
+        },
         transport: {
           step: (d) => transportRef.current.step(d),
           goToStart: () => transportRef.current.goToStart(),
