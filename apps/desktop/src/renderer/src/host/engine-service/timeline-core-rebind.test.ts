@@ -275,6 +275,125 @@ describe('CE-perf: per-changed-track rebind', () => {
     expect(rebindTimelineTracks(b0, a0, a1, s, DIRECTOR)).toBeNull();
   });
 
+  // RC3 L6: the shapes whose bind carries warnings. A rebind that is not null must equal the full
+  // bind (warnings included); null (the fallback) is always allowed. A track with a persistent
+  // warning (panic param, unresolved binding, missing component) falls back on every edit of it:
+  // that costs performance only (the TB3 bench pins the p95 of the cases without one).
+  type Track = TimelineAsset['tracks'][number];
+  const warnShapes: [string, Track[], [DocOp[], boolean][]][] = [
+    [
+      'overlapping tracks (two write Cube transform.t channel 0)',
+      [
+        {
+          id: 'move2',
+          kind: 'property',
+          binding: 'Cube',
+          clips: [
+            {
+              id: 'm2',
+              start: 0,
+              duration: 2000,
+              curves: [{ property: 'transform.t', channel: 0, keys: [lin(0, 4), lin(2000, 5)] }],
+            },
+          ],
+        } as Track,
+      ],
+      [
+        [[{ op: 'set', path: [...keysOf('move2', 'm2', 0), 1, 'value'], value: 9 }], false],
+        [[{ op: 'set', path: [...keysOf('move', 'c1', 0), 1, 'value'], value: 9 }], false],
+      ],
+    ],
+    [
+      'a duplicate activation binding',
+      [
+        {
+          id: 'show2',
+          kind: 'activation',
+          binding: 'Cam',
+          clips: [{ id: 'a2', start: 2500, duration: 500 }],
+        } as Track,
+      ],
+      [
+        [[{ op: 'set', path: ['tracks', 'show2', 'clips', 'a2', 'start'], value: 2600 }], false],
+        [[{ op: 'set', path: ['tracks', 'show', 'clips', 'a1', 'start'], value: 1500 }], false],
+      ],
+    ],
+    [
+      'a tuple mismatch (light.color with and without a channel)',
+      [
+        {
+          id: 'flat',
+          kind: 'property',
+          binding: 'Lamp',
+          clips: [
+            {
+              id: 'f1',
+              start: 0,
+              duration: 1000,
+              curves: [{ component: 'light', property: 'color', keys: [lin(0, 1), lin(1000, 2)] }],
+            },
+          ],
+        } as Track,
+      ],
+      [
+        [[{ op: 'set', path: [...keysOf('flat', 'f1', 0), 1, 'value'], value: 3 }], true],
+        [[{ op: 'set', path: [...keysOf('lamp', 'l1', 1), 1, 'value'], value: 3 }], false],
+      ],
+    ],
+    [
+      'a non-number curve with a {binding} key value (unresolved, then edited)',
+      [
+        {
+          id: 'toggle',
+          kind: 'property',
+          binding: 'Lamp',
+          clips: [
+            {
+              id: 't1',
+              start: 0,
+              duration: 1000,
+              curves: [
+                {
+                  component: 'light',
+                  property: 'enabled',
+                  keys: [{ tick: 0, value: { binding: 'Nowhere' }, interpolation: 'constant' }],
+                },
+              ],
+            },
+          ],
+        } as unknown as Track,
+      ],
+      [
+        [
+          [
+            {
+              op: 'set',
+              path: [...keysOf('toggle', 't1', 0), 0, 'value'],
+              value: { binding: 'Cam' },
+            },
+          ],
+          true,
+        ],
+        [[{ op: 'set', path: [...keysOf('move', 'c1', 0), 1, 'value'], value: 9 }], false],
+      ],
+    ],
+  ];
+
+  for (const [what, extra, edits] of warnShapes)
+    for (const [i, [ops, fallsBack]] of edits.entries())
+      it(`${what}, edit #${i + 1}: the rebind is the full bind or the fallback`, () => {
+        const s = scene();
+        const a0 = asset();
+        a0.tracks.push(...extra);
+        const b0 = bindTimeline(a0, s, DIRECTOR);
+        expect(b0.warnings.length, 'the shape must carry a warning').toBeGreaterThan(0);
+        const a1 = edit(a0, ops);
+        const b1 = rebindTimelineTracks(b0, a0, a1, s, DIRECTOR);
+        if (b1 !== null) expect(b1).toEqual(bindTimeline(a1, s, DIRECTOR));
+        // an edit of the track that carries the warning falls back; the others rebind per track
+        expect(b1 === null).toBe(fallsBack);
+      });
+
   it('in the core: a drag rebinds per track and the scene shows what a fresh core shows', () => {
     const s = scene();
     const make = (a: TimelineAsset) => {
