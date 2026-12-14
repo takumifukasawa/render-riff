@@ -7,6 +7,7 @@ export * from './events';
 export * from './easing';
 export * from './easing-custom';
 export * from './curve';
+export * from './curve-edit';
 export * from './clip';
 export * from './bind';
 export * from './eval';
