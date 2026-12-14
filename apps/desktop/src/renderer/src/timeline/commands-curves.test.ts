@@ -333,6 +333,44 @@ describe('keymap', () => {
   });
 });
 
+describe('timeline.tangentMenu (CE5c, T)', () => {
+  const sel = [REF(0)];
+  const open = () => {
+    const log: string[] = [];
+    return { log, tangentMenu: () => log.push('menu') };
+  };
+
+  it('opens the panel menu; enabled only with a panel, the focus and a key selection', async () => {
+    const w = open();
+    const f = fixture({ panel: { selectedKeys: () => sel, tangentMenu: w.tangentMenu } });
+    expect(execCommand(f.reg, 'timeline.tangentMenu')).toBe(true);
+    expect(w.log).toEqual(['menu']);
+    f.focus.on = false;
+    expect(execCommand(f.reg, 'timeline.tangentMenu')).toBe(false);
+    const none = fixture({ panel: { selectedKeys: () => [], tangentMenu: w.tangentMenu } });
+    expect(execCommand(none.reg, 'timeline.tangentMenu')).toBe(false);
+    const noPanel = fixture({ panel: null });
+    expect(execCommand(noPanel.reg, 'timeline.tangentMenu')).toBe(false);
+    expect(w.log).toEqual(['menu']);
+  });
+
+  it('T is bound to it in the Timeline scope', () => {
+    const rows = KEYMAP.filter((k) => k.key === 'T');
+    expect(rows).toEqual([
+      expect.objectContaining({
+        command: 'timeline.tangentMenu',
+        windows: ['editor'],
+        scope: 'timeline',
+      }),
+    ]);
+  });
+
+  it('a panel without the menu answers disabled', async () => {
+    const f = fixture({ panel: { selectedKeys: () => sel } });
+    expect(await code(f.run('timeline.tangentMenu'))).toBe('disabled');
+  });
+});
+
 describe('tangent-commands helpers', () => {
   it('curveKeyRefs resolves selection refs to file positions, dropping repeats and gone keys', () => {
     const r = curveKeyRefs(baseAsset(), [REF(0), REF(0), REF(24_000), REF(5)]);

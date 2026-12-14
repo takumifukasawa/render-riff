@@ -117,6 +117,7 @@ describe('timeline edit commands (TB5)', () => {
         'toggleCurves',
         'frameSelection',
         'frameAllCurves',
+        'tangentMenu', // CE5c
       ]
         .map((n) => `timeline.${n}`)
         .sort(),

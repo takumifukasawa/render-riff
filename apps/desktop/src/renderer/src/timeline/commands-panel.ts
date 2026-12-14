@@ -85,6 +85,8 @@ export type TimelinePanelHandle = {
    *   `setTangentMode` / `setInterpolation` acts on.
    * - `goToKey(delta)`: move the playhead to the previous (-1) / next (+1) key of the picked
    *   row's curves (Mod+[ / Mod+]).
+   * - `tangentMenu`: CE5c, open the key menu (tangent mode / interpolation) for the selected
+   *   keys (`T`); its items run `timeline.setTangentMode` / `timeline.setInterpolation`.
    */
   curvesShown?(): boolean;
   toggleCurves?(): unknown;
@@ -92,6 +94,7 @@ export type TimelinePanelHandle = {
   frameAllCurves?(): unknown;
   selectedKeys?(): readonly KeyRef[];
   goToKey?(delta: number): unknown;
+  tangentMenu?(): unknown;
 };
 
 let panel: TimelinePanelHandle | null = null;

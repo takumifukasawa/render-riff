@@ -43,6 +43,7 @@ import { ticksPerFrame, type TimelineAsset } from '@render-riff/timeline';
 import {
   Button,
   IconButton,
+  Menu,
   Notice,
   readTimelineTokens,
   Select,
@@ -114,6 +115,9 @@ import {
 } from './curves-nav';
 import { useDeclaredParams } from './use-declared-params';
 import { useLaneEdit } from './use-lane-edit';
+import { keyMenuAction, keyMenuItems } from './key-menu';
+import { findCommand } from '../commands/registry';
+import { getWindowCommands } from '../commands/window-commands';
 import { curveDragReadout, curvesRowDim } from './curves-press';
 import { useTimelineDoc } from './use-timeline-doc';
 import { drawLanes, drawRuler, type LaneMarks } from './lane-draw';
@@ -967,6 +971,36 @@ function TimelineViewBody({
     },
     selectedKeys: () => selection.keys,
   };
+  // CE5c (0033 D11): the key menu (right-click on a key, `T`); its items are the CE6 commands
+  const [keyMenu, setKeyMenu] = useState<{ x: number; y: number } | null>(null);
+  const lastPointer = useRef<{ x: number; y: number } | null>(null);
+  const menuActions = useRef({ open: () => {} });
+  menuActions.current = {
+    open: () => {
+      if (!target || selection.keys.length === 0) return;
+      const a = laneAreaRef.current?.getBoundingClientRect();
+      setKeyMenu(lastPointer.current ?? { x: (a?.left ?? 0) + 24, y: (a?.top ?? 0) + 24 });
+    },
+  };
+  const focusPanel = () =>
+    laneAreaRef.current
+      ?.closest<HTMLElement>('[data-timeline-panel]')
+      ?.focus({ preventScroll: true });
+  const runKeyMenu = (id: string) => {
+    const action = keyMenuAction(id);
+    setKeyMenu(null);
+    focusPanel();
+    if (!action) return;
+    const cmd = findCommand(getWindowCommands(), action.command);
+    if (!cmd) return report(`${action.command} is not available`);
+    try {
+      void Promise.resolve(cmd.run(action.args)).catch((e: unknown) =>
+        report(e instanceof Error ? e.message : String(e)),
+      );
+    } catch (e) {
+      report(e instanceof Error ? e.message : String(e));
+    }
+  };
   // RB2 (L6): registered read-only too (K / Delete answer why; F and the transport work)
   useEffect(
     () =>
@@ -982,6 +1016,7 @@ function TimelineViewBody({
         frameAllCurves: () => curvesActions.current.frameAll(),
         selectedKeys: () => curvesActions.current.selectedKeys(),
         goToKey: (d) => curvesActions.current.goToKey(d),
+        tangentMenu: () => menuActions.current.open(),
         transport: {
           step: (d) => transportRef.current.step(d),
           goToStart: () => transportRef.current.goToStart(),
@@ -1142,6 +1177,20 @@ function TimelineViewBody({
           )}
         </div>
       )}
+      {keyMenu && (
+        <Menu
+          items={keyMenuItems()}
+          x={keyMenu.x}
+          y={keyMenu.y}
+          aria-label="Key actions"
+          testId="timeline-key-menu"
+          onRun={runKeyMenu}
+          onClose={(refocus) => {
+            setKeyMenu(null);
+            if (refocus) focusPanel();
+          }}
+        />
+      )}
       <div className="rr-tl-body" ref={bodyRef}>
         <div className="rr-tl-list">
           <div className="rr-tl-list-head" />
@@ -1211,6 +1260,13 @@ function TimelineViewBody({
             data-mode={mode}
             data-invalid={laneEdit.invalid ? '' : undefined}
             {...(target && mode === 'dope' ? laneEdit.lanes : {})}
+            onPointerMoveCapture={(e) => {
+              lastPointer.current = { x: e.clientX, y: e.clientY };
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              if (laneEdit.pickKeyAt(e)) setKeyMenu({ x: e.clientX, y: e.clientY });
+            }}
           >
             {mode === 'curves' && session ? (
               <TimelineCurves
