@@ -17,6 +17,7 @@ import {
   type TimelineTrack,
 } from '@render-riff/timeline';
 import { sceneRegistry, type Entity, type Scene, type SceneRegistry } from '@render-riff/scene';
+import { keyGlyphs, type KeyGlyph } from './key-glyph';
 
 export type RowKind = 'binding' | 'property' | 'channel' | 'param' | 'activation' | 'event';
 
@@ -42,6 +43,9 @@ export type RowKey = {
   /** Index into the curve's keys (or the track's markers). */
   index: number;
   interpolation: Interpolation | null;
+  /** RC6: the Dope glyph of the left half (the segment entered) and the right half (the one left). */
+  glyphLeft: KeyGlyph;
+  glyphRight: KeyGlyph;
 };
 
 export type RowClip = {
@@ -133,6 +137,15 @@ function toClip(
     preExtrapolation: effExtrap(c.preExtrapolation, def),
     postExtrapolation: effExtrap(c.postExtrapolation, def),
   };
+}
+
+/** RC6: the glyph halves of a key from the previous key's interpolation (null: the first key) and its own. */
+function glyphsOf(
+  prev: Interpolation | null,
+  own: Interpolation,
+): Pick<RowKey, 'glyphLeft' | 'glyphRight'> {
+  const g = keyGlyphs(prev, own);
+  return { glyphLeft: g.left, glyphRight: g.right };
 }
 
 const byTick = (a: RowKey, b: RowKey): number => a.tick - b.tick;
@@ -309,6 +322,7 @@ export function buildRows(input: RowsInput): Row[] {
               curve: `:${curve.channel ?? ''}`,
               index: i,
               interpolation: k.interpolation,
+              ...glyphsOf(curve.keys[i - 1]?.interpolation ?? null, k.interpolation),
             }),
           );
         }
@@ -344,6 +358,8 @@ export function buildRows(input: RowsInput): Row[] {
           curve: '',
           index: i,
           interpolation: null,
+          glyphLeft: 'diamond',
+          glyphRight: 'diamond',
         }),
       );
       parent.children.push(row);
@@ -403,6 +419,7 @@ export function buildRows(input: RowsInput): Row[] {
               curve: cid,
               index: i,
               interpolation: k.interpolation,
+              ...glyphsOf(curve.keys[i - 1]?.interpolation ?? null, k.interpolation),
             }),
           );
         }
