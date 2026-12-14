@@ -209,6 +209,7 @@ export function TimelinePanel() {
             },
             params: params?.list ?? null,
             declaredIds: params?.ids ?? null,
+            colorIds: params?.colorIds ?? null,
             refreshParams: refresh,
             entity,
             registry: appSceneRegistry,
@@ -386,6 +387,8 @@ export type TimelineEdit = {
   /** The params the output declares (null: not known yet). */
   params: readonly DeclaredParam[] | null;
   declaredIds: ReadonlySet<string> | null;
+  /** Declared params of type `color` (channel letters r / g / b / a). */
+  colorIds?: ReadonlySet<string> | null;
   refreshParams: () => void;
   /** The entity selected in the scene (+ Track / Rebind). */
   entity: Entity | null;
@@ -447,8 +450,9 @@ function TimelineViewBody({
         scene,
         director: director?.data as never,
         declaredParams: edit?.declaredIds ?? null,
+        colorParams: edit?.colorIds ?? null,
       }),
-    [asset, scene, director, rowsMemo, edit?.declaredIds],
+    [asset, scene, director, rowsMemo, edit?.declaredIds, edit?.colorIds],
   );
   const rows = useMemo(() => flattenMemo(roots, collapsed), [roots, collapsed, flattenMemo]);
 

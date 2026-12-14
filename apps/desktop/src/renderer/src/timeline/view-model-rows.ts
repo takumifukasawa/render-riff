@@ -81,6 +81,8 @@ export type RowsInput = {
   director?: TimelineBindingSource;
   /** Declared param ids from the output (null = not known yet: no param problems). */
   declaredParams: ReadonlySet<string> | null;
+  /** Ids of the declared params whose type is `color` (channels r / g / b / a, never by name). */
+  colorParams?: ReadonlySet<string> | null;
 };
 
 const TRANSFORM_LABEL: Record<string, string> = {
@@ -90,8 +92,11 @@ const TRANSFORM_LABEL: Record<string, string> = {
 };
 const XYZ = ['x', 'y', 'z', 'w'];
 
-const channelLabel = (c: number | undefined): string =>
-  c === undefined ? 'value' : (XYZ[c] ?? `[${c}]`);
+const RGBA = ['r', 'g', 'b', 'a'];
+
+/** The label of a channel row / curve letter: x y z w, or r g b a for a colour value. */
+export const channelLabel = (c: number | undefined, color = false): string =>
+  c === undefined ? 'value' : ((color ? RGBA : XYZ)[c] ?? `[${c}]`);
 
 function effExtrap(v: 'hold' | 'none' | undefined, def: 'hold' | 'none'): 'hold' | 'none' {
   return v ?? def;
@@ -202,7 +207,7 @@ function propInfo(c: PropertyCurve): PropInfo {
 
 /** Build the row tree (roots in first-appearance order of the bindings / params). */
 export function buildRows(input: RowsInput): Row[] {
-  const { asset, scene, director, declaredParams } = input;
+  const { asset, scene, director, declaredParams, colorParams } = input;
   const resolver = scene ? createBindingResolver(scene, director) : null;
   const roots: Row[] = [];
   const bindingRows = new Map<string, Row>();
@@ -247,7 +252,7 @@ export function buildRows(input: RowsInput): Row[] {
             leaf = makeRow(
               `${row.id}/ch:${curve.channel}`,
               'channel',
-              channelLabel(curve.channel),
+              channelLabel(curve.channel, !!colorParams?.has(t.param)),
               problem,
               t.id,
             );
@@ -427,7 +432,8 @@ const sameInput = (a: RowsInput, b: RowsInput): boolean =>
   a.asset === b.asset &&
   a.scene === b.scene &&
   a.director === b.director &&
-  a.declaredParams === b.declaredParams;
+  a.declaredParams === b.declaredParams &&
+  a.colorParams === b.colorParams;
 
 /** `buildRows` that returns the previous tree while the input objects are identical. */
 export function createRowsMemo(): (input: RowsInput) => Row[] {
