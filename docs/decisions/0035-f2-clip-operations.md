@@ -42,3 +42,4 @@ Nesting (precomp / subsequence / Control clip), loop / speed, showing keys left 
 
 - Splitting inside an `ease` segment keeps that easing on both halves, so the shape of that one segment changes (a named easing cannot be cut into two named easings). Constant, linear and cubic segments stay identical (tested to 1e-6). Rejected: leaving the next key hidden outside the left clip (hidden keys, rejected above). CL3 shows a hint when a split re-shapes an ease segment.
 - Activation tracks: the split leaves the left post / right pre extrapolation unset (`none`) instead of `hold`; nothing changes while the halves touch, and `hold` would keep the entity enabled past the clip after a later trim.
+- Param tracks (default `none`) are treated like activation tracks (FX2): the split writes `hold` only on property tracks; on param / activation tracks the cut side stays unset.

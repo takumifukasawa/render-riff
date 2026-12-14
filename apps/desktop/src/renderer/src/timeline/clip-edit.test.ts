@@ -100,7 +100,8 @@ function evalTrack(a: TimelineAsset, trackId: string, t: number): Sample {
   const clips = clipsOf(a, trackId);
   const s = createClipSample();
   const out: Sample = {};
-  if (!sampleClips(clips, t, s, 'hold')) return out;
+  const kind = a.tracks.find((x) => x.id === trackId)!.kind;
+  if (!sampleClips(clips, t, s, kind === 'property' ? 'hold' : 'none')) return out;
   const clip = clips[s.index]!;
   const easings = bindEasings(a.easings);
   const w = clipEaseWeight(bindClipEase(clip as EasedClip, easings), s.r);
@@ -218,6 +219,27 @@ describe('splitClip', () => {
     const r2 = splitClip(a, TPF, { trackId: 'p1', clipId: 'pc' }, 2000);
     if (!r2.ok) throw new Error(r2.message);
     expectSameEval(a, applyValid(a, r2.ops), 'p1', 0, 12000);
+    // activation / param: the cut side keeps the track default (unset = none)
+    const pb = applyValid(a, r2.ops);
+    const [pl, pr] = clipsOf(pb, 'p1');
+    expect(pl!.postExtrapolation).toBeUndefined();
+    expect(pr!.preExtrapolation).toBeUndefined();
+    const [al, ar] = clipsOf(b, 'act');
+    expect(al!.postExtrapolation).toBeUndefined();
+    expect(ar!.preExtrapolation).toBeUndefined();
+    // a later trim of the left clip leaves a gap with no sample (nothing sticks)
+    const tr = trimClipEnd(pb, TPF, { trackId: 'p1', clipId: pl!.id }, 1000);
+    if (!tr.ok) throw new Error(tr.message);
+    expect(evalTrack(applyValid(pb, tr.ops), 'p1', 1500)).toEqual({});
+  });
+
+  it('splits a property clip with hold on the cut side', () => {
+    const a = curveAsset();
+    const r = splitClip(a, TPF, cv1, 12000);
+    if (!r.ok) throw new Error(r.message);
+    const [l, rt] = clipsOf(applyValid(a, r.ops), 'cv');
+    expect(l!.postExtrapolation).toBe('hold');
+    expect(rt!.preExtrapolation).toBe('hold');
   });
 
   it('refuses at the edges, outside, inside an ease and under 1 frame', () => {

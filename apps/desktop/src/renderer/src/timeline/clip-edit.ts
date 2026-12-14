@@ -19,7 +19,8 @@
  *   their current slope. Exact for constant / linear / cubic segments; an `ease` segment cut in
  *   two keeps its easing on both halves (the shape changes). A cut inside the clip's ease in / out
  *   is refused. The left clip keeps easeIn and pre extrapolation, the right one easeOut and post;
- *   on curve tracks the left post and the right pre are `hold`.
+ *   on property tracks the left post and the right pre are `hold`; on param / activation tracks
+ *   they stay unset (the track default `none`).
  * - New clips get an id unique in the file: `<track id>.clip`, `<track id>.clip-2`, ...
  */
 import {
@@ -276,7 +277,9 @@ export function splitClip(
   if (easeOut) right.easeOut = easeOut;
   if (preExtrapolation) left.preExtrapolation = preExtrapolation;
   if (postExtrapolation) right.postExtrapolation = postExtrapolation;
-  if (isCurveTrack(track)) {
+  // Only property tracks default to `hold`; on param / activation tracks the cut side keeps the
+  // track default (`none`), so a later trim does not make the value stick in the gap (0035 amendment).
+  if (track.kind === 'property') {
     left.postExtrapolation = 'hold';
     right.preExtrapolation = 'hold';
   }
