@@ -693,7 +693,7 @@
         "apps/desktop/src/renderer/src/api/{output,editor}/timeline.ts",
         "apps/desktop/src/renderer/src/scene/timeline-sync.ts",
         "apps/desktop/src/renderer/src/commands/timeline-commands.ts",
-        "apps/desktop/src/renderer/src/timeline/{commands,commands-panel,docs,docs-boot}.ts",
+        "apps/desktop/src/renderer/src/timeline/{commands,commands-panel,clip-commands,clip-edit,docs,docs-boot}.ts",
         "apps/desktop/src/renderer/src/timeline/{TimelinePanel,TimelineNav,panel-model,panel-transport,preview-rule,preview-boot,new-timeline}.{ts,tsx}",
         "apps/desktop/src/renderer/src/timeline/{key-field,key-values,record,record-boot,record-notice,record-session,record-state,record-ui}.ts",
         "apps/desktop/src/renderer/src/timeline/{gesture,gesture-clips,gesture-keys,gesture-refs,edit-target,state,view-model-time,use-timeline-doc}.ts",
@@ -706,7 +706,8 @@
         "timeline-panel.spec.ts",
         "timeline-record.spec.ts",
         "timeline-keys.spec.ts",
-        "timeline-curves.spec.ts"
+        "timeline-curves.spec.ts",
+        "timeline-clips.spec.ts"
       ]
     },
     {

@@ -1,0 +1,158 @@
+// CL2 (decision 0035): the clip commands end to end.
+//  - the Timeline panel focused on a track row: Mod+Shift+D splits the clip at the playhead (the
+//    file has two clips), Mod+Z with the focus in the panel undoes just that;
+//  - `commands.run timeline.splitClip` answers {ok, clipId} and a refusal answers {ok: false, reason}.
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Entity } from '@render-riff/scene';
+import { createTimelineAsset, serializeTimelineFile } from '@render-riff/timeline';
+import type { TimelineAsset, TimelineTrack } from '@render-riff/timeline';
+import type { SceneApplyResult, SceneGetResult } from '../src/shared/api/methods-document';
+import type { ApiTimelineState, TimelineGetResult } from '../src/shared/api/methods-timeline';
+import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
+import type {} from '../src/renderer/src/stage3/test-hook'; // Window.__renderRiffStage3 typing
+import { launchApiApp } from './api-client';
+import { expect, test } from './fixtures';
+import { rot, testEntity } from '../../../packages/scene/src/test-builders';
+import { toLayout } from './ui';
+
+const TPF = 400; // ticks per display frame (24000 ticks/s at 60 fps)
+const NAME = 'cl2';
+const TRACK = 'cube-pos';
+const ROW_X = 'timeline-row-binding:Cube/prop:transform.t/ch:0';
+
+const cube: Entity = testEntity({
+  id: 'cl2-cube',
+  name: 'Cube',
+  transform: { t: [0.5, 0, 0], r: rot(), s: [1, 1, 1] },
+  role: 'mesh',
+  sub: 'cube',
+  data: { color: [1, 0, 0] },
+});
+const director: Entity = testEntity({
+  id: 'cl2-director',
+  name: 'Director',
+  components: [
+    {
+      id: 'dir',
+      type: 'timelineDirector',
+      data: { timeline: NAME, playOnAwake: false, wrap: 'hold' },
+    },
+  ],
+});
+
+function asset(): TimelineAsset {
+  const a = createTimelineAsset(240 * TPF);
+  a.tracks = [
+    {
+      id: TRACK,
+      kind: 'property',
+      binding: 'Cube',
+      clips: [
+        {
+          id: 'c1',
+          start: 0,
+          duration: a.duration,
+          curves: [
+            {
+              property: 'transform.t',
+              channel: 0,
+              keys: [
+                { tick: 0, value: -1, interpolation: 'linear' },
+                { tick: 120 * TPF, value: 1, interpolation: 'linear' },
+              ],
+            },
+          ],
+        },
+      ],
+    } as TimelineTrack,
+  ];
+  return a;
+}
+
+type Clip = { id: string; start: number; duration: number };
+const clipsOf = (a: TimelineAsset): Clip[] => (a.tracks[0] as unknown as { clips: Clip[] }).clips;
+
+test('timeline clips: Mod+Shift+D splits at the playhead, Mod+Z undoes it; the API answers ok / refusal', async () => {
+  test.setTimeout(240_000);
+  const launched = await launchApiApp();
+  const { client } = launched;
+  const { editor, page: output, sketchRoot } = launched.app.hook;
+  try {
+    mkdirSync(join(sketchRoot, 'timelines'), { recursive: true });
+    writeFileSync(
+      join(sketchRoot, 'timelines', `${NAME}.timeline.json`),
+      serializeTimelineFile(asset()),
+    );
+    await expect
+      .poll(
+        async () =>
+          (
+            await client.result<{ timelines: Array<{ name: string; status: string }> }>(
+              'timeline.list',
+            )
+          ).timelines.find((t) => t.name === NAME)?.status,
+        { timeout: 30_000 },
+      )
+      .toBe('ok');
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await output.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
+    const applied = await client.result<SceneApplyResult>('scene.apply', {
+      ops: [{ op: 'add', entities: [cube, director] }],
+      label: 'CL2 scene',
+    });
+    await client.result<SceneGetResult>('scene.get', { layer: 'live', afterSeq: applied.seq });
+    await toLayout(editor, 'production');
+    await client.result('commands.run', { id: 'panel.show', args: { id: 'timeline' } });
+    await expect
+      .poll(async () => (await client.result<ApiTimelineState>('timeline.state')).previewing)
+      .toBe(true);
+    const clips = async () => {
+      const g = await client.result<TimelineGetResult>('timeline.get', { name: NAME });
+      if (g.status !== 'ok') throw new Error(`timeline ${NAME}: ${g.status}`);
+      return clipsOf(g.timeline as TimelineAsset);
+    };
+
+    // keyboard: pick the track row (the focus goes into the panel), seek, split
+    await editor.getByTestId(ROW_X).click();
+    await client.result('timeline.seek', { frame: 60 });
+    await expect
+      .poll(async () => (await client.result<ApiTimelineState>('timeline.state')).frame)
+      .toBe(60);
+    // the panel's playhead may trail the seek by a moment: a press on a stale playhead (frame 0, a
+    // clip edge) is a harmless refusal, and a second press after the split is one too
+    await expect
+      .poll(async () => {
+        if ((await clips()).length < 2) await editor.keyboard.press('ControlOrMeta+Shift+d');
+        return (await clips()).length;
+      })
+      .toBe(2);
+    expect((await clips()).map((c) => [c.start, c.duration])).toEqual([
+      [0, 60 * TPF],
+      [60 * TPF, 180 * TPF],
+    ]);
+    // the Timeline's own undo (the focus is in the panel): just the split
+    await editor.keyboard.press('ControlOrMeta+z');
+    await expect.poll(async () => (await clips()).length).toBe(1);
+
+    // API: split with {track, clip, tick}; a refusal is an answer, not an error
+    const ok = await client.result<{ result: { ok: boolean; clipId: string; track: string } }>(
+      'commands.run',
+      {
+        id: 'timeline.splitClip',
+        args: { track: TRACK, clip: 'c1', tick: 30 * TPF },
+      },
+    );
+    expect(ok.result).toMatchObject({ ok: true, track: TRACK });
+    await expect.poll(async () => (await clips()).length).toBe(2);
+    const refused = await client.result<{
+      result: { ok: boolean; reason: string; message: string };
+    }>('commands.run', { id: 'timeline.splitClip', args: { track: TRACK, clip: 'c1', tick: 0 } });
+    expect(refused.result).toMatchObject({ ok: false, reason: 'at-edge' });
+    expect((await clips()).length).toBe(2);
+  } finally {
+    await launched.app.close();
+  }
+});
