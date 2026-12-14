@@ -267,3 +267,4 @@ Acceptance: decision [0033](../../decisions/0033-f2-curve-editor.md) §5 (CE-1 t
 | CE7 | e2e: toggle, handle drag -> `user` + `tangent`, undo, F, command parity via `commands.run`, Record in Curves, one-bar Position + tint marquee; perf (b) of 0033 §5-5 | sonnet | CE5c | `apps/desktop/e2e/timeline-curves.spec.ts`, fixture | spec green; frame intervals inside 0026; output drag p95 at or under the CE-perf line | todo |
 
 Order: CE0 -> (CE1 ∥ CE-perf ∥ CE2 after TP1 / TP2 merge ∥ CE-kit after TP1 merge) -> (CE3 ∥ CE4 ∥ CE6) -> CE5a -> CE5b -> CE5c -> CE7. CE5a is the first point for a hands-on look.
+- 2026-12-14: TP2 merged (check pass=20 fail=0): `+ Track` entity section lists only that entity's props; a separate "Scene params" section (headers per prefix, shown with no selection) offers only numeric params by declared type (float, int, vec2, vec3, color) via `isKeyableParam` / `trackMenuItems` in edit-tracks.ts; no e2e opens the menu (vitest only).
