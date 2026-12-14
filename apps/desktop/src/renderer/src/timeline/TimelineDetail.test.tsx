@@ -37,8 +37,9 @@ const kx = (tick: number): KeyRef => ({
   tick,
 });
 
-function setup(sel: PanelSelection, userAt?: number) {
+function setup(sel: PanelSelection, userAt?: number, tweak?: (a: TimelineAsset) => void) {
   let asset0 = gestureAsset();
+  tweak?.(asset0);
   if (userAt !== undefined)
     asset0 = applyValid(asset0, tangentModeDetailOps(asset0, [kx(userAt)], 'user'));
   const docs: TimelineDocs = createTimelineDocs({
@@ -144,5 +145,22 @@ describe('detail row tangents (CE5c)', () => {
     expect(sel.textContent).toBe('—');
     pick('timeline-detail-tangent-mode', 'user');
     expect(keyAt(docs, 0).tangentMode).toBe('user');
+  });
+});
+
+describe('RC2 wording (review L6)', () => {
+  it('a single key is named by its row label, not the raw curve id', () => {
+    setup({ keys: [kx(400)], clips: [] });
+    expect(tid('timeline-detail')!.textContent).toMatch(/^Position x @ \d+/);
+  });
+  it('mixed interpolation and ease read "—"', () => {
+    setup({ keys: [kx(0), kx(400)], clips: [] }, undefined, (a) => {
+      const t = a.tracks[0]!;
+      if (t.kind !== 'property') throw new Error('fixture');
+      const keys = t.clips[0]!.curves[0]!.keys;
+      keys[0]!.interpolation = 'cubic';
+      keys[1]!.interpolation = 'linear';
+    });
+    expect(tid('timeline-detail-interpolation')!.textContent).toBe('—');
   });
 });

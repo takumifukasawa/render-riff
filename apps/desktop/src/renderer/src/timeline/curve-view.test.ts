@@ -8,6 +8,7 @@ import {
   MAX_SHOWN_CURVES,
   numberCurveIds,
   shownCurveIds,
+  toShownCurves,
   toggleCurveHidden,
   updateCurvesSession,
   valueToY,
@@ -124,6 +125,82 @@ describe('shown set (D2)', () => {
     );
     expect(s4.shown.map((c) => [c.curve, c.hue])).toEqual([[':', 'scalar-1']]);
     expect(s4.hidden.size).toBe(0);
+  });
+});
+
+describe('RC2 M2: hue and label per property', () => {
+  const a = curvesAsset();
+  const ids = [
+    { trackId: 'mv', curve: 'transform.t:0' },
+    { trackId: 'mv', curve: 'transform.t:1' },
+    { trackId: 'mv', curve: 'transform.s:0' },
+    { trackId: 'p1', curve: ':' },
+  ];
+  it('one property: channel hues x / y, no property name', () => {
+    const shown = toShownCurves(ids.slice(0, 2), a);
+    expect(shown.map((c) => [c.hue, c.prop])).toEqual([
+      ['x', null],
+      ['y', null],
+    ]);
+  });
+  it('several properties: every curve a distinct hue, labelled by its property', () => {
+    const shown = toShownCurves(ids, a);
+    expect(new Set(shown.map((c) => c.hue)).size).toBe(4);
+    expect(shown.map((c) => c.prop)).toEqual(['Pos', 'Pos', 'Scl', 'post.bloom']);
+  });
+});
+
+describe('RC2 M4: the shown set follows the document', () => {
+  const a = curvesAsset();
+  const withExtra = () => {
+    const b = structuredClone(a);
+    const clip = (b.tracks[0] as { clips: { curves: unknown[] }[] }).clips[0]!;
+    clip.curves.push({
+      property: 'transform.s',
+      channel: 0,
+      keys: [{ tick: 0, value: 1, interpolation: 'linear' }],
+    });
+    return b;
+  };
+  const binding = (b: typeof a) =>
+    row('binding:Cam', [
+      ['mv', 'transform.t:0'],
+      ['mv', 'transform.t:1'],
+      ...(b === a ? [] : [['mv', 'transform.s:0'] as [string, string]]),
+    ]);
+
+  it('a curve added to the picked row appears; the others stay (and keep their hidden state)', () => {
+    const s1 = updateCurvesSession(null, { asset: a, pickedRow: binding(a), selection: [] }, true);
+    const s2 = toggleCurveHidden(s1, 'mv/transform.t:0');
+    const b = withExtra();
+    const s3 = updateCurvesSession(s2, { asset: b, pickedRow: binding(b), selection: [] }, false);
+    expect(s3.shown.map((c) => c.curve)).toEqual([
+      'transform.t:0',
+      'transform.t:1',
+      'transform.s:0',
+    ]);
+    expect(s3.hidden.has('mv/transform.t:0')).toBe(true);
+    // nothing changed: the same session
+    expect(updateCurvesSession(s3, { asset: b, pickedRow: binding(b), selection: [] }, false)).toBe(
+      s3,
+    );
+  });
+
+  it('with no row picked, a removed curve drops and a new one appears', () => {
+    const b = withExtra();
+    const s1 = updateCurvesSession(null, { asset: b, pickedRow: null, selection: [] }, true);
+    expect(s1.shown.map((c) => c.curve)).toContain('transform.s:0');
+    const s2 = updateCurvesSession(s1, { asset: a, pickedRow: null, selection: [] }, false);
+    expect(s2.shown.map((c) => c.curve)).not.toContain('transform.s:0');
+    const s3 = updateCurvesSession(s2, { asset: b, pickedRow: null, selection: [] }, false);
+    expect(s3.shown.map((c) => c.curve)).toContain('transform.s:0');
+  });
+
+  it('a key selection does not change the set of an unchanged document', () => {
+    const s1 = updateCurvesSession(null, { asset: a, pickedRow: null, selection: [] }, true);
+    expect(
+      updateCurvesSession(s1, { asset: a, pickedRow: null, selection: [y1(0, 400)] }, false),
+    ).toBe(s1);
   });
 });
 

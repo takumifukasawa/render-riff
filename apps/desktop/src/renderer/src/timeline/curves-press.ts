@@ -7,7 +7,7 @@
  *   selects (click / Shift add / Mod toggle) and drags the selected keys in time and value; Alt on
  *   a curve line adds a shape-kept key (U4); anything else starts a box select in time x value.
  * - The readout names what the drag changes: the anchor key's frame and value, or the handle's
- *   slope (value per frame, the default unit of 0033 D12; the file stores value per second).
+ *   slope (value per second, the unit of 0033 D12, as the file stores it).
  */
 import type { TimelineAsset } from '@render-riff/timeline';
 import { gridStep } from './curve-draw';

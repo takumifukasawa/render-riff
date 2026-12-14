@@ -25,7 +25,7 @@ import {
   type TransformProperty,
 } from '@render-riff/timeline';
 import type { DeclaredParam } from '../host/protocol';
-import { addKeyOps, addTrackOps, removeTracksOps } from './gesture';
+import { addKeyOps, addTrackOps, removeTracksOps, shapeKeptKeyOps } from './gesture';
 import { curveIdOf, type AnyCurve, type CurveSpec, type KeyRef } from './gesture-refs';
 import { keyFrameTick, snapToDisplayFrame, type Row } from './view-model';
 
@@ -455,7 +455,23 @@ export function addKeysAtPlayhead(
   const keys: KeyRef[] = [];
   const problems: string[] = [];
   for (const target of targets) {
-    const value = live?.(target) ?? curveValueAt(asset, target, tick) ?? fallback(target);
+    const liveValue = live?.(target) ?? null;
+    const own = liveValue === null ? curveValueAt(asset, target, tick) : null;
+    if (own !== null && typeof own === 'number') {
+      // RC2 M1 (0033 U4 a): a key added on a drawn number curve keeps its shape, like Alt+click.
+      const kept = shapeKeptKeyOps(
+        asset,
+        tpf,
+        { trackId: target.trackId, curve: curveIdOf(target.curve) },
+        tick,
+      );
+      if (kept.ok) {
+        ops.push(...kept.ops);
+        keys.push(kept.key);
+        continue;
+      }
+    }
+    const value = liveValue ?? own ?? fallback(target);
     if (value === null) {
       problems.push(`${curveIdOf(target.curve)}: no value to key`);
       continue;

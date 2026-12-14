@@ -30,6 +30,7 @@ import {
 } from './gesture-refs';
 import type { PanelSelection } from './edit-selection';
 import { assetEasings } from './curve-view';
+import { curveRowLabel } from './view-model-rows';
 import { curveKeyRefs } from './tangent-commands';
 
 export const INTERPOLATIONS: readonly Interpolation[] = ['constant', 'linear', 'cubic', 'ease'];
@@ -300,4 +301,13 @@ export function tangentFieldOps(
         : null;
   if (!field || (k[field] ?? 0) === perSecond) return [];
   return [{ op: 'set', path: [...p, field], value: perSecond }];
+}
+
+/** The name of the curve a key is on, as the rows show it (`Position x`); the curve id when it does not resolve. */
+export function keyCurveName(asset: TimelineAsset, ref: KeyRef): string {
+  const found = resolveKeyRef(asset, ref);
+  const track = asset.tracks.find((t) => t.id === ref.trackId);
+  const curve = found?.clip.curves?.[found.curveIndex];
+  if (!track || !curve || (track.kind !== 'property' && track.kind !== 'param')) return ref.curve;
+  return curveRowLabel(track, curve);
 }

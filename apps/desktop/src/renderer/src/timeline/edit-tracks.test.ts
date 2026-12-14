@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createSceneRegistry, registerComponentType, type Entity } from '@render-riff/scene';
-import type { TimelineAsset } from '@render-riff/timeline';
+import { bindCurve, evalCurve, type TimelineAsset } from '@render-riff/timeline';
 import type { DeclaredParam } from '../host/protocol';
 import {
   addKeysAtPlayhead,
@@ -294,6 +294,26 @@ describe('timeline add key at the playhead (D2)', () => {
     const c = b.tracks[0]!.kind === 'property' ? b.tracks[0]!.clips[0]!.curves[0]! : null;
     expect(c!.keys.find((k) => k.tick === 1200)!.value).toBeCloseTo(2 + (1 / 18.5) * 1, 0);
     expect(r.keys).toEqual([{ trackId: 'mv', clipId: 'c1', curve: 'transform.t:0', tick: 1200 }]);
+  });
+
+  it('RC2 M1: K inside a cubic segment keeps the drawn shape (user key, same curve)', () => {
+    const a = gestureAsset();
+    const clip = (a.tracks[0] as { clips: { curves: { keys: unknown[] }[] }[] }).clips[0]!;
+    clip.curves[0]!.keys = [
+      { tick: 0, value: 0, interpolation: 'cubic', tangentMode: 'user', tangent: 3 / 400 },
+      { tick: 4000, value: 1, interpolation: 'cubic', tangentMode: 'user', tangent: 0 },
+    ];
+    const [x] = rowKeyTargets(a, rowById(a, 'binding:Cam/prop:transform.t/ch:0'));
+    const before = bindCurve(clip.curves[0]!.keys as never, a.tickResolution);
+    const r = addKeysAtPlayhead(a, TPF, [x!], 4000 + 1200, () => 99);
+    expect(r.problems).toEqual([]);
+    const b = applyValid(a, r.ops);
+    const keys = (b.tracks[0] as unknown as { clips: { curves: { keys: never[] }[] }[] }).clips[0]!
+      .curves[0]!.keys as { tick: number; tangentMode?: string }[];
+    expect(keys.find((k) => k.tick === 1200)).toMatchObject({ tangentMode: 'user' });
+    const after = bindCurve(keys as never, b.tickResolution);
+    for (const t of [300, 800, 1600, 2400, 3600])
+      expect(evalCurve(after, t)).toBeCloseTo(evalCurve(before, t), 9);
   });
 
   it('a binding row keys every curve under it; no clip at the playhead is a problem', () => {

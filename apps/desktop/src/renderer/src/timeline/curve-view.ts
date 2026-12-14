@@ -178,24 +178,65 @@ export type ShownCurve = CurveId & {
   /** Channel index of the curve (undefined: a single-value curve). */
   readonly channel: number | undefined;
   readonly hue: CurveHue;
+  /** Short property name (`Pos`, `Scl`, the prop key, the param id) when more than one property is shown, else null. */
+  readonly prop?: string | null;
 };
 
 const XYZW: CurveHue[] = ['x', 'y', 'z', 'w'];
+/** Every colour slot, in the order several properties take them (RC2 M2). */
+const PALETTE: readonly CurveHue[] = [
+  'x',
+  'y',
+  'z',
+  'w',
+  ...([1, 2, 3, 4, 5, 6, 7, 8] as const).map((n) => `scalar-${n}` as const),
+];
 
 function channelOf(curve: string): number | undefined {
   const c = curve.slice(curve.lastIndexOf(':') + 1);
   return c === '' ? undefined : Number(c);
 }
 
-/** Shown curves with their colour slots: channels 0-3 x / y / z / w, the rest scalar-1..8 in order. */
-export function toShownCurves(ids: readonly CurveId[]): ShownCurve[] {
+/** The property a curve belongs to: its track and the curve id without the channel. */
+const propertyKeyOf = (id: CurveId): string =>
+  `${id.trackId}/${id.curve.slice(0, id.curve.lastIndexOf(':'))}`;
+
+const TRANSFORM_SHORT: Record<string, string> = { t: 'Pos', r: 'Rot', s: 'Scl' };
+
+/** Short name of a curve's property (the label prefix when several properties are shown). */
+function propertyNameOf(id: CurveId, asset?: TimelineAsset): string {
+  const prop = id.curve.slice(0, id.curve.lastIndexOf(':'));
+  if (prop === '') {
+    const track = asset?.tracks.find((t) => t.id === id.trackId);
+    return track?.kind === 'param' ? track.param : id.trackId;
+  }
+  if (prop.startsWith('transform.')) return TRANSFORM_SHORT[prop.slice(10)] ?? prop;
+  return prop.slice(prop.lastIndexOf('/') + 1);
+}
+
+/**
+ * Shown curves with their colour slots. One property: channels 0-3 x / y / z / w, the rest
+ * scalar-1..8 in order. Several properties: a distinct slot per curve (in order, wrapping after 12)
+ * and the property's short name, so overlaid curves of different properties tell apart (RC2 M2).
+ * `asset` only names param tracks.
+ */
+export function toShownCurves(ids: readonly CurveId[], asset?: TimelineAsset): ShownCurve[] {
+  const multi = new Set(ids.map(propertyKeyOf)).size > 1;
   let scalar = 0;
-  return ids.map((id) => {
+  return ids.map((id, i) => {
     const channel = channelOf(id.curve);
     let hue: CurveHue;
-    if (channel !== undefined && channel < 4) hue = XYZW[channel]!;
+    if (multi) hue = PALETTE[i % PALETTE.length]!;
+    else if (channel !== undefined && channel < 4) hue = XYZW[channel]!;
     else hue = `scalar-${((scalar++ % 8) + 1) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}`;
-    return { trackId: id.trackId, curve: id.curve, id: curveIdKey(id), channel, hue };
+    return {
+      trackId: id.trackId,
+      curve: id.curve,
+      id: curveIdKey(id),
+      channel,
+      hue,
+      prop: multi ? propertyNameOf(id, asset) : null,
+    };
   });
 }
 
@@ -251,11 +292,33 @@ export type CurvesSession = {
   readonly hidden: ReadonlySet<string>;
   /** The row id the set was computed for (null: none picked). */
   readonly pickId: string | null;
+  /** Every curve id the set's scope held at the last update (a curve not in it is new). */
+  readonly known: ReadonlySet<string>;
 };
 
+/** The curves the set draws from: the picked row's number curves, else every number curve. */
+function scopeCurveIds(input: ShownCurvesInput): CurveId[] {
+  const { asset, pickedRow } = input;
+  if (!pickedRow) return numberCurveIds(asset);
+  const seen = new Set<string>();
+  const out: CurveId[] = [];
+  for (const k of pickedRow.keys) {
+    if (k.kind !== 'key') continue;
+    const id = { trackId: k.trackId, curve: k.curve };
+    const key = curveIdKey(id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (isNumberCurveId(asset, id)) out.push(id);
+  }
+  return out;
+}
+
 /**
- * The sticky shown set: recomputed when entering Curves (`entering`), on the first call and when
- * the picked row changes; otherwise `prev` itself. Hidden ids that are still shown stay hidden.
+ * The shown set: recomputed when entering Curves (`entering`), on the first call and when the
+ * picked row changes. Otherwise it stays as it is, except that it follows the document (RC2 M4):
+ * shown curves that no longer exist drop, and curves new to the scope (the picked row, or every
+ * number curve when none is picked) are added. `prev` itself when nothing changes. Hidden ids that
+ * are still shown stay hidden.
  */
 export function updateCurvesSession(
   prev: CurvesSession | null,
@@ -263,11 +326,28 @@ export function updateCurvesSession(
   entering: boolean,
 ): CurvesSession {
   const pickId = input.pickedRow?.id ?? null;
-  if (prev && !entering && prev.pickId === pickId) return prev;
-  const shown = toShownCurves(shownCurveIds(input));
+  const scope = scopeCurveIds(input);
+  if (!prev || entering || prev.pickId !== pickId) {
+    const shown = toShownCurves(shownCurveIds(input), input.asset);
+    const ids = new Set(shown.map((c) => c.id));
+    const hidden = new Set([...(prev?.hidden ?? [])].filter((h) => ids.has(h)));
+    return { shown, hidden, pickId, known: new Set(scope.map(curveIdKey)) };
+  }
+  const kept = prev.shown.filter((c) => isNumberCurveId(input.asset, c));
+  const added = scope.filter((c) => !prev.known.has(curveIdKey(c)));
+  const room = MAX_SHOWN_CURVES - kept.length;
+  const next = [...kept, ...added.slice(0, Math.max(0, room))];
+  const known = new Set(scope.map(curveIdKey));
+  const same =
+    next.length === prev.shown.length &&
+    next.every((c, i) => curveIdKey(c) === prev.shown[i]!.id) &&
+    known.size === prev.known.size &&
+    [...known].every((k) => prev.known.has(k));
+  if (same) return prev;
+  const shown = toShownCurves(next, input.asset);
   const ids = new Set(shown.map((c) => c.id));
-  const hidden = new Set([...(prev?.hidden ?? [])].filter((h) => ids.has(h)));
-  return { shown, hidden, pickId };
+  const hidden = new Set([...prev.hidden].filter((h) => ids.has(h)));
+  return { shown, hidden, pickId, known };
 }
 
 /** Click on a swatch: hide / show one shown curve. */
