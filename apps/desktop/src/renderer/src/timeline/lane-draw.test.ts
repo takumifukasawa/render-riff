@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createTimelineAsset, type TimelineKey, type TimelineTrack } from '@render-riff/timeline';
 import type { TimelineTokens } from '../kit';
-import { drawLanes, KEY_MIN_PX, type LaneMarks } from './lane-draw';
+import { drawLanes, drawRuler, KEY_MIN_PX, type LaneMarks } from './lane-draw';
 import { gestureAsset } from './gesture-fixtures';
 import { rowKeyDrawId, selectedClipIds, selectedKeyDrawIds } from './edit-selection';
 import { buildRows, createVisibleMemo, flattenRows, frameAll } from './view-model';
@@ -20,10 +20,12 @@ const tokens: TimelineTokens = {
   keyEdge: 'k',
   marker: 'l',
   end: 'm',
+  afterEnd: 'shade',
   keySelected: 'sel',
   clipSelected: 'clipsel',
   invalid: 'bad',
   rowH: 24,
+  endDash: 4,
   rulerH: 28,
   keyR: 5,
   clipInset: 3,
@@ -219,5 +221,56 @@ describe('TB7b: drawLanes marks the selection', () => {
     const bad = draw(true);
     expect(bad).toContain('bad');
     expect(bad).not.toContain('sel');
+  });
+});
+
+describe('TP1: the end line is not the playhead', () => {
+  /** Records fillRect calls with the fillStyle in force. */
+  function recordingCtx() {
+    const rects: { style: string; x: number; y: number; w: number; h: number }[] = [];
+    let style = '';
+    const ctx = new Proxy(
+      {},
+      {
+        get: (_t, k: string) =>
+          k === 'fillRect'
+            ? (x: number, y: number, w: number, h: number) => rects.push({ style, x, y, w, h })
+            : () => undefined,
+        set: (_t, k: string, v: unknown) => {
+          if (k === 'fillStyle') style = String(v);
+          return true;
+        },
+      },
+    ) as unknown as CanvasRenderingContext2D;
+    return { ctx, rects };
+  }
+  const asset = createTimelineAsset(1000);
+  const rows = flattenRows(buildRows({ asset, scene: null, declaredParams: null }), new Set());
+  const vp = { originTick: 0, pxPerTick: 0.1 }; // end at x = 100 in a 200 px wide canvas
+
+  it('the lanes draw the end line dashed and shade the time after it', () => {
+    const { ctx, rects } = recordingCtx();
+    drawLanes(ctx, 200, 48, tokens, {
+      rows,
+      viewport: vp,
+      scrollTop: 0,
+      duration: asset.duration,
+      memo: createVisibleMemo(),
+    });
+    expect(rects.filter((r) => r.style === 'shade')).toEqual([
+      { style: 'shade', x: 100, y: 0, w: 100, h: 48 },
+    ]);
+    const dashes = rects.filter((r) => r.style === 'm');
+    expect(dashes.length).toBe(6); // 48 px / (4 on + 4 off)
+    expect(dashes.every((r) => r.x === 100 && r.h === 4)).toBe(true);
+  });
+
+  it('the ruler shades after the end and marks it with a solid 2 px line', () => {
+    const { ctx, rects } = recordingCtx();
+    drawRuler(ctx, 200, 28, tokens, vp, 1, { num: 60, den: 1 }, asset.duration);
+    expect(rects.some((r) => r.style === 'shade' && r.x === 100 && r.w === 100)).toBe(true);
+    expect(rects.filter((r) => r.style === 'm')).toEqual([
+      { style: 'm', x: 99, y: 0, w: 2, h: 28 },
+    ]);
   });
 });

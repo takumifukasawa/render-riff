@@ -2192,6 +2192,19 @@ button.rr-tree-toggle {
   pointer-events: none;
   will-change: transform;
 }
+/* TP1: the head on the ruler: a handle at the playhead's top, drawn inside the line's own box column
+   (absolute, no layout) so the playhead cannot be mistaken for the dashed end line */
+.rr-tl-playhead::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: var(--vj-size-timeline-playhead-head);
+  height: var(--vj-size-timeline-playhead-head);
+  background: var(--vj-timeline-playhead);
+  clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%);
+  transform: translateX(-50%);
+}
 
 /* Record (TBR4, decision 0031 D9): red ruler / playhead while keys are written, the toolbar dot, the
    Scene view badge and key notice. Only colour / shadow change: no box moves. */
@@ -2280,6 +2293,8 @@ button.rr-tree-toggle {
   height: 100%;
   min-height: 0;
   color: var(--vj-panel-fg);
+  /* TP1: the type scale of the other panels (the panel root used to inherit the 16 px page size) */
+  font-size: var(--vj-text-size);
   outline: none;
 }
 .rr-timeline-empty {
@@ -2366,6 +2381,18 @@ button.rr-tree-toggle {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   user-select: none;
+}
+/* TP1: the "end" label at the end line (a tooltip carries the frame) */
+.rr-tl-end-label {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  padding: var(--vj-space-0) var(--vj-space-1);
+  color: var(--vj-timeline-end);
+  font-size: var(--vj-type-size-xs);
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
 }
 .rr-tl-lane-area {
   position: relative;

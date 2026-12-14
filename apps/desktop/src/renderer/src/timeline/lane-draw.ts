@@ -124,9 +124,15 @@ export function drawLanes(
     }
   }
   const xe = tickToX(s.viewport, s.duration);
+  // TP1: the time after the end is shaded and the end line is dashed (the playhead is solid red)
+  if (xe < w) {
+    ctx.fillStyle = t.afterEnd;
+    ctx.fillRect(Math.max(0, xe), 0, w - Math.max(0, xe), h);
+  }
   if (xe >= 0 && xe <= w) {
     ctx.fillStyle = t.end;
-    ctx.fillRect(xe, 0, t.lineW, h);
+    const dash = Math.max(1, t.endDash);
+    for (let y = 0; y < h; y += 2 * dash) ctx.fillRect(xe, y, t.lineW, Math.min(dash, h - y));
   }
   return drawnKeys;
 }
@@ -153,6 +159,10 @@ export function drawRuler(
   }
   if (endTick !== undefined) {
     const xe = tickToX(v, endTick);
+    if (xe < w) {
+      ctx.fillStyle = t.afterEnd;
+      ctx.fillRect(Math.max(0, xe), 0, w - Math.max(0, xe), h);
+    }
     if (xe >= 0 && xe <= w) {
       ctx.fillStyle = t.end;
       ctx.fillRect(xe - t.lineW, 0, 2 * t.lineW, h);

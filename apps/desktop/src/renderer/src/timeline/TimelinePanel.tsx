@@ -816,6 +816,9 @@ function TimelineViewBody({
     [asset.displayRate, viewport, lanes.w, tpf],
   );
 
+  /** TP1: where the end line is (the "end" label sits right of it). */
+  const endX = tickToX(viewport, asset.duration);
+
   const toggle = (id: string) =>
     setCollapsed((cur) => {
       const next = new Set(cur);
@@ -1006,6 +1009,15 @@ function TimelineViewBody({
                 </span>
               </Tooltip>
             ))}
+            {endX >= 0 && endX <= lanes.w && (
+              <span
+                className="rr-tl-end-label"
+                data-testid="timeline-end-label"
+                style={{ transform: `translateX(${endX + 4}px)` }}
+              >
+                end
+              </span>
+            )}
           </div>
           <div
             className="rr-tl-lane-area"
