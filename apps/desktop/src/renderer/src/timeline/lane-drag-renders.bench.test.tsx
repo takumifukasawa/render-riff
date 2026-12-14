@@ -173,18 +173,25 @@ describe('CE-perf / CE5b: panel renders per drag move', () => {
     runFrames();
     commits = 0;
     renderMs = 0;
+    let applied = 0;
+    let seen = timelineDoc(docs, 'a');
     for (let i = 1; i <= MOVES; i++) {
-      pointer(lanes, 'pointermove', 4400 + (i % 6) * TPF + (i % 2), y);
+      pointer(lanes, 'pointermove', 4400 + ((i % 4) + 2) * TPF, y);
       runFrames();
+      const now = timelineDoc(docs, 'a');
+      if (now !== seen) applied++;
+      seen = now;
     }
+    const moveCommits = commits;
     const perMove = commits / MOVES;
     const ms = renderMs / MOVES;
     pointer(lanes, 'pointerup', 4400, y);
     console.info(
       `[CE-perf renders] ${MOVES} moves: ${commits} panel commits (${perMove.toFixed(2)} per move), render ${ms.toFixed(3)} ms per move (jsdom)`,
     );
-    expect(perMove).toBeGreaterThan(0.5); // the drag did apply
-    expect(perMove).toBeLessThanOrEqual(1);
+    // the drag did apply, and no applied move rendered twice (RC3 L2)
+    expect(applied).toBeGreaterThanOrEqual(MOVES * 0.9);
+    expect(moveCommits).toBeLessThanOrEqual(applied);
   });
 
   it('a Curves key drag (time and value) renders the panel once per move', () => {
@@ -223,10 +230,16 @@ describe('CE-perf / CE5b: panel renders per drag move', () => {
       const before = timelineDoc(docs, 'a');
       commits = 0;
       renderMs = 0;
+      let applied = 0;
+      let seen = before;
       for (let i = 1; i <= MOVES; i++) {
         pointer(area, 'pointermove', x + (i % 3) * TPF * v.ppt + (i % 2), y - (i % 5) * 7);
         runFrames();
+        const now = timelineDoc(docs, 'a');
+        if (now !== seen) applied++;
+        seen = now;
       }
+      const moveCommits = commits;
       const perMove = commits / MOVES;
       const ms = renderMs / MOVES;
       expect(timelineDoc(docs, 'a')).not.toBe(before);
@@ -234,8 +247,8 @@ describe('CE-perf / CE5b: panel renders per drag move', () => {
       console.info(
         `[CE5b renders] Curves ${MOVES} moves: ${commits} panel commits (${perMove.toFixed(2)} per move), render ${ms.toFixed(3)} ms per move (jsdom)`,
       );
-      expect(perMove).toBeGreaterThan(0.5); // the drag did apply
-      expect(perMove).toBeLessThanOrEqual(1);
+      expect(applied).toBeGreaterThanOrEqual(MOVES * 0.9);
+      expect(moveCommits).toBeLessThanOrEqual(applied);
     } finally {
       HTMLCanvasElement.prototype.getBoundingClientRect = rect;
     }
