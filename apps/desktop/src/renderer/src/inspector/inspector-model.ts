@@ -297,6 +297,13 @@ export function inspectorSections(
   return items.length > 0 ? selectionSections(items, sectionsOf) : globalSections();
 }
 
+/** The line shown when no section is listed: a search with no hit, or a selection without sections. */
+export function inspectorEmptyText(query: string, hasSelection: boolean): string {
+  const q = query.trim();
+  if (q !== '') return `Nothing matches “${q}”`;
+  return hasSelection ? 'Nothing to edit for this item. Press Esc for scene settings.' : '';
+}
+
 const norm = (s: string) => s.toLowerCase().trim();
 
 function rowMatches(r: RowSpec, q: string): boolean {

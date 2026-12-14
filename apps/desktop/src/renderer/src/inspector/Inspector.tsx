@@ -51,6 +51,7 @@ import { Section, TextField, Tooltip } from '../kit';
 import { Note, Row } from './controls';
 import {
   filterSections,
+  inspectorEmptyText,
   inspectorSections,
   type SectionSpec,
   type SelectionSectionsOf,
@@ -358,7 +359,7 @@ export function Inspector({ look, selection: own }: InspectorProps) {
       </div>
       {shown.length === 0 ? (
         <div className="text-vj-panel-fg-muted p-2" data-testid="inspector-empty">
-          Nothing matches “{query.trim()}”
+          {inspectorEmptyText(query, selection.length > 0)}
         </div>
       ) : (
         <div className="rr-columns">

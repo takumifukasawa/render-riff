@@ -5,6 +5,7 @@ import {
   filterSections,
   formatValue,
   globalSections,
+  inspectorEmptyText,
   inspectorSections,
   paramKey,
   paramRows,
@@ -109,6 +110,12 @@ describe('inspector sections', () => {
     expect(ids(inspectorSections([]))).toEqual(ids(globalSections()));
     // decision 0034: a selection hides the global sections, even when its kind has no sections
     expect(ids(inspectorSections([{ kind: 'light', id: 'x' }]))).toEqual([]);
+  });
+
+  it('empty text: search miss first, then a selection without sections', () => {
+    expect(inspectorEmptyText(' zz ', true)).toBe('Nothing matches “zz”');
+    expect(inspectorEmptyText('', true)).toContain('Press Esc');
+    expect(inspectorEmptyText('', false)).toBe('');
   });
 
   it('paramKey', () => {
