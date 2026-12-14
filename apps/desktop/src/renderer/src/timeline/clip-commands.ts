@@ -160,7 +160,7 @@ const SPECS: Record<
 
 const contains = (c: GestureClip, tick: number) => tick >= c.start && tick < c.start + c.duration;
 
-/** The clip an operation acts on, or null (nothing selected / nothing under the tick). */
+/** The clip an operation acts on, or null (nothing selected / nothing under the tick / unknown id). */
 function targetClip(
   asset: TimelineAsset,
   a: ClipArgs,
@@ -168,6 +168,14 @@ function targetClip(
   tick: number,
 ): ClipRef | null {
   if (a.track !== undefined && a.clip !== undefined) return { trackId: a.track, clipId: a.clip };
+  if (a.clip !== undefined) {
+    // `clip` alone: ids are unique per file, so the track is found by searching (M2)
+    for (const t of asset.tracks) {
+      const clips = (t as { clips?: GestureClip[] }).clips;
+      if (clips?.some((c) => c.id === a.clip)) return { trackId: t.id, clipId: a.clip };
+    }
+    return null;
+  }
   if (a.track === undefined) {
     const sel = ctx?.selectedClips() ?? [];
     const under = sel.find((r) => {
@@ -184,9 +192,27 @@ function targetClip(
   return track && clip ? { trackId: track.id, clipId: clip.id } : null;
 }
 
-/** The track an add / paste goes to: `track`, else the selected clip's, else the picked row's. */
+/** What the user picked last in the panel (a track row or a clip). */
+export type LastPick = 'row' | 'clip';
+
+/**
+ * The picked row as the clip commands see it: the most recent pick wins, so a clip picked after
+ * the row hides the row (its track is the target through the selection).
+ */
+export function pickedRowTrack(
+  row: string | null,
+  clipsSelected: boolean,
+  last: LastPick,
+): string | null {
+  return clipsSelected && last === 'clip' ? null : row;
+}
+
+/**
+ * The track an add / paste goes to: `track`, else the picked row (`ctx.trackId()`: null once a clip was
+ * picked after the row, see `pickedRowTrack`), else the selected clip's.
+ */
 function targetTrack(a: ClipArgs, ctx: ClipPanelContext | undefined): string | null {
-  return a.track ?? ctx?.selectedClips()[0]?.trackId ?? ctx?.trackId() ?? null;
+  return a.track ?? ctx?.trackId() ?? ctx?.selectedClips()[0]?.trackId ?? null;
 }
 
 function applyError(
@@ -214,7 +240,8 @@ export function execClipCommand(deps: ClipCommandDeps, kind: ClipKind, args: unk
   const spec = SPECS[kind];
   const a = (args ?? {}) as ClipArgs;
   const panel = deps.panel();
-  const ctx = panel?.clips;
+  // The panel's selection / playhead / hints belong to the panel's timeline only (M2).
+  const ctx = a.name === undefined || a.name === panel?.timeline() ? panel?.clips : undefined;
   const docs = deps.docs();
   if (!docs) throw createApiError('noEditor', 'the scene is not loaded yet; nothing was edited');
   const file = a.name ?? panel?.timeline() ?? null;
@@ -229,16 +256,20 @@ export function execClipCommand(deps: ClipCommandDeps, kind: ClipKind, args: unk
     throw createApiError('invalid', `${spec.id}: no timeline "${file}"`, {
       path: ['args', 'name'],
     });
-  if (ctx && a.name === undefined && !ctx.editable())
+  if (ctx && !ctx.editable())
     throw createApiError('disabled', READ_ONLY, { reason: 'panelUnavailable' });
   const tpf = ticksPerFrame(asset.tickResolution, asset.displayRate) ?? 1;
   let tick: number;
   if (a.tick !== undefined) tick = a.tick;
   else if (ctx) tick = snapToDisplayFrame(ctx.playhead(), tpf);
   else
-    throw createApiError('invalid', `${spec.id}: tick is required without a Timeline panel`, {
-      path: ['args', 'tick'],
-    });
+    throw createApiError(
+      'invalid',
+      `${spec.id}: tick is required without a Timeline panel for this timeline`,
+      {
+        path: ['args', 'tick'],
+      },
+    );
 
   const refuse = (reason: string, message: string): ClipAnswer => {
     ctx?.hint(message);
@@ -262,11 +293,15 @@ export function execClipCommand(deps: ClipCommandDeps, kind: ClipKind, args: unk
   };
 
   if (spec.needsClip) {
+    if (!ctx && a.clip === undefined && a.track === undefined)
+      return refuse('no-clip', 'pass {clip} (or {track} and a tick on a clip of it)');
     const ref = targetClip(asset, a, ctx, tick);
     if (!ref)
       return refuse(
         'no-clip',
-        'select a clip, or put the playhead on a clip of the selected track',
+        ctx
+          ? 'select a clip, or put the playhead on a clip of the selected track'
+          : 'no such clip (or no clip of {track} at the tick)',
       );
     switch (kind) {
       case 'copy': {
@@ -288,7 +323,8 @@ export function execClipCommand(deps: ClipCommandDeps, kind: ClipKind, args: unk
     }
   }
   const trackId = targetTrack(a, ctx);
-  if (trackId === null) return refuse('no-track', 'select a track row first');
+  if (trackId === null)
+    return refuse('no-track', ctx ? 'select a track row first' : 'pass {track}');
   if (kind === 'add') return fromEdit(addClipInGap(asset, tpf, trackId, tick));
   const board = deps.clipboard.get();
   if (!board) return refuse('empty-clipboard', 'nothing copied: copy a clip first');

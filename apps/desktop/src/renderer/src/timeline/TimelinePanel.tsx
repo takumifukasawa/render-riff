@@ -121,7 +121,7 @@ import { keyMenuAction, keyMenuItems } from './key-menu';
 import type { ClipRef } from './gesture-refs';
 import { snapToDisplayFrame } from './view-model-time';
 import { clipBarTip, clipMenuAction, clipMenuItems, gapMenuItems } from './clip-menu';
-import { editorClipClipboard } from './clip-commands';
+import { editorClipClipboard, pickedRowTrack, type LastPick } from './clip-commands';
 import { keymapFor } from '../commands/keymap';
 import { formatChord, parseChord } from '../commands/chord';
 import { findCommand } from '../commands/registry';
@@ -592,7 +592,13 @@ function TimelineViewBody({
   // ---- TB7b editing ----------------------------------------------------------------------------
   const target = edit?.target ?? null;
   const [selection, setSelection] = useState<PanelSelection>(EMPTY_SELECTION);
-  const [rowSel, setRowSel] = useState<string | null>(null);
+  const [rowSel, setRowSelRaw] = useState<string | null>(null);
+  // FX2 (S2): the most recent pick (row or clip) is the target of add / paste
+  const lastPick = useRef<LastPick>('row');
+  const setRowSel = useCallback((id: string | null) => {
+    lastPick.current = 'row';
+    setRowSelRaw(id);
+  }, []);
   const [problem, setProblem] = useState<string | null>(null);
   /** A refused edit: shown in the panel and written to the Console. */
   const report = useCallback((p: string | null) => {
@@ -999,11 +1005,15 @@ function TimelineViewBody({
     },
     selectedKeys: () => selection.keys,
   };
+  useEffect(() => {
+    if (selection.clips.length > 0) lastPick.current = 'clip';
+  }, [selection.clips]);
   // CL2: the clip commands' view of the panel (clip-commands.ts)
   const clipCtx = useRef<ClipPanelContext>(null as never);
   clipCtx.current = {
     selectedClips: () => selection.clips,
-    trackId: () => selectedRow?.trackId ?? null,
+    trackId: () =>
+      pickedRowTrack(selectedRow?.trackId ?? null, selection.clips.length > 0, lastPick.current),
     playhead: playheadNow,
     editable: () => target !== null,
     hint,

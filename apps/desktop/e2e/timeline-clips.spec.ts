@@ -216,6 +216,15 @@ test('timeline clips: Mod+Shift+D splits at the playhead, Mod+Z undoes it; the A
     expect(added.start).toBeGreaterThanOrEqual(89 * TPF);
     expect(added.start).toBeLessThanOrEqual(91 * TPF);
     expect(added.duration).toBe(120 * TPF);
+
+    // FX2 (M2): `clip` without `track` finds its track by id (not the panel's selection)
+    const byId = await client.result<{ result: { ok: boolean; track: string } }>('commands.run', {
+      id: 'timeline.splitClip',
+      args: { clip: 'c1', tick: 10 * TPF },
+    });
+    expect(byId.result).toMatchObject({ ok: true, track: TRACK });
+    await expect.poll(async () => (await clips()).length).toBe(4);
+    expect((await clips())[1]!.start).toBe(10 * TPF);
   } finally {
     await launched.app.close();
   }
