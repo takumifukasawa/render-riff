@@ -4,7 +4,7 @@
  * range, keys of that range (two binary searches per row, memoised). Colours and sizes come in
  * through `TimelineTokens` (read from the tokens by the kit canvas), never literals.
  */
-import type { TimelineTokens } from '../kit';
+import { drawEndLine, type TimelineTokens } from '../kit';
 import {
   createVisibleMemo,
   rulerTicks,
@@ -139,15 +139,7 @@ export function drawLanes(
   }
   const xe = tickToX(s.viewport, s.duration);
   // TP1: the time after the end is shaded and the end line is dashed (the playhead is solid red)
-  if (xe < w) {
-    ctx.fillStyle = t.afterEnd;
-    ctx.fillRect(Math.max(0, xe), 0, w - Math.max(0, xe), h);
-  }
-  if (xe >= 0 && xe <= w) {
-    ctx.fillStyle = t.end;
-    const dash = Math.max(1, t.endDash);
-    for (let y = 0; y < h; y += 2 * dash) ctx.fillRect(xe, y, t.lineW, Math.min(dash, h - y));
-  }
+  drawEndLine(ctx, t, xe, w, h);
   return drawnKeys;
 }
 

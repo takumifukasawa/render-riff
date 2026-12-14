@@ -8,7 +8,12 @@ import { useCallback, useEffect, useState } from 'react';
 import type { DeclaredParam } from '../host/protocol';
 import { getEngineClient, useEngineEvent } from '../host/engine-client';
 
-export type DeclaredParams = { list: DeclaredParam[]; ids: ReadonlySet<string> };
+export type DeclaredParams = {
+  list: DeclaredParam[];
+  ids: ReadonlySet<string>;
+  /** Ids of the params declared as `color` (identity kept while the set stays). */
+  colorIds: ReadonlySet<string>;
+};
 
 export function useDeclaredParams(enabled: boolean): {
   params: DeclaredParams | null;
@@ -31,7 +36,16 @@ export function useDeclaredParams(enabled: boolean): {
             cur !== null &&
             cur.ids.size === r.params.length &&
             r.params.every((p) => cur.ids.has(p.id));
-          return { list: r.params, ids: sameIds ? cur.ids : new Set(r.params.map((p) => p.id)) };
+          const colors = r.params.filter((p) => p.type === 'color').map((p) => p.id);
+          const sameColors =
+            cur !== null &&
+            cur.colorIds.size === colors.length &&
+            colors.every((c) => cur.colorIds.has(c));
+          return {
+            list: r.params,
+            ids: sameIds ? cur.ids : new Set(r.params.map((p) => p.id)),
+            colorIds: sameColors ? cur.colorIds : new Set(colors),
+          };
         }),
       () => undefined, // the output is not there: keep what is known
     );
