@@ -11,6 +11,7 @@ import {
   newPropertyTrack,
   paramChannelValue,
   paramTrackChoices,
+  trackMenuItems,
   rebindOps,
   removeRowsOps,
   rowKeyTargets,
@@ -53,6 +54,7 @@ const bloom: DeclaredParam = {
   tuple: 0,
   value: 0.5,
 };
+const blur: DeclaredParam = { id: 'post.blur', type: 'float', range: null, tuple: 0, value: 1 };
 const tint: DeclaredParam = {
   id: 'grade.tint',
   type: 'color',
@@ -84,6 +86,77 @@ describe('timeline + Track', () => {
   it('lists declared params not tracked yet', () => {
     const ids = paramTrackChoices(gestureAsset(), [bloom, tint]).map((c) => c.id);
     expect(ids).toEqual(['param:grade.tint']);
+  });
+
+  it('offers numeric params only: no booleans, actions, enums', () => {
+    const flag: DeclaredParam = {
+      id: 'bloom.enabled',
+      type: 'bool',
+      range: null,
+      tuple: 0,
+      value: true,
+    };
+    const action: DeclaredParam = {
+      id: 'camera.switch.next',
+      type: 'bool',
+      range: null,
+      tuple: 0,
+      value: false,
+    };
+    const mode: DeclaredParam = {
+      id: 'camera.fitMode',
+      type: 'enum',
+      range: null,
+      tuple: 0,
+      options: ['a', 'b'],
+      value: 'a',
+    };
+    const vec: DeclaredParam = {
+      id: 'fx.offset',
+      type: 'vec2',
+      range: null,
+      tuple: 2,
+      value: [0, 0],
+    };
+    const ints: DeclaredParam = { id: 'fx.count', type: 'int', range: null, tuple: 0, value: 3 };
+    const ids = paramTrackChoices(gestureAsset(), [flag, action, mode, vec, ints, tint]).map(
+      (c) => c.id,
+    );
+    expect(ids).toEqual(['param:fx.offset', 'param:fx.count', 'param:grade.tint']);
+  });
+
+  it('menu: the entity section holds only the entity props; scene params have their own header, grouped by prefix', () => {
+    const items = trackMenuItems(
+      cam,
+      entityTrackChoices(cam, registry),
+      paramTrackChoices(gestureAsset(), [blur, tint]),
+      true,
+    );
+    const heads = items.filter((i) => i.heading).map((i) => i.label);
+    expect(heads).toEqual(['Entity "Cam"', 'Scene params', 'grade', 'post']);
+    const at = (label: string) => items.findIndex((i) => i.label === label);
+    const entityIds = items.slice(at('Entity "Cam"') + 1, at('Scene params')).map((i) => i.id);
+    expect(entityIds).toContain('transform.t');
+    expect(entityIds.some((id) => id.startsWith('param:'))).toBe(false);
+    expect(
+      items
+        .slice(at('Scene params'))
+        .filter((i) => !i.heading)
+        .map((i) => i.id),
+    ).toEqual(['param:grade.tint', 'param:post.blur']);
+  });
+
+  it('menu: scene params show with no entity selected; states while unknown / empty', () => {
+    const none = trackMenuItems(null, [], paramTrackChoices(gestureAsset(), [blur]), true);
+    expect(none.map((i) => i.id)).toEqual([
+      'h:entity',
+      'none:entity',
+      'h:param',
+      'h:param:post',
+      'param:post.blur',
+    ]);
+    expect(trackMenuItems(null, [], [], false).at(-1)!.label).toBe('Asking the output…');
+    expect(trackMenuItems(null, [], [], true).at(-1)!.label).toBe('No untracked numeric params');
   });
 
   it('a transform track: one clip over the timeline, a key per channel at the playhead with the scene value', () => {
