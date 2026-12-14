@@ -31,8 +31,17 @@ import {
   seekTimelineClock,
   setTimelineClockPlaying,
   stepTimelineClock,
+  timelineFieldKey,
+  timelineParamKey,
   type BoundTimeline,
+  type BoundTrackClip,
+  type BoundTrackCurve,
+  type ParamCurve,
+  type PropertyCurve,
   type TimelineAsset,
+  type TimelineBindingSource,
+  type TimelineFieldSlot,
+  type TimelineTrack,
   type TimelineClock,
   type TimelineOutput,
   type TimelineWrap,
@@ -453,6 +462,16 @@ function syncDirectorRun(core: TimelineCore, d: TimelineDirectorRun, scene: Scen
   const renamed = name !== d.timelineName;
   d.asset = asset;
   d.timelineName = name;
+  // CE-perf: an edit of some tracks (same scene, same field layout) rebinds only those tracks;
+  // the layer keeps its slots and the output its values (the next evaluation writes what changed)
+  const prevBound = d.bound;
+  if (prevBound && d.out && d.bindScene === scene && d.bindAsset && d.bindAsset !== asset) {
+    const bound = rebindTimelineTracks(prevBound, d.bindAsset, asset, scene, d.data);
+    if (bound) {
+      d.bound = bound;
+      d.bindAsset = asset;
+    }
+  }
   // a new scene (it carries the director's `bindings`) or asset rebinds
   if (d.bindScene !== scene || d.bindAsset !== asset) {
     let bound: ReturnType<typeof bindTimeline>;
@@ -489,6 +508,116 @@ function syncDirectorRun(core: TimelineCore, d: TimelineDirectorRun, scene: Scen
   c.duration = asset.duration;
   c.wrap = timelineDirectorWrap(d.data);
   if (c.tick > c.duration) seekTimelineClock(c, c.duration);
+}
+
+type CurveShape = (PropertyCurve | ParamCurve) & { property?: string; component?: string };
+
+/** A track's parts that decide its field slots, its binding and its bind warnings (not keys / clip timing). */
+function sameTrackShape(a: TimelineTrack, b: TimelineTrack): boolean {
+  if (a.id !== b.id || a.kind !== b.kind) return false;
+  if (a.kind === 'event' || b.kind === 'event')
+    return a.kind === 'event' && b.kind === 'event' && a.binding === b.binding;
+  if (a.kind === 'param') {
+    if (b.kind !== 'param' || a.param !== b.param) return false;
+    if ((a.liveOverride ?? false) !== (b.liveOverride ?? false)) return false;
+  } else if (b.kind === 'param' || a.binding !== b.binding) return false;
+  if (a.clips.length !== b.clips.length) return false;
+  if (a.kind === 'activation') return true;
+  for (let i = 0; i < a.clips.length; i++) {
+    const ca = (a.clips[i] as { curves: readonly CurveShape[] }).curves;
+    const cb = (b.clips[i] as { curves: readonly CurveShape[] }).curves;
+    if (ca.length !== cb.length) return false;
+    for (let k = 0; k < ca.length; k++) {
+      const x = ca[k]!;
+      const y = cb[k]!;
+      if (x.property !== y.property || x.component !== y.component || x.channel !== y.channel)
+        return false;
+      // number vs non-number curve (an empty curve is not a number curve, `bind.ts`)
+      const nx = x.keys.length > 0 && typeof x.keys[0]!.value === 'number';
+      const ny = y.keys.length > 0 && typeof y.keys[0]!.value === 'number';
+      if (nx !== ny) return false;
+    }
+  }
+  return true;
+}
+
+const slotKey = (f: TimelineFieldSlot): string =>
+  f.target === 'param' ? timelineParamKey(f.field) : timelineFieldKey(f.entity, f.field);
+
+/**
+ * CE-perf (0033 D15, tech-debt 2026-12-13): `prev` (= `bindTimeline(prevAsset, scene, director)`)
+ * for `asset`, an edit of `prevAsset` that keeps every track's shape (`sameTrackShape`: ids, order,
+ * bindings, curve targets) and the asset's time model and easings. Only the changed tracks (a new
+ * object: the doc ops share every untouched subtree) are bound again, alone, and their curves
+ * mapped onto `prev`'s field slots; the other bound tracks, the fields, activations, bindings and
+ * warnings are `prev`'s. The result equals `bindTimeline(asset, scene, director)`. Null: the full
+ * bind is needed (another shape, or a changed track that warns now).
+ */
+export function rebindTimelineTracks(
+  prev: BoundTimeline,
+  prevAsset: TimelineAsset,
+  asset: TimelineAsset,
+  scene: Scene,
+  director: unknown,
+): BoundTimeline | null {
+  if (
+    asset.tickResolution !== prevAsset.tickResolution ||
+    asset.evaluation !== prevAsset.evaluation ||
+    asset.easings !== prevAsset.easings ||
+    asset.displayRate.num !== prevAsset.displayRate.num ||
+    asset.displayRate.den !== prevAsset.displayRate.den
+  )
+    return null;
+  const tracks = asset.tracks;
+  const prevTracks = prevAsset.tracks;
+  if (tracks.length !== prevTracks.length) return null;
+  let changed: TimelineTrack[] | null = null;
+  for (let i = 0; i < tracks.length; i++) {
+    const t = tracks[i]!;
+    const p = prevTracks[i]!;
+    if (t === p) continue;
+    if (!sameTrackShape(t, p)) return null;
+    (changed ??= []).push(t);
+  }
+  if (!changed) return prev;
+  const part = bindTimeline(
+    { ...asset, tracks: changed },
+    scene,
+    director as TimelineBindingSource,
+  );
+  if (part.warnings.length > 0) return null;
+  const out = prev.tracks.slice();
+  const at = new Map<string, number>();
+  for (let i = 0; i < out.length; i++) at.set(out[i]!.id, i);
+  if (at.size !== out.length) return null; // duplicated ids: no safe mapping
+  let placed = 0;
+  for (const nt of part.tracks) {
+    const i = at.get(nt.id);
+    if (i === undefined) return null;
+    const pt = out[i]!;
+    if (pt.kind !== nt.kind || pt.boundClips.length !== nt.boundClips.length) return null;
+    const boundClips: BoundTrackClip[] = [];
+    for (let c = 0; c < nt.boundClips.length; c++) {
+      const clip = nt.boundClips[c]!;
+      const pc = pt.boundClips[c]!;
+      if (pc.curves.length !== clip.curves.length) return null;
+      const curves: BoundTrackCurve[] = [];
+      for (let k = 0; k < clip.curves.length; k++) {
+        const cv = clip.curves[k]!;
+        const slot = prev.fieldIndex.get(slotKey(part.fields[cv.slot]!));
+        if (slot !== pc.curves[k]!.slot || cv.channel !== pc.curves[k]!.channel) return null;
+        curves.push({ ...cv, slot });
+      }
+      boundClips.push({ ease: clip.ease, curves });
+    }
+    out[i] = { ...nt, activation: pt.activation, boundClips };
+    placed++;
+  }
+  // a changed track bound in `prev` but not now (or the other way) changes the layout
+  let had = 0;
+  for (const t of changed) if (at.has(t.id)) had++;
+  if (had !== placed) return null;
+  return { ...prev, tracks: out };
 }
 
 /**

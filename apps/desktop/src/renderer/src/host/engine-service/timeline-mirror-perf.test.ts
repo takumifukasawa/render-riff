@@ -4,6 +4,9 @@
 // rebinds the edited director and evaluates it. Numbers are printed for the task report; the
 // assert is loose (a quarter of a 60 Hz frame for the median, a 60 Hz frame for p95) so a loaded
 // machine does not fail it, while a regression to per-move whole-scene work would.
+// CE-perf (0033 D15): the edited director rebinds only the changed track; a median line of 0.3 ms
+// catches a return to the whole-director rebind (median 0.55-0.74 ms before, 0.08-0.14 ms after,
+// both on a loaded machine).
 import { describe, expect, it } from 'vitest';
 import {
   createModuleRegistry,
@@ -162,6 +165,7 @@ describe('TB3: Play-time key drag at 50 tracks / 10 000 keys (output side)', () 
         `  apply + frame:         ${fmt(s.total)}`,
     );
     expect(s.total.median).toBeLessThan(16.7 / 4);
+    expect(s.total.median).toBeLessThan(0.3);
     expect(s.total.p95).toBeLessThan(16.7);
   });
 });
