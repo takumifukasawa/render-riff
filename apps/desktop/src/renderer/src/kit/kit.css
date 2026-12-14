@@ -2462,12 +2462,11 @@ button.rr-tree-toggle {
   flex: none;
   gap: 0;
 }
-.rr-tl-mode > .rr-btn:not(:first-child) {
-  margin-left: calc(-1 * var(--vj-border-w));
+.rr-tl-mode .rr-btn[data-mode='curves'] {
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
 }
-.rr-tl-mode > .rr-btn:not(:last-child) {
+.rr-tl-mode .rr-btn[data-mode='dope'] {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
 }
