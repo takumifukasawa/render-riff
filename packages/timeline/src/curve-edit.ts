@@ -39,6 +39,45 @@ export type CurvesViewRange = {
   valueTo: number;
 };
 
+/** Why a tangent side of a key has no effect (RC5). */
+export type TangentSideReason = 'first-key' | 'last-key' | 'not-cubic' | 'not-number';
+/**
+ * Which tangent sides of key `index` shape the curve (RC5; header of `curve.ts`): a segment uses
+ * its LEFT key's interpolation, so the Out slope matters only when this key is `cubic` and has a
+ * next key, the In slope only when the previous key is `cubic`. Non-number keys have none.
+ */
+export type EffectiveTangentSides = {
+  in: boolean;
+  out: boolean;
+  reasonIn?: TangentSideReason;
+  reasonOut?: TangentSideReason;
+};
+export function effectiveTangentSides(
+  keys: readonly TimelineKey[],
+  index: number,
+): EffectiveTangentSides {
+  const k = keys[index];
+  if (!k || typeof k.value !== 'number') {
+    return { in: false, out: false, reasonIn: 'not-number', reasonOut: 'not-number' };
+  }
+  const r: EffectiveTangentSides = { in: true, out: true };
+  if (index === 0) {
+    r.in = false;
+    r.reasonIn = 'first-key';
+  } else if (keys[index - 1]!.interpolation !== 'cubic') {
+    r.in = false;
+    r.reasonIn = 'not-cubic';
+  }
+  if (index >= keys.length - 1) {
+    r.out = false;
+    r.reasonOut = 'last-key';
+  } else if (k.interpolation !== 'cubic') {
+    r.out = false;
+    r.reasonOut = 'not-cubic';
+  }
+  return r;
+}
+
 // ---- tangents ----------------------------------------------------------------------------------
 
 /** The bound in / out slopes (value per second) of every key: what the evaluator uses. */

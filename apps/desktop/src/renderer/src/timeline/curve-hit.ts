@@ -7,6 +7,7 @@
  * last. A second click at the same point cycles through the coincident keys (`cycle`).
  */
 import {
+  effectiveTangentSides,
   evalCurve,
   type HandleSide,
   type TimelineAsset,
@@ -58,10 +59,10 @@ export function valueSlope(s: CurvesScale, screen: number, tickResolution: numbe
 
 /** Sides of key `i` whose segment is cubic (in: the segment from key i - 1). */
 export function cubicSides(keys: readonly TimelineKey[], i: number): HandleSide[] {
+  const e = effectiveTangentSides(keys, i);
   const out: HandleSide[] = [];
-  if (typeof keys[i]?.value !== 'number') return out;
-  if (i > 0 && keys[i - 1]!.interpolation === 'cubic') out.push('in');
-  if (i < keys.length - 1 && keys[i]!.interpolation === 'cubic') out.push('out');
+  if (e.in) out.push('in');
+  if (e.out) out.push('out');
   return out;
 }
 
