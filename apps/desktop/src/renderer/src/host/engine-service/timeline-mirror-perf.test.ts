@@ -122,35 +122,45 @@ describe('TB3: Play-time key drag at 50 tracks / 10 000 keys (output side)', () 
     const path = ['tracks', 'b25', 'clips', 'c25', 'curves', 0, 'keys'];
     const key = (tick: number) => ({ tick, value: 3, interpolation: 'linear' as const });
     let prev: DocOp[] = [];
-    const applyMs: number[] = [];
-    const frameMs: number[] = [];
-    for (let i = 0; i < MOVES; i++) {
-      const tick = 50 * 24_000 + ((i % 20) + 1) * 100;
-      const move: DocOp[] = [
-        { op: 'remove', path: [...path, 50] },
-        { op: 'insert', path, index: 50, value: key(tick) },
-      ];
-      const inverse: DocOp[] = prev.length
-        ? [
-            { op: 'remove', path: [...path, 50] },
-            { op: 'insert', path, index: 50, value: key(50 * 24_000) },
-          ]
-        : [];
-      const t0 = performance.now();
-      const r = opsTimelineMirror(core, m, {
-        seq: m.seq! + 1,
-        name: 'bench',
-        ops: structuredClone([...inverse, ...move]),
-      });
-      const t1 = performance.now();
-      frame();
-      const t2 = performance.now();
-      expect(r).toBe('applied');
-      applyMs.push(t1 - t0);
-      frameMs.push(t2 - t1);
-      prev = move;
-    }
-    const total = applyMs.map((a, i) => a + frameMs[i]!);
+    const runMoves = () => {
+      const applyMs: number[] = [];
+      const frameMs: number[] = [];
+      for (let i = 0; i < MOVES; i++) {
+        const tick = 50 * 24_000 + ((i % 20) + 1) * 100;
+        const move: DocOp[] = [
+          { op: 'remove', path: [...path, 50] },
+          { op: 'insert', path, index: 50, value: key(tick) },
+        ];
+        const inverse: DocOp[] = prev.length
+          ? [
+              { op: 'remove', path: [...path, 50] },
+              { op: 'insert', path, index: 50, value: key(50 * 24_000) },
+            ]
+          : [];
+        const t0 = performance.now();
+        const r = opsTimelineMirror(core, m, {
+          seq: m.seq! + 1,
+          name: 'bench',
+          ops: structuredClone([...inverse, ...move]),
+        });
+        const t1 = performance.now();
+        frame();
+        const t2 = performance.now();
+        expect(r).toBe('applied');
+        applyMs.push(t1 - t0);
+        frameMs.push(t2 - t1);
+        prev = move;
+      }
+      return { applyMs, frameMs };
+    };
+    // CE-perf line (decision 0033 5-5b): median <= 0.3 ms and p95 <= 0.8 ms, best of 3 runs
+    const runs = [runMoves(), runMoves(), runMoves()].map((r) => ({
+      ...r,
+      total: r.applyMs.map((a, i) => a + r.frameMs[i]!),
+    }));
+    const bestRun = runs.reduce((x, y) => (stats(y.total).p95 < stats(x.total).p95 ? y : x));
+    const { applyMs, frameMs } = bestRun;
+    const total = bestRun.total;
     const s = {
       idle: stats(idle),
       apply: stats(applyMs),
@@ -166,6 +176,6 @@ describe('TB3: Play-time key drag at 50 tracks / 10 000 keys (output side)', () 
     );
     expect(s.total.median).toBeLessThan(16.7 / 4);
     expect(s.total.median).toBeLessThan(0.3);
-    expect(s.total.p95).toBeLessThan(16.7);
+    expect(s.total.p95).toBeLessThanOrEqual(0.8);
   });
 });
