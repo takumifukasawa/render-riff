@@ -17,6 +17,7 @@ import {
 import type { SceneRegistry } from '@render-riff/scene';
 import { curveColor, drawEndLine, type TimelineTokens } from '../kit';
 import { keyHandles } from './curve-hit';
+import { keyGlyphs, traceKeyGlyph } from './key-glyph';
 import {
   curveInstances,
   instanceCurve,
@@ -105,15 +106,6 @@ export function curveLabelOf(
   const letter = channelLabel(c.channel, color);
   if (c.prop == null) return letter;
   return c.channel === undefined ? c.prop : `${c.prop} ${letter}`;
-}
-
-function diamond(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
-  ctx.beginPath();
-  ctx.moveTo(x, y - r);
-  ctx.lineTo(x + r, y);
-  ctx.lineTo(x, y + r);
-  ctx.lineTo(x - r, y);
-  ctx.closePath();
 }
 
 /** The value axis lines (and labels) and the frame lines. */
@@ -300,7 +292,11 @@ function drawCurve(
       if (!picked && x - lastX < CURVE_KEY_MIN_PX) continue;
       lastX = x;
       const y = valueToY(sc, bound.values[i]!);
-      diamond(ctx, x, y, t.keyR);
+      const g = keyGlyphs(
+        i > 0 ? (inst.keys[i - 1]?.interpolation ?? null) : null,
+        inst.keys[i]?.interpolation ?? null,
+      );
+      traceKeyGlyph(ctx, g.left, g.right, x, y, t.keyR);
       ctx.fillStyle = picked ? (s.marks!.invalid ? t.invalid : t.keySelected) : color;
       ctx.fill();
       ctx.strokeStyle = t.keyEdge;

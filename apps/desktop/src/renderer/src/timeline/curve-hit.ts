@@ -223,3 +223,34 @@ export function hitCurves(input: CurvesHitInput): CurvesHit {
   }
   return { kind: 'empty' };
 }
+
+/**
+ * RC7: the interpolation of the segment under a `curve` hit, for the hover tooltip: the one of the
+ * key the segment leaves (a segment uses its left key's). Null before the first key, on or after
+ * the last key (held flat), and for any other hit.
+ */
+export function segmentLabelOf(asset: TimelineAsset, hit: CurvesHit): string | null {
+  if (hit.kind !== 'curve') return null;
+  const inst = curveInstances(asset, hit.curve).find(
+    (i) => i.clip.clipId === hit.clip.clipId && i.clip.trackId === hit.clip.trackId,
+  );
+  if (!inst) return null;
+  const rel = hit.tick - inst.clipStart;
+  const keys = inst.keys;
+  let i = lowerBound(keys, rel); // first key with tick >= rel
+  if (i >= keys.length || keys[i]!.tick > rel) i--; // -> the last key with tick <= rel
+  if (i < 0 || i >= keys.length - 1) return null;
+  const k = keys[i]!;
+  switch (k.interpolation) {
+    case 'cubic':
+      return 'Cubic';
+    case 'linear':
+      return 'Linear';
+    case 'constant':
+      return 'Constant';
+    case 'ease':
+      return `Ease: ${k.ease ?? 'linear'}`;
+    default:
+      return null;
+  }
+}
