@@ -235,3 +235,12 @@ B2b order (2026-12-13, decision 0032): wave 1 TBK1 ∥ TBK4 ∥ TBK5 -> wave 2 T
 - 2026-12-13: RK3 merged (check pass=20 fail=0; spec alone 3/3, 24 passed each): new budget test with the Inspector visible and 31 painted markers (a project-script component `benchprops` with 10 numeric props on bench-0; a cube has 21 rows and the core light / orbit / follow components have no recordable props), Edit Preview play + 30 Hz `timeline.seek` scrub, TBR2 pair method, thresholds unchanged: output p95 9.8-10.0 ms (vsync 8.3 ms), 0 frames over 2.5 vsync; editor renderer rAF (reported only) median 8.3 ms, p95 9.7-10.0 ms. Editor-side build / render counters in e2e were not added (vitest covers them, TBK3). Next: RK4 removes the seek retry workaround now that RK2 fixed the race.
 - 2026-12-13: RK4 merged (check pass=20 fail=0; spec alone 3/3, 25 passed each): the e2e `seek` helper issues one seek and waits (bounded) instead of re-issuing; a new test turns Preview on and seeks to frame 30 immediately (pins RK2's fix). Review fixes done; next: `--full`, close B2b.
 - 2026-12-13: B2b done. Final `--full` on 5197f48d: pass=24 fail=0 (1041 s). Next: slice C.
+
+## Polish after the first hands-on (2026-12-14)
+
+User tried B1 / B2 in the app (2026-12-14) and found: the playhead (red 2 px line) is hard to find and looks like the end line (grey); the `+ Track` menu lists scene-wide params (bloom, camera, field ...) under the selected entity's header, including booleans and actions; the Timeline panel text looks larger than the rest (the panel root sets no font size, so it inherits 16 px while kit parts use 12 px); the ruler shows negative frames. User chose order A: these fixes -> curve editor slice (0029 deferred it to after B2) -> C. Whether x / y / z clips show as one strip is decided with the curve editor design.
+
+| Task | Scope |
+|---|---|
+| TP1 | Timeline panel look: font size from the type scale like the other panels; playhead clearly distinct from the end line (a head on the ruler, colour / label), end line labelled; ruler and viewport never show frames below 0 (clamp, keep zoom anchors); design-ref baselines. |
+| TP2 | `+ Track` menu: entity section lists only that entity's animatable props; scene params in their own "Scene params" section (not under an entity header), numeric only (no booleans, no actions such as `camera.switch.*`), grouped by prefix; same rule for the key markers' `+ Track` offer test (TBK3). |
