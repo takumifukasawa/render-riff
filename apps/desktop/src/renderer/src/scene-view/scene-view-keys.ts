@@ -54,7 +54,11 @@ export const SCENE_VIEW_KEYS: readonly SceneViewKeyRow[] = [
   { key: 'c', when: 'always', action: 'place cube' },
   { key: 'b', when: 'always', action: 'background debug view' },
   { key: 'o', when: 'always', action: 'orientation mode' },
-  { key: 'Escape', when: 'gizmo drag / piloting', action: 'cancel the drag, else leave Pilot' },
+  {
+    key: 'Escape',
+    when: 'gizmo drag / piloting',
+    action: 'cancel the drag, else leave Pilot (else scene.deselect, FX1)',
+  },
 ];
 
 export const MOVE_TOOL_COMMAND = 'sceneView.moveTool';

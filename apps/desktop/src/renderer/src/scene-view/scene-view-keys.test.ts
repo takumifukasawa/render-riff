@@ -85,6 +85,14 @@ describe('scene view keys (SC04)', () => {
     // TB5: panel-scoped rows (the Timeline's F / K / Space) act only with that panel focused
     const rows = keymapFor('editor').filter((r) => r.scope === undefined);
     for (const k of SCENE_VIEW_KEYS) {
+      // FX1: Escape is the one shared key: `scene.deselect` is disabled while a gizmo drag / Pilot
+      // holds an Escape claim (scene-view-overlay.ts), so the view's cancel wins
+      if (k.key === 'Escape') {
+        expect(rows.filter((r) => r.key === 'Escape').map((r) => r.command)).toEqual([
+          'scene.deselect',
+        ]);
+        continue;
+      }
       const hit = rows.filter((r) => matchChord(parseChord(r.key), key(k.key), 'mac'));
       expect(
         hit.map((r) => r.command),
