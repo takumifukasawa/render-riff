@@ -2405,6 +2405,13 @@ button.rr-tree-toggle {
   overflow: hidden;
 }
 /* TB7b: the marquee over the lanes, the detail row, the refusal line */
+.rr-tl-clip-hover {
+  /* CL3: an invisible box over the hovered clip bar: it carries the bar's tooltip (the lanes are a
+     canvas); presses fall through to the lane area by bubbling */
+  position: absolute;
+  box-sizing: border-box;
+  cursor: inherit;
+}
 .rr-tl-marquee {
   position: absolute;
   box-sizing: border-box;

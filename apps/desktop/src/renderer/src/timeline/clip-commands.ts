@@ -47,6 +47,9 @@ export function createClipClipboardStore(): ClipClipboardStore {
   return { get: () => held, set: (c) => void (held = c) };
 }
 
+/** The editor window's clipboard: the commands and the panel's gap menu (Paste) share it. */
+export const editorClipClipboard: ClipClipboardStore = createClipClipboardStore();
+
 export type ClipCommandDeps = {
   docs(): TimelineDocs | null;
   panel(): TimelinePanelHandle | null;

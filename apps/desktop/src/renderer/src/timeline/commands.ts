@@ -68,7 +68,12 @@ import {
   interpolationOps,
   type InterpolationOpsResult,
 } from './tangent-commands';
-import { clipCommands, createClipClipboardStore, type ClipClipboardStore } from './clip-commands';
+import {
+  clipCommands,
+  createClipClipboardStore,
+  editorClipClipboard,
+  type ClipClipboardStore,
+} from './clip-commands';
 import { getAppRecordState } from './record-state';
 import { recordUnavailable, toggleRecord } from './record-ui';
 import {
@@ -784,6 +789,7 @@ export function registerTimelineEditCommands(reg: CommandRegistry): () => void {
       transport: () => clientTransport(getEngineClient()),
       panel: getTimelinePanel,
       focused: () => timelineFocused(),
+      clipboard: editorClipClipboard,
       record: {
         toggle: (on) => toggleRecord(on),
         unavailable: () => recordUnavailable(),
