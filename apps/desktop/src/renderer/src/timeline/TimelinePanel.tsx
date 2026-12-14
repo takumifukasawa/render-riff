@@ -48,9 +48,11 @@ import {
   Select,
   ScrollArea,
   TimelineCanvas,
+  TimelineModeToggle,
   TimelinePlayhead,
   Tooltip,
   TrackRow,
+  type TimelineMode,
 } from '../kit';
 import { appendConsoleLog, getConsoleLog } from '../console/console-log';
 import { editorTimelineEditing } from '../api/editor/timeline';
@@ -91,6 +93,25 @@ import type { EditTarget } from './edit-target';
 import type { KeyRef } from './gesture-refs';
 import { TimelineDetail, useNumberEdit } from './TimelineDetail';
 import { TimelineEditBar } from './TimelineEditBar';
+import { TimelineCurves } from './TimelineCurves';
+import {
+  frameCurves,
+  keyRefIds,
+  updateCurvesSession,
+  visibleCurves,
+  toggleCurveHidden,
+  type CurveId,
+  type CurvesSession,
+} from './curve-view';
+import {
+  curvesWheelAction,
+  defaultValueRange,
+  enterCurvesSelection,
+  goToKeyTick,
+  panValueByPx,
+  zoomValueAround,
+  type ValueRange,
+} from './curves-nav';
 import { useDeclaredParams } from './use-declared-params';
 import { useLaneEdit } from './use-lane-edit';
 import { useTimelineDoc } from './use-timeline-doc';
@@ -475,7 +496,16 @@ function TimelineViewBody({
     setViewport(frameAll(asset.duration, lanes.w, tpf));
   }, [asset.duration, fitKey, lanes.w, tpf]);
 
-  const onSize = useCallback((w: number, h: number) => setLanes({ w, h }), []);
+  const onSize = useCallback(
+    (w: number, h: number) => setLanes((l) => (l.w === w && l.h === h ? l : { w, h })),
+    [],
+  );
+  // CE5a (0033 D1): the Dope / Curves mode and the value axis are panel session state
+  const [mode, setMode] = useState<TimelineMode>('dope');
+  const modeRef = useRef<TimelineMode>(mode);
+  modeRef.current = mode;
+  const [valueRange, setValueRange] = useState<ValueRange>(() => defaultValueRange(0));
+  const laneAreaRef = useRef<HTMLDivElement>(null);
   // the row height is a token: read it where the panel is
   const [rowH, setRowH] = useState(0);
   useLayoutEffect(() => {
@@ -501,6 +531,22 @@ function TimelineViewBody({
     const onWheel = (e: WheelEvent) => {
       const box = lanesBoxRef.current;
       const overLanes = !!box && box.contains(e.target as Node);
+      const area = laneAreaRef.current;
+      if (modeRef.current === 'curves' && box && area && area.contains(e.target as Node)) {
+        // Curves (0033 D9): wheel = value scroll, Alt = value zoom, Mod / pinch = time zoom
+        e.preventDefault();
+        const r = area.getBoundingClientRect();
+        const a = curvesWheelAction(e);
+        if (a.kind === 'zoom-time')
+          setView((v) => zoomAround(v, a.factor, e.clientX - r.left, tpf));
+        else if (a.kind === 'zoom-value')
+          setValueRange((v) => zoomValueAround(v, a.factor, e.clientY - r.top));
+        else {
+          if (a.dx !== 0) setView((v) => scrollByPx(v, a.dx));
+          if (a.dy !== 0) setValueRange((v) => panValueByPx(v, a.dy));
+        }
+        return;
+      }
       const a = wheelAction(e);
       if (a.kind === 'scroll-y') {
         if (overLanes && listRef.current) {
@@ -567,6 +613,68 @@ function TimelineViewBody({
     () => (rowSel ? (rows.find((r) => r.row.id === rowSel)?.row ?? null) : null),
     [rows, rowSel],
   );
+  // ---- CE5a: the Curves view (0033): shown set (sticky), framing, previous / next key ---------------
+  const [session, setSession] = useState<CurvesSession | null>(null);
+  const framed = useRef(false);
+  const selectedKeyIds = useMemo(() => keyRefIds(selection.keys), [selection.keys]);
+  const curvesScale = useMemo(() => ({ ...viewport, ...valueRange }), [viewport, valueRange]);
+  // a pick change recomputes the set while Curves is shown (hidden ids that are still shown stay)
+  useEffect(() => {
+    if (mode !== 'curves') return;
+    setSession((prev) =>
+      updateCurvesSession(
+        prev,
+        { asset, pickedRow: selectedRow, selection: selection.keys },
+        false,
+      ),
+    );
+  }, [mode, asset, selectedRow, selection.keys]);
+  const frameShown = useCallback(
+    (s: CurvesSession, keys: readonly KeyRef[] = []) => {
+      const scale =
+        lanes.w > 0 && lanes.h > 0
+          ? frameCurves({
+              asset,
+              curves: visibleCurves(s),
+              ...(keys.length > 0 ? { keys } : {}),
+              widthPx: lanes.w,
+              heightPx: lanes.h,
+            })
+          : null;
+      if (!scale) return false;
+      setViewport(
+        clampViewport(
+          { originTick: scale.originTick, pxPerTick: scale.pxPerTick },
+          asset.duration,
+          lanes.w,
+        ),
+      );
+      setValueRange({ valueTop: scale.valueTop, pxPerValue: scale.pxPerValue });
+      return true;
+    },
+    [asset, lanes.w, lanes.h],
+  );
+  const enterCurves = () => {
+    setSelection(enterCurvesSelection);
+    const next = updateCurvesSession(
+      session,
+      { asset, pickedRow: selectedRow, selection: selection.keys },
+      true,
+    );
+    setSession(next);
+    if (!framed.current && lanes.w > 0 && lanes.h > 0) {
+      framed.current = true;
+      if (!frameShown(next)) setValueRange(defaultValueRange(lanes.h));
+    }
+    modeRef.current = 'curves';
+    setMode('curves');
+  };
+  const leaveCurves = () => {
+    modeRef.current = 'dope';
+    setMode('dope');
+  };
+  const onMode = (m: TimelineMode) => (m === 'curves' ? enterCurves() : leaveCurves());
+
   // ---- TB7c: the playhead: the director's (pushed + interpolated), held by a scrub until the
   // output answers; a file no director uses has a local one ---------------------------------------
   const live = useRef({ dirView, asset, tpf });
@@ -796,6 +904,38 @@ function TimelineViewBody({
   };
   const frameAllRef = useRef(() => {});
   frameAllRef.current = () => setViewport(frameAll(asset.duration, lanes.w, tpf));
+  // CE5a: the Curves members of the panel handle (CE6, commands-panel.ts)
+  const curvesActions = useRef({
+    toggle: (): unknown => null,
+    frameSelection: (): unknown => null,
+    frameAll: (): unknown => null,
+    goToKey: ((): unknown => null) as (delta: number) => unknown,
+    selectedKeys: (): readonly KeyRef[] => [],
+  });
+  curvesActions.current = {
+    toggle: () => onMode(modeRef.current === 'curves' ? 'dope' : 'curves'),
+    frameSelection: () => {
+      if (session) frameShown(session, selection.keys);
+    },
+    frameAll: () => {
+      if (session) frameShown(session);
+    },
+    goToKey: (delta) => {
+      const ids: CurveId[] | null = selectedRow
+        ? [
+            ...new Map(
+              selectedRow.keys
+                .filter((k) => k.kind === 'key')
+                .map((k) => [`${k.trackId}/${k.curve}`, { trackId: k.trackId, curve: k.curve }]),
+            ).values(),
+          ]
+        : null;
+      const t = goToKeyTick(asset, ids, playheadNow(), delta, tpf);
+      if (t === null) return hint(delta < 0 ? 'No previous key' : 'No next key');
+      moveTo(t, true);
+    },
+    selectedKeys: () => selection.keys,
+  };
   // RB2 (L6): registered read-only too (K / Delete answer why; F and the transport work)
   useEffect(
     () =>
@@ -805,6 +945,12 @@ function TimelineViewBody({
         addKey: () => actions.current.addKey(),
         deleteSelection: () => actions.current.deleteSelection(),
         frameAll: () => frameAllRef.current(),
+        curvesShown: () => modeRef.current === 'curves',
+        toggleCurves: () => curvesActions.current.toggle(),
+        frameSelection: () => curvesActions.current.frameSelection(),
+        frameAllCurves: () => curvesActions.current.frameAll(),
+        selectedKeys: () => curvesActions.current.selectedKeys(),
+        goToKey: (d) => curvesActions.current.goToKey(d),
         transport: {
           step: (d) => transportRef.current.step(d),
           goToStart: () => transportRef.current.goToStart(),
@@ -880,6 +1026,7 @@ function TimelineViewBody({
             {SAVE_STATUS_TEXT[edit.saveStatus]}
           </span>
         )}
+        <TimelineModeToggle mode={mode} onMode={onMode} testId="timeline-mode" />
         <IconButton
           size="sm"
           label="Zoom out (Mod+wheel)"
@@ -989,8 +1136,8 @@ function TimelineViewBody({
                 viewH={lanes.h}
                 rowH={rowH}
                 onToggle={toggle}
-                selected={target ? rowSel : null}
-                onSelect={target ? setRowSel : undefined}
+                selected={target || mode === 'curves' ? rowSel : null}
+                onSelect={target || mode === 'curves' ? setRowSel : undefined}
               />
             </div>
           </ScrollArea>
@@ -1024,13 +1171,32 @@ function TimelineViewBody({
             )}
           </div>
           <div
+            ref={laneAreaRef}
             className="rr-tl-lane-area"
             data-testid="timeline-lanes"
+            data-mode={mode}
             data-invalid={laneEdit.invalid ? '' : undefined}
-            {...(target ? laneEdit.lanes : {})}
+            {...(target && mode === 'dope' ? laneEdit.lanes : {})}
           >
-            <TimelineCanvas draw={drawLaneCanvas} onSize={onSize} />
-            {marquee && (
+            {mode === 'curves' && session ? (
+              <TimelineCurves
+                asset={asset}
+                scale={curvesScale}
+                shown={session.shown}
+                hidden={session.hidden}
+                onToggleCurve={(id) => setSession((c) => (c ? toggleCurveHidden(c, id) : c))}
+                selectedKeys={selectedKeyIds}
+                colorParams={edit?.colorIds ?? null}
+                onSize={onSize}
+                onPan={(dx, dy) => {
+                  setView((v) => scrollByPx(v, -dx));
+                  setValueRange((r) => panValueByPx(r, dy));
+                }}
+              />
+            ) : (
+              <TimelineCanvas draw={drawLaneCanvas} onSize={onSize} />
+            )}
+            {mode === 'dope' && marquee && (
               <div
                 className="rr-tl-marquee"
                 data-testid="timeline-marquee"
