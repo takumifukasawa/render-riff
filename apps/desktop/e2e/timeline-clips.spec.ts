@@ -1,7 +1,9 @@
-// CL2 (decision 0035): the clip commands end to end.
+// CL2 / CL3 (decision 0035): the clip commands end to end.
 //  - the Timeline panel focused on a track row: Mod+Shift+D splits the clip at the playhead (the
 //    file has two clips), Mod+Z with the focus in the panel undoes just that;
-//  - `commands.run timeline.splitClip` answers {ok, clipId} and a refusal answers {ok: false, reason}.
+//  - `commands.run timeline.splitClip` answers {ok, clipId} and a refusal answers {ok: false, reason};
+//  - CL3: the clip menu (right-click on a clip bar: split, delete), the clip bar's tooltip, and a
+//    double-click in a gap adds a clip there. Every read is polled (TK1, docs/tech-debt.md).
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Entity } from '@render-riff/scene';
@@ -20,6 +22,8 @@ const TPF = 400; // ticks per display frame (24000 ticks/s at 60 fps)
 const NAME = 'cl2';
 const TRACK = 'cube-pos';
 const ROW_X = 'timeline-row-binding:Cube/prop:transform.t/ch:0';
+// the property row holds the clip bar while its channels are shown (a channel row only its keys)
+const ROW_BAR = 'timeline-row-binding:Cube/prop:transform.t';
 
 const cube: Entity = testEntity({
   id: 'cl2-cube',
@@ -152,6 +156,66 @@ test('timeline clips: Mod+Shift+D splits at the playhead, Mod+Z undoes it; the A
     }>('commands.run', { id: 'timeline.splitClip', args: { track: TRACK, clip: 'c1', tick: 0 } });
     expect(refused.result).toMatchObject({ ok: false, reason: 'at-edge' });
     expect((await clips()).length).toBe(2);
+
+    // CL3: the clip menu. Clips now: [0, 30f) and [30f, 240f). Seek to frame 60, right-click the
+    // second clip's bar a little right of the playhead: Split at playhead.
+    const playheadX = async () => {
+      const b = await editor.getByTestId('timeline-playhead').boundingBox();
+      return b ? b.x + b.width / 2 : NaN;
+    };
+    const seek = async (frame: number) => {
+      await client.result('timeline.seek', { frame });
+      await expect
+        .poll(async () => (await client.result<ApiTimelineState>('timeline.state')).frame)
+        .toBe(frame);
+    };
+    await seek(60);
+    await expect.poll(playheadX).not.toBeNaN();
+    const x60 = await playheadX();
+    await seek(120);
+    await expect.poll(async () => (await playheadX()) > x60).toBe(true);
+    const pxPerFrame = ((await playheadX()) - x60) / 60;
+    expect(pxPerFrame).toBeGreaterThan(0);
+    await seek(60);
+    await expect.poll(async () => Math.abs((await playheadX()) - x60) < 1).toBe(true);
+    const rowBox = await editor.getByTestId(ROW_BAR).boundingBox();
+    if (!rowBox) throw new Error('track row not laid out');
+    const rowY = rowBox.y + rowBox.height / 2;
+
+    // the bar's tooltip names the shortcuts
+    await editor.mouse.move(x60 + 20, rowY);
+    await expect
+      .poll(async () => editor.getByTestId('timeline-clip-hover').getAttribute('data-tip'))
+      .toContain('Right-click for clip actions');
+    await expect
+      .poll(async () => editor.getByTestId('timeline-clip-hover').getAttribute('data-tip'))
+      .toMatch(/Split .*D/);
+
+    await editor.mouse.click(x60 + 20, rowY, { button: 'right' });
+    await expect(editor.getByTestId('timeline-clip-menu')).toBeVisible();
+    await expect(editor.getByTestId('timeline-clip-menu-split')).toBeEnabled();
+    await editor.getByTestId('timeline-clip-menu-split').click();
+    await expect.poll(async () => (await clips()).length).toBe(3);
+    expect((await clips()).map((c) => [c.start, c.duration])).toEqual([
+      [0, 30 * TPF],
+      [30 * TPF, 30 * TPF],
+      [60 * TPF, 180 * TPF],
+    ]);
+
+    // Delete (from the menu) the last clip: the gap [60f, 240f) opens
+    await editor.mouse.click(x60 + 20, rowY, { button: 'right' });
+    await expect(editor.getByTestId('timeline-clip-menu')).toBeVisible();
+    await editor.getByTestId('timeline-clip-menu-delete').click();
+    await expect.poll(async () => (await clips()).length).toBe(2);
+
+    // double-click in the gap at frame 90: a clip starts there (the gap is longer than 2 s, so the
+    // clip is 2 s = 120 frames long)
+    await editor.mouse.dblclick(x60 + 30 * pxPerFrame, rowY);
+    await expect.poll(async () => (await clips()).length).toBe(3);
+    const added = (await clips())[2]!;
+    expect(added.start).toBeGreaterThanOrEqual(89 * TPF);
+    expect(added.start).toBeLessThanOrEqual(91 * TPF);
+    expect(added.duration).toBe(120 * TPF);
   } finally {
     await launched.app.close();
   }

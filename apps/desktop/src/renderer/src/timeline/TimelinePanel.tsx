@@ -118,8 +118,14 @@ import {
 import { useDeclaredParams } from './use-declared-params';
 import { useLaneEdit } from './use-lane-edit';
 import { keyMenuAction, keyMenuItems } from './key-menu';
+import type { ClipRef } from './gesture-refs';
+import { snapToDisplayFrame } from './view-model-time';
+import { clipBarTip, clipMenuAction, clipMenuItems, gapMenuItems } from './clip-menu';
+import { editorClipClipboard } from './clip-commands';
+import { keymapFor } from '../commands/keymap';
+import { formatChord, parseChord } from '../commands/chord';
 import { findCommand } from '../commands/registry';
-import { getWindowCommands } from '../commands/window-commands';
+import { currentPlatform, getWindowCommands } from '../commands/window-commands';
 import { curveDragReadout, curvesRowDim } from './curves-press';
 import { useTimelineDoc } from './use-timeline-doc';
 import { drawLanes, drawRuler, type LaneMarks } from './lane-draw';
@@ -1018,15 +1024,11 @@ function TimelineViewBody({
     laneAreaRef.current
       ?.closest<HTMLElement>('[data-timeline-panel]')
       ?.focus({ preventScroll: true });
-  const runKeyMenu = (id: string) => {
-    const action = keyMenuAction(id);
-    setKeyMenu(null);
-    focusPanel();
-    if (!action) return;
-    const cmd = findCommand(getWindowCommands(), action.command);
-    if (!cmd) return report(`${action.command} is not available`);
+  const runCommandById = (command: string, args?: Record<string, unknown>) => {
+    const cmd = findCommand(getWindowCommands(), command);
+    if (!cmd) return report(`${command} is not available`);
     try {
-      void Promise.resolve(cmd.run(action.args))
+      void Promise.resolve(cmd.run(args))
         .then((answer) => {
           const h = skippedHint(answer);
           if (h) hint(h);
@@ -1035,6 +1037,52 @@ function TimelineViewBody({
     } catch (e) {
       report(e instanceof Error ? e.message : String(e));
     }
+  };
+  const runKeyMenu = (id: string) => {
+    const action = keyMenuAction(id);
+    setKeyMenu(null);
+    focusPanel();
+    if (action) runCommandById(action.command, action.args);
+  };
+  // CL3 (0035 §4): the clip menu (right-click on a clip bar), the gap menu (right-click in a gap of
+  // a clip track; double-click adds a clip there), and the clip bar's hover tooltip
+  type ClipMenuState =
+    | { x: number; y: number; kind: 'clip'; ref: ClipRef; tick: number }
+    | { x: number; y: number; kind: 'gap'; trackId: string; tick: number };
+  const [clipMenu, setClipMenu] = useState<ClipMenuState | null>(null);
+  const [clipHover, setClipHover] = useState<{
+    key: string;
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  // set only on a change: an updater that returns the same state still renders the panel (a drag
+  // would render it per move)
+  const clipHoverRef = useRef<typeof clipHover>(null);
+  const hoverClip = (next: typeof clipHover) => {
+    if (clipHoverRef.current?.key === next?.key) return;
+    clipHoverRef.current = next;
+    setClipHover(next);
+  };
+  const shortcutOf = (command: string): string => {
+    const e = keymapFor('editor').find((k) => k.command === command);
+    return e ? formatChord(parseChord(e.key), currentPlatform()) : '';
+  };
+  const clipMenuEntries = (m: ClipMenuState) =>
+    m.kind === 'clip'
+      ? clipMenuItems(asset, tpf, m.ref, m.tick, shortcutOf)
+      : gapMenuItems(asset, tpf, m.trackId, m.tick, editorClipClipboard.get(), shortcutOf);
+  const runClipMenu = (id: string) => {
+    const m = clipMenu;
+    setClipMenu(null);
+    focusPanel();
+    if (!m) return;
+    const action = clipMenuAction(
+      id,
+      m.kind === 'clip' ? { clip: m.ref } : { trackId: m.trackId, tick: m.tick },
+    );
+    if (action) runCommandById(action.command, action.args);
   };
   // RB2 (L6): registered read-only too (K / Delete answer why; F and the transport work)
   useEffect(
@@ -1228,6 +1276,20 @@ function TimelineViewBody({
           )}
         </div>
       )}
+      {clipMenu && (
+        <Menu
+          items={clipMenuEntries(clipMenu)}
+          x={clipMenu.x}
+          y={clipMenu.y}
+          aria-label={clipMenu.kind === 'clip' ? 'Clip actions' : 'Gap actions'}
+          testId="timeline-clip-menu"
+          onRun={runClipMenu}
+          onClose={(refocus) => {
+            setClipMenu(null);
+            if (refocus) focusPanel();
+          }}
+        />
+      )}
       {keyMenu && (
         <Menu
           items={keyMenuItems()}
@@ -1313,12 +1375,52 @@ function TimelineViewBody({
             {...(target && mode === 'dope' ? laneEdit.lanes : {})}
             onPointerMoveCapture={(e) => {
               lastPointer.current = { x: e.clientX, y: e.clientY };
+              const h = mode === 'dope' && !clipMenu ? laneEdit.clipHitAt(e) : null;
+              if (h?.kind !== 'clip') return void hoverClip(null);
+              hoverClip({
+                key: `${h.ref.trackId}/${h.ref.clipId}/${h.start}/${h.duration}/${viewport.pxPerTick}/${scrollTop}`,
+                left: tickToX(viewport, h.start),
+                top: h.rowIndex * rowH - scrollTop,
+                width: Math.max(1, h.duration * viewport.pxPerTick),
+                height: rowH,
+              });
             }}
+            onPointerLeave={() => hoverClip(null)}
             onContextMenu={(e) => {
               e.preventDefault();
-              if (laneEdit.pickKeyAt(e)) setKeyMenu({ x: e.clientX, y: e.clientY });
+              if (laneEdit.pickKeyAt(e)) return setKeyMenu({ x: e.clientX, y: e.clientY });
+              const h = laneEdit.clipHitAt(e);
+              if (!h) return;
+              const tick = snapToDisplayFrame(h.kind === 'clip' ? playheadNow() : h.tick, tpf);
+              const at = { x: e.clientX, y: e.clientY };
+              if (h.kind === 'clip') {
+                clipCtx.current.select(h.ref);
+                setClipMenu({ ...at, kind: 'clip', ref: h.ref, tick });
+              } else setClipMenu({ ...at, kind: 'gap', trackId: h.trackId, tick });
+            }}
+            onDoubleClick={(e) => {
+              const h = laneEdit.clipHitAt(e);
+              if (h?.kind === 'gap')
+                runCommandById('timeline.addClip', {
+                  track: h.trackId,
+                  tick: snapToDisplayFrame(h.tick, tpf),
+                });
             }}
           >
+            {mode === 'dope' && clipHover && (
+              <Tooltip text={clipBarTip(shortcutOf)}>
+                <div
+                  className="rr-tl-clip-hover"
+                  data-testid="timeline-clip-hover"
+                  style={{
+                    left: clipHover.left,
+                    top: clipHover.top,
+                    width: clipHover.width,
+                    height: clipHover.height,
+                  }}
+                />
+              </Tooltip>
+            )}
             {mode === 'curves' && session ? (
               <TimelineCurves
                 asset={asset}

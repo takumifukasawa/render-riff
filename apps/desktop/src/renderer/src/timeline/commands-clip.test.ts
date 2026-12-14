@@ -20,7 +20,7 @@ import type { ClipRef } from './gesture-refs';
 const TR = 24_000;
 const TPF = 400; // 60 fps
 
-const baseAsset = (): TimelineAsset => ({
+const baseAsset = (ease = false): TimelineAsset => ({
   ...createTimelineAsset(TR * 10),
   tracks: [
     {
@@ -37,7 +37,13 @@ const baseAsset = (): TimelineAsset => ({
               property: 'transform.t',
               channel: 0,
               keys: [
-                { tick: 0, value: 0, interpolation: 'linear' },
+                {
+                  tick: 0,
+                  value: 0,
+                  ...(ease
+                    ? { interpolation: 'ease', ease: 'quadIn' }
+                    : { interpolation: 'linear' }),
+                } as never,
                 { tick: TR * 4, value: 8, interpolation: 'linear' },
               ],
             },
@@ -49,7 +55,13 @@ const baseAsset = (): TimelineAsset => ({
 });
 
 function fixture(
-  opts: { panel?: boolean; focused?: boolean; selected?: ClipRef[]; row?: string | null } = {},
+  opts: {
+    panel?: boolean;
+    focused?: boolean;
+    selected?: ClipRef[];
+    row?: string | null;
+    ease?: boolean;
+  } = {},
 ) {
   const docs = createTimelineDocs({
     save: () => new Promise(() => {}),
@@ -59,7 +71,7 @@ function fixture(
   });
   applyTimelineSnapshot(docs, {
     seq: 1,
-    timelines: [{ name: 'main', status: 'ok', timeline: baseAsset(), rev: 1 }],
+    timelines: [{ name: 'main', status: 'ok', timeline: baseAsset(opts.ease), rev: 1 }],
   });
   const state = {
     playhead: 10 * TPF + 123, // between frames: snapped to frame 10
@@ -129,6 +141,15 @@ describe('clip commands (editor, panel selection)', () => {
     expect(f.undos()).toBe(1);
     expect(f.state.selects).toEqual([{ trackId: 't', clipId: r['clipId'] as string }]);
     expect(r['clipId']).not.toBe('c');
+  });
+
+  it('a split inside an ease segment hints that the segment was re-shaped (0035 amendment)', async () => {
+    const f = fixture({ selected: [{ trackId: 't', clipId: 'c' }], ease: true });
+    expect(await result(f.run('timeline.splitClip'))).toMatchObject({ ok: true });
+    expect(f.state.hints).toEqual(['The eased segment at the cut was re-shaped']);
+    const g = fixture({ selected: [{ trackId: 't', clipId: 'c' }] });
+    await g.run('timeline.splitClip');
+    expect(g.state.hints).toEqual([]);
   });
 
   it('acts on the clip under the playhead of the picked track when nothing is selected', async () => {

@@ -49,6 +49,7 @@ import {
   type GestureInput,
   type GestureMods,
   type GestureSpec,
+  type ClipRef,
   type KeyRef,
 } from './gesture';
 import { hitTest, tickToX, xToTick, type FlatRow, type Viewport } from './view-model';
@@ -133,7 +134,21 @@ export type LaneEdit = {
    * the selection that holds it) and this returns true; else false.
    */
   pickKeyAt: (e: { clientX: number; clientY: number; currentTarget: HTMLElement }) => boolean;
+  /**
+   * CL3: what a pointer position over the Dope lanes is for the clip menus: a clip bar (body, edge
+   * or ease handle; with its row index), a gap of a clip track (the track and the tick), or null
+   * (a key, an event / binding row, another view, no document to edit).
+   */
+  clipHitAt: (e: {
+    clientX: number;
+    clientY: number;
+    currentTarget: HTMLElement;
+  }) => ClipHit | null;
 };
+
+export type ClipHit =
+  | { kind: 'clip'; ref: ClipRef; rowIndex: number; start: number; duration: number }
+  | { kind: 'gap'; trackId: string; tick: number };
 
 const sameKeys = (a: readonly KeyRef[], b: readonly KeyRef[]): boolean =>
   a === b || (a.length === b.length && a.every((r, i) => keyRefId(r) === keyRefId(b[i]!)));
@@ -553,6 +568,36 @@ export function useLaneEdit(
     return true;
   };
 
+  const clipHitAt: LaneEdit['clipHitAt'] = (e) => {
+    const l = liveRef.current;
+    if (!target || press.current || l.curves) return null;
+    const rowH = rowHNow(l);
+    if (rowH <= 0) return null;
+    const r = e.currentTarget.getBoundingClientRect();
+    const hit = hitTest({
+      rows: l.rows,
+      viewport: l.viewport,
+      rowHeight: rowH,
+      x: e.clientX - r.left,
+      y: e.clientY - r.top + l.scrollTop,
+    });
+    if (hit.kind === 'clip-body' || hit.kind === 'clip-edge' || hit.kind === 'ease-handle')
+      return {
+        kind: 'clip',
+        ref: { trackId: hit.clip.trackId, clipId: hit.clip.id },
+        rowIndex: hit.row.index,
+        start: hit.clip.start,
+        duration: hit.clip.duration,
+      };
+    if (hit.kind === 'empty' && hit.row?.hitClips) {
+      const k = hit.row.row.kind;
+      const trackId = hit.row.row.trackId;
+      if (trackId !== null && k !== 'event' && k !== 'binding')
+        return { kind: 'gap', trackId, tick: hit.tick };
+    }
+    return null;
+  };
+
   return {
     marquee,
     invalid,
@@ -564,5 +609,6 @@ export function useLaneEdit(
     curveDrag,
     cancel,
     pickKeyAt,
+    clipHitAt,
   };
 }

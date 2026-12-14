@@ -80,7 +80,15 @@ export type ClipEditReason =
 
 export type ClipEditRefusal = { ok: false; reason: ClipEditReason; message: string };
 /** `clip`: the clip the operation made or changed (select it). */
-export type ClipEditResult = { ok: true; ops: DocOp[]; clip: ClipRef } | ClipEditRefusal;
+export type ClipEditResult =
+  | {
+      ok: true;
+      ops: DocOp[];
+      clip: ClipRef;
+      /** Split: the cut fell inside an `ease` segment, whose shape changes (0035 amendment). */
+      reshapedEase?: true;
+    }
+  | ClipEditRefusal;
 
 /** A copied clip: plain JSON, no references to the document it came from. */
 export type ClipClipboard = { kind: Exclude<TrackKind, 'event'>; clip: GestureClip };
@@ -278,6 +286,12 @@ export function splitClip(
     left.curves = parts.map(({ c, left: keys }) => ({ ...c, keys }) as AnyCurve);
     right.curves = parts.map(({ c, right: keys }) => ({ ...c, keys }) as AnyCurve);
   }
+  const reshapedEase = (clip.curves ?? []).some((c) =>
+    c.keys.some(
+      (key, i) =>
+        key.interpolation === 'ease' && key.tick < cut && (c.keys[i + 1]?.tick ?? -1) > cut,
+    ),
+  );
   return {
     ok: true,
     ops: [
@@ -285,6 +299,7 @@ export function splitClip(
       { op: 'insert', path: clipsPath(track.id), index: index + 1, value: right },
     ],
     clip: { trackId: track.id, clipId: id },
+    ...(reshapedEase ? { reshapedEase: true as const } : {}),
   };
 }
 
