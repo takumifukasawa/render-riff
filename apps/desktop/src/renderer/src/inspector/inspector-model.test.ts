@@ -105,10 +105,10 @@ describe('inspector sections', () => {
     expect(keys).toEqual(expect.arrayContaining(['midi-device', 'midi-reset', 'midi-bindable']));
   });
 
-  it('no selection: only the global sections', () => {
+  it('no selection: only the global sections; a selection: no global sections', () => {
     expect(ids(inspectorSections([]))).toEqual(ids(globalSections()));
-    // no kind has sections before 4b
-    expect(ids(inspectorSections([{ kind: 'light', id: 'x' }]))).toEqual(ids(globalSections()));
+    // decision 0034: a selection hides the global sections, even when its kind has no sections
+    expect(ids(inspectorSections([{ kind: 'light', id: 'x' }]))).toEqual([]);
   });
 
   it('paramKey', () => {
