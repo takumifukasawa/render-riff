@@ -165,7 +165,7 @@ const KEYS_SCHEMA = {
       curve: {
         type: 'string',
         description:
-          'The curve id: "<property>:<channel>" (e.g. "transform.t:0"), "<component>/<property>:<channel>", or ":<channel>" for a param curve (channel empty without one).',
+          'The curve id: "<property>:<channel>" (e.g. "transform.t:0"), "<component>/<property>:<channel>", or ":<channel>" for a param curve. The channel is empty for a single-value curve in all three forms (e.g. "light/intensity:", "opacity:", ":").',
       },
       tick: { type: 'number', description: 'Key tick, relative to the clip start (as stored).' },
     },
