@@ -274,3 +274,69 @@ describe('TP1: the end line is not the playhead', () => {
     ]);
   });
 });
+
+describe('RC6: drawLanes draws each key by interpolation', () => {
+  /** Path calls between two fills, per drawn key. */
+  function pathCtx() {
+    const keys: string[][] = [];
+    let cur: string[] = [];
+    const ctx = new Proxy(
+      {},
+      {
+        get: (_t, k: string) => () => {
+          if (k === 'beginPath') cur = [];
+          else if (k === 'fill') keys.push(cur);
+          else cur.push(k);
+        },
+        set: () => true,
+      },
+    ) as unknown as CanvasRenderingContext2D;
+    return { ctx, keys };
+  }
+  const asset = createTimelineAsset(1000);
+  asset.tracks = [
+    {
+      id: 't',
+      kind: 'property',
+      binding: 'Cam',
+      clips: [
+        {
+          id: 'c',
+          start: 0,
+          duration: 1000,
+          curves: [
+            {
+              property: 'transform.t',
+              channel: 0,
+              keys: [
+                { tick: 0, value: 0, interpolation: 'cubic' },
+                { tick: 300, value: 1, interpolation: 'cubic' },
+                { tick: 600, value: 2, interpolation: 'constant' },
+                { tick: 900, value: 3, interpolation: 'constant' },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ];
+  const rows = flattenRows(buildRows({ asset, scene: null, declaredParams: null }), new Set());
+
+  it('a circle, a circle, a half circle + half square, a square', () => {
+    const { ctx, keys } = pathCtx();
+    drawLanes(ctx, 1000, 240, tokens, {
+      rows,
+      viewport: { originTick: -100, pxPerTick: 1 },
+      scrollTop: 0,
+      duration: asset.duration,
+      memo: createVisibleMemo(),
+    });
+    // the leaf channel row draws the keys; the group row above draws the same union
+    const leaf = keys.slice(-4);
+    expect(leaf[0]).toContain('arc'); // first key: its own (cubic) on both sides
+    expect(leaf[1]).toContain('arc');
+    expect(leaf[2]).toContain('arc'); // left half circle (entered cubic) ...
+    expect(leaf[2]!.filter((c) => c === 'closePath')).toHaveLength(2); // ... right half square
+    expect(leaf[3]).toContain('rect'); // constant to constant: a full square
+  });
+});

@@ -15,6 +15,7 @@ import {
 } from './view-model';
 import { visibleRowWindow } from './panel-model';
 import { rowKeyDrawId } from './edit-selection';
+import { traceKeyGlyph } from './key-glyph';
 import type { FrameRate } from '@render-riff/timeline';
 
 export type VisibleMemo = ReturnType<typeof createVisibleMemo>;
@@ -36,15 +37,6 @@ export type LaneMarks = {
   clips: ReadonlySet<string>;
   invalid: boolean;
 };
-
-function diamond(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
-  ctx.beginPath();
-  ctx.moveTo(x, y - r);
-  ctx.lineTo(x + r, y);
-  ctx.lineTo(x, y + r);
-  ctx.lineTo(x - r, y);
-  ctx.closePath();
-}
 
 /** Keys nearer than this (px) to the last drawn one in a row are not drawn again (decimation). */
 export const KEY_MIN_PX = 2;
@@ -122,7 +114,8 @@ export function drawLanes(
       const picked = !!s.marks?.keys.has(rowKeyDrawId(k));
       if (!picked && x - lastX < KEY_MIN_PX) continue;
       lastX = x;
-      diamond(ctx, x, yc, t.keyR);
+      // RC6: the glyph by interpolation (left half = the segment entered, right half = the one left)
+      traceKeyGlyph(ctx, k.glyphLeft, k.glyphRight, x, yc, t.keyR);
       ctx.fillStyle = picked
         ? s.marks!.invalid
           ? t.invalid
