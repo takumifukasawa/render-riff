@@ -7,12 +7,16 @@
  */
 import {
   NAMED_EASINGS,
+  resolvedTangents,
+  tangentModeOps,
   type DocOp,
   type EasingRef,
   type Extrapolation,
   type Interpolation,
   type KeyValue,
   type NamedEasing,
+  type TangentAction,
+  type TangentMode,
   type TimelineAsset,
   type TimelineKey,
 } from '@render-riff/timeline';
@@ -25,11 +29,16 @@ import {
   type KeyRef,
 } from './gesture-refs';
 import type { PanelSelection } from './edit-selection';
+import { assetEasings } from './curve-view';
+import { curveKeyRefs } from './tangent-commands';
 
 export const INTERPOLATIONS: readonly Interpolation[] = ['constant', 'linear', 'cubic', 'ease'];
 /** The ease a key or clip gets when none is set. */
 export const DEFAULT_EASE: NamedEasing = 'sineInOut';
 export { NAMED_EASINGS };
+
+/** The tangent of a number key, in value per second: the mode and the slope on each side. */
+export type KeyTangent = { mode: TangentMode; in: number; out: number };
 
 export type KeyDetail = {
   kind: 'key';
@@ -39,6 +48,8 @@ export type KeyDetail = {
   tick: number;
   /** A number value (the value field and every interpolation); else constant only. */
   numeric: boolean;
+  /** Number keys only (null otherwise). `auto`: the resolved slopes (read-only in the row). */
+  tangent: KeyTangent | null;
 };
 export type KeysDetail = {
   kind: 'keys';
@@ -47,6 +58,8 @@ export type KeysDetail = {
   ease: EasingRef | null;
   /** Every key holds a number. */
   numeric: boolean;
+  /** The tangent mode of the number keys; null when mixed (or none is a number). */
+  tangentMode: TangentMode | null;
 };
 export type ClipDetail = {
   kind: 'clip';
@@ -72,6 +85,20 @@ function keyAt(asset: TimelineAsset, r: KeyRef): { key: TimelineKey; tick: numbe
   return { key: at.clip.curves![at.curveIndex]!.keys[at.keyIndex]!, tick: at.clip.start + r.tick };
 }
 
+/** The tangent of a key now (auto: resolved from its neighbours); null for a non-number key. */
+function keyTangent(asset: TimelineAsset, ref: KeyRef): KeyTangent | null {
+  const at = resolveKeyRef(asset, ref);
+  if (!at) return null;
+  const keys = at.clip.curves![at.curveIndex]!.keys;
+  const key = keys[at.keyIndex]!;
+  if (typeof key.value !== 'number') return null;
+  const mode = key.tangentMode ?? 'auto';
+  if (mode === 'user') return { mode, in: key.tangent ?? 0, out: key.tangent ?? 0 };
+  if (mode === 'break') return { mode, in: key.inTangent ?? 0, out: key.outTangent ?? 0 };
+  const r = resolvedTangents(keys, asset.tickResolution, assetEasings(asset));
+  return { mode, in: r.in[at.keyIndex] ?? 0, out: r.out[at.keyIndex] ?? 0 };
+}
+
 /** What the detail row shows (null: nothing selected it can edit). */
 export function selectionDetail(asset: TimelineAsset, sel: PanelSelection): Detail | null {
   if (sel.keys.length > 0) {
@@ -87,8 +114,14 @@ export function selectionDetail(asset: TimelineAsset, sel: PanelSelection): Deta
         key: at.key,
         tick: at.tick,
         numeric: typeof at.key.value === 'number',
+        tangent: keyTangent(asset, ref),
       };
     }
+    const modes = new Set(
+      found
+        .filter((x) => typeof x.at.key.value === 'number')
+        .map((x) => x.at.key.tangentMode ?? 'auto'),
+    );
     const i0 = found[0]!.at.key.interpolation;
     const e0 = found[0]!.at.key.ease ?? null;
     return {
@@ -97,6 +130,7 @@ export function selectionDetail(asset: TimelineAsset, sel: PanelSelection): Deta
       interpolation: found.every((x) => x.at.key.interpolation === i0) ? i0 : null,
       ease: found.every((x) => (x.at.key.ease ?? null) === e0) ? e0 : null,
       numeric: found.every((x) => typeof x.at.key.value === 'number'),
+      tangentMode: modes.size === 1 ? [...modes][0]! : null,
     };
   }
   if (sel.clips.length !== 1) return null;
@@ -227,4 +261,43 @@ export function clipExtrapolationOps(
 export function durationFramesOps(asset: TimelineAsset, frames: number, tpf: number): DocOp[] {
   const ticks = Math.max(1, Math.round(frames)) * tpf;
   return ticks === asset.duration ? [] : [{ op: 'set', path: ['duration'], value: ticks }];
+}
+
+/**
+ * The tangent mode switch of the detail row's select (and the key menu): `tangentModeOps` of the
+ * selection's keys (the shape is kept, non-number keys are skipped).
+ */
+export function tangentModeDetailOps(
+  asset: TimelineAsset,
+  refs: readonly KeyRef[],
+  action: TangentAction,
+): DocOp[] {
+  return tangentModeOps(asset, curveKeyRefs(asset, refs).refs, action).ops;
+}
+
+/**
+ * Set a slope field (value per second): User has one (`both`), Break has `in` / `out`. A field
+ * that does not exist in the key's mode (Auto, or the other mode's) gives no ops.
+ */
+export function tangentFieldOps(
+  asset: TimelineAsset,
+  r: KeyRef,
+  side: 'both' | 'in' | 'out',
+  perSecond: number,
+): DocOp[] {
+  const at = keyAt(asset, r);
+  const p = keyPath(asset, r);
+  if (!at || !p || !Number.isFinite(perSecond)) return [];
+  const k = at.key;
+  const mode = k.tangentMode ?? 'auto';
+  const field =
+    mode === 'user' && side === 'both'
+      ? 'tangent'
+      : mode === 'break' && side !== 'both'
+        ? side === 'in'
+          ? 'inTangent'
+          : 'outTangent'
+        : null;
+  if (!field || (k[field] ?? 0) === perSecond) return [];
+  return [{ op: 'set', path: [...p, field], value: perSecond }];
 }

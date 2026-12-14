@@ -13,6 +13,8 @@ import {
   interpolationOps,
   keyValueOps,
   selectionDetail,
+  tangentFieldOps,
+  tangentModeDetailOps,
 } from './edit-detail';
 import { applyValid, gestureAsset, TPF } from './gesture-fixtures';
 import type { KeyRef } from './gesture-refs';
@@ -122,5 +124,57 @@ describe('timeline detail row', () => {
       { op: 'set', path: ['duration'], value: TPF },
     ]);
     expect(durationFramesOps(asset, 600, TPF)).toEqual([]);
+  });
+
+  describe('tangents (CE5c, 0033 D12)', () => {
+    const one = (a: TimelineAsset, tick: number) =>
+      selectionDetail(a, { keys: [kx(tick)], clips: [] });
+    const withMode = (a: TimelineAsset, tick: number, action: 'auto' | 'user' | 'break' | 'flat') =>
+      applyValid(a, tangentModeDetailOps(a, [kx(tick)], action));
+
+    it('one key: the mode and the slope per second (auto: the resolved one)', () => {
+      const d = one(asset, 400);
+      expect(d).toMatchObject({ kind: 'key', tangent: { mode: 'auto' } });
+      if (d?.kind !== 'key' || !d.tangent) throw new Error('detail');
+      expect(d.tangent.in).toBeCloseTo(d.tangent.out);
+      expect(Number.isFinite(d.tangent.out)).toBe(true);
+    });
+
+    it('mode switches keep the shape: auto -> user stores the resolved slope, user -> break copies it', () => {
+      const auto = one(asset, 400);
+      const slope = auto?.kind === 'key' ? auto.tangent!.out : NaN;
+      const user = withMode(asset, 400, 'user');
+      expect(one(user, 400)).toMatchObject({ tangent: { mode: 'user', in: slope, out: slope } });
+      const brk = withMode(user, 400, 'break');
+      expect(one(brk, 400)).toMatchObject({ tangent: { mode: 'break', in: slope, out: slope } });
+      expect(one(withMode(brk, 400, 'auto'), 400)).toMatchObject({ tangent: { mode: 'auto' } });
+    });
+
+    it('field edits: User one slope, Break in / out; Auto and the wrong side change nothing', () => {
+      const user = withMode(asset, 400, 'user');
+      const u = applyValid(user, tangentFieldOps(user, kx(400), 'both', 2.5));
+      expect(keyOf(u, 400)).toMatchObject({ tangentMode: 'user', tangent: 2.5 });
+      const brk = withMode(user, 400, 'break');
+      const b = applyValid(brk, tangentFieldOps(brk, kx(400), 'in', -1));
+      const b2 = applyValid(b, tangentFieldOps(b, kx(400), 'out', 4));
+      expect(keyOf(b2, 400)).toMatchObject({ inTangent: -1, outTangent: 4 });
+      expect(tangentFieldOps(asset, kx(400), 'both', 1)).toEqual([]);
+      expect(tangentFieldOps(user, kx(400), 'in', 1)).toEqual([]);
+      expect(tangentFieldOps(u, kx(400), 'both', 2.5)).toEqual([]);
+    });
+
+    it('several keys: one mode, null ("—") when mixed; non-number keys do not count', () => {
+      const user = withMode(asset, 400, 'user');
+      const sel = { keys: [kx(0), kx(400)], clips: [] };
+      expect(selectionDetail(asset, sel)).toMatchObject({ kind: 'keys', tangentMode: 'auto' });
+      expect(selectionDetail(user, sel)).toMatchObject({ kind: 'keys', tangentMode: null });
+      const both = applyValid(user, tangentModeDetailOps(user, [kx(0), kx(400)], 'user'));
+      expect(selectionDetail(both, sel)).toMatchObject({ tangentMode: 'user' });
+    });
+
+    it('flat: user with slope 0', () => {
+      const f = withMode(asset, 400, 'flat');
+      expect(keyOf(f, 400)).toMatchObject({ tangentMode: 'user', tangent: 0 });
+    });
   });
 });

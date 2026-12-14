@@ -10,10 +10,11 @@ import type {
   Extrapolation,
   Interpolation,
   NamedEasing,
+  TangentMode,
   TimelineAsset,
 } from '@render-riff/timeline';
 import { useCallback, useEffect, useRef } from 'react';
-import { NumberField, Select, type NumberFieldProps, type SelectOption } from '../kit';
+import { NumberField, Select, Tooltip, type NumberFieldProps, type SelectOption } from '../kit';
 import {
   clipEaseCurveOps,
   clipEaseFramesOps,
@@ -22,7 +23,10 @@ import {
   interpolationOps,
   keyValueOps,
   NAMED_EASINGS,
+  tangentFieldOps,
+  tangentModeDetailOps,
   type Detail,
+  type KeyTangent,
 } from './edit-detail';
 import type { EditTarget } from './edit-target';
 
@@ -89,6 +93,11 @@ const INTERP_OPTIONS: SelectOption[] = INTERPOLATIONS.map((i) => ({
   value: i,
   label: i[0]!.toUpperCase() + i.slice(1),
 }));
+const TANGENT_OPTIONS: SelectOption[] = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'user', label: 'User' },
+  { value: 'break', label: 'Break' },
+];
 const EASE_OPTIONS: SelectOption[] = NAMED_EASINGS.map((e) => ({ value: e, label: e }));
 const EXTRAP_OPTIONS: SelectOption[] = [
   { value: 'hold', label: 'Hold' },
@@ -174,6 +183,29 @@ export function TimelineDetail({
   const ease = detail.kind === 'key' ? (detail.key.ease ?? null) : detail.ease;
   const setInterp = (i: Interpolation) =>
     apply(interpolationOps(asset, refs, i), 'Key interpolation');
+  const tangentMode: TangentMode | null =
+    detail.kind === 'key' ? (detail.tangent?.mode ?? null) : detail.tangentMode;
+  const setTangentMode = (m: TangentMode) => {
+    const ops = tangentModeDetailOps(asset, refs, m);
+    if (ops.length > 0) apply(ops, 'Tangent mode');
+  };
+  /** One slope field (value per second): `side` is the stored field it edits. */
+  const slopeField = (t: KeyTangent, side: 'both' | 'in' | 'out') => {
+    const ref = (detail as { ref: (typeof refs)[number] }).ref;
+    const id = side === 'both' ? '' : `-${side}`;
+    return (
+      <NumberField
+        label={
+          side === 'both' ? 'Tangent slope (per second)' : `Tangent ${side} slope (per second)`
+        }
+        testId={`timeline-detail-tangent${id}`}
+        value={side === 'in' ? t.in : t.out}
+        step={0.01}
+        precision={3}
+        {...numberEdit('Tangent slope', (doc, v) => tangentFieldOps(doc, ref, side, v))}
+      />
+    );
+  };
   return (
     <div className="rr-tl-detail" data-testid="timeline-detail" data-kind={detail.kind}>
       <span className="rr-truncate rr-tl-detail-name">
@@ -226,6 +258,40 @@ export function TimelineDetail({
             apply(interpolationOps(asset, refs, 'ease', v as NamedEasing), 'Key ease')
           }
         />
+      )}
+      <span className="rr-tl-detail-label">Tangent</span>
+      <Select
+        size="sm"
+        aria-label="Tangent mode"
+        testId="timeline-detail-tangent-mode"
+        options={TANGENT_OPTIONS}
+        value={tangentMode}
+        placeholder="—"
+        disabled={detail.kind === 'key' && !detail.numeric}
+        onChange={(v) => setTangentMode(v as TangentMode)}
+      />
+      {detail.kind === 'key' && detail.tangent && (
+        <>
+          {detail.tangent.mode === 'user' && slopeField(detail.tangent, 'both')}
+          {detail.tangent.mode === 'break' && (
+            <>
+              <span className="rr-tl-detail-label">In</span>
+              {slopeField(detail.tangent, 'in')}
+              <span className="rr-tl-detail-label">Out</span>
+              {slopeField(detail.tangent, 'out')}
+            </>
+          )}
+          {detail.tangent.mode === 'auto' && (
+            <Tooltip text="Resolved from the neighbouring keys (value per second)">
+              <span
+                className="rr-truncate rr-tl-detail-text"
+                data-testid="timeline-detail-tangent-auto"
+              >
+                {detail.tangent.out.toFixed(3)}
+              </span>
+            </Tooltip>
+          )}
+        </>
       )}
     </div>
   );
