@@ -176,8 +176,12 @@ Entries below use one heading per item (date + title).
 - `crash-guard-boot` being main's first import (`apps/desktop/src/main/index.ts:1`) is not tested (review X1 L7); `packages/features/src/coverage.test.ts`'s slot check takes `SLOT_IDS` as its own input (L9; `function-slots.test.ts` is the real check). Both outside RX1's files.
 - The baseline growth guard compares each commit with its parent from `_format` 2 on, so it needs the git history (a shallow clone skips the commits it cannot read).
 
-## 2026-12-13 Timeline drag cost on the output sits at the 0.8 ms p95 line
+## 2026-12-13 Timeline drag cost on the output sits at the 0.8 ms p95 line — 返済済 (CE-perf)
 A record drag (TBR3b) and a lane key drag (TB3) at 50 tracks / 10 000 keys measure p95 0.76-0.83 ms on the output, against a 0.8 ms target. The record / edit path itself is ~0.1 ms; the rest is `timeline-core`'s rebind + evaluate on every applied op. Fix if a heavier timeline stutters during drags: rebind only the changed track (incremental bind) instead of the whole director.
+- 2026-12-14 CE-perf: `rebindTimelineTracks` (`timeline-core.ts`) binds only the changed tracks when every track keeps its shape (else the full bind). Same loaded machine (load average ~20), output apply + frame per move: TB3 median 0.55-0.74 -> 0.08-0.14 ms, p95 1.33-2.69 -> 0.35-0.73 ms; TBR3b median 0.54-0.91 -> 0.09-0.12 ms, p95 1.36-3.05 -> 0.29-0.92 ms. The TB3 bench now fails above a 0.3 ms median.
+
+## 2026-12-14 A lane key drag renders the Timeline panel ~1.8 times per move
+CE-perf measured it (`timeline/lane-drag-renders.bench.test.tsx`, jsdom): 74 panel commits in 40 moves; the drag's own state and the applied document each render the panel, and `TrackRows` (the track list) is not memoized, so it renders with each. The bench fails above 2 per move. Fix with CE5b (at most one apply per frame, decision 0033 §5): one commit per move, or memoize the track list so a key drag does not render it.
 
 ## 2026-12-13 The TBR2 frame-budget e2e fails when the machine itself is over budget (reworked in RR3, 2026-12-13)
 RR3: the e2e now measures control and treatment as alternating pairs (up to 3, one passing pair is enough; thresholds and factors unchanged) and prints `os.loadavg()` and every pair on failure, so a load that moves between the two windows no longer fails a pass. Still open, by design: when EVERY control is over budget the test judges the treatment against the control (1.25x) rather than skipping; whether a machine over budget should skip is a human decision. Original note:

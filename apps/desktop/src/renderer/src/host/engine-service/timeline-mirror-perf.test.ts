@@ -5,7 +5,7 @@
 // assert is loose (a quarter of a 60 Hz frame for the median, a 60 Hz frame for p95) so a loaded
 // machine does not fail it, while a regression to per-move whole-scene work would.
 // CE-perf (0033 D15): the edited director rebinds only the changed track; a median line of 0.3 ms
-// catches a return to the whole-director rebind (median 0.55-0.73 ms before, 0.08-0.14 ms after,
+// catches a return to the whole-director rebind (median 0.55-0.74 ms before, 0.08-0.14 ms after,
 // both on a loaded machine).
 import { describe, expect, it } from 'vitest';
 import {
