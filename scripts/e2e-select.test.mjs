@@ -493,6 +493,31 @@ describe('the real map (apps/desktop/e2e/areas.json)', () => {
     .filter(Boolean);
   const pick = (changed, scopeAreas = []) => selectForRepo(root, changed, { scopeAreas }).result;
 
+  it('every Curve editor source file is mapped to the timeline area itself, not through its importers (RC3 L5)', () => {
+    const area = real.areas.find((a) => a.name === 'timeline');
+    const res = area.paths.map((g) => globToRegExp(g));
+    const ce = tracked.filter(
+      (f) =>
+        /^apps\/desktop\/src\/renderer\/src\/timeline\/(curve-|curves-|gesture-curves|tangent-commands|key-menu|edit-|use-lane-edit|lane-draw|view-model|TimelineCurves|TimelineDetail|TimelineEditBar)[^/]*\.tsx?$/.test(
+          f,
+        ) &&
+        !/\.(test|bench\.test)\.tsx?$/.test(f) &&
+        !/fixtures\.ts$/.test(f),
+    );
+    expect(ce.length).toBeGreaterThan(15);
+    const unmapped = ce.filter((f) => !res.some((re) => re.test(f)));
+    expect(unmapped, 'areas.json の timeline エリアの paths に足す').toEqual([]);
+    for (const f of [
+      'apps/desktop/src/renderer/src/kit/TimelineModeToggle.tsx',
+      'apps/desktop/src/renderer/src/kit/TimelineCanvas.tsx',
+      'apps/desktop/src/renderer/src/kit/TrackRow.tsx',
+    ]) {
+      expect(pick([f]).specs, `${f} selects timeline-curves.spec.ts`).toContain(
+        'timeline-curves.spec.ts',
+      );
+    }
+  });
+
   it('every spec file is in the smoke set or in an area', () => {
     const missing = realSpecs.filter((s) => !mapped.has(s));
     expect(

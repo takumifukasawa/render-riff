@@ -84,7 +84,9 @@ export type TimelinePanelHandle = {
    * - `selectedKeys`: the panel's key selection (clips excluded): what a key-menu / palette
    *   `setTangentMode` / `setInterpolation` acts on.
    * - `goToKey(delta)`: move the playhead to the previous (-1) / next (+1) key of the picked
-   *   row's curves (Mod+[ / Mod+]).
+   *   row's curves (Mod+[ / Mod+]). The API answer is what it returns, so answer
+   *   `{moved: true, tick}` on a move and `{moved: false}` when there is no previous / next key
+   *   (RC3: `undefined` tells an API client nothing).
    * - `tangentMenu`: CE5c, open the key menu (tangent mode / interpolation) for the selected
    *   keys (`T`); its items run `timeline.setTangentMode` / `timeline.setInterpolation`.
    */
