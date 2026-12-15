@@ -127,9 +127,11 @@ export function TimelineDetailSection({
 }) {
   return (
     <div className="rr-tl-detail" data-testid="timeline-detail" data-kind={kind}>
-      <span className="rr-truncate rr-tl-detail-name" data-slot="name">
-        {name}
-      </span>
+      <Tooltip text={typeof name === 'string' ? name : ''} ifTruncated>
+        <span className="rr-truncate rr-tl-detail-name" data-slot="name">
+          {name}
+        </span>
+      </Tooltip>
       {children}
     </div>
   );

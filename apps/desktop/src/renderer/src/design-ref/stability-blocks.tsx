@@ -28,6 +28,7 @@ import {
   TreePickerPanel,
 } from '../kit';
 import { PinnedRows } from '../timeline/pinned-rows';
+import { TimelineDetailSection } from '../timeline/TimelineDetail';
 import { TEXT_LONG, TEXT_SHORT, type StableBlock, type StableCtx } from './stable-layout';
 
 const noop = () => {};
@@ -412,6 +413,19 @@ export const PART_BLOCKS: StableBlock[] = [
           />
           <Button {...st('after')}>{c.text}</Button>
         </>,
+      ),
+  },
+  {
+    // FX3: the name slot has a fixed width, so the fields after it never move with the name
+    id: 'timeline-detail-section',
+    title: 'Timeline detail section (name slot, then fields)',
+    states: [],
+    items: '.rr-tl-detail-name, [data-stable]',
+    render: (c) =>
+      row(
+        <TimelineDetailSection kind="audio" name={c.text}>
+          <Button {...st('field')}>Field</Button>
+        </TimelineDetailSection>,
       ),
   },
   {
