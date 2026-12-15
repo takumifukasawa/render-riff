@@ -97,6 +97,17 @@ test('design reference: popups (Select list, Menu, Tooltip, Dialog) match their 
     await expect(g.getByTestId('gallery-menu')).toHaveScreenshot('popup-menu.png', SHOT);
     await g.keyboard.press('Escape');
 
+    // the TreePicker popup (AT3): opens with the search field focused, the preferred leaf active
+    await g.getByTestId('gallery-tree-button').click();
+    const tree = g.getByTestId('gallery-tree');
+    await expect(tree).toBeVisible();
+    await expect(g.getByTestId('gallery-tree-search')).toBeFocused();
+    await blurPage(g);
+    await expect(tree).toHaveScreenshot('popup-tree-picker.png', SHOT);
+    await g.getByTestId('gallery-tree-search').focus();
+    await g.keyboard.press('Escape');
+    await expect(tree).toHaveCount(0);
+
     await g.getByTestId('gallery-checkbox').focus();
     await g.getByTestId('gallery-tooltip-target').focus();
     await g.keyboard.press('Shift+Tab');

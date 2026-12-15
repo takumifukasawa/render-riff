@@ -28,6 +28,7 @@ test.describe('layout stability', () => {
         'listrow',
         'spinbutton',
         'button-variants',
+        'treepicker',
       ])
         expect(ids, `kit part ${part}`).toContain(part);
       expect(ids.filter((i) => i.startsWith('screen-')).length).toBeGreaterThanOrEqual(10);

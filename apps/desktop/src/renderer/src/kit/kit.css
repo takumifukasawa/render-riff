@@ -2694,3 +2694,92 @@ button.rr-tree-toggle {
 .rr-key-marker[data-blocked] .rr-key-marker-fill {
   fill: color-mix(in srgb, var(--vj-key-marker-blocked) 55%, transparent);
 }
+
+/* TreePicker (AT3): a search field over a tree / result list. The popup has a fixed size, so
+   filtering, expanding and a status line never resize or move it (0017 layout stability). */
+.rr-tpick-popup {
+  max-width: calc(100vw - var(--vj-space-4));
+  max-height: calc(100vh - var(--vj-space-4));
+}
+.rr-tpick {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-1);
+  box-sizing: border-box;
+  width: min(22rem, calc(100vw - var(--vj-space-4)));
+  padding: var(--vj-space-1);
+}
+.rr-tpick-list {
+  height: 16rem;
+  max-height: calc(100vh - 8rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.rr-tpick-row {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-2);
+  box-sizing: border-box;
+  height: var(--vj-control-h);
+  padding: 0 var(--vj-space-2) 0
+    calc(var(--vj-space-1) + var(--rr-depth, 0) * var(--vj-size-tree-indent));
+  color: var(--vj-control-fg);
+  cursor: pointer;
+}
+.rr-tpick-row:is(:hover, [data-force~='hover']):not([data-disabled]),
+.rr-tpick-row[data-active] {
+  background: var(--vj-panel-header);
+}
+.rr-tpick-row[data-active] {
+  outline: var(--vj-border-w) solid var(--vj-focus-ring);
+  outline-offset: -1px;
+}
+.rr-tpick-row[data-disabled] {
+  color: var(--vj-panel-fg-muted);
+  cursor: not-allowed;
+}
+.rr-tpick-row[data-group] {
+  font-weight: inherit;
+}
+.rr-tpick-twisty {
+  flex: none;
+  /* a leaf keeps the slot of a group's chevron: leaf and group labels line up */
+  width: 0;
+  margin-inline: var(--vj-space-1);
+  box-sizing: content-box;
+}
+.rr-tpick-twisty:not(.rr-chevron) {
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+}
+.rr-tpick-twisty.rr-chevron:not([data-open]) {
+  transform: rotate(-90deg);
+}
+.rr-tpick-label {
+  flex: 0 1 auto;
+}
+.rr-tpick-path {
+  flex: 1 1 0;
+  color: var(--vj-panel-fg-muted);
+  font-size: var(--vj-type-size-xs);
+  text-align: right;
+}
+.rr-tpick-hit {
+  background: var(--vj-selection);
+  color: inherit;
+}
+.rr-tpick-empty {
+  margin: 0;
+  padding: var(--vj-space-2);
+  color: var(--vj-panel-fg-muted);
+}
+.rr-tpick-reason {
+  /* reserved: the line exists (empty) so the reason appears without moving anything */
+  box-sizing: border-box;
+  min-height: 2lh;
+  margin: 0;
+  padding: var(--vj-space-1) var(--vj-space-2) 0;
+  border-top: var(--vj-border-w) solid var(--vj-panel-border);
+  color: var(--vj-panel-fg-muted);
+  font-size: var(--vj-type-size-xs);
+}

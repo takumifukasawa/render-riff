@@ -96,6 +96,20 @@ test('kit gallery: Select, Checkbox, Slider, Menu, Tooltip by keyboard', async (
     await expect(g.getByRole('menu', { name: 'Context actions' })).toBeVisible();
     await g.keyboard.press('Escape');
 
+    // TreePicker (AT3): the field has the focus, typing filters over the raw id, Enter takes the
+    // active leaf, the focus returns to the button
+    const treeButton = g.getByTestId('gallery-tree-button');
+    await treeButton.focus();
+    await g.keyboard.press('Enter');
+    const search = g.getByTestId('gallery-tree-search');
+    await expect(search).toBeFocused();
+    await g.keyboard.type('vfx.free size');
+    await expect(g.getByTestId('gallery-tree').getByRole('option')).toHaveCount(1);
+    await g.keyboard.press('Enter');
+    await expect(g.getByTestId('gallery-tree')).toHaveCount(0);
+    await expect(g.getByTestId('gallery-tree-picked')).toHaveText('p:vfx.free.size');
+    await expect(treeButton).toBeFocused();
+
     // Tooltip: keyboard focus shows it after the delay, linked by aria-describedby; Escape hides it
     const target = g.getByTestId('gallery-tooltip-target');
     expect(await target.getAttribute('title')).toBeNull();

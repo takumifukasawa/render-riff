@@ -9,6 +9,14 @@ export { Slider, type SliderProps } from './Slider';
 export { Tooltip, type TooltipProps } from './Tooltip';
 export { Menu, DropdownMenu, type MenuItem, type MenuProps, type DropdownMenuProps } from './Menu';
 export { isContextMenuKey, menuFocusIndex, TYPE_AHEAD_EMPTY, type TypeAhead } from './menu-model';
+export {
+  TreePicker,
+  TreePickerPanel,
+  type TreeNode,
+  type TreePickerPanelProps,
+  type TreePickerProps,
+  type TreePickerState,
+} from './TreePicker';
 export { Notice, type NoticeAction, type NoticeProps } from './Notice';
 export { Tabs, type TabItem, type TabsProps } from './Tabs';
 export { ScrollArea, type ScrollAreaProps } from './ScrollArea';
