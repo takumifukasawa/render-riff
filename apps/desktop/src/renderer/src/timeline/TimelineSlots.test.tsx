@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
-// CA0 (decision 0037): the panel seams for F2 slice C change nothing on screen except the
-// Frames | Beats switch, which 0037 §4.3 shows disabled without a tempo: the tempo slots sit after
-// Duration (before + Track), no pinned row is drawn, and the detail bar's sections share one frame.
+// CA0 (decision 0037): the panel seams for F2 slice C change nothing on screen: the tempo slots are
+// empty, no pinned row is drawn, and the detail bar's sections share one frame.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -12,7 +11,6 @@ import { docsEditTarget } from './edit-target';
 import { gestureAsset } from './gesture-fixtures';
 import { TimelineView, type TimelineViewProps } from './TimelinePanel';
 import { TimelineDetailSection } from './TimelineDetail';
-import { NO_TEMPO_TIP } from './TimelineTempo';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -96,25 +94,11 @@ function props(docs: TimelineDocs | null): TimelineViewProps {
 const tid = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 
 describe('CA0: the toolbar tempo slots', () => {
-  it('Frames | Beats sits after Duration and before + Track: Frames, disabled, Beats says why', () => {
+  it('draw nothing yet: the toolbar keeps its controls and their places', () => {
     act(() => root.render(<TimelineView {...props(docsWith(gestureAsset()))} />));
-    const unit = tid('timeline-time-unit')!;
-    expect(unit.getAttribute('aria-label')).toBe('Time unit');
-    const order = [tid('timeline-duration')!, unit, tid('timeline-add-track')!];
-    for (let i = 1; i < order.length; i++)
-      expect(
-        order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-    const frames = unit.querySelector<HTMLButtonElement>('[data-unit="frames"]')!;
-    const beats = unit.querySelector<HTMLButtonElement>('[data-unit="beats"]')!;
-    expect(frames.getAttribute('aria-pressed')).toBe('true');
-    expect(frames.disabled && beats.disabled).toBe(true);
-    expect(beats.getAttribute('data-tip')).toBe(NO_TEMPO_TIP);
-  });
-
-  it('read-only: no tempo slots (the edit bar is not drawn)', () => {
-    act(() => root.render(<TimelineView {...props(null)} />));
-    expect(tid('timeline-time-unit')).toBeNull();
+    expect(tid('timeline-add-track')).not.toBeNull();
+    expect(document.querySelector('[aria-label="Time unit"]')).toBeNull();
+    expect(document.querySelector('[data-unit]')).toBeNull();
   });
 });
 

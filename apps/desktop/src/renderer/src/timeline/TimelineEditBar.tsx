@@ -11,7 +11,7 @@
  * the row's entity, grouped like the Inspector; the Scene params row's `+` opens the param tree.
  * Both pickers are drawn here so every track add goes through one place.
  *
- * CA0 (decision 0037): the tempo controls' fixed slots after Duration (`TimelineTempo.tsx`).
+ * CA0 (decision 0037): the tempo controls' fixed slots after Remove, before Rebind (`TimelineTempo.tsx`).
  */
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Entity, Scene, SceneRegistry } from '@render-riff/scene';
@@ -391,10 +391,6 @@ export function TimelineEditBar({ addKeyRef, pickerRef, ...p }: TimelineEditBarP
         precision={0}
         {...p.numberEdit('Duration', (doc, v) => durationFramesOps(doc, v, tpf))}
       />
-      {/* CA0 (0037 §4.1 / §4.3): fixed slots before the conditional Rebind, so filling them in
-          moves nothing after them */}
-      <TempoSlot {...tempoProps} />
-      <TimeUnitSlot {...tempoProps} />
       <Button
         ref={trackBtn}
         size="sm"
@@ -474,6 +470,10 @@ export function TimelineEditBar({ addKeyRef, pickerRef, ...p }: TimelineEditBarP
       >
         Remove
       </Button>
+      {/* CA0 (0037 §4.1 / §4.3): fixed slots after the track buttons (which keep their place, and
+          the pickers anchored to them) and before the conditional Rebind */}
+      <TempoSlot {...tempoProps} />
+      <TimeUnitSlot {...tempoProps} />
       {unresolved && (
         <Button
           size="sm"
