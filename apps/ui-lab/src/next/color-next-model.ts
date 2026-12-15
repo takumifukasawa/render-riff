@@ -107,6 +107,12 @@ export function channelDrag(c: Hsva, ch: Channel, dx: number, exp: number, width
   return withChannel(c, ch, c[ch] + dt);
 }
 
+/** A keyboard nudge of `d` (0..1 units) on one channel: hue wraps around, the others stop. */
+export function nudgeChannel(c: Hsva, ch: Channel, d: number): Hsva {
+  const t = channelValue(c, ch) + d;
+  return withChannel(c, ch, ch === 'h' ? ((t % 1) + 1) % 1 : t);
+}
+
 /** Which channel band of a box `height` px tall lies under `y` (px from its top; top = H). */
 export function channelAtY(y: number, height: number): Channel {
   const i = Math.floor((y / Math.max(1, height)) * CHANNELS.length);

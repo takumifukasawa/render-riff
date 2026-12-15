@@ -7,6 +7,7 @@ import { App } from './App';
 import { ComparePage } from './compare/ComparePage';
 import { ACCENTS } from './look/accent';
 import { DEFAULT_LOOK, LOOK_PRESETS, applyPreset, lookCssVars, lookToHash } from './look/look';
+import { InputsLabPage } from './inputs/InputsLabPage';
 import { NumberFieldPage } from './next/NumberFieldPage';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -74,9 +75,45 @@ describe('ui-lab pages render', () => {
     expect(host.querySelector('button[aria-pressed]')).not.toBeNull();
   });
 
+  it('the Inputs lab shows three working colour variants and their Inspector rows (UL2a)', () => {
+    act(() => root.render(<InputsLabPage />));
+    const kind = host.querySelector('section[data-kind="color"]')!;
+    const cards = [...kind.querySelectorAll('.lab-variant')];
+    expect(cards.map((c) => c.getAttribute('data-variant'))).toEqual(['A', 'B', 'C']);
+    for (const c of cards) expect(c.closest('.lab-next')).not.toBeNull();
+    // A: swatch button that opens the popover + hex field
+    expect(cards[0]!.querySelector('button.lcn-swatch[aria-expanded="false"]')).not.toBeNull();
+    expect((cards[0]!.querySelector('input.lcn-hex') as HTMLInputElement).value).toBe('#ff9a2ed9');
+    // B: one draggable field with the four channel strips
+    expect(cards[1]!.querySelectorAll('.lcd[role="slider"] .lcd-strip')).toHaveLength(4);
+    // C: open in its card: four strips under the row
+    expect(cards[2]!.querySelectorAll('.lcs-strip[role="slider"]')).toHaveLength(4);
+    // no visible words as hints inside the prototypes: only the hex value is text
+    for (const c of cards) {
+      const proto = c.querySelector('.lcn-row, .lcd, .lcs')!;
+      expect(proto.textContent!.replace(/#[0-9a-f]{6,8}/g, '').trim()).toBe('');
+    }
+    // the Inspector-like rows: one row per variant; C is closed there
+    const rows = kind.querySelector('[data-testid="lab-rows-color"]')!;
+    expect(rows.querySelectorAll('.rr-field')).toHaveLength(3);
+    expect(rows.querySelector('.lcs-strip')).toBeNull();
+  });
+
+  it('the colour popover opens inside the look scope (UL2a)', () => {
+    act(() => root.render(<InputsLabPage />));
+    const swatch = host.querySelector<HTMLButtonElement>('[data-variant="A"] button.lcn-swatch')!;
+    act(() => swatch.click());
+    const pop = host.querySelector('[data-variant="A"] .lcn-popover[role="dialog"]')!;
+    expect(pop.closest('.lab-next')).not.toBeNull();
+    expect(pop.querySelectorAll('[role="slider"]')).toHaveLength(3);
+    expect(pop.querySelectorAll('.lcn-recent button').length).toBeGreaterThan(0);
+  });
+
   it('the app shell renders', () => {
     act(() => root.render(<App />));
     expect(host.textContent).toContain('UI lab');
+    expect(host.querySelector('nav a[href="#inputs"]')).not.toBeNull();
+    expect(host.querySelector('section#inputs .lab-variant')).not.toBeNull();
   });
 
   it.each(LOOK_PRESETS.map((p) => [p.name, p] as const))(

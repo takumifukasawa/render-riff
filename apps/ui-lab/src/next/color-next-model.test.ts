@@ -10,6 +10,7 @@ import {
   hexToRgba,
   hsvaFromHex,
   hsvaToRgba,
+  nudgeChannel,
   placePopover,
   planeAt,
   pushRecent,
@@ -89,6 +90,11 @@ describe('channels', () => {
     expect(channelDrag({ ...red, h: 350 }, 'h', 10, 0, 360).h).toBeCloseTo(0);
     expect(channelDrag({ ...red, h: 10 }, 'h', -20, 0, 360).h).toBeCloseTo(350);
     expect(channelDrag(red, 'a', 50, 0, 100).a).toBe(1);
+  });
+  it('a keyboard nudge wraps the hue and stops the others', () => {
+    expect(nudgeChannel({ ...red, h: 0 }, 'h', -0.01).h).toBeCloseTo(356.4);
+    expect(nudgeChannel(red, 'v', 0.1).v).toBe(1);
+    expect(nudgeChannel(red, 's', -0.25).s).toBe(0.75);
   });
   it('the vertical position in the channel indicator picks the channel (top = H)', () => {
     expect(channelAtY(0, 20)).toBe('h');

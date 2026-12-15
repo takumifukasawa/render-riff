@@ -170,3 +170,53 @@ body {
 .lab-narrow {
   width: 120px;
 }
+/* UL2a: the Inputs lab. Per kind, the variant cards side by side (each wide enough for its
+   prototype), then the Inspector-like panel with every variant in a real row and the shared value */
+.lab-inputs {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.lab-kind > h3 {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.lab-variants {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 300px));
+  gap: 16px;
+  align-items: start;
+}
+.lab-variant-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: #777b84;
+  font-size: 11px;
+}
+.lab-variant-head strong {
+  color: #edeef0;
+  font-size: 13px;
+}
+.lab-variant-note {
+  margin: 0;
+  color: #777b84;
+  font-size: 11px;
+  line-height: 16px;
+}
+.lab-variants-foot {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+  margin-top: 16px;
+}
+.lab-variant-rows {
+  width: 340px;
+  flex: none;
+}
+.lab-readout {
+  color: #b0b4ba;
+  font-size: 12px;
+  white-space: pre;
+}
