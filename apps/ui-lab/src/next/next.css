@@ -8,7 +8,10 @@
  * filter, which decision 0003 bans in the app renderer (styles/no-backdrop-filter.test.ts).
  */
 
-.lab-next {
+/* a kit popup opened from a .lab-next trigger is portaled to <body>, outside .lab-next: it takes
+   the same tokens */
+.lab-next,
+body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
   /* new tokens the target needs (names follow section 4 "変える場所") */
   --vj-input-bg: #212225;
   --vj-input-hover: #272a2d;
@@ -203,20 +206,144 @@
   color: var(--vj-panel-fg);
 }
 
-/* popups: 13 px radius, 9 px padding, translucent + blur. A kit popup is portaled to <body>, so a
-   Select opened from a .lab-next trigger is reached through :has(). */
+/* ---------- popups and menus (UL1b) ----------
+   A floating surface: translucent + blur 6 px + shadow, radius 13 px = 4 px item radius + 9 px
+   padding (concentric). Items 24 px tall, 0 8 px padding; hover / keyboard focus = the accent fill
+   with white text; a fixed-width leading column (status dot, check or empty) keeps labels aligned.
+   Kit popups are portaled to <body>: one opened from a .lab-next trigger is reached through :has()
+   (`aria-haspopup` + `aria-expanded`: a Section head is aria-expanded too, but has no popup). The
+   static copies inside the column match the plain `.lab-next` selectors. */
 .lab-next .rr-popup,
-body:has(.lab-next .rr-select[aria-expanded='true']) .rr-popup.rr-list {
+body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup:is(.rr-list, .rr-menu) {
+  --lab-pop-fg: #edeef0;
+  --lab-pop-sep: #2e3135;
   padding: var(--vj-gap-control);
   border: 0;
   border-radius: var(--vj-radius-popup);
-  background: rgb(33 34 37 / 0.82);
-  box-shadow: var(--vj-shadow-popup);
+  background: rgb(36 38 41 / 0.94);
+  color: var(--lab-pop-fg);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
   backdrop-filter: blur(6px);
 }
-.lab-next .rr-popup .rr-option,
-body:has(.lab-next .rr-select[aria-expanded='true']) .rr-popup.rr-list .rr-option {
+:is(.lab-next .rr-popup, body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup)
+  :is(.rr-option, .rr-menu-item) {
+  gap: var(--vj-gap-related);
+  height: var(--vj-size-control-sm);
+  min-height: 0;
+  padding: 0 8px;
   border-radius: 4px;
+  color: var(--lab-pop-fg);
+  white-space: nowrap;
+  box-shadow: none;
+  outline: 0;
+}
+:is(.lab-next .rr-popup, body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup)
+  :is(
+    .rr-option[data-active='true'],
+    .rr-option:is(:hover, [data-force~='hover']):not([aria-disabled='true']),
+    .rr-menu-item:is(:hover, [data-force~='hover'], :focus-visible):not(
+        :disabled,
+        [aria-disabled='true']
+      )
+  ) {
+  background: var(--vj-accent);
+  color: #fff;
+}
+:is(.lab-next .rr-popup, body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup)
+  :is(.rr-option[aria-disabled='true'], .rr-menu-item:is(:disabled, [aria-disabled='true'])) {
+  background: transparent;
+  color: var(--vj-panel-fg-inert);
+}
+:is(.lab-next .rr-popup, body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup)
+  .rr-menu-sep {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--lab-pop-sep);
+}
+:is(.lab-next .rr-popup, body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup)
+  .rr-menu-key {
+  margin-left: auto;
+  color: var(--vj-icon-fg);
+  font-variant-numeric: tabular-nums;
+}
+:is(.lab-next .rr-popup, body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup)
+  .rr-menu-item:is(:hover, [data-force~='hover'], :focus-visible)
+  .rr-menu-key {
+  color: rgb(255 255 255 / 0.75);
+}
+/* Select options: the leading column holds a check on the chosen option (no inset bar) */
+:is(.lab-next .rr-popup, body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup)
+  .rr-option::before {
+  content: '';
+  flex: none;
+  width: 12px;
+  text-align: center;
+}
+:is(.lab-next .rr-popup, body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup)
+  .rr-option[aria-selected='true']::before {
+  content: '✓';
+}
+
+/* the leading column of a menu item (next/menu-next.tsx) and its status dot */
+.lab-menu-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+}
+.lab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--vj-icon-fg);
+}
+.lab-dot[data-tone='error'] {
+  background: #ff6369;
+}
+.lab-dot[data-tone='warn'] {
+  background: #e5a50a;
+}
+.lab-dot[data-tone='ok'] {
+  background: #2ec27e;
+}
+
+/* triggers: the grey button with a chevron; status only as a small count pill */
+.lab-chevron {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  color: var(--vj-icon-fg);
+}
+.lab-next .rr-btn[aria-haspopup='menu'] {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vj-gap-related);
+}
+.lab-next .rr-btn.lab-more {
+  padding: 0 6px;
+}
+.lab-count {
+  box-sizing: border-box;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: #3a3f45;
+  color: #edeef0;
+  font-size: 11px;
+  font-weight: var(--vj-type-weight-bold);
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-align: center;
+}
+.lab-count[data-tone='error'] {
+  background: #ff6369;
+  color: #111113;
+}
+.lab-count[data-tone='warn'] {
+  background: #e5a50a;
+  color: #111113;
 }
 
 /* ---------- NumberFieldNext (next/NumberFieldNext.tsx) ---------- */

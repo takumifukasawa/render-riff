@@ -11,6 +11,7 @@ import {
   Chip,
   ChipRow,
   ColorField,
+  DropdownMenu,
   FieldRow,
   IconButton,
   NumberField,
@@ -22,11 +23,16 @@ import {
   TextField,
   Toggle,
   type ChipRowItem,
+  type ChipTone,
+  type MenuItem,
   type SelectOption,
 } from '../kit';
 import { InspectorRows } from './InspectorRows';
+import { ChipRowNext } from '../next/ChipRowNext';
+import { Chevron, MenuIcon } from '../next/menu-next';
 
-type Demo = { title: string; note?: string; render: () => ReactNode };
+/** `next` = the right column: a demo may draw a lab part of the target design there (UL1b). */
+type Demo = { title: string; note?: string; render: (next: boolean) => ReactNode };
 
 /** One labelled state of a part (the label is lab text, not a product hint). */
 export function St({ s, children }: { s: string; children: ReactNode }) {
@@ -275,7 +281,13 @@ const CHIPS: ChipRowItem[] = [
   { id: 'idle', tone: 'idle', rank: 0, label: 'iPhone', render: () => <Chip>iPhone</Chip> },
 ];
 
-function ChipDemo() {
+function ChipDemo({ next }: { next: boolean }) {
+  const row = (label: string) =>
+    next ? (
+      <ChipRowNext items={CHIPS} aria-label={label} moreLabel="More status" />
+    ) : (
+      <ChipRow items={CHIPS} aria-label={label} moreLabel="More status" />
+    );
   return (
     <>
       <St s="tones">
@@ -288,9 +300,10 @@ function ChipDemo() {
         <Chip onClick={noop}>Recording 3</Chip>
       </St>
       <St s="row">
-        <div className="lab-fill">
-          <ChipRow items={CHIPS} aria-label="Status" moreLabel="More status" />
-        </div>
+        <div className="lab-fill">{row('Status')}</div>
+      </St>
+      <St s="row, narrow">
+        <div className="lab-narrow">{row('Status narrow')}</div>
       </St>
     </>
   );
@@ -316,6 +329,61 @@ function SectionDemo() {
           <Section title="Material" defaultOpen={false}>
             <span />
           </Section>
+        </div>
+      </St>
+    </>
+  );
+}
+
+const MENU: (MenuItem & { tone?: ChipTone })[] = [
+  { id: 'gpu', label: 'GPU 14 ms', tone: 'warn' },
+  { id: 'err', label: '2 errors', tone: 'error' },
+  { id: 'fps', label: '60 fps', tone: 'ok' },
+  { id: 'sep', label: '', separator: true },
+  { id: 'copy', label: 'Copy report', shortcut: '⌘C' },
+  { id: 'clear', label: 'Clear', enabled: false },
+];
+
+/** The next look gives every item the leading column (a dot or empty), so the labels align. */
+const menuItems = (next: boolean): MenuItem[] =>
+  MENU.map(({ tone, ...i }) =>
+    next && !i.separator ? { ...i, icon: <MenuIcon tone={tone} /> } : i,
+  );
+
+function MenuDemo({ next }: { next: boolean }) {
+  const items = menuItems(next);
+  return (
+    <>
+      <St s="trigger">
+        <DropdownMenu items={items} menuLabel="Status" onRun={noop}>
+          {next ? (
+            <>
+              Status
+              <Chevron />
+            </>
+          ) : (
+            'Status ▾'
+          )}
+        </DropdownMenu>
+      </St>
+      <St s="open (static copy)">
+        <div className="rr-popup rr-menu lab-static-popup" role="presentation">
+          {items.map((i) =>
+            i.separator ? (
+              <div key={i.id} className="rr-menu-sep" />
+            ) : (
+              <div
+                key={i.id}
+                className="rr-menu-item"
+                data-force={i.id === 'err' ? 'hover' : undefined}
+                aria-disabled={i.enabled === false || undefined}
+              >
+                {i.icon}
+                <span className="rr-menu-label">{i.label}</span>
+                {i.shortcut && <span className="rr-menu-key">{i.shortcut}</span>}
+              </div>
+            ),
+          )}
         </div>
       </St>
     </>
@@ -364,7 +432,16 @@ const DEMOS: Demo[] = [
     note: 'invalid shows while typing a bad hex',
     render: () => <ColorDemo />,
   },
-  { title: 'Chip / ChipRow', render: () => <ChipDemo /> },
+  {
+    title: 'Chip / ChipRow',
+    note: 'narrow: the overflow trigger and its menu',
+    render: (next) => <ChipDemo next={next} />,
+  },
+  {
+    title: 'Menu',
+    note: 'the static copy hovers "2 errors"',
+    render: (next) => <MenuDemo next={next} />,
+  },
   { title: 'Section', note: 'hover by pointer', render: () => <SectionDemo /> },
   { title: 'Tabs', note: 'hover by pointer', render: () => <TabsDemo /> },
   { title: 'Inspector rows', render: () => <InspectorRows /> },
@@ -384,8 +461,8 @@ export function ComparePage() {
             <h2>{d.title}</h2>
             {d.note && <p>{d.note}</p>}
           </div>
-          <div className="lab-panel">{d.render()}</div>
-          <div className="lab-panel lab-next">{d.render()}</div>
+          <div className="lab-panel">{d.render(false)}</div>
+          <div className="lab-panel lab-next">{d.render(true)}</div>
         </section>
       ))}
     </div>

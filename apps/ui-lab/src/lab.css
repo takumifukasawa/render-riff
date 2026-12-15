@@ -112,5 +112,10 @@ body {
 /* a copy of the Select list markup, drawn in place so both looks of the popup can be compared */
 .lab-static-popup {
   position: static;
-  width: 10rem;
+  width: max-content;
+  min-width: 10rem;
+}
+/* a fixed narrow box, so the ChipRow overflow (More) shows at any window width */
+.lab-narrow {
+  width: 120px;
 }

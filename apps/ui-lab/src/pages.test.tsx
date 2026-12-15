@@ -36,6 +36,17 @@ describe('ui-lab pages render', () => {
     expect(host.querySelector('.rr-btn')).not.toBeNull();
   });
 
+  it('the next column draws menus with a status column and a chevron trigger (UL1b)', () => {
+    act(() => root.render(<ComparePage />));
+    const menu = host.querySelector('section[aria-label="Menu"]')!;
+    const [cur, next] = [...menu.querySelectorAll('.lab-panel')];
+    expect(next!.querySelector('[aria-haspopup="menu"] .lab-chevron')).not.toBeNull();
+    expect(next!.querySelectorAll('.rr-menu-item .lab-menu-icon').length).toBeGreaterThan(2);
+    expect(next!.querySelector('.lab-dot[data-tone="error"]')).not.toBeNull();
+    // the current column stays the kit's own markup
+    expect(cur!.querySelector('.lab-menu-icon')).toBeNull();
+  });
+
   it('the NumberField prototype page renders its fields and the snap button', () => {
     act(() => root.render(<NumberFieldPage />));
     expect(host.querySelectorAll('[role="spinbutton"]').length).toBeGreaterThan(5);
