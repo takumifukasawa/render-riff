@@ -20,9 +20,17 @@ export type HitTolerances = {
   handleBand: number;
 };
 
+/** UX3: reach of a clip edge to each side (a 12 px zone), AE-like trim. */
+export const CLIP_EDGE_PX = 6;
+/**
+ * UX3: an ease handle takes the top band from the clip edge only when its clip is at least this
+ * wide (px) and the ease is > 0; narrower clips keep the edge (a clip with no ease has no handle).
+ */
+export const HANDLE_MIN_CLIP_PX = 24;
+
 export const DEFAULT_HIT_TOLERANCES: HitTolerances = {
   keyPx: 6,
-  edgePx: 5,
+  edgePx: CLIP_EDGE_PX,
   handlePx: 6,
   handleBand: 0.5,
 };
@@ -84,17 +92,22 @@ export function hitTest(input: HitInput): HitResult {
   }
 
   const clips = row.hitClips ? row.row.clips : [];
+  // UX3: a channel row's tint is empty lane, but the tint's edges still trim the clip
+  const edgeClips = row.hitClips ? clips : row.row.kind === 'channel' ? row.row.clips : [];
   const inBand = y - index * rowHeight <= rowHeight * tol.handleBand;
 
   if (inBand) {
     let best: HitResult | null = null;
     let bestD = Infinity;
     for (const c of clips) {
+      const w = c.duration * viewport.pxPerTick;
+      if (w < HANDLE_MIN_CLIP_PX) continue;
       const hx: [number, 'in' | 'out'][] = [
         [tickToX(viewport, c.start + c.easeIn), 'in'],
         [tickToX(viewport, c.start + c.duration - c.easeOut), 'out'],
       ];
       for (const [px, side] of hx) {
+        if ((side === 'in' ? c.easeIn : c.easeOut) <= 0) continue;
         const d = Math.abs(px - x);
         if (d <= tol.handlePx && d <= bestD) {
           best = { kind: 'ease-handle', row, clip: c, side };
@@ -108,7 +121,7 @@ export function hitTest(input: HitInput): HitResult {
   let edge: HitResult | null = null;
   let edgeD = Infinity;
   let body: RowClip | null = null;
-  for (const c of clips) {
+  for (const c of edgeClips) {
     const x0 = tickToX(viewport, c.start);
     const x1 = tickToX(viewport, c.start + c.duration);
     const reach = Math.min(tol.edgePx, (x1 - x0) / 3);
@@ -122,7 +135,7 @@ export function hitTest(input: HitInput): HitResult {
       edge = { kind: 'clip-edge', row, clip: c, side: 'end' };
       edgeD = d1;
     }
-    if (x >= x0 && x <= x1) body = c;
+    if (row.hitClips && x >= x0 && x <= x1) body = c;
   }
   if (edge) return edge;
   if (body) return { kind: 'clip-body', row, clip: body };
