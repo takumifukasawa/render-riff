@@ -36,6 +36,7 @@ import {
   type TimelineTokens,
 } from './index';
 import { GalleryVariants } from './GalleryVariants';
+import { GalleryTreePicker } from './GalleryTreePicker';
 
 const OPTIONS = [
   { value: 'none', label: 'None' },
@@ -414,6 +415,11 @@ export function PartsGallery() {
               <div key={i}>Row {i + 1}</div>
             ))}
           </ScrollArea>
+        </Card>
+      </div>
+      <div className="rr-gallery-grid">
+        <Card title="TreePicker">
+          <GalleryTreePicker />
         </Card>
       </div>
       <GalleryVariants />

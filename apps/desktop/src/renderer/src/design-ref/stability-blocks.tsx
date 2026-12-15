@@ -24,6 +24,7 @@ import {
   TimelineModeToggle,
   Toggle,
   TrackRow,
+  TreePickerPanel,
 } from '../kit';
 import { TEXT_LONG, TEXT_SHORT, type StableBlock, type StableCtx } from './stable-layout';
 
@@ -312,6 +313,32 @@ export const PART_BLOCKS: StableBlock[] = [
           ]}
         />
       </div>
+    ),
+  },
+  {
+    id: 'treepicker',
+    title: 'TreePicker',
+    states: ['hover', 'disabled'],
+    items: '.rr-tpick, .rr-tpick-list, .rr-tpick-row, .rr-tpick-reason',
+    force: '.rr-tpick-row',
+    render: (c) => (
+      <TreePickerPanel
+        nodes={[
+          {
+            id: 'g',
+            label: 'Group',
+            children: [
+              { id: 'a', label: c.text, disabled: c.disabled, reason: 'Already has a track' },
+              { id: 'b', label: 'Static row' },
+            ],
+          },
+        ]}
+        aria-label="Stable picker"
+        initial={{ expanded: ['g'] }}
+        autoFocus={false}
+        onPick={noop}
+        onClose={noop}
+      />
     ),
   },
   {
