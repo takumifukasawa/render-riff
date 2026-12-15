@@ -211,6 +211,39 @@ describe('deleteSelectionOps', () => {
     expect(d.curves[1]!.keys).toHaveLength(1);
   });
 
+  it('RA1 (0036 amendment, review C3): the last clip of a property track takes the track with it', () => {
+    const a = gestureAsset();
+    const ops = deleteSelectionOps(a, {
+      keys: [kx(400)],
+      clips: [
+        { trackId: 'mv', clipId: 'c1' },
+        { trackId: 'mv', clipId: 'c2' },
+      ],
+    });
+    const b = applyValid(a, ops);
+    // a clipless property track would read as a `+ Track` placeholder (an empty row kept forever)
+    expect(b.tracks.map((t) => t.id)).toEqual(['act', 'p1']);
+  });
+
+  it('RA1 (review C3): on a `+ Track` row the placeholder stays and keeps the row', () => {
+    const a = gestureAsset();
+    a.tracks = a.tracks.filter((t) => t.id !== 'act');
+    a.tracks.unshift({ id: 'Cam', kind: 'property', binding: 'Cam', clips: [] });
+    const b = applyValid(
+      a,
+      deleteSelectionOps(a, {
+        keys: [],
+        clips: [
+          { trackId: 'mv', clipId: 'c1' },
+          { trackId: 'mv', clipId: 'c2' },
+        ],
+      }),
+    );
+    expect(b.tracks.map((t) => t.id)).toEqual(['Cam', 'p1']);
+    const rows = buildRows({ asset: b, scene: sceneOf(ent('e1', 'Cam')), declaredParams: null });
+    expect(rows.map((r) => r.id)).toContain('binding:Cam');
+  });
+
   it('removes clips (with their keys) and ignores stale refs', () => {
     const a = gestureAsset();
     const ops = deleteSelectionOps(a, {

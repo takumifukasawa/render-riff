@@ -281,12 +281,27 @@ export type SelectionToDelete = { keys: readonly KeyRef[]; clips?: readonly Clip
 export function deleteSelectionOps(start: TimelineAsset, sel: SelectionToDelete): DocOp[] {
   const ops: DocOp[] = [];
   const deletedClips = new Set<string>();
+  const clipOps: { ref: ClipRef; op: DocOp }[] = [];
   for (const c of sel.clips ?? []) {
     const id = `${c.trackId}\u0000${c.clipId}`;
     if (deletedClips.has(id) || !findClip(start, c)) continue;
     deletedClips.add(id);
-    ops.push({ op: 'remove', path: clipPath(c) });
+    clipOps.push({ ref: c, op: { op: 'remove', path: clipPath(c) } });
   }
+  // RA1 (0036 amendment 2026-12-15): a property track that loses its last clip goes with it; left
+  // clipless it would read as a `+ Track` placeholder and keep its entity row for good
+  const emptied = new Set(
+    start.tracks
+      .filter(
+        (t) =>
+          t.kind === 'property' &&
+          t.clips.length > 0 &&
+          t.clips.every((c) => deletedClips.has(`${t.id}\u0000${c.id}`)),
+      )
+      .map((t) => t.id),
+  );
+  for (const { ref, op } of clipOps) if (!emptied.has(ref.trackId)) ops.push(op);
+  for (const id of emptied) ops.push({ op: 'remove', path: ['tracks', id] });
   // Per clip: curve index -> selected key indices.
   const perClip = new Map<string, { ref: ClipRef; curves: Map<number, Set<number>> }>();
   for (const r of sel.keys) {
