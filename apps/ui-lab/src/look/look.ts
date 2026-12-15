@@ -96,6 +96,12 @@ const NEXT = { tone: 'next', style: 'soft' } as const;
 
 export const LOOK_PRESETS: readonly LookPreset[] = [
   { name: 'Current next', look: DEFAULT_SHAPE },
+  // the look the user picked on 2026-12-15 (docs/plans/active/ui-design-research.md, decision log)
+  {
+    name: 'Chosen 2026-12-15',
+    look: { font: 'geist', size: 11, weight: 400, height: 18, pad: 8, radius: 3, ...NEXT },
+    accent: 'orange',
+  },
   {
     name: 'Tweeq',
     look: { font: 'system', size: 12, weight: 400, height: 24, pad: 9, radius: 4, ...NEXT },
