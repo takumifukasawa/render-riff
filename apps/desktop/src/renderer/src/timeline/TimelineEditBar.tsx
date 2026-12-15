@@ -72,6 +72,21 @@ const session: {
   rowClosed: ReadonlySet<string>;
 } = { toolbar: { expanded: [ENTITIES_GROUP] }, params: {}, rowClosed: new Set() };
 
+/**
+ * The toolbar picker's start state: the kept one, with "Entities" open while there is a Hierarchy
+ * selection (0036 §2 Q4: `+ Track`, Enter adds it, even after the group was collapsed by hand).
+ */
+function toolbarInitial(preferredId: string | null): Partial<TreePickerState> {
+  const kept = session.toolbar;
+  if (preferredId === null || kept.expanded?.includes(ENTITIES_GROUP)) return kept;
+  return { ...kept, expanded: [...(kept.expanded ?? []), ENTITIES_GROUP] };
+}
+
+/** RA1 (review M1): after a pick the next opening starts from the tree, so Enter adds the selection. */
+const clearToolbarQuery = () => {
+  session.toolbar = { ...session.toolbar, query: '' };
+};
+
 /** The test id of a row's `+` (the row picker opens next to it). */
 export const rowAddTestId = (rowId: string): string => `timeline-plus-${rowId}`;
 
@@ -191,6 +206,7 @@ export function TimelineEditBar({ addKeyRef, pickerRef, ...p }: TimelineEditBarP
   const pickToolbar = (leafId: string) => {
     const pick = model ? toolbarPick(model, leafId) : null;
     if (!pick) return;
+    clearToolbarQuery();
     if (pick.kind === 'entity') return addEntity(pick.id);
     setToolbarAt(null);
     trackWith(pick.choice, '', null, p.playheadTick()); // Q5: a param track at once
@@ -352,7 +368,7 @@ export function TimelineEditBar({ addKeyRef, pickerRef, ...p }: TimelineEditBarP
           aria-label="Add track"
           searchLabel="Search entities and params"
           preferredId={toolbarPreferredId(model)}
-          initial={session.toolbar}
+          initial={toolbarInitial(toolbarPreferredId(model))}
           onStateChange={(st) => (session.toolbar = st)}
           testId="timeline-add-track-picker"
           onPick={pickToolbar}
