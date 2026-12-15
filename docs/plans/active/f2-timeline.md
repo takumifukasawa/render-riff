@@ -310,3 +310,16 @@ Order: CE0 -> (CE1 ∥ CE-perf ∥ CE2 after TP1 / TP2 merge ∥ CE-kit after TP
 - 2026-12-15: FX1 merged (agent check pass=18 fail=2 before its last 2 test fixes; I re-ran narrow + stage3 + inspector + api-commands alone: narrow / stage3 failed once at load 5-10, then narrow + stage3 passed 37/37 on FX1 and on stage4 without FX1: intermittent, tech-debt entry): `scene.deselect` ("Deselect all") on Escape in Hierarchy / Scene view / Inspector; off in text fields, CodeMirror, open menus / dialogs / tooltips, the Timeline panel, gizmo drag, Pilot, Hierarchy drag, number scrub (kit/escape-claims.ts). Review fixes done.
 - 2026-12-15: final `--full` on 02f3a76: pass=22 fail=2 (03:20-03:43, load 7-12). format: only the user's untracked `sketches/timelines/timeline*.timeline.json` (left for the user). e2e: narrow (single read before mount, fixed in TK2: 26 passed x3), scene-gizmo SC04 (known intermittent, tech-debt 2026-12-05; fails with FX1's Escape row removed too), sdf T416 A5 (load-sensitive perf). TK2 merged.
 - 2026-12-15: Slice CL (clip operations) and the follow-ups RC5-RC7, RI1, TK1, TK2, FX1, FX2 done. Next: slice C (audio / events).
+
+## Second hands-on (user, 2026-12-15)
+
+| ID | Finding / request | Task |
+|---|---|---|
+| H1 | Detail row moves when Interpolation is Ease (the easing select appears): inputs must not move (0017) | UX1 |
+| H2 | `+ Track` menu cannot scroll when long | UX2 |
+| H3 | Deleting the only key of z removes the whole z row: hard to understand | asked (UE keeps the track; AE turns the stopwatch off) |
+| H4 | Position can be added twice (duplicate tracks) | UX2 |
+| H5 | Scene view / Game view show "Output not running" | OUT1 (investigate first) |
+| H6 | Right-click in Dope / Curves to add / edit keys; double-click in Curves adds a key | UX3 |
+| H7 | Buttons next to the seek bar: previous / next key | UX1 |
+| H8 | Drag a clip's start / end to resize, AE-like (exists in gesture-clips; check hit zones / discoverability on the compound bar) | UX3 |
