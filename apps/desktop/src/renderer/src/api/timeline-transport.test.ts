@@ -83,6 +83,14 @@ describe('seek params', () => {
       expect(isApiError(e) && e.apiError.data).toEqual({ path: ['frame'] });
     }
   });
+  it('CA4: takes scrub (a boolean) beside the one target', () => {
+    expect(parseSeekParams({ tick: 5, scrub: true })).toEqual({ tick: 5, scrub: true });
+    expect(seekProblem({ scrub: false })).toContain('exactly one');
+    expect(seekProblem({ tick: 5, scrub: 1 })).toContain('scrub must be a boolean');
+    expect(() => parseSeekParams({ tick: 5, scrub: 'y' })).toThrow(
+      expect.objectContaining({ apiError: expect.objectContaining({ data: { path: ['scrub'] } }) }),
+    );
+  });
 });
 
 describe('preview params', () => {

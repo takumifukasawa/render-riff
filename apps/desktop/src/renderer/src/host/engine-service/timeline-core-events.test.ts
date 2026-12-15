@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   createModuleRegistry,
   createScriptRunner,
+  defineComponent,
+  defineModule,
+  execScriptRunner,
+  registerModule,
+  setPlayingScriptRunner,
+  type ComponentEventInfo,
   type ComponentItem,
   type Scene,
 } from '@render-riff/scene';
@@ -72,7 +78,8 @@ function setup(
   timelines: TimelineSnapshot['timelines'] = [{ name: 'intro', status: 'ok', timeline: intro }],
 ) {
   const runner = createScriptRunner({ registry: createModuleRegistry() });
-  const core = createTimelineCore(runner.timelineStack, () => {});
+  const warnings: string[] = [];
+  const core = createTimelineCore(runner.timelineStack, (m) => void warnings.push(m));
   setTimelineSnapshot(core, { seq: 1, timelines });
   const run = (dt = 0.1): readonly TimelineFiredEvent[] => {
     evaluateTimelineCore(core, s, dt, 1);
@@ -80,7 +87,7 @@ function setup(
   };
   const ids = (f: readonly TimelineFiredEvent[]): string[] =>
     f.map((e) => `${e.director.component}:${e.entity}:${e.event}@${e.tick}`);
-  return { core, run, ids };
+  return { core, run, ids, warnings };
 }
 
 describe('fired list (0037 §6.1, §6.3)', () => {
@@ -147,6 +154,16 @@ describe('fired list (0037 §6.1, §6.3)', () => {
     ]);
     setTimelineCorePlaying(bad.core, true);
     expect(bad.ids(bad.run())).toEqual(['d2:ball:outro@0']);
+  });
+
+  it('CA3 (0037 §6.4): two directors with the same timeline: one bind-time warning per track', () => {
+    const t = setup(scene(director('d1'), director('d2')));
+    setTimelineCorePlaying(t.core, true);
+    expect(t.ids(t.run())).toEqual(['d1:cube:hit@0', 'd2:cube:hit@0']);
+    t.run();
+    const dup = t.warnings.filter((w) => w.includes('event track'));
+    expect(dup).toHaveLength(2); // ev-cube, ev-ball (ev-nobody is unresolved)
+    expect(dup[0]).toMatch(/event track ev-cube of intro on cube .*d1.*d2.*once per director/);
   });
 
   it('a seek arms its tick: the first playing frame after the seek frame fires it once', () => {
@@ -243,5 +260,65 @@ describe('marker pass bench in the core (0037 §9)', () => {
     expect(total).toBeGreaterThan(0);
     expect(t.core.firedPool.length).toBeLessThan(50);
     expect(ms).toBeLessThan(0.05);
+  });
+});
+
+/** CA3 (0037 §6): the runner calls the handlers of the core's fired list (as engine-service wires it). */
+describe('core + runner: event handlers', () => {
+  function wired(s: Scene, timelines: TimelineSnapshot['timelines']) {
+    const calls: { who: string; arg: unknown; info: ComponentEventInfo }[] = [];
+    const H = defineComponent({
+      id: 'h',
+      events: {
+        hit: (self, _ctx, arg, info) => void calls.push({ who: self.entity.id, arg, info }),
+        outro: (self, _ctx, arg, info) => void calls.push({ who: self.entity.id, arg, info }),
+      },
+    });
+    const registry = createModuleRegistry();
+    registerModule(registry, defineModule({ name: 'project', components: [H] }));
+    let core: ReturnType<typeof createTimelineCore> | null = null;
+    const runner = createScriptRunner({
+      registry,
+      evaluateTimeline: () => (evaluateTimelineCore(core!, s, 0.1, 1), null),
+      timelineEvents: () => timelineCoreFired(core!),
+    });
+    core = createTimelineCore(runner.timelineStack, () => {});
+    setTimelineSnapshot(core, { seq: 1, timelines });
+    setTimelineCorePlaying(core, true);
+    setPlayingScriptRunner(runner, true);
+    const frame = () => execScriptRunner(runner, s, { time: 0, dt: 0.1, steps: 0, fixedDt: 0.01 });
+    return { calls, frame };
+  }
+  const withH = (s: Scene): Scene => ({
+    ...s,
+    entities: s.entities.map((e) =>
+      e.id === 'dir' ? e : { ...e, components: [{ id: 'hc', type: 'h', data: {} }] },
+    ),
+  });
+
+  it('a marker calls the handler once with a cloned arg and info; director 2 fires under a bad main file', () => {
+    const t = wired(withH(scene(director('d1'))), [
+      { name: 'intro', status: 'ok', timeline: intro },
+    ]);
+    t.frame(); // [0, 100]: hit@0 (cube), a@100 / b@100 have no handler
+    t.frame();
+    expect(t.calls.map((c) => `${c.who}@${c.info.tick}`)).toEqual(['cube@0']);
+    expect(t.calls[0]!.info).toEqual({
+      tick: 0,
+      time: 0,
+      director: { entity: 'dir', component: 'd1', timeline: 'intro' },
+    });
+
+    const outro = asset([{ id: 'o', binding: 'Ball', markers: [mk(0, 'outro', { k: [1] })] }]);
+    const b = wired(withH(scene(director('d1'), director('d2', { timeline: 'outro' }))), [
+      { name: 'intro', status: 'bad', problems: ['x'], kept: false },
+      { name: 'outro', status: 'ok', timeline: outro },
+    ]);
+    b.frame();
+    expect(b.calls.map((c) => `${c.who}:${c.info.director.component}`)).toEqual(['ball:d2']);
+    expect(b.calls[0]!.arg).toEqual({ k: [1] });
+    expect(b.calls[0]!.arg).not.toBe(
+      outro.tracks[0]!.kind === 'event' && outro.tracks[0]!.markers[0]!.arg,
+    );
   });
 });

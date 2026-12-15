@@ -270,6 +270,46 @@ input.rr-text.rr-number {
   caret-color: var(--vj-control-caret);
 }
 
+/* combobox (CA7): an editable field with suggestions; warn = a value the caller does not know */
+.rr-combobox {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+.rr-combobox[data-tone='warn'] > .rr-text {
+  border-color: var(--vj-state-warn-border);
+  color: var(--vj-state-warn-border);
+}
+.rr-option-detail {
+  flex: 0 1 auto;
+  max-width: 50%;
+  color: var(--vj-panel-fg-muted);
+  font-size: var(--vj-type-size-xs);
+}
+
+/* CA7: the timeline marker popover (fixed size; the note line is always there) */
+.rr-tl-marker-pop {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-1);
+  box-sizing: border-box;
+  width: 20rem;
+  padding: var(--vj-space-2);
+}
+.rr-tl-marker-pop-note {
+  margin: 0;
+  height: var(--vj-control-h);
+  line-height: var(--vj-control-h);
+  color: var(--vj-panel-fg-muted);
+  font-size: var(--vj-type-size-xs);
+}
+.rr-tl-marker-pop-note[data-tone='warn'] {
+  color: var(--vj-state-warn-border);
+}
+.rr-tl-marker-pop-note[data-tone='error'] {
+  color: var(--vj-state-danger-fg);
+}
+
 /* select */
 .rr-select-wrap {
   position: relative;
@@ -2594,7 +2634,9 @@ button.rr-tree-toggle {
   width: var(--vj-size-select);
 }
 .rr-tl-detail-name {
-  flex: 0 1 var(--vj-size-slot-wide);
+  /* FX3: a fixed box, so the fields after it never move with the name */
+  flex: none;
+  width: var(--vj-size-slot-wide);
   min-width: 0;
   color: var(--vj-panel-fg);
 }
@@ -2620,6 +2662,10 @@ button.rr-tree-toggle {
 }
 .rr-tl-detail-slot-label {
   width: var(--vj-size-slot-label);
+}
+/* CA7: a marker's one-line JSON arg */
+.rr-tl-detail-slot[data-slot='arg'] {
+  width: calc(2 * var(--vj-size-select));
 }
 .rr-tl-detail-label {
   flex: none;

@@ -59,6 +59,7 @@ function setup(onBegin: () => void = () => {}) {
               Spin: defineComponent({
                 id: 'spin',
                 props: { v: prop.number({ default: version }) },
+                events: { pulse: () => {}, flash: () => {} },
               }),
             },
       ),
@@ -173,6 +174,8 @@ describe('script project', () => {
         file: 'scripts/spin.ts',
         exportName: 'Spin',
         props: [expect.objectContaining({ key: 'v', kind: 'number', default: 1 })],
+        // CA3 (0037 §5.2): the marker event names it handles, in declaration order
+        events: ['pulse', 'flash'],
       },
     ]);
     expect(activeComponentDefinitions(registry).map((d) => d.id)).toContain('spin');

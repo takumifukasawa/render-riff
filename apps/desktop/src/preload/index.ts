@@ -18,6 +18,7 @@ import { createSessionValuesApi } from './session-values';
 import { createScriptsApi, createScriptToolsApi, createScriptTrustApi } from './scripts';
 import { createSketchApi } from './sketch';
 import { createAudioFilesApi } from './audio';
+import { createOutputAudioApi } from './output-audio';
 import { createTimelineFilesApi } from './timeline';
 import { createAssetsApi, createSceneApi, createUiLayoutApi } from './ui-layout';
 import type { PlacementState } from '../shared/output-placement';
@@ -109,11 +110,14 @@ const full: PreloadApi = {
   chrome: createChromeApi(ipcRenderer),
   playSettings: {
     get: () => ipcRenderer.invoke(CHANNELS.playSettingsGet) as Promise<PlaySettings>,
+    // re-pick the known keys so nothing else rides along (main merges what is given)
     set: (s) =>
       ipcRenderer.invoke(CHANNELS.playSettingsSet, {
-        startStandalone: s.startStandalone,
+        ...(s.startStandalone !== undefined ? { startStandalone: s.startStandalone } : {}),
+        ...(s.avOffsetMs !== undefined ? { avOffsetMs: s.avOffsetMs } : {}),
       }) as Promise<PlaySettings>,
   },
+  outputAudio: createOutputAudioApi(ipcRenderer, location.search),
   engine: createEnginePortApi(
     ipcRenderer,
     (ports) => {

@@ -26,6 +26,7 @@ import {
 } from './gesture-refs';
 import type { FlatRow, HitResult, RowKey, Viewport } from './view-model';
 import { xToTick } from './view-model';
+import { currentMarkerRef, isMarkerRef, MARKER_CURVE, markerRef } from './marker-edit';
 
 export type PanelSelection = {
   readonly keys: readonly KeyRef[];
@@ -79,11 +80,17 @@ export function keyRefsAt(asset: TimelineAsset, fr: FlatRow, key: RowKey): KeyRe
   const keys = fr.hasChildren ? fr.row.keys.filter((k) => k.tick === key.tick) : [key];
   const out: KeyRef[] = [];
   for (const k of keys) {
-    if (k.kind !== 'key') continue;
-    const r = keyRefFromRowKey(asset, k);
+    const r = rowKeyRef(asset, k);
     if (r) out.push(r);
   }
   return out;
+}
+
+/** CA7: the selection ref of a drawn key or event marker (`marker-edit.ts` `markerRef`). */
+export function rowKeyRef(asset: TimelineAsset, k: RowKey): KeyRef | null {
+  if (k.kind === 'marker')
+    return k.markerId === undefined ? null : markerRef(k.trackId, { id: k.markerId, tick: k.tick });
+  return keyRefFromRowKey(asset, k);
 }
 
 /** Press on keys: the next selection, and whether the pressed keys are selected afterwards. */
@@ -155,7 +162,7 @@ export function planPress(
         kind: 'drag',
         spec: { kind: 'key-move', anchor: refs[0]! },
         selection: r.selection,
-        label: 'Move keys',
+        label: refs.every(isMarkerRef) ? 'Move markers' : 'Move keys',
       };
     }
     case 'ease-handle':
@@ -215,8 +222,8 @@ export function keysInRect(
     const fr = rows[i]!;
     if (!fr.hitKeys) continue;
     for (const k of fr.row.keys) {
-      if (k.kind !== 'key' || k.tick < t0 || k.tick > t1) continue;
-      const r = keyRefFromRowKey(asset, k);
+      if (k.tick < t0 || k.tick > t1) continue;
+      const r = rowKeyRef(asset, k);
       if (!r || seen.has(keyRefId(r))) continue;
       seen.add(keyRefId(r));
       out.push(r);
@@ -253,18 +260,30 @@ export function marqueeSelection(
 export function pruneSelection(asset: TimelineAsset, sel: PanelSelection): PanelSelection {
   const keys = resolveKeyRefs(asset, sel.keys);
   const clips = sel.clips.filter((c) => findClip(asset, c));
-  if (keys.length === sel.keys.length && clips.length === sel.clips.length) return sel;
+  if (
+    keys.length === sel.keys.length &&
+    keys.every((k, i) => k === sel.keys[i]) &&
+    clips.length === sel.clips.length
+  )
+    return sel;
   return { keys, clips };
 }
 
 /** Id of a drawn key: track / clip / curve / ABSOLUTE tick (`RowKey` carries absolute ticks). */
 export const rowKeyDrawId = (k: RowKey): string =>
-  `${k.trackId}/${k.clipId ?? ''}/${k.curve}/${k.tick}`;
+  k.kind === 'marker'
+    ? `${k.trackId}/${k.markerId ?? ''}/${MARKER_CURVE}/${k.tick}`
+    : `${k.trackId}/${k.clipId ?? ''}/${k.curve}/${k.tick}`;
 
-/** The drawn ids (`rowKeyDrawId`) of the selected keys. */
+/** The drawn ids (`rowKeyDrawId`) of the selected keys (and markers, CA7). */
 export function selectedKeyDrawIds(asset: TimelineAsset, sel: PanelSelection): Set<string> {
   const out = new Set<string>();
   for (const r of sel.keys) {
+    if (isMarkerRef(r)) {
+      const m = currentMarkerRef(asset, r);
+      if (m) out.add(`${m.trackId}/${m.clipId}/${MARKER_CURVE}/${m.tick}`);
+      continue;
+    }
     const found = findClip(asset, r);
     if (found) out.add(`${r.trackId}/${r.clipId}/${r.curve}/${found.clip.start + r.tick}`);
   }

@@ -22,6 +22,7 @@ describe('script errors in diagnostics.get (RV02, 0022 E: stage Script)', () => 
     const s = createScriptErrors();
     addScriptError(s, thrown);
     addScriptError(s, { ...thrown, file: 'scripts/mover.ts', line: 12 });
+    addScriptError(s, { ...thrown, stage: 'event', event: 'hit' });
     addScriptError(s, {
       kind: 'system',
       module: 'project',
@@ -48,6 +49,17 @@ describe('script errors in diagnostics.get (RV02, 0022 E: stage Script)', () => 
         line: 12,
         col: null,
         message: 'Cube (e1/c1): update threw: boom',
+        stage: 'Script',
+      },
+      {
+        function: 'testMover',
+        componentType: 'testMover',
+        file: '',
+        path: '',
+        line: null,
+        col: null,
+        // CA3 (0037 §6.5): a timeline event handler names the event
+        message: 'Cube (e1/c1): event "hit" threw: boom',
         stage: 'Script',
       },
       {

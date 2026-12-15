@@ -127,6 +127,11 @@ describe('timeline edit commands (TB5)', () => {
         'trimClipEnd',
         'addTrack', // AT4
         'addTrackToRow',
+        'addEventTrack', // CA7
+        'addMarker',
+        'editMarker',
+        'copyMarkers',
+        'pasteMarkers',
         'setTempo', // CA6
         'tempoAtPlayhead',
         'setTimeUnit',

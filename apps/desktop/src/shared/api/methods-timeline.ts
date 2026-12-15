@@ -28,6 +28,19 @@ export type ApiTimelineState = {
   previewing: boolean;
   /** Scene seq of the last frame that evaluated (null: none yet). */
   seq: number | null;
+  /**
+   * CA4 (0037 §3.14): what drives the clock: `audio` (the timeline's audio on the output's audio
+   * context) or `accumulated` (host time).
+   */
+  clock?: 'audio' | 'accumulated';
+  /** CA4 (0037 §3.9): the timeline audio's state; `reason` for `silent` / `fallback`. */
+  audio?: {
+    state: 'none' | 'loading' | 'ready' | 'silent' | 'fallback';
+    reason?: string;
+    muted?: boolean;
+  };
+  /** CA4: wall clock (ms) of the director's last evaluation (ahead by the audio hold; 0: never). */
+  evalAt?: number;
 };
 
 /**
@@ -42,6 +55,12 @@ export type TimelineSeekParams = {
   frame?: number;
   seconds?: number;
   director?: TimelineDirectorParam;
+  /**
+   * CA4 (0037 §3.8): a scrub step (`true` per step while dragging, `false` on release). While
+   * scrubbing the director holds: paused, no audio, no events; the release resumes the playing
+   * state from before, armed at the release tick. Absent: a one-shot seek.
+   */
+  scrub?: boolean;
 };
 
 export type TimelinePreviewParams = { on?: boolean; director?: TimelineDirectorParam };
@@ -145,6 +164,16 @@ const STATE_SCHEMA = {
     playing: { type: 'boolean' },
     previewing: { type: 'boolean' },
     seq: { type: ['integer', 'null'] },
+    clock: { enum: ['audio', 'accumulated'] },
+    audio: {
+      type: 'object',
+      properties: {
+        state: { enum: ['none', 'loading', 'ready', 'silent', 'fallback'] },
+        reason: { type: 'string' },
+        muted: { type: 'boolean' },
+      },
+    },
+    evalAt: { type: 'number' },
   },
 } as const;
 
@@ -153,7 +182,7 @@ export const TIMELINE_API_METHODS: readonly ApiMethodSpec[] = [
     name: 'timeline.state',
     target: 'output',
     summary:
-      'A director now (several directors each have their own clock and stack in scene order, the later on top): {director {entity, component, timeline} | null, tick, frame, seconds, playing, previewing, seq}. seq = the scene seq of the last frame that evaluated it (afterSeq of scene.get / capture).' +
+      "A director now (several directors each have their own clock and stack in scene order, the later on top): {director {entity, component, timeline} | null, tick, frame, seconds, playing, previewing, seq, clock, audio, evalAt}. seq = the scene seq of the last frame that evaluated it (afterSeq of scene.get / capture). clock: audio = a timeline with audio runs on the output's audio context (the picture follows the heard sound; after Play / resume / seek it holds the start tick for the output latency, about 10-250 ms, and evalAt = the wall time (ms) of the evaluation lies ahead by that hold), accumulated = host time. audio.state: none | loading (Play waits up to 2 s at the start tick) | ready | silent (background mode: nothing sounds) | fallback (cannot sound: reason; the clock runs on host time from the current tick); muted = the editor muted it." +
       DIRECTOR_NOTE,
     params: DIRECTOR_PARAMS,
     result: STATE_SCHEMA,
@@ -287,7 +316,7 @@ export const TIMELINE_API_METHODS: readonly ApiMethodSpec[] = [
     name: 'timeline.seek',
     target: 'output',
     summary:
-      'Move a director to one of tick / frame / seconds (exactly one, >= 0; in Edit the playhead moves even without Preview). Answers timeline.state after the frame that evaluated it: wait scene.get / capture on its seq. Refused with disabled while the scene has no director.' +
+      'Move a director to one of tick / frame / seconds (exactly one, >= 0; in Edit the playhead moves even without Preview). Answers timeline.state after the frame that evaluated it: wait scene.get / capture on its seq. Refused with disabled while the scene has no director. A seek fires no event markers; a playing director keeps playing from the new tick (its audio restarts there) and a marker exactly at it fires once when played. scrub: true = one step of a drag: the director holds there (paused, silent, no events) until a seek without scrub: true (scrub: false on release) resumes the state from before the drag.' +
       DIRECTOR_NOTE,
     params: {
       type: 'object',
@@ -296,6 +325,7 @@ export const TIMELINE_API_METHODS: readonly ApiMethodSpec[] = [
         frame: { type: 'number', minimum: 0 },
         seconds: { type: 'number', minimum: 0 },
         director: TIMELINE_DIRECTOR_PARAM_SCHEMA,
+        scrub: { type: 'boolean' },
       },
       // Exactly one of tick / frame / seconds (the optional director is free).
       oneOf: [{ required: ['tick'] }, { required: ['frame'] }, { required: ['seconds'] }],

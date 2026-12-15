@@ -10,6 +10,7 @@
  *   An instance that never ran enabled is dropped without hooks.
  * - Frame order: lifecycle (destroy / disable, then enable / start) -> update-before systems ->
  *   timeline evaluation (TL05: the injected `evaluateTimeline`) -> onSeek (when it seeked) ->
+ *   event handlers of the markers it passed (CA3: `timelineEvents`, Play only) ->
  *   onTimeline (only while it returns a clock) -> (fixedUpdate-before systems -> fixedUpdate
  *   -> fixedUpdate-after systems) x `steps` -> update -> update-after systems -> lateUpdate-before
  *   systems -> lateUpdate -> lateUpdate-after systems. Instances run in scene order, then
@@ -98,6 +99,7 @@ import {
   type AnyComponentDefinition,
   hostTimeline,
   type ComponentHookName,
+  type ComponentEventInfo,
   type ComponentSelf,
   type ComponentStageName,
   type EntityRef,
@@ -137,6 +139,8 @@ export type ScriptErrorReport =
       entityName: string;
       component: string;
       stage: ComponentStageName;
+      /** CA3: stage `event`: the marker's event name (the handler that threw). */
+      event?: string;
       message: string;
       error: unknown;
     }
@@ -159,6 +163,8 @@ export type ScriptRunnerOptions = {
   resolveParam?: (id: string) => number | undefined;
   /** TL05: see `ScriptRunner.evaluateTimeline`. */
   evaluateTimeline?: TimelineEvaluator;
+  /** CA3: see `ScriptRunner.timelineEvents`. */
+  timelineEvents?: TimelineEventSource;
 };
 
 /**
@@ -169,6 +175,29 @@ export type ScriptRunnerOptions = {
  */
 export type TimelineEvaluator = (ctx: ScriptContext, f: RunnerFrame) => TimelineEvaluation | null;
 export type TimelineEvaluation = { clock: ScriptTimeline; seeked?: boolean };
+
+/**
+ * CA3 (decision 0037 §6.1, §6.3): one marker the timeline evaluation of this frame passed (the
+ * host's `timelineCoreFired` entries fit). Read during the frame only (the host reuses entries);
+ * `arg` is the marker's own value: the runner clones it per call.
+ */
+export type TimelineFiredMarker = {
+  readonly director: {
+    readonly entity: string;
+    readonly component: string;
+    readonly timelineName: string;
+  };
+  readonly tick: number;
+  readonly time: number;
+  /** The bound entity's id. */
+  readonly entity: string;
+  readonly event: string;
+  readonly arg: unknown;
+  readonly trackId: string;
+  readonly markerId: string;
+};
+/** CA3: the markers the last timeline evaluation passed (directors in scene order, then pass order). */
+export type TimelineEventSource = () => readonly TimelineFiredMarker[];
 
 type InstanceState = 'enabled' | 'disabled' | 'failed';
 
@@ -202,6 +231,11 @@ export type ScriptRunner = {
   readonly resolveParam: (id: string) => number | undefined;
   /** TL05: the timeline evaluation (null = none: the host clock, no onTimeline). */
   evaluateTimeline: TimelineEvaluator | null;
+  /**
+   * CA3 (0037 §6.1): the markers the timeline evaluation passed; read right after it in Play
+   * (null = none). Only while `evaluateTimeline` is set.
+   */
+  timelineEvents: TimelineEventSource | null;
   /** TL05: what `ctx.timeline` reads right now. */
   timeline: ScriptTimeline;
   playing: boolean;
@@ -286,6 +320,7 @@ export function createScriptRunner(o: ScriptRunnerOptions = {}): ScriptRunner {
     onError: o.onError ?? (() => {}),
     resolveParam: o.resolveParam ?? (() => undefined),
     evaluateTimeline: o.evaluateTimeline ?? null,
+    timelineEvents: o.timelineEvents ?? null,
     timeline: hostTimeline(0, 0),
     playing: false,
     preview: false,
@@ -365,6 +400,14 @@ export function setTimelineEvaluatorScriptRunner(
   evaluate: TimelineEvaluator | null,
 ): void {
   r.evaluateTimeline = evaluate;
+}
+
+/** CA3: sets (or clears with null) the fired-marker source; see `ScriptRunner.timelineEvents`. */
+export function setTimelineEventsScriptRunner(
+  r: ScriptRunner,
+  source: TimelineEventSource | null,
+): void {
+  r.timelineEvents = source;
 }
 
 /**
@@ -835,10 +878,66 @@ function evaluateTimelineStage(r: ScriptRunner, ctx: ScriptContext, f: RunnerFra
   if (evaluated) {
     r.timeline = evaluated.clock;
     if (evaluated.seeked) runTimelineHook(r, 'onSeek', ctx);
-    runTimelineHook(r, 'onTimeline', ctx);
   } else {
     r.timeline = hostTimeline(f.time, f.dt);
   }
+  // CA3 (0037 §6.1): Play only (never Edit Preview), also when the main director has no clock
+  if (r.playing && r.evaluateTimeline && r.timelineEvents) fireTimelineEvents(r, ctx);
+  if (evaluated) runTimelineHook(r, 'onTimeline', ctx);
+}
+
+/**
+ * CA3 (0037 §6.3-§6.6): calls `events[name]` of every enabled, not failed component of each
+ * fired marker's entity (list order). A name no component on the entity declares warns once per
+ * (director, track, name). Panic Safe skips the pass (no project definitions).
+ */
+function fireTimelineEvents(r: ScriptRunner, ctx: ScriptContext): void {
+  const fired = r.timelineEvents!();
+  if (fired.length === 0 || r.holdProject) return;
+  for (const m of fired) {
+    const entity = r.byId.get(m.entity);
+    let handled = false;
+    let info: ComponentEventInfo | null = null;
+    for (const item of entity?.components ?? []) {
+      const inst = r.instances.get(instanceKey(m.entity, item));
+      const def = inst?.def ?? r.defs.get(item.type);
+      const fn =
+        def?.events && Object.hasOwn(def.events, m.event) ? def.events[m.event] : undefined;
+      if (typeof fn !== 'function') continue;
+      handled = true;
+      if (!inst || inst.state !== 'enabled') continue;
+      info ??= eventInfo(m);
+      const arg = cloneArg(m.arg);
+      const at = info;
+      guardHook(
+        r,
+        inst,
+        'event',
+        () => fn(inst.self as unknown as ComponentSelf<PropsSchema>, ctx, arg, at),
+        m.event,
+      );
+    }
+    if (!handled) {
+      const d = m.director;
+      scriptWarnOnce(
+        `event\u0000${d.entity}\u0000${d.component}\u0000${m.trackId}\u0000${m.event}`,
+        `[timeline] no component on ${entity ? entity.name : `entity ${m.entity} (gone)`} handles "${m.event}" (event track ${m.trackId} of timeline ${d.timelineName}, director ${d.entity}/${d.component})`,
+      );
+    }
+  }
+}
+
+/** A marker's `arg` (validated JSON, <= 4 KB) as a fresh copy per call (primitives as they are). */
+const cloneArg = (v: unknown): unknown =>
+  v !== null && typeof v === 'object' ? (JSON.parse(JSON.stringify(v)) as unknown) : v;
+
+function eventInfo(m: TimelineFiredMarker): ComponentEventInfo {
+  const d = m.director;
+  return Object.freeze({
+    tick: m.tick,
+    time: m.time,
+    director: Object.freeze({ entity: d.entity, component: d.component, timeline: d.timelineName }),
+  });
 }
 
 /**
@@ -993,6 +1092,8 @@ function guardHook(
   inst: Instance,
   hook: ComponentStageName,
   call: () => void,
+  /** CA3: stage `event`: the event name (in the report). */
+  event?: string,
 ): void {
   r.owner = inst.key;
   try {
@@ -1006,6 +1107,7 @@ function guardHook(
       entityName: inst.self.entity.name,
       component: inst.self.id,
       stage: hook,
+      ...(event !== undefined ? { event } : {}),
       message: messageOf(error),
       error,
     });

@@ -11,6 +11,7 @@ export type {
   ColorProp,
   ComponentDefinition,
   ComponentEvent,
+  ComponentEventInfo,
   ComponentHandle,
   ComponentHook,
   ComponentHookName,

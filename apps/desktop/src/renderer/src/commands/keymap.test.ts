@@ -53,6 +53,9 @@ describe('keymap table (U01)', () => {
             // CE6: F frames the keys while Curves is shown (the row is disabled in Dope), else all
             if (a.command === 'timeline.frameSelection' && b.command === 'timeline.frameAll')
               continue;
+            // CA7: a marker row (K, Mod+C, Mod+V) is enabled only with markers to act on, else
+            // the key / clip row after it runs
+            if (/^timeline\.(addMarker|copyMarkers|pasteMarkers)$/.test(a.command)) continue;
             expect(
               chordsOverlap(parseChord(a.key), parseChord(b.key), p),
               `${w}/${p}: ${a.key} (${a.command}) vs ${b.key} (${b.command})`,

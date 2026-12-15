@@ -28,6 +28,7 @@ import type {
 } from '@render-riff/timeline';
 import { ensureClipAt } from './key-clip';
 import { snapTargetFor } from './time-unit';
+import { deleteMarkersOps, isMarkerRef, markerMoveOps, markersFollowOps } from './marker-edit';
 import { snapEditTick, snapEditTickInward } from './view-model-time';
 import {
   clipPath,
@@ -140,9 +141,19 @@ export function keyMoveOps(
   anchor: KeyRef,
   pointerDelta: number,
 ): KeyMoveResult {
+  // CA7 (0037 §5.7): a marker anchor moves the selected markers (snapped); selected keys stay
+  if (isMarkerRef(anchor)) {
+    const m = markerMoveOps(start, selection, anchor, pointerDelta, (t) =>
+      snapEditTick(t, snapTargetFor(start, tpf)),
+    );
+    if (!m) return { valid: true, ops: [], selection: [], delta: 0 };
+    const keys = selection.filter((r) => !isMarkerRef(r));
+    return { valid: true, ops: m.ops, selection: [...m.selection, ...keys], delta: m.delta };
+  }
   const groups = groupSelection(start, selection);
   const anchorClip = findClip(start, anchor);
   if (groups.length === 0 || !anchorClip) return { valid: true, ops: [], selection: [], delta: 0 };
+  const markers = selection.filter(isMarkerRef);
   const anchorAbs = anchorClip.clip.start + anchor.tick;
 
   // Allowed delta: each key at t stays in [min(0, t), max(duration, t)].
@@ -165,7 +176,13 @@ export function keyMoveOps(
   }
   let d = snapEditTick(anchorAbs + pointerDelta, snap) - anchorAbs;
   d = dLo > dHi ? 0 : Math.min(dHi, Math.max(dLo, d));
-  if (d === 0) return { valid: true, ops: [], selection: groups.flatMap((g) => g.refs), delta: 0 };
+  if (d === 0)
+    return {
+      valid: true,
+      ops: [],
+      selection: [...groups.flatMap((g) => g.refs), ...markers],
+      delta: 0,
+    };
 
   const ops: DocOp[] = [];
   for (const g of groups) {
@@ -174,6 +191,13 @@ export function keyMoveOps(
     ops.push(...o);
   }
   const moved = groups.flatMap((g) => g.refs.map((r) => ({ ...r, tick: r.tick + d })));
+  // CA7: selected markers follow the keys' delta (invalid when one would go below 0)
+  const follow = markers.length > 0 ? markersFollowOps(start, markers, d) : null;
+  if (markers.length > 0 && !follow) return { valid: false, delta: d };
+  if (follow) {
+    ops.push(...follow.ops);
+    moved.push(...follow.selection);
+  }
   return { valid: true, ops, selection: moved, delta: d };
 }
 
@@ -338,5 +362,7 @@ export function deleteSelectionOps(start: TimelineAsset, sel: SelectionToDelete)
         ops.push({ op: 'remove', path: [...base, 'keys', ki] });
     }
   }
+  // CA7: selected event markers
+  ops.push(...deleteMarkersOps(start, sel.keys));
   return ops;
 }

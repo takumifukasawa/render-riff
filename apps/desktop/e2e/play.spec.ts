@@ -345,7 +345,7 @@ test('"start in Play Standalone" is persisted: the next start plays at once with
       const saved = await a.hook.editor.evaluate(() =>
         window.api!.playSettings!.set({ startStandalone: true }),
       );
-      expect(saved).toEqual({ startStandalone: true });
+      expect(saved).toEqual({ startStandalone: true, avOffsetMs: 0 }); // CA4: + A/V offset
     } finally {
       await a.close();
     }
@@ -365,6 +365,7 @@ test('"start in Play Standalone" is persisted: the next start plays at once with
       });
       expect(await b.hook.editor.evaluate(() => window.__renderRiffPlay!.settings())).toEqual({
         startStandalone: true,
+        avOffsetMs: 0,
       });
       // RV02: an editor reload does not start Play again (no restart): it adopts the running one
       const restarts = () =>

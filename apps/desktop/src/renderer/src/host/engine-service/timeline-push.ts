@@ -4,9 +4,10 @@
  *
  * The output sends the event on every change (Preview, transport, seek, directors, Play / Stop)
  * and every `TIMELINE_PUSH_MS` while some director's clock advances; nothing while idle. The
- * editor interpolates the playhead from `at`.
+ * editor interpolates the playhead from each director's `evalAt` (CA4; else the event's `at`). A
+ * change of a director's clock source or audio state pushes at once (0037 §3.14).
  */
-import type { TimelineDirectorState, TimelineStateEvent } from '../protocol';
+import type { TimelineAudioStatus, TimelineDirectorState, TimelineStateEvent } from '../protocol';
 import { timelineDirectorWrap } from '@render-riff/scene';
 import type { TimelineAsset } from '@render-riff/timeline';
 import type { TimelineCore, TimelineDirectorRun } from './timeline-core';
@@ -37,6 +38,12 @@ function directorFields(
   out.wrap = timelineDirectorWrap(d.data);
   out.duration = asset ? asset.duration : 0;
   out.tickResolution = asset ? asset.tickResolution : 0;
+  // CA4 (0037 §3.14): the clock source, the audio state and the evaluation's wall time (ahead by
+  // the audio hold: the editor's playhead waits too)
+  out.clock = d.clockKind;
+  out.audio = d.audio;
+  if (d.evalAt > 0) out.evalAt = d.evalAt;
+  else delete out.evalAt;
   return out;
 }
 
@@ -51,6 +58,10 @@ export function timelineCorePushEvent(core: TimelineCore, at: number): TimelineS
     directors,
   };
 }
+
+const sameAudio = (a: TimelineAudioStatus | undefined, b: TimelineAudioStatus | undefined) =>
+  a === b ||
+  (a?.state === b?.state && a?.reason === b?.reason && (a?.muted ?? false) === (b?.muted ?? false));
 
 /** Whether the core differs from `last` in anything but the tick of a playing clock (the editor extrapolates that). */
 export function timelineCoreChanged(core: TimelineCore, last: TimelineStateEvent | null): boolean {
@@ -70,7 +81,11 @@ export function timelineCoreChanged(core: TimelineCore, last: TimelineStateEvent
       a.wrap !== b.wrap ||
       a.duration !== b.duration ||
       a.tickResolution !== b.tickResolution ||
-      (!b.playing && a.tick !== b.tick)
+      a.clock !== b.clock ||
+      !sameAudio(a.audio, b.audio) ||
+      (!b.playing && a.tick !== b.tick) ||
+      // CA4 (0037 §3.3): an audio hold began / ended (`evalAt` ahead of the push = held)
+      list[i]!.holdMs > 0 !== (a.evalAt ?? 0) > last.at
     )
       return true;
   }

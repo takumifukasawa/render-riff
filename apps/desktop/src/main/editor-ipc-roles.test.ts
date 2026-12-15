@@ -33,6 +33,14 @@ vi.mock('electron', () => ({
 const PAGE = 'http://localhost:5173/?role=editor';
 const editor = {};
 const output = {};
+/** CA4: what main sends the output window when the Play settings change. */
+const outputSent: [string, unknown][] = [];
+const outputWin = {
+  webContents: {
+    isDestroyed: () => false,
+    send: (ch: string, v: unknown) => outputSent.push([ch, v]),
+  },
+};
 const call = (ch: string, sender: object, ...args: unknown[]) =>
   handlers.get(ch)!({ sender, senderFrame: { url: PAGE } }, ...args);
 
@@ -49,7 +57,7 @@ beforeAll(async () => {
   registerSketchIpc();
   registerSceneIpc(projectRoot);
   const { registerPlaySettingsIpc } = await import('./play-settings-ipc');
-  registerPlaySettingsIpc();
+  registerPlaySettingsIpc(() => outputWin as never);
   const { registerChromeIpc } = await import('./chrome-ipc');
   registerChromeIpc();
 });
@@ -68,7 +76,6 @@ describe('editor-only channels (V03)', () => {
     CHANNELS.sceneOpenName,
     CHANNELS.sceneRemember,
     CHANNELS.sceneCreate,
-    CHANNELS.playSettingsGet,
     CHANNELS.playSettingsSet,
     CHANNELS.chromeMinimize,
     CHANNELS.chromeToggleMaximize,
@@ -107,15 +114,34 @@ describe('editor-only channels (V03)', () => {
   });
 
   it('P404: the editor reads / writes the Play settings (persisted); a bad value is refused', async () => {
-    expect(await call(CHANNELS.playSettingsGet, editor)).toEqual({ startStandalone: false });
+    expect(await call(CHANNELS.playSettingsGet, editor)).toEqual({
+      startStandalone: false,
+      avOffsetMs: 0,
+    });
     expect(await call(CHANNELS.playSettingsSet, editor, { startStandalone: true })).toEqual({
       startStandalone: true,
+      avOffsetMs: 0,
     });
     const text = readFileSync(join(userData, 'play-settings.json'), 'utf8');
-    expect(JSON.parse(text)).toEqual({ startStandalone: true });
+    expect(JSON.parse(text)).toEqual({ startStandalone: true, avOffsetMs: 0 });
     expect(() => call(CHANNELS.playSettingsSet, editor, { startStandalone: 1 })).toThrow(
       /invalid play settings/,
     );
+  });
+
+  it('CA4: the output reads the Play settings (A/V offset) and gets every change; only the editor sets', async () => {
+    expect(await call(CHANNELS.playSettingsSet, editor, { avOffsetMs: 60 })).toMatchObject({
+      avOffsetMs: 60,
+    });
+    expect(outputSent.at(-1)).toEqual([
+      CHANNELS.playSettingsChanged,
+      expect.objectContaining({ avOffsetMs: 60 }),
+    ]);
+    expect(await call(CHANNELS.playSettingsGet, output)).toMatchObject({ avOffsetMs: 60 });
+    expect(() => call(CHANNELS.playSettingsSet, editor, { avOffsetMs: 5000 })).toThrow(
+      /invalid play settings/,
+    );
+    await call(CHANNELS.playSettingsSet, editor, { avOffsetMs: 0 });
   });
 
   it('an invalid layout save is rejected before the disk is touched', () => {

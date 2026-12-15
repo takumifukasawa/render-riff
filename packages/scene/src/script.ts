@@ -10,7 +10,6 @@
  */
 import { finiteTuple, isAnimatableNumber, isId, isPlainObject } from './checks';
 import type { ComponentTypeDef } from './registry';
-import { scriptWarnOnce } from './script-warn';
 import { overrideWriteError, type OverridePath } from './override';
 import type {
   Animatable,
@@ -339,11 +338,30 @@ export type ComponentTimelineHook<P extends PropsSchema, S extends object = NoSt
   t: number,
   ctx: ScriptContext,
 ) => void;
-/** A function a timeline event track may call (F2). */
+/**
+ * CA3 (decision 0037 §6.3): where a timeline marker that called an event handler sits. `tick` /
+ * `time` = the marker's position on its director's timeline (not `ctx.timeline`, which stays the
+ * main director's).
+ */
+export type ComponentEventInfo = {
+  readonly tick: number;
+  readonly time: number;
+  /** The director that passed the marker: its entity id, component id and timeline name. */
+  readonly director: {
+    readonly entity: string;
+    readonly component: string;
+    readonly timeline: string;
+  };
+};
+/**
+ * CA3 (decision 0037 §6): a function an event track's marker calls by name, in Play only, after
+ * `onSeek` and before `onTimeline`. `arg` = a copy of the marker's `arg` (undefined without one).
+ */
 export type ComponentEvent<P extends PropsSchema, S extends object = NoState> = (
   self: ComponentSelf<P, S>,
   ctx: ScriptContext,
-  arg?: unknown,
+  arg: unknown,
+  info: ComponentEventInfo,
 ) => void;
 
 /** The stages of decision 0022 B (no `awake`, no per-entity `beforeUpdate`). */
@@ -357,8 +375,11 @@ export const COMPONENT_HOOKS = [
   'onDestroy',
 ] as const;
 export type ComponentHookName = (typeof COMPONENT_HOOKS)[number];
-/** TL05: every stage a component's code runs in (the lifecycle hooks + the timeline hooks). */
-export type ComponentStageName = ComponentHookName | 'onTimeline' | 'onSeek';
+/**
+ * TL05: every stage a component's code runs in (the lifecycle hooks + the timeline hooks; CA3:
+ * `event` = one of its `events` handlers).
+ */
+export type ComponentStageName = ComponentHookName | 'onTimeline' | 'onSeek' | 'event';
 
 export type ComponentSpec<P extends PropsSchema, S extends object = NoState> = {
   /** The component type id, stored in scenes (not the file name: renaming the file keeps it). */
@@ -385,7 +406,10 @@ export type ComponentSpec<P extends PropsSchema, S extends object = NoState> = {
    * (those instances get no `start` / `update`). Default false: Edit runs no user code.
    */
   previewInEdit?: boolean;
-  /** Functions timeline event tracks call (F2 slice C). Stored, not called yet. */
+  /**
+   * CA3 (decision 0037 §6): the functions timeline event tracks call by name (a marker's `event`):
+   * every enabled component of the bound entity whose definition has that name, in list order.
+   */
   events?: { readonly [name: string]: ComponentEvent<P, S> };
 };
 
@@ -398,14 +422,15 @@ export type ComponentDefinition<
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any definition, whatever its props
 export type AnyComponentDefinition = ComponentDefinition<any>;
 
-/** RV01 / TL05: `events` is reserved until F2 slice C (never called): say so once per type. */
-function warnReserved(spec: { id: string; events?: unknown }): void {
-  if (spec.events === undefined) return;
-  // once per type and run (RC01: `resetScriptWarn` on Play / Restart; bounded like every warning)
-  scriptWarnOnce(
-    `reserved:${spec.id}`,
-    `defineComponent ${spec.id}: events reserved until F2 slice C (timeline event tracks); they are stored but never called`,
-  );
+/** CA3: `events` is an object of named functions (the names the editor offers for markers). */
+function eventsProblem(events: unknown): string | null {
+  if (events === undefined) return null;
+  if (!isPlainObject(events)) return 'events must be an object';
+  for (const [name, fn] of Object.entries(events)) {
+    if (name.length === 0) return 'an event name must be a non-empty string';
+    if (typeof fn !== 'function') return `events.${name} must be a function`;
+  }
+  return null;
 }
 
 export function defineComponent<const P extends PropsSchema = NoProps, S extends object = NoState>(
@@ -414,7 +439,8 @@ export function defineComponent<const P extends PropsSchema = NoProps, S extends
   if (!isId(spec.id)) throw new Error('defineComponent: id must be a non-empty string');
   if (spec.previewInEdit !== undefined && typeof spec.previewInEdit !== 'boolean')
     throw new Error(`defineComponent ${spec.id}: previewInEdit must be a boolean`);
-  warnReserved(spec);
+  const events = eventsProblem(spec.events);
+  if (events) throw new Error(`defineComponent ${spec.id}: ${events}`);
   const props = (spec.props ?? {}) as P;
   for (const [key, p] of Object.entries(props)) {
     const problem = defaultProblem(p);

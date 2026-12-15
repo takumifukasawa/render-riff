@@ -66,6 +66,12 @@ export const KEYMAP: readonly KeymapEntry[] = [
   { key: 'Mod+Shift+Z', command: 'timeline.redo', windows: ['editor'], scope: 'timeline' },
   { key: 'Delete', command: 'timeline.deleteSelection', windows: ['editor'], scope: 'timeline' },
   { key: 'Backspace', command: 'timeline.deleteSelection', windows: ['editor'], scope: 'timeline' },
+  // CA7 (0037 §5, §8): on an event row K adds a marker; Enter edits the selected one; Mod+C / Mod+V
+  // copy / paste markers. Enabled only with markers to act on, so the rows after them keep the keys.
+  { key: 'K', command: 'timeline.addMarker', windows: ['editor'], scope: 'timeline' },
+  { key: 'Enter', command: 'timeline.editMarker', windows: ['editor'], scope: 'timeline' },
+  { key: 'Mod+C', command: 'timeline.copyMarkers', windows: ['editor'], scope: 'timeline' },
+  { key: 'Mod+V', command: 'timeline.pasteMarkers', windows: ['editor'], scope: 'timeline' },
   { key: 'K', command: 'timeline.addKey', windows: ['editor'], scope: 'timeline' },
   {
     key: 'ArrowLeft',

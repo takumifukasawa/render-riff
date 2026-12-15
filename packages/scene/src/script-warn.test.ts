@@ -7,7 +7,6 @@ import {
   scriptWarnOnce,
   setScriptWarnSink,
 } from './script-warn';
-import { defineComponent } from './script';
 
 type Con = { warn(m: string): void };
 const con = () => (globalThis as unknown as { console: Con }).console;
@@ -47,12 +46,13 @@ describe('RC01: script warnings are bounded per run', () => {
     expect(got[0]!.length).toBe(SCRIPT_WARN_MAX_LENGTH);
   });
 
-  it('a reserved-hook warning is given again after a reset (C-AZ-2)', () => {
-    defineComponent({ id: 'rc01-res', events: { e: () => {} } });
-    defineComponent({ id: 'rc01-res', events: { e: () => {} } });
+  // CA3: the reserved-hook warning this used is gone (events are called); the same once-per-run key
+  it('a once-per-run warning is given again after a reset (C-AZ-2)', () => {
+    scriptWarnOnce('rc01-res', 'rc01-res once');
+    scriptWarnOnce('rc01-res', 'rc01-res once');
     expect(got.filter((m) => m.includes('rc01-res'))).toHaveLength(1);
     resetScriptWarn();
-    defineComponent({ id: 'rc01-res', events: { e: () => {} } });
+    scriptWarnOnce('rc01-res', 'rc01-res once');
     expect(got.filter((m) => m.includes('rc01-res'))).toHaveLength(2);
   });
 });

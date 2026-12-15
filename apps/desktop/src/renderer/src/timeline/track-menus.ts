@@ -323,13 +323,29 @@ export function bindingTrackGroups(
   return out;
 }
 
+/** The `Events` leaf's choice (0037 §5.1). */
+export const EVENTS_CHOICE: TrackChoice = { id: 'events', label: 'Events', kind: 'event' };
+
 /**
- * CA0 seam (decision 0037 §5.1): the `Events` group after Activation (one event track per
- * binding, "Already has a track"). Null until the markers task lands (F2 slice C), so the row
- * picker is unchanged.
+ * CA7 (decision 0037 §5.1): the `Events` group after Activation: one event track per binding
+ * ("Already has a track" once the binding has one).
  */
-export const eventsTrackGroup: (
-  entity: Entity,
+export function eventsTrackGroup(
+  _entity: Entity,
   asset: TimelineAsset,
   binding: string,
-) => BindingTrackGroup | null = () => null;
+): BindingTrackGroup | null {
+  const taken = hasTrackFor(asset, EVENTS_CHOICE, binding);
+  return {
+    id: 'events',
+    label: 'Events',
+    items: [
+      {
+        choice: EVENTS_CHOICE,
+        label: 'Events',
+        taken,
+        ...(taken ? { reason: TRACK_TAKEN_REASON } : {}),
+      },
+    ],
+  };
+}

@@ -51,6 +51,9 @@ export type RowKey = {
   /** RC6: the Dope glyph of the left half (the segment entered) and the right half (the one left). */
   glyphLeft: KeyGlyph;
   glyphRight: KeyGlyph;
+  /** CA7: an event marker's id and event name (absent on keys). */
+  markerId?: string;
+  event?: string;
 };
 
 export type RowClip = {
@@ -388,6 +391,8 @@ export function buildRows(input: RowsInput): Row[] {
           interpolation: null,
           glyphLeft: 'diamond',
           glyphRight: 'diamond',
+          markerId: m.id,
+          event: m.event,
         }),
       );
       parent.children.push(row);

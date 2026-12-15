@@ -47,6 +47,7 @@ import {
   setPlayingScriptRunner,
   setPreviewScriptRunner,
   setTimelineEvaluatorScriptRunner,
+  setTimelineEventsScriptRunner,
   setVfxContext,
   statusScriptRunner,
   takeVfxBursts,
@@ -60,6 +61,7 @@ import {
   type ScriptErrorReport,
   type TimelineStack,
   type TimelineEvaluator,
+  type TimelineEventSource,
   type ScriptRunnerStatus,
   type ScriptTimeline,
 } from '@render-riff/scene';
@@ -72,6 +74,7 @@ import type {
 } from './protocol';
 import { selectedHeldPatch, type EffectiveStamp, type EffectiveValues } from './effective-values';
 import type { HostClient } from './render-host';
+import { componentStageLabel } from '../scripts/script-errors';
 
 /** SA04b: `script.values` goes out at most this often (ms) while the values change. */
 export const SCRIPT_VALUES_INTERVAL_MS = 100;
@@ -186,6 +189,11 @@ export type ScriptOutput = {
   timelineFields(): { id: string; fields: string[] }[];
   /** TL08: the timeline evaluation of every runner frame (null: none; the host clock). */
   setTimelineEvaluator(evaluate: TimelineEvaluator | null): void;
+  /**
+   * CA3 (0037 §6.1): the markers the timeline evaluation passed this frame (null: none); the
+   * runner calls their `events` handlers in Play after `onSeek`, before `onTimeline`.
+   */
+  setTimelineEvents(source: TimelineEventSource | null): void;
   /** TL08: the main director jumped between frames: `onSeek` once (Play / Edit Preview). */
   seekTimeline(clock: ScriptTimeline): void;
   /**
@@ -252,6 +260,7 @@ export function scriptErrorEvent(e: ScriptErrorReport, at: ErrorPlace = null): S
         entityName: e.entityName,
         component: e.component,
         stage: e.stage,
+        ...(e.event !== undefined ? { event: e.event } : {}),
         message: e.message,
         ...placeFields(at),
       }
@@ -268,7 +277,7 @@ export function scriptErrorEvent(e: ScriptErrorReport, at: ErrorPlace = null): S
 function logLine(e: ScriptErrorReport, at: ErrorPlace): string {
   const where = at ? ` at ${at.file}:${at.line ?? '?'}:${at.col ?? '?'}` : '';
   return e.kind === 'component'
-    ? `[script] ${e.type} on ${e.entityName} (${e.entity}/${e.component}): ${e.stage} threw: ${e.message}${where}; this component is off until Restart`
+    ? `[script] ${e.type} on ${e.entityName} (${e.entity}/${e.component}): ${componentStageLabel(e)} threw: ${e.message}${where}; this component is off until Restart`
     : `[script] ${e.module} system (${e.stage}, ${e.order}) threw: ${e.message}${where}; skipped until Restart`;
 }
 
@@ -555,6 +564,7 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
     timelineStack: () => runner.timelineStack,
     timelineFields: () => timelineStackDrivenFields(runner.timelineStack, d.scene()),
     setTimelineEvaluator: (evaluate) => setTimelineEvaluatorScriptRunner(runner, evaluate),
+    setTimelineEvents: (source) => setTimelineEventsScriptRunner(runner, source),
     seekTimeline: (clock) => seekScriptRunner(runner, clock),
     setPreview: (on) => {
       setPreviewScriptRunner(runner, on);

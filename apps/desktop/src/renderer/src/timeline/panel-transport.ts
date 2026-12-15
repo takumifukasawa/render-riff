@@ -9,8 +9,12 @@ import type { TimelineDirectorParam } from '../../../shared/api/methods-timeline
 import { playTimeline, seekTimeline, type TimelineTransport } from '../api/timeline-transport';
 
 export type PanelTransport = {
-  /** Seek the director to `tick` (the panel snaps to display frames first). */
-  seek(tick: number): void;
+  /**
+   * Seek the director to `tick` (the panel snaps to display frames first). CA4 (0037 §3.8):
+   * `scrub` true = a step of a ruler drag (the output holds the director: silent, no events);
+   * false = the drag's release (resumes the state from before). Absent: a one-shot seek.
+   */
+  seek(tick: number, scrub?: boolean): void;
   /** Play (true) or pause (false) the director's clock. */
   play(playing: boolean): void;
 };
@@ -25,7 +29,12 @@ export function createPanelTransport(
   const d = { entity: director.entity, component: director.component };
   const fail = (e: unknown) => report(message(e));
   return {
-    seek: (tick) => void seekTimeline(transport(), { tick, director: d }).catch(fail),
+    seek: (tick, scrub) =>
+      void seekTimeline(transport(), {
+        tick,
+        director: d,
+        ...(scrub !== undefined ? { scrub } : {}),
+      }).catch(fail),
     play: (playing) => void playTimeline(transport(), playing, { director: d }).catch(fail),
   };
 }

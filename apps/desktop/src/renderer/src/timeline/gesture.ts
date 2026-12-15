@@ -26,6 +26,7 @@ import {
   shiftKeyRefs,
 } from './gesture-clips';
 import { keyMoveOps } from './gesture-keys';
+import { findMarker } from './marker-edit';
 import {
   curveKeyMoveOps,
   handleDragOps,
@@ -107,7 +108,7 @@ export function beginGesture(
   const origin = typeof pointer === 'number' ? tickInput(pointer) : pointer;
   let moving: readonly KeyRef[] = selection;
   if (spec.kind === 'key-move' || spec.kind === 'curve-key-move') {
-    if (!resolveKeyRef(start, spec.anchor)) return null;
+    if (!resolveKeyRef(start, spec.anchor) && !findMarker(start, spec.anchor)) return null;
     if (!selection.some((r) => sameKeyRef(r, spec.anchor))) moving = [spec.anchor];
   } else if (spec.kind === 'curve-handle') {
     if (!handleDragOps(start, spec, origin)) return null;

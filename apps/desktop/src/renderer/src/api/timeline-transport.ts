@@ -56,10 +56,11 @@ const directorRef = (d: TimelineDirectorParam | undefined): TimelineDirectorRef 
 /** Why `v` is not one of `{tick}` / `{frame}` / `{seconds}` (a finite number >= 0) plus an optional `director`, else null. */
 export function seekProblem(v: unknown): string | null {
   if (!isRecord(v)) return 'expected {tick} or {frame} or {seconds}';
-  const keys = Object.keys(v).filter((k) => k !== 'director');
+  const keys = Object.keys(v).filter((k) => k !== 'director' && k !== 'scrub');
   const unknown = keys.find((k) => !(SEEK_KEYS as readonly string[]).includes(k));
   if (unknown !== undefined)
-    return `unknown key ${unknown} (use one of tick, frame, seconds; optional director)`;
+    return `unknown key ${unknown} (use one of tick, frame, seconds; optional director, scrub)`;
+  if (v['scrub'] !== undefined && typeof v['scrub'] !== 'boolean') return 'scrub must be a boolean';
   if (keys.length !== 1) return 'give exactly one of tick, frame, seconds';
   const n = v[keys[0]!];
   if (typeof n !== 'number' || !Number.isFinite(n) || n < 0)
@@ -75,7 +76,9 @@ export function parseSeekParams(v: unknown): TimelineSeekParams {
     const keys = isRecord(v) ? Object.keys(v) : [];
     const path = problem.startsWith('director')
       ? ['director']
-      : keys.filter((k) => k !== 'director');
+      : problem.startsWith('scrub')
+        ? ['scrub']
+        : keys.filter((k) => k !== 'director' && k !== 'scrub');
     throw createApiError('invalid', problem, { path: path.length === 1 ? path : [] });
   }
   return v as TimelineSeekParams;

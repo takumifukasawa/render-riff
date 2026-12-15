@@ -78,7 +78,12 @@ import {
   unpauseTimelineParams,
   type TimelineParamPort,
 } from './timeline-params';
-import type { TimelineDirectorId, TimelineState } from '../protocol';
+import type {
+  TimelineAudioStatus,
+  TimelineClockKind,
+  TimelineDirectorId,
+  TimelineState,
+} from '../protocol';
 import {
   directorStampKey,
   selectionStampKey,
@@ -168,7 +173,18 @@ export type TimelineDirectorRun = {
   /** CA1: the event tracks of `eventsOf` with a resolved binding. */
   events: readonly BoundEventTrack[];
   eventsOf: BoundTimeline | null;
+  /** CA4 (0037 §3.14): what stepped its clock last (`timeline-audio.ts` sets it). */
+  clockKind: TimelineClockKind;
+  /** CA4 (0037 §3.9): its audio's state (a new object on every change; `timeline-audio.ts`). */
+  audio: TimelineAudioStatus;
+  /** CA4 (0037 §3.3): the audio hold left after the last evaluation (ms; 0: none). */
+  holdMs: number;
+  /** CA4 (0037 §3.14): wall clock (ms) of its last evaluation plus `holdMs` (0: never). */
+  evalAt: number;
 };
+
+/** CA4: the audio state of a director with no audio (shared, never mutated). */
+export const NO_TIMELINE_AUDIO: TimelineAudioStatus = Object.freeze({ state: 'none' });
 
 export type TimelineCore = {
   /** The runner's layer stack: one layer per enabled director, in scene order. */
@@ -275,6 +291,10 @@ function createDirectorRun(
     scriptClock: { time: 0, frame: 0, tick: 0, dt: 0, playing: false },
     events: [],
     eventsOf: null,
+    clockKind: 'accumulated',
+    audio: NO_TIMELINE_AUDIO,
+    holdMs: 0,
+    evalAt: 0,
   };
 }
 
@@ -696,6 +716,8 @@ function warnConflicts(core: TimelineCore): void {
     if (!list) e.channels.set(channel, (list = []));
     if (!list.includes(who)) list.push(who);
   };
+  // CA3 (0037 §6.4): the same event track (timeline + track + entity) in several directors
+  const events = new Map<string, { label: string; who: string[] }>();
   for (const d of core.directors) {
     const bound = d.bound;
     if (!bound) continue;
@@ -713,6 +735,23 @@ function warnConflicts(core: TimelineCore): void {
           if (f) add(f.entity, f.field, cv.channel, who);
         }
     }
+    for (const t of eventTracksOf(d, bound)) {
+      const key = `${d.timelineName}\u0000${t.trackId}\u0000${t.entity}`;
+      let e = events.get(key);
+      if (!e)
+        events.set(
+          key,
+          (e = { label: `event track ${t.trackId} of ${d.timelineName} on ${t.entity}`, who: [] }),
+        );
+      if (!e.who.includes(who)) e.who.push(who);
+    }
+  }
+  for (const e of events.values()) {
+    if (e.who.length < 2) continue;
+    warnOnce(
+      core,
+      `[timeline] ${e.label} runs in more than one Timeline Director (${e.who.join(', ')}): its markers call the handlers once per director`,
+    );
   }
   for (const e of by.values()) {
     let who: string[] | null = null;
@@ -1062,5 +1101,9 @@ export function timelineCoreState(
     playing: s ? s.playing : false,
     previewing: core.preview,
     seq: core.seq,
+    // CA4 (0037 §3.14)
+    clock: d ? d.clockKind : 'accumulated',
+    audio: d ? d.audio : NO_TIMELINE_AUDIO,
+    evalAt: d ? d.evalAt : 0,
   };
 }

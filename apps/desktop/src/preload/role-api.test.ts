@@ -22,6 +22,7 @@ const full = {
   chrome: {},
   control: {},
   scripts: {},
+  outputAudio: {},
 } as unknown as PreloadApi;
 
 describe('apiForRole', () => {
@@ -31,6 +32,7 @@ describe('apiForRole', () => {
     expect('lastGood' in editor).toBe(false);
     expect('sessionValues' in editor).toBe(false);
     expect('scripts' in editor).toBe(false); // SB02: the output window loads the scripts
+    expect('outputAudio' in editor).toBe(false); // CA4: the audio clock runs in the output
     expect(Object.keys(editor).sort()).toEqual(
       [
         'assets',
@@ -58,6 +60,7 @@ describe('apiForRole', () => {
     expect('chrome' in output).toBe(false); // UI04: the editor's own title bar
     expect('project' in output).toBe(false); // PJ02: the editor opens / switches projects
     expect('playSettings' in output).toBe(false); // P404: the editor owns the Play state
+    expect('outputAudio' in output).toBe(true); // CA4
     expect(Object.keys(output).sort()).toEqual(
       Object.keys(full)
         .filter(
