@@ -124,3 +124,15 @@ export function createReloadGuard(max = 3, windowMs = 60_000, now: () => number 
 export function mayNavigateSelf(current: string, target: string): boolean {
   return current !== '' && current === target;
 }
+
+/**
+ * OUT1: what Window > Output Window does. `null` = no live output window (the user closed it with
+ * its traffic light): create it again, like the Dock icon (`activate`), so the editor links again;
+ * the menu was a no-op there, leaving the Scene / Game views at "Output not running".
+ */
+export function outputWindowMenuAction(
+  out: { visible: boolean } | null,
+): 'create' | 'show' | 'hide' {
+  if (!out) return 'create';
+  return out.visible ? 'hide' : 'show';
+}

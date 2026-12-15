@@ -19,6 +19,7 @@ import {
   createReloadGuard,
   linkDownNotified,
   mayNavigateSelf,
+  outputWindowMenuAction,
 } from './app-windows';
 import { createOutputPlacer, type OutputPlacer } from './output-placement';
 import {
@@ -364,12 +365,17 @@ function installMenu(): void {
         undefined,
         // U07: Window > Panels: the editor window shows the panel (command `panel.show`)
         (id) => live('editor')?.webContents.send(CHANNELS.menuShowPanel, id),
-        // P404: Window > Output Window shows / hides the output window (main owns it)
+        // P404: Window > Output Window shows / hides the output window (main owns it);
+        // OUT1: a closed one is created again (it links to the editor once loaded)
         () => {
           const out = live('output');
-          if (!placer || !out) return;
-          if (out.isVisible()) placer.hide();
-          else placer.show();
+          const action = outputWindowMenuAction(out ? { visible: out.isVisible() } : null);
+          if (action === 'create') {
+            createOutputWindow();
+            // after the placer's own ready-to-show placement: the user asked to see it
+            live('output')?.once('ready-to-show', () => placer?.show());
+          } else if (action === 'hide') placer?.hide();
+          else placer?.show();
         },
         {
           recent: recentCache,

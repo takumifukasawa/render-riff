@@ -6,6 +6,7 @@ import {
   createReloadGuard,
   linkDownNotified,
   mayNavigateSelf,
+  outputWindowMenuAction,
 } from './app-windows';
 
 function linker(sendOk = () => true, down?: (r: string) => void) {
@@ -125,5 +126,15 @@ describe('mayNavigateSelf (R703)', () => {
     expect(mayNavigateSelf(page, 'https://example.com/')).toBe(false);
     expect(mayNavigateSelf(page, 'file:///app/index.html?role=output')).toBe(false);
     expect(mayNavigateSelf('', '')).toBe(false);
+  });
+});
+
+describe('Window > Output Window (OUT1)', () => {
+  it('re-creates a closed output window instead of doing nothing', () => {
+    expect(outputWindowMenuAction(null)).toBe('create');
+  });
+  it('toggles a live output window', () => {
+    expect(outputWindowMenuAction({ visible: true })).toBe('hide');
+    expect(outputWindowMenuAction({ visible: false })).toBe('show');
   });
 });
