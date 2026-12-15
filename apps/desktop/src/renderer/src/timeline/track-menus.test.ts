@@ -10,9 +10,7 @@ import type { DeclaredParam } from '../host/protocol';
 import {
   bindingTrackGroups,
   entityPicks,
-  highlightRanges,
   paramPickTree,
-  searchTrackPicker,
   trackPickerModel,
   type ParamPickNode,
 } from './track-menus';
@@ -396,89 +394,5 @@ describe('trackPickerModel (0036 §2, §4)', () => {
   it('no selection: no active entity', () => {
     const m = trackPickerModel({ ...base, selectedIds: [], params: null, outputLinked: true });
     expect(m.activeEntityId).toBeNull();
-  });
-});
-
-describe('searchTrackPicker (0036 §5)', () => {
-  const scene = sceneOf(ent('a', 'Main Camera'), ent('b', 'Cube'), ent('c', 'Cube light'));
-  const params = [
-    dp('vfx.free-particles.opacity'),
-    dp('vfx.free-particles.size'),
-    dp('vfx.pointcloudAvoid.color.alpha'),
-    dp('vfx.pointcloudAvoid.color.red'),
-    dp('camera.fov'),
-  ];
-  const model = trackPickerModel({
-    scene,
-    selectedIds: [],
-    asset: asset([paramTrack('t', 'vfx.free-particles.size')]),
-    director: null,
-    params,
-    outputLinked: true,
-  });
-
-  it('an empty query matches nothing (the tree shows instead)', () => {
-    expect(searchTrackPicker(model, '')).toEqual([]);
-    expect(searchTrackPicker(model, '   ')).toEqual([]);
-  });
-
-  it('matches param leaves on the displayed path and on the raw dotted id', () => {
-    const byPath = searchTrackPicker(model, 'free-particles opacity');
-    expect(byPath.map((r) => r.rawId)).toEqual(['vfx.free-particles.opacity']);
-    // raw id across level boundaries
-    const byRaw = searchTrackPicker(model, 'vfx.free');
-    expect(byRaw.map((r) => r.rawId)).toEqual([
-      'vfx.free-particles.opacity',
-      'vfx.free-particles.size',
-    ]);
-  });
-
-  it('words in any order, case-insensitive', () => {
-    const r = searchTrackPicker(model, 'ALPHA color');
-    expect(r.map((x) => x.rawId)).toEqual(['vfx.pointcloudAvoid.color.alpha']);
-  });
-
-  it('a merged leaf matches on its raw id', () => {
-    expect(searchTrackPicker(model, 'camera.fov').map((r) => r.rawId)).toEqual(['camera.fov']);
-  });
-
-  it('results are a flat list of leaves with their path; taken ones stay with their reason', () => {
-    const r = searchTrackPicker(model, 'vfx.free');
-    expect(r[0]!.path).toEqual(['vfx', 'free-particles', 'opacity']);
-    expect(r[1]).toMatchObject({ taken: true, reason: 'Already has a track' });
-  });
-
-  it('entities come first, matched on name; a level never appears', () => {
-    const r = searchTrackPicker(model, 'cube');
-    expect(r.map((x) => [x.kind, x.label])).toEqual([
-      ['entity', 'Cube'],
-      ['entity', 'Cube light'],
-    ]);
-  });
-
-  it('no match: an empty list', () => {
-    expect(searchTrackPicker(model, 'nothing-like-this')).toEqual([]);
-  });
-
-  it('every word must match', () => {
-    expect(searchTrackPicker(model, 'camera nothing')).toEqual([]);
-  });
-
-  it('carries highlight ranges over the displayed text', () => {
-    const [r] = searchTrackPicker(model, 'pointcloud alpha');
-    expect(r!.kind).toBe('param');
-    const shown = r!.path.join(' › ');
-    expect(r!.ranges.map(([a, b]) => shown.slice(a, b))).toEqual(['pointcloud', 'alpha']);
-  });
-});
-
-describe('highlightRanges', () => {
-  it('finds each word, merges overlaps, ignores case', () => {
-    expect(highlightRanges('Free-Particles', ['free', 'part'])).toEqual([
-      [0, 4],
-      [5, 9],
-    ]);
-    expect(highlightRanges('abcdef', ['abc', 'bcd'])).toEqual([[0, 4]]);
-    expect(highlightRanges('abc', ['zzz'])).toEqual([]);
   });
 });

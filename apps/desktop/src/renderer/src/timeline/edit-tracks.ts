@@ -148,21 +148,6 @@ export const isKeyableParam = (p: DeclaredParam): boolean =>
   p.type === 'vec3' ||
   p.type === 'color';
 
-/** What `+ Track` offers for params (the numeric declared params; the ones already tracked are `taken`). */
-export function paramTrackChoices(
-  asset: TimelineAsset,
-  params: readonly DeclaredParam[],
-): TrackChoice[] {
-  const used = new Set(asset.tracks.flatMap((t) => (t.kind === 'param' ? [t.param] : [])));
-  return params.filter(isKeyableParam).map((p) => ({
-    id: `param:${p.id}`,
-    label: p.id,
-    kind: 'param' as const,
-    param: p,
-    ...(used.has(p.id) ? { taken: true } : {}),
-  }));
-}
-
 /** The scene value of a curve's target on an entity (null: no such field / not a value). */
 export function entityCurveValue(e: Entity, curve: CurveSpec): KeyValue | null {
   const ch = curve.channel;
@@ -402,18 +387,6 @@ export const rowRemoveBlocked = (row: Row): string | null =>
 export function removeRowsOps(asset: TimelineAsset, rows: readonly Row[]): DocOp[] {
   const ids = rows.flatMap((r) => (rowRemoveBlocked(r) === null ? rowTrackIds(r, asset) : []));
   return removeTracksOps(asset, [...new Set(ids)]);
-}
-
-/** Bind the (non-param) tracks to `name` instead. */
-export function rebindOps(
-  asset: TimelineAsset,
-  trackIds: readonly string[],
-  name: string,
-): DocOp[] {
-  const ids = new Set(trackIds);
-  return asset.tracks
-    .filter((t) => ids.has(t.id) && t.kind !== 'param' && t.binding !== name)
-    .map((t) => ({ op: 'set', path: ['tracks', t.id, 'binding'], value: name }));
 }
 
 /**

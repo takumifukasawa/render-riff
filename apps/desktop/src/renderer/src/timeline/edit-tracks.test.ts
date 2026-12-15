@@ -16,11 +16,10 @@ import {
   hasTrackFor,
   trackTargets,
   isEntityPlaceholder,
+  isKeyableParam,
   newEntityTrack,
   newPropertyTrack,
   paramChannelValue,
-  paramTrackChoices,
-  rebindOps,
   rebindRowOps,
   emptyRowHint,
   rowAddBlocked,
@@ -105,14 +104,6 @@ describe('timeline + Track', () => {
     expect(choice('spin/speed').label).toBe('Spin Speed');
   });
 
-  it('UX2: a param with a track stays in the list, marked taken (same = the same param id)', () => {
-    const cs = paramTrackChoices(gestureAsset(), [bloom, tint]);
-    expect(cs.map((c) => [c.id, c.taken === true])).toEqual([
-      ['param:post.bloom', true],
-      ['param:grade.tint', false],
-    ]);
-  });
-
   it('offers numeric params only: no booleans, actions, enums', () => {
     const flag: DeclaredParam = {
       id: 'bloom.enabled',
@@ -144,8 +135,8 @@ describe('timeline + Track', () => {
       value: [0, 0],
     };
     const ints: DeclaredParam = { id: 'fx.count', type: 'int', range: null, tuple: 0, value: 3 };
-    const ids = paramTrackChoices(bare(), [flag, action, mode, vec, ints, tint]).map((c) => c.id);
-    expect(ids).toEqual(['param:fx.offset', 'param:fx.count', 'param:grade.tint']);
+    const ids = [flag, action, mode, vec, ints, tint].filter(isKeyableParam).map((p) => p.id);
+    expect(ids).toEqual(['fx.offset', 'fx.count', 'grade.tint']);
   });
 
   it('a transform track: one clip over the timeline, a key per channel at the playhead with the scene value', () => {
@@ -192,7 +183,7 @@ describe('timeline + Track', () => {
     });
     const act = addTrackFromChoice(b, choice('activation'), ctx);
     if ('problem' in act) throw new Error(act.problem);
-    const p = addTrackFromChoice(b, paramTrackChoices(b, [tint])[0]!, { ...ctx, entity: null });
+    const p = addTrackFromChoice(b, paramChoice(tint), { ...ctx, entity: null });
     if ('problem' in p) throw new Error(p.problem);
     const c = applyValid(applyValid(b, act.ops), p.ops);
     expect(c.tracks.find((x) => x.id === act.trackId)).toMatchObject({
@@ -262,7 +253,7 @@ describe('UX2: no duplicate tracks', () => {
     expect(addTrackFromChoice(withCamTracks, choice('activation'), ctx)).toEqual({
       problem: 'Already has a track: Activation',
     });
-    const bl = paramTrackChoices(withCamTracks, [bloom])[0]!;
+    const bl = paramChoice(bloom);
     expect(addTrackFromChoice(withCamTracks, bl, { ...ctx, entity: null })).toEqual({
       problem: 'Already has a track: post.bloom',
     });
@@ -319,16 +310,6 @@ describe('timeline remove / rebind', () => {
     expect(rowRemoveBlocked(params)).toBe('Remove each param track');
     expect(removeRowsOps(a, [params])).toEqual([]);
     expect(rowRemoveBlocked(rowById(a, 'binding:Cam'))).toBeNull();
-  });
-
-  it('rebind sets the binding of the row tracks (params untouched)', () => {
-    const a = gestureAsset();
-    const b = applyValid(a, rebindOps(a, ['mv', 'act', 'p1'], 'Hero'));
-    expect(b.tracks.map((t) => (t.kind === 'param' ? t.param : t.binding))).toEqual([
-      'Hero',
-      'Hero',
-      'post.bloom',
-    ]);
   });
 });
 
@@ -602,6 +583,14 @@ describe('AT4 row add', () => {
     const noScene = rowsOf(withPh('Cam'), null).find((r) => r.id === 'binding:Cam')!;
     expect(rowAddBlocked(noScene)).toBe('No scene to read the entity from');
   });
+});
+
+/** The TrackChoice the param tree gives a declared param (track-menus `paramPickTree`). */
+const paramChoice = (p: DeclaredParam): TrackChoice => ({
+  id: `param:${p.id}`,
+  label: p.id,
+  kind: 'param',
+  param: p,
 });
 
 const newEntityOps = (a: TimelineAsset, binding: string) => {
