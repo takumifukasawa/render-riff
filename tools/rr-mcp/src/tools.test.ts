@@ -24,6 +24,13 @@ describe('buildTools', () => {
     expect(tools[1]!.description).toContain('timeline.addTrackToRow');
   });
 
+  it('CA7: timeline_apply states the marker shape and firing rules, commands_run the marker commands', () => {
+    const tools = buildTools(['timeline.apply', 'commands.run']);
+    expect(tools[0]!.description).toContain('Markers never fire on seek or scrub');
+    expect(tools[0]!.description).toContain('{kind: "event", binding, markers: []}');
+    expect(tools[1]!.description).toContain('timeline.addMarker');
+  });
+
   it('TB5: timeline_apply / timeline_create are tools and say to use them, not file writes', () => {
     const tools = buildTools(['timeline.apply', 'timeline.create']);
     expect(tools.map((t) => t.name)).toEqual(['timeline_apply', 'timeline_create']);

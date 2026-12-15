@@ -20,6 +20,7 @@ import {
 } from '@render-riff/timeline';
 import type { DocPath } from '@render-riff/timeline';
 import type { RowKey } from './view-model-rows';
+import { findMarker } from './marker-edit';
 
 export type KeyRef = {
   readonly trackId: string;
@@ -133,7 +134,15 @@ export function resolveKeyRefs(a: TimelineAsset, refs: readonly KeyRef[]): KeyRe
   const out: KeyRef[] = [];
   for (const r of refs) {
     const id = keyRefId(r);
-    if (seen.has(id) || !resolveKeyRef(a, r)) continue;
+    if (seen.has(id)) continue;
+    // CA7: a marker ref stays while its marker (by id) exists, at the marker's tick now
+    const m = findMarker(a, r);
+    if (m) {
+      seen.add(id);
+      out.push(m.marker.tick === r.tick ? r : { ...r, tick: m.marker.tick });
+      continue;
+    }
+    if (!resolveKeyRef(a, r)) continue;
     seen.add(id);
     out.push(r);
   }

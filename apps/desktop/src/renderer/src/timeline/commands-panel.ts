@@ -16,6 +16,7 @@ import type { TimelineDirectorParam } from '../../../shared/api/methods-timeline
 import { createApiError } from '../../../shared/api/protocol';
 import { focusScope } from '../hierarchy/hierarchy-state';
 import type { ClipRef, KeyRef } from './gesture-refs';
+import type { MarkerNameChoice } from './marker-edit';
 
 /** The attribute that marks the Timeline panel's root (`timelinePanelProps`). */
 export const TIMELINE_PANEL_ATTR = 'data-timeline-panel';
@@ -78,6 +79,33 @@ export type ClipPanelContext = {
   select(ref: ClipRef): void;
 };
 
+/**
+ * CA7 (decision 0037 §5, §8): what the marker commands need from the panel (commands-markers.ts).
+ * Optional on the handle: a panel without it answers them as "not available".
+ *
+ * - `trackId`: the event track K / paste act on: the picked event row's, else the selected
+ *   markers' first (null: none, so K falls through to `timeline.addKey`).
+ * - `selected`: the selected markers (marker refs, `marker-edit.ts`). `binding`: the picked entity
+ *   row's binding name (Add event track).
+ * - `playing`: the panel's director plays (K adds without the popover, §5.4).
+ * - `choices` / `recent` / `remember`: the names offered for a track and the last one used there.
+ * - `edit`: open the marker popover on a marker (paused K, Enter).
+ */
+export type MarkerPanelContext = {
+  trackId(): string | null;
+  selected(): readonly KeyRef[];
+  binding(): string | null;
+  playhead(): number;
+  playing(): boolean;
+  editable(): boolean;
+  hint(message: string): void;
+  select(refs: readonly KeyRef[]): void;
+  choices(trackId: string): readonly MarkerNameChoice[];
+  recent(trackId: string): string | null;
+  remember(trackId: string, name: string): void;
+  edit(ref: KeyRef): void;
+};
+
 /** What the panel gives the commands. Every call acts on what the panel shows now. */
 export type TimelinePanelHandle = {
   /** The timeline file the panel shows (null: none open). */
@@ -126,6 +154,8 @@ export type TimelinePanelHandle = {
   tangentMenu?(): unknown;
   /** CL2: the clip commands' view of the panel (selection, playhead, hint). */
   clips?: ClipPanelContext;
+  /** CA7: the marker commands' view of the panel. */
+  markers?: MarkerPanelContext;
 };
 
 let panel: TimelinePanelHandle | null = null;

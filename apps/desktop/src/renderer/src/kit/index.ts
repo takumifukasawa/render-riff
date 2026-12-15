@@ -2,6 +2,8 @@
 export { Button, IconButton, type ButtonProps, type IconButtonProps } from './Button';
 export { TextField, type TextFieldProps } from './TextField';
 export { Select, type SelectProps } from './Select';
+export { Combobox, type ComboboxProps } from './Combobox';
+export type { ComboboxOption } from './combobox-model';
 export type { SelectOption } from './select-model';
 export { Checkbox, Toggle, type CheckboxProps } from './Checkbox';
 export { ColorField, parseHexColor, type ColorFieldProps } from './ColorField';

@@ -35,6 +35,10 @@ export type TimelineTokens = {
   key: string;
   keyEdge: string;
   marker: string;
+  /** CA7: a marker whose name no component handles (warning), and a marker's name label. Optional
+   *  so hand-built token objects of tests stay valid (fallbacks: `invalid`, `rulerFg`). */
+  markerWarn?: string;
+  markerText?: string;
   end: string;
   /** TP1: the shade over the time after the end line. */
   afterEnd: string;
@@ -77,6 +81,8 @@ export function readTimelineTokens(el: Element): TimelineTokens {
     key: col(cs, '--vj-timeline-key'),
     keyEdge: col(cs, '--vj-timeline-key-edge'),
     marker: col(cs, '--vj-timeline-marker'),
+    markerWarn: col(cs, '--vj-timeline-marker-warn'),
+    markerText: col(cs, '--vj-timeline-marker-text'),
     end: col(cs, '--vj-timeline-end'),
     afterEnd: col(cs, '--vj-timeline-after-end'),
     keySelected: col(cs, '--vj-timeline-key-selected'),

@@ -65,7 +65,7 @@ import { appendConsoleLog, getConsoleLog } from '../console/console-log';
 import { editorTimelineEditing } from '../api/editor/timeline';
 import type { TimelineTransport } from '../api/timeline-transport';
 import { clientTransport } from '../commands/timeline-commands';
-import { getEngineClient } from '../host/engine-client';
+import { getEngineClient, useEngineEvent } from '../host/engine-client';
 import { playingEditorScene } from '../scene/scene-store';
 import type { DeclaredParam } from '../host/protocol';
 import { appSceneRegistry } from '../scene/app-registry';
@@ -124,6 +124,7 @@ import {
 } from './curves-nav';
 import { useDeclaredParams } from './use-declared-params';
 import { useLaneEdit } from './use-lane-edit';
+import { useMarkerUi } from './marker-ui';
 import { KEY_MENU_DELETE, keyMenuAction, keyMenuItems } from './key-menu';
 import { keyPointMenuItems, type KeyPoint } from './key-point';
 import type { ClipRef } from './gesture-refs';
@@ -860,6 +861,30 @@ function TimelineViewBody({
     return () => window.removeEventListener('keydown', onKey, true);
   }, [laneEdit]);
 
+  // CA7 (0037 §5): markers (names, tooltip, double-click, popover, the handle's `markers`)
+  const scriptsState = useEngineEvent('scripts.state');
+  const markerUi = useMarkerUi({
+    asset,
+    roots,
+    rows,
+    scene,
+    schemas: scriptsState?.components,
+    registry: edit?.registry ?? null,
+    target,
+    tpf,
+    viewport,
+    scrollTop,
+    rowH,
+    selection,
+    setSelection,
+    selectedRow,
+    playheadNow,
+    playing: () => dirView?.director.playing ?? false,
+    hint,
+    report,
+    laneAreaRef,
+    focusPanel: () => focusPanel(),
+  });
   const drawLaneCanvas = useCallback(
     (ctx: CanvasRenderingContext2D, w: number, h: number, t: Parameters<typeof drawLanes>[3]) => {
       drawLanes(ctx, w, h, t, {
@@ -869,9 +894,10 @@ function TimelineViewBody({
         duration: asset.duration,
         memo: visibleMemo,
         ...(marks ? { marks } : {}),
+        markers: markerUi.info,
       });
     },
-    [asset, rows, viewport, scrollTop, visibleMemo, marks],
+    [asset, rows, viewport, scrollTop, visibleMemo, marks, markerUi.info],
   );
   const drawRulerCanvas = useCallback(
     (ctx: CanvasRenderingContext2D, w: number, h: number, t: Parameters<typeof drawRuler>[3]) => {
@@ -1232,6 +1258,7 @@ function TimelineViewBody({
     );
     if (action) runCommandById(action.command, action.args);
   };
+  const markerCtx = markerUi.ctx;
   // RB2 (L6): registered read-only too (K / Delete answer why; F and the transport work)
   useEffect(
     () =>
@@ -1258,6 +1285,7 @@ function TimelineViewBody({
           hint: (m) => clipCtx.current.hint(m),
           select: (r) => clipCtx.current.select(r),
         },
+        markers: markerCtx,
         transport: {
           step: (d) => transportRef.current.step(d),
           goToStart: () => transportRef.current.goToStart(),
@@ -1265,7 +1293,7 @@ function TimelineViewBody({
           playPause: () => transportRef.current.playPause(),
         },
       }),
-    [],
+    [markerCtx],
   );
 
   const labels = useMemo(
@@ -1410,7 +1438,7 @@ function TimelineViewBody({
           lanes under the pointer */}
       {target && (
         <div className="rr-tl-detail-bar" data-testid="timeline-detail-bar">
-          {!detail && pinnedDetail}
+          {!detail && (markerUi.detail ?? pinnedDetail)}
           {detail && (
             <TimelineDetail
               detail={detail}
@@ -1587,6 +1615,7 @@ function TimelineViewBody({
             {...(target && mode === 'dope' ? laneEdit.lanes : {})}
             onPointerMoveCapture={(e) => {
               lastPointer.current = { x: e.clientX, y: e.clientY };
+              if (mode === 'dope' && markerUi.hoverAt(e)) return void hoverClip(null);
               const h = mode === 'dope' && !clipMenu ? laneEdit.clipHitAt(e) : null;
               // UX3: the edges trim the clip (ease handles and keys have their own cursors)
               e.currentTarget.style.cursor =
@@ -1603,6 +1632,7 @@ function TimelineViewBody({
             onPointerLeave={(e) => {
               e.currentTarget.style.cursor = '';
               hoverClip(null);
+              markerUi.clearHover();
             }}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -1625,6 +1655,7 @@ function TimelineViewBody({
                 if (point) laneEdit.addKeyPoint(point);
                 return;
               }
+              if (markerUi.doubleClickAt(e)) return;
               const h = laneEdit.clipHitAt(e);
               if (h?.kind === 'gap')
                 runCommandById('timeline.addClip', {
@@ -1647,6 +1678,7 @@ function TimelineViewBody({
                 />
               </Tooltip>
             )}
+            {mode === 'dope' && markerUi.overlay}
             {mode === 'dope' && target && (
               <EmptyRowHints rows={rows} scrollTop={scrollTop} viewH={lanes.h} rowH={rowH} />
             )}

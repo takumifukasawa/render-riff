@@ -76,6 +76,12 @@ import {
   editorClipClipboard,
   type ClipClipboardStore,
 } from './clip-commands';
+import {
+  createMarkerClipboardStore,
+  editorMarkerClipboard,
+  markerCommands,
+  type MarkerClipboardStore,
+} from './commands-markers';
 import { getAppRecordState } from './record-state';
 import { recordUnavailable, toggleRecord } from './record-ui';
 import {
@@ -105,6 +111,8 @@ export type TimelineEditDeps = {
   focused(): boolean;
   /** CL2: the clip clipboard (default: one per registration). */
   clipboard?: ClipClipboardStore;
+  /** CA7: the marker clipboard (default: one per registration). */
+  markerClipboard?: MarkerClipboardStore;
   /** Record mode: toggle (returns the state after it and why it could not turn on) and why not now. */
   record?: {
     toggle(on: boolean | undefined): { on: boolean; file: string | null; refusal: string | null };
@@ -685,6 +693,12 @@ export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
       focused: deps.focused,
       clipboard,
     }),
+    ...markerCommands({
+      docs: deps.docs,
+      panel: deps.panel,
+      focused: deps.focused,
+      clipboard: deps.markerClipboard ?? createMarkerClipboardStore(),
+    }),
     {
       id: 'timeline.goToKey',
       title: 'Timeline: Go to the previous / next key (delta -1 / +1)',
@@ -815,6 +829,7 @@ export function registerTimelineEditCommands(reg: CommandRegistry): () => void {
       panel: getTimelinePanel,
       focused: () => timelineFocused(),
       clipboard: editorClipClipboard,
+      markerClipboard: editorMarkerClipboard,
       record: {
         toggle: (on) => toggleRecord(on),
         unavailable: () => recordUnavailable(),

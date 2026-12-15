@@ -12,8 +12,10 @@ import {
   entityPicks,
   paramPickTree,
   trackPickerModel,
+  TRACK_TAKEN_REASON,
   type ParamPickNode,
 } from './track-menus';
+import { addTrackFromChoice } from './edit-tracks';
 
 import { componentPropLabel } from './view-model-rows';
 
@@ -256,7 +258,7 @@ describe('bindingTrackGroups (0036 §3)', () => {
     { id: 's2', type: 'spin', data: {} },
   ] as never);
 
-  it('groups like the Inspector: Transform, the primary, each component, Activation', () => {
+  it('groups like the Inspector: Transform, the primary, each component, Activation, Events', () => {
     const groups = bindingTrackGroups(e, registry, asset(), 'Lamp');
     expect(groups.map((g) => g.label)).toEqual([
       'Transform',
@@ -264,6 +266,7 @@ describe('bindingTrackGroups (0036 §3)', () => {
       'Spin',
       'Spin 2',
       'Activation',
+      'Events',
     ]);
     expect(groups[0]!.items.map((i) => i.label)).toEqual(['Position', 'Rotation', 'Scale']);
     // registry property labels, no group prefix; `enabled` and non-numeric props are left out
@@ -283,6 +286,7 @@ describe('bindingTrackGroups (0036 §3)', () => {
       'spin/speed',
       'spin#1/speed',
       'activation',
+      'events',
     ]);
   });
 
@@ -347,7 +351,47 @@ describe('bindingTrackGroups (0036 §3)', () => {
     expect(bindingTrackGroups(plain, registry, asset(), 'Plain').map((g) => g.label)).toEqual([
       'Transform',
       'Activation',
+      'Events',
     ]);
+  });
+});
+
+describe('CA7 (0037 §5.1): the Events leaf', () => {
+  const e = ent('e1', 'Lamp', null, [] as never);
+  const eventsItem = (a: TimelineAsset, binding = 'Lamp') =>
+    bindingTrackGroups(e, registry, a, binding).find((g) => g.id === 'events')!.items[0]!;
+
+  it('adds an empty event track bound by name, one per binding', () => {
+    const a = asset();
+    const item = eventsItem(a);
+    expect(item).toMatchObject({ label: 'Events', taken: false });
+    const r = addTrackFromChoice(a, item.choice, {
+      binding: 'Lamp',
+      entity: e,
+      playheadTick: 0,
+      tpf: 400,
+    });
+    if ('problem' in r) throw new Error(r.problem);
+    expect(r.ops).toEqual([
+      {
+        op: 'insert',
+        path: ['tracks'],
+        value: { id: 'Lamp.events', kind: 'event', binding: 'Lamp', markers: [] },
+      },
+    ]);
+    const added = r.ops[0] as { value: TimelineTrack };
+    const b = { ...a, tracks: [...a.tracks, added.value] };
+    expect(eventsItem(b)).toMatchObject({ taken: true, reason: TRACK_TAKEN_REASON });
+    expect(eventsItem(b, 'Other').taken).toBe(false);
+    expect(
+      'problem' in
+        addTrackFromChoice(b, item.choice, {
+          binding: 'Lamp',
+          entity: e,
+          playheadTick: 0,
+          tpf: 400,
+        }),
+    ).toBe(true);
   });
 });
 

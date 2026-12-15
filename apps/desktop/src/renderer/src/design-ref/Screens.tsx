@@ -175,7 +175,7 @@ export const SCREENS: Screen[] = [
   {
     id: 'timeline',
     title: 'Timeline panel (TB7a)',
-    note: 'Read-only: track list with a red unresolved binding, ruler, clip lanes, ease ramps, keys drawn by interpolation (cubic circle, linear diamond, ease hourglass, constant square; halves where in and out differ), paused playhead.',
+    note: 'Read-only: track list with a red unresolved binding, ruler, clip lanes, ease ramps, keys drawn by interpolation (cubic circle, linear diamond, ease hourglass, constant square; halves where in and out differ), event markers as flags with their names (clipped at the next marker; one after the end, dimmed), paused playhead.',
     size: 'wide',
     render: () => <TimelineView {...timelineFixture()} />,
   },

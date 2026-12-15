@@ -55,6 +55,8 @@ type TrackChoiceBase =
       channels: number;
     }
   | { id: string; label: string; kind: 'activation' }
+  /** CA7 (0037 §5.1): the entity's event track (markers; one per binding). */
+  | { id: string; label: string; kind: 'event' }
   | { id: string; label: string; kind: 'param'; param: DeclaredParam };
 
 const TRANSFORM: readonly { property: TransformProperty; label: string }[] = [
@@ -84,7 +86,7 @@ const numericChannels = (m: PropMeta): number | null =>
 export function trackTargets(t: TimelineTrack): string[] {
   if (t.kind === 'param') return [`param:${t.param}`];
   if (t.kind === 'activation') return [`${t.binding}|activation`];
-  if (t.kind === 'event') return [];
+  if (t.kind === 'event') return [`${t.binding}|events`];
   const out = new Set<string>();
   for (const clip of t.clips)
     for (const c of clip.curves)
@@ -95,7 +97,9 @@ export function trackTargets(t: TimelineTrack): string[] {
 const choiceTarget = (c: TrackChoice, binding: string): string =>
   c.kind === 'param'
     ? `param:${c.param.id}`
-    : `${binding}|${c.kind === 'transform' ? c.property : c.kind === 'activation' ? 'activation' : `${c.component}/${c.property}`}`;
+    : c.kind === 'event'
+      ? `${binding}|events`
+      : `${binding}|${c.kind === 'transform' ? c.property : c.kind === 'activation' ? 'activation' : `${c.component}/${c.property}`}`;
 
 /** Whether the timeline already has a track for the choice (an entity choice: bound to `binding`). */
 export function hasTrackFor(asset: TimelineAsset, c: TrackChoice, binding: string): boolean {
@@ -268,6 +272,10 @@ export function addTrackFromChoice(
       clips: [clip],
     };
     return done(placeNewTrack(asset, track, `${ctx.binding}.activation`));
+  }
+  if (choice.kind === 'event') {
+    const track: TimelineTrack = { id: '', kind: 'event', binding: ctx.binding, markers: [] };
+    return done(placeNewTrack(asset, track, `${ctx.binding}.events`));
   }
   if (choice.kind === 'param') {
     const curves = [];

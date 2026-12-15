@@ -9,6 +9,7 @@ import {
   Button,
   Checkbox,
   Chip,
+  Combobox,
   Dialog,
   DropdownMenu,
   FieldRow,
@@ -38,6 +39,12 @@ import {
 import { GalleryVariants } from './GalleryVariants';
 import { GalleryTreePicker } from './GalleryTreePicker';
 
+/** CA7: the Combobox card's suggestions (event names with the declaring components). */
+const EVENT_OPTIONS = [
+  { value: 'hit', detail: 'Spin' },
+  { value: 'drop', detail: 'Spin, Flash' },
+  { value: 'blink', detail: 'Flash' },
+];
 const OPTIONS = [
   { value: 'none', label: 'None' },
   { value: 'bloom', label: 'Bloom' },
@@ -140,6 +147,7 @@ const Row = ({ children }: { children: ReactNode }) => (
 
 export function PartsGallery() {
   const [effect, setEffect] = useState('bloom');
+  const [eventName, setEventName] = useState('hit');
   const [checked, setChecked] = useState(true);
   const [mixed, setMixed] = useState(true);
   const [on, setOn] = useState(false);
@@ -227,6 +235,30 @@ export function PartsGallery() {
             )}
           </FieldRow>
           <div data-testid="gallery-select-value">{effect}</div>
+        </Card>
+        <Card title="Combobox">
+          <FieldRow label="Event">
+            {() => (
+              <Combobox
+                aria-label="Event"
+                options={EVENT_OPTIONS}
+                value={eventName}
+                onCommit={setEventName}
+                testId="gallery-combobox"
+              />
+            )}
+          </FieldRow>
+          <FieldRow label="Unknown">
+            {() => (
+              <Combobox
+                aria-label="Unknown event"
+                options={EVENT_OPTIONS}
+                value="typo"
+                tone="warn"
+                onCommit={() => {}}
+              />
+            )}
+          </FieldRow>
         </Card>
         <Card title="Checkbox / Toggle">
           <Checkbox checked={checked} onChange={setChecked} data-testid="gallery-checkbox">
