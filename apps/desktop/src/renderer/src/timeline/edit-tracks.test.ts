@@ -64,6 +64,12 @@ const tint: DeclaredParam = {
 };
 const choice = (id: string): TrackChoice =>
   entityTrackChoices(cam, registry).find((c) => c.id === id)!;
+/** gestureAsset without its Cam tracks (`mv`: Position + a light curve, `act`): no track for Cam yet. */
+const bare = (): TimelineAsset => {
+  const a = gestureAsset();
+  a.tracks = a.tracks.filter((t) => t.id !== 'mv' && t.id !== 'act');
+  return a;
+};
 const rows = (a: TimelineAsset) =>
   flattenRows(buildRows({ asset: a, scene: null, declaredParams: null }), new Set());
 const rowById = (a: TimelineAsset, id: string) => rows(a).find((r) => r.row.id === id)!.row;
@@ -83,9 +89,12 @@ describe('timeline + Track', () => {
     expect(choice('spin#1/speed').label).toBe('Spin#1 Speed');
   });
 
-  it('lists declared params not tracked yet', () => {
-    const ids = paramTrackChoices(gestureAsset(), [bloom, tint]).map((c) => c.id);
-    expect(ids).toEqual(['param:grade.tint']);
+  it('UX2: a param with a track stays in the list, marked taken (same = the same param id)', () => {
+    const cs = paramTrackChoices(gestureAsset(), [bloom, tint]);
+    expect(cs.map((c) => [c.id, c.taken === true])).toEqual([
+      ['param:post.bloom', true],
+      ['param:grade.tint', false],
+    ]);
   });
 
   it('offers numeric params only: no booleans, actions, enums', () => {
@@ -119,9 +128,7 @@ describe('timeline + Track', () => {
       value: [0, 0],
     };
     const ints: DeclaredParam = { id: 'fx.count', type: 'int', range: null, tuple: 0, value: 3 };
-    const ids = paramTrackChoices(gestureAsset(), [flag, action, mode, vec, ints, tint]).map(
-      (c) => c.id,
-    );
+    const ids = paramTrackChoices(bare(), [flag, action, mode, vec, ints, tint]).map((c) => c.id);
     expect(ids).toEqual(['param:fx.offset', 'param:fx.count', 'param:grade.tint']);
   });
 
@@ -160,7 +167,7 @@ describe('timeline + Track', () => {
   });
 
   it('a transform track: one clip over the timeline, a key per channel at the playhead with the scene value', () => {
-    const a = gestureAsset();
+    const a = bare();
     const r = addTrackFromChoice(a, choice('transform.t'), {
       binding: 'Cam',
       entity: cam,
@@ -179,18 +186,18 @@ describe('timeline + Track', () => {
       [1, 4000, 2],
       [2, 4000, 3],
     ]);
-    // a second one gets a fresh id
+    // a second Position track is refused (UX2), not given a fresh id
     const again = addTrackFromChoice(b, choice('transform.t'), {
       binding: 'Cam',
       entity: cam,
       playheadTick: 0,
       tpf: TPF,
     });
-    expect('trackId' in again && again.trackId).toBe('Cam.t-2');
+    expect(again).toEqual({ problem: 'Already has a track: Position' });
   });
 
   it('component, activation and param tracks', () => {
-    const a = gestureAsset();
+    const a = bare();
     const ctx = { binding: 'Cam', entity: cam, playheadTick: 0, tpf: TPF };
     const sp = addTrackFromChoice(a, choice('spin#1/speed'), ctx);
     if ('problem' in sp) throw new Error(sp.problem);
@@ -217,14 +224,89 @@ describe('timeline + Track', () => {
   });
 
   it('a prop without a value on the entity is refused with a reason', () => {
-    const bare = { ...cam, components: [{ id: 'a', type: 'spin', data: {} }] } as unknown as Entity;
-    const r = addTrackFromChoice(gestureAsset(), choice('spin/speed'), {
+    const noValue = {
+      ...cam,
+      components: [{ id: 'a', type: 'spin', data: {} }],
+    } as unknown as Entity;
+    const r = addTrackFromChoice(bare(), choice('spin/speed'), {
       binding: 'Cam',
-      entity: bare,
+      entity: noValue,
       playheadTick: 0,
       tpf: TPF,
     });
     expect(r).toEqual({ problem: 'Spin Speed: no value on "Cam"' });
+  });
+});
+
+describe('UX2: no duplicate tracks', () => {
+  const ctx = { binding: 'Cam', entity: cam, playheadTick: 0, tpf: TPF };
+  const withCamTracks = gestureAsset(); // mv: Position (x, y) + light.intensity, act: Activation on Cam
+
+  it('same property = same binding + same property path, whatever channels / clips the track has', () => {
+    // mv has only channels x / y of transform.t: Position is still taken
+    expect(choice('transform.t').taken).toBeUndefined();
+    const cs = entityTrackChoices(cam, registry, withCamTracks);
+    const taken = cs.filter((c) => c.taken).map((c) => c.id);
+    expect(taken).toEqual(['transform.t', 'activation']);
+  });
+
+  it('a track bound to another entity, or another property of the same entity, is not the same', () => {
+    const other = { ...cam, name: 'Other' } as Entity;
+    expect(entityTrackChoices(other, registry, withCamTracks).filter((c) => c.taken)).toEqual([]);
+    expect(
+      entityTrackChoices(cam, registry, withCamTracks).find((c) => c.id === 'transform.r')!.taken,
+    ).toBeFalsy();
+  });
+
+  it('a component prop is the same only with the same component address (spin vs spin#1)', () => {
+    const a = bare();
+    const r = addTrackFromChoice(a, choice('spin#1/speed'), ctx);
+    if ('problem' in r) throw new Error(r.problem);
+    const b = applyValid(a, r.ops);
+    const taken = entityTrackChoices(cam, registry, b)
+      .filter((c) => c.taken)
+      .map((c) => c.id);
+    expect(taken).toEqual(['spin#1/speed']);
+    expect(addTrackFromChoice(b, choice('spin#1/speed'), ctx)).toEqual({
+      problem: 'Already has a track: Spin#1 Speed',
+    });
+    expect('ops' in addTrackFromChoice(b, choice('spin/speed'), ctx)).toBe(true);
+  });
+
+  it('addTrackFromChoice refuses Position / Activation / a param that already has a track, with the reason', () => {
+    expect(addTrackFromChoice(withCamTracks, choice('transform.t'), ctx)).toEqual({
+      problem: 'Already has a track: Position',
+    });
+    expect(addTrackFromChoice(withCamTracks, choice('activation'), ctx)).toEqual({
+      problem: 'Already has a track: Activation',
+    });
+    const bl = paramTrackChoices(withCamTracks, [bloom])[0]!;
+    expect(addTrackFromChoice(withCamTracks, bl, { ...ctx, entity: null })).toEqual({
+      problem: 'Already has a track: post.bloom',
+    });
+  });
+
+  it('the menu keeps the taken items in place, disabled with the reason', () => {
+    const items = trackMenuItems(
+      cam,
+      entityTrackChoices(cam, registry, withCamTracks),
+      paramTrackChoices(withCamTracks, [bloom, tint]),
+      true,
+    );
+    const pos = items.find((i) => i.id === 'transform.t')!;
+    expect(pos).toMatchObject({ enabled: false, reason: 'Already has a track' });
+    const free = trackMenuItems(
+      cam,
+      entityTrackChoices(cam, registry, bare()),
+      paramTrackChoices(bare(), [bloom, tint]),
+      true,
+    );
+    expect(items.map((i) => i.id)).toEqual(free.map((i) => i.id)); // no list jump
+    expect(items.find((i) => i.id === 'param:post.bloom')).toMatchObject({
+      enabled: false,
+      reason: 'Already has a track',
+    });
+    expect(items.find((i) => i.id === 'param:grade.tint')!.enabled).toBeUndefined();
   });
 });
 

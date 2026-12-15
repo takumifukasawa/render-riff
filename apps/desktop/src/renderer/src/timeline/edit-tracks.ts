@@ -29,7 +29,11 @@ import { addKeyOps, addTrackOps, removeTracksOps, shapeKeptKeyOps } from './gest
 import { curveIdOf, type AnyCurve, type CurveSpec, type KeyRef } from './gesture-refs';
 import { keyFrameTick, snapToDisplayFrame, type Row } from './view-model';
 
-export type TrackChoice =
+export type TrackChoice = TrackChoiceBase & {
+  /** UX2: the timeline already has a track for it (shown disabled in the menu; adding is refused). */
+  taken?: boolean;
+};
+type TrackChoiceBase =
   | { id: string; label: string; kind: 'transform'; property: TransformProperty }
   | {
       id: string;
@@ -63,8 +67,39 @@ export function componentAddresses(e: Entity): { item: ComponentItem; address: s
 const numericChannels = (m: PropMeta): number | null =>
   m.kind === 'number' ? 0 : m.kind === 'vec3' || m.kind === 'color' ? 3 : null;
 
-/** What `+ Track` offers for an entity. */
-export function entityTrackChoices(e: Entity, registry: SceneRegistry): TrackChoice[] {
+/**
+ * The target a track writes, as one string (UX2: "the same track" = the same binding and the same
+ * property path, whatever the channels / clips): `<binding>|transform.t`, `<binding>|spin#1/speed`,
+ * `<binding>|activation`, `param:<id>`. Event tracks write no target (null).
+ */
+export function trackTargets(t: TimelineTrack): string[] {
+  if (t.kind === 'param') return [`param:${t.param}`];
+  if (t.kind === 'activation') return [`${t.binding}|activation`];
+  if (t.kind === 'event') return [];
+  const out = new Set<string>();
+  for (const clip of t.clips)
+    for (const c of clip.curves)
+      out.add(`${t.binding}|${'component' in c ? `${c.component}/${c.property}` : c.property}`);
+  return [...out];
+}
+
+const choiceTarget = (c: TrackChoice, binding: string): string =>
+  c.kind === 'param'
+    ? `param:${c.param.id}`
+    : `${binding}|${c.kind === 'transform' ? c.property : c.kind === 'activation' ? 'activation' : `${c.component}/${c.property}`}`;
+
+/** Whether the timeline already has a track for the choice (an entity choice: bound to `binding`). */
+export function hasTrackFor(asset: TimelineAsset, c: TrackChoice, binding: string): boolean {
+  const want = choiceTarget(c, binding);
+  return asset.tracks.some((t) => trackTargets(t).includes(want));
+}
+
+/** What `+ Track` offers for an entity (`asset`: the ones it already has a track for are `taken`). */
+export function entityTrackChoices(
+  e: Entity,
+  registry: SceneRegistry,
+  asset?: TimelineAsset,
+): TrackChoice[] {
   const out: TrackChoice[] = TRANSFORM.map((t) => ({
     id: t.property,
     label: t.label,
@@ -87,7 +122,7 @@ export function entityTrackChoices(e: Entity, registry: SceneRegistry): TrackCho
     }
   }
   out.push({ id: 'activation', label: 'Activation', kind: 'activation' });
-  return out;
+  return asset ? out.map((c) => (hasTrackFor(asset, c, e.name) ? { ...c, taken: true } : c)) : out;
 }
 
 /**
@@ -103,15 +138,19 @@ export const isKeyableParam = (p: DeclaredParam): boolean =>
   p.type === 'vec3' ||
   p.type === 'color';
 
-/** What `+ Track` offers for params (the numeric declared params; the ones already tracked are left out). */
+/** What `+ Track` offers for params (the numeric declared params; the ones already tracked are `taken`). */
 export function paramTrackChoices(
   asset: TimelineAsset,
   params: readonly DeclaredParam[],
 ): TrackChoice[] {
   const used = new Set(asset.tracks.flatMap((t) => (t.kind === 'param' ? [t.param] : [])));
-  return params
-    .filter((p) => isKeyableParam(p) && !used.has(p.id))
-    .map((p) => ({ id: `param:${p.id}`, label: p.id, kind: 'param' as const, param: p }));
+  return params.filter(isKeyableParam).map((p) => ({
+    id: `param:${p.id}`,
+    label: p.id,
+    kind: 'param' as const,
+    param: p,
+    ...(used.has(p.id) ? { taken: true } : {}),
+  }));
 }
 
 /** One line of the `+ Track` menu (structurally a kit `MenuItem`). */
@@ -120,6 +159,8 @@ export type TrackMenuItem = {
   label: string;
   heading?: boolean;
   enabled?: boolean;
+  /** Why it is disabled (a keyboard stop with a tooltip). */
+  reason?: string;
   testId?: string;
 };
 
@@ -144,6 +185,8 @@ export function trackMenuItems(
     id: c.id,
     label: c.label,
     testId: `timeline-add-${c.id}`,
+    // UX2: it keeps its place, disabled
+    ...(c.taken ? { enabled: false, reason: 'Already has a track' } : {}),
   });
   const items: TrackMenuItem[] = [
     { id: 'h:entity', label: entity ? `Entity "${entity.name}"` : 'Entity', heading: true },
@@ -283,6 +326,8 @@ export function addTrackFromChoice(
     Math.max(0, snapToDisplayFrame(ctx.playheadTick, ctx.tpf)),
     Math.max(0, asset.duration - ctx.tpf),
   );
+  if (hasTrackFor(asset, choice, ctx.binding))
+    return { problem: `Already has a track: ${choice.label}` };
   const clip = { id: '', start: 0, duration: asset.duration };
   const channelsOf = (n: number): (number | undefined)[] =>
     n === 0 ? [undefined] : Array.from({ length: n }, (_, i) => i);
