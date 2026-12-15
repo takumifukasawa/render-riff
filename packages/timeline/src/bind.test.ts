@@ -120,6 +120,36 @@ describe('bindTimeline (0028 §4, A0-4)', () => {
     expect(read(b, o, timelineFieldKey('e1', 'transform.t'), 1)).toBe(3);
   });
 
+  it('a property track without clips (the empty entity row, 0036) binds without a warning', () => {
+    const empty: TimelineTrack = { id: 'empty', kind: 'property', binding: 'Lamp', clips: [] };
+    const s = scene(ent('e1', 'Lamp', [light('L1')]));
+    const only = bindTimeline(asset([empty]), s);
+    expect(only.warnings).toEqual([]);
+    expect(only.tracks).toHaveLength(1);
+    const o = createTimelineOutput(only);
+    evalBoundTimeline(only, 100, o);
+    expect(read(only, o, timelineFieldKey('e1', 'transform.t'))).toBeUndefined();
+    // next to a real track of the same binding (the placeholder stays when tracks arrive)
+    const real: TimelineTrack = {
+      id: 'tr2',
+      kind: 'property',
+      binding: 'Lamp',
+      clips: [
+        {
+          id: 'c2',
+          start: 0,
+          duration: 24_000,
+          curves: [{ property: 'transform.t', channel: 1, keys: [lin(0, 3)] }],
+        },
+      ],
+    };
+    const both = bindTimeline(asset([empty, real]), s);
+    expect(both.warnings).toEqual([]);
+    const o2 = createTimelineOutput(both);
+    evalBoundTimeline(both, 100, o2);
+    expect(read(both, o2, timelineFieldKey('e1', 'transform.t'), 1)).toBe(3);
+  });
+
   it('leaves a duplicated name unresolved (never the first in scene order)', () => {
     const a = asset([lightTrack]);
     const s = scene(ent('e1', 'Lamp', [light('L1')]), ent('e2', 'Lamp', [light('L2')]));
