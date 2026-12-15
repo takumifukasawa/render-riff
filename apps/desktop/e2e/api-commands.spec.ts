@@ -101,6 +101,8 @@ const EXPECTED_EFFECTS: Record<string, string> = {
   'editor:stage3.toggle': '',
   'editor:timeline.addClip': '',
   'editor:timeline.addKey': '',
+  'editor:timeline.addTrack': '',
+  'editor:timeline.addTrackToRow': '',
   'editor:timeline.copyClip': '',
   'editor:timeline.duplicateClip': '',
   'editor:timeline.deleteSelection': 'destructive',
