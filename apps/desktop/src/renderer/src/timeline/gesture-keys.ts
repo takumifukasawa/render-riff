@@ -301,15 +301,10 @@ export function deleteSelectionOps(start: TimelineAsset, sel: SelectionToDelete)
     s.add(keyIndex);
   }
   for (const { ref, curves } of perClip.values()) {
-    const clip = findClip(start, ref)!.clip;
-    // Descending curve indices: removing a curve does not shift the ones still to visit.
     for (const ci of [...curves.keys()].sort((a, b) => b - a)) {
       const idx = curves.get(ci)!;
       const base = curvePath(ref, ci);
-      if (idx.size === clip.curves![ci]!.keys.length) {
-        ops.push({ op: 'remove', path: base });
-        continue;
-      }
+      // the curve stays when its last key goes: an empty channel keeps its row (UX4)
       for (const ki of [...idx].sort((a, b) => b - a))
         ops.push({ op: 'remove', path: [...base, 'keys', ki] });
     }

@@ -93,6 +93,33 @@ describe('bindTimeline (0028 §4, A0-4)', () => {
     expect(t).toMatchObject({ tuple: true, size: 3, path: ['transform', 't'] });
   });
 
+  it('a curve with no keys writes nothing: the authored value stays (UX4)', () => {
+    const a = asset([
+      {
+        id: 'tr1',
+        kind: 'property',
+        binding: 'Lamp',
+        clips: [
+          {
+            id: 'c1',
+            start: 0,
+            duration: 24_000,
+            curves: [
+              { component: 'light', property: 'intensity', keys: [] },
+              { property: 'transform.t', channel: 1, keys: [lin(0, 3)] },
+            ],
+          },
+        ],
+      },
+    ]);
+    const b = bindTimeline(a, scene(ent('e1', 'Lamp', [light('L1')])));
+    expect(b.warnings).toEqual([]);
+    const o = createTimelineOutput(b);
+    evalBoundTimeline(b, 100, o);
+    expect(read(b, o, timelineFieldKey('e1', 'components.L1.data.intensity'))).toBeUndefined();
+    expect(read(b, o, timelineFieldKey('e1', 'transform.t'), 1)).toBe(3);
+  });
+
   it('leaves a duplicated name unresolved (never the first in scene order)', () => {
     const a = asset([lightTrack]);
     const s = scene(ent('e1', 'Lamp', [light('L1')]), ent('e2', 'Lamp', [light('L2')]));

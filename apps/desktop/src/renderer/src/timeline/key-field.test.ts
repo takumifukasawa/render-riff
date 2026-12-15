@@ -621,7 +621,7 @@ describe('keyFieldOps add (U2 b, U1 a values)', () => {
 });
 
 describe('keyFieldOps remove (U3 a)', () => {
-  it('removes the field keys at the tick; an emptied curve goes, clip and track stay', () => {
+  it('removes the field keys at the tick; an emptied curve stays as an empty channel (UX4)', () => {
     const a = gestureAsset();
     const r = keyFieldOps(
       keyInput({ index: indexInput({ asset: a }), action: 'remove', tick: 4400 }),
@@ -630,15 +630,17 @@ describe('keyFieldOps remove (U3 a)', () => {
     expect(refs(r.keys)).toEqual(['mv/c1/transform.t:0@400', 'mv/c1/transform.t:1@400']);
     const c = clipOf(applyValid(a, r.ops), 'mv', 'c1');
     expect(keysOf(c, 'transform.t:0').map((k) => k[0])).toEqual([0, 800, 8000]);
-    expect(c.curves.some((x) => !('component' in x) && x.channel === 1)).toBe(false);
+    expect(c.curves.find((x) => !('component' in x) && x.channel === 1)?.keys).toEqual([]);
   });
-  it('the last key of the field: the curve goes, clip and track stay', () => {
+  it('the last key of the field: the empty curve, clip and track stay (UX4)', () => {
     const a = gestureAsset();
     const doc = run(
       keyInput({ index: indexInput({ asset: a }), action: 'remove', tick: 20000 }),
     ).doc;
     const t = doc.tracks.find((x) => x.id === 'mv') as PropertyTrack;
-    expect(t.clips.find((c) => c.id === 'c2')).toMatchObject({ curves: [] });
+    expect(t.clips.find((c) => c.id === 'c2')).toMatchObject({
+      curves: [{ property: 'transform.t', channel: 0, keys: [] }],
+    });
   });
   it('partial: removes the keyed channels only', () => {
     const r = run(keyInput({ action: 'remove', tick: 4000 }));

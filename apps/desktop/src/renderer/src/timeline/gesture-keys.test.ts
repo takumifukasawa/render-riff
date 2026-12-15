@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { applyValid, gestureAsset, ticksOf, TPF } from './gesture-fixtures';
 import { addKeyOps, deleteSelectionOps, keyMoveOps } from './gesture-keys';
 import { keyRefFromRowKey, resolveKeyRefs, type KeyRef } from './gesture-refs';
+import { ent, sceneOf } from './view-model-fixtures';
 import { buildRows } from './view-model-rows';
 
 const X = 'transform.t:0';
@@ -156,15 +157,48 @@ describe('addKeyOps', () => {
 });
 
 describe('deleteSelectionOps', () => {
-  it('removes keys, and the curve when all its keys go', () => {
+  it('removes keys, and keeps the curve as an empty channel when all its keys go (UX4)', () => {
     const a = gestureAsset();
     const ops = deleteSelectionOps(a, {
       keys: [kx(400), kx(0), { trackId: 'mv', clipId: 'c1', curve: 'transform.t:1', tick: 400 }],
     });
     const b = applyValid(a, ops);
     expect(ticksOf(b, 'mv', 'c1')).toEqual([800, 8000]);
-    const c1 = (b.tracks[0] as { clips: { curves: unknown[] }[] }).clips[0]!;
-    expect(c1.curves).toHaveLength(2);
+    const c1 = (b.tracks[0] as { clips: { curves: { keys: unknown[] }[] }[] }).clips[0]!;
+    expect(c1.curves).toHaveLength(3);
+    expect(c1.curves.filter((c) => c.keys.length === 0)).toHaveLength(1);
+  });
+
+  it('deleting the only key of y keeps the y row; K keys the empty curve (UX4)', () => {
+    const a = gestureAsset();
+    const y = { trackId: 'mv', clipId: 'c1', curve: 'transform.t:1', tick: 400 };
+    const b = applyValid(a, deleteSelectionOps(a, { keys: [y] }));
+    type C = { clips: { curves: { keys: unknown[] }[] }[] };
+    const c = (b.tracks[0] as C).clips[0]!;
+    expect(c.curves).toHaveLength(3);
+    expect(c.curves[1]!.keys).toEqual([]);
+    const ids: string[] = [];
+    const walk = (r: { id: string; children: unknown[] }): void => {
+      ids.push(r.id);
+      (r.children as (typeof r)[]).forEach(walk);
+    };
+    buildRows({
+      asset: b,
+      scene: sceneOf(ent('e1', 'Cam', ['light'])),
+      declaredParams: new Set(),
+    }).forEach(walk);
+    expect(ids).toContain('binding:Cam/prop:transform.t/ch:1');
+    const k = addKeyOps(b, TPF, {
+      trackId: 'mv',
+      curve: { property: 'transform.t', channel: 1 },
+      playheadTick: 4400,
+      value: 2,
+    });
+    expect(k.ok).toBe(true);
+    if (!k.ok) return;
+    const d = (applyValid(b, k.ops).tracks[0] as C).clips[0]!;
+    expect(d.curves).toHaveLength(3);
+    expect(d.curves[1]!.keys).toHaveLength(1);
   });
 
   it('removes clips (with their keys) and ignores stale refs', () => {

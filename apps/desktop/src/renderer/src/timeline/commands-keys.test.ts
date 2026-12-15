@@ -149,7 +149,8 @@ describe('timeline.keyField / timeline.removeFieldKey (0032 D13)', () => {
       await f.run('timeline.removeFieldKey', { entity: 'cube', path: T, frame: 30 }),
     ).toMatchObject({ result: { action: 'remove', frame: 30 } });
     expect(f.track()!.clips).toHaveLength(1); // U3 a: the clip and the track stay
-    expect(f.track()!.clips[0]!.curves).toEqual([]);
+    // UX4: the emptied channels stay as empty curves
+    expect(f.track()!.clips[0]!.curves.map((c) => c.keys)).toEqual([[], [], []]);
     await expect(
       f.run('timeline.removeFieldKey', { entity: 'cube', path: T, frame: 30 }),
     ).rejects.toMatchObject({ apiError: { code: 'invalid', data: { reason: 'no-key' } } });

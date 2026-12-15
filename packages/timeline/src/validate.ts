@@ -204,8 +204,9 @@ function valueType(cx: Cx, v: unknown, path: string): ValueType | undefined {
 const CURVE_KEY_KEYS = ['tick', 'value', 'interpolation', 'ease', 'tangentMode', ...TANGENT_FIELDS];
 
 function checkCurveKeys(cx: Cx, keys: unknown, path: string): void {
-  if (!Array.isArray(keys) || keys.length === 0) {
-    fail(cx, path, 'keys must be an array of at least one key');
+  // 0 keys is valid (UX4, 0029 / 0033 amendment): an emptied channel stays as an empty row
+  if (!Array.isArray(keys)) {
+    fail(cx, path, 'keys must be an array');
     return;
   }
   if (keys.length > MAX_CURVE_KEYS) {
