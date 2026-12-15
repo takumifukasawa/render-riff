@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { createSceneRegistry, registerComponentType, type Entity } from '@render-riff/scene';
+import {
+  createSceneRegistry,
+  registerComponentType,
+  type Entity,
+  type Scene,
+} from '@render-riff/scene';
 import { bindCurve, evalCurve, type TimelineAsset } from '@render-riff/timeline';
 import type { DeclaredParam } from '../host/protocol';
 import {
@@ -8,18 +13,26 @@ import {
   curveValueAt,
   entityCurveValue,
   entityTrackChoices,
+  hasTrackFor,
+  trackTargets,
+  isEntityPlaceholder,
+  newEntityTrack,
   newPropertyTrack,
   paramChannelValue,
   paramTrackChoices,
   trackMenuItems,
   rebindOps,
+  rebindRowOps,
   removeRowsOps,
+  rowTrackIds,
   rowKeyTargets,
   type TrackChoice,
 } from './edit-tracks';
 import { applyValid, gestureAsset, TPF } from './gesture-fixtures';
 import type { CurveSpec } from './gesture-refs';
+import { removeTracksOps } from './gesture';
 import { buildRows, flattenRows } from './view-model';
+import { ent } from './view-model-fixtures';
 
 /** TB7b (decision 0029 §7, D2, D4): + Track, remove, rebind and keys at the playhead. */
 
@@ -449,3 +462,140 @@ describe('timeline add key at the playhead (D2)', () => {
     expect(paramChannelValue(bloom, undefined)).toBe(0.5);
   });
 });
+
+/** AT2 (decision 0036 §1, §6): the clipless placeholder track keeps an entity row. */
+describe('AT2 entity placeholder', () => {
+  const sceneRows = (a: TimelineAsset, scene: Scene | null = null) =>
+    buildRows({ asset: a, scene, declaredParams: null });
+  const flat = (a: TimelineAsset) => flattenRows(sceneRows(a), new Set());
+  const rowOf = (a: TimelineAsset, id: string) => flat(a).find((r) => r.row.id === id)!.row;
+
+  it('adds a clipless property track with a unique id (one undo step: one op list)', () => {
+    const a = bare();
+    const r = newEntityTrack(a, 'Cube');
+    expect('ops' in r).toBe(true);
+    if (!('ops' in r)) return;
+    expect(r.trackId).toBe('Cube');
+    const b = applyValid(a, r.ops);
+    expect(b.tracks.at(-1)).toEqual({ id: 'Cube', kind: 'property', binding: 'Cube', clips: [] });
+    expect(isEntityPlaceholder(b.tracks.at(-1)!)).toBe(true);
+    expect(isEntityPlaceholder(b.tracks[0]!)).toBe(false);
+    // the id is free of tracks / clips: a track called "Cube" exists -> Cube-2
+    const c = gestureAsset();
+    c.tracks[0]!.id = 'Cube';
+    const r2 = newEntityTrack(c, 'Cube');
+    expect('trackId' in r2 && r2.trackId).toBe('Cube-2');
+  });
+
+  it('refuses a second placeholder for the same binding', () => {
+    const a = bare();
+    const r = newEntityTrack(a, 'Cube');
+    if (!('ops' in r)) throw new Error('no ops');
+    const b = applyValid(a, r.ops);
+    expect(newEntityTrack(b, 'Cube')).toMatchObject({ problem: expect.stringContaining('Cube') });
+  });
+
+  it('the empty row exists, red when unresolved, with no key targets and no taken choices', () => {
+    const a = bare();
+    const r = newEntityTrack(a, 'Ghost');
+    if (!('ops' in r)) throw new Error('no ops');
+    const b = applyValid(a, r.ops);
+    const scene = { version: 1, entities: [cam] } as unknown as Scene;
+    const row = rowOf(b, 'binding:Ghost');
+    expect(row.children).toEqual([]);
+    const red = buildRows({ asset: b, scene, declaredParams: null }).find(
+      (x) => x.id === 'binding:Ghost',
+    )!;
+    expect(red.problem?.kind).toBe('unresolved');
+    expect(rowKeyTargets(b, row)).toEqual([]);
+    expect(b.tracks.at(-1) && trackTargets(b.tracks.at(-1)!)).toEqual([]);
+    const placed = newEntityTrack(a, 'Cam');
+    if (!('ops' in placed)) throw new Error('no ops');
+    const c = applyValid(a, placed.ops);
+    expect(entityTrackChoices(cam, registry, c).filter((x) => x.taken)).toEqual([]);
+    expect(hasTrackFor(c, choice('transform.t'), 'Cam')).toBe(false);
+  });
+
+  it('Remove goes by binding name: an empty row, an unresolved row, a duplicate-name row', () => {
+    const a = bare();
+    const r = newEntityTrack(a, 'Cube');
+    if (!('ops' in r)) throw new Error('no ops');
+    const b = applyValid(a, r.ops);
+    const row = rowOf(b, 'binding:Cube');
+    expect(rowTrackIds(row, b)).toEqual(['Cube']);
+    expect(rowTrackIds(row)).toEqual([]);
+    const gone = applyValid(b, removeRowsOps(b, [row]));
+    expect(gone.tracks.map((t) => t.id)).toEqual(['p1']);
+    // duplicate name: two entities named Cube resolve to one binding row; both tracks go
+    const two = {
+      version: 1,
+      entities: [ent('e1', 'Cube'), ent('e2', 'Cube')],
+    } as unknown as Scene;
+    const withKeys = gestureAsset();
+    withKeys.tracks.forEach((t) => t.kind !== 'param' && (t.binding = 'Cube'));
+    const d = applyValid(withKeys, newEntityOps(withKeys, 'Cube'));
+    const dup = sceneRows(d, two).find((x) => x.id === 'binding:Cube')!;
+    expect(dup.problem?.kind).toBe('duplicate-name');
+    const e = applyValid(d, removeRowsOps(d, [dup]));
+    expect(e.tracks.map((t) => t.id)).toEqual(['p1']);
+  });
+
+  it('Rebind renames every track with the binding, the placeholder included; onto an existing row it merges', () => {
+    const a = gestureAsset();
+    const withPh = applyValid(a, newEntityOps(a, 'Cam'));
+    const row = rowOf(withPh, 'binding:Cam');
+    const b = applyValid(withPh, rebindRowOps(withPh, row, 'Hero'));
+    expect(b.tracks.flatMap((t) => (t.kind === 'param' ? [] : [t.binding]))).toEqual([
+      'Hero',
+      'Hero',
+      'Hero',
+    ]);
+    // an empty unresolved row can be rebound
+    const lone = bare();
+    const withLone = applyValid(lone, newEntityOps(lone, 'Old'));
+    const c = applyValid(withLone, rebindRowOps(withLone, rowOf(withLone, 'binding:Old'), 'New'));
+    expect(c.tracks.at(-1)).toMatchObject({ binding: 'New', clips: [] });
+    // onto a row that already has its placeholder: one placeholder stays
+    const both = applyValid(withPh, newEntityOps(withPh, 'Hero'));
+    const m = applyValid(both, rebindRowOps(both, rowOf(both, 'binding:Cam'), 'Hero'));
+    expect(m.tracks.filter(isEntityPlaceholder)).toHaveLength(1);
+    expect(
+      sceneRows(m)
+        .filter((x) => x.kind === 'binding')
+        .map((x) => x.id),
+    ).toEqual(['binding:Hero']);
+  });
+
+  it('keep-row rule: the row stays after its last real track only with a placeholder', () => {
+    const a = gestureAsset();
+    const withPh = applyValid(a, newEntityOps(a, 'Cam'));
+    const cam0 = rowOf(withPh, 'binding:Cam');
+    const realIds = cam0.children.flatMap((c) => rowTrackIds(c));
+    const rm = applyValid(withPh, removeTracksOpsFor(withPh, realIds));
+    expect(rm.tracks.map((t) => t.id)).toEqual(['p1', 'Cam']);
+    expect(sceneRows(rm).map((r) => r.id)).toContain('binding:Cam');
+    // no placeholder (marker / Record made it): the row goes with its last track
+    const plain = applyValid(a, removeTracksOpsFor(a, ['mv', 'act']));
+    expect(sceneRows(plain).map((r) => r.id)).not.toContain('binding:Cam');
+  });
+
+  it('timeline.apply may add a clipless track and the file stays valid', () => {
+    const a = bare();
+    const b = applyValid(a, [
+      {
+        op: 'insert',
+        path: ['tracks'],
+        index: a.tracks.length,
+        value: { id: 'X', kind: 'property', binding: 'X', clips: [] },
+      },
+    ] as never);
+    expect(b.tracks.at(-1)!.id).toBe('X');
+  });
+});
+
+const newEntityOps = (a: TimelineAsset, binding: string) => {
+  const r = newEntityTrack(a, binding);
+  if (!('ops' in r)) throw new Error(r.problem);
+  return r.ops;
+};
+const removeTracksOpsFor = removeTracksOps;

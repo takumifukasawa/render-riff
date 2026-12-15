@@ -6,6 +6,7 @@ import {
   buildRows,
   createFlattenMemo,
   createRowsMemo,
+  curveRowLabel,
   flattenRows,
   type Row,
 } from './view-model-rows';
@@ -23,11 +24,12 @@ const find = (rows: Row[], id: string): Row | undefined => {
 
 describe('buildRows', () => {
   const rows = buildRows(base);
-  it('groups tracks under one binding row, params at top level', () => {
+  it('groups tracks under one binding row, param tracks under one Scene params row', () => {
     expect(rows.map((r) => [r.id, r.kind])).toEqual([
       ['binding:Cam', 'binding'],
-      ['param:p1', 'param'],
+      ['params', 'group'],
     ]);
+    expect(rows[1]!.children.map((r) => [r.id, r.depth])).toEqual([['param:p1', 1]]);
     const cam = rows[0]!;
     expect(cam.entityId).toBe('e1');
     expect(cam.children.map((c) => [c.kind, c.label])).toEqual([
@@ -88,8 +90,10 @@ describe('problems', () => {
     expect(rows[0]!.problem).toBeNull();
   });
   it('undeclared param is unsupported; unknown declared list means no problem', () => {
-    expect(buildRows({ ...base, declaredParams: new Set() })[1]!.problem?.kind).toBe('unsupported');
-    expect(buildRows({ ...base, declaredParams: null })[1]!.problem).toBeNull();
+    expect(buildRows({ ...base, declaredParams: new Set() })[1]!.children[0]!.problem?.kind).toBe(
+      'unsupported',
+    );
+    expect(buildRows({ ...base, declaredParams: null })[1]!.children[0]!.problem).toBeNull();
   });
   it('no scene reports no binding problems', () => {
     expect(buildRows({ ...base, scene: null })[0]!.problem).toBeNull();
@@ -104,7 +108,7 @@ describe('flattenRows', () => {
     expect(flat[0]).toMatchObject({ expanded: true, drawKeys: false, drawClips: false });
     expect(flat.find((f) => f.row.id.endsWith('ch:0'))!.drawKeys).toBe(true);
     const collapsed = flattenRows(rows, new Set(['binding:Cam']));
-    expect(collapsed.map((f) => f.row.id)).toEqual(['binding:Cam', 'param:p1']);
+    expect(collapsed.map((f) => f.row.id)).toEqual(['binding:Cam', 'params', 'param:p1']);
     expect(collapsed[0]).toMatchObject({
       expanded: false,
       drawKeys: true,
@@ -165,8 +169,90 @@ describe('RC2 M3: colour props of components are r / g / b', () => {
     const rows = buildRows({ asset, scene, declaredParams: null, registry });
     const cam = rows[0]!;
     const labels = (label: string) =>
-      cam.children.find((c) => c.label === `spin ${label}`)!.children.map((c) => c.label);
-    expect(labels('tint')).toEqual(['r', 'g', 'b']);
-    expect(labels('axis')).toEqual(['x', 'y', 'z']);
+      cam.children.find((c) => c.label === `Spin ${label}`)!.children.map((c) => c.label);
+    expect(labels('Tint')).toEqual(['r', 'g', 'b']);
+    expect(labels('Axis')).toEqual(['x', 'y', 'z']);
+  });
+});
+
+describe('AT2: Scene params row (decision 0036 §4)', () => {
+  const asset = sampleAsset();
+  it('holds every param track, at the first param track, only while one exists', () => {
+    const more = { ...asset, tracks: [...asset.tracks] };
+    const p1 = asset.tracks.find((t) => t.id === 'p1')!;
+    more.tracks.unshift({ ...p1, id: 'p0', param: 'post.blur' } as typeof p1);
+    const rows = buildRows({ asset: more, scene, declaredParams: null });
+    expect(rows.map((r) => r.id)).toEqual(['params', 'binding:Cam']);
+    const g = rows[0]!;
+    expect(g).toMatchObject({ label: 'Scene params', kind: 'group', trackId: null, depth: 0 });
+    expect(g.children.map((c) => c.id)).toEqual(['param:p0', 'param:p1']);
+    expect(g.keys).toHaveLength(4);
+    const none = { ...asset, tracks: asset.tracks.filter((t) => t.kind !== 'param') };
+    expect(buildRows({ asset: none, scene, declaredParams: null }).map((r) => r.id)).toEqual([
+      'binding:Cam',
+    ]);
+  });
+  it('a child keeps its own problem; the group has none; collapsed it draws the union', () => {
+    const rows = buildRows({ ...base, declaredParams: new Set(['other']) });
+    expect(rows[1]!.problem).toBeNull();
+    expect(rows[1]!.children[0]!.problem?.kind).toBe('unsupported');
+    const flat = flattenRows(rows, new Set(['params']));
+    const g = flat.find((f) => f.row.id === 'params')!;
+    expect([g.expanded, g.drawKeys, g.drawClips]).toEqual([false, true, true]);
+    const open = flattenRows(rows, new Set()).find((f) => f.row.id === 'params')!;
+    expect([open.expanded, open.drawKeys, open.drawClips]).toEqual([true, false, false]);
+  });
+});
+
+describe('AT2: clipless property track and registry labels (0036 §1, §3)', () => {
+  const reg = createSceneRegistry();
+  registerComponentType(reg, {
+    id: 'spin',
+    label: 'Spin',
+    owner: 'project',
+    addable: true,
+    defaultData: () => ({}),
+    props: [{ key: 'speed', kind: 'number', label: 'Speed', default: 1 }],
+  });
+  const key = { tick: 0, value: 0, interpolation: 'linear' as const };
+  it('a clipless track is an empty binding row, red when unresolved', () => {
+    const asset = createTimelineAsset(24_000);
+    asset.tracks = [{ id: 'Ghost', kind: 'property', binding: 'Ghost', clips: [] }];
+    const rows = buildRows({ asset, scene, declaredParams: null });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: 'binding:Ghost', children: [], keys: [], clips: [] });
+    expect(rows[0]!.problem?.kind).toBe('unresolved');
+  });
+  it('component property rows use the registry labels, a later component its #n', () => {
+    const asset = createTimelineAsset(24_000);
+    asset.tracks = [
+      {
+        id: 'mv',
+        kind: 'property',
+        binding: 'Cam',
+        clips: [
+          {
+            id: 'c',
+            start: 0,
+            duration: 1000,
+            curves: [
+              { component: 'spin', property: 'speed', keys: [key] },
+              { component: 'spin#1', property: 'speed', keys: [key] },
+              { component: 'unknown', property: 'x', keys: [key] },
+            ],
+          },
+        ],
+      },
+    ];
+    const cam = buildRows({ asset, scene, declaredParams: null, registry: reg })[0]!;
+    expect(cam.children.map((c) => c.label)).toEqual(['Spin Speed', 'Spin#1 Speed', 'unknown x']);
+    expect(
+      curveRowLabel(
+        asset.tracks[0]!,
+        { component: 'spin#1', property: 'speed' } as never,
+        null,
+        reg,
+      ),
+    ).toBe('Spin#1 Speed');
   });
 });

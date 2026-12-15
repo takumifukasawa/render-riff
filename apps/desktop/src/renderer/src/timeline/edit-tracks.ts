@@ -376,8 +376,43 @@ export function addTrackFromChoice(
   return done(newPropertyTrack(asset, ctx.binding, prop, curves, at));
 }
 
-/** Every track id under a row (a binding row: all its tracks). */
-export function rowTrackIds(row: Row): string[] {
+/**
+ * The clipless property track `+ Track` writes for an entity (decision 0036 §1): a bound entity
+ * with nothing animated yet. It keeps the entity's row after its last real track goes; nothing
+ * else writes one.
+ */
+export const isEntityPlaceholder = (t: TimelineTrack): boolean =>
+  t.kind === 'property' && t.clips.length === 0;
+
+/** Ops adding the placeholder track of the entity bound by `binding` (one undo step). */
+export function newEntityTrack(
+  asset: TimelineAsset,
+  binding: string,
+): { ops: DocOp[]; trackId: string } | { problem: string } {
+  if (
+    asset.tracks.some(
+      (t) => isEntityPlaceholder(t) && t.kind === 'property' && t.binding === binding,
+    )
+  )
+    return { problem: `"${binding}" is already in the timeline` };
+  const track: TimelineTrack = {
+    id: uniqueFileId(asset, idPart(binding) || 'track'),
+    kind: 'property',
+    binding,
+    clips: [],
+  };
+  const ops = addTrackOps(asset, track);
+  return ops ? { ops, trackId: track.id } : { problem: `track ${track.id} exists` };
+}
+
+/** The binding name of a binding row (null: any other row). */
+export const rowBinding = (row: Row): string | null => (row.kind === 'binding' ? row.label : null);
+
+/**
+ * Every track id under a row. With `asset`, a binding row goes by its binding NAME: every track
+ * bound to it, the placeholder included, so an empty, unresolved or duplicate-name row has ids too.
+ */
+export function rowTrackIds(row: Row, asset?: TimelineAsset): string[] {
   const out = new Set<string>();
   const walk = (r: Row): void => {
     if (r.trackId) out.add(r.trackId);
@@ -385,12 +420,15 @@ export function rowTrackIds(row: Row): string[] {
     for (const c of r.children) walk(c);
   };
   walk(row);
+  const name = rowBinding(row);
+  if (asset && name !== null)
+    for (const t of asset.tracks) if (t.kind !== 'param' && t.binding === name) out.add(t.id);
   return [...out];
 }
 
-/** Remove every track under the rows. */
+/** Remove every track under the rows (a binding row: by binding name, placeholder included). */
 export function removeRowsOps(asset: TimelineAsset, rows: readonly Row[]): DocOp[] {
-  return removeTracksOps(asset, [...new Set(rows.flatMap(rowTrackIds))]);
+  return removeTracksOps(asset, [...new Set(rows.flatMap((r) => rowTrackIds(r, asset)))]);
 }
 
 /** Bind the (non-param) tracks to `name` instead. */
@@ -403,6 +441,31 @@ export function rebindOps(
   return asset.tracks
     .filter((t) => ids.has(t.id) && t.kind !== 'param' && t.binding !== name)
     .map((t) => ({ op: 'set', path: ['tracks', t.id, 'binding'], value: name }));
+}
+
+/**
+ * Rebind the row's tracks to `name` (0036 §1: by binding name, so empty and unresolved rows work).
+ * A placeholder that would land on a binding which has one already is removed instead, so the
+ * merged row keeps a single placeholder.
+ */
+export function rebindRowOps(asset: TimelineAsset, row: Row, name: string): DocOp[] {
+  const ids = new Set(rowTrackIds(row, asset));
+  let placeholderAtTarget = asset.tracks.some(
+    (t) => isEntityPlaceholder(t) && t.kind === 'property' && t.binding === name,
+  );
+  const ops: DocOp[] = [];
+  for (const t of asset.tracks) {
+    if (!ids.has(t.id) || t.kind === 'param' || t.binding === name) continue;
+    if (isEntityPlaceholder(t)) {
+      if (placeholderAtTarget) {
+        ops.push({ op: 'remove', path: ['tracks', t.id] });
+        continue;
+      }
+      placeholderAtTarget = true;
+    }
+    ops.push({ op: 'set', path: ['tracks', t.id, 'binding'], value: name });
+  }
+  return ops;
 }
 
 /** The entity a new track from the selection binds, by name: the selected entity (null: none). */
@@ -434,6 +497,8 @@ const specOf = (c: AnyCurve): CurveSpec => {
 
 /** The curves shown in `row` or under it (a binding row: all its property curves). */
 export function rowKeyTargets(asset: TimelineAsset, row: Row): KeyTarget[] {
+  // 0036 §6: K on the Scene params row keys nothing (40 param tracks = 40 keys from one press)
+  if (row.kind === 'group') return [];
   const out = new Map<string, KeyTarget>();
   for (const t of asset.tracks) {
     if (t.kind !== 'property' && t.kind !== 'param') continue;

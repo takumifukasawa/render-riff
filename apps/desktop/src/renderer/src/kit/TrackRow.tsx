@@ -6,7 +6,8 @@
  */
 import { ListRow } from './ListRow';
 
-export type TrackRowKind = 'binding' | 'property' | 'channel' | 'param' | 'activation' | 'event';
+export type TrackRowKind =
+  'binding' | 'group' | 'property' | 'channel' | 'param' | 'activation' | 'event';
 
 export type TrackRowProps = {
   label: string;
