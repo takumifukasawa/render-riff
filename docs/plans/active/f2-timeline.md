@@ -353,3 +353,4 @@ User answers 2026-12-15 after the draft + Fable review (must 5 / should 9, appli
 | AT4 | wiring (EditBar, panel row `+`, TrackRow slot, commands / keymap, Play live values, remove `trackMenuItems`, test-id migration) | todo |
 | AT5 | e2e + baselines + frame budget | todo |
 | AT6 | docs (0029 / 0032 notes, MCP tool text, CHANGELOG) | todo |
+- 2026-12-15: UX6 merged (check pass=19 fail=1 = narrow, passed alone 26; timeline-clips alone 21 passed; timeline vitest 804): H9 grey = the selected-key colour (no change). H10: `key-clip.ts` (`planKeyClip` / `ensureClipAt`): a key outside every clip grows the nearest clip (tie: previous), start growth keeps keys at absolute times, the grown side loses its ease; no clip to grow -> a new `+ Clip`-length clip; every key-adding path (Add key here, Curves double-click, K, marker / keyField, Record) uses it, one undo step. 0035 amendment. `uniqueFileId` moved to gesture-refs.ts.
