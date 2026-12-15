@@ -34,7 +34,15 @@ import {
 import { HANDLE_MAX_SCREEN_SLOPE } from './curve-hit';
 import { curveIdOfKey, curveInstances, instanceCurve, type CurveId } from './curve-view';
 import { keyInClipOps, keyMoveOps, type AddKeyResult } from './gesture-keys';
-import { curvePath, keyRefId, resolveKeyRef, sameKeyRef, type KeyRef } from './gesture-refs';
+import {
+  curvePath,
+  findClip,
+  keyRefId,
+  resolveKeyRef,
+  sameKeyRef,
+  type KeyRef,
+} from './gesture-refs';
+import { ensureClipAt } from './key-clip';
 import { snapToDisplayFrame } from './view-model-time';
 
 // ---- input -------------------------------------------------------------------------------------
@@ -317,6 +325,37 @@ export function shapeKeptKeyOps(
   tick: number,
 ): AddKeyResult {
   const abs = snapToDisplayFrame(tick, tpf);
+  const here = shapeKeptInClip(asset, tpf, curve, abs);
+  if (here.ok || here.reason !== 'no-clip') return here;
+  // UX6 (0035 amendment): outside every clip of the curve the nearest clip of the track grows
+  // (else a new clip) in the same ops; the key holds the value the curve shows at that edge
+  const all = curveInstances(asset, curve);
+  if (all.length === 0) return here;
+  const ens = ensureClipAt(asset, tpf, curve.trackId, abs);
+  if (!ens.ok) return here;
+  const r = shapeKeptInClip(ens.asset, tpf, curve, abs);
+  if (r.ok) return { ...r, ops: [...ens.ops, ...r.ops] };
+  if (r.reason !== 'no-clip') return r;
+  // the grown / new clip has no such curve: the nearest instance's edge value
+  const dist = (i: (typeof all)[number]) =>
+    Math.max(i.clipStart - abs, abs - (i.clipStart + i.clipDuration), 0);
+  const near = all.reduce((m, i) => (dist(i) < dist(m) ? i : m));
+  if (typeof near.keys[0]?.value !== 'number')
+    return { ok: false, reason: 'value-type', message: 'the curve holds no numbers' };
+  const rel = Math.min(Math.max(abs - near.clipStart, 0), near.clipDuration);
+  const value = clean(evalCurve(instanceCurve(asset, near), rel));
+  const clip = findClip(ens.asset, ens.clip)!.clip;
+  const k = keyInClipOps(ens.clip, clip.curves ?? [], near.curve, abs - clip.start, value);
+  return k.ok ? { ...k, ops: [...ens.ops, ...k.ops] } : k;
+}
+
+/** `shapeKeptKeyOps` at frame `abs` in a clip of the curve already holding it. */
+function shapeKeptInClip(
+  asset: TimelineAsset,
+  tpf: number,
+  curve: CurveId,
+  abs: number,
+): AddKeyResult {
   const inst = curveInstances(asset, curve).find(
     (i) => i.clipStart <= abs && abs <= i.clipStart + i.clipDuration,
   );

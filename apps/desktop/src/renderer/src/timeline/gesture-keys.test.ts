@@ -145,11 +145,21 @@ describe('addKeyOps', () => {
     applyValid(a, r.ops);
   });
 
+  it('UX6: outside every clip the nearest clip grows to hold the key (one ops list)', () => {
+    const a = gestureAsset();
+    const r = addKeyOps(a, TPF, { trackId: 'mv', curve, playheadTick: 14_800, value: 1 });
+    if (!r.ok) throw new Error(r.message);
+    expect(r.key).toMatchObject({ trackId: 'mv', clipId: 'c1', tick: 10_800 });
+    const b = applyValid(a, r.ops);
+    const t = b.tracks.find((x) => x.id === 'mv') as { clips: { duration: number }[] };
+    expect(t.clips[0]!.duration).toBe(11_200);
+  });
+
   it('refuses positions and values it cannot key', () => {
     const a = gestureAsset();
     const at = (trackId: string, playheadTick: number, value: number | string = 1) =>
       addKeyOps(a, TPF, { trackId, curve, playheadTick, value });
-    expect(at('mv', 15_000)).toMatchObject({ ok: false, reason: 'no-clip' });
+    expect(at('mv', 240_000)).toMatchObject({ ok: false, reason: 'no-clip' });
     expect(at('act', 100)).toMatchObject({ ok: false, reason: 'not-keyable' });
     expect(at('nope', 100)).toMatchObject({ ok: false, reason: 'no-track' });
     expect(at('mv', 4400, 'x')).toMatchObject({ ok: false, reason: 'value-type' });

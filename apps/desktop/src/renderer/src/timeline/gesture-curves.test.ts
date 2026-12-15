@@ -394,12 +394,14 @@ describe.each(TIME_MODELS)('shape-kept insert (U4) (%i ticks/s, %i fps)', (tr, f
       },
     ]);
     expect(shapeKeptKeyOps(a, tpf, p, 0)).toMatchObject({ ok: true, ops: [] });
-    expect(
-      shapeKeptKeyOps(a, tpf, { trackId: 'mv', curve: 'transform.t:1' }, 115 * tpf),
-    ).toMatchObject({
-      ok: false,
-      reason: 'no-clip',
+    // UX6 (0035 amendment): between clips the nearer (here: the previous, a tie) clip grows
+    const gap = shapeKeptKeyOps(a, tpf, { trackId: 'mv', curve: 'transform.t:1' }, 115 * tpf);
+    expect(gap.ok && gap.ops[0]).toEqual({
+      op: 'set',
+      path: ['tracks', 'mv', 'clips', 'c1', 'duration'],
+      value: 106 * tpf,
     });
+    expect(gap).toMatchObject({ key: { clipId: 'c1', tick: 105 * tpf } });
     // The second curve of the clip is addressed by its own index.
     const ry = shapeKeptKeyOps(a, tpf, { trackId: 'mv', curve: 'transform.t:1' }, 30 * tpf);
     expect(ry.ok && ry.ops[0]!.path).toEqual(['tracks', 'mv', 'clips', 'c1', 'curves', 1, 'keys']);

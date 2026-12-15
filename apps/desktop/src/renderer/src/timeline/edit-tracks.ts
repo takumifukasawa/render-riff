@@ -26,6 +26,7 @@ import {
 } from '@render-riff/timeline';
 import type { DeclaredParam } from '../host/protocol';
 import { addKeyOps, addTrackOps, removeTracksOps, shapeKeptKeyOps } from './gesture';
+import { ensureClipAt } from './key-clip';
 import {
   curveIdOf,
   uniqueFileId,
@@ -495,20 +496,27 @@ export function addKeysAtPlayhead(
   const ops: DocOp[] = [];
   const keys: KeyRef[] = [];
   const problems: string[] = [];
+  // UX6 (0035 amendment): outside every clip of a target's track the nearest clip grows (else a new
+  // clip) first; the keys of the other targets see the grown clip (`cur`), so it grows once
+  let cur = asset;
   for (const target of targets) {
+    const ens = ensureClipAt(cur, tpf, target.trackId, tick);
+    const doc = ens.ok ? ens.asset : cur;
+    const pre = ens.ok ? ens.ops : [];
     const liveValue = live?.(target) ?? null;
-    const own = liveValue === null ? curveValueAt(asset, target, tick) : null;
+    const own = liveValue === null ? curveValueAt(doc, target, tick) : null;
     if (own !== null && typeof own === 'number') {
       // RC2 M1 (0033 U4 a): a key added on a drawn number curve keeps its shape, like Alt+click.
       const kept = shapeKeptKeyOps(
-        asset,
+        doc,
         tpf,
         { trackId: target.trackId, curve: curveIdOf(target.curve) },
         tick,
       );
       if (kept.ok) {
-        ops.push(...kept.ops);
+        ops.push(...pre, ...kept.ops);
         keys.push(kept.key);
+        cur = doc;
         continue;
       }
     }
@@ -517,7 +525,7 @@ export function addKeysAtPlayhead(
       problems.push(`${curveIdOf(target.curve)}: no value to key`);
       continue;
     }
-    const r = addKeyOps(asset, tpf, {
+    const r = addKeyOps(doc, tpf, {
       trackId: target.trackId,
       curve: target.curve,
       playheadTick: tick,
@@ -527,8 +535,9 @@ export function addKeysAtPlayhead(
       problems.push(r.message);
       continue;
     }
-    ops.push(...r.ops);
+    ops.push(...pre, ...r.ops);
     keys.push(r.key);
+    cur = doc;
   }
   return { ops, keys, problems };
 }
