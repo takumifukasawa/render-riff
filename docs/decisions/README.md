@@ -38,6 +38,7 @@
 | [0033](0033-f2-curve-editor.md) | F2 CE curve editor: Dope / Curves toggle in the Timeline panel, tangent modes Auto / User / Break stored + Flat / Linear / Constant actions, shape-kept key insert, one clip bar per compound property with key-only channel rows, `timeline.setTangentMode` / `setInterpolation` / `goToKey` (refines 0029 §9; amends nothing) | adopted | 2026-12-14 |
 | [0034](0034-inspector-scope.md) | Inspector shows the selection only; global sections (Post Process shortcut, Output, Render, MIDI, Modules, Editor look) only with nothing selected; a separate settings panel later | adopted | 2026-12-15 |
 | [0035](0035-f2-clip-operations.md) | F2 clip operations: split at the playhead partitions keys with shape-kept boundary keys, `+ Clip` in gaps, duplicate / copy / paste, trim / extend to the playhead; no overlap in a track; AE shortcuts (Mod+Shift+D, Alt+[ / ], Mod+D); first clip still spans the timeline (refines 0029 §9, keeps 0031 D3) | adopted | 2026-12-15 |
+| [0036](0036-f2-add-track-two-steps.md) | F2 adding tracks in two steps: toolbar `+ Track` adds an entity (all scene entities, selection first, search) or a scene param directly (search + tree), a `+` on each entity row adds its properties; empty entity row = a clipless placeholder track (no format change), kept after the last track only when added through `+ Track`; kit TreePicker | adopted | 2026-12-15 |
 
 ## テンプレート
 

@@ -340,3 +340,16 @@ Order: CE0 -> (CE1 ∥ CE-perf ∥ CE2 after TP1 / TP2 merge ∥ CE-kit after TP
 | H10 | "Add key here" where there is no clip adds neither a key nor a clip | UX6. Orchestrator decision (UE Sequencer-like): keying outside every clip of the track extends the nearest clip on that track up to the frame when the gap allows, else creates a new clip around it; the same rule for K, the Inspector marker and Record so all key-adding paths agree |
 | H11 | Shift while dragging the playhead snaps to keys (AE-like) | UX7: Shift-scrub snaps to the nearest key of the shown rows (and clip edges / markers when present) within a pixel radius |
 - 2026-12-15: UX7 merged (check pass=20 fail=0; timeline-panel alone 23 passed incl. Shift-drag lands on frame 60): Shift while scrubbing the ruler snaps to the nearest key / clip start or end / timeline end within 8 px (Dope: drawn rows; Curves: shown curves), read on every move; playhead head highlights (token --vj-timeline-playhead-snap); ruler tooltip "Shift: snap to keys". The playhead head has pointer-events none: the ruler press is the scrub gesture.
+
+## Slice AT: adding tracks in two steps (decision 0036, 2026-12-15)
+
+User answers 2026-12-15 after the draft + Fable review (must 5 / should 9, applied): clipless placeholder track for an empty entity row; scene params straight from `+ Track`; keep the empty row only when added through `+ Track`; the row picker opens right after adding an entity. Tasks AT1-AT3 in parallel, then AT4, then AT5 / AT6 (scopes in 0036).
+
+| ID | Task | Status |
+|---|---|---|
+| AT1 | menu model (`timeline/track-menus.ts`), clipless-track bind test | todo |
+| AT2 | rows + edits (view-model-rows, edit-tracks placeholder / Remove / Rebind by name, key-field text) | todo |
+| AT3 | kit TreePicker (+ model, gallery, design-ref) | todo |
+| AT4 | wiring (EditBar, panel row `+`, TrackRow slot, commands / keymap, Play live values, remove `trackMenuItems`, test-id migration) | todo |
+| AT5 | e2e + baselines + frame budget | todo |
+| AT6 | docs (0029 / 0032 notes, MCP tool text, CHANGELOG) | todo |
