@@ -1,0 +1,412 @@
+/*
+ * UL1: the target look (docs/plans/active/ui-design-research.md sections 3-4) as overrides of the
+ * kit's --vj-* tokens and kit classes. Everything is scoped to .lab-next so the current look stays
+ * beside it on the same page. Values are the research doc's provisional ones (accent blue #0090ff
+ * until step 1 decides the accent).
+ *
+ * Known conflict, kept on purpose for the comparison: the popup blur (rule 11) is a backdrop
+ * filter, which decision 0003 bans in the app renderer (styles/no-backdrop-filter.test.ts).
+ */
+
+.lab-next {
+  /* new tokens the target needs (names follow section 4 "変える場所") */
+  --vj-input-bg: #212225;
+  --vj-input-hover: #272a2d;
+  --vj-accent: #0090ff;
+  --vj-accent-soft: #0d3a66;
+  --vj-accent-soft-active: #0f4a85;
+  --vj-accent-line: #70b8ff;
+  --vj-icon-fg: #777b84;
+  --vj-zero-line: #3a3f45;
+  --vj-gap-related: 6px;
+  --vj-gap-control: 9px;
+  --vj-gap-section: 18px;
+  --vj-pane-padding: 12px;
+
+  /* existing tokens, re-pointed */
+  --vj-panel: #111113;
+  --vj-panel-fg: #edeef0;
+  --vj-panel-fg-muted: #b0b4ba;
+  --vj-panel-fg-inert: #777b84;
+  --vj-panel-header: transparent;
+  --vj-control-fg: #edeef0;
+  --vj-control-bg: #2e3135;
+  --vj-control-hover: #363a3f;
+  --vj-control-border: #3a3f45;
+  --vj-control-on: var(--vj-accent);
+  --vj-control-selection: #0d3a66;
+  --vj-focus-ring: var(--vj-accent);
+  --vj-ring-w: 1px;
+  --vj-meter: var(--vj-accent);
+  --vj-state-selected-bg: var(--vj-accent);
+  --vj-size-control-md: 24px;
+  --vj-control-h: var(--vj-size-control-sm);
+  --vj-radius-popup: 13px;
+  --vj-size-field-label: minmax(60px, 84px);
+
+  background: var(--vj-panel);
+  color: var(--vj-panel-fg);
+}
+
+/* focus: a 1 px ring right outside the box */
+.lab-next :focus-visible,
+.lab-next [data-force~='focus-visible'] {
+  outline: var(--vj-ring-w) solid var(--vj-focus-ring);
+  outline-offset: 0;
+}
+
+/* buttons: grey fill, no border; the accent fill is the one primary action / On state */
+.lab-next .rr-btn {
+  border-color: transparent;
+  font-weight: var(--vj-type-weight-medium);
+}
+.lab-next .rr-btn[data-variant='primary'],
+.lab-next .rr-btn[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--vj-accent);
+  color: #fff;
+}
+.lab-next .rr-btn[data-variant='ghost']:is(:hover, [data-force~='hover']):not(:disabled) {
+  border-color: transparent;
+}
+.lab-next .rr-btn:disabled {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--vj-control-bg);
+}
+
+/* value fields: filled, no border; hover one step lighter */
+.lab-next :is(.rr-text, .rr-select) {
+  border-color: transparent;
+  background: var(--vj-input-bg);
+  color: var(--vj-control-fg);
+}
+.lab-next
+  :is(.rr-text, .rr-select):is(:hover, [data-force~='hover']):not(
+    :disabled,
+    [aria-disabled='true']
+  ) {
+  background: var(--vj-input-hover);
+}
+.lab-next .rr-text::placeholder {
+  color: var(--vj-icon-fg);
+}
+/* not usable: no fill, a 1 px line, the placeholder grey */
+.lab-next :is(.rr-text, .rr-select):is(:disabled, [aria-disabled='true']) {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--vj-control-bg);
+  color: var(--vj-panel-fg-inert);
+}
+.lab-next .rr-text[aria-invalid='true'] {
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--vj-state-danger-border);
+}
+/* numbers sit in the middle of their field */
+.lab-next .rr-text.rr-number {
+  justify-content: center;
+  text-align: center;
+}
+
+/* checkbox / toggle: filled box, accent when on */
+.lab-next .rr-check-box {
+  border-color: transparent;
+  background: var(--vj-input-bg);
+}
+.lab-next .rr-check:is(:hover, [data-force~='hover']):not(:disabled) .rr-check-box {
+  border-color: transparent;
+  background: var(--vj-input-hover);
+}
+.lab-next .rr-check[aria-checked='true'] .rr-check-box,
+.lab-next .rr-check[aria-checked='mixed'] .rr-check-box {
+  background: var(--vj-accent);
+}
+.lab-next .rr-switch-track {
+  --vj-switch-thumb: 14px;
+  width: 32px;
+  height: 18px;
+  border: 0;
+  background: var(--vj-control-bg);
+}
+.lab-next .rr-check:is(:hover, [data-force~='hover']):not(:disabled) .rr-switch-track {
+  background: var(--vj-control-hover);
+}
+.lab-next .rr-switch-thumb {
+  background: var(--vj-icon-fg);
+}
+.lab-next .rr-check[aria-checked='true'] .rr-switch-track {
+  background: var(--vj-accent);
+}
+.lab-next .rr-check[aria-checked='true'] .rr-switch-thumb {
+  background: #fff;
+}
+.lab-next .rr-check:disabled :is(.rr-check-box, .rr-switch-track) {
+  opacity: var(--vj-opacity-dimmed);
+}
+
+/* slider (kept as the kit draws it, in the target colours; the bar field is the prototype) */
+.lab-next .rr-slider-track::before {
+  background: var(--vj-input-bg);
+}
+.lab-next .rr-slider-thumb {
+  border-color: transparent;
+}
+
+/* chips: filled tags without a border */
+.lab-next .rr-chip {
+  border-color: transparent;
+  background: var(--vj-input-bg);
+}
+.lab-next button.rr-chip:is(:hover, [data-force~='hover']) {
+  background: var(--vj-input-hover);
+}
+
+/* section: a 14 px bold heading without a band, the label grey, brighter on hover */
+.lab-next .rr-section {
+  border-bottom: 0;
+}
+.lab-next .rr-section + .rr-section {
+  margin-top: calc(var(--vj-gap-section) - var(--vj-gap-control));
+}
+.lab-next .rr-section-head {
+  min-height: var(--vj-size-control-sm);
+  padding: 0;
+  gap: var(--vj-gap-related);
+  background: transparent;
+  color: var(--vj-panel-fg-muted);
+  font-size: var(--vj-type-size-md);
+  font-weight: var(--vj-type-weight-bold);
+}
+.lab-next .rr-section-head:is(:hover, [data-force~='hover']) {
+  background: transparent;
+  color: var(--vj-panel-fg);
+}
+.lab-next .rr-section-body {
+  gap: var(--vj-gap-control);
+  padding: var(--vj-gap-control) 0;
+}
+
+/* rows: label | value, the label one step darker than the value */
+.lab-next .rr-field {
+  column-gap: var(--vj-gap-control);
+}
+.lab-next .rr-field-label {
+  color: var(--vj-panel-fg-muted);
+}
+.lab-next .rr-field-control {
+  gap: 2px;
+}
+
+/* tabs: no band; the selected tab's line is the accent */
+.lab-next .rr-tabs {
+  background: transparent;
+}
+.lab-next .rr-tab[aria-selected='true'] {
+  color: var(--vj-panel-fg);
+}
+
+/* popups: 13 px radius, 9 px padding, translucent + blur. A kit popup is portaled to <body>, so a
+   Select opened from a .lab-next trigger is reached through :has(). */
+.lab-next .rr-popup,
+body:has(.lab-next .rr-select[aria-expanded='true']) .rr-popup.rr-list {
+  padding: var(--vj-gap-control);
+  border: 0;
+  border-radius: var(--vj-radius-popup);
+  background: rgb(33 34 37 / 0.82);
+  box-shadow: var(--vj-shadow-popup);
+  backdrop-filter: blur(6px);
+}
+.lab-next .rr-popup .rr-option,
+body:has(.lab-next .rr-select[aria-expanded='true']) .rr-popup.rr-list .rr-option {
+  border-radius: 4px;
+}
+
+/* ---------- NumberFieldNext (next/NumberFieldNext.tsx) ---------- */
+
+.lnf {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: var(--vj-size-control-sm);
+  border-radius: var(--vj-radius-control);
+}
+.lnf-start {
+  border-radius: var(--vj-radius-control) 0 0 var(--vj-radius-control);
+}
+.lnf-mid {
+  border-radius: 0;
+}
+.lnf-end {
+  border-radius: 0 var(--vj-radius-control) var(--vj-radius-control) 0;
+}
+.lnf-vector {
+  display: flex;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+}
+.lnf-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 100%;
+  overflow: hidden;
+  border-radius: inherit;
+  background: var(--vj-input-bg);
+  color: var(--vj-panel-fg);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--vj-size-control-sm);
+  cursor: ew-resize;
+  user-select: none;
+  touch-action: none;
+  transition: background var(--vj-motion-base);
+}
+.lnf-box:hover,
+.lnf[data-dragging] .lnf-box {
+  background: var(--vj-input-hover);
+}
+.lnf-box[aria-disabled='true'] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--vj-control-bg);
+  color: var(--vj-panel-fg-inert);
+  cursor: not-allowed;
+}
+.lnf-box > span:not(.lnf-text) {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+.lnf-bar {
+  background: var(--vj-accent-soft);
+}
+.lnf[data-dragging] .lnf-bar {
+  background: var(--vj-accent-soft-active);
+}
+.lnf-zero {
+  width: 1px;
+  background: var(--vj-zero-line);
+}
+.lnf-line {
+  width: 1px;
+  background: var(--vj-accent-line);
+}
+.lnf[data-dragging] .lnf-line {
+  width: 3px;
+  margin-left: -1px;
+}
+.lnf-snap-ticks {
+  left: 0;
+  right: 0;
+  background-image: linear-gradient(90deg, rgb(237 238 240 / 0.18) 0 1px, transparent 1px);
+  background-repeat: repeat-x;
+}
+.lnf-text {
+  position: relative;
+  white-space: nowrap;
+}
+.lnf-axis {
+  margin-right: var(--vj-gap-related);
+  color: var(--vj-icon-fg);
+}
+.lnf-unit {
+  margin-left: 2px;
+  color: var(--vj-icon-fg);
+}
+
+/* ◂ ▸: shown on hover, step the value */
+.lnf-step {
+  all: unset;
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 100%;
+  color: var(--vj-panel-fg-muted);
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity var(--vj-motion-base);
+}
+.lnf-step[data-side='dec'] {
+  left: 0;
+  border-radius: inherit;
+}
+.lnf-step[data-side='inc'] {
+  right: 0;
+}
+.lnf-step svg {
+  width: 8px;
+  height: 8px;
+  fill: currentColor;
+}
+.lnf:hover:not([data-dragging]) .lnf-step {
+  opacity: 1;
+}
+.lnf-step:hover {
+  background: var(--vj-control-hover);
+  color: var(--vj-panel-fg);
+}
+
+/* drag tiers: dense ruler above (x10), sparse below (x0.1); the picked one is blue and thicker */
+.lnf-ruler {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  height: 6px;
+  border-radius: 2px;
+  pointer-events: none;
+  background-color: rgb(17 17 19 / 0.85);
+  --lnf-tick: #4a4f56;
+  background-image: repeating-linear-gradient(
+    90deg,
+    var(--lnf-tick) 0 1px,
+    transparent 1px var(--lnf-gap)
+  );
+  transition: height var(--vj-motion-fast);
+}
+.lnf-ruler[data-side='up'] {
+  bottom: calc(100% + 4px);
+  --lnf-gap: 4px;
+}
+.lnf-ruler[data-side='down'] {
+  top: calc(100% + 4px);
+  --lnf-gap: 16px;
+}
+.lnf-ruler[data-on] {
+  height: 10px;
+  --lnf-tick: var(--vj-accent-line);
+}
+
+/* typing: the leading ƒ says an expression is accepted */
+.lnf[data-typing] {
+  display: flex;
+}
+.lnf-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 0 22px;
+  border: 0;
+  border-radius: inherit;
+  outline: var(--vj-ring-w) solid var(--vj-focus-ring);
+  outline-offset: 0;
+  background: var(--vj-input-bg);
+  color: var(--vj-panel-fg);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.lnf-fx {
+  position: absolute;
+  left: 8px;
+  top: 0;
+  color: var(--vj-icon-fg);
+  font:
+    italic 13px / var(--vj-size-control-sm) Georgia,
+    serif;
+  pointer-events: none;
+}

@@ -1,0 +1,8 @@
+/* UL1: the same stylesheet stack as the desktop renderer (src/renderer/src/index.css), read from
+   apps/desktop as is, then the lab layout and the target-look overrides (scoped to .lab-next). */
+@import 'tailwindcss';
+@import '../../desktop/src/renderer/src/styles/fonts.css';
+@import '../../desktop/src/renderer/src/styles/vj-tokens.css';
+@import '../../desktop/src/renderer/src/kit/kit.css';
+@import './lab.css';
+@import './next/next.css';

@@ -8,6 +8,7 @@
     "apps/desktop",
     "tools/rr-mcp",
     "apps/ios",
+    "apps/ui-lab",
     "packages/features",
     "packages/field",
     "packages/frame-format",

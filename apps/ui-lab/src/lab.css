@@ -1,0 +1,116 @@
+/* UL1: the lab page's own layout (not part of either look). */
+html,
+body {
+  margin: 0;
+  background: #0b0b0d;
+  color: var(--vj-panel-fg);
+  font-size: var(--vj-text-size);
+}
+.lab-page {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  padding: 24px 32px 64px;
+}
+.lab-header {
+  display: flex;
+  align-items: baseline;
+  gap: 24px;
+}
+.lab-header h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+.lab-header nav {
+  display: flex;
+  gap: 16px;
+}
+.lab-header a {
+  color: #70b8ff;
+}
+.lab-section > h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.lab-compare {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px 24px;
+}
+.lab-compare-head,
+.lab-compare-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: start;
+}
+.lab-compare-head {
+  color: #777b84;
+  font-weight: 600;
+}
+.lab-compare-title h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.lab-compare-title p {
+  margin: 4px 0 0;
+  color: #777b84;
+  font-size: 11px;
+}
+.lab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 6px;
+  background: var(--vj-panel);
+  color: var(--vj-panel-fg);
+}
+.lab-state {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+.lab-state-name {
+  color: #777b84;
+  font-size: 11px;
+}
+.lab-state-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.lab-fill {
+  flex: 1;
+  min-width: 0;
+}
+.lab-proto-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 40px;
+}
+.lab-proto {
+  width: 340px;
+  flex: none;
+}
+.lab-panel-tools {
+  display: flex;
+  justify-content: flex-end;
+}
+.lab-notes {
+  margin: 0;
+  padding-left: 16px;
+  color: #b0b4ba;
+  line-height: 20px;
+}
+/* a copy of the Select list markup, drawn in place so both looks of the popup can be compared */
+.lab-static-popup {
+  position: static;
+  width: 10rem;
+}
