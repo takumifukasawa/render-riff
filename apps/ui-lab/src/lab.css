@@ -36,8 +36,22 @@ body {
 }
 .lab-compare {
   display: grid;
-  grid-template-columns: 160px minmax(0, 1fr) minmax(0, 1fr);
+  /* UL1b: a column is never narrower than its widest content (a tab strip does not shrink), so
+     nothing is clipped; a too narrow window scrolls the page sideways instead */
+  grid-template-columns: 160px minmax(min-content, 1fr) minmax(min-content, 1fr);
   gap: 12px 24px;
+}
+/* narrow windows: the row title goes above its two cells */
+@media (width < 1180px) {
+  .lab-compare {
+    grid-template-columns: minmax(min-content, 1fr) minmax(min-content, 1fr);
+  }
+  .lab-compare-head > span:first-child {
+    display: none;
+  }
+  .lab-compare-title {
+    grid-column: 1 / -1;
+  }
 }
 .lab-compare-head,
 .lab-compare-row {
@@ -71,7 +85,7 @@ body {
 }
 .lab-state {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr);
+  grid-template-columns: 96px minmax(min-content, 1fr);
   align-items: center;
   gap: 8px;
 }
