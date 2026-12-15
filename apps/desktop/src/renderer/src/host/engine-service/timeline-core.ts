@@ -78,7 +78,12 @@ import {
   unpauseTimelineParams,
   type TimelineParamPort,
 } from './timeline-params';
-import type { TimelineDirectorId, TimelineState } from '../protocol';
+import type {
+  TimelineAudioStatus,
+  TimelineClockKind,
+  TimelineDirectorId,
+  TimelineState,
+} from '../protocol';
 import {
   directorStampKey,
   selectionStampKey,
@@ -168,7 +173,18 @@ export type TimelineDirectorRun = {
   /** CA1: the event tracks of `eventsOf` with a resolved binding. */
   events: readonly BoundEventTrack[];
   eventsOf: BoundTimeline | null;
+  /** CA4 (0037 §3.14): what stepped its clock last (`timeline-audio.ts` sets it). */
+  clockKind: TimelineClockKind;
+  /** CA4 (0037 §3.9): its audio's state (a new object on every change; `timeline-audio.ts`). */
+  audio: TimelineAudioStatus;
+  /** CA4 (0037 §3.3): the audio hold left after the last evaluation (ms; 0: none). */
+  holdMs: number;
+  /** CA4 (0037 §3.14): wall clock (ms) of its last evaluation plus `holdMs` (0: never). */
+  evalAt: number;
 };
+
+/** CA4: the audio state of a director with no audio (shared, never mutated). */
+export const NO_TIMELINE_AUDIO: TimelineAudioStatus = Object.freeze({ state: 'none' });
 
 export type TimelineCore = {
   /** The runner's layer stack: one layer per enabled director, in scene order. */
@@ -275,6 +291,10 @@ function createDirectorRun(
     scriptClock: { time: 0, frame: 0, tick: 0, dt: 0, playing: false },
     events: [],
     eventsOf: null,
+    clockKind: 'accumulated',
+    audio: NO_TIMELINE_AUDIO,
+    holdMs: 0,
+    evalAt: 0,
   };
 }
 
