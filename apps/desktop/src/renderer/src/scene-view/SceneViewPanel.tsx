@@ -37,6 +37,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Button, Checkbox, Select, Tooltip, useOutsidePress } from '../kit';
+import { StartOutputButton } from '../ui/StartOutputButton';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
 import { useEngineEvent } from '../host/engine-client';
@@ -214,7 +215,9 @@ export function SceneViewPanel() {
 
   const overlay =
     status === 'unlinked' ? (
-      <Notice title="Output not running" detail="The output window is closed or reloading." />
+      <Notice title="Output not running" detail="The output window is closed or reloading.">
+        <StartOutputButton />
+      </Notice>
     ) : !stage3Open ? (
       <Notice
         title="Stage-3 view is closed"

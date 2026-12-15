@@ -19,6 +19,7 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Added
 
+- Command `output.start` ("Start output", effect `output`, so the external API refuses it): shows the output window, creating it again when it was closed (OUT2). The Scene view / Game view "Output not running" state has a Start output button for it; Play Standalone and a placement show also re-create a closed output window.
 - Timeline `+ Track` (UX2): an item whose property / param already has a track in the timeline (same binding and same property path, or the same param) is shown disabled in its place, with "Already has a track"; adding it again is refused. Every kit menu taller than the window now scrolls (the arrow keys scroll the focused item into view).
 
 - Timeline key menu (decision 0033 D11 / D12): right-click on a key (Dope or Curves) or `T` opens a menu of tangent modes (Auto / User / Break / Flat) and interpolations (Linear / Constant / Cubic / Ease) for the selected keys; command `timeline.tangentMenu` (enabled with a key selection). The detail row has a tangent mode select and slope fields in value per second (User one, Break In / Out, Auto read-only), and the Curves handle drag readout shows value per second.

@@ -13,6 +13,7 @@ import { startSceneEditCommands } from './hierarchy/scene-edit-commands';
 import { registerTimelineCommands } from './commands/timeline-commands';
 import { registerTimelineEditCommands } from './timeline/commands';
 import { registerPlayCommands } from './play/play-commands';
+import { registerOutputStartCommand } from './ui/output-start';
 import { startProjectCommands } from './projects/project-commands';
 import { startSceneFileCommands } from './scene/scene-commands';
 
@@ -27,6 +28,8 @@ export function startEditorDocumentCommands(): () => void {
     startSceneEditCommands(reg),
     // P404 (C403's Restart = Stop + Play)
     registerPlayCommands(reg),
+    // OUT2: output.start (re-creates a closed output window)
+    registerOutputStartCommand(reg),
     // TL10: timeline.play / pause / stop / seek / preview (0028 §6)
     registerTimelineCommands(reg),
     // TB5: timeline.undo / redo / addKey / deleteSelection / stepFrame / goTo* / frameAll / playPause

@@ -7,6 +7,7 @@ import {
   linkDownNotified,
   mayNavigateSelf,
   outputWindowMenuAction,
+  showOutputWindow,
 } from './app-windows';
 
 function linker(sendOk = () => true, down?: (r: string) => void) {
@@ -136,5 +137,37 @@ describe('Window > Output Window (OUT1)', () => {
   it('toggles a live output window', () => {
     expect(outputWindowMenuAction({ visible: true })).toBe('hide');
     expect(outputWindowMenuAction({ visible: false })).toBe('show');
+  });
+});
+
+describe('OUT2: showOutputWindow', () => {
+  function fixture(live: boolean) {
+    const calls: string[] = [];
+    let ready: (() => void) | null = null;
+    let exists = live;
+    const deps = {
+      live: () => exists,
+      create: () => {
+        calls.push('create');
+        exists = true;
+      },
+      whenReady: (cb: () => void) => void (ready = cb),
+      show: () => void calls.push('show'),
+    };
+    return { deps, calls, fire: () => ready?.() };
+  }
+
+  it('shows a live output window at once', () => {
+    const f = fixture(true);
+    showOutputWindow(f.deps);
+    expect(f.calls).toEqual(['show']);
+  });
+
+  it('creates a closed one and shows it once it is ready (after the placer placed it)', () => {
+    const f = fixture(false);
+    showOutputWindow(f.deps);
+    expect(f.calls).toEqual(['create']);
+    f.fire();
+    expect(f.calls).toEqual(['create', 'show']);
   });
 });

@@ -40,6 +40,7 @@ import {
 import { sendStage3 } from '../stage3/stage3-shell';
 import { attachStage3Input } from '../stage3/view/input';
 import type { CameraMode } from '../stage3/camera/camera-rig';
+import { StartOutputButton } from '../ui/StartOutputButton';
 import { Select } from '../kit/Select';
 import { Slider } from '../kit/Slider';
 import { getGameTabClient, setGameTabPreview } from './game-tab-boot';
@@ -214,8 +215,11 @@ export function GameViewPanel() {
         <canvas ref={canvasRef} data-testid="game-view-canvas" className="rr-viewport-canvas" />
         <div className="rr-overlay-note rr-overlay-note-tl">{playLabel(play)}</div>
         {status !== 'live' && (
-          <div className="rr-viewport-center">
-            {status === 'unlinked' ? 'Output not running' : 'Waiting for the first frame'}
+          <div className="rr-viewport-center rr-viewport-stack">
+            <div>
+              {status === 'unlinked' ? 'Output not running' : 'Waiting for the first frame'}
+            </div>
+            {status === 'unlinked' && <StartOutputButton />}
           </div>
         )}
       </div>
