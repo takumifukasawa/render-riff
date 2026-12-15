@@ -6,6 +6,8 @@
  *   scene's). The file: `name`, else the panel's, else the only one with something to undo / redo.
  * - `timeline.addKey` (K), `timeline.deleteSelection` (Delete / Backspace), `timeline.frameAll` (F):
  *   through the panel hook (commands-panel.ts); "no Timeline panel" while none is mounted.
+ * - `timeline.addTrack` / `timeline.addTrackToRow` (decision 0036 §9; no default key): open the
+ *   toolbar `+ Track` picker / the selected row's picker, through the panel hook.
  * - `timeline.stepFrame` {delta?} (Left / Right, default +1), `timeline.goToStart` / `goToEnd`
  *   (Home / End), `timeline.playPause` (Space): the director's transport (as `timeline.seek` /
  *   `play` / `pause`), the panel's director or the main one.
@@ -121,6 +123,7 @@ export type TimelineEditDeps = {
 };
 
 const FOCUS_REASON = 'Focus the Timeline panel';
+const NO_PICKER = 'the Timeline panel has no track picker';
 const NO_PANEL = 'no Timeline panel (open the Timeline panel)';
 
 const nameArg = (args: unknown): string | undefined => {
@@ -464,6 +467,14 @@ export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
     return f.call(p);
   };
 
+  /** AT4: the panel's track pickers (a panel without them: not available). */
+  const pickerCall = (name: 'addTrack' | 'addTrackToRow') => {
+    const p = needPanel();
+    const f = p[name];
+    if (!f) throw createApiError('disabled', NO_PICKER, { reason: 'noPicker' });
+    return f.call(p);
+  };
+
   /** `setTangentMode` / `setInterpolation`: the target file, the keys, the ops as one step. */
   const keyEdit =
     (
@@ -612,6 +623,20 @@ export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
       enabled: panelEnabled,
       disabledReason: FOCUS_REASON,
       effects: ['destructive'],
+    },
+    {
+      id: 'timeline.addTrack',
+      title: 'Timeline: Add track…',
+      run: () => pickerCall('addTrack'),
+      enabled: viewEnabled,
+      disabledReason: FOCUS_REASON,
+    },
+    {
+      id: 'timeline.addTrackToRow',
+      title: 'Timeline: Add track to the selected row…',
+      run: () => pickerCall('addTrackToRow'),
+      enabled: viewEnabled,
+      disabledReason: FOCUS_REASON,
     },
     {
       id: 'timeline.frameAll',

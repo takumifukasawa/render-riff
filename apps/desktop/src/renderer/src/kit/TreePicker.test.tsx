@@ -225,4 +225,15 @@ describe('TreePicker', () => {
     });
     expect(onClose).toHaveBeenCalledWith(false);
   });
+
+  it('indent adds depth in the tree view only (AT4: entities in Hierarchy order)', () => {
+    const nodes: TreeNode[] = [
+      { id: 'g', label: 'Entities', children: [{ id: 'kid', label: 'Child', indent: 2 }] },
+    ];
+    open({ nodes, initial: { expanded: ['g'] } });
+    const row = () => q('[data-testid="tp-item-kid"]');
+    expect(row().style.getPropertyValue('--rr-depth')).toBe('3');
+    type(input(), 'chi');
+    expect(row().style.getPropertyValue('--rr-depth')).toBe('0');
+  });
 });

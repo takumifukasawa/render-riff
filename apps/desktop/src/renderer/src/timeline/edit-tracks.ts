@@ -1,9 +1,9 @@
 /**
  * Timeline panel editing, tracks and keys at the playhead (TB7b, decision 0029 §7 / D2 / D4).
  *
- * - `+ Track` choices: from the selected entity (Transform position / rotation / scale, the
- *   numeric props of its schema-defined components, Activation) or a param the output declares
- *   (`params.declared`). A new track binds the entity BY NAME (0028 §11: only the timeline is
+ * - Track choices (the pickers' leaves, track-menus.ts): an entity's Transform position / rotation /
+ *   scale, the numeric props of its schema-defined components, Activation; or a param the output
+ *   declares (`params.declared`). A new track binds the entity BY NAME (0028 §11: only the timeline is
  *   edited); a name several entities share is used anyway and the row shows red (D4).
  * - A new property / param track gets one clip over the whole timeline with one key per channel
  *   at the playhead, holding the value shown now (D2), so it appears with its rows at once.
@@ -36,7 +36,7 @@ import {
 } from './gesture-refs';
 
 export { uniqueFileId };
-import { keyFrameTick, snapToDisplayFrame, type Row } from './view-model';
+import { componentPropLabel, keyFrameTick, snapToDisplayFrame, type Row } from './view-model';
 
 export type TrackChoice = TrackChoiceBase & {
   /** UX2: the timeline already has a track for it (shown disabled in the menu; adding is refused). */
@@ -122,7 +122,8 @@ export function entityTrackChoices(
       if (channels === null || m.key === 'enabled') continue;
       out.push({
         id: `${address}/${m.key}`,
-        label: `${def!.label}${address === item.type ? '' : address.slice(item.type.length)} ${m.label}`,
+        // 0036 §3: the Inspector's / the rows' label (`Spin 2 Speed`), not the address
+        label: componentPropLabel(address, m.key, registry),
         kind: 'component',
         component: address,
         property: m.key,
@@ -160,64 +161,6 @@ export function paramTrackChoices(
     param: p,
     ...(used.has(p.id) ? { taken: true } : {}),
   }));
-}
-
-/** One line of the `+ Track` menu (structurally a kit `MenuItem`). */
-export type TrackMenuItem = {
-  id: string;
-  label: string;
-  heading?: boolean;
-  enabled?: boolean;
-  /** Why it is disabled (a keyboard stop with a tooltip). */
-  reason?: string;
-  testId?: string;
-};
-
-/** The first segment of a param id (`bloom.intensity` -> `bloom`): its group in the menu. */
-const paramGroup = (id: string): string => {
-  const dot = id.indexOf('.');
-  return dot < 0 ? id : id.slice(0, dot);
-};
-
-/**
- * The `+ Track` menu (TP2): the selected entity's own props under its header, then, in their own
- * "Scene params" section (shown with no entity too), the numeric scene params under one sub-header
- * per prefix so a long list stays scannable. `paramsKnown`: the output has answered.
- */
-export function trackMenuItems(
-  entity: Entity | null,
-  entityChoices: readonly TrackChoice[],
-  paramChoices: readonly TrackChoice[],
-  paramsKnown: boolean,
-): TrackMenuItem[] {
-  const item = (c: TrackChoice): TrackMenuItem => ({
-    id: c.id,
-    label: c.label,
-    testId: `timeline-add-${c.id}`,
-    // UX2: it keeps its place, disabled
-    ...(c.taken ? { enabled: false, reason: 'Already has a track' } : {}),
-  });
-  const items: TrackMenuItem[] = [
-    { id: 'h:entity', label: entity ? `Entity "${entity.name}"` : 'Entity', heading: true },
-    ...(entity
-      ? entityChoices.map(item)
-      : [{ id: 'none:entity', label: 'Select an entity in the Hierarchy', enabled: false }]),
-    { id: 'h:param', label: 'Scene params', heading: true },
-  ];
-  if (!paramsKnown)
-    return [...items, { id: 'none:param', label: 'Asking the output…', enabled: false }];
-  if (paramChoices.length === 0)
-    return [...items, { id: 'none:param', label: 'No untracked numeric params', enabled: false }];
-  const groups = new Map<string, TrackChoice[]>();
-  for (const c of paramChoices) {
-    const g = paramGroup(c.label);
-    groups.set(g, [...(groups.get(g) ?? []), c]);
-  }
-  for (const [g, list] of [...groups].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
-    items.push({ id: `h:param:${g}`, label: g, heading: true });
-    items.push(...list.map(item));
-  }
-  return items;
 }
 
 /** The scene value of a curve's target on an entity (null: no such field / not a value). */
@@ -424,6 +367,18 @@ export function rowTrackIds(row: Row, asset?: TimelineAsset): string[] {
   if (asset && name !== null)
     for (const t of asset.tracks) if (t.kind !== 'param' && t.binding === name) out.add(t.id);
   return [...out];
+}
+
+/**
+ * Why a row's `+` / "Add track…" cannot open its picker (null: it can). AT4 (0036 §3): an entity
+ * row needs its entity resolved ("Rebind first"); the Scene params row always can.
+ */
+export function rowAddBlocked(row: Row): string | null {
+  if (row.kind === 'group') return null;
+  if (row.kind !== 'binding') return 'Select an entity row';
+  if (row.problem) return `Rebind first: ${row.problem.message}`;
+  if (!row.entityId) return 'No scene to read the entity from';
+  return null;
 }
 
 /** Remove every track under the rows (a binding row: by binding name, placeholder included). */

@@ -19,6 +19,8 @@ export type TreeNode = {
   reason?: string;
   /** Tooltip text of an enabled item. */
   tip?: string;
+  /** Extra indent steps in the tree view (a flat list that mirrors a hierarchy); none in results. */
+  indent?: number;
 };
 
 export type TreeRow = {
