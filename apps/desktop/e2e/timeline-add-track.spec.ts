@@ -249,6 +249,46 @@ test('timeline add track: a scene param leaf from the toolbar tree creates a par
   }
 });
 
+// CA6 (decision 0037 §4): the Tempo button and the Frames | Beats switch sit left of the toolbar's
+// info slot, so a tempo changes nothing right of it: `+ Track` and `+ Key` keep their boxes, and
+// the toolbar's own controls stay inside the panel.
+test('timeline add track: setting a tempo (the Tempo button and Frames | Beats slots) does not move + Track', async () => {
+  test.setTimeout(240_000);
+  const c = await setup([xTrack()]);
+  const { app, editor, client } = c;
+  try {
+    const add = editor.getByTestId('timeline-add-track');
+    const key = editor.getByTestId('timeline-add-key');
+    // an edit adds the save status slot (older than the tempo slots; a gap wide when the toolbar
+    // is full): the first tempo is that edit, so the comparison below is one tempo against another
+    await expect(editor.getByTestId('timeline-tempo')).toHaveText('No tempo');
+    await client.result('commands.run', { id: 'timeline.setTempo', args: { bpm: 100 } });
+    await expect(editor.getByTestId('timeline-tempo')).toHaveText('100 BPM');
+    // the status slot has no width in a full toolbar: attached, not visible
+    await expect(editor.getByTestId('timeline-save-status')).toBeAttached({ timeout: 30_000 });
+    const before = { add: await add.boundingBox(), key: await key.boundingBox() };
+    await client.result('commands.run', { id: 'timeline.setTempo', args: { bpm: 128.5 } });
+    await expect(editor.getByTestId('timeline-tempo')).toHaveText('128.5 BPM');
+    await client.result('commands.run', { id: 'timeline.setTimeUnit', args: { unit: 'beats' } });
+    await expect(
+      editor.getByTestId('timeline-unit').locator('button[data-unit="beats"]'),
+    ).toHaveAttribute('aria-pressed', 'true');
+    const after = { add: await add.boundingBox(), key: await key.boundingBox() };
+    expect(after.add).toEqual(before.add);
+    expect(after.key).toEqual(before.key);
+    // the popover opens and closes with Escape, the focus returns to the button
+    await editor.getByTestId('timeline-tempo').click();
+    await expect(editor.getByTestId('timeline-tempo-popover')).toBeVisible();
+    await editor.keyboard.press('Escape');
+    await expect(editor.getByTestId('timeline-tempo-popover')).toBeHidden();
+    // the picker still opens and a click lands on its rows (no sash over it)
+    await add.click();
+    await expect(picker(editor)).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
 test('timeline add track: the row + adds Rotation; a taken property is disabled; Remove on an empty row removes it', async () => {
   test.setTimeout(240_000);
   const c = await setup([xTrack()]);
@@ -367,12 +407,20 @@ test('timeline add track: the output frame budget holds with the + Track picker 
       console.log(`[at5] pair ${pair + 1} picker closed ${describeMeasure(control)}`);
       await editor.getByTestId('timeline-add-track').click();
       await expect(picker(editor)).toBeVisible();
-      // expand the param tree: its header is the last row, past the drawn window (End, then Enter)
+      // expand the param tree: its header is past the drawn window. Go to the end, then walk up
+      // until the row named by its test id is the active one (not an assumed position: other
+      // groups, such as Events, may follow it).
       await editor.keyboard.press('End');
-      await expect(editor.getByTestId('timeline-add-track-picker-item-params')).toHaveAttribute(
-        'data-active',
-        'true',
-      );
+      const paramsRow = editor.getByTestId('timeline-add-track-picker-item-params');
+      for (let i = 0; i < 40; i++) {
+        if (
+          (await paramsRow.count()) > 0 &&
+          (await paramsRow.getAttribute('data-active')) === 'true'
+        )
+          break;
+        await editor.keyboard.press('ArrowUp');
+      }
+      await expect(paramsRow).toHaveAttribute('data-active', 'true');
       if (
         (await editor
           .getByTestId('timeline-add-track-picker-item-params')

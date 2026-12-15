@@ -42,7 +42,8 @@ import {
   type MarkerClipboard,
 } from './marker-edit';
 import { EVENTS_CHOICE } from './track-menus';
-import { frameSnap, snapEditTick } from './view-model-time';
+import { snapTargetFor } from './time-unit';
+import { snapEditTick } from './view-model-time';
 
 export type MarkerClipboardStore = {
   get(): MarkerClipboard | null;
@@ -181,7 +182,11 @@ export function execMarkerCommand(
     if (!e.ok) throw applyError(id, file, e);
   };
   const tickOf = (): number | null =>
-    a.tick !== undefined ? a.tick : ctx ? snapEditTick(ctx.playhead(), frameSnap(tpf)) : null;
+    a.tick !== undefined
+      ? a.tick
+      : ctx
+        ? snapEditTick(ctx.playhead(), snapTargetFor(asset, tpf))
+        : null;
   const done = (track: string, refs: readonly KeyRef[]): MarkerAnswer => ({
     ok: true,
     track,

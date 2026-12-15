@@ -415,6 +415,26 @@ export const PART_BLOCKS: StableBlock[] = [
         </>,
       ),
   },
+  // CA6 (decision 0037 §4.1): the Tempo button sits in a fixed-width slot, whatever it says
+  {
+    id: 'timeline-tempo',
+    title: 'Timeline Tempo button (fixed-width slot)',
+    texts: [TEXT_SHORT, TEXT_LONG],
+    states: ['hover', 'focus-visible', 'pressed', 'disabled'],
+    items: '.rr-tl-tempo, .rr-tl-tempo .rr-btn, [data-stable]',
+    force: '.rr-tl-tempo .rr-btn',
+    render: (c) =>
+      row(
+        <>
+          <span className="rr-tl-tempo">
+            <Button size="sm" {...stateProps(c)}>
+              {c.text}
+            </Button>
+          </span>
+          <Button {...st('after')}>{TEXT_SHORT}</Button>
+        </>,
+      ),
+  },
   {
     // FX3: the name slot has a fixed width, so the fields after it never move with the name
     id: 'timeline-detail-section',

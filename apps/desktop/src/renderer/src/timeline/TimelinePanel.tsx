@@ -102,6 +102,7 @@ import {
 import type { EditTarget } from './edit-target';
 import type { KeyRef } from './gesture-refs';
 import { TimelineDetail, useNumberEdit } from './TimelineDetail';
+import { TempoSlot, TimeUnitSlot } from './TimelineTempo';
 import { rowAddTestId, TimelineEditBar, type TrackPickerControl } from './TimelineEditBar';
 import { TimelineCurves } from './TimelineCurves';
 import {
@@ -128,7 +129,8 @@ import { useMarkerUi } from './marker-ui';
 import { KEY_MENU_DELETE, keyMenuAction, keyMenuItems } from './key-menu';
 import { keyPointMenuItems, type KeyPoint } from './key-point';
 import type { ClipRef } from './gesture-refs';
-import { frameSnap, snapEditTick } from './view-model-time';
+import { snapTargetFor, timeUnitFor, useTimeUnit } from './time-unit';
+import { beatRulerTicks, laneGridLines, snapEditTick } from './view-model-time';
 import { PinnedRows, usePinnedRows } from './pinned-rows';
 import {
   clipBarTip,
@@ -519,6 +521,10 @@ function TimelineViewBody({
   const rows = useMemo(() => flattenMemo(roots, collapsed), [roots, collapsed, flattenMemo]);
 
   const tpf = ticksPerFrame(asset.tickResolution, asset.displayRate) ?? 1;
+  // CA6 (0037 §4.3): the Frames | Beats unit; Beats applies only with a tempo
+  useTimeUnit();
+  const tempo = asset.tempo;
+  const beatsOn = timeUnitFor(asset) === 'beats';
   const [viewport, setViewport] = useState<Viewport>(FALLBACK_VIEWPORT);
   const [lanes, setLanes] = useState({ w: 0, h: 0 });
   const [scrollTop, setScrollTop] = useState(0);
@@ -894,10 +900,11 @@ function TimelineViewBody({
         duration: asset.duration,
         memo: visibleMemo,
         ...(marks ? { marks } : {}),
+        ...(tempo ? { grid: laneGridLines(viewport, w, tempo, asset.tickResolution) } : {}),
         markers: markerUi.info,
       });
     },
-    [asset, rows, viewport, scrollTop, visibleMemo, marks, markerUi.info],
+    [asset, tempo, rows, viewport, scrollTop, visibleMemo, marks, markerUi.info],
   );
   const drawRulerCanvas = useCallback(
     (ctx: CanvasRenderingContext2D, w: number, h: number, t: Parameters<typeof drawRuler>[3]) => {
@@ -910,9 +917,10 @@ function TimelineViewBody({
         tpf,
         asset.displayRate,
         target ? asset.duration : undefined,
+        beatsOn && tempo ? { tempo, tickResolution: asset.tickResolution } : undefined,
       );
     },
-    [asset, viewport, tpf, target],
+    [asset, viewport, tpf, target, beatsOn, tempo],
   );
 
   // the playhead: a ref-driven line (and the frame readout); advances per animation frame only
@@ -964,11 +972,26 @@ function TimelineViewBody({
           rows,
           duration: asset.duration,
           curves: mode === 'curves' ? new Set(visible.map((c) => c.id)) : null,
+          ...(tempo
+            ? {
+                tempo: {
+                  tempo,
+                  tickResolution: asset.tickResolution,
+                  start: v.originTick,
+                  end: v.originTick + lanes.w / v.pxPerTick,
+                  pxPerTick: v.pxPerTick,
+                },
+              }
+            : {}),
+          extra: asset.tracks.flatMap((t) =>
+            t.kind === 'event' ? t.markers.map((m) => m.tick) : [],
+          ),
         }),
         v.pxPerTick,
       );
       if (s.snapped) {
-        tick = snapEditTick(Math.max(0, Math.min(asset.duration, s.tick)), frameSnap(tpf));
+        // a snap point keeps its tick (0037 D12): a beat or marker is not re-rounded to a frame
+        tick = Math.max(0, Math.min(asset.duration, s.tick));
         snapped = true;
       }
     }
@@ -1297,8 +1320,15 @@ function TimelineViewBody({
   );
 
   const labels = useMemo(
-    () => rulerTicks(viewport, lanes.w, tpf, asset.displayRate).filter((k) => k.major),
-    [asset.displayRate, viewport, lanes.w, tpf],
+    () =>
+      beatsOn && tempo
+        ? beatRulerTicks(viewport, lanes.w, tempo, asset.tickResolution)
+            .filter((k) => k.label !== null)
+            .map((k) => ({ tick: k.tick, x: k.x, key: `b${k.tick}`, text: k.label! }))
+        : rulerTicks(viewport, lanes.w, tpf, asset.displayRate)
+            .filter((k) => k.major)
+            .map((k) => ({ tick: k.tick, x: k.x, key: `f${k.frame}`, text: frameLabel(k.frame) })),
+    [asset.displayRate, asset.tickResolution, viewport, lanes.w, tpf, beatsOn, tempo],
   );
 
   /** TP1: where the end line is (the "end" label sits right of it). */
@@ -1340,7 +1370,7 @@ function TimelineViewBody({
           onPreview={setTimelinePreview}
           record={nav.record}
           readoutRef={readoutRef}
-          readoutTip={() => secondsTip(playheadNow(), asset.tickResolution, tpf)}
+          readoutTip={() => secondsTip(playheadNow(), asset.tickResolution, tpf, tempo)}
           note={nav.note}
         />
       )}
@@ -1348,6 +1378,23 @@ function TimelineViewBody({
         <span className="rr-truncate rr-tl-name" data-testid="timeline-name">
           {name}
         </span>
+        {/* CA6 (0037 §4): left of the info slot, so `+ Track` and the buttons right of it keep their place */}
+        <TempoSlot
+          asset={asset}
+          target={target ?? null}
+          tpf={tpf}
+          playheadTick={playheadNow}
+          report={report}
+          numberEdit={numberEdit}
+        />
+        <TimeUnitSlot
+          asset={asset}
+          target={target ?? null}
+          tpf={tpf}
+          playheadTick={playheadNow}
+          report={report}
+          numberEdit={numberEdit}
+        />
         <span className="rr-tl-info" data-testid="timeline-info">
           {Math.round(asset.duration / tpf)} frames @{' '}
           {asset.displayRate.num / asset.displayRate.den} fps{target ? '' : ' · read-only'}
@@ -1583,15 +1630,15 @@ function TimelineViewBody({
             <TimelineCanvas draw={drawRulerCanvas} />
             {labels.map((k) => (
               <Tooltip
-                key={k.frame}
-                text={`${secondsTip(k.tick, asset.tickResolution, tpf)} · ${SCRUB_SNAP_HINT}`}
+                key={k.key}
+                text={`${secondsTip(k.tick, asset.tickResolution, tpf, tempo)} · ${SCRUB_SNAP_HINT}`}
               >
                 <span
                   className="rr-tl-ruler-label"
-                  data-frame={k.frame}
+                  data-frame={Math.round(k.tick / tpf)}
                   style={{ transform: `translateX(${k.x}px)` }}
                 >
-                  {frameLabel(k.frame)}
+                  {k.text}
                 </span>
               </Tooltip>
             ))}
@@ -1641,7 +1688,10 @@ function TimelineViewBody({
               if (point) return setKeyPointMenu({ x: e.clientX, y: e.clientY, point });
               const h = laneEdit.clipHitAt(e);
               if (!h) return;
-              const tick = snapEditTick(h.kind === 'clip' ? playheadNow() : h.tick, frameSnap(tpf));
+              const tick = snapEditTick(
+                h.kind === 'clip' ? playheadNow() : h.tick,
+                snapTargetFor(asset, tpf),
+              );
               const at = { x: e.clientX, y: e.clientY };
               if (h.kind === 'clip') {
                 clipCtx.current.select(h.ref);
@@ -1660,7 +1710,7 @@ function TimelineViewBody({
               if (h?.kind === 'gap')
                 runCommandById('timeline.addClip', {
                   track: h.trackId,
-                  tick: snapEditTick(h.tick, frameSnap(tpf)),
+                  tick: snapEditTick(h.tick, snapTargetFor(asset, tpf)),
                 });
             }}
           >

@@ -699,8 +699,8 @@
         "apps/desktop/src/renderer/src/timeline/{gesture,gesture-clips,gesture-keys,gesture-refs,edit-target,state,view-model-time,use-timeline-doc}.ts",
         "apps/desktop/src/renderer/src/timeline/{curve-*,curves-*,gesture-curves,tangent-commands,key-menu,edit-detail,edit-drag,edit-selection,edit-tracks,use-lane-edit,lane-draw,key-glyph,view-model-*}.{ts,tsx}",
         "apps/desktop/src/renderer/src/timeline/{TimelineCurves,TimelineDetail,TimelineEditBar,view-model}.{ts,tsx}",
-        "apps/desktop/src/renderer/src/timeline/{TimelineTempo,pinned-rows,lane-grid,lane-markers,waveform}.{ts,tsx}",
-        "apps/desktop/src/renderer/src/kit/{TimelineModeToggle,TimelineCanvas,TimelinePlayhead,TrackRow}.tsx"
+        "apps/desktop/src/renderer/src/timeline/{TimelineTempo,time-unit,tempo-ops,commands-tempo,pinned-rows,lane-grid,lane-markers,waveform}.{ts,tsx}",
+        "apps/desktop/src/renderer/src/kit/{TimelineModeToggle,TimelineCanvas,TimelinePlayhead,TrackRow,Popover}.tsx"
       ],
       "specs": [
         "timeline.spec.ts",

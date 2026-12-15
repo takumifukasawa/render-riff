@@ -36,7 +36,8 @@ import {
 } from './gesture-refs';
 
 export { uniqueFileId };
-import { componentPropLabel, frameSnap, keyFrameTick, snapEditTick, type Row } from './view-model';
+import { snapTargetFor } from './time-unit';
+import { componentPropLabel, keyEditTick, snapEditTick, type Row } from './view-model';
 
 export type TrackChoice = TrackChoiceBase & {
   /** UX2: the timeline already has a track for it (shown disabled in the menu; adding is refused). */
@@ -252,7 +253,7 @@ export function addTrackFromChoice(
   ctx: AddTrackContext,
 ): { ops: DocOp[]; trackId: string } | { problem: string } {
   const at = Math.min(
-    Math.max(0, snapEditTick(ctx.playheadTick, frameSnap(ctx.tpf))),
+    Math.max(0, snapEditTick(ctx.playheadTick, snapTargetFor(asset, ctx.tpf))),
     Math.max(0, asset.duration - ctx.tpf),
   );
   if (hasTrackFor(asset, choice, ctx.binding))
@@ -511,7 +512,7 @@ export function addKeysAtPlayhead(
   fallback: (t: KeyTarget) => KeyValue | null,
   live?: (t: KeyTarget) => KeyValue | null,
 ): { ops: DocOp[]; keys: KeyRef[]; problems: string[] } {
-  const tick = keyFrameTick(asset, playheadTick, tpf);
+  const tick = keyEditTick(asset, playheadTick, snapTargetFor(asset, tpf));
   const ops: DocOp[] = [];
   const keys: KeyRef[] = [];
   const problems: string[] = [];

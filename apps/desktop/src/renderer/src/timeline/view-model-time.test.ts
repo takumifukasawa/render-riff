@@ -172,3 +172,101 @@ describe('TBR1 D1: the frame the picture shows (K and Record)', () => {
     expect(lastFrameTick(TPF / 2, TPF)).toBe(0);
   });
 });
+
+// ---- CA6: beats snap, bounds, K, ruler and lane grid (decision 0037 §4) -------------------------
+
+import {
+  barBeatText,
+  beatRulerTicks,
+  beatSnap,
+  keyEditTick,
+  laneGridLines,
+  snapEditTickInward,
+} from './view-model-time';
+
+const RES = 24000;
+describe('beats snap target', () => {
+  // 120 BPM at 24000 = 12000 ticks per beat, 3000 per quarter
+  const t = beatSnap({ bpm: 120 }, RES, TPF);
+  it('snaps to the nearest quarter beat and keeps an off-frame tick', () => {
+    expect(snapEditTick(1499, t)).toBe(0);
+    expect(snapEditTick(1501, t)).toBe(3000);
+    expect(snapEditTick(3000, t)).toBe(3000); // 7.5 frames: off-frame, kept
+    expect(snapEditTick(snapEditTick(7777, t), t)).toBe(snapEditTick(7777, t));
+  });
+  it('rounds grids that do not divide the resolution (128, 174, 99.5 BPM)', () => {
+    for (const bpm of [128, 174, 99.5]) {
+      const s = beatSnap({ bpm }, RES, TPF);
+      const q = (60 / bpm / 4) * RES;
+      for (let k = 0; k < 40; k++) {
+        const x = snapEditTick(k * q + 3, s);
+        expect(Math.abs(x - k * q)).toBeLessThanOrEqual(0.5);
+      }
+    }
+  });
+  it('honours offset and the grid before it', () => {
+    const s = beatSnap({ bpm: 120, offset: 1000 }, RES, TPF);
+    expect(snapEditTick(1000, s)).toBe(1000);
+    expect(snapEditTick(-1900, s)).toBe(-2000);
+  });
+  it('inward bounds land on the grid, frames and beats', () => {
+    expect(snapEditTickInward(401, frameSnap(TPF), 1)).toBe(800);
+    expect(snapEditTickInward(401, frameSnap(TPF), -1)).toBe(400);
+    expect(snapEditTickInward(3001, t, 1)).toBe(6000);
+    expect(snapEditTickInward(3001, t, -1)).toBe(3000);
+    expect(snapEditTickInward(3000, t, 1)).toBe(3000);
+    expect(snapEditTickInward(3000, t, -1)).toBe(3000);
+  });
+  it('K: beats snap the playhead and clamp; frames keep the shown-frame rule', () => {
+    const asset = { duration: 24000, evaluation: 'subFrame' as const };
+    expect(keyEditTick(asset, 3100, t)).toBe(3000);
+    expect(keyEditTick(asset, 99999, t)).toBe(lastFrameTick(24000, TPF));
+    expect(keyEditTick(asset, 3100, frameSnap(TPF))).toBe(keyFrameTick(asset, 3100, TPF));
+  });
+});
+
+describe('beat ruler and lane grid', () => {
+  const tempo = { bpm: 120, beatsPerBar: 4 };
+  const res = RES;
+  // 12000 ticks per beat; 100 px per beat
+  const v: Viewport = { originTick: 0, pxPerTick: 100 / 12000 };
+  it('labels bars 1.. and beats as bar.beat, one tick per beat', () => {
+    const ticks = beatRulerTicks(v, 900, tempo, res);
+    expect(ticks.slice(0, 5).map((k) => [k.tick, k.label])).toEqual([
+      [0, '1'],
+      [12000, '1.2'],
+      [24000, '1.3'],
+      [36000, '1.4'],
+      [48000, '2'],
+    ]);
+    expect(ticks.every((k) => k.major)).toBe(true); // 100 px beats are labelled
+  });
+  it('zoomed out: labels on bars, doubling when bars are close', () => {
+    const far: Viewport = { originTick: 0, pxPerTick: 10 / 12000 }; // 10 px per beat, 40 per bar
+    const ticks = beatRulerTicks(far, 1000, tempo, res);
+    const labelled = ticks.filter((k) => k.label !== null);
+    expect(labelled.map((k) => k.label).slice(0, 3)).toEqual(['1', '3', '5']); // 80 px apart
+    expect(ticks.length).toBeGreaterThan(labelled.length); // beats stay as minor ticks
+  });
+  it('the grid continues before offset with bars 0, -1', () => {
+    const t2 = { bpm: 120, beatsPerBar: 4, offset: 48000 };
+    const w: Viewport = { originTick: 0, pxPerTick: 100 / 12000 };
+    const ticks = beatRulerTicks(w, 900, t2, res);
+    expect(ticks[0]).toMatchObject({ tick: 0, bar: 0, beat: 1 });
+    expect(ticks.find((k) => k.tick === 48000)?.label).toBe('1');
+    expect(ticks.find((k) => k.tick === 36000)).toMatchObject({ bar: 0, beat: 4, label: '0.4' });
+  });
+  it('lane grid: bar lines and faint beat lines, thinned by zoom', () => {
+    const g = laneGridLines(v, 900, tempo, res);
+    expect(g.bars.slice(0, 2)).toEqual([0, 48000]);
+    expect(g.beats.slice(0, 4)).toEqual([12000, 24000, 36000, 60000]);
+    const far: Viewport = { originTick: 0, pxPerTick: 2 / 12000 }; // 2 px per beat: no beat lines
+    const g2 = laneGridLines(far, 1000, tempo, res);
+    expect(g2.beats).toEqual([]);
+    expect(g2.bars.slice(0, 3)).toEqual([0, 96000, 192000]); // 8 px per bar -> every 2nd
+  });
+  it('text: bar.beat of a tick', () => {
+    expect(barBeatText(tempo, res, 36000)).toBe('1.4');
+    expect(barBeatText({ bpm: 120, offset: 48000 }, res, 0)).toBe('0.1');
+  });
+});

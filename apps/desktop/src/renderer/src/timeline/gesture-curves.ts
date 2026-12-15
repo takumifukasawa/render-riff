@@ -43,7 +43,8 @@ import {
   type KeyRef,
 } from './gesture-refs';
 import { ensureClipAt } from './key-clip';
-import { frameSnap, snapEditTick } from './view-model-time';
+import { snapTargetFor } from './time-unit';
+import { snapEditTick } from './view-model-time';
 
 // ---- input -------------------------------------------------------------------------------------
 
@@ -324,7 +325,7 @@ export function shapeKeptKeyOps(
   curve: CurveId,
   tick: number,
 ): AddKeyResult {
-  const abs = snapEditTick(tick, frameSnap(tpf));
+  const abs = snapEditTick(tick, snapTargetFor(asset, tpf));
   const here = shapeKeptInClip(asset, tpf, curve, abs);
   if (here.ok || here.reason !== 'no-clip') return here;
   // UX6 (0035 amendment): outside every clip of the curve the nearest clip of the track grows

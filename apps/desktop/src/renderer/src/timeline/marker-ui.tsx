@@ -53,7 +53,8 @@ import {
 } from './marker-edit';
 import { TimelineDetailSection } from './TimelineDetail';
 import { hitTest, tickToX, type FlatRow, type Row, type Viewport } from './view-model';
-import { frameSnap, snapEditTick } from './view-model-time';
+import { snapTargetFor } from './time-unit';
+import { snapEditTick } from './view-model-time';
 
 export type MarkerUiInput = {
   asset: TimelineAsset;
@@ -263,7 +264,12 @@ export function useMarkerUi(input: MarkerUiInput): MarkerUi {
       choicesOf(trackId),
       recent.current.get(trackId),
     );
-    const r = addMarkerOps(asset, trackId, snapEditTick(h.tick, frameSnap(i.tpf)), event);
+    const r = addMarkerOps(
+      asset,
+      trackId,
+      snapEditTick(h.tick, snapTargetFor(asset, i.tpf)),
+      event,
+    );
     if (!r.ok) {
       i.report(r.message);
       return true;

@@ -1,7 +1,7 @@
 // UX7: Shift while scrubbing snaps the playhead to keys, clip edges and the timeline end.
 import { describe, expect, it } from 'vitest';
 import type { FlatRow, Row, RowKey } from './view-model-rows';
-import { collectSnapPoints, SCRUB_SNAP_PX, snapScrubTick } from './scrub-snap';
+import { collectSnapPoints, SCRUB_SNAP_PX, snapScrubTick, tempoSnapPoints } from './scrub-snap';
 
 describe('snapScrubTick', () => {
   const pts = [1000, 2000, 3000];
@@ -67,5 +67,33 @@ describe('collectSnapPoints', () => {
     expect(collectSnapPoints({ rows, duration: 4000, curves: new Set(['t/p:1']) })).toEqual([
       0, 1200, 2000, 4000,
     ]);
+  });
+});
+
+describe('CA6: beats, bars and extra points', () => {
+  const g = { tempo: { bpm: 120 }, tickResolution: 24000, start: 0, end: 50000, pxPerTick: 0.01 };
+  it('tempoSnapPoints lists the beats in range, bars included', () => {
+    expect(tempoSnapPoints(g)).toEqual([0, 12000, 24000, 36000, 48000]);
+    expect(tempoSnapPoints({ ...g, start: 13000, end: 37000 })).toEqual([24000, 36000]);
+  });
+  it('the grid before offset is part of the points', () => {
+    expect(tempoSnapPoints({ ...g, tempo: { bpm: 120, offset: 6000 } })).toEqual([
+      6000, 18000, 30000, 42000,
+    ]);
+  });
+  it('beats too dense to aim at give no points', () => {
+    expect(tempoSnapPoints({ ...g, pxPerTick: 0.00001 })).toEqual([]);
+  });
+  it('collectSnapPoints adds beats and the extra hook (markers) to keys and the end', () => {
+    const rows = [flat(row([key(800)]))];
+    expect(
+      collectSnapPoints({ rows, duration: 30000, curves: null, tempo: g, extra: [777] }),
+    ).toEqual([0, 777, 800, 12000, 24000, 30000, 36000, 48000]);
+  });
+  it('a snap to a beat keeps its off-frame tick (no frame re-rounding)', () => {
+    const pts = tempoSnapPoints({ ...g, tempo: { bpm: 128 } });
+    const r = snapScrubTick(pts[1]! + 3, pts, 0.01, 8);
+    expect(r).toEqual({ tick: pts[1], snapped: true });
+    expect(Number.isInteger(r.tick)).toBe(true);
   });
 });

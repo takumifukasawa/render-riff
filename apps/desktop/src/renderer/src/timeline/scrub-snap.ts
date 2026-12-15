@@ -3,6 +3,7 @@
  * the timeline end within a pixel radius (After Effects' current-time indicator). Pure helpers; the
  * panel feeds them the rows it shows.
  */
+import { beatTick, ticksPerBeat, type TimelineTempo } from '@render-riff/timeline';
 import type { FlatRow } from './view-model-rows';
 
 /** The snap reach in screen pixels (not ticks: zooming in narrows it in time). */
@@ -40,11 +41,51 @@ export type SnapPointsInput = {
   duration: number;
   /** Curves mode: the `trackId/curve` ids of the visible curves (their keys snap); null in Dope (the drawn keys snap). */
   curves: ReadonlySet<string> | null;
+  /** 0037 §4.4: with a tempo, the bars and beats of the visible range are snap points (not quarters). */
+  tempo?: TempoSnap;
+  /** 0037 §4.4 / D12 hook: more snap points (CA7 passes the event markers' ticks). */
+  extra?: readonly number[];
 };
 
-/** Ascending snap points: keys, clip starts / ends and the timeline end. */
-export function collectSnapPoints({ rows, duration, curves }: SnapPointsInput): number[] {
+/** The tempo and the visible tick range whose beats / bars become snap points. */
+export type TempoSnap = {
+  tempo: TimelineTempo;
+  tickResolution: number;
+  start: number;
+  end: number;
+  /** Beats closer than this many px are not points (sub-pixel noise at a far zoom). */
+  pxPerTick: number;
+};
+
+/** Beats narrower than this (px) are not snap points. */
+export const MIN_BEAT_SNAP_PX = 2;
+
+/** The beat ticks (bars included) in `[start, end]`; none when the beats are too dense to aim at. */
+export function tempoSnapPoints(g: TempoSnap): number[] {
+  const per = ticksPerBeat(g.tempo, g.tickResolution);
+  if (per * g.pxPerTick < MIN_BEAT_SNAP_PX) return [];
+  const off = g.tempo.offset ?? 0;
+  const out: number[] = [];
+  const first = Math.floor((g.start - off) / per) - 1;
+  const last = Math.ceil((g.end - off) / per) + 1;
+  for (let n = first; n <= last; n++) {
+    const t = beatTick(g.tempo, g.tickResolution, n);
+    if (t >= g.start && t <= g.end) out.push(t);
+  }
+  return out;
+}
+
+/** Ascending snap points: keys, clip starts / ends, the timeline end, beats and bars (with a tempo). */
+export function collectSnapPoints({
+  rows,
+  duration,
+  curves,
+  tempo,
+  extra,
+}: SnapPointsInput): number[] {
   const out = new Set<number>([duration]);
+  if (tempo) for (const t of tempoSnapPoints(tempo)) out.add(t);
+  if (extra) for (const t of extra) out.add(t);
   for (const f of rows) {
     if (f.drawClips || curves)
       for (const c of f.row.clips) {

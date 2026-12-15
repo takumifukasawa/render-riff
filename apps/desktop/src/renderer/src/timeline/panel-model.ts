@@ -5,7 +5,12 @@
  */
 import type { Scene } from '@render-riff/scene';
 import { TIMELINE_DIRECTOR_COMPONENT, componentEnabled } from '@render-riff/scene';
-import { ticksToSeconds, type TimelineAsset } from '@render-riff/timeline';
+import {
+  formatBarBeat,
+  ticksToSeconds,
+  type TimelineAsset,
+  type TimelineTempo,
+} from '@render-riff/timeline';
 import type { TimelineSnapshot } from '../../../shared/timeline-files';
 
 /** The director the panel follows: the first enabled one in scene order (the main director, 0028 §6). */
@@ -219,12 +224,25 @@ export function visibleRowWindow(
 }
 
 /** Ruler label of a frame (display frames, decision 0029 D5). */
-export const frameLabel = (frame: number): string => String(Math.round(frame));
+/** A frame number: whole, or up to 2 decimals when the position is off-frame (0037 §4.5). */
+export function frameLabel(frame: number): string {
+  const r = Math.round(frame);
+  return Math.abs(frame - r) < 0.005 ? String(r) : String(Math.round(frame * 100) / 100);
+}
 
-/** Tooltip of a position: seconds with 3 decimals (the frame shown separately). */
-export function secondsTip(tick: number, tickResolution: number, ticksPerFrame: number): string {
+/**
+ * Tooltip of a position: seconds with 3 decimals, the frame, and with a tempo the bar.beat
+ * (`1.000 s (frame 60) · 1.3`, 0037 §4.3).
+ */
+export function secondsTip(
+  tick: number,
+  tickResolution: number,
+  ticksPerFrame: number,
+  tempo?: TimelineTempo,
+): string {
   const s = ticksToSeconds(tick, tickResolution);
-  return `${s.toFixed(3)} s (frame ${Math.round(tick / ticksPerFrame)})`;
+  const base = `${s.toFixed(3)} s (frame ${frameLabel(tick / ticksPerFrame)})`;
+  return tempo ? `${base} · ${formatBarBeat(tempo, tickResolution, tick)}` : base;
 }
 
 /** Highest scrollTop of a list `rows` tall inside `viewHeight`. */

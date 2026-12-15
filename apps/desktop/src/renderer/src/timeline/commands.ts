@@ -76,6 +76,7 @@ import {
   editorClipClipboard,
   type ClipClipboardStore,
 } from './clip-commands';
+import { tempoCommands } from './commands-tempo';
 import {
   createMarkerClipboardStore,
   editorMarkerClipboard,
@@ -693,6 +694,7 @@ export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
       focused: deps.focused,
       clipboard,
     }),
+    ...tempoCommands({ docs: deps.docs, panel: deps.panel }),
     ...markerCommands({
       docs: deps.docs,
       panel: deps.panel,
