@@ -8,6 +8,9 @@ import type { FlatRow } from './view-model-rows';
 /** The snap reach in screen pixels (not ticks: zooming in narrows it in time). */
 export const SCRUB_SNAP_PX = 8;
 
+/** Appended to the ruler's tooltip. */
+export const SCRUB_SNAP_HINT = 'Shift: snap to keys';
+
 /**
  * `tick` moved to the nearest of `points` when it lies within `radiusPx` (`pxPerTick` converts);
  * a tie goes to the earlier point. `points` need not be sorted.

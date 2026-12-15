@@ -136,6 +136,7 @@ import { currentPlatform, getWindowCommands } from '../commands/window-commands'
 import { curveDragReadout, curvesRowDim } from './curves-press';
 import { useTimelineDoc } from './use-timeline-doc';
 import { drawLanes, drawRuler, type LaneMarks } from './lane-draw';
+import { collectSnapPoints, SCRUB_SNAP_HINT, snapScrubTick } from './scrub-snap';
 import {
   choiceOfValue,
   followSelection,
@@ -894,7 +895,26 @@ function TimelineViewBody({
   useEffect(() => () => cancelAnimationFrame(scrubRaf.current), []);
   const scrubAt = (e: PointerEvent<HTMLElement>) => {
     const x = e.clientX - e.currentTarget.getBoundingClientRect().left;
-    const { tick } = scrubFrame(x, viewportRef.current, tpf, asset.duration);
+    let { tick } = scrubFrame(x, viewportRef.current, tpf, asset.duration);
+    // UX7: Shift snaps to the nearest key / clip edge / end within a pixel radius (read per move)
+    let snapped = false;
+    if (e.shiftKey) {
+      const v = viewportRef.current;
+      const s = snapScrubTick(
+        v.originTick + x / v.pxPerTick,
+        collectSnapPoints({
+          rows,
+          duration: asset.duration,
+          curves: mode === 'curves' ? new Set(visible.map((c) => c.id)) : null,
+        }),
+        v.pxPerTick,
+      );
+      if (s.snapped) {
+        tick = snapToDisplayFrame(Math.max(0, Math.min(asset.duration, s.tick)), tpf);
+        snapped = true;
+      }
+    }
+    setSnapMark(snapped);
     scrub.current = { tick, active: true, releasedAt: Date.now() };
     if (!director) setLocalTick(tick);
     placeRef.current();
@@ -908,6 +928,13 @@ function TimelineViewBody({
       });
   };
   const scrubbing = () => scrub.current?.active === true;
+  /** UX7: the playhead head highlights while the scrub is snapped (a data attribute: no layout). */
+  const setSnapMark = (on: boolean) => {
+    const el = playheadRef.current;
+    if (!el) return;
+    if (on) el.setAttribute('data-snap', '');
+    else el.removeAttribute('data-snap');
+  };
   // RB2 (L2): Escape during a scrub puts the playhead back where the press found it
   const scrubEsc = useRef<((e: KeyboardEvent) => void) | null>(null);
   const endScrubEsc = () => {
@@ -924,6 +951,7 @@ function TimelineViewBody({
       k.stopPropagation();
       endScrubEsc();
       scrub.current = { tick: from, active: false, releasedAt: Date.now() };
+      setSnapMark(false);
       scrubSent.current = from;
       moveTo(from, true);
       el.releasePointerCapture?.(pointerId);
@@ -951,16 +979,19 @@ function TimelineViewBody({
       endScrubEsc();
       if (scrubbing()) {
         scrubAt(e);
+        setSnapMark(false);
         scrub.current = { ...scrub.current!, active: false, releasedAt: Date.now() };
       } else rulerEdit?.onPointerUp(e);
     },
     onPointerCancel: (e: PointerEvent<HTMLElement>) => {
       endScrubEsc();
+      setSnapMark(false);
       if (scrubbing()) scrub.current = { ...scrub.current!, active: false };
       else rulerEdit?.onPointerCancel(e);
     },
     onLostPointerCapture: (e: PointerEvent<HTMLElement>) => {
       endScrubEsc();
+      setSnapMark(false);
       if (scrubbing()) scrub.current = { ...scrub.current!, active: false };
       else rulerEdit?.onLostPointerCapture(e);
     },
@@ -1420,7 +1451,10 @@ function TimelineViewBody({
           >
             <TimelineCanvas draw={drawRulerCanvas} />
             {labels.map((k) => (
-              <Tooltip key={k.frame} text={secondsTip(k.tick, asset.tickResolution, tpf)}>
+              <Tooltip
+                key={k.frame}
+                text={`${secondsTip(k.tick, asset.tickResolution, tpf)} · ${SCRUB_SNAP_HINT}`}
+              >
                 <span
                   className="rr-tl-ruler-label"
                   data-frame={k.frame}

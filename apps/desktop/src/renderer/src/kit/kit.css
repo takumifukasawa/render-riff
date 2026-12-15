@@ -2218,6 +2218,17 @@ button.rr-tree-toggle {
   transform: translateX(-50%);
 }
 
+/* UX7: a Shift scrub snapped to a key: the line and the head take the snap colour and the head grows
+   (transform only: no box moves) */
+.rr-tl-playhead[data-snap] {
+  background: var(--vj-timeline-playhead-snap);
+}
+.rr-tl-playhead[data-snap]::before {
+  background: var(--vj-timeline-playhead-snap);
+  transform: translateX(-50%) scale(1.4);
+  transform-origin: 50% 0;
+}
+
 /* Record (TBR4, decision 0031 D9): red ruler / playhead while keys are written, the toolbar dot, the
    Scene view badge and key notice. Only colour / shadow change: no box moves. */
 .rr-rec-dot {
