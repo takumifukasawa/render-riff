@@ -127,6 +127,9 @@ describe('timeline edit commands (TB5)', () => {
         'trimClipEnd',
         'addTrack', // AT4
         'addTrackToRow',
+        'setTempo', // CA6
+        'tempoAtPlayhead',
+        'setTimeUnit',
       ]
         .map((n) => `timeline.${n}`)
         .sort(),

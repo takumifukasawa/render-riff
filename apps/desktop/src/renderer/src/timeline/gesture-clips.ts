@@ -23,7 +23,8 @@ import {
   type TimelineAsset,
   type TimelineTrack,
 } from '@render-riff/timeline';
-import { frameSnap, snapEditTick } from './view-model-time';
+import { snapTargetFor } from './time-unit';
+import { snapEditTick } from './view-model-time';
 import { clipPath, findClip, type ClipRef, type GestureClip, type KeyRef } from './gesture-refs';
 
 export type EdgeResult = {
@@ -64,7 +65,7 @@ export function clipMoveOps(
   if (!found) return null;
   const { clip, track, index } = found;
   const n = neighbours(track.clips as GestureClip[], index);
-  const target = snapEditTick(clip.start + pointerDelta, frameSnap(tpf));
+  const target = snapEditTick(clip.start + pointerDelta, snapTargetFor(start, tpf));
   const { v, blocked } = clampB(target, n.prevEnd, n.nextStart - clip.duration);
   const ops: DocOp[] =
     v === clip.start ? [] : [{ op: 'set', path: [...clipPath(ref), 'start'], value: v }];
@@ -95,14 +96,14 @@ export function clipResizeOps(
   const base = clipPath(ref);
 
   if (side === 'end') {
-    const target = snapEditTick(end + pointerDelta, frameSnap(tpf));
+    const target = snapEditTick(end + pointerDelta, snapTargetFor(start, tpf));
     const { v, blocked } = clampB(target, clip.start + minDur, n.nextStart);
     const ops: DocOp[] =
       v === end ? [] : [{ op: 'set', path: [...base, 'duration'], value: v - clip.start }];
     return { ops, value: v, blocked, shift: 0 };
   }
 
-  const target = snapEditTick(clip.start + pointerDelta, frameSnap(tpf));
+  const target = snapEditTick(clip.start + pointerDelta, snapTargetFor(start, tpf));
   const { v, blocked } = clampB(target, n.prevEnd, end - minDur);
   const shift = v - clip.start;
   if (shift === 0) return { ops: [], value: v, blocked, shift: 0 };
@@ -145,7 +146,7 @@ export function easeHandleOps(
   const { a, b } = easeTicks(clip);
   const end = clip.start + clip.duration;
   const handle = side === 'in' ? clip.start + a : end - b;
-  const pos = snapEditTick(handle + pointerDelta, frameSnap(tpf));
+  const pos = snapEditTick(handle + pointerDelta, snapTargetFor(start, tpf));
   const raw = side === 'in' ? pos - clip.start : end - pos;
   const { v, blocked } = clampB(raw, 0, clip.duration - (side === 'in' ? b : a));
   const cur = side === 'in' ? a : b;
@@ -162,7 +163,7 @@ export function easeHandleOps(
 
 /** Drag the timeline end to the frame nearest to duration + `pointerDelta` (>= 1 frame). */
 export function durationOps(start: TimelineAsset, tpf: number, pointerDelta: number): EdgeResult {
-  const target = snapEditTick(start.duration + pointerDelta, frameSnap(tpf));
+  const target = snapEditTick(start.duration + pointerDelta, snapTargetFor(start, tpf));
   const { v, blocked } = clampB(target, Math.min(tpf, start.duration), INT32_MAX);
   const ops: DocOp[] = v === start.duration ? [] : [{ op: 'set', path: ['duration'], value: v }];
   return { ops, value: v, blocked };

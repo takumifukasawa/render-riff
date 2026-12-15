@@ -27,7 +27,8 @@ import type {
   TimelineKey,
 } from '@render-riff/timeline';
 import { ensureClipAt } from './key-clip';
-import { frameSnap, snapEditTick } from './view-model-time';
+import { snapTargetFor } from './time-unit';
+import { snapEditTick, snapEditTickInward } from './view-model-time';
 import {
   clipPath,
   curveIdOf,
@@ -154,9 +155,15 @@ export function keyMoveOps(
       hi = Math.min(hi, Math.max(g.clipDuration, t) - t);
     }
   // Keep the anchor on a frame inside the allowed range (none: do not move).
-  const dLo = Math.ceil((anchorAbs + lo) / tpf) * tpf - anchorAbs;
-  const dHi = Math.floor((anchorAbs + hi) / tpf) * tpf - anchorAbs;
-  let d = snapEditTick(anchorAbs + pointerDelta, frameSnap(tpf)) - anchorAbs;
+  const snap = snapTargetFor(start, tpf);
+  let dLo = snapEditTickInward(anchorAbs + lo, snap, 1) - anchorAbs;
+  let dHi = snapEditTickInward(anchorAbs + hi, snap, -1) - anchorAbs;
+  // a key off the beat grid (at a clip edge, say) stays where it is rather than jumping inward
+  if (snap.unit === 'beats') {
+    dLo = Math.min(0, dLo);
+    dHi = Math.max(0, dHi);
+  }
+  let d = snapEditTick(anchorAbs + pointerDelta, snap) - anchorAbs;
   d = dLo > dHi ? 0 : Math.min(dHi, Math.max(dLo, d));
   if (d === 0) return { valid: true, ops: [], selection: groups.flatMap((g) => g.refs), delta: 0 };
 
@@ -198,7 +205,7 @@ export function addKeyOps(start: TimelineAsset, tpf: number, input: AddKeyInput)
   if (!track) return { ok: false, reason: 'no-track', message: `no track ${input.trackId}` };
   if (track.kind !== 'property' && track.kind !== 'param')
     return { ok: false, reason: 'not-keyable', message: `a ${track.kind} track has no keys` };
-  const tick = snapEditTick(input.playheadTick, frameSnap(tpf));
+  const tick = snapEditTick(input.playheadTick, snapTargetFor(start, tpf));
   const ci = clipAt(track.clips, tick);
   if (ci >= 0) {
     const clip = track.clips[ci]!;

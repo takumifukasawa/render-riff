@@ -20,7 +20,8 @@ import {
 } from './clip-edit';
 import { easeHandleOps } from './gesture-clips';
 import { findClip, type ClipRef } from './gesture-refs';
-import { frameSnap, snapEditTick } from './view-model-time';
+import { snapTargetFor } from './time-unit';
+import { snapEditTick } from './view-model-time';
 
 export type ClipMenuAction = { command: string; args?: Record<string, unknown> };
 
@@ -112,7 +113,7 @@ export function clipEaseToggle(
   }
   const want = Math.max(
     tpf,
-    snapEditTick(found.clip.duration * DEFAULT_EASE_FRACTION, frameSnap(tpf)),
+    snapEditTick(found.clip.duration * DEFAULT_EASE_FRACTION, snapTargetFor(asset, tpf)),
   );
   const r = easeHandleOps(asset, tpf, ref, side, want);
   if (!r || r.ops.length === 0) return { ok: false, message: 'no room for an ease on this clip' };

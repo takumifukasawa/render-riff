@@ -13,6 +13,7 @@ import {
   mainDirector,
   maxScrollTop,
   panelTimeline,
+  frameLabel,
   secondsTip,
   visibleRowWindow,
   wheelAction,
@@ -102,6 +103,8 @@ describe('TB7a: row window and texts', () => {
   });
   it('seconds tooltip', () => {
     expect(secondsTip(24000, 24000, 400)).toBe('1.000 s (frame 60)');
+    expect(secondsTip(24000, 24000, 400, { bpm: 120 })).toBe('1.000 s (frame 60) · 1.3');
+    expect(secondsTip(3000, 24000, 400, { bpm: 120 })).toBe('0.125 s (frame 7.5) · 1.1');
   });
 });
 
@@ -180,5 +183,15 @@ describe('TB7c: which timeline the panel shows', () => {
     expect(scrubFrame(14, v, 400, 24000)).toEqual({ frame: 4, tick: 1600 }); // 1400 ticks = 3.5 f
     expect(scrubFrame(-50, v, 400, 24000).frame).toBe(0);
     expect(scrubFrame(10000, v, 400, 24000).frame).toBe(60);
+  });
+});
+
+describe('frameLabel (off-frame positions show up to 2 decimals)', () => {
+  it('whole frames stay whole, off-frame positions keep 2 decimals', () => {
+    expect(frameLabel(60)).toBe('60');
+    expect(frameLabel(60.001)).toBe('60');
+    expect(frameLabel(7.5)).toBe('7.5');
+    expect(frameLabel(7.3333)).toBe('7.33');
+    expect(frameLabel(-0.25)).toBe('-0.25');
   });
 });

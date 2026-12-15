@@ -76,6 +76,7 @@ import {
   editorClipClipboard,
   type ClipClipboardStore,
 } from './clip-commands';
+import { tempoCommands } from './commands-tempo';
 import { getAppRecordState } from './record-state';
 import { recordUnavailable, toggleRecord } from './record-ui';
 import {
@@ -685,6 +686,7 @@ export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
       focused: deps.focused,
       clipboard,
     }),
+    ...tempoCommands({ docs: deps.docs, panel: deps.panel }),
     {
       id: 'timeline.goToKey',
       title: 'Timeline: Go to the previous / next key (delta -1 / +1)',

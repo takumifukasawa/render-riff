@@ -9,6 +9,7 @@
 import { drawEndLine, type TimelineTokens } from '../kit';
 import {
   createVisibleMemo,
+  beatRulerTicks,
   rulerTicks,
   tickToX,
   visibleTickRange,
@@ -20,7 +21,7 @@ import { rowKeyDrawId } from './edit-selection';
 import { traceKeyGlyph } from './key-glyph';
 import { drawLaneGrid, type LaneGrid } from './lane-grid';
 import { drawMarker } from './lane-markers';
-import type { FrameRate } from '@render-riff/timeline';
+import type { FrameRate, TimelineTempo } from '@render-riff/timeline';
 
 export type VisibleMemo = ReturnType<typeof createVisibleMemo>;
 
@@ -33,7 +34,7 @@ export type LaneScene = {
   memo: VisibleMemo;
   /** TB7b: what the editing marks (absent: nothing selected). */
   marks?: LaneMarks;
-  /** CA0 seam (0037 §4.3): the tempo grid's lines (absent: no tempo, or the Frames unit). */
+  /** The tempo grid's lines (0037 §4.3; absent: no tempo). */
   grid?: LaneGrid;
 };
 
@@ -153,12 +154,17 @@ export function drawRuler(
   displayRate: FrameRate,
   /** TB7b: the end line (the duration handle) in editing; absent = none. */
   endTick?: number,
+  /** CA6: the Beats unit draws bar / beat ticks instead of frame ticks (0037 §4.3). */
+  beats?: { tempo: TimelineTempo; tickResolution: number },
 ): void {
   ctx.fillStyle = t.rulerBg;
   ctx.fillRect(0, 0, w, h);
   ctx.fillStyle = t.rulerTick;
   ctx.fillRect(0, h - t.lineW, w, t.lineW);
-  for (const k of rulerTicks(v, w, ticksPerFrame, displayRate)) {
+  const ticks = beats
+    ? beatRulerTicks(v, w, beats.tempo, beats.tickResolution)
+    : rulerTicks(v, w, ticksPerFrame, displayRate);
+  for (const k of ticks) {
     const len = k.major ? t.tickMajor : t.tickMinor;
     ctx.fillRect(Math.round(k.x), h - t.lineW - len, t.lineW, len);
   }

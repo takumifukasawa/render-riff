@@ -36,6 +36,7 @@ export { Dialog, DialogContainer, type DialogProps } from './Dialog';
 export { ChipRow, type ChipRowItem, type ChipRowProps } from './ChipRow';
 export { Chip, type ChipProps, type ChipTone } from './Chip';
 export { rectOf, useOutsidePress, usePopupPosition } from './use-popup';
+export { Popover, type PopoverProps } from './Popover';
 export { pointRect } from './position';
 export { TextContextMenu, runTextAction } from './TextContextMenu';
 export { isTextSurface, textMenuEntries, type TextMenuAction } from './text-menu-model';

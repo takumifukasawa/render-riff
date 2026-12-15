@@ -325,6 +325,17 @@ input.rr-text.rr-number {
   font-size: var(--vj-text-size);
   outline: none;
 }
+.rr-popover {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-2);
+  width: var(--vj-size-popover-tempo);
+  padding: var(--vj-space-2);
+}
+.rr-popover-buttons {
+  display: flex;
+  gap: var(--vj-space-2);
+}
 .rr-list {
   margin: 0;
   padding: var(--vj-space-1) 0;
@@ -2628,6 +2639,18 @@ button.rr-tree-toggle {
   flex: 1 1 0;
   min-width: 0;
   color: var(--vj-state-danger-fg);
+}
+.rr-tl-tempo {
+  display: inline-flex;
+  flex: none;
+  width: var(--vj-size-timeline-tempo);
+}
+.rr-tl-tempo > .rr-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .rr-tl-mode {
   display: inline-flex;

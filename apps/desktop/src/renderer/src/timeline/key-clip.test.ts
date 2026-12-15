@@ -3,6 +3,7 @@ import { applyValid, gestureAsset, TPF } from './gesture-fixtures';
 import type { GestureClip } from './gesture-refs';
 import { ensureClipAt, gapClipSpan, MAX_LEFT_EXTENSION_KEYS, planKeyClip } from './key-clip';
 import type { TimelineAsset } from '@render-riff/timeline';
+import { frameSnap } from './view-model-time';
 
 const clipsOf = (a: TimelineAsset, trackId: string): GestureClip[] =>
   (a.tracks.find((t) => t.id === trackId) as { clips: GestureClip[] }).clips;
@@ -91,9 +92,15 @@ describe('planKeyClip (0035 amendment 2026-12-15: keys outside every clip)', () 
   });
 
   it('gapClipSpan: whole short gap, else maxLen from the tick (earlier near the gap end)', () => {
-    expect(gapClipSpan(0, 4000, 2000, TPF, 48_000)).toEqual({ start: 0, duration: 4000 });
-    expect(gapClipSpan(0, 100_000, 2010, TPF, 48_000)).toEqual({ start: 2000, duration: 48_000 });
-    expect(gapClipSpan(0, 100_000, 90_000, TPF, 48_000)).toEqual({
+    expect(gapClipSpan(0, 4000, 2000, frameSnap(TPF), 48_000)).toEqual({
+      start: 0,
+      duration: 4000,
+    });
+    expect(gapClipSpan(0, 100_000, 2010, frameSnap(TPF), 48_000)).toEqual({
+      start: 2000,
+      duration: 48_000,
+    });
+    expect(gapClipSpan(0, 100_000, 90_000, frameSnap(TPF), 48_000)).toEqual({
       start: 52_000,
       duration: 48_000,
     });

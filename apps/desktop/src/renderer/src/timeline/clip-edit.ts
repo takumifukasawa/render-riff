@@ -49,7 +49,8 @@ import {
   type ClipTrack,
   type GestureClip,
 } from './gesture-refs';
-import { frameSnap, snapEditTick } from './view-model-time';
+import { snapTargetFor } from './time-unit';
+import { snapEditTick } from './view-model-time';
 
 export type ClipEditReason =
   /** No track with that id. */
@@ -359,7 +360,7 @@ export function addClipInGap(
   let start = gap0;
   let duration = gap1 - gap0;
   if (duration > maxLen) {
-    start = Math.max(gap0, Math.min(snapEditTick(tick, frameSnap(tpf)), gap1 - maxLen));
+    start = Math.max(gap0, Math.min(snapEditTick(tick, snapTargetFor(asset, tpf)), gap1 - maxLen));
     duration = maxLen;
   }
   const id = newClipId(asset, track.id);

@@ -112,6 +112,21 @@ export const KEYMAP: readonly KeymapEntry[] = [
   { key: 'Mod+D', command: 'timeline.duplicateClip', windows: ['editor'], scope: 'timeline' },
   { key: 'Mod+C', command: 'timeline.copyClip', windows: ['editor'], scope: 'timeline' },
   { key: 'Mod+V', command: 'timeline.pasteClip', windows: ['editor'], scope: 'timeline' },
+  // CA6 (decision 0037 §4): Mod+B switches Frames | Beats (needs a tempo), Mod+Shift+B puts bar 1
+  // beat 1 on the playhead (plain B is the stage-3 view's background debug key)
+  {
+    key: 'Mod+B',
+    command: 'timeline.setTimeUnit',
+    args: { unit: 'toggle' },
+    windows: ['editor'],
+    scope: 'timeline',
+  },
+  {
+    key: 'Mod+Shift+B',
+    command: 'timeline.tempoAtPlayhead',
+    windows: ['editor'],
+    scope: 'timeline',
+  },
   { key: 'Space', command: 'timeline.playPause', windows: ['editor'], scope: 'timeline' },
   { key: 'Mod+Z', command: 'scene.undo', windows: ['editor'] },
   { key: 'Mod+Shift+Z', command: 'scene.redo', windows: ['editor'] },

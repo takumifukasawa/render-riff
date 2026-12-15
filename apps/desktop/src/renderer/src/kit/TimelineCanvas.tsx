@@ -26,6 +26,9 @@ export type TimelineTokens = {
   laneBg: string;
   laneAlt: string;
   laneLine: string;
+  /** CA6: the tempo grid's bar lines and (fainter) beat lines in the lanes; optional like `curves`. */
+  gridBar?: string;
+  gridBeat?: string;
   rulerBg: string;
   rulerTick: string;
   rulerFg: string;
@@ -68,6 +71,8 @@ export function readTimelineTokens(el: Element): TimelineTokens {
     laneBg: col(cs, '--vj-timeline-lane-bg'),
     laneAlt: col(cs, '--vj-timeline-lane-alt'),
     laneLine: col(cs, '--vj-timeline-lane-line'),
+    gridBar: col(cs, '--vj-timeline-grid-bar'),
+    gridBeat: col(cs, '--vj-timeline-grid-beat'),
     rulerBg: col(cs, '--vj-timeline-ruler-bg'),
     rulerTick: col(cs, '--vj-timeline-ruler-tick'),
     rulerFg: col(cs, '--vj-timeline-ruler-fg'),
