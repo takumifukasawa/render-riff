@@ -15,6 +15,7 @@ const full = {
   placement: {},
   uiLayout: {},
   assets: {},
+  audioFiles: {},
   scene: {},
   playSettings: {},
   project: {},
@@ -33,6 +34,7 @@ describe('apiForRole', () => {
     expect(Object.keys(editor).sort()).toEqual(
       [
         'assets',
+        'audioFiles',
         'capture',
         'chrome',
         'control',
@@ -51,6 +53,7 @@ describe('apiForRole', () => {
     const output = apiForRole('output', full);
     expect('uiLayout' in output).toBe(false);
     expect('assets' in output).toBe(false);
+    expect('audioFiles' in output).toBe(false); // CA2: the editor lists the project's audio
     expect('scene' in output).toBe(false);
     expect('chrome' in output).toBe(false); // UI04: the editor's own title bar
     expect('project' in output).toBe(false); // PJ02: the editor opens / switches projects
@@ -58,7 +61,16 @@ describe('apiForRole', () => {
     expect(Object.keys(output).sort()).toEqual(
       Object.keys(full)
         .filter(
-          (k) => !['uiLayout', 'assets', 'scene', 'playSettings', 'project', 'chrome'].includes(k),
+          (k) =>
+            ![
+              'uiLayout',
+              'assets',
+              'audioFiles',
+              'scene',
+              'playSettings',
+              'project',
+              'chrome',
+            ].includes(k),
         )
         .sort(),
     );

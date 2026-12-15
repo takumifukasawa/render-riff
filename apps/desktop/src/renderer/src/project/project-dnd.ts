@@ -25,6 +25,7 @@ import { addEntity, setEntityValue } from '../scene/scene-edits';
 import type { EditorScene } from '../scene/scene-store';
 import { getAppSelection, setSelection } from '../selection/selection';
 import { entityItems } from '../hierarchy/hierarchy-state';
+import type { AudioImportResult } from '../../../shared/audio-files';
 import {
   PROJECT_ITEM_MIME,
   dropPlan,
@@ -183,4 +184,36 @@ export function fieldDropProps(target: ProjectDropTarget, store: EditorScene) {
     onDragLeave: leaveProjectDrop,
     onDrop: (e: DragLike) => void dropProject(e, target, store),
   };
+}
+
+/** CA2: an OS drag (Finder) carrying files, not a drag of a Project panel item. */
+export function isOsFileDrag(dt: DataTransfer | null): dt is DataTransfer {
+  if (!dt) return false;
+  const types = Array.from(dt.types);
+  return types.includes('Files') && !types.includes(PROJECT_ITEM_MIME);
+}
+
+/** dragover on the Project panel with files from the OS: allowed (copy cursor), marked `ok`. */
+export function overOsFiles(e: DragLike): boolean {
+  if (!isOsFileDrag(e.dataTransfer)) return false;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'copy';
+  markTarget(e, 'ok');
+  return true;
+}
+
+/**
+ * drop of OS files on the Project panel: copies the audio files into `audio/` (main). Null = not an
+ * OS file drop (left to others) or this window has no audio API.
+ */
+export async function dropOsFiles(e: DragLike): Promise<AudioImportResult | null> {
+  const dt = e.dataTransfer;
+  if (!isOsFileDrag(dt)) return null;
+  e.preventDefault();
+  markTarget(e, null);
+  const api = window.api?.audioFiles;
+  if (!api) return null;
+  const paths = api.pathsOf(Array.from(dt.files));
+  if (paths.length === 0) return { ok: false, reason: 'no file paths in the drop' };
+  return api.importFiles(paths);
 }

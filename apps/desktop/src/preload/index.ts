@@ -17,6 +17,7 @@ import { createLastGoodApi } from './last-good';
 import { createSessionValuesApi } from './session-values';
 import { createScriptsApi, createScriptToolsApi, createScriptTrustApi } from './scripts';
 import { createSketchApi } from './sketch';
+import { createAudioFilesApi } from './audio';
 import { createTimelineFilesApi } from './timeline';
 import { createAssetsApi, createSceneApi, createUiLayoutApi } from './ui-layout';
 import type { PlacementState } from '../shared/output-placement';
@@ -102,6 +103,7 @@ const full: PreloadApi = {
   placement: createPlacementApi(),
   uiLayout: createUiLayoutApi(ipcRenderer),
   assets: createAssetsApi(ipcRenderer),
+  audioFiles: createAudioFilesApi(ipcRenderer),
   scene: createSceneApi(ipcRenderer),
   project: createProjectApi(ipcRenderer),
   chrome: createChromeApi(ipcRenderer),

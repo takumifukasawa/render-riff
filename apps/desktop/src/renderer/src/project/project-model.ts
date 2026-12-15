@@ -13,16 +13,23 @@
  * its active / unsaved / compile-error marks; an item that does nothing says why (RV01 `reason`).
  * Pure: vitest `project-model.test.ts`.
  */
+import {
+  AUDIO_DIR,
+  AUDIO_FORMAT_ADVICE,
+  hasAudioExtension,
+  isAudioPath,
+} from '../../../shared/audio-files';
 import type { RecordingInfo } from '../../../shared/capture';
 import type { ProjectTreeEntry } from '../../../shared/project-tree';
 import { isSceneName } from '@render-riff/scene';
 import type { EditableFunction } from '../editor/functions/registry';
 
 /** The asset types of the filter, the icons and the colour strips (asset-types.tsx). */
-export type AssetType = 'shader' | 'sdf' | 'scene' | 'recording' | 'lut' | 'image' | 'other';
+export type AssetType =
+  'shader' | 'sdf' | 'scene' | 'recording' | 'lut' | 'image' | 'audio' | 'other';
 
 export type FileKind =
-  'shader' | 'sdf' | 'scene' | 'recording' | 'lut' | 'image' | 'project' | 'other';
+  'shader' | 'sdf' | 'scene' | 'recording' | 'lut' | 'image' | 'audio' | 'project' | 'other';
 
 /** The "Recordings (app data)" virtual folder; a project path never starts with `/`. */
 export const RECORDINGS_FOLDER = '/recordings';
@@ -199,6 +206,27 @@ function fileItem(entry: ProjectTreeEntry, folder: string, ctx: ItemContext): Pr
       reason:
         'a recording in the project folder: the Source panel plays the recordings in "Recordings (app data)"',
     };
+  if (hasAudioExtension(name)) {
+    // CA2 (decision 0037 §2.1): the timeline reads audio from `audio/` only
+    if (!isAudioPath(path))
+      return {
+        ...base,
+        kind: 'audio',
+        assetType: 'audio',
+        inert: true,
+        reason: `audio is used from the ${AUDIO_DIR}/ folder: move it there (or drop it on the Project panel to copy it in)`,
+      };
+    const lossy = lower.endsWith('.mp3') || lower.endsWith('.m4a');
+    return {
+      ...base,
+      kind: 'audio',
+      assetType: 'audio',
+      inert: false,
+      reason: lossy
+        ? `drag it onto a timeline to use it as the audio; ${AUDIO_FORMAT_ADVICE}`
+        : 'drag it onto a timeline to use it as the audio',
+    };
+  }
   if (IMAGE_EXTENSIONS.some((x) => lower.endsWith(x)))
     return {
       ...base,

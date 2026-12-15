@@ -24,6 +24,7 @@ import type {
   ProjectRefsResult,
   ProjectTrashResult,
 } from './project-files';
+import type { AudioImportResult, AudioSnapshot } from './audio-files';
 import type { ProjectTreeListing } from './project-tree';
 import type { UiLayoutState } from './ui-layout';
 import type { AppMenuModel } from './app-menu';
@@ -292,6 +293,19 @@ export interface UiLayoutApi {
   save(state: UiLayoutState): Promise<void>;
 }
 
+/**
+ * CA2 (decision 0037 §2.1): the project's `audio/` folder. Editor window only. `get` pulls the
+ * list (call it once after load), `onSnapshot` receives every later one (compare `seq`).
+ */
+export interface AudioFilesApi {
+  get(): Promise<AudioSnapshot>;
+  onSnapshot(cb: (snapshot: AudioSnapshot) => void): () => void;
+  /** The OS paths of dropped / chosen `File`s (a sandboxed page cannot read `File.path`). */
+  pathsOf(files: readonly File[]): string[];
+  /** Copy audio files (OS paths) into `audio/`; the rest of the drop is skipped with a reason. */
+  importFiles(paths: readonly string[]): Promise<AudioImportResult>;
+}
+
 /** U05: read-only asset lists for the editor's Assets panel. Editor window only. */
 export interface AssetsApi {
   /** PJ03: the project folder's tree (bounded, read-only; dot-files and node_modules left out). */
@@ -369,6 +383,8 @@ export interface PreloadApi {
   uiLayout?: UiLayoutApi;
   /** Editor window only. */
   assets?: AssetsApi;
+  /** Editor window only (CA2). */
+  audioFiles?: AudioFilesApi;
   /** Editor window only (SC01). */
   scene?: SceneApi;
   /** Editor window only (P404). */

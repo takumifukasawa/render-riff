@@ -12,6 +12,7 @@ import { dirname } from 'node:path';
 import { app, ipcMain, type BrowserWindow } from 'electron';
 import type { AppRole } from '../../shared/app-windows';
 import { API_METHODS } from '../../shared/api/methods';
+import type { AudioSnapshot } from '../../shared/audio-files';
 import type { ProjectWriteTypesResult } from '../../shared/api/methods-project';
 import { API_VERSION, isApiReply } from '../../shared/api/protocol';
 import { CHANNELS } from '../../shared/channels';
@@ -60,6 +61,8 @@ export type ExternalApiDeps = {
   projectRoot: () => string;
   /** SB04: rewrite the project's type definitions (`project.writeTypes`). */
   writeTypes: () => Promise<ProjectWriteTypesResult>;
+  /** CA2: the project's `audio/` files (`project.listAudio`). */
+  listAudio: () => Promise<AudioSnapshot>;
   log: (line: string) => void;
 };
 
@@ -102,7 +105,7 @@ export function setupExternalApi(deps: ExternalApiDeps): ExternalApi | null {
   registerCoreHandlers(router, core);
   registerCommandsHandlers(router);
   registerDocumentHandlers(router);
-  registerProjectHandlers(router, { writeTypes: deps.writeTypes });
+  registerProjectHandlers(router, { writeTypes: deps.writeTypes, listAudio: deps.listAudio });
   registerCaptureHandlers(router, {
     capturePage: (size) => captureEditorPage(deps.live('editor'), size),
   });

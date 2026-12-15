@@ -82,6 +82,14 @@ export const CHANNELS = {
   /** TB2 (decision 0029 §2): editor only; main writes atomically and suppresses its own echo. */
   timelineSave: 'timeline:save',
   timelineCreate: 'timeline:create',
+  /**
+   * CA2 (decision 0037 §2.1): the project's `audio/` folder. Editor only: `audio:get` pulls the
+   * list, main pushes `audio:snapshot` on every change, `audio:import` copies OS files in.
+   * (The bytes go over the `rr-audio:` scheme, not IPC.)
+   */
+  audioGet: 'audio:get',
+  audioSnapshot: 'audio:snapshot',
+  audioImport: 'audio:import',
   sceneOpenName: 'scene:open-name',
   sceneRemember: 'scene:remember',
   sceneCreate: 'scene:create',

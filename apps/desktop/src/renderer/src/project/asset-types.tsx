@@ -20,6 +20,7 @@ export const ASSET_TYPES: readonly AssetTypeInfo[] = [
   { id: 'recording', label: 'Recording', color: color('recording') },
   { id: 'lut', label: 'LUT', color: color('lut') },
   { id: 'image', label: 'Image', color: color('image') },
+  { id: 'audio', label: 'Audio', color: color('audio') },
   { id: 'other', label: 'Other', color: color('other') },
 ];
 
@@ -46,6 +47,8 @@ const PATHS: Record<IconType, string> = {
   lut: 'M2.5 2.5h11v11h-11zM6.2 2.5v11M9.8 2.5v11M2.5 6.2h11M2.5 9.8h11',
   // a picture with a hill
   image: 'M2 3h12v10H2zM2 11.5l4-4 3 3 2-2 3 3M10.5 6.2a.9.9 0 1 0 .01 0',
+  // a speaker with a sound wave
+  audio: 'M2 6v4h2.5L8 13V3L4.5 6zM10.5 5.5a3.5 3.5 0 0 1 0 5M12.3 3.7a6 6 0 0 1 0 8.6',
   // a page with a folded corner
   other: 'M3.5 1.5h6l3 3v10h-9zM9.5 1.5v3h3',
 };
