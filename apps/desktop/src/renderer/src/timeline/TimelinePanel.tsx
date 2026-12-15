@@ -128,6 +128,7 @@ import { KEY_MENU_DELETE, keyMenuAction, keyMenuItems } from './key-menu';
 import { keyPointMenuItems, type KeyPoint } from './key-point';
 import type { ClipRef } from './gesture-refs';
 import { frameSnap, snapEditTick } from './view-model-time';
+import { PinnedRows, usePinnedRows } from './pinned-rows';
 import {
   clipBarTip,
   clipEaseToggle,
@@ -638,6 +639,9 @@ function TimelineViewBody({
   }, []);
   /** RB2: a hint (nothing to act on, e.g. no row selected): shown in the panel only. */
   const hint = useCallback((h: string) => setProblem(h), []);
+  /** CA0 seam (0037 §2.2): rows pinned above the track list (the Audio row); none yet. */
+  const pinned = usePinnedRows({ asset, target, tpf, viewport, report });
+  const pinnedDetail = pinned.find((r) => r.detail)?.detail ?? null;
   // a key stays selected while its tick still exists (undo / apply / takeover, 0029 §7)
   // CE5b: set only when something was pruned (an updater that returns the same state still
   // renders the panel once more after every document change, e.g. per drag move)
@@ -1393,6 +1397,7 @@ function TimelineViewBody({
           lanes under the pointer */}
       {target && (
         <div className="rr-tl-detail-bar" data-testid="timeline-detail-bar">
+          {!detail && pinnedDetail}
           {detail && (
             <TimelineDetail
               detail={detail}
@@ -1494,6 +1499,7 @@ function TimelineViewBody({
       <div className="rr-tl-body" ref={bodyRef}>
         <div className="rr-tl-list">
           <div className="rr-tl-list-head" />
+          <PinnedRows rows={pinned} side="label" />
           <ScrollArea
             ref={listRef}
             axis="y"
@@ -1558,6 +1564,7 @@ function TimelineViewBody({
               </span>
             )}
           </div>
+          <PinnedRows rows={pinned} side="lane" />
           <div
             ref={laneAreaRef}
             className="rr-tl-lane-area"
