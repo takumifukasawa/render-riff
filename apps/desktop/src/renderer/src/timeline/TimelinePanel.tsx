@@ -82,7 +82,7 @@ import {
   type TimelinePanelTransport,
 } from './commands-panel';
 import { deleteSelectionOps } from './gesture-keys';
-import { rowAddBlocked } from './edit-tracks';
+import { emptyRowHint, rowAddBlocked } from './edit-tracks';
 import { createNewTimeline } from './new-timeline';
 import { createPanelTransport, stepTick } from './panel-transport';
 import { setTimelinePreview } from './preview-boot';
@@ -689,7 +689,7 @@ function TimelineViewBody({
   // AT4 (0036 §3): a row's `+` selects the row and opens its picker next to the `+`
   const openRowPicker = (row: Row, el: Element) => {
     setRowSel(row.id);
-    pickerRef.current?.openRow(row, rectOf(el));
+    pickerRef.current?.openRow(row, rectOf(el), true);
   };
   const [rowMenu, setRowMenu] = useState<{ row: Row; x: number; y: number } | null>(null);
   // ---- CE5a: the Curves view (0033): shown set (sticky), framing, previous / next key ---------------
@@ -1350,6 +1350,8 @@ function TimelineViewBody({
         </Button>
         {target && edit && (
           <TimelineEditBar
+            // RA1 (review C1): another file starts with both pickers closed
+            key={name}
             asset={asset}
             target={target}
             tpf={tpf}
@@ -1690,7 +1692,8 @@ function EmptyRowHints(p: {
   const out = [];
   for (let i = first; i < last; i++) {
     const r = p.rows[i]!.row;
-    if (r.kind !== 'binding' || r.children.length > 0) continue;
+    const hint = emptyRowHint(r);
+    if (hint === null) continue;
     out.push(
       <span
         key={r.id}
@@ -1698,7 +1701,7 @@ function EmptyRowHints(p: {
         data-testid={`timeline-lane-hint-${r.id}`}
         style={{ top: i * p.rowH - p.scrollTop, height: p.rowH }}
       >
-        + adds a property
+        {hint}
       </span>,
     );
   }

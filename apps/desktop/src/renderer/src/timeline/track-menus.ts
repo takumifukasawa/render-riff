@@ -2,14 +2,12 @@
  * The `+ Track` pickers' model (AT1, decision 0036 §2 / §3 / §4 / §5). Pure data out, no React:
  * - the toolbar picker: every scene entity (the Hierarchy selection first, the "taken" rule for
  *   entities already in the timeline) and the scene param tree;
- * - the per-row picker: the properties of a binding row's entity, grouped like the Inspector;
- * - search over displayed labels and raw ids (case-insensitive substring, words in any order).
+ * - the per-row picker: the properties of a binding row's entity, grouped like the Inspector.
+ * The search is the kit TreePicker's (tree-picker-model `filterTree`).
  * Plain data + functions.
  */
 import {
   buildIndex,
-  roleLabel,
-  roleOf,
   traverse,
   type Entity,
   type Scene,
@@ -250,110 +248,6 @@ export function trackPickerModel(input: TrackPickerInput): TrackPickerModel {
   };
 }
 
-// ---- search -----------------------------------------------------------------------------------
-
-export const PATH_SEPARATOR = ' › ';
-
-/** One flat search result (a leaf with its path; levels never appear). */
-export type PickResult =
-  | {
-      kind: 'entity';
-      rawId: string;
-      label: string;
-      path: string[];
-      ranges: [number, number][];
-      taken: boolean;
-      reason?: string;
-      entity: EntityPick;
-    }
-  | {
-      kind: 'param';
-      rawId: string;
-      label: string;
-      path: string[];
-      ranges: [number, number][];
-      taken: boolean;
-      reason?: string;
-      leaf: ParamPickLeaf;
-    };
-
-const words = (query: string): string[] =>
-  query
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((w) => w !== '');
-
-/** Case-insensitive range of each word's first hit in `text`; overlapping ranges are merged. */
-export function highlightRanges(text: string, ws: readonly string[]): [number, number][] {
-  const low = text.toLowerCase();
-  const found: [number, number][] = [];
-  for (const w of ws) {
-    const i = w === '' ? -1 : low.indexOf(w.toLowerCase());
-    if (i >= 0) found.push([i, i + w.length]);
-  }
-  found.sort((a, b) => a[0] - b[0]);
-  const out: [number, number][] = [];
-  for (const r of found) {
-    const last = out[out.length - 1];
-    if (last && r[0] < last[1]) last[1] = Math.max(last[1], r[1]);
-    else out.push([r[0], r[1]]);
-  }
-  return out;
-}
-
-/** Every word is a substring of the displayed path or of the raw id (words in any order). */
-const matches = (ws: readonly string[], shown: string, raw: string): boolean => {
-  const hay = `${shown}\n${raw}`.toLowerCase();
-  return ws.every((w) => hay.includes(w));
-};
-
-function leavesWithPath(nodes: readonly ParamPickNode[], path: string[] = []): PickResult[] {
-  return nodes.flatMap((n): PickResult[] => {
-    if (n.kind === 'level') return leavesWithPath(n.children, [...path, n.label]);
-    return [
-      {
-        kind: 'param',
-        rawId: n.id,
-        label: n.label,
-        path: [...path, n.label],
-        ranges: [],
-        taken: n.taken,
-        ...(n.reason ? { reason: n.reason } : {}),
-        leaf: n,
-      },
-    ];
-  });
-}
-
-/**
- * Search the toolbar picker: entities first (name and id), then param leaves (displayed path and
- * raw dotted id). A blank query returns [] (the tree shows instead). Substring, not fuzzy: param
- * ids are structured (0036 §5).
- */
-export function searchTrackPicker(model: TrackPickerModel, query: string): PickResult[] {
-  const ws = words(query);
-  if (ws.length === 0) return [];
-  const out: PickResult[] = [];
-  for (const e of model.entities) {
-    if (!matches(ws, e.name, e.id)) continue;
-    out.push({
-      kind: 'entity',
-      rawId: e.id,
-      label: e.name,
-      path: [e.name],
-      ranges: highlightRanges(e.name, ws),
-      taken: e.taken,
-      ...(e.reason ? { reason: e.reason } : {}),
-      entity: e,
-    });
-  }
-  for (const r of leavesWithPath(model.params.tree)) {
-    const shown = r.path.join(PATH_SEPARATOR);
-    if (matches(ws, shown, r.rawId)) out.push({ ...r, ranges: highlightRanges(shown, ws) });
-  }
-  return out;
-}
-
 // ---- a binding row's properties ---------------------------------------------------------------
 
 export type BindingTrackItem = {
@@ -368,9 +262,9 @@ export type BindingTrackGroup = { id: string; label: string; items: BindingTrack
 
 /**
  * The property list of a binding row's entity (0036 §3), grouped like the Inspector: Transform
- * (Position, Rotation, Scale), the primary component under the Inspector's role title, each other
- * component under its registry label (a further component of a type gets ` 2`, ` 3`: the picker
- * needs the difference the Inspector shows by section order), then Activation. Property labels are
+ * (Position, Rotation, Scale), each component under its registry label, the primary one included
+ * (a further component of a type gets ` 2`, ` 3`: the picker needs the difference the Inspector
+ * shows by section order), then Activation. `<group> <property>` is the created row's label. Property labels are
  * the registry's. `binding` is the row's binding name (taken items go by it, not by the entity name).
  */
 export function bindingTrackGroups(
@@ -391,7 +285,6 @@ export function bindingTrackGroups(
     label: 'Transform',
     items: transform.map((c) => item(c, c.label)),
   });
-  const role = roleOf(entity, registry);
   const seen = new Map<string, number>();
   for (const { item: comp, address } of componentAddresses(entity)) {
     const n = seen.get(comp.type) ?? 0;
@@ -399,10 +292,8 @@ export function bindingTrackGroups(
     const def = registry.components.get(comp.type);
     const mine = choices.filter((c) => c.kind === 'component' && c.component === address);
     if (mine.length === 0) continue;
-    const title =
-      role.kind === 'primary' && role.id === comp.id
-        ? roleLabel(registry, entity)
-        : `${def?.label ?? comp.type}${n === 0 ? '' : ` ${n + 1}`}`;
+    // RA1 (review S4): the label the created rows carry (componentPropLabel), as the Inspector's section
+    const title = `${def?.label ?? comp.type}${n === 0 ? '' : ` ${n + 1}`}`;
     const propLabel = (key: string): string => def?.props?.find((m) => m.key === key)?.label ?? key;
     out.push({
       id: address,

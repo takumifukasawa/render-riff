@@ -148,21 +148,6 @@ export const isKeyableParam = (p: DeclaredParam): boolean =>
   p.type === 'vec3' ||
   p.type === 'color';
 
-/** What `+ Track` offers for params (the numeric declared params; the ones already tracked are `taken`). */
-export function paramTrackChoices(
-  asset: TimelineAsset,
-  params: readonly DeclaredParam[],
-): TrackChoice[] {
-  const used = new Set(asset.tracks.flatMap((t) => (t.kind === 'param' ? [t.param] : [])));
-  return params.filter(isKeyableParam).map((p) => ({
-    id: `param:${p.id}`,
-    label: p.id,
-    kind: 'param' as const,
-    param: p,
-    ...(used.has(p.id) ? { taken: true } : {}),
-  }));
-}
-
 /** The scene value of a curve's target on an entity (null: no such field / not a value). */
 export function entityCurveValue(e: Entity, curve: CurveSpec): KeyValue | null {
   const ch = curve.channel;
@@ -381,21 +366,27 @@ export function rowAddBlocked(row: Row): string | null {
   return null;
 }
 
-/** Remove every track under the rows (a binding row: by binding name, placeholder included). */
-export function removeRowsOps(asset: TimelineAsset, rows: readonly Row[]): DocOp[] {
-  return removeTracksOps(asset, [...new Set(rows.flatMap((r) => rowTrackIds(r, asset)))]);
+/**
+ * 0036 §7: the lane hint of an empty entity row (null: none). RA1 (review S3): a row whose `+` is
+ * blocked by a binding problem says "Rebind first" instead; no scene to read from: no hint.
+ */
+export function emptyRowHint(row: Row): string | null {
+  if (row.kind !== 'binding' || row.children.length > 0) return null;
+  if (row.problem) return 'Rebind first';
+  return rowAddBlocked(row) === null ? '+ adds a property' : null;
 }
 
-/** Bind the (non-param) tracks to `name` instead. */
-export function rebindOps(
-  asset: TimelineAsset,
-  trackIds: readonly string[],
-  name: string,
-): DocOp[] {
-  const ids = new Set(trackIds);
-  return asset.tracks
-    .filter((t) => ids.has(t.id) && t.kind !== 'param' && t.binding !== name)
-    .map((t) => ({ op: 'set', path: ['tracks', t.id, 'binding'], value: name }));
+/**
+ * Why Remove cannot act on a row (null: it can). RA1 (0036 amendment 2026-12-15): the Scene params
+ * row removes nothing: one press would drop every param track (the blast radius §6 rejected for K).
+ */
+export const rowRemoveBlocked = (row: Row): string | null =>
+  row.kind === 'group' ? 'Remove each param track' : null;
+
+/** Remove every track under the rows (a binding row: by binding name, placeholder included; the Scene params row: none). */
+export function removeRowsOps(asset: TimelineAsset, rows: readonly Row[]): DocOp[] {
+  const ids = rows.flatMap((r) => (rowRemoveBlocked(r) === null ? rowTrackIds(r, asset) : []));
+  return removeTracksOps(asset, [...new Set(ids)]);
 }
 
 /**

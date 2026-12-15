@@ -87,6 +87,23 @@ describe('search', () => {
     expect(ids(rows)).toEqual(['e:cam', 'p:camera.fov']);
     expect(rows[0]).toMatchObject({ depth: 0, group: false, path: ['Entities'] });
   });
+  it('RA1 (review C2): an unsearched group label is not matched; an unsearched leaf is never a result', () => {
+    const tree: TreeNode[] = [
+      {
+        id: 'g',
+        label: 'Params',
+        unsearched: true,
+        children: [
+          { id: 'x', label: 'fov' },
+          { id: 's', label: 'Asking the output…', disabled: true, unsearched: true },
+        ],
+      },
+    ];
+    expect(ids(filterTree(tree, 'params'))).toEqual([]);
+    expect(ids(filterTree(tree, 'output'))).toEqual([]);
+    const [fov] = filterTree(tree, 'fov');
+    expect(fov).toMatchObject({ id: 'x', path: ['Params'] }); // still shown with its path
+  });
   it('an empty query is the tree', () => {
     expect(pickerRows(TREE, new Set(['entities']), '')).toEqual(
       flattenTree(TREE, new Set(['entities'])),
