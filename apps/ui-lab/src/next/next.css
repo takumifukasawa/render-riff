@@ -31,6 +31,15 @@
   --lab-status-error: #ff6369;
   --lab-status-warn: #e5a50a;
   --lab-status-ok: #2ec27e;
+  /* UL1g greys (look/tone.ts, "next") and On style (0 = soft, 1 = flat; look.ts lookCssVars) */
+  --lab-panel: #111113;
+  --lab-input-bg: #212225;
+  --lab-input-hover: #272a2d;
+  --lab-control-bg: #2e3135;
+  --lab-control-hover: #363a3f;
+  --lab-flat: 0;
+  /* 1 = concentric popup (item radius + popup padding), 0 = square items in a square popup */
+  --lab-popup-concentric: 1;
 }
 
 /* a kit popup opened from a .lab-next trigger is portaled to <body>, outside .lab-next: it takes
@@ -38,8 +47,8 @@
 .lab-next,
 body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
   /* new tokens the target needs (names follow section 4 "変える場所") */
-  --vj-input-bg: #212225;
-  --vj-input-hover: #272a2d;
+  --vj-input-bg: var(--lab-input-bg);
+  --vj-input-hover: var(--lab-input-hover);
   --vj-accent: var(--lab-accent);
   /* text and icons on the accent fill: dark or white per accent (>= 4.5:1, UL1e) */
   --vj-accent-fg: var(--lab-accent-fg);
@@ -54,14 +63,14 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
   --vj-pane-padding: 12px;
 
   /* existing tokens, re-pointed */
-  --vj-panel: #111113;
+  --vj-panel: var(--lab-panel);
   --vj-panel-fg: #edeef0;
   --vj-panel-fg-muted: #b0b4ba;
   --vj-panel-fg-inert: #777b84;
   --vj-panel-header: transparent;
   --vj-control-fg: #edeef0;
-  --vj-control-bg: #2e3135;
-  --vj-control-hover: #363a3f;
+  --vj-control-bg: var(--lab-control-bg);
+  --vj-control-hover: var(--lab-control-hover);
   --vj-control-border: #3a3f45;
   --vj-control-on: var(--vj-accent);
   /* --vj-control-on-fg stays white: the kit also puts it on red (danger button, record badge,
@@ -82,8 +91,8 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
   --vj-size-control-md: var(--lab-h);
   --vj-control-h: var(--vj-size-control-sm);
   --vj-radius-control: var(--lab-radius);
-  /* concentric: item radius + popup padding */
-  --vj-radius-popup: calc(var(--lab-radius) + var(--vj-gap-control));
+  /* concentric: item radius + popup padding (UL1g: square items, square popup; look.ts) */
+  --vj-radius-popup: calc(var(--lab-radius) + var(--vj-gap-control) * var(--lab-popup-concentric));
   --vj-size-field-label: minmax(60px, 84px);
 
   background: var(--vj-panel);
@@ -98,13 +107,17 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
    the pick is the half pixel BELOW. One top padding of --lab-optical-y moves the centred content
    down by half of it. Set once here for the whole scope, not per component; text-box-trim would not
    reach input values. Boxes whose kit padding / border is lopsided add their own amount so the
-   shift stays the same: the tab's 2 px underline. UL1d: the token lives on :root (top of this file) and the
-   Look bar sets it per face / size / height (look.ts opticalY). */
+   shift stays the same. UL1d: the token lives on :root (top of this file) and the
+   Look bar sets it per face / size / height (look.ts opticalY). UL1g: the tab's 2 px underline is
+   an inset shadow, not a border: at 16 / 18 px a border left the 11 px line less room than its
+   height and pushed the text 1-2 px low. */
 .lab-next :is(.rr-btn, .rr-text, .rr-select, .lnf-box) {
   padding-top: var(--lab-optical-y);
 }
 .lab-next .rr-tab:not([data-variant='strip'] .rr-tab) {
-  padding-top: calc(var(--lab-optical-y) + var(--vj-border-w-strong));
+  padding-top: var(--lab-optical-y);
+  border-bottom-width: 0;
+  box-shadow: inset 0 calc(var(--vj-border-w-strong) * -1) 0 var(--lab-tab-line, transparent);
 }
 /* UL1d: with the tight line (below) the strip tab measures 1 px high as well */
 .lab-next [data-variant='strip'] .rr-tab {
@@ -124,6 +137,11 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
   padding-left: var(--lab-pad);
   border-color: transparent;
   font-weight: var(--lab-weight);
+}
+/* UL1g: an icon button stays the kit's square without padding; the side / optical padding above
+   squeezed its 14 px icon to a dot and made it 18 px tall in a 16 px look (since UL1d) */
+.lab-next .rr-btn.rr-icon-btn {
+  padding: 0;
 }
 .lab-next .rr-btn[data-variant='primary'],
 .lab-next .rr-btn[aria-pressed='true'] {
@@ -152,6 +170,12 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
     [aria-disabled='true']
   ) {
   background: var(--vj-input-hover);
+}
+/* UL1g: buttons, text fields and selects draw no border here (transparent; disabled / invalid use
+   an inset shadow); its 1 px width left a 16 px box less room than the 11 px line, so buttons and
+   text fields grew to 17 px and selects set the text up to 1 px low */
+.lab-next :is(.rr-btn, .rr-text, .rr-select) {
+  border-width: 0;
 }
 .lab-next .rr-text::placeholder {
   color: var(--vj-icon-fg);
@@ -187,9 +211,10 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
   background: var(--vj-accent);
 }
 .lab-next .rr-switch-track {
-  --vj-switch-thumb: 14px;
+  /* 18 px tall, never taller than the control (UL1g: 16 px looks) */
+  --vj-switch-thumb: calc(min(18px, var(--vj-control-h)) - 4px);
   width: 32px;
-  height: 18px;
+  height: min(18px, var(--vj-control-h));
   border: 0;
   background: var(--vj-control-bg);
 }
@@ -198,6 +223,15 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
 }
 .lab-next .rr-switch-thumb {
   background: var(--vj-icon-fg);
+}
+/* UL1g flat On style (--lab-flat 1, Ableton-like): a square switch with the control radius */
+.lab-next .rr-switch-track {
+  border-radius: calc(
+    var(--lab-flat) * var(--lab-radius) + (1 - var(--lab-flat)) * var(--vj-radius-pill)
+  );
+}
+.lab-next .rr-switch-thumb {
+  border-radius: calc(var(--lab-flat) * var(--lab-radius) + (1 - var(--lab-flat)) * 50%);
 }
 .lab-next .rr-check[aria-checked='true'] .rr-switch-track {
   background: var(--vj-accent);
@@ -284,6 +318,17 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
 }
 .lab-next .rr-tab[aria-selected='true'] {
   color: var(--vj-panel-fg);
+}
+/* UL1g flat On style: the selected tab is a filled accent rectangle without the underline (the
+   strip variant keeps its own look) */
+.lab-next .rr-tab[aria-selected='true']:not([data-variant='strip'] .rr-tab) {
+  --lab-tab-line: color-mix(
+    in srgb,
+    var(--vj-focus-ring) calc((1 - var(--lab-flat)) * 100%),
+    transparent
+  );
+  background: color-mix(in srgb, var(--vj-accent) calc(var(--lab-flat) * 100%), transparent);
+  color: color-mix(in srgb, var(--vj-accent-fg) calc(var(--lab-flat) * 100%), var(--vj-panel-fg));
 }
 
 /* ---------- popups and menus (UL1b) ----------
@@ -487,23 +532,33 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup:is(.rr-lis
   bottom: 0;
   pointer-events: none;
 }
+/* UL1g flat On style: one stronger flat bar (the dragging shade) and no value line; while dragging
+   it brightens toward the line colour instead */
 .lnf-bar {
-  background: var(--vj-accent-soft);
+  background: color-mix(
+    in srgb,
+    var(--vj-accent-soft-active) calc(var(--lab-flat) * 100%),
+    var(--vj-accent-soft)
+  );
 }
 .lnf[data-dragging] .lnf-bar {
-  background: var(--vj-accent-soft-active);
+  background: color-mix(
+    in srgb,
+    var(--vj-accent-line) calc(var(--lab-flat) * 25%),
+    var(--vj-accent-soft-active)
+  );
 }
 .lnf-zero {
   width: 1px;
   background: var(--vj-zero-line);
 }
 .lnf-line {
-  width: 1px;
+  width: calc((1 - var(--lab-flat)) * 1px);
   background: var(--vj-accent-line);
 }
 .lnf[data-dragging] .lnf-line {
-  width: 3px;
-  margin-left: -1px;
+  width: calc((1 - var(--lab-flat)) * 3px);
+  margin-left: calc((1 - var(--lab-flat)) * -1px);
 }
 .lnf-snap-ticks {
   left: 0;

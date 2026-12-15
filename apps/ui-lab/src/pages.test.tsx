@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { ComparePage } from './compare/ComparePage';
 import { ACCENTS } from './look/accent';
-import { DEFAULT_LOOK, LOOK_PRESETS, lookCssVars, lookToHash } from './look/look';
+import { DEFAULT_LOOK, LOOK_PRESETS, applyPreset, lookCssVars, lookToHash } from './look/look';
 import { NumberFieldPage } from './next/NumberFieldPage';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -79,10 +79,10 @@ describe('ui-lab pages render', () => {
     expect(host.textContent).toContain('UI lab');
   });
 
-  it.each(LOOK_PRESETS.map((p) => [p.name, p.look] as const))(
-    'the app renders with the %s look from the URL hash (UL1d)',
-    (name, shape) => {
-      const look = { ...DEFAULT_LOOK, ...shape };
+  it.each(LOOK_PRESETS.map((p) => [p.name, p] as const))(
+    'the app renders with the %s look from the URL hash (UL1d; UL1g presets set greys and accent)',
+    (name, preset) => {
+      const look = applyPreset(DEFAULT_LOOK, preset);
       window.history.replaceState(null, '', lookToHash(look));
       act(() => root.render(<App />));
       const bar = host.querySelector('[role="toolbar"][aria-label="Look"]')!;

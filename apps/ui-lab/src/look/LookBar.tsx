@@ -5,16 +5,20 @@
  */
 import { useEffect, useState } from 'react';
 import { ACCENTS, type AccentId } from './accent';
+import { TONES, type ToneId } from './tone';
 import {
   LOOK_FONTS,
   LOOK_OPTIONS,
   LOOK_PRESETS,
+  LOOK_STYLES,
   applyLook,
+  applyPreset,
   findPreset,
   lookFromHash,
   lookToHash,
   type Look,
   type LookFont,
+  type LookStyle,
 } from './look';
 
 /** the look in the URL hash, applied to <html> on every change */
@@ -56,8 +60,8 @@ export function LookBar({ look, onChange }: { look: Look; onChange: (look: Look)
           value={preset?.name ?? ''}
           onChange={(e) => {
             const p = LOOK_PRESETS.find((x) => x.name === e.target.value);
-            // a preset sets the shape; the accent stays
-            if (p) onChange({ ...look, ...p.look });
+            // a preset sets the shape; the accent stays unless the preset has its own (UL1g)
+            if (p) onChange(applyPreset(look, p));
           }}
         >
           {preset ? null : <option value="">Custom</option>}
@@ -104,6 +108,32 @@ export function LookBar({ look, onChange }: { look: Look; onChange: (look: Look)
           </label>
         );
       })}
+      <label>
+        Greys
+        <select
+          value={look.tone}
+          onChange={(e) => onChange({ ...look, tone: e.target.value as ToneId })}
+        >
+          {TONES.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        On style
+        <select
+          value={look.style}
+          onChange={(e) => onChange({ ...look, style: e.target.value as LookStyle })}
+        >
+          {LOOK_STYLES.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.label}
+            </option>
+          ))}
+        </select>
+      </label>
       <label>
         Accent
         <select
