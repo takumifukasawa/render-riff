@@ -11,6 +11,12 @@ import {
   ticksPerFrame,
   ticksToFrames,
   ticksToSeconds,
+  ticksPerBeat,
+  beatTick,
+  barBeatAt,
+  barBeatTick,
+  formatBarBeat,
+  snapTickToBeat,
 } from './ticks';
 import { DEFAULT_DISPLAY_RATE, DEFAULT_TICK_RESOLUTION } from './types';
 
@@ -86,5 +92,76 @@ describe('conversions (0028 §1)', () => {
   });
   it('int32 range in seconds at the default resolution is about 24.8 hours', () => {
     expect(ticksToSeconds(INT32_MAX, res) / 3600).toBeGreaterThan(24.8);
+  });
+});
+
+describe('tempo grid (0037 §4.2)', () => {
+  const RES = 24_000;
+  it('beat n tick = round(offset + n × 60 / bpm × res) at 128, 174, 99.5 BPM', () => {
+    const t128 = { bpm: 128 };
+    expect(ticksPerBeat(t128, RES)).toBe(11_250);
+    expect([0, 1, 2, 4].map((n) => beatTick(t128, RES, n))).toEqual([0, 11_250, 22_500, 45_000]);
+    const t174 = { bpm: 174 };
+    expect([1, 2, 3].map((n) => beatTick(t174, RES, n))).toEqual([8276, 16_552, 24_828]);
+    const t995 = { bpm: 99.5, offset: 100 };
+    expect([0, 1, 2].map((n) => beatTick(t995, RES, n))).toEqual([100, 14_572, 29_045]);
+  });
+
+  it('the grid continues before offset; bars there are 0, -1, ...', () => {
+    const t = { bpm: 120, offset: 48_000 }; // a beat = 12 000 ticks, bar 1 beat 1 at 48 000
+    expect(beatTick(t, RES, -1)).toBe(36_000);
+    expect(barBeatAt(t, RES, 48_000)).toEqual({ bar: 1, beat: 1, beatIndex: 0, fraction: 0 });
+    expect(barBeatAt(t, RES, 36_000)).toEqual({ bar: 0, beat: 4, beatIndex: -1, fraction: 0 });
+    expect(barBeatAt(t, RES, 0)).toEqual({ bar: 0, beat: 1, beatIndex: -4, fraction: 0 });
+    expect(barBeatAt(t, RES, -1)).toMatchObject({ bar: -1, beat: 4, beatIndex: -5 });
+    expect(barBeatTick(t, RES, 0, 4)).toBe(36_000);
+    expect(barBeatTick(t, RES, -1, 1)).toBe(-48_000);
+  });
+
+  it('tick <-> bar.beat (1-based), beatsPerBar, fraction inside the beat', () => {
+    const t = { bpm: 128, beatsPerBar: 3 };
+    expect(barBeatTick(t, RES, 17, 3)).toBe(beatTick(t, RES, 16 * 3 + 2));
+    const tick = barBeatTick(t, RES, 17, 3);
+    expect(barBeatAt(t, RES, tick)).toEqual({ bar: 17, beat: 3, beatIndex: 50, fraction: 0 });
+    expect(barBeatAt(t, RES, tick + 5625)).toEqual({
+      bar: 17,
+      beat: 3,
+      beatIndex: 50,
+      fraction: 0.5,
+    });
+    expect(formatBarBeat(t, RES, tick + 5625)).toBe('17.3');
+    expect(formatBarBeat({ bpm: 120, offset: 48_000 }, RES, 36_000)).toBe('0.4');
+  });
+
+  it('bar.beat follows the rounded beat ticks (174 BPM: beat 1 at 8276)', () => {
+    const t = { bpm: 174 };
+    expect(barBeatAt(t, RES, 8275)).toMatchObject({ bar: 1, beat: 1, beatIndex: 0 });
+    expect(barBeatAt(t, RES, 8276)).toEqual({ bar: 1, beat: 2, beatIndex: 1, fraction: 0 });
+    expect(barBeatAt(t, RES, 16_551)).toMatchObject({ beatIndex: 1 });
+    expect(barBeatAt(t, RES, 16_552)).toMatchObject({ beatIndex: 2, fraction: 0 });
+    // every rounded beat tick maps back to its beat, also far out and before offset
+    for (let n = -400; n <= 400; n += 7) {
+      expect(
+        barBeatAt({ bpm: 99.5, offset: 333 }, RES, beatTick({ bpm: 99.5, offset: 333 }, RES, n)),
+      ).toMatchObject({ beatIndex: n, fraction: 0 });
+    }
+  });
+
+  it('snaps to the nearest quarter beat, rounded to a tick', () => {
+    const t = { bpm: 128 }; // quarter = 2812.5 ticks
+    expect(snapTickToBeat(t, RES, 0)).toBe(0);
+    expect(snapTickToBeat(t, RES, 1400)).toBe(0);
+    expect(snapTickToBeat(t, RES, 1500)).toBe(2813); // round(2812.5)
+    expect(snapTickToBeat(t, RES, 11_000)).toBe(11_250);
+    expect(snapTickToBeat(t, RES, 11_000, 1)).toBe(11_250);
+    expect(snapTickToBeat(t, RES, 5000, 1)).toBe(0);
+    // before offset
+    expect(snapTickToBeat({ bpm: 120, offset: 48_000 }, RES, 44_900)).toBe(45_000);
+    // a snapped tick snaps to itself
+    for (let k = -50; k < 50; k++) {
+      const s = snapTickToBeat({ bpm: 174, offset: 7 }, RES, k * 1999);
+      expect(snapTickToBeat({ bpm: 174, offset: 7 }, RES, s)).toBe(s);
+      expect(Number.isInteger(s)).toBe(true);
+    }
   });
 });

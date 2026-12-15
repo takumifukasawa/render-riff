@@ -210,7 +210,7 @@ export const MAX_BEATS_PER_BAR = 32;
 /**
  * One tempo per timeline (0037 §1): `bpm` finite in [20, 999] (non-integer allowed),
  * `beatsPerBar` int 1..32 (default 4; beats per bar, not a time-signature denominator), `offset`
- * the int tick of bar 1 beat 1 (default 0). Beat helpers: `beats.ts`.
+ * the int tick of bar 1 beat 1 (default 0). Grid helpers: `ticks.ts`.
  */
 export type TimelineTempo = { bpm: number; beatsPerBar?: number; offset?: number };
 
