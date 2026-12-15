@@ -21,6 +21,17 @@ export type ToolContent =
 /** `rr.hello` is the bridge's own handshake, not a tool. */
 const NOT_TOOLS = new Set(['rr.hello']);
 
+/**
+ * Notes appended to a method's catalogue summary for API / MCP users (decision 0036): the
+ * catalogue lives under apps/, so this bridge adds what only tool users need to know.
+ */
+const TOOL_NOTES: Readonly<Record<string, string>> = {
+  'timeline.apply':
+    ' A property track with no clips ({kind: "property", binding, clips: []}) is valid: it is an entity bound with nothing animated yet (an empty row in the panel, no key targets); insert it to add an entity to the timeline (decision 0036).',
+  'commands.run':
+    ' timeline.addTrack and timeline.addTrackToRow only open the Timeline panel pickers (panel-only, no result); add tracks over the API with timeline.apply.',
+};
+
 export const toolName = (method: string): string => method.replace(/\./g, '_');
 
 export function buildTools(
@@ -40,7 +51,9 @@ export function buildTools(
       return {
         name: toolName(method),
         method,
-        description: spec ? `${method}: ${spec.summary}` : `${method} (Render Riff API method)`,
+        description: spec
+          ? `${method}: ${spec.summary}${TOOL_NOTES[method] ?? ''}`
+          : `${method} (Render Riff API method)`,
         inputSchema: { ...schema, type: 'object' as const },
       };
     });

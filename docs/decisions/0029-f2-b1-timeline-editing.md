@@ -163,3 +163,7 @@ Curve editor and tangent handles (own slice after B2), custom easing editing, ke
 
 ## Amendment (user decision, 2026-12-15, UX4 / H3)
 - Deleting the last key of a channel keeps the channel: the curve stays with `keys: []` (an empty row). A track whose keys are all gone stays; only an explicit track delete removes a track. An empty curve is valid in the file and binds as "writes nothing" (the authored / base value shows); K, the Inspector marker and Record add to the existing empty curve.
+
+## Amendment (decision 0036, 2026-12-15)
+- §7 track choices: the toolbar `+ Track` opens a search + tree picker (entities and scene params) and each entity row has a `+` for its properties, replacing the flat menu. Adding an entity writes a clipless property track.
+- `K` on the Scene params row has no targets and shows "Select a property row to key"; `K` on an entity row is unchanged.

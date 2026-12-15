@@ -96,3 +96,6 @@ TBK1-TBK7 (table and order in the plan f2-timeline): TBK1 pure model (`clipAtTic
 - Locked rows (read-only, driven, Live lock, inactive) keep an empty slot of the same width, with no reason text.
 - With Record off, markers follow the Timeline panel's shown file (selection follow, Select, close), so the tip and the click target agree.
 - The API refuses script-driven fields with the marker's reason; the `timeline-driven` hint's `commandArgs` carry the director.
+
+## Amendment (decision 0036, 2026-12-15)
+- U4 b wording: a param marker without a track is `blocked` and points to `+ Track` > Scene params (the two-step picker), not the old flat menu. Behaviour is unchanged; Q8 (marker creates the param track) stays open.

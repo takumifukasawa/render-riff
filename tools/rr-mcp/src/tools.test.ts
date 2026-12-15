@@ -18,6 +18,12 @@ describe('buildTools', () => {
     expect(t.description).toContain('capture');
   });
 
+  it('AT6: timeline_apply explains clipless tracks, commands_run the panel-only add commands', () => {
+    const tools = buildTools(['timeline.apply', 'commands.run']);
+    expect(tools[0]!.description).toContain('nothing animated yet');
+    expect(tools[1]!.description).toContain('timeline.addTrackToRow');
+  });
+
   it('TB5: timeline_apply / timeline_create are tools and say to use them, not file writes', () => {
     const tools = buildTools(['timeline.apply', 'timeline.create']);
     expect(tools.map((t) => t.name)).toEqual(['timeline_apply', 'timeline_create']);
