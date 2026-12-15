@@ -59,8 +59,11 @@ const EMPTY_SCENE = { version: 0, entities: [] } as unknown as Scene;
 export type TrackPickerControl = {
   /** `+ Track` (command `timeline.addTrack`). */
   openToolbar(): void;
-  /** A binding row's property picker / the Scene params row's param tree (`anchor` null: the row's `+`). */
-  openRow(row: Row, anchor: Rect | null): void;
+  /**
+   * A binding row's property picker / the Scene params row's param tree (`anchor` null: the row's
+   * `+`). `toggle` (a press on the row's `+`): a second press closes the row's open picker.
+   */
+  openRow(row: Row, anchor: Rect | null, toggle?: boolean): void;
 };
 
 /**
@@ -90,6 +93,16 @@ const clearToolbarQuery = () => {
 
 /** The test id of a row's `+` (the row picker opens next to it). */
 export const rowAddTestId = (rowId: string): string => `timeline-plus-${rowId}`;
+
+/**
+ * RA1 (review C5): the row's `+` as the picker's own opener (a press on it is not outside, so its
+ * click can close the picker). Looked up at the press: the track list may have re-rendered it.
+ */
+const rowPlusRef = (rowId: string): { readonly current: Element | null } => ({
+  get current() {
+    return document.querySelector(`[data-testid="${rowAddTestId(rowId)}"]`);
+  },
+});
 
 export type TimelineEditBarProps = {
   asset: TimelineAsset;
@@ -161,7 +174,18 @@ export function TimelineEditBar({ addKeyRef, pickerRef, ...p }: TimelineEditBarP
   // ---- AT4 (0036 §2 / §3): the `+ Track` picker and the rows' pickers -------------------------
   const trackBtn = useRef<HTMLButtonElement>(null);
   const [toolbarAt, setToolbarAt] = useState<Rect | null>(null);
-  const [rowPicker, setRowPicker] = useState<{ rowId: string; anchor: Rect | null } | null>(null);
+  // `openedWith`: the document at the opening (a row added just now is not in it yet)
+  const [rowPicker, setRowPicker] = useState<{
+    rowId: string;
+    anchor: Rect | null;
+    openedWith: TimelineAsset;
+  } | null>(null);
+  /** The open row picker's row has been in the track list (RA1, review C1). */
+  const rowSeen = useRef(false);
+  const openRowPicker = (rowId: string, anchor: Rect | null) => {
+    rowSeen.current = false;
+    setRowPicker({ rowId, anchor, openedWith: asset });
+  };
   const open = toolbarAt !== null || rowPicker !== null;
   const selectedIds = p.selectedIds ?? (entity ? [entity.id] : NO_IDS);
   // built only while a picker is open (a scene walk per render would cost every frame, 0026)
@@ -202,7 +226,7 @@ export function TimelineEditBar({ addKeyRef, pickerRef, ...p }: TimelineEditBarP
     // Q3: the new row is selected and its property picker opens (Escape leaves the empty row)
     const rowId = `binding:${e.name}`;
     p.onSelectRow?.(rowId);
-    setRowPicker({ rowId, anchor: null });
+    openRowPicker(rowId, null);
   };
   const pickToolbar = (leafId: string) => {
     const pick = model ? toolbarPick(model, leafId) : null;
@@ -218,6 +242,13 @@ export function TimelineEditBar({ addKeyRef, pickerRef, ...p }: TimelineEditBarP
     pickedRow?.entityId && p.scene
       ? (p.scene.entities.find((e) => e.id === pickedRow.entityId) ?? null)
       : null;
+  // RA1 (review C1): a picker whose row went (an agent, a reload) is dropped, so it never comes
+  // back on its own when a row of that id returns; a row added just now gets until the document changes
+  useLayoutEffect(() => {
+    if (!rowPicker) return;
+    if (pickedRow) rowSeen.current = true;
+    else if (rowSeen.current || asset !== rowPicker.openedWith) setRowPicker(null);
+  }, [rowPicker, pickedRow, asset]);
   const rowBindingName = pickedRow ? rowBinding(pickedRow) : null;
   const rowGroups =
     rowEntity && rowBindingName !== null
@@ -261,9 +292,10 @@ export function TimelineEditBar({ addKeyRef, pickerRef, ...p }: TimelineEditBarP
     if (!pickerRef) return;
     pickerRef.current = {
       openToolbar,
-      openRow: (r, anchor) => {
+      openRow: (r, anchor, toggle) => {
         setToolbarAt(null);
-        setRowPicker({ rowId: r.id, anchor });
+        if (toggle && rowPicker?.rowId === r.id) return setRowPicker(null);
+        openRowPicker(r.id, anchor);
       },
     };
   });
@@ -382,6 +414,7 @@ export function TimelineEditBar({ addKeyRef, pickerRef, ...p }: TimelineEditBarP
           key={rowPicker.rowId}
           nodes={rowNodes}
           anchor={rowPicker.anchor}
+          ignoreRef={rowPlusRef(rowPicker.rowId)}
           aria-label={
             pickedRow.kind === 'group'
               ? 'Add a scene param track'

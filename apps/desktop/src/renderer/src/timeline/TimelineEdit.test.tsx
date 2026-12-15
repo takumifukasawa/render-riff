@@ -473,3 +473,49 @@ describe('Timeline panel: the + Track picker after an earlier use (RA1, review A
     expect(bindings(docs)).toEqual(['Sphere']);
   });
 });
+
+describe('Timeline panel: row pickers follow their row (RA1, review AT C1 / C5)', () => {
+  const has = (id: string) => document.querySelector(`[data-testid="${id}"]`) !== null;
+  const down = (el: Element) =>
+    act(() => void el.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })));
+
+  it('a row picker whose row goes is dropped: it does not come back with the row', () => {
+    const docs = docsWith(gestureAsset());
+    rerender(docs);
+    act(() => tid('timeline-plus-binding:Cam').click());
+    expect(has('timeline-prop-picker')).toBe(true);
+    const camTracks = timelineDoc(docs, 'a')!.tracks.filter((t) => t.kind !== 'param');
+    const target = docsEditTarget(docs, 'a');
+    // an agent removes the binding's tracks
+    act(() => {
+      target.apply(
+        camTracks.map((t) => ({ op: 'remove', path: ['tracks', t.id] })),
+        'agent remove',
+      );
+    });
+    rerender(docs);
+    expect(has('timeline-prop-picker')).toBe(false);
+    // ... and adds them back
+    act(() => {
+      target.apply(
+        camTracks.map((t) => ({ op: 'insert', path: ['tracks'], value: t })),
+        'agent add',
+      );
+    });
+    rerender(docs);
+    expect(has('timeline-row-binding:Cam')).toBe(true);
+    expect(has('timeline-prop-picker')).toBe(false);
+  });
+
+  it("a second press on a row's + closes its picker", () => {
+    const docs = docsWith(gestureAsset());
+    rerender(docs);
+    const plus = tid('timeline-plus-binding:Cam');
+    down(plus);
+    act(() => plus.click());
+    expect(has('timeline-prop-picker')).toBe(true);
+    down(plus);
+    act(() => plus.click());
+    expect(has('timeline-prop-picker')).toBe(false);
+  });
+});
