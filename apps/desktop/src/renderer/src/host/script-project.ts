@@ -100,6 +100,8 @@ export function scriptsStateOf(load: ScriptLoad): ScriptsStateEvent {
       file: c.file,
       exportName: c.exportName,
       props: propsMeta(c.def),
+      // CA3 (0037 §5.2): the marker event names it handles (the editor offers them)
+      events: Object.keys(c.def.events ?? {}),
     })),
     diagnostics: load.diagnostics,
     notes: load.notes,

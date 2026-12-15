@@ -1,6 +1,6 @@
 /**
  * SC04: warnings the script API raises while scripts load or run (render-riff/vfx `burst` no-ops,
- * RV01's reserved hooks). They run in the output window, so the host installs a sink that forwards
+ * CA3's timeline event warnings). They run in the output window, so the host installs a sink that forwards
  * them to the editor's Console; the output's own `console.warn` stays. Each caller throttles
  * (once per target / type); this only delivers.
  *
