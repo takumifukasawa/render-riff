@@ -171,3 +171,4 @@ Applied: M1-M6, S1-S15, C1-C13. Notes: S9 applied as one Frames | Beats toggle a
 ## Amendments
 
 - 2026-12-15 (CA1, orchestrator): file key order is `..., easings, audio, tempo, tracks` (the existing `easings, audio` order is kept so files written before slice C keep their bytes); §1.3's `audio, tempo, easings` order is not used.
+- 2026-12-15 (CA3, orchestrator): §6.4 the unknown-name / missing-component warning is given by the runner when the marker is passed (once per run per director, track and name; reset on Play / Restart), not at bind time: the core does not know script definitions, and the editor already shows unknown names in the warning colour (CA7). The latency measurement in Context is CA4's (its first step).
