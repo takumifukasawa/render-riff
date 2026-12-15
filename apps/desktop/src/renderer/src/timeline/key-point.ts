@@ -35,14 +35,32 @@ export function keyPointFromDopeHit(asset: TimelineAsset, hit: HitResult): KeyPo
 }
 
 /**
+ * UX5: the key point of a press on a property row's clip bar (body, edge or ease handle) at pointer
+ * tick `tick`: every channel of the row, so "Add key here" works on the compound bar too.
+ */
+export function keyPointFromClipHit(
+  asset: TimelineAsset,
+  hit: HitResult,
+  tick: number,
+): KeyPoint | null {
+  if (hit.kind !== 'clip-body' && hit.kind !== 'clip-edge' && hit.kind !== 'ease-handle')
+    return null;
+  if (hit.row.row.kind !== 'property') return null;
+  const targets = rowKeyTargets(asset, hit.row.row);
+  return targets.length === 0 ? null : { kind: 'row', targets, tick };
+}
+
+/**
  * The key point of a Curves hit at pointer tick `tick`: the curve line under the pointer; on empty
- * space the only visible curve, else the only curve holding selected keys, else none.
+ * space the only visible curve, else the only curve holding selected keys, else (UX5) the shown
+ * curve nearest to the pointer (`nearest`, from `nearestCurveAt`), else none.
  */
 export function keyPointFromCurvesHit(
   hit: CurvesHit,
   visible: readonly ShownCurve[],
   selection: readonly KeyRef[],
   tick: number,
+  nearest: CurveId | null = null,
 ): KeyPoint | null {
   if (hit.kind === 'curve')
     return {
@@ -60,6 +78,7 @@ export function keyPointFromCurvesHit(
         only = { trackId: r.trackId, curve: r.curve };
     }
   }
+  if (!only && selection.length === 0) only = nearest;
   return only ? { kind: 'curve', curve: { trackId: only.trackId, curve: only.curve }, tick } : null;
 }
 

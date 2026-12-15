@@ -115,6 +115,28 @@ describe('timeline press planning', () => {
     expect(out.kind === 'drag' && out.spec).toMatchObject({ kind: 'ease', side: 'out' });
   });
 
+  it('UX5: Alt on a clip edge starts an ease drag of that side (also from 0); no Alt resizes', () => {
+    const rows = rowsOf();
+    const ALT = { shift: false, toggle: false, alt: true };
+    const end = planPress(asset, at(rows, POS_ROW, 24000), EMPTY_SELECTION, ALT);
+    expect(end.kind === 'drag' && end.spec).toEqual({
+      kind: 'ease',
+      clip: { trackId: 'mv', clipId: 'c2' },
+      side: 'out',
+    });
+    expect(end.kind === 'drag' && end.label).toBe('Clip ease');
+    const start = planPress(asset, at(rows, POS_ROW, 4000), EMPTY_SELECTION, ALT);
+    expect(start.kind === 'drag' && start.spec).toMatchObject({ kind: 'ease', side: 'in' });
+    const plain = planPress(asset, at(rows, POS_ROW, 4000), EMPTY_SELECTION, NO_MODS);
+    expect(plain.kind === 'drag' && plain.spec).toMatchObject({
+      kind: 'clip-resize',
+      side: 'start',
+    });
+    expect(
+      selectMods({ shiftKey: false, metaKey: false, ctrlKey: false, altKey: true }, true).alt,
+    ).toBe(true);
+  });
+
   it('an empty lane starts a marquee: plain from nothing, Shift / Cmd from the selection', () => {
     const rows = rowsOf();
     const sel: PanelSelection = { keys: [kx(0)], clips: [] };

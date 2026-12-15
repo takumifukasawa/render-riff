@@ -121,7 +121,13 @@ import { KEY_MENU_DELETE, keyMenuAction, keyMenuItems } from './key-menu';
 import { keyPointMenuItems, type KeyPoint } from './key-point';
 import type { ClipRef } from './gesture-refs';
 import { snapToDisplayFrame } from './view-model-time';
-import { clipBarTip, clipMenuAction, clipMenuItems, gapMenuItems } from './clip-menu';
+import {
+  clipBarTip,
+  clipEaseToggle,
+  clipMenuAction,
+  clipMenuItems,
+  gapMenuItems,
+} from './clip-menu';
 import { editorClipClipboard, pickedRowTrack, type LastPick } from './clip-commands';
 import { keymapFor } from '../commands/keymap';
 import { formatChord, parseChord } from '../commands/chord';
@@ -1088,7 +1094,7 @@ function TimelineViewBody({
   // CL3 (0035 §4): the clip menu (right-click on a clip bar), the gap menu (right-click in a gap of
   // a clip track; double-click adds a clip there), and the clip bar's hover tooltip
   type ClipMenuState =
-    | { x: number; y: number; kind: 'clip'; ref: ClipRef; tick: number }
+    | { x: number; y: number; kind: 'clip'; ref: ClipRef; tick: number; keyPoint: KeyPoint | null }
     | { x: number; y: number; kind: 'gap'; trackId: string; tick: number };
   const [clipMenu, setClipMenu] = useState<ClipMenuState | null>(null);
   const [clipHover, setClipHover] = useState<{
@@ -1112,13 +1118,20 @@ function TimelineViewBody({
   };
   const clipMenuEntries = (m: ClipMenuState) =>
     m.kind === 'clip'
-      ? clipMenuItems(asset, tpf, m.ref, m.tick, shortcutOf)
+      ? clipMenuItems(asset, tpf, m.ref, m.tick, shortcutOf, m.keyPoint !== null)
       : gapMenuItems(asset, tpf, m.trackId, m.tick, editorClipClipboard.get(), shortcutOf);
   const runClipMenu = (id: string) => {
     const m = clipMenu;
     setClipMenu(null);
     focusPanel();
     if (!m) return;
+    if (m.kind === 'clip' && id === 'addKey') return m.keyPoint && laneEdit.addKeyPoint(m.keyPoint);
+    if (m.kind === 'clip' && (id === 'easeIn' || id === 'easeOut')) {
+      const r = clipEaseToggle(asset, tpf, m.ref, id === 'easeIn' ? 'in' : 'out');
+      if (!r) return;
+      if (!r.ok) return report(r.message);
+      return report(target?.apply(r.ops, r.label) ?? null);
+    }
     const action = clipMenuAction(
       id,
       m.kind === 'clip' ? { clip: m.ref } : { trackId: m.trackId, tick: m.tick },
@@ -1464,7 +1477,8 @@ function TimelineViewBody({
               const at = { x: e.clientX, y: e.clientY };
               if (h.kind === 'clip') {
                 clipCtx.current.select(h.ref);
-                setClipMenu({ ...at, kind: 'clip', ref: h.ref, tick });
+                const keyPoint = laneEdit.clipKeyPointAt(e);
+                setClipMenu({ ...at, kind: 'clip', ref: h.ref, tick, keyPoint });
               } else setClipMenu({ ...at, kind: 'gap', trackId: h.trackId, tick });
             }}
             onDoubleClick={(e) => {

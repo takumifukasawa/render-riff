@@ -3,6 +3,7 @@ import type { TimelineAsset } from '@render-riff/timeline';
 import type { ShownCurve } from './curve-view';
 import { applyValid, gestureAsset, TPF } from './gesture-fixtures';
 import {
+  keyPointFromClipHit,
   keyPointFromCurvesHit,
   keyPointFromDopeHit,
   keyPointMenuItems,
@@ -46,6 +47,24 @@ describe('keyPointFromDopeHit', () => {
   });
 });
 
+describe('keyPointFromClipHit (UX5)', () => {
+  it('a compound property bar gives every channel at the pointer tick; other rows give none', () => {
+    const a = a0();
+    const rows = flat(a);
+    const prop = rows.findIndex((r) => r.row.kind === 'property');
+    const hit = hitTest({ rows, viewport, rowHeight: RH, x: 150, y: prop * RH + 10 });
+    expect(hit.kind).toBe('clip-body');
+    const p = keyPointFromClipHit(a, hit, 6000);
+    expect(p).toMatchObject({ kind: 'row', tick: 6000 });
+    if (p?.kind === 'row') expect(p.targets.length).toBeGreaterThan(1);
+    const r = keyPointOps(a, TPF, p!);
+    expect(r.ok && r.keys.length).toBeGreaterThan(1);
+    const ch = rows.findIndex((r2) => r2.row.kind === 'channel');
+    const lane = hitTest({ rows, viewport, rowHeight: RH, x: 150, y: ch * RH + 10 });
+    expect(keyPointFromClipHit(a, lane, 6000)).toBeNull();
+  });
+});
+
 describe('keyPointFromCurvesHit', () => {
   const shown = (id: string): ShownCurve =>
     ({ trackId: 'mv', curve: id, id: `mv/${id}`, channel: 0, hue: 0 }) as unknown as ShownCurve;
@@ -68,6 +87,16 @@ describe('keyPointFromCurvesHit', () => {
     expect(keyPointFromCurvesHit({ kind: 'empty' }, [c, d], [], 900)).toBeNull();
     const sel = { trackId: 'mv', clipId: 'c1', curve: 'transform.t:1', tick: 0 };
     expect(keyPointFromCurvesHit({ kind: 'empty' }, [c, d], [sel], 900)).toMatchObject({
+      curve: { curve: 'transform.t:1' },
+    });
+    // UX5: several curves, no selection: the nearest curve (given by the caller) at the pointer tick
+    expect(keyPointFromCurvesHit({ kind: 'empty' }, [c, d], [], 900, d)).toEqual({
+      kind: 'curve',
+      curve: { trackId: 'mv', curve: 'transform.t:1' },
+      tick: 900,
+    });
+    // a selection on one curve still wins over the nearest one
+    expect(keyPointFromCurvesHit({ kind: 'empty' }, [c, d], [sel], 900, c)).toMatchObject({
       curve: { curve: 'transform.t:1' },
     });
   });
