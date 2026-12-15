@@ -26,7 +26,10 @@
 | ID | 内容 | 状態 |
 |---|---|---|
 | UL1 | ui-lab の土台、目標のトークンと kit の上書き、今と目標の比較ページ、試作の NumberField | 済み（実装、レビュー前） |
-| UL2 | 試作の入力部品（色のピッカー、TextField の消す / 間違いの表示、Select、2〜4 択、Chip の追加） | 未着手 |
+| UL2a | Inputs lab の場（値の種類ごとに A / B / C の試作を並べ、1 つの値を共有する）と、色の入力 3 通り（A: ポップオーバーのピッカー、B: 欄の中のドラッグ、C: 行の下に開く帯） | 済み（実装、ユーザーの選択待ち） |
+| UL2b | Inputs lab: 選択肢（Select、2〜4 択、Chip の追加） | 未着手 |
+| UL2c | Inputs lab: ベクトル / 角度 | 未着手 |
+| UL2d | Inputs lab: On / Off と時間（TextField の消す / 間違いの表示もここで扱う） | 未着手 |
 
 ## 決定ログ
 
@@ -38,3 +41,4 @@
 - 2026-12-15: UL1 を実装した。`apps/ui-lab`（`npm run dev -w @render-riff/ui-lab`、ポート 5180）。kit は `src/kit.ts` から相対パスで読み込む。目標の見た目は `src/next/next.css`（`.lab-next` の中だけ）、試作は `src/next/NumberFieldNext.tsx` と `number-field-next-model.ts`（式は `x` を使う自前の構文解析で読み、`Function` を使わない）。比較ページの hover / focus は kit の `data-force` で固定して見せる（Select、Section、Tabs は渡せないのでポインタで確かめる）。portal で body に出る popup は `.lab-next` の外になるので、Select の一覧は `:has()` で目標の見た目にし、比較用に一覧の静的な写しも置いた。
 - 2026-12-15: UL1 で見つけた点: popup のぼかし（3 章の規則 11）は backdrop-filter で、決定 0003（`styles/no-backdrop-filter.test.ts`）がアプリの renderer で禁じている。ui-lab では比べるために使った。kit へ移す前に、ぼかしをやめるか決定 0003 を改めるかを決める。
 - 2026-12-15: UL1b（ユーザーが 5180 を見ての手直し）: (1) 目標の列のメニューと開くボタンを作り直した。ボタンは灰の塗り + chevron にし、状態は小さな件数の丸（エラーの赤はその丸だけ）で示す。kit の ChipRow のボタンの文字（「More (3) ▾」）は CSS で変えられないので、kit の寸法合わせ（`fitChips` / `useFit`）を使う `next/ChipRowNext.tsx` を ui-lab に置いた。メニューの項目は先頭に固定幅の列を持ち、状態を色の点で示す。portal で body に出た popup には `.lab-next` のトークンが届かないので、同じトークンを `body:has(...) > .rr-popup` にも置いた。(2) 比較の列を中身の最小幅より狭くしないようにし、1180 px 未満では行の題を 2 つのセルの上に移した（Tabs の「Frame Debugger」が切れていた）。(3) 目標の列の NumberField、Slider、Inspector の数値を `NumberFieldNext` にした。
+- 2026-12-15: UL2a を実装した。ページに「Inputs lab」（`#inputs`）を足した。値の種類は `src/inputs/kinds.tsx` のデータで、`defineKind(...)` を 1 つ足すと次の種類（UL2b〜d）の行ができる。各行は A / B / C のカードと、Inspector の行の大きさで 3 つを並べたパネルを持ち、3 つは 1 つの値を共有する。色の値は HSV + アルファで持ち（`next/color-next-model.ts`）、グレーや黒を通っても色相を失わない。B と C のドラッグは NumberFieldNext と同じ速さの規則（`speedExp`）と目盛りの帯を使う（`next/use-scrub.ts`）。手がかりに言葉は使わず、名前は `aria-label` / `title` にだけ置いた。
