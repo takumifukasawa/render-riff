@@ -289,8 +289,9 @@ test('timeline panel: scrub moves the picture; K adds a key and Cmd+Z undoes it;
   }
 });
 
-// UX2 (H2): the `+ Track` menu stays inside the window and scrolls: the last item is reachable.
-test('timeline panel: the + Track menu scrolls, its last item can be reached', async () => {
+// UX2 (H2), AT4 (0036 §5): the `+ Track` picker stays inside the window and its list scrolls: the
+// last item is reachable.
+test('timeline panel: the + Track picker scrolls, its last item can be reached', async () => {
   test.setTimeout(180_000);
   const { app, client } = await launchApiApp();
   const { editor, sketchRoot } = app.hook;
@@ -303,33 +304,33 @@ test('timeline panel: the + Track menu scrolls, its last item can be reached', a
     });
     await client.result('commands.run', { id: 'panel.show', args: { id: 'timeline' } });
     await editor.getByTestId('timeline-add-track').click();
-    const menu = editor.getByTestId('timeline-add-track-menu');
-    await expect(menu).toBeVisible();
-    const items = menu.getByRole('menuitem');
-    // never taller than the window; a long one scrolls (overflow auto)
+    const picker = editor.getByTestId('timeline-add-track-picker');
+    await expect(picker).toBeVisible();
+    // never outside the window; the list scrolls (overflow auto)
+    const list = editor.getByTestId('timeline-add-track-picker-list');
     await expect
       .poll(() =>
-        menu.evaluate((m) => {
+        picker.evaluate((m) => {
           const r = m.getBoundingClientRect();
-          return r.top >= 0 && r.bottom <= window.innerHeight && getComputedStyle(m).overflowY;
-        }),
-      )
-      .toBe('auto');
-    // End moves the focus to the last enabled item and scrolls it into view
-    await editor.keyboard.press('End');
-    const last = items.last();
-    await expect
-      .poll(() =>
-        menu.evaluate((m) => {
-          const a = document.activeElement as HTMLElement | null;
-          if (!a || !m.contains(a)) return false;
-          const mr = m.getBoundingClientRect();
-          const ar = a.getBoundingClientRect();
-          return ar.top >= mr.top - 1 && ar.bottom <= mr.bottom + 1;
+          return r.top >= 0 && r.bottom <= window.innerHeight;
         }),
       )
       .toBe(true);
-    await expect(last).toBeVisible();
+    await expect.poll(() => list.evaluate((l) => getComputedStyle(l).overflowY)).toBe('auto');
+    await editor.getByTestId('timeline-add-track-picker-item-params').click();
+    // End moves the active row to the last one and scrolls it into view
+    await editor.keyboard.press('End');
+    await expect
+      .poll(() =>
+        list.evaluate((l) => {
+          const a = l.querySelector('[data-active]');
+          if (!a) return false;
+          const lr = l.getBoundingClientRect();
+          const ar = a.getBoundingClientRect();
+          return ar.top >= lr.top - 1 && ar.bottom <= lr.bottom + 1;
+        }),
+      )
+      .toBe(true);
     await editor.keyboard.press('Escape');
   } finally {
     await app.close();
