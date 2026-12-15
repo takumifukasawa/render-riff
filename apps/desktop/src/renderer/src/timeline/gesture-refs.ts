@@ -139,3 +139,15 @@ export function resolveKeyRefs(a: TimelineAsset, refs: readonly KeyRef[]): KeyRe
   }
   return out;
 }
+
+/** An id no track, clip or marker of the file uses (ids are unique in a file): `<base>`, `<base>-2`, ... */
+export function uniqueFileId(asset: TimelineAsset, base: string): string {
+  const used = new Set<string>();
+  for (const t of asset.tracks) {
+    used.add(t.id);
+    if (t.kind === 'event') for (const m of t.markers) used.add(m.id);
+    else for (const c of t.clips) used.add(c.id);
+  }
+  if (!used.has(base)) return base;
+  for (let i = 2; ; i++) if (!used.has(`${base}-${i}`)) return `${base}-${i}`;
+}

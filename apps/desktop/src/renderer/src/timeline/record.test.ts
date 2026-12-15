@@ -279,8 +279,9 @@ describe('target clip and keys', () => {
     const r = record(gestureAsset(), t, 7);
     expect(clipOf(r.doc, 'mv', 'c1')).toMatchObject({ start: 4000, duration: 10_400 });
     expect(r.keys).toContain('mv/c1/transform.t:0@10000');
+    // UX6 (0035 amendment): nearer the next clip, that one grows to the left instead
     const near = begin({ playheadTick: 19_650, path: X0 });
-    expect(near.clip).toMatchObject({ kind: 'extend-end', duration: 16_000 });
+    expect(near.clip).toMatchObject({ kind: 'extend-start', clipId: 'c2', start: 19_600 });
     record(gestureAsset(), near, 7);
   });
 
@@ -377,7 +378,7 @@ describe('target clip and keys', () => {
     expect(r.keys).toEqual(['Hero.r/Hero.r.clip/transform.r:1@5200']);
   });
 
-  it('a track without clips gets a clip over the whole timeline', () => {
+  it('a track without clips gets a + Clip sized clip at the tick (UX6, 0035 amendment)', () => {
     const a = gestureAsset();
     const empty: PropertyTrack = { id: 'empty', kind: 'property', binding: 'Cam', clips: [] };
     expect(planTrackClip(a, empty, 2000, TPF)).toEqual({
@@ -385,8 +386,8 @@ describe('target clip and keys', () => {
       trackId: 'empty',
       clipId: 'empty.clip',
       index: 0,
-      start: 0,
-      duration: a.duration,
+      start: 2000,
+      duration: 2 * a.tickResolution,
     });
   });
 });

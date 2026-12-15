@@ -26,7 +26,15 @@ import {
 } from '@render-riff/timeline';
 import type { DeclaredParam } from '../host/protocol';
 import { addKeyOps, addTrackOps, removeTracksOps, shapeKeptKeyOps } from './gesture';
-import { curveIdOf, type AnyCurve, type CurveSpec, type KeyRef } from './gesture-refs';
+import {
+  curveIdOf,
+  uniqueFileId,
+  type AnyCurve,
+  type CurveSpec,
+  type KeyRef,
+} from './gesture-refs';
+
+export { uniqueFileId };
 import { keyFrameTick, snapToDisplayFrame, type Row } from './view-model';
 
 export type TrackChoice = TrackChoiceBase & {
@@ -247,18 +255,6 @@ const keyOf = (tick: number, value: KeyValue): TimelineKey => ({
 });
 
 const idPart = (s: string): string => s.replace(/[^A-Za-z0-9_.-]+/g, '-').replace(/^-+|-+$/g, '');
-
-/** An id no track, clip or marker of the file uses (ids are unique in a file): `<base>`, `<base>-2`, ... */
-export function uniqueFileId(asset: TimelineAsset, base: string): string {
-  const used = new Set<string>();
-  for (const t of asset.tracks) {
-    used.add(t.id);
-    if (t.kind === 'event') for (const m of t.markers) used.add(m.id);
-    else for (const c of t.clips) used.add(c.id);
-  }
-  if (!used.has(base)) return base;
-  for (let i = 2; ; i++) if (!used.has(`${base}-${i}`)) return `${base}-${i}`;
-}
 
 export type AddTrackContext = {
   /** The binding name (the entity's name); unused for params. */
