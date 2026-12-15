@@ -190,8 +190,29 @@ export type CustomEasing = { keys: EasingKey[] };
 
 // ---- audio --------------------------------------------------------------------------------------
 
-/** The one audio file of a timeline: a project path under `audio/`, `offset` in ticks. */
-export type TimelineAudio = { file: string; offset?: number };
+/** Volume of the timeline's audio when `audio.volume` is absent (0037 §1). */
+export const DEFAULT_AUDIO_VOLUME = 1;
+
+/**
+ * The one audio file of a timeline (0037 §1): a project path under `audio/`. `offset` = the
+ * timeline tick where the audio's second 0 plays (may be negative: skips an intro); `volume`
+ * 0..1, default 1.
+ */
+export type TimelineAudio = { file: string; offset?: number; volume?: number };
+
+// ---- tempo (0037 §1, §4) ------------------------------------------------------------------------
+
+export const MIN_TEMPO_BPM = 20;
+export const MAX_TEMPO_BPM = 999;
+export const DEFAULT_BEATS_PER_BAR = 4;
+export const MAX_BEATS_PER_BAR = 32;
+
+/**
+ * One tempo per timeline (0037 §1): `bpm` finite in [20, 999] (non-integer allowed),
+ * `beatsPerBar` int 1..32 (default 4; beats per bar, not a time-signature denominator), `offset`
+ * the int tick of bar 1 beat 1 (default 0). Grid helpers: `ticks.ts`.
+ */
+export type TimelineTempo = { bpm: number; beatsPerBar?: number; offset?: number };
 
 // ---- the asset ----------------------------------------------------------------------------------
 
@@ -206,6 +227,7 @@ export type TimelineAsset = {
   duration: number;
   easings?: Record<string, CustomEasing>;
   audio?: TimelineAudio;
+  tempo?: TimelineTempo;
   tracks: TimelineTrack[];
 };
 

@@ -355,7 +355,33 @@ export interface TimelineDirectorState {
   duration: number;
   /** Ticks per second; 0 when its timeline is unknown. */
   tickResolution: number;
+  /**
+   * CA1 (0037 §3.14): what drives its clock: the timeline's audio (the context time) or the
+   * accumulated host time. Absent = `accumulated` (an output from before slice C).
+   */
+  clock?: TimelineClockKind;
+  /** CA1 (0037 §3.9, §3.14): the timeline audio's state (absent = `none`). */
+  audio?: TimelineAudioStatus;
+  /**
+   * CA1 (0037 §3.14): wall clock (ms, as `at`) of this director's last evaluation; the editor
+   * interpolates its playhead from it (during the audio hold it lies ahead by the hold).
+   */
+  evalAt?: number;
 }
+
+/** CA1 (0037 §3.14): `clock` of a director in `timeline.state`. */
+export type TimelineClockKind = 'audio' | 'accumulated';
+
+/**
+ * CA1 (0037 §3.9, §3.12): the timeline audio of a director. `none`: no audio; `loading`: being
+ * decoded; `ready`: sounding; `silent`: running with no sound (background mode, `sinkId none`);
+ * `fallback`: cannot sound (decode failed, file missing, context suspended), the clock runs
+ * accumulated. `reason` says why (Console text) for `silent` / `fallback`.
+ */
+export type TimelineAudioStatus = {
+  state: 'none' | 'loading' | 'ready' | 'silent' | 'fallback';
+  reason?: string;
+};
 
 /**
  * TB4 (0029 §5): pushed to the editor on every change (preview, transport, seek, directors,
@@ -382,6 +408,12 @@ export interface TimelineSeekTarget {
   seconds?: number;
   /** TL17: the director to seek (default: the main director). */
   director?: TimelineDirectorId;
+  /**
+   * CA1 (0037 §3.8): a scrub step from the panel (`true` per frame while dragging; `false` on
+   * release). While scrubbing the output holds the tick (no audio, no events); the release
+   * resumes the previous playing state, armed at the last tick. Absent = a one-shot seek.
+   */
+  scrub?: boolean;
 }
 
 /** TL17: a `timelineDirector` component (entity id + component id), as `timeline.state.director` names it. */
@@ -498,6 +530,11 @@ export type ScriptComponentSchema = {
   /** The export's name (`Spin`). */
   exportName: string;
   props: PropMeta[];
+  /**
+   * CA1 (0037 §5.2): the names of its `defineComponent({events})` handlers (marker event names).
+   * Absent = none (an output from before slice C).
+   */
+  events?: string[];
 };
 
 /**

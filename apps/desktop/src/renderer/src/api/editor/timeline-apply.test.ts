@@ -129,6 +129,30 @@ describe('timeline.apply (TB5)', () => {
     expect(timelineDoc(f.docs, 'intro')!.duration).toBe(240_000);
   });
 
+  it('sets tempo / audio.volume and refuses out-of-range values (0037 §1)', async () => {
+    const f = fixture();
+    const ok = await f.call('timeline.apply', {
+      name: 'intro',
+      ops: [
+        { op: 'set', path: ['tempo'], value: { bpm: 128, beatsPerBar: 4 } },
+        { op: 'set', path: ['audio', 'volume'], value: 0.25 },
+      ],
+    });
+    expect(ok).toMatchObject({ ok: true });
+    expect(timelineDoc(f.docs, 'intro')!.tempo).toEqual({ bpm: 128, beatsPerBar: 4 });
+    expect(timelineDoc(f.docs, 'intro')!.audio?.volume).toBe(0.25);
+    for (const [op, where] of [
+      [{ op: 'set', path: ['tempo', 'bpm'], value: 1000 }, '$.tempo.bpm'],
+      [{ op: 'set', path: ['tempo', 'beatsPerBar'], value: 33 }, '$.tempo.beatsPerBar'],
+      [{ op: 'set', path: ['audio', 'volume'], value: -1 }, '$.audio.volume'],
+    ] as const) {
+      const e = fail(await f.call('timeline.apply', { name: 'intro', ops: [op] }));
+      expect(e.code).toBe('invalid');
+      expect((e.data?.['problems'] as { path: string }[]).map((p) => p.path)).toContain(where);
+    }
+    expect(timelineDoc(f.docs, 'intro')!.tempo?.bpm).toBe(128);
+  });
+
   it('unknown / missing name, a bad file on disk and an open transaction', async () => {
     const f = fixture();
     const miss = fail(await f.call('timeline.apply', { name: 'nope', ops: [dur(1)] }));

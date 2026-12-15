@@ -98,6 +98,23 @@ describe('serializeTimelineFile: canonical layout and round-trip', () => {
     ) as typeof t;
     expect(serializeTimelineFile(shuffled)).toBe(serializeTimelineFile(t));
   });
+  it('audio (with volume) and tempo: one line each, after easings, before tracks (0037 §1)', () => {
+    const t = createTimelineAsset(48_000);
+    t.tempo = { offset: 2400, bpm: 128, beatsPerBar: 4 };
+    t.audio = { volume: 0.5, offset: -2400, file: 'audio/a.wav' };
+    t.easings = {};
+    const text = serializeTimelineFile(t);
+    expect(text).toContain(
+      `  "easings": {},
+  "audio": {"file": "audio/a.wav", "offset": -2400, "volume": 0.5},
+  "tempo": {"bpm": 128, "beatsPerBar": 4, "offset": 2400},
+  "tracks": []
+`,
+    );
+    const r = parseTimelineFile(text);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(serializeTimelineFile(r.timeline)).toBe(text);
+  });
   it('layout: fixed key order, a key or marker per line, number arrays on one line', () => {
     const t = createTimelineAsset(48_000);
     t.tracks.push(

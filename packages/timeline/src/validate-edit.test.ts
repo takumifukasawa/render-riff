@@ -80,6 +80,24 @@ describe('validateTimelineEdit: targeted cases', () => {
       expectSame(prev, apply(prev, ops));
   });
 
+  it('checks tempo and audio.volume edits (0037 §1): set, bad value, remove', () => {
+    const prev = fullTimeline();
+    const withTempo = apply(prev, [{ op: 'set', path: ['tempo'], value: { bpm: 128 } }]);
+    expect(validateTimelineEdit(prev, withTempo).ok).toBe(true);
+    expectSame(prev, withTempo);
+    for (const ops of [
+      [{ op: 'set', path: ['tempo', 'bpm'], value: 5 }],
+      [{ op: 'set', path: ['tempo', 'beatsPerBar'], value: 0 }],
+      [{ op: 'set', path: ['audio', 'volume'], value: 2 }],
+    ] as DocOp[][]) {
+      const next = apply(withTempo, ops);
+      expect(validateTimelineEdit(withTempo, next).ok, JSON.stringify(ops)).toBe(false);
+      expectSame(withTempo, next);
+    }
+    const removed = apply(withTempo, [{ op: 'remove', path: ['tempo'] }]);
+    expect(validateTimelineEdit(withTempo, removed).ok).toBe(true);
+  });
+
   it('fully checks a track that was moved to another index or reinserted', () => {
     const prev = fullTimeline();
     const t0 = prev.tracks[0]!;

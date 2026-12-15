@@ -11,6 +11,10 @@ import {
   CUSTOM_EASING_PREFIX,
   MAX_CURVE_KEYS,
   MAX_MARKER_ARG_BYTES,
+  MAX_TEMPO_BPM,
+  MIN_TEMPO_BPM,
+  MAX_BEATS_PER_BAR,
+  DEFAULT_BEATS_PER_BAR,
   MAX_TIMELINE_TRACKS,
   NAMED_EASINGS,
   TIMELINE_FILE_FORMAT,
@@ -490,6 +494,7 @@ const TOP_KEYS = [
   'duration',
   'easings',
   'audio',
+  'tempo',
   'tracks',
 ];
 
@@ -499,6 +504,28 @@ function isAudioPath(v: unknown): boolean {
     .split('/')
     .slice(1)
     .every((s) => s.length > 0 && s !== '.' && s !== '..');
+}
+
+/** `tempo` (0037 §1): `{bpm, beatsPerBar?, offset?}`. */
+function checkTempo(cx: Cx, t: unknown): void {
+  if (!isPlainObject(t)) {
+    fail(cx, '$.tempo', 'tempo must be {bpm, beatsPerBar?, offset?}');
+    return;
+  }
+  onlyKeys(cx, t, '$.tempo', ['bpm', 'beatsPerBar', 'offset']);
+  const bpm = t['bpm'];
+  if (!isFiniteNumber(bpm) || bpm < MIN_TEMPO_BPM || bpm > MAX_TEMPO_BPM)
+    fail(cx, '$.tempo.bpm', `bpm must be a number in ${MIN_TEMPO_BPM}..${MAX_TEMPO_BPM}`);
+  if ('beatsPerBar' in t) {
+    const b = t['beatsPerBar'];
+    if (!Number.isInteger(b) || (b as number) < 1 || (b as number) > MAX_BEATS_PER_BAR)
+      fail(
+        cx,
+        '$.tempo.beatsPerBar',
+        `beatsPerBar must be an integer in 1..${MAX_BEATS_PER_BAR} (default ${DEFAULT_BEATS_PER_BAR})`,
+      );
+  }
+  if ('offset' in t) checkTick(cx, t['offset'], '$.tempo.offset', 'offset');
 }
 
 function checkTimeModel(cx: Cx, raw: Obj): void {
@@ -631,14 +658,21 @@ function validateWith(raw: unknown, known: ReadonlySet<unknown> | null): Timelin
 
   if ('audio' in raw) {
     const a = raw['audio'];
-    if (!isPlainObject(a)) fail(cx, '$.audio', 'audio must be {file, offset?}');
+    if (!isPlainObject(a)) fail(cx, '$.audio', 'audio must be {file, offset?, volume?}');
     else {
-      onlyKeys(cx, a, '$.audio', ['file', 'offset']);
+      onlyKeys(cx, a, '$.audio', ['file', 'offset', 'volume']);
       if (!isAudioPath(a['file']))
         fail(cx, '$.audio.file', 'file must be a path under audio/ (e.g. audio/track.wav)');
       if ('offset' in a) checkTick(cx, a['offset'], '$.audio.offset', 'offset');
+      if ('volume' in a) {
+        const v = a['volume'];
+        if (!isFiniteNumber(v) || v < 0 || v > 1)
+          fail(cx, '$.audio.volume', 'volume must be a number in 0..1 (default 1)');
+      }
     }
   }
+
+  if ('tempo' in raw) checkTempo(cx, raw['tempo']);
 
   if ('easings' in raw) {
     const e = raw['easings'];

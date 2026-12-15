@@ -3,7 +3,12 @@
  * the playhead `T` is a float64 tick count. `tickResolution` = ticks per second,
  * `ticksPerFrame = tickResolution × den / num` must be an integer. Conversions are unrounded.
  */
-import type { FrameRate, TimelineEvaluation } from './types';
+import {
+  DEFAULT_BEATS_PER_BAR,
+  type FrameRate,
+  type TimelineEvaluation,
+  type TimelineTempo,
+} from './types';
 
 export const INT32_MIN = -(2 ** 31);
 export const INT32_MAX = 2 ** 31 - 1;
@@ -57,3 +62,76 @@ export function evaluationTicks(
 /** The nearest display frame boundary (editing snaps to display frames). */
 export const snapTicksToFrame = (ticks: number, ticksPerFrameValue: number): number =>
   Math.round(ticks / ticksPerFrameValue) * ticksPerFrameValue;
+
+// ---- tempo grid (0037 §4.2) ---------------------------------------------------------------------
+
+/** Ticks per beat (unrounded): `60 / bpm × tickResolution`. */
+export const ticksPerBeat = (tempo: TimelineTempo, tickResolution: number): number =>
+  (60 / tempo.bpm) * tickResolution;
+
+/**
+ * The tick of beat `n` (0 = bar 1 beat 1, any integer; negative = before `offset`):
+ * `round(offset + n × 60 / bpm × tickResolution)` (0028 §1 rounding). A fractional `n` gives the
+ * rounded tick of that fraction of the grid (quarter beats: `n = k / 4`).
+ */
+export const beatTick = (tempo: TimelineTempo, tickResolution: number, n: number): number =>
+  Math.round((tempo.offset ?? 0) + n * ticksPerBeat(tempo, tickResolution));
+
+/** The tick of `bar.beat` (both 1-based; bars before `offset` are 0, -1, ...). */
+export const barBeatTick = (
+  tempo: TimelineTempo,
+  tickResolution: number,
+  bar: number,
+  beat: number,
+): number =>
+  beatTick(
+    tempo,
+    tickResolution,
+    (bar - 1) * (tempo.beatsPerBar ?? DEFAULT_BEATS_PER_BAR) + beat - 1,
+  );
+
+/**
+ * Where `tick` lies on the grid: `beatIndex` = the beat `n` with `beatTick(n) <= tick <
+ * beatTick(n + 1)` (rounded beat ticks, so a beat's own tick is that beat), `bar` / `beat`
+ * 1-based (DAW numbering: bar 0, -1, ... before `offset`), `fraction` 0..1 inside the beat.
+ */
+export type BarBeat = { bar: number; beat: number; beatIndex: number; fraction: number };
+
+export function barBeatAt(tempo: TimelineTempo, tickResolution: number, tick: number): BarBeat {
+  const per = ticksPerBeat(tempo, tickResolution);
+  let n = Math.floor((tick - (tempo.offset ?? 0)) / per);
+  // the beat ticks are rounded: step to the beat whose rounded range holds `tick`
+  while (beatTick(tempo, tickResolution, n) > tick) n--;
+  while (beatTick(tempo, tickResolution, n + 1) <= tick) n++;
+  const a = beatTick(tempo, tickResolution, n);
+  const b = beatTick(tempo, tickResolution, n + 1);
+  const bpb = tempo.beatsPerBar ?? DEFAULT_BEATS_PER_BAR;
+  const barIndex = Math.floor(n / bpb);
+  return {
+    bar: barIndex + 1,
+    beat: n - barIndex * bpb + 1,
+    beatIndex: n,
+    fraction: (tick - a) / (b - a),
+  };
+}
+
+/** `bar.beat` text (`17.3`) of the beat holding `tick`. */
+export function formatBarBeat(tempo: TimelineTempo, tickResolution: number, tick: number): string {
+  const p = barBeatAt(tempo, tickResolution, tick);
+  return `${p.bar}.${p.beat}`;
+}
+
+/**
+ * The nearest `1 / division` of a beat (default 4: a quarter beat, 0037 §4.4), as a rounded tick.
+ * A tick it returned snaps to itself.
+ */
+export function snapTickToBeat(
+  tempo: TimelineTempo,
+  tickResolution: number,
+  tick: number,
+  division = 4,
+): number {
+  const per = ticksPerBeat(tempo, tickResolution) / division;
+  const k = Math.round((tick - (tempo.offset ?? 0)) / per);
+  return beatTick(tempo, tickResolution, k / division);
+}

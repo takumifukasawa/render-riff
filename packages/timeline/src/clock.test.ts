@@ -125,7 +125,8 @@ describe('clock', () => {
 });
 
 describe('event pass', () => {
-  const ms = [mk(300), mk(0), mk(100), mk(200), mk(100, 'm100b')];
+  // a track's markers are in tick order (validation); same tick in list order
+  const ms = [mk(0), mk(100), mk(100, 'm100b'), mk(200), mk(300)];
 
   it('start frame includes tick 0, in tick order', () => {
     const c = createTimelineClock(RES, 1000);
@@ -151,7 +152,7 @@ describe('event pass', () => {
     stepTimelineClock(c, 0.1);
     expect(fired(c, ms)).toEqual(['m100', 'm100b']);
     stepTimelineClock(c, 0.1); // (150, 250]
-    expect(fired(c, [mk(260), mk(160), mk(210)])).toEqual(['m160', 'm210']);
+    expect(fired(c, [mk(160), mk(210), mk(260)])).toEqual(['m160', 'm210']);
   });
 
   it('seek, pause and the frame after a seek-to-marker fire nothing', () => {
@@ -169,21 +170,25 @@ describe('event pass', () => {
     expect(fired(c, ms)).toEqual([]); // seek to 0 is not a start
   });
 
-  it('loop wrap: (prev, end) then [0, T]', () => {
+  it('loop wrap: (prev, end) then [0, T], in pass order', () => {
     const c = createTimelineClock(RES, 1000, 'loop');
-    seekTimelineClock(c, 950);
     stepTimelineClock(c, 0);
+    stepTimelineClock(c, 0.1);
+    seekTimelineClock(c, 900);
+    stepTimelineClock(c, 0);
+    stepTimelineClock(c, 0.05); // armed [900, 950]
     stepTimelineClock(c, 0.1); // 950 -> 1050 wraps to 50
     const m = [mk(0), mk(50), mk(51), mk(900), mk(960), mk(1000)];
-    // 1000 == tick 0 of the next loop: not fired at the end edge, fired as tick 0 only
-    expect(fired(c, m)).toEqual(['m0', 'm50', 'm960']);
+    // 1000 == tick 0 of the next loop: not fired at the end edge, fired as tick 0 only;
+    // the markers before the end come first (0037 §3.7 "in tick order from prev")
+    expect(fired(c, m)).toEqual(['m960', 'm0', 'm50']);
   });
 
   it('hold end frame fires markers up to and including duration', () => {
     const c = createTimelineClock(RES, 1000);
     seekTimelineClock(c, 950);
     stepTimelineClock(c, 0);
-    stepTimelineClock(c, 0.1);
+    stepTimelineClock(c, 0.1); // armed [950, 1000]
     expect(fired(c, [mk(960), mk(1000), mk(1001)])).toEqual(['m960', 'm1000']);
     stepTimelineClock(c, 0.1);
     expect(fired(c, [mk(1000)])).toEqual([]);
