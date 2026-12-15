@@ -378,6 +378,10 @@ input.rr-text.rr-number {
 .rr-menu {
   min-width: 11rem;
   padding: var(--vj-space-1) 0;
+  /* a long menu scrolls instead of running past the window (the position keeps it inside) */
+  max-height: calc(100vh - var(--vj-space-4));
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .rr-menu-heading {
   padding: var(--vj-space-1) var(--vj-space-2) var(--vj-space-0);
@@ -397,6 +401,10 @@ input.rr-text.rr-number {
   border-top: var(--vj-border-w) solid var(--vj-panel-border);
   color: var(--vj-panel-fg-muted);
   font-size: var(--vj-type-size-xs);
+  /* stays in view at the bottom of a scrolled menu */
+  position: sticky;
+  bottom: 0;
+  background: var(--vj-control-bg);
 }
 .rr-menu-key {
   color: var(--vj-panel-fg-muted);

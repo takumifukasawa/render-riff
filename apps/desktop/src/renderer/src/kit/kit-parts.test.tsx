@@ -259,6 +259,49 @@ describe('DropdownMenu', () => {
   });
 });
 
+describe('Menu scrolling (UX2)', () => {
+  it('a long menu is capped to the window height and scrolls (kit.css tokens, not a per-caller style)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const kit = readFileSync(join(import.meta.dirname, 'kit.css'), 'utf8');
+    const at = kit.indexOf('\n.rr-menu {');
+    expect(at).toBeGreaterThan(-1);
+    const block = kit.slice(at, kit.indexOf('}', at));
+    expect(block).toMatch(/max-height:\s*calc\(100vh - /);
+    expect(block).toMatch(/overflow-y:\s*auto/);
+  });
+
+  it('keyboard movement scrolls the focused item into view (nearest)', async () => {
+    const { Menu } = await import('./index');
+    const scrolled: string[] = [];
+    const proto = HTMLElement.prototype as { scrollIntoView?: (o?: unknown) => void };
+    const prev = proto.scrollIntoView;
+    proto.scrollIntoView = function (this: HTMLElement, o?: unknown) {
+      scrolled.push(`${this.textContent}:${JSON.stringify(o)}`);
+    };
+    try {
+      render(
+        <Menu
+          aria-label="Long"
+          testId="lm"
+          x={0}
+          y={0}
+          items={Array.from({ length: 40 }, (_, i) => ({ id: `i${i}`, label: `Item ${i}` }))}
+          onRun={() => {}}
+          onClose={() => {}}
+        />,
+      );
+      scrolled.length = 0;
+      key(q('[role="menu"]'), 'End');
+      expect(document.activeElement?.textContent).toBe('Item 39');
+      expect(scrolled).toEqual(['Item 39:{"block":"nearest"}']);
+    } finally {
+      if (prev) proto.scrollIntoView = prev;
+      else delete proto.scrollIntoView;
+    }
+  });
+});
+
 describe('Tooltip', () => {
   it('shows after the delay with aria-describedby and hides on Escape / leave', () => {
     vi.useFakeTimers();

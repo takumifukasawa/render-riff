@@ -69,7 +69,7 @@ export function TimelineEditBar({ addKeyRef, ...p }: TimelineEditBarProps) {
   const apply = (ops: DocOp[], label: string) =>
     ops.length === 0 ? report(null) : report(target.apply(ops, label));
 
-  const entityChoices = entity ? entityTrackChoices(entity, p.registry) : [];
+  const entityChoices = entity ? entityTrackChoices(entity, p.registry, asset) : [];
   const paramChoices = p.params ? paramTrackChoices(asset, p.params) : [];
   const choices = new Map<string, TrackChoice>(
     [...entityChoices, ...paramChoices].map((c) => [c.id, c]),

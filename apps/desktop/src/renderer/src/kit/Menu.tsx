@@ -2,7 +2,8 @@
  * Menu (UI01): the context menu / dropdown popup, generalised from the Hierarchy RowMenu (SC06).
  * Keyboard: the first enabled item is focused, Up / Down / Home / End move (menu-model.ts), type-
  * ahead, Enter / Space run the item, Escape and Tab close it (the owner returns the focus); a
- * pointer press elsewhere closes it. Drawn in a portal at a fixed position kept inside the window.
+ * pointer press elsewhere closes it. A menu taller than the window scrolls (max-height in kit.css;
+ * the keys scroll the focused item into view). Drawn in a portal at a fixed position kept inside the window.
  * `DropdownMenu` = a button that opens it below itself.
  */
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
@@ -128,7 +129,10 @@ export function Menu(p: MenuProps) {
         if (next === null) return;
         e.preventDefault();
         e.stopPropagation();
-        buttons.current[next]?.focus({ preventScroll: true });
+        const b = buttons.current[next];
+        b?.focus({ preventScroll: true });
+        // a long menu scrolls (kit.css): keep the focused item visible
+        b?.scrollIntoView?.({ block: 'nearest' });
       }}
     >
       {p.items.map((item, i) => {
