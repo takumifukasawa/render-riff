@@ -158,8 +158,13 @@ describe('row picker nodes', () => {
     ]);
     const groups = bindingTrackGroups(child, registry, a, 'Child');
     const nodes = rowPickerNodes(groups);
-    expect(nodes.map((n) => n.label)).toEqual(['Transform', 'Spin', 'Activation']);
-    expect(groupIds(nodes)).toEqual(['pgroup:transform', 'pgroup:spin', 'pgroup:activation']);
+    expect(nodes.map((n) => n.label)).toEqual(['Transform', 'Spin', 'Activation', 'Events']);
+    expect(groupIds(nodes)).toEqual([
+      'pgroup:transform',
+      'pgroup:spin',
+      'pgroup:activation',
+      'pgroup:events',
+    ]);
     expect(nodes[0]!.children![0]).toMatchObject({
       id: 'prop:transform.t',
       label: 'Position',
@@ -174,13 +179,13 @@ describe('row picker nodes', () => {
 });
 
 describe('CA0 (decision 0037 §2.2, §5.1): the Audio / Events leaf slots', () => {
-  it('the picker offers no Audio leaf and no Events group until slice C fills the slots', () => {
+  it('the picker offers no Audio leaf until slice C fills the slot (CA7 filled Events)', () => {
     const m = model(asset());
     expect(m.audio).toBeNull();
     expect(toolbarPickerNodes(m).map((n) => n.id)).toEqual(['entities', 'params']);
     expect(toolbarPick(m, AUDIO_LEAF)).toBeNull();
     const groups = bindingTrackGroups(child, registry, asset(), 'Child');
-    expect(groups.map((g) => g.id)).not.toContain('events');
+    expect(groups.map((g) => g.id).at(-1)).toBe('events');
   });
 
   it('an offered Audio leaf comes after Scene params and adds audio; taken, it is disabled', () => {
