@@ -270,6 +270,23 @@ input.rr-text.rr-number {
   caret-color: var(--vj-control-caret);
 }
 
+/* combobox (CA7): an editable field with suggestions; warn = a value the caller does not know */
+.rr-combobox {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+.rr-combobox[data-tone='warn'] > .rr-text {
+  border-color: var(--vj-state-warn-border);
+  color: var(--vj-state-warn-border);
+}
+.rr-option-detail {
+  flex: 0 1 auto;
+  max-width: 50%;
+  color: var(--vj-panel-fg-muted);
+  font-size: var(--vj-type-size-xs);
+}
+
 /* select */
 .rr-select-wrap {
   position: relative;
