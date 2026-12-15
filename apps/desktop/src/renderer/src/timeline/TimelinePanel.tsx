@@ -27,6 +27,10 @@
  * the transport on the shown director and the Preview toggle (preview-boot.ts); a press on the
  * ruler away from the end line scrubs the playhead. The root is the timeline commands' focus scope
  * and registers the panel hook (commands-panel.ts) while it edits.
+ *
+ * AT4 (decision 0036): each entity row and the Scene params row carry a `+` (kit TrackRow end slot)
+ * and a row menu ("Add track…") that open their picker (drawn by TimelineEditBar); an empty entity
+ * row shows a lane hint; an empty timeline says how to add the first row.
  */
 import {
   useCallback,
@@ -45,7 +49,9 @@ import {
   IconButton,
   Menu,
   Notice,
+  pointRect,
   readTimelineTokens,
+  rectOf,
   Select,
   ScrollArea,
   TimelineCanvas,
@@ -76,6 +82,7 @@ import {
   type TimelinePanelTransport,
 } from './commands-panel';
 import { deleteSelectionOps } from './gesture-keys';
+import { rowAddBlocked } from './edit-tracks';
 import { createNewTimeline } from './new-timeline';
 import { createPanelTransport, stepTick } from './panel-transport';
 import { setTimelinePreview } from './preview-boot';
@@ -95,7 +102,7 @@ import {
 import type { EditTarget } from './edit-target';
 import type { KeyRef } from './gesture-refs';
 import { TimelineDetail, useNumberEdit } from './TimelineDetail';
-import { TimelineEditBar } from './TimelineEditBar';
+import { rowAddTestId, TimelineEditBar, type TrackPickerControl } from './TimelineEditBar';
 import { TimelineCurves } from './TimelineCurves';
 import {
   frameCurves,
@@ -168,6 +175,7 @@ import {
   zoomAround,
   ZOOM_STEP,
   type FlatRow,
+  type Row,
   type Viewport,
 } from './view-model';
 
@@ -191,6 +199,10 @@ export function TimelinePanel() {
   const scene = view?.scene ?? null;
   const picked = useSelection();
   const entityId = picked.find((x) => x.kind === 'entity')?.id ?? null;
+  const selectedIds = useMemo(
+    () => picked.filter((x) => x.kind === 'entity').map((x) => x.id),
+    [picked],
+  );
 
   // TB7c: which timeline (0029 §7 U2): the selection's director wins when the selection changes
   const [choice, setChoice] = useState<PanelChoice>(null);
@@ -254,11 +266,13 @@ export function TimelinePanel() {
             colorIds: params?.colorIds ?? null,
             refreshParams: refresh,
             entity,
+            selectedIds,
+            outputLinked: () => getAppRecordEnv()?.linked() ?? true,
             registry: appSceneRegistry,
             readValues,
           }
         : null,
-    [docView, name, params, refresh, entity, readValues],
+    [docView, name, params, refresh, entity, selectedIds, readValues],
   );
 
   // TB7c: the toolbar Select and New timeline
@@ -434,6 +448,10 @@ export type TimelineEdit = {
   refreshParams: () => void;
   /** The entity selected in the scene (+ Track / Rebind). */
   entity: Entity | null;
+  /** AT4: the Hierarchy selection (entity ids; listed first in the `+ Track` picker). */
+  selectedIds?: readonly string[];
+  /** AT4: an output window is linked (read when a picker opens). */
+  outputLinked?: () => boolean;
   registry: SceneRegistry;
   /** RB2 (0029 D2): the values a new key takes, read at the press (absent: the scene's, at once). */
   readValues?: ((need: KeyValueNeed) => Promise<KeyValues>) | undefined;
@@ -664,6 +682,16 @@ function TimelineViewBody({
     () => (rowSel ? (rows.find((r) => r.row.id === rowSel)?.row ?? null) : null),
     [rows, rowSel],
   );
+  const rowById = useCallback(
+    (id: string) => rows.find((r) => r.row.id === id)?.row ?? null,
+    [rows],
+  );
+  // AT4 (0036 §3): a row's `+` selects the row and opens its picker next to the `+`
+  const openRowPicker = (row: Row, el: Element) => {
+    setRowSel(row.id);
+    pickerRef.current?.openRow(row, rectOf(el));
+  };
+  const [rowMenu, setRowMenu] = useState<{ row: Row; x: number; y: number } | null>(null);
   // ---- CE5a: the Curves view (0033): shown set (sticky), framing, previous / next key ---------------
   const framed = useRef(false);
   const selectedKeyIds = useMemo(() => keyRefIds(selection.keys), [selection.keys]);
@@ -998,13 +1026,31 @@ function TimelineViewBody({
   };
 
   // TB7c: the commands that need the panel (TB5 commands-panel.ts) while it edits a timeline
-  const actions = useRef({ addKey: (): unknown => null, deleteSelection: (): unknown => null });
+  const actions = useRef({
+    addKey: (): unknown => null,
+    deleteSelection: (): unknown => null,
+    addTrack: (): unknown => null,
+    addTrackToRow: (): unknown => null,
+  });
   const addKeyRef = useRef<(() => unknown) | null>(null);
+  const pickerRef = useRef<TrackPickerControl | null>(null);
   actions.current = {
     addKey: () => {
       if (!target) return panelUnavailable(READ_ONLY);
-      if (!addKeyRef.current) return hint('Select a track row to key');
+      if (!addKeyRef.current)
+        // 0036 §6: an empty entity row / the Scene params row has nothing to key
+        return hint(selectedRow ? 'Select a property row to key' : 'Select a track row to key');
       return addKeyRef.current();
+    },
+    addTrack: () => {
+      if (!target || !pickerRef.current) return panelUnavailable(READ_ONLY);
+      pickerRef.current.openToolbar();
+    },
+    addTrackToRow: () => {
+      if (!target || !pickerRef.current) return panelUnavailable(READ_ONLY);
+      const why = selectedRow ? rowAddBlocked(selectedRow) : 'Select an entity row';
+      if (why !== null) return hint(why);
+      pickerRef.current.openRow(selectedRow!, null);
     },
     deleteSelection: () => {
       if (!target) return panelUnavailable(READ_ONLY);
@@ -1177,6 +1223,8 @@ function TimelineViewBody({
         director: () => directorRef.current ?? undefined,
         addKey: () => actions.current.addKey(),
         deleteSelection: () => actions.current.deleteSelection(),
+        addTrack: () => actions.current.addTrack(),
+        addTrackToRow: () => actions.current.addTrackToRow(),
         frameAll: () => frameAllRef.current(),
         curvesShown: () => modeRef.current === 'curves',
         toggleCurves: () => curvesActions.current.toggle(),
@@ -1309,9 +1357,14 @@ function TimelineViewBody({
             director={director?.data}
             registry={edit.registry}
             entity={edit.entity}
+            selectedIds={edit.selectedIds}
+            outputLinked={edit.outputLinked}
             params={edit.params}
             onOpenTrackMenu={edit.refreshParams}
             row={selectedRow}
+            rowById={rowById}
+            onSelectRow={setRowSel}
+            pickerRef={pickerRef}
             playheadTick={playheadNow}
             report={report}
             hint={hint}
@@ -1395,6 +1448,33 @@ function TimelineViewBody({
           }}
         />
       )}
+      {rowMenu && (
+        <Menu
+          items={[
+            {
+              id: 'addTrack',
+              label: 'Add track…',
+              testId: 'timeline-rowmenu-add',
+              ...(rowAddBlocked(rowMenu.row) === null
+                ? {}
+                : { enabled: false, reason: rowAddBlocked(rowMenu.row)! }),
+            },
+          ]}
+          x={rowMenu.x}
+          y={rowMenu.y}
+          aria-label="Track row actions"
+          testId="timeline-rowmenu"
+          onRun={() => {
+            const m = rowMenu;
+            setRowMenu(null);
+            pickerRef.current?.openRow(m.row, pointRect(m.x, m.y));
+          }}
+          onClose={(refocus) => {
+            setRowMenu(null);
+            if (refocus) focusPanel();
+          }}
+        />
+      )}
       {keyMenu && (
         <Menu
           items={keyMenuItems()}
@@ -1427,7 +1507,7 @@ function TimelineViewBody({
                   className="rr-truncate text-xs text-vj-panel-fg-muted"
                   data-testid="timeline-no-tracks"
                 >
-                  {target ? 'No tracks: select an entity, then + Track' : 'No tracks'}
+                  {target ? NO_TRACKS_HINT : 'No tracks'}
                 </span>
               )}
               <TrackRows
@@ -1439,6 +1519,8 @@ function TimelineViewBody({
                 selected={target || mode === 'curves' ? rowSel : null}
                 onSelect={target || mode === 'curves' ? setRowSel : undefined}
                 dimOf={dimOf}
+                onAdd={target ? openRowPicker : undefined}
+                onRowMenu={target ? (r, x, y) => setRowMenu({ row: r, x, y }) : undefined}
               />
             </div>
           </ScrollArea>
@@ -1543,6 +1625,9 @@ function TimelineViewBody({
                 />
               </Tooltip>
             )}
+            {mode === 'dope' && target && (
+              <EmptyRowHints rows={rows} scrollTop={scrollTop} viewH={lanes.h} rowH={rowH} />
+            )}
             {mode === 'curves' && session ? (
               <TimelineCurves
                 asset={asset}
@@ -1589,6 +1674,37 @@ function TimelineViewBody({
 /** Row count rendered before the row height is known (first layout pass). */
 const FIRST_PASS_ROWS = 64;
 
+/** 0036 §7: the track list of an editable timeline without rows. */
+const NO_TRACKS_HINT =
+  '+ Track adds an entity or a scene param; a key marker in the Inspector adds a track for its field';
+
+/** 0036 §7: an empty entity row's lane says how to fill it (visible rows only). */
+function EmptyRowHints(p: {
+  rows: readonly FlatRow[];
+  scrollTop: number;
+  viewH: number;
+  rowH: number;
+}) {
+  if (p.rowH <= 0) return null;
+  const { first, last } = visibleRowWindow(p.scrollTop, p.viewH, p.rowH, p.rows.length);
+  const out = [];
+  for (let i = first; i < last; i++) {
+    const r = p.rows[i]!.row;
+    if (r.kind !== 'binding' || r.children.length > 0) continue;
+    out.push(
+      <span
+        key={r.id}
+        className="rr-truncate rr-tl-lane-hint"
+        data-testid={`timeline-lane-hint-${r.id}`}
+        style={{ top: i * p.rowH - p.scrollTop, height: p.rowH }}
+      >
+        + adds a property
+      </span>,
+    );
+  }
+  return <>{out}</>;
+}
+
 function TrackRows(p: {
   rows: readonly FlatRow[];
   scrollTop: number;
@@ -1600,6 +1716,10 @@ function TrackRows(p: {
   onSelect?: ((id: string) => void) | undefined;
   /** CE5b (0033 D6): why a row is dimmed in Curves (undefined: Dope). */
   dimOf?: ((row: FlatRow['row']) => string | null) | undefined;
+  /** AT4 (0036 §3): the `+` of an entity / Scene params row (absent: read-only, no `+`). */
+  onAdd?: ((row: Row, el: Element) => void) | undefined;
+  /** AT4: a right-click on an entity / Scene params row (the row menu). */
+  onRowMenu?: ((row: Row, x: number, y: number) => void) | undefined;
 }) {
   const { first, last } =
     p.rowH > 0
@@ -1609,6 +1729,8 @@ function TrackRows(p: {
   for (let i = first; i < last; i++) {
     const fr = p.rows[i]!;
     const r = fr.row;
+    const addable = r.kind === 'binding' || r.kind === 'group';
+    const blocked = addable ? rowAddBlocked(r) : null;
     out.push(
       <TrackRow
         key={r.id}
@@ -1624,6 +1746,32 @@ function TrackRows(p: {
         onSelect={p.onSelect ? () => p.onSelect!(r.id) : undefined}
         index={i}
         testId={`timeline-row-${r.id}`}
+        end={
+          addable && p.onAdd ? (
+            <IconButton
+              size="sm"
+              variant="ghost"
+              label={
+                blocked ??
+                (r.kind === 'group' ? 'Add a scene param track' : `Add a track to ${r.label}`)
+              }
+              data-testid={rowAddTestId(r.id)}
+              disabled={blocked !== null}
+              onClick={(e) => p.onAdd!(r, e.currentTarget)}
+            >
+              +
+            </IconButton>
+          ) : undefined
+        }
+        onContextMenu={
+          addable && p.onRowMenu
+            ? (e) => {
+                e.preventDefault();
+                p.onSelect?.(r.id);
+                p.onRowMenu!(r, e.clientX, e.clientY);
+              }
+            : undefined
+        }
       />,
     );
   }

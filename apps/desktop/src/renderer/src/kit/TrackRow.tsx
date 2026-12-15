@@ -3,7 +3,10 @@
  * the one selection look) with an indent per `depth`, an expand toggle, a kind mark and a
  * truncating label. A `problem` row is red and carries the reason as its tooltip. The row height is
  * `--vj-size-timeline-row` for every row, so the list lines up with the lanes drawn next to it.
+ * AT4 (decision 0036 §3): `end` is a fixed-size slot at the right end (a row's `+`), dim until the
+ * row is hovered or selected; reserved whenever given, so the label width never jumps (0017).
  */
+import type { MouseEvent, ReactNode } from 'react';
 import { ListRow } from './ListRow';
 
 export type TrackRowKind =
@@ -27,6 +30,10 @@ export type TrackRowProps = {
   /** Line number from the top of the list: the panel windows its rows, the row sits at index x row height. */
   index?: number;
   testId?: string;
+  /** The right-end slot (the row's `+`); its presses do not select the row. */
+  end?: ReactNode;
+  /** A right-click on the row (the panel's row menu). */
+  onContextMenu?: (e: MouseEvent) => void;
 };
 
 export function TrackRow({
@@ -42,6 +49,8 @@ export function TrackRow({
   onSelect,
   index,
   testId,
+  end,
+  onContextMenu,
 }: TrackRowProps) {
   return (
     <ListRow
@@ -59,6 +68,7 @@ export function TrackRow({
       data-testid={testId}
       style={{ ['--rr-i' as string]: index ?? 0, ['--rr-depth' as string]: depth }}
       onClick={onSelect}
+      onContextMenu={onContextMenu}
     >
       <ListRow
         as="button"
@@ -77,6 +87,11 @@ export function TrackRow({
       </ListRow>
       <span className="rr-track-mark" aria-hidden />
       <span className="rr-truncate rr-track-label">{label}</span>
+      {end !== undefined && (
+        <span className="rr-track-end" onClick={(e) => e.stopPropagation()}>
+          {end}
+        </span>
+      )}
     </ListRow>
   );
 }

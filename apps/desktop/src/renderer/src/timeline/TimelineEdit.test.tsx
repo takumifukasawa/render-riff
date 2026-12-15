@@ -12,6 +12,7 @@ import { applyTimelineSnapshot, createTimelineDocs, timelineDoc, type TimelineDo
 import { docsEditTarget } from './edit-target';
 import { gestureAsset } from './gesture-fixtures';
 import { TimelineView, type TimelineEdit, type TimelineViewProps } from './TimelinePanel';
+import { getTimelinePanel } from './commands-panel';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -187,17 +188,12 @@ describe('Timeline panel editing (DOM)', () => {
     expect([at(0), at(1), at(2)]).toEqual([40, 50, 1]);
   });
 
-  it('Remove drops the selected row tracks; + Track adds one from the selected entity', () => {
+  it('Remove drops the selected row tracks', () => {
     const docs = docsWith(gestureAsset());
     rerender(docs);
     act(() => tid('timeline-row-param:p1').click());
     act(() => tid('timeline-remove-track').click());
     expect(timelineDoc(docs, 'a')!.tracks.map((t) => t.id)).toEqual(['mv', 'act']);
-    rerender(docs);
-    act(() => tid('timeline-add-track').click());
-    act(() => tid('timeline-add-transform.s').click());
-    const added = timelineDoc(docs, 'a')!.tracks.find((t) => t.id === 'Cam.s');
-    expect(added).toMatchObject({ kind: 'property', binding: 'Cam' });
   });
 
   it('the duration field: a typed value is one edit in display frames', () => {
@@ -276,5 +272,142 @@ describe('Timeline panel editing (DOM)', () => {
     act(() => root.render(<TimelineView {...p} edit={edit} />));
     act(() => tid('timeline-reload').click());
     expect(reloads).toBe(1);
+  });
+});
+
+/** AT4 (decision 0036 §2 / §3 / §7 / §9): `+ Track`, the rows' `+` and their pickers. */
+describe('Timeline panel: adding tracks in two steps (DOM)', () => {
+  const key = (el: Element, k: string) =>
+    act(() => void el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })));
+  const has = (id: string) => document.querySelector(`[data-testid="${id}"]`) !== null;
+  const ghost = (binding: string) => {
+    const a = gestureAsset();
+    a.tracks = [{ id: binding, kind: 'property', binding, clips: [] }];
+    return a;
+  };
+
+  it('+ Track > Enter adds the selected entity as an empty row, then its picker adds a property', () => {
+    const empty = gestureAsset();
+    empty.tracks = [];
+    const docs = docsWith(empty);
+    rerender(docs);
+    expect(tid('timeline-no-tracks').textContent).toMatch(
+      /\+ Track adds an entity or a scene param/,
+    );
+    act(() => tid('timeline-add-track').click());
+    // the Hierarchy selection is the active item: Enter adds it
+    expect(tid('timeline-add-track-picker-item-entity:e1').hasAttribute('data-active')).toBe(true);
+    key(tid('timeline-add-track-picker-search'), 'Enter');
+    expect(timelineDoc(docs, 'a')!.tracks).toEqual([
+      { id: 'Cam', kind: 'property', binding: 'Cam', clips: [] },
+    ]);
+    rerender(docs);
+    expect(has('timeline-add-track-picker')).toBe(false);
+    expect(tid('timeline-row-binding:Cam').hasAttribute('data-selected')).toBe(true);
+    // the row's property picker is open, grouped like the Inspector
+    expect(tid('timeline-prop-picker-item-pgroup:transform').textContent).toBe('Transform');
+    act(() => tid('timeline-prop-picker-item-prop:transform.s').click());
+    expect(has('timeline-prop-picker')).toBe(false);
+    const added = timelineDoc(docs, 'a')!.tracks.find((t) => t.id === 'Cam.s');
+    expect(added).toMatchObject({ kind: 'property', binding: 'Cam' });
+  });
+
+  it('Escape on the new row picker leaves the empty row', () => {
+    const empty = gestureAsset();
+    empty.tracks = [];
+    const docs = docsWith(empty);
+    rerender(docs);
+    act(() => tid('timeline-add-track').click());
+    key(tid('timeline-add-track-picker-search'), 'Enter');
+    rerender(docs);
+    key(tid('timeline-prop-picker-search'), 'Escape');
+    expect(has('timeline-prop-picker')).toBe(false);
+    expect(timelineDoc(docs, 'a')!.tracks.map((t) => t.id)).toEqual(['Cam']);
+  });
+
+  it('an entity already in the timeline is listed, disabled with the reason', () => {
+    rerender(docsWith(gestureAsset()));
+    act(() => tid('timeline-add-track').click());
+    const item = tid('timeline-add-track-picker-item-entity:e1');
+    expect(item.getAttribute('aria-disabled')).toBe('true');
+    expect(item.getAttribute('aria-description')).toBe('Already in the timeline');
+  });
+
+  it('a scene param leaf adds the param track at once', () => {
+    const docs = docsWith(gestureAsset());
+    const p = props(docs);
+    const tint = { id: 'grade.tint', type: 'float' as const, range: null, tuple: 0, value: 0.3 };
+    act(() => root.render(<TimelineView {...p} edit={{ ...p.edit!, params: [tint] }} />));
+    act(() => tid('timeline-add-track').click());
+    act(() => tid('timeline-add-track-picker-item-params').click()); // expand Scene params
+    act(() => tid('timeline-add-track-picker-item-param:grade.tint').click());
+    const t = timelineDoc(docs, 'a')!.tracks.find(
+      (x) => x.kind === 'param' && x.param === 'grade.tint',
+    );
+    expect(t).toBeDefined();
+    expect(has('timeline-add-track-picker')).toBe(false);
+  });
+
+  it("a row's + opens its picker with taken properties disabled; Play keys the live value", async () => {
+    const docs = docsWith(gestureAsset());
+    const base = props(docs);
+    const live = { ...cam, transform: { t: [1, 2, 3], r: [0, 0, 0], s: [7, 8, 9] } } as Entity;
+    const edit: TimelineEdit = {
+      ...base.edit!,
+      readValues: (need) => {
+        expect(need).toEqual({ entities: ['e1'], params: false });
+        return Promise.resolve({ live: true, liveEntity: () => live, params: null });
+      },
+    };
+    act(() => root.render(<TimelineView {...base} edit={edit} />));
+    act(() => tid('timeline-plus-binding:Cam').click());
+    expect(tid('timeline-row-binding:Cam').hasAttribute('data-selected')).toBe(true);
+    const pos = tid('timeline-prop-picker-item-prop:transform.t');
+    expect(pos.getAttribute('aria-disabled')).toBe('true');
+    expect(pos.getAttribute('aria-description')).toBe('Already has a track');
+    await act(async () => tid('timeline-prop-picker-item-prop:transform.s').click());
+    const t = timelineDoc(docs, 'a')!.tracks.find((x) => x.id === 'Cam.s');
+    const curves = t?.kind === 'property' ? t.clips[0]!.curves : [];
+    expect(curves.map((c) => c.keys[0]!.value)).toEqual([7, 8, 9]);
+  });
+
+  it('an unresolved row: + disabled (Rebind first); Remove still drops its tracks by name', () => {
+    const docs = docsWith(ghost('Ghost'));
+    rerender(docs);
+    const plus = tid('timeline-plus-binding:Ghost') as HTMLButtonElement;
+    expect(plus.disabled).toBe(true);
+    expect(plus.getAttribute('aria-label')).toMatch(/^Rebind first/);
+    act(() => tid('timeline-row-binding:Ghost').click());
+    act(() => tid('timeline-remove-track').click());
+    expect(timelineDoc(docs, 'a')!.tracks).toEqual([]);
+  });
+
+  it('the row menu offers Add track…; the commands open both pickers; K on an empty row hints', () => {
+    const docs = docsWith(ghost('Cam'));
+    rerender(docs);
+    const row = tid('timeline-row-binding:Cam');
+    act(
+      () =>
+        void row.dispatchEvent(
+          new MouseEvent('contextmenu', {
+            bubbles: true,
+            cancelable: true,
+            clientX: 5,
+            clientY: 5,
+          }),
+        ),
+    );
+    act(() => tid('timeline-rowmenu-add').click());
+    expect(has('timeline-prop-picker')).toBe(true);
+    key(tid('timeline-prop-picker-search'), 'Escape');
+    const panel = getTimelinePanel()!;
+    act(() => void panel.addTrack!());
+    expect(has('timeline-add-track-picker')).toBe(true);
+    key(tid('timeline-add-track-picker-search'), 'Escape');
+    act(() => void panel.addTrackToRow!());
+    expect(has('timeline-prop-picker')).toBe(true);
+    key(tid('timeline-prop-picker-search'), 'Escape');
+    act(() => void panel.addKey());
+    expect(tid('timeline-problem').textContent).toBe('Select a property row to key');
   });
 });

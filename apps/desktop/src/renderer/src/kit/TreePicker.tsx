@@ -254,7 +254,9 @@ export function TreePickerPanel(p: TreePickerPanelProps) {
                 data-disabled={!on || undefined}
                 data-testid={`${tid}-item-${r.id}`}
                 className="rr-tpick-row"
-                style={{ ['--rr-depth' as string]: r.depth }}
+                style={{
+                  ['--rr-depth' as string]: r.depth + (filtered ? 0 : (r.node.indent ?? 0)),
+                }}
                 onClick={() => {
                   setActive(r.id);
                   if (r.group) setExpandedOf(r.id, !r.expanded);

@@ -20,9 +20,9 @@ import {
   newPropertyTrack,
   paramChannelValue,
   paramTrackChoices,
-  trackMenuItems,
   rebindOps,
   rebindRowOps,
+  rowAddBlocked,
   removeRowsOps,
   rowTrackIds,
   rowKeyTargets,
@@ -67,7 +67,6 @@ const bloom: DeclaredParam = {
   tuple: 0,
   value: 0.5,
 };
-const blur: DeclaredParam = { id: 'post.blur', type: 'float', range: null, tuple: 0, value: 1 };
 const tint: DeclaredParam = {
   id: 'grade.tint',
   type: 'color',
@@ -99,7 +98,9 @@ describe('timeline + Track', () => {
       'spin#1/tint',
       'activation',
     ]);
-    expect(choice('spin#1/speed').label).toBe('Spin#1 Speed');
+    // 0036 §3: the Inspector / rows label (componentPropLabel), not the address
+    expect(choice('spin#1/speed').label).toBe('Spin 2 Speed');
+    expect(choice('spin/speed').label).toBe('Spin Speed');
   });
 
   it('UX2: a param with a track stays in the list, marked taken (same = the same param id)', () => {
@@ -143,40 +144,6 @@ describe('timeline + Track', () => {
     const ints: DeclaredParam = { id: 'fx.count', type: 'int', range: null, tuple: 0, value: 3 };
     const ids = paramTrackChoices(bare(), [flag, action, mode, vec, ints, tint]).map((c) => c.id);
     expect(ids).toEqual(['param:fx.offset', 'param:fx.count', 'param:grade.tint']);
-  });
-
-  it('menu: the entity section holds only the entity props; scene params have their own header, grouped by prefix', () => {
-    const items = trackMenuItems(
-      cam,
-      entityTrackChoices(cam, registry),
-      paramTrackChoices(gestureAsset(), [blur, tint]),
-      true,
-    );
-    const heads = items.filter((i) => i.heading).map((i) => i.label);
-    expect(heads).toEqual(['Entity "Cam"', 'Scene params', 'grade', 'post']);
-    const at = (label: string) => items.findIndex((i) => i.label === label);
-    const entityIds = items.slice(at('Entity "Cam"') + 1, at('Scene params')).map((i) => i.id);
-    expect(entityIds).toContain('transform.t');
-    expect(entityIds.some((id) => id.startsWith('param:'))).toBe(false);
-    expect(
-      items
-        .slice(at('Scene params'))
-        .filter((i) => !i.heading)
-        .map((i) => i.id),
-    ).toEqual(['param:grade.tint', 'param:post.blur']);
-  });
-
-  it('menu: scene params show with no entity selected; states while unknown / empty', () => {
-    const none = trackMenuItems(null, [], paramTrackChoices(gestureAsset(), [blur]), true);
-    expect(none.map((i) => i.id)).toEqual([
-      'h:entity',
-      'none:entity',
-      'h:param',
-      'h:param:post',
-      'param:post.blur',
-    ]);
-    expect(trackMenuItems(null, [], [], false).at(-1)!.label).toBe('Asking the output…');
-    expect(trackMenuItems(null, [], [], true).at(-1)!.label).toBe('No untracked numeric params');
   });
 
   it('a transform track: one clip over the timeline, a key per channel at the playhead with the scene value', () => {
@@ -281,7 +248,7 @@ describe('UX2: no duplicate tracks', () => {
       .map((c) => c.id);
     expect(taken).toEqual(['spin#1/speed']);
     expect(addTrackFromChoice(b, choice('spin#1/speed'), ctx)).toEqual({
-      problem: 'Already has a track: Spin#1 Speed',
+      problem: 'Already has a track: Spin 2 Speed',
     });
     expect('ops' in addTrackFromChoice(b, choice('spin/speed'), ctx)).toBe(true);
   });
@@ -297,29 +264,6 @@ describe('UX2: no duplicate tracks', () => {
     expect(addTrackFromChoice(withCamTracks, bl, { ...ctx, entity: null })).toEqual({
       problem: 'Already has a track: post.bloom',
     });
-  });
-
-  it('the menu keeps the taken items in place, disabled with the reason', () => {
-    const items = trackMenuItems(
-      cam,
-      entityTrackChoices(cam, registry, withCamTracks),
-      paramTrackChoices(withCamTracks, [bloom, tint]),
-      true,
-    );
-    const pos = items.find((i) => i.id === 'transform.t')!;
-    expect(pos).toMatchObject({ enabled: false, reason: 'Already has a track' });
-    const free = trackMenuItems(
-      cam,
-      entityTrackChoices(cam, registry, bare()),
-      paramTrackChoices(bare(), [bloom, tint]),
-      true,
-    );
-    expect(items.map((i) => i.id)).toEqual(free.map((i) => i.id)); // no list jump
-    expect(items.find((i) => i.id === 'param:post.bloom')).toMatchObject({
-      enabled: false,
-      reason: 'Already has a track',
-    });
-    expect(items.find((i) => i.id === 'param:grade.tint')!.enabled).toBeUndefined();
   });
 });
 
@@ -599,6 +543,42 @@ describe('AT2 entity placeholder', () => {
       },
     ] as never);
     expect(b.tracks.at(-1)!.id).toBe('X');
+  });
+});
+
+/** AT4 (decision 0036 §3): when a row's `+` / "Add track…" cannot open its picker. */
+describe('AT4 row add', () => {
+  const rowsOf = (a: TimelineAsset, scene: Scene | null) =>
+    flattenRows(buildRows({ asset: a, scene, declaredParams: null }), new Set()).map((r) => r.row);
+  const withPh = (binding: string) => applyValid(bare(), newEntityOps(bare(), binding));
+
+  it('a resolved entity row and the Scene params row can add', () => {
+    const rows = rowsOf(withPh('Cam'), {
+      version: 7,
+      entities: [ent('e1', 'Cam')],
+    } as unknown as Scene);
+    expect(rowAddBlocked(rows.find((r) => r.id === 'binding:Cam')!)).toBeNull();
+    const params = rowsOf(gestureAsset(), null).find((r) => r.kind === 'group')!;
+    expect(rowAddBlocked(params)).toBeNull();
+  });
+
+  it('an unresolved row says Rebind first, with the resolver reason', () => {
+    const rows = rowsOf(withPh('Ghost'), {
+      version: 7,
+      entities: [ent('e1', 'Cam')],
+    } as unknown as Scene);
+    expect(rowAddBlocked(rows.find((r) => r.id === 'binding:Ghost')!)).toMatch(/^Rebind first: /);
+  });
+
+  it('a property row is not an entity row; no scene: no entity to read', () => {
+    const rows = rowsOf(gestureAsset(), {
+      version: 7,
+      entities: [ent('e1', 'Cam')],
+    } as unknown as Scene);
+    const leaf = rows.find((r) => r.kind === 'property')!;
+    expect(rowAddBlocked(leaf)).toBe('Select an entity row');
+    const noScene = rowsOf(withPh('Cam'), null).find((r) => r.id === 'binding:Cam')!;
+    expect(rowAddBlocked(noScene)).toBe('No scene to read the entity from');
   });
 });
 

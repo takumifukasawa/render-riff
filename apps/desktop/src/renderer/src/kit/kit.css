@@ -2188,6 +2188,22 @@ button.rr-tree-toggle {
 .rr-track-row[data-kind='param'] .rr-track-mark {
   background: var(--vj-timeline-key);
 }
+/* AT4 (0036 §3): the row's `+` slot: fixed size, dim until the row is hovered / selected */
+.rr-track-end {
+  flex: none;
+  display: flex;
+  align-items: center;
+  width: var(--vj-size-control-sm);
+  height: var(--vj-size-control-sm);
+}
+.rr-track-end > * {
+  opacity: var(--vj-opacity-dimmed);
+}
+.rr-track-row:hover .rr-track-end > *,
+.rr-track-row[data-selected] .rr-track-end > *,
+.rr-track-end > :focus-within {
+  opacity: 1;
+}
 .rr-tl-canvas {
   display: block;
   width: 100%;
@@ -2430,6 +2446,17 @@ button.rr-tree-toggle {
   position: absolute;
   box-sizing: border-box;
   cursor: inherit;
+}
+.rr-tl-lane-hint {
+  /* AT4 (0036 §7): an empty entity row's lane says how to fill it; presses fall through */
+  position: absolute;
+  left: var(--vj-space-2);
+  right: 0;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  font-size: var(--vj-type-size-xs);
+  color: var(--vj-panel-fg-muted);
 }
 .rr-tl-marquee {
   position: absolute;

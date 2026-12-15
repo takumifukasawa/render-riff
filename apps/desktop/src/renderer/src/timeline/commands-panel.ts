@@ -1,7 +1,7 @@
 /**
  * EDITOR window (TB5, decision 0029 §7): what the timeline commands (`timeline.undo|redo|addKey|
- * deleteSelection|stepFrame|goToStart|goToEnd|frameAll|playPause`, commands.ts) need from the
- * Timeline panel.
+ * deleteSelection|stepFrame|goToStart|goToEnd|frameAll|playPause|addTrack|addTrackToRow`,
+ * commands.ts) need from the Timeline panel.
  *
  * - Focus: the panel's focusable root carries `timelinePanelProps()`. The timeline keys are
  *   enabled only while the focus is inside it (and not in a text field / the code editor, which
@@ -92,6 +92,13 @@ export type TimelinePanelHandle = {
   deleteSelection(): unknown;
   /** `timeline.frameAll`: zoom to the whole timeline. */
   frameAll(): unknown;
+  /**
+   * AT4 (decision 0036 §9): `timeline.addTrack` opens the toolbar `+ Track` picker;
+   * `timeline.addTrackToRow` opens the selected entity / Scene params row's picker. Optional: a
+   * panel without them answers "not available".
+   */
+  addTrack?(): unknown;
+  addTrackToRow?(): unknown;
   /**
    * CE6 (0033 D13): the Curves view. Optional until the view exists (CE5a): a panel without them
    * answers the commands with "not available".

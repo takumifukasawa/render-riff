@@ -125,6 +125,8 @@ describe('timeline edit commands (TB5)', () => {
         'pasteClip',
         'trimClipStart',
         'trimClipEnd',
+        'addTrack', // AT4
+        'addTrackToRow',
       ]
         .map((n) => `timeline.${n}`)
         .sort(),
@@ -195,6 +197,25 @@ describe('timeline edit commands (TB5)', () => {
     f.focus.on = true;
     expect(execCommand(f.reg, 'timeline.frameAll')).toBe(true);
     expect(f.panelCalls).toEqual(['addKey', 'frameAll']);
+  });
+
+  it('AT4: addTrack / addTrackToRow open the panel pickers; no default key', async () => {
+    const calls: string[] = [];
+    const f = fixture({
+      panel: { addTrack: () => calls.push('addTrack'), addTrackToRow: () => calls.push('row') },
+    });
+    await run(f.reg, 'timeline.addTrack');
+    expect(execCommand(f.reg, 'timeline.addTrackToRow')).toBe(true);
+    expect(calls).toEqual(['addTrack', 'row']);
+    expect(KEYMAP.filter((k) => k.command.startsWith('timeline.addTrack'))).toEqual([]);
+    const bare = fixture();
+    await expect(run(bare.reg, 'timeline.addTrack')).rejects.toMatchObject({
+      apiError: { code: 'disabled' },
+    });
+    const none = fixture({ panel: null });
+    await expect(run(none.reg, 'timeline.addTrackToRow')).rejects.toMatchObject({
+      apiError: { code: 'disabled' },
+    });
   });
 
   it('addKey / deleteSelection / frameAll report "no Timeline panel" without one', async () => {
