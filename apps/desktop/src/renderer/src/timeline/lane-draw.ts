@@ -19,7 +19,7 @@ import { visibleRowWindow } from './panel-model';
 import { rowKeyDrawId } from './edit-selection';
 import { traceKeyGlyph } from './key-glyph';
 import { drawLaneGrid, type LaneGrid } from './lane-grid';
-import { drawMarker } from './lane-markers';
+import { drawMarker, drawMarkerRow, type LaneMarkerInfo } from './lane-markers';
 import type { FrameRate } from '@render-riff/timeline';
 
 export type VisibleMemo = ReturnType<typeof createVisibleMemo>;
@@ -35,6 +35,8 @@ export type LaneScene = {
   marks?: LaneMarks;
   /** CA0 seam (0037 §4.3): the tempo grid's lines (absent: no tempo, or the Frames unit). */
   grid?: LaneGrid;
+  /** CA7: the names each event track's entity handles (absent: none known, nothing warns). */
+  markers?: LaneMarkerInfo;
 };
 
 /** TB7b: selected keys (`rowKeyDrawId`) and clips (`<track>/<clip>`); `invalid`: the drag is at a position it cannot apply. */
@@ -109,6 +111,23 @@ export function drawLanes(
         }
         ctx.stroke();
       }
+    }
+    if (fr.drawKeys && fr.row.kind === 'event' && fr.row.trackId !== null) {
+      // CA7 (0037 §5.5): flags with their names, warning / after-end looks
+      const marks = s.marks;
+      drawnKeys += drawMarkerRow(ctx, t, {
+        keys: fr.row.keys,
+        visible: s.memo.keys(fr.row, range.start - margin, range.end + margin),
+        viewport: s.viewport,
+        y0,
+        width: w,
+        duration: s.duration,
+        picked: (k) => !!marks?.keys.has(rowKeyDrawId(k)),
+        invalid: !!marks?.invalid,
+        known: s.markers?.known(fr.row.trackId) ?? null,
+        minPx: KEY_MIN_PX,
+      });
+      continue;
     }
     // RB2 (L4): at fit-all thousands of keys share a few pixels: a key closer than KEY_MIN_PX to
     // the last one drawn in the row is skipped (a selected key is always drawn)

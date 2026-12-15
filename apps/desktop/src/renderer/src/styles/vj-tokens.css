@@ -160,6 +160,8 @@
   --vj-timeline-key: var(--vj-asset-scene);
   --vj-timeline-key-edge: var(--vj-panel);
   --vj-timeline-marker: var(--vj-asset-lut);
+  --vj-timeline-marker-warn: var(--vj-state-warn-border);
+  --vj-timeline-marker-text: var(--vj-panel-fg-muted);
   --vj-timeline-playhead: var(--vj-state-danger-border);
   /* UX7: the playhead while a Shift scrub is snapped to a key / clip edge */
   --vj-timeline-playhead-snap: var(--vj-focus-ring);
