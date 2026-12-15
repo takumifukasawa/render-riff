@@ -160,3 +160,6 @@ Curve editor and tangent handles (own slice after B2), custom easing editing, ke
   - The output's rebind during Play-time drags breaks the 0026 budget (then rebind per changed track by identity, as in tech-debt "rebind on every scene identity change").
   - A second document type needs the generic ops (split the package).
   - Users ask to keep Preview off while the panel is open.
+
+## Amendment (user decision, 2026-12-15, UX4 / H3)
+- Deleting the last key of a channel keeps the channel: the curve stays with `keys: []` (an empty row). A track whose keys are all gone stays; only an explicit track delete removes a track. An empty curve is valid in the file and binds as "writes nothing" (the authored / base value shows); K, the Inspector marker and Record add to the existing empty curve.

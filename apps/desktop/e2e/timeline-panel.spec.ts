@@ -335,3 +335,63 @@ test('timeline panel: the + Track menu scrolls, its last item can be reached', a
     await app.close();
   }
 });
+
+// UX4 (H3): deleting the only key of a channel keeps its row (an empty curve stays in the file);
+// K on that row keys the same curve again.
+test('timeline panel: deleting the only z key keeps the z row; K keys it again', async () => {
+  test.setTimeout(180_000);
+  const { app, client } = await launchApiApp();
+  const { editor, sketchRoot } = app.hook;
+  try {
+    const asset = JSON.parse(tb8File()) as {
+      tracks: Array<{
+        clips: Array<{ curves: Array<{ property: string; channel: number; keys: unknown[] }> }>;
+      }>;
+    };
+    asset.tracks[0]!.clips[0]!.curves.push({
+      property: 'transform.t',
+      channel: 2,
+      keys: [{ tick: 30 * TPF, value: 1, interpolation: 'cubic' }],
+    });
+    mkdirSync(join(sketchRoot, 'timelines'), { recursive: true });
+    writeFileSync(join(sketchRoot, 'timelines', 'tb8.timeline.json'), JSON.stringify(asset));
+    await client.result<SceneApplyResult>('scene.apply', {
+      ops: [{ op: 'add', entities: [cube, director] }],
+      label: 'UX4 scene',
+    });
+    await client.result('commands.run', { id: 'panel.show', args: { id: 'timeline' } });
+    const rowZ = editor.getByTestId('timeline-row-binding:Cube/prop:transform.t/ch:2');
+    await expect(rowZ).toBeVisible({ timeout: 30_000 });
+    const zKeys = async () => {
+      const g = await client.result<TimelineGetResult>('timeline.get', { name: 'tb8' });
+      if (g.status !== 'ok') return null;
+      const c = (g.timeline as unknown as File).tracks[0]!.clips[0]!.curves as unknown as Array<{
+        channel: number;
+        keys: unknown[];
+      }>;
+      return c.find((x) => x.channel === 2)?.keys.length ?? null;
+    };
+    await expect.poll(zKeys).toBe(1);
+    await client.result('commands.run', {
+      id: 'timeline.removeFieldKey',
+      args: {
+        entity: 'tb8-cube',
+        path: ['transform', 't'],
+        director: { entity: 'tb8-director', component: 'dir' },
+        frame: 30,
+      },
+    });
+    await expect.poll(zKeys, { timeout: 30_000 }).toBe(0);
+    await expect(rowZ).toBeVisible();
+    await expect(
+      editor.getByTestId('timeline-row-binding:Cube/prop:transform.t/ch:0'),
+    ).toBeVisible();
+    // K on the empty row keys the same curve
+    await client.result('timeline.seek', { frame: 30 });
+    await rowZ.click();
+    await editor.keyboard.press('k');
+    await expect.poll(zKeys, { timeout: 30_000 }).toBe(1);
+  } finally {
+    await app.close();
+  }
+});
