@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { API_METHODS } from '../../shared/api/methods';
+import type { AudioSnapshot } from '../../shared/audio-files';
 import type { ProjectWriteTypesResult } from '../../shared/api/methods-project';
 import { registerProjectHandlers } from './project-handlers';
 import { createApiRouter, routeApiCall } from './router';
@@ -13,9 +14,12 @@ const result: ProjectWriteTypesResult = {
   gitignoreHint: null,
 };
 
-function setup(writeTypes: () => Promise<ProjectWriteTypesResult>) {
+function setup(
+  writeTypes: () => Promise<ProjectWriteTypesResult>,
+  listAudio: () => Promise<AudioSnapshot> = async () => ({ seq: 1, files: [], truncated: false }),
+) {
   const router = createApiRouter({ methods: API_METHODS, callWindow: async () => null });
-  registerProjectHandlers(router, { writeTypes });
+  registerProjectHandlers(router, { writeTypes, listAudio });
   return router;
 }
 
@@ -49,5 +53,57 @@ describe('project.writeTypes (SB04)', () => {
     await expect(routeApiCall(router, 'project.writeTypes', {})).rejects.toMatchObject({
       apiError: { code: 'internal', message: expect.stringContaining('EACCES') },
     });
+  });
+});
+
+describe('project.listAudio (CA2)', () => {
+  const snap: AudioSnapshot = {
+    seq: 3,
+    files: [{ file: 'audio/a.wav', name: 'a.wav', bytes: 10, mtimeMs: 5 }],
+    truncated: false,
+  };
+  it('is a main method without params whose text names the formats advice', () => {
+    const m = API_METHODS.find((x) => x.name === 'project.listAudio');
+    expect(m?.target).toBe('main');
+    expect(m?.params).toMatchObject({ additionalProperties: false });
+    expect(m?.summary).toContain('audio.file');
+    expect(m?.summary).toContain('wav, flac and ogg are recommended');
+  });
+  it('answers with the files, the folder and the formats (no seq)', async () => {
+    const r = await routeApiCall(
+      setup(
+        async () => result,
+        async () => snap,
+      ),
+      'project.listAudio',
+      {},
+    );
+    expect(r).toEqual({
+      dir: 'audio',
+      formats: ['.wav', '.flac', '.ogg', '.mp3', '.m4a'],
+      files: snap.files,
+      truncated: false,
+    });
+  });
+  it('refuses a param and reports a failed scan', async () => {
+    await expect(
+      routeApiCall(
+        setup(async () => result),
+        'project.listAudio',
+        { all: 1 },
+      ),
+    ).rejects.toMatchObject({ apiError: { code: 'invalid' } });
+    await expect(
+      routeApiCall(
+        setup(
+          async () => result,
+          async () => {
+            throw new Error('EIO');
+          },
+        ),
+        'project.listAudio',
+        {},
+      ),
+    ).rejects.toMatchObject({ apiError: { code: 'internal' } });
   });
 });

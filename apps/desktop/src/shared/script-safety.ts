@@ -52,6 +52,7 @@ export const OUTPUT_POWERS = {
   placement: 'Move, resize, show, hide and full-screen the output window on any display',
   uiLayout: null,
   assets: null,
+  audioFiles: null,
   scene: null,
   playSettings: null,
   project: null,

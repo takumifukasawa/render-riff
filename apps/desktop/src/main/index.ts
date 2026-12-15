@@ -39,6 +39,7 @@ import { openProjectAtStart, projectRoot, sampleDir } from './project';
 import { checkSampleProjectDir } from './project-new';
 import { registerUiLayoutIpc } from './ui-layout-ipc';
 import { registerSceneIpc } from './scene-ipc';
+import { registerAudioIpc, registerAudioScheme } from './audio-ipc';
 import { registerTimelineIpc } from './timeline-ipc';
 import { registerProjectFilesIpc } from './project-files-ipc';
 import { registerChromeIpc, watchMaximized } from './chrome-ipc';
@@ -88,6 +89,8 @@ const defaultActiveModules = (): string[] =>
 let placer: OutputPlacer | null = null;
 // SB02 (decision 0022 E): the project scripts scheme must be registered before ready
 registerScriptScheme();
+// CA2 (decision 0037): the project's audio/ files are served to the output window over rr-audio:
+registerAudioScheme();
 // PJ01: every project-file IPC below is rooted at projectRoot() (main/project.ts)
 void openProjectAtStart();
 const sketchIpc = registerSketchIpc();
@@ -104,6 +107,7 @@ registerSessionValuesIpc();
 registerUiLayoutIpc(projectRoot);
 const sceneIpc = registerSceneIpc(projectRoot);
 const timelineIpc = registerTimelineIpc(projectRoot); // TL07
+const audioIpc = registerAudioIpc(projectRoot); // CA2
 registerPlaySettingsIpc();
 // PJ02: File > New / Open / Open Recent and the first-start picker (the menu is rebuilt when the recent list changes)
 registerProjectIpc(() => recentChanged());
@@ -325,6 +329,7 @@ function createEditorWindow(): void {
   // the editor shows the sketch files (external-change pushes) and the capture status
   sketchIpc.watchFor(win);
   timelineIpc.watchFor(win); // TL07 / TB2: the editor owns the timeline documents
+  audioIpc.watchFor(win); // CA2: the editor lists the project's audio/
   capture?.addStatusWindow(win);
   // the output goes beside the editor: place it again once the editor has its real bounds
   win.once('ready-to-show', () => placer?.place(false));
@@ -458,6 +463,7 @@ void app.whenReady().then(async () => {
     live,
     projectRoot,
     writeTypes: () => refreshProjectTypes(projectTypes),
+    listAudio: () => audioIpc.list(),
     log: (l) => console.log(l),
   });
   // SB02: the project's scripts/** served to the output window over rr-script:
