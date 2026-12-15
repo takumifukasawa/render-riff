@@ -25,7 +25,7 @@
 
 | ID | 内容 | 状態 |
 |---|---|---|
-| UL1 | ui-lab の土台、目標のトークンと kit の上書き、今と目標の比較ページ、試作の NumberField | 進行中 |
+| UL1 | ui-lab の土台、目標のトークンと kit の上書き、今と目標の比較ページ、試作の NumberField | 済み（実装、レビュー前） |
 | UL2 | 試作の入力部品（色のピッカー、TextField の消す / 間違いの表示、Select、2〜4 択、Chip の追加） | 未着手 |
 
 ## 決定ログ
@@ -35,3 +35,5 @@
 ## 進捗
 
 - 2026-12-15: 計画を書いた。
+- 2026-12-15: UL1 を実装した。`apps/ui-lab`（`npm run dev -w @render-riff/ui-lab`、ポート 5180）。kit は `src/kit.ts` から相対パスで読み込む。目標の見た目は `src/next/next.css`（`.lab-next` の中だけ）、試作は `src/next/NumberFieldNext.tsx` と `number-field-next-model.ts`（式は `x` を使う自前の構文解析で読み、`Function` を使わない）。比較ページの hover / focus は kit の `data-force` で固定して見せる（Select、Section、Tabs は渡せないのでポインタで確かめる）。portal で body に出る popup は `.lab-next` の外になるので、Select の一覧は `:has()` で目標の見た目にし、比較用に一覧の静的な写しも置いた。
+- 2026-12-15: UL1 で見つけた点: popup のぼかし（3 章の規則 11）は backdrop-filter で、決定 0003（`styles/no-backdrop-filter.test.ts`）がアプリの renderer で禁じている。ui-lab では比べるために使った。kit へ移す前に、ぼかしをやめるか決定 0003 を改めるかを決める。

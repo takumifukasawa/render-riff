@@ -50,11 +50,13 @@
 | `packages/frame-format` | Wire format v1 source of truth (TS): length-prefixed messages, frame encode/decode, streaming reader, golden fixtures. Spec: `packages/frame-format/README.md`. `tools/`: fake iPhone sender + synthetic frames (dev/test only) |
 | `packages/frame-format-swift` | Swift mirror of the wire format (SwiftPM `FrameFormat`, stdlib only) used by the iOS app |
 | `apps/ios` | iPhone capture app: Capacitor 8 (SPM) + React/Tailwind UI, Swift plugin `RcamCapture`, `CaptureCore` SwiftPM package; the on-device preview is a native Metal view behind the transparent web view, fed from the sender's ARFrame, and never crosses the bridge |
+| `apps/ui-lab` | UL1 (plan `docs/plans/active/ui-lab.md`): a browser-only Vite + React page (`npm run dev -w @render-riff/ui-lab`, port 5180, no Electron) that imports the desktop kit, `--vj-*` tokens and `kit.css` read-only and shows each part in the current look and the target look (`src/next/next.css`, overrides scoped to `.lab-next`), plus prototype parts (`src/next/NumberFieldNext.tsx`) |
 | Stage-2 device port (constant) | iPhone listens on TCP **47800**, bound to loopback by default (usbmux), and on all interfaces + Bonjour `_renderriff._tcp` only while the phone's Wi-Fi (insecure) switch is on (decision 0006); the Mac connects (usbmux by default, Wi-Fi only when chosen). One constant per side: device `StreamPort` in `apps/ios/CaptureCore/Sources/CaptureCore/StreamController.swift`, Mac in the S04 receiver |
 
 ## Dependency direction
 
 `crates/shader-compiler` -> `crates/shader-compiler-wasm` -> `packages/shader-compiler-wasm` -> `apps/desktop/src/utility` (runtime) and `shared` (types only).
+`apps/ui-lab` -> `apps/desktop/src/renderer/src/kit` (+ `styles/`) only, read-only (`apps/ui-lab/src/kit.ts`); nothing in `apps/desktop` imports `apps/ui-lab` (not machine-checked yet).
 Renderer reaches main only through `window.api` (preload). Renderer never imports `node:*` at runtime (type-only imports exist: see tech-debt).
 Inside the renderer, React / UI code reaches the engine side only through the message interface (`host/protocol.ts` via `host/engine-client.ts`, T403); see Integrated host and message interface.
 
