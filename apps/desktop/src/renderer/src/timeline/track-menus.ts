@@ -8,8 +8,6 @@
  */
 import {
   buildIndex,
-  roleLabel,
-  roleOf,
   traverse,
   type Entity,
   type Scene,
@@ -368,9 +366,9 @@ export type BindingTrackGroup = { id: string; label: string; items: BindingTrack
 
 /**
  * The property list of a binding row's entity (0036 §3), grouped like the Inspector: Transform
- * (Position, Rotation, Scale), the primary component under the Inspector's role title, each other
- * component under its registry label (a further component of a type gets ` 2`, ` 3`: the picker
- * needs the difference the Inspector shows by section order), then Activation. Property labels are
+ * (Position, Rotation, Scale), each component under its registry label, the primary one included
+ * (a further component of a type gets ` 2`, ` 3`: the picker needs the difference the Inspector
+ * shows by section order), then Activation. `<group> <property>` is the created row's label. Property labels are
  * the registry's. `binding` is the row's binding name (taken items go by it, not by the entity name).
  */
 export function bindingTrackGroups(
@@ -391,7 +389,6 @@ export function bindingTrackGroups(
     label: 'Transform',
     items: transform.map((c) => item(c, c.label)),
   });
-  const role = roleOf(entity, registry);
   const seen = new Map<string, number>();
   for (const { item: comp, address } of componentAddresses(entity)) {
     const n = seen.get(comp.type) ?? 0;
@@ -399,10 +396,8 @@ export function bindingTrackGroups(
     const def = registry.components.get(comp.type);
     const mine = choices.filter((c) => c.kind === 'component' && c.component === address);
     if (mine.length === 0) continue;
-    const title =
-      role.kind === 'primary' && role.id === comp.id
-        ? roleLabel(registry, entity)
-        : `${def?.label ?? comp.type}${n === 0 ? '' : ` ${n + 1}`}`;
+    // RA1 (review S4): the label the created rows carry (componentPropLabel), as the Inspector's section
+    const title = `${def?.label ?? comp.type}${n === 0 ? '' : ` ${n + 1}`}`;
     const propLabel = (key: string): string => def?.props?.find((m) => m.key === key)?.label ?? key;
     out.push({
       id: address,

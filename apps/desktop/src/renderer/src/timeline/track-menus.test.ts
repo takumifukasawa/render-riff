@@ -17,6 +17,8 @@ import {
   type ParamPickNode,
 } from './track-menus';
 
+import { componentPropLabel } from './view-model-rows';
+
 /** AT1 (decision 0036 §2 / §3 / §4 / §5): the `+ Track` picker model and the per-row property list. */
 
 const registry = createSceneRegistry();
@@ -286,7 +288,7 @@ describe('bindingTrackGroups (0036 §3)', () => {
     ]);
   });
 
-  it('the primary group is titled like the Inspector (role label with the kind)', () => {
+  it('RA1 (review S4): a group is titled with the label its created rows carry (the Inspector section)', () => {
     registerComponentType(registry, {
       id: 'lamp2',
       label: 'Lamp',
@@ -299,9 +301,17 @@ describe('bindingTrackGroups (0036 §3)', () => {
     } as never);
     const lamp = ent('e2', 'L2', null, [
       { id: 'P', type: 'lamp2', data: { kind: 'point' } },
+      { id: 's1', type: 'spin', data: {} },
+      { id: 's2', type: 'spin', data: {} },
     ] as never);
     const g = bindingTrackGroups(lamp, registry, asset(), 'L2');
-    expect(g[1]!.label).toBe('Point Lamp');
+    expect(g[1]!.label).toBe('Lamp');
+    for (const group of g)
+      for (const it of group.items)
+        if (it.choice.kind === 'component')
+          expect(componentPropLabel(it.choice.component, it.choice.property, registry)).toBe(
+            `${group.label} ${it.label}`,
+          );
   });
 
   it('taken items keep their place, disabled with "Already has a track" (UX2); by the row binding', () => {
