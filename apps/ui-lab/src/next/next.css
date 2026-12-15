@@ -560,8 +560,10 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup:is(.rr-lis
   color: var(--vj-panel-fg);
 }
 
-/* drag tiers, inside the box (UL1c): ticks along the bottom edge (spacing = speed, slides with the
-   drag) and three bars at the right end (top = x10, bottom = x0.1; the picked one is blue) */
+/* drag speed, inside the box (UL1c; UL1e continuous): ticks along the bottom edge whose spacing
+   follows the speed (--lnf-gap from tickGap(): 8 px at x1, denser = faster; slides with the drag)
+   and a thin gauge at the right end: a 2 px track with a notch at x1 in the middle and a marker at
+   log10(speed) (top = x100, bottom = x0.01). Grey at x1, the accent line colour otherwise. */
 .lnf-box > span.lnf-ticks:not(#_) {
   top: auto;
   left: 0;
@@ -569,42 +571,44 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup:is(.rr-lis
   height: 3px;
   background-image: repeating-linear-gradient(
     90deg,
-    var(--lnf-tick, #4a4f56) 0 1px,
+    var(--lnf-tick) 0 1px,
     transparent 1px var(--lnf-gap)
   );
 }
-.lnf-ticks {
+.lnf-ticks,
+.lnf-speed {
   --lnf-gap: 8px;
-}
-.lnf-ticks[data-tier='1'] {
-  --lnf-gap: 4px;
-}
-.lnf-ticks[data-tier='-1'] {
-  --lnf-gap: 16px;
-}
-.lnf-ticks:not([data-tier='0']) {
   --lnf-tick: var(--vj-accent-line);
 }
-.lnf-box > .lnf-tiers {
-  top: 0;
-  bottom: 0;
-  right: 6px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
+:is(.lnf-ticks, .lnf-speed)[data-x1] {
+  --lnf-tick: #4a4f56;
 }
-.lnf-tiers i {
-  display: block;
-  width: 8px;
-  height: 2px;
+.lnf-box > span.lnf-speed:not(#_) {
+  top: 4px;
+  bottom: 4px;
+  right: 7px;
+  width: 2px;
   border-radius: 1px;
   background: #4a4f56;
 }
-.lnf-tiers[data-tier='1'] i:nth-child(1),
-.lnf-tiers[data-tier='0'] i:nth-child(2),
-.lnf-tiers[data-tier='-1'] i:nth-child(3) {
-  background: var(--vj-accent-line);
+/* the x1 notch */
+.lnf-speed::before {
+  position: absolute;
+  top: 50%;
+  left: -2px;
+  width: 6px;
+  height: 1px;
+  background: #4a4f56;
+  content: '';
+}
+.lnf-speed i {
+  position: absolute;
+  left: -3px;
+  width: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--lnf-tick);
+  transform: translateY(-50%);
 }
 
 /* typing: the leading ƒ says an expression is accepted */

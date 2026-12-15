@@ -415,7 +415,7 @@ const DEMOS: Demo[] = [
   { title: 'TextField', render: () => <TextFieldDemo /> },
   {
     title: 'NumberField',
-    note: 'current: hover / focus on Spinbutton, the shell NumberField draws. next: NumberFieldNext (hover ◂ ▸, drag tiers inside the field, click ƒ) by pointer',
+    note: 'current: hover / focus on Spinbutton, the shell NumberField draws. next: NumberFieldNext (hover ◂ ▸, drag speed inside the field, click ƒ) by pointer',
     render: (next) => (next ? <NumberDemoNext /> : <NumberFieldDemo />),
   },
   {

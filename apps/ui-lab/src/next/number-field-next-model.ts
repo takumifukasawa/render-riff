@@ -1,8 +1,9 @@
 /**
  * UL1: the pure part of the NumberField prototype (NumberFieldNext.tsx). The behaviour follows the
  * Play mock of docs/plans/active/ui-design-research.md (section 7): a bar from 0 for a ranged
- * value, drag tiers chosen by moving the pointer up (x10) or down (x0.1), jump-to-pointer when the
- * press is away from the value line, typed expressions in `x`.
+ * value, a drag speed that changes continuously with the pointer's height above (faster) or below
+ * (slower) the press (UL1e; it was 3 tiers), jump-to-pointer when the press is away from the value
+ * line, typed expressions in `x`.
  */
 
 /** A field's value range and steps. A bar is drawn when both `min` and `max` are given. */
@@ -19,7 +20,6 @@ export type NumberSpec = {
   unit?: string;
 };
 
-export type Tier = -1 | 0 | 1;
 export type PressMode = 'relative' | 'absolute';
 export type BarGeometry = {
   valuePct: number;
@@ -30,8 +30,12 @@ export type BarGeometry = {
   showZero: boolean;
 };
 
-/** Vertical pointer travel (px) per tier. */
-export const TIER_PX = 24;
+/** Vertical travel (px) around the press that keeps the speed at x1 (a sideways drag wobbles). */
+export const SPEED_DEAD_PX = 6;
+/** Vertical travel (px) beyond the dead zone per decade of speed (x10 / x0.1). */
+export const SPEED_DECADE_PX = 40;
+/** The vertical part of the speed stays within x0.01..x100 (Shift / Alt multiply on top). */
+export const SPEED_MAX_EXP = 2;
 /** A press within this distance (px) of the value line moves from the current value. */
 export const LINE_GRAB_PX = 8;
 
@@ -62,19 +66,38 @@ export function barGeometry(s: NumberSpec, v: number): BarGeometry | null {
   };
 }
 
-/** The drag tier from the pointer's vertical offset (up = negative dy = faster). */
-export function tierOf(dy: number, mods: { shift?: boolean; alt?: boolean }): Tier {
-  if (mods.shift) return 1;
-  if (mods.alt) return -1;
-  const t = Math.max(-1, Math.min(1, Math.round(-dy / TIER_PX)));
-  return (t === 0 ? 0 : t) as Tier;
+type SpeedMods = { shift?: boolean; alt?: boolean };
+
+/**
+ * log10 of the drag speed from the pointer's vertical offset since the press (up = negative dy =
+ * faster): 0 within SPEED_DEAD_PX, then one decade per SPEED_DECADE_PX, clamped to ±SPEED_MAX_EXP;
+ * Shift adds 1 (x10), Alt subtracts 1 (x0.1).
+ */
+export function speedExp(dy: number, mods: SpeedMods): number {
+  const beyond = Math.max(0, Math.abs(dy) - SPEED_DEAD_PX);
+  const v = (-Math.sign(dy) * beyond) / SPEED_DECADE_PX;
+  const e = Math.max(-SPEED_MAX_EXP, Math.min(SPEED_MAX_EXP, v));
+  const total = e + (mods.shift ? 1 : 0) - (mods.alt ? 1 : 0);
+  return total === 0 ? 0 : total; // no -0
 }
 
-/** Value change per horizontal pixel: a ranged field crosses its range over its width. */
-export function dragRate(s: NumberSpec, widthPx: number, tier: Tier): number {
+export const speedFactor = (dy: number, mods: SpeedMods): number => 10 ** speedExp(dy, mods);
+
+/** Value change per horizontal pixel at `factor`: a ranged field crosses its range over its width
+ * at x1, a free one moves by its step per pixel. */
+export function dragRate(s: NumberSpec, widthPx: number, factor: number): number {
   const base = hasRange(s) ? (s.max - s.min) / Math.max(1, widthPx) : s.step;
-  return base * 10 ** tier;
+  return base * factor;
 }
+
+/** The drag feedback's tick spacing (px): 8 at x1, half per decade faster, double per decade
+ * slower, kept within 3..32 px so the strip stays readable. */
+export const tickGap = (exp: number): number => Math.max(3, Math.min(32, 8 * 2 ** -exp));
+
+/** Where the speed gauge's marker sits on its track: 0 = top (x100 and faster), 0.5 = x1, 1 =
+ * bottom (x0.01 and slower). */
+export const gaugePos = (exp: number): number =>
+  (SPEED_MAX_EXP - Math.max(-SPEED_MAX_EXP, Math.min(SPEED_MAX_EXP, exp))) / (2 * SPEED_MAX_EXP);
 
 /** A press near the value line drags from the value; elsewhere on a bar it jumps to the pointer. */
 export function pressMode(

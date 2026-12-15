@@ -2,10 +2,11 @@
  * UL1: the NumberField prototype in the target look (styles: next.css, `.lnf-*`). The hints are
  * visual only (no words on screen; words go to aria-label / title):
  * - hover: ◂ ▸ step buttons at both ends;
- * - drag (UL1c: all inside the field's own box, nothing outside): a tick strip along the bottom
- *   edge whose spacing shows the speed (dense = x10, medium = x1, sparse = x0.1) and slides with
- *   the drag, and three stacked bars at the right end (top = x10) with the picked tier in blue;
- *   moving the pointer up / down picks the tier;
+ * - drag (UL1c: all inside the field's own box, nothing outside; UL1e: continuous speed): moving
+ *   the pointer up / down from the press makes the drag faster / slower (one decade per 40 px
+ *   beyond a 6 px dead zone, x0.01..x100; model speedExp). A tick strip along the bottom edge whose
+ *   spacing follows the speed (denser = faster) slides with the drag, and a thin gauge at the right
+ *   end shows log10(speed) with a marker (centre notch = x1, top = x100, bottom = x0.01);
  * - a press away from the value line of a ranged field jumps to the pointer;
  * - a click without moving = typing, with a leading ƒ (expressions in `x`);
  * - snap: the owner's magnet button (`snap`), or Q held while dragging; snap ticks on a bar.
@@ -18,16 +19,17 @@ import {
   clampValue,
   dragRate,
   evalExpression,
+  gaugePos,
   hasRange,
   pressMode,
   snapTo,
+  speedExp,
   stepValue,
+  tickGap,
   tidy,
-  tierOf,
   valueAtX,
   type NumberSpec,
   type PressMode,
-  type Tier,
 } from './number-field-next-model';
 
 export type FieldPosition = 'single' | 'start' | 'mid' | 'end';
@@ -59,7 +61,8 @@ type Press = {
   mode: PressMode;
 };
 
-type Drag = { tier: Tier; offset: number };
+/** log10 of the drag speed (0 = x1) and how far the pointer moved sideways */
+type Drag = { exp: number; offset: number };
 
 export function NumberFieldNext(p: NumberFieldNextProps) {
   const [typing, setTyping] = useState<string | null>(null);
@@ -109,12 +112,12 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
         pr.x = e.clientX;
       }
     }
-    const tier = tierOf(e.clientY - pr.y0, { shift: e.shiftKey, alt: e.altKey });
-    pr.v = clampValue(spec, pr.v + (e.clientX - pr.x) * dragRate(spec, pr.rect.width, tier));
+    const exp = speedExp(e.clientY - pr.y0, { shift: e.shiftKey, alt: e.altKey });
+    pr.v = clampValue(spec, pr.v + (e.clientX - pr.x) * dragRate(spec, pr.rect.width, 10 ** exp));
     pr.x = e.clientX;
     const snapped = p.snap || quickSnap.current ? snapTo(pr.v, spec.snap) : pr.v;
     p.onChange(clampValue(spec, tidy(snapped)));
-    setDrag({ tier, offset: pr.x - pr.x0 });
+    setDrag({ exp, offset: pr.x - pr.x0 });
   };
 
   const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
@@ -250,13 +253,16 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
           <>
             <span
               className="lnf-ticks"
-              data-tier={drag.tier}
-              style={{ backgroundPosition: `${drag.offset}px 0` }}
+              data-x1={drag.exp === 0 || undefined}
+              style={
+                {
+                  '--lnf-gap': `${tickGap(drag.exp)}px`,
+                  backgroundPosition: `${drag.offset}px 0`,
+                } as CSSProperties
+              }
             />
-            <span className="lnf-tiers" data-tier={drag.tier}>
-              <i />
-              <i />
-              <i />
+            <span className="lnf-speed" data-x1={drag.exp === 0 || undefined}>
+              <i style={{ top: `${gaugePos(drag.exp) * 100}%` }} />
             </span>
           </>
         )}

@@ -42,8 +42,8 @@ export function App() {
           <ul className="lab-notes">
             <li>Hover: ◂ ▸ at both ends step the value.</li>
             <li>
-              Drag sideways; move up for the dense ticks (×10), down for the sparse ones (×0.1); the
-              tier shows inside the field.
+              Drag sideways; move up to go faster, down to go slower (continuously, ×0.01 to ×100);
+              the ticks and the gauge at the right end show the speed.
             </li>
             <li>
               Ranged fields: press away from the value line to jump there; on the line to nudge.

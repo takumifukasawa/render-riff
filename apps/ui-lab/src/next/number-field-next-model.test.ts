@@ -4,8 +4,13 @@ import {
   dragRate,
   evalExpression,
   pressMode,
+  gaugePos,
+  SPEED_DEAD_PX,
+  SPEED_DECADE_PX,
+  speedExp,
+  speedFactor,
   stepValue,
-  tierOf,
+  tickGap,
   type NumberSpec,
 } from './number-field-next-model';
 
@@ -29,18 +34,52 @@ describe('barGeometry', () => {
   });
 });
 
-describe('tiers and drag rate', () => {
-  it('up = x10, down = x0.1, modifiers win', () => {
-    expect(tierOf(-30, {})).toBe(1);
-    expect(tierOf(30, {})).toBe(-1);
-    expect(tierOf(5, {})).toBe(0);
-    expect(tierOf(30, { shift: true })).toBe(1);
-    expect(tierOf(-30, { alt: true })).toBe(-1);
+describe('drag speed and rate (UL1e: continuous)', () => {
+  it('a horizontal drag stays x1 inside the dead zone', () => {
+    expect(speedExp(0, {})).toBe(0);
+    expect(speedExp(SPEED_DEAD_PX, {})).toBe(0);
+    expect(speedExp(-SPEED_DEAD_PX, {})).toBe(0);
+    expect(speedFactor(3, {})).toBe(1);
   });
-  it('a bar field moves its range across its width', () => {
-    expect(dragRate(unit, 100, 0)).toBeCloseTo(0.01);
-    expect(dragRate(unit, 100, 1)).toBeCloseTo(0.1);
-    expect(dragRate(free, 100, -1)).toBeCloseTo(0.001);
+  it('one decade per SPEED_DECADE_PX beyond the dead zone: up faster, down slower', () => {
+    expect(SPEED_DECADE_PX).toBe(40);
+    expect(speedFactor(-(SPEED_DEAD_PX + 40), {})).toBeCloseTo(10);
+    expect(speedFactor(SPEED_DEAD_PX + 40, {})).toBeCloseTo(0.1);
+    expect(speedFactor(-(SPEED_DEAD_PX + 20), {})).toBeCloseTo(Math.sqrt(10));
+    // continuous: a pixel more changes the speed a little, not by a step
+    const a = speedFactor(-(SPEED_DEAD_PX + 30), {});
+    const b = speedFactor(-(SPEED_DEAD_PX + 31), {});
+    expect(b / a).toBeCloseTo(10 ** (1 / 40));
+  });
+  it('clamps to x0.01..x100', () => {
+    expect(speedFactor(-1000, {})).toBeCloseTo(100);
+    expect(speedFactor(1000, {})).toBeCloseTo(0.01);
+  });
+  it('Shift x10 / Alt x0.1 multiply on top', () => {
+    expect(speedFactor(0, { shift: true })).toBeCloseTo(10);
+    expect(speedFactor(0, { alt: true })).toBeCloseTo(0.1);
+    expect(speedFactor(-1000, { shift: true })).toBeCloseTo(1000);
+    expect(speedFactor(SPEED_DEAD_PX + 40, { alt: true })).toBeCloseTo(0.01);
+  });
+  it('a bar field moves its range across its width at x1', () => {
+    expect(dragRate(unit, 100, 1)).toBeCloseTo(0.01);
+    expect(dragRate(unit, 100, 10)).toBeCloseTo(0.1);
+    expect(dragRate(free, 100, 0.1)).toBeCloseTo(0.001);
+  });
+  it('the tick spacing follows the factor (8 px at x1, halves per decade faster) within 3..32 px', () => {
+    expect(tickGap(0)).toBe(8);
+    expect(tickGap(1)).toBeCloseTo(4);
+    expect(tickGap(-1)).toBeCloseTo(16);
+    expect(tickGap(-0.5)).toBeCloseTo(8 * Math.SQRT2);
+    expect(tickGap(5)).toBe(3);
+    expect(tickGap(-5)).toBe(32);
+  });
+  it('the gauge position: centre = x1, top = x100, bottom = x0.01', () => {
+    expect(gaugePos(0)).toBe(0.5);
+    expect(gaugePos(2)).toBe(0);
+    expect(gaugePos(-2)).toBe(1);
+    expect(gaugePos(1)).toBe(0.25);
+    expect(gaugePos(3)).toBe(0);
   });
 });
 
