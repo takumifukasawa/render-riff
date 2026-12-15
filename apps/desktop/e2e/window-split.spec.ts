@@ -440,3 +440,56 @@ test('reloading the output restores it from last-good; the editor links to the n
     await app.close();
   }
 });
+
+test('OUT1: a closed output window comes back from Window > Output Window; the editor links again', async () => {
+  test.setTimeout(180_000);
+  const app = await launchApp();
+  try {
+    const h = app.hook;
+    expect((await applyFromEditor(h, FAST_GLSL)).status).toBe('applied');
+    // the user closes the output window (its traffic light): the Scene / Game views show
+    // "Output not running" and the editor refuses applies until an output page is linked again
+    await h.app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()
+        .find((x) => x.webContents.getURL().includes('role=output'))!
+        .close();
+    });
+    await expect
+      .poll(
+        () =>
+          applyFromEditor(h, BASE_GLSL).then(
+            (r) => r.status,
+            () => 'refused',
+          ),
+        {
+          timeout: 10_000,
+        },
+      )
+      .not.toBe('applied');
+    // the menu item that shows / hides the output window creates it again
+    await h.app.evaluate(({ Menu }) => {
+      Menu.getApplicationMenu()!.getMenuItemById('output-window')!.click();
+    });
+    await expect
+      .poll(
+        () =>
+          applyFromEditor(h, BASE_GLSL).then(
+            (r) => r.status,
+            () => 'refused',
+          ),
+        {
+          timeout: 60_000,
+          intervals: [500],
+        },
+      )
+      .toBe('applied');
+    // the editor saw the new link (not only an apply queued for the old one)
+    await expect
+      .poll(() => h.consoleLog.filter((l) => l.includes('linked to the output window')).length, {
+        timeout: 30_000,
+      })
+      .toBeGreaterThanOrEqual(2);
+  } finally {
+    await app.close();
+  }
+});
