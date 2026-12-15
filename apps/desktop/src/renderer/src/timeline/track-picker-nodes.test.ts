@@ -7,6 +7,7 @@ import {
 } from '@render-riff/scene';
 import { createTimelineAsset, type TimelineAsset, type TimelineTrack } from '@render-riff/timeline';
 import type { DeclaredParam } from '../host/protocol';
+import { filterTree } from '../kit/tree-picker-model';
 import { bindingTrackGroups, trackPickerModel } from './track-menus';
 import {
   groupIds,
@@ -45,6 +46,26 @@ const model = (a: TimelineAsset, params: DeclaredParam[] | null = [], selected =
   trackPickerModel({ scene, selectedIds: selected, asset: a, params, outputLinked: true });
 
 describe('toolbar picker nodes', () => {
+  it('RA1 (review C2): search matches entity names and param paths, not the group headers or status lines', () => {
+    const hit = (m: ReturnType<typeof model>, q: string) =>
+      filterTree(toolbarPickerNodes(m), q).map((r) => r.id);
+    const m = model(asset(), [dp('vfx.a.x'), dp('vfx.a.y'), dp('bloom')]);
+    expect(hit(m, 'scene')).toEqual([]);
+    expect(hit(m, 'params')).toEqual([]);
+    expect(hit(m, 'entities')).toEqual([]);
+    expect(hit(m, 'cube')).toEqual(['entity:c']);
+    expect(hit(m, 'vfx.a.x')).toEqual(['param:vfx.a.x']);
+    expect(hit(model(asset(), null), 'output')).toEqual([]);
+    const empty = trackPickerModel({
+      scene: { version: 6, entities: [] } as unknown as Scene,
+      selectedIds: [],
+      asset: asset(),
+      params: [],
+      outputLinked: true,
+    });
+    expect(hit(empty, 'no')).toEqual([]);
+  });
+
   it('Entities (selection first, the rest with their Hierarchy indent), then Scene params', () => {
     const m = model(asset(), [dp('vfx.a.x'), dp('vfx.a.y'), dp('bloom')]);
     const nodes = toolbarPickerNodes(m);
@@ -102,7 +123,7 @@ describe('toolbar picker nodes', () => {
   it('the params status is one disabled leaf of the Scene params branch', () => {
     const asking = toolbarPickerNodes(model(asset(), null));
     expect(asking[1]!.children).toEqual([
-      { id: 'params:status', label: 'Asking the output…', disabled: true },
+      { id: 'params:status', label: 'Asking the output…', disabled: true, unsearched: true },
     ]);
     const none = trackPickerModel({
       scene,

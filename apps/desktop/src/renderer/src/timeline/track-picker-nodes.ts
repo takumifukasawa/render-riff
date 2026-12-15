@@ -24,7 +24,9 @@ const PROP = 'prop:';
 export function paramNodes(model: TrackPickerModel): TreeNode[] {
   const { status, message, tree } = model.params;
   if (status !== 'ready')
-    return [{ id: `${PARAMS_GROUP}:status`, label: message ?? '', disabled: true }];
+    return [
+      { id: `${PARAMS_GROUP}:status`, label: message ?? '', disabled: true, unsearched: true },
+    ];
   const walk = (nodes: readonly ParamPickNode[]): TreeNode[] =>
     nodes.map((n) =>
       n.kind === 'level'
@@ -43,7 +45,14 @@ export function paramNodes(model: TrackPickerModel): TreeNode[] {
 export function toolbarPickerNodes(model: TrackPickerModel): TreeNode[] {
   const entities: TreeNode[] =
     model.entities.length === 0
-      ? [{ id: `${ENTITIES_GROUP}:none`, label: 'No entities in the scene', disabled: true }]
+      ? [
+          {
+            id: `${ENTITIES_GROUP}:none`,
+            label: 'No entities in the scene',
+            disabled: true,
+            unsearched: true,
+          },
+        ]
       : model.entities.map((e) => ({
           id: `${ENTITY}${e.id}`,
           label: e.name,
@@ -51,8 +60,9 @@ export function toolbarPickerNodes(model: TrackPickerModel): TreeNode[] {
           ...(e.taken ? { disabled: true, reason: e.reason ?? '' } : {}),
         }));
   return [
-    { id: ENTITIES_GROUP, label: 'Entities', children: entities },
-    { id: PARAMS_GROUP, label: 'Scene params', children: paramNodes(model) },
+    // RA1 (review C2): the headers are not matched (`scene` would list every param)
+    { id: ENTITIES_GROUP, label: 'Entities', unsearched: true, children: entities },
+    { id: PARAMS_GROUP, label: 'Scene params', unsearched: true, children: paramNodes(model) },
   ];
 }
 

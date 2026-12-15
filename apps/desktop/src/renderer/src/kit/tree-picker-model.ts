@@ -19,6 +19,11 @@ export type TreeNode = {
   reason?: string;
   /** Tooltip text of an enabled item. */
   tip?: string;
+  /**
+   * Left out of the search: a group's label is not matched (a top-level header such as "Entities"),
+   * a leaf is never a result (a status line such as "Asking the output…").
+   */
+  unsearched?: boolean;
   /** Extra indent steps in the tree view (a flat list that mirrors a hierarchy); none in results. */
   indent?: number;
 };
@@ -58,23 +63,33 @@ export function flattenTree(nodes: readonly TreeNode[], expanded: ReadonlySet<st
 export const queryWords = (query: string): string[] =>
   query.toLowerCase().split(/\s+/).filter(Boolean);
 
-/** Leaves whose path (labels, joined) or raw id contains every word (any order), flat. */
+/**
+ * Leaves whose path (labels, joined) or raw id contains every word (any order), flat. `unsearched`
+ * group labels stay in the shown path but are not matched; `unsearched` leaves are left out.
+ */
 export function filterTree(nodes: readonly TreeNode[], query: string): TreeRow[] {
   const words = queryWords(query);
   const out: TreeRow[] = [];
-  const walk = (list: readonly TreeNode[], path: string[], parentId: string | null) => {
+  const walk = (
+    list: readonly TreeNode[],
+    path: string[],
+    matched: string[],
+    parentId: string | null,
+  ) => {
     for (const node of list) {
       if (node.children) {
-        walk(node.children, [...path, node.label], node.id);
+        const m = node.unsearched ? matched : [...matched, node.label];
+        walk(node.children, [...path, node.label], m, node.id);
         continue;
       }
-      const shown = [...path, node.label].join(SEP).toLowerCase();
+      if (node.unsearched) continue;
+      const shown = [...matched, node.label].join(SEP).toLowerCase();
       const raw = node.rawId?.toLowerCase() ?? '';
       if (words.every((w) => shown.includes(w) || raw.includes(w)))
         out.push({ id: node.id, node, depth: 0, group: false, expanded: false, path, parentId });
     }
   };
-  walk(nodes, [], null);
+  walk(nodes, [], [], null);
   return out;
 }
 
