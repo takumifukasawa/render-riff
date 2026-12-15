@@ -53,8 +53,11 @@ export {
 export { TimelinePlayhead } from './TimelinePlayhead';
 export {
   TimelineModeToggle,
+  TimelineUnitToggle,
   type TimelineMode,
   type TimelineModeToggleProps,
+  type TimelineUnitToggleProps,
+  type TimeUnit,
 } from './TimelineModeToggle';
 export {
   KeyMarker,

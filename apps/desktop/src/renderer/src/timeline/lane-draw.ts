@@ -3,6 +3,8 @@
  * Only what is on screen is drawn: rows in the scroll window, clips overlapping the visible tick
  * range, keys of that range (two binary searches per row, memoised). Colours and sizes come in
  * through `TimelineTokens` (read from the tokens by the kit canvas), never literals.
+ * CA0 (decision 0037): event markers are drawn by `lane-markers.ts`, the tempo grid by
+ * `lane-grid.ts`, the audio waveform (a pinned row) from `waveform.ts`.
  */
 import { drawEndLine, type TimelineTokens } from '../kit';
 import {
@@ -16,6 +18,8 @@ import {
 import { visibleRowWindow } from './panel-model';
 import { rowKeyDrawId } from './edit-selection';
 import { traceKeyGlyph } from './key-glyph';
+import { drawLaneGrid, type LaneGrid } from './lane-grid';
+import { drawMarker } from './lane-markers';
 import type { FrameRate } from '@render-riff/timeline';
 
 export type VisibleMemo = ReturnType<typeof createVisibleMemo>;
@@ -29,6 +33,8 @@ export type LaneScene = {
   memo: VisibleMemo;
   /** TB7b: what the editing marks (absent: nothing selected). */
   marks?: LaneMarks;
+  /** CA0 seam (0037 §4.3): the tempo grid's lines (absent: no tempo, or the Frames unit). */
+  grid?: LaneGrid;
 };
 
 /** TB7b: selected keys (`rowKeyDrawId`) and clips (`<track>/<clip>`); `invalid`: the drag is at a position it cannot apply. */
@@ -114,22 +120,22 @@ export function drawLanes(
       const picked = !!s.marks?.keys.has(rowKeyDrawId(k));
       if (!picked && x - lastX < KEY_MIN_PX) continue;
       lastX = x;
+      const pickedFill = s.marks?.invalid ? t.invalid : t.keySelected;
+      drawnKeys++;
+      if (k.kind === 'marker') {
+        drawMarker(ctx, t, k, x, yc, picked ? pickedFill : t.marker);
+        continue;
+      }
       // RC6: the glyph by interpolation (left half = the segment entered, right half = the one left)
       traceKeyGlyph(ctx, k.glyphLeft, k.glyphRight, x, yc, t.keyR);
-      ctx.fillStyle = picked
-        ? s.marks!.invalid
-          ? t.invalid
-          : t.keySelected
-        : k.kind === 'marker'
-          ? t.marker
-          : t.key;
+      ctx.fillStyle = picked ? pickedFill : t.key;
       ctx.fill();
       ctx.strokeStyle = t.keyEdge;
       ctx.lineWidth = t.lineW;
       ctx.stroke();
-      drawnKeys++;
     }
   }
+  drawLaneGrid(ctx, w, h, t, s.viewport, s.grid);
   const xe = tickToX(s.viewport, s.duration);
   // TP1: the time after the end is shaded and the end line is dashed (the playhead is solid red)
   drawEndLine(ctx, t, xe, w, h);

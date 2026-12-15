@@ -22,10 +22,12 @@ import {
   Tabs,
   TextField,
   TimelineModeToggle,
+  TimelineUnitToggle,
   Toggle,
   TrackRow,
   TreePickerPanel,
 } from '../kit';
+import { PinnedRows } from '../timeline/pinned-rows';
 import { TEXT_LONG, TEXT_SHORT, type StableBlock, type StableCtx } from './stable-layout';
 
 const noop = () => {};
@@ -388,6 +390,52 @@ export const PART_BLOCKS: StableBlock[] = [
             disabled={c.disabled}
           />
           <Button {...st('after')}>{c.text}</Button>
+        </>,
+      ),
+  },
+  // CA0 (decision 0037): the slots F2 slice C fills keep their boxes
+  {
+    id: 'timeline-unit',
+    title: 'TimelineUnitToggle (Frames | Beats)',
+    texts: [TEXT_SHORT],
+    states: ['hover', 'focus-visible', 'pressed', 'disabled'],
+    items: '.rr-tl-mode .rr-btn, [data-stable]',
+    force: '.rr-tl-mode .rr-btn',
+    render: (c) =>
+      row(
+        <>
+          <TimelineUnitToggle
+            unit={c.pressed ? 'beats' : 'frames'}
+            onUnit={noop}
+            disabled={c.disabled}
+            disabledTip="Set a tempo to use beats"
+          />
+          <Button {...st('after')}>{c.text}</Button>
+        </>,
+      ),
+  },
+  {
+    id: 'timeline-pinned-row',
+    title: 'Timeline pinned row (fixed height, 3 track rows)',
+    states: [],
+    items: '.rr-tl-pinned-row, [data-stable]',
+    render: (c) =>
+      stack(
+        <>
+          <div className="rr-tl-list">
+            <PinnedRows
+              side="label"
+              rows={[
+                {
+                  id: 'audio',
+                  rows: 3,
+                  label: <span className="rr-truncate">{c.text}</span>,
+                  lane: null,
+                },
+              ]}
+            />
+          </div>
+          <Button {...st('below')}>Below</Button>
         </>,
       ),
   },

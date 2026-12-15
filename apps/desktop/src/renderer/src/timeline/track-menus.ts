@@ -30,6 +30,7 @@ import {
 
 export const ENTITY_TAKEN_REASON = 'Already in the timeline';
 export const TRACK_TAKEN_REASON = 'Already has a track';
+export const AUDIO_TAKEN_REASON = 'Already has audio';
 
 // ---- entities ---------------------------------------------------------------------------------
 
@@ -223,7 +224,20 @@ export type TrackPickerModel = {
   /** The entity Enter adds on open (the first selected one), or null. */
   activeEntityId: string | null;
   params: { status: ParamsStatus; message: string | null; tree: ParamPickNode[] };
+  /** CA0 seam (0037 §2.2): the `Audio` leaf (null: not offered). */
+  audio: AudioPick | null;
 };
+
+// ---- audio (F2 slice C) -----------------------------------------------------------------------
+
+/** The toolbar picker's `Audio` leaf: one audio file per timeline ("Already has audio" when set). */
+export type AudioPick = { taken: boolean; reason?: string };
+
+/**
+ * CA0 seam (decision 0037 §2.2): whether `+ Track` offers `Audio` for `asset`. Null until the audio
+ * row lands (F2 slice C, audio task), so the picker is unchanged.
+ */
+export const audioPick: (asset: TimelineAsset) => AudioPick | null = () => null;
 
 const PARAM_MESSAGES: Record<Exclude<ParamsStatus, 'ready'>, string> = {
   asking: 'Asking the output…',
@@ -245,6 +259,7 @@ export function trackPickerModel(input: TrackPickerInput): TrackPickerModel {
     entities,
     activeEntityId: active?.id ?? null,
     params: { status, message: status === 'ready' ? null : PARAM_MESSAGES[status], tree },
+    audio: audioPick(input.asset),
   };
 }
 
@@ -303,5 +318,18 @@ export function bindingTrackGroups(
   }
   const act = choices.find((c) => c.kind === 'activation');
   if (act) out.push({ id: 'activation', label: 'Activation', items: [item(act, 'Activation')] });
+  const events = eventsTrackGroup(entity, asset, binding);
+  if (events) out.push(events);
   return out;
 }
+
+/**
+ * CA0 seam (decision 0037 §5.1): the `Events` group after Activation (one event track per
+ * binding, "Already has a track"). Null until the markers task lands (F2 slice C), so the row
+ * picker is unchanged.
+ */
+export const eventsTrackGroup: (
+  entity: Entity,
+  asset: TimelineAsset,
+  binding: string,
+) => BindingTrackGroup | null = () => null;

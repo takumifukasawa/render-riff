@@ -36,7 +36,7 @@ import {
 } from './gesture-refs';
 
 export { uniqueFileId };
-import { componentPropLabel, keyFrameTick, snapToDisplayFrame, type Row } from './view-model';
+import { componentPropLabel, frameSnap, keyFrameTick, snapEditTick, type Row } from './view-model';
 
 export type TrackChoice = TrackChoiceBase & {
   /** UX2: the timeline already has a track for it (shown disabled in the menu; adding is refused). */
@@ -248,7 +248,7 @@ export function addTrackFromChoice(
   ctx: AddTrackContext,
 ): { ops: DocOp[]; trackId: string } | { problem: string } {
   const at = Math.min(
-    Math.max(0, snapToDisplayFrame(ctx.playheadTick, ctx.tpf)),
+    Math.max(0, snapEditTick(ctx.playheadTick, frameSnap(ctx.tpf))),
     Math.max(0, asset.duration - ctx.tpf),
   );
   if (hasTrackFor(asset, choice, ctx.binding))

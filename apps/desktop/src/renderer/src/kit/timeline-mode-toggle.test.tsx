@@ -4,7 +4,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { TimelineModeToggle } from './index';
+import { TimelineModeToggle, TimelineUnitToggle } from './index';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -48,6 +48,37 @@ describe('TimelineModeToggle', () => {
     const on = vi.fn();
     act(() => root.render(<TimelineModeToggle mode="dope" onMode={on} disabled />));
     act(() => btn('curves').click());
+    expect(on).not.toHaveBeenCalled();
+  });
+});
+
+// CA0 (decision 0037 §4.3): the Frames | Beats pair, same rules as Dope | Curves
+describe('TimelineUnitToggle', () => {
+  const unitBtn = (u: string) => host.querySelector<HTMLElement>(`[data-unit="${u}"]`)!;
+
+  it('one group, aria-pressed on the current unit; a click on the other unit reports it', () => {
+    const on = vi.fn();
+    act(() => root.render(<TimelineUnitToggle unit="frames" onUnit={on} />));
+    expect(host.querySelector('[role="group"]')?.getAttribute('aria-label')).toBe('Time unit');
+    expect(unitBtn('frames').getAttribute('aria-pressed')).toBe('true');
+    expect(unitBtn('beats').getAttribute('aria-pressed')).toBe('false');
+    expect(unitBtn('frames').textContent).toBe('Frames');
+    expect(unitBtn('beats').textContent).toBe('Beats');
+    act(() => unitBtn('frames').click());
+    expect(on).not.toHaveBeenCalled();
+    act(() => unitBtn('beats').click());
+    expect(on).toHaveBeenCalledWith('beats');
+  });
+
+  it('disabled (no tempo): reports nothing', () => {
+    const on = vi.fn();
+    act(() =>
+      root.render(
+        <TimelineUnitToggle unit="frames" onUnit={on} disabled disabledTip="Set a tempo" />,
+      ),
+    );
+    expect(unitBtn('beats').hasAttribute('disabled')).toBe(true);
+    act(() => unitBtn('beats').click());
     expect(on).not.toHaveBeenCalled();
   });
 });

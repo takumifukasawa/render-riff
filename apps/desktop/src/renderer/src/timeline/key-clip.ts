@@ -17,7 +17,7 @@ import {
   type ClipRef,
   type GestureClip,
 } from './gesture-refs';
-import { snapToDisplayFrame } from './view-model-time';
+import { frameSnap, snapEditTick } from './view-model-time';
 
 /** U7: a left extension shifts every key of the clip; above this many keys it is not done. */
 export const MAX_LEFT_EXTENSION_KEYS = 2000;
@@ -69,7 +69,7 @@ export function gapClipSpan(
   maxLen: number,
 ): { start: number; duration: number } {
   if (gap1 - gap0 <= maxLen) return { start: gap0, duration: gap1 - gap0 };
-  const start = Math.max(gap0, Math.min(snapToDisplayFrame(tick, tpf), gap1 - maxLen));
+  const start = Math.max(gap0, Math.min(snapEditTick(tick, frameSnap(tpf)), gap1 - maxLen));
   return { start, duration: maxLen };
 }
 

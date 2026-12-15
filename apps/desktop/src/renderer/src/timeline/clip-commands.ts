@@ -37,7 +37,7 @@ import {
 import type { ClipPanelContext, TimelinePanelHandle } from './commands-panel';
 import { editTimelineDoc, timelineDoc, type TimelineDocs } from './docs';
 import { findClipTrack, type ClipRef, type GestureClip } from './gesture-refs';
-import { snapToDisplayFrame } from './view-model-time';
+import { frameSnap, snapEditTick } from './view-model-time';
 
 /** The panel-local clipboard (plain JSON). */
 export type ClipClipboardStore = { get(): ClipClipboard | null; set(c: ClipClipboard): void };
@@ -261,7 +261,7 @@ export function execClipCommand(deps: ClipCommandDeps, kind: ClipKind, args: unk
   const tpf = ticksPerFrame(asset.tickResolution, asset.displayRate) ?? 1;
   let tick: number;
   if (a.tick !== undefined) tick = a.tick;
-  else if (ctx) tick = snapToDisplayFrame(ctx.playhead(), tpf);
+  else if (ctx) tick = snapEditTick(ctx.playhead(), frameSnap(tpf));
   else
     throw createApiError(
       'invalid',

@@ -10,6 +10,8 @@
  * adds the param track at once. A binding row's `+` (TimelinePanel) opens the property picker of
  * the row's entity, grouped like the Inspector; the Scene params row's `+` opens the param tree.
  * Both pickers are drawn here so every track add goes through one place.
+ *
+ * CA0 (decision 0037): the tempo controls' fixed slots after Remove, before Rebind (`TimelineTempo.tsx`).
  */
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Entity, Scene, SceneRegistry } from '@render-riff/scene';
@@ -37,6 +39,7 @@ import type { KeyValueNeed, KeyValues } from './key-values';
 import type { NumberEdit } from './TimelineDetail';
 import type { KeyRef } from './gesture-refs';
 import { bindingTrackGroups, trackPickerModel } from './track-menus';
+import { TempoSlot, TimeUnitSlot } from './TimelineTempo';
 import {
   ENTITIES_GROUP,
   groupIds,
@@ -136,6 +139,8 @@ export type TimelineEditBarProps = {
   onKeysAdded: (keys: KeyRef[]) => void;
   /** TB7c: `+ Key` for command `timeline.addKey` (K); null while there is nothing to key. */
   addKeyRef?: { current: (() => unknown) | null };
+  /** CA0 seam (0037 §2.2): `+ Track` › Audio was picked (the audio task opens its file picker). */
+  onAddAudio?: () => void;
   /** AT4: the pickers for the commands and the track list. */
   pickerRef?: { current: TrackPickerControl | null };
   /**
@@ -234,6 +239,7 @@ export function TimelineEditBar({ addKeyRef, pickerRef, ...p }: TimelineEditBarP
     clearToolbarQuery();
     if (pick.kind === 'entity') return addEntity(pick.id);
     setToolbarAt(null);
+    if (pick.kind === 'audio') return p.onAddAudio?.();
     trackWith(pick.choice, '', null, p.playheadTick()); // Q5: a param track at once
   };
 
@@ -372,6 +378,8 @@ export function TimelineEditBar({ addKeyRef, pickerRef, ...p }: TimelineEditBarP
     apply(rebindRowOps(asset, row, entity.name), `Rebind to ${entity.name}`);
   };
 
+  const tempoProps = { asset, target, tpf, playheadTick: p.playheadTick, report };
+
   return (
     <>
       <span className="rr-tl-detail-label">Duration</span>
@@ -462,6 +470,10 @@ export function TimelineEditBar({ addKeyRef, pickerRef, ...p }: TimelineEditBarP
       >
         Remove
       </Button>
+      {/* CA0 (0037 §4.1 / §4.3): fixed slots after the track buttons (which keep their place, and
+          the pickers anchored to them) and before the conditional Rebind */}
+      <TempoSlot {...tempoProps} />
+      <TimeUnitSlot {...tempoProps} />
       {unresolved && (
         <Button
           size="sm"

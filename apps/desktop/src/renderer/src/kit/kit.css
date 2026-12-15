@@ -2388,6 +2388,16 @@ button.rr-tree-toggle {
   flex: 1 1 0;
   min-height: 0;
 }
+/* CA0 (0037 §2.2 / §2.3): rows pinned above the track list (the Audio row), fixed height */
+.rr-tl-pinned {
+  flex: none;
+  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
+}
+.rr-tl-pinned-row {
+  position: relative;
+  height: calc(var(--rr-pinned-rows, 1) * var(--vj-size-timeline-row));
+  overflow: hidden;
+}
 .rr-tl-list-content {
   position: relative;
   height: calc(var(--rr-rows, 0) * var(--vj-size-timeline-row));
@@ -2624,11 +2634,13 @@ button.rr-tree-toggle {
   flex: none;
   gap: 0;
 }
-.rr-tl-mode .rr-btn[data-mode='curves'] {
+.rr-tl-mode .rr-btn[data-mode='curves'],
+.rr-tl-mode .rr-btn[data-unit='beats'] {
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
 }
-.rr-tl-mode .rr-btn[data-mode='dope'] {
+.rr-tl-mode .rr-btn[data-mode='dope'],
+.rr-tl-mode .rr-btn[data-unit='frames'] {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
 }

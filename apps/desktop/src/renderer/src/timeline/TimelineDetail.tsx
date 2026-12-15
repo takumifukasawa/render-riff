@@ -109,6 +109,32 @@ const EXTRAP_OPTIONS: SelectOption[] = [
   { value: 'none', label: 'None' },
 ];
 
+/**
+ * One section of the detail bar (CA0 seam, decision 0037 §2.4 / §5.6): the selection's name (a
+ * truncating slot), then its fields. The key, keys and clip sections use it; F2 slice C's Audio row
+ * section comes from its pinned row (`PinnedRow.detail`) and the marker section from the markers
+ * task, both as a `TimelineDetailSection`, so every selection keeps the bar's layout.
+ */
+export function TimelineDetailSection({
+  kind,
+  name,
+  children,
+}: {
+  /** `data-kind`: `key`, `keys`, `clip` (slice C: `audio`, `marker`). */
+  kind: string;
+  name: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="rr-tl-detail" data-testid="timeline-detail" data-kind={kind}>
+      <span className="rr-truncate rr-tl-detail-name" data-slot="name">
+        {name}
+      </span>
+      {children}
+    </div>
+  );
+}
+
 export type TimelineDetailProps = {
   detail: Detail;
   asset: TimelineAsset;
@@ -175,15 +201,15 @@ export function TimelineDetail({
       </>
     );
     return (
-      <div className="rr-tl-detail" data-testid="timeline-detail" data-kind="clip">
-        <span className="rr-truncate rr-tl-detail-name">
-          Clip {ref.clipId} · {frames(detail.start)}–{frames(detail.start + detail.duration)}
-        </span>
+      <TimelineDetailSection
+        kind="clip"
+        name={`Clip ${ref.clipId} · ${frames(detail.start)}–${frames(detail.start + detail.duration)}`}
+      >
         {easeField('in')}
         {easeField('out')}
         {extrap('pre')}
         {extrap('post')}
-      </div>
+      </TimelineDetailSection>
     );
   }
   const refs = detail.kind === 'key' ? [detail.ref] : detail.refs;
@@ -243,12 +269,14 @@ export function TimelineDetail({
   const t = detail.kind === 'key' ? detail.tangent : null;
   const brk = t?.mode === 'break' ? t : null;
   return (
-    <div className="rr-tl-detail" data-testid="timeline-detail" data-kind={detail.kind}>
-      <span className="rr-truncate rr-tl-detail-name" data-slot="name">
-        {detail.kind === 'key'
+    <TimelineDetailSection
+      kind={detail.kind}
+      name={
+        detail.kind === 'key'
           ? `${keyCurveName(asset, detail.ref)} @ ${frames(detail.tick)}`
-          : `${detail.refs.length} keys`}
-      </span>
+          : `${detail.refs.length} keys`
+      }
+    >
       {detail.kind === 'key' && (
         <>
           <span className="rr-tl-detail-label" data-slot="value-label">
@@ -361,6 +389,6 @@ export function TimelineDetail({
           </span>
         </Tooltip>
       )}
-    </div>
+    </TimelineDetailSection>
   );
 }

@@ -27,7 +27,7 @@ import type {
   TimelineKey,
 } from '@render-riff/timeline';
 import { ensureClipAt } from './key-clip';
-import { snapToDisplayFrame } from './view-model-time';
+import { frameSnap, snapEditTick } from './view-model-time';
 import {
   clipPath,
   curveIdOf,
@@ -156,7 +156,7 @@ export function keyMoveOps(
   // Keep the anchor on a frame inside the allowed range (none: do not move).
   const dLo = Math.ceil((anchorAbs + lo) / tpf) * tpf - anchorAbs;
   const dHi = Math.floor((anchorAbs + hi) / tpf) * tpf - anchorAbs;
-  let d = snapToDisplayFrame(anchorAbs + pointerDelta, tpf) - anchorAbs;
+  let d = snapEditTick(anchorAbs + pointerDelta, frameSnap(tpf)) - anchorAbs;
   d = dLo > dHi ? 0 : Math.min(dHi, Math.max(dLo, d));
   if (d === 0) return { valid: true, ops: [], selection: groups.flatMap((g) => g.refs), delta: 0 };
 
@@ -198,7 +198,7 @@ export function addKeyOps(start: TimelineAsset, tpf: number, input: AddKeyInput)
   if (!track) return { ok: false, reason: 'no-track', message: `no track ${input.trackId}` };
   if (track.kind !== 'property' && track.kind !== 'param')
     return { ok: false, reason: 'not-keyable', message: `a ${track.kind} track has no keys` };
-  const tick = snapToDisplayFrame(input.playheadTick, tpf);
+  const tick = snapEditTick(input.playheadTick, frameSnap(tpf));
   const ci = clipAt(track.clips, tick);
   if (ci >= 0) {
     const clip = track.clips[ci]!;
