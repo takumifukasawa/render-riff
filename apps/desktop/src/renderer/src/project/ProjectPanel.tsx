@@ -117,8 +117,15 @@ import {
 import { ProjectFileMenu } from './ProjectFileMenu';
 import { createLatestGate, latestOnly } from './latest-only';
 import { activateProjectItem, createActivateGuard } from './project-activate';
-import { endProjectDrag, placeProjectItem, startProjectDrag } from './project-dnd';
-import { dragPayloadOf, lutApplyPlan } from './project-drop';
+import {
+  dropOsFiles,
+  endProjectDrag,
+  leaveProjectDrop,
+  overOsFiles,
+  placeProjectItem,
+  startProjectDrag,
+} from './project-dnd';
+import { audioImportMessages, dragPayloadOf, lutApplyPlan } from './project-drop';
 import {
   RECORDINGS_FOLDER,
   RECORDINGS_FOLDER_NAME,
@@ -344,6 +351,25 @@ export function ProjectPanel({
   useEffect(() => void refresh(), [refresh, functions.length, sceneName]);
   // a sketch file changed on disk: list again (the watcher events main already sends)
   useEffect(() => window.api?.sketch?.onExternalChange(() => void refresh()), [refresh]);
+  // CA2: a file added to / removed from `audio/` (main watches it): list again
+  useEffect(() => {
+    const api = window.api?.audioFiles;
+    if (!api) return;
+    void api.get().catch(() => {}); // starts main's watcher; the snapshots follow
+    return api.onSnapshot(() => void refresh());
+  }, [refresh]);
+  // CA2 (decision 0037 §2.1): audio files dropped from Finder are copied into `audio/`
+  const onOsDrop = useCallback(
+    async (e: ReactDragEvent<HTMLDivElement>) => {
+      const r = await dropOsFiles(e);
+      if (!r) return;
+      const m = audioImportMessages(r);
+      setOpError(m.error);
+      setOpStatus(m.status);
+      if (r.ok && r.imported.length > 0) await refresh();
+    },
+    [refresh],
+  );
 
   useLayoutEffect(() => {
     const el = rootRef.current;
@@ -963,6 +989,9 @@ export function ProjectPanel({
       className="bg-vj-panel text-vj-panel-fg flex h-full flex-col overflow-hidden text-xs"
       data-slot="project-panel"
       data-narrow={narrow || undefined}
+      onDragOver={(e) => void overOsFiles(e)}
+      onDragLeave={leaveProjectDrop}
+      onDrop={(e) => void onOsDrop(e)}
     >
       <div className="flex flex-none flex-wrap items-center gap-1 px-2 pt-1">
         <Button

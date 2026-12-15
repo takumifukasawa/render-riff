@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RecordingInfo } from '../../../shared/capture';
 import type { ProjectTreeEntry } from '../../../shared/project-tree';
+import { ASSET_TYPES } from './asset-types';
 import {
   RECORDINGS_FOLDER,
   breadcrumb,
@@ -359,5 +360,34 @@ describe('formatModified', () => {
   it('local date and minutes', () => {
     expect(formatModified(new Date(2026, 10, 30, 9, 5).getTime())).toBe('2026-11-30 09:05');
     expect(formatModified(undefined)).toBe('');
+  });
+});
+
+describe('audio files (CA2)', () => {
+  const at = (path: string) => {
+    const dir = parentOf(path);
+    const e: ProjectTreeEntry[] = [
+      ...(dir ? [{ path: dir, kind: 'dir' as const, bytes: 0, mtimeMs: 1 }] : []),
+      { path, kind: 'file' as const, bytes: 1, mtimeMs: 1 },
+    ];
+    return folderItems(e, parentOf(path), ctx(), []).find((r) => r.path === path)!;
+  };
+  it('a wav / flac / ogg under audio/ is an audio asset you drag onto a timeline', () => {
+    for (const p of ['audio/loop.wav', 'audio/sub/a.FLAC', 'audio/b.ogg']) {
+      expect(at(p)).toMatchObject({ kind: 'audio', assetType: 'audio', inert: false });
+      expect(at(p).reason).toMatch(/drag it onto a timeline/);
+      expect(at(p).reason).not.toMatch(/encoder delay/);
+    }
+  });
+  it('mp3 and m4a carry the encoder-delay advice', () => {
+    expect(at('audio/a.mp3').reason).toMatch(/encoder delay/);
+    expect(at('audio/a.m4a').reason).toMatch(/wav, flac and ogg are recommended/);
+  });
+  it('audio outside audio/ is greyed and says where it must be', () => {
+    expect(at('sounds/a.wav')).toMatchObject({ kind: 'audio', assetType: 'audio', inert: true });
+    expect(at('sounds/a.wav').reason).toMatch(/audio\/ folder/);
+  });
+  it('the type filter lists Audio', () => {
+    expect(ASSET_TYPES.some((t) => t.id === 'audio' && t.label === 'Audio')).toBe(true);
   });
 });

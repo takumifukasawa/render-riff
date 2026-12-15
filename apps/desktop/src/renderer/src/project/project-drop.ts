@@ -32,6 +32,7 @@ import {
   type ScenePath,
   type SceneRegistry,
 } from '@render-riff/scene';
+import { isAudioPath, type AudioImportResult } from '../../../shared/audio-files';
 import { isProjectRelPath, nameProblem } from '../../../shared/project-files';
 import { RECORDINGS_FOLDER, type FileKind, type ProjectItem } from './project-model';
 
@@ -47,12 +48,15 @@ const FILE_KINDS: readonly string[] = [
   'recording',
   'lut',
   'image',
+  'audio',
   'other',
 ];
 
 /** The drag data of an item; folders and project.json are not dragged (null). */
 export function dragPayloadOf(item: ProjectItem): ProjectDragPayload | null {
   if (item.kind === 'dir' || item.kind === 'project') return null;
+  // CA2: audio is used from `audio/` only (a file elsewhere is greyed and not dragged)
+  if (item.kind === 'audio' && !isAudioPath(item.path)) return null;
   return { kind: item.kind, path: item.path };
 }
 
@@ -140,6 +144,7 @@ const KIND_NAMES: Record<FileKind, string> = {
   recording: 'a recording',
   lut: 'a LUT',
   image: 'an image',
+  audio: 'an audio file',
   project: 'the project file',
   other: 'this file',
 };
@@ -306,4 +311,31 @@ export function lutApplyPlan(
   const data = e && primaryData(e);
   const now = data ? postFieldRaw(data, POST_LUT_PATH_ID) : undefined;
   return { ok: true, id: t.id, same: now === path };
+}
+
+/**
+ * CA2 (decision 0037 §2.1): what to tell the user after audio files dropped from the OS were
+ * copied into `audio/` (`status`: the copies; `error`: what was refused). Pure.
+ */
+export function audioImportMessages(r: AudioImportResult): {
+  status: string | null;
+  error: string | null;
+} {
+  if (!r.ok) return { status: null, error: `audio import failed: ${r.reason}` };
+  const names = r.imported.map((i) => i.file);
+  const status =
+    names.length === 0
+      ? null
+      : names.length === 1
+        ? `Copied ${names[0]}`
+        : `Copied ${names.length} audio files into audio/`;
+  const why = (s: { from: string; reason: string }) =>
+    `${s.from.split(/[\\/]/).pop() || s.from}: ${s.reason}`;
+  const error =
+    r.skipped.length === 0
+      ? null
+      : r.imported.length === 0 && r.skipped.length === 1
+        ? `not copied: ${why(r.skipped[0]!)}`
+        : `${r.skipped.length} not copied: ${r.skipped.slice(0, 3).map(why).join('; ')}${r.skipped.length > 3 ? '; ...' : ''}`;
+  return { status, error };
 }

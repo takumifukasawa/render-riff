@@ -3,6 +3,7 @@ import { defaultScene, POST_PROCESS_ACTOR, type Entity, type Scene } from '@rend
 import { appSceneRegistry } from '../scene/app-registry';
 import {
   DROP_AHEAD,
+  audioImportMessages,
   decodeDragPayload,
   dragPayloadOf,
   dropPlan,
@@ -279,5 +280,54 @@ describe('PF03 (C6 remainder): a repeated LUT double-click adds no second undo s
       same: true,
     });
     expect(lutApplyPlan(empty, [], appSceneRegistry, 'luts/warm.cube').ok).toBe(false);
+  });
+});
+
+describe('audio (CA2)', () => {
+  const audio = { kind: 'audio', path: 'audio/loop.wav' } as const;
+  const item = (path: string): ProjectItem => ({
+    path,
+    name: path.split('/').pop()!,
+    folder: '',
+    kind: 'audio',
+    inert: false,
+  });
+  it('audio under audio/ is dragged as {kind, path}; elsewhere it is not dragged', () => {
+    expect(dragPayloadOf(item('audio/loop.wav'))).toEqual(audio);
+    expect(dragPayloadOf(item('sounds/loop.wav'))).toBeNull();
+    expect(decodeDragPayload(encodeDragPayload(audio))).toEqual(audio);
+  });
+  it('is not placed in the scene', () => {
+    expect(dropPlan(audio, { kind: 'hierarchy', parent: null }, empty, empty)).toMatchObject({
+      ok: false,
+    });
+    expect(placePlan(audio)).toMatchObject({ ok: false });
+  });
+  it('audioImportMessages says what was copied and what was refused', () => {
+    expect(
+      audioImportMessages({
+        ok: true,
+        imported: [{ from: '/x/a.wav', file: 'audio/a.wav' }],
+        skipped: [],
+      }),
+    ).toEqual({ status: 'Copied audio/a.wav', error: null });
+    const m = audioImportMessages({
+      ok: true,
+      imported: [],
+      skipped: [{ from: '/x/c.txt', reason: 'not an audio file (wav, flac, ogg, mp3, m4a)' }],
+    });
+    expect(m.status).toBeNull();
+    expect(m.error).toBe('not copied: c.txt: not an audio file (wav, flac, ogg, mp3, m4a)');
+    expect(audioImportMessages({ ok: false, reason: 'no files' }).error).toMatch(/no files/);
+    expect(
+      audioImportMessages({
+        ok: true,
+        imported: [
+          { from: '/x/a.wav', file: 'audio/a.wav' },
+          { from: '/x/b.wav', file: 'audio/b.wav' },
+        ],
+        skipped: [],
+      }).status,
+    ).toBe('Copied 2 audio files into audio/');
   });
 });
