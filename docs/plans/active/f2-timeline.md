@@ -372,7 +372,7 @@ Draft r1 -> Fable review (must 6 / should 15 / could 13, all applied) -> r2; use
 |---|---|---|
 | CA0 | panel seams (snapEditTick, lane-draw split, toolbar / pinned-row / picker / Detail slots), no behaviour change | todo |
 | CA1 | format + pure + runtime seams (tempo, audio.volume, beat helpers, marker pass, clockSource port, protocol types) | done |
-| CA2 | audio files (main list / watch, `rr-audio:`, `project.listAudio`, Project panel audio kind) | todo |
+| CA2 | audio files (main list / watch, `rr-audio:`, `project.listAudio`, Project panel audio kind) | done |
 | CA3 | events runtime (runner firing, schema `events`) | todo |
 | CA4 | audio clock (`timeline-audio.ts`, anchor / hold / fallback, `avOffsetMs`, background sinkId none) | todo |
 | CA5 | audio row + waveform | todo |
@@ -380,3 +380,4 @@ Draft r1 -> Fable review (must 6 / should 15 / could 13, all applied) -> r2; use
 | CA7 | markers UI | todo |
 | CA8 | Show deck Elapsed, e2e with fixture wav, budget, docs | todo |
 - 2026-12-15: CA1 merged (check pass=20 fail=0): `tempo` / `audio.volume` (validate, key order easings, audio, tempo, tracks — 0037 amendment), beat / bar.beat helpers + 1/4-beat snap, binary-search marker pass with arming after seek and several wraps per step (bench 10 000 markers / 50 tracks: 0.92 µs/frame package, 3.43 µs/frame core; budget 0.05 ms), `clockSource` port + reused `fired` list (`timelineCoreFired`, clone `arg` per call), protocol optional types. Loop-crossing fire order is now prev-to-tick order (existing test expectations updated). `timeline.seek` `scrub?` and new `timeline.state` fields in shared/api left for CA4.
+- 2026-12-15: CA2 merged (check pass=19 fail=1 = narrow under load 35-38, alone 26 passed): main scans / watches `audio/`, `rr-audio:` scheme (realpath-checked; link / `..` escapes -> 403, tested; added to renderer `connect-src`), preload `window.api.audioFiles` (editor only), API `project.listAudio` + MCP text, Project panel Audio kind, Finder drop copies audio in; CHANGELOG. For CA4: `audioUrl(file, mtimeMs)` in shared/audio-files.ts. For CA5: timeline drop target for the `{kind:'audio', path}` drag payload (scene targets refuse it).
