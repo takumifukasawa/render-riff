@@ -288,3 +288,50 @@ test('timeline panel: scrub moves the picture; K adds a key and Cmd+Z undoes it;
     await app.close();
   }
 });
+
+// UX2 (H2): the `+ Track` menu stays inside the window and scrolls: the last item is reachable.
+test('timeline panel: the + Track menu scrolls, its last item can be reached', async () => {
+  test.setTimeout(180_000);
+  const { app, client } = await launchApiApp();
+  const { editor, sketchRoot } = app.hook;
+  try {
+    mkdirSync(join(sketchRoot, 'timelines'), { recursive: true });
+    writeFileSync(join(sketchRoot, 'timelines', 'tb8.timeline.json'), tb8File());
+    await client.result<SceneApplyResult>('scene.apply', {
+      ops: [{ op: 'add', entities: [cube, director] }],
+      label: 'UX2 scene',
+    });
+    await client.result('commands.run', { id: 'panel.show', args: { id: 'timeline' } });
+    await editor.getByTestId('timeline-add-track').click();
+    const menu = editor.getByTestId('timeline-add-track-menu');
+    await expect(menu).toBeVisible();
+    const items = menu.getByRole('menuitem');
+    // never taller than the window; a long one scrolls (overflow auto)
+    await expect
+      .poll(() =>
+        menu.evaluate((m) => {
+          const r = m.getBoundingClientRect();
+          return r.top >= 0 && r.bottom <= window.innerHeight && getComputedStyle(m).overflowY;
+        }),
+      )
+      .toBe('auto');
+    // End moves the focus to the last enabled item and scrolls it into view
+    await editor.keyboard.press('End');
+    const last = items.last();
+    await expect
+      .poll(() =>
+        menu.evaluate((m) => {
+          const a = document.activeElement as HTMLElement | null;
+          if (!a || !m.contains(a)) return false;
+          const mr = m.getBoundingClientRect();
+          const ar = a.getBoundingClientRect();
+          return ar.top >= mr.top - 1 && ar.bottom <= mr.bottom + 1;
+        }),
+      )
+      .toBe(true);
+    await expect(last).toBeVisible();
+    await editor.keyboard.press('Escape');
+  } finally {
+    await app.close();
+  }
+});
