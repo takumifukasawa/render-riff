@@ -18,6 +18,11 @@ import {
   rgbaToHsva,
   stripAt,
   stripGradient,
+  wheelHueAt,
+  wheelHuePoint,
+  wheelSquareAt,
+  wheelSquarePoint,
+  wheelZoneAt,
   withChannel,
   type Hsva,
 } from './color-next-model';
@@ -160,5 +165,46 @@ describe('recent colours', () => {
   it('puts the newest first, without duplicates, up to the limit', () => {
     expect(pushRecent(['#111111', '#222222'], '#222222', 8)).toEqual(['#222222', '#111111']);
     expect(pushRecent(['#1', '#2', '#3'], '#4', 3)).toEqual(['#4', '#1', '#2']);
+  });
+});
+
+describe('hue wheel (E)', () => {
+  const r = { left: 100, top: 50, width: 200, height: 200 };
+  const cx = 200;
+  const cy = 150;
+  it('hue is the angle from the top, clockwise', () => {
+    expect(wheelHueAt(cx, cy - 90, r)).toBeCloseTo(0);
+    expect(wheelHueAt(cx + 90, cy, r)).toBeCloseTo(90);
+    expect(wheelHueAt(cx, cy + 90, r)).toBeCloseTo(180);
+    expect(wheelHueAt(cx - 90, cy, r)).toBeCloseTo(270);
+    expect(wheelHueAt(cx, cy, r)).toBe(0);
+  });
+  it('the ring handle point inverts the angle', () => {
+    for (const h of [0, 45, 120, 200, 359]) {
+      const p = wheelHuePoint(h);
+      const back = wheelHueAt(r.left + p.x * r.width, r.top + p.y * r.height, r);
+      expect(back).toBeCloseTo(h, 5);
+    }
+    expect(wheelHuePoint(-90).x).toBeLessThan(0.5);
+  });
+  it('zones: the square, the ring, outside', () => {
+    expect(wheelZoneAt(cx, cy, r)).toBe('square');
+    expect(wheelZoneAt(cx + 90, cy, r)).toBe('ring');
+    expect(wheelZoneAt(cx + 70, cy, r)).toBeNull();
+    expect(wheelZoneAt(r.left + 1, r.top + 1, r)).toBeNull();
+  });
+  it('square: corners map to s / v and points outside clamp', () => {
+    const half = 0.26 * 200;
+    expect(wheelSquareAt(cx - half, cy - half, r)).toEqual({ s: 0, v: 1 });
+    expect(wheelSquareAt(cx + half, cy + half, r)).toEqual({ s: 1, v: 0 });
+    expect(wheelSquareAt(cx, cy, r)).toEqual({ s: 0.5, v: 0.5 });
+    expect(wheelSquareAt(cx + 500, cy - 500, r)).toEqual({ s: 1, v: 1 });
+    expect(wheelSquareAt(cx - 500, cy + 500, r)).toEqual({ s: 0, v: 0 });
+  });
+  it('the inner handle point inverts the square mapping', () => {
+    const p = wheelSquarePoint(0.25, 0.8);
+    const back = wheelSquareAt(r.left + p.x * r.width, r.top + p.y * r.height, r);
+    expect(back.s).toBeCloseTo(0.25);
+    expect(back.v).toBeCloseTo(0.8);
   });
 });

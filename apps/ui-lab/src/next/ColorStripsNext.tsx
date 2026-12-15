@@ -63,7 +63,7 @@ export function ColorStripsNext(p: ColorNextProps & { defaultOpen?: boolean }) {
   );
 }
 
-function ChannelStrip(p: ColorNextProps & { channel: Channel }) {
+export function ChannelStrip(p: ColorNextProps & { channel: Channel }) {
   const ch = p.channel;
   /** the colour during a drag (set at the press; the moves accumulate on it) */
   const value = useRef(p.value);

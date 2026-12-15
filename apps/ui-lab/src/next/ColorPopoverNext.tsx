@@ -14,6 +14,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
+  type ReactNode,
   type RefObject,
 } from 'react';
 import { HexInput, Swatch, swatchStyle, type ColorNextProps } from './color-parts';
@@ -36,6 +37,31 @@ const RECENT_LIMIT = 8;
 const SEED_RECENT = ['#ff9a2e', '#0090ff', '#12a594', '#e5484d', '#ffffff', '#000000'];
 
 export function ColorPopoverNext(p: ColorNextProps) {
+  return (
+    <PopoverRow {...p} name="open picker">
+      {(q) => (
+        <>
+          <Plane {...q} />
+          <PickStrip {...q} channel="h" />
+          <PickStrip {...q} channel="a" />
+          <RecentRow {...q} />
+        </>
+      )}
+    </PopoverRow>
+  );
+}
+
+/**
+ * Swatch + hex row whose swatch opens a popover (A, D, E share it). `children` renders the
+ * popover's content. The row never changes size; Escape restores the opening colour and returns
+ * focus to the swatch; a press outside keeps the colour.
+ */
+export function PopoverRow(
+  p: ColorNextProps & {
+    name: string;
+    children: (q: ColorNextProps & { recent: string[] }) => ReactNode;
+  },
+) {
   const [open, setOpen] = useState(false);
   const [recent, setRecent] = useState<string[]>(SEED_RECENT);
   const anchor = useRef<HTMLSpanElement>(null);
@@ -43,8 +69,10 @@ export function ColorPopoverNext(p: ColorNextProps) {
 
   const close = (restore: boolean) => {
     setOpen(false);
-    if (restore) p.onChange(opened.current);
-    else if (formatHex(p.value) !== formatHex(opened.current))
+    if (restore) {
+      p.onChange(opened.current);
+      anchor.current?.querySelector<HTMLElement>('.lcn-swatch')?.focus();
+    } else if (formatHex(p.value) !== formatHex(opened.current))
       setRecent((r) => pushRecent(r, formatHex(p.value), RECENT_LIMIT));
   };
 
@@ -52,7 +80,7 @@ export function ColorPopoverNext(p: ColorNextProps) {
     <span className="lcn-row" ref={anchor}>
       <Swatch
         value={p.value}
-        label={`${p.label}: open picker`}
+        label={`${p.label}: ${p.name}`}
         expanded={open}
         disabled={p.disabled}
         onClick={() => {
@@ -62,18 +90,47 @@ export function ColorPopoverNext(p: ColorNextProps) {
         }}
       />
       <HexInput {...p} className="lcn-hex" />
-      {open && <ColorPopover {...p} anchor={anchor} recent={recent} onClose={close} />}
+      {open && (
+        <PopoverShell {...p} anchor={anchor} onClose={close}>
+          {p.children({ ...p, recent })}
+        </PopoverShell>
+      )}
     </span>
   );
 }
 
-type PopoverProps = ColorNextProps & {
-  anchor: RefObject<HTMLSpanElement | null>;
-  recent: string[];
-  onClose: (restore: boolean) => void;
-};
+/** Recent colours row (A and D). */
+export function RecentRow(p: ColorNextProps & { recent: string[] }) {
+  const c = p.value;
+  return (
+    <div className="lcn-recent" role="group" aria-label={`${p.label}: recent colours`}>
+      {p.recent.map((hex) => {
+        const r = hsvaFromHex(hex, c)!;
+        return (
+          <button
+            key={hex}
+            type="button"
+            className="lcn-chip"
+            aria-label={hex}
+            title={hex}
+            aria-pressed={formatHex(c) === hex}
+            style={swatchStyle(r)}
+            onClick={() => p.onChange(r)}
+          />
+        );
+      })}
+    </div>
+  );
+}
 
-function ColorPopover(p: PopoverProps) {
+/** The popover surface (placement, outside press, Escape) shared by A and D. */
+export function PopoverShell(
+  p: ColorNextProps & {
+    anchor: RefObject<HTMLSpanElement | null>;
+    onClose: (restore: boolean) => void;
+    children: ReactNode;
+  },
+) {
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const onClose = useRef(p.onClose);
@@ -122,7 +179,6 @@ function ColorPopover(p: PopoverProps) {
     }
   };
 
-  const c = p.value;
   const style: CSSProperties = pos
     ? { left: pos.left, top: pos.top }
     : { left: 0, top: 0, visibility: 'hidden' };
@@ -136,26 +192,7 @@ function ColorPopover(p: PopoverProps) {
       style={style}
       onKeyDown={onKeyDown}
     >
-      <Plane {...p} />
-      <PickStrip {...p} channel="h" />
-      <PickStrip {...p} channel="a" />
-      <div className="lcn-recent" role="group" aria-label={`${p.label}: recent colours`}>
-        {p.recent.map((hex) => {
-          const r = hsvaFromHex(hex, c)!;
-          return (
-            <button
-              key={hex}
-              type="button"
-              className="lcn-chip"
-              aria-label={hex}
-              title={hex}
-              aria-pressed={formatHex(c) === hex}
-              style={swatchStyle(r)}
-              onClick={() => p.onChange(r)}
-            />
-          );
-        })}
-      </div>
+      {p.children}
     </div>
   );
 }
@@ -218,7 +255,7 @@ function Plane(p: ColorNextProps) {
 
 const STRIP_NAME: Partial<Record<Channel, string>> = { h: 'hue', a: 'opacity' };
 
-function PickStrip(p: ColorNextProps & { channel: 'h' | 'a' }) {
+export function PickStrip(p: ColorNextProps & { channel: 'h' | 'a' }) {
   const c = p.value;
   const ch = p.channel;
   const t = ch === 'h' ? c.h / 360 : c.a;

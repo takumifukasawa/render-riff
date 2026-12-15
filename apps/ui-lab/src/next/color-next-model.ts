@@ -168,3 +168,59 @@ export function placePopover(anchor: Rect, size: Size, view: Size): { left: numb
 /** Recent colours: newest first, no duplicates, at most `limit`. */
 export const pushRecent = (list: readonly string[], hex: string, limit: number): string[] =>
   [hex, ...list.filter((x) => x !== hex)].slice(0, limit);
+
+// ---------- hue wheel (variant E) ----------
+// A square box holds a hue ring and, inside it, a saturation / value square. All sizes are
+// fractions of the box side so the maths does not depend on the pixel size.
+
+export const WHEEL_RING_OUTER = 0.5;
+export const WHEEL_RING_INNER = 0.4;
+/** half the side of the inner square: it sits inside the ring with a small gap */
+export const WHEEL_SQUARE_HALF = 0.26;
+export type WheelZone = 'ring' | 'square';
+export type Point = { x: number; y: number };
+
+const wheelOffset = (x: number, y: number, r: Rect): Point => ({
+  x: (x - (r.left + r.width / 2)) / Math.max(1, r.width),
+  y: (y - (r.top + r.height / 2)) / Math.max(1, r.height),
+});
+
+/** Hue (0..360, 0 at the top, clockwise) of the direction from the centre to the pointer. */
+export function wheelHueAt(x: number, y: number, r: Rect): number {
+  const o = wheelOffset(x, y, r);
+  if (o.x === 0 && o.y === 0) return 0;
+  const deg = (Math.atan2(o.x, -o.y) * 180) / Math.PI;
+  return (deg + 360) % 360;
+}
+
+/** Centre of the ring handle for `hue`, as fractions (0..1) of the box. */
+export function wheelHuePoint(hue: number): Point {
+  const rad = (((hue % 360) + 360) % 360) * (Math.PI / 180);
+  const mid = (WHEEL_RING_OUTER + WHEEL_RING_INNER) / 2;
+  return { x: 0.5 + Math.sin(rad) * mid, y: 0.5 - Math.cos(rad) * mid };
+}
+
+/** Which part a press at the pointer starts on: the ring, the inner square, or neither. */
+export function wheelZoneAt(x: number, y: number, r: Rect): WheelZone | null {
+  const o = wheelOffset(x, y, r);
+  const d = Math.hypot(o.x, o.y);
+  if (Math.abs(o.x) <= WHEEL_SQUARE_HALF && Math.abs(o.y) <= WHEEL_SQUARE_HALF) return 'square';
+  if (d >= WHEEL_RING_INNER && d <= WHEEL_RING_OUTER) return 'ring';
+  return null;
+}
+
+/** Saturation / value under the pointer inside the square; outside it clamps to the nearest edge. */
+export function wheelSquareAt(x: number, y: number, r: Rect): { s: number; v: number } {
+  const o = wheelOffset(x, y, r);
+  const side = WHEEL_SQUARE_HALF * 2;
+  return {
+    s: clamp01((o.x + WHEEL_SQUARE_HALF) / side),
+    v: clamp01(1 - (o.y + WHEEL_SQUARE_HALF) / side),
+  };
+}
+
+/** Centre of the inner handle for s / v, as fractions (0..1) of the box. */
+export const wheelSquarePoint = (s: number, v: number): Point => ({
+  x: 0.5 + (clamp01(s) - 0.5) * WHEEL_SQUARE_HALF * 2,
+  y: 0.5 + (0.5 - clamp01(v)) * WHEEL_SQUARE_HALF * 2,
+});

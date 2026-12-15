@@ -6,6 +6,8 @@ import { formatHex, hsvaFromHex, type Hsva } from '../next/color-next-model';
 import { ColorDragNext } from '../next/ColorDragNext';
 import { ColorPopoverNext } from '../next/ColorPopoverNext';
 import { ColorStripsNext } from '../next/ColorStripsNext';
+import { ColorStripsPopoverNext } from '../next/ColorStripsPopoverNext';
+import { ColorWheelNext } from '../next/ColorWheelNext';
 import type { AnyInputKind } from './input-kinds';
 import { defineKind } from './VariantBoard';
 
@@ -36,6 +38,18 @@ export const COLOR_KIND = defineKind<Hsva>({
       name: 'Inline strips',
       note: 'Swatch or chevron opens the strips under the row. Drag a strip like a bar; click to set.',
       Component: (p) => <ColorStripsNext {...p} defaultOpen={!p.inRow} />,
+    },
+    {
+      id: 'D',
+      name: 'Strips in a popover',
+      note: "Swatch opens C's strips + recent colours in A's popover; the row stays one line.",
+      Component: ColorStripsPopoverNext,
+    },
+    {
+      id: 'E',
+      name: 'Hue wheel',
+      note: 'Swatch opens a hue ring around a saturation / brightness square, an opacity strip and recent colours.',
+      Component: ColorWheelNext,
     },
   ],
 });
