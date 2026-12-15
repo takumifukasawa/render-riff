@@ -117,7 +117,8 @@ import {
 } from './curves-nav';
 import { useDeclaredParams } from './use-declared-params';
 import { useLaneEdit } from './use-lane-edit';
-import { keyMenuAction, keyMenuItems } from './key-menu';
+import { KEY_MENU_DELETE, keyMenuAction, keyMenuItems } from './key-menu';
+import { keyPointMenuItems, type KeyPoint } from './key-point';
 import type { ClipRef } from './gesture-refs';
 import { snapToDisplayFrame } from './view-model-time';
 import { clipBarTip, clipMenuAction, clipMenuItems, gapMenuItems } from './clip-menu';
@@ -1071,10 +1072,17 @@ function TimelineViewBody({
       report(e instanceof Error ? e.message : String(e));
     }
   };
+  // UX3: "Add key here" (right-click on a channel row's lane, on empty Curves space or a curve)
+  const [keyPointMenu, setKeyPointMenu] = useState<{
+    x: number;
+    y: number;
+    point: KeyPoint;
+  } | null>(null);
   const runKeyMenu = (id: string) => {
     const action = keyMenuAction(id);
     setKeyMenu(null);
     focusPanel();
+    if (id === KEY_MENU_DELETE) return runCommandById('timeline.deleteSelection');
     if (action) runCommandById(action.command, action.args);
   };
   // CL3 (0035 §4): the clip menu (right-click on a clip bar), the gap menu (right-click in a gap of
@@ -1324,6 +1332,25 @@ function TimelineViewBody({
           }}
         />
       )}
+      {keyPointMenu && (
+        <Menu
+          items={keyPointMenuItems()}
+          x={keyPointMenu.x}
+          y={keyPointMenu.y}
+          aria-label="Key actions here"
+          testId="timeline-keypoint-menu"
+          onRun={() => {
+            const m = keyPointMenu;
+            setKeyPointMenu(null);
+            focusPanel();
+            laneEdit.addKeyPoint(m.point);
+          }}
+          onClose={(refocus) => {
+            setKeyPointMenu(null);
+            if (refocus) focusPanel();
+          }}
+        />
+      )}
       {keyMenu && (
         <Menu
           items={keyMenuItems()}
@@ -1410,6 +1437,9 @@ function TimelineViewBody({
             onPointerMoveCapture={(e) => {
               lastPointer.current = { x: e.clientX, y: e.clientY };
               const h = mode === 'dope' && !clipMenu ? laneEdit.clipHitAt(e) : null;
+              // UX3: the edges trim the clip (ease handles and keys have their own cursors)
+              e.currentTarget.style.cursor =
+                h?.kind === 'clip' && h.zone === 'edge' ? 'ew-resize' : '';
               if (h?.kind !== 'clip') return void hoverClip(null);
               hoverClip({
                 key: `${h.ref.trackId}/${h.ref.clipId}/${h.start}/${h.duration}/${viewport.pxPerTick}/${scrollTop}`,
@@ -1419,10 +1449,15 @@ function TimelineViewBody({
                 height: rowH,
               });
             }}
-            onPointerLeave={() => hoverClip(null)}
+            onPointerLeave={(e) => {
+              e.currentTarget.style.cursor = '';
+              hoverClip(null);
+            }}
             onContextMenu={(e) => {
               e.preventDefault();
               if (laneEdit.pickKeyAt(e)) return setKeyMenu({ x: e.clientX, y: e.clientY });
+              const point = laneEdit.keyPointAt(e);
+              if (point) return setKeyPointMenu({ x: e.clientX, y: e.clientY, point });
               const h = laneEdit.clipHitAt(e);
               if (!h) return;
               const tick = snapToDisplayFrame(h.kind === 'clip' ? playheadNow() : h.tick, tpf);
@@ -1433,6 +1468,11 @@ function TimelineViewBody({
               } else setClipMenu({ ...at, kind: 'gap', trackId: h.trackId, tick });
             }}
             onDoubleClick={(e) => {
+              if (mode === 'curves') {
+                const point = laneEdit.keyPointAt(e);
+                if (point) laneEdit.addKeyPoint(point);
+                return;
+              }
               const h = laneEdit.clipHitAt(e);
               if (h?.kind === 'gap')
                 runCommandById('timeline.addClip', {

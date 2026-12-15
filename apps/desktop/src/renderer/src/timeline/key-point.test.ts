@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest';
+import type { TimelineAsset } from '@render-riff/timeline';
+import type { ShownCurve } from './curve-view';
+import { applyValid, gestureAsset, TPF } from './gesture-fixtures';
+import {
+  keyPointFromCurvesHit,
+  keyPointFromDopeHit,
+  keyPointMenuItems,
+  keyPointOps,
+} from './key-point';
+import { hitTest } from './view-model-hit';
+import { buildRows, flattenRows } from './view-model';
+
+// UX3: "Add key here" (Dope right-click on a channel tint, Curves right-click / double-click)
+const a0 = (): TimelineAsset => gestureAsset();
+const flat = (a: TimelineAsset) =>
+  flattenRows(buildRows({ asset: a, scene: null, declaredParams: null }), new Set());
+const viewport = { originTick: 0, pxPerTick: 0.025 };
+const RH = 20;
+
+const keysOf = (a: TimelineAsset, curve: string) => {
+  const t = a.tracks.find((x) => x.id === 'mv')!;
+  const c = (
+    t as unknown as { clips: { curves: { channel?: number; keys: { tick: number }[] }[] }[] }
+  ).clips[0]!;
+  return c.curves.find((k) => (k as { channel?: number }).channel === Number(curve.split(':')[1]))!
+    .keys;
+};
+
+describe('keyPointFromDopeHit', () => {
+  it('the tint of a channel row gives its curve at the pointer tick; a clip row gives none', () => {
+    const a = a0();
+    const rows = flat(a);
+    const ch = rows.findIndex((r) => r.row.kind === 'channel');
+    const prop = rows.findIndex((r) => r.row.kind === 'property');
+    expect(ch).toBeGreaterThanOrEqual(0);
+    const hit = hitTest({ rows, viewport, rowHeight: RH, x: 150, y: ch * RH + 10 });
+    const p = keyPointFromDopeHit(a, hit);
+    expect(p).toMatchObject({ kind: 'row' });
+    if (p?.kind === 'row') {
+      expect(p.targets.length).toBe(1);
+      expect(p.tick).toBeCloseTo(6000);
+    }
+    const onBar = hitTest({ rows, viewport, rowHeight: RH, x: 150, y: prop * RH + 10 });
+    expect(keyPointFromDopeHit(a, onBar)).toBeNull();
+  });
+});
+
+describe('keyPointFromCurvesHit', () => {
+  const shown = (id: string): ShownCurve =>
+    ({ trackId: 'mv', curve: id, id: `mv/${id}`, channel: 0, hue: 0 }) as unknown as ShownCurve;
+  it('on a curve line: that curve; on empty: the only visible curve, else the only selected one', () => {
+    const c = shown('transform.t:0');
+    const line = {
+      kind: 'curve',
+      curve: c,
+      clip: { trackId: 'mv', clipId: 'c1' },
+      tick: 700,
+      value: 1,
+    } as const;
+    expect(keyPointFromCurvesHit(line, [c], [], 0)).toEqual({
+      kind: 'curve',
+      curve: { trackId: 'mv', curve: 'transform.t:0' },
+      tick: 700,
+    });
+    expect(keyPointFromCurvesHit({ kind: 'empty' }, [c], [], 900)).toMatchObject({ tick: 900 });
+    const d = shown('transform.t:1');
+    expect(keyPointFromCurvesHit({ kind: 'empty' }, [c, d], [], 900)).toBeNull();
+    const sel = { trackId: 'mv', clipId: 'c1', curve: 'transform.t:1', tick: 0 };
+    expect(keyPointFromCurvesHit({ kind: 'empty' }, [c, d], [sel], 900)).toMatchObject({
+      curve: { curve: 'transform.t:1' },
+    });
+  });
+});
+
+describe('keyPointOps', () => {
+  it('a curve point adds one shape-kept key at the display frame, holding the curve value', () => {
+    const a = a0();
+    const r = keyPointOps(a, TPF, {
+      kind: 'curve',
+      curve: { trackId: 'mv', curve: 'transform.t:0' },
+      tick: 4000 + 1230,
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const b = applyValid(a, r.ops);
+    expect(keysOf(b, 'transform.t:0').some((k) => k.tick === 1200)).toBe(true);
+    expect(r.keys).toHaveLength(1);
+  });
+  it('a row point keys every channel of the row; a point outside every clip is refused', () => {
+    const a = a0();
+    const rows = flat(a);
+    const ch = rows.find((r) => r.row.kind === 'channel')!;
+    const hit = hitTest({ rows, viewport, rowHeight: RH, x: 150, y: ch.index * RH + 10 });
+    const p = keyPointFromDopeHit(a, hit)!;
+    const r = keyPointOps(a, TPF, p);
+    expect(r.ok).toBe(true);
+    const out = keyPointOps(a, TPF, { ...p, tick: 15_000_000 });
+    expect(out.ok).toBe(false);
+  });
+});
+
+describe('keyPointMenuItems', () => {
+  it('has Add key here and no Paste (no key clipboard)', () => {
+    expect(keyPointMenuItems().map((i) => i.label)).toEqual(['Add key here']);
+  });
+});

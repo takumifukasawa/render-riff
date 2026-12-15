@@ -408,7 +408,17 @@ describe('Key menu (CE5c, 0033 D11)', () => {
     const items = [...document.querySelectorAll('[data-testid^="timeline-key-menu-"]')].map((n) =>
       n.getAttribute('data-testid')!.replace('timeline-key-menu-', ''),
     );
-    expect(items).toEqual(['auto', 'user', 'break', 'flat', 'linear', 'constant', 'cubic', 'ease']);
+    expect(items).toEqual([
+      'auto',
+      'user',
+      'break',
+      'flat',
+      'linear',
+      'constant',
+      'cubic',
+      'ease',
+      'delete',
+    ]);
     act(() => tid('timeline-key-menu-flat').click());
     expect(menu()).toBeNull();
     act(() => void contextmenu(at.x, at.y));
@@ -420,6 +430,68 @@ describe('Key menu (CE5c, 0033 D11)', () => {
       { id: 'timeline.setInterpolation', args: { interpolation: 'ease', ease: 'sineInOut' } },
       { id: 'timeline.setInterpolation', args: { interpolation: 'cubic' } },
     ]);
+  });
+
+  it('UX3: Delete key in the key menu deletes the selected key (one undo step)', () => {
+    const docs = curves();
+    const s = scaleOf();
+    const at = px(s, C1 + 20 * F, 10);
+    const undo0 = undoCount(docs);
+    contextmenu(at.x, at.y);
+    // the delete item runs the registered command: use the panel's own action
+    off();
+    off = registerCommands(getWindowCommands(), [
+      {
+        id: 'timeline.deleteSelection',
+        title: 'Delete',
+        run: () => void getTimelinePanel()!.deleteSelection!(),
+      },
+    ]);
+    act(() => tid('timeline-key-menu-delete').click());
+    expect(xKeys(docs).map((k) => k.tick)).toEqual([0, 60 * F]);
+    expect(undoCount(docs)).toBe(undo0 + 1);
+  });
+
+  it('UX3: double-click on a curve line adds a shape-kept key there (one undo step)', () => {
+    const docs = curves();
+    const s = scaleOf();
+    const asset = timelineDoc(docs, 'a')!;
+    const inst = curveInstances(asset, { trackId: 'mv', curve: 'transform.t:0' })[0]!;
+    const p = px(s, C1 + 4 * F, evalCurve(instanceCurve(asset, inst), 4 * F));
+    const undo0 = undoCount(docs);
+    act(
+      () =>
+        void tid('timeline-curves').dispatchEvent(
+          new MouseEvent('dblclick', { bubbles: true, clientX: p.x, clientY: p.y }),
+        ),
+    );
+    expect(xKeys(docs).map((k) => k.tick)).toEqual([0, 4 * F, 20 * F, 60 * F]);
+    expect(undoCount(docs)).toBe(undo0 + 1);
+  });
+
+  it('UX3: right-click on a curve line opens "Add key here" (no Paste); it adds the key', () => {
+    const docs = curves();
+    const s = scaleOf();
+    const asset = timelineDoc(docs, 'a')!;
+    const inst = curveInstances(asset, { trackId: 'mv', curve: 'transform.t:0' })[0]!;
+    const p = px(s, C1 + 4 * F, evalCurve(instanceCurve(asset, inst), 4 * F));
+    const e = contextmenu(p.x, p.y);
+    expect(e.defaultPrevented).toBe(true);
+    const items = [...document.querySelectorAll('[data-testid^="timeline-keypoint-menu-"]')];
+    expect(items.map((n) => n.textContent)).toEqual(['Add key here']);
+    expect(menu()).toBeNull();
+    const undo0 = undoCount(docs);
+    act(() => tid('timeline-keypoint-menu-add').click());
+    expect(xKeys(docs).map((k) => k.tick)).toEqual([0, 4 * F, 20 * F, 60 * F]);
+    expect(undoCount(docs)).toBe(undo0 + 1);
+  });
+
+  it('UX3: a right-click on empty space with several curves shown opens no key menu', () => {
+    curves();
+    const s = scaleOf();
+    const p = px(s, C1 + 4 * F, 40);
+    contextmenu(p.x, p.y);
+    expect(document.querySelector('[data-testid^="timeline-keypoint-menu"]')).toBeNull();
   });
 
   it('a right-click on a key inside the selection keeps the whole selection', () => {
