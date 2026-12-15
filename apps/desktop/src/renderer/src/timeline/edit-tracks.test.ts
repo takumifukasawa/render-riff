@@ -23,6 +23,7 @@ import {
   rebindOps,
   rebindRowOps,
   rowAddBlocked,
+  rowRemoveBlocked,
   removeRowsOps,
   rowTrackIds,
   rowKeyTargets,
@@ -309,6 +310,14 @@ describe('timeline remove / rebind', () => {
     const a = gestureAsset();
     const b = applyValid(a, removeRowsOps(a, [rowById(a, 'binding:Cam')]));
     expect(b.tracks.map((t) => t.id)).toEqual(['p1']);
+  });
+
+  it('RA1 (review S2): the Scene params row removes nothing and says why', () => {
+    const a = gestureAsset();
+    const params = rowById(a, 'params');
+    expect(rowRemoveBlocked(params)).toBe('Remove each param track');
+    expect(removeRowsOps(a, [params])).toEqual([]);
+    expect(rowRemoveBlocked(rowById(a, 'binding:Cam'))).toBeNull();
   });
 
   it('rebind sets the binding of the row tracks (params untouched)', () => {

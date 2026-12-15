@@ -196,6 +196,15 @@ describe('Timeline panel editing (DOM)', () => {
     expect(timelineDoc(docs, 'a')!.tracks.map((t) => t.id)).toEqual(['mv', 'act']);
   });
 
+  it('RA1 (review S2): Remove on the Scene params row is disabled and says why', () => {
+    const docs = docsWith(gestureAsset());
+    rerender(docs);
+    act(() => tid('timeline-row-params').click());
+    const remove = tid('timeline-remove-track') as HTMLButtonElement;
+    expect(remove.disabled).toBe(true);
+    expect(remove.getAttribute('data-tip')).toBe('Remove each param track');
+  });
+
   it('the duration field: a typed value is one edit in display frames', () => {
     const docs = docsWith(gestureAsset());
     rerender(docs);

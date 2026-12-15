@@ -28,6 +28,7 @@ import {
   removeRowsOps,
   rowBinding,
   rowKeyTargets,
+  rowRemoveBlocked,
   rowTrackIds,
   type KeyTarget,
   type TrackChoice,
@@ -330,6 +331,7 @@ export function TimelineEditBar({ addKeyRef, pickerRef, ...p }: TimelineEditBarP
 
   // 0036 §1: by binding name, so empty and unresolved rows work too
   const trackIds = row ? rowTrackIds(row, asset) : [];
+  const removeBlocked = row ? rowRemoveBlocked(row) : null;
   const unresolved =
     row?.kind === 'binding' &&
     (row.problem?.kind === 'unresolved' || row.problem?.kind === 'duplicate-name');
@@ -421,8 +423,8 @@ export function TimelineEditBar({ addKeyRef, pickerRef, ...p }: TimelineEditBarP
       <Button
         size="sm"
         data-testid="timeline-remove-track"
-        disabled={trackIds.length === 0}
-        tip="Remove the selected row's tracks"
+        disabled={trackIds.length === 0 || removeBlocked !== null}
+        tip={removeBlocked ?? "Remove the selected row's tracks"}
         onClick={() => row && apply(removeRowsOps(asset, [row]), 'Remove track')}
       >
         Remove

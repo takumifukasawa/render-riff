@@ -381,9 +381,17 @@ export function rowAddBlocked(row: Row): string | null {
   return null;
 }
 
-/** Remove every track under the rows (a binding row: by binding name, placeholder included). */
+/**
+ * Why Remove cannot act on a row (null: it can). RA1 (0036 amendment 2026-12-15): the Scene params
+ * row removes nothing: one press would drop every param track (the blast radius §6 rejected for K).
+ */
+export const rowRemoveBlocked = (row: Row): string | null =>
+  row.kind === 'group' ? 'Remove each param track' : null;
+
+/** Remove every track under the rows (a binding row: by binding name, placeholder included; the Scene params row: none). */
 export function removeRowsOps(asset: TimelineAsset, rows: readonly Row[]): DocOp[] {
-  return removeTracksOps(asset, [...new Set(rows.flatMap((r) => rowTrackIds(r, asset)))]);
+  const ids = rows.flatMap((r) => (rowRemoveBlocked(r) === null ? rowTrackIds(r, asset) : []));
+  return removeTracksOps(asset, [...new Set(ids)]);
 }
 
 /** Bind the (non-param) tracks to `name` instead. */

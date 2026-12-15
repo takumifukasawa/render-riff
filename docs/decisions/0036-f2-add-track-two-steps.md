@@ -82,3 +82,7 @@
 | AT6 docs | 0029 §7 amended note, 0032 U4 b text, `tools/rr-mcp/src/tools.ts` text (clipless track), CHANGELOG, plan | after AT5 |
 
 Order: AT1 and AT3 in parallel; AT2 beside them; AT4 after AT1-AT3; AT5, AT6 last.
+
+## Amendments
+
+- 2026-12-15 (RA1, review AT S2): Remove on the Scene params row removes nothing. The button is disabled with the tip "Remove each param track". Adopted: §1 defines Remove for binding rows only, and one press on the group row would drop every param track (the blast radius §6 rejected for `K`). Rejected: keep it removing every param track (no confirmation, 40 tracks from one press, only undo brings them back).
