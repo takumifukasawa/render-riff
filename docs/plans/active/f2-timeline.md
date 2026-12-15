@@ -347,10 +347,11 @@ User answers 2026-12-15 after the draft + Fable review (must 5 / should 9, appli
 
 | ID | Task | Status |
 |---|---|---|
-| AT1 | menu model (`timeline/track-menus.ts`), clipless-track bind test | todo |
+| AT1 | menu model (`timeline/track-menus.ts`), clipless-track bind test | done |
 | AT2 | rows + edits (view-model-rows, edit-tracks placeholder / Remove / Rebind by name, key-field text) | todo |
 | AT3 | kit TreePicker (+ model, gallery, design-ref) | todo |
 | AT4 | wiring (EditBar, panel row `+`, TrackRow slot, commands / keymap, Play live values, remove `trackMenuItems`, test-id migration) | todo |
 | AT5 | e2e + baselines + frame budget | todo |
 | AT6 | docs (0029 / 0032 notes, MCP tool text, CHANGELOG) | todo |
 - 2026-12-15: UX6 merged (check pass=19 fail=1 = narrow, passed alone 26; timeline-clips alone 21 passed; timeline vitest 804): H9 grey = the selected-key colour (no change). H10: `key-clip.ts` (`planKeyClip` / `ensureClipAt`): a key outside every clip grows the nearest clip (tie: previous), start growth keeps keys at absolute times, the grown side loses its ease; no clip to grow -> a new `+ Clip`-length clip; every key-adding path (Add key here, Curves double-click, K, marker / keyField, Record) uses it, one undo step. 0035 amendment. `uniqueFileId` moved to gesture-refs.ts.
+- 2026-12-15: AT1 merged (check pass=20 fail=0): `timeline/track-menus.ts` (`trackPickerModel`, `entityPicks`, `paramPickTree`, `searchTrackPicker`, `highlightRanges`, `bindingTrackGroups`; 39 tests); a clipless property track binds without a warning. A second component of the same type gets " 2" in the picker (the Inspector repeats the title): AT2 row labels follow the same rule.
