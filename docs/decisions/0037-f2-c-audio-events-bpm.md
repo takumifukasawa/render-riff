@@ -167,3 +167,7 @@ All (a): U1 silent while dragging; U2 a cue jumped to then played fires once; U3
 ## Review (0037-review, r2)
 
 Applied: M1-M6, S1-S15, C1-C13. Notes: S9 applied as one Frames | Beats toggle and Mute moved onto the Audio row; S10, S3 (wait on Play) and S12 became questions U5-U7 with defaults in the text; S13's U1 removed (now D6); r1's U4 (mute) and U6 (names) became D4 / D5 to keep 8 questions. Rejected: none.
+
+## Amendments
+
+- 2026-12-15 (CA1, orchestrator): file key order is `..., easings, audio, tempo, tracks` (the existing `easings, audio` order is kept so files written before slice C keep their bytes); §1.3's `audio, tempo, easings` order is not used.
