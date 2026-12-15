@@ -382,6 +382,16 @@ export function rowAddBlocked(row: Row): string | null {
 }
 
 /**
+ * 0036 §7: the lane hint of an empty entity row (null: none). RA1 (review S3): a row whose `+` is
+ * blocked by a binding problem says "Rebind first" instead; no scene to read from: no hint.
+ */
+export function emptyRowHint(row: Row): string | null {
+  if (row.kind !== 'binding' || row.children.length > 0) return null;
+  if (row.problem) return 'Rebind first';
+  return rowAddBlocked(row) === null ? '+ adds a property' : null;
+}
+
+/**
  * Why Remove cannot act on a row (null: it can). RA1 (0036 amendment 2026-12-15): the Scene params
  * row removes nothing: one press would drop every param track (the blast radius §6 rejected for K).
  */

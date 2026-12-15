@@ -22,6 +22,7 @@ import {
   paramTrackChoices,
   rebindOps,
   rebindRowOps,
+  emptyRowHint,
   rowAddBlocked,
   rowRemoveBlocked,
   removeRowsOps,
@@ -577,6 +578,18 @@ describe('AT4 row add', () => {
       entities: [ent('e1', 'Cam')],
     } as unknown as Scene);
     expect(rowAddBlocked(rows.find((r) => r.id === 'binding:Ghost')!)).toMatch(/^Rebind first: /);
+  });
+
+  it('RA1 (review S3): an empty row hints "+ adds a property" only while its + can add', () => {
+    const scene = { version: 7, entities: [ent('e1', 'Cam')] } as unknown as Scene;
+    const ok = rowsOf(withPh('Cam'), scene).find((r) => r.id === 'binding:Cam')!;
+    expect(emptyRowHint(ok)).toBe('+ adds a property');
+    const ghost = rowsOf(withPh('Ghost'), scene).find((r) => r.id === 'binding:Ghost')!;
+    expect(emptyRowHint(ghost)).toBe('Rebind first');
+    const noScene = rowsOf(withPh('Cam'), null).find((r) => r.id === 'binding:Cam')!;
+    expect(emptyRowHint(noScene)).toBeNull();
+    const full = rowsOf(gestureAsset(), scene).find((r) => r.id === 'binding:Cam')!;
+    expect(emptyRowHint(full)).toBeNull();
   });
 
   it('a property row is not an entity row; no scene: no entity to read', () => {

@@ -82,7 +82,7 @@ import {
   type TimelinePanelTransport,
 } from './commands-panel';
 import { deleteSelectionOps } from './gesture-keys';
-import { rowAddBlocked } from './edit-tracks';
+import { emptyRowHint, rowAddBlocked } from './edit-tracks';
 import { createNewTimeline } from './new-timeline';
 import { createPanelTransport, stepTick } from './panel-transport';
 import { setTimelinePreview } from './preview-boot';
@@ -1690,7 +1690,8 @@ function EmptyRowHints(p: {
   const out = [];
   for (let i = first; i < last; i++) {
     const r = p.rows[i]!.row;
-    if (r.kind !== 'binding' || r.children.length > 0) continue;
+    const hint = emptyRowHint(r);
+    if (hint === null) continue;
     out.push(
       <span
         key={r.id}
@@ -1698,7 +1699,7 @@ function EmptyRowHints(p: {
         data-testid={`timeline-lane-hint-${r.id}`}
         style={{ top: i * p.rowH - p.scrollTop, height: p.rowH }}
       >
-        + adds a property
+        {hint}
       </span>,
     );
   }
