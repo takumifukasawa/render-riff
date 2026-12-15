@@ -66,6 +66,11 @@ function setup(o: { safe?: () => boolean; midi?: MidiFeed } = {}) {
         ctx.write(self.entity, ['components', 'o', 'data', 'distance'], ctx.time);
     },
     onDestroy: () => void calls.push('destroy'),
+    events: {
+      boom: () => {
+        throw new Error('kaboom');
+      },
+    },
   });
   const registry = createModuleRegistry();
   registerModules(registry, [coreModule], { builtin: true, alwaysOn: true });
@@ -172,6 +177,32 @@ describe('script output (SA03)', () => {
       '[script] spin on Cube (e/c): update threw: negative; this component is off until Restart',
     ]);
     expect(t.out.status().instances[0]!.state).toBe('failed');
+  });
+
+  it('CA3: a throwing event handler reports stage event with the event name', () => {
+    const t = setup();
+    t.setScene(scene([{ id: 'c', type: 'spin', data: {} }]));
+    t.out.setTimelineEvaluator(() => null);
+    t.out.setTimelineEvents(() => [
+      {
+        director: { entity: 'd', component: 'td', timelineName: 'intro' },
+        tick: 0,
+        time: 0,
+        entity: 'e',
+        event: 'boom',
+        arg: undefined,
+        trackId: 'ev',
+        markerId: 'm',
+      },
+    ]);
+    t.out.setPlaying(true);
+    t.frame();
+    expect(t.errors).toEqual([
+      expect.objectContaining({ component: 'c', stage: 'event', event: 'boom', message: 'kaboom' }),
+    ]);
+    expect(t.logged).toEqual([
+      '[script] spin on Cube (e/c): event "boom" threw: kaboom; this component is off until Restart',
+    ]);
   });
 
   it('no scene yet: nothing runs', () => {

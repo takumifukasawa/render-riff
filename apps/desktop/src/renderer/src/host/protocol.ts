@@ -504,6 +504,8 @@ export type ScriptErrorEvent =
       entityName: string;
       component: string;
       stage: string;
+      /** CA3: stage `event`: the marker's event name. */
+      event?: string;
       message: string;
       /** RV02: the script file (project-relative) and 1-based line, when known. */
       file?: string;

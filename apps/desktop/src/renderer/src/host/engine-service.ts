@@ -163,6 +163,7 @@ import {
   snapshotTimelineMirror,
 } from './engine-service/timeline-mirror';
 import { timelineParamBase, timelineParamBases } from './engine-service/timeline-params';
+import { timelineCoreFired } from './engine-service/timeline-core';
 import type { OutputSurfaces, SurfaceName } from './surfaces';
 import { canvasOutputSurfaces, subscribeOutputSurfaces, attachOutputSurfaces } from './surfaces';
 import { withTransfer, type EngineEndpoint } from './transport';
@@ -846,6 +847,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const { scripts, scriptProject } = scriptsFeature;
   // TL08: the main director's clock, the timeline layer, Edit Preview (engine-service/timeline.ts)
   const timeline = createTimeline(ctx, { host: d.host, scripts });
+  // CA3 (0037 §6.1): the runner calls the event handlers of the markers the evaluation passed
+  scripts.setTimelineEvents(() => timelineCoreFired(timeline.core));
   // RV02: the Post Process Volume follows script writes (after the scripts, before the views)
   addClientRenderHost(d.host, { order: SCRIPT_CLIENT_ORDER + 10, frame: () => syncPost() });
   // R416 `particles.reset`: the free particles back to their spawn, every VFX lane respawned

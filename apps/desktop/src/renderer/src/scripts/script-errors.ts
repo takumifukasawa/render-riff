@@ -29,6 +29,10 @@ export function clearScriptErrors(s: ScriptErrors): void {
   s.list.length = 0;
 }
 
+/** CA3: the stage as messages name it (`update`; an event handler: `event "hit"`). */
+export const componentStageLabel = (e: { stage: string; event?: string | undefined }): string =>
+  e.stage === 'event' && e.event !== undefined ? `event "${e.event}"` : e.stage;
+
 /** The kept exceptions as `diagnostics.get` entries (stage `Script`), oldest first. */
 export function scriptDiagnostics(s: ScriptErrors, root: string | null): GlslDiagnostic[] {
   return s.list.map((e) => {
@@ -44,7 +48,7 @@ export function scriptDiagnostics(s: ScriptErrors, root: string | null): GlslDia
           function: e.componentType,
           componentType: e.componentType,
           ...where,
-          message: `${e.entityName} (${e.entity}/${e.component}): ${e.stage} threw: ${e.message}`,
+          message: `${e.entityName} (${e.entity}/${e.component}): ${componentStageLabel(e)} threw: ${e.message}`,
         }
       : {
           function: `${e.module} system`,

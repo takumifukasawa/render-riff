@@ -696,6 +696,8 @@ function warnConflicts(core: TimelineCore): void {
     if (!list) e.channels.set(channel, (list = []));
     if (!list.includes(who)) list.push(who);
   };
+  // CA3 (0037 §6.4): the same event track (timeline + track + entity) in several directors
+  const events = new Map<string, { label: string; who: string[] }>();
   for (const d of core.directors) {
     const bound = d.bound;
     if (!bound) continue;
@@ -713,6 +715,23 @@ function warnConflicts(core: TimelineCore): void {
           if (f) add(f.entity, f.field, cv.channel, who);
         }
     }
+    for (const t of eventTracksOf(d, bound)) {
+      const key = `${d.timelineName}\u0000${t.trackId}\u0000${t.entity}`;
+      let e = events.get(key);
+      if (!e)
+        events.set(
+          key,
+          (e = { label: `event track ${t.trackId} of ${d.timelineName} on ${t.entity}`, who: [] }),
+        );
+      if (!e.who.includes(who)) e.who.push(who);
+    }
+  }
+  for (const e of events.values()) {
+    if (e.who.length < 2) continue;
+    warnOnce(
+      core,
+      `[timeline] ${e.label} runs in more than one Timeline Director (${e.who.join(', ')}): its markers call the handlers once per director`,
+    );
   }
   for (const e of by.values()) {
     let who: string[] | null = null;
