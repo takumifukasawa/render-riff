@@ -407,12 +407,20 @@ test('timeline add track: the output frame budget holds with the + Track picker 
       console.log(`[at5] pair ${pair + 1} picker closed ${describeMeasure(control)}`);
       await editor.getByTestId('timeline-add-track').click();
       await expect(picker(editor)).toBeVisible();
-      // expand the param tree: its header is the last row, past the drawn window (End, then Enter)
+      // expand the param tree: its header is past the drawn window. Go to the end, then walk up
+      // until the row named by its test id is the active one (not an assumed position: other
+      // groups, such as Events, may follow it).
       await editor.keyboard.press('End');
-      await expect(editor.getByTestId('timeline-add-track-picker-item-params')).toHaveAttribute(
-        'data-active',
-        'true',
-      );
+      const paramsRow = editor.getByTestId('timeline-add-track-picker-item-params');
+      for (let i = 0; i < 40; i++) {
+        if (
+          (await paramsRow.count()) > 0 &&
+          (await paramsRow.getAttribute('data-active')) === 'true'
+        )
+          break;
+        await editor.keyboard.press('ArrowUp');
+      }
+      await expect(paramsRow).toHaveAttribute('data-active', 'true');
       if (
         (await editor
           .getByTestId('timeline-add-track-picker-item-params')
