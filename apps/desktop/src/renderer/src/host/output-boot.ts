@@ -45,6 +45,8 @@ export function bootOutput(): void {
     sessionValues: window.api?.sessionValues,
     // SB02: the project scripts loader (main serves scripts/** over rr-script:)
     scripts: window.api?.scripts,
+    // CA4: the audio clock (background flag, audio list, A/V offset)
+    outputAudio: window.api?.outputAudio,
     midi: getMidi(),
     captureDebugOpen: CAPTURE_DEBUG_AUTOSHOW,
   });

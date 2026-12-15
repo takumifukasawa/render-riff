@@ -28,7 +28,7 @@ const sameFiles = (a: AudioSnapshot, b: Omit<AudioSnapshot, 'seq'>): boolean =>
 
 /**
  * CA2 (decision 0037 §2.1): main lists and watches `<project>/audio/` and pushes a full
- * `AudioSnapshot` to the watched (editor) windows when it changed; `audio:get` pulls the current
+ * `AudioSnapshot` to the watched windows (editor; CA4: output) when it changed; `audio:get` pulls the current
  * one; `audio:import` copies OS files in. The bytes are served over `rr-audio:` (audio-files.ts
  * checks every path). `list()` is the scan the external API's `project.listAudio` answers with.
  */
@@ -132,7 +132,7 @@ export function registerAudioIpc(root: () => string): {
       start();
       return refresh();
     },
-    ['editor'],
+    ['editor', 'output'], // CA4: the output's audio clock needs the mtimes (its cache key)
   );
   guardedHandle(
     ipcMain,

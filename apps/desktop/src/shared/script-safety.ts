@@ -55,6 +55,7 @@ export const OUTPUT_POWERS = {
   audioFiles: null,
   scene: null,
   playSettings: null,
+  outputAudio: 'Read the project’s audio file list and the A/V offset setting',
   project: null,
   chrome: null,
   control: 'Answer the external API’s calls routed to the output window',

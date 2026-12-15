@@ -92,8 +92,11 @@ export type TimelineAudioDeps = {
   /** The bytes of a URL (rejects with the reason: missing file, too large...). */
   fetchBytes(url: string): Promise<ArrayBuffer>;
   decode(ctx: AudioContextLike, bytes: ArrayBuffer): Promise<AudioBufferLike>;
-  /** The URL of a project audio file (the same string while the file is unchanged: the cache key). */
-  urlOf(file: string): string;
+  /**
+   * The URL of a project audio file (the same string while the file is unchanged: the cache key);
+   * null while the file list is not known yet (the file counts as loading).
+   */
+  urlOf(file: string): string | null;
   /** Background mode (CLAUDECODE / RENDER_RIFF_BACKGROUND=1, e2e): nothing may sound. */
   background: boolean;
   warn(message: string): void;
@@ -106,6 +109,14 @@ type LoadEntry = {
   /** The last reconciliation that wanted it (`TimelineAudio.mark`). */
   mark: number;
 };
+
+/** The file list is not known yet: the audio counts as loading (shared, never changed). */
+const LIST_PENDING: LoadEntry = Object.freeze({
+  state: 'loading',
+  buffer: null,
+  reason: '',
+  mark: 0,
+}) as LoadEntry;
 
 /** The sources of one anchor (one gain: a stop fades them together). */
 type Generation = {
@@ -511,8 +522,8 @@ export function stepAudioClock(a: TimelineAudio, d: TimelineDirectorRun, dt: num
   }
   const ctx = context(a);
   const now = a.deps.now();
-  const url = a.deps.urlOf(audio.file);
-  const entry = load(a, url);
+  const url = a.deps.urlOf(audio.file) ?? '';
+  const entry = url ? load(a, url) : LIST_PENDING;
   if (entry.state === 'failed') {
     stopSources(a, st);
     setStatus(a, st, d, 'fallback', entry.reason);
@@ -649,7 +660,8 @@ export function reconcileTimelineAudio(a: TimelineAudio, core: TimelineCore): vo
     const name = typeof d.data['timeline'] === 'string' ? d.data['timeline'] : '';
     const f = core.files.get(name);
     const audio = f?.status === 'ok' ? f.timeline.audio : d.asset?.audio;
-    if (audio) load(a, a.deps.urlOf(audio.file)).mark = a.mark;
+    const url = audio ? a.deps.urlOf(audio.file) : null;
+    if (url) load(a, url).mark = a.mark;
   }
   a.loads.forEach(a.pruneLoad);
   a.core = null;

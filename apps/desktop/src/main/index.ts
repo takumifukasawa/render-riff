@@ -108,7 +108,7 @@ registerUiLayoutIpc(projectRoot);
 const sceneIpc = registerSceneIpc(projectRoot);
 const timelineIpc = registerTimelineIpc(projectRoot); // TL07
 const audioIpc = registerAudioIpc(projectRoot); // CA2
-registerPlaySettingsIpc();
+registerPlaySettingsIpc(() => live('output')); // CA4: the output gets the A/V offset changes
 // PJ02: File > New / Open / Open Recent and the first-start picker (the menu is rebuilt when the recent list changes)
 registerProjectIpc(() => recentChanged());
 // PB02: the Project panel's file operations (New Folder / Shader, Rename, Delete to the trash, ...)
@@ -274,6 +274,8 @@ function createAppWindow(role: AppRole): BrowserWindow {
     role,
     titlebar,
     ...(kit ? { kit: '1' } : {}),
+    // CA4 (0037 §3.12): the output's audio uses the silent sink in background mode
+    ...(output && isBackgroundMode(process.env) ? { bg: '1' } : {}),
   };
   if (url) void win.loadURL(`${url}?${new URLSearchParams(query).toString()}`);
   else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'), { query });
@@ -302,6 +304,7 @@ function createOutputWindow(): void {
     log: (l) => console.log(l),
   });
   const win = createAppWindow('output');
+  audioIpc.watchFor(win); // CA4: the audio clock re-decodes a file whose mtime changed
   // TB3 (decision 0029 §3): no timeline files for the output: the editor mirrors its documents
   // the user dragged / resized the windowed output: remember it (T423; ignored in background mode)
   win.on('moved', () => placer?.noteBounds(win.getBounds()));

@@ -5,8 +5,9 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { PlacementSettings, PlacementState } from '../../../shared/output-placement';
 import { FULLSCREEN_LABEL } from '../../../shared/fullscreen-key';
+import { MAX_AV_OFFSET_MS, MIN_AV_OFFSET_MS } from '../../../shared/play-settings';
 import { Toggle } from '../inspector/controls';
-import { Checkbox, Select, Tooltip } from '../kit';
+import { Checkbox, NumberField, Select, Tooltip } from '../kit';
 import {
   choiceToValue,
   fullscreenButtonLabel,
@@ -143,5 +144,49 @@ export function StartStandaloneControl() {
         at start
       </Checkbox>
     </Tooltip>
+  );
+}
+
+/**
+ * CA4 (decision 0037 §3.10, U7): the A/V sync offset (ms, Play settings): a projector or capture
+ * chain that shows the picture late is matched by a positive value (the audio clock runs that
+ * much behind the heard sound). Saved by main; the output follows at once.
+ */
+export function AvOffsetControl() {
+  const api = window.api?.playSettings;
+  const [ms, setMs] = useState<number | null>(null);
+  useEffect(() => {
+    void api?.get().then(
+      (s) => setMs(s.avOffsetMs),
+      () => {},
+    );
+  }, [api]);
+  if (!api || ms === null) return null;
+  const clamp = (v: number) =>
+    Math.min(MAX_AV_OFFSET_MS, Math.max(MIN_AV_OFFSET_MS, Math.round(Number.isFinite(v) ? v : 0)));
+  const save = (v: number) =>
+    void api.set({ avOffsetMs: clamp(v) }).then(
+      (s) => setMs(s.avOffsetMs),
+      () => {},
+    );
+  return (
+    <NumberField
+      testId="play-av-offset"
+      label="A/V offset (ms)"
+      tip="A/V offset (ms): positive when the projector or capture shows the picture late; drag or click to type"
+      value={ms}
+      step={1}
+      precision={0}
+      onDragStart={() => {}}
+      onDrag={(v) => setMs(clamp(v))}
+      onDragEnd={() => save(ms)}
+      onDragCancel={() =>
+        void api.get().then(
+          (s) => setMs(s.avOffsetMs),
+          () => {},
+        )
+      }
+      onSubmit={save}
+    />
   );
 }

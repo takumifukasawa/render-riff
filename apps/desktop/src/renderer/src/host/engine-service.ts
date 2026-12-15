@@ -157,6 +157,7 @@ import { createParams } from './engine-service/params';
 import { createPlay } from './engine-service/play';
 import { createScripts } from './engine-service/scripts';
 import { createTimeline, type TimelineFeature } from './engine-service/timeline';
+import { createBrowserTimelineAudio } from './engine-service/timeline-audio-browser';
 import {
   opsTimelineMirror,
   sceneSnapshotTimelineMirror,
@@ -212,6 +213,11 @@ export interface EngineServiceDeps {
   sessionValues?: PreloadApi['sessionValues'] | undefined;
   /** SB02: the project scripts loader (absent = no project scripts: only the app's modules run). */
   scripts?: PreloadApi['scripts'] | undefined;
+  /**
+   * CA4 (decision 0037 §3): the audio clock's inputs (background flag, audio list, A/V offset).
+   * The clock itself needs Web Audio (absent in tests: every timeline clock is accumulated).
+   */
+  outputAudio?: PreloadApi['outputAudio'] | undefined;
   /** Capture debug view open at start (dev flag VITE_CAPTURE_DEBUG_AUTOSHOW). */
   captureDebugOpen?: boolean;
   /** Stage-3 view open at start (dev flag VITE_CAMERA_VIEW). */
@@ -845,7 +851,15 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   });
   const { scripts, scriptProject } = scriptsFeature;
   // TL08: the main director's clock, the timeline layer, Edit Preview (engine-service/timeline.ts)
-  const timeline = createTimeline(ctx, { host: d.host, scripts });
+  // CA4: a timeline with audio runs on the page's AudioContext (engine-service/timeline-audio.ts)
+  const timeline = createTimeline(ctx, {
+    host: d.host,
+    scripts,
+    audio: createBrowserTimelineAudio(d.outputAudio, (message) => {
+      console.warn(message);
+      ctx.endpoint.emit({ type: 'script.warn', message });
+    }),
+  });
   // RV02: the Post Process Volume follows script writes (after the scripts, before the views)
   addClientRenderHost(d.host, { order: SCRIPT_CLIENT_ORDER + 10, frame: () => syncPost() });
   // R416 `particles.reset`: the free particles back to their spawn, every VFX lane respawned

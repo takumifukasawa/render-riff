@@ -2,10 +2,11 @@ import { app, ipcMain } from 'electron';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CHANNELS } from '../shared/channels';
+import type { BrowserWindow } from 'electron';
 import {
   DEFAULT_PLAY_SETTINGS,
   PLAY_SETTINGS_FILE,
-  isPlaySettings,
+  mergePlaySettings,
   parsePlaySettings,
   serializePlaySettings,
   type PlaySettings,
@@ -32,7 +33,7 @@ export function loadPlaySettings(): PlaySettings {
 }
 
 function savePlaySettings(s: PlaySettings): void {
-  current = { startStandalone: s.startStandalone };
+  current = { startStandalone: s.startStandalone, avOffsetMs: s.avOffsetMs };
   try {
     const tmp = `${file()}.tmp`;
     writeFileSync(tmp, serializePlaySettings(current));
@@ -42,17 +43,26 @@ function savePlaySettings(s: PlaySettings): void {
   }
 }
 
-export function registerPlaySettingsIpc(): void {
+/**
+ * `output()`: the output window (CA4: it gets `play-settings:changed` for the A/V offset; it reads
+ * the settings, the editor changes them: a change names only the keys it sets).
+ */
+export function registerPlaySettingsIpc(output: () => BrowserWindow | null): void {
   guardedHandle(ipcMain, CHANNELS.playSettingsGet, (): PlaySettings => loadPlaySettings(), [
     'editor',
+    'output',
   ]);
   guardedHandle(
     ipcMain,
     CHANNELS.playSettingsSet,
-    (_e, s: unknown): PlaySettings => {
-      if (!isPlaySettings(s)) throw new Error('invalid play settings');
-      savePlaySettings(s);
-      return loadPlaySettings();
+    (_e, patch: unknown): PlaySettings => {
+      const next = mergePlaySettings(loadPlaySettings(), patch);
+      if (!next) throw new Error('invalid play settings');
+      savePlaySettings(next);
+      const s = loadPlaySettings();
+      const w = output();
+      if (w && !w.webContents.isDestroyed()) w.webContents.send(CHANNELS.playSettingsChanged, s);
+      return s;
     },
     ['editor'],
   );
