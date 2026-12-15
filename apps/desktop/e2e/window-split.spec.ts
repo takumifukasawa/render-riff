@@ -24,7 +24,7 @@ import {
   type Hook,
 } from './fixtures';
 import { PANIC_BYPASS_PLAYWRIGHT } from '../src/shared/panic-keys';
-import { toLayout } from './ui';
+import { activateTab, toLayout } from './ui';
 import { attributeOverVsyncs, classifyVsyncs, intervalsOfTicks } from '../../../scripts/vsync.mjs';
 import { alignClocks, describeOutside } from './frame-attribution';
 import { rot, testEntity } from '../../../packages/scene/src/test-builders';
@@ -489,6 +489,42 @@ test('OUT1: a closed output window comes back from Window > Output Window; the e
         timeout: 30_000,
       })
       .toBeGreaterThanOrEqual(2);
+  } finally {
+    await app.close();
+  }
+});
+
+test('OUT2: the Scene view shows "Start output" after the output window is closed; pressing it brings the picture back', async () => {
+  test.setTimeout(180_000);
+  const app = await launchApp();
+  try {
+    const h = app.hook;
+    expect((await applyFromEditor(h, FAST_GLSL)).status).toBe('applied');
+    await toLayout(h.editor, 'production');
+    await activateTab(h.editor, 'Scene view');
+    const view = h.editor.getByTestId('scene-view');
+    await h.app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()
+        .find((x) => x.webContents.getURL().includes('role=output'))!
+        .close();
+    });
+    await expect(view).toHaveAttribute('data-status', 'unlinked', { timeout: 30_000 });
+    // no layout shift: the button is part of the empty state, not added later
+    const button = h.editor.getByTestId('start-output');
+    await expect(button).toHaveText('Start output');
+    await button.click();
+    await expect(view).not.toHaveAttribute('data-status', 'unlinked', { timeout: 60_000 });
+    await expect(h.editor.getByTestId('start-output')).toHaveCount(0);
+    await expect
+      .poll(
+        () =>
+          applyFromEditor(h, BASE_GLSL).then(
+            (r) => r.status,
+            () => 'refused',
+          ),
+        { timeout: 60_000, intervals: [500] },
+      )
+      .toBe('applied');
   } finally {
     await app.close();
   }
