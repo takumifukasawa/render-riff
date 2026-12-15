@@ -15,6 +15,7 @@ import {
   Toggle,
   type SelectOption,
 } from '../kit';
+import { ColorFieldNext } from '../next/ColorFieldNext';
 import { NumberFieldNext, SnapIcon } from '../next/NumberFieldNext';
 import { AXES, posOf, SPECS, START, type SpecKey } from '../next/specs';
 
@@ -26,14 +27,18 @@ const BLEND: SelectOption[] = [
 ];
 
 /** The rows that are the same in both columns (colour, blend, shadow). */
-function useShared() {
+function useShared(next = false) {
   const [color, setColor] = useState('#c85168');
   const [blend, setBlend] = useState('normal');
   const [shadow, setShadow] = useState(true);
   return {
     color: (
       <FieldRow label="Color">
-        <ColorField label="Color" value={color} onChange={setColor} />
+        {next ? (
+          <ColorFieldNext label="Color" value={color} onChange={setColor} />
+        ) : (
+          <ColorField label="Color" value={color} onChange={setColor} />
+        )}
       </FieldRow>
     ),
     rest: (
@@ -128,7 +133,7 @@ function RowsCurrent() {
 function RowsNext() {
   const [vals, setVals] = useState(START);
   const [snap, setSnap] = useState(false);
-  const shared = useShared();
+  const shared = useShared(true);
   const set = (k: SpecKey) => (v: number) => setVals((o) => ({ ...o, [k]: v }));
 
   const num = (label: string, k: SpecKey) => (

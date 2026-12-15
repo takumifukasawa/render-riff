@@ -477,35 +477,49 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup:is(.rr-lis
   color: var(--vj-panel-fg);
 }
 
-/* drag tiers: dense ruler above (x10), sparse below (x0.1); the picked one is blue and thicker */
-.lnf-ruler {
-  position: absolute;
+/* drag tiers, inside the box (UL1c): ticks along the bottom edge (spacing = speed, slides with the
+   drag) and three bars at the right end (top = x10, bottom = x0.1; the picked one is blue) */
+.lnf-box > .lnf-ticks {
+  top: auto;
   left: 0;
   right: 0;
-  z-index: 2;
-  height: 6px;
-  border-radius: 2px;
-  pointer-events: none;
-  background-color: rgb(17 17 19 / 0.85);
-  --lnf-tick: #4a4f56;
-  background-image: repeating-linear-gradient(
-    90deg,
-    var(--lnf-tick) 0 1px,
-    transparent 1px var(--lnf-gap)
-  );
-  transition: height var(--vj-motion-fast);
+  height: 3px;
+  --lnf-gap: 8px;
+  background-image: repeating-linear-gradient(90deg, #4a4f56 0 1px, transparent 1px var(--lnf-gap));
 }
-.lnf-ruler[data-side='up'] {
-  bottom: calc(100% + 4px);
+.lnf-ticks[data-tier='1'] {
   --lnf-gap: 4px;
 }
-.lnf-ruler[data-side='down'] {
-  top: calc(100% + 4px);
+.lnf-ticks[data-tier='-1'] {
   --lnf-gap: 16px;
 }
-.lnf-ruler[data-on] {
-  height: 10px;
-  --lnf-tick: var(--vj-accent-line);
+.lnf-ticks[data-tier]:not([data-tier='0']) {
+  background-image: repeating-linear-gradient(
+    90deg,
+    var(--vj-accent-line) 0 1px,
+    transparent 1px var(--lnf-gap)
+  );
+}
+.lnf-box > .lnf-tiers {
+  top: 0;
+  bottom: 0;
+  right: 6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+.lnf-tiers i {
+  display: block;
+  width: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: #4a4f56;
+}
+.lnf-tiers[data-tier='1'] i:nth-child(1),
+.lnf-tiers[data-tier='0'] i:nth-child(2),
+.lnf-tiers[data-tier='-1'] i:nth-child(3) {
+  background: var(--vj-accent-line);
 }
 
 /* typing: the leading ƒ says an expression is accepted */

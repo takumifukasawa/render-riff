@@ -30,6 +30,7 @@ import {
 import { InspectorRows } from './InspectorRows';
 import { St } from './St';
 import { NumberDemoNext, SliderDemoNext } from './NextNumberDemos';
+import { ColorFieldNext } from '../next/ColorFieldNext';
 import { ChipRowNext } from '../next/ChipRowNext';
 import { Chevron, MenuIcon } from '../next/menu-next';
 
@@ -234,15 +235,16 @@ function CheckDemo() {
   );
 }
 
-function ColorDemo() {
+function ColorDemo({ next }: { next: boolean }) {
+  const Field = next ? ColorFieldNext : ColorField;
   const [c, setC] = useState('#0090ff');
   return (
     <>
       <St s="normal">
-        <ColorField label="Tint" value={c} onChange={setC} />
+        <Field label="Tint" value={c} onChange={setC} />
       </St>
       <St s="disabled">
-        <ColorField label="Tint" value="#c85168" onChange={noop} disabled />
+        <Field label="Tint" value="#c85168" onChange={noop} disabled />
       </St>
     </>
   );
@@ -413,7 +415,7 @@ const DEMOS: Demo[] = [
   { title: 'TextField', render: () => <TextFieldDemo /> },
   {
     title: 'NumberField',
-    note: 'current: hover / focus on Spinbutton, the shell NumberField draws. next: NumberFieldNext (hover ◂ ▸, drag rulers, click ƒ) by pointer',
+    note: 'current: hover / focus on Spinbutton, the shell NumberField draws. next: NumberFieldNext (hover ◂ ▸, drag tiers inside the field, click ƒ) by pointer',
     render: (next) => (next ? <NumberDemoNext /> : <NumberFieldDemo />),
   },
   {
@@ -425,8 +427,8 @@ const DEMOS: Demo[] = [
   { title: 'Checkbox / Toggle', render: () => <CheckDemo /> },
   {
     title: 'ColorField',
-    note: 'invalid shows while typing a bad hex',
-    render: () => <ColorDemo />,
+    note: 'next: the swatch follows each valid keystroke; invalid shows on Enter / blur',
+    render: (next) => <ColorDemo next={next} />,
   },
   {
     title: 'Chip / ChipRow',

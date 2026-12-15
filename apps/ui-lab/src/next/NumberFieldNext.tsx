@@ -2,8 +2,10 @@
  * UL1: the NumberField prototype in the target look (styles: next.css, `.lnf-*`). The hints are
  * visual only (no words on screen; words go to aria-label / title):
  * - hover: ◂ ▸ step buttons at both ends;
- * - drag: tier rulers above (dense ticks = x10) and below (sparse ticks = x0.1); moving the
- *   pointer up / down picks the tier, the picked ruler turns blue and thicker;
+ * - drag (UL1c: all inside the field's own box, nothing outside): a tick strip along the bottom
+ *   edge whose spacing shows the speed (dense = x10, medium = x1, sparse = x0.1) and slides with
+ *   the drag, and three stacked bars at the right end (top = x10) with the picked tier in blue;
+ *   moving the pointer up / down picks the tier;
  * - a press away from the value line of a ranged field jumps to the pointer;
  * - a click without moving = typing, with a leading ƒ (expressions in `x`);
  * - snap: the owner's magnet button (`snap`), or Q held while dragging; snap ticks on a bar.
@@ -244,23 +246,21 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
           {shown}
           {spec.unit && <span className="lnf-unit">{spec.unit}</span>}
         </span>
+        {drag && (
+          <>
+            <span
+              className="lnf-ticks"
+              data-tier={drag.tier}
+              style={{ backgroundPosition: `${drag.offset}px 0` }}
+            />
+            <span className="lnf-tiers" data-tier={drag.tier}>
+              <i />
+              <i />
+              <i />
+            </span>
+          </>
+        )}
       </div>
-      {drag && (
-        <>
-          <span
-            className="lnf-ruler"
-            data-side="up"
-            data-on={drag.tier === 1 || undefined}
-            style={{ backgroundPosition: `${drag.offset}px 0` }}
-          />
-          <span
-            className="lnf-ruler"
-            data-side="down"
-            data-on={drag.tier === -1 || undefined}
-            style={{ backgroundPosition: `${drag.offset}px 0` }}
-          />
-        </>
-      )}
     </div>
   );
 }
