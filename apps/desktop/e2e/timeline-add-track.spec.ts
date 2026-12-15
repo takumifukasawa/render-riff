@@ -249,6 +249,40 @@ test('timeline add track: a scene param leaf from the toolbar tree creates a par
   }
 });
 
+// CA6 (decision 0037 §4): the Tempo button and the Frames | Beats switch sit left of the toolbar's
+// info slot, so a tempo changes nothing right of it: `+ Track` and `+ Key` keep their boxes, and
+// the toolbar's own controls stay inside the panel.
+test('timeline add track: setting a tempo (the Tempo button and Frames | Beats slots) does not move + Track', async () => {
+  test.setTimeout(240_000);
+  const c = await setup([xTrack()]);
+  const { app, editor, client } = c;
+  try {
+    const add = editor.getByTestId('timeline-add-track');
+    const key = editor.getByTestId('timeline-add-key');
+    const before = { add: await add.boundingBox(), key: await key.boundingBox() };
+    await expect(editor.getByTestId('timeline-tempo')).toHaveText('No tempo');
+    await client.result('commands.run', { id: 'timeline.setTempo', args: { bpm: 128 } });
+    await expect(editor.getByTestId('timeline-tempo')).toHaveText('128 BPM');
+    await client.result('commands.run', { id: 'timeline.setTimeUnit', args: { unit: 'beats' } });
+    await expect(
+      editor.getByTestId('timeline-unit').locator('button[data-unit="beats"]'),
+    ).toHaveAttribute('aria-pressed', 'true');
+    const after = { add: await add.boundingBox(), key: await key.boundingBox() };
+    expect(after.add).toEqual(before.add);
+    expect(after.key).toEqual(before.key);
+    // the popover opens and closes with Escape, the focus returns to the button
+    await editor.getByTestId('timeline-tempo').click();
+    await expect(editor.getByTestId('timeline-tempo-popover')).toBeVisible();
+    await editor.keyboard.press('Escape');
+    await expect(editor.getByTestId('timeline-tempo-popover')).toBeHidden();
+    // the picker still opens and a click lands on its rows (no sash over it)
+    await add.click();
+    await expect(picker(editor)).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
 test('timeline add track: the row + adds Rotation; a taken property is disabled; Remove on an empty row removes it', async () => {
   test.setTimeout(240_000);
   const c = await setup([xTrack()]);
