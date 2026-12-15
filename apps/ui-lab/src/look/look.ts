@@ -116,14 +116,22 @@ export function lookFromHash(hash: string): Look {
 
 /**
  * Optical vertical centring (UL1c `--lab-optical-y`): one top padding that moves the centred text
- * down by half of it. Measured per font / size / height (report UL1d); the cap-height centre of
- * every face here sits within a fraction of a pixel of the line centre, so the remaining error is
- * pixel rounding of the baseline.
+ * down by half of it. The cap-height centre of every face here sits within a fraction of a pixel of
+ * the line centre, so what is left is how the baseline rounds; that depends on the face and the
+ * text size, not on the control height. Values picked from headless measurements of every
+ * face x size x height (report UL1d): each keeps |offset| <= 0.5 px in buttons, fields, selects,
+ * menus and tabs; Inter 12 keeps UL1c's half pixel below.
  */
-const OPTICAL_Y: Record<LookFont, number> = { inter: 2, geist: 2, plex: 2, roboto: 2, system: 2 };
+const OPTICAL_Y: Record<LookFont, Record<number, number>> = {
+  inter: { 11: 2, 12: 2 },
+  geist: { 11: 2, 12: 1 },
+  plex: { 11: 2, 12: 1 },
+  roboto: { 11: 2, 12: 1 },
+  system: { 11: 0, 12: 1 },
+};
 
 export function opticalY(look: Look): number {
-  return OPTICAL_Y[look.font];
+  return OPTICAL_Y[look.font][look.size] ?? 2;
 }
 
 export function lookCssVars(look: Look): Record<string, string> {

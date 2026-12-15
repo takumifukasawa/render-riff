@@ -80,14 +80,17 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
    the pick is the half pixel BELOW. One top padding of --lab-optical-y moves the centred content
    down by half of it. Set once here for the whole scope, not per component; text-box-trim would not
    reach input values. Boxes whose kit padding / border is lopsided add their own amount so the
-   shift stays the same: the tab's 2 px underline. The strip variant of Tabs (no underline)
-   already measures 0 and is left alone. UL1d: the token lives on :root (top of this file) and the
+   shift stays the same: the tab's 2 px underline. UL1d: the token lives on :root (top of this file) and the
    Look bar sets it per face / size / height (look.ts opticalY). */
 .lab-next :is(.rr-btn, .rr-text, .rr-select, .lnf-box) {
   padding-top: var(--lab-optical-y);
 }
 .lab-next .rr-tab:not([data-variant='strip'] .rr-tab) {
   padding-top: calc(var(--lab-optical-y) + var(--vj-border-w-strong));
+}
+/* UL1d: with the tight line (below) the strip tab measures 1 px high as well */
+.lab-next [data-variant='strip'] .rr-tab {
+  padding-top: var(--lab-optical-y);
 }
 
 /* focus: a 1 px ring right outside the box */
@@ -197,7 +200,11 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
 /* chips: filled tags without a border, 4 px lower than a control (UL1d: they follow the Look bar's
    height, padding and weight instead of the kit's text-sized box) */
 .lab-next .rr-chip {
-  height: calc(var(--vj-size-control-sm) - 4px);
+  /* never shorter than its text line (12 px text in a 20 px look would overflow 16 px) */
+  height: max(
+    calc(var(--vj-size-control-sm) - 4px),
+    round(up, calc(var(--vj-text-size) * 1.2 + var(--lab-optical-y) + 2px), 1px)
+  );
   padding: var(--lab-optical-y) var(--lab-pad) 0;
   border-color: transparent;
   background: var(--vj-input-bg);
@@ -250,6 +257,10 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
 }
 .lab-next .rr-tab {
   font-weight: var(--lab-weight);
+  /* exactly the control height: the body's 1.5 line (and 12 px text in a 20 px box) would make
+     the box taller (UL1d) */
+  height: var(--vj-control-h);
+  line-height: var(--vj-type-leading-tight);
 }
 .lab-next .rr-tab[aria-selected='true'] {
   color: var(--vj-panel-fg);
@@ -281,6 +292,7 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup:is(.rr-lis
   min-height: 0;
   padding: var(--lab-optical-y) 8px 0;
   border-radius: var(--vj-radius-control);
+  line-height: var(--vj-type-leading-tight);
   color: var(--lab-pop-fg);
   white-space: nowrap;
   box-shadow: none;
@@ -431,7 +443,8 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup:is(.rr-lis
   background: var(--vj-input-bg);
   color: var(--vj-panel-fg);
   font-variant-numeric: tabular-nums;
-  line-height: var(--vj-size-control-sm);
+  /* the same line as a button, so the optical offset rounds the same way (UL1d) */
+  line-height: var(--vj-type-leading-tight);
   cursor: ew-resize;
   user-select: none;
   touch-action: none;
