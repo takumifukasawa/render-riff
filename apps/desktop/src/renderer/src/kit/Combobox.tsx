@@ -3,11 +3,12 @@
  * `aria-autocomplete="list"`). The input keeps the focus; the popup `listbox` is referenced by
  * aria-controls, its active option by aria-activedescendant, drawn in a portal. Typing filters the
  * list (combobox-model.ts); Down / Up open and move, Enter chooses the active option or commits the
- * typed text, Escape closes the list (closed: puts the committed value back), blur commits.
+ * typed text, Escape closes the list (closed: puts the committed value back and lets the key reach
+ * the container), blur commits.
  * Any text may be committed: the list suggests, it does not restrict. `tone="warn"` draws the
  * field in the warning colours (a value the caller does not recognise).
  */
-import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useId, useImperativeHandle, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { comboboxKeyAction, comboboxMatches, type ComboboxOption } from './combobox-model';
@@ -42,7 +43,11 @@ export const Combobox = forwardRef<HTMLInputElement | null, ComboboxProps>(
     useImperativeHandle(ref, () => input.current as HTMLInputElement);
     const pos = usePopupPosition(list, open ? anchor : null, { minWidthOfAnchor: true });
     // a new committed value from outside replaces the draft
-    useEffect(() => setText(p.value), [p.value]);
+    const [seen, setSeen] = useState(p.value);
+    if (seen !== p.value) {
+      setSeen(p.value);
+      setText(p.value);
+    }
     const shown = comboboxMatches(p.options, text, p.value);
     /** The list is drawn (open with something to show). */
     const listOpen = open && shown.length > 0;
@@ -66,17 +71,16 @@ export const Combobox = forwardRef<HTMLInputElement | null, ComboboxProps>(
     const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
       const a = comboboxKeyAction(listOpen, e.key, active, shown.length);
       if (!a) return;
+      // Escape with the list closed puts the value back and is left to the container (a popover
+      // closes on it)
+      if (a.type === 'revert') return void setText(p.value);
       e.preventDefault();
       e.stopPropagation();
       if (a.type === 'open') openAt(a.index);
       else if (a.type === 'move') setActive(a.index);
       else if (a.type === 'choose') commit(shown[active]!.value);
       else if (a.type === 'commit') commit(text);
-      else if (a.type === 'close') close();
-      else {
-        setText(p.value);
-        input.current?.blur();
-      }
+      else close();
     };
 
     return (

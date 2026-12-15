@@ -430,3 +430,39 @@ export function nextMarkerName(
 /** The tooltip of a name no component on the entity handles (D5). */
 export const unknownNameTip = (entity: string, name: string): string =>
   `No component on ${entity} handles ${name}`;
+
+// ---- tooltip ------------------------------------------------------------------------------------
+
+/** First characters of the arg the tooltip shows (0037 §5.5). */
+export const TIP_ARG_CHARS = 80;
+export const AT_END_TIP = 'at the end: fires with hold / stop, not with loop';
+export const AFTER_END_TIP = 'after the end: never fires';
+
+/**
+ * A marker's tooltip lines (0037 §5.5): name, arg (first 80 chars), frame (and bar.beat with a
+ * tempo), the wrap rule at `duration`, "never fires" after it, and the unknown-name warning.
+ */
+export function markerTip(
+  m: TimelineMarker,
+  o: {
+    duration: number;
+    ticksPerFrame: number;
+    barBeat?: string | null;
+    entity: string | null;
+    known: ReadonlySet<string> | null;
+  },
+): string[] {
+  const lines = [m.event];
+  if (m.arg !== undefined) {
+    const a = JSON.stringify(m.arg);
+    lines.push(a.length > TIP_ARG_CHARS ? `${a.slice(0, TIP_ARG_CHARS)}…` : a);
+  }
+  const f = m.tick / o.ticksPerFrame;
+  const frame = Number.isInteger(f) ? String(f) : f.toFixed(2);
+  lines.push(o.barBeat ? `frame ${frame} · ${o.barBeat}` : `frame ${frame}`);
+  if (m.tick === o.duration) lines.push(AT_END_TIP);
+  else if (m.tick > o.duration) lines.push(AFTER_END_TIP);
+  if (o.known && o.entity !== null && !o.known.has(m.event))
+    lines.push(unknownNameTip(o.entity, m.event));
+  return lines;
+}

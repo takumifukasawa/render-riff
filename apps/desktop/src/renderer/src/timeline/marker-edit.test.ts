@@ -4,6 +4,9 @@ import { createTimelineAsset, type EventTrack, type TimelineAsset } from '@rende
 import type { Entity } from '@render-riff/scene';
 import { applyValid } from './gesture-fixtures';
 import {
+  AFTER_END_TIP,
+  AT_END_TIP,
+  markerTip,
   addMarkerOps,
   componentEventsOf,
   copyMarkers,
@@ -273,5 +276,30 @@ describe('names', () => {
     expect(nextMarkerName(ev, choices)).toBe('hit');
     expect(nextMarkerName(empty, choices)).toBe('hit');
     expect(nextMarkerName(empty, [])).toBe(FALLBACK_MARKER_NAME);
+  });
+});
+
+describe('markerTip', () => {
+  const o = { duration: 2400, ticksPerFrame: 400, entity: 'Cube', known: new Set(['hit']) };
+  it('name, arg (80 chars), frame, bar.beat', () => {
+    const long = 'x'.repeat(100);
+    const tip = markerTip(
+      { id: 'm', tick: 800, event: 'hit', arg: long },
+      { ...o, barBeat: '1.3' },
+    );
+    expect(tip[0]).toBe('hit');
+    expect(tip[1]).toBe(`"${'x'.repeat(79)}…`);
+    expect(tip[2]).toBe('frame 2 · 1.3');
+    expect(tip).toHaveLength(3);
+  });
+  it('the wrap rule at the end, never fires after it, the unknown name', () => {
+    expect(markerTip({ id: 'm', tick: 2400, event: 'hit' }, o)).toContain(AT_END_TIP);
+    expect(markerTip({ id: 'm', tick: 2500, event: 'typo' }, o)).toEqual([
+      'typo',
+      'frame 6.25',
+      AFTER_END_TIP,
+      'No component on Cube handles typo',
+    ]);
+    expect(markerTip({ id: 'm', tick: 0, event: 'typo' }, { ...o, known: null })).toHaveLength(2);
   });
 });
