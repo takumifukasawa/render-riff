@@ -28,21 +28,13 @@ import {
   type SelectOption,
 } from '../kit';
 import { InspectorRows } from './InspectorRows';
+import { St } from './St';
+import { NumberDemoNext, SliderDemoNext } from './NextNumberDemos';
 import { ChipRowNext } from '../next/ChipRowNext';
 import { Chevron, MenuIcon } from '../next/menu-next';
 
 /** `next` = the right column: a demo may draw a lab part of the target design there (UL1b). */
 type Demo = { title: string; note?: string; render: (next: boolean) => ReactNode };
-
-/** One labelled state of a part (the label is lab text, not a product hint). */
-export function St({ s, children }: { s: string; children: ReactNode }) {
-  return (
-    <div className="lab-state">
-      <span className="lab-state-name">{s}</span>
-      <div className="lab-state-body">{children}</div>
-    </div>
-  );
-}
 
 const noop = () => {};
 const PlusIcon = () => (
@@ -421,10 +413,14 @@ const DEMOS: Demo[] = [
   { title: 'TextField', render: () => <TextFieldDemo /> },
   {
     title: 'NumberField',
-    note: 'hover / focus are shown on Spinbutton, the shell NumberField draws',
-    render: () => <NumberFieldDemo />,
+    note: 'current: hover / focus on Spinbutton, the shell NumberField draws. next: NumberFieldNext (hover ◂ ▸, drag rulers, click ƒ) by pointer',
+    render: (next) => (next ? <NumberDemoNext /> : <NumberFieldDemo />),
   },
-  { title: 'Slider', render: () => <SliderDemo /> },
+  {
+    title: 'Slider',
+    note: 'next: a ranged value is the bar inside NumberFieldNext',
+    render: (next) => (next ? <SliderDemoNext /> : <SliderDemo />),
+  },
   { title: 'Select', note: 'hover by pointer', render: () => <SelectDemo /> },
   { title: 'Checkbox / Toggle', render: () => <CheckDemo /> },
   {
@@ -444,7 +440,11 @@ const DEMOS: Demo[] = [
   },
   { title: 'Section', note: 'hover by pointer', render: () => <SectionDemo /> },
   { title: 'Tabs', note: 'hover by pointer', render: () => <TabsDemo /> },
-  { title: 'Inspector rows', render: () => <InspectorRows /> },
+  {
+    title: 'Inspector rows',
+    note: 'next: NumberFieldNext for the numbers, the magnet button turns snap on',
+    render: (next) => <InspectorRows next={next} />,
+  },
 ];
 
 export function ComparePage() {

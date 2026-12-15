@@ -47,6 +47,25 @@ describe('ui-lab pages render', () => {
     expect(cur!.querySelector('.lab-menu-icon')).toBeNull();
   });
 
+  it('the next column uses NumberFieldNext where the target design does (UL1b)', () => {
+    act(() => root.render(<ComparePage />));
+    const cells = (title: string) => [
+      ...host.querySelectorAll(`section[aria-label="${title}"] .lab-panel`),
+    ];
+    for (const [title, min] of [
+      ['NumberField', 3],
+      ['Slider', 3],
+      ['Inspector rows', 10],
+    ] as const) {
+      const [cur, next] = cells(title);
+      expect(next!.querySelectorAll('.lnf-box[role="spinbutton"]').length).toBeGreaterThanOrEqual(
+        min,
+      );
+      // the current column stays the real kit parts
+      expect(cur!.querySelector('.lnf-box')).toBeNull();
+    }
+  });
+
   it('the NumberField prototype page renders its fields and the snap button', () => {
     act(() => root.render(<NumberFieldPage />));
     expect(host.querySelectorAll('[role="spinbutton"]').length).toBeGreaterThan(5);
