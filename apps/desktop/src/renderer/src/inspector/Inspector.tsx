@@ -45,6 +45,7 @@ import {
   PlacementOnTopControl,
   OutputWindowControl,
   StartStandaloneControl,
+  AvOffsetControl,
 } from '../ui/OutputPlacementControl';
 import { RenderResolutionControl } from '../ui/RenderResolutionControl';
 import { Section, TextField, Tooltip } from '../kit';
@@ -237,6 +238,7 @@ export const CUSTOM_ROWS: Readonly<Record<string, (ctx: Ctx) => ReactNode>> = {
   'output-fullscreen': () => <PlacementFullscreenControl />,
   'output-window': () => <OutputWindowControl />,
   'output-start-standalone': () => <StartStandaloneControl />,
+  'output-av-offset': () => <AvOffsetControl />,
   'midi-device': () => <MidiDeviceControl />,
   ...Object.fromEntries(
     Array.from({ length: MIDI_SLOTS }, (_, i) => [

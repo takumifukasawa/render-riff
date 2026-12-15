@@ -31,6 +31,18 @@ describe('TB4: timelineDirectorView', () => {
   });
 });
 
+describe('CA4: evalAt (0037 §3.14)', () => {
+  it("interpolates from the director's evaluation; during the audio hold it waits until then", () => {
+    const v = timelineDirectorView(event([dir({ evalAt: 5100 })], 5300), 'e', 'c')!;
+    expect(v.at).toBe(5100);
+    expect(playheadTick(v, 5600)).toBe(1500);
+    // hold: evalAt = the evaluation + the hold left; the playhead stays at the start tick
+    const held = timelineDirectorView(event([dir({ tick: 0, evalAt: 5040 })], 5000), 'e', 'c')!;
+    expect(playheadTick(held, 5020)).toBe(0);
+    expect(playheadTick(held, 5140)).toBe(100);
+  });
+});
+
 describe('TB4: playhead interpolation', () => {
   const view = (o: Partial<TimelineDirectorState>, at = 5000) =>
     timelineDirectorView(event([dir(o)], at), 'e', 'c')!;

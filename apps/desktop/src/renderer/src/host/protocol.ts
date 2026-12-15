@@ -157,6 +157,12 @@ export type EngineCommand =
    * `director` names one (default: the main director; an unknown one does nothing).
    */
   | { type: 'timeline.transport'; action: 'play' | 'pause'; director?: TimelineDirectorId }
+  /**
+   * CA4 (0037 §2.5, D4): the editor's Mute of a director's audio (gain 0 in the output; per
+   * editor session, not in the file; the clock keeps running on the audio context). Shown back
+   * in `timeline.state` `audio.muted`.
+   */
+  | { type: 'timeline.audioMute'; muted: boolean; director?: TimelineDirectorId }
   /** Load a 3D LUT for the grade (`<sketch>/<name>.cube`, under the sketches root); '' clears it. */
   | { type: 'grade.lut'; path: string }
   /** Render resolution preset of every view (decision 0011 #13): reallocates the targets once. */
@@ -338,6 +344,12 @@ export interface TimelineState {
   previewing: boolean;
   /** The scene seq (`scene.get` / `capture` `afterSeq`) of the last frame that evaluated it. */
   seq: number | null;
+  /** CA4 (0037 §3.14): what drives its clock (absent: an output from before slice C). */
+  clock?: TimelineClockKind;
+  /** CA4 (0037 §3.9): its audio's state (absent = `none`). */
+  audio?: TimelineAudioStatus;
+  /** CA4 (0037 §3.14): wall clock (ms) of its last evaluation, ahead by the audio hold (0: never). */
+  evalAt?: number;
 }
 
 /** TB4: one director in the `timeline.state` event. */
@@ -381,6 +393,8 @@ export type TimelineClockKind = 'audio' | 'accumulated';
 export type TimelineAudioStatus = {
   state: 'none' | 'loading' | 'ready' | 'silent' | 'fallback';
   reason?: string;
+  /** CA4 (D4): the editor muted it (`timeline.audioMute`); absent = not muted. */
+  muted?: boolean;
 };
 
 /**

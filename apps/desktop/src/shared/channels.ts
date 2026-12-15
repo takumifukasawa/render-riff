@@ -50,9 +50,14 @@ export const CHANNELS = {
    */
   outputShow: 'output:show',
   outputHide: 'output:hide',
-  /** P404: editor -> main, the Play settings (`<userData>/play-settings.json`). Editor only. */
+  /**
+   * P404: editor -> main, the Play settings (`<userData>/play-settings.json`). Set: editor only;
+   * get: both (CA4: the output reads `avOffsetMs`).
+   */
   playSettingsGet: 'play-settings:get',
   playSettingsSet: 'play-settings:set',
+  /** CA4: main -> output, the Play settings changed (`avOffsetMs`). */
+  playSettingsChanged: 'play-settings:changed',
   /** P404: main -> editor, Window > Output Window was chosen (show / hide it). */
   menuOutputWindow: 'menu:output-window',
   /** U02: editor -> main, the docking layout state (`<userData>/ui-layout.json`). Editor only. */
@@ -83,8 +88,9 @@ export const CHANNELS = {
   timelineSave: 'timeline:save',
   timelineCreate: 'timeline:create',
   /**
-   * CA2 (decision 0037 §2.1): the project's `audio/` folder. Editor only: `audio:get` pulls the
-   * list, main pushes `audio:snapshot` on every change, `audio:import` copies OS files in.
+   * CA2 (decision 0037 §2.1): the project's `audio/` folder. `audio:get` pulls the list (editor;
+   * CA4: and the output, for the files' mtimes), main pushes `audio:snapshot` on every change to
+   * both, `audio:import` copies OS files in (editor only).
    * (The bytes go over the `rr-audio:` scheme, not IPC.)
    */
   audioGet: 'audio:get',

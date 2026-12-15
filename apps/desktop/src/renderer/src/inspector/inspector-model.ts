@@ -211,6 +211,8 @@ export function globalSections(): SectionSpec[] {
         // P404: shown by Play Standalone / Window > Output Window; it renders while hidden
         custom('output-window', 'Output window', ['show', 'hide', 'standalone']),
         custom('output-start-standalone', 'Start in Play Standalone', ['play', 'show']),
+        // CA4 (0037 §3.10): the A/V sync offset of the timeline's audio clock
+        custom('output-av-offset', 'A/V offset', ['audio', 'sync', 'latency', 'delay']),
         // U06: Bypass / Black only in the header (latching panics, both layouts)
       ],
     },

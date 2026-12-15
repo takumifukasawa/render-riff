@@ -282,7 +282,22 @@ export interface PlacementApi {
 /** P404: the Play settings (shared/play-settings.ts), persisted by main. Editor window only. */
 export interface PlaySettingsApi {
   get(): Promise<PlaySettings>;
-  set(s: PlaySettings): Promise<PlaySettings>;
+  /** CA4: only the keys given change. */
+  set(s: Partial<PlaySettings>): Promise<PlaySettings>;
+}
+
+/**
+ * CA4 (decision 0037 §3): the output window's audio clock inputs. Output window only.
+ */
+export interface OutputAudioApi {
+  /** §3.12: background mode: the page's AudioContext uses `sinkId: {type: 'none'}` (nothing sounds). */
+  readonly background: boolean;
+  /** The project's `audio/` list (its mtimes are the decode cache key). */
+  files(): Promise<AudioSnapshot>;
+  onFiles(cb: (s: AudioSnapshot) => void): () => void;
+  /** §3.10 (U7): the A/V offset (ms) of the Play settings, and its changes. */
+  avOffsetMs(): Promise<number>;
+  onAvOffsetMs(cb: (ms: number) => void): () => void;
 }
 
 /** U02: the editor's docking layout state, persisted app-wide by main. Editor window only. */
@@ -389,6 +404,8 @@ export interface PreloadApi {
   scene?: SceneApi;
   /** Editor window only (P404). */
   playSettings?: PlaySettingsApi;
+  /** Output window only (CA4): the audio clock's background flag, audio list and A/V offset. */
+  outputAudio?: OutputAudioApi;
   /** Editor window only (PJ02). */
   project?: ProjectApi;
   /** Editor window only (UI04): the designed title bar's window buttons and menu. */

@@ -10,7 +10,7 @@ describe('timeline methods in the catalogue (TL10)', () => {
     for (const n of ['get', 'list', 'apply', 'create'])
       expect(table.get(`timeline.${n}`)?.target).toBe('editor');
   });
-  it('seek takes exactly one of tick / frame / seconds (TL17: plus an optional director)', () => {
+  it('seek takes exactly one of tick / frame / seconds (TL17: plus an optional director; CA4: scrub)', () => {
     const p = table.get('timeline.seek')!.params as Record<string, unknown>;
     expect(p['oneOf']).toEqual([
       { required: ['tick'] },
@@ -22,6 +22,7 @@ describe('timeline methods in the catalogue (TL10)', () => {
       'frame',
       'seconds',
       'director',
+      'scrub',
     ]);
     expect(p['additionalProperties']).toBe(false);
   });

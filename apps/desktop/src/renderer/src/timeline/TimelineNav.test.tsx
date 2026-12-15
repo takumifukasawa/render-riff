@@ -209,7 +209,7 @@ describe('Timeline panel transport and scrub (DOM)', () => {
     expect((tid('timeline-next-key') as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('a ruler scrub moves the playhead and seeks at most once per animation frame', async () => {
+  it('a ruler scrub moves the playhead and seeks at most once per animation frame; CA4: scrub steps, then the release', async () => {
     const docs = docsWith();
     const asset = timelineDoc(docs, 'a')!;
     const tpf = ticksPerFrame(asset.tickResolution, asset.displayRate)!;
@@ -225,9 +225,28 @@ describe('Timeline panel transport and scrub (DOM)', () => {
     pointer(ruler, 'pointerup', tpf * 5);
     runFrames();
     await flush();
+    // 0037 §3.8 (M2): the output holds the director while scrubbing, the release resumes it
     expect(calls.filter((c) => c[0] === 'seek')).toEqual([
-      ['seek', { tick: tpf * 5, director: { entity: 'd', component: 'c' } }],
+      ['seek', { tick: tpf * 5, director: { entity: 'd', component: 'c' }, scrub: true }],
+      ['seek', { tick: tpf * 5, director: { entity: 'd', component: 'c' }, scrub: false }],
     ]);
+  });
+
+  it('CA4: a scrub cancelled by the system (pointercancel) still releases the output', async () => {
+    const docs = docsWith();
+    const asset = timelineDoc(docs, 'a')!;
+    const tpf = ticksPerFrame(asset.tickResolution, asset.displayRate)!;
+    const { t, calls } = fakeTransport();
+    act(() => root.render(<TimelineView {...props(docs, t)} />));
+    const ruler = tid('timeline-ruler');
+    pointer(ruler, 'pointerdown', tpf * 2);
+    runFrames();
+    pointer(ruler, 'pointercancel', tpf * 2);
+    runFrames();
+    await flush();
+    expect(
+      calls.filter((c) => c[0] === 'seek').map((c) => (c[1] as { scrub?: boolean }).scrub),
+    ).toEqual([true, false]);
   });
 
   it('UX7: Shift while scrubbing snaps to a key (highlight on the playhead); released mid-drag it stops', () => {
