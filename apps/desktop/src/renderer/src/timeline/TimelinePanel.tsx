@@ -946,13 +946,21 @@ function TimelineViewBody({
     scrub.current = { tick, active: true, releasedAt: Date.now() };
     if (!director) setLocalTick(tick);
     placeRef.current();
+    sendScrub();
+  };
+  // CA4 (0037 §3.8, M2): each step is a scrub seek (the output holds the director: silent, no
+  // events); the step after the release carries scrub false (the output resumes its state)
+  const scrubHeld = useRef(false);
+  const sendScrub = () => {
     if (!scrubRaf.current)
       scrubRaf.current = requestAnimationFrame(() => {
         scrubRaf.current = 0;
         const t = scrub.current?.tick;
-        if (t === undefined || t === scrubSent.current) return;
+        const active = scrub.current?.active === true;
+        if (t === undefined || (t === scrubSent.current && (active || !scrubHeld.current))) return;
         scrubSent.current = t;
-        panelTransport?.seek(t);
+        scrubHeld.current = active;
+        panelTransport?.seek(t, active);
       });
   };
   const scrubbing = () => scrub.current?.active === true;
@@ -981,6 +989,7 @@ function TimelineViewBody({
       scrub.current = { tick: from, active: false, releasedAt: Date.now() };
       setSnapMark(false);
       scrubSent.current = from;
+      scrubHeld.current = false; // the one-shot seek below releases the output's hold
       moveTo(from, true);
       el.releasePointerCapture?.(pointerId);
     };
@@ -1014,14 +1023,18 @@ function TimelineViewBody({
     onPointerCancel: (e: PointerEvent<HTMLElement>) => {
       endScrubEsc();
       setSnapMark(false);
-      if (scrubbing()) scrub.current = { ...scrub.current!, active: false };
-      else rulerEdit?.onPointerCancel(e);
+      if (scrubbing()) {
+        scrub.current = { ...scrub.current!, active: false };
+        sendScrub(); // CA4: the output resumes
+      } else rulerEdit?.onPointerCancel(e);
     },
     onLostPointerCapture: (e: PointerEvent<HTMLElement>) => {
       endScrubEsc();
       setSnapMark(false);
-      if (scrubbing()) scrub.current = { ...scrub.current!, active: false };
-      else rulerEdit?.onLostPointerCapture(e);
+      if (scrubbing()) {
+        scrub.current = { ...scrub.current!, active: false };
+        sendScrub(); // CA4: the output resumes
+      } else rulerEdit?.onLostPointerCapture(e);
     },
   };
 
