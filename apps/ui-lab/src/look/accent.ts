@@ -12,7 +12,7 @@
  * within 30° of a status colour, that status colour turns 35° away from the accent (see statusTone).
  */
 
-export type AccentId = 'blue' | 'rose' | 'amber' | 'teal' | 'violet' | 'mono';
+export type AccentId = 'blue' | 'rose' | 'amber' | 'teal' | 'violet' | 'mono' | 'orange';
 
 export const ACCENTS: readonly { id: AccentId; label: string; hex: string }[] = [
   { id: 'blue', label: 'Blue (current)', hex: '#0090ff' },
@@ -21,11 +21,13 @@ export const ACCENTS: readonly { id: AccentId; label: string; hex: string }[] = 
   { id: 'teal', label: 'Teal', hex: '#12a594' },
   { id: 'violet', label: 'Violet', hex: '#8e4ec6' },
   { id: 'mono', label: 'Mono (no hue)', hex: '#d4d4d8' },
+  // UL1g: the orange of Ableton Live's On / selected states (estimate, report UL1g; 未確認)
+  { id: 'orange', label: 'Live orange', hex: '#ff9a2e' },
 ];
 
 export const DEFAULT_ACCENT: AccentId = 'blue';
 
-/** the value field's fill the shades are measured against */
+/** the value field's fill the shades are measured against (UL1g: a look's greys may pass another) */
 export const FIELD_BG = '#212225';
 const TEXT_DARK = '#111113';
 const TEXT_LIGHT = '#ffffff';
@@ -116,12 +118,12 @@ export const hueDistance = (a: number, b: number): number => {
 };
 
 /** the lightness (above the field) at which the hue / chroma reaches `target` contrast to the field */
-function shadeAt(h: number, c: number, target: number): string {
-  let lo = oklchOf(FIELD_BG).l;
+function shadeAt(h: number, c: number, target: number, field: string): string {
+  let lo = oklchOf(field).l;
   let hi = 1;
   for (let i = 0; i < 30; i++) {
     const mid = (lo + hi) / 2;
-    if (contrast(oklchToHex({ l: mid, c, h }), FIELD_BG) < target) lo = mid;
+    if (contrast(oklchToHex({ l: mid, c, h }), field) < target) lo = mid;
     else hi = mid;
   }
   return oklchToHex({ l: hi, c, h });
@@ -162,7 +164,7 @@ function fillWithText(base: Oklch): { fill: string; fillFg: string } {
   return { fill, fillFg: fg };
 }
 
-export function accentTokens(id: AccentId, muted: boolean): AccentTokens {
+export function accentTokens(id: AccentId, muted: boolean, field: string = FIELD_BG): AccentTokens {
   const base = baseOf(id, muted);
   // mono's fill is the exact grey asked for; muting a grey changes nothing
   const { fill, fillFg } =
@@ -171,9 +173,9 @@ export function accentTokens(id: AccentId, muted: boolean): AccentTokens {
   return {
     fill,
     fillFg,
-    soft: shadeAt(o.h, o.c * SOFT_CHROMA, SOFT_CONTRAST),
-    softActive: shadeAt(o.h, o.c * SOFT_CHROMA, SOFT_ACTIVE_CONTRAST),
-    line: shadeAt(o.h, o.c * LINE_CHROMA, LINE_CONTRAST),
+    soft: shadeAt(o.h, o.c * SOFT_CHROMA, SOFT_CONTRAST, field),
+    softActive: shadeAt(o.h, o.c * SOFT_CHROMA, SOFT_ACTIVE_CONTRAST, field),
+    line: shadeAt(o.h, o.c * LINE_CHROMA, LINE_CONTRAST, field),
   };
 }
 
@@ -194,8 +196,12 @@ export function statusTone(hex: string, id: AccentId, muted: boolean): string {
 
 export const errorTone = (id: AccentId, muted: boolean) => statusTone(STATUS.error, id, muted);
 
-export function accentCssVars(id: AccentId, muted: boolean): Record<string, string> {
-  const t = accentTokens(id, muted);
+export function accentCssVars(
+  id: AccentId,
+  muted: boolean,
+  field: string = FIELD_BG,
+): Record<string, string> {
+  const t = accentTokens(id, muted, field);
   return {
     '--lab-accent': t.fill,
     '--lab-accent-fg': t.fillFg,

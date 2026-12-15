@@ -6,17 +6,20 @@ import {
   accentCssVars,
   accentTokens,
   contrast,
+  STATUS,
   errorTone,
   hueDistance,
   oklchOf,
+  statusTone,
   type AccentId,
 } from './accent';
+import { TONES } from './tone';
 
 const ids = ACCENTS.map((a) => a.id);
 
 describe('accent presets', () => {
-  it('offers blue (current), Koma rose, amber, teal, violet and mono', () => {
-    expect(ids).toEqual(['blue', 'rose', 'amber', 'teal', 'violet', 'mono']);
+  it('offers blue (current), Koma rose, amber, teal, violet, mono and (UL1g) Live orange', () => {
+    expect(ids).toEqual(['blue', 'rose', 'amber', 'teal', 'violet', 'mono', 'orange']);
     expect(ACCENTS.find((a) => a.id === 'blue')!.hex).toBe('#0090ff');
     expect(ACCENTS.find((a) => a.id === 'rose')!.hex).toBe('#c85168');
     expect(ACCENTS.find((a) => a.id === 'mono')!.hex).toBe('#d4d4d8');
@@ -38,6 +41,31 @@ describe('accent presets', () => {
     },
   );
 
+  // UL1g: a look may use other greys (C4D-like, Ableton-like); the shades are measured against
+  // that look's field so the bar / line keep the same contrast roles there
+  it.each(
+    TONES.filter((t) => t.input !== FIELD_BG).flatMap((t) => ids.map((id) => [t.id, id] as const)),
+  )('on the %s field, %s keeps the contrast roles', (toneId, id) => {
+    const field = TONES.find((t) => t.id === toneId)!.input;
+    const t = accentTokens(id, false, field);
+    expect(contrast(t.fill, t.fillFg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(t.soft, field)).toBeGreaterThan(1.22);
+    expect(contrast(t.soft, field)).toBeLessThan(1.45);
+    expect(contrast(t.softActive, field)).toBeGreaterThan(contrast(t.soft, field));
+    expect(contrast(t.line, field)).toBeGreaterThan(6);
+  });
+
+  it('status colours stay at least 30 degrees of hue away from every accent', () => {
+    for (const id of ids)
+      for (const hex of Object.values(STATUS)) {
+        const a = oklchOf(accentTokens(id, false).fill);
+        if (a.c <= 0.06) continue;
+        expect(hueDistance(a.h, oklchOf(statusTone(hex, id, false)).h)).toBeGreaterThanOrEqual(
+          29.5,
+        );
+      }
+  });
+
   it('mono has no hue and shows selection with a light grey and dark text', () => {
     const t = accentTokens('mono', false);
     expect(t.fill).toBe('#d4d4d8');
@@ -46,7 +74,7 @@ describe('accent presets', () => {
   });
 
   it('muted keeps the hue and lowers the chroma', () => {
-    for (const id of ['blue', 'rose', 'amber', 'teal', 'violet'] as const) {
+    for (const id of ['blue', 'rose', 'amber', 'teal', 'violet', 'orange'] as const) {
       const a = oklchOf(accentTokens(id, false).fill);
       const m = oklchOf(accentTokens(id, true).fill);
       expect(m.c).toBeLessThan(a.c * 0.75);
