@@ -75,11 +75,18 @@ describe('ui-lab pages render', () => {
     expect(host.querySelector('button[aria-pressed]')).not.toBeNull();
   });
 
-  it('the Inputs lab shows five working colour variants and their Inspector rows (UL2a)', () => {
+  it('the Inputs lab shows six working colour variants and their Inspector rows (UL2a)', () => {
     act(() => root.render(<InputsLabPage />));
     const kind = host.querySelector('section[data-kind="color"]')!;
     const cards = [...kind.querySelectorAll('.lab-variant')];
-    expect(cards.map((c) => c.getAttribute('data-variant'))).toEqual(['A', 'B', 'C', 'D', 'E']);
+    expect(cards.map((c) => c.getAttribute('data-variant'))).toEqual([
+      'A',
+      'B',
+      'C',
+      'D',
+      'E',
+      'F',
+    ]);
     for (const c of cards) expect(c.closest('.lab-next')).not.toBeNull();
     // A: swatch button that opens the popover + hex field
     expect(cards[0]!.querySelector('button.lcn-swatch[aria-expanded="false"]')).not.toBeNull();
@@ -95,7 +102,7 @@ describe('ui-lab pages render', () => {
     }
     // the Inspector-like rows: one row per variant; C is closed there
     const rows = kind.querySelector('[data-testid="lab-rows-color"]')!;
-    expect(rows.querySelectorAll('.rr-field')).toHaveLength(5);
+    expect(rows.querySelectorAll('.rr-field')).toHaveLength(6);
     expect(rows.querySelector('.lcs-strip')).toBeNull();
   });
 
@@ -109,11 +116,12 @@ describe('ui-lab pages render', () => {
     expect(pop.querySelectorAll('.lcn-recent button').length).toBeGreaterThan(0);
   });
 
-  it("colour D opens C's strips and E opens the hue wheel in the popover (UL2a2)", () => {
+  it("colour D opens C's strips, E the hue wheel and F the hue disc in the popover (UL2a2)", () => {
     act(() => root.render(<InputsLabPage />));
     for (const [v, sel, n] of [
       ['D', '.lcs-strip[role="slider"]', 4],
       ['E', '.lcw [role="slider"]', 2],
+      ['F', '.lcw-disc[role="slider"], .lcs-strip[role="slider"], .lcn-pick-strip', 3],
     ] as const) {
       const card = host.querySelector(`[data-variant="${v}"]`)!;
       expect(card.querySelector('.lcn-popover')).toBeNull();

@@ -3,6 +3,7 @@
  * angle and on-off / time here as more `defineKind(...)` entries.
  */
 import { formatHex, hsvaFromHex, type Hsva } from '../next/color-next-model';
+import { ColorDiscNext } from '../next/ColorDiscNext';
 import { ColorDragNext } from '../next/ColorDragNext';
 import { ColorPopoverNext } from '../next/ColorPopoverNext';
 import { ColorStripsNext } from '../next/ColorStripsNext';
@@ -50,6 +51,12 @@ export const COLOR_KIND = defineKind<Hsva>({
       name: 'Hue wheel',
       note: 'Swatch opens a hue ring around a saturation / brightness square, an opacity strip and recent colours.',
       Component: ColorWheelNext,
+    },
+    {
+      id: 'F',
+      name: 'Hue disc',
+      note: 'Swatch opens one filled disc (angle = hue, centre to edge = saturation), a brightness strip, an opacity strip and recent colours.',
+      Component: ColorDiscNext,
     },
   ],
 });

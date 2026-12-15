@@ -6,6 +6,8 @@ import {
   channelAtY,
   channelDrag,
   channelValue,
+  discAt,
+  discPoint,
   formatHex,
   hexToRgba,
   hsvaFromHex,
@@ -206,5 +208,40 @@ describe('hue wheel (E)', () => {
     const back = wheelSquareAt(r.left + p.x * r.width, r.top + p.y * r.height, r);
     expect(back.s).toBeCloseTo(0.25);
     expect(back.v).toBeCloseTo(0.8);
+  });
+});
+
+describe('hue disc (F)', () => {
+  const r = { left: 100, top: 50, width: 200, height: 200 };
+  const cx = 200;
+  const cy = 150;
+  it('angle is the hue and the distance is the saturation', () => {
+    expect(discAt(cx, cy - 50, r)).toEqual({ h: 0, s: 0.5 });
+    const e = discAt(cx + 100, cy, r);
+    expect(e.h).toBeCloseTo(90);
+    expect(e.s).toBeCloseTo(1);
+    expect(discAt(cx, cy + 25, r).h).toBeCloseTo(180);
+  });
+  it('the centre is white (s 0) and keeps the given hue', () => {
+    expect(discAt(cx, cy, r, 123)).toEqual({ h: 123, s: 0 });
+  });
+  it('clamps to the edge outside the disc, keeping the angle', () => {
+    const o = discAt(cx - 900, cy, r);
+    expect(o.s).toBe(1);
+    expect(o.h).toBeCloseTo(270);
+  });
+  it('the handle point inverts discAt', () => {
+    for (const [h, s] of [
+      [0, 0.3],
+      [75, 1],
+      [200, 0.6],
+      [330, 0.1],
+    ] as const) {
+      const p = discPoint(h, s);
+      const back = discAt(r.left + p.x * r.width, r.top + p.y * r.height, r);
+      expect(back.h).toBeCloseTo(h, 5);
+      expect(back.s).toBeCloseTo(s, 5);
+    }
+    expect(discPoint(10, 5)).toEqual(discPoint(10, 1));
   });
 });

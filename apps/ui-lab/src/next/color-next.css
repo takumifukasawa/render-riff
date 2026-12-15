@@ -382,3 +382,13 @@ button.lcn-swatch[aria-expanded='true'] {
 .lcw > .lcn-thumb {
   pointer-events: none;
 }
+
+/* ---------- F: hue disc (inside the popover) ---------- */
+
+.lcw-disc {
+  border-radius: 50%;
+}
+.lcw-disc:focus-visible {
+  outline: var(--vj-ring-w) solid var(--vj-focus-ring);
+  outline-offset: 1px;
+}

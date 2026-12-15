@@ -224,3 +224,21 @@ export const wheelSquarePoint = (s: number, v: number): Point => ({
   x: 0.5 + (clamp01(s) - 0.5) * WHEEL_SQUARE_HALF * 2,
   y: 0.5 + (0.5 - clamp01(v)) * WHEEL_SQUARE_HALF * 2,
 });
+
+// ---------- hue disc (variant F) ----------
+// A filled disc fills the box: angle = hue (0 at the top, clockwise), distance from the centre =
+// saturation (0 at the centre, 1 at the edge). The brightness is a separate strip.
+
+/** Hue and saturation under the pointer; outside the disc the saturation clamps to 1. */
+export function discAt(x: number, y: number, r: Rect, fallbackHue = 0): { h: number; s: number } {
+  const o = wheelOffset(x, y, r);
+  const d = Math.hypot(o.x, o.y);
+  return { h: d === 0 ? fallbackHue : wheelHueAt(x, y, r), s: clamp01(d / 0.5) };
+}
+
+/** Centre of the disc handle for h / s, as fractions (0..1) of the box. */
+export function discPoint(h: number, s: number): Point {
+  const rad = (((h % 360) + 360) % 360) * (Math.PI / 180);
+  const d = clamp01(s) * 0.5;
+  return { x: 0.5 + Math.sin(rad) * d, y: 0.5 - Math.cos(rad) * d };
+}
