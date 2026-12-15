@@ -281,25 +281,46 @@ describe('SB00: self.props writable, self.state typed', () => {
   });
 });
 
-describe('RV01 / TL05: reserved hooks warn once per type', () => {
-  it('events logs one warning per type; onTimeline / onSeek / previewInEdit do not warn', () => {
+describe('CA3 (0037 §6): events are called by event tracks', () => {
+  it('defining events, onTimeline / onSeek / previewInEdit warns nothing', () => {
     const warn = vi
       .spyOn((globalThis as unknown as { console: { warn(m: string): void } }).console, 'warn')
       .mockImplementation(() => {});
     try {
-      defineComponent({ id: 'rv01-warn', onTimeline: () => {}, events: { a: () => {} } });
-      defineComponent({ id: 'rv01-warn', events: { b: () => {} } });
+      defineComponent({ id: 'ca3-warn', onTimeline: () => {}, events: { a: () => {} } });
       defineComponent({
-        id: 'rv01-tl',
+        id: 'ca3-tl',
         onTimeline: () => {},
         onSeek: () => {},
         previewInEdit: true,
       });
-      expect(warn).toHaveBeenCalledTimes(1);
-      expect(String(warn.mock.calls[0]![0])).toMatch(/rv01-warn.*events.*slice C/);
+      expect(warn).not.toHaveBeenCalled();
     } finally {
       warn.mockRestore();
     }
+  });
+
+  it('an event handler takes (self, ctx, arg, info)', () => {
+    const seen: unknown[] = [];
+    const D = defineComponent({
+      id: 'ca3-sig',
+      events: {
+        hit: (self, ctx, arg, info) => void seen.push(self.id, ctx.time, arg, info.tick),
+      },
+    });
+    expect(Object.keys(D.events ?? {})).toEqual(['hit']);
+  });
+
+  it('refuses events that are not an object of functions', () => {
+    expect(() =>
+      defineComponent({ id: 'ca3-bad', events: { hit: 1 as unknown as () => void } }),
+    ).toThrow(/ca3-bad: events\.hit must be a function/);
+    expect(() =>
+      defineComponent({ id: 'ca3-bad2', events: [] as unknown as Record<string, () => void> }),
+    ).toThrow(/ca3-bad2: events must be an object/);
+    expect(() => defineComponent({ id: 'ca3-bad3', events: { '': () => {} } })).toThrow(
+      /ca3-bad3: an event name must be a non-empty string/,
+    );
   });
 });
 

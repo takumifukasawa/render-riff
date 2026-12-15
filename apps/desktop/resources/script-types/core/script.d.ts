@@ -275,11 +275,30 @@ export type ComponentTimelineHook<P extends PropsSchema, S extends object = NoSt
   t: number,
   ctx: ScriptContext,
 ) => void;
-/** A function a timeline event track may call (F2). */
+/**
+ * CA3 (decision 0037 §6.3): where a timeline marker that called an event handler sits. `tick` /
+ * `time` = the marker's position on its director's timeline (not `ctx.timeline`, which stays the
+ * main director's).
+ */
+export type ComponentEventInfo = {
+  readonly tick: number;
+  readonly time: number;
+  /** The director that passed the marker: its entity id, component id and timeline name. */
+  readonly director: {
+    readonly entity: string;
+    readonly component: string;
+    readonly timeline: string;
+  };
+};
+/**
+ * CA3 (decision 0037 §6): a function an event track's marker calls by name, in Play only, after
+ * `onSeek` and before `onTimeline`. `arg` = a copy of the marker's `arg` (undefined without one).
+ */
 export type ComponentEvent<P extends PropsSchema, S extends object = NoState> = (
   self: ComponentSelf<P, S>,
   ctx: ScriptContext,
-  arg?: unknown,
+  arg: unknown,
+  info: ComponentEventInfo,
 ) => void;
 /** The stages of decision 0022 B (no `awake`, no per-entity `beforeUpdate`). */
 export declare const COMPONENT_HOOKS: readonly [
@@ -292,8 +311,11 @@ export declare const COMPONENT_HOOKS: readonly [
   'onDestroy',
 ];
 export type ComponentHookName = (typeof COMPONENT_HOOKS)[number];
-/** TL05: every stage a component's code runs in (the lifecycle hooks + the timeline hooks). */
-export type ComponentStageName = ComponentHookName | 'onTimeline' | 'onSeek';
+/**
+ * TL05: every stage a component's code runs in (the lifecycle hooks + the timeline hooks; CA3:
+ * `event` = one of its `events` handlers).
+ */
+export type ComponentStageName = ComponentHookName | 'onTimeline' | 'onSeek' | 'event';
 export type ComponentSpec<P extends PropsSchema, S extends object = NoState> = {
   /** The component type id, stored in scenes (not the file name: renaming the file keeps it). */
   id: string;
@@ -319,7 +341,10 @@ export type ComponentSpec<P extends PropsSchema, S extends object = NoState> = {
    * (those instances get no `start` / `update`). Default false: Edit runs no user code.
    */
   previewInEdit?: boolean;
-  /** Functions timeline event tracks call (F2 slice C). Stored, not called yet. */
+  /**
+   * CA3 (decision 0037 §6): the functions timeline event tracks call by name (a marker's `event`):
+   * every enabled component of the bound entity whose definition has that name, in list order.
+   */
   events?: {
     readonly [name: string]: ComponentEvent<P, S>;
   };
