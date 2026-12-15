@@ -317,7 +317,7 @@ Order: CE0 -> (CE1 ∥ CE-perf ∥ CE2 after TP1 / TP2 merge ∥ CE-kit after TP
 |---|---|---|
 | H1 | Detail row moves when Interpolation is Ease (the easing select appears): inputs must not move (0017) | UX1 |
 | H2 | `+ Track` menu cannot scroll when long | UX2 |
-| H3 | Deleting the only key of z removes the whole z row: hard to understand | asked (UE keeps the track; AE turns the stopwatch off) |
+| H3 | Deleting the only key of z removes the whole z row: hard to understand | user 2026-12-15: keep the row (UE). A channel with 0 keys stays as an empty row; a track with no keys stays; only a track delete removes it. Task UX4 (after UX1 / UX2) |
 | H4 | Position can be added twice (duplicate tracks) | UX2 |
 | H5 | Scene view / Game view show "Output not running" | OUT1 (investigate first) |
 | H6 | Right-click in Dope / Curves to add / edit keys; double-click in Curves adds a key | UX3 |
