@@ -9,7 +9,14 @@ import type { TimelineAsset } from '@render-riff/timeline';
 import { testEntity } from '@render-riff/scene/src/test-builders';
 import type { HostClient } from '../render-host';
 import type { EngineContext } from './context';
-import { setTimelineSnapshot } from './timeline-core';
+import { setTimelineSnapshot, timelineCoreFired } from './timeline-core';
+import {
+  createTimelineAudio,
+  START_LEAD,
+  type AudioContextLike,
+  type TimelineAudio,
+} from './timeline-audio';
+import { fakeAudioContext } from './timeline-audio-fake';
 import { createTimeline, seekTick, type TimelineDeps } from './timeline';
 import { createTimelineParamPort } from './timeline-params';
 import {
@@ -84,7 +91,7 @@ const scene = {
 } as Scene;
 
 /** The feature over fakes: `frame()` runs one host frame like the app (pre hook, runner, post hook). */
-function setup(timeline: TimelineAsset = asset()) {
+function setup(timeline: TimelineAsset = asset(), audio: TimelineAudio | null = null) {
   const emitted: { type: string; message?: string }[] = [];
   const connects: (() => void)[] = [];
   const postRegistry = createParamRegistry();
@@ -134,6 +141,7 @@ function setup(timeline: TimelineAsset = asset()) {
       host,
       scripts,
       now: () => Date.now(),
+      audio,
     } as unknown as TimelineDeps,
   );
   setTimelineSnapshot(f.core, {
@@ -601,5 +609,124 @@ describe('TB4: timeline.state push (0029 §5)', () => {
     void t.f.seek({ tick: 300 });
     expect(pushes(t).at(-1)).toMatchObject({ previewing: false, playing: false });
     expect(pushes(t).at(-1)!.directors[0]!.tick).toBe(300);
+  });
+});
+
+/** 1 s at 1000 ticks/s with markers on the Director entity. */
+const withMarkers = (ticks: number[], extra: Partial<TimelineAsset> = {}): TimelineAsset =>
+  ({
+    ...asset(),
+    duration: 10_000,
+    tracks: [
+      {
+        kind: 'event',
+        id: 'ev',
+        binding: 'Director',
+        markers: ticks.map((tick) => ({ id: `m${tick}`, tick, event: 'hit' })),
+      },
+    ],
+    ...extra,
+  }) as unknown as TimelineAsset;
+
+const firedTicks = (t: ReturnType<typeof setup>) => timelineCoreFired(t.f.core).map((e) => e.tick);
+
+describe('CA4: a scrub holds the director (0037 §3.8, M2)', () => {
+  it('30 scrub steps between playing frames fire nothing; the release resumes, armed at the last tick', async () => {
+    const t = setup(withMarkers([0, 150, 450, 1200]));
+    t.ctx.playing = true;
+    t.frame(); // start frame: the marker at 0
+    expect(firedTicks(t)).toEqual([0]);
+    for (let i = 1; i <= 30; i++) {
+      void t.f.seek({ tick: 15 * i, scrub: true });
+      t.frame();
+      expect(firedTicks(t)).toEqual([]);
+      expect(t.f.state().playing).toBe(false);
+    }
+    expect(t.f.state().tick).toBe(450);
+    void t.f.seek({ tick: 450, scrub: false });
+    t.frame(); // evaluates the seek (no pass)
+    expect(firedTicks(t)).toEqual([]);
+    expect(t.f.state().playing).toBe(true);
+    t.frame(); // [450, 550]: armed at the release tick
+    expect(firedTicks(t)).toEqual([450]);
+  });
+
+  it('a paused director stays paused after the release; a one-shot seek while playing keeps playing', async () => {
+    const t = setup(withMarkers([]));
+    t.ctx.playing = true;
+    t.frame();
+    t.f.setTransport(false);
+    void t.f.seek({ tick: 100, scrub: true });
+    void t.f.seek({ tick: 200, scrub: false });
+    t.frame();
+    expect(t.f.state()).toMatchObject({ tick: 200, playing: false });
+    t.f.setTransport(true);
+    void t.f.seek({ tick: 300 });
+    t.frame();
+    expect(t.f.state()).toMatchObject({ tick: 300, playing: true });
+  });
+});
+
+describe('CA4: the audio clock in the feature (0037 §3.3, §3.14)', () => {
+  const flushAll = async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  };
+
+  function audioSetup() {
+    const fake = fakeAudioContext(true);
+    let perf = 0;
+    const audio = createTimelineAudio({
+      createContext: () => fake.ctx as unknown as AudioContextLike,
+      now: () => perf,
+      fetchBytes: () => Promise.resolve(new ArrayBuffer(4)),
+      decode: () => Promise.resolve({ duration: 30 }),
+      urlOf: (file) => `rr-audio://project/${file}`,
+      background: true,
+      warn: () => {},
+    });
+    const t = setup(
+      withMarkers([], { audio: { file: 'audio/a.wav' } } as Partial<TimelineAsset>),
+      audio,
+    );
+    const at = (ctxTime: number) => {
+      perf += (ctxTime - fake.ctx.currentTime) * 1000;
+      fake.ctx.currentTime = ctxTime;
+      fake.ctx.ts = { contextTime: ctxTime - 0.02, performanceTime: perf };
+      vi.advanceTimersByTime(16);
+    };
+    return { ...t, fake, at };
+  }
+
+  it('the hold sends evalAt = evaluation + the hold left; clock / audio changes push at once', async () => {
+    vi.useFakeTimers({ now: 10_000 });
+    const t = audioSetup();
+    t.ctx.playing = true;
+    t.at(0.5);
+    t.frame(); // binds, the decode starts, Play waits for it at tick 0
+    expect(pushes(t).at(-1)!.directors[0]).toMatchObject({ audio: { state: 'loading' } });
+    await flushAll();
+    t.at(1);
+    const n = pushes(t).length;
+    t.frame(); // anchored at when = 1.01; heard 0.98: held 30 ms
+    const held = pushes(t).at(-1)!;
+    expect(pushes(t).length).toBeGreaterThan(n);
+    expect(held.directors[0]).toMatchObject({
+      tick: 0,
+      clock: 'audio',
+      audio: { state: 'silent', reason: 'background mode' },
+    });
+    expect(held.directors[0]!.evalAt).toBeCloseTo(held.at + (1 + START_LEAD - 0.98) * 1000, 6);
+    expect(t.f.state()).toMatchObject({ clock: 'audio', audio: { state: 'silent' } });
+    // the hold ends: one push with evalAt back at the evaluation
+    t.at(1.2);
+    t.frame();
+    const after = pushes(t).at(-1)!;
+    expect(after.directors[0]!.evalAt).toBe(after.at);
+    expect(after.directors[0]!.tick).toBeGreaterThan(0);
+    expect(t.fake.sources).toHaveLength(1);
+    // Stop: the source fades; no clock
+    t.ctx.playing = false;
+    t.frame();
+    expect(t.fake.sources[0]!.stoppedAt).not.toBeNull();
   });
 });

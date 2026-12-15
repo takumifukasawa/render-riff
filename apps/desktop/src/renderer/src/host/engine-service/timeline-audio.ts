@@ -210,6 +210,7 @@ export function setTimelineAudioMuted(
   if (st.muted === muted) return;
   st.muted = muted;
   applyGain(a, st, d);
+  if (d.audio.state !== 'none') setStatus(a, st, d, d.audio.state, d.audio.reason);
 }
 
 export const timelineAudioMuted = (a: TimelineAudio, d: TimelineDirectorRun): boolean =>
@@ -329,8 +330,13 @@ function setStatus(
   reason = '',
 ): void {
   const cur = d.audio;
-  if (cur.state === state && (cur.reason ?? '') === reason) return;
-  d.audio = state === 'none' ? NO_TIMELINE_AUDIO : reason ? { state, reason } : { state };
+  const muted = state !== 'none' && st.muted;
+  if (cur.state === state && (cur.reason ?? '') === reason && (cur.muted ?? false) === muted)
+    return;
+  d.audio =
+    state === 'none'
+      ? NO_TIMELINE_AUDIO
+      : { state, ...(reason ? { reason } : {}), ...(muted ? { muted } : {}) };
   const key = `${state}:${reason}`;
   if ((state === 'fallback' || state === 'silent') && st.warned !== key) {
     st.warned = key;

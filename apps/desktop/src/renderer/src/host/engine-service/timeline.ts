@@ -17,6 +17,11 @@
  *   `timeline.seek` requests (seek answers after the frame that evaluated it). Each names a
  *   director (TL17; default: the main director); Preview applies to every director.
  *
+ * - CA4 (decision 0037 §3): with `deps.audio` every director's clock steps through the audio
+ *   clock (./timeline-audio.ts: a timeline with `audio` runs on the output's AudioContext); its
+ *   sources follow the clocks once per frame and after every transport message. A scrub step
+ *   (`timeline.seek {scrub: true}`) holds the director paused; the release resumes it.
+ *
  * Panic Safe needs nothing here: the runner holds the project's definitions (no project
  * `onTimeline`), the evaluation keeps running.
  */
@@ -26,8 +31,14 @@ import { addClientRenderHost, setTimelineRenderHost, type RenderHost } from '../
 import { SCRIPT_CLIENT_ORDER, type ScriptOutput } from '../script-output';
 import type { EngineContext } from './context';
 import { hasParam, resolveParam } from '@render-riff/params';
-import { ticksPerFrame } from '@render-riff/timeline';
-import { createTimelinePusher } from './timeline-push';
+import { setTimelineClockPlaying, ticksPerFrame, type TimelineClock } from '@render-riff/timeline';
+import { createTimelinePusher, wallClockNow } from './timeline-push';
+import {
+  disposeTimelineAudio,
+  reconcileTimelineAudio,
+  setTimelineAudioMuted,
+  type TimelineAudio,
+} from './timeline-audio';
 import { listDeclaredParams } from './params-declared';
 import { handleLiveEntities } from './live-entities';
 import { releaseTimelineParams, type TimelineParamTarget } from './timeline-params';
@@ -58,8 +69,13 @@ export const TIMELINE_SEEK_WAIT_MS = 1000;
 export type TimelineDeps = {
   host: RenderHost;
   scripts: ScriptOutput;
-  /** TB4: the wall clock (ms) of the `timeline.state` event's `at` (tests). */
+  /** TB4: the wall clock (ms) of the `timeline.state` event's `at` and of `evalAt` (tests). */
   now?: () => number;
+  /**
+   * CA4 (0037 §3): the audio clock (./timeline-audio.ts); absent: every clock is accumulated
+   * (no `AudioContext`, tests).
+   */
+  audio?: TimelineAudio | null;
 };
 
 export type TimelineFeature = {
@@ -127,6 +143,7 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
       : null;
   };
   params.resolveKey = () => ctx.runtime;
+  const audio = deps.audio ?? null;
   const core = createTimelineCore(
     scripts.timelineStack(),
     (message) => {
@@ -134,14 +151,21 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
       endpoint.emit({ type: 'script.warn', message });
     },
     params,
+    audio?.clockSource,
   );
+  const now = deps.now ?? wallClockNow;
+  /** CA4 (0037 §3.6): the audio follows the clocks (every frame and after every transport message). */
+  const reconcileAudio = () => {
+    if (audio) reconcileTimelineAudio(audio, core);
+  };
+  /**
+   * CA4 (0037 §3.8, M2): directors held under a panel scrub: the clock and whether it played
+   * before (a release resumes that, armed at the last tick).
+   */
+  const scrubs = new Map<TimelineDirectorRun, { clock: TimelineClock; playing: boolean }>();
   // TBR2 (0031 D16): the `{director: tick}` stamp of the effective values
   scripts.setStampSource((prev, primary) => timelineCoreStamp(core, prev, primary));
-  const pusher = createTimelinePusher({
-    core,
-    emit: (e) => endpoint.emit(e),
-    ...(deps.now ? { now: deps.now } : {}),
-  });
+  const pusher = createTimelinePusher({ core, emit: (e) => endpoint.emit(e), now });
   let evaluated = false;
   let shaderClock = false;
   // TB4: the scene the directors were last followed in (Edit without Preview evaluates nothing)
@@ -165,6 +189,13 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
   };
   scripts.setTimelineEvaluator((_c, f) => {
     const clock = evaluateTimelineCore(core, ctx.sceneMirror.scene, f.dt, ctx.sceneMirror.seq);
+    // CA4 (0037 §3.14, S11): each director's evaluation time (ahead by its audio hold)
+    const at = now();
+    const list = core.directors;
+    for (let i = 0; i < list.length; i++) {
+      const d = list[i]!;
+      if (d.evalTick !== null) d.evalAt = at + d.holdMs;
+    }
     evaluated = true;
     shaderClock = clock !== null;
     setTimelineRenderHost(host, clock);
@@ -197,6 +228,7 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
         followedScene = scene;
         if (!evaluated) syncTimelineDirectors(core, scene);
       }
+      reconcileAudio();
       pusher.update();
     },
   });
@@ -207,7 +239,9 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
    * evaluates any more (Stop, Preview off): the waiters get the state now, not after the timeout.
    */
   const followPlaying = () => {
+    if (ctx.playing !== core.playing) scrubs.clear(); // the clocks are dropped
     setTimelineCorePlaying(core, ctx.playing);
+    reconcileAudio();
     pusher.update();
     if (!timelineCoreRunning(core)) answer();
   };
@@ -215,6 +249,7 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
     const changed = on !== core.preview;
     setTimelineCorePreview(core, on);
     scripts.setPreview(on);
+    reconcileAudio();
     // RF1: shown in the app Console (the timeline's other lines go there too)
     if (changed)
       core.warn(
@@ -233,7 +268,10 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
   const state = (director?: TimelineDirectorId) => timelineCoreState(core, directorOf(director));
   const setTransport = (playing: boolean, director?: TimelineDirectorId) => {
     followPlaying();
-    const ok = setTimelineCoreTransport(directorOf(director), playing, core.params);
+    const d = directorOf(director);
+    if (d) scrubs.delete(d);
+    const ok = setTimelineCoreTransport(d, playing, core.params);
+    reconcileAudio();
     pusher.force();
     return ok;
   };
@@ -261,7 +299,20 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
     const d = directorOf(to.director);
     const tick = seekTick(d && { asset: timelineCoreAssetOf(core, d), bound: d.bound }, to);
     if (!d || tick === null) return Promise.resolve(timelineCoreState(core, d));
+    // CA4 (0037 §3.8, M2): a scrub step holds the clock (paused: no audio source, no event
+    // pass); the release (any seek that is not a scrub step) resumes the state before it
+    let resume = false;
+    const held = scrubs.get(d);
+    if (to.scrub === true) {
+      if (d.clock && !held) scrubs.set(d, { clock: d.clock, playing: d.clock.playing });
+      if (d.clock) setTimelineClockPlaying(d.clock, false);
+    } else if (held) {
+      scrubs.delete(d);
+      resume = held.playing && held.clock === d.clock;
+    }
     const clock = seekTimelineCore(core, d, tick);
+    if (resume) setTimelineClockPlaying(d.clock!, true);
+    reconcileAudio();
     pusher.force();
     // onSeek once, for the main director only (the evaluating frame reports none)
     if (clock && d === core.directors[0]) scripts.seekTimeline(clock);
@@ -275,6 +326,12 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
   endpoint.onCommand('timeline.preview', ({ on }) => setPreview(on === true));
   endpoint.onCommand('timeline.transport', ({ action, director }) => {
     if (action === 'play' || action === 'pause') setTransport(action === 'play', director);
+  });
+  endpoint.onCommand('timeline.audioMute', ({ muted, director }) => {
+    const d = directorOf(director);
+    if (!audio || !d) return;
+    setTimelineAudioMuted(audio, d, muted === true);
+    pusher.update();
   });
   endpoint.handle('timeline.state', (req) => state(req?.director));
   endpoint.handle('timeline.seek', (to) => seek(to ?? {}));
@@ -306,11 +363,14 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
     restart: () => {
       // RA1: Play / Stop with restart: the switch first, so the Edit playhead is kept (0028 §9)
       followPlaying();
+      scrubs.clear();
       restartTimelineCore(core);
+      reconcileAudio();
       pusher.force();
     },
     dispose: () => {
       pusher.dispose();
+      if (audio) disposeTimelineAudio(audio);
       removePre();
       removePost();
       scripts.setTimelineEvaluator(null);

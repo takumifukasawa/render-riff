@@ -26,6 +26,7 @@ import {
   timelineCoreFired,
   syncTimelineDirectors,
 } from './timeline-core';
+import { fakeAudioContext as fakeContext } from './timeline-audio-fake';
 import {
   AUDIO_LOAD_WAIT_MS,
   createTimelineAudio,
@@ -36,78 +37,9 @@ import {
   START_LEAD,
   type AudioBufferLike,
   type AudioContextLike,
-  type BufferSourceLike,
-  type GainLike,
 } from './timeline-audio';
 
 /** CA4 (decision 0037 §3, test plan C2): the audio clock over a fake AudioContext. */
-
-type FakeSource = BufferSourceLike & {
-  startedAt: number | null;
-  bufferOffset: number | null;
-  stoppedAt: number | null;
-  gain: FakeGain | null;
-};
-type FakeGain = GainLike & { ramps: [number, number][] };
-
-function fakeContext(sinkNone: boolean) {
-  const sources: FakeSource[] = [];
-  const ctx = {
-    currentTime: 0,
-    outputLatency: 0.02,
-    state: 'running',
-    destination: { dest: true },
-    sinkNone,
-    ts: { contextTime: 0, performanceTime: 0 },
-    getOutputTimestamp() {
-      return this.ts;
-    },
-    createGain(): FakeGain {
-      const g: FakeGain = {
-        ramps: [],
-        gain: {
-          value: 1,
-          setValueAtTime: () => undefined,
-          cancelScheduledValues: () => undefined,
-          linearRampToValueAtTime: (v: number, t: number) => {
-            g.ramps.push([v, t]);
-            g.gain.value = v;
-          },
-        },
-        connect: () => undefined,
-        disconnect: () => undefined,
-      };
-      return g;
-    },
-    createBufferSource(): FakeSource {
-      const s: FakeSource = {
-        buffer: null,
-        startedAt: null,
-        bufferOffset: null,
-        stoppedAt: null,
-        gain: null,
-        connect: (g: unknown) => {
-          s.gain = g as FakeGain;
-        },
-        start: (when: number, offset?: number) => {
-          s.startedAt = when;
-          s.bufferOffset = offset ?? 0;
-        },
-        stop: (when?: number) => {
-          s.stoppedAt = when ?? ctx.currentTime;
-        },
-      };
-      sources.push(s);
-      return s;
-    },
-    resumes: 0,
-    resume() {
-      this.resumes++;
-      return Promise.resolve();
-    },
-  };
-  return { ctx, sources };
-}
 
 const RES = 1000; // ticks per second
 
@@ -416,6 +348,7 @@ describe('reconciliation (§3.6)', () => {
     expect(t.live()[0]!.gain!.gain.value).toBe(0.5);
     setTimelineAudioMuted(t.a, t.d, true);
     expect(t.live()[0]!.gain!.gain.value).toBe(0);
+    expect(t.d.audio).toEqual({ state: 'ready', muted: true });
     setTimelineAudioMuted(t.a, t.d, false);
     t.setTimeline(asset({ file: 'audio/song.wav', offset: 100, volume: 0.5 }), 3);
     const d = t.frame(1.6);

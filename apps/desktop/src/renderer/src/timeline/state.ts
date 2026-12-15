@@ -14,7 +14,10 @@ import type { TimelineDirectorState, TimelineStateEvent } from '../host/protocol
 export type TimelineDirectorView = {
   director: TimelineDirectorState;
   previewing: boolean;
-  /** Wall clock (ms) of the event. */
+  /**
+   * Wall clock (ms) the director's tick belongs to: its `evalAt` (CA4, 0037 §3.14: the
+   * evaluation, ahead by the audio hold so the playhead waits too), else the event's `at`.
+   */
   at: number;
 };
 
@@ -26,7 +29,9 @@ export function timelineDirectorView(
 ): TimelineDirectorView | null {
   if (!event) return null;
   const director = event.directors.find((d) => d.entity === entity && d.component === component);
-  return director ? { director, previewing: event.previewing, at: event.at } : null;
+  return director
+    ? { director, previewing: event.previewing, at: director.evalAt || event.at }
+    : null;
 }
 
 /**

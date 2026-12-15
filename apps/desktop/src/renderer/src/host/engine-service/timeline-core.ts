@@ -1082,5 +1082,9 @@ export function timelineCoreState(
     playing: s ? s.playing : false,
     previewing: core.preview,
     seq: core.seq,
+    // CA4 (0037 §3.14)
+    clock: d ? d.clockKind : 'accumulated',
+    audio: d ? d.audio : NO_TIMELINE_AUDIO,
+    evalAt: d ? d.evalAt : 0,
   };
 }
