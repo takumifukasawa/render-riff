@@ -229,8 +229,8 @@ function hasComponent(e: Entity, address: string): boolean {
 type PropInfo = { key: string; label: string; component: string | null };
 
 /**
- * The Inspector's name of a component prop: `<Component label>[#n] <Prop label>`
- * (`Spin#1 Speed`); an unknown type / prop keeps the raw `<address> <key>`.
+ * The Inspector's name of a component prop: `<Component label>[ n] <Prop label>` (second and later of a type: `<title> 2`, `<title> 3`, as the Inspector / AT1)
+ * (`Spin 2 Speed`); an unknown type / prop keeps the raw `<address> <key>`.
  */
 export function componentPropLabel(
   address: string,
@@ -242,7 +242,7 @@ export function componentPropLabel(
   const def = registry.components.get(type);
   const meta = def?.props?.find((m) => m.key === property);
   return def && meta
-    ? `${def.label}${hash < 0 ? '' : address.slice(hash)} ${meta.label}`
+    ? `${def.label}${hash < 0 ? '' : ` ${Number(address.slice(hash + 1)) + 1}`} ${meta.label}`
     : `${address} ${property}`;
 }
 

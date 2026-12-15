@@ -223,7 +223,7 @@ describe('AT2: clipless property track and registry labels (0036 §1, §3)', () 
     expect(rows[0]).toMatchObject({ id: 'binding:Ghost', children: [], keys: [], clips: [] });
     expect(rows[0]!.problem?.kind).toBe('unresolved');
   });
-  it('component property rows use the registry labels, a later component its #n', () => {
+  it('component property rows use the registry labels, a later component its number', () => {
     const asset = createTimelineAsset(24_000);
     asset.tracks = [
       {
@@ -245,7 +245,7 @@ describe('AT2: clipless property track and registry labels (0036 §1, §3)', () 
       },
     ];
     const cam = buildRows({ asset, scene, declaredParams: null, registry: reg })[0]!;
-    expect(cam.children.map((c) => c.label)).toEqual(['Spin Speed', 'Spin#1 Speed', 'unknown x']);
+    expect(cam.children.map((c) => c.label)).toEqual(['Spin Speed', 'Spin 2 Speed', 'unknown x']);
     expect(
       curveRowLabel(
         asset.tracks[0]!,
@@ -253,6 +253,6 @@ describe('AT2: clipless property track and registry labels (0036 §1, §3)', () 
         null,
         reg,
       ),
-    ).toBe('Spin#1 Speed');
+    ).toBe('Spin 2 Speed');
   });
 });
