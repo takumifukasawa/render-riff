@@ -136,3 +136,22 @@ export function outputWindowMenuAction(
   if (!out) return 'create';
   return out.visible ? 'hide' : 'show';
 }
+
+/**
+ * OUT2: show the output window, creating it first when it was closed (Window > Output Window,
+ * the "Start output" button, Play Standalone, a placement choice). A new window is shown from its
+ * `ready-to-show`, after the placer's own placement (background mode keeps it off-screen).
+ */
+export function showOutputWindow(d: {
+  live: () => boolean;
+  create: () => void;
+  whenReady: (cb: () => void) => void;
+  show: () => void;
+}): void {
+  if (d.live()) {
+    d.show();
+    return;
+  }
+  d.create();
+  d.whenReady(d.show);
+}

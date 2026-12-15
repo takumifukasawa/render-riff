@@ -20,6 +20,7 @@ import {
   linkDownNotified,
   mayNavigateSelf,
   outputWindowMenuAction,
+  showOutputWindow,
 } from './app-windows';
 import { createOutputPlacer, type OutputPlacer } from './output-placement';
 import {
@@ -90,7 +91,14 @@ registerScriptScheme();
 // PJ01: every project-file IPC below is rooted at projectRoot() (main/project.ts)
 void openProjectAtStart();
 const sketchIpc = registerSketchIpc();
-registerPlacementIpc(() => placer);
+registerPlacementIpc(
+  () => placer,
+  // OUT2: Start output / Play Standalone / a placement show re-create a closed output window
+  () => {
+    showOutputWindowNow();
+    return placer!.state();
+  },
+);
 registerLastGoodIpc(projectRoot); // RV01: one last-good file per project
 registerSessionValuesIpc();
 registerUiLayoutIpc(projectRoot);
@@ -327,6 +335,17 @@ function createEditorWindow(): void {
     installSpikeOneEngine(win, process.env, () => live('output'));
 }
 
+/** OUT2: show the output window; a closed one is created again first (it links once loaded). */
+function showOutputWindowNow(): void {
+  showOutputWindow({
+    live: () => !!live('output'),
+    create: createOutputWindow,
+    // after the placer's own ready-to-show placement: the user asked to see it
+    whenReady: (cb) => void live('output')?.once('ready-to-show', cb),
+    show: () => void placer?.show(),
+  });
+}
+
 function createWindows(): void {
   if (!live('output')) createOutputWindow();
   if (!live('editor')) createEditorWindow();
@@ -370,12 +389,8 @@ function installMenu(): void {
         () => {
           const out = live('output');
           const action = outputWindowMenuAction(out ? { visible: out.isVisible() } : null);
-          if (action === 'create') {
-            createOutputWindow();
-            // after the placer's own ready-to-show placement: the user asked to see it
-            live('output')?.once('ready-to-show', () => placer?.show());
-          } else if (action === 'hide') placer?.hide();
-          else placer?.show();
+          if (action === 'create' || action === 'show') showOutputWindowNow();
+          else placer?.hide();
         },
         {
           recent: recentCache,

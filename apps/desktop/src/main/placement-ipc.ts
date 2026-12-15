@@ -34,7 +34,10 @@ export function savePlacementSettings(s: PlacementSettings): void {
 }
 
 /** editor -> main: read / change the output placement (the placer exists once the output window does). */
-export function registerPlacementIpc(getPlacer: () => OutputPlacer | null): void {
+export function registerPlacementIpc(
+  getPlacer: () => OutputPlacer | null,
+  showOutput: () => PlacementState,
+): void {
   const need = (): OutputPlacer => {
     const p = getPlacer();
     if (!p) throw new Error('output window not ready');
@@ -45,7 +48,7 @@ export function registerPlacementIpc(getPlacer: () => OutputPlacer | null): void
     need().toggleFullscreen(),
   );
   // P404: Play Standalone / Window > Output Window (the editor's)
-  guardedHandle(ipcMain, CHANNELS.outputShow, (): PlacementState => need().show(), ['editor']);
+  guardedHandle(ipcMain, CHANNELS.outputShow, (): PlacementState => showOutput(), ['editor']);
   guardedHandle(ipcMain, CHANNELS.outputHide, (): PlacementState => need().hide(), ['editor']);
   guardedHandle(
     ipcMain,
