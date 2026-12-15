@@ -25,8 +25,28 @@ export const snapToDisplayFrame = (tick: number, ticksPerFrame: number): number 
   Math.round(tick / ticksPerFrame) * ticksPerFrame;
 
 /**
+ * What an edit snaps to (decision 0037 §4.5, 0029 D5 "editing snaps to the snap target"). CA0:
+ * display frames only; F2 slice C's tempo task adds a beats target (the nearest quarter beat) as
+ * another `unit`, and a position snapped to a beat keeps its (off-frame) tick.
+ */
+export type SnapTarget = { readonly unit: 'frames'; readonly ticksPerFrame: number };
+
+/** The display-frame snap target. */
+export const frameSnap = (ticksPerFrame: number): SnapTarget => ({ unit: 'frames', ticksPerFrame });
+
+/**
+ * The one editing snap (0037 §4.5): key / clip / marker drags, `+ Clip`, K, the duration handle,
+ * ease handles and menu positions all go through it, so a new snap target changes every edit at once.
+ */
+export function snapEditTick(tick: number, target: SnapTarget): number {
+  return snapToDisplayFrame(tick, target.ticksPerFrame);
+}
+
+/**
  * The display frame the picture shows at playhead `tick` (decision 0031 D1): `subFrame` the
  * nearest frame, `frameLocked` the frame holding the tick (floor). Shared by `K` and Record.
+ * This is the picture's frame, not an editing snap: it stays on display frames under any
+ * `SnapTarget` (a beats K snaps through `snapEditTick` in the caller, 0037 §4.4).
  */
 export const shownFrameTick = (
   tick: number,

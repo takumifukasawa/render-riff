@@ -9,6 +9,8 @@ import {
   scrollByPx,
   shownFrameTick,
   snapToDisplayFrame,
+  frameSnap,
+  snapEditTick,
   tickToX,
   visibleFrameRange,
   visibleTickRange,
@@ -41,6 +43,24 @@ describe('snapping', () => {
     expect(snapToDisplayFrame(199, TPF)).toBe(0);
     expect(snapToDisplayFrame(201, TPF)).toBe(400);
     expect(snapToDisplayFrame(-201, TPF)).toBe(-400);
+  });
+
+  // CA0 (decision 0037 §4.5): every editing snap goes through one function and a snap target
+  it('snapEditTick with the frame target equals snapToDisplayFrame', () => {
+    const target = frameSnap(TPF);
+    expect(target).toEqual({ unit: 'frames', ticksPerFrame: TPF });
+    for (const tick of [0, 1, 199, 200, 201, 399, 400, 401, -1, -199, -200, -201, 12345, -98765.5])
+      expect(snapEditTick(tick, target)).toBe(snapToDisplayFrame(tick, TPF));
+  });
+
+  it('snapEditTick keeps a tick already on a frame and rounds ties up', () => {
+    const target = frameSnap(TPF);
+    expect(snapEditTick(800, target)).toBe(800);
+    expect(snapEditTick(200, target)).toBe(400);
+    expect(snapEditTick(-200, target)).toBe(-0);
+    // a frame rate that does not divide the resolution (24000 / 29.97 fps ~ 800.8 ticks)
+    const ntsc = frameSnap(24000 / (30000 / 1001));
+    expect(snapEditTick(801, ntsc)).toBeCloseTo(800.8, 9);
   });
 });
 

@@ -127,7 +127,7 @@ import { useLaneEdit } from './use-lane-edit';
 import { KEY_MENU_DELETE, keyMenuAction, keyMenuItems } from './key-menu';
 import { keyPointMenuItems, type KeyPoint } from './key-point';
 import type { ClipRef } from './gesture-refs';
-import { snapToDisplayFrame } from './view-model-time';
+import { frameSnap, snapEditTick } from './view-model-time';
 import {
   clipBarTip,
   clipEaseToggle,
@@ -938,7 +938,7 @@ function TimelineViewBody({
         v.pxPerTick,
       );
       if (s.snapped) {
-        tick = snapToDisplayFrame(Math.max(0, Math.min(asset.duration, s.tick)), tpf);
+        tick = snapEditTick(Math.max(0, Math.min(asset.duration, s.tick)), frameSnap(tpf));
         snapped = true;
       }
     }
@@ -1591,7 +1591,7 @@ function TimelineViewBody({
               if (point) return setKeyPointMenu({ x: e.clientX, y: e.clientY, point });
               const h = laneEdit.clipHitAt(e);
               if (!h) return;
-              const tick = snapToDisplayFrame(h.kind === 'clip' ? playheadNow() : h.tick, tpf);
+              const tick = snapEditTick(h.kind === 'clip' ? playheadNow() : h.tick, frameSnap(tpf));
               const at = { x: e.clientX, y: e.clientY };
               if (h.kind === 'clip') {
                 clipCtx.current.select(h.ref);
@@ -1609,7 +1609,7 @@ function TimelineViewBody({
               if (h?.kind === 'gap')
                 runCommandById('timeline.addClip', {
                   track: h.trackId,
-                  tick: snapToDisplayFrame(h.tick, tpf),
+                  tick: snapEditTick(h.tick, frameSnap(tpf)),
                 });
             }}
           >
