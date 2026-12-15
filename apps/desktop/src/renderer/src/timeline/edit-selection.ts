@@ -35,15 +35,24 @@ export type PanelSelection = {
 export const EMPTY_SELECTION: PanelSelection = Object.freeze({ keys: [], clips: [] });
 
 /** `toggle`: Cmd on macOS, Ctrl elsewhere. */
-export type SelectMods = { readonly shift: boolean; readonly toggle: boolean };
+export type SelectMods = {
+  readonly shift: boolean;
+  readonly toggle: boolean;
+  /** UX5: Alt on a clip edge pulls that side's ease instead of resizing. */
+  readonly alt?: boolean;
+};
 
 export const NO_MODS: SelectMods = { shift: false, toggle: false };
 
 export function selectMods(
-  e: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean },
+  e: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey?: boolean },
   mac: boolean,
 ): SelectMods {
-  return { shift: e.shiftKey, toggle: mac ? e.metaKey : e.ctrlKey };
+  return {
+    shift: e.shiftKey,
+    toggle: mac ? e.metaKey : e.ctrlKey,
+    ...(e.altKey ? { alt: true } : {}),
+  };
 }
 
 const clipId = (c: ClipRef): string => `${c.trackId}/${c.clipId}`;
@@ -155,14 +164,21 @@ export function planPress(
       const ref: ClipRef = { trackId: hit.clip.trackId, clipId: hit.clip.id };
       const r = pressClip(sel, ref, mods);
       if (!r.selected) return { kind: 'select', selection: r.selection };
+      // UX5: Alt+drag on an edge pulls that side's ease (from 0 too); activation clips have none
+      const easeEdge =
+        hit.kind === 'clip-edge' &&
+        mods.alt === true &&
+        findClip(asset, ref)?.track.kind !== 'activation';
       const spec: GestureSpec =
         hit.kind === 'ease-handle'
           ? { kind: 'ease', clip: ref, side: hit.side }
           : hit.kind === 'clip-edge'
-            ? { kind: 'clip-resize', clip: ref, side: hit.side }
+            ? easeEdge
+              ? { kind: 'ease', clip: ref, side: hit.side === 'start' ? 'in' : 'out' }
+              : { kind: 'clip-resize', clip: ref, side: hit.side }
             : { kind: 'clip-move', clip: ref };
       const label =
-        hit.kind === 'ease-handle'
+        hit.kind === 'ease-handle' || easeEdge
           ? 'Clip ease'
           : hit.kind === 'clip-edge'
             ? 'Resize clip'

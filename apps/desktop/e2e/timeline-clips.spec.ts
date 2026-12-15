@@ -74,7 +74,13 @@ function asset(): TimelineAsset {
   return a;
 }
 
-type Clip = { id: string; start: number; duration: number };
+type Clip = {
+  id: string;
+  start: number;
+  duration: number;
+  easeIn?: { ticks: number };
+  easeOut?: { ticks: number };
+};
 const clipsOf = (a: TimelineAsset): Clip[] => (a.tracks[0] as unknown as { clips: Clip[] }).clips;
 
 test('timeline clips: Mod+Shift+D splits at the playhead, Mod+Z undoes it; the API answers ok / refusal', async () => {
@@ -273,7 +279,12 @@ test('timeline clips: dragging a clip edge on the bar and on a channel row trims
       const g = await client.result<TimelineGetResult>('timeline.get', { name: NAME });
       if (g.status !== 'ok') throw new Error(`timeline ${NAME}: ${g.status}`);
       const c = clipsOf(g.timeline as TimelineAsset)[0]!;
-      return { start: c.start, duration: c.duration };
+      return {
+        start: c.start,
+        duration: c.duration,
+        easeIn: c.easeIn?.ticks ?? 0,
+        easeOut: c.easeOut?.ticks ?? 0,
+      };
     };
     await editor.getByTestId(ROW_X).click();
 
@@ -334,6 +345,28 @@ test('timeline clips: dragging a clip edge on the bar and on a channel row trims
     const afterEnd = await clip();
     expect(afterEnd.start).toBe(afterStart.start);
     expect(afterEnd.start + afterEnd.duration).toBeGreaterThanOrEqual(149 * TPF);
+
+    // UX5: Alt+drag on the start edge pulls the ease in out of an edge whose ease is 0
+    expect(afterEnd.easeIn).toBe(0);
+    await editor.mouse.move(xAt(afterEnd.start / TPF) + 2, barY);
+    await editor.keyboard.down('Alt');
+    await editor.mouse.down();
+    await editor.mouse.move(xAt(afterEnd.start / TPF + 10), barY, { steps: 4 });
+    await editor.mouse.move(xAt(afterEnd.start / TPF + 20) + 2, barY, { steps: 4 });
+    await editor.mouse.up();
+    await editor.keyboard.up('Alt');
+    await expect.poll(async () => (await clip()).easeIn).toBeGreaterThanOrEqual(15 * TPF);
+    const eased = await clip();
+    expect(eased.easeIn).toBeLessThanOrEqual(21 * TPF);
+    expect(eased.start).toBe(afterEnd.start);
+    expect(eased.duration).toBe(afterEnd.duration);
+
+    // the clip menu now offers to remove it, and removing it is one step
+    await editor.mouse.click(xAt(120), barY, { button: 'right' });
+    await expect(editor.getByTestId('timeline-clip-menu-easeIn')).toHaveText('Remove ease in');
+    await expect(editor.getByTestId('timeline-clip-menu-addKey')).toBeVisible();
+    await editor.getByTestId('timeline-clip-menu-easeIn').click();
+    await expect.poll(async () => (await clip()).easeIn).toBe(0);
   } finally {
     await launched.app.close();
   }

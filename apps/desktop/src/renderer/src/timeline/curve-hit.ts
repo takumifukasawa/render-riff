@@ -254,3 +254,28 @@ export function segmentLabelOf(asset: TimelineAsset, hit: CurvesHit): string | n
       return null;
   }
 }
+
+/**
+ * UX5: the shown curve whose value at the pointer's tick is nearest to the pointer's value (in
+ * pixels), for "Add key here" on empty space with several curves shown. Only curves with a clip
+ * and keys at that tick count; null when none does.
+ */
+export function nearestCurveAt(
+  asset: TimelineAsset,
+  curves: readonly ShownCurve[],
+  s: CurvesScale,
+  x: number,
+  y: number,
+): ShownCurve | null {
+  const pointerTick = xToTick(s, x);
+  let best: { d: number; curve: ShownCurve } | null = null;
+  for (const c of curves) {
+    for (const inst of curveInstances(asset, c)) {
+      const rel = pointerTick - inst.clipStart;
+      if (rel < 0 || rel > inst.clipDuration || inst.keys.length === 0) continue;
+      const d = Math.abs(valueToY(s, evalCurve(instanceCurve(asset, inst), rel)) - y);
+      if (!best || d < best.d) best = { d, curve: c };
+    }
+  }
+  return best?.curve ?? null;
+}

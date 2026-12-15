@@ -449,6 +449,27 @@ test('timeline curves: UX3 double-click in Curves and right-click "Add key here"
   }
 });
 
+// UX5: with several curves shown and no selection, empty space takes the curve nearest to the pointer.
+test('timeline curves: UX5 double-click near the second of two curves keys that curve', async () => {
+  test.setTimeout(240_000);
+  const c = await setup('ux5k', smallAsset());
+  const { editor } = c;
+  try {
+    const frames = async (ch: number) =>
+      keysOf(await c.asset(), ch).map((k) => Math.round(k.tick / TPF));
+    await pickRow(c, ROW_POS);
+    await setMode(c, 'curves');
+    // the Position row shows x / y / z; at frame 90 y is ~0.5 while x and z are negative
+    const s = await scaleOf(c);
+    await editor.mouse.dblclick(px(s, 90 * TPF), py(s, 0.6));
+    await expect.poll(async () => (await frames(1)).some((f) => Math.abs(f - 90) <= 1)).toBe(true);
+    expect(await frames(0)).toHaveLength(3);
+    expect(await frames(2)).toHaveLength(3);
+  } finally {
+    await c.app.close();
+  }
+});
+
 // ---- Record / K in Curves -----------------------------------------------------------------------
 
 test('timeline curves: K and Record keep working in the Curves view', async () => {

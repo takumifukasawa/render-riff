@@ -26,7 +26,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import type { TimelineAsset } from '@render-riff/timeline';
-import { hitCurves, type CurvesHitCycle } from './curve-hit';
+import { hitCurves, nearestCurveAt, type CurvesHitCycle } from './curve-hit';
 import { yToValue, type CurveId, type CurvesScale, type ShownCurve } from './curve-view';
 import { boxCurves, planCurvesPress } from './curves-press';
 import { cancelDrag, endDrag, modsDrag, moveDrag, startDrag, type Drag } from './edit-drag';
@@ -53,6 +53,7 @@ import {
   type KeyRef,
 } from './gesture';
 import {
+  keyPointFromClipHit,
   keyPointFromCurvesHit,
   keyPointFromDopeHit,
   keyPointOps,
@@ -156,6 +157,15 @@ export type LaneEdit = {
    * document to edit, a press running).
    */
   keyPointAt: (e: {
+    clientX: number;
+    clientY: number;
+    currentTarget: HTMLElement;
+  }) => KeyPoint | null;
+  /**
+   * UX5: what "Add key here" would key on a property row's clip bar in Dope (every channel at the
+   * pointer's tick; the menu then offers it), else null.
+   */
+  clipKeyPointAt: (e: {
     clientX: number;
     clientY: number;
     currentTarget: HTMLElement;
@@ -641,11 +651,16 @@ export function useLaneEdit(
         y,
         cycle: null,
       });
+      const nearest =
+        hit.kind === 'empty' && l.curves.visible.length > 1
+          ? nearestCurveAt(l.asset, l.curves.visible, l.curves.scale, x, y)
+          : null;
       return keyPointFromCurvesHit(
         hit,
         l.curves.visible,
         l.selection.keys,
         xToTick(l.curves.scale, x),
+        nearest,
       );
     }
     const rowH = rowHNow(l);
@@ -658,6 +673,23 @@ export function useLaneEdit(
       y: y + l.scrollTop,
     });
     return keyPointFromDopeHit(l.asset, hit);
+  };
+
+  const clipKeyPointAt: LaneEdit['clipKeyPointAt'] = (e) => {
+    const l = liveRef.current;
+    if (!target || press.current || l.curves) return null;
+    const rowH = rowHNow(l);
+    if (rowH <= 0) return null;
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    const hit = hitTest({
+      rows: l.rows,
+      viewport: l.viewport,
+      rowHeight: rowH,
+      x,
+      y: e.clientY - r.top + l.scrollTop,
+    });
+    return keyPointFromClipHit(l.asset, hit, xToTick(l.viewport, x));
   };
 
   const addKeyPoint: LaneEdit['addKeyPoint'] = (point) => {
@@ -674,6 +706,7 @@ export function useLaneEdit(
 
   return {
     keyPointAt,
+    clipKeyPointAt,
     addKeyPoint,
     marquee,
     invalid,

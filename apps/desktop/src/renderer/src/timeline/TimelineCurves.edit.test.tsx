@@ -486,12 +486,46 @@ describe('Key menu (CE5c, 0033 D11)', () => {
     expect(undoCount(docs)).toBe(undo0 + 1);
   });
 
-  it('UX3: a right-click on empty space with several curves shown opens no key menu', () => {
-    curves();
+  it('UX5: empty space with several curves and no selection: Add key here / double-click take the nearest curve', () => {
+    const docs = curves();
     const s = scaleOf();
-    const p = px(s, C1 + 4 * F, 40);
-    contextmenu(p.x, p.y);
-    expect(document.querySelector('[data-testid^="timeline-keypoint-menu"]')).toBeNull();
+    const asset = timelineDoc(docs, 'a')!;
+    const at = (curve: string, frame: number) => {
+      const inst = curveInstances(asset, { trackId: 'mv', curve })[0]!;
+      return evalCurve(instanceCurve(asset, inst), frame * F);
+    };
+    const yKeys = () =>
+      (timelineDoc(docs, 'a')!.tracks[0] as { clips: { curves: { keys: TimelineKey[] }[] }[] })
+        .clips[0]!.curves[1]!.keys.length;
+    const y0 = yKeys();
+    const x0 = xKeys(docs).length;
+    // frame 50: just above the y curve (value ~5), far from the x curve
+    const near = px(s, C1 + 50 * F, at('transform.t:1', 50) + 0.3);
+    const e = contextmenu(near.x, near.y);
+    expect(e.defaultPrevented).toBe(true);
+    expect([...document.querySelectorAll('[data-testid^="timeline-keypoint-menu-"]')].length).toBe(
+      1,
+    );
+    act(() => tid('timeline-keypoint-menu-add').click());
+    expect(yKeys()).toBe(y0 + 1);
+    expect(xKeys(docs).length).toBe(x0);
+  });
+
+  it('UX5: double-click near the x curve (several curves, no selection) keys the x curve', () => {
+    const docs = curves();
+    const s = scaleOf();
+    const asset = timelineDoc(docs, 'a')!;
+    const inst = curveInstances(asset, { trackId: 'mv', curve: 'transform.t:0' })[0]!;
+    const x0 = xKeys(docs).length;
+    const v = evalCurve(instanceCurve(asset, inst), 4 * F);
+    const nx = px(s, C1 + 4 * F, v - 0.2);
+    act(
+      () =>
+        void tid('timeline-curves').dispatchEvent(
+          new MouseEvent('dblclick', { bubbles: true, clientX: nx.x, clientY: nx.y }),
+        ),
+    );
+    expect(xKeys(docs).length).toBe(x0 + 1);
   });
 
   it('a right-click on a key inside the selection keeps the whole selection', () => {

@@ -4,6 +4,7 @@ import {
   HANDLE_PX,
   hitCurves,
   keyHandles,
+  nearestCurveAt,
   segmentLabelOf,
   screenSlope,
   valueSlope,
@@ -197,5 +198,26 @@ describe('RC7: segment interpolation label', () => {
     expect(hit(a, 60)).toBeNull(); // on the last key: nothing leaves it
     expect(hit(a, 80)).toBeNull(); // held after the last key
     expect(segmentLabelOf(a, { kind: 'empty' })).toBeNull();
+  });
+});
+
+describe('nearestCurveAt (UX5)', () => {
+  it('picks the shown curve whose value at the pointer tick is nearest in pixels', () => {
+    const { asset, scale, at } = setup(24_000, 60, 10, 40);
+    const near = (frame: number, value: number) => {
+      const p = at(frame, value);
+      return nearestCurveAt(asset, shown, scale, p.x, p.y)?.curve;
+    };
+    // frame 60 (relative 50): x is ~1.5 (falling to 0), y holds 5
+    expect(near(60, 0.5)).toBe('transform.t:0');
+    expect(near(60, 4.5)).toBe('transform.t:1');
+    expect(near(60, 9)).toBe('transform.t:1');
+  });
+
+  it('is null where no shown curve has a clip', () => {
+    const { asset, scale, at } = setup(24_000, 60, 10, 40);
+    const p = at(2, 1);
+    expect(nearestCurveAt(asset, shown, scale, p.x, p.y)).toBeNull();
+    expect(nearestCurveAt(asset, [], scale, p.x, p.y)).toBeNull();
   });
 });

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { copyClip } from './clip-edit';
-import { clipMenuAction, clipMenuItems, gapMenuItems } from './clip-menu';
+import { applyValid } from './gesture-fixtures';
+import {
+  clipBarTip,
+  clipEaseToggle,
+  clipMenuAction,
+  clipMenuItems,
+  gapMenuItems,
+} from './clip-menu';
 import { gestureAsset, TPF } from './gesture-fixtures';
 
 const ref = { trackId: 'mv', clipId: 'c1' }; // [4000, 12000), ease in 800 / out 400
@@ -13,6 +20,8 @@ describe('clipMenuItems', () => {
       'split',
       'trimStart',
       'trimEnd',
+      'easeIn',
+      'easeOut',
       'duplicate',
       'copy',
       'delete',
@@ -73,5 +82,41 @@ describe('clipMenuAction', () => {
     });
     expect(clipMenuAction('add', {})).toBeNull();
     expect(clipMenuAction('nope', { clip: ref })).toBeNull();
+  });
+});
+
+describe('ease items (UX5)', () => {
+  it('a clip with ease offers Remove; one without offers the default ease, one undo step', () => {
+    const a = gestureAsset();
+    const items = clipMenuItems(a, TPF, ref, 8000, sc);
+    expect(items.find((i) => i.id === 'easeIn')!.label).toBe('Remove ease in');
+    expect(items.find((i) => i.id === 'easeOut')!.label).toBe('Remove ease out');
+    const rm = clipEaseToggle(a, TPF, ref, 'in');
+    expect(rm).toMatchObject({ ok: true, remove: true });
+    if (!rm || !rm.ok) return;
+    const b = applyValid(a, rm.ops);
+    const clip = (
+      b.tracks.find((t) => t.id === 'mv') as { clips: { id: string; easeIn?: { ticks: number } }[] }
+    ).clips.find((c) => c.id === 'c1')!;
+    expect(clip.easeIn?.ticks ?? 0).toBe(0);
+    const again = clipMenuItems(b, TPF, ref, 8000, sc);
+    expect(again.find((i) => i.id === 'easeIn')!.label).toBe('Ease in');
+    const add = clipEaseToggle(b, TPF, ref, 'in');
+    expect(add).toMatchObject({ ok: true, remove: false, label: 'Ease in' });
+    if (!add || !add.ok) return;
+    const c = applyValid(b, add.ops);
+    const clip2 = (
+      c.tracks.find((t) => t.id === 'mv') as { clips: { id: string; easeIn?: { ticks: number } }[] }
+    ).clips.find((x) => x.id === 'c1')!;
+    // a tenth of the 8000-tick clip, on a frame
+    expect(clip2.easeIn!.ticks).toBeGreaterThanOrEqual(TPF);
+    expect(clip2.easeIn!.ticks).toBeLessThanOrEqual(8000 * 0.1 + TPF);
+  });
+
+  it('Add key here only when offered; the tooltip names Alt+drag', () => {
+    const a = gestureAsset();
+    expect(clipMenuItems(a, TPF, ref, 8000, sc).some((i) => i.id === 'addKey')).toBe(false);
+    expect(clipMenuItems(a, TPF, ref, 8000, sc, true).some((i) => i.id === 'addKey')).toBe(true);
+    expect(clipBarTip(sc)).toContain('Alt+drag an edge for ease');
   });
 });
