@@ -243,12 +243,10 @@ describe('validateTimeline: curves', () => {
       /unknown key/,
     );
   });
-  it('a curve with no keys', () => {
-    expectError(
-      (t) => (t.tracks[1].clips[0].curves[0].keys = []),
-      '$.tracks[1].clips[0].curves[0].keys',
-      /at least one/,
-    );
+  it('a curve with no keys is valid (UX4: an empty channel row stays)', () => {
+    const t = fullTimeline();
+    (t.tracks[1] as any).clips[0].curves[0].keys = [];
+    expect(validateTimeline(t).ok).toBe(true);
   });
   it('more than 100 000 keys', () => {
     expectError(

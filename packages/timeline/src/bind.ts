@@ -408,6 +408,8 @@ function bindTrackCurve(
   target: { slot: number; channel: number },
   where: string,
 ): BoundTrackCurve | null {
+  // an empty curve (UX4) writes nothing: the authored / base value stays
+  if (keys.length === 0) return null;
   let values: (string | boolean)[] | null = null;
   if (!isNumberCurve(keys)) {
     values = keyValues(cx, keys, where);

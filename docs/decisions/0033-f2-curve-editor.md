@@ -89,3 +89,6 @@ Weighted tangents (0028 §3 "Later"; needs a format bump and a Bezier time solve
   - CE-perf shows the output drag line cannot hold even with per-track rebind.
   - Users ask for Normalize, weighted tangents, per-side modes, multi-key tools, easing editing or copy / paste (U3 b, U5 b, U6 b-d, §4).
   - Real-time Record is scheduled (key reduction).
+
+## Amendment (user decision, 2026-12-15, UX4 / H3)
+- A curve with 0 keys is valid and stays as an empty channel row (see 0029 amendment). The curve editor draws nothing for it (no number type to infer); the first key added fixes the value type.

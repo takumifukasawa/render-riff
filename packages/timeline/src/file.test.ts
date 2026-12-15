@@ -71,6 +71,16 @@ describe('serializeTimelineFile: canonical layout and round-trip', () => {
     expect(JSON.stringify(r.timeline)).not.toContain('xtrapolation');
     expect(serializeTimelineFile(r.timeline)).toBe(text);
   });
+  it('a curve with no keys round-trips (UX4)', () => {
+    const t = fullTimeline();
+    type Cs = { clips: { curves: { keys: unknown[] }[] }[] };
+    (t.tracks[1] as unknown as Cs).clips[0]!.curves[0]!.keys = [];
+    const text = serializeTimelineFile(t);
+    const r = parseTimelineFile(text);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    expect((r.timeline.tracks[1] as unknown as Cs).clips[0]!.curves[0]!.keys).toEqual([]);
+    expect(serializeTimelineFile(r.timeline)).toBe(text);
+  });
   it('the canonical text is a fixed point: same bytes again', () => {
     const once = serializeTimelineFile(fullTimeline());
     const r = parseTimelineFile(once);
