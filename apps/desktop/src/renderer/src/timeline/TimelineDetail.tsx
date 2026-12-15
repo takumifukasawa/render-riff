@@ -14,7 +14,7 @@ import type {
   TimelineAsset,
 } from '@render-riff/timeline';
 import { tangentModeOps } from '@render-riff/timeline';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { NumberField, Select, Tooltip, type NumberFieldProps, type SelectOption } from '../kit';
 import {
   clipEaseCurveOps,
@@ -225,100 +225,136 @@ export function TimelineDetail({
       />
     );
   };
+  /** One fixed slot (UX1): its box exists whatever the state; only its content comes and goes. */
+  const slot = (id: string, children?: ReactNode) => (
+    <span className="rr-tl-detail-slot" data-slot={id}>
+      {children}
+    </span>
+  );
+  /** A slope slot: a label box (blank unless Break) then the field / the read-only value. */
+  const slopeSlot = (id: 'slope-a' | 'slope-b', label: string | null, content: ReactNode) =>
+    slot(
+      id,
+      <>
+        <span className="rr-tl-detail-label rr-tl-detail-slot-label">{label}</span>
+        {content}
+      </>,
+    );
+  const t = detail.kind === 'key' ? detail.tangent : null;
+  const brk = t?.mode === 'break' ? t : null;
   return (
     <div className="rr-tl-detail" data-testid="timeline-detail" data-kind={detail.kind}>
-      <span className="rr-truncate rr-tl-detail-name">
+      <span className="rr-truncate rr-tl-detail-name" data-slot="name">
         {detail.kind === 'key'
           ? `${keyCurveName(asset, detail.ref)} @ ${frames(detail.tick)}`
           : `${detail.refs.length} keys`}
       </span>
       {detail.kind === 'key' && (
         <>
-          <span className="rr-tl-detail-label">Value</span>
-          {detail.numeric ? (
-            <NumberField
-              label="Key value"
-              testId="timeline-detail-value"
-              value={detail.key.value as number}
-              step={0.01}
-              precision={3}
-              {...numberEdit('Key value', (doc, v) => keyValueOps(doc, detail.ref, v))}
-            />
-          ) : (
-            <span className="rr-truncate rr-tl-detail-text" data-testid="timeline-detail-value">
-              {JSON.stringify(detail.key.value)}
-            </span>
+          <span className="rr-tl-detail-label" data-slot="value-label">
+            Value
+          </span>
+          {slot(
+            'value',
+            detail.numeric ? (
+              <NumberField
+                label="Key value"
+                testId="timeline-detail-value"
+                value={detail.key.value as number}
+                step={0.01}
+                precision={3}
+                {...numberEdit('Key value', (doc, v) => keyValueOps(doc, detail.ref, v))}
+              />
+            ) : (
+              <span className="rr-truncate rr-tl-detail-text" data-testid="timeline-detail-value">
+                {JSON.stringify(detail.key.value)}
+              </span>
+            ),
           )}
         </>
       )}
-      <span className="rr-tl-detail-label">Interpolation</span>
-      <Select
-        size="sm"
-        aria-label="Interpolation"
-        testId="timeline-detail-interpolation"
-        options={
-          detail.numeric
-            ? INTERP_OPTIONS
-            : INTERP_OPTIONS.map((o) => ({ ...o, disabled: o.value !== 'constant' }))
-        }
-        value={interpolation}
-        placeholder="—"
-        onChange={(v) => setInterp(v as Interpolation)}
-      />
-      {interpolation === 'ease' && (
+      <span className="rr-tl-detail-label" data-slot="interp-label">
+        Interpolation
+      </span>
+      {slot(
+        'interp',
+        <Select
+          size="sm"
+          aria-label="Interpolation"
+          testId="timeline-detail-interpolation"
+          options={
+            detail.numeric
+              ? INTERP_OPTIONS
+              : INTERP_OPTIONS.map((o) => ({ ...o, disabled: o.value !== 'constant' }))
+          }
+          value={interpolation}
+          placeholder="—"
+          onChange={(v) => setInterp(v as Interpolation)}
+        />,
+      )}
+      {slot(
+        'ease',
         <Select
           size="sm"
           aria-label="Key ease"
           testId="timeline-detail-ease"
           options={EASE_OPTIONS}
-          value={ease}
+          value={interpolation === 'ease' ? ease : null}
           placeholder="—"
+          disabled={interpolation !== 'ease'}
           onChange={(v) =>
             apply(interpolationOps(asset, refs, 'ease', v as NamedEasing), 'Key ease')
           }
-        />
+        />,
       )}
       {sides.in || sides.out ? (
         <>
-          <span className="rr-tl-detail-label">Tangent</span>
-          <Select
-            size="sm"
-            aria-label="Tangent mode"
-            tip="How the curve leaves and enters this key"
-            testId="timeline-detail-tangent-mode"
-            options={TANGENT_OPTIONS}
-            value={tangentMode}
-            placeholder="—"
-            onChange={(v) => setTangentMode(v as TangentMode)}
-          />
-          {detail.kind === 'key' && detail.tangent && (
-            <>
-              {detail.tangent.mode === 'user' && slopeField(detail.tangent, 'both')}
-              {detail.tangent.mode === 'break' && (
-                <>
-                  {sides.in && <span className="rr-tl-detail-label">In</span>}
-                  {sides.in && slopeField(detail.tangent, 'in')}
-                  {sides.out && <span className="rr-tl-detail-label">Out</span>}
-                  {sides.out && slopeField(detail.tangent, 'out')}
-                </>
-              )}
-              {detail.tangent.mode === 'auto' && (
+          <span className="rr-tl-detail-label" data-slot="tangent-label">
+            Tangent
+          </span>
+          {slot(
+            'tangent-mode',
+            <Select
+              size="sm"
+              aria-label="Tangent mode"
+              tip="How the curve leaves and enters this key"
+              testId="timeline-detail-tangent-mode"
+              options={TANGENT_OPTIONS}
+              value={tangentMode}
+              placeholder="—"
+              onChange={(v) => setTangentMode(v as TangentMode)}
+            />,
+          )}
+          {slopeSlot(
+            'slope-a',
+            brk && sides.in ? 'In' : null,
+            t &&
+              (t.mode === 'user' ? (
+                slopeField(t, 'both')
+              ) : brk ? (
+                sides.in && slopeField(brk, 'in')
+              ) : (
                 <Tooltip text="Resolved from the neighbouring keys (value per second)">
                   <span
                     className="rr-truncate rr-tl-detail-text"
                     data-testid="timeline-detail-tangent-auto"
                   >
-                    {(sides.out ? detail.tangent.out : detail.tangent.in).toFixed(3)}
+                    {(sides.out ? t.out : t.in).toFixed(3)}
                   </span>
                 </Tooltip>
-              )}
-            </>
+              )),
+          )}
+          {slopeSlot(
+            'slope-b',
+            brk && sides.out ? 'Out' : null,
+            brk && sides.out && slopeField(brk, 'out'),
           )}
         </>
       ) : (
         <Tooltip text={noCurveText(detail)}>
           <span
             className="rr-truncate rr-tl-detail-text rr-tl-detail-muted"
+            data-slot="no-curve"
             data-testid="timeline-detail-no-curve"
           >
             {noCurveText(detail)}

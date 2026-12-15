@@ -757,6 +757,33 @@ function TimelineViewBody({
     return director ? 0 : localRef.current;
   }, [director]);
   const placeRef = useRef<() => void>(() => {});
+  // UX1: the curves a previous / next key press looks at (the picked row; none: every number curve)
+  const keyScope = useMemo<CurveId[] | null>(
+    () =>
+      selectedRow
+        ? [
+            ...new Map(
+              selectedRow.keys
+                .filter((k) => k.kind === 'key')
+                .map((k) => [`${k.trackId}/${k.curve}`, { trackId: k.trackId, curve: k.curve }]),
+            ).values(),
+          ]
+        : null,
+    [selectedRow],
+  );
+  const keyScopeRef = useRef({ asset, ids: keyScope, tpf });
+  keyScopeRef.current = { asset, ids: keyScope, tpf };
+  // where a previous / next key exists from the playhead; the playhead loop re-renders on a change
+  const keyAvailAt = (tick: number) => {
+    const k = keyScopeRef.current;
+    return {
+      prev: goToKeyTick(k.asset, k.ids, tick, -1, k.tpf) !== null,
+      next: goToKeyTick(k.asset, k.ids, tick, 1, k.tpf) !== null,
+    };
+  };
+  const [, bumpKeyAvail] = useState(0);
+  const keyAvailRef = useRef({ prev: false, next: false });
+  keyAvailRef.current = keyAvailAt(playheadNow());
   const readoutRef = useRef<HTMLSpanElement>(null);
   const directorParam = useMemo(
     () => (director ? { entity: director.entity, component: director.component } : null),
@@ -837,6 +864,10 @@ function TimelineViewBody({
       el.style.transform = `translateX(${x}px)`;
       const r = readoutRef.current;
       if (r) r.textContent = frameLabel(tick / tpf);
+      // UX1: the previous / next key buttons are enabled where such a key exists
+      const a = keyAvailAt(tick);
+      if (a.prev !== keyAvailRef.current.prev || a.next !== keyAvailRef.current.next)
+        bumpKeyAvail((n) => n + 1);
     };
     placeRef.current = place;
     place();
@@ -986,15 +1017,7 @@ function TimelineViewBody({
       if (session) frameShown(session);
     },
     goToKey: (delta) => {
-      const ids: CurveId[] | null = selectedRow
-        ? [
-            ...new Map(
-              selectedRow.keys
-                .filter((k) => k.kind === 'key')
-                .map((k) => [`${k.trackId}/${k.curve}`, { trackId: k.trackId, curve: k.curve }]),
-            ).values(),
-          ]
-        : null;
+      const ids = keyScope;
       const t = goToKeyTick(asset, ids, playheadNow(), delta, tpf);
       if (t === null) {
         hint(delta < 0 ? 'No previous key' : 'No next key');
@@ -1168,6 +1191,7 @@ function TimelineViewBody({
           onStep={step}
           onPlayPause={() => transportRef.current.playPause()}
           onEnd={() => transportRef.current.goToEnd()}
+          keys={{ ...keyAvailRef.current, onGo: (d) => curvesActions.current.goToKey(d) }}
           onPreview={setTimelinePreview}
           record={nav.record}
           readoutRef={readoutRef}

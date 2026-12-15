@@ -2531,6 +2531,29 @@ button.rr-tree-toggle {
   min-width: 0;
   color: var(--vj-panel-fg);
 }
+.rr-tl-detail-slot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--vj-space-2);
+  min-width: 0;
+}
+/* UX1: a fixed box per field of a key row, whatever the state (the content comes and goes) */
+.rr-tl-detail-slot[data-slot='value'] {
+  width: var(--vj-size-select-narrow);
+}
+.rr-tl-detail-slot[data-slot='interp'],
+.rr-tl-detail-slot[data-slot='ease'],
+.rr-tl-detail-slot[data-slot='tangent-mode'] {
+  width: var(--vj-size-select);
+}
+.rr-tl-detail-slot[data-slot='slope-a'],
+.rr-tl-detail-slot[data-slot='slope-b'] {
+  width: calc(var(--vj-size-slot-label) + var(--vj-size-select-narrow) + var(--vj-space-2));
+}
+.rr-tl-detail-slot-label {
+  width: var(--vj-size-slot-label);
+}
 .rr-tl-detail-label {
   flex: none;
   color: var(--vj-panel-fg-muted);

@@ -18,6 +18,8 @@ const ICONS = {
   pause: <path d="M2 1h2.2v8H2zM5.8 1H8v8H5.8z" />,
   forward: <path d="M1 1v8l4-4zM5 1v8l4-4z" />,
   end: <path d="M1 1v8l6-4zM7.5 1H9v8H7.5z" />,
+  prevKey: <path d="M0.5 1h1.2v8H0.5zM6 1.5 9 5 6 8.5 3 5z" />,
+  nextKey: <path d="M8.3 1h1.2v8H8.3zM4 1.5 7 5 4 8.5 1 5z" />,
 };
 
 const Glyph = ({ d }: { d: ReactNode }) => (
@@ -50,6 +52,8 @@ export type TimelineNavProps = {
   onEnd: () => void;
   onPreview: (on: boolean) => void;
   readoutRef: Ref<HTMLSpanElement>;
+  /** UX1 (H7): previous / next key buttons beside the transport (absent: none). */
+  keys?: { prev: boolean; next: boolean; onGo: (delta: number) => void } | undefined;
   /** TBR4: the Record button (absent: none, the design reference's plain panel). */
   record?: NavRecord | undefined;
   /**
@@ -120,6 +124,28 @@ export function TimelineNav({ readoutRef, ...p }: TimelineNavProps) {
       <IconButton size="sm" label="Go to end (End)" data-testid="timeline-end" onClick={p.onEnd}>
         <Glyph d={ICONS.end} />
       </IconButton>
+      {p.keys && (
+        <>
+          <IconButton
+            size="sm"
+            label="Previous key (Mod+[)"
+            data-testid="timeline-prev-key"
+            disabled={!p.keys.prev}
+            onClick={() => p.keys!.onGo(-1)}
+          >
+            <Glyph d={ICONS.prevKey} />
+          </IconButton>
+          <IconButton
+            size="sm"
+            label="Next key (Mod+])"
+            data-testid="timeline-next-key"
+            disabled={!p.keys.next}
+            onClick={() => p.keys!.onGo(1)}
+          >
+            <Glyph d={ICONS.nextKey} />
+          </IconButton>
+        </>
+      )}
       <Tooltip text={tip}>
         <span
           className="rr-tl-info rr-tl-frame"

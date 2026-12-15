@@ -185,6 +185,30 @@ describe('Timeline panel transport and scrub (DOM)', () => {
     expect(tid('timeline-frame').textContent).toBe(String(Math.round(asset.duration / tpf)));
   });
 
+  it('previous / next key buttons go to the neighbouring key and disable at the ends (UX1 H7)', () => {
+    const docs = docsWith();
+    const asset = timelineDoc(docs, 'a')!;
+    const tpf = ticksPerFrame(asset.tickResolution, asset.displayRate)!;
+    const { t } = fakeTransport();
+    act(() => root.render(<TimelineView {...props(docs, t)} />));
+    const prev = tid('timeline-prev-key') as HTMLButtonElement;
+    const next = tid('timeline-next-key') as HTMLButtonElement;
+    expect(prev.getAttribute('aria-label')).toBe('Previous key (Mod+[)');
+    expect(next.getAttribute('aria-label')).toBe('Next key (Mod+])');
+    // the playhead starts on the first key: nothing before it
+    expect(prev.disabled).toBe(true);
+    expect(next.disabled).toBe(false);
+    click(next);
+    expect(Number(tid('timeline-frame').textContent)).toBeGreaterThan(0);
+    expect((tid('timeline-prev-key') as HTMLButtonElement).disabled).toBe(false);
+    for (let i = 0; i < 40 && !(tid('timeline-next-key') as HTMLButtonElement).disabled; i++)
+      click(tid('timeline-next-key'));
+    expect((tid('timeline-next-key') as HTMLButtonElement).disabled).toBe(true);
+    expect(Number(tid('timeline-frame').textContent) * tpf).toBeLessThanOrEqual(asset.duration);
+    click(tid('timeline-prev-key'));
+    expect((tid('timeline-next-key') as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it('a ruler scrub moves the playhead and seeks at most once per animation frame', async () => {
     const docs = docsWith();
     const asset = timelineDoc(docs, 'a')!;
