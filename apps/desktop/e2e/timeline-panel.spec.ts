@@ -395,3 +395,49 @@ test('timeline panel: deleting the only z key keeps the z row; K keys it again',
     await app.close();
   }
 });
+
+// UX7 (H11): Shift while scrubbing the ruler snaps the playhead to the nearest key within a pixel
+// radius; the frame readout and `timeline.state` land exactly on the key's frame.
+test('timeline panel: Shift-drag on the ruler snaps the playhead to a key', async () => {
+  test.setTimeout(180_000);
+  const { app, client } = await launchApiApp();
+  const { editor, sketchRoot } = app.hook;
+  try {
+    mkdirSync(join(sketchRoot, 'timelines'), { recursive: true });
+    writeFileSync(join(sketchRoot, 'timelines', 'tb8.timeline.json'), tb8File());
+    await client.result<SceneApplyResult>('scene.apply', {
+      ops: [{ op: 'add', entities: [cube, director] }],
+      label: 'UX7 scene',
+    });
+    await client.result('commands.run', { id: 'panel.show', args: { id: 'timeline' } });
+    const ruler = editor.getByTestId('timeline-ruler');
+    await expect(ruler).toBeVisible({ timeout: 30_000 });
+    const state = () => client.result<ApiTimelineState>('timeline.state');
+    const frame = async () => (await state()).frame;
+    const b = (await ruler.boundingBox())!;
+    const y = b.y + b.height / 2;
+    const drag = async (x: number, shift: boolean) => {
+      await editor.mouse.move(b.x + b.width * 0.1, y);
+      await editor.mouse.down();
+      if (shift) await editor.keyboard.down('Shift');
+      await editor.mouse.move(x, y, { steps: 4 });
+      await editor.mouse.up();
+      if (shift) await editor.keyboard.up('Shift');
+    };
+    // calibrate x -> frame with plain drags (the ruler shows the whole 240 frames)
+    await drag(b.x + b.width * 0.2, false);
+    const fa = await frame();
+    await drag(b.x + b.width * 0.5, false);
+    await expect.poll(frame).toBeGreaterThan(fa);
+    const fb = await frame();
+    const xa = b.x + b.width * 0.2;
+    const xb = b.x + b.width * 0.5;
+    const pxPerFrame = (xb - xa) / (fb - fa);
+    expect(pxPerFrame).toBeLessThan(6); // a frame is narrower than the snap radius
+    // two frames short of the key at frame 60, with Shift: exactly frame 60
+    await drag(xa + (58 - fa) * pxPerFrame, true);
+    await expect.poll(frame, { timeout: 15_000 }).toBe(60);
+  } finally {
+    await app.close();
+  }
+});

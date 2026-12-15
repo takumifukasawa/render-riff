@@ -143,8 +143,8 @@ const tid = (id: string) => {
   if (!el) throw new Error(`no ${id}`);
   return el as HTMLElement;
 };
-const pointer = (el: Element, type: string, clientX = 0) => {
-  const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, button: 0 });
+const pointer = (el: Element, type: string, clientX = 0, shiftKey = false) => {
+  const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, button: 0, shiftKey });
   Object.defineProperty(e, 'pointerId', { value: 1 });
   act(() => void el.dispatchEvent(e));
 };
@@ -228,6 +228,28 @@ describe('Timeline panel transport and scrub (DOM)', () => {
     expect(calls.filter((c) => c[0] === 'seek')).toEqual([
       ['seek', { tick: tpf * 5, director: { entity: 'd', component: 'c' } }],
     ]);
+  });
+
+  it('UX7: Shift while scrubbing snaps to a key (highlight on the playhead); released mid-drag it stops', () => {
+    const docs = docsWith();
+    const { t } = fakeTransport();
+    act(() => root.render(<TimelineView {...props(docs, t)} />));
+    const ruler = tid('timeline-ruler');
+    const head = tid('timeline-playhead');
+    // 1 px = 1 tick in jsdom; the fixture has a key at tick 4400 (clip c1 starts at 4000)
+    pointer(ruler, 'pointerdown', 4403);
+    expect(head.hasAttribute('data-snap')).toBe(false); // no Shift: plain frame snapping
+    pointer(ruler, 'pointermove', 4403, true);
+    expect(head.hasAttribute('data-snap')).toBe(true);
+    expect(tid('timeline-frame').textContent).toBe('11');
+    pointer(ruler, 'pointermove', 4100, true); // 300 ticks from any point: outside the radius
+    expect(head.hasAttribute('data-snap')).toBe(false);
+    pointer(ruler, 'pointermove', 4403, true);
+    pointer(ruler, 'pointermove', 4403, false); // Shift released: next move is plain
+    expect(head.hasAttribute('data-snap')).toBe(false);
+    pointer(ruler, 'pointermove', 4403, true);
+    pointer(ruler, 'pointerup', 4403, true);
+    expect(head.hasAttribute('data-snap')).toBe(false); // cleared with the drag
   });
 
   it('the frame readout tooltip follows the playhead while hovered (RB2 L10)', async () => {
