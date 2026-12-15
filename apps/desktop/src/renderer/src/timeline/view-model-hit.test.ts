@@ -51,9 +51,28 @@ describe('hitTest', () => {
     // the same x in the lower half is the clip body
     expect(hitTest(at(xpos, 120, RH * 0.8)).kind).toBe('clip-body');
   });
-  it('a clip with no ease has its handles on the edges (handle wins in the top band)', () => {
+  it('UX3: a clip with no ease has no handle on its edges: the edge resizes in the top band too', () => {
     expect(hitTest(at(xch0, 500 + 2, 2))).toMatchObject({ kind: 'key' }); // key still wins
-    expect(hitTest(at(xpos, 600, 2))).toMatchObject({ kind: 'ease-handle', side: 'out' });
+    expect(hitTest(at(xpos, 600, 2))).toMatchObject({ kind: 'clip-edge', side: 'end' });
+    expect(hitTest(at(xpos, 500, 2))).toMatchObject({ kind: 'clip-edge', side: 'start' });
+  });
+  it('UX3: the edge zone is at least 6 px each side of the edge', () => {
+    expect(hitTest(at(xpos, 600 - 6))).toMatchObject({ kind: 'clip-edge', side: 'end' });
+    expect(hitTest(at(xpos, 600 + 6))).toMatchObject({ kind: 'clip-edge', side: 'end' });
+    expect(hitTest(at(xpos, 500 + 6))).toMatchObject({ kind: 'clip-edge', side: 'start' });
+  });
+  it('UX3: a wide clip (>= 24 px) with an ease keeps its handle above the edge; a narrow one does not', () => {
+    // c1 is 200 px wide; easeIn 800 ticks => handle at x 120, 20 px from the edge: handle in the band
+    expect(hitTest(at(xpos, 120, 3))).toMatchObject({ kind: 'ease-handle', side: 'in' });
+    expect(hitTest(at(xpos, 100, 3))).toMatchObject({ kind: 'clip-edge', side: 'start' });
+    // zoomed out until c1 is 20 px wide: the handle yields to the edge
+    const tiny = { originTick: 0, pxPerTick: 0.0025 };
+    const r = hitTest({ ...at(xpos, 0, 3), viewport: tiny, x: 10 + 6 });
+    expect(r.kind).not.toBe('ease-handle');
+  });
+  it('UX3: a channel row hits the clip edges of its tint (not the tint body)', () => {
+    expect(hitTest(at(xch0, 600 - 3))).toMatchObject({ kind: 'clip-edge', side: 'end' });
+    expect(hitTest(at(xch0, 150)).kind).toBe('empty');
   });
   it('empty lane gives the tick and the row; below the rows gives no row', () => {
     const e = hitTest(at(xch0, 400));
@@ -82,7 +101,6 @@ describe('hitTest', () => {
   it('CE2: a channel row hits its keys, its tint is empty lane (a marquee, never a clip gesture)', () => {
     expect(hitTest(at(xch0, 150)).kind).toBe('empty');
     expect(hitTest(at(xch0, 120, 3)).kind).toBe('empty');
-    expect(hitTest(at(xch0, 600 - 3)).kind).toBe('empty'); // c2 end edge
   });
   it('collapsed parent hits the union of its children', () => {
     const c = flattenRows(rows, new Set(['binding:Cam']));

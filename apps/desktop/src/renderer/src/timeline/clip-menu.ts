@@ -120,7 +120,7 @@ export function gapMenuItems(
 export function clipBarTip(shortcut: (command: string) => string): string {
   const s = (c: string) => shortcut(c);
   return (
-    'Right-click for clip actions. ' +
+    'Right-click for clip actions. Drag edges to trim. ' +
     `Split ${s('timeline.splitClip')}, trim ${s('timeline.trimClipStart')} / ` +
     `${s('timeline.trimClipEnd')}, duplicate ${s('timeline.duplicateClip')}, ` +
     `copy ${s('timeline.copyClip')}`

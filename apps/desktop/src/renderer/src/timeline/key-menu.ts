@@ -47,12 +47,21 @@ export const KEY_MENU_GROUPS: readonly (readonly KeyMenuAction[])[] = [
 export const keyMenuAction = (id: string): KeyMenuAction | undefined =>
   KEY_MENU_GROUPS.flat().find((a) => a.id === id);
 
+/** UX3: the item that deletes the selected keys (runs `timeline.deleteSelection`). */
+export const KEY_MENU_DELETE = 'delete';
+
 /** The kit menu's items (test ids `timeline-key-menu-<id>`). */
 export function keyMenuItems(): MenuItem[] {
   const out: MenuItem[] = [];
   KEY_MENU_GROUPS.forEach((g, i) => {
     if (i > 0) out.push({ id: `sep${i}`, label: '', separator: true });
     for (const a of g) out.push({ id: a.id, label: a.label, testId: `timeline-key-menu-${a.id}` });
+  });
+  out.push({ id: 'sepDelete', label: '', separator: true });
+  out.push({
+    id: KEY_MENU_DELETE,
+    label: 'Delete key',
+    testId: `timeline-key-menu-${KEY_MENU_DELETE}`,
   });
   return out;
 }

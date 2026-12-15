@@ -395,6 +395,60 @@ test('timeline curves: the key menu (right-click in Curves and in Dope) gives th
   }
 });
 
+test('timeline curves: UX3 double-click in Curves and right-click "Add key here" (Curves and Dope) add one shape-kept key each, one undo step', async () => {
+  test.setTimeout(240_000);
+  const c = await setup('ux3k', smallAsset());
+  const { editor } = c;
+  try {
+    const base = await c.asset();
+    const frames = async () => keysOf(await c.asset(), 0).map((k) => Math.round(k.tick / TPF));
+    const near = (list: number[], f: number) => list.some((x) => Math.abs(x - f) <= 1);
+
+    // Curves: double-click on empty space with one curve shown keys that curve at that frame
+    await pickRow(c, ROW_X);
+    await setMode(c, 'curves');
+    let s = await scaleOf(c);
+    await editor.mouse.dblclick(px(s, 30 * TPF), s.y0 + s.h * 0.1);
+    await expect.poll(async () => near(await frames(), 30)).toBe(true);
+    expect(await frames()).toHaveLength(4);
+    await undo(c);
+    await expect.poll(async () => await c.asset()).toEqual(base);
+
+    // Curves: right-click on empty space -> Add key here (no Paste)
+    s = await scaleOf(c);
+    await editor.mouse.click(px(s, 90 * TPF), s.y0 + s.h * 0.1, { button: 'right' });
+    await expect(editor.getByTestId('timeline-keypoint-menu')).toBeVisible();
+    await expect(editor.getByTestId('timeline-keypoint-menu').getByRole('menuitem')).toHaveCount(1);
+    await editor.getByTestId('timeline-keypoint-menu-add').click();
+    await expect.poll(async () => near(await frames(), 90)).toBe(true);
+    expect(await frames()).toHaveLength(4);
+    await undo(c);
+    await expect.poll(async () => await c.asset()).toEqual(base);
+
+    // Dope: right-click on the x channel row's lane, away from its keys
+    await setMode(c, 'curves');
+    s = await scaleOf(c);
+    await setMode(c, 'dope');
+    const laneBox = (await lanes(c).boundingBox())!;
+    const rowBox = (await editor.getByTestId(ROW_X).boundingBox())!;
+    const x = laneBox.x + (100 * TPF - s.originTick) * s.pxPerTick;
+    await editor.mouse.click(x, rowBox.y + rowBox.height / 2, { button: 'right' });
+    await expect(editor.getByTestId('timeline-keypoint-menu')).toBeVisible();
+    await editor.getByTestId('timeline-keypoint-menu-add').click();
+    await expect.poll(async () => near(await frames(), 100)).toBe(true);
+    expect(await frames()).toHaveLength(4);
+
+    // the key menu of an existing key has Delete key
+    const kx = laneBox.x + (60 * TPF - s.originTick) * s.pxPerTick;
+    await editor.mouse.click(kx, rowBox.y + rowBox.height / 2, { button: 'right' });
+    await expect(editor.getByTestId('timeline-key-menu-delete')).toBeVisible();
+    await editor.getByTestId('timeline-key-menu-delete').click();
+    await expect.poll(async () => (await frames()).includes(60)).toBe(false);
+  } finally {
+    await c.app.close();
+  }
+});
+
 // ---- Record / K in Curves -----------------------------------------------------------------------
 
 test('timeline curves: K and Record keep working in the Curves view', async () => {

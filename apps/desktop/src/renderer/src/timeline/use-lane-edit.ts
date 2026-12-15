@@ -52,6 +52,12 @@ import {
   type ClipRef,
   type KeyRef,
 } from './gesture';
+import {
+  keyPointFromCurvesHit,
+  keyPointFromDopeHit,
+  keyPointOps,
+  type KeyPoint,
+} from './key-point';
 import { hitTest, tickToX, xToTick, type FlatRow, type Viewport } from './view-model';
 
 /** How close (px) to the end line a ruler press drags the duration. */
@@ -144,10 +150,30 @@ export type LaneEdit = {
     clientY: number;
     currentTarget: HTMLElement;
   }) => ClipHit | null;
+  /**
+   * UX3: what "Add key here" would key at the pointer (the empty lane of a channel row in Dope; a
+   * curve line, or empty space with one curve to take, in Curves), else null (on a key, no
+   * document to edit, a press running).
+   */
+  keyPointAt: (e: {
+    clientX: number;
+    clientY: number;
+    currentTarget: HTMLElement;
+  }) => KeyPoint | null;
+  /** UX3: add the key(s) of `point` as one undo step and select them. */
+  addKeyPoint: (point: KeyPoint) => void;
 };
 
 export type ClipHit =
-  | { kind: 'clip'; ref: ClipRef; rowIndex: number; start: number; duration: number }
+  | {
+      kind: 'clip';
+      ref: ClipRef;
+      rowIndex: number;
+      start: number;
+      duration: number;
+      /** UX3: where on the bar the pointer is (the panel shows `ew-resize` on an edge). */
+      zone: 'edge' | 'handle' | 'body';
+    }
   | { kind: 'gap'; trackId: string; tick: number };
 
 const sameKeys = (a: readonly KeyRef[], b: readonly KeyRef[]): boolean =>
@@ -588,6 +614,7 @@ export function useLaneEdit(
         rowIndex: hit.row.index,
         start: hit.clip.start,
         duration: hit.clip.duration,
+        zone: hit.kind === 'clip-edge' ? 'edge' : hit.kind === 'ease-handle' ? 'handle' : 'body',
       };
     if (hit.kind === 'empty' && hit.row?.hitClips) {
       const k = hit.row.row.kind;
@@ -598,7 +625,56 @@ export function useLaneEdit(
     return null;
   };
 
+  const keyPointAt: LaneEdit['keyPointAt'] = (e) => {
+    const l = liveRef.current;
+    if (!target || press.current) return null;
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    const y = e.clientY - r.top;
+    if (l.curves) {
+      const hit = hitCurves({
+        asset: l.asset,
+        curves: l.curves.visible,
+        selection: l.selection.keys,
+        scale: l.curves.scale,
+        x,
+        y,
+        cycle: null,
+      });
+      return keyPointFromCurvesHit(
+        hit,
+        l.curves.visible,
+        l.selection.keys,
+        xToTick(l.curves.scale, x),
+      );
+    }
+    const rowH = rowHNow(l);
+    if (rowH <= 0) return null;
+    const hit = hitTest({
+      rows: l.rows,
+      viewport: l.viewport,
+      rowHeight: rowH,
+      x,
+      y: y + l.scrollTop,
+    });
+    return keyPointFromDopeHit(l.asset, hit);
+  };
+
+  const addKeyPoint: LaneEdit['addKeyPoint'] = (point) => {
+    const l = liveRef.current;
+    if (!target) return;
+    const tpf = assetTicksPerFrame(l.asset);
+    if (tpf === undefined) return report('the timeline time model is invalid');
+    const r = keyPointOps(l.asset, tpf, point);
+    if (!r.ok) return report(r.message);
+    const problem = target.apply(r.ops, 'Add key');
+    report(problem);
+    if (!problem) select({ keys: r.keys, clips: [] });
+  };
+
   return {
+    keyPointAt,
+    addKeyPoint,
     marquee,
     invalid,
     dragging,
