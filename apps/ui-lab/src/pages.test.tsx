@@ -5,7 +5,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { ComparePage } from './compare/ComparePage';
-import { LOOK_PRESETS, lookCssVars, lookToHash } from './look/look';
+import { ACCENTS } from './look/accent';
+import { DEFAULT_LOOK, LOOK_PRESETS, lookCssVars, lookToHash } from './look/look';
 import { NumberFieldPage } from './next/NumberFieldPage';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -80,11 +81,31 @@ describe('ui-lab pages render', () => {
 
   it.each(LOOK_PRESETS.map((p) => [p.name, p.look] as const))(
     'the app renders with the %s look from the URL hash (UL1d)',
-    (name, look) => {
+    (name, shape) => {
+      const look = { ...DEFAULT_LOOK, ...shape };
       window.history.replaceState(null, '', lookToHash(look));
       act(() => root.render(<App />));
       const bar = host.querySelector('[role="toolbar"][aria-label="Look"]')!;
       expect(bar.querySelector('select')!.value).toBe(name);
+      const html = document.documentElement.style;
+      for (const [k, v] of Object.entries(lookCssVars(look)))
+        expect(html.getPropertyValue(k)).toBe(v);
+      expect(host.querySelectorAll('.lab-next').length).toBeGreaterThan(10);
+      window.history.replaceState(null, '', '#');
+    },
+  );
+
+  it.each(ACCENTS.map((a) => [a.label, a.id] as const))(
+    'the app renders with the %s accent from the URL hash (UL1e)',
+    (label, accent) => {
+      const look = { ...DEFAULT_LOOK, accent, muted: accent === 'teal' };
+      window.history.replaceState(null, '', lookToHash(look));
+      act(() => root.render(<App />));
+      const bar = host.querySelector('[role="toolbar"][aria-label="Look"]')!;
+      const accentSelect = [...bar.querySelectorAll('select')].find((s) =>
+        s.closest('label')?.textContent?.startsWith('Accent'),
+      )!;
+      expect(accentSelect.selectedOptions[0]!.textContent).toBe(label);
       const html = document.documentElement.style;
       for (const [k, v] of Object.entries(lookCssVars(look)))
         expect(html.getPropertyValue(k)).toBe(v);

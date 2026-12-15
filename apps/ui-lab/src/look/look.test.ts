@@ -7,6 +7,7 @@ import {
   lookFromHash,
   lookToHash,
   DEFAULT_LOOK,
+  type Look,
 } from './look';
 
 describe('look model', () => {
@@ -18,6 +19,8 @@ describe('look model', () => {
       height: 24,
       pad: 8,
       radius: 4,
+      accent: 'blue',
+      muted: false,
     });
     expect(findPreset(DEFAULT_LOOK)?.name).toBe('Current next');
   });
@@ -59,17 +62,35 @@ describe('look model', () => {
   });
 
   it('round-trips through the URL hash', () => {
-    for (const p of LOOK_PRESETS) expect(lookFromHash(lookToHash(p.look))).toEqual(p.look);
-    expect(lookToHash(DEFAULT_LOOK)).toBe('#font=inter&size=12&weight=500&h=24&pad=8&radius=4');
+    for (const p of LOOK_PRESETS) {
+      const look = { ...DEFAULT_LOOK, ...p.look };
+      expect(lookFromHash(lookToHash(look))).toEqual(look);
+    }
+    expect(lookToHash(DEFAULT_LOOK)).toBe(
+      '#font=inter&size=12&weight=500&h=24&pad=8&radius=4&accent=blue&muted=0',
+    );
+    const rose = { ...DEFAULT_LOOK, accent: 'rose', muted: true } as const;
+    expect(lookFromHash(lookToHash(rose))).toEqual(rose);
+  });
+
+  it('a preset matches by shape only: the accent does not make the look "Custom" (UL1e)', () => {
+    const mono: Look = { ...DEFAULT_LOOK, accent: 'mono', muted: true };
+    expect(findPreset(mono)?.name).toBe('Current next');
   });
 
   it('ignores unknown or missing hash values (an anchor such as #compare keeps the default)', () => {
     expect(lookFromHash('#compare')).toEqual(DEFAULT_LOOK);
-    expect(lookFromHash('#font=comic&size=99&h=20')).toEqual({ ...DEFAULT_LOOK, height: 20 });
+    expect(lookFromHash('#font=comic&size=99&h=20&accent=pink')).toEqual({
+      ...DEFAULT_LOOK,
+      height: 20,
+    });
   });
 
   it('turns a look into the --lab-* variables', () => {
-    const vars = lookCssVars(LOOK_PRESETS.find((p) => p.name === 'Dense tool')!.look);
+    const vars = lookCssVars({
+      ...DEFAULT_LOOK,
+      ...LOOK_PRESETS.find((p) => p.name === 'Dense tool')!.look,
+    });
     expect(vars['--lab-h']).toBe('20px');
     expect(vars['--lab-font-size']).toBe('11px');
     expect(vars['--lab-weight']).toBe('400');
@@ -77,5 +98,6 @@ describe('look model', () => {
     expect(vars['--lab-radius']).toBe('2px');
     expect(vars['--lab-font']).toContain("'IBM Plex Sans'");
     expect(vars['--lab-optical-y']).toMatch(/^\d+(\.\d+)?px$/);
+    expect(vars['--lab-accent']).toBe('#0090ff');
   });
 });

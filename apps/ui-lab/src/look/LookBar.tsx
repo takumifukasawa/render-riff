@@ -1,9 +1,10 @@
 /**
  * UL1d: the fixed "Look" bar at the top of the lab. It switches the next column's face, text size,
- * button weight and control box (--lab-* variables on <html>, see look.ts) and keeps the choice in
+ * button weight, control box and (UL1e) accent colour (--lab-* variables on <html>, see look.ts) and keeps the choice in
  * the URL hash. Lab tool, not product UI: plain native controls with words.
  */
 import { useEffect, useState } from 'react';
+import { ACCENTS, type AccentId } from './accent';
 import {
   LOOK_FONTS,
   LOOK_OPTIONS,
@@ -27,7 +28,7 @@ export function useLook(): [Look, (look: Look) => void] {
   useEffect(() => {
     // a hand-edited or pasted hash
     const onHash = () => {
-      if (/(^|[#&])font=/.test(window.location.hash))
+      if (/(^|[#&])(font|accent)=/.test(window.location.hash))
         setLookState(lookFromHash(window.location.hash));
     };
     window.addEventListener('hashchange', onHash);
@@ -55,7 +56,8 @@ export function LookBar({ look, onChange }: { look: Look; onChange: (look: Look)
           value={preset?.name ?? ''}
           onChange={(e) => {
             const p = LOOK_PRESETS.find((x) => x.name === e.target.value);
-            if (p) onChange(p.look);
+            // a preset sets the shape; the accent stays
+            if (p) onChange({ ...look, ...p.look });
           }}
         >
           {preset ? null : <option value="">Custom</option>}
@@ -102,6 +104,27 @@ export function LookBar({ look, onChange }: { look: Look; onChange: (look: Look)
           </label>
         );
       })}
+      <label>
+        Accent
+        <select
+          value={look.accent}
+          onChange={(e) => onChange({ ...look, accent: e.target.value as AccentId })}
+        >
+          {ACCENTS.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        <input
+          type="checkbox"
+          checked={look.muted}
+          onChange={(e) => onChange({ ...look, muted: e.target.checked })}
+        />
+        Muted
+      </label>
     </div>
   );
 }

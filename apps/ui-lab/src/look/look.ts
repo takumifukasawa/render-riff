@@ -1,14 +1,17 @@
 /**
  * UL1d: the "Look" bar's model. A look is the type face, text size, button weight and control box
- * size of the next column; it becomes `--lab-*` CSS variables on <html>, which next/next.css maps
+ * size of the next column, and (UL1e) its accent colour; it becomes `--lab-*` CSS variables on <html>, which next/next.css maps
  * onto the kit tokens inside `.lab-next`. The selection lives in the URL hash so a look can be
  * reloaded or shared. Lab-only: the faces other than Inter come from Google Fonts (index.html); the
  * app itself bundles its fonts (decision 0003).
  */
 
+import { ACCENTS, DEFAULT_ACCENT, accentCssVars, type AccentId } from './accent';
+
 export type LookFont = 'inter' | 'geist' | 'plex' | 'roboto' | 'system';
 
-export type Look = {
+/** the face and box of the next look (what a preset sets) */
+export type LookShape = {
   font: LookFont;
   /** UI text size, px */
   size: number;
@@ -22,7 +25,14 @@ export type Look = {
   radius: number;
 };
 
-export type LookPreset = { name: string; look: Look };
+/** UL1e: the shape plus the accent; a preset keeps the accent the user picked */
+export type Look = LookShape & {
+  accent: AccentId;
+  /** same hue, lower chroma (any accent) */
+  muted: boolean;
+};
+
+export type LookPreset = { name: string; look: LookShape };
 
 /** the JP fallback and OS faces after the chosen Latin face (same tail as --vj-font-ui) */
 const FONT_TAIL =
@@ -46,9 +56,9 @@ export const LOOK_OPTIONS = {
   height: [20, 22, 24],
   pad: [6, 8, 10],
   radius: [2, 3, 4],
-} as const satisfies Record<Exclude<keyof Look, 'font'>, readonly number[]>;
+} as const satisfies Record<Exclude<keyof LookShape, 'font'>, readonly number[]>;
 
-export const DEFAULT_LOOK: Look = {
+export const DEFAULT_SHAPE: LookShape = {
   font: 'inter',
   size: 12,
   weight: 500,
@@ -57,8 +67,10 @@ export const DEFAULT_LOOK: Look = {
   radius: 4,
 };
 
+export const DEFAULT_LOOK: Look = { ...DEFAULT_SHAPE, accent: DEFAULT_ACCENT, muted: false };
+
 export const LOOK_PRESETS: readonly LookPreset[] = [
-  { name: 'Current next', look: DEFAULT_LOOK },
+  { name: 'Current next', look: DEFAULT_SHAPE },
   { name: 'Tweeq', look: { font: 'system', size: 12, weight: 400, height: 24, pad: 9, radius: 4 } },
   {
     name: 'Blender-like',
@@ -74,7 +86,15 @@ export const LOOK_PRESETS: readonly LookPreset[] = [
   },
 ];
 
-const LOOK_KEYS: readonly (keyof Look)[] = ['font', 'size', 'weight', 'height', 'pad', 'radius'];
+const SHAPE_KEYS: readonly (keyof LookShape)[] = [
+  'font',
+  'size',
+  'weight',
+  'height',
+  'pad',
+  'radius',
+];
+const LOOK_KEYS: readonly (keyof Look)[] = [...SHAPE_KEYS, 'accent', 'muted'];
 /** hash key per field (h for height keeps the hash short) */
 const HASH_KEY: Record<keyof Look, string> = {
   font: 'font',
@@ -83,14 +103,20 @@ const HASH_KEY: Record<keyof Look, string> = {
   height: 'h',
   pad: 'pad',
   radius: 'radius',
+  accent: 'accent',
+  muted: 'muted',
 };
 
-export function findPreset(look: Look): LookPreset | undefined {
-  return LOOK_PRESETS.find((p) => LOOK_KEYS.every((k) => p.look[k] === look[k]));
+/** the preset whose shape matches (the accent is not part of a preset) */
+export function findPreset(look: LookShape): LookPreset | undefined {
+  return LOOK_PRESETS.find((p) => SHAPE_KEYS.every((k) => p.look[k] === look[k]));
 }
 
 export function lookToHash(look: Look): string {
-  return `#${LOOK_KEYS.map((k) => `${HASH_KEY[k]}=${look[k]}`).join('&')}`;
+  return `#${LOOK_KEYS.map((k) => {
+    const v = look[k];
+    return `${HASH_KEY[k]}=${typeof v === 'boolean' ? Number(v) : v}`;
+  }).join('&')}`;
 }
 
 /** reads a look from a URL hash; a missing or unknown value keeps the default (whole numbers in
@@ -100,7 +126,14 @@ export function lookFromHash(hash: string): Look {
   const look: Look = { ...DEFAULT_LOOK };
   const font = params.get(HASH_KEY.font);
   if (LOOK_FONTS.some((f) => f.id === font)) look.font = font as LookFont;
-  const num = (key: keyof Look, min: number, max: number): number | undefined => {
+  const accent = params.get(HASH_KEY.accent);
+  if (ACCENTS.some((a) => a.id === accent)) look.accent = accent as AccentId;
+  look.muted = params.get(HASH_KEY.muted) === '1';
+  const num = (
+    key: Exclude<keyof LookShape, 'font'>,
+    min: number,
+    max: number,
+  ): number | undefined => {
     const raw = params.get(HASH_KEY[key]);
     if (raw === null || !/^\d+$/.test(raw)) return undefined;
     const n = Number(raw);
@@ -130,7 +163,7 @@ const OPTICAL_Y: Record<LookFont, Record<number, number>> = {
   system: { 11: 0, 12: 1 },
 };
 
-export function opticalY(look: Look): number {
+export function opticalY(look: LookShape): number {
   return OPTICAL_Y[look.font][look.size] ?? 2;
 }
 
@@ -144,6 +177,7 @@ export function lookCssVars(look: Look): Record<string, string> {
     '--lab-pad': `${look.pad}px`,
     '--lab-radius': `${look.radius}px`,
     '--lab-optical-y': `${opticalY(look)}px`,
+    ...accentCssVars(look.accent, look.muted),
   };
 }
 

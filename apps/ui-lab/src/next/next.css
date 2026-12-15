@@ -1,8 +1,9 @@
 /*
  * UL1: the target look (docs/plans/active/ui-design-research.md sections 3-4) as overrides of the
  * kit's --vj-* tokens and kit classes. Everything is scoped to .lab-next so the current look stays
- * beside it on the same page. Values are the research doc's provisional ones (accent blue #0090ff
- * until step 1 decides the accent).
+ * beside it on the same page. Values are the research doc's provisional ones. UL1e: the accent is
+ * switchable (look/accent.ts writes --lab-accent-* on <html>); every accent-coloured part here reads
+ * those variables through --vj-accent*, and the status colours read --lab-status-*.
  *
  * Known conflict, kept on purpose for the comparison: the popup blur (rule 11) is a backdrop
  * filter, which decision 0003 bans in the app renderer (styles/no-backdrop-filter.test.ts).
@@ -21,6 +22,15 @@
   --lab-pad: 8px;
   --lab-radius: 4px;
   --lab-optical-y: 2px;
+  /* UL1e accent "Blue (current)" (look/accent.ts accentCssVars('blue', false)) */
+  --lab-accent: #0090ff;
+  --lab-accent-fg: #111113;
+  --lab-accent-soft: #033866;
+  --lab-accent-soft-active: #194879;
+  --lab-accent-line: #79b7fa;
+  --lab-status-error: #ff6369;
+  --lab-status-warn: #e5a50a;
+  --lab-status-ok: #2ec27e;
 }
 
 /* a kit popup opened from a .lab-next trigger is portaled to <body>, outside .lab-next: it takes
@@ -30,10 +40,12 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
   /* new tokens the target needs (names follow section 4 "変える場所") */
   --vj-input-bg: #212225;
   --vj-input-hover: #272a2d;
-  --vj-accent: #0090ff;
-  --vj-accent-soft: #0d3a66;
-  --vj-accent-soft-active: #0f4a85;
-  --vj-accent-line: #70b8ff;
+  --vj-accent: var(--lab-accent);
+  /* text and icons on the accent fill: dark or white per accent (>= 4.5:1, UL1e) */
+  --vj-accent-fg: var(--lab-accent-fg);
+  --vj-accent-soft: var(--lab-accent-soft);
+  --vj-accent-soft-active: var(--lab-accent-soft-active);
+  --vj-accent-line: var(--lab-accent-line);
   --vj-icon-fg: #777b84;
   --vj-zero-line: #3a3f45;
   --vj-gap-related: 6px;
@@ -52,11 +64,17 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
   --vj-control-hover: #363a3f;
   --vj-control-border: #3a3f45;
   --vj-control-on: var(--vj-accent);
-  --vj-control-selection: #0d3a66;
+  /* --vj-control-on-fg stays white: the kit also puts it on red (danger button, record badge,
+     close caption); the accent parts set var(--vj-accent-fg) themselves */
+  --vj-control-selection: var(--vj-accent-soft);
   --vj-focus-ring: var(--vj-accent);
   --vj-ring-w: 1px;
   --vj-meter: var(--vj-accent);
   --vj-state-selected-bg: var(--vj-accent);
+  --vj-state-selected-fg: var(--vj-accent-fg);
+  --vj-state-selected-idle-bg: var(--vj-accent-soft);
+  /* status, not accent (UL1e): the invalid line turns away from a red accent with the dots */
+  --vj-state-danger-border: var(--lab-status-error);
   /* the Look bar's face and box sizes (UL1d) */
   --vj-font-ui: var(--lab-font);
   --vj-text-size: var(--lab-font-size);
@@ -111,13 +129,14 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
 .lab-next .rr-btn[aria-pressed='true'] {
   border-color: transparent;
   background: var(--vj-accent);
-  color: #fff;
+  color: var(--vj-accent-fg);
 }
 .lab-next .rr-btn[data-variant='ghost']:is(:hover, [data-force~='hover']):not(:disabled) {
   border-color: transparent;
 }
 .lab-next .rr-btn:disabled {
   background: transparent;
+  color: var(--vj-panel-fg-inert);
   box-shadow: inset 0 0 0 1px var(--vj-control-bg);
 }
 
@@ -156,6 +175,7 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
 /* checkbox / toggle: filled box, accent when on */
 .lab-next .rr-check-box {
   border-color: transparent;
+  color: var(--vj-accent-fg);
   background: var(--vj-input-bg);
 }
 .lab-next .rr-check:is(:hover, [data-force~='hover']):not(:disabled) .rr-check-box {
@@ -183,7 +203,7 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
   background: var(--vj-accent);
 }
 .lab-next .rr-check[aria-checked='true'] .rr-switch-thumb {
-  background: #fff;
+  background: var(--vj-accent-fg);
 }
 .lab-next .rr-check:disabled :is(.rr-check-box, .rr-switch-track) {
   opacity: var(--vj-opacity-dimmed);
@@ -308,7 +328,7 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup:is(.rr-lis
       )
   ) {
   background: var(--vj-accent);
-  color: #fff;
+  color: var(--vj-accent-fg);
 }
 :is(.lab-next .rr-popup, body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup)
   :is(.rr-option[aria-disabled='true'], .rr-menu-item:is(:disabled, [aria-disabled='true'])) {
@@ -330,7 +350,7 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup:is(.rr-lis
 :is(.lab-next .rr-popup, body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup)
   .rr-menu-item:is(:hover, [data-force~='hover'], :focus-visible)
   .rr-menu-key {
-  color: rgb(255 255 255 / 0.75);
+  color: color-mix(in srgb, var(--vj-accent-fg) 75%, transparent);
 }
 /* Select options: the leading column holds a check on the chosen option (no inset bar) */
 :is(.lab-next .rr-popup, body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup)
@@ -359,14 +379,15 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup:is(.rr-lis
   border-radius: 50%;
   background: var(--vj-icon-fg);
 }
+/* status colours are not the accent (UL1e): --lab-status-* turn away from an accent of a close hue */
 .lab-dot[data-tone='error'] {
-  background: #ff6369;
+  background: var(--lab-status-error);
 }
 .lab-dot[data-tone='warn'] {
-  background: #e5a50a;
+  background: var(--lab-status-warn);
 }
 .lab-dot[data-tone='ok'] {
-  background: #2ec27e;
+  background: var(--lab-status-ok);
 }
 
 /* triggers: the grey button with a chevron; status only as a small count pill */
@@ -399,11 +420,11 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup:is(.rr-lis
   text-align: center;
 }
 .lab-count[data-tone='error'] {
-  background: #ff6369;
+  background: var(--lab-status-error);
   color: #111113;
 }
 .lab-count[data-tone='warn'] {
-  background: #e5a50a;
+  background: var(--lab-status-warn);
   color: #111113;
 }
 
