@@ -84,6 +84,16 @@ export const LOOK_PRESETS: readonly LookPreset[] = [
     name: 'UE-like',
     look: { font: 'roboto', size: 11, weight: 400, height: 22, pad: 8, radius: 2 },
   },
+  // UE x Blender mixes (user, 2026-12-15): Blender's Inter and tight padding with UE's height and
+  // square corners, and UE's Roboto with Blender's 20 px rows.
+  {
+    name: 'UE x Blender (Inter 22)',
+    look: { font: 'inter', size: 11, weight: 400, height: 22, pad: 6, radius: 2 },
+  },
+  {
+    name: 'UE x Blender (Roboto 20)',
+    look: { font: 'roboto', size: 11, weight: 400, height: 20, pad: 6, radius: 3 },
+  },
 ];
 
 const SHAPE_KEYS: readonly (keyof LookShape)[] = [
