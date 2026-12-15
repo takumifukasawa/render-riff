@@ -5,8 +5,9 @@
  * to the opener). The size is fixed by the content's own fixed-width fields, so nothing inside
  * moves while a value changes.
  */
-import { useRef, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { addEscapeClaim } from './escape-claims';
 import { useOutsidePress, usePopupPosition } from './use-popup';
 import type { Rect } from './position';
 
@@ -23,11 +24,16 @@ export type PopoverProps = {
 export function Popover(p: PopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
   const pos = usePopupPosition(ref, p.anchor, { gap: 2 });
+  // the focus moves into the popover (so Escape and Tab act on it); the opener takes it back on close
+  useEffect(() => ref.current?.focus({ preventScroll: true }), []);
+  // Escape closes the popover, not the selection behind it (FX1)
+  useEffect(() => addEscapeClaim(() => true), []);
   useOutsidePress(p.ignoreRef ? [ref, p.ignoreRef] : [ref], () => p.onClose(false));
   return createPortal(
     <div
       ref={ref}
       role="dialog"
+      tabIndex={-1}
       aria-label={p['aria-label']}
       data-testid={p.testId}
       className="rr-popup rr-popover"

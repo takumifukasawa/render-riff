@@ -259,10 +259,16 @@ test('timeline add track: setting a tempo (the Tempo button and Frames | Beats s
   try {
     const add = editor.getByTestId('timeline-add-track');
     const key = editor.getByTestId('timeline-add-key');
-    const before = { add: await add.boundingBox(), key: await key.boundingBox() };
+    // an edit adds the save status slot (older than the tempo slots; a gap wide when the toolbar
+    // is full): the first tempo is that edit, so the comparison below is one tempo against another
     await expect(editor.getByTestId('timeline-tempo')).toHaveText('No tempo');
-    await client.result('commands.run', { id: 'timeline.setTempo', args: { bpm: 128 } });
-    await expect(editor.getByTestId('timeline-tempo')).toHaveText('128 BPM');
+    await client.result('commands.run', { id: 'timeline.setTempo', args: { bpm: 100 } });
+    await expect(editor.getByTestId('timeline-tempo')).toHaveText('100 BPM');
+    // the status slot has no width in a full toolbar: attached, not visible
+    await expect(editor.getByTestId('timeline-save-status')).toBeAttached({ timeout: 30_000 });
+    const before = { add: await add.boundingBox(), key: await key.boundingBox() };
+    await client.result('commands.run', { id: 'timeline.setTempo', args: { bpm: 128.5 } });
+    await expect(editor.getByTestId('timeline-tempo')).toHaveText('128.5 BPM');
     await client.result('commands.run', { id: 'timeline.setTimeUnit', args: { unit: 'beats' } });
     await expect(
       editor.getByTestId('timeline-unit').locator('button[data-unit="beats"]'),
