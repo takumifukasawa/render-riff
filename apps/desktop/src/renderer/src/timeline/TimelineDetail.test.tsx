@@ -348,7 +348,8 @@ describe('detail row slots never move (UX1)', () => {
   });
   it('every slot has a fixed width in the CSS (no content-sized slot)', async () => {
     const { readFileSync } = await import('node:fs');
-    const css = readFileSync('src/renderer/src/kit/kit.css', 'utf8');
+    const { join } = await import('node:path');
+    const css = readFileSync(join(import.meta.dirname, '../kit/kit.css'), 'utf8');
     const rules = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => ({
       sel: m[1]!,
       body: m[2]!,
