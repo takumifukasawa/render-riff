@@ -579,6 +579,15 @@ describe('AT2 entity placeholder', () => {
     expect(sceneRows(plain).map((r) => r.id)).not.toContain('binding:Cam');
   });
 
+  it('K: the Scene params row has no targets; an entity row keys its curves; an empty one none', () => {
+    const a = gestureAsset();
+    expect(rowKeyTargets(a, rowOf(a, 'params'))).toEqual([]);
+    expect(rowKeyTargets(a, rowOf(a, 'param:p1')).length).toBe(1);
+    expect(rowKeyTargets(a, rowOf(a, 'binding:Cam')).length).toBeGreaterThan(0);
+    const b = applyValid(bare(), newEntityOps(bare(), 'Cube'));
+    expect(rowKeyTargets(b, rowOf(b, 'binding:Cube'))).toEqual([]);
+  });
+
   it('timeline.apply may add a clipless track and the file stays valid', () => {
     const a = bare();
     const b = applyValid(a, [
