@@ -2583,7 +2583,9 @@ button.rr-tree-toggle {
   width: var(--vj-size-select);
 }
 .rr-tl-detail-name {
-  flex: 0 1 var(--vj-size-slot-wide);
+  /* FX3: a fixed box, so the fields after it never move with the name */
+  flex: none;
+  width: var(--vj-size-slot-wide);
   min-width: 0;
   color: var(--vj-panel-fg);
 }
