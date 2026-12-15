@@ -229,3 +229,112 @@ test('timeline clips: Mod+Shift+D splits at the playhead, Mod+Z undoes it; the A
     await launched.app.close();
   }
 });
+
+// UX3 (H8): a clip's edges drag like AE. The bar's edge zone is 12 px wide, `ew-resize` shows on
+// hover, and a channel row's tint trims its clip too. Every read is polled.
+test('timeline clips: dragging a clip edge on the bar and on a channel row trims it (start keeps keys in place); the cursor is ew-resize', async () => {
+  test.setTimeout(240_000);
+  const a = asset();
+  const track = a.tracks[0] as unknown as { clips: Clip[] };
+  track.clips[0]!.start = 30 * TPF;
+  track.clips[0]!.duration = 150 * TPF;
+  const launched = await launchApiApp();
+  const { client } = launched;
+  const { editor, page: output, sketchRoot } = launched.app.hook;
+  try {
+    mkdirSync(join(sketchRoot, 'timelines'), { recursive: true });
+    writeFileSync(join(sketchRoot, 'timelines', `${NAME}.timeline.json`), serializeTimelineFile(a));
+    await expect
+      .poll(
+        async () =>
+          (
+            await client.result<{ timelines: Array<{ name: string; status: string }> }>(
+              'timeline.list',
+            )
+          ).timelines.find((t) => t.name === NAME)?.status,
+        { timeout: 30_000 },
+      )
+      .toBe('ok');
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await output.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
+    const applied = await client.result<SceneApplyResult>('scene.apply', {
+      ops: [{ op: 'add', entities: [cube, director] }],
+      label: 'UX3 scene',
+    });
+    await client.result<SceneGetResult>('scene.get', { layer: 'live', afterSeq: applied.seq });
+    await toLayout(editor, 'production');
+    await client.result('commands.run', { id: 'panel.show', args: { id: 'timeline' } });
+    await expect
+      .poll(async () => (await client.result<ApiTimelineState>('timeline.state')).previewing)
+      .toBe(true);
+    const clip = async () => {
+      const g = await client.result<TimelineGetResult>('timeline.get', { name: NAME });
+      if (g.status !== 'ok') throw new Error(`timeline ${NAME}: ${g.status}`);
+      const c = clipsOf(g.timeline as TimelineAsset)[0]!;
+      return { start: c.start, duration: c.duration };
+    };
+    await editor.getByTestId(ROW_X).click();
+
+    // the pixel scale from the playhead at two frames
+    const playheadX = async () => {
+      const b = await editor.getByTestId('timeline-playhead').boundingBox();
+      return b ? b.x + b.width / 2 : NaN;
+    };
+    const seek = async (frame: number) => {
+      await client.result('timeline.seek', { frame });
+      await expect
+        .poll(async () => (await client.result<ApiTimelineState>('timeline.state')).frame)
+        .toBe(frame);
+    };
+    await seek(60);
+    await expect.poll(playheadX).not.toBeNaN();
+    const x60 = await playheadX();
+    await seek(120);
+    await expect.poll(async () => (await playheadX()) > x60).toBe(true);
+    const pxPerFrame = ((await playheadX()) - x60) / 60;
+    const xAt = (frame: number) => x60 + (frame - 60) * pxPerFrame;
+    const bar = (await editor.getByTestId(ROW_BAR).boundingBox())!;
+    const barY = bar.y + bar.height * 0.25; // the top band: an ease handle used to take it
+    const tint = (await editor.getByTestId(ROW_X).boundingBox())!;
+    const tintY = tint.y + tint.height * 0.75; // away from the keys' glyphs row-centre
+    const cursorOf = () =>
+      editor.getByTestId('timeline-lanes').evaluate((el) => (el as HTMLElement).style.cursor);
+
+    // hover on the start edge (frame 30) of the bar: ew-resize; on the body it is not
+    await editor.mouse.move(xAt(30) + 2, barY);
+    await expect.poll(cursorOf).toBe('ew-resize');
+    await editor.mouse.move(xAt(100), barY);
+    await expect.poll(cursorOf).toBe('');
+
+    // drag the start edge 30f -> 50f: start 50f, the end stays at 180f
+    await editor.mouse.move(xAt(30) + 2, barY);
+    await editor.mouse.down();
+    await editor.mouse.move(xAt(40), barY, { steps: 4 });
+    await editor.mouse.move(xAt(50) + 2, barY, { steps: 4 });
+    await editor.mouse.up();
+    await expect.poll(async () => (await clip()).start).toBeGreaterThanOrEqual(49 * TPF);
+    const afterStart = await clip();
+    expect(afterStart.start).toBeLessThanOrEqual(51 * TPF);
+    expect(afterStart.start + afterStart.duration).toBe(180 * TPF);
+
+    // drag the end edge on the channel row's tint 180f -> 150f: duration shrinks
+    await editor.mouse.move(xAt(180) - 2, tintY);
+    await editor.mouse.down();
+    await editor.mouse.move(xAt(165), tintY, { steps: 4 });
+    await editor.mouse.move(xAt(150) - 2, tintY, { steps: 4 });
+    await editor.mouse.up();
+    await expect
+      .poll(async () => {
+        const c = await clip();
+        return c.start + c.duration;
+      })
+      .toBeLessThanOrEqual(151 * TPF);
+    const afterEnd = await clip();
+    expect(afterEnd.start).toBe(afterStart.start);
+    expect(afterEnd.start + afterEnd.duration).toBeGreaterThanOrEqual(149 * TPF);
+  } finally {
+    await launched.app.close();
+  }
+});
