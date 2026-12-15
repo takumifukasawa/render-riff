@@ -367,6 +367,36 @@ test('timeline clips: dragging a clip edge on the bar and on a channel row trims
     await expect(editor.getByTestId('timeline-clip-menu-addKey')).toBeVisible();
     await editor.getByTestId('timeline-clip-menu-easeIn').click();
     await expect.poll(async () => (await clip()).easeIn).toBe(0);
+
+    // UX6 (0035 amendment): "Add key here" on the channel row in the gap after the trimmed end
+    // grows the clip to hold the key, in one step; the key sits inside the clip's range
+    const keyTicks = async () => {
+      const g = await client.result<TimelineGetResult>('timeline.get', { name: NAME });
+      if (g.status !== 'ok') throw new Error(`timeline ${NAME}: ${g.status}`);
+      const c = clipsOf(g.timeline as TimelineAsset)[0] as Clip & {
+        curves: { keys: { tick: number }[] }[];
+      };
+      return { start: c.start, duration: c.duration, ticks: c.curves[0]!.keys.map((k) => k.tick) };
+    };
+    const beforeGap = await clip();
+    const gapFrame = Math.round((beforeGap.start + beforeGap.duration) / TPF) + 20;
+    await editor.mouse.click(xAt(gapFrame), tintY, { button: 'right' });
+    await expect(editor.getByTestId('timeline-keypoint-menu')).toBeVisible();
+    await editor.getByTestId('timeline-keypoint-menu-add').click();
+    await expect
+      .poll(async () => {
+        const c = await clip();
+        return c.start + c.duration;
+      })
+      .toBeGreaterThan(gapFrame * TPF - 2 * TPF);
+    const grown = await keyTicks();
+    expect(grown.start).toBe(beforeGap.start);
+    const added = grown.ticks.filter((t) => grown.start + t > beforeGap.start + beforeGap.duration);
+    expect(added).toHaveLength(1);
+    expect(Math.abs(grown.start + added[0]! - gapFrame * TPF)).toBeLessThanOrEqual(2 * TPF);
+    // inside the clip (not drawn as a key outside its range)
+    expect(added[0]!).toBeLessThan(grown.duration);
+    expect(grown.start + grown.duration).toBe(grown.start + added[0]! + TPF);
   } finally {
     await launched.app.close();
   }

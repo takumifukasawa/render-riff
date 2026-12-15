@@ -35,8 +35,15 @@ import {
   type TransformCurve,
   type TransformProperty,
 } from '@render-riff/timeline';
-import { componentAddresses, newPropertyTrack, uniqueFileId } from './edit-tracks';
+import { componentAddresses, newPropertyTrack } from './edit-tracks';
 import { keyInClipOps } from './gesture-keys';
+import {
+  MAX_LEFT_EXTENSION_KEYS,
+  planKeyClip,
+  plannedKeyClip,
+  removedKeyClipEase,
+  type KeyClipPlan,
+} from './key-clip';
 import { assetTicksPerFrame, clipPath, curveIdOf, type ClipRef, type KeyRef } from './gesture-refs';
 import { keyFrameTick } from './view-model-time';
 
@@ -213,80 +220,23 @@ export function laterDirectorConflict(
 
 // ---- the target clip (U7) -----------------------------------------------------------------------
 
-/** U7: a left extension shifts every key of the clip; above this many keys a gap clip is made. */
-export const MAX_LEFT_EXTENSION_KEYS = 2000;
+/** U7 / UX6: the clip plan of a key outside every clip is the shared rule of `key-clip.ts`. */
+export { MAX_LEFT_EXTENSION_KEYS };
 
 /** Where the key goes (`clipId`: the clip holding the key once the plan is applied). */
 export type RecordClipPlan =
-  /** The playhead is inside the clip. */
-  | { readonly kind: 'clip'; readonly trackId: string; readonly clipId: string }
-  /** U7: the previous clip grows to the right up to playhead + 1 frame (no key shift). */
-  | {
-      readonly kind: 'extend-end';
-      readonly trackId: string;
-      readonly clipId: string;
-      readonly duration: number;
-    }
-  /** U7: no previous clip; the next clip grows to the left, its keys shift by `shift`. */
-  | {
-      readonly kind: 'extend-start';
-      readonly trackId: string;
-      readonly clipId: string;
-      readonly start: number;
-      readonly duration: number;
-      readonly shift: number;
-    }
-  /** U7 (b), or a track without clips: a new clip at `index` holding only the recorded keys. */
-  | {
-      readonly kind: 'new-clip';
-      readonly trackId: string;
-      readonly clipId: string;
-      readonly index: number;
-      readonly start: number;
-      readonly duration: number;
-    }
+  | KeyClipPlan
   /** U5 / D3: a new track `<binding>.<prop>` with one clip `[0, duration)`. */
   | { readonly kind: 'new-track'; readonly trackId: string; readonly clipId: string };
 
-const keyCount = (c: PropertyClip): number => c.curves.reduce((n, x) => n + x.keys.length, 0);
-
-/** The clip plan for a key at absolute `tick` on an existing property track (U7). */
+/** The clip plan for a key at absolute `tick` on an existing property track (UX6 rule). */
 export function planTrackClip(
   asset: TimelineAsset,
   track: PropertyTrack,
   tick: number,
   tpf: number,
 ): RecordClipPlan {
-  const clips = track.clips;
-  let next = 0;
-  while (next < clips.length && clips[next]!.start <= tick) next++;
-  const prev = clips[next - 1];
-  if (prev && tick < prev.start + prev.duration)
-    return { kind: 'clip', trackId: track.id, clipId: prev.id };
-  const nextClip = clips[next];
-  if (prev) {
-    const end = Math.min(tick + tpf, nextClip ? nextClip.start : Infinity);
-    return { kind: 'extend-end', trackId: track.id, clipId: prev.id, duration: end - prev.start };
-  }
-  if (nextClip && keyCount(nextClip) <= MAX_LEFT_EXTENSION_KEYS) {
-    const shift = nextClip.start - tick;
-    return {
-      kind: 'extend-start',
-      trackId: track.id,
-      clipId: nextClip.id,
-      start: tick,
-      duration: nextClip.duration + shift,
-      shift,
-    };
-  }
-  return {
-    kind: 'new-clip',
-    trackId: track.id,
-    clipId: uniqueFileId(asset, `${track.id}.clip`),
-    index: 0,
-    start: 0,
-    duration: nextClip ? nextClip.start : asset.duration,
-  };
+  return planKeyClip(asset, track, tick, tpf);
 }
 
 /**
@@ -298,28 +248,7 @@ export function plannedClip(
   track: PropertyTrack | undefined,
   plan: RecordClipPlan,
 ): PropertyClip | null {
-  if (plan.kind === 'new-clip')
-    return { id: plan.clipId, start: plan.start, duration: plan.duration, curves: [] };
-  if (plan.kind === 'new-track') return null;
-  const clip = track?.clips.find((c) => c.id === plan.clipId);
-  if (!clip) return null;
-  if (plan.kind === 'clip') return clip;
-  if (plan.kind === 'extend-end') {
-    const out: PropertyClip = { ...clip, duration: plan.duration };
-    delete out.easeOut;
-    return out;
-  }
-  const out: PropertyClip = {
-    ...clip,
-    start: plan.start,
-    duration: plan.duration,
-    curves: clip.curves.map((c) => ({
-      ...c,
-      keys: c.keys.map((k) => ({ ...k, tick: k.tick + plan.shift })),
-    })),
-  };
-  delete out.easeIn;
-  return out;
+  return plan.kind === 'new-track' ? null : plannedKeyClip(track, plan);
 }
 
 // ---- the pinned target (contract with TBR3a) ----------------------------------------------------
@@ -439,10 +368,7 @@ export function beginRecord(input: BeginRecordInput): BeginRecordResult {
 
 /** The ease a U7 extension removes (the extended side's, when the clip has one). */
 function removedEase(track: PropertyTrack, plan: RecordClipPlan): 'in' | 'out' | null {
-  if (plan.kind !== 'extend-start' && plan.kind !== 'extend-end') return null;
-  const c = track.clips.find((x) => x.id === plan.clipId);
-  if (plan.kind === 'extend-start') return c?.easeIn ? 'in' : null;
-  return c?.easeOut ? 'out' : null;
+  return plan.kind === 'new-track' ? null : removedKeyClipEase(track, plan);
 }
 
 /**

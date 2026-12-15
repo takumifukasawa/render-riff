@@ -26,6 +26,7 @@ import type {
   TimelineAsset,
   TimelineKey,
 } from '@render-riff/timeline';
+import { ensureClipAt } from './key-clip';
 import { snapToDisplayFrame } from './view-model-time';
 import {
   clipPath,
@@ -199,16 +200,22 @@ export function addKeyOps(start: TimelineAsset, tpf: number, input: AddKeyInput)
     return { ok: false, reason: 'not-keyable', message: `a ${track.kind} track has no keys` };
   const tick = snapToDisplayFrame(input.playheadTick, tpf);
   const ci = clipAt(track.clips, tick);
-  if (ci < 0)
-    return { ok: false, reason: 'no-clip', message: 'no clip of the track at the playhead' };
-  const clip = track.clips[ci]!;
-  return keyInClipOps(
-    { trackId: track.id, clipId: clip.id },
-    clip.curves,
-    input.curve,
-    tick - clip.start,
-    input.value,
-  );
+  if (ci >= 0) {
+    const clip = track.clips[ci]!;
+    return keyInClipOps(
+      { trackId: track.id, clipId: clip.id },
+      clip.curves,
+      input.curve,
+      tick - clip.start,
+      input.value,
+    );
+  }
+  // UX6 (0035 amendment): outside every clip the nearest clip grows (else a new clip), same step
+  const ens = ensureClipAt(start, tpf, track.id, tick);
+  if (!ens.ok) return { ok: false, reason: 'no-clip', message: ens.message };
+  const clip = findClip(ens.asset, ens.clip)!.clip;
+  const r = keyInClipOps(ens.clip, clip.curves ?? [], input.curve, tick - clip.start, input.value);
+  return r.ok ? { ...r, ops: [...ens.ops, ...r.ops] } : r;
 }
 
 /**

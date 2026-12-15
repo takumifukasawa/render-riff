@@ -26,7 +26,16 @@ import {
 } from '@render-riff/timeline';
 import type { DeclaredParam } from '../host/protocol';
 import { addKeyOps, addTrackOps, removeTracksOps, shapeKeptKeyOps } from './gesture';
-import { curveIdOf, type AnyCurve, type CurveSpec, type KeyRef } from './gesture-refs';
+import { ensureClipAt } from './key-clip';
+import {
+  curveIdOf,
+  uniqueFileId,
+  type AnyCurve,
+  type CurveSpec,
+  type KeyRef,
+} from './gesture-refs';
+
+export { uniqueFileId };
 import { keyFrameTick, snapToDisplayFrame, type Row } from './view-model';
 
 export type TrackChoice = TrackChoiceBase & {
@@ -247,18 +256,6 @@ const keyOf = (tick: number, value: KeyValue): TimelineKey => ({
 });
 
 const idPart = (s: string): string => s.replace(/[^A-Za-z0-9_.-]+/g, '-').replace(/^-+|-+$/g, '');
-
-/** An id no track, clip or marker of the file uses (ids are unique in a file): `<base>`, `<base>-2`, ... */
-export function uniqueFileId(asset: TimelineAsset, base: string): string {
-  const used = new Set<string>();
-  for (const t of asset.tracks) {
-    used.add(t.id);
-    if (t.kind === 'event') for (const m of t.markers) used.add(m.id);
-    else for (const c of t.clips) used.add(c.id);
-  }
-  if (!used.has(base)) return base;
-  for (let i = 2; ; i++) if (!used.has(`${base}-${i}`)) return `${base}-${i}`;
-}
 
 export type AddTrackContext = {
   /** The binding name (the entity's name); unused for params. */
@@ -499,20 +496,27 @@ export function addKeysAtPlayhead(
   const ops: DocOp[] = [];
   const keys: KeyRef[] = [];
   const problems: string[] = [];
+  // UX6 (0035 amendment): outside every clip of a target's track the nearest clip grows (else a new
+  // clip) first; the keys of the other targets see the grown clip (`cur`), so it grows once
+  let cur = asset;
   for (const target of targets) {
+    const ens = ensureClipAt(cur, tpf, target.trackId, tick);
+    const doc = ens.ok ? ens.asset : cur;
+    const pre = ens.ok ? ens.ops : [];
     const liveValue = live?.(target) ?? null;
-    const own = liveValue === null ? curveValueAt(asset, target, tick) : null;
+    const own = liveValue === null ? curveValueAt(doc, target, tick) : null;
     if (own !== null && typeof own === 'number') {
       // RC2 M1 (0033 U4 a): a key added on a drawn number curve keeps its shape, like Alt+click.
       const kept = shapeKeptKeyOps(
-        asset,
+        doc,
         tpf,
         { trackId: target.trackId, curve: curveIdOf(target.curve) },
         tick,
       );
       if (kept.ok) {
-        ops.push(...kept.ops);
+        ops.push(...pre, ...kept.ops);
         keys.push(kept.key);
+        cur = doc;
         continue;
       }
     }
@@ -521,7 +525,7 @@ export function addKeysAtPlayhead(
       problems.push(`${curveIdOf(target.curve)}: no value to key`);
       continue;
     }
-    const r = addKeyOps(asset, tpf, {
+    const r = addKeyOps(doc, tpf, {
       trackId: target.trackId,
       curve: target.curve,
       playheadTick: tick,
@@ -531,8 +535,9 @@ export function addKeysAtPlayhead(
       problems.push(r.message);
       continue;
     }
-    ops.push(...r.ops);
+    ops.push(...pre, ...r.ops);
     keys.push(r.key);
+    cur = doc;
   }
   return { ops, keys, problems };
 }

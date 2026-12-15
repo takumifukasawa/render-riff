@@ -116,7 +116,7 @@ describe('keyPointOps', () => {
     expect(keysOf(b, 'transform.t:0').some((k) => k.tick === 1200)).toBe(true);
     expect(r.keys).toHaveLength(1);
   });
-  it('a row point keys every channel of the row; a point outside every clip is refused', () => {
+  it('a row point keys every channel of the row; a point past the end keys the last frame', () => {
     const a = a0();
     const rows = flat(a);
     const ch = rows.find((r) => r.row.kind === 'channel')!;
@@ -124,8 +124,76 @@ describe('keyPointOps', () => {
     const p = keyPointFromDopeHit(a, hit)!;
     const r = keyPointOps(a, TPF, p);
     expect(r.ok).toBe(true);
+    // UX6: the last frame is after c2: c2 grows to the timeline end
     const out = keyPointOps(a, TPF, { ...p, tick: 15_000_000 });
-    expect(out.ok).toBe(false);
+    expect(out.ok && out.keys.every((k) => k.clipId === 'c2')).toBe(true);
+  });
+});
+
+describe('keyPointOps outside every clip (UX6 H10, 0035 amendment)', () => {
+  const clipOf = (a: TimelineAsset, id: string) =>
+    (
+      a.tracks.find((x) => x.id === 'mv') as unknown as {
+        clips: {
+          id: string;
+          start: number;
+          duration: number;
+          curves: { keys: { tick: number }[] }[];
+        }[];
+      }
+    ).clips.find((c) => c.id === id)!;
+
+  it('a row point in a gap extends the nearest clip and keys inside it (one ops list)', () => {
+    const a = a0();
+    const rows = flat(a);
+    const ch = rows.find((r) => r.row.kind === 'channel')!;
+    const hit = hitTest({ rows, viewport, rowHeight: RH, x: 150, y: ch.index * RH + 10 });
+    const p = keyPointFromDopeHit(a, hit)!;
+    // c1 [4000, 12000), c2 [20000, 24000): 14000 is nearer c1's end
+    const r = keyPointOps(a, TPF, { ...p, tick: 14_000 });
+    if (!r.ok) throw new Error(r.message);
+    const b = applyValid(a, r.ops);
+    const c1 = clipOf(b, 'c1');
+    expect(c1).toMatchObject({ start: 4000, duration: 10_400 });
+    for (const k of r.keys) {
+      expect(k.clipId).toBe('c1');
+      expect(k.tick).toBe(10_000);
+      expect(k.tick).toBeLessThan(c1.duration);
+    }
+  });
+
+  it('a row point nearer the next clip extends its start; old keys keep their absolute times', () => {
+    const a = a0();
+    const rows = flat(a);
+    const ch = rows.find((r) => r.row.kind === 'channel')!;
+    const hit = hitTest({ rows, viewport, rowHeight: RH, x: 150, y: ch.index * RH + 10 });
+    const p = keyPointFromDopeHit(a, hit)!;
+    const r = keyPointOps(a, TPF, { ...p, tick: 18_800 });
+    if (!r.ok) throw new Error(r.message);
+    const b = applyValid(a, r.ops);
+    const c2 = clipOf(b, 'c2');
+    expect(c2).toMatchObject({ start: 18_800, duration: 5200 });
+    expect(r.keys.every((k) => k.clipId === 'c2' && k.tick === 0)).toBe(true);
+    // c2's old key at relative 0 (absolute 20000) is now at relative 1200
+    expect(c2.curves[0]!.keys.map((k) => k.tick)).toEqual([0, 1200]);
+  });
+
+  it('a curve point in a gap (Curves double-click / Add key here) extends the clip too', () => {
+    const a = a0();
+    const r = keyPointOps(a, TPF, {
+      kind: 'curve',
+      curve: { trackId: 'mv', curve: 'transform.t:0' },
+      tick: 14_000,
+    });
+    if (!r.ok) throw new Error(r.message);
+    const b = applyValid(a, r.ops);
+    expect(clipOf(b, 'c1')).toMatchObject({ duration: 10_400 });
+    expect(r.keys).toEqual([{ trackId: 'mv', clipId: 'c1', curve: 'transform.t:0', tick: 10_000 }]);
+    // the held value of the curve's last key
+    const k = clipOf(b, 'c1').curves[0]!.keys.find((x) => x.tick === 10_000) as unknown as {
+      value: number;
+    };
+    expect(k.value).toBe(3);
   });
 });
 

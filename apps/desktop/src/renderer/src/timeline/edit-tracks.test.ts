@@ -398,15 +398,23 @@ describe('timeline add key at the playhead (D2)', () => {
       expect(evalCurve(after, t)).toBeCloseTo(evalCurve(before, t), 9);
   });
 
-  it('a binding row keys every curve under it; no clip at the playhead is a problem', () => {
+  it('a binding row keys every curve under it; outside every clip the nearest clip grows (UX6)', () => {
     const a = gestureAsset();
     const targets = rowKeyTargets(a, rowById(a, 'binding:Cam'));
     expect(
       targets.map((t) => `${t.trackId}:${'property' in t.curve ? t.curve.property : ''}`),
     ).toEqual(['mv:transform.t', 'mv:transform.t', 'mv:intensity']);
+    // c1 [4000, 12000), c2 [20000, 24000): 16000 is as far from both, the previous one grows once
     const r = addKeysAtPlayhead(a, TPF, targets, 16_000, () => 1);
-    expect(r.ops).toEqual([]);
-    expect(r.problems).toHaveLength(3);
+    expect(r.problems).toEqual([]);
+    expect(r.keys.map((k) => `${k.clipId}@${k.tick}`)).toEqual([
+      'c1@12000',
+      'c1@12000',
+      'c1@12000',
+    ]);
+    const b = applyValid(a, r.ops);
+    const mv = b.tracks.find((x) => x.id === 'mv') as { clips: { duration: number }[] };
+    expect(mv.clips[0]!.duration).toBe(12_400);
   });
 
   it('TBR1 D1: K keys the frame the picture shows (frameLocked: floor), clamped to the last frame', () => {
