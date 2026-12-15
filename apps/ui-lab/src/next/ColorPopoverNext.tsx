@@ -59,20 +59,20 @@ export function ColorPopoverNext(p: ColorNextProps) {
 export function PopoverRow(
   p: ColorNextProps & {
     name: string;
-    children: (q: ColorNextProps & { recent: string[] }) => ReactNode;
+    children: (q: ColorNextProps & { recent: string[]; opened: Hsva }) => ReactNode;
   },
 ) {
   const [open, setOpen] = useState(false);
   const [recent, setRecent] = useState<string[]>(SEED_RECENT);
   const anchor = useRef<HTMLSpanElement>(null);
-  const opened = useRef<Hsva>(p.value);
+  const [opened, setOpened] = useState<Hsva>(p.value);
 
   const close = (restore: boolean) => {
     setOpen(false);
     if (restore) {
-      p.onChange(opened.current);
+      p.onChange(opened);
       anchor.current?.querySelector<HTMLElement>('.lcn-swatch')?.focus();
-    } else if (formatHex(p.value) !== formatHex(opened.current))
+    } else if (formatHex(p.value) !== formatHex(opened))
       setRecent((r) => pushRecent(r, formatHex(p.value), RECENT_LIMIT));
   };
 
@@ -85,14 +85,14 @@ export function PopoverRow(
         disabled={p.disabled}
         onClick={() => {
           if (open) return close(false);
-          opened.current = p.value;
+          setOpened(p.value);
           setOpen(true);
         }}
       />
       <HexInput {...p} className="lcn-hex" />
       {open && (
         <PopoverShell {...p} anchor={anchor} onClose={close}>
-          {p.children({ ...p, recent })}
+          {p.children({ ...p, recent, opened })}
         </PopoverShell>
       )}
     </span>
