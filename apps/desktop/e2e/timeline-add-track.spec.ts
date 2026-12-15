@@ -76,7 +76,17 @@ function xTrack(): TimelineTrack {
   };
 }
 
-async function setup(tracks: TimelineTrack[], stage3 = false) {
+/**
+ * RA1 (review S5): empty entities that push the `+ Track` picker past the kit's windowing threshold
+ * (TreePicker `WINDOW_MIN` = 80 rows), so the frame budget covers the windowed list.
+ */
+const PROP_COUNT = 120;
+const props = (): Entity[] =>
+  Array.from({ length: PROP_COUNT }, (_, i) =>
+    testEntity({ id: `at5-prop-${i}`, name: `Prop ${String(i + 1).padStart(3, '0')}` }),
+  );
+
+async function setup(tracks: TimelineTrack[], stage3 = false, extra: Entity[] = []) {
   const launched = await launchApiApp();
   const { app, client } = launched;
   const { editor, page: output, sketchRoot } = app.hook;
@@ -106,7 +116,7 @@ async function setup(tracks: TimelineTrack[], stage3 = false) {
       });
     }
     await client.result<SceneApplyResult>('scene.apply', {
-      ops: [{ op: 'add', entities: [cube, ball, director] }],
+      ops: [{ op: 'add', entities: [cube, ball, director, ...extra] }],
       label: 'AT5 scene',
     });
     await expect
@@ -330,9 +340,9 @@ const pairPasses = (ctl: Measure, t: Measure) =>
     t.p95 <= 1.25 * ctl.p95 &&
     t.over.length <= ctl.over.length + Math.ceil(t.ivs.length * 0.01));
 
-test('timeline add track: the output frame budget holds with the + Track picker open and typing (full declared set)', async () => {
+test('timeline add track: the output frame budget holds with the + Track picker open and typing (full declared set, windowed list)', async () => {
   test.setTimeout(300_000);
-  const c = await setup([], true);
+  const c = await setup([], true, props());
   const { app, editor, output, client } = c;
   try {
     await activateTab(editor, 'Scene view');
@@ -357,18 +367,33 @@ test('timeline add track: the output frame budget holds with the + Track picker 
       console.log(`[at5] pair ${pair + 1} picker closed ${describeMeasure(control)}`);
       await editor.getByTestId('timeline-add-track').click();
       await expect(picker(editor)).toBeVisible();
-      await editor.getByTestId('timeline-add-track-picker-item-params').click(); // expand the param tree
-      const leaves = await editor
-        .locator('[data-testid^="timeline-add-track-picker-item-"]')
-        .count();
-      // type and clear while the window is measured
+      // expand the param tree: its header is the last row, past the drawn window (End, then Enter)
+      await editor.keyboard.press('End');
+      await expect(editor.getByTestId('timeline-add-track-picker-item-params')).toHaveAttribute(
+        'data-active',
+        'true',
+      );
+      if (
+        (await editor
+          .getByTestId('timeline-add-track-picker-item-params')
+          .getAttribute('aria-expanded')) !== 'true'
+      )
+        await editor.keyboard.press('Enter');
+      // the list is windowed: rows say the full count (aria-setsize), only a slice is drawn
+      const leaves = Number(
+        await editor
+          .locator('[data-testid^="timeline-add-track-picker-item-"]')
+          .first()
+          .getAttribute('aria-setsize'),
+      );
+      expect(leaves).toBeGreaterThan(80);
+      // type and clear while the window is measured (`prop` keeps the result list windowed)
       const typing = (async () => {
         const end = Date.now() + BENCH_WINDOW_MS - 1000;
-        while (Date.now() < end) {
-          await editor.keyboard.type('vfx', { delay: 60 });
-          await editor.keyboard.press('Backspace');
-          await editor.keyboard.press('Backspace');
-          await editor.keyboard.press('Backspace');
+        for (let n = 0; Date.now() < end; n++) {
+          const word = n % 2 === 0 ? 'prop' : 'vfx';
+          await editor.keyboard.type(word, { delay: 60 });
+          for (let i = 0; i < word.length; i++) await editor.keyboard.press('Backspace');
           await editor.waitForTimeout(120);
         }
       })();
