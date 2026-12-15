@@ -10,7 +10,44 @@ body {
   display: flex;
   flex-direction: column;
   gap: 32px;
-  padding: 24px 32px 64px;
+  /* the fixed Look bar (UL1d) sits above */
+  padding: 64px 32px 64px;
+}
+.lab-section {
+  scroll-margin-top: 48px;
+}
+/* UL1d: the Look bar, fixed at the top; lab chrome in the lab's own face and size */
+.lab-lookbar {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 8px 32px;
+  border-bottom: 1px solid #2e3135;
+  background: #18191b;
+  color: #b0b4ba;
+  font-size: 12px;
+}
+.lab-lookbar strong {
+  color: #edeef0;
+}
+.lab-lookbar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.lab-lookbar select {
+  height: 22px;
+  border: 1px solid #3a3f45;
+  border-radius: 4px;
+  background: #212225;
+  color: #edeef0;
+  font: inherit;
 }
 .lab-header {
   display: flex;

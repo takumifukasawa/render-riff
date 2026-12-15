@@ -1,19 +1,34 @@
 /**
  * UL1: the lab page. Section 1 compares every kit part in the current look and the target look
- * (`.lab-next`); section 2 is the NumberField prototype. Lab text on this page is for the person
+ * (`.lab-next`); section 2 is the NumberField prototype. The Look bar (UL1d) switches the next
+ * column's face and sizes. Lab text on this page is for the person
  * comparing looks; it is not product copy.
  */
+import type { MouseEvent } from 'react';
 import { ComparePage } from './compare/ComparePage';
+import { LookBar, useLook } from './look/LookBar';
 import { NumberFieldPage } from './next/NumberFieldPage';
 
+/** the URL hash holds the look (UL1d), so the section links scroll instead of replacing it */
+function jump(e: MouseEvent<HTMLAnchorElement>) {
+  e.preventDefault();
+  document.getElementById(e.currentTarget.hash.slice(1))?.scrollIntoView();
+}
+
 export function App() {
+  const [look, setLook] = useLook();
   return (
     <main className="lab-page">
+      <LookBar look={look} onChange={setLook} />
       <header className="lab-header">
         <h1>render-riff UI lab</h1>
         <nav>
-          <a href="#compare">Current vs next</a>
-          <a href="#number">NumberField prototype</a>
+          <a href="#compare" onClick={jump}>
+            Current vs next
+          </a>
+          <a href="#number" onClick={jump}>
+            NumberField prototype
+          </a>
         </nav>
       </header>
       <section id="compare" className="lab-section" aria-labelledby="lab-compare-h">

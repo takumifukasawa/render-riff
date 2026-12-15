@@ -8,6 +8,21 @@
  * filter, which decision 0003 bans in the app renderer (styles/no-backdrop-filter.test.ts).
  */
 
+/* the Look bar (UL1d, look/look.ts) writes these on <html>; the values here are today's next look
+   (bundled Inter 12 px, buttons 500, 24 px controls, 8 px side padding, 4 px radius) and apply
+   until the bar has run (tests, a page without script) */
+:root {
+  --lab-font:
+    'RenderRiffSans', 'RenderRiffSansJP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN',
+    'Yu Gothic UI', 'Meiryo', sans-serif;
+  --lab-font-size: 12px;
+  --lab-weight: 500;
+  --lab-h: 24px;
+  --lab-pad: 8px;
+  --lab-radius: 4px;
+  --lab-optical-y: 2px;
+}
+
 /* a kit popup opened from a .lab-next trigger is portaled to <body>, outside .lab-next: it takes
    the same tokens */
 .lab-next,
@@ -42,13 +57,21 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
   --vj-ring-w: 1px;
   --vj-meter: var(--vj-accent);
   --vj-state-selected-bg: var(--vj-accent);
-  --vj-size-control-md: 24px;
+  /* the Look bar's face and box sizes (UL1d) */
+  --vj-font-ui: var(--lab-font);
+  --vj-text-size: var(--lab-font-size);
+  --vj-size-control-sm: var(--lab-h);
+  --vj-size-control-md: var(--lab-h);
   --vj-control-h: var(--vj-size-control-sm);
-  --vj-radius-popup: 13px;
+  --vj-radius-control: var(--lab-radius);
+  /* concentric: item radius + popup padding */
+  --vj-radius-popup: calc(var(--lab-radius) + var(--vj-gap-control));
   --vj-size-field-label: minmax(60px, 84px);
 
   background: var(--vj-panel);
   color: var(--vj-panel-fg);
+  font-family: var(--vj-font-ui);
+  font-size: var(--vj-text-size);
 }
 
 /* optical vertical centring (UL1c): the glyphs' cap-height centre sits 0.5 px above the middle of
@@ -57,19 +80,14 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
    the pick is the half pixel BELOW. One top padding of --lab-optical-y moves the centred content
    down by half of it. Set once here for the whole scope, not per component; text-box-trim would not
    reach input values. Boxes whose kit padding / border is lopsided add their own amount so the
-   shift stays the same: the tab's 2 px underline, the chip's 2 px bottom padding. The strip variant of Tabs (no underline)
-   already measures 0 and is left alone. */
-.lab-next {
-  --lab-optical-y: 2px;
-}
+   shift stays the same: the tab's 2 px underline. The strip variant of Tabs (no underline)
+   already measures 0 and is left alone. UL1d: the token lives on :root (top of this file) and the
+   Look bar sets it per face / size / height (look.ts opticalY). */
 .lab-next :is(.rr-btn, .rr-text, .rr-select, .lnf-box) {
   padding-top: var(--lab-optical-y);
 }
 .lab-next .rr-tab:not([data-variant='strip'] .rr-tab) {
   padding-top: calc(var(--lab-optical-y) + var(--vj-border-w-strong));
-}
-.lab-next .rr-chip {
-  padding-top: calc(var(--lab-optical-y) + 2px);
 }
 
 /* focus: a 1 px ring right outside the box */
@@ -81,8 +99,10 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
 
 /* buttons: grey fill, no border; the accent fill is the one primary action / On state */
 .lab-next .rr-btn {
+  padding-right: var(--lab-pad);
+  padding-left: var(--lab-pad);
   border-color: transparent;
-  font-weight: var(--vj-type-weight-medium);
+  font-weight: var(--lab-weight);
 }
 .lab-next .rr-btn[data-variant='primary'],
 .lab-next .rr-btn[aria-pressed='true'] {
@@ -174,10 +194,15 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
   border-color: transparent;
 }
 
-/* chips: filled tags without a border */
+/* chips: filled tags without a border, 4 px lower than a control (UL1d: they follow the Look bar's
+   height, padding and weight instead of the kit's text-sized box) */
 .lab-next .rr-chip {
+  height: calc(var(--vj-size-control-sm) - 4px);
+  padding: var(--lab-optical-y) var(--lab-pad) 0;
   border-color: transparent;
   background: var(--vj-input-bg);
+  font-weight: var(--lab-weight);
+  line-height: var(--vj-type-leading-tight);
 }
 .lab-next button.rr-chip:is(:hover, [data-force~='hover']) {
   background: var(--vj-input-hover);
@@ -223,6 +248,9 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
 .lab-next .rr-tabs {
   background: transparent;
 }
+.lab-next .rr-tab {
+  font-weight: var(--lab-weight);
+}
 .lab-next .rr-tab[aria-selected='true'] {
   color: var(--vj-panel-fg);
 }
@@ -252,7 +280,7 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup:is(.rr-lis
   height: var(--vj-size-control-sm);
   min-height: 0;
   padding: var(--lab-optical-y) 8px 0;
-  border-radius: 4px;
+  border-radius: var(--vj-radius-control);
   color: var(--lab-pop-fg);
   white-space: nowrap;
   box-shadow: none;

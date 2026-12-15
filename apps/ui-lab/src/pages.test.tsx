@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { ComparePage } from './compare/ComparePage';
+import { LOOK_PRESETS, lookCssVars, lookToHash } from './look/look';
 import { NumberFieldPage } from './next/NumberFieldPage';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -76,4 +77,19 @@ describe('ui-lab pages render', () => {
     act(() => root.render(<App />));
     expect(host.textContent).toContain('UI lab');
   });
+
+  it.each(LOOK_PRESETS.map((p) => [p.name, p.look] as const))(
+    'the app renders with the %s look from the URL hash (UL1d)',
+    (name, look) => {
+      window.history.replaceState(null, '', lookToHash(look));
+      act(() => root.render(<App />));
+      const bar = host.querySelector('[role="toolbar"][aria-label="Look"]')!;
+      expect(bar.querySelector('select')!.value).toBe(name);
+      const html = document.documentElement.style;
+      for (const [k, v] of Object.entries(lookCssVars(look)))
+        expect(html.getPropertyValue(k)).toBe(v);
+      expect(host.querySelectorAll('.lab-next').length).toBeGreaterThan(10);
+      window.history.replaceState(null, '', '#');
+    },
+  );
 });
