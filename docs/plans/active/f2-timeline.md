@@ -323,3 +323,4 @@ Order: CE0 -> (CE1 ∥ CE-perf ∥ CE2 after TP1 / TP2 merge ∥ CE-kit after TP
 | H6 | Right-click in Dope / Curves to add / edit keys; double-click in Curves adds a key | UX3 |
 | H7 | Buttons next to the seek bar: previous / next key | UX1 |
 | H8 | Drag a clip's start / end to resize, AE-like (exists in gesture-clips; check hit zones / discoverability on the compound bar) | UX3 |
+- 2026-12-15: UX1 done on branch takumifukasawa/ux1, merge pending (the main tree has an uncommitted user change in sketches/default/acceleration.glsl) (check pass=19 fail=1 = its own kit.css path test, fixed after; timeline vitest 763/763; related e2e incl. timeline-panel passed): every detail-row field has a fixed slot (ease select always present, disabled "—" unless Ease; slope boxes kept in every RC5 case; token --vj-size-slot-label); toolbar Previous / Next key buttons (TimelineNav.tsx), disabled when none.
