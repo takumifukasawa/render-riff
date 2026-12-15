@@ -21,12 +21,18 @@
  * - TL18: param tracks write through the param write port (./timeline-params.ts): each evaluated
  *   director's param slots in scene order (a later director wins), committed after the frame;
  *   Stop / Preview off release every hold (the params show their base).
+ * - CA1 (0037 §3.4, §6.1): each director's clock is stepped through `core.clockSource` (default:
+ *   the accumulated clock; the audio clock replaces it), and in Play every frame fills the reused
+ *   `fired` list (`timelineCoreFired`) with the markers its pass covered, per director in scene
+ *   order, independent of the main clock.
  */
 import {
   bindTimeline,
   createTimelineClock,
   createTimelineOutput,
   evalBoundTimeline,
+  markerPassRange,
+  passOrderKey,
   restartTimelineClock,
   seekTimelineClock,
   setTimelineClockPlaying,
@@ -41,6 +47,7 @@ import {
   type TimelineAsset,
   type TimelineBindingSource,
   type TimelineFieldSlot,
+  type TimelineMarker,
   type TimelineTrack,
   type TimelineClock,
   type TimelineOutput,
@@ -88,6 +95,42 @@ export type TimelineDirectorRef = {
   readonly data: JsonObject;
 };
 
+/**
+ * CA1 (0037 §3.4): steps director `d`'s clock (`d.clock`, non-null when called) for one frame of
+ * host `dt` seconds. The default is the accumulated clock (`stepTimelineClock`, 0.1 s clamp); the
+ * audio clock computes its own `dt` and steps with `{clamp: false}`.
+ */
+export type TimelineClockSource = (d: TimelineDirectorRun, dt: number) => void;
+
+export const accumulatedClockSource: TimelineClockSource = (d, dt) =>
+  stepTimelineClock(d.clock!, dt);
+
+/**
+ * CA1 (0037 §6.1, §6.3): one marker the last Play frame passed. Entries are reused objects; read
+ * them before the next frame. `arg` is the marker's own value (clone it per call).
+ */
+export type TimelineFiredEvent = {
+  /** The director (its run: entity + component ids). */
+  director: TimelineDirectorRun;
+  /** The marker's tick and the same in seconds. */
+  tick: number;
+  time: number;
+  /** The resolved entity id of the track's binding. */
+  entity: string;
+  event: string;
+  arg: unknown;
+  /** The event track and the marker (for warnings and error reports). */
+  trackId: string;
+  markerId: string;
+};
+
+/** A director's event track with a resolved binding (made once per binding). */
+type BoundEventTrack = {
+  readonly trackId: string;
+  readonly entity: string;
+  readonly markers: readonly TimelineMarker[];
+};
+
 /** One enabled director's runtime: its clock, binding and timeline layer. */
 export type TimelineDirectorRun = {
   readonly entity: string;
@@ -122,6 +165,9 @@ export type TimelineDirectorRun = {
   stampKey: string;
   /** Reused `ctx.timeline` value (no allocation per frame). */
   readonly scriptClock: { -readonly [K in keyof ScriptTimeline]: ScriptTimeline[K] };
+  /** CA1: the event tracks of `eventsOf` with a resolved binding. */
+  events: readonly BoundEventTrack[];
+  eventsOf: BoundTimeline | null;
 };
 
 export type TimelineCore = {
@@ -161,12 +207,19 @@ export type TimelineCore = {
   frames: number;
   /** TL18: the param write port (null: param tracks write nothing). */
   readonly params: TimelineParamPort | null;
+  /** CA1 (0037 §3.4): steps each director's clock; the audio clock (CA4) installs its own. */
+  clockSource: TimelineClockSource;
+  /** CA1 (0037 §6.1): the markers the last Play frame passed (reused; `timelineCoreFired`). */
+  readonly fired: TimelineFiredEvent[];
+  /** Entries of `fired`, kept for reuse. */
+  readonly firedPool: TimelineFiredEvent[];
 };
 
 export function createTimelineCore(
   stack: TimelineStack,
   warn: (message: string) => void,
   params: TimelineParamPort | null = null,
+  clockSource: TimelineClockSource = accumulatedClockSource,
 ): TimelineCore {
   const core: TimelineCore = {
     stack,
@@ -189,6 +242,9 @@ export function createTimelineCore(
     stampSelectedKey: null,
     frames: 0,
     params,
+    clockSource,
+    fired: [],
+    firedPool: [],
   };
   return core;
 }
@@ -217,6 +273,8 @@ function createDirectorRun(
     evalTick: null,
     stampKey: directorStampKey({ entity, component }),
     scriptClock: { time: 0, frame: 0, tick: 0, dt: 0, playing: false },
+    events: [],
+    eventsOf: null,
   };
 }
 
@@ -679,6 +737,7 @@ export function evaluateTimelineCore(
   dt: number,
   seq: number | null,
 ): ScriptTimeline | null {
+  core.fired.length = 0;
   if (!running(core)) return null;
   syncTimelineDirectors(core, scene);
   core.starting = false;
@@ -695,8 +754,10 @@ export function evaluateTimelineCore(
     const bound = d.bound;
     if (!c || !bound) continue;
     any = true;
-    stepTimelineClock(c, dt);
+    core.clockSource(d, dt);
     d.evalTick = c.tick;
+    // 0037 §6.1 / §6.6: markers fire in Play only (never in Edit Preview)
+    if (core.playing && c.pass !== 'none') collectFired(core, d, c, bound);
     if (!core.playing) d.editTick = c.tick;
     if (c.stopped) {
       if (!d.stopCleared) {
@@ -722,6 +783,89 @@ export function evaluateTimelineCore(
   core.evalSnapshotSeq = seq ?? core.snapshotSeq;
   core.frames++;
   return main;
+}
+
+/** CA1: the markers the last Play frame passed, directors in scene order (reused; see the type). */
+export const timelineCoreFired = (core: TimelineCore): readonly TimelineFiredEvent[] => core.fired;
+
+/** The event tracks of `bound` whose binding resolved, in track order. */
+function eventTracksOf(d: TimelineDirectorRun, bound: BoundTimeline): readonly BoundEventTrack[] {
+  if (d.eventsOf === bound) return d.events;
+  const entities = new Map<string, string>();
+  for (const b of bound.bindings) if (b.entity !== null) entities.set(b.trackId, b.entity);
+  const list: BoundEventTrack[] = [];
+  for (const t of d.asset?.tracks ?? []) {
+    if (t.kind !== 'event' || t.markers.length === 0) continue;
+    const entity = entities.get(t.id);
+    if (entity !== undefined) list.push({ trackId: t.id, entity, markers: t.markers });
+  }
+  d.events = list;
+  d.eventsOf = bound;
+  return list;
+}
+
+const passRanges = [0, 0, 0, 0];
+
+/**
+ * Append director `d`'s markers in its clock's last pass to `core.fired`, merged in pass order
+ * (stable: track order, then list order). Binary search per track, no allocation once the pool
+ * is warm.
+ */
+function collectFired(
+  core: TimelineCore,
+  d: TimelineDirectorRun,
+  c: TimelineClock,
+  bound: BoundTimeline,
+): void {
+  const tracks = eventTracksOf(d, bound);
+  const fired = core.fired;
+  const pool = core.firedPool;
+  const from = fired.length;
+  for (let ti = 0; ti < tracks.length; ti++) {
+    const t = tracks[ti]!;
+    const k = markerPassRange(c, t.markers, passRanges);
+    for (let r = 0; r < k; r++) {
+      const to = passRanges[r * 2 + 1]!;
+      for (let j = passRanges[r * 2]!; j < to; j++) {
+        const m = t.markers[j]!;
+        const n = fired.length;
+        let e = pool[n];
+        if (!e) {
+          e = {
+            director: d,
+            tick: 0,
+            time: 0,
+            entity: '',
+            event: '',
+            arg: undefined,
+            trackId: '',
+            markerId: '',
+          };
+          pool.push(e);
+        }
+        e.director = d;
+        e.tick = m.tick;
+        e.time = m.tick / c.tickResolution;
+        e.entity = t.entity;
+        e.event = m.event;
+        e.arg = m.arg;
+        e.trackId = t.trackId;
+        e.markerId = m.id;
+        fired.push(e);
+      }
+    }
+  }
+  // merge the tracks: stable insertion sort of this director's part in pass order
+  for (let i = from + 1; i < fired.length; i++) {
+    const e = fired[i]!;
+    const key = passOrderKey(c, e.tick);
+    let j = i - 1;
+    while (j >= from && passOrderKey(c, fired[j]!.tick) > key) {
+      fired[j + 1] = fired[j]!;
+      j--;
+    }
+    fired[j + 1] = e;
+  }
 }
 
 /**
