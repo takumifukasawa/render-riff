@@ -704,6 +704,7 @@
       "specs": [
         "timeline.spec.ts",
         "timeline-panel.spec.ts",
+        "timeline-add-track.spec.ts",
         "timeline-record.spec.ts",
         "timeline-keys.spec.ts",
         "timeline-curves.spec.ts",
