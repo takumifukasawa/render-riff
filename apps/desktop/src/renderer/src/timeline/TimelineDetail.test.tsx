@@ -274,3 +274,89 @@ describe('detail row shows only effective tangent parameters (RC5)', () => {
     expect(tid('timeline-detail-tangent-mode')).not.toBeNull();
   });
 });
+
+// UX1 (second hands-on H1, decision 0017 "no layout change on state"): every field of a key row
+// keeps a fixed slot. jsdom has no layout, so the layout model is the row's direct children: the
+// ordered slot ids never change with the state, each control lives in its own slot, and the CSS
+// gives every slot a fixed width, so a control's x is a function of its slot only.
+describe('detail row slots never move (UX1)', () => {
+  const props =
+    (modes: Array<'cubic' | 'linear' | 'constant' | 'ease'>, tm?: string) => (a: TimelineAsset) => {
+      const t = a.tracks[0]!;
+      if (t.kind !== 'property') throw new Error('fixture');
+      t.clips[0]!.curves[0]!.keys.forEach((k, i) => {
+        if (modes[i]) k.interpolation = modes[i]!;
+        if (modes[i] === 'ease') k.ease = 'sineInOut';
+        if (tm && k.tick === 400) k.tangentMode = tm as 'user' | 'break';
+      });
+    };
+  const slotIds = () =>
+    [...tid('timeline-detail')!.children].map((c) => (c as HTMLElement).dataset.slot ?? '?');
+  const slotOf = (id: string) => tid(id)!.closest('[data-slot]')!.getAttribute('data-slot');
+  const cases: Array<
+    [string, Array<'cubic' | 'linear' | 'constant' | 'ease'>, string | undefined]
+  > = [
+    ['linear', ['linear', 'linear', 'linear'], undefined],
+    ['ease', ['ease', 'ease', 'ease'], undefined],
+    ['cubic auto', ['cubic', 'cubic', 'cubic'], undefined],
+    ['cubic user', ['cubic', 'cubic', 'cubic'], 'user'],
+    ['cubic break', ['cubic', 'cubic', 'cubic'], 'break'],
+    ['break, previous linear (Out only)', ['linear', 'cubic', 'cubic'], 'break'],
+    ['break, this key linear (In only)', ['cubic', 'linear', 'cubic'], 'break'],
+  ];
+  it('the slot ids are the same for every interpolation and RC5 case', () => {
+    const seen: string[][] = [];
+    for (const [, modes, tm] of cases) {
+      act(() => root.render(<></>));
+      setup({ keys: [kx(400)], clips: [] }, undefined, props(modes, tm));
+      seen.push(slotIds());
+    }
+    // the cases with no effective tangent side end in the muted reason, which replaces the
+    // tangent slots; all others share one full list
+    const full = seen.filter((s) => s.includes('tangent-mode'));
+    expect(full.length).toBeGreaterThanOrEqual(5);
+    for (const s of full) expect(s).toEqual(full[0]);
+    expect(full[0]).toEqual(
+      expect.arrayContaining(['interp', 'ease', 'tangent-mode', 'slope-a', 'slope-b']),
+    );
+    for (const s of seen)
+      expect(s.slice(0, s.indexOf('ease') + 1)).toEqual(
+        full[0]!.slice(0, full[0]!.indexOf('ease') + 1),
+      );
+  });
+  it('the ease select is always there: disabled with "—" unless Ease', () => {
+    setup({ keys: [kx(400)], clips: [] }, undefined, props(['linear', 'linear', 'linear']));
+    expect(tid('timeline-detail-ease')!.hasAttribute('disabled')).toBe(true);
+    expect(tid('timeline-detail-ease')!.textContent).toBe('—');
+    act(() => root.render(<></>));
+    setup({ keys: [kx(400)], clips: [] }, undefined, props(['ease', 'ease', 'ease']));
+    expect(tid('timeline-detail-ease')!.hasAttribute('disabled')).toBe(false);
+  });
+  it('a control stays in its slot whatever the mode (slope: slope-a, Out: slope-b)', () => {
+    setup({ keys: [kx(400)], clips: [] }, undefined, props(['cubic', 'cubic', 'cubic'], 'user'));
+    expect(slotOf('timeline-detail-tangent')).toBe('slope-a');
+    act(() => root.render(<></>));
+    setup({ keys: [kx(400)], clips: [] }, undefined, props(['cubic', 'cubic', 'cubic'], 'break'));
+    expect(slotOf('timeline-detail-tangent-in')).toBe('slope-a');
+    expect(slotOf('timeline-detail-tangent-out')).toBe('slope-b');
+    act(() => root.render(<></>));
+    // In hidden: Out keeps slope-b
+    setup({ keys: [kx(400)], clips: [] }, undefined, props(['linear', 'cubic', 'cubic'], 'break'));
+    expect(tid('timeline-detail-tangent-in')).toBeNull();
+    expect(slotOf('timeline-detail-tangent-out')).toBe('slope-b');
+    expect(slotIds()).toContain('slope-a');
+  });
+  it('every slot has a fixed width in the CSS (no content-sized slot)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync('src/renderer/src/kit/kit.css', 'utf8');
+    const rules = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => ({
+      sel: m[1]!,
+      body: m[2]!,
+    }));
+    for (const id of ['value', 'interp', 'ease', 'tangent-mode', 'slope-a', 'slope-b']) {
+      const rule = rules.find((r) => r.sel.includes(`.rr-tl-detail-slot[data-slot='${id}']`));
+      expect(rule, id).toBeDefined();
+      expect(rule!.body, id).toMatch(/width:\s*(var|calc)\(/);
+    }
+  });
+});
