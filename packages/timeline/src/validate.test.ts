@@ -78,6 +78,44 @@ describe('validateTimeline: envelope and time model', () => {
     expectError((t) => (t.audio.file = 'audio/../x.wav'), '$.audio.file', /audio\//);
     expectError((t) => (t.audio.offset = 0.5), '$.audio.offset', /integer/);
   });
+  it('audio.volume (0037 §1): finite in 0..1, optional', () => {
+    for (const v of [0, 0.5, 1]) {
+      const t = fullTimeline();
+      t.audio = { file: 'audio/a.wav', volume: v };
+      expect(validateTimeline(t).ok, String(v)).toBe(true);
+    }
+    expectError((t) => (t.audio.volume = 1.01), '$.audio.volume', /0\.\.1/);
+    expectError((t) => (t.audio.volume = -0.1), '$.audio.volume', /0\.\.1/);
+    expectError((t) => (t.audio.volume = Number.NaN), '$.audio.volume', /0\.\.1/);
+    expectError((t) => (t.audio.volume = '1'), '$.audio.volume', /0\.\.1/);
+    expectError((t) => (t.audio.gain = 1), '$.audio.gain', /unknown key/);
+  });
+  it('tempo (0037 §1): bpm 20..999, beatsPerBar int 1..32, offset int tick', () => {
+    for (const tempo of [
+      { bpm: 128 },
+      { bpm: 20, beatsPerBar: 1, offset: 0 },
+      { bpm: 999, beatsPerBar: 32, offset: -4800 },
+      { bpm: 99.5, beatsPerBar: 7, offset: 12_000 },
+    ]) {
+      const t = fullTimeline();
+      t.tempo = tempo;
+      expect(validateTimeline(t).ok, JSON.stringify(tempo)).toBe(true);
+    }
+    expectError((t) => (t.tempo = 128), '$.tempo', /tempo must be/);
+    expectError((t) => (t.tempo = {}), '$.tempo.bpm', /20\.\.999/);
+    expectError((t) => (t.tempo = { bpm: 19.9 }), '$.tempo.bpm', /20\.\.999/);
+    expectError((t) => (t.tempo = { bpm: 1000 }), '$.tempo.bpm', /20\.\.999/);
+    expectError((t) => (t.tempo = { bpm: Infinity }), '$.tempo.bpm', /20\.\.999/);
+    expectError((t) => (t.tempo = { bpm: 120, beatsPerBar: 0 }), '$.tempo.beatsPerBar', /1\.\.32/);
+    expectError((t) => (t.tempo = { bpm: 120, beatsPerBar: 33 }), '$.tempo.beatsPerBar', /1\.\.32/);
+    expectError(
+      (t) => (t.tempo = { bpm: 120, beatsPerBar: 3.5 }),
+      '$.tempo.beatsPerBar',
+      /1\.\.32/,
+    );
+    expectError((t) => (t.tempo = { bpm: 120, offset: 0.5 }), '$.tempo.offset', /integer/);
+    expectError((t) => (t.tempo = { bpm: 120, swing: 1 }), '$.tempo.swing', /unknown key/);
+  });
 });
 
 describe('validateTimeline: tracks', () => {
@@ -412,5 +450,11 @@ describe('validateTimeline: markers', () => {
   });
   it('event name', () => {
     expectError((t) => (t.tracks[3].markers[1].event = ''), `${m}[1].event`, /event/);
+  });
+  it('a marker after duration stays valid (0037 §1.3, §5.5)', () => {
+    const t = fullTimeline();
+    const ev = t.tracks[3] as { markers: { id: string; tick: number; event: string }[] };
+    ev.markers.push({ id: 'late', tick: t.duration + 24_000, event: 'flash' });
+    expect(validateTimeline(t).ok).toBe(true);
   });
 });

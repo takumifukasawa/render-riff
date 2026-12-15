@@ -8,7 +8,7 @@
  * - 2-space indent, newline-terminated;
  * - object keys in the fixed order of `KEY_ORDER` (the order of the types in `types.ts`); keys not
  *   listed (custom easing names, a marker `arg`'s own keys) sorted by code unit;
- * - one line each for a curve key, a custom easing key, a marker, `displayRate`, `audio` and a
+ * - one line each for a curve key, a custom easing key, a marker, `displayRate`, `audio`, `tempo` and a
  *   clip's `easeIn` / `easeOut` (`{"tick": 0, "value": 1, ...}`, `", "` / `": "` separators);
  * - an array of numbers on one line; an empty array `[]`, an empty object `{}`.
  * Pure: no fs.
@@ -77,10 +77,12 @@ const KEY_ORDER: Record<string, readonly string[]> = {
     'duration',
     'easings',
     'audio',
+    'tempo',
     'tracks',
   ],
   rate: ['num', 'den'],
-  audio: ['file', 'offset'],
+  audio: ['file', 'offset', 'volume'],
+  tempo: ['bpm', 'beatsPerBar', 'offset'],
   easing: ['keys'],
   easingKey: ['x', 'y', ...KEY_LINE],
   track: ['id', 'kind', 'binding', 'param', 'liveOverride', 'clips', 'markers'],
@@ -102,7 +104,13 @@ const KEY_ORDER: Record<string, readonly string[]> = {
 
 /** The role of a child by parent role + key (`*` = every key; arrays pass the role to items). */
 const CHILD_ROLE: Record<string, Record<string, string>> = {
-  file: { displayRate: 'rate', audio: 'audio', easings: 'easings', tracks: 'track' },
+  file: {
+    displayRate: 'rate',
+    audio: 'audio',
+    tempo: 'tempo',
+    easings: 'easings',
+    tracks: 'track',
+  },
   easings: { '*': 'easing' },
   easing: { keys: 'easingKey' },
   track: { clips: 'clip', markers: 'marker' },
@@ -114,6 +122,7 @@ const CHILD_ROLE: Record<string, Record<string, string>> = {
 const ONE_LINE: ReadonlySet<string> = new Set([
   'rate',
   'audio',
+  'tempo',
   'ease',
   'key',
   'easingKey',
