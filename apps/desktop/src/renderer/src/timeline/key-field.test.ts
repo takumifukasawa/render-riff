@@ -401,7 +401,7 @@ describe('markerState: blocked reasons (persistent, first wins)', () => {
     );
     expect(stateAt(a, paramField('fx.none'), 0)).toMatchObject({
       state: 'untracked',
-      blocked: { reason: 'param-no-track', text: 'add the param track with + Track first' },
+      blocked: { reason: 'param-no-track', text: 'add it with + Track › Scene params' },
     });
   });
   it('the order: file > output > director > binding > later > script > clock > param', () => {
@@ -579,7 +579,7 @@ describe('keyFieldOps add (U2 b, U1 a values)', () => {
     expect(keyFieldOps(keyInput({ field: paramField('fx.none'), shown: 1 }))).toMatchObject({
       ok: false,
       reason: 'param-no-track',
-      problem: 'add the param track with + Track first',
+      problem: 'add it with + Track › Scene params',
     });
   });
 

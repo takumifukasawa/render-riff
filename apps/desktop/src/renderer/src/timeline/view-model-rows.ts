@@ -1,7 +1,8 @@
 /**
  * Timeline panel view model, track list rows (decision 0029 §7, §8 D1 / D4). UE Sequencer-like:
  * one row per binding (entity) holding its property / activation / event tracks as child rows;
- * property rows hold one child row per channel; a param track is its own top-level row. A row's
+ * property rows hold one child row per channel; param tracks sit under one "Scene params" row
+ * (`group`, 0036 §4; a property track without clips is an empty binding row, 0036 §1). A row's
  * `keys` / `clips` are the union of its descendants' (sorted by tick), drawn when the row is a
  * leaf or collapsed (`FlatRow.drawKeys` / `drawClips`, CE2). `problem` marks rows the panel shows red.
  * Plain data + functions; `createRowsMemo` / `createFlattenMemo` keep results by input identity.
@@ -19,7 +20,11 @@ import {
 import { sceneRegistry, type Entity, type Scene, type SceneRegistry } from '@render-riff/scene';
 import { keyGlyphs, type KeyGlyph } from './key-glyph';
 
-export type RowKind = 'binding' | 'property' | 'channel' | 'param' | 'activation' | 'event';
+export type RowKind =
+  'binding' | 'group' | 'property' | 'channel' | 'param' | 'activation' | 'event';
+
+/** The id of the "Scene params" row holding every param track (0036 §4). */
+export const SCENE_PARAMS_ROW_ID = 'params';
 
 /**
  * `unresolved`: the binding / component / curve target does not exist; `duplicate-name`: several
@@ -223,11 +228,29 @@ function hasComponent(e: Entity, address: string): boolean {
 
 type PropInfo = { key: string; label: string; component: string | null };
 
-function propInfo(c: PropertyCurve): PropInfo {
+/**
+ * The Inspector's name of a component prop: `<Component label>[ n] <Prop label>` (second and later of a type: `<title> 2`, `<title> 3`, as the Inspector / AT1)
+ * (`Spin 2 Speed`); an unknown type / prop keeps the raw `<address> <key>`.
+ */
+export function componentPropLabel(
+  address: string,
+  property: string,
+  registry: SceneRegistry = sceneRegistry,
+): string {
+  const hash = address.lastIndexOf('#');
+  const type = hash < 0 ? address : address.slice(0, hash);
+  const def = registry.components.get(type);
+  const meta = def?.props?.find((m) => m.key === property);
+  return def && meta
+    ? `${def.label}${hash < 0 ? '' : ` ${Number(address.slice(hash + 1)) + 1}`} ${meta.label}`
+    : `${address} ${property}`;
+}
+
+function propInfo(c: PropertyCurve, registry?: SceneRegistry): PropInfo {
   if ('component' in c) {
     return {
       key: `${c.component}/${c.property}`,
-      label: `${c.component} ${c.property}`,
+      label: componentPropLabel(c.component, c.property, registry),
       component: c.component,
     };
   }
@@ -252,7 +275,7 @@ export function curveRowLabel(
     return letter ? `${track.param} ${letter}` : track.param;
   }
   if (!('property' in curve)) return track.id;
-  const label = propInfo(curve).label;
+  const label = propInfo(curve, registry).label;
   return curve.channel === undefined
     ? label
     : `${label} ${channelLabel(curve.channel, isColorPropCurve(curve, registry))}`;
@@ -264,6 +287,7 @@ export function buildRows(input: RowsInput): Row[] {
   const resolver = scene ? createBindingResolver(scene, director) : null;
   const roots: Row[] = [];
   const bindingRows = new Map<string, Row>();
+  let paramsRow: Row | null = null;
 
   const bindingRow = (name: string): Row => {
     let r = bindingRows.get(name);
@@ -331,7 +355,11 @@ export function buildRows(input: RowsInput): Row[] {
       row.children = [...channels.entries()]
         .sort((a, b) => (a[0] ?? -1) - (b[0] ?? -1))
         .map(([, r]) => r);
-      roots.push(row);
+      if (!paramsRow) {
+        paramsRow = makeRow(SCENE_PARAMS_ROW_ID, 'group', 'Scene params', null, null);
+        roots.push(paramsRow);
+      }
+      paramsRow.children.push(row);
       return;
     }
 
@@ -373,7 +401,7 @@ export function buildRows(input: RowsInput): Row[] {
       for (const clip of t.clips) {
         const rc = toClip(t.id, clip, 'hold');
         for (const curve of clip.curves) {
-          const info = propInfo(curve);
+          const info = propInfo(curve, registry);
           const pid = `${parent.id}/prop:${info.key}`;
           let p = props.get(pid);
           if (!p) {

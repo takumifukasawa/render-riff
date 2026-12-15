@@ -350,7 +350,7 @@ const BLOCKED_TEXT: Readonly<
   'no-output': 'no output window linked',
   'script-driven': 'a script drives this field',
   'clock-running': 'pause to key',
-  'param-no-track': 'add the param track with + Track first',
+  'param-no-track': 'add it with + Track › Scene params',
 };
 
 /** The channels of a clip's curves of the field (undefined: a one-number curve). */

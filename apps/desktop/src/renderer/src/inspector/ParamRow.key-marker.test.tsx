@@ -70,7 +70,7 @@ describe('key markers on param rows (0032 U4 b)', () => {
     ]);
     const m = markers()[0]!;
     expect(m.dataset.state).toBe('untracked');
-    expect(m.dataset.blocked).toMatch(/track/);
+    expect(m.dataset.blocked).toMatch(/Scene params/);
     down(m);
     expect(clicks).toHaveLength(0);
   });

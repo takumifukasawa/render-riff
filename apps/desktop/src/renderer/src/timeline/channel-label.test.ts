@@ -28,7 +28,11 @@ describe('channel labels (CE4)', () => {
       declaredParams: null,
       colorParams: new Set(['pos']), // named "pos", declared colour
     });
-    const labels = (id: string) => rows.find((r) => r.id === id)!.children.map((c) => c.label);
+    const labels = (id: string) =>
+      rows
+        .flatMap((r) => [r, ...r.children])
+        .find((r) => r.id === id)!
+        .children.map((c) => c.label);
     expect(labels('param:pos')).toEqual(['r', 'g', 'b', 'a']);
     expect(labels('param:tint')).toEqual(['x', 'y', 'z', 'w']);
   });
