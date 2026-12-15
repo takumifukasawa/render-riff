@@ -136,6 +136,8 @@ export type TimelineEditBarProps = {
   onKeysAdded: (keys: KeyRef[]) => void;
   /** TB7c: `+ Key` for command `timeline.addKey` (K); null while there is nothing to key. */
   addKeyRef?: { current: (() => unknown) | null };
+  /** CA0 seam (0037 §2.2): `+ Track` › Audio was picked (the audio task opens its file picker). */
+  onAddAudio?: () => void;
   /** AT4: the pickers for the commands and the track list. */
   pickerRef?: { current: TrackPickerControl | null };
   /**
@@ -234,6 +236,7 @@ export function TimelineEditBar({ addKeyRef, pickerRef, ...p }: TimelineEditBarP
     clearToolbarQuery();
     if (pick.kind === 'entity') return addEntity(pick.id);
     setToolbarAt(null);
+    if (pick.kind === 'audio') return p.onAddAudio?.();
     trackWith(pick.choice, '', null, p.playheadTick()); // Q5: a param track at once
   };
 

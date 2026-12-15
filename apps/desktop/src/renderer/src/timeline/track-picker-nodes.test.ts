@@ -8,8 +8,9 @@ import {
 import { createTimelineAsset, type TimelineAsset, type TimelineTrack } from '@render-riff/timeline';
 import type { DeclaredParam } from '../host/protocol';
 import { filterTree } from '../kit/tree-picker-model';
-import { bindingTrackGroups, trackPickerModel } from './track-menus';
+import { AUDIO_TAKEN_REASON, bindingTrackGroups, trackPickerModel } from './track-menus';
 import {
+  AUDIO_LEAF,
   groupIds,
   rowPick,
   rowPickerNodes,
@@ -169,5 +170,30 @@ describe('row picker nodes', () => {
     expect(rowPick(groups, 'prop:transform.t')).toBeNull();
     expect(rowPick(groups, 'prop:spin/speed')).toMatchObject({ kind: 'component' });
     expect(rowPick(groups, 'pgroup:spin')).toBeNull();
+  });
+});
+
+describe('CA0 (decision 0037 §2.2, §5.1): the Audio / Events leaf slots', () => {
+  it('the picker offers no Audio leaf and no Events group until slice C fills the slots', () => {
+    const m = model(asset());
+    expect(m.audio).toBeNull();
+    expect(toolbarPickerNodes(m).map((n) => n.id)).toEqual(['entities', 'params']);
+    expect(toolbarPick(m, AUDIO_LEAF)).toBeNull();
+    const groups = bindingTrackGroups(child, registry, asset(), 'Child');
+    expect(groups.map((g) => g.id)).not.toContain('events');
+  });
+
+  it('an offered Audio leaf comes after Scene params and adds audio; taken, it is disabled', () => {
+    const free = { ...model(asset()), audio: { taken: false } };
+    const nodes = toolbarPickerNodes(free);
+    expect(nodes.map((n) => n.id)).toEqual(['entities', 'params', AUDIO_LEAF]);
+    expect(nodes[2]).toEqual({ id: AUDIO_LEAF, label: 'Audio' });
+    expect(toolbarPick(free, AUDIO_LEAF)).toEqual({ kind: 'audio' });
+    const taken = { ...free, audio: { taken: true, reason: AUDIO_TAKEN_REASON } };
+    expect(toolbarPickerNodes(taken)[2]).toMatchObject({
+      disabled: true,
+      reason: AUDIO_TAKEN_REASON,
+    });
+    expect(toolbarPick(taken, AUDIO_LEAF)).toBeNull();
   });
 });

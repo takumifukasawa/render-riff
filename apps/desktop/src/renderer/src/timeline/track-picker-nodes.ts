@@ -6,7 +6,8 @@
  *   rest with their Hierarchy indent) and "Scene params" (the param tree; a leaf adds the param
  *   track at once). A status ("Asking the output…") is a disabled leaf of its branch.
  * - Row picker: the binding row entity's properties grouped like the Inspector.
- * Ids: `entity:<entity id>`, `param:<param id>`, `prop:<TrackChoice id>`; groups `entities`,
+ * - CA0 seam (decision 0037 §2.2): an `Audio` leaf after Scene params when the model offers it.
+ * Ids: `entity:<entity id>`, `param:<param id>`, `prop:<TrackChoice id>`, `audio`; groups `entities`,
  * `params`, `plevel:<key>`, `pgroup:<group id>`. Plain data + functions.
  */
 import type { TreeNode } from '../kit';
@@ -15,6 +16,7 @@ import type { TrackChoice } from './edit-tracks';
 
 export const ENTITIES_GROUP = 'entities';
 export const PARAMS_GROUP = 'params';
+export const AUDIO_LEAF = 'audio';
 
 const ENTITY = 'entity:';
 const PARAM = 'param:';
@@ -41,7 +43,7 @@ export function paramNodes(model: TrackPickerModel): TreeNode[] {
   return walk(tree);
 }
 
-/** The toolbar `+ Track` picker: Entities, then Scene params. */
+/** The toolbar `+ Track` picker: Entities, then Scene params, then Audio (when offered). */
 export function toolbarPickerNodes(model: TrackPickerModel): TreeNode[] {
   const entities: TreeNode[] =
     model.entities.length === 0
@@ -59,11 +61,19 @@ export function toolbarPickerNodes(model: TrackPickerModel): TreeNode[] {
           ...(e.depth > 0 ? { indent: e.depth } : {}),
           ...(e.taken ? { disabled: true, reason: e.reason ?? '' } : {}),
         }));
-  return [
+  const nodes: TreeNode[] = [
     // RA1 (review C2): the headers are not matched (`scene` would list every param)
     { id: ENTITIES_GROUP, label: 'Entities', unsearched: true, children: entities },
     { id: PARAMS_GROUP, label: 'Scene params', unsearched: true, children: paramNodes(model) },
   ];
+  const audio = model.audio;
+  if (audio)
+    nodes.push({
+      id: AUDIO_LEAF,
+      label: 'Audio',
+      ...(audio.taken ? { disabled: true, reason: audio.reason ?? '' } : {}),
+    });
+  return nodes;
 }
 
 /** The leaf Enter adds on open: the first selected entity (null: none). */
@@ -89,10 +99,12 @@ export function groupIds(nodes: readonly TreeNode[]): string[] {
   return nodes.flatMap((n) => (n.children ? [n.id, ...groupIds(n.children)] : []));
 }
 
-export type ToolbarPick = { kind: 'entity'; id: string } | { kind: 'param'; choice: TrackChoice };
+export type ToolbarPick =
+  { kind: 'entity'; id: string } | { kind: 'param'; choice: TrackChoice } | { kind: 'audio' };
 
 /** What a picked toolbar leaf adds (null: not an addable leaf). */
 export function toolbarPick(model: TrackPickerModel, leafId: string): ToolbarPick | null {
+  if (leafId === AUDIO_LEAF) return model.audio && !model.audio.taken ? { kind: 'audio' } : null;
   if (leafId.startsWith(ENTITY)) {
     const id = leafId.slice(ENTITY.length);
     const e = model.entities.find((x) => x.id === id);
