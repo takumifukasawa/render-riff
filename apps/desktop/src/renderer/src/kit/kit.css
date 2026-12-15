@@ -2650,6 +2650,10 @@ button.rr-tree-toggle {
 .rr-tl-detail-slot-label {
   width: var(--vj-size-slot-label);
 }
+/* CA7: a marker's one-line JSON arg */
+.rr-tl-detail-slot[data-slot='arg'] {
+  width: calc(2 * var(--vj-size-select));
+}
 .rr-tl-detail-label {
   flex: none;
   color: var(--vj-panel-fg-muted);

@@ -276,3 +276,22 @@ describe('markers in the Timeline panel', () => {
     expect(cmd('timeline.addMarker').args!.check!({ arg: 'x'.repeat(5000) })).toMatch(/at most/);
   });
 });
+
+describe('the marker detail', () => {
+  it('one selected marker shows its name, frame and arg; the arg commits as one step', () => {
+    const docs = docsWith(asset());
+    render(docs);
+    const { run } = commands(docs);
+    act(() => tid(EVENT_ROW).click());
+    run('timeline.addMarker', { tick: 800, event: 'go' });
+    expect(tid('timeline-detail').getAttribute('data-kind')).toBe('marker');
+    expect(tid('timeline-detail').textContent).toContain('go @ f2');
+    const arg = tid('timeline-detail-marker-arg') as HTMLInputElement;
+    typeInto(arg, 'nope');
+    key(arg, 'Enter');
+    expect(tid('timeline-problem').textContent).toMatch(/^Not JSON/);
+    typeInto(arg, '[3]');
+    key(arg, 'Enter');
+    expect(markers(docs)[1]!.arg).toEqual([3]);
+  });
+});

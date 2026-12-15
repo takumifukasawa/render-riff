@@ -1425,7 +1425,7 @@ function TimelineViewBody({
           lanes under the pointer */}
       {target && (
         <div className="rr-tl-detail-bar" data-testid="timeline-detail-bar">
-          {!detail && pinnedDetail}
+          {!detail && (markerUi.detail ?? pinnedDetail)}
           {detail && (
             <TimelineDetail
               detail={detail}

@@ -51,6 +51,7 @@ import {
   unknownNameTip,
   type MarkerNameChoice,
 } from './marker-edit';
+import { TimelineDetailSection } from './TimelineDetail';
 import { hitTest, tickToX, type FlatRow, type Row, type Viewport } from './view-model';
 import { frameSnap, snapEditTick } from './view-model-time';
 
@@ -87,6 +88,8 @@ export type MarkerUi = {
   clearHover: () => void;
   doubleClickAt: (e: PointerAt) => boolean;
   overlay: ReactNode;
+  /** The detail bar's marker section (one marker selected), else null. */
+  detail: ReactNode;
 };
 
 type Rect = ReturnType<typeof rectOf>;
@@ -324,7 +327,66 @@ export function useMarkerUi(input: MarkerUiInput): MarkerUi {
     </>
   );
 
-  return { info, ctx, hoverAt, clearHover: () => setHover(null), doubleClickAt, overlay };
+  const sel = input.selection;
+  const one = sel.clips.length === 0 && sel.keys.length === 1 ? sel.keys[0]! : null;
+  const picked = one && isMarkerRef(one) ? findMarker(asset, one) : undefined;
+  const detail =
+    picked && input.target ? (
+      <TimelineDetailSection
+        kind="marker"
+        name={`${picked.marker.event} @ ${frameText(picked.marker.tick / input.tpf)}`}
+      >
+        <span className="rr-tl-detail-slot" data-slot="arg">
+          <span className="rr-tl-detail-label">Arg</span>
+          <MarkerArgField
+            key={picked.marker.id}
+            arg={picked.marker.arg}
+            onCommit={(text) => {
+              const a = parseMarkerArg(text);
+              if (!a.ok) return input.report(a.message);
+              const r = setMarkerOps(asset, one!, { arg: a.arg });
+              if (!r.ok) return input.report(r.message);
+              if (r.ops.length > 0) input.report(input.target!.apply(r.ops, 'Set marker arg'));
+            }}
+          />
+        </span>
+      </TimelineDetailSection>
+    ) : null;
+
+  return { info, ctx, hoverAt, clearHover: () => setHover(null), doubleClickAt, overlay, detail };
+}
+
+/** A frame number as the detail shows it (2 decimals when off-frame, 0037 §4.5). */
+const frameText = (f: number): string => `f${Number.isInteger(f) ? f : f.toFixed(2)}`;
+
+/** The detail bar's one-line JSON arg (commits on Enter / blur; a refusal keeps the old value). */
+function MarkerArgField(p: { arg: unknown; onCommit: (text: string) => void }) {
+  const [text, setText] = useState(() => formatMarkerArg(p.arg));
+  const [seen, setSeen] = useState(p.arg);
+  if (seen !== p.arg) {
+    setSeen(p.arg);
+    setText(formatMarkerArg(p.arg));
+  }
+  const commit = () => {
+    if (text !== formatMarkerArg(p.arg)) p.onCommit(text);
+  };
+  return (
+    <TextField
+      aria-label="Marker arg (JSON)"
+      size="sm"
+      placeholder="JSON, empty = none"
+      data-testid="timeline-detail-marker-arg"
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commit();
+        } else if (e.key === 'Escape') setText(formatMarkerArg(p.arg));
+      }}
+    />
+  );
 }
 
 export type MarkerPopoverProps = {
