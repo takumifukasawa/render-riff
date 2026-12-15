@@ -51,6 +51,27 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
   color: var(--vj-panel-fg);
 }
 
+/* optical vertical centring (UL1c): the glyphs' cap-height centre sits 0.5 px above the middle of
+   a 24 px box in every control (measured, report UL1c), so they read as "too high"; a text line
+   cannot sit exactly in the middle (cap height 9 px in a 24 px box, baseline on whole pixels), so
+   the pick is the half pixel BELOW. One top padding of --lab-optical-y moves the centred content
+   down by half of it. Set once here for the whole scope, not per component; text-box-trim would not
+   reach input values. Boxes whose kit padding / border is lopsided add their own amount so the
+   shift stays the same: the tab's 2 px underline, the chip's 2 px bottom padding. The strip variant of Tabs (no underline)
+   already measures 0 and is left alone. */
+.lab-next {
+  --lab-optical-y: 2px;
+}
+.lab-next :is(.rr-btn, .rr-text, .rr-select, .lnf-box) {
+  padding-top: var(--lab-optical-y);
+}
+.lab-next .rr-tab:not([data-variant='strip'] .rr-tab) {
+  padding-top: calc(var(--lab-optical-y) + var(--vj-border-w-strong));
+}
+.lab-next .rr-chip {
+  padding-top: calc(var(--lab-optical-y) + 2px);
+}
+
 /* focus: a 1 px ring right outside the box */
 .lab-next :focus-visible,
 .lab-next [data-force~='focus-visible'] {
@@ -230,7 +251,7 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup:is(.rr-lis
   gap: var(--vj-gap-related);
   height: var(--vj-size-control-sm);
   min-height: 0;
-  padding: 0 8px;
+  padding: var(--lab-optical-y) 8px 0;
   border-radius: 4px;
   color: var(--lab-pop-fg);
   white-space: nowrap;
@@ -479,13 +500,19 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup:is(.rr-lis
 
 /* drag tiers, inside the box (UL1c): ticks along the bottom edge (spacing = speed, slides with the
    drag) and three bars at the right end (top = x10, bottom = x0.1; the picked one is blue) */
-.lnf-box > .lnf-ticks {
+.lnf-box > span.lnf-ticks:not(#_) {
   top: auto;
   left: 0;
   right: 0;
   height: 3px;
+  background-image: repeating-linear-gradient(
+    90deg,
+    var(--lnf-tick, #4a4f56) 0 1px,
+    transparent 1px var(--lnf-gap)
+  );
+}
+.lnf-ticks {
   --lnf-gap: 8px;
-  background-image: repeating-linear-gradient(90deg, #4a4f56 0 1px, transparent 1px var(--lnf-gap));
 }
 .lnf-ticks[data-tier='1'] {
   --lnf-gap: 4px;
@@ -493,12 +520,8 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup:is(.rr-lis
 .lnf-ticks[data-tier='-1'] {
   --lnf-gap: 16px;
 }
-.lnf-ticks[data-tier]:not([data-tier='0']) {
-  background-image: repeating-linear-gradient(
-    90deg,
-    var(--vj-accent-line) 0 1px,
-    transparent 1px var(--lnf-gap)
-  );
+.lnf-ticks:not([data-tier='0']) {
+  --lnf-tick: var(--vj-accent-line);
 }
 .lnf-box > .lnf-tiers {
   top: 0;
