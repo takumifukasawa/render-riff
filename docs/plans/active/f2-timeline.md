@@ -363,3 +363,19 @@ User answers 2026-12-15 after the draft + Fable review (must 5 / should 9, appli
 - 2026-12-15: slice AT `--full` on 2ed87de0: pass=21 fail=3 (1262 s, load 15-18): format = the user's untracked sketches/timelines/*.timeline.json; vitest = SketchFiles U09 + acceleration spread from the user's uncommitted sketches/default/acceleration.glsl; e2e passed=300 failed=3: narrow, SC04 (tech-debt), window-split A11 (alone 27 passed). doctor FAIL 0. Final review running.
 - 2026-12-15: slice AT final review: spec 0/1/4, state 0/0/5 (no high). M1 the toolbar picker keeps the last query / collapsed Entities, so `+ Track` -> Enter does not add the Hierarchy selection. Fix task RA1 (M1, S2-S5, C1-C5).
 - 2026-12-15: RA1 merged (check pass=19 fail=1 = narrow, alone 26 passed; timeline-add-track / timeline-panel alone passed): all 10 review findings fixed. M1 query cleared after a pick + Entities opened with a selection; S2 Remove on the Scene params row disabled ("Remove each param track"); S3 unresolved empty row hint; S4 one label source; S5 budget with 120 extra entities (141 rows, windowed; p95 9.0 / 9.1 ms, thresholds unchanged); C1 / C5 row picker state dropped with its row, second `+` closes; C2 search on leaves / entity names only; C3 deleting a property track's last clip removes the track (activation / param keep their behaviour); C4 unused exports removed. 0036 amendment (S2, C3). Slice AT done.
+
+## Slice C: audio, tempo, events (decision 0037, 2026-12-15)
+
+Draft r1 -> Fable review (must 6 / should 15 / could 13, all applied) -> r2; user answered U1-U8 with every recommended option. Order: CA0 / CA1 / CA2 in parallel; then CA3, CA4, CA6; CA5 after CA4; CA7 after CA3; CA8 last (scopes in 0037).
+
+| ID | Task | Status |
+|---|---|---|
+| CA0 | panel seams (snapEditTick, lane-draw split, toolbar / pinned-row / picker / Detail slots), no behaviour change | todo |
+| CA1 | format + pure + runtime seams (tempo, audio.volume, beat helpers, marker pass, clockSource port, protocol types) | todo |
+| CA2 | audio files (main list / watch, `rr-audio:`, `project.listAudio`, Project panel audio kind) | todo |
+| CA3 | events runtime (runner firing, schema `events`) | todo |
+| CA4 | audio clock (`timeline-audio.ts`, anchor / hold / fallback, `avOffsetMs`, background sinkId none) | todo |
+| CA5 | audio row + waveform | todo |
+| CA6 | tempo + beat snap | todo |
+| CA7 | markers UI | todo |
+| CA8 | Show deck Elapsed, e2e with fixture wav, budget, docs | todo |
