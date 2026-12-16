@@ -54,3 +54,51 @@ export function applyStroke(
   const r = strokeRange(start, current);
   return before.map((v, i) => (inStroke(i, r) ? state : v));
 }
+
+/* ---- UL2d2: the switch knob stretches along its motion by speed ---- */
+
+/** Stretch per px/s of smoothed knob speed: width = base * (1 + STRETCH_K * |v|). */
+export const STRETCH_K = 0.004;
+/** The widest the knob gets, in knob widths. */
+export const STRETCH_MAX = 1.8;
+/** Time constant (s) of the velocity smoothing; it is also how fast the stretch relaxes. */
+export const VELOCITY_TAU = 0.05;
+/** Time constant (s) of the knob's ease to its end after a click / release. */
+export const KNOB_EASE_TAU = 0.08;
+
+/** One step of exponential smoothing of a signed velocity: `inst` is the speed of this frame. */
+export function smoothVelocity(prev: number, inst: number, dt: number, tau: number): number {
+  if (dt <= 0) return prev;
+  return prev + (inst - prev) * (1 - Math.exp(-dt / tau));
+}
+
+/** One step of an exponential ease of `pos` toward `target` (frame-rate independent). */
+export function easeToward(pos: number, target: number, dt: number, tau: number): number {
+  if (dt <= 0) return pos;
+  return pos + (target - pos) * (1 - Math.exp(-dt / tau));
+}
+
+/** The width factor (>= 1) for a velocity in px/s, capped at `max`. */
+export function stretchFactor(v: number, k = STRETCH_K, max = STRETCH_MAX): number {
+  return Math.max(1, Math.min(max, 1 + k * Math.abs(v)));
+}
+
+/**
+ * The knob's box in the track: `pos` = the round knob's left offset from the off end (px), `d` =
+ * its diameter, `inner` = the track's inner width, `v` = the smoothed velocity (px/s, + = toward
+ * the on end). The leading edge stays where the round knob's would be and the trailing edge lags,
+ * so the knob looks pulled toward the motion; the width never passes `inner` and the box stays
+ * inside the track. The height is not changed.
+ */
+export function knobBox(
+  pos: number,
+  v: number,
+  d: number,
+  inner: number,
+  k = STRETCH_K,
+  max = STRETCH_MAX,
+): { left: number; width: number } {
+  const width = Math.min(d * stretchFactor(v, k, max), Math.max(d, inner));
+  const left = v >= 0 ? pos + d - width : pos;
+  return { left: Math.max(0, Math.min(Math.max(0, inner - width), left)), width };
+}

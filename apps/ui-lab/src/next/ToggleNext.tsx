@@ -13,24 +13,31 @@
  *   left behind.
  */
 import {
+  useEffect,
   useRef,
   useState,
   type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
+  type RefObject,
   type ReactNode,
 } from 'react';
 import { SCRUB_THRESHOLD_PX } from '../kit';
 import { fieldStateAttrs, InvalidGlyph, type FieldStateProps } from './field-state';
 import {
   applyStroke,
+  easeToward,
   gestureAxis,
   inStroke,
+  KNOB_EASE_TAU,
+  knobBox,
   knobPos,
   rowAtY,
+  smoothVelocity,
   strokeRange,
   swipeState,
+  VELOCITY_TAU,
 } from './toggle-next-model';
 import { checkboxKey } from './tweak-keys';
 
@@ -147,6 +154,84 @@ function useToggleGesture(p: ToggleNextProps, swipe: boolean) {
   };
 }
 
+type KnobMotion = {
+  pos: number | null; // the round knob's offset from the off end (px)
+  vel: number; // smoothed, px/s
+  last: number;
+  raf: number;
+};
+
+/**
+ * UL2d2: moves the switch knob by requestAnimationFrame so it can stretch with its speed. While a
+ * swipe drags it (`dragFrac` 0..1) it follows the pointer; otherwise it eases to the value's end
+ * (click, release, keys). Styles are written to the knob element; once it settles they are cleared
+ * and the CSS position takes over. Reduced motion or disabled: no motion, the CSS position only.
+ */
+function useKnobMotion(
+  track: RefObject<HTMLElement | null>,
+  value: boolean,
+  dragFrac: number | null,
+  disabled: boolean | undefined,
+) {
+  const m = useRef<KnobMotion>({ pos: null, vel: 0, last: 0, raf: 0 });
+  const goal = useRef({ frac: value ? 1 : 0, follow: false });
+
+  useEffect(() => {
+    goal.current = { frac: dragFrac ?? (value ? 1 : 0), follow: dragFrac !== null };
+    const st = m.current;
+    const el = track.current;
+    const knob = el?.querySelector<HTMLElement>('.ltg-knob');
+    if (!el || !knob) return;
+    const travel = el.offsetWidth - el.offsetHeight;
+    const reduced =
+      typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (st.pos === null) st.pos = goal.current.frac * travel; // first render: no animation
+    if (disabled || reduced || travel <= 0) {
+      st.pos = goal.current.frac * Math.max(0, travel);
+      st.vel = 0;
+      return;
+    }
+    if (st.raf) return; // the running loop reads `goal`
+    const d = el.offsetHeight - 4;
+    const inner = el.offsetWidth - 4;
+    const clear = () => {
+      knob.style.left = '';
+      knob.style.width = '';
+    };
+    const frame = (t: number) => {
+      const dt = Math.min(0.05, Math.max(0, (t - st.last) / 1000));
+      st.last = t;
+      const g = goal.current;
+      const target = g.frac * travel;
+      const from = st.pos ?? target;
+      const next = g.follow ? target : easeToward(from, target, dt, KNOB_EASE_TAU);
+      st.vel = smoothVelocity(st.vel, dt > 0 ? (next - from) / dt : 0, dt, VELOCITY_TAU);
+      st.pos = next;
+      if (!g.follow && Math.abs(target - next) < 0.05 && Math.abs(st.vel) < 5) {
+        st.pos = target;
+        st.vel = 0;
+        st.raf = 0;
+        clear();
+        return;
+      }
+      const box = knobBox(next, st.vel, d, inner);
+      knob.style.left = `${2 + box.left}px`;
+      knob.style.width = `${box.width}px`;
+      st.raf = requestAnimationFrame(frame);
+    };
+    st.last = performance.now();
+    st.raf = requestAnimationFrame(frame);
+  }, [value, dragFrac, disabled, track]);
+
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(m.current.raf);
+      m.current.raf = 0;
+    },
+    [],
+  );
+}
+
 function ToggleBox({
   p,
   look,
@@ -157,12 +242,15 @@ function ToggleBox({
   children?: (knob: number | null) => ReactNode;
 }) {
   const g = useToggleGesture(p, look !== 'button');
+  const track = useRef<HTMLButtonElement>(null);
+  useKnobMotion(track, p.value, g.knob, p.disabled);
   const role = look === 'switch' ? 'switch' : look === 'checkbox' ? 'checkbox' : undefined;
   const style =
     g.knob === null ? undefined : ({ '--ltg-k': g.knob } as CSSProperties & Record<string, number>);
   return (
     <span className="ltg-row" data-look={look}>
       <button
+        ref={track}
         type="button"
         className={`ltg ltg-${look} lfs`}
         {...fieldStateAttrs(p)}
