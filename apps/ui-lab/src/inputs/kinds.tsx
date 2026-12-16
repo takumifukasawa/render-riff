@@ -13,6 +13,7 @@ import { CheckboxNext, FlatToggleNext, SwitchNext, ToggleStrokeNext } from '../n
 import { FramesNext, TimecodeNext } from '../next/TimeNext';
 import { formatTimecode, type TimeValue } from '../next/time-next-model';
 import type { AnyInputKind } from './input-kinds';
+import { KNOB_KIND } from './knob-kind';
 import { defineKind } from './VariantBoard';
 
 const pct = (x: number) => `${Math.round(x * 100)}`;
@@ -130,4 +131,4 @@ export const TIME_KIND = defineKind<TimeValue>({
   ],
 });
 
-export const INPUT_KINDS: readonly AnyInputKind[] = [COLOR_KIND, TOGGLE_KIND, TIME_KIND];
+export const INPUT_KINDS: readonly AnyInputKind[] = [COLOR_KIND, TOGGLE_KIND, TIME_KIND, KNOB_KIND];

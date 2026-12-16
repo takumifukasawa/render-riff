@@ -1,0 +1,256 @@
+/*
+ * UL2e: the Knob (KnobNext.tsx). A round knob of the control height in a row (32 px big) with a
+ * 270° track, the value arc in the accent and a pointer line; the number beside it shows on
+ * hover / focus / drag (reserved space, no layout shift). The fader (A, C) is a fixed overlay
+ * beside the knob. No container-type on .lkn or its parents here: it would become the containing
+ * block of the fixed fader.
+ */
+.lkn {
+  --lkn-d: var(--vj-size-control-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  height: var(--vj-size-control-sm);
+  vertical-align: middle;
+}
+.lkn[data-size='big'] {
+  --lkn-d: 32px;
+  height: 32px;
+}
+.lab-next .lkn-knob {
+  flex: none;
+  box-sizing: border-box;
+  width: var(--lkn-d);
+  height: var(--lkn-d);
+  border-radius: 50%;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+}
+.lab-next .lkn-knob:focus-visible {
+  outline: var(--vj-ring-w) solid var(--vj-focus-ring);
+  outline-offset: 1px;
+}
+.lkn-knob svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.lkn-body {
+  fill: var(--vj-input-bg);
+}
+.lkn-knob:hover .lkn-body,
+.lkn[data-dragging] .lkn-body {
+  fill: var(--vj-input-hover);
+}
+.lkn-track,
+.lkn-value {
+  fill: none;
+  stroke-width: 12;
+}
+.lkn-track {
+  stroke: var(--vj-control-bg);
+}
+.lkn-value {
+  stroke: var(--vj-accent);
+}
+.lkn-pointer {
+  stroke: var(--vj-panel-fg);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+.lkn-bar-bg {
+  fill: var(--vj-control-bg);
+}
+.lkn-bar {
+  fill: var(--vj-accent-line);
+}
+
+/* the number: reserved, shown on hover / focus / drag (hidden while the fader shows it) */
+.lkn-readout {
+  flex: none;
+  min-width: 3ch;
+  color: var(--vj-panel-fg-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  transition: opacity var(--vj-motion-base);
+  pointer-events: none;
+}
+.lkn:is(:hover, :focus-within, [data-dragging]):not(
+    [data-open],
+    :has([data-field-state='disabled'])
+  )
+  .lkn-readout {
+  opacity: 1;
+}
+
+/* disabled: no fill, a line around, the arc dim grey; invalid: the shared ring (field-state.css)
+   follows the round box */
+.lkn-knob[data-field-state='disabled'] .lkn-body {
+  fill: transparent;
+}
+.lkn-knob[data-field-state='disabled'] .lkn-value {
+  stroke: var(--vj-panel-fg-inert);
+  opacity: 0.45;
+}
+.lkn-knob[data-field-state='disabled'] .lkn-pointer {
+  stroke: var(--vj-panel-fg-inert);
+}
+
+/* typed entry (Enter): a small field after the knob, ƒ = expressions in x */
+.lkn-typing {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 6em;
+  min-width: 0;
+  height: var(--vj-size-control-sm);
+}
+.lkn-fx {
+  position: absolute;
+  left: 4px;
+  color: var(--vj-icon-fg);
+  font:
+    italic 12px Georgia,
+    serif;
+  pointer-events: none;
+}
+.lab-next .lkn-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 0 4px 0 14px;
+  border: 0;
+  border-radius: var(--vj-radius-control);
+  outline: var(--vj-ring-w) solid var(--vj-focus-ring);
+  outline-offset: 0;
+  background: var(--vj-input-bg);
+  color: var(--vj-panel-fg);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+/* the fader overlay */
+.lkn-fader {
+  position: fixed;
+  z-index: 50;
+  box-sizing: border-box;
+  border-radius: var(--vj-radius-control);
+  background: rgb(36 38 41 / 0.97);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
+  touch-action: none;
+  user-select: none;
+  pointer-events: none;
+}
+.lkn-fader[data-absolute] {
+  cursor: ns-resize;
+  pointer-events: auto;
+}
+.lkn-fader-readout {
+  position: absolute;
+  top: 3px;
+  right: 0;
+  left: 0;
+  color: var(--vj-panel-fg);
+  font-size: 10px;
+  line-height: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.lkn-fader-track {
+  position: absolute;
+  left: 11px;
+  width: 8px;
+  border-radius: 2px;
+  background: var(--vj-control-bg);
+}
+.lkn-fader-fill {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 2px;
+  background: var(--vj-accent-soft);
+}
+.lkn-fader-snap {
+  position: absolute;
+  inset: 0;
+  background-image: linear-gradient(to bottom, var(--vj-accent-line) 1px, transparent 1px);
+  background-repeat: repeat-y;
+  opacity: 0.6;
+}
+/* 0 / 0.5 / 1 marks at the left, the default as a notch at the right */
+.lkn-fader-mark,
+.lkn-fader-default,
+.lkn-fader-line {
+  position: absolute;
+  transform: translateY(-50%);
+}
+.lkn-fader-mark {
+  left: -6px;
+  width: 4px;
+  height: 1px;
+  background: var(--vj-panel-fg-inert);
+}
+.lkn-fader-default {
+  right: -5px;
+  width: 0;
+  height: 0;
+  border-top: 3px solid transparent;
+  border-right: 4px solid var(--vj-panel-fg-muted);
+  border-bottom: 3px solid transparent;
+}
+.lkn-fader-line {
+  left: -4px;
+  right: -4px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--vj-accent);
+}
+/* the speed gauge at the right edge (centre notch = x1; the marker moves with the factor) */
+.lkn-fader-speed {
+  position: absolute;
+  right: 2px;
+  width: 2px;
+  border-radius: 1px;
+  background: #4a4f56;
+}
+.lkn-fader-speed::before {
+  position: absolute;
+  top: 50%;
+  left: -1px;
+  width: 4px;
+  height: 1px;
+  background: #4a4f56;
+  content: '';
+}
+.lkn-fader-speed i {
+  position: absolute;
+  left: -2px;
+  width: 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--vj-accent-line);
+  transform: translateY(-50%);
+}
+.lkn-fader-speed[data-x1] i {
+  background: #6b7079;
+}
+.lkn-fader-speed:is([data-key], [data-locked]) {
+  background: rgb(74 79 86 / 0.45);
+}
+.lkn-fader-speed[data-locked] i {
+  outline: 1px solid var(--vj-accent-line);
+  outline-offset: 1px;
+}
+
+/* the card shows a row-size knob and a big one side by side */
+.lkn-pair {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
