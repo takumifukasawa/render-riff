@@ -16,7 +16,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { Tabs } from '../kit';
 import { placePopover } from './color-next-model';
-import { fieldStateAttrs, InvalidGlyph, type FieldStateProps } from './field-state';
+import { fieldStateAttrs, type FieldStateProps } from './field-state';
 import { NumberFieldNext } from './NumberFieldNext';
 import { tickGap, type NumberSpec } from './number-field-next-model';
 import {
@@ -192,7 +192,6 @@ export function TimecodeNext(p: TimeNextProps & { clock?: boolean }) {
             if (f !== null) emit(f);
           }}
         />
-        {p.invalid && <InvalidGlyph end />}
       </div>
     ) : (
       <div
@@ -247,7 +246,6 @@ export function TimecodeNext(p: TimeNextProps & { clock?: boolean }) {
             </span>
           ))}
         </span>
-        {p.invalid && !p.disabled && !dragging && <InvalidGlyph end />}
         {scrub.drag && (
           <span
             className="ltc-ticks"

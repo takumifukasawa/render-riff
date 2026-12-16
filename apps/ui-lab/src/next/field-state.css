@@ -1,7 +1,7 @@
 /*
  * UL2a5: the shared disabled / invalid look of the next inputs (field-state.tsx). `.lfs` = a field
  * box with a fill; `.lfs-row` = a row whose parts style themselves (kit TextField / Select carry
- * :disabled / aria-invalid, next.css), so the row only dims its swatch and holds the glyph.
+ * :disabled / aria-invalid, next.css), so the row only dims its swatch.
  */
 
 /* disabled (research rule 2): no fill, a 1 px line, the inert grey, cursor not-allowed */
@@ -38,26 +38,7 @@
   outline-offset: 1px;
 }
 
-/* the ⚠ glyph at the end of the field (10 px: fits a 16 px control) */
-.lfs-warn {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  color: var(--lab-status-error);
-  pointer-events: none;
-}
-.lfs-warn svg {
-  width: 10px;
-  height: 10px;
-}
-/* absolute at the right end of a box / text field wrap */
-.lfs-end {
-  position: absolute;
-  top: 0;
-  right: 5px;
-  bottom: 0;
-}
-/* a kit text field with the glyph inside its right end */
+/* a kit text field in a row wrapper */
 .lfs-wrap {
   position: relative;
   display: inline-flex;
@@ -67,7 +48,4 @@
   flex: 1 1 0;
   width: 100%;
   min-width: 0;
-}
-.lab-next .lfs-wrap[data-field-state='invalid'] > .rr-text {
-  padding-right: 18px;
 }

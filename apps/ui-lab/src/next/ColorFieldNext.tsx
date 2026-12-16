@@ -6,7 +6,7 @@
  */
 import { useState } from 'react';
 import { parseHexColor, TextField } from '../kit';
-import { InvalidGlyph, rowStateAttrs, type FieldStateProps } from './field-state';
+import { rowStateAttrs, type FieldStateProps } from './field-state';
 
 export type ColorFieldNextProps = FieldStateProps & {
   value: string;
@@ -63,7 +63,6 @@ export function ColorFieldNext(p: ColorFieldNextProps) {
             else if (e.key === 'Escape') revert();
           }}
         />
-        {invalid && <InvalidGlyph end />}
       </span>
     </span>
   );

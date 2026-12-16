@@ -74,11 +74,8 @@ describe('ui-lab pages render', () => {
     for (const title of ['NumberField', 'Slider', 'ColorField']) {
       const next = host.querySelectorAll(`section[aria-label="${title}"] .lab-panel`)[1]!;
       expect(next.querySelector('[data-field-state="disabled"]')).not.toBeNull();
-      expect(
-        next.querySelector(
-          '[data-field-state="invalid"] .lfs-warn, [data-field-state="invalid"] ~ .lfs-warn',
-        ),
-      ).not.toBeNull();
+      expect(next.querySelector('[data-field-state="invalid"]')).not.toBeNull();
+      expect(next.querySelector('.lfs-warn')).toBeNull();
     }
   });
 
@@ -144,7 +141,7 @@ describe('ui-lab pages render', () => {
           (el as HTMLButtonElement).disabled === true || el.getAttribute('tabindex') === '-1',
         ).toBe(true);
       expect(cells[2]!.querySelector('[data-field-state="invalid"]')).not.toBeNull();
-      expect(cells[2]!.querySelector('.lfs-warn')).not.toBeNull();
+      expect(cells[2]!.querySelector('.lfs-warn')).toBeNull();
     }
   });
 
@@ -170,7 +167,7 @@ describe('ui-lab pages render', () => {
       expect(n!.querySelector('[data-field-state]')).toBeNull();
       expect((d!.querySelector('button.ltg') as HTMLButtonElement).disabled).toBe(true);
       expect(i!.querySelector('[data-field-state="invalid"]')).not.toBeNull();
-      expect(i!.querySelector('.lfs-warn')).not.toBeNull();
+      expect(i!.querySelector('.lfs-warn')).toBeNull();
     }
   });
 
@@ -199,7 +196,7 @@ describe('ui-lab pages render', () => {
     for (const t of trios) {
       const [, d, i] = [...t.querySelectorAll('.lab-state-cell')];
       expect(d!.querySelector('[data-field-state="disabled"]')).not.toBeNull();
-      expect(i!.querySelector('.lfs-warn')).not.toBeNull();
+      expect(i!.querySelector('.lfs-warn')).toBeNull();
     }
   });
 

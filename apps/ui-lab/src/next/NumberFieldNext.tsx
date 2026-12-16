@@ -40,7 +40,7 @@ import {
 } from './number-field-next-model';
 import { detectPlatform, dragScale, keyNames, numberFocusKey, type HeldKeys } from './tweak-keys';
 import { useDragKeys } from './use-drag-keys';
-import { fieldStateAttrs, InvalidGlyph, type FieldStateProps } from './field-state';
+import { fieldStateAttrs, type FieldStateProps } from './field-state';
 
 const PLATFORM = detectPlatform();
 const KEYS = keyNames(PLATFORM);
@@ -216,7 +216,6 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
           }}
           onBlur={() => done(true)}
         />
-        {p.invalid && <InvalidGlyph end />}
       </div>
     );
   }
@@ -301,7 +300,6 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
           {shown}
           {spec.unit && <span className="lnf-unit">{spec.unit}</span>}
         </span>
-        {p.invalid && !p.disabled && !drag && <InvalidGlyph end />}
         {drag && (
           <>
             <span

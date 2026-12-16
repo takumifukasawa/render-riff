@@ -24,7 +24,7 @@ import {
   type ReactNode,
 } from 'react';
 import { SCRUB_THRESHOLD_PX } from '../kit';
-import { fieldStateAttrs, InvalidGlyph, type FieldStateProps } from './field-state';
+import { fieldStateAttrs, type FieldStateProps } from './field-state';
 import {
   applyStroke,
   easeToward,
@@ -273,7 +273,6 @@ function ToggleBox({
       >
         {children?.(g.knob)}
       </button>
-      {p.invalid && !p.disabled && <InvalidGlyph />}
     </span>
   );
 }

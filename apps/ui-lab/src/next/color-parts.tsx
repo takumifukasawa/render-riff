@@ -10,7 +10,7 @@ import { formatHex, formatOpaqueHex, hsvaFromHex, type Hsva } from './color-next
 import { tickGap } from './number-field-next-model';
 import { SnapIcon } from './NumberFieldNext';
 import type { ScrubDrag } from './use-scrub';
-import { InvalidGlyph, rowStateAttrs, type FieldStateProps } from './field-state';
+import { rowStateAttrs, type FieldStateProps } from './field-state';
 
 export type ColorNextProps = FieldStateProps & {
   /** Accessible name ("Base colour"). */
@@ -71,7 +71,6 @@ export function HexInput(p: HexInputProps) {
           }
         }}
       />
-      {invalid && <InvalidGlyph end />}
     </span>
   );
 }

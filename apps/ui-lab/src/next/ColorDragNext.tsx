@@ -35,7 +35,7 @@ import {
 } from './color-next-model';
 import { focusStepSize, heldColorChannel, type HeldKeys } from './tweak-keys';
 import { useScrub } from './use-scrub';
-import { fieldStateAttrs, InvalidGlyph, rowStateAttrs } from './field-state';
+import { fieldStateAttrs, rowStateAttrs } from './field-state';
 
 /** ↑ ↓ cycle: the HSVA bands, then R G B (shown as R G B A). */
 const KEY_CYCLE: ChannelSet = [...CHANNELS, 'r', 'g', 'b'];
@@ -143,7 +143,6 @@ export function ColorDragNext(p: ColorNextProps) {
     >
       <Swatch value={p.value} label={p.label} />
       <span className="lcd-text">{formatHex(p.value)}</span>
-      {p.invalid && !p.disabled && <InvalidGlyph />}
       <span className="lcd-channels" ref={indicator} aria-hidden="true">
         {shownBands.map((ch) => (
           <span

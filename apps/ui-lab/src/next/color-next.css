@@ -441,21 +441,12 @@ button.lcn-swatch[aria-expanded='true'] {
 }
 
 /* ---------- UL2a6: narrow fields drop parts in a fixed order ----------
-   ⚠ first (the red ring stays), then B's channel strip shrinks (flex, above) down to 14 px and
+   B's channel strip shrinks (flex, above) down to 14 px and
    hides, and the hex text is cut with an ellipsis last. .lcd and .lcn-row are size containers. */
 .lcd > .lcd-text {
   /* natural width; shrinks (nearly) only after the channel strip is at its minimum */
   flex: 1 1 auto;
   flex-shrink: 0.001;
-}
-@container (max-width: 13em) {
-  .lcd > .lfs-warn,
-  .lcn-row .lfs-warn {
-    display: none;
-  }
-  .lab-next .lcn-row .lfs-wrap[data-field-state='invalid'] > .rr-text {
-    padding-right: var(--vj-space-2);
-  }
 }
 @container (max-width: 8.5em) {
   .lcd > .lcd-channels {
