@@ -29,7 +29,7 @@
 | UL2a | Inputs lab の場（値の種類ごとに A / B / C の試作を並べ、1 つの値を共有する）と、色の入力 3 通り（A: ポップオーバーのピッカー、B: 欄の中のドラッグ、C: 行の下に開く帯） | 済み（実装、ユーザーの選択待ち） |
 | UL2b | Inputs lab: 選択肢（Select、2〜4 択、Chip の追加） | 未着手 |
 | UL2c | Inputs lab: ベクトル / 角度 | 未着手 |
-| UL2d | Inputs lab: On / Off と時間（TextField の消す / 間違いの表示もここで扱う） | 未着手 |
+| UL2d | Inputs lab: On / Off（A Switch、B Checkbox、C 平たい塗りのボタン、複数行のストローク）と時間（A タイムコード、B フレーム数、C 時計の overlay）。TextField の消す / 間違いの表示は未着手 | 済み（実装、ユーザーの選択待ち） |
 
 ## 決定ログ
 
@@ -43,3 +43,4 @@
 - 2026-12-15: UL1b（ユーザーが 5180 を見ての手直し）: (1) 目標の列のメニューと開くボタンを作り直した。ボタンは灰の塗り + chevron にし、状態は小さな件数の丸（エラーの赤はその丸だけ）で示す。kit の ChipRow のボタンの文字（「More (3) ▾」）は CSS で変えられないので、kit の寸法合わせ（`fitChips` / `useFit`）を使う `next/ChipRowNext.tsx` を ui-lab に置いた。メニューの項目は先頭に固定幅の列を持ち、状態を色の点で示す。portal で body に出た popup には `.lab-next` のトークンが届かないので、同じトークンを `body:has(...) > .rr-popup` にも置いた。(2) 比較の列を中身の最小幅より狭くしないようにし、1180 px 未満では行の題を 2 つのセルの上に移した（Tabs の「Frame Debugger」が切れていた）。(3) 目標の列の NumberField、Slider、Inspector の数値を `NumberFieldNext` にした。
 - 2026-12-15: UL2a を実装した。ページに「Inputs lab」（`#inputs`）を足した。値の種類は `src/inputs/kinds.tsx` のデータで、`defineKind(...)` を 1 つ足すと次の種類（UL2b〜d）の行ができる。各行は A / B / C のカードと、Inspector の行の大きさで 3 つを並べたパネルを持ち、3 つは 1 つの値を共有する。色の値は HSV + アルファで持ち（`next/color-next-model.ts`）、グレーや黒を通っても色相を失わない。B と C のドラッグは NumberFieldNext と同じ速さの規則（`speedExp`）と目盛りの帯を使う（`next/use-scrub.ts`）。手がかりに言葉は使わず、名前は `aria-label` / `title` にだけ置いた。
 - 2026-12-16: UL2a5 を実装した。Tweeq の修飾キーを 1 つのキー表（`next/tweak-keys.ts`、単体テストあり）にまとめ、すべての入力が使う。ドラッグ中は Shift = x10、Alt / Option = x0.1、Q = スナップで、ドラッグ中だけ window でキーを読むので途中で押しても効く。数値欄は ↑ ↓ = 1 step、Shift = スナップ幅、Alt = 0.1 step、Cmd+=（macOS 以外は Ctrl+=）= 式の入力。色 B はドラッグ中に Shift / H・S・V・Alt / A・R・G・B で channel を選び（RGB を色のモデルに足した）、表示の帯もキーに従う。帯・面・輪・円盤も Shift / Alt / Q に従う。キーの効きは速さのゲージの端の印・目盛り・磁石の小さな印で見える。Position / Angle / Time / Checkbox のキーもデータだけ先に置いた。あわせて全 next 入力に `disabled` / `invalid` を共通の helper と CSS（`next/field-state.tsx`, `field-state.css`）で入れ、Inputs lab に状態の切り替えと 3 状態を並べたパネルを足した。
+- 2026-12-16: UL2d を実装した。Inputs lab に「On / Off」と「Time」の行を足した。On / Off（`next/ToggleNext.tsx`、`toggle-next-model.ts`）は Tweeq の InputSwitch / InputCheckbox に揃え、押して離すと切り替わり、横のドラッグで右 = On、左 = Off になる（離すまで行き来でき、Switch のつまみはポインタに付いて動き、離すと端に戻る）。C は Ableton 風の四角いボタンで、On はアクセントの塗りになる。フォーカス中は T Y 1 P = On、F N 0 M = Off。5 行の列を縦にドラッグすると、最初の 1 つが取った状態を通った行すべてに入れ、通った行は短く光る（戻ると元に戻る）。時間（`next/TimeNext.tsx`、`time-next-model.ts`）は値をフレーム数と 24 / 30 / 60 fps で持つ。A は HH:MM:SS:FF の区切りごとに横ドラッグでその単位を変え（数値欄と同じ縦の速さと Shift / Alt）、ドラッグ中に H M S F で単位を選び、Q で繰り上がり無しにする。クリックで文字入力、右クリックでタイムコードとフレーム数を切り替える。B は NumberFieldNext のフレーム数（Q と Shift+↑ は 1 秒刻み）で、hover / focus 中に欄の中へタイムコードを小さく出す。C は A に、ドラッグ中だけ時計の overlay（選んだ単位の針がアクセント）を足した。カードに固定の値を持たない部品のために `InputKind.extras` を足した。TextField の消す / 間違いの表示はまだ扱っていない。
