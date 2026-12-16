@@ -9,6 +9,8 @@
 //     (the package graph, decision 0030 §2 / §4 C7).
 //  5. (X1-7) apps/desktop `dependencies` (also optional / peer, RX1) lists no @render-riff/* package
 //     (they are bundled: devDependencies).
+//  6. (K1) standalone libraries (STANDALONE): @render-riff/riff-ui imports only its peer `react` and
+//     its own files, and only apps/ui-lab uses it (until the desktop migration; decision 0038).
 // Usage: node scripts/check-package-deps.mjs [repoRoot]   (exit 1 with a fix hint per violation)
 import console from 'node:console';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -49,6 +51,13 @@ export const RUNTIME_ALLOWLIST = {
   // decision 0030 §2 / X1-6 (RX1): WebGPU types and the host <-> pass contract only; the timeline
   // clock fields are a structural copy, not an import of @render-riff/timeline
   '@render-riff/gpu-pass': [],
+};
+
+// K1 (decision 0038): libraries that will move to their own repository. `deps` = the only packages
+// their library code may import (besides their own files); `consumers` = the only workspace
+// directories that may import them.
+export const STANDALONE = {
+  '@render-riff/riff-ui': { deps: ['react'], consumers: ['apps/ui-lab'] },
 };
 
 // import ... from 'x' | export ... from 'x' | import 'x' | import('x') | import(`x`) | require('x')
@@ -149,12 +158,19 @@ export function packageDepViolations(root) {
     ]);
     const dev = new Set(Object.keys(pj.devDependencies ?? {}));
     const browser = pj.renderRiff?.env === 'browser';
-    const allow = RUNTIME_ALLOWLIST[pj.name];
-    if (allow)
+    const standalone = STANDALONE[pj.name];
+    const allow = RUNTIME_ALLOWLIST[pj.name] ?? standalone?.deps;
+    if (allow && !standalone)
       for (const d of runtime)
         if (!allow.includes(d))
           violations.push(
             `${relative(root, join(dir, 'package.json'))}: ${pj.name} may depend only on ${allow.join(', ') || 'nothing'} at runtime (package graph, decision 0030 §2 / C7; scripts/check-package-deps.mjs RUNTIME_ALLOWLIST, docs/architecture.md); got ${d}. Move neutral data it needs into @render-riff/features (or the package it may read), or inject it through an interface the package declares.`,
+          );
+    if (standalone)
+      for (const d of runtime)
+        if (!standalone.deps.includes(d))
+          violations.push(
+            `${relative(root, join(dir, 'package.json'))}: ${pj.name} is a standalone library (decision 0038) and may depend only on ${standalone.deps.join(', ')} at runtime; got ${d}. Move the code it needs into packages/${name}/src, or let the caller pass it in (a prop or an argument).`,
           );
     for (const d of [...runtime, ...dev])
       if (APP_PKGS.has(d))
@@ -176,7 +192,9 @@ export function packageDepViolations(root) {
           const target = resolve(dirname(file), spec);
           if (target !== dir && !target.startsWith(dir + sep))
             violations.push(
-              `${at} leaves packages/${name}/ (${relative(root, target)}). Packages never import apps/* or another package by path: move the code into a package and depend on it by name.`,
+              standalone
+                ? `${at} leaves packages/${name}/ (${relative(root, target)}). ${pj.name} is a standalone library (decision 0038): it imports only its own files and ${standalone.deps.join(', ')}. Move the code into packages/${name}/src, or let the caller pass it in.`
+                : `${at} leaves packages/${name}/ (${relative(root, target)}). Packages never import apps/* or another package by path: move the code into a package and depend on it by name.`,
             );
           continue;
         }
@@ -196,6 +214,12 @@ export function packageDepViolations(root) {
           continue;
         }
         if (p === pj.name) continue;
+        if (standalone && !isTest && !devOk && !standalone.deps.includes(p)) {
+          violations.push(
+            `${at}: ${pj.name} is a standalone library (decision 0038) and imports only ${standalone.deps.join(', ')} and its own files. Move the code into packages/${name}/src, or let the caller pass it in (a prop or an argument).`,
+          );
+          continue;
+        }
         if (runtime.has(p)) continue;
         if (isTest && p === 'vitest') continue;
         if (devOk && dev.has(p)) continue;
@@ -210,6 +234,74 @@ export function packageDepViolations(root) {
     }
   }
 
+  return violations;
+}
+
+/** The workspace directories (apps/*, packages/*, tools/*) with their package.json. */
+function workspaceDirs(root) {
+  const out = [];
+  for (const top of ['apps', 'packages', 'tools']) {
+    let names;
+    try {
+      names = readdirSync(join(root, top));
+    } catch {
+      continue;
+    }
+    for (const name of names.sort()) {
+      const dir = join(root, top, name);
+      try {
+        out.push({
+          dir,
+          rel: `${top}/${name}`,
+          pj: JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')),
+        });
+      } catch {
+        // not a JS workspace
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * K1: a standalone library (STANDALONE) is used only by its listed consumers: no other workspace
+ * declares it or imports it by name or by a path into its directory.
+ */
+export function standaloneConsumerViolations(root) {
+  const violations = [];
+  const all = workspaceDirs(root);
+  for (const [lib, { consumers }] of Object.entries(STANDALONE)) {
+    const home = all.find((w) => w.pj.name === lib);
+    const needles = [lib, ...(home ? [home.rel.split('/').pop()] : [])];
+    const fix = `only ${consumers.join(', ')} may use ${lib} (decision 0038; scripts/check-package-deps.mjs STANDALONE). Remove the import, or, when this workspace is meant to use the library, add it to STANDALONE consumers together with a decision record.`;
+    for (const w of all) {
+      if (w.pj.name === lib || consumers.includes(w.rel)) continue;
+      for (const field of [
+        'dependencies',
+        'devDependencies',
+        'peerDependencies',
+        'optionalDependencies',
+      ])
+        if (w.pj[field]?.[lib])
+          violations.push(`${w.rel}/package.json: ${lib} is listed under ${field}; ${fix}`);
+      for (const file of walk(w.dir)) {
+        const raw = readFileSync(file, 'utf8');
+        // an import of the library by name or by a path into its directory names one of these
+        if (!needles.some((n) => raw.includes(n))) continue;
+        const src = stripComments(raw);
+        for (const m of src.matchAll(SPEC_RE)) {
+          const spec = m[1] ?? m[2] ?? m[3] ?? m[4];
+          if (!spec) continue;
+          const byName = pkgName(spec) === lib;
+          const target = spec.startsWith('.') ? resolve(dirname(file), spec) : null;
+          const byPath =
+            !!home && !!target && (target === home.dir || target.startsWith(home.dir + sep));
+          if (byName || byPath)
+            violations.push(`${relative(root, file)}: import '${spec}'; ${fix}`);
+        }
+      }
+    }
+  }
   return violations;
 }
 
@@ -237,7 +329,11 @@ export function desktopRuntimeDepViolations(root) {
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
   const repoRoot = resolve(process.argv[2] ?? '.');
-  const violations = [...packageDepViolations(repoRoot), ...desktopRuntimeDepViolations(repoRoot)];
+  const violations = [
+    ...packageDepViolations(repoRoot),
+    ...desktopRuntimeDepViolations(repoRoot),
+    ...standaloneConsumerViolations(repoRoot),
+  ];
   if (violations.length > 0) {
     console.error(`package dependency direction: ${violations.length} violation(s)`);
     for (const v of violations) console.error(`  - ${v}`);

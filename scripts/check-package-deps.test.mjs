@@ -2,7 +2,7 @@
 // dependency outside a package's RUNTIME_ALLOWLIST entry (features -> params, scene only; scene and
 // params depend on nothing; render-graph may read the catalogue), plus the older rules (no apps/*,
 // declared dependencies only).
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -10,6 +10,8 @@ import {
   desktopRuntimeDepViolations,
   packageDepViolations,
   RUNTIME_ALLOWLIST,
+  standaloneConsumerViolations,
+  STANDALONE,
 } from './check-package-deps.mjs';
 
 const roots = [];
@@ -197,5 +199,105 @@ describe('desktopRuntimeDepViolations (X1-7)', () => {
     const root = mkdtempSync(join(tmpdir(), 'desk-none-'));
     roots.push(root);
     expect(desktopRuntimeDepViolations(root)).toEqual([]);
+  });
+});
+
+describe('standalone library riff-ui (K1, decision 0038)', () => {
+  const RIFF = '@render-riff/riff-ui';
+  /** riff-ui with `src` and the given apps: `{ dir: { name, deps, src } }` */
+  function withRiff(src, apps = {}) {
+    const root = repo({
+      'riff-ui': { name: RIFF, src },
+      params: { name: '@render-riff/params' },
+    });
+    const pj = JSON.parse(readFileSync(join(root, 'packages', 'riff-ui', 'package.json'), 'utf8'));
+    writeFileSync(
+      join(root, 'packages', 'riff-ui', 'package.json'),
+      JSON.stringify({ ...pj, peerDependencies: { react: '>=18' } }),
+    );
+    for (const [dir, a] of Object.entries(apps)) {
+      mkdirSync(join(root, dir, 'src'), { recursive: true });
+      writeFileSync(
+        join(root, dir, 'package.json'),
+        JSON.stringify({ name: a.name, dependencies: a.deps ?? {} }),
+      );
+      writeFileSync(join(root, dir, 'src', 'main.ts'), a.src ?? 'export {};\n');
+    }
+    return root;
+  }
+
+  it('declares react as its only dependency and apps/ui-lab as its only user', () => {
+    expect(STANDALONE[RIFF]).toEqual({ deps: ['react'], consumers: ['apps/ui-lab'] });
+  });
+
+  it('passes react and its own files', () => {
+    const root = withRiff("import { useRef } from 'react';\nimport { x } from './x';\n");
+    expect(packageDepViolations(root)).toEqual([]);
+  });
+
+  it('fails an import from apps/, another render-riff package or a path outside the package', () => {
+    const root = withRiff(
+      [
+        "import { a } from '../../../apps/desktop/src/kit';",
+        "import { b } from '@render-riff/params';",
+        "import { c } from '../../params/src/index';",
+        '',
+      ].join('\n'),
+    );
+    const v = packageDepViolations(root);
+    expect(v).toHaveLength(3);
+    for (const line of v) {
+      expect(line).toContain('standalone library (decision 0038)');
+      expect(line).toContain('Move the code into packages/riff-ui/src');
+    }
+  });
+
+  it('fails a runtime dependency other than react', () => {
+    const root = withRiff('export {};\n');
+    const f = join(root, 'packages', 'riff-ui', 'package.json');
+    const pj = JSON.parse(readFileSync(f, 'utf8'));
+    writeFileSync(f, JSON.stringify({ ...pj, dependencies: { '@render-riff/params': '*' } }));
+    const v = packageDepViolations(root);
+    expect(
+      v.some((l) => l.includes('may depend only on react at runtime; got @render-riff/params')),
+    ).toBe(true);
+  });
+
+  it('only apps/ui-lab may import it, by name or by path', () => {
+    const root = withRiff('export {};\n', {
+      'apps/ui-lab': {
+        name: '@render-riff/ui-lab',
+        src: "import { x } from '@render-riff/riff-ui';\n",
+      },
+      'apps/desktop': {
+        name: '@render-riff/desktop',
+        deps: { [RIFF]: '*' },
+        src: "import { x } from '@render-riff/riff-ui';\nimport { y } from '../../../packages/riff-ui/src/theme';\n",
+      },
+    });
+    const v = standaloneConsumerViolations(root);
+    expect(v).toHaveLength(3);
+    expect(v[0]).toContain(
+      'apps/desktop/package.json: @render-riff/riff-ui is listed under dependencies',
+    );
+    expect(v[1]).toContain("import '@render-riff/riff-ui'");
+    expect(v[2]).toContain("import '../../../packages/riff-ui/src/theme'");
+    for (const line of v) expect(line).toContain('only apps/ui-lab may use @render-riff/riff-ui');
+  });
+
+  it('a vitest.config file may import devDependencies, like vite.config (K1)', () => {
+    const root = withRiff('export {};\n');
+    const dir = join(root, 'packages', 'riff-ui');
+    const pj = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+    writeFileSync(
+      join(dir, 'package.json'),
+      JSON.stringify({ ...pj, devDependencies: { vitest: '*' } }),
+    );
+    writeFileSync(join(dir, 'vitest.config.ts'), "import { defineConfig } from 'vitest/config';\n");
+    expect(packageDepViolations(root)).toEqual([]);
+  });
+
+  it('passes the real repository', () => {
+    expect(standaloneConsumerViolations(join(import.meta.dirname, '..'))).toEqual([]);
   });
 });
