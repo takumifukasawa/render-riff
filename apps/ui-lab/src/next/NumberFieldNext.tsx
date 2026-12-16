@@ -29,7 +29,8 @@ import {
   keyStepValue,
   pressMode,
   snapTo,
-  speedExp,
+  dragExp,
+  rebasesVertical,
   stepValue,
   tickGap,
   tidy,
@@ -65,6 +66,9 @@ type Press = {
   x: number;
   x0: number;
   y0: number;
+  /** last pointer y, and the key part of the speed last applied (re-bases y0 on a release) */
+  y: number;
+  keyExp: number;
   dy: number;
   v: number;
   start: number;
@@ -89,7 +93,12 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
   /** the drag's feedback and emitted value for the held keys (pr.v stays unsnapped) */
   const apply = (pr: Press, held: HeldKeys) => {
     const k = dragScale(held);
-    const exp = speedExp(pr.dy, {}) + k.exp;
+    if (rebasesVertical(pr.keyExp, k.exp)) {
+      pr.y0 = pr.y;
+      pr.dy = 0;
+    }
+    pr.keyExp = k.exp;
+    const exp = dragExp(pr.dy, k.exp);
     const snapped = p.snap || k.snap ? snapTo(pr.v, spec.snap) : pr.v;
     p.onChange(clampValue(spec, tidy(snapped)));
     setDrag({ exp: exp === 0 ? 0 : exp, keyExp: k.exp, snap: k.snap, offset: pr.x - pr.x0 });
@@ -120,6 +129,8 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
       x: e.clientX,
       x0: e.clientX,
       y0: e.clientY,
+      y: e.clientY,
+      keyExp: 0,
       dy: 0,
       v: p.value,
       start: p.value,
@@ -141,9 +152,10 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
         pr.x = e.clientX;
       }
     }
+    pr.y = e.clientY;
     pr.dy = e.clientY - pr.y0;
     const held = keys.current();
-    const exp = speedExp(pr.dy, {}) + dragScale(held).exp;
+    const exp = dragExp(pr.dy, dragScale(held).exp);
     pr.v = clampValue(spec, pr.v + (e.clientX - pr.x) * dragRate(spec, pr.rect.width, 10 ** exp));
     pr.x = e.clientX;
     apply(pr, held);
@@ -306,6 +318,7 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
               className="lnf-speed"
               data-x1={drag.exp === 0 || undefined}
               data-key={drag.keyExp > 0 ? 'up' : drag.keyExp < 0 ? 'down' : undefined}
+              data-fixed={drag.keyExp !== 0 || undefined}
             >
               <i style={{ top: `${gaugePos(drag.exp) * 100}%` }} />
             </span>

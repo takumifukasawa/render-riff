@@ -671,6 +671,13 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup:is(.rr-lis
   background: var(--vj-accent-line);
   content: '';
 }
+/* a scale key fixes the speed: the vertical track is inactive (dim), the marker shows the factor */
+.lnf-box > span.lnf-speed[data-fixed]:not(#_) {
+  background: rgb(74 79 86 / 0.45);
+}
+.lnf-speed[data-fixed]::before {
+  opacity: 0.45;
+}
 .lnf-speed[data-key='up']::after {
   top: -4px;
 }

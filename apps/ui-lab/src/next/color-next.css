@@ -9,6 +9,7 @@
 }
 
 .lcn-row {
+  container-type: inline-size;
   position: relative;
   display: flex;
   align-items: center;
@@ -17,8 +18,9 @@
   min-width: 0;
 }
 .lab-next .lcn-hex {
-  flex: none;
-  width: 7.5em;
+  /* UL2a6: the hex text is cut last (it shrinks below 7.5em only after the glyph is gone) */
+  flex: 0 1 7.5em;
+  min-width: 0;
   font-variant-numeric: tabular-nums;
 }
 .lab-next .lcn-grow {
@@ -189,6 +191,7 @@ button.lcn-swatch[aria-expanded='true'] {
 /* ---------- B: drag in the field ---------- */
 
 .lcd {
+  container-type: inline-size;
   position: relative;
   display: flex;
   align-items: center;
@@ -226,17 +229,18 @@ button.lcn-swatch[aria-expanded='true'] {
   padding-top: var(--lab-optical-y);
   overflow: hidden;
   font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 /* the channel indicator: four bands stacked, each a tiny gradient strip; the active one is bright
    with a marker at its value, the others dim */
 .lcd-channels {
   display: flex;
-  flex: none;
+  flex: 0 1 36px;
   flex-direction: column;
   justify-content: center;
   align-self: stretch;
-  width: 36px;
+  min-width: 14px;
   padding: 2px 0;
   cursor: ns-resize;
 }
@@ -434,4 +438,27 @@ button.lcn-swatch[aria-expanded='true'] {
   position: absolute;
   inset: auto 0 0 0;
   height: 4px;
+}
+
+/* ---------- UL2a6: narrow fields drop parts in a fixed order ----------
+   ⚠ first (the red ring stays), then B's channel strip shrinks (flex, above) down to 14 px and
+   hides, and the hex text is cut with an ellipsis last. .lcd and .lcn-row are size containers. */
+.lcd > .lcd-text {
+  /* natural width; shrinks (nearly) only after the channel strip is at its minimum */
+  flex: 1 1 auto;
+  flex-shrink: 0.001;
+}
+@container (max-width: 13em) {
+  .lcd > .lfs-warn,
+  .lcn-row .lfs-warn {
+    display: none;
+  }
+  .lab-next .lcn-row .lfs-wrap[data-field-state='invalid'] > .rr-text {
+    padding-right: var(--vj-space-2);
+  }
+}
+@container (max-width: 8.5em) {
+  .lcd > .lcd-channels {
+    display: none;
+  }
 }

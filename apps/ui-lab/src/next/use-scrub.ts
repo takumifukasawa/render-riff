@@ -5,11 +5,12 @@
  * speed exponent from the vertical offset since the press (`speedExp`: same dead zone, decades and
  * Shift / Alt as NumberFieldNext). Escape (`cancel`) ends a drag and lets the owner restore.
  * UL2a5: the keys are read mid-drag (useDragKeys, on window during the drag only): Shift x10 and
- * Alt x0.1 add to the speed exponent (unless `scaleKeys: false`), Q sets `snap`.
+ * Alt x0.1 fix the speed exponent (UL2a6: the vertical offset is ignored while held, and its release
+ * re-bases the vertical origin to the pointer; unless `scaleKeys: false`), Q sets `snap`.
  */
 import { useRef, useState, type PointerEvent } from 'react';
 import { SCRUB_THRESHOLD_PX } from '../kit';
-import { speedExp } from './number-field-next-model';
+import { dragExp, rebasesVertical } from './number-field-next-model';
 import { dragScale, type HeldKeys } from './tweak-keys';
 import { useDragKeys } from './use-drag-keys';
 
@@ -50,7 +51,14 @@ export type ScrubOptions = {
   scaleKeys?: boolean;
 };
 
-type Live = ScrubPress & { id: number; x: number; dy: number; moved: boolean };
+type Live = ScrubPress & {
+  id: number;
+  x: number;
+  y: number;
+  dy: number;
+  keyExp: number;
+  moved: boolean;
+};
 
 export function useScrub(h: ScrubHandlers, opts: ScrubOptions = {}) {
   const live = useRef<Live | null>(null);
@@ -58,7 +66,13 @@ export function useScrub(h: ScrubHandlers, opts: ScrubOptions = {}) {
   const scaleOpts = { scaleKeys: opts.scaleKeys ?? true };
   const feedback = (l: Live, held: HeldKeys) => {
     const k = dragScale(held, scaleOpts);
-    const exp = speedExp(l.dy, {}) + k.exp;
+    // a scale key fixes the speed (the vertical offset is ignored); its release re-bases the origin
+    if (rebasesVertical(l.keyExp, k.exp)) {
+      l.y0 = l.y;
+      l.dy = 0;
+    }
+    l.keyExp = k.exp;
+    const exp = dragExp(l.dy, k.exp);
     return { exp: exp === 0 ? 0 : exp, keyExp: k.exp, snap: k.snap, offset: l.x - l.x0 };
   };
   const keys = useDragKeys((held) => {
@@ -86,7 +100,15 @@ export function useScrub(h: ScrubHandlers, opts: ScrubOptions = {}) {
       if (h.onPress?.(e, press) === false) return;
       el.focus();
       el.setPointerCapture?.(e.pointerId);
-      live.current = { ...press, id: e.pointerId, x: e.clientX, dy: 0, moved: false };
+      live.current = {
+        ...press,
+        id: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        dy: 0,
+        keyExp: 0,
+        moved: false,
+      };
       keys.begin(e);
     },
     onPointerMove(e: PointerEvent<HTMLElement>) {
@@ -98,9 +120,10 @@ export function useScrub(h: ScrubHandlers, opts: ScrubOptions = {}) {
         h.onDragStart?.(l, e.clientX);
         l.x = e.clientX;
       }
+      l.y = e.clientY;
       l.dy = e.clientY - l.y0;
       const held = keys.current();
-      const f = feedback({ ...l, x: e.clientX }, held);
+      const f = feedback(l, held);
       h.onMove({
         dx: e.clientX - l.x,
         exp: f.exp,

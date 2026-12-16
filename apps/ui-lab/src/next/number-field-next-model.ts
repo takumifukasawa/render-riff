@@ -81,6 +81,20 @@ export function speedExp(dy: number, mods: SpeedMods): number {
   return total === 0 ? 0 : total; // no -0
 }
 
+/**
+ * The drag speed with the Shift / Alt part (`keyExp`: +1, -1 or 0). While a scale key is held the
+ * speed is exactly that key's factor and the pointer's vertical offset is ignored; with no key it
+ * is the vertical rule (`speedExp`).
+ */
+export function dragExp(dy: number, keyExp: number): number {
+  return keyExp !== 0 ? keyExp : speedExp(dy, {});
+}
+
+/** The key was just released: the vertical origin moves to the pointer, so the speed starts at x1
+ * again instead of jumping to what the pointer's distance from the press would give. */
+export const rebasesVertical = (prevKeyExp: number, keyExp: number): boolean =>
+  prevKeyExp !== 0 && keyExp === 0;
+
 export const speedFactor = (dy: number, mods: SpeedMods): number => 10 ** speedExp(dy, mods);
 
 /** Value change per horizontal pixel at `factor`: a ranged field crosses its range over its width

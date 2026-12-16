@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   barGeometry,
+  dragExp,
   dragRate,
   evalExpression,
   pressMode,
+  rebasesVertical,
   gaugePos,
   keyStepValue,
   SPEED_DEAD_PX,
@@ -83,6 +85,30 @@ describe('drag speed and rate (UL1e: continuous)', () => {
     expect(gaugePos(3)).toBeLessThan(gaugePos(2));
     expect(gaugePos(1.5)).toBe(0.25);
     expect(gaugePos(4)).toBe(0);
+  });
+});
+
+describe('scale keys fix the speed (UL2a6)', () => {
+  it('with Shift / Alt held the vertical offset is ignored', () => {
+    for (const dy of [-300, -50, 0, 12, 300]) {
+      expect(10 ** dragExp(dy, 1)).toBeCloseTo(10);
+      expect(10 ** dragExp(dy, -1)).toBeCloseTo(0.1);
+    }
+  });
+  it('without a key it is the vertical rule', () => {
+    expect(dragExp(-(SPEED_DEAD_PX + 40), 0)).toBeCloseTo(1);
+    expect(dragExp(0, 0)).toBe(0);
+  });
+  it('releasing a key re-bases the vertical origin (x1 at the release point)', () => {
+    expect(rebasesVertical(1, 0)).toBe(true);
+    expect(rebasesVertical(-1, 0)).toBe(true);
+    expect(rebasesVertical(0, 1)).toBe(false);
+    expect(rebasesVertical(0, 0)).toBe(false);
+    // y0 = pointer y at release: the offset from there is 0, so the speed is x1
+    const y0 = 500;
+    const y = 380;
+    expect(dragExp(y - y0, 0)).toBeGreaterThan(0.5);
+    expect(dragExp(y - y, 0)).toBe(0);
   });
 });
 

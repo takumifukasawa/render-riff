@@ -93,7 +93,9 @@ export function VariantBoard<T>({ kind }: { kind: InputKind<T> }) {
             ))}
           </Section>
         </div>
-        <code className="lab-readout">{kind.readout(value)}</code>
+        <code className="lab-readout" title={kind.readout(value)}>
+          {kind.readout(value)}
+        </code>
       </div>
     </>
   );
