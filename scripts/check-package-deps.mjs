@@ -166,7 +166,7 @@ export function packageDepViolations(root) {
       const rel = relative(dir, file).split(sep).join('/');
       const isTest = /\.test\.[cm]?[jt]sx?$/.test(rel);
       const devOk =
-        isTest || /^(examples|tools|scripts)\//.test(rel) || /(^|\/)vite\.config\./.test(rel);
+        isTest || /^(examples|tools|scripts)\//.test(rel) || /(^|\/)vite(st)?\.config\./.test(rel);
       const src = stripComments(readFileSync(file, 'utf8'));
       for (const m of src.matchAll(SPEC_RE)) {
         const spec = m[1] ?? m[2] ?? m[3] ?? m[4];

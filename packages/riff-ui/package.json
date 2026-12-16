@@ -1,0 +1,30 @@
+{
+  "name": "@render-riff/riff-ui",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./field-state.css": "./src/field-state.css"
+  },
+  "renderRiff": {
+    "env": "browser"
+  },
+  "scripts": {
+    "test": "vitest run --config vitest.config.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.1",
+    "react": "^19.3.1",
+    "vitest": "^5.1.1"
+  }
+}

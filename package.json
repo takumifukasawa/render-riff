@@ -15,6 +15,7 @@
     "packages/gpu-pass",
     "packages/params",
     "packages/render-graph",
+    "packages/riff-ui",
     "packages/scene",
     "packages/shader-compiler-wasm",
     "packages/timeline",
