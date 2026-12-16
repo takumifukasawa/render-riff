@@ -1,14 +1,14 @@
 /**
  * UL1d: the "Look" bar's model. A look is the type face, text size, button weight and control box
- * size of the next column, and (UL1e) its accent colour. K1: a look becomes a @render-riff/riff-ui
- * theme (`lookToTheme`), written on <html> as the theme's `--rui-*` variables, plus three lab-only
+ * size of the next column, and (UL1e) its accent colour. K1: a look becomes a vernia-ui
+ * theme (`lookToTheme`), written on <html> as the theme's `--vn-*` variables, plus three lab-only
  * `--lab-*` variables (optical centring, On style, popup corners); next/next.css maps them onto
  * the kit tokens inside `.lab-next`. The selection lives in the URL hash so a look can be
  * reloaded or shared. Lab-only: the faces other than Inter come from Google Fonts (index.html); the
  * app itself bundles its fonts (decision 0003).
  */
 
-import { applyTheme, createTheme, themeToCssVars, type Theme } from '@render-riff/riff-ui';
+import { applyTheme, createTheme, themeToCssVars, type Theme } from 'vernia-ui';
 import { ACCENTS, DEFAULT_ACCENT, MUTED_CHROMA, accentHex, type AccentId } from './accent';
 import { DEFAULT_TONE, TONES, toneOf, type ToneId } from './tone';
 
@@ -311,7 +311,7 @@ function labCssVars(look: Look): Record<string, string> {
   };
 }
 
-/** every variable a look writes: the theme's `--rui-*` and the lab's `--lab-*` */
+/** every variable a look writes: the theme's `--vn-*` and the lab's `--lab-*` */
 export function lookCssVars(look: Look): Record<string, string> {
   return { ...themeToCssVars(lookToTheme(look)), ...labCssVars(look) };
 }

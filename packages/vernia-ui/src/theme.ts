@@ -1,7 +1,7 @@
 /**
  * The theme: one plain object of colours and sizes. `themeToCssVars` turns it into CSS custom
- * properties named `--rui-*` (the derived accent shades and status colours included); `applyTheme`
- * writes them on an element and marks it as a theme root (class `rui`), which the package's
+ * properties named `--vn-*` (the derived accent shades and status colours included); `applyTheme`
+ * writes them on an element and marks it as a theme root (class `vn`), which the package's
  * stylesheets are scoped to.
  *
  * Derived colours:
@@ -76,10 +76,13 @@ export type ThemeInput = Partial<
   }
 >;
 
+/** the library's name prefix: CSS variables are `--<prefix>-*`, classes `<prefix>` and
+ * `<prefix>-*` (the stylesheets spell the same prefix) */
+export const PREFIX = 'vn';
 /** the class `applyTheme` puts on its element; the package's stylesheets are scoped to it */
-export const THEME_CLASS = 'rui';
+export const THEME_CLASS = PREFIX;
 /** the prefix of every CSS custom property the theme writes */
-export const CSS_VAR_PREFIX = '--rui-';
+export const CSS_VAR_PREFIX = `--${PREFIX}-`;
 
 export const DEFAULT_THEME: Theme = {
   greys: {
@@ -241,7 +244,7 @@ export function themeColors(theme: Theme): ThemeColors {
 
 const px = (n: number) => `${n}px`;
 
-/** The theme as `--rui-*` custom properties. */
+/** The theme as `--vn-*` custom properties. */
 export function themeToCssVars(theme: Theme): Record<string, string> {
   const c = themeColors(theme);
   const g = theme.greys;

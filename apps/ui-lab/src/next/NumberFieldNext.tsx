@@ -32,7 +32,7 @@ import {
   useDragKeys,
   fieldStateAttrs,
   type FieldStateProps,
-} from '@render-riff/riff-ui';
+} from 'vernia-ui';
 import { formatNumber, SCRUB_THRESHOLD_PX } from '../kit';
 import {
   barGeometry,
@@ -208,7 +208,7 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
           ƒ
         </span>
         <input
-          className="lnf-input rui-field"
+          className="lnf-input vn-field"
           {...fieldStateAttrs({ invalid: p.invalid })}
           autoFocus
           aria-label={name}
@@ -271,7 +271,7 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
       <div
         role="spinbutton"
         tabIndex={p.disabled ? -1 : 0}
-        className="lnf-box rui-field"
+        className="lnf-box vn-field"
         {...fieldStateAttrs(p)}
         aria-label={name}
         aria-valuenow={p.value}

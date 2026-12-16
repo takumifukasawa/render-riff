@@ -9,7 +9,7 @@
  *   at x1 its value line stays under the pointer.
  */
 
-import { clampToView, placeBeside } from '@render-riff/riff-ui';
+import { clampToView, placeBeside } from 'vernia-ui';
 
 export const KNOB_MIN_DEG = -135;
 export const KNOB_MAX_DEG = 135;

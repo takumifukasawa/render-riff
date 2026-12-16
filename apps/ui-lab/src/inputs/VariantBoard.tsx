@@ -5,7 +5,7 @@
  * panel shows each variant in all three states side by side.
  */
 import { useState } from 'react';
-import { FIELD_STATES, stateProps, type FieldState } from '@render-riff/riff-ui';
+import { FIELD_STATES, stateProps, type FieldState } from 'vernia-ui';
 import { FieldRow, Section, Tabs } from '../kit';
 import type { AnyInputKind, InputKind } from './input-kinds';
 

@@ -16,7 +16,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { usePickDrag, rowStateAttrs, placePopover } from '@render-riff/riff-ui';
+import { usePickDrag, rowStateAttrs, placePopover } from 'vernia-ui';
 import { HexInput, SnapGlyph, Swatch, swatchStyle, type ColorNextProps } from './color-parts';
 import {
   formatHex,
@@ -77,7 +77,7 @@ export function PopoverRow(
   };
 
   return (
-    <span className="lcn-row rui-field-row" ref={anchor} {...rowStateAttrs(p)}>
+    <span className="lcn-row vn-field-row" ref={anchor} {...rowStateAttrs(p)}>
       <Swatch
         value={p.value}
         label={`${p.label}: ${p.name}`}

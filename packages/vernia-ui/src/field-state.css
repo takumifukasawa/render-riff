@@ -1,0 +1,31 @@
+/*
+ * The shared disabled / invalid look of the inputs (field-state.ts), under a theme root
+ * (`applyTheme` puts the class `vn` on it). `.vn-field` = a field box with a fill;
+ * `.vn-field-row` = a row whose parts style themselves.
+ */
+
+/* disabled: no fill, a 1 px line, the inert text grey, cursor not-allowed */
+.vn .vn-field[data-field-state='disabled'] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--vn-control);
+  color: var(--vn-text-inert);
+  cursor: not-allowed;
+}
+.vn :is(.vn-field, .vn-field-row)[data-field-state='disabled'],
+.vn :is(.vn-field, .vn-field-row)[data-field-state='disabled'] * {
+  cursor: not-allowed;
+}
+
+/* invalid: a 1 px ring inside; focus keeps its ring outside it, so both read */
+.vn .vn-field[data-field-state='invalid'] {
+  box-shadow: inset 0 0 0 1px var(--vn-invalid);
+}
+.vn
+  .vn-field[data-field-state='invalid']:is(
+    :focus-visible,
+    :focus-within,
+    [data-force~='focus-visible']
+  ) {
+  outline: var(--vn-ring-width) solid var(--vn-focus);
+  outline-offset: 1px;
+}

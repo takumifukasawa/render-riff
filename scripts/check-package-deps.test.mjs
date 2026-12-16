@@ -202,17 +202,19 @@ describe('desktopRuntimeDepViolations (X1-7)', () => {
   });
 });
 
-describe('standalone library riff-ui (K1, decision 0038)', () => {
-  const RIFF = '@render-riff/riff-ui';
-  /** riff-ui with `src` and the given apps: `{ dir: { name, deps, src } }` */
+describe('standalone library vernia-ui (K1, decision 0038)', () => {
+  const LIB = 'vernia-ui';
+  /** vernia-ui with `src` and the given apps: `{ dir: { name, deps, src } }` */
   function withRiff(src, apps = {}) {
     const root = repo({
-      'riff-ui': { name: RIFF, src },
+      'vernia-ui': { name: LIB, src },
       params: { name: '@render-riff/params' },
     });
-    const pj = JSON.parse(readFileSync(join(root, 'packages', 'riff-ui', 'package.json'), 'utf8'));
+    const pj = JSON.parse(
+      readFileSync(join(root, 'packages', 'vernia-ui', 'package.json'), 'utf8'),
+    );
     writeFileSync(
-      join(root, 'packages', 'riff-ui', 'package.json'),
+      join(root, 'packages', 'vernia-ui', 'package.json'),
       JSON.stringify({ ...pj, peerDependencies: { react: '>=18' } }),
     );
     for (const [dir, a] of Object.entries(apps)) {
@@ -227,7 +229,7 @@ describe('standalone library riff-ui (K1, decision 0038)', () => {
   }
 
   it('declares react as its only dependency and apps/ui-lab as its only user', () => {
-    expect(STANDALONE[RIFF]).toEqual({ deps: ['react'], consumers: ['apps/ui-lab'] });
+    expect(STANDALONE[LIB]).toEqual({ deps: ['react'], consumers: ['apps/ui-lab'] });
   });
 
   it('passes react and its own files', () => {
@@ -248,13 +250,13 @@ describe('standalone library riff-ui (K1, decision 0038)', () => {
     expect(v).toHaveLength(3);
     for (const line of v) {
       expect(line).toContain('standalone library (decision 0038)');
-      expect(line).toContain('Move the code into packages/riff-ui/src');
+      expect(line).toContain('Move the code into packages/vernia-ui/src');
     }
   });
 
   it('fails a runtime dependency other than react', () => {
     const root = withRiff('export {};\n');
-    const f = join(root, 'packages', 'riff-ui', 'package.json');
+    const f = join(root, 'packages', 'vernia-ui', 'package.json');
     const pj = JSON.parse(readFileSync(f, 'utf8'));
     writeFileSync(f, JSON.stringify({ ...pj, dependencies: { '@render-riff/params': '*' } }));
     const v = packageDepViolations(root);
@@ -267,27 +269,25 @@ describe('standalone library riff-ui (K1, decision 0038)', () => {
     const root = withRiff('export {};\n', {
       'apps/ui-lab': {
         name: '@render-riff/ui-lab',
-        src: "import { x } from '@render-riff/riff-ui';\n",
+        src: "import { x } from 'vernia-ui';\n",
       },
       'apps/desktop': {
         name: '@render-riff/desktop',
-        deps: { [RIFF]: '*' },
-        src: "import { x } from '@render-riff/riff-ui';\nimport { y } from '../../../packages/riff-ui/src/theme';\n",
+        deps: { [LIB]: '*' },
+        src: "import { x } from 'vernia-ui';\nimport { y } from '../../../packages/vernia-ui/src/theme';\n",
       },
     });
     const v = standaloneConsumerViolations(root);
     expect(v).toHaveLength(3);
-    expect(v[0]).toContain(
-      'apps/desktop/package.json: @render-riff/riff-ui is listed under dependencies',
-    );
-    expect(v[1]).toContain("import '@render-riff/riff-ui'");
-    expect(v[2]).toContain("import '../../../packages/riff-ui/src/theme'");
-    for (const line of v) expect(line).toContain('only apps/ui-lab may use @render-riff/riff-ui');
+    expect(v[0]).toContain('apps/desktop/package.json: vernia-ui is listed under dependencies');
+    expect(v[1]).toContain("import 'vernia-ui'");
+    expect(v[2]).toContain("import '../../../packages/vernia-ui/src/theme'");
+    for (const line of v) expect(line).toContain('only apps/ui-lab may use vernia-ui');
   });
 
   it('a vitest.config file may import devDependencies, like vite.config (K1)', () => {
     const root = withRiff('export {};\n');
-    const dir = join(root, 'packages', 'riff-ui');
+    const dir = join(root, 'packages', 'vernia-ui');
     const pj = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
     writeFileSync(
       join(dir, 'package.json'),

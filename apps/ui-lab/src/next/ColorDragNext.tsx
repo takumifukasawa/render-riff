@@ -23,7 +23,7 @@ import {
   useDragValue,
   fieldStateAttrs,
   rowStateAttrs,
-} from '@render-riff/riff-ui';
+} from 'vernia-ui';
 import { DragTicks, HexInput, Swatch, type ColorNextProps } from './color-parts';
 import {
   CHANNEL_NAMES,
@@ -97,7 +97,7 @@ export function ColorDragNext(p: ColorNextProps) {
 
   if (typing)
     return (
-      <span className="lcn-row rui-field-row" {...rowStateAttrs(p)}>
+      <span className="lcn-row vn-field-row" {...rowStateAttrs(p)}>
         <Swatch value={p.value} label={p.label} />
         <HexInput {...p} className="lcn-hex lcn-grow" autoFocus onDone={() => setTyping(false)} />
       </span>
@@ -109,7 +109,7 @@ export function ColorDragNext(p: ColorNextProps) {
   const name = `${p.label}: drag to change ${CHANNEL_NAMES[active].toLowerCase()}, click to type (while dragging: Shift / H, S, V, Alt / A, R, G, B pick the channel; Q snaps)`;
   return (
     <span
-      className="lcd rui-field"
+      className="lcd vn-field"
       {...fieldStateAttrs(p)}
       role="slider"
       tabIndex={p.disabled ? -1 : 0}

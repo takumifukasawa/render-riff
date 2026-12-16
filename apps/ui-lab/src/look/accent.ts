@@ -1,6 +1,6 @@
 /**
  * UL1e: the accent presets of the next look, switchable in the Look bar. K1: the Look bar passes
- * the preset's colour to the @render-riff/riff-ui theme (look.ts lookToTheme), which derives the
+ * the preset's colour to the vernia-ui theme (look.ts lookToTheme), which derives the
  * shades every accent-coloured part reads (On / selected / primary fill and its text, menu hover,
  * focus ring, value bar, dragging bar, value line, drag ticks, speed gauge) and keeps the status
  * colours (error / warning / success) away from an accent of a close hue. "Muted" passes half of

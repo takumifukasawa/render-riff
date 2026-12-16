@@ -1,4 +1,4 @@
-import type { TimeUnit } from '@render-riff/riff-ui';
+import type { TimeUnit } from 'vernia-ui';
 /**
  * UL2d: the pure part of the time inputs (TimeNext.tsx), after Tweeq's InputTime (paper Figure 14,
  * 1c). A time is a whole number of frames (>= 0) at a frame rate; it is shown as a timecode

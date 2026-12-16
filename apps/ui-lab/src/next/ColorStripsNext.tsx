@@ -9,7 +9,7 @@
  * snap interval, Alt = 0.001.
  */
 import { useRef, useState } from 'react';
-import { focusStepSize, useDragValue, rowStateAttrs } from '@render-riff/riff-ui';
+import { focusStepSize, useDragValue, rowStateAttrs } from 'vernia-ui';
 import { DragTicks, HexInput, Swatch, type ColorNextProps } from './color-parts';
 import {
   CHANNEL_NAMES,
@@ -32,7 +32,7 @@ export function ColorStripsNext(p: ColorNextProps & { defaultOpen?: boolean }) {
   const toggle = () => setOpen((o) => !o);
   const name = open ? `${p.label}: close strips` : `${p.label}: open strips`;
   return (
-    <span className="lcs rui-field-row" data-open={open || undefined} {...rowStateAttrs(p)}>
+    <span className="lcs vn-field-row" data-open={open || undefined} {...rowStateAttrs(p)}>
       <span className="lcn-row">
         <Swatch
           value={p.value}

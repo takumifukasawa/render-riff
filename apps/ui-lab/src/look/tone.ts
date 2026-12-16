@@ -3,7 +3,7 @@
  * C4D-like and Ableton-like presets can sit on their own greys. "next" is today's (field lighter than
  * the panel); the two references draw the field DARKER than the panel. Their values are estimates
  * from the default dark themes (report UL1g: not measured from the applications, 未確認), kept only
- * as far as these two looks need. K1: a tone becomes the greys of the @render-riff/riff-ui theme
+ * as far as these two looks need. K1: a tone becomes the greys of the vernia-ui theme
  * (look.ts lookToTheme).
  */
 

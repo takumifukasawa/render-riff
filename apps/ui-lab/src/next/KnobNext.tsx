@@ -44,7 +44,7 @@ import {
   keyNames,
   type HeldKeys,
   useDragKeys,
-} from '@render-riff/riff-ui';
+} from 'vernia-ui';
 import { SCRUB_THRESHOLD_PX } from '../kit';
 import {
   KNOB_PRESS_HOLD_MS,
@@ -399,7 +399,7 @@ export function KnobNext(p: KnobNextProps) {
         ref={knobRef}
         role="slider"
         tabIndex={p.disabled ? -1 : 0}
-        className="lkn-knob rui-field"
+        className="lkn-knob vn-field"
         {...fieldStateAttrs(p)}
         aria-label={p.label}
         aria-valuemin={0}

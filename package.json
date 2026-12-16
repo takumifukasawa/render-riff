@@ -15,11 +15,11 @@
     "packages/gpu-pass",
     "packages/params",
     "packages/render-graph",
-    "packages/riff-ui",
     "packages/scene",
     "packages/shader-compiler-wasm",
     "packages/timeline",
-    "packages/vfx"
+    "packages/vfx",
+    "packages/vernia-ui"
   ],
   "scripts": {
     "postinstall": "node scripts/electron-bg.mjs",

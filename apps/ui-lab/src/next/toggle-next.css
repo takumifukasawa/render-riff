@@ -1,6 +1,6 @@
 /*
  * UL2d: the On / Off inputs (ToggleNext.tsx). Sizes follow the Look bar's control height
- * (--rui-control-height, 18-24 px); On = the accent fill, Off = the grey fill (research rule 12). Disabled
+ * (--vn-control-height, 18-24 px); On = the accent fill, Off = the grey fill (research rule 12). Disabled
  * (field-state.css) drops the fill to a 1 px line; an On control keeps a dim grey fill there so the
  * state still reads.
  */

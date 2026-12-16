@@ -25,7 +25,7 @@ import {
   type HeldKeys,
   type TimeUnit,
   useDragValue,
-} from '@render-riff/riff-ui';
+} from 'vernia-ui';
 import { Tabs } from '../kit';
 import { NumberFieldNext } from './NumberFieldNext';
 import { type NumberSpec } from './number-field-next-model';
@@ -173,7 +173,7 @@ export function TimecodeNext(p: TimeNextProps & { clock?: boolean }) {
       <div className="ltc ltc-typing">
         <ClockIcon />
         <input
-          className="ltc-input rui-field"
+          className="ltc-input vn-field"
           {...fieldStateAttrs({ invalid: p.invalid || badText })}
           autoFocus
           aria-label={name}
@@ -206,7 +206,7 @@ export function TimecodeNext(p: TimeNextProps & { clock?: boolean }) {
         ref={box}
         role="spinbutton"
         tabIndex={p.disabled ? -1 : 0}
-        className="ltc rui-field"
+        className="ltc vn-field"
         {...fieldStateAttrs(p)}
         aria-label={name}
         aria-valuenow={frames}

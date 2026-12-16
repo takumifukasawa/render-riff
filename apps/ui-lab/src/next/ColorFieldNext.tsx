@@ -5,7 +5,7 @@
  * commit (Enter / blur). Escape reverts.
  */
 import { useState } from 'react';
-import { rowStateAttrs, type FieldStateProps } from '@render-riff/riff-ui';
+import { rowStateAttrs, type FieldStateProps } from 'vernia-ui';
 import { parseHexColor, TextField } from '../kit';
 
 export type ColorFieldNextProps = FieldStateProps & {
@@ -32,7 +32,7 @@ export function ColorFieldNext(p: ColorFieldNextProps) {
   const revert = () => setTyped(null);
   const invalid = draft?.invalid === true || (p.invalid === true && !p.disabled);
   return (
-    <span className="rr-row rui-field-row" {...rowStateAttrs(p)}>
+    <span className="rr-row vn-field-row" {...rowStateAttrs(p)}>
       <span
         className="rr-swatch"
         aria-hidden="true"

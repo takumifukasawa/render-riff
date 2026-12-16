@@ -10,10 +10,12 @@
  *   editable.
  */
 
+import { PREFIX } from './theme';
+
 /** the class of a field box with a fill (field-state.css) */
-export const FIELD_CLASS = 'rui-field';
+export const FIELD_CLASS = `${PREFIX}-field`;
 /** the class of a row whose parts style themselves (field-state.css sets only the cursor) */
-export const FIELD_ROW_CLASS = 'rui-field-row';
+export const FIELD_ROW_CLASS = `${PREFIX}-field-row`;
 
 export type FieldStateProps = {
   disabled?: boolean;

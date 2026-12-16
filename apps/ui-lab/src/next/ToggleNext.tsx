@@ -23,7 +23,7 @@ import {
   type RefObject,
   type ReactNode,
 } from 'react';
-import { fieldStateAttrs, type FieldStateProps, checkboxKey } from '@render-riff/riff-ui';
+import { fieldStateAttrs, type FieldStateProps, checkboxKey } from 'vernia-ui';
 import { SCRUB_THRESHOLD_PX } from '../kit';
 import {
   applyStroke,
@@ -251,7 +251,7 @@ function ToggleBox({
       <button
         ref={track}
         type="button"
-        className={`ltg ltg-${look} rui-field`}
+        className={`ltg ltg-${look} vn-field`}
         {...fieldStateAttrs(p)}
         role={role}
         aria-checked={role ? p.value : undefined}

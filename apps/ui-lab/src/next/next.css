@@ -2,9 +2,9 @@
  * UL1: the target look (docs/plans/active/ui-design-research.md sections 3-4) as overrides of the
  * kit's --vj-* tokens and kit classes. Everything is scoped to .lab-next so the current look stays
  * beside it on the same page. Values are the research doc's provisional ones. K1: the Look bar
- * (look/look.ts) builds a @render-riff/riff-ui theme and writes its --rui-* variables on <html>;
+ * (look/look.ts) builds a vernia-ui theme and writes its --vn-* variables on <html>;
  * the .lab-next block below is the one place that maps them onto the kit tokens (accent shades,
- * greys, text steps, face and box sizes, gaps), and the status colours read --rui-error / warning /
+ * greys, text steps, face and box sizes, gaps), and the status colours read --vn-error / warning /
  * success.
  *
  * Known conflict, kept on purpose for the comparison: the popup blur (rule 11) is a backdrop
@@ -15,37 +15,37 @@
    buttons 500, 24 px controls, 8 px side padding, 4 px radius, accent "Blue (current)") and apply
    until the bar has run (tests, a page without script) */
 :root {
-  --rui-font:
+  --vn-font:
     'RenderRiffSans', 'RenderRiffSansJP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN',
     'Yu Gothic UI', 'Meiryo', sans-serif;
-  --rui-font-size: 12px;
-  --rui-font-weight: 500;
-  --rui-control-height: 24px;
-  --rui-padding: 8px;
-  --rui-radius: 4px;
-  --rui-ring-width: 1px;
-  --rui-gap-related: 6px;
-  --rui-gap-control: 9px;
-  --rui-gap-section: 18px;
-  --rui-accent: #0090ff;
-  --rui-accent-fg: #111113;
-  --rui-accent-soft: #033866;
-  --rui-accent-soft-active: #194879;
-  --rui-accent-line: #79b7fa;
-  --rui-focus: #0090ff;
-  --rui-error: #ff6369;
-  --rui-warning: #e5a50a;
-  --rui-success: #2ec27e;
-  --rui-invalid: #ff6369;
-  --rui-panel: #111113;
-  --rui-input: #212225;
-  --rui-input-hover: #272a2d;
-  --rui-control: #2e3135;
-  --rui-control-hover: #363a3f;
-  --rui-border: #3a3f45;
-  --rui-text: #edeef0;
-  --rui-text-muted: #b0b4ba;
-  --rui-text-inert: #777b84;
+  --vn-font-size: 12px;
+  --vn-font-weight: 500;
+  --vn-control-height: 24px;
+  --vn-padding: 8px;
+  --vn-radius: 4px;
+  --vn-ring-width: 1px;
+  --vn-gap-related: 6px;
+  --vn-gap-control: 9px;
+  --vn-gap-section: 18px;
+  --vn-accent: #0090ff;
+  --vn-accent-fg: #111113;
+  --vn-accent-soft: #033866;
+  --vn-accent-soft-active: #194879;
+  --vn-accent-line: #79b7fa;
+  --vn-focus: #0090ff;
+  --vn-error: #ff6369;
+  --vn-warning: #e5a50a;
+  --vn-success: #2ec27e;
+  --vn-invalid: #ff6369;
+  --vn-panel: #111113;
+  --vn-input: #212225;
+  --vn-input-hover: #272a2d;
+  --vn-control: #2e3135;
+  --vn-control-hover: #363a3f;
+  --vn-border: #3a3f45;
+  --vn-text: #edeef0;
+  --vn-text-muted: #b0b4ba;
+  --vn-text-inert: #777b84;
   /* lab-only: optical centring (look.ts), On style (0 = soft, 1 = flat) */
   --lab-optical-y: 2px;
   --lab-flat: 0;
@@ -58,52 +58,52 @@
 .lab-next,
 body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
   /* new tokens the target needs (names follow section 4 "変える場所") */
-  --vj-input-bg: var(--rui-input);
-  --vj-input-hover: var(--rui-input-hover);
-  --vj-accent: var(--rui-accent);
+  --vj-input-bg: var(--vn-input);
+  --vj-input-hover: var(--vn-input-hover);
+  --vj-accent: var(--vn-accent);
   /* text and icons on the accent fill: dark or white per accent (>= 4.5:1, UL1e) */
-  --vj-accent-fg: var(--rui-accent-fg);
-  --vj-accent-soft: var(--rui-accent-soft);
-  --vj-accent-soft-active: var(--rui-accent-soft-active);
-  --vj-accent-line: var(--rui-accent-line);
-  --vj-icon-fg: var(--rui-text-inert);
-  --vj-zero-line: var(--rui-border);
-  --vj-gap-related: var(--rui-gap-related);
-  --vj-gap-control: var(--rui-gap-control);
-  --vj-gap-section: var(--rui-gap-section);
+  --vj-accent-fg: var(--vn-accent-fg);
+  --vj-accent-soft: var(--vn-accent-soft);
+  --vj-accent-soft-active: var(--vn-accent-soft-active);
+  --vj-accent-line: var(--vn-accent-line);
+  --vj-icon-fg: var(--vn-text-inert);
+  --vj-zero-line: var(--vn-border);
+  --vj-gap-related: var(--vn-gap-related);
+  --vj-gap-control: var(--vn-gap-control);
+  --vj-gap-section: var(--vn-gap-section);
   --vj-pane-padding: 12px;
 
   /* existing tokens, re-pointed */
-  --vj-panel: var(--rui-panel);
-  --vj-panel-fg: var(--rui-text);
-  --vj-panel-fg-muted: var(--rui-text-muted);
-  --vj-panel-fg-inert: var(--rui-text-inert);
+  --vj-panel: var(--vn-panel);
+  --vj-panel-fg: var(--vn-text);
+  --vj-panel-fg-muted: var(--vn-text-muted);
+  --vj-panel-fg-inert: var(--vn-text-inert);
   --vj-panel-header: transparent;
-  --vj-control-fg: var(--rui-text);
-  --vj-control-bg: var(--rui-control);
-  --vj-control-hover: var(--rui-control-hover);
-  --vj-control-border: var(--rui-border);
+  --vj-control-fg: var(--vn-text);
+  --vj-control-bg: var(--vn-control);
+  --vj-control-hover: var(--vn-control-hover);
+  --vj-control-border: var(--vn-border);
   --vj-control-on: var(--vj-accent);
   /* --vj-control-on-fg stays white: the kit also puts it on red (danger button, record badge,
      close caption); the accent parts set var(--vj-accent-fg) themselves */
   --vj-control-selection: var(--vj-accent-soft);
-  --vj-focus-ring: var(--rui-focus);
-  --vj-ring-w: var(--rui-ring-width);
+  --vj-focus-ring: var(--vn-focus);
+  --vj-ring-w: var(--vn-ring-width);
   --vj-meter: var(--vj-accent);
   --vj-state-selected-bg: var(--vj-accent);
   --vj-state-selected-fg: var(--vj-accent-fg);
   --vj-state-selected-idle-bg: var(--vj-accent-soft);
   /* status, not accent (UL1e): the invalid line turns away from a red accent with the dots */
-  --vj-state-danger-border: var(--rui-invalid);
+  --vj-state-danger-border: var(--vn-invalid);
   /* the Look bar's face and box sizes (UL1d) */
-  --vj-font-ui: var(--rui-font);
-  --vj-text-size: var(--rui-font-size);
-  --vj-size-control-sm: var(--rui-control-height);
-  --vj-size-control-md: var(--rui-control-height);
+  --vj-font-ui: var(--vn-font);
+  --vj-text-size: var(--vn-font-size);
+  --vj-size-control-sm: var(--vn-control-height);
+  --vj-size-control-md: var(--vn-control-height);
   --vj-control-h: var(--vj-size-control-sm);
-  --vj-radius-control: var(--rui-radius);
+  --vj-radius-control: var(--vn-radius);
   /* concentric: item radius + popup padding (UL1g: square items, square popup; look.ts) */
-  --vj-radius-popup: calc(var(--rui-radius) + var(--vj-gap-control) * var(--lab-popup-concentric));
+  --vj-radius-popup: calc(var(--vn-radius) + var(--vj-gap-control) * var(--lab-popup-concentric));
   --vj-size-field-label: minmax(60px, 84px);
 
   background: var(--vj-panel);
@@ -144,10 +144,10 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
 
 /* buttons: grey fill, no border; the accent fill is the one primary action / On state */
 .lab-next .rr-btn {
-  padding-right: var(--rui-padding);
-  padding-left: var(--rui-padding);
+  padding-right: var(--vn-padding);
+  padding-left: var(--vn-padding);
   border-color: transparent;
-  font-weight: var(--rui-font-weight);
+  font-weight: var(--vn-font-weight);
 }
 /* UL1g: an icon button stays the kit's square without padding; the side / optical padding above
    squeezed its 14 px icon to a dot and made it 18 px tall in a 16 px look (since UL1d) */
@@ -238,11 +238,11 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
 /* UL1g flat On style (--lab-flat 1, Ableton-like): a square switch with the control radius */
 .lab-next .rr-switch-track {
   border-radius: calc(
-    var(--lab-flat) * var(--rui-radius) + (1 - var(--lab-flat)) * var(--vj-radius-pill)
+    var(--lab-flat) * var(--vn-radius) + (1 - var(--lab-flat)) * var(--vj-radius-pill)
   );
 }
 .lab-next .rr-switch-thumb {
-  border-radius: calc(var(--lab-flat) * var(--rui-radius) + (1 - var(--lab-flat)) * 50%);
+  border-radius: calc(var(--lab-flat) * var(--vn-radius) + (1 - var(--lab-flat)) * 50%);
 }
 .lab-next .rr-check[aria-checked='true'] .rr-switch-track {
   background: var(--vj-accent);
@@ -270,10 +270,10 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
     calc(var(--vj-size-control-sm) - 4px),
     round(up, calc(var(--vj-text-size) * 1.2 + var(--lab-optical-y) + 2px), 1px)
   );
-  padding: var(--lab-optical-y) var(--rui-padding) 0;
+  padding: var(--lab-optical-y) var(--vn-padding) 0;
   border-color: transparent;
   background: var(--vj-input-bg);
-  font-weight: var(--rui-font-weight);
+  font-weight: var(--vn-font-weight);
   line-height: var(--vj-type-leading-tight);
 }
 .lab-next button.rr-chip:is(:hover, [data-force~='hover']) {
@@ -321,7 +321,7 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
   background: transparent;
 }
 .lab-next .rr-tab {
-  font-weight: var(--rui-font-weight);
+  font-weight: var(--vn-font-weight);
   /* exactly the control height: the body's 1.5 line (and 12 px text in a 20 px box) would make
      the box taller (UL1d) */
   height: var(--vj-control-h);
@@ -435,15 +435,15 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup:is(.rr-lis
   border-radius: 50%;
   background: var(--vj-icon-fg);
 }
-/* status colours are not the accent (UL1e): --rui-error / warning / success turn away from an accent of a close hue */
+/* status colours are not the accent (UL1e): --vn-error / warning / success turn away from an accent of a close hue */
 .lab-dot[data-tone='error'] {
-  background: var(--rui-error);
+  background: var(--vn-error);
 }
 .lab-dot[data-tone='warn'] {
-  background: var(--rui-warning);
+  background: var(--vn-warning);
 }
 .lab-dot[data-tone='ok'] {
-  background: var(--rui-success);
+  background: var(--vn-success);
 }
 
 /* triggers: the grey button with a chevron; status only as a small count pill */
@@ -476,11 +476,11 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup:is(.rr-lis
   text-align: center;
 }
 .lab-count[data-tone='error'] {
-  background: var(--rui-error);
+  background: var(--vn-error);
   color: #111113;
 }
 .lab-count[data-tone='warn'] {
-  background: var(--rui-warning);
+  background: var(--vn-warning);
   color: #111113;
 }
 

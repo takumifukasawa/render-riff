@@ -132,18 +132,18 @@ describe('CSS variables', () => {
   it('writes every value under the library prefix', () => {
     const vars = themeToCssVars(DEFAULT_THEME);
     for (const k of Object.keys(vars)) expect(k.startsWith(CSS_VAR_PREFIX)).toBe(true);
-    expect(vars['--rui-font-size']).toBe('11px');
-    expect(vars['--rui-font-weight']).toBe('400');
-    expect(vars['--rui-control-height']).toBe('18px');
-    expect(vars['--rui-padding']).toBe('8px');
-    expect(vars['--rui-radius']).toBe('3px');
-    expect(vars['--rui-gap-control']).toBe('9px');
-    expect(vars['--rui-input']).toBe(DEFAULT_THEME.greys.input);
-    expect(vars['--rui-text-inert']).toBe(DEFAULT_THEME.text.inert);
+    expect(vars['--vn-font-size']).toBe('11px');
+    expect(vars['--vn-font-weight']).toBe('400');
+    expect(vars['--vn-control-height']).toBe('18px');
+    expect(vars['--vn-padding']).toBe('8px');
+    expect(vars['--vn-radius']).toBe('3px');
+    expect(vars['--vn-gap-control']).toBe('9px');
+    expect(vars['--vn-input']).toBe(DEFAULT_THEME.greys.input);
+    expect(vars['--vn-text-inert']).toBe(DEFAULT_THEME.text.inert);
     for (const k of ['accent', 'accent-fg', 'accent-soft', 'accent-soft-active', 'accent-line'])
-      expect(vars[`--rui-${k}`]).toMatch(/^#[0-9a-f]{6}$/);
-    expect(vars['--rui-focus']).toBe(vars['--rui-accent']);
-    expect(vars['--rui-invalid']).toBe(vars['--rui-error']);
+      expect(vars[`--vn-${k}`]).toMatch(/^#[0-9a-f]{6}$/);
+    expect(vars['--vn-focus']).toBe(vars['--vn-accent']);
+    expect(vars['--vn-invalid']).toBe(vars['--vn-error']);
   });
 
   it('applyTheme writes the variables and marks the theme root', () => {

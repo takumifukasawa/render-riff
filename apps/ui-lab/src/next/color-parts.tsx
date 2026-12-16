@@ -5,12 +5,7 @@
  * half with alpha over a checkerboard) and the drag feedback ticks of NumberFieldNext.
  */
 import { useState, type CSSProperties, type ReactNode } from 'react';
-import {
-  tickGap,
-  type DragFeedback,
-  rowStateAttrs,
-  type FieldStateProps,
-} from '@render-riff/riff-ui';
+import { tickGap, type DragFeedback, rowStateAttrs, type FieldStateProps } from 'vernia-ui';
 import { TextField } from '../kit';
 import { formatHex, formatOpaqueHex, hsvaFromHex, type Hsva } from './color-next-model';
 import { SnapIcon } from './NumberFieldNext';

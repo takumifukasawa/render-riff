@@ -1,7 +1,7 @@
-// UL1e: the accent presets; K1: their shades come from the @render-riff/riff-ui theme (its own
+// UL1e: the accent presets; K1: their shades come from the vernia-ui theme (its own
 // tests cover the contrast roles), so this checks the presets and what the lab passes to it.
 import { describe, expect, it } from 'vitest';
-import { contrast, hueDistance, oklchOf, themeColors } from '@render-riff/riff-ui';
+import { contrast, hueDistance, oklchOf, themeColors } from 'vernia-ui';
 import { ACCENTS, accentHex, type AccentId } from './accent';
 import { DEFAULT_LOOK, lookToTheme } from './look';
 import { TONES } from './tone';

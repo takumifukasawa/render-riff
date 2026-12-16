@@ -9,7 +9,7 @@
 //     (the package graph, decision 0030 §2 / §4 C7).
 //  5. (X1-7) apps/desktop `dependencies` (also optional / peer, RX1) lists no @render-riff/* package
 //     (they are bundled: devDependencies).
-//  6. (K1) standalone libraries (STANDALONE): @render-riff/riff-ui imports only its peer `react` and
+//  6. (K1) standalone libraries (STANDALONE): vernia-ui imports only its peer `react` and
 //     its own files, and only apps/ui-lab uses it (until the desktop migration; decision 0038).
 // Usage: node scripts/check-package-deps.mjs [repoRoot]   (exit 1 with a fix hint per violation)
 import console from 'node:console';
@@ -57,7 +57,7 @@ export const RUNTIME_ALLOWLIST = {
 // their library code may import (besides their own files); `consumers` = the only workspace
 // directories that may import them.
 export const STANDALONE = {
-  '@render-riff/riff-ui': { deps: ['react'], consumers: ['apps/ui-lab'] },
+  'vernia-ui': { deps: ['react'], consumers: ['apps/ui-lab'] },
 };
 
 // import ... from 'x' | export ... from 'x' | import 'x' | import('x') | import(`x`) | require('x')
@@ -157,7 +157,7 @@ export function packageDepViolations(root) {
       ...Object.keys(pj.peerDependencies ?? {}),
     ]);
     const dev = new Set(Object.keys(pj.devDependencies ?? {}));
-    const browser = pj.renderRiff?.env === 'browser';
+    const browser = pj.renderRiff?.env === 'browser' || !!STANDALONE[pj.name];
     const standalone = STANDALONE[pj.name];
     const allow = RUNTIME_ALLOWLIST[pj.name] ?? standalone?.deps;
     if (allow && !standalone)

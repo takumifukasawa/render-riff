@@ -1,24 +1,24 @@
 /*
- * The lab's parts in the shared disabled / invalid states (@render-riff/riff-ui field-state.css
+ * The lab's parts in the shared disabled / invalid states (vernia-ui field-state.css
  * draws the field box itself): bars, swatches and strips dim, kit selects and text fields take the
  * invalid ring and its focus ring.
  */
 
 /* bars, swatches and strips stay readable but dim */
 .lab-next
-  :is(.rui-field, .rui-field-row)[data-field-state='disabled']
+  :is(.vn-field, .vn-field-row)[data-field-state='disabled']
   :is(.lnf-bar, .lnf-line, .lnf-zero, .lcn-swatch, .rr-swatch, .lcd-channels, .lcs-strip) {
   opacity: 0.45;
 }
-.lab-next :is(.rui-field, .rui-field-row)[data-field-state='disabled'] :is(.lnf-axis, .lnf-unit) {
+.lab-next :is(.vn-field, .vn-field-row)[data-field-state='disabled'] :is(.lnf-axis, .lnf-unit) {
   color: inherit;
 }
 
 /* a kit select or text field marked invalid: the same 1 px ring; focus keeps its ring outside */
 .lab-next .rr-select[aria-invalid='true'] {
-  box-shadow: inset 0 0 0 1px var(--rui-invalid);
+  box-shadow: inset 0 0 0 1px var(--vn-invalid);
 }
-.lab-next .rui-field-row[data-field-state='invalid'] .rr-text:focus-visible,
+.lab-next .vn-field-row[data-field-state='invalid'] .rr-text:focus-visible,
 .lab-next .rr-text[aria-invalid='true']:focus-visible {
   outline: var(--vj-ring-w) solid var(--vj-focus-ring);
   outline-offset: 1px;

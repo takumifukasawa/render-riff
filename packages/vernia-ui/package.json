@@ -1,7 +1,12 @@
 {
-  "name": "@render-riff/riff-ui",
+  "name": "vernia-ui",
   "private": true,
   "version": "0.0.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/takumifukasawa/vernia-ui.git"
+  },
   "type": "module",
   "sideEffects": [
     "*.css"
@@ -11,9 +16,6 @@
   "exports": {
     ".": "./src/index.ts",
     "./field-state.css": "./src/field-state.css"
-  },
-  "renderRiff": {
-    "env": "browser"
   },
   "scripts": {
     "test": "vitest run --config vitest.config.ts",
