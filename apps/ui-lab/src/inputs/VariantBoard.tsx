@@ -5,8 +5,8 @@
  * panel shows each variant in all three states side by side.
  */
 import { useState } from 'react';
+import { FIELD_STATES, stateProps, type FieldState } from '@render-riff/riff-ui';
 import { FieldRow, Section, Tabs } from '../kit';
-import { FIELD_STATES, stateProps, type FieldState } from '../next/field-state';
 import type { AnyInputKind, InputKind } from './input-kinds';
 
 const STATE_TABS = FIELD_STATES.map((s) => ({ id: s, label: s[0]!.toUpperCase() + s.slice(1) }));

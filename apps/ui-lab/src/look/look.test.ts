@@ -166,20 +166,20 @@ describe('look model', () => {
     });
   });
 
-  it('turns a look into the --lab-* variables', () => {
+  it('turns a look into the theme variables and the lab variables (K1)', () => {
     const vars = lookCssVars({
       ...DEFAULT_LOOK,
       ...LOOK_PRESETS.find((p) => p.name === 'Dense tool')!.look,
     });
-    expect(vars['--lab-h']).toBe('20px');
-    expect(vars['--lab-font-size']).toBe('11px');
-    expect(vars['--lab-weight']).toBe('400');
-    expect(vars['--lab-pad']).toBe('6px');
-    expect(vars['--lab-radius']).toBe('2px');
-    expect(vars['--lab-font']).toContain("'IBM Plex Sans'");
+    expect(vars['--rui-control-height']).toBe('20px');
+    expect(vars['--rui-font-size']).toBe('11px');
+    expect(vars['--rui-font-weight']).toBe('400');
+    expect(vars['--rui-padding']).toBe('6px');
+    expect(vars['--rui-radius']).toBe('2px');
+    expect(vars['--rui-font']).toContain("'IBM Plex Sans'");
     expect(vars['--lab-optical-y']).toMatch(/^\d+(\.\d+)?px$/);
-    expect(vars['--lab-accent']).toBe('#0090ff');
-    expect(vars['--lab-panel']).toBe('#111113');
+    expect(vars['--rui-accent']).toBe('#0090ff');
+    expect(vars['--rui-panel']).toBe('#111113');
     expect(vars['--lab-flat']).toBe('0');
     expect(vars['--lab-popup-concentric']).toBe('1');
   });
@@ -187,18 +187,53 @@ describe('look model', () => {
   it('UL1g: the Ableton-like look writes its greys, the flat On style and square popups', () => {
     const live = LOOK_PRESETS.find((p) => p.name === 'Ableton-like')!;
     const vars = lookCssVars(applyPreset(DEFAULT_LOOK, live));
-    expect(vars['--lab-h']).toBe('16px');
-    expect(vars['--lab-radius']).toBe('0px');
+    expect(vars['--rui-control-height']).toBe('16px');
+    expect(vars['--rui-radius']).toBe('0px');
     expect(vars['--lab-flat']).toBe('1');
     expect(vars['--lab-popup-concentric']).toBe('0');
-    expect(vars['--lab-panel']).toBe('#282828');
-    expect(vars['--lab-input-bg']).toBe('#181818');
-    expect(vars['--lab-font']).toContain("'Inter Tight'");
-    expect(vars['--lab-accent']).toBe('#ff9a2e');
+    expect(vars['--rui-panel']).toBe('#282828');
+    expect(vars['--rui-input']).toBe('#181818');
+    expect(vars['--rui-font']).toContain("'Inter Tight'");
+    expect(vars['--rui-accent']).toBe('#ff9a2e');
     // the accent shades are measured against this look's field, not the next one
-    expect(vars['--lab-accent-soft']).not.toBe(
-      lookCssVars({ ...DEFAULT_LOOK, accent: 'orange' })['--lab-accent-soft'],
+    expect(vars['--rui-accent-soft']).not.toBe(
+      lookCssVars({ ...DEFAULT_LOOK, accent: 'orange' })['--rui-accent-soft'],
     );
+  });
+
+  it('K1: the Chosen 2026-12-15 look writes the same values as before the package theme', () => {
+    const chosen = LOOK_PRESETS.find((p) => p.name === 'Chosen 2026-12-15')!;
+    const vars = lookCssVars(applyPreset(DEFAULT_LOOK, chosen));
+    expect(vars).toMatchObject({
+      '--rui-font-size': '11px',
+      '--rui-font-weight': '400',
+      '--rui-control-height': '18px',
+      '--rui-padding': '8px',
+      '--rui-radius': '3px',
+      '--rui-panel': '#111113',
+      '--rui-input': '#212225',
+      '--rui-input-hover': '#272a2d',
+      '--rui-control': '#2e3135',
+      '--rui-control-hover': '#363a3f',
+      '--rui-accent': '#ff9a2e',
+      '--rui-accent-fg': '#111113',
+      '--rui-accent-soft': '#542e03',
+      '--rui-accent-soft-active': '#673d11',
+      '--rui-accent-line': '#e6a56b',
+      '--rui-error': '#ff6369',
+      '--rui-warning': '#cfb105',
+      '--rui-success': '#2ec27e',
+      '--rui-invalid': '#ff6369',
+      '--lab-optical-y': '2px',
+      '--lab-flat': '0',
+      '--lab-popup-concentric': '1',
+    });
+    // a muted rose: the error colour turns away from the accent (UL1e)
+    const rose = lookCssVars({ ...DEFAULT_LOOK, accent: 'rose', muted: true });
+    expect(rose['--rui-accent']).toBe('#a76c74');
+    expect(rose['--rui-accent-soft']).toBe('#4a3033');
+    expect(rose['--rui-accent-line']).toBe('#d1a8ac');
+    expect(rose['--rui-error']).toBe('#fa6f18');
   });
 
   it('UL1g: has optical offsets for every font and size', () => {

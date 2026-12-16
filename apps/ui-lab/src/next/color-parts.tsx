@@ -5,12 +5,15 @@
  * half with alpha over a checkerboard) and the drag feedback ticks of NumberFieldNext.
  */
 import { useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  tickGap,
+  type DragFeedback,
+  rowStateAttrs,
+  type FieldStateProps,
+} from '@render-riff/riff-ui';
 import { TextField } from '../kit';
 import { formatHex, formatOpaqueHex, hsvaFromHex, type Hsva } from './color-next-model';
-import { tickGap } from './number-field-next-model';
 import { SnapIcon } from './NumberFieldNext';
-import type { ScrubDrag } from './use-scrub';
-import { rowStateAttrs, type FieldStateProps } from './field-state';
 
 export type ColorNextProps = FieldStateProps & {
   /** Accessible name ("Base colour"). */
@@ -120,7 +123,7 @@ export function SnapGlyph() {
 }
 
 /** NumberFieldNext's drag feedback: ticks along the bottom edge, denser = faster, sliding. */
-export function DragTicks({ drag }: { drag: ScrubDrag }) {
+export function DragTicks({ drag }: { drag: DragFeedback }) {
   return (
     <>
       <span

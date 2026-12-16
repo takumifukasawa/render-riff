@@ -9,6 +9,7 @@
  * snap interval, Alt = 0.001.
  */
 import { useRef, useState } from 'react';
+import { focusStepSize, useDragValue, rowStateAttrs } from '@render-riff/riff-ui';
 import { DragTicks, HexInput, Swatch, type ColorNextProps } from './color-parts';
 import {
   CHANNEL_NAMES,
@@ -25,16 +26,13 @@ import {
   type Hsva,
 } from './color-next-model';
 import { LINE_GRAB_PX } from './number-field-next-model';
-import { focusStepSize } from './tweak-keys';
-import { useScrub } from './use-scrub';
-import { rowStateAttrs } from './field-state';
 
 export function ColorStripsNext(p: ColorNextProps & { defaultOpen?: boolean }) {
   const [open, setOpen] = useState(p.defaultOpen ?? false);
   const toggle = () => setOpen((o) => !o);
   const name = open ? `${p.label}: close strips` : `${p.label}: open strips`;
   return (
-    <span className="lcs lfs-row" data-open={open || undefined} {...rowStateAttrs(p)}>
+    <span className="lcs rui-field-row" data-open={open || undefined} {...rowStateAttrs(p)}>
       <span className="lcn-row">
         <Swatch
           value={p.value}
@@ -83,7 +81,7 @@ export function ChannelStrip(p: ColorNextProps & { channel: Channel }) {
     value.current = c;
     p.onChange(snap ? snapChannels(c, [ch]) : c);
   };
-  const scrub = useScrub(
+  const scrub = useDragValue(
     {
       onPress(_e, press) {
         start.current = p.value;

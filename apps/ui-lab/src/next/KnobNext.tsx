@@ -31,8 +31,21 @@ import {
   type PointerEvent,
   type Ref,
 } from 'react';
+import {
+  fieldStateAttrs,
+  type FieldStateProps,
+  gaugePos,
+  newSpeedState,
+  speedAt,
+  type SpeedState,
+  detectPlatform,
+  dragScale,
+  focusStepSize,
+  keyNames,
+  type HeldKeys,
+  useDragKeys,
+} from '@render-riff/riff-ui';
 import { SCRUB_THRESHOLD_PX } from '../kit';
-import { fieldStateAttrs, type FieldStateProps } from './field-state';
 import {
   KNOB_PRESS_HOLD_MS,
   KNOB_PX_PER_RANGE,
@@ -57,15 +70,7 @@ import {
   type FaderPlacement,
   type ZoomPlacement,
 } from './knob-next-model';
-import {
-  evalExpression,
-  gaugePos,
-  newSpeedState,
-  speedAt,
-  type SpeedState,
-} from './number-field-next-model';
-import { detectPlatform, dragScale, focusStepSize, keyNames, type HeldKeys } from './tweak-keys';
-import { useDragKeys } from './use-drag-keys';
+import { evalExpression } from './number-field-next-model';
 import './knob-next.css';
 
 const KEYS = keyNames(detectPlatform());
@@ -394,7 +399,7 @@ export function KnobNext(p: KnobNextProps) {
         ref={knobRef}
         role="slider"
         tabIndex={p.disabled ? -1 : 0}
-        className="lkn-knob lfs"
+        className="lkn-knob rui-field"
         {...fieldStateAttrs(p)}
         aria-label={p.label}
         aria-valuemin={0}

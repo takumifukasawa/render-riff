@@ -1,6 +1,6 @@
 /**
  * UL1d: the fixed "Look" bar at the top of the lab. It switches the next column's face, text size,
- * button weight, control box and (UL1e) accent colour (--lab-* variables on <html>, see look.ts) and keeps the choice in
+ * button weight, control box and (UL1e) accent colour (the package theme's --rui-* variables on <html>, see look.ts) and keeps the choice in
  * the URL hash. Lab tool, not product UI: plain native controls with words.
  */
 import { useEffect, useState } from 'react';

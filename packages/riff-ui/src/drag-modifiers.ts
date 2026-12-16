@@ -1,19 +1,20 @@
 /**
- * UL2a5: the modifier keys of the next inputs, following Tweeq (baku89.github.io/tweeq,
- * components.html / features.html). One keymap shared by every input; the keys are accelerators
- * on top of visible, non-verbal controls (research doc section 7), never the only way.
+ * The keys that change a drag while it runs, and the keys of a focused value field. One keymap
+ * shared by every input; the keys speed up what the visible controls already do and are never the
+ * only way to do it.
  *
- * - While dragging (every drag-to-tweak input): Shift = x10, Alt / Option = x0.1, Q = snap to the
- *   snap step. Control (pressed after the drag started) freezes the vertical speed where it is, Shift /
- *   Alt multiply on top, and its release re-bases the vertical origin (UL2d3, model speedAt). They multiply with the continuous vertical speed and are read mid-drag
- *   (`attachDragKeys` listens on window during the drag only).
- * - Focused number field: ↑ / ↓ = ±1 step, Shift = ± snap step, Alt / Option = ±0.1 step,
+ * - While dragging a value: Shift = x10, Alt / Option = x0.1, Q = snap to the snap step. Control
+ *   (pressed after the drag started) freezes the vertical speed where it is, Shift / Alt multiply
+ *   on top, and its release re-bases the vertical origin (drag-speed.ts `speedAt`). The keys
+ *   multiply with the vertical speed and are read mid-drag (`attachDragKeys` listens on window
+ *   during the drag only).
+ * - Focused number field: Up / Down = +-1 step, Shift = +- snap step, Alt / Option = +-0.1 step,
  *   Cmd+= (Ctrl+= off macOS) = expression mode.
- * - Colour drag in the field (variant B): Shift or H = hue, S = saturation, V = value, Alt or
- *   A = alpha, R / G / B = red / green / blue; the last held key wins, keyup falls back.
- * - Kinds still to come (UL2b..d; data only for now): Position X / 0 and Y / 1 constrain the axis;
- *   Angle A absolute, R relative, Shift or Q snap; Time H / M / S / F pick the unit, Q only the
- *   selected unit; Checkbox T Y 1 P = on, F N 0 M = off.
+ * - Colour drag: Shift or H = hue, S = saturation, V = value, Alt or A = alpha, R / G / B = red /
+ *   green / blue; the last held key wins, keyup falls back.
+ * - Per kind: Position X / 0 and Y / 1 constrain the axis; Angle A absolute, R relative, Shift or
+ *   Q snap; Time H / M / S / F pick the unit, Q only the selected unit; Checkbox T Y 1 P = on,
+ *   F N 0 M = off.
  *
  * Keys are identified by `keyId`: physical letter / digit (`code`) first, so Option+Q on macOS
  * (key "œ") is still "q"; modifiers become "shift" / "alt" / "meta" / "control".
@@ -181,7 +182,7 @@ export function numberFocusKey(e: KeyLike, platform: Platform): FocusKeyAction |
   return null;
 }
 
-// ---------- colour channel (variant B) ----------
+// ---------- colour channel ----------
 
 export type ColorKeyChannel = 'h' | 's' | 'v' | 'a' | 'r' | 'g' | 'b';
 
@@ -206,7 +207,7 @@ export function heldColorChannel(held: HeldKeys): ColorKeyChannel | null {
   return null;
 }
 
-// ---------- kinds to come (UL2b..d): the documented entries, data only ----------
+// ---------- per-kind keys ----------
 
 export type PositionAxis = 'x' | 'y';
 /** Position: held X / 0 constrains the drag to x, Y / 1 to y. */

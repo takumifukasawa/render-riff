@@ -18,7 +18,7 @@ import {
   scaleFactor,
   type HeldKeys,
   type KeyLike,
-} from './tweak-keys';
+} from './drag-modifiers';
 
 const down = (held: HeldKeys, e: KeyLike) => applyKeyEvent(held, 'keydown', e);
 const up = (held: HeldKeys, e: KeyLike) => applyKeyEvent(held, 'keyup', e);
@@ -178,7 +178,7 @@ describe('colour channel keys', () => {
   });
 });
 
-describe('kinds to come (data)', () => {
+describe('per-kind keys (data)', () => {
   it('position axis X / 0 and Y / 1', () => {
     expect(heldPositionAxis(['0'])).toBe('x');
     expect(heldPositionAxis(['x', 'y'])).toBe('y');

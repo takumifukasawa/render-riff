@@ -1,14 +1,14 @@
 /**
- * UL2a5: pointer capture for the absolute picks (A's plane and strips, E's wheel, F's disc) with
- * the Tweeq drag keys. A press sets the value under the pointer; while Shift (x10) or Alt / Option
- * (x0.1) is held the pick follows a virtual pointer that moves by the pointer's motion times the
- * factor (`moveVirtualPointer`), so the handle leaves the pointer: the change of speed is visible.
- * Q asks the owner to snap (`snap` in `set`; `snap` in the result shows the glyph). Keys are read
+ * Pointer capture for absolute picks (a plane, strip, wheel or disc) with the drag keys. A press
+ * sets the value under the pointer; while Shift (x10) or Alt / Option (x0.1) is held the pick
+ * follows a virtual pointer that moves by the pointer's motion times the factor
+ * (virtual-pointer.ts), so the handle leaves the pointer and the change of speed is visible. Q asks
+ * the owner to snap (`snap` in `set`; `snap` in the result shows the snap mark). Keys are read
  * mid-drag (window listeners during the drag only).
  */
 import { useEffect, useRef, type PointerEvent } from 'react';
-import { moveVirtualPointer, startVirtualPointer, type VirtualPointer } from './color-next-model';
-import { dragScale, scaleFactor, type HeldKeys } from './tweak-keys';
+import { moveVirtualPointer, startVirtualPointer, type VirtualPointer } from './virtual-pointer';
+import { dragScale, scaleFactor, type HeldKeys } from './drag-modifiers';
 import { useDragKeys } from './use-drag-keys';
 
 export type PickSet = (x: number, y: number, r: DOMRect, snap: boolean) => void;

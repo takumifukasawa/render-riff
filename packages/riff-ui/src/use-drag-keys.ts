@@ -1,11 +1,11 @@
 /**
- * UL2a5: the keys held during a drag (tweak-keys.ts), read mid-drag. `begin` at the press seeds
- * them from the press's modifier flags and listens on window until `end`; the listeners are
- * removed at the end of the drag and on unmount. `held` re-renders the owner so the visible cues
- * (gauge, ticks, snap glyph, channel indicator) follow the keys without a pointer move.
+ * The keys held during a drag (drag-modifiers.ts), read mid-drag. `begin` at the press seeds them
+ * from the press's modifier flags and listens on window until `end`; the listeners are removed at
+ * the end of the drag and on unmount. `held` re-renders the owner so the visible cues (speed gauge,
+ * ticks, snap mark, channel indicator) follow the keys without a pointer move.
  */
 import { useEffect, useRef, useState } from 'react';
-import { attachDragKeys, heldAtPress, type HeldKeys, type ModifierState } from './tweak-keys';
+import { attachDragKeys, heldAtPress, type HeldKeys, type ModifierState } from './drag-modifiers';
 
 export type DragKeys = {
   /** the held keys (state: re-renders on change) */

@@ -200,25 +200,6 @@ export function stripGradient(c: Hsva, ch: Channel): string {
   }
 }
 
-/** Gap between the anchor and the popover, and the margin it keeps from the viewport edges. */
-export const POPOVER_GAP_PX = 4;
-export const POPOVER_MARGIN_PX = 8;
-
-/**
- * Where a popover of `size` goes for `anchor` (viewport px): below, left edges aligned; above when
- * it does not fit below but fits above; always clamped inside the viewport margin.
- */
-export function placePopover(anchor: Rect, size: Size, view: Size): { left: number; top: number } {
-  const m = POPOVER_MARGIN_PX;
-  const below = anchor.top + anchor.height + POPOVER_GAP_PX;
-  const above = anchor.top - POPOVER_GAP_PX - size.height;
-  let top = below;
-  if (below + size.height > view.height - m && above >= m) top = above;
-  top = Math.max(m, Math.min(top, view.height - m - size.height));
-  const left = Math.max(m, Math.min(anchor.left, view.width - m - size.width));
-  return { left, top };
-}
-
 /** Recent colours: newest first, no duplicates, at most `limit`. */
 export const pushRecent = (list: readonly string[], hex: string, limit: number): string[] =>
   [hex, ...list.filter((x) => x !== hex)].slice(0, limit);
@@ -295,40 +276,4 @@ export function discPoint(h: number, s: number): Point {
   const rad = (((h % 360) + 360) % 360) * (Math.PI / 180);
   const d = clamp01(s) * 0.5;
   return { x: 0.5 + Math.sin(rad) * d, y: 0.5 - Math.cos(rad) * d };
-}
-
-// ---------- modifier keys on absolute picks (planes, wheel, disc, pick strips) ----------
-
-/**
- * A press on a plane / strip / wheel sets the value under the pointer (absolute). Once Shift or
- * Alt is held (factor != 1) the pick turns relative for the rest of the drag: a "virtual pointer"
- * moves by the pointer's motion times the factor, kept inside the box, and the value is read under
- * it. Releasing the key keeps it relative at x1 so the value does not jump back to the pointer.
- */
-export type VirtualPointer = { eff: Point; last: Point; relative: boolean };
-
-export const startVirtualPointer = (p: Point): VirtualPointer => ({
-  eff: p,
-  last: p,
-  relative: false,
-});
-
-export function moveVirtualPointer(
-  vp: VirtualPointer,
-  p: Point,
-  factor: number,
-  box: Rect,
-): VirtualPointer {
-  const relative = vp.relative || factor !== 1;
-  if (!relative) return { eff: p, last: p, relative };
-  const cx = (x: number) => Math.min(box.left + box.width, Math.max(box.left, x));
-  const cy = (y: number) => Math.min(box.top + box.height, Math.max(box.top, y));
-  return {
-    eff: {
-      x: cx(vp.eff.x + (p.x - vp.last.x) * factor),
-      y: cy(vp.eff.y + (p.y - vp.last.y) * factor),
-    },
-    last: p,
-    relative,
-  };
 }

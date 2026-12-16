@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fieldState, fieldStateAttrs, stateProps } from './field-state';
 
-describe('field state (UL2a5)', () => {
+describe('field state', () => {
   it('disabled wins over invalid', () => {
     expect(fieldState({})).toBe('normal');
     expect(fieldState({ invalid: true })).toBe('invalid');

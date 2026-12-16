@@ -14,11 +14,21 @@
  *   position: fixed, so nothing moves) with the hands; the selected unit's hand is the accent.
  */
 import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import {
+  placePopover,
+  fieldStateAttrs,
+  type FieldStateProps,
+  tickGap,
+  detectPlatform,
+  heldTimeUnit,
+  keyNames,
+  type HeldKeys,
+  type TimeUnit,
+  useDragValue,
+} from '@render-riff/riff-ui';
 import { Tabs } from '../kit';
-import { placePopover } from './color-next-model';
-import { fieldStateAttrs, type FieldStateProps } from './field-state';
 import { NumberFieldNext } from './NumberFieldNext';
-import { tickGap, type NumberSpec } from './number-field-next-model';
+import { type NumberSpec } from './number-field-next-model';
 import {
   FRAME_RATES,
   formatTime,
@@ -35,8 +45,6 @@ import {
   type TimeDisplay,
   type TimeValue,
 } from './time-next-model';
-import { detectPlatform, heldTimeUnit, keyNames, type HeldKeys, type TimeUnit } from './tweak-keys';
-import { useScrub } from './use-scrub';
 
 const KEYS = keyNames(detectPlatform());
 
@@ -120,7 +128,7 @@ export function TimecodeNext(p: TimeNextProps & { clock?: boolean }) {
     return TIME_UNITS[Math.max(0, nearestIndex(e.clientX, centres))]!;
   };
 
-  const scrub = useScrub(
+  const scrub = useDragValue(
     {
       onPress: (e) => {
         setActive(null);
@@ -165,7 +173,7 @@ export function TimecodeNext(p: TimeNextProps & { clock?: boolean }) {
       <div className="ltc ltc-typing">
         <ClockIcon />
         <input
-          className="ltc-input lfs"
+          className="ltc-input rui-field"
           {...fieldStateAttrs({ invalid: p.invalid || badText })}
           autoFocus
           aria-label={name}
@@ -198,7 +206,7 @@ export function TimecodeNext(p: TimeNextProps & { clock?: boolean }) {
         ref={box}
         role="spinbutton"
         tabIndex={p.disabled ? -1 : 0}
-        className="ltc lfs"
+        className="ltc rui-field"
         {...fieldStateAttrs(p)}
         aria-label={name}
         aria-valuenow={frames}

@@ -1,25 +1,26 @@
 /**
- * UL2a: the press / drag / click mechanics of NumberFieldNext, for the colour variants that drag a
- * channel (ColorDragNext, ColorStripsNext). A press that moves less than the kit's scrub threshold
- * is a click; once it moves, every move reports the sideways step since the last move and the
- * speed exponent from the vertical offset since the press (`speedExp`: same dead zone, decades and
- * Shift / Alt as NumberFieldNext). Escape (`cancel`) ends a drag and lets the owner restore.
- * UL2a5: the keys are read mid-drag (useDragKeys, on window during the drag only): Shift x10 and
- * Alt x0.1 fix the speed exponent (UL2a6: the vertical offset is ignored while held, and its release
- * re-bases the vertical origin to the pointer; unless `scaleKeys: false`), Q sets `snap`.
+ * Press / drag / click on a value: a press that moves less than DRAG_THRESHOLD_PX sideways is a
+ * click; once it moves, every move reports the sideways step since the last move and the speed
+ * (drag-speed.ts: the vertical offset since the press, Shift / Alt, Control). Escape (`cancel`)
+ * ends a drag and lets the owner restore its value.
+ * The keys are read mid-drag (useDragKeys, on window during the drag only): Shift x10 and Alt x0.1
+ * fix the speed (the vertical offset is ignored while held, and the release re-bases the vertical
+ * origin to the pointer; unless `scaleKeys: false`), Q sets `snap`.
  */
 import { useRef, useState, type PointerEvent } from 'react';
-import { SCRUB_THRESHOLD_PX } from '../kit';
-import { newSpeedState, speedAt, type SpeedState } from './number-field-next-model';
-import { dragScale, type HeldKeys } from './tweak-keys';
+import { dragScale, type HeldKeys } from './drag-modifiers';
+import { newSpeedState, speedAt, type SpeedState } from './drag-speed';
 import { useDragKeys } from './use-drag-keys';
 
-export type ScrubPress = {
+/** Sideways travel (px) before a press becomes a drag; less is a click. */
+export const DRAG_THRESHOLD_PX = 3;
+
+export type DragPress = {
   x0: number;
   y0: number;
   rect: DOMRect;
 };
-export type ScrubMove = {
+export type DragMove = {
   /** sideways px since the last move */
   dx: number;
   /** log10 of the speed (0 = x1; vertical speed plus the Shift / Alt keys) */
@@ -28,37 +29,37 @@ export type ScrubMove = {
   snap: boolean;
   /** all keys held now */
   held: HeldKeys;
-  press: ScrubPress;
+  press: DragPress;
   clientX: number;
 };
 /** The live feedback: speed, the key part of it, Q, and how far the pointer moved sideways. */
-export type ScrubDrag = {
+export type DragFeedback = {
   exp: number;
   keyExp: number;
   snap: boolean;
   offset: number;
-  /** Ctrl held: the vertical speed is frozen (UL2d3) */
+  /** Ctrl held: the vertical speed is frozen */
   frozen: boolean;
 };
 
-export type ScrubHandlers = {
+export type DragValueHandlers = {
   /** A press started (after focus / capture); false = ignore this press. */
-  onPress?: (e: PointerEvent<HTMLElement>, press: ScrubPress) => boolean | void;
+  onPress?: (e: PointerEvent<HTMLElement>, press: DragPress) => boolean | void;
   /** The first move past the threshold (before its onMove). */
-  onDragStart?: (press: ScrubPress, clientX: number) => void;
-  onMove: (m: ScrubMove) => void;
-  onClick?: (press: ScrubPress, e: PointerEvent<HTMLElement>) => void;
+  onDragStart?: (press: DragPress, clientX: number) => void;
+  onMove: (m: DragMove) => void;
+  onClick?: (press: DragPress, e: PointerEvent<HTMLElement>) => void;
   /** The held keys changed during a drag (no pointer move): `snap` / `held` as in onMove. */
   onKeys?: (k: { snap: boolean; held: HeldKeys }) => void;
 };
 
-export type ScrubOptions = {
+export type DragValueOptions = {
   disabled?: boolean;
-  /** Shift / Alt scale the speed (default true; variant B uses them to pick a channel). */
+  /** Shift / Alt scale the speed (default true; false when they pick a colour channel). */
   scaleKeys?: boolean;
 };
 
-type Live = ScrubPress & {
+type Live = DragPress & {
   id: number;
   x: number;
   y: number;
@@ -66,9 +67,9 @@ type Live = ScrubPress & {
   moved: boolean;
 };
 
-export function useScrub(h: ScrubHandlers, opts: ScrubOptions = {}) {
+export function useDragValue(h: DragValueHandlers, opts: DragValueOptions = {}) {
   const live = useRef<Live | null>(null);
-  const [drag, setDrag] = useState<ScrubDrag | null>(null);
+  const [drag, setDrag] = useState<DragFeedback | null>(null);
   const scaleOpts = { scaleKeys: opts.scaleKeys ?? true };
   const feedback = (l: Live, held: HeldKeys) => {
     const k = dragScale(held, scaleOpts);
@@ -105,7 +106,7 @@ export function useScrub(h: ScrubHandlers, opts: ScrubOptions = {}) {
     onPointerDown(e: PointerEvent<HTMLElement>) {
       if (opts.disabled || e.button !== 0) return;
       const el = e.currentTarget;
-      const press: ScrubPress = { x0: e.clientX, y0: e.clientY, rect: el.getBoundingClientRect() };
+      const press: DragPress = { x0: e.clientX, y0: e.clientY, rect: el.getBoundingClientRect() };
       if (h.onPress?.(e, press) === false) return;
       el.focus();
       el.setPointerCapture?.(e.pointerId);
@@ -123,7 +124,7 @@ export function useScrub(h: ScrubHandlers, opts: ScrubOptions = {}) {
       const l = live.current;
       if (!l || l.id !== e.pointerId) return;
       if (!l.moved) {
-        if (Math.abs(e.clientX - l.x0) < SCRUB_THRESHOLD_PX) return;
+        if (Math.abs(e.clientX - l.x0) < DRAG_THRESHOLD_PX) return;
         l.moved = true;
         h.onDragStart?.(l, e.clientX);
         l.x = e.clientX;

@@ -1,13 +1,16 @@
 /**
  * UL1d: the "Look" bar's model. A look is the type face, text size, button weight and control box
- * size of the next column, and (UL1e) its accent colour; it becomes `--lab-*` CSS variables on <html>, which next/next.css maps
- * onto the kit tokens inside `.lab-next`. The selection lives in the URL hash so a look can be
+ * size of the next column, and (UL1e) its accent colour. K1: a look becomes a @render-riff/riff-ui
+ * theme (`lookToTheme`), written on <html> as the theme's `--rui-*` variables, plus three lab-only
+ * `--lab-*` variables (optical centring, On style, popup corners); next/next.css maps them onto
+ * the kit tokens inside `.lab-next`. The selection lives in the URL hash so a look can be
  * reloaded or shared. Lab-only: the faces other than Inter come from Google Fonts (index.html); the
  * app itself bundles its fonts (decision 0003).
  */
 
-import { ACCENTS, DEFAULT_ACCENT, accentCssVars, type AccentId } from './accent';
-import { DEFAULT_TONE, TONES, toneCssVars, toneOf, type ToneId } from './tone';
+import { applyTheme, createTheme, themeToCssVars, type Theme } from '@render-riff/riff-ui';
+import { ACCENTS, DEFAULT_ACCENT, MUTED_CHROMA, accentHex, type AccentId } from './accent';
+import { DEFAULT_TONE, TONES, toneOf, type ToneId } from './tone';
 
 export type LookFont = 'inter' | 'intertight' | 'geist' | 'plex' | 'roboto' | 'system';
 
@@ -275,27 +278,46 @@ export function opticalY(look: LookShape): number {
   return Math.min(OPTICAL_Y[look.font][look.size] ?? 2, Math.max(0, room));
 }
 
-export function lookCssVars(look: Look): Record<string, string> {
+/** The package theme of a look: its face, box sizes, greys and accent. */
+export function lookToTheme(look: Look): Theme {
   const font = LOOK_FONTS.find((f) => f.id === look.font) ?? LOOK_FONTS[0]!;
+  const tone = toneOf(look.tone);
+  return createTheme({
+    font: { family: font.stack, size: look.size, weight: look.weight },
+    controlHeight: look.height,
+    padding: look.pad,
+    radius: look.radius,
+    greys: {
+      panel: tone.panel,
+      input: tone.input,
+      inputHover: tone.inputHover,
+      control: tone.control,
+      controlHover: tone.controlHover,
+    },
+    accent: accentHex(look.accent),
+    accentChroma: look.muted ? MUTED_CHROMA : 1,
+  });
+}
+
+/** the lab-only variables next to the theme's */
+function labCssVars(look: Look): Record<string, string> {
   return {
-    '--lab-font': font.stack,
-    '--lab-font-size': `${look.size}px`,
-    '--lab-weight': String(look.weight),
-    '--lab-h': `${look.height}px`,
-    '--lab-pad': `${look.pad}px`,
-    '--lab-radius': `${look.radius}px`,
     '--lab-optical-y': `${opticalY(look)}px`,
     // UL1g: 1 = flat On style (next.css mixes the On fills / switch radius / value line with it)
     '--lab-flat': look.style === 'flat' ? '1' : '0',
     // concentric popup (item radius + popup padding); square items get a square popup. A number,
     // not a var(): a var() written on <html> would resolve there, outside .lab-next's tokens
     '--lab-popup-concentric': look.radius === 0 ? '0' : '1',
-    ...toneCssVars(look.tone),
-    ...accentCssVars(look.accent, look.muted, toneOf(look.tone).input),
   };
 }
 
-/** writes the variables on an element (<html> in the page) */
+/** every variable a look writes: the theme's `--rui-*` and the lab's `--lab-*` */
+export function lookCssVars(look: Look): Record<string, string> {
+  return { ...themeToCssVars(lookToTheme(look)), ...labCssVars(look) };
+}
+
+/** writes the look on an element (<html> in the page): the package theme, then the lab variables */
 export function applyLook(el: HTMLElement, look: Look): void {
-  for (const [k, v] of Object.entries(lookCssVars(look))) el.style.setProperty(k, v);
+  applyTheme(el, lookToTheme(look));
+  for (const [k, v] of Object.entries(labCssVars(look))) el.style.setProperty(k, v);
 }

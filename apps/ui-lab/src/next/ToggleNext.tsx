@@ -23,8 +23,8 @@ import {
   type RefObject,
   type ReactNode,
 } from 'react';
+import { fieldStateAttrs, type FieldStateProps, checkboxKey } from '@render-riff/riff-ui';
 import { SCRUB_THRESHOLD_PX } from '../kit';
-import { fieldStateAttrs, type FieldStateProps } from './field-state';
 import {
   applyStroke,
   easeToward,
@@ -39,7 +39,6 @@ import {
   swipeState,
   VELOCITY_TAU,
 } from './toggle-next-model';
-import { checkboxKey } from './tweak-keys';
 
 export type ToggleLook = 'switch' | 'checkbox' | 'button';
 
@@ -252,7 +251,7 @@ function ToggleBox({
       <button
         ref={track}
         type="button"
-        className={`ltg ltg-${look} lfs`}
+        className={`ltg ltg-${look} rui-field`}
         {...fieldStateAttrs(p)}
         role={role}
         aria-checked={role ? p.value : undefined}

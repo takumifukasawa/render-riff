@@ -7,9 +7,9 @@
  * A press starts on the ring or the square and the drag stays on that part.
  */
 import { useRef, type KeyboardEvent } from 'react';
+import { usePickDrag } from '@render-riff/riff-ui';
 import { PickStrip, PopoverRow, RecentRow } from './ColorPopoverNext';
 import { SnapGlyph, type ColorNextProps } from './color-parts';
-import { usePickDrag } from './use-pick-drag';
 import {
   formatOpaqueHex,
   snapChannels,

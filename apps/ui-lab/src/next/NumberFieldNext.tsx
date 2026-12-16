@@ -18,30 +18,37 @@
  * interval, Alt / Option = ±0.1 step, Cmd+= (Ctrl+= off macOS) = expression mode.
  */
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+import {
+  gaugePos,
+  newSpeedState,
+  speedAt,
+  tickGap,
+  type SpeedState,
+  detectPlatform,
+  dragScale,
+  keyNames,
+  numberFocusKey,
+  type HeldKeys,
+  useDragKeys,
+  fieldStateAttrs,
+  type FieldStateProps,
+} from '@render-riff/riff-ui';
 import { formatNumber, SCRUB_THRESHOLD_PX } from '../kit';
 import {
   barGeometry,
   clampValue,
   dragRate,
   evalExpression,
-  gaugePos,
   hasRange,
   keyStepValue,
   pressMode,
   snapTo,
-  newSpeedState,
-  speedAt,
   stepValue,
-  tickGap,
   tidy,
   valueAtX,
   type NumberSpec,
-  type SpeedState,
   type PressMode,
 } from './number-field-next-model';
-import { detectPlatform, dragScale, keyNames, numberFocusKey, type HeldKeys } from './tweak-keys';
-import { useDragKeys } from './use-drag-keys';
-import { fieldStateAttrs, type FieldStateProps } from './field-state';
 
 const PLATFORM = detectPlatform();
 const KEYS = keyNames(PLATFORM);
@@ -201,7 +208,7 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
           ƒ
         </span>
         <input
-          className="lnf-input lfs"
+          className="lnf-input rui-field"
           {...fieldStateAttrs({ invalid: p.invalid })}
           autoFocus
           aria-label={name}
@@ -264,7 +271,7 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
       <div
         role="spinbutton"
         tabIndex={p.disabled ? -1 : 0}
-        className="lnf-box lfs"
+        className="lnf-box rui-field"
         {...fieldStateAttrs(p)}
         aria-label={name}
         aria-valuenow={p.value}

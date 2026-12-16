@@ -7,7 +7,8 @@
 @import './lab.css';
 @import './next/next.css';
 @import './next/color-next.css';
-@import './next/field-state.css';
+@import '@render-riff/riff-ui/field-state.css';
+@import './next/field-state-parts.css';
 @import './next/toggle-next.css';
 @import './next/time-next.css';
 @import './guidelines/headings.css';

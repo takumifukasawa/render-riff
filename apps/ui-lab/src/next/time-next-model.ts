@@ -1,3 +1,4 @@
+import type { TimeUnit } from '@render-riff/riff-ui';
 /**
  * UL2d: the pure part of the time inputs (TimeNext.tsx), after Tweeq's InputTime (paper Figure 14,
  * 1c). A time is a whole number of frames (>= 0) at a frame rate; it is shown as a timecode
@@ -5,7 +6,6 @@
  * unit: with carry the change is that unit's length in frames (59 s + 1 s = 1 min 0 s); without
  * carry (Q) only that unit's digits change and wrap within its range.
  */
-import type { TimeUnit } from './tweak-keys';
 
 export type FrameRate = 24 | 30 | 60;
 export const FRAME_RATES: readonly FrameRate[] = [24, 30, 60];

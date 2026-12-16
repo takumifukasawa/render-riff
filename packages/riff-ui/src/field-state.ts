@@ -1,15 +1,20 @@
 /**
- * UL2a5: the disabled / invalid states every next input takes (Tweeq's common `disabled` /
- * `invalid` attributes). One helper and one stylesheet (field-state.css) for all of them:
- * - a component puts `fieldStateAttrs(p)` and the class `lfs` on its visible field box (the element
- *   with the fill), or `lfs-row` on a row whose own parts (kit TextField, swatch) style themselves;
- * - disabled (research rule 2): no fill, a 1 px line, the value in the inert grey, cursor
- *   not-allowed; bars / swatches / strips dimmed but readable. The component itself stops drags,
- *   keys, the popover, the step buttons and focus;
- * - invalid: a 1 px ring inside in the status error colour (kept away from the accent, UL1e), no
- *   glyph or text; the reason, where one exists, is the owner's aria-describedby / title); the focus ring
- *   sits outside it, so both read. The value stays editable.
+ * The disabled / invalid states every input takes, with one stylesheet (field-state.css) for all:
+ * - a component puts `fieldStateAttrs(p)` and the class FIELD_CLASS on its visible field box (the
+ *   element with the fill), or FIELD_ROW_CLASS on a row whose own parts style themselves;
+ * - disabled: no fill, a 1 px line, the value in the inert text grey, cursor not-allowed. The
+ *   component itself stops drags, keys, popovers, step buttons and focus;
+ * - invalid: a 1 px ring inside in the theme's invalid colour (the error colour kept away from the
+ *   accent), with no glyph or text; the reason, where one exists, is the owner's
+ *   aria-describedby / title. The focus ring sits outside it, so both read. The value stays
+ *   editable.
  */
+
+/** the class of a field box with a fill (field-state.css) */
+export const FIELD_CLASS = 'rui-field';
+/** the class of a row whose parts style themselves (field-state.css sets only the cursor) */
+export const FIELD_ROW_CLASS = 'rui-field-row';
+
 export type FieldStateProps = {
   disabled?: boolean;
   invalid?: boolean;

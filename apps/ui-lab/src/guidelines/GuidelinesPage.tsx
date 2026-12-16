@@ -164,7 +164,7 @@ export function GuidelinesPage(p: {
   const [specs, setSpecs] = useState<LevelSpec[]>([]);
   const [bg, setBg] = useState<string | null>(null);
   useEffect(() => {
-    // after the look's own effect has written the --lab-* variables on <html> (parent effects run
+    // after the look's own effect has written the look's variables on <html> (parent effects run
     // after this one), so read on the next frame
     const id = requestAnimationFrame(() => {
       const panel = host.current?.querySelector<HTMLElement>('.gl-panel');

@@ -9,6 +9,8 @@
  *   at x1 its value line stays under the pointer.
  */
 
+import { clampToView, placeBeside } from '@render-riff/riff-ui';
+
 export const KNOB_MIN_DEG = -135;
 export const KNOB_MAX_DEG = 135;
 export const KNOB_SWEEP_DEG = KNOB_MAX_DEG - KNOB_MIN_DEG;
@@ -119,18 +121,9 @@ export function placeFader(
   view: Size,
 ): FaderPlacement {
   const m = FADER_MARGIN_PX;
-  let left = knob.left + knob.width + FADER_GAP_PX;
-  let side: FaderPlacement['side'] = 'right';
-  if (left + box.width > view.width - m) {
-    const flipped = knob.left - FADER_GAP_PX - box.width;
-    if (flipped >= m) {
-      left = flipped;
-      side = 'left';
-    }
-  }
-  left = Math.max(m, Math.min(left, view.width - m - box.width));
+  const { left, side } = placeBeside(knob, box.width, view.width, FADER_GAP_PX, m);
   const want = lineY - box.trackTop - (1 - clamp01(value)) * box.trackH;
-  const top = Math.max(m, Math.min(want, view.height - m - box.height));
+  const top = clampToView(want, box.height, view.height, m);
   return { left, top, side, clamped: Math.abs(top - want) > 0.5 };
 }
 
@@ -169,8 +162,8 @@ export function placeZoom(knob: Rect, view: Size): ZoomPlacement {
   const cx = knob.left + knob.width / 2;
   const cy = knob.top + knob.height / 2;
   const m = ZOOM_MARGIN_PX;
-  const left = Math.max(m, Math.min(cx - size / 2, view.width - m - size));
-  const top = Math.max(m, Math.min(cy - size / 2, view.height - m - size));
+  const left = clampToView(cx - size / 2, size, view.width, m);
+  const top = clampToView(cy - size / 2, size, view.height, m);
   return {
     left,
     top,

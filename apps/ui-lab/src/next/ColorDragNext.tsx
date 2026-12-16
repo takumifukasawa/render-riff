@@ -16,6 +16,14 @@
  *   fine), ↑ ↓ pick the channel (H S V A R G B), Escape cancels a drag.
  */
 import { useRef, useState, type PointerEvent } from 'react';
+import {
+  focusStepSize,
+  heldColorChannel,
+  type HeldKeys,
+  useDragValue,
+  fieldStateAttrs,
+  rowStateAttrs,
+} from '@render-riff/riff-ui';
 import { DragTicks, HexInput, Swatch, type ColorNextProps } from './color-parts';
 import {
   CHANNEL_NAMES,
@@ -33,9 +41,6 @@ import {
   type ChannelSet,
   type Hsva,
 } from './color-next-model';
-import { focusStepSize, heldColorChannel, type HeldKeys } from './tweak-keys';
-import { useScrub } from './use-scrub';
-import { fieldStateAttrs, rowStateAttrs } from './field-state';
 
 /** ↑ ↓ cycle: the HSVA bands, then R G B (shown as R G B A). */
 const KEY_CYCLE: ChannelSet = [...CHANNELS, 'r', 'g', 'b'];
@@ -69,7 +74,7 @@ export function ColorDragNext(p: ColorNextProps) {
     return channelAtY(e.clientY - r.top, r.height, set);
   };
 
-  const scrub = useScrub(
+  const scrub = useDragValue(
     {
       onPress(e) {
         start.current = p.value;
@@ -92,7 +97,7 @@ export function ColorDragNext(p: ColorNextProps) {
 
   if (typing)
     return (
-      <span className="lcn-row lfs-row" {...rowStateAttrs(p)}>
+      <span className="lcn-row rui-field-row" {...rowStateAttrs(p)}>
         <Swatch value={p.value} label={p.label} />
         <HexInput {...p} className="lcn-hex lcn-grow" autoFocus onDone={() => setTyping(false)} />
       </span>
@@ -104,7 +109,7 @@ export function ColorDragNext(p: ColorNextProps) {
   const name = `${p.label}: drag to change ${CHANNEL_NAMES[active].toLowerCase()}, click to type (while dragging: Shift / H, S, V, Alt / A, R, G, B pick the channel; Q snaps)`;
   return (
     <span
-      className="lcd lfs"
+      className="lcd rui-field"
       {...fieldStateAttrs(p)}
       role="slider"
       tabIndex={p.disabled ? -1 : 0}

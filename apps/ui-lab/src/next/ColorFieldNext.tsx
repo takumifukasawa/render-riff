@@ -5,8 +5,8 @@
  * commit (Enter / blur). Escape reverts.
  */
 import { useState } from 'react';
+import { rowStateAttrs, type FieldStateProps } from '@render-riff/riff-ui';
 import { parseHexColor, TextField } from '../kit';
-import { rowStateAttrs, type FieldStateProps } from './field-state';
 
 export type ColorFieldNextProps = FieldStateProps & {
   value: string;
@@ -32,7 +32,7 @@ export function ColorFieldNext(p: ColorFieldNextProps) {
   const revert = () => setTyped(null);
   const invalid = draft?.invalid === true || (p.invalid === true && !p.disabled);
   return (
-    <span className="rr-row lfs-row" {...rowStateAttrs(p)}>
+    <span className="rr-row rui-field-row" {...rowStateAttrs(p)}>
       <span
         className="rr-swatch"
         aria-hidden="true"
