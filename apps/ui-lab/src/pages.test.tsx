@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { ComparePage } from './compare/ComparePage';
 import { ACCENTS } from './look/accent';
+import { HEADING_OPTIONS } from './guidelines/heading-options';
+import { composeHash } from './guidelines/route';
 import { DEFAULT_LOOK, LOOK_PRESETS, applyPreset, lookCssVars, lookToHash } from './look/look';
 import { InputsLabPage } from './inputs/InputsLabPage';
 import { NumberFieldPage } from './next/NumberFieldPage';
@@ -269,4 +271,53 @@ describe('ui-lab pages render', () => {
       window.history.replaceState(null, '', '#');
     },
   );
+
+  it.each(HEADING_OPTIONS.map((o) => [o.name, o.id] as const))(
+    'the Guidelines page renders heading option %s from the URL hash (UL3a)',
+    async (_name, opt) => {
+      const chosen = LOOK_PRESETS.find((p) => p.name === 'Chosen 2026-12-15')!;
+      const look = applyPreset(DEFAULT_LOOK, chosen);
+      window.history.replaceState(
+        null,
+        '',
+        composeHash({ page: 'guidelines', opt }, lookToHash(look)),
+      );
+      act(() => root.render(<App />));
+      // the lab sections give way to the guidelines page; the hash keeps route and look
+      expect(host.querySelector('section#inputs')).toBeNull();
+      expect(window.location.hash).toBe(composeHash({ page: 'guidelines', opt }, lookToHash(look)));
+      const checked = host.querySelector('[role="radiogroup"] [aria-checked="true"]')!;
+      expect(checked.textContent).toBe(HEADING_OPTIONS.find((o) => o.id === opt)!.name);
+      // two widths of the same panel, with the option's class
+      for (const w of [320, 240]) {
+        const panel = host.querySelector<HTMLElement>(`[data-testid="gl-panel-${w}"]`)!;
+        expect(panel.classList.contains(`gl-opt-${opt}`)).toBe(true);
+        expect(panel.querySelector('[data-level="panel"] [aria-selected="true"]')).not.toBeNull();
+        expect(panel.querySelectorAll('[data-level="section"]').length).toBe(5);
+        expect(panel.querySelectorAll('[data-level="group"]').length).toBe(3);
+        // one collapsed section; the enable toggles in the Post header and the Bloom group
+        expect(panel.querySelectorAll('.gl-chev[aria-expanded="false"]').length).toBe(1);
+        expect(panel.querySelectorAll('.gl-sec-head [role="checkbox"]').length).toBe(1);
+        expect(panel.querySelectorAll('.gl-grp-head [role="checkbox"]').length).toBe(1);
+        // real next inputs
+        expect(panel.querySelectorAll('.lnf-box[role="spinbutton"]').length).toBeGreaterThan(10);
+        expect(panel.querySelector('[role="switch"]')).not.toBeNull();
+        expect(panel.querySelectorAll('.rr-chip').length).toBeGreaterThan(0);
+      }
+      // the spec table lists the six levels once the variables are read (next frame)
+      await act(() => new Promise((r) => requestAnimationFrame(() => r(undefined))));
+      expect(host.querySelectorAll('[data-testid="gl-spec"] tbody tr').length).toBe(6);
+      window.history.replaceState(null, '', '#');
+    },
+  );
+
+  it('the nav links to the Guidelines page (UL3a)', () => {
+    window.history.replaceState(null, '', '#');
+    act(() => root.render(<App />));
+    const link = host.querySelector<HTMLAnchorElement>('nav a[href="#guidelines"]')!;
+    act(() => link.click());
+    expect(host.querySelector('section#guidelines .gl-panel')).not.toBeNull();
+    expect(window.location.hash.startsWith('#guidelines&opt=a&')).toBe(true);
+    window.history.replaceState(null, '', '#');
+  });
 });

@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import { ACCENTS, type AccentId } from './accent';
 import { TONES, type ToneId } from './tone';
+import { withRouteOf } from '../guidelines/route';
 import {
   LOOK_FONTS,
   LOOK_OPTIONS,
@@ -26,7 +27,8 @@ export function useLook(): [Look, (look: Look) => void] {
   const [look, setLookState] = useState<Look>(() => lookFromHash(window.location.hash));
   useEffect(() => {
     applyLook(document.documentElement, look);
-    const hash = lookToHash(look);
+    // UL3a: keep the page / heading option keys in front of the look's
+    const hash = withRouteOf(window.location.hash, lookToHash(look));
     if (window.location.hash !== hash) window.history.replaceState(null, '', hash);
   }, [look]);
   useEffect(() => {

@@ -3,22 +3,53 @@
  * (`.lab-next`); section 2 is the NumberField prototype. The Look bar (UL1d) switches the next
  * column's face and sizes. Section 3 (UL2a) is the Inputs lab: several input methods per kind of
  * value side by side, bound to one value. Lab text on this page is for the person
- * comparing looks; it is not product copy.
+ * comparing looks; it is not product copy. UL3a: a second page, "Guidelines" (#guidelines), holds
+ * the heading-hierarchy options; the page and its option sit in the hash in front of the look.
  */
-import type { MouseEvent } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 import { ComparePage } from './compare/ComparePage';
+import { GuidelinesPage } from './guidelines/GuidelinesPage';
+import { composeHash, routeFromHash, type Route } from './guidelines/route';
 import { InputsLabPage } from './inputs/InputsLabPage';
 import { LookBar, useLook } from './look/LookBar';
+import { lookToHash } from './look/look';
 import { NumberFieldPage } from './next/NumberFieldPage';
 
-/** the URL hash holds the look (UL1d), so the section links scroll instead of replacing it */
-function jump(e: MouseEvent<HTMLAnchorElement>) {
-  e.preventDefault();
-  document.getElementById(e.currentTarget.hash.slice(1))?.scrollIntoView();
+/** the page and heading option in the hash (UL3a); a typed or pasted hash switches the page */
+function useRoute(): [Route, (r: Route) => void] {
+  const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash));
+  useEffect(() => {
+    const onHash = () => setRoute(routeFromHash(window.location.hash));
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  return [route, setRoute];
 }
 
 export function App() {
   const [look, setLook] = useLook();
+  const [route, setRoute] = useRoute();
+  const lookHash = lookToHash(look);
+  useEffect(() => {
+    const hash = composeHash(route, lookHash);
+    if (window.location.hash !== hash) window.history.replaceState(null, '', hash);
+  }, [route, lookHash]);
+
+  /** the URL hash holds the look (UL1d), so the section links scroll instead of replacing it */
+  const jump = (e: MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+    const id = e.currentTarget.hash.slice(1);
+    if (route.page !== 'lab') {
+      setRoute({ ...route, page: 'lab' });
+      requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
+    } else document.getElementById(id)?.scrollIntoView();
+  };
+  const toGuidelines = (e: MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+    setRoute({ ...route, page: 'guidelines' });
+    document.documentElement.scrollTop = 0;
+  };
+
   return (
     <main className="lab-page">
       <LookBar look={look} onChange={setLook} />
@@ -34,8 +65,30 @@ export function App() {
           <a href="#inputs" onClick={jump}>
             Inputs lab
           </a>
+          <a href="#guidelines" onClick={toGuidelines} aria-current={route.page === 'guidelines'}>
+            Guidelines
+          </a>
         </nav>
       </header>
+      {route.page === 'guidelines' ? (
+        <section id="guidelines" className="lab-section" aria-labelledby="lab-guidelines-h">
+          <h2 id="lab-guidelines-h">Guidelines: heading hierarchy</h2>
+          <GuidelinesPage
+            opt={route.opt}
+            onOpt={(opt) => setRoute({ ...route, opt })}
+            lookKey={lookHash}
+          />
+        </section>
+      ) : (
+        <LabSections />
+      )}
+    </main>
+  );
+}
+
+function LabSections() {
+  return (
+    <>
       <section id="compare" className="lab-section" aria-labelledby="lab-compare-h">
         <h2 id="lab-compare-h">Current vs next</h2>
         <ComparePage />
@@ -63,6 +116,6 @@ export function App() {
         <h2 id="lab-inputs-h">Inputs lab</h2>
         <InputsLabPage />
       </section>
-    </main>
+    </>
   );
 }
