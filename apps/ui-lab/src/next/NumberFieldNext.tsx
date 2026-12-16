@@ -39,13 +39,14 @@ import {
 } from './number-field-next-model';
 import { detectPlatform, dragScale, keyNames, numberFocusKey, type HeldKeys } from './tweak-keys';
 import { useDragKeys } from './use-drag-keys';
+import { fieldStateAttrs, InvalidGlyph, type FieldStateProps } from './field-state';
 
 const PLATFORM = detectPlatform();
 const KEYS = keyNames(PLATFORM);
 
 export type FieldPosition = 'single' | 'start' | 'mid' | 'end';
 
-export type NumberFieldNextProps = {
+export type NumberFieldNextProps = FieldStateProps & {
   /** Accessible name ("Position X"). */
   label: string;
   value: number;
@@ -57,7 +58,6 @@ export type NumberFieldNextProps = {
   axis?: string;
   /** Joined fields of a vector: which corners are round. */
   position?: FieldPosition;
-  disabled?: boolean;
 };
 
 type Press = {
@@ -188,7 +188,8 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
           ƒ
         </span>
         <input
-          className="lnf-input"
+          className="lnf-input lfs"
+          {...fieldStateAttrs({ invalid: p.invalid })}
           autoFocus
           aria-label={name}
           title={`${name}: a number or an expression in x`}
@@ -203,6 +204,7 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
           }}
           onBlur={() => done(true)}
         />
+        {p.invalid && <InvalidGlyph end />}
       </div>
     );
   }
@@ -250,12 +252,12 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
       <div
         role="spinbutton"
         tabIndex={p.disabled ? -1 : 0}
-        className="lnf-box"
+        className="lnf-box lfs"
+        {...fieldStateAttrs(p)}
         aria-label={name}
         aria-valuenow={p.value}
         aria-valuemin={spec.min}
         aria-valuemax={spec.max}
-        aria-disabled={p.disabled || undefined}
         title={
           p.disabled
             ? `${name} (read-only)`
@@ -287,6 +289,7 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
           {shown}
           {spec.unit && <span className="lnf-unit">{spec.unit}</span>}
         </span>
+        {p.invalid && !p.disabled && !drag && <InvalidGlyph end />}
         {drag && (
           <>
             <span

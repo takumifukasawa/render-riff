@@ -35,6 +35,7 @@ import {
 } from './color-next-model';
 import { focusStepSize, heldColorChannel, type HeldKeys } from './tweak-keys';
 import { useScrub } from './use-scrub';
+import { fieldStateAttrs, InvalidGlyph, rowStateAttrs } from './field-state';
 
 /** ↑ ↓ cycle: the HSVA bands, then R G B (shown as R G B A). */
 const KEY_CYCLE: ChannelSet = [...CHANNELS, 'r', 'g', 'b'];
@@ -91,7 +92,7 @@ export function ColorDragNext(p: ColorNextProps) {
 
   if (typing)
     return (
-      <span className="lcn-row">
+      <span className="lcn-row lfs-row" {...rowStateAttrs(p)}>
         <Swatch value={p.value} label={p.label} />
         <HexInput {...p} className="lcn-hex lcn-grow" autoFocus onDone={() => setTyping(false)} />
       </span>
@@ -103,7 +104,8 @@ export function ColorDragNext(p: ColorNextProps) {
   const name = `${p.label}: drag to change ${CHANNEL_NAMES[active].toLowerCase()}, click to type (while dragging: Shift / H, S, V, Alt / A, R, G, B pick the channel; Q snaps)`;
   return (
     <span
-      className="lcd"
+      className="lcd lfs"
+      {...fieldStateAttrs(p)}
       role="slider"
       tabIndex={p.disabled ? -1 : 0}
       aria-label={`${p.label} ${CHANNEL_NAMES[active]}`}
@@ -111,7 +113,6 @@ export function ColorDragNext(p: ColorNextProps) {
       aria-valuenow={Math.round(channelValue(p.value, active) * 100)}
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-disabled={p.disabled || undefined}
       title={name}
       data-dragging={scrub.drag ? true : undefined}
       data-key-channel={keyChannel ?? undefined}
@@ -142,6 +143,7 @@ export function ColorDragNext(p: ColorNextProps) {
     >
       <Swatch value={p.value} label={p.label} />
       <span className="lcd-text">{formatHex(p.value)}</span>
+      {p.invalid && !p.disabled && <InvalidGlyph />}
       <span className="lcd-channels" ref={indicator} aria-hidden="true">
         {shownBands.map((ch) => (
           <span

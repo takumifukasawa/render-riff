@@ -16,12 +16,13 @@ function useVals() {
 
 export function NumberDemoNext() {
   const { vals, set } = useVals();
-  const one = (label: string, k: SpecKey, disabled?: boolean) => (
+  const one = (label: string, k: SpecKey, o: { disabled?: boolean; invalid?: boolean } = {}) => (
     <NumberFieldNext
       label={label}
       value={vals[k]}
       spec={SPECS[k]}
-      disabled={disabled}
+      disabled={o.disabled}
+      invalid={o.invalid}
       onChange={set(k)}
     />
   );
@@ -45,20 +46,26 @@ export function NumberDemoNext() {
           ))}
         </div>
       </St>
-      <St s="disabled">{one('Scale', 'scale', true)}</St>
+      <St s="disabled">{one('Scale', 'scale', { disabled: true })}</St>
+      <St s="invalid">{one('Scale', 'scale', { invalid: true })}</St>
     </>
   );
 }
 
 export function SliderDemoNext() {
   const { vals, set } = useVals();
-  const one = (label: string, k: SpecKey, o: { snap?: boolean; disabled?: boolean } = {}) => (
+  const one = (
+    label: string,
+    k: SpecKey,
+    o: { snap?: boolean; disabled?: boolean; invalid?: boolean } = {},
+  ) => (
     <NumberFieldNext
       label={label}
       value={vals[k]}
       spec={SPECS[k]}
       snap={o.snap}
       disabled={o.disabled}
+      invalid={o.invalid}
       onChange={set(k)}
     />
   );
@@ -68,6 +75,7 @@ export function SliderDemoNext() {
       <St s="below 0">{one('Exposure', 'exposure')}</St>
       <St s="snap on">{one('Metalness', 'metal', { snap: true })}</St>
       <St s="disabled">{one('Roughness', 'rough', { disabled: true })}</St>
+      <St s="invalid">{one('Roughness', 'rough', { invalid: true })}</St>
     </>
   );
 }

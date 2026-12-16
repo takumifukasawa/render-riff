@@ -246,6 +246,11 @@ function ColorDemo({ next }: { next: boolean }) {
       <St s="disabled">
         <Field label="Tint" value="#c85168" onChange={noop} disabled />
       </St>
+      {next && (
+        <St s="invalid">
+          <ColorFieldNext label="Tint" value={c} onChange={setC} invalid />
+        </St>
+      )}
     </>
   );
 }

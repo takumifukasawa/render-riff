@@ -18,6 +18,7 @@ import {
 } from 'react';
 import { HexInput, SnapGlyph, Swatch, swatchStyle, type ColorNextProps } from './color-parts';
 import { usePickDrag } from './use-pick-drag';
+import { rowStateAttrs } from './field-state';
 import {
   formatHex,
   formatOpaqueHex,
@@ -78,7 +79,7 @@ export function PopoverRow(
   };
 
   return (
-    <span className="lcn-row" ref={anchor}>
+    <span className="lcn-row lfs-row" ref={anchor} {...rowStateAttrs(p)}>
       <Swatch
         value={p.value}
         label={`${p.label}: ${p.name}`}

@@ -12,6 +12,9 @@ export type InputVariantProps<T> = {
   onChange: (v: T) => void;
   /** shown in the Inspector-like row (compact) rather than in its card */
   inRow?: boolean;
+  /** UL2a5: the shared states (next/field-state.tsx) */
+  disabled?: boolean;
+  invalid?: boolean;
 };
 
 export type InputVariant<T> = {

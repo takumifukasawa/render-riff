@@ -10,13 +10,13 @@ import { formatHex, formatOpaqueHex, hsvaFromHex, type Hsva } from './color-next
 import { tickGap } from './number-field-next-model';
 import { SnapIcon } from './NumberFieldNext';
 import type { ScrubDrag } from './use-scrub';
+import { InvalidGlyph, rowStateAttrs, type FieldStateProps } from './field-state';
 
-export type ColorNextProps = {
+export type ColorNextProps = FieldStateProps & {
   /** Accessible name ("Base colour"). */
   label: string;
   value: Hsva;
   onChange: (c: Hsva) => void;
-  disabled?: boolean;
 };
 
 type Draft = { text: string; start: Hsva; invalid: boolean };
@@ -44,32 +44,35 @@ export function HexInput(p: HexInputProps) {
       finish();
     } else setDraft({ ...draft, invalid: true });
   };
+  const invalid = draft?.invalid === true || (p.invalid === true && !p.disabled);
   return (
-    <TextField
-      aria-label={p.label}
-      className={p.className}
-      disabled={p.disabled}
-      autoFocus={p.autoFocus}
-      spellCheck={false}
-      value={draft ? draft.text : shown}
-      invalid={draft?.invalid === true}
-      onFocus={(e) => e.currentTarget.select()}
-      onChange={(e) => {
-        const text = e.target.value;
-        const start = draft?.start ?? p.value;
-        const c = hsvaFromHex(text, p.value);
-        if (c) p.onChange(c);
-        setDraft({ text, start, invalid: false });
-      }}
-      onBlur={() => commit(true)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') commit(false);
-        else if (e.key === 'Escape') {
-          if (draft) p.onChange(draft.start);
-          finish();
-        }
-      }}
-    />
+    <span className={`lfs-wrap ${p.className ?? ''}`} {...rowStateAttrs({ ...p, invalid })}>
+      <TextField
+        aria-label={p.label}
+        disabled={p.disabled}
+        autoFocus={p.autoFocus}
+        spellCheck={false}
+        value={draft ? draft.text : shown}
+        invalid={invalid}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => {
+          const text = e.target.value;
+          const start = draft?.start ?? p.value;
+          const c = hsvaFromHex(text, p.value);
+          if (c) p.onChange(c);
+          setDraft({ text, start, invalid: false });
+        }}
+        onBlur={() => commit(true)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') commit(false);
+          else if (e.key === 'Escape') {
+            if (draft) p.onChange(draft.start);
+            finish();
+          }
+        }}
+      />
+      {invalid && <InvalidGlyph end />}
+    </span>
   );
 }
 

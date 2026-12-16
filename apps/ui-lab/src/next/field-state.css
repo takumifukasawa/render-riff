@@ -1,0 +1,73 @@
+/*
+ * UL2a5: the shared disabled / invalid look of the next inputs (field-state.tsx). `.lfs` = a field
+ * box with a fill; `.lfs-row` = a row whose parts style themselves (kit TextField / Select carry
+ * :disabled / aria-invalid, next.css), so the row only dims its swatch and holds the glyph.
+ */
+
+/* disabled (research rule 2): no fill, a 1 px line, the inert grey, cursor not-allowed */
+.lab-next .lfs[data-field-state='disabled'] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--vj-control-bg);
+  color: var(--vj-panel-fg-inert);
+  cursor: not-allowed;
+}
+.lab-next :is(.lfs, .lfs-row)[data-field-state='disabled'],
+.lab-next :is(.lfs, .lfs-row)[data-field-state='disabled'] * {
+  cursor: not-allowed;
+}
+/* bars, swatches and strips stay readable but dim */
+.lab-next
+  :is(.lfs, .lfs-row)[data-field-state='disabled']
+  :is(.lnf-bar, .lnf-line, .lnf-zero, .lcn-swatch, .rr-swatch, .lcd-channels, .lcs-strip) {
+  opacity: 0.45;
+}
+.lab-next :is(.lfs, .lfs-row)[data-field-state='disabled'] :is(.lnf-axis, .lnf-unit) {
+  color: inherit;
+}
+
+/* invalid: a 1 px status ring inside; focus keeps its ring outside it, so both read */
+.lab-next .lfs[data-field-state='invalid'],
+.lab-next .rr-select[aria-invalid='true'] {
+  box-shadow: inset 0 0 0 1px var(--lab-status-error);
+}
+.lab-next
+  .lfs[data-field-state='invalid']:is(:focus-visible, :focus-within, [data-force~='focus-visible']),
+.lab-next .lfs-row[data-field-state='invalid'] .rr-text:focus-visible,
+.lab-next .rr-text[aria-invalid='true']:focus-visible {
+  outline: var(--vj-ring-w) solid var(--vj-focus-ring);
+  outline-offset: 1px;
+}
+
+/* the ⚠ glyph at the end of the field (10 px: fits a 16 px control) */
+.lfs-warn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--lab-status-error);
+  pointer-events: none;
+}
+.lfs-warn svg {
+  width: 10px;
+  height: 10px;
+}
+/* absolute at the right end of a box / text field wrap */
+.lfs-end {
+  position: absolute;
+  top: 0;
+  right: 5px;
+  bottom: 0;
+}
+/* a kit text field with the glyph inside its right end */
+.lfs-wrap {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+}
+.lab-next .lfs-wrap > .rr-text {
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+}
+.lab-next .lfs-wrap[data-field-state='invalid'] > .rr-text {
+  padding-right: 18px;
+}

@@ -520,12 +520,6 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup:is(.rr-lis
 .lnf[data-dragging] .lnf-box {
   background: var(--vj-input-hover);
 }
-.lnf-box[aria-disabled='true'] {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--vj-control-bg);
-  color: var(--vj-panel-fg-inert);
-  cursor: not-allowed;
-}
 .lnf-box > span:not(.lnf-text) {
   position: absolute;
   top: 0;

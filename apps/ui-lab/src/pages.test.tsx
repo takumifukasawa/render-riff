@@ -69,6 +69,19 @@ describe('ui-lab pages render', () => {
     }
   });
 
+  it('the next column shows disabled and invalid NumberField / Slider / ColorField rows (UL2a5)', () => {
+    act(() => root.render(<ComparePage />));
+    for (const title of ['NumberField', 'Slider', 'ColorField']) {
+      const next = host.querySelectorAll(`section[aria-label="${title}"] .lab-panel`)[1]!;
+      expect(next.querySelector('[data-field-state="disabled"]')).not.toBeNull();
+      expect(
+        next.querySelector(
+          '[data-field-state="invalid"] .lfs-warn, [data-field-state="invalid"] ~ .lfs-warn',
+        ),
+      ).not.toBeNull();
+    }
+  });
+
   it('the NumberField prototype page renders its fields and the snap button', () => {
     act(() => root.render(<NumberFieldPage />));
     expect(host.querySelectorAll('[role="spinbutton"]').length).toBeGreaterThan(5);
@@ -90,7 +103,7 @@ describe('ui-lab pages render', () => {
     for (const c of cards) expect(c.closest('.lab-next')).not.toBeNull();
     // A: swatch button that opens the popover + hex field
     expect(cards[0]!.querySelector('button.lcn-swatch[aria-expanded="false"]')).not.toBeNull();
-    expect((cards[0]!.querySelector('input.lcn-hex') as HTMLInputElement).value).toBe('#ff9a2ed9');
+    expect((cards[0]!.querySelector('.lcn-hex input') as HTMLInputElement).value).toBe('#ff9a2ed9');
     // B: one draggable field with the four channel strips
     expect(cards[1]!.querySelectorAll('.lcd[role="slider"] .lcd-strip')).toHaveLength(4);
     // C: open in its card: four strips under the row
@@ -104,6 +117,35 @@ describe('ui-lab pages render', () => {
     const rows = kind.querySelector('[data-testid="lab-rows-color"]')!;
     expect(rows.querySelectorAll('.rr-field')).toHaveLength(6);
     expect(rows.querySelector('.lcs-strip')).toBeNull();
+  });
+
+  it('every colour variant renders normal, disabled and invalid (UL2a5)', () => {
+    act(() => root.render(<InputsLabPage />));
+    const kind = host.querySelector('section[data-kind="color"]')!;
+    expect(
+      kind.querySelector('[data-testid="lab-state-switch-color"] [role="tab"]'),
+    ).not.toBeNull();
+    const states = kind.querySelector('[data-testid="lab-states-color"]')!;
+    const trios = [...states.querySelectorAll('.lab-state-trio')];
+    expect(trios).toHaveLength(6);
+    for (const t of trios) {
+      const cells = [...t.querySelectorAll('.lab-state-cell')];
+      expect(cells.map((c) => c.getAttribute('data-state'))).toEqual([
+        'normal',
+        'disabled',
+        'invalid',
+      ]);
+      expect(cells[0]!.querySelector('[data-field-state]')).toBeNull();
+      expect(cells[1]!.querySelector('[data-field-state="disabled"]')).not.toBeNull();
+      expect(cells[1]!.querySelector('.lfs-warn')).toBeNull();
+      // disabled: nothing in the field takes focus or opens
+      for (const el of cells[1]!.querySelectorAll<HTMLElement>('button, input, [tabindex]'))
+        expect(
+          (el as HTMLButtonElement).disabled === true || el.getAttribute('tabindex') === '-1',
+        ).toBe(true);
+      expect(cells[2]!.querySelector('[data-field-state="invalid"]')).not.toBeNull();
+      expect(cells[2]!.querySelector('.lfs-warn')).not.toBeNull();
+    }
   });
 
   it('the colour popover opens inside the look scope (UL2a)', () => {

@@ -215,6 +215,23 @@ body {
   width: 340px;
   flex: none;
 }
+.lab-state-switch {
+  margin-bottom: 12px;
+  background: transparent;
+}
+.lab-variant-states {
+  width: 520px;
+  flex: none;
+}
+.lab-state-trio {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+.lab-state-cell {
+  min-width: 0;
+}
 .lab-readout {
   color: #b0b4ba;
   font-size: 12px;

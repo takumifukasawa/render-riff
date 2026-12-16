@@ -27,13 +27,14 @@ import {
 import { LINE_GRAB_PX } from './number-field-next-model';
 import { focusStepSize } from './tweak-keys';
 import { useScrub } from './use-scrub';
+import { rowStateAttrs } from './field-state';
 
 export function ColorStripsNext(p: ColorNextProps & { defaultOpen?: boolean }) {
   const [open, setOpen] = useState(p.defaultOpen ?? false);
   const toggle = () => setOpen((o) => !o);
   const name = open ? `${p.label}: close strips` : `${p.label}: open strips`;
   return (
-    <span className="lcs" data-open={open || undefined}>
+    <span className="lcs lfs-row" data-open={open || undefined} {...rowStateAttrs(p)}>
       <span className="lcn-row">
         <Swatch
           value={p.value}
