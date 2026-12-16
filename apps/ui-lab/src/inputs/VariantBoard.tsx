@@ -52,6 +52,20 @@ export function VariantBoard<T>({ kind }: { kind: InputKind<T> }) {
             <p className="lab-variant-note">{v.note}</p>
           </div>
         ))}
+        {kind.extras?.map((x) => (
+          <div
+            key={x.id}
+            className="lab-next lab-panel lab-variant"
+            data-extra={x.id}
+            data-testid={`lab-extra-${kind.id}-${x.id}`}
+          >
+            <div className="lab-variant-head">
+              <span>{x.name}</span>
+            </div>
+            <x.Component {...sp} />
+            <p className="lab-variant-note">{x.note}</p>
+          </div>
+        ))}
       </div>
       <div className="lab-variants-foot">
         <div className="lab-next lab-panel lab-variant-rows" data-testid={`lab-rows-${kind.id}`}>

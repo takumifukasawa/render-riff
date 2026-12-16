@@ -35,6 +35,16 @@ export type InputKind<T> = {
   initial: T;
   readout: (v: T) => string;
   variants: readonly InputVariant<T>[];
+  /** UL2d: more cards after the variants with their own values (the On / Off stroke column);
+   * they take the board's state (normal / disabled / invalid). */
+  extras?: readonly InputExtra[];
+};
+
+export type InputExtra = {
+  id: string;
+  name: string;
+  note: string;
+  Component: ComponentType<{ disabled?: boolean; invalid?: boolean }>;
 };
 
 /** A kind with its value type hidden, so kinds of different types share one list. */

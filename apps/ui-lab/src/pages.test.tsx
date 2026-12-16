@@ -148,6 +148,61 @@ describe('ui-lab pages render', () => {
     }
   });
 
+  it('the Inputs lab shows the On / Off variants, the stroke column and their states (UL2d)', () => {
+    act(() => root.render(<InputsLabPage />));
+    const kind = host.querySelector('section[data-kind="toggle"]')!;
+    const cards = [...kind.querySelectorAll('.lab-variant[data-variant]')];
+    expect(cards.map((c) => c.getAttribute('data-variant'))).toEqual(['A', 'B', 'C']);
+    expect(
+      cards[0]!.querySelector('button.ltg-switch[role="switch"][aria-checked="true"]'),
+    ).not.toBeNull();
+    expect(cards[1]!.querySelector('button.ltg-checkbox[role="checkbox"]')).not.toBeNull();
+    expect(cards[2]!.querySelector('button.ltg-button[aria-pressed="true"]')).not.toBeNull();
+    // no words inside the toggles
+    for (const c of cards) expect(c.querySelector('.ltg-row')!.textContent).toBe('');
+    // the stroke card: 3 columns of 5 toggles
+    const stroke = kind.querySelector('[data-testid="lab-extra-toggle-stroke"]')!;
+    expect(stroke.querySelectorAll('.ltg-col:not(.ltg-col-labels) button.ltg')).toHaveLength(15);
+    const trios = [...kind.querySelectorAll('[data-testid="lab-states-toggle"] .lab-state-trio')];
+    expect(trios).toHaveLength(3);
+    for (const t of trios) {
+      const [n, d, i] = [...t.querySelectorAll('.lab-state-cell')];
+      expect(n!.querySelector('[data-field-state]')).toBeNull();
+      expect((d!.querySelector('button.ltg') as HTMLButtonElement).disabled).toBe(true);
+      expect(i!.querySelector('[data-field-state="invalid"]')).not.toBeNull();
+      expect(i!.querySelector('.lfs-warn')).not.toBeNull();
+    }
+  });
+
+  it('the Inputs lab shows the time variants: timecode, frames, timecode + clock (UL2d)', () => {
+    act(() => root.render(<InputsLabPage />));
+    const kind = host.querySelector('section[data-kind="time"]')!;
+    const cards = [...kind.querySelectorAll('.lab-variant[data-variant]')];
+    expect(cards.map((c) => c.getAttribute('data-variant'))).toEqual(['A', 'B', 'C']);
+    // A: four unit segments of 855 frames at 24 fps
+    const segs = [...cards[0]!.querySelectorAll('.ltc .ltc-seg')];
+    expect(segs.map((s) => s.getAttribute('data-unit'))).toEqual([
+      'hour',
+      'minute',
+      'second',
+      'frame',
+    ]);
+    expect(segs.map((s) => s.textContent)).toEqual(['00', '00', '35', '15']);
+    // B: frames in a number field with the SMPTE readout inside
+    expect(cards[1]!.querySelector('.lnf-box')!.textContent).toBe('855F');
+    expect(cards[1]!.querySelector('.ltf-smpte')!.textContent).toBe('00:00:35:15');
+    // the frame rate picker in every card, not in the Inspector rows
+    for (const c of cards) expect(c.querySelector('.ltc-rate [role="tab"]')).not.toBeNull();
+    expect(kind.querySelector('[data-testid="lab-rows-time"] .ltc-rate')).toBeNull();
+    const trios = [...kind.querySelectorAll('[data-testid="lab-states-time"] .lab-state-trio')];
+    expect(trios).toHaveLength(3);
+    for (const t of trios) {
+      const [, d, i] = [...t.querySelectorAll('.lab-state-cell')];
+      expect(d!.querySelector('[data-field-state="disabled"]')).not.toBeNull();
+      expect(i!.querySelector('.lfs-warn')).not.toBeNull();
+    }
+  });
+
   it('the colour popover opens inside the look scope (UL2a)', () => {
     act(() => root.render(<InputsLabPage />));
     const swatch = host.querySelector<HTMLButtonElement>('[data-variant="A"] button.lcn-swatch')!;
