@@ -94,10 +94,13 @@ export function dragRate(s: NumberSpec, widthPx: number, factor: number): number
  * slower, kept within 3..32 px so the strip stays readable. */
 export const tickGap = (exp: number): number => Math.max(3, Math.min(32, 8 * 2 ** -exp));
 
-/** Where the speed gauge's marker sits on its track: 0 = top (x100 and faster), 0.5 = x1, 1 =
- * bottom (x0.01 and slower). */
+/** The gauge's range: the vertical speed plus one decade for Shift / Alt (UL2a5), x0.001..x1000. */
+export const GAUGE_MAX_EXP = SPEED_MAX_EXP + 1;
+
+/** Where the speed gauge's marker sits on its track: 0 = top (x1000), 0.5 = x1, 1 = bottom
+ * (x0.001). */
 export const gaugePos = (exp: number): number =>
-  (SPEED_MAX_EXP - Math.max(-SPEED_MAX_EXP, Math.min(SPEED_MAX_EXP, exp))) / (2 * SPEED_MAX_EXP);
+  (GAUGE_MAX_EXP - Math.max(-GAUGE_MAX_EXP, Math.min(GAUGE_MAX_EXP, exp))) / (2 * GAUGE_MAX_EXP);
 
 /** A press near the value line drags from the value; elsewhere on a bar it jumps to the pointer. */
 export function pressMode(
@@ -131,6 +134,18 @@ export function stepSize(s: NumberSpec): number {
 
 export function stepValue(s: NumberSpec, v: number, n: number): number {
   return clampValue(s, tidy(v + n * stepSize(s)));
+}
+
+/** A focused ↑ ↓ (UL2a5, Tweeq): `step` = ±1 step, `snap` (Shift) = ± the snap interval,
+ * `fine` (Alt / Option) = ±0.1 step. */
+export function keyStepValue(
+  s: NumberSpec,
+  v: number,
+  dir: 1 | -1,
+  size: 'step' | 'snap' | 'fine',
+): number {
+  if (size === 'snap') return clampValue(s, tidy(v + dir * s.snap));
+  return stepValue(s, v, dir * (size === 'fine' ? 0.1 : 1));
 }
 
 // --- typed expressions: + - * / % ^ ( ) , numbers, x, pi, e and a few Math functions ---

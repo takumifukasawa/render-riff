@@ -8,6 +8,7 @@ import { useState, type CSSProperties, type ReactNode } from 'react';
 import { TextField } from '../kit';
 import { formatHex, formatOpaqueHex, hsvaFromHex, type Hsva } from './color-next-model';
 import { tickGap } from './number-field-next-model';
+import { SnapIcon } from './NumberFieldNext';
 import type { ScrubDrag } from './use-scrub';
 
 export type ColorNextProps = {
@@ -107,18 +108,31 @@ export function Swatch(p: {
   );
 }
 
+/** Q held during a drag: a magnet glyph at the left end (no words). */
+export function SnapGlyph() {
+  return (
+    <span className="lcn-snap-glyph" aria-hidden="true">
+      <SnapIcon />
+    </span>
+  );
+}
+
 /** NumberFieldNext's drag feedback: ticks along the bottom edge, denser = faster, sliding. */
 export function DragTicks({ drag }: { drag: ScrubDrag }) {
   return (
-    <span
-      className="lcn-ticks"
-      data-x1={drag.exp === 0 || undefined}
-      style={
-        {
-          '--lnf-gap': `${tickGap(drag.exp)}px`,
-          backgroundPosition: `${drag.offset}px 0`,
-        } as CSSProperties
-      }
-    />
+    <>
+      <span
+        className="lcn-ticks"
+        data-x1={drag.exp === 0 || undefined}
+        data-snap={drag.snap || undefined}
+        style={
+          {
+            '--lnf-gap': `${tickGap(drag.exp)}px`,
+            backgroundPosition: `${drag.offset}px 0`,
+          } as CSSProperties
+        }
+      />
+      {drag.snap && <SnapGlyph />}
+    </>
   );
 }

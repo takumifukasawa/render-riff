@@ -166,12 +166,15 @@ export type FocusKeyAction =
 /** Multiplier of the ±1 step for `size: 'fine'` (Alt / Option + ↑ ↓). */
 export const FINE_STEP = 0.1;
 
+/** The size of a focused arrow-key step: Shift = snap interval, Alt / Option = fine (x0.1). */
+export const focusStepSize = (e: ModifierState): 'step' | 'snap' | 'fine' =>
+  e.shiftKey ? 'snap' : e.altKey ? 'fine' : 'step';
+
 /** What a keydown on a focused (not dragging, not typing) number field does, or null. */
 export function numberFocusKey(e: KeyLike, platform: Platform): FocusKeyAction | null {
   if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
     const dir = e.key === 'ArrowUp' ? 1 : -1;
-    const size = e.shiftKey ? 'snap' : e.altKey ? 'fine' : 'step';
-    return { kind: 'step', dir, size };
+    return { kind: 'step', dir, size: focusStepSize(e) };
   }
   if (keyId(e) === '=' && commandDown(e, platform)) return { kind: 'expression' };
   return null;

@@ -5,6 +5,8 @@
  * value line. A strip drags like a ranged NumberFieldNext bar: a press away from the line jumps
  * there, a press on the line nudges from the value; the pointer's height sets the speed (same
  * continuous rule and ticks); a click without moving jumps to the point. Hue wraps around.
+ * UL2a5: Shift x10 / Alt x0.1 / Q snap while dragging (read mid-drag); ← → step 0.01, Shift = the
+ * snap interval, Alt = 0.001.
  */
 import { useRef, useState } from 'react';
 import { DragTicks, HexInput, Swatch, type ColorNextProps } from './color-parts';
@@ -12,8 +14,10 @@ import {
   CHANNEL_NAMES,
   CHANNELS,
   channelDrag,
+  channelKeyStep,
   channelValue,
   nudgeChannel,
+  snapChannels,
   stripAt,
   stripGradient,
   withChannel,
@@ -21,6 +25,7 @@ import {
   type Hsva,
 } from './color-next-model';
 import { LINE_GRAB_PX } from './number-field-next-model';
+import { focusStepSize } from './tweak-keys';
 import { useScrub } from './use-scrub';
 
 export function ColorStripsNext(p: ColorNextProps & { defaultOpen?: boolean }) {
@@ -72,9 +77,10 @@ export function ChannelStrip(p: ColorNextProps & { channel: Channel }) {
   const jump = useRef(false);
   const t = channelValue(p.value, ch);
 
-  const set = (c: Hsva) => {
+  /** keep the unsnapped colour (the drag accumulates on it); emit it snapped while Q is held */
+  const set = (c: Hsva, snap = false) => {
     value.current = c;
-    p.onChange(c);
+    p.onChange(snap ? snapChannels(c, [ch]) : c);
   };
   const scrub = useScrub(
     {
@@ -87,14 +93,17 @@ export function ChannelStrip(p: ColorNextProps & { channel: Channel }) {
       onDragStart(press, clientX) {
         if (jump.current) set(withChannel(value.current, ch, stripAt(clientX, press.rect)));
       },
-      onMove({ dx, exp, press }) {
-        set(channelDrag(value.current, ch, dx, exp, press.rect.width));
+      onMove({ dx, exp, snap, press }) {
+        set(channelDrag(value.current, ch, dx, exp, press.rect.width), snap);
+      },
+      onKeys({ snap }) {
+        set(value.current, snap);
       },
       onClick(press) {
         set(withChannel(value.current, ch, stripAt(press.x0, press.rect)));
       },
     },
-    p.disabled,
+    { disabled: p.disabled },
   );
   const name = `${p.label} ${CHANNEL_NAMES[ch]}`;
   return (
@@ -118,7 +127,7 @@ export function ChannelStrip(p: ColorNextProps & { channel: Channel }) {
         if (p.disabled) return;
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
           e.preventDefault();
-          const d = (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 0.1 : 0.01);
+          const d = (e.key === 'ArrowRight' ? 1 : -1) * channelKeyStep(ch, focusStepSize(e));
           p.onChange(nudgeChannel(p.value, ch, d));
         } else if (e.key === 'Escape' && scrub.cancel()) {
           p.onChange(start.current);

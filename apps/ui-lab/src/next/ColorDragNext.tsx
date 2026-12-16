@@ -8,8 +8,12 @@
  *   field's width at x1, faster / slower with the pointer's height (NumberFieldNext's continuous
  *   speed rule; the same ticks along the bottom edge). Hue wraps around.
  * - A click without moving (not on the indicator) types a hex; Enter / Escape.
- * - Shortcuts only: Shift x10 / Alt x0.1 while dragging, ← → nudge, ↑ ↓ pick the channel, Escape
- *   cancels a drag.
+ * - Shortcuts only (UL2a5, Tweeq InputColor): while dragging, Shift or H = hue, S = saturation,
+ *   V = value, Alt or A = alpha, R / G / B = red / green / blue (the last held key wins; the
+ *   indicator switches to R G B A bands for an RGB key and follows the key, and falls back to the
+ *   pointer's channel on keyup); Q snaps the channel. Shift / Alt pick channels here, so they do
+ *   not scale the speed (the vertical speed still does). ← → nudge (Shift = snap interval, Alt =
+ *   fine), ↑ ↓ pick the channel (H S V A R G B), Escape cancels a drag.
  */
 import { useRef, useState, type PointerEvent } from 'react';
 import { DragTicks, HexInput, Swatch, type ColorNextProps } from './color-parts';
@@ -18,14 +22,22 @@ import {
   CHANNELS,
   channelAtY,
   channelDrag,
+  channelKeyStep,
+  channelSetOf,
   channelValue,
   nudgeChannel,
   formatHex,
+  snapChannels,
   stripGradient,
   type Channel,
+  type ChannelSet,
   type Hsva,
 } from './color-next-model';
+import { focusStepSize, heldColorChannel, type HeldKeys } from './tweak-keys';
 import { useScrub } from './use-scrub';
+
+/** ↑ ↓ cycle: the HSVA bands, then R G B (shown as R G B A). */
+const KEY_CYCLE: ChannelSet = [...CHANNELS, 'r', 'g', 'b'];
 
 export function ColorDragNext(p: ColorNextProps) {
   const [active, setActive] = useState<Channel>('h');
@@ -37,10 +49,23 @@ export function ColorDragNext(p: ColorNextProps) {
   const value = useRef(p.value);
 
   /** the channel band under the pointer when it is over the indicator, else null */
-  const bandAt = (e: PointerEvent<HTMLElement>): Channel | null => {
+  /** the bands shown when no key overrides: the set of the pointer / keyboard channel */
+  const [bands, setBands] = useState<ChannelSet>(CHANNELS);
+  const pick = (ch: Channel) => {
+    setActive(ch);
+    setBands((b) => channelSetOf(ch, b));
+  };
+  /** the channel a drag changes now: the held channel key, else the picked one */
+  const dragChannel = (held: HeldKeys) => heldColorChannel(held) ?? active;
+  const emit = (c: Hsva, held: HeldKeys, snap: boolean) => {
+    value.current = c;
+    p.onChange(snap ? snapChannels(c, [dragChannel(held)]) : c);
+  };
+
+  const bandAt = (e: PointerEvent<HTMLElement>, set: ChannelSet = bands): Channel | null => {
     const r = indicator.current?.getBoundingClientRect();
     if (!r || e.clientX < r.left - 2 || e.clientX > r.right + 2) return null;
-    return channelAtY(e.clientY - r.top, r.height);
+    return channelAtY(e.clientY - r.top, r.height, set);
   };
 
   const scrub = useScrub(
@@ -49,18 +74,19 @@ export function ColorDragNext(p: ColorNextProps) {
         start.current = p.value;
         value.current = p.value;
         const band = bandAt(e);
-        if (band) setActive(band);
+        if (band) pick(band);
       },
-      onMove({ dx, exp, press }) {
-        const next = channelDrag(value.current, active, dx, exp, press.rect.width);
-        value.current = next;
-        p.onChange(next);
+      onMove({ dx, exp, snap, held, press }) {
+        emit(channelDrag(value.current, dragChannel(held), dx, exp, press.rect.width), held, snap);
+      },
+      onKeys({ snap, held }) {
+        emit(value.current, held, snap);
       },
       onClick(_press, e) {
         if (!bandAt(e)) setTyping(true);
       },
     },
-    p.disabled,
+    { disabled: p.disabled, scaleKeys: false },
   );
 
   if (typing)
@@ -71,8 +97,10 @@ export function ColorDragNext(p: ColorNextProps) {
       </span>
     );
 
-  const shownChannel = hover ?? active;
-  const name = `${p.label}: drag to change ${CHANNEL_NAMES[active].toLowerCase()}, click to type`;
+  const keyChannel = scrub.drag ? heldColorChannel(scrub.held) : null;
+  const shownBands = keyChannel ? channelSetOf(keyChannel, bands) : bands;
+  const shownChannel = keyChannel ?? hover ?? active;
+  const name = `${p.label}: drag to change ${CHANNEL_NAMES[active].toLowerCase()}, click to type (while dragging: Shift / H, S, V, Alt / A, R, G, B pick the channel; Q snaps)`;
   return (
     <span
       className="lcd"
@@ -86,6 +114,7 @@ export function ColorDragNext(p: ColorNextProps) {
       aria-disabled={p.disabled || undefined}
       title={name}
       data-dragging={scrub.drag ? true : undefined}
+      data-key-channel={keyChannel ?? undefined}
       {...scrub.handlers}
       onPointerMove={(e) => {
         scrub.handlers.onPointerMove(e);
@@ -94,14 +123,14 @@ export function ColorDragNext(p: ColorNextProps) {
       onPointerLeave={() => setHover(null)}
       onKeyDown={(e) => {
         if (p.disabled) return;
-        const i = CHANNELS.indexOf(active);
+        const n = KEY_CYCLE.length;
+        const i = KEY_CYCLE.indexOf(active);
         if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
           e.preventDefault();
-          const j = (i + (e.key === 'ArrowDown' ? 1 : CHANNELS.length - 1)) % CHANNELS.length;
-          setActive(CHANNELS[j]!);
+          pick(KEY_CYCLE[(i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n]!);
         } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
           e.preventDefault();
-          const d = (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 0.1 : 0.01);
+          const d = (e.key === 'ArrowRight' ? 1 : -1) * channelKeyStep(active, focusStepSize(e));
           p.onChange(nudgeChannel(p.value, active, d));
         } else if (e.key === 'Enter') {
           e.preventDefault();
@@ -114,7 +143,7 @@ export function ColorDragNext(p: ColorNextProps) {
       <Swatch value={p.value} label={p.label} />
       <span className="lcd-text">{formatHex(p.value)}</span>
       <span className="lcd-channels" ref={indicator} aria-hidden="true">
-        {CHANNELS.map((ch) => (
+        {shownBands.map((ch) => (
           <span
             key={ch}
             className="lcd-band"

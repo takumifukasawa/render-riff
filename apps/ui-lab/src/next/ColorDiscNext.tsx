@@ -5,11 +5,12 @@
  * strip (variant C's ChannelStrip, same drag rule), the opacity strip (A's, checkerboard) and the
  * recent colours.
  */
-import type { KeyboardEvent, PointerEvent } from 'react';
+import type { KeyboardEvent } from 'react';
 import { PickStrip, PopoverRow, RecentRow } from './ColorPopoverNext';
-import type { ColorNextProps } from './color-parts';
+import { SnapGlyph, type ColorNextProps } from './color-parts';
+import { usePickDrag } from './use-pick-drag';
 import { ChannelStrip } from './ColorStripsNext';
-import { discAt, discPoint, formatOpaqueHex } from './color-next-model';
+import { discAt, discPoint, formatOpaqueHex, snapChannels } from './color-next-model';
 
 export function ColorDiscNext(p: ColorNextProps) {
   return (
@@ -32,21 +33,14 @@ const KEY_STEP = 0.01;
 
 function Disc(p: ColorNextProps) {
   const c = p.value;
-  const apply = (e: PointerEvent<HTMLDivElement>) => {
-    p.onChange({
-      ...c,
-      ...discAt(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect(), c.h),
-    });
-  };
-  const down = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || p.disabled) return;
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-    e.currentTarget.focus();
-    apply(e);
-  };
-  const move = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) apply(e);
-  };
+  // Shift / Alt: the handle follows a virtual pointer (finer / coarser); Q snaps (UL2a5)
+  const pick = usePickDrag(
+    (x, y, r, snap) => {
+      const n = { ...c, ...discAt(x, y, r, c.h) };
+      p.onChange(snap ? snapChannels(n, ['h', 's']) : n);
+    },
+    { disabled: p.disabled },
+  );
   const keys = (e: KeyboardEvent) => {
     const d = (e.shiftKey ? 10 : 1) * KEY_STEP;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
@@ -71,8 +65,7 @@ function Disc(p: ColorNextProps) {
       style={{
         backgroundImage: `linear-gradient(rgb(0 0 0 / ${dim}), rgb(0 0 0 / ${dim})), radial-gradient(circle closest-side, #fff, transparent), conic-gradient(from 0deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)`,
       }}
-      onPointerDown={down}
-      onPointerMove={move}
+      {...pick.handlers}
       onKeyDown={keys}
     >
       <i
@@ -83,6 +76,7 @@ function Disc(p: ColorNextProps) {
           background: formatOpaqueHex(c),
         }}
       />
+      {pick.snap && <SnapGlyph />}
     </div>
   );
 }

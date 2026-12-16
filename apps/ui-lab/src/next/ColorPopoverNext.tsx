@@ -13,11 +13,11 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent,
-  type PointerEvent,
   type ReactNode,
   type RefObject,
 } from 'react';
-import { HexInput, Swatch, swatchStyle, type ColorNextProps } from './color-parts';
+import { HexInput, SnapGlyph, Swatch, swatchStyle, type ColorNextProps } from './color-parts';
+import { usePickDrag } from './use-pick-drag';
 import {
   formatHex,
   formatOpaqueHex,
@@ -26,6 +26,7 @@ import {
   planeAt,
   pushRecent,
   stripAt,
+  snapChannels,
   stripGradient,
   withChannel,
   type Channel,
@@ -197,26 +198,14 @@ export function PopoverShell(
   );
 }
 
-/** Pointer capture + absolute positioning for the plane and the strips. */
-function usePick(set: (x: number, y: number, r: DOMRect) => void) {
-  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-    e.currentTarget.focus();
-    set(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
-  };
-  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
-    if (!e.currentTarget.hasPointerCapture?.(e.pointerId)) return;
-    set(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
-  };
-  return { onPointerDown, onPointerMove };
-}
-
 const KEY_STEP = 0.01;
 
 function Plane(p: ColorNextProps) {
   const c = p.value;
-  const pick = usePick((x, y, r) => p.onChange({ ...c, ...planeAt(x, y, r) }));
+  const pick = usePickDrag((x, y, r, snap) => {
+    const n = { ...c, ...planeAt(x, y, r) };
+    p.onChange(snap ? snapChannels(n, ['s', 'v']) : n);
+  });
   const hue = formatOpaqueHex({ h: c.h, s: 1, v: 1, a: 1 });
   return (
     <div
@@ -227,7 +216,7 @@ function Plane(p: ColorNextProps) {
       title={`${p.label}: saturation and brightness`}
       aria-valuetext={`${Math.round(c.s * 100)}%, ${Math.round(c.v * 100)}%`}
       style={{ backgroundColor: hue }}
-      {...pick}
+      {...pick.handlers}
       onKeyDown={(e) => {
         const d = (e.shiftKey ? 10 : 1) * KEY_STEP;
         const k: Record<string, Partial<Hsva>> = {
@@ -249,6 +238,7 @@ function Plane(p: ColorNextProps) {
           background: formatOpaqueHex(c),
         }}
       />
+      {pick.snap && <SnapGlyph />}
     </div>
   );
 }
@@ -259,7 +249,10 @@ export function PickStrip(p: ColorNextProps & { channel: 'h' | 'a' }) {
   const c = p.value;
   const ch = p.channel;
   const t = ch === 'h' ? c.h / 360 : c.a;
-  const pick = usePick((x, _y, r) => p.onChange(withChannel(c, ch, stripAt(x, r))));
+  const pick = usePickDrag((x, _y, r, snap) => {
+    const n = withChannel(c, ch, stripAt(x, r));
+    p.onChange(snap ? snapChannels(n, [ch]) : n);
+  });
   const name = `${p.label}: ${STRIP_NAME[ch]}`;
   return (
     <div
@@ -275,7 +268,7 @@ export function PickStrip(p: ColorNextProps & { channel: 'h' | 'a' }) {
       style={{
         backgroundImage: `${stripGradient(c, ch)}${ch === 'a' ? ', var(--lcn-checker)' : ''}`,
       }}
-      {...pick}
+      {...pick.handlers}
       onKeyDown={(e) => {
         const d = (e.shiftKey ? 10 : 1) * KEY_STEP;
         const n = e.key === 'ArrowRight' ? d : e.key === 'ArrowLeft' ? -d : 0;
@@ -285,6 +278,7 @@ export function PickStrip(p: ColorNextProps & { channel: 'h' | 'a' }) {
       }}
     >
       <i className="lcn-strip-thumb" style={{ left: `${t * 100}%` }} />
+      {pick.snap && <SnapGlyph />}
     </div>
   );
 }

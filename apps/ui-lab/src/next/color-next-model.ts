@@ -9,18 +9,38 @@
 export type Hsva = { h: number; s: number; v: number; a: number };
 /** Each 0..1. */
 export type Rgba = { r: number; g: number; b: number; a: number };
-export type Channel = 'h' | 's' | 'v' | 'a';
+/** HSV + alpha, plus the RGB channels (UL2a5: R / G / B keys in variant B). */
+export type Channel = 'h' | 's' | 'v' | 'a' | 'r' | 'g' | 'b';
+export type ChannelSet = readonly Channel[];
 export type Rect = { left: number; top: number; width: number; height: number };
 export type Size = { width: number; height: number };
 
 /** Top to bottom in the channel indicator, and the order of the inline strips. */
-export const CHANNELS: readonly Channel[] = ['h', 's', 'v', 'a'];
+export const CHANNELS: ChannelSet = ['h', 's', 'v', 'a'];
+/** The indicator's bands while an RGB channel is active. */
+export const RGB_CHANNELS: ChannelSet = ['r', 'g', 'b', 'a'];
+/** The band set a channel belongs to (alpha stays in the set it is shown with). */
+export const channelSetOf = (ch: Channel, current: ChannelSet = CHANNELS): ChannelSet =>
+  ch === 'r' || ch === 'g' || ch === 'b' ? RGB_CHANNELS : ch === 'a' ? current : CHANNELS;
 /** Accessible names of the channels (aria-label / title only; never drawn). */
 export const CHANNEL_NAMES: Record<Channel, string> = {
   h: 'Hue',
   s: 'Saturation',
   v: 'Brightness',
   a: 'Opacity',
+  r: 'Red',
+  g: 'Green',
+  b: 'Blue',
+};
+/** Q snap interval per channel, in 0..1 units (hue: 15°). */
+export const CHANNEL_SNAP: Record<Channel, number> = {
+  h: 15 / 360,
+  s: 0.1,
+  v: 0.1,
+  a: 0.1,
+  r: 0.1,
+  g: 0.1,
+  b: 0.1,
 };
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
@@ -81,6 +101,11 @@ export const formatOpaqueHex = (c: Hsva): string => formatHex({ ...c, a: 1 });
 export function hsvaFromHex(text: string, prev?: Hsva): Hsva | null {
   const rgba = hexToRgba(text);
   if (!rgba) return null;
+  return hsvaFromRgba(rgba, prev);
+}
+
+/** RGBA as HSVA; a grey keeps `prev`'s hue, black its hue and saturation (see hsvaFromHex). */
+export function hsvaFromRgba(rgba: Rgba, prev?: Hsva): Hsva {
   const c = rgbaToHsva(rgba);
   if (!prev) return c;
   if (c.v === 0) return { ...c, h: prev.h, s: prev.s };
@@ -89,13 +114,31 @@ export function hsvaFromHex(text: string, prev?: Hsva): Hsva | null {
 }
 
 /** A channel as 0..1 (hue / 360). */
-export const channelValue = (c: Hsva, ch: Channel): number => (ch === 'h' ? c.h / 360 : c[ch]);
+export function channelValue(c: Hsva, ch: Channel): number {
+  if (ch === 'h') return c.h / 360;
+  if (ch === 'r' || ch === 'g' || ch === 'b') return hsvaToRgba(c)[ch];
+  return c[ch];
+}
 
-/** The colour with one channel set from 0..1 (clamped). */
+/** The colour with one channel set from 0..1 (clamped). An RGB channel keeps the hue through a
+ * grey, like a typed hex. */
 export function withChannel(c: Hsva, ch: Channel, t: number): Hsva {
   const x = clamp01(t);
-  return ch === 'h' ? { ...c, h: x * 360 } : { ...c, [ch]: x };
+  if (ch === 'h') return { ...c, h: x * 360 };
+  if (ch === 'r' || ch === 'g' || ch === 'b') return hsvaFromRgba({ ...hsvaToRgba(c), [ch]: x }, c);
+  return { ...c, [ch]: x };
 }
+
+/** Snap a 0..1 channel value to its Q interval (hue wraps 360° to 0°). */
+export function snapChannelValue(ch: Channel, t: number): number {
+  const step = CHANNEL_SNAP[ch];
+  const s = Math.round(t / step) * step;
+  return ch === 'h' ? (s >= 1 - 1e-9 ? 0 : s) : clamp01(s);
+}
+
+/** The colour with these channels snapped to their Q intervals. */
+export const snapChannels = (c: Hsva, chs: readonly Channel[]): Hsva =>
+  chs.reduce((acc, ch) => withChannel(acc, ch, snapChannelValue(ch, channelValue(acc, ch))), c);
 
 /**
  * A relative drag of `dx` px on one channel: the whole channel over `widthPx` at x1 (like a ranged
@@ -104,7 +147,7 @@ export function withChannel(c: Hsva, ch: Channel, t: number): Hsva {
 export function channelDrag(c: Hsva, ch: Channel, dx: number, exp: number, widthPx: number): Hsva {
   const dt = (dx / Math.max(1, widthPx)) * 10 ** exp;
   if (ch === 'h') return { ...c, h: wrapHue(c.h + dt * 360) };
-  return withChannel(c, ch, c[ch] + dt);
+  return withChannel(c, ch, channelValue(c, ch) + dt);
 }
 
 /** A keyboard nudge of `d` (0..1 units) on one channel: hue wraps around, the others stop. */
@@ -113,10 +156,15 @@ export function nudgeChannel(c: Hsva, ch: Channel, d: number): Hsva {
   return withChannel(c, ch, ch === 'h' ? ((t % 1) + 1) % 1 : t);
 }
 
+/** A focused ← → on a channel (UL2a5, Tweeq sizes): 0.01, Shift = the Q interval, Alt = 0.001. */
+export function channelKeyStep(ch: Channel, size: 'step' | 'snap' | 'fine'): number {
+  return size === 'snap' ? CHANNEL_SNAP[ch] : size === 'fine' ? 0.001 : 0.01;
+}
+
 /** Which channel band of a box `height` px tall lies under `y` (px from its top; top = H). */
-export function channelAtY(y: number, height: number): Channel {
-  const i = Math.floor((y / Math.max(1, height)) * CHANNELS.length);
-  return CHANNELS[Math.min(CHANNELS.length - 1, Math.max(0, i))]!;
+export function channelAtY(y: number, height: number, set: ChannelSet = CHANNELS): Channel {
+  const i = Math.floor((y / Math.max(1, height)) * set.length);
+  return set[Math.min(set.length - 1, Math.max(0, i))]!;
 }
 
 /** Saturation (left to right) and value (bottom to top) under a point of the plane. */
@@ -143,6 +191,12 @@ export function stripGradient(c: Hsva, ch: Channel): string {
       return g(formatHex({ ...c, v: 0, a: 1 }), formatHex({ ...c, v: 1, a: 1 }));
     case 'a':
       return g(formatHex({ ...c, a: 0 }), formatHex({ ...c, a: 1 }));
+    case 'r':
+    case 'g':
+    case 'b': {
+      const rgb = { ...hsvaToRgba(c), a: 1 };
+      return g(rgbaToHex({ ...rgb, [ch]: 0 }), rgbaToHex({ ...rgb, [ch]: 1 }));
+    }
   }
 }
 
@@ -241,4 +295,40 @@ export function discPoint(h: number, s: number): Point {
   const rad = (((h % 360) + 360) % 360) * (Math.PI / 180);
   const d = clamp01(s) * 0.5;
   return { x: 0.5 + Math.sin(rad) * d, y: 0.5 - Math.cos(rad) * d };
+}
+
+// ---------- modifier keys on absolute picks (planes, wheel, disc, pick strips) ----------
+
+/**
+ * A press on a plane / strip / wheel sets the value under the pointer (absolute). Once Shift or
+ * Alt is held (factor != 1) the pick turns relative for the rest of the drag: a "virtual pointer"
+ * moves by the pointer's motion times the factor, kept inside the box, and the value is read under
+ * it. Releasing the key keeps it relative at x1 so the value does not jump back to the pointer.
+ */
+export type VirtualPointer = { eff: Point; last: Point; relative: boolean };
+
+export const startVirtualPointer = (p: Point): VirtualPointer => ({
+  eff: p,
+  last: p,
+  relative: false,
+});
+
+export function moveVirtualPointer(
+  vp: VirtualPointer,
+  p: Point,
+  factor: number,
+  box: Rect,
+): VirtualPointer {
+  const relative = vp.relative || factor !== 1;
+  if (!relative) return { eff: p, last: p, relative };
+  const cx = (x: number) => Math.min(box.left + box.width, Math.max(box.left, x));
+  const cy = (y: number) => Math.min(box.top + box.height, Math.max(box.top, y));
+  return {
+    eff: {
+      x: cx(vp.eff.x + (p.x - vp.last.x) * factor),
+      y: cy(vp.eff.y + (p.y - vp.last.y) * factor),
+    },
+    last: p,
+    relative,
+  };
 }

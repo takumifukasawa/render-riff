@@ -4,6 +4,12 @@ import { describe, expect, it } from 'vitest';
 import {
   CHANNELS,
   channelAtY,
+  channelSetOf,
+  moveVirtualPointer,
+  RGB_CHANNELS,
+  snapChannels,
+  snapChannelValue,
+  startVirtualPointer,
   channelDrag,
   channelValue,
   discAt,
@@ -243,5 +249,72 @@ describe('hue disc (F)', () => {
       expect(back.s).toBeCloseTo(s, 5);
     }
     expect(discPoint(10, 5)).toEqual(discPoint(10, 1));
+  });
+});
+
+describe('RGB channels (UL2a5)', () => {
+  const orange = hsvaFromHex('#ff8000')!;
+  it('reads and sets red / green / blue', () => {
+    expect(channelValue(orange, 'r')).toBeCloseTo(1);
+    expect(channelValue(orange, 'g')).toBeCloseTo(128 / 255, 2);
+    expect(formatHex(withChannel(orange, 'b', 1))).toBe('#ff80ff');
+    expect(formatHex(withChannel(orange, 'g', 0))).toBe('#ff0000');
+  });
+  it('a channel drag on green moves only green; the hue survives a grey', () => {
+    const c = channelDrag(orange, 'g', 50, 0, 100);
+    expect(channelValue(c, 'r')).toBeCloseTo(1);
+    expect(channelValue(c, 'g')).toBeCloseTo(1);
+    expect(channelValue(c, 'b')).toBeCloseTo(0);
+    const grey: Hsva = { h: 200, s: 0, v: 0.5, a: 1 };
+    expect(withChannel(grey, 'r', 0.5).h).toBeCloseTo(200);
+    expect(withChannel({ ...grey, s: 1 }, 'b', 0).h).not.toBeCloseTo(200);
+  });
+  it('the band sets: RGB keys switch to R G B A, alpha stays in the shown set', () => {
+    expect(channelSetOf('r')).toBe(RGB_CHANNELS);
+    expect(channelSetOf('h')).toBe(CHANNELS);
+    expect(channelSetOf('a', RGB_CHANNELS)).toBe(RGB_CHANNELS);
+    expect(channelAtY(1, 8, RGB_CHANNELS)).toBe('r');
+    expect(channelAtY(7, 8, RGB_CHANNELS)).toBe('a');
+  });
+  it('strip gradient of red runs from no red to full red', () => {
+    expect(stripGradient(orange, 'r')).toBe('linear-gradient(90deg, #008000, #ff8000)');
+  });
+});
+
+describe('Q snap per channel', () => {
+  it('hue to 15°, the rest to 0.1; hue 360 wraps to 0', () => {
+    expect(snapChannelValue('h', 20 / 360) * 360).toBeCloseTo(15);
+    expect(snapChannelValue('h', 359 / 360)).toBe(0);
+    expect(snapChannelValue('s', 0.43)).toBeCloseTo(0.4);
+    expect(snapChannelValue('a', 0.97)).toBe(1);
+  });
+  it('snapChannels snaps only the listed channels', () => {
+    const c = snapChannels({ h: 20, s: 0.43, v: 0.57, a: 0.33 }, ['s', 'v']);
+    expect(c.h).toBe(20);
+    expect(c.s).toBeCloseTo(0.4);
+    expect(c.v).toBeCloseTo(0.6);
+    expect(c.a).toBe(0.33);
+  });
+});
+
+describe('virtual pointer (Shift / Alt on absolute picks)', () => {
+  const box = { left: 0, top: 0, width: 100, height: 100 };
+  it('follows the pointer at x1 until a key changes the factor', () => {
+    let vp = startVirtualPointer({ x: 10, y: 10 });
+    vp = moveVirtualPointer(vp, { x: 20, y: 30 }, 1, box);
+    expect(vp.eff).toEqual({ x: 20, y: 30 });
+    vp = moveVirtualPointer(vp, { x: 40, y: 30 }, 0.1, box);
+    expect(vp.eff.x).toBeCloseTo(22);
+    expect(vp.relative).toBe(true);
+    // releasing the key stays relative: no jump back to the pointer
+    vp = moveVirtualPointer(vp, { x: 50, y: 30 }, 1, box);
+    expect(vp.eff.x).toBeCloseTo(32);
+  });
+  it('Shift moves x10 and stays inside the box', () => {
+    let vp = startVirtualPointer({ x: 50, y: 50 });
+    vp = moveVirtualPointer(vp, { x: 52, y: 50 }, 10, box);
+    expect(vp.eff.x).toBeCloseTo(70);
+    vp = moveVirtualPointer(vp, { x: 60, y: 50 }, 10, box);
+    expect(vp.eff.x).toBe(100);
   });
 });

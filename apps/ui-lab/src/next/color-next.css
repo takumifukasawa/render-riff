@@ -77,6 +77,24 @@ button.lcn-swatch[aria-expanded='true'] {
 .lcn-ticks[data-x1] {
   --lnf-tick: #4a4f56;
 }
+/* UL2a5: Q held = snap: taller ticks and a magnet glyph at the left end */
+.lcn-ticks[data-snap] {
+  height: 5px;
+}
+.lcn-snap-glyph {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  display: flex;
+  align-items: center;
+  color: var(--vj-accent-line);
+  pointer-events: none;
+}
+.lcn-snap-glyph svg {
+  width: 10px;
+  height: 10px;
+}
 
 /* ---------- A: popover ---------- */
 

@@ -11,6 +11,11 @@
  * - a click without moving = typing, with a leading ƒ (expressions in `x`);
  * - snap: the owner's magnet button (`snap`), or Q held while dragging; snap ticks on a bar.
  * Shift / Alt / Q / ↑ ↓ are shortcuts for the same operations, never the only way.
+ * UL2a5 (Tweeq keys, tweak-keys.ts): while dragging Shift = x10, Alt / Option = x0.1, Q = snap,
+ * read mid-drag (window listeners during the drag only). The gauge's range grows by the key
+ * decade and its marker moves with the key; a cap at the gauge's top (Shift) or bottom (Alt) shows
+ * the key part; Q shows the snap ticks and a magnet glyph. Focused: ↑ ↓ = ±1 step, Shift = ± snap
+ * interval, Alt / Option = ±0.1 step, Cmd+= (Ctrl+= off macOS) = expression mode.
  */
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import { formatNumber, SCRUB_THRESHOLD_PX } from '../kit';
@@ -21,6 +26,7 @@ import {
   evalExpression,
   gaugePos,
   hasRange,
+  keyStepValue,
   pressMode,
   snapTo,
   speedExp,
@@ -31,6 +37,11 @@ import {
   type NumberSpec,
   type PressMode,
 } from './number-field-next-model';
+import { detectPlatform, dragScale, keyNames, numberFocusKey, type HeldKeys } from './tweak-keys';
+import { useDragKeys } from './use-drag-keys';
+
+const PLATFORM = detectPlatform();
+const KEYS = keyNames(PLATFORM);
 
 export type FieldPosition = 'single' | 'start' | 'mid' | 'end';
 
@@ -54,6 +65,7 @@ type Press = {
   x: number;
   x0: number;
   y0: number;
+  dy: number;
   v: number;
   start: number;
   rect: { left: number; width: number };
@@ -61,8 +73,9 @@ type Press = {
   mode: PressMode;
 };
 
-/** log10 of the drag speed (0 = x1) and how far the pointer moved sideways */
-type Drag = { exp: number; offset: number };
+/** log10 of the drag speed (0 = x1), its key part (Shift +1 / Alt -1), Q, and how far the
+ * pointer moved sideways */
+type Drag = { exp: number; keyExp: number; snap: boolean; offset: number };
 
 export function NumberFieldNext(p: NumberFieldNextProps) {
   const [typing, setTyping] = useState<string | null>(null);
@@ -73,10 +86,24 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
   const shown = formatNumber(p.value, spec.precision);
   const name = p.axis ? `${p.label} ${p.axis}` : p.label;
 
+  /** the drag's feedback and emitted value for the held keys (pr.v stays unsnapped) */
+  const apply = (pr: Press, held: HeldKeys) => {
+    const k = dragScale(held);
+    const exp = speedExp(pr.dy, {}) + k.exp;
+    const snapped = p.snap || k.snap ? snapTo(pr.v, spec.snap) : pr.v;
+    p.onChange(clampValue(spec, tidy(snapped)));
+    setDrag({ exp: exp === 0 ? 0 : exp, keyExp: k.exp, snap: k.snap, offset: pr.x - pr.x0 });
+  };
+  const keys = useDragKeys((held) => {
+    const pr = press.current;
+    if (pr?.moved) apply(pr, held);
+  });
+
   const finishDrag = (e: PointerEvent<HTMLDivElement>) => {
     const pr = press.current;
     if (!pr || pr.id !== e.pointerId) return null;
     press.current = null;
+    keys.end();
     setDrag(null);
     return pr;
   };
@@ -93,12 +120,14 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
       x: e.clientX,
       x0: e.clientX,
       y0: e.clientY,
+      dy: 0,
       v: p.value,
       start: p.value,
       rect,
       moved: false,
       mode: pressMode(spec, p.value, e.clientX, rect),
     };
+    keys.begin(e, quickSnap.current ? ['q'] : []);
   };
 
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
@@ -112,12 +141,12 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
         pr.x = e.clientX;
       }
     }
-    const exp = speedExp(e.clientY - pr.y0, { shift: e.shiftKey, alt: e.altKey });
+    pr.dy = e.clientY - pr.y0;
+    const held = keys.current();
+    const exp = speedExp(pr.dy, {}) + dragScale(held).exp;
     pr.v = clampValue(spec, pr.v + (e.clientX - pr.x) * dragRate(spec, pr.rect.width, 10 ** exp));
     pr.x = e.clientX;
-    const snapped = p.snap || quickSnap.current ? snapTo(pr.v, spec.snap) : pr.v;
-    p.onChange(clampValue(spec, tidy(snapped)));
-    setDrag({ exp, offset: pr.x - pr.x0 });
+    apply(pr, held);
   };
 
   const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
@@ -127,19 +156,20 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (p.disabled) return;
-    if (e.key === 'q' || e.key === 'Q') {
+    const action = press.current?.moved ? null : numberFocusKey(e, PLATFORM);
+    if (e.code === 'KeyQ' || e.key === 'q' || e.key === 'Q') {
       quickSnap.current = true;
-    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    } else if (action?.kind === 'step') {
       e.preventDefault();
-      const n = (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : e.altKey ? 0.1 : 1);
-      p.onChange(stepValue(spec, p.value, n));
-    } else if (e.key === 'Enter') {
+      p.onChange(keyStepValue(spec, p.value, action.dir, action.size));
+    } else if (action?.kind === 'expression' || e.key === 'Enter') {
       e.preventDefault();
       setTyping(shown);
     } else if (e.key === 'Escape' && press.current?.moved) {
       // cancel the drag: back to the value it started from
       p.onChange(press.current.start);
       press.current = null;
+      keys.end();
       setDrag(null);
     }
   };
@@ -179,8 +209,9 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
 
   const bar = barGeometry(spec, p.value);
   const dragging = drag !== null;
+  const snapping = p.snap || drag?.snap === true;
   const snapTicks: CSSProperties | undefined =
-    p.snap && hasRange(spec)
+    snapping && hasRange(spec)
       ? { backgroundSize: `${(spec.snap / (spec.max - spec.min)) * 100}% 100%` }
       : undefined;
 
@@ -225,7 +256,11 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
         aria-valuemin={spec.min}
         aria-valuemax={spec.max}
         aria-disabled={p.disabled || undefined}
-        title={p.disabled ? `${name} (read-only)` : `${name}: drag, or click to type`}
+        title={
+          p.disabled
+            ? `${name} (read-only)`
+            : `${name}: drag, or click to type (dragging: Shift x10, ${KEYS.alt} x0.1, Q snap; ${KEYS.command}+= expression)`
+        }
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -233,7 +268,10 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
         onLostPointerCapture={finishDrag}
         onKeyDown={onKeyDown}
         onKeyUp={(e) => {
-          if (e.key === 'q' || e.key === 'Q') quickSnap.current = false;
+          if (e.code === 'KeyQ' || e.key === 'q' || e.key === 'Q') quickSnap.current = false;
+        }}
+        onBlur={() => {
+          quickSnap.current = false;
         }}
       >
         {bar && (
@@ -261,9 +299,18 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
                 } as CSSProperties
               }
             />
-            <span className="lnf-speed" data-x1={drag.exp === 0 || undefined}>
+            <span
+              className="lnf-speed"
+              data-x1={drag.exp === 0 || undefined}
+              data-key={drag.keyExp > 0 ? 'up' : drag.keyExp < 0 ? 'down' : undefined}
+            >
               <i style={{ top: `${gaugePos(drag.exp) * 100}%` }} />
             </span>
+            {drag.snap && (
+              <span className="lnf-snap-glyph">
+                <SnapIcon />
+              </span>
+            )}
           </>
         )}
       </div>

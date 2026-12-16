@@ -666,6 +666,36 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup:is(.rr-lis
   transform: translateY(-50%);
 }
 
+/* UL2a5 keys: Shift (x10) / Alt (x0.1) light a cap at the gauge's top / bottom end; Q shows a
+   magnet glyph at the left end (and the snap ticks on a bar) */
+.lnf-speed[data-key]::after {
+  position: absolute;
+  left: -1px;
+  width: 4px;
+  height: 3px;
+  border-radius: 1px;
+  background: var(--vj-accent-line);
+  content: '';
+}
+.lnf-speed[data-key='up']::after {
+  top: -4px;
+}
+.lnf-speed[data-key='down']::after {
+  bottom: -4px;
+}
+.lnf-box > span.lnf-snap-glyph:not(#_) {
+  top: 0;
+  bottom: 0;
+  left: 5px;
+  display: flex;
+  align-items: center;
+  color: var(--vj-accent-line);
+}
+.lnf-snap-glyph svg {
+  width: 10px;
+  height: 10px;
+}
+
 /* typing: the leading ƒ says an expression is accepted */
 .lnf[data-typing] {
   display: flex;

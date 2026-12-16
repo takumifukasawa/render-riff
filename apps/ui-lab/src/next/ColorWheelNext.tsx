@@ -6,11 +6,13 @@
  * separate value strip). Below: the opacity strip (A's, checkerboard) and the recent colours.
  * A press starts on the ring or the square and the drag stays on that part.
  */
-import { useRef, type KeyboardEvent, type PointerEvent } from 'react';
+import { useRef, type KeyboardEvent } from 'react';
 import { PickStrip, PopoverRow, RecentRow } from './ColorPopoverNext';
-import type { ColorNextProps } from './color-parts';
+import { SnapGlyph, type ColorNextProps } from './color-parts';
+import { usePickDrag } from './use-pick-drag';
 import {
   formatOpaqueHex,
+  snapChannels,
   wheelHueAt,
   wheelHuePoint,
   wheelSquareAt,
@@ -42,23 +44,27 @@ function Wheel(p: ColorNextProps) {
   const ring = useRef<HTMLDivElement>(null);
   const square = useRef<HTMLDivElement>(null);
 
-  const apply = (x: number, y: number, r: DOMRect) => {
-    if (zone.current === 'ring') p.onChange({ ...c, h: wheelHueAt(x, y, r) });
-    else if (zone.current === 'square') p.onChange({ ...c, ...wheelSquareAt(x, y, r) });
-  };
-  const down = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || p.disabled) return;
-    const r = e.currentTarget.getBoundingClientRect();
-    zone.current = wheelZoneAt(e.clientX, e.clientY, r);
-    if (!zone.current) return;
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-    (zone.current === 'ring' ? ring : square).current?.focus();
-    apply(e.clientX, e.clientY, r);
-  };
-  const move = (e: PointerEvent<HTMLDivElement>) => {
-    if (!e.currentTarget.hasPointerCapture?.(e.pointerId)) return;
-    apply(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
-  };
+  // Shift / Alt: the handle follows a virtual pointer (finer / coarser); Q snaps (UL2a5)
+  const pick = usePickDrag(
+    (x, y, r, snap) => {
+      if (zone.current === 'ring') {
+        const n = { ...c, h: wheelHueAt(x, y, r) };
+        p.onChange(snap ? snapChannels(n, ['h']) : n);
+      } else if (zone.current === 'square') {
+        const n = { ...c, ...wheelSquareAt(x, y, r) };
+        p.onChange(snap ? snapChannels(n, ['s', 'v']) : n);
+      }
+    },
+    {
+      disabled: p.disabled,
+      onPress(e, r) {
+        zone.current = wheelZoneAt(e.clientX, e.clientY, r);
+        if (!zone.current) return false;
+        (zone.current === 'ring' ? ring : square).current?.focus();
+        return true;
+      },
+    },
+  );
 
   const hp = wheelHuePoint(c.h);
   const sp = wheelSquarePoint(c.s, c.v);
@@ -88,7 +94,7 @@ function Wheel(p: ColorNextProps) {
   };
 
   return (
-    <div className="lcw" onPointerDown={down} onPointerMove={move}>
+    <div className="lcw" {...pick.handlers}>
       <div
         ref={ring}
         className="lcw-ring"
@@ -124,6 +130,7 @@ function Wheel(p: ColorNextProps) {
         className="lcn-thumb"
         style={{ left: pct(sp.x), top: pct(sp.y), background: formatOpaqueHex(c) }}
       />
+      {pick.snap && <SnapGlyph />}
     </div>
   );
 }

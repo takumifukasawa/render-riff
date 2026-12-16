@@ -5,6 +5,7 @@ import {
   evalExpression,
   pressMode,
   gaugePos,
+  keyStepValue,
   SPEED_DEAD_PX,
   SPEED_DECADE_PX,
   speedExp,
@@ -74,12 +75,14 @@ describe('drag speed and rate (UL1e: continuous)', () => {
     expect(tickGap(5)).toBe(3);
     expect(tickGap(-5)).toBe(32);
   });
-  it('the gauge position: centre = x1, top = x100, bottom = x0.01', () => {
+  it('the gauge position: centre = x1, top = x1000, bottom = x0.001', () => {
     expect(gaugePos(0)).toBe(0.5);
-    expect(gaugePos(2)).toBe(0);
-    expect(gaugePos(-2)).toBe(1);
-    expect(gaugePos(1)).toBe(0.25);
     expect(gaugePos(3)).toBe(0);
+    expect(gaugePos(-3)).toBe(1);
+    // Shift on top of the fastest vertical speed still moves the marker (UL2a5)
+    expect(gaugePos(3)).toBeLessThan(gaugePos(2));
+    expect(gaugePos(1.5)).toBe(0.25);
+    expect(gaugePos(4)).toBe(0);
   });
 });
 
@@ -111,5 +114,15 @@ describe('evalExpression', () => {
     expect(evalExpression('x +', 0)).toBeNull();
     expect(evalExpression('alert(1)', 0)).toBeNull();
     expect(evalExpression('1 / 0', 0)).toBeNull();
+  });
+});
+
+describe('keyStepValue (focused ↑ ↓, Tweeq)', () => {
+  it('step, snap (Shift) and fine (Alt)', () => {
+    expect(keyStepValue(unit, 0.5, 1, 'step')).toBeCloseTo(0.51);
+    expect(keyStepValue(unit, 0.5, 1, 'snap')).toBeCloseTo(0.6);
+    expect(keyStepValue(unit, 0.5, -1, 'fine')).toBeCloseTo(0.499);
+    expect(keyStepValue(free, 2, -1, 'snap')).toBeCloseTo(1.5);
+    expect(keyStepValue(unit, 0.95, 1, 'snap')).toBe(1);
   });
 });
