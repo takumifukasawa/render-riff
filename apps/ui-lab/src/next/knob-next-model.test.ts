@@ -8,7 +8,11 @@ import {
   formatKnob,
   knobKeyStep,
   knobWheel,
+  KNOB_PRESS_HOLD_MS,
   placeFader,
+  placeZoom,
+  pressOpens,
+  zoomDiameter,
   polar,
   snapKnob,
   trackYOf,
@@ -99,5 +103,39 @@ describe('fader placement (UL2e)', () => {
     const bottom = placeFader({ ...knob, top: 780 }, 1, 790, box, view);
     expect(bottom.top).toBe(800 - 8 - 180);
     expect(bottom.clamped).toBe(true);
+  });
+});
+
+describe('enlarged knob (UL2e2)', () => {
+  const view = { width: 1000, height: 800 };
+
+  it('the diameter is ~3-4x a row knob and 2x the 32 px knob', () => {
+    expect(zoomDiameter(18)).toBe(72);
+    expect(zoomDiameter(24)).toBe(72);
+    expect(zoomDiameter(32)).toBe(64);
+  });
+
+  it('is centred on the knob, scaling from the knob size around its centre', () => {
+    const z = placeZoom({ left: 100, top: 300, width: 24, height: 24 }, view);
+    expect(z).toMatchObject({ left: 76, top: 276, size: 72, originX: 36, originY: 36 });
+    expect(z.scale).toBeCloseTo(24 / 72);
+  });
+
+  it('is shifted (not flipped) inside the viewport, the origin following the knob', () => {
+    const z = placeZoom({ left: 0, top: 0, width: 18, height: 18 }, view);
+    expect(z.left).toBe(4);
+    expect(z.top).toBe(4);
+    expect(z.originX).toBe(9 - 4);
+    const r = placeZoom({ left: 990, top: 790, width: 32, height: 32 }, view);
+    expect(r.left).toBe(1000 - 4 - 64);
+    expect(r.top).toBe(800 - 4 - 64);
+    expect(r.left + r.originX).toBe(1006);
+  });
+
+  it('opens after 3 px of travel or a hold, not on a quick click', () => {
+    expect(pressOpens(0, 40)).toBe(false);
+    expect(pressOpens(2.9, 100)).toBe(false);
+    expect(pressOpens(3, 0)).toBe(true);
+    expect(pressOpens(0, KNOB_PRESS_HOLD_MS)).toBe(true);
   });
 });

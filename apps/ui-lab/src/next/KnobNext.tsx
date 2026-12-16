@@ -10,6 +10,10 @@
  * - `absolute` (C): the fader opens with its value line at the knob's centre; the value is where
  *   the pointer is on the fader. A click on the knob keeps it open; a click or drag on it sets the
  *   value at the pointer; an outside press or Escape closes it.
+ * - `zoom` (D): pressing scales the knob itself up in place (a fixed overlay centred on it, ~100 ms,
+ *   no fader, no gauge); only the arc, the value arc, the pointer and the number in its centre.
+ *   Drag up / down as in B; release scales it back down. A and D open only after 3 px of travel
+ *   or 150 ms held, so a double-click (reset) does not flash them.
  * Shared: Shift x10, Alt / Option x0.1, Q snap to 0.1 (read mid-drag), Ctrl holds the current
  * factor; moving sideways away from the press makes the drag finer (a gauge on the fader shows
  * the speed). Double-click resets to the default with a short animation; wheel ±0.01 (Shift ±0.1)
@@ -17,6 +21,7 @@
  * in x. No words on screen: the value shows as a number inside the fader and beside the knob on
  * hover / focus / drag.
  */
+import { createPortal } from 'react-dom';
 import {
   useEffect,
   useRef,
@@ -29,9 +34,11 @@ import {
 import { SCRUB_THRESHOLD_PX } from '../kit';
 import { fieldStateAttrs, type FieldStateProps } from './field-state';
 import {
+  KNOB_PRESS_HOLD_MS,
   KNOB_PX_PER_RANGE,
   KNOB_RESET_MS,
   KNOB_SNAP,
+  KNOB_ZOOM_MS,
   animateValue,
   arcPath,
   clamp01,
@@ -40,12 +47,15 @@ import {
   knobKeyStep,
   knobWheel,
   placeFader,
+  placeZoom,
   polar,
+  pressOpens,
   snapKnob,
   valueAtTrackY,
   valueToAngle,
   type FaderBox,
   type FaderPlacement,
+  type ZoomPlacement,
 } from './knob-next-model';
 import {
   evalExpression,
@@ -60,7 +70,7 @@ import './knob-next.css';
 
 const KEYS = keyNames(detectPlatform());
 
-export type KnobMode = 'fader' | 'plain' | 'absolute';
+export type KnobMode = 'fader' | 'plain' | 'absolute' | 'zoom';
 
 export type KnobNextProps = FieldStateProps & {
   label: string;
@@ -115,6 +125,13 @@ export function KnobNext(p: KnobNextProps) {
   const live = useRef<Live | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [fader, setFader] = useState<FaderPlacement | null>(null);
+  /** D: the enlarged knob (`closing` while it scales back down) */
+  const [zoom, setZoom] = useState<(ZoomPlacement & { closing: boolean }) | null>(null);
+  /** A / D: the overlay that opens once the press becomes a drag (3 px, or held 150 ms) */
+  const pending = useRef<{ fader?: FaderPlacement; zoom?: ZoomPlacement } | null>(null);
+  const pressTimer = useRef<number | null>(null);
+  const zoomTimer = useRef<number | null>(null);
+  const pressAt = useRef(0);
   /** C: the fader stays open after a click on the knob */
   const [sticky, setSticky] = useState(false);
   const [typing, setTyping] = useState<string | null>(null);
@@ -132,6 +149,20 @@ export function KnobNext(p: KnobNextProps) {
   };
   useEffect(() => stopAnim, []);
 
+  const clearTimers = () => {
+    if (pressTimer.current !== null) window.clearTimeout(pressTimer.current);
+    if (zoomTimer.current !== null) window.clearTimeout(zoomTimer.current);
+    pressTimer.current = zoomTimer.current = null;
+  };
+  useEffect(() => clearTimers, []);
+  const openPending = () => {
+    const q = pending.current;
+    pending.current = null;
+    if (!q) return;
+    if (q.fader) setFader(q.fader);
+    if (q.zoom) setZoom({ ...q.zoom, closing: false });
+  };
+
   /** the feedback and the emitted value for the held keys (l.v stays unsnapped) */
   const apply = (l: Live, held: HeldKeys, x: number) => {
     const k = dragScale(held);
@@ -147,9 +178,17 @@ export function KnobNext(p: KnobNextProps) {
     if (l?.moved) apply(l, held, lastX.current);
   });
 
-  const close = () => {
+  /** `animated`: D's enlarged knob scales back down first (not under reduced motion) */
+  const close = (animated = false) => {
+    clearTimers();
+    pending.current = null;
     setFader(null);
     setSticky(false);
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    if (animated && zoom && !reduced) {
+      setZoom({ ...zoom, closing: true });
+      zoomTimer.current = window.setTimeout(() => setZoom(null), KNOB_ZOOM_MS);
+    } else setZoom(null);
   };
 
   const begin = (e: PointerEvent<HTMLElement>, l: Omit<Live, 'id' | 'speed'>) => {
@@ -169,7 +208,19 @@ export function KnobNext(p: KnobNextProps) {
     if (p.mode === 'fader') place = placeFader(r, p.value, e.clientY, FADER_BOX, view);
     else if (p.mode === 'absolute')
       place = placeFader(r, p.value, r.top + r.height / 2, FADER_BOX, view);
-    setFader(place);
+    clearTimers();
+    pending.current = null;
+    if (p.mode === 'absolute') setFader(place);
+    else {
+      // A / D: open after 3 px of travel or a 150 ms hold (a double-click never flashes it)
+      if (p.mode === 'fader' && place) pending.current = { fader: place };
+      if (p.mode === 'zoom') pending.current = { zoom: placeZoom(r, view) };
+      pressAt.current = performance.now();
+      pressTimer.current = window.setTimeout(() => {
+        pressTimer.current = null;
+        if (live.current) openPending();
+      }, KNOB_PRESS_HOLD_MS);
+    }
     begin(e, {
       x0: e.clientX,
       y0: e.clientY,
@@ -212,6 +263,14 @@ export function KnobNext(p: KnobNextProps) {
     if (!l.moved) {
       if (Math.hypot(e.clientX - l.x0, e.clientY - l.y0) < SCRUB_THRESHOLD_PX) return;
       l.moved = true;
+      if (
+        pending.current &&
+        pressOpens(
+          Math.hypot(e.clientX - l.x0, e.clientY - l.y0),
+          performance.now() - pressAt.current,
+        )
+      )
+        openPending();
       // C: absolute from the first move (the value is where the pointer is on the track)
       if (l.absolute) l.vy = l.y;
     }
@@ -244,11 +303,11 @@ export function KnobNext(p: KnobNextProps) {
     if (!l) return;
     // C: a click on the knob keeps the fader open for a click / drag on it
     if (p.mode === 'absolute' && !l.moved && !l.onFader) setSticky(true);
-    else close();
+    else close(true);
   };
 
   const onCancel = (e: PointerEvent<HTMLElement>) => {
-    if (finish(e)) close();
+    if (finish(e)) close(true);
   };
 
   // C: an outside press closes the sticky fader
@@ -329,7 +388,7 @@ export function KnobNext(p: KnobNextProps) {
       data-size={p.size ?? 'row'}
       data-mode={p.mode}
       data-dragging={dragging || undefined}
-      data-open={fader !== null || undefined}
+      data-open={fader !== null || zoom !== null || undefined}
     >
       <span
         ref={knobRef}
@@ -414,6 +473,11 @@ export function KnobNext(p: KnobNextProps) {
           {formatKnob(p.value)}
         </span>
       )}
+      {zoom &&
+        createPortal(
+          <KnobZoom place={zoom} value={p.value} closing={zoom.closing} />,
+          document.body,
+        )}
       {fader && (
         <KnobFader
           boxRef={faderRef}
@@ -435,6 +499,42 @@ export function KnobNext(p: KnobNextProps) {
           }
         />
       )}
+    </span>
+  );
+}
+
+/** D's enlarged knob: a fixed overlay on the knob (portaled, so no ancestor clips or shifts it),
+ * scaling from the knob's size around its centre; the arc, the value arc, the pointer and the
+ * number in its centre, nothing else. */
+function KnobZoom(p: { place: ZoomPlacement; value: number; closing: boolean }) {
+  const angle = valueToAngle(p.value);
+  const a = polar(angle, 20);
+  const b = polar(angle, 33);
+  const style = {
+    left: p.place.left,
+    top: p.place.top,
+    width: p.place.size,
+    height: p.place.size,
+    transformOrigin: `${p.place.originX}px ${p.place.originY}px`,
+    '--lkn-zoom-from': p.place.scale,
+    '--lkn-zoom-ms': `${KNOB_ZOOM_MS}ms`,
+  } as CSSProperties;
+  return (
+    <span
+      className="lkn-zoom lab-next"
+      data-closing={p.closing || undefined}
+      style={style}
+      aria-hidden="true"
+    >
+      <svg viewBox="-50 -50 100 100">
+        <circle className="lkn-body" r="33" />
+        <path className="lkn-track" d={arcPath(42, -135, 135)} />
+        <path className="lkn-value" d={arcPath(42, -135, angle)} />
+        <line className="lkn-pointer" x1={a.x} y1={a.y} x2={b.x} y2={b.y} />
+        <text className="lkn-zoom-num" y="1" textAnchor="middle" dominantBaseline="central">
+          {formatKnob(p.value)}
+        </text>
+      </svg>
     </span>
   );
 }

@@ -51,5 +51,11 @@ export const KNOB_KIND = defineKind<number>({
       note: 'The fader opens at the knob; the value is where the pointer is on it. Click the knob to keep it open, then click the fader.',
       Component: knobVariant('absolute'),
     },
+    {
+      id: 'D',
+      name: 'Enlarged in place',
+      note: 'Press and drag: the knob scales up where it is (number in the centre; no fader, no gauge). Drag up / down; release shrinks it back.',
+      Component: knobVariant('zoom'),
+    },
   ],
 });

@@ -133,3 +133,50 @@ export function placeFader(
   const top = Math.max(m, Math.min(want, view.height - m - box.height));
   return { left, top, side, clamped: Math.abs(top - want) > 0.5 };
 }
+
+// ---------- D: the knob enlarged in place ----------
+
+/** The enlarged knob scales up / down over this long (ms); 0 under prefers-reduced-motion. */
+export const KNOB_ZOOM_MS = 100;
+/** The overlay (A's fader, D's enlarged knob) opens after a move of this many px ... */
+export const KNOB_PRESS_PX = 3;
+/** ... or after the press has been held this long (ms), so a double-click never flashes it. */
+export const KNOB_PRESS_HOLD_MS = 150;
+
+/** Whether a press has become a drag worth showing an overlay for. */
+export const pressOpens = (movedPx: number, heldMs: number): boolean =>
+  movedPx >= KNOB_PRESS_PX || heldMs >= KNOB_PRESS_HOLD_MS;
+
+/** The enlarged knob's diameter (px) for a knob of diameter `d`: ~3-4x a row knob (72), 2x the 32 px one (64). */
+export const zoomDiameter = (d: number): number => (d >= 30 ? 64 : 72);
+
+export const ZOOM_MARGIN_PX = 4;
+
+export type ZoomPlacement = {
+  left: number;
+  top: number;
+  size: number;
+  /** the knob's diameter / the enlarged one's: the scale the animation starts from / ends at */
+  scale: number;
+  /** the knob's centre inside the overlay (px), the animation's transform-origin */
+  originX: number;
+  originY: number;
+};
+
+/** Centred on the knob, shifted (not flipped) to stay inside the viewport margin. */
+export function placeZoom(knob: Rect, view: Size): ZoomPlacement {
+  const size = zoomDiameter(knob.width);
+  const cx = knob.left + knob.width / 2;
+  const cy = knob.top + knob.height / 2;
+  const m = ZOOM_MARGIN_PX;
+  const left = Math.max(m, Math.min(cx - size / 2, view.width - m - size));
+  const top = Math.max(m, Math.min(cy - size / 2, view.height - m - size));
+  return {
+    left,
+    top,
+    size,
+    scale: knob.width / size,
+    originX: cx - left,
+    originY: cy - top,
+  };
+}
