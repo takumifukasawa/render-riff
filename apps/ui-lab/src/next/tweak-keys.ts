@@ -4,7 +4,8 @@
  * on top of visible, non-verbal controls (research doc section 7), never the only way.
  *
  * - While dragging (every drag-to-tweak input): Shift = x10, Alt / Option = x0.1, Q = snap to the
- *   snap step. They multiply with the continuous vertical speed and are read mid-drag
+ *   snap step. Control (pressed after the drag started) freezes the vertical speed where it is, Shift /
+ *   Alt multiply on top, and its release re-bases the vertical origin (UL2d3, model speedAt). They multiply with the continuous vertical speed and are read mid-drag
  *   (`attachDragKeys` listens on window during the drag only).
  * - Focused number field: ↑ / ↓ = ±1 step, Shift = ± snap step, Alt / Option = ±0.1 step,
  *   Cmd+= (Ctrl+= off macOS) = expression mode.

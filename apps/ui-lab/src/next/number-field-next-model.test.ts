@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   barGeometry,
   dragExp,
+  dyForSpeedExp,
+  newSpeedState,
+  speedAt,
   dragRate,
   evalExpression,
   pressMode,
@@ -150,5 +153,44 @@ describe('keyStepValue (focused ↑ ↓, Tweeq)', () => {
     expect(keyStepValue(unit, 0.5, -1, 'fine')).toBeCloseTo(0.499);
     expect(keyStepValue(free, 2, -1, 'snap')).toBeCloseTo(1.5);
     expect(keyStepValue(unit, 0.95, 1, 'snap')).toBe(1);
+  });
+});
+
+describe('Ctrl freezes the vertical speed (UL2d3)', () => {
+  const y0 = 500;
+  it('dyForSpeedExp inverts the vertical rule', () => {
+    for (const e of [-2, -1.3, 0, 0.7, 2]) expect(speedExp(dyForSpeedExp(e), {})).toBeCloseTo(e);
+  });
+  it('Ctrl down freezes the speed and ignores further vertical movement', () => {
+    let st = newSpeedState(y0);
+    const r1 = speedAt(st, y0 + dyForSpeedExp(0.5), 0, false);
+    expect(r1.exp).toBeCloseTo(0.5);
+    st = r1.st;
+    const r2 = speedAt(st, y0 + dyForSpeedExp(0.5), 0, true);
+    expect(r2.frozen).toBe(true);
+    const r3 = speedAt(r2.st, y0 + 300, 0, true);
+    expect(r3.exp).toBeCloseTo(0.5);
+    const r4 = speedAt(r3.st, y0 - 300, 0, true);
+    expect(r4.exp).toBeCloseTo(0.5);
+  });
+  it('Shift / Alt multiply on top while Ctrl is held', () => {
+    const f = speedAt(newSpeedState(y0), y0 + dyForSpeedExp(0.5), 0, true);
+    expect(speedAt(f.st, y0, 1, true).exp).toBeCloseTo(1.5);
+    expect(speedAt(f.st, y0, -1, true).exp).toBeCloseTo(-0.5);
+  });
+  it('release re-bases at the pointer: the speed continues from the frozen value', () => {
+    const f = speedAt(newSpeedState(y0), y0 + dyForSpeedExp(0.5), 0, true);
+    const away = speedAt(f.st, y0 - 250, 0, true);
+    const rel = speedAt(away.st, y0 - 250, 0, false);
+    expect(rel.frozen).toBe(false);
+    expect(rel.exp).toBeCloseTo(0.5);
+    // moving on from there follows the vertical rule relative to the new origin
+    expect(speedAt(rel.st, y0 - 250 - SPEED_DECADE_PX, 0, false).exp).toBeCloseTo(1.5);
+  });
+  it('without Ctrl nothing changes (scale key alone is exact, release re-bases to x1)', () => {
+    const a = speedAt(newSpeedState(y0), y0 - 100, 1, false);
+    expect(a.exp).toBe(1);
+    const b = speedAt(a.st, y0 - 100, 0, false);
+    expect(b.exp).toBe(0);
   });
 });

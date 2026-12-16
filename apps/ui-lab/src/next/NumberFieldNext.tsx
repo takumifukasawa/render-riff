@@ -29,13 +29,14 @@ import {
   keyStepValue,
   pressMode,
   snapTo,
-  dragExp,
-  rebasesVertical,
+  newSpeedState,
+  speedAt,
   stepValue,
   tickGap,
   tidy,
   valueAtX,
   type NumberSpec,
+  type SpeedState,
   type PressMode,
 } from './number-field-next-model';
 import { detectPlatform, dragScale, keyNames, numberFocusKey, type HeldKeys } from './tweak-keys';
@@ -65,11 +66,9 @@ type Press = {
   id: number;
   x: number;
   x0: number;
-  y0: number;
-  /** last pointer y, and the key part of the speed last applied (re-bases y0 on a release) */
+  /** last pointer y; the speed rule's state (origin, key part, Ctrl-frozen speed) */
   y: number;
-  keyExp: number;
-  dy: number;
+  speed: SpeedState;
   v: number;
   start: number;
   rect: { left: number; width: number };
@@ -79,7 +78,7 @@ type Press = {
 
 /** log10 of the drag speed (0 = x1), its key part (Shift +1 / Alt -1), Q, and how far the
  * pointer moved sideways */
-type Drag = { exp: number; keyExp: number; snap: boolean; offset: number };
+type Drag = { exp: number; keyExp: number; snap: boolean; offset: number; frozen: boolean };
 
 export function NumberFieldNext(p: NumberFieldNextProps) {
   const [typing, setTyping] = useState<string | null>(null);
@@ -93,15 +92,18 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
   /** the drag's feedback and emitted value for the held keys (pr.v stays unsnapped) */
   const apply = (pr: Press, held: HeldKeys) => {
     const k = dragScale(held);
-    if (rebasesVertical(pr.keyExp, k.exp)) {
-      pr.y0 = pr.y;
-      pr.dy = 0;
-    }
-    pr.keyExp = k.exp;
-    const exp = dragExp(pr.dy, k.exp);
+    const sp = speedAt(pr.speed, pr.y, k.exp, held.includes('control'));
+    pr.speed = sp.st;
+    const exp = sp.exp;
     const snapped = p.snap || k.snap ? snapTo(pr.v, spec.snap) : pr.v;
     p.onChange(clampValue(spec, tidy(snapped)));
-    setDrag({ exp: exp === 0 ? 0 : exp, keyExp: k.exp, snap: k.snap, offset: pr.x - pr.x0 });
+    setDrag({
+      exp,
+      keyExp: k.exp,
+      snap: k.snap,
+      offset: pr.x - pr.x0,
+      frozen: sp.frozen,
+    });
   };
   const keys = useDragKeys((held) => {
     const pr = press.current;
@@ -128,10 +130,8 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
       id: e.pointerId,
       x: e.clientX,
       x0: e.clientX,
-      y0: e.clientY,
       y: e.clientY,
-      keyExp: 0,
-      dy: 0,
+      speed: newSpeedState(e.clientY),
       v: p.value,
       start: p.value,
       rect,
@@ -153,9 +153,10 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
       }
     }
     pr.y = e.clientY;
-    pr.dy = e.clientY - pr.y0;
     const held = keys.current();
-    const exp = dragExp(pr.dy, dragScale(held).exp);
+    const sp = speedAt(pr.speed, pr.y, dragScale(held).exp, held.includes('control'));
+    pr.speed = sp.st;
+    const exp = sp.exp;
     pr.v = clampValue(spec, pr.v + (e.clientX - pr.x) * dragRate(spec, pr.rect.width, 10 ** exp));
     pr.x = e.clientX;
     apply(pr, held);
@@ -316,7 +317,8 @@ export function NumberFieldNext(p: NumberFieldNextProps) {
               className="lnf-speed"
               data-x1={drag.exp === 0 || undefined}
               data-key={drag.keyExp > 0 ? 'up' : drag.keyExp < 0 ? 'down' : undefined}
-              data-fixed={drag.keyExp !== 0 || undefined}
+              data-fixed={(drag.keyExp !== 0 && !drag.frozen) || undefined}
+              data-locked={drag.frozen || undefined}
             >
               <i style={{ top: `${gaugePos(drag.exp) * 100}%` }} />
             </span>

@@ -10,7 +10,7 @@
  */
 import { useRef, useState, type PointerEvent } from 'react';
 import { SCRUB_THRESHOLD_PX } from '../kit';
-import { dragExp, rebasesVertical } from './number-field-next-model';
+import { newSpeedState, speedAt, type SpeedState } from './number-field-next-model';
 import { dragScale, type HeldKeys } from './tweak-keys';
 import { useDragKeys } from './use-drag-keys';
 
@@ -32,7 +32,14 @@ export type ScrubMove = {
   clientX: number;
 };
 /** The live feedback: speed, the key part of it, Q, and how far the pointer moved sideways. */
-export type ScrubDrag = { exp: number; keyExp: number; snap: boolean; offset: number };
+export type ScrubDrag = {
+  exp: number;
+  keyExp: number;
+  snap: boolean;
+  offset: number;
+  /** Ctrl held: the vertical speed is frozen (UL2d3) */
+  frozen: boolean;
+};
 
 export type ScrubHandlers = {
   /** A press started (after focus / capture); false = ignore this press. */
@@ -55,8 +62,7 @@ type Live = ScrubPress & {
   id: number;
   x: number;
   y: number;
-  dy: number;
-  keyExp: number;
+  speed: SpeedState;
   moved: boolean;
 };
 
@@ -66,14 +72,17 @@ export function useScrub(h: ScrubHandlers, opts: ScrubOptions = {}) {
   const scaleOpts = { scaleKeys: opts.scaleKeys ?? true };
   const feedback = (l: Live, held: HeldKeys) => {
     const k = dragScale(held, scaleOpts);
-    // a scale key fixes the speed (the vertical offset is ignored); its release re-bases the origin
-    if (rebasesVertical(l.keyExp, k.exp)) {
-      l.y0 = l.y;
-      l.dy = 0;
-    }
-    l.keyExp = k.exp;
-    const exp = dragExp(l.dy, k.exp);
-    return { exp: exp === 0 ? 0 : exp, keyExp: k.exp, snap: k.snap, offset: l.x - l.x0 };
+    // a scale key fixes the speed (the vertical offset is ignored); its release re-bases the origin;
+    // Ctrl freezes the vertical speed (model speedAt)
+    const sp = speedAt(l.speed, l.y, k.exp, held.includes('control'));
+    l.speed = sp.st;
+    return {
+      exp: sp.exp,
+      keyExp: k.exp,
+      snap: k.snap,
+      offset: l.x - l.x0,
+      frozen: sp.frozen,
+    };
   };
   const keys = useDragKeys((held) => {
     const l = live.current;
@@ -105,8 +114,7 @@ export function useScrub(h: ScrubHandlers, opts: ScrubOptions = {}) {
         id: e.pointerId,
         x: e.clientX,
         y: e.clientY,
-        dy: 0,
-        keyExp: 0,
+        speed: newSpeedState(e.clientY),
         moved: false,
       };
       keys.begin(e);
@@ -121,7 +129,6 @@ export function useScrub(h: ScrubHandlers, opts: ScrubOptions = {}) {
         l.x = e.clientX;
       }
       l.y = e.clientY;
-      l.dy = e.clientY - l.y0;
       const held = keys.current();
       const f = feedback(l, held);
       h.onMove({

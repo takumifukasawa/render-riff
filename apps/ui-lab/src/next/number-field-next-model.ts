@@ -95,6 +95,41 @@ export function dragExp(dy: number, keyExp: number): number {
 export const rebasesVertical = (prevKeyExp: number, keyExp: number): boolean =>
   prevKeyExp !== 0 && keyExp === 0;
 
+/** The vertical offset whose vertical rule gives `exp` (inverse of speedExp's vertical part). */
+export const dyForSpeedExp = (exp: number): number =>
+  exp === 0 ? 0 : -Math.sign(exp) * (SPEED_DEAD_PX + Math.abs(exp) * SPEED_DECADE_PX);
+
+/**
+ * The speed of a drag, with its vertical origin (`y0`), the key part last applied and, while Ctrl
+ * is held, the vertical speed frozen at the moment Ctrl went down (UL2d3).
+ */
+export type SpeedState = { y0: number; keyExp: number; frozen: number | null };
+export const newSpeedState = (y0: number): SpeedState => ({ y0, keyExp: 0, frozen: null });
+
+/**
+ * One step of the speed rule at pointer height `y`. `keyExp` is the Shift / Alt part (+1 / -1 / 0).
+ * - Ctrl down (pressed after the drag started): the vertical speed freezes at its current value and
+ *   `y` is ignored; Shift / Alt multiply on top of it. Ctrl up: `y0` moves so the vertical rule
+ *   yields the frozen speed at `y`, so the speed continues without a jump.
+ * - otherwise a scale key alone fixes the speed at its factor (release re-bases to x1), and with no
+ *   key the vertical rule applies.
+ */
+export function speedAt(
+  st: SpeedState,
+  y: number,
+  keyExp: number,
+  ctrl: boolean,
+): { st: SpeedState; exp: number; frozen: boolean } {
+  let { y0, frozen } = st;
+  if (ctrl && frozen === null) frozen = speedExp(y - y0, {});
+  else if (!ctrl && frozen !== null) {
+    y0 = y - dyForSpeedExp(frozen);
+    frozen = null;
+  } else if (frozen === null && rebasesVertical(st.keyExp, keyExp)) y0 = y;
+  const exp = frozen !== null ? frozen + keyExp : dragExp(y - y0, keyExp);
+  return { st: { y0, keyExp, frozen }, exp: exp === 0 ? 0 : exp, frozen: frozen !== null };
+}
+
 export const speedFactor = (dy: number, mods: SpeedMods): number => 10 ** speedExp(dy, mods);
 
 /** Value change per horizontal pixel at `factor`: a ranged field crosses its range over its width
