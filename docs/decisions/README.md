@@ -40,6 +40,7 @@
 | [0035](0035-f2-clip-operations.md) | F2 clip operations: split at the playhead partitions keys with shape-kept boundary keys, `+ Clip` in gaps, duplicate / copy / paste, trim / extend to the playhead; no overlap in a track; AE shortcuts (Mod+Shift+D, Alt+[ / ], Mod+D); first clip still spans the timeline (refines 0029 §9, keeps 0031 D3) | adopted | 2026-12-15 |
 | [0036](0036-f2-add-track-two-steps.md) | F2 adding tracks in two steps: toolbar `+ Track` adds an entity (all scene entities, selection first, search) or a scene param directly (search + tree), a `+` on each entity row adds its properties; empty entity row = a clipless placeholder track (no format change), kept after the last track only when added through `+ Track`; kit TreePicker | adopted | 2026-12-15 |
 | [0037](0037-f2-c-audio-events-bpm.md) | F2 slice C: audio row + audio clock (anchored to the heard time, hold while scrubbing, 2 s load wait, A/V offset setting), tempo with one Frames / Beats switch and 1/4-beat snap, event tracks + markers (a cue jumped to then played fires once; K places cues while playing), Show deck Elapsed; optional file fields, no version bump | adopted | 2026-12-15 |
+| [0038](0038-ui-input-kit-package.md) | UI input kit: a dependency-free workspace package first (theme variables incl. status colours, shared mechanics, one component per input, layout parts), then its own repository, then the desktop kit migration | adopted | 2026-12-16 |
 
 ## テンプレート
 
