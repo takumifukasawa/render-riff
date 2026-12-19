@@ -82,7 +82,8 @@ const DECK_CONTROLS = [
   'deck-learn',
   ...Array.from({ length: 8 }, (_, i) => `deck-fader-${i}`),
   'deck-output-state',
-  ...['setlist', 'bpm', 'audio', 'elapsed'].map((id) => `deck-reserved-${id}`),
+  'deck-elapsed-time',
+  ...['setlist', 'bpm', 'audio'].map((id) => `deck-reserved-${id}`),
 ];
 
 /** The old panel's developer readouts, now in the Developer panel (Production only). */
