@@ -1,14 +1,17 @@
 // @vitest-environment jsdom
 // CA5 (decision 0037 §2.2-2.5, §8): the Audio row, its menu, Detail section, Mute, the drop target
 // and the + Track Audio leaf, in the panel (the waveform canvas itself is waveform.test.ts).
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSceneRegistry, type Entity, type Scene } from '@render-riff/scene';
-import type { TimelineAsset } from '@render-riff/timeline';
+import type { EventTrack, TimelineAsset } from '@render-riff/timeline';
 import type { AudioSnapshot } from '../../../shared/audio-files';
 import type { TimelineAudioStatus } from '../host/protocol';
 import { computePeaks } from './waveform';
+import { markerRef } from './marker-edit';
 
 const mute = vi.hoisted(() => ({ calls: [] as [boolean, unknown][] }));
 vi.mock('./audio-mute', () => ({
@@ -268,6 +271,22 @@ describe('the menu and the Detail section', () => {
     expect(tid('timeline-audio-length')!.textContent).toContain('3.00 s');
     expect(tid('timeline-audio-offset-seconds')!.textContent).toMatch(/s$/);
   });
+
+  // AR2 D2: jsdom has no layout, so assert the one-line / truncating styles the CSS keys on
+  it('keeps the section on one line: the length truncates, the seconds and percent never wrap', async () => {
+    const docs = docsWith(withAudio({ file: 'audio/kick.wav', offset: 8, volume: 0.25 }));
+    await mount(docs);
+    click(tid('timeline-audio-label'));
+    expect(tid('timeline-audio-length')!.classList.contains('rr-truncate')).toBe(true);
+    expect(tid('timeline-audio-offset-seconds')!.classList.contains('rr-tl-detail-muted')).toBe(
+      true,
+    );
+    expect(tid('timeline-audio-volume-text')!.classList.contains('rr-tl-detail-muted')).toBe(true);
+    const css = readFileSync(resolve(__dirname, '../kit/kit.css'), 'utf8');
+    const rule = /\n\.rr-tl-detail-muted \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(rule).toMatch(/white-space:\s*nowrap/);
+    expect(rule).toMatch(/flex:\s*none/);
+  });
 });
 
 describe('drop and + Track', () => {
@@ -355,6 +374,7 @@ describe('drop and + Track', () => {
 
   // AR1: a marker selection must not outrank a click on the Audio row in the Detail bar
   describe('with a marker selected', () => {
+    let docsOfLast: TimelineDocs | null = null;
     async function withMarkerSelected() {
       const a = withAudio({ file: 'audio/kick.wav' });
       a.tracks.push({
@@ -364,6 +384,7 @@ describe('drop and + Track', () => {
         markers: [{ id: 'm1', tick: 400, event: 'hit' }],
       });
       const docs = docsWith(a);
+      docsOfLast = docs;
       await mount(docs);
       click(tid('timeline-row-binding:Cam/event:ev'));
       const list = markerCommands({
@@ -386,6 +407,20 @@ describe('drop and + Track', () => {
       await withMarkerSelected();
       click(tid('timeline-audio-label'));
       expect(tid('timeline-detail')!.getAttribute('data-kind')).toBe('audio');
+    });
+
+    // AR2 D1: only one thing looks selected: a marker selected after the Audio row deselects it
+    it('selecting a marker after the Audio row clears the Audio label selection', async () => {
+      await withMarkerSelected();
+      click(tid('timeline-audio-label'));
+      expect(tid('timeline-audio-label')!.hasAttribute('data-selected')).toBe(true);
+      const docs = docsOfLast!;
+      // the marker added in withMarkerSelected: select it through the panel's marker context
+      const ev = timelineDoc(docs, 'a')!.tracks.find((t) => t.id === 'ev') as EventTrack;
+      act(() => getTimelinePanel()!.markers!.select([markerRef('ev', ev.markers.at(-1)!)]));
+      await mount(docs);
+      expect(tid('timeline-detail')!.getAttribute('data-kind')).toBe('marker');
+      expect(tid('timeline-audio-label')!.hasAttribute('data-selected')).toBe(false);
     });
 
     it('pressing the lane without moving shows the audio section', async () => {

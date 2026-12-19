@@ -324,6 +324,34 @@ describe('Tooltip', () => {
     expect(document.querySelector('[role="tooltip"]')).toBeNull();
     expect(b.hasAttribute('aria-describedby')).toBe(false);
   });
+
+  // AR2 D3: a popover opened over the anchor (a portal: React sees no mouseleave) must not leave
+  // the tip behind; the pointer moving onto anything outside the anchor hides it
+  it('hides when the pointer moves onto something outside the anchor while it shows', () => {
+    vi.useFakeTimers();
+    render(
+      <>
+        <Tooltip text="hit · frame 90">
+          <Button data-testid="b">Marker</Button>
+        </Tooltip>
+        <div data-testid="over">popover</div>
+      </>,
+    );
+    act(() => {
+      q('[data-testid="b"]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    act(() => void vi.advanceTimersByTime(600));
+    expect(document.querySelector('[role="tooltip"]')).not.toBeNull();
+    // still over the anchor: stays
+    act(() => {
+      q('[data-testid="b"]').dispatchEvent(new MouseEvent('pointermove', { bubbles: true }));
+    });
+    expect(document.querySelector('[role="tooltip"]')).not.toBeNull();
+    act(() => {
+      q('[data-testid="over"]').dispatchEvent(new MouseEvent('pointermove', { bubbles: true }));
+    });
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+  });
 });
 
 describe('Tabs / Section / Notice', () => {

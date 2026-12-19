@@ -373,6 +373,10 @@ export function useAudioRow(input: PinnedRowsInput): PinnedRow | null {
   // ---- detail section -----------------------------------------------------------------------
   const volume = audioVolume(asset);
   const length = wave ? peaksSeconds(wave) : null;
+  const lengthText =
+    length === null
+      ? '—'
+      : `${length.toFixed(2)} s · ends f${Math.round(audioEndTick(wave!, offset, res) / tpf)}`;
   const detail = input.selected ? (
     <TimelineDetailSection kind="audio" name={name}>
       <span className="rr-tl-detail-label">Offset</span>
@@ -420,11 +424,11 @@ export function useAudioRow(input: PinnedRowsInput): PinnedRow | null {
         {Math.round(volume * 100)} %
       </span>
       <span className="rr-tl-detail-label">Length</span>
-      <span className="rr-tl-detail-text" data-testid="timeline-audio-length">
-        {length === null
-          ? '—'
-          : `${length.toFixed(2)} s · ends f${Math.round(audioEndTick(wave!, offset, res) / tpf)}`}
-      </span>
+      <Tooltip text={lengthText} ifTruncated>
+        <span className="rr-truncate rr-tl-detail-text" data-testid="timeline-audio-length">
+          {lengthText}
+        </span>
+      </Tooltip>
     </TimelineDetailSection>
   ) : undefined;
 

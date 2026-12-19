@@ -170,7 +170,12 @@ export function useMarkerUi(input: MarkerUiInput): MarkerUi {
 
   // the latest input / callbacks for the handle's stable members (updated after each render)
   const latest = useRef(input);
-  const open = (ref: KeyRef) => setPopover({ ref, anchor: anchorOf(ref) });
+  // AR2: the popover opens over the hovered flag (a portal: no pointerleave reaches the lane), so
+  // the flag's tooltip is dropped at the same time
+  const open = (ref: KeyRef) => {
+    setHover(null);
+    setPopover({ ref, anchor: anchorOf(ref) });
+  };
   const openRef = useRef(open);
   const choicesOfRef = useRef(choicesOf);
   useLayoutEffect(() => {
