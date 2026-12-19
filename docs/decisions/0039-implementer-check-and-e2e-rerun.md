@@ -16,6 +16,13 @@ Measured on the slice C implementers (2026-12-19): CA5 125 turns, context 46k ->
 4. No e2e entry is marked "既知の失敗" in docs/tech-debt.md: the known-failure match is per check display name, and the e2e check is one entry, so marking it would hide every e2e failure. Flaky specs are told apart by the single-spec rerun instead.
 5. Orchestrator side: tasks sized to about 60 implementer turns, UI split from pure logic, and "Entry points" (functions, file:line) in every implementer prompt (docs/roles/orchestrator.md, worktree-task prompt-template.md). Tests run by hand go to a file and are read with grep (docs/roles/implementer.md, f2-common.txt).
 
+## check-tuning pass (harness 2.12.0, 2026-12-19)
+
+- Measured: `--full` 1272 s, of which e2e 1052 s, vitest 92 s, iOS sim build 31 s, typecheck 27 s, packaged smoke 21 s. Related vitest output when passing: 13 lines; with 3 failing tests: 73 lines (default reporter) vs 69 (`--reporter=dot`), so the reporter is left as is. The full vitest check already prints only the failures (JSON reporter). The e2e check prints only the names of failed tests.
+- Written: the root AGENTS.md project rules now say which layer a test goes in and give the one-file vitest / one-spec e2e commands, so implementers stop searching for runners and streaming whole runs.
+- Lower bound: nothing was removed or moved. `--full` runs before each final review (task-orchestrate) and before release; push does not require it (user, harness 2.8.0), unchanged.
+- Not done: `CHECK_JOBS=auto` (would only shorten wall time of the non-serial checks, not tokens; not measured).
+
 ## Rejected
 
 - Rerun every spec when the failed ones cannot be read: a full e2e run (~20 min) for a build error; harness passes no file arguments to the rerun command.
