@@ -27,8 +27,7 @@ const NOT_TOOLS = new Set(['rr.hello']);
  */
 const TOOL_NOTES: Readonly<Record<string, string>> = {
   'timeline.apply':
-    ' A property track with no clips ({kind: "property", binding, clips: []}) is valid: it is an entity bound with nothing animated yet (an empty row in the panel, no key targets); insert it to add an entity to the timeline (decision 0036).' +
-    ' Event tracks (decision 0037 §5, §6): {kind: "event", binding, markers: []}, one per binding; a marker is {id, tick (absolute, >= 0), event, arg?} in tick order (same-tick markers keep list order), arg plain JSON of at most 4 KB. In Play a passed marker calls events[event](self, ctx, arg, info) on every enabled component of the bound entity that declares it (arg cloned per call; info {tick, time, director}), after onSeek and before onTimeline. Markers never fire on seek or scrub (a seek or scrub release arms the landing tick, so a marker there fires once when Play advances), nor in Edit Preview; a marker at duration fires with wrap hold / stop, never with loop; a marker after duration is kept but never fires.',
+    ' A property track with no clips ({kind: "property", binding, clips: []}) is valid: it is an entity bound with nothing animated yet (an empty row in the panel, no key targets); insert it to add an entity to the timeline (decision 0036).',
   'commands.run':
     ' timeline.addTrack and timeline.addTrackToRow only open the Timeline panel pickers (panel-only, no result); add tracks over the API with timeline.apply.' +
     ' Markers (decision 0037 §8): timeline.addEventTrack {binding, name?}, timeline.addMarker {track, tick, event?, arg?, name?}, timeline.copyMarkers {track, markers: [ids]} / timeline.pasteMarkers {track, tick}: one undo step each; a refusal answers {ok: false, reason, message}. timeline.editMarker opens the panel popover (panel-only).',
