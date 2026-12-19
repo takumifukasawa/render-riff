@@ -52,7 +52,7 @@ wait "$PID" || true
 
 LINE=$(grep '^\[smoke\]' "$LOG" | tail -1 || true)
 echo "$LINE"
-echo "$LINE" | grep -q 'ok=true' || { echo "packaged app did not compile. full log:"; cat "$LOG"; exit 1; }
+echo "$LINE" | grep -q 'ok=true' || { echo "packaged smoke failed (ok=false: a compile or a check above is not ok). full log:"; cat "$LOG"; exit 1; }
 # R413 (review 4b F7): the stage-4 templates (surface(), SDF map(p)) compiled too
 for T in surface map; do
   echo "$LINE" | grep -q " $T=ok" || { echo "packaged app did not compile the $T template. full log:"; cat "$LOG"; exit 1; }

@@ -20,7 +20,8 @@ export function outputSmokeProblem(
   load: Pick<ScriptLoad, 'files' | 'components' | 'diagnostics'>,
 ): string | null {
   const d = load.diagnostics[0];
-  if (d) return `${where(d)} ${d.message}`;
+  if (d)
+    return d.line === null && d.message.includes(d.file) ? d.message : `${where(d)} ${d.message}`;
   if (load.files.length === 0) return 'main served no script files';
   if (load.components.length === 0) return 'no component definition was exported';
   return null;

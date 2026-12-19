@@ -23,6 +23,19 @@ describe('PK1 output script smoke', () => {
         diagnostics: [{ file: 'scripts/a.ts', line: 1, col: 2, message: 'Failed to fetch' }],
       }),
     ).toBe('scripts/a.ts:1:2 Failed to fetch');
+    expect(
+      outputSmokeProblem({
+        ...load,
+        diagnostics: [
+          {
+            file: 'scripts/a.ts',
+            line: null,
+            col: null,
+            message: 'could not load scripts/a.ts: x',
+          },
+        ],
+      }),
+    ).toBe('could not load scripts/a.ts: x');
   });
 
   it('the line main parses', () => {
@@ -67,7 +80,7 @@ describe('PK1 output script smoke', () => {
       log,
     );
     expect(String(log.mock.calls[0]?.[0])).toMatch(
-      /^\[smoke-output\] failed\(scripts\/a\.ts.*Failed to fetch/,
+      /^\[smoke-output\] failed\(could not load scripts\/a\.ts.*Failed to fetch/,
     );
     await runOutputScriptSmoke(
       failing(() => Promise.reject(new Error('no ipc'))),
