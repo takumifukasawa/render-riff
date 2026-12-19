@@ -13,6 +13,8 @@
 /.harness/scripts/session-start.sh
 /.harness/state-template/progress.json
 /.harness/state-template/stages.json
+/.agents/skills/check-tuning/SKILL.md
+/.claude/skills/check-tuning/SKILL.md
 /.agents/skills/harness-maintain/SKILL.md
 /.claude/skills/harness-maintain/SKILL.md
 /.agents/skills/harness/SKILL.md

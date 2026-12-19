@@ -3,6 +3,9 @@
 # mode), fail when 0 tests ran. Run from the repo root.
 #
 # Without arguments (harness check --full, a plain harness check): every spec.
+# With E2E_ONLY_SPECS=1 and arguments: exactly those spec files (the rerun hook,
+# scripts/rerun-failed-e2e.sh). With E2E_CHANGED_SPECS_ONLY=1: only the changed spec files among
+# the arguments (implementer task checks; nothing to run -> pass).
 # With arguments (harness check --since: the `related` command in .harness/checks.sh passes the
 # changed files, repo-relative): only the specs scripts/e2e-select.mjs picks from them (changed specs
 # + apps/desktop/e2e/areas.json + smoke; app code no area covers -> its composition point's core set
@@ -21,7 +24,23 @@ fail() {
 # Which specs (before the build, so a bad map fails fast).
 spec_args=()
 selected=""
-if [ $# -gt 0 ]; then
+if [ $# -gt 0 ] && [ "${E2E_ONLY_SPECS:-0}" = 1 ]; then
+  # scripts/rerun-failed-e2e.sh (harness check --task / --retry): the arguments are the spec files
+  # to rerun alone (relative to apps/desktop, e.g. e2e/narrow.spec.ts); no smoke, no areas.json.
+  spec_args=("$@")
+  echo "e2e: 回し直す spec ${#spec_args[@]} 本（E2E_ONLY_SPECS）: $*"
+elif [ $# -gt 0 ] && [ "${E2E_CHANGED_SPECS_ONLY:-0}" = 1 ]; then
+  # Implementer task checks while tasks run in parallel (user 2026-12-15): only the spec files the task
+  # changed, no areas.json neighbourhood, no smoke; the orchestrator runs the related batch after merging.
+  for f in "$@"; do
+    case "$f" in apps/desktop/e2e/*.spec.ts) [ -f "../../$f" ] && spec_args+=("${f#apps/desktop/}") ;; esac
+  done
+  if [ ${#spec_args[@]} -eq 0 ]; then
+    echo "e2e: このタスクで変えた spec は無い（E2E_CHANGED_SPECS_ONLY）。関係する e2e は統括が merge の後に回す。"
+    exit 0
+  fi
+  echo "e2e: このタスクで変えた spec ${#spec_args[@]} 本だけ（E2E_CHANGED_SPECS_ONLY）: ${spec_args[*]}"
+elif [ $# -gt 0 ]; then
   sel=$(node ../../scripts/e2e-select.mjs --root ../.. "$@") || fail 'e2e の spec 選択に失敗した。node scripts/e2e-select.mjs <変わったファイル> の出力を見る。対応表は apps/desktop/e2e/areas.json。'
   echo "$sel" | sed -n 2p
   if [ "$(echo "$sel" | sed -n 1p)" = SUBSET ]; then

@@ -46,8 +46,9 @@ check      "cargo clippy" "cargo clippy --workspace -- -D warnings || { echo 'cl
 # CS02 / TS04 (decisions 0025, 0027): with --since, related passes the changed files and run-check.sh
 # runs only the specs scripts/e2e-select.mjs picks (changed specs + apps/desktop/e2e/areas.json + smoke;
 # unmapped app code -> core set + import neighbourhood; files in `all` -> every spec). --full (before
-# review / push) and a plain check run every spec.
-check serial on "apps/desktop/ crates/ packages/ scripts/ tools/ sketches/ package.json package-lock.json tsconfig.base.json Cargo.toml Cargo.lock" related "bash apps/desktop/e2e/run-check.sh" "e2e (electron, real WebGPU; incl. capture spec with fake sender)" "bash apps/desktop/e2e/run-check.sh"
+# review / push) and a plain check run every spec. harness check --task / --retry (2.11.0) reruns a
+# failed e2e check once through scripts/rerun-failed-e2e.sh: only the failed specs, alone.
+check serial on "apps/desktop/ crates/ packages/ scripts/ tools/ sketches/ package.json package-lock.json tsconfig.base.json Cargo.toml Cargo.lock" related "bash apps/desktop/e2e/run-check.sh" rerun "bash scripts/rerun-failed-e2e.sh" "e2e (electron, real WebGPU; incl. capture spec with fake sender)" "bash apps/desktop/e2e/run-check.sh"
 # --- render-riff (T11): packaged app ---
 check serial on "apps/desktop/ crates/ packages/ scripts/" "packaged app compiles (smoke)" "bash scripts/smoke-packaged.sh || { echo 'パッケージ版のスモーク失敗。bash scripts/smoke-packaged.sh の出力を見る。WASM は Resources/shader-compiler-wasm（asar 外）、docs/architecture.md の Packaging 節。'; exit 1; }"
 # --- render-riff (S01): iOS app ---
