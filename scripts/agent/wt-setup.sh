@@ -28,6 +28,19 @@ for f in files:
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copy2(src, dst)
         copied += 1
+# The installed-version marker (harness 2.11+ compares it with manifest source_commit and warns on every
+# check). Copy it only when the worktree pins the same version as the main checkout.
+def pin(root):
+    try:
+        return json.load(open(os.path.join(root, ".harness/manifest.json"))).get("source_commit")
+    except Exception:
+        return None
+marker = ".harness/installed"
+if pin(main) and pin(main) == pin(wt) and os.path.exists(os.path.join(main, marker)):
+    shutil.copy2(os.path.join(main, marker), os.path.join(wt, marker))
+elif pin(main) != pin(wt):
+    print("wt-setup: this worktree pins another harness version than the main checkout: run "
+          f"bash {main}/.harness/bin/harness install here")
 print(f"wt-setup: harness files copied from the main checkout: {copied}")
 EOF
 
