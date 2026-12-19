@@ -4,8 +4,8 @@
 //    (Scene view) removes the key; the Inspector overlay shows the notice;
 //  - Record on, X-only track: a typed X edit keys that frame, the marker is `keyed` there, and a
 //    click elsewhere keys X only (U2 b);
-//  - a param row with a track keys / removes like `K` (U4 b);
-//  - `commands.run timeline.keyField` gives the same file result as the click;
+//  - (TS09b: the param row keying / removing (U4 b) and `commands.run timeline.keyField` giving the
+//    click's file result are timeline/key-click-param.ts09b.test.ts, editor-only)
 //  - the output frame budget with the key-marker Inspector open on a timeline-driven selection.
 //  - RK3: the same budget with the Inspector visible and 31 marker rows, in Edit Preview play and scrub.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -57,8 +57,8 @@ const key = (frame: number, value: number) => ({
   interpolation: 'linear' as const,
 });
 
-type Kind = 'empty' | 'x-only' | 'param';
-/** empty: no track; x-only: the cube's x keyed at frames 0 / 60 / 120; param: a `fullpass.p0` track. */
+type Kind = 'empty' | 'x-only';
+/** empty: no track; x-only: the cube's x keyed at frames 0 / 60 / 120. */
 function fileOf(kind: Kind): string {
   const asset = createTimelineAsset(240 * TPF);
   if (kind === 'x-only')
@@ -82,22 +82,6 @@ function fileOf(kind: Kind): string {
           },
         ],
       },
-    ];
-  if (kind === 'param')
-    asset.tracks = [
-      {
-        id: 'p0-track',
-        kind: 'param',
-        param: 'fullpass.p0',
-        clips: [
-          {
-            id: 'pc1',
-            start: 0,
-            duration: asset.duration,
-            curves: [{ keys: [key(0, 0.25), key(60, 0.75)] }],
-          },
-        ],
-      } as TimelineTrack,
     ];
   return serializeTimelineFile(asset);
 }
@@ -328,80 +312,6 @@ test('timeline keys: after an X-only record the marker is keyed there; a click e
     await expect
       .poll(() => shapeOf(c.onDisk(), 'transform.t')[0]!.ticks.length, { timeout: 30_000 })
       .toBe(5);
-  } finally {
-    await app.close();
-  }
-});
-
-test('timeline keys: a param row with a track keys and removes; timeline.keyField gives the same file result', async () => {
-  test.setTimeout(300_000);
-  const c = await setup('tbk7c', 'param');
-  const { app, client, editor } = c;
-  try {
-    // nothing selected: the global param rows are listed only then (decision 0034)
-    await activateTab(editor, 'Inspector');
-    await showTimeline(c);
-
-    // ---- the param row (a track exists): animated at frame 30 -> click keys -> click removes
-    const param = 'param-key-fullpass-p0';
-    await seek(c, 30);
-    await expect(marker(c, param)).toHaveAttribute('data-state', 'animated', { timeout: 30_000 });
-    const paramTicks = async () =>
-      (
-        (await c.asset()).tracks.find((t) => t.kind === 'param') as TimelineTrack & {
-          clips: Array<{ curves: Array<{ keys: Array<{ tick: number }> }> }>;
-        }
-      ).clips[0]!.curves[0]!.keys.map((k) => k.tick);
-    expect(await paramTicks()).toEqual([0, 60 * TPF]);
-    await marker(c, param).click();
-    await expect.poll(paramTicks, { timeout: 30_000 }).toEqual([0, 30 * TPF, 60 * TPF]);
-    await expect(marker(c, param)).toHaveAttribute('data-state', 'keyed');
-    await marker(c, param).click();
-    await expect.poll(paramTicks, { timeout: 30_000 }).toEqual([0, 60 * TPF]);
-    expect((await c.asset()).tracks.filter((t) => t.kind === 'param')).toHaveLength(1);
-
-    // the transform marker below is the cube's own row: select it now (the globals above need nothing selected)
-    await selectCube(editor);
-
-    // ---- commands.run timeline.keyField: the same file result as the marker click (frame 30)
-    const answer = await client.result<{ action: string; tick: number; frame: number }>(
-      'commands.run',
-      {
-        id: 'timeline.keyField',
-        args: {
-          entity: ID,
-          path: ['transform', 't'],
-          director: { entity: `${c.name}-director`, component: 'dir' },
-          frame: 30,
-        },
-      },
-    );
-    expect(JSON.stringify(answer)).toContain('add');
-    await expect
-      .poll(async () => shapeOf(await c.asset(), 'transform.t'), { timeout: 30_000 })
-      .toEqual([0, 1, 2].map((channel) => ({ channel, ticks: [30 * TPF] })));
-    expect(curvesOf(await c.asset(), 'transform.t')[0]!.keys[0]!.value).toBe(0.5);
-    // the playhead is still at frame 30: the marker follows the API edit
-    await expect(marker(c, POS)).toHaveAttribute('data-state', 'keyed');
-    await client.result('commands.run', {
-      id: 'timeline.removeFieldKey',
-      args: {
-        entity: ID,
-        path: ['transform', 't'],
-        director: { entity: `${c.name}-director`, component: 'dir' },
-        frame: 30,
-      },
-    });
-    await expect
-      .poll(async () => curvesOf(await c.asset(), 'transform.t').flatMap((cv) => cv.keys).length, {
-        timeout: 30_000,
-      })
-      .toBe(0);
-    await expect
-      .poll(() => curvesOf(c.onDisk(), 'transform.t').flatMap((cv) => cv.keys).length, {
-        timeout: 30_000,
-      })
-      .toBe(0);
   } finally {
     await app.close();
   }
