@@ -41,7 +41,7 @@
 | [0036](0036-f2-add-track-two-steps.md) | F2 adding tracks in two steps: toolbar `+ Track` adds an entity (all scene entities, selection first, search) or a scene param directly (search + tree), a `+` on each entity row adds its properties; empty entity row = a clipless placeholder track (no format change), kept after the last track only when added through `+ Track`; kit TreePicker | adopted | 2026-12-15 |
 | [0037](0037-f2-c-audio-events-bpm.md) | F2 slice C: audio row + audio clock (anchored to the heard time, hold while scrubbing, 2 s load wait, A/V offset setting), tempo with one Frames / Beats switch and 1/4-beat snap, event tracks + markers (a cue jumped to then played fires once; K places cues while playing), Show deck Elapsed; optional file fields, no version bump | adopted | 2026-12-15 |
 | [0038](0038-ui-input-kit-package.md) | UI input kit: a dependency-free workspace package first (theme variables incl. status colours, shared mechanics, one component per input, layout parts), then its own repository, then the desktop kit migration | adopted | 2026-12-16 |
-| [0039](0039-implementer-check-and-e2e-rerun.md) | Implementer checks through `harness check --task` (5-line summary, rerun + classify); e2e part limited to changed specs (`E2E_CHANGED_SPECS_ONLY`); failed e2e specs rerun alone (`scripts/rerun-failed-e2e.sh`); 60-turn tasks with entry points | adopted |
+| [0039](0039-implementer-check-and-e2e-rerun.md) | Implementer checks through `harness check --task` (5-line summary, rerun + classify); e2e part limited to changed specs (`E2E_CHANGED_SPECS_ONLY`); failed e2e specs rerun alone (`scripts/rerun-failed-e2e.sh`); 60-turn tasks with entry points | adopted | 2026-12-19 |
 
 ## テンプレート
 
