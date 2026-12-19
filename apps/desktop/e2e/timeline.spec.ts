@@ -8,7 +8,7 @@
 // field is refused (`timeline-driven`).
 // A1-9: at the A0-6 scale (50 tracks / 10 000 keys / 100 fields) the output's frame intervals stay
 // inside the 0026 budget while the clock runs, and hold / paused frames do not rebuild the view.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -202,6 +202,19 @@ function measure(ticks: Parameters<typeof intervalsOfTicks>[0]): Measure {
 const describeMeasure = (m: Measure) =>
   `frames ${m.ivs.length}, vsync ${m.vsync.toFixed(1)} ms, p95 ${m.p95.toFixed(1)} ms, max ${m.max.toFixed(1)} ms, over 2.5 vsync ${m.over.length} ${JSON.stringify(m.over.map((x) => +x.toFixed(1)))}`;
 
+/** 0026 / RC3: a window inside the budget (p95 <= 2 vsync, 3+ vsync hitches <= 1 % of the frames). */
+const withinBudget = (m: Measure) =>
+  m.p95 <= TWO_VSYNC_FACTOR * m.vsync && m.over.length <= Math.ceil(m.ivs.length * 0.01);
+/**
+ * A control / treated pair passes when the treated window is inside the budget, or when its own
+ * control is outside it (a degraded machine) and the treated window is no worse than that control.
+ */
+const pairPasses = (c: Measure, t: Measure) =>
+  withinBudget(t) ||
+  (!withinBudget(c) &&
+    t.p95 <= 1.25 * c.p95 &&
+    t.over.length <= c.over.length + Math.ceil(t.ivs.length * 0.01));
+
 const BENCH_TRACKS = 50;
 const KEYS_PER_CURVE = 100; // 50 tracks x 2 curves x 100 keys = 10 000 keys, 100 fields
 
@@ -318,13 +331,6 @@ test('timeline: 50 tracks / 10 000 keys / 100 fields stay inside the frame budge
       measure(
         await output.evaluate((ms) => window.__renderRiffTest!.timing.ticks(ms), BENCH_WINDOW_MS),
       );
-    const withinBudget = (m: Measure) =>
-      m.p95 <= TWO_VSYNC_FACTOR * m.vsync && m.over.length <= Math.ceil(m.ivs.length * 0.01);
-    const pairPasses = (c: Measure, t: Measure) =>
-      withinBudget(t) ||
-      (!withinBudget(c) &&
-        t.p95 <= 1.25 * c.p95 &&
-        t.over.length <= c.over.length + Math.ceil(t.ivs.length * 0.01));
     const pairs: { control: Measure; treated: Measure }[] = [];
     for (let pair = 0; pair < 3; pair++) {
       await client.result('timeline.pause');
@@ -426,13 +432,6 @@ test('timeline: Edit Preview lays the gizmo on the shown pose of the selected en
       measure(
         await output.evaluate((ms) => window.__renderRiffTest!.timing.ticks(ms), BENCH_WINDOW_MS),
       );
-    const withinBudget = (m: Measure) =>
-      m.p95 <= TWO_VSYNC_FACTOR * m.vsync && m.over.length <= Math.ceil(m.ivs.length * 0.01);
-    const pairPasses = (c: Measure, t: Measure) =>
-      withinBudget(t) ||
-      (!withinBudget(c) &&
-        t.p95 <= 1.25 * c.p95 &&
-        t.over.length <= c.over.length + Math.ceil(t.ivs.length * 0.01));
     const pairs: { control: Measure; treated: Measure }[] = [];
     await output.evaluate(() => window.__renderRiffTest!.timing.ticks(500)); // warm up
     for (let pair = 0; pair < 3; pair++) {
@@ -912,18 +911,278 @@ test('C4: the timeline audio renders in sync with the audio clock (AnalyserNode 
     const after = await state('timeline.state');
     expect(after.clock).toBe('audio');
 
-    // ---- 5. Stop Play: the source stops, nothing renders afterwards
+    // ---- 5. Mute (CA5's `timeline.toggleMute`, 0037 §2.5): the analyser is silent while the
+    // clock keeps running on the audio context (and the marker still fires); unmute: sound again.
+    // The command needs a Timeline panel that shows the timeline (Production layout).
+    await toLayout(editor, 'production');
+    await client.result('commands.run', { id: 'panel.show', args: { id: 'timeline' } });
+    const mute = async (muted: boolean) =>
+      (
+        await client.result<{ result: { ok: boolean; muted?: boolean; reason?: string } }>(
+          'commands.run',
+          { id: 'timeline.toggleMute', args: { name: 'c4', muted } },
+        )
+      ).result;
+    await expect.poll(async () => (await mute(true)).ok, { timeout: 30_000 }).toBe(true);
+    await expect
+      .poll(async () => (await state('timeline.state')).audio?.muted ?? false, { timeout: 5_000 })
+      .toBe(true);
+    const mutedCtx = (await probe()).pairs.at(-1)![0];
+    const hitsBeforeMuted = await hits();
+    const startsBeforeMuted = (await probe()).starts.length;
+    // from 0 again: a fresh source (gain 0) plays clicks 0..2 and passes the marker at 1.0 s
+    expect((await state('timeline.seek', { seconds: 0 })).playing).toBe(true);
+    await new Promise((r) => setTimeout(r, 150));
+    const m1 = await state('timeline.state');
+    await new Promise((r) => setTimeout(r, 1000));
+    const m2 = await state('timeline.state');
+    expect(m2).toMatchObject({ playing: true, clock: 'audio' });
+    expect(m2.audio?.muted).toBe(true);
+    const mWallS = (m2.evalAt! - m1.evalAt!) / 1000;
+    const mTickS = (m2.tick - m1.tick) / RES;
+    expect(Math.abs(mTickS - mWallS), `muted: ticks ${mTickS} s over ${mWallS} s`).toBeLessThan(
+      0.05,
+    );
+    await expect.poll(hits, { timeout: 5_000 }).toBe(hitsBeforeMuted + 1);
+    const pm = await probe();
+    expect(pm.starts.length, 'the seek restarted the source while muted').toBe(
+      startsBeforeMuted + 1,
+    );
+    // the 5 ms gain ramp is over well before mutedCtx + 0.05
+    expect(
+      pm.onsets.filter((o) => o.t > mutedCtx + 0.05).map((o) => o.t),
+      'silent while muted',
+    ).toEqual([]);
+    // unmute, from 0 again: the clicks render at when + k * 0.5 as before
+    expect((await mute(false)).ok).toBe(true);
+    await expect
+      .poll(async () => (await state('timeline.state')).audio?.muted ?? false, { timeout: 5_000 })
+      .toBe(false);
+    expect((await state('timeline.seek', { seconds: 0 })).playing).toBe(true);
+    await new Promise((r) => setTimeout(r, 1300));
+    const pu = await probe();
+    expect(pu.starts.length).toBe(startsBeforeMuted + 2);
+    checkOnsets(pu, pu.starts.at(-1)!, pu.starts.at(-1)!.when + 1.05, 'unmuted from 0');
+    const hitsAtStop = await hits();
+    expect(hitsAtStop).toBe(hitsBeforeMuted + 2);
+
+    // ---- 6. Stop Play: the source stops, nothing renders afterwards
     await client.result('commands.run', { id: 'play.toggle' });
     await expect.poll(async () => (await probe()).stops.length).toBeGreaterThan(0);
     const stoppedCtx = (await probe()).pairs.at(-1)![0];
     await new Promise((r) => setTimeout(r, 1200));
     const p5 = await probe();
     expect(p5.onsets.filter((o) => o.t > stoppedCtx + 0.05).map((o) => o.t)).toEqual([]);
-    expect(await hits()).toBe(3);
+    expect(await hits()).toBe(hitsAtStop);
     // the measured onset errors (context time, rendered - scheduled) for the report / tuning
     console.log(
       `[C4] onset errors: ${errors.join(', ')}; tolerance ${(tolerance * 1000).toFixed(2)} ms`,
     );
+  } finally {
+    await app.close();
+  }
+});
+
+// ---- 0037 §9: slice C frame budget ---------------------------------------------------------------
+//
+// A 5 min wav (written here, not committed) and 1000 markers: (1) opening the Timeline panel
+// decodes the wav and computes its peaks in slices between frames; (2) Play runs on the audio clock
+// with the marker pass every frame. Both stay inside the output's 0026 budget, judged the A1-9 way
+// (RC3 pairs: the control is a paused window measured just before; thresholds unchanged). For (1)
+// a retry bumps the wav's mtime, so the editor decodes and slices it again.
+
+const LONG_SECONDS = 300;
+const LONG_MARKERS = 1000;
+
+/** `seconds` of 8 kHz mono 16-bit PCM: a 220 Hz tone whose level changes every second. */
+function longWav(seconds: number): Buffer {
+  const rate = 8000;
+  const n = rate * seconds;
+  const buf = Buffer.alloc(44 + n * 2);
+  buf.write('RIFF', 0);
+  buf.writeUInt32LE(36 + n * 2, 4);
+  buf.write('WAVEfmt ', 8);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20); // PCM
+  buf.writeUInt16LE(1, 22); // mono
+  buf.writeUInt32LE(rate, 24);
+  buf.writeUInt32LE(rate * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write('data', 36);
+  buf.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) {
+    const level = 0.2 + 0.6 * ((Math.floor(i / rate) * 7) % 10) * 0.1;
+    buf.writeInt16LE(
+      Math.round(Math.sin((2 * Math.PI * 220 * i) / rate) * level * 32767),
+      44 + i * 2,
+    );
+  }
+  return buf;
+}
+
+function longTimeline(): TimelineAsset {
+  const asset = createTimelineAsset(LONG_SECONDS * RES);
+  asset.audio = { file: 'audio/long.wav', offset: 0 };
+  asset.tracks = [
+    {
+      id: 'ev',
+      kind: 'event',
+      binding: 'Marker',
+      markers: Array.from({ length: LONG_MARKERS }, (_, i) => ({
+        id: `m${i}`,
+        tick: Math.floor((i * LONG_SECONDS * RES) / LONG_MARKERS),
+        event: 'hit',
+      })),
+    },
+  ];
+  return asset;
+}
+
+test('slice C: opening the panel on a 5 min wav and Play with audio + 1000 markers stay inside the frame budget', async () => {
+  test.setTimeout(300_000);
+  const { app, client } = await launchApiApp();
+  const { editor, page: output, sketchRoot } = app.hook;
+  const state = () => client.result<ApiTimelineState>('timeline.state');
+  const wavPath = join(sketchRoot, 'audio', 'long.wav');
+  try {
+    mkdirSync(join(sketchRoot, 'audio'), { recursive: true });
+    writeFileSync(wavPath, longWav(LONG_SECONDS));
+    mkdirSync(join(sketchRoot, 'scripts'), { recursive: true });
+    writeFileSync(join(sketchRoot, 'scripts', 'ca8amarker.ts'), markerScript);
+    mkdirSync(join(sketchRoot, 'timelines'), { recursive: true });
+    writeFileSync(
+      join(sketchRoot, 'timelines', 'long.timeline.json'),
+      serializeTimelineFile(longTimeline()),
+    );
+    await expect
+      .poll(
+        async () =>
+          (
+            await client.result<{ timelines: Array<{ name: string; status: string }> }>(
+              'timeline.list',
+            )
+          ).timelines.find((t) => t.name === 'long')?.status,
+        { timeout: 30_000 },
+      )
+      .toBe('ok');
+    await expect
+      .poll(
+        async () =>
+          (await client.result<{ components: { id: string }[] }>('scripts.status')).components.some(
+            (c) => c.id === 'ca8amarker',
+          ),
+        { timeout: 30_000 },
+      )
+      .toBe(true);
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await output.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
+    const marker = testEntity({
+      id: 'long-marker',
+      name: 'Marker',
+      components: [{ id: 'mk', type: 'ca8amarker', data: {} }],
+    });
+    const applied = await client.result<SceneApplyResult>('scene.apply', {
+      ops: [{ op: 'add', entities: [marker, director('long')] }],
+      label: 'slice C budget scene',
+    });
+    await client.result('scene.get', { layer: 'live', afterSeq: applied.seq });
+    await client.result('commands.run', { id: 'play.toggle' });
+    await expect
+      .poll(async () => (await state()).director?.timeline, { timeout: 30_000 })
+      .toBe('long');
+    await expect.poll(async () => (await state()).audio?.state, { timeout: 30_000 }).toBe('silent');
+    await toLayout(editor, 'production');
+
+    const window8s = async (during?: () => Promise<unknown>) => {
+      const ticks = output.evaluate(
+        (ms) => window.__renderRiffTest!.timing.ticks(ms),
+        BENCH_WINDOW_MS,
+      );
+      if (during) await during();
+      return measure(await ticks);
+    };
+    const settle = () => output.evaluate(() => window.__renderRiffTest!.timing.ticks(300));
+    const verdict = (label: string, pairs: { control: Measure; treated: Measure }[]) =>
+      expect(
+        pairs.some((x) => pairPasses(x.control, x.treated)),
+        `${label}: no pair inside the budget (load average ${loadavg()
+          .map((x) => x.toFixed(1))
+          .join(' ')}; every control over budget = the machine, otherwise slice C): ${pairs
+          .map(
+            (x, i) =>
+              `#${i + 1} paused [${describeMeasure(x.control)}] treated [${describeMeasure(x.treated)}]`,
+          )
+          .join('; ')}`,
+      ).toBe(true);
+    const waveformPixels = () =>
+      editor.getByTestId('timeline-audio-canvas').evaluate((cv: HTMLCanvasElement) => {
+        const ctx = cv.getContext('2d')!;
+        const row = ctx.getImageData(0, Math.floor(cv.height / 2), cv.width, 1).data;
+        const px = (i: number) => `${row[i * 4]},${row[i * 4 + 1]},${row[i * 4 + 2]}`;
+        const bg = px(cv.width - 1);
+        let n = 0;
+        for (let i = 0; i < cv.width; i++) if (px(i) !== bg) n++;
+        return n;
+      });
+
+    // ---- 1. the Timeline panel opens on the 5 min wav: decode + sliced peaks in the editor
+    const open: { control: Measure; treated: Measure }[] = [];
+    for (let pair = 0; pair < 3; pair++) {
+      await settle();
+      const control = await window8s();
+      console.log(
+        `[CA8b] panel open pair ${pair + 1} control (paused) ${describeMeasure(control)}`,
+      );
+      const treated = await window8s(async () => {
+        if (pair === 0)
+          await client.result('commands.run', { id: 'panel.show', args: { id: 'timeline' } });
+        else {
+          // a new mtime: the editor's peaks cache (file + mtime) decodes and slices it again
+          const t = new Date(Date.now() + pair * 1000);
+          utimesSync(wavPath, t, t);
+        }
+      });
+      console.log(
+        `[CA8b] panel open pair ${pair + 1} treated (decode + peaks) ${describeMeasure(treated)}`,
+      );
+      expect(control.ivs.length).toBeGreaterThan(200);
+      expect(treated.ivs.length).toBeGreaterThan(200);
+      open.push({ control, treated });
+      if (pairPasses(control, treated)) break;
+    }
+    await expect.poll(waveformPixels, { timeout: 30_000 }).toBeGreaterThan(40);
+    verdict('panel open on a 5 min wav', open);
+
+    // ---- 2. Play with the audio clock and 1000 markers (the panel open, its playhead moving)
+    const play: { control: Measure; treated: Measure }[] = [];
+    for (let pair = 0; pair < 3; pair++) {
+      await client.result('timeline.pause');
+      await settle();
+      const control = await window8s();
+      console.log(`[CA8b] play pair ${pair + 1} control (paused) ${describeMeasure(control)}`);
+      await client.result('timeline.seek', { seconds: 10 + pair * 20 });
+      await client.result('timeline.play');
+      await settle();
+      const treated = await window8s();
+      const at = await state();
+      console.log(
+        `[CA8b] play pair ${pair + 1} treated (audio clock, markers) ${describeMeasure(treated)}, playhead ${at.seconds.toFixed(1)} s, clock ${at.clock}`,
+      );
+      expect(at).toMatchObject({ playing: true, clock: 'audio' });
+      expect(control.ivs.length).toBeGreaterThan(200);
+      expect(treated.ivs.length).toBeGreaterThan(200);
+      play.push({ control, treated });
+      if (pairPasses(control, treated)) break;
+    }
+    // the marker pass ran: 8 s at one marker per 0.3 s
+    const fired = await output.evaluate(
+      () => (window as unknown as ProbeWindow).__ca8aHits?.length ?? 0,
+    );
+    expect(fired).toBeGreaterThan(10);
+    verdict('Play with audio + 1000 markers', play);
   } finally {
     await app.close();
   }

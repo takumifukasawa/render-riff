@@ -6,7 +6,7 @@
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, launchApp, test, type Hook } from './fixtures';
-import { dockTab, menuShowPanel, toLayout, uiLayout } from './ui';
+import { activateTab, dockTab, menuShowPanel, toLayout, uiLayout } from './ui';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -279,6 +279,9 @@ test('V02: no developer readouts in Show; Production keeps them', async ({ hook 
   await expect(editor.getByTestId('chip-source')).toHaveAttribute('data-tip', /^Source: /);
   await toLayout(editor, 'production');
   try {
+    // the readouts are drawn over the Code panel: an earlier spec in the shared app may have left
+    // another tab of its group in front (scene-render / inspector activate the Scene view)
+    await activateTab(editor, 'Code');
     await expect(status).toHaveText(/fps · [\d,]+ particles/);
     await expect(bar.locator('[data-slot="capture-conn"]')).toBeVisible();
     // U08: the clip list and seek are the Source panel's (left group), not the capture bar's
