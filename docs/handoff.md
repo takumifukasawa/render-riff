@@ -2,7 +2,7 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-12-19（push、TS06 / TS11、段 4-5 の案の後）
+最終更新: 2026-12-19（TS07 の replay、TS08 / TS09a / TS09b / TS10 / TS10b の取り込みの後）
 
 ## いま何をしているか（1〜3 行）
 
@@ -16,7 +16,7 @@ F2 Timeline の slice C（audio / tempo / events、決定 0037）は 2026-12-19 
 | 段階4 | 4a / 4b / 4c、試用後の作業、最終レビュー修正（RV / PF）、UI kit（0017、UI03-UI12）、応答性（RF01-RF04）、SV01 spike が `stage4` に merge 済み。残りは T408 と backlog（T419 / T420）。SV02 も完了 | 計画の Tasks 表と決定ログ、decisions/0011-0018 |
 | F7 | 完了・試用済み・push 済み（2026-12-06） | plans/completed/f7-ai-control.md |
 | F1 | slice A / B / C 完了・push 済み（slice C は b6a6887、2026-12-09）。slice C: `render-riff/iphone`・`render-riff/midi`（plugin、`project.json` の `settings.modules` で無効化、Inspector の Modules セクション）、`render-riff/vfx` の `burst`、MIDI の keyboard device（Inspector の MIDI、既定 off、keymap は localStorage）、デモ `sketches/scenes/f1-demo.scene.json` + e2e。最終レビュー 4 観点（high 0）→ RC01 / RC02。slice D（spawn）は A〜C の試用後に決める | plans/active/f1-scripts.md |
-| push | `stage4` は e5958863 まで push 済み（2026-12-19。関門のセキュリティレビュー blocking 0、pre-push の leak-audit 通過）。その後の TS06（b55a60eb）と TS11（6aafb005）、この handoff は未 push | `git log --oneline origin/stage4..HEAD`、.harness/state/reports/push-security-review.md |
+| push | `stage4` は e5958863 まで push 済み（2026-12-19。関門のセキュリティレビュー blocking 0、pre-push の leak-audit 通過）。その後の TS06 / TS11 と TS07〜TS10b の作業は未 push | `git log --oneline origin/stage4..HEAD`、.harness/state/reports/push-security-review.md |
 | SV02 | SV02a-i・SV02f・最終レビュー修正（SV02R / SV02R2）まで merge 済み（42f173b）。エンジンが Scene view のパーツを描く形だけになった（フラグと 2D の描画は削除）。ユーザー目視済み | plans/completed/sv02-engine-drawn-gizmo.md |
 | 検査の高速化 | 完了（CS01〜CS06、CSR01、2026-12-09）。タスクの `--since` は関係する e2e だけ（areas.json + smoke 5 本、docs だけなら 30 s）、`--full` は全部。e2e は機械全体で 1 本ずつ（`scripts/e2e-lock.sh`）なので worktree を並べてよい。人の作業: 本番の機材で `IDLE_FRONT=1` の idle spike（tech-debt RF01 "CS06"） | plans/completed/check-speed.md、decisions/0025・0026 |
 | harness | 2.12.0。実装役の検査は `E2E_CHANGED_SPECS_ONLY=1 harness check --task <ID> --since <start>`（決定 0039）、統括は merge 後に `--since` で関係する e2e を 1 回、`--full` は最終レビューとリリースの前 | `bash .harness/bin/harness status` / `doctor`、決定 0039 |
@@ -24,8 +24,10 @@ F2 Timeline の slice C（audio / tempo / events、決定 0037）は 2026-12-19 
 
 ## NEXT（依存順）
 
-1. **テスト方法の見直し: 段 4-5 をユーザーが決める**（[plans/active/test-strategy.md](plans/active/test-strategy.md) の Tasks 表 TS07〜TS10 と決定ログ 2026-12-19）。slice C の計測: 全 spec は 102 本で 993〜1010 s（2026-12-11 の 94 本 754 s から +33 %）。slice C のタスク検査は 11 本中 6 本が 84〜101 本を回した（980〜1243 s）ので、Q4 の目標（e2e の合計を 2026-12-10 の 2/3 以下）に届いていない。主な原因は kit の部品（`kit/TreePicker.tsx` 1 ファイルで 93 本。近傍を 1 段にすると 13 本）、`renderer/index.html`（全部）、`shared/channels.ts`（82 本）。案は安い順に TS07（近傍 1 段の replay）→ TS08（channels の契約テスト）→ TS09（timeline の UI の assert を vitest へ、231 s 分）→ TS10（性能テストを別の段へ）。
-   - 2026-12-19 に済み: TS06（`last-full-report.json` は Playwright の outputDir に置かれ、次の e2e のたびに消えていた。`apps/desktop/e2e/.reports/` へ移した）、TS11（narrow.spec が全 spec の実行で毎回落ちていた。前の spec が Code タブの隣の Scene view を前面に残していた。テストが Code タブを前面に出す）。
+1. **テスト方法の見直し: 残り 2 点をユーザーが決める**（[plans/active/test-strategy.md](plans/active/test-strategy.md) の決定ログ 2026-12-19）。
+   - TS07: 近傍を 1 段にするか。replay（328 タスク）で e2e の合計 −6 %、中央値 607 → 483 s。取りこぼしは 18 → 21 タスクで、本物の回帰は UI12 と UI02 の 2 件（UI の入口の変更）。採用条件を満たさないので採用していない。選択器には `depth` の引数だけ入れた（既定 2）。
+   - TS08: channels を型・定数だけの規則に入れるか。入れる commit は branch `ts08-channels-rule`（d15ef443）。約 −4 %、P403 の取りこぼしが 1 件増える。`main/*-ipc.ts` をエリアに割り当てれば拾える（実装役の案）。契約テストは取り込み済み。未使用の定数 `menuOutputWindow` は消してよい。
+   - 2026-12-19 に済み: TS08 契約テスト、TS09a / TS09b（timeline の DOM だけの確認を vitest へ。約 −13 s）、TS10 / TS10b（T テストに `@perf` / `@timing`、perf の範囲のタスクだけで回し、`--full` は 2 段。決定 0040）。timeline の 8 spec は T を除くと 78 s（231 s から）。次の `--full` で全体の秒を測り直す。
 2. **slice C の試用（ユーザー）と次の slice の決定** slice C は完了。capture-result で撮った（2026-12-19、`.capture-result/latest/`。Frames / Beats / Tempo popover / marker 選択 / Show deck）。撮影で見つかった Audio 行のクリックで Detail が切り替わらない不具合は AR1 で直した（2026-12-19）。見た目は撮影で確かめた（`.capture-result/2026-12-19_ar1-audio-tempo-markers-deck-f1/`）。そこで見つかった 3 件は AR2 で直し、撮り直して確かめた。ユーザーに残るのは触り心地（Audio 行のドラッグ、マーカーの打ちやすさ、スクラブ、キーの反応）だけ。試用の指摘を受けてから、次の slice（計画の "D (later)" の項目から選ぶ）を決める。
    - 後回し（0029 / 0032 / 0033 / 0035 / 計画の "D (later)"）: 独自 easing の編集、key のコピー / 貼り付け、Normalize、clip の入れ子 / ループ / 速度、重み付き tangent、clip の blending、entity なしで param の key を打つ、Project パネルの rename と参照の書き換え。
    - 次の slice の実装役は 60 turn 前後に分け、指示に「Entry points」を書く（決定 0039）。同じ集計（`python3 scripts/agent/transcript-tokens.py <実装役の transcript>`）で CA5〜CA8b（93〜125 turn、2.1〜3.5M）と比べる。
