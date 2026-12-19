@@ -263,3 +263,6 @@ Symptom: after merging CA8a (Show deck Elapsed) design-ref failed only on `scree
 
 ## 2026-12-19 Do not edit a check script while a check runs
 Symptom (avoided): `harness check --full` runs `apps/desktop/e2e/run-check.sh` for ~17 min; bash reads a running script incrementally, so editing it (or `harness update` rewriting `.harness/scripts/check.sh`) mid-run can break or change the running check. If it recurs: wait for the running check (`pgrep -fl 'harness check'`) before `harness update` or edits to run-check.sh / checks.sh.
+
+## 2026-12-19 Nothing kept under apps/desktop/e2e/.results survives the next e2e run
+Symptom: `node scripts/e2e-report.mjs` failed with ENOENT on `last-full-report.json` although a full run had written it. Cause: `.results` is Playwright's `outputDir` (`apps/desktop/playwright.config.ts`), which Playwright empties at the start of every run, so any later run (even one spec) deleted the kept reports. Reports now go to `apps/desktop/e2e/.reports/` (`scripts/e2e-report.test.mjs` fails if they move back under outputDir). If it recurs: keep files a later run must read outside `outputDir`; `.results` holds only the current run's artefacts.

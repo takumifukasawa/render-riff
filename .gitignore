@@ -53,6 +53,7 @@ tsconfig.*.tsbuildinfo
 
 # Playwright (T10)
 apps/desktop/e2e/.results/
+apps/desktop/e2e/.reports/
 /e2e/.results/
 
 # iOS (S01)

@@ -1,5 +1,5 @@
 // e2e-report.mjs (TS03): where run-check.sh keeps the Playwright JSON report, and per-spec seconds from it.
-//   node scripts/e2e-report.mjs targets <full|subset>   -> file names (under apps/desktop/e2e/.results/) to write
+//   node scripts/e2e-report.mjs targets <full|subset>   -> file names (under apps/desktop/e2e/.reports/) to write
 //   node scripts/e2e-report.mjs [report.json] [--top N]  -> per-spec seconds, slowest first (default: last-full-report.json)
 // A subset run must not overwrite the full-run report: timings of the whole suite are what tuning needs.
 import console from 'node:console';
@@ -8,7 +8,8 @@ import { readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const RESULTS_DIR = 'apps/desktop/e2e/.results';
+// Not e2e/.results: Playwright empties its outputDir at the start of every run.
+export const RESULTS_DIR = 'apps/desktop/e2e/.reports';
 
 /** File names to write for a run: the last report always; the full-run one only when every spec ran. */
 export function reportTargets(isFull) {

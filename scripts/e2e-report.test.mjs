@@ -1,8 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { reportTargets, specSeconds } from './e2e-report.mjs';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { RESULTS_DIR, reportTargets, specSeconds } from './e2e-report.mjs';
 import { formatScopeDiff, outsideScope } from './agent/scope-diff.mjs';
 
 describe('e2e-report', () => {
+  it('keeps reports outside Playwright outputDir (emptied at the start of every run)', () => {
+    const config = readFileSync(
+      fileURLToPath(import.meta.resolve('../apps/desktop/playwright.config.ts')),
+      'utf8',
+    );
+    const outputDir = /outputDir:\s*'\.\/([^']+)'/.exec(config)?.[1];
+    expect(outputDir).toBeTruthy();
+    const kept = `${RESULTS_DIR}/`;
+    expect(kept.startsWith(`apps/desktop/${outputDir}/`)).toBe(false);
+    const runCheck = readFileSync(
+      fileURLToPath(import.meta.resolve('../apps/desktop/e2e/run-check.sh')),
+      'utf8',
+    );
+    expect(runCheck).toContain(
+      `cp "$report" ${RESULTS_DIR.replace('apps/desktop/', '')}/last-full-report.json`,
+    );
+  });
   it('a subset run never targets the full-run report', () => {
     expect(reportTargets(false)).toEqual(['last-report.json']);
     expect(reportTargets(true)).toEqual(['last-report.json', 'last-full-report.json']);
