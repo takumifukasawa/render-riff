@@ -5,6 +5,9 @@
  * - Faders: the 16 MIDI slots in two banks of 8 (A = slots 1-8, B = 9-16), GENERATED from the
  *   params MIDI bindings: the slot's target param (midi/targets.config.json), that param's declared
  *   label, the slot's current value (`midi.state`) and the CC bound to it.
+ * - Elapsed (0037 §7, U8): the main director's time `mm:ss.ff` (`ff` = hundredths of a second),
+ *   plus `bar.beat` when its timeline has a tempo, and the clock source (audio / accumulated /
+ *   fallback); `--:--.--` while no director evaluates.
  * - Reserved places (disabled, labelled) for what later stages add.
  */
 import {
@@ -14,9 +17,11 @@ import {
   THROTTLE_PARAM,
 } from '@render-riff/features';
 import { fromNormalized, type ParamDecl, type ParamSchema } from '@render-riff/params';
+import { formatBarBeat, type TimelineTempo } from '@render-riff/timeline';
 import { panicName } from '../../../shared/panic-keys';
 import { POST_PARAM_SOURCES } from '../inspector/inspector-model';
-import type { MidiStateEvent } from '../host/protocol';
+import type { MidiStateEvent, TimelineStateEvent } from '../host/protocol';
+import { playheadTick, type TimelineDirectorView } from '../timeline/state';
 import { PANIC_PARAMS } from '../host/panic';
 import { MIDI_SLOTS } from '../midi/mapping';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
@@ -119,5 +124,66 @@ export const RESERVED_DECK_ITEMS: readonly ReservedDeckItem[] = [
   },
   { id: 'bpm', label: 'BPM · Tap', title: 'BPM / tap tempo: comes later' },
   { id: 'audio', label: 'Audio level', title: 'Audio level: comes later (audio input not built)' },
-  { id: 'elapsed', label: 'Elapsed', title: 'Elapsed show time: comes later' },
 ];
+
+// ---- Elapsed (0037 §7) ---------------------------------------------------------------------------
+
+/** Shown while no director evaluates (U8). */
+export const ELAPSED_PLACEHOLDER = '--:--.--';
+
+/**
+ * `mm:ss.ff` (`ff` = hundredths, floored so the display never runs ahead; minutes grow past 99).
+ * Negative / not finite: `00:00.00`.
+ */
+export function formatElapsed(seconds: number): string {
+  // + 1e-6: a float such as 1.13 * 100 = 112.99999 still shows .13
+  const cs = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds * 100 + 1e-6) : 0;
+  const m = Math.floor(cs / 6000);
+  const s = Math.floor(cs / 100) % 60;
+  const f = cs % 100;
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${two(m)}:${two(s)}.${two(f)}`;
+}
+
+/** The main director (directors[0], scene order) of a `timeline.state` event, or null. */
+export function mainDirectorView(event: TimelineStateEvent | null): TimelineDirectorView | null {
+  const director = event?.directors[0];
+  if (!event || !director) return null;
+  return { director, previewing: event.previewing, at: director.evalAt || event.at };
+}
+
+/** What drives the shown time: the dot of the Elapsed place. */
+export type ElapsedClock = 'audio' | 'accumulated' | 'fallback' | 'none';
+
+export type ElapsedReadout = { text: string; clock: ElapsedClock; title: string };
+
+/**
+ * The Elapsed place at wall time `now` (ms): the main director's playhead (interpolated from its
+ * evaluation, like the panel's) as `mm:ss.ff`, ` · bar.beat` with `tempo`. No director, an unknown
+ * or unbound timeline, or a director never evaluated (`evalAt` 0): the placeholder.
+ */
+export function elapsedReadout(
+  view: TimelineDirectorView | null,
+  tempo: TimelineTempo | undefined,
+  now: number,
+): ElapsedReadout {
+  const d = view?.director;
+  if (!view || !d || !d.timeline || d.tickResolution <= 0 || d.evalAt === 0)
+    return { text: ELAPSED_PLACEHOLDER, clock: 'none', title: 'Elapsed: no timeline is running' };
+  const tick = playheadTick(view, now);
+  const time = formatElapsed(tick / d.tickResolution);
+  const text = tempo ? `${time} · ${formatBarBeat(tempo, d.tickResolution, tick)}` : time;
+  const head = `Elapsed: ${d.timeline}${tempo ? ' (time · bar.beat)' : ''}`;
+  const reason = d.audio?.reason ? `: ${d.audio.reason}` : '';
+  if (d.clock === 'audio') {
+    const silent = d.audio?.state === 'silent' ? ` (silent${reason})` : '';
+    return { text, clock: 'audio', title: `${head}. Clock: the timeline's audio${silent}` };
+  }
+  if (d.audio?.state === 'fallback')
+    return {
+      text,
+      clock: 'fallback',
+      title: `${head}. Clock: host time, the audio cannot play${reason}`,
+    };
+  return { text, clock: 'accumulated', title: `${head}. Clock: host time (no audio)` };
+}
