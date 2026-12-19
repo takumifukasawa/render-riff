@@ -1,5 +1,7 @@
 import './crash-guard-boot';
 import { app, BrowserWindow, Menu, MessageChannelMain, screen, session } from 'electron';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { recordingsDir, setupCapture } from './capture-ipc';
 import { setupCompiler } from './compiler-ipc';
@@ -31,6 +33,7 @@ import {
 import { createMeasureWriter } from './measure-writer';
 import { installMonitorWindows } from './monitor-windows';
 import { isSmokeMode, runSmoke } from './smoke';
+import { createOutputSmokeWait, prepareSmokeProject } from './smoke-output';
 import { registerLastGoodIpc } from './last-good-ipc';
 import { registerSessionValuesIpc } from './session-values-ipc';
 import { registerSketchIpc } from './sketch-files-ipc';
@@ -177,7 +180,7 @@ function displayBounds() {
   return screen.getAllDisplays().map((d) => d.bounds);
 }
 
-function createAppWindow(role: AppRole): BrowserWindow {
+function createAppWindow(role: AppRole, extraQuery: Record<string, string> = {}): BrowserWindow {
   const opts = windowOptionsFor(process.env, displayBounds());
   // The output window renders beside / behind the editor: never placed by the OS over it, never
   // throttled (its rAF drives the whole frame, decision 0011 #12; S401).
@@ -276,6 +279,7 @@ function createAppWindow(role: AppRole): BrowserWindow {
     ...(kit ? { kit: '1' } : {}),
     // CA4 (0037 §3.12): the output's audio uses the silent sink in background mode
     ...(output && isBackgroundMode(process.env) ? { bg: '1' } : {}),
+    ...extraQuery,
   };
   if (url) void win.loadURL(`${url}?${new URLSearchParams(query).toString()}`);
   else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'), { query });
@@ -354,6 +358,36 @@ function showOutputWindowNow(): void {
   });
 }
 
+/**
+ * PK1 (smoke mode only): a temp copy of the sample project with built-in scripts, served by the
+ * real loader (no trust prompt: the scripts are the app's own), and the output window opened on it
+ * with `smoke=script`: its renderer imports them over rr-script: and prints the line main waits for.
+ */
+async function smokeOutputScript(): Promise<string | null> {
+  const dir = await mkdtemp(join(tmpdir(), 'rr-output-smoke-'));
+  let win: BrowserWindow | null = null;
+  try {
+    const project = join(dir, 'project');
+    await prepareSmokeProject(sampleDir(), project);
+    installScripts(
+      () => project,
+      () => live('output'),
+      (l) => console.log(l),
+    );
+    const wait = createOutputSmokeWait();
+    win = createAppWindow('output', { smoke: 'script' });
+    win.webContents.on('console-message', (e) => wait.feed(e.message));
+    win.webContents.on('did-fail-load', (_e, code, desc) =>
+      wait.fail(`load failed ${code} ${desc}`),
+    );
+    win.webContents.on('render-process-gone', (_e, d) => wait.fail(`renderer gone (${d.reason})`));
+    return await wait.result;
+  } finally {
+    if (win && !win.isDestroyed()) win.destroy();
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 function createWindows(): void {
   if (!live('output')) createOutputWindow();
   if (!live('editor')) createEditorWindow();
@@ -416,11 +450,13 @@ function installMenu(): void {
 void app.whenReady().then(async () => {
   const compiler = setupCompiler();
   if (isSmokeMode(process.env)) {
-    // Packaged-app smoke: one compile through the real utility, then quit. No window.
+    // Packaged-app smoke: compiles through the real utility and the checks below, then quit. Its
+    // one window is the output window of the PK1 check (background mode: off-screen, no focus).
+    // 45 s: the PK1 check alone may take OUTPUT_SCRIPT_TIMEOUT_MS (20 s)
     const timer = setTimeout(() => {
       console.log('[smoke] ok=false timeout');
       app.exit(1);
-    }, 30_000);
+    }, 45_000);
     void runSmoke({
       compile: compiler.compile,
       loadDefaultSketch: () => sketchIpc.load('default'),
@@ -435,6 +471,9 @@ void app.whenReady().then(async () => {
       checkScript: smokeScript,
       // SB04: the shipped type definitions can be written into a project
       checkTypes: () => smokeTypes(scriptTypesSourceDir(), defaultActiveModules()),
+      // PK1: the output window imports a project script over rr-script: (privileged scheme in
+      // this build's fuses / asar)
+      checkOutputScript: smokeOutputScript,
     })
       .catch((e: unknown) => {
         console.log(`[smoke] ok=false error=${String(e)}`);

@@ -9,7 +9,9 @@ import {
 /**
  * Honoured in packaged builds on purpose: `npm run smoke:packaged` depends on it. Acceptable
  * because smoke mode can only compile the bundled default sketch (and the built-in default
- * surface() / SDF map(p) texts) through the utility, print one line and exit; it opens no window, takes no input and writes no files from the environment.
+ * surface() / SDF map(p) texts) through the utility, print one line and exit. Its one window is the output window of the PK1 check (background
+ * mode: off-screen, never focused) on a temp copy of the sample project; it takes no input and
+ * writes no files from the environment.
  */
 export function isSmokeMode(env: Record<string, string | undefined>): boolean {
   return env['RENDER_RIFF_SMOKE'] === '1';
@@ -42,6 +44,18 @@ export interface SmokeDeps {
    * written, else the problem. Logged as `types=ok|failed`; a problem fails the smoke.
    */
   checkTypes?(): Promise<string | null>;
+  /**
+   * PK1: open the output window (background mode: off-screen, never focused) on a copy of the
+   * sample project with smoke scripts and let its renderer import them over `rr-script:`
+   * (main/smoke-output.ts): null = imported and evaluated, else the problem. Logged as
+   * `outputScript=ok|failed(<reason>)`; a problem fails the smoke.
+   */
+  checkOutputScript?(): Promise<string | null>;
+}
+
+/** A failure reason as it goes into the one `[smoke]` line: one line, at most 200 characters. */
+export function smokeReason(reason: string): string {
+  return reason.replace(/\s+/g, ' ').trim().slice(0, 200);
 }
 
 /**
@@ -93,6 +107,13 @@ export async function runSmoke(deps: SmokeDeps): Promise<number> {
     const problem = await deps.checkTypes().catch((e: unknown) => String(e));
     ok &&= problem === null;
     templates.push(problem === null ? 'types=ok' : `types=failed(${problem})`);
+  }
+  if (deps.checkOutputScript) {
+    const problem = await deps.checkOutputScript().catch((e: unknown) => String(e));
+    ok &&= problem === null;
+    templates.push(
+      problem === null ? 'outputScript=ok' : `outputScript=failed(${smokeReason(problem)})`,
+    );
   }
   deps.log(
     `[smoke] ok=${String(ok)} wgslLen=${res.result?.wgsl?.length ?? 0} wasmLoads=${res.wasmLoads} ` +
