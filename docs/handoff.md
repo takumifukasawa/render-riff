@@ -27,15 +27,17 @@ F2 Timeline の slice C（audio / tempo / events、決定 0037）は 2026-12-19 
 1. **テスト方法の見直し**（[plans/active/test-strategy.md](plans/active/test-strategy.md)）。TS01〜TS05 は済み（TS05 は 2026-12-11 に TS05a / TS05b の 2 段で完了: `host/engine-service/` に `context.ts`、`play.ts`、`scripts.ts`、`params.ts`。F2 の `timeline.ts` も同じ形 `createTimeline(ctx, deps)` + areas.json の行で足す）。
    - 小さい残りも済み（2026-12-11）: 古いコメントを 0027 に合わせた（fc8fb67）。全 spec の実行で `last-full-report.json` を作った（282 passed / 0 flaky、754 s。`node scripts/e2e-report.mjs --top 10`）。段 4-5（e2e から assertion を外す）は計画の決定ログどおり、F2 と並行で段 1 の計測を見て決める。
    - push に `--full` は要らない（harness 2.8.0）。区切りで push する（いつ push するかはユーザーが決める）。
-2. **slice C の試用（ユーザー）と次の slice の決定** slice C は完了。capture-result で撮った（2026-12-19、`.capture-result/latest/`。Frames / Beats / Tempo popover / marker 選択 / Show deck）。撮影で見つかった Audio 行のクリックで Detail が切り替わらない不具合は AR1 で直した（2026-12-19）。試用の指摘を受けてから、次の slice（計画の "D (later)" の項目から選ぶ）を決める。
+2. **slice C の試用（ユーザー）と次の slice の決定** slice C は完了。capture-result で撮った（2026-12-19、`.capture-result/latest/`。Frames / Beats / Tempo popover / marker 選択 / Show deck）。撮影で見つかった Audio 行のクリックで Detail が切り替わらない不具合は AR1 で直した（2026-12-19）。見た目は撮影で確かめた（`.capture-result/2026-12-19_ar1-audio-tempo-markers-deck-f1/`）。そこで見つかった 3 件は AR2 で直し、撮り直して確かめた。ユーザーに残るのは触り心地（Audio 行のドラッグ、マーカーの打ちやすさ、スクラブ、キーの反応）だけ。試用の指摘を受けてから、次の slice（計画の "D (later)" の項目から選ぶ）を決める。
    - 後回し（0029 / 0032 / 0033 / 0035 / 計画の "D (later)"）: 独自 easing の編集、key のコピー / 貼り付け、Normalize、clip の入れ子 / ループ / 速度、重み付き tangent、clip の blending、entity なしで param の key を打つ、Project パネルの rename と参照の書き換え。
    - 次の slice の実装役は 60 turn 前後に分け、指示に「Entry points」を書く（決定 0039）。同じ集計（`python3 scripts/agent/transcript-tokens.py <実装役の transcript>`）で CA5〜CA8b（93〜125 turn、2.1〜3.5M）と比べる。
 3. A7（grade）の揺れは A7I（2026-12-19）で調べた: 負荷 4〜90 と 2 つ目のアプリの描画の下で 13 回とも通り、再現しなかった（環境要因と判断。assert は弱めていない）。apply の終わりが自分の 300 ms の標本の外に出ると後の apply の区間まで失敗に数える潜在的な不具合を直した。再発したら次の e2e が上書きする前に `apps/desktop/e2e/.results/last-report.json` を退避する（tech-debt の A7 の項）。
 4. F1 の試用（ユーザー）: デモ `sketches/scenes/f1-demo.scene.json`、Inspector の MIDI "Keyboard device"、Modules セクション。確かめてほしい決定: keyboard device は packaged でも使える（既定 off）、keymap は localStorage。その後 slice D（spawn）を決める。
-5. 残り（どれも人の作業）: T408（LiMixer とのルック比較、人間）、packaged の app で `rr-script:` の import（tech-debt 2026-12-08）、プロジェクターでの配置の確認、Windows のメニューバーの目視。
+5. 残り（どれも人の作業）: T408（LiMixer とのルック比較、人間）、プロジェクターでの配置の確認、Windows のメニューバーの目視。
 6. 後で決める: 見た目の調整（Storybook は入れず、0017 の design reference page + `vj-tokens.css`）、拡張の付け外し（F5 と一緒に設計）。native wgpu は別セッションで扱う。
 
 ## 未確定事項（人間の判断待ち）
+
+- 同梱のサンプルに `scripts/`（F1 デモ）を入れるか。今は入っておらず、packaged の smoke（PK1、2026-12-19）は自前のスクリプト 2 つを足して確かめている。
 
 - `sketches/default/acceleration.glsl` の未 commit の変更はユーザーの指示で破棄した（2026-12-19。差分は `.harness/state/reports/user-acceleration-glsl.patch`）。`sketches/timelines/timeline.timeline.json` / `timeline-2.timeline.json` は commit しない（ユーザー 2026-12-19）: Prettier で整形し、`.git/info/exclude` でこの clone だけ無視した（`--since` の変更扱いと全 e2e の実行が止まる。アプリが書式を戻すと `--full` の format が再び落ちる）。
 
