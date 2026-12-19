@@ -684,6 +684,9 @@
       "name": "timeline",
       "paths": [
         "packages/timeline/**",
+        "apps/desktop/e2e/fixtures/audio/**",
+        "scripts/gen-fixture-wav.mjs",
+        "apps/desktop/src/renderer/src/host/engine-service/timeline-audio{,-browser}.ts",
         "apps/desktop/src/main/timeline-*.ts",
         "apps/desktop/src/shared/timeline-files.ts",
         "apps/desktop/src/preload/timeline.ts",

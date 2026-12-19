@@ -132,7 +132,7 @@ test('the deck has no Look buttons (UI09: no show cues)', async ({ hook }) => {
   await expect(deck(editor).locator('[data-testid^="deck-look-"]')).toHaveCount(0);
 });
 
-test('reserved places (set list / Go, BPM / Tap, audio level, elapsed) are disabled and labelled', async ({
+test('reserved places (set list / Go, BPM / Tap, audio level) are disabled and labelled; Elapsed is live', async ({
   hook,
 }) => {
   const { editor } = hook;
@@ -140,7 +140,6 @@ test('reserved places (set list / Go, BPM / Tap, audio level, elapsed) are disab
     setlist: /Set list/,
     bpm: /BPM/,
     audio: /Audio level/,
-    elapsed: /Elapsed/,
   };
   for (const [id, text] of Object.entries(want)) {
     const r = deck(editor).getByTestId(`deck-reserved-${id}`);
@@ -148,6 +147,11 @@ test('reserved places (set list / Go, BPM / Tap, audio level, elapsed) are disab
     await expect(r, id).toHaveText(text);
     await expect(r, id).toHaveAttribute('data-tip', /later/);
   }
+  await expect(deck(editor).getByTestId('deck-reserved-elapsed')).toHaveCount(0);
+  // 0037 §7: Elapsed shows the main director's time (or --:--.-- when none evaluates)
+  await expect(deck(editor).getByTestId('deck-elapsed-time')).toHaveText(
+    /^(--:--\.--|\d{2,}:\d{2}\.\d{2}( · -?\d+\.\d+)?)$/,
+  );
   await expect(deck(editor).getByTestId('deck-reserved-setlist')).toHaveAttribute(
     'data-tip',
     /Option\+1\.\.9.*Enter/,
@@ -339,7 +343,7 @@ test('no horizontal overflow of the deck at 1440 and at 760 px editor width', as
         });
       await expect.poll(over, { message: `${width} px` }).toEqual({ deck: 0, host: 0, out: [] });
       for (let i = 0; i < 8; i++) await expect(fader(editor, i)).toBeVisible();
-      await expect(deck(editor).getByTestId('deck-reserved-elapsed')).toBeVisible();
+      await expect(deck(editor).getByTestId('deck-elapsed-time')).toBeVisible();
       if (shot) await editor.screenshot({ path: join(shot, `u06-show-${width}.png`) });
     }
   } finally {

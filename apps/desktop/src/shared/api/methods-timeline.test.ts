@@ -26,4 +26,25 @@ describe('timeline methods in the catalogue (TL10)', () => {
     ]);
     expect(p['additionalProperties']).toBe(false);
   });
+  it('CA8a (0037 §5, §6, §8): apply states the marker shape, the firing rules and the marker commands', () => {
+    const summary = table.get('timeline.apply')!.summary;
+    // shape
+    expect(summary).toContain('{kind: "event", binding, markers: []}');
+    expect(summary).toContain('{id, tick (absolute, >= 0), event, arg?}');
+    // firing
+    expect(summary).toContain('events[event](self, ctx, arg, info)');
+    expect(summary).toContain('Markers never fire on seek or scrub');
+    expect(summary).toMatch(/at duration fires with wrap hold \/ stop, never with loop/);
+    // commands, next to the tempo ones
+    for (const c of [
+      'timeline.addEventTrack',
+      'timeline.addMarker',
+      'timeline.copyMarkers',
+      'timeline.pasteMarkers',
+    ])
+      expect(summary).toContain(c);
+    expect(summary.indexOf('timeline.addMarker')).toBeGreaterThan(
+      summary.indexOf('timeline.setTempo'),
+    );
+  });
 });

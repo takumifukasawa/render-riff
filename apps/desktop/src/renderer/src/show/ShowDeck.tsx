@@ -1,9 +1,10 @@
 /**
  * The Show layout's performance deck (U06, decision 0013 "Show"), under the stage in place of the
  * inspector strip: the MIDI fader banks A / B (generated from the params MIDI
- * bindings, show/show-deck-model.ts) with Learn, the output state, and reserved (disabled,
- * labelled) places for the set list / Go, BPM / tap, audio level and elapsed time. The panics are
- * in the header (not repeated here); there are no developer readouts.
+ * bindings, show/show-deck-model.ts) with Learn, the output state, the Elapsed time of the main
+ * director (0037 §7: written through a ref each frame, no React render per frame) and reserved
+ * (disabled, labelled) places for the set list / Go, BPM / tap and audio level. The panics are in
+ * the header (not repeated here); there are no developer readouts.
  *
  * Show sizes: every target >= 32 px, text >= 12 px, borders / bars >= 3:1 (styles/contrast.test.ts).
  * The deck is its own dock panel (opaque `--vj-panel`), never drawn over the image.
@@ -13,11 +14,15 @@ import { Button, Tooltip } from '../kit';
 import { outputChip } from '../header/header-model';
 import { usePlacement } from '../header/use-placement';
 import { getEngineClient, latestEvent, useEngineEvent } from '../host/engine-client';
+import { useTimelineDoc } from '../timeline/use-timeline-doc';
 import {
   DECK_BANKS,
   RESERVED_DECK_ITEMS,
+  elapsedReadout,
   faderBank,
+  mainDirectorView,
   type DeckBank,
+  type ElapsedClock,
   type FaderSpec,
 } from './show-deck-model';
 
@@ -87,6 +92,62 @@ function Fader({ f, armed }: { f: FaderSpec; armed: boolean }) {
         </span>
       </Button>
     </Tooltip>
+  );
+}
+
+const CLOCK_DOT: Record<ElapsedClock, string> = {
+  audio: 'bg-vj-state-ok-border',
+  accumulated: 'bg-vj-panel-fg-muted',
+  fallback: 'bg-vj-state-warn-fg',
+  none: 'bg-vj-panel-fg-inert',
+};
+
+/**
+ * Elapsed (0037 §7): the dot and tooltip follow the pushed `timeline.state` (a render per push);
+ * the digits are written into the fixed slot by a frame loop while the deck is shown.
+ */
+function Elapsed({ active }: { active: boolean }) {
+  const event = useEngineEvent('timeline.state');
+  const view = mainDirectorView(event);
+  const tempo = useTimelineDoc(view?.director.timeline || null)?.asset.tempo;
+  // the render uses the evaluation time (pure); the frame loop below advances the digits
+  const readout = elapsedReadout(view, tempo, view?.at ?? 0);
+  const text = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!active) return;
+    let raf = 0;
+    const frame = () => {
+      const el = text.current;
+      if (el) {
+        const next = elapsedReadout(view, tempo, performance.timeOrigin + performance.now()).text;
+        if (el.textContent !== next) el.textContent = next;
+      }
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+    // `view` is a new object per push: the loop restarts with the new state (every 250 ms at most)
+  }, [active, view, tempo]);
+  return (
+    <Group title="Elapsed" testId="deck-elapsed">
+      <Tooltip text={readout.title}>
+        <div className="flex min-w-0 items-center gap-1.5" data-clock={readout.clock}>
+          <span
+            className={`inline-block size-2 shrink-0 rounded-full ${CLOCK_DOT[readout.clock]}`}
+            data-testid="deck-elapsed-clock"
+            data-clock={readout.clock}
+            aria-label={`Clock: ${readout.clock}`}
+          />
+          <span
+            ref={text}
+            className="text-vj-panel-fg truncate font-mono text-sm tabular-nums"
+            data-testid="deck-elapsed-time"
+          >
+            {readout.text}
+          </span>
+        </div>
+      </Tooltip>
+    </Group>
   );
 }
 
@@ -175,6 +236,7 @@ export function ShowDeck({ active }: ShowDeckProps) {
             </div>
           </Tooltip>
         </Group>
+        <Elapsed active={active} />
         <Group title="Later" testId="deck-reserved">
           <div className="rr-grid-reserved">
             {RESERVED_DECK_ITEMS.map((r) => (
