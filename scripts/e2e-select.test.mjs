@@ -823,7 +823,6 @@ describe('the real map (apps/desktop/e2e/areas.json)', () => {
         'scene-gizmos-rf02.spec.ts',
         'scene-gizmos-rf04.spec.ts',
         'scene-tab.spec.ts',
-        'stage3.spec.ts',
         'window-split.spec.ts',
       ]),
     );

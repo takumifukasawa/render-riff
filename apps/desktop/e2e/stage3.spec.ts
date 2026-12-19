@@ -471,7 +471,7 @@ test('M3: lane particles persist in world space while the camera pans; a live up
   await vfx((h) => h.setThrottle('trails', 0));
 });
 
-test('T315: a fresh play shows the pose orientation from the first frame (no flash from the previous stream) @perf', async () => {
+test('T315: a fresh play shows the pose orientation from the first frame (no flash from the previous stream)', async () => {
   test.skip(!SYNTHETIC, 'needs the synthetic clip variants');
   test.setTimeout(90_000);
   // The loop clip has settled landscapeLeft. Stop, then play the landscapeRight / portrait-metadata
