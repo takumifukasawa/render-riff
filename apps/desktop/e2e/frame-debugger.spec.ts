@@ -15,6 +15,7 @@ import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
+import { timingOn } from './perf';
 import { activateTab, dockTab, toLayout } from './ui';
 import { classifyVsyncs } from '../../../scripts/vsync.mjs';
 import { rot, testEntity } from '../../../packages/scene/src/test-builders';
@@ -57,7 +58,7 @@ const readout = async (root: ReturnType<Page['locator']>) => {
 
 test.describe.configure({ mode: 'serial' });
 
-test('D401: capture one game-view frame: pass list, HDR readout, G-buffer normal, function link, open large, full size', async () => {
+test('D401: capture one game-view frame: pass list, HDR readout, G-buffer normal, function link, open large, full size @timing', async () => {
   test.setTimeout(300_000);
   const app = await launchApp();
   try {
@@ -103,6 +104,8 @@ test('D401: capture one game-view frame: pass list, HDR readout, G-buffer normal
     await activateTab(editor, 'Frame Debugger');
     const panel = editor.locator('[data-slot="frame-debugger"]');
     await expect(panel).toBeVisible();
+    // TS10: the control window, the tick windows and the stall assert only when timingOn() (e2e/perf.ts)
+    const timing = timingOn();
     const vsync = await page.evaluate(
       () =>
         new Promise<number>((r) => {
@@ -120,25 +123,25 @@ test('D401: capture one game-view frame: pass list, HDR readout, G-buffer normal
       over2vsync: classifyVsyncs(iv, vsync).over.length,
     });
     // control: the same window without a capture (other worktrees' e2e runs load the machine)
-    const control = summary(await tickWindow());
+    const control = timing ? summary(await tickWindow()) : null;
     const status = panel.getByTestId('frame-debugger-status');
     const attr = async (k: string) => Number(await status.getAttribute(k));
     const captureOnce = async (label: string) => {
       const framesBefore = await gameFrames(page);
-      const ticks = tickWindow();
-      await page.waitForTimeout(800);
+      const ticks = timing ? tickWindow() : null;
+      if (timing) await page.waitForTimeout(800);
       const done = (await status.getAttribute('data-round-trip')) ?? '';
       await panel.getByTestId('frame-debugger-capture').click();
       await expect(status).toHaveAttribute('data-status', 'ready', { timeout: 20_000 });
       await expect(status).not.toHaveAttribute('data-round-trip', done);
       const framesAfter = await gameFrames(page);
-      const iv = summary(await ticks);
+      const iv = ticks ? summary(await ticks) : null;
       console.log(
         `[d401] ${label}: vsync ${vsync.toFixed(2)} ms; host ticks (3 s window) control ${JSON.stringify(control)} with capture ${JSON.stringify(iv)}; game frames ${framesBefore} -> ${framesAfter}; capture frame GPU span ${(await attr('data-span')).toFixed(2)} ms vs avg ${(await attr('data-baseline')).toFixed(2)} ms; execute ${(await attr('data-execute')).toFixed(2)} ms, readback ${(await attr('data-readback')).toFixed(1)} ms, ${((await attr('data-bytes')) / 2 ** 20).toFixed(1)} MB, round trip ${(await attr('data-round-trip')).toFixed(0)} ms; status: ${await status.textContent()}`,
       );
       // the output keeps rendering, and the capture adds no stall beyond about one frame
       expect(framesAfter).toBeGreaterThan(framesBefore);
-      expect(iv.max).toBeLessThan(Math.max(control.max + 4 * vsync, 6 * vsync));
+      if (iv && control) expect(iv.max).toBeLessThan(Math.max(control.max + 4 * vsync, 6 * vsync));
     };
     await captureOnce('first capture');
     await captureOnce('second capture');

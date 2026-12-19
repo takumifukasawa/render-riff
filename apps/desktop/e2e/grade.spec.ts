@@ -369,7 +369,7 @@ const A7_P95_MS = { grade: 250, fullpass: 250 } as const;
 /** Decision 0026: an apply's time runs from the apply to this many frames after the swap's first frame. */
 const A7_AFTER_SWAP_FRAMES = 6;
 
-test('apply latency of both modes over 20 applies (A7)', async ({ hook }) => {
+test('apply latency of both modes over 20 applies (A7) @perf', async ({ hook }) => {
   test.setTimeout(240_000);
   const { page } = hook;
   const lat: Record<string, number[]> = { grade: [], fullpass: [] };

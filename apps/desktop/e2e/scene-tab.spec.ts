@@ -17,6 +17,7 @@ import type {} from '../src/renderer/src/stage3/test-hook'; // Window.__renderRi
 import type {} from '../src/renderer/src/scene-view/scene-tab-boot'; // __renderRiffSceneTab typing
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test, type Hook } from './fixtures';
+import { timingOn } from './perf';
 import { activateTab, toLayout, waitDockForWidth } from './ui';
 import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
@@ -68,7 +69,7 @@ async function streams(hook: Hook, n = 10) {
 
 test.describe.configure({ mode: 'serial' });
 
-test('SC08: the scene view tab streams the scene, follows resize, stops when hidden, survives reloads', async () => {
+test('SC08: the scene view tab streams the scene, follows resize, stops when hidden, survives reloads @timing', async () => {
   test.setTimeout(300_000);
   const app = await launchApp();
   try {
@@ -104,7 +105,7 @@ test('SC08: the scene view tab streams the scene, follows resize, stops when hid
     expect(await editor.evaluate(() => window.__renderRiffSceneTab!.canvasSize())).toEqual(ed.size);
     // never posted without the transfer list: post stays well under a readback (SC07: 14.5 ms)
     const postP95 = [...out.postMs].sort((a, b) => a - b)[Math.floor(out.postMs.length * 0.95)]!;
-    expect(postP95).toBeLessThan(3);
+    if (timingOn()) expect(postP95).toBeLessThan(3); // TS10: a timing assert (e2e/perf.ts)
 
     // --- the picture: a red cube in front of the scene camera is red in the tab -------------
     const cam = await page.evaluate(() => window.__renderRiffStage3!.sceneCamera());

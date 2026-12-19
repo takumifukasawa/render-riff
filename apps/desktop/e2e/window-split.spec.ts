@@ -62,7 +62,7 @@ const A11_TAIL_MS = 50;
 const waitHook = (p: Page) =>
   p.waitForFunction(() => window.__renderRiffTest !== undefined, null, { timeout: 90_000 });
 
-test('A11: an editor long task (200 ms every 1 s, 10 s) does not stall the output frames', async ({
+test('A11: an editor long task (200 ms every 1 s, 10 s) does not stall the output frames @perf', async ({
   hook,
 }) => {
   test.setTimeout(120_000);

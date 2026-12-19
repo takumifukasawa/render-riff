@@ -15,6 +15,7 @@ import type {} from '../src/renderer/src/play/play-boot';
 import { seedFreeParticles } from '../../../packages/vfx/src/free/seed';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { BASE_GLSL, FLOATS, expect, test, type Hook } from './fixtures';
+import { timingOn } from './perf';
 import { play, stopPlay, toLayout } from './ui';
 import {
   attributeOverVsyncs,
@@ -172,7 +173,7 @@ const spark: Entity = testEntity({
   components: [],
 });
 
-test('Restart: time ~0, particles at spawn, bloom authored, runtime layer empty, a scene edit stays', async ({
+test('Restart: time ~0, particles at spawn, bloom authored, runtime layer empty, a scene edit stays @timing', async ({
   hook,
 }) => {
   test.setTimeout(180_000);
@@ -217,10 +218,12 @@ test('Restart: time ~0, particles at spawn, bloom authored, runtime layer empty,
   await expect(editor.getByTestId('palette')).toBeHidden();
 
   // --- Restart from the header, host tick intervals sampled around it --------------------------
-  await markRestartAsk(editor);
-  await traceStart(page);
-  const sampled = ticksAndReset(page, 1500);
-  await page.waitForTimeout(300);
+  // (TS10: the sampling and its budget assert only when timingOn(), apps/desktop/e2e/perf.ts)
+  const timing = timingOn();
+  if (timing) await markRestartAsk(editor);
+  if (timing) await traceStart(page);
+  const sampled = timing ? ticksAndReset(page, 1500) : null;
+  if (timing) await page.waitForTimeout(300);
   await editor.getByTestId('header-restart').click();
   await expect.poll(() => hostTime(hook), { timeout: 5_000 }).toBeLessThan(0.5);
   await expect.poll(() => offSpawn(hook), { timeout: 5_000 }).toBeLessThan(1e-4);
@@ -246,21 +249,25 @@ test('Restart: time ~0, particles at spawn, bloom authored, runtime layer empty,
   expect(await hostTime(hook)).toBeGreaterThan(0.1);
 
   // frame continuity (F407 classification: the vsyncs an interval spans)
-  const sample = await sampled;
-  const trace = await traceStop(page);
-  const iv = intervalsOfTicks(sample.ticks).map((x) => x.ms);
-  const { vsync, over, twoVsync } = classifyVsyncs(iv);
-  console.log(
-    `[c403] restart intervals: n ${iv.length}, vsync ${vsync.toFixed(2)} ms, max ${Math.max(...iv).toFixed(1)} ms, 2 vsync ${twoVsync.length} ${JSON.stringify(twoVsync.map((x) => +x.toFixed(1)))}, over 2 vsync ${over.length} ${JSON.stringify(over.map((x) => +x.toFixed(1)))}`,
-  );
-  const rf = await restartFrames(hook, sample, vsync, trace);
-  console.log(
-    `[c403] restart over 2 vsync: in the restart ${rf.failing.length}, outside ${rf.outside.length} ${JSON.stringify(describeOutside(rf.outside, rf.t0))}; ${rf.note}`,
-  );
-  expect(
-    describeOutside(rf.failing, rf.t0),
-    `host tick intervals spanning more than 2 vsync (${vsync.toFixed(2)} ms) from the click to ${RESTART_AFTER_FRAMES} frames after the restart`,
-  ).toEqual([]);
+  if (sampled) await frameContinuity(await sampled, await traceStop(page));
+  async function frameContinuity(
+    sample: Awaited<ReturnType<typeof ticksAndReset>>,
+    trace: Awaited<ReturnType<typeof traceStop>>,
+  ) {
+    const iv = intervalsOfTicks(sample.ticks).map((x) => x.ms);
+    const { vsync, over, twoVsync } = classifyVsyncs(iv);
+    console.log(
+      `[c403] restart intervals: n ${iv.length}, vsync ${vsync.toFixed(2)} ms, max ${Math.max(...iv).toFixed(1)} ms, 2 vsync ${twoVsync.length} ${JSON.stringify(twoVsync.map((x) => +x.toFixed(1)))}, over 2 vsync ${over.length} ${JSON.stringify(over.map((x) => +x.toFixed(1)))}`,
+    );
+    const rf = await restartFrames(hook, sample, vsync, trace);
+    console.log(
+      `[c403] restart over 2 vsync: in the restart ${rf.failing.length}, outside ${rf.outside.length} ${JSON.stringify(describeOutside(rf.outside, rf.t0))}; ${rf.note}`,
+    );
+    expect(
+      describeOutside(rf.failing, rf.t0),
+      `host tick intervals spanning more than 2 vsync (${vsync.toFixed(2)} ms) from the click to ${RESTART_AFTER_FRAMES} frames after the restart`,
+    ).toEqual([]);
+  }
   // P404: Stop brings the Edit history back (no undo step was added by the restart)
   await stopPlay(hook);
   expect((await state(editor))!.undoDepth).toBe(steps);
@@ -283,7 +290,7 @@ test('Restart: the header button is >= 32 px tall in Show and runs from the Show
   expect(p.height).toBeGreaterThanOrEqual(24);
 });
 
-test('Restart with the stage-3 view open (Mod+Alt+R): the Orbit params back to their defaults, the Game view at the start pose', async ({
+test('Restart with the stage-3 view open (Mod+Alt+R): the Orbit params back to their defaults, the Game view at the start pose @timing', async ({
   hook,
 }) => {
   test.setTimeout(120_000);
@@ -318,27 +325,32 @@ test('Restart with the stage-3 view open (Mod+Alt+R): the Orbit params back to t
   for (let i = 1; i <= 12; i++) await page.mouse.move(c0.x + 15 * i, c0.y);
   await page.mouse.up();
   await expect.poll(off).toBeGreaterThan(0.5);
-  await markRestartAsk(editor);
-  await traceStart(page);
-  const sampled = ticksAndReset(page, 600);
-  await page.waitForTimeout(200);
+  const timing = timingOn(); // TS10: sampling + budget assert only when on (e2e/perf.ts)
+  if (timing) await markRestartAsk(editor);
+  if (timing) await traceStart(page);
+  const sampled = timing ? ticksAndReset(page, 600) : null;
+  if (timing) await page.waitForTimeout(200);
   await editor.keyboard.press('ControlOrMeta+Alt+R'); // the key works in the editor
   await expect.poll(off, { timeout: 5_000 }).toBeLessThan(1e-3);
-  const sample = await sampled;
-  const trace = await traceStop(page);
-  const iv = intervalsOfTicks(sample.ticks).map((x) => x.ms);
-  const { vsync, over, twoVsync } = classifyVsyncs(iv);
-  console.log(
-    `[c403] restart (stage 3 open) intervals: n ${iv.length}, vsync ${vsync.toFixed(2)} ms, max ${Math.max(...iv).toFixed(1)} ms, 2 vsync ${twoVsync.length} ${JSON.stringify(twoVsync.map((x) => +x.toFixed(1)))}, over 2 vsync ${JSON.stringify(over.map((x) => +x.toFixed(1)))}`,
-  );
-  console.log(`[c403] ${hook.consoleLog.filter((l) => l.includes('scene.restart')).at(-1)}`);
-  const rf = await restartFrames(hook, sample, vsync, trace);
-  console.log(
-    `[c403] restart (stage 3 open) over 2 vsync: in the restart ${rf.failing.length}, outside ${rf.outside.length} ${JSON.stringify(describeOutside(rf.outside, rf.t0))}; ${rf.note}`,
-  );
-  expect(
-    describeOutside(rf.failing, rf.t0),
-    `host tick intervals spanning more than 2 vsync (${vsync.toFixed(2)} ms) from Mod+Alt+R to ${RESTART_AFTER_FRAMES} frames after the restart`,
-  ).toEqual([]);
+  if (sampled) await frameContinuity(await sampled, await traceStop(page));
+  async function frameContinuity(
+    sample: Awaited<ReturnType<typeof ticksAndReset>>,
+    trace: Awaited<ReturnType<typeof traceStop>>,
+  ) {
+    const iv = intervalsOfTicks(sample.ticks).map((x) => x.ms);
+    const { vsync, over, twoVsync } = classifyVsyncs(iv);
+    console.log(
+      `[c403] restart (stage 3 open) intervals: n ${iv.length}, vsync ${vsync.toFixed(2)} ms, max ${Math.max(...iv).toFixed(1)} ms, 2 vsync ${twoVsync.length} ${JSON.stringify(twoVsync.map((x) => +x.toFixed(1)))}, over 2 vsync ${JSON.stringify(over.map((x) => +x.toFixed(1)))}`,
+    );
+    console.log(`[c403] ${hook.consoleLog.filter((l) => l.includes('scene.restart')).at(-1)}`);
+    const rf = await restartFrames(hook, sample, vsync, trace);
+    console.log(
+      `[c403] restart (stage 3 open) over 2 vsync: in the restart ${rf.failing.length}, outside ${rf.outside.length} ${JSON.stringify(describeOutside(rf.outside, rf.t0))}; ${rf.note}`,
+    );
+    expect(
+      describeOutside(rf.failing, rf.t0),
+      `host tick intervals spanning more than 2 vsync (${vsync.toFixed(2)} ms) from Mod+Alt+R to ${RESTART_AFTER_FRAMES} frames after the restart`,
+    ).toEqual([]);
+  }
   await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
 });

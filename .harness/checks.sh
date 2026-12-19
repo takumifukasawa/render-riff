@@ -48,6 +48,8 @@ check      "cargo clippy" "cargo clippy --workspace -- -D warnings || { echo 'cl
 # unmapped app code -> core set + import neighbourhood; files in `all` -> every spec). --full (before
 # review / push) and a plain check run every spec. harness check --task / --retry (2.11.0) reruns a
 # failed e2e check once through scripts/rerun-failed-e2e.sh: only the failed specs, alone.
+# TS10 (decision 0040): timing tests (@perf / @timing) run in a task check only for a perf scope
+# (test_scope.perf, areas.json perf / perfPaths); --full runs them as phase 2 (scripts/perf-check.sh).
 check serial on "apps/desktop/ crates/ packages/ scripts/ tools/ sketches/ package.json package-lock.json tsconfig.base.json Cargo.toml Cargo.lock" related "bash apps/desktop/e2e/run-check.sh" rerun "bash scripts/rerun-failed-e2e.sh" "e2e (electron, real WebGPU; incl. capture spec with fake sender)" "bash apps/desktop/e2e/run-check.sh"
 # --- render-riff (T11): packaged app ---
 check serial on "apps/desktop/ crates/ packages/ scripts/" "packaged app compiles (smoke)" "bash scripts/smoke-packaged.sh || { echo 'パッケージ版のスモーク失敗。bash scripts/smoke-packaged.sh の出力を見る。WASM は Resources/shader-compiler-wasm（asar 外）、docs/architecture.md の Packaging 節。'; exit 1; }"

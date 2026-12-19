@@ -55,7 +55,7 @@ async function cadence(output: Page, ms: number) {
   return { frames: (await sentOf(output)) - s0, ticks };
 }
 
-test('RF02: the drawn object follows the gizmo within a frame budget; one drag = one undo step', async () => {
+test('RF02: the drawn object follows the gizmo within a frame budget; one drag = one undo step @perf', async () => {
   test.setTimeout(240_000);
   const app = await launchApp();
   try {

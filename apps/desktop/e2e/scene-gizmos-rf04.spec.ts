@@ -303,7 +303,7 @@ async function measureDrag(
   };
 }
 
-test('RF04: gizmo drag in real-like conditions (large view, DPR 2, 120 and 60 /s output): stages and budgets', async () => {
+test('RF04: gizmo drag in real-like conditions (large view, DPR 2, 120 and 60 /s output): stages and budgets @perf', async () => {
   test.setTimeout(300_000);
   const app = await launchApp({ args: ['--force-device-scale-factor=2'] });
   try {

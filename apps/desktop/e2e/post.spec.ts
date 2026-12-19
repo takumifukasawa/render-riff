@@ -189,7 +189,7 @@ test('A2 (iv): NaN / Inf / huge input -> every post output finite (each tonemap 
   }
 });
 
-test('timing: the post chain alone at 1080p and 4K, defaults vs bloom off + tonemap none (logged)', async ({
+test('timing: the post chain alone at 1080p and 4K, defaults vs bloom off + tonemap none (logged) @perf', async ({
   hook,
 }) => {
   test.setTimeout(120_000);

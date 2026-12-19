@@ -11,17 +11,32 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 
 log=${HARNESS_CHECK_FAILED_LOG:-}
-specs=()
+# "<T mode> <spec>" per failed / flaky test. TS10: each failed line takes the T mode of the run that
+# printed it (the last "e2e: T のモード: <mode>" line above it): --full and a plain check run two
+# phases (none, then only), and the rerun must run the failed test in its own phase's mode (a test
+# dropped in that mode must not come back, nor a failed one be filtered out).
+pairs=()
 if [ -n "$log" ] && [ -f "$log" ]; then
-  while IFS= read -r s; do [ -n "$s" ] && specs+=("e2e/$s"); done < <(
-    sed -nE 's/^[[:space:]]*- \[(unexpected|flaky)\] ([^ ]+\.spec\.ts) > .*/\2/p' "$log" | sort -u
+  while IFS= read -r s; do [ -n "$s" ] && pairs+=("$s"); done < <(
+    awk '
+      /^e2e: T のモード: [a-z]+/ { m = $0; sub(/^e2e: T のモード: /, "", m); sub(/[^a-z].*$/, "", m); next }
+      match($0, /^[[:space:]]*- \[(unexpected|flaky)\] [^ ]+\.spec\.ts > /) {
+        t = $0; sub(/^[[:space:]]*- \[[a-z]+\] /, "", t); sub(/ > .*$/, "", t)
+        print (m == "" ? "all" : m) " e2e/" t
+      }' "$log" | sort -u
   )
 fi
 
-if [ ${#specs[@]} -eq 0 ]; then
+if [ ${#pairs[@]} -eq 0 ]; then
   echo "rerun-failed-e2e: 落ちた spec を 1 回目の出力（${log:-なし}）から読めなかった（ビルド失敗・0 本・ロック待ちの時間切れなど）。回し直さない。そのログの FAIL の行を見て直す。"
   exit 1
 fi
 
-echo "rerun-failed-e2e: 落ちた spec だけを単独で回し直す: ${specs[*]}"
-E2E_ONLY_SPECS=1 exec bash apps/desktop/e2e/run-check.sh "${specs[@]}"
+rc=0
+for mode in $(printf '%s\n' "${pairs[@]}" | cut -d' ' -f1 | sort -u); do
+  specs=()
+  for p in "${pairs[@]}"; do [ "${p%% *}" = "$mode" ] && specs+=("${p#* }"); done
+  echo "rerun-failed-e2e: 落ちた spec だけを単独で回し直す（T のモード ${mode}）: ${specs[*]}"
+  E2E_PERF=$mode E2E_ONLY_SPECS=1 bash apps/desktop/e2e/run-check.sh "${specs[@]}" || rc=1
+done
+exit $rc
