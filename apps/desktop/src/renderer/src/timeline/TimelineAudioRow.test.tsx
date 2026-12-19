@@ -37,6 +37,8 @@ import {
 import { docsEditTarget } from './edit-target';
 import { gestureAsset } from './gesture-fixtures';
 import { TimelineView, type TimelineViewProps } from './TimelinePanel';
+import { getTimelinePanel } from './commands-panel';
+import { createMarkerClipboardStore, markerCommands } from './commands-markers';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -349,5 +351,47 @@ describe('drop and + Track', () => {
       ...tid('timeline-add-track-picker')!.querySelectorAll('[role="treeitem"], [role="option"]'),
     ].find((n) => n.textContent?.startsWith('Audio')) as HTMLElement;
     expect(audioLeaf.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  // AR1: a marker selection must not outrank a click on the Audio row in the Detail bar
+  describe('with a marker selected', () => {
+    async function withMarkerSelected() {
+      const a = withAudio({ file: 'audio/kick.wav' });
+      a.tracks.push({
+        id: 'ev',
+        kind: 'event',
+        binding: 'Cam',
+        markers: [{ id: 'm1', tick: 400, event: 'hit' }],
+      });
+      const docs = docsWith(a);
+      await mount(docs);
+      click(tid('timeline-row-binding:Cam/event:ev'));
+      const list = markerCommands({
+        docs: () => docs,
+        panel: getTimelinePanel,
+        focused: () => true,
+        clipboard: createMarkerClipboardStore(),
+      });
+      act(() => void list.find((c) => c.id === 'timeline.addMarker')!.run(undefined));
+      await mount(docs);
+      expect(tid('timeline-detail')!.getAttribute('data-kind')).toBe('marker');
+    }
+    const press = (el: Element) =>
+      act(() => {
+        el.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
+        el.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, button: 0 }));
+      });
+
+    it('clicking the label shows the audio section; clicking a marker switches back', async () => {
+      await withMarkerSelected();
+      click(tid('timeline-audio-label'));
+      expect(tid('timeline-detail')!.getAttribute('data-kind')).toBe('audio');
+    });
+
+    it('pressing the lane without moving shows the audio section', async () => {
+      await withMarkerSelected();
+      press(tid('timeline-audio-lane')!);
+      expect(tid('timeline-detail')!.getAttribute('data-kind')).toBe('audio');
+    });
   });
 });
