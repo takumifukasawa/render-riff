@@ -135,6 +135,10 @@ describe('timeline edit commands (TB5)', () => {
         'setTempo', // CA6
         'tempoAtPlayhead',
         'setTimeUnit',
+        'setAudio', // CA5
+        'setAudioOffset',
+        'setAudioVolume',
+        'toggleMute',
       ]
         .map((n) => `timeline.${n}`)
         .sort(),

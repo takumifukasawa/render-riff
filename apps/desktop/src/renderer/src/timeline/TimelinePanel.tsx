@@ -39,6 +39,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type DragEvent,
   type PointerEvent,
   type ReactNode,
 } from 'react';
@@ -131,6 +132,9 @@ import { keyPointMenuItems, type KeyPoint } from './key-point';
 import type { ClipRef } from './gesture-refs';
 import { snapTargetFor, timeUnitFor, useTimeUnit } from './time-unit';
 import { beatRulerTicks, laneGridLines, snapEditTick } from './view-model-time';
+import { dropAudio, leaveAudioDrop, overAudioDrop } from './audio-drop';
+import { AUDIO_ROW_ID } from './audio-row';
+import { sendAudioMute } from './audio-mute';
 import { PinnedRows, usePinnedRows } from './pinned-rows';
 import {
   clipBarTip,
@@ -646,9 +650,6 @@ function TimelineViewBody({
   }, []);
   /** RB2: a hint (nothing to act on, e.g. no row selected): shown in the panel only. */
   const hint = useCallback((h: string) => setProblem(h), []);
-  /** CA0 seam (0037 §2.2): rows pinned above the track list (the Audio row); none yet. */
-  const pinned = usePinnedRows({ asset, target, tpf, viewport, report });
-  const pinnedDetail = pinned.find((r) => r.detail)?.detail ?? null;
   // a key stays selected while its tick still exists (undo / apply / takeover, 0029 §7)
   // CE5b: set only when something was pruned (an updater that returns the same state still
   // renders the panel once more after every document change, e.g. per drag move)
@@ -840,6 +841,35 @@ function TimelineViewBody({
     () => (directorParam ? createPanelTransport(transport, directorParam, report) : null),
     [transport, directorParam, report],
   );
+  // CA5 (0037 §2.2): rows pinned above the track list (the Audio row)
+  const pinned = usePinnedRows({
+    asset,
+    target,
+    tpf,
+    viewport,
+    report,
+    numberEdit,
+    audio: dirView?.director.audio,
+    canMute: directorParam !== null,
+    onMute: (muted) => directorParam && sendAudioMute(muted, directorParam),
+    selected: rowSel === AUDIO_ROW_ID,
+    onSelect: () => setRowSel(AUDIO_ROW_ID),
+    focusPanel: () => focusPanel(),
+  });
+  const pinnedDetail = pinned.find((r) => r.detail)?.detail ?? null;
+  // CA5 (0037 §2.2, D6): an audio file dragged from the Project panel becomes the timeline's audio
+  const audioDropProps = {
+    onDragEnter: (e: DragEvent<HTMLDivElement>) => void overAudioDrop(e, asset),
+    onDragOver: (e: DragEvent<HTMLDivElement>) => void overAudioDrop(e, asset),
+    onDragLeave: leaveAudioDrop,
+    onDrop: (e: DragEvent<HTMLDivElement>) => {
+      if (!target) return;
+      const r = dropAudio(e, asset, target);
+      if (!r) return;
+      report(r.problem);
+      if (!r.problem && r.file) setRowSel(AUDIO_ROW_ID);
+    },
+  };
   /** Move the playhead to `tick` now (held until the output answers) and seek the director. */
   const moveTo = useCallback(
     (tick: number, seek: boolean) => {
@@ -1584,7 +1614,7 @@ function TimelineViewBody({
           }}
         />
       )}
-      <div className="rr-tl-body" ref={bodyRef}>
+      <div className="rr-tl-body" ref={bodyRef} {...(target ? audioDropProps : {})}>
         <div className="rr-tl-list">
           <div className="rr-tl-list-head" />
           <PinnedRows rows={pinned} side="label" />

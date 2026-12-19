@@ -133,6 +133,8 @@ export const KEYMAP: readonly KeymapEntry[] = [
     windows: ['editor'],
     scope: 'timeline',
   },
+  // CA5 (decision 0037 §2.5): Mute of the audio, per editor session
+  { key: 'Mod+Shift+M', command: 'timeline.toggleMute', windows: ['editor'], scope: 'timeline' },
   { key: 'Space', command: 'timeline.playPause', windows: ['editor'], scope: 'timeline' },
   { key: 'Mod+Z', command: 'scene.undo', windows: ['editor'] },
   { key: 'Mod+Shift+Z', command: 'scene.redo', windows: ['editor'] },

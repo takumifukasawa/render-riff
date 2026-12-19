@@ -2449,6 +2449,45 @@ button.rr-tree-toggle {
   height: calc(var(--rr-pinned-rows, 1) * var(--vj-size-timeline-row));
   overflow: hidden;
 }
+/* CA5 (0037 §2.2): the Audio row. Label: the mute button and the name on the first line, the
+   state under it; lane: the waveform canvas. The row's height is fixed (3 rows), so nothing shifts. */
+.rr-tl-audio-label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-1);
+  box-sizing: border-box;
+  height: 100%;
+  padding: var(--vj-space-1) var(--vj-space-2);
+}
+.rr-tl-audio-head {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-2);
+  min-width: 0;
+}
+.rr-tl-audio-name {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.rr-tl-audio-status {
+  min-width: 0;
+  color: var(--vj-panel-fg-muted);
+  font-size: var(--vj-type-size-xs);
+}
+.rr-tl-audio-status[data-tone='error'] {
+  color: var(--vj-state-danger-fg);
+}
+.rr-tl-audio-lane {
+  position: absolute;
+  inset: 0;
+  cursor: ew-resize;
+}
+.rr-tl-audio-label .rr-icon-btn[aria-pressed='true'] {
+  color: var(--vj-state-danger-fg);
+}
+.rr-tl-detail-slot[data-slot='volume'] {
+  width: var(--vj-size-select);
+}
 .rr-tl-list-content {
   position: relative;
   height: calc(var(--rr-rows, 0) * var(--vj-size-timeline-row));

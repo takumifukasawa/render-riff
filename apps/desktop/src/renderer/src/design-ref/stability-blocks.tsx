@@ -27,6 +27,7 @@ import {
   TrackRow,
   TreePickerPanel,
 } from '../kit';
+import { AudioLabel } from '../timeline/audio-row';
 import { PinnedRows } from '../timeline/pinned-rows';
 import { TimelineDetailSection } from '../timeline/TimelineDetail';
 import { TEXT_LONG, TEXT_SHORT, type StableBlock, type StableCtx } from './stable-layout';
@@ -464,6 +465,46 @@ export const PART_BLOCKS: StableBlock[] = [
                   id: 'audio',
                   rows: 3,
                   label: <span className="rr-truncate">{c.text}</span>,
+                  lane: null,
+                },
+              ]}
+            />
+          </div>
+          <Button {...st('below')}>Below</Button>
+        </>,
+      ),
+  },
+  {
+    id: 'timeline-audio-label',
+    title: 'Timeline Audio row label (fixed height, 3 track rows)',
+    states: ['hover', 'focus-visible', 'selected', 'disabled'],
+    items: '.rr-tl-pinned-row, .rr-tl-audio-label, [data-stable]',
+    render: (c) =>
+      stack(
+        <>
+          <div className="rr-tl-list">
+            <PinnedRows
+              side="label"
+              rows={[
+                {
+                  id: 'audio',
+                  rows: 3,
+                  label: (
+                    <AudioLabel
+                      name={c.text}
+                      status={{
+                        tone: c.invalid ? 'error' : 'info',
+                        text: c.text,
+                        tip: c.text,
+                      }}
+                      muted={c.pressed}
+                      canMute={!c.disabled}
+                      selected={c.state === 'selected'}
+                      onSelect={noop}
+                      onMute={noop}
+                      onMenu={noop}
+                    />
+                  ),
                   lane: null,
                 },
               ]}

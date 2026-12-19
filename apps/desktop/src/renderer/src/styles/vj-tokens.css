@@ -162,6 +162,7 @@
   --vj-timeline-key: var(--vj-asset-scene);
   --vj-timeline-key-edge: var(--vj-panel);
   --vj-timeline-marker: var(--vj-asset-lut);
+  --vj-timeline-wave: var(--vj-asset-audio);
   --vj-timeline-marker-warn: var(--vj-state-warn-border);
   --vj-timeline-marker-text: var(--vj-panel-fg-muted);
   --vj-timeline-playhead: var(--vj-state-danger-border);

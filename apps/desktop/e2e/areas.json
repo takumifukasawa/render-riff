@@ -703,6 +703,7 @@
         "apps/desktop/src/renderer/src/timeline/{curve-*,curves-*,gesture-curves,tangent-commands,key-menu,edit-detail,edit-drag,edit-selection,edit-tracks,use-lane-edit,lane-draw,key-glyph,view-model-*}.{ts,tsx}",
         "apps/desktop/src/renderer/src/timeline/{TimelineCurves,TimelineDetail,TimelineEditBar,view-model}.{ts,tsx}",
         "apps/desktop/src/renderer/src/timeline/{TimelineTempo,time-unit,tempo-ops,commands-tempo,pinned-rows,lane-grid,lane-markers,waveform}.{ts,tsx}",
+        "apps/desktop/src/renderer/src/timeline/{audio-row,audio-row-model,audio-ops,audio-peaks,audio-drop,audio-mute,audio-picker,use-audio-files,commands-audio}.{ts,tsx}",
         "apps/desktop/src/renderer/src/kit/{TimelineModeToggle,TimelineCanvas,TimelinePlayhead,TrackRow,Popover}.tsx"
       ],
       "specs": [
@@ -712,7 +713,8 @@
         "timeline-record.spec.ts",
         "timeline-keys.spec.ts",
         "timeline-curves.spec.ts",
-        "timeline-clips.spec.ts"
+        "timeline-clips.spec.ts",
+        "timeline-audio-row.spec.ts"
       ]
     },
     {
