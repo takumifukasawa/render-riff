@@ -6,7 +6,7 @@
 
 ## いま何をしているか（1〜3 行）
 
-F2 Timeline の slice C（audio / tempo / events、決定 0037）は 2026-12-19 に完了した（CA0〜CA8b、最終レビュー 1 体、修正 RF1 / RF2、SC04 のテストの競合の修正。経緯は plans/active/f2-timeline.md の Progress）。同じ日に実装役の検査を `harness check --task` に切り替えた（harness 2.12.0、決定 0039）。並行して別セッションが UI 入力部品を vernia-ui リポジトリで進めている（決定 0038）。stage4 は push していない。
+F2 Timeline の slice C（audio / tempo / events、決定 0037）は 2026-12-19 に完了した（CA0〜CA8b、最終レビュー 1 体、修正 RF1 / RF2、SC04 のテストの競合の修正。経緯は plans/active/f2-timeline.md の Progress）。同じ日に実装役の検査を `harness check --task` に切り替えた（harness 2.12.0、決定 0039）。並行して別セッションが UI 入力部品を vernia-ui リポジトリで進めている（決定 0038）。stage4 は 2e150668 まで push 済み。
 
 ## 状態
 
@@ -26,7 +26,7 @@ F2 Timeline の slice C（audio / tempo / events、決定 0037）は 2026-12-19 
 
 1. **テスト方法の見直し**（[plans/active/test-strategy.md](plans/active/test-strategy.md)）。TS01〜TS05 は済み（TS05 は 2026-12-11 に TS05a / TS05b の 2 段で完了: `host/engine-service/` に `context.ts`、`play.ts`、`scripts.ts`、`params.ts`。F2 の `timeline.ts` も同じ形 `createTimeline(ctx, deps)` + areas.json の行で足す）。
    - 小さい残りも済み（2026-12-11）: 古いコメントを 0027 に合わせた（fc8fb67）。全 spec の実行で `last-full-report.json` を作った（282 passed / 0 flaky、754 s。`node scripts/e2e-report.mjs --top 10`）。段 4-5（e2e から assertion を外す）は計画の決定ログどおり、F2 と並行で段 1 の計測を見て決める。
-   - stage4 は push していない（TS03〜TS05、決定 0027、harness 2.8.0 ほか）。push に `--full` は要らない（harness 2.8.0）。区切りで push する。
+   - push に `--full` は要らない（harness 2.8.0）。区切りで push する（いつ push するかはユーザーが決める）。
 2. **slice C の試用（ユーザー）と次の slice の決定** slice C は完了。capture-result で撮った（2026-12-19、`.capture-result/latest/`。Frames / Beats / Tempo popover / marker 選択 / Show deck）。試用で見てほしい点: Audio 行のラベルやレーンをクリックしても Detail が Audio に切り替わらない（ドラッグでだけ切り替わる。撮影役が e2e で再現、不具合の可能性が高い）。試用の指摘を受けてから、次の slice（計画の "D (later)" の項目から選ぶ）を決める。
    - 後回し（0029 / 0032 / 0033 / 0035 / 計画の "D (later)"）: 独自 easing の編集、key のコピー / 貼り付け、Normalize、clip の入れ子 / ループ / 速度、重み付き tangent、clip の blending、entity なしで param の key を打つ、Project パネルの rename と参照の書き換え。
    - 次の slice の実装役は 60 turn 前後に分け、指示に「Entry points」を書く（決定 0039）。同じ集計（`python3 scripts/agent/transcript-tokens.py <実装役の transcript>`）で CA5〜CA8b（93〜125 turn、2.1〜3.5M）と比べる。
@@ -38,7 +38,6 @@ F2 Timeline の slice C（audio / tempo / events、決定 0037）は 2026-12-19 
 ## 未確定事項（人間の判断待ち）
 
 - 作業フォルダにユーザーの未 commit の変更がある（統括は触っていない）: `sketches/default/acceleration.glsl`（vitest の U09 / default-spread が落ちる）。`sketches/timelines/timeline.timeline.json` / `timeline-2.timeline.json` は commit しない（ユーザー 2026-12-19）: Prettier で整形し、`.git/info/exclude` でこの clone だけ無視した（`--since` の変更扱いと全 e2e の実行が止まる。アプリが書式を戻すと `--full` の format が再び落ちる）。
-- stage4 の push はユーザーが決める（origin より 720 commit 超先、2026-12-15）。
 
 
 - タスク管理を GitHub issue と `.harness/state/stages.json` のどちらを正にするか（Orca のワークフローに載せる案。ユーザー検討中、2026-12-05）。決めたら decision に書く。公開文の検査は必須: leak-audit の `gh` 投稿 hook を `~/.claude-personal/settings.json` の PreToolUse に接続済み（2026-12-06）。
