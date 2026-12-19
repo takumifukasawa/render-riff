@@ -853,7 +853,12 @@ function TimelineViewBody({
     canMute: directorParam !== null,
     onMute: (muted) => directorParam && sendAudioMute(muted, directorParam),
     selected: rowSel === AUDIO_ROW_ID,
-    onSelect: () => setRowSel(AUDIO_ROW_ID),
+    // AR1: the marker section outranks a pinned row's in the Detail bar, so selecting the Audio
+    // row also drops the key / clip / marker selection (as a drag on another row does)
+    onSelect: () => {
+      setSelection(EMPTY_SELECTION);
+      setRowSel(AUDIO_ROW_ID);
+    },
     focusPanel: () => focusPanel(),
   });
   const pinnedDetail = pinned.find((r) => r.detail)?.detail ?? null;
