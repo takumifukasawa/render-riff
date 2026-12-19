@@ -1,8 +1,10 @@
-// AT5 (decision 0036 test plan): adding tracks in two steps, end to end. The toolbar `+ Track`
-// picker adds an entity (Enter on the search) and opens its row's property picker; a param leaf
-// adds a param track; the row `+` adds properties; Remove on an empty row; the empty row of a
-// `+ Track`-made entity survives its last real track, a marker-made one does not; and the output
-// frame budget (TBR2 paired-window method, thresholds as timeline-keys.spec) with the picker open.
+// AT5 (decision 0036 test plan): adding tracks in two steps, end to end. A param leaf from the
+// toolbar `+ Track` tree adds a param track (the output declares the params); a tempo does not move
+// `+ Track` (toolbar layout); and the output frame budget (TBR2 paired-window method, thresholds as
+// timeline-keys.spec) with the picker open.
+// TS09a (decision 0039): the flows that only check the panel's DOM and its document (+ Track >
+// Enter, the property picker, undo / redo / remount, the row `+`, Remove and the keep-row rule)
+// moved to `src/renderer/src/timeline/TimelineAddTrack.test.tsx`.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { join } from 'node:path';
@@ -23,7 +25,7 @@ import {
 import { launchApiApp } from './api-client';
 import { expect, test } from './fixtures';
 import { rot, testEntity } from '../../../packages/scene/src/test-builders';
-import { activateTab, dockTab } from './ui';
+import { activateTab } from './ui';
 
 const NAME = 'at5';
 const TPF = 400; // ticks per display frame (24000 ticks/s at 60 fps)
@@ -149,77 +151,6 @@ async function setup(tracks: TimelineTrack[], stage3 = false, extra: Entity[] = 
 const picker = (e: Page) => e.getByTestId('timeline-add-track-picker');
 const rowOf = (e: Page, id: string) => e.getByTestId(`timeline-row-${id}`);
 
-/** `+ Track`, type `query`, Enter: adds the first match. */
-async function addEntity(editor: Page, query: string) {
-  await editor.getByTestId('timeline-add-track').click();
-  await expect(picker(editor)).toBeVisible();
-  // the query is kept for the session: replace it
-  const search = editor.getByTestId('timeline-add-track-picker-search');
-  await search.fill(query);
-  await expect.poll(() => search.inputValue()).toBe(query);
-  await editor.keyboard.press('Enter');
-}
-
-const undo = (e: Page) => e.keyboard.press('ControlOrMeta+z');
-const redo = (e: Page) => e.keyboard.press('ControlOrMeta+Shift+z');
-
-test('timeline add track: + Track > search > Enter adds the entity, its property picker opens, Position keys it; an Escaped add leaves an empty row through undo / redo / remount', async () => {
-  test.setTimeout(240_000);
-  const c = await setup([]);
-  const { app, editor, client, shape } = c;
-  try {
-    // an empty timeline: the explanation (0036 §7)
-    await expect(editor.getByTestId('timeline-no-tracks')).toBeVisible();
-
-    await addEntity(editor, 'Cub');
-    await expect.poll(shape, { timeout: 30_000 }).toEqual(['Cube (empty)']);
-    await expect(rowOf(editor, 'binding:Cube')).toBeVisible();
-    // the property picker is open; Position
-    const props = editor.getByTestId('timeline-prop-picker');
-    await expect(props).toBeVisible();
-    await editor.getByTestId('timeline-prop-picker-item-prop:transform.t').click();
-    await expect.poll(shape, { timeout: 30_000 }).toEqual(['Cube (empty)', 'Cube [transform.t]']);
-    await expect(rowOf(editor, 'binding:Cube/prop:transform.t/ch:0')).toBeVisible();
-    await expect(props).toBeHidden();
-
-    // the position pick is one undo step; so was the entity add
-    await rowOf(editor, 'binding:Cube').click();
-    await undo(editor);
-    await expect.poll(shape, { timeout: 30_000 }).toEqual(['Cube (empty)']);
-    await redo(editor);
-    await expect.poll(shape, { timeout: 30_000 }).toEqual(['Cube (empty)', 'Cube [transform.t]']);
-
-    // another entity, Escape: an empty row stays
-    await addEntity(editor, 'Ball');
-    await expect
-      .poll(shape, { timeout: 30_000 })
-      .toEqual(['Cube (empty)', 'Cube [transform.t]', 'Ball (empty)']);
-    await expect(props).toBeVisible();
-    await editor.keyboard.press('Escape');
-    await expect(props).toBeHidden();
-    await expect(rowOf(editor, 'binding:Ball')).toBeVisible();
-    await expect(editor.getByTestId('timeline-lane-hint-binding:Ball')).toBeVisible();
-
-    // undo / redo of that add (the focus in the panel)
-    await rowOf(editor, 'binding:Ball').click();
-    await undo(editor);
-    await expect.poll(shape, { timeout: 30_000 }).toEqual(['Cube (empty)', 'Cube [transform.t]']);
-    await expect(rowOf(editor, 'binding:Ball')).toHaveCount(0);
-    await redo(editor);
-    await expect.poll(shape, { timeout: 30_000 }).toHaveLength(3);
-    await expect(rowOf(editor, 'binding:Ball')).toBeVisible();
-
-    // a panel remount keeps it (it is in the file)
-    await dockTab(editor, 'Timeline').locator('.dv-default-tab-action').click();
-    await expect(editor.getByTestId('timeline-panel')).toHaveCount(0);
-    await client.result('commands.run', { id: 'panel.show', args: { id: 'timeline' } });
-    await expect(rowOf(editor, 'binding:Ball')).toBeVisible({ timeout: 30_000 });
-    await expect(rowOf(editor, 'binding:Cube/prop:transform.t/ch:0')).toBeVisible();
-  } finally {
-    await app.close();
-  }
-});
-
 test('timeline add track: a scene param leaf from the toolbar tree creates a param track under the Scene params row', async () => {
   test.setTimeout(240_000);
   const c = await setup([], true);
@@ -284,71 +215,6 @@ test('timeline add track: setting a tempo (the Tempo button and Frames | Beats s
     // the picker still opens and a click lands on its rows (no sash over it)
     await add.click();
     await expect(picker(editor)).toBeVisible();
-  } finally {
-    await app.close();
-  }
-});
-
-test('timeline add track: the row + adds Rotation; a taken property is disabled; Remove on an empty row removes it', async () => {
-  test.setTimeout(240_000);
-  const c = await setup([xTrack()]);
-  const { app, editor, shape } = c;
-  try {
-    // the marker-style row has a `+` too; Position is taken, Rotation is not
-    const plus = editor.getByTestId('timeline-plus-binding:Cube');
-    await expect(plus).toBeVisible({ timeout: 30_000 });
-    await rowOf(editor, 'binding:Cube').hover();
-    await plus.click();
-    const props = editor.getByTestId('timeline-prop-picker');
-    await expect(props).toBeVisible();
-    const taken = editor.getByTestId('timeline-prop-picker-item-prop:transform.t');
-    await expect(taken).toHaveAttribute('data-disabled', 'true');
-    await taken.click({ force: true });
-    await expect(props).toBeVisible(); // a disabled leaf does nothing
-    expect(await shape()).toEqual(['Cube [transform.t]']);
-    await editor.getByTestId('timeline-prop-picker-item-prop:transform.r').click();
-    await expect
-      .poll(shape, { timeout: 30_000 })
-      .toEqual(['Cube [transform.t]', 'Cube [transform.r]']);
-    await expect(props).toBeHidden();
-
-    // Remove on an empty row
-    await addEntity(editor, 'Ball');
-    await expect.poll(shape, { timeout: 30_000 }).toContain('Ball (empty)');
-    await editor.keyboard.press('Escape');
-    await rowOf(editor, 'binding:Ball').click();
-    await editor.getByTestId('timeline-remove-track').click();
-    await expect
-      .poll(shape, { timeout: 30_000 })
-      .toEqual(['Cube [transform.t]', 'Cube [transform.r]']);
-    await expect(rowOf(editor, 'binding:Ball')).toHaveCount(0);
-  } finally {
-    await app.close();
-  }
-});
-
-test('timeline add track: removing the last real track keeps a + Track-made row and drops a marker-made one', async () => {
-  test.setTimeout(240_000);
-  // Cube: marker-made (a real track only). Ball: added through + Track, then Position.
-  const c = await setup([xTrack()]);
-  const { app, editor, shape } = c;
-  try {
-    await addEntity(editor, 'Ball');
-    await editor.getByTestId('timeline-prop-picker-item-prop:transform.t').click();
-    await expect
-      .poll(shape, { timeout: 30_000 })
-      .toEqual(['Cube [transform.t]', 'Ball (empty)', 'Ball [transform.t]']);
-    // remove Ball's position track: the row stays (its placeholder)
-    await rowOf(editor, 'binding:Ball/prop:transform.t').click();
-    await editor.getByTestId('timeline-remove-track').click();
-    await expect.poll(shape, { timeout: 30_000 }).toEqual(['Cube [transform.t]', 'Ball (empty)']);
-    await expect(rowOf(editor, 'binding:Ball')).toBeVisible();
-    // remove Cube's: the row goes with its last track
-    await rowOf(editor, 'binding:Cube/prop:transform.t').click();
-    await editor.getByTestId('timeline-remove-track').click();
-    await expect.poll(shape, { timeout: 30_000 }).toEqual(['Ball (empty)']);
-    await expect(rowOf(editor, 'binding:Cube')).toHaveCount(0);
-    await expect(rowOf(editor, 'binding:Ball')).toBeVisible();
   } finally {
     await app.close();
   }
