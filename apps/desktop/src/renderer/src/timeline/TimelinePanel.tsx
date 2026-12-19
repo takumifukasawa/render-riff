@@ -653,9 +653,11 @@ function TimelineViewBody({
   // AR2: one thing looks selected: picking a key / clip / marker drops the Audio row's selection
   // (the reverse of AR1: selecting the Audio row empties the key / clip selection)
   useEffect(() => {
+    // set only when it changes: a no-op setState still renders the panel once more per drag move
+    if (rowSel !== AUDIO_ROW_ID) return;
     if (selection.keys.length === 0 && selection.clips.length === 0) return;
-    setRowSelRaw((cur) => (cur === AUDIO_ROW_ID ? null : cur));
-  }, [selection]);
+    setRowSelRaw(null);
+  }, [selection, rowSel]);
   // a key stays selected while its tick still exists (undo / apply / takeover, 0029 §7)
   // CE5b: set only when something was pruned (an updater that returns the same state still
   // renders the panel once more after every document change, e.g. per drag move)
