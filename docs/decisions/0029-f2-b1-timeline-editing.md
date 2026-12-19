@@ -121,6 +121,7 @@
 - D3 Production's bottom group defaults to 280 px (new and reset layouts only; saved layouts unchanged).
 - D4 A track created from an entity whose name is not unique is created anyway and shown red ("make the name unique or add a director binding"); only the timeline is edited (0028 §11).
 - D5 Time is shown in display frames (seconds in the tooltip). Editing always snaps to display frames; sub-frame ticks only through the API (0028 §1).
+  - Amended by [0037](0037-f2-c-audio-events-bpm.md) §4.5 (slice C, implemented 2026-12-19): editing snaps to the snap target, display frames or (with a tempo and Beats on) quarter beats; a position snapped to a beat, marker or key keeps its tick, and frame fields then show up to 2 decimals. Only `K` quantizes keys to beats; Record and the Inspector key markers stay on frames (0037 Amendments).
 - D6 New timeline defaults: 600 frames, 24000 ticks/s, 60/1, subFrame.
 - D7 The detail row's numeric field: the inspector's `NumberField` moves into the kit.
 
