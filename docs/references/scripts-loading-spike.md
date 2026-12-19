@@ -74,7 +74,7 @@ The smoke mode also opens no window. What packaged adds over variant B is nothin
 - The shim is generated in memory.
 - `stripTypeScriptTypes` is in the same Electron binary (Node 24.22.3).
 
-The remaining packaged-only risk is small: privileged-scheme registration combined with the packaged app's fuses / `asar` integrity. (Expected at the time: the packaged smoke would cover it once the loader is product code. It does not: the smoke opens no window, see "SB02: productised" below.)
+The remaining packaged-only risk is small: privileged-scheme registration combined with the packaged app's fuses / `asar` integrity. (Covered since PK1, 2026-12-19: the packaged smoke opens the output window and imports project scripts over `rr-script:`, see "SB02: productised" below.)
 
 ## What failed or surprised
 
@@ -108,5 +108,5 @@ The spike code (`main/spike-scripts.ts`, `renderer/src/spike/sb01-scripts.ts`, `
 - es-module-lexer replaced the regex (declared dependency of `apps/desktop`, bundled into main because the package ships no `node_modules`). Refused specifiers now have a line / col.
 - Main transforms a whole generation at `scripts:begin` and serves that snapshot (the spike transformed per request); missing imports are found then, named with the importing file and line. No `raw/` URLs.
 - CSP `script-src 'self' rr-script:` is in the source `renderer/index.html`.
-- packaged: the smoke transforms a built-in script (`script=ok`) in main only; it opens no window, so the import of `rr-script:` from the output window is **not verified in a packaged build** (2026-12-08). e2e `project-scripts.spec.ts` covers the window-side import on the unpackaged app (the same `file://` origin and CSP), not the packaged-only residual risk (fuses / `asar` integrity with the privileged scheme). Check it with a manual packaged run (`docs/tech-debt.md`).
+- packaged: the smoke transforms a built-in script in main (`script=ok`) and, since PK1 (2026-12-19), opens the output window (background mode, off-screen) on a temp copy of the sample with two built-in scripts and imports them over `rr-script:` with the real loader (`outputScript=ok`; it fails when `rr-script:` is missing from the CSP). Still not covered in a packaged build: Play running a component on the engine, and the trust prompt / watchdog (`docs/tech-debt.md`).
 
