@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { isSmokeMode, runSmoke } from './smoke';
+import { isSmokeMode, runSmoke, smokeReason } from './smoke';
 import type { CompileResponse } from '../shared/compiler-protocol';
 
 function resp(over: Partial<CompileResponse>): CompileResponse {
@@ -157,5 +157,37 @@ describe('smoke', () => {
     const bad = await run('no project.json');
     expect(bad.code).toBe(1);
     expect(bad.line).toContain('sample=missing(no project.json)');
+  });
+
+  it('PK1: reports the output window import of a project script and fails on a problem', async () => {
+    const run = async (check: () => Promise<string | null>) => {
+      const log = vi.fn();
+      const code = await runSmoke({
+        compile: () => Promise.resolve(resp({})),
+        loadDefaultSketch: () => Promise.resolve(''),
+        wasmEntry: 'x',
+        isPackaged: true,
+        log,
+        checkOutputScript: check,
+      });
+      return { code, line: String(log.mock.calls[0]?.[0]) };
+    };
+    expect(await run(() => Promise.resolve(null))).toMatchObject({
+      code: 0,
+      line: expect.stringContaining(' outputScript=ok'),
+    });
+    expect(await run(() => Promise.resolve('Failed to fetch\n  at x'))).toMatchObject({
+      code: 1,
+      line: expect.stringContaining(' outputScript=failed(Failed to fetch at x)'),
+    });
+    expect(await run(() => Promise.reject(new Error('boom')))).toMatchObject({
+      code: 1,
+      line: expect.stringContaining(' outputScript=failed(Error: boom)'),
+    });
+  });
+
+  it('PK1: a failure reason stays on the one [smoke] line, bounded', () => {
+    expect(smokeReason('a\n\tb   c')).toBe('a b c');
+    expect(smokeReason('x'.repeat(500))).toHaveLength(200);
   });
 });

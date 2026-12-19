@@ -3,7 +3,8 @@
 # launch its binary in background mode with RENDER_RIFF_SMOKE=1 (compiles through the real
 # utility process using the WASM under Resources/: the default sketch, then the default surface()
 # and SDF map(p) templates; checks the shipped sample project (RV01); transforms a project script
-# the way the scripts loader's main side serves it (SB02); then quit) and assert ok=true.
+# the way the scripts loader's main side serves it (SB02); opens the output window off-screen and
+# lets it import project scripts over rr-script: (PK1); then quit) and assert ok=true.
 # Uses a throwaway userData dir so the user's real sketches are never touched.
 # Never uses `open`: the binary is run directly with RENDER_RIFF_BACKGROUND=1, and from an APFS
 # clone of the built .app whose Info.plist has LSUIElement=true (re-signed ad-hoc), so macOS
@@ -44,7 +45,8 @@ BIN="$BG/RenderRiff.app/Contents/MacOS/RenderRiff"
 # env -u: the default run, whatever this shell exports (R702 S6: the endpoint is off by default)
 env -u RENDER_RIFF_API_ENDPOINT -u ELECTRON_RENDERER_URL RENDER_RIFF_BACKGROUND=1 RENDER_RIFF_SMOKE=1 "$BIN" --user-data-dir="$UD" >"$LOG" 2>&1 &
 PID=$!
-for _ in $(seq 1 60); do kill -0 "$PID" 2>/dev/null || break; sleep 0.5; done
+# 60 s: the app's own smoke timer is 45 s (main/index.ts), the PK1 output window check up to 20 s of it
+for _ in $(seq 1 120); do kill -0 "$PID" 2>/dev/null || break; sleep 0.5; done
 if kill -0 "$PID" 2>/dev/null; then kill "$PID" 2>/dev/null || true; echo "smoke timed out"; cat "$LOG"; exit 1; fi
 wait "$PID" || true
 
@@ -67,8 +69,11 @@ echo "$LINE" | grep -q ' sample=ok' || { echo "packaged app found no usable samp
 echo "$LINE" | grep -q ' api=off' || { echo "packaged app would open the external API endpoint by default (expected api=off). full log:"; cat "$LOG"; exit 1; }
 # SB02 (decision 0022 E): the project scripts loader's main side (stripTypeScriptTypes + the bundled
 # es-module-lexer) transformed a script the way main serves one (main/script-transform.ts smokeScript).
-# The output window's import over rr-script: needs a window: the e2e (e2e/project-scripts.spec.ts) covers it.
 echo "$LINE" | grep -q ' script=ok' || { echo "packaged app could not transform a project script (expected script=ok). full log:"; cat "$LOG"; exit 1; }
+# PK1: the output window (background mode: off-screen, never focused) on a temp copy of the sample
+# project with built-in scripts imported them over rr-script: and they evaluated (main/smoke-output.ts,
+# renderer/src/scripts/script-smoke.ts): the privileged scheme works with this build's fuses / asar.
+echo "$LINE" | grep -q ' outputScript=ok' || { echo "packaged output window could not import a project script over rr-script: (expected outputScript=ok). full log:"; cat "$LOG"; exit 1; }
 # SB04 (decision 0022 E): the type definitions the app writes into a project (.render-riff/types, from
 # the script-types resource) can be written from this build.
 echo "$LINE" | grep -q ' types=ok' || { echo "packaged app could not write the project type definitions (expected types=ok). full log:"; cat "$LOG"; exit 1; }

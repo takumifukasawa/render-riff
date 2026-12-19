@@ -29,6 +29,9 @@ const probes =
   TEST_HOOKS && !gallery && !spikeSv01
     ? import('./live/soak-probes').then((m) => m.installSoakProbes())
     : Promise.resolve();
+// PK1: the packaged smoke's output window (`?smoke=script`, main adds it in RENDER_RIFF_SMOKE mode
+// only) loads the project scripts once and reports (scripts/script-smoke.ts); no engine
+const outputScriptSmoke = new URLSearchParams(location.search).get('smoke') === 'script';
 // Module-level, called once: not inside a React effect (StrictMode would double-init).
 if (spikeSv01) void import('./spike/sv01').then((m) => m.startSv01Spike(role));
 else
@@ -36,6 +39,8 @@ else
     gallery
       ? import('./design-ref/design-ref-main')
       : role === 'output'
-        ? import('./output-main')
+        ? outputScriptSmoke
+          ? import('./scripts/script-smoke-main')
+          : import('./output-main')
         : import('./editor-main'),
   );
