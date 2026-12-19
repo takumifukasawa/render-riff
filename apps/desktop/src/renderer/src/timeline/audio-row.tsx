@@ -31,7 +31,12 @@ import {
   audioVolumeOps,
   setAudioOps,
 } from './audio-ops';
-import { audioRowStatus, dragOffset, type AudioRowStatusInput } from './audio-row-model';
+import {
+  audioRowStatus,
+  dragOffset,
+  type AudioRowStatus,
+  type AudioRowStatusInput,
+} from './audio-row-model';
 import { TimelineDetailSection } from './TimelineDetail';
 import type { PinnedRow, PinnedRowsInput } from './pinned-rows';
 import { snapTargetFor } from './time-unit';
@@ -90,6 +95,77 @@ function SpeakerIcon({ muted }: { muted: boolean }) {
         <path d="M10.5 5.5a3.5 3.5 0 0 1 0 5M12.3 3.7a6 6 0 0 1 0 8.6" />
       )}
     </svg>
+  );
+}
+
+export type AudioLabelProps = {
+  name: string;
+  status: AudioRowStatus;
+  muted: boolean;
+  /** A director plays the timeline (false: the Mute button is disabled). */
+  canMute: boolean;
+  selected: boolean;
+  onSelect: () => void;
+  onMute: (muted: boolean) => void;
+  /** A right-click at the pointer. */
+  onMenu: (x: number, y: number) => void;
+};
+
+/** The track-list side: Mute and the name on the first line, the state under it. */
+export function AudioLabel(p: AudioLabelProps) {
+  const { status } = p;
+  return (
+    <Tooltip text={status.tip} ifTruncated={status.tone === 'ok'}>
+      <ListRow
+        variant="tree"
+        role="listitem"
+        selected={p.selected}
+        tone={status.tone === 'error' ? 'error' : undefined}
+        className="rr-tl-audio-label"
+        data-testid="timeline-audio-label"
+        data-tone={status.tone}
+        onClick={p.onSelect}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          p.onMenu(e.clientX, e.clientY);
+        }}
+      >
+        <span className="rr-tl-audio-head">
+          <IconButton
+            size="sm"
+            variant="ghost"
+            label={
+              p.canMute
+                ? p.muted
+                  ? 'Unmute audio'
+                  : 'Mute audio'
+                : 'No director plays this timeline'
+            }
+            disabled={!p.canMute}
+            aria-pressed={p.muted}
+            data-testid="timeline-audio-mute"
+            onClick={(e) => {
+              e.stopPropagation();
+              p.onMute(!p.muted);
+            }}
+          >
+            <SpeakerIcon muted={p.muted} />
+          </IconButton>
+          <span className="rr-truncate rr-tl-audio-name" data-testid="timeline-audio-name">
+            {p.name}
+          </span>
+        </span>
+        {status.text && (
+          <span
+            className="rr-truncate rr-tl-audio-status"
+            data-testid="timeline-audio-status"
+            data-tone={status.tone}
+          >
+            {status.text}
+          </span>
+        )}
+      </ListRow>
+    </Tooltip>
   );
 }
 
@@ -157,57 +233,16 @@ export function useAudioRow(input: PinnedRowsInput): PinnedRow | null {
   // ---- label side ---------------------------------------------------------------------------
   const label = (
     <>
-      <Tooltip text={status.tip} ifTruncated={status.tone === 'ok'}>
-        <ListRow
-          variant="tree"
-          role="listitem"
-          selected={input.selected}
-          tone={status.tone === 'error' ? 'error' : undefined}
-          className="rr-tl-audio-label"
-          data-testid="timeline-audio-label"
-          data-tone={status.tone}
-          onClick={input.onSelect}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            openMenu(e.clientX, e.clientY);
-          }}
-        >
-          <span className="rr-tl-audio-head">
-            <IconButton
-              size="sm"
-              variant="ghost"
-              label={
-                input.canMute
-                  ? muted
-                    ? 'Unmute audio'
-                    : 'Mute audio'
-                  : 'No director plays this timeline'
-              }
-              disabled={!input.canMute}
-              aria-pressed={muted}
-              data-testid="timeline-audio-mute"
-              onClick={(e) => {
-                e.stopPropagation();
-                input.onMute(!muted);
-              }}
-            >
-              <SpeakerIcon muted={muted} />
-            </IconButton>
-            <span className="rr-truncate rr-tl-audio-name" data-testid="timeline-audio-name">
-              {name}
-            </span>
-          </span>
-          {status.text && (
-            <span
-              className="rr-truncate rr-tl-audio-status"
-              data-testid="timeline-audio-status"
-              data-tone={status.tone}
-            >
-              {status.text}
-            </span>
-          )}
-        </ListRow>
-      </Tooltip>
+      <AudioLabel
+        name={name}
+        status={status}
+        muted={muted}
+        canMute={input.canMute}
+        selected={input.selected}
+        onSelect={input.onSelect}
+        onMute={input.onMute}
+        onMenu={openMenu}
+      />
       {menu && (
         <Menu
           items={[
