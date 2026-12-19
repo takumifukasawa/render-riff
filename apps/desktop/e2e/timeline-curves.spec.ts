@@ -528,7 +528,7 @@ async function pairedBudget(
   expect(pairs.at(-1)!.moves).toBeGreaterThan(50);
 }
 
-test('timeline curves: the output frame budget holds during a 500-key value drag and a handle drag', async () => {
+test('timeline curves: the output frame budget holds during a 500-key value drag and a handle drag @perf', async () => {
   test.setTimeout(420_000);
   const c = await startBigCurves();
   try {
