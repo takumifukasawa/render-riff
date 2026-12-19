@@ -53,14 +53,36 @@ const ahead = (c2w: number[], d = 3): Vec3 => [
 ];
 
 /** Press at `from`, move in steps to `to` (optionally Escape before releasing), release. */
-async function drag(p: Page, from: Pt, to: Pt, o: { escape?: boolean; steps?: number } = {}) {
+async function drag(
+  p: Page,
+  from: Pt,
+  to: Pt,
+  o: { escape?: boolean; steps?: number; hover?: string } = {},
+) {
   await p.mouse.move(from.x, from.y);
+  // the press only grabs a handle the tab has already hit-tested under the pointer
+  if (o.hover) await expect.poll(async () => (await gizmo(p)).hover).toBe(o.hover);
   await p.mouse.down();
   const n = o.steps ?? 12;
   for (let i = 1; i <= n; i++)
     await p.mouse.move(from.x + ((to.x - from.x) * i) / n, from.y + ((to.y - from.y) * i) / n);
   if (o.escape) await p.keyboard.press('Escape');
   await p.mouse.up();
+}
+
+/**
+ * The tab's gizmo once its X handle is back at `ref` (the cube is at its start again and the
+ * camera has not moved). After an undo the editor's scene is restored first and the tab's handles
+ * follow a view-state round trip later; a press on the stale handle position grabs nothing.
+ */
+async function handlesAt(p: Page, ref: Pt) {
+  await expect
+    .poll(async () => {
+      const x = (await gizmo(p)).handles?.x;
+      return x ? Math.hypot(x.x - ref.x, x.y - ref.y) < 1 : false;
+    })
+    .toBe(true);
+  return gizmo(p);
 }
 
 /** `to` = `from` pushed `px` along the screen direction from the gizmo origin to `handle`. */
@@ -109,6 +131,7 @@ test('SC04: move gizmo: pick, axis / plane drag with undo, Escape, snap, orbit, 
       cube,
     );
     await expect.poll(() => posOf(output, 'gizmo-cube')).toEqual(at);
+    await expect.poll(() => posOf(editor, 'gizmo-cube')).toEqual(at); // the editor's own copy (its gizmo handles follow it)
 
     // --- click to pick: the cube's centre in the picture selects it, the gizmo appears ---------
     const centre = (await clientPoint(editor, at))!;
@@ -122,6 +145,7 @@ test('SC04: move gizmo: pick, axis / plane drag with undo, Escape, snap, orbit, 
 
     // --- hover highlight --------------------------------------------------------------------------
     let g = await gizmo(editor);
+    const g0 = g.handles!.x!; // before any drag: the cube is at `at`, the camera has not moved
     await editor.mouse.move(g.handles!.x!.x, g.handles!.x!.y);
     await expect.poll(async () => (await gizmo(editor)).hover).toBe('x');
     // SV02f: drawn by the engine in the Scene view picture: the hovered X arrow in the active
@@ -141,7 +165,9 @@ test('SC04: move gizmo: pick, axis / plane drag with undo, Escape, snap, orbit, 
 
     // --- X arrow drag: x changes, y / z exactly unchanged; one Cmd+Z restores -----------------
     const originPt = (await clientPoint(editor, at))!;
-    await drag(editor, g.handles!.x!, along(originPt, g.handles!.x!, 60));
+    await drag(editor, g.handles!.x!, along(originPt, g.handles!.x!, 60), {
+      hover: 'x',
+    });
     await expect.poll(async () => (await posOf(output, 'gizmo-cube'))?.[0]).not.toBe(at[0]);
     const moved = (await posOf(output, 'gizmo-cube'))!;
     console.log(`[sc04] x drag ${JSON.stringify(at)} -> ${JSON.stringify(moved)}`);
@@ -151,11 +177,19 @@ test('SC04: move gizmo: pick, axis / plane drag with undo, Escape, snap, orbit, 
     expect(await posOf(editor, 'gizmo-cube')).toEqual(moved);
     await editor.keyboard.press('ControlOrMeta+z');
     await expect.poll(() => posOf(output, 'gizmo-cube')).toEqual(at);
+    await expect.poll(() => posOf(editor, 'gizmo-cube')).toEqual(at); // the editor's own copy (its gizmo handles follow it)
 
     // --- XZ plane drag: x and z change, y does not ------------------------------------------------
-    g = await gizmo(editor);
+    g = await handlesAt(editor, g0);
     expect(g.handles!.xz).toBeTruthy();
-    await drag(editor, g.handles!.xz!, { x: g.handles!.xz!.x + 40, y: g.handles!.xz!.y + 25 });
+    await drag(
+      editor,
+      g.handles!.xz!,
+      { x: g.handles!.xz!.x + 40, y: g.handles!.xz!.y + 25 },
+      {
+        hover: 'xz',
+      },
+    );
     await expect.poll(async () => (await posOf(output, 'gizmo-cube'))?.[0]).not.toBe(at[0]);
     const onPlane = (await posOf(output, 'gizmo-cube'))!;
     console.log(`[sc04] xz drag -> ${JSON.stringify(onPlane)}`);
@@ -163,15 +197,16 @@ test('SC04: move gizmo: pick, axis / plane drag with undo, Escape, snap, orbit, 
     expect(onPlane[2]).not.toBe(at[2]);
     await editor.keyboard.press('ControlOrMeta+z');
     await expect.poll(() => posOf(output, 'gizmo-cube')).toEqual(at);
+    await expect.poll(() => posOf(editor, 'gizmo-cube')).toEqual(at); // the editor's own copy (its gizmo handles follow it)
     const undoable = (await state(editor))!.canRedo;
     expect(undoable).toBe(true);
 
     // --- G403: the screen-plane circle on the origin: hover, then a drag moves in the view plane --
-    g = await gizmo(editor);
+    g = await handlesAt(editor, g0);
     const sc = g.handles!.screen!;
     await editor.mouse.move(sc.x, sc.y);
     await expect.poll(async () => (await gizmo(editor)).hover).toBe('screen');
-    await drag(editor, sc, { x: sc.x + 45, y: sc.y - 30 });
+    await drag(editor, sc, { x: sc.x + 45, y: sc.y - 30 }, { hover: 'screen' });
     await expect.poll(async () => (await posOf(output, 'gizmo-cube'))?.[0]).not.toBe(at[0]);
     const onScreen = (await posOf(output, 'gizmo-cube'))!;
     console.log(`[g403] screen drag -> ${JSON.stringify(onScreen)}`);
@@ -179,12 +214,14 @@ test('SC04: move gizmo: pick, axis / plane drag with undo, Escape, snap, orbit, 
     expect(onScreen[1]).toBeGreaterThan(at[1]);
     await editor.keyboard.press('ControlOrMeta+z');
     await expect.poll(() => posOf(output, 'gizmo-cube')).toEqual(at);
+    await expect.poll(() => posOf(editor, 'gizmo-cube')).toEqual(at); // the editor's own copy (its gizmo handles follow it)
 
     // --- Escape mid-drag: live while dragging, restored after, nothing recorded -------------------
-    g = await gizmo(editor);
+    g = await handlesAt(editor, g0);
     const h = g.handles!.x!;
     const to = along(originPt, h, 50);
     await editor.mouse.move(h.x, h.y);
+    await expect.poll(async () => (await gizmo(editor)).hover).toBe('x');
     await editor.mouse.down();
     for (let i = 1; i <= 10; i++)
       await editor.mouse.move(h.x + ((to.x - h.x) * i) / 10, h.y + ((to.y - h.y) * i) / 10);
@@ -193,6 +230,7 @@ test('SC04: move gizmo: pick, axis / plane drag with undo, Escape, snap, orbit, 
     await editor.keyboard.press('Escape');
     await editor.mouse.up();
     await expect.poll(() => posOf(output, 'gizmo-cube')).toEqual(at);
+    await expect.poll(() => posOf(editor, 'gizmo-cube')).toEqual(at); // the editor's own copy (its gizmo handles follow it)
     expect(await posOf(editor, 'gizmo-cube')).toEqual(at);
     // the redo of the plane drag is still there: the cancelled drag recorded nothing
     expect((await state(editor))!.canRedo).toBe(true);
@@ -200,12 +238,13 @@ test('SC04: move gizmo: pick, axis / plane drag with undo, Escape, snap, orbit, 
     // --- Cmd/Ctrl held: the moved coordinate lands on the 0.25 grid ------------------------------
     // R412: Z pressed mid-drag (Cmd is held for the snap, so it is Cmd+Z) is ignored: the drag
     // goes on, its release records exactly ONE undo step, and one Cmd+Z restores
-    g = await gizmo(editor);
+    g = await handlesAt(editor, g0);
     const depth0 = (await state(editor))!.undoDepth!;
     const sh = g.handles!.x!;
     const sto = along(originPt, sh, 70);
     await editor.keyboard.down('ControlOrMeta');
     await editor.mouse.move(sh.x, sh.y);
+    await expect.poll(async () => (await gizmo(editor)).hover).toBe('x');
     await editor.mouse.down();
     for (let i = 1; i <= 6; i++)
       await editor.mouse.move(sh.x + ((sto.x - sh.x) * i) / 12, sh.y + ((sto.y - sh.y) * i) / 12);
@@ -226,6 +265,7 @@ test('SC04: move gizmo: pick, axis / plane drag with undo, Escape, snap, orbit, 
     expect((await state(editor))!.undoDepth).toBe(depth0 + 1);
     await editor.keyboard.press('ControlOrMeta+z');
     await expect.poll(() => posOf(output, 'gizmo-cube')).toEqual(at);
+    await expect.poll(() => posOf(editor, 'gizmo-cube')).toEqual(at); // the editor's own copy (its gizmo handles follow it)
     expect((await state(editor))!.undoDepth).toBe(depth0);
 
     // --- drag on empty space orbits the camera and keeps the selection ----------------------------
