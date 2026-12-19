@@ -224,7 +224,7 @@ export type TrackPickerModel = {
   /** The entity Enter adds on open (the first selected one), or null. */
   activeEntityId: string | null;
   params: { status: ParamsStatus; message: string | null; tree: ParamPickNode[] };
-  /** CA0 seam (0037 §2.2): the `Audio` leaf (null: not offered). */
+  /** The `Audio` leaf (0037 §2.2; null: not offered). */
   audio: AudioPick | null;
 };
 
@@ -234,10 +234,11 @@ export type TrackPickerModel = {
 export type AudioPick = { taken: boolean; reason?: string };
 
 /**
- * CA0 seam (decision 0037 §2.2): whether `+ Track` offers `Audio` for `asset`. Null until the audio
- * row lands (F2 slice C, audio task), so the picker is unchanged.
+ * Decision 0037 §2.2: `+ Track` always offers `Audio`; it is disabled with "Already has audio"
+ * while the timeline has `audio` (one audio file per timeline; Replace is on the Audio row).
  */
-export const audioPick: (asset: TimelineAsset) => AudioPick | null = () => null;
+export const audioPick = (asset: TimelineAsset): AudioPick =>
+  asset.audio ? { taken: true, reason: AUDIO_TAKEN_REASON } : { taken: false };
 
 const PARAM_MESSAGES: Record<Exclude<ParamsStatus, 'ready'>, string> = {
   asking: 'Asking the output…',

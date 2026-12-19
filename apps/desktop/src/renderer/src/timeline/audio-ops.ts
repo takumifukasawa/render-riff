@@ -11,9 +11,6 @@ import {
   type TimelineAudio,
 } from '@render-riff/timeline';
 
-/** The tooltip of the row's Mute button. */
-export const MUTE_TIP = 'Mute the sound in this editor session (not saved in the file)';
-
 export const clampVolume = (v: number): number => Math.min(1, Math.max(0, v));
 
 /** The offset in ticks (0 when absent). */

@@ -36,6 +36,10 @@ import {
 import type { KeyValueNeed, KeyValues } from './key-values';
 import type { NumberEdit } from './TimelineDetail';
 import type { KeyRef } from './gesture-refs';
+import { AUDIO_ROW_ID } from './audio-row';
+import { setAudioOps } from './audio-ops';
+import { AudioFilePicker } from './audio-picker';
+import { useAudioFiles } from './use-audio-files';
 import { bindingTrackGroups, trackPickerModel } from './track-menus';
 import {
   ENTITIES_GROUP,
@@ -53,6 +57,7 @@ import { createBindingResolver, resolveBinding } from '@render-riff/timeline';
 type Rect = ReturnType<typeof rectOf>;
 
 const NO_IDS: readonly string[] = [];
+const NO_RECT = { left: 0, top: 0, width: 0, height: 0 };
 const EMPTY_SCENE = { version: 0, entities: [] } as unknown as Scene;
 
 /** What the panel opens through the bar (commands, the rows' `+`, the row context menu). */
@@ -136,8 +141,6 @@ export type TimelineEditBarProps = {
   onKeysAdded: (keys: KeyRef[]) => void;
   /** TB7c: `+ Key` for command `timeline.addKey` (K); null while there is nothing to key. */
   addKeyRef?: { current: (() => unknown) | null };
-  /** CA0 seam (0037 §2.2): `+ Track` › Audio was picked (the audio task opens its file picker). */
-  onAddAudio?: () => void;
   /** AT4: the pickers for the commands and the track list. */
   pickerRef?: { current: TrackPickerControl | null };
   /**
@@ -188,6 +191,9 @@ export function TimelineEditBar({ addKeyRef, pickerRef, ...p }: TimelineEditBarP
     rowSeen.current = false;
     setRowPicker({ rowId, anchor, openedWith: asset });
   };
+  // CA5 (0037 §2.2): `+ Track` › Audio opens the audio file picker
+  const [audioAt, setAudioAt] = useState<Rect | null>(null);
+  const audioFiles = useAudioFiles();
   const open = toolbarAt !== null || rowPicker !== null;
   const selectedIds = p.selectedIds ?? (entity ? [entity.id] : NO_IDS);
   // built only while a picker is open (a scene walk per render would cost every frame, 0026)
@@ -236,7 +242,8 @@ export function TimelineEditBar({ addKeyRef, pickerRef, ...p }: TimelineEditBarP
     clearToolbarQuery();
     if (pick.kind === 'entity') return addEntity(pick.id);
     setToolbarAt(null);
-    if (pick.kind === 'audio') return p.onAddAudio?.();
+    if (pick.kind === 'audio')
+      return setAudioAt(trackBtn.current ? rectOf(trackBtn.current) : NO_RECT);
     trackWith(pick.choice, '', null, p.playheadTick()); // Q5: a param track at once
   };
 
@@ -410,6 +417,23 @@ export function TimelineEditBar({ addKeyRef, pickerRef, ...p }: TimelineEditBarP
           testId="timeline-add-track-picker"
           onPick={pickToolbar}
           onClose={closeToolbar}
+        />
+      )}
+      {audioAt && (
+        <AudioFilePicker
+          anchor={audioAt}
+          snap={audioFiles}
+          ignoreRef={trackBtn}
+          onPick={(file) => {
+            setAudioAt(null);
+            const problem = target.apply(setAudioOps(asset, file), 'Add audio');
+            report(problem);
+            if (!problem) p.onSelectRow?.(AUDIO_ROW_ID);
+          }}
+          onClose={(refocus) => {
+            setAudioAt(null);
+            if (refocus) trackBtn.current?.focus({ preventScroll: true });
+          }}
         />
       )}
       {rowPicker?.anchor && pickedRow && (

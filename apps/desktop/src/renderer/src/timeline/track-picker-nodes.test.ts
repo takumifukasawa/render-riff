@@ -73,6 +73,7 @@ describe('toolbar picker nodes', () => {
     expect(nodes.map((n) => [n.id, n.label])).toEqual([
       ['entities', 'Entities'],
       ['params', 'Scene params'],
+      ['audio', 'Audio'],
     ]);
     expect(nodes[0]!.children!.map((n) => [n.id, n.label, n.indent ?? 0])).toEqual([
       ['entity:c', 'Cube', 0],
@@ -179,11 +180,14 @@ describe('row picker nodes', () => {
 });
 
 describe('CA0 (decision 0037 §2.2, §5.1): the Audio / Events leaf slots', () => {
-  it('the picker offers no Audio leaf until slice C fills the slot (CA7 filled Events)', () => {
+  it('CA5 filled the Audio slot (CA7 filled Events): + Track offers Audio, taken with audio', () => {
     const m = model(asset());
-    expect(m.audio).toBeNull();
-    expect(toolbarPickerNodes(m).map((n) => n.id)).toEqual(['entities', 'params']);
-    expect(toolbarPick(m, AUDIO_LEAF)).toBeNull();
+    expect(m.audio).toEqual({ taken: false });
+    expect(toolbarPickerNodes(m).map((n) => n.id)).toEqual(['entities', 'params', AUDIO_LEAF]);
+    expect(toolbarPick(m, AUDIO_LEAF)).toEqual({ kind: 'audio' });
+    const has = model({ ...asset(), audio: { file: 'audio/a.wav' } });
+    expect(has.audio).toEqual({ taken: true, reason: AUDIO_TAKEN_REASON });
+    expect(toolbarPick(has, AUDIO_LEAF)).toBeNull();
     const groups = bindingTrackGroups(child, registry, asset(), 'Child');
     expect(groups.map((g) => g.id).at(-1)).toBe('events');
   });

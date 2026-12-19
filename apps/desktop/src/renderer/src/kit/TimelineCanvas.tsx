@@ -38,6 +38,8 @@ export type TimelineTokens = {
   key: string;
   keyEdge: string;
   marker: string;
+  /** CA5: the Audio row's waveform. Optional like `curves` (fallback: `clipEdge`). */
+  wave?: string;
   /** CA7: a marker whose name no component handles (warning), and a marker's name label. Optional
    *  so hand-built token objects of tests stay valid (fallbacks: `invalid`, `rulerFg`). */
   markerWarn?: string;
@@ -86,6 +88,7 @@ export function readTimelineTokens(el: Element): TimelineTokens {
     key: col(cs, '--vj-timeline-key'),
     keyEdge: col(cs, '--vj-timeline-key-edge'),
     marker: col(cs, '--vj-timeline-marker'),
+    wave: col(cs, '--vj-timeline-wave'),
     markerWarn: col(cs, '--vj-timeline-marker-warn'),
     markerText: col(cs, '--vj-timeline-marker-text'),
     end: col(cs, '--vj-timeline-end'),
