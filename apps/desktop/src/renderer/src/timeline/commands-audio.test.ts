@@ -11,7 +11,11 @@ import { applyTimelineSnapshot, createTimelineDocs, timelineDoc, timelineDocFile
 /** CA5 (decision 0037 §8): the audio commands through commands.run. */
 const TR = 24_000;
 
-function fixture(audio?: TimelineAsset['audio'], withPanel = true) {
+function fixture(
+  audio?: TimelineAsset['audio'],
+  withPanel = true,
+  dirOverride?: { entity: string; component: string } | null,
+) {
   const docs = createTimelineDocs({
     save: () => new Promise(() => {}),
     log: () => {},
@@ -29,7 +33,8 @@ function fixture(audio?: TimelineAsset['audio'], withPanel = true) {
   const panel = withPanel
     ? ({
         timeline: () => 'main',
-        director: () => ({ entity: 'e1', component: 'c1' }),
+        director: () =>
+          dirOverride === null ? undefined : (dirOverride ?? { entity: 'e1', component: 'c1' }),
         addKey: () => 0,
         deleteSelection: () => 0,
         frameAll: () => 0,
@@ -161,6 +166,36 @@ describe('timeline.toggleMute', () => {
   it('refuses without audio', async () => {
     const f = fixture();
     expect(await f.run('timeline.toggleMute')).toMatchObject({ ok: false, reason: 'no-audio' });
+    expect(f.sent).toEqual([]);
+  });
+});
+
+describe('timeline.toggleMute without a director for the timeline', () => {
+  it('refuses (no-director, nothing sent) when name differs from the panel timeline', async () => {
+    const f = fixture({ file: 'audio/a.wav' });
+    // a second timeline with audio that the panel does not show
+    applyTimelineSnapshot(f.docs, {
+      seq: 2,
+      timelines: [
+        { name: 'main', status: 'ok', timeline: timelineDoc(f.docs, 'main')!, rev: 1 },
+        {
+          name: 'other',
+          status: 'ok',
+          timeline: { ...createTimelineAsset(TR * 10), audio: { file: 'audio/b.wav' } },
+          rev: 1,
+        },
+      ],
+    });
+    expect(await f.run('timeline.toggleMute', { name: 'other' })).toMatchObject({
+      ok: false,
+      reason: 'no-director',
+    });
+    expect(f.sent).toEqual([]);
+  });
+
+  it('refuses when the panel timeline has no director', async () => {
+    const f = fixture({ file: 'audio/a.wav' }, true, null);
+    expect(await f.run('timeline.toggleMute')).toMatchObject({ ok: false, reason: 'no-director' });
     expect(f.sent).toEqual([]);
   });
 });

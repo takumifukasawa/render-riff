@@ -50,6 +50,39 @@ export const peaksFailure = (e: unknown): string => {
   return m && !/^EncodingError|decode/i.test(m) ? m : 'decode failed';
 };
 
+/** The output's limit (`MAX_AUDIO_SECONDS` in host/engine-service/timeline-audio.ts; a test pins them equal). */
+export const MAX_PEAKS_SECONDS = 20 * 60;
+
+const tooLong = (seconds: number): Error =>
+  new Error(
+    `longer than ${MAX_PEAKS_SECONDS / 60} min (${Math.round(seconds / 60)} min; longer sets need streaming)`,
+  );
+
+/**
+ * The length of a RIFF/WAVE file from its header (data size / byte rate), or null for any other
+ * container. Read before the browser allocates the decoded samples (F6: a long PCM file is
+ * hundreds of MB decoded).
+ */
+export function wavSeconds(bytes: ArrayBuffer): number | null {
+  if (bytes.byteLength < 12) return null;
+  const v = new DataView(bytes);
+  const tag = (o: number) =>
+    String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
+  if (tag(0) !== 'RIFF' || tag(8) !== 'WAVE') return null;
+  let byteRate = 0;
+  for (let o = 12; o + 8 <= bytes.byteLength;) {
+    const size = v.getUint32(o + 4, true);
+    if (tag(o) === 'fmt ' && o + 20 <= bytes.byteLength) byteRate = v.getUint32(o + 16, true);
+    if (tag(o) === 'data') {
+      // a streamed file may carry 0 / 0xFFFFFFFF: take what the buffer holds
+      const n = size === 0 || size === 0xffffffff ? bytes.byteLength - o - 8 : size;
+      return byteRate > 0 ? n / byteRate : null;
+    }
+    o += 8 + size + (size & 1);
+  }
+  return null;
+}
+
 const MAX_CACHED = 6;
 const cache = new Map<string, Promise<WaveformPeaks>>();
 
@@ -74,7 +107,11 @@ export function loadPeaks(
   }
   const p = (async () => {
     const bytes = await deps.fetchBytes(audioUrl(file, mtimeMs));
+    const long = wavSeconds(bytes);
+    if (long !== null && long > MAX_PEAKS_SECONDS) throw tooLong(long); // before any allocation
     const audio = await deps.decode(bytes);
+    const len = audio.channels[0]?.length ?? 0;
+    if (len / audio.sampleRate > MAX_PEAKS_SECONDS) throw tooLong(len / audio.sampleRate);
     const job = createPeaksJob(audio.channels, audio.sampleRate);
     while (!stepPeaksJob(job)) await deps.idle();
     return finishPeaks(job);

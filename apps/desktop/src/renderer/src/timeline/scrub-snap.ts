@@ -99,3 +99,19 @@ export function collectSnapPoints({
   }
   return [...out].sort((a, b) => a - b);
 }
+
+/**
+ * F5 (decision 0037 §3.8): the output holds a scrubbed director paused until a `scrub: false`
+ * seek arrives. When the panel unmounts or its transport changes (another timeline / director)
+ * mid-drag, the pending frame that would carry the release is cancelled: send it at once.
+ * Returns whether a release was sent.
+ */
+export function releaseHeldScrub(
+  held: boolean,
+  tick: number | null,
+  seek: ((tick: number, scrub: boolean) => void) | null | undefined,
+): boolean {
+  if (!held || tick === null || !seek) return false;
+  seek(tick, false);
+  return true;
+}

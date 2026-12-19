@@ -6,7 +6,7 @@
  * - `timeline.addEventTrack` {binding?, name?}: the binding's event track (the editor: the picked
  *   entity row's binding). One per binding.
  * - `timeline.addMarker` {track?, tick?, event?, arg?, name?} (K on an event row): a marker on the
- *   track (the editor: the picked event row) at `tick` (default: the playhead, snapped). `event`
+ *   track (the editor: the picked event row) at `tick` (default: the playhead at the edit snap: display frame, quarter beat in Beats mode). `event`
  *   defaults to the name last used on the track, else its last marker's, else the first declared.
  *   In the editor without `tick` / `event`: paused, the marker popover opens on it; playing, nothing
  *   opens and the focus stays in the panel (§5.4, U4), so K K K drops three markers.
@@ -87,7 +87,7 @@ const TICK_PROP = {
   type: 'number',
   minimum: 0,
   description:
-    'Absolute tick, used as given (default: the playhead snapped to the display frame). A marker may sit after the duration: it is kept but never fires.',
+    'Absolute tick, used as given (default: the playhead snapped to the edit snap: the display frame, a quarter beat in Beats mode). A marker may sit after the duration: it is kept but never fires.',
 } as const;
 
 const args = (properties: Record<string, unknown>, check?: (a: unknown) => string | null) =>
