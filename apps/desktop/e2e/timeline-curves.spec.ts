@@ -1,10 +1,10 @@
-// CE7 (decision 0033 §5): the Curves view end to end.
-//  - the Dope / Curves toggle keeps the key selection; F / A frame the values;
-//  - a handle drag gives `tangentMode: user` + `tangent` in the file, one undo step;
-//  - the key menu (right-click in Curves and in Dope) and `commands.run` give the same file;
-//  - Record / K work in Curves;
+// CE7 (decision 0033 §5): the Curves view end to end. TS09b moved the editor-only checks (toggle
+// keeps the selection, F / A framing, handle drag + undo, the Curves key menu = commands.run,
+// double-click / Add key here in Curves, UX5) to timeline/TimelineCurves.ce7.test.tsx; here stay:
+//  - Dope on the real lane layout: the key menu = `commands.run`, Add key here, Delete key;
+//  - Record / K work in Curves (the playhead from the output);
 //  - Dope: one bar per Position (clip gestures only on that row), a tint press on a channel row
-//    starts a marquee;
+//    starts a marquee (box geometry on the real layout);
 //  - perf (b): the output frame budget (TBR2 paired-window method, thresholds as timeline-keys.spec)
 //    during a handle drag and a 500-key value drag; no curve-canvas draw in 10 s of Play.
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -247,88 +247,11 @@ async function pickRow(c: Ctx, id: string) {
   await c.editor.getByTestId(id).click();
 }
 
-// ---- toggle, framing, handle drag, undo --------------------------------------------------------
+// ---- the Dope hit path on the real lane layout (key menu, Add key here, Delete key) ------------
+// The Curves halves of these checks (key menu = commands.run, double-click / Add key here, UX5, the
+// toggle / framing / handle drag) are jsdom tests: timeline/TimelineCurves.ce7.test.tsx (TS09b).
 
-test('timeline curves: toggle keeps the key selection; F / A frame; a handle drag gives user + tangent and one undo step', async () => {
-  test.setTimeout(240_000);
-  const c = await setup('ce7a', smallAsset());
-  const { editor, client } = c;
-  try {
-    await expect(lanes(c)).toHaveAttribute('data-mode', 'dope');
-    await pickRow(c, ROW_X);
-    await setMode(c, 'curves');
-    await expect(editor.getByTestId('timeline-curves')).toBeVisible();
-    await expect(
-      editor.getByTestId('timeline-curve-swatch-' + `${TRACK}/transform.t:0`),
-    ).toBeVisible();
-
-    // select the middle key of x with a click
-    let s = await scaleOf(c);
-    await editor.mouse.click(px(s, 60 * TPF), py(s, 0.5));
-    await expect(editor.getByTestId('timeline-detail-tangent-mode')).toHaveAttribute(
-      'data-value',
-      'auto',
-    );
-    // the toggle keeps it (clips dropped, keys kept)
-    await setMode(c, 'dope');
-    await setMode(c, 'curves');
-    await expect(editor.getByTestId('timeline-detail-tangent-mode')).toHaveAttribute(
-      'data-value',
-      'auto',
-    );
-
-    // A frames every shown curve, Alt + wheel zooms the values, F frames the selection
-    await editor.keyboard.press('a');
-    s = await scaleOf(c);
-    const framedAll = s.pxPerValue;
-    await editor.mouse.move(s.x0 + s.w / 2, s.y0 + s.h / 2);
-    await editor.keyboard.down('Alt');
-    await editor.mouse.wheel(0, -300);
-    await editor.keyboard.up('Alt');
-    await expect.poll(async () => (await scaleOf(c)).pxPerValue).not.toBeCloseTo(framedAll, 1);
-    await editor.keyboard.press('a');
-    await expect.poll(async () => (await scaleOf(c)).pxPerValue).toBeCloseTo(framedAll, 1);
-    await editor.keyboard.press('f');
-    await expect.poll(async () => (await scaleOf(c)).pxPerValue).not.toBeCloseTo(framedAll, 1);
-    await editor.keyboard.press('a');
-    await expect.poll(async () => (await scaleOf(c)).pxPerValue).toBeCloseTo(framedAll, 1);
-
-    // handle drag: the out handle of the (auto, slope 0) middle key, up 40 px
-    s = await scaleOf(c);
-    const before = await c.asset();
-    const h = flatOutHandle(s, 60 * TPF, 0.5, 120 * TPF);
-    await editor.mouse.move(h.x, h.y);
-    await editor.mouse.down();
-    await editor.mouse.move(h.x + 6, h.y - 20, { steps: 4 });
-    await editor.mouse.move(h.x + 6, h.y - 40, { steps: 4 });
-    await editor.mouse.up();
-    await expect.poll(async () => keysOf(await c.asset(), 0)[1]!.tangentMode).toBe('user');
-    const dragged = keysOf(await c.asset(), 0)[1]!;
-    expect(dragged.tangent).toBeGreaterThan(0);
-    expect(keysOf(await c.asset(), 0)[1]!.tick).toBe(60 * TPF);
-    expect(keysOf(await c.asset(), 0)[1]!.value).toBe(0.5);
-    await expect(editor.getByTestId('timeline-detail-tangent-mode')).toHaveAttribute(
-      'data-value',
-      'user',
-    );
-    // one undo step restores the file exactly
-    await editor.keyboard.press('ControlOrMeta+z');
-    await expect.poll(async () => keysOf(await c.asset(), 0)[1]!.tangentMode).toBeUndefined();
-    expect(await c.asset()).toEqual(before);
-
-    // command parity of the view commands: toggleCurves through commands.run flips the view
-    await client.result('commands.run', { id: 'timeline.toggleCurves' });
-    await expect(lanes(c)).toHaveAttribute('data-mode', 'dope');
-    await client.result('commands.run', { id: 'timeline.toggleCurves' });
-    await expect(lanes(c)).toHaveAttribute('data-mode', 'curves');
-  } finally {
-    await c.app.close();
-  }
-});
-
-// ---- the key menu (Curves + Dope) and command parity ------------------------------------------
-
-test('timeline curves: the key menu (right-click in Curves and in Dope) gives the same file as commands.run', async () => {
+test('timeline curves: Dope right-click on a key gives the same file as commands.run; "Add key here" adds one key; Delete key removes it', async () => {
   test.setTimeout(240_000);
   const c = await setup('ce7b', smallAsset());
   const { editor, client } = c;
@@ -336,49 +259,19 @@ test('timeline curves: the key menu (right-click in Curves and in Dope) gives th
     const base = await c.asset();
     const rightClick = (x: number, y: number) => editor.mouse.click(x, y, { button: 'right' });
     const run = (id: string, args: object) => client.result('commands.run', { id, args });
-
-    // Curves: flat on the middle key of x
-    await pickRow(c, ROW_X);
-    await setMode(c, 'curves');
-    let s = await scaleOf(c);
-    await rightClick(px(s, 60 * TPF), py(s, 0.5));
-    await expect(editor.getByTestId('timeline-key-menu')).toBeVisible();
-    await editor.getByTestId('timeline-key-menu-flat').click();
-    await expect.poll(async () => keysOf(await c.asset(), 0)[1]!.tangentMode).toBe('user');
-    const viaMenuFlat = await c.asset();
-    expect(keysOf(viaMenuFlat, 0)[1]!.tangent).toBe(0);
-    await undo(c);
-    await expect.poll(async () => await c.asset()).toEqual(base);
-    await run('timeline.setTangentMode', { mode: 'flat', keys: [keyRef('transform.t:0', 60)] });
-    await expect.poll(async () => await c.asset()).toEqual(viaMenuFlat);
-    await undo(c);
-    await expect.poll(async () => await c.asset()).toEqual(base);
-
-    // Curves: linear through the menu = setInterpolation
-    s = await scaleOf(c);
-    await rightClick(px(s, 60 * TPF), py(s, 0.5));
-    await editor.getByTestId('timeline-key-menu-linear').click();
-    await expect.poll(async () => keysOf(await c.asset(), 0)[1]!.interpolation).toBe('linear');
-    const viaMenuLinear = await c.asset();
-    await undo(c);
-    await expect.poll(async () => await c.asset()).toEqual(base);
-    await run('timeline.setInterpolation', {
-      interpolation: 'linear',
-      keys: [keyRef('transform.t:0', 60)],
-    });
-    await expect.poll(async () => await c.asset()).toEqual(viaMenuLinear);
-    await undo(c);
-    await expect.poll(async () => await c.asset()).toEqual(base);
+    const frames = async () => keysOf(await c.asset(), 0).map((k) => Math.round(k.tick / TPF));
+    const near = (list: number[], f: number) => list.some((x) => Math.abs(x - f) <= 1);
 
     // Dope: right-click on a key of the x channel row (the hit path CE5c could not test in jsdom)
+    await pickRow(c, ROW_X);
     await setMode(c, 'curves'); // time scale is shared: read it here, then go back to Dope
-    s = await scaleOf(c);
+    const s = await scaleOf(c);
     await setMode(c, 'dope');
     const laneBox = (await lanes(c).boundingBox())!;
     const rowBox = (await editor.getByTestId(ROW_X).boundingBox())!;
-    const dopeX = laneBox.x + (60 * TPF - s.originTick) * s.pxPerTick;
+    const dopeX = (frame: number) => laneBox.x + (frame * TPF - s.originTick) * s.pxPerTick;
     const dopeY = rowBox.y + rowBox.height / 2;
-    await rightClick(dopeX, dopeY);
+    await rightClick(dopeX(60), dopeY);
     await expect(editor.getByTestId('timeline-key-menu')).toBeVisible();
     await editor.getByTestId('timeline-key-menu-constant').click();
     await expect.poll(async () => keysOf(await c.asset(), 0)[1]!.interpolation).toBe('constant');
@@ -390,81 +283,21 @@ test('timeline curves: the key menu (right-click in Curves and in Dope) gives th
       keys: [keyRef('transform.t:0', 60)],
     });
     await expect.poll(async () => await c.asset()).toEqual(viaDope);
-  } finally {
-    await c.app.close();
-  }
-});
-
-test('timeline curves: UX3 double-click in Curves and right-click "Add key here" (Curves and Dope) add one shape-kept key each, one undo step', async () => {
-  test.setTimeout(240_000);
-  const c = await setup('ux3k', smallAsset());
-  const { editor } = c;
-  try {
-    const base = await c.asset();
-    const frames = async () => keysOf(await c.asset(), 0).map((k) => Math.round(k.tick / TPF));
-    const near = (list: number[], f: number) => list.some((x) => Math.abs(x - f) <= 1);
-
-    // Curves: double-click on empty space with one curve shown keys that curve at that frame
-    await pickRow(c, ROW_X);
-    await setMode(c, 'curves');
-    let s = await scaleOf(c);
-    await editor.mouse.dblclick(px(s, 30 * TPF), s.y0 + s.h * 0.1);
-    await expect.poll(async () => near(await frames(), 30)).toBe(true);
-    expect(await frames()).toHaveLength(4);
     await undo(c);
     await expect.poll(async () => await c.asset()).toEqual(base);
 
-    // Curves: right-click on empty space -> Add key here (no Paste)
-    s = await scaleOf(c);
-    await editor.mouse.click(px(s, 90 * TPF), s.y0 + s.h * 0.1, { button: 'right' });
-    await expect(editor.getByTestId('timeline-keypoint-menu')).toBeVisible();
-    await expect(editor.getByTestId('timeline-keypoint-menu').getByRole('menuitem')).toHaveCount(1);
-    await editor.getByTestId('timeline-keypoint-menu-add').click();
-    await expect.poll(async () => near(await frames(), 90)).toBe(true);
-    expect(await frames()).toHaveLength(4);
-    await undo(c);
-    await expect.poll(async () => await c.asset()).toEqual(base);
-
-    // Dope: right-click on the x channel row's lane, away from its keys
-    await setMode(c, 'curves');
-    s = await scaleOf(c);
-    await setMode(c, 'dope');
-    const laneBox = (await lanes(c).boundingBox())!;
-    const rowBox = (await editor.getByTestId(ROW_X).boundingBox())!;
-    const x = laneBox.x + (100 * TPF - s.originTick) * s.pxPerTick;
-    await editor.mouse.click(x, rowBox.y + rowBox.height / 2, { button: 'right' });
+    // UX3: right-click on the x channel row's lane, away from its keys -> Add key here
+    await rightClick(dopeX(100), dopeY);
     await expect(editor.getByTestId('timeline-keypoint-menu')).toBeVisible();
     await editor.getByTestId('timeline-keypoint-menu-add').click();
     await expect.poll(async () => near(await frames(), 100)).toBe(true);
     expect(await frames()).toHaveLength(4);
 
     // the key menu of an existing key has Delete key
-    const kx = laneBox.x + (60 * TPF - s.originTick) * s.pxPerTick;
-    await editor.mouse.click(kx, rowBox.y + rowBox.height / 2, { button: 'right' });
+    await rightClick(dopeX(60), dopeY);
     await expect(editor.getByTestId('timeline-key-menu-delete')).toBeVisible();
     await editor.getByTestId('timeline-key-menu-delete').click();
     await expect.poll(async () => (await frames()).includes(60)).toBe(false);
-  } finally {
-    await c.app.close();
-  }
-});
-
-// UX5: with several curves shown and no selection, empty space takes the curve nearest to the pointer.
-test('timeline curves: UX5 double-click near the second of two curves keys that curve', async () => {
-  test.setTimeout(240_000);
-  const c = await setup('ux5k', smallAsset());
-  const { editor } = c;
-  try {
-    const frames = async (ch: number) =>
-      keysOf(await c.asset(), ch).map((k) => Math.round(k.tick / TPF));
-    await pickRow(c, ROW_POS);
-    await setMode(c, 'curves');
-    // the Position row shows x / y / z; at frame 90 y is ~0.5 while x and z are negative
-    const s = await scaleOf(c);
-    await editor.mouse.dblclick(px(s, 90 * TPF), py(s, 0.6));
-    await expect.poll(async () => (await frames(1)).some((f) => Math.abs(f - 90) <= 1)).toBe(true);
-    expect(await frames(0)).toHaveLength(3);
-    expect(await frames(2)).toHaveLength(3);
   } finally {
     await c.app.close();
   }
