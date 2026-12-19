@@ -378,6 +378,8 @@ test('apply latency of both modes over 20 applies (A7)', async ({ hook }) => {
   // CS05: the same intervals with their wall-clock times, and each apply's time (decision 0026)
   const swapTicks: TickInterval[] = [];
   const applyTimes: Array<[number, number]> = [];
+  // A7I: applies whose swap + 6 frames were not inside their own tick sample (logged)
+  const unboundedApplies: Array<{ kind: string; i: number; totalMs: number }> = [];
   const applyOf: Array<{ kind: string; i: number }> = [];
   // CS03: which apply each 2+ vsync interval belongs to (kind, index, phases, offset in its window)
   const slowSwaps: Array<Record<string, unknown>> = [];
@@ -400,7 +402,12 @@ test('apply latency of both modes over 20 applies (A7)', async ({ hook }) => {
     swapIntervals.push(...xs);
     swapTicks.push(...ivs);
     // the swap's first frame: totalMs runs from the press (just after startedAt) to it
-    applyTimes.push([r.startedAt, tickAfter(ticks, r.startedAt + r.totalMs, A7_AFTER_SWAP_FRAMES)]);
+    // A7I: when the swap + 6 frames fall past this 300 ms sample, tickAfter gives Infinity; the
+    // apply then runs to the end of ITS OWN sample (the last tick), not over every later apply's
+    // sample (that turned later applies' "outside" intervals into failures of this one).
+    const end = tickAfter(ticks, r.startedAt + r.totalMs, A7_AFTER_SWAP_FRAMES);
+    if (!Number.isFinite(end)) unboundedApplies.push({ kind, i, totalMs: r.totalMs });
+    applyTimes.push([r.startedAt, Number.isFinite(end) ? end : (ticks.at(-1) ?? r.startedAt)]);
     applyOf.push({ kind, i });
     let at = 0;
     for (const x of xs) {
@@ -460,6 +467,9 @@ test('apply latency of both modes over 20 applies (A7)', async ({ hook }) => {
     `[t409] A7 swap intervals: n ${swapIntervals.length}, vsync ${vsync.toFixed(2)} ms, max ${Math.max(...swapIntervals).toFixed(1)} ms, 2 vsync ${twoVsync.length} ${JSON.stringify(twoVsync.map((x) => +x.toFixed(1)))}, over 2 vsync ${over.length} ${JSON.stringify(over.map((x) => +x.toFixed(1)))}`,
   );
   console.log(`[t409] A7 slow swap intervals (2+ vsync at 8.3 ms) ${JSON.stringify(slowSwaps)}`);
+  console.log(
+    `[t409] A7 applies past their tick sample (end = last tick of the sample) ${JSON.stringify(unboundedApplies)}`,
+  );
   expect(lat['grade']!.length).toBe(20);
   expect(lat['fullpass']!.length).toBe(20);
   expect(stats(lat['grade']!).p95).toBeLessThanOrEqual(A7_P95_MS.grade);
