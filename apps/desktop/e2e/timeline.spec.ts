@@ -10,7 +10,8 @@
 // inside the 0026 budget while the clock runs, and hold / paused frames do not rebuild the view.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Entity } from '@render-riff/scene';
 import {
   parseTimelineFile,
@@ -574,6 +575,355 @@ test('timeline: create / apply / undo through the API (seq, autosave, refusals)'
     // redo brings the edit back
     await client.result('commands.run', { id: 'timeline.redo', args: { name: 'api-made' } });
     expect((await entry())?.duration).toBe(96_000);
+  } finally {
+    await app.close();
+  }
+});
+
+// ---- C4: audio clock (decision 0037 §3, Test plan C4) -------------------------------------------
+//
+// The fixture `fixtures/audio/click-2s.wav` (scripts/gen-fixture-wav.mjs): 2 s, a click every
+// 0.5 s. Background mode: the output's context uses `sinkId: {type: 'none'}` (the graph renders,
+// nothing sounds). A test-only tap in the output page wraps `AudioNode.connect` (whatever connects
+// to the context's destination also feeds an AnalyserNode) and `AudioBufferSourceNode.start` (the
+// `when` / buffer offset of each source); a 5 ms poll finds each click onset in the analyser's
+// time-domain data and dates it in context time. The timeline is built through the file (not the
+// audio row UI).
+
+const AUDIO_FIXTURE = join(
+  dirname(fileURLToPath(import.meta.url)),
+  'fixtures',
+  'audio',
+  'click-2s.wav',
+);
+const RES = 24_000;
+/** Click k of the fixture sits at buffer second k * CLICK_EVERY. */
+const CLICK_EVERY = 0.5;
+const MARKER_SECONDS = 1;
+
+const markerScript = [
+  "import { defineComponent } from 'render-riff';",
+  '',
+  'export const Ca8aMarker = defineComponent({',
+  "  id: 'ca8amarker',",
+  '  events: {',
+  '    hit(_self, _ctx, _arg, info) {',
+  '      const g = globalThis as unknown as { __ca8aHits?: number[] };',
+  '      (g.__ca8aHits ??= []).push(info.time);',
+  '    },',
+  '  },',
+  '});',
+  '',
+].join('\n');
+
+function audioTimeline(): TimelineAsset {
+  const asset = createTimelineAsset(4 * RES);
+  asset.audio = { file: 'audio/click-2s.wav', offset: 0 };
+  asset.tracks = [
+    {
+      id: 'ev',
+      kind: 'event',
+      binding: 'Marker',
+      markers: [{ id: 'm1', tick: MARKER_SECONDS * RES, event: 'hit' }],
+    },
+  ];
+  return asset;
+}
+
+type ProbeStart = { when: number; offset: number; ctxAt: number; wall: number };
+type ProbeOnset = { t: number; wall: number };
+type Probe = {
+  starts: ProbeStart[];
+  stops: { when: number; ctxAt: number }[];
+  onsets: ProbeOnset[];
+  /** [context time, wall ms] of each poll. */
+  pairs: [number, number][];
+  sampleRate: number;
+  outputLatency: number;
+  polls: number;
+};
+type ProbeWindow = { __ca8aProbe?: Probe; __ca8aHits?: number[] };
+
+/** Installs the tap in the output page (before the first source: the context is made lazily). */
+function installProbe(): void {
+  const w = window as unknown as ProbeWindow;
+  if (w.__ca8aProbe) return;
+  const probe: Probe = {
+    starts: [],
+    stops: [],
+    onsets: [],
+    pairs: [],
+    sampleRate: 0,
+    outputLatency: 0,
+    polls: 0,
+  };
+  w.__ca8aProbe = probe;
+  const wall = () => performance.timeOrigin + performance.now();
+  const taps = new Map<BaseAudioContext, AnalyserNode>();
+  const connect = AudioNode.prototype.connect as (this: AudioNode, ...a: unknown[]) => unknown;
+  const tapOf = (ctx: BaseAudioContext): AnalyserNode => {
+    let node = taps.get(ctx);
+    if (node) return node;
+    node = ctx.createAnalyser();
+    node.fftSize = 8192;
+    taps.set(ctx, node);
+    const analyser = node;
+    const buf = new Float32Array(analyser.fftSize);
+    const sr = ctx.sampleRate;
+    probe.sampleRate = sr;
+    // an onset: the first sample at or above ONSET after 10 ms below it (the resampler's ringing
+    // before a click stays far below ONSET)
+    const quietRun = Math.round(sr * 0.01);
+    setInterval(() => {
+      const ct = ctx.currentTime;
+      const at = wall();
+      analyser.getFloatTimeDomainData(buf);
+      probe.polls++;
+      probe.outputLatency = (ctx as AudioContext).outputLatency ?? 0;
+      probe.pairs.push([ct, at]);
+      if (probe.pairs.length > 4000) probe.pairs.splice(0, 2000);
+      const n = buf.length;
+      for (let i = quietRun; i < n; i++) {
+        if (Math.abs(buf[i]!) < 0.3) continue;
+        let quiet = true;
+        for (let j = i - quietRun; j < i; j++)
+          if (Math.abs(buf[j]!) >= 0.3) {
+            quiet = false;
+            break;
+          }
+        if (quiet) {
+          const t = ct - (n - i) / sr;
+          // the same click seen by later polls (their estimates agree within a sample or two)
+          if (!probe.onsets.some((o) => Math.abs(o.t - t) < 0.02))
+            probe.onsets.push({ t, wall: at - (ct - t) * 1000 });
+        }
+        i += Math.round(sr * 0.02); // past this click
+      }
+    }, 5);
+    return node;
+  };
+  AudioNode.prototype.connect = function (this: AudioNode, ...args: unknown[]) {
+    const r = connect.apply(this, args);
+    if (args[0] === this.context.destination && !(this instanceof AnalyserNode))
+      connect.call(this, tapOf(this.context));
+    return r;
+  } as typeof AudioNode.prototype.connect;
+  const start = AudioBufferSourceNode.prototype.start;
+  AudioBufferSourceNode.prototype.start = function (
+    this: AudioBufferSourceNode,
+    when?: number,
+    offset?: number,
+    duration?: number,
+  ) {
+    probe.starts.push({
+      when: when ?? 0,
+      offset: offset ?? 0,
+      ctxAt: this.context.currentTime,
+      wall: wall(),
+    });
+    return duration === undefined
+      ? start.call(this, when, offset)
+      : start.call(this, when, offset, duration);
+  };
+  const stop = AudioScheduledSourceNode.prototype.stop;
+  AudioScheduledSourceNode.prototype.stop = function (this: AudioScheduledSourceNode, when) {
+    probe.stops.push({ when: when ?? 0, ctxAt: this.context.currentTime });
+    return stop.call(this, when);
+  };
+}
+
+/** The click onsets a source start must render: click k at `when + k * 0.5 s - offset`. */
+const expectedOnsets = (s: ProbeStart, until: number): number[] => {
+  const out: number[] = [];
+  for (let k = 0; k * CLICK_EVERY < 2; k++) {
+    const t = s.when + k * CLICK_EVERY - s.offset;
+    if (k * CLICK_EVERY >= s.offset - 1e-9 && t <= until) out.push(t);
+  }
+  return out;
+};
+
+test('C4: the timeline audio renders in sync with the audio clock (AnalyserNode probe); markers fire once when passed, not on pause / seek', async () => {
+  test.setTimeout(240_000);
+  const { app, client } = await launchApiApp();
+  const { editor, page: output, sketchRoot } = app.hook;
+  const probe = () =>
+    output.evaluate(() => (window as unknown as ProbeWindow).__ca8aProbe ?? null) as Promise<Probe>;
+  const hits = () =>
+    output.evaluate(() => (window as unknown as ProbeWindow).__ca8aHits?.length ?? 0);
+  const state = (m: string, p?: object) => client.result<ApiTimelineState>(m, p);
+  try {
+    mkdirSync(join(sketchRoot, 'audio'), { recursive: true });
+    writeFileSync(join(sketchRoot, 'audio', 'click-2s.wav'), readFileSync(AUDIO_FIXTURE));
+    mkdirSync(join(sketchRoot, 'scripts'), { recursive: true });
+    writeFileSync(join(sketchRoot, 'scripts', 'ca8amarker.ts'), markerScript);
+    mkdirSync(join(sketchRoot, 'timelines'), { recursive: true });
+    writeFileSync(
+      join(sketchRoot, 'timelines', 'c4.timeline.json'),
+      serializeTimelineFile(audioTimeline()),
+    );
+    await expect
+      .poll(
+        async () =>
+          (
+            await client.result<{ timelines: Array<{ name: string; status: string }> }>(
+              'timeline.list',
+            )
+          ).timelines.find((t) => t.name === 'c4')?.status,
+        { timeout: 30_000 },
+      )
+      .toBe('ok');
+    await expect
+      .poll(
+        async () =>
+          (await client.result<{ components: { id: string }[] }>('scripts.status')).components.some(
+            (c) => c.id === 'ca8amarker',
+          ),
+        { timeout: 30_000 },
+      )
+      .toBe(true);
+
+    await output.evaluate(installProbe);
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await output.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
+    const marker = testEntity({
+      id: 'c4-marker',
+      name: 'Marker',
+      components: [{ id: 'mk', type: 'ca8amarker', data: {} }],
+    });
+    const applied = await client.result<SceneApplyResult>('scene.apply', {
+      ops: [{ op: 'add', entities: [marker, director('c4')] }],
+      label: 'C4 scene',
+    });
+    await client.result('scene.get', { layer: 'live', afterSeq: applied.seq });
+
+    // Play (events fire in Play only); the director waits (playOnAwake false) until timeline.play
+    await client.result('commands.run', { id: 'play.toggle' });
+    await expect
+      .poll(async () => (await state('timeline.state')).director?.timeline, { timeout: 30_000 })
+      .toBe('c4');
+    // the decode is done before the clock starts: the state leaves `loading`
+    await expect
+      .poll(async () => (await state('timeline.state')).audio?.state, { timeout: 30_000 })
+      .toBe('silent');
+
+    // the Show layout (its deck shows Elapsed, 0037 §7) for the whole run
+    await toLayout(editor, 'show');
+    const elapsed = editor.getByTestId('deck-elapsed-time');
+
+    // ---- 1. Play from 0: clicks at when + k * 0.5; clock audio; 1 s of wall = 1 s of ticks
+    await state('timeline.play');
+    await expect.poll(async () => (await probe())?.starts.length ?? 0).toBeGreaterThan(0);
+    const playing = await state('timeline.state');
+    expect(playing).toMatchObject({ playing: true, clock: 'audio' });
+    expect(playing.audio).toMatchObject({ state: 'silent', reason: 'background mode' });
+    // two samples ~1 s apart, both past the start hold
+    await new Promise((r) => setTimeout(r, 150));
+    const a = await state('timeline.state');
+    await new Promise((r) => setTimeout(r, 1000));
+    const b = await state('timeline.state');
+    expect(a.clock).toBe('audio');
+    expect(b.clock).toBe('audio');
+    const wallS = (b.evalAt! - a.evalAt!) / 1000;
+    const tickS = (b.tick - a.tick) / RES;
+    expect(Math.abs(tickS - wallS), `ticks ${tickS} s over ${wallS} s of wall`).toBeLessThan(0.05);
+    expect(wallS).toBeGreaterThan(0.8);
+    // the Show deck's Elapsed runs on the main director: the audio clock dot, live digits
+    await expect(editor.getByTestId('deck-elapsed-clock')).toHaveAttribute('data-clock', 'audio');
+    await expect(elapsed).toHaveText(/^\d{2}:\d{2}\.\d{2}$/);
+    const shown = await elapsed.textContent();
+    await expect.poll(() => elapsed.textContent(), { timeout: 2_000 }).not.toBe(shown);
+    // the marker at 1.0 s has been passed once
+    await expect.poll(hits, { timeout: 5_000 }).toBe(1);
+
+    const p1 = await probe();
+    const s1 = p1.starts[0]!;
+    expect(s1.offset).toBeCloseTo(0, 6);
+    // one render quantum + one display frame (0037 Test plan C4)
+    const tolerance = 128 / p1.sampleRate + 1 / 60;
+    const errors: string[] = [];
+    const checkOnsets = (p: Probe, s: ProbeStart, until: number, label: string) => {
+      const want = expectedOnsets(s, until);
+      expect(want.length, `${label}: clicks expected`).toBeGreaterThan(0);
+      // this source's sound only: the previous source stopped (5 ms ramp) before `when`, so an
+      // onset of its clicks lies at least 5 ms before it
+      const mine = p.onsets.filter((o) => o.t >= s.when - 0.004);
+      const seen = JSON.stringify(p.onsets.map((o) => +o.t.toFixed(4)));
+      for (const t of want) {
+        const got = mine.filter((o) => Math.abs(o.t - t) < 0.04);
+        expect(got.length, `${label}: one onset near ${t.toFixed(4)} (onsets ${seen})`).toBe(1);
+        const err = got[0]!.t - t;
+        errors.push(`${label} ${(err * 1000).toFixed(2)} ms`);
+        expect(Math.abs(err), `${label}: onset at ${t.toFixed(4)} (onsets ${seen})`).toBeLessThan(
+          tolerance,
+        );
+      }
+    };
+    // the clock follows the rendered audio: at b's evaluation (wall -> context time through the
+    // nearest poll) the tick is the buffer position heard then (rendered minus the output latency)
+    const near = p1.pairs.reduce((x, q) =>
+      Math.abs(q[1] - b.evalAt!) < Math.abs(x[1] - b.evalAt!) ? q : x,
+    );
+    const ctxAtB = near[0] + (b.evalAt! - near[1]) / 1000;
+    const heardPos = s1.offset + (ctxAtB - p1.outputLatency - s1.when);
+    const clockErr = b.tick / RES - heardPos;
+    errors.push(`clock vs heard audio ${(clockErr * 1000).toFixed(2)} ms`);
+    expect(Math.abs(clockErr), `tick ${b.tick / RES} s, heard ${heardPos} s`).toBeLessThan(0.05);
+    // clicks 0, 1, 2 (0.0 / 0.5 / 1.0 s) are rendered by now (more than 1.15 s of play)
+    checkOnsets(p1, s1, s1.when + 1.05, 'play from 0');
+
+    // ---- 2. pause, seek to 0.9 s: no marker call, no sound after the pause
+    const paused = await state('timeline.pause');
+    expect(paused.playing).toBe(false);
+    const pausedCtx = (await probe()).pairs.at(-1)![0];
+    const s09 = await state('timeline.seek', { seconds: 0.9 });
+    expect(s09.tick).toBe(0.9 * RES);
+    await new Promise((r) => setTimeout(r, 700));
+    expect(await hits()).toBe(1);
+    const p2 = await probe();
+    expect(p2.starts.length, 'no source while paused').toBe(1);
+    expect(
+      p2.onsets.filter((o) => o.t > pausedCtx + 0.05).map((o) => o.t),
+      'silent after the pause',
+    ).toEqual([]);
+
+    // ---- 3. play again from 0.9 s: the marker at 1.0 s fires a second time; click 2 at when + 0.1
+    await state('timeline.play');
+    await expect.poll(hits, { timeout: 5_000 }).toBe(2);
+    await new Promise((r) => setTimeout(r, 300));
+    const p3 = await probe();
+    expect(p3.starts.length).toBe(2);
+    const s3 = p3.starts[1]!;
+    expect(s3.offset).toBeCloseTo(0.9, 3);
+    checkOnsets(p3, s3, s3.when + 0.2, 'resume at 0.9 s');
+
+    // ---- 4. a one-shot seek to 0.5 s while playing: the source restarts there (click 1 at when)
+    const sought = await state('timeline.seek', { seconds: 0.5 });
+    expect(sought.playing).toBe(true);
+    await new Promise((r) => setTimeout(r, 1300));
+    const p4 = await probe();
+    expect(p4.starts.length).toBe(3);
+    const s4 = p4.starts[2]!;
+    expect(s4.offset).toBeCloseTo(CLICK_EVERY, 3);
+    checkOnsets(p4, s4, s4.when + 1.05, 'seek to 0.5 s');
+    // the seek fired nothing; passing 1.0 s again after it calls the marker once more
+    expect(await hits()).toBe(3);
+    const after = await state('timeline.state');
+    expect(after.clock).toBe('audio');
+
+    // ---- 5. Stop Play: the source stops, nothing renders afterwards
+    await client.result('commands.run', { id: 'play.toggle' });
+    await expect.poll(async () => (await probe()).stops.length).toBeGreaterThan(0);
+    const stoppedCtx = (await probe()).pairs.at(-1)![0];
+    await new Promise((r) => setTimeout(r, 1200));
+    const p5 = await probe();
+    expect(p5.onsets.filter((o) => o.t > stoppedCtx + 0.05).map((o) => o.t)).toEqual([]);
+    expect(await hits()).toBe(3);
+    // the measured onset errors (context time, rendered - scheduled) for the report / tuning
+    console.log(
+      `[C4] onset errors: ${errors.join(', ')}; tolerance ${(tolerance * 1000).toFixed(2)} ms`,
+    );
   } finally {
     await app.close();
   }
