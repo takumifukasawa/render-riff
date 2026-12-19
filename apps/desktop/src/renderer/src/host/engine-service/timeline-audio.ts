@@ -44,6 +44,8 @@ export const AUDIO_STALL_SEEK = 1;
 export const LOOP_LOOKAHEAD = 0.2;
 /** A start waits this long (ms) for the decode (§3.9, U6). */
 export const AUDIO_LOAD_WAIT_MS = 2000;
+/** A failed fetch / decode is tried again after this long (ms), not on every frame (F7). */
+export const AUDIO_RETRY_MS = 5000;
 /** The context not running / its time frozen this long (ms) = it cannot sound (§3.9). */
 export const CONTEXT_DOWN_MS = 500;
 /** Longest decoded audio (s, §3.1). */
@@ -106,6 +108,8 @@ type LoadEntry = {
   state: 'loading' | 'ready' | 'failed';
   buffer: AudioBufferLike | null;
   reason: string;
+  /** `now()` (ms) when it failed (retry after `AUDIO_RETRY_MS`). */
+  failedAt: number;
   /** The last reconciliation that wanted it (`TimelineAudio.mark`). */
   mark: number;
 };
@@ -115,6 +119,7 @@ const LIST_PENDING: LoadEntry = Object.freeze({
   state: 'loading',
   buffer: null,
   reason: '',
+  failedAt: 0,
   mark: 0,
 }) as LoadEntry;
 
@@ -269,14 +274,22 @@ function context(a: TimelineAudio): AudioContextLike {
 /** Starts (once per URL) fetching + decoding a file; the entry says how far it is. */
 function load(a: TimelineAudio, url: string): LoadEntry {
   let e = a.loads.get(url);
-  if (e) return e;
-  const entry: LoadEntry = { state: 'loading', buffer: null, reason: '', mark: a.mark };
+  // F7: a failure is not kept for the file's lifetime: tried again after a back-off
+  if (e && !(e.state === 'failed' && a.deps.now() - e.failedAt >= AUDIO_RETRY_MS)) return e;
+  const entry: LoadEntry = {
+    state: 'loading',
+    buffer: null,
+    reason: '',
+    failedAt: 0,
+    mark: a.mark,
+  };
   e = entry;
   a.loads.set(url, entry);
   const ctx = context(a);
   const fail = (reason: string) => {
     entry.state = 'failed';
     entry.reason = reason;
+    entry.failedAt = a.deps.now();
   };
   a.deps
     .fetchBytes(url)
@@ -321,7 +334,8 @@ function contextRuns(a: TimelineAudio, ctx: AudioContextLike, now: number): bool
  * The context time the listener hears now (§3.2): the output timestamp moved on by the time
  * since it was taken, used only when it is set (`performanceTime > 0`, `contextTime > 0`;
  * measured: before the first output both hold stale values) and not ahead of `currentTime`;
- * else `currentTime − outputLatency`. Never ahead of `currentTime`. Minus the A/V offset.
+ * else `currentTime − outputLatency`. Never ahead of `currentTime`. Plus the A/V offset: with the
+ * picture shown `avOffsetMs` late, the picture shows the sound heard that much later (F1).
  */
 export function heardTime(ctx: AudioContextLike, now: number, avOffsetMs = 0): number {
   const cur = ctx.currentTime;
@@ -330,7 +344,7 @@ export function heardTime(ctx: AudioContextLike, now: number, avOffsetMs = 0): n
   const pt = ts?.performanceTime ?? 0;
   let h = pt > 0 && ct > 0 && ct <= cur ? ct + (now - pt) / 1000 : cur - (ctx.outputLatency ?? 0);
   if (h > cur) h = cur;
-  return h - avOffsetMs / 1000;
+  return h + avOffsetMs / 1000;
 }
 
 function setStatus(
@@ -595,7 +609,7 @@ export function stepAudioClock(a: TimelineAudio, d: TimelineDirectorRun, dt: num
     a.heard =
       ctx.state === 'running'
         ? heardTime(ctx, now, a.avOffsetMs)
-        : ctx.currentTime - (ctx.outputLatency ?? 0) - a.avOffsetMs / 1000;
+        : ctx.currentTime - (ctx.outputLatency ?? 0) + a.avOffsetMs / 1000;
     a.heardAt = now;
   }
   const heard = a.heard;
