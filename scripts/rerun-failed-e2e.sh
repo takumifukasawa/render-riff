@@ -23,5 +23,8 @@ if [ ${#specs[@]} -eq 0 ]; then
   exit 1
 fi
 
-echo "rerun-failed-e2e: 落ちた spec だけを単独で回し直す: ${specs[*]}"
-E2E_ONLY_SPECS=1 exec bash apps/desktop/e2e/run-check.sh "${specs[@]}"
+# TS10: rerun in the first run's T mode (run-check.sh prints "e2e: T のモード: <mode>"): a task check
+# without perf dropped the @perf tests, so the rerun must not add them back (nor drop them for perf).
+mode=$(sed -nE 's/^e2e: T のモード: ([a-z]+).*/\1/p' "$log" | tail -1)
+echo "rerun-failed-e2e: 落ちた spec だけを単独で回し直す（T のモード ${mode:-all}）: ${specs[*]}"
+E2E_PERF=${mode:-all} E2E_ONLY_SPECS=1 exec bash apps/desktop/e2e/run-check.sh "${specs[@]}"
