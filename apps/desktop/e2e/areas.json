@@ -50,6 +50,24 @@
     { "set": "look", "paths": ["**/*.css"] }
   ],
   "coreSetTriggers": [{ "set": "look", "paths": ["apps/desktop/src/renderer/**/*.{tsx,css}"] }],
+  "$commentPerf": [
+    "TS10 (docs/decisions/0040-timing-tests-by-scope.md): timing (T) tests carry the @perf tag (whole test) or @timing (a functional test with a timing block; apps/desktop/e2e/perf.ts).",
+    "A task check keeps them only when test_scope.perf is true, or a changed file is in an area marked \"perf\": true or matches perfPaths (per-frame code no area covers: the output composition point, render host, stage-3 runtime, render graph; the timing helpers).",
+    "Otherwise run-check.sh drops @perf tests and turns @timing blocks off. harness check --full runs the rest first, then scripts/perf-check.sh as a second phase."
+  ],
+  "perfPaths": [
+    "apps/desktop/src/renderer/src/host/{engine-service,output-boot,render-host,host-graph,present-pass,encode-pass,canvas-target,surfaces,user-passes,time-accumulator,time-skipper,transport,engine-port,app-host}.ts",
+    "apps/desktop/src/renderer/src/host/engine-service/**",
+    "apps/desktop/src/renderer/src/stage3/{stage3-runtime,function-apply}.ts",
+    "apps/desktop/src/renderer/src/stage3/{pipeline,view,scene,camera,background,field,vfx}/**",
+    "apps/desktop/src/renderer/src/engine/**",
+    "apps/desktop/src/renderer/src/{output-main,OutputApp}.tsx",
+    "packages/render-graph/src/**",
+    "apps/desktop/src/main/window-options.ts",
+    "scripts/{vsync,frame-trace}.mjs",
+    "apps/desktop/e2e/{frame-attribution,perf}.ts",
+    "scripts/perf-check.sh"
+  ],
   "typeOnlyExcept": ["apps/desktop/src/shared/channels.ts"],
   "smoke": [
     "stage1.spec.ts",
@@ -140,6 +158,7 @@
     },
     {
       "name": "scene view / gizmo",
+      "perf": true,
       "paths": [
         "apps/desktop/src/renderer/src/scene-view/**",
         "apps/desktop/src/renderer/src/host/scene-tab-*.ts",
@@ -245,6 +264,7 @@
     },
     {
       "name": "post / grade",
+      "perf": true,
       "paths": [
         "packages/render-graph/src/standard/{bloom,grade,grade-math,lut,post,post-math,tonemap}.ts",
         "apps/desktop/src/renderer/src/host/post-*.ts",
@@ -267,6 +287,7 @@
     },
     {
       "name": "sdf / lighting / shadow renderer",
+      "perf": true,
       "paths": [
         "packages/render-graph/src/standard/{lighting,lights,ambient,brdf,sdf,shadow,shadow-fit}.ts",
         "apps/desktop/src/renderer/src/stage3/scene/{lighting-params,scene-lights,sdf-objects,sdf-params,shadow-params}.ts",
@@ -293,6 +314,7 @@
     },
     {
       "name": "render graph debug tap",
+      "perf": true,
       "paths": [
         "apps/desktop/src/renderer/src/host/graph-test-hook.ts",
         "apps/desktop/src/renderer/src/host/render-resolution.ts",
@@ -312,6 +334,7 @@
     },
     {
       "name": "frame-debugger",
+      "perf": true,
       "paths": [
         "apps/desktop/src/renderer/src/frame-debugger/**",
         "packages/render-graph/src/capture.ts",
@@ -346,6 +369,7 @@
     },
     {
       "name": "hud / stage-3 vfx lanes",
+      "perf": true,
       "paths": [
         "apps/desktop/src/renderer/src/stage3/vfx/**",
         "apps/desktop/src/renderer/src/stage3/field/**",
@@ -369,6 +393,7 @@
     },
     {
       "name": "stage-3 panel / readouts",
+      "perf": true,
       "paths": [
         "apps/desktop/src/renderer/src/stage3/{Stage3View,Stage3Readouts,Stage3Output}.tsx",
         "apps/desktop/src/renderer/src/stage3/{readouts-state,stage3-shell,test-hook}.ts",
@@ -476,6 +501,7 @@
     },
     {
       "name": "play / restart",
+      "perf": true,
       "paths": [
         "apps/desktop/src/renderer/src/play/**",
         "apps/desktop/src/main/play-settings-ipc.ts",

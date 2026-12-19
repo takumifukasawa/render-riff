@@ -16,6 +16,7 @@ import {
   loadAreas,
   parseImports,
   readScopeAreas,
+  readScopePerf,
   resolveImport,
   selectE2eSpecs,
   selectForRepo,
@@ -325,6 +326,68 @@ describe('selectE2eSpecs: declared scope (HARNESS_TASK_SCOPE areas)', () => {
   });
 });
 
+describe('selectE2eSpecs: timing (T, @perf) tests (TS10)', () => {
+  // T tests run in a task check only when the task's scope says perf, or a changed file is in an
+  // area marked `perf: true` or matches `perfPaths` (per-frame code outside the areas, timing helpers).
+  const mapP = {
+    ...map,
+    areas: [
+      ...map.areas,
+      {
+        name: 'post',
+        paths: ['packages/render-graph/src/standard/post.ts'],
+        specs: ['post.spec.ts'],
+        perf: true,
+      },
+    ],
+    perfPaths: [
+      'apps/desktop/src/renderer/src/host/engine-service.ts',
+      'scripts/vsync.mjs',
+      'apps/desktop/e2e/frame-attribution.ts',
+    ],
+  };
+  const selP = (changed, opts = {}) =>
+    selectE2eSpecs({ changed, specs: [...specs, 'post.spec.ts'], map: mapP, ...opts });
+
+  it('a change outside the per-frame paths -> no T', () => {
+    const r = selP(['apps/desktop/src/renderer/src/inspector/x.ts']);
+    expect(r.perf).toBe(false);
+    expect(r.perfReasons).toEqual([]);
+  });
+
+  it('a change in an area marked perf -> T, with the area as the reason', () => {
+    const r = selP(['packages/render-graph/src/standard/post.ts']);
+    expect(r.perf).toBe(true);
+    expect(r.perfReasons.join(' ')).toContain('post');
+  });
+
+  it('a change matching perfPaths (unmapped per-frame code, an e2e timing helper) -> T', () => {
+    expect(selP(['apps/desktop/src/renderer/src/host/engine-service.ts']).perf).toBe(true);
+    expect(selP(['apps/desktop/src/renderer/src/host/engine-service.test.ts']).perf).toBe(false);
+    const e2eHelper = selP(['apps/desktop/e2e/frame-attribution.ts']);
+    expect(e2eHelper.perf).toBe(true);
+    expect(e2eHelper.perfReasons.join(' ')).toContain('apps/desktop/e2e/frame-attribution.ts');
+  });
+
+  it('the task scope says perf -> T, whatever changed', () => {
+    const r = selP(['docs/x.md'], { scopePerf: true });
+    expect(r.perf).toBe(true);
+    expect(r.perfReasons.join(' ')).toContain('test_scope.perf');
+  });
+
+  it('a run of every spec still says whether T is in', () => {
+    expect(selP(['package-lock.json']).all).toBe(true);
+    expect(selP(['package-lock.json']).perf).toBe(false);
+    const both = selP(['package-lock.json', 'scripts/vsync.mjs']);
+    expect(both.all).toBe(true);
+    expect(both.perf).toBe(true);
+  });
+
+  it('a map without perf keys -> never T', () => {
+    expect(sel(['apps/desktop/src/renderer/src/host/engine-service.ts']).perf).toBe(false);
+  });
+});
+
 describe('formatSelection', () => {
   it('says how many of all were chosen and why', () => {
     const r = sel(['apps/desktop/src/renderer/src/inspector/x.ts']);
@@ -475,6 +538,33 @@ describe('helpers on a temp repo', () => {
     expect(readScopeAreas(undefined)).toEqual([]);
   });
 
+  it('readScopePerf: test_scope.perf (or perf) is true; anything else -> false', () => {
+    put('scope-p1.json', JSON.stringify({ test_scope: { perf: true } }));
+    put('scope-p2.json', JSON.stringify({ perf: true, areas: [] }));
+    put('scope-p3.json', JSON.stringify({ test_scope: { perf: 'yes', areas: ['x'] } }));
+    expect(readScopePerf(join(tmp, 'scope-p1.json'))).toBe(true);
+    expect(readScopePerf(join(tmp, 'scope-p2.json'))).toBe(true);
+    expect(readScopePerf(join(tmp, 'scope-p3.json'))).toBe(false);
+    expect(readScopePerf(join(tmp, 'missing.json'))).toBe(false);
+    expect(readScopePerf(undefined)).toBe(false);
+  });
+
+  it('CLI --perf-only: one line perf | noperf and the reason; scope from HARNESS_TASK_SCOPE', () => {
+    put('scope-cli-perf.json', JSON.stringify({ test_scope: { perf: true } }));
+    const run = (args, scope) =>
+      spawnSync(process.execPath, [join(root, 'scripts/e2e-select.mjs'), '--perf-only', ...args], {
+        cwd: root,
+        encoding: 'utf8',
+        env: { ...process.env, HARNESS_TASK_SCOPE: scope ?? '' },
+      });
+    const no = run(['docs/README.md']);
+    expect(no.status).toBe(0);
+    expect(no.stdout.trim().split('\n')[0]).toBe('noperf');
+    const yes = run(['docs/README.md'], join(tmp, 'scope-cli-perf.json'));
+    expect(yes.stdout.trim().split('\n')[0]).toBe('perf');
+    expect(run(['scripts/vsync.mjs']).stdout.split('\n')[0]).toBe('perf');
+  });
+
   it('CLI: SUBSET / summary / spec lines on stdout, warnings on stderr, scope from HARNESS_TASK_SCOPE', () => {
     put('scope-cli.json', JSON.stringify({ areas: ['console', 'nope'] }));
     const r = spawnSync(
@@ -488,7 +578,7 @@ describe('helpers on a temp repo', () => {
     );
     expect(r.status).toBe(0);
     const lines = r.stdout.trim().split('\n');
-    expect(lines[0]).toBe('SUBSET');
+    expect(lines[0]).toBe('SUBSET noperf');
     expect(lines[1]).toMatch(/^e2e: 選んだ spec \d+ 本/);
     for (const l of lines.slice(2)) expect(l).toMatch(/^e2e\/[\w.-]+\.spec\.ts$/);
     expect(lines).toContain('e2e/scene-refused.spec.ts'); // an area 'console' spec
@@ -699,6 +789,44 @@ describe('the real map (apps/desktop/e2e/areas.json)', () => {
     const consoleSpecs = real.areas.find((a) => a.name === 'console').specs;
     expect(r.specs).toEqual(expect.arrayContaining(consoleSpecs));
     expect(r.warnings).toHaveLength(1);
+  });
+
+  it('TS10: the per-frame areas are marked perf, and every perf area / perfPaths glob matches a file', () => {
+    const perfAreas = real.areas.filter((a) => a.perf === true).map((a) => a.name);
+    expect(perfAreas).toEqual(
+      expect.arrayContaining(['frame-debugger', 'post / grade', 'hud / stage-3 vfx lanes']),
+    );
+    expect(real.perfPaths.length).toBeGreaterThan(0);
+    for (const g of real.perfPaths) {
+      const re = globToRegExp(g);
+      expect(
+        tracked.some((f) => re.test(f)),
+        `perfPaths glob matches no file: ${g}`,
+      ).toBe(true);
+    }
+    // the output composition point (render host, stage-3 runtime) turns T on
+    expect(pick(['apps/desktop/src/renderer/src/host/render-host.ts']).perf).toBe(true);
+    expect(pick(['apps/desktop/src/renderer/src/stage3/stage3-runtime.ts']).perf).toBe(true);
+    expect(pick(['apps/desktop/src/renderer/src/inspector/Inspector.tsx']).perf).toBe(false);
+  });
+
+  it('TS10: the timing tests carry the @perf / @timing tag (perf-check.sh and the T mode filter by it)', () => {
+    const tagged = realSpecs.filter((f) =>
+      /tag: (PERF|TIMING)\b/.test(readFileSync(join(e2eDir, f), 'utf8')),
+    );
+    expect(tagged).toEqual(
+      expect.arrayContaining([
+        'frame-debugger.spec.ts',
+        'grade.spec.ts',
+        'post.spec.ts',
+        'restart.spec.ts',
+        'scene-gizmos-rf02.spec.ts',
+        'scene-gizmos-rf04.spec.ts',
+        'scene-tab.spec.ts',
+        'stage3.spec.ts',
+        'window-split.spec.ts',
+      ]),
+    );
   });
 
   it('helpers imported by fixtures.ts reach every spec', () => {

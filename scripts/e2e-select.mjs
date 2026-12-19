@@ -17,9 +17,16 @@
 // A file in `all` (e2e fixture / config / build / lock files, build-flags) selects EVERY spec. A deleted
 // file selects every spec too, but the harness does that before calling us.
 // `harness check --full` and run-check.sh without arguments do not call this: they run every spec.
+// Timing (T) tests (TS10; tagged `@perf` / `@timing`, apps/desktop/e2e/perf.ts): `perf` in the result
+// says whether a task check keeps them: the task scope says perf (`test_scope.perf: true`), or a
+// changed file is in an area marked `"perf": true` or matches `perfPaths` (per-frame code no area
+// covers, the timing helpers). Otherwise run-check.sh drops them; --full / perf-check.sh run them.
 //
 // CLI: node scripts/e2e-select.mjs [--root <repo>] <changed file>...   (paths relative to the repo)
-//   stdout line 1: ALL | SUBSET; line 2: the summary line; then one `e2e/<name>.spec.ts` per line.
+//   stdout line 1: `ALL | SUBSET` and `perf | noperf`; line 2: the summary line; then one
+//   `e2e/<name>.spec.ts` per line.
+// CLI: node scripts/e2e-select.mjs --perf-only [--root <repo>] <changed file>...
+//   stdout line 1: perf | noperf; line 2: why (run-check.sh with E2E_CHANGED_SPECS_ONLY).
 //   stderr: warnings (smoke-only files, unknown declared areas). run-check.sh reads stdout only.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -80,6 +87,7 @@ export function loadAreas(file) {
     compositionPoints: m.compositionPoints ?? [],
     coreSetTriggers: m.coreSetTriggers ?? [],
     typeOnlyExcept: m.typeOnlyExcept ?? [],
+    perfPaths: m.perfPaths ?? [],
   };
 }
 
@@ -366,6 +374,40 @@ export function readScopeAreas(file) {
   }
 }
 
+/** Whether the task declared a timing scope (`test_scope.perf: true`, or `perf: true`). */
+export function readScopePerf(file) {
+  if (!file) return false;
+  try {
+    const j = JSON.parse(readFileSync(file, 'utf8'));
+    return j.test_scope?.perf === true || j.perf === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a task check keeps the timing (T) tests (TS10). Pure: `changed` repo-relative paths,
+ * `map` as loadAreas gives it, `scopePerf` from readScopePerf. Returns { perf, perfReasons }.
+ */
+export function perfScope({ changed, map, scopePerf = false }) {
+  const isPerfPath = matcher(map.perfPaths);
+  const perfAreas = (map.areas ?? [])
+    .filter((a) => a.perf === true)
+    .map((a) => ({ name: a.name, match: matcher(a.paths) }));
+  const areaNames = new Set();
+  const files = [];
+  for (const f of changed) {
+    if (!f || TEST_FILE.test(f)) continue; // a test or spec change alone never turns T on
+    if (isPerfPath(f)) files.push(f);
+    for (const a of perfAreas) if (a.match(f)) areaNames.add(a.name);
+  }
+  const perfReasons = [];
+  if (scopePerf) perfReasons.push('test_scope.perf: true');
+  if (areaNames.size) perfReasons.push(`perf のエリア: ${[...areaNames].join(', ')}`);
+  if (files.length) perfReasons.push(`perfPaths: ${files.join(', ')}`);
+  return { perf: perfReasons.length > 0, perfReasons };
+}
+
 // ---- selection ---------------------------------------------------------------------------------
 
 export const smokeOnlyWarning = (f) =>
@@ -386,8 +428,10 @@ export function selectE2eSpecs({
   valueImportersOf = () => [],
   isTypeOnly = () => false,
   scopeAreas = [],
+  scopePerf = false,
   depth = NEIGHBOURHOOD_DEPTH,
 }) {
+  const timing = perfScope({ changed, map, scopePerf });
   const exists = new Set(specs);
   const isAllGlob = matcher(map.all);
   const isAllExcept = matcher(map.allExcept);
@@ -479,7 +523,7 @@ export function selectE2eSpecs({
   }
 
   if (allBecause.length > 0) {
-    return { all: true, specs: [...specs].sort(), reasons: allBecause, warnings };
+    return { all: true, specs: [...specs].sort(), reasons: allBecause, warnings, ...timing };
   }
   const declared = [];
   for (const name of scopeAreas) {
@@ -505,7 +549,13 @@ export function selectE2eSpecs({
   if (typeOnlyFiles.length) reasons.push(`型・定数だけ（広げない）: ${typeOnlyFiles.join(', ')}`);
   if (smokeOnly.length) reasons.push(`smoke だけ: ${smokeOnly.join(', ')}`);
   reasons.push(`smoke ${map.smoke.length} 本`);
-  return { all: false, specs: [...picked].filter((s) => exists.has(s)).sort(), reasons, warnings };
+  return {
+    all: false,
+    specs: [...picked].filter((s) => exists.has(s)).sort(),
+    reasons,
+    warnings,
+    ...timing,
+  };
 }
 
 /** The line run-check.sh prints. */
@@ -517,7 +567,7 @@ export function formatSelection(result, total) {
 }
 
 /** Selection over the real repo (the CLI, and tests / replays that want the real graph). */
-export function selectForRepo(root, changed, { scopeAreas = [], depth } = {}) {
+export function selectForRepo(root, changed, { scopeAreas = [], scopePerf = false, depth } = {}) {
   const map = loadAreas(join(root, E2E, 'areas.json'));
   const specs = readdirSync(join(root, E2E)).filter((f) => f.endsWith('.spec.ts'));
   // The production graph is read only when a changed file needs it (unmapped app code).
@@ -534,6 +584,7 @@ export function selectForRepo(root, changed, { scopeAreas = [], depth } = {}) {
     valueImportersOf,
     isTypeOnly: typeOnlyChecker(root),
     scopeAreas,
+    scopePerf,
     ...(depth === undefined ? {} : { depth }),
   });
   return { result, total: specs.length };
@@ -542,15 +593,27 @@ export function selectForRepo(root, changed, { scopeAreas = [], depth } = {}) {
 function main(argv) {
   let root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const changed = [];
+  let perfOnly = false;
   for (let i = 0; i < argv.length; i += 1) {
-    if (argv[i] === '--root') {
+    if (argv[i] === '--perf-only') perfOnly = true;
+    else if (argv[i] === '--root') {
       root = resolve(argv[i + 1]);
       i += 1;
     } else changed.push(argv[i].replace(/^\.\//, ''));
   }
+  const scopePerf = readScopePerf(process.env.HARNESS_TASK_SCOPE);
+  if (perfOnly) {
+    const map = loadAreas(join(root, E2E, 'areas.json'));
+    const t = perfScope({ changed, map, scopePerf });
+    process.stdout.write(`${t.perf ? 'perf' : 'noperf'}\n${t.perfReasons.join('; ')}\n`);
+    return;
+  }
   const scopeAreas = readScopeAreas(process.env.HARNESS_TASK_SCOPE);
-  const { result, total } = selectForRepo(root, changed, { scopeAreas });
-  const lines = [result.all ? 'ALL' : 'SUBSET', formatSelection(result, total)];
+  const { result, total } = selectForRepo(root, changed, { scopeAreas, scopePerf });
+  const lines = [
+    `${result.all ? 'ALL' : 'SUBSET'} ${result.perf ? 'perf' : 'noperf'}`,
+    formatSelection(result, total),
+  ];
   if (!result.all) for (const s of result.specs) lines.push(`e2e/${s}`);
   process.stdout.write(`${lines.join('\n')}\n`);
   for (const w of result.warnings) process.stderr.write(`e2e-select: ${w}\n`);
