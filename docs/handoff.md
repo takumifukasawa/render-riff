@@ -2,11 +2,11 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-12-15
+最終更新: 2026-12-19
 
 ## いま何をしているか（1〜3 行）
 
-F2 Timeline の slice C（audio / tempo / events、決定 0037）を task-orchestrate で進めている（2026-12-15）。CA0〜CA4・CA6・CA7 が stage4 に merge 済みで、残りは CA5・CA8・`--full`・最終レビュー。ユーザーの指示で CA6 の merge の後に一度止めた。stage4 は push していない（ユーザーが決める）。
+F2 Timeline の slice C（audio / tempo / events、決定 0037）は CA0〜CA4・CA6・CA7・FX3 まで stage4 に merge 済みで、CA6 の後で止めている（ユーザー、2026-12-15）。残りは CA5・CA8・`--full`・最終レビュー。並行して別セッションが UI の見た目と入力部品のパッケージ化を進めている（決定 0038、plans/active/ui-*.md）。stage4 は push していない。
 
 ## 状態
 
@@ -27,7 +27,7 @@ F2 Timeline の slice C（audio / tempo / events、決定 0037）を task-orches
 1. **テスト方法の見直し**（[plans/active/test-strategy.md](plans/active/test-strategy.md)）。TS01〜TS05 は済み（TS05 は 2026-12-11 に TS05a / TS05b の 2 段で完了: `host/engine-service/` に `context.ts`、`play.ts`、`scripts.ts`、`params.ts`。F2 の `timeline.ts` も同じ形 `createTimeline(ctx, deps)` + areas.json の行で足す）。
    - 小さい残りも済み（2026-12-11）: 古いコメントを 0027 に合わせた（fc8fb67）。全 spec の実行で `last-full-report.json` を作った（282 passed / 0 flaky、754 s。`node scripts/e2e-report.mjs --top 10`）。段 4-5（e2e から assertion を外す）は計画の決定ログどおり、F2 と並行で段 1 の計測を見て決める。
    - stage4 は push していない（TS03〜TS05、決定 0027、harness 2.8.0 ほか）。push に `--full` は要らない（harness 2.8.0）。区切りで push する。
-2. **F2 Timeline slice C（audio / tempo / events、決定 [0037](decisions/0037-f2-c-audio-events-bpm.md)）の続き**。計画 [plans/active/f2-timeline.md](plans/active/f2-timeline.md) の "Slice C" 表と Progress。2026-12-15 時点で CA0〜CA4・CA6・CA7（+ FX3）が stage4 に merge 済み。残りは **CA5**（Audio 行 + 波形。mute は engine command `timeline.audioMute`、状態は `timeline.state` の audio / clock: .harness/state/reports/CA4.md）→ **CA8**（Show deck の Elapsed、fixture wav の生成と AnalyserNode の e2e、フレーム予算、CHANGELOG / spec 書き戻し、shared/api の catalogue に marker の説明を足す）→ `--full` → 最終レビュー（reviewer 1 体）→ 修正。実装役の検査は CA5 から `--fast` + `--since <ref> --only vitest` + 触った spec の単独実行だけ、関係する e2e の一括は統括が merge 後に 1 回（ユーザー 2026-12-15、共通指示 `.harness/state/instructions/f2-common.txt`）。CA7 のとき restart.spec の host-tick vsync 予算が単独でも 1 回落ちた（load 12.8、他の e2e と同時）。`--full` で見る。
+2. **F2 Timeline slice C（audio / tempo / events、決定 [0037](decisions/0037-f2-c-audio-events-bpm.md)）の続き**。順序の制約: CA5（Audio 行、音量、ミュート）を始める前に、決定 [0038](decisions/0038-ui-input-kit-package.md) と [plans/active/ui-kit-package.md](plans/active/ui-kit-package.md) を読み、kit（`kit/`、`kit.css`、`vj-tokens.css`、design-ref baselines）をどちらのセッションが触るかを決める（UI 側のセッションが kit をパッケージに移す計画のため、同時に触ると merge でぶつかる）。計画 [plans/active/f2-timeline.md](plans/active/f2-timeline.md) の "Slice C" 表と Progress。2026-12-15 時点で CA0〜CA4・CA6・CA7（+ FX3）が stage4 に merge 済み。残りは **CA5**（Audio 行 + 波形。mute は engine command `timeline.audioMute`、状態は `timeline.state` の audio / clock: .harness/state/reports/CA4.md）→ **CA8**（Show deck の Elapsed、fixture wav の生成と AnalyserNode の e2e、フレーム予算、CHANGELOG / spec 書き戻し、shared/api の catalogue に marker の説明を足す）→ `--full` → 最終レビュー（reviewer 1 体）→ 修正。実装役の検査は CA5 から `--fast` + `--since <ref> --only vitest` + 触った spec の単独実行だけ、関係する e2e の一括は統括が merge 後に 1 回（ユーザー 2026-12-15、共通指示 `.harness/state/instructions/f2-common.txt`）。CA7 のとき restart.spec の host-tick vsync 予算が単独でも 1 回落ちた（load 12.8、他の e2e と同時）。`--full` で見る。
    - それまでの F2: A0〜A2、B1、B2a / B2b、curve editor（0033）、Inspector の範囲（0034）、clip 操作（0035）、+ Track の 2 段階（0036、slice AT と修正 RA1）、試用の指摘 H1〜H11 / UX1〜UX7 はすべて完了。経緯は計画の Progress。Timeline パネル全体はまだ capture-result で撮っていない。
    - 後回し（0029 / 0032 / 0033 / 0035 / 計画の "D (later)"）: 独自 easing の編集、key のコピー / 貼り付け、Normalize、clip の入れ子 / ループ / 速度、重み付き tangent、clip の blending、entity なしで param の key を打つ、Project パネルの rename と参照の書き換え。
 3. A7（grade）が slice C の後、load average 6.5 でも単独で 3 回中 1 回落ちた。output の毎フレームの処理（iPhone の姿勢、MIDI の値の固定、警告）が増えた影響か、9e850e1 と今で数十回ずつ回して比べる（TS02 のタイミングの段と一緒に扱ってよい）。
@@ -38,7 +38,7 @@ F2 Timeline の slice C（audio / tempo / events、決定 0037）を task-orches
 ## 未確定事項（人間の判断待ち）
 
 - 作業フォルダにユーザーの未 commit の変更がある（2026-12-15 時点、統括は触っていない）: `sketches/default/acceleration.glsl`（vitest の U09 / default-spread が落ちる）と未追跡の `sketches/timelines/timeline.timeline.json` / `timeline-2.timeline.json`（整形の検査が落ちる）。残す・整形する・消すをユーザーが決める。`--full` のこの 3 件はこれが原因。
-- stage4 の push はユーザーが決める（origin より約 720 commit 先、2026-12-15）。
+- stage4 の push はユーザーが決める（origin より 720 commit 超先、2026-12-15）。
 
 
 - タスク管理を GitHub issue と `.harness/state/stages.json` のどちらを正にするか（Orca のワークフローに載せる案。ユーザー検討中、2026-12-05）。決めたら decision に書く。公開文の検査は必須: leak-audit の `gh` 投稿 hook を `~/.claude-personal/settings.json` の PreToolUse に接続済み（2026-12-06）。
