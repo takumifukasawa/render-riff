@@ -183,6 +183,12 @@ export type TimelineDirectorRun = {
   evalAt: number;
 };
 
+/** F3: a dropped clock (Stop, Preview off): no evaluation time, the clock kind is the default. */
+function dropClockState(d: TimelineDirectorRun): void {
+  d.evalAt = 0;
+  d.clockKind = 'accumulated';
+}
+
 /** CA4: the audio state of a director with no audio (shared, never mutated). */
 export const NO_TIMELINE_AUDIO: TimelineAudioStatus = Object.freeze({ state: 'none' });
 
@@ -531,6 +537,7 @@ function syncDirectorRun(core: TimelineCore, d: TimelineDirectorRun, scene: Scen
     d.bound = null;
     d.out = null;
     d.clock = null;
+    dropClockState(d);
     d.bindScene = null;
     d.bindAsset = null;
     d.playSeek = null;
@@ -982,6 +989,7 @@ export function setTimelineCorePlaying(core: TimelineCore, playing: boolean): vo
   if (core.params) releaseTimelineParams(core.params);
   for (const d of core.directors) {
     d.clock = null;
+    dropClockState(d);
     d.playSeek = null;
     d.startSeeked = false;
     d.evalTick = null;
@@ -1021,6 +1029,7 @@ export function setTimelineCorePreview(core: TimelineCore, on: boolean): void {
     if (core.params) releaseTimelineParams(core.params);
     for (const d of core.directors) {
       d.clock = null;
+      dropClockState(d);
       d.evalTick = null;
       resetOutput(d);
     }

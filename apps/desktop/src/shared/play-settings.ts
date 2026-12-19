@@ -5,8 +5,8 @@
  *
  * - `startStandalone`: a show machine starts in Play Standalone (the output window shown on its
  *   display and the world playing) instead of Edit with the output window hidden.
- * - `avOffsetMs` (CA4, decision 0037 §3.10, U7): the A/V sync offset in ms, subtracted from the
- *   audio clock's heard time: a projector / capture chain that shows the picture late is
+ * - `avOffsetMs` (CA4, decision 0037 §3.10, U7): the A/V sync offset in ms, added to the
+ *   audio clock's heard time (the picture shows the sound heard that much later): a projector / capture chain that shows the picture late is
  *   matched by a positive value. Integer in [-1000, 1000], default 0. The output reads it.
  */
 export const PLAY_SETTINGS_FILE = 'play-settings.json';

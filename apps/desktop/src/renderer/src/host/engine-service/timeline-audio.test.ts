@@ -29,6 +29,7 @@ import {
 import { fakeAudioContext as fakeContext } from './timeline-audio-fake';
 import {
   AUDIO_LOAD_WAIT_MS,
+  AUDIO_RETRY_MS,
   createTimelineAudio,
   heardTime,
   reconcileTimelineAudio,
@@ -92,6 +93,8 @@ function setup(o: SetupOpts = {}) {
   const f = fakeContext(o.background ?? false);
   const created: boolean[] = [];
   let pending: (() => void) | null = null;
+  let fails = o.decodeFails;
+  let decodes = 0;
   const buffer: AudioBufferLike = { duration: o.bufferSeconds ?? 10 };
   const a = createTimelineAudio({
     createContext: (bg) => {
@@ -101,8 +104,8 @@ function setup(o: SetupOpts = {}) {
     now: () => now,
     fetchBytes: () => Promise.resolve(new ArrayBuffer(4)),
     decode: () =>
-      o.decodeFails
-        ? Promise.reject(new Error(o.decodeFails))
+      (decodes++, fails)
+        ? Promise.reject(new Error(fails))
         : o.manualDecode
           ? new Promise<AudioBufferLike>((r) => {
               pending = () => r(buffer);
@@ -145,6 +148,10 @@ function setup(o: SetupOpts = {}) {
     setScene: (next: Scene) => {
       s = next;
     },
+    setDecodeFails: (m: string | undefined) => {
+      fails = m;
+    },
+    decodes: () => decodes,
     advanceNow: (ms: number) => {
       now += ms;
     },
@@ -186,9 +193,9 @@ describe('heardTime (§3.2, measured rules)', () => {
     expect(heardTime(ctx(2, 0, 500), 1010)).toBeCloseTo(1.97, 9);
     expect(heardTime(ctx(2, 2.5, 1000), 1010)).toBeCloseTo(1.97, 9);
   });
-  it('never ahead of currentTime; minus the A/V offset', () => {
+  it('never ahead of currentTime; plus the A/V offset', () => {
     expect(heardTime(ctx(2, 1.99, 1000), 1500)).toBe(2);
-    expect(heardTime(ctx(2, 1.97, 1000), 1010, 50)).toBeCloseTo(1.93, 9);
+    expect(heardTime(ctx(2, 1.97, 1000), 1010, 50)).toBeCloseTo(2.03, 9);
   });
 });
 
@@ -518,6 +525,36 @@ describe('failures and fallback (§3.9)', () => {
     expect(t.f.sources).toHaveLength(0);
   });
 
+  it('F7: a failed decode is retried after the back-off, not on every frame', async () => {
+    const t = setup({ decodeFails: 'EncodingError: unable to decode' });
+    setTimelineCorePlaying(t.core, true);
+    t.frame(0.1);
+    await flush();
+    t.frame(0.2);
+    t.frame(0.3);
+    expect(t.decodes()).toBe(1); // frames do not retry
+    t.setDecodeFails(undefined);
+    t.advanceNow(AUDIO_RETRY_MS + 1);
+    t.frame(0.4); // retry starts
+    await flush();
+    expect(t.decodes()).toBe(2);
+    t.frame(0.5);
+    await flush();
+    const d = t.frame(1);
+    expect(d.audio.state).not.toBe('fallback');
+    expect(d.clockKind).toBe('audio');
+  });
+
+  it('F3: a dropped clock (Stop) resets evalAt to 0 and the clock kind to accumulated', async () => {
+    const t = await playing();
+    expect(t.d.clockKind).toBe('audio');
+    t.d.evalAt = 12345;
+    setTimelineCorePlaying(t.core, false);
+    const d = t.frame(1.2);
+    expect(d.clockKind).toBe('accumulated');
+    expect(d.evalAt).toBe(0);
+  });
+
   it('longer than 20 min is refused with the reason', async () => {
     const t = await playing({ bufferSeconds: 21 * 60 });
     expect(t.d.audio.state).toBe('fallback');
@@ -573,11 +610,11 @@ describe('failures and fallback (§3.9)', () => {
 });
 
 describe('A/V offset, background (§3.10, §3.12)', () => {
-  it('avOffsetMs is subtracted from the heard time', async () => {
+  it('avOffsetMs is added to the heard time (picture shown late: the picture shows the later sound)', async () => {
     const t = await playing();
     setTimelineAudioOffset(t.a, 100);
     const d = t.frame(t.when + 1 + 0.02);
-    expect(d.clock!.tick).toBeCloseTo(RES - 100, 6);
+    expect(d.clock!.tick).toBeCloseTo(RES + 100, 6);
   });
 
   it('background: the context is made with the silent sink; state silent / background mode', async () => {
