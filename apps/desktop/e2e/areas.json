@@ -50,7 +50,7 @@
     { "set": "look", "paths": ["**/*.css"] }
   ],
   "coreSetTriggers": [{ "set": "look", "paths": ["apps/desktop/src/renderer/**/*.{tsx,css}"] }],
-  "typeOnlyExcept": [],
+  "typeOnlyExcept": ["apps/desktop/src/shared/channels.ts"],
   "smoke": [
     "stage1.spec.ts",
     "stage1-ux.spec.ts",
