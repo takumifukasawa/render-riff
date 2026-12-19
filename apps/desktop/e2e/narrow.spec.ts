@@ -241,6 +241,9 @@ test('narrow Production: labelled rail + resizable drawer + one console line; th
     await expect.poll(() => narrowState(editor)).toBe('off');
     await expect(editor.getByTestId('panel-rail')).toHaveCount(0);
     await expect(editor.getByTestId('console-status')).toHaveCount(0);
+    // The app is shared by every spec of the run: an earlier spec can leave another tab of the
+    // Code tab's group in front (a full run left "Scene view" selected), so bring Code forward.
+    await dockTab(editor, 'Code').click();
     // the code editor mounts after the resize: wait for it before marking its node
     await expect(editor.locator('.cm-editor')).toHaveCount(1);
     await editor.evaluate(() =>
