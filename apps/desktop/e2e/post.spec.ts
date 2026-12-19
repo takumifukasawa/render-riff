@@ -4,7 +4,6 @@
 // `tonemapped` (display-linear), `encoded` (sRGB) and the bloom mips. CPU references:
 // @render-riff/render-graph/standard post-math (also covered by vitest).
 import { expect, test } from './fixtures';
-import { PERF } from './perf';
 import { withDeveloper, withLayout } from './ui';
 import type { Page } from '@playwright/test';
 import { linearToSrgb } from '@render-riff/gpu-pass';
@@ -190,31 +189,29 @@ test('A2 (iv): NaN / Inf / huge input -> every post output finite (each tonemap 
   }
 });
 
-test(
-  'timing: the post chain alone at 1080p and 4K, defaults vs bloom off + tonemap none (logged)',
-  { tag: PERF },
-  async ({ hook }) => {
-    test.setTimeout(120_000);
-    for (const [width, height] of [
-      [1920, 1080],
-      [3840, 2160],
-    ] as const) {
-      const t = await hook.page.evaluate((o) => window.__renderRiffTest!.graph.postTiming(o), {
-        width,
-        height,
-        frames: 200,
-      });
+test('timing: the post chain alone at 1080p and 4K, defaults vs bloom off + tonemap none (logged) @perf', async ({
+  hook,
+}) => {
+  test.setTimeout(120_000);
+  for (const [width, height] of [
+    [1920, 1080],
+    [3840, 2160],
+  ] as const) {
+    const t = await hook.page.evaluate((o) => window.__renderRiffTest!.graph.postTiming(o), {
+      width,
+      height,
+      frames: 200,
+    });
+    console.log(
+      `[post] timing ${width}x${height} submit->done ms: on median ${t.on.median.toFixed(3)} mean ${t.on.mean.toFixed(3)} | off median ${t.off.median.toFixed(3)} mean ${t.off.mean.toFixed(3)} | delta median ${(t.on.median - t.off.median).toFixed(3)}`,
+    );
+    if (t.gpuOn && t.gpuOff)
       console.log(
-        `[post] timing ${width}x${height} submit->done ms: on median ${t.on.median.toFixed(3)} mean ${t.on.mean.toFixed(3)} | off median ${t.off.median.toFixed(3)} mean ${t.off.mean.toFixed(3)} | delta median ${(t.on.median - t.off.median).toFixed(3)}`,
+        `[post] timing ${width}x${height} GPU ms (timestamps, pattern end -> after grade): on median ${t.gpuOn.median.toFixed(3)} mean ${t.gpuOn.mean.toFixed(3)} | off median ${t.gpuOff.median.toFixed(3)} mean ${t.gpuOff.mean.toFixed(3)}`,
       );
-      if (t.gpuOn && t.gpuOff)
-        console.log(
-          `[post] timing ${width}x${height} GPU ms (timestamps, pattern end -> after grade): on median ${t.gpuOn.median.toFixed(3)} mean ${t.gpuOn.mean.toFixed(3)} | off median ${t.gpuOff.median.toFixed(3)} mean ${t.gpuOff.mean.toFixed(3)}`,
-        );
-      for (const v of [t.on.median, t.off.median]) expect(Number.isFinite(v)).toBe(true);
-    }
-  },
-);
+    for (const v of [t.on.median, t.off.median]) expect(Number.isFinite(v)).toBe(true);
+  }
+});
 
 // P401: bloom / tonemap / grade are the Post Process Volume's fields (scene edits: p401.spec.ts);
 // the full pass stays a global section of param rows.

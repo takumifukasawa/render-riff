@@ -812,7 +812,7 @@ describe('the real map (apps/desktop/e2e/areas.json)', () => {
 
   it('TS10: the timing tests carry the @perf / @timing tag (perf-check.sh and the T mode filter by it)', () => {
     const tagged = realSpecs.filter((f) =>
-      /tag: (PERF|TIMING)\b/.test(readFileSync(join(e2eDir, f), 'utf8')),
+      / @(perf|timing)'/.test(readFileSync(join(e2eDir, f), 'utf8')),
     );
     expect(tagged).toEqual(
       expect.arrayContaining([

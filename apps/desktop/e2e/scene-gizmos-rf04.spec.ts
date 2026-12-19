@@ -24,7 +24,6 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
-import { PERF } from './perf';
 import { activateTab, giveSceneViewRoom, toLayout } from './ui';
 import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
@@ -304,123 +303,103 @@ async function measureDrag(
   };
 }
 
-test(
-  'RF04: gizmo drag in real-like conditions (large view, DPR 2, 120 and 60 /s output): stages and budgets',
-  { tag: PERF },
-  async () => {
-    test.setTimeout(300_000);
-    const app = await launchApp({ args: ['--force-device-scale-factor=2'] });
-    try {
-      const { editor, page: output } = app.hook;
-      await app.hook.app.evaluate(({ BrowserWindow }) => {
-        for (const w of BrowserWindow.getAllWindows())
-          if (w.webContents.getURL().includes('role=editor')) w.setContentSize(1800, 1100);
-      });
-      await expect
-        .poll(async () => (await state(editor))?.origin, { timeout: 30_000 })
-        .toBe('created');
-      await toLayout(editor, 'production');
-      await giveSceneViewRoom(editor);
-      await activateTab(editor, 'Scene view');
-      await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
-      await output.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
-        timeout: 30_000,
-      });
-      await expect
-        .poll(() => editor.getByTestId('scene-view').getAttribute('data-status'), {
-          timeout: 30_000,
-        })
-        .toBe('live');
-      const env = await editor.evaluate(() => {
-        const r = document.querySelector('[data-testid="scene-view"]')!.getBoundingClientRect();
-        return { dpr: devicePixelRatio, w: innerWidth, h: innerHeight, vw: r.width, vh: r.height };
-      });
-      expect(env.dpr).toBe(2);
-      await editor.waitForTimeout(500);
-      const tab = await output.evaluate(() => window.__renderRiffTest!.sceneTab!.stats());
-      console.log(
-        `[rf04] editor ${env.w}x${env.h} css @ dpr ${env.dpr}, Scene view ${env.vw | 0}x${env.vh | 0} css; ` +
-          `the tab asks ${tab.size.width}x${tab.size.height} px, the view renders ${tab.canvas?.width}x${tab.canvas?.height}; ` +
-          `${(await state(editor))!.scene.entities.length} entities in the sample scene`,
-      );
+test('RF04: gizmo drag in real-like conditions (large view, DPR 2, 120 and 60 /s output): stages and budgets @perf', async () => {
+  test.setTimeout(300_000);
+  const app = await launchApp({ args: ['--force-device-scale-factor=2'] });
+  try {
+    const { editor, page: output } = app.hook;
+    await app.hook.app.evaluate(({ BrowserWindow }) => {
+      for (const w of BrowserWindow.getAllWindows())
+        if (w.webContents.getURL().includes('role=editor')) w.setContentSize(1800, 1100);
+    });
+    await expect
+      .poll(async () => (await state(editor))?.origin, { timeout: 30_000 })
+      .toBe('created');
+    await toLayout(editor, 'production');
+    await giveSceneViewRoom(editor);
+    await activateTab(editor, 'Scene view');
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await output.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
+    await expect
+      .poll(() => editor.getByTestId('scene-view').getAttribute('data-status'), { timeout: 30_000 })
+      .toBe('live');
+    const env = await editor.evaluate(() => {
+      const r = document.querySelector('[data-testid="scene-view"]')!.getBoundingClientRect();
+      return { dpr: devicePixelRatio, w: innerWidth, h: innerHeight, vw: r.width, vh: r.height };
+    });
+    expect(env.dpr).toBe(2);
+    await editor.waitForTimeout(500);
+    const tab = await output.evaluate(() => window.__renderRiffTest!.sceneTab!.stats());
+    console.log(
+      `[rf04] editor ${env.w}x${env.h} css @ dpr ${env.dpr}, Scene view ${env.vw | 0}x${env.vh | 0} css; ` +
+        `the tab asks ${tab.size.width}x${tab.size.height} px, the view renders ${tab.canvas?.width}x${tab.canvas?.height}; ` +
+        `${(await state(editor))!.scene.entities.length} entities in the sample scene`,
+    );
 
-      const cam0 = (await output.evaluate(() => window.__renderRiffStage3!.sceneCamera()))!;
-      const at: Vec3 = [
-        cam0[12]! - 3 * cam0[8]!,
-        cam0[13]! - 3 * cam0[9]!,
-        cam0[14]! - 3 * cam0[10]!,
-      ];
-      const cube: Entity = testEntity({
-        id: 'rf04-cube',
-        name: 'RF04 cube',
-        parent: null,
-        transform: { t: at, r: rot(), s: [0.6, 0.6, 0.6] },
-        role: 'mesh',
-        sub: 'cube',
-        data: { color: [0.8, 0.8, 0.8] },
-        components: [],
+    const cam0 = (await output.evaluate(() => window.__renderRiffStage3!.sceneCamera()))!;
+    const at: Vec3 = [
+      cam0[12]! - 3 * cam0[8]!,
+      cam0[13]! - 3 * cam0[9]!,
+      cam0[14]! - 3 * cam0[10]!,
+    ];
+    const cube: Entity = testEntity({
+      id: 'rf04-cube',
+      name: 'RF04 cube',
+      parent: null,
+      transform: { t: at, r: rot(), s: [0.6, 0.6, 0.6] },
+      role: 'mesh',
+      sub: 'cube',
+      data: { color: [0.8, 0.8, 0.8] },
+      components: [],
+    });
+    await editor.evaluate(
+      (c) => window.__renderRiffTest!.scene!.apply!([{ op: 'add', entities: [c] }]),
+      cube,
+    );
+    await editor.waitForTimeout(500);
+    const centre = (await editor.evaluate((x) => window.__renderRiffSceneTab!.clientPoint(x), at))!;
+    await editor.mouse.click(centre.x - 14, centre.y + 14);
+    await expect
+      .poll(async () => (await editor.evaluate(() => window.__renderRiffSceneTab!.gizmo())).target)
+      .toBe('rf04-cube');
+    await editor.waitForTimeout(700);
+    await installProbes(editor);
+
+    // a real mouse: moves at a steady rate with the left button held, not one round trip each
+    const cdp = await app.hook.app.context().newCDPSession(editor);
+    const mover: Mover = (x, y) =>
+      cdp.send('Input.dispatchMouseEvent', {
+        type: 'mouseMoved',
+        x,
+        y,
+        button: 'left',
+        buttons: 1,
       });
-      await editor.evaluate(
-        (c) => window.__renderRiffTest!.scene!.apply!([{ op: 'add', entities: [c] }]),
-        cube,
-      );
-      await editor.waitForTimeout(500);
-      const centre = (await editor.evaluate(
-        (x) => window.__renderRiffSceneTab!.clientPoint(x),
-        at,
-      ))!;
-      await editor.mouse.click(centre.x - 14, centre.y + 14);
-      await expect
-        .poll(
-          async () => (await editor.evaluate(() => window.__renderRiffSceneTab!.gizmo())).target,
-        )
-        .toBe('rf04-cube');
-      await editor.waitForTimeout(700);
-      await installProbes(editor);
+    const runs: DragResult[] = [];
+    runs.push(await measureDrag('display rate', editor, output, 'rf04-cube', 300, 150, mover, 8));
+    // the user's output window is on a 60 Hz display: the output renders at 60 /s
+    const v = await vsyncOf(output);
+    const div = Math.max(1, Math.round(16.6 / v));
+    await output.evaluate((n) => window.__renderRiffTest!.timing.setDivisor(n), div);
+    await editor.waitForTimeout(800);
+    runs.push(
+      await measureDrag(`60 /s (divisor ${div})`, editor, output, 'rf04-cube', -300, 150, mover, 8),
+    );
+    await output.evaluate(() => window.__renderRiffTest!.timing.setDivisor(1));
 
-      // a real mouse: moves at a steady rate with the left button held, not one round trip each
-      const cdp = await app.hook.app.context().newCDPSession(editor);
-      const mover: Mover = (x, y) =>
-        cdp.send('Input.dispatchMouseEvent', {
-          type: 'mouseMoved',
-          x,
-          y,
-          button: 'left',
-          buttons: 1,
-        });
-      const runs: DragResult[] = [];
-      runs.push(await measureDrag('display rate', editor, output, 'rf04-cube', 300, 150, mover, 8));
-      // the user's output window is on a 60 Hz display: the output renders at 60 /s
-      const v = await vsyncOf(output);
-      const div = Math.max(1, Math.round(16.6 / v));
-      await output.evaluate((n) => window.__renderRiffTest!.timing.setDivisor(n), div);
-      await editor.waitForTimeout(800);
-      runs.push(
-        await measureDrag(
-          `60 /s (divisor ${div})`,
-          editor,
-          output,
-          'rf04-cube',
-          -300,
-          150,
-          mover,
-          8,
-        ),
-      );
-      await output.evaluate(() => window.__renderRiffTest!.timing.setDivisor(1));
-
-      for (const r of runs) {
-        expect(r.opToDrawn.length).toBeGreaterThan(25);
-        expect(r.endErr).toBeLessThanOrEqual(2);
-        expect(q(r.opToDrawn, 0.5)).toBeLessThanOrEqual(2 * r.vsync + 4);
-        expect(q(r.opToDrawn, 0.9)).toBeLessThanOrEqual(3 * r.vsync + 6);
-        expect(r.perFrame).toBeGreaterThanOrEqual(0.8);
-        expect(r.drawnPerFrame).toBeGreaterThanOrEqual(0.8);
-        expect(q(r.cursorToPicture, 0.5)).toBeLessThanOrEqual(2 * r.vsync + 10);
-        expect(r.undo).toBe(true);
-      }
-    } finally {
-      await app.close();
+    for (const r of runs) {
+      expect(r.opToDrawn.length).toBeGreaterThan(25);
+      expect(r.endErr).toBeLessThanOrEqual(2);
+      expect(q(r.opToDrawn, 0.5)).toBeLessThanOrEqual(2 * r.vsync + 4);
+      expect(q(r.opToDrawn, 0.9)).toBeLessThanOrEqual(3 * r.vsync + 6);
+      expect(r.perFrame).toBeGreaterThanOrEqual(0.8);
+      expect(r.drawnPerFrame).toBeGreaterThanOrEqual(0.8);
+      expect(q(r.cursorToPicture, 0.5)).toBeLessThanOrEqual(2 * r.vsync + 10);
+      expect(r.undo).toBe(true);
     }
-  },
-);
+  } finally {
+    await app.close();
+  }
+});

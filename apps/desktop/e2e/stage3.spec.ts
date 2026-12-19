@@ -36,7 +36,6 @@ import {
 } from '../../../packages/frame-format/tools/demo-clip';
 import { seedSketchRoot } from './sketch-root';
 import { appPages, captureWindows } from './fixtures';
-import { PERF } from './perf';
 import { activateTab, addIphone, toLayout } from './ui';
 import type {} from '../src/renderer/src/play/play-boot';
 
@@ -472,54 +471,48 @@ test('M3: lane particles persist in world space while the camera pans; a live up
   await vfx((h) => h.setThrottle('trails', 0));
 });
 
-test(
-  'T315: a fresh play shows the pose orientation from the first frame (no flash from the previous stream)',
-  { tag: PERF },
-  async () => {
-    test.skip(!SYNTHETIC, 'needs the synthetic clip variants');
-    test.setTimeout(90_000);
-    // The loop clip has settled landscapeLeft. Stop, then play the landscapeRight / portrait-metadata
-    // clip: every frame shown from the first one on must already be landscapeRight from the pose.
-    await stopAndDrain();
-    const base = await page.evaluate(() => window.__renderRiffStage3!.state().framesShown);
-    await page.evaluate(() => {
-      const w = window as unknown as {
-        __t315: { n: number; o: string | null; s: string | null }[];
-      };
-      w.__t315 = [];
-      let last = -1;
-      const tick = () => {
-        const st = window.__renderRiffStage3!.state();
-        if (st.framesShown !== last) {
-          last = st.framesShown;
-          w.__t315.push({ n: st.framesShown, o: st.orientation, s: st.orientationSource });
-        }
-        requestAnimationFrame(tick);
-      };
+test('T315: a fresh play shows the pose orientation from the first frame (no flash from the previous stream) @perf', async () => {
+  test.skip(!SYNTHETIC, 'needs the synthetic clip variants');
+  test.setTimeout(90_000);
+  // The loop clip has settled landscapeLeft. Stop, then play the landscapeRight / portrait-metadata
+  // clip: every frame shown from the first one on must already be landscapeRight from the pose.
+  await stopAndDrain();
+  const base = await page.evaluate(() => window.__renderRiffStage3!.state().framesShown);
+  await page.evaluate(() => {
+    const w = window as unknown as { __t315: { n: number; o: string | null; s: string | null }[] };
+    w.__t315 = [];
+    let last = -1;
+    const tick = () => {
+      const st = window.__renderRiffStage3!.state();
+      if (st.framesShown !== last) {
+        last = st.framesShown;
+        w.__t315.push({ n: st.framesShown, o: st.orientation, s: st.orientationSource });
+      }
       requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.evaluate(() => window.api!.capture.play({ file: 'rotlock.rrclip', loop: true }));
+  await expect
+    .poll(() => page.evaluate(() => window.__renderRiffStage3!.state().framesShown), {
+      timeout: 30_000,
+    })
+    .toBeGreaterThan(base + 10);
+  const samples = (
+    await page.evaluate(
+      () =>
+        (window as unknown as { __t315: { n: number; o: string | null; s: string | null }[] })
+          .__t315,
+    )
+  ).filter((x) => x.n > base);
+  expect(samples.length).toBeGreaterThan(3);
+  for (const x of samples) {
+    expect(x, `frame ${x.n} of ${JSON.stringify(samples.slice(0, 8))}`).toMatchObject({
+      o: 'landscapeRight',
+      s: 'pose',
     });
-    await page.evaluate(() => window.api!.capture.play({ file: 'rotlock.rrclip', loop: true }));
-    await expect
-      .poll(() => page.evaluate(() => window.__renderRiffStage3!.state().framesShown), {
-        timeout: 30_000,
-      })
-      .toBeGreaterThan(base + 10);
-    const samples = (
-      await page.evaluate(
-        () =>
-          (window as unknown as { __t315: { n: number; o: string | null; s: string | null }[] })
-            .__t315,
-      )
-    ).filter((x) => x.n > base);
-    expect(samples.length).toBeGreaterThan(3);
-    for (const x of samples) {
-      expect(x, `frame ${x.n} of ${JSON.stringify(samples.slice(0, 8))}`).toMatchObject({
-        o: 'landscapeRight',
-        s: 'pose',
-      });
-    }
-  },
-);
+  }
+});
 
 /** Records (orientation, source, mode) of every frame shown from now on, in `window.__t316`. */
 type Sample = { n: number; o: string | null; s: string | null; m: string };

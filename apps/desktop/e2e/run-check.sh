@@ -198,7 +198,7 @@ try {
   if [ "$perf_mode" = off ]; then
     expected=$(while IFS= read -r s; do
       [ -z "$s" ] && continue
-      if echo "$ran" | grep -qxF "$s" || ! grep -q 'tag: PERF' "$s"; then echo "$s"; fi
+      if echo "$ran" | grep -qxF "$s" || ! grep -q "@perf'" "$s"; then echo "$s"; fi
     done <<EOF_EXP
 $expected
 EOF_EXP
@@ -213,7 +213,7 @@ fi
 # T mode off and every given spec holds only @perf tests: nothing to run here (perf-check.sh runs them).
 if [ "$passed" -eq 0 ] && [ "$bad" -eq 0 ] && [ "$perf_mode" = off ] && [ ${#spec_args[@]} -gt 0 ]; then
   only_perf=1
-  for s in "${spec_args[@]}"; do grep -q 'tag: PERF' "${s%%:*}" || only_perf=0; done
+  for s in "${spec_args[@]}"; do grep -q "@perf'" "${s%%:*}" || only_perf=0; done
   if [ $only_perf = 1 ] && [ "$sketches_before" = "$sketches_after" ]; then
     rm -f "$report"
     echo "e2e: 回す spec の test は @perf だけ（T のモード off）で 0 本。T は bash scripts/perf-check.sh か --full のフェーズ 2 で回る。"

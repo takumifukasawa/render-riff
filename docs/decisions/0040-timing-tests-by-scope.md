@@ -12,9 +12,9 @@
 
 ## Decision
 
-1. Tags (apps/desktop/e2e/perf.ts), per test, not per file, so the other tests of a spec still run:
-   - `@perf` (`{ tag: PERF }`): the whole test is a timing test. A7 (grade), post chain timing (post), RF02, RF04, T315 (stage3), A11 (window-split).
-   - `@timing` (`{ tag: TIMING }`): a functional test with a timing block. The block (sampling + budget assert) runs only when `timingOn()` (env `RENDER_RIFF_E2E_TIMING` is not `0`). D401 (frame-debugger), both restart tests, SC08 (scene-tab).
+1. Tags at the end of the test title (apps/desktop/e2e/perf.ts), per test, not per file, so the other tests of a spec still run. A title suffix, not a `{ tag }` argument: the argument makes Prettier re-indent the whole test body (about 1800 changed lines over 9 specs, conflicts with parallel tasks):
+   - `@perf`: the whole test is a timing test. A7 (grade), post chain timing (post), RF02, RF04, T315 (stage3), A11 (window-split).
+   - `@timing`: a functional test with a timing block. The block (sampling + budget assert) runs only when `timingOn()` (env `RENDER_RIFF_E2E_TIMING` is not `0`). D401 (frame-debugger), both restart tests, SC08 (scene-tab).
 2. `apps/desktop/e2e/run-check.sh` has a T mode (`E2E_PERF`): `all` / `off` (drop `@perf`, timing blocks off) / `none` (drop `@perf` and `@timing`) / `only`.
    - Task checks (`--since`, `--task`, `E2E_CHANGED_SPECS_ONLY`): `all` when the task is a perf scope, else `off`. Perf scope = `test_scope.perf: true` in task-scope.json (`readScopePerf`), or a changed file in an areas.json area marked `"perf": true`, or matching `perfPaths` (`perfScope` in scripts/e2e-select.mjs). A test or spec file alone never turns it on: a task that edits a T test declares `test_scope.perf: true`.
    - `--full` / a plain check (no arguments): phase 1 = mode `none`, phase 2 = `scripts/perf-check.sh`. The last line says which phase failed.
