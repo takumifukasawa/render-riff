@@ -246,7 +246,7 @@ const pairPasses = (ctl: Measure, t: Measure) =>
     t.p95 <= 1.25 * ctl.p95 &&
     t.over.length <= ctl.over.length + Math.ceil(t.ivs.length * 0.01));
 
-test('timeline add track: the output frame budget holds with the + Track picker open and typing (full declared set, windowed list)', async () => {
+test('timeline add track: the output frame budget holds with the + Track picker open and typing (full declared set, windowed list) @perf', async () => {
   test.setTimeout(300_000);
   const c = await setup([], true, props());
   const { app, editor, output, client } = c;

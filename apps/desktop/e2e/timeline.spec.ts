@@ -34,6 +34,7 @@ import {
 import { launchApiApp } from './api-client';
 import { activateTab, toLayout } from './ui';
 import { expect, test } from './fixtures';
+import { timingOn } from './perf';
 import { decodePng, isRed, probe } from './png-probe';
 import { roleSpec, rot, testEntity } from '../../../packages/scene/src/test-builders';
 import type { RoleSpec } from '../../../packages/scene/src/test-builders';
@@ -303,7 +304,7 @@ async function addBenchDirector({ client }: ApiApp): Promise<void> {
     .toBe(true);
 }
 
-test('timeline: 50 tracks / 10 000 keys / 100 fields stay inside the frame budget; paused frames do not rebuild', async () => {
+test('timeline: 50 tracks / 10 000 keys / 100 fields stay inside the frame budget; paused frames do not rebuild @timing', async () => {
   test.setTimeout(300_000);
   const launched = await launchApiApp();
   const { app, client } = launched;
@@ -327,41 +328,43 @@ test('timeline: 50 tracks / 10 000 keys / 100 fields stay inside the frame budge
     // (a degraded machine) and the treated window is no worse than that control (p95 <= 1.25 x the
     // control's, hitches <= the control's + 1 %). Thresholds are unchanged. Up to 3 pairs; the
     // first passing pair ends the test; each window is logged.
-    const window8s = async () =>
-      measure(
-        await output.evaluate((ms) => window.__renderRiffTest!.timing.ticks(ms), BENCH_WINDOW_MS),
-      );
-    const pairs: { control: Measure; treated: Measure }[] = [];
-    for (let pair = 0; pair < 3; pair++) {
-      await client.result('timeline.pause');
-      await output.evaluate(() => window.__renderRiffTest!.timing.ticks(300)); // settle
-      const control = await window8s();
-      console.log(`[tl14] A1-9 pair ${pair + 1} control (paused) ${describeMeasure(control)}`);
-      await client.result('timeline.seek', { seconds: 1 });
-      await client.result('timeline.play');
-      await output.evaluate(() => window.__renderRiffTest!.timing.ticks(300)); // settle
-      const treated = await window8s();
-      const at = await client.result<ApiTimelineState>('timeline.state');
-      console.log(
-        `[tl14] A1-9 pair ${pair + 1} timeline (playing) ${describeMeasure(treated)}, playhead ${at.seconds.toFixed(1)} s`,
-      );
-      expect(at.playing).toBe(true);
-      expect(control.ivs.length).toBeGreaterThan(200);
-      expect(treated.ivs.length).toBeGreaterThan(200);
-      pairs.push({ control, treated });
-      if (pairPasses(control, treated)) break;
+    if (timingOn()) {
+      const window8s = async () =>
+        measure(
+          await output.evaluate((ms) => window.__renderRiffTest!.timing.ticks(ms), BENCH_WINDOW_MS),
+        );
+      const pairs: { control: Measure; treated: Measure }[] = [];
+      for (let pair = 0; pair < 3; pair++) {
+        await client.result('timeline.pause');
+        await output.evaluate(() => window.__renderRiffTest!.timing.ticks(300)); // settle
+        const control = await window8s();
+        console.log(`[tl14] A1-9 pair ${pair + 1} control (paused) ${describeMeasure(control)}`);
+        await client.result('timeline.seek', { seconds: 1 });
+        await client.result('timeline.play');
+        await output.evaluate(() => window.__renderRiffTest!.timing.ticks(300)); // settle
+        const treated = await window8s();
+        const at = await client.result<ApiTimelineState>('timeline.state');
+        console.log(
+          `[tl14] A1-9 pair ${pair + 1} timeline (playing) ${describeMeasure(treated)}, playhead ${at.seconds.toFixed(1)} s`,
+        );
+        expect(at.playing).toBe(true);
+        expect(control.ivs.length).toBeGreaterThan(200);
+        expect(treated.ivs.length).toBeGreaterThan(200);
+        pairs.push({ control, treated });
+        if (pairPasses(control, treated)) break;
+      }
+      expect(
+        pairs.some((x) => pairPasses(x.control, x.treated)),
+        `no pair with the timeline playing inside the budget (load average ${loadavg()
+          .map((x) => x.toFixed(1))
+          .join(' ')}; every control over budget = the machine, otherwise the timeline): ${pairs
+          .map(
+            (x, i) =>
+              `#${i + 1} paused [${describeMeasure(x.control)}] playing [${describeMeasure(x.treated)}]`,
+          )
+          .join('; ')}`,
+      ).toBe(true);
     }
-    expect(
-      pairs.some((x) => pairPasses(x.control, x.treated)),
-      `no pair with the timeline playing inside the budget (load average ${loadavg()
-        .map((x) => x.toFixed(1))
-        .join(' ')}; every control over budget = the machine, otherwise the timeline): ${pairs
-        .map(
-          (x, i) =>
-            `#${i + 1} paused [${describeMeasure(x.control)}] playing [${describeMeasure(x.treated)}]`,
-        )
-        .join('; ')}`,
-    ).toBe(true);
 
     // paused: no rebuild of the mesh view over many frames, then also after a seek to the same spot
     await client.result('timeline.pause');
@@ -383,7 +386,7 @@ test('timeline: 50 tracks / 10 000 keys / 100 fields stay inside the frame budge
 // editor's gizmo is laid out on the pose the picture shows (not the authored one), and the frame
 // budget at the A1-9 scale with the Scene view shown and one cube selected stays within the 0026
 // budget, judged against a window with nothing selected (same process, option B as A1-9).
-test('timeline: Edit Preview lays the gizmo on the shown pose of the selected entity; one selected entity stays inside the frame budget', async () => {
+test('timeline: Edit Preview lays the gizmo on the shown pose of the selected entity; one selected entity stays inside the frame budget @timing', async () => {
   test.setTimeout(300_000);
   const launched = await launchApiApp();
   const { app, client } = launched;
@@ -428,35 +431,39 @@ test('timeline: Edit Preview lays the gizmo on the shown pose of the selected en
         .toBe(on ? 'bench-0' : null);
       await output.evaluate(() => window.__renderRiffTest!.timing.ticks(500)); // warm up
     };
-    const window8s = async () =>
-      measure(
-        await output.evaluate((ms) => window.__renderRiffTest!.timing.ticks(ms), BENCH_WINDOW_MS),
-      );
-    const pairs: { control: Measure; treated: Measure }[] = [];
-    await output.evaluate(() => window.__renderRiffTest!.timing.ticks(500)); // warm up
-    for (let pair = 0; pair < 3; pair++) {
-      if (pair > 0) await setSelected(false);
-      const control = await window8s();
-      console.log(`[tbr2] pair ${pair + 1} nothing selected ${describeMeasure(control)}`);
+    if (timingOn()) {
+      const window8s = async () =>
+        measure(
+          await output.evaluate((ms) => window.__renderRiffTest!.timing.ticks(ms), BENCH_WINDOW_MS),
+        );
+      const pairs: { control: Measure; treated: Measure }[] = [];
+      await output.evaluate(() => window.__renderRiffTest!.timing.ticks(500)); // warm up
+      for (let pair = 0; pair < 3; pair++) {
+        if (pair > 0) await setSelected(false);
+        const control = await window8s();
+        console.log(`[tbr2] pair ${pair + 1} nothing selected ${describeMeasure(control)}`);
+        await setSelected(true);
+        const treated = await window8s();
+        console.log(`[tbr2] pair ${pair + 1} one selected ${describeMeasure(treated)}`);
+        expect(control.ivs.length).toBeGreaterThan(200);
+        expect(treated.ivs.length).toBeGreaterThan(200);
+        pairs.push({ control, treated });
+        if (pairPasses(control, treated)) break;
+      }
+      expect(
+        pairs.some((x) => pairPasses(x.control, x.treated)),
+        `no pair with one selected entity inside the budget (load average ${loadavg()
+          .map((x) => x.toFixed(1))
+          .join(' ')}; every control over budget = the machine, otherwise the selection): ${pairs
+          .map(
+            (x, i) =>
+              `#${i + 1} nothing selected [${describeMeasure(x.control)}] one selected [${describeMeasure(x.treated)}]`,
+          )
+          .join('; ')}`,
+      ).toBe(true);
+    } else {
       await setSelected(true);
-      const treated = await window8s();
-      console.log(`[tbr2] pair ${pair + 1} one selected ${describeMeasure(treated)}`);
-      expect(control.ivs.length).toBeGreaterThan(200);
-      expect(treated.ivs.length).toBeGreaterThan(200);
-      pairs.push({ control, treated });
-      if (pairPasses(control, treated)) break;
     }
-    expect(
-      pairs.some((x) => pairPasses(x.control, x.treated)),
-      `no pair with one selected entity inside the budget (load average ${loadavg()
-        .map((x) => x.toFixed(1))
-        .join(' ')}; every control over budget = the machine, otherwise the selection): ${pairs
-        .map(
-          (x, i) =>
-            `#${i + 1} nothing selected [${describeMeasure(x.control)}] one selected [${describeMeasure(x.treated)}]`,
-        )
-        .join('; ')}`,
-    ).toBe(true);
 
     // paused at 1 s: the gizmo origin is at the timeline value the picture shows, not the authored t
     await client.result('timeline.pause');
@@ -1039,7 +1046,7 @@ function longTimeline(): TimelineAsset {
   return asset;
 }
 
-test('slice C: opening the panel on a 5 min wav and Play with audio + 1000 markers stay inside the frame budget', async () => {
+test('slice C: opening the panel on a 5 min wav and Play with audio + 1000 markers stay inside the frame budget @timing', async () => {
   test.setTimeout(300_000);
   const { app, client } = await launchApiApp();
   const { editor, page: output, sketchRoot } = app.hook;
@@ -1129,60 +1136,75 @@ test('slice C: opening the panel on a 5 min wav and Play with audio + 1000 marke
       });
 
     // ---- 1. the Timeline panel opens on the 5 min wav: decode + sliced peaks in the editor
+    const timing = timingOn(); // TS10: the paired-window sampling and its budget verdicts only when on
     const open: { control: Measure; treated: Measure }[] = [];
-    for (let pair = 0; pair < 3; pair++) {
-      await settle();
-      const control = await window8s();
-      console.log(
-        `[CA8b] panel open pair ${pair + 1} control (paused) ${describeMeasure(control)}`,
-      );
-      const treated = await window8s(async () => {
-        if (pair === 0)
-          await client.result('commands.run', { id: 'panel.show', args: { id: 'timeline' } });
-        else {
-          // a new mtime: the editor's peaks cache (file + mtime) decodes and slices it again
-          const t = new Date(Date.now() + pair * 1000);
-          utimesSync(wavPath, t, t);
-        }
-      });
-      console.log(
-        `[CA8b] panel open pair ${pair + 1} treated (decode + peaks) ${describeMeasure(treated)}`,
-      );
-      expect(control.ivs.length).toBeGreaterThan(200);
-      expect(treated.ivs.length).toBeGreaterThan(200);
-      open.push({ control, treated });
-      if (pairPasses(control, treated)) break;
+    if (timing) {
+      for (let pair = 0; pair < 3; pair++) {
+        await settle();
+        const control = await window8s();
+        console.log(
+          `[CA8b] panel open pair ${pair + 1} control (paused) ${describeMeasure(control)}`,
+        );
+        const treated = await window8s(async () => {
+          if (pair === 0)
+            await client.result('commands.run', { id: 'panel.show', args: { id: 'timeline' } });
+          else {
+            // a new mtime: the editor's peaks cache (file + mtime) decodes and slices it again
+            const t = new Date(Date.now() + pair * 1000);
+            utimesSync(wavPath, t, t);
+          }
+        });
+        console.log(
+          `[CA8b] panel open pair ${pair + 1} treated (decode + peaks) ${describeMeasure(treated)}`,
+        );
+        expect(control.ivs.length).toBeGreaterThan(200);
+        expect(treated.ivs.length).toBeGreaterThan(200);
+        open.push({ control, treated });
+        if (pairPasses(control, treated)) break;
+      }
+    } else {
+      await client.result('commands.run', { id: 'panel.show', args: { id: 'timeline' } });
     }
     await expect.poll(waveformPixels, { timeout: 30_000 }).toBeGreaterThan(40);
-    verdict('panel open on a 5 min wav', open);
+    if (timing) verdict('panel open on a 5 min wav', open);
 
     // ---- 2. Play with the audio clock and 1000 markers (the panel open, its playhead moving)
     const play: { control: Measure; treated: Measure }[] = [];
-    for (let pair = 0; pair < 3; pair++) {
+    if (timing) {
+      for (let pair = 0; pair < 3; pair++) {
+        await client.result('timeline.pause');
+        await settle();
+        const control = await window8s();
+        console.log(`[CA8b] play pair ${pair + 1} control (paused) ${describeMeasure(control)}`);
+        await client.result('timeline.seek', { seconds: 10 + pair * 20 });
+        await client.result('timeline.play');
+        await settle();
+        const treated = await window8s();
+        const at = await state();
+        console.log(
+          `[CA8b] play pair ${pair + 1} treated (audio clock, markers) ${describeMeasure(treated)}, playhead ${at.seconds.toFixed(1)} s, clock ${at.clock}`,
+        );
+        expect(at).toMatchObject({ playing: true, clock: 'audio' });
+        expect(control.ivs.length).toBeGreaterThan(200);
+        expect(treated.ivs.length).toBeGreaterThan(200);
+        play.push({ control, treated });
+        if (pairPasses(control, treated)) break;
+      }
+    } else {
+      // functional part only: Play on the audio clock, the marker pass runs (no sampling)
       await client.result('timeline.pause');
-      await settle();
-      const control = await window8s();
-      console.log(`[CA8b] play pair ${pair + 1} control (paused) ${describeMeasure(control)}`);
-      await client.result('timeline.seek', { seconds: 10 + pair * 20 });
+      await client.result('timeline.seek', { seconds: 10 });
       await client.result('timeline.play');
       await settle();
-      const treated = await window8s();
-      const at = await state();
-      console.log(
-        `[CA8b] play pair ${pair + 1} treated (audio clock, markers) ${describeMeasure(treated)}, playhead ${at.seconds.toFixed(1)} s, clock ${at.clock}`,
-      );
-      expect(at).toMatchObject({ playing: true, clock: 'audio' });
-      expect(control.ivs.length).toBeGreaterThan(200);
-      expect(treated.ivs.length).toBeGreaterThan(200);
-      play.push({ control, treated });
-      if (pairPasses(control, treated)) break;
+      await window8s();
+      expect(await state()).toMatchObject({ playing: true, clock: 'audio' });
     }
     // the marker pass ran: 8 s at one marker per 0.3 s
     const fired = await output.evaluate(
       () => (window as unknown as ProbeWindow).__ca8aHits?.length ?? 0,
     );
     expect(fired).toBeGreaterThan(10);
-    verdict('Play with audio + 1000 markers', play);
+    if (timing) verdict('Play with audio + 1000 markers', play);
   } finally {
     await app.close();
   }

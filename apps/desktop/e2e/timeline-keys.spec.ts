@@ -483,7 +483,7 @@ const pairPasses = (ctl: Measure, t: Measure) =>
 const settleOutput = (b: Bench) =>
   b.output.evaluate(() => window.__renderRiffTest!.timing.ticks(500));
 
-test('timeline keys: the output frame budget holds with the key-marker Inspector open on a timeline-driven selection', async () => {
+test('timeline keys: the output frame budget holds with the key-marker Inspector open on a timeline-driven selection @perf', async () => {
   test.setTimeout(300_000);
   const b = await startBench(false);
   const { app, editor, output } = b;
@@ -565,7 +565,7 @@ const describeEditor = (ivs: number[]) => {
   return `editor frames ${ivs.length}, median ${medianOf(ivs).toFixed(1)} ms, p95 ${sorted[Math.floor(sorted.length * 0.95)]?.toFixed(1)} ms, max ${sorted.at(-1)?.toFixed(1)} ms`;
 };
 
-test('timeline keys: the output frame budget holds with the Inspector visible, ~30 painted marker rows, in Edit Preview playback and while scrubbing', async () => {
+test('timeline keys: the output frame budget holds with the Inspector visible, ~30 painted marker rows, in Edit Preview playback and while scrubbing @perf', async () => {
   test.setTimeout(420_000);
   const b = await startBench(true);
   const { app, client, editor, output } = b;
