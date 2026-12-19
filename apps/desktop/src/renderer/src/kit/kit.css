@@ -2717,6 +2717,9 @@ button.rr-tree-toggle {
   font-variant-numeric: tabular-nums;
 }
 .rr-tl-detail-muted {
+  /* AR2: "0.00 s" / "100 %" never wrap or shrink (layout stability rule, decision 0017) */
+  flex: none;
+  white-space: nowrap;
   color: var(--vj-panel-fg-muted);
   font-size: var(--vj-type-size-xs);
 }

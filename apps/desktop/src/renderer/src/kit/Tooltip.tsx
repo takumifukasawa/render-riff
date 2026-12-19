@@ -7,6 +7,7 @@
 import {
   cloneElement,
   useCallback,
+  useEffect,
   useRef,
   useId,
   useState,
@@ -55,18 +56,33 @@ export function Tooltip({ text, side = 'bottom', ifTruncated, children }: Toolti
   const [anchor, setAnchor] = useState<Rect | null>(null);
   const timer = useTimer();
   const tipRef = useRef<HTMLDivElement>(null);
+  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const hide = useCallback(() => {
     timer.cancel();
     setAnchor(null);
+    setAnchorEl(null);
   }, [timer]);
   const show = useCallback(
     (el: HTMLElement, trigger: 'hover' | 'focus') => {
       if (ifTruncated && !isCutOff(el)) return;
-      timer.after(tooltipDelay(trigger), () => setAnchor(rectOf(el)));
+      timer.after(tooltipDelay(trigger), () => {
+        setAnchor(rectOf(el));
+        setAnchorEl(el);
+      });
     },
     [timer, ifTruncated],
   );
   const pos = usePopupPosition(tipRef, anchor, { side });
+  // AR2: a popover opened over the anchor is a portal: React raises no mouseleave for it, so the
+  // tip would stay. While it shows, a pointer over anything outside the anchor hides it.
+  useEffect(() => {
+    if (!anchorEl) return;
+    const onMove = (e: Event) => {
+      if (e.target instanceof Node && !anchorEl.contains(e.target)) hide();
+    };
+    document.addEventListener('pointermove', onMove, true);
+    return () => document.removeEventListener('pointermove', onMove, true);
+  }, [anchorEl, hide]);
 
   const c = children.props;
   const child = cloneElement(children, {
