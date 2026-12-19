@@ -8,7 +8,8 @@
  * - `timeline.setAudioOffset {tick, name?}`: the timeline tick where the audio's second 0 plays
  *   (a whole tick; negative skips an intro). Needs audio.
  * - `timeline.setAudioVolume {volume, name?}`: 0..1 (default 1), saved in the file. Needs audio.
- * - `timeline.toggleMute {muted?, name?}`: Mute of the shown timeline's director, per editor
+ * - `timeline.toggleMute {muted?, name?}`: Mute of the director the Timeline panel uses for the
+ *   timeline it shows (`name` other than that, or no director: `no-director`), per editor
  *   session (not in the file; `timeline.state` shows it as `audio.muted`). No `muted` toggles.
  *
  * `name` picks the timeline file (default: the panel's). Answer `{ok: true, file, audio, ...}` or
@@ -186,12 +187,10 @@ export function execAudioCommand(
 
   if (kind === 'mute') {
     if (!asset.audio) return refuse('no-audio', 'This timeline has no audio (timeline.setAudio)');
-    const director = panel?.director?.();
-    const dir: AudioDirector | undefined = director
-      ? { entity: director.entity, component: director.component }
-      : undefined;
-    if (!dir && !panel?.timeline())
-      return refuse('no-director', 'No director plays this timeline: nothing to mute');
+    // the panel's Mute button rule: only the director the panel uses for the timeline it shows
+    const director = panel?.timeline() === file ? panel.director?.() : undefined;
+    if (!director) return refuse('no-director', 'No director plays this timeline: nothing to mute');
+    const dir: AudioDirector = { entity: director.entity, component: director.component };
     const mute = deps.mute ?? defaultMute;
     const muted = typeof a.muted === 'boolean' ? a.muted : !mute.get(dir);
     mute.send(muted, dir);

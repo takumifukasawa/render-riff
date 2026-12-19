@@ -151,7 +151,7 @@ import { currentPlatform, getWindowCommands } from '../commands/window-commands'
 import { curveDragReadout, curvesRowDim } from './curves-press';
 import { useTimelineDoc } from './use-timeline-doc';
 import { drawLanes, drawRuler, type LaneMarks } from './lane-draw';
-import { collectSnapPoints, SCRUB_SNAP_HINT, snapScrubTick } from './scrub-snap';
+import { collectSnapPoints, releaseHeldScrub, SCRUB_SNAP_HINT, snapScrubTick } from './scrub-snap';
 import {
   choiceOfValue,
   followSelection,
@@ -1034,6 +1034,15 @@ function TimelineViewBody({
   // CA4 (0037 §3.8, M2): each step is a scrub seek (the output holds the director: silent, no
   // events); the step after the release carries scrub false (the output resumes its state)
   const scrubHeld = useRef(false);
+  // F5: unmount or another timeline / director mid-drag cancels the pending frame that carries the
+  // release: send it now (to the transport the scrub went through)
+  useEffect(
+    () => () => {
+      if (releaseHeldScrub(scrubHeld.current, scrubSent.current, panelTransport?.seek))
+        scrubHeld.current = false;
+    },
+    [panelTransport],
+  );
   const sendScrub = () => {
     if (!scrubRaf.current)
       scrubRaf.current = requestAnimationFrame(() => {

@@ -1,5 +1,28 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clearPeaksCache, loadPeaks, peaksFailure, type PeaksDeps } from './audio-peaks';
+import { MAX_AUDIO_SECONDS } from '../host/engine-service/timeline-audio';
+import {
+  clearPeaksCache,
+  loadPeaks,
+  MAX_PEAKS_SECONDS,
+  peaksFailure,
+  type PeaksDeps,
+} from './audio-peaks';
+
+/** A WAV header (44.1 kHz, 16 bit stereo) claiming `seconds` of data; no samples follow. */
+function wavHeader(seconds: number): ArrayBuffer {
+  const b = new ArrayBuffer(44);
+  const v = new DataView(b);
+  const tag = (o: number, t: string) =>
+    [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  tag(0, 'RIFF');
+  tag(8, 'WAVE');
+  tag(12, 'fmt ');
+  v.setUint32(16, 16, true);
+  v.setUint32(28, 44100 * 4, true);
+  tag(36, 'data');
+  v.setUint32(40, Math.round(seconds * 44100 * 4), true);
+  return b;
+}
 
 const deps = (over: Partial<PeaksDeps> = {}) => {
   const fetchBytes = vi.fn<PeaksDeps['fetchBytes']>(async () => new ArrayBuffer(8));
@@ -14,6 +37,31 @@ const deps = (over: Partial<PeaksDeps> = {}) => {
 };
 
 afterEach(clearPeaksCache);
+
+describe('loadPeaks length limit (F6)', () => {
+  it('uses the output limit', () => expect(MAX_PEAKS_SECONDS).toBe(MAX_AUDIO_SECONDS));
+
+  it('refuses a WAV over 20 min from its header, without decoding', async () => {
+    const decode = vi.fn<PeaksDeps['decode']>();
+    const { d } = deps({ fetchBytes: async () => wavHeader(21 * 60), decode });
+    await expect(loadPeaks('audio/long.wav', 1, d)).rejects.toThrow('longer than 20 min');
+    expect(decode).not.toHaveBeenCalled();
+  });
+
+  it('refuses another container over 20 min after the decode, before the peaks', async () => {
+    const { d, idle } = deps({
+      decode: async () => ({ channels: [new Float32Array(8000 * 61 * 20)], sampleRate: 8000 }),
+    });
+    await expect(loadPeaks('audio/long.mp3', 1, d)).rejects.toThrow('longer than 20 min');
+    expect(idle).not.toHaveBeenCalled();
+    expect(peaksFailure(new Error('longer than 20 min (21 min)'))).toContain('longer than 20 min');
+  });
+
+  it('loads a WAV under the limit', async () => {
+    const { d } = deps({ fetchBytes: async () => wavHeader(60) });
+    await expect(loadPeaks('audio/ok.wav', 1, d)).resolves.toBeDefined();
+  });
+});
 
 describe('loadPeaks', () => {
   it('fetches over rr-audio with the mtime and computes the peaks', async () => {

@@ -1,7 +1,13 @@
 // UX7: Shift while scrubbing snaps the playhead to keys, clip edges and the timeline end.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { FlatRow, Row, RowKey } from './view-model-rows';
-import { collectSnapPoints, SCRUB_SNAP_PX, snapScrubTick, tempoSnapPoints } from './scrub-snap';
+import {
+  collectSnapPoints,
+  releaseHeldScrub,
+  SCRUB_SNAP_PX,
+  snapScrubTick,
+  tempoSnapPoints,
+} from './scrub-snap';
 
 describe('snapScrubTick', () => {
   const pts = [1000, 2000, 3000];
@@ -95,5 +101,21 @@ describe('CA6: beats, bars and extra points', () => {
     const r = snapScrubTick(pts[1]! + 3, pts, 0.01, 8);
     expect(r).toEqual({ tick: pts[1], snapped: true });
     expect(Number.isInteger(r.tick)).toBe(true);
+  });
+});
+
+describe('releaseHeldScrub (F5)', () => {
+  it('sends one seek with scrub false at the last sent tick when a scrub is held', () => {
+    const seek = vi.fn();
+    expect(releaseHeldScrub(true, 480, seek)).toBe(true);
+    expect(seek).toHaveBeenCalledOnce();
+    expect(seek).toHaveBeenCalledWith(480, false);
+  });
+  it('sends nothing when no scrub is held, nothing was sent or there is no transport', () => {
+    const seek = vi.fn();
+    expect(releaseHeldScrub(false, 480, seek)).toBe(false);
+    expect(releaseHeldScrub(true, null, seek)).toBe(false);
+    expect(releaseHeldScrub(true, 480, null)).toBe(false);
+    expect(seek).not.toHaveBeenCalled();
   });
 });
