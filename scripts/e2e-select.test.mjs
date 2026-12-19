@@ -221,6 +221,18 @@ describe('selectE2eSpecs: unmapped app code (0027)', () => {
     expect(r.warnings).toEqual([]);
   });
 
+  it('neighbourhood depth is a parameter: depth 1 keeps only direct importers', () => {
+    const f = 'apps/desktop/src/renderer/src/host/util.ts';
+    const mid = 'apps/desktop/src/renderer/src/host/mid.ts';
+    const edges = {
+      [f]: [mid, 'apps/desktop/src/renderer/src/scene/direct.ts'],
+      [mid]: ['apps/desktop/src/renderer/src/inspector/two-up.ts'],
+    };
+    const r = sel([f], { valueImportersOf: graph(edges), depth: 1 });
+    // scene (1 up) only; p401.spec comes from the inspector area (2 up) and is not selected
+    expect(r.specs).toEqual(['inspector.spec.ts', 'scene-doc.spec.ts', ...SMOKE]);
+  });
+
   it('neighbourhood skips test files that import the changed file', () => {
     const f = 'apps/desktop/src/renderer/src/host/util.ts';
     const r = sel([f], {

@@ -375,7 +375,8 @@ export const smokeOnlyWarning = (f) =>
  * Pure selection. `changed`: repo-relative paths. `specs`: the spec file names that exist.
  * `importers`: from e2eImporters (value imports). `valueImportersOf(f)`: the production files that
  * import f by value (valueImporterGraph). `isTypeOnly(f)`: typeOnlyChecker. `scopeAreas`: declared
- * area names. Returns { all, specs (sorted names), reasons, warnings }.
+ * area names. `depth`: importer levels of the neighbourhood (replays compare depths). Returns
+ * { all, specs (sorted names), reasons, warnings }.
  */
 export function selectE2eSpecs({
   changed,
@@ -385,6 +386,7 @@ export function selectE2eSpecs({
   valueImportersOf = () => [],
   isTypeOnly = () => false,
   scopeAreas = [],
+  depth = NEIGHBOURHOOD_DEPTH,
 }) {
   const exists = new Set(specs);
   const isAllGlob = matcher(map.all);
@@ -454,7 +456,7 @@ export function selectE2eSpecs({
     let near = 0;
     const seen = new Set([f]);
     let frontier = [f];
-    for (let d = 0; d < NEIGHBOURHOOD_DEPTH; d += 1) {
+    for (let d = 0; d < depth; d += 1) {
       const next = [];
       for (const x of frontier) {
         for (const imp of valueImportersOf(x)) {
@@ -515,7 +517,7 @@ export function formatSelection(result, total) {
 }
 
 /** Selection over the real repo (the CLI, and tests / replays that want the real graph). */
-export function selectForRepo(root, changed, { scopeAreas = [] } = {}) {
+export function selectForRepo(root, changed, { scopeAreas = [], depth } = {}) {
   const map = loadAreas(join(root, E2E, 'areas.json'));
   const specs = readdirSync(join(root, E2E)).filter((f) => f.endsWith('.spec.ts'));
   // The production graph is read only when a changed file needs it (unmapped app code).
@@ -532,6 +534,7 @@ export function selectForRepo(root, changed, { scopeAreas = [] } = {}) {
     valueImportersOf,
     isTypeOnly: typeOnlyChecker(root),
     scopeAreas,
+    ...(depth === undefined ? {} : { depth }),
   });
   return { result, total: specs.length };
 }
