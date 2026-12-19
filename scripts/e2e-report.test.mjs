@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { RESULTS_DIR, reportTargets, specSeconds } from './e2e-report.mjs';
+import { RESULTS_DIR, parseReportArgs, reportTargets, specSeconds } from './e2e-report.mjs';
 import { formatScopeDiff, outsideScope } from './agent/scope-diff.mjs';
 
 describe('e2e-report', () => {
@@ -70,5 +70,16 @@ describe('scope-diff', () => {
     const text = formatScopeDiff({ paths, areas: ['scene'] }, ['scripts/other.mjs']);
     expect(text).toContain('declared areas: scene');
     expect(text).toContain('outside: scripts/other.mjs');
+  });
+});
+
+describe('parseReportArgs', () => {
+  it('keeps the report path when --top is absent (it was dropped as index topAt + 1 = 0)', () => {
+    expect(parseReportArgs(['x.json'])).toEqual({ file: 'x.json', top: Infinity });
+  });
+  it('reads --top before or after the path; no path means the default report', () => {
+    expect(parseReportArgs(['--top', '5', 'x.json'])).toEqual({ file: 'x.json', top: 5 });
+    expect(parseReportArgs(['x.json', '--top', '5'])).toEqual({ file: 'x.json', top: 5 });
+    expect(parseReportArgs([])).toEqual({ file: undefined, top: Infinity });
   });
 });

@@ -36,16 +36,23 @@ export function specSeconds(report) {
   return rows.sort((a, b) => b.seconds - a.seconds);
 }
 
+/** CLI arguments `[report.json] [--top N]` -> { file (undefined = default), top }. */
+export function parseReportArgs(args) {
+  const topAt = args.indexOf('--top');
+  if (topAt < 0) return { file: args[0], top: Infinity };
+  const rest = args.filter((_, i) => i !== topAt && i !== topAt + 1);
+  return { file: rest[0], top: Number(args[topAt + 1]) };
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   if (args[0] === 'targets') {
     console.log(reportTargets(args[1] === 'full').join('\n'));
   } else {
-    const topAt = args.indexOf('--top');
-    const top = topAt >= 0 ? Number(args[topAt + 1]) : Infinity;
-    const rest = args.filter((a, i) => i !== topAt && i !== topAt + 1);
+    const parsed = parseReportArgs(args);
+    const top = parsed.top;
     const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-    const file = rest[0] ?? join(root, RESULTS_DIR, 'last-full-report.json');
+    const file = parsed.file ?? join(root, RESULTS_DIR, 'last-full-report.json');
     const rows = specSeconds(JSON.parse(readFileSync(file, 'utf8'))).slice(0, top);
     for (const r of rows)
       console.log(
