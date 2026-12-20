@@ -6,7 +6,7 @@
  * only for the panels UI03 migrates (Hierarchy, Frame Debugger, output chrome) and go with it.
  */
 import type { ReactNode } from 'react';
-import { Button, FieldRow, Tooltip } from '../kit';
+import { Button, FieldRow, Segmented as KitSegmented, Toggle as KitToggle, Tooltip } from '../kit';
 
 export type Tone = 'on' | 'danger';
 
@@ -70,8 +70,34 @@ export function Note(p: { children: ReactNode; tone?: 'warn' | 'error'; testId?:
   );
 }
 
-/** A pressed / unpressed toggle button (`aria-pressed`): the kit Button. `title` is its tooltip. */
+/**
+ * An on / off value: the kit Toggle (vernia-ui Switch, role switch, `aria-checked`). `title` is its
+ * tooltip and its accessible name. The click handler receives no value: callers write `!on`.
+ */
 export function Toggle(p: {
+  on: boolean;
+  onClick: () => void;
+  testId?: string;
+  title?: string;
+  disabled?: boolean;
+}) {
+  const el = (
+    <KitToggle
+      checked={p.on}
+      disabled={p.disabled}
+      aria-label={p.title ?? 'On / off'}
+      data-testid={p.testId}
+      onChange={() => p.onClick()}
+    />
+  );
+  return p.title ? <Tooltip text={p.title}>{el}</Tooltip> : el;
+}
+
+/**
+ * A push button that shows a pressed state (`aria-pressed`) but is not an on / off value: a window
+ * opener, a Learn / Keep mark, fullscreen (inputs.md: aria-pressed for modes and marks). The kit Button.
+ */
+export function PressButton(p: {
   on: boolean;
   onClick: () => void;
   testId?: string;
@@ -94,7 +120,7 @@ export function Toggle(p: {
   );
 }
 
-/** One button per option; the pressed one is `value`. */
+/** Exclusive choice (2 to 4 options): the kit Segmented. */
 export function Segmented<T extends string | number>(p: {
   options: readonly T[];
   value: T | undefined;
@@ -102,25 +128,12 @@ export function Segmented<T extends string | number>(p: {
   label?: (v: T) => string;
   title?: (v: T) => string;
   testId: (v: T) => string;
+  /** Accessible name of the group. */
+  name?: string;
   /** SB07: every option disabled (e.g. a script-driven field in Play). */
   disabled?: boolean;
 }) {
-  return (
-    <>
-      {p.options.map((o) => (
-        <Toggle
-          key={String(o)}
-          on={p.value === o}
-          disabled={p.disabled}
-          onClick={() => p.onPick(o)}
-          testId={p.testId(o)}
-          {...(p.title ? { title: p.title(o) } : {})}
-        >
-          {p.label ? p.label(o) : String(o)}
-        </Toggle>
-      ))}
-    </>
-  );
+  return <KitSegmented {...p} aria-label={p.name ?? 'Options'} />;
 }
 
 /** A titled group of the developer panel. */

@@ -177,13 +177,12 @@ function PostField({ ctx, id, decl }: { ctx: Ctx; id: string; decl: ParamDecl })
         title={`${decl.label} on / off`}
         disabled={readOnly}
         onClick={() => set(!on, `${on ? 'Disable' : 'Enable'} ${decl.label}`)}
-      >
-        {on ? 'on' : 'off'}
-      </Toggle>
+      />
     );
   } else if (decl.type === 'enum') {
     control = (
       <Segmented
+        name={decl.label}
         options={decl.options}
         value={typeof value === 'string' ? value : undefined}
         onPick={(v) => set(v, `Set ${decl.label}`)}
@@ -306,9 +305,7 @@ function EnabledRow({ ctx }: { ctx: Ctx }) {
       title={on ? 'On: click to turn off' : 'Off: click to turn on'}
       disabled={fieldReadOnly(ctx, rolePath(ctx, 'enabled'))}
       onClick={() => void setActorEnabled(ctx.store, ctx.entity.id, !on)}
-    >
-      {on ? 'On' : 'Off'}
-    </Toggle>
+    />
   );
 }
 

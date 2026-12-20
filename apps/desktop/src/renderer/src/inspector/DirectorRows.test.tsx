@@ -148,7 +148,7 @@ describe('Timeline Director rows (TL21)', () => {
     expect(toggle().disabled).toBe(true);
     await push(false);
     expect(toggle().disabled).toBe(false);
-    expect(toggle().getAttribute('aria-pressed')).toBe('false');
+    expect(toggle().getAttribute('aria-checked')).toBe('false');
     await act(async () => toggle().click());
     expect(send).toHaveBeenCalledWith({ type: 'timeline.preview', on: true });
   });
@@ -159,9 +159,9 @@ describe('Timeline Director rows (TL21)', () => {
     await push(false);
     request.mockClear();
     await push(true);
-    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    expect(toggle().getAttribute('aria-checked')).toBe('true');
     await push(false);
-    expect(toggle().getAttribute('aria-pressed')).toBe('false');
+    expect(toggle().getAttribute('aria-checked')).toBe('false');
     // a director the output no longer lists (disabled / removed) disables the toggle again
     await push(true, false);
     expect(toggle().disabled).toBe(true);

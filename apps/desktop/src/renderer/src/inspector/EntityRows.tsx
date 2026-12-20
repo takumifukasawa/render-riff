@@ -90,7 +90,7 @@ import {
 } from '../kit';
 import { SCENE_RESTART_COMMAND } from '../ui/restart-commands';
 import { clampProp, colorOfHex, hexOfColor, numberStepOf, refOptions } from './prop-values';
-import { Note, Readout, Row, Toggle } from './controls';
+import { Note, PressButton, Readout, Row, Toggle } from './controls';
 import { DirectorPreviewRow, DirectorTimelineRow } from './DirectorRows';
 import {
   ADD_COMPONENT_ROW,
@@ -638,9 +638,7 @@ function EnabledToggle({ ctx, type }: { ctx: EntityRowCtx; type: string }) {
       title={on ? 'On: click to turn off' : 'Off: click to turn on'}
       disabled={fieldReadOnly(ctx, rolePath(ctx, 'enabled'))}
       onClick={() => void setActorEnabled(ctx.store, ctx.entity.id, !on)}
-    >
-      {on ? 'On' : 'Off'}
-    </Toggle>
+    />
   );
 }
 
@@ -674,9 +672,7 @@ function CastShadowsToggle({ ctx }: { ctx: EntityRowCtx }) {
           on ? 'Light: no shadows' : 'Light: cast shadows',
         )
       }
-    >
-      {on ? 'On' : 'Off'}
-    </Toggle>
+    />
   );
 }
 
@@ -1391,9 +1387,7 @@ function ComponentEnabledToggle({ ctx, type }: { ctx: EntityRowCtx; type: string
       title={on ? 'On: click to turn off' : 'Off: click to turn on'}
       disabled={ctx.readOnly || item === undefined}
       onClick={() => void (item && setComponentEnabled(ctx.store, ctx.entity.id, item.id, !on))}
-    >
-      {on ? 'On' : 'Off'}
-    </Toggle>
+    />
   );
 }
 
@@ -1672,9 +1666,7 @@ function PropControl({ ctx, type, meta }: { ctx: EntityRowCtx; type: string; met
           title={on ? 'On: click to turn off' : 'Off: click to turn on'}
           disabled={readOnly}
           onClick={() => set(!on)}
-        >
-          {on ? 'On' : 'Off'}
-        </Toggle>
+        />
       );
     }
     case 'string':
@@ -1804,7 +1796,7 @@ function KeepButton({ ctx, path, rowKey }: { ctx: EntityRowCtx; path: ScenePath;
   const mark = { id: ctx.entity.id, path };
   const on = isKept(ctx.keep ?? [], mark);
   return (
-    <Toggle
+    <PressButton
       on={on}
       testId={`inspector-keep-${rowKey}`}
       title={
@@ -1821,7 +1813,7 @@ function KeepButton({ ctx, path, rowKey }: { ctx: EntityRowCtx; path: ScenePath;
       }
     >
       Keep
-    </Toggle>
+    </PressButton>
   );
 }
 

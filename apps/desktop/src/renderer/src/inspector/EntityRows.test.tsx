@@ -186,7 +186,7 @@ describe('component enabled toggle (SA05b)', () => {
       root.render(<EntityRow section={sec} rowKey="component-enabled" label="Enabled" ctx={ctx} />),
     );
     const t = field('inspector-component-enabled-mv');
-    expect(t.getAttribute('aria-pressed')).toBe('true');
+    expect(t.getAttribute('aria-checked')).toBe('true');
     act(() => t.click());
     const stored = store.doc.scene.entities[0]!.components[0]!.data as { enabled?: boolean };
     expect(stored.enabled).toBe(false);

@@ -141,7 +141,7 @@ test('SC05: the F1 demo scene: MIDI motion, Orbit + VFX burst on a note, iPhone 
     await expect.poll(cubeY, { timeout: 20_000 }).toBe(0);
     const toggle = editor.getByTestId('midi-keymap-toggle');
     await toggle.click();
-    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(toggle).toHaveAttribute('aria-checked', 'true');
     await view.focus();
     await editor.keyboard.press('0');
     await expect.poll(cubeY).toBeCloseTo(2, 6);

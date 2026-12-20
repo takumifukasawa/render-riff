@@ -22,6 +22,7 @@ export function RenderResolutionControl({ testId = 'render-resolution' }: { test
   return (
     <>
       <Segmented
+        name="Render resolution"
         options={RENDER_RESOLUTION_PRESETS}
         value={render?.preset}
         onPick={(p) => send({ type: 'render.resolution', preset: p })}

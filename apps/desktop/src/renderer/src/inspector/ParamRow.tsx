@@ -213,13 +213,12 @@ export function ParamRow({ row, value }: { row: ParamRowSpec; value: unknown }) 
         testId={`param-${paramKey(row.id)}`}
         title={`${d.label} on / off (${row.id})`}
         onClick={() => send(row.id, !on)}
-      >
-        {on ? 'on' : 'off'}
-      </Toggle>
+      />
     );
   } else if (d.type === 'enum') {
     control = (
       <Segmented
+        name={d.label}
         options={d.options}
         value={typeof value === 'string' ? value : undefined}
         onPick={(v) => send(row.id, v)}

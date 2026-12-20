@@ -55,9 +55,7 @@ export function DeveloperPanel({ debugOpen, onToggleDebug, samples }: DeveloperP
             testId="developer-capture-debug"
             title="Capture debug view in the output window (Cmd/Ctrl+Shift+D)"
             onClick={onToggleDebug}
-          >
-            {debugOpen ? 'on' : 'off'}
-          </Toggle>
+          />
         </Row>
       </Group>
       <Group title="Failures" testId="developer-failures">

@@ -92,8 +92,6 @@ export function DirectorPreviewRow(p: { ctx: EntityRowCtx; type: string }) {
       disabled={disabled}
       title={toggle.reason ?? (toggle.on ? 'On: click to turn off' : 'Off: click to turn on')}
       onClick={click}
-    >
-      {toggle.on ? 'On' : 'Off'}
-    </Toggle>
+    />
   );
 }

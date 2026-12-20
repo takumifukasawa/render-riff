@@ -16,7 +16,7 @@ import {
 import { getKeymapPrefsStore, setKeymapPrefs, useKeymapPrefs } from '../midi/keymap-prefs';
 import { DEFAULT_MIDI_TARGETS, MIDI_BINDABLE_TARGETS } from '../midi/targets';
 import { Button, ScrollArea, TextField, Tooltip } from '../kit';
-import { Toggle } from './controls';
+import { PressButton, Toggle } from './controls';
 
 export function MidiDeviceControl() {
   const state = useEngineEvent('midi.state');
@@ -52,14 +52,14 @@ export function MidiSlotControl({ slot }: { slot: number }) {
       <span className="rr-readout rr-readout-slot">
         {b ? `ch${b.channel + 1} cc${b.cc}` : 'no CC'}
       </span>
-      <Toggle
+      <PressButton
         on={learning}
         testId={`midi-learn-${slot}`}
         title={`Learn slot ${slot + 1}: click, then move a knob${learning ? ' (learning; click to cancel)' : ''}`}
         onClick={() => getEngineClient().send({ type: 'midi.learn', slot: learning ? null : slot })}
       >
         {learning ? 'learning' : 'learn'}
-      </Toggle>
+      </PressButton>
       <Tooltip text={target ?? 'unbound'}>
         <span className="rr-readout rr-readout-muted rr-truncate rr-grow-line">
           {target ?? 'unbound'}
@@ -108,9 +108,7 @@ export function MidiKeymapToggle() {
       testId="midi-keymap-toggle"
       title={`Keyboard as a MIDI device while the editor's Game view has focus (not the output window). Keys: ${summarizeMidiKeymap(prefs.keymap ?? DEFAULT_MIDI_KEYMAP)}`}
       onClick={() => setKeymapPrefs(getKeymapPrefsStore(), { enabled: !prefs.enabled })}
-    >
-      {prefs.enabled ? 'on' : 'off'}
-    </Toggle>
+    />
   );
 }
 
