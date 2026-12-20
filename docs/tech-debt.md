@@ -208,3 +208,8 @@ RR3: the e2e now measures control and treatment as alternating pairs (up to 3, o
 
 ## 2026-12-13 Record: inspector start on a stale stamp, unguarded echo
 Within 1-3 frames after a timeline commit or a selection change the frame's stamp is stale (RR4 guard). The gizmo waits / refuses (TBR3b rule), but an inspector press then starts from the document (authored) value, not the held one: a scrub can jump and U4's changed-channel test compares against the wrong start. `echoLive` (`timeline/record-session.ts`) also reads `stampTickOf` without the guard. Fix if seen: give the inspector the gizmo's wait rule (or the last fresh held value as start) and pass the guard in `echoLive`.
+
+## 2026-12-21 design-ref baselines can go stale without failing
+- `apps/desktop/e2e/design-ref.spec.ts:21` `SHOT = { maxDiffPixelRatio: 0.002 }` lets a small change on a dark screen pass, so a baseline can keep an old look: `screen-details-mesh` still showed the pre-VectorField Transform after DG6 (found by a before/after capture, regenerated in R5 with 12 more drifted baselines).
+- `--update-snapshots` does not rewrite a baseline that is within tolerance: delete the png and run the spec twice to regenerate it.
+- Fix options: a per-screen pixel count limit instead of a ratio, or a lower ratio for the small `screen-details-*` frames.
