@@ -2,7 +2,7 @@
 
 - Date: 2026-12-16
 - Status: adopted (2026-12-16; user accepted the recommended order; the package will be published (user, 2026-12-16); name and licence open)
-- Related: 0003 (no backdrop blur, bundled fonts), 0013 (Inspector sizes), 0017 (layout stability), plans [ui-lab](../plans/active/ui-lab.md), [ui-design-research](../plans/active/ui-design-research.md), [ui-kit-package](../plans/active/ui-kit-package.md)
+- Related: 0003 (no backdrop blur, bundled fonts), 0013 (Inspector sizes), 0017 (layout stability), plans [ui-lab](../plans/completed/ui-lab.md), [ui-design-research](../plans/active/ui-design-research.md), [ui-kit-package](../plans/active/ui-kit-package.md)
 
 ## Context
 
