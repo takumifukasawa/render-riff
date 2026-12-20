@@ -73,12 +73,13 @@
 
 | ID | 内容 | 依存 | モデル | 状態 |
 |---|---|---|---|---|
-| K1 | Geist の同梱、高さ 18 px・文字 11 px のトークン、密度の段をなくす、vernia-ui のテーマのルートを `<html>` に、決定 0013 / 0041 の改訂、基準画像の作り直し | なし | opus | 未着手 |
-| K2 | kit の NumberField / Spinbutton の中身を vernia-ui の NumberField に（`VerniaNumberField` を畳み込む） | K1 | sonnet | 未着手 |
-| K3 | kit の ColorField の中身を vernia-ui の ColorField に | K1 | sonnet | 未着手 |
-| K4 | kit の Button / IconButton の中身を vernia-ui に（0.3.0） | K1、0.3.0 | sonnet | 未着手 |
+| W0 | `wt-new.sh` / `wt-merge.sh` を linked worktree の統括から使えるようにする | なし | sonnet | 済み |
+| K1 | Geist の同梱、高さ 18 px・文字 11 px のトークン、密度の段をなくす、vernia-ui のテーマのルートを `<html>` に、決定 0013 / 0041 の改訂、基準画像の作り直し | なし | opus | 済み |
+| K2 | kit の NumberField / Spinbutton の中身を vernia-ui の NumberField に（`VerniaNumberField` を畳み込む） | K1 | sonnet | 実装中 |
+| K3 | kit の ColorField の中身を vernia-ui の ColorField に | K1 | sonnet | 実装中 |
+| K4 | kit の Button / IconButton の中身を vernia-ui に（0.3.0） | K1、0.3.0 | sonnet | 実装中 |
 | K5 | TextField、Checkbox / Toggle（mixed）、2 択の切り替え（Segmented）（0.3.0） | K1、K4 | sonnet | 未着手 |
-| K6 | Inspector の Position / Rotation / Scale を VectorField に（0.3.0） | K2、K4 | sonnet | 未着手 |
+| K6 | Inspector の Position / Rotation / Scale を VectorField に（0.3.0。Scale は比率ロック `lock` / `onLockChange` を使う） | K2、K4 | sonnet | 未着手 |
 
 0.4.0 以降の部品（Tooltip、Select、Menu、Popover、Dialog、Tabs など）は、vernia-ui の公開に合わせて後でタスクにする。
 
@@ -91,3 +92,7 @@
 ## 進捗
 
 - 2026-12-20: 計画を作り、kit と vernia-ui の対応を調べた。vernia-ui 側の部品づくりを vernia-ui のセッションに渡した。
+- 2026-12-20: vernia-ui 0.3.0 が npm に公開された（VectorField に比率ロック `lock` / `onLockChange` が加わった）。公開前のソースを alias で読む案は、新しい export が tsc で型エラーになるので採らなかった。
+- 2026-12-20: W0。統括の worktree が linked worktree でも `wt-new.sh` / `wt-merge.sh` が動くようにした（`scripts/agent/wt-lib.sh`）。51b27d4a で取り込み、新しい `wt-merge.sh` の初回の実行で取り込みと片付けまで通った。
+- 2026-12-20: K1（dc90b9d5）。Geist 1.10.0 を同梱し Inter を外した。高さのトークンは `--vj-size-control`（18 px）の 1 つ、文字は 11 px、vernia-ui のテーマのルートは `<html>`（`kit/vernia-theme.ts`）。決定 0013 / 0041 を改めた。基準画像 77 枚を作り直し、Density の 1 枚を消した。18 px で窮屈な所: ヘッダーのレイアウトのタブが「Fix…」「Sc…」に切れる、Inspector の行の間隔が 18 px の欄に対して広いまま、ドックのタブ（26 px）とヘッダー（40 px）は変えていない。
+- 2026-12-20: K2・K3・K4 を worktree で並列に開始した（起点 51b27d4a）。
