@@ -2,46 +2,36 @@
  * TimelineModeToggle (CE-kit, decision 0033 U1): the "Dope | Curves" pair of the Timeline panel.
  * Inside it is vernia-ui's Segmented (K5): a radiogroup of two radio buttons, `aria-checked` marks
  * the current view. A click on the current view reports nothing (the toggle keeps selection,
- * playhead and zoom, so a no-op must not run). vernia-ui's items take no pass-through props, so the
- * buttons are tagged `data-mode` / `data-unit` here (the selectors of the specs). A tooltip per item
- * is not possible, so one Tooltip on the pair names both.
+ * playhead and zoom, so a no-op must not run). Since vernia-ui 0.3.2 each item carries its own
+ * `tip` and `data-mode` / `data-unit` (the selectors of the specs).
  */
-import { useLayoutEffect, useRef } from 'react';
 import { Segmented } from 'vernia-ui';
-import { Tooltip } from './Tooltip';
 
-/** The pair: a wrapper (test id, layout) over Segmented, its buttons tagged `data-<attr>=<id>`. */
+type PairItem<T extends string> = { id: T; label: string; tip: string };
+
+/** The pair: a wrapper (test id, layout) over Segmented; every item has `data-<attr>=<id>`. */
 function SegmentedPair<T extends string>(p: {
   label: string;
   attr: 'data-mode' | 'data-unit';
-  items: readonly { id: T; label: string }[];
+  items: readonly PairItem<T>[];
   value: T;
   onChange: (id: T) => void;
   disabled?: boolean;
-  tip: string;
   testId?: string;
 }) {
-  const host = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    host.current?.querySelectorAll<HTMLElement>('button').forEach((b, i) => {
-      const id = p.items[i]?.id;
-      if (id !== undefined) b.setAttribute(p.attr, id);
-    });
-  });
+  const items = p.items.map((it) => ({ ...it, [p.attr]: it.id }));
   return (
-    <Tooltip text={p.tip}>
-      <span ref={host} className="rr-tl-mode" data-testid={p.testId}>
-        <Segmented
-          aria-label={p.label}
-          items={p.items}
-          value={p.value}
-          disabled={p.disabled}
-          onChange={(id) => {
-            if (id !== p.value) p.onChange(id as T);
-          }}
-        />
-      </span>
-    </Tooltip>
+    <span className="rr-tl-mode" data-testid={p.testId}>
+      <Segmented
+        aria-label={p.label}
+        items={items}
+        value={p.value}
+        disabled={p.disabled}
+        onChange={(id) => {
+          if (id !== p.value) p.onChange(id as T);
+        }}
+      />
+    </span>
   );
 }
 
@@ -54,9 +44,9 @@ export type TimelineModeToggleProps = {
   testId?: string;
 };
 
-const MODES: { id: TimelineMode; label: string }[] = [
-  { id: 'dope', label: 'Dope' },
-  { id: 'curves', label: 'Curves' },
+const MODES: PairItem<TimelineMode>[] = [
+  { id: 'dope', label: 'Dope', tip: 'Dope sheet: clips and keys' },
+  { id: 'curves', label: 'Curves', tip: 'Curve editor: values over time' },
 ];
 
 export function TimelineModeToggle({ mode, onMode, disabled, testId }: TimelineModeToggleProps) {
@@ -68,7 +58,6 @@ export function TimelineModeToggle({ mode, onMode, disabled, testId }: TimelineM
       value={mode}
       onChange={onMode}
       disabled={disabled}
-      tip="Dope sheet: clips and keys | Curve editor: values over time"
       testId={testId}
     />
   );
@@ -86,9 +75,9 @@ export type TimelineUnitToggleProps = {
   testId?: string;
 };
 
-const UNITS: { id: TimeUnit; label: string }[] = [
-  { id: 'frames', label: 'Frames' },
-  { id: 'beats', label: 'Beats' },
+const UNITS: PairItem<TimeUnit>[] = [
+  { id: 'frames', label: 'Frames', tip: 'Ruler and snap in display frames' },
+  { id: 'beats', label: 'Beats', tip: 'Bars and beats, snap to a quarter beat' },
 ];
 
 /**
@@ -108,15 +97,12 @@ export function TimelineUnitToggle({
     <SegmentedPair
       label="Time unit"
       attr="data-unit"
-      items={UNITS}
+      items={UNITS.map((u) =>
+        u.id === 'beats' && disabled && disabledTip ? { ...u, tip: disabledTip } : u,
+      )}
       value={unit}
       onChange={onUnit}
       disabled={disabled}
-      tip={
-        disabled && disabledTip
-          ? disabledTip
-          : 'Frames: ruler and snap in display frames | Beats: bars and beats, snap to a quarter beat'
-      }
       testId={testId}
     />
   );

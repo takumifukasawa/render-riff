@@ -148,7 +148,7 @@ describe('Checkbox / Toggle: label, name, disabled', () => {
     );
     expect(q('[data-testid="c"]').getAttribute('aria-label')).toBe('Grid');
     expect(q('[data-testid="t"]').getAttribute('aria-label')).toBe('Mute');
-    act(() => (document.querySelector('.rr-check-label') as HTMLElement).click());
+    act(() => (document.querySelector('.vn-toggle-text') as HTMLElement).click());
     expect(calls).toEqual([true]);
     act(() => q('[data-testid="d"]').click());
     expect(calls).toEqual([true]);

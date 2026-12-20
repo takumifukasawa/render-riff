@@ -440,15 +440,14 @@ textarea {
   border-radius: 999px;
 }
 
-.rr-check-label {
-  cursor: pointer;
-  user-select: none;
+/* the label is vernia-ui's span.vn-toggle-text; it may shrink to an ellipsis (.rr-truncate inside) */
+.rr-check .vn-toggle-row {
+  min-width: 0;
+  max-width: 100%;
 }
-.rr-check[data-disabled] {
-  color: var(--vj-panel-fg-inert);
-}
-.rr-check[data-disabled] .rr-check-label {
-  cursor: not-allowed;
+.rr-check .vn-toggle-text {
+  min-width: 0;
+  overflow: hidden;
 }
 
 /* slider */
