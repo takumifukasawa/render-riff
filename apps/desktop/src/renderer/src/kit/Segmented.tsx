@@ -24,16 +24,21 @@ export function Segmented<T extends string | number>(p: SegmentedProps<T>) {
     ...(p.title ? { tip: p.title(o) } : {}),
     'data-testid': p.testId(o),
   }));
+  // The kit strip never shrinks (items are `flex: none`, 12 px padding): a 4 to 5 option strip
+  // (render resolution, monitor rate) overflowed the 270 px drawer inspector at 760 px wide, so
+  // the items may shrink and share the width.
   return (
-    <VerniaSegmented
-      aria-label={p['aria-label']}
-      items={items}
-      value={p.value === undefined ? '' : String(p.value)}
-      disabled={p.disabled}
-      onChange={(id) => {
-        const o = p.options.find((x) => String(x) === id);
-        if (o !== undefined && o !== p.value) p.onPick(o);
-      }}
-    />
+    <div className="min-w-0 [&_.vn-seg-item]:min-w-0 [&_.vn-seg-item]:flex-initial!">
+      <VerniaSegmented
+        aria-label={p['aria-label']}
+        items={items}
+        value={p.value === undefined ? '' : String(p.value)}
+        disabled={p.disabled}
+        onChange={(id) => {
+          const o = p.options.find((x) => String(x) === id);
+          if (o !== undefined && o !== p.value) p.onPick(o);
+        }}
+      />
+    </div>
   );
 }

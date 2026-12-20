@@ -254,7 +254,7 @@ test('the inspector toggle switches a component in Play: disabled freezes its la
   await editor.getByTestId('hierarchy-row-sa05b-cube').click();
   const toggle = editor.getByTestId('inspector-component-enabled-sw');
   await expect(toggle).toBeVisible({ timeout: 10_000 });
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
   // the swinger's world-box centre along x (the other cubes sit elsewhere in z)
   const swingX = () =>
     hook.page.evaluate(() => {
@@ -277,29 +277,29 @@ test('the inspector toggle switches a component in Play: disabled freezes its la
   await expect.poll(async () => (await swingX()) !== a, { timeout: 15_000 }).toBe(true);
   // disable: frozen at its last write
   await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await hook.waitFrames(5);
   const frozen = await swingX();
   await hook.waitFrames(40);
   expect(await swingX()).toBe(frozen);
   // enable: resumes
   await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
   await expect.poll(async () => (await swingX()) !== frozen, { timeout: 15_000 }).toBe(true);
   // disable again, then Stop: the Play edit is dropped (the authored component is enabled again)
   await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await editor.getByTestId('header-stop').click();
   await expect.poll(() => outputPlaying(hook)).toBe(false);
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true', { timeout: 10_000 });
+  await expect(toggle).toHaveAttribute('aria-checked', 'true', { timeout: 10_000 });
   expect(await authoredEnabled()).toBeNull();
 
   // Edit: a normal undoable scene edit
   await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
   expect(await authoredEnabled()).toBe(false);
   await editor.keyboard.press('ControlOrMeta+z');
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
 });
 
 // SA07 (decision 0022 C "Keep this value", 0023): values chosen in Play are written to the
