@@ -1,4 +1,4 @@
-/** Slider: value <-> position maths, the keyboard steps and the typed value. */
+/** Slider: snapping a NumberField edit to the step and the shown text. */
 
 export type SliderRange = { min: number; max: number; step: number };
 
@@ -20,64 +20,24 @@ export function snapValue(v: number, r: SliderRange): number {
   return Math.min(r.max, Math.max(r.min, Number(snapped.toFixed(d))));
 }
 
-/** 0..1 position of a value. */
-export function ratioOf(v: number, r: SliderRange): number {
-  if (r.max <= r.min) return 0;
-  return Math.min(1, Math.max(0, (v - r.min) / (r.max - r.min)));
-}
-
-/** The value at a 0..1 position (snapped). */
-export function valueAtRatio(ratio: number, r: SliderRange): number {
-  return snapValue(r.min + Math.min(1, Math.max(0, ratio)) * (r.max - r.min), r);
-}
-
-/** The pointer's 0..1 position along a track. */
-export function ratioFromPointer(clientX: number, left: number, width: number): number {
-  return width <= 0 ? 0 : Math.min(1, Math.max(0, (clientX - left) / width));
-}
-
 /**
- * The new value after a key: arrows = one step (Shift = ten), Page Up / Down = ten steps, Home /
- * End = min / max. Null = not a slider key.
+ * The value a NumberField edit means for the Slider: snapped to the step. A key step of the field
+ * (1 % of the range) smaller than the Slider's step moves one step instead of snapping back.
  */
-export function sliderKeyValue(
-  key: string,
-  shift: boolean,
-  v: number,
-  r: SliderRange,
-): number | null {
-  const big = (r.step > 0 ? r.step : (r.max - r.min) / 100) * 10;
-  const one = r.step > 0 ? r.step : (r.max - r.min) / 100;
-  switch (key) {
-    case 'ArrowRight':
-    case 'ArrowUp':
-      return snapValue(v + (shift ? big : one), r);
-    case 'ArrowLeft':
-    case 'ArrowDown':
-      return snapValue(v - (shift ? big : one), r);
-    case 'PageUp':
-      return snapValue(v + big, r);
-    case 'PageDown':
-      return snapValue(v - big, r);
-    case 'Home':
-      return r.min;
-    case 'End':
-      return r.max;
-    default:
-      return null;
-  }
+export function slideTo(raw: number, current: number, r: SliderRange): number {
+  const v = snapValue(raw, r);
+  if (v !== current || raw === current || !(r.step > 0)) return v;
+  const keyStep = (r.max - r.min) / 100;
+  if (Math.abs(Math.abs(raw - current) - keyStep) > keyStep * 1e-6) return v;
+  return snapValue(current + Math.sign(raw - current) * r.step, r);
 }
 
-/** A typed value ("0.5", " 3 ") -> the clamped, snapped number; null when it is not a number. */
-export function parseTypedValue(text: string, r: SliderRange): number | null {
-  const t = text.trim();
-  if (t === '' || !/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(t)) return null;
-  const v = Number(t);
-  return Number.isFinite(v) ? snapValue(v, r) : null;
+/** Decimals shown for a range: the step's (or min's), at most 6. */
+export function precisionOf(r: SliderRange): number {
+  return Math.min(Math.max(decimals(r.step), decimals(r.min)), 6);
 }
 
 /** The text shown for a value (no float noise, at most the step's decimals). */
 export function formatValue(v: number, r: SliderRange): string {
-  const d = Math.max(decimals(r.step), decimals(r.min));
-  return v.toFixed(Math.min(d, 6));
+  return v.toFixed(precisionOf(r));
 }

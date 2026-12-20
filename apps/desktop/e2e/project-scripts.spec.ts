@@ -269,9 +269,9 @@ test('project components in the editor: Add Component, props, Play, Keep after S
     hook.page.evaluate(
       () => window.__renderRiffTest!.scripts!.patch()['sb03-cube']?.transform?.t ?? null,
     );
-  // SB03b: a number with both bounds is a slider; its typed value is the `-input` field
+  // SB03b: a number with both bounds is a slider; its typed value is typed into the bar field (a click turns it into the input)
   const typeNumber = async (testId: string, v: string) => {
-    await editor.getByTestId(`${testId}-input`).click();
+    await editor.getByTestId(`${testId}-slider`).click();
     await editor.keyboard.press('ControlOrMeta+a');
     await editor.keyboard.type(v);
     await editor.keyboard.press('Enter');
@@ -434,7 +434,7 @@ test('prop controls follow the definition (slider = one undo step); a changed sc
     // both bounds: a slider with its typed value; one bound or none (mode): a number field
     const track = editor.getByTestId('inspector-prop-spin-speed-slider');
     await expect(track).toHaveAttribute('aria-valuenow', '2');
-    await expect(editor.getByTestId('inspector-prop-spin-speed-input')).toHaveValue('2.0');
+    await expect(track).toHaveAttribute('aria-valuetext', '2.0');
     await expect(editor.getByTestId('inspector-prop-spin-mode')).toHaveAttribute(
       'role',
       'spinbutton',

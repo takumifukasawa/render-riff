@@ -249,7 +249,7 @@ test('inspector controls are at least the 18 px control height (decision 0013 K1
     const small = await ins.evaluate((root) =>
       [
         ...root.querySelectorAll<HTMLElement>(
-          'button, [role="slider"], [role="combobox"], input[type="text"]',
+          'button, [role="spinbutton"], [role="combobox"], input[type="text"]',
         ),
       ]
         .filter((el) => el.offsetParent !== null)

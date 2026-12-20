@@ -178,44 +178,79 @@ describe('TextField', () => {
   });
 });
 
-describe('Slider', () => {
+const ptr = (type: string, x: number): Event => {
+  const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, button: 0 });
+  Object.defineProperty(e, 'pointerId', { value: 1 });
+  return e;
+};
+const fire = (el: Element, e: Event) => act(() => void el.dispatchEvent(e));
+const typeInto = (input: HTMLInputElement, text: string) =>
+  act(() => {
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    set.call(input, text);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+
+describe('Slider (the kit NumberField with a range, R7)', () => {
   function Demo() {
     const [v, setV] = useState(0.5);
     return <Slider label="Gain" min={0} max={1} step={0.1} value={v} onChange={setV} testId="g" />;
   }
-  it('exposes aria-valuenow; arrows / Home / End change it', () => {
+  it('exposes the range and valuetext; arrows move one step', () => {
     render(<Demo />);
-    const s = q('[role="slider"]');
+    const s = q('[data-testid="g-slider"]');
+    expect(s.getAttribute('role')).toBe('spinbutton');
     expect(s.getAttribute('aria-valuenow')).toBe('0.5');
     expect(s.getAttribute('aria-valuemin')).toBe('0');
-    key(s, 'ArrowRight');
+    expect(s.getAttribute('aria-valuemax')).toBe('1');
+    expect(s.getAttribute('aria-valuetext')).toBe('0.5');
+    key(s, 'ArrowUp'); // the field's key step is 1 % of the range, below the step: one step
     expect(s.getAttribute('aria-valuenow')).toBe('0.6');
-    key(s, 'End');
-    expect(s.getAttribute('aria-valuenow')).toBe('1');
-    key(s, 'Home');
-    expect(s.getAttribute('aria-valuenow')).toBe('0');
+    key(s, 'ArrowDown');
+    key(s, 'ArrowDown');
+    expect(s.getAttribute('aria-valuenow')).toBe('0.4');
+    expect(q('.vn-num-bar')).toBeTruthy(); // the bar is the value
   });
-  it('the typed value commits on Enter, junk reverts', () => {
+  it('valueText feeds aria-valuetext', () => {
+    render(
+      <Slider
+        label="Gain"
+        min={0}
+        max={1}
+        step={0.1}
+        value={0.5}
+        valueText={(v) => `${v * 100} %`}
+        onChange={() => {}}
+        testId="g"
+      />,
+    );
+    expect(q('[data-testid="g-slider"]').getAttribute('aria-valuetext')).toBe('50 %');
+  });
+  it('a click types: Enter commits (snapped, clamped), junk reverts, Escape reverts', () => {
     render(<Demo />);
-    const input = q<HTMLInputElement>('[data-testid="g-input"]');
-    const type = (text: string) =>
-      act(() => {
-        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
-        set.call(input, text);
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-      });
-    type('0.9');
+    const open = () => {
+      fire(q('[data-testid="g-slider"]'), ptr('pointerdown', 0));
+      fire(q('[data-testid="g-slider"]'), ptr('pointerup', 0));
+      return q<HTMLInputElement>('input');
+    };
+    let input = open();
+    typeInto(input, '0.93');
     key(input, 'Enter');
-    expect(q('[role="slider"]').getAttribute('aria-valuenow')).toBe('0.9');
-    type('abc');
+    expect(q('[data-testid="g-slider"]').getAttribute('aria-valuenow')).toBe('0.9');
+    input = open();
+    typeInto(input, 'abc');
     key(input, 'Enter');
-    expect(q('[role="slider"]').getAttribute('aria-valuenow')).toBe('0.9');
-    expect(input.value).toBe('0.9');
+    expect(q('[data-testid="g-slider"]').getAttribute('aria-valuenow')).toBe('0.9');
+    input = open();
+    typeInto(input, '0.2');
+    key(input, 'Escape');
+    expect(q('[data-testid="g-slider"]').getAttribute('aria-valuenow')).toBe('0.9');
+    input = open();
+    typeInto(input, '7');
+    key(input, 'Enter');
+    expect(q('[data-testid="g-slider"]').getAttribute('aria-valuenow')).toBe('1');
   });
-});
-
-describe('Slider (SB03b)', () => {
-  it('Enter commits a typed value once (its blur does not commit it again)', () => {
+  it('a typed value is committed once', () => {
     const calls: number[] = [];
     render(
       <Slider
@@ -228,18 +263,64 @@ describe('Slider (SB03b)', () => {
         testId="g"
       />,
     );
-    const input = q<HTMLInputElement>('[data-testid="g-input"]');
-    act(() => input.focus());
-    act(() => {
-      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
-      set.call(input, '0.9');
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    const s = q('[data-testid="g-slider"]');
+    fire(s, ptr('pointerdown', 0));
+    fire(s, ptr('pointerup', 0));
+    const input = q<HTMLInputElement>('input');
+    typeInto(input, '0.9');
     key(input, 'Enter');
     expect(calls).toEqual([0.9]);
   });
-  it('a pointer drag is bracketed by onDragStart / onDragEnd; keys are not', () => {
+  it('one drag is bracketed by onDragStart / onDragEnd (one undo step); Escape puts the value back', () => {
     const log: string[] = [];
+    function Owner() {
+      const [v, setV] = useState(0.5);
+      return (
+        <Slider
+          label="Gain"
+          min={0}
+          max={1}
+          step={0.1}
+          value={v}
+          onChange={(n) => {
+            log.push(`c${n}`);
+            setV(n);
+          }}
+          onDragStart={() => log.push('start')}
+          onDragEnd={() => log.push('end')}
+          testId="g"
+        />
+      );
+    }
+    render(<Owner />);
+    const s = q('[data-testid="g-slider"]');
+    s.setPointerCapture = () => {};
+    s.getBoundingClientRect = () => ({ left: 0, width: 100, top: 0, height: 10 }) as DOMRect;
+    fire(s, ptr('pointerdown', 20));
+    fire(s, ptr('pointermove', 60));
+    fire(s, ptr('pointermove', 80));
+    fire(s, ptr('pointerup', 80));
+    expect(log.filter((l) => l === 'start')).toHaveLength(1);
+    expect(log.filter((l) => l === 'end')).toHaveLength(1);
+    expect(log[0]).toBe('start');
+    expect(log.at(-1)).toBe('end');
+    expect(log.slice(1, -1).every((l) => l.startsWith('c'))).toBe(true);
+    key(s, 'ArrowUp'); // keys are not bracketed
+    expect(log.at(-1)).not.toBe('end');
+    expect(log.filter((l) => l === 'start')).toHaveLength(1);
+
+    log.length = 0;
+    const before = s.getAttribute('aria-valuenow');
+    fire(s, ptr('pointerdown', 20));
+    fire(s, ptr('pointermove', 60));
+    fire(s, ptr('pointermove', 90));
+    key(s, 'Escape');
+    expect(s.getAttribute('aria-valuenow')).toBe(before);
+    expect(log.at(-1)).toBe('end');
+    expect(log.filter((l) => l === 'end')).toHaveLength(1);
+  });
+  it('disabled: no spinbutton keys change the value', () => {
+    const calls: number[] = [];
     render(
       <Slider
         label="Gain"
@@ -247,25 +328,15 @@ describe('Slider (SB03b)', () => {
         max={1}
         step={0.1}
         value={0.5}
-        onChange={(v) => log.push(`c${v}`)}
-        onDragStart={() => log.push('start')}
-        onDragEnd={() => log.push('end')}
+        disabled
+        onChange={(v) => calls.push(v)}
         testId="g"
       />,
     );
-    const track = q('[role="slider"]');
-    track.getBoundingClientRect = () => ({ left: 0, width: 100 }) as DOMRect;
-    const ptr = (type: string, x: number) =>
-      act(() => {
-        track.dispatchEvent(new MouseEvent(type, { clientX: x, button: 0, bubbles: true }));
-      });
-    ptr('pointerdown', 20);
-    ptr('pointermove', 80);
-    ptr('pointerup', 80);
-    ptr('pointerup', 80);
-    expect(log).toEqual(['start', 'c0.2', 'c0.8', 'end']);
-    key(track, 'End');
-    expect(log.at(-1)).toBe('c1');
+    const s = q('[data-testid="g-slider"]');
+    key(s, 'ArrowUp');
+    expect(calls).toEqual([]);
+    expect(s.getAttribute('aria-disabled')).toBe('true');
   });
 });
 

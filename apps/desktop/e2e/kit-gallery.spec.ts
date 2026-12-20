@@ -58,17 +58,17 @@ test('kit gallery: Select, Checkbox, Slider, Menu, Tooltip by keyboard', async (
     await g.keyboard.press('Space');
     await expect(sw).toHaveAttribute('aria-checked', 'true');
 
-    // Slider: arrows step 0.05, End / Home, typed value
-    const slider = g.getByRole('slider', { name: 'Gain' });
+    // Slider: arrows step 0.05, typed value
+    const slider = g.getByRole('spinbutton', { name: 'Gain' });
     await slider.focus();
     await expect(slider).toHaveAttribute('aria-valuenow', '0.5');
-    await g.keyboard.press('ArrowRight');
+    await g.keyboard.press('ArrowUp');
     await expect(slider).toHaveAttribute('aria-valuenow', '0.55');
-    await g.keyboard.press('End');
-    await expect(slider).toHaveAttribute('aria-valuenow', '1');
-    await g.keyboard.press('Home');
-    await expect(slider).toHaveAttribute('aria-valuenow', '0');
-    const typed = g.getByRole('textbox', { name: 'Gain value' });
+    await g.keyboard.press('ArrowDown');
+    await g.keyboard.press('ArrowDown');
+    await expect(slider).toHaveAttribute('aria-valuenow', '0.45');
+    await slider.click(); // a click types
+    const typed = g.getByRole('textbox', { name: 'Gain' });
     await typed.fill('0.25');
     await typed.press('Enter');
     await expect(slider).toHaveAttribute('aria-valuenow', '0.25');

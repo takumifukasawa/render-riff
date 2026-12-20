@@ -31,6 +31,13 @@ const line = (p: Page) =>
     const c = getComputedStyle(el);
     return { fontSize: c.fontSize, background: c.backgroundColor, shadow: c.textShadow };
   });
+// R7: a Slider is the kit NumberField (bar): a click turns the spinbutton into the typing input
+const typeNum = async (p: Page, testId: string, text: string) => {
+  await p.getByTestId(testId).click();
+  await p.keyboard.press('ControlOrMeta+a');
+  await p.keyboard.type(text);
+  await p.keyboard.press('Enter');
+};
 const type = async (p: Page, testId: string, text: string) => {
   const f = p.getByTestId(testId);
   await f.fill(text);
@@ -50,15 +57,18 @@ test('a new project is Dense; edits show at once, land in project.json and survi
       await expect.poll(() => rootVar(editor, '--vj-font-size')).toBe('12px');
       expect(await rootVar(editor, '--vj-line-bg')).toBe('rgb(0 0 0 / 0.8)');
       expect(stored(root)).toBeUndefined();
-      await expect(editor.getByTestId('look-fontSize-input')).toHaveValue('12');
+      await expect(editor.getByTestId('look-fontSize-slider')).toHaveAttribute(
+        'aria-valuenow',
+        '12',
+      );
       await expect(editor.getByTestId('look-line-bg')).toHaveValue('#000000');
       await expect(editor.getByTestId('look-preset-project')).toHaveCount(0); // UI09
       await expect.poll(() => line(editor)).toMatchObject({ fontSize: '12px' });
 
       // font size + line background colour (and its opacity)
-      await type(editor, 'look-fontSize-input', '30');
+      await typeNum(editor, 'look-fontSize-slider', '30');
       await type(editor, 'look-line-bg', '#112233');
-      await type(editor, 'look-lineBgAlpha-input', '0.5');
+      await typeNum(editor, 'look-lineBgAlpha-slider', '0.5');
       await expect.poll(() => rootVar(editor, '--vj-font-size')).toBe('30px');
       await expect.poll(() => rootVar(editor, '--vj-line-bg')).toBe('rgb(17 34 51 / 0.5)');
       await expect
@@ -108,7 +118,10 @@ test('a new project is Dense; edits show at once, land in project.json and survi
       await toLayout(editor, 'production');
       await expect.poll(() => rootVar(editor, '--vj-font-size')).toBe('30px');
       expect(await rootVar(editor, '--vj-line-bg')).toBe('rgb(17 34 51 / 0.5)');
-      await expect(editor.getByTestId('look-fontSize-input')).toHaveValue('30');
+      await expect(editor.getByTestId('look-fontSize-slider')).toHaveAttribute(
+        'aria-valuenow',
+        '30',
+      );
 
       // Start from: Glow asks first; Cancel changes nothing, Replace copies the Glow values
       await editor.getByTestId('look-start-glow').click();
