@@ -10,6 +10,7 @@
  * (an `onChange` with it, then `onDragEnd`).
  */
 import type { HTMLAttributes } from 'react';
+import { tidy } from 'vernia-ui';
 import { NumberField } from './NumberField';
 import { formatValue, precisionOf, slideTo, type SliderRange } from './slider-model';
 
@@ -50,6 +51,7 @@ export function Slider(p: SliderProps) {
         min={p.min}
         max={p.max}
         step={p.step}
+        snap={p.step > 0 ? tidy(p.step * 10) : undefined} // Shift + ↑ ↓ = ten steps, as before
         precision={precisionOf(r)}
         disabled={p.disabled}
         valueText={p.valueText ? p.valueText(p.value) : formatValue(p.value, r)}

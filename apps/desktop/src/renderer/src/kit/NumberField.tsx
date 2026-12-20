@@ -29,6 +29,8 @@ export type NumberFieldProps = {
   /** Both given: vernia-ui draws the range as a bar (the Slider's look) and clamps to it. */
   min?: number;
   max?: number;
+  /** Snap interval (Q while dragging, Shift + ↑ ↓); default 10 key steps (`snapFor`). */
+  snap?: number;
   /** Shown after the value in a dim grey. */
   unit?: string;
   /** aria-valuetext of the spinbutton (vernia-ui sets none). */
@@ -88,7 +90,7 @@ export function NumberField(p: NumberFieldProps) {
         value={p.value}
         spec={{
           step: p.step,
-          snap: snapFor(p.step, p.precision),
+          snap: p.snap ?? snapFor(p.step, p.precision),
           precision: p.precision,
           ...(p.min !== undefined && p.max !== undefined ? { min: p.min, max: p.max } : {}),
           ...(p.unit ? { unit: p.unit } : {}),

@@ -113,7 +113,7 @@ test('toggle a lane from the HUD: alive count rises; slider = the shared throttl
 
     // The slider writes the same param (a MIDI knob would write it too: last writer wins).
     await slider.focus();
-    for (let i = 0; i < 5; i++) await slider.press('Shift+ArrowLeft');
+    for (let i = 0; i < 5; i++) await slider.press('Shift+ArrowDown');
     await expect
       .poll(async () => (await stats(page)).find((s) => s.id === 'pointcloud')?.throttle)
       .toBe(0.5);
