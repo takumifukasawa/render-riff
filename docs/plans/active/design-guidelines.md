@@ -24,7 +24,7 @@
 | DG4 | claude.ai の canvas をガイドラインに合わせて更新する | 済み（ユーザーの目視待ち） |
 | DG5a | vernia-ui 0.2.0: 入力部品にドラッグの開始・終了の通知（`onDragStart` / `onDragEnd('commit' \| 'cancel' \| 'lost')`）を足す。作業は vernia-ui の worktree `gesture-callbacks`。公開はユーザーが承認する | 済み（0.2.0 公開） |
 | DG5 | desktop に vernia-ui を入れ、Inspector の NumberField 1 つだけ置き換える（テーマのつなぎ方と分離の形を確かめる） | 済み（決定 0041） |
-| DG6 | desktop の kit の置き換え。計画は [dg6-vernia-kit.md](dg6-vernia-kit.md) | 準備中 |
+| DG6 | desktop の kit の置き換え。計画は [../completed/dg6-vernia-kit.md](../completed/dg6-vernia-kit.md) | 済み |
 
 ## ガイドラインの分け方（案）
 

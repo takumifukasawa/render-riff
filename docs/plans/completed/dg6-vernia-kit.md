@@ -1,4 +1,4 @@
-# DG6: desktop の kit を vernia-ui に置き換える（2026-12-20、準備中）
+# DG6: desktop の kit を vernia-ui に置き換える（2026-12-20、完了）
 
 [design-guidelines.md](design-guidelines.md) の DG6。DG5（Position X の 1 欄、決定 0041）の次。
 
@@ -82,14 +82,24 @@
 | K4F | capture-bar の e2e をガイドラインのコントラストの規則に合わせる（決定 0013 V03 の改訂） | K4 | sonnet | 済み |
 | K5 | TextField、Checkbox / Toggle（mixed）、2 択の切り替え（Segmented）（0.3.0） | K1、K4 | sonnet | 済み |
 | K5F | Checkbox / Toggle の押せる範囲を 18 px に（kit.css） | K5 | sonnet | 済み |
-| K5b | vernia-ui 0.3.2 の属性の受け渡しで、Segmented / Checkbox のラッパーの補いを外す | K5F、0.3.2 | sonnet | 実装中 |
+| K5b | vernia-ui 0.3.2 の属性の受け渡しで、Segmented / Checkbox のラッパーの補いを外す | K5F、0.3.2 | sonnet | 済み |
 | K6 | Inspector の Position / Rotation / Scale を VectorField に（0.3.0。Scale は比率ロック `lock` / `onLockChange` を使う） | K2、K4 | sonnet | 済み |
-| K7 | vernia-ui 0.3.3 で kit.css のトグルの 18 px の補いと VectorField の開始の遅延を外す | K5b、0.3.3 | sonnet | 未着手 |
-| KB | 並列の取り込みの後に design-ref の基準画像を 1 回撮り直し、取り込み後の検査を通す | K5b、K7 | sonnet | 未着手 |
+| K7 | vernia-ui 0.3.3 で kit.css のトグルの 18 px の補いと VectorField の開始の遅延を外す | K5b、0.3.3 | sonnet | 済み |
+| KB | 並列の取り込みの後に design-ref の基準画像を 1 回撮り直し、取り込み後の検査を通す | K5b、K7 | sonnet | 済み |
 
 0.4.0 以降の部品（Tooltip、Select、Menu、Popover、Dialog、Tabs など）は、vernia-ui の公開に合わせて後でタスクにする。
+| K8 | Button の `size` を呼び出し側から消す | K4 | sonnet | 済み |
+| KB2 | K7 の後に design-ref の基準画像を撮り直す | K7、KB | sonnet | 済み |
+| R1〜R4 | 最終レビューの指摘の修正（docs と告知、使われない prop と NumberField の tip、ColorField の Escape、VectorField のテストと Gallery の見本） | KB2 | sonnet | 済み |
+| G1 | 共通ガイドラインを vernia-ui 0.3.3 と DG6 の決定に合わせる | KB2 | sonnet | 済み |
+| GL1 | ui-lab の Guidelines ページ（実物の部品、規則は guidelines の md を読み込んで折りたたむ） | G1 | sonnet | 済み |
+| K9 | vernia-ui 0.3.4 で ColorField の Escape の回避を外す | R3、0.3.4 | sonnet | 済み |
 
 ## 決定ログ
+
+- 2026-12-20: Button の `size` は効果が無いので prop ごと消す（K8）。Notice の `large`、ChipRow / TextField の `size` も消す（R2）。
+- 2026-12-20: 一覧ページは ui-lab の Guidelines ページにする（ユーザー決定。GL1）。
+- 2026-12-20: picker のドラッグ中の Escape と書きかけの hex は vernia-ui 0.3.4 で直し、kit の回避は外す（K9）。`onInvalidCommit` は表示先が無いのでつながない。
 
 - 2026-12-20: 上の「決まったこと」をユーザーと決めた。
 - 2026-12-20: 高さは Show のレイアウトも含めてすべて 18 px にし、密度の段（compact / comfortable）をなくす（ユーザー）。
@@ -108,3 +118,6 @@
 - 2026-12-20: K6（ed5c0f07）。Inspector の Position / Rotation / Scale が kit の VectorField。Scale は比率ロック（既定 off、ロック中の変更は undo 1 段）。
 - 2026-12-20: K3b（39c416a8）。vernia-ui ^0.3.1、ColorField の見本からポップオーバーで色を選べる。ドラッグ 1 回が undo 1 段。
 - 2026-12-20: vernia-ui に頼んで公開されたもの: 0.3.1（ColorField の picker / invalidCommit）、0.3.2（Segmented / Toggle の属性の受け渡し、children）。0.3.3（トグルの箱を controlHeight に、VectorField の軸番号）はユーザーの確認待ち。
+- 2026-12-20: K5b・K8・K7・KB・KB2 を取り込み。最終レビュー（4 観点: high 0、medium 3、low 約 20）の前に `--full` が pass=25 fail=0（679277f4）。指摘は R1〜R4 で直し、取り込み後の検査 pass=25 fail=0（6f485fa4）。G1・GL1・K9 を取り込み、`--since 6f485fa4` が pass=21 fail=0（409ec039）。DG6 完了。
+- 未解決（DG6 で変えていない所。認可レビューの注意）: Look の ColorField に `disabled` が無い。統括の worktree が detached HEAD だと `wt-new.sh` が失敗する。
+- 後に回すもの: vernia-ui 0.4.0 の部品（ポータルのテーマ、Tooltip、Popover、Select、Menu）への置き換え。18 px で窮屈な所（ヘッダーのレイアウトのタブが「Fix…」「Sc…」に切れる、Inspector の行間、dock のタブ 26 px とヘッダー 40 px はそのまま）。NumberField の hover を Guidelines ページで出すには vernia-ui の `data-force` が要る。
