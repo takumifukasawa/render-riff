@@ -407,75 +407,27 @@ textarea {
   pointer-events: none;
 }
 
-/* checkbox / toggle */
+/* checkbox / toggle: the control is vernia-ui's (K5); the kit adds the visible label beside it */
 .rr-check {
   display: inline-flex;
   max-width: 100%;
   align-items: center;
   gap: var(--vj-space-2);
   min-height: var(--vj-control-h);
-  padding: 0;
-  border: 0;
-  background: transparent;
   color: var(--vj-control-fg);
   font: inherit;
   font-size: var(--vj-text-size);
-  cursor: pointer;
   text-align: left;
 }
-.rr-check:disabled {
+.rr-check-label {
+  cursor: pointer;
+  user-select: none;
+}
+.rr-check[data-disabled] {
   color: var(--vj-panel-fg-inert);
+}
+.rr-check[data-disabled] .rr-check-label {
   cursor: not-allowed;
-}
-.rr-check-box {
-  flex: none;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--vj-size-check);
-  height: var(--vj-size-check);
-  border: var(--vj-border-w) solid var(--vj-control-border);
-  border-radius: var(--vj-radius-control);
-  background: var(--vj-panel);
-  color: var(--vj-control-on-fg);
-  font-size: var(--vj-type-size-sm);
-  line-height: var(--vj-type-leading-none);
-}
-.rr-check[aria-checked='true'] .rr-check-box,
-.rr-check[aria-checked='mixed'] .rr-check-box {
-  background: var(--vj-control-on);
-}
-.rr-check:is(:hover, [data-force~='hover']):not(:disabled) .rr-check-box,
-.rr-check:is(:hover, [data-force~='hover']):not(:disabled) .rr-switch-track {
-  border-color: var(--vj-control-fg);
-}
-.rr-switch-track {
-  flex: none;
-  box-sizing: border-box;
-  position: relative;
-  --vj-switch-thumb: calc(var(--vj-size-check) - 6px);
-  width: calc(var(--vj-size-check) * 1.75);
-  height: var(--vj-size-check);
-  border: var(--vj-border-w) solid var(--vj-control-border);
-  border-radius: var(--vj-radius-pill);
-  background: var(--vj-panel);
-}
-.rr-switch-thumb {
-  position: absolute;
-  top: var(--vj-space-0);
-  left: var(--vj-space-0);
-  width: var(--vj-switch-thumb);
-  height: var(--vj-switch-thumb);
-  border-radius: 50%;
-  background: var(--vj-control-fg);
-  transition: left var(--vj-motion-base) var(--vj-ease-standard);
-}
-.rr-check[aria-checked='true'] .rr-switch-track {
-  background: var(--vj-control-on);
-}
-.rr-check[aria-checked='true'] .rr-switch-thumb {
-  left: calc(100% - var(--vj-switch-thumb) - var(--vj-space-0));
 }
 
 /* slider */
@@ -2670,17 +2622,6 @@ button.rr-tree-toggle {
 .rr-tl-mode {
   display: inline-flex;
   flex: none;
-  gap: 0;
-}
-.rr-tl-mode .rr-btn[data-mode='curves'],
-.rr-tl-mode .rr-btn[data-unit='beats'] {
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-}
-.rr-tl-mode .rr-btn[data-mode='dope'],
-.rr-tl-mode .rr-btn[data-unit='frames'] {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
 }
 .rr-gallery-timeline {
   position: relative;

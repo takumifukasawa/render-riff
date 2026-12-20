@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// CE-kit (decision 0033 U1): the Dope | Curves toggle pair: one group, aria-pressed on the current
+// CE-kit (decision 0033 U1): the Dope | Curves toggle pair: one radiogroup, aria-checked on the current
 // mode, a click on the other mode reports it, a click on the current one reports nothing.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -26,11 +26,13 @@ describe('TimelineModeToggle', () => {
   it.each([
     ['dope', 'true', 'false'],
     ['curves', 'false', 'true'],
-  ] as const)('mode %s: aria-pressed dope=%s curves=%s', (mode, d, c) => {
+  ] as const)('mode %s: aria-checked dope=%s curves=%s', (mode, d, c) => {
     act(() => root.render(<TimelineModeToggle mode={mode} onMode={() => {}} />));
-    expect(host.querySelector('[role="group"]')?.getAttribute('aria-label')).toBe('Timeline view');
-    expect(btn('dope').getAttribute('aria-pressed')).toBe(d);
-    expect(btn('curves').getAttribute('aria-pressed')).toBe(c);
+    expect(host.querySelector('[role="radiogroup"]')?.getAttribute('aria-label')).toBe(
+      'Timeline view',
+    );
+    expect(btn('dope').getAttribute('aria-checked')).toBe(d);
+    expect(btn('curves').getAttribute('aria-checked')).toBe(c);
     expect(btn('dope').textContent).toBe('Dope');
     expect(btn('curves').textContent).toBe('Curves');
   });
@@ -56,12 +58,12 @@ describe('TimelineModeToggle', () => {
 describe('TimelineUnitToggle', () => {
   const unitBtn = (u: string) => host.querySelector<HTMLElement>(`[data-unit="${u}"]`)!;
 
-  it('one group, aria-pressed on the current unit; a click on the other unit reports it', () => {
+  it('one radiogroup, aria-checked on the current unit; a click on the other unit reports it', () => {
     const on = vi.fn();
     act(() => root.render(<TimelineUnitToggle unit="frames" onUnit={on} />));
-    expect(host.querySelector('[role="group"]')?.getAttribute('aria-label')).toBe('Time unit');
-    expect(unitBtn('frames').getAttribute('aria-pressed')).toBe('true');
-    expect(unitBtn('beats').getAttribute('aria-pressed')).toBe('false');
+    expect(host.querySelector('[role="radiogroup"]')?.getAttribute('aria-label')).toBe('Time unit');
+    expect(unitBtn('frames').getAttribute('aria-checked')).toBe('true');
+    expect(unitBtn('beats').getAttribute('aria-checked')).toBe('false');
     expect(unitBtn('frames').textContent).toBe('Frames');
     expect(unitBtn('beats').textContent).toBe('Beats');
     act(() => unitBtn('frames').click());

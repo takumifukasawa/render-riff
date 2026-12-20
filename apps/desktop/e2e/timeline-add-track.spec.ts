@@ -203,7 +203,7 @@ test('timeline add track: setting a tempo (the Tempo button and Frames | Beats s
     await client.result('commands.run', { id: 'timeline.setTimeUnit', args: { unit: 'beats' } });
     await expect(
       editor.getByTestId('timeline-unit').locator('button[data-unit="beats"]'),
-    ).toHaveAttribute('aria-pressed', 'true');
+    ).toHaveAttribute('aria-checked', 'true');
     const after = { add: await add.boundingBox(), key: await key.boundingBox() };
     expect(after.add).toEqual(before.add);
     expect(after.key).toEqual(before.key);

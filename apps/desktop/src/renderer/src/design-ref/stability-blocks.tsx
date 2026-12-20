@@ -380,8 +380,8 @@ export const PART_BLOCKS: StableBlock[] = [
     title: 'TimelineModeToggle (Dope | Curves)',
     texts: [TEXT_SHORT],
     states: ['hover', 'focus-visible', 'pressed', 'disabled'],
-    items: '.rr-tl-mode .rr-btn, [data-stable]',
-    force: '.rr-tl-mode .rr-btn',
+    items: '.rr-tl-mode button, [data-stable]',
+    force: '.rr-tl-mode button',
     render: (c) =>
       row(
         <>
@@ -400,8 +400,8 @@ export const PART_BLOCKS: StableBlock[] = [
     title: 'TimelineUnitToggle (Frames | Beats)',
     texts: [TEXT_SHORT],
     states: ['hover', 'focus-visible', 'pressed', 'disabled'],
-    items: '.rr-tl-mode .rr-btn, [data-stable]',
-    force: '.rr-tl-mode .rr-btn',
+    items: '.rr-tl-mode button, [data-stable]',
+    force: '.rr-tl-mode button',
     render: (c) =>
       row(
         <>

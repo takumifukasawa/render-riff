@@ -13,6 +13,7 @@ import {
   Select,
   Slider,
   Tabs,
+  TextField,
   Toggle,
   Tooltip,
   Button,
@@ -128,6 +129,52 @@ describe('Checkbox / Toggle', () => {
     act(() => q('[data-testid="m"]').click());
     act(() => q('[data-testid="t"]').click());
     expect(calls).toEqual([true, true, false]);
+  });
+});
+
+describe('Checkbox / Toggle: label, name, disabled', () => {
+  it('the label is the accessible name and clicks toggle; disabled does nothing', () => {
+    const calls: boolean[] = [];
+    render(
+      <>
+        <Checkbox checked={false} onChange={(c) => calls.push(c)} data-testid="c">
+          Grid
+        </Checkbox>
+        <Toggle checked={false} onChange={(c) => calls.push(c)} aria-label="Mute" data-testid="t" />
+        <Toggle checked disabled onChange={(c) => calls.push(c)} data-testid="d">
+          Off
+        </Toggle>
+      </>,
+    );
+    expect(q('[data-testid="c"]').getAttribute('aria-label')).toBe('Grid');
+    expect(q('[data-testid="t"]').getAttribute('aria-label')).toBe('Mute');
+    act(() => (document.querySelector('.rr-check-label') as HTMLElement).click());
+    expect(calls).toEqual([true]);
+    act(() => q('[data-testid="d"]').click());
+    expect(calls).toEqual([true]);
+    expect(q('[data-testid="d"]').hasAttribute('disabled')).toBe(true);
+  });
+});
+
+describe('TextField', () => {
+  it('a typed-text input: no spell check / autocomplete, numeric hint, invalid, test id kept', () => {
+    const seen: string[] = [];
+    render(
+      <>
+        <TextField data-testid="a" value="x" onChange={(e) => seen.push(e.target.value)} />
+        <TextField data-testid="n" numeric invalid defaultValue="1" />
+        <TextField data-testid="d" disabled defaultValue="1" />
+      </>,
+    );
+    const a = q('[data-testid="a"]') as HTMLInputElement;
+    expect(a.tagName).toBe('INPUT');
+    expect(a.type).toBe('text');
+    expect(a.getAttribute('spellcheck')).toBe('false');
+    expect(a.getAttribute('autocomplete')).toBe('off');
+    expect(a.classList.contains('rr-text')).toBe(true);
+    expect(q('[data-testid="n"]').getAttribute('inputmode')).toBe('decimal');
+    expect(q('[data-testid="n"]').getAttribute('aria-invalid')).toBe('true');
+    expect((q('[data-testid="d"]') as HTMLInputElement).disabled).toBe(true);
   });
 });
 
