@@ -85,16 +85,16 @@ export const PART_BLOCKS: StableBlock[] = [
     render: (c) =>
       row(
         <>
-          <Button {...st('sm')} size="sm" {...stateProps(c)}>
+          <Button {...st('sm')} {...stateProps(c)}>
             Small
           </Button>
-          <Button {...st('lg')} size="lg" {...stateProps(c)}>
+          <Button {...st('lg')} {...stateProps(c)}>
             Large
           </Button>
           <Button {...st('ghost')} variant="ghost" {...stateProps(c)}>
             Ghost
           </Button>
-          <Button {...st('text')} size="lg" truncate {...stateProps(c)}>
+          <Button {...st('text')} truncate {...stateProps(c)}>
             {c.text}
           </Button>
         </>,
@@ -427,9 +427,7 @@ export const PART_BLOCKS: StableBlock[] = [
       row(
         <>
           <span className="rr-tl-tempo">
-            <Button size="sm" {...stateProps(c)}>
-              {c.text}
-            </Button>
+            <Button {...stateProps(c)}>{c.text}</Button>
           </span>
           <Button {...st('after')}>{TEXT_SHORT}</Button>
         </>,

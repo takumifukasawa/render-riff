@@ -66,7 +66,6 @@ export function Notice(p: NoticeProps) {
         <Button
           key={a.label}
           ref={i === 0 ? first : undefined}
-          size={p.large ? 'lg' : 'md'}
           data-testid={a.testId}
           onClick={a.onClick}
         >

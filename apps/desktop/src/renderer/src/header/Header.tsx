@@ -249,7 +249,6 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
           {/* P404 (decision 0015 Q110): Play (PIE: the Game view tab) / Standalone (the output
             window) / Stop / Restart = Stop + Play; the same commands as the keys / palette / MIDI */}
           <Button
-            size={size}
             data-testid="header-play"
             aria-label={PLAY_LABELS.play}
             aria-pressed={playing && play.target === 'pie'}
@@ -259,7 +258,6 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
             <PlayButtonLabel label={PLAY_LABELS.play} />
           </Button>
           <Button
-            size={size}
             data-testid="header-standalone"
             aria-label={PLAY_LABELS.standalone}
             aria-pressed={playing && play.target === 'standalone'}
@@ -269,7 +267,6 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
             <PlayButtonLabel label={PLAY_LABELS.standalone} icon="⧉" />
           </Button>
           <Button
-            size={size}
             data-testid="header-stop"
             aria-label={PLAY_LABELS.stop}
             disabled={!playing}
@@ -280,7 +277,6 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
           </Button>
           {/* C403: Restart (decision 0015 Q97), the same command as Mod+Alt+R / the palette / MIDI */}
           <Button
-            size={size}
             data-testid="header-restart"
             tip={`${PLAY_TITLES.restart} (Cmd/Ctrl+Alt+R)`}
             onClick={run(SCENE_RESTART_COMMAND)}
@@ -288,7 +284,6 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
             {SCENE_RESTART_LABEL}
           </Button>
           <Button
-            size={size}
             variant={bypass ? 'danger' : 'default'}
             className="rr-btn-strong"
             data-testid="panic-bypass"
@@ -300,7 +295,6 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
             {bypass ? `${PANIC_NAMES.bypass.toUpperCase()} ON` : PANIC_NAMES.bypass}
           </Button>
           <Button
-            size={size}
             variant={black ? 'danger' : 'default'}
             className="rr-btn-strong"
             data-testid="panic-black"

@@ -192,7 +192,6 @@ export function ShowDeck({ active }: ShowDeckProps) {
             {DECK_BANKS.map((b, i) => (
               <Button
                 key={b}
-                size="lg"
                 variant={bank === b ? 'primary' : 'default'}
                 data-testid={`deck-bank-${b}`}
                 aria-pressed={bank === b}
@@ -204,7 +203,6 @@ export function ShowDeck({ active }: ShowDeckProps) {
             ))}
           </div>
           <Button
-            size="lg"
             variant={armed ? 'primary' : 'default'}
             data-testid="deck-learn"
             aria-pressed={armed}
@@ -242,7 +240,6 @@ export function ShowDeck({ active }: ShowDeckProps) {
             {RESERVED_DECK_ITEMS.map((r) => (
               <Button
                 key={r.id}
-                size="lg"
                 disabled
                 aria-disabled="true"
                 data-testid={`deck-reserved-${r.id}`}

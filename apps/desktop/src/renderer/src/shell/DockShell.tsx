@@ -384,7 +384,7 @@ function Drawer({
       >
         <div className="rr-drawer-head">
           <span className="min-w-0 flex-1 truncate font-semibold">{title}</span>
-          <Button size="sm" data-testid="panel-drawer-close" onClick={onClose}>
+          <Button data-testid="panel-drawer-close" onClick={onClose}>
             Close
           </Button>
         </div>

@@ -14,7 +14,7 @@ export function WgslView({ text, range }: { text: string; range?: { from: number
   );
 }
 
-function Row({ d, large }: { d: EditorDiagnostic; large: boolean }) {
+function Row({ d }: { d: EditorDiagnostic }) {
   const [open, setOpen] = useState(false);
   return (
     <li className="rr-diag-row">
@@ -34,7 +34,7 @@ function Row({ d, large }: { d: EditorDiagnostic; large: boolean }) {
       <p className="rr-diag-message">{d.message}</p>
       {d.wgsl && (
         <div>
-          <Button variant="ghost" size={large ? 'lg' : 'md'} onClick={() => setOpen((o) => !o)}>
+          <Button variant="ghost" onClick={() => setOpen((o) => !o)}>
             {open ? 'Hide generated WGSL' : 'Show generated WGSL'}
           </Button>
           {open && <WgslView text={d.wgsl.text} range={d.wgsl.range} />}
@@ -51,7 +51,6 @@ function Row({ d, large }: { d: EditorDiagnostic; large: boolean }) {
 export function DiagnosticsPanel({
   diagnostics,
   onRestartCompiler,
-  large = false,
 }: {
   diagnostics: readonly EditorDiagnostic[];
   onRestartCompiler?: () => void;
@@ -63,18 +62,14 @@ export function DiagnosticsPanel({
     <div className="rr-diag">
       {onRestartCompiler && isCompilerUnavailable(diagnostics) && (
         <div className="rr-diag-row">
-          <Button
-            data-slot="restart-compiler"
-            size={large ? 'lg' : 'md'}
-            onClick={onRestartCompiler}
-          >
+          <Button data-slot="restart-compiler" onClick={onRestartCompiler}>
             Restart compiler
           </Button>
         </div>
       )}
       <ul aria-label="Diagnostics" className="max-h-60 overflow-auto">
         {diagnostics.map((d, i) => (
-          <Row key={`${i}:${d.stage}:${d.message}`} d={d} large={large} />
+          <Row key={`${i}:${d.stage}:${d.message}`} d={d} />
         ))}
       </ul>
     </div>

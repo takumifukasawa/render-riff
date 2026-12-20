@@ -62,7 +62,6 @@ export function TempoSlot({
       <span className="rr-tl-tempo">
         <Button
           ref={btn}
-          size="sm"
           data-testid="timeline-tempo"
           aria-haspopup="dialog"
           aria-expanded={anchor !== null}
@@ -115,7 +114,6 @@ export function TempoSlot({
           </FieldRow>
           <div className="rr-popover-buttons">
             <Button
-              size="sm"
               data-testid="timeline-tempo-at-playhead"
               disabled={!tempo}
               tip={tempo ? 'Bar 1 beat 1 on the playhead' : NO_TEMPO_TIP}
@@ -124,7 +122,6 @@ export function TempoSlot({
               Beat 1 at playhead
             </Button>
             <Button
-              size="sm"
               data-testid="timeline-tempo-remove"
               disabled={!tempo}
               tip={tempo ? 'Remove the tempo (the grid, Beats and the beat snap go)' : NO_TEMPO_TIP}

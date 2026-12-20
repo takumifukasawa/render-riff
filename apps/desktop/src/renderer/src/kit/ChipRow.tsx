@@ -106,7 +106,6 @@ export function ChipRow(p: ChipRowProps) {
         ))}
         {inMenu.length > 0 && (
           <DropdownMenu
-            size={p.size}
             variant={TONE_VARIANT[worst]}
             data-slot={p.slot ? `${p.slot}-more` : undefined}
             aria-label={`${p.moreLabel} (${inMenu.length})`}

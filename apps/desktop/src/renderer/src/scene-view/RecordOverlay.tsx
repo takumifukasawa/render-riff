@@ -74,7 +74,6 @@ export function RecordKeyNotice(p: {
         <span className="rr-truncate">{p.notice.text}</span>
       </Tooltip>
       <Button
-        size="sm"
         data-testid="scene-view-key-undo"
         onClick={p.onUndo}
         disabled={!!p.undoProblem}

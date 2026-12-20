@@ -87,16 +87,10 @@ export function TimelineNav({ readoutRef, ...p }: TimelineNavProps) {
   return (
     <div className="rr-tl-toolbar" data-testid="timeline-nav">
       {p.head}
-      <IconButton
-        size="sm"
-        label="Go to start (Home)"
-        data-testid="timeline-start"
-        onClick={p.onStart}
-      >
+      <IconButton label="Go to start (Home)" data-testid="timeline-start" onClick={p.onStart}>
         <Glyph d={ICONS.start} />
       </IconButton>
       <IconButton
-        size="sm"
         label="Step back a frame (Left)"
         data-testid="timeline-step-back"
         onClick={() => p.onStep(-1)}
@@ -104,7 +98,6 @@ export function TimelineNav({ readoutRef, ...p }: TimelineNavProps) {
         <Glyph d={ICONS.back} />
       </IconButton>
       <IconButton
-        size="sm"
         label={p.playing ? 'Pause (Space)' : 'Play (Space)'}
         data-testid="timeline-play"
         data-playing={p.playing ? '' : undefined}
@@ -114,20 +107,18 @@ export function TimelineNav({ readoutRef, ...p }: TimelineNavProps) {
         <Glyph d={p.playing ? ICONS.pause : ICONS.play} />
       </IconButton>
       <IconButton
-        size="sm"
         label="Step forward a frame (Right)"
         data-testid="timeline-step-forward"
         onClick={() => p.onStep(1)}
       >
         <Glyph d={ICONS.forward} />
       </IconButton>
-      <IconButton size="sm" label="Go to end (End)" data-testid="timeline-end" onClick={p.onEnd}>
+      <IconButton label="Go to end (End)" data-testid="timeline-end" onClick={p.onEnd}>
         <Glyph d={ICONS.end} />
       </IconButton>
       {p.keys && (
         <>
           <IconButton
-            size="sm"
             label="Previous key (Mod+[)"
             data-testid="timeline-prev-key"
             disabled={!p.keys.prev}
@@ -136,7 +127,6 @@ export function TimelineNav({ readoutRef, ...p }: TimelineNavProps) {
             <Glyph d={ICONS.prevKey} />
           </IconButton>
           <IconButton
-            size="sm"
             label="Next key (Mod+])"
             data-testid="timeline-next-key"
             disabled={!p.keys.next}
@@ -169,7 +159,6 @@ export function TimelineNav({ readoutRef, ...p }: TimelineNavProps) {
       </Toggle>
       {p.record && (
         <Button
-          size="sm"
           variant={p.record.on ? 'danger' : 'default'}
           aria-pressed={p.record.on}
           data-testid="timeline-record"
