@@ -212,4 +212,174 @@ describe('ColorField (vernia-ui inside)', () => {
     expect(document.querySelector('.vn-color-popover')).toBeNull();
     expect(log[log.length - 1]).toBe('#102030');
   });
+
+  function planeDrag(plane: HTMLElement, steps: Array<[string, number, number]>) {
+    plane.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100 }) as DOMRect;
+    plane.setPointerCapture = () => {};
+    plane.releasePointerCapture = () => {};
+    for (const [type, x, y] of steps)
+      act(() => {
+        const e = new MouseEvent(type, { clientX: x, clientY: y, bubbles: true, button: 0 });
+        Object.defineProperty(e, 'pointerId', { value: 1 });
+        plane.dispatchEvent(e);
+      });
+  }
+  const esc = (el: Element) =>
+    act(() => {
+      el.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+    });
+
+  it('Escape in another ColorField leaves this field popover and colour alone (C3)', () => {
+    const logA: string[] = [];
+    const logB: string[] = [];
+    act(() =>
+      root.render(
+        createElement('div', null, [
+          createElement(ColorField, {
+            key: 'a',
+            value: '#102030',
+            label: 'A',
+            testId: 'a',
+            onChange: (h: string) => logA.push(h),
+          }),
+          createElement(ColorField, {
+            key: 'b',
+            value: '#405060',
+            label: 'B',
+            testId: 'b',
+            onChange: (h: string) => logB.push(h),
+          }),
+        ]),
+      ),
+    );
+    act(() => host.querySelector<HTMLButtonElement>('[data-testid="a-swatch"]')!.click());
+    expect(document.querySelectorAll('.vn-color-popover').length).toBe(1);
+    // keyboard focus is in B's text field
+    const inputB = host.querySelector<HTMLInputElement>('[data-testid="b"]')!;
+    act(() => inputB.focus());
+    esc(inputB);
+    expect(document.querySelectorAll('.vn-color-popover').length).toBe(1);
+    expect(logA).toEqual([]);
+    expect(logB).toEqual([]);
+  });
+
+  it('Escape during a picker drag closes the picker and ends the drag as a cancel (C1)', () => {
+    const calls: string[] = [];
+    const log: string[] = [];
+    const render = (value: string) =>
+      act(() =>
+        root.render(
+          createElement(ColorField, {
+            value,
+            label: 'Tint',
+            testId: 'tint',
+            onChange: (h) => {
+              log.push(h);
+              render(h);
+            },
+            onDragStart: () => calls.push('start'),
+            onDrag: (h) => {
+              calls.push('drag');
+              render(h);
+            },
+            onDragEnd: () => calls.push('end'),
+            onDragCancel: () => calls.push('cancel'),
+            onDragLost: () => calls.push('lost'),
+          }),
+        ),
+      );
+    render('#102030');
+    act(() => host.querySelector<HTMLButtonElement>('[data-testid="tint-swatch"]')!.click());
+    const plane = document.querySelector<HTMLElement>('.vn-color-plane')!;
+    planeDrag(plane, [
+      ['pointerdown', 20, 20],
+      ['pointermove', 60, 40],
+    ]);
+    esc(plane);
+    expect(document.querySelector('.vn-color-popover')).toBeNull();
+    expect(calls[0]).toBe('start');
+    expect(calls[calls.length - 1]).toBe('cancel');
+    expect(calls).not.toContain('end');
+    expect(calls).not.toContain('lost');
+    expect(log).toEqual([]);
+    expect(escapeClaimed()).toBe(false);
+  });
+
+  it('a lost pointer capture mid-picker-drag calls onDragLost (Record mode)', () => {
+    const calls: string[] = [];
+    mount('#102030', {
+      onDragStart: () => calls.push('start'),
+      onDrag: () => calls.push('drag'),
+      onDragEnd: () => calls.push('end'),
+      onDragLost: () => calls.push('lost'),
+    });
+    act(() => host.querySelector<HTMLButtonElement>('[data-testid="tint-swatch"]')!.click());
+    const plane = document.querySelector<HTMLElement>('.vn-color-plane')!;
+    planeDrag(plane, [
+      ['pointerdown', 20, 20],
+      ['pointermove', 60, 40],
+      ['lostpointercapture', 60, 40],
+    ]);
+    expect(calls).toContain('start');
+    expect(calls[calls.length - 1]).toBe('lost');
+    expect(calls).not.toContain('end');
+  });
+
+  it('unmounting while the popover is open leaves no Escape claim and no popover', () => {
+    mount();
+    act(() => host.querySelector<HTMLButtonElement>('[data-testid="tint-swatch"]')!.click());
+    expect(escapeClaimed()).toBe(true);
+    act(() => root.render(createElement('div')));
+    expect(document.querySelector('.vn-color-popover')).toBeNull();
+    expect(escapeClaimed()).toBe(false);
+  });
+
+  it('a picker drag commits typed hex text first (one onChange) before the drag (C4)', () => {
+    const calls: string[] = [];
+    const render = (value: string) =>
+      act(() =>
+        root.render(
+          createElement(ColorField, {
+            value,
+            label: 'Tint',
+            testId: 'tint',
+            onChange: (h) => {
+              calls.push(`change ${h}`);
+              render(h);
+            },
+            onDragStart: () => calls.push('start'),
+            onDrag: (h) => {
+              calls.push('drag');
+              render(h);
+            },
+            onDragEnd: () => calls.push('end'),
+          }),
+        ),
+      );
+    const drag = () =>
+      planeDrag(document.querySelector<HTMLElement>('.vn-color-plane')!, [
+        ['pointerdown', 20, 20],
+        ['pointermove', 60, 40],
+        ['pointerup', 60, 40],
+      ]);
+    render('#102030');
+    act(() => host.querySelector<HTMLButtonElement>('[data-testid="tint-swatch"]')!.click());
+    const input = host.querySelector<HTMLInputElement>('[data-testid="tint"]')!;
+    // a typed valid hex is committed when the picker takes focus (blur), before the drag starts
+    act(() => input.focus());
+    type(input, '#abcdef');
+    drag();
+    expect(calls.slice(0, 3)).toEqual(['change #abcdef', 'start', 'drag']);
+    expect(calls[calls.length - 1]).toBe('end');
+    // text that is no colour yet cannot be committed: it reverts (blur revert), the drag continues
+    calls.length = 0;
+    act(() => input.focus());
+    type(input, '#12');
+    drag();
+    expect(calls.some((c) => c.startsWith('change'))).toBe(false);
+    expect(input.value).toMatch(/^#[0-9a-f]{6}$/);
+  });
 });
