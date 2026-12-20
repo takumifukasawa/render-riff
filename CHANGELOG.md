@@ -7,6 +7,7 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 ### Changed
 
 - Desktop number fields (K2 of DG6): the kit `NumberField` is vernia-ui's NumberField inside (vertical drag speed, ◂ ▸, ↑ ↓, expressions); `VerniaNumberField` and `Spinbutton` are removed from the kit (decision 0041 amendment).
+- Desktop kit `Checkbox` / `Toggle` (K5F of DG6): the clickable button is the 18 px control height (the 12 px glyph is unchanged and centred).
 
 ### Changed (breaking)
 

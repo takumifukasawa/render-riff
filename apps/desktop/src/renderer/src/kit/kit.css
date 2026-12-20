@@ -419,6 +419,27 @@ textarea {
   font-size: var(--vj-text-size);
   text-align: left;
 }
+/* The clickable vernia-ui button is the control height (guideline tokens.md: 18 px for every part);
+   the 12 px glyph stays in the content box: a transparent border pads it and the fill is clipped to
+   the padding box. Negative margins keep the layout (gap, row height) as it was; the radius is
+   enlarged by the border so the clipped corner keeps its 2 px. */
+.rr-check button.vn-toggle {
+  --rr-check-pad: calc((var(--vj-control-h) - var(--vn-toggle-glyph, 12px)) / 2);
+  border: var(--rr-check-pad) solid transparent;
+  background-clip: padding-box;
+  margin: calc(-1 * var(--rr-check-pad));
+}
+.rr-check button.vn-toggle-checkbox {
+  width: var(--vj-control-h);
+  height: var(--vj-control-h);
+  border-radius: calc(2px + var(--rr-check-pad));
+}
+.rr-check button.vn-toggle-switch {
+  width: calc(var(--vn-toggle-h) * 1.8 + 2 * var(--rr-check-pad));
+  height: var(--vj-control-h);
+  border-radius: 999px;
+}
+
 .rr-check-label {
   cursor: pointer;
   user-select: none;
