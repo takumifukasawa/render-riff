@@ -1,0 +1,46 @@
+# デザインガイドラインと vernia-ui の npm 利用（2026-12-20）
+
+## 目的
+
+- `ui-design-research.md` の決定ログ・ui-lab・claude.ai の canvas に分かれている見た目と入力の規則を、1 つのデザインガイドラインにまとめる。
+- ガイドラインは render-riff に置く。ただしプロジェクトに依存しない部分と render-riff 固有の部分を分け、共通の部分はフォルダごと別のリポジトリへ移せる形にする（ユーザー、2026-12-20）。
+- render-riff から vernia-ui を npm（`vernia-ui`）で使う。範囲は ui-lab → desktop の 1 部品 → desktop の kit の順に広げる（ユーザー、2026-12-20）。
+
+## 受け入れ条件
+
+- `docs/design/guidelines/` にプロジェクト共通の規則がある。render-riff の名前・パス・決定番号を含まないことを検査が確かめ、含めば落ちる。
+- `docs/design/render-riff.md` に render-riff 固有の値と、共通の規則からの差分だけがある。
+- ui-lab は npm の `vernia-ui` を使い、`packages/vernia-ui`（workspace）は無い。ui-lab の見た目はガイドラインの preset で切り替え前と同じ。
+- claude.ai の canvas が、ガイドラインの値（Geist 11 px、高さ 18 px、灰 next、On は soft、暖色のアクセント）で描き直されている。
+
+## タスク
+
+| ID | 内容 | 状態 |
+|---|---|---|
+| DG0 | stage4 と ul1 をこのブランチにマージ。計画を書く | 済み |
+| DG1 | ui-lab を npm の `vernia-ui@^0.1.0` に切り替え、`packages/vernia-ui` を消す。`scripts/check-package-deps.mjs` の STANDALONE を外部パッケージの規則に直す | 済み（見た目の比較は未） |
+| DG2 | ui-lab の `next/` のうち vernia-ui に同じ部品があるもの（数値・色・On / Off・時間・Knob）を vernia-ui の部品に置き換える。ui-lab に残すのは render-riff の今の kit との比較だけ（決定 0038 §5） | 未着手 |
+| DG3 | ガイドラインを書く: `docs/design/guidelines/`（共通）と `docs/design/render-riff.md`（固有）。共通の部分に render-riff の語が入ったら落ちる検査 | 下書き済み（キーの意味はユーザー確認待ち） |
+| DG4 | claude.ai の canvas をガイドラインに合わせて更新する | 済み（ユーザーの目視待ち） |
+| DG5 | desktop に vernia-ui を入れ、Inspector の NumberField 1 つだけ置き換える（テーマのつなぎ方と分離の形を確かめる） | 未着手 |
+| DG6 | desktop の kit の置き換えの計画（決定 0013 の 28 px 下限、Geist の同梱、e2e と基準画像） | 未着手 |
+
+## ガイドラインの分け方（案）
+
+- `docs/design/guidelines/README.md` と規則ごとのファイル（原則、トークン、入力部品、修飾キー、状態）。書くのは「どのプロジェクトでも同じ」規則と、vernia-ui のテーマのキーで表した値だけ。
+- `docs/design/render-riff.md`: どの preset を使うか、アクセント色、Inspector の行、Timeline の色（playhead の赤との衝突）など、render-riff だけの決定。共通の規則への参照は相対リンクで書く。
+- 根拠（参考の画像、論文の読み取り）は今の `ui-design-research.md` に残し、ガイドラインからはリンクしない（共通の部分を移すときにリンクが切れないため）。
+
+## 決定ログ
+
+- 2026-12-20: ガイドラインの置き場所は render-riff（vernia-ui は npm パッケージなので部品だけを持つ）。分離しやすい形にする（ユーザー）。
+- 2026-12-20: vernia-ui を npm で使う範囲は ui-lab から始め、desktop の 1 部品、kit 全体の順に進める（ユーザー）。
+- 2026-12-20: canvas「render-riff UI mock (Tweeq-style)」はガイドラインに合わせて更新する（ユーザー）。
+- 2026-12-20: このブランチは main から切られていたので、stage4（33280e5a）と ul1（dd04911e）をマージした。
+
+## 進捗
+
+- 2026-12-20: DG0。ui-lab が `vernia-ui` から import するシンボル 37 個は、すべて npm 0.1.0 の型定義にあった（シグネチャは DG1 の typecheck で確かめる）。
+- 2026-12-20: DG1。ui-lab の依存を npm の `vernia-ui@^0.1.0` にし、`packages/vernia-ui` と root の workspaces の行を消した。typecheck・build 通過。`look.test.ts` の K1 の比較で警告色が 1/255 違った（#cfb105 → #cfb005。npm 版の色の丸め）ので期待値を更新した。`check-package-deps` の STANDALONE は「ui-lab だけが使う」制限として残した。
+- 2026-12-20: DG3 の下書き。`docs/design/README.md`、`guidelines/`（principles / tokens / layout / inputs / states / keys）、`render-riff.md`。検査 `scripts/check-design-portable.mjs`（テスト 4 件）を `.harness/checks.sh` に登録した。修飾キーは vernia-ui 0.1.0 の実装に合わせて書いたので、12-16 の決定ログとの違いを render-riff.md に挙げた。
+- 2026-12-20: DG4。canvas の Main / Inspector（目標の列だけ）/ Play / Inputs を Geist 11 px・高さ 18 px・角丸 3 px・アクセント #ff9a2e（バー #542e03、線 #e6a56b、vernia-ui 0.1.0 で計算）に描き直した。invalid は赤い輪だけ、popover はぼかしなしの不透明の面（決定 0003）、Play の修飾キーは vernia-ui 0.1.0 の意味。Section 見出しは 11 px / 600 にし、形は未決定と注記した。References と canvas.json は変えていない。

@@ -1,0 +1,38 @@
+# render-riff のデザインの差分
+
+共通の規則は [guidelines/](guidelines/README.md) にある。ここには render-riff だけの値と、共通の規則から外れる点を書く。
+
+## vernia-ui の使い方
+
+- npm の `vernia-ui`（`^0.1.0`）を使う。今は `apps/ui-lab` だけが使い、`scripts/check-package-deps.mjs` の STANDALONE が他からの利用を止めている。desktop への導入は [plans/active/design-guidelines.md](../plans/active/design-guidelines.md) の DG5（1 部品）→ DG6（kit 全体）の順に進める。
+- desktop の kit（`apps/desktop/src/renderer/src/kit/`、`--vj-*` のトークン）は、置き換えが済むまで今のまま残る。決定 0013（部品の高さの下限 28 px）と決定 0017（kit の部品だけを使う規則）は DG6 で改める。
+
+## テーマの値
+
+ui-lab の Look bar の preset「Chosen 2026-12-15」（`apps/ui-lab/src/look/look.ts` の `LOOK_PRESETS`）を使う。
+
+| キー | 値 | 共通の既定との違い |
+|---|---|---|
+| `font.family` | Geist | 同じ。同梱する（決定 0003: 同梱の書体だけを使う） |
+| `font.size` / `font.weight` | 11 px / 400 | 同じ |
+| `controlHeight` | 18 px | 同じ |
+| `padding` / `radius` | 8 px / 3 px | 同じ |
+| 灰 | `tone=next` | 同じ |
+| `onStyle` | `soft` | 同じ |
+| `accent` | 仮に #ff9a2e（ui-lab の `orange`） | 共通の既定は #fa934e。#ff9a2e は Ableton Live の On の色を見た目から推定した値なので、desktop に入れる前に独自の暖色に決め直す |
+
+## render-riff だけの制約
+
+- **赤はアクセントにしない。** Timeline の再生位置（#ef4444）、Record、エラーに赤を使っている。アクセントの橙はこれと色相が離れている値を選ぶ。
+- **浮く面に背景のぼかしを使わない**（決定 0003）。popover とメニューは不透明の面と影にする。
+- **Electron でオフラインでも動く。** 書体とアイコンはビルドに同梱し、実行時に取りに行かない。
+
+## 共通の規則と決定ログの食い違い
+
+- [ui-design-research.md](../plans/active/ui-design-research.md) の 3 章の規則の値（高さ 24 px、角丸 4 px、14 px の見出し、青のアクセント）は 2026-12-15 の preset の選択より前のもの。値は [guidelines/tokens.md](guidelines/tokens.md) が新しい。
+- 修飾キーは vernia-ui 0.1.0 の実装（Ctrl / Alt が最大 / 最小の刻み、Shift で今の速さに固定）を [guidelines/keys.md](guidelines/keys.md) に書いた。ui-design-research.md の 2026-12-16 の決定ログ（Shift ×10 / Alt ×0.1、Control で倍率を固定）とは違う。どちらにするかはユーザーの確認待ち。
+
+## 見て確かめる場所
+
+- ui-lab: `npm run dev -w @render-riff/ui-lab` → `http://localhost:5180/`。上の Look bar の preset で「Chosen 2026-12-15」を選ぶ。
+- vernia-ui の playground（Inputs lab、Guidelines）: vernia-ui のリポジトリで `npm run dev` → `http://localhost:5190/`。

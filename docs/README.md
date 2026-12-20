@@ -18,6 +18,7 @@
 | [../sketches/README.md](../sketches/README.md) | サンプルプロジェクトの利用者向け説明（現在は Timeline のみ。他の利用者向け文書は無い） | Timeline の機能を変えた時 |
 | [roles/](roles/README.md) | 長期タスクの役割分担（統括 / 実装 / レビュー / 機械検査） | 役割の責務を変えた時 |
 | [rules/](rules/README.md) | パス限定の規律（サブディレクトリ `AGENTS.md`）の一覧 | 規律を足した時 |
+| [design/](design/README.md) | デザインガイドライン。`guidelines/` は他のプロジェクトと共通（検査 "design guidelines are portable"）、`render-riff.md` はこのプロジェクトの差分 | 見た目や操作の規則を決めた時 |
 
 <!-- プロジェクト固有の doc はこの下に追加する。例:
 | generated/db-schema.md | スキーマの生成 doc。checks.sh が再生成する | 自動 |
