@@ -19,7 +19,7 @@
 |---|---|---|
 | DG0 | stage4 と ul1 をこのブランチにマージ。計画を書く | 済み |
 | DG1 | ui-lab を npm の `vernia-ui@^0.1.0` に切り替え、`packages/vernia-ui` を消す。`scripts/check-package-deps.mjs` の STANDALONE を外部パッケージの規則に直す | 済み（見た目の比較は未） |
-| DG2 | ui-lab の `next/` のうち vernia-ui に同じ部品があるもの（数値・色・On / Off・時間・Knob）を vernia-ui の部品に置き換える。ui-lab に残すのは render-riff の今の kit との比較だけ（決定 0038 §5） | 未着手 |
+| DG2 | ui-lab の `next/` のうち vernia-ui に同じ部品があるもの（数値・色・On / Off・時間・Knob）を vernia-ui の部品に置き換える。ui-lab に残すのは render-riff の今の kit との比較だけ（決定 0038 §5） | 済み |
 | DG3 | ガイドラインを書く: `docs/design/guidelines/`（共通）と `docs/design/render-riff.md`（固有）。共通の部分に render-riff の語が入ったら落ちる検査 | 下書き済み（キーの意味はユーザー確認待ち） |
 | DG4 | claude.ai の canvas をガイドラインに合わせて更新する | 済み（ユーザーの目視待ち） |
 | DG5 | desktop に vernia-ui を入れ、Inspector の NumberField 1 つだけ置き換える（テーマのつなぎ方と分離の形を確かめる） | 未着手 |
@@ -46,3 +46,4 @@
 - 2026-12-20: DG1。ui-lab の依存を npm の `vernia-ui@^0.1.0` にし、`packages/vernia-ui` と root の workspaces の行を消した。typecheck・build 通過。`look.test.ts` の K1 の比較で警告色が 1/255 違った（#cfb105 → #cfb005。npm 版の色の丸め）ので期待値を更新した。`check-package-deps` の STANDALONE は「ui-lab だけが使う」制限として残した。
 - 2026-12-20: DG3 の下書き。`docs/design/README.md`、`guidelines/`（principles / tokens / layout / inputs / states / keys）、`render-riff.md`。検査 `scripts/check-design-portable.mjs`（テスト 4 件）を `.harness/checks.sh` に登録した。修飾キーは vernia-ui 0.1.0 の実装に合わせて書いたので、12-16 の決定ログとの違いを render-riff.md に挙げた。
 - 2026-12-20: DG4。canvas の Main / Inspector（目標の列だけ）/ Play / Inputs を Geist 11 px・高さ 18 px・角丸 3 px・アクセント #ff9a2e（バー #542e03、線 #e6a56b、vernia-ui 0.1.0 で計算）に描き直した。invalid は赤い輪だけ、popover はぼかしなしの不透明の面（決定 0003）、Play の修飾キーは vernia-ui 0.1.0 の意味。Section 見出しは 11 px / 600 にし、形は未決定と注記した。References と canvas.json は変えていない。
+- 2026-12-20: DG2。ui-lab を「Current vs next」の比較ページだけにした。Inputs lab（`src/inputs/`）、Guidelines ページ（`src/guidelines/`）、NumberField prototype ページと、`next/` の試作（数値・色・On / Off・時間・Knob とそのモデル・テスト・CSS）を消した。次の列の数値と色は vernia-ui の `NumberField` / `SnapIcon` / `ColorField`。vernia-ui に無いチップ列とメニュー（`ChipRowNext`、`menu-next`）は残した。`vernia-ui/styles.css` は `layer(vernia)` で読む（`<html>` の `.vn` に付く font-size と focus の規則が今の列を変えたため。NumberField のドラッグ表示が `<body>` に portal されるのでテーマのルートは `<html>` のまま）。今の列は変更前とピクセル差 1/255 以内、次の列の差は色の見本の大きさだけ（vernia-ui の見本）。ui-lab のテスト 88 件通過。
