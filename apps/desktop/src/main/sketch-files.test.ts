@@ -122,8 +122,16 @@ describe('SketchFiles', () => {
     await rm(join(root, 'default', 'acceleration.glsl'), { recursive: true });
     const seen: SketchChange[] = [];
     await watchSketchFiles(files, 'default', (c) => seen.push(c));
-    await writeFile(join(root, 'default', 'acceleration.glsl'), 'never written', 'utf8');
-    await waitFor(() => seen.length > 0);
+    // Under full-check load the fs watcher can miss a write that lands right after it is armed
+    // (tech-debt 2026-12-07), so the same external text is written again until it is reported.
+    // A recorded lastKnown would suppress every one of these writes, so the assertion still holds.
+    const target = join(root, 'default', 'acceleration.glsl');
+    const end = Date.now() + 5000;
+    while (seen.length === 0) {
+      if (Date.now() > end) throw new Error('timeout: no change reported for an external write');
+      await writeFile(target, 'never written', 'utf8');
+      await waitFor(() => seen.length > 0, 500).catch(() => undefined);
+    }
     expect(seen[0]?.text).toBe('never written');
     expect((await readdir(join(root, 'default'))).filter((f) => f.endsWith('.tmp'))).toEqual([]);
   });

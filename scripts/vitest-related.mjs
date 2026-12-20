@@ -35,6 +35,8 @@ export const STRUCTURAL_TESTS = [
   'tools/rr-mcp/src/no-launch.test.ts',
   // RR5: reads protocol.ts / preload-api.ts / channels.ts and e2e/areas.json (must stay type-only)
   'scripts/e2e-select.test.mjs',
+  // TS08: the channels contract reads every main / preload source file
+  'apps/desktop/src/shared/channels.contract.test.ts',
 ];
 const STRUCTURAL_PREFIXES = ['apps/desktop/src/', 'packages/', 'tools/'];
 /** Folders whose `<name>/src` hold the tests that vitest-related.test.mjs checks against the list. */
