@@ -13,7 +13,10 @@ import {
   IconButton,
   ListBox,
   ListRow,
+  FieldRow,
   NumberField,
+  VectorField,
+  ColorField,
   Select,
   Slider,
   Tabs,
@@ -41,6 +44,20 @@ const numberProps = (label: string, value: number) => ({
   onDragCancel: noop,
   onSubmit: noop,
 });
+
+const vectorProps = {
+  label: 'Position',
+  value: [1, 2, 3],
+  axes: ['x', 'y', 'z'],
+  step: 0.01,
+  precision: 2,
+  testId: 'states-vector',
+  onDragStart: noop,
+  onDrag: noop,
+  onDragEnd: noop,
+  onDragCancel: noop,
+  onSubmit: noop,
+};
 
 /** Sets `data-force` on the first element (or the `target` match) inside, after every render. */
 function Forced({
@@ -578,6 +595,38 @@ const ROWS: Row[] = [
             },
           ]}
         />
+      ),
+    },
+  },
+  {
+    part: 'VectorField',
+    cells: {
+      default: <VectorField {...vectorProps} />,
+      hover: (
+        <Forced state="hover">
+          <VectorField {...vectorProps} />
+        </Forced>
+      ),
+      disabled: <VectorField {...vectorProps} disabled />,
+    },
+  },
+  {
+    part: 'ColorField',
+    cells: {
+      default: (
+        <FieldRow label="Colour">
+          {() => <ColorField label="Colour" value="#3b82f6" onChange={noop} />}
+        </FieldRow>
+      ),
+      disabled: (
+        <FieldRow label="Locked colour">
+          {() => <ColorField label="Locked colour" value="#3b82f6" disabled onChange={noop} />}
+        </FieldRow>
+      ),
+      error: (
+        <FieldRow label="Invalid colour">
+          {() => <ColorField label="Invalid colour" value="not-a-colour" onChange={noop} />}
+        </FieldRow>
       ),
     },
   },
