@@ -15,7 +15,7 @@ const block = (sel: string): string => {
 describe('TP1: Timeline panel look', () => {
   it('the panel root is on the type scale (not the inherited page size)', () => {
     expect(block('.rr-timeline')).toContain('font-size: var(--vj-text-size)');
-    expect(tokens).toMatch(/--vj-text-size: var\(--vj-type-size-sm\)/);
+    expect(tokens).toMatch(/--vj-text-size: var\(--vj-type-size-xs\)/); // K1: the guideline's 11 px
   });
   it('the playhead has a head that takes no layout space', () => {
     const head = block('.rr-tl-playhead::before');

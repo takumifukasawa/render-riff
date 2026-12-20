@@ -348,8 +348,9 @@ describe('Position X is the vernia-ui field (DG5)', () => {
     render();
     const x = () => store.doc.scene.entities[0]!.transform.t[0];
     const px = () => field('inspector-transform-position-x');
-    expect(px().closest('.vn')).not.toBeNull();
-    expect(field('inspector-transform-position-y').closest('.vn')).toBeNull();
+    // K1: the theme root is <html>; the vernia-ui field is marked by its kit wrapper
+    expect(px().closest('.rr-vernia')).not.toBeNull();
+    expect(field('inspector-transform-position-y').closest('.rr-vernia')).toBeNull();
     const ptr = (type: string, clientX: number) => {
       const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, button: 0 });
       Object.defineProperty(e, 'pointerId', { value: 1 });
