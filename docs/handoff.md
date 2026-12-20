@@ -2,7 +2,7 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-12-19（TS07 の replay、TS08 / TS09a / TS09b / TS10 / TS10b の取り込みの後）
+最終更新: 2026-12-20（TS07 / TS08 の採用の後）
 
 ## いま何をしているか（1〜3 行）
 
@@ -24,10 +24,7 @@ F2 Timeline の slice C（audio / tempo / events、決定 0037）は 2026-12-19 
 
 ## NEXT（依存順）
 
-1. **テスト方法の見直し: 残り 2 点をユーザーが決める**（[plans/active/test-strategy.md](plans/active/test-strategy.md) の決定ログ 2026-12-19）。
-   - TS07: 近傍を 1 段にするか。replay（328 タスク）で e2e の合計 −6 %、中央値 607 → 483 s。取りこぼしは 18 → 21 タスクで、本物の回帰は UI12 と UI02 の 2 件（UI の入口の変更）。採用条件を満たさないので採用していない。選択器には `depth` の引数だけ入れた（既定 2）。
-   - TS08: channels を型・定数だけの規則に入れるか。入れる commit は branch `ts08-channels-rule`（d15ef443）。約 −4 %、P403 の取りこぼしが 1 件増える。`main/*-ipc.ts` をエリアに割り当てれば拾える（実装役の案）。契約テストは取り込み済み。未使用の定数 `menuOutputWindow` は消してよい。
-   - 2026-12-19 に済み: TS08 契約テスト、TS09a / TS09b（timeline の DOM だけの確認を vitest へ。約 −13 s）、TS10 / TS10b（T テストに `@perf` / `@timing`、perf の範囲のタスクだけで回し、`--full` は 2 段。決定 0040）。timeline の 8 spec は T を除くと 78 s（231 s から）。次の `--full` で全体の秒を測り直す。
+1. **テスト方法の見直し: 次は `--full` で全体を測り直す**（[plans/active/test-strategy.md](plans/active/test-strategy.md) の決定ログ 2026-12-19 / 12-20）。2026-12-20 にユーザーが残り 2 点を採用した: 近傍は 1 段（ac011462）、channels は型・定数だけの規則へ（65159a8a。P403 を拾うため play / restart に failure.spec、timeline に `main/audio-ipc.ts`）。どちらも決定 0027 の追記。検査 pass=20 fail=0。TS08〜TS10b は 2026-12-19 に取り込み済み（契約テスト、timeline の DOM だけの確認を vitest へ、T テストの `@perf` / `@timing` と `--full` の 2 段、決定 0040）。ブランチ `ts08-channels-rule` は中身を取り込んだので消してよい（ユーザーの了承待ち）。未使用の定数 `menuOutputWindow` は消してよい。
 2. **slice C の試用（ユーザー）と次の slice の決定** slice C は完了。capture-result で撮った（2026-12-19、`.capture-result/latest/`。Frames / Beats / Tempo popover / marker 選択 / Show deck）。撮影で見つかった Audio 行のクリックで Detail が切り替わらない不具合は AR1 で直した（2026-12-19）。見た目は撮影で確かめた（`.capture-result/2026-12-19_ar1-audio-tempo-markers-deck-f1/`）。そこで見つかった 3 件は AR2 で直し、撮り直して確かめた。ユーザーに残るのは触り心地（Audio 行のドラッグ、マーカーの打ちやすさ、スクラブ、キーの反応）だけ。試用の指摘を受けてから、次の slice（計画の "D (later)" の項目から選ぶ）を決める。
    - 後回し（0029 / 0032 / 0033 / 0035 / 計画の "D (later)"）: 独自 easing の編集、key のコピー / 貼り付け、Normalize、clip の入れ子 / ループ / 速度、重み付き tangent、clip の blending、entity なしで param の key を打つ、Project パネルの rename と参照の書き換え。
    - 次の slice の実装役は 60 turn 前後に分け、指示に「Entry points」を書く（決定 0039）。同じ集計（`python3 scripts/agent/transcript-tokens.py <実装役の transcript>`）で CA5〜CA8b（93〜125 turn、2.1〜3.5M）と比べる。
