@@ -75,9 +75,9 @@
 |---|---|---|---|---|
 | W0 | `wt-new.sh` / `wt-merge.sh` を linked worktree の統括から使えるようにする | なし | sonnet | 済み |
 | K1 | Geist の同梱、高さ 18 px・文字 11 px のトークン、密度の段をなくす、vernia-ui のテーマのルートを `<html>` に、決定 0013 / 0041 の改訂、基準画像の作り直し | なし | opus | 済み |
-| K2 | kit の NumberField / Spinbutton の中身を vernia-ui の NumberField に（`VerniaNumberField` を畳み込む） | K1 | sonnet | 済み |
-| K3 | kit の ColorField の中身を vernia-ui の ColorField に | K1 | sonnet | 済み |
-| K4 | kit の Button / IconButton の中身を vernia-ui に（0.3.0） | K1、0.3.0 | sonnet | 未着手 |
+| K2 | kit の NumberField / Spinbutton の中身を vernia-ui の NumberField に（`VerniaNumberField` を畳み込む） | K1 | sonnet | 実装中 |
+| K3 | kit の ColorField の中身を vernia-ui の ColorField に | K1 | sonnet | 実装中 |
+| K4 | kit の Button / IconButton の中身を vernia-ui に（0.3.0） | K1、0.3.0 | sonnet | 実装中 |
 | K5 | TextField、Checkbox / Toggle（mixed）、2 択の切り替え（Segmented）（0.3.0） | K1、K4 | sonnet | 未着手 |
 | K6 | Inspector の Position / Rotation / Scale を VectorField に（0.3.0。Scale は比率ロック `lock` / `onLockChange` を使う） | K2、K4 | sonnet | 未着手 |
 
