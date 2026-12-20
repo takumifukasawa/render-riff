@@ -251,6 +251,13 @@ input.rr-text.rr-number {
   cursor: text;
   user-select: text;
 }
+/* DG5: the vernia-ui number field's wrapper (VerniaNumberField, its theme root) takes the kit
+   field's slot in a row; vernia-ui draws the field inside it */
+.rr-vernia {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+}
 
 /* text field */
 .rr-text {

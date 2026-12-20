@@ -1,0 +1,152 @@
+// @vitest-environment jsdom
+// DG5: VerniaNumberField maps vernia-ui's NumberField (onChange + onDragStart / onDragEnd) onto the
+// kit NumberField's callbacks, so an owner written for the kit field (one transaction per drag /
+// per typed entry, Record mode's onDragLost) works unchanged.
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { escapeClaimed } from './escape-claims';
+import type { NumberFieldProps } from './NumberField';
+import { VerniaNumberField } from './VerniaNumberField';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let host: HTMLDivElement;
+let root: Root;
+beforeEach(() => {
+  Element.prototype.setPointerCapture ??= () => {};
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+});
+
+const pointer = (type: string, clientX: number) => {
+  const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, button: 0 });
+  Object.defineProperty(e, 'pointerId', { value: 1 });
+  return e;
+};
+const key = (k: string) =>
+  new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true });
+
+/** The kit owner's log: callback names in order (onDrag / onSubmit with their value). */
+function mount(extra: Partial<NumberFieldProps> = {}) {
+  const log: string[] = [];
+  const at =
+    (name: string) =>
+    (v?: number): void =>
+      void log.push(v === undefined ? name : `${name}(${v})`);
+  let value = extra.value ?? 1;
+  const props = (): NumberFieldProps => ({
+    step: 0.01,
+    precision: 3,
+    label: 'Position x',
+    testId: 'f',
+    onDragStart: at('start'),
+    onDrag: (v) => {
+      at('drag')(v);
+      value = v;
+      render();
+    },
+    onDragEnd: at('end'),
+    onDragCancel: at('cancel'),
+    onSubmit: (v) => {
+      at('submit')(v);
+      value = v;
+      render();
+    },
+    ...extra,
+    value,
+  });
+  const render = () => root.render(createElement(VerniaNumberField, props()));
+  act(render);
+  const el = () => host.querySelector<HTMLElement>('[data-testid="f"]')!;
+  const fire = (target: HTMLElement, e: Event) => act(() => void target.dispatchEvent(e));
+  const drag = (to: number) => {
+    fire(el(), pointer('pointerdown', 0));
+    fire(el(), pointer('pointermove', to / 2));
+    fire(el(), pointer('pointermove', to));
+  };
+  return { el, log, fire, drag, value: () => value };
+}
+
+describe('VerniaNumberField (DG5): the kit NumberField contract over vernia-ui', () => {
+  it('the test id, value and read-only state sit on the spinbutton', () => {
+    const { el } = mount({ value: 2.5 });
+    expect(el().getAttribute('role')).toBe('spinbutton');
+    expect(el().getAttribute('aria-valuenow')).toBe('2.5');
+    expect(el().getAttribute('aria-disabled')).not.toBe('true');
+    expect(el().closest('.vn')).not.toBeNull(); // the theme root is the field's own wrapper
+    expect(document.documentElement.classList.contains('vn')).toBe(false);
+    act(() => root.unmount());
+    root = createRoot(host);
+    expect(mount({ disabled: true }).el().getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('a drag: start, drag..., end (released)', () => {
+    const { el, log, fire, drag } = mount();
+    drag(30);
+    expect(escapeClaimed()).toBe(true); // Escape is the drag's cancel, not a deselect (FX1)
+    fire(el(), pointer('pointerup', 30));
+    expect(log[0]).toBe('start');
+    expect(log.at(-1)).toBe('end');
+    const drags = log.slice(1, -1);
+    expect(drags.length).toBeGreaterThan(0);
+    expect(drags.every((l) => l.startsWith('drag('))).toBe(true);
+    expect(escapeClaimed()).toBe(false);
+  });
+
+  it('Escape mid-drag: the owner gets the start value and one cancel', () => {
+    const { el, log, fire, drag, value } = mount({ value: 1 });
+    drag(30);
+    expect(value()).not.toBe(1);
+    fire(el(), key('Escape'));
+    expect(log.filter((l) => l === 'cancel')).toHaveLength(1);
+    expect(log.at(-1)).toBe('cancel');
+    expect(log.at(-2)).toBe('drag(1)');
+    expect(log).not.toContain('end');
+    expect(value()).toBe(1);
+  });
+
+  it('a lost pointer capture: onDragLost when given (Record mode), else onDragEnd (R412)', () => {
+    const lost = vi.fn();
+    const a = mount({ onDragLost: lost });
+    a.drag(30);
+    a.fire(a.el(), pointer('lostpointercapture', 30));
+    expect(lost).toHaveBeenCalledTimes(1);
+    expect(a.log).not.toContain('end');
+    act(() => root.unmount());
+    root = createRoot(host);
+    const b = mount();
+    b.drag(30);
+    b.fire(b.el(), pointer('lostpointercapture', 30));
+    expect(b.log.at(-1)).toBe('end');
+  });
+
+  it('keys and a typed value are one submit each (no drag callbacks)', () => {
+    const { el, log, fire } = mount({ value: 1 });
+    fire(el(), key('ArrowUp'));
+    expect(log).toEqual(['submit(1.1)']);
+    // a click without a move types; the test id follows the input
+    fire(el(), pointer('pointerdown', 0));
+    fire(el(), pointer('pointerup', 0));
+    const input = el() as HTMLInputElement;
+    expect(input.tagName).toBe('INPUT');
+    expect(input.getAttribute('data-typing')).toBe('true');
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    act(() => {
+      set.call(input, '7');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    fire(input, key('Enter'));
+    expect(log).toEqual(['submit(1.1)', 'submit(7)']);
+    expect(el().getAttribute('role')).toBe('spinbutton');
+    // the same value typed again is not an edit (as the kit field)
+    fire(el(), key('Enter'));
+    fire(el(), key('Enter'));
+    expect(log).toHaveLength(2);
+  });
+});

@@ -19,6 +19,7 @@ import {
   Menu,
   Notice,
   NumberField,
+  VerniaNumberField,
   ScrollArea,
   Section,
   Select,
@@ -508,6 +509,35 @@ export function PartsGallery() {
             <NumberField
               label="Value"
               testId="gallery-numberfield-locked"
+              value={0.25}
+              step={0.01}
+              precision={3}
+              disabled
+              onDragStart={noop}
+              onDrag={noop}
+              onDragEnd={noop}
+              onDragCancel={noop}
+              onSubmit={noop}
+            />
+          </div>
+        </Card>
+        <Card title="VerniaNumberField (vernia-ui)">
+          <div className="rr-gallery-row">
+            <VerniaNumberField
+              label="Position x"
+              testId="gallery-vernia-numberfield"
+              value={1.25}
+              step={0.01}
+              precision={3}
+              onDragStart={noop}
+              onDrag={noop}
+              onDragEnd={noop}
+              onDragCancel={noop}
+              onSubmit={noop}
+            />
+            <VerniaNumberField
+              label="Value"
+              testId="gallery-vernia-numberfield-locked"
               value={0.25}
               step={0.01}
               precision={3}

@@ -27,6 +27,7 @@ export { Section, type SectionProps } from './Section';
 export { ListRow, ListBox, type ListRowProps, type ListBoxProps } from './ListRow';
 export { Spinbutton, type SpinbuttonProps } from './Spinbutton';
 export { NumberField, type NumberFieldProps } from './NumberField';
+export { VerniaNumberField } from './VerniaNumberField';
 export {
   decimalsOf,
   formatNumber,

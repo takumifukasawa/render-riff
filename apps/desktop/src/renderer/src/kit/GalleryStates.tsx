@@ -14,6 +14,7 @@ import {
   ListBox,
   ListRow,
   NumberField,
+  VerniaNumberField,
   Select,
   Slider,
   Spinbutton,
@@ -502,6 +503,20 @@ const ROWS: Row[] = [
       ),
       disabled: <NumberField {...numberProps('Locked', 1)} disabled />,
       empty: <NumberField {...numberProps('Zero', 0)} />,
+    },
+  },
+  {
+    // vernia-ui draws its own hover (no forced hover); focus-visible is the kit ring (unlayered)
+    part: 'VerniaNumberField',
+    cells: {
+      default: <VerniaNumberField {...numberProps('Vn default', 1)} />,
+      'focus-visible': (
+        <Forced state="focus-visible" target='[role="spinbutton"]'>
+          <VerniaNumberField {...numberProps('Vn focus', 1)} />
+        </Forced>
+      ),
+      disabled: <VerniaNumberField {...numberProps('Vn locked', 1)} disabled />,
+      empty: <VerniaNumberField {...numberProps('Vn zero', 0)} />,
     },
   },
   {

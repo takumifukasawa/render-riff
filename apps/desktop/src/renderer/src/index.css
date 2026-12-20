@@ -2,6 +2,10 @@
 @import './styles/fonts.css';
 @import './styles/vj-tokens.css';
 @import './kit/kit.css';
+/* DG5 (decision 0041): vernia-ui's styles, in a layer so the kit's unlayered rules (the focus
+   ring) win; every rule is scoped to its `vn` / `vn-` classes, and the only theme root is
+   VerniaNumberField's wrapper, so nothing else in the app changes */
+@import 'vernia-ui/styles.css' layer(vernia);
 
 html,
 body,
