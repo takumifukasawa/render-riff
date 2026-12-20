@@ -732,19 +732,18 @@ describe('the real map (apps/desktop/e2e/areas.json)', () => {
     expect(out.specs.length).toBeLessThan(realSpecs.length);
   });
 
-  it('protocol.ts / preload-api.ts are type-only (smoke); channels.ts is excepted and widens', () => {
+  it('protocol.ts / preload-api.ts / channels.ts are type-only / constant-only (smoke; TS08: channels.contract.test.ts guards it)', () => {
     for (const f of [
       'apps/desktop/src/renderer/src/host/protocol.ts',
       'apps/desktop/src/shared/preload-api.ts',
+      'apps/desktop/src/shared/channels.ts',
     ]) {
       const r = pick([f]);
       expect(r.all, f).toBe(false);
       expect(r.specs, f).toEqual([...real.smoke].sort());
       expect(r.warnings, f).toEqual([]);
     }
-    const ch = pick(['apps/desktop/src/shared/channels.ts']);
-    expect(ch.all).toBe(false);
-    expect(ch.specs.length).toBeGreaterThan(real.smoke.length);
+    expect(real.typeOnlyExcept).toEqual([]);
   });
 
   it('TS05b: engine-service feature files select their area; context.ts the output core set', () => {

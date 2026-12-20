@@ -13,7 +13,7 @@ Status: adopted (2026-12-10, user: TS02 Q1 (a), Q2 (c)). Replaces the "unmapped 
    - the areas of the production files that import the changed file by value, one level up (neighbourhood; two levels until the 2026-12-20 addendum),
    - the look core set when a renderer `*.tsx` / `*.css` changed,
    - otherwise smoke only, with a warning that names the file ("add it to an area or to test_scope").
-3. Rules kept or added in every case: a file a spec imports by value selects that spec (type-only imports do not count); a deleted or renamed file selects every spec (harness behaviour); `shared/build-flags.ts` and other files the build config reads select every spec; type-only / constant-only files do not widen e2e, except `shared/channels.ts` until a contract test covers it; the declared `test_scope.areas` are added to what the diff selects (never used to drop it).
+3. Rules kept or added in every case: a file a spec imports by value selects that spec (type-only imports do not count); a deleted or renamed file selects every spec (harness behaviour); `shared/build-flags.ts` and other files the build config reads select every spec; type-only / constant-only files do not widen e2e (`shared/channels.ts` included since 2026-12-20, guarded by `shared/channels.contract.test.ts`); the declared `test_scope.areas` are added to what the diff selects (never used to drop it).
 
 ## Consequences
 - Estimated (replay, not measured): total e2e time −16 % against today, all-spec tasks 82 % -> 32 %. The p75 task check stays at 874 s: selection alone does not keep per-task time flat; moving assertions out of e2e (TS02 stages 4-5) does.
@@ -37,4 +37,8 @@ Status: adopted (2026-12-10, user: TS02 Q1 (a), Q2 (c)). Replaces the "unmapped 
 - The neighbourhood follows one importer level instead of two (`NEIGHBOURHOOD_DEPTH = 1` in `scripts/e2e-select.mjs`).
 - Replay over 328 tasks since 2026-11-25 (`.harness/state/reports/TS07-replay/`, gitignored): total e2e −6 % (204634 -> 191954 s), median task 607 -> 483 s; misses 18 -> 21 tasks. Two of the three new misses are real UI-entry breaks (UI12 header chips -> capture / show-deck; UI02 kit migration -> output-placement), the third kind as U06: left to the declared `test_scope.areas` and `--full`.
 - Rejected: keep two levels (the cost of every shared-kit change: `kit/TreePicker.tsx` alone 93 specs vs 13); one level except two for `kit/**` (−3 % only, still misses UI12).
+
+## Addendum 2026-12-20 (TS08, user decision)
+- `shared/channels.ts` falls under the type-only / constant-only rule (`typeOnlyExcept` is empty): a change selects smoke only, and `vitest related` runs `shared/channels.contract.test.ts` (every channel has a main handler / listener and a preload user, no raw channel strings, no double registration).
+- The name contract does not see behaviour changes (P403: live params kept in main broke failure.spec). Covered by the map instead: the `play / restart` area (which holds `main/session-values-ipc.ts`, `shared/session-values.ts`) now lists `failure.spec.ts`, and `main/audio-ipc.ts` (smoke-only before) is in the `timeline` area. Replay at depth 1 after the change: P403 is no longer a miss; no new miss from channels.
 

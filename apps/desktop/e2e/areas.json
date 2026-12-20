@@ -36,7 +36,10 @@
         "apps/desktop/src/preload/{index,role-api}.ts"
       ]
     },
-    { "set": "editor", "paths": ["apps/desktop/src/renderer/src/{App,main}.tsx"] },
+    {
+      "set": "editor",
+      "paths": ["apps/desktop/src/renderer/src/{App,main}.tsx"]
+    },
     {
       "set": "output",
       "paths": [
@@ -47,9 +50,17 @@
         "apps/desktop/src/renderer/src/{output-main,OutputApp}.tsx"
       ]
     },
-    { "set": "look", "paths": ["**/*.css"] }
+    {
+      "set": "look",
+      "paths": ["**/*.css"]
+    }
   ],
-  "coreSetTriggers": [{ "set": "look", "paths": ["apps/desktop/src/renderer/**/*.{tsx,css}"] }],
+  "coreSetTriggers": [
+    {
+      "set": "look",
+      "paths": ["apps/desktop/src/renderer/**/*.{tsx,css}"]
+    }
+  ],
   "$commentPerf": [
     "TS10 (docs/decisions/0040-timing-tests-by-scope.md): timing (T) tests carry the @perf tag (whole test) or @timing (a functional test with a timing block; apps/desktop/e2e/perf.ts).",
     "A task check keeps them only when test_scope.perf is true, or a changed file is in an area marked \"perf\": true or matches perfPaths (per-frame code no area covers: the output composition point, render host, stage-3 runtime, render graph; the timing helpers).",
@@ -68,7 +79,7 @@
     "apps/desktop/e2e/{frame-attribution,perf}.ts",
     "scripts/perf-check.sh"
   ],
-  "typeOnlyExcept": ["apps/desktop/src/shared/channels.ts"],
+  "typeOnlyExcept": [],
   "smoke": [
     "stage1.spec.ts",
     "stage1-ux.spec.ts",
@@ -525,7 +536,8 @@
         "cameras.spec.ts",
         "header.spec.ts",
         "game-view-size.spec.ts",
-        "particles.spec.ts"
+        "particles.spec.ts",
+        "failure.spec.ts"
       ]
     },
     {
@@ -730,7 +742,8 @@
         "apps/desktop/src/renderer/src/timeline/{TimelineCurves,TimelineDetail,TimelineEditBar,view-model}.{ts,tsx}",
         "apps/desktop/src/renderer/src/timeline/{TimelineTempo,time-unit,tempo-ops,commands-tempo,pinned-rows,lane-grid,lane-markers,waveform}.{ts,tsx}",
         "apps/desktop/src/renderer/src/timeline/{audio-row,audio-row-model,audio-ops,audio-peaks,audio-drop,audio-mute,audio-picker,use-audio-files,commands-audio}.{ts,tsx}",
-        "apps/desktop/src/renderer/src/kit/{TimelineModeToggle,TimelineCanvas,TimelinePlayhead,TrackRow,Popover}.tsx"
+        "apps/desktop/src/renderer/src/kit/{TimelineModeToggle,TimelineCanvas,TimelinePlayhead,TrackRow,Popover}.tsx",
+        "apps/desktop/src/main/audio-ipc.ts"
       ],
       "specs": [
         "timeline.spec.ts",
