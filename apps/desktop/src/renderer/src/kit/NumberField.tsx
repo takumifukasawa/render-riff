@@ -25,7 +25,14 @@ export type NumberFieldProps = {
   label: string;
   /** Hint text: the kit Tooltip (`data-tip` on the element vernia-ui renders), like Button's `tip`. */
   tip?: string;
-  testId: string;
+  testId?: string;
+  /** Both given: vernia-ui draws the range as a bar (the Slider's look) and clamps to it. */
+  min?: number;
+  max?: number;
+  /** Shown after the value in a dim grey. */
+  unit?: string;
+  /** aria-valuetext of the spinbutton (vernia-ui sets none). */
+  valueText?: string;
   disabled?: boolean;
   onDragStart: () => void;
   onDrag: (v: number) => void;
@@ -56,8 +63,9 @@ export function NumberField(p: NumberFieldProps) {
   useLayoutEffect(() => {
     const el = root.current?.querySelector<HTMLElement>('input, [role="spinbutton"]');
     if (!el) return;
-    el.setAttribute('data-testid', p.testId);
+    if (p.testId) el.setAttribute('data-testid', p.testId);
     if (el.tagName === 'INPUT') el.setAttribute('data-typing', 'true');
+    else if (p.valueText !== undefined) el.setAttribute('aria-valuetext', p.valueText);
   });
 
   const end = (how: DragEnd) => {
@@ -78,7 +86,13 @@ export function NumberField(p: NumberFieldProps) {
       <VnNumberField
         label={p.label}
         value={p.value}
-        spec={{ step: p.step, snap: snapFor(p.step, p.precision), precision: p.precision }}
+        spec={{
+          step: p.step,
+          snap: snapFor(p.step, p.precision),
+          precision: p.precision,
+          ...(p.min !== undefined && p.max !== undefined ? { min: p.min, max: p.max } : {}),
+          ...(p.unit ? { unit: p.unit } : {}),
+        }}
         disabled={p.disabled}
         onChange={(v) => {
           if (dragging.current) p.onDrag(v);

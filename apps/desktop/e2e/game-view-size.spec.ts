@@ -124,10 +124,10 @@ test('GV01: Game view size menu renders a preview only; the output keeps its siz
 
     // Scale 2x: the picture is twice the fitted size, centred: half the area in each direction
     const fit = (await picture(editor)).rect;
-    const slider = editor.getByTestId('game-view-scale').getByRole('slider');
+    const slider = editor.getByTestId('game-view-scale').getByRole('spinbutton');
     await slider.focus();
-    await slider.press('ArrowRight'); // 1x
-    await slider.press('ArrowRight'); // 2x
+    await slider.press('ArrowUp'); // 1x
+    await slider.press('ArrowUp'); // 2x
     await expect(editor.getByTestId('game-view')).toHaveAttribute('data-scale', '2');
     const z = (await picture(editor)).rect;
     expect(z.width).toBeCloseTo(fit.width * 2, 0);
@@ -136,7 +136,8 @@ test('GV01: Game view size menu renders a preview only; the output keeps its siz
     expect(visW / z.width).toBeCloseTo(0.5, 1);
 
     // back to the default entry: the second render goes away
-    await slider.press('Home');
+    await slider.press('ArrowDown');
+    await slider.press('ArrowDown');
     await chooseSize(editor, 'iphone');
     await expect.poll(async () => (await outStats()).preview).toBe(false);
     await expect.poll(async () => (await view(page, 'game-tab')) === undefined).toBe(true);

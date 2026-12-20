@@ -429,60 +429,14 @@ textarea {
   overflow: hidden;
 }
 
-/* slider */
+/* slider: the kit NumberField with a range (vernia-ui's bar field) */
 .rr-slider {
   display: flex;
   align-items: center;
-  gap: var(--vj-space-2);
   min-width: 0;
 }
-.rr-slider-track {
-  position: relative;
-  flex: 1;
+.rr-slider > .rr-vernia {
   min-width: 3rem;
-  height: var(--vj-control-h);
-  cursor: pointer;
-  touch-action: none;
-  outline-offset: 0;
-}
-.rr-slider-track::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 50%;
-  height: var(--vj-size-slider-track);
-  margin-top: calc(var(--vj-size-slider-track) / -2);
-  border-radius: var(--vj-radius-sm);
-  background: var(--vj-control-border);
-}
-.rr-slider-fill {
-  position: absolute;
-  left: 0;
-  top: 50%;
-  height: var(--vj-size-slider-track);
-  margin-top: calc(var(--vj-size-slider-track) / -2);
-  border-radius: var(--vj-radius-sm);
-  background: var(--vj-meter);
-}
-.rr-slider-thumb {
-  position: absolute;
-  top: 50%;
-  width: var(--vj-size-slider-thumb);
-  height: var(--vj-size-slider-thumb);
-  margin: calc(var(--vj-size-slider-thumb) / -2) 0 0 calc(var(--vj-size-slider-thumb) / -2);
-  border: var(--vj-border-w) solid var(--vj-control-border);
-  border-radius: 50%;
-  background: var(--vj-control-fg);
-}
-.rr-slider-track[aria-disabled='true'] {
-  cursor: not-allowed;
-}
-.rr-slider-value {
-  font-variant-numeric: tabular-nums;
-  width: 4rem;
-  flex: none;
-  text-align: right;
 }
 
 /* tabs */

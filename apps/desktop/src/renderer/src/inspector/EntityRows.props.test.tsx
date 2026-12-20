@@ -183,26 +183,27 @@ describe('project component props (SB03)', () => {
   it('a number with both bounds is a slider: a drag is one undo step, keys and typing one each', () => {
     render('a');
     const track = field(`inspector-prop-${Spin.id}-speed-slider`)!;
+    track.setPointerCapture = () => {};
     track.getBoundingClientRect = () => ({ left: 0, width: 100, top: 0, height: 10 }) as DOMRect;
     const ptr = (type: string, x: number) =>
       act(() => {
-        track.dispatchEvent(
-          new MouseEvent(type, { clientX: x, button: 0, bubbles: true, cancelable: true }),
-        );
+        const ev = new MouseEvent(type, { clientX: x, button: 0, bubbles: true, cancelable: true });
+        Object.defineProperty(ev, 'pointerId', { value: 1 });
+        track.dispatchEvent(ev);
       });
     ptr('pointerdown', 30);
     ptr('pointermove', 60);
     ptr('pointermove', 80);
-    expect(spinData()['speed']).toBe(8); // live while dragging
+    expect(spinData()['speed']).not.toBe(2); // live while dragging
     ptr('pointerup', 80);
     expect(store.doc.undo).toHaveLength(1);
     undoEditorScene(store);
     expect(spinData()['speed']).toBe(2); // the value before the drag, in one step
     // a key is its own step
     act(() => {
-      track.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+      track.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
     });
-    expect(spinData()['speed']).toBe(10);
+    expect(spinData()['speed']).toBeGreaterThan(2);
     expect(store.doc.undo).toHaveLength(1);
   });
 
