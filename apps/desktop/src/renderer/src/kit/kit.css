@@ -15,7 +15,7 @@
 /* global: the bundled UI font, the designed focus ring, designed scrollbars (Chromium) */
 body {
   font-family: var(--vj-font-ui);
-  /* ticking numbers (fps, timings, values) keep their width: Inter's digits are proportional by default */
+  /* ticking numbers (fps, timings, values) keep their width: Geist's digits are proportional by default */
   font-variant-numeric: tabular-nums;
 }
 :focus-visible,
@@ -1011,7 +1011,7 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
   background: var(--vj-state-danger-bg);
   color: var(--vj-state-danger-fg);
 }
-/* a fixed-width numeric slot (tabular figures; em, not ch: Inter digits are proportional by default) */
+/* a fixed-width numeric slot (tabular figures; em, not ch: Geist digits are proportional by default) */
 .rr-num-slot {
   display: inline-block;
   min-width: 2em;

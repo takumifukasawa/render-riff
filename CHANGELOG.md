@@ -12,6 +12,10 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 - Desktop number fields (K2 of DG6): the kit `NumberField` is vernia-ui's NumberField inside (vertical drag speed, ◂ ▸, ↑ ↓, expressions); `VerniaNumberField` and `Spinbutton` are removed from the kit (decision 0041 amendment).
 - Desktop kit `Checkbox` / `Toggle` (K5F of DG6): the clickable button is the 18 px control height (the 12 px glyph is unchanged and centred).
 - Desktop vernia-ui 0.3.3 (K7 of DG6): the kit `Checkbox` / `Toggle` drop the K5F hit-target CSS because vernia-ui draws the 12 px glyph inside the 18 px button itself; the checkbox is now 18 px wide (was 12 px), the switch 21.6 x 18 px, and the disabled line, invalid ring and focus ring follow the glyph. The kit `VectorField` opens its undo step in vernia-ui's `onDragStart(index)` (no lazy start before the first change).
+- The editor's look follows the design guideline sizes (K1): every control is 18 px tall in every layout, Show included (was 24 / 28 / 32 px, with larger Show targets), body text is 11 px, and the UI face is the bundled Geist (was Inter). The density levels are gone.
+- Buttons are vernia-ui 0.3.0 buttons inside (K4): the kit Button / IconButton keep their props; a pressed button shows an accent line under it (was a filled box), the border is gone, and the `size` prop is gone in K8 (one 18 px height).
+- Colour fields (the Inspector's colour properties and the Look editor's text / line colours) are vernia-ui's ColorField (K3): Enter or leaving the field commits a valid hex as one edit, Escape or text that is no colour restores the colour.
+- Text fields, checkboxes, switches and the Dope | Curves and Frames | Beats pairs are vernia-ui 0.3.0 parts inside (K5): the kit TextField / Checkbox / Toggle / TimelineModeToggle / TimelineUnitToggle keep their props and test ids; a toggle can be dragged sideways (right = on), the pairs are radio groups (`aria-checked`, was `aria-pressed`) and show a tooltip per item.
 
 ### Changed (breaking)
 
@@ -25,13 +29,6 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 - A `set` that gives a known component an unregistered type (e.g. `components.<id>.type`) is refused ("would become Missing"), and a script cannot write the data of a Missing component (only the editor removes it). Scene files and saves are checked in main with the built-in extensions' types too, so a file with two primary components (e.g. Mesh + iPhone Source) is refused there as in the windows.
 - During Play, a component a script drives (any field of it) cannot have its kind switched or be removed in the inspector; when a component's stored kind changes, the scripts' override fields on it are dropped.
 - Timeline (F2, TB3, decision 0029 §3): `timeline.list` / `timeline.get` are answered by the editor window from its timeline documents (edits show at once, before they are saved); `list` entries with status ok carry `unsaved`, `get` carries `unsaved` too, and `snapshot` is the editor's rev of the timelines (it grows with every change, editor and API edits included). The output plays the editor's documents (mirrored on the scene's seq series, so `scene.get {afterSeq}` / `capture {afterSeq}` wait on timeline edits too); without an editor no timeline is evaluated.
-
-### Changed
-
-- The editor's look follows the design guideline sizes (K1): every control is 18 px tall in every layout, Show included (was 24 / 28 / 32 px, with larger Show targets), body text is 11 px, and the UI face is the bundled Geist (was Inter). The density levels are gone.
-- Buttons are vernia-ui 0.3.0 buttons inside (K4): the kit Button / IconButton keep their props; a pressed button shows an accent line under it (was a filled box), the border is gone, and `size` has no effect (one 18 px height).
-- Colour fields (the Inspector's colour properties and the Look editor's text / line colours) are vernia-ui's ColorField (K3): Enter or leaving the field commits a valid hex as one edit, Escape or text that is no colour restores the colour.
-- Text fields, checkboxes, switches and the Dope | Curves and Frames | Beats pairs are vernia-ui 0.3.0 parts inside (K5): the kit TextField / Checkbox / Toggle / TimelineModeToggle / TimelineUnitToggle keep their props and test ids; a toggle can be dragged sideways (right = on), the pairs are radio groups (`aria-checked`, was `aria-pressed`) and show one tooltip for the pair.
 
 ### Added
 

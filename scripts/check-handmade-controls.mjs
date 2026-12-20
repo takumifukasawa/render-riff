@@ -4,7 +4,7 @@
 // `<textarea>` / `<select>` / `<a onClick>`, an ARIA widget role (button, tab, menu, option,
 // listbox, tree, treeitem, spinbutton, ...) on a plain element, or a click handler on a
 // `div` / `span` / `li` ... Use the kit part (Button, IconButton, Tabs, Menu, ListRow / ListBox,
-// TextField, Spinbutton ...); a missing part is added to the kit (with variants, gallery card,
+// TextField, NumberField ...); a missing part is added to the kit (with variants, gallery card,
 // States row and a stability block). The list is the one the design reference page shows
 // ("drawn outside the kit"), computed by scripts/usage-map.mjs; no allow-list. A control that
 // cannot be a kit part (a canvas hit area) carries `handmade-exempt: <reason>` on its line or the
@@ -34,7 +34,7 @@ function main() {
   }
   for (const o of own)
     console.error(
-      `${SRC_DIR}/${o.file}:${o.line}: ${o.kind}\n  -> a hand-made control: use the kit part (Button / IconButton / Tabs / Menu / ListRow + ListBox / TextField / Spinbutton ...; renderer/src/kit/index.ts). A missing part is added to the kit with its variants, gallery card, States row and stability block.`,
+      `${SRC_DIR}/${o.file}:${o.line}: ${o.kind}\n  -> a hand-made control: use the kit part (Button / IconButton / Tabs / Menu / ListRow + ListBox / TextField / NumberField ...; renderer/src/kit/index.ts). A missing part is added to the kit with its variants, gallery card, States row and stability block.`,
     );
   console.error(
     `handmade-controls: ${own.length} hand-made control(s) outside the kit. No allow-list exists (docs/decisions/0017-designed-ui-kit.md, "Implemented (UI10)"); a control that truly cannot be a kit part (a canvas hit area) gets a "${HANDMADE_MARKER} <reason>" comment and a line in 0017.`,

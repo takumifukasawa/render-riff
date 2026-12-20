@@ -118,7 +118,10 @@ export function beginFieldDrag(
 
 /**
  * React: a row's field drag. `begin` replaces any drag still held; the drag is cancelled when the
- * row unmounts (B1 review: no transaction is left open behind a removed row).
+ * row unmounts (B1 review: no transaction is left open behind a removed row). This cleanup is the
+ * parent's and runs before the kit field's own unmount `lost` (React runs passive cleanups
+ * parent-first), so an unmounted row reverts the value; R412 "a lost drag keeps what was done"
+ * applies only to a capture lost while the row stays mounted.
  */
 export function useFieldDrag(): {
   begin: (d: FieldDrag | null) => void;

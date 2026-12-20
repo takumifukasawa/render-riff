@@ -41,3 +41,9 @@
 - #2 and #3 are replaced: the kit `NumberField` itself is vernia-ui's NumberField (`kit/NumberField.tsx`); `VerniaNumberField` and `Spinbutton` are removed. The callback contract of #2 is unchanged (one undo step per drag, Escape cancels and holds the Escape claim, `onDragLost ?? onDragEnd` for a lost capture, unchanged-value submits dropped).
 - The special Position X case is gone: Inspector Position / Rotation / Scale, the Timeline panel fields and the look rows are all the same part. The axis row (`EntityRows.tsx` `Axis`) is a `<div>` for every axis, as a `<label>` would press vernia-ui's ◂ on a click on the axis name.
 - The kit `tip` prop is accepted but not shown (vernia-ui's native `title`).
+
+## Amendment (K3b-K7 of DG6, 2026-12-20): the kit input parts are vernia-ui, version ^0.3.3
+
+- vernia-ui is `^0.3.3`. Kit parts keep their names and props; inside they are: `Button` / `IconButton` = vernia-ui Button / IconButton (K4, `vernia-ui/experimental`), `TextField` = TextField (K5, experimental), `Checkbox` = Checkbox and `Toggle` = Switch (K5, K5b, K7), `TimelineModeToggle` / `TimelineUnitToggle` = Segmented (K5, K5b: a tooltip per item), `NumberField` = NumberField (K2), `ColorField` = ColorField with `invalidCommit="revert"` and the picker popover (K3, K3b), `VectorField` = VectorField (K6, experimental; Scale has a ratio lock in the Inspector).
+- K7 (0.3.3): the toggle box is the control height (18 px), and VectorField's drag start carries the axis, so the kit's hit-target CSS and the lazy drag start workaround are removed.
+- Superseded detail: the Geist face and 18 px height replace Inter and the 24 / 28 px sizes (K1; decision 0013 and 0017 notes).
