@@ -8,6 +8,7 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 - Inspector Position / Rotation / Scale rows (K6 of DG6): one kit `VectorField` (vernia-ui's VectorField inside) each; Scale has a ratio lock (chain button, off by default, kept for the editor session) and a locked change is one undo step for the whole vector.
 - Desktop number fields (K2 of DG6): the kit `NumberField` is vernia-ui's NumberField inside (vertical drag speed, ◂ ▸, ↑ ↓, expressions); `VerniaNumberField` and `Spinbutton` are removed from the kit (decision 0041 amendment).
+- Desktop kit `Checkbox` / `Toggle` (K5F of DG6): the clickable button is the 18 px control height (the 12 px glyph is unchanged and centred).
 
 ### Changed (breaking)
 
