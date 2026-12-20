@@ -1,6 +1,5 @@
-/** UL1b: the value specs and start values shared by the prototype panel and the compare page. */
-import type { FieldPosition } from './NumberFieldNext';
-import type { NumberSpec } from './number-field-next-model';
+/** UL1b: the value specs and start values of the compare page's next column (vernia-ui NumberField). */
+import type { FieldPosition, NumberSpec } from 'vernia-ui';
 
 export const SPECS = {
   px: { step: 0.01, snap: 0.5, precision: 2 },

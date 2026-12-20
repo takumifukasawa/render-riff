@@ -1,6 +1,6 @@
 /**
  * UL1: every kit part twice, side by side: the current styles (left) and the target look
- * (right, inside `.lab-next`, next/next.css). Each demo is its own component so the two sides keep
+ * (right, inside `.lab-next`, next/next.css; the number and colour fields there are vernia-ui's). Each demo is its own component so the two sides keep
  * separate state. Forced states use the kit's `data-force` hook (hover / focus-visible), where
  * the part passes attributes through; the others are hover-able by pointer.
  */
@@ -30,7 +30,7 @@ import {
 import { InspectorRows } from './InspectorRows';
 import { St } from './St';
 import { NumberDemoNext, SliderDemoNext } from './NextNumberDemos';
-import { ColorFieldNext } from '../next/ColorFieldNext';
+import { ColorField as ColorFieldNext } from 'vernia-ui';
 import { ChipRowNext } from '../next/ChipRowNext';
 import { Chevron, MenuIcon } from '../next/menu-next';
 
@@ -420,12 +420,12 @@ const DEMOS: Demo[] = [
   { title: 'TextField', render: () => <TextFieldDemo /> },
   {
     title: 'NumberField',
-    note: 'current: hover / focus on Spinbutton, the shell NumberField draws. next: NumberFieldNext (hover ◂ ▸, drag speed inside the field, click ƒ) by pointer',
+    note: 'current: hover / focus on Spinbutton, the shell NumberField draws. next: vernia-ui NumberField (hover ◂ ▸, drag speed inside the field, click ƒ) by pointer',
     render: (next) => (next ? <NumberDemoNext /> : <NumberFieldDemo />),
   },
   {
     title: 'Slider',
-    note: 'next: a ranged value is the bar inside NumberFieldNext',
+    note: 'next: a ranged value is the bar inside vernia-ui NumberField',
     render: (next) => (next ? <SliderDemoNext /> : <SliderDemo />),
   },
   { title: 'Select', note: 'hover by pointer', render: () => <SelectDemo /> },
@@ -449,7 +449,7 @@ const DEMOS: Demo[] = [
   { title: 'Tabs', note: 'hover by pointer', render: () => <TabsDemo /> },
   {
     title: 'Inspector rows',
-    note: 'next: NumberFieldNext for the numbers, the magnet button turns snap on',
+    note: 'next: vernia-ui NumberField for the numbers, the magnet button turns snap on',
     render: (next) => <InspectorRows next={next} />,
   },
 ];

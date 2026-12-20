@@ -1,11 +1,11 @@
 /**
- * UL1b: the NumberField and Slider rows of the next column, drawn with NumberFieldNext (the target
- * design replaces both: a ranged value is the bar inside the field). Hover / drag / typing are by
- * pointer (the prototype has no forced states).
+ * UL1b: the NumberField and Slider rows of the next column, drawn with vernia-ui's NumberField (the
+ * target design replaces both: a ranged value is the bar inside the field). Hover / drag / typing
+ * are by pointer (the field has no forced states).
  */
 import { useState } from 'react';
-import { NumberFieldNext } from '../next/NumberFieldNext';
-import { AXES, posOf, SPECS, START, type SpecKey } from '../next/specs';
+import { NumberField } from 'vernia-ui';
+import { AXES, posOf, SPECS, START, type SpecKey } from './specs';
 import { St } from './St';
 
 function useVals() {
@@ -17,7 +17,7 @@ function useVals() {
 export function NumberDemoNext() {
   const { vals, set } = useVals();
   const one = (label: string, k: SpecKey, o: { disabled?: boolean; invalid?: boolean } = {}) => (
-    <NumberFieldNext
+    <NumberField
       label={label}
       value={vals[k]}
       spec={SPECS[k]}
@@ -32,9 +32,9 @@ export function NumberDemoNext() {
       <St s="normal">{one('Scale', 'scale')}</St>
       <St s="unit">{one('Rotation', 'ry')}</St>
       <St s="vector">
-        <div className="lnf-vector">
+        <div className="vn-num-vector">
           {keys.map((k, i) => (
-            <NumberFieldNext
+            <NumberField
               key={k}
               label="Position"
               axis={AXES[i]}
@@ -59,7 +59,7 @@ export function SliderDemoNext() {
     k: SpecKey,
     o: { snap?: boolean; disabled?: boolean; invalid?: boolean } = {},
   ) => (
-    <NumberFieldNext
+    <NumberField
       label={label}
       value={vals[k]}
       spec={SPECS[k]}

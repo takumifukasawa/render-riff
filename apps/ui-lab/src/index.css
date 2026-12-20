@@ -1,14 +1,15 @@
 /* UL1: the same stylesheet stack as the desktop renderer (src/renderer/src/index.css), read from
-   apps/desktop as is, then the lab layout and the target-look overrides (scoped to .lab-next). */
+   apps/desktop as is, then the lab layout and the target-look overrides (scoped to .lab-next), then
+   vernia-ui's styles for the next column's number and colour fields.
+   DG2: vernia-ui's styles go in a cascade layer. Its theme root is <html> (look.ts applyLook; the
+   NumberField's drag overlay is portaled to <body>, so the root cannot be the next column), and
+   its `.vn { font-size }` and `.vn :focus-visible` rules would otherwise override the page's rem
+   size and the kit's focus ring in the current column. Unlayered rules win over any layer, so the
+   kit, lab.css and next.css keep theirs; vernia-ui's own `vn-` parts are not styled by them. */
 @import 'tailwindcss';
 @import '../../desktop/src/renderer/src/styles/fonts.css';
 @import '../../desktop/src/renderer/src/styles/vj-tokens.css';
 @import '../../desktop/src/renderer/src/kit/kit.css';
 @import './lab.css';
 @import './next/next.css';
-@import './next/color-next.css';
-@import 'vernia-ui/field-state.css';
-@import './next/field-state-parts.css';
-@import './next/toggle-next.css';
-@import './next/time-next.css';
-@import './guidelines/headings.css';
+@import 'vernia-ui/styles.css' layer(vernia);

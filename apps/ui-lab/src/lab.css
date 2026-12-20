@@ -59,13 +59,6 @@ body {
   font-size: 20px;
   font-weight: 600;
 }
-.lab-header nav {
-  display: flex;
-  gap: 16px;
-}
-.lab-header a {
-  color: #70b8ff;
-}
 .lab-section > h2 {
   margin: 0 0 12px;
   font-size: 16px;
@@ -141,24 +134,9 @@ body {
   flex: 1;
   min-width: 0;
 }
-.lab-proto-wrap {
-  display: flex;
-  align-items: flex-start;
-  gap: 40px;
-}
-.lab-proto {
-  width: 340px;
-  flex: none;
-}
 .lab-panel-tools {
   display: flex;
   justify-content: flex-end;
-}
-.lab-notes {
-  margin: 0;
-  padding-left: 16px;
-  color: #b0b4ba;
-  line-height: 20px;
 }
 /* a copy of the Select list markup, drawn in place so both looks of the popup can be compared */
 .lab-static-popup {
@@ -169,83 +147,4 @@ body {
 /* a fixed narrow box, so the ChipRow overflow (More) shows at any window width */
 .lab-narrow {
   width: 120px;
-}
-/* UL2a: the Inputs lab. Per kind, the variant cards side by side (each wide enough for its
-   prototype), then the Inspector-like panel with every variant in a real row and the shared value */
-.lab-inputs {
-  display: flex;
-  flex-direction: column;
-  gap: 28px;
-}
-.lab-kind > h3 {
-  margin: 0 0 10px;
-  font-size: 13px;
-  font-weight: 600;
-}
-.lab-variants {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 300px));
-  gap: 16px;
-  align-items: start;
-}
-.lab-variants > * {
-  min-width: 0;
-}
-.lab-variant-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  color: #777b84;
-  font-size: 11px;
-}
-.lab-variant-head strong {
-  color: #edeef0;
-  font-size: 13px;
-}
-.lab-variant-note {
-  margin: 0;
-  color: #777b84;
-  font-size: 11px;
-  line-height: 16px;
-}
-.lab-variants-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 16px 24px;
-  min-width: 0;
-  margin-top: 16px;
-}
-/* UL2a6: the two panels shrink with the window (down to their basis) and wrap under each other */
-.lab-variant-rows {
-  flex: 1 1 280px;
-  min-width: 0;
-  max-width: 340px;
-}
-.lab-state-switch {
-  margin-bottom: 12px;
-  background: transparent;
-}
-.lab-variant-states {
-  flex: 1 1 380px;
-  min-width: 0;
-  max-width: 520px;
-}
-.lab-state-trio {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  width: 100%;
-}
-.lab-state-cell {
-  min-width: 0;
-}
-.lab-readout {
-  flex: 1 0 100%;
-  min-width: 0;
-  overflow: hidden;
-  color: #b0b4ba;
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: pre;
 }

@@ -1,7 +1,7 @@
 /**
  * UL1: a few Inspector-like rows (Transform, Material). The current column is built from kit parts
- * only; the next column (UL1b) uses NumberFieldNext for every number, as the target design does,
- * with the magnet button of the prototype for snap.
+ * only; the next column (UL1b) uses vernia-ui's NumberField for every number, as the target design
+ * does, with its magnet icon on the snap button, and vernia-ui's ColorField.
  */
 import { Fragment, useState } from 'react';
 import {
@@ -15,9 +15,8 @@ import {
   Toggle,
   type SelectOption,
 } from '../kit';
-import { ColorFieldNext } from '../next/ColorFieldNext';
-import { NumberFieldNext, SnapIcon } from '../next/NumberFieldNext';
-import { AXES, posOf, SPECS, START, type SpecKey } from '../next/specs';
+import { ColorField as ColorFieldNext, NumberField as NumberFieldNext, SnapIcon } from 'vernia-ui';
+import { AXES, posOf, SPECS, START, type SpecKey } from './specs';
 
 const noop = () => {};
 const BLEND: SelectOption[] = [
@@ -149,7 +148,7 @@ function RowsNext() {
   );
   const vec = (label: string, keys: readonly SpecKey[]) => (
     <FieldRow label={label}>
-      <div className="lnf-vector">
+      <div className="vn-num-vector">
         {keys.map((k, i) => (
           <NumberFieldNext
             key={k}
