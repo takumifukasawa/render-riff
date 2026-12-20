@@ -65,8 +65,8 @@ describe('ui-lab pages render', () => {
         min,
       );
       // the current column stays the real kit parts (a kit NumberField is vernia-ui inside since
-      // K2 of DG6, so only the Slider still has none)
-      if (title === 'Slider') expect(cur!.querySelector('.vn-num')).toBeNull();
+      // K2 of DG6 and so is the kit Slider since R7)
+      expect(cur!.querySelector('.vn-num')).not.toBeNull();
     }
     // the vector rows join their fields in vernia-ui's vector box
     const inspector = cells('Inspector rows')[1]!;

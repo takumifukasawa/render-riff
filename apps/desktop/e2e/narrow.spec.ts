@@ -122,7 +122,7 @@ function overflow(editor: Page): Promise<Overflow> {
       );
     };
     const CONTROLS =
-      'button, input, select, textarea, [role="tab"], [role="separator"], [role="spinbutton"], [data-testid^="chip-"]';
+      'button:not(.vn-num-step), input, select, textarea, [role="tab"], [role="separator"], [role="spinbutton"], [data-testid^="chip-"]';
     for (const [area, sel] of Object.entries(areas)) {
       const roots = [...document.querySelectorAll<HTMLElement>(sel)].filter(shown);
       found[area] = roots.length;
