@@ -63,8 +63,9 @@ describe('ui-lab pages render', () => {
       expect(next!.querySelectorAll('.vn-num [role="spinbutton"]').length).toBeGreaterThanOrEqual(
         min,
       );
-      // the current column stays the real kit parts
-      expect(cur!.querySelector('.vn-num')).toBeNull();
+      // the current column stays the real kit parts (a kit NumberField is vernia-ui inside since
+      // K2 of DG6, so only the Slider still has none)
+      if (title === 'Slider') expect(cur!.querySelector('.vn-num')).toBeNull();
     }
     // the vector rows join their fields in vernia-ui's vector box
     const inspector = cells('Inspector rows')[1]!;
@@ -78,7 +79,8 @@ describe('ui-lab pages render', () => {
     const hex = next!.querySelector<HTMLInputElement>('.vn-color-row input[aria-label="Tint"]')!;
     expect(hex.value).toBe('#0090ff');
     expect(next!.querySelector('.vn-color-row .vn-color-swatch')).not.toBeNull();
-    expect(cur!.querySelector('.vn-color-row')).toBeNull();
+    // K3: the kit's own ColorField (the current column) is vernia-ui's too
+    expect(cur!.querySelector('.vn-color-row')).not.toBeNull();
   });
 
   it('the next column shows disabled and invalid NumberField / Slider / ColorField rows (UL2a5)', () => {

@@ -4,6 +4,10 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- Desktop number fields (K2 of DG6): the kit `NumberField` is vernia-ui's NumberField inside (vertical drag speed, ◂ ▸, ↑ ↓, expressions); `VerniaNumberField` and `Spinbutton` are removed from the kit (decision 0041 amendment).
+
 ### Changed (breaking)
 
 - The iPhone Camera is posed in Play by the iPhone module's `IphoneCamera` script component (SC01): its capture pose is a script write (the override patch), so during Play its transform shows "Driven by capture" (SC04: one label; read-only, `scene.apply` refuses a set of it) and can be kept with Keep after Stop; the Scene view draws it once at that pose (no ghost of the authored pose, decision 0023). A disabled iPhone Camera keeps its last pose instead of following the capture. `ctx.getComponent(e, 'iphoneCamera')` now returns its instance (no props) instead of a view of its data.
@@ -21,6 +25,7 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 - The editor's look follows the design guideline sizes (K1): every control is 18 px tall in every layout, Show included (was 24 / 28 / 32 px, with larger Show targets), body text is 11 px, and the UI face is the bundled Geist (was Inter). The density levels are gone.
 - Buttons are vernia-ui 0.3.0 buttons inside (K4): the kit Button / IconButton keep their props; a pressed button shows an accent line under it (was a filled box), the border is gone, and `size` has no effect (one 18 px height).
+- Colour fields (the Inspector's colour properties and the Look editor's text / line colours) are vernia-ui's ColorField (K3): Enter or leaving the field commits a valid hex as one edit, Escape or text that is no colour restores the colour.
 
 ### Added
 

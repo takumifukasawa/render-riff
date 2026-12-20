@@ -1,20 +1,18 @@
 /**
- * NumberField (SC03; kit part since TB7b, decision 0029 D7; Unity / Blender style): drag it left /
- * right to scrub the value (Shift x10, Alt x0.1; Escape during the drag puts the value back), click (or
- * Enter) to type a value (Enter / leaving the field commits, Escape cancels). The owner maps the
- * callbacks to ONE transaction per drag / per typed entry (the Inspector: scene-edits.ts; the
- * Timeline panel's detail row: a replace transaction of the timeline document).
+ * NumberField (SC03; kit part since TB7b, decision 0029 D7; vernia-ui inside since K2 of DG6,
+ * decision 0041): vernia-ui's NumberField (vertical drag speed, Ctrl / Alt / Shift / Q mid-drag,
+ * ◂ ▸, ↑ ↓, expressions, click or Enter to type) under the kit's callback contract: one transaction
+ * per drag (onDragStart → onDrag… → onDragEnd / onDragCancel / onDragLost) and one per discrete
+ * edit (onSubmit; not when the value is unchanged). Escape during a drag cancels it and is claimed
+ * (FX1), so it is not a deselect.
+ *
+ * Theme: the root is `<html>` (class `vn` + the `--vn-*` variables, kit/vernia-theme.ts, set once
+ * in main.tsx). The wrapper only carries `rr-vernia` for the kit's own rules. The stylesheet is
+ * imported in a cascade layer (index.css `layer(vernia)`), so the kit's unlayered rules win.
  */
+import { NumberField as VnNumberField, stepSize, tidy, type DragEnd } from 'vernia-ui';
+import { useEffect, useLayoutEffect, useReducer, useRef } from 'react';
 import { addEscapeClaim } from './escape-claims';
-import { useEffect, useRef, useState } from 'react';
-import { Spinbutton } from './Spinbutton';
-import { TextField } from './TextField';
-import {
-  formatNumber,
-  parseNumberText,
-  SCRUB_THRESHOLD_PX,
-  scrubValue,
-} from './number-field-model';
 
 export type NumberFieldProps = {
   value: number;
@@ -24,7 +22,7 @@ export type NumberFieldProps = {
   precision: number;
   /** Accessible name (e.g. "Position x"). */
   label: string;
-  /** Tooltip text; default "<label>: drag to change, click to type". */
+  /** Unused: vernia-ui shows its own native tooltip (decision 0041). */
   tip?: string;
   testId: string;
   disabled?: boolean;
@@ -40,130 +38,57 @@ export type NumberFieldProps = {
   onSubmit: (v: number) => void;
 };
 
-type Press = { x: number; start: number; dragging: boolean; id: number };
+/** Snap (Q while dragging, Shift + ↑ ↓) = 10 key steps (Position: step 0.01 → ↑ 0.1, snap 1). */
+export const snapFor = (step: number, precision: number): number =>
+  tidy(stepSize({ step, snap: step, precision }) * 10);
 
 export function NumberField(p: NumberFieldProps) {
-  const [typing, setTyping] = useState<string | null>(null);
-  const press = useRef<Press | null>(null);
-  const latest = useRef(p);
-  useEffect(() => {
-    latest.current = p;
+  const root = useRef<HTMLDivElement>(null);
+  const dragging = useRef(false);
+  // vernia-ui switches to typing on its own state; a render of this wrapper after each
+  // interaction re-tags the element it shows (the spinbutton or the typing input)
+  const [, touched] = useReducer((n: number) => n + 1, 0);
+
+  useEffect(() => addEscapeClaim(() => dragging.current), []); // FX1: Escape cancels, not a deselect
+
+  // the kit contract: `testId` (and `data-typing` while typing) on the element the user works with
+  useLayoutEffect(() => {
+    const el = root.current?.querySelector<HTMLElement>('input, [role="spinbutton"]');
+    if (!el) return;
+    el.setAttribute('data-testid', p.testId);
+    if (el.tagName === 'INPUT') el.setAttribute('data-typing', 'true');
   });
 
-  // Escape during a drag: back to the value before it (the owner rolls the transaction back)
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || !press.current?.dragging) return;
-      e.preventDefault();
-      e.stopPropagation();
-      press.current = null;
-      latest.current.onDragCancel();
-    };
-    window.addEventListener('keydown', onKey, true);
-    const offClaim = addEscapeClaim(() => !!press.current?.dragging); // FX1: not a deselect
-    return () => {
-      offClaim();
-      window.removeEventListener('keydown', onKey, true);
-    };
-  }, []);
+  const end = (how: DragEnd) => {
+    dragging.current = false;
+    if (how === 'commit') p.onDragEnd();
+    else if (how === 'cancel') p.onDragCancel();
+    else (p.onDragLost ?? p.onDragEnd)(); // 0031 D6: a record drag cancels on a lost capture
+  };
 
-  // unmounted mid-drag (the entity went away): close the transaction
-  useEffect(
-    () => () => {
-      if (press.current?.dragging) latest.current.onDragEnd();
-    },
-    [],
-  );
-
-  const shown = formatNumber(p.value, p.precision);
-
-  if (typing !== null) {
-    const done = (commit: boolean) => {
-      const v = parseNumberText(typing);
-      setTyping(null);
-      if (commit && v !== null && v !== p.value) p.onSubmit(v);
-    };
-    return (
-      <TextField
-        numeric
-        autoFocus
-        aria-label={p.label}
-        data-testid={p.testId}
-        data-typing="true"
-        className="rr-number"
-        value={typing}
-        onFocus={(e) => e.currentTarget.select()}
-        onChange={(e) => setTyping(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            done(true);
-          } else if (e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
-            done(false);
-          }
-        }}
-        onBlur={() => done(true)}
-      />
-    );
-  }
-
-  const tip =
-    p.tip ?? (p.disabled ? `${p.label} (read-only)` : `${p.label}: drag to change, click to type`);
   return (
-    <Spinbutton
-      aria-label={p.label}
-      value={p.value}
-      disabled={p.disabled}
-      tip={tip}
-      testId={p.testId}
-      onPointerDown={(e) => {
-        if (p.disabled || e.button !== 0) return;
-        e.currentTarget.setPointerCapture(e.pointerId);
-        press.current = { x: e.clientX, start: p.value, dragging: false, id: e.pointerId };
-      }}
-      onPointerMove={(e) => {
-        const pr = press.current;
-        if (!pr || pr.id !== e.pointerId) return;
-        const dx = e.clientX - pr.x;
-        if (!pr.dragging) {
-          if (Math.abs(dx) < SCRUB_THRESHOLD_PX) return;
-          pr.dragging = true;
-          p.onDragStart();
-        }
-        p.onDrag(scrubValue(pr.start, dx, p.step, { shift: e.shiftKey, alt: e.altKey }));
-      }}
-      onPointerUp={(e) => {
-        const pr = press.current;
-        if (!pr || pr.id !== e.pointerId) return;
-        press.current = null;
-        if (pr.dragging) p.onDragEnd();
-        else setTyping(shown);
-      }}
-      onPointerCancel={() => {
-        const pr = press.current;
-        press.current = null;
-        if (pr?.dragging) p.onDragCancel();
-      }}
-      // R412: the capture was taken away without a pointerup (window lost focus, ...): keep what
-      // was done and close the transaction, as the gizmo does (after a pointerup: press is null);
-      // the owner may handle it otherwise (`onDragLost`: a record drag cancels, 0031 D6)
-      onLostPointerCapture={(e) => {
-        const pr = press.current;
-        if (!pr || pr.id !== e.pointerId) return;
-        press.current = null;
-        if (pr.dragging) (p.onDragLost ?? p.onDragEnd)();
-      }}
-      onKeyDown={(e) => {
-        if (p.disabled) return;
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          setTyping(shown);
-        }
-      }}
+    <div
+      ref={root}
+      className="rr-vernia"
+      onPointerUp={touched}
+      onKeyDown={touched}
+      onBlur={touched}
     >
-      {shown}
-    </Spinbutton>
+      <VnNumberField
+        label={p.label}
+        value={p.value}
+        spec={{ step: p.step, snap: snapFor(p.step, p.precision), precision: p.precision }}
+        disabled={p.disabled}
+        onChange={(v) => {
+          if (dragging.current) p.onDrag(v);
+          else if (v !== p.value) p.onSubmit(v);
+        }}
+        onDragStart={() => {
+          dragging.current = true;
+          p.onDragStart();
+        }}
+        onDragEnd={end}
+      />
+    </div>
   );
 }

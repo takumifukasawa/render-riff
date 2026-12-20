@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-// R412: a number field's drag-scrub ends (keeps what was done, one transaction closed) when the
-// pointer capture is taken away without a pointerup / pointercancel, as the gizmo does
-// (scene-view-input.ts `onLost`); later moves edit nothing.
+// NumberField (vernia-ui inside, K2 of DG6) maps vernia-ui's NumberField (onChange + onDragStart /
+// onDragEnd) onto the kit callbacks: one transaction per drag / per typed entry, Escape cancels and
+// is claimed (FX1), a lost capture ends the drag (R412) or goes to onDragLost (Record mode, 0031 D6).
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { escapeClaimed } from './escape-claims';
 import { NumberField, type NumberFieldProps } from './NumberField';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -12,7 +13,6 @@ import { NumberField, type NumberFieldProps } from './NumberField';
 let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
-  // jsdom has no pointer capture
   Element.prototype.setPointerCapture ??= () => {};
   host = document.createElement('div');
   document.body.append(host);
@@ -28,76 +28,139 @@ const pointer = (type: string, clientX: number) => {
   Object.defineProperty(e, 'pointerId', { value: 1 });
   return e;
 };
+const key = (k: string) =>
+  new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true });
 
+/** The kit owner's log: callback names in order (onDrag / onSubmit with their value). */
 function mount(extra: Partial<NumberFieldProps> = {}) {
-  const calls = {
-    onDragStart: vi.fn(),
-    onDrag: vi.fn(),
-    onDragEnd: vi.fn(),
-    onDragCancel: vi.fn(),
-    onSubmit: vi.fn(),
-  };
-  const props: NumberFieldProps = {
-    value: 0,
-    step: 0.1,
-    precision: 2,
+  const log: string[] = [];
+  const at =
+    (name: string) =>
+    (v?: number): void =>
+      void log.push(v === undefined ? name : `${name}(${v})`);
+  let value = extra.value ?? 1;
+  const props = (): NumberFieldProps => ({
+    step: 0.01,
+    precision: 3,
     label: 'Position x',
     testId: 'f',
-    ...calls,
+    onDragStart: at('start'),
+    onDrag: (v) => {
+      at('drag')(v);
+      value = v;
+      render();
+    },
+    onDragEnd: at('end'),
+    onDragCancel: at('cancel'),
+    onSubmit: (v) => {
+      at('submit')(v);
+      value = v;
+      render();
+    },
     ...extra,
+    value,
+  });
+  const render = () => root.render(createElement(NumberField, props()));
+  act(render);
+  const el = () => host.querySelector<HTMLElement>('[data-testid="f"]')!;
+  const fire = (target: HTMLElement, e: Event) => act(() => void target.dispatchEvent(e));
+  const drag = (to: number) => {
+    fire(el(), pointer('pointerdown', 0));
+    fire(el(), pointer('pointermove', to / 2));
+    fire(el(), pointer('pointermove', to));
   };
-  act(() => root.render(createElement(NumberField, props)));
-  const el = host.querySelector<HTMLElement>('[data-testid="f"]')!;
-  const fire = (e: Event) => act(() => void el.dispatchEvent(e));
-  return { el, calls, fire };
+  return { el, log, fire, drag, value: () => value };
 }
 
-describe('NumberField drag (R412)', () => {
-  it('lostpointercapture mid-drag ends the drag once; later moves do nothing', () => {
-    const { calls, fire } = mount();
-    fire(pointer('pointerdown', 0));
-    fire(pointer('pointermove', 20));
-    fire(pointer('pointermove', 30));
-    expect(calls.onDragStart).toHaveBeenCalledTimes(1);
-    expect(calls.onDrag).toHaveBeenCalledTimes(2);
-    fire(pointer('lostpointercapture', 30));
-    expect(calls.onDragEnd).toHaveBeenCalledTimes(1);
-    expect(calls.onDragCancel).not.toHaveBeenCalled();
-    fire(pointer('pointermove', 60));
-    fire(pointer('pointerup', 60));
-    expect(calls.onDrag).toHaveBeenCalledTimes(2);
-    expect(calls.onDragEnd).toHaveBeenCalledTimes(1);
+describe('NumberField: the kit contract over vernia-ui', () => {
+  it('the test id, value and read-only state sit on the spinbutton', () => {
+    const { el } = mount({ value: 2.5 });
+    expect(el().getAttribute('role')).toBe('spinbutton');
+    expect(el().getAttribute('aria-valuenow')).toBe('2.5');
+    expect(el().getAttribute('aria-disabled')).not.toBe('true');
+    // the theme root is <html> (main.tsx, kit/vernia-theme.ts), not the field's wrapper
+    expect(el().closest('.rr-vernia')?.classList.contains('vn')).toBe(false);
+    act(() => root.unmount());
+    root = createRoot(host);
+    expect(mount({ disabled: true }).el().getAttribute('aria-disabled')).toBe('true');
   });
 
-  it('with onDragLost (a record drag, 0031 D6) the lost capture goes there, not to onDragEnd', () => {
-    const onDragLost = vi.fn();
-    const { calls, fire } = mount({ onDragLost });
-    fire(pointer('pointerdown', 0));
-    fire(pointer('pointermove', 20));
-    fire(pointer('lostpointercapture', 20));
-    expect(onDragLost).toHaveBeenCalledTimes(1);
-    expect(calls.onDragEnd).not.toHaveBeenCalled();
-    fire(pointer('pointerup', 20));
-    expect(calls.onDragEnd).not.toHaveBeenCalled();
+  it('a drag: start, drag..., end (released)', () => {
+    const { el, log, fire, drag } = mount();
+    drag(30);
+    expect(escapeClaimed()).toBe(true); // Escape is the drag's cancel, not a deselect (FX1)
+    fire(el(), pointer('pointerup', 30));
+    expect(log[0]).toBe('start');
+    expect(log.at(-1)).toBe('end');
+    const drags = log.slice(1, -1);
+    expect(drags.length).toBeGreaterThan(0);
+    expect(drags.every((l) => l.startsWith('drag('))).toBe(true);
+    expect(escapeClaimed()).toBe(false);
   });
 
-  it('the lostpointercapture that follows a normal pointerup changes nothing', () => {
-    const { calls, fire } = mount();
-    fire(pointer('pointerdown', 0));
-    fire(pointer('pointermove', 20));
-    fire(pointer('pointerup', 20));
-    fire(pointer('lostpointercapture', 20));
-    expect(calls.onDragEnd).toHaveBeenCalledTimes(1);
+  it('Escape mid-drag: the owner gets the start value and one cancel', () => {
+    const { el, log, fire, drag, value } = mount({ value: 1 });
+    drag(30);
+    expect(value()).not.toBe(1);
+    fire(el(), key('Escape'));
+    expect(log.filter((l) => l === 'cancel')).toHaveLength(1);
+    expect(log.at(-1)).toBe('cancel');
+    expect(log.at(-2)).toBe('drag(1)');
+    expect(log).not.toContain('end');
+    expect(value()).toBe(1);
   });
 
-  it('lost before the drag threshold: no drag, no typing', () => {
-    const { el, calls, fire } = mount();
-    fire(pointer('pointerdown', 0));
-    fire(pointer('lostpointercapture', 0));
-    fire(pointer('pointerup', 0));
-    expect(calls.onDragStart).not.toHaveBeenCalled();
-    expect(calls.onDragEnd).not.toHaveBeenCalled();
-    expect(el.getAttribute('data-typing')).toBeNull();
-    expect(host.querySelector('input')).toBeNull();
+  it('a lost pointer capture: onDragLost when given (Record mode), else onDragEnd (R412)', () => {
+    const lost = vi.fn();
+    const a = mount({ onDragLost: lost });
+    a.drag(30);
+    a.fire(a.el(), pointer('lostpointercapture', 30));
+    expect(lost).toHaveBeenCalledTimes(1);
+    expect(a.log).not.toContain('end');
+    act(() => root.unmount());
+    root = createRoot(host);
+    const b = mount();
+    b.drag(30);
+    b.fire(b.el(), pointer('lostpointercapture', 30));
+    expect(b.log.at(-1)).toBe('end');
+  });
+
+  it('keys and a typed value are one submit each (no drag callbacks)', () => {
+    const { el, log, fire } = mount({ value: 1 });
+    fire(el(), key('ArrowUp'));
+    expect(log).toEqual(['submit(1.1)']);
+    // a click without a move types; the test id follows the input
+    fire(el(), pointer('pointerdown', 0));
+    fire(el(), pointer('pointerup', 0));
+    const input = el() as HTMLInputElement;
+    expect(input.tagName).toBe('INPUT');
+    expect(input.getAttribute('data-typing')).toBe('true');
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    act(() => {
+      set.call(input, '7');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    fire(input, key('Enter'));
+    expect(log).toEqual(['submit(1.1)', 'submit(7)']);
+    expect(el().getAttribute('role')).toBe('spinbutton');
+    // the same value typed again is not an edit (as the kit field)
+    fire(el(), key('Enter'));
+    fire(el(), key('Enter'));
+    expect(log).toHaveLength(2);
+  });
+
+  it('the lostpointercapture that follows a normal pointerup changes nothing (R412)', () => {
+    const { el, log, fire, drag } = mount();
+    drag(30);
+    fire(el(), pointer('pointerup', 30));
+    fire(el(), pointer('lostpointercapture', 30));
+    expect(log.filter((l) => l === 'end')).toHaveLength(1);
+    expect(log).not.toContain('cancel');
+  });
+
+  it('unchanged-value submits are dropped; nothing edits while read-only', () => {
+    const { el, log, fire } = mount({ value: 1, disabled: true });
+    fire(el(), key('ArrowUp'));
+    expect(log).toEqual([]);
   });
 });

@@ -317,8 +317,8 @@ describe('kind switch and Remove in Play (V6R01)', () => {
   });
 });
 
-describe('Position X is the vernia-ui field (DG5)', () => {
-  it('one drag is one undo step; a key is one edit; Y stays the kit field', () => {
+describe('Position X (a vernia-ui NumberField like every number field)', () => {
+  it('one drag is one undo step; a key is one edit', () => {
     Element.prototype.setPointerCapture ??= () => {};
     const store = createEditorScene('main', { version: 7, entities: [lamp] } as never);
     const render = () => {
@@ -348,9 +348,9 @@ describe('Position X is the vernia-ui field (DG5)', () => {
     render();
     const x = () => store.doc.scene.entities[0]!.transform.t[0];
     const px = () => field('inspector-transform-position-x');
-    // K1: the theme root is <html>; the vernia-ui field is marked by its kit wrapper
+    // every number field is the vernia-ui one (K2): Y is marked the same as X
     expect(px().closest('.rr-vernia')).not.toBeNull();
-    expect(field('inspector-transform-position-y').closest('.rr-vernia')).toBeNull();
+    expect(field('inspector-transform-position-y').closest('.rr-vernia')).not.toBeNull();
     const ptr = (type: string, clientX: number) => {
       const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, button: 0 });
       Object.defineProperty(e, 'pointerId', { value: 1 });

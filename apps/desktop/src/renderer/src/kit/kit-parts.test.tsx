@@ -463,7 +463,7 @@ describe('Dialog (UI04)', () => {
   });
 });
 
-describe('UI10 parts: Tabs overflow, ListRow / ListBox, Spinbutton, Menu reason', () => {
+describe('UI10 parts: Tabs overflow, ListRow / ListBox, Menu reason', () => {
   const OVERFLOW_TABS = ['a', 'b', 'c', 'd'].map((id) => ({
     id,
     label: id.toUpperCase(),
@@ -612,23 +612,8 @@ describe('UI10 parts: Tabs overflow, ListRow / ListBox, Spinbutton, Menu reason'
     expect(q('[data-testid="b"]').getAttribute('aria-current')).toBe('true');
   });
 
-  it('Spinbutton: role, value and read-only state; Menu: a reason keeps the item a keyboard stop', async () => {
-    const { Spinbutton, Menu } = await import('./index');
-    render(
-      <>
-        <Spinbutton aria-label="Scale" value={1.5} data-testid="sp">
-          1.500
-        </Spinbutton>
-        <Spinbutton aria-label="Locked" value={0} disabled data-testid="sp2">
-          0
-        </Spinbutton>
-      </>,
-    );
-    expect(q('[data-testid="sp"]').getAttribute('aria-valuenow')).toBe('1.5');
-    expect(q('[data-testid="sp"]').tabIndex).toBe(0);
-    expect(q('[data-testid="sp2"]').getAttribute('aria-disabled')).toBe('true');
-    expect(q('[data-testid="sp2"]').tabIndex).toBe(-1);
-
+  it('Menu: a reason keeps the item a keyboard stop', async () => {
+    const { Menu } = await import('./index');
     const onRun = vi.fn();
     render(
       <Menu

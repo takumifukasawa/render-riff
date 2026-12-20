@@ -17,7 +17,7 @@
  * as numbers or `param <id>`, lag) and Follow (target, lags); the "Camera warnings" section lists
  * what breaks the line-up with the real image (packages/scene `cameraWarnings`).
  */
-import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   roleLabel,
   TIMELINE_DIRECTOR_COMPONENT,
@@ -83,9 +83,7 @@ import {
   Slider,
   TextField,
   Tooltip,
-  VerniaNumberField,
   type MenuItem,
-  type NumberFieldProps,
   type SelectOption,
 } from '../kit';
 import { SCENE_RESTART_COMMAND } from '../ui/restart-commands';
@@ -190,17 +188,14 @@ function SceneNumber(p: {
   precision: number;
   label: string;
   testId: string;
-  /** The number field part (default the kit NumberField; DG5: Position X is VerniaNumberField). */
-  field?: ComponentType<NumberFieldProps>;
 }) {
   const drag = useFieldDrag();
   const encodeAtStart = useRef<(v: number) => unknown>((v) => v);
   const { store, entity } = p.ctx;
   const readOnly = fieldReadOnly(p.ctx, p.path);
   const encode = p.encode ?? ((v: number) => v);
-  const Field = p.field ?? NumberField;
   return (
-    <Field
+    <NumberField
       value={p.value}
       step={p.step}
       precision={p.precision}
@@ -237,22 +232,13 @@ function Axes(p: { children: ReactNode }) {
   return <div className="rr-axes">{p.children}</div>;
 }
 
-function Axis(p: { name: string; plain?: boolean; children: ReactNode }) {
-  const name = <span className="rr-vector-name">{p.name}</span>;
-  // `plain`: a field with buttons inside (vernia-ui's ◂ ▸) is not wrapped in a <label>, whose
-  // click on the axis name would press the first button
-  if (p.plain)
-    return (
-      <div className="rr-row">
-        {name}
-        {p.children}
-      </div>
-    );
+function Axis(p: { name: string; children: ReactNode }) {
+  // a <div>, not a <label>: a click on the axis name would press the field's first button (vernia-ui's ◂)
   return (
-    <label className="rr-row">
-      {name}
+    <div className="rr-row">
+      <span className="rr-vector-name">{p.name}</span>
       {p.children}
-    </label>
+    </div>
   );
 }
 
@@ -265,13 +251,11 @@ function VecRow(p: {
   testId: string;
   step: number;
   precision: number;
-  /** DG5: the field part of the first axis (the others stay the kit NumberField). */
-  firstField?: ComponentType<NumberFieldProps>;
 }) {
   return (
     <Axes>
       {p.names.map((n, i) => (
-        <Axis key={n} name={n} plain={i === 0 && p.firstField !== undefined}>
+        <Axis key={n} name={n}>
           <SceneNumber
             ctx={p.ctx}
             path={[...p.base, i]}
@@ -280,7 +264,6 @@ function VecRow(p: {
             precision={p.precision}
             label={`${p.label} ${n}`}
             testId={`${p.testId}-${n}`}
-            {...(i === 0 && p.firstField ? { field: p.firstField } : {})}
           />
         </Axis>
       ))}
@@ -554,7 +537,6 @@ const FIXED_ROWS: Readonly<Record<string, EntityRowRender>> = {
       testId="inspector-transform-position"
       step={0.01}
       precision={3}
-      firstField={VerniaNumberField}
     />
   ),
   'transform-rotation': (ctx) => <RotationRow ctx={ctx} />,

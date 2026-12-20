@@ -18,7 +18,6 @@ import {
   Section,
   Select,
   Slider,
-  Spinbutton,
   Tabs,
   TextField,
   TimelineModeToggle,
@@ -543,37 +542,11 @@ export const PART_BLOCKS: StableBlock[] = [
     ),
   },
   {
-    id: 'spinbutton',
-    title: 'Spinbutton (scrub number)',
-    texts: ['0.000', '-12345.678', '88888.888', '1'],
-    states: ['hover', 'focus-visible', 'disabled'],
-    items: '.rr-field, .rr-number',
-    render: (c) =>
-      stack(
-        <>
-          <FieldRow label="Scale">
-            {() => (
-              <Spinbutton aria-label="Scale" value={0} disabled={c.disabled}>
-                {c.text}
-              </Spinbutton>
-            )}
-          </FieldRow>
-          <FieldRow label="Other">
-            {() => (
-              <Spinbutton aria-label="Other" value={0}>
-                0.000
-              </Spinbutton>
-            )}
-          </FieldRow>
-        </>,
-      ),
-  },
-  {
     id: 'numberfield',
     title: 'NumberField (drag / type)',
     texts: ['0', '-12345.678', '88888.888', '1'],
     states: ['hover', 'focus-visible', 'disabled'],
-    items: '.rr-field, .rr-number',
+    items: '.rr-field, .rr-vernia',
     render: (c) =>
       stack(
         <>
