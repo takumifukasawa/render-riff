@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   backgroundSwitches,
+  editorFrameOptions,
   isBackgroundMode,
   isOffscreen,
   offscreenPosition,
   OFFSCREEN_GAP,
+  outputFrameOptions,
   windowOptionsFor,
 } from './window-options';
 
@@ -78,5 +80,77 @@ describe('backgroundSwitches', () => {
       'disable-background-timer-throttling',
     ]);
     expect(backgroundSwitches({ CLAUDECODE: '1' })).toHaveLength(3);
+  });
+});
+
+describe('outputFrameOptions (T423)', () => {
+  it('macOS foreground: hidden title bar with traffic lights, never frame:false', () => {
+    const f = outputFrameOptions({}, 'darwin');
+    expect(f.options).toMatchObject({ titleBarStyle: 'hidden', enableLargerThanScreen: true });
+    expect(f.options).not.toHaveProperty('frame');
+    expect(f.trafficLights).toBe(true);
+  });
+  it('background mode: frameless on every platform (off-screen clamp), no traffic lights', () => {
+    for (const p of ['darwin', 'win32', 'linux']) {
+      const f = outputFrameOptions({ RENDER_RIFF_BACKGROUND: '1' }, p);
+      expect(f.options).toEqual({ frame: false, enableLargerThanScreen: true });
+      expect(f.trafficLights).toBe(false);
+    }
+    expect(outputFrameOptions({ CLAUDECODE: '1' }, 'darwin').trafficLights).toBe(false);
+  });
+  it('other platforms foreground: frameless, the page drag strip moves it', () => {
+    expect(outputFrameOptions({}, 'win32').options).toEqual({
+      frame: false,
+      enableLargerThanScreen: true,
+    });
+  });
+});
+
+describe('editorFrameOptions (U11, UI04)', () => {
+  it('macOS foreground: hiddenInset title bar, traffic lights centred in the header row', () => {
+    const f = editorFrameOptions({}, 'darwin');
+    expect(f.kind).toBe('mac');
+    expect(f.options.titleBarStyle).toBe('hiddenInset');
+    expect(f.options.trafficLightPosition).toEqual({ x: 14, y: 14 });
+    expect(f.options.frame).toBeUndefined(); // the traffic lights are kept
+  });
+  it('Windows and Linux foreground: frameless, the page draws the title bar', () => {
+    for (const [platform, kind] of [
+      ['win32', 'win'],
+      ['linux', 'linux'],
+    ] as const) {
+      const f = editorFrameOptions({}, platform);
+      expect(f.kind).toBe(kind);
+      expect(f.options).toEqual({ frame: false });
+    }
+  });
+  it('background mode (agents / e2e) adds no frame option and no title bar, on every platform', () => {
+    for (const p of ['darwin', 'win32', 'linux'])
+      expect(editorFrameOptions({ RENDER_RIFF_BACKGROUND: '1' }, p)).toEqual({
+        options: {},
+        kind: 'none',
+      });
+    expect(editorFrameOptions({ CLAUDECODE: '1' }, 'darwin').kind).toBe('none');
+  });
+  it('background mode: the merged editor window options are frameless, off-screen, shown inactive', () => {
+    // what main/index.ts spreads into the editor's BrowserWindow: frame options, then the off-screen ones
+    for (const p of ['darwin', 'win32', 'linux']) {
+      const env = { RENDER_RIFF_BACKGROUND: '1' };
+      const merged = {
+        ...editorFrameOptions(env, p).options,
+        ...windowOptionsFor(env, [LAPTOP]).offscreen,
+      };
+      expect(merged.frame).toBe(false);
+      expect(merged).not.toHaveProperty('titleBarStyle');
+      expect(merged).toMatchObject({ enableLargerThanScreen: true });
+      expect(isOffscreen({ x: merged.x!, y: merged.y!, ...WIN }, [LAPTOP])).toBe(true);
+      expect(windowOptionsFor(env, [LAPTOP])).toMatchObject({
+        show: false,
+        showInactiveOnReady: true,
+        backgroundThrottling: false,
+      });
+      // the output window: frameless too, whatever the platform
+      expect(outputFrameOptions(env, p).options.frame).toBe(false);
+    }
   });
 });

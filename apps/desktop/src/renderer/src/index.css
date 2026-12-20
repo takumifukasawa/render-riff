@@ -1,10 +1,48 @@
 @import 'tailwindcss';
+@import './styles/fonts.css';
 @import './styles/vj-tokens.css';
+@import './kit/kit.css';
 
 html,
 body,
 #root {
   height: 100%;
   margin: 0;
-  background: #000;
+  background: var(--vj-surface-viewport);
+}
+
+/*
+ * U11: the editor header doubles as the title bar. The system buttons' width is reserved from
+ * <html data-titlebar> (set in main.tsx from the window's `?titlebar=` query; shared/title-bar.ts
+ * has the numbers). macOS: a spacer at the header's left (first row only when the header wraps);
+ * the empty header drags the window; everything interactive does not. UI04: Windows / Linux are
+ * frameless with their own designed title bar above the header (chrome/TitleBar.tsx), so the
+ * header reserves nothing there and does not drag.
+ */
+:root {
+  --titlebar-left: 0;
+}
+html[data-titlebar='mac'] {
+  --titlebar-left: var(--vj-size-titlebar-mac-left);
+}
+.app-titlebar {
+  padding-right: 0.5rem;
+}
+.app-titlebar-spacer {
+  width: var(--titlebar-left);
+  flex: none;
+  align-self: stretch;
+}
+html[data-titlebar='mac'] .app-titlebar {
+  -webkit-app-region: drag;
+  user-select: none;
+}
+.app-titlebar button,
+.app-titlebar a,
+.app-titlebar input,
+.app-titlebar select {
+  -webkit-app-region: no-drag;
+}
+html:not([data-titlebar='mac']) .app-titlebar-spacer {
+  display: none;
 }

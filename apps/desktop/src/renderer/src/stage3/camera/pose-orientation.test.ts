@@ -7,10 +7,16 @@ import {
 import { orientationUvTransform } from '../../../../shared/orientation';
 import {
   OrientationResolver,
-  PoseOrientationTracker,
   gravityInCamera,
   nearestOrientation,
   withResolvedOrientation,
+  updatePoseOrientationTracker,
+  createPoseOrientationTracker,
+  createOrientationResolver,
+  resolveOrientationResolver,
+  resetOrientationResolver,
+  modeOrientationResolver,
+  setModeOrientationResolver,
 } from './pose-orientation';
 
 type V3 = [number, number, number];
@@ -59,7 +65,9 @@ describe('gravityInCamera / nearestOrientation', () => {
       ] as const) {
         const g = gravityInCamera(pose(roll, pitch, yaw))!;
         expect(nearestOrientation(g[0], g[1])).toBe(o);
-        expect(new PoseOrientationTracker().update(pose(roll, pitch, yaw))).toBe(o);
+        expect(
+          updatePoseOrientationTracker(createPoseOrientationTracker(), pose(roll, pitch, yaw)),
+        ).toBe(o);
       }
     },
   );
@@ -67,7 +75,12 @@ describe('gravityInCamera / nearestOrientation', () => {
   it('agrees with the demo clip generator for every orientation (sensor basis as ARKit reports)', () => {
     for (const o of Object.keys(ROLL) as InterfaceOrientation[]) {
       for (const t of [0, 2.5, 7.1]) {
-        expect(new PoseOrientationTracker().update(demoCameraPose(t, o).cameraToWorld)).toBe(o);
+        expect(
+          updatePoseOrientationTracker(
+            createPoseOrientationTracker(),
+            demoCameraPose(t, o).cameraToWorld,
+          ),
+        ).toBe(o);
       }
     }
   });
@@ -82,64 +95,71 @@ describe('gravityInCamera / nearestOrientation', () => {
     nan[5] = NaN;
     expect(gravityInCamera(nan)).toBeNull();
     expect(gravityInCamera(new Array<number>(16).fill(0))).toBeNull();
-    expect(new PoseOrientationTracker().update(id)).toBeNull();
+    expect(updatePoseOrientationTracker(createPoseOrientationTracker(), id)).toBeNull();
   });
 });
 
 describe('PoseOrientationTracker hysteresis', () => {
   it('a roll just past the 45 degree boundary does not switch; deep inside the next one does, after N frames', () => {
-    const t = new PoseOrientationTracker({ marginDeg: 30, stableFrames: 5 });
-    expect(t.update(pose(180))).toBe('landscapeLeft');
+    const t = createPoseOrientationTracker({ marginDeg: 30, stableFrames: 5 });
+    expect(updatePoseOrientationTracker(t, pose(180))).toBe('landscapeLeft');
     // 50 / 70 degrees towards portraitUpsideDown (roll 90): nearest flips at 45 but stays put
-    for (let i = 0; i < 50; i++) expect(t.update(pose(180 - 50))).toBe('landscapeLeft');
-    for (let i = 0; i < 50; i++) expect(t.update(pose(180 - 70))).toBe('landscapeLeft');
+    for (let i = 0; i < 50; i++)
+      expect(updatePoseOrientationTracker(t, pose(180 - 50))).toBe('landscapeLeft');
+    for (let i = 0; i < 50; i++)
+      expect(updatePoseOrientationTracker(t, pose(180 - 70))).toBe('landscapeLeft');
     // 80 degrees (> 45 + 30): switches only after 5 stable frames
-    for (let i = 0; i < 4; i++) expect(t.update(pose(100))).toBe('landscapeLeft');
-    expect(t.update(pose(100))).toBe('portraitUpsideDown');
+    for (let i = 0; i < 4; i++)
+      expect(updatePoseOrientationTracker(t, pose(100))).toBe('landscapeLeft');
+    expect(updatePoseOrientationTracker(t, pose(100))).toBe('portraitUpsideDown');
     // and back needs the same margin on the other side
-    for (let i = 0; i < 50; i++) expect(t.update(pose(90 + 70))).toBe('portraitUpsideDown');
+    for (let i = 0; i < 50; i++)
+      expect(updatePoseOrientationTracker(t, pose(90 + 70))).toBe('portraitUpsideDown');
   });
 
   it('a 180 degree flip (landscapeLeft <-> landscapeRight) switches after N frames', () => {
-    const t = new PoseOrientationTracker({ stableFrames: 3 });
-    expect(t.update(pose(0))).toBe('landscapeRight');
-    t.update(pose(180));
-    t.update(pose(180));
-    expect(t.update(pose(180))).toBe('landscapeLeft');
+    const t = createPoseOrientationTracker({ stableFrames: 3 });
+    expect(updatePoseOrientationTracker(t, pose(0))).toBe('landscapeRight');
+    updatePoseOrientationTracker(t, pose(180));
+    updatePoseOrientationTracker(t, pose(180));
+    expect(updatePoseOrientationTracker(t, pose(180))).toBe('landscapeLeft');
   });
 
   it('noisy roll around the boundary never flips', () => {
-    const t = new PoseOrientationTracker();
+    const t = createPoseOrientationTracker();
     let seed = 7;
     const rnd = () => {
       seed = (seed * 1103515245 + 12345) % 2147483648;
       return seed / 2147483648;
     };
-    t.update(pose(180));
+    updatePoseOrientationTracker(t, pose(180));
     for (let i = 0; i < 2000; i++) {
       // landscapeLeft held at a 45 degree tilt with +-25 degree jitter (crosses into portrait often)
-      expect(t.update(pose(180 - 45 + (rnd() - 0.5) * 50, -20 + (rnd() - 0.5) * 20))).toBe(
-        'landscapeLeft',
-      );
+      expect(
+        updatePoseOrientationTracker(
+          t,
+          pose(180 - 45 + (rnd() - 0.5) * 50, -20 + (rnd() - 0.5) * 20),
+        ),
+      ).toBe('landscapeLeft');
     }
   });
 
   it('an interrupted run restarts the stability count', () => {
-    const t = new PoseOrientationTracker({ stableFrames: 3 });
-    t.update(pose(0));
-    t.update(pose(180));
-    t.update(pose(180));
-    t.update(pose(10)); // back
-    t.update(pose(180));
-    expect(t.update(pose(180))).toBe('landscapeRight');
-    expect(t.update(pose(180))).toBe('landscapeLeft');
+    const t = createPoseOrientationTracker({ stableFrames: 3 });
+    updatePoseOrientationTracker(t, pose(0));
+    updatePoseOrientationTracker(t, pose(180));
+    updatePoseOrientationTracker(t, pose(180));
+    updatePoseOrientationTracker(t, pose(10)); // back
+    updatePoseOrientationTracker(t, pose(180));
+    expect(updatePoseOrientationTracker(t, pose(180))).toBe('landscapeRight');
+    expect(updatePoseOrientationTracker(t, pose(180))).toBe('landscapeLeft');
   });
 
   it('looking straight down keeps the current value (roll is undefined)', () => {
-    const t = new PoseOrientationTracker({ stableFrames: 1 });
-    expect(t.update(pose(180))).toBe('landscapeLeft');
-    expect(t.update(pose(0, -89))).toBe('landscapeLeft');
-    expect(new PoseOrientationTracker().update(pose(0, -89))).toBeNull();
+    const t = createPoseOrientationTracker({ stableFrames: 1 });
+    expect(updatePoseOrientationTracker(t, pose(180))).toBe('landscapeLeft');
+    expect(updatePoseOrientationTracker(t, pose(0, -89))).toBe('landscapeLeft');
+    expect(updatePoseOrientationTracker(createPoseOrientationTracker(), pose(0, -89))).toBeNull();
   });
 });
 
@@ -147,13 +167,18 @@ describe('OrientationResolver (pose wins, metadata is the fallback)', () => {
   const ID = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
   it('metadata is used while there is no usable pose; null when neither (4-way)', () => {
-    const r = new OrientationResolver({ log: () => {}, mode: 'auto4' });
-    expect(r.resolve({ cameraToWorld: ID, orientation: 'landscapeLeft' })).toEqual({
+    const r = createOrientationResolver({ log: () => {}, mode: 'auto4' });
+    expect(
+      resolveOrientationResolver(r, { cameraToWorld: ID, orientation: 'landscapeLeft' }),
+    ).toEqual({
       orientation: 'landscapeLeft',
       source: 'metadata',
     });
-    expect(r.resolve({ cameraToWorld: ID })).toEqual({ orientation: null, source: null });
-    expect(r.resolve({ cameraToWorld: pose(0) })).toEqual({
+    expect(resolveOrientationResolver(r, { cameraToWorld: ID })).toEqual({
+      orientation: null,
+      source: null,
+    });
+    expect(resolveOrientationResolver(r, { cameraToWorld: pose(0) })).toEqual({
       orientation: 'landscapeRight',
       source: 'pose',
     });
@@ -162,9 +187,11 @@ describe('OrientationResolver (pose wins, metadata is the fallback)', () => {
   it('pose wins over disagreeing metadata; the disagreement is logged once (rate-limited)', () => {
     const logs: string[] = [];
     let now = 0;
-    const r = new OrientationResolver({ log: (m) => logs.push(m), now: () => now });
+    const r = createOrientationResolver({ log: (m) => logs.push(m), now: () => now });
     for (let i = 0; i < 100; i++, now += 33) {
-      expect(r.resolve({ cameraToWorld: pose(180), orientation: 'portrait' })).toEqual({
+      expect(
+        resolveOrientationResolver(r, { cameraToWorld: pose(180), orientation: 'portrait' }),
+      ).toEqual({
         orientation: 'landscapeLeft',
         source: 'pose',
       });
@@ -173,19 +200,19 @@ describe('OrientationResolver (pose wins, metadata is the fallback)', () => {
     expect(logs[0]).toContain('portrait');
     expect(logs[0]).toContain('landscapeLeft');
     // a different disagreement soon after is held back by the rate limit, logged once it passes
-    r.resolve({ cameraToWorld: pose(180), orientation: 'landscapeRight' });
+    resolveOrientationResolver(r, { cameraToWorld: pose(180), orientation: 'landscapeRight' });
     expect(logs).toHaveLength(1);
     now += 10_000;
-    r.resolve({ cameraToWorld: pose(180), orientation: 'landscapeRight' });
+    resolveOrientationResolver(r, { cameraToWorld: pose(180), orientation: 'landscapeRight' });
     expect(logs).toHaveLength(2);
     // agreement logs nothing
     now += 20_000;
-    r.resolve({ cameraToWorld: pose(180), orientation: 'landscapeLeft' });
+    resolveOrientationResolver(r, { cameraToWorld: pose(180), orientation: 'landscapeLeft' });
     expect(logs).toHaveLength(2);
   });
 
   it('demo clip variant: metadata says portrait, pose is landscapeLeft -> displayed as landscapeLeft', () => {
-    const r = new OrientationResolver({ log: () => {} });
+    const r = createOrientationResolver({ log: () => {} });
     for (let k = 0; k < 4; k++) {
       const { meta } = makeDemoFrame(k + 1, k * 2.4, {
         orientation: 'landscapeLeft',
@@ -196,7 +223,7 @@ describe('OrientationResolver (pose wins, metadata is the fallback)', () => {
         depthHeight: 6,
       });
       expect(meta.orientation).toBe('portrait');
-      const last = r.resolve(meta);
+      const last = resolveOrientationResolver(r, meta);
       expect(last).toEqual({ orientation: 'landscapeLeft', source: 'pose' });
       // the uv transform the view applies follows the pose, not the metadata / displayTransform
       const uv = orientationUvTransform(withResolvedOrientation(meta, last));
@@ -207,7 +234,7 @@ describe('OrientationResolver (pose wins, metadata is the fallback)', () => {
 });
 
 describe('OrientationResolver: a fresh stream decides at once (T315)', () => {
-  const mk = () => new OrientationResolver({ log: () => {} });
+  const mk = () => createOrientationResolver({ log: () => {} });
   const m = (roll: number, extra: object = {}) => ({
     cameraToWorld: pose(roll),
     orientation: 'portrait' as InterfaceOrientation,
@@ -215,14 +242,20 @@ describe('OrientationResolver: a fresh stream decides at once (T315)', () => {
   });
 
   it('first frame: landscape pose with portrait metadata -> landscape pose, source pose', () => {
-    const r = mk().resolve(m(180, { frameId: 0 }), { source: 'recorded', receivedAt: 0 });
+    const r = resolveOrientationResolver(mk(), m(180, { frameId: 0 }), {
+      source: 'recorded',
+      receivedAt: 0,
+    });
     expect(r).toEqual({ orientation: 'landscapeLeft', source: 'pose' });
   });
 
   it('a settled value still needs hysteresis to flip within one stream', () => {
     const r = mk();
-    r.resolve(m(0, { frameId: 0 }), { source: 'recorded', receivedAt: 0 });
-    const o = r.resolve(m(180, { frameId: 1 }), { source: 'recorded', receivedAt: 33 });
+    resolveOrientationResolver(r, m(0, { frameId: 0 }), { source: 'recorded', receivedAt: 0 });
+    const o = resolveOrientationResolver(r, m(180, { frameId: 1 }), {
+      source: 'recorded',
+      receivedAt: 33,
+    });
     expect(o.orientation).toBe('landscapeRight');
   });
 
@@ -241,31 +274,35 @@ describe('OrientationResolver: a fresh stream decides at once (T315)', () => {
     ],
   ])('%s resets: the next stream first pose wins immediately', (_n, extra, ctx) => {
     const r = mk();
-    r.resolve(m(0, { frameId: 4, sessionId: 'a' }), { source: 'live', receivedAt: 0 });
-    const o = r.resolve(m(180, extra), ctx);
+    resolveOrientationResolver(r, m(0, { frameId: 4, sessionId: 'a' }), {
+      source: 'live',
+      receivedAt: 0,
+    });
+    const o = resolveOrientationResolver(r, m(180, extra), ctx);
     expect(o.orientation).toBe('landscapeLeft');
   });
 
   it('explicit reset clears the settled value', () => {
     const r = mk();
-    r.resolve(m(0, { frameId: 4 }), { source: 'live', receivedAt: 0 });
-    r.reset();
-    expect(r.resolve(m(180, { frameId: 5 }), { source: 'live', receivedAt: 33 }).orientation).toBe(
-      'landscapeLeft',
-    );
+    resolveOrientationResolver(r, m(0, { frameId: 4 }), { source: 'live', receivedAt: 0 });
+    resetOrientationResolver(r);
+    expect(
+      resolveOrientationResolver(r, m(180, { frameId: 5 }), { source: 'live', receivedAt: 33 })
+        .orientation,
+    ).toBe('landscapeLeft');
   });
 });
 
 describe('orientation modes (T316)', () => {
   const ID = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
   const mk = (mode?: 'landscape' | 'lock' | 'auto4') =>
-    new OrientationResolver({ log: () => {}, stableFrames: 3, mode });
+    createOrientationResolver({ log: () => {}, stableFrames: 3, mode });
   const ctx = (n: number) => ({ source: 'live', receivedAt: n * 33 });
   const res = (r: OrientationResolver, roll: number, n: number, extra = {}) =>
-    r.resolve({ cameraToWorld: pose(roll), frameId: n, ...extra }, ctx(n));
+    resolveOrientationResolver(r, { cameraToWorld: pose(roll), frameId: n, ...extra }, ctx(n));
 
   it('landscape is the default mode', () => {
-    expect(new OrientationResolver().mode).toBe('landscape');
+    expect(modeOrientationResolver(createOrientationResolver())).toBe('landscape');
   });
 
   it('landscape: portrait / upside-down poses never show; the current landscape side is kept', () => {
@@ -296,15 +333,19 @@ describe('orientation modes (T316)', () => {
 
   it('landscape: no pose falls back to landscape metadata, then landscapeLeft; portrait metadata is ignored', () => {
     const r = mk();
-    expect(r.resolve({ cameraToWorld: ID, orientation: 'landscapeRight' })).toEqual({
+    expect(
+      resolveOrientationResolver(r, { cameraToWorld: ID, orientation: 'landscapeRight' }),
+    ).toEqual({
       orientation: 'landscapeRight',
       source: 'metadata',
     });
-    expect(r.resolve({ cameraToWorld: ID, orientation: 'portrait' })).toEqual({
+    expect(resolveOrientationResolver(r, { cameraToWorld: ID, orientation: 'portrait' })).toEqual({
       orientation: 'landscapeLeft',
       source: 'default',
     });
-    expect(mk().resolve({ cameraToWorld: ID }).orientation).toBe('landscapeLeft');
+    expect(resolveOrientationResolver(mk(), { cameraToWorld: ID }).orientation).toBe(
+      'landscapeLeft',
+    );
   });
 
   it('landscape: a fresh stream decides at once (nearer landscape side)', () => {
@@ -323,40 +364,45 @@ describe('orientation modes (T316)', () => {
   it('lock: freezes the value current at the moment of locking, across poses and a fresh stream', () => {
     const r = mk();
     expect(res(r, 0, 0).orientation).toBe('landscapeRight');
-    r.mode = 'lock';
+    setModeOrientationResolver(r, 'lock');
     for (let i = 1; i < 10; i++) {
       expect(res(r, 180, i)).toEqual({ orientation: 'landscapeRight', source: 'locked' });
     }
     // fresh stream (frameId backwards, another source, a long silence) and an explicit reset
     expect(
-      r.resolve({ cameraToWorld: pose(180), frameId: 0 }, { source: 'recorded', receivedAt: 1e6 })
-        .orientation,
+      resolveOrientationResolver(
+        r,
+        { cameraToWorld: pose(180), frameId: 0 },
+        { source: 'recorded', receivedAt: 1e6 },
+      ).orientation,
     ).toBe('landscapeRight');
-    r.reset();
+    resetOrientationResolver(r);
     expect(res(r, 180, 0).orientation).toBe('landscapeRight');
     // unlocking decides afresh from the pose
-    r.mode = 'landscape';
+    setModeOrientationResolver(r, 'landscape');
     expect(res(r, 180, 1).orientation).toBe('landscapeLeft');
   });
 
   it('lock before any frame: landscapeLeft, whatever the pose says', () => {
     const r = mk();
-    r.mode = 'lock';
+    setModeOrientationResolver(r, 'lock');
     expect(res(r, 0, 0)).toEqual({ orientation: 'landscapeLeft', source: 'locked' });
-    expect(mk('lock').resolve({ cameraToWorld: pose(0) }).orientation).toBe('landscapeLeft');
+    expect(resolveOrientationResolver(mk('lock'), { cameraToWorld: pose(0) }).orientation).toBe(
+      'landscapeLeft',
+    );
   });
 
   it('lock keeps a 4-way value that was showing (portrait locked stays portrait)', () => {
     const r = mk('auto4');
     expect(res(r, -90, 0).orientation).toBe('portrait');
-    r.mode = 'lock';
+    setModeOrientationResolver(r, 'lock');
     expect(res(r, 0, 1).orientation).toBe('portrait');
   });
 
   it('switching 4-way -> landscape drops a portrait value at once', () => {
     const r = mk('auto4');
     expect(res(r, -80, 0).orientation).toBe('portrait');
-    r.mode = 'landscape';
+    setModeOrientationResolver(r, 'landscape');
     expect(res(r, -80, 1).orientation).toBe('landscapeRight');
   });
 });

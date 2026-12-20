@@ -6,17 +6,17 @@ by a live-editable GLSL `fieldUpdate`. Depends only on WebGPU types, `@render-ri
 (Pass, shared-buffer contract) and `@render-riff/params`. No Electron, React, capture or
 compiler imports (`scripts/check-package-deps.mjs`).
 
-| File             | Role                                                                                         |
-| ---------------- | -------------------------------------------------------------------------------------------- |
-| `grid.ts`        | Box config (default 4 x 2.5 x 4 m, cell 0.125 m -> 32 x 20 x 32), index math, recentre       |
-| `fixed-point.ts` | Density <-> u32 (scale 256), add clamp, overflow bound                                       |
-| `step-cpu.ts`    | CPU mirror of one decay + diffusion step (template `main` + default fragment)                |
-| `layout.ts`      | Shared contracts `field.density` / `field.grid`, `FieldGrid` uniform, template layout mirror |
-| `params.ts`      | `FIELD_PARAMS` (namespace `field`): decay, diffusion, depth splat, size / cell, debug view   |
-| `shaders.ts`     | Built-in update WGSL, depth splat kernel, debug slice / boxes                                |
-| `field-pass.ts`  | `FieldPass` (transparent slot, before the VFX lanes), live `fieldUpdate`, recentre           |
-| `debug-pass.ts`  | `FieldDebugPass` (overlay slot): slice heatmap + boxes above a threshold, default off        |
-| `timer.ts`       | GPU ms per named pass (timestamp-query, CPU fallback)                                        |
+| File             | Role                                                                                                                                                   |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `grid.ts`        | Box config (default 4 x 2.5 x 4 m, cell 0.125 m -> 32 x 20 x 32), index math, recentre                                                                 |
+| `fixed-point.ts` | Density <-> u32 (scale 256), add clamp, overflow bound                                                                                                 |
+| `step-cpu.ts`    | CPU mirror of one decay + diffusion step (template `main` + default fragment)                                                                          |
+| `layout.ts`      | Shared contracts `field.density` / `field.grid`, `FieldGrid` uniform, template layout mirror                                                           |
+| `params.ts`      | The param set over the catalogue's `FIELD_PARAMS` (`@render-riff/features`, namespace `field`: decay, diffusion, depth splat, size / cell, debug view) |
+| `shaders.ts`     | Built-in update WGSL, depth splat kernel, debug slice / boxes                                                                                          |
+| `field-pass.ts`  | `FieldPass` (transparent slot, before the VFX lanes), live `fieldUpdate`, recentre                                                                     |
+| `debug-pass.ts`  | `FieldDebugPass` (overlay slot): slice heatmap + boxes above a threshold, default off                                                                  |
+| `timer.ts`       | GPU ms per named pass (timestamp-query, CPU fallback)                                                                                                  |
 
 ## Grid
 
@@ -62,6 +62,7 @@ never throwing per frame.
 ## Live `fieldUpdate`
 
 ```glsl
+// Also visible: timelineTime / timelineDeltaTime (main director seconds; time / deltaTime without one).
 float fieldUpdate(float density, float neighborMean, vec3 position, float time) {
     float d = mix(density, neighborMean, 1.0 - exp(-diffusion * deltaTime));
     return d * exp(-decay * deltaTime);
@@ -77,7 +78,7 @@ frame boundary, latest revision wins.
 
 `FieldPass` declares `field.density` (storage, 4 B / cell, `u32 fixed-point density x256 ...`,
 v1) and `field.grid` (uniform, 48 B `FieldGrid { originCell, dims, info }`, v1) on the host's
-`SharedResourceRegistry` in its constructor; readers (`FieldDebugPass`, VFX lanes using the field
+`SharedResourceRegistry` in `createFieldPass`; readers (`FieldDebugPass`, VFX lanes using the field
 blocks) register with what they expect, any mismatch throws at registration. More quantities
 (velocity) become their own `field.<quantity>` contracts over the same grid.
 

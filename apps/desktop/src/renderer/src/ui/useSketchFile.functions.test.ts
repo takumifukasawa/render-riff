@@ -7,7 +7,15 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SketchApi } from '../../../shared/preload-api';
 import { EditorView } from '../editor/EditorView';
-import { FunctionSessions } from '../editor/functions/sessions';
+import {
+  FunctionSessions,
+  createFunctionSessions,
+  isDirtyFunctionSessions,
+  dirtyIdsFunctionSessions,
+  baselineFunctionSessions,
+  fileGoneFunctionSessions,
+  goneFunctionSessions,
+} from '../editor/functions/sessions';
 import { useSketchFile } from './useSketchFile';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -72,7 +80,7 @@ function Probe({ api, sessions }: { api: SketchApi; sessions: FunctionSessions }
 
 async function mount() {
   const f = fakeApi();
-  const sessions = new FunctionSessions('a');
+  const sessions = createFunctionSessions('a');
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -99,20 +107,20 @@ describe('useSketchFile with editable functions', () => {
     expect(load).toHaveBeenLastCalledWith('default'); // default file: unchanged call shape
 
     type('edited A');
-    expect(sessions.isDirty('a')).toBe(true);
+    expect(isDirtyFunctionSessions(sessions, 'a')).toBe(true);
 
     await switchTo(B);
     expect(load).toHaveBeenLastCalledWith('vfx-pointcloud', 'update.glsl', '// fallback');
     expect(text()).toBe('disk B');
-    expect(sessions.isDirty('b')).toBe(false);
-    expect(sessions.isDirty('a')).toBe(true); // parked, not lost
+    expect(isDirtyFunctionSessions(sessions, 'b')).toBe(false);
+    expect(isDirtyFunctionSessions(sessions, 'a')).toBe(true); // parked, not lost
 
     type('edited B');
     await switchTo(A);
     expect(text()).toBe('edited A');
     await switchTo(B);
     expect(text()).toBe('edited B');
-    expect(sessions.dirtyIds().sort()).toEqual(['a', 'b']);
+    expect(dirtyIdsFunctionSessions(sessions).sort()).toEqual(['a', 'b']);
   });
 
   it('ignores an external change of the other function file and saves with the right file', async () => {
@@ -126,7 +134,7 @@ describe('useSketchFile with editable functions', () => {
     emit({ name: 'vfx-pointcloud', file: 'update.glsl', text: 'external B' });
     await flush();
     expect(text()).toBe('external B');
-    expect(sessions.isDirty('b')).toBe(false);
+    expect(isDirtyFunctionSessions(sessions, 'b')).toBe(false);
 
     type('mine');
     (probe.current as unknown as { save: (t: string) => void }).save('mine');
@@ -141,7 +149,30 @@ describe('useSketchFile with editable functions', () => {
     await switchTo(A);
     expect(text()).toBe('edited A');
     expect(probe.current.conflict).toBe(true);
-    expect(sessions.baseline('a')).toBe('disk A');
+    expect(baselineFunctionSessions(sessions, 'a')).toBe('disk A');
     disk['a'] = 'disk A';
+  });
+
+  it('PF01: the file was renamed / trashed in the Project panel: the first Save asks, the next writes', async () => {
+    const { api, sessions } = await mount();
+    fileGoneFunctionSessions(
+      sessions,
+      'a',
+      'default/acceleration.glsl was renamed to default/x.glsl',
+    );
+    const file = probe.current as unknown as {
+      save: (t: string) => void;
+      notice: { kind: string; text: string } | null;
+    };
+    await act(async () => file.save('mine'));
+    expect(api.save).not.toHaveBeenCalled();
+    const n = (probe.current as unknown as { notice: { kind: string; text: string } }).notice;
+    expect(n.kind).toBe('error');
+    expect(n.text).toMatch(
+      /Not saved: default\/acceleration\.glsl was renamed to default\/x\.glsl.*Save again/,
+    );
+    expect(goneFunctionSessions(sessions, 'a')).toBeNull();
+    await act(async () => file.save('mine'));
+    expect(api.save).toHaveBeenLastCalledWith('default', 'mine');
   });
 });

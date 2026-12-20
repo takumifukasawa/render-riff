@@ -1,0 +1,95 @@
+/* The in-app folder browser (UI04): tokens only (styles/vj-tokens.css), kit parts for the controls. */
+.rr-fp-hint {
+  margin: 0;
+  color: var(--vj-panel-fg-muted);
+}
+.rr-fp-row {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-2);
+}
+.rr-fp-path {
+  flex: 1;
+  min-width: 0;
+}
+.rr-fp-places {
+  /* one line: a long place name truncates (kit Button truncate), the rows below stay put */
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+.rr-fp-places .rr-btn[data-truncate] {
+  /* each place is bounded, none squeezes another */
+  flex: none;
+  max-width: var(--vj-size-crumb-max);
+}
+.rr-fp-list {
+  box-sizing: border-box;
+  height: var(--vj-size-picker-list);
+  overflow-y: auto;
+  border: var(--vj-border-w) solid var(--vj-control-border);
+  border-radius: var(--vj-radius-control);
+  background: var(--vj-control-bg);
+}
+.rr-fp-entry {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-2);
+  min-height: var(--vj-control-h);
+  padding: 0 var(--vj-space-2);
+  color: var(--vj-control-fg);
+  cursor: default;
+}
+.rr-fp-icon {
+  color: var(--vj-asset-folder);
+}
+.rr-fp-entry[data-project] .rr-fp-icon {
+  color: var(--vj-asset-scene);
+}
+.rr-fp-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rr-fp-badge {
+  padding: 0 var(--vj-space-1);
+  border: var(--vj-border-w) solid var(--vj-control-border);
+  border-radius: var(--vj-radius-control);
+  color: var(--vj-panel-fg-muted);
+}
+.rr-fp-badge[data-kind='project'] {
+  color: var(--vj-control-fg);
+}
+.rr-fp-empty {
+  margin: 0;
+  padding: var(--vj-space-3);
+  color: var(--vj-panel-fg-muted);
+}
+.rr-fp-foot {
+  justify-content: space-between;
+}
+.rr-fp-count {
+  flex: 1;
+  min-width: 0;
+  color: var(--vj-panel-fg-muted);
+}
+.rr-fp-error {
+  margin: 0;
+  padding: var(--vj-space-1) var(--vj-space-2);
+  border: var(--vj-border-w) solid var(--vj-state-danger-border);
+  border-radius: var(--vj-radius-control);
+  background: var(--vj-state-danger-bg);
+  color: var(--vj-state-danger-fg);
+  overflow-wrap: anywhere;
+}
+.rr-fp-pre {
+  margin: 0;
+  padding: var(--vj-space-2);
+  border: var(--vj-border-w) solid var(--vj-panel-border);
+  border-radius: var(--vj-radius-control);
+  background: var(--vj-control-bg);
+  color: var(--vj-control-fg);
+  font: inherit;
+  white-space: pre-wrap;
+}

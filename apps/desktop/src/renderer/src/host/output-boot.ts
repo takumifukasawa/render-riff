@@ -1,0 +1,96 @@
+/**
+ * Output-window boot (T411, decision 0011 #2): the engine side lives here and only here (render
+ * host = the ONE GPUDevice + rAF loop, Engine, engine service, MIDI input, compiler client,
+ * last-good). It is served to:
+ *
+ * - the EDITOR window over a `MessagePort` (main links the two pages; a new port replaces the
+ *   previous editor port, so an editor reload / crash never stops this page);
+ * - this page's own small UI (stage-3 canvas shell, capture debug view) over in-process ports.
+ */
+import { bootOutputApi } from '../api/output/boot';
+import { readbackCanvas, tapCaptureService } from '../api/output/capture';
+import { appliedSceneSeq } from '../api/output/scene';
+import { getEngine } from '../engine';
+import { getMidi } from '../midi';
+import { AUTOSHOW as CAPTURE_DEBUG_AUTOSHOW } from '../capture/view/shortcut';
+import { getAppHost } from './app-host';
+import { setEngineClient } from './engine-client';
+import { createEditorLink } from './editor-link';
+import { onEnginePort } from './engine-port';
+import { startEngineService, type EngineService } from './engine-service';
+import { getOutputSurfaces } from './surfaces';
+import {
+  createEngineClient,
+  createEngineEndpoint,
+  createInProcessPorts,
+  type EndpointPort,
+} from './transport';
+
+let service: EngineService | null = null;
+
+export function bootOutput(): void {
+  if (service) return;
+  const endpoint = createEngineEndpoint();
+  // this page's UI
+  const [ui, engineSide] = createInProcessPorts();
+  const local = createEngineClient(ui);
+  service = startEngineService({
+    endpoint,
+    host: getAppHost(),
+    engine: getEngine(),
+    surfaces: getOutputSurfaces(),
+    compiler: window.api?.compiler,
+    sketch: window.api?.sketch,
+    lastGood: window.api?.lastGood,
+    sessionValues: window.api?.sessionValues,
+    // SB02: the project scripts loader (main serves scripts/** over rr-script:)
+    scripts: window.api?.scripts,
+    // CA4: the audio clock (background flag, audio list, A/V offset)
+    outputAudio: window.api?.outputAudio,
+    midi: getMidi(),
+    captureDebugOpen: CAPTURE_DEBUG_AUTOSHOW,
+  });
+  endpoint.connect(engineSide);
+  setEngineClient(local);
+  // the editor window (one at a time: a new link replaces the old one; R413: a link-down notice
+  // from main drops it and closes the Scene view tab)
+  const editor = createEditorLink({
+    connect: (port: EndpointPort) => endpoint.connect(port),
+    linkSceneTab: (frames) => service?.linkSceneTab(frames),
+    linkGameTab: (frames) => service?.linkGameTab(frames),
+    log: (l) => console.info(l),
+  });
+  onEnginePort(
+    (port, frames, game) => editor.link(port, frames, game),
+    () => editor.down(),
+  );
+  // AI01 (decision 0021): answer the external API's calls routed to this window
+  const engine = getEngine();
+  const host = getAppHost();
+  bootOutputApi(
+    {
+      engine: () => engine.status,
+      playing: () => service?.playing() ?? false,
+      panic: () => host.panic.mode(),
+      sceneSeq: () => appliedSceneSeq(service?.scene ?? null),
+    },
+    {
+      mirror: () => service?.scene ?? null,
+      effective: (m) => service?.liveScene(m) ?? m.scene,
+      settled: (m) => service?.timeline.settled(m.seq) ?? true, // TL13
+      timeline: () => service?.timeline ?? null, // TL10
+    },
+    // AI04: capture taps exist only while a capture is pending
+    {
+      appliedSeq: () => appliedSceneSeq(service?.scene ?? null),
+      onFrame: (target, cb) => tapCaptureService(service, target, cb),
+      sceneView: () => service?.sceneViewState() ?? 'tabClosed',
+      readback: readbackCanvas,
+    },
+  );
+}
+
+/** Engine-side handle for the output page's dev / test hooks (not for UI code). */
+export function getEngineService(): EngineService | null {
+  return service;
+}

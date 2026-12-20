@@ -3,28 +3,62 @@
  * for the M1-M3 e2e on a looping recording and for the GPU budget measurement:
  *
  *   window.__renderRiffStage3 = {
- *     state()              view state + canvas size + placed cube centre / size (world)
+ *     state()              view state + canvas size + render size + placed cube centre / size (world)
  *     placeCube()          as the C key (in front of the live rig pose)
  *     placeCubeFromPose(cameraToWorld, distance, size)   place from an explicit pose
- *     project(world)       world point -> {u, v (canvas 0..1, top-left), distance (view z, m)} | null
- *     sampleColors()       one frame's canvas pixels classified by colour (cube / marker / hand)
- *     setMode('phone' | 'free'), setFreeThrottle(v) (free-particles lane), frameTimes(reset?) -> submit -> GPU-done wall ms per frame
+ *     project(world, view?) world point -> {u, v (render target 0..1, top-left), distance (view z, m)} | null
+ *                          (`view` 'game' default, or 'scene': the scene view's last camera, SC02)
+ *     sampleColors()       one frame's canvas pixels classified by colour (cube / marker / hand),
+ *                          read inside the letterbox rect (so u, v are render-target 0..1 too)
+ *     cameras()            C401 the Main Camera's live (id / name), mode, background weight, blend weight
+ *     setFreeThrottle(v) (free-particles lane), frameTimes(reset?) -> submit -> GPU-done wall ms per frame
+ *     sceneCamera()        the scene view's camera-to-world (T421), null while closed
+ *     gameCamera()         the game view's camera-to-world of its last frame (SC02)
+ *     meshes()             SC02 scene mesh pass stats (instances, rebuilds, uploads, capacity)
+ *     meshBounds()         SA04 the world box of the mesh instances as packed (null = none)
+ *     systems()            SC02 systems the rendered scene turns on (particles, capture, grid count)
+ *     lights()             T414 the lighting pass's light list (count, rebuilds, packed floats)
+ *     setLighting(v)       T414 `lighting.*` params (enabled / direct / ambient)
+ *     gameViewProj()       T415 the game view's viewProj of its last frame (column-major)
+ *     shadow()             T415 shadow provider stats (active, fit, light index, draws, casters)
+ *     setShadow(v)         T415 `shadow.*` params (enabled / resolution / bias / normalBias / pcfRadius / distance)
+ *     sdf()                T416 SDF pass stats (drawn / skipped objects, maps, depth copies, shadow draws)
+ *     setSdf(v)            T416 `sdf.*` params (enabled / maxSteps / epsilon / normalEpsilon / earlyOut / castShadows)
  *   }
  *
  * `sampleColors` runs inside the frame task right after the submit (Stage3View.afterFrame), the
  * only moment a WebGPU canvas can be read back with drawImage.
  */
+import { setParamAny } from '@render-riff/params';
+import { ORBIT_PARAM_IDS } from '@render-riff/scene';
+import { lookFreeParticlesPass, type FreeParticlesPass } from '@render-riff/vfx';
 import { mat4, transformPoint } from './camera/mat4';
 import type { Stage3View } from './view/stage3-view';
+import {
+  cubeModelStage3View,
+  getStateStage3View,
+  renderSizeStage3View,
+  placeCubeStage3View,
+  placeCubeFromPoseStage3View,
+  canvasRectStage3View,
+  sceneStage3View,
+} from './view/stage3-view';
+import { statsMeshPass, type MeshPassStats } from './scene/mesh-pass';
+import { meshInstanceBounds, type MeshBounds } from './scene/mesh-instances';
+import {
+  statsSdfPass,
+  type DirectionalShadowStats,
+  type SdfPassStats,
+} from '@render-riff/render-graph/standard';
 
 export interface ColorBlob {
   count: number;
-  /** Centroid, canvas 0..1 (top-left origin); null when count = 0. */
+  /** Centroid, render target 0..1 (top-left origin); null when count = 0. */
   cx: number | null;
   cy: number | null;
 }
 export interface ColorSample {
-  /** Sampled pixels (the canvas is drawn at 1/SCALE size). */
+  /** Sampled pixels (the canvas's letterbox rect is drawn at 1/SCALE size). */
   total: number;
   frameId: number | null;
   cube: ColorBlob;
@@ -33,22 +67,70 @@ export interface ColorSample {
 }
 
 export interface Stage3TestHook {
-  state(): ReturnType<Stage3View['getState']> & {
+  state(): ReturnType<typeof getStateStage3View> & {
     canvas: { width: number; height: number };
+    /** Render target size (render resolution x the view's scale). */
+    render: { width: number; height: number };
     cube: { center: [number, number, number]; size: number } | null;
   };
   placeCube(): boolean;
   placeCubeFromPose(cameraToWorld: number[], distance: number, size: number): void;
-  project(world: [number, number, number]): { u: number; v: number; distance: number } | null;
+  project(
+    world: [number, number, number],
+    view?: 'game' | 'scene',
+  ): { u: number; v: number; distance: number } | null;
   sampleColors(): Promise<ColorSample>;
-  setMode(mode: 'phone' | 'free'): void;
+  /** C401: the Main Camera's effective live camera and the blend (set live with a scene edit). */
+  cameras(): {
+    live: string | null;
+    liveName: string | null;
+    mode: 'phone' | 'free';
+    background: number;
+    blend: number;
+  };
   /** Throttle of the free-particles lane (the 1M stage-1 particles drawn in the stage-3 view). */
   setFreeThrottle(v: number): void;
   /** World offset the free-particles cloud is drawn at (the anchor + the offset params), m. */
   freeOffset(): [number, number, number];
-  /** The free camera's world position (m). */
-  freeCameraPosition(): [number, number, number];
   frameTimes(reset?: boolean): number[];
+  /** The scene view's camera (cameraToWorld of its last frame), null while it is closed (T421). */
+  sceneCamera(): number[] | null;
+  /**
+   * V401: place the scene view's orbit camera; `game` (C401): the default Orbit params
+   * (`camera.orbitYaw` / `orbitPitch` / `orbitDistance`; radians here, the target is ignored:
+   * the default Orbit (C402: on the Main Camera) orbits its authored position, the origin).
+   */
+  setViewCamera(
+    which: 'scene' | 'game',
+    state: { target: [number, number, number]; yaw: number; pitch: number; distance: number },
+  ): void;
+  /** The game view's camera (cameraToWorld of its last frame), null before the first (SC02). */
+  gameCamera(): number[] | null;
+  meshes(): MeshPassStats;
+  /** SA04: the world box of the mesh instances as the pass packed them (the effective scene). */
+  meshBounds(): MeshBounds | null;
+  systems(): { particles: boolean; capture: boolean; grids: number; revision: number };
+  lights(): { count: number; rebuilds: number; data: number[] };
+  setLighting(v: { enabled?: boolean; direct?: number; ambient?: number }): void;
+  gameViewProj(): number[] | null;
+  shadow(): DirectionalShadowStats & { casters: string[]; meshShadowDraws: number };
+  setShadow(v: {
+    enabled?: boolean;
+    resolution?: string;
+    bias?: number;
+    normalBias?: number;
+    pcfRadius?: number;
+    distance?: number;
+  }): void;
+  sdf(): SdfPassStats & { objects: number; rebuilds: number };
+  setSdf(v: {
+    enabled?: boolean;
+    maxSteps?: number;
+    epsilon?: number;
+    normalEpsilon?: number;
+    earlyOut?: boolean;
+    castShadows?: boolean;
+  }): void;
 }
 
 declare global {
@@ -59,8 +141,8 @@ declare global {
 
 /** Same build flags as live/test-hooks.ts (literal reads, so Vite strips them from production). */
 export const STAGE3_TEST_HOOK =
-  import.meta.env['VITE_RENDER_RIFF_TEST_HOOKS'] === '1' ||
-  import.meta.env['VITE_RENDER_RIFF_SELFTEST'] === '1';
+  import.meta.env.VITE_RENDER_RIFF_TEST_HOOKS === '1' ||
+  import.meta.env.VITE_RENDER_RIFF_SELFTEST === '1';
 
 const SCALE = 2;
 
@@ -78,14 +160,15 @@ export function classify(r: number, g: number, b: number): 'cube' | 'marker' | '
 export function installStage3TestHook(
   view: Stage3View,
   canvas: HTMLCanvasElement,
-  free: { params: { setAny(id: string, v: number): void }; look(): { offset: readonly number[] } },
+  free: FreeParticlesPass,
 ): () => void {
   const hook: Stage3TestHook = {
     state: () => {
-      const m = view.cubeModel();
+      const m = cubeModelStage3View(view);
       return {
-        ...view.getState(),
+        ...getStateStage3View(view),
         canvas: { width: canvas.width, height: canvas.height },
+        render: renderSizeStage3View(view),
         cube: m
           ? {
               center: [m[12]!, m[13]!, m[14]!],
@@ -94,10 +177,10 @@ export function installStage3TestHook(
           : null,
       };
     },
-    placeCube: () => view.placeCube(),
-    placeCubeFromPose: (c, d, s) => view.placeCubeFromPose(mat4(c), d, s),
-    project: (w) => {
-      const cam = view.lastCam;
+    placeCube: () => placeCubeStage3View(view),
+    placeCubeFromPose: (c, d, s) => placeCubeFromPoseStage3View(view, mat4(c), d, s),
+    project: (w, which = 'game') => {
+      const cam = which === 'scene' ? (sceneStage3View(view)?.lastCam() ?? null) : view.lastCam;
       if (!cam) return null;
       const p = transformPoint(cam.viewProj, w);
       // transformPoint divides by clip w; the view-space distance comes from the view matrix
@@ -108,11 +191,13 @@ export function installStage3TestHook(
       new Promise<ColorSample>((resolve) => {
         view.afterFrame = () => {
           view.afterFrame = null;
-          const w = Math.max(1, Math.floor(canvas.width / SCALE));
-          const h = Math.max(1, Math.floor(canvas.height / SCALE));
+          // T404: the render target is blitted letterboxed into the canvas: sample that rect only
+          const r = canvasRectStage3View(view);
+          const w = Math.max(1, Math.floor(r.width / SCALE));
+          const h = Math.max(1, Math.floor(r.height / SCALE));
           const c2 = new OffscreenCanvas(w, h);
           const ctx = c2.getContext('2d', { willReadFrequently: true })!;
-          ctx.drawImage(canvas, 0, 0, w, h);
+          ctx.drawImage(canvas, r.x, r.y, r.width, r.height, 0, 0, w, h);
           const px = ctx.getImageData(0, 0, w, h).data;
           const acc = {
             cube: { n: 0, x: 0, y: 0 },
@@ -136,22 +221,24 @@ export function installStage3TestHook(
           });
           resolve({
             total: w * h,
-            frameId: view.getState().lastFrameId,
+            frameId: getStateStage3View(view).lastFrameId,
             cube: blob(acc.cube),
             marker: blob(acc.marker),
             hand: blob(acc.hand),
           });
         };
       }),
-    setMode: (m) => view.rig.setMode(m),
-    setFreeThrottle: (v) => free.params.setAny('throttle', v),
+    cameras: () => ({
+      live: view.cameras.live,
+      liveName: view.state.liveName,
+      mode: view.cameras.mode,
+      background: view.state.firstPersonWeight,
+      blend: view.cameras.blend.w,
+    }),
+    setFreeThrottle: (v) => setParamAny(free.params, 'throttle', v),
     freeOffset: () => {
-      const o = free.look().offset;
+      const o = lookFreeParticlesPass(free).offset;
       return [o[0]!, o[1]!, o[2]!];
-    },
-    freeCameraPosition: () => {
-      const m = view.rig.free.cameraToWorld();
-      return [m[12]!, m[13]!, m[14]!];
     },
     frameTimes: (reset = false) => {
       view.frameGpuWallMs ??= [];
@@ -159,6 +246,62 @@ export function installStage3TestHook(
       if (reset) view.frameGpuWallMs.length = 0;
       return out;
     },
+    setViewCamera: (which, s) => {
+      if (which === 'game') {
+        const deg = 180 / Math.PI;
+        view.o.setParam?.(ORBIT_PARAM_IDS.yaw, s.yaw * deg);
+        view.o.setParam?.(ORBIT_PARAM_IDS.pitch, s.pitch * deg);
+        view.o.setParam?.(ORBIT_PARAM_IDS.distance, s.distance);
+        return;
+      }
+      Object.assign(view.sceneCamera.free.state, {
+        target: [...s.target],
+        yaw: s.yaw,
+        pitch: s.pitch,
+        distance: s.distance,
+      });
+      view.sceneCamera.framed = true;
+    },
+    sceneCamera: () => {
+      const c = sceneStage3View(view)?.lastCam();
+      return c ? Array.from(c.invView) : null;
+    },
+    gameCamera: () => (view.lastCam ? Array.from(view.lastCam.invView) : null),
+    meshes: () => statsMeshPass(view.meshPass),
+    meshBounds: () => meshInstanceBounds(view.meshPass.instances),
+    lights: () => ({
+      count: view.lights.list.count,
+      rebuilds: view.lights.rebuilds,
+      data: Array.from(view.lights.list.data.slice(0, view.lights.list.count * 12)),
+    }),
+    setLighting: (v) => {
+      for (const [k, x] of Object.entries(v)) if (x !== undefined) setParamAny(view.lighting, k, x);
+    },
+    gameViewProj: () => (view.lastCam ? Array.from(view.lastCam.viewProj) : null),
+    shadow: () => ({
+      ...view.shadow.stats(),
+      casters: [...view.shadowCasters].map((p) => p.name),
+      meshShadowDraws: view.meshPass.shadowDraws,
+    }),
+    setShadow: (v) => {
+      for (const [k, x] of Object.entries(v))
+        if (x !== undefined) setParamAny(view.shadowParams, k, x);
+    },
+    sdf: () => ({
+      ...statsSdfPass(view.sdfPass),
+      objects: view.sdfObjects.list.length,
+      rebuilds: view.sdfObjects.rebuilds,
+    }),
+    setSdf: (v) => {
+      for (const [k, x] of Object.entries(v))
+        if (x !== undefined) setParamAny(view.sdfParams, k, x);
+    },
+    systems: () => ({
+      particles: view.systems.particles,
+      capture: view.systems.capture,
+      grids: view.systems.grids.length,
+      revision: view.systems.revision,
+    }),
   };
   window.__renderRiffStage3 = hook;
   return () => {

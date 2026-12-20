@@ -3,10 +3,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { UsbWatcher, createBonjourBrowser, dialAddress, dialAddresses } from './discovery';
+import {
+  createBonjourBrowser,
+  dialAddress,
+  dialAddresses,
+  createUsbWatcher,
+  startUsbWatcher,
+  listUsbWatcher,
+  stopUsbWatcher,
+} from './discovery';
 import { until } from './testing/fake-link';
 import { startFakeUsbmuxd, type FakeUsbmuxd } from './testing/fake-usbmuxd';
-import { UsbmuxClient } from './usbmux';
+import { createUsbmuxClient } from './usbmux';
 
 describe('dialAddresses', () => {
   const svc = (addresses: string[]) => ({ name: 'p', host: 'p.local', port: 1, addresses });
@@ -47,49 +55,47 @@ describe('UsbWatcher', () => {
     const path = join(dir, 'usbmuxd');
     mux = await startFakeUsbmuxd(path);
     let changes = 0;
-    const w = new UsbWatcher(new UsbmuxClient({ socketPath: path }), () => changes++, 20);
-    w.start();
+    const w = createUsbWatcher(createUsbmuxClient({ socketPath: path }), () => changes++, 20);
+    startUsbWatcher(w);
     mux.attach({ deviceId: 4, serialNumber: 'S' });
-    await until(() => w.list().length === 1);
+    await until(() => listUsbWatcher(w).length === 1);
     mux.attach({ deviceId: 5, serialNumber: 'T' });
     mux.detach(4);
     await until(
       () =>
-        w
-          .list()
+        listUsbWatcher(w)
           .map((d) => d.deviceId)
           .join() === '5',
     );
     await mux.close(); // daemon restart: devices cleared
-    await until(() => w.list().length === 0);
+    await until(() => listUsbWatcher(w).length === 0);
     mux = await startFakeUsbmuxd(path);
     mux.attach({ deviceId: 6, serialNumber: 'U' });
     await until(
       () =>
-        w
-          .list()
+        listUsbWatcher(w)
           .map((d) => d.deviceId)
           .join() === '6',
       2000,
       're-subscribe',
     );
     expect(changes).toBeGreaterThanOrEqual(5);
-    w.stop();
+    stopUsbWatcher(w);
     await mux.close();
     mux = null;
     rmSync(dir, { recursive: true, force: true });
   });
 
   it('keeps retrying quietly when usbmuxd is missing', async () => {
-    const w = new UsbWatcher(
-      new UsbmuxClient({ socketPath: '/nonexistent/usbmuxd' }),
+    const w = createUsbWatcher(
+      createUsbmuxClient({ socketPath: '/nonexistent/usbmuxd' }),
       () => {},
       10,
     );
-    w.start();
+    startUsbWatcher(w);
     await new Promise((r) => setTimeout(r, 50));
-    expect(w.list()).toEqual([]);
-    w.stop();
+    expect(listUsbWatcher(w)).toEqual([]);
+    stopUsbWatcher(w);
   });
 });
 

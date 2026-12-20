@@ -8,62 +8,72 @@ export interface LatestSchedulerOptions<T> {
   requestFrame?: (cb: () => void) => number;
   cancelFrame?: (h: number) => void;
 }
+export type LatestScheduler<T> = {
+  skipped: number;
+  processed: number;
+  pending: { item: T } | null;
+  busy: boolean;
+  handle: number | null;
+  stopped: boolean;
+  readonly raf: (cb: () => void) => number;
+  readonly caf: (h: number) => void;
+  readonly opts: LatestSchedulerOptions<T>;
+};
 
-export class LatestScheduler<T> {
-  skipped = 0;
-  processed = 0;
-  private pending: { item: T } | null = null;
-  private busy = false;
-  private handle: number | null = null;
-  private stopped = false;
-  private readonly raf: (cb: () => void) => number;
-  private readonly caf: (h: number) => void;
+export function createLatestScheduler<T>(opts: LatestSchedulerOptions<T>): LatestScheduler<T> {
+  const self: LatestScheduler<T> = {
+    skipped: 0,
+    processed: 0,
+    pending: null,
+    busy: false,
+    handle: null,
+    stopped: false,
+    raf: opts.requestFrame ?? ((cb) => requestAnimationFrame(() => cb())),
+    caf: opts.cancelFrame ?? ((h) => cancelAnimationFrame(h)),
+    opts,
+  };
+  return self;
+}
 
-  constructor(private readonly opts: LatestSchedulerOptions<T>) {
-    this.raf = opts.requestFrame ?? ((cb) => requestAnimationFrame(() => cb()));
-    this.caf = opts.cancelFrame ?? ((h) => cancelAnimationFrame(h));
-  }
+export function pushLatestScheduler<T>(self: LatestScheduler<T>, item: T): void {
+  if (self.stopped) return;
+  if (self.pending) self.skipped++;
+  self.pending = { item };
+  scheduleLatestScheduler(self);
+}
 
-  push(item: T): void {
-    if (this.stopped) return;
-    if (this.pending) this.skipped++;
-    this.pending = { item };
-    this.schedule();
-  }
+/** Drop pending work and ignore further pushes until `start()`. */
+export function stopLatestScheduler<T>(self: LatestScheduler<T>): void {
+  self.stopped = true;
+  self.pending = null;
+  if (self.handle !== null) self.caf(self.handle);
+  self.handle = null;
+}
 
-  /** Drop pending work and ignore further pushes until `start()`. */
-  stop(): void {
-    this.stopped = true;
-    this.pending = null;
-    if (this.handle !== null) this.caf(this.handle);
-    this.handle = null;
-  }
+export function startLatestScheduler<T>(self: LatestScheduler<T>): void {
+  self.stopped = false;
+}
 
-  start(): void {
-    this.stopped = false;
-  }
+function scheduleLatestScheduler<T>(self: LatestScheduler<T>): void {
+  if (self.busy || self.handle !== null || self.stopped) return;
+  self.handle = self.raf(() => {
+    self.handle = null;
+    void runLatestScheduler(self);
+  });
+}
 
-  private schedule(): void {
-    if (this.busy || this.handle !== null || this.stopped) return;
-    this.handle = this.raf(() => {
-      this.handle = null;
-      void this.run();
-    });
-  }
-
-  private async run(): Promise<void> {
-    const p = this.pending;
-    if (!p || this.stopped) return;
-    this.pending = null;
-    this.busy = true;
-    try {
-      await this.opts.process(p.item);
-      this.processed++;
-    } catch (e) {
-      console.warn('[capture-view] frame failed', e);
-    } finally {
-      this.busy = false;
-      if (this.pending) this.schedule();
-    }
+async function runLatestScheduler<T>(self: LatestScheduler<T>): Promise<void> {
+  const p = self.pending;
+  if (!p || self.stopped) return;
+  self.pending = null;
+  self.busy = true;
+  try {
+    await self.opts.process(p.item);
+    self.processed++;
+  } catch (e) {
+    console.warn('[capture-view] frame failed', e);
+  } finally {
+    self.busy = false;
+    if (self.pending) scheduleLatestScheduler(self);
   }
 }

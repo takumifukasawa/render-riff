@@ -6,27 +6,22 @@
  */
 import type { SharedResourceRegistry } from '@render-riff/gpu-pass';
 import {
-  parseLaneConfig,
   VfxLayer,
-  type LaneConfig,
   type LiveUpdateFactory,
   type VfxLaneStats as PackageLaneStats,
+  createVfxLayer,
 } from '@render-riff/vfx';
 import type { CompileRequest, CompileResponse } from '../../../../shared/compiler-protocol';
 import { VFX_UPDATE_FRAGMENT_ID } from '../../../../shared/compiler-protocol';
 import type { EditorDiagnostic } from '../../editor/diagnostics';
 import { createApplyController, type ApplyOutcome } from '../../live/apply-controller';
-import laneConfigJson from './lanes.config.json';
 
 export type AppVfxLayer = VfxLayer<ApplyOutcome, EditorDiagnostic>;
 export type VfxLaneStats = PackageLaneStats;
 
-/** The checked-in lane config (lanes.config.json); invalid = error (fix the file). */
-export function appLaneConfig(json: unknown = laneConfigJson): LaneConfig {
-  const r = parseLaneConfig(json);
-  if (!r.ok) throw new Error(`stage3/vfx/lanes.config.json: ${r.errors.join('; ')}`);
-  return r.config;
-}
+import { appLaneConfig } from '../../../../shared/lane-config';
+
+export { appLaneConfig };
 
 /** Per-lane apply controller over the compiler IPC (fragment id `update` = vfxUpdate template). */
 export function compilerLiveUpdate(
@@ -56,10 +51,12 @@ export interface AppVfxLayerOptions {
   log?: Pick<Console, 'info' | 'warn'>;
   /** The view's shared-buffer registry (T308: field blocks bind `field.*`). */
   shared?: SharedResourceRegistry;
+  /** T414: deferred host: lit lanes (Voxels) draw into the G-buffer (`opaqueViewVfxLayer`). */
+  deferred?: boolean;
 }
 
 export function createAppVfxLayer(o: AppVfxLayerOptions): AppVfxLayer {
-  return new VfxLayer<ApplyOutcome, EditorDiagnostic>({
+  return createVfxLayer<ApplyOutcome, EditorDiagnostic>({
     config: appLaneConfig(),
     shared: o.shared,
     liveUpdate: o.compile ? compilerLiveUpdate(o.compile, o.log) : null,
@@ -67,5 +64,6 @@ export function createAppVfxLayer(o: AppVfxLayerOptions): AppVfxLayer {
     initialThrottle: o.initialThrottle,
     ...(o.onDiagnostics ? { onDiagnostics: o.onDiagnostics } : {}),
     log: o.log,
+    deferred: o.deferred ?? false,
   });
 }

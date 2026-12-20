@@ -6,31 +6,52 @@
  * source and the lane applies it when its GPU attaches).
  */
 import type { ApplyOutcome } from '../../live/apply-controller';
+import { isFailedApplyStatus } from '../../live/apply-metrics';
 import type { AppVfxLayer } from './vfx-layer';
+import { laneIdsVfxLayer, updateSourceVfxLayer, applyUpdateVfxLayer } from '@render-riff/vfx';
 
 let layer: AppVfxLayer | null = null;
 /** Latest text per lane (id = lane id) applied or queued from the editor. */
 const sources = new Map<string, string>();
+/** R401: per lane, the last text whose apply went live. */
+const good = new Map<string, string>();
+/** Lanes whose newest `sources` text is known to have failed. */
+const failed = new Set<string>();
 
-export function activeVfxLayer(): AppVfxLayer | null {
-  return layer;
+/** Record the outcome of applying `text` to lane `id` (ignored once a newer text replaced it). */
+async function track(
+  id: string,
+  text: string,
+  run: Promise<ApplyOutcome | null>,
+): Promise<ApplyOutcome | null> {
+  const o = await run;
+  if (o && o.status === 'applied') good.set(id, text);
+  if (o && sources.get(id) === text) {
+    if (isFailedApplyStatus(o.status)) failed.add(id);
+    else failed.delete(id);
+  }
+  return o;
 }
 
-/** Is a layer running (the stage-3 view is open)? */
-export function vfxLayerRunning(): boolean {
-  return layer !== null;
+/** The text a new layer starts lane `id` from: the newest, or the last good one if it failed. */
+function startText(id: string, latest: string): string {
+  return failed.has(id) ? (good.get(id) ?? latest) : latest;
 }
 
 /**
  * Publish (or retract with null) the running layer. Known sources are handed to it, except where
- * the layer's source is already identical.
+ * the layer's source is already identical. A lane whose newest source is known to have failed
+ * gets its last good one instead (a new layer, e.g. after a device restore, has no previous
+ * pipeline to keep drawing).
  */
 export function setActiveVfxLayer(next: AppVfxLayer | null): void {
   layer = next;
   if (!next) return;
-  const ids = new Set(next.laneIds());
-  for (const [id, text] of sources) {
-    if (ids.has(id) && next.updateSource(id) !== text) void next.applyUpdate(id, text);
+  const ids = new Set(laneIdsVfxLayer(next));
+  for (const [id, latest] of sources) {
+    const text = startText(id, latest);
+    if (ids.has(id) && updateSourceVfxLayer(next, id) !== text)
+      void track(id, text, applyUpdateVfxLayer(next, id, text));
   }
 }
 
@@ -41,8 +62,12 @@ export function setActiveVfxLayer(next: AppVfxLayer | null): void {
 export function seedLaneSource(laneId: string, text: string): void {
   if (sources.has(laneId)) return;
   sources.set(laneId, text);
-  if (layer && layer.laneIds().includes(laneId) && layer.updateSource(laneId) !== text)
-    void layer.applyUpdate(laneId, text);
+  if (
+    layer &&
+    laneIdsVfxLayer(layer).includes(laneId) &&
+    updateSourceVfxLayer(layer, laneId) !== text
+  )
+    void track(laneId, text, applyUpdateVfxLayer(layer, laneId, text));
 }
 
 /**
@@ -51,12 +76,15 @@ export function seedLaneSource(laneId: string, text: string): void {
  */
 export async function applyLaneUpdate(laneId: string, glsl: string): Promise<ApplyOutcome | null> {
   sources.set(laneId, glsl);
-  if (!layer || !layer.laneIds().includes(laneId)) return null;
-  return layer.applyUpdate(laneId, glsl);
+  failed.delete(laneId);
+  if (!layer || !laneIdsVfxLayer(layer).includes(laneId)) return null;
+  return track(laneId, glsl, applyUpdateVfxLayer(layer, laneId, glsl));
 }
 
 /** Test seam: forget everything. */
 export function resetActiveVfxLayer(): void {
   layer = null;
   sources.clear();
+  good.clear();
+  failed.clear();
 }

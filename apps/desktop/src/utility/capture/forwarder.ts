@@ -13,7 +13,15 @@
  */
 import type { ErrorMessage, StatusMessage } from '@render-riff/frame-format';
 import type { CapturePortOutbound } from '../../shared/capture';
-import { BoundedQueue } from './queue';
+import {
+  BoundedQueue,
+  createBoundedQueue,
+  pushBoundedQueue,
+  clearDroppableBoundedQueue,
+  lengthBoundedQueue,
+  clearBoundedQueue,
+  shiftBoundedQueue,
+} from './queue';
 import type { ForwardedFrame } from './session';
 
 /**
@@ -40,92 +48,108 @@ export interface ForwarderOptions {
   maxInFlight?: number;
   queueCapacity?: number;
 }
-
-export class FrameForwarder {
-  private readonly maxInFlight: number;
-  private readonly queue: BoundedQueue<Item>;
-  private port: FramePortLike | null = null;
+export type FrameForwarder = {
+  readonly maxInFlight: number;
+  readonly queue: BoundedQueue<Item>;
+  port: FramePortLike | null;
   /** One entry per posted frame (a multiset: loop playback re-emits the same frameId). */
-  private inFlight: number[] = [];
-  private forwarded = 0;
+  inFlight: number[];
+  forwarded: number;
+};
 
-  constructor(opts: ForwarderOptions = {}) {
-    this.maxInFlight = opts.maxInFlight ?? 2;
-    this.queue = new BoundedQueue<Item>(opts.queueCapacity ?? 2, (i) => i.type === 'frame');
-  }
+export function createFrameForwarder(opts: ForwarderOptions = {}): FrameForwarder {
+  const self: FrameForwarder = {
+    maxInFlight: opts.maxInFlight ?? 2,
+    queue: createBoundedQueue<Item>(opts.queueCapacity ?? 2, (i) => i.type === 'frame'),
+    port: null,
+    inFlight: [],
+    forwarded: 0,
+  };
+  return self;
+}
 
-  /** Use this port from now on (a renderer (re)load). The previous port is closed. */
-  attach(port: FramePortLike): void {
-    this.port?.close();
-    this.port = port;
-    this.inFlight = [];
-    port.onMessage((m) => {
-      if (this.port !== port) return;
-      if (typeof m !== 'object' || m === null) return;
-      const o = m as { type?: unknown; frameId?: unknown };
-      if (o.type === 'ack' && typeof o.frameId === 'number') {
-        const at = this.inFlight.indexOf(o.frameId);
-        if (at >= 0) {
-          this.inFlight.splice(at, 1);
-          this.pump();
-        }
-      }
-    });
-    this.pump();
-  }
-
-  pushFrame(frame: ForwardedFrame): void {
-    this.queue.push({ type: 'frame', frame });
-    this.pump();
-  }
-
-  pushControl(message: StatusMessage | ErrorMessage): void {
-    this.queue.push({ type: 'control', message });
-    this.pump();
-  }
-
-  /** Forget queued frames (new target). Not counted as drops. Control messages are kept. */
-  reset(): void {
-    this.queue.clearDroppable();
-  }
-
-  stats(): { framesForwarded: number; framesDropped: number; queueDepth: number } {
-    return {
-      framesForwarded: this.forwarded,
-      framesDropped: this.queue.dropped,
-      queueDepth: this.queue.length,
-    };
-  }
-
-  dispose(): void {
-    this.port?.close();
-    this.port = null;
-    this.queue.clear();
-  }
-
-  private pump(): void {
-    const port = this.port;
-    if (!port) return;
-    const keep: Item[] = [];
-    for (let item = this.queue.shift(); item !== undefined; item = this.queue.shift()) {
-      if (item.type === 'control') {
-        port.postMessage({ type: 'control', message: item.message });
-      } else if (this.inFlight.length < this.maxInFlight) {
-        const f = item.frame;
-        this.inFlight.push(f.frameId);
-        this.forwarded++;
-        port.postMessage({
-          type: 'frame',
-          frameId: f.frameId,
-          source: f.source ?? 'live',
-          receivedAt: f.receivedAt,
-          clockOffsetMs: f.clockOffsetMs,
-          payload: ownedCopy(f.payload),
-        });
-      } else {
-        keep.push(item);
+/** Use this port from now on (a renderer (re)load). The previous port is closed. */
+export function attachFrameForwarder(self: FrameForwarder, port: FramePortLike): void {
+  self.port?.close();
+  self.port = port;
+  self.inFlight = [];
+  port.onMessage((m) => {
+    if (self.port !== port) return;
+    if (typeof m !== 'object' || m === null) return;
+    const o = m as { type?: unknown; frameId?: unknown };
+    if (o.type === 'ack' && typeof o.frameId === 'number') {
+      const at = self.inFlight.indexOf(o.frameId);
+      if (at >= 0) {
+        self.inFlight.splice(at, 1);
+        pumpFrameForwarder(self);
       }
     }
-    for (const item of keep) this.queue.push(item);
+  });
+  pumpFrameForwarder(self);
+}
+
+export function pushFrameFrameForwarder(self: FrameForwarder, frame: ForwardedFrame): void {
+  pushBoundedQueue(self.queue, { type: 'frame', frame });
+  pumpFrameForwarder(self);
+}
+
+export function pushControlFrameForwarder(
+  self: FrameForwarder,
+  message: StatusMessage | ErrorMessage,
+): void {
+  pushBoundedQueue(self.queue, { type: 'control', message });
+  pumpFrameForwarder(self);
+}
+
+/** Forget queued frames (new target). Not counted as drops. Control messages are kept. */
+export function resetFrameForwarder(self: FrameForwarder): void {
+  clearDroppableBoundedQueue(self.queue);
+}
+
+export function statsFrameForwarder(self: FrameForwarder): {
+  framesForwarded: number;
+  framesDropped: number;
+  queueDepth: number;
+} {
+  return {
+    framesForwarded: self.forwarded,
+    framesDropped: self.queue.dropped,
+    queueDepth: lengthBoundedQueue(self.queue),
+  };
+}
+
+export function disposeFrameForwarder(self: FrameForwarder): void {
+  self.port?.close();
+  self.port = null;
+  clearBoundedQueue(self.queue);
+}
+
+function pumpFrameForwarder(self: FrameForwarder): void {
+  const port = self.port;
+  if (!port) return;
+  const keep: Item[] = [];
+  for (
+    let item = shiftBoundedQueue(self.queue);
+    item !== undefined;
+    item = shiftBoundedQueue(self.queue)
+  ) {
+    if (item.type === 'control') {
+      port.postMessage({ type: 'control', message: item.message });
+    } else if (self.inFlight.length < self.maxInFlight) {
+      const f = item.frame;
+      self.inFlight.push(f.frameId);
+      self.forwarded++;
+      port.postMessage({
+        type: 'frame',
+        frameId: f.frameId,
+        source: f.source ?? 'live',
+        receivedAt: f.receivedAt,
+        clockOffsetMs: f.clockOffsetMs,
+        payload: ownedCopy(f.payload),
+      });
+    } else {
+      keep.push(item);
+    }
   }
+  for (const item of keep) pushBoundedQueue(self.queue, item);
 }

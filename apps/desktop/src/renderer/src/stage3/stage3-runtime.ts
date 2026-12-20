@@ -1,0 +1,457 @@
+/**
+ * Engine side of the stage-3 view (T403): everything the React shell used to build in its effect
+ * (the imperative Stage3View on the render host, VFX layer, field, free-particles pass, params +
+ * MIDI bindings, view-throttle follower, dev / test hooks) now lives here and is driven by the
+ * engine service (host/engine-service.ts) through protocol messages. The React shell only mounts
+ * the canvas surface and renders the HUD from `hud.tick` events.
+ */
+import { iphoneTrackingState, type IphoneFeed } from '@render-riff/scene';
+import type { EffectiveValues } from '../host/effective-values';
+import {
+  type ParamValue,
+  type ParamRegistry,
+  type ParamSet,
+  type ResolvedParam,
+  setParam,
+  getParam,
+  setParamAny,
+  snapshotParams,
+  applyParamValues,
+  createParamRegistry,
+  registerParamSet,
+  resolveParam,
+  createControlBindings,
+  checkControlBindings,
+  applyControlSlots,
+} from '@render-riff/params';
+import { createSharedResourceRegistry } from '@render-riff/gpu-pass';
+import {
+  createFreeParticlesPass,
+  reanchorFreeParticlesPass,
+  resetVfxLayer,
+  burstVfxLayer,
+  clearBurstsVfxLayer,
+  captureLiveVfxLayer,
+  statsFreeParticlesPass,
+  paramSetsVfxLayer,
+  laneIdsVfxLayer,
+  paramsVfxLayer,
+  statsVfxLayer,
+  disposeVfxLayer,
+  opaqueViewVfxLayer,
+  castsShadowsVfxLayer,
+} from '@render-riff/vfx';
+import { LIGHTING_PARAMS } from './scene/lighting-params';
+import { SHADOW_PARAMS } from './scene/shadow-params';
+import { SDF_PARAMS } from './scene/sdf-params';
+import type { CompileRequest, CompileResponse } from '../../../shared/compiler-protocol';
+import { orientationUvTransform } from '../../../shared/orientation';
+import type { SketchApi } from '../../../shared/preload-api';
+import { getDebugSource } from '../capture/view/source';
+import type { EditorDiagnostic } from '../editor/diagnostics';
+import { FIELD_FUNCTION_ID, laneFunctionId } from '../editor/functions/app-functions';
+import { loadFieldSource, loadLaneSources } from './function-apply';
+import type { Engine } from '../engine/engine';
+import { getFreeParticlesEngine, setFreeParticlesPausedEngine } from '../engine/engine';
+import type { FramePatch, Stage3Hud, Stage3Input } from '../host/protocol';
+import type { RenderHost } from '../host/render-host';
+import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
+import { BACKGROUND_DEBUG_MODES } from './background/params';
+import { bindCameraParams } from './camera/camera-params';
+import {
+  captureFreshCameraRig,
+  capturePoseCameraRig,
+  sampleCapturePoseCameraRig,
+} from './camera/camera-rig';
+import { restartSceneCameras } from './camera/scene-cameras';
+import { identity } from './camera/mat4';
+import type { OrientationMode } from './camera/pose-orientation';
+import { setActiveFieldPass } from './field/active-field';
+import { createAppField, type FieldAction } from './field/field';
+import { installStage3TestHook, STAGE3_TEST_HOOK } from './test-hook';
+import { setActiveVfxLayer } from './vfx/active-layer';
+import { installVfxDevHook, VFX_FREE_ON, VFX_INITIAL_THROTTLE } from './vfx/dev';
+import { laneControlSpecs } from './vfx/lane-controls';
+import {
+  createViewThrottleFollower,
+  updateViewThrottleFollower,
+  disposeViewThrottleFollower,
+} from './vfx/view-throttle';
+import { createAppVfxLayer } from './vfx/vfx-layer';
+import { applyStage3Input } from './view/input';
+import type { SceneSurfaces, SceneViewSettings } from './view/scene-view';
+import type { GameTabSurface } from './view/game-tab-view';
+import {
+  createStage3View,
+  orientationModeStage3View,
+  setOrientationModeStage3View,
+  startStage3View,
+  setMonitorCanvasStage3View,
+  setSceneSurfacesStage3View,
+  setGameTabSurfaceStage3View,
+  actStage3View,
+  gameInputStage3View,
+  sceneStage3View,
+  getStateStage3View,
+  stopStage3View,
+} from './view/stage3-view';
+import { statsFieldDebugPass, statsFieldPass } from '@render-riff/field';
+import { gatePass } from './pipeline/gate-pass';
+import type { SceneSystemsSource } from './scene/scene-systems';
+
+/** Dev: VITE_CAMERA_VIEW=1 opens the view at startup (and connects to VITE_CAPTURE_TARGET if set). */
+export const STAGE3_AUTOSHOW = import.meta.env['VITE_CAMERA_VIEW'] === '1';
+/** Dev: VITE_CAMERA_VIEW_CUBE=<distance>[,<size>] auto-places the M2 cube on the first capture frame. */
+const DEV_CUBE = parseDevCube(import.meta.env['VITE_CAMERA_VIEW_CUBE'] as string | undefined);
+/** Dev: VITE_CAMERA_VIEW_DEBUG=depth|occlusion|points starts in that background debug view. */
+const DEV_DEBUG = BACKGROUND_DEBUG_MODES.find(
+  (m) => m === import.meta.env['VITE_CAMERA_VIEW_DEBUG'],
+);
+
+function parseDevCube(v: string | undefined): { distance: number; size?: number } | null {
+  if (!v) return null;
+  const [d, sz] = v.split(',').map(Number);
+  if (!(d! > 0)) return null;
+  return sz! > 0 ? { distance: d!, size: sz! } : { distance: d! };
+}
+
+export interface Stage3RuntimeDeps {
+  canvas: HTMLCanvasElement;
+  host: RenderHost;
+  engine: Engine;
+  compile: ((req: CompileRequest) => Promise<CompileResponse>) | null;
+  sketch: SketchApi | undefined;
+  /** The engine side's mirror of the 16 MIDI slots (fed by `midi.slots`). */
+  midiSlots: () => Float32Array;
+  onMidiSlots: (cb: (slots: Float32Array) => void) => () => void;
+  /** Diagnostics of an editable function (lane `update`, `fieldUpdate`) -> `function.diagnostics`. */
+  onDiagnostics: (functionId: string, list: readonly EditorDiagnostic[]) => void;
+  /** Scene view settings when the scene view opens (the engine service keeps them). */
+  sceneSettings?: () => SceneViewSettings;
+  /** SC02: the scene this window renders (the engine service's scene mirror). */
+  scene?: () => SceneSystemsSource | null;
+  /** RF02: `scene.input` messages the editor sent that were handled so far (sent with each tab frame). */
+  sceneInputs?: () => number;
+  /** SA04b: the scripts' override patch the scene renders with (sent with each tab frame). */
+  sceneOverrides?: () => FramePatch | null;
+  /** TBR2 (0031 D16): the selection's effective values (sent with each tab frame). */
+  sceneEffective?: () => EffectiveValues | null;
+  /** T414: the applied `surface()` pipeline on a device (null = built-in material). */
+  surface?: (device: GPUDevice) => GPURenderPipeline | null;
+  /** T416: the applied `map(p)` pipeline of an SDF map file (null = not compiled yet). */
+  sdfPipeline?: (file: string, device: GPUDevice) => GPURenderPipeline | null;
+  /** R416: the engine service's `particles.*` set (MIDI target `particles.reset`). */
+  particlesReset?: ParamSet;
+  /** C403: the engine service's `scene.*` set (MIDI target `scene.restart`). */
+  sceneRestart?: ParamSet;
+  /** P404: the engine service's `play.*` triggers (MIDI targets `play.toggle` / `standalone` / `stop`). */
+  playTriggers?: ParamSet;
+  /** RV04: the engine service's `camera.switch.*` triggers (MIDI targets `camera.switch.next` / `previous`). */
+  cameraTriggers?: ParamSet;
+}
+
+export interface Stage3Runtime {
+  input(i: Stage3Input): void;
+  /**
+   * The game monitor window's canvas (T421) or null when it closed: the game view is presented
+   * into it too.
+   */
+  setGameMonitor(canvas: HTMLCanvasElement | null): void;
+  /**
+   * SC08: where the scene view draws (the editor tab's off-screen canvas and / or the scene
+   * monitor window); none = closed (removed from the graph).
+   */
+  setSceneSurfaces(surfaces: SceneSurfaces): void;
+  /**
+   * GV01: the Game view tab's preview surface (a second Main Camera render at the tab's chosen
+   * size, decision 0020 addendum); null = none (the tab copies the output canvas).
+   */
+  setGameTabSurface(surface: GameTabSurface | null): void;
+  /** Input from the scene tab / monitor (protocol `scene.input`): its camera, and C / B / O. */
+  sceneInput(i: Stage3Input): void;
+  setSceneSettings(s: SceneViewSettings): void;
+  /** RF02: the scene document changed: the Scene view renders every frame for a moment. */
+  boostScene(): void;
+  setOrientationMode(m: OrientationMode): void;
+  fieldAction(a: FieldAction): void;
+  reanchorFree(): void;
+  /** R416 `particles.reset`: every VFX lane kills its particles on its next step (they respawn). */
+  resetParticles(): void;
+  /** SC04b `burst(vfx, n)`: n particles on VFX lane `lane`'s next step; false = no such lane. */
+  burstVfx(lane: string, n: number): boolean;
+  /** RC01 (C2): drop the bursts no lane step consumed yet (a script Restart / Stop). */
+  clearBursts(): void;
+  /** RC01 (CC2): the VFX lanes have a live capture to spawn from (as of the last step). */
+  captureLive(): boolean;
+  /**
+   * C403 Restart: this view's params back to the values it was created with (its defaults; the
+   * host post / panic / trigger sets are the engine service's), the VFX lanes respawned and the
+   * cameras' runtime state (Orbit / Follow lag, a blend in flight) forgotten. No GPU object is
+   * rebuilt.
+   */
+  restart(): void;
+  /** Set a registry param by global id; false when unknown. */
+  setParam(id: string, value: ParamValue): boolean;
+  /** SA03: a registry param's value by global id (undefined when unknown). */
+  readParam(id: string): ParamValue | undefined;
+  /** TL18: a registry param's set by global id (the timeline's param write port holds it). */
+  resolveParam?(id: string): ResolvedParam | null;
+  /** TB7b: the view's param registry (`params.declared` lists it while the view is open). */
+  paramRegistry?: ParamRegistry;
+  /**
+   * SC01: the phone as the iPhone module (`render-riff/iphone`) reads it now: the capture pose
+   * (the one the Game view renders from; null: no pose yet) and the tracking state.
+   */
+  iphoneFeed(): IphoneFeed;
+  snapshot(): Stage3Hud;
+  dispose(): void;
+}
+
+export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
+  const { canvas, engine } = d;
+  // Shared GPU buffers between passes (T308 contract): the field provides, lanes / debug read.
+  const shared = createSharedResourceRegistry();
+  const layer = createAppVfxLayer({
+    compile: d.compile,
+    midiSlots: d.midiSlots,
+    initialThrottle: VFX_INITIAL_THROTTLE,
+    shared,
+    // Lane `update` diagnostics belong to that lane's editable function (editor switcher).
+    onDiagnostics: (laneId, list) => d.onDiagnostics(laneFunctionId(laneId), list),
+    deferred: true, // T414: the Voxels are lit through the G-buffer
+  });
+  // The editor applies lane edits through this layer; saved lane sources go live on open.
+  setActiveVfxLayer(layer);
+  void loadLaneSources(d.sketch);
+  const unHook = installVfxDevHook(layer);
+  const c = createStage3View({
+    canvas,
+    host: d.host,
+    source: getDebugSource(),
+    uvTransformFor: orientationUvTransform,
+    cube: DEV_CUBE ? { ...DEV_CUBE, autoPlace: true } : undefined,
+    background: DEV_DEBUG ? { debug: DEV_DEBUG } : undefined,
+    // Input arrives as `stage3.input` messages (the UI binds the DOM, see attachStage3Input).
+    domInput: false,
+    scene: d.scene,
+    sceneInputs: d.sceneInputs,
+    sceneOverrides: d.sceneOverrides,
+    sceneEffective: d.sceneEffective,
+    surface: d.surface,
+    sdfPipeline: d.sdfPipeline,
+    // T414: a light intensity given as `{ param }` reads this view's registry (C401: the Orbit
+    // camera's yaw / pitch / distance too)
+    resolveParam: (id) => {
+      const v = readParam(id);
+      return typeof v === 'number' ? v : undefined;
+    },
+    // C401: the Game view's mouse / keys write the live Orbit camera's params
+    setParam: (id, value) => setParamById(id, value),
+  });
+  // 3D grid field (T308): transparent slot BEFORE the lanes (they read / splat this frame's
+  // field); its debug views in the overlay slot.
+  const fieldCtl = createAppField({
+    shared,
+    compile: d.compile,
+    pose: () => capturePoseCameraRig(c.rig),
+    midiSlots: d.midiSlots,
+    onDiagnostics: (list) => d.onDiagnostics(FIELD_FUNCTION_ID, list),
+  });
+  setActiveFieldPass(fieldCtl.pass);
+  void loadFieldSource(d.sketch);
+  c.passes.add(fieldCtl.pass);
+  c.passes.add(fieldCtl.debug, { scene: true });
+  // VFX lanes: transparent slot, after the cube (opaque) and background filled the depth.
+  c.passes.add(layer, { scene: true }); // simulate once (compute node), draw per view
+  // T414: lit lanes (Voxels) draw into the G-buffer in the opaque queue, before the lighting
+  // T415: ... and cast into the shadow map (`drawShadow`); their bounds are GPU-side only
+  c.passes.add(opaqueViewVfxLayer(layer), { scene: true });
+  c.unboundedCasters = () => castsShadowsVfxLayer(layer);
+  // Free particles (stage 1's 1M particles as a lane): draws the Engine-hosted simulation in
+  // the same slot; Throttle 0 (off) unless VITE_VFX_FREE_ON=1.
+  const free = createFreeParticlesPass({
+    source: () => getFreeParticlesEngine(engine),
+    initialThrottle: VFX_FREE_ON ? 1 : 0,
+    pose: () => capturePoseCameraRig(c.rig),
+    // No phone pose yet: anchor in front of the game camera (not the origin).
+    fallbackPose: () => c.lastCam?.invView ?? identity(),
+    // Asleep (Throttle <= 0.01 for 1 s): the Engine stops stepping the simulation; the Engine
+    // is resumed on close (dispose), so stage 1 is unaffected while this view is closed.
+    setSimulationPaused: (p) => setFreeParticlesPausedEngine(engine, p),
+  });
+  // SC02: drawn while the scene has an enabled `vfxLane` entity for it (the default `Particles`)
+  c.passes.add(
+    gatePass(free, () => c.systems.particles),
+    { scene: true },
+  );
+  // Params of this view (namespaces `background`, `vfx.<lane>`), driven by the MIDI targets.
+  const params = createParamRegistry();
+  registerParamSet(params, c.background);
+  registerParamSet(params, c.lighting); // T414 `lighting.*`
+  registerParamSet(params, c.shadowParams); // T415 `shadow.*`
+  registerParamSet(params, c.sdfParams); // T416 `sdf.*`
+  for (const s of paramSetsVfxLayer(layer)) registerParamSet(params, s);
+  registerParamSet(params, fieldCtl.pass.params);
+  registerParamSet(params, free.params);
+  // Host post chain (`bloom.*`, `tonemap.*`, T407): MIDI-bindable from this view's targets too.
+  for (const set of d.host.post.sets) registerParamSet(params, set);
+  // Panic (T410): bound by the engine service as well (works without this view); same ParamSet.
+  registerParamSet(params, d.host.panic.set);
+  // R416: `particles.reset` (a trigger the engine service polls); same ParamSet
+  if (d.particlesReset) registerParamSet(params, d.particlesReset);
+  // C403: `scene.restart` (a trigger the engine service polls); same ParamSet
+  if (d.sceneRestart) registerParamSet(params, d.sceneRestart);
+  // P404: `play.*` (triggers the engine service polls); same ParamSet
+  if (d.playTriggers) registerParamSet(params, d.playTriggers);
+  // RV04: `camera.switch.*` (triggers the engine service polls); same ParamSet
+  if (d.cameraTriggers) registerParamSet(params, d.cameraTriggers);
+  // Output fit (crop / letterbox, crop offset): MIDI-bindable, applied to the rig live.
+  const cam = bindCameraParams(c.rig, {
+    get: () => orientationModeStage3View(c),
+    set: (m) => setOrientationModeStage3View(c, m),
+  });
+  // The O key (and the panel buttons) change the view's mode: keep the param (MIDI) in step.
+  c.onOrientationMode = (m) => setParam(cam.params, 'orientationMode', m);
+  registerParamSet(params, cam.params);
+  // View transition: the PointCloud lane's Throttle follows the background weight (C401: the
+  // composited cameras' blend weight; manual wins).
+  let follower = laneIdsVfxLayer(layer).includes('pointcloud')
+    ? createViewThrottleFollower(paramsVfxLayer(layer, 'pointcloud'))
+    : null;
+  if (follower) {
+    c.passes.add({
+      name: 'view-throttle-link',
+      slot: 'opaque',
+      prepare: () =>
+        follower && updateViewThrottleFollower(follower, c.state.mode, c.state.firstPersonWeight),
+      encode: () => {},
+    });
+  }
+  // MIDI slot -> param (only slots that change after this point move their param).
+  const bindings = createControlBindings(params, DEFAULT_MIDI_TARGETS, d.midiSlots());
+  for (const e of checkControlBindings(bindings)) console.warn(`[midi] ${e}`);
+  const unMidi = d.onMidiSlots((slots) => applyControlSlots(bindings, slots));
+  // C403: what Restart puts back: this view's own sets as created (the shared host post / panic /
+  // trigger sets excluded: the engine service resets those)
+  const serviceSets = new Set<ParamSet>([
+    ...d.host.post.sets,
+    d.host.panic.set,
+    ...(d.particlesReset ? [d.particlesReset] : []),
+    ...(d.sceneRestart ? [d.sceneRestart] : []),
+    ...(d.playTriggers ? [d.playTriggers] : []),
+    ...(d.cameraTriggers ? [d.cameraTriggers] : []),
+  ]);
+  const startValues = [...params.sets.values()]
+    .filter((set) => !serviceSets.has(set))
+    .map((set) => ({ set, values: snapshotParams(set) }));
+  const unStage3Hook = STAGE3_TEST_HOOK ? installStage3TestHook(c, canvas, free) : () => {};
+  startStage3View(c);
+  // C401: a paused clip holds its frame: the iPhone Camera stays usable (no staleness fallback)
+  // SC01: a phone link or a clip playing is `connected` for the iPhone module
+  let linked = false;
+  const unCaptureStatus =
+    window.api?.capture?.onStatus((st) => {
+      c.rig.held = st.playback?.active === true && st.playback.paused;
+      linked = st.state === 'connected' || st.playback?.active === true;
+    }) ?? (() => {});
+
+  const hudParamIds = [
+    ...laneControlSpecs(laneIdsVfxLayer(layer)).flatMap((s) =>
+      [s.throttle, s.enabled].filter((x): x is string => x !== null),
+    ),
+    // T415: the inspector's generated Lighting / Shadow rows show these values
+    ...LIGHTING_PARAMS.params.map((p) => `lighting.${p.id}`),
+    ...SHADOW_PARAMS.params.map((p) => `shadow.${p.id}`),
+    ...SDF_PARAMS.params.map((p) => `sdf.${p.id}`),
+  ];
+  const readParam = (id: string): ParamValue | undefined => {
+    const r = resolveParam(params, id);
+    return r ? (getParam(r.set, r.param) as ParamValue) : undefined;
+  };
+  function setParamById(id: string, value: ParamValue): boolean {
+    const r = resolveParam(params, id);
+    if (!r) return false;
+    setParamAny(r.set, r.param, value);
+    return true;
+  }
+
+  return {
+    input: (i) =>
+      applyStage3Input(
+        { camera: (x) => void gameInputStage3View(c, x), act: (a) => actStage3View(c, a) },
+        i,
+      ),
+    setGameMonitor: (canvas) => setMonitorCanvasStage3View(c, canvas),
+    setSceneSurfaces: (surfaces) => setSceneSurfacesStage3View(c, surfaces, d.sceneSettings?.()),
+    setGameTabSurface: (surface) => setGameTabSurfaceStage3View(c, surface),
+    sceneInput: (i) => {
+      if (i.kind === 'action') actStage3View(c, i.action);
+      else sceneStage3View(c)?.input(i);
+    },
+    setSceneSettings: (s) => void sceneStage3View(c)?.setSettings(s),
+    boostScene: () => sceneStage3View(c)?.boost(),
+    setOrientationMode: (m) => {
+      setOrientationModeStage3View(c, m);
+    },
+    fieldAction: (a) => fieldCtl.act(a),
+    reanchorFree: () => reanchorFreeParticlesPass(free),
+    resetParticles: () => resetVfxLayer(layer),
+    burstVfx: (lane, n) => burstVfxLayer(layer, lane, n),
+    clearBursts: () => clearBurstsVfxLayer(layer),
+    captureLive: () => captureLiveVfxLayer(layer),
+    restart: () => {
+      for (const { set, values } of startValues) applyParamValues(set, values);
+      // the PointCloud follower's "manual" memory: the restart's writes are not the operator's
+      if (follower) {
+        disposeViewThrottleFollower(follower);
+        follower = createViewThrottleFollower(paramsVfxLayer(layer, 'pointcloud'));
+      }
+      resetVfxLayer(layer);
+      restartSceneCameras(c.cameras);
+    },
+    setParam: setParamById,
+    readParam,
+    resolveParam: (id) => resolveParam(params, id),
+    paramRegistry: params,
+    iphoneFeed: () => {
+      const now = performance.now();
+      const pose = sampleCapturePoseCameraRig(c.rig, now);
+      return {
+        pose,
+        state: iphoneTrackingState({
+          hasPose: pose !== null,
+          fresh: captureFreshCameraRig(c.rig, now),
+          linked,
+        }),
+      };
+    },
+    snapshot: () => {
+      const values: Record<string, ParamValue> = {};
+      for (const id of hudParamIds) {
+        const v = readParam(id);
+        if (v !== undefined) values[id] = v;
+      }
+      return {
+        state: getStateStage3View(c),
+        lanes: statsVfxLayer(layer),
+        free: statsFreeParticlesPass(free),
+        field: { pass: statsFieldPass(fieldCtl.pass), debug: statsFieldDebugPass(fieldCtl.debug) },
+        params: values,
+      };
+    },
+    dispose: () => {
+      unCaptureStatus();
+      stopStage3View(c);
+      fieldCtl.dispose();
+      disposeVfxLayer(layer);
+      setActiveVfxLayer(null);
+      setActiveFieldPass(null);
+      unMidi();
+      if (follower) disposeViewThrottleFollower(follower);
+      cam.dispose();
+      setFreeParticlesPausedEngine(engine, false);
+      unHook();
+      unStage3Hook();
+    },
+  };
+}

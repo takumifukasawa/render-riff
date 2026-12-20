@@ -24,77 +24,83 @@ export interface SimStats {
   alive: number;
   dead: number;
 }
-
-export class PoolSim {
+export type PoolSim = {
   readonly particles: SimParticle[];
   /** Ping-pong alive lists; `cur` is the list the last finalize published. */
-  private lists: [number[], number[]] = [[], []];
-  private cur: 0 | 1 = 0;
-  private deadList: number[];
-  private deadCount: number;
-  private aliveCount = 0;
+  lists: [number[], number[]];
+  cur: 0 | 1;
+  deadList: number[];
+  deadCount: number;
+  aliveCount: number;
+  readonly capacity: number;
+};
 
-  constructor(readonly capacity: number) {
-    this.particles = Array.from({ length: capacity }, () => ({ age: 0, lifetime: 0 }));
-    // Same initial content the GPU lane writes: deadList[i] = capacity - 1 - i, dead = capacity.
-    this.deadList = Array.from({ length: capacity }, (_, i) => capacity - 1 - i);
-    this.deadCount = capacity;
-  }
+export function createPoolSim(capacity: number): PoolSim {
+  const self: PoolSim = {
+    particles: Array.from({ length: capacity }, () => ({ age: 0, lifetime: 0 })),
+    lists: [[], []],
+    cur: 0,
+    deadList: Array.from({ length: capacity }, (_, i) => capacity - 1 - i),
+    deadCount: capacity,
+    aliveCount: 0,
+    capacity,
+  };
+  return self;
+}
 
-  get alive(): readonly number[] {
-    return this.lists[this.cur].slice(0, this.aliveCount);
-  }
+export function alivePoolSim(self: PoolSim): readonly number[] {
+  return self.lists[self.cur].slice(0, self.aliveCount);
+}
 
-  get dead(): number {
-    return this.deadCount;
-  }
+export function deadPoolSim(self: PoolSim): number {
+  return self.deadCount;
+}
 
-  step(f: SimFrame): SimStats {
-    // prepare
-    const budget = Math.min(f.spawnRequest, this.deadCount);
-    const cur = this.lists[this.cur];
-    const next: number[] = [];
-    // update (user GLSL) would integrate here; post: AgeAndKill
-    let killed = 0;
-    for (let i = 0; i < this.aliveCount; i++) {
-      const slot = cur[i]!;
-      const p = this.particles[slot]!;
-      p.age += f.dt;
-      if (!(p.age < p.lifetime)) {
-        this.deadList[this.deadCount++] = slot;
-        killed++;
-      } else next.push(slot);
-    }
-    // spawn
-    let spawned = 0;
-    for (let i = 0; i < budget; i++) {
-      if (f.accept && !f.accept(i)) continue;
-      const slot = this.deadList[--this.deadCount]!;
-      if (this.deadCount < 0) throw new Error('dead stack underflow');
-      this.particles[slot] = { age: 0, lifetime: f.lifetime?.(i) ?? 1 };
-      next.push(slot);
-      spawned++;
-    }
-    // finalize
-    this.lists[this.cur === 0 ? 1 : 0] = next;
-    this.cur = this.cur === 0 ? 1 : 0;
-    this.aliveCount = next.length;
-    return { budget, spawned, killed, alive: this.aliveCount, dead: this.deadCount };
+export function stepPoolSim(self: PoolSim, f: SimFrame): SimStats {
+  // prepare
+  const budget = Math.min(f.spawnRequest, self.deadCount);
+  const cur = self.lists[self.cur];
+  const next: number[] = [];
+  // update (user GLSL) would integrate here; post: AgeAndKill
+  let killed = 0;
+  for (let i = 0; i < self.aliveCount; i++) {
+    const slot = cur[i]!;
+    const p = self.particles[slot]!;
+    p.age += f.dt;
+    if (!(p.age < p.lifetime)) {
+      self.deadList[self.deadCount++] = slot;
+      killed++;
+    } else next.push(slot);
   }
+  // spawn
+  let spawned = 0;
+  for (let i = 0; i < budget; i++) {
+    if (f.accept && !f.accept(i)) continue;
+    const slot = self.deadList[--self.deadCount]!;
+    if (self.deadCount < 0) throw new Error('dead stack underflow');
+    self.particles[slot] = { age: 0, lifetime: f.lifetime?.(i) ?? 1 };
+    next.push(slot);
+    spawned++;
+  }
+  // finalize
+  self.lists[self.cur === 0 ? 1 : 0] = next;
+  self.cur = self.cur === 0 ? 1 : 0;
+  self.aliveCount = next.length;
+  return { budget, spawned, killed, alive: self.aliveCount, dead: self.deadCount };
+}
 
-  /** Every slot is either alive (once) or on the dead stack (once). */
-  checkConservation(): void {
-    const seen = new Set<number>();
-    for (const s of this.alive) {
-      if (seen.has(s)) throw new Error(`slot ${s} alive twice`);
-      seen.add(s);
-    }
-    for (let i = 0; i < this.deadCount; i++) {
-      const s = this.deadList[i]!;
-      if (seen.has(s)) throw new Error(`slot ${s} both alive and dead (or dead twice)`);
-      seen.add(s);
-    }
-    if (seen.size !== this.capacity)
-      throw new Error(`lost slots: ${this.capacity - seen.size} of ${this.capacity}`);
+/** Every slot is either alive (once) or on the dead stack (once). */
+export function checkConservationPoolSim(self: PoolSim): void {
+  const seen = new Set<number>();
+  for (const s of alivePoolSim(self)) {
+    if (seen.has(s)) throw new Error(`slot ${s} alive twice`);
+    seen.add(s);
   }
+  for (let i = 0; i < self.deadCount; i++) {
+    const s = self.deadList[i]!;
+    if (seen.has(s)) throw new Error(`slot ${s} both alive and dead (or dead twice)`);
+    seen.add(s);
+  }
+  if (seen.size !== self.capacity)
+    throw new Error(`lost slots: ${self.capacity - seen.size} of ${self.capacity}`);
 }

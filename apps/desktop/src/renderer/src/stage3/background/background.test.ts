@@ -23,6 +23,7 @@ import {
   packBackgroundParams,
 } from './params';
 import { fillThreshold, hash01, keepPixel, pcgHash } from './stochastic';
+import { getParam, paramValues, setParamNormalized } from '@render-riff/params';
 
 const K: Intrinsics = {
   fx: 1450,
@@ -215,20 +216,20 @@ describe('stochastic transparency', () => {
 describe('params', () => {
   it('defaults come from the declarations; normalised setter maps and rounds', () => {
     const p = createBackgroundParams();
-    for (const d of BACKGROUND_PARAMS.params) expect(p.get(d.id)).toBe(d.default);
-    expect(p.values()).toEqual({
+    for (const d of BACKGROUND_PARAMS.params) expect(getParam(p, d.id)).toBe(d.default);
+    expect(paramValues(p)).toEqual({
       frontFill: 1,
       backFill: 1,
       minConfidence: 1,
       depthMinWeight: 0.999,
       debug: 'off',
     });
-    p.setNormalized('frontFill', 0.25);
-    expect(p.get('frontFill')).toBe(0.25);
-    p.setNormalized('minConfidence', 0.8);
-    expect(p.get('minConfidence')).toBe(2);
-    p.setNormalized('backFill', 7);
-    expect(p.get('backFill')).toBe(1);
+    setParamNormalized(p, 'frontFill', 0.25);
+    expect(getParam(p, 'frontFill')).toBe(0.25);
+    setParamNormalized(p, 'minConfidence', 0.8);
+    expect(getParam(p, 'minConfidence')).toBe(2);
+    setParamNormalized(p, 'backFill', 7);
+    expect(getParam(p, 'backFill')).toBe(1);
     // the fills are what the default MIDI targets drive (midi/targets.config.json)
     expect(BACKGROUND_PARAMS.get('frontFill')?.midi).toBe(true);
     expect(BACKGROUND_PARAMS.get('debug')?.midi).toBeFalsy();
@@ -236,7 +237,7 @@ describe('params', () => {
 
   it('packs 32 bytes and cycles debug modes', () => {
     const p = createBackgroundParams({ debug: 'occlusion' });
-    const buf = packBackgroundParams(p.values(), 9);
+    const buf = packBackgroundParams(paramValues(p), 9);
     expect(buf.byteLength).toBe(32);
     expect(Array.from(new Float32Array(buf, 0, 4))).toEqual([1, 1, 1, Math.fround(0.999)]);
     expect(Array.from(new Uint32Array(buf, 16, 2))).toEqual([2, 9]);

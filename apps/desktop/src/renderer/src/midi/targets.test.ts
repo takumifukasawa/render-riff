@@ -1,13 +1,72 @@
-import { ControlBindings, ParamRegistry } from '@render-riff/params';
+import { createPanic } from '../host/panic';
+import { createParticlesResetTrigger } from '../host/particles-reset';
+import { createSceneRestartTrigger } from '../host/scene-restart';
+import { createPlayTriggers } from '../host/play-triggers';
+import { createCameraTriggers } from '../host/camera-triggers';
+import {
+  getParam,
+  createParamRegistry,
+  registerParamSet,
+  createControlBindings,
+  checkControlBindings,
+  applyControlSlots,
+  listParams,
+} from '@render-riff/params';
 import { describe, expect, it } from 'vitest';
 import { createBackgroundParams } from '../stage3/background/params';
 import { createAppVfxLayer, appLaneConfig } from '../stage3/vfx/vfx-layer';
 import { bindCameraParams } from '../stage3/camera/camera-params';
-import { CameraRig } from '../stage3/camera/camera-rig';
+import { createCameraRig } from '../stage3/camera/camera-rig';
 import { createFieldParams } from '@render-riff/field';
-import { FreeParticlesPass } from '@render-riff/vfx';
+import { createFreeParticlesPass, paramSetsVfxLayer, paramsVfxLayer } from '@render-riff/vfx';
 import { MIDI_SLOTS } from './mapping';
-import { DEFAULT_MIDI_TARGETS, parseMidiTargets } from './targets';
+import { createPostParams } from '../host/post-params';
+import { DEFAULT_MIDI_TARGETS, MIDI_BINDABLE_TARGETS, parseMidiTargets } from './targets';
+
+describe('MIDI-bindable params (R404 post, R416 particles.reset, C403 scene.restart)', () => {
+  it('lists every midi post param, particles.reset and scene.restart, bound to no slot by default', () => {
+    const post = createPostParams();
+    const midiIds = listParams(post.registry)
+      .filter((p) => p.decl.midi === true)
+      .map((p) => p.id);
+    const reset = createParamRegistry();
+    registerParamSet(reset, createParticlesResetTrigger().set);
+    registerParamSet(reset, createSceneRestartTrigger().set);
+    registerParamSet(reset, createPlayTriggers().set); // P404
+    registerParamSet(reset, createCameraTriggers().set); // RV04
+    const resetIds = listParams(reset)
+      .filter((p) => p.decl.midi === true)
+      .map((p) => p.id);
+    expect(resetIds).toEqual([
+      'particles.reset',
+      'scene.restart',
+      'play.toggle',
+      'play.standalone',
+      'play.stop',
+      'camera.switch.next',
+      'camera.switch.previous',
+    ]);
+    expect([...MIDI_BINDABLE_TARGETS].sort()).toEqual([...midiIds, ...resetIds].sort());
+    expect(MIDI_BINDABLE_TARGETS).toContain('grade.user0');
+    expect(MIDI_BINDABLE_TARGETS).toContain('fullpass.p7');
+    for (const id of MIDI_BINDABLE_TARGETS) expect(DEFAULT_MIDI_TARGETS, id).not.toContain(id);
+  });
+
+  it('a listed id put on a slot drives the param', () => {
+    const post = createPostParams();
+    const slots = new Float32Array(MIDI_SLOTS);
+    const targets = DEFAULT_MIDI_TARGETS.map(() => null as string | null);
+    targets[12] = 'grade.user0';
+    targets[13] = 'bloom.intensity';
+    const b = createControlBindings(post.registry, targets, slots);
+    expect(checkControlBindings(b)).toEqual([]);
+    slots[12] = 0.5;
+    slots[13] = 0.5;
+    applyControlSlots(b, slots);
+    expect(post.values()['grade.user0']).toBeCloseTo(0.5);
+    expect(post.values()['bloom.intensity']).toBeCloseTo(5);
+  });
+});
 
 describe('MIDI slot -> param targets', () => {
   it('defaults: slots 0..2 as before, then every other lane throttle, field, camera fit', () => {
@@ -27,7 +86,9 @@ describe('MIDI slot -> param targets', () => {
       'camera.fitMode',
       'camera.orientationMode',
     ]);
-    expect(DEFAULT_MIDI_TARGETS.slice(11).every((t) => t === null)).toBe(true);
+    // T410: slot 11 = the panic action (off / bypass / blackout in thirds); 12..15 unbound
+    expect(DEFAULT_MIDI_TARGETS[11]).toBe('panic.mode');
+    expect(DEFAULT_MIDI_TARGETS.slice(12).every((t) => t === null)).toBe(true);
     // every lane (config lanes + free-particles) has its Throttle on a slot
     for (const id of [...appLaneConfig().lanes.map((l) => l.effect), 'free-particles'])
       expect(DEFAULT_MIDI_TARGETS, id).toContain(`vfx.${id}.throttle`);
@@ -35,27 +96,28 @@ describe('MIDI slot -> param targets', () => {
   });
 
   it('every default target resolves to a MIDI-bindable param of the stage-3 view', () => {
-    const reg = new ParamRegistry();
+    const reg = createParamRegistry();
     const bg = createBackgroundParams();
-    reg.register(bg);
+    registerParamSet(reg, bg);
     const layer = createAppVfxLayer({ compile: null });
-    for (const s of layer.paramSets()) reg.register(s);
-    reg.register(new FreeParticlesPass({ source: () => null }).params);
-    reg.register(createFieldParams());
-    reg.register(bindCameraParams(new CameraRig()).params);
+    for (const s of paramSetsVfxLayer(layer)) registerParamSet(reg, s);
+    registerParamSet(reg, createFreeParticlesPass({ source: () => null }).params);
+    registerParamSet(reg, createFieldParams());
+    registerParamSet(reg, bindCameraParams(createCameraRig()).params);
+    registerParamSet(reg, createPanic().set); // slot 11 (T410): the host's panic action
     const slots = new Float32Array(MIDI_SLOTS);
-    const b = new ControlBindings(reg, DEFAULT_MIDI_TARGETS, slots);
-    expect(b.check()).toEqual([]);
+    const b = createControlBindings(reg, DEFAULT_MIDI_TARGETS, slots);
+    expect(checkControlBindings(b)).toEqual([]);
     // a different knob first: nothing bound changes (fills stay 1, throttle 0)
     slots[5] = 0.3;
-    b.apply(slots);
-    expect(bg.get('frontFill')).toBe(1);
-    expect(layer.params('pointcloud').get('throttle')).toBe(0);
+    applyControlSlots(b, slots);
+    expect(getParam(bg, 'frontFill')).toBe(1);
+    expect(getParam(paramsVfxLayer(layer, 'pointcloud'), 'throttle')).toBe(0);
     slots[0] = 1;
     slots[2] = 0.5;
-    b.apply(slots);
-    expect(layer.params('pointcloud').get('throttle')).toBe(1);
-    expect(bg.get('backFill')).toBe(0.5);
-    expect(bg.get('frontFill')).toBe(1);
+    applyControlSlots(b, slots);
+    expect(getParam(paramsVfxLayer(layer, 'pointcloud'), 'throttle')).toBe(1);
+    expect(getParam(bg, 'backFill')).toBe(0.5);
+    expect(getParam(bg, 'frontFill')).toBe(1);
   });
 });

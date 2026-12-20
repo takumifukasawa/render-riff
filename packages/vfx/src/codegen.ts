@@ -13,8 +13,8 @@
  */
 import { CAMERA_WGSL } from '@render-riff/gpu-pass';
 import { WGSL_TYPE, type BlockDef, type BlockSharedBinding } from './blocks';
-import { LANE_FLAG } from './layout';
-import { meshRenderShader, meshVertexCount } from './mesh';
+import { LANE_FLAG, LANE_RESEED_BOUND_EXP } from './layout';
+import { meshRenderShader, meshRenderShaderLit, meshVertexCount } from './mesh';
 import { VFX_PARAM_SLOTS, type ResolvedEffect, type ResolvedNode } from './schema';
 import {
   killExt,
@@ -68,6 +68,11 @@ export interface LaneShaders {
   spawn: string;
   finalize: string;
   render: string;
+  /**
+   * T414: the G-buffer variant of `render` for an opaque output (OutputMesh: lit voxels), drawn
+   * in the opaque queue on a deferred host; null = the output draws forward only.
+   */
+  renderLit: string | null;
   /** GPU events + strips (trails.ts); null when the effect has no strip output. */
   trails: TrailShaders | null;
   output: { kind: OutputKind; blend: BlendKind; vertsPerParticle: number };
@@ -82,7 +87,7 @@ struct Lane {
 };
 struct Counters {
   alive: atomic<u32>, dead: atomic<u32>, aliveNext: atomic<u32>, spawnBudget: atomic<u32>,
-  spawned: atomic<u32>, requested: atomic<u32>, r0: u32, r1: u32,
+  spawned: atomic<u32>, requested: atomic<u32>, reseeded: atomic<u32>, r1: u32,
 };
 struct Args {
   updX: u32, updY: u32, updZ: u32, spX: u32, spY: u32, spZ: u32,
@@ -91,6 +96,20 @@ struct Args {
 const LANE_HAS_DEPTH: u32 = ${LANE_FLAG.hasDepth}u;
 const LANE_HAS_CONFIDENCE: u32 = ${LANE_FLAG.hasConfidence}u;
 const LANE_HAS_MASK: u32 = ${LANE_FLAG.hasMask}u;
+const LANE_RESET: u32 = ${LANE_FLAG.reset}u;
+`;
+
+/**
+ * R416: the re-seed predicate (same rule as the free-particles template, on the f32 exponent bits:
+ * a position component with |x| >= 2^LANE_RESEED_BOUND_EXP m or Inf / NaN, or an Inf / NaN
+ * velocity component). Bits, not \`x != x\`: fast-math shader compilers may fold NaN compares.
+ */
+const RESEED_WGSL = /* wgsl */ `
+fn vfxNeedsReseed(p: vec3f, v: vec3f) -> bool {
+  let ep = (bitcast<vec3u>(p) >> vec3u(23u)) & vec3u(255u);
+  let ev = (bitcast<vec3u>(v) >> vec3u(23u)) & vec3u(255u);
+  return any(ep >= vec3u(${127 + LANE_RESEED_BOUND_EXP}u)) || any(ev == vec3u(255u));
+}
 `;
 
 const CTX = /* wgsl */ `
@@ -231,6 +250,7 @@ ${bindings([
 ${sharedDecls(eff.update, sharedSlots(eff.update))}
 ${CTX}
 ${postExtDecls(eff)}
+${RESEED_WGSL}
 ${blockFunctions(eff.update)}
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) gid: vec3u) {
   let i = gid.x;
@@ -241,6 +261,12 @@ ${blockFunctions(eff.update)}
   ctx.rng = vfxPcg(slot ^ vfxPcg(lane.frame + 0x9e3779b9u));
   ctx.index = i;
   ctx.count = atomicLoad(&counters.alive);
+  // R416: after the user update (previous kernel), before the blocks: a diverged particle (or
+  // every particle on particles.reset) takes the kill path; the spawn kernel refills the slot.
+  let vfxReset = (lane.flags & LANE_RESET) != 0u;
+  if (vfxReset || vfxNeedsReseed(pt.position.xyz, pt.velocity.xyz)) {
+    if (!vfxReset) { atomicAdd(&counters.reseeded, 1u); }
+${kill}  }
 ${body}  particles[slot] = pt;
   let a = atomicAdd(&counters.aliveNext, 1u);
   aliveNext[a] = slot;
@@ -295,7 +321,11 @@ ${body}  // Accepted: take a dead slot (budget <= dead, so this never underflows
 `;
 }
 
-function renderShader(eff: ResolvedEffect): { code: string; output: LaneShaders['output'] } {
+function renderShader(eff: ResolvedEffect): {
+  code: string;
+  lit?: string;
+  output: LaneShaders['output'];
+} {
   const out = eff.output;
   const head = `
 ${COMMON}
@@ -311,6 +341,7 @@ fn P(k: u32) -> f32 { return lane.vp[k / 4u][k % 4u]; }
   if (out.block.id === 'OutputMesh') {
     return {
       code: meshRenderShader(head, out),
+      lit: meshRenderShaderLit(head, out),
       output: {
         kind: 'mesh',
         blend: 'alpha',
@@ -335,7 +366,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) color: vec4f };
   let pt = particles[aliveList[ii]];
   var o: VOut;
   o.pos = cam.viewProj * vec4f(pt.position.xyz, 1.0);
-  o.color = pt.color;
+  o.color = vec4f(pt.color.rgb * P(${out.slots['emissive']}u), pt.color.a);
   return o;
 }
 `,
@@ -354,7 +385,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) color: vec4f };
   v = vec4f(v.xy + corner[vi] * half, v.zw);
   var o: VOut;
   o.pos = cam.proj * v;
-  o.color = pt.color;
+  o.color = vec4f(pt.color.rgb * P(${out.slots['emissive']}u), pt.color.a);
   return o;
 }
 `,
@@ -373,6 +404,7 @@ export function generateLaneShaders(eff: ResolvedEffect): LaneShaders {
     spawn: spawnKernel(eff),
     finalize: FINALIZE_WGSL,
     render: r.code,
+    renderLit: trails ? null : (r.lit ?? null),
     trails,
     output: trails ? { kind: 'strip', blend: trails.blend, vertsPerParticle: 0 } : r.output,
   };

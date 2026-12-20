@@ -1,3 +1,7 @@
+import type { PanelId } from './panels';
+import type { FunctionFiles } from './function-files';
+import type { Look } from './project-look';
+import type { ProjectRenameResult } from './project-rename-refs';
 import type {
   CaptureCandidate,
   CaptureStatus,
@@ -8,6 +12,52 @@ import type {
   RecordingStatus,
 } from './capture';
 import type { CompileRequest, CompileResponse } from './compiler-protocol';
+import type { LastGood, LastGoodParam } from './last-good';
+import type { ScriptModulesInfo, ScriptsBegin } from './scripts';
+import type { ScriptLoadPurpose, ScriptTrustApi } from './script-safety';
+import type { ScriptToolsApi } from './script-tools';
+import type { PlacementSettings, PlacementState } from './output-placement';
+import type { PlaySettings } from './play-settings';
+import type {
+  ProjectFileResult,
+  ProjectFileTarget,
+  ProjectRefsResult,
+  ProjectTrashResult,
+} from './project-files';
+import type { AudioImportResult, AudioSnapshot } from './audio-files';
+import type { ProjectTreeListing } from './project-tree';
+import type { UiLayoutState } from './ui-layout';
+import type { AppMenuModel } from './app-menu';
+import type { BrowseResult, ChooseStart, FolderListing } from './folder-browse';
+import type {
+  ImportAsk,
+  ProjectChoice,
+  ProjectInfo,
+  ProjectMenuRequest,
+  ProjectSwitch,
+  RecentProject,
+} from './project-switch';
+import type { Scene } from '@render-riff/scene';
+import type { ApiCall, ApiReply } from './api/protocol';
+import type {
+  TimelineCreateOptions,
+  TimelineSnapshot,
+  TimelineWriteResult,
+} from './timeline-files';
+
+/**
+ * TL07 (decision 0028): the project's `timelines/*.timeline.json`, read-only, both windows.
+ * `get` pulls the current snapshot (call it once after load); `onSnapshot` receives every later one
+ * (compare `seq`: a snapshot older than the one already held is dropped).
+ */
+export interface TimelineFilesApi {
+  get(): Promise<TimelineSnapshot>;
+  onSnapshot(cb: (snapshot: TimelineSnapshot) => void): () => void;
+  /** TB2: editor window only (main refuses the output). Writes `text` atomically; its rev. */
+  save(name: string, text: string): Promise<TimelineWriteResult>;
+  /** TB2: editor window only. A new file with the defaults; an existing one is refused. */
+  create(name: string, opts?: TimelineCreateOptions): Promise<TimelineWriteResult>;
+}
 
 /** Shape of `window.api` exposed by the preload script. Later tasks extend it. */
 export interface SketchApi {
@@ -16,6 +66,12 @@ export interface SketchApi {
    * created from `fallback` (the editable function's default text) when given.
    */
   load(name: string, file?: string, fallback?: string): Promise<string>;
+  /**
+   * PB07 (Q130): the project's function file map (function id -> `<sketch>/<file>`), read from
+   * `project.json`; `{}` = every function uses its default path. Both windows (the output side
+   * loads the lane / field sources from these files).
+   */
+  functionFiles(): Promise<FunctionFiles>;
   save(name: string, text: string, file?: string): Promise<void>;
   /**
    * Fires when a loaded file changes on disk outside this app (`file` is absent for the default
@@ -70,20 +126,332 @@ export interface CaptureApi {
   requestFramePort(): void;
 }
 
+/** Last-good persistence (T410, decision 0011 #15): the output side's sources + params. */
+export interface LastGoodApi {
+  /** The saved document (null: none yet, unreadable or foreign). */
+  load(): Promise<LastGood | null>;
+  /** Atomically replace the saved document. */
+  save(data: LastGood): Promise<void>;
+}
+
+/** Live param values of the running app session (P403): kept in main's memory, output only. */
+export interface SessionValuesApi {
+  /** The values the previous output page of this app session sent ({} on a fresh app). */
+  load(): Promise<Record<string, LastGoodParam>>;
+  /** Replace the stored values (rate-limited by the caller). */
+  save(values: Record<string, LastGoodParam>): Promise<void>;
+}
+
 export interface MenuApi {
   /** The View > Stage 3 camera view menu item was chosen. Returns unsubscribe. */
   onStage3Toggle(cb: () => void): () => void;
+  /** U07: Window > Panels > <panel> was chosen (only known panel ids arrive). Returns unsubscribe. */
+  onShowPanel(cb: (id: PanelId) => void): () => void;
+  /** PJ02: File > New Project / Open Project / Open Recent was chosen. Returns unsubscribe. */
+  onProject(cb: (req: ProjectMenuRequest) => void): () => void;
+}
+
+/** PJ02 (decision 0016): which project is open and how to switch. Editor window only. */
+export interface ProjectLookApi {
+  get(): Promise<Look>;
+  set(look: Look): Promise<{ look: Look; problem: string | null }>;
+}
+
+export interface ProjectApi {
+  info(): Promise<ProjectInfo>;
+  recent(): Promise<RecentProject[]>;
+  /**
+   * Start Open / New Project: where the in-app folder browser opens (UI04, decision 0017; no OS
+   * dialog). An e2e build answers at once (`mode: 'hook'`). Nothing is created or switched yet.
+   */
+  choose(kind: ProjectChoice): Promise<ChooseStart>;
+  /**
+   * UI04: check the folder the browser's "Choose" picked (Open: an existing folder; New: a new or
+   * empty folder) and record it as this flow's answer, the only folder `switchTo` then takes.
+   * Resolves the canonical path, or why it cannot be used (shown inside the browser).
+   */
+  confirmChoice(kind: ProjectChoice, path: string): Promise<BrowseResult<{ path: string }>>;
+  /** UI04: the in-app folder browser's file listing (editor only; one folder per call). */
+  browse: FolderBrowseApi;
+  /**
+   * PJ04: after `choose('new')`, whether to ask about importing the current work: the counts to
+   * show (asked in the editor, UI04), nothing to ask, or an e2e answer.
+   */
+  chooseImport(): Promise<ImportAsk>;
+  /** Create (new) / open and relaunch the app into the project. Resolves just before the relaunch. */
+  switchTo(target: ProjectSwitch): Promise<void>;
+  /** Forget every recent project (the project that opens at start is kept). */
+  clearRecent(): Promise<RecentProject[]>;
+  /** Forget one recent project (a missing folder in the list). */
+  removeRecent(path: string): Promise<RecentProject[]>;
+  /** RV01: the recent list changed in main (menu Remove Missing / Clear Recent). Returns unsubscribe. */
+  onRecentChanged(cb: (recent: RecentProject[]) => void): () => void;
+  /** PB02: the Project panel's file operations (main writes; paths relative to the project). */
+  files: ProjectFilesApi;
+  /**
+   * UI06: the project's code overlay look (`settings.look` of project.json; Dense when absent).
+   * `set` sanitises in main, writes project.json and resolves the stored look, or the problem.
+   */
+  look: ProjectLookApi;
+}
+
+/**
+ * UI04 (decision 0017): the editor's designed title bar on Windows / Linux (frameless window).
+ * Editor window only; main acts on the sender's own window.
+ */
+export interface ChromeApi {
+  minimize(): Promise<void>;
+  toggleMaximize(): Promise<void>;
+  close(): Promise<void>;
+  isMaximized(): Promise<boolean>;
+  /** The installed application menu as data (File / Edit / View / Window). */
+  menuModel(): Promise<AppMenuModel>;
+  /** Run the item at a path of the model; resolves whether it ran (separators / submenus never run). */
+  runMenu(path: number[]): Promise<boolean>;
+  /** The window was maximised / restored. Returns unsubscribe. */
+  onMaximizedChanged(cb: (maximized: boolean) => void): () => void;
+}
+
+/** UI04: list / create folders for the in-app folder browser. Results carry a reason, never throw. */
+export interface FolderBrowseApi {
+  list(path: string, showHidden: boolean): Promise<BrowseResult<{ listing: FolderListing }>>;
+  create(parent: string, name: string): Promise<BrowseResult<{ path: string }>>;
+}
+
+/**
+ * PB02 (decision 0016 Q124): file operations in the open project. Every write is main's (rooted
+ * by projectPath + the realpath guard). A refusal resolves `{ ok: false, reason }` (shown inline);
+ * a malformed payload rejects.
+ */
+export interface ProjectFilesApi {
+  /** A new folder `new-folder[-n]` in `parent` (`''` = the project root); resolves its path. */
+  newFolder(parent: string): Promise<ProjectFileResult>;
+  /** A new `new-shader[-n].glsl` from the shader template in `parent`. */
+  newShader(parent: string): Promise<ProjectFileResult>;
+  /**
+   * Rename in place (never over an existing item; project.json refused). Resolves the new path.
+   * PB06: main also rewrites the references in the saved scenes it may write (`refs`).
+   */
+  rename(path: string, name: string, functions?: FunctionFiles): Promise<ProjectRenameResult>;
+  /** Move to the OS trash (never deleted). */
+  trash(paths: string[]): Promise<ProjectTrashResult>;
+  /** Show in Finder / Explorer. */
+  reveal(target: ProjectFileTarget): Promise<ProjectFileResult>;
+  /** Copy the project-relative (a recording: its file name) or the absolute path. */
+  copyPath(target: ProjectFileTarget, absolute: boolean): Promise<ProjectFileResult>;
+  /**
+   * PF01: the files the project's saved scenes (`scenes/*.scene.json`) use, read now (bounded;
+   * `incomplete` says what was not read). The open scene's unsaved edits are the renderer's.
+   */
+  references(): Promise<ProjectRefsResult>;
+}
+
+/** The editor <-> output protocol port (T411). */
+export interface EnginePortApi {
+  /**
+   * Ask for this window's end of the editor <-> output channel. It is delivered to the page as a
+   * window `message` event `{ type: ENGINE_PORT_TAG }` with the port in `event.ports[0]` (and the
+   * scene-view frame port in `event.ports[1]`, SC08): now if one is held, and again whenever main
+   * links the windows anew (either window reloaded).
+   */
+  requestPort(): void;
+}
+
+/**
+ * Output window placement (T412, decision 0011 #5). Main owns the window, so this is IPC to main
+ * (not the editor <-> output port). In background mode `set` is accepted and remembered but the
+ * window stays off-screen (`state.target === 'offscreen'`).
+ */
+export interface PlacementApi {
+  get(): Promise<PlacementState>;
+  set(settings: PlacementSettings): Promise<PlacementState>;
+  /**
+   * T423: toggle the manual borderless fullscreen (fills the display the output window is on; again
+   * = back to the windowed bounds). Reaches main through IPC like `set` (main owns the window).
+   * Background mode: the state flips but the window stays off-screen.
+   */
+  toggleFullscreen(): Promise<PlacementState>;
+  /** Pushed on every re-placement (display added / removed / changed, new settings). */
+  onChange(cb: (s: PlacementState) => void): () => void;
+  /** P404: show the output window where it is placed (Play Standalone). Editor only. */
+  show(): Promise<PlacementState>;
+  /** P404: hide the output window (it keeps rendering). Editor only. */
+  hide(): Promise<PlacementState>;
+}
+
+/** P404: the Play settings (shared/play-settings.ts), persisted by main. Editor window only. */
+export interface PlaySettingsApi {
+  get(): Promise<PlaySettings>;
+  /** CA4: only the keys given change. */
+  set(s: Partial<PlaySettings>): Promise<PlaySettings>;
+}
+
+/**
+ * CA4 (decision 0037 §3): the output window's audio clock inputs. Output window only.
+ */
+export interface OutputAudioApi {
+  /** §3.12: background mode: the page's AudioContext uses `sinkId: {type: 'none'}` (nothing sounds). */
+  readonly background: boolean;
+  /** The project's `audio/` list (its mtimes are the decode cache key). */
+  files(): Promise<AudioSnapshot>;
+  onFiles(cb: (s: AudioSnapshot) => void): () => void;
+  /** §3.10 (U7): the A/V offset (ms) of the Play settings, and its changes. */
+  avOffsetMs(): Promise<number>;
+  onAvOffsetMs(cb: (ms: number) => void): () => void;
+}
+
+/** U02: the editor's docking layout state, persisted app-wide by main. Editor window only. */
+export interface UiLayoutApi {
+  /** The saved state (the default when none / unreadable / unknown version). */
+  load(): Promise<UiLayoutState>;
+  /** Atomically replace the saved state. */
+  save(state: UiLayoutState): Promise<void>;
+}
+
+/**
+ * CA2 (decision 0037 §2.1): the project's `audio/` folder. Editor window only. `get` pulls the
+ * list (call it once after load), `onSnapshot` receives every later one (compare `seq`).
+ */
+export interface AudioFilesApi {
+  get(): Promise<AudioSnapshot>;
+  onSnapshot(cb: (snapshot: AudioSnapshot) => void): () => void;
+  /** The OS paths of dropped / chosen `File`s (a sandboxed page cannot read `File.path`). */
+  pathsOf(files: readonly File[]): string[];
+  /** Copy audio files (OS paths) into `audio/`; the rest of the drop is skipped with a reason. */
+  importFiles(paths: readonly string[]): Promise<AudioImportResult>;
+}
+
+/** U05: read-only asset lists for the editor's Assets panel. Editor window only. */
+export interface AssetsApi {
+  /** PJ03: the project folder's tree (bounded, read-only; dot-files and node_modules left out). */
+  listTree(): Promise<ProjectTreeListing>;
+}
+
+/** Where a loaded scene came from (SC01). */
+export type SceneLoadOrigin =
+  /** the scene file */
+  | 'file'
+  /** no file yet: the default scene was created and written */
+  | 'created'
+  /** the file was bad (kept as `.bad`): the scene the output last rendered (last-good.json) */
+  | 'last-good'
+  /** the file was bad and last-good has no scene of that name: the default scene (SC05) */
+  | 'default'
+  /** no scene API, or the load failed (renderer side): an empty scene, not saved over the file */
+  | 'empty'
+  /**
+   * R411: the file exists but could not be read (EACCES / EBUSY / EMFILE...), or it is bad and
+   * its `.bad` copy could not be made: last-good's scene, else the default, shown but never saved
+   * over the file (no autosave in this page; reload once the file is readable)
+   */
+  | 'unreadable';
+
+export interface SceneLoadResult {
+  name: string;
+  scene: Scene;
+  origin: SceneLoadOrigin;
+  /** Why the file was not used (origin `last-good` / `default` / `empty` / `unreadable`). */
+  problem?: string;
+  /**
+   * A401: origin `file` of an older scene version, migrated on load (the editor saves it back
+   * once as the current version; main kept a copy of the old file at `<file>.v<n>`).
+   */
+  migratedFrom?: number;
+}
+
+/** SC01: the authored scene files (`<sketch folder>/scenes/<name>.scene.json`). Editor only. */
+export interface SceneApi {
+  load(name: string): Promise<SceneLoadResult>;
+  /** Atomically replace the file (main validates the scene first). */
+  save(name: string, scene: Scene): Promise<void>;
+  /** PB03: the project's scene names (`scenes/<name>.scene.json`), `main` first. */
+  list(): Promise<string[]>;
+  /** PB03: the scene this project opens on (remembered per project; `problem` = fell back to main). */
+  openName(): Promise<{ name: string; problem?: string }>;
+  /** PB03: remember the open scene of this project (userData, not project.json). */
+  remember(name: string): Promise<void>;
+  /** PB03 New Scene: create `scenes/<name>.scene.json` from the default scene (never overwrites). */
+  create(name: string): Promise<void>;
 }
 
 export interface PreloadApi {
   versions: { electron: string; chrome: string };
-  compiler: {
+  /** Output window only (the editor's preload has no compiler: it sends protocol messages). */
+  compiler?: {
     /** Only (sketchPath, fragmentId, code, revision) crosses; the reply echoes the revision. */
     compile(req: CompileRequest): Promise<CompileResponse>;
     /** Respawn the compiler process after it gave up (crash cap): the "Restart compiler" action. */
     restart(): Promise<void>;
   };
   sketch: SketchApi;
+  /** TL07: both windows. */
+  timelineFiles: TimelineFilesApi;
   capture: CaptureApi;
   menu: MenuApi;
+  /** Output window only. */
+  lastGood?: LastGoodApi;
+  /** Output window only (P403). */
+  sessionValues?: SessionValuesApi;
+  engine: EnginePortApi;
+  placement: PlacementApi;
+  /** Editor window only. */
+  uiLayout?: UiLayoutApi;
+  /** Editor window only. */
+  assets?: AssetsApi;
+  /** Editor window only (CA2). */
+  audioFiles?: AudioFilesApi;
+  /** Editor window only (SC01). */
+  scene?: SceneApi;
+  /** Editor window only (P404). */
+  playSettings?: PlaySettingsApi;
+  /** Output window only (CA4): the audio clock's background flag, audio list and A/V offset. */
+  outputAudio?: OutputAudioApi;
+  /** Editor window only (PJ02). */
+  project?: ProjectApi;
+  /** Editor window only (UI04): the designed title bar's window buttons and menu. */
+  chrome?: ChromeApi;
+  /** AI01: both windows, the external API's calls routed to this window (renderer/src/api/). */
+  control?: ControlApi;
+  /** Output window only (SB02): the project scripts loader. */
+  scripts?: ScriptsApi;
+  /** Editor window only (SB05): the scripts' trust prompt. */
+  scriptTrust?: ScriptTrustApi;
+  /** Editor window only (SB06): `scripts.status` and Open in editor. */
+  scriptTools?: ScriptToolsApi;
+}
+
+/** SB02 (decision 0022 E): the output window's side of the project scripts loader. */
+export interface ScriptsApi {
+  /**
+   * A new generation: main lists, strips and rewrites `<project>/scripts/**` now. SB05: `purpose`
+   * (default `schema`) lets main's gate restart stopped scripts on Play only; a project not
+   * trusted / stopped answers a generation with no files and the reason as its diagnostic.
+   */
+  begin(modules: ScriptModulesInfo, purpose?: ScriptLoadPurpose): Promise<ScriptsBegin>;
+  /**
+   * SC04: the project's `settings.modules` as written in project.json (read fresh from the file;
+   * `undefined` when absent or the file is unusable). The output turns it into the modules'
+   * enabled state before each load. Absent: all plugins on.
+   */
+  moduleConfig?(): Promise<unknown>;
+  /** SB05: the watchdog's heartbeat (every second; `live` = project scripts may be running). */
+  heartbeat(live: boolean): void;
+  /**
+   * RB02: main is showing the trust prompt now (a `begin` waiting for it is not a hang: its
+   * timeout starts again). Absent / rejected = not asking.
+   */
+  trustAsking?(): Promise<boolean>;
+  /** A file under `<project>/scripts` changed (debounced). Returns unsubscribe. */
+  onChanged(cb: () => void): () => void;
+}
+
+/**
+ * AI01 (decision 0021 A1): the external API's calls main routes to this window. The page answers
+ * every call with `reply` (same id) and says `ready` once its handlers are registered.
+ */
+export interface ControlApi {
+  /** Calls from main (only well-formed ones arrive). Returns unsubscribe. */
+  onCall(cb: (call: ApiCall) => void): () => void;
+  reply(reply: ApiReply): void;
+  ready(): void;
 }

@@ -1,5 +1,16 @@
 import { useEffect, useRef } from 'react';
-import { CodeEditor } from './code-editor';
+import {
+  CodeEditor,
+  createCodeEditor,
+  mountCodeEditor,
+  onApplyCodeEditor,
+  onSaveCodeEditor,
+  onChangeCodeEditor,
+  setDiagnosticsCodeEditor,
+  destroyCodeEditor,
+  getDocCodeEditor,
+  setDocCodeEditor,
+} from './code-editor';
 import type { EditorDiagnostic } from './diagnostics';
 import './vj.css';
 
@@ -40,15 +51,15 @@ export function EditorView({
   useEffect(() => {
     const el = host.current;
     if (!el) return;
-    const ed = new CodeEditor();
-    ed.create(el, latest.current.doc);
-    ed.onApply((t) => latest.current.onApply(t));
-    ed.onSave((t) => latest.current.onSave(t));
-    ed.onChange((t) => latest.current.onChange?.(t));
-    ed.setDiagnostics(latest.current.diagnostics);
+    const ed = createCodeEditor();
+    mountCodeEditor(ed, el, latest.current.doc);
+    onApplyCodeEditor(ed, (t) => latest.current.onApply(t));
+    onSaveCodeEditor(ed, (t) => latest.current.onSave(t));
+    onChangeCodeEditor(ed, (t) => latest.current.onChange?.(t));
+    setDiagnosticsCodeEditor(ed, latest.current.diagnostics);
     editor.current = ed;
     return () => {
-      ed.destroy();
+      destroyCodeEditor(ed);
       editor.current = null;
     };
   }, []);
@@ -58,15 +69,15 @@ export function EditorView({
     const ed = editor.current;
     if (!ed) return;
     const switched = shownKey.current !== docKey;
-    if (ed.getDoc() !== doc) {
-      ed.setDoc(doc);
-      if (switched) ed.setDiagnostics(latest.current.diagnostics);
+    if (getDocCodeEditor(ed) !== doc) {
+      setDocCodeEditor(ed, doc);
+      if (switched) setDiagnosticsCodeEditor(ed, latest.current.diagnostics);
     }
     shownKey.current = docKey;
   }, [doc, reloadKey, docKey]);
 
   useEffect(() => {
-    editor.current?.setDiagnostics(diagnostics);
+    if (editor.current) setDiagnosticsCodeEditor(editor.current, diagnostics);
   }, [diagnostics]);
 
   return <div ref={host} className="h-full min-h-0" />;

@@ -5,15 +5,26 @@
  */
 import { CAMERA_OFFSETS, CAMERA_UNIFORM_BYTES, CAMERA_WGSL } from '@render-riff/gpu-pass';
 import type { CameraFrame } from './camera-rig';
+import { invert } from './mat4';
 
 export { CAMERA_OFFSETS, CAMERA_UNIFORM_BYTES, CAMERA_WGSL };
 
+/**
+ * Pack `f` into `out`. T414: `prevViewProj` = the `viewProj` `out` held before this call (the
+ * caller reuses one array per view and packs once per frame), or this frame's on the first pack
+ * (an all-zero `out`), so velocity is zero until the camera moves.
+ */
 export function packCamera(
   f: CameraFrame,
   out = new Float32Array(CAMERA_UNIFORM_BYTES / 4),
 ): Float32Array {
   const o = CAMERA_OFFSETS;
+  const vp = o.viewProj / 4;
+  const fresh = out[vp + 15] === 0 && out[vp + 10] === 0 && out[vp] === 0;
+  out.copyWithin(o.prevViewProj / 4, vp, vp + 16);
+  if (fresh) out.set(f.viewProj, o.prevViewProj / 4);
   out.set(f.viewProj, o.viewProj / 4);
+  out.set(invert(f.viewProj), o.invViewProj / 4);
   out.set(f.view, o.view / 4);
   out.set(f.invView, o.invView / 4);
   out.set(f.proj, o.proj / 4);

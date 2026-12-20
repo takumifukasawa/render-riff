@@ -1,0 +1,4 @@
+# gitleaks false positives, one fingerprint per finding (allowed by the user, 2026-11-29). Public text only;
+# never list a real secret here (rotate it instead).
+# keymap.ts line 54: a row of the key chord table (the Ctrl Shift Tab chord) read as a generic API key.
+63831b53e5420639159469c4bbf3796c19db60a6:apps/desktop/src/renderer/src/commands/keymap.ts:generic-api-key:54

@@ -1,0 +1,623 @@
+import { describe, expect, it } from 'vitest';
+import { fakeFrames, fakeGpu } from '../engine/testing/fake-gpu';
+import {
+  type HostFrame,
+  createRenderHost,
+  acquireDeviceRenderHost,
+  configureCanvasRenderHost,
+  addClientRenderHost,
+  statsRenderHost,
+  onDeviceLostRenderHost,
+  deviceRenderHost,
+  lostRenderHost,
+  onDeviceRestoredRenderHost,
+  graphRenderHost,
+  addViewRenderHost,
+  onRecoveryFailedRenderHost,
+  disposeRenderHost,
+  addPassRenderHost,
+  afterNextGraphFrameRenderHost,
+  graphJSONRenderHost,
+  setRenderResolutionRenderHost,
+  resetFailedPassesRenderHost,
+  restartClockRenderHost,
+  setTimelineRenderHost,
+} from './render-host';
+import { HOST_QUEUES } from './host-graph';
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+const quietLog = { log: () => {}, warn: () => {}, error: () => {} };
+
+function setup(o: { divisor?: number; fixedDt?: number; recover?: boolean } = {}) {
+  const g = fakeGpu();
+  const f = fakeFrames(); // 16 ms ticks
+  const host = createRenderHost({
+    gpu: g.gpu,
+    requestFrame: f.requestFrame,
+    cancelFrame: f.cancelFrame,
+    log: quietLog,
+    ...o,
+  });
+  return { g, f, host };
+}
+
+describe('host timings (R404)', () => {
+  it('stats carry empty timings before a graph exists', () => {
+    const { host } = setup();
+    expect(statsRenderHost(host).timings).toEqual({
+      source: 'none',
+      frameSpanMs: null,
+      passes: [],
+    });
+  });
+});
+
+function recorder(order?: number) {
+  const frames: HostFrame[] = [];
+  return {
+    frames,
+    client: {
+      ...(order === undefined ? {} : { order }),
+      frame: (fr: HostFrame) => void frames.push(fr),
+    },
+  };
+}
+
+describe('RenderHost', () => {
+  it('acquires ONE device for every caller and configures canvases on it', async () => {
+    const { g, host } = setup();
+    const [a, b] = await Promise.all([
+      acquireDeviceRenderHost(host),
+      acquireDeviceRenderHost(host),
+    ]);
+    expect(a).toBe(b);
+    expect(g.rawGpu.requestAdapter).toHaveBeenCalledTimes(1);
+    expect(g.adapter.requestDevice).toHaveBeenCalledTimes(1);
+    const { format } = configureCanvasRenderHost(host, g.canvas);
+    expect(format).toBe('bgra8unorm');
+    expect(g.context.configure).toHaveBeenCalledWith(
+      expect.objectContaining({ device: a, format: 'bgra8unorm', alphaMode: 'opaque' }),
+    );
+  });
+
+  it('one loop for all clients, called in order; no loop without clients', async () => {
+    const { f, host } = setup();
+    await acquireDeviceRenderHost(host);
+    expect(f.pendingCount).toBe(0);
+    const calls: string[] = [];
+    const removeView = addClientRenderHost(host, {
+      order: 0,
+      frame: () => void calls.push('view'),
+    });
+    addClientRenderHost(host, { order: -10, frame: () => void calls.push('sim') });
+    expect(f.pendingCount).toBe(1);
+    f.tick();
+    expect(calls).toEqual(['sim', 'view']);
+    expect(f.pendingCount).toBe(1);
+    removeView();
+    f.tick();
+    expect(calls).toEqual(['sim', 'view', 'sim']);
+  });
+
+  it('frames carry real time / dt and fixed simulation steps (accumulator)', async () => {
+    const { f, host } = setup({ fixedDt: 0.008 });
+    await acquireDeviceRenderHost(host);
+    const r = recorder();
+    addClientRenderHost(host, r.client);
+    f.tick();
+    f.tick();
+    f.tick();
+    const [a, b, c] = r.frames;
+    expect(a).toMatchObject({ time: 0, steps: 1, fixedDt: 0.008, index: 0 });
+    expect(b!.dt).toBeCloseTo(0.016, 9);
+    expect(b!.time).toBeCloseTo(0.016, 9);
+    expect(b!.steps).toBe(2);
+    expect(c!.simDt).toBeCloseTo(0.016, 9);
+    expect(statsRenderHost(host)).toMatchObject({ rendered: 3, steps: 5, droppedSteps: 0 });
+  });
+
+  it('TL09 setTimelineRenderHost: the clock lands on the frame being dispatched and later ones; null clears', async () => {
+    const { f, host } = setup();
+    await acquireDeviceRenderHost(host);
+    const r = recorder(0);
+    let next: { time: number; dt: number } | null = null;
+    addClientRenderHost(host, { order: -10, frame: () => setTimelineRenderHost(host, next) });
+    addClientRenderHost(host, r.client);
+    f.tick();
+    expect(r.frames[0]!.timelineTime).toBeUndefined();
+    expect(r.frames[0]!.timelineDt).toBeUndefined();
+    next = { time: 12.5, dt: 0.25 };
+    f.tick();
+    expect(r.frames[1]).toMatchObject({ timelineTime: 12.5, timelineDt: 0.25 });
+    next = null;
+    f.tick();
+    expect('timelineTime' in r.frames[2]!).toBe(false);
+    expect('timelineDt' in r.frames[2]!).toBe(false);
+  });
+
+  it('C403 restartClockRenderHost: time 0 on the next frame, real dt kept, no first-frame step', async () => {
+    const { f, host } = setup({ fixedDt: 0.008 });
+    await acquireDeviceRenderHost(host);
+    const r = recorder();
+    addClientRenderHost(host, r.client);
+    for (let i = 0; i < 5; i++) f.tick();
+    expect(r.frames.at(-1)!.time).toBeCloseTo(0.064, 9);
+    restartClockRenderHost(host);
+    f.tick();
+    f.tick();
+    const [a, b] = r.frames.slice(-2);
+    expect(a).toMatchObject({ time: 0, steps: 2 });
+    expect(a!.dt).toBeCloseTo(0.016, 9);
+    expect(b!.time).toBeCloseTo(0.016, 9);
+    expect(statsRenderHost(host).time).toBeCloseTo(0.016, 9);
+  });
+
+  it('skips ticks below the target interval (divisor) and counts dropped catch-up steps', async () => {
+    const { f, host } = setup({ divisor: 2, fixedDt: 0.016 });
+    await acquireDeviceRenderHost(host);
+    const r = recorder();
+    addClientRenderHost(host, r.client);
+    for (let i = 0; i < 100; i++) f.tick();
+    // after the interval estimate settles (16 ms ticks), every other tick renders
+    const s = statsRenderHost(host);
+    expect(s.ticks).toBe(100);
+    expect(s.skipped).toBeGreaterThan(40);
+    expect(r.frames.at(-1)!.dt).toBeCloseTo(0.032, 9);
+    expect(r.frames.at(-1)!.steps).toBe(2);
+  });
+
+  it('one-shot frame callbacks run in the same loop, before the clients', async () => {
+    const { f, host } = setup();
+    const order: string[] = [];
+    host.requestFrame(() => order.push('early')); // before the device: still runs
+    expect(f.pendingCount).toBe(1);
+    f.tick();
+    expect(order).toEqual(['early']);
+    expect(f.pendingCount).toBe(0);
+    await acquireDeviceRenderHost(host);
+    addClientRenderHost(host, { frame: () => void order.push('client') });
+    const h = host.requestFrame(() => order.push('cancelled'));
+    host.cancelFrame(h);
+    host.requestFrame(() => order.push('shot'));
+    f.tick();
+    expect(order).toEqual(['early', 'shot', 'client']);
+  });
+
+  it('a throwing client does not stop the others or the loop', async () => {
+    const { f, host } = setup();
+    await acquireDeviceRenderHost(host);
+    const r = recorder(1);
+    addClientRenderHost(host, {
+      frame: () => {
+        throw new Error('boom');
+      },
+    });
+    addClientRenderHost(host, r.client);
+    f.tick();
+    f.tick();
+    expect(r.frames.length).toBe(2);
+  });
+
+  it('device loss stops the loop, clears the device and notifies once (recover: false)', async () => {
+    const { g, f, host } = setup({ recover: false });
+    await acquireDeviceRenderHost(host);
+    const seen: string[] = [];
+    onDeviceLostRenderHost(host, (l) => seen.push(l.reason));
+    addClientRenderHost(host, { frame: () => {} });
+    g.lose('unknown');
+    await flush();
+    expect(seen).toEqual(['unknown']);
+    expect(deviceRenderHost(host)).toBeNull();
+    expect(lostRenderHost(host)).toEqual({ reason: 'unknown', message: 'gone' });
+    expect(f.pendingCount).toBe(0);
+  });
+
+  it('device loss is recovered: new device, graph rebound, handlers in order, loop resumes', async () => {
+    const { g, f, host } = setup();
+    const first = await acquireDeviceRenderHost(host);
+    const calls: string[] = [];
+    onDeviceRestoredRenderHost(host, () => void calls.push('views'), 0);
+    onDeviceRestoredRenderHost(
+      host,
+      async (d) => {
+        // mid recovery: no loop, the stats say so
+        expect(statsRenderHost(host).recovery.state).toBe('recovering');
+        expect(f.pendingCount).toBe(0);
+        await flush();
+        calls.push(d === first ? 'WRONG' : 'engine');
+      },
+      -10,
+    );
+    const graph = graphRenderHost(host);
+    const r = recorder();
+    addClientRenderHost(host, r.client);
+    f.tick();
+    g.lose('destroyed');
+    await flush();
+    await flush();
+    expect(calls).toEqual(['engine', 'views']);
+    expect(deviceRenderHost(host)).not.toBe(first);
+    expect(deviceRenderHost(host)).toBe(g.devices[1]);
+    expect(lostRenderHost(host)).toBeNull();
+    expect(graphRenderHost(host)).toBe(graph); // same graph object: declarations + passes stay
+    expect(statsRenderHost(host).recovery).toMatchObject({
+      state: 'ok',
+      count: 0,
+      lastReason: 'destroyed',
+    });
+    const before = r.frames.length;
+    f.tick(); // first frame on the new device
+    expect(r.frames.length).toBe(before + 1);
+    expect(statsRenderHost(host).recovery.state).toBe('ok');
+    // a second loss recovers again
+    g.lose('unknown');
+    await flush();
+    await flush();
+    expect(deviceRenderHost(host)).toBe(g.devices[2]);
+  });
+
+  it('measures device loss -> first rendered frame once a view renders', async () => {
+    let now = 1000;
+    const g = fakeGpu();
+    const f = fakeFrames();
+    const host = createRenderHost({
+      gpu: g.gpu,
+      requestFrame: f.requestFrame,
+      cancelFrame: f.cancelFrame,
+      log: quietLog,
+      now: () => now,
+    });
+    await acquireDeviceRenderHost(host);
+    const out = g.canvas;
+    configureCanvasRenderHost(host, out);
+    addClientRenderHost(host, { frame: () => {} });
+    addViewRenderHost(host, {
+      name: 'v',
+      canvasSize: () => ({ width: 64, height: 36 }),
+      output: () => g.context.getCurrentTexture() as unknown as GPUTexture,
+      camera: () => null,
+    });
+    f.tick();
+    g.lose('destroyed');
+    await flush();
+    await flush();
+    now = 2100;
+    f.tick();
+    expect(statsRenderHost(host).recovery).toMatchObject({ state: 'ok', count: 1, lastMs: 1100 });
+  });
+
+  it('a restore handler that throws retries on a fresh device; gives up after the attempts', async () => {
+    const g = fakeGpu();
+    const f = fakeFrames();
+    const host = createRenderHost({
+      gpu: g.gpu,
+      requestFrame: f.requestFrame,
+      cancelFrame: f.cancelFrame,
+      log: quietLog,
+      recoverDelaysMs: [0],
+      setTimeout: (cb) => setTimeout(cb, 0),
+    });
+    await acquireDeviceRenderHost(host);
+    let n = 0;
+    onDeviceRestoredRenderHost(host, () => {
+      if (++n < 3) throw new Error('not yet');
+    });
+    g.lose('unknown');
+    await new Promise((r) => setTimeout(r, 30));
+    expect(n).toBe(3);
+    expect(statsRenderHost(host).recovery.state).toBe('ok');
+    expect(deviceRenderHost(host)).not.toBeNull();
+
+    const failed: string[] = [];
+    onRecoveryFailedRenderHost(host, (l) => failed.push(l.reason));
+    onDeviceRestoredRenderHost(host, () => {
+      throw new Error('never');
+    });
+    g.lose('unknown');
+    await new Promise((r) => setTimeout(r, 80));
+    expect(statsRenderHost(host).recovery.state).toBe('failed');
+    expect(failed.length).toBe(1);
+    expect(deviceRenderHost(host)).toBeNull();
+  });
+
+  it('panic: mode round trip (bypass / blackout toggle back to off)', () => {
+    const { host } = setup();
+    expect(host.panic.mode()).toBe('off');
+    expect(host.panic.toggle('bypass')).toBe('bypass');
+    expect(host.panic.toggle('blackout')).toBe('blackout');
+    expect(host.panic.toggle('blackout')).toBe('off');
+    host.panic.setMode('bypass');
+    expect(statsRenderHost(host).panic).toBe('bypass');
+    expect(statsRenderHost(host).postFallback).toBe(true);
+    host.panic.setMode('off');
+    expect(statsRenderHost(host).postFallback).toBe(false);
+  });
+
+  it('panic black (U04): the output is cleared to black after the graph drew; clients and graph keep running; off restores', async () => {
+    const { g, f, host } = setup();
+    await acquireDeviceRenderHost(host);
+    const canvasTex = g.context.getCurrentTexture();
+    let frames = 0;
+    addClientRenderHost(host, { frame: () => void frames++ });
+    addViewRenderHost(host, {
+      name: 'v',
+      canvasSize: () => ({ width: 64, height: 36 }),
+      output: () => canvasTex as unknown as GPUTexture,
+      camera: () => null,
+    });
+    const tickLabels = () => {
+      g.renderPasses.length = 0;
+      f.tick();
+      return g.renderPasses.map((p) => p.label);
+    };
+    expect(tickLabels()).not.toContain('panic blackout');
+    host.panic.setMode('blackout');
+    const black = tickLabels();
+    // the graph still drew this frame (present ran), then the black clear went over the output
+    expect(black).toContain('present');
+    expect(black[black.length - 1]).toBe('panic blackout');
+    const clear = g.renderPasses[g.renderPasses.length - 1]!;
+    const att = [...clear.colorAttachments][0]!;
+    expect(att).toMatchObject({
+      loadOp: 'clear',
+      storeOp: 'store',
+      clearValue: { r: 0, g: 0, b: 0, a: 1 },
+    });
+    expect((att.view as unknown as { label?: string }).label).toBe('canvas');
+    const before = frames;
+    tickLabels();
+    expect(frames).toBe(before + 1); // the simulation keeps running under black
+    expect(statsRenderHost(host).panic).toBe('blackout');
+    host.panic.toggle('blackout'); // release
+    expect(tickLabels()).not.toContain('panic blackout');
+    expect(statsRenderHost(host).panic).toBe('off');
+  });
+
+  it('no WebGPU: acquire rejects; dispose destroys the device', async () => {
+    const none = createRenderHost({ gpu: undefined, log: quietLog });
+    await expect(acquireDeviceRenderHost(none)).rejects.toThrow(/WebGPU unavailable/);
+    const { g, host } = setup();
+    await acquireDeviceRenderHost(host);
+    disposeRenderHost(host);
+    expect(g.device.destroy).toHaveBeenCalled();
+    expect(deviceRenderHost(host)).toBeNull();
+    await expect(acquireDeviceRenderHost(host)).rejects.toThrow(/disposed/);
+  });
+});
+
+/** The post chain's passes in order (T407 / T409). */
+const POST_PASSES = ['fullPass.scene', 'bloom', 'tonemap', 'fullPass.post', 'grade', 'gradeUser'];
+
+describe('RenderHost render graph (T404)', () => {
+  const pass = (name: string, queue: string, log: string[], views?: string[]) => ({
+    name,
+    queue,
+    views,
+    writes: ['scene'],
+    encode: () => void log.push(name),
+  });
+
+  it('queues passes until the device exists, keeps their order, runs views after the clients, present last', async () => {
+    const { g, f, host } = setup();
+    const log: string[] = [];
+    addPassRenderHost(host, pass('b-transparent', 'transparent', log));
+    const removeA = addPassRenderHost(host, pass('a-opaque', 'opaque', log));
+    addPassRenderHost(host, pass('only-other', 'opaque', log, ['other']));
+    await acquireDeviceRenderHost(host);
+    const canvasTex = g.context.getCurrentTexture();
+    addClientRenderHost(host, { frame: () => void log.push('client') });
+    addViewRenderHost(host, {
+      name: 'v',
+      canvasSize: () => ({ width: 320, height: 200 }),
+      output: () => canvasTex as unknown as GPUTexture,
+      camera: () => null,
+      afterSubmit: () => void log.push('afterSubmit'),
+    });
+    let once = 0;
+    afterNextGraphFrameRenderHost(host, () => void once++);
+    f.tick();
+    expect(log).toEqual(['client', 'a-opaque', 'b-transparent', 'afterSubmit']);
+    expect(once).toBe(1);
+    const json = graphJSONRenderHost(host)!;
+    expect(json.views[0]).toMatchObject({
+      name: 'v',
+      renderSize: { width: 1920, height: 1080 },
+      passes: ['a-opaque', 'b-transparent', ...POST_PASSES, 'post-fallback', 'encode', 'present'],
+    });
+    expect(statsRenderHost(host).render).toEqual({
+      preset: '1080p',
+      views: [{ name: 'v', width: 1920, height: 1080 }],
+    });
+    removeA();
+    setRenderResolutionRenderHost(host, 'native');
+    f.tick();
+    expect(graphJSONRenderHost(host)!.views[0]).toMatchObject({
+      renderSize: { width: 320, height: 200 },
+      passes: ['b-transparent', ...POST_PASSES, 'post-fallback', 'encode', 'present'],
+    });
+    expect(once).toBe(1);
+    expect(() => setRenderResolutionRenderHost(host, '8k' as never)).toThrow();
+  });
+
+  it('T405: linear rgba16float scene, encode into the canvas format, hud after encode, present last', async () => {
+    const { g, f, host } = setup();
+    const log: string[] = [];
+    await acquireDeviceRenderHost(host);
+    const canvasTex = g.context.getCurrentTexture();
+    // a hud pass added after the host's own passes still runs before present
+    addPassRenderHost(host, { ...pass('h-hud', 'hud', log), writes: ['encoded'] });
+    addPassRenderHost(host, pass('o-overlay', 'overlay', log));
+    addClientRenderHost(host, { frame: () => {} });
+    addViewRenderHost(host, {
+      name: 'v',
+      canvasSize: () => ({ width: 320, height: 200 }),
+      output: () => canvasTex as unknown as GPUTexture,
+      camera: () => null,
+    });
+    f.tick();
+    const json = graphJSONRenderHost(host)!;
+    expect(json.views[0]!.passes).toEqual([
+      'o-overlay',
+      ...POST_PASSES,
+      'post-fallback',
+      'encode',
+      'h-hud',
+      'present',
+    ]);
+    const res = Object.fromEntries(
+      json.resources.map((r) => [r.name, r.kind === 'texture' ? r.format : null]),
+    );
+    expect(res).toMatchObject({
+      scene: 'rgba16float',
+      depth: 'depth32float',
+      encoded: 'bgra8unorm',
+      output: 'bgra8unorm',
+    });
+    const q = json.queues;
+    expect(q.slice(-3)).toEqual(['encode', 'hud', 'present']);
+    const enc = json.passes.find((p) => p.name === 'encode')!;
+    // T407: encode reads the post output (`graded`), not the scene
+    expect(enc).toMatchObject({ queue: 'encode', reads: ['graded'], writes: ['encoded'] });
+    const post = json.passes.filter((p) => p.queue === 'post').map((p) => [p.name, p.reads]);
+    expect(post).toEqual([
+      ['fullPass.scene', ['scene']],
+      ['bloom', ['scene']],
+      ['tonemap', ['scene', 'bloomCombine']],
+      ['fullPass.post', ['tonemapped']],
+      ['grade', ['tonemapped']],
+      ['gradeUser', ['gradeBuiltin']],
+      ['post-fallback', ['scene']],
+    ]);
+    expect(json.passes.find((p) => p.name === 'present')).toMatchObject({
+      queue: 'present',
+      reads: ['encoded'],
+      writes: ['output'],
+    });
+  });
+
+  it('T421: a second view with its own rate divisor, queues and a monitor canvas; removed = not executed', async () => {
+    const { g, f, host } = setup();
+    const log: string[] = [];
+    addPassRenderHost(host, pass('opaque-both', 'opaque', log));
+    addPassRenderHost(host, pass('post-both', 'post', log));
+    await acquireDeviceRenderHost(host);
+    const tex = () => g.context.getCurrentTexture() as unknown as GPUTexture;
+    addClientRenderHost(host, { frame: () => {} });
+    let gameMonitor: GPUTexture | null = null;
+    addViewRenderHost(host, {
+      name: 'game',
+      canvasSize: () => ({ width: 320, height: 180 }),
+      output: tex,
+      camera: () => null,
+      monitor: () => gameMonitor,
+    });
+    const scene = {
+      name: 'scene',
+      canvasSize: () => ({ width: 320, height: 180 }),
+      output: tex,
+      camera: () => null,
+      scale: 0.5,
+      divisor: 2,
+      queues: undefined as readonly string[] | undefined,
+    };
+    const removeScene = addViewRenderHost(host, scene);
+    const passesOf = (name: string) =>
+      graphJSONRenderHost(host)!.views.find((v) => v.name === name)?.passes ?? null;
+    f.tick();
+    // T407's post chain, then the test's own post pass; one encode per view
+    const POST = [...POST_PASSES, 'post-fallback', 'post-both'];
+    expect(passesOf('game')).toEqual(['opaque-both', ...POST, 'encode', 'present']);
+    expect(passesOf('scene')).toEqual(['opaque-both', ...POST, 'encode', 'present']);
+    expect(statsRenderHost(host).render.views).toContainEqual({
+      name: 'scene',
+      width: 960,
+      height: 540,
+    });
+    for (let i = 0; i < 99; i++) f.tick();
+    // the scene view renders on every other host frame (16 ms ticks), the game view on each
+    const frames = statsRenderHost(host).viewFrames;
+    expect(frames['game']).toBe(100);
+    // (a few more at the start while the display-interval estimate settles from 8.3 to 16 ms)
+    expect(frames['scene']).toBeGreaterThanOrEqual(49);
+    expect(frames['scene']).toBeLessThanOrEqual(54);
+    // the game view presents into its monitor canvas too, with the same letterboxed blit
+    gameMonitor = tex();
+    f.tick();
+    expect(passesOf('game')).toEqual([
+      'opaque-both',
+      ...POST,
+      'encode',
+      'present',
+      'present-monitor',
+    ]);
+    // both presents show the same final (encoded, sRGB) target
+    expect(
+      graphJSONRenderHost(host)!.passes.find((p) => p.name === 'present-monitor'),
+    ).toMatchObject({
+      queue: 'present',
+      reads: ['encoded'],
+      writes: ['monitor'],
+    });
+    // post off in the scene view: its queues leave `post` out
+    scene.queues = HOST_QUEUES.filter((q) => q !== 'post');
+    const seen = new Set<number>();
+    for (let i = 0; i < 2; i++) {
+      f.tick();
+      seen.add(graphJSONRenderHost(host)!.views.length);
+      if (passesOf('scene'))
+        // post off: no post passes, `encode-raw` (from `scene`) instead of `encode`
+        expect(passesOf('scene')).toEqual(['opaque-both', 'encode-raw', 'present']);
+    }
+    expect([...seen].sort()).toEqual([1, 2]); // skipped on one of the two frames
+    removeScene();
+    log.length = 0;
+    for (let i = 0; i < 4; i++) f.tick();
+    expect(graphJSONRenderHost(host)!.views.map((v) => v.name)).toEqual(['game']);
+    expect(log).toEqual(Array(4).fill(['opaque-both', 'post-both']).flat());
+    expect(statsRenderHost(host).viewFrames).toEqual({ game: 107 });
+  });
+
+  it('R401: a pass disabled by an encode throw gets another try when panic goes back to off', async () => {
+    const { g, f, host } = setup();
+    let throws = true;
+    const ran: number[] = [];
+    addPassRenderHost(host, {
+      name: 'flaky',
+      queue: 'opaque',
+      writes: ['scene'],
+      encode: () => {
+        if (throws) throw new Error('boom');
+        ran.push(1);
+      },
+    });
+    await acquireDeviceRenderHost(host);
+    const canvasTex = g.context.getCurrentTexture();
+    addClientRenderHost(host, { frame: () => {} });
+    addViewRenderHost(host, {
+      name: 'v',
+      canvasSize: () => ({ width: 320, height: 200 }),
+      output: () => canvasTex as unknown as GPUTexture,
+      camera: () => null,
+    });
+    f.tick();
+    expect(statsRenderHost(host).failedPasses).toEqual(['flaky']);
+    throws = false; // the fix
+    f.tick();
+    expect(statsRenderHost(host).failedPasses).toEqual(['flaky']); // stays disabled
+    host.panic.setMode('bypass');
+    f.tick();
+    expect(statsRenderHost(host).failedPasses).toEqual(['flaky']);
+    host.panic.setMode('off');
+    f.tick();
+    expect(statsRenderHost(host).failedPasses).toEqual([]);
+    expect(ran.length).toBeGreaterThan(0);
+    // the explicit reset (after a successful apply) works the same way
+    throws = true;
+    f.tick();
+    expect(statsRenderHost(host).failedPasses).toEqual(['flaky']);
+    throws = false;
+    resetFailedPassesRenderHost(host);
+    f.tick();
+    expect(statsRenderHost(host).failedPasses).toEqual([]);
+  });
+});

@@ -1,0 +1,37 @@
+# UI lab: 実際の component で見た目を確かめる場（2026-12-15）
+
+## 目的
+
+`ui-design-research.md` の目標の見た目と入力の方法を、`apps/desktop` の実際の kit component を使って確かめる。アプリのコードには影響させない。Electron は使わず、ブラウザで開く。
+
+## 方針
+
+- 新しい workspace `apps/ui-lab`（Vite + React、private）を作る。ブラウザで開く dev server だけを持つ。
+- kit は `apps/desktop/src/renderer/src/kit/` を読み込むだけで、変えない。kit は react 以外に依存しない（2026-12-15 に import を確かめた）。
+- 目標の見た目は ui-lab の中の上書きの CSS（`--vj-*` トークンと kit のクラス）で作る。上書きは `.lab-next` の中だけに効かせ、今と目標を同じページで並べられるようにする。
+- 新しい部品や入力の方法（バー付きの数値、色のピッカーなど）は ui-lab の中の試作の component として作る。kit の model（`number-field-model.ts` など）は読み込んで使ってよいが変えない。
+- 向きは ui-lab → desktop の一方だけ。desktop から ui-lab を import しない。
+- テストは見た目の確認だけにする。ページが描画できることを vitest で確かめる程度で、操作のテストは書かない。
+- 確かめた見た目は、後で kit へ移す（別の計画）。
+
+## 受け入れ条件
+
+- `npm run dev -w @render-riff/ui-lab` でブラウザ用のページが開く。Electron は起動しない。
+- ページに今と目標を並べて出す。対象は kit の Button、TextField、NumberField、Slider、Select、Checkbox / Toggle、ColorField、Chip、Section、Tabs と、Inspector の数行の例。
+- 試作の NumberField（バー、◂ ▸、ドラッグ中の目盛りの帯、ƒ の式入力、スナップのボタン）を ui-lab に作る。
+- `apps/desktop` の差分が無い。`harness check --since` が通る。
+
+## タスク
+
+| ID | 内容 | 状態 |
+|---|---|---|
+| UL1 | ui-lab の土台、目標のトークンと kit の上書き、今と目標の比較ページ、試作の NumberField | 進行中 |
+| UL2 | 試作の入力部品（色のピッカー、TextField の消す / 間違いの表示、Select、2〜4 択、Chip の追加） | 未着手 |
+
+## 決定ログ
+
+- 2026-12-15: ユーザーが「実際の component で、実際のコードに影響しないよう切り出して、モックとして確かめたい。テストは見た目だけでよい」とした。Storybook は入れない方針（handoff の「後で決める」）なので、Vite の小さなページにした。
+
+## 進捗
+
+- 2026-12-15: 計画を書いた。

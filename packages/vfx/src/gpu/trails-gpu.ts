@@ -27,271 +27,293 @@ export interface TrailsStats {
   /** Events dropped last frame (event buffer full). */
   dropped: number | null;
 }
-
-export class TrailsGpu {
-  private readonly extLayout: GPUBindGroupLayout;
-  private readonly prepLayout: GPUBindGroupLayout;
-  private readonly renderLayout: GPUBindGroupLayout;
-  private readonly ev: [GPUBuffer, GPUBuffer];
-  private readonly state: GPUBuffer;
-  private readonly points: GPUBuffer;
-  private readonly statsRead: GPUBuffer;
-  private readonly prepP: GPUComputePipeline;
-  private readonly consumeP: GPUComputePipeline;
-  private readonly sweepP: GPUComputePipeline;
-  private renderP: { key: string; pipeline: GPURenderPipeline } | null = null;
+export type TrailsGpu = {
+  extLayout: GPUBindGroupLayout;
+  prepLayout: GPUBindGroupLayout;
+  renderLayout: GPUBindGroupLayout;
+  ev: [GPUBuffer, GPUBuffer];
+  state: GPUBuffer;
+  points: GPUBuffer;
+  statsRead: GPUBuffer;
+  prepP: GPUComputePipeline;
+  consumeP: GPUComputePipeline;
+  sweepP: GPUComputePipeline;
+  renderP: { key: string; pipeline: GPURenderPipeline } | null;
   /** ext[p]: events are written into ev[p], consumed from ev[1 - p]. */
-  private ext: [GPUBindGroup, GPUBindGroup];
-  private prep: [GPUBindGroup, GPUBindGroup];
-  private renderBind: { camera: GPUBuffer; group: GPUBindGroup } | null = null;
-  private parity = 1;
-  private copied = false;
-  private mapping = false;
-  private dead = false;
-  private stats: TrailsStats;
+  ext: [GPUBindGroup, GPUBindGroup];
+  prep: [GPUBindGroup, GPUBindGroup];
+  renderBind: { camera: GPUBuffer; group: GPUBindGroup } | null;
+  parity: number;
+  copied: boolean;
+  mapping: boolean;
+  dead: boolean;
+  stats: TrailsStats;
+  readonly device: GPUDevice;
+  readonly label: string;
+  readonly shaders: TrailShaders;
+  readonly laneBuf: GPUBuffer;
+  readonly args: GPUBuffer;
+};
 
-  constructor(
-    private readonly device: GPUDevice,
-    private readonly label: string,
-    readonly shaders: TrailShaders,
-    private readonly laneBuf: GPUBuffer,
-    private readonly args: GPUBuffer,
-  ) {
-    const c = shaders.config;
-    const S = GPUBufferUsage.STORAGE;
-    const D = GPUBufferUsage.COPY_DST;
-    const buf = (name: string, size: number, usage: number) =>
-      device.createBuffer({ label: `${label} ${name}`, size, usage });
-    this.ev = [
-      buf('events A', eventBufferBytes(c.eventCapacity), S | D | GPUBufferUsage.COPY_SRC),
-      buf('events B', eventBufferBytes(c.eventCapacity), S | D | GPUBufferUsage.COPY_SRC),
-    ];
-    this.state = buf('strip state', stripStateBytes(c.stripCount), S | D | GPUBufferUsage.COPY_SRC);
-    this.points = buf('strip points', stripPointsBytes(c), S | D);
-    this.statsRead = buf('trails stats', 16, GPUBufferUsage.MAP_READ | D);
-    this.stats = { strips: 0, stripCapacity: c.stripCount, events: 0, dropped: 0 };
-
-    // Strip state: free = n, freeList[i] = n - 1 - i (trails.ts StripPoolSim mirrors this).
-    const o = stripStateOffsets(c.stripCount);
-    const init = new Uint32Array(stripStateBytes(c.stripCount) / 4);
-    init[o.free / 4] = c.stripCount;
-    for (let i = 0; i < c.stripCount; i++) init[o.freeList / 4 + i] = c.stripCount - 1 - i;
-    device.queue.writeBuffer(this.state, 0, init);
-
-    const sto = (
-      binding: number,
-      visibility: number,
-      readOnly = false,
-    ): GPUBindGroupLayoutEntry => ({
-      binding,
-      visibility,
-      buffer: { type: readOnly ? 'read-only-storage' : 'storage' },
+export function createTrailsGpu(
+  device: GPUDevice,
+  label: string,
+  shaders: TrailShaders,
+  laneBuf: GPUBuffer,
+  args: GPUBuffer,
+): TrailsGpu {
+  const self = {
+    renderP: null,
+    renderBind: null,
+    parity: 1,
+    copied: false,
+    mapping: false,
+    dead: false,
+    device,
+    label,
+    shaders,
+    laneBuf,
+    args,
+  } as TrailsGpu;
+  const c = shaders.config;
+  const S = GPUBufferUsage.STORAGE;
+  const D = GPUBufferUsage.COPY_DST;
+  const buf = (name: string, size: number, usage: number) =>
+    device.createBuffer({ label: `${label} ${name}`, size, usage });
+  self.ev = [
+    buf('events A', eventBufferBytes(c.eventCapacity), S | D | GPUBufferUsage.COPY_SRC),
+    buf('events B', eventBufferBytes(c.eventCapacity), S | D | GPUBufferUsage.COPY_SRC),
+  ];
+  self.state = buf('strip state', stripStateBytes(c.stripCount), S | D | GPUBufferUsage.COPY_SRC);
+  self.points = buf('strip points', stripPointsBytes(c), S | D);
+  self.statsRead = buf('trails stats', 16, GPUBufferUsage.MAP_READ | D);
+  self.stats = { strips: 0, stripCapacity: c.stripCount, events: 0, dropped: 0 };
+  const o = stripStateOffsets(c.stripCount);
+  const init = new Uint32Array(stripStateBytes(c.stripCount) / 4);
+  init[o.free / 4] = c.stripCount;
+  for (let i = 0; i < c.stripCount; i++) init[o.freeList / 4 + i] = c.stripCount - 1 - i;
+  device.queue.writeBuffer(self.state, 0, init);
+  const sto = (binding: number, visibility: number, readOnly = false): GPUBindGroupLayoutEntry => ({
+    binding,
+    visibility,
+    buffer: { type: readOnly ? 'read-only-storage' : 'storage' },
+  });
+  const uni = (binding: number, visibility: number): GPUBindGroupLayoutEntry => ({
+    binding,
+    visibility,
+    buffer: { type: 'uniform' },
+  });
+  self.extLayout = device.createBindGroupLayout({
+    label: `${label} trails ext`,
+    entries: [
+      sto(TB.evW, C),
+      sto(TB.evR, C),
+      sto(TB.stripState, C),
+      sto(TB.stripPoints, C),
+      uni(TB.lane, C),
+    ],
+  });
+  self.prepLayout = device.createBindGroupLayout({
+    label: `${label} trails prep`,
+    entries: [sto(TB_PREP.evW, C), sto(TB_PREP.evR, C), sto(TB_PREP.args, C)],
+  });
+  self.renderLayout = device.createBindGroupLayout({
+    label: `${label} trails render`,
+    entries: [
+      uni(TB_RENDER.cam, V),
+      uni(TB_RENDER.lane, V),
+      sto(TB_RENDER.stripState, V, true),
+      sto(TB_RENDER.stripPoints, V, true),
+    ],
+  });
+  const compute = (name: string, code: string, layout: GPUBindGroupLayout) =>
+    device.createComputePipeline({
+      label: `${label} trails ${name}`,
+      layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+      compute: {
+        module: device.createShaderModule({ label: `${label} trails ${name}`, code }),
+        entryPoint: 'main',
+      },
     });
-    const uni = (binding: number, visibility: number): GPUBindGroupLayoutEntry => ({
-      binding,
-      visibility,
-      buffer: { type: 'uniform' },
-    });
-    this.extLayout = device.createBindGroupLayout({
-      label: `${label} trails ext`,
+  self.prepP = compute('evPrepare', shaders.evPrepare, self.prepLayout);
+  self.consumeP = compute('consume', shaders.consume, self.extLayout);
+  self.sweepP = compute('sweep', shaders.sweep, self.extLayout);
+  const prepGroup = (w: GPUBuffer, r: GPUBuffer) =>
+    device.createBindGroup({
+      layout: self.prepLayout,
       entries: [
-        sto(TB.evW, C),
-        sto(TB.evR, C),
-        sto(TB.stripState, C),
-        sto(TB.stripPoints, C),
-        uni(TB.lane, C),
+        { binding: TB_PREP.evW, resource: { buffer: w } },
+        { binding: TB_PREP.evR, resource: { buffer: r } },
+        { binding: TB_PREP.args, resource: { buffer: self.args } },
       ],
     });
-    this.prepLayout = device.createBindGroupLayout({
-      label: `${label} trails prep`,
-      entries: [sto(TB_PREP.evW, C), sto(TB_PREP.evR, C), sto(TB_PREP.args, C)],
-    });
-    this.renderLayout = device.createBindGroupLayout({
-      label: `${label} trails render`,
+  self.prep = [prepGroup(self.ev[0], self.ev[1]), prepGroup(self.ev[1], self.ev[0])];
+  const extGroup = (w: GPUBuffer, r: GPUBuffer) =>
+    device.createBindGroup({
+      layout: self.extLayout,
       entries: [
-        uni(TB_RENDER.cam, V),
-        uni(TB_RENDER.lane, V),
-        sto(TB_RENDER.stripState, V, true),
-        sto(TB_RENDER.stripPoints, V, true),
+        { binding: TB.evW, resource: { buffer: w } },
+        { binding: TB.evR, resource: { buffer: r } },
+        { binding: TB.stripState, resource: { buffer: self.state } },
+        { binding: TB.stripPoints, resource: { buffer: self.points } },
+        { binding: TB.lane, resource: { buffer: self.laneBuf } },
       ],
     });
-    const compute = (name: string, code: string, layout: GPUBindGroupLayout) =>
-      device.createComputePipeline({
-        label: `${label} trails ${name}`,
-        layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
-        compute: {
-          module: device.createShaderModule({ label: `${label} trails ${name}`, code }),
-          entryPoint: 'main',
-        },
-      });
-    this.prepP = compute('evPrepare', shaders.evPrepare, this.prepLayout);
-    this.consumeP = compute('consume', shaders.consume, this.extLayout);
-    this.sweepP = compute('sweep', shaders.sweep, this.extLayout);
-    const prepGroup = (w: GPUBuffer, r: GPUBuffer) =>
-      device.createBindGroup({
-        layout: this.prepLayout,
+  self.ext = [extGroup(self.ev[0], self.ev[1]), extGroup(self.ev[1], self.ev[0])];
+  return self;
+}
+
+export function getStatsTrailsGpu(self: TrailsGpu): TrailsStats {
+  return { ...self.stats };
+}
+
+/** Start of the lane's compute pass: swap the event buffers and prepare the consumer args. */
+export function beginFrameTrailsGpu(self: TrailsGpu, pass: GPUComputePassEncoder): void {
+  self.parity = 1 - self.parity;
+  pass.setPipeline(self.prepP);
+  pass.setBindGroup(0, self.prep[self.parity]!);
+  pass.dispatchWorkgroups(1);
+}
+
+/**
+ * Group-1 layout entries the post / spawn kernels need (bindings TB.*; the lane merges them with
+ * its shared buffers, see EXT_GROUP in codegen.ts): post writes events + strip state, spawn only
+ * the strip state (AllocStrip). Storage buffer limit: 2 / 1 on top of group 0.
+ */
+export function kernelLayoutEntriesTrailsGpu(
+  self: TrailsGpu,
+  kernel: 'post' | 'spawn',
+): GPUBindGroupLayoutEntry[] {
+  const e = (binding: number): GPUBindGroupLayoutEntry => ({
+    binding,
+    visibility: C,
+    buffer: { type: 'storage' },
+  });
+  return kernel === 'post' ? [e(TB.evW), e(TB.stripState)] : [e(TB.stripState)];
+}
+
+/** The matching resources for this frame's event-buffer parity (evW swaps every frame). */
+export function kernelResourcesTrailsGpu(
+  self: TrailsGpu,
+  kernel: 'post' | 'spawn',
+): { binding: number; buffer: GPUBuffer }[] {
+  const st = { binding: TB.stripState, buffer: self.state };
+  return kernel === 'post' ? [{ binding: TB.evW, buffer: self.ev[self.parity]! }, st] : [st];
+}
+
+/** Consume last frame's events into the strip rings (after post). */
+export function consumeTrailsGpu(self: TrailsGpu, pass: GPUComputePassEncoder): void {
+  pass.setPipeline(self.consumeP);
+  pass.setBindGroup(0, self.ext[self.parity]!);
+  pass.dispatchWorkgroupsIndirect(self.args, ARGS.consume);
+}
+
+/** Return finished strips to the free stack (after spawn). */
+export function sweepTrailsGpu(self: TrailsGpu, pass: GPUComputePassEncoder): void {
+  pass.setPipeline(self.sweepP);
+  pass.setBindGroup(0, self.ext[self.parity]!);
+  pass.dispatchWorkgroups(Math.ceil(self.shaders.config.stripCount / TRAIL_WORKGROUP));
+}
+
+function renderPipelineTrailsGpu(self: TrailsGpu, t: FrameTargets): GPURenderPipeline {
+  const key = `${t.colorFormat}/${t.depthFormat}`;
+  if (self.renderP?.key === key) return self.renderP.pipeline;
+  const module = self.device.createShaderModule({
+    label: `${self.label} trails render`,
+    code: self.shaders.render,
+  });
+  const blend: GPUBlendState =
+    self.shaders.blend === 'additive'
+      ? {
+          color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
+          alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
+        }
+      : {
+          color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+          alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+        };
+  const pipeline = self.device.createRenderPipeline({
+    label: `${self.label} trails render`,
+    layout: self.device.createPipelineLayout({ bindGroupLayouts: [self.renderLayout] }),
+    vertex: { module, entryPoint: 'vs' },
+    fragment: { module, entryPoint: 'fs', targets: [{ format: t.colorFormat, blend }] },
+    primitive: { topology: 'triangle-list' },
+    // Depth-tested against min(CG, real); additive ribbons never write depth.
+    depthStencil: {
+      format: t.depthFormat,
+      depthWriteEnabled: self.shaders.blend === 'alpha',
+      depthCompare: 'less',
+    },
+  });
+  self.renderP = { key, pipeline };
+  return pipeline;
+}
+
+/** The ribbon draw: strips x (points - 1) segments, culled in the vertex shader when unused. */
+export function encodeDrawTrailsGpu(
+  self: TrailsGpu,
+  encoder: GPUCommandEncoder,
+  targets: FrameTargets,
+  camera: GPUBuffer,
+): void {
+  if (self.renderBind?.camera !== camera) {
+    self.renderBind = {
+      camera,
+      group: self.device.createBindGroup({
+        layout: self.renderLayout,
         entries: [
-          { binding: TB_PREP.evW, resource: { buffer: w } },
-          { binding: TB_PREP.evR, resource: { buffer: r } },
-          { binding: TB_PREP.args, resource: { buffer: this.args } },
+          { binding: TB_RENDER.cam, resource: { buffer: camera } },
+          { binding: TB_RENDER.lane, resource: { buffer: self.laneBuf } },
+          { binding: TB_RENDER.stripState, resource: { buffer: self.state } },
+          { binding: TB_RENDER.stripPoints, resource: { buffer: self.points } },
         ],
-      });
-    this.prep = [prepGroup(this.ev[0], this.ev[1]), prepGroup(this.ev[1], this.ev[0])];
-    const extGroup = (w: GPUBuffer, r: GPUBuffer) =>
-      device.createBindGroup({
-        layout: this.extLayout,
-        entries: [
-          { binding: TB.evW, resource: { buffer: w } },
-          { binding: TB.evR, resource: { buffer: r } },
-          { binding: TB.stripState, resource: { buffer: this.state } },
-          { binding: TB.stripPoints, resource: { buffer: this.points } },
-          { binding: TB.lane, resource: { buffer: this.laneBuf } },
-        ],
-      });
-    this.ext = [extGroup(this.ev[0], this.ev[1]), extGroup(this.ev[1], this.ev[0])];
+      }),
+    };
   }
+  const rp = beginLoadPass(encoder, targets, `${self.label} trails output`);
+  rp.setPipeline(renderPipelineTrailsGpu(self, targets));
+  rp.setBindGroup(0, self.renderBind.group);
+  rp.draw(self.shaders.vertsPerStrip, self.shaders.config.stripCount);
+  rp.end();
+}
 
-  getStats(): TrailsStats {
-    return { ...this.stats };
+/** Counter readback (4 Hz, same cadence as the lane's): free strips + this frame's events. */
+export function copyStatsTrailsGpu(self: TrailsGpu, encoder: GPUCommandEncoder): void {
+  if (self.mapping || self.dead) {
+    self.copied = false;
+    return;
   }
+  // ev[parity] is the buffer written this frame: [count, dropped].
+  encoder.copyBufferToBuffer(self.state, 0, self.statsRead, 0, 4);
+  encoder.copyBufferToBuffer(self.ev[self.parity]!, 0, self.statsRead, 4, 8);
+  self.copied = true;
+}
 
-  /** Start of the lane's compute pass: swap the event buffers and prepare the consumer args. */
-  beginFrame(pass: GPUComputePassEncoder): void {
-    this.parity = 1 - this.parity;
-    pass.setPipeline(this.prepP);
-    pass.setBindGroup(0, this.prep[this.parity]!);
-    pass.dispatchWorkgroups(1);
-  }
+export function afterSubmitTrailsGpu(self: TrailsGpu): void {
+  if (!self.copied) return;
+  self.copied = false;
+  self.mapping = true;
+  const read = self.statsRead;
+  const cap = self.shaders.config.stripCount;
+  const evCap = self.shaders.config.eventCapacity;
+  read.mapAsync(GPUMapMode.READ).then(
+    () => {
+      if (self.dead) return;
+      const u = new Uint32Array(read.getMappedRange().slice(0));
+      read.unmap();
+      self.stats.strips = cap - Math.min(u[0] ?? 0, cap);
+      self.stats.events = Math.min(u[1] ?? 0, evCap);
+      self.stats.dropped = u[2] ?? 0;
+      self.mapping = false;
+    },
+    () => {
+      self.mapping = false;
+    },
+  );
+}
 
-  /**
-   * Group-1 layout entries the post / spawn kernels need (bindings TB.*; the lane merges them with
-   * its shared buffers, see EXT_GROUP in codegen.ts): post writes events + strip state, spawn only
-   * the strip state (AllocStrip). Storage buffer limit: 2 / 1 on top of group 0.
-   */
-  kernelLayoutEntries(kernel: 'post' | 'spawn'): GPUBindGroupLayoutEntry[] {
-    const e = (binding: number): GPUBindGroupLayoutEntry => ({
-      binding,
-      visibility: C,
-      buffer: { type: 'storage' },
-    });
-    return kernel === 'post' ? [e(TB.evW), e(TB.stripState)] : [e(TB.stripState)];
-  }
-
-  /** The matching resources for this frame's event-buffer parity (evW swaps every frame). */
-  kernelResources(kernel: 'post' | 'spawn'): { binding: number; buffer: GPUBuffer }[] {
-    const st = { binding: TB.stripState, buffer: this.state };
-    return kernel === 'post' ? [{ binding: TB.evW, buffer: this.ev[this.parity]! }, st] : [st];
-  }
-
-  /** Consume last frame's events into the strip rings (after post). */
-  consume(pass: GPUComputePassEncoder): void {
-    pass.setPipeline(this.consumeP);
-    pass.setBindGroup(0, this.ext[this.parity]!);
-    pass.dispatchWorkgroupsIndirect(this.args, ARGS.consume);
-  }
-
-  /** Return finished strips to the free stack (after spawn). */
-  sweep(pass: GPUComputePassEncoder): void {
-    pass.setPipeline(this.sweepP);
-    pass.setBindGroup(0, this.ext[this.parity]!);
-    pass.dispatchWorkgroups(Math.ceil(this.shaders.config.stripCount / TRAIL_WORKGROUP));
-  }
-
-  private renderPipeline(t: FrameTargets): GPURenderPipeline {
-    const key = `${t.colorFormat}/${t.depthFormat}`;
-    if (this.renderP?.key === key) return this.renderP.pipeline;
-    const module = this.device.createShaderModule({
-      label: `${this.label} trails render`,
-      code: this.shaders.render,
-    });
-    const blend: GPUBlendState =
-      this.shaders.blend === 'additive'
-        ? {
-            color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
-            alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
-          }
-        : {
-            color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
-            alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
-          };
-    const pipeline = this.device.createRenderPipeline({
-      label: `${this.label} trails render`,
-      layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.renderLayout] }),
-      vertex: { module, entryPoint: 'vs' },
-      fragment: { module, entryPoint: 'fs', targets: [{ format: t.colorFormat, blend }] },
-      primitive: { topology: 'triangle-list' },
-      // Depth-tested against min(CG, real); additive ribbons never write depth.
-      depthStencil: {
-        format: t.depthFormat,
-        depthWriteEnabled: this.shaders.blend === 'alpha',
-        depthCompare: 'less',
-      },
-    });
-    this.renderP = { key, pipeline };
-    return pipeline;
-  }
-
-  /** The ribbon draw: strips x (points - 1) segments, culled in the vertex shader when unused. */
-  encodeDraw(encoder: GPUCommandEncoder, targets: FrameTargets, camera: GPUBuffer): void {
-    if (this.renderBind?.camera !== camera) {
-      this.renderBind = {
-        camera,
-        group: this.device.createBindGroup({
-          layout: this.renderLayout,
-          entries: [
-            { binding: TB_RENDER.cam, resource: { buffer: camera } },
-            { binding: TB_RENDER.lane, resource: { buffer: this.laneBuf } },
-            { binding: TB_RENDER.stripState, resource: { buffer: this.state } },
-            { binding: TB_RENDER.stripPoints, resource: { buffer: this.points } },
-          ],
-        }),
-      };
-    }
-    const rp = beginLoadPass(encoder, targets, `${this.label} trails output`);
-    rp.setPipeline(this.renderPipeline(targets));
-    rp.setBindGroup(0, this.renderBind.group);
-    rp.draw(this.shaders.vertsPerStrip, this.shaders.config.stripCount);
-    rp.end();
-  }
-
-  /** Counter readback (4 Hz, same cadence as the lane's): free strips + this frame's events. */
-  copyStats(encoder: GPUCommandEncoder): void {
-    if (this.mapping || this.dead) {
-      this.copied = false;
-      return;
-    }
-    // ev[parity] is the buffer written this frame: [count, dropped].
-    encoder.copyBufferToBuffer(this.state, 0, this.statsRead, 0, 4);
-    encoder.copyBufferToBuffer(this.ev[this.parity]!, 0, this.statsRead, 4, 8);
-    this.copied = true;
-  }
-
-  afterSubmit(): void {
-    if (!this.copied) return;
-    this.copied = false;
-    this.mapping = true;
-    const read = this.statsRead;
-    const cap = this.shaders.config.stripCount;
-    const evCap = this.shaders.config.eventCapacity;
-    read.mapAsync(GPUMapMode.READ).then(
-      () => {
-        if (this.dead) return;
-        const u = new Uint32Array(read.getMappedRange().slice(0));
-        read.unmap();
-        this.stats.strips = cap - Math.min(u[0] ?? 0, cap);
-        this.stats.events = Math.min(u[1] ?? 0, evCap);
-        this.stats.dropped = u[2] ?? 0;
-        this.mapping = false;
-      },
-      () => {
-        this.mapping = false;
-      },
-    );
-  }
-
-  dispose(): void {
-    if (this.dead) return;
-    this.dead = true;
-    for (const b of [...this.ev, this.state, this.points, this.statsRead]) b.destroy();
-  }
+export function disposeTrailsGpu(self: TrailsGpu): void {
+  if (self.dead) return;
+  self.dead = true;
+  for (const b of [...self.ev, self.state, self.points, self.statsRead]) b.destroy();
 }

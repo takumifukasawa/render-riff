@@ -36,6 +36,10 @@ async function speed(hook: Hook, frames: number): Promise<number> {
 }
 
 test.describe.configure({ mode: 'serial' });
+// A fresh app, not the shared one: the particle readbacks below depend on how long BASE_GLSL has
+// already run (it overflows to NaN after ~200 s; F406, fixtures.ts), and the shared app has been
+// running it since earlier specs applied it.
+test.use({ app: 'stage1' });
 
 // Every test starts from a known-good applied pipeline.
 test.beforeEach(async ({ hook }) => {
@@ -47,7 +51,7 @@ test.beforeEach(async ({ hook }) => {
 test('1. edit acceleration while running keeps particle state and changes the motion (Meta+Enter)', async ({
   hook,
 }) => {
-  const { page } = hook;
+  const { editor: page } = hook;
   await hook.waitFrames(20);
   const slow = await speed(hook, 30);
   const revBefore = (await hook.stats()).computeRevision;
@@ -70,6 +74,11 @@ test('1. edit acceleration while running keeps particle state and changes the mo
     return maxPosDelta(pa, pb) / Math.max(1, a1 - a0);
   };
   const rateBefore = await maxRate(10);
+  // Guard with a cause: non-finite state here is inherited, not made by the apply (F406).
+  expect(
+    (await hook.particles(8)).every(Number.isFinite),
+    'particle state is already non-finite before the apply (BASE_GLSL ran too long in this app)',
+  ).toBe(true);
   const f0 = (await hook.stats()).frames;
   const before = await hook.particles(8);
   await page.keyboard.press('Meta+Enter');
@@ -174,13 +183,17 @@ test('4. positionless pipeline error shows a panel entry (path/stage/message) an
   expect(d[0]!.stage).toBe('Pipeline');
   expect(d[0]!.path).toContain('acceleration.glsl');
   expect(d[0]!.message.length).toBeGreaterThan(0);
-  // Panel row is rendered with path, stage and message; the editor has no underline.
-  const row = hook.page.locator('li', { hasText: '(no source position)' });
+  // Panel row is rendered with path, stage and message; the editor has no underline. U08: the
+  // details open on demand over the dock (the error line is one fixed line)
+  await hook.editor.getByTestId('error-strip-details').click();
+  const row = hook.editor.locator('li', { hasText: '(no source position)' });
   await expect(row).toBeVisible();
   await expect(row).toContainText('Pipeline');
   await expect(row).toContainText('acceleration.glsl');
   await expect(row).toContainText(d[0]!.message.slice(0, 20));
   expect(await hook.underlines()).toEqual([]);
+  await hook.editor.getByTestId('error-strip-details').click(); // closed again, as found
+  await expect(row).toHaveCount(0);
 });
 
 test.describe('5. out-of-order / overlapping applies surface only the latest revision', () => {

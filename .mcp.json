@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "render-riff": {
+      "command": "node",
+      "args": ["--import", "tsx", "tools/rr-mcp/src/cli.ts"]
+    }
+  }
+}

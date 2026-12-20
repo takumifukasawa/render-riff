@@ -1,0 +1,42 @@
+{
+  "format": "render-riff.timeline",
+  "version": 1,
+  "tickResolution": 24000,
+  "displayRate": { "num": 60, "den": 1 },
+  "evaluation": "subFrame",
+  "duration": 96000,
+  "tracks": [
+    {
+      "id": "bloom-swell",
+      "kind": "param",
+      "param": "bloom.intensity",
+      "liveOverride": true,
+      "clips": [
+        {
+          "id": "bloom-clip",
+          "start": 24000,
+          "duration": 48000,
+          "easeIn": { "ticks": 12000, "ease": "sineInOut" },
+          "easeOut": { "ticks": 12000, "ease": "sineInOut" },
+          "preExtrapolation": "none",
+          "postExtrapolation": "none",
+          "curves": [
+            {
+              "keys": [
+                { "tick": 0, "value": 0.2, "interpolation": "linear" },
+                { "tick": 24000, "value": 1.5, "interpolation": "linear" },
+                { "tick": 48000, "value": 0.2, "interpolation": "linear" }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cube-visible",
+      "kind": "activation",
+      "binding": "MIDI Cube",
+      "clips": [{ "id": "cube-on", "start": 24000, "duration": 48000 }]
+    }
+  ]
+}

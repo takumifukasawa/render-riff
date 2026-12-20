@@ -1,4 +1,4 @@
-<!-- harness:begin v=1.12.0 -->
+<!-- harness:begin v=2.14.0 -->
 # エージェント運用の共通ルール（agent-harness 管理領域）
 
 このブロックは agent-harness が管理する。直したい場合は直してよいが、`harness diff` で差分を確認し上流へ戻すこと（詳細: `.agents/skills/harness-maintain/SKILL.md`）。
@@ -32,7 +32,7 @@
 
 ## 検証と報告
 
-- 実装後は `.harness/scripts/check.sh`（`harness check`。差分に関係する検査だけが回る）を回す。これが「完了」の客観条件。`on` で飛ばす検査があるプロジェクトでは、push の前に `harness check --full` で全部回す（push の関門が求める）。
+- 実装後は `harness check --since auto`（`.harness/scripts/check.sh`。このタスクで変わったファイルに関係する検査だけが回る。起点は既定ブランチから分かれた点か、既定ブランチの上ならコミットしていない変更。始めに `git rev-parse HEAD` を控えたなら `--since <その ref>`）を回す。これが「完了」の客観条件。ここで落ちた検査は自分の変更のせいとして直す。例外は、差分に関係なく毎回全体を見る検査（`on` の無いもの）の失敗のうち、`docs/tech-debt.md` に既知の失敗として載っているものだけで、これは切り分けずに完了報告に 1 行書く。全部回す `harness check --full` は、計画の最終レビューの前とリリースの前、それに push の関門が求めたとき（`checks.sh` に `PUSH_FULL_CHECK=always` があるプロジェクト）に回す。検査の後にテストだけを直したときは、直したテストと数秒で終わる検査（整形・lint・型）だけを回し直す。`--since auto` の検査をもう一度回すのは製品のコードを変えたときだけ。
 - 振る舞いを変えたらテストを足す（バグ修正は再現テストから）。テスト基盤が無い・書けないときは足さずに完了報告へ理由を 1 行書く。確認は求めない。
 - 結果は出力ごと報告する。失敗はそのまま伝え、スキップした検査は明言する。
 - 検査を通すためにテストや検査そのものを弱めない。必要なら理由を `docs/decisions/` に残して人間に判断を委ねる。
@@ -55,7 +55,7 @@
 ## やらないこと
 
 - 破壊的な git 操作（`push --force`、push 済みの履歴の書き換え、ブランチ削除）を指示なしに行わない。push していないコミットは書き換えてよい（push 前のレビューで直すときなど）。
-- 秘密情報・個人情報・機械識別子（端末の UDID、署名のチーム ID、端末名、LAN の IP。形では見分けられず機械では止まらないので、環境変数か実行時の取得にし、実装役への指示にも実物を書かない）をコミットしない。コミットメッセージにもコミットするファイルにも、claude.ai のリンク（`Claude-Session:` の行のセッションの URL、Artifact の URL など）を入れない（公開されうる履歴に ID が残る。Remote Control や Artifact を使うと付けるよう指示されることがある。push の関門が止める。`Co-Authored-By:` は付けてよい）。
+- 秘密情報・個人情報・機械識別子（端末の UDID、署名のチーム ID、端末名、LAN の IP。形では見分けられず機械では止まらないので、環境変数か実行時の取得にし、実装役への指示にも実物を書かない）をコミットしない。コミットメッセージにもコミットするファイルにも、claude.ai のリンク（`Claude-Session:` の行のセッションの URL、Artifact の URL など）を入れない（公開されうる履歴に ID が残る。Remote Control や Artifact を使うと付けるよう指示されることがある。push の関門が止める。前からファイルに残っているものは `doctor` が WARN で挙げるので、新しいコミットで外す。`Co-Authored-By:` は付けてよい）。
 - ハーネス管理ファイル（`.harness/manifest.json` に `managed` と記録されているもの）を黙って改変したまま放置しない。
 <!-- harness:end -->
 
@@ -67,4 +67,6 @@
 
 - **Electron must never take focus during agent work.** Launch it ONLY through the app's own entry points: `npm run dev` / `npm run dev:bg`, the e2e fixtures / `apps/desktop/e2e/run-check.sh`, `scripts/smoke-packaged.sh`, `scripts/measure.mjs`. Three layers keep it in the background: (1) on macOS these launchers run an `LSUIElement=true` copy of the Electron bundle (`scripts/electron-bg.mjs`, built by `postinstall` into `node_modules/.cache/render-riff/electron-bg/`; the packaged smoke patches a temp clone of the built .app), so macOS never activates it at launch; `npm run dev` uses the copy only in background mode, so a human outside Claude Code is unchanged; (2) the app's background mode (`CLAUDECODE` set or `RENDER_RIFF_BACKGROUND=1`) sets `app.setActivationPolicy('accessory')` and `showInactive`; (3) window ordering: `showInactive` does not activate the app but still orders the window above the user's windows on macOS, so background mode creates the window off-screen (right of every display, frameless + `enableLargerThanScreen` so macOS does not clamp it back) and appends Chromium switches that keep an occluded window rendering at full rate (`window-options.ts`). Never start Electron directly (`npx electron <file>`, ad-hoc main scripts, `open RenderRiff.app`, custom "hidden window" launchers): they bypass both layers and steal focus from the user. To look at a package example, use a dev flag inside the app or rely on tests. Suspect a steal? `bash scripts/frontmost-watch.sh -- <command>` samples the frontmost app AND the owner of the topmost on-screen window every 50 ms (exit 3 when either becomes Electron/RenderRiff).
 - Never put machine identifiers (device UDID / CoreDevice id, signing team id, device name, LAN IPs) into code, commits or implementer prompts; resolve them at runtime (`scripts/resolve-device.mjs`, `RENDER_RIFF_DEVICE`). The leak-audit hooks need a gitignored `.public-check.local` on each machine.
-- Parallel worktrees: create/remove with the Orca CLI; give each worktree its own Cargo `target` (do not symlink the main repo's).
+- New code uses plain data + functions, not classes (`type X = {...}`, `createX()`, `execX(x, ...)`): functions tree-shake and minify better (user preference, 2026-11-27). Existing classes are converted when a task touches them, or by a dedicated task.
+- Tests (check-tuning, decision 0039): write each test in the cheapest layer that can prove it (decision 0027: pure logic -> vitest next to the code; e2e only for cross-window / GPU / Electron wiring). While implementing, run one file and read only the failing lines: `npx vitest run <file> > "$TMPDIR/t.log" 2>&1; echo rc=$?; grep -nE 'FAIL|Error|✗' "$TMPDIR/t.log" | head -20`. One e2e spec alone, no smoke: `E2E_ONLY_SPECS=1 bash apps/desktop/e2e/run-check.sh e2e/<name>.spec.ts > "$TMPDIR/e.log" 2>&1; tail -5 "$TMPDIR/e.log"`. The task check at the end is `E2E_CHANGED_SPECS_ONLY=1 bash .harness/bin/harness check --task <ID> --since <start_commit>`.
+- Parallel worktrees: create/remove with the Orca CLI; give each worktree its own Cargo `target` (do not symlink the main repo's). Use the `worktree-task` skill (`scripts/agent/wt-new.sh` / `wt-setup.sh` / `wt-merge.sh`) instead of hand-built orca / merge command lines; launch the app for a look with the `dev-run` skill (`scripts/agent/dev-run.sh`).

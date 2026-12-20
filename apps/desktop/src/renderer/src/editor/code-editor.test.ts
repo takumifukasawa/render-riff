@@ -1,6 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CodeEditor } from './code-editor';
+import {
+  CodeEditor,
+  createCodeEditor,
+  mountCodeEditor,
+  onApplyCodeEditor,
+  onSaveCodeEditor,
+  editorViewCodeEditor,
+  destroyCodeEditor,
+  getDocCodeEditor,
+  setDocCodeEditor,
+} from './code-editor';
 
 let parent: HTMLElement;
 let ed: CodeEditor;
@@ -8,23 +18,23 @@ let ed: CodeEditor;
 function setup(doc = 'hello') {
   parent = document.createElement('div');
   document.body.append(parent);
-  ed = new CodeEditor();
-  ed.create(parent, doc);
+  ed = createCodeEditor();
+  mountCodeEditor(ed, parent, doc);
   const apply = vi.fn();
   const save = vi.fn();
-  ed.onApply(apply);
-  ed.onSave(save);
+  onApplyCodeEditor(ed, apply);
+  onSaveCodeEditor(ed, save);
   return { apply, save };
 }
 
 function key(init: KeyboardEventInit): KeyboardEvent {
   const ev = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
-  ed.editorView.contentDOM.dispatchEvent(ev);
+  editorViewCodeEditor(ed).contentDOM.dispatchEvent(ev);
   return ev;
 }
 
 afterEach(() => {
-  ed.destroy();
+  destroyCodeEditor(ed);
   parent.remove();
 });
 
@@ -37,7 +47,7 @@ describe('keys', () => {
     expect(apply).toHaveBeenCalledWith('abc');
     expect(save).not.toHaveBeenCalled();
     expect(a.defaultPrevented && b.defaultPrevented).toBe(true);
-    expect(ed.getDoc()).toBe('abc');
+    expect(getDocCodeEditor(ed)).toBe('abc');
   });
 
   it('Cmd+S saves only and prevents browser default', () => {
@@ -52,19 +62,19 @@ describe('keys', () => {
 describe('setDoc', () => {
   it('replaces text, keeps the cursor when it still fits, clamps otherwise', () => {
     setup('hello world');
-    ed.editorView.dispatch({ selection: { anchor: 5 } });
-    ed.setDoc('HELLO WORLD!');
-    expect(ed.getDoc()).toBe('HELLO WORLD!');
-    expect(ed.editorView.state.selection.main.head).toBe(5);
-    ed.editorView.dispatch({ selection: { anchor: 12 } });
-    ed.setDoc('ab');
-    expect(ed.editorView.state.selection.main.head).toBe(2);
+    editorViewCodeEditor(ed).dispatch({ selection: { anchor: 5 } });
+    setDocCodeEditor(ed, 'HELLO WORLD!');
+    expect(getDocCodeEditor(ed)).toBe('HELLO WORLD!');
+    expect(editorViewCodeEditor(ed).state.selection.main.head).toBe(5);
+    editorViewCodeEditor(ed).dispatch({ selection: { anchor: 12 } });
+    setDocCodeEditor(ed, 'ab');
+    expect(editorViewCodeEditor(ed).state.selection.main.head).toBe(2);
   });
 
   it('is safe to create/destroy twice (StrictMode)', () => {
     setup();
-    ed.destroy();
-    ed.create(parent, 'again');
-    expect(ed.getDoc()).toBe('again');
+    destroyCodeEditor(ed);
+    mountCodeEditor(ed, parent, 'again');
+    expect(getDocCodeEditor(ed)).toBe('again');
   });
 });

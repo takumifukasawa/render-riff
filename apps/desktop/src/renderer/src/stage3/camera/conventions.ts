@@ -5,14 +5,12 @@
  * ARKit (wire, `meta.conventions`): right-handed, +Y up, metres, the camera looks down its -Z
  * (x right, y up in camera space), matrices column-major (m[col*4+row]), images top-left origin.
  *
- * Renderer (decided here):
- * - **World space = ARKit world space** (right-handed, +Y up, metres). No axis flip: depth points,
- *   particles and the 3D grid all live in the frame of `cameraToWorld`.
- * - **View space = ARKit camera space** (x right, y up, looks down -Z). view = inverse(cameraToWorld).
- * - **Clip space = WebGPU**: x right, y up, depth z/w in 0..1 (near -> 0, far -> 1), w = -z_view.
- *   NDC (-1, -1) is the bottom-left of the render target.
- * - **Image / texture uv**: origin top-left, v down (ARKit images and WebGPU textures agree), so
- *   ndc.x = 2u - 1, ndc.y = 1 - 2v.
+ * Renderer: the clip-space convention (world, view, clip, uv, matrix order) is defined in
+ * `packages/scene/src/math.ts` (decision 0030 §2). The ARKit mapping decided here:
+ * - **World space = ARKit world space** (no axis flip): depth points, particles and the 3D grid all
+ *   live in the frame of `cameraToWorld`.
+ * - **View space = ARKit camera space**. view = inverse(cameraToWorld).
+ * - **Image uv**: ARKit images and the renderer's textures agree (top-left origin, v down).
  * - Intrinsics are in pixels of a referenceWidth x referenceHeight image (pixel centres at +0.5,
  *   uv = px / reference size). Pinhole: u_px = fx * x / -z + cx, v_px = cy - fy * y / -z.
  */

@@ -1,0 +1,49 @@
+/**
+ * EDITOR window: the document commands at window level (AI02, decision 0021 D). The scene edit +
+ * camera commands, Play, the project commands and the scene file commands are registered once when
+ * the page boots (editor-main.tsx), not by React components, so the external API's
+ * `commands.list` is the same whatever panels are open and before the App has rendered. UI-state
+ * commands (palette, tools, layout, panels) stay with their components.
+ */
+import { getWindowCommands } from './commands/window-commands';
+import { startEditorApplyCommand } from './editor/apply-command';
+import { getFunctionSessions } from './editor/functions/app-functions';
+import { dirtyIdsFunctionSessions } from './editor/functions/sessions';
+import { startSceneEditCommands } from './hierarchy/scene-edit-commands';
+import { registerTimelineCommands } from './commands/timeline-commands';
+import { registerTimelineEditCommands } from './timeline/commands';
+import { registerPlayCommands } from './play/play-commands';
+import { registerOutputStartCommand } from './ui/output-start';
+import { startProjectCommands } from './projects/project-commands';
+import { startSceneFileCommands } from './scene/scene-commands';
+
+let stop: (() => void) | null = null;
+
+/** Registers them once (idempotent). Returns the function that removes them (tests). */
+export function startEditorDocumentCommands(): () => void {
+  if (stop) return stop;
+  const reg = getWindowCommands();
+  const offs = [
+    // SC03: scene undo / redo, delete, duplicate, rename, add; C401 cameras (commands/keymap.ts)
+    startSceneEditCommands(reg),
+    // P404 (C403's Restart = Stop + Play)
+    registerPlayCommands(reg),
+    // OUT2: output.start (re-creates a closed output window)
+    registerOutputStartCommand(reg),
+    // TL10: timeline.play / pause / stop / seek / preview (0028 §6)
+    registerTimelineCommands(reg),
+    // TB5: timeline.undo / redo / addKey / deleteSelection / stepFrame / goTo* / frameAll / playPause
+    registerTimelineEditCommands(reg),
+    // PJ02: File > New / Open / Open Recent (decision 0016); unsaved shader text asks before a switch
+    startProjectCommands(reg, () => dirtyIdsFunctionSessions(getFunctionSessions())),
+    // R704: editor.apply {function?, text?} (Cmd/Ctrl+Enter, the Apply button, the API)
+    startEditorApplyCommand(reg),
+    // PB03: Open Scene... / New Scene... (switch scenes inside the project)
+    startSceneFileCommands(reg),
+  ];
+  stop = () => {
+    for (const off of offs) off();
+    stop = null;
+  };
+  return stop;
+}

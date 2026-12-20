@@ -4,7 +4,13 @@ import {
   CLIP_HEADER_BYTES,
   CLIP_INDEX_ENTRY_BYTES,
   CLIP_TRAILER_BYTES,
-  ClipWriter,
+  createClipWriter,
+  readClipFrame,
+  clipDurationSeconds,
+  clipFrames,
+  appendClipFrame,
+  finishClipWriter,
+  startClipWriter,
   bytesSource,
   encodeClipHeader,
   openClip,
@@ -30,21 +36,21 @@ function payload(id: number, sessionId?: string): Uint8Array {
 
 async function writeClip(n: number, finish = true): Promise<Uint8Array> {
   const chunks: Uint8Array[] = [];
-  const w = new ClipWriter({
+  const w = createClipWriter({
     write: (b) => {
       chunks.push(b.slice());
       return Promise.resolve();
     },
   });
   for (let i = 0; i < n; i++) {
-    await w.appendFrame(payload(i + 5), {
+    await appendClipFrame(w, payload(i + 5), {
       frameId: i + 5,
       arkit: 100 + (i + 5) / 30,
       receivedAt: 5000 + i,
     });
   }
-  if (finish) await w.finish();
-  else await w.start();
+  if (finish) await finishClipWriter(w);
+  else await startClipWriter(w);
   const out = new Uint8Array(chunks.reduce((a, c) => a + c.length, 0));
   let p = 0;
   for (const c of chunks) {
@@ -119,8 +125,8 @@ describe('rrclip (crafted index entries)', () => {
     full[CLIP_HEADER_BYTES + 4] = 2; // kind: ping, with an intact index
     const r = await openClip(bytesSource(full));
     expect(r.recovered).toBe(false);
-    await expect(r.readFrame(0)).rejects.toThrow(/not a frame/);
-    await expect(r.readFrame(1)).resolves.toBeTruthy();
+    await expect(readClipFrame(r, 0)).rejects.toThrow(/not a frame/);
+    await expect(readClipFrame(r, 1)).resolves.toBeTruthy();
   });
 
   it('readFrame refuses an entry whose size disagrees with the message length', async () => {
@@ -129,7 +135,7 @@ describe('rrclip (crafted index entries)', () => {
     const sz = new DataView(full.buffer).getUint32(indexAt + 8, true);
     new DataView(full.buffer).setUint32(indexAt + 8, sz - 4, true);
     const r = await openClip(bytesSource(full));
-    await expect(r.readFrame(0)).rejects.toThrow(/not a frame/);
+    await expect(readClipFrame(r, 0)).rejects.toThrow(/not a frame/);
   });
 });
 
@@ -142,14 +148,14 @@ describe('rrclip', () => {
     expect(r.entries.map((e) => e.frameId)).toEqual([5, 6, 7, 8]);
     expect(r.entries[2]!.receivedAt).toBe(5002);
     expect(r.entries[0]!.offset).toBe(CLIP_HEADER_BYTES);
-    expect(r.durationSeconds).toBeCloseTo(3 / 30);
-    const f = await r.readFrame(2);
+    expect(clipDurationSeconds(r)).toBeCloseTo(3 / 30);
+    const f = await readClipFrame(r, 2);
     expect(f.payload).toEqual(payload(7));
     expect(decodeFramePayload(f.payload).meta.frameId).toBe(7);
     const ids: number[] = [];
-    for await (const fr of r.frames(1)) ids.push(fr.entry.frameId);
+    for await (const fr of clipFrames(r, 1)) ids.push(fr.entry.frameId);
     expect(ids).toEqual([6, 7, 8]);
-    await expect(r.readFrame(4)).rejects.toThrow(RangeError);
+    await expect(readClipFrame(r, 4)).rejects.toThrow(RangeError);
   });
 
   it('stores messages verbatim (wire bytes)', async () => {
@@ -176,7 +182,7 @@ describe('rrclip', () => {
     const r = await openClip(bytesSource(noFooter));
     expect(r.recovered).toBe(true);
     expect(r.entries.map((e) => e.frameId)).toEqual([5, 6, 7]);
-    expect((await r.readFrame(1)).payload).toEqual(payload(6));
+    expect((await readClipFrame(r, 1)).payload).toEqual(payload(6));
   });
 
   it('ignores a partially written last message', async () => {

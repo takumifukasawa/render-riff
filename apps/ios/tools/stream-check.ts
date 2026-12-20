@@ -14,7 +14,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import {
-  MessageReader,
+  createMessageReader,
+  pushMessageReader,
   decodeMessage,
   encodeControlMessage,
   estimateClockOffset,
@@ -161,7 +162,7 @@ async function main() {
   const send = (m: Parameters<typeof encodeControlMessage>[0]) =>
     sock.write(encodeControlMessage(m));
 
-  const reader = new MessageReader();
+  const reader = createMessageReader();
   const pongs: ClockSample[] = [];
   const arrivals: number[] = [];
   const sentAts: number[] = [];
@@ -177,7 +178,8 @@ async function main() {
 
   sock.on('data', (chunk: Buffer) => {
     const now = Date.now();
-    for (const raw of reader.push(
+    for (const raw of pushMessageReader(
+      reader,
       new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength),
     )) {
       const m = decodeMessage(raw);

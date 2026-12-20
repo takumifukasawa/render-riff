@@ -40,11 +40,13 @@ export const vjTheme = EditorView.theme({
   '.cm-lintRange-error': {
     backgroundImage: 'none',
     textDecoration: 'underline wavy var(--vj-error-underline)',
+    // token-exempt: audience-layer editor theme (CodeMirror), not operator UI
     textUnderlineOffset: '3px',
   },
   '.cm-tooltip': {
     backgroundColor: 'var(--vj-tooltip-bg)',
     color: 'var(--vj-fg)',
+    // token-exempt: audience-layer editor theme (CodeMirror), not operator UI
     border: '1px solid var(--vj-gutter)',
   },
 });

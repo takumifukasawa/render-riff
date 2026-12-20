@@ -1,5 +1,6 @@
 // WGSL for the stage-3 background pass and the M2 occlusion cube. Both read the shared Camera block.
 // The math mirrors depth.ts / stochastic.ts (tested there); keep them in step.
+import { SRGB_WGSL } from '@render-riff/gpu-pass';
 import { CAMERA_WGSL } from '../camera/uniforms';
 
 /** Bit-exact mirror of stochastic.ts `pcgHash` / `hash01`. */
@@ -38,6 +39,7 @@ struct BgParams {
  */
 export const BACKGROUND_WGSL = /* wgsl */ `
 ${CAMERA_WGSL}
+${SRGB_WGSL}
 ${BG_PARAMS_WGSL}
 ${HASH_WGSL}
 @group(0) @binding(0) var<uniform> cam: Camera;
@@ -90,11 +92,13 @@ fn usableDepth(d: f32, confidence: f32) -> bool {
     z = clamp(zc / wc, 0.0, 1.0);
   }
 
+  // capture rgb is bound through an rgba8unorm-srgb view: already linear (T405)
   var c = textureSampleLevel(rgbTex, linearSampler, s, 0.0).rgb;
+  // debug colours are sRGB-authored: linearised for the linear scene
   if (bp.debug == 1u) {
-    c = select(vec3f(0.8, 0.05, 0.05), vec3f(1.0 - clamp(d / 5.0, 0.0, 1.0)), usable);
+    c = srgbToLinear(select(vec3f(0.8, 0.05, 0.05), vec3f(1.0 - clamp(d / 5.0, 0.0, 1.0)), usable));
   } else if (bp.debug == 2u) {
-    c = select(vec3f(0.25, 0.0, 0.0), select(vec3f(1.0), vec3f(1.0, 0.3, 0.9), mask > 0.5), z < 1.0);
+    c = srgbToLinear(select(vec3f(0.25, 0.0, 0.0), select(vec3f(1.0), vec3f(1.0, 0.3, 0.9), mask > 0.5), z < 1.0));
   }
   var o: FsOut;
   o.color = vec4f(c, mask);
@@ -103,7 +107,31 @@ fn usableDepth(d: f32, confidence: f32) -> bool {
 }
 `;
 
-/** M2 cube: opaque, Lambert + ambient with a fixed world light. */
+/**
+ * T414: the background as a G-buffer writer (decision 0011 #19 "background as unlit id"): the
+ * same shader with the three G-buffer outputs (gpu-pass gbuffer.ts) set to the unlit values
+ * (shading id 0, velocity 0), so where the real image wins the depth test the deferred lighting
+ * leaves its colour alone. `scene` alpha keeps the person mask.
+ */
+function withGBuffer(wgsl: string): string {
+  const out = 'struct FsOut { @location(0) color: vec4f, @builtin(frag_depth) depth: f32 };';
+  const end = '  o.depth = z;\n';
+  if (!wgsl.includes(out) || !wgsl.includes(end))
+    throw new Error('background shader: G-buffer variant anchors not found');
+  return wgsl
+    .replace(
+      out,
+      'struct FsOut { @location(0) color: vec4f, @location(1) albedo: vec4f, @location(2) normal: vec4f, @location(3) velocity: vec2f, @builtin(frag_depth) depth: f32 };',
+    )
+    .replace(
+      end,
+      `${end}  o.albedo = vec4f(0.0);\n  o.normal = vec4f(0.0, 0.0, 1.0, 0.0);\n  o.velocity = vec2f(0.0);\n`,
+    );
+}
+
+export const BACKGROUND_GBUFFER_WGSL = withGBuffer(BACKGROUND_WGSL);
+
+/** M2 cube: opaque, Lambert + ambient with a fixed world light. `cube.color` is uploaded linear. */
 export const CUBE_WGSL = /* wgsl */ `
 ${CAMERA_WGSL}
 struct Cube { model: mat4x4f, color: vec4f };

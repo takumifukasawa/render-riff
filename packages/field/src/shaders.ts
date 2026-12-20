@@ -9,7 +9,7 @@
  * - DEBUG_WGSL: slice heatmap (one quad across the box) and wire boxes for dense cells
  *   (line-list, 24 vertices per cell instance, cells below the threshold are clipped away).
  */
-import { CAMERA_WGSL } from '@render-riff/gpu-pass';
+import { CAMERA_WGSL, SRGB_WGSL } from '@render-riff/gpu-pass';
 import {
   FIELD_FIXED_SCALE,
   FIELD_MAX_ADD,
@@ -18,14 +18,8 @@ import {
 } from './fixed-point';
 import { FIELD_GRID_WGSL } from './layout';
 
-/** The editable fragment's default (GLSL, the `fieldUpdate` template). */
-export const DEFAULT_FIELD_UPDATE = `// Field update: return the new density of one cell (runs once per cell per frame).
-// Visible: time, deltaTime, decay, diffusion (field params, 1/s), cellSize, uvec3 cell, midi[16].
-float fieldUpdate(float density, float neighborMean, vec3 position, float time) {
-    float d = mix(density, neighborMean, 1.0 - exp(-diffusion * deltaTime));
-    return d * exp(-decay * deltaTime);
-}
-`;
+/** The editable fragment's default (GLSL, the `fieldUpdate` template): the catalogue's (`@render-riff/features` field.ts). */
+export { DEFAULT_FIELD_UPDATE } from '@render-riff/features';
 
 const f = (n: number) => n.toFixed(1);
 
@@ -33,6 +27,7 @@ export const BUILTIN_UPDATE_WGSL = /* wgsl */ `
 struct Params {
   originCell: vec4f, dims: vec4u, time: f32, deltaTime: f32, decay: f32, diffusion: f32,
   midiPacked: array<vec4f, 4>,
+  timelineTime: f32, timelineDeltaTime: f32,
 };
 @group(0) @binding(0) var<storage, read_write> src: array<u32>;
 @group(0) @binding(1) var<storage, read_write> dst: array<u32>;
@@ -120,6 +115,7 @@ ${FIELD_HELPERS_WGSL}
 
 export const DEBUG_WGSL = /* wgsl */ `
 ${CAMERA_WGSL}
+${SRGB_WGSL}
 ${FIELD_GRID_WGSL}
 struct Debug { axis: u32, mode: u32, r0: u32, r1: u32, position: f32, threshold: f32, range: f32, opacity: f32 };
 @group(0) @binding(0) var<uniform> cam: Camera;
@@ -163,7 +159,8 @@ fn sliceAxes() -> mat3x3f {
   let fe = vec2f(dot(f, a[0]), dot(f, a[1]));
   let edge = select(0.0, 0.35, any(fe < vec2f(0.04)) || any(fe > vec2f(0.96)));
   let alpha = dbg.opacity * clamp(0.06 + edge * 0.2 + sqrt(clamp(v, 0.0, 1.0)), 0.0, 1.0);
-  let rgb = heat(v) + vec3f(0.08);
+  // heat colours are sRGB-authored: linear for the scene, <= 1 (overlay, decision 0011 #14)
+  let rgb = srgbToLinear(min(heat(v) + vec3f(0.08), vec3f(1.0)));
   return vec4f(rgb * alpha, alpha);
 }
 @vertex fn vsBoxes(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
@@ -189,6 +186,6 @@ fn sliceAxes() -> mat3x3f {
   return o;
 }
 @fragment fn fsBoxes(i: VOut) -> @location(0) vec4f {
-  return vec4f(i.color.rgb * 0.9, 0.9);
+  return vec4f(srgbToLinear(i.color.rgb) * 0.9, 0.9);
 }
 `;

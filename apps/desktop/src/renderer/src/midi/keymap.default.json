@@ -1,0 +1,125 @@
+{
+  "$comment": "SC03 MIDI debug keymap (the shipped default). key = KeyboardEvent.key lower-cased. cc: channel 1..16, number 0..127, value 0..127, mode set (value on press) | momentary (value on press, 0 on release) | toggle (value / 0 on alternate presses). note: channel, number, velocity 1..127, mode momentary (on while held) | toggle. Number keys step slot 1 (ch1 cc16, the nanoKONTROL2 knob 1) from 0 to 127; j k l ; play C4 D4 E4 F4. Keys the Game view already uses (W A S D Q E F V C B O G H) are left free.",
+  "version": 1,
+  "keys": {
+    "0": {
+      "type": "cc",
+      "channel": 1,
+      "number": 16,
+      "value": 127,
+      "mode": "set"
+    },
+    "1": {
+      "type": "cc",
+      "channel": 1,
+      "number": 16,
+      "value": 0,
+      "mode": "set"
+    },
+    "2": {
+      "type": "cc",
+      "channel": 1,
+      "number": 16,
+      "value": 14,
+      "mode": "set"
+    },
+    "3": {
+      "type": "cc",
+      "channel": 1,
+      "number": 16,
+      "value": 28,
+      "mode": "set"
+    },
+    "4": {
+      "type": "cc",
+      "channel": 1,
+      "number": 16,
+      "value": 42,
+      "mode": "set"
+    },
+    "5": {
+      "type": "cc",
+      "channel": 1,
+      "number": 16,
+      "value": 56,
+      "mode": "set"
+    },
+    "6": {
+      "type": "cc",
+      "channel": 1,
+      "number": 16,
+      "value": 71,
+      "mode": "set"
+    },
+    "7": {
+      "type": "cc",
+      "channel": 1,
+      "number": 16,
+      "value": 85,
+      "mode": "set"
+    },
+    "8": {
+      "type": "cc",
+      "channel": 1,
+      "number": 16,
+      "value": 99,
+      "mode": "set"
+    },
+    "9": {
+      "type": "cc",
+      "channel": 1,
+      "number": 16,
+      "value": 113,
+      "mode": "set"
+    },
+    "t": {
+      "type": "cc",
+      "channel": 1,
+      "number": 17,
+      "value": 127,
+      "mode": "toggle"
+    },
+    "y": {
+      "type": "cc",
+      "channel": 1,
+      "number": 18,
+      "value": 127,
+      "mode": "momentary"
+    },
+    "j": {
+      "type": "note",
+      "channel": 1,
+      "number": 60,
+      "velocity": 100,
+      "mode": "momentary"
+    },
+    "k": {
+      "type": "note",
+      "channel": 1,
+      "number": 62,
+      "velocity": 100,
+      "mode": "momentary"
+    },
+    "l": {
+      "type": "note",
+      "channel": 1,
+      "number": 64,
+      "velocity": 100,
+      "mode": "momentary"
+    },
+    ";": {
+      "type": "note",
+      "channel": 1,
+      "number": 65,
+      "velocity": 100,
+      "mode": "momentary"
+    },
+    "n": {
+      "type": "note",
+      "channel": 1,
+      "number": 48,
+      "velocity": 100,
+      "mode": "toggle"
+    }
+  }
+}

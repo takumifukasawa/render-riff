@@ -89,117 +89,124 @@ function tokenize(xml: string): Token[] {
   if (xml.slice(last).trim() !== '') throw new Error('plist: trailing text');
   return out;
 }
+type Parser = {
+  i: number;
+  readonly t: Token[];
+};
 
-class Parser {
-  private i = 0;
-  constructor(private readonly t: Token[]) {}
+function createParser(t: Token[]): Parser {
+  const self: Parser = {
+    i: 0,
+    t,
+  };
+  return self;
+}
 
-  private next(): Token {
-    const tok = this.t[this.i++];
-    if (!tok) throw new Error('plist: unexpected end');
-    return tok;
+function nextParser(self: Parser): Token {
+  const tok = self.t[self.i++];
+  if (!tok) throw new Error('plist: unexpected end');
+  return tok;
+}
+
+function expectCloseParser(self: Parser, name: string): void {
+  const tok = nextParser(self);
+  if (tok.kind !== 'close' || tok.name !== name) throw new Error(`plist: expected </${name}>`);
+}
+
+/** Text content up to </name> (may be empty). */
+function textUntilCloseParser(self: Parser, name: string): string {
+  const tok = self.t[self.i];
+  let text = '';
+  if (tok?.kind === 'text') {
+    text = tok.text;
+    self.i++;
   }
+  expectCloseParser(self, name);
+  return text;
+}
 
-  private expectClose(name: string): void {
-    const tok = this.next();
-    if (tok.kind !== 'close' || tok.name !== name) throw new Error(`plist: expected </${name}>`);
-  }
-
-  /** Text content up to </name> (may be empty). */
-  private textUntilClose(name: string): string {
-    const tok = this.t[this.i];
-    let text = '';
-    if (tok?.kind === 'text') {
-      text = tok.text;
-      this.i++;
-    }
-    this.expectClose(name);
-    return text;
-  }
-
-  value(): PlistValue {
-    const tok = this.next();
-    if (tok.kind === 'empty') {
-      switch (tok.name) {
-        case 'true':
-          return true;
-        case 'false':
-          return false;
-        case 'string':
-          return '';
-        case 'dict':
-          return {};
-        case 'array':
-          return [];
-        case 'data':
-          return new Uint8Array(0);
-        default:
-          throw new Error(`plist: unsupported <${tok.name}/>`);
-      }
-    }
-    if (tok.kind !== 'open') throw new Error('plist: expected a value element');
+function valueParser(self: Parser): PlistValue {
+  const tok = nextParser(self);
+  if (tok.kind === 'empty') {
     switch (tok.name) {
-      case 'string':
-        return this.textUntilClose('string');
-      case 'integer': {
-        const s = this.textUntilClose('integer').trim();
-        if (!/^[+-]?\d+$/.test(s)) throw new Error(`plist: bad integer "${s}"`);
-        return Number(s);
-      }
-      case 'real': {
-        const n = Number(this.textUntilClose('real').trim());
-        if (!Number.isFinite(n)) throw new Error('plist: bad real');
-        return n;
-      }
-      case 'data':
-        return new Uint8Array(
-          Buffer.from(this.textUntilClose('data').replace(/\s+/g, ''), 'base64'),
-        );
       case 'true':
-        this.expectClose('true');
         return true;
       case 'false':
-        this.expectClose('false');
         return false;
-      case 'array': {
-        const arr: PlistValue[] = [];
-        while (!this.atClose('array')) arr.push(this.value());
-        this.expectClose('array');
-        return arr;
-      }
-      case 'dict': {
-        const d: PlistDict = {};
-        while (!this.atClose('dict')) {
-          const k = this.next();
-          if (k.kind !== 'open' || k.name !== 'key') throw new Error('plist: expected <key>');
-          const key = this.textUntilClose('key');
-          d[key] = this.value();
-        }
-        this.expectClose('dict');
-        return d;
-      }
+      case 'string':
+        return '';
+      case 'dict':
+        return {};
+      case 'array':
+        return [];
+      case 'data':
+        return new Uint8Array(0);
       default:
-        throw new Error(`plist: unsupported <${tok.name}>`);
+        throw new Error(`plist: unsupported <${tok.name}/>`);
     }
   }
-
-  private atClose(name: string): boolean {
-    const tok = this.t[this.i];
-    if (!tok) throw new Error('plist: unexpected end');
-    return tok.kind === 'close' && tok.name === name;
+  if (tok.kind !== 'open') throw new Error('plist: expected a value element');
+  switch (tok.name) {
+    case 'string':
+      return textUntilCloseParser(self, 'string');
+    case 'integer': {
+      const s = textUntilCloseParser(self, 'integer').trim();
+      if (!/^[+-]?\d+$/.test(s)) throw new Error(`plist: bad integer "${s}"`);
+      return Number(s);
+    }
+    case 'real': {
+      const n = Number(textUntilCloseParser(self, 'real').trim());
+      if (!Number.isFinite(n)) throw new Error('plist: bad real');
+      return n;
+    }
+    case 'data':
+      return new Uint8Array(
+        Buffer.from(textUntilCloseParser(self, 'data').replace(/\s+/g, ''), 'base64'),
+      );
+    case 'true':
+      expectCloseParser(self, 'true');
+      return true;
+    case 'false':
+      expectCloseParser(self, 'false');
+      return false;
+    case 'array': {
+      const arr: PlistValue[] = [];
+      while (!atCloseParser(self, 'array')) arr.push(valueParser(self));
+      expectCloseParser(self, 'array');
+      return arr;
+    }
+    case 'dict': {
+      const d: PlistDict = {};
+      while (!atCloseParser(self, 'dict')) {
+        const k = nextParser(self);
+        if (k.kind !== 'open' || k.name !== 'key') throw new Error('plist: expected <key>');
+        const key = textUntilCloseParser(self, 'key');
+        d[key] = valueParser(self);
+      }
+      expectCloseParser(self, 'dict');
+      return d;
+    }
+    default:
+      throw new Error(`plist: unsupported <${tok.name}>`);
   }
+}
 
-  document(): PlistValue {
-    const open = this.next();
-    if (open.kind !== 'open' || open.name !== 'plist') throw new Error('plist: missing <plist>');
-    const v = this.value();
-    this.expectClose('plist');
-    if (this.i !== this.t.length) throw new Error('plist: trailing content');
-    return v;
-  }
+function atCloseParser(self: Parser, name: string): boolean {
+  const tok = self.t[self.i];
+  if (!tok) throw new Error('plist: unexpected end');
+  return tok.kind === 'close' && tok.name === name;
+}
+
+function documentParser(self: Parser): PlistValue {
+  const open = nextParser(self);
+  if (open.kind !== 'open' || open.name !== 'plist') throw new Error('plist: missing <plist>');
+  const v = valueParser(self);
+  expectCloseParser(self, 'plist');
+  if (self.i !== self.t.length) throw new Error('plist: trailing content');
+  return v;
 }
 
 /** Parse an XML plist document. Throws an Error whose message starts with "plist:". */
 export function parsePlist(xml: string): PlistValue {
-  return new Parser(tokenize(xml)).document();
+  return documentParser(createParser(tokenize(xml)));
 }

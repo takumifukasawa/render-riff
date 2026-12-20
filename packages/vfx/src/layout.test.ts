@@ -50,11 +50,42 @@ describe('VFX lane layout', () => {
     expect(Array.from(f.slice(8))).toEqual(Array.from(params));
   });
 
-  it('packs the update Params (80 bytes)', () => {
+  it('packs the update Params (96 bytes)', () => {
     const out = new Float32Array(VFX_UPDATE_LAYOUT.params.size / 4);
     const midi = Array.from({ length: 16 }, (_, i) => i / 16);
     writeUpdateParams(out, { time: 2, dt: 0.5, throttle: 0.75, laneSeed: 3, midi });
     expect(Array.from(out.slice(0, 4))).toEqual([2, 0.5, 0.75, 3]);
-    expect(Array.from(out.slice(4))).toEqual(midi.map((m) => Math.fround(m)));
+    expect(Array.from(out.slice(4, 20))).toEqual(midi.map((m) => Math.fround(m)));
+    // no timeline: timelineTime / timelineDeltaTime = time / dt
+    expect(Array.from(out.slice(20, 22))).toEqual([2, 0.5]);
+  });
+
+  it('TL09: update Params timelineTime / timelineDeltaTime follow the timeline clock', () => {
+    const out = new Float32Array(VFX_UPDATE_LAYOUT.params.size / 4);
+    writeUpdateParams(out, {
+      time: 2,
+      dt: 0.5,
+      throttle: 0,
+      laneSeed: 0,
+      timeline: { time: 8, dt: 0.5 },
+      timelineStep: { index: 0, count: 2 },
+    });
+    expect(Array.from(out.slice(0, 2))).toEqual([2, 0.5]);
+    expect(Array.from(out.slice(20, 22))).toEqual([7.75, 0.25]);
+  });
+});
+
+describe('R416 post kernel re-seed check', () => {
+  it('every built-in lane post kernel validates in naga', async () => {
+    const { BUILTIN_EFFECT_LIST } = await import('./effects');
+    const { resolveEffect } = await import('./schema');
+    const sc = loadShaderCompiler();
+    for (const def of BUILTIN_EFFECT_LIST) {
+      const post = generateLaneShaders(resolveEffect(def)).post;
+      expect(post).toContain('vfxNeedsReseed(');
+      const r = sc.validateWgsl(post);
+      expect(r.message, def.id).toBeNull();
+      expect(r.ok, def.id).toBe(true);
+    }
   });
 });

@@ -100,12 +100,13 @@ export async function syntheticJpeg(width = 1920, height = 1440): Promise<Uint8A
   const c = new OffscreenCanvas(width, height);
   const ctx = c.getContext('2d')!;
   const g = ctx.createLinearGradient(0, 0, width, height);
+  // token-exempt: a generated test picture, not UI
   g.addColorStop(0, '#3a6');
-  g.addColorStop(1, '#a36');
+  g.addColorStop(1, '#a36'); // token-exempt: a generated test picture, not UI
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, width, height);
   for (let i = 0; i < 4000; i++) {
-    ctx.fillStyle = `hsl(${(i * 37) % 360} 60% 50%)`;
+    ctx.fillStyle = `hsl(${(i * 37) % 360} 60% 50%)`; // token-exempt: generated test picture
     ctx.fillRect((i * 97) % width, (i * 193) % height, 24, 24);
   }
   const blob = await c.convertToBlob({ type: 'image/jpeg', quality: 0.8 });

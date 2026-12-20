@@ -31,100 +31,144 @@ export function framePayload(frameId: number, sentAt = Date.now(), sessionId?: s
     ],
   );
 }
-
-export class FakeLink implements CaptureLink {
-  sent: Message[] = [];
-  closed = false;
+export type FakeLink = CaptureLink & {
+  sent: Message[];
+  closed: boolean;
   /** closeAfterFlush() was used (the session wants `stop` flushed before the socket goes). */
-  flushedClose = false;
+  flushedClose: boolean;
   closeError: Error | undefined;
-  private msgCbs: ((m: RawMessage) => void)[] = [];
-  private closeCbs: ((err?: Error) => void)[] = [];
-  private opened = false;
+  msgCbs: ((m: RawMessage) => void)[];
+  closeCbs: ((err?: Error) => void)[];
+  opened: boolean;
+  readonly kind: LinkKind;
+  readonly endpoint: string;
+  readonly fail: (() => Error | null) | null;
+  connect(): Promise<void>;
+  send(bytes: Uint8Array): void;
+  close(err?: Error): void;
+  closeAfterFlush(): void;
+  onMessage(cb: (m: RawMessage) => void): void;
+  onClose(cb: (err?: Error) => void): void;
+};
 
-  constructor(
-    readonly kind: LinkKind,
-    readonly endpoint: string,
-    private readonly fail: (() => Error | null) | null = null,
-  ) {}
-
-  connect(): Promise<void> {
-    const err = this.fail?.() ?? null;
-    if (err) return Promise.reject(err);
-    this.opened = true;
-    return Promise.resolve();
-  }
-
-  send(bytes: Uint8Array): void {
-    if (this.closed) return;
-    const raw = decodeMessageBytes(bytes);
-    this.sent.push(decodeMessage(raw));
-  }
-
-  close(err?: Error): void {
-    if (this.closed) return;
-    this.closed = true;
-    this.closeError = err;
-    if (this.opened) for (const cb of this.closeCbs) cb(err);
-  }
-
-  closeAfterFlush(): void {
-    this.flushedClose = true;
-    this.close();
-  }
-
-  onMessage(cb: (m: RawMessage) => void): void {
-    this.msgCbs.push(cb);
-  }
-
-  onClose(cb: (err?: Error) => void): void {
-    this.closeCbs.push(cb);
-  }
-
-  // --- device side ---
-  deliverFrame(frameId: number, sentAt?: number, sessionId?: string): void {
-    this.deliverRaw({
-      kind: MessageKind.frame,
-      payload: framePayload(frameId, sentAt, sessionId),
-    });
-  }
-
-  deliverControl(m: ControlMessage): void {
-    this.deliverRaw({ kind: MessageKind[m.kind], payload: encodeControlPayload(m) });
-  }
-
-  deliverRaw(raw: RawMessage): void {
-    if (this.closed) return;
-    for (const cb of this.msgCbs) cb(raw);
-  }
-
-  remoteClose(err?: Error): void {
-    this.close(err);
-  }
-
-  sentKinds(): string[] {
-    return this.sent.map((m) => m.kind);
-  }
+export function createFakeLink(
+  kind: LinkKind,
+  endpoint: string,
+  fail: (() => Error | null) | null = null,
+): FakeLink {
+  const self: FakeLink = {
+    sent: [],
+    closed: false,
+    flushedClose: false,
+    closeError: undefined,
+    msgCbs: [],
+    closeCbs: [],
+    opened: false,
+    kind,
+    endpoint,
+    fail,
+    connect: () => connectFakeLink(self),
+    send: (bytes) => sendFakeLink(self, bytes),
+    close: (err) => closeFakeLink(self, err),
+    closeAfterFlush: () => closeAfterFlushFakeLink(self),
+    onMessage: (cb) => onMessageFakeLink(self, cb),
+    onClose: (cb) => onCloseFakeLink(self, cb),
+  };
+  return self;
 }
 
+export function connectFakeLink(self: FakeLink): Promise<void> {
+  const err = self.fail?.() ?? null;
+  if (err) return Promise.reject(err);
+  self.opened = true;
+  return Promise.resolve();
+}
+
+export function sendFakeLink(self: FakeLink, bytes: Uint8Array): void {
+  if (self.closed) return;
+  const raw = decodeMessageBytes(bytes);
+  self.sent.push(decodeMessage(raw));
+}
+
+export function closeFakeLink(self: FakeLink, err?: Error): void {
+  if (self.closed) return;
+  self.closed = true;
+  self.closeError = err;
+  if (self.opened) for (const cb of self.closeCbs) cb(err);
+}
+
+export function closeAfterFlushFakeLink(self: FakeLink): void {
+  self.flushedClose = true;
+  closeFakeLink(self);
+}
+
+export function onMessageFakeLink(self: FakeLink, cb: (m: RawMessage) => void): void {
+  self.msgCbs.push(cb);
+}
+
+export function onCloseFakeLink(self: FakeLink, cb: (err?: Error) => void): void {
+  self.closeCbs.push(cb);
+}
+
+// --- device side ---
+export function deliverFrameFakeLink(
+  self: FakeLink,
+  frameId: number,
+  sentAt?: number,
+  sessionId?: string,
+): void {
+  deliverRawFakeLink(self, {
+    kind: MessageKind.frame,
+    payload: framePayload(frameId, sentAt, sessionId),
+  });
+}
+
+export function deliverControlFakeLink(self: FakeLink, m: ControlMessage): void {
+  deliverRawFakeLink(self, { kind: MessageKind[m.kind], payload: encodeControlPayload(m) });
+}
+
+export function deliverRawFakeLink(self: FakeLink, raw: RawMessage): void {
+  if (self.closed) return;
+  for (const cb of self.msgCbs) cb(raw);
+}
+
+export function remoteCloseFakeLink(self: FakeLink, err?: Error): void {
+  closeFakeLink(self, err);
+}
+
+export function sentKindsFakeLink(self: FakeLink): string[] {
+  return self.sent.map((m) => m.kind);
+}
 /** A LinkSpec whose links are recorded; `fail` decides per attempt whether connect() rejects. */
-export class FakeEndpoint implements LinkSpec {
-  links: FakeLink[] = [];
-  fail: (() => Error | null) | null = null;
-  constructor(
-    readonly kind: LinkKind,
-    readonly endpoint: string,
-  ) {}
-  create(): FakeLink {
-    const l = new FakeLink(this.kind, this.endpoint, this.fail);
-    this.links.push(l);
-    return l;
-  }
-  get last(): FakeLink {
-    const l = this.links.at(-1);
-    if (!l) throw new Error(`no link created for ${this.endpoint}`);
-    return l;
-  }
+export type FakeEndpoint = LinkSpec & {
+  links: FakeLink[];
+  fail: (() => Error | null) | null;
+  readonly kind: LinkKind;
+  readonly endpoint: string;
+  create(): FakeLink;
+};
+
+export function createFakeEndpoint(kind: LinkKind, endpoint: string): FakeEndpoint {
+  const self: FakeEndpoint = {
+    links: [],
+    fail: null,
+    kind,
+    endpoint,
+    create: () => createLinkFakeEndpoint(self),
+  };
+  return self;
+}
+
+export function createLinkFakeEndpoint(self: FakeEndpoint): FakeLink {
+  const l = createFakeLink(self.kind, self.endpoint, self.fail);
+  self.links.push(l);
+  return l;
+}
+
+export function lastFakeEndpoint(self: FakeEndpoint): FakeLink {
+  const l = self.links.at(-1);
+  if (!l) throw new Error(`no link created for ${self.endpoint}`);
+  return l;
 }
 
 export function until(cond: () => boolean, ms = 2000, what = 'condition'): Promise<void> {

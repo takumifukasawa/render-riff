@@ -1,0 +1,75 @@
+/**
+ * Editable slots (decision 0030 §2 / §3; X1-4): the default GLSL body of each slot a renderer
+ * wraps in its own template (WGSL via naga here, GLSL ES 3.00 in a WebGL 2 player), and the
+ * mapping from the app's editable function ids to slot ids (`SLOT_IDS`, `slot:<id>` features).
+ * Authored code stays GLSL function bodies (0002); target-specific code lives in the renderer.
+ */
+import type { SlotId } from './catalogue';
+
+/** Default text of the `grade` slot (identity). */
+export const DEFAULT_GRADE_GLSL = `// grade(): display-linear [0, 1] in and out, after the tonemap and the built-in grade.
+// color = the pixel, uv = 0..1 (0,0 top-left). rrParam(0..3) = grade.user0..3 params,
+// rrMidi(i), rrAudio(i), time, resolution; rrSceneLod / rrPrevLod / rrCaptureLod(uv, 0.0) and
+// rrSceneFetch(ivec2) for neighbours (texture() and derivatives are not allowed in a slot).
+vec3 grade(vec3 color, vec2 uv) {
+    return color;
+}
+`;
+
+/** Default text of the full fragment pass (passes the scene through). */
+export const DEFAULT_FULL_PASS_GLSL = `// Whole fragment shader (VEDA / KodeLife style), run as a full-screen pass.
+// In: vUv (0..1, (0,0) top-left), resolution, time, deltaTime, timelineTime, timelineDeltaTime
+// (main director seconds; = time / deltaTime without one), rrParam(0..7), rrMidi(0..15),
+// rrAudio(0..7), rrSceneLod(uv, 0.0) (the pass input), rrPrevLod(uv, 0.0) (this pass's output
+// last frame), rrCaptureLod(uv, 0.0), rrDepthFetch(ivec2). Out: outColor (linear, may be > 1).
+// Turn it on with the fullpass.enabled param; fullpass.mode picks before bloom (scene) or after
+// the tonemap (post).
+void main() {
+    outColor = vec4(rrSceneLod(vUv, 0.0).rgb, 1.0);
+}
+`;
+
+/** Default text of the `surface()` slot (identity: the mesh colour, roughness 0.5, metallic 0). */
+export const DEFAULT_SURFACE_GLSL = `// surface(): the material of every scene mesh, written to the G-buffer and lit by the
+// scene's light entities (deferred). s.albedo = the mesh colour (linear), s.roughness = 0.5,
+// s.metallic = 0, s.emissive = 0 (linear, may be > 1: glows through bloom), s.normal = the world
+// normal (unit). Also visible: vWorldPos, vObjectPos (-0.5..0.5 on the cube), vNormal, vColor,
+// time, deltaTime, timelineTime, timelineDeltaTime, resolution, rrMidi(i), rrAudio(i); rrParam(i)
+// reads 0 for now.
+// No texture() / derivatives in a slot.
+Surface surface(Surface s) {
+    return s;
+}
+`;
+
+/** The default `map(p)` text: a sphere filling the default proxy box. */
+export const DEFAULT_SDF_MAP_GLSL = `// map(p): the signed distance (object units) from p to the surface of this SDF object.
+// p is in the object's own space: the entity's transform places it, its SDF "Size" is the proxy
+// box's half extents (the march only runs inside that box: keep the surface in it). Negative =
+// inside. Also visible: time, deltaTime, timelineTime, timelineDeltaTime, resolution, rrParam(i), rrMidi(i), rrAudio(i).
+// Optional material: define  Surface surface(Surface s) { ... return s; }  (vWorldPos /
+// vObjectPos = the hit point; s.albedo = the SDF colour, s.normal = the gradient normal).
+float map(vec3 p) {
+    return length(p) - 0.5;
+}
+`;
+
+/**
+ * The slot an app editable function id edits (X1-4 mapping; the ids are `editor/functions/
+ * app-functions.ts`'s): fixed ids by table, `vfx.<lane>.update` and `sdf.<map file>` by
+ * pattern. Undefined = not a slot function.
+ */
+export const FUNCTION_SLOTS: Readonly<Record<string, SlotId>> = {
+  'scene.surface': 'surface',
+  'post.grade': 'grade',
+  'post.fullpass': 'fullPass',
+  'free-particles.acceleration': 'lane.acceleration',
+  'field.fieldUpdate': 'fieldUpdate',
+};
+
+export function slotOfFunctionId(id: string): SlotId | undefined {
+  if (Object.hasOwn(FUNCTION_SLOTS, id)) return FUNCTION_SLOTS[id];
+  if (/^vfx\.[^./]+\.update$/.test(id)) return 'lane.update';
+  if (/^sdf\.[^./]+$/.test(id)) return 'sdf.map';
+  return undefined;
+}

@@ -6,7 +6,7 @@
  * "Stage-3 passes".
  */
 import {
-  PassRegistry as GenericPassRegistry,
+  type PassRegistry as GenericPassRegistry,
   type FrameContext as GenericFrameContext,
   type Pass as GenericPass,
 } from '@render-riff/gpu-pass';
@@ -23,4 +23,4 @@ export {
 
 export type FrameContext = GenericFrameContext<CameraFrame>;
 export type Pass = GenericPass<CameraFrame>;
-export class PassRegistry extends GenericPassRegistry<CameraFrame> {}
+export type PassRegistry = GenericPassRegistry<CameraFrame>;

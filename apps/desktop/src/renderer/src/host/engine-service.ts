@@ -1,0 +1,1446 @@
+/**
+ * Engine side of the UI <-> engine protocol (T403, decision 0011 #2 / #3). Owns what the React
+ * tree used to reach into directly: the stage-1 apply controller (compile -> Engine, RevisionGate),
+ * the editable-function apply dispatch (stage 1 / VFX lanes / field), the compiler restart, the
+ * MIDI slot mirror (+ param bindings), the stage-3 runtime (open state, input, params, HUD) and the
+ * 4 Hz HUD tick. Everything arrives as protocol messages on `endpoint`; nothing here imports React.
+ */
+import { isMonitorName, type MonitorName } from '../../../shared/monitors';
+import type { PreloadApi, SketchApi } from '../../../shared/preload-api';
+import {
+  cleanSessionValues,
+  createSessionSender,
+  liveParams,
+  type SessionValues,
+} from '../../../shared/session-values';
+import {
+  LAST_GOOD_LUT_ID,
+  LAST_GOOD_RESOLUTION_ID,
+  LAST_GOOD_SETTING_PARAM_IDS,
+  parseLastGood,
+  settingParams,
+  type LastGood,
+  type LastGoodParam,
+} from '../../../shared/last-good';
+import {
+  type ParamValue,
+  createParamRegistry,
+  registerParamSet,
+  createControlBindings,
+  applyControlSlots,
+  resetParams,
+} from '@render-riff/params';
+import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
+import { isPanicMode } from './panic';
+import {
+  opsSceneMirror,
+  restoreSceneMirror,
+  snapshotSceneMirror,
+  type SceneMirror,
+} from '../scene/scene-mirror';
+
+type CompilerApi = PreloadApi['compiler'];
+import type { EditorDiagnostic } from '../editor/diagnostics';
+import {
+  FIELD_FUNCTION_ID,
+  FREE_PARTICLES_FUNCTION_ID,
+  POST_FULLPASS_FUNCTION_ID,
+  POST_GRADE_FUNCTION_ID,
+  SCENE_SURFACE_FUNCTION_ID,
+  laneFunctionId,
+  laneFunctions,
+  sdfMapFileOf,
+  sdfMapFunctionId,
+} from '../editor/functions/app-functions';
+import type { Engine } from '../engine/engine';
+import { createUserFragment } from '@render-riff/render-graph/standard';
+import { buildSurfacePipeline } from '../stage3/scene/mesh-pass';
+import {
+  isSdfMapFile,
+  sdfMapFiles,
+  type OverridePatch,
+  type PostValue,
+  type Scene,
+  type ScriptRunnerStatus,
+} from '@render-riff/scene';
+import { SCRIPT_CLIENT_ORDER } from './script-output';
+import {
+  applySdfMaps,
+  createSdfMaps,
+  pipelineSdfMaps,
+  releaseSdfMap,
+  statsSdfMaps,
+  swapSdfMaps,
+  syncSdfMaps,
+  type SdfMapsStats,
+} from './sdf-maps';
+import {
+  getStatusEngine,
+  subscribeEngine,
+  applyComputeEngine,
+  supersedeEngine,
+  setMidiSourceEngine,
+  stopEngine,
+  initEngine,
+  startEngine,
+  getStatsEngine,
+  resetParticlesEngine,
+} from '../engine/engine';
+import { createParticlesResetTrigger, pollParticlesResetTrigger } from './particles-reset';
+import { createSceneRestartTrigger, pollSceneRestartTrigger } from './scene-restart';
+import { createPlayTriggers, pollPlayTriggers } from './play-triggers';
+import { createCameraTriggers, pollCameraTriggers } from './camera-triggers';
+import {
+  createGameTabOutput,
+  linkGameTabOutput,
+  offerGameTabOutput,
+  setGameTabOutput,
+  setPreviewGameTabOutput,
+  type GameTabOutputOptions,
+  statsGameTabOutput,
+  type GameTabOutputStats,
+} from './game-tab-output';
+import type { EngineStatus } from '../engine/status';
+import {
+  createApplyController,
+  type ApplyController,
+  type ApplyOutcome,
+} from '../live/apply-controller';
+import {
+  createApplyMetrics,
+  subscribeApplyMetrics,
+  samplesApplyMetrics,
+  beginRunApplyMetrics,
+} from '../live/apply-metrics';
+import { MEASURE_COUNT, runMeasure } from '../live/measure';
+import { applyFieldUpdate } from '../stage3/field/active-field';
+import { createStage3Runtime, STAGE3_AUTOSHOW, type Stage3Runtime } from '../stage3/stage3-runtime';
+import { applyLaneUpdate } from '../stage3/vfx/active-layer';
+import { createUserPassApply, type UserPassApply } from './user-passes';
+import { mergeSceneSettings } from '../stage3/view/scene-view';
+import { openMonitorWindow, type MonitorWindow, type OpenMonitorOptions } from './monitor-windows';
+import {
+  createSceneTabOutput,
+  linkSceneTabOutput,
+  setSceneTabOutput,
+  statsSceneTabOutput,
+  noteOpSceneTabOutput,
+  type SceneTabOutputOptions,
+  type SceneTabOutputStats,
+} from './scene-tab-output';
+import { resetFrameSender, type PortLike } from './scene-tab-stream';
+import {
+  gizmosSettingSceneViewPartsOutput,
+  setStateSceneViewPartsOutput,
+} from './scene-view-parts-output';
+import { pickSelection, readSelectionIds } from './selection-link';
+import { appSceneRegistry } from '../scene/app-registry';
+import type { FunctionApplied, MidiStateEvent, ScriptsStateEvent } from './protocol';
+import { isMidiMessage, type MidiInput } from '../midi/midi-input';
+import type { RenderHost } from './render-host';
+import {
+  acquireDeviceRenderHost,
+  addClientRenderHost,
+  deviceRenderHost,
+  onDeviceRestoredRenderHost,
+  renderResolutionRenderHost,
+  resetFailedPassesRenderHost,
+  onEveryGraphFrameRenderHost,
+  restartClockRenderHost,
+  setRenderResolutionRenderHost,
+  statsRenderHost,
+} from './render-host';
+import { isRenderResolutionPreset } from './render-resolution';
+import { createPostVolumeOutput, syncPostVolume } from './post-volume';
+import { createEngineContext, MIDI_SLOTS, type EngineContext } from './engine-service/context';
+import { createParams } from './engine-service/params';
+import { createPlay } from './engine-service/play';
+import { createScripts } from './engine-service/scripts';
+import { createTimeline, type TimelineFeature } from './engine-service/timeline';
+import { createBrowserTimelineAudio } from './engine-service/timeline-audio-browser';
+import {
+  opsTimelineMirror,
+  sceneSnapshotTimelineMirror,
+  snapshotTimelineMirror,
+} from './engine-service/timeline-mirror';
+import { timelineParamBase, timelineParamBases } from './engine-service/timeline-params';
+import { timelineCoreFired } from './engine-service/timeline-core';
+import type { OutputSurfaces, SurfaceName } from './surfaces';
+import { canvasOutputSurfaces, subscribeOutputSurfaces, attachOutputSurfaces } from './surfaces';
+import { withTransfer, type EngineEndpoint } from './transport';
+import { captureFrameRenderHost, captureTransferList, passUserFunctions } from './frame-capture';
+
+const SKETCH = 'default';
+const SKETCH_PATH = `sketches/${SKETCH}/acceleration.glsl`;
+const HUD_MS = 250;
+/** `dev.measure`: at most this many scripted applies (R401: the count comes off the port). */
+export const MAX_MEASURE_COUNT = 1000;
+/**
+ * Last-good entries that are not params of a ParamSet (R401, decision 0011 #15 "same picture"):
+ * the grade LUT file and the render resolution preset, saved in `params` under these ids.
+ */
+export { LAST_GOOD_LUT_ID, LAST_GOOD_RESOLUTION_ID };
+const RESERVED_PARAM_IDS: ReadonlySet<string> = new Set([
+  LAST_GOOD_LUT_ID,
+  LAST_GOOD_RESOLUTION_ID,
+]);
+/**
+ * Crash-loop breaker (R401): rendered host frames after the restore applies before the
+ * `restoring` marker is cleared from the last-good file. R414: 10, checked every host frame (was
+ * 120 on the HUD tick: a clean quit ~2 s after a start left the marker set, and the next start
+ * skipped every saved source). A GPU-killing source shows on its first draws.
+ */
+export const RESTORE_STABLE_FRAMES = 10;
+/**
+ * R413: the same for an SDF map auto-load (one file, during normal editing): a shorter window,
+ * checked every host frame, because a clean quit inside the window would make the next start skip
+ * every saved source (a GPU-killing map shows on its first draws).
+ */
+export const AUTO_LOAD_STABLE_FRAMES = 10;
+
+export interface EngineServiceDeps {
+  endpoint: EngineEndpoint;
+  host: RenderHost;
+  engine: Engine;
+  surfaces: OutputSurfaces;
+  compiler: CompilerApi | undefined;
+  sketch: SketchApi | undefined;
+  /** Last-good persistence (T410): absent = nothing is saved or restored. */
+  lastGood?: PreloadApi['lastGood'] | undefined;
+  /**
+   * P403: the live param values of the running app session (kept in main's memory): sent while the
+   * page runs, loaded back after an output-window-only reload. Absent = no resume.
+   */
+  sessionValues?: PreloadApi['sessionValues'] | undefined;
+  /** SB02: the project scripts loader (absent = no project scripts: only the app's modules run). */
+  scripts?: PreloadApi['scripts'] | undefined;
+  /**
+   * CA4 (decision 0037 §3): the audio clock's inputs (background flag, audio list, A/V offset).
+   * The clock itself needs Web Audio (absent in tests: every timeline clock is accumulated).
+   */
+  outputAudio?: PreloadApi['outputAudio'] | undefined;
+  /** Capture debug view open at start (dev flag VITE_CAPTURE_DEBUG_AUTOSHOW). */
+  captureDebugOpen?: boolean;
+  /** Stage-3 view open at start (dev flag VITE_CAMERA_VIEW). */
+  stage3Open?: boolean;
+  setInterval?: (cb: () => void, ms: number) => unknown;
+  /**
+   * The output side's MIDI input (T411: Web MIDI is read in the output window). Its slots drive
+   * the mirror the Engine reads; its state goes to the editor as `midi.state`.
+   */
+  midi?: MidiSource;
+  /**
+   * Register the `dev.measure` command (default: measure builds only, `VITE_RENDER_RIFF_MEASURE`
+   * > 0). Off = the command does not exist on the port.
+   */
+  devMeasure?: boolean;
+  /** SC08: scene tab canvas / snapshot (tests); default this page's document, createImageBitmap. */
+  sceneTab?: SceneTabOutputOptions;
+  /** P404: Game view tab snapshot (tests); default createImageBitmap. */
+  gameTab?: GameTabOutputOptions;
+  /** Monitor window opener (tests); default host/monitor-windows.ts on this page. */
+  openMonitor?: (
+    name: MonitorName,
+    o: Pick<OpenMonitorOptions, 'onClosed'>,
+  ) => MonitorWindow | null;
+}
+
+/** What the service needs of the MIDI input (midi/midi-input.ts `MidiInput`). */
+export type MidiSource = Pick<
+  MidiInput,
+  | 'slots'
+  | 'onMidiSlots'
+  | 'getState'
+  | 'subscribe'
+  | 'startLearn'
+  | 'cancelLearn'
+  | 'resetMapping'
+  | 'receive'
+>;
+
+/** Functions applied through host user pipelines (T409 post, T414 surface). */
+const USER_PASS_FUNCTION_IDS = [
+  POST_GRADE_FUNCTION_ID,
+  POST_FULLPASS_FUNCTION_ID,
+  SCENE_SURFACE_FUNCTION_ID,
+] as const;
+
+/** T416: an SDF map file's function id (`sdf.<name>`). */
+const isSdfMapId = (id: string): boolean => sdfMapFileOf(id) !== null;
+
+/** Slot meters in the editor: at most this often (ms). */
+const MIDI_STATE_MS = 33;
+
+export interface EngineService {
+  /**
+   * RC01 (C5): ends the scripts' hold on this service: the script runner leaves the frame loop and
+   * the process-wide warn sink / iPhone source (closures over this service) are cleared.
+   */
+  dispose(): void;
+  /** The stage-1 apply controller (null without the compiler API). Test hooks / measure only. */
+  readonly controller: ApplyController | null;
+  readonly engine: Engine;
+  /** T409: apply of the post chain's user pipelines (null without the compiler API). */
+  readonly userPasses: UserPassApply | null;
+  stage3(): Stage3Runtime | null;
+  /** SC01: the scene this window renders (a mirror of the editor's document). */
+  readonly scene: SceneMirror;
+  /** Resolves once the saved last-good document was applied (or there was none). */
+  readonly restored: Promise<void>;
+  /**
+   * SC08: a new editor link's scene-view frame port (null = none). The Scene view tab counts as
+   * closed until the editor sends `sceneTab.set` on the new link.
+   */
+  linkSceneTab(port: PortLike | null): void;
+  /** SC08: the tab stream's state (test hooks, measurement). */
+  sceneTab(): SceneTabOutputStats;
+  /** T416: the SDF map files' slots (test hooks). */
+  sdfMaps(): SdfMapsStats | null;
+  /** P404: the Play state mirrored from the editor (false = Edit: behaviours paused). */
+  playing(): boolean;
+  /** SA03: the script runner's instances (test hooks, `scripts.status` later). */
+  scripts(): ScriptRunnerStatus;
+  /** SB02: the scripts' override patch now, a copy (test hooks). */
+  scriptPatch(): OverridePatch;
+  /** SB02: the project scripts' load state (test hooks; null without the loader). */
+  scriptsState(): ScriptsStateEvent | null;
+  /** SA08: the scene the output renders (the mirror's authored scene + the scripts' override patch). */
+  liveScene(m: SceneMirror): Scene;
+  /** P404: a new editor link's Game view tab frame port (null = none: the tab counts as closed). */
+  linkGameTab(port: PortLike | null): void;
+  /** P404: the Game view tab stream's state (test hooks). */
+  gameTab(): GameTabOutputStats;
+  /**
+   * AI04: `cb` right after every rendered frame of the game view (its canvas: stage 3 when open,
+   * else stage 1) or of the Scene view tab, until the returned remover runs. Registered only
+   * while an API capture is pending.
+   */
+  captureTap(target: 'game' | 'scene', cb: (canvas: HTMLCanvasElement | null) => void): () => void;
+  /** AI04: whether the Scene view tab renders (open tab and the stage-3 view). */
+  sceneViewState(): 'open' | 'stage3Closed' | 'tabClosed';
+  /** TBR3a: the entity ids the effective values are computed for (null: none known yet). */
+  effectiveSelection(): readonly string[] | null;
+  /**
+   * TL08 (decision 0028 §6 / §9): the main director's transport: `state()` (`timeline.state`
+   * with the frame's scene seq), `setPreview` (Edit Preview), `setTransport` (play / pause),
+   * `seek` (answers after the frame that evaluated it). Also over the protocol.
+   */
+  readonly timeline: Pick<
+    TimelineFeature,
+    'state' | 'setPreview' | 'setTransport' | 'seek' | 'whenEvaluated' | 'settled'
+  >;
+}
+
+/** Wait (bounded) until the engine has a running / ready GPU state (init done). */
+function whenEngineReady(engine: Engine, timeoutMs: number): Promise<boolean> {
+  const ready = (s: EngineStatus) => s.state === 'ready' || s.state === 'running';
+  if (ready(getStatusEngine(engine))) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const t = setTimeout(() => {
+      off();
+      resolve(false);
+    }, timeoutMs);
+    const off = subscribeEngine(engine, (s) => {
+      if (!ready(s)) return;
+      clearTimeout(t);
+      off();
+      resolve(true);
+    });
+  });
+}
+
+export { PLAY_REQUEST_DEDUPE_MS } from './engine-service/play';
+
+export function startEngineService(d: EngineServiceDeps): EngineService {
+  const { endpoint, engine } = d;
+  const lastGoodApi = d.lastGood;
+  const sessionApi = MEASURE_COUNT > 0 ? undefined : d.sessionValues;
+  const ctx: EngineContext = createEngineContext({
+    endpoint,
+    engine,
+    stage3Open: d.stage3Open ?? STAGE3_AUTOSHOW,
+    captureDebugOpen: d.captureDebugOpen ?? false,
+    session: !!sessionApi,
+    lastGood: !!lastGoodApi && MEASURE_COUNT <= 0,
+  });
+  const emitDiagnostics = (id: string, list: readonly EditorDiagnostic[]) =>
+    endpoint.emit({ type: 'function.diagnostics', id, diagnostics: [...list] });
+
+  // --- stage-1 apply controller ------------------------------------------------------------
+  const compiler = d.compiler;
+  const controller: ApplyController | null = compiler
+    ? createApplyController({
+        compile: (req) => compiler.compile(req),
+        applyCompute: (wgsl, revision) => applyComputeEngine(engine, wgsl, revision),
+        supersede: (revision) => supersedeEngine(engine, 'compute', revision),
+        onDiagnostics: (list) => emitDiagnostics(FREE_PARTICLES_FUNCTION_ID, list),
+        sketchPath: SKETCH,
+        displayPath: SKETCH_PATH,
+        metrics: createApplyMetrics(
+          256,
+          import.meta.env['VITE_APPLY_METRICS'] === '1' ? (line) => console.info(line) : null,
+        ),
+      })
+    : null;
+  if (controller?.metrics)
+    subscribeApplyMetrics(controller?.metrics, () =>
+      endpoint.emit({ type: 'apply.metrics', samples: samplesApplyMetrics(controller.metrics) }),
+    );
+
+  // --- editable functions (engine-side dispatch; ids from app-functions.ts) ------------------
+  const appliers = new Map<string, (text: string) => Promise<ApplyOutcome | null>>();
+  appliers.set(FREE_PARTICLES_FUNCTION_ID, async (text) =>
+    controller ? controller.apply(text) : null,
+  );
+  for (const fn of laneFunctions()) {
+    const laneId = fn.id.slice('vfx.'.length, -'.update'.length);
+    if (laneFunctionId(laneId) !== fn.id) throw new Error(`unexpected lane function id ${fn.id}`);
+    appliers.set(fn.id, (text) => applyLaneUpdate(laneId, text));
+  }
+  appliers.set(FIELD_FUNCTION_ID, (text) => applyFieldUpdate(text));
+
+  // T414: the scene meshes' `surface()` slot: lives as long as the service (the stage-3 view
+  // reads its current pipeline; the swap runs at every host frame boundary, so an apply
+  // resolves while the stage-3 view is closed too)
+  const surfaceSlot = createUserFragment({
+    label: 'surface slot',
+    device: () => deviceRenderHost(d.host),
+    acquire: () => acquireDeviceRenderHost(d.host),
+    build: buildSurfacePipeline,
+  });
+  // T416: one slot per SDF map file the scene references (function ids `sdf.<name>`); files are
+  // found on scene changes and auto-loaded once the start restore is done (host/sdf-maps.ts)
+  const sdfMaps = compiler
+    ? createSdfMaps({
+        device: () => deviceRenderHost(d.host),
+        acquire: () => acquireDeviceRenderHost(d.host),
+        compile: (req) => compiler.compile(req),
+        onDiagnostics: emitDiagnostics,
+        sketch: d.sketch,
+        ready: () => restored,
+        // R411 (review 4b F3): a source the crash-loop breaker skipped is not auto-loaded from
+        // its file either (the file normally holds the same text): the user applies it again
+        hasSource: (id) =>
+          ctx.applied.has(id) || ctx.userApplied.has(id) || ctx.restore.skipped.includes(id),
+        onAutoApplied: (id, text) => {
+          ctx.applied.set(id, text);
+          void saveLastGood();
+        },
+        // R413 (R411 residual): an auto-loaded file was never in last-good, so the start restore's
+        // marker did not cover it: the same marker around its apply, with its text in the file, so
+        // a start after a crash / GPU hang skips it (`restore.skipped`, `hasSource` above)
+        guardAutoApply: async (id, text, run) => {
+          const mine = !ctx.applied.has(id) && !ctx.userApplied.has(id);
+          if (mine) ctx.applied.set(id, text);
+          ctx.autoGuard.running++;
+          ctx.autoGuard.baseFrame = null;
+          try {
+            await saveLastGood();
+            const status = await run();
+            if (
+              status !== 'applied' &&
+              mine &&
+              !ctx.userApplied.has(id) &&
+              ctx.applied.get(id) === text
+            )
+              ctx.applied.delete(id);
+            return status;
+          } finally {
+            ctx.autoGuard.running--;
+            ctx.autoGuard.baseFrame = statsRenderHost(d.host).rendered;
+            void saveLastGood();
+          }
+        },
+      })
+    : null;
+  let sdfScanned = -1;
+  // a host client (runs before every graph frame), not a graph pass: no view lists it
+  addClientRenderHost(d.host, {
+    order: -100,
+    frame: () => {
+      surfaceSlot.swap();
+      checkRestoreStable(); // R414: the start-restore marker, every host frame
+      // R413: the SDF auto-load marker goes after a few good frames
+      if (
+        ctx.autoGuard.running === 0 &&
+        ctx.autoGuard.baseFrame !== null &&
+        statsRenderHost(d.host).rendered - ctx.autoGuard.baseFrame >= AUTO_LOAD_STABLE_FRAMES
+      ) {
+        ctx.autoGuard.baseFrame = null;
+        void saveLastGood();
+      }
+      if (!sdfMaps) return;
+      swapSdfMaps(sdfMaps);
+      if (ctx.sceneMirror.revision !== sdfScanned) {
+        sdfScanned = ctx.sceneMirror.revision;
+        syncSdfMaps(sdfMaps, sdfMapFiles([ctx.sceneMirror.scene, ctx.sceneMirror.runtime]));
+      }
+    },
+  });
+
+  // T409: the post chain's user pipelines (grade slot, full fragment pass) live on the host
+  const userPasses = compiler
+    ? createUserPassApply({
+        host: d.host,
+        compile: (req) => compiler.compile(req),
+        onDiagnostics: emitDiagnostics,
+        surface: surfaceSlot,
+      })
+    : null;
+  if (userPasses) {
+    for (const id of USER_PASS_FUNCTION_IDS)
+      appliers.set(id, async (text) => (await userPasses.apply(id, text)) ?? null);
+  }
+  d.host.user.inputs.midi = () => ctx.midi;
+  /** The applier of a function id: the fixed ones, or an SDF map file's (`sdf.<name>`, T416). */
+  const applierOf = (id: string): ((text: string) => Promise<ApplyOutcome | null>) | undefined =>
+    appliers.get(id) ??
+    (sdfMaps && sdfMapFileOf(id)
+      ? async (text) => (await applySdfMaps(sdfMaps, id, text)) ?? null
+      : undefined);
+
+  // --- last-good persistence (T410): sources that went live + the param values ----------------
+  // `applied` = the text of every function whose apply succeeded; `paramState` = the last known
+  // value of every param (host post params + the stage-3 HUD params, kept while the view is closed).
+  // `paramState` also holds the LUT path and the render preset (RESERVED_PARAM_IDS).
+  let savedParams = '';
+  let savedStage3Open = false;
+  let lastSaveAt = -Infinity;
+  /** Crash-loop breaker: the restored sources drew a run of frames, the marker goes. */
+  const checkRestoreStable = (): void => {
+    if (
+      ctx.restore.state === 'restoring' &&
+      ctx.restore.baseFrame !== null &&
+      statsRenderHost(d.host).rendered - ctx.restore.baseFrame >= RESTORE_STABLE_FRAMES
+    ) {
+      ctx.restore.state = 'restored';
+      void saveLastGood();
+    }
+  };
+  // P401: the winning Post Process Volume authors the host post params (live values stay until
+  // that field is edited); run after every mirror change. RV02: it reads the effective scene
+  // (`scripts.view`: a script write to a volume's data counts) and also runs every host frame
+  // after the scripts (a no-op while the view's revision is unchanged)
+  const postSource = () => scripts.view(ctx.sceneMirror);
+  // RB02: the live value a script write over a `{param}` field replaced comes back after Stop
+  // TL18: a param the timeline holds answers its base (the live value under the timeline)
+  const livePost = (id: string) =>
+    (timelineParamBase(ctx.timelineParams, id) ?? d.host.post.values()[id]) as
+      PostValue | undefined;
+  const syncPost = (): void =>
+    syncPostVolume(
+      ctx.postVolume,
+      postSource(),
+      {
+        set: (id, v) => void d.host.post.set(id, v as ParamValue),
+        lut: (path) => void setLut(path),
+        get: livePost,
+      },
+      appSceneRegistry,
+      ctx.sceneMirror.scene,
+    );
+  // --- live values of the running app session (P403, decision 0015 Q83 / Q85) --------------------
+  // P402 starts every output page from the scene's authored values; the live values (MIDI /
+  // palette / Orbit moves) are kept in main's memory so an output page reopened while the app
+  // keeps running (crash reload by main, Cmd+R) resumes them. A fresh app has none stored.
+  const sessionSender = sessionApi
+    ? createSessionSender(
+        // RV02: a failed save is sent again on the next offer (the sender sees the rejection)
+        (v) =>
+          sessionApi.save(v).catch((e: unknown) => {
+            console.warn('[engine] session save failed', e);
+            throw e;
+          }),
+        () => Date.now(),
+      )
+    : null;
+  const readParams = (): void => {
+    for (const [id, v] of Object.entries(d.host.post.values()))
+      ctx.paramState[id] = v as LastGoodParam;
+    const hud = ctx.runtime?.snapshot().params;
+    if (hud) for (const [id, v] of Object.entries(hud)) ctx.paramState[id] = v as LastGoodParam;
+    // TL18: a param a timeline track holds is saved with its base, never the timeline's value
+    timelineParamBases(ctx.timelineParams, ctx.paramState);
+    ctx.paramState[LAST_GOOD_LUT_ID] = ctx.lut.path;
+    ctx.paramState[LAST_GOOD_RESOLUTION_ID] = renderResolutionRenderHost(d.host);
+  };
+  const saveLastGood = (): Promise<void> => {
+    if (!lastGoodApi) return Promise.resolve();
+    readParams();
+    const doc: LastGood = {
+      version: 1,
+      sources: Object.fromEntries(ctx.applied),
+      params: settingParams(ctx.paramState), // P402: settings only; live values start from the scene
+      ...(ctx.restore.state === 'restoring' ||
+      ctx.autoGuard.running > 0 ||
+      ctx.autoGuard.baseFrame !== null
+        ? { restoring: true as const }
+        : {}),
+      // P404: while playing the mirror holds the Play override: last-good keeps the authored scene
+      // (RV02: never the override; unknown authored = the scene this page last saved, or none)
+      ...(ctx.playing
+        ? ctx.authoredMirror
+          ? { scene: ctx.authoredMirror }
+          : ctx.lastSavedScene
+            ? { scene: ctx.lastSavedScene }
+            : {}
+        : ctx.sceneMirror.source !== 'none' && ctx.sceneMirror.name !== null
+          ? { scene: { name: ctx.sceneMirror.name, scene: ctx.sceneMirror.scene } }
+          : {}),
+      // R413: a reopen the start restore is about to do counts as open (a save meanwhile keeps it)
+      stage3Open: ctx.stage3Open || ctx.reopenPending,
+    };
+    savedParams = JSON.stringify(doc.params);
+    if (doc.scene) ctx.lastSavedScene = doc.scene;
+    ctx.savedSceneRevision = ctx.sceneMirror.revision;
+    savedStage3Open = doc.stage3Open === true;
+    lastSaveAt = Date.now();
+    return lastGoodApi
+      .save(doc)
+      .catch((e: unknown) => console.warn('[engine] last-good save failed', e));
+  };
+  /** Param changes between applies (HUD, MIDI): read every tick, saved at most once a second. */
+  const saveParamsIfChanged = (): void => {
+    readParams();
+    // P403: the live values go to main (coalesced to <= 4 Hz), but only once this page has
+    // resumed the previous page's values (before, they are the page's defaults, not the show's)
+    if (ctx.sessionLive) sessionSender?.offer(liveParams(ctx.paramState));
+    if (!lastGoodApi || Date.now() - lastSaveAt < 1000) return;
+    if (
+      JSON.stringify(settingParams(ctx.paramState)) !== savedParams ||
+      ctx.sceneMirror.revision !== ctx.savedSceneRevision ||
+      (ctx.stage3Open || ctx.reopenPending) !== savedStage3Open
+    )
+      void saveLastGood();
+  };
+
+  /**
+   * Put the previous page's live values back (not the editor's moves of this page, not settings).
+   * Post params go straight in, the LUT through its loader, stage-3 values into the runtime or,
+   * while the view is not open yet, into `paramState` (a new runtime takes them from there).
+   * No scene op, no undo step: these are live values.
+   */
+  const applyLive = (values: SessionValues): void => {
+    for (const [id, v] of Object.entries(values)) {
+      if (ctx.userParams.has(id) || id.startsWith('panic.')) continue;
+      if (id === LAST_GOOD_LUT_ID) {
+        if (typeof v === 'string' && v !== ctx.lut.path) void setLut(v);
+        continue;
+      }
+      try {
+        if (d.host.post.set(id, v as ParamValue)) continue;
+      } catch (e) {
+        console.warn(`[engine] session value ${id}: ${String(e)}`);
+        continue;
+      }
+      if (ctx.runtime?.setParam(id, v as ParamValue)) continue;
+      ctx.paramState[id] = v;
+    }
+  };
+  /**
+   * Resume once the previous values are loaded AND the scene's authored values are in place
+   * (the first scene content: the last-good restore, else the editor's first snapshot; a scene
+   * sync after the resume pushes only fields the scene changed, so it cannot undo it).
+   */
+  const tryResumeSession = (): void => {
+    if (ctx.sessionResumed || ctx.sessionLoaded === null || !ctx.sceneStageDone) return;
+    // RV02 (documented, decision 0015 P403): no scene yet (no last-good scene, no editor
+    // snapshot) = nothing authored to resume on top of: the values wait, and nothing is saved
+    // for this page until a scene arrives (a page that never gets one has no show to resume)
+    if (ctx.sceneMirror.source === 'none') return;
+    ctx.sessionResumed = true;
+    applyLive(ctx.sessionLoaded);
+    const n = Object.keys(ctx.sessionLoaded).length;
+    if (n > 0) console.info(`[engine] session values resumed: ${n}`);
+    ctx.sessionLive = true;
+  };
+  sessionApi
+    ?.load()
+    .catch(() => ({}))
+    .then((raw) => {
+      ctx.sessionLoaded = ctx.sessionDropped ? {} : cleanSessionValues(raw);
+      tryResumeSession();
+    });
+  // a planned reload (Cmd+R) hands over the latest values first
+  const g = globalThis as { addEventListener?: (t: string, cb: () => void) => void };
+  g.addEventListener?.('pagehide', () => {
+    if (!ctx.sessionLive) return;
+    readParams();
+    sessionSender?.offer(liveParams(ctx.paramState));
+    sessionSender?.flush();
+  });
+
+  // --- scene document mirror (SC01): snapshots / op batches from the editor ---------------------
+  // R413 (review 4b F5): one resync per gap. The batches already in flight behind a refused one
+  // are refused too; they wait for the snapshot instead of each asking for another one.
+  let resyncAsked = false;
+  endpoint.onCommand('sceneDoc.snapshot', (snap) => {
+    resyncAsked = false; // (a refused snapshot too: the next refused batch may ask again)
+    // PB03: the editor opened another scene (a snapshot of a new name after the editor's own
+    // one): the output starts it like the app starts, from its authored values (C403 restart:
+    // time 0, particles re-seeded, live values dropped). The last-good restore before the
+    // editor's first snapshot, a re-link or a resync of the same scene keep the live values.
+    const before = ctx.sceneMirror.source === 'editor' ? ctx.sceneMirror.name : null;
+    const sceneOk = snapshotSceneMirror(ctx.sceneMirror, snap);
+    // RB3: the timeline files of a link / resync, in the same task as the scene part
+    if (sceneSnapshotTimelineMirror(timeline.core, ctx.sceneMirror, snap) === 'resync') askResync();
+    if (!sceneOk) console.warn('[engine] scene snapshot refused (does not validate)');
+    else if (before !== null && ctx.sceneMirror.name !== before) {
+      restart(`scene.open ${String(ctx.sceneMirror.name)}`);
+      tryResumeSession();
+      return;
+    }
+    syncPost();
+    tryResumeSession();
+  });
+  const askResync = () => {
+    if (resyncAsked) return;
+    resyncAsked = true;
+    endpoint.emit({ type: 'sceneDoc.resync', seq: ctx.sceneMirror.seq });
+  };
+  endpoint.onCommand('sceneDoc.ops', (msg) => {
+    noteOpSceneTabOutput(sceneTab, msg.seq);
+    const r = opsSceneMirror(ctx.sceneMirror, msg);
+    ctx.runtime?.boostScene(); // RF02: show the edit on the next frame, not the next divisor tick
+    syncPost();
+    if (r === 'resync') askResync();
+  });
+  // TB3 (decision 0029 §3): the editor's timeline documents on the same seq series; an edited
+  // asset rebinds its director at the next evaluating frame (the playhead is kept)
+  endpoint.onCommand('timelineDoc.snapshot', (msg) => {
+    if (snapshotTimelineMirror(timeline.core, ctx.sceneMirror, msg) === 'resync') askResync();
+    ctx.runtime?.boostScene();
+  });
+  endpoint.onCommand('timelineDoc.ops', (msg) => {
+    noteOpSceneTabOutput(sceneTab, msg.seq);
+    const r = opsTimelineMirror(timeline.core, ctx.sceneMirror, msg);
+    ctx.runtime?.boostScene();
+    if (r === 'resync') askResync();
+  });
+
+  endpoint.handle('function.apply', async ({ id, text }): Promise<FunctionApplied> => {
+    const apply = applierOf(id);
+    if (!apply) throw new Error(`unknown function ${id}`);
+    ctx.userApplied.add(id);
+    const o = await apply(text);
+    if (o?.status === 'applied') {
+      ctx.applied.set(id, text);
+      // the fix is live: passes disabled by a throw get another try (R401)
+      resetFailedPassesRenderHost(d.host);
+      void saveLastGood();
+    }
+    return o === null
+      ? { id, revision: null, status: 'queued', diagnostics: null }
+      : {
+          id,
+          revision: o.revision,
+          status: o.status,
+          diagnostics: o.diagnostics ? [...o.diagnostics] : null,
+        };
+  });
+  endpoint.handle('sdf.rename', async ({ from, to }): Promise<{ moved: boolean }> => {
+    if (!sdfMaps || !isSdfMapFile(from) || !isSdfMapFile(to) || from === to)
+      return { moved: false };
+    // the scene's references were rewritten before this (the same port, in order); a file the
+    // scene still uses keeps its slot (it would be re-created at the next scan anyway)
+    if (sdfMapFiles([ctx.sceneMirror.scene, ctx.sceneMirror.runtime]).includes(from))
+      return { moved: false };
+    const fromId = sdfMapFunctionId(from);
+    const toId = sdfMapFunctionId(to);
+    const text = ctx.applied.get(fromId);
+    releaseSdfMap(sdfMaps, from);
+    ctx.applied.delete(fromId);
+    ctx.userApplied.delete(fromId);
+    emitDiagnostics(fromId, []);
+    if (text !== undefined) {
+      // what runs (applied, maybe never saved) is kept: the new file's own text is not loaded over it
+      ctx.userApplied.add(toId);
+      const o = await applySdfMaps(sdfMaps, toId, text);
+      if (o?.status === 'applied') ctx.applied.set(toId, text);
+    }
+    void saveLastGood();
+    return { moved: text !== undefined };
+  });
+  endpoint.handle('compiler.restart', async () => {
+    await compiler?.restart();
+    return { ok: true };
+  });
+  // D401 Frame Debugger: one frame of the game view, snapshots moved in the reply's transfer list
+  endpoint.handle('frameDebugger.capture', async (req) => {
+    const lanes = laneFunctions().map((f) => f.id);
+    const sdfMaps = sdfMapFiles([ctx.sceneMirror.scene, ctx.sceneMirror.runtime]).map(
+      sdfMapFunctionId,
+    );
+    const c = await captureFrameRenderHost(d.host, req, {
+      functionsOf: (pass) => passUserFunctions(pass, { lanes, sdfMaps }),
+    });
+    return withTransfer(c, captureTransferList(c));
+  });
+
+  // --- MIDI mirror ---------------------------------------------------------------------------
+  setMidiSourceEngine(engine, () => ctx.midi);
+  const setSlots = (slots: ArrayLike<number>) => {
+    for (let i = 0; i < MIDI_SLOTS; i++) ctx.midi[i] = slots[i] ?? 0;
+    for (const l of [...ctx.midiListeners]) l(ctx.midi);
+  };
+  // T411: the output window's own Web MIDI input
+  const midiIn = d.midi;
+  const midiState = (): MidiStateEvent => {
+    const st = midiIn!.getState();
+    return {
+      status: st.status,
+      devices: st.devices.map((x) => ({ id: x.id, name: x.name })),
+      mapping: st.mapping.map((b) => (b ? { ...b } : null)),
+      learning: st.learning,
+      slots: Array.from(midiIn!.slots),
+    };
+  };
+  const emitMidi = () => {
+    if (midiIn) endpoint.emit({ type: 'midi.state', ...midiState() });
+  };
+  if (midiIn) {
+    let midiTimer: ReturnType<typeof setTimeout> | null = null;
+    midiIn.onMidiSlots((slots) => {
+      setSlots(slots);
+      midiTimer ??= setTimeout(() => {
+        midiTimer = null;
+        emitMidi();
+      }, MIDI_STATE_MS);
+    });
+    midiIn.subscribe(() => emitMidi());
+    setSlots(midiIn.slots);
+  }
+  endpoint.onCommand('midi.learn', ({ slot }) => {
+    if (slot === null) midiIn?.cancelLearn();
+    else midiIn?.startLearn(slot);
+  });
+  endpoint.onCommand('midi.resetMapping', () => midiIn?.resetMapping());
+  // SC03: the editor's debug keymap (a virtual device) -> the same path as a real device's message
+  // RC01 (C-AZ-3 / C4): a malformed message is dropped (no throw); a message that cannot be
+  // delivered (no MIDI input here, or a bad payload) is counted and logged at debug level, not lost silently
+  let midiDropped = 0;
+  const dropMidi = (why: string) => {
+    midiDropped++;
+    if (midiDropped === 1 || midiDropped % 100 === 0)
+      console.debug(`[midi] virtual message dropped (${why}); ${midiDropped} dropped so far`);
+  };
+  endpoint.onCommand('midi.virtual', ({ data }) => {
+    if (!isMidiMessage(data)) return dropMidi('malformed');
+    if (!midiIn) return dropMidi('no MIDI input in this output');
+    midiIn.receive(data);
+  });
+
+  // --- engine status + stage-1 surface -------------------------------------------------------
+  endpoint.emit({ type: 'engine.status', status: getStatusEngine(engine) });
+  subscribeEngine(engine, (status) => endpoint.emit({ type: 'engine.status', status }));
+  const attachStage1 = (canvas: HTMLCanvasElement | null) => {
+    if (!canvas) {
+      stopEngine(engine);
+      return;
+    }
+    // init() is idempotent for the same canvas; a new canvas is reconfigured on the same device.
+    initEngine(engine, canvas).catch(() => {}); // failure is surfaced via status
+    startEngine(engine);
+  };
+
+  // --- stage 3 -------------------------------------------------------------------------------
+  // SB02 / SA03: project scripts + the component script runner (engine-service/scripts.ts)
+  const scriptsFeature = createScripts(ctx, {
+    host: d.host,
+    api: d.scripts,
+    setInterval: d.setInterval,
+  });
+  const { scripts, scriptProject } = scriptsFeature;
+  // TL08: the main director's clock, the timeline layer, Edit Preview (engine-service/timeline.ts)
+  // CA4: a timeline with audio runs on the page's AudioContext (engine-service/timeline-audio.ts)
+  const timeline = createTimeline(ctx, {
+    host: d.host,
+    scripts,
+    audio: createBrowserTimelineAudio(d.outputAudio, (message) => {
+      console.warn(message);
+      ctx.endpoint.emit({ type: 'script.warn', message });
+    }),
+  });
+  // CA3 (0037 §6.1): the runner calls the event handlers of the markers the evaluation passed
+  scripts.setTimelineEvents(() => timelineCoreFired(timeline.core));
+  // RV02: the Post Process Volume follows script writes (after the scripts, before the views)
+  addClientRenderHost(d.host, { order: SCRIPT_CLIENT_ORDER + 10, frame: () => syncPost() });
+  // R416 `particles.reset`: the free particles back to their spawn, every VFX lane respawned
+  const particlesReset = createParticlesResetTrigger();
+  const resetParticles = (from: string) => {
+    const free = resetParticlesEngine(engine);
+    ctx.runtime?.resetParticles();
+    console.info(
+      `[engine] particles.reset (${from}): free particles ${free ? 're-seeded' : 'not running'}, VFX lanes ${ctx.runtime ? 'respawn' : 'closed'}`,
+    );
+  };
+  // C403 `scene.restart` (decision 0015 Q97): the output from the app-start state. Shader time 0
+  // (the host clock), every particle system re-seeded (R416), the live values back to the scene's
+  // authored values / declared defaults (P402's start rule: host post params reset, then the
+  // winning Post Process Volume pushed again from scratch, the grade LUT the volume's or none;
+  // the stage-3 view's own params as it was created; closed-view values dropped), the cameras'
+  // runtime state forgotten and the P403 session store emptied. The editor clears its runtime
+  // layer on `scene.restarted` (it owns that layer). Settings (`render.resolution`, the stage-3
+  // open state, monitors, Scene view settings), the panic mode, the MIDI mapping, the applied
+  // sources and the scene mirror (edits in memory) are untouched; nothing is reloaded from disk
+  // and no GPU object is rebuilt (the next frame is an ordinary frame).
+  const sceneRestart = createSceneRestartTrigger();
+  const restart = (from: string) => {
+    const t0 = performance.now();
+    restartClockRenderHost(d.host);
+    scripts.restart(); // SA03: every instance torn down, ctx.random back to its seed
+    timeline.restart(); // TL08: the director's clock back to 0 (0028 §6)
+    resetParticles('restart');
+    for (const set of d.host.post.sets) resetParams(set);
+    ctx.runtime?.restart();
+    for (const id of Object.keys(ctx.paramState))
+      if (!LAST_GOOD_SETTING_PARAM_IDS.has(id) && !RESERVED_PARAM_IDS.has(id))
+        delete ctx.paramState[id];
+    for (const id of [...ctx.userParams])
+      if (!LAST_GOOD_SETTING_PARAM_IDS.has(id)) ctx.userParams.delete(id);
+    // the volume pushes as at a start (only what differs from the defaults just restored)
+    ctx.postVolume = createPostVolumeOutput();
+    let lutPushed = false;
+    syncPostVolume(
+      ctx.postVolume,
+      postSource(),
+      {
+        set: (id, v) => void d.host.post.set(id, v as ParamValue),
+        lut: (path) => {
+          lutPushed = true;
+          void setLut(path);
+        },
+        get: livePost,
+      },
+      appSceneRegistry,
+      ctx.sceneMirror.scene,
+    );
+    if (!lutPushed && ctx.lut.path !== '') void setLut('');
+    // P403: the previous values are gone (a reload after a restart starts from these)
+    if (!ctx.sessionResumed) ctx.sessionDropped = true;
+    if (ctx.sessionLoaded !== null && !ctx.sessionResumed) ctx.sessionLoaded = {};
+    sessionSender?.clear();
+    console.info(
+      `[engine] scene.restart (${from}): the output restarted from the app-start state (${(performance.now() - t0).toFixed(1)} ms)`,
+    );
+    endpoint.emit({ type: 'scene.restarted' });
+  };
+  const playTriggers = createPlayTriggers();
+  const cameraTriggers = createCameraTriggers();
+  // P404 / RV02: Play state from the editor, Play requests to it (engine-service/play.ts)
+  const { requestPlay } = createPlay(ctx, {
+    scripts,
+    scriptProject,
+    restart,
+    followPlaying: () => timeline.followPlaying(),
+  });
+  const MONITOR_SURFACE: Record<MonitorName, SurfaceName> = {
+    game: 'gameMonitor',
+  };
+  // SC08: the editor's Scene view tab (off-screen canvas + frame port), the scene view's only
+  // surface (SM01 removed the scene monitor window)
+  const sceneTab = createSceneTabOutput({
+    ...d.sceneTab,
+    // SV02a: a Scene view frame's editor parts come from the mirror it was rendered from
+    // SA04b (decision 0023): from the EFFECTIVE scene (the pose the picture shows, no ghost); a
+    // tool whose field a script writes is locked
+    partsSource: () => ({
+      doc: scripts.view(ctx.sceneMirror),
+      registry: appSceneRegistry,
+      playing: ctx.playing,
+      scriptDriven: scripts.drivenFields(),
+      timelineDriven: scripts.timelineDrivenFields(),
+    }),
+  });
+  // TBR2 (0031 D16): the effective values are computed for the editor's selection. TBR3a: its own
+  // message (`editor.selection`), so the inspector gets them without a Scene view tab; before the
+  // first one, the Scene view state's
+  let editorSelected: readonly string[] | null = null;
+  endpoint.onCommand('editor.selection', ({ selected }) => {
+    const ids = readSelectionIds(selected);
+    if (!ids) {
+      console.warn('[engine] editor.selection refused (malformed)');
+      return;
+    }
+    editorSelected = ids;
+  });
+  const effectiveSelection = () =>
+    pickSelection(editorSelected, sceneTab.parts.state?.selected ?? null);
+  scripts.setSelectionSource(effectiveSelection);
+  const syncScene = () => ctx.runtime?.setSceneSurfaces({ tab: sceneTab.surface });
+  // GV01: set once the Game view tab output exists (below)
+  let syncGameTab: () => void = () => {};
+  const syncMonitors = () => {
+    ctx.runtime?.setGameMonitor(canvasOutputSurfaces(d.surfaces, 'gameMonitor'));
+    syncScene();
+    syncGameTab();
+  };
+  const syncStage3 = () => {
+    const canvas = canvasOutputSurfaces(d.surfaces, 'stage3');
+    if (ctx.stage3Open && canvas && !ctx.runtime) {
+      ctx.runtime = createStage3Runtime({
+        canvas,
+        host: d.host,
+        engine,
+        compile: compiler ? (req) => compiler.compile(req) : null,
+        sketch: d.sketch,
+        midiSlots: () => ctx.midi,
+        onMidiSlots: (cb) => {
+          ctx.midiListeners.add(cb);
+          return () => void ctx.midiListeners.delete(cb);
+        },
+        onDiagnostics: emitDiagnostics,
+        sceneSettings: () => ctx.sceneSettings,
+        // SC02: the stage-3 views render the mirror's entities; SA04: with the scripts' override
+        // patch applied (the effective scene, its own revision: no op crosses the port)
+        scene: () => scripts.view(ctx.sceneMirror),
+        // SA04b: the patch rides on each Scene view tab frame (the editor lays its hit-tests out
+        // on the effective pose of the picture it shows)
+        // TBR2: a snapshot (one copy per patch change, not one per frame)
+        sceneOverrides: () => scripts.framePatch(),
+        // TBR2 (0031 D16): the selection's timeline-held fields as rendered, stamped with the ticks
+        sceneEffective: () => scripts.effectiveValues(),
+        sceneInputs: () => ctx.sceneInputs,
+        // T414: the applied surface() material
+        surface: (dev) => surfaceSlot.current(dev),
+        // T416: the applied map(p) pipeline of each SDF map file
+        sdfPipeline: (file, dev) => (sdfMaps ? pipelineSdfMaps(sdfMaps, file, dev) : null),
+        // R416: the `particles.reset` MIDI target resolves in the view's registry too
+        particlesReset: particlesReset.set,
+        // C403: `scene.restart` too
+        sceneRestart: sceneRestart.set,
+        // P404: `play.*` triggers too
+        playTriggers: playTriggers.set,
+        // RV04: `camera.switch.*` triggers too
+        cameraTriggers: cameraTriggers.set,
+      });
+      // A new runtime starts from its defaults: bring back the saved / last known values.
+      for (const [id, v] of Object.entries(ctx.paramState)) {
+        if (!id.startsWith('bloom.') && !id.startsWith('tonemap.') && !RESERVED_PARAM_IDS.has(id))
+          ctx.runtime.setParam(id, v as ParamValue);
+      }
+      syncMonitors();
+    } else if (ctx.runtime && (!ctx.stage3Open || !canvas)) {
+      readParams(); // the view's params as they are now, not as of the last HUD tick
+      ctx.runtime.dispose();
+      ctx.runtime = null;
+    }
+  };
+  const setStage3Open = (open: boolean) => {
+    if (open === ctx.stage3Open) return;
+    ctx.stage3Open = open;
+    syncStage3();
+    // the monitors show views of the stage-3 runtime: they close with it (R401)
+    if (!open) for (const m of [...ctx.monitors.keys()]) closeMonitor(m, true);
+    endpoint.emit({ type: 'stage3.open', open });
+    // R413: monitor windows asked for while it was closed
+    if (open)
+      for (const m of [...ctx.pendingMonitors]) {
+        ctx.pendingMonitors.delete(m);
+        setMonitorOpen(m, true);
+      }
+    // R413 (review 4b F1): a restart comes back with the view as it is now
+    if (ctx.lastGoodRead) void saveLastGood();
+  };
+  endpoint.emit({ type: 'stage3.open', open: ctx.stage3Open });
+  endpoint.onCommand('stage3.setOpen', ({ open }) => {
+    ctx.userStage3 = true;
+    ctx.reopenPending = false;
+    setStage3Open(open);
+  });
+  endpoint.onCommand('stage3.input', ({ input }) => ctx.runtime?.input(input));
+  endpoint.onCommand('stage3.orientationMode', ({ mode }) => ctx.runtime?.setOrientationMode(mode));
+  endpoint.onCommand('field.action', ({ action }) => ctx.runtime?.fieldAction(action));
+  endpoint.onCommand('free.reanchor', () => ctx.runtime?.reanchorFree());
+  endpoint.onCommand('particles.reset', () => resetParticles('command'));
+  // P404: Restart = Stop + Play, owned by the editor's Play state (a local restart without one)
+  endpoint.onCommand('scene.restart', () => requestPlay('restart', 'command'));
+  // param.set, grade.lut, render.resolution (engine-service/params.ts)
+  const { setLut } = createParams(ctx, { host: d.host, sketch: d.sketch });
+
+  subscribeOutputSurfaces(d.surfaces, (name, canvas) => {
+    if (name === 'stage1') attachStage1(canvas);
+    else if (name === 'gameMonitor') ctx.runtime?.setGameMonitor(canvas);
+    else syncStage3();
+  });
+  const s1 = canvasOutputSurfaces(d.surfaces, 'stage1');
+  if (s1) attachStage1(s1);
+  syncStage3();
+
+  // --- device recovery (T410): the Engine restores itself (order -10); the stage-3 runtime has no
+  // state worth migrating (sources live in active-layer / active-field, which hand a new layer /
+  // pass the last good text where the newest failed; params in `paramState`), so it is closed and
+  // opened again on the new device -------------------------------------------------------------
+  onDeviceRestoredRenderHost(d.host, () => {
+    readParams(); // (the HUD tick may be up to 250 ms behind the loss)
+    // RV02: snapshots taken on the lost device may never settle: the Scene / Game view streams
+    // start over on the new one (nothing in flight; a late bitmap is closed)
+    resetFrameSender(sceneTab.sender);
+    resetFrameSender(gameTab.sender);
+    if (ctx.runtime) {
+      ctx.runtime.dispose();
+      ctx.runtime = null;
+    }
+    syncStage3();
+    // T409: the user pipelines belonged to the lost device; build them again from the last-good
+    // sources. Not awaited: an apply resolves at a frame boundary and the loop restarts after
+    // the restore handlers (the passes draw their defaults until the swap).
+    for (const id of [...USER_PASS_FUNCTION_IDS, ...[...ctx.applied.keys()].filter(isSdfMapId)]) {
+      const text = ctx.applied.get(id);
+      if (text !== undefined) void applierOf(id)?.(text).catch(() => null);
+    }
+  });
+
+  // --- panic action (T410): works with the editor / stage-3 view in any state --------------------
+  endpoint.onCommand('panic.toggle', ({ mode }) => d.host.panic.toggle(mode));
+  endpoint.onCommand('panic.set', ({ mode }) => {
+    if (isPanicMode(mode)) d.host.panic.setMode(mode);
+    else console.warn(`[engine] panic.set: unknown mode ${String(mode)}`);
+  });
+  // MIDI -> `panic.mode` (only that target: the stage-3 view binds the rest, and only while open)
+  const panicRegistry = createParamRegistry();
+  registerParamSet(panicRegistry, d.host.panic.set);
+  // R416: MIDI -> `particles.reset` (a trigger, host/particles-reset.ts), same registry
+  registerParamSet(panicRegistry, particlesReset.set);
+  // C403: MIDI -> `scene.restart` (a trigger, host/scene-restart.ts), same registry
+  registerParamSet(panicRegistry, sceneRestart.set);
+  // P404: MIDI -> `play.*` (triggers, host/play-triggers.ts), same registry
+  registerParamSet(panicRegistry, playTriggers.set);
+  // RV04: MIDI -> `camera.switch.*` (triggers, host/camera-triggers.ts), same registry
+  registerParamSet(panicRegistry, cameraTriggers.set);
+  const panicTargets = DEFAULT_MIDI_TARGETS.map((t) =>
+    t?.startsWith('panic.') ||
+    t?.startsWith('particles.') ||
+    t?.startsWith('scene.') ||
+    t?.startsWith('play.') ||
+    t?.startsWith('camera.switch.')
+      ? t
+      : null,
+  );
+  const panicBindings = createControlBindings(panicRegistry, panicTargets, ctx.midi);
+  ctx.midiListeners.add((slots) => {
+    applyControlSlots(panicBindings, slots);
+    if (pollParticlesResetTrigger(particlesReset)) resetParticles('MIDI');
+    if (pollSceneRestartTrigger(sceneRestart)) requestPlay('restart', 'MIDI');
+    for (const a of pollPlayTriggers(playTriggers)) requestPlay(a, 'MIDI');
+    // RV04: the editor owns the scene (Live is a scene edit): hand the step over
+    for (const action of pollCameraTriggers(cameraTriggers)) {
+      if (ctx.editorLinked) endpoint.emit({ type: 'camera.request', action });
+      else console.warn(`[engine] camera.${action} (MIDI): no editor linked, ignored`);
+    }
+  });
+
+  // --- monitor windows + scene view (T421) ---------------------------------------------------
+  const emitMonitors = () =>
+    endpoint.emit({
+      type: 'monitor.state',
+      open: { game: ctx.monitors.has('game') },
+      scene: { ...ctx.sceneSettings },
+    });
+  const openMonitor = d.openMonitor ?? ((name, o) => openMonitorWindow(name, o));
+  const closeMonitor = (m: MonitorName, closeWindow: boolean) => {
+    const e = ctx.monitors.get(m);
+    if (!e) return;
+    ctx.monitors.delete(m);
+    e.detach();
+    if (closeWindow) e.win.close();
+    emitMonitors();
+  };
+  const setMonitorOpen = (m: MonitorName, open: boolean) => {
+    if (!open) {
+      ctx.pendingMonitors.delete(m);
+      return closeMonitor(m, true);
+    }
+    if (ctx.monitors.has(m)) return;
+    if (!ctx.stage3Open) {
+      // R401: the monitors are views of the stage-3 runtime; without it they would stay black.
+      // R413 (review 4b F1): the request is kept and the window opens with the view.
+      ctx.pendingMonitors.add(m);
+      console.info(`[engine] monitor ${m}: opens with the stage-3 view`);
+      emitMonitors(); // the editor's button goes back to the real (closed) state
+      return;
+    }
+    const win = openMonitor(m, { onClosed: () => closeMonitor(m, false) });
+    if (!win) {
+      console.warn(`[engine] monitor ${m}: window.open refused`);
+      return;
+    }
+    const unSurface = attachOutputSurfaces(d.surfaces, MONITOR_SURFACE[m], win.canvas);
+    ctx.monitors.set(m, { win, detach: unSurface });
+    emitMonitors();
+  };
+  emitMonitors();
+  endpoint.onCommand('monitor.setOpen', ({ monitor, open }) => {
+    // SM01: an editor from before the scene monitor's removal may still ask for `scene`: ignored
+    if (!isMonitorName(monitor)) {
+      console.warn(`[engine] monitor.setOpen: no monitor ${String(monitor)} (ignored)`);
+      return;
+    }
+    setMonitorOpen(monitor, open === true);
+  });
+  endpoint.onCommand('scene.input', ({ input }) => {
+    ctx.runtime?.sceneInput(input);
+    ctx.sceneInputs++;
+  });
+  endpoint.onCommand('sceneTab.set', ({ open, width, height }) => {
+    if (setSceneTabOutput(sceneTab, open, width, height)) syncScene();
+  });
+  // SV02a: the editor's Scene view state (selection, tool, handles, pilot, Gizmos)
+  endpoint.onCommand('sceneView.state', ({ state }) => {
+    if (!setStateSceneViewPartsOutput(sceneTab.parts, state)) {
+      console.warn('[engine] sceneView.state refused (malformed)');
+      return;
+    }
+    // SV02R: the state is the one source of Gizmos; the scene setting follows it at once
+    const patch = gizmosSettingSceneViewPartsOutput(sceneTab.parts, ctx.sceneSettings);
+    if (patch) {
+      ctx.sceneSettings = mergeSceneSettings(ctx.sceneSettings, patch);
+      ctx.runtime?.setSceneSettings(ctx.sceneSettings);
+      emitMonitors();
+    }
+  });
+  // P404 PIE: the Game view tab streams the picture the output renders anyway (stage 3 when open)
+  // GV01: a Game view size of another aspect = a second Main Camera render while the tab is open
+  const gameTab = createGameTabOutput(d.gameTab);
+  syncGameTab = () => ctx.runtime?.setGameTabSurface(gameTab.surface);
+  endpoint.onCommand('gameTab.set', ({ open, width, height }) => {
+    if (setGameTabOutput(gameTab, open, width, height)) syncGameTab();
+  });
+  endpoint.onCommand('gameTab.preview', ({ render }) => {
+    if (setPreviewGameTabOutput(gameTab, render)) syncGameTab();
+  });
+  onEveryGraphFrameRenderHost(d.host, () => {
+    if (!gameTab.open) return;
+    offerGameTabOutput(
+      gameTab,
+      ctx.runtime
+        ? canvasOutputSurfaces(d.surfaces, 'stage3')
+        : canvasOutputSurfaces(d.surfaces, 'stage1'),
+    );
+  });
+  endpoint.onCommand('scene.settings', ({ settings }) => {
+    ctx.sceneSettings = mergeSceneSettings(ctx.sceneSettings, settings);
+    ctx.runtime?.setSceneSettings(ctx.sceneSettings);
+    emitMonitors();
+  });
+  // The monitors' canvases die with this page: close their windows with it.
+  globalThis.addEventListener?.('pagehide', () => {
+    for (const m of [...ctx.monitors.keys()]) closeMonitor(m, true);
+  });
+
+  // --- dev: measure (measure builds only: it replaces the live stage-1 shader, R401) ----------
+  let measured = false;
+  if (d.devMeasure ?? MEASURE_COUNT > 0) {
+    endpoint.onCommand('dev.measure', ({ count }) => {
+      if (measured || !controller) return;
+      if (!Number.isInteger(count) || count < 1 || count > MAX_MEASURE_COUNT) {
+        console.warn(`[engine] dev.measure: bad count ${String(count)} (1..${MAX_MEASURE_COUNT})`);
+        return;
+      }
+      measured = true;
+      void runMeasure(
+        {
+          apply: (text) => controller.apply(text),
+          frames: () => getStatsEngine(engine).frames,
+          beginRun: (id) => beginRunApplyMetrics(controller.metrics, id),
+          samples: (runId) => samplesApplyMetrics(controller.metrics, runId),
+          meta: () => ({
+            ...window.api?.versions,
+            particleCount: getStatsEngine(engine).particleCount,
+          }),
+        },
+        count,
+      );
+    });
+  }
+
+  // --- capture debug view (a dev view in the output window; T411) ----------------------------
+  endpoint.onCommand('captureDebug.toggle', () => {
+    ctx.captureDebugOpen = !ctx.captureDebugOpen;
+    endpoint.emit({ type: 'captureDebug.open', open: ctx.captureDebugOpen });
+  });
+
+  // --- SB02: project scripts: the first load (props schemas, diagnostics), then every save ------
+  scriptsFeature.startProject();
+
+  // --- connect snapshot (T411): a window that (re)connects gets the current state ---------------
+  const emitSources = () =>
+    endpoint.emit({ type: 'sources.current', sources: Object.fromEntries(ctx.applied) });
+  endpoint.onConnect(() => {
+    endpoint.emit({ type: 'engine.status', status: getStatusEngine(engine) });
+    endpoint.emit({ type: 'stage3.open', open: ctx.stage3Open });
+    emitMonitors();
+    if (controller)
+      endpoint.emit({ type: 'apply.metrics', samples: samplesApplyMetrics(controller.metrics) });
+    emitMidi();
+    emitSources();
+    endpoint.emit({ type: 'captureDebug.open', open: ctx.captureDebugOpen });
+    scripts.resendOverrides(); // SA04
+    if (scriptProject) endpoint.emit({ type: 'scripts.state', ...scriptProject.state }); // SB02
+  });
+
+  // --- HUD tick ------------------------------------------------------------------------------
+  const every = d.setInterval ?? ((cb, ms) => setInterval(cb, ms));
+  every(() => {
+    const s = getStatsEngine(engine);
+    endpoint.emit({
+      type: 'hud.tick',
+      engine: {
+        fps: s.fps,
+        frames: s.frames,
+        particleCount: s.particleCount,
+        computeRevision: s.computeRevision,
+        host: statsRenderHost(d.host),
+        post: {
+          ...d.host.post.values(),
+          'grade.lut.path': ctx.lut.path,
+          'grade.lut.error': ctx.lut.error,
+        },
+        lastGood: { state: ctx.restore.state, skipped: [...ctx.restore.skipped] },
+        reseeds: s.reseeds,
+      },
+      stage3: ctx.runtime?.snapshot() ?? null,
+    });
+    saveParamsIfChanged();
+    checkRestoreStable();
+  }, HUD_MS);
+
+  // --- restore the last-good document at start (T410) -------------------------------------------
+  // Params first (the post chain applies at once; stage-3 params wait in `paramState` for the
+  // view; the LUT and the render preset too), then the sources through the normal apply path
+  // (compile, RevisionGate, swap at a frame boundary). What the editor set meanwhile is newer and
+  // stays (R401). Skipped in `npm run measure` runs: they time scripted applies on the defaults.
+  // Crash-loop breaker (R401): the file carries `restoring: true` from just before the source
+  // applies until RESTORE_STABLE_FRAMES frames were rendered after them; a start that still finds
+  // it set (the previous restore crashed or hung the output) starts without the saved sources and
+  // says so in `hud.tick` (`engine.lastGood`, FailureControl).
+  // P402 (decision 0015 Q76): only the settings among the saved params come back (the render
+  // resolution); live values (post / camera / Orbit / Lighting / ... and the grade LUT) start from
+  // the scene's authored values, which `syncPost` pushed from the restored scene mirror.
+  const restoreParams = (params: LastGood['params']) => {
+    for (const [id, v] of Object.entries(settingParams(params))) {
+      if (ctx.userParams.has(id)) continue;
+      if (id === LAST_GOOD_RESOLUTION_ID && isRenderResolutionPreset(v))
+        setRenderResolutionRenderHost(d.host, v);
+    }
+  };
+  const restored: Promise<void> =
+    lastGoodApi && MEASURE_COUNT <= 0
+      ? (async () => {
+          const saved = parseLastGood(await lastGoodApi.load().catch(() => null));
+          ctx.lastGoodRead = true;
+          if (!saved) {
+            ctx.sceneStageDone = true;
+            tryResumeSession();
+            return;
+          }
+          // the scene first: every save below writes the mirror's scene back
+          if (saved.scene && restoreSceneMirror(ctx.sceneMirror, saved.scene)) {
+            ctx.savedSceneRevision = ctx.sceneMirror.revision;
+            // P401 / P402: the authored post values; the session's live values come after them
+            syncPost();
+          }
+          ctx.sceneStageDone = true;
+          tryResumeSession();
+          restoreParams(saved.params);
+          const sources = Object.entries(saved.sources).filter(([id]) => applierOf(id));
+          // R413 (review 4b F1): the stage-3 view was open; reopened under the marker below (a
+          // view the editor opened / closed meanwhile is the user's choice and stays)
+          const reopen = saved.stage3Open === true && !ctx.userStage3 && !ctx.stage3Open;
+          if (saved.restoring) {
+            ctx.restore.state = 'skipped';
+            ctx.restore.skipped = sources.map(([id]) => id);
+            console.warn(
+              `[engine] last-good: the previous start did not survive restoring its sources; started without them (${ctx.restore.skipped.join(', ')})${reopen ? '; the stage-3 view stays closed' : ''}`,
+            );
+            await saveLastGood(); // clears the marker (and drops the sources: they are not live)
+            return;
+          }
+          for (const [id, v] of sources) if (!ctx.userApplied.has(id)) ctx.applied.set(id, v);
+          if (sources.length === 0 && !reopen) return;
+          ctx.reopenPending = reopen;
+          if (!(await whenEngineReady(engine, 30_000))) {
+            // R411 (review 4b F4): the restore never ran; SDF map texts that never went live must
+            // not block their files' auto-load (the other texts stay for the next start)
+            for (const [id, v] of sources)
+              if (isSdfMapId(id) && !ctx.userApplied.has(id) && ctx.applied.get(id) === v)
+                ctx.applied.delete(id);
+            return;
+          }
+          ctx.restore.state = 'restoring';
+          await saveLastGood(); // the marker is on disk before any saved code runs
+          // the stage-3 view first (the restored surface / SDF sources then draw in it)
+          if (ctx.reopenPending && !ctx.userStage3) {
+            ctx.reopenPending = false;
+            setStage3Open(true);
+          }
+          ctx.reopenPending = false;
+          for (const [id, text] of sources) {
+            if (ctx.userApplied.has(id)) continue; // the editor applied this function meanwhile
+            const apply = applierOf(id)!;
+            const o = await apply(text).catch(() => null);
+            const failed = o && o.status !== 'applied' && o.status !== 'stale';
+            // only drop our own text (a user apply that went live meanwhile stays)
+            if (failed && ctx.applied.get(id) === text) ctx.applied.delete(id);
+          }
+          ctx.restore.baseFrame = statsRenderHost(d.host).rendered;
+          void saveLastGood(); // the sources that failed to restore are gone from the file too
+          emitSources(); // the editor shows the running code, not only the file text
+          console.info(
+            `[engine] last-good restored: ${sources.length} sources, ${Object.keys(settingParams(saved.params)).length} settings`,
+          );
+        })()
+      : Promise.resolve();
+
+  return {
+    controller,
+    engine,
+    userPasses,
+    stage3: () => ctx.runtime,
+    scene: ctx.sceneMirror,
+    restored,
+    linkSceneTab: (port) => {
+      ctx.editorLinked = port !== null; // P404: a new editor link / none
+      // RR3 (perf L5): a gone editor's selection is not computed for (a new link re-sends it)
+      if (port === null) editorSelected = null;
+      if (port !== null) ctx.editorLinks++;
+      if (linkSceneTabOutput(sceneTab, port)) syncScene();
+    },
+    dispose: () => {
+      timeline.dispose();
+      scriptsFeature.dispose();
+    },
+    timeline: {
+      state: timeline.state,
+      setPreview: timeline.setPreview,
+      setTransport: timeline.setTransport,
+      seek: timeline.seek,
+      whenEvaluated: timeline.whenEvaluated,
+      settled: timeline.settled,
+    },
+    playing: () => ctx.playing,
+    scripts: () => scripts.status(),
+    scriptPatch: () => structuredClone(scripts.patch()),
+    scriptsState: () => (scriptProject ? structuredClone(scriptProject.state) : null),
+    liveScene: (m) => scripts.view(m).scene,
+    linkGameTab: (port) => {
+      if (linkGameTabOutput(gameTab, port)) syncGameTab();
+    },
+    gameTab: () => statsGameTabOutput(gameTab),
+    sceneTab: () => statsSceneTabOutput(sceneTab),
+    captureTap: (target, cb) => {
+      if (target === 'scene') {
+        const tap = (c: HTMLCanvasElement) => cb(c);
+        sceneTab.taps.add(tap);
+        return () => void sceneTab.taps.delete(tap);
+      }
+      return onEveryGraphFrameRenderHost(d.host, () =>
+        cb(canvasOutputSurfaces(d.surfaces, ctx.runtime ? 'stage3' : 'stage1')),
+      );
+    },
+    effectiveSelection,
+    sceneViewState: () =>
+      !sceneTab.open || !sceneTab.surface ? 'tabClosed' : ctx.runtime ? 'open' : 'stage3Closed',
+    sdfMaps: () => (sdfMaps ? statsSdfMaps(sdfMaps) : null),
+  };
+}

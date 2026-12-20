@@ -8,8 +8,19 @@ import {
   turbo,
 } from './colormap';
 import { confidenceRgb, confidenceToRgba, CONFIDENCE_UNKNOWN, maskToRgba } from './confidence';
-import { computeLatencyMs, Ema, RateMeter } from './latency';
-import { LatestScheduler } from './latest-scheduler';
+import {
+  computeLatencyMs,
+  createRateMeter,
+  tickRateMeter,
+  rateRateMeter,
+  createEma,
+  addEma,
+} from './latency';
+import {
+  createLatestScheduler,
+  pushLatestScheduler,
+  stopLatestScheduler,
+} from './latest-scheduler';
 import { cameraAxes, projectAxis, translationOf } from './pose';
 
 describe('colormap', () => {
@@ -71,13 +82,13 @@ describe('latency', () => {
     expect(computeLatencyMs(NaN, 1, 0)).toBeNull();
   });
   it('rate meter and ema', () => {
-    const r = new RateMeter(1000);
-    for (let i = 0; i < 30; i++) r.tick(i * 33);
-    expect(r.rate(990)).toBe(30);
-    expect(r.rate(5000)).toBe(0);
-    const e = new Ema(0.5);
-    expect(e.add(10)).toBe(10);
-    expect(e.add(20)).toBe(15);
+    const r = createRateMeter(1000);
+    for (let i = 0; i < 30; i++) tickRateMeter(r, i * 33);
+    expect(rateRateMeter(r, 990)).toBe(30);
+    expect(rateRateMeter(r, 5000)).toBe(0);
+    const e = createEma(0.5);
+    expect(addEma(e, 10)).toBe(10);
+    expect(addEma(e, 20)).toBe(15);
   });
 });
 
@@ -101,7 +112,7 @@ describe('LatestScheduler', () => {
     const queue: (() => void)[] = [];
     const seen: number[] = [];
     let release: (() => void) | null = null;
-    const s = new LatestScheduler<number>({
+    const s = createLatestScheduler<number>({
       process: (n) => {
         seen.push(n);
         if (n === 100) return new Promise<void>((r) => (release = r));
@@ -119,18 +130,18 @@ describe('LatestScheduler', () => {
   }
   it('renders only the newest frame and counts skipped', async () => {
     const h = harness();
-    for (let i = 1; i <= 5; i++) h.s.push(i);
+    for (let i = 1; i <= 5; i++) pushLatestScheduler(h.s, i);
     await h.flush();
     expect(h.seen).toEqual([5]);
     expect(h.s.skipped).toBe(4);
   });
   it('no backlog while a slow frame is processing', async () => {
     const h = harness();
-    h.s.push(100);
+    pushLatestScheduler(h.s, 100);
     await h.flush();
-    h.s.push(1);
-    h.s.push(2);
-    h.s.push(3);
+    pushLatestScheduler(h.s, 1);
+    pushLatestScheduler(h.s, 2);
+    pushLatestScheduler(h.s, 3);
     expect(h.queue.length).toBe(0); // busy: nothing scheduled
     h.release();
     await h.flush();
@@ -140,9 +151,9 @@ describe('LatestScheduler', () => {
   });
   it('stop drops pending and ignores pushes', async () => {
     const h = harness();
-    h.s.push(1);
-    h.s.stop();
-    h.s.push(2);
+    pushLatestScheduler(h.s, 1);
+    stopLatestScheduler(h.s);
+    pushLatestScheduler(h.s, 2);
     await h.flush();
     expect(h.seen).toEqual([]);
   });

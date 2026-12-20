@@ -3,20 +3,14 @@
  * ~320x240 samples per depth refresh, quad size 0.004 m, confidence >= medium, human only.
  * Lifetime is a little over one capture interval so the cloud is refreshed, not accumulated.
  */
+import { LANE_EFFECT_DEFAULTS, POINT_CLOUD_UPDATE } from '@render-riff/features';
 import type { EffectDef } from '../schema';
-
-export const POINT_CLOUD_UPDATE = `// PointCloud update: return an acceleration (m/s^2) for one particle.
-// Visible: time, deltaTime, throttle, midi[16], particleIndex, particleSeed, particleColor.
-vec3 update(vec3 position, vec3 velocity, float age, float lifetime, float time) {
-    return vec3(0.0);
-}
-`;
 
 export const POINT_CLOUD: EffectDef = {
   schema: 'render-riff.vfx-effect',
   version: 1,
   id: 'pointcloud',
-  name: 'Point cloud',
+  name: LANE_EFFECT_DEFAULTS.pointcloud.name,
   capacity: 98_304,
   nodes: [
     {

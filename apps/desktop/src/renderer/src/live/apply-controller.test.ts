@@ -4,7 +4,7 @@ import type { CompileRequest, CompileResponse } from '../../../shared/compiler-p
 import type { ApplyResult } from '../engine/engine';
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import { createApplyController, type ApplyControllerDeps } from './apply-controller';
-import { ApplyMetrics } from './apply-metrics';
+import { createApplyMetrics, samplesApplyMetrics } from './apply-metrics';
 
 function deferred<T>() {
   let resolve!: (v: T) => void;
@@ -87,7 +87,7 @@ function setup() {
   const applies: { wgsl: string; revision: number; d: ReturnType<typeof deferred<ApplyResult>> }[] =
     [];
   const shown: (readonly EditorDiagnostic[])[] = [];
-  const metrics = new ApplyMetrics();
+  const metrics = createApplyMetrics();
   const deps: ApplyControllerDeps = {
     compile: (req) => {
       const d = deferred<CompileResponse>();
@@ -126,7 +126,11 @@ describe('apply controller', () => {
     const out = await p;
     expect(out.status).toBe('applied');
     expect(shown.at(-1)).toEqual([]);
-    expect(metrics.samples()[0]).toMatchObject({ revision: 1, outcome: 'applied', convertMs: 1 });
+    expect(samplesApplyMetrics(metrics)[0]).toMatchObject({
+      revision: 1,
+      outcome: 'applied',
+      convertMs: 1,
+    });
   });
 
   it('Naga failure: shows diagnostics, engine is never called (previous pipeline keeps running)', async () => {
@@ -293,8 +297,11 @@ describe('apply controller', () => {
       },
     ]);
     expect(shown.at(-1)).toEqual(out.diagnostics);
-    expect(metrics.samples().at(-1)).toMatchObject({ revision: 1, outcome: 'host-error' });
-    expect(metrics.samples().at(-1)!.compileReturnedAt).not.toBeNull();
+    expect(samplesApplyMetrics(metrics).at(-1)).toMatchObject({
+      revision: 1,
+      outcome: 'host-error',
+    });
+    expect(samplesApplyMetrics(metrics).at(-1)!.compileReturnedAt).not.toBeNull();
   });
 
   it('compile IPC rejection of a superseded revision is stale (nothing shown)', async () => {
@@ -341,7 +348,7 @@ describe('apply controller', () => {
       },
     ]);
     expect(shown.at(-1)).toEqual(out.diagnostics); // the Naga error is gone
-    expect(metrics.samples().at(-1)).toMatchObject({ revision: 2, outcome: 'disposed' });
+    expect(samplesApplyMetrics(metrics).at(-1)).toMatchObject({ revision: 2, outcome: 'disposed' });
   });
 
   it('engine disposed (no device loss): nothing shown', async () => {
@@ -370,6 +377,6 @@ describe('apply controller', () => {
     const out = await p;
     expect(out.substitution).toBe('no-entry-point');
     expect(shown.at(-1)![0]!.message).toMatch(/^\[substitution test\] /);
-    expect(metrics.samples()[0]!.substitution).toBe('no-entry-point');
+    expect(samplesApplyMetrics(metrics)[0]!.substitution).toBe('no-entry-point');
   });
 });

@@ -15,9 +15,19 @@
 | [tech-debt.md](tech-debt.md) | 既知の負債と返済状況。gc と定期リファクタの対象 | 負債を作った時・返した時 |
 | [references/](references/README.md) | 依存ライブラリの仕様抜粋など、外部知識をリポジトリに持ち込んだもの | 外部知識に依存する判断をした時 |
 | [spec/](spec/README.md) | 何を作るかの唯一の正。受け入れ条件はここに | 合意が変わった時（会話ではなくここに書き戻す） |
+| [../sketches/README.md](../sketches/README.md) | サンプルプロジェクトの利用者向け説明（現在は Timeline のみ。他の利用者向け文書は無い） | Timeline の機能を変えた時 |
 | [roles/](roles/README.md) | 長期タスクの役割分担（統括 / 実装 / レビュー / 機械検査） | 役割の責務を変えた時 |
 | [rules/](rules/README.md) | パス限定の規律（サブディレクトリ `AGENTS.md`）の一覧 | 規律を足した時 |
 
 <!-- プロジェクト固有の doc はこの下に追加する。例:
 | generated/db-schema.md | スキーマの生成 doc。checks.sh が再生成する | 自動 |
 -->
+
+## プロジェクトのスキルと補助スクリプト
+
+| スキル | 何をするか | スクリプト |
+|---|---|---|
+| `worktree-task`（`.agents/skills/` と `.claude/skills/` に同じ内容。検査 "project skills mirrored"） | 実装役 1 体ぶんの Orca worktree を作る・準備する・取り込む・消す。競合時の分担 | `scripts/agent/wt-new.sh`, `wt-setup.sh`, `wt-merge.sh` |
+| MCP ブリッジ（F7、決定 0021） | 起動中のアプリを AI から操作する（`.mcp.json` から使う。シェルからは `node --import tsx tools/rr-mcp/src/cli.ts --call <method> [json]`）。アプリは起動しない | `tools/rr-mcp/` |
+| `dev-run` | アプリを背景モードで起動し、ログの印まで待って確かめ、自分のプロセスだけ止める。フォーカス奪取も見る | `scripts/agent/dev-run.sh` |
+| （スキルなし、決定 0039） | 実装役の transcript から turn 数・context・token のコストを集計する（次の slice で手順の効果を比べる） | `scripts/agent/transcript-tokens.py` |

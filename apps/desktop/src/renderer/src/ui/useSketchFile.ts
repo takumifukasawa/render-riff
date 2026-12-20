@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SketchApi } from '../../../shared/preload-api';
 import type { FunctionSessions } from '../editor/functions/sessions';
+import {
+  adoptedFunctionSessions,
+  loadedFunctionSessions,
+  baselineIsFunctionSessions,
+  clearGoneFunctionSessions,
+  editedFunctionSessions,
+  goneFunctionSessions,
+} from '../editor/functions/sessions';
 
 export interface Notice {
   kind: 'info' | 'error';
@@ -31,6 +39,11 @@ export interface SketchFile {
   onEditorChange: (text: string) => void;
   /** Replace the document as if it had just been loaded (test hooks). */
   adopt: (text: string) => void;
+  /**
+   * Show `text` as an unsaved edit over the current disk text (T411: the code the output side
+   * runs, e.g. restored from last-good). No-op before the first load.
+   */
+  showDraft: (text: string) => void;
 }
 
 const NOTICE_MS = 3000;
@@ -103,7 +116,7 @@ export function useSketchFile(
   /** Show `text` as if just loaded from disk (external reload, test hooks). */
   const show = useCallback(
     (text: string) => {
-      if (sessions && fnId) sessions.adopted(fnId, text);
+      if (sessions && fnId) adoptedFunctionSessions(sessions, fnId, text);
       present(text, text);
     },
     [present, sessions, fnId],
@@ -116,7 +129,7 @@ export function useSketchFile(
     (file === DEFAULT_FILE ? api.load(name) : api.load(name, file, fallback)).then(
       (t) => {
         if (!live) return;
-        const d = sessions && fnId ? sessions.loaded(fnId, t) : null;
+        const d = sessions && fnId ? loadedFunctionSessions(sessions, fnId, t) : null;
         if (!d || d.kind === 'disk') present(t, t);
         else if (d.kind === 'draft') present(d.text, d.baseline);
         else present(d.text, d.baseline, d.disk);
@@ -150,10 +163,21 @@ export function useSketchFile(
         flash({ kind: 'error', text: 'Save failed: preload API missing' });
         return;
       }
+      // PF01: the file was renamed / trashed in the Project panel: say so once instead of
+      // silently writing the old path back; a second Save writes it (an explicit choice)
+      const gone = sessions && fnId ? goneFunctionSessions(sessions, fnId) : null;
+      if (gone !== null && sessions && fnId) {
+        clearGoneFunctionSessions(sessions, fnId);
+        flash({
+          kind: 'error',
+          text: `Not saved: ${gone} in the Project panel. Save again to write ${name}/${file} back.`,
+        });
+        return;
+      }
       (file === DEFAULT_FILE ? api.save(name, text) : api.save(name, text, file)).then(
         () => {
           baseline.current = text;
-          if (sessions && fnId) sessions.baselineIs(fnId, text);
+          if (sessions && fnId) baselineIsFunctionSessions(sessions, fnId, text);
           flash({ kind: 'info', text: 'Saved' });
         },
         (e: unknown) => flash({ kind: 'error', text: `Save failed: ${errText(e)}` }),
@@ -178,7 +202,7 @@ export function useSketchFile(
     keepMine: useCallback(() => {
       if (pending.current !== null) {
         baseline.current = pending.current; // editor stays ahead of disk
-        if (sessions && fnId) sessions.baselineIs(fnId, pending.current);
+        if (sessions && fnId) baselineIsFunctionSessions(sessions, fnId, pending.current);
       }
       pending.current = null;
       setConflict(false);
@@ -187,10 +211,18 @@ export function useSketchFile(
     onEditorChange: useCallback(
       (text: string) => {
         editorText.current = text;
-        if (sessions && fnId && readyKey.current === key) sessions.edited(fnId, text);
+        if (sessions && fnId && readyKey.current === key)
+          editedFunctionSessions(sessions, fnId, text);
       },
       [sessions, fnId, key],
     ),
     adopt: show,
+    showDraft: useCallback(
+      (text: string) => {
+        if (baseline.current === null || readyKey.current !== key) return;
+        present(text, baseline.current, pending.current);
+      },
+      [present, key],
+    ),
   };
 }

@@ -17,8 +17,8 @@ export interface FieldGridConfig {
   center: Vec3;
 }
 
-export const DEFAULT_FIELD_SIZE: Vec3 = [4, 2.5, 4];
-export const DEFAULT_FIELD_CELL = 0.125;
+/** Defaults: the catalogue's (`@render-riff/features` field.ts). */
+export { DEFAULT_FIELD_CELL, DEFAULT_FIELD_SIZE } from '@render-riff/features';
 /** Before the first recentre: around the usual phone start (ARKit origin, y up, looking -Z). */
 export const DEFAULT_FIELD_CENTER: Vec3 = [0, 1.25, -2];
 /** Upper bound of cells (one 1-D dispatch of 64-wide workgroups; 4 bytes each = 16 MiB). */

@@ -1,3 +1,5 @@
+import { TRAFFIC_LIGHT_POSITION, type TitleBarKind } from '../shared/title-bar';
+
 export type Env = Record<string, string | undefined>;
 
 export function isBackgroundMode(env: Env): boolean {
@@ -67,6 +69,80 @@ export function windowOptionsFor(env: Env, displays: readonly Rect[] = []): Wind
   if (bg)
     o.offscreen = { ...offscreenPosition(displays), frame: false, enableLargerThanScreen: true };
   return o;
+}
+
+export interface OutputFrameOptions {
+  /** BrowserWindow constructor options for the output window's frame. */
+  options: {
+    frame?: false;
+    titleBarStyle?: 'hidden';
+    trafficLightPosition?: { x: number; y: number };
+    enableLargerThanScreen: true;
+  };
+  /** Hidden title bar: the traffic lights exist and are shown only while windowed (T423). */
+  trafficLights: boolean;
+}
+
+/**
+ * The output window's frame, the one per-platform decision (decision 0011 #5 / #6, T423). The
+ * frame cannot be toggled after creation and recreating the window would reset the GPU device, so
+ * the same window serves windowed (draggable) and fullscreen (borderless) use:
+ * - macOS foreground: `titleBarStyle: 'hidden'` (content under the title bar, traffic lights
+ *   toggled with `setWindowButtonVisibility`); the page draws a drag strip while windowed.
+ * - everything else: frameless (`frame: false`); the page's drag strip (`-webkit-app-region`) moves
+ *   it, there are no native buttons (Windows / Linux are not checked in stage 4).
+ * - background mode (agent runs): frameless off-screen (see `WindowOptions.offscreen`); a framed
+ *   window would be clamped back onto a display by macOS.
+ * `enableLargerThanScreen` always: setBounds(display.bounds) must not be clamped.
+ */
+export function outputFrameOptions(env: Env, platform: string): OutputFrameOptions {
+  const hidden = platform === 'darwin' && !isBackgroundMode(env);
+  return hidden
+    ? {
+        options: {
+          titleBarStyle: 'hidden',
+          trafficLightPosition: { x: 10, y: 8 },
+          enableLargerThanScreen: true,
+        },
+        trafficLights: true,
+      }
+    : { options: { frame: false, enableLargerThanScreen: true }, trafficLights: false };
+}
+
+export interface EditorFrameOptions {
+  /** BrowserWindow constructor options for the editor's frame (merged under the off-screen ones). */
+  options: {
+    titleBarStyle?: 'hiddenInset';
+    trafficLightPosition?: { x: number; y: number };
+    frame?: false;
+  };
+  /** Which title bar the page draws / makes room for. */
+  kind: TitleBarKind;
+}
+
+/**
+ * The editor window's frame (U11 / UI04, decisions 0013 addendum and 0017): the title bar is ours.
+ * - macOS foreground: `titleBarStyle: 'hiddenInset'`, the traffic lights kept (they carry the OS
+ *   window behaviours: full screen, tiling) and centred in the header row, which is the drag area
+ *   (double-click follows the OS setting).
+ * - Windows / Linux foreground: frameless; the page draws the title bar (in-window menu, designed
+ *   minimise / maximise / close through the chrome IPC).
+ * - background mode (agents / e2e), any platform: no frame option at all; the window is frameless
+ *   off-screen through `WindowOptions.offscreen` (a framed window is clamped back onto a display)
+ *   and the page draws no title bar (`kind: 'none'`).
+ */
+export function editorFrameOptions(env: Env, platform: string): EditorFrameOptions {
+  if (isBackgroundMode(env)) return { options: {}, kind: 'none' };
+  if (platform === 'darwin')
+    return {
+      options: {
+        titleBarStyle: 'hiddenInset',
+        trafficLightPosition: { ...TRAFFIC_LIGHT_POSITION },
+      },
+      kind: 'mac',
+    };
+  if (platform === 'win32') return { options: { frame: false }, kind: 'win' };
+  return { options: { frame: false }, kind: 'linux' };
 }
 
 /**

@@ -1,0 +1,93 @@
+{
+  "_format": 2,
+  "_regenerate": "X1_UPDATE_BASELINE=1 npx vitest run apps/desktop/src/renderer/src/host/x1-boundary.test.ts",
+  "_accept": "X1_UPDATE_BASELINE=all X1_BASELINE_DECISION=<00NN> npx vitest run apps/desktop/src/renderer/src/host/x1-boundary.test.ts (only with a decision; records the new entries under _growth)",
+  "_classes": "leak = renderer coupling that stays until a DTO / protocol message replaces it; misplaced = neutral data or editor code that lives in a renderer package / directory and moves out (decision 0030 §5 X1-4 / X1-5); C4 / C5 misplaced = a neutral type outside the modules the protocol may import (moves to host/protocol/** or packages/features), or renderer-only code outside the renderer directories (moves into them)",
+  "C1": {
+    "leak": [],
+    "misplaced": []
+  },
+  "C2": {
+    "leak": [
+      "renderer/src/frame-debugger/FrameDebuggerPanel.tsx -> @render-riff/render-graph {CapturePass}",
+      "renderer/src/frame-debugger/FrameDebuggerPanel.tsx -> @render-riff/render-graph {CaptureSnapshot}",
+      "renderer/src/frame-debugger/FrameDebuggerPanel.tsx -> @render-riff/render-graph {GraphCapture}",
+      "renderer/src/frame-debugger/model.ts -> @render-riff/render-graph {CapturePass}",
+      "renderer/src/frame-debugger/model.ts -> @render-riff/render-graph {CaptureSnapshot}",
+      "renderer/src/frame-debugger/model.ts -> @render-riff/render-graph {GraphCapture}",
+      "renderer/src/frame-debugger/store.ts -> @render-riff/render-graph {CaptureSnapshot}",
+      "renderer/src/frame-debugger/store.ts -> @render-riff/render-graph {GraphCapture}"
+    ],
+    "misplaced": []
+  },
+  "C3": {
+    "leak": [],
+    "misplaced": []
+  },
+  "C4": {
+    "leak": [
+      "renderer/src/host/protocol.ts -> @render-riff/field {FieldStats}",
+      "renderer/src/host/protocol.ts -> @render-riff/render-graph {GraphCapture}",
+      "renderer/src/host/protocol.ts -> @render-riff/vfx {FreeParticlesStats}",
+      "renderer/src/host/protocol.ts -> renderer/src/editor/diagnostics.ts {EditorDiagnostic}",
+      "renderer/src/host/protocol.ts -> renderer/src/host/render-host.ts {HostStats}",
+      "renderer/src/host/protocol.ts -> renderer/src/stage3/vfx/vfx-layer.ts {VfxLaneStats}",
+      "renderer/src/host/protocol.ts -> renderer/src/stage3/view/stage3-view.ts {Stage3ViewState}"
+    ],
+    "misplaced": [
+      "renderer/src/host/protocol.ts -> renderer/src/engine/status.ts {EngineStatus}",
+      "renderer/src/host/protocol.ts -> renderer/src/host/panic.ts {PanicMode}",
+      "renderer/src/host/protocol.ts -> renderer/src/host/render-resolution.ts {RenderResolutionPreset}",
+      "renderer/src/host/protocol.ts -> renderer/src/host/scene-settings.ts {SceneViewSettings}",
+      "renderer/src/host/protocol.ts -> renderer/src/live/apply-metrics.ts {ApplyOutcomeStatus}",
+      "renderer/src/host/protocol.ts -> renderer/src/live/apply-metrics.ts {ApplySample}",
+      "renderer/src/host/protocol.ts -> renderer/src/midi/mapping.ts {MidiBinding}",
+      "renderer/src/host/protocol.ts -> renderer/src/play/play-mode.ts {PlayRequest}",
+      "renderer/src/host/protocol.ts -> renderer/src/play/play-mode.ts {PlayTarget}",
+      "renderer/src/host/protocol.ts -> renderer/src/scene-view/scene-view-parts.ts {SceneViewStateMessage}",
+      "renderer/src/host/protocol.ts -> renderer/src/stage3/camera/pose-orientation.ts {OrientationMode}",
+      "renderer/src/host/protocol.ts -> renderer/src/stage3/field/keys.ts {FieldAction}",
+      "renderer/src/host/protocol.ts -> renderer/src/stage3/view/input.ts {Stage3Action}"
+    ]
+  },
+  "C5": {
+    "leak": {
+      "main/smoke.ts [wgsl]": 2,
+      "renderer/src/editor/DiagnosticsPanel.tsx [wgsl]": 13,
+      "renderer/src/editor/ErrorStrip.tsx [wgsl]": 1,
+      "renderer/src/editor/diagnostics.ts ['WebGPU']": 1,
+      "renderer/src/editor/diagnostics.ts [wgsl]": 6,
+      "renderer/src/frame-debugger/FrameDebuggerPanel.tsx [wgsl]": 2
+    },
+    "misplaced": {
+      "renderer/src/live/frame-trace.ts [GPU*]": 4,
+      "shared/webgpu-smoke.ts [GPU*]": 1,
+      "shared/webgpu-smoke.ts [navigator.gpu]": 1
+    }
+  },
+  "C6": {
+    "leak": ["renderer/src/host/surfaces.ts"],
+    "misplaced": [
+      "renderer/src/capture/view/shortcut.ts",
+      "renderer/src/engine/EngineView.tsx",
+      "renderer/src/engine/status.ts",
+      "renderer/src/stage3/Stage3Readouts.tsx",
+      "renderer/src/stage3/Stage3View.tsx",
+      "renderer/src/stage3/camera/conventions.ts",
+      "renderer/src/stage3/camera/free-camera.ts",
+      "renderer/src/stage3/camera/mat4.ts",
+      "renderer/src/stage3/camera/pose-orientation.ts",
+      "renderer/src/stage3/camera/projection.ts",
+      "renderer/src/stage3/field/FieldHud.tsx",
+      "renderer/src/stage3/field/keys.ts",
+      "renderer/src/stage3/readouts-state.ts",
+      "renderer/src/stage3/stage3-shell.ts",
+      "renderer/src/stage3/vfx/VfxHud.tsx",
+      "renderer/src/stage3/vfx/lane-controls.ts",
+      "renderer/src/stage3/vfx/param-overlay.ts",
+      "renderer/src/stage3/view/input.ts",
+      "renderer/src/stage3/view/shortcut-table.ts"
+    ]
+  },
+  "_growth": {}
+}

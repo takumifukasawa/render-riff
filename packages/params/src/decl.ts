@@ -183,6 +183,19 @@ function snap(v: number, step: number | undefined, origin: number | undefined): 
 }
 
 /**
+ * A finite number brought into a float / int declaration's domain (clamped, snapped to `step`,
+ * int rounded); the number part of `coerce` without its result object (TL18: the timeline's
+ * per-frame writes).
+ */
+export function coerceNumber(d: FloatDecl | IntDecl, v: number): number {
+  const step = d.type === 'int' ? (d.step ?? 1) : d.step;
+  let x = snap(clamp(v, d.min, d.max), step, d.min);
+  x = clamp(x, d.min, d.max);
+  if (d.type === 'int') x = Math.round(x);
+  return x;
+}
+
+/**
  * Validate a value for a declaration and bring it into the declared domain: numbers are clamped
  * to [min, max] and snapped to `step` (int: rounded). Wrong types are errors (never coerced
  * across types: `"1"` is not a number).
@@ -192,11 +205,7 @@ export function coerce(d: ParamDecl, v: unknown): Coerced {
     case 'float':
     case 'int': {
       if (!finite(v)) return { ok: false, error: 'expected a finite number' };
-      const step = d.type === 'int' ? (d.step ?? 1) : d.step;
-      let x = snap(clamp(v, d.min, d.max), step, d.min);
-      x = clamp(x, d.min, d.max);
-      if (d.type === 'int') x = Math.round(x);
-      return { ok: true, value: x };
+      return { ok: true, value: coerceNumber(d, v) };
     }
     case 'bool':
       return typeof v === 'boolean'

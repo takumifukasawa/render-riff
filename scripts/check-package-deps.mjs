@@ -4,16 +4,19 @@
 //  2. a package imports only what its package.json declares (dependencies / peerDependencies;
 //     devDependencies only from tests, examples and tools), plus `vitest` in tests;
 //  3. packages marked `"renderRiff": { "env": "browser" }` use no `node:` builtins outside
-//     tests / examples / tools (they must run in a browser).
+//     tests / examples / tools (they must run in a browser);
+//  4. packages listed in RUNTIME_ALLOWLIST depend at runtime only on the packages listed there
+//     (the package graph, decision 0030 §2 / §4 C7).
+//  5. (X1-7) apps/desktop `dependencies` (also optional / peer, RX1) lists no @render-riff/* package
+//     (they are bundled: devDependencies).
 // Usage: node scripts/check-package-deps.mjs [repoRoot]   (exit 1 with a fix hint per violation)
 import console from 'node:console';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 
-const root = resolve(process.argv[2] ?? '.');
-const pkgsDir = join(root, 'packages');
 const SRC_EXT = /\.(m?[jt]sx?|cjs)$/;
 const SKIP_DIRS = new Set([
   'node_modules',
@@ -26,10 +29,32 @@ const SKIP_DIRS = new Set([
 ]);
 const APP_PKGS = new Set(['@render-riff/desktop', '@render-riff/ios']);
 const NODE_BUILTINS = new Set(builtinModules);
+// Packages whose runtime dependencies (dependencies + peerDependencies) are limited to a list.
+// The package graph (decision 0030 §2, check C7); a package not listed here is limited only by
+// rules 1-3.
+export const RUNTIME_ALLOWLIST = {
+  // decision 0030 §2: the backend-free feature catalogue reads only neutral data packages
+  '@render-riff/features': ['@render-riff/params', '@render-riff/scene'],
+  // decision 0014 / 0030 §2: the scene core and the params store depend on nothing
+  '@render-riff/scene': [],
+  '@render-riff/params': [],
+  // decision 0011 #22 (amended by 0030 §2): no Electron / capture / React / vfx; the host <-> pass
+  // contract plus the neutral catalogue (declarations, defaults, slot bodies)
+  '@render-riff/render-graph': ['@render-riff/gpu-pass', '@render-riff/features'],
+  // decision 0030 §2: the renderer packages may read the catalogue
+  '@render-riff/vfx': ['@render-riff/gpu-pass', '@render-riff/params', '@render-riff/features'],
+  '@render-riff/field': ['@render-riff/gpu-pass', '@render-riff/params', '@render-riff/features'],
+  // decision 0028 §15: pure timeline data / evaluation over the scene types
+  '@render-riff/timeline': ['@render-riff/scene'],
+  // decision 0030 §2 / X1-6 (RX1): WebGPU types and the host <-> pass contract only; the timeline
+  // clock fields are a structural copy, not an import of @render-riff/timeline
+  '@render-riff/gpu-pass': [],
+};
 
-// import ... from 'x' | export ... from 'x' | import 'x' | import('x') | require('x')
+// import ... from 'x' | export ... from 'x' | import 'x' | import('x') | import(`x`) | require('x')
+// (run on comment-stripped text, so `import(/* @vite-ignore */ 'x')` matches too)
 const SPEC_RE =
-  /(?:^|[^.\w$])(?:import|export)\s[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]|(?:^|[^.\w$])import\s*['"]([^'"]+)['"]|(?:^|[^.\w$])(?:import|require)\s*\(\s*['"]([^'"]+)['"]\s*\)/gm;
+  /(?:^|[^.\w$])(?:import|export)\s[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]|(?:^|[^.\w$])import\s*['"]([^'"]+)['"]|(?:^|[^.\w$])(?:import|require)\s*\(\s*(?:['"]([^'"]+)['"]|`([^`$]+)`)\s*\)/gm;
 
 function walk(dir, out = []) {
   for (const name of readdirSync(dir)) {
@@ -45,79 +70,179 @@ function walk(dir, out = []) {
 const pkgName = (spec) =>
   spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0];
 
+const REGEX_PREV = '(,=:[!&|?{};+-*%~^';
+const REGEX_WORDS = new Set(['return', 'typeof', 'case', 'in', 'of', 'void', 'delete', 'throw']);
+
+/**
+ * `src` without comments; string, template and regex literals are kept, so a `/*` or `//` inside
+ * one hides nothing (same lexer as apps/desktop/src/renderer/src/host/import-graph.ts).
+ */
 function stripComments(src) {
-  return src.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1');
-}
-
-const violations = [];
-for (const name of readdirSync(pkgsDir).sort()) {
-  const dir = join(pkgsDir, name);
-  let pj;
-  try {
-    pj = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-  } catch {
-    continue; // not a JS package (e.g. frame-format-swift)
-  }
-  const runtime = new Set([
-    ...Object.keys(pj.dependencies ?? {}),
-    ...Object.keys(pj.peerDependencies ?? {}),
-  ]);
-  const dev = new Set(Object.keys(pj.devDependencies ?? {}));
-  const browser = pj.renderRiff?.env === 'browser';
-  for (const d of [...runtime, ...dev])
-    if (APP_PKGS.has(d))
-      violations.push(`${relative(root, join(dir, 'package.json'))}: depends on app package ${d}`);
-
-  for (const file of walk(dir)) {
-    const rel = relative(dir, file).split(sep).join('/');
-    const isTest = /\.test\.[cm]?[jt]sx?$/.test(rel);
-    const devOk =
-      isTest || /^(examples|tools|scripts)\//.test(rel) || /(^|\/)vite\.config\./.test(rel);
-    const src = stripComments(readFileSync(file, 'utf8'));
-    for (const m of src.matchAll(SPEC_RE)) {
-      const spec = m[1] ?? m[2] ?? m[3];
-      if (!spec) continue;
-      const at = `${relative(root, file)}: import '${spec}'`;
-      if (spec.startsWith('.') || spec.startsWith('/')) {
-        const target = resolve(dirname(file), spec);
-        if (target !== dir && !target.startsWith(dir + sep))
-          violations.push(
-            `${at} leaves packages/${name}/ (${relative(root, target)}). Packages never import apps/* or another package by path: move the code into a package and depend on it by name.`,
-          );
-        continue;
-      }
-      if (spec.startsWith('node:') || NODE_BUILTINS.has(pkgName(spec))) {
-        if (browser && !devOk)
-          violations.push(
-            `${at}: packages/${name} is "env": "browser" (package.json renderRiff) and must not use Node builtins outside tests / examples / tools.`,
-          );
-        continue;
-      }
-      if (spec.startsWith('virtual:') || spec.includes('?')) continue; // bundler queries
-      const p = pkgName(spec);
-      if (APP_PKGS.has(p)) {
-        violations.push(
-          `${at}: packages never import apps/* (docs/architecture.md, Dependency direction).`,
-        );
-        continue;
-      }
-      if (p === pj.name) continue;
-      if (runtime.has(p)) continue;
-      if (isTest && p === 'vitest') continue;
-      if (devOk && dev.has(p)) continue;
-      violations.push(
-        dev.has(p)
-          ? `${at}: ${p} is only a devDependency of packages/${name}; library code may import dependencies / peerDependencies only.`
-          : `${at}: ${p} is not declared in packages/${name}/package.json. Declare it (and keep the dependency direction: packages never depend on apps/*).`,
-      );
+  let out = '';
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    const next = src[i + 1];
+    if (c === '/' && next === '/') {
+      while (i < src.length && src[i] !== '\n') i++;
+    } else if (c === '/' && next === '*') {
+      const end = src.indexOf('*/', i + 2);
+      i = end < 0 ? src.length : end + 2;
+      out += ' ';
+    } else if (c === "'" || c === '"' || c === '`') {
+      let j = i + 1;
+      while (j < src.length && src[j] !== c && !(c !== '`' && src[j] === '\n'))
+        j += src[j] === '\\' ? 2 : 1;
+      out += src.slice(i, j + 1);
+      i = j + 1;
+    } else if (c === '/' && regexAllowed(out)) {
+      const end = regexEnd(src, i);
+      out += src.slice(i, end);
+      i = end;
+    } else {
+      out += c;
+      i++;
     }
   }
+  return out;
 }
 
-if (violations.length > 0) {
-  console.error(`package dependency direction: ${violations.length} violation(s)`);
-  for (const v of violations) console.error(`  - ${v}`);
-  console.error('See docs/architecture.md "Dependency direction" (packages -> never apps/*).');
-  process.exit(1);
+function regexAllowed(before) {
+  const t = before.trimEnd();
+  if (t === '') return true;
+  if (REGEX_PREV.includes(t[t.length - 1])) return true;
+  const w = /[A-Za-z_$][\w$]*$/.exec(t);
+  return !!w && REGEX_WORDS.has(w[0]);
 }
-console.log('package dependency direction: ok');
+
+function regexEnd(src, start) {
+  let inClass = false;
+  for (let j = start + 1; j < src.length && src[j] !== '\n'; j++) {
+    const ch = src[j];
+    if (ch === '\\') j++;
+    else if (ch === '[') inClass = true;
+    else if (ch === ']') inClass = false;
+    else if (ch === '/' && !inClass) {
+      let k = j + 1;
+      while (k < src.length && /[a-z]/.test(src[k])) k++;
+      return k;
+    }
+  }
+  return start + 1;
+}
+
+/** Every violation under `root/packages` as a message with the fix (empty = ok). */
+export function packageDepViolations(root) {
+  const pkgsDir = join(root, 'packages');
+  const violations = [];
+  for (const name of readdirSync(pkgsDir).sort()) {
+    const dir = join(pkgsDir, name);
+    let pj;
+    try {
+      pj = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+    } catch {
+      continue; // not a JS package (e.g. frame-format-swift)
+    }
+    const runtime = new Set([
+      ...Object.keys(pj.dependencies ?? {}),
+      ...Object.keys(pj.peerDependencies ?? {}),
+    ]);
+    const dev = new Set(Object.keys(pj.devDependencies ?? {}));
+    const browser = pj.renderRiff?.env === 'browser';
+    const allow = RUNTIME_ALLOWLIST[pj.name];
+    if (allow)
+      for (const d of runtime)
+        if (!allow.includes(d))
+          violations.push(
+            `${relative(root, join(dir, 'package.json'))}: ${pj.name} may depend only on ${allow.join(', ') || 'nothing'} at runtime (package graph, decision 0030 §2 / C7; scripts/check-package-deps.mjs RUNTIME_ALLOWLIST, docs/architecture.md); got ${d}. Move neutral data it needs into @render-riff/features (or the package it may read), or inject it through an interface the package declares.`,
+          );
+    for (const d of [...runtime, ...dev])
+      if (APP_PKGS.has(d))
+        violations.push(
+          `${relative(root, join(dir, 'package.json'))}: depends on app package ${d}`,
+        );
+
+    for (const file of walk(dir)) {
+      const rel = relative(dir, file).split(sep).join('/');
+      const isTest = /\.test\.[cm]?[jt]sx?$/.test(rel);
+      const devOk =
+        isTest || /^(examples|tools|scripts)\//.test(rel) || /(^|\/)vite\.config\./.test(rel);
+      const src = stripComments(readFileSync(file, 'utf8'));
+      for (const m of src.matchAll(SPEC_RE)) {
+        const spec = m[1] ?? m[2] ?? m[3] ?? m[4];
+        if (!spec) continue;
+        const at = `${relative(root, file)}: import '${spec}'`;
+        if (spec.startsWith('.') || spec.startsWith('/')) {
+          const target = resolve(dirname(file), spec);
+          if (target !== dir && !target.startsWith(dir + sep))
+            violations.push(
+              `${at} leaves packages/${name}/ (${relative(root, target)}). Packages never import apps/* or another package by path: move the code into a package and depend on it by name.`,
+            );
+          continue;
+        }
+        if (spec.startsWith('node:') || NODE_BUILTINS.has(pkgName(spec))) {
+          if (browser && !devOk)
+            violations.push(
+              `${at}: packages/${name} is "env": "browser" (package.json renderRiff) and must not use Node builtins outside tests / examples / tools.`,
+            );
+          continue;
+        }
+        if (spec.startsWith('virtual:') || spec.includes('?')) continue; // bundler queries
+        const p = pkgName(spec);
+        if (APP_PKGS.has(p)) {
+          violations.push(
+            `${at}: packages never import apps/* (docs/architecture.md, Dependency direction).`,
+          );
+          continue;
+        }
+        if (p === pj.name) continue;
+        if (runtime.has(p)) continue;
+        if (isTest && p === 'vitest') continue;
+        if (devOk && dev.has(p)) continue;
+        violations.push(
+          dev.has(p)
+            ? `${at}: ${p} is only a devDependency of packages/${name}; library code may import dependencies / peerDependencies only.`
+            : allow && !allow.includes(p)
+              ? `${at}: ${p} is outside the package graph of ${pj.name} (may depend only on ${allow.join(', ') || 'nothing'} at runtime; decision 0030 §2 / C7, RUNTIME_ALLOWLIST). Move neutral data it needs into @render-riff/features (or the package it may read), or inject it through an interface the package declares.`
+              : `${at}: ${p} is not declared in packages/${name}/package.json. Declare it (and keep the dependency direction: packages never depend on apps/*).`,
+        );
+      }
+    }
+  }
+
+  return violations;
+}
+
+/**
+ * X1-7: apps/desktop `dependencies` must not list `@render-riff/*` workspace packages. electron-vite
+ * externalizes every runtime dependency for main, so such a package would be imported as raw TS
+ * source with extensionless ESM paths and main crashes at launch (docs/learnings.md 2026-12-13).
+ */
+export function desktopRuntimeDepViolations(root) {
+  let pj;
+  try {
+    pj = JSON.parse(readFileSync(join(root, 'apps', 'desktop', 'package.json'), 'utf8'));
+  } catch {
+    return [];
+  }
+  return ['dependencies', 'optionalDependencies', 'peerDependencies'].flatMap((field) =>
+    Object.keys(pj[field] ?? {})
+      .filter((d) => d.startsWith('@render-riff/'))
+      .map(
+        (d) =>
+          `apps/desktop/package.json: ${d} is listed under ${field}; move it to devDependencies (electron-vite externalizes runtime dependencies, so main would import its raw TS source and crash at launch; devDependencies are bundled).`,
+      ),
+  );
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
+  const repoRoot = resolve(process.argv[2] ?? '.');
+  const violations = [...packageDepViolations(repoRoot), ...desktopRuntimeDepViolations(repoRoot)];
+  if (violations.length > 0) {
+    console.error(`package dependency direction: ${violations.length} violation(s)`);
+    for (const v of violations) console.error(`  - ${v}`);
+    console.error('See docs/architecture.md "Dependency direction" (packages -> never apps/*).');
+    process.exit(1);
+  }
+  console.log('package dependency direction: ok');
+}

@@ -19,6 +19,7 @@
 
 import type { SharedBufferExpect } from '@render-riff/gpu-pass';
 import { BUILTIN_EFFECT_BLOCKS } from './effects';
+import { EMISSIVE_PARAM } from './emissive';
 
 export type VfxStage = 'spawn' | 'initialize' | 'update' | 'output';
 export const VFX_STAGES: readonly VfxStage[] = ['spawn', 'initialize', 'update', 'output'];
@@ -374,7 +375,7 @@ const OUTPUT_POINT: BlockDef = {
   doc: 'One 1-px point per particle (point-list), colour premultiplied, alpha blend.',
   inputs: [],
   outputs: [],
-  params: [],
+  params: [EMISSIVE_PARAM],
   wgsl: '',
 };
 
@@ -393,6 +394,7 @@ const OUTPUT_QUAD: BlockDef = {
       codegen: true,
     },
     { name: 'sizeScale', type: 'float', default: 1, min: 0, max: 100 },
+    EMISSIVE_PARAM,
   ],
   wgsl: '',
 };

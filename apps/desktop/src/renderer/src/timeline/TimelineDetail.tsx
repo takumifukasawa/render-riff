@@ -1,0 +1,396 @@
+/**
+ * TB7b (decision 0029 §7 / D7): the Timeline panel's detail row for the selection, and the number
+ * field edits it shares with the toolbar's duration. One key: value (kit NumberField), interpolation
+ * and ease. Several keys: interpolation / ease for all. One clip: ease in / out (frames, easing) and
+ * extrapolation. A NumberField drag is one replace transaction of the document (ops from the drag
+ * start), a typed value one undo step; a refusal is reported by the panel.
+ */
+import type {
+  DocOp,
+  Extrapolation,
+  Interpolation,
+  NamedEasing,
+  TangentMode,
+  TimelineAsset,
+} from '@render-riff/timeline';
+import { tangentModeOps } from '@render-riff/timeline';
+import { useCallback, useEffect, useRef, type ReactNode } from 'react';
+import { NumberField, Select, Tooltip, type NumberFieldProps, type SelectOption } from '../kit';
+import {
+  clipEaseCurveOps,
+  clipEaseFramesOps,
+  clipExtrapolationOps,
+  INTERPOLATIONS,
+  interpolationOps,
+  keyCurveName,
+  keyValueOps,
+  NAMED_EASINGS,
+  noCurveText,
+  tangentFieldOps,
+  tangentModeDetailOps,
+  type Detail,
+  type KeyTangent,
+} from './edit-detail';
+import type { EditTarget } from './edit-target';
+import { skippedHint } from './commands-panel';
+import { curveKeyRefs } from './tangent-commands';
+
+type Report = (problem: string | null) => void;
+
+/** A drag whose transaction cannot open (another edit holds the document). */
+export const BEGIN_REFUSED = 'Cannot edit now (another edit is open)';
+
+export type NumberEdit = (
+  label: string,
+  opsOf: (start: TimelineAsset, v: number) => DocOp[],
+) => Pick<NumberFieldProps, 'onDragStart' | 'onDrag' | 'onDragEnd' | 'onDragCancel' | 'onSubmit'>;
+
+/**
+ * The NumberField callbacks of a document number: a drag = one replace transaction (ops from the
+ * document at the drag start), a typed value = one undo step. One drag at a time: the start
+ * document and the drag's own target live in a ref, so a re-render during the drag (the value
+ * changes) keeps them. When the target changes (another file shown) or the panel unmounts
+ * mid-drag, the drag is cancelled on its own document and the field's later callbacks do nothing.
+ */
+export function useNumberEdit(target: EditTarget | null, report: Report): NumberEdit {
+  const drag = useRef<{ target: EditTarget; start: TimelineAsset } | null>(null);
+  useEffect(
+    () => () => {
+      const d = drag.current;
+      drag.current = null;
+      if (d) d.target.cancel();
+    },
+    [target],
+  );
+  return useCallback(
+    (label, opsOf) => ({
+      onDragStart: () => {
+        const doc = target?.doc() ?? null;
+        drag.current = doc && target!.begin(label) ? { target: target!, start: doc } : null;
+        // RB2 (L11): a drag that cannot open its transaction says why (as the lanes do)
+        if (doc && !drag.current) report(BEGIN_REFUSED);
+      },
+      onDrag: (v) => {
+        const d = drag.current;
+        if (d) report(d.target.replace(opsOf(d.start, v)));
+      },
+      onDragEnd: () => {
+        const d = drag.current;
+        drag.current = null;
+        if (d) report(d.target.commit());
+      },
+      onDragCancel: () => {
+        const d = drag.current;
+        drag.current = null;
+        if (d) d.target.cancel();
+        report(null);
+      },
+      onSubmit: (v) => {
+        const doc = target?.doc();
+        if (doc && target) report(target.apply(opsOf(doc, v), label));
+      },
+    }),
+    [target, report],
+  );
+}
+
+const INTERP_OPTIONS: SelectOption[] = INTERPOLATIONS.map((i) => ({
+  value: i,
+  label: i[0]!.toUpperCase() + i.slice(1),
+}));
+const TANGENT_OPTIONS: SelectOption[] = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'user', label: 'User' },
+  { value: 'break', label: 'Break' },
+];
+const EASE_OPTIONS: SelectOption[] = NAMED_EASINGS.map((e) => ({ value: e, label: e }));
+const EXTRAP_OPTIONS: SelectOption[] = [
+  { value: 'hold', label: 'Hold' },
+  { value: 'none', label: 'None' },
+];
+
+/**
+ * One section of the detail bar (CA0 seam, decision 0037 §2.4 / §5.6): the selection's name (a
+ * truncating slot), then its fields. The key, keys and clip sections use it; F2 slice C's Audio row
+ * section comes from its pinned row (`PinnedRow.detail`) and the marker section from the markers
+ * task, both as a `TimelineDetailSection`, so every selection keeps the bar's layout.
+ */
+export function TimelineDetailSection({
+  kind,
+  name,
+  children,
+}: {
+  /** `data-kind`: `key`, `keys`, `clip` (slice C: `audio`, `marker`). */
+  kind: string;
+  name: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="rr-tl-detail" data-testid="timeline-detail" data-kind={kind}>
+      <Tooltip text={typeof name === 'string' ? name : ''} ifTruncated>
+        <span className="rr-truncate rr-tl-detail-name" data-slot="name">
+          {name}
+        </span>
+      </Tooltip>
+      {children}
+    </div>
+  );
+}
+
+export type TimelineDetailProps = {
+  detail: Detail;
+  asset: TimelineAsset;
+  target: EditTarget;
+  tpf: number;
+  report: Report;
+  /** RC4: a note that is not a problem (keys left alone), shown like the panel's hints. */
+  hint?: (h: string) => void;
+  numberEdit: NumberEdit;
+};
+
+export function TimelineDetail({
+  detail,
+  asset,
+  target,
+  tpf,
+  report,
+  hint,
+  numberEdit,
+}: TimelineDetailProps) {
+  const apply = (ops: DocOp[], label: string) => report(target.apply(ops, label));
+  const frames = (ticks: number) => Math.round(ticks / tpf);
+  if (detail.kind === 'clip') {
+    const { ref } = detail;
+    const eased = detail.trackKind !== 'activation';
+    const easeField = (side: 'in' | 'out') => (
+      <>
+        <span className="rr-tl-detail-label">{side === 'in' ? 'Ease in' : 'Ease out'}</span>
+        <NumberField
+          label={side === 'in' ? 'Ease in (frames)' : 'Ease out (frames)'}
+          testId={`timeline-detail-ease-${side}`}
+          value={frames(side === 'in' ? detail.easeIn : detail.easeOut)}
+          step={1}
+          precision={0}
+          disabled={!eased}
+          {...numberEdit('Clip ease', (doc, v) => clipEaseFramesOps(doc, ref, side, v, tpf))}
+        />
+        <Select
+          size="sm"
+          aria-label={side === 'in' ? 'Ease in curve' : 'Ease out curve'}
+          testId={`timeline-detail-ease-${side}-curve`}
+          options={EASE_OPTIONS}
+          value={side === 'in' ? detail.easeInCurve : detail.easeOutCurve}
+          disabled={!eased}
+          onChange={(v) =>
+            apply(clipEaseCurveOps(asset, ref, side, v as NamedEasing), 'Clip ease curve')
+          }
+        />
+      </>
+    );
+    const extrap = (side: 'pre' | 'post') => (
+      <>
+        <span className="rr-tl-detail-label">{side === 'pre' ? 'Before' : 'After'}</span>
+        <Select
+          size="sm"
+          aria-label={side === 'pre' ? 'Pre-extrapolation' : 'Post-extrapolation'}
+          testId={`timeline-detail-${side}`}
+          options={EXTRAP_OPTIONS}
+          value={side === 'pre' ? detail.pre : detail.post}
+          onChange={(v) =>
+            apply(clipExtrapolationOps(asset, ref, side, v as Extrapolation), 'Clip extrapolation')
+          }
+        />
+      </>
+    );
+    return (
+      <TimelineDetailSection
+        kind="clip"
+        name={`Clip ${ref.clipId} · ${frames(detail.start)}–${frames(detail.start + detail.duration)}`}
+      >
+        {easeField('in')}
+        {easeField('out')}
+        {extrap('pre')}
+        {extrap('post')}
+      </TimelineDetailSection>
+    );
+  }
+  const refs = detail.kind === 'key' ? [detail.ref] : detail.refs;
+  const interpolation = detail.kind === 'key' ? detail.key.interpolation : detail.interpolation;
+  const ease = detail.kind === 'key' ? (detail.key.ease ?? null) : detail.ease;
+  /** RC4: after a change, say how many keys it left alone */
+  const noteSkipped = (skipped: number) => {
+    const h = skippedHint(skipped);
+    if (h) hint?.(h);
+  };
+  // the interpolation select offers only `constant` when a non-number key is selected (nothing
+  // to skip), so only the tangent mode change can leave keys alone
+  const setInterp = (i: Interpolation) =>
+    apply(interpolationOps(asset, refs, i), 'Key interpolation');
+  const sides = detail.sides;
+  const tangentMode: TangentMode | null =
+    detail.kind === 'key' ? (detail.tangent?.mode ?? null) : detail.tangentMode;
+  const setTangentMode = (m: TangentMode) => {
+    const ops = tangentModeDetailOps(asset, refs, m);
+    if (ops.length > 0) apply(ops, 'Tangent mode');
+    const r = curveKeyRefs(asset, refs);
+    noteSkipped(r.skipped + tangentModeOps(asset, r.refs, m).skipped);
+  };
+  /** One slope field (value per second): `side` is the stored field it edits. */
+  const slopeField = (t: KeyTangent, side: 'both' | 'in' | 'out') => {
+    const ref = (detail as { ref: (typeof refs)[number] }).ref;
+    const id = side === 'both' ? '' : `-${side}`;
+    return (
+      <NumberField
+        label={
+          side === 'both' ? 'Tangent slope (per second)' : `Tangent ${side} slope (per second)`
+        }
+        tip="Steepness at this key, in value per second"
+        testId={`timeline-detail-tangent${id}`}
+        value={side === 'in' ? t.in : t.out}
+        step={0.01}
+        precision={3}
+        {...numberEdit('Tangent slope', (doc, v) => tangentFieldOps(doc, ref, side, v))}
+      />
+    );
+  };
+  /** One fixed slot (UX1): its box exists whatever the state; only its content comes and goes. */
+  const slot = (id: string, children?: ReactNode) => (
+    <span className="rr-tl-detail-slot" data-slot={id}>
+      {children}
+    </span>
+  );
+  /** A slope slot: a label box (blank unless Break) then the field / the read-only value. */
+  const slopeSlot = (id: 'slope-a' | 'slope-b', label: string | null, content: ReactNode) =>
+    slot(
+      id,
+      <>
+        <span className="rr-tl-detail-label rr-tl-detail-slot-label">{label}</span>
+        {content}
+      </>,
+    );
+  const t = detail.kind === 'key' ? detail.tangent : null;
+  const brk = t?.mode === 'break' ? t : null;
+  return (
+    <TimelineDetailSection
+      kind={detail.kind}
+      name={
+        detail.kind === 'key'
+          ? `${keyCurveName(asset, detail.ref)} @ ${frames(detail.tick)}`
+          : `${detail.refs.length} keys`
+      }
+    >
+      {detail.kind === 'key' && (
+        <>
+          <span className="rr-tl-detail-label" data-slot="value-label">
+            Value
+          </span>
+          {slot(
+            'value',
+            detail.numeric ? (
+              <NumberField
+                label="Key value"
+                testId="timeline-detail-value"
+                value={detail.key.value as number}
+                step={0.01}
+                precision={3}
+                {...numberEdit('Key value', (doc, v) => keyValueOps(doc, detail.ref, v))}
+              />
+            ) : (
+              <span className="rr-truncate rr-tl-detail-text" data-testid="timeline-detail-value">
+                {JSON.stringify(detail.key.value)}
+              </span>
+            ),
+          )}
+        </>
+      )}
+      <span className="rr-tl-detail-label" data-slot="interp-label">
+        Interpolation
+      </span>
+      {slot(
+        'interp',
+        <Select
+          size="sm"
+          aria-label="Interpolation"
+          testId="timeline-detail-interpolation"
+          options={
+            detail.numeric
+              ? INTERP_OPTIONS
+              : INTERP_OPTIONS.map((o) => ({ ...o, disabled: o.value !== 'constant' }))
+          }
+          value={interpolation}
+          placeholder="—"
+          onChange={(v) => setInterp(v as Interpolation)}
+        />,
+      )}
+      {slot(
+        'ease',
+        <Select
+          size="sm"
+          aria-label="Key ease"
+          testId="timeline-detail-ease"
+          options={EASE_OPTIONS}
+          value={interpolation === 'ease' ? ease : null}
+          placeholder="—"
+          disabled={interpolation !== 'ease'}
+          onChange={(v) =>
+            apply(interpolationOps(asset, refs, 'ease', v as NamedEasing), 'Key ease')
+          }
+        />,
+      )}
+      {sides.in || sides.out ? (
+        <>
+          <span className="rr-tl-detail-label" data-slot="tangent-label">
+            Tangent
+          </span>
+          {slot(
+            'tangent-mode',
+            <Select
+              size="sm"
+              aria-label="Tangent mode"
+              tip="How the curve leaves and enters this key"
+              testId="timeline-detail-tangent-mode"
+              options={TANGENT_OPTIONS}
+              value={tangentMode}
+              placeholder="—"
+              onChange={(v) => setTangentMode(v as TangentMode)}
+            />,
+          )}
+          {slopeSlot(
+            'slope-a',
+            brk && sides.in ? 'In' : null,
+            t &&
+              (t.mode === 'user' ? (
+                slopeField(t, 'both')
+              ) : brk ? (
+                sides.in && slopeField(brk, 'in')
+              ) : (
+                <Tooltip text="Resolved from the neighbouring keys (value per second)">
+                  <span
+                    className="rr-truncate rr-tl-detail-text"
+                    data-testid="timeline-detail-tangent-auto"
+                  >
+                    {(sides.out ? t.out : t.in).toFixed(3)}
+                  </span>
+                </Tooltip>
+              )),
+          )}
+          {slopeSlot(
+            'slope-b',
+            brk && sides.out ? 'Out' : null,
+            brk && sides.out && slopeField(brk, 'out'),
+          )}
+        </>
+      ) : (
+        <Tooltip text={noCurveText(detail)}>
+          <span
+            className="rr-truncate rr-tl-detail-text rr-tl-detail-muted"
+            data-slot="no-curve"
+            data-testid="timeline-detail-no-curve"
+          >
+            {noCurveText(detail)}
+          </span>
+        </Tooltip>
+      )}
+    </TimelineDetailSection>
+  );
+}

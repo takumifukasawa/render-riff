@@ -2,7 +2,21 @@
  * Standalone params example (no app, no DOM): `npm run example -w @render-riff/params`.
  * Declares a small set, drives it like a MIDI knob, saves / applies presets and round-trips JSON.
  */
-import { ControlBindings, defineParams, ParamRegistry, ParamSet, PresetBank } from '../src';
+import {
+  defineParams,
+  ParamSet,
+  createParamSet,
+  subscribeParams,
+  resetParams,
+  createPresetBank,
+  presetBankToJSON,
+  savePreset,
+  applyBankPreset,
+  createParamRegistry,
+  registerParamSet,
+  createControlBindings,
+  applyControlSlots,
+} from '../src';
 
 export const BLOOM = defineParams('post.bloom', [
   { id: 'intensity', label: 'Intensity', type: 'float', default: 0.8, min: 0, max: 4, midi: true },
@@ -30,27 +44,27 @@ export const BLOOM = defineParams('post.bloom', [
 export function runExample(
   log: (line: string) => void = console.log,
 ): ParamSet<typeof BLOOM.params> {
-  const bloom = new ParamSet(BLOOM);
-  bloom.subscribe((c) =>
+  const bloom = createParamSet(BLOOM);
+  subscribeParams(bloom, (c) =>
     log(`changed ${c.id}: ${JSON.stringify(c.previous)} -> ${JSON.stringify(c.value)}`),
   );
 
-  const registry = new ParamRegistry();
-  registry.register(bloom);
+  const registry = createParamRegistry();
+  registerParamSet(registry, bloom);
   const knobs = new Float32Array(2);
-  const bindings = new ControlBindings(
+  const bindings = createControlBindings(
     registry,
     ['post.bloom.intensity', 'post.bloom.threshold'],
     knobs,
   );
   knobs[0] = 0.5; // knob 0 moved to the middle -> intensity 2
-  bindings.apply(knobs);
+  applyControlSlots(bindings, knobs);
 
-  const bank = new PresetBank(BLOOM.id);
-  bank.save(bloom, 'bright');
-  bloom.reset();
-  bank.apply(bloom, 'bright', { liveOnly: true });
-  log(`presets: ${JSON.stringify(bank)}`);
+  const bank = createPresetBank(BLOOM.id);
+  savePreset(bank, bloom, 'bright');
+  resetParams(bloom);
+  applyBankPreset(bank, bloom, 'bright', { liveOnly: true });
+  log(`presets: ${JSON.stringify(presetBankToJSON(bank))}`);
   log(`values: ${JSON.stringify(bloom)}`);
   return bloom;
 }

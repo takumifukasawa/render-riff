@@ -1,0 +1,292 @@
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { rename } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  defaultScene,
+  parseSceneFile,
+  postProcessData,
+  serializeSceneFile,
+  type Entity,
+  type Scene,
+} from '@render-riff/scene';
+import { serializeProjectFile, parseProjectFile } from '../shared/project';
+import { renameItem, type FileOpsHost } from './project-files';
+import { readProjectFunctionFiles } from './project-function-files';
+import {
+  roleDataOf,
+  roleSpec,
+  rot,
+  testEntity,
+  withRole,
+} from '@render-riff/scene/src/test-builders';
+
+/** PB06 (Q124 rewrite): Rename rewrites the references in the saved scenes (temp project). */
+let tmp: string;
+let root: string;
+let open: string[];
+let host: FileOpsHost;
+const base: Entity = testEntity({
+  id: 'x',
+  name: 'x',
+  parent: null,
+  transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+  role: 'sdf',
+  data: {},
+  components: [],
+});
+const sdf = (id: string, name: string, map: string): Entity =>
+  withRole(
+    { ...base, id, name },
+    roleSpec('sdf', undefined, { map, size: [1, 1, 1], color: [1, 1, 1] }),
+  );
+const post = (id: string, name: string, lut: string): Entity =>
+  withRole(
+    { ...base, id, name },
+    roleSpec('postProcess', undefined, postProcessData({ 'grade.lut.path': lut })),
+  );
+const writeScene = (name: string, ...entities: Entity[]) => {
+  const scene: Scene = { ...defaultScene(), entities };
+  writeFileSync(join(root, 'scenes', `${name}.scene.json`), serializeSceneFile(scene));
+};
+const readScene = (name: string): Scene => {
+  const r = parseSceneFile(readFileSync(join(root, 'scenes', `${name}.scene.json`), 'utf8'));
+  if (!r.ok) throw new Error(r.problem);
+  return r.scene;
+};
+const mapOf = (name: string, i = 0) =>
+  (roleDataOf(readScene(name).entities[i]!) as { map: string }).map;
+const tmpFiles = () => readdirSync(join(root, 'scenes')).filter((f) => f.endsWith('.tmp'));
+
+beforeEach(() => {
+  tmp = mkdtempSync(join(tmpdir(), 'rr-pb06-'));
+  root = join(tmp, 'proj');
+  mkdirSync(join(root, 'scenes'), { recursive: true });
+  mkdirSync(join(root, 'sdf'));
+  mkdirSync(join(root, 'luts'));
+  writeFileSync(join(root, 'project.json'), '{}');
+  writeFileSync(join(root, 'sdf', 'sphere.glsl'), '// user code');
+  writeFileSync(join(root, 'luts', 'warm.cube'), 'x');
+  open = [];
+  host = {
+    root,
+    recordingsDir: join(tmp, 'recordings'),
+    shaderTemplate: '',
+    trash: async () => undefined,
+    reveal: () => undefined,
+    copy: () => undefined,
+    sceneGuard: (fn) => fn(open),
+  };
+});
+afterEach(() => rmSync(tmp, { recursive: true, force: true }));
+
+describe('Rename rewrites the saved scenes', () => {
+  it('every saved scene that uses an SDF map follows it; the others are untouched', async () => {
+    writeScene('main', sdf('a', 'Ball', 'sphere.glsl'));
+    writeScene('b', sdf('b1', 'Blob', 'blob.glsl'), sdf('b2', 'Ball 2', 'sphere.glsl'));
+    open = ['main']; // the editor's: left to the editor
+    const before = readFileSync(join(root, 'scenes', 'main.scene.json'), 'utf8');
+    const r = await renameItem(host, 'sdf/sphere.glsl', 'ball.glsl');
+    expect(r).toMatchObject({
+      ok: true,
+      path: 'sdf/ball.glsl',
+      refs: {
+        updated: [{ scene: 'b', count: 1 }],
+        openReferrers: ['main'],
+        failed: [],
+        notChecked: null,
+      },
+    });
+    expect(mapOf('b', 0)).toBe('blob.glsl');
+    expect(mapOf('b', 1)).toBe('ball.glsl');
+    expect(readFileSync(join(root, 'scenes', 'main.scene.json'), 'utf8')).toBe(before);
+    expect(existsSync(join(root, 'sdf', 'ball.glsl'))).toBe(true);
+    expect(tmpFiles()).toEqual([]);
+  });
+
+  it('a folder rename rewrites a LUT under it; a scene without references is not rewritten', async () => {
+    writeScene('b', post('p', 'Grade', 'luts/warm.cube'));
+    writeScene('c', sdf('c1', 'Ball', 'sphere.glsl'));
+    const cBefore = readFileSync(join(root, 'scenes', 'c.scene.json'), 'utf8');
+    const r = await renameItem(host, 'luts', 'colors');
+    expect(r).toMatchObject({ ok: true, refs: { updated: [{ scene: 'b', count: 1 }] } });
+    expect(JSON.stringify(roleDataOf(readScene('b').entities[0]!))).toContain('colors/warm.cube');
+    expect(readFileSync(join(root, 'scenes', 'c.scene.json'), 'utf8')).toBe(cBefore);
+  });
+
+  it('a rename nothing refers to changes no scene', async () => {
+    writeScene('b', sdf('b1', 'Blob', 'blob.glsl'));
+    const r = await renameItem(host, 'sdf/sphere.glsl', 'ball.glsl');
+    expect(r).toMatchObject({ ok: true, refs: { updated: [], failed: [] } });
+  });
+
+  it('a name the reference could not load refuses the whole Rename: nothing moved, nothing written', async () => {
+    writeScene('b', sdf('b1', 'Ball', 'sphere.glsl'));
+    const before = readFileSync(join(root, 'scenes', 'b.scene.json'), 'utf8');
+    const r = await renameItem(host, 'sdf/sphere.glsl', 'a ball.glsl');
+    expect(r).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/scene "b".*SDF object "Ball"/),
+    });
+    expect(existsSync(join(root, 'sdf', 'sphere.glsl'))).toBe(true);
+    expect(readFileSync(join(root, 'scenes', 'b.scene.json'), 'utf8')).toBe(before);
+    expect(tmpFiles()).toEqual([]);
+  });
+
+  it('a Rename that fails on disk (target exists) leaves every scene as it was', async () => {
+    writeScene('b', sdf('b1', 'Ball', 'sphere.glsl'));
+    writeFileSync(join(root, 'sdf', 'ball.glsl'), 'other');
+    const r = await renameItem(host, 'sdf/sphere.glsl', 'ball.glsl');
+    expect(r).toMatchObject({ ok: false });
+    expect(mapOf('b')).toBe('sphere.glsl');
+    expect(tmpFiles()).toEqual([]);
+  });
+
+  it('a scene that cannot be read is said (notChecked); the others are still rewritten', async () => {
+    writeScene('b', sdf('b1', 'Ball', 'sphere.glsl'));
+    writeFileSync(join(root, 'scenes', 'broken.scene.json'), '{ not json');
+    const r = await renameItem(host, 'sdf/sphere.glsl', 'ball.glsl');
+    expect(r).toMatchObject({ ok: true, refs: { updated: [{ scene: 'b', count: 1 }] } });
+    expect(r.ok && r.refs.notChecked).toMatch(/scenes\/broken\.scene\.json/); // the file is named (R702 S8)
+    expect(String(r.ok && r.refs.notChecked).match(/broken\.scene\.json/g)).toHaveLength(1); // once
+    expect(mapOf('b')).toBe('ball.glsl');
+  });
+
+  it('an older-format scene that uses the item refuses the Rename (it would be migrated blind)', async () => {
+    writeScene('old', sdf('a', 'Ball', 'sphere.glsl'));
+    const path = join(root, 'scenes', 'old.scene.json');
+    const v = JSON.parse(readFileSync(path, 'utf8'));
+    v.scene.version = 3;
+    writeFileSync(path, JSON.stringify(v));
+    const r = await renameItem(host, 'sdf/sphere.glsl', 'ball.glsl');
+    expect(r).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/"old".*older file format/),
+    });
+    expect(existsSync(join(root, 'sdf', 'sphere.glsl'))).toBe(true);
+    expect(tmpFiles()).toEqual([]);
+  });
+
+  it('partial failure: the Rename stands, the scene that failed is named, its file unchanged', async () => {
+    writeScene('b', sdf('b1', 'Ball', 'sphere.glsl'));
+    writeScene('c', sdf('c1', 'Ball', 'sphere.glsl'));
+    const cBefore = readFileSync(join(root, 'scenes', 'c.scene.json'), 'utf8');
+    const failing: FileOpsHost = {
+      ...host,
+      commitFile: (tmpFile, dest) =>
+        dest.endsWith('c.scene.json')
+          ? Promise.reject(new Error('EACCES: denied'))
+          : rename(tmpFile, dest),
+    };
+    const r = await renameItem(failing, 'sdf/sphere.glsl', 'ball.glsl');
+    expect(r).toMatchObject({
+      ok: true,
+      path: 'sdf/ball.glsl',
+      refs: {
+        updated: [{ scene: 'b', count: 1 }],
+        failed: [{ scene: 'c', reason: 'EACCES: denied' }],
+      },
+    });
+    expect(existsSync(join(root, 'sdf', 'ball.glsl'))).toBe(true);
+    expect(mapOf('b')).toBe('ball.glsl');
+    expect(readFileSync(join(root, 'scenes', 'c.scene.json'), 'utf8')).toBe(cBefore);
+    expect(tmpFiles()).toEqual([]);
+  });
+
+  it('renaming the folder that holds the scene itself still switches the staged file over', async () => {
+    writeFileSync(join(root, 'scenes', 'cool.cube'), 'x');
+    writeScene('b', post('p', 'Grade', 'scenes/cool.cube'));
+    const r = await renameItem(host, 'scenes', 'stages');
+    expect(r).toMatchObject({
+      ok: true,
+      refs: { updated: [{ scene: 'b', count: 1 }], failed: [] },
+    });
+    const text = readFileSync(join(root, 'stages', 'b.scene.json'), 'utf8');
+    expect(text).toContain('stages/cool.cube');
+    expect(readdirSync(join(root, 'stages')).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+  });
+});
+
+describe("Rename keeps the fixed functions' files in project.json (PB07, Q130)", () => {
+  const writeProject = (settings: Record<string, unknown> = {}) =>
+    writeFileSync(join(root, 'project.json'), serializeProjectFile({ name: 'P', settings }));
+  const functions = {
+    'vfx.pointcloud.update': 'vfx-pointcloud/update.glsl',
+    'post.grade': 'post/grade.glsl',
+  };
+  beforeEach(() => {
+    mkdirSync(join(root, 'vfx-pointcloud'));
+    writeFileSync(join(root, 'vfx-pointcloud', 'update.glsl'), '// user lane code');
+  });
+
+  it('a renamed lane file is written to the map; a restart (a fresh read) sees it; nothing re-created', async () => {
+    writeProject({ web: { keep: true } });
+    const r = await renameItem(host, 'vfx-pointcloud/update.glsl', 'mine.glsl', functions);
+    expect(r).toMatchObject({
+      ok: true,
+      refs: { functionFiles: { moved: ['vfx.pointcloud.update'], problem: null } },
+    });
+    expect(await readProjectFunctionFiles(root)).toEqual({
+      'vfx.pointcloud.update': 'vfx-pointcloud/mine.glsl',
+    });
+    const file = parseProjectFile(readFileSync(join(root, 'project.json'), 'utf8'));
+    expect(file.ok && file.project).toMatchObject({ name: 'P', settings: { web: { keep: true } } });
+    expect(readFileSync(join(root, 'vfx-pointcloud', 'mine.glsl'), 'utf8')).toBe(
+      '// user lane code',
+    );
+    expect(existsSync(join(root, 'vfx-pointcloud', 'update.glsl'))).toBe(false);
+    // renaming it again moves the entry on (the editor now reports the mapped path)
+    const again = await renameItem(host, 'vfx-pointcloud/mine.glsl', 'second.glsl', {
+      ...functions,
+      'vfx.pointcloud.update': 'vfx-pointcloud/mine.glsl',
+    });
+    expect(again).toMatchObject({ ok: true });
+    expect(await readProjectFunctionFiles(root)).toEqual({
+      'vfx.pointcloud.update': 'vfx-pointcloud/second.glsl',
+    });
+  });
+
+  it('a folder rename moves every function inside it; others keep their entry', async () => {
+    writeProject({ functionFiles: { 'post.grade': 'post/grade.glsl' } });
+    const r = await renameItem(host, 'vfx-pointcloud', 'lane', functions);
+    expect(r).toMatchObject({
+      ok: true,
+      refs: { functionFiles: { moved: ['vfx.pointcloud.update'] } },
+    });
+    expect(await readProjectFunctionFiles(root)).toEqual({
+      'post.grade': 'post/grade.glsl',
+      'vfx.pointcloud.update': 'lane/update.glsl',
+    });
+  });
+
+  it('project.json is untouched when no function file moved (also when it is unusable)', async () => {
+    // the beforeEach project.json is '{}': not a project file
+    const r = await renameItem(host, 'sdf/sphere.glsl', 'ball.glsl', functions);
+    expect(r).toMatchObject({ ok: true, refs: { functionFiles: { moved: [], problem: null } } });
+    expect(readFileSync(join(root, 'project.json'), 'utf8')).toBe('{}');
+  });
+
+  it('an unusable project.json: the rename stands and says the map was not written', async () => {
+    const r = await renameItem(host, 'vfx-pointcloud/update.glsl', 'mine.glsl', functions);
+    expect(r).toMatchObject({ ok: true, path: 'vfx-pointcloud/mine.glsl' });
+    expect(r.ok && r.refs.functionFiles.problem).toMatch(/project\.json is unusable/);
+    expect(readFileSync(join(root, 'project.json'), 'utf8')).toBe('{}');
+    expect(await readProjectFunctionFiles(root)).toEqual({});
+  });
+
+  it('the map argument is data only: a bad one writes nothing', async () => {
+    writeProject();
+    const r = await renameItem(host, 'vfx-pointcloud/update.glsl', 'mine.glsl', 'nope');
+    expect(r).toMatchObject({ ok: true, refs: { functionFiles: { moved: [] } } });
+    expect(await readProjectFunctionFiles(root)).toEqual({});
+  });
+});

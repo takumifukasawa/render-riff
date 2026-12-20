@@ -1,0 +1,153 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/SceneFile",
+  "definitions": {
+    "SceneFile": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "render-riff.scene"
+        },
+        "version": {
+          "type": "number",
+          "const": 3
+        },
+        "scene": {
+          "$ref": "#/definitions/Scene"
+        }
+      },
+      "required": [
+        "kind",
+        "version",
+        "scene"
+      ],
+      "additionalProperties": false
+    },
+    "Scene": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 7
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Entity"
+          }
+        }
+      },
+      "required": [
+        "version",
+        "entities"
+      ],
+      "additionalProperties": false
+    },
+    "Entity": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "parent": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Parent entity id, or null for a root."
+        },
+        "transform": {
+          "$ref": "#/definitions/Transform"
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ComponentItem"
+          },
+          "description": "Components, in order (several of one type allowed; ids unique within the entity). V604: the first of a registered primary type is the entity's role (none = an Empty)."
+        },
+        "source": {
+          "type": "string",
+          "description": "Where the entity was instantiated from (a prefab, decision 0014). Reserved: nothing sets or reads it yet; absent = authored directly."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "parent",
+        "transform",
+        "components"
+      ],
+      "additionalProperties": false
+    },
+    "Transform": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "$ref": "#/definitions/Vec3"
+        },
+        "r": {
+          "$ref": "#/definitions/EulerDeg",
+          "description": "Euler degrees (YXZ), |v| <= 1e6."
+        },
+        "s": {
+          "$ref": "#/definitions/Vec3"
+        }
+      },
+      "required": [
+        "t",
+        "r",
+        "s"
+      ],
+      "additionalProperties": false
+    },
+    "Vec3": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "EulerDeg": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 3,
+      "maxItems": 3,
+      "description": "Euler degrees `[x, y, z]`, order YXZ (R = Ry * Rx * Rz; +x looks up, +y turns left, +z rolls counter-clockwise seen from behind). Kept as given: 720 stays 720."
+    },
+    "ComponentItem": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/definitions/JsonObject"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "SA01: one component of an entity. `id` is stable (unique within the entity; op paths address the item by it), `type` a component type id (registry), `data` its plain JSON fields."
+    },
+    "JsonObject": {
+      "type": "object",
+      "additionalProperties": {},
+      "description": "A plain JSON object (a component's data)."
+    }
+  },
+  "title": "render-riff scene file"
+}

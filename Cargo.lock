@@ -181,6 +181,7 @@ dependencies = [
  "pp-rs",
  "rustc-hash",
  "thiserror",
+ "unicode-ident",
 ]
 
 [[package]]

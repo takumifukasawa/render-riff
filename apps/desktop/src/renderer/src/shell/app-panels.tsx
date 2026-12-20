@@ -1,0 +1,81 @@
+/**
+ * The editor window's panels (U02). Console, Source (U08), Hierarchy (SC03) and Scene view (SC08) render their own component. Code, Inspector, Developer and the show deck show live app UI that App owns
+ * (it has the editor / file / look state), handed in through `PanelSlotsContext`; the rest are
+ * labelled placeholders that later tasks fill (the label says which).
+ */
+import { createContext, useContext, type ComponentType, type ReactNode } from 'react';
+import { SourcePanel } from '../capture/SourcePanel';
+import { ConsolePanel } from '../console/ConsolePanel';
+import { FrameDebuggerPanel, FrameDebuggerView } from '../frame-debugger/FrameDebuggerPanel';
+import { HierarchyPanel } from '../hierarchy/HierarchyPanel';
+import { GameViewPanel } from '../game-view/GameViewPanel';
+import { SceneViewPanel } from '../scene-view/SceneViewPanel';
+import { Stage3Readouts } from '../stage3/Stage3Readouts';
+import { TimelinePanel } from '../timeline/TimelinePanel';
+import { PANELS, type PanelId } from '../../../shared/panels';
+import { PANEL_IDS } from './layouts';
+import { createPanelRegistry, registerPanel, type PanelRegistry } from './panels';
+
+/** Live content of slot panels, keyed by panel id (provided by App). */
+export const PanelSlotsContext = createContext<Readonly<Record<string, ReactNode>>>({});
+
+/** A panel whose content App provides through `PanelSlotsContext`. */
+export function slotPanel(id: string): ComponentType {
+  function SlotPanel() {
+    return <>{useContext(PanelSlotsContext)[id] ?? null}</>;
+  }
+  SlotPanel.displayName = `SlotPanel(${id})`;
+  return SlotPanel;
+}
+
+/** An empty panel saying what will be there and when. */
+export function placeholderPanel(label: string): ComponentType {
+  function PlaceholderPanel() {
+    return (
+      <div
+        className="bg-vj-panel flex h-full items-center justify-center p-3 text-xs text-vj-panel-fg-muted"
+        data-slot="panel-placeholder"
+      >
+        {label}
+      </div>
+    );
+  }
+  PlaceholderPanel.displayName = `PlaceholderPanel(${label})`;
+  return PlaceholderPanel;
+}
+
+/** U10: Production's Stage 3 panel (stage3/Stage3Readouts.tsx). */
+function Stage3Panel() {
+  return <Stage3Readouts variant="panel" />;
+}
+
+export function createAppPanels(): PanelRegistry {
+  const reg = createPanelRegistry();
+  const P = PANEL_IDS;
+  // ids, titles and order from the shared list (shared/panels.ts: also the Window > Panels menu, U07)
+  const components: Record<PanelId, ComponentType> = {
+    [P.code]: slotPanel(P.code),
+    [P.project]: slotPanel(P.project),
+    // SC03: the scene's entity tree (hierarchy/HierarchyPanel.tsx)
+    [P.hierarchy]: HierarchyPanel,
+    // U08: the input (iPhone live / clip / none) with the clip playback (capture/SourcePanel.tsx)
+    [P.source]: SourcePanel,
+    [P.inspector]: slotPanel(P.inspector),
+    [P.console]: ConsolePanel,
+    [P.developer]: slotPanel(P.developer),
+    // TB7a: the read-only timeline of the main director (timeline/TimelinePanel.tsx)
+    [P.timeline]: TimelinePanel,
+    // SC08: the output's scene view streamed into the tab (scene-view/SceneViewPanel.tsx)
+    [P.sceneView]: SceneViewPanel,
+    // P404 PIE: the running world streamed from the output (game-view/GameViewPanel.tsx)
+    [P.gameView]: GameViewPanel,
+    [P.showDeck]: slotPanel(P.showDeck),
+    // D401: capture one game-view frame (frame-debugger/), and its "Open large" centre tab
+    [P.frameDebugger]: FrameDebuggerPanel,
+    [P.frameDebuggerView]: FrameDebuggerView,
+    // U10: the stage-3 status line, orientation control, key hint and VFX lane HUD (Show: over the image)
+    [P.stage3]: Stage3Panel,
+  };
+  for (const { id, title } of PANELS) registerPanel(reg, { id, title, component: components[id] });
+  return reg;
+}

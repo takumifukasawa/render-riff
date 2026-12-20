@@ -1,19 +1,31 @@
 /**
- * Stage-3 check view (imperative, outside React): the current HOST of the stage-3 passes. It owns
- * the canvas on the Engine's GPU device, the frame loop, the CameraRig + Camera uniform buffer,
- * the capture textures and the colour + depth32float targets, and runs the `PassRegistry`
- * (pipeline/pass.ts) every frame: clear -> prepare all -> encode all in slot order
- * (opaque -> background -> transparent -> overlay). Passes see only FrameContext / FrameTargets,
- * so the stage-4 render graph can host them unchanged.
+ * Stage-3 check view (imperative, outside React): the `game` VIEW of the host's render graph and
+ * a client of the render host (host/render-host.ts: device, frame loop and graph live there).
+ * It owns the canvas context on the host device, the CameraRig + Camera uniform buffer and the
+ * capture textures. T404: its stage-3 `Pass`es run unchanged on the graph (`stage3Pass`, view
+ * `game` only; T406: a simulating pass runs its compute node once per frame with this view's
+ * camera inputs, then its draw hook per view): `stage3-clear` -> compute nodes -> prepare all
+ * -> encode all in queue order (opaque -> background -> transparent -> overlay) into the graph's
+ * `scene` (rgba16float, scene-linear, T405) + `depth` (depth32float) at the RENDER resolution, then the host's
+ * letterboxed `present` into the canvas. Per host frame this client updates the rig and the
+ * Camera buffer (at the render size) and hands the graph the view's camera inputs.
  *
- * Registered here: `m2-cube` (opaque), `background` (background), `check-overlays` (overlay).
- * The T304 VFX lanes (vfx/vfx-layer.ts) register into the `transparent` slot via
- * `view.passes.add(...)` (Stage3View.tsx).
+ * Registered here: `stage3-clear`, `gbuffer-clear`, `m2-cube`, `scene-meshes` (SC02: the scene's
+ * mesh entities; T414: G-buffer writer with the `surface()` slot) (opaque), `background`
+ * (background; T414: writes the unlit id), `lighting` (T414: full-screen deferred lighting from
+ * the scene's `light` entities, queue `lighting`), `check-overlays` (overlay). The opaque and
+ * background passes get the view's G-buffer (`stage3Pass` `gbuffer`). T415: `shadow-map` (queue
+ * `shadow`, game view): the directional shadow provider draws every registered pass's
+ * `drawShadow` hook (scene meshes, lit VFX lanes) into its map with the light's camera; the
+ * lighting pass reads it (`shadow.*` params). SC02: the scene's `grid` /
+ * `captureSource` entities switch the grid lines and the capture background + gizmo. The T304 VFX lanes (vfx/vfx-layer.ts) register into the
+ * `transparent` queue via `view.passes.add(...)` (stage3-runtime.ts).
  *
  * Capture frames: latest-only (LatestScheduler). After the RGB is decoded, depth / mask /
  * confidence are uploaded and the pose is pushed to the rig, so pose, RGB and depth of one frame
  * id go live together. `stop()` releases every GPU resource and the subscription.
  */
+import type { EffectiveValues } from '../../host/effective-values';
 import {
   sectionAsFloat32,
   type DecodedSection,
@@ -21,12 +33,23 @@ import {
   type InterfaceOrientation,
 } from '@render-riff/frame-format';
 import type { CapturedFrame, CaptureSource } from '../../capture/capture-source';
+import {
+  captureTextureView,
+  createCaptureTexture,
+  type CaptureKey,
+} from '../../capture/capture-textures';
 import { decodeJpeg, DEFAULT_DECODER } from '../../capture/view/jpeg';
-import { LatestScheduler } from '../../capture/view/latest-scheduler';
+import {
+  LatestScheduler,
+  createLatestScheduler,
+  startLatestScheduler,
+  pushLatestScheduler,
+  stopLatestScheduler,
+} from '../../capture/view/latest-scheduler';
 import { isSaneSection, isSaneSize } from '../../capture/view/limits';
-import { BackgroundPass } from '../background/background-pass';
+import { createBackgroundPass } from '../background/background-pass';
 import { DEFAULT_CUBE_DISTANCE, DEFAULT_CUBE_SIZE, placeCubeInFront } from '../background/cube';
-import { CubePass } from '../background/cube-pass';
+import { CubePass, createCubePass } from '../background/cube-pass';
 import {
   createBackgroundParams,
   nextDebugMode,
@@ -35,7 +58,26 @@ import {
   type BackgroundParamSet,
 } from '../background/params';
 import type { Mat4 } from '../camera/mat4';
-import { CameraRig, type CameraFrame, type CameraMode } from '../camera/camera-rig';
+import {
+  CameraRig,
+  type CameraFrame,
+  type CameraMode,
+  createCameraRig,
+  captureIntrinsicsCameraRig,
+  capturePoseCameraRig,
+  captureViewCameraRig,
+  pushCaptureCameraRig,
+  frameCameraRig,
+} from '../camera/camera-rig';
+import {
+  applyOrbitInput,
+  createSceneCameras,
+  liveName,
+  syncSceneCameras,
+  updateSceneCameras,
+  type SceneCameras,
+} from '../camera/scene-cameras';
+import { appSceneRegistry } from '../../scene/app-registry';
 import { assertArkitConventions } from '../camera/conventions';
 import {
   OrientationResolver,
@@ -43,26 +85,132 @@ import {
   type OrientationMode,
   withResolvedOrientation,
   type OrientationSource,
+  createOrientationResolver,
+  modeOrientationResolver,
+  setModeOrientationResolver,
+  resolveOrientationResolver,
 } from '../camera/pose-orientation';
 import type { UvAffine } from '../camera/projection';
 import { CAMERA_UNIFORM_BYTES, packCamera } from '../camera/uniforms';
 import {
-  clearTargets,
-  PassRegistry,
-  type CaptureTextures,
-  type FrameContext,
-  type FrameTargets,
-} from '../pipeline/pass';
+  createSdfPass,
+  drawDepthSdfPass,
+  drawShadowSdfPass,
+  sdfObjectsBounds,
+  DEFAULT_SDF,
+  type SdfPass,
+  type SdfSettings,
+  clearPass,
+  createDirectionalShadow,
+  createLightingPass,
+  DEFAULT_LIGHTING,
+  DEFAULT_SHADOW,
+  gbufferClearPass,
+  stage3Pass,
+  type DirectionalShadow,
+  type LightingSettings,
+  type ShadowCasterBounds,
+  type ShadowCasterTarget,
+  type ShadowSettings,
+  type Stage3Inputs,
+} from '@render-riff/render-graph/standard';
+import type { PassContext } from '@render-riff/render-graph';
+import { srgbColorToLinear, timelineFieldsOf } from '@render-riff/gpu-pass';
+import type { CaptureTextures, Pass } from '../pipeline/pass';
 import { clampTargetSize, shouldDropFrame } from './frame-guards';
-import { attachInput } from './input';
-import { OverlayPass } from './overlay-pass';
+import { attachInput, type Stage3Action } from './input';
+import type { FramePatch, Stage3Input } from '../../host/protocol';
+import type { SceneFrameCameraView } from '../../host/scene-tab-stream';
+import { createHelperPass } from './helper-pass';
+import { selectionOutlineShapes } from './selection-outline';
+import { createModePass } from './mode-pass';
+import { createOverlayPass } from './overlay-pass';
+import {
+  GRAPH_DEPTH,
+  GRAPH_SCENE,
+  GRAPH_SCENE_FORMAT,
+  type HostFrame,
+  type HostView,
+  type RenderHost,
+  addPassRenderHost,
+  onPassErrorRenderHost,
+  addClientRenderHost,
+  addViewRenderHost,
+  removeClientRenderHost,
+  deviceRenderHost,
+  configureCanvasRenderHost,
+  viewRenderSizeRenderHost,
+} from '../../host/render-host';
+import { letterbox, type Rect, type Size } from '../../host/render-resolution';
+import {
+  canvasTargetTexture,
+  createCanvasTarget,
+  releaseCanvasTarget,
+  type CanvasTarget,
+} from '../../host/canvas-target';
+import {
+  createSceneCamera,
+  createSceneView,
+  SCENE_VIEW,
+  type SceneCamera,
+  type SceneSurfaces,
+  type SceneView,
+  type SceneViewSettings,
+} from './scene-view';
+import {
+  createGameTabView,
+  GAME_TAB_VIEW,
+  type GameTabSurface,
+  type GameTabView,
+} from './game-tab-view';
+import { gatePass } from '../pipeline/gate-pass';
+import { createMeshPass, type MeshPass } from '../scene/mesh-pass';
+import { meshInstanceBounds, syncMeshInstances } from '../scene/mesh-instances';
+import { createShadowParams, shadowSettings, type ShadowParamSet } from '../scene/shadow-params';
+import { createSdfParams, sdfSettings, type SdfParamSet } from '../scene/sdf-params';
+import { createSdfObjects, syncSdfObjects, type SdfObjects } from '../scene/sdf-objects';
+import { createSceneLights, syncSceneLights, type SceneLights } from '../scene/scene-lights';
+import {
+  createLightingParams,
+  lightingSettings,
+  type LightingParamSet,
+} from '../scene/lighting-params';
+import {
+  createSceneSystems,
+  syncSceneSystems,
+  type SceneSystems,
+  type SceneSystemsSource,
+} from '../scene/scene-systems';
+import { getParam, setParam } from '@render-riff/params';
+
+/** The stage-3 view's graph view name (the game view, decision 0011 #4). */
+export const GAME_VIEW = 'game';
+
+/** The stage-3 clear colour (sRGB 0.02 / 0.02 / 0.03) in scene-linear. */
+export const STAGE3_CLEAR_LINEAR = srgbColorToLinear({ r: 0.02, g: 0.02, b: 0.03, a: 1 });
+
+export interface StagePassOptions {
+  /**
+   * Also draw in the scene view (T421). For passes whose draw (`encode` / its queue hook, e.g.
+   * `drawTransparent`) only draws state: simulation is the graph compute node (`simulate`, once
+   * per frame, game camera) and `prepare` runs in the game view only, so the scene view just
+   * draws again with its camera. Default false: the game view only (compute-only nodes like the
+   * field, prepare-only links).
+   */
+  scene?: boolean;
+}
 
 /** Depth target of the stage-3 view (the background writes frag_depth at full precision). */
 export const DEPTH_FORMAT: GPUTextureFormat = 'depth32float';
 
 export interface Stage3ViewState {
+  /** C401: `phone` while the camera blended to composites with the real image, else `free`. */
   mode: CameraMode;
+  /** C401: the real-image background weight (the composited views' blend weight). */
   firstPersonWeight: number;
+  /** C401: the Main Camera's effective live camera (id / name; null = its own view). */
+  live: string | null;
+  liveName: string | null;
   framesShown: number;
   lastFrameId: number | null;
   error: string | null;
@@ -81,7 +229,15 @@ export interface Stage3ViewState {
 export interface Stage3ViewOptions {
   canvas: HTMLCanvasElement;
   source: CaptureSource | null;
-  getDevice: () => GPUDevice | null;
+  /** Device + frame loop owner; the view registers as a client while started. */
+  host: RenderHost;
+  /**
+   * Game camera / key input (stage3/view/input.ts `attachInput`) on the canvas. Default true.
+   * False when input arrives as messages instead (host/engine-service.ts `stage3.input`).
+   */
+  domInput?: boolean;
+  /** C401: a `{ param }` value the cameras read (Orbit yaw / pitch / distance); absent = none. */
+  setParam?: (id: string, value: number) => boolean;
   rig?: CameraRig;
   /**
    * Per-frame orientation: display (oriented image) uv -> sensor uv, row-major 2x3. Shaped for
@@ -97,9 +253,30 @@ export interface Stage3ViewOptions {
   cube?: { distance?: number; size?: number; autoPlace?: boolean };
   /** Initial background params (lanes + debug view). */
   background?: Partial<BackgroundParams>;
+  /** Resolution scale of this view (x the host's render resolution). Default 1. */
+  scale?: number;
+  /**
+   * SC02: the scene this window renders (the engine service's scene mirror): its `mesh` entities
+   * are drawn (`scene-meshes`) and its entities switch the grid / capture source / free particles
+   * (scene/scene-systems.ts). Absent = no meshes, every system on.
+   */
+  scene?: () => SceneSystemsSource | null;
+  /** RF02: editor `scene.input` messages handled so far (the Scene view tab frames carry it). */
+  sceneInputs?: () => number;
+  /**
+   * SA04b: the scripts' override patch the scene was rendered with (the Scene view tab frames
+   * carry it; null / absent = none).
+   */
+  sceneOverrides?: () => FramePatch | null;
+  /** TBR2 (0031 D16): the selection's effective values (the Scene view tab frames carry them). */
+  sceneEffective?: () => EffectiveValues | null;
+  /** T414: the applied `surface()` pipeline on a device (null / absent = built-in material). */
+  surface?: (device: GPUDevice) => GPURenderPipeline | null;
+  /** T414: a light intensity given as `{ param }` (absent / undefined = 1). */
+  resolveParam?: (id: string) => number | undefined;
+  /** T416: the applied `map(p)` pipeline of an SDF map file (null = not compiled: not drawn). */
+  sdfPipeline?: (file: string, device: GPUDevice) => GPURenderPipeline | null;
 }
-
-type CaptureKey = 'rgb' | 'depth' | 'mask' | 'confidence';
 
 interface Gpu {
   device: GPUDevice;
@@ -107,457 +284,917 @@ interface Gpu {
   format: GPUTextureFormat;
   camBuf: GPUBuffer;
   tex: Record<CaptureKey, GPUTexture>;
-  depthTarget: GPUTexture | null;
   onUncaptured: (e: Event) => void;
 }
 
 function section(f: CapturedFrame, name: string): DecodedSection | undefined {
   return f.sections.find((s) => s.name === name);
 }
-
-const TEX_FORMAT: Record<CaptureKey, GPUTextureFormat> = {
-  rgb: 'rgba8unorm',
-  depth: 'r32float',
-  mask: 'r8unorm',
-  confidence: 'r8unorm',
-};
-
-export class Stage3View {
+export type Stage3View = {
   readonly rig: CameraRig;
-  /** Ordered pass list (slots: opaque, background, transparent, overlay). */
-  readonly passes = new PassRegistry({
-    // One failing pass must not blank the view: surface it in the HUD line (state.error).
-    onError: (e) => this.setError(`pass ${e.pass} ${e.phase} failed: ${e.message}`),
-  });
+  /** C401: the scene's cameras (Main Camera, live choice, blend, runtime poses). */
+  readonly cameras: SceneCameras;
+  /**
+   * The view's stage-3 passes, each run on the host graph through `stage3Pass` in view `game`
+   * only. Order = queue (slot), then registration (as the old PassRegistry). `add` returns a
+   * remover; `stop()` removes (and destroys) them all.
+   */
+  readonly passes: { add: (p: Pass, o?: StagePassOptions) => () => void };
+  readonly passNames: Set<string>;
+  readonly removers: (() => void)[];
+  unPassErrors: (() => void) | null;
+  /** Camera inputs of the current frame (null until the GPU side is ready). */
+  inputs: Stage3Inputs<CameraFrame> | null;
+  /** Render size of the last frame (the render resolution x scale; not the canvas size). */
+  renderSize_: Size;
+  /** Per-view resolution scale (decision 0011 #13; default 1). */
+  readonly scale: number;
+  removeView: (() => void) | null;
+  readonly hostView: HostView;
+  /** The game monitor window's canvas (T421): the game view is presented into it too. */
+  monitor: CanvasTarget | null;
+  scene_: SceneView | null;
+  /** GV01: the Game view tab's preview render (null = none: the tab copies the output canvas). */
+  gameTab_: GameTabView | null;
+  /** SC08: the scene camera, kept while the scene view closes and opens again (tab hide / show). */
+  readonly sceneCamera: SceneCamera;
   /** Background params (frontFill / backFill / minConfidence / depthMinWeight / debug), namespace `background`. */
   readonly background: BackgroundParamSet;
-  private readonly cubePass = new CubePass();
-  private gpu: Gpu | null = null;
-  private raf: number | null = null;
-  private lastT: number | null = null;
-  private frameIndex = 0;
-  private detachInput: (() => void) | null = null;
-  private unsub: (() => void) | null = null;
-  private readonly scheduler: LatestScheduler<CapturedFrame>;
-  private readonly camData = new Float32Array(CAMERA_UNIFORM_BYTES / 4);
-  private hasRgb = false;
-  private hasDepth = false;
+  readonly cubePass: CubePass;
+  /** SC02: the scene's mesh entities (one instanced draw, game + scene view). */
+  readonly meshPass: MeshPass;
+  /** SC02: which systems the scene turns on (synced once per host frame). */
+  readonly systems: SceneSystems;
+  /** T414: the scene's light entities as the lighting pass's light list (synced per frame). */
+  readonly lights: SceneLights;
+  /** T414: `lighting.*` params (enabled, direct, ambient). */
+  readonly lighting: LightingParamSet;
+  readonly lightingNow: LightingSettings;
+  /** T415: `shadow.*` params and the directional shadow provider (map pass + receivers). */
+  readonly shadowParams: ShadowParamSet;
+  readonly shadowNow: ShadowSettings;
+  readonly shadow: DirectionalShadow<unknown>;
+  /** T416: the scene's SDF entities, the `sdf.*` params and the SDF pass (queue `sdf`). */
+  readonly sdfObjects: SdfObjects;
+  readonly sdfParams: SdfParamSet;
+  readonly sdfNow: SdfSettings;
+  readonly sdfPass: SdfPass<unknown>;
+  /** T415: registered passes with a `drawShadow` hook (the shadow map's casters). */
+  readonly shadowCasters: Set<Pass>;
+  /** Casters whose `drawShadow` threw: skipped until removed (warned once). */
+  readonly brokenCasters: WeakSet<Pass>;
+  /**
+   * T415: some caster has no CPU bounds this frame (lit GPU particles): the shadow fit keeps the
+   * camera frustum. Set by the stage-3 runtime (the VFX layer); null = none.
+   */
+  unboundedCasters: (() => boolean) | null;
+  gpu: Gpu | null;
+  started: boolean;
+  readonly client: { order: number; frame: (f: HostFrame) => void };
+  detachInput: (() => void) | null;
+  unsub: (() => void) | null;
+  readonly scheduler: LatestScheduler<CapturedFrame>;
+  readonly camData: Float32Array<ArrayBuffer>;
+  hasRgb: boolean;
+  hasDepth: boolean;
   /** Frames skipped because their RGB / depth was unusable (see shouldDropFrame). */
-  private droppedFrames = 0;
-  private captureVersion = 0;
-  private readonly lostDevices = new WeakSet<GPUDevice>();
-  private lastUncaptured = 0;
+  droppedFrames: number;
+  captureVersion: number;
+  readonly lostDevices: WeakSet<GPUDevice>;
+  lastUncaptured: number;
   /** Camera of the last drawn frame (test hooks: projection of world points). */
-  lastCam: CameraFrame | null = null;
+  lastCam: CameraFrame | null;
   /**
    * Test hook (T311): runs in the frame task right after the submit (the canvas still holds the
    * frame just drawn, so drawImage / readback of it works). null = nothing, no cost.
    */
-  afterFrame: (() => void) | null = null;
+  afterFrame: (() => void) | null;
   /** Test hook: when set, the submit -> onSubmittedWorkDone wall time of every frame is pushed. */
-  frameGpuWallMs: number[] | null = null;
-  private state: Stage3ViewState = {
-    mode: 'phone',
-    firstPersonWeight: 0,
-    framesShown: 0,
-    lastFrameId: null,
-    error: null,
-    cubePlaced: false,
-    debug: 'off',
-    droppedFrames: 0,
-    orientation: null,
-    orientationSource: null,
-    orientationMode: 'landscape',
-  };
-  private readonly orientation: OrientationResolver;
-
-  constructor(private readonly o: Stage3ViewOptions) {
-    this.rig = o.rig ?? new CameraRig();
-    this.orientation = o.orientation ?? new OrientationResolver();
-    this.background = createBackgroundParams(o.background);
-    this.scheduler = new LatestScheduler<CapturedFrame>({ process: (f) => this.ingest(f) });
-    this.passes.add(this.cubePass);
-    this.passes.add(new BackgroundPass(this.background));
-    this.passes.add(
-      new OverlayPass({
-        captureIntrinsics: () => this.rig.captureIntrinsics(),
-        forcePoints: () => this.background.get('debug') === 'points',
-      }),
-    );
-  }
-
-  private setError(message: string | null): void {
-    this.state.error = message;
-  }
-
-  getState(): Stage3ViewState {
-    return {
-      ...this.state,
-      mode: this.rig.mode,
-      cubePlaced: this.cubePass.model !== null,
-      debug: this.background.get('debug'),
-      droppedFrames: this.droppedFrames,
-      orientationMode: this.orientation.mode,
-    };
-  }
-
+  frameGpuWallMs: number[] | null;
+  state: Stage3ViewState;
+  readonly orientation: OrientationResolver;
   /** Called when the mode changes (so the `camera.orientationMode` param can follow the O key). */
-  onOrientationMode: ((m: OrientationMode) => void) | null = null;
+  onOrientationMode: ((m: OrientationMode) => void) | null;
+  readonly o: Stage3ViewOptions;
+};
 
-  get orientationMode(): OrientationMode {
-    return this.orientation.mode;
-  }
-
-  set orientationMode(m: OrientationMode) {
-    if (m === this.orientation.mode) return;
-    this.orientation.mode = m;
-    this.onOrientationMode?.(m);
-  }
-
-  cycleOrientationMode(): OrientationMode {
-    this.orientationMode = nextOrientationMode(this.orientation.mode);
-    return this.orientation.mode;
-  }
-
-  /** Places (or re-places) the M2 cube in front of the latest phone pose; false without a capture. */
-  placeCube(): boolean {
-    const pose = this.rig.capturePose();
-    if (!pose) return false;
-    this.cubePass.model = placeCubeInFront(
-      pose,
-      this.o.cube?.distance ?? DEFAULT_CUBE_DISTANCE,
-      this.o.cube?.size ?? DEFAULT_CUBE_SIZE,
-    );
-    return true;
-  }
-
-  /** World model matrix of the placed cube (column-major), null before placement. */
-  cubeModel(): Mat4 | null {
-    return this.cubePass.model;
-  }
-
-  /** Test hook: place the cube in front of an explicit camera pose (not the live rig pose). */
-  placeCubeFromPose(cameraToWorld: Mat4, distance: number, size: number): void {
-    this.cubePass.model = placeCubeInFront(cameraToWorld, distance, size);
-  }
-
-  cycleDebug(): BackgroundDebug {
-    this.background.set('debug', nextDebugMode(this.background.get('debug')));
-    return this.background.get('debug');
-  }
-
-  start(): void {
-    if (this.raf !== null) return;
-    this.scheduler.start();
-    this.unsub = this.o.source?.onFrame((f) => this.scheduler.push(f)) ?? null;
-    this.detachInput = attachInput(
-      this.o.canvas,
-      this.rig,
-      () => {},
-      (a) => {
-        if (a === 'placeCube') this.placeCube();
-        else if (a === 'cycleOrientation') this.cycleOrientationMode();
-        else this.cycleDebug();
-      },
-    );
-    const loop = (t: number) => {
-      this.raf = requestAnimationFrame(loop);
-      this.tick(t);
-    };
-    this.raf = requestAnimationFrame(loop);
-  }
-
-  stop(): void {
-    if (this.raf !== null) cancelAnimationFrame(this.raf);
-    this.raf = null;
-    this.lastT = null;
-    this.unsub?.();
-    this.unsub = null;
-    this.detachInput?.();
-    this.detachInput = null;
-    this.scheduler.stop();
-    this.destroyGpu();
-  }
-
-  private destroyGpu(): void {
-    this.passes.destroy();
-    const g = this.gpu;
-    if (!g) return;
-    g.camBuf.destroy();
-    for (const t of Object.values(g.tex)) t.destroy();
-    g.depthTarget?.destroy();
-    g.device.removeEventListener('uncapturederror', g.onUncaptured);
-    g.context.unconfigure();
-    this.gpu = null;
-    this.hasRgb = false;
-    this.hasDepth = false;
-  }
-
-  private ensureGpu(): Gpu | null {
-    if (this.gpu) return this.gpu;
-    const device = this.o.getDevice();
-    if (!device || this.lostDevices.has(device)) return null;
-    const context = this.o.canvas.getContext('webgpu');
-    if (!context) {
-      this.state.error = 'no webgpu context';
-      return null;
-    }
-    // A lost device is a terminal state of this view (the Engine owns the device and does not
-    // recreate it): show it in the HUD line and stop rendering; no retry / reload loop.
-    void device.lost.then((info) => {
-      this.lostDevices.add(device);
-      this.setError(`GPU device lost (${info.reason}): ${info.message}`);
-      if (this.gpu?.device === device) this.destroyGpu();
-    });
-    const onUncaptured = (e: Event) => {
-      const err = (e as GPUUncapturedErrorEvent).error;
-      const now = performance.now();
-      if (now - this.lastUncaptured < 1000) return; // rate-limit: a broken pass fires every frame
-      this.lastUncaptured = now;
-      console.warn('[stage3] uncaptured GPU error', err);
-      this.setError(`GPU error: ${err?.message ?? 'unknown'}`);
-    };
-    device.addEventListener('uncapturederror', onUncaptured);
-    const format = navigator.gpu.getPreferredCanvasFormat();
-    context.configure({ device, format, alphaMode: 'opaque' });
-    const camBuf = device.createBuffer({
-      size: CAMERA_UNIFORM_BYTES,
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    });
-    const tex = (k: CaptureKey) => createCaptureTexture(device, k, 1, 1);
-    // 1x1 zero depth = missing everywhere (FAR) until the first depth section
-    this.gpu = {
-      device,
-      context,
-      format,
-      camBuf,
-      tex: {
-        rgb: tex('rgb'),
-        depth: tex('depth'),
-        mask: tex('mask'),
-        confidence: tex('confidence'),
-      },
-      depthTarget: null,
-      onUncaptured,
-    };
-    this.captureVersion++;
-    this.resetConfidence();
-    return this.gpu;
-  }
-
-  /** Frames without a confidence section: every sample counts as high confidence (2). */
-  private resetConfidence(): void {
-    const t = this.replaceTexture('confidence', 1, 1);
-    this.gpu!.device.queue.writeTexture(
-      { texture: t },
-      new Uint8Array([2]),
-      { bytesPerRow: 1 },
-      [1, 1],
-    );
-  }
-
-  /** Frames without a usable person mask: nobody (0). */
-  private resetMask(): void {
-    const t = this.replaceTexture('mask', 1, 1);
-    this.gpu!.device.queue.writeTexture(
-      { texture: t },
-      new Uint8Array([0]),
-      { bytesPerRow: 1 },
-      [1, 1],
-    );
-  }
-
-  private replaceTexture(key: CaptureKey, w: number, h: number): GPUTexture {
-    const g = this.gpu!;
-    const cur = g.tex[key];
-    if (cur.width === w && cur.height === h) return cur;
-    cur.destroy();
-    g.tex[key] = createCaptureTexture(g.device, key, w, h);
-    this.captureVersion++;
-    return g.tex[key];
-  }
-
-  /** One capture frame: decode RGB, upload depth / mask / confidence, then publish the pose. */
-  private async ingest(f: CapturedFrame): Promise<void> {
-    if (!this.ensureGpu()) return;
-    try {
-      assertArkitConventions(f.meta.conventions);
-    } catch (e) {
-      this.state.error = String(e);
-      return;
-    }
-    const rgb = section(f, 'rgb');
-    let img = null;
-    if (rgb) {
-      try {
-        img = await decodeJpeg(rgb.data, DEFAULT_DECODER);
-      } catch (e) {
-        console.warn('[stage3] rgb decode failed', e);
-      }
-    }
-    const g = this.gpu; // may have been released while decoding
-    if (!g) {
-      img?.close();
-      return;
-    }
-    const depth = section(f, 'depth');
-    const rgbOk = !!img && isSaneSize(img.width, img.height);
-    const depthOk =
-      depth?.format === 'f32' && isSaneSection(depth.width, depth.height, depth.data.byteLength, 4);
-    if (shouldDropFrame({ hasRgb: this.hasRgb, hasDepth: this.hasDepth, rgbOk, depthOk })) {
-      // Keep pose and textures paired: this frame would put its pose on the old depth / RGB.
-      img?.close();
-      this.droppedFrames++;
-      return;
-    }
-    if (img && rgbOk) {
-      const t = this.replaceTexture('rgb', img.width, img.height);
-      g.device.queue.copyExternalImageToTexture(
-        { source: img.source as GPUCopyExternalImageSource },
-        { texture: t },
-        [img.width, img.height],
-      );
-      this.hasRgb = true;
-    }
-    img?.close();
-    if (depth && depthOk) {
-      const t = this.replaceTexture('depth', depth.width, depth.height);
-      g.device.queue.writeTexture(
-        { texture: t },
-        sectionAsFloat32(depth) as Float32Array<ArrayBuffer>,
-        { bytesPerRow: depth.width * 4 },
-        [depth.width, depth.height],
-      );
-      this.hasDepth = true;
-    }
-    for (const [name, key] of [
-      ['personMask', 'mask'],
-      ['confidence', 'confidence'],
-    ] as const) {
-      const s = section(f, name);
-      if (s?.format === 'u8' && isSaneSection(s.width, s.height, s.data.length, 1)) {
-        const t = this.replaceTexture(key, s.width, s.height);
-        g.device.queue.writeTexture(
-          { texture: t },
-          s.data as Uint8Array<ArrayBuffer>,
-          { bytesPerRow: s.width },
-          [s.width, s.height],
-        );
-      } else if (key === 'confidence' && g.tex.confidence.width !== 1) {
-        this.resetConfidence();
-      } else if (key === 'mask' && g.tex.mask.width !== 1) {
-        this.resetMask(); // never pair an old person mask with this frame's pose
-      }
-    }
-    const ro = this.orientation.resolve(f.meta, { source: f.source, receivedAt: f.receivedAt });
-    this.state.orientation = ro.orientation;
-    this.state.orientationSource = ro.source;
-    if (this.o.uvTransformFor) {
-      this.rig.uvTransform = this.o.uvTransformFor(withResolvedOrientation(f.meta, ro));
-    }
-    this.rig.pushCapture({
-      time: f.meta.timestamps.arkit,
-      localMs: performance.now(),
-      cameraToWorld: f.meta.cameraToWorld,
-      intrinsics: f.meta.intrinsics,
-    });
-    this.state.framesShown++;
-    this.state.lastFrameId = f.meta.frameId;
-  }
-
-  private resize(g: Gpu): [number, number] {
-    const c = this.o.canvas;
-    const dpr = globalThis.devicePixelRatio || 1;
-    const [w, h] = clampTargetSize(
-      Math.round(c.clientWidth * dpr),
-      Math.round(c.clientHeight * dpr),
-      g.device.limits?.maxTextureDimension2D,
-    );
-    if (c.width !== w || c.height !== h || !g.depthTarget) {
-      c.width = w;
-      c.height = h;
-      g.depthTarget?.destroy();
-      g.depthTarget = g.device.createTexture({
-        size: [w, h],
-        format: DEPTH_FORMAT,
-        usage: GPUTextureUsage.RENDER_ATTACHMENT,
-      });
-    }
-    return [w, h];
-  }
-
-  private tick(t: number): void {
-    const g = this.ensureGpu();
-    const dt = this.lastT === null ? 0 : Math.min(0.1, (t - this.lastT) / 1000);
-    this.lastT = t;
-    this.rig.update(dt);
-    if (!g) return;
-    const [w, h] = this.resize(g);
-    const cam = this.rig.frame(performance.now(), w, h);
-    this.state.firstPersonWeight = cam.firstPersonWeight;
-    this.lastCam = cam;
-    packCamera(cam, this.camData);
-    g.device.queue.writeBuffer(g.camBuf, 0, this.camData);
-    if (this.o.cube?.autoPlace && !this.cubePass.model && cam.hasCapture) this.placeCube();
-
-    const capture: CaptureTextures = {
-      rgb: g.tex.rgb.createView(),
-      depth: g.tex.depth.createView(),
-      mask: g.tex.mask.createView(),
-      confidence: g.tex.confidence.createView(),
-      hasRgb: this.hasRgb,
-      hasDepth: this.hasDepth,
-      frameId: this.state.lastFrameId,
-      version: this.captureVersion,
-    };
-    const ctx: FrameContext = {
-      device: g.device,
-      cam,
-      cameraBuffer: g.camBuf,
-      capture,
-      colorFormat: g.format,
-      depthFormat: DEPTH_FORMAT,
-      time: t / 1000,
-      dt,
-      frameIndex: this.frameIndex++,
-    };
-    const targets: FrameTargets = {
-      color: g.context.getCurrentTexture().createView(),
-      colorFormat: g.format,
-      depth: g.depthTarget!.createView(),
-      depthFormat: DEPTH_FORMAT,
-      width: w,
-      height: h,
-    };
-    try {
-      const enc = g.device.createCommandEncoder({ label: 'stage3' });
-      clearTargets(enc, targets);
-      this.passes.run(enc, targets, ctx);
-      g.device.queue.submit([enc.finish()]);
-      this.passes.afterSubmit();
-      if (this.frameGpuWallMs) {
-        const sink = this.frameGpuWallMs;
-        const t0 = performance.now();
-        void g.device.queue.onSubmittedWorkDone().then(() => {
-          sink.push(performance.now() - t0);
-          if (sink.length > 20_000) sink.splice(0, sink.length - 20_000);
+export function createStage3View(o: Stage3ViewOptions): Stage3View {
+  const self: Stage3View = {
+    rig: o.rig ?? createCameraRig(),
+    cameras: createSceneCameras(),
+    passes: {
+      add: (p: Pass, o: StagePassOptions = {}): (() => void) => {
+        self.passNames.add(p.name);
+        if (p.drawShadow) self.shadowCasters.add(p);
+        const gp = stage3Pass<CameraFrame, unknown>(p, {
+          color: GRAPH_SCENE,
+          depth: GRAPH_DEPTH,
+          // T414: opaque / background writers fill the G-buffer (deferred lighting)
+          gbuffer: p.slot === 'opaque' || p.slot === 'background',
+          views: o.scene ? [GAME_VIEW, SCENE_VIEW, GAME_TAB_VIEW] : [GAME_VIEW],
+          // compute nodes (lanes, field) simulate once per frame with the GAME camera
+          frameInputs: () => self.inputs,
+          inputs: (ctx) => ctx.view.camera as Stage3Inputs<CameraFrame>,
         });
-      }
+        const prepare = gp.prepare;
+        // once per frame, in the game view (the scene view encodes what it prepared)
+        const remove = addPassRenderHost(
+          self.o.host,
+          o.scene && prepare
+            ? { ...gp, prepare: (ctx) => (ctx.view.name === GAME_VIEW ? prepare(ctx) : undefined) }
+            : gp,
+        );
+        self.removers.push(remove);
+        return () => {
+          self.passNames.delete(p.name);
+          self.shadowCasters.delete(p);
+          remove();
+        };
+      },
+    },
+    passNames: new Set<string>(),
+    removers: [],
+    unPassErrors: null,
+    inputs: null,
+    renderSize_: { width: 1, height: 1 },
+    scale: o.scale ?? 1,
+    removeView: null,
+    hostView: {
+      name: GAME_VIEW,
+      canvasSize: () => ({ width: self.o.canvas.width, height: self.o.canvas.height }),
+      output: () => (self.gpu && self.inputs ? self.gpu.context.getCurrentTexture() : null),
+      camera: () => self.inputs,
+      monitor: () => (self.monitor ? canvasTargetTexture(self.monitor, self.o.host) : null),
+      afterSubmit: () => afterSubmitStage3View(self),
+    },
+    monitor: null,
+    scene_: null,
+    gameTab_: null,
+    sceneCamera: createSceneCamera(),
+    background: createBackgroundParams(o.background),
+    cubePass: createCubePass(),
+    meshPass: createMeshPass({
+      scene: () => o.scene?.() ?? null,
+      surface: (d) => o.surface?.(d) ?? null,
+      // panic bypass skips user code: the built-in material draws (decision 0011 #15)
+      bypassUser: () => o.host.panic.mode() === 'bypass',
+    }),
+    systems: createSceneSystems(),
+    lights: createSceneLights(),
+    lighting: createLightingParams(),
+    lightingNow: { ...DEFAULT_LIGHTING },
+    shadowParams: createShadowParams(),
+    shadowNow: { ...DEFAULT_SHADOW },
+    shadow: createDirectionalShadow<unknown>({
+      views: [GAME_VIEW],
+      lights: () => self.lights.list,
+      settings: () => shadowSettings(self.shadowParams, self.shadowNow),
+      camera: () => {
+        const c = self.inputs?.cam;
+        return c ? { viewProj: c.viewProj, proj: c.proj, near: c.near } : null;
+      },
+      casters: () => shadowCasterBoundsStage3View(self),
+      draw: (encoder, target, lightCamera, ctx) =>
+        drawShadowCastersStage3View(self, encoder, target, lightCamera, ctx),
+    }),
+    sdfObjects: createSdfObjects(),
+    sdfParams: createSdfParams(),
+    sdfNow: { ...DEFAULT_SDF },
+    sdfPass: createSdfPass<unknown>({
+      views: [GAME_VIEW, SCENE_VIEW, GAME_TAB_VIEW],
+      objects: () => {
+        syncSdfObjects(self.sdfObjects, o.scene?.() ?? null);
+        return self.sdfObjects.list;
+      },
+      pipeline: (file, device) => o.sdfPipeline?.(file, device) ?? null,
+      camera: (ctx) => (ctx.view.camera as Stage3Inputs<CameraFrame> | null)?.cameraBuffer ?? null,
+      settings: () => sdfSettings(self.sdfParams, self.sdfNow),
+      // panic bypass skips user code: no SDF object is drawn (decision 0011 #15)
+      bypassUser: () => o.host.panic.mode() === 'bypass',
+      frameSize: () => self.renderSize_,
+    }),
+    shadowCasters: new Set<Pass>(),
+    brokenCasters: new WeakSet<Pass>(),
+    unboundedCasters: null,
+    gpu: null,
+    started: false,
+    client: { order: 0, frame: (f: HostFrame) => tickStage3View(self, f) },
+    detachInput: null,
+    unsub: null,
+    scheduler: createLatestScheduler<CapturedFrame>({
+      process: (f) => ingestStage3View(self, f),
+      requestFrame: (cb) => o.host.requestFrame(() => cb()),
+      cancelFrame: (h) => o.host.cancelFrame(h),
+    }),
+    camData: new Float32Array(CAMERA_UNIFORM_BYTES / 4),
+    hasRgb: false,
+    hasDepth: false,
+    droppedFrames: 0,
+    captureVersion: 0,
+    lostDevices: new WeakSet<GPUDevice>(),
+    lastUncaptured: 0,
+    lastCam: null,
+    afterFrame: null,
+    frameGpuWallMs: null,
+    state: {
+      mode: 'free',
+      firstPersonWeight: 0,
+      live: null,
+      liveName: null,
+      framesShown: 0,
+      lastFrameId: null,
+      error: null,
+      cubePlaced: false,
+      debug: 'off',
+      droppedFrames: 0,
+      orientation: null,
+      orientationSource: null,
+      orientationMode: 'landscape',
+    },
+    orientation: o.orientation ?? createOrientationResolver(),
+    onOrientationMode: null,
+    o,
+  };
+  self.removers.push(
+    addPassRenderHost(
+      o.host,
+      clearPass({
+        name: 'stage3-clear',
+        color: GRAPH_SCENE,
+        depth: GRAPH_DEPTH,
+        views: [GAME_VIEW, SCENE_VIEW, GAME_TAB_VIEW],
+        clearColor: STAGE3_CLEAR_LINEAR,
+      }),
+    ),
+  );
+  self.removers.push(
+    addPassRenderHost(o.host, gbufferClearPass({ views: [GAME_VIEW, SCENE_VIEW, GAME_TAB_VIEW] })),
+  );
+  self.passes.add(self.cubePass, { scene: true });
+  self.passes.add(self.meshPass, { scene: true });
+  // the capture source entity (SC02) switches the background draw
+  self.passes.add(
+    gatePass(createBackgroundPass(self.background, { gbuffer: true }), () => self.systems.capture),
+    { scene: true },
+  );
+  // T416: SDF objects (queue `sdf`, after the background: the real depth is in `depth`)
+  self.removers.push(addPassRenderHost(o.host, self.sdfPass));
+  // T415: the shadow map (queue `shadow`, game view), read by the lighting of both views
+  for (const p of self.shadow.passes) self.removers.push(addPassRenderHost(o.host, p));
+  self.removers.push(
+    addPassRenderHost(
+      o.host,
+      createLightingPass({
+        views: [GAME_VIEW, SCENE_VIEW, GAME_TAB_VIEW],
+        camera: (ctx) =>
+          (ctx.view.camera as Stage3Inputs<CameraFrame> | null)?.cameraBuffer ?? null,
+        lights: () => self.lights.list,
+        settings: (view) => {
+          const s = lightingSettings(self.lighting, self.lightingNow);
+          // V402: the Scene view's Shadows Show Flag (per-view params block)
+          return view === SCENE_VIEW && self.scene_?.plan().shadows === false
+            ? { ...s, shadows: false }
+            : s;
+        },
+        shadow: self.shadow,
+      }),
+    ),
+  );
+  self.passes.add(
+    createOverlayPass({
+      forcePoints: () => getParam(self.background, 'debug') === 'points',
+      grids: () => self.systems.grids,
+      capture: () => self.systems.capture,
+    }),
+    { scene: true },
+  );
+  // V402: Unlit / Buffer Visualization / Wireframe, Scene view only (queue `hud`, before the helpers)
+  self.removers.push(
+    addPassRenderHost(
+      o.host,
+      createModePass({
+        views: [SCENE_VIEW],
+        mode: () => self.scene_?.plan().modeIndex ?? 0,
+        wireSdf: () => self.scene_?.plan().wireSdf ?? false,
+        meshes: () => ({
+          inst: self.meshPass.inst,
+          count: Math.min(self.meshPass.instances.count, self.meshPass.capacity),
+        }),
+        sdf: () => self.sdfObjects.list,
+      }),
+    ),
+  );
+  // V401: editor-only helpers, Scene view only, after post (queue `hud`), never in the game view
+  self.removers.push(
+    addPassRenderHost(
+      o.host,
+      createHelperPass({
+        views: [SCENE_VIEW],
+        gizmos: () => self.scene_?.settings().gizmos ?? true,
+        // C401: the capture frustum is the iPhone Camera's (drawn while one is enabled)
+        capture: () => self.systems.capture && self.cameras.captureCamera,
+        intrinsics: () => captureIntrinsicsCameraRig(self.rig),
+        // SV02b / SV02c: the editor's helpers + icons for the camera this Scene view
+        // frame is drawn with
+        frame: (cam) => self.scene_?.helperFrame(cam) ?? { pxPerCss: 1, lines: [] },
+        // SV02e: the selected meshes / SDF objects for the selection outline's mask
+        outline: {
+          shapes: (selected) =>
+            selectionOutlineShapes(o.scene?.() ?? null, selected, self.sdfObjects.list),
+          drawSdf: (rp, camera, device, frameIndex, pick) =>
+            drawDepthSdfPass(self.sdfPass, rp, camera, device, frameIndex, pick),
+        },
+      }),
+    ),
+  );
+  return self;
+}
+
+/**
+ * T415: what the shadow casters cover: the scene meshes' world box (synced here, before the
+ * mesh pass's own prepare, so the fit never lags a frame) + whether a GPU caster is unbounded.
+ */
+function shadowCasterBoundsStage3View(self: Stage3View): ShadowCasterBounds {
+  const src = self.o.scene?.() ?? null;
+  syncMeshInstances(self.meshPass.instances, src);
+  syncSdfObjects(self.sdfObjects, src);
+  const meshes = meshInstanceBounds(self.meshPass.instances);
+  // T416: the SDF objects' proxy boxes cast too (only while they cast and are drawn)
+  const s = sdfSettings(self.sdfParams, self.sdfNow);
+  const sdf = s.enabled && s.castShadows ? sdfObjectsBounds(self.sdfObjects.list) : null;
+  return {
+    bounds:
+      meshes && sdf
+        ? {
+            min: [0, 1, 2].map((k) => Math.min(meshes.min[k]!, sdf.min[k]!)) as [
+              number,
+              number,
+              number,
+            ],
+            max: [0, 1, 2].map((k) => Math.max(meshes.max[k]!, sdf.max[k]!)) as [
+              number,
+              number,
+              number,
+            ],
+          }
+        : (meshes ?? sdf),
+    unbounded: self.unboundedCasters?.() ?? false,
+  };
+}
+
+/** T415: every registered caster's `drawShadow` with the light's camera (failures isolated). */
+function drawShadowCastersStage3View(
+  self: Stage3View,
+  encoder: GPUCommandEncoder,
+  target: ShadowCasterTarget,
+  lightCamera: GPUBuffer,
+  ctx: PassContext<unknown>,
+): void {
+  const i = self.inputs;
+  if (!i) return;
+  const fc = {
+    device: ctx.device,
+    cam: i.cam,
+    cameraBuffer: lightCamera,
+    capture: i.capture,
+    colorFormat: GRAPH_SCENE_FORMAT,
+    depthFormat: target.depthFormat,
+    time: ctx.frame.time,
+    dt: ctx.frame.dt,
+    frameIndex: ctx.frame.frameIndex,
+    ...timelineFieldsOf(ctx.frame),
+  };
+  for (const p of self.shadowCasters) {
+    if (self.brokenCasters.has(p)) continue;
+    try {
+      p.drawShadow!(encoder, target, fc);
     } catch (e) {
-      // e.g. finish() on an encoder a failed pass left half-recorded: skip the frame, keep looping
-      this.setError(`frame failed: ${e instanceof Error ? e.message : String(e)}`);
+      self.brokenCasters.add(p);
+      console.warn(`[shadow] caster ${p.name} failed, skipped: ${(e as Error).message}`);
     }
-    this.afterFrame?.();
+  }
+  // T416: the SDF objects packed this frame (the SDF pass's prepareFrame ran before any view)
+  try {
+    drawShadowSdfPass(self.sdfPass, encoder, target, lightCamera, ctx.device, ctx.frame.frameIndex);
+  } catch (e) {
+    console.warn(`[shadow] sdf objects failed: ${(e as Error).message}`);
   }
 }
 
-function createCaptureTexture(device: GPUDevice, key: CaptureKey, w: number, h: number) {
-  return device.createTexture({
-    size: [w, h],
-    format: TEX_FORMAT[key],
-    usage:
-      GPUTextureUsage.TEXTURE_BINDING |
-      GPUTextureUsage.COPY_DST |
-      (key === 'rgb' ? GPUTextureUsage.RENDER_ATTACHMENT : 0),
+/** Present the game view into this canvas too (the game monitor window); null = stop. */
+export function setMonitorCanvasStage3View(
+  self: Stage3View,
+  canvas: HTMLCanvasElement | null,
+): void {
+  if (self.monitor?.canvas === canvas) return;
+  if (self.monitor) releaseCanvasTarget(self.monitor);
+  self.monitor = canvas ? createCanvasTarget(canvas) : null;
+}
+
+/** The scene view (null = closed: not in the graph). */
+export function sceneStage3View(self: Stage3View): SceneView | null {
+  return self.scene_;
+}
+
+/**
+ * Open the scene view into its surface (SC08: the editor tab's off-screen canvas), update it, or
+ * close it (none). Its passes are this view's
+ * `{ scene: true }` passes; it lives while this view is started. The camera survives a close.
+ */
+export function setSceneSurfacesStage3View(
+  self: Stage3View,
+  surfaces: SceneSurfaces,
+  settings?: Partial<SceneViewSettings>,
+): void {
+  if (!surfaces.tab || !self.started) {
+    self.scene_?.dispose();
+    self.scene_ = null;
+    return;
+  }
+  if (self.scene_) {
+    self.scene_.setSurfaces(surfaces);
+    return;
+  }
+  self.scene_ = createSceneView({
+    host: self.o.host,
+    surfaces,
+    camera: self.sceneCamera,
+    game: () => self.inputs,
+    capturePose: () => capturePoseCameraRig(self.rig),
+    settings,
+    docSeq: () => self.o.scene?.()?.seq ?? null,
+    inputSeq: () => self.o.sceneInputs?.() ?? null,
+    overrides: () => self.o.sceneOverrides?.() ?? null,
+    effective: () => self.o.sceneEffective?.() ?? null,
+    cameras: () => {
+      const out: SceneFrameCameraView[] = [...self.cameras.views].map(([id, v]) => ({
+        id,
+        c2w: Array.from(v.cameraToWorld),
+        proj: Array.from(v.proj),
+        live: id === self.cameras.live,
+      }));
+      // G402: the Main Camera = what the Game view rendered this frame (blended pose + lens)
+      const main = self.cameras.camera;
+      const cam = self.lastCam;
+      if (main && cam)
+        out.push({
+          id: main.id,
+          c2w: Array.from(cam.invView),
+          proj: Array.from(cam.proj),
+          live: false,
+          main: true,
+        });
+      return out;
+    },
   });
+}
+
+/**
+ * GV01: render the Main Camera a second time into the Game view tab's surface (decision 0020
+ * addendum: only while the tab is visible at a size of another aspect), or stop (null).
+ */
+export function setGameTabSurfaceStage3View(
+  self: Stage3View,
+  surface: GameTabSurface | null,
+): void {
+  if (!surface || !self.started) {
+    self.gameTab_?.dispose();
+    self.gameTab_ = null;
+    return;
+  }
+  if (self.gameTab_) {
+    self.gameTab_.setSurface(surface);
+    return;
+  }
+  self.gameTab_ = createGameTabView({
+    host: self.o.host,
+    surface,
+    game: () => self.inputs,
+    fit: (w, h) => captureViewCameraRig(self.rig, performance.now(), w, h).fit,
+  });
+}
+
+/** GV01: the Game view tab's preview render (null = none). */
+export function gameTabStage3View(self: Stage3View): GameTabView | null {
+  return self.gameTab_;
+}
+
+function setErrorStage3View(self: Stage3View, message: string | null): void {
+  self.state.error = message;
+}
+
+export function getStateStage3View(self: Stage3View): Stage3ViewState {
+  return {
+    ...self.state,
+    cubePlaced: self.cubePass.model !== null,
+    debug: getParam(self.background, 'debug'),
+    droppedFrames: self.droppedFrames,
+    orientationMode: modeOrientationResolver(self.orientation),
+  };
+}
+
+export function orientationModeStage3View(self: Stage3View): OrientationMode {
+  return modeOrientationResolver(self.orientation);
+}
+
+export function setOrientationModeStage3View(self: Stage3View, m: OrientationMode): void {
+  if (m === modeOrientationResolver(self.orientation)) return;
+  setModeOrientationResolver(self.orientation, m);
+  self.onOrientationMode?.(m);
+}
+
+export function cycleOrientationModeStage3View(self: Stage3View): OrientationMode {
+  setOrientationModeStage3View(
+    self,
+    nextOrientationMode(modeOrientationResolver(self.orientation)),
+  );
+  return modeOrientationResolver(self.orientation);
+}
+
+/** Places (or re-places) the M2 cube in front of the latest phone pose; false without a capture. */
+export function placeCubeStage3View(self: Stage3View): boolean {
+  const pose = capturePoseCameraRig(self.rig);
+  if (!pose) return false;
+  self.cubePass.model = placeCubeInFront(
+    pose,
+    self.o.cube?.distance ?? DEFAULT_CUBE_DISTANCE,
+    self.o.cube?.size ?? DEFAULT_CUBE_SIZE,
+  );
+  return true;
+}
+
+/** World model matrix of the placed cube (column-major), null before placement. */
+export function cubeModelStage3View(self: Stage3View): Mat4 | null {
+  return self.cubePass.model;
+}
+
+/** Test hook: place the cube in front of an explicit camera pose (not the live rig pose). */
+export function placeCubeFromPoseStage3View(
+  self: Stage3View,
+  cameraToWorld: Mat4,
+  distance: number,
+  size: number,
+): void {
+  self.cubePass.model = placeCubeInFront(cameraToWorld, distance, size);
+}
+
+export function cycleDebugStage3View(self: Stage3View): BackgroundDebug {
+  setParam(self.background, 'debug', nextDebugMode(getParam(self.background, 'debug')));
+  return getParam(self.background, 'debug');
+}
+
+/**
+ * C401: a Game view camera input (drag / wheel / keys): the live camera's Orbit params, through
+ * the view's param reader / writer (`resolveParam` / `setParam` options).
+ */
+export function gameInputStage3View(self: Stage3View, i: Stage3Input): boolean {
+  const set = self.o.setParam;
+  if (!set) return false;
+  return applyOrbitInput(self.cameras, i, (id) => self.o.resolveParam?.(id), set);
+}
+
+/** The view-independent key actions (C / B / O), from the keys or from `stage3.input`. */
+export function actStage3View(self: Stage3View, a: Stage3Action): void {
+  if (a === 'placeCube') placeCubeStage3View(self);
+  else if (a === 'cycleOrientation') cycleOrientationModeStage3View(self);
+  else cycleDebugStage3View(self);
+}
+
+export function startStage3View(self: Stage3View): void {
+  if (self.started) return;
+  self.started = true;
+  startLatestScheduler(self.scheduler);
+  self.unsub = self.o.source?.onFrame((f) => pushLatestScheduler(self.scheduler, f)) ?? null;
+  if (self.o.domInput !== false) {
+    self.detachInput = attachInput(
+      self.o.canvas,
+      { camera: (i) => gameInputStage3View(self, i), act: (a) => actStage3View(self, a) },
+      () => self.cameras.mode,
+    );
+  }
+  // One failing pass must not blank the view: surface it in the HUD line (state.error).
+  self.unPassErrors = onPassErrorRenderHost(self.o.host, (e) => {
+    if (self.passNames.has(e.pass))
+      setErrorStage3View(self, `pass ${e.pass} ${e.phase} failed: ${e.message}`);
+  });
+  addClientRenderHost(self.o.host, self.client);
+  self.removeView = addViewRenderHost(self.o.host, self.hostView);
+}
+
+export function stopStage3View(self: Stage3View): void {
+  setSceneSurfacesStage3View(self, { tab: null });
+  setGameTabSurfaceStage3View(self, null);
+  setMonitorCanvasStage3View(self, null);
+  self.started = false;
+  removeClientRenderHost(self.o.host, self.client);
+  self.removeView?.();
+  self.removeView = null;
+  self.unPassErrors?.();
+  self.unPassErrors = null;
+  // removes (and destroys) the view's graph passes
+  for (const r of self.removers.splice(0)) r();
+  self.passNames.clear();
+  self.unsub?.();
+  self.unsub = null;
+  self.detachInput?.();
+  self.detachInput = null;
+  stopLatestScheduler(self.scheduler);
+  destroyGpuStage3View(self);
+}
+
+function destroyGpuStage3View(self: Stage3View): void {
+  self.inputs = null;
+  const g = self.gpu;
+  if (!g) return;
+  g.camBuf.destroy();
+  for (const t of Object.values(g.tex)) t.destroy();
+  g.device.removeEventListener('uncapturederror', g.onUncaptured);
+  g.context.unconfigure();
+  self.gpu = null;
+  self.hasRgb = false;
+  self.hasDepth = false;
+}
+
+function ensureGpuStage3View(self: Stage3View): Gpu | null {
+  if (self.gpu) return self.gpu;
+  const device = deviceRenderHost(self.o.host);
+  if (!device || self.lostDevices.has(device)) return null;
+  const context = self.o.canvas.getContext('webgpu');
+  if (!context) {
+    self.state.error = 'no webgpu context';
+    return null;
+  }
+  // A lost device is a terminal state of this view (the Engine owns the device and does not
+  // recreate it): show it in the HUD line and stop rendering; no retry / reload loop.
+  void device.lost.then((info) => {
+    self.lostDevices.add(device);
+    setErrorStage3View(self, `GPU device lost (${info.reason}): ${info.message}`);
+    if (self.gpu?.device === device) destroyGpuStage3View(self);
+  });
+  const onUncaptured = (e: Event) => {
+    const err = (e as GPUUncapturedErrorEvent).error;
+    const now = performance.now();
+    if (now - self.lastUncaptured < 1000) return; // rate-limit: a broken pass fires every frame
+    self.lastUncaptured = now;
+    console.warn('[stage3] uncaptured GPU error', err);
+    setErrorStage3View(self, `GPU error: ${err?.message ?? 'unknown'}`);
+  };
+  device.addEventListener('uncapturederror', onUncaptured);
+  const { format } = configureCanvasRenderHost(self.o.host, self.o.canvas);
+  const camBuf = device.createBuffer({
+    size: CAMERA_UNIFORM_BYTES,
+    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+  });
+  const tex = (k: CaptureKey) => createCaptureTexture(device, k, 1, 1);
+  // 1x1 zero depth = missing everywhere (FAR) until the first depth section
+  self.gpu = {
+    device,
+    context,
+    format,
+    camBuf,
+    tex: {
+      rgb: tex('rgb'),
+      depth: tex('depth'),
+      mask: tex('mask'),
+      confidence: tex('confidence'),
+    },
+    onUncaptured,
+  };
+  self.captureVersion++;
+  resetConfidenceStage3View(self);
+  return self.gpu;
+}
+
+/** Frames without a confidence section: every sample counts as high confidence (2). */
+function resetConfidenceStage3View(self: Stage3View): void {
+  const t = replaceTextureStage3View(self, 'confidence', 1, 1);
+  self.gpu!.device.queue.writeTexture(
+    { texture: t },
+    new Uint8Array([2]),
+    { bytesPerRow: 1 },
+    [1, 1],
+  );
+}
+
+/** Frames without a usable person mask: nobody (0). */
+function resetMaskStage3View(self: Stage3View): void {
+  const t = replaceTextureStage3View(self, 'mask', 1, 1);
+  self.gpu!.device.queue.writeTexture(
+    { texture: t },
+    new Uint8Array([0]),
+    { bytesPerRow: 1 },
+    [1, 1],
+  );
+}
+
+function replaceTextureStage3View(
+  self: Stage3View,
+  key: CaptureKey,
+  w: number,
+  h: number,
+): GPUTexture {
+  const g = self.gpu!;
+  const cur = g.tex[key];
+  if (cur.width === w && cur.height === h) return cur;
+  cur.destroy();
+  g.tex[key] = createCaptureTexture(g.device, key, w, h);
+  self.captureVersion++;
+  return g.tex[key];
+}
+
+/** One capture frame: decode RGB, upload depth / mask / confidence, then publish the pose. */
+async function ingestStage3View(self: Stage3View, f: CapturedFrame): Promise<void> {
+  if (!ensureGpuStage3View(self)) return;
+  try {
+    assertArkitConventions(f.meta.conventions);
+  } catch (e) {
+    self.state.error = String(e);
+    return;
+  }
+  const rgb = section(f, 'rgb');
+  let img = null;
+  if (rgb) {
+    try {
+      img = await decodeJpeg(rgb.data, DEFAULT_DECODER);
+    } catch (e) {
+      console.warn('[stage3] rgb decode failed', e);
+    }
+  }
+  const g = self.gpu; // may have been released while decoding
+  if (!g) {
+    img?.close();
+    return;
+  }
+  const depth = section(f, 'depth');
+  const rgbOk = !!img && isSaneSize(img.width, img.height);
+  const depthOk =
+    depth?.format === 'f32' && isSaneSection(depth.width, depth.height, depth.data.byteLength, 4);
+  if (shouldDropFrame({ hasRgb: self.hasRgb, hasDepth: self.hasDepth, rgbOk, depthOk })) {
+    // Keep pose and textures paired: this frame would put its pose on the old depth / RGB.
+    img?.close();
+    self.droppedFrames++;
+    return;
+  }
+  if (img && rgbOk) {
+    const t = replaceTextureStage3View(self, 'rgb', img.width, img.height);
+    g.device.queue.copyExternalImageToTexture(
+      { source: img.source as GPUCopyExternalImageSource },
+      { texture: t },
+      [img.width, img.height],
+    );
+    self.hasRgb = true;
+  }
+  img?.close();
+  if (depth && depthOk) {
+    const t = replaceTextureStage3View(self, 'depth', depth.width, depth.height);
+    g.device.queue.writeTexture(
+      { texture: t },
+      sectionAsFloat32(depth) as Float32Array<ArrayBuffer>,
+      { bytesPerRow: depth.width * 4 },
+      [depth.width, depth.height],
+    );
+    self.hasDepth = true;
+  }
+  for (const [name, key] of [
+    ['personMask', 'mask'],
+    ['confidence', 'confidence'],
+  ] as const) {
+    const s = section(f, name);
+    if (s?.format === 'u8' && isSaneSection(s.width, s.height, s.data.length, 1)) {
+      const t = replaceTextureStage3View(self, key, s.width, s.height);
+      g.device.queue.writeTexture(
+        { texture: t },
+        s.data as Uint8Array<ArrayBuffer>,
+        { bytesPerRow: s.width },
+        [s.width, s.height],
+      );
+    } else if (key === 'confidence' && g.tex.confidence.width !== 1) {
+      resetConfidenceStage3View(self);
+    } else if (key === 'mask' && g.tex.mask.width !== 1) {
+      resetMaskStage3View(self); // never pair an old person mask with this frame's pose
+    }
+  }
+  const ro = resolveOrientationResolver(self.orientation, f.meta, {
+    source: f.source,
+    receivedAt: f.receivedAt,
+  });
+  self.state.orientation = ro.orientation;
+  self.state.orientationSource = ro.source;
+  if (self.o.uvTransformFor) {
+    self.rig.uvTransform = self.o.uvTransformFor(withResolvedOrientation(f.meta, ro));
+  }
+  pushCaptureCameraRig(self.rig, {
+    time: f.meta.timestamps.arkit,
+    localMs: performance.now(),
+    cameraToWorld: f.meta.cameraToWorld,
+    intrinsics: f.meta.intrinsics,
+  });
+  self.state.framesShown++;
+  self.state.lastFrameId = f.meta.frameId;
+}
+
+/** Canvas pixels follow the CSS size (a resize reconfigures only the canvas, not the targets). */
+function resizeCanvasStage3View(self: Stage3View, g: Gpu): Size {
+  const c = self.o.canvas;
+  const dpr = globalThis.devicePixelRatio || 1;
+  const [w, h] = clampTargetSize(
+    Math.round(c.clientWidth * dpr),
+    Math.round(c.clientHeight * dpr),
+    g.device.limits?.maxTextureDimension2D,
+  );
+  if (c.width !== w) c.width = w;
+  if (c.height !== h) c.height = h;
+  return { width: w, height: h };
+}
+
+/** Render size of the last frame (render resolution x the view's scale). */
+export function renderSizeStage3View(self: Stage3View): Size {
+  return { ...self.renderSize_ };
+}
+
+/** Where the render target lands in the canvas (letterboxed blit), canvas pixels. */
+export function canvasRectStage3View(self: Stage3View): Rect {
+  return letterbox(self.renderSize_, {
+    width: self.o.canvas.width,
+    height: self.o.canvas.height,
+  });
+}
+
+/** After the host submitted the graph frame (the canvas holds this frame). */
+function afterSubmitStage3View(self: Stage3View): void {
+  const g = self.gpu;
+  if (g && self.frameGpuWallMs) {
+    const sink = self.frameGpuWallMs;
+    const t0 = performance.now();
+    void g.device.queue.onSubmittedWorkDone().then(() => {
+      sink.push(performance.now() - t0);
+      if (sink.length > 20_000) sink.splice(0, sink.length - 20_000);
+    });
+  }
+  self.afterFrame?.();
+}
+
+/**
+ * One host frame (before the graph frame): rig + Camera buffer at the RENDER size, the capture
+ * texture views, then the inputs the graph hands to the passes (`ctx.view.camera`). Pass time
+ * = the host clock (HostFrame.time, T404: one clock with the Engine); pass `dt` = the
+ * SIMULATION dt (`steps * fixedDt`, 0 on a frame without a step): VFX lanes and the field
+ * depend on it only. The rig's pose interpolation keeps the page clock (capture arrival times
+ * are performance.now based).
+ */
+function tickStage3View(self: Stage3View, f: HostFrame): void {
+  const src = self.o.scene?.() ?? null;
+  syncSceneSystems(self.systems, src);
+  syncSceneLights(self.lights, src, self.o.resolveParam);
+  syncSceneCameras(self.cameras, src, appSceneRegistry);
+  const g = ensureGpuStage3View(self);
+  if (!g) {
+    self.inputs = null;
+    return;
+  }
+  const canvas = resizeCanvasStage3View(self, g);
+  const size = viewRenderSizeRenderHost(self.o.host, canvas, self.scale);
+  self.renderSize_ = size;
+  // C401: the capture side (the iPhone Camera's pose / lens), then the scene's Main Camera
+  const captureView = captureViewCameraRig(self.rig, performance.now(), size.width, size.height);
+  const picked = updateSceneCameras(
+    self.cameras,
+    {
+      capture: captureView,
+      captureOn: self.systems.capture,
+      dt: f.dt,
+      aspect: size.width > 0 && size.height > 0 ? size.width / size.height : 1,
+      resolveParam: (id) => self.o.resolveParam?.(id),
+    },
+    appSceneRegistry,
+  );
+  const cam = frameCameraRig(
+    self.rig,
+    captureView,
+    picked.view,
+    picked.mode,
+    size.width,
+    size.height,
+  );
+  self.state.mode = picked.mode;
+  self.state.firstPersonWeight = cam.firstPersonWeight;
+  self.state.live = self.cameras.live;
+  self.state.liveName = liveName(self.cameras);
+  self.lastCam = cam;
+  packCamera(cam, self.camData);
+  g.device.queue.writeBuffer(g.camBuf, 0, self.camData);
+  if (self.o.cube?.autoPlace && !self.cubePass.model && cam.hasCapture) placeCubeStage3View(self);
+
+  const capture: CaptureTextures = {
+    // rgb through its rgba8unorm-srgb view: passes sample linear values (T405)
+    rgb: captureTextureView(g.tex.rgb, 'rgb'),
+    depth: captureTextureView(g.tex.depth, 'depth'),
+    mask: captureTextureView(g.tex.mask, 'mask'),
+    confidence: captureTextureView(g.tex.confidence, 'confidence'),
+    hasRgb: self.hasRgb,
+    hasDepth: self.hasDepth,
+    frameId: self.state.lastFrameId,
+    version: self.captureVersion,
+  };
+  self.inputs = { cam, cameraBuffer: g.camBuf, capture };
 }

@@ -1,42 +1,42 @@
 import { useState } from 'react';
+import { Button } from '../kit';
 import { isCompilerUnavailable, splitWgsl, type EditorDiagnostic } from './diagnostics';
 
 /** Read-only generated WGSL with the referenced range highlighted. */
 export function WgslView({ text, range }: { text: string; range?: { from: number; to: number } }) {
   const { before, mark, after } = splitWgsl(text, range);
   return (
-    <pre className="max-h-48 overflow-auto rounded bg-neutral-950 p-2 text-xs whitespace-pre-wrap">
+    <pre className="rr-code">
       {before}
-      {mark && <mark className="bg-red-500/40 text-inherit">{mark}</mark>}
+      {mark && <mark>{mark}</mark>}
       {after}
     </pre>
   );
 }
 
-function Row({ d }: { d: EditorDiagnostic }) {
+function Row({ d, large }: { d: EditorDiagnostic; large: boolean }) {
   const [open, setOpen] = useState(false);
   return (
-    <li className="border-b border-neutral-800 px-3 py-2">
-      <div className="flex flex-wrap items-baseline gap-2 text-xs">
-        <span className="rounded bg-red-900/60 px-1.5 py-0.5 font-semibold">{d.stage}</span>
-        <span className="font-mono text-neutral-400">{d.path}</span>
-        {!d.range && <span className="text-neutral-500">(no source position)</span>}
+    <li className="rr-diag-row">
+      <div className="rr-row rr-row-loose rr-row-wrap">
+        <span className="rr-tag" data-tone="error">
+          {d.stage}
+        </span>
+        <span className="text-vj-panel-fg-muted font-mono">{d.path}</span>
+        {/* the muted token is >= 4.5:1 on the panel (styles/contrast.test.ts) */}
+        {!d.range && <span className="text-vj-panel-fg-muted">(no source position)</span>}
         {d.wgsl?.position && (
-          <span className="font-mono text-neutral-500">
+          <span className="text-vj-panel-fg-muted font-mono">
             WGSL {d.wgsl.position.line}:{d.wgsl.position.column}
           </span>
         )}
       </div>
-      <p className="mt-1 text-sm whitespace-pre-wrap">{d.message}</p>
+      <p className="rr-diag-message">{d.message}</p>
       {d.wgsl && (
-        <div className="mt-1">
-          <button
-            type="button"
-            className="text-xs text-sky-400 underline"
-            onClick={() => setOpen((o) => !o)}
-          >
+        <div>
+          <Button variant="ghost" size={large ? 'lg' : 'md'} onClick={() => setOpen((o) => !o)}>
             {open ? 'Hide generated WGSL' : 'Show generated WGSL'}
-          </button>
+          </Button>
           {open && <WgslView text={d.wgsl.text} range={d.wgsl.range} />}
         </div>
       )}
@@ -51,28 +51,30 @@ function Row({ d }: { d: EditorDiagnostic }) {
 export function DiagnosticsPanel({
   diagnostics,
   onRestartCompiler,
+  large = false,
 }: {
   diagnostics: readonly EditorDiagnostic[];
   onRestartCompiler?: () => void;
+  /** Show layout: buttons >= 32 px (V01, decision 0013). */
+  large?: boolean;
 }) {
   if (diagnostics.length === 0) return null;
   return (
-    <div className="bg-neutral-900 text-neutral-100">
+    <div className="rr-diag">
       {onRestartCompiler && isCompilerUnavailable(diagnostics) && (
-        <div className="border-b border-neutral-800 px-3 py-1.5">
-          <button
-            type="button"
+        <div className="rr-diag-row">
+          <Button
             data-slot="restart-compiler"
-            className="rounded bg-neutral-700 px-2 py-0.5 text-xs hover:bg-neutral-600"
+            size={large ? 'lg' : 'md'}
             onClick={onRestartCompiler}
           >
             Restart compiler
-          </button>
+          </Button>
         </div>
       )}
       <ul aria-label="Diagnostics" className="max-h-60 overflow-auto">
         {diagnostics.map((d, i) => (
-          <Row key={`${i}:${d.stage}:${d.message}`} d={d} />
+          <Row key={`${i}:${d.stage}:${d.message}`} d={d} large={large} />
         ))}
       </ul>
     </div>

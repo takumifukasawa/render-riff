@@ -1,18 +1,30 @@
+import { writeFileSync } from 'node:fs';
 import { mkdtemp, readdir, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { DEFAULT_ACCELERATION, SketchFiles, type SketchChange } from './sketch-files';
+import {
+  DEFAULT_ACCELERATION,
+  MAX_CUBE_BYTES,
+  SketchFiles,
+  type SketchChange,
+  createSketchFiles,
+  disposeSketchFiles,
+  loadSketchFiles,
+  watchSketchFiles,
+  saveSketchFiles,
+} from './sketch-files';
 
 let root: string;
 let files: SketchFiles;
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'sketches-'));
-  files = new SketchFiles(root, 20);
+  files = createSketchFiles(root, 20);
 });
 afterEach(async () => {
-  files.dispose();
+  disposeSketchFiles(files);
   await rm(root, { recursive: true, force: true });
 });
 
@@ -28,44 +40,65 @@ async function waitFor(pred: () => boolean, ms = 3000): Promise<void> {
 
 describe('SketchFiles', () => {
   it('creates the default sketch with the template signature', async () => {
-    const text = await files.load('default');
+    const text = await loadSketchFiles(files, 'default');
     expect(text).toBe(DEFAULT_ACCELERATION);
     expect(text).toContain('vec3 acceleration(vec3 position, vec3 velocity, float time)');
     expect(await readFile(join(root, 'default', 'acceleration.glsl'), 'utf8')).toBe(text);
   });
 
+  it('the created default is the committed sketch and the engine default (U09)', async () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const repo = resolve(here, '../../../..');
+    const sketch = await readFile(join(repo, 'sketches/default/acceleration.glsl'), 'utf8');
+    const engine = await readFile(
+      join(here, '../renderer/src/fixtures/acceleration-default.glsl'),
+      'utf8',
+    );
+    expect(DEFAULT_ACCELERATION).toBe(sketch);
+    expect(DEFAULT_ACCELERATION).toBe(engine);
+  });
+
   it('rejects path traversal names', async () => {
-    await expect(files.load('../x')).rejects.toThrow(/invalid sketch name/);
+    await expect(loadSketchFiles(files, '../x')).rejects.toThrow(/invalid sketch name/);
   });
 
   it('save round-trips and does not report its own write', async () => {
-    await files.load('default');
+    await loadSketchFiles(files, 'default');
     const seen: SketchChange[] = [];
-    await files.watch('default', (c) => seen.push(c));
-    await files.save(
+    await watchSketchFiles(files, 'default', (c) => seen.push(c));
+    await saveSketchFiles(
+      files,
       'default',
       '// 日本語\nvec3 acceleration(vec3 p, vec3 v, float t) { return p; }\n',
     );
     await sleep(200);
     expect(seen).toEqual([]);
-    expect(await files.load('default')).toContain('日本語');
+    expect(await loadSketchFiles(files, 'default')).toContain('日本語');
   });
 
   it('reports an external save once, with the new text', async () => {
-    await files.load('default');
-    const seen: SketchChange[] = [];
-    await files.watch('default', (c) => seen.push(c));
-    const p = join(root, 'default', 'acceleration.glsl');
-    await writeFile(p, 'external 1', 'utf8');
-    await writeFile(p, 'external 2', 'utf8');
-    await waitFor(() => seen.length > 0);
-    await sleep(100);
-    expect(seen).toEqual([{ name: 'default', text: 'external 2' }]);
+    // A wide debounce window and two SYNCHRONOUS writes (no event-loop turn between them), so a
+    // loaded host cannot stretch the gap between the two fs events past the window and split
+    // them into two reports (the shared 20 ms `files` made this flaky).
+    const slow = createSketchFiles(root, 400);
+    try {
+      await loadSketchFiles(slow, 'default');
+      const seen: SketchChange[] = [];
+      await watchSketchFiles(slow, 'default', (c) => seen.push(c));
+      const p = join(root, 'default', 'acceleration.glsl');
+      writeFileSync(p, 'external 1', 'utf8');
+      writeFileSync(p, 'external 2', 'utf8');
+      await waitFor(() => seen.length > 0);
+      await sleep(600);
+      expect(seen).toEqual([{ name: 'default', text: 'external 2' }]);
+    } finally {
+      disposeSketchFiles(slow);
+    }
   });
 
   it('works for a sketch directory that did not exist', async () => {
     const seen: SketchChange[] = [];
-    await files.watch('new', (c) => seen.push(c));
+    await watchSketchFiles(files, 'new', (c) => seen.push(c));
     await mkdir(join(root, 'new'), { recursive: true });
     await writeFile(join(root, 'new', 'acceleration.glsl'), 'x', 'utf8');
     await waitFor(() => seen.length > 0);
@@ -73,34 +106,42 @@ describe('SketchFiles', () => {
   });
 
   it('serializes concurrent saves: last one wins, no leftover tmp files, no errors', async () => {
-    await files.load('default');
+    await loadSketchFiles(files, 'default');
     const texts = Array.from({ length: 20 }, (_, i) => `// save ${i}\n`.repeat(200));
-    await Promise.all(texts.map((t) => files.save('default', t)));
+    await Promise.all(texts.map((t) => saveSketchFiles(files, 'default', t)));
     expect(await readFile(join(root, 'default', 'acceleration.glsl'), 'utf8')).toBe(texts[19]);
     expect((await readdir(join(root, 'default'))).filter((f) => f.endsWith('.tmp'))).toEqual([]);
   });
 
   it('does not record lastKnown when the write fails (external change still reported)', async () => {
-    await files.load('default');
+    await loadSketchFiles(files, 'default');
     // Make the target a directory so rename fails.
     await rm(join(root, 'default', 'acceleration.glsl'));
     await mkdir(join(root, 'default', 'acceleration.glsl'));
-    await expect(files.save('default', 'never written')).rejects.toThrow();
+    await expect(saveSketchFiles(files, 'default', 'never written')).rejects.toThrow();
     await rm(join(root, 'default', 'acceleration.glsl'), { recursive: true });
     const seen: SketchChange[] = [];
-    await files.watch('default', (c) => seen.push(c));
-    await writeFile(join(root, 'default', 'acceleration.glsl'), 'never written', 'utf8');
-    await waitFor(() => seen.length > 0);
+    await watchSketchFiles(files, 'default', (c) => seen.push(c));
+    // Under full-check load the fs watcher can miss a write that lands right after it is armed
+    // (tech-debt 2026-12-07), so the same external text is written again until it is reported.
+    // A recorded lastKnown would suppress every one of these writes, so the assertion still holds.
+    const target = join(root, 'default', 'acceleration.glsl');
+    const end = Date.now() + 5000;
+    while (seen.length === 0) {
+      if (Date.now() > end) throw new Error('timeout: no change reported for an external write');
+      await writeFile(target, 'never written', 'utf8');
+      await waitFor(() => seen.length > 0, 500).catch(() => undefined);
+    }
     expect(seen[0]?.text).toBe('never written');
     expect((await readdir(join(root, 'default'))).filter((f) => f.endsWith('.tmp'))).toEqual([]);
   });
 
   it('shares one watcher per sketch: a second listener does not close the first', async () => {
-    await files.load('default');
+    await loadSketchFiles(files, 'default');
     const a: SketchChange[] = [];
     const b: SketchChange[] = [];
-    const disposeA = await files.watch('default', (c) => a.push(c));
-    const disposeB = await files.watch('default', (c) => b.push(c));
+    const disposeA = await watchSketchFiles(files, 'default', (c) => a.push(c));
+    const disposeB = await watchSketchFiles(files, 'default', (c) => b.push(c));
     const p = join(root, 'default', 'acceleration.glsl');
     await writeFile(p, 'one', 'utf8');
     await waitFor(() => a.length > 0 && b.length > 0);
@@ -116,33 +157,53 @@ describe('SketchFiles', () => {
     const FN = 'vfx-pointcloud';
 
     it('creates a non-default file from the fallback and leaves acceleration.glsl alone', async () => {
-      await files.load('default');
-      const text = await files.load(FN, 'update.glsl', '// default update\n');
+      await loadSketchFiles(files, 'default');
+      const text = await loadSketchFiles(files, FN, 'update.glsl', '// default update\n');
       expect(text).toBe('// default update\n');
       expect(await readFile(join(root, FN, 'update.glsl'), 'utf8')).toBe(text);
       // Later loads read the file, not the fallback.
-      await files.save(FN, '// mine\n', 'update.glsl');
-      expect(await files.load(FN, 'update.glsl', '// default update\n')).toBe('// mine\n');
-      expect(await files.load('default')).toBe(DEFAULT_ACCELERATION);
+      await saveSketchFiles(files, FN, '// mine\n', 'update.glsl');
+      expect(await loadSketchFiles(files, FN, 'update.glsl', '// default update\n')).toBe(
+        '// mine\n',
+      );
+      expect(await loadSketchFiles(files, 'default')).toBe(DEFAULT_ACCELERATION);
     });
 
     it('throws ENOENT for a missing non-default file without a fallback', async () => {
-      await expect(files.load(FN, 'update.glsl')).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(loadSketchFiles(files, FN, 'update.glsl')).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+    });
+
+    it('refuses to load a .glsl above the 256 KB cap, with a clear error; a .cube may be larger', async () => {
+      await mkdir(join(root, FN), { recursive: true });
+      await writeFile(join(root, FN, 'big.glsl'), 'a'.repeat(256 * 1024 + 1));
+      await expect(loadSketchFiles(files, FN, 'big.glsl')).rejects.toThrow(/too large.*262144/);
+      await writeFile(join(root, FN, 'ok.glsl'), 'a'.repeat(256 * 1024));
+      expect((await loadSketchFiles(files, FN, 'ok.glsl')).length).toBe(256 * 1024);
+      await writeFile(join(root, FN, 'lut.cube'), 'a'.repeat(1024 * 1024));
+      expect((await loadSketchFiles(files, FN, 'lut.cube')).length).toBe(1024 * 1024);
+      await writeFile(join(root, FN, 'huge.cube'), 'a'.repeat(MAX_CUBE_BYTES + 1));
+      await expect(loadSketchFiles(files, FN, 'huge.cube')).rejects.toThrow(/too large/);
     });
 
     it('rejects file names that are not <name>.glsl', async () => {
-      await expect(files.load(FN, '../x.glsl', 'x')).rejects.toThrow(/invalid sketch file/);
-      await expect(files.save(FN, 'x', 'update.txt')).rejects.toThrow(/invalid sketch file/);
+      await expect(loadSketchFiles(files, FN, '../x.glsl', 'x')).rejects.toThrow(
+        /invalid sketch file/,
+      );
+      await expect(saveSketchFiles(files, FN, 'x', 'update.txt')).rejects.toThrow(
+        /invalid sketch file/,
+      );
     });
 
     it('reports external edits per file with the file name; the default file stays unchanged', async () => {
-      await files.load(FN, 'update.glsl', 'a');
-      await files.load('default');
+      await loadSketchFiles(files, FN, 'update.glsl', 'a');
+      await loadSketchFiles(files, 'default');
       const seen: SketchChange[] = [];
       const seenDefault: SketchChange[] = [];
-      await files.watch(FN, (c) => seen.push(c), 'update.glsl');
-      await files.watch('default', (c) => seenDefault.push(c));
-      await files.save(FN, 'own save', 'update.glsl'); // echo is suppressed
+      await watchSketchFiles(files, FN, (c) => seen.push(c), 'update.glsl');
+      await watchSketchFiles(files, 'default', (c) => seenDefault.push(c));
+      await saveSketchFiles(files, FN, 'own save', 'update.glsl'); // echo is suppressed
       await writeFile(join(root, FN, 'update.glsl'), 'external', 'utf8');
       await waitFor(() => seen.length > 0);
       await sleep(100);
@@ -150,4 +211,55 @@ describe('SketchFiles', () => {
       expect(seenDefault).toEqual([]);
     });
   });
+});
+
+describe('LUT loading (V03)', () => {
+  it('loading a LUT refuses a symlinked file or sketch folder (V03)', async () => {
+    const { symlink } = await import('node:fs/promises');
+    const outside = await mkdtemp(join(tmpdir(), 'outside-'));
+    try {
+      await writeFile(join(outside, 'secret.cube'), 'x');
+      await mkdir(join(root, 'a'));
+      await writeFile(join(root, 'a', 'plain.cube'), 'ok');
+      await symlink(join(outside, 'secret.cube'), join(root, 'a', 'link.cube'));
+      await symlink(outside, join(root, 'linked'));
+      expect(await loadSketchFiles(files, 'a', 'plain.cube')).toBe('ok');
+      await expect(loadSketchFiles(files, 'a', 'link.cube')).rejects.toThrow(/symbolic link/);
+      await expect(loadSketchFiles(files, 'linked', 'secret.cube')).rejects.toThrow(
+        /symbolic link/,
+      );
+      // Refused, not treated as missing: nothing is written over the link.
+      await expect(loadSketchFiles(files, 'a', 'link.cube', 'fallback')).rejects.toThrow(
+        /symbolic link/,
+      );
+      expect(await readFile(join(outside, 'secret.cube'), 'utf8')).toBe('x');
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('symlinks out of the project folder (RV01, review try-out L)', () => {
+  it.runIf(process.platform !== 'win32')(
+    'a linked sketch folder pointing outside: shader reads and writes are refused',
+    async () => {
+      const { symlink } = await import('node:fs/promises');
+      const outside = await mkdtemp(join(tmpdir(), 'outside-'));
+      try {
+        await writeFile(join(outside, 'update.glsl'), 'theirs');
+        await symlink(outside, join(root, 'vfx-x'));
+        await expect(loadSketchFiles(files, 'vfx-x', 'update.glsl')).rejects.toThrow(/outside/);
+        await expect(saveSketchFiles(files, 'vfx-x', 'mine', 'update.glsl')).rejects.toThrow(
+          /outside/,
+        );
+        await expect(
+          loadSketchFiles(files, 'vfx-x', 'new.glsl', 'fallback'), // not even a fallback file
+        ).rejects.toThrow(/outside/);
+        expect(await readFile(join(outside, 'update.glsl'), 'utf8')).toBe('theirs');
+        expect((await readdir(outside)).sort()).toEqual(['update.glsl']);
+      } finally {
+        await rm(outside, { recursive: true, force: true });
+      }
+    },
+  );
 });

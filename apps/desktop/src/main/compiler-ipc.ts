@@ -46,14 +46,24 @@ function forkUtility(wasmEntry: string): UtilityHandle {
 export function setupCompiler() {
   const wasmEntry = resolveWasmEntry();
   const host = createCompilerHost(() => forkUtility(wasmEntry));
-  guardedHandle(ipcMain, CHANNELS.compile, (_e, req: unknown) => {
-    assertCompileRequest(req);
-    const { sketchPath, fragmentId, code, revision } = req as CompileRequest;
-    return host.compile({ sketchPath, fragmentId, code, revision });
-  });
-  guardedHandle(ipcMain, CHANNELS.compileRestart, () => {
-    host.restart();
-  });
+  guardedHandle(
+    ipcMain,
+    CHANNELS.compile,
+    (_e, req: unknown) => {
+      assertCompileRequest(req);
+      const { sketchPath, fragmentId, code, revision } = req as CompileRequest;
+      return host.compile({ sketchPath, fragmentId, code, revision });
+    },
+    ['output'],
+  ); // the compiler client lives on the output side
+  guardedHandle(
+    ipcMain,
+    CHANNELS.compileRestart,
+    () => {
+      host.restart();
+    },
+    ['output'],
+  );
   // e2e only: lets the test force the crash cap from the main process (not reachable by the page).
   if (!app.isPackaged && process.env['RENDER_RIFF_E2E'] === '1') {
     (globalThis as Record<string, unknown>)['__renderRiffCompilerHost'] = host;

@@ -1,12 +1,16 @@
 // @render-riff/frame-format — wire format v1 (source of truth). Spec: ../README.md
-export { FrameFormatError, type FrameFormatErrorCode } from './errors';
+export { createFrameFormatError, isFrameFormatError } from './errors';
+export type { FrameFormatError, FrameFormatErrorCode } from './errors';
 export { canonicalJson } from './canonical-json';
 export {
   DEFAULT_MAX_CONTROL_PAYLOAD_BYTES,
   DEFAULT_MAX_PAYLOAD_BYTES,
   MESSAGE_HEADER_BYTES,
   MessageKind,
-  MessageReader,
+  createMessageReader,
+  messageReaderBufferedBytes,
+  pushMessageReader,
+  type MessageReader,
   decodeMessageBytes,
   encodeMessage,
   type MessageKindName,
@@ -65,8 +69,18 @@ export {
   CLIP_INDEX_ENTRY_BYTES,
   CLIP_TRAILER_BYTES,
   CLIP_VERSION,
-  ClipReader,
-  ClipWriter,
+  appendClipFrame,
+  appendClipMessage,
+  clipDurationSeconds,
+  clipFrames,
+  clipPlaySeconds,
+  createClipReader,
+  createClipWriter,
+  finishClipWriter,
+  readClipFrame,
+  startClipWriter,
+  type ClipReader,
+  type ClipWriter,
   bytesSource,
   encodeClipFooter,
   encodeClipHeader,

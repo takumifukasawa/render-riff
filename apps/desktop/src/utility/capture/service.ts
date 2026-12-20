@@ -13,20 +13,58 @@ import {
   type RecordingInfo,
 } from '../../shared/capture';
 import {
-  UsbWatcher,
   dialAddress,
   dialAddresses,
   type BonjourBrowserLike,
   type UsbmuxLike,
   type WifiService,
+  createUsbWatcher,
+  listUsbWatcher,
+  startUsbWatcher,
+  stopUsbWatcher,
 } from './discovery';
 import { assertStreamSettings } from '../../shared/ipc-validation';
-import { FrameForwarder, type ForwarderOptions, type FramePortLike } from './forwarder';
+import {
+  type ForwarderOptions,
+  type FramePortLike,
+  createFrameForwarder,
+  pushFrameFrameForwarder,
+  pushControlFrameForwarder,
+  statsFrameForwarder,
+  resetFrameForwarder,
+  attachFrameForwarder,
+  disposeFrameForwarder,
+} from './forwarder';
 import { clipFileName, createClipSink, listClips, openClipFile } from './clip-files';
-import { ClipPlayer, type PlayerDeps } from './player';
-import { ClipRecorder, type RecorderDeps } from './recorder';
+import {
+  type PlayerDeps,
+  createClipPlayer,
+  isPlayingClipPlayer,
+  statusClipPlayer,
+  playClipPlayer,
+  stopClipPlayer,
+  pauseClipPlayer,
+  seekClipPlayer,
+} from './player';
+import {
+  type RecorderDeps,
+  createClipRecorder,
+  pushClipRecorder,
+  statusClipRecorder,
+  startClipRecorder,
+  stopClipRecorder,
+} from './recorder';
 import { tcpLinkSpec, usbLinkSpec, type LinkSpec } from './link';
-import { CaptureSession, type SessionOptions } from './session';
+import {
+  type SessionOptions,
+  devicesChangedCaptureSession,
+  createCaptureSession,
+  statusCaptureSession,
+  connectCaptureSession,
+  configureCaptureSession,
+  disconnectCaptureSession,
+  disposeCaptureSession,
+} from './session';
 
 export interface CaptureServiceDeps {
   usbmux: UsbmuxLike | null;
@@ -52,9 +90,9 @@ function maskSerial(s: string): string {
 }
 
 export function createCaptureService(deps: CaptureServiceDeps) {
-  const forwarder = new FrameForwarder(deps.forwarderOptions);
-  const onDevicesChanged = () => session.devicesChanged();
-  const usb = deps.usbmux ? new UsbWatcher(deps.usbmux, onDevicesChanged, deps.usbRetryMs) : null;
+  const forwarder = createFrameForwarder(deps.forwarderOptions);
+  const onDevicesChanged = () => devicesChangedCaptureSession(session);
+  const usb = deps.usbmux ? createUsbWatcher(deps.usbmux, onDevicesChanged, deps.usbRetryMs) : null;
   let lastRefresh = 0;
   const wifiServices = (): WifiService[] => {
     const found = deps.bonjour?.services() ?? [];
@@ -85,7 +123,7 @@ export function createCaptureService(deps: CaptureServiceDeps) {
       case 'auto':
         // USB only (decision 0006): never fall back to Wi-Fi silently.
         return mux && usb
-          ? usb.list().map((d) => usbLinkSpec(mux, d.deviceId, CAPTURE_DEFAULT_PORT))
+          ? listUsbWatcher(usb).map((d) => usbLinkSpec(mux, d.deviceId, CAPTURE_DEFAULT_PORT))
           : [];
     }
   }
@@ -101,7 +139,7 @@ export function createCaptureService(deps: CaptureServiceDeps) {
     }
     return file;
   };
-  const recorder = new ClipRecorder({
+  const recorder = createClipRecorder({
     open: (file) => createClipSink(needDir(), file),
     newFileName: clipFileName,
     now: () => Date.now(),
@@ -110,9 +148,9 @@ export function createCaptureService(deps: CaptureServiceDeps) {
   });
   // Playback reuses the live forwarder (same MessagePort, same renderer decode path). While a
   // clip plays, live frames are not forwarded so the two never interleave.
-  const player = new ClipPlayer({
+  const player = createClipPlayer({
     open: (file) => openClipFile(needDir(), file),
-    emit: (f) => forwarder.pushFrame(f),
+    emit: (f) => pushFrameFrameForwarder(forwarder, f),
     now: () => performance.timeOrigin + performance.now(),
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (h) => clearTimeout(h as NodeJS.Timeout),
@@ -120,23 +158,23 @@ export function createCaptureService(deps: CaptureServiceDeps) {
     ...deps.playerDeps,
   });
 
-  const session = new CaptureSession({
+  const session = createCaptureSession({
     resolve,
     onFrame: (f) => {
-      recorder.push(f);
-      if (!player.isPlaying) forwarder.pushFrame(f);
+      pushClipRecorder(recorder, f);
+      if (!isPlayingClipPlayer(player)) pushFrameFrameForwarder(forwarder, f);
     },
     options: deps.sessionOptions,
   });
-  session.onControl = (m) => forwarder.pushControl(m);
+  session.onControl = (m) => pushControlFrameForwarder(forwarder, m);
 
   function status(): CaptureStatus {
-    const s = session.status();
+    const s = statusCaptureSession(session);
     return {
       ...s,
-      stats: { ...s.stats, ...forwarder.stats() },
-      recording: recorder.status(),
-      playback: player.status(),
+      stats: { ...s.stats, ...statsFrameForwarder(forwarder) },
+      recording: statusClipRecorder(recorder),
+      playback: statusClipPlayer(player),
     };
   }
 
@@ -163,7 +201,7 @@ export function createCaptureService(deps: CaptureServiceDeps) {
   function ensureUsbDiscovery(): void {
     if (usbDiscovering) return;
     usbDiscovering = true;
-    usb?.start();
+    if (usb) startUsbWatcher(usb);
   }
   function ensureWifiDiscovery(): void {
     if (wifiDiscovering) return;
@@ -176,7 +214,7 @@ export function createCaptureService(deps: CaptureServiceDeps) {
     ensureUsbDiscovery();
     if (includeWifi) ensureWifiDiscovery();
     const out: CaptureCandidate[] = [];
-    for (const d of usb?.list() ?? []) {
+    for (const d of (usb ? listUsbWatcher(usb) : undefined) ?? []) {
       out.push({
         id: `usb:${d.deviceId}`,
         link: 'usb',
@@ -205,24 +243,24 @@ export function createCaptureService(deps: CaptureServiceDeps) {
         case 'connect':
           if (req.target.kind === 'wifi') ensureWifiDiscovery();
           else if (req.target.kind !== 'tcp') ensureUsbDiscovery();
-          forwarder.reset();
-          session.connect(req.target);
+          resetFrameForwarder(forwarder);
+          connectCaptureSession(session, req.target);
           return { type: 'reply', id: req.id, ok: true, value: null };
         case 'configure':
           // Validated in main already; the utility does not trust its input either.
-          session.configure(assertStreamSettings(req.settings));
+          configureCaptureSession(session, assertStreamSettings(req.settings));
           return { type: 'reply', id: req.id, ok: true, value: null };
         case 'disconnect':
-          session.disconnect();
-          forwarder.reset();
+          disconnectCaptureSession(session);
+          resetFrameForwarder(forwarder);
           return { type: 'reply', id: req.id, ok: true, value: null };
         case 'record-start':
           needDir();
-          recorder.start(req.maxSeconds);
+          startClipRecorder(recorder, req.maxSeconds);
           emit(true);
-          return { type: 'reply', id: req.id, ok: true, value: recorder.status() };
+          return { type: 'reply', id: req.id, ok: true, value: statusClipRecorder(recorder) };
         case 'record-stop': {
-          const st = await recorder.stop();
+          const st = await stopClipRecorder(recorder);
           emit(true);
           return { type: 'reply', id: req.id, ok: true, value: st };
         }
@@ -237,22 +275,22 @@ export function createCaptureService(deps: CaptureServiceDeps) {
           const file = checkFile(req.file);
           // play() flips player.isPlaying synchronously, so live frames are gated from here on;
           // the reset then drops what was queued before the switch (control messages stay).
-          const playing = player.play(file, req.loop === true);
-          forwarder.reset();
+          const playing = playClipPlayer(player, file, req.loop === true);
+          resetFrameForwarder(forwarder);
           const st = await playing;
           return { type: 'reply', id: req.id, ok: true, value: st };
         }
         case 'play-stop': {
-          const st = await player.stop();
-          forwarder.reset();
+          const st = await stopClipPlayer(player);
+          resetFrameForwarder(forwarder);
           return { type: 'reply', id: req.id, ok: true, value: st };
         }
         case 'play-pause':
-          player.pause(req.paused === true);
-          return { type: 'reply', id: req.id, ok: true, value: player.status() };
+          pauseClipPlayer(player, req.paused === true);
+          return { type: 'reply', id: req.id, ok: true, value: statusClipPlayer(player) };
         case 'play-seek':
-          await player.seek(req.index);
-          return { type: 'reply', id: req.id, ok: true, value: player.status() };
+          await seekClipPlayer(player, req.index);
+          return { type: 'reply', id: req.id, ok: true, value: statusClipPlayer(player) };
       }
     } catch (e) {
       return {
@@ -269,15 +307,15 @@ export function createCaptureService(deps: CaptureServiceDeps) {
     list,
     status,
     attachPort(port: FramePortLike): void {
-      forwarder.attach(port);
+      attachFrameForwarder(forwarder, port);
     },
     dispose(): void {
       clearInterval(statusTimer);
-      void recorder.stop();
-      void player.stop();
-      session.dispose();
-      forwarder.dispose();
-      if (usbDiscovering) usb?.stop();
+      void stopClipRecorder(recorder);
+      void stopClipPlayer(player);
+      disposeCaptureSession(session);
+      disposeFrameForwarder(forwarder);
+      if (usbDiscovering) if (usb) stopUsbWatcher(usb);
       if (wifiDiscovering) deps.bonjour?.stop();
     },
   };

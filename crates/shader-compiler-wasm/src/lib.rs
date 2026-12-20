@@ -13,6 +13,7 @@
 
 use serde::{Deserialize, Serialize};
 use shader_compiler::field_template::{self as ft, FieldTemplateOptions};
+use shader_compiler::fragment_template::{self as fr, FragmentKind};
 use shader_compiler::template::{self as t, TemplateOptions};
 use shader_compiler::vfx_template::{self as vt, VfxTemplateOptions};
 use shader_compiler::{MapKind, Stage};
@@ -42,6 +43,13 @@ impl CompileOptions {
 pub const TEMPLATE_PARTICLE: &str = "particle";
 pub const TEMPLATE_VFX_UPDATE: &str = "vfxUpdate";
 pub const TEMPLATE_FIELD_UPDATE: &str = "fieldUpdate";
+/// Stage-4 fragment templates (T401): the `grade` slot and a whole fragment pass.
+pub const TEMPLATE_FRAGMENT_GRADE: &str = "fragmentGrade";
+pub const TEMPLATE_FRAGMENT_FULL: &str = "fragmentFull";
+/// T414: the `surface()` slot of the scene meshes' G-buffer pass.
+pub const TEMPLATE_FRAGMENT_SURFACE: &str = "fragmentSurface";
+/// T416: `map(p)` of an SDF object (object-space raymarch writing the G-buffer).
+pub const TEMPLATE_FRAGMENT_SDF: &str = "fragmentSdf";
 
 impl From<&CompileOptions> for TemplateOptions {
     fn from(o: &CompileOptions) -> Self {
@@ -159,6 +167,12 @@ pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileRe
                 inject_template_defect: options.inject_template_defect,
             },
         ),
+        Some(TEMPLATE_FRAGMENT_GRADE) => fr::compile_fragment(FragmentKind::Grade, fragment_src),
+        Some(TEMPLATE_FRAGMENT_FULL) => fr::compile_fragment(FragmentKind::Full, fragment_src),
+        Some(TEMPLATE_FRAGMENT_SURFACE) => {
+            fr::compile_fragment(FragmentKind::Surface, fragment_src)
+        }
+        Some(TEMPLATE_FRAGMENT_SDF) => fr::compile_fragment(FragmentKind::Sdf, fragment_src),
         Some(other) => t::ParticleCompile {
             assembled_glsl: String::new(),
             fragments: Vec::new(),
@@ -167,7 +181,7 @@ pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileRe
             diagnostics: vec![t::LocatedDiagnostic {
                 stage: Stage::Template,
                 message: format!(
-                    "unknown template `{other}` (expected `{TEMPLATE_PARTICLE}`, `{TEMPLATE_VFX_UPDATE}` or `{TEMPLATE_FIELD_UPDATE}`)"
+                    "unknown template `{other}` (expected `{TEMPLATE_PARTICLE}`, `{TEMPLATE_VFX_UPDATE}`, `{TEMPLATE_FIELD_UPDATE}`, `{TEMPLATE_FRAGMENT_GRADE}`, `{TEMPLATE_FRAGMENT_FULL}`, `{TEMPLATE_FRAGMENT_SURFACE}` or `{TEMPLATE_FRAGMENT_SDF}`)"
                 ),
                 location: None,
             }],
@@ -235,6 +249,12 @@ pub struct Layout {
     pub bind_group: u32,
     pub particles_binding: u32,
     pub params_binding: u32,
+    /// R416: `Reseeds` flag buffer (`uint reseeded`, set when a particle was re-seeded).
+    pub reseeds_binding: u32,
+    /// R416: seed of the spawn rule the template re-seeds with.
+    pub particle_seed: u32,
+    /// R416: re-seed when `|position.xyz| >= 2^reseedBoundExp` m on any axis.
+    pub reseed_bound_exp: u32,
     pub default_particle_count: u32,
     pub max_particle_count: u32,
     pub audio_length: usize,
@@ -261,6 +281,9 @@ pub fn layout() -> Layout {
         bind_group: t::BIND_GROUP,
         particles_binding: t::BINDING_PARTICLES,
         params_binding: t::BINDING_PARAMS,
+        reseeds_binding: t::BINDING_RESEEDS,
+        particle_seed: t::PARTICLE_SEED,
+        reseed_bound_exp: t::RESEED_BOUND_EXP,
         default_particle_count: t::DEFAULT_PARTICLE_COUNT,
         max_particle_count: t::MAX_PARTICLE_COUNT,
         audio_length: t::AUDIO_LEN,
@@ -349,6 +372,84 @@ pub fn field_layout() -> FieldLayout {
     }
 }
 
+/// GPU contract of the fragment templates (`fragmentTemplateLayout()`, T401).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FragmentLayout {
+    pub grade_fragment_id: &'static str,
+    pub full_fragment_id: &'static str,
+    /// T414: the `surface` slot (Frame block in `surface_frame_group`, binding 0).
+    pub surface_fragment_id: &'static str,
+    pub surface_frame_group: u32,
+    pub surface_default_roughness: f32,
+    pub surface_default_metallic: f32,
+    /// T416: the SDF template (`map` fragment): groups, group-2 bindings, record size, step cap.
+    pub sdf_fragment_id: &'static str,
+    pub sdf_camera_group: u32,
+    pub sdf_frame_group: u32,
+    pub sdf_object_group: u32,
+    pub sdf_objects_binding: u32,
+    pub sdf_depth_binding: u32,
+    pub sdf_sampler_binding: u32,
+    pub sdf_object_size: u32,
+    pub sdf_max_steps: u32,
+    pub bind_group: u32,
+    pub frame_binding: u32,
+    pub prev_binding: u32,
+    pub capture_binding: u32,
+    pub depth_binding: u32,
+    pub sampler_binding: u32,
+    pub scene_binding: u32,
+    pub params_length: usize,
+    pub midi_length: usize,
+    pub audio_length: usize,
+    pub frame: StructLayout,
+    /// Library full-screen vertex shader (WGSL); outputs `@location(0) vUv`.
+    pub vertex_wgsl: &'static str,
+    pub vertex_entry: &'static str,
+    pub fragment_entry: &'static str,
+    /// Identifiers a slot fragment may not use.
+    pub slot_forbidden: Vec<&'static str>,
+}
+
+pub fn fragment_layout() -> FragmentLayout {
+    FragmentLayout {
+        grade_fragment_id: fr::GRADE_FRAGMENT_ID,
+        full_fragment_id: fr::FULL_FRAGMENT_ID,
+        surface_fragment_id: fr::SURFACE_FRAGMENT_ID,
+        surface_frame_group: fr::SURFACE_FRAME_GROUP,
+        surface_default_roughness: fr::SURFACE_DEFAULT_ROUGHNESS,
+        surface_default_metallic: fr::SURFACE_DEFAULT_METALLIC,
+        sdf_fragment_id: fr::SDF_FRAGMENT_ID,
+        sdf_camera_group: fr::SDF_CAMERA_GROUP,
+        sdf_frame_group: fr::SDF_FRAME_GROUP,
+        sdf_object_group: fr::SDF_OBJECT_GROUP,
+        sdf_objects_binding: fr::SDF_BINDING_OBJECTS,
+        sdf_depth_binding: fr::SDF_BINDING_DEPTH,
+        sdf_sampler_binding: fr::SDF_BINDING_SAMPLER,
+        sdf_object_size: fr::SDF_OBJECT_SIZE,
+        sdf_max_steps: fr::SDF_MAX_STEPS,
+        bind_group: fr::FRAGMENT_BIND_GROUP,
+        frame_binding: fr::FRAGMENT_BINDING_FRAME,
+        prev_binding: fr::FRAGMENT_BINDING_PREV,
+        capture_binding: fr::FRAGMENT_BINDING_CAPTURE,
+        depth_binding: fr::FRAGMENT_BINDING_DEPTH,
+        sampler_binding: fr::FRAGMENT_BINDING_SAMPLER,
+        scene_binding: fr::FRAGMENT_BINDING_SCENE,
+        params_length: fr::FRAGMENT_PARAMS_LEN,
+        midi_length: fr::FRAGMENT_MIDI_LEN,
+        audio_length: fr::FRAGMENT_AUDIO_LEN,
+        frame: StructLayout {
+            size: fr::FRAGMENT_FRAME_SIZE,
+            fields: fields(fr::FRAGMENT_FRAME_FIELDS),
+        },
+        vertex_wgsl: fr::FULLSCREEN_VERTEX_WGSL,
+        vertex_entry: fr::FULLSCREEN_VERTEX_ENTRY,
+        fragment_entry: fr::FRAGMENT_ENTRY,
+        slot_forbidden: fr::SLOT_FORBIDDEN.to_vec(),
+    }
+}
+
 fn to_js<T: Serialize>(v: &T) -> Result<JsValue, JsError> {
     v.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
         .map_err(|e| JsError::new(&e.to_string()))
@@ -399,9 +500,61 @@ pub fn field_template_layout() -> Result<JsValue, JsError> {
     to_js(&field_layout())
 }
 
+/// The fragment templates' GPU contract (T401).
+#[wasm_bindgen(js_name = fragmentTemplateLayout)]
+pub fn fragment_template_layout() -> Result<JsValue, JsError> {
+    to_js(&fragment_layout())
+}
+
+/// Result of `validateWgsl`: `ok`, and the first problem with its byte range in the source.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WgslCheck {
+    pub ok: bool,
+    pub message: Option<String>,
+    pub bytes: Option<Span>,
+}
+
+pub fn validate_wgsl_result(src: &str) -> WgslCheck {
+    match shader_compiler::validate_wgsl(src) {
+        Ok(()) => WgslCheck {
+            ok: true,
+            message: None,
+            bytes: None,
+        },
+        Err(p) => WgslCheck {
+            ok: false,
+            message: Some(p.message),
+            bytes: p.bytes.map(Into::into),
+        },
+    }
+}
+
+/// `validateWgsl(src)` -> `{ ok, message, bytes }` (see [`validate_wgsl_result`]).
+#[wasm_bindgen(js_name = validateWgsl)]
+pub fn validate_wgsl(src: &str) -> Result<JsValue, JsError> {
+    to_js(&validate_wgsl_result(src))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn validate_wgsl_accepts_good_and_locates_bad_sources() {
+        let ok = validate_wgsl_result(
+            "@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }\n",
+        );
+        assert!(ok.ok, "{:?}", ok.message);
+        // `target` is a WGSL reserved word (the T415 failure)
+        let src = "fn f() -> f32 { let target = 1.0; return target; }\n";
+        let bad = validate_wgsl_result(src);
+        assert!(!bad.ok);
+        let b = bad.bytes.expect("located");
+        assert_eq!(&src[b.start..b.end], "target");
+        let ty = validate_wgsl_result("fn f() -> f32 { return vec2f(1.0); }\n");
+        assert!(!ty.ok);
+    }
 
     #[test]
     fn default_options_compile() {
@@ -472,6 +625,41 @@ mod tests {
         assert_eq!(r.fragments[0].fragment_id, "fieldUpdate");
         let l = field_layout();
         assert_eq!(l.fixed_scale, 256);
-        assert_eq!(l.params.size, 112);
+        assert_eq!(l.params.size, 128);
+    }
+
+    #[test]
+    fn fragment_templates_compile_and_layout_is_consistent() {
+        let g = CompileOptions {
+            template: Some(TEMPLATE_FRAGMENT_GRADE.into()),
+            ..CompileOptions::default()
+        };
+        let r = compile_result("vec3 grade(vec3 color, vec2 uv) { return color; }\n", &g);
+        assert!(r.ok, "{:?}", r.diagnostics);
+        assert_eq!(r.fragments[0].fragment_id, "grade");
+        let f = CompileOptions {
+            template: Some(TEMPLATE_FRAGMENT_FULL.into()),
+            ..CompileOptions::default()
+        };
+        let r = compile_result("void main() { outColor = vec4(vUv, 0.0, 1.0); }\n", &f);
+        assert!(r.ok, "{:?}", r.diagnostics);
+        let sf = CompileOptions {
+            template: Some(TEMPLATE_FRAGMENT_SURFACE.into()),
+            ..CompileOptions::default()
+        };
+        let r = compile_result("Surface surface(Surface s) { return s; }\n", &sf);
+        assert!(r.ok, "{:?}", r.diagnostics);
+        assert_eq!(r.fragments[0].fragment_id, "surface");
+        let sd = CompileOptions {
+            template: Some(TEMPLATE_FRAGMENT_SDF.into()),
+            ..CompileOptions::default()
+        };
+        let r = compile_result("float map(vec3 p) { return length(p) - 0.5; }\n", &sd);
+        assert!(r.ok, "{:?}", r.diagnostics);
+        assert_eq!(r.fragments[0].fragment_id, "map");
+        let l = fragment_layout();
+        assert_eq!(l.sdf_object_size, 176);
+        assert_eq!(l.frame.size, 192);
+        assert_eq!(l.scene_binding, 5);
     }
 }

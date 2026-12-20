@@ -13,7 +13,7 @@ import type { FramePortLike } from './forwarder';
 import { createCaptureService, type CaptureService } from './service';
 import { until } from './testing/fake-link';
 import { startFakeUsbmuxd, type FakeUsbmuxd } from './testing/fake-usbmuxd';
-import { UsbmuxClient } from './usbmux';
+import { UsbmuxClient, createUsbmuxClient } from './usbmux';
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -35,59 +35,87 @@ async function sender(opts: Parameters<typeof startFakeSender>[0] = {}): Promise
   cleanups.push(() => s.close());
   return s;
 }
-
 /** Plays the renderer: decodes every frame, records ids, acks (optionally only when told to). */
-class RendererPort implements FramePortLike {
-  ids: number[] = [];
-  controls = 0;
-  autoAck = true;
-  private cb: ((m: unknown) => void) | null = null;
-  private unacked: number[] = [];
-  postMessage(m: CapturePortOutbound): void {
-    // Structured clone happens here in Electron; the payload must be a standalone ArrayBuffer.
-    const msg = structuredClone(m);
-    if (msg.type === 'control') {
-      this.controls++;
-      return;
-    }
-    const frame = decodeFramePayload(new Uint8Array(msg.payload));
-    expect(frame.meta.frameId).toBe(msg.frameId);
-    expect(findSection(frame, 'rgb')?.format).toBe('jpeg');
-    expect(sectionAsFloat32(findSection(frame, 'depth')!).length).toBe(64 * 48);
-    expect(findSection(frame, 'confidence')).toBeDefined();
-    expect(findSection(frame, 'personMask')).toBeDefined();
-    this.ids.push(msg.frameId);
-    if (this.autoAck) queueMicrotask(() => this.cb?.({ type: 'ack', frameId: msg.frameId }));
-    else this.unacked.push(msg.frameId);
+type RendererPort = FramePortLike & {
+  ids: number[];
+  controls: number;
+  autoAck: boolean;
+  cb: ((m: unknown) => void) | null;
+  unacked: number[];
+  postMessage(m: CapturePortOutbound): void;
+  onMessage(cb: (m: unknown) => void): void;
+  close(): void;
+};
+
+function createRendererPort(): RendererPort {
+  const self: RendererPort = {
+    ids: [],
+    controls: 0,
+    autoAck: true,
+    cb: null,
+    unacked: [],
+    postMessage: (m) => postMessageRendererPort(self, m),
+    onMessage: (cb) => onMessageRendererPort(self, cb),
+    close: () => {},
+  };
+  return self;
+}
+
+function postMessageRendererPort(self: RendererPort, m: CapturePortOutbound): void {
+  // Structured clone happens here in Electron; the payload must be a standalone ArrayBuffer.
+  const msg = structuredClone(m);
+  if (msg.type === 'control') {
+    self.controls++;
+    return;
   }
-  onMessage(cb: (m: unknown) => void): void {
-    this.cb = cb;
-  }
-  close(): void {}
-  ackAll(): void {
-    this.autoAck = true;
-    for (const id of this.unacked.splice(0)) this.cb?.({ type: 'ack', frameId: id });
-  }
+  const frame = decodeFramePayload(new Uint8Array(msg.payload));
+  expect(frame.meta.frameId).toBe(msg.frameId);
+  expect(findSection(frame, 'rgb')?.format).toBe('jpeg');
+  expect(sectionAsFloat32(findSection(frame, 'depth')!).length).toBe(64 * 48);
+  expect(findSection(frame, 'confidence')).toBeDefined();
+  expect(findSection(frame, 'personMask')).toBeDefined();
+  self.ids.push(msg.frameId);
+  if (self.autoAck) queueMicrotask(() => self.cb?.({ type: 'ack', frameId: msg.frameId }));
+  else self.unacked.push(msg.frameId);
+}
+
+function onMessageRendererPort(self: RendererPort, cb: (m: unknown) => void): void {
+  self.cb = cb;
+}
+
+function ackAllRendererPort(self: RendererPort): void {
+  self.autoAck = true;
+  for (const id of self.unacked.splice(0)) self.cb?.({ type: 'ack', frameId: id });
 }
 
 function strictlyIncreasing(ids: number[]): boolean {
   return ids.every((id, i) => i === 0 || id > ids[i - 1]!);
 }
+type StubBonjour = BonjourBrowserLike & {
+  list: WifiService[];
+  cb: (() => void) | null;
+  start(cb: () => void): void;
+  services(): WifiService[];
+  stop(): void;
+};
 
-class StubBonjour implements BonjourBrowserLike {
-  list: WifiService[] = [];
-  private cb: (() => void) | null = null;
-  start(cb: () => void): void {
-    this.cb = cb;
-  }
-  services(): WifiService[] {
-    return this.list;
-  }
-  stop(): void {}
-  announce(s: WifiService): void {
-    this.list.push(s);
-    this.cb?.();
-  }
+function createStubBonjour(): StubBonjour {
+  const self: StubBonjour = {
+    list: [],
+    cb: null,
+    start: (cb) => startStubBonjour(self, cb),
+    services: () => servicesStubBonjour(self),
+    stop: () => {},
+  };
+  return self;
+}
+
+function startStubBonjour(self: StubBonjour, cb: () => void): void {
+  self.cb = cb;
+}
+
+function servicesStubBonjour(self: StubBonjour): WifiService[] {
+  return self.list;
 }
 
 function service(
@@ -109,7 +137,7 @@ describe('capture e2e (fake sender, localhost)', () => {
   it('receives N decodable frames with monotonic ids over TCP', async () => {
     const s = await sender();
     const svc = service();
-    const port = new RendererPort();
+    const port = createRendererPort();
     svc.attachPort(port);
     await svc.handle({
       id: 1,
@@ -128,7 +156,7 @@ describe('capture e2e (fake sender, localhost)', () => {
   it('reconnects after --drop-after, with no duplicate ids even when the sender resends', async () => {
     const s = await sender({ dropAfter: 15, overlap: 3 });
     const svc = service();
-    const port = new RendererPort();
+    const port = createRendererPort();
     svc.attachPort(port);
     await svc.handle({
       id: 1,
@@ -147,7 +175,7 @@ describe('capture e2e (fake sender, localhost)', () => {
     const skew = 123_456.5;
     const s = await sender({ clockSkewMs: skew });
     const svc = service();
-    svc.attachPort(new RendererPort());
+    svc.attachPort(createRendererPort());
     await svc.handle({
       id: 1,
       type: 'connect',
@@ -164,7 +192,7 @@ describe('capture e2e (fake sender, localhost)', () => {
   it('keeps the queue bounded when the renderer stops acking, then resumes', async () => {
     const s = await sender();
     const svc = service();
-    const port = new RendererPort();
+    const port = createRendererPort();
     port.autoAck = false;
     svc.attachPort(port);
     await svc.handle({
@@ -176,7 +204,7 @@ describe('capture e2e (fake sender, localhost)', () => {
     expect(port.ids.length).toBe(2); // maxInFlight
     expect(svc.status().stats.queueDepth).toBeLessThanOrEqual(2);
     const before = port.ids.length;
-    port.ackAll();
+    ackAllRendererPort(port);
     await until(() => port.ids.length >= before + 10, 5000, 'resume');
     expect(strictlyIncreasing(port.ids)).toBe(true);
   });
@@ -184,7 +212,7 @@ describe('capture e2e (fake sender, localhost)', () => {
   it('honours stop: disconnect stops the stream and does not redial', async () => {
     const s = await sender();
     const svc = service();
-    const port = new RendererPort();
+    const port = createRendererPort();
     svc.attachPort(port);
     await svc.handle({
       id: 1,
@@ -218,11 +246,11 @@ describe('capture e2e over a fake usbmuxd', () => {
       serialNumber: '00008140-000A1B2C3D4E',
       portMap: { [CAPTURE_DEFAULT_PORT]: s.port },
     });
-    const svc = service({ usbmux: new UsbmuxClient({ socketPath: m.socketPath }) });
+    const svc = service({ usbmux: createUsbmuxClient({ socketPath: m.socketPath }) });
     await until(() => svc.list().length === 1, 2000, 'usb device listed');
     expect(svc.list()[0]).toMatchObject({ link: 'usb', target: { kind: 'usb', deviceId: 5 } });
     expect(svc.list()[0]!.label).not.toContain('000A1B2C3D4E');
-    const port = new RendererPort();
+    const port = createRendererPort();
     svc.attachPort(port);
     await svc.handle({ id: 1, type: 'connect', target: { kind: 'auto' } });
     await until(() => port.ids.length >= 10, 5000, 'usb frames');
@@ -233,15 +261,15 @@ describe('capture e2e over a fake usbmuxd', () => {
   it('auto stays on USB-only: Bonjour devices are ignored, and Wi-Fi works only when chosen', async () => {
     const s = await sender();
     const m = await mux();
-    const bonjour = new StubBonjour();
+    const bonjour = createStubBonjour();
     bonjour.list.push({
       name: 'phone',
       host: 'phone.local',
       port: s.port,
       addresses: ['127.0.0.1'],
     });
-    const svc = service({ usbmux: new UsbmuxClient({ socketPath: m.socketPath }), bonjour });
-    const port = new RendererPort();
+    const svc = service({ usbmux: createUsbmuxClient({ socketPath: m.socketPath }), bonjour });
+    const port = createRendererPort();
     svc.attachPort(port);
     await svc.handle({ id: 1, type: 'connect', target: { kind: 'auto' } });
     await new Promise((res) => setTimeout(res, 400));

@@ -2,7 +2,14 @@
 // across both, with a fake compiler host.
 import { describe, expect, it } from 'vitest';
 import type { CompileRequest, CompileResponse } from '../../../shared/compiler-protocol';
-import { Engine } from '../engine/engine';
+import {
+  createEngine,
+  initEngine,
+  startEngine,
+  applyComputeEngine,
+  supersedeEngine,
+  getStatsEngine,
+} from '../engine/engine';
 import { fakeFrames, fakeGpu } from '../engine/testing/fake-gpu';
 import { createApplyController } from './apply-controller';
 
@@ -34,7 +41,7 @@ function respond(req: CompileRequest): CompileResponse {
 async function setup() {
   const g = fakeGpu();
   const f = fakeFrames();
-  const engine = new Engine({
+  const engine = createEngine({
     initialComputeWgsl: INITIAL,
     particleCount: 1000,
     gpu: g.gpu,
@@ -42,12 +49,12 @@ async function setup() {
     cancelFrame: f.cancelFrame,
     log: quiet,
   });
-  await engine.init(g.canvas);
-  engine.start();
+  await initEngine(engine, g.canvas);
+  startEngine(engine);
   const ctl = createApplyController({
     compile: async (req) => respond(req),
-    applyCompute: (wgsl, revision) => engine.applyCompute(wgsl, revision),
-    supersede: (revision) => engine.supersede('compute', revision),
+    applyCompute: (wgsl, revision) => applyComputeEngine(engine, wgsl, revision),
+    supersede: (revision) => supersedeEngine(engine, 'compute', revision),
     onDiagnostics: () => {},
     sketchPath: 'default',
     displayPath: 'sketches/default/acceleration.glsl',
@@ -71,7 +78,7 @@ describe('apply controller + engine', () => {
     expect((await a).status).toBe('stale');
     f.tick();
     expect(lastCompute()?.code).toBe(INITIAL);
-    expect(engine.getStats().computeRevision).toBeNull();
+    expect(getStatsEngine(engine).computeRevision).toBeNull();
   });
 
   it('same race issued from afterEngineCall (as the E2E does)', async () => {
@@ -84,7 +91,7 @@ describe('apply controller + engine', () => {
     expect((await a).status).toBe('stale');
     f.tick();
     expect(lastCompute()?.code).toBe(INITIAL);
-    expect(engine.getStats().computeRevision).toBeNull();
+    expect(getStatsEngine(engine).computeRevision).toBeNull();
   });
 
   it('the next good revision after a failed one applies', async () => {
@@ -95,6 +102,6 @@ describe('apply controller + engine', () => {
     f.tick();
     expect((await c).status).toBe('applied');
     expect(lastCompute()?.code).toBe('/* C */');
-    expect(engine.getStats().computeRevision).toBe(2);
+    expect(getStatsEngine(engine).computeRevision).toBe(2);
   });
 });

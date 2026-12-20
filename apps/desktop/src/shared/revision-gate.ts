@@ -4,23 +4,30 @@
  * so results/diagnostics from superseded compiles are dropped no matter in
  * which order they come back. Pure TS: used by the renderer-side client.
  */
-export class RevisionGate {
-  private readonly latest = new Map<string, number>();
+export type RevisionGate = {
+  readonly latest: Map<string, number>;
+};
 
-  /** Issue the next revision for `target` (the first one is 1). */
-  issue(target: string): number {
-    const next = (this.latest.get(target) ?? 0) + 1;
-    this.latest.set(target, next);
-    return next;
-  }
+export function createRevisionGate(): RevisionGate {
+  const self: RevisionGate = {
+    latest: new Map<string, number>(),
+  };
+  return self;
+}
 
-  /** True iff `revision` is the latest issued for `target`. */
-  accept(target: string, revision: number): boolean {
-    return this.latest.get(target) === revision;
-  }
+/** Issue the next revision for `target` (the first one is 1). */
+export function issueRevisionGate(self: RevisionGate, target: string): number {
+  const next = (self.latest.get(target) ?? 0) + 1;
+  self.latest.set(target, next);
+  return next;
+}
 
-  /** Latest issued revision, or 0 when none. */
-  current(target: string): number {
-    return this.latest.get(target) ?? 0;
-  }
+/** True iff `revision` is the latest issued for `target`. */
+export function acceptRevisionGate(self: RevisionGate, target: string, revision: number): boolean {
+  return self.latest.get(target) === revision;
+}
+
+/** Latest issued revision, or 0 when none. */
+export function currentRevisionGate(self: RevisionGate, target: string): number {
+  return self.latest.get(target) ?? 0;
 }

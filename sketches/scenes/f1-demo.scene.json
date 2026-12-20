@@ -1,0 +1,318 @@
+{
+  "kind": "render-riff.scene",
+  "version": 3,
+  "scene": {
+    "version": 7,
+    "entities": [
+      {
+        "id": "particles",
+        "name": "Particles",
+        "parent": null,
+        "transform": {
+          "t": [0, 0, 0],
+          "r": [0, 0, 0],
+          "s": [1, 1, 1]
+        },
+        "components": [
+          {
+            "id": "c-particles",
+            "type": "particles",
+            "data": {
+              "enabled": true,
+              "lane": "free-particles"
+            }
+          }
+        ]
+      },
+      {
+        "id": "grid",
+        "name": "Grid",
+        "parent": null,
+        "transform": {
+          "t": [0, 0, 0],
+          "r": [0, 0, 0],
+          "s": [1, 1, 1]
+        },
+        "components": [
+          {
+            "id": "c-grid",
+            "type": "grid",
+            "data": {
+              "enabled": true
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Directional Light",
+        "parent": null,
+        "transform": {
+          "t": [0, 3, 0],
+          "r": [-57.994617, 53.130102, -30.97864],
+          "s": [1, 1, 1]
+        },
+        "components": [
+          {
+            "id": "c-light",
+            "type": "light",
+            "data": {
+              "kind": "directional",
+              "castShadows": true,
+              "color": [1, 1, 1],
+              "intensity": 3
+            }
+          }
+        ]
+      },
+      {
+        "id": "main-camera",
+        "name": "Main Camera",
+        "parent": null,
+        "transform": {
+          "t": [2.079347162902738, 1.6904730469627978, 2.9696155060244163],
+          "r": [-25, 35, 0],
+          "s": [1, 1, 1]
+        },
+        "components": [
+          {
+            "id": "c-camera",
+            "type": "camera",
+            "data": {
+              "blend": 1,
+              "far": 100,
+              "fov": 40,
+              "live": null,
+              "near": 0.05
+            }
+          },
+          {
+            "id": "c-orbit",
+            "type": "orbit",
+            "data": {
+              "distance": {
+                "param": "camera.orbitDistance"
+              },
+              "lag": 0,
+              "pitch": {
+                "param": "camera.orbitPitch"
+              },
+              "target": null,
+              "yaw": {
+                "param": "camera.orbitYaw"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "post-process",
+        "name": "Post Process Volume",
+        "parent": null,
+        "transform": {
+          "t": [0, 0, 0],
+          "r": [0, 0, 0],
+          "s": [1, 1, 1]
+        },
+        "components": [
+          {
+            "id": "c-postProcess",
+            "type": "postProcess",
+            "data": {
+              "enabled": true,
+              "bloom": {
+                "enabled": true,
+                "intensity": 1,
+                "knee": 0.5,
+                "levels": 7,
+                "spread": 0.7,
+                "threshold": 1,
+                "tint": [1, 1, 1]
+              },
+              "grade": {
+                "blackout": 0,
+                "ca": {
+                  "amount": 0,
+                  "radial": 1
+                },
+                "lut": {
+                  "path": "",
+                  "strength": 0
+                },
+                "recolor": {
+                  "amount": 1,
+                  "dark": [0.02, 0.02, 0.08],
+                  "enabled": false,
+                  "light": [1, 0.9, 0.6],
+                  "mid": [0.6, 0.15, 0.35]
+                },
+                "user0": 0,
+                "user1": 0,
+                "user2": 0,
+                "user3": 0,
+                "vignette": {
+                  "intensity": 0,
+                  "smoothness": 0.6
+                }
+              },
+              "tonemap": {
+                "exposure": 0,
+                "mode": "aces"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "capture-source",
+        "name": "Capture Source",
+        "parent": null,
+        "transform": {
+          "t": [0, 0, 0],
+          "r": [0, 0, 0],
+          "s": [1, 1, 1]
+        },
+        "components": [
+          {
+            "id": "c-iphoneSource",
+            "type": "iphoneSource",
+            "data": {
+              "enabled": true
+            }
+          }
+        ]
+      },
+      {
+        "id": "iphone-camera",
+        "name": "iPhone Camera",
+        "parent": null,
+        "transform": {
+          "t": [0, 0, 0],
+          "r": [0, 0, 0],
+          "s": [1, 1, 1]
+        },
+        "components": [
+          {
+            "id": "c-iphoneCamera",
+            "type": "iphoneCamera",
+            "data": {
+              "enabled": true,
+              "blendIn": 0.5
+            }
+          }
+        ]
+      },
+      {
+        "id": "demo-midi-cube",
+        "name": "MIDI Cube",
+        "parent": null,
+        "transform": {
+          "t": [-1.5, 0, 0],
+          "r": [0, 0, 0],
+          "s": [0.5, 0.5, 0.5]
+        },
+        "components": [
+          {
+            "id": "c-mesh",
+            "type": "mesh",
+            "data": {
+              "kind": "cube",
+              "color": [1, 0.45, 0.1]
+            }
+          },
+          {
+            "id": "c-midiMover",
+            "type": "midiMover",
+            "data": {
+              "channel": 1,
+              "controller": 16,
+              "height": 2
+            }
+          }
+        ]
+      },
+      {
+        "id": "demo-sparks",
+        "name": "Sparks",
+        "parent": null,
+        "transform": {
+          "t": [0, 0, 0],
+          "r": [0, 0, 0],
+          "s": [1, 1, 1]
+        },
+        "components": [
+          {
+            "id": "c-particles",
+            "type": "particles",
+            "data": {
+              "enabled": true,
+              "lane": "trails"
+            }
+          }
+        ]
+      },
+      {
+        "id": "demo-conductor",
+        "name": "Conductor",
+        "parent": null,
+        "transform": {
+          "t": [0, 0, 0],
+          "r": [0, 0, 0],
+          "s": [1, 1, 1]
+        },
+        "components": [
+          {
+            "id": "c-orbitConductor",
+            "type": "orbitConductor",
+            "data": {
+              "count": 2000,
+              "orbit": "main-camera",
+              "sparks": "demo-sparks",
+              "step": 30
+            }
+          }
+        ]
+      },
+      {
+        "id": "demo-pose-cube",
+        "name": "Pose Cube",
+        "parent": null,
+        "transform": {
+          "t": [1.5, 0, 0],
+          "r": [0, 0, 0],
+          "s": [0.5, 0.5, 0.5]
+        },
+        "components": [
+          {
+            "id": "c-mesh",
+            "type": "mesh",
+            "data": {
+              "kind": "cube",
+              "color": [0.2, 0.6, 1]
+            }
+          }
+        ]
+      },
+      {
+        "id": "demo-pose-follower",
+        "name": "Pose Follower",
+        "parent": null,
+        "transform": {
+          "t": [0, 0, 0],
+          "r": [0, 0, 0],
+          "s": [1, 1, 1]
+        },
+        "components": [
+          {
+            "id": "c-poseFollower",
+            "type": "poseFollower",
+            "data": {
+              "offset": [0, 0, -1],
+              "target": "demo-pose-cube"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

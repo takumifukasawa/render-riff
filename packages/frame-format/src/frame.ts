@@ -1,7 +1,19 @@
 import { canonicalJson } from './canonical-json';
-import { FrameFormatError } from './errors';
+import { createFrameFormatError } from './errors';
 import { MessageKind, encodeMessage } from './message';
-import { Fields, compact, parseJson } from './validate';
+import {
+  createFields,
+  fieldsArray,
+  fieldsFail,
+  fieldsHas,
+  fieldsNumber,
+  fieldsObject,
+  fieldsOptionalString,
+  fieldsString,
+  fieldsUint,
+  compact,
+  parseJson,
+} from './validate';
 
 export const FORMAT_VERSION = 1;
 /** "RRF1" */
@@ -172,7 +184,7 @@ function asBytes(d: Uint8Array | Float32Array): Uint8Array {
 
 function packSection(s: SectionInput): { rowStride: number; bytes: Uint8Array } {
   const bad = (what: string): never => {
-    throw new FrameFormatError('bad-section', `section ${s.name}: ${what}`);
+    throw createFrameFormatError('bad-section', `section ${s.name}: ${what}`);
   };
   if (!s.name) bad('empty name');
   if (!Number.isSafeInteger(s.width) || s.width < 0) bad('width must be a non-negative integer');
@@ -200,31 +212,31 @@ function packSection(s: SectionInput): { rowStride: number; bytes: Uint8Array } 
 
 function checkMetaInput(meta: FrameMetaInput): void {
   if (!Number.isSafeInteger(meta.frameId) || meta.frameId < 0) {
-    throw new FrameFormatError(
+    throw createFrameFormatError(
       'bad-meta',
       `frameId ${meta.frameId} must be a non-negative safe integer`,
     );
   }
   if (meta.cameraToWorld.length !== 16) {
-    throw new FrameFormatError('bad-meta', 'cameraToWorld must have 16 numbers');
+    throw createFrameFormatError('bad-meta', 'cameraToWorld must have 16 numbers');
   }
   if (meta.orientation !== undefined && !isInterfaceOrientation(meta.orientation)) {
-    throw new FrameFormatError('bad-meta', `orientation ${String(meta.orientation)} is unknown`);
+    throw createFrameFormatError('bad-meta', `orientation ${String(meta.orientation)} is unknown`);
   }
   const dt = meta.displayTransform;
   if (dt !== undefined && (dt.length !== 6 || dt.some((x) => !Number.isFinite(x)))) {
-    throw new FrameFormatError('bad-meta', 'displayTransform must be 6 finite numbers');
+    throw createFrameFormatError('bad-meta', 'displayTransform must be 6 finite numbers');
   }
 }
 
 function checkSectionNames(names: string[]): void {
   const seen = new Set<string>();
   for (const n of names) {
-    if (seen.has(n)) throw new FrameFormatError('bad-section', `duplicate section ${n}`);
+    if (seen.has(n)) throw createFrameFormatError('bad-section', `duplicate section ${n}`);
     seen.add(n);
   }
   for (const r of REQUIRED_SECTIONS) {
-    if (!seen.has(r)) throw new FrameFormatError('bad-section', `missing required section ${r}`);
+    if (!seen.has(r)) throw createFrameFormatError('bad-section', `missing required section ${r}`);
   }
 }
 
@@ -251,7 +263,7 @@ export function encodeFramePayload(meta: FrameMetaInput, sections: SectionInput[
   });
   const full: FrameMeta = { formatVersion: FORMAT_VERSION, ...meta, sections: table };
   const json = new TextEncoder().encode(canonicalJson(full));
-  if (json.length > MAX_META_BYTES) throw new FrameFormatError('bad-meta', 'metadata too large');
+  if (json.length > MAX_META_BYTES) throw createFrameFormatError('bad-meta', 'metadata too large');
   const dataStart = align(FRAME_HEADER_BYTES + json.length);
   const out = new Uint8Array(dataStart + offset);
   out.set(FRAME_MAGIC, 0);
@@ -270,68 +282,68 @@ export function encodeFrameMessage(meta: FrameMetaInput, sections: SectionInput[
 }
 
 function readMeta(value: unknown): FrameMeta {
-  const f = Fields.of(value, 'meta', 'bad-meta');
-  const formatVersion = f.uint('formatVersion');
+  const f = createFields(value, 'meta', 'bad-meta');
+  const formatVersion = fieldsUint(f, 'formatVersion');
   if (formatVersion !== FORMAT_VERSION) {
-    throw new FrameFormatError('unsupported-version', `meta.formatVersion ${formatVersion}`);
+    throw createFrameFormatError('unsupported-version', `meta.formatVersion ${formatVersion}`);
   }
-  const ts = f.object('timestamps');
-  const cb = ts.object('clockBase');
-  const intr = f.object('intrinsics');
-  const conv = f.object('conventions');
-  const m = f.array('cameraToWorld');
+  const ts = fieldsObject(f, 'timestamps');
+  const cb = fieldsObject(ts, 'clockBase');
+  const intr = fieldsObject(f, 'intrinsics');
+  const conv = fieldsObject(f, 'conventions');
+  const m = fieldsArray(f, 'cameraToWorld');
   if (m.length !== 16 || m.some((x) => typeof x !== 'number' || !Number.isFinite(x))) {
-    f.fail('cameraToWorld', 'must be 16 finite numbers');
+    fieldsFail(f, 'cameraToWorld', 'must be 16 finite numbers');
   }
   let displayTransform: number[] | undefined;
-  if (f.has('displayTransform')) {
-    const d = f.array('displayTransform');
+  if (fieldsHas(f, 'displayTransform')) {
+    const d = fieldsArray(f, 'displayTransform');
     if (d.length !== 6 || d.some((x) => typeof x !== 'number' || !Number.isFinite(x))) {
-      f.fail('displayTransform', 'must be 6 finite numbers');
+      fieldsFail(f, 'displayTransform', 'must be 6 finite numbers');
     }
     displayTransform = d as number[];
   }
-  const orientationRaw = f.has('orientation') ? f.string('orientation') : undefined;
-  const sections = f.array('sections').map((s, i): SectionInfo => {
-    const sf = Fields.of(s, `meta.sections[${i}]`, 'bad-section');
+  const orientationRaw = fieldsHas(f, 'orientation') ? fieldsString(f, 'orientation') : undefined;
+  const sections = fieldsArray(f, 'sections').map((s, i): SectionInfo => {
+    const sf = createFields(s, `meta.sections[${i}]`, 'bad-section');
     return {
-      name: sf.string('name'),
-      format: sf.string('format'),
-      width: sf.uint('width'),
-      height: sf.uint('height'),
-      rowStride: sf.uint('rowStride'),
-      offset: sf.uint('offset'),
-      length: sf.uint('length'),
+      name: fieldsString(sf, 'name'),
+      format: fieldsString(sf, 'format'),
+      width: fieldsUint(sf, 'width'),
+      height: fieldsUint(sf, 'height'),
+      rowStride: fieldsUint(sf, 'rowStride'),
+      offset: fieldsUint(sf, 'offset'),
+      length: fieldsUint(sf, 'length'),
     };
   });
   return compact({
     formatVersion,
-    frameId: f.uint('frameId'),
+    frameId: fieldsUint(f, 'frameId'),
     timestamps: {
-      arkit: ts.number('arkit'),
-      sentAt: ts.number('sentAt'),
-      clockBase: { arkit: cb.string('arkit'), sentAt: cb.string('sentAt') },
+      arkit: fieldsNumber(ts, 'arkit'),
+      sentAt: fieldsNumber(ts, 'sentAt'),
+      clockBase: { arkit: fieldsString(cb, 'arkit'), sentAt: fieldsString(cb, 'sentAt') },
     },
     intrinsics: {
-      fx: intr.number('fx'),
-      fy: intr.number('fy'),
-      cx: intr.number('cx'),
-      cy: intr.number('cy'),
-      referenceWidth: intr.uint('referenceWidth'),
-      referenceHeight: intr.uint('referenceHeight'),
+      fx: fieldsNumber(intr, 'fx'),
+      fy: fieldsNumber(intr, 'fy'),
+      cx: fieldsNumber(intr, 'cx'),
+      cy: fieldsNumber(intr, 'cy'),
+      referenceWidth: fieldsUint(intr, 'referenceWidth'),
+      referenceHeight: fieldsUint(intr, 'referenceHeight'),
     },
     cameraToWorld: m as number[],
     conventions: {
-      handedness: conv.string('handedness'),
-      up: conv.string('up'),
-      cameraForward: conv.string('cameraForward'),
-      matrixOrder: conv.string('matrixOrder'),
-      depthUnit: conv.string('depthUnit'),
-      imageOrigin: conv.string('imageOrigin'),
+      handedness: fieldsString(conv, 'handedness'),
+      up: fieldsString(conv, 'up'),
+      cameraForward: fieldsString(conv, 'cameraForward'),
+      matrixOrder: fieldsString(conv, 'matrixOrder'),
+      depthUnit: fieldsString(conv, 'depthUnit'),
+      imageOrigin: fieldsString(conv, 'imageOrigin'),
     },
-    trackingState: f.string('trackingState'),
-    trackingReason: f.optionalString('trackingReason'),
-    sessionId: f.optionalString('sessionId'),
+    trackingState: fieldsString(f, 'trackingState'),
+    trackingReason: fieldsOptionalString(f, 'trackingReason'),
+    sessionId: fieldsOptionalString(f, 'sessionId'),
     // Unknown orientation names are ignored (forward compatible), like unknown keys.
     orientation: isInterfaceOrientation(orientationRaw) ? orientationRaw : undefined,
     displayTransform,
@@ -341,7 +353,7 @@ function readMeta(value: unknown): FrameMeta {
 
 function checkSectionShape(s: SectionInfo): void {
   const bad = (what: string): never => {
-    throw new FrameFormatError('bad-section', `section ${s.name} (${s.format}): ${what}`);
+    throw createFrameFormatError('bad-section', `section ${s.name} (${s.format}): ${what}`);
   };
   const bpp = bytesPerPixel(s.format);
   // Dimensions are attacker-controlled on the Wi-Fi path (and in a tampered clip) and reach
@@ -369,22 +381,22 @@ function checkSectionShape(s: SectionInfo): void {
  */
 export function decodeFramePayload(payload: Uint8Array): DecodedFrame {
   if (payload.length < FRAME_HEADER_BYTES)
-    throw new FrameFormatError('truncated', 'short frame header');
+    throw createFrameFormatError('truncated', 'short frame header');
   for (let i = 0; i < 4; i++) {
-    if (payload[i] !== FRAME_MAGIC[i]) throw new FrameFormatError('bad-magic', 'bad frame magic');
+    if (payload[i] !== FRAME_MAGIC[i]) throw createFrameFormatError('bad-magic', 'bad frame magic');
   }
   const v = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
   const version = v.getUint16(4, true);
   if (version !== FORMAT_VERSION) {
-    throw new FrameFormatError('unsupported-version', `frame version ${version}`);
+    throw createFrameFormatError('unsupported-version', `frame version ${version}`);
   }
   const headerLength = v.getUint16(6, true);
   const metaLength = v.getUint32(8, true);
   if (headerLength < FRAME_HEADER_BYTES)
-    throw new FrameFormatError('bad-header', 'headerLength < 16');
-  if (metaLength > MAX_META_BYTES) throw new FrameFormatError('bad-meta', 'metadata too large');
+    throw createFrameFormatError('bad-header', 'headerLength < 16');
+  if (metaLength > MAX_META_BYTES) throw createFrameFormatError('bad-meta', 'metadata too large');
   if (headerLength + metaLength > payload.length)
-    throw new FrameFormatError('truncated', 'metadata');
+    throw createFrameFormatError('truncated', 'metadata');
   const meta = readMeta(
     parseJson(payload.subarray(headerLength, headerLength + metaLength), 'bad-meta'),
   );
@@ -394,7 +406,7 @@ export function decodeFramePayload(payload: Uint8Array): DecodedFrame {
   const sections = meta.sections.map((s): DecodedSection => {
     checkSectionShape(s);
     if (s.offset + s.length > dataLength) {
-      throw new FrameFormatError('truncated', `section ${s.name} extends past the payload`);
+      throw createFrameFormatError('truncated', `section ${s.name} extends past the payload`);
     }
     const at = dataStart + s.offset;
     return { ...s, data: payload.subarray(at, at + s.length) };
@@ -409,7 +421,7 @@ export function findSection(frame: DecodedFrame, name: string): DecodedSection |
 /** Float32 view of an f32 section; zero copy when 4-byte aligned in its buffer, else a copy. */
 export function sectionAsFloat32(section: DecodedSection): Float32Array {
   if (section.format !== 'f32') {
-    throw new FrameFormatError(
+    throw createFrameFormatError(
       'bad-section',
       `section ${section.name} is ${section.format}, not f32`,
     );

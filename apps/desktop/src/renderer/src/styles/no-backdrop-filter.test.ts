@@ -23,4 +23,9 @@ describe('no backdrop filter (ADR 0003)', () => {
       .filter((f) => BANNED.test(readFileSync(f, 'utf8')));
     expect(hits).toEqual([]);
   });
+
+  it('the docking library CSS the editor imports never uses it either (U02)', () => {
+    const css = fileURLToPath(import.meta.resolve('dockview-react/dist/styles/dockview.css'));
+    expect(BANNED.test(readFileSync(css, 'utf8'))).toBe(false);
+  });
 });

@@ -1,7 +1,7 @@
 /** File system side of recording / playback (Node). The logic lives in recorder.ts / player.ts. */
 import { mkdir, open, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { openClip, type ByteSource } from '@render-riff/frame-format';
+import { openClip, clipDurationSeconds, type ByteSource } from '@render-riff/frame-format';
 import { RECORDING_FILE_RE, type RecordingInfo } from '../../shared/capture';
 import type { OpenedClip } from './recorder';
 
@@ -67,7 +67,7 @@ export async function listClips(dir: string): Promise<RecordingInfo[]> {
           file,
           bytes: src.size,
           frames: clip.count,
-          durationMs: Math.round(clip.durationSeconds * 1000),
+          durationMs: Math.round(clipDurationSeconds(clip) * 1000),
           modifiedAt: st.mtimeMs,
           recovered: clip.recovered,
         });

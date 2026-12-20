@@ -14,7 +14,14 @@
 //   slot 8 -> camera.cropOffset              (4:3 -> 16:9 crop position)
 //   slot 9 -> camera.fitMode                 (crop / letterbox)
 //   slot 10 -> camera.orientationMode        (landscape / lock / 4-way; the knob picks its third)
-//   slots 11..15 unbound
+//   slot 11 -> panic.mode                    (T410: off / bypass / blackout in thirds; host-side)
+//   slots 12..15 unbound
+// `bindable` (targets.config.json, R404): the params that can be put on a slot by editing `slots`
+// but are on none by default: the post params (bloom / tonemap / grade / full-pass `rrParam`
+// knobs; they resolve in the stage-3 view's registry, which registers the host post sets) and
+// R416's `particles.reset` (a trigger: off -> on re-seeds every particle system; bound by the
+// engine service like `panic.mode`, host/particles-reset.ts) and C403's `scene.restart` (a
+// trigger: off -> on restarts the output from the app-start state, host/scene-restart.ts).
 // The same params are driven by the VFX HUD sliders / toggles (last writer wins).
 // A param follows its slot only when that slot's value changes (ControlBindings).
 import { parseControlTargets, type ControlTargets } from '@render-riff/params';
@@ -28,3 +35,8 @@ export function parseMidiTargets(json: unknown): (string | null)[] {
 }
 
 export const DEFAULT_MIDI_TARGETS: ControlTargets = Object.freeze(parseMidiTargets(targetsJson));
+
+/** Params that are MIDI-bindable but on no slot by default (see the header). */
+export const MIDI_BINDABLE_TARGETS: readonly string[] = Object.freeze(
+  (targetsJson as { bindable?: string[] }).bindable ?? [],
+);

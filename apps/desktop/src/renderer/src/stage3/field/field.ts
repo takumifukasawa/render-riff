@@ -23,6 +23,15 @@ import {
   type FieldDebugView,
   type FieldLiveUpdateFactory,
   type FieldParams,
+  createFieldDebugPass,
+  disposeFieldDebugPass,
+  createFieldPass,
+  recenterFromPoseFieldPass,
+  disposeFieldPass,
+  statsFieldPass,
+  applyUpdateFieldPass,
+  diagnosticsFieldPass,
+  readDensityFieldPass,
 } from '@render-riff/field';
 import type { SharedResourceRegistry } from '@render-riff/gpu-pass';
 import type { ParamValue } from '@render-riff/params';
@@ -36,8 +45,13 @@ export type AppFieldPass = FieldPass<ApplyOutcome, EditorDiagnostic>;
 export const FIELD_DEMO = import.meta.env['VITE_FIELD_DEMO'] === '1';
 const DEV_DEBUG = import.meta.env['VITE_FIELD_DEBUG'] as string | undefined;
 const TEST_HOOKS =
-  import.meta.env['VITE_RENDER_RIFF_TEST_HOOKS'] === '1' ||
-  import.meta.env['VITE_RENDER_RIFF_SELFTEST'] === '1';
+  import.meta.env.VITE_RENDER_RIFF_TEST_HOOKS === '1' ||
+  import.meta.env.VITE_RENDER_RIFF_SELFTEST === '1';
+/**
+ * R413 (review 4b A5): a build that can install the dev hook at all. Static (Vite replaces both
+ * reads), so a production build drops the hook code; the dev flags only act under the dev server.
+ */
+const HOOK_BUILD = import.meta.env.DEV || TEST_HOOKS;
 
 /** `slice|boxes|both[,axis,position]` -> initial debug params (null = not set / invalid). */
 export function parseFieldDebugFlag(v: string | undefined): Partial<FieldParams> | null {
@@ -53,22 +67,9 @@ export function parseFieldDebugFlag(v: string | undefined): Partial<FieldParams>
   return out;
 }
 
-export type FieldAction = 'recenter' | 'cycleDebug';
-
-type KeyLike = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>;
-
-/** G / H without modifiers and outside text fields (same rule as C / B, view/input.ts). */
-export function fieldActionKey(e: KeyLike, editable: boolean): FieldAction | null {
-  if (editable || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return null;
-  switch (e.key.toLowerCase()) {
-    case 'g':
-      return 'recenter';
-    case 'h':
-      return 'cycleDebug';
-    default:
-      return null;
-  }
-}
+export { fieldActionKey, type FieldAction } from './keys';
+import type { FieldAction } from './keys';
+import { applyParamValues, setParam, getParam, setParamAny } from '@render-riff/params';
 
 /** Apply controller over the compiler IPC (fragment id `fieldUpdate`). */
 export function compilerFieldUpdate(
@@ -107,7 +108,7 @@ export interface AppField {
 }
 
 export function createAppField(o: AppFieldOptions): AppField {
-  const pass: AppFieldPass = new FieldPass<ApplyOutcome, EditorDiagnostic>({
+  const pass: AppFieldPass = createFieldPass<ApplyOutcome, EditorDiagnostic>({
     shared: o.shared,
     pose: o.pose,
     liveUpdate: o.compile ? compilerFieldUpdate(o.compile, o.log) : null,
@@ -116,13 +117,14 @@ export function createAppField(o: AppFieldOptions): AppField {
     log: o.log,
   });
   const dbg = parseFieldDebugFlag(DEV_DEBUG);
-  if (dbg) pass.params.applyValues(dbg);
+  if (dbg) applyParamValues(pass.params, dbg);
   // Demo: only people make the field dense (the wall is where the demo particles start).
-  if (FIELD_DEMO) pass.params.applyValues({ 'depth.includeNonHuman': false });
-  const debug = new FieldDebugPass(o.shared, pass.params);
+  if (FIELD_DEMO) applyParamValues(pass.params, { 'depth.includeNonHuman': false });
+  const debug = createFieldDebugPass(o.shared, pass.params);
   const act = (a: FieldAction) => {
-    if (a === 'recenter') pass.recenterFromPose();
-    else pass.params.set('debug.view', nextFieldDebugView(pass.params.get('debug.view')));
+    if (a === 'recenter') recenterFromPoseFieldPass(pass);
+    else
+      setParam(pass.params, 'debug.view', nextFieldDebugView(getParam(pass.params, 'debug.view')));
   };
   const unHook = installFieldDevHook(pass, Boolean(dbg) || FIELD_DEMO || TEST_HOOKS);
   return {
@@ -131,18 +133,18 @@ export function createAppField(o: AppFieldOptions): AppField {
     act,
     dispose: () => {
       unHook();
-      debug.dispose();
-      pass.dispose();
+      disposeFieldDebugPass(debug);
+      disposeFieldPass(pass);
     },
   };
 }
 
 export interface FieldDevHook {
-  stats(): ReturnType<AppFieldPass['stats']>;
+  stats(): ReturnType<typeof statsFieldPass>;
   recenter(): boolean;
   set(id: string, v: ParamValue): void;
-  apply(glsl: string): ReturnType<AppFieldPass['applyUpdate']>;
-  diagnostics(): ReturnType<AppFieldPass['diagnostics']>;
+  apply(glsl: string): ReturnType<typeof applyUpdateFieldPass>;
+  diagnostics(): ReturnType<typeof diagnosticsFieldPass>;
   readDensity(): Promise<{ cells: number; nonZero: number; max: number; total: number } | null>;
 }
 
@@ -153,15 +155,15 @@ declare global {
 }
 
 function installFieldDevHook(pass: AppFieldPass, on: boolean): () => void {
-  if (!on) return () => {};
+  if (!HOOK_BUILD || !on) return () => {};
   window.__renderRiffField = {
-    stats: () => pass.stats(),
-    recenter: () => pass.recenterFromPose(),
-    set: (id, v) => pass.params.setAny(id, v),
-    apply: (glsl) => pass.applyUpdate(glsl),
-    diagnostics: () => pass.diagnostics(),
+    stats: () => statsFieldPass(pass),
+    recenter: () => recenterFromPoseFieldPass(pass),
+    set: (id, v) => setParamAny(pass.params, id, v),
+    apply: (glsl) => applyUpdateFieldPass(pass, glsl),
+    diagnostics: () => diagnosticsFieldPass(pass),
     readDensity: async () => {
-      const d = await pass.readDensity();
+      const d = await readDensityFieldPass(pass);
       if (!d) return null;
       let nonZero = 0;
       let max = 0;

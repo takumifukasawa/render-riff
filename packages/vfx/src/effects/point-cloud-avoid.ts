@@ -6,19 +6,14 @@
  * moving cube) and leave a hole behind it. `SplatDensity` (weight 0 = off, live param
  * `vfx.pointcloudAvoid.splat.weight`) lets the points feed the field too.
  */
+import { LANE_EFFECT_DEFAULTS, FIELD_AVOID_UPDATE } from '@render-riff/features';
 import type { EffectDef } from '../schema';
 import { POINT_CLOUD } from './point-cloud';
-
-export const FIELD_AVOID_UPDATE = `// Avoid demo: fly toward the phone (+Z); AvoidDensity pushes around dense cells.
-vec3 update(vec3 position, vec3 velocity, float age, float lifetime, float time) {
-    return vec3(0.0, 0.0, 3.0);
-}
-`;
 
 export const POINT_CLOUD_AVOID: EffectDef = {
   ...POINT_CLOUD,
   id: 'pointcloudAvoid',
-  name: 'Point cloud (field avoid demo)',
+  name: LANE_EFFECT_DEFAULTS.pointcloudAvoid.name,
   capacity: 98_304,
   nodes: [
     {

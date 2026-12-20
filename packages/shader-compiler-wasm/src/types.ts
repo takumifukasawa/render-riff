@@ -68,7 +68,22 @@ export interface CompileOptions {
   template?: TemplateKind;
 }
 
-export type TemplateKind = 'particle' | 'vfxUpdate' | 'fieldUpdate';
+/**
+ * `fragmentGrade` / `fragmentFull` (T401): stage-4 fragment templates, fragment ids `grade` /
+ * `fragmentPass`. The WGSL result has a fragment entry `main`; see `FragmentTemplateLayout`.
+ * `fragmentSurface` (T414): the scene meshes' `surface()` slot (fragment id `surface`), a G-buffer
+ * fragment entry `main` whose `Frame` block is in group `surfaceFrameGroup`.
+ * `fragmentSdf` (T416): `float map(vec3 p)` of an SDF object (fragment id `map`, optional
+ * `surface()`): the object-space march writing the G-buffer + frag depth, groups `sdf*Group`.
+ */
+export type TemplateKind =
+  | 'particle'
+  | 'vfxUpdate'
+  | 'fieldUpdate'
+  | 'fragmentGrade'
+  | 'fragmentFull'
+  | 'fragmentSurface'
+  | 'fragmentSdf';
 
 export interface LayoutField {
   name: string;
@@ -89,6 +104,12 @@ export interface TemplateLayout {
   bindGroup: number;
   particlesBinding: number;
   paramsBinding: number;
+  /** R416: `Reseeds` flag buffer (u32 `reseeded`, set by every particle the template re-seeds). */
+  reseedsBinding: number;
+  /** R416: seed of the spawn rule the template re-seeds with (= seedFreeParticles' seed). */
+  particleSeed: number;
+  /** R416: a particle with |position| >= 2^reseedBoundExp m on any axis is re-seeded. */
+  reseedBoundExp: number;
   defaultParticleCount: number;
   maxParticleCount: number;
   audioLength: number;
@@ -129,6 +150,58 @@ export interface FieldTemplateLayout {
   params: StructLayout;
 }
 
+/**
+ * GPU contract of the stage-4 fragment templates (T401, crates/shader-compiler/src/fragment_template.rs).
+ * One bind group; the user fragment of a slot (`grade`) cannot sample, the full pass can.
+ */
+export interface FragmentTemplateLayout {
+  gradeFragmentId: string;
+  fullFragmentId: string;
+  /** T414: the `surface` slot; its `Frame` block is binding 0 of `surfaceFrameGroup`. */
+  surfaceFragmentId: string;
+  surfaceFrameGroup: number;
+  surfaceDefaultRoughness: number;
+  surfaceDefaultMetallic: number;
+  /**
+   * T416: the SDF template (fragment id `map`): group 0 Camera (gpu-pass CAMERA_WGSL layout),
+   * group 1 `Frame`, group 2 = read-only storage of `sdfObjectSize`-byte object records
+   * (`sdfObjectsBinding`), the real-depth copy (`sdfDepthBinding`, unfilterable float) and a
+   * non-filtering sampler (`sdfSamplerBinding`). The march loop is capped at `sdfMaxSteps`.
+   */
+  sdfFragmentId: string;
+  sdfCameraGroup: number;
+  sdfFrameGroup: number;
+  sdfObjectGroup: number;
+  sdfObjectsBinding: number;
+  sdfDepthBinding: number;
+  sdfSamplerBinding: number;
+  sdfObjectSize: number;
+  sdfMaxSteps: number;
+  bindGroup: number;
+  /** std140 `Frame` uniform (see `frame`). */
+  frameBinding: number;
+  /** texture2D, filterable float: previous frame. */
+  prevBinding: number;
+  /** texture2D, filterable float: capture RGB. */
+  captureBinding: number;
+  /** texture2D, unfilterable float: capture depth (texelFetch only). */
+  depthBinding: number;
+  /** filtering sampler, clamp-to-edge. */
+  samplerBinding: number;
+  /** texture2D, filterable float: the pass input (scene HDR; the slot's source). */
+  sceneBinding: number;
+  paramsLength: number;
+  midiLength: number;
+  audioLength: number;
+  frame: StructLayout;
+  /** Library full-screen vertex shader (WGSL); outputs `@location(0) vUv`. */
+  vertexWgsl: string;
+  vertexEntry: string;
+  fragmentEntry: string;
+  /** Identifiers a slot fragment may not use (a located `template` diagnostic). */
+  slotForbidden: string[];
+}
+
 export interface ShaderCompiler {
   /** Throws only for malformed options; shader errors are `diagnostics`. */
   compile(fragmentSrc: string, options?: CompileOptions): CompileResult;
@@ -137,4 +210,18 @@ export interface ShaderCompiler {
   vfxTemplateLayout(): VfxTemplateLayout;
   /** Layout of the `fieldUpdate` template (T308). */
   fieldTemplateLayout(): FieldTemplateLayout;
+  /** Layout of the stage-4 fragment templates (T401). */
+  fragmentTemplateLayout(): FragmentTemplateLayout;
+  /**
+   * T416: parse + validate hand-written (library) WGSL with naga. Not Tint (uniformity and some
+   * limits differ): unit tests use it to catch syntax / reserved-word / type errors early.
+   */
+  validateWgsl(src: string): WgslCheck;
+}
+
+/** Result of `validateWgsl`: the first problem and its byte range in the source. */
+export interface WgslCheck {
+  ok: boolean;
+  message: string | null;
+  bytes: Span | null;
 }

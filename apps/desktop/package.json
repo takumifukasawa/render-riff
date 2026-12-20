@@ -10,11 +10,13 @@
     "predev:bg": "bash ../../scripts/ensure-wasm.sh",
     "dev:bg": "node ../../scripts/electron-dev.mjs --bg",
     "build": "electron-vite build",
-    "build:e2e": "VITE_RENDER_RIFF_TEST_HOOKS=1 electron-vite build --mode e2e",
+    "build:e2e": "VITE_RENDER_RIFF_TEST_HOOKS=1 electron-vite build --mode e2e --outDir out-e2e && node ../../scripts/e2e-build-marker.mjs write",
     "pretest:e2e": "bash ../../scripts/ensure-wasm.sh",
     "test:e2e": "npm run build:e2e && RENDER_RIFF_BACKGROUND=1 playwright test",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.web-test.json && tsc --noEmit -p tsconfig.e2e.json",
-    "package:dir": "bash ../../scripts/package-dir.sh"
+    "package:dir": "bash ../../scripts/package-dir.sh",
+    "test:tint-probes": "npm run build:e2e && RENDER_RIFF_BACKGROUND=1 playwright test e2e/tint-probes.spec.ts",
+    "pretest:tint-probes": "bash ../../scripts/ensure-wasm.sh"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.1",
@@ -24,16 +26,22 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.15",
     "@lezer/highlight": "^1.2.5",
+    "dockview-react": "^8.10.0",
+    "es-module-lexer": "^2.3.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
+    "@render-riff/features": "*",
     "@render-riff/field": "*",
     "@render-riff/frame-format": "*",
     "@render-riff/gpu-pass": "*",
     "@render-riff/params": "*",
+    "@render-riff/render-graph": "*",
+    "@render-riff/scene": "*",
     "@render-riff/shader-compiler-wasm": "*",
+    "@render-riff/timeline": "*",
     "@render-riff/vfx": "*",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^22.0.0",

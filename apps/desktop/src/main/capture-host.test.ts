@@ -2,37 +2,65 @@ import { describe, expect, it } from 'vitest';
 import type { CaptureRequest, CaptureStatus, CaptureUtilityMessage } from '../shared/capture';
 import { emptyCaptureStats } from '../shared/capture';
 import { createCaptureHost, type CaptureUtilityHandle } from './capture-host';
+type FakeChild = CaptureUtilityHandle & {
+  posted: CaptureRequest[];
+  ports: string[];
+  killed: boolean;
+  msg: (m: CaptureUtilityMessage) => void;
+  exit: (c: number | null) => void;
+  post(m: CaptureRequest): void;
+  postPort(port: unknown): void;
+  onMessage(cb: (m: CaptureUtilityMessage) => void): void;
+  onExit(cb: (c: number | null) => void): void;
+  kill(): void;
+};
 
-class FakeChild implements CaptureUtilityHandle {
-  posted: CaptureRequest[] = [];
-  ports: string[] = [];
-  killed = false;
-  private msg: (m: CaptureUtilityMessage) => void = () => {};
-  private exit: (c: number | null) => void = () => {};
-  post(m: CaptureRequest): void {
-    this.posted.push(m);
-  }
-  postPort(port: unknown): void {
-    this.ports.push(port as string);
-  }
-  onMessage(cb: (m: CaptureUtilityMessage) => void): void {
-    this.msg = cb;
-  }
-  onExit(cb: (c: number | null) => void): void {
-    this.exit = cb;
-  }
-  kill(): void {
-    this.killed = true;
-  }
-  emit(m: CaptureUtilityMessage): void {
-    this.msg(m);
-  }
-  reply(i: number, value: unknown = null): void {
-    this.emit({ type: 'reply', id: this.posted[i]!.id, ok: true, value });
-  }
-  crash(code: number | null = 1): void {
-    this.exit(code);
-  }
+function createFakeChild(): FakeChild {
+  const self: FakeChild = {
+    posted: [],
+    ports: [],
+    killed: false,
+    msg: () => {},
+    exit: () => {},
+    post: (m) => postFakeChild(self, m),
+    postPort: (port) => postPortFakeChild(self, port),
+    onMessage: (cb) => onMessageFakeChild(self, cb),
+    onExit: (cb) => onExitFakeChild(self, cb),
+    kill: () => killFakeChild(self),
+  };
+  return self;
+}
+
+function postFakeChild(self: FakeChild, m: CaptureRequest): void {
+  self.posted.push(m);
+}
+
+function postPortFakeChild(self: FakeChild, port: unknown): void {
+  self.ports.push(port as string);
+}
+
+function onMessageFakeChild(self: FakeChild, cb: (m: CaptureUtilityMessage) => void): void {
+  self.msg = cb;
+}
+
+function onExitFakeChild(self: FakeChild, cb: (c: number | null) => void): void {
+  self.exit = cb;
+}
+
+function killFakeChild(self: FakeChild): void {
+  self.killed = true;
+}
+
+function emitFakeChild(self: FakeChild, m: CaptureUtilityMessage): void {
+  self.msg(m);
+}
+
+function replyFakeChild(self: FakeChild, i: number, value: unknown = null): void {
+  emitFakeChild(self, { type: 'reply', id: self.posted[i]!.id, ok: true, value });
+}
+
+function crashFakeChild(self: FakeChild, code: number | null = 1): void {
+  self.exit(code);
 }
 
 function manualTimers() {
@@ -61,7 +89,7 @@ function setup(opts: { crashCap?: number } = {}) {
   let t = 0;
   const host = createCaptureHost(
     () => {
-      const c = new FakeChild();
+      const c = createFakeChild();
       children.push(c);
       return c;
     },
@@ -106,7 +134,7 @@ describe('capture host request timeouts', () => {
     const fired: { fn: () => void; ms: number; cleared: boolean }[] = [];
     const host = createCaptureHost(
       () => {
-        const c = new FakeChild();
+        const c = createFakeChild();
         children.push(c);
         return c;
       },
@@ -137,17 +165,17 @@ describe('capture host request timeouts', () => {
   it('clears the timer when the reply arrives, and a late reply is ignored', async () => {
     const t = timed();
     const p = t.host.request({ type: 'list' });
-    t.children[0]!.reply(0, ['x']);
+    replyFakeChild(t.children[0]!, 0, ['x']);
     await expect(p).resolves.toEqual(['x']);
     expect(t.fired[0]!.cleared).toBe(true);
-    t.children[0]!.reply(0, ['late']); // no throw
+    replyFakeChild(t.children[0]!, 0, ['late']); // no throw
   });
 
   it('does not time out record-stop (bounded by the quit finalizer instead)', async () => {
     const t = timed();
     const p = t.host.request({ type: 'record-stop' });
     expect(t.fired.length).toBe(0);
-    t.children[0]!.reply(0, 'done');
+    replyFakeChild(t.children[0]!, 0, 'done');
     await expect(p).resolves.toBe('done');
   });
 });
@@ -158,8 +186,8 @@ describe('capture host', () => {
     expect(s.children.length).toBe(1);
     const p1 = s.host.request({ type: 'list' });
     const p2 = s.host.request({ type: 'disconnect' });
-    s.last().reply(1, 'second');
-    s.last().reply(0, ['first']);
+    replyFakeChild(s.last(), 1, 'second');
+    replyFakeChild(s.last(), 0, ['first']);
     await expect(p1).resolves.toEqual(['first']);
     await expect(p2).resolves.toBe('second');
     expect(s.children.length).toBe(1);
@@ -168,7 +196,12 @@ describe('capture host', () => {
   it('rejects a request with the utility error message', async () => {
     const s = setup();
     const p = s.host.request({ type: 'list' });
-    s.last().emit({ type: 'reply', id: s.last().posted[0]!.id, ok: false, error: 'boom' });
+    emitFakeChild(s.last(), {
+      type: 'reply',
+      id: s.last().posted[0]!.id,
+      ok: false,
+      error: 'boom',
+    });
     await expect(p).rejects.toThrow('boom');
   });
 
@@ -182,7 +215,7 @@ describe('capture host', () => {
 
   it('forwards status messages', () => {
     const s = setup();
-    s.last().emit({ type: 'status', status: status('connected') });
+    emitFakeChild(s.last(), { type: 'status', status: status('connected') });
     expect(s.statuses.map((x) => x.state)).toEqual(['connected']);
   });
 
@@ -190,10 +223,10 @@ describe('capture host', () => {
     const s = setup();
     s.host.attachRenderer();
     const c = s.host.request({ type: 'connect', target: { kind: 'tcp', host: 'h', port: 1 } });
-    s.last().reply(0);
+    replyFakeChild(s.last(), 0);
     await c;
     const pending = s.host.request({ type: 'list' });
-    s.last().crash(9);
+    crashFakeChild(s.last(), 9);
     await expect(pending).rejects.toThrow(/exited/);
     expect(s.statuses.at(-1)?.lastError).toMatch(/capture process exited/);
     expect(s.timers.q[0]?.ms).toBe(100);
@@ -211,15 +244,15 @@ describe('capture host', () => {
     const s = setup();
     const settings = { rgb: { width: 1280, height: 960, quality: 0.9 }, fps: 24 };
     const c = s.host.request({ type: 'connect', target: { kind: 'auto' } });
-    s.last().reply(0);
+    replyFakeChild(s.last(), 0);
     await c;
     const cfg = s.host.request({ type: 'configure', settings });
-    s.last().reply(1);
+    replyFakeChild(s.last(), 1);
     await cfg;
-    s.last().crash();
+    crashFakeChild(s.last());
     s.timers.fire();
     expect(s.last().posted[0]).toMatchObject({ type: 'connect' });
-    s.last().reply(0);
+    replyFakeChild(s.last(), 0);
     await new Promise((r) => setTimeout(r, 0));
     expect(s.last().posted[1]).toMatchObject({ type: 'configure', settings });
   });
@@ -228,17 +261,17 @@ describe('capture host', () => {
     const s = setup();
     const settings = { rgb: { width: 1280, height: 960, quality: 0.9 }, fps: 24 };
     const c = s.host.request({ type: 'connect', target: { kind: 'auto' } });
-    s.last().reply(0);
+    replyFakeChild(s.last(), 0);
     await c;
     const cfg = s.host.request({ type: 'configure', settings });
-    s.last().reply(1);
+    replyFakeChild(s.last(), 1);
     await cfg;
     const c2 = s.host.request({ type: 'connect', target: { kind: 'wifi' } });
-    s.last().reply(2);
+    replyFakeChild(s.last(), 2);
     await c2;
-    s.last().crash();
+    crashFakeChild(s.last());
     s.timers.fire();
-    s.last().reply(0);
+    replyFakeChild(s.last(), 0);
     await new Promise((r) => setTimeout(r, 0));
     expect(s.last().posted.map((m) => m.type)).toEqual(['connect']);
   });
@@ -246,22 +279,22 @@ describe('capture host', () => {
   it('does not re-connect after an explicit disconnect', async () => {
     const s = setup();
     const c = s.host.request({ type: 'connect', target: { kind: 'auto' } });
-    s.last().reply(0);
+    replyFakeChild(s.last(), 0);
     await c;
     const d = s.host.request({ type: 'disconnect' });
-    s.last().reply(1);
+    replyFakeChild(s.last(), 1);
     await d;
-    s.last().crash();
+    crashFakeChild(s.last());
     s.timers.fire();
     expect(s.last().posted).toEqual([]);
   });
 
   it('gives up after the crash cap and reports unavailable until restart()', async () => {
     const s = setup({ crashCap: 2 });
-    s.last().crash();
+    crashFakeChild(s.last());
     expect(s.timers.q[0]?.ms).toBe(100);
     s.timers.fire();
-    s.last().crash();
+    crashFakeChild(s.last());
     expect(s.timers.q.length).toBe(0);
     await expect(s.host.request({ type: 'list' })).rejects.toThrow(/unavailable/);
     s.host.restart();

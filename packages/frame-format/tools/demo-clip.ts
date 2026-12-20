@@ -20,7 +20,9 @@ import jpeg from 'jpeg-js';
 import {
   ARKIT_CONVENTIONS,
   CLOCK_BASE,
-  ClipWriter,
+  createClipWriter,
+  appendClipFrame,
+  finishClipWriter,
   encodeFramePayload,
   type FrameMetaInput,
   type InterfaceOrientation,
@@ -370,7 +372,7 @@ export function makeDemoFrame(
 export async function generateDemoClip(opts: DemoClipOptions = {}): Promise<Uint8Array> {
   const o = { ...DEMO_DEFAULTS, ...opts };
   const chunks: Uint8Array[] = [];
-  const writer = new ClipWriter({
+  const writer = createClipWriter({
     write: (b) => {
       chunks.push(b);
       return Promise.resolve();
@@ -380,13 +382,13 @@ export async function generateDemoClip(opts: DemoClipOptions = {}): Promise<Uint
   for (let k = 0; k < n; k++) {
     const t = k / o.fps;
     const f = makeDemoFrame(k + 1, t, o);
-    await writer.appendFrame(encodeFramePayload(f.meta, f.sections), {
+    await appendClipFrame(writer, encodeFramePayload(f.meta, f.sections), {
       frameId: k + 1,
       arkit: t,
       receivedAt: t * 1000,
     });
   }
-  await writer.finish();
+  await finishClipWriter(writer);
   const total = chunks.reduce((s, c) => s + c.length, 0);
   const out = new Uint8Array(total);
   let at = 0;

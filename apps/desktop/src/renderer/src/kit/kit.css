@@ -1,0 +1,2935 @@
+/*
+ * The designed UI kit's look (UI01, decision 0017). Every colour, size, radius and gap is a
+ * --vj-* token from styles/vj-tokens.css; there are no literals here (a kit part must look the
+ * same in every panel and on every OS). Imported once by index.css. Class names are `rr-<part>`.
+ */
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --vj-motion-fast: 0ms;
+    --vj-motion-base: 0ms;
+    --vj-motion-slow: 0ms;
+  }
+}
+
+/* global: the bundled UI font, the designed focus ring, designed scrollbars (Chromium) */
+body {
+  font-family: var(--vj-font-ui);
+  /* ticking numbers (fps, timings, values) keep their width: Inter's digits are proportional by default */
+  font-variant-numeric: tabular-nums;
+}
+:focus-visible,
+[data-force~='focus-visible'] {
+  outline: var(--vj-ring-w) solid var(--vj-focus-ring);
+  outline-offset: 1px;
+}
+/* UI03: the one designed look of text entry and selection, for every field and the page text; the
+   UA's autofill tint and spinners are never shown (check-ua-defaults.mjs) */
+html {
+  caret-color: var(--vj-control-caret);
+}
+::selection {
+  background: var(--vj-control-selection);
+  color: inherit;
+}
+input,
+textarea {
+  caret-color: var(--vj-control-caret);
+}
+input::-webkit-inner-spin-button,
+input::-webkit-outer-spin-button,
+input::-webkit-search-cancel-button,
+input::-webkit-search-decoration,
+input::-webkit-calendar-picker-indicator {
+  appearance: none;
+  display: none;
+}
+input:-webkit-autofill,
+input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--vj-panel-fg);
+  box-shadow: inset 0 0 0 100vh var(--vj-panel);
+  transition: background-color 9999s;
+}
+textarea {
+  resize: none;
+}
+/* a drag preview chip (setDragPreview): off-screen until the browser snapshots it */
+.rr-drag-preview {
+  position: fixed;
+  top: -100px;
+  left: -100px;
+  max-width: 20rem;
+  padding: var(--vj-space-1) var(--vj-space-2);
+  background: var(--vj-control-bg);
+  color: var(--vj-control-fg);
+  border: var(--vj-border-w) solid var(--vj-control-border);
+  border-radius: var(--vj-radius-control);
+  font: var(--vj-type-size-sm) var(--vj-font-ui);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+::-webkit-scrollbar {
+  width: var(--vj-size-scrollbar);
+  height: var(--vj-size-scrollbar);
+  background: transparent;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--vj-control-border);
+  border-radius: var(--vj-size-scrollbar);
+  border: var(--vj-border-w-strong) solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--vj-gutter);
+  background-clip: content-box;
+  /* layout-exempt: the same width as the base rule above */
+  border: var(--vj-border-w-strong) solid transparent;
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.rr-scroll {
+  overflow: auto;
+  min-height: 0;
+  min-width: 0;
+}
+.rr-scroll[data-axis='y'] {
+  overflow-x: hidden;
+}
+.rr-scroll[data-axis='x'] {
+  overflow-y: hidden;
+}
+
+/* shared control surface */
+.rr-btn,
+.rr-select,
+.rr-text,
+.rr-menu-trigger {
+  box-sizing: border-box;
+  min-height: var(--vj-control-h);
+  padding: 0 var(--vj-space-2);
+  border: var(--vj-border-w) solid var(--vj-control-border);
+  border-radius: var(--vj-radius-control);
+  background: var(--vj-control-bg);
+  color: var(--vj-control-fg);
+  font: inherit;
+  font-size: var(--vj-text-size);
+  line-height: var(--vj-type-leading-tight);
+}
+/* size variants (data-size) and density (data-density on any ancestor, the Show layout) only
+   re-point --vj-control-h; every control height below reads it */
+:is(.rr-btn, .rr-select, .rr-text, .rr-icon-btn, .rr-chip)[data-size='sm'] {
+  --vj-control-h: var(--vj-size-control-sm);
+}
+:is(.rr-btn, .rr-select, .rr-text, .rr-icon-btn, .rr-chip)[data-size='lg'],
+[data-ui-layout='show'] :is(.rr-btn, .rr-select, .rr-text, .rr-icon-btn, .rr-check) {
+  --vj-control-h: var(--vj-size-control-lg);
+}
+[data-ui-layout='show'] .rr-check {
+  min-width: var(--vj-control-h);
+}
+
+.rr-btn {
+  /* a layout slot: never squeezed by a sibling's text (layout stability rule, decision 0017) */
+  flex: none;
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--vj-space-1);
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+}
+.rr-btn:is(:hover, [data-force~='hover']):not(:disabled),
+.rr-select:is(:hover, [data-force~='hover']):not(:disabled),
+.rr-menu-trigger:is(:hover, [data-force~='hover']):not(:disabled) {
+  background: var(--vj-control-hover);
+}
+.rr-btn[data-variant='primary'] {
+  background: var(--vj-control-on);
+  color: var(--vj-control-on-fg);
+  border-color: var(--vj-control-border);
+}
+.rr-btn[data-variant='danger'] {
+  background: var(--vj-control-danger);
+  color: var(--vj-control-on-fg);
+}
+.rr-btn[data-variant='ok'] {
+  border-color: var(--vj-state-ok-border);
+  background: var(--vj-state-ok-bg);
+  color: var(--vj-state-ok-fg);
+}
+.rr-btn[data-variant='warn'] {
+  border-color: var(--vj-state-warn-border);
+  background: var(--vj-state-warn-bg);
+  color: var(--vj-state-warn-fg);
+}
+.rr-btn[data-variant='ghost'] {
+  background: transparent;
+  border-color: transparent;
+}
+.rr-btn[data-variant='ghost']:is(:hover, [data-force~='hover']):not(:disabled) {
+  background: var(--vj-control-hover);
+  border-color: var(--vj-control-border);
+}
+.rr-btn[aria-pressed='true'] {
+  background: var(--vj-control-on);
+  color: var(--vj-control-on-fg);
+}
+.rr-btn[aria-pressed='true'][data-variant='danger'] {
+  background: var(--vj-control-danger);
+}
+.rr-btn:disabled,
+.rr-select:disabled,
+.rr-text:disabled,
+.rr-menu-trigger:disabled {
+  color: var(--vj-panel-fg-inert);
+  cursor: not-allowed;
+}
+.rr-btn[data-truncate],
+.rr-chip[data-truncate] {
+  /* data text: takes the room that is left, the label ends in an ellipsis; LAST in its row */
+  flex: 0 1 auto;
+  min-width: 0;
+}
+/* a pressed-only row (ListRow as a button: the Source recordings, the Frame Debugger passes) */
+.rr-lrow-line {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-2);
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--vj-size-control-md);
+  padding: var(--vj-space-0) var(--vj-space-2);
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.rr-btn.rr-list-row {
+  flex: 0 1 auto;
+  width: 100%;
+  min-width: 0;
+  justify-content: flex-start;
+  overflow: hidden;
+  text-align: left;
+}
+.rr-icon-btn {
+  padding: 0;
+  width: var(--vj-control-h);
+}
+
+/* scrub number (inspector NumberField: drag to change, click to type) */
+.rr-text.rr-number {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  font-variant-numeric: tabular-nums;
+  cursor: ew-resize;
+  user-select: none;
+}
+.rr-text.rr-number[aria-disabled='true'] {
+  cursor: not-allowed;
+  color: var(--vj-panel-fg-inert);
+}
+.rr-number-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+input.rr-text.rr-number {
+  cursor: text;
+  user-select: text;
+}
+
+/* text field */
+.rr-text {
+  width: 100%;
+  min-width: 0;
+  background: var(--vj-panel);
+  cursor: text;
+}
+.rr-text[aria-invalid='true'] {
+  border-color: var(--vj-state-danger-border);
+}
+.rr-text::placeholder {
+  color: var(--vj-panel-fg-muted);
+}
+.rr-text,
+.rr-text:focus {
+  caret-color: var(--vj-control-caret);
+}
+
+/* combobox (CA7): an editable field with suggestions; warn = a value the caller does not know */
+.rr-combobox {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+.rr-combobox[data-tone='warn'] > .rr-text {
+  border-color: var(--vj-state-warn-border);
+  color: var(--vj-state-warn-border);
+}
+.rr-option-detail {
+  flex: 0 1 auto;
+  max-width: 50%;
+  color: var(--vj-panel-fg-muted);
+  font-size: var(--vj-type-size-xs);
+}
+
+/* CA7: the timeline marker popover (fixed size; the note line is always there) */
+.rr-tl-marker-pop {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-1);
+  box-sizing: border-box;
+  width: 20rem;
+  padding: var(--vj-space-2);
+}
+.rr-tl-marker-pop-note {
+  margin: 0;
+  height: var(--vj-control-h);
+  line-height: var(--vj-control-h);
+  color: var(--vj-panel-fg-muted);
+  font-size: var(--vj-type-size-xs);
+}
+.rr-tl-marker-pop-note[data-tone='warn'] {
+  color: var(--vj-state-warn-border);
+}
+.rr-tl-marker-pop-note[data-tone='error'] {
+  color: var(--vj-state-danger-fg);
+}
+
+/* select */
+.rr-select-wrap {
+  position: relative;
+  display: inline-block;
+  /* a fixed slot: the selected option's length never resizes the control */
+  flex: none;
+  width: var(--vj-size-select);
+  max-width: 100%;
+  min-width: 0;
+}
+.rr-field-control > .rr-select-wrap {
+  flex: 1 1 0;
+  width: auto;
+}
+.rr-select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vj-space-2);
+  width: 100%;
+  cursor: pointer;
+  text-align: left;
+}
+.rr-select-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rr-select-label[data-placeholder='true'] {
+  color: var(--vj-panel-fg-muted);
+}
+.rr-chevron {
+  flex: none;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid currentColor;
+}
+
+/* popups (select list, menu, tooltip) */
+.rr-popup {
+  position: fixed;
+  z-index: 70;
+  box-sizing: border-box;
+  border: var(--vj-border-w) solid var(--vj-control-border);
+  border-radius: var(--vj-radius-control);
+  background: var(--vj-control-bg);
+  color: var(--vj-control-fg);
+  box-shadow: var(--vj-shadow-popupup);
+  font-size: var(--vj-text-size);
+  outline: none;
+}
+.rr-popover {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-2);
+  width: var(--vj-size-popover-tempo);
+  padding: var(--vj-space-2);
+}
+.rr-popover-buttons {
+  display: flex;
+  gap: var(--vj-space-2);
+}
+.rr-list {
+  margin: 0;
+  padding: var(--vj-space-1) 0;
+  list-style: none;
+  max-height: 16rem;
+  overflow-y: auto;
+}
+.rr-option,
+.rr-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-3);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--vj-control-h);
+  padding: 0 var(--vj-space-2);
+  border: 0;
+  background: transparent;
+  color: var(--vj-control-fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+.rr-option[data-active='true'],
+.rr-option:is(:hover, [data-force~='hover']):not([aria-disabled='true']),
+.rr-menu-item:is(:hover, [data-force~='hover']):not(:disabled),
+.rr-menu-item:focus:not(:disabled),
+.rr-menu-item[data-inert='true']:focus {
+  background: var(--vj-panel-header);
+}
+.rr-option[data-active='true'] {
+  outline: var(--vj-border-w) solid var(--vj-focus-ring);
+  outline-offset: -1px;
+}
+.rr-option[aria-selected='true'] {
+  /* the chosen option: an inset bar (a bolder face would widen the list and move its siblings) */
+  box-shadow: inset var(--vj-border-w-strong) 0 0 var(--vj-focus-ring);
+}
+.rr-option[aria-disabled='true'],
+.rr-menu-item[data-inert='true'],
+.rr-menu-item:disabled {
+  color: var(--vj-panel-fg-muted);
+  cursor: not-allowed;
+}
+.rr-option-text,
+.rr-menu-label {
+  flex: 1;
+  min-width: 0;
+}
+.rr-menu {
+  min-width: 11rem;
+  padding: var(--vj-space-1) 0;
+  /* a long menu scrolls instead of running past the window (the position keeps it inside) */
+  max-height: calc(100vh - var(--vj-space-4));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.rr-menu-heading {
+  padding: var(--vj-space-1) var(--vj-space-2) var(--vj-space-0);
+  color: var(--vj-panel-fg-muted);
+  font-size: var(--vj-type-size-xs);
+  text-transform: uppercase;
+}
+.rr-menu-sep {
+  height: var(--vj-border-w);
+  margin: var(--vj-space-1) 0;
+  background: var(--vj-panel-border);
+}
+.rr-menu-reason {
+  max-width: 16rem;
+  margin: var(--vj-space-1) var(--vj-space-2) 0;
+  padding-top: var(--vj-space-1);
+  border-top: var(--vj-border-w) solid var(--vj-panel-border);
+  color: var(--vj-panel-fg-muted);
+  font-size: var(--vj-type-size-xs);
+  /* stays in view at the bottom of a scrolled menu */
+  position: sticky;
+  bottom: 0;
+  background: var(--vj-control-bg);
+}
+.rr-menu-key {
+  color: var(--vj-panel-fg-muted);
+}
+.rr-tooltip {
+  z-index: 80;
+  max-width: 20rem;
+  padding: var(--vj-space-1) var(--vj-space-2);
+  background: var(--vj-tooltip-bg);
+  pointer-events: none;
+}
+
+/* checkbox / toggle */
+.rr-check {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: var(--vj-space-2);
+  min-height: var(--vj-control-h);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--vj-control-fg);
+  font: inherit;
+  font-size: var(--vj-text-size);
+  cursor: pointer;
+  text-align: left;
+}
+.rr-check:disabled {
+  color: var(--vj-panel-fg-inert);
+  cursor: not-allowed;
+}
+.rr-check-box {
+  flex: none;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--vj-size-check);
+  height: var(--vj-size-check);
+  border: var(--vj-border-w) solid var(--vj-control-border);
+  border-radius: var(--vj-radius-control);
+  background: var(--vj-panel);
+  color: var(--vj-control-on-fg);
+  font-size: var(--vj-type-size-sm);
+  line-height: var(--vj-type-leading-none);
+}
+.rr-check[aria-checked='true'] .rr-check-box,
+.rr-check[aria-checked='mixed'] .rr-check-box {
+  background: var(--vj-control-on);
+}
+.rr-check:is(:hover, [data-force~='hover']):not(:disabled) .rr-check-box,
+.rr-check:is(:hover, [data-force~='hover']):not(:disabled) .rr-switch-track {
+  border-color: var(--vj-control-fg);
+}
+.rr-switch-track {
+  flex: none;
+  box-sizing: border-box;
+  position: relative;
+  --vj-switch-thumb: calc(var(--vj-size-check) - 6px);
+  width: calc(var(--vj-size-check) * 1.75);
+  height: var(--vj-size-check);
+  border: var(--vj-border-w) solid var(--vj-control-border);
+  border-radius: var(--vj-radius-pill);
+  background: var(--vj-panel);
+}
+.rr-switch-thumb {
+  position: absolute;
+  top: var(--vj-space-0);
+  left: var(--vj-space-0);
+  width: var(--vj-switch-thumb);
+  height: var(--vj-switch-thumb);
+  border-radius: 50%;
+  background: var(--vj-control-fg);
+  transition: left var(--vj-motion-base) var(--vj-ease-standard);
+}
+.rr-check[aria-checked='true'] .rr-switch-track {
+  background: var(--vj-control-on);
+}
+.rr-check[aria-checked='true'] .rr-switch-thumb {
+  left: calc(100% - var(--vj-switch-thumb) - var(--vj-space-0));
+}
+
+/* slider */
+.rr-slider {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-2);
+  min-width: 0;
+}
+.rr-slider-track {
+  position: relative;
+  flex: 1;
+  min-width: 3rem;
+  height: var(--vj-control-h);
+  cursor: pointer;
+  touch-action: none;
+  outline-offset: 0;
+}
+.rr-slider-track::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: var(--vj-size-slider-track);
+  margin-top: calc(var(--vj-size-slider-track) / -2);
+  border-radius: var(--vj-radius-sm);
+  background: var(--vj-control-border);
+}
+.rr-slider-fill {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  height: var(--vj-size-slider-track);
+  margin-top: calc(var(--vj-size-slider-track) / -2);
+  border-radius: var(--vj-radius-sm);
+  background: var(--vj-meter);
+}
+.rr-slider-thumb {
+  position: absolute;
+  top: 50%;
+  width: var(--vj-size-slider-thumb);
+  height: var(--vj-size-slider-thumb);
+  margin: calc(var(--vj-size-slider-thumb) / -2) 0 0 calc(var(--vj-size-slider-thumb) / -2);
+  border: var(--vj-border-w) solid var(--vj-control-border);
+  border-radius: 50%;
+  background: var(--vj-control-fg);
+}
+.rr-slider-track[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+.rr-slider-value {
+  font-variant-numeric: tabular-nums;
+  width: 4rem;
+  flex: none;
+  text-align: right;
+}
+
+/* tabs */
+.rr-tabs {
+  display: flex;
+  gap: var(--vj-space-0);
+  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
+  background: var(--vj-panel-header);
+}
+.rr-tab {
+  box-sizing: border-box;
+  flex: none;
+  max-width: var(--vj-size-tab-max);
+  white-space: nowrap;
+  min-height: var(--vj-control-h);
+  padding: 0 var(--vj-space-3);
+  border: 0;
+  border-bottom: var(--vj-border-w-strong) solid transparent;
+  background: transparent;
+  color: var(--vj-panel-fg-muted);
+  font: inherit;
+  font-size: var(--vj-text-size);
+  cursor: pointer;
+}
+.rr-tab:is(:hover, [data-force~='hover']):not(:disabled) {
+  background: var(--vj-control-hover);
+  color: var(--vj-control-fg);
+}
+.rr-tab[aria-selected='true'] {
+  color: var(--vj-fg);
+  border-bottom-color: var(--vj-focus-ring);
+}
+.rr-tab:disabled {
+  color: var(--vj-panel-fg-inert);
+  cursor: not-allowed;
+}
+/* a tab with marks (a dirty dot, an error bang) lays out as a row */
+.rr-tab[data-marks] {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-1);
+}
+/* tabs with an overflow (More) menu: the wrapper is the strip's box */
+.rr-tabs-wrap {
+  position: relative;
+  flex: none;
+  height: var(--vj-control-h);
+  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
+  background: var(--vj-panel-header);
+}
+.rr-tabs-wrap[data-tall] {
+  height: calc(var(--vj-size-control-lg) + 1px);
+}
+.rr-tabs-strip {
+  display: flex;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+.rr-tabs-strip > .rr-tabs {
+  height: 100%;
+  min-width: 0;
+  border-bottom: 0;
+  background: transparent;
+}
+.rr-tabs-measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 100%;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+.rr-tabs-measure-row {
+  display: flex;
+  width: max-content;
+  height: 100%;
+}
+.rr-tab-more {
+  margin-left: auto;
+}
+.rr-tab-mark-error {
+  /* colour + underline (a bold face would widen the tab and move the ones after it) */
+  color: var(--vj-error-underline);
+  text-decoration: underline;
+}
+/* the dense strip of the editor (function tabs): a divider after each tab, the active tab is the
+   panel colour with an inset underline (never a different border width) */
+:where(.rr-tabs[data-variant='strip']) {
+  height: var(--vj-control-h);
+}
+:is(.rr-tabs, .rr-tabs-wrap)[data-variant='strip'] .rr-tab {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-1);
+  min-height: 0;
+  height: 100%;
+  border-bottom: 0;
+  border-right: var(--vj-border-w) solid var(--vj-panel-border);
+  border-radius: 0;
+}
+:is(.rr-tabs, .rr-tabs-wrap)[data-variant='strip'] .rr-tab {
+  max-width: none;
+}
+:is(.rr-tabs, .rr-tabs-wrap)[data-variant='strip']
+  .rr-tab:is(:hover, [data-force~='hover']):not(:disabled) {
+  background: transparent;
+  color: var(--vj-panel-fg);
+}
+:is(.rr-tabs, .rr-tabs-wrap)[data-variant='strip'] .rr-tab[aria-selected='true'] {
+  background: var(--vj-panel);
+  color: var(--vj-fg);
+  box-shadow: inset 0 calc(var(--vj-border-w-strong) * -1) 0 var(--vj-control-border);
+}
+.rr-tabs-wrap[data-variant='strip'] .rr-tab-more {
+  border-right: 0;
+  border-left: var(--vj-border-w) solid var(--vj-panel-border);
+  color: var(--vj-panel-fg);
+}
+.rr-tabs-wrap[data-variant='strip'] .rr-tab-more:is(:hover, [data-force~='hover']) {
+  color: var(--vj-fg);
+}
+
+/* field row (label + control; the Details layout) and section (replaces <details>) */
+.rr-field {
+  display: grid;
+  grid-template-columns: var(--vj-size-field-label) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--vj-space-2);
+  min-height: var(--vj-control-h);
+  font-size: var(--vj-text-size);
+}
+.rr-field-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vj-space-1);
+  min-width: 0;
+}
+.rr-field-label {
+  min-height: 1lh;
+  color: var(--vj-panel-fg);
+}
+.rr-field-hint {
+  grid-column: 2;
+  min-height: 1lh;
+  color: var(--vj-panel-fg-muted);
+}
+.rr-section {
+  break-inside: avoid;
+  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
+}
+.rr-section-head {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-2);
+  width: 100%;
+  min-height: var(--vj-control-h);
+  padding: 0 var(--vj-space-2);
+  border: 0;
+  background: var(--vj-panel-header);
+  color: var(--vj-panel-fg);
+  font: inherit;
+  font-size: var(--vj-text-size);
+  font-weight: var(--vj-type-weight-semibold);
+  text-align: left;
+  cursor: pointer;
+}
+.rr-section-head:is(:hover, [data-force~='hover']) {
+  background: var(--vj-control-hover);
+}
+.rr-section-head > .rr-truncate {
+  flex: 1;
+}
+.rr-section-head .rr-chevron {
+  transition: none;
+}
+.rr-section-head[aria-expanded='false'] .rr-chevron {
+  transform: rotate(-90deg);
+}
+.rr-section-reserved {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-2);
+  min-height: var(--vj-control-h);
+  padding: 0 var(--vj-space-2);
+  background: var(--vj-panel-header);
+  color: var(--vj-panel-fg-inert);
+  font-size: var(--vj-text-size);
+  font-weight: var(--vj-type-weight-semibold);
+  cursor: not-allowed;
+}
+.rr-section-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-1);
+  padding: var(--vj-space-2);
+}
+
+/* notice / confirm strip */
+.rr-notice {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--vj-space-2);
+  flex-shrink: 0;
+  box-sizing: border-box;
+  padding: var(--vj-space-1) var(--vj-space-2);
+  border-bottom: var(--vj-border-w) solid var(--vj-control-border);
+  background: var(--vj-panel-header);
+  color: var(--vj-fg);
+  font-size: var(--vj-text-size);
+}
+.rr-notice[data-tone='error'] {
+  border-color: var(--vj-state-danger-border);
+  background: var(--vj-state-danger-bg);
+  color: var(--vj-state-danger-fg);
+}
+.rr-notice[data-tone='warn'] {
+  border-color: var(--vj-state-warn-border);
+  background: var(--vj-state-warn-bg);
+  color: var(--vj-state-warn-fg);
+}
+.rr-notice-text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--vj-fg);
+}
+.rr-notice[data-tone='error'] .rr-notice-text {
+  color: var(--vj-state-danger-fg);
+}
+.rr-notice[data-tone='warn'] .rr-notice-text {
+  color: var(--vj-state-warn-fg);
+}
+.rr-notice .rr-btn {
+  flex: none;
+}
+/* the strip under the header takes no room: it is drawn over the editor while it shows */
+.rr-notice-slot {
+  position: relative;
+  flex: none;
+  height: 0;
+  z-index: 60;
+}
+.rr-notice-slot > .rr-notice {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+}
+
+/* kit gallery (dev only) */
+.rr-gallery {
+  box-sizing: border-box;
+  height: 100%;
+  overflow: auto;
+  padding: var(--vj-space-3);
+  background: var(--vj-panel);
+  color: var(--vj-panel-fg);
+  font-family: var(--vj-font-ui);
+  font-size: var(--vj-text-size);
+}
+.rr-gallery h1 {
+  margin: 0 0 var(--vj-space-3);
+  font-size: var(--vj-type-size-lg);
+}
+.rr-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+  gap: var(--vj-space-3);
+}
+.rr-gallery-card {
+  border: var(--vj-border-w) solid var(--vj-panel-border);
+  border-radius: var(--vj-radius-popup);
+  background: var(--vj-panel);
+}
+.rr-gallery-card > h2 {
+  margin: 0;
+  padding: var(--vj-space-1) var(--vj-space-2);
+  background: var(--vj-panel-header);
+  border-radius: var(--vj-radius-popup) var(--vj-radius-popup) 0 0;
+  font-size: var(--vj-text-size);
+}
+.rr-gallery-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-2);
+  padding: var(--vj-space-2);
+}
+.rr-gallery-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vj-space-2);
+}
+
+/* dialog (UI04): a modal designed window; the backdrop sits under popups (z 70) */
+.rr-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--vj-surface-backdrop);
+}
+.rr-dialog-backdrop[data-contained] {
+  position: absolute;
+}
+.rr-dialog {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: var(--vj-size-dialog);
+  max-width: 92vw;
+  max-height: 88vh;
+  border: var(--vj-border-w) solid var(--vj-panel-border);
+  border-radius: var(--vj-radius-popup);
+  background: var(--vj-panel);
+  color: var(--vj-panel-fg);
+  box-shadow: var(--vj-shadow-popup);
+  font-size: var(--vj-text-size);
+  outline: none;
+}
+.rr-dialog[data-size='lg'] {
+  width: var(--vj-size-dialog-lg);
+}
+.rr-dialog-title {
+  margin: 0;
+  padding: var(--vj-space-3) var(--vj-space-3) var(--vj-space-2);
+  color: var(--vj-fg);
+  font-size: var(--vj-type-size-md);
+  font-weight: 600;
+}
+.rr-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-2);
+  min-height: 0;
+  padding: 0 var(--vj-space-3) var(--vj-space-3);
+}
+.rr-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--vj-space-2);
+  padding: var(--vj-space-2) var(--vj-space-3);
+  border-top: var(--vj-border-w) solid var(--vj-panel-border);
+}
+
+/* vector / colour rows of the Details: one slider per component, a swatch next to the first */
+.rr-vector {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
+.rr-vector-line {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-1);
+  min-width: 0;
+}
+.rr-vector-line .rr-slider {
+  flex: 1;
+}
+.rr-vector-name {
+  flex: none;
+  width: 1em;
+  color: var(--vj-panel-fg-muted);
+}
+.rr-swatch {
+  flex: none;
+  width: 1.2em;
+  height: 1.2em;
+  border: var(--vj-border-w) solid var(--vj-control-border);
+  border-radius: var(--vj-radius-control);
+}
+.rr-field-control > .rr-slider {
+  flex: 1 1 0;
+}
+
+/* read-only text of a row (numbers use tabular figures; fixed slots are em wide) */
+.rr-readout {
+  min-width: 0;
+  color: var(--vj-panel-fg);
+  font-size: var(--vj-text-size);
+  font-variant-numeric: tabular-nums;
+}
+.rr-readout-muted {
+  color: var(--vj-panel-fg-muted);
+}
+.rr-readout-slot {
+  flex: none;
+  width: 7em;
+}
+.rr-truncate {
+  min-width: 0;
+  /* an empty text keeps its line: the slot never collapses */
+  min-height: 1lh;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rr-grow-line {
+  flex: 1 1 100%;
+}
+.rr-meter {
+  position: relative;
+  flex: none;
+  width: 3.5em;
+  height: 1em;
+  overflow: hidden;
+  border: var(--vj-border-w) solid var(--vj-control-border);
+  border-radius: var(--vj-radius-control);
+  background: var(--vj-control-bg);
+}
+.rr-meter-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--vj-meter);
+}
+.rr-bindable {
+  max-height: 10rem;
+  width: 100%;
+}
+
+/* an inline status note under a field (warn / error tone) */
+.rr-note {
+  margin: 0;
+  padding: 0 var(--vj-space-1);
+  border-left: var(--vj-border-w-strong) solid var(--vj-state-warn-border);
+  background: var(--vj-state-warn-bg);
+  color: var(--vj-state-warn-fg);
+  font-size: var(--vj-text-size);
+}
+.rr-note[data-tone='error'] {
+  border-left-color: var(--vj-state-danger-border);
+  background: var(--vj-state-danger-bg);
+  color: var(--vj-state-danger-fg);
+}
+.rr-push-end {
+  margin-left: auto;
+}
+.rr-note-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-0);
+  width: 100%;
+  min-width: 0;
+}
+.rr-color-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr auto;
+  align-items: center;
+  gap: var(--vj-space-1);
+  width: 100%;
+  min-width: 0;
+}
+.rr-readout.rr-truncate {
+  flex: 1 1 0;
+}
+
+/* header chip (status pill) */
+.rr-chip {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  flex: none;
+  padding: var(--vj-space-0) var(--vj-space-2);
+  overflow: hidden;
+  border: var(--vj-border-w) solid var(--vj-control-border);
+  border-radius: var(--vj-radius-control);
+  background: transparent;
+  color: var(--vj-panel-fg);
+  font: inherit;
+  font-size: var(--vj-text-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rr-chip > .rr-truncate {
+  min-width: 0;
+}
+.rr-chip[data-wide] {
+  width: var(--vj-size-slot-wide);
+  justify-content: flex-start;
+  white-space: nowrap;
+}
+/* a fixed-width text slot beside chips / buttons (UI03): truncates, never moves its siblings */
+.rr-slot-wide,
+.rr-slot-time {
+  display: inline-block;
+  box-sizing: border-box;
+  width: var(--vj-size-slot-wide);
+  max-width: 100%;
+  flex: none;
+  height: var(--vj-size-control-sm);
+  overflow: hidden;
+  line-height: var(--vj-size-control-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rr-slot-time {
+  width: var(--vj-size-slot-time);
+}
+button.rr-chip {
+  min-height: var(--vj-control-h);
+  cursor: pointer;
+}
+button.rr-chip:is(:hover, [data-force~='hover']) {
+  background: var(--vj-control-hover);
+}
+.rr-chip[data-tone='ok'] {
+  border-color: var(--vj-state-ok-border);
+  color: var(--vj-state-ok-fg);
+}
+.rr-chip[data-tone='warn'] {
+  border-color: var(--vj-state-warn-border);
+  color: var(--vj-state-warn-fg);
+}
+.rr-chip[data-tone='error'] {
+  border-color: var(--vj-state-danger-border);
+  background: var(--vj-state-danger-bg);
+  color: var(--vj-state-danger-fg);
+}
+/* a fixed-width numeric slot (tabular figures; em, not ch: Inter digits are proportional by default) */
+.rr-num-slot {
+  display: inline-block;
+  min-width: 2em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.rr-btn-strong {
+  padding: 0 var(--vj-space-3);
+  font-weight: var(--vj-type-weight-semibold);
+}
+
+/* Scene view toolbar: a label + Select pill, the Show Flags popover, the drop note over the picture */
+.rr-toolbar-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vj-space-1);
+  padding-left: var(--vj-space-2);
+  border: var(--vj-border-w) solid var(--vj-control-border);
+  border-radius: var(--vj-radius-control);
+  background: var(--vj-control-bg);
+  color: var(--vj-control-fg);
+  font-size: var(--vj-text-size);
+}
+.rr-toolbar-field .rr-select {
+  border: 0;
+}
+.rr-toolbar-field .rr-select-wrap {
+  /* toolbar fields hold short values: a narrower fixed slot */
+  width: var(--vj-size-select-narrow);
+}
+.rr-toolbar-popover-anchor {
+  position: relative;
+  display: inline-flex;
+}
+.rr-popover {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-1);
+  min-width: 8em;
+  margin-top: var(--vj-space-0);
+  padding: var(--vj-space-2);
+}
+.rr-popover[hidden] {
+  display: none;
+}
+.rr-overlay-note {
+  position: absolute;
+  right: var(--vj-space-2);
+  bottom: var(--vj-space-2);
+  max-width: 80%;
+  padding: var(--vj-space-1) var(--vj-space-2);
+  border: var(--vj-border-w) solid var(--vj-control-border);
+  border-radius: var(--vj-radius-control);
+  background: var(--vj-control-bg);
+  color: var(--vj-control-fg);
+  font-size: var(--vj-text-size);
+}
+.rr-overlay-note-tl {
+  top: var(--vj-space-1);
+  right: auto;
+  bottom: auto;
+  left: var(--vj-space-1);
+  pointer-events: none;
+}
+
+/* the editor's error line (a fixed one-line slot) and its parts */
+.rr-errline {
+  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
+  background: var(--vj-panel);
+  color: var(--vj-panel-fg);
+}
+.rr-errline[data-failing='true'] {
+  border-bottom-color: var(--vj-state-danger-border);
+  background: var(--vj-state-danger-bg);
+  color: var(--vj-state-danger-fg);
+}
+.rr-errline-warn {
+  border: var(--vj-border-w) solid var(--vj-state-warn-border);
+  border-radius: var(--vj-radius-control);
+  background: var(--vj-state-warn-bg);
+  color: var(--vj-state-warn-fg);
+}
+.rr-errline-warn .rr-btn {
+  border-color: var(--vj-state-warn-border);
+}
+.rr-errline-details {
+  border-bottom: var(--vj-border-w) solid var(--vj-state-danger-border);
+  box-shadow: var(--vj-shadow-popupup);
+}
+.rr-tag {
+  padding: 0 var(--vj-space-1);
+  border-radius: var(--vj-radius-control);
+  background: var(--vj-control-bg);
+  color: var(--vj-control-fg);
+  font-weight: var(--vj-type-weight-semibold);
+}
+.rr-tag[data-tone='error'] {
+  background: var(--vj-state-danger-bg);
+  border: var(--vj-border-w) solid var(--vj-state-danger-border);
+  color: var(--vj-state-danger-fg);
+}
+.rr-diag {
+  background: var(--vj-panel);
+  color: var(--vj-panel-fg);
+}
+.rr-diag-row {
+  padding: var(--vj-space-2) var(--vj-space-3);
+  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
+}
+.rr-code {
+  max-height: 12rem;
+  margin: 0;
+  padding: var(--vj-space-2);
+  overflow: auto;
+  border-radius: var(--vj-radius-control);
+  background: var(--vj-panel-header);
+  font-size: var(--vj-text-size);
+  white-space: pre-wrap;
+}
+.rr-code mark {
+  background: var(--vj-state-danger-border);
+  color: var(--vj-fg);
+}
+
+/* layout primitives for panel rows (spacing from tokens only) */
+.rr-row {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-1);
+  width: 100%;
+  min-width: 0;
+}
+.rr-row-loose {
+  gap: var(--vj-space-2);
+}
+.rr-row-wrap {
+  flex-wrap: wrap;
+  width: auto;
+}
+.rr-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-1);
+  width: 100%;
+  min-width: 0;
+}
+.rr-axes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--vj-space-1);
+  width: 100%;
+  min-width: 0;
+}
+/* a key marker / Keep button after the axes stays on the row (0032 D12): the axes give way */
+.rr-field-control > .rr-axes {
+  flex: 1 1 0;
+  width: auto;
+}
+.rr-columns {
+  column-width: 20rem;
+  column-gap: 0;
+}
+.rr-spaced {
+  margin-top: var(--vj-space-2);
+}
+.rr-slot-badge {
+  margin-left: var(--vj-space-1);
+  color: var(--vj-panel-fg);
+  font-variant-numeric: tabular-nums;
+}
+.rr-diag-message {
+  margin: var(--vj-space-1) 0 0;
+  white-space: pre-wrap;
+}
+
+/* error line parts */
+.rr-errline-main,
+.rr-errline-others {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-2);
+  min-width: 8rem;
+  flex: 1;
+}
+.rr-errline-others-narrow {
+  flex: 0 1 45%;
+}
+.rr-errline-show-other {
+  flex: none;
+  max-width: 10rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rr-errline-notice {
+  margin-left: auto;
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 var(--vj-space-2);
+}
+.rr-errline-warn {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--vj-space-1);
+  padding: 0 var(--vj-space-2);
+}
+.rr-errline-details {
+  inset: 100% 0 auto 0;
+  max-height: 50vh;
+  overflow: auto;
+}
+
+/* ChipRow (UI12): status chips that shorten, then move into a More menu, never wrap */
+.rr-chip-row {
+  position: relative;
+  display: flex;
+  /* wants the room of its full chips once measured (HDR01: the names give way first, their shrink
+     factor is high), then shortens, never below its More button */
+  flex: 1 1 var(--rr-chip-row-full, var(--vj-size-chip-row));
+  align-items: center;
+  min-width: var(--vj-size-chip-row-min);
+}
+.rr-chip-row-strip {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--vj-space-2);
+  min-width: 0;
+  overflow: hidden;
+}
+.rr-chip-row-item {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.rr-chip-row-measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 100%;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+.rr-chip-row-copy {
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+}
+.rr-chip-row-copy > .rr-chip-row-strip {
+  flex: none;
+  width: max-content;
+  overflow: visible;
+}
+
+/* header */
+.rr-header {
+  display: flex;
+  flex: none;
+  /* UI12 (decision 0017 Q137): one row at every width, a fixed height (the owner sets it) */
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--vj-space-2);
+  padding: var(--vj-space-1) 0 var(--vj-space-1) var(--vj-space-2);
+  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
+  background: var(--vj-panel);
+  color: var(--vj-panel-fg);
+  font-size: var(--vj-text-size);
+}
+.rr-header {
+  /* HDR01: the narrow-header rules below query the bar's own width */
+  container: rr-header / inline-size;
+}
+/* HDR01 (decision 0013 addendum 2026-12-05): Play / Standalone / Stop show icons only in a narrow
+   header; the name is the tooltip and the accessible name */
+.rr-header-btn-icon[data-narrow] {
+  display: none;
+}
+@container rr-header (max-width: 1439px) {
+  .rr-header-btn-name {
+    display: none;
+  }
+  .rr-header-btn-icon[data-narrow] {
+    display: inline;
+  }
+  /* an icon-only button is at least square (the Show targets stay >= 32 px) */
+  .rr-btn:has(> .rr-header-btn-name) {
+    justify-content: center;
+    min-width: var(--vj-control-h);
+  }
+}
+.rr-header-title {
+  flex: none;
+  font-weight: var(--vj-type-weight-semibold);
+}
+.rr-header-muted,
+.rr-header-scene {
+  /* fixed slots: a longer project / scene name truncates, the chips and buttons stay put; in a
+     narrow header the slot gives way before the chips shorten, down to an ellipsis (HDR01,
+     reverses UI12's names-last) */
+  flex: 0 1000 var(--vj-size-slot-name);
+  box-sizing: border-box;
+  min-width: 0;
+  width: var(--vj-size-slot-name);
+  color: var(--vj-panel-fg-muted);
+}
+.rr-header-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--vj-space-1);
+  margin-left: auto;
+}
+/* WS01: the layout tabs (Blender's workspace tabs): a fixed slot, the control height (32 px in
+   Show), the active one in the control colour with the focus-ring underline */
+.rr-header-layouts {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.rr-header-layouts[data-size='lg'] {
+  --vj-control-h: var(--vj-size-control-lg);
+}
+.rr-header-layouts > .rr-tabs {
+  border-bottom: 0;
+  background: transparent;
+}
+.rr-header-layouts .rr-tab {
+  border-radius: var(--vj-radius-control) var(--vj-radius-control) 0 0;
+}
+.rr-header-layouts .rr-tab[aria-selected='true'] {
+  background: var(--vj-control-bg);
+}
+
+/* viewports (Scene / Game view) */
+.rr-viewport {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--vj-surface-viewport);
+  outline: none;
+}
+.rr-viewport:focus-visible {
+  box-shadow: inset 0 0 0 var(--vj-border-w) var(--vj-focus-ring);
+}
+.rr-viewport-scene {
+  touch-action: none;
+  user-select: none;
+}
+.rr-viewport-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.rr-viewport-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.rr-viewport-contain {
+  position: absolute;
+  inset: 0;
+  object-fit: contain;
+}
+.rr-viewport-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--vj-panel-fg);
+  font-size: var(--vj-text-size);
+  pointer-events: none;
+}
+.rr-viewport-stack {
+  flex-direction: column;
+  padding: var(--vj-space-3);
+  text-align: center;
+  pointer-events: auto;
+}
+.rr-scene-toolbar {
+  position: absolute;
+  top: var(--vj-space-2);
+  left: var(--vj-space-2);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vj-space-1);
+}
+
+.rr-tip-anchor {
+  display: inline-flex;
+}
+
+/* gallery: variant matrix and token sheet (UI05) */
+.rr-gallery h2.rr-gallery-section {
+  margin: var(--vj-space-4) 0 var(--vj-space-2);
+  font-size: var(--vj-type-size-md);
+}
+.rr-gallery-matrix {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  align-items: center;
+  gap: var(--vj-space-1) var(--vj-space-3);
+}
+.rr-gallery-matrix > b {
+  color: var(--vj-panel-fg-muted);
+  font-weight: var(--vj-type-weight-regular);
+}
+.rr-gallery-states {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-2);
+}
+.rr-gallery-states-row {
+  display: grid;
+  grid-template-columns: 9rem repeat(8, minmax(8rem, 1fr));
+  align-items: center;
+  gap: var(--vj-space-2);
+  padding: var(--vj-space-1) 0;
+  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
+}
+.rr-gallery-states-row > b {
+  color: var(--vj-panel-fg-muted);
+  font-weight: var(--vj-type-weight-regular);
+}
+.rr-gallery-cell {
+  min-width: 0;
+}
+.rr-gallery-rowstates {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: var(--vj-space-3);
+  padding: var(--vj-space-1) 0;
+}
+.rr-gallery-rowstates > .rr-gallery-cell > b {
+  display: block;
+  margin-bottom: var(--vj-space-1);
+  color: var(--vj-panel-fg-muted);
+  font-weight: var(--vj-type-weight-regular);
+}
+.rr-gallery-na {
+  color: var(--vj-panel-fg-muted);
+}
+.rr-gallery-forced {
+  display: contents;
+}
+.rr-gallery-density {
+  padding: var(--vj-space-2);
+  border: var(--vj-border-w) dashed var(--vj-panel-border);
+  border-radius: var(--vj-radius-control);
+}
+.rr-token-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: var(--vj-space-2);
+}
+.rr-token {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-2);
+  min-width: 0;
+  padding: var(--vj-space-1);
+  border: var(--vj-border-w) solid var(--vj-panel-border);
+  border-radius: var(--vj-radius-control);
+}
+.rr-token-chip {
+  flex: none;
+  width: var(--vj-size-control-md);
+  height: var(--vj-size-control-md);
+  border: var(--vj-border-w) solid var(--vj-control-border);
+  border-radius: var(--vj-radius-control);
+}
+.rr-token-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rr-token-val {
+  display: block;
+  overflow: hidden;
+  color: var(--vj-panel-fg-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rr-token-demo {
+  flex: none;
+  box-sizing: border-box;
+  background: var(--vj-control-on);
+}
+.rr-token-shadow {
+  flex: none;
+  width: var(--vj-size-control-lg);
+  height: var(--vj-size-control-md);
+  border-radius: var(--vj-radius-control);
+  background: var(--vj-panel-header);
+}
+
+/* the capture debug panel: a floating dev panel over the output (UI03) */
+.rr-float-panel {
+  position: fixed;
+  top: var(--vj-space-2);
+  right: var(--vj-space-2);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-2);
+  box-sizing: border-box;
+  width: var(--vj-size-float-panel);
+  max-width: 96vw;
+  padding: var(--vj-space-2);
+  border: var(--vj-border-w) solid var(--vj-panel-border);
+  border-radius: var(--vj-radius-control);
+  background: var(--vj-panel);
+  color: var(--vj-panel-fg);
+  font-size: var(--vj-text-size);
+  box-shadow: var(--vj-shadow-overlay);
+}
+.rr-legend-bar {
+  height: var(--vj-space-2);
+  width: 100%;
+}
+.rr-legend-swatch {
+  display: inline-block;
+  height: var(--vj-space-2);
+  width: var(--vj-space-2);
+  vertical-align: middle;
+}
+
+/* Button variant `link`: a text-link button (a function id that jumps to the Code tab) */
+.rr-btn[data-variant='link'] {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--vj-focus-ring);
+  text-align: left;
+  text-decoration: underline;
+  justify-content: flex-start;
+}
+.rr-btn[data-variant='link']:is(:hover, [data-force~='hover']):not(:disabled) {
+  background: transparent;
+  color: var(--vj-panel-fg);
+}
+/* Button variant `caption`: a window caption button of the designed title bar */
+.rr-btn[data-variant='caption'] {
+  width: var(--vj-size-caption);
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--vj-panel-fg);
+  cursor: default;
+}
+.rr-btn[data-variant='caption']:is(:hover, [data-force~='hover']):not(:disabled) {
+  background: var(--vj-control-hover);
+}
+.rr-btn[data-variant='caption'][data-kind='close']:is(:hover, [data-force~='hover']):not(
+    :disabled
+  ) {
+  background: var(--vj-control-danger-hover);
+  color: var(--vj-control-on-fg);
+}
+/* a compact slider slot in a toolbar (the Frame Debugger's exposure) */
+.rr-slider-compact {
+  width: var(--vj-size-slot-slider);
+  flex: none;
+}
+
+/* tree rows (Hierarchy): indent from --rr-depth (set per row), drop indicator, drag dimming (UI03) */
+.rr-tree {
+  position: relative;
+  min-height: 0;
+  flex: 1 1 0;
+  overflow: auto;
+  padding: var(--vj-space-0) 0;
+}
+.rr-tree-row {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-1);
+  height: var(--vj-size-control-md);
+  padding-right: var(--vj-space-2);
+  padding-left: calc(var(--vj-space-1) + var(--rr-depth, 0) * var(--vj-size-tree-indent));
+  cursor: default;
+  user-select: none;
+}
+.rr-tree-toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--vj-size-icon-lg);
+  height: var(--vj-size-control-md);
+  color: var(--vj-panel-fg-muted);
+}
+.rr-dragging {
+  opacity: var(--vj-opacity-dragging);
+}
+[data-drop] {
+  --vj-drop-color: var(--vj-state-drop-ok);
+}
+[data-drop][data-drop-ok='false'] {
+  --vj-drop-color: var(--vj-state-drop-bad);
+}
+[data-drop='into'] {
+  box-shadow: inset 0 0 0 var(--vj-ring-w) var(--vj-drop-color);
+}
+[data-drop='before'] {
+  box-shadow: inset 0 var(--vj-ring-w) 0 0 var(--vj-drop-color);
+}
+[data-drop='after'] {
+  box-shadow: inset 0 calc(-1 * var(--vj-ring-w)) 0 0 var(--vj-drop-color);
+}
+
+/* an inset focus / selection edge for rows inside a scroller (the global ring would be clipped) */
+.rr-inset:focus-visible,
+.rr-inset[data-force~='focus-visible'] {
+  outline-offset: calc(-1 * var(--vj-ring-w));
+}
+
+/* ListRow (UI10, UI11): hover / selected / current / inert of a row, tile or tree row. The ONE
+   look of every list: only role tokens (--vj-state-*), no box change (colour / inset shadow only).
+   A list is "focused" when it holds the focus, or says so with data-list-active (the palette keeps
+   the focus in its input). */
+.rr-lrow {
+  user-select: none;
+}
+button.rr-lrow {
+  cursor: pointer;
+}
+.rr-lrow:is(:hover, [data-force~='hover']):not(
+    [aria-disabled='true'],
+    [data-variant='status'],
+    [data-selected],
+    [aria-current='true']
+  ) {
+  background: var(--vj-state-hover-bg);
+}
+.rr-lrow[data-inert]:not([data-selected]) {
+  color: var(--vj-state-inert-fg);
+}
+.rr-lrow[aria-current='true']:not([data-selected], [data-variant='tree']) {
+  background: var(--vj-state-current-bg);
+  color: var(--vj-state-current-fg);
+  box-shadow: inset var(--vj-border-w-strong) 0 0 var(--vj-state-current-bar);
+}
+/* selected, list not focused */
+.rr-lrow[data-selected],
+.rr-lrow[data-variant='tree'][aria-current='true'] {
+  background: var(--vj-state-selected-idle-bg);
+  color: var(--vj-state-selected-idle-fg);
+}
+/* selected, list focused */
+:is(.rr-listbox, .rr-list-scope, [role='listbox'], [role='tree']):is(
+    :focus-within,
+    [data-list-active]
+  )
+  .rr-lrow:is([data-selected], [data-variant='tree'][aria-current='true']) {
+  background: var(--vj-state-selected-bg);
+  color: var(--vj-state-selected-fg);
+}
+/* a muted slot of a row (type, detail): keeps the row's own colour once the row is selected */
+.rr-lrow-sub {
+  color: var(--vj-panel-fg-muted);
+}
+.rr-lrow-sub-inert {
+  color: var(--vj-state-inert-fg);
+}
+.rr-lrow[data-selected] .rr-lrow-sub {
+  color: inherit;
+}
+.rr-lrow:focus-visible,
+.rr-lrow[data-force~='focus-visible'] {
+  outline: var(--vj-ring-w) solid var(--vj-focus-ring);
+  outline-offset: calc(-1 * var(--vj-ring-w));
+}
+/* the one-line status button (the Console line under the dock) */
+.rr-lrow[data-variant='status'] {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: var(--vj-space-2);
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: var(--vj-size-control-sm);
+  padding: 0 var(--vj-space-2);
+  border-top: var(--vj-border-w) solid var(--vj-panel-border);
+  background: var(--vj-panel);
+  color: var(--vj-panel-fg);
+  font-size: var(--vj-type-size-sm);
+  text-align: left;
+}
+.rr-lrow[data-variant='status']:is(:hover, [data-force~='hover']) {
+  background: var(--vj-control-hover);
+}
+
+/* Project panel: tiles / list rows, folder pane, breadcrumb, strips (UI03) */
+.rr-tile {
+  /* a fixed box: the name (2 lines at most), the detail line and the marks never resize it */
+  height: var(--vj-size-tile-h);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  box-sizing: border-box;
+  width: var(--vj-size-tile-w);
+  padding: var(--vj-space-1);
+  border-radius: var(--vj-radius-control);
+  cursor: default;
+}
+.rr-strip {
+  height: var(--vj-size-strip);
+  border-radius: var(--vj-radius-sm);
+}
+.rr-strip-v {
+  flex: none;
+  width: var(--vj-size-strip);
+  height: var(--vj-size-icon-lg);
+  border-radius: var(--vj-radius-sm);
+}
+.rr-strip-slot {
+  width: var(--vj-size-strip);
+}
+.rr-list-item {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-2);
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--vj-space-0) var(--vj-space-2) var(--vj-space-0) var(--vj-space-1);
+  cursor: default;
+}
+.rr-list-head {
+  display: flex;
+  gap: var(--vj-space-2);
+  padding: 0 var(--vj-space-2) 0 var(--vj-space-1);
+}
+.rr-segmented {
+  display: inline-flex;
+}
+.rr-segmented > .rr-btn:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.rr-segmented > .rr-btn + .rr-btn {
+  border-left-width: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.rr-crumb {
+  max-width: var(--vj-size-crumb-max);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rr-folder-pane {
+  flex: none;
+  overflow: auto;
+  padding-bottom: var(--vj-space-1);
+  border-color: var(--vj-panel-border);
+  width: 38%;
+  min-width: var(--vj-size-pane-min);
+  max-width: var(--vj-size-pane-max);
+  border-right: var(--vj-border-w) solid var(--vj-panel-border);
+}
+.rr-folder-pane.rr-folder-pane-narrow {
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  max-height: 40%;
+  border-right: 0;
+  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
+}
+.rr-folder-li {
+  display: flex;
+  align-items: center;
+  padding-left: calc(var(--vj-space-1) + var(--rr-depth, 0) * var(--vj-size-folder-indent));
+}
+.rr-folder-row {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-1);
+  flex: 1 1 0;
+  min-width: 0;
+  padding: var(--vj-space-0) var(--vj-space-2) var(--vj-space-0) 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+/* an inline strip with its own box (the New Scene name, the confirm question) */
+.rr-strip-box {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vj-space-2);
+  margin: var(--vj-space-1) var(--vj-space-2) 0;
+  padding: var(--vj-space-1) var(--vj-space-2);
+  border: var(--vj-border-w) solid var(--vj-control-border);
+  border-radius: var(--vj-radius-control);
+  background: var(--vj-panel-header);
+}
+button.rr-tree-toggle {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.rr-picker-recent {
+  max-height: var(--vj-size-picker-list);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: auto;
+}
+
+/* narrow window: the rail's buttons and the drawer (UI03) */
+.rr-rail-btn {
+  width: 100%;
+  min-height: var(--vj-size-control-md);
+  justify-content: flex-start;
+  padding: 0 var(--vj-space-1);
+  /* a long panel name wraps inside the rail instead of widening it */
+  white-space: normal;
+  text-align: left;
+}
+.rr-drawer-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--vj-space-2);
+  box-sizing: border-box;
+  height: var(--vj-size-tab);
+  padding: 0 var(--vj-space-2);
+  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
+  background: var(--vj-panel-header);
+  color: var(--vj-panel-fg);
+  font-size: var(--vj-text-size);
+}
+/* a designed resize handle (the drawer's sash): the same look as the dock's sashes */
+.rr-sash {
+  flex: none;
+  width: var(--vj-space-1);
+  background: var(--vj-control-border);
+  cursor: col-resize;
+}
+.rr-sash:is(:hover, [data-force~='hover']),
+.rr-sash:focus-visible {
+  background: var(--vj-focus-ring);
+}
+
+/* Show deck: fader cards, bank grids, the reserved places (UI03) */
+/* Button variant `card`: a bordered card that is one button (a Show deck fader) */
+.rr-btn[data-variant='card'] {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: var(--vj-space-1);
+  min-width: 0;
+  min-height: var(--vj-size-control-lg);
+  padding: var(--vj-space-2);
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  text-align: left;
+  white-space: normal;
+  cursor: default;
+}
+.rr-btn[data-variant='card']:not(:disabled) {
+  cursor: pointer;
+}
+.rr-btn[data-variant='card'][aria-pressed='true'] {
+  background: var(--vj-control-bg);
+  color: inherit;
+}
+.rr-btn[data-variant='card'][aria-pressed='true']:is(:hover, [data-force~='hover']):not(:disabled) {
+  background: var(--vj-control-hover);
+}
+.rr-btn[data-variant='card'][data-learning] {
+  border-color: var(--vj-state-warn-border);
+}
+.rr-fader-meter {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: var(--vj-size-icon-sm);
+  overflow: hidden;
+  border: var(--vj-border-w) solid var(--vj-control-border);
+  border-radius: var(--vj-radius-sm);
+}
+.rr-grid-faders,
+.rr-grid-reserved {
+  display: grid;
+  gap: var(--vj-space-1);
+  grid-template-columns: repeat(auto-fill, minmax(var(--vj-size-grid-cell), 1fr));
+}
+.rr-grid-reserved {
+  --vj-size-grid-cell: 7.5rem;
+}
+.rr-grid-reserved > .rr-tip-anchor {
+  display: flex;
+}
+.rr-grid-reserved .rr-btn {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-style: dashed;
+}
+.rr-deck-main {
+  flex: 3 1 34rem;
+}
+.rr-deck-side {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 17rem;
+  flex-direction: column;
+  gap: var(--vj-space-2);
+}
+
+/* Frame Debugger: pass list | preview | details */
+.rr-fd-grid {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: 12rem 1fr 16rem;
+}
+.rr-fd-grid-large {
+  grid-template-columns: 14rem 1fr 20rem;
+}
+/* a readout block over the image keeps to a readable width */
+.rr-hud-max {
+  max-width: 30rem;
+}
+
+/* design reference page (UI07): sections, usage map, screens */
+.rr-gallery-panel {
+  padding-top: var(--vj-space-3);
+}
+.rr-gallery-scroll {
+  overflow-x: auto;
+}
+.rr-gallery-table {
+  border-collapse: collapse;
+  font-size: var(--vj-type-size-sm);
+}
+.rr-gallery-table th,
+.rr-gallery-table td {
+  padding: var(--vj-space-1) var(--vj-space-2);
+  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.rr-gallery-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--vj-panel-header);
+  font-weight: var(--vj-type-weight-regular);
+}
+.rr-gallery-table tbody th {
+  text-align: left;
+  font-weight: var(--vj-type-weight-regular);
+}
+.rr-gallery-table td[data-used] {
+  background: var(--vj-state-ok-bg);
+  color: var(--vj-state-ok-fg);
+}
+.rr-gallery-table td[data-own] {
+  background: var(--vj-state-warn-bg);
+  color: var(--vj-state-warn-fg);
+}
+.rr-gallery-list {
+  margin: 0;
+  padding: 0 0 0 var(--vj-space-4);
+  font-size: var(--vj-type-size-sm);
+}
+.rr-gallery-screens {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-4);
+}
+.rr-gallery-screen > h2 {
+  margin: 0 0 var(--vj-space-1);
+  font-size: var(--vj-type-size-md);
+}
+.rr-gallery-screen > p {
+  margin: 0 0 var(--vj-space-2);
+  color: var(--vj-panel-fg-muted);
+  font-size: var(--vj-type-size-sm);
+}
+/* a screen is drawn at a fixed size, so its baseline does not depend on the window */
+.rr-gallery-frame {
+  position: relative;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: var(--vj-border-w) solid var(--vj-panel-border);
+  background: var(--vj-panel);
+}
+.rr-gallery-frame[data-size='bar'] {
+  width: 60rem;
+  height: 3rem;
+}
+.rr-gallery-frame[data-size='strip'] {
+  width: 80rem;
+  height: 6rem;
+}
+.rr-gallery-frame[data-size='tight'] {
+  width: 62rem;
+  height: 3rem;
+}
+.rr-gallery-frame[data-size='narrow'] {
+  width: 47.5rem;
+  height: 3rem;
+}
+.rr-gallery-frame[data-size='panel'] {
+  width: 24rem;
+  height: 32rem;
+}
+.rr-gallery-frame[data-size='wide'] {
+  width: 48rem;
+  height: 28rem;
+}
+.rr-gallery-frame[data-size='dialog'] {
+  width: 48rem;
+  height: 30rem;
+}
+
+/* layout stability blocks (UI08, dev only): a part in a fixed-width frame next to static siblings */
+.rr-stable > h2 {
+  margin: 0 0 var(--vj-space-1);
+  font-size: var(--vj-type-size-md);
+}
+.rr-stable-frame {
+  box-sizing: border-box;
+  width: 24rem;
+  padding: var(--vj-space-2);
+  border: var(--vj-border-w) solid var(--vj-panel-border);
+  background: var(--vj-panel);
+}
+.rr-stable-row {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-2);
+}
+.rr-stable-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-2);
+}
+
+/* Timeline parts (TB7a): TrackRow, TimelineCanvas, TimelinePlayhead. Tokens only. */
+.rr-track-row {
+  position: absolute;
+  top: calc(var(--rr-i, 0) * var(--vj-size-timeline-row));
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--vj-size-timeline-row);
+  padding-left: calc(var(--vj-space-1) + var(--rr-depth, 0) * var(--vj-size-timeline-indent));
+  padding-right: var(--vj-space-2);
+  gap: var(--vj-space-1);
+}
+.rr-track-row .rr-track-toggle {
+  height: var(--vj-size-timeline-row);
+}
+.rr-track-row[data-kind='binding'] .rr-track-label {
+  color: var(--vj-panel-fg);
+}
+.rr-track-row:not([data-kind='binding']) .rr-track-label {
+  color: var(--vj-panel-fg-muted);
+}
+.rr-track-row[data-problem] .rr-track-label {
+  color: var(--vj-timeline-problem);
+}
+.rr-track-row[data-problem] {
+  box-shadow: inset var(--vj-border-w-strong) 0 0 var(--vj-state-danger-border);
+}
+.rr-track-row[data-dimmed] .rr-track-label,
+.rr-track-row[data-dimmed] .rr-track-mark {
+  opacity: var(--vj-opacity-dimmed);
+}
+.rr-track-label {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.rr-track-mark {
+  flex: none;
+  width: var(--vj-size-strip);
+  height: var(--vj-size-icon-sm);
+  background: var(--vj-timeline-clip-edge);
+}
+.rr-track-row[data-kind='activation'] .rr-track-mark,
+.rr-track-row[data-kind='event'] .rr-track-mark {
+  background: var(--vj-timeline-marker);
+}
+.rr-track-row[data-kind='param'] .rr-track-mark {
+  background: var(--vj-timeline-key);
+}
+/* AT4 (0036 §3): the row's `+` slot: fixed size, dim until the row is hovered / selected */
+.rr-track-end {
+  flex: none;
+  display: flex;
+  align-items: center;
+  width: var(--vj-size-control-sm);
+  height: var(--vj-size-control-sm);
+}
+.rr-track-end > * {
+  opacity: var(--vj-opacity-dimmed);
+}
+.rr-track-row:hover .rr-track-end > *,
+.rr-track-row[data-selected] .rr-track-end > *,
+.rr-track-end > :focus-within {
+  opacity: 1;
+}
+.rr-tl-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.rr-tl-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--vj-size-timeline-playhead);
+  margin-left: calc(var(--vj-size-timeline-playhead) / -2);
+  background: var(--vj-timeline-playhead);
+  pointer-events: none;
+  will-change: transform;
+}
+/* TP1: the head on the ruler: a handle at the playhead's top, drawn inside the line's own box column
+   (absolute, no layout) so the playhead cannot be mistaken for the dashed end line */
+.rr-tl-playhead::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: var(--vj-size-timeline-playhead-head);
+  height: var(--vj-size-timeline-playhead-head);
+  background: var(--vj-timeline-playhead);
+  clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%);
+  transform: translateX(-50%);
+}
+
+/* UX7: a Shift scrub snapped to a key: the line and the head take the snap colour and the head grows
+   (transform only: no box moves) */
+.rr-tl-playhead[data-snap] {
+  background: var(--vj-timeline-playhead-snap);
+}
+.rr-tl-playhead[data-snap]::before {
+  background: var(--vj-timeline-playhead-snap);
+  transform: translateX(-50%) scale(1.4);
+  transform-origin: 50% 0;
+}
+
+/* Record (TBR4, decision 0031 D9): red ruler / playhead while keys are written, the toolbar dot, the
+   Scene view badge and key notice. Only colour / shadow change: no box moves. */
+.rr-rec-dot {
+  flex: none;
+  margin-right: var(--vj-space-1);
+  color: var(--vj-state-danger-border);
+}
+.rr-btn[aria-pressed='true'] .rr-rec-dot {
+  color: var(--vj-record-badge-fg);
+}
+.rr-timeline[data-record] .rr-tl-ruler::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--vj-timeline-record-tint-idle);
+  pointer-events: none;
+}
+.rr-timeline[data-record='active'] .rr-tl-ruler::after {
+  background: var(--vj-timeline-record-tint);
+}
+.rr-timeline[data-record='active'] .rr-tl-playhead {
+  box-shadow: 0 0 0 var(--vj-border-w) var(--vj-timeline-record-halo);
+}
+.rr-rec-badge {
+  position: absolute;
+  top: var(--vj-space-2);
+  right: var(--vj-space-2);
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-2);
+  box-sizing: border-box;
+  flex-wrap: wrap;
+  width: var(--vj-size-slot-wide);
+  padding: var(--vj-space-1) var(--vj-space-2);
+  border-radius: var(--vj-radius-control);
+  background: var(--vj-record-badge-bg);
+  color: var(--vj-record-badge-fg);
+  font-size: var(--vj-type-size-xs);
+  pointer-events: none;
+}
+.rr-rec-badge[data-suspended] {
+  opacity: 0.55;
+}
+.rr-rec-badge > .rr-truncate {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.rr-rec-badge-frame {
+  flex: none;
+  min-width: 4ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.rr-rec-badge > .rr-rec-badge-play {
+  flex: 1 0 100%;
+  min-width: 0;
+  opacity: 0.8;
+}
+.rr-rec-notice {
+  position: absolute;
+  right: var(--vj-space-2);
+  bottom: var(--vj-space-2);
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-2);
+  box-sizing: border-box;
+  width: calc(var(--vj-size-slot-wide) + var(--vj-size-slot-time));
+  max-width: calc(100% - 2 * var(--vj-space-2));
+  padding: var(--vj-space-1) var(--vj-space-2);
+  border: var(--vj-border-w) solid var(--vj-control-border);
+  border-radius: var(--vj-radius-control);
+  background: var(--vj-control-bg);
+  color: var(--vj-control-fg);
+  font-size: var(--vj-text-size);
+}
+.rr-rec-notice > .rr-truncate {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* Timeline panel layout (TB7a): toolbar over [track list | ruler + lanes]. */
+.rr-timeline {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--vj-panel-fg);
+  /* TP1: the type scale of the other panels (the panel root used to inherit the 16 px page size) */
+  font-size: var(--vj-text-size);
+  outline: none;
+}
+.rr-timeline-empty {
+  align-items: center;
+  justify-content: center;
+  padding: var(--vj-space-3);
+}
+.rr-tl-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--vj-space-3);
+  box-sizing: border-box;
+  height: var(--vj-size-control-md);
+  padding: 0 var(--vj-space-2);
+  background: var(--vj-panel-header);
+  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
+}
+.rr-tl-name {
+  flex: 0 1 var(--vj-size-slot-name);
+  min-width: 0;
+}
+.rr-tl-info {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--vj-panel-fg-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rr-tl-body {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+}
+.rr-tl-list {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: var(--vj-size-timeline-list);
+  min-height: 0;
+  border-right: var(--vj-border-w) solid var(--vj-panel-border);
+}
+.rr-tl-list-head {
+  flex: none;
+  height: var(--vj-size-timeline-ruler);
+  background: var(--vj-timeline-ruler-bg);
+  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
+}
+.rr-tl-list-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+}
+/* CA0 (0037 §2.2 / §2.3): rows pinned above the track list (the Audio row), fixed height */
+.rr-tl-pinned {
+  flex: none;
+  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
+}
+.rr-tl-pinned-row {
+  position: relative;
+  height: calc(var(--rr-pinned-rows, 1) * var(--vj-size-timeline-row));
+  overflow: hidden;
+}
+/* CA5 (0037 §2.2): the Audio row. Label: the mute button and the name on the first line, the
+   state under it; lane: the waveform canvas. The row's height is fixed (3 rows), so nothing shifts. */
+.rr-tl-audio-label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-1);
+  box-sizing: border-box;
+  height: 100%;
+  padding: var(--vj-space-1) var(--vj-space-2);
+}
+.rr-tl-audio-head {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-2);
+  min-width: 0;
+}
+.rr-tl-audio-name {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.rr-tl-audio-status {
+  min-width: 0;
+  color: var(--vj-panel-fg-muted);
+  font-size: var(--vj-type-size-xs);
+}
+.rr-tl-audio-status[data-tone='error'] {
+  color: var(--vj-state-danger-fg);
+}
+.rr-tl-audio-lane {
+  position: absolute;
+  inset: 0;
+  cursor: ew-resize;
+}
+.rr-tl-audio-label .rr-icon-btn[aria-pressed='true'] {
+  color: var(--vj-state-danger-fg);
+}
+.rr-tl-detail-slot[data-slot='volume'] {
+  width: var(--vj-size-select);
+}
+.rr-tl-list-content {
+  position: relative;
+  height: calc(var(--rr-rows, 0) * var(--vj-size-timeline-row));
+}
+.rr-tl-lanes {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+.rr-tl-ruler {
+  position: relative;
+  flex: none;
+  height: var(--vj-size-timeline-ruler);
+  overflow: hidden;
+}
+.rr-tl-ruler .rr-tl-canvas {
+  position: absolute;
+  inset: 0;
+}
+.rr-tl-ruler-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: var(--vj-space-0) var(--vj-space-1);
+  color: var(--vj-timeline-ruler-fg);
+  font-size: var(--vj-type-size-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  user-select: none;
+}
+/* TP1: the "end" label at the end line (a tooltip carries the frame) */
+.rr-tl-end-label {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  padding: var(--vj-space-0) var(--vj-space-1);
+  color: var(--vj-timeline-end);
+  font-size: var(--vj-type-size-xs);
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+}
+.rr-tl-lane-area {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+/* TB7b: the marquee over the lanes, the detail row, the refusal line */
+.rr-tl-clip-hover {
+  /* CL3: an invisible box over the hovered clip bar: it carries the bar's tooltip (the lanes are a
+     canvas); presses fall through to the lane area by bubbling */
+  position: absolute;
+  box-sizing: border-box;
+  cursor: inherit;
+}
+.rr-tl-lane-hint {
+  /* AT4 (0036 §7): an empty entity row's lane says how to fill it; presses fall through */
+  position: absolute;
+  left: var(--vj-space-2);
+  right: 0;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  font-size: var(--vj-type-size-xs);
+  color: var(--vj-panel-fg-muted);
+}
+.rr-tl-marquee {
+  position: absolute;
+  box-sizing: border-box;
+  border: var(--vj-border-w) solid var(--vj-timeline-marquee);
+  pointer-events: none;
+}
+/* CE5a: the Curves view: the canvas fills the lane area, a swatch per shown channel over it */
+.rr-tl-curves {
+  position: absolute;
+  inset: 0;
+}
+.rr-tl-curves .rr-tl-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.rr-tl-curves .rr-tl-curve-tip {
+  /* RC7: the segment's interpolation beside the pointer; over the canvas, no layout */
+  position: absolute;
+  margin: var(--vj-space-3) 0 0 var(--vj-space-3);
+  white-space: nowrap;
+}
+.rr-tl-swatches {
+  position: absolute;
+  top: var(--vj-space-1);
+  left: var(--vj-space-1);
+  right: var(--vj-space-1);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vj-space-1);
+  pointer-events: none;
+}
+.rr-tl-swatches .rr-btn {
+  flex: none;
+  pointer-events: auto;
+  gap: var(--vj-space-1);
+}
+.rr-tl-swatches .rr-btn:not([aria-pressed='true']) {
+  opacity: 0.5;
+}
+.rr-tl-swatch-dot {
+  display: inline-block;
+  width: var(--vj-space-2);
+  height: var(--vj-space-2);
+  border-radius: var(--vj-radius-control);
+  background: var(--rr-swatch, var(--vj-panel-fg-muted));
+}
+.rr-tl-swatches [data-hue='x'] {
+  --rr-swatch: var(--vj-timeline-curve-x);
+}
+.rr-tl-swatches [data-hue='y'] {
+  --rr-swatch: var(--vj-timeline-curve-y);
+}
+.rr-tl-swatches [data-hue='z'] {
+  --rr-swatch: var(--vj-timeline-curve-z);
+}
+.rr-tl-swatches [data-hue='w'] {
+  --rr-swatch: var(--vj-timeline-curve-w);
+}
+.rr-tl-swatches [data-hue='scalar-1'] {
+  --rr-swatch: var(--vj-timeline-curve-scalar-1);
+}
+.rr-tl-swatches [data-hue='scalar-2'] {
+  --rr-swatch: var(--vj-timeline-curve-scalar-2);
+}
+.rr-tl-swatches [data-hue='scalar-3'] {
+  --rr-swatch: var(--vj-timeline-curve-scalar-3);
+}
+.rr-tl-swatches [data-hue='scalar-4'] {
+  --rr-swatch: var(--vj-timeline-curve-scalar-4);
+}
+.rr-tl-swatches [data-hue='scalar-5'] {
+  --rr-swatch: var(--vj-timeline-curve-scalar-5);
+}
+.rr-tl-swatches [data-hue='scalar-6'] {
+  --rr-swatch: var(--vj-timeline-curve-scalar-6);
+}
+.rr-tl-swatches [data-hue='scalar-7'] {
+  --rr-swatch: var(--vj-timeline-curve-scalar-7);
+}
+.rr-tl-swatches [data-hue='scalar-8'] {
+  --rr-swatch: var(--vj-timeline-curve-scalar-8);
+}
+.rr-tl-toolbar .rr-number,
+.rr-tl-detail .rr-number {
+  flex: none;
+  width: var(--vj-size-select-narrow);
+}
+.rr-tl-toolbar > .rr-tl-info {
+  flex: 1 1 0;
+}
+.rr-tl-detail-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--vj-space-3);
+  box-sizing: border-box;
+  height: var(--vj-size-control-md);
+  padding: 0 var(--vj-space-2);
+  background: var(--vj-panel-header);
+  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
+}
+.rr-tl-detail {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--vj-space-2);
+  min-width: 0;
+}
+.rr-tl-detail .rr-select-wrap {
+  flex: none;
+  width: var(--vj-size-select);
+}
+.rr-tl-detail-name {
+  /* FX3: a fixed box, so the fields after it never move with the name */
+  flex: none;
+  width: var(--vj-size-slot-wide);
+  min-width: 0;
+  color: var(--vj-panel-fg);
+}
+.rr-tl-detail-slot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--vj-space-2);
+  min-width: 0;
+}
+/* UX1: a fixed box per field of a key row, whatever the state (the content comes and goes) */
+.rr-tl-detail-slot[data-slot='value'] {
+  width: var(--vj-size-select-narrow);
+}
+.rr-tl-detail-slot[data-slot='interp'],
+.rr-tl-detail-slot[data-slot='ease'],
+.rr-tl-detail-slot[data-slot='tangent-mode'] {
+  width: var(--vj-size-select);
+}
+.rr-tl-detail-slot[data-slot='slope-a'],
+.rr-tl-detail-slot[data-slot='slope-b'] {
+  width: calc(var(--vj-size-slot-label) + var(--vj-size-select-narrow) + var(--vj-space-2));
+}
+.rr-tl-detail-slot-label {
+  width: var(--vj-size-slot-label);
+}
+/* CA7: a marker's one-line JSON arg */
+.rr-tl-detail-slot[data-slot='arg'] {
+  width: calc(2 * var(--vj-size-select));
+}
+.rr-tl-detail-label {
+  flex: none;
+  color: var(--vj-panel-fg-muted);
+  font-size: var(--vj-type-size-xs);
+}
+.rr-tl-detail-text {
+  flex: 0 1 var(--vj-size-slot-name);
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.rr-tl-detail-muted {
+  /* AR2: "0.00 s" / "100 %" never wrap or shrink (layout stability rule, decision 0017) */
+  flex: none;
+  white-space: nowrap;
+  color: var(--vj-panel-fg-muted);
+  font-size: var(--vj-type-size-xs);
+}
+.rr-tl-problem {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--vj-state-danger-fg);
+}
+.rr-tl-tempo {
+  display: inline-flex;
+  flex: none;
+  width: var(--vj-size-timeline-tempo);
+}
+.rr-tl-tempo > .rr-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rr-tl-mode {
+  display: inline-flex;
+  flex: none;
+  gap: 0;
+}
+.rr-tl-mode .rr-btn[data-mode='curves'],
+.rr-tl-mode .rr-btn[data-unit='beats'] {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.rr-tl-mode .rr-btn[data-mode='dope'],
+.rr-tl-mode .rr-btn[data-unit='frames'] {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.rr-gallery-timeline {
+  position: relative;
+  height: calc(4 * var(--vj-size-timeline-row));
+}
+.rr-gallery-timeline-lane {
+  position: relative;
+  height: var(--vj-size-timeline-row);
+  margin-top: var(--vj-space-2);
+}
+.rr-gallery-timeline-curves {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-2);
+  margin-top: var(--vj-space-2);
+}
+.rr-gallery-timeline-curve-canvas {
+  position: relative;
+  height: calc(4 * var(--vj-size-timeline-row));
+}
+.rr-gallery-timeline-cell {
+  position: relative;
+  width: 100%;
+  height: var(--vj-size-timeline-row);
+}
+
+/* Inspector key marker (decision 0032 D12): a fixed slot, the diamond inside it; every state has
+   the same box so a state change never moves a sibling (UI08) */
+.rr-key-marker {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--vj-key-marker-slot);
+  height: var(--vj-key-marker-slot);
+  padding: 0;
+  border: 0;
+  border-radius: var(--vj-radius-control);
+  background: transparent;
+  color: var(--vj-key-marker-fg);
+  cursor: pointer;
+}
+.rr-key-marker > svg {
+  width: var(--vj-key-marker-size);
+  height: var(--vj-key-marker-size);
+}
+.rr-key-marker-shape {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.25;
+  stroke-linejoin: round;
+}
+.rr-key-marker-fill {
+  fill: var(--vj-key-marker-keyed);
+  stroke: none;
+}
+.rr-key-marker:is(:hover, [data-force~='hover']):not([data-blocked]) {
+  background: var(--vj-control-hover);
+}
+.rr-key-marker[data-state='untracked'] {
+  color: var(--vj-key-marker-fg-muted);
+}
+/* not animated: a smaller diamond than the animated one (not colour alone) */
+.rr-key-marker[data-state='untracked'] .rr-key-marker-shape {
+  transform: scale(0.6);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.rr-key-marker[data-state='keyed'] .rr-key-marker-shape {
+  fill: var(--vj-key-marker-keyed);
+  stroke: var(--vj-key-marker-keyed);
+}
+.rr-key-marker[data-state='partial'] .rr-key-marker-shape {
+  stroke: var(--vj-key-marker-keyed);
+}
+.rr-key-marker[data-blocked] {
+  color: var(--vj-key-marker-blocked);
+  cursor: not-allowed;
+}
+.rr-key-marker[data-blocked] .rr-key-marker-shape {
+  stroke: var(--vj-key-marker-blocked);
+  stroke-dasharray: 2 1.5;
+}
+.rr-key-marker[data-blocked][data-state='keyed'] .rr-key-marker-shape {
+  fill: color-mix(in srgb, var(--vj-key-marker-blocked) 55%, transparent);
+}
+.rr-key-marker[data-blocked] .rr-key-marker-fill {
+  fill: color-mix(in srgb, var(--vj-key-marker-blocked) 55%, transparent);
+}
+
+/* TreePicker (AT3): a search field over a tree / result list. The popup has a fixed size, so
+   filtering, expanding and a status line never resize or move it (0017 layout stability). */
+.rr-tpick-popup {
+  max-width: calc(100vw - var(--vj-space-4));
+  max-height: calc(100vh - var(--vj-space-4));
+}
+.rr-tpick {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-1);
+  box-sizing: border-box;
+  width: min(22rem, calc(100vw - var(--vj-space-4)));
+  padding: var(--vj-space-1);
+}
+.rr-tpick-list {
+  height: 16rem;
+  max-height: calc(100vh - 8rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.rr-tpick-row {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-2);
+  box-sizing: border-box;
+  height: var(--vj-control-h);
+  padding: 0 var(--vj-space-2) 0
+    calc(var(--vj-space-1) + var(--rr-depth, 0) * var(--vj-size-tree-indent));
+  color: var(--vj-control-fg);
+  cursor: pointer;
+}
+.rr-tpick-row:is(:hover, [data-force~='hover']):not([data-disabled]),
+.rr-tpick-row[data-active] {
+  background: var(--vj-panel-header);
+}
+.rr-tpick-row[data-active] {
+  outline: var(--vj-border-w) solid var(--vj-focus-ring);
+  outline-offset: -1px;
+}
+.rr-tpick-row[data-disabled] {
+  color: var(--vj-panel-fg-muted);
+  cursor: not-allowed;
+}
+.rr-tpick-row[data-group] {
+  font-weight: inherit;
+}
+.rr-tpick-twisty {
+  flex: none;
+  /* a leaf keeps the slot of a group's chevron: leaf and group labels line up */
+  width: 0;
+  margin-inline: var(--vj-space-1);
+  box-sizing: content-box;
+}
+.rr-tpick-twisty:not(.rr-chevron) {
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+}
+.rr-tpick-twisty.rr-chevron:not([data-open]) {
+  transform: rotate(-90deg);
+}
+.rr-tpick-label {
+  flex: 0 1 auto;
+}
+.rr-tpick-path {
+  flex: 1 1 0;
+  color: var(--vj-panel-fg-muted);
+  font-size: var(--vj-type-size-xs);
+  text-align: right;
+}
+.rr-tpick-hit {
+  background: var(--vj-selection);
+  color: inherit;
+}
+.rr-tpick-empty {
+  margin: 0;
+  padding: var(--vj-space-2);
+  color: var(--vj-panel-fg-muted);
+}
+.rr-tpick-reason {
+  /* reserved: the line exists (empty) so the reason appears without moving anything */
+  box-sizing: border-box;
+  min-height: 2lh;
+  margin: 0;
+  padding: var(--vj-space-1) var(--vj-space-2) 0;
+  border-top: var(--vj-border-w) solid var(--vj-panel-border);
+  color: var(--vj-panel-fg-muted);
+  font-size: var(--vj-type-size-xs);
+}
