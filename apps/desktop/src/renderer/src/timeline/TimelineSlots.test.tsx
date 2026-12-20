@@ -122,10 +122,10 @@ describe('CA6: the toolbar tempo slots', () => {
     expect(tid('timeline-tempo')!.textContent).toBe('120 BPM');
     const beats = document.querySelector<HTMLButtonElement>('[data-unit="beats"]')!;
     expect(beats.disabled).toBe(false);
-    expect(beats.getAttribute('aria-pressed')).toBe('false');
+    expect(beats.getAttribute('aria-checked')).toBe('false');
     click(beats);
     expect(getTimeUnit()).toBe('beats');
-    expect(document.querySelector('[data-unit="beats"]')!.getAttribute('aria-pressed')).toBe(
+    expect(document.querySelector('[data-unit="beats"]')!.getAttribute('aria-checked')).toBe(
       'true',
     );
     click(document.querySelector('[data-unit="frames"]'));
