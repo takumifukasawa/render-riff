@@ -15,7 +15,6 @@ export type NoticeProps = {
   actions: readonly NoticeAction[];
   /** The strip's accessible name ('Confirm' for a question). */
   label: string;
-  large?: boolean;
   onEscape?: () => void;
   /** `data-slot` / `data-kind` of the strip (tests). */
   slot?: string;

@@ -166,7 +166,6 @@ function PaletteBody() {
       >
         <TextField
           ref={inputRef}
-          size="lg"
           role="combobox"
           aria-expanded
           aria-controls="palette-list"

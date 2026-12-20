@@ -95,7 +95,7 @@ function Notices({ kind }: { kind: 'error' | 'ask' }) {
     else void askSceneIn(n, 'Open another scene? Its edits could not be saved.', 'Open anyway');
     return n;
   }, [kind]);
-  return <SceneNoticeStrip large={false} notices={notices} />;
+  return <SceneNoticeStrip notices={notices} />;
 }
 
 const noPilot = {

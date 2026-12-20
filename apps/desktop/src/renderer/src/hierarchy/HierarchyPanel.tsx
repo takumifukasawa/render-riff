@@ -118,7 +118,6 @@ function RenameField(p: { name: string; onDone: (name: string | null) => void })
       aria-label="Entity name"
       data-testid="hierarchy-rename"
       className="flex-1"
-      size="sm"
       value={text}
       onFocus={(e) => e.currentTarget.select()}
       onChange={(e) => setText(e.target.value)}

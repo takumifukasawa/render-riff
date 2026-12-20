@@ -384,7 +384,6 @@ function MarkerArgField(p: { arg: unknown; onCommit: (text: string) => void }) {
   return (
     <TextField
       aria-label="Marker arg (JSON)"
-      size="sm"
       placeholder="JSON, empty = none"
       data-testid="timeline-detail-marker-arg"
       value={text}
@@ -489,7 +488,6 @@ export function MarkerPopover(p: MarkerPopoverProps) {
         {() => (
           <TextField
             aria-label="Arg (JSON)"
-            size="sm"
             placeholder="JSON, empty = none"
             invalid={error !== null && error !== undefined}
             data-testid="timeline-marker-arg"

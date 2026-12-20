@@ -235,7 +235,6 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
           aria-label="Status"
           moreLabel="More status"
           slot="header-status"
-          size={size}
           items={chips.map((c) => ({
             id: c.testId,
             tone: c.chip.tone,
@@ -309,7 +308,7 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
       </header>
       {/* the strip is drawn OVER the editor under the header: showing it pushes nothing (layout stability) */}
       <div className="rr-notice-slot">
-        <SceneNoticeStrip large={show} />
+        <SceneNoticeStrip />
       </div>
     </>
   );

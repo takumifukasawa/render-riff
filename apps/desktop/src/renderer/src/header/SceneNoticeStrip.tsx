@@ -14,13 +14,7 @@ import {
 } from '../scene/scene-notice';
 
 /** `notices`: the store shown (default: the page's; the design reference page gives each screen its own). */
-export function SceneNoticeStrip({
-  large,
-  notices = getSceneNotices(),
-}: {
-  large: boolean;
-  notices?: SceneNotices;
-}) {
+export function SceneNoticeStrip({ notices = getSceneNotices() }: { notices?: SceneNotices }) {
   const notice = useSceneNotice(notices);
   if (!notice) return null;
   const ask = notice.kind === 'ask' ? notice : null;
@@ -31,7 +25,6 @@ export function SceneNoticeStrip({
       tone={ask ? 'ask' : 'error'}
       label={ask ? 'Confirm' : 'Scene'}
       message={notice.message}
-      large={large}
       focusKey={notice}
       // PF04: a question stays above the first-start project picker's overlay (z-50), which
       // runs the project switch and its questions too

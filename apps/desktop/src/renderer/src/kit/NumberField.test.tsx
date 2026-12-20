@@ -164,3 +164,14 @@ describe('NumberField: the kit contract over vernia-ui', () => {
     expect(log).toEqual([]);
   });
 });
+
+describe('NumberField: tip', () => {
+  it('shows the tip through the kit Tooltip (data-tip on the wrapper); none without it', () => {
+    const { el } = mount({ tip: 'Offset from the origin' });
+    expect(el().closest('.rr-vernia')?.getAttribute('data-tip')).toBe('Offset from the origin');
+    act(() => root.unmount());
+    root = createRoot(host);
+    const plain = mount();
+    expect(plain.el().closest('.rr-vernia')?.hasAttribute('data-tip')).toBe(false);
+  });
+});
