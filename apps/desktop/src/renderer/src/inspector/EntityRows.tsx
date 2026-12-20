@@ -17,7 +17,8 @@
  * as numbers or `param <id>`, lag) and Follow (target, lags); the "Camera warnings" section lists
  * what breaks the line-up with the real image (packages/scene `cameraWarnings`).
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createScaleLock } from './scale-lock';
 import {
   roleLabel,
   TIMELINE_DIRECTOR_COMPONENT,
@@ -83,6 +84,7 @@ import {
   Slider,
   TextField,
   Tooltip,
+  VectorField,
   type MenuItem,
   type SelectOption,
 } from '../kit';
@@ -281,26 +283,107 @@ export function rotationWithAxis(r: readonly number[], i: number, v: number): Ve
   return out;
 }
 
+/**
+ * A Transform vector (Position / Rotation / Scale): one kit VectorField (K6). `whole` = the
+ * field is stored as the whole vector at `base` (Rotation; a locked Scale writes all components);
+ * else each axis is written at `[...base, i]` (a drag or edit of one axis).
+ */
+function VectorRow(p: {
+  ctx: EntityRowCtx;
+  base: ScenePath;
+  values: readonly number[];
+  label: string;
+  testId: string;
+  step: number;
+  precision: number;
+  /** Always write the whole vector (Rotation, decision 0024 B). */
+  whole?: boolean;
+  /** The ratio lock (Scale); absent = no lock button. */
+  lock?: { on: boolean; set: (on: boolean) => void };
+}) {
+  const drag = useFieldDrag();
+  const { store, entity } = p.ctx;
+  const readOnly = fieldReadOnly(p.ctx, p.base);
+  const locked = p.lock?.on === true;
+  const target = (index: number) => {
+    const whole = p.whole === true || locked;
+    return {
+      path: whole ? p.base : [...p.base, index],
+      value: (next: number[]): unknown =>
+        locked ? next : p.whole ? rotationWithAxis(p.values, index, next[index]!) : next[index],
+      label: `${p.label}${whole && locked ? '' : ` ${AXES[index]}`}`,
+    };
+  };
+  const encodeAtStart = useRef<(next: number[]) => unknown>((n) => n);
+  return (
+    <VectorField
+      value={p.values}
+      axes={AXES}
+      step={p.step}
+      precision={p.precision}
+      label={p.label}
+      testId={p.testId}
+      disabled={readOnly}
+      lock={p.lock?.on}
+      onLockChange={p.lock?.set}
+      onDragStart={(i) => {
+        const t = target(i);
+        encodeAtStart.current = t.value;
+        drag.begin(
+          beginFieldDrag(store, entity.id, t.path, `Drag ${t.label}`, fieldOpts(p.ctx, p.step)),
+        );
+      }}
+      onDrag={(next) => drag.update(encodeAtStart.current(next))}
+      onDragEnd={() => drag.end()}
+      onDragCancel={() => drag.cancel()}
+      onDragLost={() => drag.lost()}
+      onSubmit={(next, i) => {
+        const t = target(i);
+        void setFieldValue(
+          store,
+          entity.id,
+          t.path,
+          t.value(next),
+          `Set ${t.label}`,
+          fieldOpts(p.ctx, p.step),
+        );
+      }}
+    />
+  );
+}
+
+const scaleLock = createScaleLock();
+
+/** Scale: the ratio lock is kept for the editor session (default off), shared by every Scale row. */
+function ScaleRow({ ctx }: { ctx: EntityRowCtx }) {
+  const on = useSyncExternalStore(scaleLock.subscribe, scaleLock.get);
+  return (
+    <VectorRow
+      ctx={ctx}
+      base={['transform', 's']}
+      values={ctx.entity.transform.s}
+      label="Scale"
+      testId="inspector-transform-scale"
+      step={0.01}
+      precision={3}
+      lock={{ on, set: scaleLock.set }}
+    />
+  );
+}
+
 /** Rotation in Euler degrees (YXZ): the stored triple as it is (720 shows 720). */
 function RotationRow({ ctx }: { ctx: EntityRowCtx }) {
-  const r = ctx.entity.transform.r;
   return (
-    <Axes>
-      {AXES.map((n, i) => (
-        <Axis key={n} name={n}>
-          <SceneNumber
-            ctx={ctx}
-            path={['transform', 'r']}
-            value={r[i]!}
-            encode={(v) => rotationWithAxis(ctx.entity.transform.r, i, v)}
-            step={0.5}
-            precision={2}
-            label={`Rotation ${n}`}
-            testId={`inspector-transform-rotation-${n}`}
-          />
-        </Axis>
-      ))}
-    </Axes>
+    <VectorRow
+      ctx={ctx}
+      base={['transform', 'r']}
+      values={ctx.entity.transform.r}
+      label="Rotation"
+      testId="inspector-transform-rotation"
+      step={0.5}
+      precision={2}
+      whole
+    />
   );
 }
 
@@ -528,11 +611,10 @@ const FIXED_ROWS: Readonly<Record<string, EntityRowRender>> = {
   [ADD_COMPONENT_ROW]: (ctx) => <AddComponentRow ctx={ctx} />,
   'entity-name': (ctx) => <NameRow ctx={ctx} />,
   'transform-position': (ctx) => (
-    <VecRow
+    <VectorRow
       ctx={ctx}
       base={['transform', 't']}
       values={ctx.entity.transform.t}
-      names={AXES}
       label="Position"
       testId="inspector-transform-position"
       step={0.01}
@@ -540,18 +622,7 @@ const FIXED_ROWS: Readonly<Record<string, EntityRowRender>> = {
     />
   ),
   'transform-rotation': (ctx) => <RotationRow ctx={ctx} />,
-  'transform-scale': (ctx) => (
-    <VecRow
-      ctx={ctx}
-      base={['transform', 's']}
-      values={ctx.entity.transform.s}
-      names={AXES}
-      label="Scale"
-      testId="inspector-transform-scale"
-      step={0.01}
-      precision={3}
-    />
-  ),
+  'transform-scale': (ctx) => <ScaleRow ctx={ctx} />,
 };
 
 /**

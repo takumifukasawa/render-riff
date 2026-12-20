@@ -374,3 +374,61 @@ describe('Position X (a vernia-ui NumberField like every number field)', () => {
     expect(store.doc.undo).toHaveLength(1);
   });
 });
+
+describe('Scale (a kit VectorField with a ratio lock)', () => {
+  it('a locked drag of X scales all three in ONE undo step; the lock is off by default', () => {
+    Element.prototype.setPointerCapture ??= () => {};
+    const e = { ...lamp, transform: { ...lamp.transform, s: [1, 2, 4] } };
+    const store = createEditorScene('main', { version: 7, entities: [e] } as never);
+    const render = () => {
+      const entity = store.doc.scene.entities[0]!;
+      const sections = entitySectionSpecs(entity, getComponentSections(), appSceneRegistry).filter(
+        (s) => s.id === 'entity-transform',
+      );
+      const ctx: EntityRowCtx = { entity, store, readOnly: false };
+      act(() =>
+        root.render(
+          <>
+            {sections.flatMap((s) =>
+              s.rows.map((r) => (
+                <EntityRow
+                  key={`${s.id}/${r.key}`}
+                  section={s}
+                  rowKey={r.key}
+                  label={r.label}
+                  ctx={ctx}
+                />
+              )),
+            )}
+          </>,
+        ),
+      );
+    };
+    render();
+    const s = () => store.doc.scene.entities[0]!.transform.s;
+    const sx = () => field('inspector-transform-scale-x');
+    const chain = host.querySelector<HTMLElement>('[aria-pressed]')!;
+    expect(chain.getAttribute('aria-pressed')).toBe('false');
+    act(() => void chain.click());
+    render();
+    expect(chain.getAttribute('aria-pressed')).toBe('true');
+    const ptr = (type: string, clientX: number) => {
+      const ev = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, button: 0 });
+      Object.defineProperty(ev, 'pointerId', { value: 1 });
+      act(() => void sx().dispatchEvent(ev));
+    };
+    ptr('pointerdown', 0);
+    ptr('pointermove', 10);
+    ptr('pointermove', 30);
+    ptr('pointerup', 30);
+    render();
+    const [x, y, z] = s() as number[];
+    expect(x).not.toBe(1);
+    expect(y! / x!).toBeCloseTo(2, 5);
+    expect(z! / x!).toBeCloseTo(4, 5);
+    expect(store.doc.undo).toHaveLength(1);
+    undoEditorScene(store);
+    expect(s()).toEqual([1, 2, 4]);
+    act(() => void chain.click()); // back to off: the lock is session state, not a document
+  });
+});

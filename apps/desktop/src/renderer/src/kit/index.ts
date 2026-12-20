@@ -26,6 +26,7 @@ export { FieldRow, type FieldIds, type FieldRowProps } from './FieldRow';
 export { Section, type SectionProps } from './Section';
 export { ListRow, ListBox, type ListRowProps, type ListBoxProps } from './ListRow';
 export { NumberField, type NumberFieldProps } from './NumberField';
+export { VectorField, type VectorFieldProps } from './VectorField';
 export {
   decimalsOf,
   formatNumber,
