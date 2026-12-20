@@ -432,3 +432,23 @@ describe('Scale (a kit VectorField with a ratio lock)', () => {
     act(() => void chain.click()); // back to off: the lock is session state, not a document
   });
 });
+
+describe('Transform of a Mesh actor (R5)', () => {
+  it('Position / Rotation / Scale are kit VectorFields, Scale has the ratio lock', () => {
+    const cube: Entity = testEntity({
+      id: 'c',
+      name: 'Cube',
+      parent: null,
+      transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+      role: 'mesh',
+      sub: 'cube',
+      data: { color: [0.8, 0.8, 0.8] },
+      components: [],
+    });
+    renderRows([], cube);
+    for (const k of ['position', 'rotation', 'scale'])
+      for (const a of ['x', 'y', 'z'])
+        expect(field(`inspector-transform-${k}-${a}`).closest('.rr-vernia')).not.toBeNull();
+    expect(host.querySelectorAll('[aria-pressed]').length).toBeGreaterThan(0);
+  });
+});
