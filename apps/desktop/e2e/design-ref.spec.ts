@@ -117,6 +117,16 @@ test('design reference: popups (Select list, Menu, Tooltip, Dialog) match their 
     await expect(tip).toHaveScreenshot('popup-tooltip.png', SHOT);
     await g.keyboard.press('Escape');
 
+    // the ColorField picker popover (K3b): opened by the swatch, portaled to the body
+    await g.getByTestId('gallery-colorfield-swatch').click();
+    const picker = g.locator('.vn-color-popover');
+    await expect(picker).toBeVisible();
+    await blurPage(g);
+    await expect(picker).toHaveScreenshot('popup-color-picker.png', SHOT);
+    await picker.locator('[tabindex="0"]').first().focus(); // blurPage took the focus away
+    await g.keyboard.press('Escape');
+    await expect(picker).toHaveCount(0);
+
     await g.getByTestId('gallery-dialog-open').click();
     const dialog = g.getByTestId('gallery-dialog');
     await expect(dialog).toBeVisible();

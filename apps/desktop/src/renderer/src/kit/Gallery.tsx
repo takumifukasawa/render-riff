@@ -19,6 +19,8 @@ import {
   Menu,
   Notice,
   NumberField,
+  VectorField,
+  ColorField,
   ScrollArea,
   Section,
   Select,
@@ -127,6 +129,40 @@ const slug = (title: string) =>
     .replace(/\(.*\)/, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
+
+const VECTORS = [
+  { testId: 'gallery-vec2', label: 'Vector2', axes: ['x', 'y'], value: [1, 2] },
+  { testId: 'gallery-vec3', label: 'Vector3', axes: ['x', 'y', 'z'], value: [1, 2, 3] },
+  { testId: 'gallery-vec4', label: 'Vector4', axes: ['x', 'y', 'z', 'w'], value: [1, 2, 3, 4] },
+  {
+    testId: 'gallery-scale-locked',
+    label: 'Scale (lock on)',
+    axes: ['x', 'y', 'z'],
+    value: [1, 1, 1],
+    lock: true,
+  },
+  {
+    testId: 'gallery-scale-free',
+    label: 'Scale (lock off)',
+    axes: ['x', 'y', 'z'],
+    value: [1, 1, 1],
+    lock: false,
+  },
+  {
+    testId: 'gallery-vec3-disabled',
+    label: 'Vector3 (disabled)',
+    axes: ['x', 'y', 'z'],
+    value: [1, 2, 3],
+    disabled: true,
+  },
+] as {
+  testId: string;
+  label: string;
+  axes: string[];
+  value: number[];
+  lock?: boolean;
+  disabled?: boolean;
+}[];
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -584,6 +620,63 @@ export function PartsGallery() {
               <TimelinePlayhead />
             </div>
           </div>
+        </Card>
+        <Card title="VectorField (2-4 axes, ratio lock)">
+          {VECTORS.map((v) => (
+            <FieldRow key={v.testId} label={v.label}>
+              {() => (
+                <VectorField
+                  value={v.value}
+                  axes={v.axes}
+                  step={0.01}
+                  precision={2}
+                  label={v.label}
+                  testId={v.testId}
+                  disabled={v.disabled}
+                  lock={v.lock}
+                  onLockChange={v.lock === undefined ? undefined : noop}
+                  onDragStart={noop}
+                  onDrag={noop}
+                  onDragEnd={noop}
+                  onDragCancel={noop}
+                  onSubmit={noop}
+                />
+              )}
+            </FieldRow>
+          ))}
+        </Card>
+        <Card title="ColorField (swatch, hex, picker)">
+          <FieldRow label="Colour">
+            {() => (
+              <ColorField
+                label="Colour"
+                testId="gallery-colorfield"
+                value="#3b82f6"
+                onChange={noop}
+              />
+            )}
+          </FieldRow>
+          <FieldRow label="Invalid">
+            {() => (
+              <ColorField
+                label="Invalid colour"
+                testId="gallery-colorfield-invalid"
+                value="not-a-colour"
+                onChange={noop}
+              />
+            )}
+          </FieldRow>
+          <FieldRow label="Disabled">
+            {() => (
+              <ColorField
+                label="Locked colour"
+                testId="gallery-colorfield-disabled"
+                value="#3b82f6"
+                disabled
+                onChange={noop}
+              />
+            )}
+          </FieldRow>
         </Card>
       </div>
     </>

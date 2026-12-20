@@ -129,4 +129,44 @@ describe('VectorField: the kit contract over vernia-ui', () => {
     b.fire(b.el('z'), key('ArrowUp'));
     expect(b.log).toEqual([]);
   });
+
+  it('a lost pointer capture: onDragLost when given (Record mode), else onDragEnd (R412)', () => {
+    const a = mount({ onDragLost: () => void a.log.push('lost') });
+    a.drag('x', 30);
+    a.fire(a.el('x'), pointer('lostpointercapture', 30));
+    expect(a.log.filter((l) => l === 'lost')).toHaveLength(1);
+    expect(a.log).not.toContain('end');
+    expect(escapeClaimed()).toBe(false);
+    act(() => root.unmount());
+    root = createRoot(host);
+    const b = mount();
+    b.drag('x', 30);
+    b.fire(b.el('x'), pointer('lostpointercapture', 30));
+    expect(b.log.filter((l) => l === 'end')).toHaveLength(1);
+    expect(b.log).not.toContain('lost');
+  });
+
+  it('unmounting mid-drag releases the Escape claim and closes no transaction twice', () => {
+    const { log, drag } = mount();
+    drag('x', 30);
+    expect(escapeClaimed()).toBe(true);
+    act(() => root.unmount());
+    expect(escapeClaimed()).toBe(false);
+    // vernia-ui closes the open drag on unmount: exactly one end, no cancel
+    expect(log.filter((l) => l === 'end')).toHaveLength(1);
+    expect(log).not.toContain('cancel');
+    root = createRoot(host); // afterEach unmounts again
+  });
+
+  it('a locked drag + Escape: one cancel, no end, every component back at its start value', () => {
+    const { el, log, fire, drag, value } = mount({ lock: true });
+    drag('x', 30);
+    expect(value()[0]).not.toBe(1);
+    fire(el('x'), key('Escape'));
+    expect(log.filter((l) => l.startsWith('start'))).toEqual(['start(0)']);
+    expect(log.filter((l) => l === 'cancel')).toHaveLength(1);
+    expect(log).not.toContain('end');
+    expect(value()).toEqual([1, 2, 4]);
+    expect(escapeClaimed()).toBe(false);
+  });
 });

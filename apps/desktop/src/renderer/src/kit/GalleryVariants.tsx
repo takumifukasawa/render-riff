@@ -94,19 +94,9 @@ export function GalleryVariants() {
               disabled
               onChange={() => {}}
             />
-            <TextField aria-label={`Text ${size}`} size={size} defaultValue="text" />
-            <TextField
-              aria-label={`Text ${size} invalid`}
-              size={size}
-              defaultValue="invalid"
-              invalid
-            />
-            <TextField
-              aria-label={`Text ${size} disabled`}
-              size={size}
-              defaultValue="disabled"
-              disabled
-            />
+            <TextField aria-label={`Text ${size}`} defaultValue="text" />
+            <TextField aria-label={`Text ${size} invalid`} defaultValue="invalid" invalid />
+            <TextField aria-label={`Text ${size} disabled`} defaultValue="disabled" disabled />
           </Line>
         ))}
       </Matrix>
