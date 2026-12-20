@@ -79,7 +79,8 @@ describe('ui-lab pages render', () => {
     const hex = next!.querySelector<HTMLInputElement>('.vn-color-row input[aria-label="Tint"]')!;
     expect(hex.value).toBe('#0090ff');
     expect(next!.querySelector('.vn-color-row .vn-color-swatch')).not.toBeNull();
-    expect(cur!.querySelector('.vn-color-row')).toBeNull();
+    // K3: the kit's own ColorField (the current column) is vernia-ui's too
+    expect(cur!.querySelector('.vn-color-row')).not.toBeNull();
   });
 
   it('the next column shows disabled and invalid NumberField / Slider / ColorField rows (UL2a5)', () => {

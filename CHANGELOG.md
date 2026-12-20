@@ -25,6 +25,7 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 - The editor's look follows the design guideline sizes (K1): every control is 18 px tall in every layout, Show included (was 24 / 28 / 32 px, with larger Show targets), body text is 11 px, and the UI face is the bundled Geist (was Inter). The density levels are gone.
 - Buttons are vernia-ui 0.3.0 buttons inside (K4): the kit Button / IconButton keep their props; a pressed button shows an accent line under it (was a filled box), the border is gone, and `size` has no effect (one 18 px height).
+- Colour fields (the Inspector's colour properties and the Look editor's text / line colours) are vernia-ui's ColorField (K3): Enter or leaving the field commits a valid hex as one edit, Escape or text that is no colour restores the colour.
 
 ### Added
 
