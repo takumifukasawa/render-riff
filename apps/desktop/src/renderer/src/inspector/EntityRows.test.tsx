@@ -7,7 +7,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { POST_PROCESS_ACTOR, postProcessData, type Entity } from '@render-riff/scene';
 import { appSceneRegistry } from '../scene/app-registry';
-import { createEditorScene } from '../scene/scene-store';
+import { createEditorScene, undoEditorScene } from '../scene/scene-store';
 import { effectiveEntityOf } from '../scripts/script-overrides';
 import { entitySectionSpecs, SCRIPT_DRIVEN_ROW } from './entity-sections';
 import { EntityRow, getComponentSections, rotationWithAxis, type EntityRowCtx } from './EntityRows';
@@ -314,5 +314,62 @@ describe('kind switch and Remove in Play (V6R01)', () => {
     expect(off('inspector-remove-component-orbit')).toBe(true);
     renderAll([]);
     expect(off('inspector-remove-component-orbit')).toBe(false);
+  });
+});
+
+describe('Position X is the vernia-ui field (DG5)', () => {
+  it('one drag is one undo step; a key is one edit; Y stays the kit field', () => {
+    Element.prototype.setPointerCapture ??= () => {};
+    const store = createEditorScene('main', { version: 7, entities: [lamp] } as never);
+    const render = () => {
+      const entity = store.doc.scene.entities[0]!;
+      const sections = entitySectionSpecs(entity, getComponentSections(), appSceneRegistry).filter(
+        (s) => s.id === 'entity-transform',
+      );
+      const ctx: EntityRowCtx = { entity, store, readOnly: false };
+      act(() =>
+        root.render(
+          <>
+            {sections.flatMap((s) =>
+              s.rows.map((r) => (
+                <EntityRow
+                  key={`${s.id}/${r.key}`}
+                  section={s}
+                  rowKey={r.key}
+                  label={r.label}
+                  ctx={ctx}
+                />
+              )),
+            )}
+          </>,
+        ),
+      );
+    };
+    render();
+    const x = () => store.doc.scene.entities[0]!.transform.t[0];
+    const px = () => field('inspector-transform-position-x');
+    expect(px().closest('.vn')).not.toBeNull();
+    expect(field('inspector-transform-position-y').closest('.vn')).toBeNull();
+    const ptr = (type: string, clientX: number) => {
+      const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, button: 0 });
+      Object.defineProperty(e, 'pointerId', { value: 1 });
+      act(() => void px().dispatchEvent(e));
+    };
+    ptr('pointerdown', 0);
+    ptr('pointermove', 10);
+    ptr('pointermove', 20);
+    ptr('pointermove', 30);
+    ptr('pointerup', 30);
+    expect(x()).not.toBe(0);
+    expect(store.doc.undo).toHaveLength(1);
+    undoEditorScene(store);
+    expect(x()).toBe(0); // the value before the drag, in one step
+    render();
+    act(
+      () =>
+        void px().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })),
+    );
+    expect(x()).toBeCloseTo(0.1, 6);
+    expect(store.doc.undo).toHaveLength(1);
   });
 });
