@@ -170,7 +170,9 @@ export function PartsGallery() {
             <Button variant="ghost">Ghost</Button>
             <Button disabled>Disabled</Button>
             <Button aria-pressed="true">Pressed</Button>
-            <Button size="lg">Large</Button>
+            <Button variant="link">Link</Button>
+            <Button variant="ok">Ok</Button>
+            <Button variant="warn">Warn</Button>
           </Row>
           <Row>
             <IconButton label="Refresh" data-testid="gallery-icon-button">

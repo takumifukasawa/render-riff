@@ -105,8 +105,7 @@ textarea {
   overflow-y: hidden;
 }
 
-/* shared control surface */
-.rr-btn,
+/* shared control surface (Button is vernia-ui's `.vn-btn`: K4) */
 .rr-select,
 .rr-text,
 .rr-menu-trigger {
@@ -126,56 +125,24 @@ textarea {
 
 .rr-btn {
   /* a layout slot: never squeezed by a sibling's text (layout stability rule, decision 0017) */
-  flex: none;
   max-width: 100%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--vj-space-1);
-  cursor: pointer;
-  white-space: nowrap;
   user-select: none;
 }
-.rr-btn:is(:hover, [data-force~='hover']):not(:disabled),
+/* ok / warn: kit additions over vernia-ui's default variant (tokens only) */
+.vn .rr-btn.rr-btn-ok {
+  box-shadow: inset 0 0 0 var(--vj-border-w) var(--vj-state-ok-border);
+  background: var(--vj-state-ok-bg);
+  color: var(--vj-state-ok-fg);
+}
+.vn .rr-btn.rr-btn-warn {
+  box-shadow: inset 0 0 0 var(--vj-border-w) var(--vj-state-warn-border);
+  background: var(--vj-state-warn-bg);
+  color: var(--vj-state-warn-fg);
+}
 .rr-select:is(:hover, [data-force~='hover']):not(:disabled),
 .rr-menu-trigger:is(:hover, [data-force~='hover']):not(:disabled) {
   background: var(--vj-control-hover);
 }
-.rr-btn[data-variant='primary'] {
-  background: var(--vj-control-on);
-  color: var(--vj-control-on-fg);
-  border-color: var(--vj-control-border);
-}
-.rr-btn[data-variant='danger'] {
-  background: var(--vj-control-danger);
-  color: var(--vj-control-on-fg);
-}
-.rr-btn[data-variant='ok'] {
-  border-color: var(--vj-state-ok-border);
-  background: var(--vj-state-ok-bg);
-  color: var(--vj-state-ok-fg);
-}
-.rr-btn[data-variant='warn'] {
-  border-color: var(--vj-state-warn-border);
-  background: var(--vj-state-warn-bg);
-  color: var(--vj-state-warn-fg);
-}
-.rr-btn[data-variant='ghost'] {
-  background: transparent;
-  border-color: transparent;
-}
-.rr-btn[data-variant='ghost']:is(:hover, [data-force~='hover']):not(:disabled) {
-  background: var(--vj-control-hover);
-  border-color: var(--vj-control-border);
-}
-.rr-btn[aria-pressed='true'] {
-  background: var(--vj-control-on);
-  color: var(--vj-control-on-fg);
-}
-.rr-btn[aria-pressed='true'][data-variant='danger'] {
-  background: var(--vj-control-danger);
-}
-.rr-btn:disabled,
 .rr-select:disabled,
 .rr-text:disabled,
 .rr-menu-trigger:disabled {
@@ -212,10 +179,6 @@ textarea {
   justify-content: flex-start;
   overflow: hidden;
   text-align: left;
-}
-.rr-icon-btn {
-  padding: 0;
-  width: var(--vj-control-h);
 }
 
 /* scrub number (inspector NumberField: drag to change, click to type) */
@@ -1660,23 +1623,8 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
   vertical-align: middle;
 }
 
-/* Button variant `link`: a text-link button (a function id that jumps to the Code tab) */
-.rr-btn[data-variant='link'] {
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--vj-focus-ring);
-  text-align: left;
-  text-decoration: underline;
-  justify-content: flex-start;
-}
-.rr-btn[data-variant='link']:is(:hover, [data-force~='hover']):not(:disabled) {
-  background: transparent;
-  color: var(--vj-panel-fg);
-}
 /* Button variant `caption`: a window caption button of the designed title bar */
-.rr-btn[data-variant='caption'] {
+.vn .rr-btn.rr-btn-caption {
   width: var(--vj-size-caption);
   min-height: 0;
   padding: 0;
@@ -1686,12 +1634,10 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
   color: var(--vj-panel-fg);
   cursor: default;
 }
-.rr-btn[data-variant='caption']:is(:hover, [data-force~='hover']):not(:disabled) {
+.vn .rr-btn.rr-btn-caption:is(:hover, [data-force~='hover']):not(:disabled) {
   background: var(--vj-control-hover);
 }
-.rr-btn[data-variant='caption'][data-kind='close']:is(:hover, [data-force~='hover']):not(
-    :disabled
-  ) {
+.vn .rr-btn.rr-btn-caption[data-kind='close']:is(:hover, [data-force~='hover']):not(:disabled) {
   background: var(--vj-control-danger-hover);
   color: var(--vj-control-on-fg);
 }
@@ -1992,7 +1938,9 @@ button.rr-tree-toggle {
 
 /* Show deck: fader cards, bank grids, the reserved places (UI03) */
 /* Button variant `card`: a bordered card that is one button (a Show deck fader) */
-.rr-btn[data-variant='card'] {
+.vn .rr-btn.rr-btn-card {
+  height: auto;
+  box-shadow: inset 0 0 0 var(--vj-border-w) var(--vj-control-border);
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -2008,18 +1956,19 @@ button.rr-tree-toggle {
   white-space: normal;
   cursor: default;
 }
-.rr-btn[data-variant='card']:not(:disabled) {
+.vn .rr-btn.rr-btn-card:not(:disabled) {
   cursor: pointer;
 }
-.rr-btn[data-variant='card'][aria-pressed='true'] {
+.vn .rr-btn.rr-btn-card[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 var(--vj-border-w) var(--vj-control-border);
   background: var(--vj-control-bg);
   color: inherit;
 }
-.rr-btn[data-variant='card'][aria-pressed='true']:is(:hover, [data-force~='hover']):not(:disabled) {
+.vn .rr-btn.rr-btn-card[aria-pressed='true']:is(:hover, [data-force~='hover']):not(:disabled) {
   background: var(--vj-control-hover);
 }
-.rr-btn[data-variant='card'][data-learning] {
-  border-color: var(--vj-state-warn-border);
+.vn .rr-btn.rr-btn-card[data-learning] {
+  box-shadow: inset 0 0 0 var(--vj-border-w) var(--vj-state-warn-border);
 }
 .rr-fader-meter {
   position: relative;
