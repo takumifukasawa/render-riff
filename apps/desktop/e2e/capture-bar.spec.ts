@@ -1,6 +1,7 @@
-// V03 (review M5, decision 0013): the capture bar's controls have a visible edge (a border >= 3:1
-// against the bar) in both layouts, and are >= 18 px high in Show (K1: one 18 px height; was 32). Before V03 they were dark grey
-// fills (1.23:1) about 20 px high.
+// V03 (review M5, decision 0013, amended 2026-12-20 by K4F): the capture bar's controls follow the
+// design guideline (tokens.md): value text vs the control's own fill >= 4.5:1, the keyboard focus
+// ring >= 3:1 against the bar and >= 1 px wide. No 3:1 border any more (fills are ~1.2:1).
+// Heights: one 18 px control height in every layout (K1).
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { activateTab, toLayout, uiLayout } from './ui';
@@ -9,44 +10,92 @@ const bar = (p: Page) => p.locator('[data-slot="capture-controls"]');
 /** U08: the clip playback moved from the bar into the Source panel. */
 const source = (p: Page) => p.locator('[data-slot="source-panel"]');
 
-/** Each visible control of the bar (or `root`): its border contrast against it and its height. */
-function measure(p: Page, root: Locator = bar(p)) {
-  return root.evaluate((root) => {
-    const rgb = (s: string): [number, number, number] | null => {
-      const m = /^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)$/.exec(s);
-      if (!m || (m[4] !== undefined && Number(m[4]) < 1)) return null;
-      return [Number(m[1]), Number(m[2]), Number(m[3])];
-    };
-    const lum = (c: [number, number, number]) => {
-      const l = c.map((v) => {
-        const x = v / 255;
-        return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
-      });
-      return 0.2126 * l[0]! + 0.7152 * l[1]! + 0.0722 * l[2]!;
-    };
-    const ratio = (a: [number, number, number], b: [number, number, number]) => {
-      const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
-      return (hi! + 0.05) / (lo! + 0.05);
-    };
-    const barBg = rgb(getComputedStyle(root).backgroundColor);
-    const out: { name: string; border: number | null; height: number }[] = [];
-    for (const el of root.querySelectorAll<HTMLElement>(
-      'button:not([role="checkbox"]), select, input[type="range"]',
-    )) {
-      const r = el.getBoundingClientRect();
-      if (r.width === 0 || r.height === 0) continue;
-      const cs = getComputedStyle(el);
-      const color = rgb(cs.borderTopColor);
-      const border =
-        parseFloat(cs.borderTopWidth) >= 1 && color && barBg ? ratio(color, barBg) : null;
-      const name = el.dataset['slot'] ?? el.getAttribute('aria-label') ?? el.textContent ?? '';
-      out.push({ name: `${el.tagName.toLowerCase()} ${name.trim()}`, border, height: r.height });
-    }
-    return out;
-  });
+const CONTROLS = 'button:not([role="checkbox"]), select, input[type="range"]';
+
+/** Each visible control of `root`: height, enabled text vs own fill, and (after focusing) ring vs `root` bg. */
+async function measure(p: Page, root: Locator = bar(p)) {
+  const n = await root.locator(CONTROLS).count();
+  const out: {
+    name: string;
+    height: number;
+    disabled: boolean;
+    text: number | null;
+    ring: number | null;
+    ringWidth: number;
+  }[] = [];
+  for (let i = 0; i < n; i++) {
+    const el = root.locator(CONTROLS).nth(i);
+    if (!(await el.isVisible())) continue;
+    // keyboard-style focus: a key press first makes the next .focus() match :focus-visible
+    await p.keyboard.press('Shift');
+    await el.focus();
+    out.push(
+      await el.evaluate(
+        (el, rootEl) => {
+          const rgb = (s: string): [number, number, number, number] | null => {
+            const m = /^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)$/.exec(s);
+            return m
+              ? [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])]
+              : null;
+          };
+          const lum = (c: number[]) => {
+            const l = c.slice(0, 3).map((v) => {
+              const x = v! / 255;
+              return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+            });
+            return 0.2126 * l[0]! + 0.7152 * l[1]! + 0.0722 * l[2]!;
+          };
+          const ratio = (a: number[], b: number[]) => {
+            const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y! - x!);
+            return (hi! + 0.05) / (lo! + 0.05);
+          };
+          /** the first opaque background walking up from `from` */
+          const bgOf = (from: Element | null) => {
+            for (let e = from; e; e = e.parentElement) {
+              const c = rgb(getComputedStyle(e).backgroundColor);
+              if (c && c[3] === 1) return c;
+            }
+            return null;
+          };
+          const cs = getComputedStyle(el);
+          const r = el.getBoundingClientRect();
+          const fg = rgb(cs.color);
+          const fill = bgOf(el);
+          const disabled = (el as HTMLButtonElement).disabled === true;
+          const text = fg && fill && el.tagName !== 'INPUT' ? ratio(fg, fill) : null;
+          const ringColor = rgb(cs.outlineColor);
+          const ringWidth = cs.outlineStyle === 'none' ? 0 : parseFloat(cs.outlineWidth);
+          const bg = bgOf(rootEl);
+          const name =
+            (el as HTMLElement).dataset['slot'] ??
+            el.getAttribute('aria-label') ??
+            el.textContent ??
+            '';
+          return {
+            name: `${el.tagName.toLowerCase()} ${name.trim()}`,
+            height: r.height,
+            disabled,
+            text,
+            ring: ringColor && bg && ringWidth > 0 ? ratio(ringColor, bg) : null,
+            ringWidth,
+          };
+        },
+        await root.elementHandle(),
+      ),
+    );
+  }
+  return out;
 }
 
-test('capture bar buttons and the clip select have a >= 3:1 border (both layouts)', async ({
+/** The text rule (enabled controls) and the focus-ring rule (every control that can take focus). */
+function violations(controls: Awaited<ReturnType<typeof measure>>) {
+  return {
+    text: controls.filter((c) => !c.disabled && c.text !== null && c.text < 4.5),
+    ring: controls.filter((c) => !c.disabled && (c.ring === null || c.ring < 3 || c.ringWidth < 1)),
+  };
+}
+
+test('capture bar controls: text vs own fill >= 4.5:1 and a >= 3:1 focus ring (both layouts)', async ({
   hook,
 }) => {
   const { editor } = hook;
@@ -59,8 +108,9 @@ test('capture bar buttons and the clip select have a >= 3:1 border (both layouts
       // Production: conn, Record (U08: the clip select / Play / Stop / Pause are in the Source
       // panel, checked below); Show (V02): only Record / Stop rec
       expect(controls.length, layout).toBeGreaterThanOrEqual(layout === 'production' ? 2 : 1);
-      const bad = controls.filter((c) => c.border === null || c.border < 3);
-      expect(bad, layout).toEqual([]);
+      const v = violations(controls);
+      expect(v.text, `${layout} text`).toEqual([]);
+      expect(v.ring, `${layout} focus ring`).toEqual([]);
     }
   } finally {
     await toLayout(editor, was);
@@ -85,7 +135,7 @@ test('capture bar targets are the 18 px control height in both layouts (K1)', as
   }
 });
 
-test('U08: the Source panel buttons have a >= 3:1 border and are >= 18 px high (Production, K1)', async ({
+test('U08: the Source panel buttons: text >= 4.5:1, focus ring >= 3:1, >= 18 px high (Production)', async ({
   hook,
 }) => {
   const { editor } = hook;
@@ -99,7 +149,9 @@ test('U08: the Source panel buttons have a >= 3:1 border and are >= 18 px high (
     );
     // Live / Recorded clip / None, Play, Pause, Stop, Refresh (+ one per recording)
     expect(controls.length).toBeGreaterThanOrEqual(7);
-    expect(controls.filter((c) => c.border === null || c.border < 3)).toEqual([]);
+    const v = violations(controls);
+    expect(v.text).toEqual([]);
+    expect(v.ring).toEqual([]);
     expect(controls.filter((c) => c.height < 18)).toEqual([]);
   } finally {
     await activateTab(editor, 'Project');
