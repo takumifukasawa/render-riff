@@ -13,6 +13,7 @@
 import { NumberField as VnNumberField, stepSize, tidy, type DragEnd } from 'vernia-ui';
 import { useEffect, useLayoutEffect, useReducer, useRef } from 'react';
 import { addEscapeClaim } from './escape-claims';
+import { Tooltip } from './Tooltip';
 
 export type NumberFieldProps = {
   value: number;
@@ -22,7 +23,7 @@ export type NumberFieldProps = {
   precision: number;
   /** Accessible name (e.g. "Position x"). */
   label: string;
-  /** Unused: vernia-ui shows its own native tooltip (decision 0041). */
+  /** Hint text: the kit Tooltip (`data-tip` on the element vernia-ui renders), like Button's `tip`. */
   tip?: string;
   testId: string;
   disabled?: boolean;
@@ -66,7 +67,7 @@ export function NumberField(p: NumberFieldProps) {
     else (p.onDragLost ?? p.onDragEnd)(); // 0031 D6: a record drag cancels on a lost capture
   };
 
-  return (
+  const field = (
     <div
       ref={root}
       className="rr-vernia"
@@ -91,4 +92,6 @@ export function NumberField(p: NumberFieldProps) {
       />
     </div>
   );
+  // the kit Tooltip (data-tip on the wrapper), not vernia-ui's native title
+  return p.tip ? <Tooltip text={p.tip}>{field}</Tooltip> : field;
 }

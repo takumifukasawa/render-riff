@@ -127,7 +127,7 @@ function Notices({ kind, text }: { kind: 'error' | 'ask'; text: string }) {
     else void askSceneIn(n, text, 'Open anyway');
     return n;
   }, [kind, text]);
-  return <SceneNoticeStrip large={false} notices={notices} />;
+  return <SceneNoticeStrip notices={notices} />;
 }
 
 function setConsole(text: string): void {

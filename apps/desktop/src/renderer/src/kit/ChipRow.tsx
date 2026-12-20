@@ -34,8 +34,6 @@ export type ChipRowProps = {
   testId?: string;
   /** `data-slot` of the row (the More button gets `<slot>-more`). */
   slot?: string;
-  /** Row height class of the chips' size (`lg` for the Show targets). */
-  size?: 'md' | 'lg';
 };
 
 const TONE_VARIANT = { idle: 'default', ok: 'default', warn: 'warn', error: 'danger' } as const;
@@ -91,7 +89,6 @@ export function ChipRow(p: ChipRowProps) {
     <div
       className="rr-chip-row"
       data-slot={p.slot}
-      data-size={p.size}
       role="status"
       aria-label={p['aria-label']}
       data-testid={p.testId}
@@ -135,7 +132,7 @@ export function ChipRow(p: ChipRowProps) {
                 {i.render(true, true)}
               </span>
             ))}
-            <span className="rr-btn" data-size={p.size ?? 'md'} data-variant="default">
+            <span className="rr-btn" data-variant="default">
               {moreText(n)}
             </span>
           </div>

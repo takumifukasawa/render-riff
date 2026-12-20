@@ -834,7 +834,6 @@ export function ProjectPanel({
     editing?.path === item.path ? (
       <TextField
         ref={renameRef}
-        size="sm"
         invalid={editing.problem !== null}
         aria-label={`New name for ${item.name}`}
         aria-describedby={editing.problem ? 'project-op-error' : undefined}

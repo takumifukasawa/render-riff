@@ -13,12 +13,10 @@ export type TextFieldProps = Omit<
   /** `numeric` = a decimal keypad hint; the value is still text (parse with kit/slider-model). */
   numeric?: boolean;
   invalid?: boolean;
-  /** No effect since K4: one control height (18 px). Kept so callers compile. */
-  size?: 'sm' | 'md' | 'lg';
 };
 
 export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(function TextField(
-  { numeric, invalid, size: _size, className, ...rest }, // eslint-disable-line @typescript-eslint/no-unused-vars
+  { numeric, invalid, className, ...rest },
   ref,
 ) {
   return (
