@@ -1471,6 +1471,47 @@ function ScriptChangedRow() {
   );
 }
 
+/**
+ * K3b: a colour prop. A picker drag (plane / hue / H S V) is one coalescing transaction (live in
+ * the output, one undo step at its end, Escape cancels); typing, an arrow key and a recent colour
+ * are one step each.
+ */
+function PropColor(p: {
+  ctx: EntityRowCtx;
+  path: ScenePath;
+  value: unknown;
+  label: string;
+  testId: string;
+}) {
+  const drag = useFieldDrag();
+  const { store, entity } = p.ctx;
+  return (
+    <ColorField
+      label={p.label}
+      testId={p.testId}
+      value={hexOfColor(Array.isArray(p.value) ? p.value : [])}
+      disabled={fieldReadOnly(p.ctx, p.path)}
+      onChange={(hex) =>
+        void setFieldValue(
+          store,
+          entity.id,
+          p.path,
+          colorOfHex(hex),
+          `Set ${p.label}`,
+          fieldOpts(p.ctx),
+        )
+      }
+      onDragStart={() =>
+        drag.begin(beginFieldDrag(store, entity.id, p.path, `Drag ${p.label}`, fieldOpts(p.ctx)))
+      }
+      onDrag={(hex) => drag.update(colorOfHex(hex))}
+      onDragEnd={() => drag.end()}
+      onDragCancel={() => drag.cancel()}
+      onDragLost={() => drag.lost()}
+    />
+  );
+}
+
 /** SB03: a string prop: typed, Enter / blur sets it (one undo step), Escape reverts. */
 function PropText(p: {
   ctx: EntityRowCtx;
@@ -1672,15 +1713,7 @@ function PropControl({ ctx, type, meta }: { ctx: EntityRowCtx; type: string; met
         />
       );
     case 'color':
-      return (
-        <ColorField
-          label={label}
-          testId={testId}
-          value={hexOfColor(Array.isArray(v) ? v : [])}
-          disabled={readOnly}
-          onChange={(hex) => set(colorOfHex(hex))}
-        />
-      );
+      return <PropColor ctx={ctx} path={path} value={v} label={label} testId={testId} />;
     case 'ref':
       return (
         <EntityPick

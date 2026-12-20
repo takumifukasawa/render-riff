@@ -1,12 +1,18 @@
 /**
  * ColorField (UI06; K3: inside it is vernia-ui's ColorField). A colour as `#rrggbb` text with a
  * swatch, no native colour input (decision 0017): Enter / blur commits a valid hex (one onChange,
- * so one undo step), Escape restores the committed colour. vernia-ui keeps an invalid text on
- * screen after Enter / blur; the kit contract restores the colour, so Enter on junk or leaving the
- * field remounts the vernia part (its typed state resets). The test ids sit on the input and the swatch.
+ * so one undo step), Escape restores the committed colour, text that is no colour is dropped on
+ * Enter / blur (vernia-ui `invalidCommit="revert"`). K3b: the swatch opens vernia-ui's picker
+ * popover (portaled, so the Inspector's scroll does not clip it). A picker drag is one transaction
+ * when the owner passes the drag callbacks (like NumberField: onDragStart -> onDrag... -> onDragEnd /
+ * onDragCancel / onDragLost); without them every change is an onChange. An arrow key or a
+ * recent-colour click is one onChange. While the popover is open it holds the Escape claim (FX1),
+ * so the first Escape closes it (restoring the colour at open) and does not deselect. The test ids
+ * sit on the input and the swatch.
  */
-import { useLayoutEffect, useRef, useState } from 'react';
-import { ColorField as VerniaColorField, parseOpaqueColor } from 'vernia-ui';
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import { ColorField as VerniaColorField, type DragEnd } from 'vernia-ui';
+import { addEscapeClaim } from './escape-claims';
 
 /** `#rgb` / `#rrggbb` (with or without `#`) as lower-case `#rrggbb`; anything else = null. */
 export function parseHexColor(text: string): string | null {
@@ -23,11 +29,20 @@ export type ColorFieldProps = {
   label: string;
   testId?: string;
   disabled?: boolean;
+  /** A picker drag (plane / hue / H S V) as one transaction; all optional (see the file note). */
+  onDragStart?: () => void;
+  onDrag?: (hex: string) => void;
+  onDragEnd?: () => void;
+  onDragCancel?: () => void;
+  /** The pointer capture was taken away mid-drag. Absent: `onDragEnd`. */
+  onDragLost?: () => void;
 };
 
 export function ColorField(p: ColorFieldProps) {
-  const [epoch, setEpoch] = useState(0);
   const ref = useRef<HTMLSpanElement>(null);
+  const dragging = useRef(false);
+  // FX1: the picker popover is portaled to the body; while it is open, Escape is its own
+  useEffect(() => addEscapeClaim(() => document.querySelector('.vn-color-popover') !== null), []);
   useLayoutEffect(() => {
     const row = ref.current;
     if (!row) return;
@@ -39,25 +54,46 @@ export function ColorField(p: ColorFieldProps) {
     set(row.querySelector('input'), p.testId);
     set(row.querySelector('.vn-color-swatch'), p.testId ? `${p.testId}-swatch` : undefined);
   });
+  const end = (how: DragEnd) => {
+    if (!dragging.current) return;
+    dragging.current = false;
+    if (how === 'commit') p.onDragEnd?.();
+    else if (how === 'cancel') p.onDragCancel?.();
+    else (p.onDragLost ?? p.onDragEnd)?.();
+  };
   return (
     <span
       ref={ref}
       className="rr-color-field"
       onKeyDown={(e) => {
-        // runs after vernia-ui's own handler: an Enter on text that is no colour restores it
-        if (e.key === 'Enter' && e.target instanceof HTMLInputElement)
-          if (parseOpaqueColor(e.target.value) === null) setEpoch((n) => n + 1);
-      }}
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setEpoch((n) => n + 1);
+        // the swatch keeps focus after a click, outside the popover: hand its Escape to the popover
+        if (e.key !== 'Escape' || e.defaultPrevented) return;
+        const pop = document.querySelector<HTMLElement>('.vn-color-popover');
+        if (!pop) return;
+        e.preventDefault();
+        e.stopPropagation();
+        pop.querySelector<HTMLElement>('[tabindex="0"]')?.focus();
+        pop
+          .querySelector<HTMLElement>('[tabindex="0"]')
+          ?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       }}
     >
       <VerniaColorField
-        key={epoch}
         label={p.label}
         disabled={p.disabled}
         value={p.value}
-        onChange={p.onChange}
+        invalidCommit="revert"
+        picker
+        onChange={(hex) => {
+          if (dragging.current && p.onDrag) p.onDrag(hex);
+          else p.onChange(hex);
+        }}
+        onDragStart={() => {
+          if (!p.onDragStart) return;
+          dragging.current = true;
+          p.onDragStart();
+        }}
+        onDragEnd={end}
       />
     </span>
   );

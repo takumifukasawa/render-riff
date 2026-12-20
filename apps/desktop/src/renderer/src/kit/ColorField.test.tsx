@@ -4,7 +4,8 @@
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ColorField, parseHexColor } from './ColorField';
+import { ColorField, parseHexColor, type ColorFieldProps } from './ColorField';
+import { escapeClaimed } from './escape-claims';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -20,7 +21,7 @@ afterEach(() => {
   host.remove();
 });
 
-function mount(value = '#102030') {
+function mount(value = '#102030', extra: Partial<ColorFieldProps> = {}) {
   const log: string[] = [];
   act(() =>
     root.render(
@@ -29,6 +30,7 @@ function mount(value = '#102030') {
         label: 'Tint',
         testId: 'tint',
         onChange: (h) => log.push(h),
+        ...extra,
       }),
     ),
   );
@@ -90,5 +92,124 @@ describe('ColorField (vernia-ui inside)', () => {
     blur(input);
     expect(host.querySelector<HTMLInputElement>('[data-testid="tint"]')!.value).toBe('#102030');
     expect(log).toEqual([]);
+  });
+
+  it('opens the picker from the swatch and holds the Escape claim while it is open', () => {
+    mount();
+    expect(escapeClaimed()).toBe(false);
+    const sw = host.querySelector<HTMLButtonElement>('[data-testid="tint-swatch"]')!;
+    expect(sw.tagName).toBe('BUTTON');
+    act(() => sw.click());
+    expect(document.querySelector('.vn-color-popover')).not.toBeNull();
+    expect(escapeClaimed()).toBe(true);
+  });
+  it('Escape in the picker restores the colour at open (one change) and closes it', () => {
+    // controlled: the owner shows each change (vernia-ui does not re-send an unchanged value)
+    const log: string[] = [];
+    const render = (value: string) =>
+      act(() =>
+        root.render(
+          createElement(ColorField, {
+            value,
+            label: 'Tint',
+            testId: 'tint',
+            onChange: (h) => {
+              log.push(h);
+              render(h);
+            },
+          }),
+        ),
+      );
+    render('#102030');
+    act(() => host.querySelector<HTMLButtonElement>('[data-testid="tint-swatch"]')!.click());
+    const pop = document.querySelector<HTMLElement>('.vn-color-popover')!;
+    // an arrow key on the plane is one step (one onChange)
+    const plane = pop.querySelector<HTMLElement>('.vn-color-pick-strip')!;
+    act(() => plane.focus());
+    act(() => {
+      plane.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'ArrowRight',
+          code: 'ArrowRight',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(log.length).toBe(1);
+    act(() => {
+      plane.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+    });
+    expect(log[log.length - 1]).toBe('#102030');
+    expect(log.length).toBe(2);
+    expect(document.querySelector('.vn-color-popover')).toBeNull();
+    expect(escapeClaimed()).toBe(false);
+  });
+  it('a plane drag is one transaction: start, updates, end (no plain onChange)', () => {
+    const calls: string[] = [];
+    const { log } = mount('#102030', {
+      onDragStart: () => calls.push('start'),
+      onDrag: (h) => calls.push(`drag ${h}`),
+      onDragEnd: () => calls.push('end'),
+      onDragCancel: () => calls.push('cancel'),
+    });
+    act(() => host.querySelector<HTMLButtonElement>('[data-testid="tint-swatch"]')!.click());
+    const plane = document.querySelector<HTMLElement>('.vn-color-plane')!;
+    plane.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100 }) as DOMRect;
+    plane.setPointerCapture = () => {};
+    plane.releasePointerCapture = () => {};
+    const ptr = (type: string, x: number, y: number) =>
+      act(() => {
+        const e = new MouseEvent(type, { clientX: x, clientY: y, bubbles: true, button: 0 });
+        Object.defineProperty(e, 'pointerId', { value: 1 });
+        plane.dispatchEvent(e);
+      });
+    ptr('pointerdown', 20, 20);
+    ptr('pointermove', 60, 40);
+    ptr('pointermove', 80, 50);
+    ptr('pointerup', 80, 50);
+    expect(calls[0]).toBe('start');
+    expect(calls[calls.length - 1]).toBe('end');
+    expect(calls.filter((c) => c === 'start').length).toBe(1);
+    expect(calls.filter((c) => c.startsWith('drag')).length).toBeGreaterThan(0);
+    expect(log).toEqual([]);
+  });
+
+  it('Escape while the swatch still has focus closes the picker and restores the colour', () => {
+    const log: string[] = [];
+    const render = (value: string) =>
+      act(() =>
+        root.render(
+          createElement(ColorField, {
+            value,
+            label: 'Tint',
+            testId: 'tint',
+            onChange: (h) => {
+              log.push(h);
+              render(h);
+            },
+          }),
+        ),
+      );
+    render('#102030');
+    const sw = host.querySelector<HTMLButtonElement>('[data-testid="tint-swatch"]')!;
+    act(() => sw.click());
+    act(() => {
+      document
+        .querySelector('.vn-color-pick-strip')!
+        .dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }),
+        );
+    });
+    act(() => {
+      sw.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+    });
+    expect(document.querySelector('.vn-color-popover')).toBeNull();
+    expect(log[log.length - 1]).toBe('#102030');
   });
 });
