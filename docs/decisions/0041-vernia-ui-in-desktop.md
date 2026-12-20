@@ -1,0 +1,29 @@
+# 0041: vernia-ui in the desktop app, one field first (Inspector Position X)
+
+- Date: 2026-12-20
+- Status: adopted (DG5 of [design-guidelines](../plans/active/design-guidelines.md); the scope, one field at 28 px in the desktop face, is the user's, 2026-12-20)
+- Related: 0013 (Inspector sizes, 28 px), 0017 (kit-only controls, tokens), 0031 D6 (a record drag cancels on a lost capture), 0034 FX1 (Escape claims), 0038 (the input kit package)
+
+## Context
+
+- vernia-ui (npm, `^0.2.0`) holds the inputs that ui-lab compared with the desktop kit. 0.2.0 added `onDragStart` / `onDragEnd('commit' | 'cancel' | 'lost')`, which the desktop owners need for one undo step per drag and for Record mode.
+- `scripts/check-package-deps.mjs` STANDALONE limited vernia-ui to apps/ui-lab. The desktop's checks (native / hand-made controls, raw values, layout stability, UA defaults) allow controls and raw values only in `kit/`.
+- The plan is one field first (DG5), then the whole kit (DG6), so the theme connection and the isolation are tried on something small.
+
+## Decision
+
+1. `apps/desktop` depends on `vernia-ui` (`dependencies`, like react and the other bundled renderer libraries; the X1-7 rule is only about `@render-riff/*`). STANDALONE consumers: apps/ui-lab and apps/desktop.
+2. The desktop uses vernia-ui only through the kit part `kit/VerniaNumberField.tsx`. It takes the kit `NumberFieldProps` and maps them: `onDragStart` → onDragStart; `onChange` during a drag → onDrag; `onChange` outside a drag (keys, ◂ ▸, typed) → onSubmit (not when the value is unchanged, as the kit field); `onDragEnd('commit')` → onDragEnd, `'cancel'` → onDragCancel (after vernia-ui's onChange with the start value), `'lost'` → onDragLost ?? onDragEnd. Snap = 10 key steps (Position: ↑ 0.1, snap 1). While a drag runs it holds an Escape claim (FX1). It puts `data-testid` (and `data-typing`) on the element vernia-ui shows, so tests address it like the kit field.
+3. Only Inspector → Transform → Position X uses it (`EntityRows.tsx` `VecRow` `firstField`); Y, Z and every other field stay the kit `NumberField`. That axis row is a `<div>`, not a `<label>` (a label would press vernia-ui's ◂ button on a click on the axis name).
+4. Theme: the wrapper element is the theme root (class `vn`, `--vn-*` from `createTheme({ opticalY: 0 })` with vernia-ui's default colours), and the size and face variables point at the desktop tokens (`--vj-control-h`, `--vj-text-size`, `--vj-space-2`, `--vj-radius-control`, `--vj-ring-w`, `--vj-font-ui`), so the field is 28 px in Inter like its neighbours and follows density and presets. `vernia-ui/styles.css` is imported in `index.css` in `layer(vernia)`: the kit's unlayered rules (focus ring) win, and vernia-ui's rules only match `vn` / `vn-` classes.
+
+## Rejected
+
+- Theme root on `<html>` (as ui-lab): needed only for a part that portals to `<body>`; vernia-ui 0.2.0's NumberField does not. On `<html>`, `.vn { font-size; font-family }` would be one layer rule away from the page's own, so every later kit rule would have to keep winning.
+- Using vernia-ui directly in `inspector/`: the desktop checks allow controls only in `kit/`, and the owner code would need a second callback contract.
+- Swapping all three axes or all number fields: DG5 is meant to show the difference of the interaction on one field before DG6 decides the kit.
+
+## Consequences / when to redo
+
+- DG6 (the whole kit) revisits the root (one theme root on `<html>` once many parts use it, or a part that portals), decision 0013's 28 px and the bundled Geist.
+- The tooltip of the field is vernia-ui's native `title` (the kit's `tip` prop is not shown).

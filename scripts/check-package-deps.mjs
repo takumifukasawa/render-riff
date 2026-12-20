@@ -9,8 +9,8 @@
 //     (the package graph, decision 0030 §2 / §4 C7).
 //  5. (X1-7) apps/desktop `dependencies` (also optional / peer, RX1) lists no @render-riff/* package
 //     (they are bundled: devDependencies).
-//  6. (K1) standalone libraries (STANDALONE): only the listed workspaces use them (vernia-ui: only
-//     apps/ui-lab until the desktop step DG5; decision 0038). vernia-ui now comes from npm, so the
+//  6. (K1) standalone libraries (STANDALONE): only the listed workspaces use them (vernia-ui:
+//     apps/ui-lab and, since DG5, apps/desktop; decisions 0038, 0041). vernia-ui now comes from npm, so the
 //     rule "imports only react and its own files" applies only if it is a workspace again; its own
 //     repository enforces that for the published package.
 // Usage: node scripts/check-package-deps.mjs [repoRoot]   (exit 1 with a fix hint per violation)
@@ -59,7 +59,7 @@ export const RUNTIME_ALLOWLIST = {
 // their library code may import (besides their own files); `consumers` = the only workspace
 // directories that may import them.
 export const STANDALONE = {
-  'vernia-ui': { deps: ['react'], consumers: ['apps/ui-lab'] },
+  'vernia-ui': { deps: ['react'], consumers: ['apps/ui-lab', 'apps/desktop'] },
 };
 
 // import ... from 'x' | export ... from 'x' | import 'x' | import('x') | import(`x`) | require('x')

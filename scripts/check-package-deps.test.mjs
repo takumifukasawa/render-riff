@@ -228,8 +228,11 @@ describe('standalone library vernia-ui (K1, decision 0038)', () => {
     return root;
   }
 
-  it('declares react as its only dependency and apps/ui-lab as its only user', () => {
-    expect(STANDALONE[LIB]).toEqual({ deps: ['react'], consumers: ['apps/ui-lab'] });
+  it('declares react as its only dependency and apps/ui-lab and apps/desktop as its users (DG5)', () => {
+    expect(STANDALONE[LIB]).toEqual({
+      deps: ['react'],
+      consumers: ['apps/ui-lab', 'apps/desktop'],
+    });
   });
 
   it('passes react and its own files', () => {
@@ -265,7 +268,7 @@ describe('standalone library vernia-ui (K1, decision 0038)', () => {
     ).toBe(true);
   });
 
-  it('only apps/ui-lab may import it, by name or by path', () => {
+  it('only its listed users may import it, by name or by path', () => {
     const root = withRiff('export {};\n', {
       'apps/ui-lab': {
         name: '@render-riff/ui-lab',
@@ -274,15 +277,21 @@ describe('standalone library vernia-ui (K1, decision 0038)', () => {
       'apps/desktop': {
         name: '@render-riff/desktop',
         deps: { [LIB]: '*' },
+        src: "import { x } from 'vernia-ui';\n",
+      },
+      'apps/other': {
+        name: '@render-riff/other',
+        deps: { [LIB]: '*' },
         src: "import { x } from 'vernia-ui';\nimport { y } from '../../../packages/vernia-ui/src/theme';\n",
       },
     });
     const v = standaloneConsumerViolations(root);
     expect(v).toHaveLength(3);
-    expect(v[0]).toContain('apps/desktop/package.json: vernia-ui is listed under dependencies');
+    expect(v[0]).toContain('apps/other/package.json: vernia-ui is listed under dependencies');
     expect(v[1]).toContain("import 'vernia-ui'");
     expect(v[2]).toContain("import '../../../packages/vernia-ui/src/theme'");
-    for (const line of v) expect(line).toContain('only apps/ui-lab may use vernia-ui');
+    for (const line of v)
+      expect(line).toContain('only apps/ui-lab, apps/desktop may use vernia-ui');
   });
 
   it('a vitest.config file may import devDependencies, like vite.config (K1)', () => {
