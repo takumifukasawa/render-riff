@@ -488,3 +488,14 @@ body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup:is(.rr-lis
   background: var(--vn-warning);
   color: #111113;
 }
+
+/* DG2: the kit's global :focus-visible ring is unlayered, so it beat vernia-ui's own (layered)
+   focus rules in the next column. On vernia-ui's parts only, roll the outline back to the vernia
+   layer, so the next column shows the target's accent ring; kit parts keep the kit's ring. */
+.lab-next :where([class^='vn-'], [class*=' vn-']):focus-visible,
+.lab-next :where([class^='vn-'], [class*=' vn-']) :focus-visible,
+.lab-next :where([class^='vn-'], [class*=' vn-'])[data-force~='focus-visible'],
+.lab-next :where([class^='vn-'], [class*=' vn-']) [data-force~='focus-visible'] {
+  outline: revert-layer;
+  outline-offset: revert-layer;
+}
