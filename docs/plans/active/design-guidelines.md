@@ -37,6 +37,7 @@
 - 2026-12-20: vernia-ui を npm で使う範囲は ui-lab から始め、desktop の 1 部品、kit 全体の順に進める（ユーザー）。
 - 2026-12-20: canvas「render-riff UI mock (Tweeq-style)」はガイドラインに合わせて更新する（ユーザー）。
 - 2026-12-20: 決定ログ・ガイドラインと vernia-ui の実装が食い違ったときは vernia-ui を優先する（ユーザー）。修飾キーは vernia-ui 0.1.0 の意味で確定し、ui-design-research.md の 2026-12-16 の修飾キーの決定を置き換えた。
+- 2026-12-20: アクセントは vernia-ui の既定の #fa934e にする（ユーザー）。ui-lab に `vernia` を足して preset「Chosen 2026-12-15」をそれにし、canvas の 4 枚も揃えた（バー #562c0d、ドラッグ中 #683c1f、線 #e7a37a、vernia-ui 0.1.0 で計算）。`orange`（#ff9a2e）は Ableton 風の比較の preset にだけ残す。
 - 2026-12-20: このブランチは main から切られていたので、stage4（33280e5a）と ul1（dd04911e）をマージした。
 
 ## 進捗

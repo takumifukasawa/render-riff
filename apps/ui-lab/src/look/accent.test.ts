@@ -11,8 +11,8 @@ const colors = (accent: AccentId, muted: boolean, tone = DEFAULT_LOOK.tone) =>
   themeColors(lookToTheme({ ...DEFAULT_LOOK, accent, muted, tone }));
 
 describe('accent presets', () => {
-  it('offers blue (current), Koma rose, amber, teal, violet, mono and (UL1g) Live orange', () => {
-    expect(ids).toEqual(['blue', 'rose', 'amber', 'teal', 'violet', 'mono', 'orange']);
+  it('offers blue (current), Koma rose, amber, teal, violet, mono, (UL1g) Live orange and the vernia-ui orange', () => {
+    expect(ids).toEqual(['blue', 'rose', 'amber', 'teal', 'violet', 'mono', 'orange', 'vernia']);
     expect(accentHex('blue')).toBe('#0090ff');
     expect(accentHex('rose')).toBe('#c85168');
     expect(accentHex('mono')).toBe('#d4d4d8');
@@ -40,7 +40,7 @@ describe('accent presets', () => {
   });
 
   it('muted keeps the hue and lowers the chroma', () => {
-    for (const id of ['blue', 'rose', 'amber', 'teal', 'violet', 'orange'] as const) {
+    for (const id of ['blue', 'rose', 'amber', 'teal', 'violet', 'orange', 'vernia'] as const) {
       const a = oklchOf(colors(id, false).accent.fill);
       const m = oklchOf(colors(id, true).accent.fill);
       expect(m.c).toBeLessThan(a.c * 0.75);

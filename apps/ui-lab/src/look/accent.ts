@@ -7,7 +7,7 @@
  * the accent's chroma (same hue and lightness).
  */
 
-export type AccentId = 'blue' | 'rose' | 'amber' | 'teal' | 'violet' | 'mono' | 'orange';
+export type AccentId = 'blue' | 'rose' | 'amber' | 'teal' | 'violet' | 'mono' | 'orange' | 'vernia';
 
 export const ACCENTS: readonly { id: AccentId; label: string; hex: string }[] = [
   { id: 'blue', label: 'Blue (current)', hex: '#0090ff' },
@@ -18,6 +18,9 @@ export const ACCENTS: readonly { id: AccentId; label: string; hex: string }[] = 
   { id: 'mono', label: 'Mono (no hue)', hex: '#d4d4d8' },
   // UL1g: the orange of Ableton Live's On / selected states (estimate, report UL1g; 未確認)
   { id: 'orange', label: 'Live orange', hex: '#ff9a2e' },
+  // 2026-12-20: render-riff's accent is vernia-ui's default warm orange, oklch(0.76 0.15 52)
+  // (docs/design/render-riff.md); Live orange stays only for the Ableton-like comparisons
+  { id: 'vernia', label: 'Vernia orange', hex: '#fa934e' },
 ];
 
 export const DEFAULT_ACCENT: AccentId = 'blue';

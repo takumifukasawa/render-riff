@@ -103,7 +103,8 @@ export const LOOK_PRESETS: readonly LookPreset[] = [
   {
     name: 'Chosen 2026-12-15',
     look: { font: 'geist', size: 11, weight: 400, height: 18, pad: 8, radius: 3, ...NEXT },
-    accent: 'orange',
+    // the accent was Live orange until 2026-12-20, then vernia-ui's default (docs/design/render-riff.md)
+    accent: 'vernia',
   },
   {
     name: 'Tweeq',

@@ -19,7 +19,7 @@ ui-lab の Look bar の preset「Chosen 2026-12-15」（`apps/ui-lab/src/look/lo
 | `padding` / `radius` | 8 px / 3 px | 同じ |
 | 灰 | `tone=next` | 同じ |
 | `onStyle` | `soft` | 同じ |
-| `accent` | 仮に #ff9a2e（ui-lab の `orange`） | 共通の既定は #fa934e。#ff9a2e は Ableton Live の On の色を見た目から推定した値なので、desktop に入れる前に独自の暖色に決め直す |
+| `accent` | #fa934e（ui-lab の `vernia`） | 同じ。上書きしない（2026-12-20、ユーザー）。それまでの仮の #ff9a2e は Ableton Live の On の色を見た目から推定した値だったので、vernia-ui の既定の暖色 oklch(0.76 0.15 52) に置き換えた |
 
 ## render-riff だけの制約
 

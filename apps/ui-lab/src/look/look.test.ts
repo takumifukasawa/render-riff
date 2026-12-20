@@ -201,7 +201,7 @@ describe('look model', () => {
     );
   });
 
-  it('K1: the Chosen 2026-12-15 look writes the same values as before the package theme', () => {
+  it("the Chosen 2026-12-15 look writes the agreed values, with vernia-ui's default accent (2026-12-20)", () => {
     const chosen = LOOK_PRESETS.find((p) => p.name === 'Chosen 2026-12-15')!;
     const vars = lookCssVars(applyPreset(DEFAULT_LOOK, chosen));
     expect(vars).toMatchObject({
@@ -215,13 +215,13 @@ describe('look model', () => {
       '--vn-input-hover': '#272a2d',
       '--vn-control': '#2e3135',
       '--vn-control-hover': '#363a3f',
-      '--vn-accent': '#ff9a2e',
+      '--vn-accent': '#fa934e',
       '--vn-accent-fg': '#111113',
-      '--vn-accent-soft': '#542e03',
-      '--vn-accent-soft-active': '#673d11',
-      '--vn-accent-line': '#e6a56b',
+      '--vn-accent-soft': '#562c0d',
+      '--vn-accent-soft-active': '#683c1f',
+      '--vn-accent-line': '#e7a37a',
       '--vn-error': '#ff6369',
-      '--vn-warning': '#cfb005', // DG1: npm vernia-ui 0.1.0 rounds the derived status colour 1/255 differently (was #cfb105)
+      '--vn-warning': '#dfa800', // the default warning: vernia-ui's orange is over 30° from it, so it is not shifted
       '--vn-success': '#2ec27e',
       '--vn-invalid': '#ff6369',
       '--lab-optical-y': '2px',
