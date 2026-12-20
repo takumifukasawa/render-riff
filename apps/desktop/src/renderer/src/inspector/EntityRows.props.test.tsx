@@ -133,6 +133,52 @@ describe('project component props (SB03)', () => {
     expect(spinData()['on']).toBeUndefined();
   });
 
+  it('a colour picker drag is one undo step; Escape mid-drag leaves no step (R3)', () => {
+    render('a');
+    const tint = `inspector-prop-${Spin.id}-tint`;
+    const open = () => act(() => field(`${tint}-swatch`)!.click());
+    const drag = (steps: Array<[string, number, number]>) => {
+      const plane = document.querySelector<HTMLElement>('.vn-color-plane')!;
+      plane.getBoundingClientRect = () =>
+        ({ left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100 }) as DOMRect;
+      plane.setPointerCapture = () => {};
+      plane.releasePointerCapture = () => {};
+      plane.hasPointerCapture = () => true;
+      for (const [type, x, y] of steps)
+        act(() => {
+          const e = new MouseEvent(type, { clientX: x, clientY: y, bubbles: true, button: 0 });
+          Object.defineProperty(e, 'pointerId', { value: 1 });
+          plane.dispatchEvent(e);
+        });
+      return plane;
+    };
+    open();
+    drag([
+      ['pointerdown', 20, 20],
+      ['pointermove', 60, 40],
+      ['pointermove', 80, 50],
+      ['pointerup', 80, 50],
+    ]);
+    expect(spinData()['tint']).toBeDefined();
+    expect(store.doc.undo).toHaveLength(1);
+    undoEditorScene(store);
+    expect(spinData()['tint']).toBeUndefined();
+    expect(store.doc.undo).toHaveLength(0);
+    // Escape mid-drag: the picker closes and the drag is cancelled, so no undo step is left
+    const plane = drag([
+      ['pointerdown', 20, 20],
+      ['pointermove', 60, 40],
+    ]);
+    act(() => {
+      plane.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+    });
+    expect(document.querySelector('.vn-color-popover')).toBeNull();
+    expect(spinData()['tint']).toBeUndefined();
+    expect(store.doc.undo).toHaveLength(0);
+  });
+
   it('a number with both bounds is a slider: a drag is one undo step, keys and typing one each', () => {
     render('a');
     const track = field(`inspector-prop-${Spin.id}-speed-slider`)!;

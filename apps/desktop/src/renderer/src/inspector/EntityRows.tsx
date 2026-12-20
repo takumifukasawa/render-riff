@@ -1473,8 +1473,8 @@ function ScriptChangedRow() {
 
 /**
  * K3b: a colour prop. A picker drag (plane / hue / H S V) is one coalescing transaction (live in
- * the output, one undo step at its end, Escape cancels); typing, an arrow key and a recent colour
- * are one step each.
+ * the output, one undo step at its end; Escape mid-drag closes the picker and cancels the drag via
+ * the kit's onDragCancel); typing, an arrow key and a recent colour are one step each.
  */
 function PropColor(p: {
   ctx: EntityRowCtx;
