@@ -17,6 +17,7 @@
 3. Only Inspector → Transform → Position X uses it (`EntityRows.tsx` `VecRow` `firstField`); Y, Z and every other field stay the kit `NumberField`. That axis row is a `<div>`, not a `<label>` (a label would press vernia-ui's ◂ button on a click on the axis name).
 4. Theme: the wrapper element is the theme root (class `vn`, `--vn-*` from `createTheme({ opticalY: 0 })` with vernia-ui's default colours), and the size and face variables point at the desktop tokens (`--vj-control-h`, `--vj-text-size`, `--vj-space-2`, `--vj-radius-control`, `--vj-ring-w`, `--vj-font-ui`), so the field is 28 px in Inter like its neighbours and follows density and presets. `vernia-ui/styles.css` is imported in `index.css` in `layer(vernia)`: the kit's unlayered rules (focus ring) win, and vernia-ui's rules only match `vn` / `vn-` classes.
 5. A field 4rem wide or less hides vernia-ui's ◂ ▸ (`kit.css`, container query on `.rr-vernia`): at 32 px or less they cover the whole field and a click cannot open typing (seen in the Inspector beside the Timeline). ↑ ↓ and the drag still step.
+   Amendment (2026-12-20): the rule moved into vernia-ui 0.2.1 (a NumberField 64 px wide or narrower hides ◂ ▸), as interaction belongs to vernia-ui (docs/design/guidelines/README.md); `kit.css` no longer carries it.
 
 ## Rejected
 
