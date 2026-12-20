@@ -148,3 +148,94 @@ body {
 .lab-narrow {
   width: 120px;
 }
+
+/* GL1: the Guidelines page */
+.gl-page {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.gl-group > h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.gl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
+  gap: 16px;
+}
+.gl-part > h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.gl-note {
+  margin-left: 8px;
+  color: #777b84;
+  font-size: 11px;
+  font-weight: 400;
+}
+.gl-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 6px;
+  background: var(--vj-panel);
+  color: var(--vj-panel-fg);
+}
+.gl-forced {
+  display: contents;
+}
+.gl-columns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 24px;
+}
+.gl-column {
+  box-sizing: border-box;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--vj-panel);
+  color: var(--vj-panel-fg);
+}
+.gl-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gl-rules summary {
+  cursor: pointer;
+  color: #edeef0;
+}
+.gl-rules pre {
+  margin: 8px 0 0;
+  padding: 12px;
+  overflow-x: auto;
+  border-radius: 6px;
+  background: #18191b;
+  color: #b0b4ba;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+.lab-tabs {
+  display: flex;
+  gap: 4px;
+}
+.lab-tabs button {
+  padding: 4px 12px;
+  border: 1px solid #3a3f45;
+  border-radius: 4px;
+  background: #212225;
+  color: #b0b4ba;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.lab-tabs button[aria-current='page'] {
+  background: #2e3135;
+  color: #edeef0;
+}

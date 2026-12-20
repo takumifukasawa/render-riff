@@ -24,6 +24,5 @@ vernia-ui との関係は 3 つに分ける。
 - Section 見出しの形（案 A / B / C）。vernia-ui の playground の Guidelines ページで比べている。
 - アイコンのセット。候補は MDI で、ライセンスと 12 px 前後（18 px の箱の中）での見え方を比べてから決める。
 - 明るいテーマ。今は暗いテーマだけを決めている。
-- `Button` / `IconButton` / `TextField` / `VectorField` は `vernia-ui/experimental` にあり、安定版に入るまで props が変わることがある。入ったらここの書き方を合わせる。
 
 決まったこと（ここには書かず、各文書にある）: 密度の段階は作らず、操作の高さと当たり判定は `controlHeight`（[tokens.md](tokens.md) の「大きさの規則」）。見分けは文字と塗り ≥ 4.5:1・フォーカスの輪 ≥ 3:1 で、塗りの境目に 3:1 は求めない（[tokens.md](tokens.md) の「灰」）。

@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { ComparePage } from './compare/ComparePage';
+import { GuidelinesPage } from './guidelines/GuidelinesPage';
 import { ACCENTS } from './look/accent';
 import { DEFAULT_LOOK, LOOK_PRESETS, applyPreset, lookCssVars, lookToHash } from './look/look';
 
@@ -136,4 +137,65 @@ describe('ui-lab pages render', () => {
       window.history.replaceState(null, '', '#');
     },
   );
+
+  it('the Guidelines page shows the real vernia-ui parts and the folded rule text (GL1)', () => {
+    act(() => root.render(<GuidelinesPage />));
+    const part = (name: string) => host.querySelector(`section[data-part="${name}"]`)!;
+    expect(part('NumberField (bar)').querySelectorAll('.vn-num [role="spinbutton"]').length).toBe(
+      5,
+    );
+    for (const n of ['VectorField 2', 'VectorField 3', 'VectorField 4'])
+      expect(part(n).querySelector('.vn-num-vector')).not.toBeNull();
+    expect(part('VectorField 3 + ratio lock').querySelector('.vn-vector-lock')).not.toBeNull();
+    expect(
+      part('ColorField (picker)').querySelector('.vn-color-row .vn-color-swatch'),
+    ).not.toBeNull();
+    expect(part('Switch').querySelector('[role="switch"]')).not.toBeNull();
+    expect(part('Checkbox (mixed)').querySelector('[aria-checked="mixed"]')).not.toBeNull();
+    expect(part('Segmented').querySelectorAll('.vn-seg-item').length).toBe(15);
+    expect(part('TextField').querySelector('input.vn-text')).not.toBeNull();
+    expect(part('Button tones').querySelectorAll('.vn-btn').length).toBeGreaterThanOrEqual(5);
+    expect(part('IconButton').querySelector('.vn-icon-btn')).not.toBeNull();
+    expect(part('Timecode')).not.toBeNull();
+    expect(part('Knob (ring)')).not.toBeNull();
+    // states: disabled and invalid rows exist; hover / focus are pinned through data-force
+    expect(part('NumberField').querySelector('[data-field-state="disabled"]')).not.toBeNull();
+    expect(part('NumberField').querySelector('[data-field-state="invalid"]')).not.toBeNull();
+    expect(part('TextField').querySelector('[data-force="hover"]')).not.toBeNull();
+    expect(part('TextField').querySelector('[data-force="focus-visible"]')).not.toBeNull();
+    // the Inspector column at both widths
+    const widths = [...host.querySelectorAll<HTMLElement>('.gl-column')].map(
+      (c) => c.dataset.width,
+    );
+    expect(widths).toEqual(['320', '240']);
+    // every guidelines md is a closed <details> holding the file's text
+    const rules = [...host.querySelectorAll<HTMLDetailsElement>('details[data-rule]')];
+    expect(rules.map((d) => d.dataset.rule)).toEqual(
+      expect.arrayContaining([
+        'README.md',
+        'inputs.md',
+        'tokens.md',
+        'layout.md',
+        'states.md',
+        'keys.md',
+        'principles.md',
+      ]),
+    );
+    expect(rules.every((d) => !d.open)).toBe(true);
+    expect(
+      rules.find((d) => d.dataset.rule === 'inputs.md')!.querySelector('pre')!.textContent,
+    ).toContain('NumberField');
+  });
+
+  it('the app switches to the Guidelines page from the header tabs (GL1)', () => {
+    act(() => root.render(<App />));
+    expect(host.querySelector('section#compare')).not.toBeNull();
+    const tab = [...host.querySelectorAll('.lab-tabs button')].find(
+      (b) => b.textContent === 'Guidelines',
+    )!;
+    act(() => (tab as HTMLButtonElement).click());
+    expect(host.querySelector('section#guidelines .gl-page')).not.toBeNull();
+    expect(host.querySelector('section#compare')).toBeNull();
+    window.history.replaceState(null, '', window.location.pathname);
+  });
 });

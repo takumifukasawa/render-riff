@@ -6,6 +6,7 @@
 
 - npm の `vernia-ui`（`^0.3.3`）を使う。使うのは `apps/ui-lab` と `apps/desktop` だけで、`scripts/check-package-deps.mjs` の STANDALONE が他からの利用を止めている。desktop への導入は [plans/active/design-guidelines.md](../plans/active/design-guidelines.md) の DG5（1 部品）→ DG6（kit 全体）の順に進める。
 - desktop の kit の入力部品は、すべて中身が vernia-ui になった（決定 [0041](../decisions/0041-vernia-ui-in-desktop.md) の追記）。DG5 の `VerniaNumberField` と Spinbutton は K2 で無くなり、kit の `NumberField` が vernia-ui の NumberField を包む。テーマのルートは `<html>` で、`apps/desktop/src/renderer/src/kit/vernia-theme.ts` の `applyDesktopTheme` が `main.tsx` で 1 回だけ付ける（K1）。高さ・文字の大きさ・余白・角丸・書体は desktop のトークン（18 px、Geist 11 px）を指し、色は vernia-ui の既定のまま。`.vn` の `font-size` で 1rem が変わらないよう、`index.css` の `html.vn { font-size: 100% }` が根の文字の大きさを戻している。`vernia-ui/styles.css` は `apps/desktop/src/renderer/src/index.css` で `layer(vernia)` に読む。
+- `Button` / `IconButton` / `TextField` / `VectorField` は vernia-ui 0.3.3 ではまだ `vernia-ui/experimental` にあり、安定版に入るまで props が変わることがある。入ったら `vernia-ui` からの import と書き方を合わせる（採用済みで、バージョンを上げるときの注意）。
 - desktop の kit（`apps/desktop/src/renderer/src/kit/`、`--vj-*` のトークン）は名前と props を残し、中身を DG6 で vernia-ui に置き換えた。対応は次のとおり: `Button` / `IconButton` = Button / IconButton（K4）、`TextField` = TextField、`Checkbox` = Checkbox、`Toggle` = Switch、`TimelineModeToggle` / `TimelineUnitToggle` = Segmented（K5）、`NumberField` = NumberField（K2）、`ColorField` = ColorField（K3）、`VectorField` = VectorField（K6）。計画は（[plans/active/dg6-vernia-kit.md](../plans/active/dg6-vernia-kit.md)）。大きさは K1 でガイドラインに揃えた: 部品の高さは Show を含むすべてのレイアウトで 18 px（`--vj-size-control`）、密度の段（`data-density`）は無い、本文は Geist 11 px（`--vj-text-size`）。決定 0013 の高さの下限はこれで置き換えた（決定 0013 の 2026-12-20 の追記）。決定 0017（kit の部品だけを使う規則）は残る。
 
 ## テーマの値
@@ -37,4 +38,5 @@ ui-lab の Look bar の preset「Chosen 2026-12-15」（`apps/ui-lab/src/look/lo
 ## 見て確かめる場所
 
 - ui-lab: `npm run dev -w @render-riff/ui-lab` → `http://localhost:5180/`。上の Look bar の preset で「Chosen 2026-12-15」を選ぶ。
+- ui-lab の Guidelines ページ（実物の部品の一覧と、guidelines の md を折りたたんだ規則）: `npm run dev -w @render-riff/ui-lab` → `http://localhost:5180/?page=guidelines`。
 - vernia-ui の playground（Inputs lab、Guidelines）: vernia-ui のリポジトリで `npm run dev` → `http://localhost:5190/`。
