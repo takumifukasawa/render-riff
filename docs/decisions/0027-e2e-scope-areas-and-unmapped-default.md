@@ -3,7 +3,7 @@
 Status: adopted (2026-12-10, user: TS02 Q1 (a), Q2 (c)). Replaces the "unmapped app code -> every spec" rule of [0025](0025-e2e-related-selection.md); the rest of 0025 (related selection, smoke, `--full` before the final review and before push) stays.
 
 ## Context
-- Replaying the selector over the 216 tasks since 2026-11-25: 178 (82 %) selected all 94 specs (874 s each, estimate from the last full run). The main cause was 0025's rule for app code that no area in `apps/desktop/e2e/areas.json` maps (composition points such as `main/index.ts`, `App.tsx`, `engine-service.ts`), not a few hubs alone (plan [test-strategy](../plans/active/test-strategy.md), TS02 draft rev. 3, reviewed by Fable twice).
+- Replaying the selector over the 216 tasks since 2026-11-25: 178 (82 %) selected all 94 specs (874 s each, estimate from the last full run). The main cause was 0025's rule for app code that no area in `apps/desktop/e2e/areas.json` maps (composition points such as `main/index.ts`, `App.tsx`, `engine-service.ts`), not a few hubs alone (plan [test-strategy](../plans/completed/test-strategy.md), TS02 draft rev. 3, reviewed by Fable twice).
 - harness 2.6.0 lets a task declare its `test_scope`; `harness check --since` passes it to checks as `HARNESS_TASK_SCOPE` and reports out-of-scope changes (agent-harness #17 / #18).
 
 ## Decision
