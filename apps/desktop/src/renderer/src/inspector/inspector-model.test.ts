@@ -5,6 +5,9 @@ import {
   filterSections,
   formatValue,
   globalSections,
+  sceneSections,
+  settingsSections,
+  SECTION_PLACE,
   inspectorEmptyText,
   inspectorSections,
   paramKey,
@@ -204,5 +207,29 @@ describe('row value helpers', () => {
     const p = createPostParams();
     expect(formatValue(3, p.bloom.schema.get('levels')!)).toBe('3');
     expect(formatValue(1.5, p.tonemap.schema.get('exposure')!)).toBe('1.50 EV');
+  });
+});
+
+describe('S1: scene / settings split of the global sections', () => {
+  it('the table covers exactly the ids of globalSections', () => {
+    expect(Object.keys(SECTION_PLACE).sort()).toEqual(ids(globalSections()).sort());
+  });
+
+  it('sceneSections / settingsSections follow the table, in the global order', () => {
+    const all = globalSections();
+    expect(ids(sceneSections())).toEqual(ids(all).filter((id) => SECTION_PLACE[id] === 'scene'));
+    expect(ids(settingsSections())).toEqual(
+      ids(all).filter((id) => SECTION_PLACE[id] === 'settings'),
+    );
+    expect(ids(sceneSections())).toEqual(['post-volume', 'fullpass', 'lighting', 'shadow', 'sdf']);
+    expect(ids(settingsSections())).toEqual(['output', 'render', 'midi', 'modules', 'look']);
+  });
+
+  it('the two halves are disjoint and together are globalSections (same specs)', () => {
+    const merged = [...sceneSections(), ...settingsSections()];
+    expect(merged).toHaveLength(globalSections().length);
+    expect(new Set(ids(merged)).size).toBe(merged.length);
+    const byId = new Map(globalSections().map((s) => [s.id, s]));
+    for (const s of merged) expect(s).toEqual(byId.get(s.id));
   });
 });

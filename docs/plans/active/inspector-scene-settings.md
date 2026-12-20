@@ -25,9 +25,23 @@
 5. コマンドパレット（`palette/palette-host.ts`）から設定に飛ぶ経路が壊れない。
 6. design-ref の基準画像と e2e が新しい置き場所に合っている。
 
-## 未確定
+## 調べた結果（S1、2026-12-21）
 
-- Full pass / Lighting / Shadow / SDF の値がシーンのデータとして保存されるのか、アプリ（エンジン）の全体の値なのか。シーンのデータでなければ「Scene 行に出す」は意味がずれる。S1 の最初に調べ、結果をここに書く。シーンのデータでなければ、それらを Settings に回すかをユーザーに聞く。
+パスは `apps/desktop/src/` 起点。「ライブ値」は param として engine に書かれ、シーンのファイルにも project.json にも入らず、undo の対象でもない値（`shared/last-good.ts:68-79` の P402 のコメント: 設定として残るのは `render.resolution` だけで、それ以外の param は Start / リロードでシーンの authored 値か既定値に戻る）。
+
+| セクション | 保存先 | undo | 根拠 |
+|---|---|---|---|
+| post-volume（Post Process の近道） | シーン（Post Process Volume エンティティ。行は選択・追加の近道だけ） | シーンの undo | `renderer/src/inspector/inspector-model.ts:118-122`（P401 のコメント） |
+| fullpass | 保存されない（ライブ値。`param.set` → `ctx.userParams`） | なし | `renderer/src/host/engine-service/params.ts:44-65`、`shared/last-good.ts:68-79` |
+| lighting / shadow / sdf | 保存されない（ライブ値。stage-3 を閉じている間は `paramState` に溜まり、開くと反映） | なし | `renderer/src/host/engine-service/params.ts:25-30,56-66`、`shared/last-good.ts:68-79`、`renderer/src/host/engine-service.ts:892-900`（Restart で消える） |
+| output（Display / Always on top / Fullscreen / Output window / Start in Play Standalone / A/V offset） | アプリ設定（userData の `output-placement.json`、`play-settings.json`）。シーンのファイルには入らない | なし | `main/placement-ipc.ts:14`、`shared/play-settings.ts:12`、`main/play-settings-ipc.ts` |
+| render（Resolution） | last-good の設定（userData、プロジェクトフォルダごと。唯一の「設定」param） | なし | `shared/last-good.ts:65-79` |
+| render（Monitor windows / Scene view post・resolution・rate） | engine のメモリ上だけ（`ctx.sceneSettings`、`monitor.setOpen`）。保存なし | なし | `renderer/src/host/engine-service.ts:1221-1225` |
+| midi | ブラウザ localStorage（マシンごと。マッピング `render-riff.midi.mapping.v1`、Keyboard device は `rr.*` の prefs）。シーン・project.json には入らない | なし | `renderer/src/midi/midi-input.ts:16`、`renderer/src/midi/keymap-prefs.ts:2-3` |
+| modules | project.json の `settings.modules`（読み取り専用の一覧。UI は未実装） | なし（編集不可） | `renderer/src/inspector/ModulesRows.tsx:2-3`、`main/scripts-ipc.ts:226` |
+| look（Editor look） | project.json の `settings.look` | プロジェクト設定の保存（シーンの undo ではない） | `shared/project-look.ts:3`、`main/project-look.ts:3` |
+
+結論: 計画の初期案で「Scene」に置いた fullpass / lighting / shadow / sdf は、**シーンのデータではなくライブ値**。「Scene 行に出す」は意味がずれる。S1 では表の値を変えず（初期案のまま）、ユーザーの判断を待つ。選択肢は、(a) そのまま Scene に置く（「シーンを見るときの調整」と割り切る）、(b) Settings に回す、(c) Scene 側に残しつつ「保存されない」旨の注記を付ける。表は 1 か所なので、どれでも差し替えは 1 行で済む。
 
 ## タスク分解（案）
 
@@ -43,3 +57,4 @@ S2 と S3 は触る範囲が重ならないので worktree で並列にする。
 ## 進捗
 
 - 2026-12-21: 計画を書いた。分解の合意待ち。
+- 2026-12-21: S1 の調査と、セクション id → 置き場所の表（`inspector-model.ts` の `SECTION_PLACE`）を入れた。fullpass / lighting / shadow / sdf がシーンに保存されない点はユーザー判断待ち。
