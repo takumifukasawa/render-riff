@@ -6,7 +6,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { PlacementSettings, PlacementState } from '../../../shared/output-placement';
 import { FULLSCREEN_LABEL } from '../../../shared/fullscreen-key';
 import { MAX_AV_OFFSET_MS, MIN_AV_OFFSET_MS } from '../../../shared/play-settings';
-import { Toggle } from '../inspector/controls';
+import { PressButton, Toggle } from '../inspector/controls';
 import { Checkbox, NumberField, Select, Tooltip } from '../kit';
 import {
   choiceToValue,
@@ -82,14 +82,14 @@ export function PlacementFullscreenControl() {
   if (!state) return null;
   return (
     <>
-      <Toggle
+      <PressButton
         on={state.fullscreen}
         testId={`${T}-fullscreen`}
         title={`Borderless fullscreen on the display the output window is on, and back to the windowed bounds (${FULLSCREEN_LABEL} on the output window). Never macOS native fullscreen.`}
         onClick={() => void window.api?.placement.toggleFullscreen().then(publish, () => {})}
       >
         {fullscreenButtonLabel(state)}
-      </Toggle>
+      </PressButton>
       <span className="text-vj-panel-fg-muted w-full text-xs" data-testid={`${T}-status`}>
         {placementStatus(state)}
       </span>
@@ -115,9 +115,7 @@ export function OutputWindowControl() {
           () => {},
         )
       }
-    >
-      {state.visible ? 'Shown' : 'Hidden'}
-    </Toggle>
+    />
   );
 }
 

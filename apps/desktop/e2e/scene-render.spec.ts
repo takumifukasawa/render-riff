@@ -198,9 +198,9 @@ test('SC02: scene cubes render in the game and scene views (colour edits, remove
     const toggle = async (id: string, type: string, on: boolean) => {
       await editor.getByTestId(`hierarchy-row-${id}`).click();
       const t = editor.getByTestId(`inspector-${type}-enabled`);
-      await expect(t).toHaveAttribute('aria-pressed', String(!on));
+      await expect(t).toHaveAttribute('aria-checked', String(!on));
       await t.click();
-      await expect(t).toHaveAttribute('aria-pressed', String(on));
+      await expect(t).toHaveAttribute('aria-checked', String(on));
       await expect
         .poll(async () => {
           const a = roleSpecOf((await state(page))?.scene.entities.find((e) => e.id === id));

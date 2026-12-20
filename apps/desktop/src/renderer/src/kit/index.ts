@@ -6,6 +6,7 @@ export { Combobox, type ComboboxProps } from './Combobox';
 export type { ComboboxOption } from './combobox-model';
 export type { SelectOption } from './select-model';
 export { Checkbox, Toggle, type CheckboxProps } from './Checkbox';
+export { Segmented, type SegmentedProps } from './Segmented';
 export { ColorField, parseHexColor, type ColorFieldProps } from './ColorField';
 export { Slider, type SliderProps } from './Slider';
 export { Tooltip, type TooltipProps } from './Tooltip';

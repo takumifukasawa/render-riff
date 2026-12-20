@@ -244,16 +244,16 @@ test('T415 A4: directional shadow mask vs the CPU mask (IoU >= 0.9), castShadows
     await toLayout(editor, 'production');
     const shadowOn = editor.getByTestId('param-shadow-enabled');
     await expect(editor.getByTestId('inspector-section-shadow')).toBeVisible();
-    await expect(shadowOn).toHaveAttribute('aria-pressed', 'true');
+    await expect(shadowOn).toHaveAttribute('aria-checked', 'true');
     await shadowOn.click();
     await expect.poll(async () => (await hook()).active).toBe(false);
-    await expect(shadowOn).toHaveAttribute('aria-pressed', 'false');
+    await expect(shadowOn).toHaveAttribute('aria-checked', 'false');
     await shadowOn.click();
     await expect.poll(async () => (await hook()).active).toBe(true);
     await activateTab(editor, 'Hierarchy');
     await editor.getByTestId('hierarchy-row-sun').click();
     const cast = editor.getByTestId('inspector-light-cast-shadows');
-    await expect(cast).toHaveAttribute('aria-pressed', 'true');
+    await expect(cast).toHaveAttribute('aria-checked', 'true');
     await cast.click();
     await expect
       .poll(

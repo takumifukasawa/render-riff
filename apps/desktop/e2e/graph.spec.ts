@@ -92,7 +92,7 @@ test('window resize reconfigures only the canvas; the HUD control reallocates on
     await hook.waitFrames(20);
     expect(await version(page)).toBe(v1); // once, not per frame
     await expect(editor.getByTestId('render-resolution-720p')).toHaveAttribute(
-      'aria-pressed',
+      'aria-checked',
       'true',
     );
   });

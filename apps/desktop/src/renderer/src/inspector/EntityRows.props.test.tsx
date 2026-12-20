@@ -117,7 +117,7 @@ describe('project component props (SB03)', () => {
     expect(field(`inspector-prop-${Spin.id}-speed-slider`)?.getAttribute('aria-valuenow')).toBe(
       '2',
     );
-    expect(field(`inspector-prop-${Spin.id}-on`)?.getAttribute('aria-pressed')).toBe('true');
+    expect(field(`inspector-prop-${Spin.id}-on`)?.getAttribute('aria-checked')).toBe('true');
     expect(field(`inspector-prop-${Spin.id}-mode`)).toBeTruthy();
     expect((field(`inspector-prop-${Spin.id}-tint`) as HTMLInputElement).value).toBe('#ff8000');
     expect(field(`inspector-prop-${Spin.id}-axis-y`)?.getAttribute('aria-valuenow')).toBe('1');

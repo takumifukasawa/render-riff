@@ -8,7 +8,7 @@ import type { EngineCommand } from '../host/protocol';
 import { getEngineClient, useEngineEvent } from '../host/engine-client';
 import { MONITOR_NAMES } from '../../../shared/monitors';
 import { SCENE_DIVISORS, SCENE_SCALES } from '../host/scene-settings';
-import { Segmented, Toggle } from '../inspector/controls';
+import { PressButton, Segmented, Toggle } from '../inspector/controls';
 
 const send = (cmd: EngineCommand) => getEngineClient().send(cmd);
 
@@ -24,7 +24,7 @@ export function MonitorWindowsControl() {
       {MONITOR_NAMES.map((m) => {
         const open = s?.open[m] ?? false;
         return (
-          <Toggle
+          <PressButton
             key={m}
             on={open}
             testId={`${T}-${m}`}
@@ -37,7 +37,7 @@ export function MonitorWindowsControl() {
             onClick={() => send({ type: 'monitor.setOpen', monitor: m, open: !open })}
           >
             {LABEL[m]}
-          </Toggle>
+          </PressButton>
         );
       })}
     </>
@@ -54,9 +54,7 @@ export function ScenePostControl() {
       testId={`${T}-scene-post`}
       title="Scene view: run the post queue (same look as the game view)"
       onClick={() => send({ type: 'scene.settings', settings: { post: !on } })}
-    >
-      {on ? 'on' : 'off'}
-    </Toggle>
+    />
   );
 }
 
@@ -64,6 +62,7 @@ export function SceneScaleControl() {
   const scene = useScene();
   return (
     <Segmented
+      name="Scene view resolution"
       options={SCENE_SCALES}
       value={scene?.scale}
       onPick={(v) => send({ type: 'scene.settings', settings: { scale: v } })}
@@ -78,6 +77,7 @@ export function SceneRateControl() {
   const scene = useScene();
   return (
     <Segmented
+      name="Scene view update rate"
       options={SCENE_DIVISORS}
       value={scene?.divisor}
       onPick={(v) => send({ type: 'scene.settings', settings: { divisor: v } })}

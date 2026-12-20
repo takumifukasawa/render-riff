@@ -99,7 +99,7 @@ test('SC03: keys in the Game view drive a CC-bound param and render-riff/midi; o
 
     // off by default: keys never reach the device
     const toggle = editor.getByTestId('midi-keymap-toggle');
-    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
     await view.focus();
     await editor.keyboard.press('0');
     await hook.waitFrames(20);
@@ -107,7 +107,7 @@ test('SC03: keys in the Game view drive a CC-bound param and render-riff/midi; o
 
     // on: 0 = CC 16 at 127 (slot 1 -> pointcloud Throttle 1), 5 = 56, J = note 60
     await toggle.click();
-    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(toggle).toHaveAttribute('aria-checked', 'true');
     await view.focus();
     await editor.keyboard.press('0');
     await expect.poll(async () => (await probeT(hook))?.[0]).toBe(127);
@@ -127,7 +127,7 @@ test('SC03: keys in the Game view drive a CC-bound param and render-riff/midi; o
 
     // off again: nothing more
     await toggle.click();
-    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
     await view.focus();
     await editor.keyboard.press('0');
     await editor.keyboard.press('j');

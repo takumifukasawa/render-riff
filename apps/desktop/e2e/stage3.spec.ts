@@ -843,7 +843,7 @@ test('T421: the Scene view tab shows the same graph from its own camera at half 
       .poll(async () => (await viewJson('scene')).renderSize)
       .toEqual({ width: halfSize.width * 2, height: halfSize.height * 2 });
     await button('scene-post').click();
-    await expect(button('scene-post')).toHaveAttribute('aria-pressed', 'false');
+    await expect(button('scene-post')).toHaveAttribute('aria-checked', 'false');
     // post off: no bloom / tonemap / grade in the scene view; it encodes `scene` directly
     await expect
       .poll(async () => {

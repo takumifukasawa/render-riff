@@ -146,6 +146,7 @@ const MODES: readonly LayoutMode[] = ['overlay', 'split'];
 export function LookLayoutControl({ mode, onToggleLayout }: LookProps) {
   return (
     <Segmented
+      name="Code layout"
       options={MODES}
       value={mode}
       onPick={(m) => {
