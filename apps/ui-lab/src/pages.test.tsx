@@ -63,8 +63,9 @@ describe('ui-lab pages render', () => {
       expect(next!.querySelectorAll('.vn-num [role="spinbutton"]').length).toBeGreaterThanOrEqual(
         min,
       );
-      // the current column stays the real kit parts
-      expect(cur!.querySelector('.vn-num')).toBeNull();
+      // the current column stays the real kit parts (a kit NumberField is vernia-ui inside since
+      // K2 of DG6, so only the Slider still has none)
+      if (title === 'Slider') expect(cur!.querySelector('.vn-num')).toBeNull();
     }
     // the vector rows join their fields in vernia-ui's vector box
     const inspector = cells('Inspector rows')[1]!;
