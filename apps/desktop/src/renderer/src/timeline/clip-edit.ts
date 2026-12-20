@@ -93,7 +93,12 @@ export type ClipEditResult =
   | ClipEditRefusal;
 
 /** A copied clip: plain JSON, no references to the document it came from. */
-export type ClipClipboard = { kind: Exclude<TrackKind, 'event'>; clip: GestureClip };
+/** `trackId`: the track it was copied from (the paste fallback target while that track exists). */
+export type ClipClipboard = {
+  kind: Exclude<TrackKind, 'event'>;
+  trackId: string;
+  clip: GestureClip;
+};
 
 const MESSAGES: Record<ClipEditReason, string> = {
   'no-track': 'no such track',
@@ -404,7 +409,10 @@ export function copyClip(
 ): { ok: true; clipboard: ClipClipboard } | ClipEditRefusal {
   const found = lookup(asset, ref);
   if ('ok' in found) return found;
-  return { ok: true, clipboard: { kind: found.track.kind, clip: copyJson(found.clip) } };
+  return {
+    ok: true,
+    clipboard: { kind: found.track.kind, trackId: found.track.id, clip: copyJson(found.clip) },
+  };
 }
 
 /** Paste a copied clip on the track starting at absolute `tick` (Mod+V); no overlap. */

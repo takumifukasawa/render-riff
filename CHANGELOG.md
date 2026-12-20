@@ -78,6 +78,7 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Fixed
 
+- Timeline: Mod+V (`timeline.pasteClip`) pastes on the track the clip was copied from when no track row is picked and no clip is selected (e.g. after clicking empty lane space), while that track still exists. Otherwise the refusal reads "click a track row (the name on the left), then paste" instead of "select a track row first". The API refusal (`pass {track}`) and the paste position are unchanged.
 - `timeline.toggleMute` mutes only the director the Timeline panel uses for the timeline it shows; another `name`, or no director, answers `{ok: false, reason: 'no-director'}` (before: the main director was muted). `timeline.addMarker` text: the default tick uses the edit snap. The Timeline panel releases a held scrub when it closes mid-drag. The Audio row refuses audio longer than 20 min before decoding peaks (WAV from its header).
 
 - Timeline clip edges: a clip bar's start / end edge trims the clip over its full height (a zero-ease handle no longer takes the top half), with a 12 px zone, an `ew-resize` cursor and the channel rows' tint edges trimming too; the bar tooltip says "Drag edges to trim".

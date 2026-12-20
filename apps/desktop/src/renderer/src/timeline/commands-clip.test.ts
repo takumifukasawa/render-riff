@@ -365,6 +365,50 @@ describe('clip commands (api)', () => {
     expect([on('t'), on('u')]).toEqual([1, 1]);
   });
 
+  describe('paste falls back to the copied clip track (CP1)', () => {
+    const copied = async () => {
+      const f = fixture({ selected: [{ trackId: 't', clipId: 'c' }], row: 't' });
+      await f.run('timeline.copyClip');
+      // click on empty lane space: no clip selected, no row picked
+      f.state.selected = [];
+      f.state.row = null;
+      f.state.playhead = 500 * TPF;
+      return f;
+    };
+    const setAsset = (f: Awaited<ReturnType<typeof copied>>, asset: ReturnType<typeof baseAsset>) =>
+      applyTimelineSnapshot(f.docs, {
+        seq: 2,
+        timelines: [{ name: 'main', status: 'ok', timeline: asset, rev: 2 }],
+      });
+
+    it('pastes on the track the clip was copied from when nothing else is picked', async () => {
+      const f = await copied();
+      expect(await result(f.run('timeline.pasteClip'))).toMatchObject({ ok: true, track: 't' });
+      expect(f.clips().map((c) => c.start)).toEqual([0, 500 * TPF]);
+    });
+
+    it('a picked row wins over the fallback', async () => {
+      const f = await copied();
+      const asset = baseAsset();
+      asset.tracks.push({ id: 'u', kind: 'property', binding: 'Cam', clips: [] } as never);
+      setAsset(f, asset);
+      f.state.row = 'u';
+      expect(await result(f.run('timeline.pasteClip'))).toMatchObject({ ok: true, track: 'u' });
+    });
+
+    it('refuses with an actionable message when the source track is gone', async () => {
+      const f = await copied();
+      const asset = baseAsset();
+      asset.tracks = [];
+      setAsset(f, asset);
+      expect(await result(f.run('timeline.pasteClip'))).toMatchObject({
+        ok: false,
+        reason: 'no-track',
+        message: 'click a track row (the name on the left), then paste',
+      });
+    });
+  });
+
   it('the most recent pick wins, both orders (S2, pickedRowTrack)', () => {
     // row picked after the clip: the row is the target
     expect(pickedRowTrack('u', true, 'row')).toBe('u');

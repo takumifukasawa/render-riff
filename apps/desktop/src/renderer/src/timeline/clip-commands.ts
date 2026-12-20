@@ -210,10 +210,17 @@ export function pickedRowTrack(
 
 /**
  * The track an add / paste goes to: `track`, else the picked row (`ctx.trackId()`: null once a clip was
- * picked after the row, see `pickedRowTrack`), else the selected clip's.
+ * picked after the row, see `pickedRowTrack`), else the selected clip's, else (paste only) the track
+ * the clipboard clip came from, if it is still in the timeline (CP1).
  */
-function targetTrack(a: ClipArgs, ctx: ClipPanelContext | undefined): string | null {
-  return a.track ?? ctx?.trackId() ?? ctx?.selectedClips()[0]?.trackId ?? null;
+function targetTrack(
+  a: ClipArgs,
+  ctx: ClipPanelContext | undefined,
+  asset: TimelineAsset,
+  board: ClipClipboard | null,
+): string | null {
+  const source = board && findClipTrack(asset, board.trackId) ? board.trackId : null;
+  return a.track ?? ctx?.trackId() ?? ctx?.selectedClips()[0]?.trackId ?? source;
 }
 
 function applyError(
@@ -323,11 +330,16 @@ export function execClipCommand(deps: ClipCommandDeps, kind: ClipKind, args: unk
       }
     }
   }
-  const trackId = targetTrack(a, ctx);
-  if (trackId === null)
-    return refuse('no-track', ctx ? 'select a track row first' : 'pass {track}');
-  if (kind === 'add') return fromEdit(addClipInGap(asset, tpf, trackId, tick));
   const board = deps.clipboard.get();
+  const trackId = targetTrack(a, ctx, asset, kind === 'paste' ? board : null);
+  if (trackId === null)
+    return refuse(
+      'no-track',
+      ctx
+        ? `click a track row (the name on the left), then ${kind === 'paste' ? 'paste' : 'add'}`
+        : 'pass {track}',
+    );
+  if (kind === 'add') return fromEdit(addClipInGap(asset, tpf, trackId, tick));
   if (!board) return refuse('empty-clipboard', 'nothing copied: copy a clip first');
   return fromEdit(pasteClip(asset, trackId, board, tick));
 }
