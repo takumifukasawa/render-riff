@@ -257,6 +257,14 @@ input.rr-text.rr-number {
   display: flex;
   flex: 1 1 0;
   min-width: 0;
+  container-type: inline-size;
+}
+/* a narrow field (the Inspector beside the Timeline) keeps its middle for click-to-type: vernia-ui's
+   ◂ ▸ (16 px each, shown on hover) would cover it, so they go; ↑ ↓ and the drag still step */
+@container (max-width: 4rem) {
+  .rr-vernia .vn-num-step {
+    display: none;
+  }
 }
 
 /* text field */

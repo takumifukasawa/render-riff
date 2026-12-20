@@ -521,35 +521,6 @@ export function PartsGallery() {
             />
           </div>
         </Card>
-        <Card title="VerniaNumberField (vernia-ui)">
-          <div className="rr-gallery-row">
-            <VerniaNumberField
-              label="Position x"
-              testId="gallery-vernia-numberfield"
-              value={1.25}
-              step={0.01}
-              precision={3}
-              onDragStart={noop}
-              onDrag={noop}
-              onDragEnd={noop}
-              onDragCancel={noop}
-              onSubmit={noop}
-            />
-            <VerniaNumberField
-              label="Value"
-              testId="gallery-vernia-numberfield-locked"
-              value={0.25}
-              step={0.01}
-              precision={3}
-              disabled
-              onDragStart={noop}
-              onDrag={noop}
-              onDragEnd={noop}
-              onDragCancel={noop}
-              onSubmit={noop}
-            />
-          </div>
-        </Card>
         <Card title="Button link / caption / card">
           <Row>
             <Button variant="link">function.id.shader</Button>
@@ -622,6 +593,36 @@ export function PartsGallery() {
               <TimelineCanvas draw={galleryCurves} />
               <TimelinePlayhead />
             </div>
+          </div>
+        </Card>
+        {/* DG5: last, so the cards before it keep their places (their baselines) */}
+        <Card title="VerniaNumberField (vernia-ui)">
+          <div className="rr-gallery-row">
+            <VerniaNumberField
+              label="Position x"
+              testId="gallery-vernia-numberfield"
+              value={1.25}
+              step={0.01}
+              precision={3}
+              onDragStart={noop}
+              onDrag={noop}
+              onDragEnd={noop}
+              onDragCancel={noop}
+              onSubmit={noop}
+            />
+            <VerniaNumberField
+              label="Value"
+              testId="gallery-vernia-numberfield-locked"
+              value={0.25}
+              step={0.01}
+              precision={3}
+              disabled
+              onDragStart={noop}
+              onDrag={noop}
+              onDragEnd={noop}
+              onDragCancel={noop}
+              onSubmit={noop}
+            />
           </div>
         </Card>
       </div>
