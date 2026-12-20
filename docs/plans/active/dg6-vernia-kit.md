@@ -52,13 +52,41 @@
 - 基準画像は `apps/desktop/e2e/design-ref.spec.ts-snapshots` の 78 枚だけ。
 - Geist の書体ファイルはリポジトリに無い。
 
+## vernia-ui 側の予定（vernia-ui のセッションから、2026-12-20。計画は vernia-ui の `docs/plans/active/desktop-kit-parts.md`）
+
+- 0.3.0（新しい部品は `vernia-ui/experimental`）:
+  - Button。variant は default / primary / danger / ghost / link。`tip` は title になり、0.4.0 で Tooltip に変わる。
+  - IconButton。`label` が aria-label と tip を兼ねる。
+  - TextField。`invalid` と `numeric` がある。
+  - VectorField。`value` は長さ 2〜4。`onChange(next, index)`、`spec`、`axes` があり、`onDragStart` / `onDragEnd` は欄ごとに来る。
+  - stable の Checkbox に `mixed` を足す。
+  - Segmented を stable に移す。
+- 0.3.0 で作らないもの:
+  - `size`。高さは `controlHeight` の 1 値にする。
+  - variant の ok / warn / caption / card。kit 側で className を足して作る。
+- 0.4.0: portal 先にテーマを届ける仕組み（body 直下の `vn` の入れ物に、最寄りの `.vn` の `--vn-*` を写す）。部品は Tooltip、Popover、Select、Menu / DropdownMenu。
+- その後: FieldRow / Section、ListRow / ListBox、Dialog、Tabs、Notice、Chip、ScrollArea、Combobox。Slider は NumberField の範囲つきで足りるかを先に確かめる。
+
 ## タスク
 
-未分解（vernia-ui 側の 0.3.0 の範囲が決まってから分ける）。
+方針: kit の部品の名前と props は残し、中身を vernia-ui の部品にする（呼び出し元はできるだけ変えない。「部品は kit/ の中だけ」の検査はそのまま使う）。
+
+| ID | 内容 | 依存 | モデル | 状態 |
+|---|---|---|---|---|
+| K1 | Geist の同梱、高さ 18 px・文字 11 px のトークン、密度の段をなくす、vernia-ui のテーマのルートを `<html>` に、決定 0013 / 0041 の改訂、基準画像の作り直し | なし | opus | 未着手 |
+| K2 | kit の NumberField / Spinbutton の中身を vernia-ui の NumberField に（`VerniaNumberField` を畳み込む） | K1 | sonnet | 未着手 |
+| K3 | kit の ColorField の中身を vernia-ui の ColorField に | K1 | sonnet | 未着手 |
+| K4 | kit の Button / IconButton の中身を vernia-ui に（0.3.0） | K1、0.3.0 | sonnet | 未着手 |
+| K5 | TextField、Checkbox / Toggle（mixed）、2 択の切り替え（Segmented）（0.3.0） | K1、K4 | sonnet | 未着手 |
+| K6 | Inspector の Position / Rotation / Scale を VectorField に（0.3.0） | K2、K4 | sonnet | 未着手 |
+
+0.4.0 以降の部品（Tooltip、Select、Menu、Popover、Dialog、Tabs など）は、vernia-ui の公開に合わせて後でタスクにする。
 
 ## 決定ログ
 
 - 2026-12-20: 上の「決まったこと」をユーザーと決めた。
+- 2026-12-20: 高さは Show のレイアウトも含めてすべて 18 px にし、密度の段（compact / comfortable）をなくす（ユーザー）。
+- 2026-12-20: タスク分解 K1〜K6 と「kit の名前と props を残して中身を替える」方針（ユーザー）。落選: 呼び出し元から vernia-ui を直接 import する案（変更が 40 ファイルを超え、kit だけを見る検査も作り直しになる）。
 
 ## 進捗
 
