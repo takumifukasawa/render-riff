@@ -4,6 +4,10 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- Desktop number fields (K2 of DG6): the kit `NumberField` is vernia-ui's NumberField inside (vertical drag speed, ◂ ▸, ↑ ↓, expressions); `VerniaNumberField` and `Spinbutton` are removed from the kit (decision 0041 amendment).
+
 ### Changed (breaking)
 
 - The iPhone Camera is posed in Play by the iPhone module's `IphoneCamera` script component (SC01): its capture pose is a script write (the override patch), so during Play its transform shows "Driven by capture" (SC04: one label; read-only, `scene.apply` refuses a set of it) and can be kept with Keep after Stop; the Scene view draws it once at that pose (no ghost of the authored pose, decision 0023). A disabled iPhone Camera keeps its last pose instead of following the capture. `ctx.getComponent(e, 'iphoneCamera')` now returns its instance (no props) instead of a view of its data.
