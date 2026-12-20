@@ -2934,3 +2934,9 @@ button.rr-tree-toggle {
   color: var(--vj-panel-fg-muted);
   font-size: var(--vj-type-size-xs);
 }
+
+/* K3: the colour field is vernia-ui's ColorField inside a span that fills the Inspector value cell */
+.rr-color-field {
+  display: inline-flex;
+  min-width: 0;
+}
