@@ -2,7 +2,7 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-12-20（テスト方法の見直し完了、push、harness 2.14.0、slice C の試用の指摘と CP1 の後）
+最終更新: 2026-12-20（ブランチ `takumifukasawa/ui-design-artifact-followup` でデザインガイドラインと vernia-ui の導入 DG0〜DG5 の後）
 
 ## いま何をしているか（1〜3 行）
 
@@ -21,10 +21,12 @@
 | 検査の高速化 | 完了（CS01〜CS06、CSR01、2026-12-09）。タスクの `--since` は関係する e2e だけ（areas.json + smoke 5 本、docs だけなら 30 s）、`--full` は全部。e2e は機械全体で 1 本ずつ（`scripts/e2e-lock.sh`）なので worktree を並べてよい。人の作業: 本番の機材で `IDLE_FRONT=1` の idle spike（tech-debt RF01 "CS06"） | plans/completed/check-speed.md、decisions/0025・0026 |
 | テスト方法の見直し | 完了（TS01〜TS11、2026-12-20）。近傍 1 段・channels は型の規則（決定 0027 の追記）、T テストは perf の範囲だけ・`--full` は 2 段（決定 0040）。全体の秒は `node scripts/e2e-report.mjs` と `.reports/last-perf-report.json` | plans/completed/test-strategy.md |
 | harness | 2.14.0（2026-12-20。branch -D / reset --hard は ask。2.13.0 から: 既知の失敗を spec 単位で書ける: tech-debt に「既知の失敗: `e2e` `<spec>`」、rerun が `HARNESS_CHECK_KNOWN_UNITS` を見て exit 3。今は使っていない）。実装役の検査は `E2E_CHANGED_SPECS_ONLY=1 harness check --task <ID> --since <start>`（決定 0039）、統括は merge 後に `--since` で関係する e2e を 1 回、`--full` は最終レビューとリリースの前 | `bash .harness/bin/harness status` / `doctor`、決定 0039 |
+| デザインガイドライン / vernia-ui | DG0〜DG5 済み（ブランチ `takumifukasawa/ui-design-artifact-followup`、未 push、upstream なし）。ui-lab と desktop の Inspector → Transform → Position X が npm の `vernia-ui@^0.2.1`（決定 0041）。ガイドラインは `docs/design/`（共通部分は `guidelines/`、検査 `check-design-portable`）。DG6（kit 全体）は未着手 | plans/active/design-guidelines.md、docs/design/README.md |
 | プロジェクトのスキル | `worktree-task` / `dev-run`（`scripts/agent/`）。汎用版は agent-skills の PR #2（`parallel-worktree-task` / `skill-candidates-from-logs`、レビュー待ち） | `.agents/skills/`、docs/README.md |
 
 ## NEXT（依存順）
 
+0. **デザインガイドライン（このブランチ）** ユーザーが desktop の Position X を手で触って確かめる（`RENDER_RIFF_BACKGROUND=0 npm run dev` → Inspector → Transform → Position の x）。その後 DG6（kit 全体の置き換えの計画）。見た目の一覧ページ（vernia-ui の実物で Inspector 320 / 240 px と状態を並べ、規則は折りたたむ）をリポジトリに入れるかはユーザー判断待ち。ブランチの push / main へのマージも指示待ち。
 1. **slice C の試用（ユーザー、2026-12-20 開始）と次の slice の計画** 指摘（plans/active/f2-timeline.md の決定ログ 2026-12-20）: (1) Cmd+C / Cmd+V の clip の貼り付けが「select a track row first」で断られる → CP1 で直した（コピー元の track に貼る、断る文は「click a track row ... then paste」。未 push）。(2) keyframe のコピペがほしい → 次の slice に入れる（ユーザー了承）。(3) f1-demo の開き方 → Project パネルでダブルクリックか、パレットの Open Scene。次: 試用の続きを待ちつつ、次の slice の計画を書く（keyframe のコピペ + "D (later)" から選ぶ）。実装役は 60 turn 前後に分け、Entry points を書く（決定 0039）。
    - 後回し（0029 / 0032 / 0033 / 0035 / 計画の "D (later)"）: 独自 easing の編集、key のコピー / 貼り付け、Normalize、clip の入れ子 / ループ / 速度、重み付き tangent、clip の blending、entity なしで param の key を打つ、Project パネルの rename と参照の書き換え。
    - 次の slice の実装役は 60 turn 前後に分け、指示に「Entry points」を書く（決定 0039）。同じ集計（`python3 scripts/agent/transcript-tokens.py <実装役の transcript>`）で CA5〜CA8b（93〜125 turn、2.1〜3.5M）と比べる。

@@ -20,7 +20,7 @@
 | DG0 | stage4 と ul1 をこのブランチにマージ。計画を書く | 済み |
 | DG1 | ui-lab を npm の `vernia-ui@^0.1.0` に切り替え、`packages/vernia-ui` を消す。`scripts/check-package-deps.mjs` の STANDALONE を外部パッケージの規則に直す | 済み（見た目の比較は未） |
 | DG2 | ui-lab の `next/` のうち vernia-ui に同じ部品があるもの（数値・色・On / Off・時間・Knob）を vernia-ui の部品に置き換える。ui-lab に残すのは render-riff の今の kit との比較だけ（決定 0038 §5） | 済み |
-| DG3 | ガイドラインを書く: `docs/design/guidelines/`（共通）と `docs/design/render-riff.md`（固有）。共通の部分に render-riff の語が入ったら落ちる検査 | 下書き済み（キーの意味はユーザー確認待ち） |
+| DG3 | ガイドラインを書く: `docs/design/guidelines/`（共通）と `docs/design/render-riff.md`（固有）。共通の部分に render-riff の語が入ったら落ちる検査 | 済み（キーは vernia-ui に揃える: ユーザー 2026-12-20） |
 | DG4 | claude.ai の canvas をガイドラインに合わせて更新する | 済み（ユーザーの目視待ち） |
 | DG5a | vernia-ui 0.2.0: 入力部品にドラッグの開始・終了の通知（`onDragStart` / `onDragEnd('commit' \| 'cancel' \| 'lost')`）を足す。作業は vernia-ui の worktree `gesture-callbacks`。公開はユーザーが承認する | 済み（0.2.0 公開） |
 | DG5 | desktop に vernia-ui を入れ、Inspector の NumberField 1 つだけ置き換える（テーマのつなぎ方と分離の形を確かめる） | 済み（決定 0041） |
@@ -52,3 +52,4 @@
 - 2026-12-20: DG5a。vernia-ui の gesture-callbacks（4 commit、297 tests）を main にマージして push（a587ace）。Publish は npm の trusted publishing の設定の食い違いで OIDC の交換が 404 になり失敗した。ユーザーが npm 側の設定を直して回し直し、承認して 0.2.0 を公開した。
 - 2026-12-20: DG5。desktop に `vernia-ui@^0.2.0`（ui-lab も 0.2.0）。kit の部品 `VerniaNumberField`（kit の `NumberFieldProps` を vernia-ui の `onChange` / `onDragStart` / `onDragEnd` に対応させる。snap は 10 キー刻み）を作り、Inspector → Transform → Position の X だけをそれにした。テーマのルートは `<html>` ではなくこの欄を包む要素（0.2.0 の NumberField は portal を使わない）。高さ・文字・余白・角丸・書体は desktop のトークン、色は vernia-ui の既定。狭い欄（Timeline と並ぶ Inspector。中央が覆われたので幅 32 px 以下）では ◂ ▸ が欄の中央を覆って click で入力に入れなかった（e2e timeline-record で露見）ので、幅 4rem 以下では ◂ ▸ を隠す。X の行は `<label>` でなく `<div>`（label の click が ◂ を押すため）。design-ref に VerniaNumberField のカードと状態の行（基準画像 2 枚）を足した。Details の画面の基準画像は X の変化が許容差（0.2 %）に収まり、更新していない。
 - 2026-12-20: 狭い欄で ◂ ▸ を隠す規則を vernia-ui に移した（ユーザー）。vernia-ui 0.2.1（幅 64 px 以下の NumberField は ◂ ▸ を出さない、名前付き container `vn-num`）を公開し、render-riff は `^0.2.1` に上げて `kit.css` の同じ規則を消した。
+- 2026-12-20: ガイドラインの見え方の確認。claude.ai の Design System の artifact（ガイドライン全文 + vernia-ui の実物の見本。URL はコミットしない）を作ったあと、ユーザーの要望で localhost の 1 枚のページに切り替えた。ユーザーの方針: 最初に見たいのは見た目の整合性（input・見出しなどの実物の一覧）で、規則の文は毎回は読まないので後ろに折りたたむ。ページは一時フォルダにあり、リポジトリには入っていない（入れるかはユーザー判断待ち）。
