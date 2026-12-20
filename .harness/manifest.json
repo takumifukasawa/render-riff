@@ -1,12 +1,12 @@
 {
-  "harness_version": "2.13.0",
+  "harness_version": "2.14.0",
   "source": "https://github.com/takumifukasawa/agent-harness.git",
   "source_ref": "main",
-  "source_commit": "49a5d912c0d5f0401d7a9ad236424625b2956f85",
+  "source_commit": "a4f6fcaa96b5a35b60f34c2a94bfd35a44885288",
   "installed_at": "2026-12-20",
   "agents": "claude,codex",
   "files": [
-    {"path":".harness/bin/harness","src":"@self","ownership":"managed","sha256":"e55841e1b133263b7c5cd8206d604fff196ed2af","source_sha256":""},
+    {"path":".harness/bin/harness","src":"@self","ownership":"managed","sha256":"0ff2769ad0df8095af102a4ed6090d64c97db75f","source_sha256":""},
     {"path":".harness/bin/harness.cmd","src":"@self-cmd","ownership":"managed","sha256":"ea0412b083ac80ca626465aead989eaad79b8ae4","source_sha256":""},
     {"path":".harness/scripts/check.sh","src":"scripts/check.sh","ownership":"managed","sha256":"8b95d5692cab3d29b0066a8b1cc80f64e1131c19","source_sha256":""},
     {"path":".harness/scripts/doctor.sh","src":"scripts/doctor.sh","ownership":"managed","sha256":"2b46c364482ddf6a5ca37d67f5f309e3e5085040","source_sha256":""},
@@ -42,16 +42,16 @@
     {"path":"docs/rules/README.md","src":"docs-template/rules/README.md","ownership":"seed","sha256":"-","source_sha256":"-"},
     {"path":"docs/spec/README.md","src":"docs-template/spec/README.md","ownership":"seed","sha256":"-","source_sha256":"-"},
     {"path":"docs/tech-debt.md","src":"docs-template/tech-debt.md","ownership":"seed","sha256":"-","source_sha256":"-"},
-    {"path":"AGENTS.md","src":"AGENTS.core.md","ownership":"merge","sha256":"f143901a298191633c68a272aaac6c6e2e394b53","source_sha256":"-"},
+    {"path":"AGENTS.md","src":"AGENTS.core.md","ownership":"merge","sha256":"9fb6104739bfd2c54317240a05e106d9ee269f68","source_sha256":"-"},
     {"path":"CLAUDE.md","src":"adapters/claude/CLAUDE.md.template","ownership":"managed","sha256":"fcaf5d8406e36b729c4fb77c017027bc2d5eab1e","source_sha256":""},
-    {"path":".harness/adapters/claude.settings.fragment.json","src":"adapters/claude/settings.fragment.json","ownership":"managed","sha256":"4eff434f84b00d6c16ee3052e3eadbd19d889d1f","source_sha256":""},
+    {"path":".harness/adapters/claude.settings.fragment.json","src":"adapters/claude/settings.fragment.json","ownership":"managed","sha256":"40285bb33fd3e5437051027354b6d5f2ebec29bb","source_sha256":""},
     {"path":".harness/scripts/push-gate.sh","src":"adapters/claude/push-gate.sh","ownership":"managed","sha256":"548486c3ae58aca11f0e6f041322253743643ee5","source_sha256":""},
     {"path":".claude/agents/implementer.md","src":"docs-template/roles/implementer.md","ownership":"generated","sha256":"6365f1c7e21b0094d17f661d695ae1bd41add590","source_sha256":"79a4a4104490b0cfc66134e6008548a9e3996b9c"},
     {"path":".claude/agents/reviewer.md","src":"docs-template/roles/reviewer.md","ownership":"generated","sha256":"1e2baec0768b2b3f02b281fbf48e96a38d8cd53d","source_sha256":"8ce7658a4d82d774b1768e8188664bff5a5f2257"},
     {"path":".agents/skills/role-implementer/SKILL.md","src":"docs-template/roles/implementer.md","ownership":"generated","sha256":"32b2f6b383a790d3c7582e7fb7085b925f1bf291","source_sha256":"79a4a4104490b0cfc66134e6008548a9e3996b9c"},
     {"path":".agents/skills/role-reviewer/SKILL.md","src":"docs-template/roles/reviewer.md","ownership":"generated","sha256":"7a5326a71c9b37e2b66a1c1bc6ca439fb3215bbb","source_sha256":"8ce7658a4d82d774b1768e8188664bff5a5f2257"},
     {"path":".codex/hooks.json","src":"adapters/codex/hooks.json","ownership":"managed","sha256":"0bed6c2dec668ee3022fb0efb16ee9bf6b22711c","source_sha256":""},
-    {"path":".harness/scripts/codex-deny.sh","src":"adapters/codex/deny.sh","ownership":"managed","sha256":"ef2c5e9cc24ac4ba4363ec2577ee807f81c388b8","source_sha256":""},
+    {"path":".harness/scripts/codex-deny.sh","src":"adapters/codex/deny.sh","ownership":"managed","sha256":"62749b12e997fbb2dd09dc60171d5fc7f0953500","source_sha256":""},
     {"path":".githooks/pre-commit","src":"@pre-commit","ownership":"seed","sha256":"-","source_sha256":"-"}
   ]
 }
