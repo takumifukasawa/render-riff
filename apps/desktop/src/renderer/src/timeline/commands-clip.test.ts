@@ -372,7 +372,7 @@ describe('clip commands (api)', () => {
       // click on empty lane space: no clip selected, no row picked
       f.state.selected = [];
       f.state.row = null;
-      f.state.playhead = 20 * TPF;
+      f.state.playhead = 500 * TPF;
       return f;
     };
     const setAsset = (f: Awaited<ReturnType<typeof copied>>, asset: ReturnType<typeof baseAsset>) =>
@@ -384,7 +384,7 @@ describe('clip commands (api)', () => {
     it('pastes on the track the clip was copied from when nothing else is picked', async () => {
       const f = await copied();
       expect(await result(f.run('timeline.pasteClip'))).toMatchObject({ ok: true, track: 't' });
-      expect(f.clips().map((c) => c.start)).toEqual([0, 20 * TPF]);
+      expect(f.clips().map((c) => c.start)).toEqual([0, 500 * TPF]);
     });
 
     it('a picked row wins over the fallback', async () => {
