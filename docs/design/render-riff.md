@@ -30,7 +30,8 @@ ui-lab の Look bar の preset「Chosen 2026-12-15」（`apps/ui-lab/src/look/lo
 ## 共通の規則と決定ログの食い違い
 
 - [ui-design-research.md](../plans/active/ui-design-research.md) の 3 章の規則の値（高さ 24 px、角丸 4 px、14 px の見出し、青のアクセント）は 2026-12-15 の preset の選択より前のもの。値は [guidelines/tokens.md](guidelines/tokens.md) が新しい。
-- 修飾キーは vernia-ui 0.1.0 の実装（Ctrl / Alt が最大 / 最小の刻み、Shift で今の速さに固定）を [guidelines/keys.md](guidelines/keys.md) に書いた。ui-design-research.md の 2026-12-16 の決定ログ（Shift ×10 / Alt ×0.1、Control で倍率を固定）とは違う。どちらにするかはユーザーの確認待ち。
+- **決定ログと vernia-ui の実装が食い違ったときは vernia-ui を優先する**（ユーザー、2026-12-20）。部品の振る舞いを変えたいときは vernia-ui を直して公開し、ガイドラインをそれに合わせる。
+- これにより修飾キーは vernia-ui 0.1.0 の意味（Ctrl / Alt が最大 / 最小の刻み、Shift で今の速さに固定）にした（[guidelines/keys.md](guidelines/keys.md)）。ui-design-research.md の 2026-12-16 の決定ログ（Shift ×10 / Alt ×0.1、Control で倍率を固定）は置き換わった。
 
 ## 見て確かめる場所
 
