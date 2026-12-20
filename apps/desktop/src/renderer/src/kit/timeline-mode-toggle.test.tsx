@@ -35,6 +35,8 @@ describe('TimelineModeToggle', () => {
     expect(btn('curves').getAttribute('aria-checked')).toBe(c);
     expect(btn('dope').textContent).toBe('Dope');
     expect(btn('curves').textContent).toBe('Curves');
+    expect(btn('dope').title).toBe('Dope sheet: clips and keys');
+    expect(btn('curves').title).toBe('Curve editor: values over time');
   });
 
   it('a click on the other mode reports it; on the current mode nothing', () => {
@@ -80,6 +82,7 @@ describe('TimelineUnitToggle', () => {
       ),
     );
     expect(unitBtn('beats').hasAttribute('disabled')).toBe(true);
+    expect(unitBtn('beats').title).toBe('Set a tempo');
     act(() => unitBtn('beats').click());
     expect(on).not.toHaveBeenCalled();
   });
