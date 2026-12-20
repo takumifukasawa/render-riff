@@ -65,8 +65,6 @@ function StatusBlock({
   // The shortcut hint is long; collapsed by default.
   const [hintOpen, setHintOpen] = useState(false);
   const overlay = variant === 'overlay';
-  // Show targets >= 32 px (decision 0013); the panel keeps the compact Production size.
-  const size = overlay ? 'lg' : 'sm';
   const cls = overlay
     ? 'bg-vj-surface-overlay text-vj-overlay-fg text-vj-xs absolute bottom-2 left-2 z-20 max-w-[48%] rounded px-2 py-1 font-mono'
     : 'bg-vj-surface-scrim mb-2 rounded px-2 py-1';
@@ -75,7 +73,6 @@ function StatusBlock({
       {overlay ? (
         <div className="flex items-center gap-2">
           <Button
-            size={size}
             data-testid="stage3-readouts-toggle"
             aria-expanded={expanded}
             tip={expanded ? 'Collapse the stage-3 readouts' : 'Expand the stage-3 readouts'}
@@ -108,7 +105,6 @@ function StatusBlock({
             {ORIENTATION_MODES.map((m) => (
               <Button
                 key={m}
-                size={size}
                 variant={state?.orientationMode === m ? 'primary' : 'default'}
                 data-testid={`orientation-mode-${m}`}
                 aria-pressed={state?.orientationMode === m}
@@ -120,7 +116,6 @@ function StatusBlock({
             ))}
             <span className="text-vj-panel-fg-muted">(O)</span>
             <Button
-              size={size}
               className="ml-auto"
               data-testid="stage3-hint-toggle"
               aria-expanded={hintOpen}

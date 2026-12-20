@@ -12,8 +12,6 @@ export type ButtonVariant =
 
 export type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title'> & {
   variant?: ButtonVariant;
-  /** No effect since K4: every button is the theme's control height (18 px). Kept so callers compile. */
-  size?: 'sm' | 'md' | 'lg';
   /** Tooltip text (replaces `title=`). */
   tip?: string;
   /**
@@ -61,17 +59,7 @@ function withTip(
 const NO_NATIVE_TITLE = { title: undefined } as object;
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  {
-    variant = 'default',
-    // `size` is accepted for the callers that still pass it; the height is one value (18 px)
-    size: _size, // eslint-disable-line @typescript-eslint/no-unused-vars
-    tip,
-    truncate,
-    className,
-    type = 'button',
-    children,
-    ...rest
-  },
+  { variant = 'default', tip, truncate, className, type = 'button', children, ...rest },
   ref,
 ) {
   const btn = (
@@ -108,7 +96,6 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
   {
     label,
     variant = 'default',
-    size: _size, // eslint-disable-line @typescript-eslint/no-unused-vars
     truncate: _truncate, // eslint-disable-line @typescript-eslint/no-unused-vars
 
     className,

@@ -168,7 +168,6 @@ export function TimelineCurves(p: TimelineCurvesProps) {
           return (
             <Button
               key={c.id}
-              size="sm"
               data-testid={`timeline-curve-swatch-${c.id}`}
               data-hue={c.hue}
               aria-pressed={!hidden.has(c.id)}

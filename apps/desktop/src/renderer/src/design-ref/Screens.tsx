@@ -188,11 +188,7 @@ export const SCREENS: Screen[] = [
       <TimelineView
         {...timelineFixture()}
         nav={{
-          head: (
-            <Button size="sm" tip="New timeline">
-              New
-            </Button>
-          ),
+          head: <Button tip="New timeline">New</Button>,
           note: null,
           record: { on: true, active: true, unavailable: null, onToggle: noop },
         }}

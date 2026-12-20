@@ -1064,7 +1064,6 @@ export function ProjectPanel({
             )}
             <Button
               variant="ghost"
-              size="sm"
               data-crumb-path={c.path}
               aria-current={i === crumbs.length - 1 && !searching ? 'location' : undefined}
               className={`rr-crumb ${i === crumbs.length - 1 ? 'text-vj-fg' : MUTED}`}

@@ -350,7 +350,6 @@ export function TimelinePanel() {
         }}
       />
       <Button
-        size="sm"
         data-testid="timeline-new"
         disabled={creating}
         tip={
@@ -1463,7 +1462,6 @@ function TimelineViewBody({
         )}
         <TimelineModeToggle mode={mode} onMode={onMode} testId="timeline-mode" />
         <IconButton
-          size="sm"
           label="Zoom out (Mod+wheel)"
           data-testid="timeline-zoom-out"
           onClick={() => zoomBy(1 / ZOOM_STEP)}
@@ -1471,7 +1469,6 @@ function TimelineViewBody({
           −
         </IconButton>
         <IconButton
-          size="sm"
           label="Zoom in (Mod+wheel)"
           data-testid="timeline-zoom-in"
           onClick={() => zoomBy(ZOOM_STEP)}
@@ -1479,7 +1476,6 @@ function TimelineViewBody({
           +
         </IconButton>
         <Button
-          size="sm"
           data-testid="timeline-zoom-fit"
           tip={
             mode === 'curves'
@@ -1906,7 +1902,6 @@ function TrackRows(p: {
         end={
           addable && p.onAdd ? (
             <IconButton
-              size="sm"
               variant="ghost"
               label={
                 blocked ??

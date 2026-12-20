@@ -126,8 +126,6 @@ export function VfxHud({
   const memory = useRef(new Map<string, number>());
   const rows = collectRows({ stats: () => hud.lanes, free: () => hud.free, registry, diagnostics });
   const overlay = variant === 'overlay';
-  // Show targets >= 32 px (decision 0013): the kit Button size
-  const size = overlay ? 'lg' : 'sm';
   const src = { registry, reanchorFree: () => send({ type: 'free.reanchor' }) };
   return (
     <div
@@ -143,7 +141,6 @@ export function VfxHud({
         <div key={r.spec.id} data-testid={`vfx-row-${r.spec.id}`} className="mb-0.5">
           <div className="flex items-center gap-1">
             <Button
-              size={size}
               variant={r.state.on ? 'primary' : 'default'}
               data-testid={`lane-toggle-${r.spec.id}`}
               aria-pressed={r.state.on}
@@ -179,7 +176,6 @@ export function VfxHud({
             )}
             {r.spec.id === FREE_PARTICLES_LANE_ID && src.reanchorFree ? (
               <Button
-                size={size}
                 data-testid="free-reanchor"
                 tip="Place the cloud again, 1.5 m in front of the phone (or the free camera without one)"
                 onClick={src.reanchorFree}

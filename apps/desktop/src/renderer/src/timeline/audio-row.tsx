@@ -132,7 +132,6 @@ export function AudioLabel(p: AudioLabelProps) {
       >
         <span className="rr-tl-audio-head">
           <IconButton
-            size="sm"
             variant="ghost"
             label={
               p.canMute

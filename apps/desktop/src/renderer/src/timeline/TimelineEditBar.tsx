@@ -395,7 +395,6 @@ export function TimelineEditBar({ addKeyRef, pickerRef, ...p }: TimelineEditBarP
       />
       <Button
         ref={trackBtn}
-        size="sm"
         data-testid="timeline-add-track"
         aria-haspopup="dialog"
         aria-expanded={toolbarAt !== null}
@@ -472,7 +471,6 @@ export function TimelineEditBar({ addKeyRef, pickerRef, ...p }: TimelineEditBarP
         />
       )}
       <Button
-        size="sm"
         data-testid="timeline-add-key"
         disabled={targets.length === 0}
         tip="Add a key at the playhead on the selected track row (K)"
@@ -481,7 +479,6 @@ export function TimelineEditBar({ addKeyRef, pickerRef, ...p }: TimelineEditBarP
         + Key
       </Button>
       <Button
-        size="sm"
         data-testid="timeline-remove-track"
         disabled={trackIds.length === 0 || removeBlocked !== null}
         tip={removeBlocked ?? "Remove the selected row's tracks"}
@@ -491,7 +488,6 @@ export function TimelineEditBar({ addKeyRef, pickerRef, ...p }: TimelineEditBarP
       </Button>
       {unresolved && (
         <Button
-          size="sm"
           variant="warn"
           data-testid="timeline-rebind"
           disabled={!entity}

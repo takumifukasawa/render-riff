@@ -57,7 +57,6 @@ export function ErrorStrip({
   const [open, setOpen] = useState(false);
   const summary = errorStripSummary(diagnostics, text);
   const failing = apiMissing || summary !== null || others !== null;
-  const size = large ? 'lg' : 'md';
   const restart = onRestartCompiler && isCompilerUnavailable(diagnostics);
   return (
     <div
@@ -98,17 +97,11 @@ export function ErrorStrip({
               last good still running
             </span>
             {restart && (
-              <Button
-                size={size}
-                className="shrink-0"
-                data-slot="restart-compiler"
-                onClick={onRestartCompiler}
-              >
+              <Button className="shrink-0" data-slot="restart-compiler" onClick={onRestartCompiler}>
                 Restart compiler
               </Button>
             )}
             <Button
-              size={size}
               className="shrink-0"
               aria-expanded={open}
               data-testid="error-strip-details"
@@ -132,7 +125,6 @@ export function ErrorStrip({
             {!summary && <span className="shrink-0">last good still running</span>}
             {onShowFunction && (
               <Button
-                size={size}
                 className="rr-errline-show-other"
                 data-testid="error-strip-show-other"
                 onClick={() => onShowFunction(others.firstId)}
@@ -161,19 +153,15 @@ export function ErrorStrip({
             data-slot="conflict"
           >
             File changed on disk
-            <Button size={size} onClick={onReload}>
-              Reload
-            </Button>
-            <Button size={size} onClick={onKeepMine}>
-              Keep mine
-            </Button>
+            <Button onClick={onReload}>Reload</Button>
+            <Button onClick={onKeepMine}>Keep mine</Button>
           </div>
         )}
       </div>
       {summary && open && (
         // over the dock (absolute): opening the details never moves the code
         <div className="rr-errline-details absolute" data-testid="error-strip-details-panel">
-          <DiagnosticsPanel diagnostics={diagnostics} large={large} />
+          <DiagnosticsPanel diagnostics={diagnostics} />
         </div>
       )}
     </div>

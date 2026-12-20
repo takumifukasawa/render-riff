@@ -29,27 +29,23 @@ const Line = ({ label, children }: { label: string; children: React.ReactNode })
 export function GalleryVariants() {
   return (
     <>
-      <Matrix title="Button: tone x size x state">
-        {SIZES.map((size) => (
-          <Line key={size} label={`size ${size}`}>
-            {TONES.map((tone) => (
-              <Button key={tone} variant={tone} size={size}>
-                {tone}
-              </Button>
-            ))}
-            <Button size={size} disabled>
-              disabled
+      <Matrix title="Button: tone x state">
+        <Line label="button">
+          {TONES.map((tone) => (
+            <Button key={tone} variant={tone}>
+              {tone}
             </Button>
-            {TONES.filter((t) => t !== 'ghost').map((tone) => (
-              <Button key={`p-${tone}`} variant={tone} size={size} aria-pressed="true">
-                {`${tone} pressed`}
-              </Button>
-            ))}
-            <IconButton label="Icon" size={size}>
-              <span aria-hidden="true">+</span>
-            </IconButton>
-          </Line>
-        ))}
+          ))}
+          <Button disabled>disabled</Button>
+          {TONES.filter((t) => t !== 'ghost').map((tone) => (
+            <Button key={`p-${tone}`} variant={tone} aria-pressed="true">
+              {`${tone} pressed`}
+            </Button>
+          ))}
+          <IconButton label="Icon">
+            <span aria-hidden="true">+</span>
+          </IconButton>
+        </Line>
       </Matrix>
       <Matrix title="Chip: tone x size">
         {SIZES.map((size) => (

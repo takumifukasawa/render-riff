@@ -41,7 +41,6 @@ export function ConsolePanel() {
           {errors > 0 ? ` · ${errors} error${errors === 1 ? '' : 's'}` : ''}
         </span>
         <Button
-          size="sm"
           className="ml-auto"
           data-testid="console-clear"
           onClick={() => clearConsoleLog(log)}
@@ -76,7 +75,6 @@ export function ConsolePanel() {
             <span className="min-w-0 break-words whitespace-pre-wrap">{l.message}</span>
             {l.file !== undefined && isOpenableScript(l.file) && (
               <Button
-                size="sm"
                 className="ml-auto shrink-0"
                 data-testid="console-line-open"
                 tip={`Open ${l.file} in the default editor`}
