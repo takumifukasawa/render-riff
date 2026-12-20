@@ -19,12 +19,10 @@ import {
   Menu,
   Notice,
   NumberField,
-  VerniaNumberField,
   ScrollArea,
   Section,
   Select,
   Slider,
-  Spinbutton,
   Tabs,
   TextField,
   Toggle,
@@ -482,16 +480,6 @@ export function PartsGallery() {
             <span className="rr-truncate">0 errors Status line: open the Console</span>
           </ListRow>
         </Card>
-        <Card title="Spinbutton (scrub number)">
-          <div className="rr-gallery-row">
-            <Spinbutton aria-label="Scale" value={1.5} tip="Scale: drag to change, click to type">
-              1.500
-            </Spinbutton>
-            <Spinbutton aria-label="Locked" value={0} disabled>
-              0.000
-            </Spinbutton>
-          </div>
-        </Card>
         <Card title="NumberField (drag / type)">
           <div className="rr-gallery-row">
             <NumberField
@@ -593,36 +581,6 @@ export function PartsGallery() {
               <TimelineCanvas draw={galleryCurves} />
               <TimelinePlayhead />
             </div>
-          </div>
-        </Card>
-        {/* DG5: last, so the cards before it keep their places (their baselines) */}
-        <Card title="VerniaNumberField (vernia-ui)">
-          <div className="rr-gallery-row">
-            <VerniaNumberField
-              label="Position x"
-              testId="gallery-vernia-numberfield"
-              value={1.25}
-              step={0.01}
-              precision={3}
-              onDragStart={noop}
-              onDrag={noop}
-              onDragEnd={noop}
-              onDragCancel={noop}
-              onSubmit={noop}
-            />
-            <VerniaNumberField
-              label="Value"
-              testId="gallery-vernia-numberfield-locked"
-              value={0.25}
-              step={0.01}
-              precision={3}
-              disabled
-              onDragStart={noop}
-              onDrag={noop}
-              onDragEnd={noop}
-              onDragCancel={noop}
-              onSubmit={noop}
-            />
           </div>
         </Card>
       </div>

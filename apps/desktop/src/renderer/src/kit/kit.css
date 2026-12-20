@@ -218,31 +218,8 @@ textarea {
   width: var(--vj-control-h);
 }
 
-/* scrub number (inspector NumberField: drag to change, click to type) */
-.rr-text.rr-number {
-  display: flex;
-  align-items: center;
-  flex: 1 1 0;
-  font-variant-numeric: tabular-nums;
-  cursor: ew-resize;
-  user-select: none;
-}
-.rr-text.rr-number[aria-disabled='true'] {
-  cursor: not-allowed;
-  color: var(--vj-panel-fg-inert);
-}
-.rr-number-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-input.rr-text.rr-number {
-  cursor: text;
-  user-select: text;
-}
-/* DG5: the vernia-ui number field's wrapper (VerniaNumberField, its theme root) takes the kit
-   field's slot in a row; vernia-ui draws the field inside it */
+/* the NumberField wrapper (vernia-ui inside) takes a field's slot in a row; vernia-ui draws the
+   field inside it */
 .rr-vernia {
   display: flex;
   flex: 1 1 0;
@@ -2643,8 +2620,8 @@ button.rr-tree-toggle {
 .rr-tl-swatches [data-hue='scalar-8'] {
   --rr-swatch: var(--vj-timeline-curve-scalar-8);
 }
-.rr-tl-toolbar .rr-number,
-.rr-tl-detail .rr-number {
+.rr-tl-toolbar .rr-vernia,
+.rr-tl-detail .rr-vernia {
   flex: none;
   width: var(--vj-size-select-narrow);
 }

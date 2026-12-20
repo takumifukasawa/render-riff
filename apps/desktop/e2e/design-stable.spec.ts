@@ -26,7 +26,7 @@ test.describe('layout stability', () => {
         'notice',
         'tabs-strip',
         'listrow',
-        'spinbutton',
+        'numberfield',
         'button-variants',
         'treepicker',
       ])

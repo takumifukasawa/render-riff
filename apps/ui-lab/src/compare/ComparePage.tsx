@@ -18,7 +18,6 @@ import {
   Section,
   Select,
   Slider,
-  Spinbutton,
   Tabs,
   TextField,
   Toggle,
@@ -121,16 +120,6 @@ function NumberFieldDemo() {
     <>
       <St s="normal">
         <NumberField {...props} value={v} label="Scale" testId="lab-num" />
-      </St>
-      <St s="hover">
-        <Spinbutton aria-label="Scale hover" value={v} data-force="hover">
-          {v}
-        </Spinbutton>
-      </St>
-      <St s="focus">
-        <Spinbutton aria-label="Scale focus" value={v} data-force="focus-visible">
-          {v}
-        </Spinbutton>
       </St>
       <St s="disabled">
         <NumberField {...props} value={v} label="Scale" testId="lab-num-off" disabled />
@@ -420,7 +409,7 @@ const DEMOS: Demo[] = [
   { title: 'TextField', render: () => <TextFieldDemo /> },
   {
     title: 'NumberField',
-    note: 'current: hover / focus on Spinbutton, the shell NumberField draws. next: vernia-ui NumberField (hover ◂ ▸, drag speed inside the field, click ƒ) by pointer',
+    note: 'current: the kit NumberField (K2 of DG6: vernia-ui inside). next: vernia-ui NumberField (hover ◂ ▸, drag speed inside the field, click ƒ) by pointer',
     render: (next) => (next ? <NumberDemoNext /> : <NumberFieldDemo />),
   },
   {

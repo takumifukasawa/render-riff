@@ -14,10 +14,8 @@ import {
   ListBox,
   ListRow,
   NumberField,
-  VerniaNumberField,
   Select,
   Slider,
-  Spinbutton,
   Tabs,
   TextField,
   Toggle,
@@ -454,40 +452,6 @@ const ROWS: Row[] = [
     },
   },
   {
-    part: 'Spinbutton',
-    cells: {
-      default: (
-        <Spinbutton aria-label="Default" value={1}>
-          1.000
-        </Spinbutton>
-      ),
-      hover: (
-        <Forced state="hover">
-          <Spinbutton aria-label="Hover" value={1}>
-            1.000
-          </Spinbutton>
-        </Forced>
-      ),
-      'focus-visible': (
-        <Forced state="focus-visible">
-          <Spinbutton aria-label="Focus" value={1}>
-            1.000
-          </Spinbutton>
-        </Forced>
-      ),
-      disabled: (
-        <Spinbutton aria-label="Locked" value={1} disabled>
-          1.000
-        </Spinbutton>
-      ),
-      empty: (
-        <Spinbutton aria-label="Zero" value={0}>
-          0.000
-        </Spinbutton>
-      ),
-    },
-  },
-  {
     part: 'NumberField',
     cells: {
       default: <NumberField {...numberProps('Default', 1)} />,
@@ -497,26 +461,12 @@ const ROWS: Row[] = [
         </Forced>
       ),
       'focus-visible': (
-        <Forced state="focus-visible">
+        <Forced state="focus-visible" target='[role="spinbutton"]'>
           <NumberField {...numberProps('Focus', 1)} />
         </Forced>
       ),
       disabled: <NumberField {...numberProps('Locked', 1)} disabled />,
       empty: <NumberField {...numberProps('Zero', 0)} />,
-    },
-  },
-  {
-    // vernia-ui draws its own hover (no forced hover); focus-visible is the kit ring (unlayered)
-    part: 'VerniaNumberField',
-    cells: {
-      default: <VerniaNumberField {...numberProps('Vn default', 1)} />,
-      'focus-visible': (
-        <Forced state="focus-visible" target='[role="spinbutton"]'>
-          <VerniaNumberField {...numberProps('Vn focus', 1)} />
-        </Forced>
-      ),
-      disabled: <VerniaNumberField {...numberProps('Vn locked', 1)} disabled />,
-      empty: <VerniaNumberField {...numberProps('Vn zero', 0)} />,
     },
   },
   {
