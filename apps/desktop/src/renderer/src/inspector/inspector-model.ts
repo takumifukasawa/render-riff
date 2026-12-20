@@ -189,8 +189,45 @@ export function midiSlotLabel(i: number): string {
   return `Slot ${i + 1}`;
 }
 
+/** Where a global section is shown: in the Scene's Inspector or in the Settings panel. */
+export type SectionPlace = 'scene' | 'settings';
+
+/**
+ * The one table that decides the place of every global section (plan inspector-scene-settings:
+ * switching a section is one line). Scene = what belongs to looking at / shaping the scene;
+ * Settings = the app and the project. Note: fullpass / lighting / shadow / sdf are live values
+ * (not saved in the scene file); see the plan's "調べた結果".
+ */
+export const SECTION_PLACE: Readonly<Record<string, SectionPlace>> = {
+  'post-volume': 'scene',
+  fullpass: 'scene',
+  lighting: 'scene',
+  shadow: 'scene',
+  sdf: 'scene',
+  output: 'settings',
+  render: 'settings',
+  midi: 'settings',
+  modules: 'settings',
+  look: 'settings',
+};
+
+/** The global sections placed in the Scene's Inspector, in the global order. */
+export function sceneSections(): SectionSpec[] {
+  return allGlobalSections().filter((s) => SECTION_PLACE[s.id] === 'scene');
+}
+
+/** The global sections placed in the Settings panel, in the global order. */
+export function settingsSections(): SectionSpec[] {
+  return allGlobalSections().filter((s) => SECTION_PLACE[s.id] === 'settings');
+}
+
 /** The global sections (no selection), in the order of decision 0013 (Production, right). */
 export function globalSections(): SectionSpec[] {
+  return allGlobalSections();
+}
+
+/** Every global section from one definition, in the order of decision 0013. */
+function allGlobalSections(): SectionSpec[] {
   const rows = paramRows(GLOBAL_PARAM_SOURCES);
   const section = (s: { group: string; id: string; title: string }): SectionSpec => ({
     id: s.id,
