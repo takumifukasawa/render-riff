@@ -133,7 +133,7 @@ describe('project component props (SB03)', () => {
     expect(spinData()['on']).toBeUndefined();
   });
 
-  it('a colour picker drag is one undo step; Escape mid-drag leaves no step (R3)', () => {
+  it('a colour picker drag is one undo step; Escape mid-drag leaves no step (R3, K9)', () => {
     render('a');
     const tint = `inspector-prop-${Spin.id}-tint`;
     const open = () => act(() => field(`${tint}-swatch`)!.click());
@@ -164,7 +164,8 @@ describe('project component props (SB03)', () => {
     undoEditorScene(store);
     expect(spinData()['tint']).toBeUndefined();
     expect(store.doc.undo).toHaveLength(0);
-    // Escape mid-drag: the picker closes and the drag is cancelled, so no undo step is left
+    // Escape mid-drag: vernia-ui restores the colour and ends the drag as 'cancel' (popover stays
+    // open), so no undo step is left
     const plane = drag([
       ['pointerdown', 20, 20],
       ['pointermove', 60, 40],
@@ -174,7 +175,7 @@ describe('project component props (SB03)', () => {
         new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
       );
     });
-    expect(document.querySelector('.vn-color-popover')).toBeNull();
+    expect(document.querySelector('.vn-color-popover')).not.toBeNull();
     expect(spinData()['tint']).toBeUndefined();
     expect(store.doc.undo).toHaveLength(0);
   });

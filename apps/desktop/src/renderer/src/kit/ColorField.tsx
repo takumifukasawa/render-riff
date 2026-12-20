@@ -8,10 +8,11 @@
  * onDragCancel / onDragLost); without them every change is an onChange. An arrow key or a
  * recent-colour click is one onChange. While the popover is open it holds the Escape claim (FX1),
  * so the first Escape closes it (restoring the colour at open) and does not deselect. Escape
- * during a picker drag: vernia-ui 0.3.3 closes the popover (restoring the colour at open, as one
- * more drag update) and the drag then ends as `lost`, which this wrapper reports as onDragCancel
- * (it saw the Escape). A real capture loss stays onDragLost. Without a drag callback pair an
- * Escape is just the popover restore (one onChange). The test ids sit on the input and the swatch.
+ * during a picker drag (vernia-ui 0.3.4): the colour before the drag is restored, the drag ends as
+ * 'cancel' (= onDragCancel) and the popover stays open; a second Escape closes it. A real capture
+ * loss stays onDragLost. Partial hex text is kept when focus moves into the swatch / popover.
+ * Without a drag callback pair an Escape is just the popover restore (one onChange). The test ids
+ * sit on the input and the swatch.
  */
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { ColorField as VerniaColorField, type DragEnd } from 'vernia-ui';
@@ -51,7 +52,6 @@ export type ColorFieldProps = {
 export function ColorField(p: ColorFieldProps) {
   const ref = useRef<HTMLSpanElement>(null);
   const dragging = useRef(false);
-  const escaped = useRef(false);
   // FX1: while this field's picker popover is open, Escape is its own
   const { label } = p;
   useEffect(() => addEscapeClaim(() => ownPopoverOf(ref.current, label) !== null), [label]);
@@ -69,19 +69,14 @@ export function ColorField(p: ColorFieldProps) {
   const end = (how: DragEnd) => {
     if (!dragging.current) return;
     dragging.current = false;
-    const wasEscape = escaped.current;
-    escaped.current = false;
     if (how === 'commit') p.onDragEnd?.();
-    else if (how === 'cancel' || wasEscape) p.onDragCancel?.();
+    else if (how === 'cancel') p.onDragCancel?.();
     else (p.onDragLost ?? p.onDragEnd)?.();
   };
   return (
     <span
       ref={ref}
       className="rr-color-field"
-      onKeyDownCapture={(e) => {
-        if (e.key === 'Escape' && dragging.current) escaped.current = true;
-      }}
       onKeyDown={(e) => {
         // the swatch keeps focus after a click, outside the popover: hand its Escape to the popover
         if (e.key !== 'Escape' || e.defaultPrevented) return;
@@ -108,7 +103,6 @@ export function ColorField(p: ColorFieldProps) {
         onDragStart={() => {
           if (!p.onDragStart) return;
           dragging.current = true;
-          escaped.current = false;
           p.onDragStart();
         }}
         onDragEnd={end}
