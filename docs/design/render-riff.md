@@ -5,8 +5,8 @@
 ## vernia-ui の使い方
 
 - npm の `vernia-ui`（`^0.2.1`）を使う。使うのは `apps/ui-lab` と `apps/desktop` だけで、`scripts/check-package-deps.mjs` の STANDALONE が他からの利用を止めている。desktop への導入は [plans/active/design-guidelines.md](../plans/active/design-guidelines.md) の DG5（1 部品）→ DG6（kit 全体）の順に進める。
-- desktop は DG5 で Inspector → Transform → Position の X 欄だけを vernia-ui にした（決定 [0041](../decisions/0041-vernia-ui-in-desktop.md)）。kit の部品 `apps/desktop/src/renderer/src/kit/VerniaNumberField.tsx` を通して使う。テーマの上書きはこのファイルの `TOKEN_VARS` / `THEME_STYLE` にあり、テーマのルートはこの欄を包む要素（`<html>` ではない）。高さ・文字の大きさ・余白・角丸・書体は desktop のトークン（28 px、Inter）を指し、色は vernia-ui の既定のまま。`vernia-ui/styles.css` は `apps/desktop/src/renderer/src/index.css` で `layer(vernia)` に読む。
-- desktop の kit（`apps/desktop/src/renderer/src/kit/`、`--vj-*` のトークン）は、置き換えが済むまで今のまま残る。決定 0013（部品の高さの下限 28 px）と決定 0017（kit の部品だけを使う規則）は DG6 で改める。
+- desktop は DG5 で Inspector → Transform → Position の X 欄だけを vernia-ui にした（決定 [0041](../decisions/0041-vernia-ui-in-desktop.md)）。kit の部品 `apps/desktop/src/renderer/src/kit/VerniaNumberField.tsx` を通して使う。テーマのルートは `<html>` で、`apps/desktop/src/renderer/src/kit/vernia-theme.ts` の `applyDesktopTheme` が `main.tsx` で 1 回だけ付ける（DG6 の K1、決定 0041 の 2026-12-20 の追記）。高さ・文字の大きさ・余白・角丸・書体は desktop のトークン（18 px、Geist 11 px）を指し、色は vernia-ui の既定のまま。`.vn` の `font-size` で 1rem が変わらないよう、`index.css` の `html.vn { font-size: 100% }` が根の文字の大きさを戻している。`vernia-ui/styles.css` は `apps/desktop/src/renderer/src/index.css` で `layer(vernia)` に読む。
+- desktop の kit（`apps/desktop/src/renderer/src/kit/`、`--vj-*` のトークン）は名前と props を残し、中身を DG6 で vernia-ui に置き換える（[plans/active/dg6-vernia-kit.md](../plans/active/dg6-vernia-kit.md)）。大きさは K1 でガイドラインに揃えた: 部品の高さは Show を含むすべてのレイアウトで 18 px（`--vj-size-control`）、密度の段（`data-density`）は無い、本文は Geist 11 px（`--vj-text-size`）。決定 0013 の高さの下限はこれで置き換えた（決定 0013 の 2026-12-20 の追記）。決定 0017（kit の部品だけを使う規則）は残る。
 
 ## テーマの値
 
@@ -14,7 +14,7 @@ ui-lab の Look bar の preset「Chosen 2026-12-15」（`apps/ui-lab/src/look/lo
 
 | キー | 値 | 共通の既定との違い |
 |---|---|---|
-| `font.family` | Geist | 同じ。同梱する（決定 0003: 同梱の書体だけを使う） |
+| `font.family` | Geist | 同じ。`geist@1.10.0` の `Geist-Variable.woff2` を `apps/desktop/src/renderer/src/assets/fonts/` に同梱している（決定 0003: 同梱の書体だけを使う） |
 | `font.size` / `font.weight` | 11 px / 400 | 同じ |
 | `controlHeight` | 18 px | 同じ |
 | `padding` / `radius` | 8 px / 3 px | 同じ |

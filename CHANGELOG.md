@@ -17,6 +17,10 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 - During Play, a component a script drives (any field of it) cannot have its kind switched or be removed in the inspector; when a component's stored kind changes, the scripts' override fields on it are dropped.
 - Timeline (F2, TB3, decision 0029 §3): `timeline.list` / `timeline.get` are answered by the editor window from its timeline documents (edits show at once, before they are saved); `list` entries with status ok carry `unsaved`, `get` carries `unsaved` too, and `snapshot` is the editor's rev of the timelines (it grows with every change, editor and API edits included). The output plays the editor's documents (mirrored on the scene's seq series, so `scene.get {afterSeq}` / `capture {afterSeq}` wait on timeline edits too); without an editor no timeline is evaluated.
 
+### Changed
+
+- The editor's look follows the design guideline sizes (K1): every control is 18 px tall in every layout, Show included (was 24 / 28 / 32 px, with larger Show targets), body text is 11 px, and the UI face is the bundled Geist (was Inter). The density levels are gone.
+
 ### Added
 
 - Timeline file (decision 0037 §1, CA1): two optional keys, no version bump: `audio.volume` (0..1, default 1) beside `audio.file` / `audio.offset` (int tick where the audio's second 0 plays, may be negative), and `tempo: {bpm, beatsPerBar?, offset?}` (`bpm` 20..999, non-integer allowed; `beatsPerBar` 1..32, default 4; `offset` = the tick of bar 1 beat 1, default 0). Both are checked on load and by `timeline.apply`. An older checkout reports "unknown key tempo" for a file that has one.
