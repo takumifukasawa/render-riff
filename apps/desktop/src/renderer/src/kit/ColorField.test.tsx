@@ -177,4 +177,39 @@ describe('ColorField (vernia-ui inside)', () => {
     expect(calls.filter((c) => c.startsWith('drag')).length).toBeGreaterThan(0);
     expect(log).toEqual([]);
   });
+
+  it('Escape while the swatch still has focus closes the picker and restores the colour', () => {
+    const log: string[] = [];
+    const render = (value: string) =>
+      act(() =>
+        root.render(
+          createElement(ColorField, {
+            value,
+            label: 'Tint',
+            testId: 'tint',
+            onChange: (h) => {
+              log.push(h);
+              render(h);
+            },
+          }),
+        ),
+      );
+    render('#102030');
+    const sw = host.querySelector<HTMLButtonElement>('[data-testid="tint-swatch"]')!;
+    act(() => sw.click());
+    act(() => {
+      document
+        .querySelector('.vn-color-pick-strip')!
+        .dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }),
+        );
+    });
+    act(() => {
+      sw.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+    });
+    expect(document.querySelector('.vn-color-popover')).toBeNull();
+    expect(log[log.length - 1]).toBe('#102030');
+  });
 });

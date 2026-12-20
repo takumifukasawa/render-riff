@@ -62,7 +62,22 @@ export function ColorField(p: ColorFieldProps) {
     else (p.onDragLost ?? p.onDragEnd)?.();
   };
   return (
-    <span ref={ref} className="rr-color-field">
+    <span
+      ref={ref}
+      className="rr-color-field"
+      onKeyDown={(e) => {
+        // the swatch keeps focus after a click, outside the popover: hand its Escape to the popover
+        if (e.key !== 'Escape' || e.defaultPrevented) return;
+        const pop = document.querySelector<HTMLElement>('.vn-color-popover');
+        if (!pop) return;
+        e.preventDefault();
+        e.stopPropagation();
+        pop.querySelector<HTMLElement>('[tabindex="0"]')?.focus();
+        pop
+          .querySelector<HTMLElement>('[tabindex="0"]')
+          ?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      }}
+    >
       <VerniaColorField
         label={p.label}
         disabled={p.disabled}
