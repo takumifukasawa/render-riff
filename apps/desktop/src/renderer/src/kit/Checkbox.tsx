@@ -4,8 +4,9 @@
  * Toggle has role="switch" today, so Switch and not ToggleButton, which is a pressed icon button).
  * `id` / `data-testid` go straight to vernia-ui (0.3.2: onto the button with the role), the visible
  * label is its `children` (a click on it toggles), the accessible name is `aria-label` or the label
- * text. The span.rr-check wrapper stays only for the CSS hooks of K5F (the 18 px hit target, in
- * kit.css) and the ellipsis tooltip.
+ * text. The span.rr-check wrapper stays for the label layout (kit.css) and the ellipsis tooltip.
+ * vernia-ui 0.3.3 draws the 12 px glyph inside the 18 px button (transparent border), so the kit
+ * adds no hit-target CSS.
  */
 import type { ReactElement, ReactNode } from 'react';
 import { Checkbox as VerniaCheckbox, Switch as VerniaSwitch } from 'vernia-ui';
