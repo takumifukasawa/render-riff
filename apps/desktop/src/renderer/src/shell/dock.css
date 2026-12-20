@@ -25,18 +25,6 @@
   --dv-drag-over-border-color: var(--vj-control-border);
   font-family: var(--vj-font-ui);
 }
-/* V01: Show targets are at least 32 px (decision 0013); the Code and Deck tabs have no close x */
-[data-ui-layout='show'] .rr-dock {
-  --dv-tabs-and-actions-container-height: var(--vj-size-control-lg);
-}
-/* U08: a closable tab in Show (e.g. Source opened from Window > Panels) has a 32 px close target */
-[data-ui-layout='show'] .rr-dock .dv-default-tab-action {
-  min-width: var(--vj-size-control-lg);
-  min-height: var(--vj-size-control-lg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
 
 /*
  * P404 (decision 0015 Q112): while playing the editor is tinted: the header fill and a 2 px frame

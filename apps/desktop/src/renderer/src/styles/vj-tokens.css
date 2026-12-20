@@ -9,7 +9,7 @@
   --vj-font:
     'RenderRiffMono', ui-monospace, 'SF Mono', Menlo, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN',
     monospace;
-  /* UI sans: the bundled Inter (Latin), then the bundled Noto Sans JP (the whole face), then the
+  /* UI sans: the bundled Geist (Latin, K1), then the bundled Noto Sans JP (the whole face), then the
      OS faces only as a last resort (@font-face: styles/fonts.css, provenance: assets/fonts/README.md) */
   --vj-font-ui:
     'RenderRiffSans', 'RenderRiffSansJP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN',
@@ -220,16 +220,15 @@
   --vj-size-popover-tempo: 16rem;
   /* F2 B2b (decision 0032 D12): the Inspector key marker (fixed slot, same box in every state) */
   --vj-key-marker-size: 12px;
-  --vj-key-marker-slot: var(--vj-size-control-sm);
+  --vj-key-marker-slot: var(--vj-size-control);
   --vj-key-marker-fg: var(--vj-panel-fg);
   --vj-key-marker-fg-muted: var(--vj-panel-fg-muted);
   --vj-key-marker-keyed: var(--vj-timeline-key);
   --vj-key-marker-blocked: var(--vj-panel-fg-inert);
 
-  /* ---- size: control heights (the active one is --vj-control-h, set by density below), icons ---- */
-  --vj-size-control-sm: 24px;
-  --vj-size-control-md: 28px;
-  --vj-size-control-lg: 32px;
+  /* ---- size: the control height (K1, user 2026-12-20: 18 px for every control in every layout,
+     no density levels; docs/design/guidelines/tokens.md controlHeight), icons ---- */
+  --vj-size-control: 18px;
   --vj-size-icon-sm: 12px;
   --vj-size-icon-md: 14px;
   --vj-size-icon-lg: 16px;
@@ -297,8 +296,8 @@
   --vj-type-leading-none: 1;
   --vj-type-leading-tight: 1.2;
   --vj-type-leading-normal: 1.5;
-  /* the size / weight a kit part's body text uses */
-  --vj-text-size: var(--vj-type-size-sm);
+  /* the size a kit part's body text uses (K1: the guideline's 11 px) */
+  --vj-text-size: var(--vj-type-size-xs);
 
   /* ---- shadow / elevation ---- */
   --vj-shadow-raised: 0 1px 3px rgb(0 0 0 / 0.4);
@@ -312,9 +311,8 @@
   --vj-ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --vj-ease-out: cubic-bezier(0, 0, 0.2, 1);
 
-  /* ---- density: the active control height. `comfortable` (the Show layout, a touch target) uses
-     the large size; any ancestor can opt in with data-density="comfortable" / "compact" ---- */
-  --vj-control-h: var(--vj-size-control-md);
+  /* ---- the active control height every kit part reads (one value, K1) ---- */
+  --vj-control-h: var(--vj-size-control);
 
   /* ---- UI04: dialog and window chrome (the title bar, the folder browser) ---- */
   --vj-size-dialog: 28rem;
@@ -361,15 +359,6 @@
   --color-vj-surface-scrim: var(--vj-surface-scrim);
   --color-vj-overlay-fg: var(--vj-overlay-fg);
   --color-vj-focus-ring: var(--vj-focus-ring);
-}
-
-/* density: any subtree can re-point the active control height (kit.css also lifts the Show
-   layout's controls to the large size) */
-[data-density='compact'] {
-  --vj-control-h: var(--vj-size-control-sm);
-}
-[data-density='comfortable'] {
-  --vj-control-h: var(--vj-size-control-lg);
 }
 
 /* Bundled mono slot: uncomment after adding assets/fonts/RenderRiffMono.woff2 (see README there).

@@ -141,45 +141,31 @@ test('kit gallery: variants follow the tokens, the token sheet is live, Japanese
     });
     expect(jp).toBe(true);
 
-    // size variants are driven by --vj-size-control-*
+    // K1 (user 2026-12-20): every size variant is the one control height, --vj-size-control (18 px)
     const heights = await g.evaluate(() => {
       const root = getComputedStyle(document.documentElement);
-      const px = (n: string) => parseFloat(root.getPropertyValue(n));
       const h = (label: string) =>
         document.querySelector<HTMLElement>(`[aria-label="${label}"]`)!.getBoundingClientRect()
           .height;
       return {
-        tokens: [
-          px('--vj-size-control-sm'),
-          px('--vj-size-control-md'),
-          px('--vj-size-control-lg'),
-        ],
+        token: parseFloat(root.getPropertyValue('--vj-size-control')),
         sel: [h('Select sm'), h('Select md'), h('Select lg')],
         text: [h('Text sm'), h('Text md'), h('Text lg')],
+        density: document.querySelectorAll('[data-density]').length,
       };
     });
-    expect(heights.sel).toEqual(heights.tokens);
-    expect(heights.text).toEqual(heights.tokens);
-
-    // density re-points the active height for a subtree
-    const dens = await g.evaluate(() => {
-      const h = (label: string) =>
-        document.querySelector<HTMLElement>(`[aria-label="${label}"]`)!.getBoundingClientRect()
-          .height;
-      return [h('Text compact'), h('Text default'), h('Text comfortable')];
-    });
-    expect(dens[0]).toBeLessThan(dens[1]!);
-    expect(dens[2]).toBeGreaterThan(dens[1]!);
+    expect(heights.token).toBe(18);
+    expect(heights.sel).toEqual([18, 18, 18]);
+    expect(heights.text).toEqual([18, 18, 18]);
+    expect(heights.density).toBe(0); // no density levels
 
     // the token sheet lists names from the source and reads live values: a runtime change shows
     await gotoSection(g, 'tokens');
     const sheet = g.getByTestId('token-sheet');
     await expect(sheet.locator('[data-token="--vj-panel"]')).toBeVisible();
     await expect(g.getByTestId('token-group-type')).toContainText('--vj-type-size-sm');
-    await g.evaluate(() =>
-      document.documentElement.style.setProperty('--vj-size-control-md', '40px'),
-    );
-    await expect(sheet.locator('[data-token="--vj-size-control-md"]')).toContainText('40px');
+    await g.evaluate(() => document.documentElement.style.setProperty('--vj-size-control', '40px'));
+    await expect(sheet.locator('[data-token="--vj-size-control"]')).toContainText('40px');
     await gotoSection(g, 'parts');
     await expect(g.locator('[aria-label="Select md"]')).toHaveCSS('min-height', '40px');
   } finally {

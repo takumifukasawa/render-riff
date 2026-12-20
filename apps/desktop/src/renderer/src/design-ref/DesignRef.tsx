@@ -2,7 +2,7 @@
  * The design reference page (UI07, decision 0017 addendum): one dev page to check the screen
  * designs and each part's design against the definition, so the UI does not drift.
  *   tokens  every `--vj-*` token with its live value and contrast
- *   parts   every kit part with its behaviour, and the variant matrix (size x tone x density)
+ *   parts   every kit part with its behaviour, and the variant matrix (size x tone)
  *   states  every kit part x every state, forced (hover / focus-visible by `data-force`)
  *   screens every editor panel / screen: the REAL component fed with fixture data
  *   stability the layout stability blocks (UI08): a part / screen x text x state, measured by the e2e

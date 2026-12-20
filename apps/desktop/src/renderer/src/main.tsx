@@ -7,12 +7,15 @@ import { ROLE_TITLE, roleFromSearch } from '../../shared/app-windows';
 import { titleBarFromSearch } from '../../shared/title-bar';
 import { logPreloadStatus } from './preload-check';
 import { kitGalleryRequested } from './kit/gallery-flag';
+import { applyDesktopTheme } from './kit/vernia-theme';
 
 const role = roleFromSearch(location.search);
 document.title = ROLE_TITLE[role];
 document.documentElement.dataset['role'] = role;
 // U11: the editor's title bar merged into the header (the system buttons' side, or 'none')
 document.documentElement.dataset['titlebar'] = titleBarFromSearch(location.search);
+// K1 (decision 0041 #4): <html> is the one vernia-ui theme root, for every window and the gallery
+applyDesktopTheme(document.documentElement);
 logPreloadStatus();
 // Build-time switch: the soak probes (P01, live/soak-probes.ts) are only reachable through this
 // dynamic import, so a production build contains none of them. They go in before the window's

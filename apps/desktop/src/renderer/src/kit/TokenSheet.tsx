@@ -112,7 +112,7 @@ export function TokenSheet() {
                     {g.id === 'space' && (
                       <span
                         className="rr-token-demo"
-                        style={{ width: `var(${name})`, height: `var(--vj-size-control-sm)` }}
+                        style={{ width: `var(${name})`, height: `var(--vj-size-control)` }}
                       />
                     )}
                     {g.id === 'shadow' && (

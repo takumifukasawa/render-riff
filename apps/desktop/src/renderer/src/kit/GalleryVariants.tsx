@@ -1,8 +1,8 @@
 /**
- * Gallery (UI05): every kit part in every variant (size, tone, density) and state, in one matrix,
+ * Gallery (UI05): every kit part in every variant (size, tone) and state, in one matrix,
  * so a token change can be reviewed in one place. Dev only (reached through Gallery.tsx).
  */
-import { Button, Chip, IconButton, KeyMarker, Notice, Select, TextField, Toggle } from './index';
+import { Button, Chip, IconButton, KeyMarker, Notice, Select, TextField } from './index';
 
 const SIZES = ['sm', 'md', 'lg'] as const;
 const TONES = ['default', 'primary', 'danger', 'ok', 'warn', 'ghost'] as const;
@@ -124,25 +124,6 @@ export function GalleryVariants() {
                 message={`A ${tone} strip: what happened and what to do next.`}
                 actions={[{ label: 'OK', onClick: () => {} }]}
               />
-            </div>
-          </Line>
-        ))}
-      </Matrix>
-      <Matrix title="Density (data-density on any ancestor)">
-        {(['compact', undefined, 'comfortable'] as const).map((density) => (
-          <Line key={density ?? 'default'} label={density ?? 'default'}>
-            <div className="rr-gallery-row rr-gallery-density" data-density={density}>
-              <Button>Button</Button>
-              <TextField aria-label={`Text ${density ?? 'default'}`} defaultValue="text" />
-              <Select
-                aria-label={`Select ${density ?? 'default'}`}
-                options={OPTIONS}
-                value="a"
-                onChange={() => {}}
-              />
-              <Toggle checked onChange={() => {}}>
-                Toggle
-              </Toggle>
             </div>
           </Line>
         ))}

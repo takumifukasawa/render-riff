@@ -4,41 +4,15 @@
  * comes from vernia-ui while the owner keeps the kit contract: one transaction per drag (onDragStart
  * → onDrag… → onDragEnd / onDragCancel / onDragLost) and one per discrete edit (onSubmit).
  *
- * Theme: the field's own wrapper is the vernia-ui theme root (class `vn` + the `--vn-*` variables),
- * not `<html>`, so vernia-ui's root rules (`.vn` font, `.vn :focus-visible`) reach nothing else in
- * the app. vernia-ui 0.2.0's NumberField renders nothing outside its own element (no portal), so a
- * root this low is enough. Colours are vernia-ui's defaults; the size and the face are the desktop
- * tokens (control height, text size, padding, radius, UI font), so the field lines up with its kit
- * neighbours and follows density / presets. The stylesheet is imported in a cascade layer
- * (index.css `layer(vernia)`), so the kit's unlayered rules (the focus ring) win over it.
+ * Theme: the root is `<html>` (class `vn` + the `--vn-*` variables, kit/vernia-theme.ts, set once
+ * in main.tsx; decision 0041 #4 amended 2026-12-20). The wrapper only carries `rr-vernia` for the
+ * kit's own rules. The stylesheet is imported in a cascade layer (index.css `layer(vernia)`), so the
+ * kit's unlayered rules (the focus ring) win over it.
  */
-import {
-  createTheme,
-  NumberField as VnNumberField,
-  stepSize,
-  themeToCssVars,
-  tidy,
-  type DragEnd,
-} from 'vernia-ui';
-import { useEffect, useLayoutEffect, useReducer, useRef, type CSSProperties } from 'react';
+import { NumberField as VnNumberField, stepSize, tidy, type DragEnd } from 'vernia-ui';
+import { useEffect, useLayoutEffect, useReducer, useRef } from 'react';
 import { addEscapeClaim } from './escape-claims';
 import type { NumberFieldProps } from './NumberField';
-
-/** The desktop tokens that replace vernia-ui's size and face values (they follow density / presets). */
-const TOKEN_VARS = {
-  '--vn-font': 'var(--vj-font-ui)',
-  '--vn-font-size': 'var(--vj-text-size)',
-  '--vn-control-height': 'var(--vj-control-h)',
-  '--vn-padding': 'var(--vj-space-2)',
-  '--vn-radius': 'var(--vj-radius-control)',
-  '--vn-ring-width': 'var(--vj-ring-w)',
-};
-
-/** vernia-ui's default colours; no optical offset (the kit fields centre Inter without one). */
-const THEME_STYLE = {
-  ...themeToCssVars(createTheme({ opticalY: 0 })),
-  ...TOKEN_VARS,
-} as CSSProperties;
 
 /** Snap (Q while dragging, Shift + ↑ ↓) = 10 key steps (Position: step 0.01 → ↑ 0.1, snap 1). */
 export const snapFor = (step: number, precision: number): number =>
@@ -71,8 +45,7 @@ export function VerniaNumberField(p: NumberFieldProps) {
   return (
     <div
       ref={root}
-      className="vn rr-vernia"
-      style={THEME_STYLE}
+      className="rr-vernia"
       onPointerUp={touched}
       onKeyDown={touched}
       onBlur={touched}

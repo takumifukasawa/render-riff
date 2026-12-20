@@ -121,18 +121,8 @@ textarea {
   font-size: var(--vj-text-size);
   line-height: var(--vj-type-leading-tight);
 }
-/* size variants (data-size) and density (data-density on any ancestor, the Show layout) only
-   re-point --vj-control-h; every control height below reads it */
-:is(.rr-btn, .rr-select, .rr-text, .rr-icon-btn, .rr-chip)[data-size='sm'] {
-  --vj-control-h: var(--vj-size-control-sm);
-}
-:is(.rr-btn, .rr-select, .rr-text, .rr-icon-btn, .rr-chip)[data-size='lg'],
-[data-ui-layout='show'] :is(.rr-btn, .rr-select, .rr-text, .rr-icon-btn, .rr-check) {
-  --vj-control-h: var(--vj-size-control-lg);
-}
-[data-ui-layout='show'] .rr-check {
-  min-width: var(--vj-control-h);
-}
+/* every control height below reads --vj-control-h: one value (18 px) for every size variant and
+   every layout, Show included (K1, user 2026-12-20; the data-size and density levels are gone) */
 
 .rr-btn {
   /* a layout slot: never squeezed by a sibling's text (layout stability rule, decision 0017) */
@@ -206,7 +196,7 @@ textarea {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  min-height: var(--vj-size-control-md);
+  min-height: var(--vj-control-h);
   padding: var(--vj-space-0) var(--vj-space-2);
   overflow: hidden;
   border: 0;
@@ -653,7 +643,7 @@ input.rr-text.rr-number {
   background: var(--vj-panel-header);
 }
 .rr-tabs-wrap[data-tall] {
-  height: calc(var(--vj-size-control-lg) + 1px);
+  height: calc(var(--vj-control-h) + 1px);
 }
 .rr-tabs-strip {
   display: flex;
@@ -1101,9 +1091,9 @@ input.rr-text.rr-number {
   width: var(--vj-size-slot-wide);
   max-width: 100%;
   flex: none;
-  height: var(--vj-size-control-sm);
+  height: var(--vj-control-h);
   overflow: hidden;
-  line-height: var(--vj-size-control-sm);
+  line-height: var(--vj-control-h);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1450,15 +1440,12 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
   gap: var(--vj-space-1);
   margin-left: auto;
 }
-/* WS01: the layout tabs (Blender's workspace tabs): a fixed slot, the control height (32 px in
+/* WS01: the layout tabs (Blender's workspace tabs): a fixed slot, the control height (18 px in
    Show), the active one in the control colour with the focus-ring underline */
 .rr-header-layouts {
   display: flex;
   flex: none;
   align-items: center;
-}
-.rr-header-layouts[data-size='lg'] {
-  --vj-control-h: var(--vj-size-control-lg);
 }
 .rr-header-layouts > .rr-tabs {
   border-bottom: 0;
@@ -1585,11 +1572,6 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
 .rr-gallery-forced {
   display: contents;
 }
-.rr-gallery-density {
-  padding: var(--vj-space-2);
-  border: var(--vj-border-w) dashed var(--vj-panel-border);
-  border-radius: var(--vj-radius-control);
-}
 .rr-token-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
@@ -1606,8 +1588,8 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
 }
 .rr-token-chip {
   flex: none;
-  width: var(--vj-size-control-md);
-  height: var(--vj-size-control-md);
+  width: var(--vj-control-h);
+  height: var(--vj-control-h);
   border: var(--vj-border-w) solid var(--vj-control-border);
   border-radius: var(--vj-radius-control);
 }
@@ -1631,8 +1613,8 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
 }
 .rr-token-shadow {
   flex: none;
-  width: var(--vj-size-control-lg);
-  height: var(--vj-size-control-md);
+  width: var(--vj-control-h);
+  height: var(--vj-control-h);
   border-radius: var(--vj-radius-control);
   background: var(--vj-panel-header);
 }
@@ -1721,7 +1703,7 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
   display: flex;
   align-items: center;
   gap: var(--vj-space-1);
-  height: var(--vj-size-control-md);
+  height: var(--vj-control-h);
   padding-right: var(--vj-space-2);
   padding-left: calc(var(--vj-space-1) + var(--rr-depth, 0) * var(--vj-size-tree-indent));
   cursor: default;
@@ -1733,7 +1715,7 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
   align-items: center;
   justify-content: center;
   width: var(--vj-size-icon-lg);
-  height: var(--vj-size-control-md);
+  height: var(--vj-control-h);
   color: var(--vj-panel-fg-muted);
 }
 .rr-dragging {
@@ -1826,7 +1808,7 @@ button.rr-lrow {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  height: var(--vj-size-control-sm);
+  height: var(--vj-control-h);
   padding: 0 var(--vj-space-2);
   border-top: var(--vj-border-w) solid var(--vj-panel-border);
   background: var(--vj-panel);
@@ -1966,7 +1948,7 @@ button.rr-tree-toggle {
 /* narrow window: the rail's buttons and the drawer (UI03) */
 .rr-rail-btn {
   width: 100%;
-  min-height: var(--vj-size-control-md);
+  min-height: var(--vj-control-h);
   justify-content: flex-start;
   padding: 0 var(--vj-space-1);
   /* a long panel name wraps inside the rail instead of widening it */
@@ -2007,7 +1989,7 @@ button.rr-tree-toggle {
   justify-content: flex-start;
   gap: var(--vj-space-1);
   min-width: 0;
-  min-height: var(--vj-size-control-lg);
+  min-height: var(--vj-control-h);
   padding: var(--vj-space-2);
   color: inherit;
   font-size: inherit;
@@ -2253,8 +2235,8 @@ button.rr-tree-toggle {
   flex: none;
   display: flex;
   align-items: center;
-  width: var(--vj-size-control-sm);
-  height: var(--vj-size-control-sm);
+  width: var(--vj-control-h);
+  height: var(--vj-control-h);
 }
 .rr-track-end > * {
   opacity: var(--vj-opacity-dimmed);
@@ -2407,7 +2389,7 @@ button.rr-tree-toggle {
   align-items: center;
   gap: var(--vj-space-3);
   box-sizing: border-box;
-  height: var(--vj-size-control-md);
+  height: var(--vj-control-h);
   padding: 0 var(--vj-space-2);
   background: var(--vj-panel-header);
   border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
@@ -2665,7 +2647,7 @@ button.rr-tree-toggle {
   align-items: center;
   gap: var(--vj-space-3);
   box-sizing: border-box;
-  height: var(--vj-size-control-md);
+  height: var(--vj-control-h);
   padding: 0 var(--vj-space-2);
   background: var(--vj-panel-header);
   border-bottom: var(--vj-border-w) solid var(--vj-panel-border);

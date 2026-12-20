@@ -45,7 +45,7 @@ test('design reference: the kit part blocks match their baselines', async ({ hoo
     expect(cards.length).toBeGreaterThanOrEqual(12);
     for (const id of cards)
       await expect(g.getByTestId(id)).toHaveScreenshot(`part-${slug(id)}.png`, SHOT);
-    // the variant matrices (size x tone x density)
+    // the variant matrices (size x tone)
     const matrices = await testIds(g, '[data-testid^="gallery-matrix-"]');
     expect(matrices, matrices.join('|')).toHaveLength(6);
     for (const id of matrices)

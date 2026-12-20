@@ -79,8 +79,8 @@ describe('VerniaNumberField (DG5): the kit NumberField contract over vernia-ui',
     expect(el().getAttribute('role')).toBe('spinbutton');
     expect(el().getAttribute('aria-valuenow')).toBe('2.5');
     expect(el().getAttribute('aria-disabled')).not.toBe('true');
-    expect(el().closest('.vn')).not.toBeNull(); // the theme root is the field's own wrapper
-    expect(document.documentElement.classList.contains('vn')).toBe(false);
+    // the theme root is <html> (main.tsx, kit/vernia-theme.ts), not the field's wrapper
+    expect(el().closest('.rr-vernia')?.classList.contains('vn')).toBe(false);
     act(() => root.unmount());
     root = createRoot(host);
     expect(mount({ disabled: true }).el().getAttribute('aria-disabled')).toBe('true');
