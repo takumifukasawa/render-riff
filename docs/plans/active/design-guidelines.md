@@ -23,7 +23,7 @@
 | DG3 | ガイドラインを書く: `docs/design/guidelines/`（共通）と `docs/design/render-riff.md`（固有）。共通の部分に render-riff の語が入ったら落ちる検査 | 下書き済み（キーの意味はユーザー確認待ち） |
 | DG4 | claude.ai の canvas をガイドラインに合わせて更新する | 済み（ユーザーの目視待ち） |
 | DG5a | vernia-ui 0.2.0: 入力部品にドラッグの開始・終了の通知（`onDragStart` / `onDragEnd('commit' \| 'cancel' \| 'lost')`）を足す。作業は vernia-ui の worktree `gesture-callbacks`。公開はユーザーが承認する | 済み（0.2.0 公開） |
-| DG5 | desktop に vernia-ui を入れ、Inspector の NumberField 1 つだけ置き換える（テーマのつなぎ方と分離の形を確かめる） | 未着手 |
+| DG5 | desktop に vernia-ui を入れ、Inspector の NumberField 1 つだけ置き換える（テーマのつなぎ方と分離の形を確かめる） | 済み（決定 0041） |
 | DG6 | desktop の kit の置き換えの計画（決定 0013 の 28 px 下限、Geist の同梱、e2e と基準画像） | 未着手 |
 
 ## ガイドラインの分け方（案）
@@ -50,3 +50,4 @@
 - 2026-12-20: DG4。canvas の Main / Inspector（目標の列だけ）/ Play / Inputs を Geist 11 px・高さ 18 px・角丸 3 px・アクセント #ff9a2e（バー #542e03、線 #e6a56b、vernia-ui 0.1.0 で計算）に描き直した。invalid は赤い輪だけ、popover はぼかしなしの不透明の面（決定 0003）、Play の修飾キーは vernia-ui 0.1.0 の意味。Section 見出しは 11 px / 600 にし、形は未決定と注記した。References と canvas.json は変えていない。
 - 2026-12-20: DG2。ui-lab を「Current vs next」の比較ページだけにした。Inputs lab（`src/inputs/`）、Guidelines ページ（`src/guidelines/`）、NumberField prototype ページと、`next/` の試作（数値・色・On / Off・時間・Knob とそのモデル・テスト・CSS）を消した。次の列の数値と色は vernia-ui の `NumberField` / `SnapIcon` / `ColorField`。vernia-ui に無いチップ列とメニュー（`ChipRowNext`、`menu-next`）は残した。`vernia-ui/styles.css` は `layer(vernia)` で読む（`<html>` の `.vn` に付く font-size と focus の規則が今の列を変えたため。NumberField のドラッグ表示が `<body>` に portal されるのでテーマのルートは `<html>` のまま）。今の列は変更前とピクセル差 1/255 以内、次の列の差は色の見本の大きさだけ（vernia-ui の見本）。ui-lab のテスト 88 件通過。
 - 2026-12-20: DG5a。vernia-ui の gesture-callbacks（4 commit、297 tests）を main にマージして push（a587ace）。Publish は npm の trusted publishing の設定の食い違いで OIDC の交換が 404 になり失敗した。ユーザーが npm 側の設定を直して回し直し、承認して 0.2.0 を公開した。
+- 2026-12-20: DG5。desktop に `vernia-ui@^0.2.0`（ui-lab も 0.2.0）。kit の部品 `VerniaNumberField`（kit の `NumberFieldProps` を vernia-ui の `onChange` / `onDragStart` / `onDragEnd` に対応させる。snap は 10 キー刻み）を作り、Inspector → Transform → Position の X だけをそれにした。テーマのルートは `<html>` ではなくこの欄を包む要素（0.2.0 の NumberField は portal を使わない）。高さ・文字・余白・角丸・書体は desktop のトークン、色は vernia-ui の既定。狭い欄（Timeline と並ぶ Inspector。中央が覆われたので幅 32 px 以下）では ◂ ▸ が欄の中央を覆って click で入力に入れなかった（e2e timeline-record で露見）ので、幅 4rem 以下では ◂ ▸ を隠す。X の行は `<label>` でなく `<div>`（label の click が ◂ を押すため）。design-ref に VerniaNumberField のカードと状態の行（基準画像 2 枚）を足した。Details の画面の基準画像は X の変化が許容差（0.2 %）に収まり、更新していない。
