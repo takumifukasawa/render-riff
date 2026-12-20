@@ -8,6 +8,7 @@
     "apps/desktop",
     "tools/rr-mcp",
     "apps/ios",
+    "apps/ui-lab",
     "packages/features",
     "packages/field",
     "packages/frame-format",
@@ -17,7 +18,8 @@
     "packages/scene",
     "packages/shader-compiler-wasm",
     "packages/timeline",
-    "packages/vfx"
+    "packages/vfx",
+    "packages/vernia-ui"
   ],
   "scripts": {
     "postinstall": "node scripts/electron-bg.mjs",

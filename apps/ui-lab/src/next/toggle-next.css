@@ -1,0 +1,145 @@
+/*
+ * UL2d: the On / Off inputs (ToggleNext.tsx). Sizes follow the Look bar's control height
+ * (--vn-control-height, 18-24 px); On = the accent fill, Off = the grey fill (research rule 12). Disabled
+ * (field-state.css) drops the fill to a 1 px line; an On control keeps a dim grey fill there so the
+ * state still reads.
+ */
+.ltg-row {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vj-gap-related);
+  height: var(--vj-size-control-sm);
+  vertical-align: middle;
+}
+.lab-next .ltg {
+  all: unset;
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
+  background: var(--vj-control-bg);
+  cursor: pointer;
+  touch-action: none;
+  transition: background var(--vj-motion-base);
+}
+.lab-next .ltg:hover {
+  background: var(--vj-control-hover);
+}
+.lab-next .ltg[data-on] {
+  background: var(--vj-accent);
+}
+.lab-next .ltg:focus-visible {
+  outline: var(--vj-ring-w) solid var(--vj-focus-ring);
+  outline-offset: 1px;
+}
+.lab-next .ltg[data-field-state='disabled'][data-on] {
+  background: var(--vj-control-bg);
+}
+
+/* A: switch. The knob sits at --ltg-k (0 = off end, 1 = on end); a swipe sets it from the pointer
+   and the release moves it back to the value's end. ToggleNext.tsx moves and stretches the knob
+   per frame (UL2d2), so there is no CSS transition; reduced motion leaves only this position. */
+.lab-next .ltg-switch {
+  --ltg-h: calc(var(--vj-size-control-sm) - 6px);
+  --ltg-k: 0;
+  width: calc(var(--ltg-h) * 1.8);
+  height: var(--ltg-h);
+  border-radius: 999px;
+}
+.lab-next .ltg-switch[data-on] {
+  --ltg-k: 1;
+}
+.ltg-knob {
+  position: absolute;
+  top: 2px;
+  left: calc(2px + var(--ltg-k) * (var(--ltg-h) * 0.8));
+  width: calc(var(--ltg-h) - 4px);
+  height: calc(var(--ltg-h) - 4px);
+  border-radius: 50%;
+  background: var(--vj-panel-fg-muted);
+  pointer-events: none;
+}
+.ltg[data-on] .ltg-knob {
+  background: var(--vj-accent-fg);
+}
+.ltg[data-dragging] .ltg-knob {
+  transition: none;
+}
+.ltg[data-field-state='disabled'] .ltg-knob {
+  background: var(--vj-panel-fg-inert);
+}
+
+/* B: checkbox */
+.lab-next .ltg-checkbox {
+  width: calc(var(--vj-size-control-sm) - 6px);
+  height: calc(var(--vj-size-control-sm) - 6px);
+  border-radius: max(2px, calc(var(--vj-radius-control) - 1px));
+}
+.ltg-check {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: var(--vj-accent-fg);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+  pointer-events: none;
+}
+.ltg[data-on] .ltg-check {
+  opacity: 1;
+}
+.ltg[data-field-state='disabled'] .ltg-check {
+  stroke: var(--vj-panel-fg-inert);
+}
+
+/* C: flat filled button, a square of the control height with an icon */
+.lab-next .ltg-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--vj-size-control-sm) * 1.6);
+  height: var(--vj-size-control-sm);
+  border-radius: var(--vj-radius-control);
+  color: var(--vj-panel-fg-muted);
+}
+.lab-next .ltg-button[data-on] {
+  color: var(--vj-accent-fg);
+}
+.lab-next .ltg-button[data-field-state='disabled'] {
+  color: var(--vj-panel-fg-inert);
+}
+.ltg-icon {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+/* the stroke panel: label column + one column per look, rows touching (the pointer's y maps to a
+   row); the rows a stroke sweeps flash the soft accent and fade out after the release */
+.ltg-stroke {
+  display: grid;
+  grid-template-columns: 1.5em repeat(3, minmax(0, 1fr));
+  column-gap: var(--vj-gap-related);
+}
+.ltg-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: calc(var(--vj-size-control-sm) + 4px);
+  border-radius: var(--vj-radius-control);
+  transition: background 0.35s ease-out;
+}
+.ltg-cell[data-swept] {
+  background: var(--vj-accent-soft);
+  transition: none;
+}
+.ltg-col-labels .ltg-cell {
+  color: var(--vj-panel-fg-inert);
+  font-size: 10px;
+}

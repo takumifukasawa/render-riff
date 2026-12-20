@@ -1,0 +1,498 @@
+/*
+ * UL3a: heading-hierarchy options for the design guideline (lab only). One class per option
+ * (.gl-opt-a / -b / -c) sets the --gl-<level>-<prop> variables; the rules below the options draw the
+ * Inspector mock from those variables only, and the spec table under the mock reads the same
+ * variables back (GuidelinesPage.tsx), so the table shows what is drawn.
+ *
+ * Levels: panel (dock tab / panel title), section (collapsible header), group (sub-heading in a
+ * section), label (row label column), value (text in the inputs), meta (units, counts).
+ * Props: size, weight, color, tracking, case (text-transform), h (box height), above / below
+ * (vertical space), band (background), line (1 px edge: under the panel header, above a section or
+ * group header), rule (1 px line after a group title), indent (content inset), rail (width of the
+ * line left of a section's content, in the section's --gl-tint).
+ *
+ * Sizes follow the Look bar: S = --vn-font-size, H = --vn-control-height (Chosen 2026-12-15: 11 px / 18 px).
+ */
+
+/* shared: the defaults every option starts from (no band / line / indent) and the text greys of
+   the next look (Radix slate dark, ui-design-research.md 1-3) */
+.gl-panel {
+  --gl-step-12: #edeef0;
+  --gl-step-11: #b0b4ba;
+  --gl-step-10-5: #8e9299;
+  --gl-step-10: #777b84;
+  --gl-raised: color-mix(in srgb, var(--vn-panel), #ffffff 5%);
+  --gl-hairline: color-mix(in srgb, var(--vn-panel), #ffffff 10%);
+  --gl-pane-pad: 8px;
+
+  --gl-panel-size: var(--vn-font-size);
+  --gl-panel-weight: 600;
+  --gl-panel-color: var(--gl-step-12);
+  --gl-panel-tracking: 0em;
+  --gl-panel-case: none;
+  --gl-panel-h: calc(var(--vn-control-height) + 8px);
+  --gl-panel-above: 0px;
+  --gl-panel-below: 0px;
+  --gl-panel-band: transparent;
+  --gl-panel-line: var(--gl-hairline);
+  --gl-panel-rule: transparent;
+  --gl-panel-indent: 0px;
+  --gl-panel-rail: 0px;
+
+  --gl-section-size: var(--vn-font-size);
+  --gl-section-weight: 600;
+  --gl-section-color: var(--gl-step-12);
+  --gl-section-tracking: 0em;
+  --gl-section-case: none;
+  --gl-section-h: var(--vn-control-height);
+  --gl-section-above: 0px;
+  --gl-section-below: 0px;
+  --gl-section-band: transparent;
+  --gl-section-line: transparent;
+  --gl-section-rule: transparent;
+  --gl-section-indent: 0px;
+  --gl-section-rail: 0px;
+
+  --gl-group-size: var(--vn-font-size);
+  --gl-group-weight: 500;
+  --gl-group-color: var(--gl-step-11);
+  --gl-group-tracking: 0em;
+  --gl-group-case: none;
+  --gl-group-h: var(--vn-control-height);
+  --gl-group-above: 0px;
+  --gl-group-below: 0px;
+  --gl-group-band: transparent;
+  --gl-group-line: transparent;
+  --gl-group-rule: transparent;
+  --gl-group-indent: 0px;
+  --gl-group-rail: 0px;
+
+  /* label: "above" is the space between two rows */
+  --gl-label-size: var(--vn-font-size);
+  --gl-label-weight: 400;
+  --gl-label-color: var(--gl-step-11);
+  --gl-label-tracking: 0em;
+  --gl-label-case: none;
+  --gl-label-h: var(--vn-control-height);
+  --gl-label-above: 4px;
+  --gl-label-below: 0px;
+  --gl-label-band: transparent;
+  --gl-label-line: transparent;
+  --gl-label-rule: transparent;
+  --gl-label-indent: 0px;
+  --gl-label-rail: 0px;
+
+  --gl-value-size: var(--vn-font-size);
+  --gl-value-weight: 400;
+  --gl-value-color: var(--gl-step-12);
+  --gl-value-tracking: 0em;
+  --gl-value-case: none;
+  --gl-value-h: var(--vn-control-height);
+  --gl-value-above: 0px;
+  --gl-value-below: 0px;
+  --gl-value-band: transparent;
+  --gl-value-line: transparent;
+  --gl-value-rule: transparent;
+  --gl-value-indent: 0px;
+  --gl-value-rail: 0px;
+
+  --gl-meta-size: var(--vn-font-size);
+  --gl-meta-weight: 400;
+  --gl-meta-color: var(--gl-step-10);
+  --gl-meta-tracking: 0em;
+  --gl-meta-case: none;
+  --gl-meta-h: var(--vn-control-height);
+  --gl-meta-above: 0px;
+  --gl-meta-below: 0px;
+  --gl-meta-band: transparent;
+  --gl-meta-line: transparent;
+  --gl-meta-rule: transparent;
+  --gl-meta-indent: 0px;
+  --gl-meta-rail: 0px;
+}
+
+/* A. Size-flat: one size; weight + brightness + a raised band carry the section; dense (Blender) */
+.gl-opt-a {
+  --gl-panel-h: calc(var(--vn-control-height) + 6px);
+  --gl-panel-band: var(--gl-raised);
+
+  --gl-section-h: calc(var(--vn-control-height) + 2px);
+  --gl-section-above: 2px;
+  --gl-section-below: 4px;
+  --gl-section-band: var(--gl-raised);
+
+  --gl-group-color: var(--gl-step-10);
+  --gl-group-above: 6px;
+  --gl-group-below: 2px;
+  --gl-group-line: var(--gl-hairline);
+
+  --gl-label-above: 2px;
+}
+
+/* B. Small caps / tracking: small upper-case dim section titles, space instead of lines (UE /
+   Ableton) */
+.gl-opt-b {
+  --gl-panel-line: var(--gl-hairline);
+
+  --gl-section-size: calc(var(--vn-font-size) - 1px);
+  --gl-section-color: var(--gl-step-10-5);
+  --gl-section-tracking: 0.06em;
+  --gl-section-case: uppercase;
+  --gl-section-above: 14px;
+  --gl-section-below: 4px;
+
+  --gl-group-above: 8px;
+  --gl-group-below: 2px;
+
+  --gl-label-above: 6px;
+
+  --gl-meta-size: calc(var(--vn-font-size) - 1px);
+}
+
+/* C. Indent + rail: larger bold sections, indented content behind a tinted rail, groups as
+   indented headers with a hairline after the title (C4D / After Effects) */
+.gl-opt-c {
+  --gl-panel-size: calc(var(--vn-font-size) + 1px);
+
+  --gl-section-size: calc(var(--vn-font-size) + 1px);
+  --gl-section-h: calc(var(--vn-control-height) + 4px);
+  --gl-section-above: 8px;
+  --gl-section-below: 4px;
+  --gl-section-indent: 10px;
+  --gl-section-rail: 2px;
+
+  --gl-group-above: 6px;
+  --gl-group-below: 2px;
+  --gl-group-rule: var(--gl-hairline);
+  --gl-group-indent: 10px;
+
+  --gl-label-above: 4px;
+
+  --gl-meta-size: calc(var(--vn-font-size) - 1px);
+}
+
+/* ---- drawing (reads only the variables above) ---- */
+
+.gl-panel {
+  /* the inputs' own text = the value level */
+  --vj-text-size: var(--gl-value-size);
+  --vj-panel-fg: var(--gl-value-color);
+  --vj-control-fg: var(--gl-value-color);
+  --vj-icon-fg: var(--gl-meta-color);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+/* level 1: panel header (dock tabs + actions) */
+.gl-ph {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: var(--gl-panel-h);
+  margin: var(--gl-panel-above) 0 var(--gl-panel-below);
+  padding: 0 4px 0 var(--gl-pane-pad);
+  background: var(--gl-panel-band);
+  box-shadow: inset 0 -1px 0 var(--gl-panel-line);
+}
+.gl-ph-tabs {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  height: 100%;
+}
+.gl-ph-tab {
+  overflow: hidden;
+  font-size: var(--gl-panel-size);
+  font-weight: var(--gl-panel-weight);
+  letter-spacing: var(--gl-panel-tracking);
+  text-overflow: ellipsis;
+  text-transform: var(--gl-panel-case);
+  white-space: nowrap;
+  color: var(--gl-meta-color);
+}
+.gl-ph-tab[aria-selected='true'] {
+  color: var(--gl-panel-color);
+}
+
+.gl-body {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: var(--gl-pane-pad);
+}
+
+/* small icon buttons in headers (panel / section actions) */
+.gl-icon-btn {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: calc(var(--vn-control-height) - 2px);
+  height: calc(var(--vn-control-height) - 2px);
+  padding: 0;
+  border: 0;
+  border-radius: var(--vn-radius);
+  background: transparent;
+  color: var(--gl-meta-color);
+  cursor: pointer;
+}
+.gl-icon-btn:hover {
+  background: var(--vn-control-hover);
+  color: var(--gl-step-12);
+}
+.gl-icon-btn svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.3;
+}
+
+/* level 2: section header */
+.gl-sec {
+  display: flex;
+  flex-direction: column;
+}
+.gl-sec-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--gl-section-h);
+  margin-top: var(--gl-section-above);
+  padding: 0 4px 0 calc(var(--gl-pane-pad) - 4px);
+  background: var(--gl-section-band);
+  box-shadow: inset 0 1px 0 var(--gl-section-line);
+  color: var(--gl-section-color);
+}
+.gl-sec:first-child > .gl-sec-head {
+  margin-top: 0;
+}
+.gl-sec-head:hover {
+  color: var(--gl-step-12);
+}
+.gl-chev {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--vn-radius);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.gl-chev svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+.gl-chev[aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+.gl-sec-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--gl-section-size);
+  font-weight: var(--gl-section-weight);
+  letter-spacing: var(--gl-section-tracking);
+  text-overflow: ellipsis;
+  text-transform: var(--gl-section-case);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.gl-sec-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gl-label-above);
+  /* the rail sits under the chevron; the content starts after the indent */
+  padding: var(--gl-section-below) var(--gl-pane-pad) 0
+    calc(var(--gl-pane-pad) + var(--gl-section-indent));
+  background: linear-gradient(var(--gl-rail-color), var(--gl-rail-color)) no-repeat
+    calc(var(--gl-pane-pad) + 3px) var(--gl-section-below) / var(--gl-section-rail)
+    calc(100% - var(--gl-section-below));
+  --gl-rail-color: color-mix(in srgb, var(--gl-tint, var(--gl-step-10)) 70%, transparent);
+}
+.gl-sec-body[hidden] {
+  display: none;
+}
+.gl-sec-head .ltg-row {
+  flex: none;
+}
+
+/* level 3: group header */
+.gl-grp {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gl-label-above);
+  margin-top: calc(var(--gl-group-above) - var(--gl-label-above));
+}
+.gl-grp-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--gl-group-h);
+  margin-bottom: calc(var(--gl-group-below) - var(--gl-label-above));
+  background: var(--gl-group-band);
+  box-shadow: inset 0 1px 0 var(--gl-group-line);
+  color: var(--gl-group-color);
+  font-size: var(--gl-group-size);
+  font-weight: var(--gl-group-weight);
+  letter-spacing: var(--gl-group-tracking);
+  text-transform: var(--gl-group-case);
+  white-space: nowrap;
+}
+.gl-grp-head::after {
+  flex: 1;
+  height: 1px;
+  background: var(--gl-group-rule);
+  content: '';
+}
+.gl-grp-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gl-label-above);
+  padding-left: var(--gl-group-indent);
+}
+
+/* level 4: row label (the kit FieldRow's label column) */
+.gl-panel .rr-field {
+  min-height: var(--gl-label-h);
+}
+.gl-panel .rr-field-label {
+  color: var(--gl-label-color);
+  font-size: var(--gl-label-size);
+  font-weight: var(--gl-label-weight);
+  letter-spacing: var(--gl-label-tracking);
+  text-transform: var(--gl-label-case);
+}
+
+/* level 5: value text in the inputs */
+.gl-panel .rr-field-control {
+  font-weight: var(--gl-value-weight);
+  letter-spacing: var(--gl-value-tracking);
+}
+
+/* level 6: meta (units in the number fields, counts in headers) */
+.gl-panel :is(.lnf-unit, .lnf-axis),
+.gl-meta {
+  color: var(--gl-meta-color);
+  font-size: var(--gl-meta-size);
+  font-weight: var(--gl-meta-weight);
+  letter-spacing: var(--gl-meta-tracking);
+  text-transform: var(--gl-meta-case);
+  font-variant-numeric: tabular-nums;
+}
+.gl-readout {
+  font-variant-numeric: tabular-nums;
+}
+
+/* probe for the spec table: resolves one variable at a time (calc / color-mix to px / rgb) */
+.gl-probe {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* ---- page layout (lab chrome, not part of the options) ---- */
+.gl-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.gl-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.gl-switch button {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid #3a3f45;
+  border-radius: 4px;
+  background: #212225;
+  color: #b0b4ba;
+  font:
+    12px system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+.gl-switch button[aria-checked='true'] {
+  border-color: #70b8ff;
+  color: #edeef0;
+}
+.gl-note {
+  max-width: 880px;
+  margin: 0;
+  color: #8e9299;
+  font:
+    12px/1.5 system-ui,
+    sans-serif;
+}
+.gl-panels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 24px;
+}
+.gl-panel-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: #777b84;
+  font:
+    11px system-ui,
+    sans-serif;
+}
+.gl-spec {
+  width: 100%;
+  max-width: 1100px;
+  border-collapse: collapse;
+  color: #b0b4ba;
+  font:
+    12px/1.4 system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.gl-spec th,
+.gl-spec td {
+  padding: 4px 8px;
+  border-bottom: 1px solid #2e3135;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.gl-spec th {
+  color: #777b84;
+  font-weight: 600;
+}
+.gl-spec td:first-child {
+  color: #edeef0;
+  white-space: nowrap;
+}
+.gl-spec small {
+  display: block;
+  color: #777b84;
+}
+.gl-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 4px;
+  border-radius: 2px;
+  vertical-align: -1px;
+  box-shadow: inset 0 0 0 1px #ffffff22;
+}

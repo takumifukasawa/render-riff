@@ -1,0 +1,455 @@
+/*
+ * UL2a: the colour input variants (ColorPopoverNext = A, ColorDragNext = B, ColorStripsNext = C).
+ * Scoped to .lab-next like next.css, so the Look bar's height / radius / accent / greys apply.
+ * Sizes follow the control height (--vj-size-control-sm) so every variant fits an 18-24 px row.
+ */
+.lab-next {
+  /* alpha shows over this checkerboard; each user sets the tile size (background-size) */
+  --lcn-checker: repeating-conic-gradient(#5d6066 0 25%, #8e9197 0 50%);
+}
+
+.lcn-row {
+  container-type: inline-size;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--vj-gap-related);
+  width: 100%;
+  min-width: 0;
+}
+.lab-next .lcn-hex {
+  /* UL2a6: the hex text is cut last (it shrinks below 7.5em only after the glyph is gone) */
+  flex: 0 1 7.5em;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.lab-next .lcn-grow {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+}
+
+/* the swatch: a square of the control height; left half opaque, right half its alpha over the
+   checkerboard (swatchStyle) */
+.lcn-swatch {
+  all: unset;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--vj-size-control-sm);
+  height: var(--vj-size-control-sm);
+  border-radius: var(--vj-radius-control);
+  background-size:
+    auto,
+    auto,
+    8px 8px;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.14);
+}
+button.lcn-swatch {
+  cursor: pointer;
+}
+button.lcn-swatch:hover {
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.4);
+}
+button.lcn-swatch:focus-visible {
+  outline: var(--vj-ring-w) solid var(--vj-focus-ring);
+  outline-offset: 1px;
+}
+button.lcn-swatch[aria-expanded='true'] {
+  box-shadow:
+    inset 0 0 0 1px var(--vj-accent),
+    inset 0 0 0 2px var(--vj-panel);
+}
+
+/* the drag ticks of NumberFieldNext (same look: 3 px along the bottom edge, accent unless x1) */
+.lcn-ticks {
+  --lnf-gap: 8px;
+  --lnf-tick: var(--vj-accent-line);
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background-image: repeating-linear-gradient(
+    90deg,
+    var(--lnf-tick) 0 1px,
+    transparent 1px var(--lnf-gap)
+  );
+  pointer-events: none;
+}
+.lcn-ticks[data-x1] {
+  --lnf-tick: #4a4f56;
+}
+/* UL2a5: Q held = snap: taller ticks and a magnet glyph at the left end */
+.lcn-ticks[data-snap] {
+  height: 5px;
+}
+.lcn-snap-glyph {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  display: flex;
+  align-items: center;
+  color: var(--vj-accent-line);
+  pointer-events: none;
+}
+.lcn-snap-glyph svg {
+  width: 10px;
+  height: 10px;
+}
+
+/* ---------- A: popover ---------- */
+
+.lcn-popover {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 216px;
+  padding: var(--vj-gap-control);
+  border-radius: var(--vj-radius-popup);
+  background: rgb(36 38 41 / 0.97);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
+}
+.lcn-plane {
+  position: relative;
+  height: 132px;
+  border-radius: var(--vj-radius-control);
+  background-image:
+    linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent);
+  cursor: crosshair;
+  touch-action: none;
+}
+.lcn-plane:focus-visible,
+.lcn-pick-strip:focus-visible {
+  outline: var(--vj-ring-w) solid var(--vj-focus-ring);
+  outline-offset: 1px;
+}
+.lcn-thumb {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px #fff,
+    0 0 0 3px rgb(0 0 0 / 0.5);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.lcn-pick-strip {
+  position: relative;
+  height: 12px;
+  border-radius: var(--vj-radius-control);
+  cursor: ew-resize;
+  touch-action: none;
+}
+.lcn-pick-strip[data-channel='a'] {
+  background-size:
+    auto,
+    8px 8px;
+}
+.lcn-strip-thumb {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 4px;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.55);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.lcn-recent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.lcn-chip {
+  all: unset;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--vj-radius-control);
+  background-size:
+    auto,
+    auto,
+    6px 6px;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.14);
+  cursor: pointer;
+}
+.lcn-chip:hover {
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.5);
+}
+.lcn-chip:focus-visible,
+.lcn-chip[aria-pressed='true'] {
+  box-shadow:
+    inset 0 0 0 1px var(--vj-accent),
+    inset 0 0 0 2px rgb(36 38 41);
+}
+
+/* ---------- B: drag in the field ---------- */
+
+.lcd {
+  container-type: inline-size;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--vj-gap-related);
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: var(--vj-size-control-sm);
+  padding-right: 6px;
+  overflow: hidden;
+  border-radius: var(--vj-radius-control);
+  background: var(--vj-input-bg);
+  color: var(--vj-panel-fg);
+  line-height: var(--vj-type-leading-tight);
+  cursor: ew-resize;
+  user-select: none;
+  touch-action: none;
+  transition: background var(--vj-motion-base);
+}
+.lcd:hover,
+.lcd[data-dragging] {
+  background: var(--vj-input-hover);
+}
+.lcd:focus-visible {
+  outline: var(--vj-ring-w) solid var(--vj-focus-ring);
+  outline-offset: 0;
+}
+/* the swatch is the field's left end: square corners on the inside */
+.lcd > .lcn-swatch {
+  border-radius: var(--vj-radius-control) 0 0 var(--vj-radius-control);
+}
+.lcd-text {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-top: var(--lab-optical-y);
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* the channel indicator: four bands stacked, each a tiny gradient strip; the active one is bright
+   with a marker at its value, the others dim */
+.lcd-channels {
+  display: flex;
+  flex: 0 1 36px;
+  flex-direction: column;
+  justify-content: center;
+  align-self: stretch;
+  min-width: 14px;
+  padding: 2px 0;
+  cursor: ns-resize;
+}
+.lcd-band {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  min-height: 0;
+}
+.lcd-strip {
+  width: 100%;
+  height: 2px;
+  border-radius: 1px;
+  opacity: 0.6;
+  transition: opacity var(--vj-motion-base);
+}
+.lcd-strip[data-channel='a'] {
+  background-size:
+    auto,
+    2px 2px;
+}
+.lcd-band[data-active] .lcd-strip {
+  height: 3px;
+  opacity: 1;
+}
+.lcd-mark {
+  position: absolute;
+  top: 50%;
+  width: 2px;
+  height: 7px;
+  border-radius: 1px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.6);
+  transform: translate(-50%, -50%);
+}
+
+/* ---------- C: inline strips ---------- */
+
+.lcs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+}
+.lcs-chevron {
+  all: unset;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: var(--vj-size-control-sm);
+  border-radius: var(--vj-radius-control);
+  color: var(--vj-icon-fg);
+  cursor: pointer;
+}
+.lcs-chevron:hover {
+  background: var(--vj-control-hover);
+  color: var(--vj-panel-fg);
+}
+.lcs-chevron:focus-visible {
+  outline: var(--vj-ring-w) solid var(--vj-focus-ring);
+}
+.lcs-chevron svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  transition: transform var(--vj-motion-base);
+}
+.lcs-chevron[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.lcs-strips {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+/* a strip = a ranged NumberFieldNext bar whose track is the channel's gradient */
+.lcs-strip {
+  position: relative;
+  box-sizing: border-box;
+  height: var(--vj-size-control-sm);
+  overflow: hidden;
+  border-radius: var(--vj-radius-control);
+  cursor: ew-resize;
+  user-select: none;
+  touch-action: none;
+}
+.lcs-strip[data-channel='a'] {
+  background-size:
+    auto,
+    8px 8px;
+}
+.lcs-strip:focus-visible {
+  outline: var(--vj-ring-w) solid var(--vj-focus-ring);
+  outline-offset: 1px;
+}
+.lcs-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.55);
+  pointer-events: none;
+}
+.lcs-strip[data-dragging] .lcs-line {
+  width: 4px;
+  margin-left: -2px;
+}
+/* the ticks sit on a light gradient too: a dark edge keeps them visible */
+.lcs-strip .lcn-ticks {
+  background-color: rgb(0 0 0 / 0.35);
+}
+
+/* ---------- E: hue wheel (inside the popover) ---------- */
+
+.lcw {
+  position: relative;
+  align-self: center;
+  width: 192px;
+  height: 192px;
+  touch-action: none;
+  cursor: crosshair;
+}
+/* sizes are the model's fractions of the box: ring 0.4..0.5, square half-side 0.26 */
+.lcw-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+  -webkit-mask: radial-gradient(circle closest-side, transparent 79.5%, #000 80.5%);
+  mask: radial-gradient(circle closest-side, transparent 79.5%, #000 80.5%);
+}
+.lcw-square {
+  position: absolute;
+  left: 24%;
+  top: 24%;
+  width: 52%;
+  height: 52%;
+  border-radius: var(--vj-radius-control);
+  background-image:
+    linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent);
+}
+.lcw-ring:focus-visible,
+.lcw-square:focus-visible {
+  outline: var(--vj-ring-w) solid var(--vj-focus-ring);
+  outline-offset: 1px;
+}
+.lcw > .lcn-thumb {
+  pointer-events: none;
+}
+
+/* ---------- F: hue disc (inside the popover) ---------- */
+
+.lcw-disc {
+  border-radius: 50%;
+}
+.lcw-disc:focus-visible {
+  outline: var(--vj-ring-w) solid var(--vj-focus-ring);
+  outline-offset: 1px;
+}
+
+/* UL2a4: variant D preview band (opened colour | current colour), 40px, no layout shift */
+.lcs-band {
+  display: flex;
+  height: 40px;
+  flex: none;
+  overflow: hidden;
+  border-radius: var(--vj-radius, 4px);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 12%);
+}
+.lcs-band-old,
+.lcs-band-new {
+  all: unset;
+  position: relative;
+  box-sizing: border-box;
+  flex: 1 1 50%;
+  min-width: 0;
+}
+.lcs-band-old {
+  cursor: pointer;
+}
+.lcs-band-old:hover,
+.lcs-band-old:focus-visible {
+  box-shadow: inset 0 0 0 2px rgb(255 255 255 / 85%);
+}
+.lcs-band-old i,
+.lcs-band-new i {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 4px;
+}
+
+/* ---------- UL2a6: narrow fields drop parts in a fixed order ----------
+   B's channel strip shrinks (flex, above) down to 14 px and
+   hides, and the hex text is cut with an ellipsis last. .lcd and .lcn-row are size containers. */
+.lcd > .lcd-text {
+  /* natural width; shrinks (nearly) only after the channel strip is at its minimum */
+  flex: 1 1 auto;
+  flex-shrink: 0.001;
+}
+@container (max-width: 8.5em) {
+  .lcd > .lcd-channels {
+    display: none;
+  }
+}

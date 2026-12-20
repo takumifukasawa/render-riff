@@ -1,0 +1,758 @@
+/*
+ * UL1: the target look (docs/plans/active/ui-design-research.md sections 3-4) as overrides of the
+ * kit's --vj-* tokens and kit classes. Everything is scoped to .lab-next so the current look stays
+ * beside it on the same page. Values are the research doc's provisional ones. K1: the Look bar
+ * (look/look.ts) builds a vernia-ui theme and writes its --vn-* variables on <html>;
+ * the .lab-next block below is the one place that maps them onto the kit tokens (accent shades,
+ * greys, text steps, face and box sizes, gaps), and the status colours read --vn-error / warning /
+ * success.
+ *
+ * Known conflict, kept on purpose for the comparison: the popup blur (rule 11) is a backdrop
+ * filter, which decision 0003 bans in the app renderer (styles/no-backdrop-filter.test.ts).
+ */
+
+/* the Look bar writes these on <html>; the values here are today's next look (bundled Inter 12 px,
+   buttons 500, 24 px controls, 8 px side padding, 4 px radius, accent "Blue (current)") and apply
+   until the bar has run (tests, a page without script) */
+:root {
+  --vn-font:
+    'RenderRiffSans', 'RenderRiffSansJP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN',
+    'Yu Gothic UI', 'Meiryo', sans-serif;
+  --vn-font-size: 12px;
+  --vn-font-weight: 500;
+  --vn-control-height: 24px;
+  --vn-padding: 8px;
+  --vn-radius: 4px;
+  --vn-ring-width: 1px;
+  --vn-gap-related: 6px;
+  --vn-gap-control: 9px;
+  --vn-gap-section: 18px;
+  --vn-accent: #0090ff;
+  --vn-accent-fg: #111113;
+  --vn-accent-soft: #033866;
+  --vn-accent-soft-active: #194879;
+  --vn-accent-line: #79b7fa;
+  --vn-focus: #0090ff;
+  --vn-error: #ff6369;
+  --vn-warning: #e5a50a;
+  --vn-success: #2ec27e;
+  --vn-invalid: #ff6369;
+  --vn-panel: #111113;
+  --vn-input: #212225;
+  --vn-input-hover: #272a2d;
+  --vn-control: #2e3135;
+  --vn-control-hover: #363a3f;
+  --vn-border: #3a3f45;
+  --vn-text: #edeef0;
+  --vn-text-muted: #b0b4ba;
+  --vn-text-inert: #777b84;
+  /* lab-only: optical centring (look.ts), On style (0 = soft, 1 = flat) */
+  --lab-optical-y: 2px;
+  --lab-flat: 0;
+  /* 1 = concentric popup (item radius + popup padding), 0 = square items in a square popup */
+  --lab-popup-concentric: 1;
+}
+
+/* a kit popup opened from a .lab-next trigger is portaled to <body>, outside .lab-next: it takes
+   the same tokens */
+.lab-next,
+body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup {
+  /* new tokens the target needs (names follow section 4 "変える場所") */
+  --vj-input-bg: var(--vn-input);
+  --vj-input-hover: var(--vn-input-hover);
+  --vj-accent: var(--vn-accent);
+  /* text and icons on the accent fill: dark or white per accent (>= 4.5:1, UL1e) */
+  --vj-accent-fg: var(--vn-accent-fg);
+  --vj-accent-soft: var(--vn-accent-soft);
+  --vj-accent-soft-active: var(--vn-accent-soft-active);
+  --vj-accent-line: var(--vn-accent-line);
+  --vj-icon-fg: var(--vn-text-inert);
+  --vj-zero-line: var(--vn-border);
+  --vj-gap-related: var(--vn-gap-related);
+  --vj-gap-control: var(--vn-gap-control);
+  --vj-gap-section: var(--vn-gap-section);
+  --vj-pane-padding: 12px;
+
+  /* existing tokens, re-pointed */
+  --vj-panel: var(--vn-panel);
+  --vj-panel-fg: var(--vn-text);
+  --vj-panel-fg-muted: var(--vn-text-muted);
+  --vj-panel-fg-inert: var(--vn-text-inert);
+  --vj-panel-header: transparent;
+  --vj-control-fg: var(--vn-text);
+  --vj-control-bg: var(--vn-control);
+  --vj-control-hover: var(--vn-control-hover);
+  --vj-control-border: var(--vn-border);
+  --vj-control-on: var(--vj-accent);
+  /* --vj-control-on-fg stays white: the kit also puts it on red (danger button, record badge,
+     close caption); the accent parts set var(--vj-accent-fg) themselves */
+  --vj-control-selection: var(--vj-accent-soft);
+  --vj-focus-ring: var(--vn-focus);
+  --vj-ring-w: var(--vn-ring-width);
+  --vj-meter: var(--vj-accent);
+  --vj-state-selected-bg: var(--vj-accent);
+  --vj-state-selected-fg: var(--vj-accent-fg);
+  --vj-state-selected-idle-bg: var(--vj-accent-soft);
+  /* status, not accent (UL1e): the invalid line turns away from a red accent with the dots */
+  --vj-state-danger-border: var(--vn-invalid);
+  /* the Look bar's face and box sizes (UL1d) */
+  --vj-font-ui: var(--vn-font);
+  --vj-text-size: var(--vn-font-size);
+  --vj-size-control-sm: var(--vn-control-height);
+  --vj-size-control-md: var(--vn-control-height);
+  --vj-control-h: var(--vj-size-control-sm);
+  --vj-radius-control: var(--vn-radius);
+  /* concentric: item radius + popup padding (UL1g: square items, square popup; look.ts) */
+  --vj-radius-popup: calc(var(--vn-radius) + var(--vj-gap-control) * var(--lab-popup-concentric));
+  --vj-size-field-label: minmax(60px, 84px);
+
+  background: var(--vj-panel);
+  color: var(--vj-panel-fg);
+  font-family: var(--vj-font-ui);
+  font-size: var(--vj-text-size);
+}
+
+/* optical vertical centring (UL1c): the glyphs' cap-height centre sits 0.5 px above the middle of
+   a 24 px box in every control (measured, report UL1c), so they read as "too high"; a text line
+   cannot sit exactly in the middle (cap height 9 px in a 24 px box, baseline on whole pixels), so
+   the pick is the half pixel BELOW. One top padding of --lab-optical-y moves the centred content
+   down by half of it. Set once here for the whole scope, not per component; text-box-trim would not
+   reach input values. Boxes whose kit padding / border is lopsided add their own amount so the
+   shift stays the same. UL1d: the token lives on :root (top of this file) and the
+   Look bar sets it per face / size / height (look.ts opticalY). UL1g: the tab's 2 px underline is
+   an inset shadow, not a border: at 16 / 18 px a border left the 11 px line less room than its
+   height and pushed the text 1-2 px low. */
+.lab-next :is(.rr-btn, .rr-text, .rr-select, .lnf-box) {
+  padding-top: var(--lab-optical-y);
+}
+.lab-next .rr-tab:not([data-variant='strip'] .rr-tab) {
+  padding-top: var(--lab-optical-y);
+  border-bottom-width: 0;
+  box-shadow: inset 0 calc(var(--vj-border-w-strong) * -1) 0 var(--lab-tab-line, transparent);
+}
+/* UL1d: with the tight line (below) the strip tab measures 1 px high as well */
+.lab-next [data-variant='strip'] .rr-tab {
+  padding-top: var(--lab-optical-y);
+}
+
+/* focus: a 1 px ring right outside the box */
+.lab-next :focus-visible,
+.lab-next [data-force~='focus-visible'] {
+  outline: var(--vj-ring-w) solid var(--vj-focus-ring);
+  outline-offset: 0;
+}
+
+/* buttons: grey fill, no border; the accent fill is the one primary action / On state */
+.lab-next .rr-btn {
+  padding-right: var(--vn-padding);
+  padding-left: var(--vn-padding);
+  border-color: transparent;
+  font-weight: var(--vn-font-weight);
+}
+/* UL1g: an icon button stays the kit's square without padding; the side / optical padding above
+   squeezed its 14 px icon to a dot and made it 18 px tall in a 16 px look (since UL1d) */
+.lab-next .rr-btn.rr-icon-btn {
+  padding: 0;
+}
+.lab-next .rr-btn[data-variant='primary'],
+.lab-next .rr-btn[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--vj-accent);
+  color: var(--vj-accent-fg);
+}
+.lab-next .rr-btn[data-variant='ghost']:is(:hover, [data-force~='hover']):not(:disabled) {
+  border-color: transparent;
+}
+.lab-next .rr-btn:disabled {
+  background: transparent;
+  color: var(--vj-panel-fg-inert);
+  box-shadow: inset 0 0 0 1px var(--vj-control-bg);
+}
+
+/* value fields: filled, no border; hover one step lighter */
+.lab-next :is(.rr-text, .rr-select) {
+  border-color: transparent;
+  background: var(--vj-input-bg);
+  color: var(--vj-control-fg);
+}
+.lab-next
+  :is(.rr-text, .rr-select):is(:hover, [data-force~='hover']):not(
+    :disabled,
+    [aria-disabled='true']
+  ) {
+  background: var(--vj-input-hover);
+}
+/* UL1g: buttons, text fields and selects draw no border here (transparent; disabled / invalid use
+   an inset shadow); its 1 px width left a 16 px box less room than the 11 px line, so buttons and
+   text fields grew to 17 px and selects set the text up to 1 px low */
+.lab-next :is(.rr-btn, .rr-text, .rr-select) {
+  border-width: 0;
+}
+.lab-next .rr-text::placeholder {
+  color: var(--vj-icon-fg);
+}
+/* not usable: no fill, a 1 px line, the placeholder grey */
+.lab-next :is(.rr-text, .rr-select):is(:disabled, [aria-disabled='true']) {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--vj-control-bg);
+  color: var(--vj-panel-fg-inert);
+}
+.lab-next .rr-text[aria-invalid='true'] {
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--vj-state-danger-border);
+}
+/* numbers sit in the middle of their field */
+.lab-next .rr-text.rr-number {
+  justify-content: center;
+  text-align: center;
+}
+
+/* checkbox / toggle: filled box, accent when on */
+.lab-next .rr-check-box {
+  border-color: transparent;
+  color: var(--vj-accent-fg);
+  background: var(--vj-input-bg);
+}
+.lab-next .rr-check:is(:hover, [data-force~='hover']):not(:disabled) .rr-check-box {
+  border-color: transparent;
+  background: var(--vj-input-hover);
+}
+.lab-next .rr-check[aria-checked='true'] .rr-check-box,
+.lab-next .rr-check[aria-checked='mixed'] .rr-check-box {
+  background: var(--vj-accent);
+}
+.lab-next .rr-switch-track {
+  /* 18 px tall, never taller than the control (UL1g: 16 px looks) */
+  --vj-switch-thumb: calc(min(18px, var(--vj-control-h)) - 4px);
+  width: 32px;
+  height: min(18px, var(--vj-control-h));
+  border: 0;
+  background: var(--vj-control-bg);
+}
+.lab-next .rr-check:is(:hover, [data-force~='hover']):not(:disabled) .rr-switch-track {
+  background: var(--vj-control-hover);
+}
+.lab-next .rr-switch-thumb {
+  background: var(--vj-icon-fg);
+}
+/* UL1g flat On style (--lab-flat 1, Ableton-like): a square switch with the control radius */
+.lab-next .rr-switch-track {
+  border-radius: calc(
+    var(--lab-flat) * var(--vn-radius) + (1 - var(--lab-flat)) * var(--vj-radius-pill)
+  );
+}
+.lab-next .rr-switch-thumb {
+  border-radius: calc(var(--lab-flat) * var(--vn-radius) + (1 - var(--lab-flat)) * 50%);
+}
+.lab-next .rr-check[aria-checked='true'] .rr-switch-track {
+  background: var(--vj-accent);
+}
+.lab-next .rr-check[aria-checked='true'] .rr-switch-thumb {
+  background: var(--vj-accent-fg);
+}
+.lab-next .rr-check:disabled :is(.rr-check-box, .rr-switch-track) {
+  opacity: var(--vj-opacity-dimmed);
+}
+
+/* slider (kept as the kit draws it, in the target colours; the bar field is the prototype) */
+.lab-next .rr-slider-track::before {
+  background: var(--vj-input-bg);
+}
+.lab-next .rr-slider-thumb {
+  border-color: transparent;
+}
+
+/* chips: filled tags without a border, 4 px lower than a control (UL1d: they follow the Look bar's
+   height, padding and weight instead of the kit's text-sized box) */
+.lab-next .rr-chip {
+  /* never shorter than its text line (12 px text in a 20 px look would overflow 16 px) */
+  height: max(
+    calc(var(--vj-size-control-sm) - 4px),
+    round(up, calc(var(--vj-text-size) * 1.2 + var(--lab-optical-y) + 2px), 1px)
+  );
+  padding: var(--lab-optical-y) var(--vn-padding) 0;
+  border-color: transparent;
+  background: var(--vj-input-bg);
+  font-weight: var(--vn-font-weight);
+  line-height: var(--vj-type-leading-tight);
+}
+.lab-next button.rr-chip:is(:hover, [data-force~='hover']) {
+  background: var(--vj-input-hover);
+}
+
+/* section: a 14 px bold heading without a band, the label grey, brighter on hover */
+.lab-next .rr-section {
+  border-bottom: 0;
+}
+.lab-next .rr-section + .rr-section {
+  margin-top: calc(var(--vj-gap-section) - var(--vj-gap-control));
+}
+.lab-next .rr-section-head {
+  min-height: var(--vj-size-control-sm);
+  padding: 0;
+  gap: var(--vj-gap-related);
+  background: transparent;
+  color: var(--vj-panel-fg-muted);
+  font-size: var(--vj-type-size-md);
+  font-weight: var(--vj-type-weight-bold);
+}
+.lab-next .rr-section-head:is(:hover, [data-force~='hover']) {
+  background: transparent;
+  color: var(--vj-panel-fg);
+}
+.lab-next .rr-section-body {
+  gap: var(--vj-gap-control);
+  padding: var(--vj-gap-control) 0;
+}
+
+/* rows: label | value, the label one step darker than the value */
+.lab-next .rr-field {
+  column-gap: var(--vj-gap-control);
+}
+.lab-next .rr-field-label {
+  color: var(--vj-panel-fg-muted);
+}
+.lab-next .rr-field-control {
+  gap: 2px;
+}
+
+/* tabs: no band; the selected tab's line is the accent */
+.lab-next .rr-tabs {
+  background: transparent;
+}
+.lab-next .rr-tab {
+  font-weight: var(--vn-font-weight);
+  /* exactly the control height: the body's 1.5 line (and 12 px text in a 20 px box) would make
+     the box taller (UL1d) */
+  height: var(--vj-control-h);
+  line-height: var(--vj-type-leading-tight);
+}
+.lab-next .rr-tab[aria-selected='true'] {
+  color: var(--vj-panel-fg);
+}
+/* UL1g flat On style: the selected tab is a filled accent rectangle without the underline (the
+   strip variant keeps its own look) */
+.lab-next .rr-tab[aria-selected='true']:not([data-variant='strip'] .rr-tab) {
+  --lab-tab-line: color-mix(
+    in srgb,
+    var(--vj-focus-ring) calc((1 - var(--lab-flat)) * 100%),
+    transparent
+  );
+  background: color-mix(in srgb, var(--vj-accent) calc(var(--lab-flat) * 100%), transparent);
+  color: color-mix(in srgb, var(--vj-accent-fg) calc(var(--lab-flat) * 100%), var(--vj-panel-fg));
+}
+
+/* ---------- popups and menus (UL1b) ----------
+   A floating surface: translucent + blur 6 px + shadow, radius 13 px = 4 px item radius + 9 px
+   padding (concentric). Items 24 px tall, 0 8 px padding; hover / keyboard focus = the accent fill
+   with white text; a fixed-width leading column (status dot, check or empty) keeps labels aligned.
+   Kit popups are portaled to <body>: one opened from a .lab-next trigger is reached through :has()
+   (`aria-haspopup` + `aria-expanded`: a Section head is aria-expanded too, but has no popup). The
+   static copies inside the column match the plain `.lab-next` selectors. */
+.lab-next .rr-popup,
+body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup:is(.rr-list, .rr-menu) {
+  --lab-pop-fg: #edeef0;
+  --lab-pop-sep: #2e3135;
+  padding: var(--vj-gap-control);
+  border: 0;
+  border-radius: var(--vj-radius-popup);
+  background: rgb(36 38 41 / 0.94);
+  color: var(--lab-pop-fg);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
+  backdrop-filter: blur(6px);
+}
+:is(.lab-next .rr-popup, body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup)
+  :is(.rr-option, .rr-menu-item) {
+  gap: var(--vj-gap-related);
+  height: var(--vj-size-control-sm);
+  min-height: 0;
+  padding: var(--lab-optical-y) 8px 0;
+  border-radius: var(--vj-radius-control);
+  line-height: var(--vj-type-leading-tight);
+  color: var(--lab-pop-fg);
+  white-space: nowrap;
+  box-shadow: none;
+  outline: 0;
+}
+:is(.lab-next .rr-popup, body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup)
+  :is(
+    .rr-option[data-active='true'],
+    .rr-option:is(:hover, [data-force~='hover']):not([aria-disabled='true']),
+    .rr-menu-item:is(:hover, [data-force~='hover'], :focus-visible):not(
+        :disabled,
+        [aria-disabled='true']
+      )
+  ) {
+  background: var(--vj-accent);
+  color: var(--vj-accent-fg);
+}
+:is(.lab-next .rr-popup, body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup)
+  :is(.rr-option[aria-disabled='true'], .rr-menu-item:is(:disabled, [aria-disabled='true'])) {
+  background: transparent;
+  color: var(--vj-panel-fg-inert);
+}
+:is(.lab-next .rr-popup, body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup)
+  .rr-menu-sep {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--lab-pop-sep);
+}
+:is(.lab-next .rr-popup, body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup)
+  .rr-menu-key {
+  margin-left: auto;
+  color: var(--vj-icon-fg);
+  font-variant-numeric: tabular-nums;
+}
+:is(.lab-next .rr-popup, body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup)
+  .rr-menu-item:is(:hover, [data-force~='hover'], :focus-visible)
+  .rr-menu-key {
+  color: color-mix(in srgb, var(--vj-accent-fg) 75%, transparent);
+}
+/* Select options: the leading column holds a check on the chosen option (no inset bar) */
+:is(.lab-next .rr-popup, body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup)
+  .rr-option::before {
+  content: '';
+  flex: none;
+  width: 12px;
+  text-align: center;
+}
+:is(.lab-next .rr-popup, body:has(.lab-next [aria-haspopup][aria-expanded='true']) > .rr-popup)
+  .rr-option[aria-selected='true']::before {
+  content: '✓';
+}
+
+/* the leading column of a menu item (next/menu-next.tsx) and its status dot */
+.lab-menu-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+}
+.lab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--vj-icon-fg);
+}
+/* status colours are not the accent (UL1e): --vn-error / warning / success turn away from an accent of a close hue */
+.lab-dot[data-tone='error'] {
+  background: var(--vn-error);
+}
+.lab-dot[data-tone='warn'] {
+  background: var(--vn-warning);
+}
+.lab-dot[data-tone='ok'] {
+  background: var(--vn-success);
+}
+
+/* triggers: the grey button with a chevron; status only as a small count pill */
+.lab-chevron {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  color: var(--vj-icon-fg);
+}
+.lab-next .rr-btn[aria-haspopup='menu'] {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vj-gap-related);
+}
+.lab-next .rr-btn.lab-more {
+  padding: 0 6px;
+}
+.lab-count {
+  box-sizing: border-box;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: #3a3f45;
+  color: #edeef0;
+  font-size: 11px;
+  font-weight: var(--vj-type-weight-bold);
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-align: center;
+}
+.lab-count[data-tone='error'] {
+  background: var(--vn-error);
+  color: #111113;
+}
+.lab-count[data-tone='warn'] {
+  background: var(--vn-warning);
+  color: #111113;
+}
+
+/* ---------- NumberFieldNext (next/NumberFieldNext.tsx) ---------- */
+
+.lnf {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: var(--vj-size-control-sm);
+  border-radius: var(--vj-radius-control);
+}
+.lnf-start {
+  border-radius: var(--vj-radius-control) 0 0 var(--vj-radius-control);
+}
+.lnf-mid {
+  border-radius: 0;
+}
+.lnf-end {
+  border-radius: 0 var(--vj-radius-control) var(--vj-radius-control) 0;
+}
+.lnf-vector {
+  display: flex;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+}
+.lnf-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 100%;
+  overflow: hidden;
+  border-radius: inherit;
+  background: var(--vj-input-bg);
+  color: var(--vj-panel-fg);
+  font-variant-numeric: tabular-nums;
+  /* the same line as a button, so the optical offset rounds the same way (UL1d) */
+  line-height: var(--vj-type-leading-tight);
+  cursor: ew-resize;
+  user-select: none;
+  touch-action: none;
+  transition: background var(--vj-motion-base);
+}
+.lnf-box:hover,
+.lnf[data-dragging] .lnf-box {
+  background: var(--vj-input-hover);
+}
+.lnf-box > span:not(.lnf-text) {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+/* UL1g flat On style: one stronger flat bar (the dragging shade) and no value line; while dragging
+   it brightens toward the line colour instead */
+.lnf-bar {
+  background: color-mix(
+    in srgb,
+    var(--vj-accent-soft-active) calc(var(--lab-flat) * 100%),
+    var(--vj-accent-soft)
+  );
+}
+.lnf[data-dragging] .lnf-bar {
+  background: color-mix(
+    in srgb,
+    var(--vj-accent-line) calc(var(--lab-flat) * 25%),
+    var(--vj-accent-soft-active)
+  );
+}
+.lnf-zero {
+  width: 1px;
+  background: var(--vj-zero-line);
+}
+.lnf-line {
+  width: calc((1 - var(--lab-flat)) * 1px);
+  background: var(--vj-accent-line);
+}
+.lnf[data-dragging] .lnf-line {
+  width: calc((1 - var(--lab-flat)) * 3px);
+  margin-left: calc((1 - var(--lab-flat)) * -1px);
+}
+.lnf-snap-ticks {
+  left: 0;
+  right: 0;
+  background-image: linear-gradient(90deg, rgb(237 238 240 / 0.18) 0 1px, transparent 1px);
+  background-repeat: repeat-x;
+}
+.lnf-text {
+  position: relative;
+  white-space: nowrap;
+}
+.lnf-axis {
+  margin-right: var(--vj-gap-related);
+  color: var(--vj-icon-fg);
+}
+.lnf-unit {
+  margin-left: 2px;
+  color: var(--vj-icon-fg);
+}
+
+/* ◂ ▸: shown on hover, step the value */
+.lnf-step {
+  all: unset;
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 100%;
+  color: var(--vj-panel-fg-muted);
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity var(--vj-motion-base);
+}
+.lnf-step[data-side='dec'] {
+  left: 0;
+  border-radius: inherit;
+}
+.lnf-step[data-side='inc'] {
+  right: 0;
+}
+.lnf-step svg {
+  width: 8px;
+  height: 8px;
+  fill: currentColor;
+}
+.lnf:hover:not([data-dragging]) .lnf-step {
+  opacity: 1;
+}
+.lnf-step:hover {
+  background: var(--vj-control-hover);
+  color: var(--vj-panel-fg);
+}
+
+/* drag speed, inside the box (UL1c; UL1e continuous): ticks along the bottom edge whose spacing
+   follows the speed (--lnf-gap from tickGap(): 8 px at x1, denser = faster; slides with the drag)
+   and a thin gauge at the right end: a 2 px track with a notch at x1 in the middle and a marker at
+   log10(speed) (top = x100, bottom = x0.01). Grey at x1, the accent line colour otherwise. */
+.lnf-box > span.lnf-ticks:not(#_) {
+  top: auto;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background-image: repeating-linear-gradient(
+    90deg,
+    var(--lnf-tick) 0 1px,
+    transparent 1px var(--lnf-gap)
+  );
+}
+.lnf-ticks,
+.lnf-speed {
+  --lnf-gap: 8px;
+  --lnf-tick: var(--vj-accent-line);
+}
+:is(.lnf-ticks, .lnf-speed)[data-x1] {
+  --lnf-tick: #4a4f56;
+}
+.lnf-box > span.lnf-speed:not(#_) {
+  top: 4px;
+  bottom: 4px;
+  right: 7px;
+  width: 2px;
+  border-radius: 1px;
+  background: #4a4f56;
+}
+/* the x1 notch */
+.lnf-speed::before {
+  position: absolute;
+  top: 50%;
+  left: -2px;
+  width: 6px;
+  height: 1px;
+  background: #4a4f56;
+  content: '';
+}
+.lnf-speed i {
+  position: absolute;
+  left: -3px;
+  width: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--lnf-tick);
+  transform: translateY(-50%);
+}
+
+/* UL2a5 keys: Shift (x10) / Alt (x0.1) light a cap at the gauge's top / bottom end; Q shows a
+   magnet glyph at the left end (and the snap ticks on a bar) */
+.lnf-speed[data-key]::after {
+  position: absolute;
+  left: -1px;
+  width: 4px;
+  height: 3px;
+  border-radius: 1px;
+  background: var(--vj-accent-line);
+  content: '';
+}
+/* a scale key fixes the speed: the vertical track is inactive (dim), the marker shows the factor */
+.lnf-box > span.lnf-speed[data-fixed]:not(#_) {
+  background: rgb(74 79 86 / 0.45);
+}
+.lnf-speed[data-fixed]::before {
+  opacity: 0.45;
+}
+/* Ctrl locks the vertical speed (UL2d3): the track is dim like a fixed one and the marker gets a
+   small bar across it (no text) */
+.lnf-box > span.lnf-speed[data-locked]:not(#_) {
+  background: rgb(74 79 86 / 0.45);
+}
+.lnf-speed[data-locked]::before {
+  opacity: 0.45;
+}
+.lnf-speed[data-locked] i::after {
+  position: absolute;
+  top: -2px;
+  left: -2px;
+  width: 12px;
+  height: 6px;
+  box-sizing: border-box;
+  border: 1px solid var(--lnf-tick);
+  border-radius: 1px;
+  content: '';
+}
+.lnf-speed[data-key='up']::after {
+  top: -4px;
+}
+.lnf-speed[data-key='down']::after {
+  bottom: -4px;
+}
+.lnf-box > span.lnf-snap-glyph:not(#_) {
+  top: 0;
+  bottom: 0;
+  left: 5px;
+  display: flex;
+  align-items: center;
+  color: var(--vj-accent-line);
+}
+.lnf-snap-glyph svg {
+  width: 10px;
+  height: 10px;
+}
+
+/* typing: the leading ƒ says an expression is accepted */
+.lnf[data-typing] {
+  display: flex;
+}
+.lnf-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 0 22px;
+  border: 0;
+  border-radius: inherit;
+  outline: var(--vj-ring-w) solid var(--vj-focus-ring);
+  outline-offset: 0;
+  background: var(--vj-input-bg);
+  color: var(--vj-panel-fg);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.lnf-fx {
+  position: absolute;
+  left: 8px;
+  top: 0;
+  color: var(--vj-icon-fg);
+  font:
+    italic 13px / var(--vj-size-control-sm) Georgia,
+    serif;
+  pointer-events: none;
+}

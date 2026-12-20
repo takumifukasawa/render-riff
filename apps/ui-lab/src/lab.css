@@ -1,0 +1,251 @@
+/* UL1: the lab page's own layout (not part of either look). */
+html,
+body {
+  margin: 0;
+  background: #0b0b0d;
+  color: var(--vj-panel-fg);
+  font-size: var(--vj-text-size);
+}
+.lab-page {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  /* the fixed Look bar (UL1d) sits above */
+  padding: 64px 32px 64px;
+}
+.lab-section {
+  scroll-margin-top: 48px;
+}
+/* UL1d: the Look bar, fixed at the top; lab chrome in the lab's own face and size */
+.lab-lookbar {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 8px 32px;
+  border-bottom: 1px solid #2e3135;
+  background: #18191b;
+  color: #b0b4ba;
+  font-size: 12px;
+}
+.lab-lookbar strong {
+  color: #edeef0;
+}
+.lab-lookbar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.lab-lookbar select {
+  height: 22px;
+  border: 1px solid #3a3f45;
+  border-radius: 4px;
+  background: #212225;
+  color: #edeef0;
+  font: inherit;
+}
+.lab-header {
+  display: flex;
+  align-items: baseline;
+  gap: 24px;
+}
+.lab-header h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+.lab-header nav {
+  display: flex;
+  gap: 16px;
+}
+.lab-header a {
+  color: #70b8ff;
+}
+.lab-section > h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.lab-compare {
+  display: grid;
+  /* UL1b: a column is never narrower than its widest content (a tab strip does not shrink), so
+     nothing is clipped; a too narrow window scrolls the page sideways instead */
+  grid-template-columns: 160px minmax(min-content, 1fr) minmax(min-content, 1fr);
+  gap: 12px 24px;
+}
+/* narrow windows: the row title goes above its two cells */
+@media (width < 1180px) {
+  .lab-compare {
+    grid-template-columns: minmax(min-content, 1fr) minmax(min-content, 1fr);
+  }
+  .lab-compare-head > span:first-child {
+    display: none;
+  }
+  .lab-compare-title {
+    grid-column: 1 / -1;
+  }
+}
+.lab-compare-head,
+.lab-compare-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: start;
+}
+.lab-compare-head {
+  color: #777b84;
+  font-weight: 600;
+}
+.lab-compare-title h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.lab-compare-title p {
+  margin: 4px 0 0;
+  color: #777b84;
+  font-size: 11px;
+}
+.lab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 6px;
+  background: var(--vj-panel);
+  color: var(--vj-panel-fg);
+}
+.lab-state {
+  display: grid;
+  grid-template-columns: 96px minmax(min-content, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+.lab-state-name {
+  color: #777b84;
+  font-size: 11px;
+}
+.lab-state-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.lab-fill {
+  flex: 1;
+  min-width: 0;
+}
+.lab-proto-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 40px;
+}
+.lab-proto {
+  width: 340px;
+  flex: none;
+}
+.lab-panel-tools {
+  display: flex;
+  justify-content: flex-end;
+}
+.lab-notes {
+  margin: 0;
+  padding-left: 16px;
+  color: #b0b4ba;
+  line-height: 20px;
+}
+/* a copy of the Select list markup, drawn in place so both looks of the popup can be compared */
+.lab-static-popup {
+  position: static;
+  width: max-content;
+  min-width: 10rem;
+}
+/* a fixed narrow box, so the ChipRow overflow (More) shows at any window width */
+.lab-narrow {
+  width: 120px;
+}
+/* UL2a: the Inputs lab. Per kind, the variant cards side by side (each wide enough for its
+   prototype), then the Inspector-like panel with every variant in a real row and the shared value */
+.lab-inputs {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.lab-kind > h3 {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.lab-variants {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 300px));
+  gap: 16px;
+  align-items: start;
+}
+.lab-variants > * {
+  min-width: 0;
+}
+.lab-variant-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: #777b84;
+  font-size: 11px;
+}
+.lab-variant-head strong {
+  color: #edeef0;
+  font-size: 13px;
+}
+.lab-variant-note {
+  margin: 0;
+  color: #777b84;
+  font-size: 11px;
+  line-height: 16px;
+}
+.lab-variants-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px 24px;
+  min-width: 0;
+  margin-top: 16px;
+}
+/* UL2a6: the two panels shrink with the window (down to their basis) and wrap under each other */
+.lab-variant-rows {
+  flex: 1 1 280px;
+  min-width: 0;
+  max-width: 340px;
+}
+.lab-state-switch {
+  margin-bottom: 12px;
+  background: transparent;
+}
+.lab-variant-states {
+  flex: 1 1 380px;
+  min-width: 0;
+  max-width: 520px;
+}
+.lab-state-trio {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+.lab-state-cell {
+  min-width: 0;
+}
+.lab-readout {
+  flex: 1 0 100%;
+  min-width: 0;
+  overflow: hidden;
+  color: #b0b4ba;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
