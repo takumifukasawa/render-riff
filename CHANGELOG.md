@@ -6,6 +6,7 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Changed
 
+- Desktop colour fields (K9 of DG6): vernia-ui 0.3.4; Escape during a colour drag in the picker restores the colour before the drag and keeps the popover open (a second Escape closes it), and partly typed hex text is kept while the picker is opened and closed without picking.
 - Desktop kit Segmented / Checkbox / Toggle (K5b of DG6): vernia-ui 0.3.2; the Dope | Curves and Frames | Beats pairs have a tooltip per item (it was one for the pair), and `Checkbox` / `Toggle` pass `id` / `data-testid` and the visible label straight to vernia-ui. The kit `Checkbox` / `Toggle` no longer take `aria-describedby` (no caller used it).
 - Inspector Position / Rotation / Scale rows (K6 of DG6): one kit `VectorField` (vernia-ui's VectorField inside) each; Scale has a ratio lock (chain button, off by default, kept for the editor session) and a locked change is one undo step for the whole vector.
 - Desktop colour fields (K3b of DG6): vernia-ui 0.3.1; the kit `ColorField` uses `invalidCommit="revert"` and the swatch opens vernia-ui's picker popover (plane, hue, H S V, eyedropper, recent colours). A picker drag is one undo step; Escape restores the colour at open and, while the popover is open, does not clear the scene selection.

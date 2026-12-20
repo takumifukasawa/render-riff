@@ -266,7 +266,7 @@ describe('ColorField (vernia-ui inside)', () => {
     expect(logB).toEqual([]);
   });
 
-  it('Escape during a picker drag closes the picker and ends the drag as a cancel (C1)', () => {
+  it('Escape during a picker drag ends it as a cancel and keeps the picker open; a second Escape closes it (C1, K9)', () => {
     const calls: string[] = [];
     const log: string[] = [];
     const render = (value: string) =>
@@ -299,13 +299,34 @@ describe('ColorField (vernia-ui inside)', () => {
       ['pointermove', 60, 40],
     ]);
     esc(plane);
-    expect(document.querySelector('.vn-color-popover')).toBeNull();
+    expect(document.querySelector('.vn-color-popover')).not.toBeNull();
+    expect(escapeClaimed()).toBe(true);
     expect(calls[0]).toBe('start');
     expect(calls[calls.length - 1]).toBe('cancel');
     expect(calls).not.toContain('end');
     expect(calls).not.toContain('lost');
     expect(log).toEqual([]);
+    esc(plane);
+    expect(document.querySelector('.vn-color-popover')).toBeNull();
     expect(escapeClaimed()).toBe(false);
+  });
+
+  it('partial hex text survives opening the picker and closing it without picking (K9)', () => {
+    const { log, input } = mount();
+    act(() => input.focus());
+    type(input, '#12');
+    const sw = host.querySelector<HTMLButtonElement>('[data-testid="tint-swatch"]')!;
+    // focus moves to the swatch inside the row: the blur is not a commit / revert
+    act(() => {
+      input.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: sw }));
+    });
+    act(() => sw.click());
+    expect(document.querySelector('.vn-color-popover')).not.toBeNull();
+    expect(input.value).toBe('#12');
+    esc(document.querySelector('.vn-color-pick-strip')!);
+    expect(document.querySelector('.vn-color-popover')).toBeNull();
+    expect(input.value).toBe('#12');
+    expect(log).toEqual([]);
   });
 
   it('a lost pointer capture mid-picker-drag calls onDragLost (Record mode)', () => {
@@ -337,7 +358,7 @@ describe('ColorField (vernia-ui inside)', () => {
     expect(escapeClaimed()).toBe(false);
   });
 
-  it('a picker drag commits typed hex text first (one onChange) before the drag (C4)', () => {
+  it('typed hex text is not committed when the picker takes focus; the drag replaces it (C4, K9)', () => {
     const calls: string[] = [];
     const render = (value: string) =>
       act(() =>
@@ -359,27 +380,27 @@ describe('ColorField (vernia-ui inside)', () => {
           }),
         ),
       );
-    const drag = () =>
+    const drag = (x = 60) =>
       planeDrag(document.querySelector<HTMLElement>('.vn-color-plane')!, [
         ['pointerdown', 20, 20],
-        ['pointermove', 60, 40],
-        ['pointerup', 60, 40],
+        ['pointermove', x, 40],
+        ['pointerup', x, 40],
       ]);
     render('#102030');
     act(() => host.querySelector<HTMLButtonElement>('[data-testid="tint-swatch"]')!.click());
     const input = host.querySelector<HTMLInputElement>('[data-testid="tint"]')!;
-    // a typed valid hex is committed when the picker takes focus (blur), before the drag starts
+    // vernia-ui 0.3.4: focus moving into the row's swatch / popover is no commit; the pick replaces the text
     act(() => input.focus());
     type(input, '#abcdef');
     drag();
-    expect(calls.slice(0, 3)).toEqual(['change #abcdef', 'start', 'drag']);
+    expect(calls.some((c) => c.startsWith('change'))).toBe(false);
+    expect(calls[0]).toBe('start');
     expect(calls[calls.length - 1]).toBe('end');
     // text that is no colour yet cannot be committed: it reverts (blur revert), the drag continues
     calls.length = 0;
     act(() => input.focus());
     type(input, '#12');
-    drag();
+    drag(90);
     expect(calls.some((c) => c.startsWith('change'))).toBe(false);
-    expect(input.value).toMatch(/^#[0-9a-f]{6}$/);
   });
 });
