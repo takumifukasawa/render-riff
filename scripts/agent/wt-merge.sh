@@ -22,12 +22,14 @@ task=$2
 title=${3:-}
 coauthor=${RR_COAUTHOR:-Claude Opus 5.5 <noreply@anthropic.com>}
 
-main=$(git rev-parse --show-toplevel)
-cd "$main"
-if [ "$(git rev-parse --git-common-dir)" != "$(git rev-parse --git-dir)" ]; then
-  echo "wt-merge: run this from the main checkout, not from a worktree" >&2
-  exit 1
-fi
+# Runs in the orchestrator's worktree (the main checkout or a linked worktree): merges into its
+# current branch and uses its .harness/state and node_modules. orca's repo is the main repository.
+# shellcheck source=wt-lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/wt-lib.sh"
+wt_resolve_paths
+orch=$WT_ORCH
+main=$WT_MAIN_REPO
+cd "$orch"
 
 read -r path branch < <(orca worktree list --repo "path:$main" --json | python3 -c '
 import json, sys
@@ -39,6 +41,11 @@ if len(hit) != 1:
     sys.exit(f"wt-merge: expected one worktree named {name}, found {len(hit)} (orca worktree list)")
 print(hit[0]["path"], hit[0]["branch"].removeprefix("refs/heads/"))' "$name")
 
+if [ "$(cd "$path" && pwd -P)" = "$(pwd -P)" ]; then
+  echo "wt-merge: worktree $name is the orchestrator worktree you are running from; refusing" >&2
+  exit 1
+fi
+
 # Test scope (TS03): keep the task's final scope next to its report and show declared vs actual.
 # Informational only: never fails the merge. Nothing happens for a task without task-scope.json.
 scope_report() {
@@ -49,7 +56,7 @@ scope_report() {
 }
 
 cleanup() {
-  # Dependencies changed by the merged branch: refresh the main checkout's node_modules + Electron binary.
+  # Dependencies changed by the merged branch: refresh the orchestrator worktree's node_modules + Electron binary.
   if git diff --quiet "$1" HEAD -- package-lock.json; then :; else
     echo "wt-merge: package-lock.json changed; npm install"
     npm install --no-audit --no-fund --silent || {
@@ -95,7 +102,7 @@ fi
 dirty=$(git status --porcelain --untracked-files=no)
 if [ -n "$dirty" ]; then
   echo "$dirty" >&2
-  echo "wt-merge: the main checkout has uncommitted changes. They may be the user's or another agent's (Codex): ask before moving them; never checkout/reset them away." >&2
+  echo "wt-merge: the orchestrator worktree has uncommitted changes. They may be the user's or another agent's (Codex): ask before moving them; never checkout/reset them away." >&2
   exit 1
 fi
 wtdirty=$(git -C "$path" status --porcelain --untracked-files=no)
@@ -109,7 +116,7 @@ if [ "$(git rev-list --count "HEAD..$branch")" -eq 0 ]; then
   exit 1
 fi
 
-# The implementer's report (gitignored) may sit in the worktree instead of the main checkout.
+# The implementer's report (gitignored) may sit in the task worktree instead of the orchestrator worktree.
 mkdir -p .harness/state/reports
 if [ -f "$path/.harness/state/reports/$task.md" ] && [ ! -f ".harness/state/reports/$task.md" ]; then
   cp "$path/.harness/state/reports/$task.md" .harness/state/reports/
