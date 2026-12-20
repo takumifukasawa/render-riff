@@ -35,7 +35,7 @@ F2 Timeline の slice C（audio / tempo / events、決定 0037）は 2026-12-19 
 
 ## 未確定事項（人間の判断待ち）
 
-- Claude の deny ルール（`git branch -D*` / `git reset --hard*`）を ask に移すかは agent-harness 側に頼んだ（2026-12-20、セッション「ハーネスのアップデート」）。変えた版が出たら `harness update` で取り込む。`.claude/settings.json` を直接直さない（更新で上書きされる）。
+- Claude の deny ルール（`git branch -D*` / `git reset --hard*`）を ask に移すかは agent-harness の issue #27 で頼んだ（2026-12-20）。変えた版が出たら `harness update` で取り込む。`.claude/settings.json` を直接直さない（更新で上書きされる）。
 
 - 同梱のサンプルに `scripts/`（F1 デモ）を入れるか。今は入っておらず、packaged の smoke（PK1、2026-12-19）は自前のスクリプト 2 つを足して確かめている。
 
