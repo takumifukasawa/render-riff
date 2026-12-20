@@ -75,11 +75,17 @@
 |---|---|---|---|---|
 | W0 | `wt-new.sh` / `wt-merge.sh` を linked worktree の統括から使えるようにする | なし | sonnet | 済み |
 | K1 | Geist の同梱、高さ 18 px・文字 11 px のトークン、密度の段をなくす、vernia-ui のテーマのルートを `<html>` に、決定 0013 / 0041 の改訂、基準画像の作り直し | なし | opus | 済み |
-| K2 | kit の NumberField / Spinbutton の中身を vernia-ui の NumberField に（`VerniaNumberField` を畳み込む） | K1 | sonnet | 実装中 |
-| K3 | kit の ColorField の中身を vernia-ui の ColorField に | K1 | sonnet | 実装中 |
-| K4 | kit の Button / IconButton の中身を vernia-ui に（0.3.0） | K1、0.3.0 | sonnet | 実装中 |
-| K5 | TextField、Checkbox / Toggle（mixed）、2 択の切り替え（Segmented）（0.3.0） | K1、K4 | sonnet | 未着手 |
-| K6 | Inspector の Position / Rotation / Scale を VectorField に（0.3.0。Scale は比率ロック `lock` / `onLockChange` を使う） | K2、K4 | sonnet | 未着手 |
+| K2 | kit の NumberField / Spinbutton の中身を vernia-ui の NumberField に（`VerniaNumberField` を畳み込む） | K1 | sonnet | 済み |
+| K3 | kit の ColorField の中身を vernia-ui の ColorField に | K1 | sonnet | 済み |
+| K3b | ColorField で vernia-ui 0.3.1 の `picker` と `invalidCommit` を使う | K3、0.3.1 | sonnet | 済み |
+| K4 | kit の Button / IconButton の中身を vernia-ui に（0.3.0） | K1、0.3.0 | sonnet | 済み |
+| K4F | capture-bar の e2e をガイドラインのコントラストの規則に合わせる（決定 0013 V03 の改訂） | K4 | sonnet | 済み |
+| K5 | TextField、Checkbox / Toggle（mixed）、2 択の切り替え（Segmented）（0.3.0） | K1、K4 | sonnet | 済み |
+| K5F | Checkbox / Toggle の押せる範囲を 18 px に（kit.css） | K5 | sonnet | 済み |
+| K5b | vernia-ui 0.3.2 の属性の受け渡しで、Segmented / Checkbox のラッパーの補いを外す | K5F、0.3.2 | sonnet | 実装中 |
+| K6 | Inspector の Position / Rotation / Scale を VectorField に（0.3.0。Scale は比率ロック `lock` / `onLockChange` を使う） | K2、K4 | sonnet | 済み |
+| K7 | vernia-ui 0.3.3 で kit.css のトグルの 18 px の補いと VectorField の開始の遅延を外す | K5b、0.3.3 | sonnet | 未着手 |
+| KB | 並列の取り込みの後に design-ref の基準画像を 1 回撮り直し、取り込み後の検査を通す | K5b、K7 | sonnet | 未着手 |
 
 0.4.0 以降の部品（Tooltip、Select、Menu、Popover、Dialog、Tabs など）は、vernia-ui の公開に合わせて後でタスクにする。
 
@@ -96,3 +102,9 @@
 - 2026-12-20: W0。統括の worktree が linked worktree でも `wt-new.sh` / `wt-merge.sh` が動くようにした（`scripts/agent/wt-lib.sh`）。51b27d4a で取り込み、新しい `wt-merge.sh` の初回の実行で取り込みと片付けまで通った。
 - 2026-12-20: K1（dc90b9d5）。Geist 1.10.0 を同梱し Inter を外した。高さのトークンは `--vj-size-control`（18 px）の 1 つ、文字は 11 px、vernia-ui のテーマのルートは `<html>`（`kit/vernia-theme.ts`）。決定 0013 / 0041 を改めた。基準画像 77 枚を作り直し、Density の 1 枚を消した。18 px で窮屈な所: ヘッダーのレイアウトのタブが「Fix…」「Sc…」に切れる、Inspector の行の間隔が 18 px の欄に対して広いまま、ドックのタブ（26 px）とヘッダー（40 px）は変えていない。
 - 2026-12-20: K2・K3・K4 を worktree で並列に開始した（起点 51b27d4a）。
+- 2026-12-20: K4（c8db6847）。vernia-ui ^0.3.0、Button / IconButton。押した状態は枠でなくアクセントの下線。`size` は効果のない prop として残した（約 70 箇所）。取り込み後に capture-bar の「枠 3:1」の e2e が落ち、K4F でガイドラインの規則（文字 4.5:1、フォーカスの輪 3:1）に直した（決定 0013 V03 の改訂、005e6499）。
+- 2026-12-20: K2 と K3 を K2M で 1 本にまとめて取り込んだ（cbe8fd3e）。NumberField / ColorField が vernia-ui。Spinbutton と VerniaNumberField は消えた。
+- 2026-12-20: K5（ad6dac6c）。TextField、Checkbox（mixed）、Toggle は Switch、2 択はラジオのグループ（`aria-checked`）。押せる箱が 12 px だったので K5F で 18 px にした（9b217efb）。
+- 2026-12-20: K6（ed5c0f07）。Inspector の Position / Rotation / Scale が kit の VectorField。Scale は比率ロック（既定 off、ロック中の変更は undo 1 段）。
+- 2026-12-20: K3b（39c416a8）。vernia-ui ^0.3.1、ColorField の見本からポップオーバーで色を選べる。ドラッグ 1 回が undo 1 段。
+- 2026-12-20: vernia-ui に頼んで公開されたもの: 0.3.1（ColorField の picker / invalidCommit）、0.3.2（Segmented / Toggle の属性の受け渡し、children）。0.3.3（トグルの箱を controlHeight に、VectorField の軸番号）はユーザーの確認待ち。
