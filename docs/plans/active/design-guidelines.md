@@ -22,6 +22,7 @@
 | DG2 | ui-lab の `next/` のうち vernia-ui に同じ部品があるもの（数値・色・On / Off・時間・Knob）を vernia-ui の部品に置き換える。ui-lab に残すのは render-riff の今の kit との比較だけ（決定 0038 §5） | 済み |
 | DG3 | ガイドラインを書く: `docs/design/guidelines/`（共通）と `docs/design/render-riff.md`（固有）。共通の部分に render-riff の語が入ったら落ちる検査 | 下書き済み（キーの意味はユーザー確認待ち） |
 | DG4 | claude.ai の canvas をガイドラインに合わせて更新する | 済み（ユーザーの目視待ち） |
+| DG5a | vernia-ui 0.2.0: 入力部品にドラッグの開始・終了の通知（`onDragStart` / `onDragEnd('commit' \| 'cancel' \| 'lost')`）を足す。作業は vernia-ui の worktree `gesture-callbacks`。公開はユーザーが承認する | 済み（0.2.0 公開） |
 | DG5 | desktop に vernia-ui を入れ、Inspector の NumberField 1 つだけ置き換える（テーマのつなぎ方と分離の形を確かめる） | 未着手 |
 | DG6 | desktop の kit の置き換えの計画（決定 0013 の 28 px 下限、Geist の同梱、e2e と基準画像） | 未着手 |
 
@@ -38,6 +39,7 @@
 - 2026-12-20: canvas「render-riff UI mock (Tweeq-style)」はガイドラインに合わせて更新する（ユーザー）。
 - 2026-12-20: 操作の定義（修飾キーなど）は vernia-ui に揃え、食い違ったら vernia-ui を優先する。見た目の値（色など）はプロジェクトが上書きしてよく、vernia-ui に定義が無いところは上書き・補完してよい（ユーザー）。修飾キーは vernia-ui 0.1.0 の意味で確定し、ui-design-research.md の 2026-12-16 の修飾キーの決定を置き換えた。
 - 2026-12-20: アクセントは vernia-ui の既定の #fa934e にする（ユーザー）。ui-lab に `vernia` を足して preset「Chosen 2026-12-15」をそれにし、canvas の 4 枚も揃えた（バー #562c0d、ドラッグ中 #683c1f、線 #e7a37a、vernia-ui 0.1.0 で計算）。`orange`（#ff9a2e）は Ableton 風の比較の preset にだけ残す。
+- 2026-12-20: DG5 は Inspector の Transform の Position X 1 欄だけを置き換え、その欄は `createTheme` で 28 px と Inter に上書きして周りに揃える（ユーザー）。vernia-ui 0.1.0 の NumberField は `onChange` しか無く、undo を 1 回にまとめることと Record mode（決定 0031）が使う開始・終了の通知が無い。操作の定義なので vernia-ui に足して 0.2.0 にする（ユーザー）。
 - 2026-12-20: このブランチは main から切られていたので、stage4（33280e5a）と ul1（dd04911e）をマージした。
 
 ## 進捗
@@ -47,3 +49,4 @@
 - 2026-12-20: DG3 の下書き。`docs/design/README.md`、`guidelines/`（principles / tokens / layout / inputs / states / keys）、`render-riff.md`。検査 `scripts/check-design-portable.mjs`（テスト 4 件）を `.harness/checks.sh` に登録した。修飾キーは vernia-ui 0.1.0 の実装に合わせて書いたので、12-16 の決定ログとの違いを render-riff.md に挙げた。
 - 2026-12-20: DG4。canvas の Main / Inspector（目標の列だけ）/ Play / Inputs を Geist 11 px・高さ 18 px・角丸 3 px・アクセント #ff9a2e（バー #542e03、線 #e6a56b、vernia-ui 0.1.0 で計算）に描き直した。invalid は赤い輪だけ、popover はぼかしなしの不透明の面（決定 0003）、Play の修飾キーは vernia-ui 0.1.0 の意味。Section 見出しは 11 px / 600 にし、形は未決定と注記した。References と canvas.json は変えていない。
 - 2026-12-20: DG2。ui-lab を「Current vs next」の比較ページだけにした。Inputs lab（`src/inputs/`）、Guidelines ページ（`src/guidelines/`）、NumberField prototype ページと、`next/` の試作（数値・色・On / Off・時間・Knob とそのモデル・テスト・CSS）を消した。次の列の数値と色は vernia-ui の `NumberField` / `SnapIcon` / `ColorField`。vernia-ui に無いチップ列とメニュー（`ChipRowNext`、`menu-next`）は残した。`vernia-ui/styles.css` は `layer(vernia)` で読む（`<html>` の `.vn` に付く font-size と focus の規則が今の列を変えたため。NumberField のドラッグ表示が `<body>` に portal されるのでテーマのルートは `<html>` のまま）。今の列は変更前とピクセル差 1/255 以内、次の列の差は色の見本の大きさだけ（vernia-ui の見本）。ui-lab のテスト 88 件通過。
+- 2026-12-20: DG5a。vernia-ui の gesture-callbacks（4 commit、297 tests）を main にマージして push（a587ace）。Publish は npm の trusted publishing の設定の食い違いで OIDC の交換が 404 になり失敗した。ユーザーが npm 側の設定を直して回し直し、承認して 0.2.0 を公開した。
