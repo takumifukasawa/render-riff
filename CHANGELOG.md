@@ -6,6 +6,7 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Changed
 
+- Desktop colour fields (K3b of DG6): vernia-ui 0.3.1; the kit `ColorField` uses `invalidCommit="revert"` and the swatch opens vernia-ui's picker popover (plane, hue, H S V, eyedropper, recent colours). A picker drag is one undo step; Escape restores the colour at open and, while the popover is open, does not clear the scene selection.
 - Desktop number fields (K2 of DG6): the kit `NumberField` is vernia-ui's NumberField inside (vertical drag speed, ◂ ▸, ↑ ↓, expressions); `VerniaNumberField` and `Spinbutton` are removed from the kit (decision 0041 amendment).
 
 ### Changed (breaking)

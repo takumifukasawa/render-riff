@@ -72,6 +72,25 @@ test('a new project is Dense; edits show at once, land in project.json and survi
       await type(editor, 'look-line-bg', 'not a colour');
       await expect(editor.getByTestId('look-line-bg')).toHaveValue('#112233');
 
+      // K3b: the swatch opens the picker; the popover is not clipped by the Inspector's scroll
+      // container (it sits inside the window, fully), and Escape closes it keeping the colour
+      await editor.getByTestId('look-line-bg-swatch').click();
+      const pop = editor.locator('.vn-color-popover');
+      await expect(pop).toBeVisible();
+      const fit = await pop.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return {
+          inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+          onTop: !!hit && el.contains(hit),
+          wide: r.width > 100 && r.height > 60,
+        };
+      });
+      expect(fit).toEqual({ inside: true, onTop: true, wide: true });
+      await editor.keyboard.press('Escape');
+      await expect(pop).toHaveCount(0);
+      await expect(editor.getByTestId('look-line-bg')).toHaveValue('#112233');
+
       // UI09: Cmd/Ctrl+1 is unbound: the look and project.json stay as they are
       await editor.keyboard.press('Meta+1');
       await editor.keyboard.press('Control+1');
