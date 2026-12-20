@@ -24,7 +24,7 @@ F2 Timeline の slice C（audio / tempo / events、決定 0037）は 2026-12-19 
 
 ## NEXT（依存順）
 
-1. **テスト方法の見直し: 次は `--full` で全体を測り直す**（[plans/active/test-strategy.md](plans/active/test-strategy.md) の決定ログ 2026-12-19 / 12-20）。2026-12-20 にユーザーが残り 2 点を採用した: 近傍は 1 段（ac011462）、channels は型・定数だけの規則へ（65159a8a。P403 を拾うため play / restart に failure.spec、timeline に `main/audio-ipc.ts`）。どちらも決定 0027 の追記。検査 pass=20 fail=0。TS08〜TS10b は 2026-12-19 に取り込み済み（契約テスト、timeline の DOM だけの確認を vitest へ、T テストの `@perf` / `@timing` と `--full` の 2 段、決定 0040）。未使用の定数 `menuOutputWindow` は消してよい。
+1. **テスト方法の見直し: 次は `--full` で全体を測り直す**（[plans/active/test-strategy.md](plans/active/test-strategy.md) の決定ログ 2026-12-19 / 12-20）。2026-12-20 にユーザーが残り 2 点を採用した: 近傍は 1 段（ac011462）、channels は型・定数だけの規則へ（65159a8a。P403 を拾うため play / restart に failure.spec、timeline に `main/audio-ipc.ts`）。どちらも決定 0027 の追記。検査 pass=20 fail=0。TS08〜TS10b は 2026-12-19 に取り込み済み（契約テスト、timeline の DOM だけの確認を vitest へ、T テストの `@perf` / `@timing` と `--full` の 2 段、決定 0040）。
 2. **slice C の試用（ユーザー）と次の slice の決定** slice C は完了。capture-result で撮った（2026-12-19、`.capture-result/latest/`。Frames / Beats / Tempo popover / marker 選択 / Show deck）。撮影で見つかった Audio 行のクリックで Detail が切り替わらない不具合は AR1 で直した（2026-12-19）。見た目は撮影で確かめた（`.capture-result/2026-12-19_ar1-audio-tempo-markers-deck-f1/`）。そこで見つかった 3 件は AR2 で直し、撮り直して確かめた。ユーザーに残るのは触り心地（Audio 行のドラッグ、マーカーの打ちやすさ、スクラブ、キーの反応）だけ。試用の指摘を受けてから、次の slice（計画の "D (later)" の項目から選ぶ）を決める。
    - 後回し（0029 / 0032 / 0033 / 0035 / 計画の "D (later)"）: 独自 easing の編集、key のコピー / 貼り付け、Normalize、clip の入れ子 / ループ / 速度、重み付き tangent、clip の blending、entity なしで param の key を打つ、Project パネルの rename と参照の書き換え。
    - 次の slice の実装役は 60 turn 前後に分け、指示に「Entry points」を書く（決定 0039）。同じ集計（`python3 scripts/agent/transcript-tokens.py <実装役の transcript>`）で CA5〜CA8b（93〜125 turn、2.1〜3.5M）と比べる。
@@ -34,6 +34,8 @@ F2 Timeline の slice C（audio / tempo / events、決定 0037）は 2026-12-19 
 6. 後で決める: 見た目の調整（Storybook は入れず、0017 の design reference page + `vj-tokens.css`）、拡張の付け外し（F5 と一緒に設計）。native wgpu は別セッションで扱う。
 
 ## 未確定事項（人間の判断待ち）
+
+- Claude の deny ルール（`git branch -D*` / `git reset --hard*`）を ask に移すかは agent-harness 側に頼んだ（2026-12-20、セッション「ハーネスのアップデート」）。変えた版が出たら `harness update` で取り込む。`.claude/settings.json` を直接直さない（更新で上書きされる）。
 
 - 同梱のサンプルに `scripts/`（F1 デモ）を入れるか。今は入っておらず、packaged の smoke（PK1、2026-12-19）は自前のスクリプト 2 つを足して確かめている。
 

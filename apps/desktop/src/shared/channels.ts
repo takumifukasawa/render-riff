@@ -58,8 +58,6 @@ export const CHANNELS = {
   playSettingsSet: 'play-settings:set',
   /** CA4: main -> output, the Play settings changed (`avOffsetMs`). */
   playSettingsChanged: 'play-settings:changed',
-  /** P404: main -> editor, Window > Output Window was chosen (show / hide it). */
-  menuOutputWindow: 'menu:output-window',
   /** U02: editor -> main, the docking layout state (`<userData>/ui-layout.json`). Editor only. */
   uiLayoutLoad: 'ui-layout:load',
   uiLayoutSave: 'ui-layout:save',

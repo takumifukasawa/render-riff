@@ -59,9 +59,7 @@ const n = (m: Map<string, Map<Use, string[]>>, k: string, u: Use): number =>
 
 // Known gaps: constants nothing uses yet. Delete the constant (preferred) or wire it, then remove
 // the entry; the stale-entry test below fails once the channel is used.
-const NO_PRELOAD: Record<string, string> = {
-  menuOutputWindow: 'P404 constant; no main sender and no preload listener exist (dead)',
-};
+const NO_PRELOAD: Record<string, string> = {};
 
 describe('shared/channels.ts contract', () => {
   it('channel values are unique and every key is used', () => {
