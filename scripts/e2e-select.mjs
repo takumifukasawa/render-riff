@@ -8,7 +8,7 @@
 //       constants; `import type` does not count),
 //   (c) for app code no area covers (0027): the core set of its composition point
 //       (`compositionPoints` -> `coreSets`) and the areas of the production files that import it by
-//       value up to two levels up (neighbourhood); nothing matched -> smoke only and a warning naming
+//       value one level up (neighbourhood; 2 until 2026-12-20, TS07); nothing matched -> smoke only and a warning naming
 //       the file. A file whose top-level statements are only types / literal constants widens nothing
 //       (`typeOnlyExcept` lists the files this does not apply to, e.g. shared/channels.ts),
 //   (d) `coreSetTriggers`: a changed file matching one adds that core set (renderer *.tsx / *.css -> look),
@@ -38,7 +38,7 @@ const E2E = 'apps/desktop/e2e/';
 const TEST_FILE = /(^|\/)[^/]+\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)__snapshots__\//;
 const SOURCE = /\.(ts|tsx|mts|mjs|js)$/;
 /** How many importer levels the neighbourhood of an unmapped file follows (0027). */
-export const NEIGHBOURHOOD_DEPTH = 2;
+export const NEIGHBOURHOOD_DEPTH = 1;
 
 /** Glob -> RegExp over a repo-relative path: `**` spans folders, `*` / `?` do not, `{a,b}` alternates. */
 export function globToRegExp(glob) {

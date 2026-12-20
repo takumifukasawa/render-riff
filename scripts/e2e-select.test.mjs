@@ -204,7 +204,7 @@ describe('selectE2eSpecs: unmapped app code (0027)', () => {
     expect(out.specs).toEqual(expect.arrayContaining(['play.spec.ts', 'window-split.spec.ts']));
   });
 
-  it('neighbourhood: the areas of value importers up to two levels up', () => {
+  it('neighbourhood: the areas of the direct value importers only (depth 1, TS07)', () => {
     const f = 'apps/desktop/src/renderer/src/host/util.ts';
     const mid = 'apps/desktop/src/renderer/src/host/mid.ts';
     const edges = {
@@ -216,22 +216,22 @@ describe('selectE2eSpecs: unmapped app code (0027)', () => {
     };
     const r = sel([f], { valueImportersOf: graph(edges) });
     expect(r.all).toBe(false);
-    // scene (1 up) and inspector (2 up); console is 3 up -> not selected
-    expect(r.specs).toEqual(['inspector.spec.ts', 'p401.spec.ts', 'scene-doc.spec.ts', ...SMOKE]);
+    // scene (1 up) only; inspector (2 up, p401.spec) and console (3 up) are not selected
+    expect(r.specs).toEqual(['inspector.spec.ts', 'scene-doc.spec.ts', ...SMOKE]);
     expect(r.reasons.join(' ')).toMatch(/import の近傍: .*scene/);
     expect(r.warnings).toEqual([]);
   });
 
-  it('neighbourhood depth is a parameter: depth 1 keeps only direct importers', () => {
+  it('neighbourhood depth is a parameter: depth 2 adds the importers of the importers', () => {
     const f = 'apps/desktop/src/renderer/src/host/util.ts';
     const mid = 'apps/desktop/src/renderer/src/host/mid.ts';
     const edges = {
       [f]: [mid, 'apps/desktop/src/renderer/src/scene/direct.ts'],
       [mid]: ['apps/desktop/src/renderer/src/inspector/two-up.ts'],
     };
-    const r = sel([f], { valueImportersOf: graph(edges), depth: 1 });
-    // scene (1 up) only; p401.spec comes from the inspector area (2 up) and is not selected
-    expect(r.specs).toEqual(['inspector.spec.ts', 'scene-doc.spec.ts', ...SMOKE]);
+    const r = sel([f], { valueImportersOf: graph(edges), depth: 2 });
+    // scene (1 up) and inspector (2 up)
+    expect(r.specs).toEqual(['inspector.spec.ts', 'p401.spec.ts', 'scene-doc.spec.ts', ...SMOKE]);
   });
 
   it('neighbourhood skips test files that import the changed file', () => {

@@ -10,7 +10,7 @@ Status: adopted (2026-12-10, user: TS02 Q1 (a), Q2 (c)). Replaces the "unmapped 
 1. **Scope unit (Q1 (a))**: the e2e unit stays the feature area of `areas.json` (vertical: main + shared + preload + renderer). Directories (52 modules under `apps/desktop/src` and `packages`) are used by the machine only: import-graph neighbourhood and `vitest related`. A task declares its scope by area names (`test_scope.areas`), with at least one real glob in `test_scope.paths` until the harness writes the scope file without `paths` (agent-harness plan stage 7).
 2. **Unmapped app code (Q2 (c))**: instead of every spec, select
    - the core set of the composition point if the file is one (main, editor, output; listed next to the areas),
-   - the areas of the production files that import the changed file by value, up to two levels up (neighbourhood),
+   - the areas of the production files that import the changed file by value, one level up (neighbourhood; two levels until the 2026-12-20 addendum),
    - the look core set when a renderer `*.tsx` / `*.css` changed,
    - otherwise smoke only, with a warning that names the file ("add it to an area or to test_scope").
 3. Rules kept or added in every case: a file a spec imports by value selects that spec (type-only imports do not count); a deleted or renamed file selects every spec (harness behaviour); `shared/build-flags.ts` and other files the build config reads select every spec; type-only / constant-only files do not widen e2e, except `shared/channels.ts` until a contract test covers it; the declared `test_scope.areas` are added to what the diff selects (never used to drop it).
@@ -32,3 +32,9 @@ Status: adopted (2026-12-10, user: TS02 Q1 (a), Q2 (c)). Replaces the "unmapped 
 - `all` also holds `main/last-good-name.ts`: `e2e/fixtures.ts` imports it by value, and the test "every src file an `all` file imports by value is in `all`" covers e2e infra as well as the build config.
 - Warnings (smoke-only files, unknown declared areas) go to stderr, so `run-check.sh` keeps reading stdout unchanged (line 1 `ALL` / `SUBSET`, line 2 summary, then specs).
 - Not in this task: the `sketches/**` sub-folder areas (TS02 draft §2.2 rule 3) and the estimated-seconds notice (rule 9).
+
+## Addendum 2026-12-20 (TS07, user decision)
+- The neighbourhood follows one importer level instead of two (`NEIGHBOURHOOD_DEPTH = 1` in `scripts/e2e-select.mjs`).
+- Replay over 328 tasks since 2026-11-25 (`.harness/state/reports/TS07-replay/`, gitignored): total e2e −6 % (204634 -> 191954 s), median task 607 -> 483 s; misses 18 -> 21 tasks. Two of the three new misses are real UI-entry breaks (UI12 header chips -> capture / show-deck; UI02 kit migration -> output-placement), the third kind as U06: left to the declared `test_scope.areas` and `--full`.
+- Rejected: keep two levels (the cost of every shared-kit change: `kit/TreePicker.tsx` alone 93 specs vs 13); one level except two for `kit/**` (−3 % only, still misses UI12).
+
