@@ -77,10 +77,16 @@ describe('ColorField (vernia-ui inside)', () => {
     expect(input.value).toBe('#102030');
     expect(log).toEqual([]);
   });
-  it('an invalid hex restores the previous colour on blur without a change', () => {
+  it('an invalid hex restores the previous colour on Enter without a change', () => {
     const { log, input } = mount();
     type(input, 'not a colour');
     key(input, 'Enter');
+    expect(host.querySelector<HTMLInputElement>('[data-testid="tint"]')!.value).toBe('#102030');
+    expect(log).toEqual([]);
+  });
+  it('an invalid hex restores the previous colour on blur without a change', () => {
+    const { log, input } = mount();
+    type(input, 'zzz');
     blur(input);
     expect(host.querySelector<HTMLInputElement>('[data-testid="tint"]')!.value).toBe('#102030');
     expect(log).toEqual([]);

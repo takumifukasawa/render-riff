@@ -2,11 +2,11 @@
  * ColorField (UI06; K3: inside it is vernia-ui's ColorField). A colour as `#rrggbb` text with a
  * swatch, no native colour input (decision 0017): Enter / blur commits a valid hex (one onChange,
  * so one undo step), Escape restores the committed colour. vernia-ui keeps an invalid text on
- * screen after Enter / blur; the kit contract restores the colour, so leaving the field remounts
- * the vernia part (its typed state resets). The test ids sit on the input and the swatch.
+ * screen after Enter / blur; the kit contract restores the colour, so Enter on junk or leaving the
+ * field remounts the vernia part (its typed state resets). The test ids sit on the input and the swatch.
  */
 import { useLayoutEffect, useRef, useState } from 'react';
-import { ColorField as VerniaColorField } from 'vernia-ui';
+import { ColorField as VerniaColorField, parseOpaqueColor } from 'vernia-ui';
 
 /** `#rgb` / `#rrggbb` (with or without `#`) as lower-case `#rrggbb`; anything else = null. */
 export function parseHexColor(text: string): string | null {
@@ -43,6 +43,11 @@ export function ColorField(p: ColorFieldProps) {
     <span
       ref={ref}
       className="rr-color-field"
+      onKeyDown={(e) => {
+        // runs after vernia-ui's own handler: an Enter on text that is no colour restores it
+        if (e.key === 'Enter' && e.target instanceof HTMLInputElement)
+          if (parseOpaqueColor(e.target.value) === null) setEpoch((n) => n + 1);
+      }}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setEpoch((n) => n + 1);
       }}
