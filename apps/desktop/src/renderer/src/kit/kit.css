@@ -1169,6 +1169,13 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
 .rr-popover[hidden] {
   display: none;
 }
+/* a toolbar popover opens leftward from its button's right edge: the Scene view's Show Flags is
+   the toolbar's last item, and at 18 px (K1) the toolbar fits one row, so a rightward panel ran
+   past the viewport's right edge */
+.rr-toolbar-popover-anchor > .rr-popover {
+  right: 0;
+  left: auto;
+}
 .rr-overlay-note {
   position: absolute;
   right: var(--vj-space-2);
@@ -1463,7 +1470,10 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
   position: relative;
   width: 100%;
   height: 100%;
-  overflow: hidden;
+  /* clip, not hidden: a viewport never scrolls, not even when focus lands on a toolbar popover
+     that reaches past its edge (K1: at 18 px the Scene view toolbar fits one row, its Show Flags
+     panel overflowed the right edge and focusing a flag scrolled the whole view sideways) */
+  overflow: clip;
   background: var(--vj-surface-viewport);
   outline: none;
 }

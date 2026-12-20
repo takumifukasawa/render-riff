@@ -295,7 +295,28 @@ test('C402 / C403: the Main Camera is the camera: Game view drag, gizmo on the g
     await expect(lockNote).not.toHaveAttribute('hidden');
     // C403: a Main Camera driven by a Live shot keeps the C402 lock
     const before = (await mainCamera(editor)).transform.t;
+    // aim the Scene view at the phone-driven pose, so the handle is inside the view whatever the
+    // panel sizes (K1: with 18 px chrome the view's aspect changed and the handle fell off its left
+    // edge, onto the Hierarchy, which the drag then selected)
+    await page.evaluate(
+      (target) =>
+        window.__renderRiffStage3!.setViewCamera('scene', {
+          target,
+          yaw: 0.5,
+          pitch: 0.35,
+          distance: 6,
+        }),
+      before as Vec3,
+    );
+    await editor.waitForTimeout(600);
     const hx2 = (await gizmo(editor)).handles!.x!;
+    const view = (await editor.getByTestId('scene-view').boundingBox())!;
+    for (const p of [hx2, pushX(hx2)]) {
+      expect(p.x).toBeGreaterThan(view.x);
+      expect(p.x).toBeLessThan(view.x + view.width);
+      expect(p.y).toBeGreaterThan(view.y);
+      expect(p.y).toBeLessThan(view.y + view.height);
+    }
     await drag(editor, hx2, pushX(hx2));
     await editor.waitForTimeout(300);
     expect((await mainCamera(editor)).transform.t).toEqual(before);

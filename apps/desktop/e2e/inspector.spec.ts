@@ -239,7 +239,9 @@ test("a section's open state is remembered and survives F5 (layout switch)", asy
   await toLayout(editor, 'show');
 });
 
-test('inspector controls are at least 28 px high (decision 0013, Production)', async ({ hook }) => {
+test('inspector controls are at least the 18 px control height (decision 0013 K1 amendment, Production)', async ({
+  hook,
+}) => {
   const { editor } = hook;
   await toLayout(editor, 'production');
   try {
@@ -255,7 +257,7 @@ test('inspector controls are at least 28 px high (decision 0013, Production)', a
           id: el.dataset['testid'] ?? el.textContent,
           h: el.getBoundingClientRect().height,
         }))
-        .filter((x) => x.h < 28),
+        .filter((x) => x.h < 18),
     );
     expect(small).toEqual([]);
   } finally {

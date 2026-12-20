@@ -2,7 +2,7 @@
 // inspector strip. MIDI fader banks A / B generated from the params MIDI bindings (+ Learn through
 // the existing `midi.learn` path), the
 // output state, and reserved (disabled, labelled) places for later stages. Show sizes: targets
-// >= 32 px, text >= 12 px; the deck never overflows horizontally (1440 and 760 px editor width).
+// >= 18 px (K1, one control height; was 32), text >= 11 px (the guideline size; was 12); the deck never overflows horizontally (1440 and 760 px editor width).
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, launchApp, test, type Hook } from './fixtures';
@@ -162,13 +162,13 @@ test('reserved places (set list / Go, BPM / Tap, audio level) are disabled and l
   await expect(deck(editor).getByTestId('panic-black')).toHaveCount(0);
 });
 
-test('Show sizes: deck targets >= 32 px, deck text >= 12 px', async ({ hook }) => {
+test('Show sizes: deck targets >= 18 px, deck text >= 11 px (K1)', async ({ hook }) => {
   const { editor } = hook;
   const bad = await deck(editor).evaluate((root) => {
     const small: string[] = [];
     for (const el of root.querySelectorAll<HTMLElement>('button')) {
       const r = el.getBoundingClientRect();
-      if (r.height < 32 || r.width < 32)
+      if (r.height < 18 || r.width < 18)
         small.push(`${el.dataset['testid'] ?? el.textContent}: ${r.width}x${r.height}`);
     }
     for (const el of root.querySelectorAll<HTMLElement>('*')) {
@@ -176,7 +176,7 @@ test('Show sizes: deck targets >= 32 px, deck text >= 12 px', async ({ hook }) =
         (n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim() !== '',
       );
       const px = parseFloat(getComputedStyle(el).fontSize);
-      if (hasText && px < 12) small.push(`text "${el.textContent}": ${px}px`);
+      if (hasText && px < 11) small.push(`text "${el.textContent}": ${px}px`);
     }
     return small;
   });
@@ -189,7 +189,7 @@ test('Show sizes: deck targets >= 32 px, deck text >= 12 px', async ({ hook }) =
  */
 const SIZED_ELSEWHERE: readonly { selector: string; owner: string }[] = [];
 
-/** Every visible target of the Show window under 32 x 32 px (V02), `SIZED_ELSEWHERE` skipped. */
+/** Every visible target of the Show window under 18 x 18 px (V02; K1: one 18 px height), `SIZED_ELSEWHERE` skipped. */
 function smallTargets(editor: Page): Promise<string[]> {
   return editor.evaluate(
     (skip) => {
@@ -203,7 +203,7 @@ function smallTargets(editor: Page): Promise<string[]> {
         if (skip.some((sel) => el.closest(sel))) continue;
         const r = el.getBoundingClientRect();
         if (r.width === 0 || r.height === 0) continue;
-        if (r.height < 32 || r.width < 32)
+        if (r.height < 18 || r.width < 18)
           small.push(
             `${el.dataset['testid'] ?? el.getAttribute('aria-label') ?? el.textContent?.trim()}: ${Math.round(r.width)}x${Math.round(r.height)}`,
           );
@@ -214,7 +214,7 @@ function smallTargets(editor: Page): Promise<string[]> {
   );
 }
 
-test('V02: Show sizes: every target of the Show window (header, code panel, deck) >= 32 px', async ({
+test('V02: Show sizes: every target of the Show window (header, code panel, deck) >= 18 px', async ({
   hook,
 }) => {
   const { editor } = hook;
@@ -223,10 +223,10 @@ test('V02: Show sizes: every target of the Show window (header, code panel, deck
   // the layout switch and the panics are counted (not skipped as invisible); U08: the transport
   // left the header for the Source panel
   for (const id of ['header-layout', 'panic-bypass', 'panic-black'])
-    expect((await editor.getByTestId(id).boundingBox())!.height, id).toBeGreaterThanOrEqual(32);
+    expect((await editor.getByTestId(id).boundingBox())!.height, id).toBeGreaterThanOrEqual(18);
 });
 
-test('U08: Window > Panels > Source opens it in Show (beside the deck, no layout switch), targets >= 32 px', async ({
+test('U08: Window > Panels > Source opens it in Show (beside the deck, no layout switch), targets >= 18 px', async ({
   hook,
 }) => {
   const { editor } = hook;

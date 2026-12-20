@@ -1,6 +1,6 @@
 // U10 (decision 0015 addendum Q88): the stage-3 status line, orientation control, key hint and VFX
 // lane HUD are the "Stage 3" panel in Production (bottom group), never drawn over the code tab.
-// Show keeps them over the image: collapsed to one line (remembered), 32 px targets.
+// Show keeps them over the image: collapsed to one line (remembered), 18 px targets (K1; was 32).
 import type { Page } from '@playwright/test';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import { expect, test } from './fixtures';
@@ -85,7 +85,7 @@ test('Stage 3 panel: orientation mode, the hint toggle and a VFX HUD control wor
   await activateTab(editor, 'Console');
 });
 
-test('Show: the readouts are over the image, collapsed by default, expand with a 32 px toggle and stay expanded after a reload', async ({
+test('Show: the readouts are over the image, collapsed by default, expand with an 18 px toggle and stay expanded after a reload', async ({
   hook,
 }) => {
   const { editor } = hook;
@@ -97,14 +97,14 @@ test('Show: the readouts are over the image, collapsed by default, expand with a
   await expect(editor.getByTestId('vfx-hud')).toHaveCount(0);
   await expect(editor.getByTestId('orientation-mode')).toHaveCount(0);
   await expect(editor.getByTestId('stage3-status-line')).toBeVisible();
-  expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(32);
+  expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(18);
 
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(editor.getByTestId('vfx-hud')).toBeVisible({ timeout: 30_000 });
   await expect(editor.getByTestId('orientation-mode')).toBeVisible();
   for (const id of ['orientation-mode-lock', 'stage3-hint-toggle', 'lane-toggle-voxels'])
-    expect((await editor.getByTestId(id).boundingBox())!.height, id).toBeGreaterThanOrEqual(32);
+    expect((await editor.getByTestId(id).boundingBox())!.height, id).toBeGreaterThanOrEqual(18);
 
   await editor.reload();
   await editor.waitForFunction(() => window.__renderRiffTest !== undefined, null, {

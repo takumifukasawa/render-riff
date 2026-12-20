@@ -9,7 +9,7 @@
 //    closed panel back with its state, activates a hidden tab, and switches layout when needed
 // V01: the overflow guard also covers the error strip and the console line, and vertically (a
 // control below the window or clipped by its area); the Code / Deck tabs have no close action, Show
-// tabs are >= 32 px and the error strip (under the header) stays visible whatever tab is in front,
+// tabs are >= 18 px (K1; was 32) and the error strip (under the header) stays visible whatever tab is in front,
 // naming the other failing functions; the code editor keeps focus + scroll across F5, the breakpoint
 // and a tab switch; closed panels vs the narrow rail (nothing done narrow changes the wide dock).
 import { join } from 'node:path';
@@ -505,7 +505,7 @@ test('Window > Panels: a closed tab comes back with its state; a hidden tab is a
   }
 });
 
-test('V01: the Code and Deck tabs cannot be closed; Show tabs are >= 32 px; the error strip stays visible whatever tab is in front', async ({
+test('V01: the Code and Deck tabs cannot be closed; Show tabs are >= 18 px; the error strip stays visible whatever tab is in front', async ({
   hook,
 }) => {
   const { editor } = hook;
@@ -530,18 +530,18 @@ test('V01: the Code and Deck tabs cannot be closed; Show tabs are >= 32 px; the 
     expect(strip.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
     await activateTab(editor, 'Code');
 
-    // Show: neither tab has a close action; tabs and the strip's buttons are >= 32 px
+    // Show: neither tab has a close action; tabs and the strip's buttons are >= 18 px (K1)
     await toLayout(editor, 'show');
     for (const t of ['Code', 'Deck']) {
       await expect(dockTab(editor, t).locator('.dv-default-tab-action'), t).toHaveCount(0);
-      expect((await dockTab(editor, t).boundingBox())!.height, t).toBeGreaterThanOrEqual(32);
+      expect((await dockTab(editor, t).boundingBox())!.height, t).toBeGreaterThanOrEqual(18);
     }
     await expect(editor.getByTestId('error-strip')).toBeVisible();
     const small = await editor
       .locator('[data-slot="status"] button')
       .evaluateAll((bs) =>
         bs
-          .filter((b) => b.getBoundingClientRect().height < 32)
+          .filter((b) => b.getBoundingClientRect().height < 18)
           .map((b) => `${b.textContent} ${b.getBoundingClientRect().height}`),
       );
     expect(small).toEqual([]);

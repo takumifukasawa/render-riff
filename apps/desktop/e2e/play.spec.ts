@@ -314,10 +314,10 @@ test('Play Standalone shows the output window (off-screen in background mode); S
   await editor.getByTestId('header-stop').click();
   await expect.poll(() => outputPlaying(hook)).toBe(false);
   expect(await outputWindow(app)).toMatchObject({ visible: true, off: true, focused: false });
-  // Show layout: the Play / Standalone / Stop / Restart targets are >= 32 px
+  // Show layout: the Play / Standalone / Stop / Restart targets are >= 18 px (K1: one height)
   await toLayout(editor, 'show');
   for (const id of ['header-play', 'header-standalone', 'header-stop', 'header-restart'])
-    expect((await editor.getByTestId(id).boundingBox())!.height, id).toBeGreaterThanOrEqual(32);
+    expect((await editor.getByTestId(id).boundingBox())!.height, id).toBeGreaterThanOrEqual(18);
   // Play in Show stays in Show (the Game view tab is Production's; it is not forced forward)
   await editor.getByTestId('header-play').click();
   await expect.poll(() => outputPlaying(hook)).toBe(true);

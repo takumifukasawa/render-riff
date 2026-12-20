@@ -126,7 +126,7 @@ for (const kind of ['win', 'linux'] as const) {
   });
 }
 
-test('narrow macOS Show: the wrapped header keeps row one clear of the lights, targets stay >= 32 px', async ({
+test('narrow macOS Show: the wrapped header keeps row one clear of the lights, targets stay >= 18 px', async ({
   hook,
 }) => {
   const { editor } = hook;
@@ -139,7 +139,7 @@ test('narrow macOS Show: the wrapped header keeps row one clear of the lights, t
       expect(o.l, o.id).toBeGreaterThanOrEqual(78);
     for (const id of ['header-layout', 'header-restart', 'panic-bypass', 'panic-black']) {
       const b = (await editor.getByTestId(id).boundingBox())!;
-      expect(b.height, id).toBeGreaterThanOrEqual(32);
+      expect(b.height, id).toBeGreaterThanOrEqual(18); // K1: one 18 px height
     }
   } finally {
     await setWidth(hook, 1280);

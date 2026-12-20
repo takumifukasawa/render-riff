@@ -1,5 +1,5 @@
 // V03 (review M5, decision 0013): the capture bar's controls have a visible edge (a border >= 3:1
-// against the bar) in both layouts, and are >= 32 px high in Show. Before V03 they were dark grey
+// against the bar) in both layouts, and are >= 18 px high in Show (K1: one 18 px height; was 32). Before V03 they were dark grey
 // fills (1.23:1) about 20 px high.
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
@@ -67,9 +67,7 @@ test('capture bar buttons and the clip select have a >= 3:1 border (both layouts
   }
 });
 
-test('capture bar targets are >= 32 px high in Show, dense (20 px, as before V03) in Production', async ({
-  hook,
-}) => {
+test('capture bar targets are the 18 px control height in both layouts (K1)', async ({ hook }) => {
   const { editor } = hook;
   const was = (await uiLayout(editor)) as 'show' | 'production';
   try {
@@ -77,16 +75,17 @@ test('capture bar targets are >= 32 px high in Show, dense (20 px, as before V03
     await expect(bar(editor)).toBeVisible();
     const show = await measure(editor);
     expect(show.length).toBeGreaterThanOrEqual(1); // V02: Show keeps only Record / Stop rec
-    expect(show.filter((c) => c.height < 32)).toEqual([]);
+    // K1 (decision 0013 amendment, user 2026-12-20): every control is 18 px in every layout
+    expect(show.filter((c) => c.height < 18)).toEqual([]);
     await toLayout(editor, 'production');
     const prod = await measure(editor);
-    expect(prod.filter((c) => !c.name.startsWith('input') && c.height < 20)).toEqual([]);
+    expect(prod.filter((c) => !c.name.startsWith('input') && c.height < 18)).toEqual([]);
   } finally {
     await toLayout(editor, was);
   }
 });
 
-test('U08: the Source panel buttons have a >= 3:1 border and are >= 20 px high (Production)', async ({
+test('U08: the Source panel buttons have a >= 3:1 border and are >= 18 px high (Production, K1)', async ({
   hook,
 }) => {
   const { editor } = hook;
@@ -101,7 +100,7 @@ test('U08: the Source panel buttons have a >= 3:1 border and are >= 20 px high (
     // Live / Recorded clip / None, Play, Pause, Stop, Refresh (+ one per recording)
     expect(controls.length).toBeGreaterThanOrEqual(7);
     expect(controls.filter((c) => c.border === null || c.border < 3)).toEqual([]);
-    expect(controls.filter((c) => c.height < 20)).toEqual([]);
+    expect(controls.filter((c) => c.height < 18)).toEqual([]);
   } finally {
     await activateTab(editor, 'Project');
     await toLayout(editor, was);

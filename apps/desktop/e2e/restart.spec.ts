@@ -4,7 +4,7 @@
 //    entity -> the header's "⟲ Restart" -> shader time near 0, every particle at its spawn, bloom
 //    back to the scene's authored value, the runtime layer empty in both windows, the scene edit
 //    still there (no undo step taken or added); the palette lists `scene.restart`; the button is
-//    >= 32 px tall in Show. Frame continuity: no host tick interval spanning more than 2 vsync
+//    >= 18 px tall in Show (K1: one height). Frame continuity: no host tick interval spanning more than 2 vsync
 //    while the restart runs (F407: classified by the vsyncs it spans, > 2.5 x the median), counted
 //    from the click / key to 6 frames after the output's clock reset (decision 0026; the others logged).
 import type { Page } from '@playwright/test';
@@ -274,20 +274,20 @@ test('Restart: time ~0, particles at spawn, bloom authored, runtime layer empty,
   await hook.apply(BASE_GLSL);
 });
 
-test('Restart: the header button is >= 32 px tall in Show and runs from the Show layout too', async ({
+test('Restart: the header button is >= 18 px tall in Show and runs from the Show layout too', async ({
   hook,
 }) => {
   const { editor } = hook;
   await toLayout(editor, 'show');
   const b = (await editor.getByTestId('header-restart').boundingBox())!;
-  expect(b.height).toBeGreaterThanOrEqual(32);
+  expect(b.height).toBeGreaterThanOrEqual(18);
   await expect(editor.getByTestId('header-restart')).toHaveText('⟲ Restart');
   await hook.waitFrames(60);
   await editor.getByTestId('header-restart').click();
   await expect.poll(() => hostTime(hook), { timeout: 5_000 }).toBeLessThan(0.5);
   await toLayout(editor, 'production');
   const p = (await editor.getByTestId('header-restart').boundingBox())!;
-  expect(p.height).toBeGreaterThanOrEqual(24);
+  expect(p.height).toBeGreaterThanOrEqual(18);
 });
 
 test('Restart with the stage-3 view open (Mod+Alt+R): the Orbit params back to their defaults, the Game view at the start pose @timing', async ({

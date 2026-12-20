@@ -49,8 +49,8 @@ test('the layout tabs: visible at every width in both layouts, one click switche
           const b = (await tab(editor, n).boundingBox())!;
           expect(b.x, `${n} inside the window at ${width}`).toBeGreaterThanOrEqual(0);
           expect(b.x + b.width).toBeLessThanOrEqual(width + 0.5);
-          // decision 0013: Show targets are at least 32 px
-          if (name === 'show') expect(b.height, `${n} in Show`).toBeGreaterThanOrEqual(32);
+          // decision 0013 (K1 amendment 2026-12-20): one 18 px control height, Show included
+          if (name === 'show') expect(b.height, `${n} in Show`).toBeGreaterThanOrEqual(18);
         }
         await expect(tab(editor, 'production')).toHaveText('Production');
         await expect(tab(editor, 'show')).toHaveText('Show');

@@ -103,7 +103,7 @@ test('U09: the source chip opens the Source panel in both layouts', async ({ hoo
   const panel = editor.locator('[data-slot="source-panel"]');
   // Show: not placed by default; the chip opens it beside the deck without a layout switch
   await expect(dockTab(editor, 'Source')).toHaveCount(0);
-  expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(32);
+  expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(18); // K1: one 18 px height
   try {
     await chip.click();
     await expect(panel).toBeVisible();
