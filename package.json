@@ -18,8 +18,7 @@
     "packages/scene",
     "packages/shader-compiler-wasm",
     "packages/timeline",
-    "packages/vfx",
-    "packages/vernia-ui"
+    "packages/vfx"
   ],
   "scripts": {
     "postinstall": "node scripts/electron-bg.mjs",

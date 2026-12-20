@@ -221,7 +221,7 @@ describe('look model', () => {
       '--vn-accent-soft-active': '#673d11',
       '--vn-accent-line': '#e6a56b',
       '--vn-error': '#ff6369',
-      '--vn-warning': '#cfb105',
+      '--vn-warning': '#cfb005', // DG1: npm vernia-ui 0.1.0 rounds the derived status colour 1/255 differently (was #cfb105)
       '--vn-success': '#2ec27e',
       '--vn-invalid': '#ff6369',
       '--lab-optical-y': '2px',

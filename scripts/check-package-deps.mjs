@@ -9,8 +9,10 @@
 //     (the package graph, decision 0030 §2 / §4 C7).
 //  5. (X1-7) apps/desktop `dependencies` (also optional / peer, RX1) lists no @render-riff/* package
 //     (they are bundled: devDependencies).
-//  6. (K1) standalone libraries (STANDALONE): vernia-ui imports only its peer `react` and
-//     its own files, and only apps/ui-lab uses it (until the desktop migration; decision 0038).
+//  6. (K1) standalone libraries (STANDALONE): only the listed workspaces use them (vernia-ui: only
+//     apps/ui-lab until the desktop step DG5; decision 0038). vernia-ui now comes from npm, so the
+//     rule "imports only react and its own files" applies only if it is a workspace again; its own
+//     repository enforces that for the published package.
 // Usage: node scripts/check-package-deps.mjs [repoRoot]   (exit 1 with a fix hint per violation)
 import console from 'node:console';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
