@@ -6,9 +6,8 @@
  * so it is still ONE transaction: the callbacks carry the whole vector (`next`) and the axis the
  * user works on (`index`). Escape during a drag cancels it and is claimed (FX1).
  *
- * vernia-ui reports a drag start without the field index, so `onDragStart(index)` is called
- * lazily, just before the drag's first `onDrag`: a drag that never changes the value starts and
- * ends nothing.
+ * vernia-ui 0.3.3 reports the dragged field's index in `onDragStart(index)` / `onDragEnd(end, index)`,
+ * so the kit's `onDragStart(index)` is called right at the drag start.
  *
  * Test ids: `${testId}-${axis}` on each field's spinbutton (or the typing input), `axis` being the
  * lower-case name from `axes`.
@@ -33,7 +32,7 @@ export type VectorFieldProps = {
   /** Ratio lock (vernia-ui's chain button shows when `onLockChange` is given). */
   lock?: boolean;
   onLockChange?: (lock: boolean) => void;
-  /** Before the first `onDrag` of a drag; `index` = the axis being dragged. */
+  /** At the start of a drag; `index` = the axis being dragged. */
   onDragStart: (index: number) => void;
   /** `next` = the whole vector (the other axes moved too when locked). */
   onDrag: (next: number[], index: number) => void;
@@ -50,7 +49,6 @@ const same = (a: readonly number[], b: readonly number[]): boolean =>
 export function VectorField(p: VectorFieldProps) {
   const root = useRef<HTMLDivElement>(null);
   const dragging = useRef(false); // a vernia-ui drag is in progress
-  const started = useRef(false); // `onDragStart` was called for it
   const [, touched] = useReducer((n: number) => n + 1, 0);
 
   useEffect(() => addEscapeClaim(() => dragging.current), []); // FX1
@@ -65,10 +63,7 @@ export function VectorField(p: VectorFieldProps) {
   });
 
   const end = (how: DragEnd) => {
-    const had = started.current;
     dragging.current = false;
-    started.current = false;
-    if (!had) return;
     if (how === 'commit') p.onDragEnd();
     else if (how === 'cancel') p.onDragCancel();
     else (p.onDragLost ?? p.onDragEnd)();
@@ -93,17 +88,12 @@ export function VectorField(p: VectorFieldProps) {
         lock={p.lock}
         onLockChange={p.onLockChange}
         onChange={(next, index) => {
-          if (dragging.current) {
-            if (!started.current) {
-              started.current = true;
-              p.onDragStart(index);
-            }
-            p.onDrag(next, index);
-          } else if (!same(next, p.value)) p.onSubmit(next, index);
+          if (dragging.current) p.onDrag(next, index);
+          else if (!same(next, p.value)) p.onSubmit(next, index);
         }}
-        onDragStart={() => {
+        onDragStart={(index) => {
           dragging.current = true;
-          started.current = false;
+          p.onDragStart(index);
         }}
         onDragEnd={end}
       />
