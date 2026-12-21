@@ -9,7 +9,7 @@
  * - The readout names what the drag changes: the anchor key's frame and value, or the handle's
  *   slope (value per second, the unit of 0033 D12, as the file stores it).
  */
-import type { TimelineAsset } from '@render-riff/timeline';
+import { timelineTicksOf, type TimelineAsset } from '@render-riff/timeline';
 import { gridStep } from './curve-draw';
 import type { CurvesHit } from './curve-hit';
 import {
@@ -118,11 +118,12 @@ export function curveDragReadout(
     if (!ref || !f) return null;
     const k = f.clip.curves![f.curveIndex]!.keys[f.keyIndex]!;
     if (typeof k.value !== 'number') return null;
-    const abs = f.clip.start + k.tick;
+    // LS2b: the key's timeline position (`start + u / speed`; the label rounds it to a tick)
+    const abs = f.clip.start + timelineTicksOf(f.clip, k.tick);
     return {
       x: (abs - scale.originTick) * scale.pxPerTick,
       y: valueToY(scale, k.value),
-      text: `f${frameLabel(abs / tpf)}  ${k.value.toFixed(VALUE_DECIMALS)}`,
+      text: `f${frameLabel(Math.round(abs) / tpf)}  ${k.value.toFixed(VALUE_DECIMALS)}`,
     };
   }
   if (spec.kind === 'curve-handle') {
@@ -139,7 +140,7 @@ export function curveDragReadout(
           ? k.tangent
           : undefined;
     if (perSecond === undefined) return null;
-    const abs = f.clip.start + k.tick;
+    const abs = f.clip.start + timelineTicksOf(f.clip, k.tick);
     return {
       x: (abs - scale.originTick) * scale.pxPerTick,
       y: valueToY(scale, k.value),

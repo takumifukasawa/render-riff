@@ -9,6 +9,7 @@
 import {
   effectiveTangentSides,
   evalCurve,
+  speedMilliOf,
   type HandleSide,
   type TimelineAsset,
   type TimelineKey,
@@ -16,7 +17,12 @@ import {
 import {
   curveIdOfKey,
   curveInstances,
+  cycleTicksOfInstance,
   instanceCurve,
+  isFirstCycleKey,
+  keyTickOf,
+  localTickOfInstance,
+  unwrappedLocalTickOf,
   valueToY,
   type CurveInstance,
   type CurvesScale,
@@ -43,18 +49,32 @@ export type HandleGeom = {
   readonly keyY: number;
   readonly x: number;
   readonly y: number;
-  /** The slope the handle shows (value per second, as stored). */
+  /** The slope the handle shows (value per clip-local second, as stored). */
   readonly slope: number;
 };
 
-/** Screen slope (dy / dx, y downward) of a value-per-second slope. */
-export function screenSlope(s: CurvesScale, slope: number, tickResolution: number): number {
-  return (-slope / tickResolution) * (s.pxPerValue / s.pxPerTick);
+/**
+ * Screen slope (dy / dx, y downward) of a value-per-second slope. LS2b: tangents are stored per
+ * clip-local second; a clip with `speed` runs `speed` clip-local seconds per timeline second, so
+ * the drawn slope is `stored · speed` (pass the clip's speed; 1 for plain clips).
+ */
+export function screenSlope(
+  s: CurvesScale,
+  slope: number,
+  tickResolution: number,
+  speed = 1,
+): number {
+  return ((-slope * speed) / tickResolution) * (s.pxPerValue / s.pxPerTick);
 }
 
-/** Value-per-second slope of a screen slope (dy / dx, y downward). */
-export function valueSlope(s: CurvesScale, screen: number, tickResolution: number): number {
-  return -screen * (s.pxPerTick / s.pxPerValue) * tickResolution;
+/** Value-per-second slope (per clip-local second: `/ speed`) of a screen slope (dy / dx, y downward). */
+export function valueSlope(
+  s: CurvesScale,
+  screen: number,
+  tickResolution: number,
+  speed = 1,
+): number {
+  return (-screen * (s.pxPerTick / s.pxPerValue) * tickResolution) / speed;
 }
 
 /** Sides of key `i` whose segment is cubic (in: the segment from key i - 1). */
@@ -80,21 +100,23 @@ export function keyHandles(asset: TimelineAsset, s: CurvesScale, key: KeyRef): H
     curveIndex: found.curveIndex,
     curve: found.clip.curves![found.curveIndex]!,
     keys: found.clip.curves![found.curveIndex]!.keys,
+    time: found.clip,
   };
   const i = found.keyIndex;
   const keys = inst.keys;
   const bound = instanceCurve(asset, inst);
   const k = keys[i]!;
-  const keyX = tickToX(s, inst.clipStart + k.tick);
+  const speed = speedMilliOf(found.clip) / 1000;
+  const keyX = tickToX(s, keyTickOf(inst, k.tick));
   const keyY = valueToY(s, k.value as number);
   const out: HandleGeom[] = [];
   for (const side of cubicSides(keys, i)) {
     const dir = side === 'out' ? 1 : -1;
     const slope = side === 'out' ? bound.outTangents[i]! : bound.inTangents[i]!;
     const neighbour = keys[i + dir]!;
-    const nearPx = Math.abs(tickToX(s, inst.clipStart + neighbour.tick) - keyX);
+    const nearPx = Math.abs(tickToX(s, keyTickOf(inst, neighbour.tick)) - keyX);
     const len = nearPx < HANDLE_NEAR_PX ? nearPx / 2 : HANDLE_PX;
-    const m = screenSlope(s, slope, asset.tickResolution);
+    const m = screenSlope(s, slope, asset.tickResolution, speed);
     const ux = 1 / Math.hypot(1, m);
     out.push({
       key,
@@ -184,11 +206,13 @@ export function hitCurves(input: CurvesHitInput): CurvesHit {
   curves.forEach((c, order) => {
     for (const inst of curveInstances(asset, c)) {
       const keys = inst.keys;
-      for (let i = lowerBound(keys, pointerTick - dt - inst.clipStart); i < keys.length; i++) {
+      // LS2b: keys at their timeline positions; first-cycle keys only (ghosts are never hit)
+      const i0 = lowerBound(keys, unwrappedLocalTickOf(inst, pointerTick - dt));
+      for (let i = i0; i < keys.length; i++) {
         const k = keys[i]!;
-        const kx = tickToX(s, inst.clipStart + k.tick);
+        const kx = tickToX(s, keyTickOf(inst, k.tick));
         if (kx > x + tol.keyPx) break;
-        if (typeof k.value !== 'number') continue;
+        if (typeof k.value !== 'number' || !isFirstCycleKey(inst, k.tick)) continue;
         const d = Math.hypot(kx - x, valueToY(s, k.value) - y);
         if (d > tol.keyPx) continue;
         const ref: KeyRef = { ...inst.clip, curve: c.curve, tick: k.tick };
@@ -216,7 +240,11 @@ export function hitCurves(input: CurvesHitInput): CurvesHit {
     for (const inst of curveInstances(asset, c)) {
       const rel = pointerTick - inst.clipStart;
       if (rel < 0 || rel > inst.clipDuration || inst.keys.length === 0) continue;
-      const value = evalCurve(instanceCurve(asset, inst), rel);
+      // LS2b: the curve of later loop cycles is a ghost (not hit)
+      const cycle = cycleTicksOfInstance(inst);
+      if (cycle > 0 && rel > cycle) continue;
+      // (unwrapped: the first cycle's end is u = loop.ticks, not the next cycle's 0)
+      const value = evalCurve(instanceCurve(asset, inst), unwrappedLocalTickOf(inst, pointerTick));
       if (Math.abs(valueToY(s, value) - y) <= tol.curvePx)
         return { kind: 'curve', curve: c, clip: inst.clip, tick: pointerTick, value };
     }
@@ -235,7 +263,7 @@ export function segmentLabelOf(asset: TimelineAsset, hit: CurvesHit): string | n
     (i) => i.clip.clipId === hit.clip.clipId && i.clip.trackId === hit.clip.trackId,
   );
   if (!inst) return null;
-  const rel = hit.tick - inst.clipStart;
+  const rel = unwrappedLocalTickOf(inst, hit.tick); // LS2b: curve hits are in the first cycle
   const keys = inst.keys;
   let i = lowerBound(keys, rel); // first key with tick >= rel
   if (i >= keys.length || keys[i]!.tick > rel) i--; // -> the last key with tick <= rel
@@ -273,7 +301,8 @@ export function nearestCurveAt(
     for (const inst of curveInstances(asset, c)) {
       const rel = pointerTick - inst.clipStart;
       if (rel < 0 || rel > inst.clipDuration || inst.keys.length === 0) continue;
-      const d = Math.abs(valueToY(s, evalCurve(instanceCurve(asset, inst), rel)) - y);
+      const u = localTickOfInstance(inst, pointerTick);
+      const d = Math.abs(valueToY(s, evalCurve(instanceCurve(asset, inst), u)) - y);
       if (!best || d < best.d) best = { d, curve: c };
     }
   }

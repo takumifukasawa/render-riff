@@ -62,12 +62,15 @@ export const DIVIDER_MIN_PX = 4;
 /** LS2a: the speed label (`×1.5`) is drawn on bars at least this wide (px). */
 export const SPEED_LABEL_MIN_PX = 28;
 
-/** LS2a: a line at each loop cycle start inside the clip (`start + n·loop/speed`, n >= 1). */
-function drawCycleDividers(
+/**
+ * LS2a: a line at each loop cycle start inside the clip (`start + n·loop/speed`, n >= 1). Also the
+ * Curves view's dividers (LS2b), across the whole canvas.
+ */
+export function drawCycleDividers(
   ctx: CanvasRenderingContext2D,
   t: TimelineTokens,
   v: Viewport,
-  c: RowClip,
+  c: Pick<RowClip, 'start' | 'duration' | 'cycleTicks'>,
   top: number,
   bottom: number,
   w: number,

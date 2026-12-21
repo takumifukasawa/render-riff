@@ -42,7 +42,13 @@ export const curveTokens: TimelineTokens = {
   lineW: 1,
 };
 
-export type Call = { op: string; args: unknown[]; fillStyle: string; strokeStyle: string };
+export type Call = {
+  op: string;
+  args: unknown[];
+  fillStyle: string;
+  strokeStyle: string;
+  alpha?: number;
+};
 
 /** A 2D context that records every call with the colours current at that moment. */
 export function recordingCtx(): { ctx: CanvasRenderingContext2D; calls: Call[] } {
@@ -58,6 +64,8 @@ export function recordingCtx(): { ctx: CanvasRenderingContext2D; calls: Call[] }
           args,
           fillStyle: String(target.fillStyle),
           strokeStyle: String(target.strokeStyle),
+          // LS2b: the alpha only once the painter set one (ghosts)
+          ...(target.globalAlpha !== undefined ? { alpha: target.globalAlpha as number } : {}),
         });
       };
     },

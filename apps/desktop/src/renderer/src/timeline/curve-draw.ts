@@ -9,6 +9,7 @@
 import {
   curvePath,
   evalCurve,
+  speedMilliOf,
   ticksPerFrame as ticksPerFrameOf,
   type BoundCurve,
   type Extrapolation,
@@ -20,13 +21,20 @@ import { keyHandles } from './curve-hit';
 import { keyGlyphs, traceKeyGlyph } from './key-glyph';
 import {
   curveInstances,
+  cycleTicksOfInstance,
   instanceCurve,
+  isFirstCycleKey,
+  isRetimedInstance,
+  keyTickOf,
+  localTickOfInstance,
+  unwrappedLocalTickOf,
   valueToY,
   type CurveInstance,
   type CurvesScale,
   type ShownCurve,
 } from './curve-view';
 import { keyRefId, type GestureClip } from './gesture-refs';
+import { drawCycleDividers, GHOST_ALPHA } from './lane-draw';
 import { rulerTicks, tickToX, xToTick } from './view-model-time';
 import { channelLabel, isColorPropCurve } from './view-model-rows';
 
@@ -168,6 +176,101 @@ function lowerBound(c: BoundCurve, tick: number): number {
 
 type Drawn = { vertices: number; keys: number; handles: number };
 
+/**
+ * LS2b: the polyline of loop cycle `n` (0 when the clip has no loop) of a clip with speed / loop,
+ * clipped to the view, the cycle and the clip end: `u` runs over `[0, loop.ticks]` (or the
+ * clip-local range of a partial last cycle) and every vertex sits at `keyTickOf(inst, u, n)`.
+ * Before the first / after the last key the curve holds flat (`evalCurve`). Empty when nothing of
+ * the cycle is in view.
+ */
+function retimedCyclePoints(
+  sc: CurvesScale,
+  inst: CurveInstance,
+  bound: BoundCurve,
+  n: number,
+  viewFrom: number,
+  viewTo: number,
+): [number, number][] {
+  const L = inst.time.loop?.ticks ?? Infinity;
+  const cycle = cycleTicksOfInstance(inst);
+  const end = inst.clipStart + inst.clipDuration;
+  const cs = inst.clipStart + n * cycle;
+  const ce = cycle > 0 ? Math.min(end, cs + cycle) : end;
+  const base = n * (cycle > 0 ? L : 0);
+  const uFrom = Math.max(0, unwrappedLocalTickOf(inst, Math.max(viewFrom, cs)) - base);
+  const uTo = Math.min(L, unwrappedLocalTickOf(inst, Math.min(viewTo, ce)) - base);
+  if (!(uTo > uFrom)) return [];
+  const speed = speedMilliOf(inst.time) / 1000;
+  const at = (u: number, v: number): [number, number] => [
+    tickToX(sc, keyTickOf(inst, u, n)),
+    valueToY(sc, v),
+  ];
+  const pts: [number, number][] = [at(uFrom, evalCurve(bound, uFrom))];
+  const path = curvePath(bound, {
+    fromTick: uFrom,
+    toTick: uTo,
+    ticksPerPixel: speed / sc.pxPerTick,
+  });
+  for (let i = 0; i < path.ticks.length; i++) {
+    const u = path.ticks[i]!;
+    if (u > uFrom && u < uTo) pts.push(at(u, path.values[i]!));
+  }
+  pts.push(at(uTo, evalCurve(bound, uTo)));
+  return pts;
+}
+
+/**
+ * LS2b (Q-LS2 a): the keys of loop cycles 1.. (u < loop.ticks, before the clip end) at
+ * `GHOST_ALPHA`, never selected; decimated by `CURVE_KEY_MIN_PX` like the first cycle.
+ */
+function drawGhostKeys(
+  ctx: CanvasRenderingContext2D,
+  t: TimelineTokens,
+  sc: CurvesScale,
+  inst: CurveInstance,
+  bound: BoundCurve,
+  color: string,
+  viewFrom: number,
+  viewTo: number,
+  w: number,
+): void {
+  const cycle = cycleTicksOfInstance(inst);
+  const L = inst.time.loop!.ticks;
+  const end = inst.clipStart + inst.clipDuration;
+  const margin = (t.keyR + t.lineW) / sc.pxPerTick;
+  ctx.globalAlpha = GHOST_ALPHA;
+  ctx.fillStyle = color;
+  ctx.strokeStyle = t.keyEdge;
+  let lastX = -Infinity;
+  // cycles narrower than a pixel: one per pixel (as the ghost curves)
+  const step = Math.max(1, Math.ceil(1 / (cycle * sc.pxPerTick)));
+  const n0 = Math.max(1, Math.floor((viewFrom - margin - inst.clipStart) / cycle));
+  for (let n = n0; ; n += step) {
+    const cs = inst.clipStart + n * cycle;
+    if (cs >= end || cs > viewTo + margin) break;
+    for (let i = 0; i < bound.count; i++) {
+      const u = bound.xs[i]!;
+      if (u < 0) continue;
+      if (u >= L) break;
+      const abs = keyTickOf(inst, u, n);
+      if (abs >= end || abs > viewTo + margin) break;
+      if (abs < viewFrom - margin) continue;
+      const x = tickToX(sc, abs);
+      if (x - lastX < CURVE_KEY_MIN_PX || x > w + t.keyR) continue;
+      lastX = x;
+      const g = keyGlyphs(
+        i > 0 ? (inst.keys[i - 1]?.interpolation ?? null) : null,
+        inst.keys[i]?.interpolation ?? null,
+      );
+      traceKeyGlyph(ctx, g.left, g.right, x, valueToY(sc, bound.values[i]!), t.keyR);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = color;
+}
+
 function drawCurve(
   ctx: CanvasRenderingContext2D,
   w: number,
@@ -202,8 +305,10 @@ function drawCurve(
     const next = n < insts.length - 1 ? insts[n + 1]! : null;
     const visible = end >= viewFrom && start <= viewTo;
 
+    const retimed = isRetimedInstance(inst);
     // value at the curve's right end: the last clip that starts before the right edge
-    if (start <= viewTo) lastY = valueToY(sc, evalCurve(bound, Math.min(viewTo, end) - start));
+    if (start <= viewTo)
+      lastY = valueToY(sc, evalCurve(bound, localTickOfInstance(inst, Math.min(viewTo, end))));
 
     // the clip's ease ranges
     if (visible) {
@@ -220,8 +325,15 @@ function drawCurve(
 
     ctx.strokeStyle = color;
     ctx.lineWidth = t.lineW;
-    const firstY = valueToY(sc, bound.values[0]!);
-    const lastKeyY = valueToY(sc, bound.values[bound.count - 1]!);
+    // LS2b: a clip with speed / loop holds the value it shows at its edges (u at r = 0 / duration)
+    const firstY = valueToY(
+      sc,
+      retimed ? evalCurve(bound, localTickOfInstance(inst, start)) : bound.values[0]!,
+    );
+    const lastKeyY = valueToY(
+      sc,
+      retimed ? evalCurve(bound, localTickOfInstance(inst, end)) : bound.values[bound.count - 1]!,
+    );
     const pre = clip.preExtrapolation ?? defExtrap;
     const post = clip.postExtrapolation ?? defExtrap;
 
@@ -255,38 +367,71 @@ function drawCurve(
     }
     if (!visible) continue;
 
-    // the clip's curve: solid, held flat to the clip's edges beyond its first / last key
-    const path = curvePath(bound, {
-      fromTick: viewFrom - start,
-      toTick: viewTo - start,
-      ticksPerPixel: tpp,
-    });
-    const pts: [number, number][] = new Array(path.ticks.length);
-    for (let i = 0; i < pts.length; i++) {
-      pts[i] = [tickToX(sc, start + path.ticks[i]!), valueToY(sc, path.values[i]!)];
-    }
-    if (pts.length > 0) {
-      if (path.ticks[0] === bound.xs[0] && bound.xs[0]! > 0)
-        pts.unshift([tickToX(sc, start), firstY]);
-      if (path.ticks[path.ticks.length - 1] === bound.xs[bound.count - 1]) {
-        const lastTick = bound.xs[bound.count - 1]!;
-        if (lastTick < inst.clipDuration) pts.push([tickToX(sc, end), lastKeyY]);
+    const cycle = cycleTicksOfInstance(inst);
+    if (retimed) {
+      // LS2b: the first cycle solid, later loop cycles faint (ghosts), a divider at each cycle
+      if (cycle > 0) {
+        drawCycleDividers(
+          ctx,
+          t,
+          sc,
+          { start, duration: inst.clipDuration, cycleTicks: cycle },
+          0,
+          h,
+          w,
+        );
+        ctx.strokeStyle = color;
       }
-      polyline(ctx, pts);
-      out.vertices += pts.length;
+      const n0 = cycle > 0 ? Math.max(0, Math.floor((viewFrom - start) / cycle)) : 0;
+      // a cycle narrower than a pixel: draw one per pixel
+      const step = cycle > 0 ? Math.max(1, Math.ceil(1 / (cycle * sc.pxPerTick))) : 1;
+      for (let n = n0; ; n += step) {
+        const cs = start + n * cycle;
+        if (cs >= end || cs > viewTo || (n > 0 && cycle <= 0)) break;
+        const pts = retimedCyclePoints(sc, inst, bound, n, viewFrom, viewTo);
+        if (pts.length === 0) continue;
+        if (n > 0) ctx.globalAlpha = GHOST_ALPHA;
+        polyline(ctx, pts);
+        if (n > 0) ctx.globalAlpha = 1;
+        out.vertices += pts.length;
+      }
+      if (cycle > 0) drawGhostKeys(ctx, t, sc, inst, bound, color, viewFrom, viewTo, w);
+    } else {
+      // the clip's curve: solid, held flat to the clip's edges beyond its first / last key
+      const path = curvePath(bound, {
+        fromTick: viewFrom - start,
+        toTick: viewTo - start,
+        ticksPerPixel: tpp,
+      });
+      const pts: [number, number][] = new Array(path.ticks.length);
+      for (let i = 0; i < pts.length; i++) {
+        pts[i] = [tickToX(sc, start + path.ticks[i]!), valueToY(sc, path.values[i]!)];
+      }
+      if (pts.length > 0) {
+        if (path.ticks[0] === bound.xs[0] && bound.xs[0]! > 0)
+          pts.unshift([tickToX(sc, start), firstY]);
+        if (path.ticks[path.ticks.length - 1] === bound.xs[bound.count - 1]) {
+          const lastTick = bound.xs[bound.count - 1]!;
+          if (lastTick < inst.clipDuration) pts.push([tickToX(sc, end), lastKeyY]);
+        }
+        polyline(ctx, pts);
+        out.vertices += pts.length;
+      }
     }
 
-    // keys of the visible range
+    // keys of the visible range (LS2b: first-cycle keys at their timeline positions)
     const margin = (t.keyR + t.lineW) * tpp;
-    const i0 = Math.max(0, lowerBound(bound, viewFrom - start - margin) - 1);
+    const i0 = Math.max(0, lowerBound(bound, unwrappedLocalTickOf(inst, viewFrom - margin)) - 1);
     const clipSel = selectedKeys?.size
       ? [...selectedKeys].some((id) => id.startsWith(`${curve.trackId}/${clip.id}/${curve.curve}/`))
       : false;
     let lastX = -Infinity;
     for (let i = i0; i < bound.count; i++) {
       const tick = bound.xs[i]!;
-      if (start + tick > viewTo + margin) break;
-      const x = tickToX(sc, start + tick);
+      const abs = keyTickOf(inst, tick);
+      if (abs > viewTo + margin) break;
+      if (!isFirstCycleKey(inst, tick)) continue;
+      const x = tickToX(sc, abs);
       const ref = { trackId: curve.trackId, clipId: clip.id, curve: curve.curve, tick };
       const picked = clipSel && selectedKeys!.has(keyRefId(ref));
       if (!picked && x - lastX < CURVE_KEY_MIN_PX) continue;
