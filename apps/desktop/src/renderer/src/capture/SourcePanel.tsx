@@ -12,7 +12,7 @@
 import { useEffect, useState } from 'react';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
-import { Button, Checkbox, Chip, ListRow, Slider, Tooltip } from '../kit';
+import { Button, Checkbox, Chip, ListRow, Slider } from '../kit';
 import { appendConsoleLog, getConsoleLog } from '../console/console-log';
 import { clampSeekIndex, clipLabel, formatElapsed, summarizeConnection } from './controls-model';
 import {
@@ -110,39 +110,28 @@ export function SourcePanel() {
       data-source={kind}
     >
       <h3 className={HEADING}>Link</h3>
-      <div className="flex min-w-0 items-center gap-2">
-        <Chip
-          wide
-          slot="capture-conn"
-          testId="source-link"
-          tone={conn.tone}
-          tip={`${conn.label} - click to open the capture debug view (Cmd/Ctrl+Shift+D)`}
-          onClick={() => void execCommand(getWindowCommands(), 'captureDebug.toggle')}
-        >
-          {conn.label}
-        </Chip>
-        {playing ? (
-          <span className="text-vj-panel-fg-muted min-w-0 flex-1 truncate">
-            live paused while a clip plays
-          </span>
-        ) : null}
-      </div>
-      {/* layout stability: the detail line is always there (empty while there is no detail), so
-          Record and the sections under it never move when the link state changes */}
-      {(() => {
-        const line = (
-          <p
-            className={`h-4 truncate ${conn.tone === 'error' ? 'text-vj-state-danger-fg' : 'text-vj-state-warn-fg'}`}
-            data-slot="capture-conn-detail"
-          >
-            {conn.detail}
-          </p>
-        );
-        return conn.detail ? <Tooltip text={conn.detail}>{line}</Tooltip> : line;
-      })()}
+      {/* one row: the detail (Wi-Fi unencrypted, the last error) and the paused-live note are in the
+          tooltip, so nothing under it moves when the link state changes (layout stability) */}
+      <Chip
+        wide
+        slot="capture-conn"
+        testId="source-link"
+        tone={conn.tone}
+        tip={[
+          conn.label,
+          conn.detail,
+          playing ? 'live paused while a clip plays' : '',
+          'click to open the capture debug view (Cmd/Ctrl+Shift+D)',
+        ]
+          .filter(Boolean)
+          .join(' - ')}
+        onClick={() => void execCommand(getWindowCommands(), 'captureDebug.toggle')}
+      >
+        {conn.label}
+      </Chip>
 
       <h3 className={HEADING}>Record</h3>
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Record">
+      <div className="flex items-center gap-2" role="group" aria-label="Record">
         <Button
           className="w-16"
           data-testid="source-record"
@@ -155,7 +144,9 @@ export function SourcePanel() {
         >
           {recording ? 'Stop rec' : 'Record'}
         </Button>
-        <span className="rr-slot-time font-mono tabular-nums" data-slot="rec-elapsed">
+        {/* the rest of the row (not a content-sized slot): a longer readout truncates, the
+            button never moves and the row never wraps in the 220 px left group */}
+        <span className="min-w-0 flex-1 truncate font-mono tabular-nums" data-slot="rec-elapsed">
           {recording ? <span className="text-vj-state-danger-fg">● </span> : null}
           {formatElapsed(rec?.elapsedMs ?? 0, true)}
           {rec && rec.file ? ` · ${rec.frames} fr` : ''}
