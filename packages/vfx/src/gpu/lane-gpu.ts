@@ -222,6 +222,147 @@ export function createLaneGpu(
   effect: ResolvedEffect,
   now: () => number = () => performance.now(),
   sharedUses: ReadonlyMap<string, SharedUse> = new Map(),
+  /** G-S2 spike: edit the generated kernels (the probe's sync-build comparison). */
+  patchShaders: ((s: LaneShaders) => LaneShaders) | null = null,
+): LaneGpu {
+  const self = allocLaneGpu(device, effect, now, sharedUses, null, patchShaders);
+  const compute = (name: string, code: string, layout: GPUBindGroupLayout, ext: ExtKernel | null) =>
+    device.createComputePipeline(
+      computeDescLaneGpu(
+        self,
+        name,
+        device.createShaderModule({ label: `vfx:${effect.def.id} ${name}`, code }),
+        layout,
+        ext,
+      ),
+    );
+  self.prepareP = compute('prepare', self.shaders.prepare, self.layouts.fixed, null);
+  self.finalizeP = compute('finalize', self.shaders.finalize, self.layouts.fixed, null);
+  self.postP = compute('post', self.shaders.post, self.layouts.post, self.extK.post);
+  self.spawnP = compute('spawn', self.shaders.spawn, self.layouts.spawn, self.extK.spawn);
+  return self;
+}
+
+function computeDescLaneGpu(
+  self: LaneGpu,
+  name: string,
+  module: GPUShaderModule,
+  layout: GPUBindGroupLayout,
+  ext: ExtKernel | null,
+): GPUComputePipelineDescriptor {
+  return {
+    label: `vfx:${self.effect.def.id} ${name}`,
+    layout: self.device.createPipelineLayout({
+      bindGroupLayouts: ext ? [layout, ext.layout] : [layout],
+    }),
+    compute: { module, entryPoint: 'main' },
+  };
+}
+
+/** The pool buffers a rebuilt lane can adopt (G-S2): the particle state and its lists. */
+const POOL_KEYS = ['particles', 'counters', 'args', 'dead', 'alive'] as const;
+
+/**
+ * **G-S2 spike** (decision 0043 "G-S2 result"; not used by the app): build a lane with every
+ * compute pipeline (and the transparent render pipeline for `targets`) created by
+ * `create*PipelineAsync`, so the frame that swaps it in never waits for a shader compile.
+ * `adopt` = the running lane whose particle pool the new lane takes over (the caller checked
+ * `keepParticlesGs2`; dispose the old one with `keepPool`). Throws with the compile / validation
+ * messages when a pipeline fails; then nothing of the old lane is touched.
+ */
+export async function createLaneGpuAsync(
+  device: GPUDevice,
+  effect: ResolvedEffect,
+  o: {
+    now?: () => number;
+    sharedUses?: ReadonlyMap<string, SharedUse>;
+    adopt?: LaneGpu | null;
+    targets?: Pick<FrameTargets, 'colorFormat' | 'depthFormat'> | null;
+    /** Edit the generated kernels (the G-S1 custom-module splice; G1's codegen emits it). */
+    patchShaders?: ((s: LaneShaders) => LaneShaders) | null;
+  } = {},
+): Promise<LaneGpu> {
+  const now = o.now ?? (() => performance.now());
+  const self = allocLaneGpu(
+    device,
+    effect,
+    now,
+    o.sharedUses ?? new Map(),
+    o.adopt ?? null,
+    o.patchShaders ?? null,
+  );
+  const compute = (name: string, code: string, layout: GPUBindGroupLayout, ext: ExtKernel | null) =>
+    buildPipeline(
+      device,
+      code,
+      (m) => device.createComputePipelineAsync(computeDescLaneGpu(self, name, m, layout, ext)),
+      now,
+    ).then((r) => ({ name, r }));
+  const builds = [
+    compute('prepare', self.shaders.prepare, self.layouts.fixed, null),
+    compute('finalize', self.shaders.finalize, self.layouts.fixed, null),
+    compute('post', self.shaders.post, self.layouts.post, self.extK.post),
+    compute('spawn', self.shaders.spawn, self.layouts.spawn, self.extK.spawn),
+  ];
+  const t = o.targets;
+  const render =
+    t && !self.trails
+      ? buildPipeline(
+          device,
+          self.shaders.render,
+          (m) => device.createRenderPipelineAsync(renderDescLaneGpu(self, t, m)),
+          now,
+        )
+      : null;
+  const done = await Promise.all(builds);
+  const r = render ? await render : null;
+  const errors = [
+    ...done.map(({ name, r }) => ({ name, r })),
+    ...(r ? [{ name: 'render', r }] : []),
+  ].flatMap(({ name, r }) =>
+    r.ok
+      ? []
+      : [
+          `${name}: ${[...r.messages.filter((m) => m.type === 'error').map((m) => `${m.lineNum}:${m.linePos} ${m.message}`), r.pipelineError?.message ?? ''].filter(Boolean).join('; ')}`,
+        ],
+  );
+  if (errors.length > 0) {
+    disposeLaneGpu(self, o.adopt != null);
+    throw new Error(`lane ${effect.def.id}: ${errors.join(' | ')}`);
+  }
+  const p = (name: string) => {
+    const b = done.find((d) => d.name === name)!.r;
+    if (!b.ok) throw new Error('unreachable');
+    return b.pipeline;
+  };
+  self.prepareP = p('prepare');
+  self.finalizeP = p('finalize');
+  self.postP = p('post');
+  self.spawnP = p('spawn');
+  if (r?.ok && t) self.renderP = { key: `${t.colorFormat}/${t.depthFormat}`, pipeline: r.pipeline };
+  return self;
+}
+
+/**
+ * G-S2 spike, at the frame boundary that swaps `next` in for `prev` (whose pool it adopted): the
+ * pool's position (current alive list, frame counter, drawable state) moves too. Taken at the
+ * swap, not at build start: `prev` keeps simulating while `next` compiles.
+ */
+export function takeOverLaneGpu(next: LaneGpu, prev: LaneGpu): void {
+  next.cur = prev.cur;
+  next.frame = prev.frame;
+  next.simulated = prev.simulated;
+  next.running = prev.running;
+}
+
+/** Everything of a lane but its compute pipelines (`adopt`: take over that lane's pool). */
+function allocLaneGpu(
+  device: GPUDevice,
+  effect: ResolvedEffect,
+  now: () => number,
+  sharedUses: ReadonlyMap<string, SharedUse>,
+  adopt: LaneGpu | null,
+  patchShaders: ((s: LaneShaders) => LaneShaders) | null,
 ): LaneGpu {
   const self = {
     laneData: new ArrayBuffer(LANE_UNIFORM_BYTES),
@@ -261,19 +402,32 @@ export function createLaneGpu(
       : null;
   if (self.capacityError) console.warn(`[vfx] ${self.capacityError}`);
   self.shaders = generateLaneShaders(effect);
+  if (patchShaders) self.shaders = patchShaders(self.shaders);
   const buf = (name: string, size: number, usage: number) =>
     device.createBuffer({ label: `${label} ${name}`, size, usage });
   const S = GPUBufferUsage.STORAGE;
   const D = GPUBufferUsage.COPY_DST;
-  self.particles = buf('particles', self.cap * VFX_PARTICLE_BYTES, S | D | GPUBufferUsage.COPY_SRC);
-  self.counters = buf('counters', COUNTERS_BYTES, S | D | GPUBufferUsage.COPY_SRC);
+  if (adopt) {
+    // G-S2 spike: the pool (and where the last step left it) moves to the new lane.
+    if (adopt.cap !== self.cap) throw new Error(`adopt: capacity ${adopt.cap} != ${self.cap}`);
+    if (adopt.trails || self.shaders.trails)
+      throw new Error('adopt: Trails lanes not in the spike');
+    for (const k of POOL_KEYS) (self as Record<string, unknown>)[k] = adopt[k];
+  } else {
+    self.particles = buf(
+      'particles',
+      self.cap * VFX_PARTICLE_BYTES,
+      S | D | GPUBufferUsage.COPY_SRC,
+    );
+    self.counters = buf('counters', COUNTERS_BYTES, S | D | GPUBufferUsage.COPY_SRC);
+    self.args = buf('args', ARGS_BYTES, S | D | GPUBufferUsage.INDIRECT);
+    self.dead = buf('dead', self.cap * 4, S | D);
+    self.alive = [
+      buf('alive A', self.cap * 4, S | D | GPUBufferUsage.COPY_SRC),
+      buf('alive B', self.cap * 4, S | D | GPUBufferUsage.COPY_SRC),
+    ];
+  }
   self.countersRead = buf('counters read', COUNTERS_BYTES, GPUBufferUsage.MAP_READ | D);
-  self.args = buf('args', ARGS_BYTES, S | D | GPUBufferUsage.INDIRECT);
-  self.dead = buf('dead', self.cap * 4, S | D);
-  self.alive = [
-    buf('alive A', self.cap * 4, S | D | GPUBufferUsage.COPY_SRC),
-    buf('alive B', self.cap * 4, S | D | GPUBufferUsage.COPY_SRC),
-  ];
   self.laneBuf = buf('lane', LANE_UNIFORM_BYTES, GPUBufferUsage.UNIFORM | D);
   self.updBuf = buf('update params', VFX_UPDATE_LAYOUT.params.size, GPUBufferUsage.UNIFORM | D);
   self.laneStage = buf(
@@ -299,13 +453,15 @@ export function createLaneGpu(
     trails: null,
     error: self.capacityError,
   };
-  const deadInit = new Uint32Array(self.cap);
-  for (let i = 0; i < self.cap; i++) deadInit[i] = self.cap - 1 - i;
-  device.queue.writeBuffer(self.dead, 0, deadInit);
-  const counters = new Uint32Array(COUNTERS_BYTES / 4);
-  counters[COUNTER.dead] = self.cap;
-  device.queue.writeBuffer(self.counters, 0, counters);
-  device.queue.writeBuffer(self.args, 0, new Uint32Array(ARGS_BYTES / 4));
+  if (!adopt) {
+    const deadInit = new Uint32Array(self.cap);
+    for (let i = 0; i < self.cap; i++) deadInit[i] = self.cap - 1 - i;
+    device.queue.writeBuffer(self.dead, 0, deadInit);
+    const counters = new Uint32Array(COUNTERS_BYTES / 4);
+    counters[COUNTER.dead] = self.cap;
+    device.queue.writeBuffer(self.counters, 0, counters);
+    device.queue.writeBuffer(self.args, 0, new Uint32Array(ARGS_BYTES / 4));
+  }
   const uni = (binding: number, visibility: number): GPUBindGroupLayoutEntry => ({
     binding,
     visibility,
@@ -371,26 +527,6 @@ export function createLaneGpu(
     };
   };
   self.extK = { post: extKernel('post'), spawn: extKernel('spawn') };
-  const compute = (
-    name: string,
-    code: string,
-    layout: GPUBindGroupLayout,
-    ext: ExtKernel | null = null,
-  ) =>
-    device.createComputePipeline({
-      label: `${label} ${name}`,
-      layout: device.createPipelineLayout({
-        bindGroupLayouts: ext ? [layout, ext.layout] : [layout],
-      }),
-      compute: {
-        module: device.createShaderModule({ label: `${label} ${name}`, code }),
-        entryPoint: 'main',
-      },
-    });
-  self.prepareP = compute('prepare', self.shaders.prepare, self.layouts.fixed);
-  self.finalizeP = compute('finalize', self.shaders.finalize, self.layouts.fixed);
-  self.postP = compute('post', self.shaders.post, self.layouts.post, self.extK.post);
-  self.spawnP = compute('spawn', self.shaders.spawn, self.layouts.spawn, self.extK.spawn);
   self.fixedBind = device.createBindGroup({
     layout: self.layouts.fixed,
     entries: [
@@ -678,11 +814,21 @@ function stageStepsLaneGpu(self: LaneGpu, f: LaneSimInput, n: number): number[] 
 function renderPipelineLaneGpu(self: LaneGpu, t: FrameTargets): GPURenderPipeline {
   const key = `${t.colorFormat}/${t.depthFormat}`;
   if (self.renderP?.key === key) return self.renderP.pipeline;
-  const o = self.shaders.output;
   const module = self.device.createShaderModule({
     label: `vfx:${self.effect.def.id} render`,
     code: self.shaders.render,
   });
+  const pipeline = self.device.createRenderPipeline(renderDescLaneGpu(self, t, module));
+  self.renderP = { key, pipeline };
+  return pipeline;
+}
+
+function renderDescLaneGpu(
+  self: LaneGpu,
+  t: Pick<FrameTargets, 'colorFormat' | 'depthFormat'>,
+  module: GPUShaderModule,
+): GPURenderPipelineDescriptor {
+  const o = self.shaders.output;
   const blend: GPUBlendState =
     o.blend === 'additive'
       ? {
@@ -693,7 +839,7 @@ function renderPipelineLaneGpu(self: LaneGpu, t: FrameTargets): GPURenderPipelin
           color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
           alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
         };
-  const pipeline = self.device.createRenderPipeline({
+  return {
     label: `vfx:${self.effect.def.id} render`,
     layout: self.device.createPipelineLayout({ bindGroupLayouts: [self.layouts.render] }),
     vertex: { module, entryPoint: 'vs' },
@@ -705,9 +851,7 @@ function renderPipelineLaneGpu(self: LaneGpu, t: FrameTargets): GPURenderPipelin
       depthWriteEnabled: o.blend === 'alpha',
       depthCompare: 'less',
     },
-  });
-  self.renderP = { key, pipeline };
-  return pipeline;
+  };
 }
 
 /** T414: does this lane draw into the G-buffer (opaque queue) on a deferred host? */
@@ -1030,17 +1174,15 @@ export async function sampleParticlesLaneGpu(
   return { alive: n, particles };
 }
 
-export function disposeLaneGpu(self: LaneGpu): void {
+/** `keepPool` (G-S2 spike): the pool buffers moved to a rebuilt lane (`createLaneGpuAsync` adopt). */
+export function disposeLaneGpu(self: LaneGpu, keepPool = false): void {
   if (self.dead_) return;
   self.dead_ = true;
   for (const rev of [...self.waiters.keys()]) resolveLaneGpu(self, rev, 'disposed', null);
+  const pool = keepPool ? [] : [self.particles, self.counters, self.args, self.dead, ...self.alive];
   for (const b of [
-    self.particles,
-    self.counters,
+    ...pool,
     self.countersRead,
-    self.args,
-    self.dead,
-    ...self.alive,
     self.laneBuf,
     self.updBuf,
     self.laneStage,
