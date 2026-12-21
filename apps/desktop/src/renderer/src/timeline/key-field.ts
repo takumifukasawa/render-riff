@@ -21,6 +21,8 @@ import type { Entity, SceneRegistry, ScenePath } from '@render-riff/scene';
 import {
   bindCurve,
   evalCurve,
+  localTickAt,
+  localWriteTickAt,
   resolveBinding,
   type BindingResolver,
   type DocOp,
@@ -371,7 +373,8 @@ function curvesOfField(
 function trackState(track: KeyTrack, field: MarkerField, tick: number): KeyMarkerState {
   const clip = clipAtTick(track.clips as readonly PropertyClip[], tick);
   if (!clip) return 'animated';
-  const rel = tick - clip.start;
+  // LS2c: the clip-local tick a key at this playhead has (as a write would round it)
+  const rel = localWriteTickAt(clip, tick - clip.start);
   let total = 0;
   let keyed = 0;
   for (const c of curvesOfField(clip, field)) {
@@ -500,7 +503,8 @@ function curveValue(
   if (!clip) return null;
   const c = curvesOfField(clip, field).find((x) => x.channel === ch);
   if (!c || c.keys.length === 0 || typeof c.keys[0]!.value !== 'number') return null;
-  const v = evalCurve(bindCurve(c.keys as TimelineKey[], asset.tickResolution), tick - clip.start);
+  const at = localTickAt(clip, tick - clip.start);
+  const v = evalCurve(bindCurve(c.keys as TimelineKey[], asset.tickResolution), at);
   return Number.isFinite(v) ? v : null;
 }
 
@@ -573,7 +577,7 @@ export function keyFieldOps(input: KeyFieldInput): KeyFieldResult {
   if (input.action === 'remove') {
     const clip = track && clipAtTick(track.clips as readonly PropertyClip[], tick);
     if (!track || !clip) return refuse('no-key', `no key at f${frame}`);
-    const rel = tick - clip.start;
+    const rel = localWriteTickAt(clip, tick - clip.start);
     const keys: KeyRef[] = curvesOfField(clip, field)
       .filter((c) => findKeyIndex(c.keys, rel) >= 0)
       .sort((a, b) => byChannel(a.channel, b.channel))
@@ -607,7 +611,7 @@ export function keyFieldOps(input: KeyFieldInput): KeyFieldResult {
   const plan: RecordClipPlan = planTrackClip(asset, track as PropertyTrack, tick, tpf);
   const clip = plannedClip(track as PropertyTrack, plan);
   if (!clip) return refuse('ops', `no clip ${plan.clipId} on track ${track.id}`);
-  const rel = tick - clip.start;
+  const rel = localWriteTickAt(clip, tick - clip.start);
   const ref: ClipRef = { trackId: track.id, clipId: clip.id };
   const before = (track.clips as readonly PropertyClip[]).find((c) => c.id === plan.clipId);
   const easeRemoved: 'in' | 'out' | null =

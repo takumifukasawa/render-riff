@@ -1,6 +1,6 @@
 import { checkTimelineDoc } from '@render-riff/timeline';
 import { describe, expect, it } from 'vitest';
-import { applyValid, gestureAsset, ticksOf, TPF } from './gesture-fixtures';
+import { applyValid, gestureAsset, retimedAsset, ticksOf, TPF } from './gesture-fixtures';
 import { addKeyOps, deleteSelectionOps, keyMoveOps } from './gesture-keys';
 import { keyRefFromRowKey, resolveKeyRefs, type KeyRef } from './gesture-refs';
 import { ent, sceneOf } from './view-model-fixtures';
@@ -256,5 +256,28 @@ describe('deleteSelectionOps', () => {
     const b = applyValid(a, ops);
     expect((b.tracks[0] as { clips: unknown[] }).clips).toHaveLength(1);
     expect((b.tracks[1] as { clips: unknown[] }).clips).toHaveLength(0);
+  });
+});
+
+describe('LS2c: addKeyOps in a clip with loop / speed', () => {
+  it('writes at u = round(r·speed), wrapped into the loop', () => {
+    const a = retimedAsset({ loop: { ticks: 600 } });
+    const r = addKeyOps(a, TPF, {
+      trackId: 'mv',
+      curve: { property: 'transform.t', channel: 0 },
+      playheadTick: 4800,
+      value: 9,
+    });
+    if (!r.ok) throw new Error(r.message);
+    expect(r.key.tick).toBe(200);
+    expect(ticksOf(applyValid(a, r.ops), 'mv', 'c1')).toEqual([0, 200, 400, 800, 8000]);
+    const s = retimedAsset({ speed: 1.5 });
+    const k = addKeyOps(s, TPF, {
+      trackId: 'mv',
+      curve: { property: 'transform.t', channel: 0 },
+      playheadTick: 4400,
+      value: 9,
+    });
+    expect(k.ok && k.key.tick).toBe(600);
   });
 });

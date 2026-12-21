@@ -23,6 +23,8 @@ import {
   bindEasings,
   clipEaseWeight,
   evalCurve,
+  localTickAt,
+  localWriteTickAt,
   resolveBinding,
   type BindingResolver,
   type ComponentCurve,
@@ -476,7 +478,11 @@ export function recordOps(
   if (!track || track.kind !== 'property') return fail(`no track ${plan.trackId}`);
   const clip = plannedClip(track, plan);
   if (!clip) return fail(`no clip ${plan.clipId} on track ${plan.trackId}`);
-  const rel = target.tick - clip.start;
+  // LS2c: the clip-local tick the key goes to (round(r·speed) half up, wrapped into the loop: a
+  // write in a later cycle keys the first one, as K and key drags) and the time other channels
+  // are read at (the value the picture shows)
+  const r0 = target.tick - clip.start;
+  const rel = localWriteTickAt(clip, r0);
 
   if (changed.length === 0) return { ok: true, ops: [], keys: [] };
   // channels to key (U4): the changed ones, plus every channel the clip has a curve for (the
@@ -491,7 +497,7 @@ export function recordOps(
       continue;
     }
     if (c.keys.length === 0 || typeof c.keys[0]!.value !== 'number') continue;
-    const v = evalCurve(bindCurve(c.keys, start.tickResolution), rel);
+    const v = evalCurve(bindCurve(c.keys, start.tickResolution), localTickAt(clip, r0));
     if (Number.isFinite(v)) keyed.set(c.channel, v);
   }
 
