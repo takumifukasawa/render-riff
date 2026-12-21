@@ -10,8 +10,8 @@ import {
   createDocHistory,
   type DocEditError,
   type DocHistory,
-} from './doc-history';
-import type { DocOp } from './doc-ops';
+  type DocOp,
+} from '@render-riff/doc-ops';
 import type { TimelineAsset } from './types';
 import { validateTimeline, validateTimelineEdit, type TimelineError } from './validate';
 

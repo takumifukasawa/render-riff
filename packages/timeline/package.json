@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@render-riff/doc-ops": "*",
     "@render-riff/scene": "*"
   }
 }

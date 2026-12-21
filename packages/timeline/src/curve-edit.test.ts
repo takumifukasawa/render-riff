@@ -8,7 +8,7 @@ import {
   tangentModeOps,
   type CurveKeyRef,
 } from './curve-edit';
-import { applyDocOps } from './doc-ops';
+import { applyDocOps } from '@render-riff/doc-ops';
 import type { TimelineAsset, TimelineKey } from './types';
 import { validateTimeline } from './validate';
 
