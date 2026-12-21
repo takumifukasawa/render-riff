@@ -45,6 +45,8 @@ export type RenderGraphState = {
   options: RenderGraphOptions;
   /** `graph.describe` requests sent (the panel's `data-describes`: e2e checks none while hidden). */
   describes: number;
+  /** F3-5: the last answer of "Frame Debugger" (e.g. the pass was not in the capture). */
+  notice: string | null;
 };
 
 export type DescribeFn = () => Promise<HostGraphJSON | null>;
@@ -78,6 +80,7 @@ export function createRenderGraphStore(
       selected: null,
       options: { view: null, hideDisabled: false, showBuffers: false },
       describes: 0,
+      notice: null,
     },
     listeners: new Set(),
     request,
@@ -176,6 +179,10 @@ export function connectRenderGraph(s: RenderGraphStore, deps: RenderGraphDeps): 
 
 export function selectPassRenderGraph(s: RenderGraphStore, pass: string | null): void {
   setState(s, { selected: pass });
+}
+
+export function setNoticeRenderGraph(s: RenderGraphStore, notice: string | null): void {
+  setState(s, { notice });
 }
 
 export function setOptionsRenderGraph(

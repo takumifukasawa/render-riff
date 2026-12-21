@@ -202,6 +202,11 @@ export function getFrameDebugger(request?: CaptureFn, now?: () => number): Frame
   return store;
 }
 
+/** Tests: forget the page's store. */
+export function resetFrameDebuggerForTest(): void {
+  store = null;
+}
+
 export function useFrameDebugger(s: FrameDebuggerStore): FrameDebuggerState {
   return useSyncExternalStore(
     (cb) => subscribeFrameDebugger(s, cb),

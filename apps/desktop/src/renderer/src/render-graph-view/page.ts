@@ -5,11 +5,17 @@
  */
 import { getEngineClient, latestEvent, subscribeLatest } from '../host/engine-client';
 import { panelPresence, subscribePanelPresence } from '../shell/panel-presence';
+import { getFrameDebugger, type FrameDebuggerStore } from '../frame-debugger/store';
 import { PANEL_IDS } from '../../../shared/panels';
 import { getRenderGraph, type RenderGraphDeps, type RenderGraphStore } from './store';
 
 export function pageRenderGraph(): RenderGraphStore {
   return getRenderGraph(() => getEngineClient().request('graph.describe', {}));
+}
+
+/** The Frame Debugger's page store (the same one its panel reads). */
+export function pageFrameDebugger(): FrameDebuggerStore {
+  return getFrameDebugger((req) => getEngineClient().request('frameDebugger.capture', req));
 }
 
 /** The page's panel presence and `hud.tick` (engine-client cache). */
