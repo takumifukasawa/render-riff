@@ -2,7 +2,8 @@
 //  - the debug tap: the host graph (declareHostGraph + present into an off-screen 256x144 canvas)
 //    renders a 256x144 view at activeScale 0.5 and a native 128x72 view of the same pattern;
 //    `tonemapped` / `encoded` (cropped to the active rect by the debug tap) and the presented
-//    canvas agree within tolerance (graph.dynResProbe, host/dyn-res-probe.ts);
+//    canvas agree within tolerance (graph.dynResProbe, host/dyn-res-probe.ts); T419R adds the
+//    built-in grade with vignette + chromatic aberration (frame-centred) and the FXAA encode;
 //  - the controller: with `render.dynamicResolution` on and a forced GPU time far above the
 //    60 Hz budget, the Game view's scale drops below 1 and the debug tap reads the smaller active
 //    rect; off brings it back to 1 (the Scene view never takes part).
@@ -35,6 +36,28 @@ test('a 256x144 view at scale 0.5 equals a native 128x72 render (debug tap + pre
   expect(on.encoded.mean).toBeLessThan(1);
   expect(on.encoded.max).toBeLessThanOrEqual(2); // measured 0 (Apple GPU, 2026-12-21)
   expect(on.output.mean).toBeLessThan(1);
+
+  // T419R: grade with vignette + radial CA (both centred on the frame = the active rect)
+  const graded = await hook.page.evaluate(() =>
+    window.__renderRiffTest!.graph.dynResProbe({
+      grade: { vignette: { intensity: 0.9, smoothness: 0.8 }, ca: { amount: 0.02, radial: 1 } },
+    }),
+  );
+  console.log(`[dyn-res] grade ${JSON.stringify(graded)}`);
+  expect(graded.encodedMean).toBeLessThan(off.encodedMean - 5); // the vignette ran
+  expect(graded.graded.mean).toBeLessThan(1e-3);
+  expect(graded.encoded.mean).toBeLessThan(0.5);
+  expect(graded.encoded.max).toBeLessThanOrEqual(2); // measured 0; pre-T419R shader: 193
+  expect(graded.output.mean).toBeLessThan(1);
+
+  // T419R: the FXAA encode in place of encode
+  const fxaa = await hook.page.evaluate(() =>
+    window.__renderRiffTest!.graph.dynResProbe({ fxaa: true }),
+  );
+  console.log(`[dyn-res] fxaa ${JSON.stringify(fxaa)}`);
+  expect(fxaa.encoded.mean).toBeLessThan(0.5);
+  expect(fxaa.encoded.max).toBeLessThanOrEqual(2); // measured 0 (Apple GPU, 2026-12-21)
+  expect(fxaa.output.mean).toBeLessThan(1);
 });
 
 test('the controller lowers the Game view scale under a forced low budget; off restores 1', async ({
