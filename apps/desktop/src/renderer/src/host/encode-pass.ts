@@ -9,8 +9,12 @@
  *
  * Same size in and out: a texel-exact `textureLoad`, no sampler. Alpha is written as 1 (the
  * canvas is opaque). Plain object + closures (no class).
+ *
+ * T419c: at a dynamic-resolution scale below 1 only the view's active rect is encoded (viewport +
+ * scissor; the loads stay texel-exact, both targets share the render size).
  */
-import type { GraphPass } from '@render-riff/render-graph';
+import { activeSizeOf, isFullRect, type GraphPass } from '@render-riff/render-graph';
+import { setActiveViewport } from '@render-riff/render-graph/standard';
 import { SRGB_WGSL } from '@render-riff/gpu-pass';
 
 /** GPUShaderStage.FRAGMENT (spec value; no GPU globals at module scope). */
@@ -109,6 +113,8 @@ export function createEncodePass<V = unknown>(o: EncodePassOptions): GraphPass<V
         label: 'encode',
         colorAttachments: [{ view: dst.mip(0), loadOp: 'clear', storeOp: 'store' }],
       });
+      if (!isFullRect(ctx.activeRect, ctx.renderSize))
+        setActiveViewport(pass, activeSizeOf(ctx.activeRect, ctx.renderSize, dst));
       pass.setPipeline(pipe);
       pass.setBindGroup(0, group);
       pass.draw(3);

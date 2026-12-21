@@ -139,6 +139,7 @@ import {
   removeClientRenderHost,
   deviceRenderHost,
   configureCanvasRenderHost,
+  dynResScaleRenderHost,
   viewRenderSizeRenderHost,
 } from '../../host/render-host';
 import { letterbox, type Rect, type Size } from '../../host/render-resolution';
@@ -158,6 +159,7 @@ import {
   type SceneViewSettings,
 } from './scene-view';
 import {
+  activeCameraFrame,
   createGameTabView,
   GAME_TAB_VIEW,
   type GameTabSurface,
@@ -305,8 +307,16 @@ export type Stage3View = {
   unPassErrors: (() => void) | null;
   /** Camera inputs of the current frame (null until the GPU side is ready). */
   inputs: Stage3Inputs<CameraFrame> | null;
+  /**
+   * T419c: what the Game view's passes draw with: `inputs` with the camera's output size = the
+   * dynamic-resolution active size (the same object as `inputs` at full scale). `inputs` keeps the
+   * full frame for the Scene view, the Game view tab and the shadow casters.
+   */
+  viewInputs: Stage3Inputs<CameraFrame> | null;
   /** Render size of the last frame (the render resolution x scale; not the canvas size). */
   renderSize_: Size;
+  /** T419c: the active size of the last frame (= renderSize_ unless dynamic resolution scales). */
+  activeSize_: Size;
   /** Per-view resolution scale (decision 0011 #13; default 1). */
   readonly scale: number;
   removeView: (() => void) | null;
@@ -416,7 +426,9 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
     removers: [],
     unPassErrors: null,
     inputs: null,
+    viewInputs: null,
     renderSize_: { width: 1, height: 1 },
+    activeSize_: { width: 1, height: 1 },
     scale: o.scale ?? 1,
     removeView: null,
     hostView: {
@@ -424,7 +436,7 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
       dynamicResolution: true,
       canvasSize: () => ({ width: self.o.canvas.width, height: self.o.canvas.height }),
       output: () => (self.gpu && self.inputs ? self.gpu.context.getCurrentTexture() : null),
-      camera: () => self.inputs,
+      camera: () => self.viewInputs,
       monitor: () => (self.monitor ? canvasTargetTexture(self.monitor, self.o.host) : null),
       afterSubmit: () => afterSubmitStage3View(self),
     },
@@ -472,7 +484,8 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
       settings: () => sdfSettings(self.sdfParams, self.sdfNow),
       // panic bypass skips user code: no SDF object is drawn (decision 0011 #15)
       bypassUser: () => o.host.panic.mode() === 'bypass',
-      frameSize: () => self.renderSize_,
+      // Frame.resolution = the Game view's active size (T419c; the render size at full scale)
+      frameSize: () => self.activeSize_,
     }),
     shadowCasters: new Set<Pass>(),
     brokenCasters: new WeakSet<Pass>(),
@@ -905,6 +918,7 @@ export function stopStage3View(self: Stage3View): void {
 
 function destroyGpuStage3View(self: Stage3View): void {
   self.inputs = null;
+  self.viewInputs = null;
   const g = self.gpu;
   if (!g) return;
   g.camBuf.destroy();
@@ -1151,6 +1165,7 @@ function tickStage3View(self: Stage3View, f: HostFrame): void {
   const g = ensureGpuStage3View(self);
   if (!g) {
     self.inputs = null;
+    self.viewInputs = null;
     return;
   }
   const canvas = resizeCanvasStage3View(self, g);
@@ -1182,7 +1197,10 @@ function tickStage3View(self: Stage3View, f: HostFrame): void {
   self.state.live = self.cameras.live;
   self.state.liveName = liveName(self.cameras);
   self.lastCam = cam;
-  packCamera(cam, self.camData);
+  // T419c: dynamic resolution draws into the active rect; the shaders map pixels with its size
+  const drawCam = activeCameraFrame(cam, dynResScaleRenderHost(self.o.host, GAME_VIEW));
+  self.activeSize_ = { width: drawCam.outputWidth, height: drawCam.outputHeight };
+  packCamera(drawCam, self.camData);
   g.device.queue.writeBuffer(g.camBuf, 0, self.camData);
   if (self.o.cube?.autoPlace && !self.cubePass.model && cam.hasCapture) placeCubeStage3View(self);
 
@@ -1198,4 +1216,5 @@ function tickStage3View(self: Stage3View, f: HostFrame): void {
     version: self.captureVersion,
   };
   self.inputs = { cam, cameraBuffer: g.camBuf, capture };
+  self.viewInputs = drawCam === cam ? self.inputs : { ...self.inputs, cam: drawCam };
 }

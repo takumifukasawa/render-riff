@@ -7,16 +7,56 @@
  *
  * A graph pass in the last queue (`hud` by default; the render host puts it in its own `present`
  * queue after `hud`, T405), blitting the sRGB `encoded` target. Plain object + closures (no class).
+ *
+ * T419c (dynamic resolution): a view with `activeScale` < 1 drew only the origin-anchored active
+ * rect of its targets; present samples that rect (clamped to its texel centres: texels outside
+ * hold an older, larger frame) into the same letterboxed canvas rect, bilinear. The letterbox keeps
+ * the full source's aspect, so the picture does not jump while the scale moves.
  */
-import type { GraphPass } from '@render-riff/render-graph';
-import { letterbox } from './render-resolution';
+import {
+  activeSizeOf,
+  isFullRect,
+  type ActiveRect,
+  type GraphPass,
+  type Size,
+} from '@render-riff/render-graph';
+import { letterbox, type Rect } from './render-resolution';
 
 /** GPUShaderStage.FRAGMENT (spec value; no GPU globals at module scope). */
 const FRAGMENT = 2;
+/** GPUBufferUsage.UNIFORM | COPY_DST. */
+const UNIFORM_COPY_DST = 0x40 | 0x08;
+
+export type PresentPlan = {
+  /** Canvas rect the source lands in (letterbox of the full source). */
+  rect: Rect;
+  /** 1:1 copy with the nearest sampler (same size, full rect). */
+  exact: boolean;
+  /** The part of the source texture to show (origin-anchored). */
+  active: Size;
+};
+
+/** Where and how a source of `src` size with the view's `active` rect is presented into `dst`. */
+export function presentPlan(
+  src: Size,
+  dst: Size,
+  active: ActiveRect,
+  renderSize: Size,
+): PresentPlan {
+  const rect = letterbox(src, dst);
+  const full = isFullRect(active, renderSize);
+  const a = full
+    ? { width: src.width, height: src.height }
+    : activeSizeOf(active, renderSize, { width: src.width, height: src.height });
+  const exact = full && rect.width === src.width && rect.height === src.height;
+  return { rect, exact, active: a };
+}
 
 export const PRESENT_WGSL = /* wgsl */ `
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
+// xy = the active size of src in texels (the whole texture when the view is at full scale)
+@group(0) @binding(2) var<uniform> act: vec4f;
 
 struct VsOut {
   @builtin(position) pos: vec4f,
@@ -35,7 +75,10 @@ fn vs(@builtin(vertex_index) i: u32) -> VsOut {
 
 @fragment
 fn fs(v: VsOut) -> @location(0) vec4f {
-  return textureSampleLevel(src, samp, v.uv, 0.0);
+  let dims = vec2f(textureDimensions(src));
+  let size = act.xy;
+  let uv = clamp(v.uv * size, vec2f(0.5), max(size - vec2f(0.5), vec2f(0.5))) / dims;
+  return textureSampleLevel(src, samp, uv, 0.0);
 }
 `;
 
@@ -57,7 +100,8 @@ export function createPresentPass<V = unknown>(o: PresentPassOptions): GraphPass
     pipelines: new Map<GPUTextureFormat, GPURenderPipeline>(),
     linear: null as GPUSampler | null,
     nearest: null as GPUSampler | null,
-    groups: new WeakMap<GPUTexture, { nearest?: GPUBindGroup; linear?: GPUBindGroup }>(),
+    acts: new Map<string, GPUBuffer>(),
+    groups: new WeakMap<GPUTexture, Map<string, GPUBindGroup>>(),
   };
   const reset = (device: GPUDevice | null) => {
     s.device = device;
@@ -67,6 +111,8 @@ export function createPresentPass<V = unknown>(o: PresentPassOptions): GraphPass
     s.pipelines.clear();
     s.linear = null;
     s.nearest = null;
+    for (const b of s.acts.values()) b.destroy();
+    s.acts.clear();
     s.groups = new WeakMap();
   };
   // One explicit layout: bind groups are shared by the pipelines of every canvas format.
@@ -76,6 +122,7 @@ export function createPresentPass<V = unknown>(o: PresentPassOptions): GraphPass
       entries: [
         { binding: 0, visibility: FRAGMENT, texture: { sampleType: 'float' } },
         { binding: 1, visibility: FRAGMENT, sampler: { type: 'filtering' } },
+        { binding: 2, visibility: FRAGMENT, buffer: { type: 'uniform' } },
       ],
     }));
   const pipeline = (device: GPUDevice, format: GPUTextureFormat): GPURenderPipeline => {
@@ -107,8 +154,7 @@ export function createPresentPass<V = unknown>(o: PresentPassOptions): GraphPass
       if (s.device !== device) reset(device);
       const src = ctx.resources.texture(o.source);
       const dst = ctx.resources.texture(o.target);
-      const rect = letterbox(src, dst);
-      const exact = rect.width === src.width && rect.height === src.height;
+      const { rect, exact, active } = presentPlan(src, dst, ctx.activeRect, ctx.renderSize);
       const pipe = pipeline(device, dst.format);
       s.nearest ??= device.createSampler({ label: 'present nearest' });
       s.linear ??= device.createSampler({
@@ -116,17 +162,30 @@ export function createPresentPass<V = unknown>(o: PresentPassOptions): GraphPass
         magFilter: 'linear',
         minFilter: 'linear',
       });
+      // one uniform per view (views of a frame share the queue: no overwrite before the submit)
+      let act = s.acts.get(ctx.view.name);
+      if (!act) {
+        act = device.createBuffer({ label: 'present active', size: 16, usage: UNIFORM_COPY_DST });
+        s.acts.set(ctx.view.name, act);
+      }
+      device.queue.writeBuffer(act, 0, new Float32Array([active.width, active.height, 0, 0]));
       const kind = exact ? 'nearest' : 'linear';
       let groups = s.groups.get(src.texture);
-      if (!groups) s.groups.set(src.texture, (groups = {}));
-      const group = (groups[kind] ??= device.createBindGroup({
-        label: `present ${kind}`,
-        layout: bindGroupLayout(device),
-        entries: [
-          { binding: 0, resource: src.mip(0) },
-          { binding: 1, resource: exact ? s.nearest : s.linear },
-        ],
-      }));
+      if (!groups) s.groups.set(src.texture, (groups = new Map()));
+      const key = `${kind} ${ctx.view.name}`;
+      let group = groups.get(key);
+      if (!group) {
+        group = device.createBindGroup({
+          label: `present ${kind}`,
+          layout: bindGroupLayout(device),
+          entries: [
+            { binding: 0, resource: src.mip(0) },
+            { binding: 1, resource: exact ? s.nearest : s.linear },
+            { binding: 2, resource: { buffer: act } },
+          ],
+        });
+        groups.set(key, group);
+      }
       const pass = encoder.beginRenderPass({
         label: 'present',
         colorAttachments: [

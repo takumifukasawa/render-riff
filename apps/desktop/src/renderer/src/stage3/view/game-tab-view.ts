@@ -30,8 +30,10 @@ import {
   addPassRenderHost,
   addViewRenderHost,
   deviceRenderHost,
+  dynResScaleRenderHost,
   fitViewResolutionRenderHost,
 } from '../../host/render-host';
+import { activeRectOf } from '@render-riff/render-graph';
 import type { Size } from '../../host/render-resolution';
 import type { CameraFrame } from '../camera/camera-rig';
 import type { Fit } from '../camera/projection';
@@ -82,6 +84,18 @@ export function reaspectCameraFrame(
     outputWidth: width,
     outputHeight: height,
   };
+}
+
+/**
+ * T419c (dynamic resolution): the frame a view at `activeScale` draws with. The passes draw into
+ * the origin-anchored active rect of the render targets (viewport), so only the output size the
+ * shaders map pixels with (Camera `nearFarSize.zw`, `Frame.resolution`) becomes the active size;
+ * the projection is kept (same picture, fewer pixels). Full scale = the frame itself.
+ */
+export function activeCameraFrame(cam: CameraFrame, activeScale: number): CameraFrame {
+  const a = activeRectOf({ width: cam.outputWidth, height: cam.outputHeight }, activeScale);
+  if (a.width === cam.outputWidth && a.height === cam.outputHeight) return cam;
+  return { ...cam, outputWidth: a.width, outputHeight: a.height };
 }
 
 /** The render size of a preview: exact (clamped to the device) or its aspect fitted into the preset. */
@@ -157,10 +171,12 @@ export function createGameTabView(d: GameTabViewDeps): GameTabView {
       return null;
     }
     const { width, height } = size;
-    const cam = reaspectCameraFrame(game.cam, width, height, d.fit?.(width, height));
+    const full = reaspectCameraFrame(game.cam, width, height, d.fit?.(width, height));
+    // T419c: the passes draw with the active output size; lastCam() keeps the full frame
+    const cam = activeCameraFrame(full, dynResScaleRenderHost(d.host, GAME_TAB_VIEW));
     packCamera(cam, s.data);
     g.device.queue.writeBuffer(g.buf, 0, s.data);
-    s.cam = cam;
+    s.cam = full;
     s.inputs = { cam, cameraBuffer: game.cameraBuffer, capture: game.capture };
     s.copy = { src: g.buf, dst: game.cameraBuffer };
     return texture;

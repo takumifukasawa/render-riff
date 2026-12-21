@@ -65,6 +65,11 @@ export interface LastGoodScene {
 
 /** The render resolution preset, saved in `params` under this id (a setting). */
 export const LAST_GOOD_RESOLUTION_ID = 'render.resolution';
+/**
+ * T419c: dynamic resolution on / off (boolean, default off), saved next to the render resolution:
+ * both say how the output is configured, so it is a setting, not a live value.
+ */
+export const LAST_GOOD_DYNAMIC_RESOLUTION_ID = 'render.dynamicResolution';
 /** The grade LUT file as a live param id (the scene's Post Process Volume authors it; not saved). */
 export const LAST_GOOD_LUT_ID = 'grade.lut.path';
 
@@ -73,14 +78,17 @@ export const LAST_GOOD_LUT_ID = 'grade.lut.path';
  * start / an output-window reload. A param is either a **setting** (kept: it is how the output
  * is configured, not a value somebody is playing) or a **live value** (reset to the scene's
  * authored value, or the param default when no scene field references it). Only the render
- * resolution is a setting; every other param (post `bloom.*` / `tonemap.*` / `grade.*`,
+ * resolution and dynamic resolution (T419c) are settings; every other param (post `bloom.*` / `tonemap.*` / `grade.*`,
  * `fullpass.*`, `camera.*` incl. the Orbit yaw / pitch / distance, Lighting / Shadow / SDF values,
  * the grade LUT path) is live. Settings that are not params (layout, MIDI bindings, output
  * placement, scene view settings) live in their own stores; the stage-3 open state is
  * `stage3Open`. Parsing still reads every entry (an older file's post params migrate into the
  * scene's Post Process Volume, A401 / P401); only these are written and restored.
  */
-export const LAST_GOOD_SETTING_PARAM_IDS: ReadonlySet<string> = new Set([LAST_GOOD_RESOLUTION_ID]);
+export const LAST_GOOD_SETTING_PARAM_IDS: ReadonlySet<string> = new Set([
+  LAST_GOOD_RESOLUTION_ID,
+  LAST_GOOD_DYNAMIC_RESOLUTION_ID,
+]);
 
 /** The setting entries of `params` (what a save writes and a start restores). */
 export function settingParams(

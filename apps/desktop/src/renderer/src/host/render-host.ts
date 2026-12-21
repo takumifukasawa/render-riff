@@ -208,18 +208,18 @@ export interface HostRenderStats {
 
 export interface HostDynResStats {
   enabled: boolean;
-  /** Is the scale used for rendering? (false until T419b / c: the controller only reports.) */
+  /** Is the scale used for rendering? (true since T419c.) */
   applied: boolean;
   /** Controller scale per participating view (1 when off or without GPU timestamps). */
   views: Array<{ name: string; scale: number }>;
 }
 
 /**
- * T419a: the scale the passes actually draw at stays 1.0 until the passes honour
- * `PassContext.activeRect` (T419b) and the app side crops / presents it (T419c). The controller
- * already runs and reports; flip this in T419c.
+ * T419c: the controller's scale is applied (`View.activeScale`): the standard passes honour
+ * `PassContext.activeRect` (T419b), the app side (present, encode, stage-3 camera size, SDF frame
+ * size) follows it (T419c). Off (`render.dynamicResolution` false) = scale 1 = unchanged picture.
  */
-export const DYN_RES_APPLIED = false;
+export const DYN_RES_APPLIED = true;
 /** GPU budget of one rendered frame (ms): 60 Hz x the host's rate divisor. */
 export function dynResBudgetMs(divisor: number): number {
   return (1000 / 60) * Math.max(1, divisor);
@@ -366,6 +366,8 @@ export type RenderHost = {
   /** T419a: `render.dynamicResolution` (default off) and the controller state per view. */
   dynResOn: boolean;
   readonly dynRes: Map<string, DynRes>;
+  /** T419c test hook: a forced GPU ms per frame for the controller (null = the graph's timings). */
+  dynResGpuMs: number | null;
   readonly passErrorListeners: Set<(e: GraphPassError) => void>;
   afterGraph: Array<() => void>;
   /** P404: runs after EVERY graph frame's submit (the Game view tab stream). */
@@ -432,6 +434,7 @@ export function createRenderHost(o: RenderHostOptions = {}): RenderHost {
     lastViews: [],
     dynResOn: false,
     dynRes: new Map<string, DynRes>(),
+    dynResGpuMs: null,
     preset: DEFAULT_RENDER_RESOLUTION,
     passErrorListeners: new Set<(e: GraphPassError) => void>(),
     afterGraph: [],
@@ -857,21 +860,41 @@ export function setDynamicResolutionRenderHost(self: RenderHost, on: boolean): v
   if (!on) self.dynRes.clear();
 }
 
-/** One controller step for a participating view; the scale to give `View.activeScale`. */
+/** T419c test hook: force the GPU ms the controller sees (null = the graph's GPU timings). */
+export function setDynResGpuMsForTestRenderHost(self: RenderHost, ms: number | null): void {
+  self.dynResGpuMs = ms;
+}
+
+/**
+ * The `View.activeScale` of view `name` this frame (1 = full; the Scene view and every view while
+ * `render.dynamicResolution` is off). Frame clients read it in their tick, before the graph frame
+ * (the stage-3 camera's output size, the SDF frame size): the controller steps only after the
+ * views of the frame took this value, so the tick and the graph agree.
+ */
+export function dynResScaleRenderHost(self: RenderHost, name: string): number {
+  if (!DYN_RES_APPLIED || !self.dynResOn) return 1;
+  return self.dynRes.get(name)?.scale ?? 1;
+}
+
+/**
+ * The scale a participating view renders at this frame (the controller's current value), then
+ * one controller step with the last GPU frame time: the new scale applies from the next frame.
+ */
 function stepDynResRenderHost(self: RenderHost, v: HostView): number {
   if (!v.dynamicResolution || !self.dynResOn) {
     self.dynRes.delete(v.name);
     return 1;
   }
+  const scale = dynResScaleRenderHost(self, v.name);
   const t = self.graph_ ? graphTimings(self.graph_) : null;
-  const gpuMs = t && t.source === 'gpu' ? t.frameSpanMs : null;
+  const gpuMs = self.dynResGpuMs ?? (t && t.source === 'gpu' ? t.frameSpanMs : null);
   const next = stepDynRes(
     self.dynRes.get(v.name) ?? createDynRes(),
     gpuMs,
     dynResBudgetMs(v.divisor ?? 1),
   );
   self.dynRes.set(v.name, next);
-  return DYN_RES_APPLIED ? next.scale : 1;
+  return scale;
 }
 
 /** Render size of a view with this canvas pixel size and scale (preset x scale). */
