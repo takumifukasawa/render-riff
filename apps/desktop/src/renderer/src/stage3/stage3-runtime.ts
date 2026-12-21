@@ -345,7 +345,8 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
       // a lane added / removed: the MIDI targets bind again (they may name it)
       if (changed.added.length > 0 || changed.removed.length > 0) bindMidi(want);
     },
-    encode: () => {},
+    // no encode: the graph writes no timer marker for it (an extra marker skews the Apple GPU
+    // stamps: sdf.spec A5 read the SDF pass cost on other passes)
   });
   registerParamSet(params, fieldCtl.pass.params);
   registerParamSet(params, free.params);
