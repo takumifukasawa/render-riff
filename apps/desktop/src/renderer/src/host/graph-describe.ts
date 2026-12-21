@@ -43,7 +43,7 @@ export type HostGraphJSON = Omit<GraphJSON, 'passes' | 'views'> & {
   passes: Array<GraphPassJSON & { source?: PassSource }>;
   views: Array<
     GraphViewJSON & {
-      /** The view was in the host's last rendered frame. */
+      /** The view was in the host's last rendered frame, or ran within its last `divisor` frames. */
       ranLastFrame: boolean;
       /** Renders on every n-th host frame (`HostView.divisor`, default 1). */
       divisor: number;
@@ -90,7 +90,10 @@ export function describeGraphRenderHost(
   const byName = new Map(json.views.map((v) => [v.name, v]));
   const views = self.views.map((hv): HostGraphJSON['views'][number] => {
     const info = {
-      ranLastFrame: ranNow.has(hv.name),
+      // a divisor-n view skips n-1 of n host frames: it counts as ran when it ran within the last n
+      ranLastFrame:
+        ranNow.has(hv.name) ||
+        self.index - 1 - (self.viewRates.get(hv)?.lastRanIndex ?? -Infinity) < (hv.divisor ?? 1),
       divisor: hv.divisor ?? 1,
       dynamic: !!hv.dynamicResolution && self.dynResOn,
     };
