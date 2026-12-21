@@ -299,7 +299,11 @@ export function execClipCommand(deps: ClipCommandDeps, kind: ClipKind, args: unk
     if (!r.ok) return refuse(r.reason, r.message);
     if (r.ops.length > 0) {
       const e = editTimelineDoc(docs, file, r.ops, spec.label);
-      if (!e.ok) throw applyError(spec.id, file, e);
+      if (!e.ok) {
+        // a drag / Record drag in progress: a refusal (data + panel hint), not a thrown error
+        if (e.error.reason === 'busy') return refuse('busy', e.error.message);
+        throw applyError(spec.id, file, e);
+      }
     }
     if (spec.selects) ctx?.select(r.clip);
     if (r.reshapedEase) ctx?.hint(RESHAPED_EASE);

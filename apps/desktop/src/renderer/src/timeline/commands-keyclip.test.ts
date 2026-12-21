@@ -245,6 +245,32 @@ describe('KCR review fixes', () => {
     expect(f.state.selects).toEqual([]);
   });
 
+  it('busy also answers a refusal for the clip and marker paste / add commands', async () => {
+    const f = fixture({ clips: [{ trackId: 't', clipId: 'c' }], row: 'ev' });
+    await f.run('timeline.copyClip');
+    f.state.row = 't';
+    expect(beginTimelineDocTx(f.docs, 'main', 'replace', 'drag')).toBe(true);
+    f.state.row = 't';
+    f.state.clips = [{ trackId: 't', clipId: 'd' }];
+    await f.run('timeline.copyClip');
+    expect(await result(f.run('timeline.duplicateClip'))).toMatchObject({
+      ok: false,
+      reason: 'busy',
+    });
+    await f.run('timeline.copyMarkers', { track: 'ev', markers: ['m1'] });
+    f.state.row = 'ev';
+    expect(await result(f.run('timeline.pasteMarkers', { track: 'ev', tick: 4000 }))).toMatchObject(
+      {
+        ok: false,
+        reason: 'busy',
+      },
+    );
+    expect(await result(f.run('timeline.addMarker', { track: 'ev', tick: 2000 }))).toMatchObject({
+      ok: false,
+      reason: 'busy',
+    });
+  });
+
   it('an explicit tick must be an integer >= 0: else a refusal, nothing edited', async () => {
     const f = fixture({ keys: [ref(0)] });
     await f.run('timeline.copyKeys');
