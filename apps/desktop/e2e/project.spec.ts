@@ -12,7 +12,9 @@ import { BASE_GLSL, UNDEFINED_VAR_GLSL, expect, test, type Hook } from './fixtur
 test.describe.configure({ mode: 'serial' });
 
 const FREE = 'free-particles.acceleration';
-const LANE = 'vfx.pointcloud.update';
+// G2a: the sample has no vfx-pointcloud/update.glsl any more; the field's function file stands in
+// for a second editable function until G2a-2 makes module files editor functions
+const LANE = 'field.fieldUpdate';
 const uiLayout = (p: Page) => p.locator('[data-ui-layout]').getAttribute('data-ui-layout');
 const dockTab = (p: Page, title: string) => p.locator('.dv-tab', { hasText: title });
 /** Optional: screenshots (U05_SHOT=<dir>). */
@@ -89,13 +91,13 @@ test('Project panel: folder tree + contents + breadcrumb; double-clicking a shad
     const tree = panel.locator('[data-slot="project-folders"]');
     await expect(tree.locator('[data-tree-path=""]')).toHaveText(/Sample/);
     await expect(tree.locator('[data-tree-path=""]')).toHaveAttribute('aria-current', 'true');
-    for (const f of ['default', 'field', 'vfx-pointcloud', 'scenes', '/recordings'])
+    for (const f of ['default', 'field', 'vfx', 'scenes', '/recordings'])
       await expect(tree.locator(`[data-tree-path="${f}"]`)).toBeVisible();
     await expect(tree.locator('[data-file-path]')).toHaveCount(0);
     // the root's contents: folders and files, each with a type icon and a colour strip
     const contents = panel.locator('[data-slot="project-contents"]');
     await expect(contents).toHaveAttribute('data-folder', '');
-    for (const f of ['default', 'field', 'vfx-pointcloud'])
+    for (const f of ['default', 'field', 'vfx'])
       await expect(contents.locator(`[data-item-folder="${f}"]`)).toBeVisible();
     const projectFile = contents.locator('[data-file-path="project.json"]');
     await expect(projectFile).toContainText('Sample');
@@ -114,13 +116,14 @@ test('Project panel: folder tree + contents + breadcrumb; double-clicking a shad
     await crumbs.locator('[data-crumb-path=""]').click();
     await expect(contents).toHaveAttribute('data-folder', '');
     // a folder item in the contents opens on a double-click (PB04, UE5); a click only selects it
-    const vfxFolder = contents.locator('[data-item-folder="vfx-pointcloud"]');
+    // (G2a: the sample's effect folder vfx/ with the pointcloud module file)
+    const vfxFolder = contents.locator('[data-item-folder="vfx"]');
     await vfxFolder.click();
     await expect(vfxFolder).toHaveAttribute('aria-selected', 'true');
     await expect(contents).toHaveAttribute('data-folder', '');
     await vfxFolder.dblclick();
-    await expect(contents).toHaveAttribute('data-folder', 'vfx-pointcloud');
-    await expect(panel.getByRole('option', { name: /vfx-pointcloud\/update\.glsl/ })).toBeVisible();
+    await expect(contents).toHaveAttribute('data-folder', 'vfx');
+    await expect(panel.getByRole('option', { name: /pointcloudUpdate\.glsl/ })).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Set list — later' })).toBeDisabled();
 
     if (shot) await editor.screenshot({ path: join(shot, 'u05-project.png') });
@@ -128,7 +131,7 @@ test('Project panel: folder tree + contents + breadcrumb; double-clicking a shad
     await panel.getByTestId('project-search').fill('.glsl');
     await expect(contents).toHaveAttribute('data-searching', 'true');
     await expect(panel.getByRole('option', { name: /default\/acceleration\.glsl/ })).toBeVisible();
-    await expect(panel.getByRole('option', { name: /vfx-pointcloud\/update\.glsl/ })).toBeVisible();
+    await expect(panel.getByRole('option', { name: /pointcloudUpdate\.glsl/ })).toBeVisible();
     // PB04: a click selects; the double-click shows the function
     await editor.evaluate((id) => window.__renderRiffTest!.functions!.select(id), FREE);
     await expect.poll(() => active(editor)).toBe(FREE);
@@ -140,7 +143,9 @@ test('Project panel: folder tree + contents + breadcrumb; double-clicking a shad
     expect(await active(editor)).toBe(FREE);
     await panel.locator(`[data-function-id="${LANE}"]`).dblclick();
     await expect.poll(() => active(editor)).toBe(LANE);
-    await expect(editor.locator('.cm-content')).toContainText('vec3 update(', { timeout: 10_000 });
+    await expect(editor.locator('.cm-content')).toContainText('float fieldUpdate(', {
+      timeout: 10_000,
+    });
     await expect(panel.locator(`[data-function-id="${LANE}"]`)).toHaveAttribute(
       'aria-current',
       'true',
