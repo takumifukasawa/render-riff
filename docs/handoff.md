@@ -2,7 +2,7 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-12-21（Slice KC の計画の後）
+最終更新: 2026-12-21（backlog sweep の途中）
 
 ## いま何をしているか（1〜3 行）
 
@@ -26,6 +26,9 @@
 | プロジェクトのスキル | `worktree-task` / `dev-run`（`scripts/agent/`）。汎用版は agent-skills の PR #2（`parallel-worktree-task` / `skill-candidates-from-logs`、レビュー待ち） | `.agents/skills/`、docs/README.md |
 
 ## NEXT（依存順）
+
+- **いまの作業は docs/plans/active/backlog-sweep.md の表が正**（2026-12-21〜）。進行中のタスクと worktree は `.harness/state/stages.json` と `git worktree list`。
+
 
 0. **デザインガイドライン / DG6（このブランチ、完了）** ユーザーが desktop を触って 18 px の見た目と操作を確かめる（`RENDER_RIFF_BACKGROUND=0 npm run dev`）。ui-lab の Guidelines ページの下の方と 240 px の列はまだ目視していない。後に回すもの（vernia-ui 0.4.0 の部品、18 px で窮屈な所）は plans/completed/dg6-vernia-kit.md の進捗の末尾。ブランチの push / main へのマージは指示待ち。
 1. **slice C の試用（ユーザー、2026-12-20 開始）と次の slice の計画** 指摘（plans/active/f2-timeline.md の決定ログ 2026-12-20）: (1) Cmd+C / Cmd+V の clip の貼り付けが「select a track row first」で断られる → CP1 で直した（コピー元の track に貼る、断る文は「click a track row ... then paste」。未 push）。(2) keyframe のコピペがほしい → 次の slice に入れる（ユーザー了承）。(3) f1-demo の開き方 → Project パネルでダブルクリックか、パレットの Open Scene。次の slice は KC（keyframe のコピー / 貼り付け / Duplicate、plans/active/f2-timeline.md の「Slice KC」、2026-12-21 にユーザーが回答済み）。KC1 → KC2 の順に実装役で進める。その後に独自 easing の編集、clip のループ / 速度の slice（それぞれ設計から）。実装役は 60 turn 前後に分け、Entry points を書く（決定 0039）。
