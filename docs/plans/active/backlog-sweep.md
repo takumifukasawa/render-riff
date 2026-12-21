@@ -22,7 +22,7 @@
 | W3 | F1 slice D（spawn / destroy / prefab） | f1-scripts.md | F1 の試用後にやるか決める（ユーザー） |
 | W3 | F3 Render graph view | 新しい計画 | 設計待ち |
 | W3 | F5 iPhone からの操作（拡張の付け外しと一緒に設計） | 新しい計画 | 設計待ち |
-| W4 | F4 Node graph（VFX / マテリアル） | 新しい計画 | F1 / F2 の後 |
+| W4 | F4 Node graph（VFX / マテリアル / ポストの挿入点） | f4-node-graph.md（0043） | 設計済み（2026-12-21）。次は spike G-S1 / G-S2 |
 | W5 | F6 Export（X1 の A4 / A5 を含む） | 新しい計画 | F4 の後 |
 | 保留 | F2 の「D (later)」の残り（重み付き tangent、blending、Normalize ほか） | f2-timeline.md | 必要になったら |
 

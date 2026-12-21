@@ -17,7 +17,7 @@ The editor covers the user's production loop: scripted behaviour, timeline, node
 | F1 | Scripts | Designed in 0022: a script is a user-defined component type (`scripts/<name>.ts`), modules / plugins by import path (iPhone, MIDI become plugins), lifecycle + systems, no hot reload, Play only. Spawn / prefabs in slice D | 0015 Q55, 0022 |
 | F2 | Timeline (E5) | Timeline asset per scene (0014 Q33). From 0022: timeline clock (sound position), tracks write props / params by name before fixedUpdate, `onTimeline` / `onSeek` / event tracks; Marionetter JSON shape as a reference | spec 段階5 |
 | F3 | Render graph view (E3) | Show passes and resources of the graph; Frame Debugger already shows one frame per pass | spec 段階5 |
-| F4 | Node graph (E4) | Niagara-like VFX graph and material graph (0008) | spec 段階5 |
+| F4 | Node graph (E4) | Designed in 0043 (2026-12-21): text-first Niagara-like effect stacks (no canvas for now), materials as GLSL + params, post passes at insertion points + priority (UE5), render graph stays code. Plan active/f4-node-graph.md | spec 段階5, 0043 |
 | F5 | Control from the iPhone | Mac -> iPhone control channel; lanes, Throttle, presets from the iPhone screen like Rcam4; designed together with extensions (0007) | spec 段階3 out of scope |
 | F6 | Export (Web Player / HTML demos) | Static HTML without the editor (Q72-Q75) | 0015 Open |
 | F7 | AI / external control interface | How an AI agent (or a script outside the app) drives the editor: a CLI, an MCP server, a terminal-like panel, or several fronts on one API. See X2 | user, 2026-12-06 |
@@ -68,6 +68,7 @@ Filled in per feature by its own plan.
 - 2026-12-06: order agreed (user ok): F7 minimal slice -> F1 -> F2 -> F3 / F5 -> F4 -> F6. X2 layer 1 is a standing rule from now; layer 2 (core API) early; layer 3 fronts thin, terminal panel later.
 - 2026-12-06: X1 widened to VFX and maybe a shader graph; X2 (AI-drivable design) and F7 added (user).
 - 2026-12-13: X1 A1-A3 done (plan in completed/x1-neutral-layer.md; ratchets C1-C8, packages/features).
+- 2026-12-21: F4 designed (0043): effect stacks, VFX first, then materials, then post; spikes G-S1 / G-S2 next.
 - 2026-12-13: X1 decided (0030, user answers to draft r2): export-target framing, A1-A3 now (X1-1..X1-6), A4 / A5 with F6, render-host split deferred.
 
 ## Progress log

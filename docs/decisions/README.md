@@ -44,6 +44,7 @@
 | [0039](0039-implementer-check-and-e2e-rerun.md) | Implementer checks through `harness check --task` (5-line summary, rerun + classify); e2e part limited to changed specs (`E2E_CHANGED_SPECS_ONLY`); failed e2e specs rerun alone (`scripts/rerun-failed-e2e.sh`); 60-turn tasks with entry points | adopted | 2026-12-19 |
 | [0040](0040-timing-tests-by-scope.md) | Timing (T) e2e tests tagged `@perf` / `@timing` run in task checks only for perf scopes; `--full` runs them as a second phase (`scripts/perf-check.sh`) | adopted | 2026-12-19 |
 | [0041](0041-vernia-ui-in-desktop.md) | vernia-ui (^0.3.3) in the desktop app: DG5 started with one field; since DG6 every kit input part (Button / IconButton, TextField, Checkbox, Toggle, Segmented pairs, NumberField, ColorField, VectorField) is a vernia-ui part inside; theme root = `<html>`, sizes and face from the desktop tokens | adopted | 2026-12-20 |
+| [0043](0043-f4-effect-stacks.md) | F4: text-first Niagara-like effect stacks (emitter / initialize / update / render, attributes instead of edges, param expressions, custom GLSL modules), per-entity pools, rebuild on edit, materials as GLSL + params, post passes at insertion points + priority (UE5), render graph stays code; node canvas after trial | adopted | 2026-12-21 |
 
 ## テンプレート
 
