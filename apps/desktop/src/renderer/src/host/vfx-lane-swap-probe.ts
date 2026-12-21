@@ -12,6 +12,10 @@
  *
  * `lit`: the lane is the Voxels effect (OutputMesh) on a deferred layer, drawn into a G-buffer and a
  * shadow map; synchronous pipeline creation for the lane is counted from the edit on (must be 0).
+ * `trails` (G1b): the lane is the Trails effect (OutputStrip, heads + strips), seeded with
+ * `particles` live heads that each own a strip (no spawning); the strip count and the live head
+ * count are read just before the edit and right after the swap (the strip ring, event buffers and
+ * the pool are taken over, so both stay the same).
  * Per frame: CPU ms of the frame callback (swap + encode + submit) and the rAF interval. The camera
  * is zero (the draw rasterizes nothing, as in G-S2): the numbers are the swap's, not the draw's.
  */
@@ -19,7 +23,9 @@ import {
   COUNTER,
   COUNTERS_BYTES,
   POINT_CLOUD,
+  TRAILS,
   VOXELS,
+  stripStateBytes,
   afterSubmitVfxLayer,
   createVfxLayer,
   disposeVfxLayer,
@@ -54,6 +60,8 @@ export interface VfxLaneSwapProbeSpec {
   afterFrames: number;
   /** Voxels (OutputMesh) on a deferred layer (G-buffer + shadow) instead of PointCloud quads. */
   lit: boolean;
+  /** G1b: the Trails effect (OutputStrip) with `particles` live heads, one strip each. */
+  trails?: boolean;
 }
 
 interface FrameRow {
@@ -63,8 +71,15 @@ interface FrameRow {
 
 type Stat = { median: number; p95: number; max: number; n: number };
 
+/** Allocated strips (stripCount - free) and the live particle count. */
+export type TrailsCounts = { strips: number; alive: number };
+
 export interface VfxLaneSwapProbeResult {
   lit: boolean;
+  trails: boolean;
+  /** G1b (`trails`): just before the edit / right after the frame that swapped the lane in. */
+  trailsBefore: TrailsCounts | null;
+  trailsAfter: TrailsCounts | null;
   particles: number;
   /** Frames before the edit / from the edit to 10 frames after the swap. */
   steady: Record<keyof FrameRow, Stat>;
@@ -139,10 +154,22 @@ export async function vfxLaneSwapProbe(
   spec: VfxLaneSwapProbeSpec,
 ): Promise<VfxLaneSwapProbeResult> {
   const n = spec.particles;
-  const base = spec.lit ? VOXELS : POINT_CLOUD;
+  const trails = spec.trails === true;
+  const base = trails ? TRAILS : spec.lit ? VOXELS : POINT_CLOUD;
   const drag1 = { id: 'drag1', module: 'Drag', params: { coefficient: 1.5 } };
   const drag2 = { id: 'drag2', module: 'Drag', params: { coefficient: 0.5 } };
-  const defA: EffectDef = { ...base, id: LANE, capacity: n, update: [drag1, ...base.update] };
+  // Trails: room for twice the heads (spawning is off: rate 0, and no capture), strips = heads
+  const stripCount = n;
+  const defA: EffectDef = trails
+    ? {
+        ...base,
+        id: LANE,
+        capacity: 2 * n,
+        emitter: [{ id: 'spawnRate', module: 'SpawnRate', params: { trigger: 'rate', rate: 0 } }],
+        update: [drag1, ...base.update],
+        render: base.render.map((r) => ({ ...r, params: { ...r.params, stripCount } })),
+      }
+    : { ...base, id: LANE, capacity: n, update: [drag1, ...base.update] };
   const defB: EffectDef = { ...defA, update: [drag1, drag2, ...base.update] };
   const layer = createVfxLayer({
     config: { version: 2, lanes: [{ effect: LANE, params: {} }] },
@@ -223,7 +250,7 @@ export async function vfxLaneSwapProbe(
     init.set([Math.sin(i) * 2, Math.cos(i * 0.7), (i % 97) * 0.01, 0], o);
     init.set([0.3, -0.2 + (i % 13) * 0.05, 0.1, 1e6], o + 4);
     init.set([1, 1, 1, 1], o + 8);
-    init.set([0.01, 0.5, -1, 0], o + 12);
+    init.set([0.01, 0.5, trails ? i : -1, 0], o + 12); // attrib.z = the head's strip (Trails)
   }
   device.queue.writeBuffer(first.particles, 0, init);
   device.queue.writeBuffer(
@@ -233,8 +260,28 @@ export async function vfxLaneSwapProbe(
   );
   const c = new Uint32Array(COUNTERS_BYTES / 4);
   c[COUNTER.alive] = n;
-  c[COUNTER.dead] = 0;
+  c[COUNTER.dead] = first.cap - n; // the dead stack's top entries are slots n .. cap-1
   device.queue.writeBuffer(first.counters, 0, c);
+  if (trails) {
+    // every head owns strip i: free = 0, strip records { count 0, headAlive | allocated, last 0 }
+    const st = new Uint32Array(stripStateBytes(stripCount) / 4);
+    const recs = (16 + stripCount * 4) / 4;
+    for (let i = 0; i < stripCount; i++) st[recs + i * 4 + 1] = 1 | 2;
+    device.queue.writeBuffer(first.trails!.state, 0, st);
+  }
+  const trailsCounts = async (): Promise<TrailsCounts> => {
+    const l = lane();
+    const [st, cn] = await Promise.all([
+      readBuffer(device, l.trails!.state, 4),
+      readBuffer(device, l.counters, COUNTERS_BYTES),
+    ]);
+    return {
+      strips: stripCount - new Uint32Array(st)[0]!,
+      alive: new Uint32Array(cn)[COUNTER.alive]!,
+    };
+  };
+  let trailsBeforeP: Promise<TrailsCounts> | null = null;
+  let trailsAfterP: Promise<TrailsCounts> | null = null;
   // Warm-up rebuild (rev 1, unmeasured; same definition): the first async pipeline build of a
   // process pays a one-time cost (G-S2 built its first lane async). Its cold time is reported.
   const warmAt = performance.now();
@@ -282,6 +329,7 @@ export async function vfxLaneSwapProbe(
           editFrame = f;
           editAt = t0;
           counting = true;
+          if (trails) trailsBeforeP = trailsCounts(); // after the last frame before the edit
           const p = rebuildLaneVfxLayer(layer, LANE, defB, { patchShaders: salt() });
           requestMs = performance.now() - editAt;
           void p.then((r) => {
@@ -295,6 +343,7 @@ export async function vfxLaneSwapProbe(
         if (swapFrame < 0 && rebuildStateVfxLayer(layer, LANE).revision === 2) {
           swapFrame = f;
           editToSwapMs = performance.now() - editAt;
+          if (trails) trailsAfterP = trailsCounts(); // after the swapped lane's first step
           rev2P = rebuildLaneVfxLayer(layer, LANE, defB, {
             patchShaders: patchPost('let i = gid.x + no_such_name;'),
           }).then((r) => (rev2 = r));
@@ -321,6 +370,9 @@ export async function vfxLaneSwapProbe(
   const st = rebuildStateVfxLayer(layer, LANE);
   const result: VfxLaneSwapProbeResult = {
     lit: spec.lit,
+    trails,
+    trailsBefore: trailsBeforeP ? await trailsBeforeP : null,
+    trailsAfter: trailsAfterP ? await trailsAfterP : null,
     particles: n,
     steady: stats(steadyRows),
     swapWindow: stats(windowRows),
