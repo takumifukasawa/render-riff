@@ -36,7 +36,8 @@ export const PANELS: readonly PanelInfo[] = [
   { id: P.gameView, title: 'Game view' },
   { id: P.project, title: 'Project' },
   { id: P.hierarchy, title: 'Hierarchy' },
-  { id: P.source, title: 'Source' },
+  // decision 0042: the iPhone plugin's panel (id `source` kept: saved docks name it)
+  { id: P.source, title: 'iPhone' },
   { id: P.inspector, title: 'Inspector' },
   { id: P.settings, title: 'Settings' },
   // the MIDI module's panel (device, mapping, learn, keyboard device): a tab beside Settings
@@ -51,6 +52,22 @@ export const PANELS: readonly PanelInfo[] = [
   { id: P.frameDebuggerView, title: 'Frame Debugger (large)' },
   { id: P.showDeck, title: 'Deck' },
 ];
+
+/**
+ * Decision 0042: a plugin's panel and the module it belongs to. While the module is not active
+ * (project.json `settings.modules`) the panel is out of the dock, Window > Panels and `panel.show`;
+ * its place in a saved dock is kept. A plugin panel is one row here (MIDI adds its own).
+ */
+export const PANEL_MODULES: Readonly<Partial<Record<PanelId, string>>> = {
+  [P.source]: 'render-riff/iphone',
+  [P.midi]: 'render-riff/midi',
+};
+
+/** Whether panel `id` may be shown with these modules inactive. */
+export const panelAvailable = (id: string, inactiveModules: readonly string[]): boolean => {
+  const m = PANEL_MODULES[id as PanelId];
+  return m === undefined || !inactiveModules.includes(m);
+};
 
 export function isPanelId(v: unknown): v is PanelId {
   return typeof v === 'string' && PANELS.some((p) => p.id === v);

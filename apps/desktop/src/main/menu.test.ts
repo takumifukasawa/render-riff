@@ -49,6 +49,22 @@ describe('application menu', () => {
     }
   });
 
+  it('Window > Panels leaves out the panel of a plugin that is off (decision 0042)', () => {
+    const win = buildMenuTemplate(
+      true,
+      () => {},
+      'render-riff',
+      () => {},
+      () => {},
+      undefined,
+      ['render-riff/iphone'],
+    ).find((m) => m.role === 'window');
+    const sub = win?.submenu as { id?: string; submenu?: unknown }[];
+    const items = sub.find((i) => i.id === 'panels')?.submenu as { id?: string }[];
+    expect(items.map((i) => i.id)).not.toContain(panelMenuItemId('source'));
+    expect(items).toHaveLength(PANELS.length - 1);
+  });
+
   it('SM01: Window has no Scene Monitor Window (removed, decision 0018 Q152)', () => {
     for (const mac of [true, false]) {
       const win = buildMenuTemplate(mac, () => {}).find((m) => m.role === 'window');

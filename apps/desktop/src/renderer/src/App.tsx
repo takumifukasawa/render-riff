@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { STAGE3_TOGGLE_LABEL } from '../../shared/stage3-toggle';
-import { CaptureControls } from './capture/CaptureControls';
 import type { EditorDiagnostic } from './editor/diagnostics';
 import { applyEditableFunction, onEditorApplyQueued } from './editor/apply-command';
 import { EditorView } from './editor/EditorView';
@@ -35,6 +34,7 @@ import { MidiPanel } from './midi/MidiPanel';
 import { ShowDeck } from './show/ShowDeck';
 import { createAppPanels, PanelSlotsContext } from './shell/app-panels';
 import { DockShell } from './shell/DockShell';
+import { hiddenPanelsOf, useInactiveModules } from './shell/inactive-modules';
 import { PANEL_IDS } from './shell/layouts';
 import { useUiLayout } from './shell/useUiLayout';
 import { EngineStatusLine } from './engine/EngineView';
@@ -380,6 +380,11 @@ export function App() {
     getEngineClient().send({ type: 'dev.measure', count: MEASURE_COUNT });
   }, [loaded]);
 
+  // decision 0042: the panels of plugins that are off (project.json settings.modules)
+  const modules = useInactiveModules();
+  const hiddenKey = hiddenPanelsOf(modules).join(',');
+  const hiddenPanels = useMemo(() => (hiddenKey ? hiddenKey.split(',') : []), [hiddenKey]);
+
   if (doc === null)
     return (
       <LoadScreen message={file.loadError} apiMissing={file.apiMissing} onRetry={file.retry} />
@@ -406,7 +411,7 @@ export function App() {
   };
   const slots = {
     // U04: the function tabs above the code (V01: the error strip is under the header), then the stage: code over the
-    // image (overlay) or side by side (split, Cmd/Ctrl+Shift+L), with the capture bar under it (U03)
+    // image (overlay) or side by side (split, Cmd/Ctrl+Shift+L); the capture bar left for the iPhone panel (decision 0042)
     [PANEL_IDS.code]: (
       <div className="flex h-full w-full flex-col bg-vj-viewport">
         <FunctionTabs
@@ -441,7 +446,6 @@ export function App() {
             }
           />
         </div>
-        <CaptureControls onOpenDebug={toggleDebug} show={show} />
       </div>
     ),
     [PANEL_IDS.project]: (
@@ -501,7 +505,8 @@ export function App() {
         large={ui.state?.active === 'show'}
       />
       <div className="min-h-0 flex-1">
-        {ui.state && (
+        {/* decision 0042: the dock waits for main's module state (a plugin that is off has no panel) */}
+        {ui.state && modules.known && (
           <PanelSlotsContext.Provider value={slots}>
             <DockShell
               registry={APP_PANELS}
@@ -510,6 +515,7 @@ export function App() {
               closed={ui.state.closed}
               onChange={ui.onDockChange}
               onLayout={ui.setLayout}
+              hidden={hiddenPanels}
             />
           </PanelSlotsContext.Provider>
         )}

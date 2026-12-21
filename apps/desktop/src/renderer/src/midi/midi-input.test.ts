@@ -6,6 +6,7 @@ import {
   initMidiInput,
   onMidiMessageMidiInput,
   receiveMidiMessage,
+  setEnabledMidiInput,
 } from './midi-input';
 import { defaultNanoKontrol2Mapping } from './mapping';
 type FakeInput = {
@@ -209,5 +210,28 @@ describe('MidiInput', () => {
     });
     await initMidiInput(midi);
     expect(midi.getState().status).toBe('unavailable');
+  });
+});
+
+describe('MidiInput off with its module (decision 0042 §4)', () => {
+  it('closes the devices, zeroes the slots and drops messages; on opens them again', async () => {
+    const { access, midi } = await setup();
+    const k = createFakeInput('a', 'nanoKONTROL2');
+    plugFakeAccess(access, k);
+    sendFakeInput(k, 0xb0, 16, 127);
+    expect(midi.slots[0]).toBeCloseTo(1);
+
+    setEnabledMidiInput(midi, false);
+    expect(midi.getState()).toMatchObject({ status: 'disabled', devices: [] });
+    expect(midi.slots[0]).toBe(0);
+    expect(k.onmidimessage).toBeNull();
+    receiveMidiMessage(midi, [0xb0, 16, 127]);
+    expect(midi.slots[0]).toBe(0);
+
+    setEnabledMidiInput(midi, true);
+    await midi.initPromise;
+    expect(midi.getState().status).toBe('ready');
+    sendFakeInput(k, 0xb0, 16, 127);
+    expect(midi.slots[0]).toBeCloseTo(1);
   });
 });

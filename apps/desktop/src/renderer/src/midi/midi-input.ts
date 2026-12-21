@@ -26,8 +26,11 @@ export interface MidiDevice {
 }
 
 export interface MidiState {
-  /** 'idle' before init, 'ready', or 'unavailable' (no Web MIDI / permission denied). */
-  status: 'idle' | 'ready' | 'unavailable';
+  /**
+   * 'idle' before init, 'ready', 'unavailable' (no Web MIDI / permission denied) or 'disabled'
+   * (decision 0042 §4: the `render-riff/midi` module is off; no device is read).
+   */
+  status: 'idle' | 'ready' | 'unavailable' | 'disabled';
   devices: readonly MidiDevice[];
   mapping: readonly (MidiBinding | null)[];
   /** Slot waiting for the next CC, or null. */
@@ -69,6 +72,9 @@ export type MidiInput = {
   resetMapping(): void;
   /** SC03: one raw message from a virtual device (`receiveMidiMessage`). */
   receive(d: Readonly<ArrayLike<number>>): void;
+  /** Decision 0042 §4: false while the `render-riff/midi` module is off. */
+  enabled: boolean;
+  setEnabled(on: boolean): void;
 };
 
 export function createMidiInput(opts: MidiInputOptions = {}): MidiInput {
@@ -93,6 +99,8 @@ export function createMidiInput(opts: MidiInputOptions = {}): MidiInput {
     cancelLearn: () => cancelLearnMidiInput(self),
     resetMapping: () => resetMappingMidiInput(self),
     receive: (d) => receiveMidiMessage(self, d),
+    enabled: true,
+    setEnabled: (on) => setEnabledMidiInput(self, on),
   } as MidiInput;
   self.state = {
     status: 'idle',
@@ -107,6 +115,7 @@ export function createMidiInput(opts: MidiInputOptions = {}): MidiInput {
 export function initMidiInput(self: MidiInput): Promise<void> {
   self.initPromise ??= self.requestAccess().then(
     (access) => {
+      if (!self.enabled) return; // turned off while the permission was pending
       self.access = access;
       access.onstatechange = () => scanMidiInput(self);
       scanMidiInput(self);
@@ -189,6 +198,27 @@ function setStateMidiInput(self: MidiInput, patch: Partial<MidiState>): void {
   for (const cb of self.stateListeners) cb(self.state);
 }
 
+/**
+ * Decision 0042 §4: the `render-riff/midi` module off closes the input (no device is read, a
+ * virtual message is dropped, the slots go back to 0, status 'disabled'); on opens it again.
+ */
+export function setEnabledMidiInput(self: MidiInput, on: boolean): void {
+  if (on === self.enabled) return;
+  self.enabled = on;
+  if (on) {
+    setStateMidiInput(self, { status: 'idle' });
+    void initMidiInput(self);
+    return;
+  }
+  detachAllMidiInput(self);
+  if (self.access) self.access.onstatechange = null;
+  self.access = null;
+  self.initPromise = null;
+  self.slots.fill(0);
+  for (const cb of self.slotListeners) cb(self.slots);
+  setStateMidiInput(self, { status: 'disabled', devices: [], learning: null });
+}
+
 function detachAllMidiInput(self: MidiInput): void {
   if (!self.access) return;
   for (const input of self.access.inputs.values()) input.onmidimessage = null;
@@ -230,6 +260,7 @@ export function isMidiMessage(d: unknown): d is number[] {
 }
 
 export function receiveMidiMessage(self: MidiInput, d: Readonly<ArrayLike<number>>): void {
+  if (!self.enabled) return; // decision 0042 §4
   for (const cb of self.messageListeners) cb(d);
   if (d.length < 3) return;
   const status = d[0]!;

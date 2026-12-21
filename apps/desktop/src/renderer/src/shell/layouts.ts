@@ -8,7 +8,7 @@
  * `size` is the group's initial px size along its parent split (width in a row, height in a
  * column); a group without `size` takes the rest.
  */
-import { PANEL_IDS } from '../../../shared/panels';
+import { PANEL_IDS, PANEL_MODULES } from '../../../shared/panels';
 import type { UiLayoutName } from '../../../shared/ui-layout';
 
 export type TabsNode = {
@@ -115,6 +115,7 @@ export function savedDockUsable(
     (id) =>
       ids.includes(id) ||
       MIGRATED_PANELS.includes(id) ||
+      PLUGIN_PANELS.includes(id) ||
       (closed.includes(id) && isClosablePanel(id)),
   );
 }
@@ -127,16 +128,58 @@ export function savedDockUsable(
  */
 export const MIGRATED_PANELS: readonly string[] = [P.settings, P.midi];
 
-/** The migrated panels `tree` places that a saved dock holding `ids` lacks and the user did not close. */
+/**
+ * Decision 0042: the plugin panels (`PANEL_MODULES`). A dock saved while a plugin was off lacks its
+ * panel; it is still loaded and the panel added back (like a migrated one) once the plugin is on.
+ */
+export const PLUGIN_PANELS: readonly string[] = Object.keys(PANEL_MODULES);
+
+/**
+ * The migrated and plugin panels `tree` places that a saved dock holding `ids` lacks and the user
+ * did not close.
+ */
 export function panelsToMigrate(
   tree: LayoutTree,
   ids: readonly string[],
   closed: readonly string[] = [],
 ): string[] {
   const placed = panelIdsOf(tree);
-  return MIGRATED_PANELS.filter(
+  return [...new Set([...MIGRATED_PANELS, ...PLUGIN_PANELS])].filter(
     (id) => placed.includes(id) && !ids.includes(id) && !closed.includes(id),
   );
+}
+
+/**
+ * Decision 0042: `tree` without the panels in `hidden` (a plugin that is off); a group left empty
+ * is dropped, and a split left with one group becomes that group.
+ */
+export function withoutPanels(tree: LayoutTree, hidden: readonly string[]): LayoutTree {
+  if (hidden.length === 0) return tree;
+  const tabs = (t: TabsNode): TabsNode | null => {
+    const panels = t.panels.filter((p) => !hidden.includes(p));
+    if (panels.length === 0) return null;
+    const out: TabsNode = { kind: 'tabs', panels };
+    if (t.size !== undefined) out.size = t.size;
+    if (t.active !== undefined && panels.includes(t.active)) out.active = t.active;
+    return out;
+  };
+  const children: (TabsNode | SplitNode<TabsNode>)[] = [];
+  for (const c of tree.children) {
+    if (c.kind === 'tabs') {
+      const t = tabs(c);
+      if (t) children.push(t);
+      continue;
+    }
+    const kids = c.children.map(tabs).filter((t): t is TabsNode => t !== null);
+    if (kids.length === 1) {
+      // the group's own size ran along the inner split: the outer one applies now
+      const only: TabsNode = { kind: 'tabs', panels: kids[0]!.panels };
+      if (kids[0]!.active !== undefined) only.active = kids[0]!.active;
+      if (c.size !== undefined) only.size = c.size;
+      children.push(only);
+    } else if (kids.length > 1) children.push({ ...c, children: kids });
+  }
+  return { ...tree, children };
 }
 
 /** The panels of `tree` a dock holding `ids` lacks (closed by the user; saved with the dock). */

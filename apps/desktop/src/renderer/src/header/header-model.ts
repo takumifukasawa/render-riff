@@ -45,7 +45,6 @@ export function shortChipText(text: string): string {
  * importance during a show (what plays, the source, MIDI, the output, the phone). */
 export const CHIP_RANK = {
   play: 5,
-  source: 4,
   midi: 3,
   output: 2,
   iphone: 1,
@@ -99,6 +98,26 @@ export function captureChip(s: CaptureStatus | null): Chip {
 }
 
 /**
+ * Decision 0042 §2: the header's MIDI chip, only when MIDI needs a look (Web MIDI refused or
+ * missing); null while it is fine, starting, without devices or off. The MIDI panel has the rest.
+ */
+export function midiAlertChip(m: MidiStateEvent | null): Chip | null {
+  if (!m || m.status === 'disabled') return null;
+  const chip = midiChip(m);
+  return chip.tone === 'error' ? chip : null;
+}
+
+/**
+ * Decision 0042 §2: the header's iPhone chip, only when the link needs a look (an error, or a lost
+ * link being retried); null while it is fine, idle or not linked. The iPhone panel has the rest.
+ */
+export function iphoneAlertChip(s: CaptureStatus | null): Chip | null {
+  if (!s) return null;
+  const chip = captureChip(s);
+  return chip.tone === 'error' || s.state === 'reconnecting' ? chip : null;
+}
+
+/**
  * SB02 (decision 0022 E): the project scripts, only when something needs a look: a save during
  * Play ("changed: Restart to apply"; nothing changes until Restart / the next Play) or load
  * problems (the Console and diagnostics.get have them with file:line). Null otherwise.
@@ -125,6 +144,7 @@ export function scriptsChip(
 
 export function midiChip(m: MidiStateEvent | null): Chip {
   if (!m || m.status === 'idle') return { text: 'MIDI: starting', tone: 'idle' };
+  if (m.status === 'disabled') return { text: 'MIDI: off', tone: 'idle' };
   if (m.status === 'unavailable')
     return { text: 'MIDI: unavailable', tone: 'error', detail: 'Web MIDI refused or missing' };
   const n = m.devices.length;

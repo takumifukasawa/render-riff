@@ -1,10 +1,12 @@
 import { app, ipcMain, MessageChannelMain, utilityProcess, type BrowserWindow } from 'electron';
 import { join } from 'node:path';
-import type {
-  CaptureCandidate,
-  PlaybackStatus,
-  RecordingInfo,
-  RecordingStatus,
+import {
+  emptyCaptureStats,
+  type CaptureCandidate,
+  type CaptureStatus,
+  type PlaybackStatus,
+  type RecordingInfo,
+  type RecordingStatus,
 } from '../shared/capture';
 import { CHANNELS } from '../shared/channels';
 import {
@@ -14,10 +16,21 @@ import {
   assertRecordingFile,
   assertStreamSettings,
 } from '../shared/ipc-validation';
-import { createCaptureHost, type CaptureUtilityHandle } from './capture-host';
+import { createCaptureHost, type CaptureHost, type CaptureUtilityHandle } from './capture-host';
 import { installQuitFinalizer } from './capture-quit';
 import { guardedHandle, senderHasRole, trustedOrigins } from './ipc-guard';
 import { isTrustedSenderUrl } from '../shared/ipc-validation';
+
+/** The status the windows get when the utility stops (the iPhone module turned off). */
+const offStatus = (): CaptureStatus => ({
+  state: 'idle',
+  target: null,
+  link: null,
+  endpoint: null,
+  lastError: null,
+  device: null,
+  stats: emptyCaptureStats(),
+});
 
 export function recordingsDir(): string {
   return join(app.getPath('userData'), 'recordings');
@@ -52,50 +65,63 @@ export function setupCapture() {
   const live = () => (win && !win.isDestroyed() ? win : null);
   /** T411: the editor shows the capture status too (frames go to the output window only). */
   const statusWins = new Set<BrowserWindow>();
-  const host = createCaptureHost(forkCaptureUtility, {
-    makePortPair: () => {
-      const { port1, port2 } = new MessageChannelMain();
-      return [port1, port2];
-    },
-    sendRendererPort: (port) => {
-      const w = live();
-      if (w)
-        w.webContents.postMessage(CHANNELS.capturePort, null, [port as Electron.MessagePortMain]);
-      else (port as Electron.MessagePortMain).close();
-    },
-    onStatus: (s) => {
-      live()?.webContents.send(CHANNELS.captureStatus, s);
-      for (const w of [...statusWins]) {
-        if (w.isDestroyed()) statusWins.delete(w);
-        else if (w !== win) w.webContents.send(CHANNELS.captureStatus, s);
-      }
-    },
-  });
+  const sendStatus = (s: CaptureStatus) => {
+    live()?.webContents.send(CHANNELS.captureStatus, s);
+    for (const w of [...statusWins]) {
+      if (w.isDestroyed()) statusWins.delete(w);
+      else if (w !== win) w.webContents.send(CHANNELS.captureStatus, s);
+    }
+  };
+  const makeHost = () =>
+    createCaptureHost(forkCaptureUtility, {
+      makePortPair: () => {
+        const { port1, port2 } = new MessageChannelMain();
+        return [port1, port2];
+      },
+      sendRendererPort: (port) => {
+        const w = live();
+        if (w)
+          w.webContents.postMessage(CHANNELS.capturePort, null, [port as Electron.MessagePortMain]);
+        else (port as Electron.MessagePortMain).close();
+      },
+      onStatus: sendStatus,
+    });
+  /**
+   * Decision 0042 §4: no utility while the iPhone module is off (no discovery, nothing can
+   * connect); `setEnabled` starts / stops it. Off until main has read the project's modules.
+   */
+  let host: CaptureHost | null = null;
+  const need = (): CaptureHost => {
+    if (!host) throw new Error('the iPhone module is disabled (project.json settings.modules)');
+    return host;
+  };
   guardedHandle(ipcMain, CHANNELS.captureList, async (_e, opts: unknown) => {
     const includeWifi =
       typeof opts === 'object' &&
       opts !== null &&
       (opts as { includeWifi?: unknown }).includeWifi === true;
-    return (await host.request({ type: 'list', includeWifi })) as CaptureCandidate[];
+    return (await need().request({ type: 'list', includeWifi })) as CaptureCandidate[];
   });
   guardedHandle(ipcMain, CHANNELS.captureConnect, async (_e, target: unknown) => {
-    await host.request({ type: 'connect', target: assertCaptureTarget(target) });
+    await need().request({ type: 'connect', target: assertCaptureTarget(target) });
   });
   guardedHandle(ipcMain, CHANNELS.captureDisconnect, async () => {
-    await host.request({ type: 'disconnect' });
+    await need().request({ type: 'disconnect' });
   });
   guardedHandle(ipcMain, CHANNELS.captureConfigure, async (_e, settings: unknown) => {
-    await host.request({ type: 'configure', settings: assertStreamSettings(settings) });
+    await need().request({ type: 'configure', settings: assertStreamSettings(settings) });
   });
   guardedHandle(ipcMain, CHANNELS.captureRecordStart, async (_e, opts: unknown) => {
     const o = (typeof opts === 'object' && opts !== null ? opts : {}) as { maxSeconds?: unknown };
     const maxSeconds = assertMaxSeconds(o.maxSeconds);
-    return (await host.request({ type: 'record-start', maxSeconds })) as RecordingStatus;
+    return (await need().request({ type: 'record-start', maxSeconds })) as RecordingStatus;
   });
   guardedHandle(ipcMain, CHANNELS.captureRecordStop, async () => {
-    return (await host.request({ type: 'record-stop' })) as RecordingStatus;
+    return (await need().request({ type: 'record-stop' })) as RecordingStatus;
   });
   guardedHandle(ipcMain, CHANNELS.captureRecordings, async () => {
+    // the Assets panel lists them too: none while the iPhone module is off (not an error)
+    if (!host) return [] as RecordingInfo[];
     return (await host.request({ type: 'recordings-list' })) as RecordingInfo[];
   });
   guardedHandle(ipcMain, CHANNELS.capturePlay, async (_e, req: unknown) => {
@@ -104,16 +130,19 @@ export function setupCapture() {
       loop?: unknown;
     };
     const file = assertRecordingFile(o.file);
-    return (await host.request({ type: 'play', file, loop: o.loop === true })) as PlaybackStatus;
+    return (await need().request({ type: 'play', file, loop: o.loop === true })) as PlaybackStatus;
   });
   guardedHandle(ipcMain, CHANNELS.capturePlayStop, async () => {
-    return (await host.request({ type: 'play-stop' })) as PlaybackStatus;
+    return (await need().request({ type: 'play-stop' })) as PlaybackStatus;
   });
   guardedHandle(ipcMain, CHANNELS.capturePlayPause, async (_e, paused: unknown) => {
-    return (await host.request({ type: 'play-pause', paused: paused === true })) as PlaybackStatus;
+    return (await need().request({
+      type: 'play-pause',
+      paused: paused === true,
+    })) as PlaybackStatus;
   });
   guardedHandle(ipcMain, CHANNELS.capturePlaySeek, async (_e, index: unknown) => {
-    return (await host.request({
+    return (await need().request({
       type: 'play-seek',
       index: assertFrameIndex(index),
     })) as PlaybackStatus;
@@ -123,19 +152,42 @@ export function setupCapture() {
     if (!isTrustedSenderUrl(e.senderFrame?.url ?? '', trustedOrigins())) return;
     if (!senderHasRole(e.sender, ['output'])) return;
     if (e.sender !== live()?.webContents) return; // only the frame consumer (output window)
-    host.attachRenderer();
+    host?.attachRenderer();
   });
-  installQuitFinalizer(app, host);
+  installQuitFinalizer(app, {
+    request: (body) => (host ? host.request(body) : Promise.resolve(undefined)),
+    dispose: () => host?.dispose(),
+  });
   return {
     /** The window whose page consumes the frames (T411: the output window). */
     attachWindow(w: BrowserWindow): void {
       win = w;
-      w.webContents.on('did-finish-load', () => host.attachRenderer());
+      w.webContents.on('did-finish-load', () => host?.attachRenderer());
     },
     /** Another window that only shows the status (T411: the editor). */
     addStatusWindow(w: BrowserWindow): void {
       statusWins.add(w);
       w.on('closed', () => statusWins.delete(w));
+    },
+    /** Decision 0042 §4: start the utility (the iPhone module is on) or stop it (off). */
+    setEnabled(on: boolean): void {
+      if (on && !host) {
+        host = makeHost();
+        const w = live();
+        if (w && !w.webContents.isLoading()) host.attachRenderer();
+        return;
+      }
+      if (on || !host) return;
+      const h = host;
+      host = null;
+      // a recording in progress is closed first (as on quit), at most 2 s
+      const stopped = h.request({ type: 'record-stop' }).then(
+        () => undefined,
+        () => undefined,
+      );
+      const timeout = new Promise<void>((r) => setTimeout(r, 2000));
+      void Promise.race([stopped, timeout]).then(() => h.dispose());
+      sendStatus(offStatus());
     },
   };
 }

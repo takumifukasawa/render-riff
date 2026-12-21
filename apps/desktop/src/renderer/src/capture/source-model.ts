@@ -92,35 +92,6 @@ export function clipPositionMs(p: PlaybackStatus, clip: RecordingInfo | undefine
   return (i * 1000) / 30;
 }
 
-export type SourceChip = { text: string; tone: 'idle' | 'ok' | 'warn' | 'error'; detail?: string };
-
-/**
- * The header chip: "Source: Live", "Source: Clip ▶ 0:12" (paused: "Source: Clip paused 0:12"),
- * "Source: none". The live link's state words come with it while it is not connected.
- */
-export function sourceChip(
-  s: CaptureStatus | null,
-  recordings: readonly RecordingInfo[],
-): SourceChip {
-  const kind = sourceOf(s);
-  if (kind === 'clip' && s?.playback) {
-    const p = s.playback;
-    const clip = recordings.find((c) => c.file === p.file);
-    const at = formatElapsed(clipPositionMs(p, clip));
-    return {
-      text: `Source: Clip ${p.paused ? 'paused' : '▶'} ${at}`,
-      tone: 'ok',
-      ...(p.file ? { detail: p.file } : {}),
-    };
-  }
-  if (kind === 'live' && s) {
-    if (s.state === 'connected')
-      return { text: 'Source: Live', tone: s.lastError ? 'error' : 'ok' };
-    return { text: `Source: Live (${s.state})`, tone: s.lastError ? 'error' : 'warn' };
-  }
-  return { text: 'Source: none', tone: 'idle' };
-}
-
 /** "0:05 / 0:12 · 150/360 · loop 2" for the panel's position readout; "stopped" without a clip. */
 export function playbackText(
   p: PlaybackStatus | undefined,

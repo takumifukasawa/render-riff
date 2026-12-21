@@ -5,7 +5,6 @@ import {
   pickClip,
   playbackControls,
   playbackText,
-  sourceChip,
   sourceOf,
   sourceSteps,
 } from './source-model';
@@ -117,23 +116,6 @@ describe('source (U08): what feeds the frames', () => {
     expect(clipPositionMs(playback(), CLIPS[0])).toBe((12_000 * 59) / 120);
     expect(clipPositionMs(playback({ index: -1 }), CLIPS[0])).toBe(0);
     expect(clipPositionMs(playback({ index: 30 }), undefined)).toBe(1000);
-  });
-
-  it('header chip: Source: Live / Clip ▶ m:ss / Clip paused m:ss / none', () => {
-    expect(sourceChip(null, [])).toEqual({ text: 'Source: none', tone: 'idle' });
-    expect(sourceChip(status({ state: 'connected' }), []).text).toBe('Source: Live');
-    expect(sourceChip(status({ state: 'reconnecting' }), [])).toMatchObject({
-      text: 'Source: Live (reconnecting)',
-      tone: 'warn',
-    });
-    expect(sourceChip(status({ playback: playback() }), CLIPS)).toEqual({
-      text: 'Source: Clip ▶ 0:05',
-      tone: 'ok',
-      detail: 'b.rrclip',
-    });
-    expect(sourceChip(status({ playback: playback({ paused: true }) }), CLIPS).text).toBe(
-      'Source: Clip paused 0:05',
-    );
   });
 
   it('panel readout: state, position / length, frame, loop', () => {

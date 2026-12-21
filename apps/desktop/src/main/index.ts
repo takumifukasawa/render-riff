@@ -4,6 +4,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { recordingsDir, setupCapture } from './capture-ipc';
+import { createModuleGate, onModuleGateChange, setModuleGateConfig } from './module-gate';
+import { registerModulesIpc } from './modules-ipc';
 import { setupCompiler } from './compiler-ipc';
 import {
   installDevScreenshot,
@@ -58,6 +60,7 @@ import { loadPlaySettings, registerPlaySettingsIpc } from './play-settings-ipc';
 import { installSpikeOneEngine, isSpikeOneEngine } from './spike-one-engine';
 import {
   installScripts,
+  readProjectModules,
   registerScriptScheme,
   trustAllFromEnv,
   watchdogMsFromEnv,
@@ -67,7 +70,7 @@ import { scriptOpenHost } from './script-open-host';
 import { createScriptGate, readTrustStore } from './script-safety';
 import { smokeScript } from './script-transform';
 import { createProjectTypes, refreshProjectTypes, smokeTypes } from './script-types';
-import { activeModules, createBuiltinModuleRegistry } from '@render-riff/scene';
+import { activeModules, createBuiltinModuleRegistry, IPHONE_MODULE } from '@render-riff/scene';
 import { apiEndpointEnabled } from './api/enable';
 import { setupExternalApi, type ExternalApi } from './api/setup';
 import {
@@ -129,6 +132,8 @@ if (isBackgroundMode(process.env) && process.platform === 'darwin') {
 for (const sw of backgroundSwitches(process.env)) app.commandLine.appendSwitch(sw);
 
 let capture: ReturnType<typeof setupCapture> | null = null;
+/** Decision 0042 §5: which modules are off (the project's settings.modules). */
+const moduleGate = createModuleGate();
 /** SB05: the project scripts' trust prompt, watchdog and crash-loop breaker (after ready). */
 let scriptSafety: ScriptSafety | null = null;
 /** AI01 (decision 0021): the external API (null = off: packaged / e2e unless asked). */
@@ -442,6 +447,7 @@ function installMenu(): void {
           onClearRecent: () => void updateProjects(clearRecentProjects).then(() => recentChanged()),
           onRunScripts: () => void scriptSafety?.resume(),
         },
+        moduleGate.inactive,
       ),
     ),
   );
@@ -489,6 +495,15 @@ void app.whenReady().then(async () => {
   recentChanged(); // RV01: the menu's Open Recent fills in once the folders are probed
   installMidiPermission(session.defaultSession, process.env['ELECTRON_RENDERER_URL']);
   capture = setupCapture();
+  // decision 0042: the project's modules decide the iPhone utility, the panels and Window > Panels
+  onModuleGateChange(moduleGate, (inactive) => {
+    capture?.setEnabled(!inactive.includes(IPHONE_MODULE));
+    installMenu();
+  });
+  const modulesRead = readProjectModules(projectRoot(), (l) => console.log(l))
+    .catch(() => undefined)
+    .then((raw) => setModuleGateConfig(moduleGate, raw));
+  registerModulesIpc(moduleGate, modulesRead, () => live('editor'));
   // SB04: the project's type definitions (`.render-riff/types`, tsconfig.json): written on open,
   // when the enabled modules change (`scripts:begin`) and by `project.writeTypes`
   const projectTypes = createProjectTypes({
@@ -525,6 +540,8 @@ void app.whenReady().then(async () => {
       ...(watchdogMs !== undefined ? { watchdogMs } : {}),
     },
     scriptOpenHost(),
+    // decision 0042 §5: every read of settings.modules updates main's module gate
+    (raw) => setModuleGateConfig(moduleGate, raw),
   ).safety;
   createWindows();
   // macOS: clicking the Dock icon brings back a closed editor / output window

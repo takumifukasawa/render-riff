@@ -134,9 +134,10 @@ test('shortened chips keep the label and the state, the full text is the tooltip
   const header = editor.getByTestId('header');
   await setWidth(hook, 1800);
   await expect(header.getByTestId('chip-midi')).toHaveText(/^MIDI: \S/);
-  // find a width where the chips are short and every one still shows (no More button)
+  // find a width where the chips are short and every one still shows (no More button); decision
+  // 0042 took the Source / iPhone chips out of a healthy header, so the rest shorten later (< 1000)
   let found = false;
-  for (let w = 1500; w >= 1000 && !found; w -= 50) {
+  for (let w = 1500; w >= 760 && !found; w -= 50) {
     await setWidth(hook, w);
     await editor.waitForTimeout(150);
     const l = await look(editor);

@@ -186,6 +186,14 @@ export interface ProjectApi {
   removeRecent(path: string): Promise<RecentProject[]>;
   /** RV01: the recent list changed in main (menu Remove Missing / Clear Recent). Returns unsubscribe. */
   onRecentChanged(cb: (recent: RecentProject[]) => void): () => void;
+  /**
+   * Decision 0042 §5: the modules that are off (project.json `settings.modules`, main's view);
+   * a plugin's panel and header chip go away while its module is in the list.
+   */
+  modules: {
+    inactive(): Promise<string[]>;
+    onInactiveChanged(cb: (inactive: string[]) => void): () => void;
+  };
   /** PB02: the Project panel's file operations (main writes; paths relative to the project). */
   files: ProjectFilesApi;
   /**

@@ -163,6 +163,10 @@ Every stage added its controls to one operator row under the editor (`layout/Ope
 - **Rejected:** a "Scene" row in the Hierarchy that opens these settings in the Inspector (fullpass / lighting / shadow / sdf are live values that are not saved with the scene, and under Scene they read as saved); keeping the sections in the empty Inspector (what the Inspector shows would not follow the selection).
 - **Design reference:** `screen-details-empty` is the guide line; the new `screen-settings` frame shows the ten sections folded (open, they are taller than a frame).
 
+## Amendment (user, 2026-12-21): plugin UI in the plugin's panel (decision 0042)
+- **Adopted:** [0042](0042-plugin-ui-in-own-panel.md) replaces U08's header Source chip and V02's Record in the Show capture bar. The capture bar under the code is gone; the Source panel is titled iPhone and holds the link state, Record / Stop rec, the input, playback and recordings. The header shows `iPhone:` only when the link has an error or is reconnecting (a button that opens the panel). While a plugin is off (project.json `settings.modules`) its panel, Window > Panels item and header chip are gone.
+- **Rejected:** see 0042.
+
 ## Amendment (user, 2026-12-21): MIDI has its own panel, out of Settings
 - **Adopted:** the MIDI section moves from the Settings panel to a MIDI panel, a tab of the right-hand group after Settings (`midi/MidiPanel.tsx`; `inspector-model.ts` `SECTION_PLACE.midi = 'midi'`, `midiSections()`). MIDI is a plugin module (`render-riff/midi`, decision 0022), not an app or project setting. A saved dock without the MIDI tab gets it like Settings (`MIGRATED_PANELS`); the narrow rail lists it after Settings. What happens to the panel while the module is disabled follows decision 0042 (a plugin's UI lives in its own panel, offered only while the module is enabled).
 - **Rejected:** keep MIDI as a Settings section (it is a module's UI; Settings is the app and the project).

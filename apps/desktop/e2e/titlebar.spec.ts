@@ -78,7 +78,6 @@ for (const layout of ['production', 'show'] as const) {
         'header-restart',
         'panic-bypass',
         'panic-black',
-        'chip-source',
       ])
         expect(await region(editor, id), id).toBe('no-drag');
       // a click on a control still works (the other layout's tab switches, WS01)

@@ -221,18 +221,18 @@ test('V02: Show sizes: every target of the Show window (header, code panel, deck
   await expect(editor.getByTestId('header')).toHaveAttribute('data-variant', 'slim');
   expect(await smallTargets(editor)).toEqual([]);
   // the layout switch and the panics are counted (not skipped as invisible); U08: the transport
-  // left the header for the Source panel
+  // left the header for the iPhone panel
   for (const id of ['header-layout', 'panic-bypass', 'panic-black'])
     expect((await editor.getByTestId(id).boundingBox())!.height, id).toBeGreaterThanOrEqual(18);
 });
 
-test('U08: Window > Panels > Source opens it in Show (beside the deck, no layout switch), targets >= 18 px', async ({
+test('U08 / decision 0042: Window > Panels > iPhone opens it in Show (beside the deck, no layout switch) with Record, targets >= 18 px', async ({
   hook,
 }) => {
   const { editor } = hook;
   const panel = editor.locator('[data-slot="source-panel"]');
   // Show does not place it by default
-  await expect(dockTab(editor, 'Source')).toHaveCount(0);
+  await expect(dockTab(editor, 'iPhone')).toHaveCount(0);
   try {
     await menuShowPanel(hook, 'source');
     await expect(panel).toBeVisible();
@@ -243,15 +243,19 @@ test('U08: Window > Panels > Source opens it in Show (beside the deck, no layout
     const p = (await panel.boundingBox())!;
     expect(p.x).toBeGreaterThanOrEqual(d.x + d.width - 1);
     expect(p.y + p.height).toBeGreaterThan(d.y);
+    // V02 replaced (decision 0042 §6): Record / Stop rec and the elapsed time are here
+    await expect(panel.getByTestId('source-record')).toHaveText(/^(Record|Stop rec)$/);
+    await expect(panel.locator('[data-slot="rec-elapsed"]')).toBeVisible();
+    await expect(panel.getByTestId('source-link')).toBeVisible();
     for (const id of ['source-input-live', 'source-input-clip', 'source-input-none'])
       await expect(panel.getByTestId(id), id).toBeVisible();
     await expect(panel.getByTestId('source-play')).toBeVisible();
     expect(await smallTargets(editor)).toEqual([]);
   } finally {
-    // leave the Show dock as found: close the Source tab again
-    const tab = dockTab(editor, 'Source');
+    // leave the Show dock as found: close the iPhone tab again
+    const tab = dockTab(editor, 'iPhone');
     if ((await tab.count()) > 0) await tab.locator('.dv-default-tab-action').click();
-    await expect(dockTab(editor, 'Source')).toHaveCount(0);
+    await expect(dockTab(editor, 'iPhone')).toHaveCount(0);
     await expect(deck(editor)).toBeVisible();
   }
 });
@@ -259,35 +263,21 @@ test('U08: Window > Panels > Source opens it in Show (beside the deck, no layout
 test('V02: no developer readouts in Show; Production keeps them', async ({ hook }) => {
   const { editor } = hook;
   const status = editor.locator('[data-slot="engine-status"]');
-  const bar = editor.locator('[data-slot="capture-controls"]');
-  // Show: no fps / particle count over the code, no capture debug link, clip list or seek
+  // Show: no fps / particle count over the code; decision 0042: no capture bar under the code
+  // (Record and the link are in the iPhone panel) and no iPhone / Source chip while the link is fine
   await expect(status).toHaveCount(0);
-  for (const slot of [
-    'capture-conn',
-    'capture-conn-detail',
-    'play-seek',
-    'play-state',
-    'play-pause',
-  ])
-    await expect(bar.locator(`[data-slot="${slot}"]`), slot).toHaveCount(0);
-  await expect(bar.getByRole('combobox', { name: 'Recorded clip' })).toHaveCount(0);
-  // what a performer needs stays: recording (start / stop, elapsed) here, the iPhone link in the header
-  await expect(bar.getByRole('button', { name: /^(Record|Stop rec)$/ })).toBeVisible();
-  await expect(bar.locator('[data-slot="rec-elapsed"]')).toBeVisible();
-  // UI12: a narrow header shortens a chip to its label; the full text is its tooltip
-  await expect(editor.getByTestId('chip-iphone')).toHaveAttribute('data-tip', /^iPhone: /);
-  await expect(editor.getByTestId('chip-source')).toHaveAttribute('data-tip', /^Source: /);
+  await expect(editor.locator('[data-slot="capture-controls"]')).toHaveCount(0);
+  await expect(editor.getByTestId('chip-source')).toHaveCount(0);
+  await expect(editor.getByTestId('chip-iphone')).toHaveCount(0);
   await toLayout(editor, 'production');
   try {
     // the readouts are drawn over the Code panel: an earlier spec in the shared app may have left
     // another tab of its group in front (scene-render / inspector activate the Scene view)
     await activateTab(editor, 'Code');
     await expect(status).toHaveText(/fps · [\d,]+ particles/);
-    await expect(bar.locator('[data-slot="capture-conn"]')).toBeVisible();
-    // U08: the clip list and seek are the Source panel's (left group), not the capture bar's
-    for (const slot of ['play-seek', 'play-state', 'play-pause'])
-      await expect(bar.locator(`[data-slot="${slot}"]`), slot).toHaveCount(0);
-    await expect(dockTab(editor, 'Source')).toBeVisible();
+    await expect(editor.locator('[data-slot="capture-controls"]')).toHaveCount(0);
+    // the iPhone panel (link, Record, clip list, seek) is in the left group
+    await expect(dockTab(editor, 'iPhone')).toBeVisible();
   } finally {
     await toLayout(editor, 'show');
   }

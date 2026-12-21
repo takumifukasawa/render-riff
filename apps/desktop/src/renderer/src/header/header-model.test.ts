@@ -9,8 +9,10 @@ import {
   chipRank,
   shortChipText,
   failureChip,
+  iphoneAlertChip,
   LAYOUT_SET_COMMAND,
   layoutTabs,
+  midiAlertChip,
   midiChip,
   scriptsChip,
   outputChip,
@@ -68,6 +70,31 @@ describe('header chips (U04): always text, the tone only adds to it', () => {
       text: 'iPhone: disconnected',
       tone: 'error',
       detail: 'link closed',
+    });
+  });
+
+  it('iPhone in the header only when the link needs a look (decision 0042)', () => {
+    expect(iphoneAlertChip(null)).toBeNull();
+    expect(iphoneAlertChip(capture())).toBeNull();
+    expect(iphoneAlertChip(capture({ state: 'connected', link: 'usb' }))).toBeNull();
+    expect(iphoneAlertChip(capture({ state: 'connecting' }))).toBeNull();
+    expect(iphoneAlertChip(capture({ state: 'reconnecting', link: 'usb' }))?.text).toBe(
+      'iPhone: reconnecting',
+    );
+    expect(iphoneAlertChip(capture({ lastError: 'link closed' }))).toMatchObject({
+      text: 'iPhone: disconnected',
+      tone: 'error',
+    });
+  });
+
+  it('MIDI in the header only when it needs a look (decision 0042)', () => {
+    expect(midiAlertChip(null)).toBeNull();
+    expect(midiAlertChip(midi('ready', 1))).toBeNull();
+    expect(midiAlertChip(midi('ready', 0))).toBeNull();
+    expect(midiAlertChip(midi('disabled'))).toBeNull();
+    expect(midiAlertChip(midi('unavailable'))).toMatchObject({
+      text: 'MIDI: unavailable',
+      tone: 'error',
     });
   });
 

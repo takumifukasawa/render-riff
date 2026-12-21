@@ -8,6 +8,8 @@ import type { PreloadApi } from '../../../../shared/preload-api';
 import { SCRIPT_HEARTBEAT_MS, type ScriptLoadPurpose } from '../../../../shared/script-safety';
 import {
   iphoneInput,
+  isModuleActive,
+  MIDI_MODULE,
   moduleRegistry,
   setIphoneSource,
   setScriptWarnSink,
@@ -25,12 +27,15 @@ import {
 } from '../script-project';
 import { addClientRenderHost, type RenderHost } from '../render-host';
 import type { EngineContext } from './context';
+import type { MidiInput } from '../../midi/midi-input';
 
 export type ScriptsDeps = {
   host: RenderHost;
   /** SB02: the project scripts loader (absent = no project scripts: only the app's modules run). */
   api: PreloadApi['scripts'] | undefined;
   setInterval?: ((cb: () => void, ms: number) => unknown) | undefined;
+  /** Decision 0042 §4: opened / closed with the `render-riff/midi` module at each script load. */
+  midi?: Pick<MidiInput, 'setEnabled'> | undefined;
 };
 
 export type ScriptsFeature = {
@@ -54,7 +59,11 @@ export function createScripts(ctx: EngineContext, deps: ScriptsDeps): ScriptsFea
         sceneRegistry: appSceneRegistry, // SB03
         ...(api.moduleConfig ? { moduleConfig: () => api.moduleConfig!() } : {}), // SC04
         playing: () => ctx.playing,
-        emit: (e) => endpoint.emit({ type: 'scripts.state', ...e }),
+        emit: (e) => {
+          endpoint.emit({ type: 'scripts.state', ...e });
+          // the module config was just applied to the registry (SC04)
+          deps.midi?.setEnabled(isModuleActive(moduleRegistry, MIDI_MODULE));
+        },
       })
     : null;
   // SC01 (decision 0022 D): the iPhone module (`render-riff/iphone`) reads the phone from the

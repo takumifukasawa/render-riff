@@ -256,6 +256,7 @@ export type MidiSource = Pick<
   | 'cancelLearn'
   | 'resetMapping'
   | 'receive'
+  | 'setEnabled'
 >;
 
 /** Functions applied through host user pipelines (T409 post, T414 surface). */
@@ -849,6 +850,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     host: d.host,
     api: d.scripts,
     setInterval: d.setInterval,
+    midi: d.midi,
   });
   const { scripts, scriptProject } = scriptsFeature;
   // TL08: the main director's clock, the timeline layer, Edit Preview (engine-service/timeline.ts)

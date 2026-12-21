@@ -14,6 +14,11 @@
 //    Trails lane (Throttle 0, asleep) through a ref(Entity) prop once its `fire` prop turns on in
 //    Play: the lane's alive count goes up from 0 (the VFX dev hook's stats); a burst at a missing
 //    entity every frame does not turn the script off.
+// 0042 (decision 0042 §3 / §4): with `render-riff/iphone` off in project.json the editor has no
+//    iPhone UI: no iPhone tab in the dock (Production or Show), no Window > Panels item, a
+//    `panel.show` of it does nothing, no header iPhone chip; main runs no capture utility (connect
+//    rejects, the recordings list is empty). The entry removed and Play (the scripts read it again):
+//    the iPhone tab is back.
 // SC04 (decision 0022 D): project.json `settings.modules` switches a plugin off ({"enabled": false});
 //    its types leave `.render-riff/types/`, a project script importing it gets the import
 //    diagnostic at Play, the Inspector's read-only Modules list shows it disabled; the entry gone
@@ -34,6 +39,7 @@ import { seedSketchRoot } from './sketch-root';
 import {
   activateTab,
   addIphone,
+  dockTab,
   openInspector,
   openSettings,
   play,
@@ -834,6 +840,70 @@ const MIDI_USER = [
   '',
 ].join('\n');
 
+test('0042: project.json disables the iphone module: no iPhone tab, menu item, panel.show or header chip; no capture', async () => {
+  test.setTimeout(240_000);
+  const root = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-0042-')));
+  writeFileSync(
+    join(root, 'project.json'),
+    PROJECT_JSON({ 'render-riff/iphone': { enabled: false } }),
+  );
+  const launched = await launchApp({ sketchRoot: root });
+  const { hook } = launched;
+  const { editor } = hook;
+  const panel = editor.locator('[data-slot="source-panel"]');
+  /** The `panel.show` the menu sends (Window > Panels), straight to the windows. */
+  const sendShowPanel = (id: string) =>
+    hook.app.evaluate(({ webContents }, panelId) => {
+      for (const wc of webContents.getAllWebContents()) wc.send('menu:show-panel', panelId);
+    }, id);
+  const menuHas = (id: string) =>
+    hook.app.evaluate(
+      ({ Menu }, itemId) => Menu.getApplicationMenu()?.getMenuItemById(itemId) != null,
+      `panel:${id}`,
+    );
+  try {
+    await expect
+      .poll(async () => (await scriptsState(hook))?.generation ?? 0, { timeout: 30_000 })
+      .toBeGreaterThan(0);
+    for (const layout of ['production', 'show'] as const) {
+      await toLayout(editor, layout);
+      await expect(dockTab(editor, 'Code'), layout).toBeVisible();
+      await expect(dockTab(editor, 'iPhone'), layout).toHaveCount(0);
+      // Window > Panels: no iPhone item (the other panels are there)
+      expect(await menuHas('source'), layout).toBe(false);
+      expect(await menuHas('console'), layout).toBe(true);
+      // panel.show of it does nothing; the Scene view one sent after it shows that both arrived
+      await sendShowPanel('source');
+      await sendShowPanel('scene-view');
+      await expect(dockTab(editor, 'Scene view'), layout).toHaveClass(/dv-active-tab/);
+      await expect(dockTab(editor, 'iPhone'), layout).toHaveCount(0);
+      await expect(panel, layout).toHaveCount(0);
+      await expect(editor.getByTestId('chip-iphone'), layout).toHaveCount(0);
+      await expect(editor.getByTestId('chip-source'), layout).toHaveCount(0);
+    }
+    // main runs no capture utility: a connect is refused, no recordings are listed
+    const connect = await editor.evaluate(() =>
+      window.api!.capture.connect({ kind: 'auto' }).then(
+        () => 'ok',
+        (e: unknown) => String(e),
+      ),
+    );
+    expect(connect).toMatch(/the iPhone module is disabled/);
+    expect(await editor.evaluate(() => window.api!.capture.listRecordings())).toEqual([]);
+
+    // the entry removed: the next script load (Play) turns it on, the tab is back in Production
+    await toLayout(editor, 'production');
+    writeFileSync(join(root, 'project.json'), PROJECT_JSON());
+    await play(hook);
+    await expect(dockTab(editor, 'iPhone')).toHaveCount(1, { timeout: 30_000 });
+    expect(await menuHas('source')).toBe(true);
+    await stopPlay(hook);
+  } finally {
+    await launched.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('SC04: project.json disables the midi module: types gone, import diagnostic at Play, the list says disabled', async () => {
   test.setTimeout(240_000);
   const root = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-sc04-')));
@@ -860,6 +930,16 @@ test('SC04: project.json disables the midi module: types gone, import diagnostic
     // the module list: midi disabled, iphone on; the project.json note-free
     expect(await midiModule()).toMatchObject({ state: 'disabled', alwaysOn: false });
     expect(readdirSync(types).sort()).toEqual(['iphone.d.ts', 'vfx.d.ts']);
+    // decision 0042: no MIDI panel, no Window > Panels item, no header chip
+    const midiMenuItem = () =>
+      hook.app.evaluate(
+        ({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('panel:midi') != null,
+      );
+    await toLayout(editor, 'production');
+    await expect(dockTab(editor, 'Code')).toBeVisible();
+    await expect(dockTab(editor, 'MIDI')).toHaveCount(0);
+    expect(await midiMenuItem()).toBe(false);
+    await expect(editor.getByTestId('chip-midi')).toHaveCount(0);
 
     // Play: the script that imports it has its import diagnostic (the file stays off)
     await play(hook);
@@ -891,6 +971,9 @@ test('SC04: project.json disables the midi module: types gone, import diagnostic
       .poll(() => readdirSync(types).sort(), { timeout: 15_000 })
       .toEqual(['iphone.d.ts', 'midi.d.ts', 'vfx.d.ts']);
     expect(await importDiagnostic()).toEqual([]);
+    // decision 0042: the MIDI panel and its menu item are back
+    await expect(dockTab(editor, 'MIDI')).toHaveCount(1, { timeout: 30_000 });
+    expect(await midiMenuItem()).toBe(true);
   } finally {
     await launched.close();
     rmSync(root, { recursive: true, force: true });

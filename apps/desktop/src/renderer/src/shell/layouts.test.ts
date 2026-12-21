@@ -13,6 +13,7 @@ import {
   savedDockUsable,
   savedPanelIds,
   tabsOf,
+  withoutPanels,
 } from './layouts';
 
 describe('default layouts (U02, decision 0013)', () => {
@@ -267,5 +268,28 @@ describe('layouts saved before the Settings panel (S4)', () => {
       referencePanel: PANEL_IDS.inspector,
       direction: 'within',
     });
+  });
+});
+
+describe('plugin panels (decision 0042)', () => {
+  const prod = DEFAULT_LAYOUTS.production;
+  const known = (id: string) => (Object.values(PANEL_IDS) as string[]).includes(id);
+  const noSource = panelIdsOf(prod).filter((id) => id !== PANEL_IDS.source);
+
+  it('takes a hidden panel out of the tree, keeping its group', () => {
+    const t = withoutPanels(prod, [PANEL_IDS.source]);
+    expect(panelIdsOf(t)).toEqual(noSource);
+    expect(tabsOf(t)[0]).toMatchObject({ panels: ['project', 'hierarchy'], size: 220 });
+    expect(withoutPanels(prod, [])).toBe(prod);
+  });
+  it('drops a group left empty', () => {
+    const t = withoutPanels(prod, [PANEL_IDS.project, PANEL_IDS.hierarchy, PANEL_IDS.source]);
+    expect(t.children).toHaveLength(2);
+  });
+  it('loads a dock saved while the plugin was off and adds the panel back once on', () => {
+    expect(savedDockUsable(noSource, prod, known)).toBe(true);
+    expect(panelsToMigrate(prod, noSource)).toEqual([PANEL_IDS.source]);
+    expect(panelsToMigrate(prod, noSource, [PANEL_IDS.source])).toEqual([]);
+    expect(panelsToMigrate(withoutPanels(prod, [PANEL_IDS.source]), noSource)).toEqual([]);
   });
 });

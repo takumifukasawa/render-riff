@@ -109,12 +109,16 @@ const DEVELOPER_CONTROLS = [
   'timings-head',
 ];
 
-/** Controls of every layout: the header's panics and the capture bar under the code. */
+/**
+ * Controls of every layout: the header's panics. Decision 0042: no capture bar under the code any
+ * more (Record and the link are the iPhone panel's; Window > Panels opens it in either layout).
+ */
 async function expectSharedControls(editor: Page, where: string) {
   for (const id of HEADER_CONTROLS)
     await expect(editor.getByTestId('header').getByTestId(id), `${where}: ${id}`).toBeVisible();
-  // the capture bar moved under the code (the function switcher is U05's function tabs)
-  await expect(editor.locator('[data-slot="capture-controls"]'), `${where}: capture`).toBeVisible();
+  await expect(editor.locator('[data-slot="capture-controls"]'), `${where}: capture`).toHaveCount(
+    0,
+  );
 }
 
 async function expectInspectorControls(editor: Page) {
@@ -146,7 +150,7 @@ test('every control is reachable in the layout it lives in (Show: deck; Producti
 }) => {
   const { editor } = hook;
   await toLayout(editor, 'show');
-  // Show: the performance deck, the header panics, the capture bar; no inspector, no developer
+  // Show: the performance deck, the header panics; no inspector, no developer
   const deck = editor.getByTestId('show-deck');
   for (const id of DECK_CONTROLS) await expect(deck.getByTestId(id), `show: ${id}`).toBeVisible();
   await expectSharedControls(editor, 'show');
