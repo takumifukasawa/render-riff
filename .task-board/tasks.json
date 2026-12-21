@@ -65,6 +65,24 @@
       "notes": "",
       "created": "2026-12-21T09:15:34.491Z",
       "updated": "2026-12-21T09:15:34.491Z"
+    },
+    {
+      "id": "tmxxf7x5i4zy2",
+      "number": 8,
+      "title": "customeasingのプルダウン",
+      "status": "todo",
+      "notes": "",
+      "created": "2026-12-21T15:19:34.805Z",
+      "updated": "2026-12-21T15:19:34.805Z"
+    },
+    {
+      "id": "tmxxfbpo8ypnh",
+      "number": 9,
+      "title": "render graph、数字が変わるたびに列のwidth?が変わってる",
+      "status": "todo",
+      "notes": "",
+      "created": "2026-12-21T15:22:31.736Z",
+      "updated": "2026-12-21T15:22:31.736Z"
     }
   ]
 }
