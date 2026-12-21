@@ -9,7 +9,13 @@ import {
   validateGraph,
 } from '../graph';
 import { fakeDevice } from '../testing/fake-gpu';
-import { DEFAULT_BLOOM_SETTINGS, bloomLevelCount, type BloomSettings } from './bloom';
+import {
+  BLOOM_COMBINE_WGSL,
+  BLOOM_DOWNSAMPLE_WGSL,
+  DEFAULT_BLOOM_SETTINGS,
+  bloomLevelCount,
+  type BloomSettings,
+} from './bloom';
 import { clearPass } from './clear';
 import { declarePost, POST_NAMES } from './post';
 import { bloomLevelWeights, BLOOM_MAX_LEVELS } from './post-math';
@@ -204,6 +210,23 @@ describe('dynamic resolution in the post chain (T419b)', () => {
   });
   it('256x144 at scale 0.5 draws exactly what a native 128x72 view draws', () => {
     expect(viewports({ activeScale: 0.5 })).toEqual(viewports({ width: 128, height: 72 }));
+  });
+  it('T419R: the bloom active-size uniforms are written only when the rect changed', () => {
+    const { frame, writes } = setup({ enabled: true }, {}, {});
+    const bloomActs = () => writes().filter(([l]) => l.startsWith('bloom active')).length;
+    frame();
+    expect(bloomActs()).toBeGreaterThan(0);
+    frame();
+    expect(bloomActs()).toBe(0);
+  });
+  it('T419R: with the full rect, bloom downsample / combine run the pre-T419 bilinear taps verbatim', () => {
+    // the pre-T419 expressions (pixel-identical off path): uv +- one source texel, clamp-to-edge
+    expect(BLOOM_DOWNSAMPLE_WGSL).toContain(
+      'textureSampleLevel(src, samp, uv + vec2f(-t.x, -t.y), 0.0).rgb',
+    );
+    expect(BLOOM_COMBINE_WGSL).toContain(
+      'textureSampleLevel(coarse, samp, uv + vec2f(f32(i), f32(j)) * t, 0.0).rgb',
+    );
   });
   it('grade uniform carries the active size per view (T419R: vignette / CA centre on the active rect)', () => {
     const grade = (o: Parameters<typeof setup>[2]) => {

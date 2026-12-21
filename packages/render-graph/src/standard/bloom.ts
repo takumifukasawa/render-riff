@@ -91,7 +91,8 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
 }
 `;
 
-const DOWNSAMPLE_WGSL = /* wgsl */ `
+/** Exported for post.test.ts (T419R: the full-rect branch keeps the pre-T419 taps). */
+export const BLOOM_DOWNSAMPLE_WGSL = /* wgsl */ `
 ${POST_COMMON_WGSL}
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
@@ -105,6 +106,18 @@ fn tap(px: vec2f) -> vec3f {
 
 @fragment
 fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+  let s = vec2u(textureDimensions(src));
+  let d = vec2f(max(vec2u(1u), s >> vec2u(1u)));
+  if (all(act.xy == vec2f(s)) && all(act.zw == d)) {
+    // full rect (T419R): the pre-T419 taps verbatim, so the off path stays pixel-identical
+    let uv = pos.xy / d;
+    let t = 1.0 / vec2f(s);
+    let c = textureSampleLevel(src, samp, uv + vec2f(-t.x, -t.y), 0.0).rgb
+          + textureSampleLevel(src, samp, uv + vec2f( t.x, -t.y), 0.0).rgb
+          + textureSampleLevel(src, samp, uv + vec2f(-t.x,  t.y), 0.0).rgb
+          + textureSampleLevel(src, samp, uv + vec2f( t.x,  t.y), 0.0).rgb;
+    return vec4f(c * 0.25, 1.0);
+  }
   let p = pos.xy / act.zw * act.xy; // in source texels
   // four bilinear taps on texel corners = the mean of a 4x4 box
   let c = tap(p + vec2f(-1.0, -1.0))
@@ -137,7 +150,7 @@ fn blur(pos: vec2f, dir: vec2i) -> vec4f {
 @fragment fn fsV(@builtin(position) pos: vec4f) -> @location(0) vec4f { return blur(pos.xy, vec2i(0, 1)); }
 `;
 
-const COMBINE_WGSL = /* wgsl */ `
+export const BLOOM_COMBINE_WGSL = /* wgsl */ `
 ${POST_COMMON_WGSL}
 struct Comb { weight: f32, coarse: f32, _a: f32, _b: f32 };
 @group(0) @binding(0) var fine: texture_2d<f32>;
@@ -153,14 +166,27 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   var c = u.weight * textureLoad(fine, vec2i(pos.xy), 0).rgb;
   if (u.coarse > 0.0) {
     // 3x3 tent on the coarser level (bilinear taps one coarse texel apart)
-    let p = pos.xy / act.xy * act.zw; // in coarse texels
     let dims = vec2f(textureDimensions(coarse));
+    let fineDims = vec2f(textureDimensions(fine));
     var up = vec3f(0.0);
-    for (var j = -1; j <= 1; j++) {
-      for (var i = -1; i <= 1; i++) {
-        let w = f32((2 - abs(i)) * (2 - abs(j))) / 16.0;
-        let uv = rrActiveUv(p + vec2f(f32(i), f32(j)), act.zw, dims);
-        up += w * textureSampleLevel(coarse, samp, uv, 0.0).rgb;
+    if (all(act.xy == fineDims) && all(act.zw == dims)) {
+      // full rect (T419R): the pre-T419 taps verbatim, so the off path stays pixel-identical
+      let uv = pos.xy / fineDims;
+      let t = 1.0 / dims;
+      for (var j = -1; j <= 1; j++) {
+        for (var i = -1; i <= 1; i++) {
+          let w = f32((2 - abs(i)) * (2 - abs(j))) / 16.0;
+          up += w * textureSampleLevel(coarse, samp, uv + vec2f(f32(i), f32(j)) * t, 0.0).rgb;
+        }
+      }
+    } else {
+      let p = pos.xy / act.xy * act.zw; // in coarse texels
+      for (var j = -1; j <= 1; j++) {
+        for (var i = -1; i <= 1; i++) {
+          let w = f32((2 - abs(i)) * (2 - abs(j))) / 16.0;
+          let uv = rrActiveUv(p + vec2f(f32(i), f32(j)), act.zw, dims);
+          up += w * textureSampleLevel(coarse, samp, uv, 0.0).rgb;
+        }
       }
     }
     c += up;
@@ -232,11 +258,14 @@ export function createBloomPass<V = unknown>(o: BloomPassOptions): GraphPass<V> 
     written: new Map<number, number>(),
     /** T419b: the active-size uniform of each (view, draw). */
     acts: new Map<string, GPUBuffer>(),
+    /** T419R: the last values written to each `acts` buffer (no write while unchanged). */
+    actVals: new Map<string, string>(),
   };
   const reset = (device: GPUDevice | null) => {
     s.pre?.destroy();
     for (const b of s.acts.values()) b.destroy();
     s.acts = new Map();
+    s.actVals = new Map();
     for (const set of s.comb.values()) for (const b of set) b.destroy();
     s.device = device;
     s.pipes = null;
@@ -296,10 +325,10 @@ export function createBloomPass<V = unknown>(o: BloomPassOptions): GraphPass<V> 
     };
     s.pipes = {
       prefilter: make('prefilter', PREFILTER_WGSL, layouts.pre),
-      downsample: make('downsample', DOWNSAMPLE_WGSL, layouts.sample1),
+      downsample: make('downsample', BLOOM_DOWNSAMPLE_WGSL, layouts.sample1),
       blurH: make('blur h', BLUR_SHADER, layouts.load1, 'fsH'),
       blurV: make('blur v', BLUR_SHADER, layouts.load1, 'fsV'),
-      combine: make('combine', COMBINE_WGSL, layouts.combine),
+      combine: make('combine', BLOOM_COMBINE_WGSL, layouts.combine),
       layouts,
     };
     return s.pipes;
@@ -359,7 +388,11 @@ export function createBloomPass<V = unknown>(o: BloomPassOptions): GraphPass<V> 
           usage: UNIFORM_COPY_DST,
         })),
       );
-    device.queue.writeBuffer(buf, 0, new Float32Array([a.width, a.height, b.width, b.height]));
+    const v = `${a.width},${a.height},${b.width},${b.height}`;
+    if (s.actVals.get(key) !== v) {
+      s.actVals.set(key, v);
+      device.queue.writeBuffer(buf, 0, new Float32Array([a.width, a.height, b.width, b.height]));
+    }
     return buf;
   };
   const draw = (
