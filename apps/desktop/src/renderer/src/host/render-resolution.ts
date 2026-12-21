@@ -12,6 +12,12 @@ export const RENDER_RESOLUTION_PRESETS = ['720p', '1080p', '4k', 'native'] as co
 export type RenderResolutionPreset = (typeof RENDER_RESOLUTION_PRESETS)[number];
 export const DEFAULT_RENDER_RESOLUTION: RenderResolutionPreset = '1080p';
 
+/**
+ * T419a: dynamic resolution on / off, set with `param.set` (boolean, default off). Applies to the
+ * Game view and the output window only; the Scene view always renders at scale 1.0.
+ */
+export const DYNAMIC_RESOLUTION_PARAM = 'render.dynamicResolution';
+
 export interface Size {
   width: number;
   height: number;

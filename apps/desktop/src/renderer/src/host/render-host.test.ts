@@ -20,6 +20,8 @@ import {
   afterNextGraphFrameRenderHost,
   graphJSONRenderHost,
   setRenderResolutionRenderHost,
+  setDynamicResolutionRenderHost,
+  DYN_RES_APPLIED,
   resetFailedPassesRenderHost,
   restartClockRenderHost,
   setTimelineRenderHost,
@@ -425,7 +427,7 @@ describe('RenderHost render graph (T404)', () => {
       renderSize: { width: 1920, height: 1080 },
       passes: ['a-opaque', 'b-transparent', ...POST_PASSES, 'post-fallback', 'encode', 'present'],
     });
-    expect(statsRenderHost(host).render).toEqual({
+    expect(statsRenderHost(host).render).toMatchObject({
       preset: '1080p',
       views: [{ name: 'v', width: 1920, height: 1080 }],
     });
@@ -654,5 +656,52 @@ describe('RenderHost render graph (T404)', () => {
     resetFailedPassesRenderHost(host);
     f.tick();
     expect(statsRenderHost(host).failedPasses).toEqual([]);
+  });
+});
+
+describe('dynamic resolution (T419a)', () => {
+  async function withViews() {
+    const { g, f, host } = setup();
+    await acquireDeviceRenderHost(host);
+    const tex = g.context.getCurrentTexture() as unknown as GPUTexture;
+    addClientRenderHost(host, { frame: () => {} });
+    for (const [name, dynamicResolution] of [
+      ['game', true],
+      ['scene', false],
+    ] as const)
+      addViewRenderHost(host, {
+        name,
+        dynamicResolution,
+        canvasSize: () => ({ width: 64, height: 36 }),
+        output: () => tex,
+        camera: () => null,
+      });
+    return { f, host };
+  }
+
+  it('is off by default: no controller state, scale 1 everywhere', async () => {
+    const { f, host } = await withViews();
+    f.tick();
+    expect(statsRenderHost(host).render.dynRes).toEqual({
+      enabled: false,
+      applied: DYN_RES_APPLIED,
+      views: [],
+    });
+    expect(host.lastViews.map((v) => v.activeScale ?? 1)).toEqual([1, 1]);
+  });
+
+  it('on: only the opted-in view gets a controller; the applied scale stays 1.0 (no GPU timestamps -> 1.0)', async () => {
+    const { f, host } = await withViews();
+    setDynamicResolutionRenderHost(host, true);
+    f.tick();
+    f.tick();
+    expect(statsRenderHost(host).render.dynRes).toEqual({
+      enabled: true,
+      applied: false,
+      views: [{ name: 'game', scale: 1 }],
+    });
+    expect(host.lastViews.map((v) => v.activeScale ?? 1)).toEqual([1, 1]);
+    setDynamicResolutionRenderHost(host, false);
+    expect(statsRenderHost(host).render.dynRes.views).toEqual([]);
   });
 });

@@ -1,4 +1,5 @@
 export * from './capture';
+export * from './dyn-res';
 export * from './graph';
 export * from './pass';
 export * from './queues';

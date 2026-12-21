@@ -388,3 +388,30 @@ describe('toJSON', () => {
     });
   });
 });
+
+describe('active rect (T419)', () => {
+  function rectsFor(views: View[]): Record<string, unknown> {
+    const g = createRenderGraph({ device: fakeDevice() });
+    const seen: Record<string, unknown> = {};
+    addGraphPass(
+      g,
+      pass('p', 'opaque', { encode: (_e, ctx) => void (seen[ctx.view.name] = ctx.activeRect) }),
+    );
+    executeGraph(g, fakeEncoder(), views, frame);
+    return seen;
+  }
+  it('is the full render target unless the view has an activeScale (off = identical)', () => {
+    expect(rectsFor([game, scene])).toEqual({
+      game: { x: 0, y: 0, width: 1920, height: 1080 },
+      scene: { x: 0, y: 0, width: 960, height: 540 },
+    });
+  });
+  it('shrinks to activeScale of the render size', () => {
+    expect(rectsFor([{ ...game, activeScale: 0.5 }]).game).toEqual({
+      x: 0,
+      y: 0,
+      width: 960,
+      height: 540,
+    });
+  });
+});

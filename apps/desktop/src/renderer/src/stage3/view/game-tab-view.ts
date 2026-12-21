@@ -168,6 +168,7 @@ export function createGameTabView(d: GameTabViewDeps): GameTabView {
 
   const hostView: HostView = {
     name: GAME_TAB_VIEW,
+    dynamicResolution: true,
     canvasSize: () => (s.target ? canvasTargetSize(s.target) : { width: 1, height: 1 }),
     output,
     // the base resolution = the render size (exact or fitted above), scale 1
