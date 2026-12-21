@@ -26,7 +26,7 @@ import {
   POST_FULLPASS_FUNCTION_ID,
   POST_GRADE_FUNCTION_ID,
   SCENE_SURFACE_FUNCTION_ID,
-} from '../editor/functions/app-functions';
+} from '../functions/function-table';
 import { GRAPH_DEPTH } from './host-graph';
 import type { FrameCaptureRequest } from './protocol';
 import { graphRenderHost, type RenderHost } from './render-host';

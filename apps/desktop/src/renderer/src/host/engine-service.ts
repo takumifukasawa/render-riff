@@ -52,7 +52,7 @@ import {
   vfxModuleFunctionId,
   sdfMapFileOf,
   sdfMapFunctionId,
-} from '../editor/functions/app-functions';
+} from '../functions/function-table';
 import type { Engine } from '../engine/engine';
 import { createUserFragment } from '@render-riff/render-graph/standard';
 import { buildSurfacePipeline } from '../stage3/scene/mesh-pass';

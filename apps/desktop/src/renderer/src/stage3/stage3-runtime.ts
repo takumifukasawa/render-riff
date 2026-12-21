@@ -48,7 +48,7 @@ import { orientationUvTransform } from '../../../shared/orientation';
 import type { SketchApi } from '../../../shared/preload-api';
 import { getDebugSource } from '../capture/view/source';
 import type { EditorDiagnostic } from '../editor/diagnostics';
-import { FIELD_FUNCTION_ID } from '../editor/functions/app-functions';
+import { FIELD_FUNCTION_ID } from '../functions/function-table';
 import { loadFieldSource, loadLaneSources } from './function-apply';
 import type { Engine } from '../engine/engine';
 import { getFreeParticlesEngine, setFreeParticlesPausedEngine } from '../engine/engine';

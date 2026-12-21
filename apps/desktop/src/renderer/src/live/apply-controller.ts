@@ -18,7 +18,8 @@ import {
   issueRevisionGate,
   acceptRevisionGate,
 } from '../../../shared/revision-gate';
-import { fromCompilerDiagnostic, type EditorDiagnostic } from '../editor/diagnostics';
+import type { EditorDiagnostic } from '../editor/diagnostics';
+import { fromCompilerDiagnostic } from '../functions/diagnostics';
 import { deviceLostText, type ApplyResult } from '../engine/engine';
 import {
   ApplyMetrics,
