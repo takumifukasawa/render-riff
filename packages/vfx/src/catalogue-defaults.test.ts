@@ -24,7 +24,7 @@ describe('built-in effects vs the catalogue', () => {
     for (const e of BUILTIN_EFFECT_LIST) {
       const d = LANE_EFFECT_DEFAULTS[e.id as keyof typeof LANE_EFFECT_DEFAULTS];
       expect(e.name).toBe(d.name);
-      expect(e.update.source).toBe(d.update);
+      expect(e.userUpdate.source).toBe(d.update);
     }
   });
 
@@ -38,7 +38,7 @@ describe('built-in effects vs the catalogue', () => {
       expect(laneEffectInfo(entry)).toEqual({
         id: e.def.id,
         name: e.def.name,
-        update: e.def.update.source,
+        update: e.def.userUpdate.source,
       });
     }
   });

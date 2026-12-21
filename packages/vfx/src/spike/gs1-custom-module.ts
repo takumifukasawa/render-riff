@@ -11,7 +11,7 @@
  */
 import { generateLaneShaders } from '../codegen';
 import { POINT_CLOUD } from '../effects/point-cloud';
-import { resolveEffect, type EffectDef, type ResolvedEffect } from '../schema';
+import { effectModules, resolveEffect, type EffectDef, type ResolvedEffect } from '../schema';
 
 /** A compiled custom module (the `compileVfxModuleSpike` result fields the splice needs). */
 export interface CustomModuleSpike {
@@ -54,11 +54,10 @@ export const GS1_SPIKE_EFFECT: EffectDef = {
   id: 'gs1spike',
   name: 'G-S1 spike',
   capacity: 4096,
-  nodes: [
-    ...POINT_CLOUD.nodes.filter((n) => n.block !== 'AgeAndKill'),
-    { id: 'drag1', block: 'Drag', params: { coefficient: GS1_DRAG1 } },
-    { id: 'drag2', block: 'Drag', params: { coefficient: GS1_DRAG2 } },
-    { id: 'age', block: 'AgeAndKill' },
+  update: [
+    { id: 'drag1', module: 'Drag', params: { coefficient: GS1_DRAG1 } },
+    { id: 'drag2', module: 'Drag', params: { coefficient: GS1_DRAG2 } },
+    { id: 'age', module: 'AgeAndKill' },
   ],
 };
 
@@ -69,7 +68,7 @@ export function resolveGs1SpikeEffect(): ResolvedEffect {
 /** First free `Lane.vp` slot after the effect's own params. */
 export function firstFreeSlot(eff: ResolvedEffect): number {
   let max = -1;
-  for (const n of [eff.spawn, ...eff.initialize, ...eff.update, eff.output])
+  for (const n of effectModules(eff))
     for (const s of Object.values(n.slots)) max = Math.max(max, s);
   return max + 1;
 }

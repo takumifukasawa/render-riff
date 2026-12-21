@@ -2,8 +2,8 @@
  * A lane's adjustable values as a @render-riff/params schema, generated from the resolved effect:
  *
  *   throttle               float 0..1, default 0, MIDI-bindable (spawn = base x Throttle^2)
- *   <node>.<param>         every block param that lives in the lane uniform (`Lane.vp`) or is
- *                          read by the CPU each frame (spawn trigger / rate / grid), default = the
+ *   <module>.<param>       every module param that lives in the lane uniform (`Lane.vp`) or is
+ *                          read by the CPU each frame (emitter trigger / rate, grid), default = the
  *                          effect's (config-overridden) value; float / int / bool are MIDI-bindable
  *                          when ranged, enums are not
  *
@@ -17,7 +17,7 @@ import {
   type ParamValue,
 } from '@render-riff/params';
 import type { ParamDef } from './blocks';
-import type { ResolvedEffect, ResolvedNode } from './schema';
+import { effectModules, type ResolvedEffect, type ResolvedModule } from './schema';
 
 import { THROTTLE_PARAM } from '@render-riff/features';
 
@@ -25,16 +25,15 @@ export { THROTTLE_PARAM } from '@render-riff/features';
 
 export const laneParamsId = (effectId: string): string => `vfx.${effectId}`;
 
-function nodes(e: ResolvedEffect): ResolvedNode[] {
-  return [e.spawn, ...e.initialize, ...e.update, e.output];
-}
+const nodes = effectModules;
 
-function toDecl(n: ResolvedNode, p: ParamDef): ParamDecl {
+function toDecl(n: ResolvedModule, p: ParamDef): ParamDecl {
   const base = {
     id: `${n.id}.${p.name}`,
     label: `${n.id} ${p.name}`,
     group: n.id,
-    description: `${n.block.id}.${p.name}`,
+    description: `${n.block.id}.${p.name}: ${p.doc}`,
+    ...(p.unit !== undefined ? { unit: p.unit } : {}),
     liveSafe: true,
   };
   const raw = n.raw[p.name];
@@ -98,6 +97,7 @@ export function applyLaneParam(effect: ResolvedEffect, id: string, value: ParamV
         ? Math.max(0, p.options.indexOf(value as string))
         : (value as number);
   node.values[name] = f;
-  effect.paramValues[node.slots[name]!] = f;
+  const slot = node.slots[name];
+  if (slot !== undefined) effect.paramValues[slot] = f; // emitter params live on the CPU only
   return true;
 }

@@ -1,56 +1,67 @@
 /**
- * Effect definition = graph-shaped, JSON-serializable data (decision 0008), so a node editor can
- * be put on top later without changing the runtime. Schema (version 1):
+ * Effect definition = a Niagara-like stack (decision 0043 #2 / #3), JSON-serializable data.
+ * Schema (version 2):
  *
  *   {
- *     "schema": "render-riff.vfx-effect", "version": 1,
+ *     "schema": "render-riff.vfx-effect", "version": 2,
  *     "id": "pointcloud", "name": "Point cloud", "capacity": 98304,
- *     "nodes": [ { "id": "spawn", "block": "SpawnFromDepth", "params": { "gridCols": 320 } }, ... ],
- *     "edges": [ { "from": { "node": "spawn", "port": "uv" },
- *                  "to":   { "node": "color", "port": "uv" } } ],
- *     "update": { "source": "vec3 update(vec3 position, ...) { ... }" }
+ *     "emitter":    [ { "id": "spawnRate", "module": "SpawnRate", "params": { "trigger": "captureBurst" } } ],
+ *     "initialize": [ { "id": "spawn", "module": "PositionFromDepth", "params": { "gridCols": 320 } },
+ *                     { "id": "color", "module": "SetColorFromCapture" } ],
+ *     "update":     [ { "id": "age", "module": "AgeAndKill" } ],
+ *     "render":     [ { "id": "out", "module": "OutputQuad" } ],
+ *     "userUpdate": { "source": "vec3 update(vec3 position, ...) { ... }" }
  *   }
  *
- * - nodes: blocks from `BLOCKS` (blocks.ts); the block's stage places the node. Exactly one spawn
- *   node, one output node, one `kills` block (AgeAndKill) in update; any number of initialize /
- *   other update nodes. Execution order within a stage = node order, except that a node always
- *   runs after the nodes feeding it (edges); cycles are errors.
- * - params: by name; missing = block default. float/int are numbers in [min, max] (int must be an
- *   integer), bool is a boolean, enum is one of `options`.
- * - edges: output port -> input port of the same type, only inside one kernel: spawn+initialize
- *   (the spawn kernel) or update. Values do not persist between kernels (write an attribute).
- *   An input has at most one edge; an unconnected input uses its same-named param / fallback.
- * - update.source: the lane's editable GLSL `update` fragment (vfxUpdate template, see
- *   crates/shader-compiler/README.md). It runs before the update-stage blocks.
+ * - Stages: `emitter` (CPU, exactly one module: the spawn request), `initialize` (the spawn
+ *   kernel; the first module is the spawn position source and may reject), `update` (the post
+ *   kernel; exactly one `kills` module, AgeAndKill), `render` (exactly one module). A module's
+ *   stage must be the stack it is in. Order = stack order.
+ * - Data passes through attributes, no edges: `particle.*` is stored, `local.*` lives inside one
+ *   kernel. A module reading `local.<name>` needs an earlier module of the same stack writing it
+ *   (the latest one wins); otherwise the error names the module.
+ * - Module ids are unique across the stacks (`[A-Za-z][A-Za-z0-9_]{0,31}`); they name the live
+ *   params (`vfx.<effect>.<module id>.<param>`, lane-params.ts). Errors about a module start with
+ *   `<stage>.<module id>`.
+ * - params: by name; missing = module default. float/int are numbers in [min, max] (int must be
+ *   an integer), bool is a boolean, enum is one of `options`. Every GPU module param takes one
+ *   f32 slot of `Lane.vp` (stack order), at most VFX_PARAM_SLOTS; emitter params are CPU only.
+ * - userUpdate.source: the lane's editable GLSL `update` fragment (vfxUpdate template, see
+ *   crates/shader-compiler/README.md). It runs before the update stack (G2a turns it into a module).
+ *
+ * Version 1 (graph-shaped: `nodes` + `edges`, `update.source`) is still read: `upgradeEffectV1`
+ * converts it (SpawnFromDepth -> SpawnRate emitter + PositionFromDepth; an edge becomes a
+ * `local.*` of the output port's name).
  */
 import { trailsErrors } from './blocks-trails';
-import { BLOCKS, VFX_STAGES, type BlockDef, type ParamDef, type VfxStage } from './blocks';
+import {
+  BLOCKS,
+  PARTICLE_MEMBERS,
+  PARTICLE_USER_IN_KERNEL,
+  V1_SPAWN_EMITTER_PARAMS,
+  VFX_STAGES,
+  type BlockDef,
+  type ParamDef,
+  type PortType,
+  type VfxStage,
+} from './blocks';
 
 export const VFX_SCHEMA_ID = 'render-riff.vfx-effect';
-export const VFX_SCHEMA_VERSION = 1;
+export const VFX_SCHEMA_VERSION = 2;
 /** Kernels are 1-D dispatches of 64: 65535 workgroups. */
 export const VFX_MAX_CAPACITY = 65_535 * 64;
-/** Float slots in the lane uniform for node params (`Lane.vp`). */
+/** Float slots in the lane uniform for module params (`Lane.vp`). */
 export const VFX_PARAM_SLOTS = 64;
 const ID_RE = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
 const MAX_SOURCE = 64 * 1024;
 
 export type ParamValue = number | boolean | string;
 
-export interface EffectNode {
+export interface EffectModule {
   id: string;
-  block: string;
+  /** Module id in the registry (`BLOCKS`). */
+  module: string;
   params?: Record<string, ParamValue>;
-}
-
-export interface PortRef {
-  node: string;
-  port: string;
-}
-
-export interface EffectEdge {
-  from: PortRef;
-  to: PortRef;
 }
 
 export interface EffectDef {
@@ -59,31 +70,54 @@ export interface EffectDef {
   id: string;
   name: string;
   capacity: number;
-  nodes: EffectNode[];
-  edges: EffectEdge[];
+  emitter: EffectModule[];
+  initialize: EffectModule[];
+  update: EffectModule[];
+  render: EffectModule[];
+  userUpdate: { source: string };
+}
+
+/** Schema version 1 (graph-shaped), read through `upgradeEffectV1`. */
+export interface EffectDefV1 {
+  schema: typeof VFX_SCHEMA_ID;
+  version: 1;
+  id: string;
+  name: string;
+  capacity: number;
+  nodes: { id: string; block: string; params?: Record<string, ParamValue> }[];
+  edges: { from: { node: string; port: string }; to: { node: string; port: string } }[];
   update: { source: string };
 }
 
-export interface ResolvedNode {
+export interface ResolvedModule {
   id: string;
   block: BlockDef;
   stage: VfxStage;
-  /** Every param of the block, as the f32 the kernel sees (bool 0/1, enum = index). */
+  /** Every param of the module, as the f32 the kernel sees (bool 0/1, enum = index). */
   values: Record<string, number>;
   /** Raw (validated) values, defaults filled. */
   raw: Record<string, ParamValue>;
-  /** Param name -> slot in `Lane.vp`. */
+  /** Param name -> slot in `Lane.vp` (none for emitter modules). */
   slots: Record<string, number>;
+}
+/** @deprecated schema v1 name of `ResolvedModule`. */
+export type ResolvedNode = ResolvedModule;
+
+/** Where a module's `local.<name>` read comes from: the latest earlier writer in its stack. */
+export interface LocalSource {
+  module: string;
+  port: string;
 }
 
 export interface ResolvedEffect {
   def: EffectDef;
-  spawn: ResolvedNode;
-  initialize: ResolvedNode[];
-  update: ResolvedNode[];
-  output: ResolvedNode;
-  /** `"<node>.<input port>"` -> source port. */
-  inputs: ReadonlyMap<string, PortRef>;
+  emitter: ResolvedModule;
+  /** initialize[0] is the spawn position source. */
+  initialize: ResolvedModule[];
+  update: ResolvedModule[];
+  render: ResolvedModule;
+  /** `"<module>.<local name>"` -> writer. */
+  locals: ReadonlyMap<string, LocalSource>;
   /** Initial `Lane.vp` contents. */
   paramValues: Float32Array;
 }
@@ -93,6 +127,17 @@ export type ValidationResult =
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Every module of a resolved effect in stack order. */
+export const effectModules = (e: ResolvedEffect): ResolvedModule[] => [
+  e.emitter,
+  ...e.initialize,
+  ...e.update,
+  e.render,
+];
+
+/** The spawn position source (first initialize module). */
+export const positionSource = (e: ResolvedEffect): ResolvedModule => e.initialize[0]!;
 
 function paramValue(p: ParamDef, v: unknown, where: string, errors: string[]): ParamValue {
   if (v === undefined) return p.default;
@@ -129,161 +174,303 @@ function toF32(p: ParamDef, v: ParamValue): number {
   return v as number;
 }
 
-const kernelOf = (s: VfxStage): string =>
-  s === 'spawn' || s === 'initialize' ? 'spawn' : s === 'update' ? 'update' : 'output';
+const idOf = (m: unknown): unknown => (isObj(m) ? m['id'] : undefined);
 
-/** Validate JSON-ish input against schema version 1 and resolve it for codegen / runtime. */
-export function validateEffect(
-  input: unknown,
-  blocks: ReadonlyMap<string, BlockDef> = BLOCKS,
-): ValidationResult {
+/**
+ * Schema v1 -> v2 (0043, G0b). Nodes go to the stack of their block's stage (v1 `output` ->
+ * render), in v1 execution order (declaration order, edge sources first). `SpawnFromDepth`
+ * becomes the emitter module `SpawnRate` (trigger / rate / burstCount, id `spawnRate`) plus the
+ * first initialize module `PositionFromDepth`, which keeps the node id (and so the param ids of
+ * the sampling / filter params). An edge becomes a `local.*` named after the output port, so the
+ * input port must have the same name. Errors start with `v1:`; the result is validated as v2.
+ */
+export function upgradeEffectV1(
+  input: Record<string, unknown>,
+): { ok: true; def: Record<string, unknown> } | { ok: false; errors: string[] } {
   const errors: string[] = [];
-  if (!isObj(input)) return { ok: false, errors: ['effect: expected an object'] };
+  const nodes = input['nodes'];
+  const edges = input['edges'];
+  if (!Array.isArray(nodes)) errors.push('nodes: expected an array');
+  if (!Array.isArray(edges)) errors.push('edges: expected an array');
+  if (!Array.isArray(nodes) || !Array.isArray(edges))
+    return { ok: false, errors: errors.map((e) => `v1: ${e}`) };
+  const stacks: Record<VfxStage, unknown[]> = {
+    emitter: [],
+    initialize: [],
+    update: [],
+    render: [],
+  };
+  const ids = new Set(nodes.map(idOf));
+  const stageOf = new Map<unknown, VfxStage>();
+  for (const n of nodes) {
+    const block = isObj(n) ? n['block'] : undefined;
+    if (!isObj(n) || typeof block !== 'string') {
+      stacks.update.push(n); // the v2 validation reports it
+      continue;
+    }
+    if (block !== 'SpawnFromDepth') {
+      const stage = BLOCKS.get(block)?.stage ?? 'update';
+      stageOf.set(n['id'], stage);
+      const m: Record<string, unknown> = { id: n['id'], module: block };
+      if (n['params'] !== undefined) m['params'] = n['params'];
+      stacks[stage].push(m);
+      continue;
+    }
+    stageOf.set(n['id'], 'initialize');
+    const params = isObj(n['params']) ? n['params'] : {};
+    const emit: Record<string, unknown> = {};
+    const pos: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(params))
+      (V1_SPAWN_EMITTER_PARAMS.includes(k) ? emit : pos)[k] = v;
+    let emitId = 'spawnRate';
+    for (let k = 2; ids.has(emitId); k++) emitId = `spawnRate${k}`;
+    ids.add(emitId);
+    stacks.emitter.push({ id: emitId, module: 'SpawnRate', params: emit });
+    stacks.initialize.unshift({ id: n['id'], module: 'PositionFromDepth', params: pos });
+  }
+  const deps = new Map<unknown, unknown[]>();
+  edges.forEach((e: unknown, i) => {
+    if (!isObj(e) || !isObj(e['from']) || !isObj(e['to']))
+      return errors.push(`edges[${i}]: expected { from: {node, port}, to: {node, port} }`);
+    const f = e['from'];
+    const t = e['to'];
+    const name = `${String(f['node'])}.${String(f['port'])} -> ${String(t['node'])}.${String(t['port'])}`;
+    if (f['port'] !== t['port'])
+      return errors.push(
+        `edges[${i}]: ${name} cannot become a local.* (schema v2 passes data by name: the ports must have the same name)`,
+      );
+    const fs = stageOf.get(f['node']);
+    const ts = stageOf.get(t['node']);
+    if (fs !== ts)
+      return errors.push(
+        `edges[${i}]: ${name}: values only flow inside one stack (${fs} -> ${ts})`,
+      );
+    deps.set(t['node'], [...(deps.get(t['node']) ?? []), f['node']]);
+  });
+  for (const stage of ['initialize', 'update'] as const) {
+    const byId = new Map(stacks[stage].map((m) => [idOf(m), m]));
+    const out: unknown[] = [];
+    const state = new Map<unknown, 'visiting' | 'done'>();
+    const visit = (m: unknown, path: unknown[]) => {
+      const id = idOf(m);
+      if (state.get(id) === 'done') return;
+      if (state.get(id) === 'visiting') {
+        errors.push(`edges: cycle ${[...path, id].map(String).join(' -> ')}`);
+        return;
+      }
+      state.set(id, 'visiting');
+      for (const d of deps.get(id) ?? []) if (byId.has(d)) visit(byId.get(d), [...path, id]);
+      state.set(id, 'done');
+      out.push(m);
+    };
+    for (const m of stacks[stage]) visit(m, []);
+    stacks[stage] = out;
+  }
+  if (errors.length > 0) return { ok: false, errors: errors.map((e) => `v1: ${e}`) };
+  return {
+    ok: true,
+    def: {
+      schema: input['schema'],
+      version: VFX_SCHEMA_VERSION,
+      id: input['id'],
+      name: input['name'],
+      capacity: input['capacity'],
+      ...stacks,
+      userUpdate: input['update'],
+    },
+  };
+}
+
+function headerErrors(input: Record<string, unknown>): string[] {
+  const errors: string[] = [];
   if (input['schema'] !== VFX_SCHEMA_ID) errors.push(`schema: expected "${VFX_SCHEMA_ID}"`);
   if (input['version'] !== VFX_SCHEMA_VERSION)
-    errors.push(`version: expected ${VFX_SCHEMA_VERSION}, got ${JSON.stringify(input['version'])}`);
+    errors.push(
+      `version: expected ${VFX_SCHEMA_VERSION} (1 is converted), got ${JSON.stringify(input['version'])}`,
+    );
   if (typeof input['id'] !== 'string' || !ID_RE.test(input['id']))
     errors.push('id: expected an identifier ([A-Za-z][A-Za-z0-9_]{0,31})');
   if (typeof input['name'] !== 'string') errors.push('name: expected a string');
   const cap = input['capacity'];
   if (typeof cap !== 'number' || !Number.isInteger(cap) || cap < 1 || cap > VFX_MAX_CAPACITY)
     errors.push(`capacity: expected an integer in [1, ${VFX_MAX_CAPACITY}]`);
-  const update = input['update'];
-  if (!isObj(update) || typeof update['source'] !== 'string' || update['source'].length === 0)
-    errors.push('update.source: expected a non-empty GLSL string');
-  else if (update['source'].length > MAX_SOURCE) errors.push('update.source: too long');
-  const rawNodes = input['nodes'];
-  const rawEdges = input['edges'];
-  if (!Array.isArray(rawNodes)) errors.push('nodes: expected an array');
-  if (!Array.isArray(rawEdges)) errors.push('edges: expected an array');
-  if (!Array.isArray(rawNodes) || !Array.isArray(rawEdges)) return { ok: false, errors };
+  const upd = input['userUpdate'];
+  if (!isObj(upd) || typeof upd['source'] !== 'string' || upd['source'].length === 0)
+    errors.push('userUpdate.source: expected a non-empty GLSL string');
+  else if (upd['source'].length > MAX_SOURCE) errors.push('userUpdate.source: too long');
+  for (const k of VFX_STAGES)
+    if (!Array.isArray(input[k])) errors.push(`${k}: expected an array of modules`);
+  return errors;
+}
 
-  const nodes = new Map<string, ResolvedNode>();
-  let slot = 0;
-  rawNodes.forEach((n: unknown, i) => {
-    const where = `nodes[${i}]`;
-    if (!isObj(n)) return errors.push(`${where}: expected an object`);
-    const id = n['id'];
-    if (typeof id !== 'string' || !ID_RE.test(id))
-      return errors.push(`${where}.id: expected an identifier`);
-    if (nodes.has(id)) return errors.push(`${where}.id: duplicate node id "${id}"`);
-    const block = typeof n['block'] === 'string' ? blocks.get(n['block']) : undefined;
-    if (!block) return errors.push(`${where}.block: unknown block ${JSON.stringify(n['block'])}`);
-    const params = n['params'] ?? {};
-    if (!isObj(params)) return errors.push(`${where}.params: expected an object`);
-    for (const k of Object.keys(params))
-      if (!block.params.some((p) => p.name === k))
-        errors.push(`${where}.params.${k}: ${block.id} has no param "${k}"`);
-    const raw: Record<string, ParamValue> = {};
-    const values: Record<string, number> = {};
-    const slots: Record<string, number> = {};
-    for (const p of block.params) {
-      const v = paramValue(p, params[p.name], `${where}.params.${p.name}`, errors);
-      raw[p.name] = v;
-      values[p.name] = toF32(p, v);
-      slots[p.name] = slot++;
+/** Resolve one module (params, slots, attribute checks); errors start with `<stage>.<id>`. */
+function resolveModule(
+  m: unknown,
+  stage: VfxStage,
+  i: number,
+  ctx: { blocks: ReadonlyMap<string, BlockDef>; seen: Set<string>; slot: { next: number } },
+  errors: string[],
+): ResolvedModule | null {
+  if (!isObj(m)) return (errors.push(`${stage}[${i}]: expected { id, module, params? }`), null);
+  const id = m['id'];
+  if (typeof id !== 'string' || !ID_RE.test(id))
+    return (errors.push(`${stage}[${i}].id: expected an identifier`), null);
+  const where = `${stage}.${id}`;
+  if (ctx.seen.has(id)) return (errors.push(`${where}: duplicate module id "${id}"`), null);
+  ctx.seen.add(id);
+  const block = typeof m['module'] === 'string' ? ctx.blocks.get(m['module']) : undefined;
+  if (!block)
+    return (errors.push(`${where}.module: unknown module ${JSON.stringify(m['module'])}`), null);
+  if (block.stage !== stage)
+    return (
+      errors.push(`${where}: ${block.id} is a ${block.stage} module, it cannot be in ${stage}`),
+      null
+    );
+  const params = m['params'] ?? {};
+  if (!isObj(params)) return (errors.push(`${where}.params: expected an object`), null);
+  for (const k of Object.keys(params))
+    if (!block.params.some((p) => p.name === k)) {
+      const hint =
+        block.positionSource && V1_SPAWN_EMITTER_PARAMS.includes(k)
+          ? ' (schema v2 moved it to the emitter module SpawnRate)'
+          : '';
+      errors.push(`${where}.params.${k}: ${block.id} has no param "${k}"${hint}`);
     }
-    nodes.set(id, { id, block, stage: block.stage, values, raw, slots });
-  });
-  if (slot > VFX_PARAM_SLOTS)
-    errors.push(`params: ${slot} param slots used, at most ${VFX_PARAM_SLOTS}`);
-
-  const byStage = (s: VfxStage) => [...nodes.values()].filter((n) => n.stage === s);
-  if (byStage('spawn').length !== 1) errors.push('nodes: exactly one spawn node is required');
-  if (byStage('output').length !== 1) errors.push('nodes: exactly one output node is required');
-  if (byStage('update').filter((n) => n.block.kills).length !== 1)
-    errors.push('nodes: exactly one AgeAndKill (kills) node is required in update');
-
-  const inputs = new Map<string, PortRef>();
-  const deps = new Map<string, Set<string>>();
-  rawEdges.forEach((e: unknown, i) => {
-    const where = `edges[${i}]`;
-    if (!isObj(e) || !isObj(e['from']) || !isObj(e['to']))
-      return errors.push(`${where}: expected { from: {node, port}, to: {node, port} }`);
-    const f = e['from'];
-    const t = e['to'];
-    const src = typeof f['node'] === 'string' ? nodes.get(f['node']) : undefined;
-    const dst = typeof t['node'] === 'string' ? nodes.get(t['node']) : undefined;
-    if (!src) return errors.push(`${where}.from.node: unknown node ${JSON.stringify(f['node'])}`);
-    if (!dst) return errors.push(`${where}.to.node: unknown node ${JSON.stringify(t['node'])}`);
-    const out = src.block.outputs.find((p) => p.name === f['port']);
-    const inp = dst.block.inputs.find((p) => p.name === t['port']);
-    if (!out)
-      return errors.push(`${where}.from.port: ${src.block.id} has no output ${String(f['port'])}`);
-    if (!inp)
-      return errors.push(`${where}.to.port: ${dst.block.id} has no input ${String(t['port'])}`);
-    if (out.type !== inp.type)
-      return errors.push(`${where}: type mismatch ${out.type} -> ${inp.type}`);
-    if (kernelOf(src.stage) !== kernelOf(dst.stage) || src.id === dst.id)
-      return errors.push(
-        `${where}: ${src.stage} -> ${dst.stage} edges are not allowed (values only flow inside one kernel: spawn+initialize, or update)`,
+  const raw: Record<string, ParamValue> = {};
+  const values: Record<string, number> = {};
+  const slots: Record<string, number> = {};
+  for (const p of block.params) {
+    const v = paramValue(p, params[p.name], `${where}.params.${p.name}`, errors);
+    raw[p.name] = v;
+    values[p.name] = toF32(p, v);
+    if (stage !== 'emitter') slots[p.name] = ctx.slot.next++;
+  }
+  for (const a of [...block.reads, ...block.writes]) {
+    const [ns, name] = a.split('.') as [string, string];
+    if (ns === 'particle' && !(PARTICLE_MEMBERS as readonly string[]).includes(name))
+      errors.push(`${where}: ${block.id} declares unknown attribute ${a}`);
+    if (a === 'particle.user' && !PARTICLE_USER_IN_KERNEL)
+      errors.push(
+        `${where}: ${block.id} uses particle.user, but the kernel Particle has no user member yet (G2a)`,
       );
-    if (VFX_STAGES.indexOf(src.stage) > VFX_STAGES.indexOf(dst.stage))
-      return errors.push(`${where}: edge goes backwards (${src.stage} -> ${dst.stage})`);
-    const key = `${dst.id}.${inp.name}`;
-    if (inputs.has(key)) return errors.push(`${where}: input ${key} already connected`);
-    inputs.set(key, { node: src.id, port: out.name });
-    const d = deps.get(dst.id) ?? new Set<string>();
-    d.add(src.id);
-    deps.set(dst.id, d);
-  });
-  for (const n of nodes.values()) {
-    for (const p of n.block.inputs) {
-      const connected = inputs.has(`${n.id}.${p.name}`);
-      const hasParam = n.block.params.some((q) => q.name === p.name);
-      if (!connected && !hasParam && p.fallback === undefined)
-        errors.push(`nodes.${n.id}: input "${p.name}" must be connected`);
+  }
+  return { id, block, stage, values, raw, slots };
+}
+
+/** local.*: every read needs an earlier writer in the same stack (the latest one wins). */
+function resolveLocals(
+  stacks: Record<VfxStage, ResolvedModule[]>,
+  errors: string[],
+): Map<string, LocalSource> {
+  const locals = new Map<string, LocalSource>();
+  for (const stage of ['initialize', 'update'] as const) {
+    const written = new Map<string, { module: string; type: PortType }>();
+    for (const m of stacks[stage]) {
+      for (const p of m.block.inputs) {
+        const w = written.get(p.name);
+        if (!w) {
+          if (p.fallback === undefined)
+            errors.push(
+              `${stage}.${m.id}: ${m.block.id} reads local.${p.name}, but no earlier ${stage} module writes it`,
+            );
+          continue;
+        }
+        if (w.type !== p.type)
+          errors.push(
+            `${stage}.${m.id}: local.${p.name} is ${w.type} (written by ${stage}.${w.module}), ${m.block.id} reads ${p.type}`,
+          );
+        locals.set(`${m.id}.${p.name}`, { module: w.module, port: p.name });
+      }
+      for (const o of m.block.outputs) written.set(o.name, { module: m.id, type: o.type });
     }
   }
+  return locals;
+}
 
-  // Order inside each stage: declaration order, dependencies first; cycles are errors.
-  const ordered = (list: ResolvedNode[]): ResolvedNode[] => {
-    const out: ResolvedNode[] = [];
-    const state = new Map<string, 'visiting' | 'done'>();
-    const visit = (n: ResolvedNode, path: string[]) => {
-      if (state.get(n.id) === 'done') return;
-      if (state.get(n.id) === 'visiting') {
-        errors.push(`edges: cycle ${[...path, n.id].join(' -> ')}`);
-        return;
-      }
-      state.set(n.id, 'visiting');
-      for (const d of deps.get(n.id) ?? []) {
-        const dn = nodes.get(d);
-        if (dn && dn.stage === n.stage) visit(dn, [...path, n.id]);
-      }
-      state.set(n.id, 'done');
-      out.push(n);
-    };
-    for (const n of list) visit(n, []);
-    return out;
-  };
-  const initialize = ordered(byStage('initialize'));
-  const updateNodes = ordered(byStage('update'));
-  if (byStage('output').length === 1)
+function stackErrors(
+  stacks: Record<VfxStage, ResolvedModule[]>,
+  blocks: ReadonlyMap<string, BlockDef>,
+): string[] {
+  const errors: string[] = [];
+  const list = (ms: readonly ResolvedModule[]) => ms.map((m) => m.id).join(', ') || 'none';
+  if (stacks.emitter.length !== 1)
+    errors.push(`emitter: exactly one module is required (got ${list(stacks.emitter)})`);
+  if (stacks.render.length !== 1)
+    errors.push(`render: exactly one module is required (got ${list(stacks.render)})`);
+  const init = stacks.initialize;
+  if (!init[0]?.block.positionSource) {
+    const sources = [...blocks.values()].filter((b) => b.positionSource).map((b) => b.id);
+    const got = init[0] ? `, got initialize.${init[0].id} (${init[0].block.id})` : '';
     errors.push(
-      ...trailsErrors({ initialize, update: updateNodes, output: byStage('output')[0]! }),
+      `initialize: the first module must be a spawn position source (${sources.join(' | ')})${got}`,
     );
+  }
+  for (const m of init.slice(1))
+    if (m.block.positionSource)
+      errors.push(`initialize.${m.id}: only the first initialize module can be a position source`);
+  const kills = stacks.update.filter((m) => m.block.kills);
+  if (kills.length !== 1)
+    errors.push(`update: exactly one AgeAndKill (kills) module is required (got ${list(kills)})`);
+  if (stacks.render.length === 1)
+    errors.push(
+      ...trailsErrors({
+        initialize: stacks.initialize,
+        update: stacks.update,
+        render: stacks.render[0]!,
+      }),
+    );
+  return errors;
+}
+
+/**
+ * Validate JSON-ish input (schema version 2, or version 1 through `upgradeEffectV1`) and resolve
+ * it for codegen / runtime. Every error about a module starts with `<stage>.<module id>`.
+ */
+export function validateEffect(
+  input: unknown,
+  blocks: ReadonlyMap<string, BlockDef> = BLOCKS,
+): ValidationResult {
+  if (!isObj(input)) return { ok: false, errors: ['effect: expected an object'] };
+  if (input['version'] === 1) {
+    const up = upgradeEffectV1(input);
+    return up.ok ? validateEffect(up.def, blocks) : up;
+  }
+  const errors = headerErrors(input);
+  if (errors.length > 0) return { ok: false, errors };
+
+  const ctx = { blocks, seen: new Set<string>(), slot: { next: 0 } };
+  const stacks = {} as Record<VfxStage, ResolvedModule[]>;
+  for (const stage of VFX_STAGES)
+    stacks[stage] = (input[stage] as unknown[]).flatMap((m, i) => {
+      const r = resolveModule(m, stage, i, ctx, errors);
+      return r ? [r] : [];
+    });
+  if (ctx.slot.next > VFX_PARAM_SLOTS)
+    errors.push(`params: ${ctx.slot.next} param slots used, at most ${VFX_PARAM_SLOTS}`);
+  errors.push(...stackErrors(stacks, blocks));
+  const locals = resolveLocals(stacks, errors);
   if (errors.length > 0) return { ok: false, errors };
 
   const paramValues = new Float32Array(VFX_PARAM_SLOTS);
-  for (const n of nodes.values())
-    for (const [k, s] of Object.entries(n.slots)) paramValues[s] = n.values[k] ?? 0;
+  for (const stage of VFX_STAGES)
+    for (const m of stacks[stage])
+      for (const [k, s] of Object.entries(m.slots)) paramValues[s] = m.values[k] ?? 0;
   return {
     ok: true,
     effect: {
       def: input as unknown as EffectDef,
-      spawn: byStage('spawn')[0]!,
-      initialize,
-      update: updateNodes,
-      output: byStage('output')[0]!,
-      inputs,
+      emitter: stacks.emitter[0]!,
+      initialize: stacks.initialize,
+      update: stacks.update,
+      render: stacks.render[0]!,
+      locals,
       paramValues,
     },
   };
 }
 
 /** `validateEffect` that throws (built-in effects). */
-export function resolveEffect(def: EffectDef): ResolvedEffect {
+export function resolveEffect(def: EffectDef | EffectDefV1): ResolvedEffect {
   const r = validateEffect(def);
   if (!r.ok) throw new Error(`invalid effect ${def.id}: ${r.errors.join('; ')}`);
   return r.effect;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { POINT_CLOUD } from '../effects/point-cloud';
 import { TRAILS } from '../effects/trails';
-import { resolveEffect, type EffectDef, type EffectNode } from '../schema';
+import { resolveEffect, type EffectDef, type EffectModule } from '../schema';
 import {
   carryParamsGs2,
   createLaneSwapGs2,
@@ -14,10 +14,10 @@ import {
 const withNode = (
   def: EffectDef,
   id: string,
-  patch: NonNullable<EffectNode['params']>,
+  patch: NonNullable<EffectModule['params']>,
 ): EffectDef => ({
   ...def,
-  nodes: def.nodes.map((n) => (n.id === id ? { ...n, params: { ...n.params, ...patch } } : n)),
+  render: def.render.map((n) => (n.id === id ? { ...n, params: { ...n.params, ...patch } } : n)),
 });
 
 describe('keepParticlesGs2 (P6 rule)', () => {
@@ -25,11 +25,7 @@ describe('keepParticlesGs2 (P6 rule)', () => {
   it('keeps particles across a param-only / module edit', () => {
     const drag = resolveEffect({
       ...POINT_CLOUD,
-      nodes: [
-        ...POINT_CLOUD.nodes.slice(0, -2),
-        { id: 'drag', block: 'Drag', params: { coefficient: 2 } },
-        ...POINT_CLOUD.nodes.slice(-2),
-      ],
+      update: [{ id: 'drag', module: 'Drag', params: { coefficient: 2 } }, ...POINT_CLOUD.update],
     });
     expect(keepParticlesGs2(base, drag)).toEqual({ keep: true });
   });
@@ -42,13 +38,11 @@ describe('keepParticlesGs2 (P6 rule)', () => {
     ).toMatchObject({ keep: false, reason: 'OutputQuad.blend alpha -> additive' });
     const point = resolveEffect({
       ...POINT_CLOUD,
-      nodes: POINT_CLOUD.nodes.map((n) =>
-        n.id === 'out' ? { id: 'out', block: 'OutputPoint' } : n,
-      ),
+      render: [{ id: 'out', module: 'OutputPoint' }],
     });
     expect(keepParticlesGs2(base, point)).toMatchObject({ keep: false });
     const t = resolveEffect(TRAILS);
-    const out = TRAILS.nodes.find((n) => n.block === 'OutputStrip')!.id;
+    const out = TRAILS.render[0]!.id;
     for (const p of ['stripCount', 'points', 'eventCapacity'])
       expect(keepParticlesGs2(t, resolveEffect(withNode(TRAILS, out, { [p]: 64 })))).toMatchObject({
         keep: false,
@@ -66,10 +60,10 @@ describe('carryParamsGs2', () => {
     // A new module in front shifts every later slot.
     const to = resolveEffect({
       ...POINT_CLOUD,
-      nodes: [
-        POINT_CLOUD.nodes[0]!,
-        { id: 'life0', block: 'SetLifetime', params: { min: 1, max: 2 } },
-        ...POINT_CLOUD.nodes.slice(1),
+      initialize: [
+        POINT_CLOUD.initialize[0]!,
+        { id: 'life0', module: 'SetLifetime', params: { min: 1, max: 2 } },
+        ...POINT_CLOUD.initialize.slice(1),
       ],
     });
     const sizeTo = to.initialize.find((n) => n.id === 'size')!.slots.size!;

@@ -65,7 +65,7 @@ describe('G-S1 custom module splice (option c)', () => {
     const post = gs1SplicedPostKernel(eff, compileModule('curl', GS1_CURL_GLSL)).post;
     const moduleMs = time(() => compileModule('curl', GS1_CURL_GLSL));
     const updateTemplateMs = time(() =>
-      sc.compile(eff.def.update.source, { template: 'vfxUpdate' }),
+      sc.compile(eff.def.userUpdate.source, { template: 'vfxUpdate' }),
     );
     const validatePostMs = time(() => sc.validateWgsl(post));
     const spliceMs = time(() => gs1SplicedPostKernel(eff, compileModule('curl', GS1_CURL_GLSL)));

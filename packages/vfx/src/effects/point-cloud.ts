@@ -8,17 +8,17 @@ import type { EffectDef } from '../schema';
 
 export const POINT_CLOUD: EffectDef = {
   schema: 'render-riff.vfx-effect',
-  version: 1,
+  version: 2,
   id: 'pointcloud',
   name: LANE_EFFECT_DEFAULTS.pointcloud.name,
   capacity: 98_304,
-  nodes: [
+  emitter: [{ id: 'spawnRate', module: 'SpawnRate', params: { trigger: 'captureBurst' } }],
+  initialize: [
     {
       id: 'spawn',
-      block: 'SpawnFromDepth',
+      module: 'PositionFromDepth',
       params: {
         sampling: 'grid',
-        trigger: 'captureBurst',
         gridCols: 320,
         gridRows: 240,
         minConfidence: 1,
@@ -26,12 +26,11 @@ export const POINT_CLOUD: EffectDef = {
         includeNonHuman: false,
       },
     },
-    { id: 'life', block: 'SetLifetime', params: { min: 0.045, max: 0.06 } },
-    { id: 'size', block: 'SetSize', params: { size: 0.004 } },
-    { id: 'color', block: 'SetColorFromCapture', params: { gain: 1, alpha: 1 } },
-    { id: 'age', block: 'AgeAndKill' },
-    { id: 'out', block: 'OutputQuad', params: { blend: 'alpha', sizeScale: 1 } },
+    { id: 'life', module: 'SetLifetime', params: { min: 0.045, max: 0.06 } },
+    { id: 'size', module: 'SetSize', params: { size: 0.004 } },
+    { id: 'color', module: 'SetColorFromCapture', params: { gain: 1, alpha: 1 } },
   ],
-  edges: [{ from: { node: 'spawn', port: 'uv' }, to: { node: 'color', port: 'uv' } }],
-  update: { source: POINT_CLOUD_UPDATE },
+  update: [{ id: 'age', module: 'AgeAndKill' }],
+  render: [{ id: 'out', module: 'OutputQuad', params: { blend: 'alpha', sizeScale: 1 } }],
+  userUpdate: { source: POINT_CLOUD_UPDATE },
 };
