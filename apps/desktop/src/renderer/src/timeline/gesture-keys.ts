@@ -29,7 +29,12 @@ import type {
   TimelineAsset,
   TimelineKey,
 } from '@render-riff/timeline';
-import { speedMilliOf, timelineTicksOf, type RetimedClip } from '@render-riff/timeline';
+import {
+  localWriteTickAt,
+  speedMilliOf,
+  timelineTicksOf,
+  type RetimedClip,
+} from '@render-riff/timeline';
 import { ensureClipAt } from './key-clip';
 import { snapTargetFor } from './time-unit';
 import { deleteMarkersOps, isMarkerRef, markerMoveOps, markersFollowOps } from './marker-edit';
@@ -271,7 +276,7 @@ export function addKeyOps(start: TimelineAsset, tpf: number, input: AddKeyInput)
       { trackId: track.id, clipId: clip.id },
       clip.curves,
       input.curve,
-      tick - clip.start,
+      localWriteTickAt(clip, tick - clip.start),
       input.value,
     );
   }
@@ -279,7 +284,8 @@ export function addKeyOps(start: TimelineAsset, tpf: number, input: AddKeyInput)
   const ens = ensureClipAt(start, tpf, track.id, tick);
   if (!ens.ok) return { ok: false, reason: 'no-clip', message: ens.message };
   const clip = findClip(ens.asset, ens.clip)!.clip;
-  const r = keyInClipOps(ens.clip, clip.curves ?? [], input.curve, tick - clip.start, input.value);
+  const rel = localWriteTickAt(clip as RetimedClip, tick - clip.start);
+  const r = keyInClipOps(ens.clip, clip.curves ?? [], input.curve, rel, input.value);
   return r.ok ? { ...r, ops: [...ens.ops, ...r.ops] } : r;
 }
 

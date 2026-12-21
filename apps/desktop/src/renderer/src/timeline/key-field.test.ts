@@ -14,7 +14,7 @@ import {
   type PropertyTrack,
   type TimelineAsset,
 } from '@render-riff/timeline';
-import { applyValid, gestureAsset, key, TPF } from './gesture-fixtures';
+import { applyValid, gestureAsset, key, retimedAsset, TPF } from './gesture-fixtures';
 import {
   clipAtTick,
   fieldTrackIndex,
@@ -661,5 +661,29 @@ describe('keyFieldOps remove (U3 a)', () => {
         reason: 'no-key',
         problem: `no key at f${tick / TPF}`,
       });
+  });
+});
+
+describe('LS2c: the marker and keyFieldOps in a clip with loop / speed', () => {
+  it('keyed / partial at the playhead read the key at u = r·speed', () => {
+    const a = retimedAsset({ speed: 2 });
+    expect(stateAt(a, fieldOf(T), 4200)).toMatchObject({ state: 'keyed' }); // u 400: x and y
+    expect(stateAt(a, fieldOf(T), 4400)).toMatchObject({ state: 'partial' }); // u 800: x only
+    expect(stateAt(a, fieldOf(T), 4000 + 1200)).toMatchObject({ state: 'animated' }); // u 2400
+  });
+
+  it('a looped clip: a later cycle shows the first-cycle key as keyed', () => {
+    const a = retimedAsset({ loop: { ticks: 800 } });
+    expect(stateAt(a, fieldOf(T), 4000 + 1200)).toMatchObject({ state: 'keyed' }); // u 400
+  });
+
+  it('add keys at u with the value the curve shows there; remove takes the keys at u', () => {
+    const a = retimedAsset({ loop: { ticks: 600 } });
+    const r = run(keyInput({ index: indexInput({ asset: a }), tick: 4800 }));
+    expect(r.keys).toEqual(['mv/c1/transform.t:0@200', 'mv/c1/transform.t:1@200']);
+    expect(keysOf(clipOf(r.doc, 'mv', 'c1'), 'transform.t:0')).toContainEqual([200, 0.5]);
+    const b = retimedAsset({ loop: { ticks: 800 } });
+    const del = run(keyInput({ index: indexInput({ asset: b }), tick: 5200, action: 'remove' }));
+    expect(del.keys).toEqual(['mv/c1/transform.t:0@400', 'mv/c1/transform.t:1@400']);
   });
 });

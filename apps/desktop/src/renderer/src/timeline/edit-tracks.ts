@@ -16,8 +16,10 @@ import type { ComponentItem, Entity, PropMeta, Scene, SceneRegistry } from '@ren
 import {
   bindCurve,
   evalCurve,
+  localTickAt,
   type DocOp,
   type KeyValue,
+  type RetimedClip,
   type PropertyCurve,
   type TimelineAsset,
   type TimelineKey,
@@ -487,7 +489,8 @@ export function curveValueAt(
   const id = curveIdOf(target.curve);
   const curve = clip?.curves.find((c) => curveIdOf(c) === id);
   if (!clip || !curve || curve.keys.length === 0) return null;
-  const rel = tick - clip.start;
+  // LS2c: the clip-local time the curve is read at (speed / loop, LS1)
+  const rel = localTickAt(clip as RetimedClip, tick - clip.start);
   const first = curve.keys[0]!;
   if (typeof first.value !== 'number') {
     let v: KeyValue = first.value;

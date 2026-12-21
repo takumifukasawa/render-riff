@@ -8,8 +8,12 @@
  * keys is not shifted (the previous clip grows instead, else a new clip). With nothing to extend
  * a new clip is made around the frame, sized as `+ Clip` (`addClipInGap`: the whole gap up to
  * 2 s). No overlap (0035 §3): every plan stays inside the gap. Plain data + functions.
+ *
+ * LS2c (Q-LS3 a, 2026-12-21): a clip with speed ≠ 1 or loop never grows at its start (the shift
+ * would move its cycles; a clip-in offset is not in v1): when it is the nearer clip, a new clip is
+ * made in the gap instead. Its end grows as any clip's: content kept, the loop fills the new length.
  */
-import type { DocOp, TimelineAsset } from '@render-riff/timeline';
+import { speedMilliOf, type DocOp, type TimelineAsset } from '@render-riff/timeline';
 import {
   clipPath,
   findClipTrack,
@@ -55,6 +59,10 @@ export type KeyClipPlan =
 
 type PlanTrack = { readonly id: string; readonly clips: readonly GestureClip[] };
 
+/** Speed ≠ 1 or loop: the clip-local time is not `t − start` (LS1). */
+export const isRetimedClip = (c: { speed?: number; loop?: unknown }): boolean =>
+  c.loop !== undefined || speedMilliOf(c) !== 1000;
+
 const keyCount = (c: GestureClip): number =>
   (c.curves ?? []).reduce((n, x) => n + x.keys.length, 0);
 
@@ -91,8 +99,10 @@ export function planKeyClip(
   const nextClip = clips[next];
   const gap0 = prev ? prev.start + prev.duration : 0;
   const gap1 = nextClip ? nextClip.start : asset.duration;
-  const canShift = !!nextClip && keyCount(nextClip) <= MAX_LEFT_EXTENSION_KEYS;
-  const nextNearer = canShift && (!prev || gap1 - tick < tick - gap0);
+  const retimedNext = !!nextClip && isRetimedClip(nextClip);
+  const canShift = !!nextClip && !retimedNext && keyCount(nextClip) <= MAX_LEFT_EXTENSION_KEYS;
+  // a retimed next clip that is nearer gets a new clip in the gap beside it (Q-LS3 a)
+  const nextNearer = (canShift || retimedNext) && (!prev || gap1 - tick < tick - gap0);
   if (prev && !nextNearer) {
     const end = Math.min(tick + tpf, gap1);
     return { kind: 'extend-end', trackId: track.id, clipId: prev.id, duration: end - prev.start };

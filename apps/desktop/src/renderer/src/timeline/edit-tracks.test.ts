@@ -29,7 +29,7 @@ import {
   rowKeyTargets,
   type TrackChoice,
 } from './edit-tracks';
-import { applyValid, gestureAsset, TPF } from './gesture-fixtures';
+import { applyValid, gestureAsset, TPF, retimedAsset } from './gesture-fixtures';
 import type { CurveSpec } from './gesture-refs';
 import { removeTracksOps } from './gesture';
 import { buildRows, flattenRows } from './view-model';
@@ -599,3 +599,24 @@ const newEntityOps = (a: TimelineAsset, binding: string) => {
   return r.ops;
 };
 const removeTracksOpsFor = removeTracksOps;
+
+describe('LS2c: K in a clip with loop / speed', () => {
+  it('curveValueAt evaluates at u = r·speed, wrapped into the loop', () => {
+    const sped = retimedAsset({ speed: 2 });
+    const [x] = rowKeyTargets(sped, rowById(sped, 'binding:Cam/prop:transform.t/ch:0'));
+    expect(curveValueAt(sped, x!, 4000 + 200)).toBeCloseTo(1);
+    const looped = retimedAsset({ loop: { ticks: 800 } });
+    expect(curveValueAt(looped, x!, 4000 + 1200)).toBeCloseTo(1);
+  });
+
+  it('K in a later cycle keys the first cycle at the wrapped u', () => {
+    const a = retimedAsset({ loop: { ticks: 600 } });
+    const [x] = rowKeyTargets(a, rowById(a, 'binding:Cam/prop:transform.t/ch:0'));
+    const r = addKeysAtPlayhead(a, TPF, [x!], 4800, () => 99);
+    expect(r.problems).toEqual([]);
+    expect(r.keys).toEqual([{ trackId: 'mv', clipId: 'c1', curve: 'transform.t:0', tick: 200 }]);
+    const b = applyValid(a, r.ops);
+    const c = b.tracks[0]!.kind === 'property' ? b.tracks[0]!.clips[0]!.curves[0]! : null;
+    expect(c!.keys.find((k) => k.tick === 200)!.value).toBeCloseTo(0.5);
+  });
+});

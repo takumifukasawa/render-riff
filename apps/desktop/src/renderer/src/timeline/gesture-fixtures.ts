@@ -90,3 +90,25 @@ export const ticksOf = (a: TimelineAsset, trackId: string, clipId: string, curve
   )!;
   return c.curves![curve]!.keys.map((k) => k.tick);
 };
+
+/**
+ * LS2c: `gestureAsset` with clip loop / speed fields on one clip of `mv` (c1 by default); the
+ * clip's eases are dropped so ease weights do not get in the way of the writes under test.
+ */
+export function retimedAsset(
+  fields: { speed?: number; loop?: { ticks: number } },
+  clipId = 'c1',
+): TimelineAsset {
+  const a = gestureAsset();
+  const mv = a.tracks.find((t) => t.id === 'mv') as unknown as {
+    clips: Record<string, unknown>[];
+  };
+  mv.clips = mv.clips.map((c) => {
+    if (c.id !== clipId) return c;
+    const out: Record<string, unknown> = { ...c, ...fields };
+    delete out.easeIn;
+    delete out.easeOut;
+    return out;
+  });
+  return a;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyValid, gestureAsset, TPF } from './gesture-fixtures';
+import { applyValid, gestureAsset, retimedAsset, TPF } from './gesture-fixtures';
 import type { GestureClip } from './gesture-refs';
 import { ensureClipAt, gapClipSpan, MAX_LEFT_EXTENSION_KEYS, planKeyClip } from './key-clip';
 import type { TimelineAsset } from '@render-riff/timeline';
@@ -142,5 +142,39 @@ describe('ensureClipAt', () => {
     expect(clipsOf(doc, 'p1')).toEqual([
       { id: 'p1.clip', start: 2000, duration: 48_000, curves: [] },
     ]);
+  });
+});
+
+describe('LS2c (Q-LS3 a): no start-side growth of a clip with loop / speed', () => {
+  it('nearer a retimed next clip: a new clip in the gap instead of growing its start', () => {
+    for (const fields of [{ speed: 2 }, { loop: { ticks: 800 } }]) {
+      const a = retimedAsset(fields, 'c2');
+      expect(planKeyClip(a, mv(a), 19_000, TPF)).toMatchObject({
+        kind: 'new-clip',
+        start: 12_000,
+        duration: 8000,
+      });
+      const b = retimedAsset(fields, 'c1');
+      expect(planKeyClip(b, mv(b), 2000, TPF)).toMatchObject({
+        kind: 'new-clip',
+        start: 0,
+        duration: 4000,
+      });
+    }
+  });
+
+  it('speed 1 without loop is a plain clip: its start still grows', () => {
+    const a = retimedAsset({ speed: 1 }, 'c2');
+    expect(planKeyClip(a, mv(a), 19_000, TPF)).toMatchObject({ kind: 'extend-start' });
+  });
+
+  it('the end side grows and keeps the content (keys, speed, loop)', () => {
+    const a = retimedAsset({ speed: 2, loop: { ticks: 800 } });
+    const r = ensureClipAt(a, TPF, 'mv', 14_000);
+    if (!r.ok) throw new Error(r.message);
+    expect(r.plan).toMatchObject({ kind: 'extend-end', clipId: 'c1', duration: 10_400 });
+    const c = clipsOf(applyValid(a, r.ops), 'mv')[0]! as GestureClip & { speed?: number };
+    expect(c).toMatchObject({ start: 4000, duration: 10_400, speed: 2, loop: { ticks: 800 } });
+    expect(c.curves![0]!.keys.map((k) => k.tick)).toEqual([0, 400, 800, 8000]);
   });
 });

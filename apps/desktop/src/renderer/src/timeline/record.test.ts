@@ -16,7 +16,7 @@ import {
   type TimelineAsset,
   type TimelineKey,
 } from '@render-riff/timeline';
-import { applyValid, gestureAsset, key, TPF } from './gesture-fixtures';
+import { applyValid, gestureAsset, key, retimedAsset, TPF } from './gesture-fixtures';
 import {
   beginRecord,
   changedChannels,
@@ -520,5 +520,38 @@ describe('bench (0031 revisit line)', () => {
       `TBR1 bench: left-extension move median ${median.toFixed(3)} ms, p90 ${times[90]!.toFixed(3)} ms`,
     );
     expect(median).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('LS2c: Record into a clip with loop / speed', () => {
+  it('a looped clip: a write in a later cycle keys the first cycle (u wraps, same tick replaces)', () => {
+    const a = retimedAsset({ loop: { ticks: 800 } });
+    const t = begin({ asset: a, path: X0, playheadTick: 4000 + 1200 });
+    const r = record(a, t, 9, 1);
+    // u = 1200 mod 800 = 400: the key at 400 is replaced, nothing is written past the loop end
+    expect(curveKeys(clipOf(r.doc, 'mv', 'c1'), 'transform.t:0').map((k) => k.slice(0, 2))).toEqual(
+      [
+        [0, 0],
+        [400, 9],
+        [800, 2],
+        [8000, 3],
+      ],
+    );
+    expect(r.keys).toEqual(['mv/c1/transform.t:0@400', 'mv/c1/transform.t:1@400']);
+  });
+
+  it('speed: the key goes to u = r·speed and other channels keep the value shown there', () => {
+    const a = retimedAsset({ speed: 1.5 });
+    const t = begin({ asset: a, path: ['transform', 't', 1], playheadTick: 4000 + 400 });
+    const r = record(a, t, 9, 5);
+    expect(r.keys).toEqual(['mv/c1/transform.t:0@600', 'mv/c1/transform.t:1@600']);
+    const x = curveKeys(clipOf(r.doc, 'mv', 'c1'), 'transform.t:0').find((k) => k[0] === 600)!;
+    expect(x[1]).toBeCloseTo(1.5); // the linear curve at u = 600, not at r = 400
+  });
+
+  it('speed: u is rounded half up as the key drags (speed 1.001, r 1600 -> 1602)', () => {
+    const a = retimedAsset({ speed: 1.001 });
+    const t = begin({ asset: a, path: X0, playheadTick: 4000 + 1600 });
+    expect(record(a, t, 9, 1).keys).toContain('mv/c1/transform.t:0@1602');
   });
 });
