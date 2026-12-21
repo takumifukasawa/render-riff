@@ -42,3 +42,26 @@
 - 0008's "GLSL blocks" is settled by G-S1; record the result as an addendum here.
 - 0030's `vfx.effect.<name>` ids and C8 coverage need an amendment when effects move into project files (G0b).
 - Revisit the canvas after G3 (stack UI) has been tried with AI editing; revisit render-graph editing only if insertion points prove too narrow.
+
+## G-S1 result (2026-12-21): option (c), per-module GLSL -> WGSL functions spliced into the WGSL kernel
+
+**Chosen: (c).** A custom module is compiled alone: a host wrapper declares only `Particle`, the user file defines `void module(inout Particle particle, float time, float deltaTime, float <param>...)` plus helpers; naga parses it, every user item (functions, constants, structs, private globals) is renamed `vm_<id>_*` in the IR, the IR is validated and written to WGSL, and the host-owned parts are cut off. `inout Particle` becomes `ptr<function, Particle>`, the same convention as the built-in blocks (`blk_X(&pt, &ctx, ...)`), so the lane's `post` kernel calls `vm_<id>_module(&pt, lane.time, lane.dt, P(k)...)` between any two block calls and the module's params use free `Lane.vp` slots. Compile errors keep the fragment location (the existing `Assembler` / `locate`). Prototype (spike, off the app's paths): `crates/shader-compiler/src/vfx_module_spike.rs` (wasm `compileVfxModuleSpike`), `packages/vfx/src/spike/gs1-custom-module.ts` (splice), `apps/desktop/src/renderer/src/host/vfx-module-probe.ts` + `apps/desktop/e2e/gs1-custom-module.spec.ts` (GPU).
+
+**Proven on the GPU** (Apple GPU, 2026-12-21): effect stack `Drag(1.5) -> custom curl module -> Drag(4) -> AgeAndKill`; every particle's velocity equals the CPU mirror drag2(module(drag1(v))) within 5.5e-8, for 4096 and 1,048,576 particles; two modules with the same helper names in one kernel do not clash (naga WGSL validation of the spliced kernel, vitest).
+
+**Numbers**
+
+| | (a) one kernel per module | (b) whole kernel in GLSL | (c) chosen |
+|---|---|---|---|
+| shader compile (wasm, warm) | about the vfxUpdate template: 1.08 ms | not buildable (atomics); naga parse+validate of the whole 5.6 kB post kernel as WGSL is 0.41 ms, a lower bound | 0.11 ms per module (native debug 0.87 ms); first call in a fresh process 12 ms (wasm warm-up) |
+| pipeline creation (createShaderModule + createComputePipelineAsync, cold, wall) | +12.7 ms per extra kernel (and one more pipeline / bind group per module) | — | spliced post kernel 15.9-16.1 ms vs 15.0-15.3 ms without the module |
+| GPU, post dispatch at 1M particles (timestamp mean; timestamps are quantized to ~65 us) | base + separate module dispatch 1.75 ms vs base 1.00 ms: **+0.75 ms per module per 1M particles** (one more 64 B read + write per particle) | — | 1.00 ms (module math hidden in the memory-bound kernel) |
+
+**Why the others lost**
+
+- (b): naga 30's GLSL frontend has no atomic functions at all (`atomicAdd`, `atomicCompSwap`, `atomicExchange` -> "Unknown function"; `front/glsl/builtins.rs` has none). The lane bookkeeping (alive / dead lists, counters) and Trails / Field use atomics in every kernel, so the whole kernel cannot go through naga's GLSL without patching naga (atomic type inference on buffer members). Pinned by `naga_glsl_frontend_rejects_atomics` in `crates/shader-compiler/tests/vfx_module_spike.rs`: if naga gains atomics, that test fails and (b) can be reconsidered.
+- (a): +0.75 ms GPU per module per 1M particles and +13 ms pipeline creation per module, and a module "between" two built-ins would need the post kernel split at the insertion point (the kill / compaction tail stays in one kernel), so every custom module adds a kernel boundary. Today's user `update` kernel is (a) at a fixed position; moving it into the post kernel as a module removes that dispatch.
+
+**Built-in blocks stay WGSL** (all 20, not only the atomics / shared-buffer ones): with (c) the custom modules and the built-ins meet at the WGSL function level, so porting the pure per-particle built-ins to GLSL brings nothing on WebGPU. Custom modules cannot use atomics or bind buffers (the wrapper refuses non-private globals); Trails / Field stay privileged WGSL. GLSL versions of the pure built-ins matter only for a WebGL2 export (X1); that is judged in F6 (#13).
+
+**For G0b / G1** (not done in the spike): the interface comes from the entry's signature today; #5's header declaration (reads / writes / params with doc and unit) has to be parsed, and the declared writes can be checked against the IR (which `Particle` members the module stores). Modules need the kernel's `ctx` (random numbers) and `local.*` / `particle.user` attributes; params other than `float`; the WGSL -> GLSL map shifted by the splice offset (runtime WGSL errors are not located yet); `codegen.ts` emits the call instead of the spike's text splice.

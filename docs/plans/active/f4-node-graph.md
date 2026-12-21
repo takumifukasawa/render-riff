@@ -1,6 +1,6 @@
 # F4 Node graph → effect stacks（段階 5、E4）
 
-状態: 設計済み（2026-12-21、decision [0043](../../decisions/0043-f4-effect-stacks.md)。下書き r1 → Fable のレビュー → r2 → ユーザーの回答）。次は spike G-S1 / G-S2。
+状態: 設計済み（2026-12-21、decision [0043](../../decisions/0043-f4-effect-stacks.md)。下書き r1 → Fable のレビュー → r2 → ユーザーの回答）。G-S1 済み（2026-12-21、(c) を採用、0043「G-S1 result」）。次は spike G-S2。
 
 ## ユーザーの意向（2026-12-21）
 
@@ -108,7 +108,7 @@ param の値は `定数 | {bind: "particle.age01"} | {expr: "<GLSL の式>"}`。
 
 | slice | 内容 | 受け入れ条件の骨子 |
 |---|---|---|
-| G-S1 | spike: カスタム GLSL module の実現方法（a 別カーネル / b カーネル全体を GLSL で Naga / c 関数単位の変換）| 組み込み 2 つの間にカスタム module を 1 つ挟んで動く。コンパイル時間を測る。Trails / Field の atomics を通せるか。結果を 0043 に追記（組み込みブロックの言語も） |
+| G-S1 | spike: カスタム GLSL module の実現方法（a 別カーネル / b カーネル全体を GLSL で Naga / c 関数単位の変換）| 組み込み 2 つの間にカスタム module を 1 つ挟んで動く。コンパイル時間を測る。Trails / Field の atomics を通せるか。結果を 0043 に追記（組み込みブロックの言語も）。**済み（2026-12-21）: (c) を採用。naga の GLSL は atomics を通さないので (b) は不可。(a) は module 1 つで 1M 粒子あたり GPU +0.75 ms。組み込みは 20 個とも WGSL のまま** |
 | G-S2 | spike: レーン全体の非同期の作り直し | 出力を止めずに差し替える（フレーム時間の山を測る）。失敗時に前のレーンが残る。param の引き継ぎ |
 | G0a | doc-ops / doc-history を共通パッケージへ | timeline の既存テストがそのまま通る |
 | G0b | スタック形式: emitter の分離、`particle.*` / `local.*`、reads / writes（宣言と本体のずれを検出するテスト）、param の doc / unit / 制約、組み込み 4 つをファイルへ、0030 C8 の改訂 | 4 エフェクトの見た目が変わらない（既存 e2e）。検証エラーに module id |
@@ -122,8 +122,10 @@ param の値は `定数 | {bind: "particle.age01"} | {expr: "<GLSL の式>"}`。
 
 ## 決定ログ
 
+- 2026-12-21: G-S1 の結果、カスタム module は (c)（module 単位で GLSL → WGSL の関数にして WGSL のカーネルに差し込む）に決めた。組み込みブロックは 20 個とも WGSL のまま。数値と落選理由は 0043「G-S1 result」。
 - 2026-12-21: 設計を 0043 で採用（ユーザーの回答: 範囲は VFX + マテリアル + ポストの挿入点、順序は任意 → VFX から、エンティティごとのプール、すぐ作り直す、人はスタックを全部編集、F4 は WebGPU だけ、free-particles は emitter モードへ。ポスト / レンダーグラフは UE5 を調べて挿入点 + priority に決めた）。
 
 ## 進捗
 
 - 2026-12-21: 下書き r1 → Fable のレビュー → r2 → ユーザーの回答 → 0043 と本計画。
+- 2026-12-21: G-S1 済み。spike のコードは `vfx_module_spike.rs`、`packages/vfx/src/spike/`、`host/vfx-module-probe.ts`、`e2e/gs1-custom-module.spec.ts`（アプリの経路には入っていない）。
