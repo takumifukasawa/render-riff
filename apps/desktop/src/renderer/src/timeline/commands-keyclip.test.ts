@@ -10,7 +10,13 @@ import { timelineEditCommands } from './commands';
 import { createKeyClipboardStore } from './commands-keyclip';
 import { createMarkerClipboardStore } from './commands-markers';
 import type { TimelinePanelHandle } from './commands-panel';
-import { applyTimelineSnapshot, createTimelineDocs, timelineDoc, timelineDocFile } from './docs';
+import {
+  applyTimelineSnapshot,
+  beginTimelineDocTx,
+  createTimelineDocs,
+  timelineDoc,
+  timelineDocFile,
+} from './docs';
 import type { ClipRef, KeyRef } from './gesture-refs';
 
 /** KC2: the key copy / paste / duplicate commands through commands.run and the keymap. */
@@ -79,6 +85,7 @@ function fixture(
       ? null
       : ({
           timeline: () => 'main',
+          playing: () => true,
           addKey: () => 0,
           deleteSelection: () => 0,
           frameAll: () => 0,
@@ -222,6 +229,104 @@ describe('key copy / paste / duplicate commands (editor)', () => {
   });
 });
 
+describe('KCR review fixes', () => {
+  it('busy (a drag in progress): paste / duplicate / copy answer a refusal and hint, not an ApiError', async () => {
+    const f = fixture({ keys: [ref(0), ref(800)] });
+    await f.run('timeline.copyKeys');
+    expect(beginTimelineDocTx(f.docs, 'main', 'replace', 'drag')).toBe(true);
+    const p = await result(f.run('timeline.pasteKeys'));
+    expect(p).toMatchObject({ ok: false, reason: 'busy' });
+    const d = await result(f.run('timeline.duplicateKeys'));
+    expect(d).toMatchObject({ ok: false, reason: 'busy' });
+    expect(f.state.hints).toEqual([
+      (p as { message: string }).message,
+      (d as { message: string }).message,
+    ]);
+    expect(f.state.selects).toEqual([]);
+  });
+
+  it('busy also answers a refusal for the clip and marker paste / add commands', async () => {
+    const f = fixture({ clips: [{ trackId: 't', clipId: 'c' }], row: 'ev' });
+    await f.run('timeline.copyClip');
+    f.state.row = 't';
+    expect(beginTimelineDocTx(f.docs, 'main', 'replace', 'drag')).toBe(true);
+    f.state.row = 't';
+    f.state.clips = [{ trackId: 't', clipId: 'd' }];
+    await f.run('timeline.copyClip');
+    expect(await result(f.run('timeline.duplicateClip'))).toMatchObject({
+      ok: false,
+      reason: 'busy',
+    });
+    await f.run('timeline.copyMarkers', { track: 'ev', markers: ['m1'] });
+    f.state.row = 'ev';
+    expect(await result(f.run('timeline.pasteMarkers', { track: 'ev', tick: 4000 }))).toMatchObject(
+      {
+        ok: false,
+        reason: 'busy',
+      },
+    );
+    expect(await result(f.run('timeline.addMarker', { track: 'ev', tick: 2000 }))).toMatchObject({
+      ok: false,
+      reason: 'busy',
+    });
+  });
+
+  it('an explicit tick must be an integer >= 0: else a refusal, nothing edited', async () => {
+    const f = fixture({ keys: [ref(0)] });
+    await f.run('timeline.copyKeys');
+    for (const tick of [1.5, -400]) {
+      const r = await result(f.run('timeline.pasteKeys', { tick }));
+      expect(r).toMatchObject({ ok: false, reason: 'invalid-tick' });
+    }
+    expect(f.undos()).toBe(0);
+    expect(f.state.hints.length).toBe(2);
+  });
+
+  it('the copy answer lists the keys actually copied (deduped, resolved)', async () => {
+    const f = fixture({ keys: [ref(800), ref(800), ref(777), ref(1600)] });
+    const r = await result(f.run('timeline.copyKeys'));
+    expect(r.keys).toEqual([
+      { clip: 'c', curve: X, tick: 800 },
+      { clip: 'c', curve: X, tick: 1600 },
+    ]);
+  });
+
+  it('paste works while the transport plays', async () => {
+    const f = fixture({ keys: [ref(0)] });
+    await f.run('timeline.copyKeys');
+    expect(await result(f.run('timeline.pasteKeys'))).toMatchObject({ ok: true });
+    expect(f.ticks()).toEqual([0, 800, 1600, 4000]);
+  });
+
+  it('keys with ease custom:<name> copy and paste as they are', async () => {
+    const f = fixture({ keys: [ref(800)] });
+    const doc = timelineDoc(f.docs, 'main') as unknown as {
+      easings?: unknown;
+      tracks: { clips: { curves: { keys: Record<string, unknown>[] }[] }[] }[];
+    };
+    doc.easings = {
+      swoosh: {
+        keys: [
+          { x: 0, y: 0, interpolation: 'linear' },
+          { x: 1, y: 1, interpolation: 'linear' },
+        ],
+      },
+    };
+    Object.assign(doc.tracks[0]!.clips[0]!.curves[0]!.keys[1]!, {
+      interpolation: 'ease',
+      ease: 'custom:swoosh',
+    });
+    await f.run('timeline.copyKeys');
+    expect(await result(f.run('timeline.pasteKeys'))).toMatchObject({ ok: true });
+    const keys = (timelineDoc(f.docs, 'main') as unknown as typeof doc).tracks[0]!.clips[0]!
+      .curves[0]!.keys;
+    expect(keys.find((k) => k.tick === 4000)).toMatchObject({
+      interpolation: 'ease',
+      ease: 'custom:swoosh',
+    });
+  });
+});
+
 describe('enabled rules and the last copied kind (keymap fall-through)', () => {
   const ev = (key: string, m = '') => ({
     key,
@@ -235,6 +340,13 @@ describe('enabled rules and the last copied kind (keymap fall-through)', () => {
   const entries = keymapFor('editor').map((entry) => ({ entry, chord: parseChord(entry.key) }));
   const press = (f: ReturnType<typeof fixture>, key: string) =>
     dispatchKey(f.reg, entries, ev(key, 'M'), 'mac');
+
+  it('stale refs only: hasKeys is false, so Mod+C falls through to the clip copy', async () => {
+    const f = fixture({ keys: [ref(0, 'gone')], clips: [{ trackId: 't', clipId: 'c' }] });
+    expect(press(f, 'c')).toBe('timeline.copyClip');
+    expect(f.keyClipboard.get()).toBeNull();
+    expect(f.clipboard.get()).not.toBeNull();
+  });
 
   it('keys selected: Mod+C copies keys, Mod+D duplicates keys, then Mod+V pastes keys', async () => {
     const f = fixture({ keys: [ref(0)] });

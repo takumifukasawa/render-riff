@@ -179,10 +179,13 @@ export function execMarkerCommand(
     ctx?.hint(message);
     return { ok: false, reason, message };
   };
-  const apply = (ops: DocOp[], label: string) => {
-    if (ops.length === 0) return;
+  /** null when applied; a busy drag / Record drag answers a refusal (data + hint), not an error. */
+  const apply = (ops: DocOp[], label: string): MarkerAnswer | null => {
+    if (ops.length === 0) return null;
     const e = editTimelineDoc(docs, file, ops, label);
-    if (!e.ok) throw applyError(id, file, e);
+    if (e.ok) return null;
+    if (e.error.reason === 'busy') return refuse('busy', e.error.message);
+    throw applyError(id, file, e);
   };
   const tickOf = (): number | null =>
     a.tick !== undefined
@@ -209,7 +212,8 @@ export function execMarkerCommand(
         tpf,
       });
       if ('problem' in r) return refuse('taken', r.problem);
-      apply(r.ops, 'Add event track');
+      const busy = apply(r.ops, 'Add event track');
+      if (busy) return busy;
       return done(r.trackId, []);
     }
     case 'addMarker': {
@@ -225,7 +229,8 @@ export function execMarkerCommand(
         a.event ?? nextMarkerName(t, ctx?.choices(track) ?? [], ctx?.recent(track) ?? null);
       const r = addMarkerOps(asset, track, tick, event, a.arg);
       if (!r.ok) return refuse(r.reason, r.message);
-      apply(r.ops, 'Add marker');
+      const busy = apply(r.ops, 'Add marker');
+      if (busy) return busy;
       ctx?.remember(track, event);
       ctx?.select(r.refs);
       // §5.3 / §5.4: the editor's K opens the popover while paused only
@@ -262,7 +267,8 @@ export function execMarkerCommand(
         });
       const r = pasteMarkersOps(asset, track, deps.clipboard.get(), tick);
       if (!r.ok) return refuse(r.reason, r.message);
-      apply(r.ops, 'Paste markers');
+      const busy = apply(r.ops, 'Paste markers');
+      if (busy) return busy;
       ctx?.select(r.refs);
       return done(track, r.refs);
     }
