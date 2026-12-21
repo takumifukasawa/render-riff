@@ -15,7 +15,16 @@ import type {
 } from '@render-riff/timeline';
 import { tangentModeOps } from '@render-riff/timeline';
 import { useCallback, useEffect, useRef, type ReactNode } from 'react';
-import { NumberField, Select, Tooltip, type NumberFieldProps, type SelectOption } from '../kit';
+import {
+  Checkbox,
+  NumberField,
+  Select,
+  Tooltip,
+  type NumberFieldProps,
+  type SelectOption,
+} from '../kit';
+import { loopDefaultTicks, setClipLoop, setClipSpeed, type ClipEditResult } from './clip-edit';
+import { findClip } from './gesture-refs';
 import {
   clipEaseCurveOps,
   clipEaseFramesOps,
@@ -202,6 +211,59 @@ export function TimelineDetail({
         />
       </>
     );
+    // LS3: speed / loop (curve clips). A refusal (overlap, ...) is reported; a refused drag value
+    // leaves the clip as it was at the drag start.
+    const clipTime = (r: ClipEditResult, label: string) =>
+      r.ok ? apply(r.ops, label) : report(r.message);
+    const refusing = (
+      label: string,
+      resultOf: (doc: TimelineAsset, v: number) => ClipEditResult,
+    ) => ({
+      ...numberEdit(label, (doc, v) => {
+        const r = resultOf(doc, v);
+        return r.ok ? r.ops : [];
+      }),
+      onSubmit: (v: number) => clipTime(resultOf(asset, v), label),
+    });
+    const speedOf = (v: number) => Math.min(100, Math.max(0.01, Math.round(v * 1000) / 1000));
+    const loopTicksOf = (v: number) => Math.max(tpf, Math.round(v * tpf));
+    const found = findClip(asset, ref);
+    const loopShown = detail.loop ?? (found ? loopDefaultTicks(found.clip, tpf) : tpf);
+    const timeFields = (
+      <>
+        <span className="rr-tl-detail-label">Speed</span>
+        <NumberField
+          label="Speed"
+          tip="Playback speed of the clip's keys; the clip length follows"
+          testId="timeline-detail-speed"
+          value={detail.speed}
+          step={0.01}
+          precision={3}
+          disabled={!eased}
+          {...refusing('Clip speed', (doc, v) => setClipSpeed(doc, tpf, ref, speedOf(v)))}
+        />
+        <Checkbox
+          checked={detail.loop !== null}
+          disabled={!eased}
+          data-testid="timeline-detail-loop"
+          onChange={(on) =>
+            clipTime(setClipLoop(asset, tpf, ref, on ? undefined : null), 'Clip loop')
+          }
+        >
+          Loop
+        </Checkbox>
+        <NumberField
+          label="Loop length (frames)"
+          tip="Cycle length in frames of the clip's own time (before speed)"
+          testId="timeline-detail-loop-length"
+          value={loopShown / tpf}
+          step={1}
+          precision={2}
+          disabled={!eased || detail.loop === null}
+          {...refusing('Clip loop', (doc, v) => setClipLoop(doc, tpf, ref, loopTicksOf(v)))}
+        />
+      </>
+    );
     return (
       <TimelineDetailSection
         kind="clip"
@@ -211,6 +273,7 @@ export function TimelineDetail({
         {easeField('out')}
         {extrap('pre')}
         {extrap('post')}
+        {timeFields}
       </TimelineDetailSection>
     );
   }

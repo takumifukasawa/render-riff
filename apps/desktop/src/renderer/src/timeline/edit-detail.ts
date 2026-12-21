@@ -80,6 +80,9 @@ export type ClipDetail = {
   easeOutCurve: EasingRef;
   pre: Extrapolation;
   post: Extrapolation;
+  /** LS3: the clip's speed (1 when absent) and loop length in clip-local ticks (null: no loop). */
+  speed: number;
+  loop: number | null;
 };
 export type Detail = KeyDetail | KeysDetail | ClipDetail;
 
@@ -185,6 +188,8 @@ export function selectionDetail(asset: TimelineAsset, sel: PanelSelection): Deta
     easeOutCurve: (clip.easeOut?.ease ?? 'linear') as EasingRef,
     pre: clip.preExtrapolation ?? defaultExtrapolation(track.kind),
     post: clip.postExtrapolation ?? defaultExtrapolation(track.kind),
+    speed: clip.speed ?? 1,
+    loop: clip.loop?.ticks ?? null,
   };
 }
 
