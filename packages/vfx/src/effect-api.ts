@@ -23,6 +23,7 @@ import {
   parseEffectFile,
 } from './effect-file';
 import { laneParamSchema, laneParamsId } from './lane-params';
+import { PARAM_BINDS } from './param-expr';
 import {
   VFX_MAX_CAPACITY,
   VFX_PARAM_SLOTS,
@@ -79,8 +80,8 @@ export function effectTemplate(id: string, from = 'pointcloud', name = id): Effe
 }
 
 /** The ids of a lane's params (relative to `vfx.<lane>`): throttle + `<module id>.<param>`. */
-export function effectParamIds(def: EffectDef): string[] {
-  return laneParamSchema(resolveEffect(def), def.id).params.map((p) => p.id);
+export function effectParamIds(def: EffectDef, modules: CustomModules = new Map()): string[] {
+  return laneParamSchema(resolveEffect(def, modules), def.id).params.map((p) => p.id);
 }
 
 /** A timeline / MIDI binding of a param id (`vfx.<lane>.<module>.<param>`). */
@@ -94,8 +95,10 @@ export function danglingVfxBindings(
   lanes: readonly string[],
   def: EffectDef,
   bindings: readonly VfxBinding[],
+  /** The compiled module files / `{expr}` params of `def` (G2a / G2b). */
+  modules: CustomModules = new Map(),
 ): string[] {
-  const ids = new Set(effectParamIds(def));
+  const ids = new Set(effectParamIds(def, modules));
   const out: string[] = [];
   for (const lane of lanes) {
     const prefix = `${laneParamsId(lane)}.`;
@@ -142,6 +145,8 @@ export type VfxBlocksInfo = {
   schema: { id: string; version: number };
   stages: readonly VfxStage[];
   attributes: string[];
+  /** G2b: the names a `{bind}` param value takes (also usable inside `{expr}`). */
+  binds: { name: string; doc: string }[];
   modules: VfxModuleInfo[];
   limits: { paramSlots: number; maxCapacity: number };
   /** Machine-readable stack rules (`rule` is a stable key; `text` says it in words). */
@@ -192,6 +197,7 @@ export function vfxBlocksInfo(blocks: ReadonlyMap<string, BlockDef> = BLOCKS): V
     schema: { id: VFX_SCHEMA_ID, version: VFX_SCHEMA_VERSION },
     stages: VFX_STAGES,
     attributes: PARTICLE_MEMBERS.map((m) => `particle.${m}`),
+    binds: Object.entries(PARAM_BINDS).map(([name, b]) => ({ name, doc: b.doc })),
     modules: [...blocks.values()].map(moduleInfo),
     limits: { paramSlots: VFX_PARAM_SLOTS, maxCapacity: VFX_MAX_CAPACITY },
     constraints: [
@@ -219,6 +225,10 @@ export function vfxBlocksInfo(blocks: ReadonlyMap<string, BlockDef> = BLOCKS): V
       {
         rule: 'trails.allocStrip',
         text: 'AllocStrip / EmitTrailEvents need an OutputStrip render module; exactly one AllocStrip, the last initialize module, and exactly one EmitTrailEvents in update',
+      },
+      {
+        rule: 'params.binding',
+        text: 'a float / int param of an initialize / update module may be {"bind": <name of binds>} or {"expr": "<GLSL float expression over particle.<member>, the particle.* binds, time, deltaTime>"}; errors name <stage>.<module>.<param>:<column>',
       },
       { rule: 'id.fileName', text: 'id equals the file name: vfx/<id>.vfx.json' },
     ],
