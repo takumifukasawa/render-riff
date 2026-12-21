@@ -13,6 +13,7 @@
 pub mod field_template;
 pub mod fragment_template;
 pub mod template;
+pub mod vfx_module_spike;
 pub mod vfx_template;
 
 use std::ops::Range;
@@ -79,8 +80,18 @@ pub fn compile_glsl_compute(src: &str) -> Result<CompileOutput, Vec<Diagnostic>>
 /// WGSL -> GLSL map. After validation, uniform blocks are checked against the std140 / WGSL
 /// layout mismatches in [`uniform_layout_diagnostics`].
 pub fn compile_glsl(src: &str, stage: naga::ShaderStage) -> Result<CompileOutput, Vec<Diagnostic>> {
+    compile_glsl_edited(src, stage, |_| Vec::new())
+}
+
+/// [`compile_glsl`] with `edit` run on the IR between parsing and validation (G-S1 spike:
+/// renaming a custom VFX module's items). `edit` returns extra diagnostics; any stops the compile.
+pub fn compile_glsl_edited(
+    src: &str,
+    stage: naga::ShaderStage,
+    edit: impl FnOnce(&mut naga::Module) -> Vec<Diagnostic>,
+) -> Result<CompileOutput, Vec<Diagnostic>> {
     let options = naga::front::glsl::Options::from(stage);
-    let module = naga::front::glsl::Frontend::default()
+    let mut module = naga::front::glsl::Frontend::default()
         .parse(&options, src)
         .map_err(|errs| {
             errs.errors
@@ -92,6 +103,10 @@ pub fn compile_glsl(src: &str, stage: naga::ShaderStage) -> Result<CompileOutput
                 })
                 .collect::<Vec<_>>()
         })?;
+    let edit_errors = edit(&mut module);
+    if !edit_errors.is_empty() {
+        return Err(edit_errors);
+    }
 
     let info = naga::valid::Validator::new(
         naga::valid::ValidationFlags::all(),

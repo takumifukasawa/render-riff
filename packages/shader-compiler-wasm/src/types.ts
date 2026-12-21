@@ -217,6 +217,19 @@ export interface ShaderCompiler {
    * limits differ): unit tests use it to catch syntax / reserved-word / type errors early.
    */
   validateWgsl(src: string): WgslCheck;
+  /** G-S1 spike (decision 0043 "G-S1 result"): a custom VFX module as WGSL functions (optional: mocks omit it). */
+  compileVfxModuleSpike?(id: string, src: string): VfxModuleSpikeResult;
+}
+
+/** G-S1 spike: `wgsl` = prefixed WGSL items to splice into a lane kernel declaring `Particle`. */
+export interface VfxModuleSpikeResult {
+  ok: boolean;
+  wgsl: string | null;
+  /** WGSL name of `module` (`vm_<id>_module`). */
+  entry: string;
+  /** Param names in call order (after particle, time, deltaTime). */
+  params: string[];
+  diagnostics: Diagnostic[];
 }
 
 /** Result of `validateWgsl`: the first problem and its byte range in the source. */

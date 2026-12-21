@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use shader_compiler::field_template::{self as ft, FieldTemplateOptions};
 use shader_compiler::fragment_template::{self as fr, FragmentKind};
 use shader_compiler::template::{self as t, TemplateOptions};
+use shader_compiler::vfx_module_spike as vm;
 use shader_compiler::vfx_template::{self as vt, VfxTemplateOptions};
 use shader_compiler::{MapKind, Stage};
 use std::ops::Range;
@@ -534,6 +535,42 @@ pub fn validate_wgsl_result(src: &str) -> WgslCheck {
 #[wasm_bindgen(js_name = validateWgsl)]
 pub fn validate_wgsl(src: &str) -> Result<JsValue, JsError> {
     to_js(&validate_wgsl_result(src))
+}
+
+/// G-S1 spike: result of `compileVfxModuleSpike` (see `shader_compiler::vfx_module_spike`).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VfxModuleSpikeResult {
+    pub ok: bool,
+    pub wgsl: Option<String>,
+    pub entry: String,
+    pub params: Vec<String>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+pub fn vfx_module_spike_result(id: &str, src: &str) -> VfxModuleSpikeResult {
+    let c = vm::compile_vfx_module(id, src);
+    VfxModuleSpikeResult {
+        ok: c.wgsl.is_some(),
+        wgsl: c.wgsl,
+        entry: c.entry,
+        params: c.params,
+        diagnostics: c
+            .diagnostics
+            .into_iter()
+            .map(|d| Diagnostic {
+                stage: stage_name(d.stage),
+                message: d.message,
+                location: d.location.map(location),
+            })
+            .collect(),
+    }
+}
+
+/// G-S1 spike: compile a custom VFX module to WGSL functions to splice into a lane kernel.
+#[wasm_bindgen(js_name = compileVfxModuleSpike)]
+pub fn compile_vfx_module_spike(id: &str, src: &str) -> Result<JsValue, JsError> {
+    to_js(&vfx_module_spike_result(id, src))
 }
 
 #[cfg(test)]
