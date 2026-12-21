@@ -79,6 +79,8 @@ const EXPECTED_EFFECTS: Record<string, string> = {
   'editor:project.open': 'dialog,relaunch',
   'editor:project.openRecent': 'relaunch',
   'editor:project.sample': 'relaunch',
+  'editor:renderGraph.openInFrameDebugger': '',
+  'editor:renderGraph.selectPass': '',
   'editor:scene.add': '',
   'editor:scene.addCube': '',
   'editor:scene.addCubeChild': '',
