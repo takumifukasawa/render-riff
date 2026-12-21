@@ -1,7 +1,7 @@
 # 選択なしの Inspector から設定を出す（Scene 行と Settings）
 
 - 開始: 2026-12-21
-- 状態: 実装中（案 2 に切り替え、2026-12-21）
+- 状態: 完了（2026-12-21。S1・S2・S4 済み、S3 は取りやめ）
 - 関係: [0013 エディタ UI のシェル](../../decisions/0013-editor-ui-shell.md)、[DG6](../completed/dg6-vernia-kit.md) の後
 
 ## 目的
@@ -72,3 +72,4 @@ S2 と S3 は触る範囲が重ならないので worktree で並列にする。
 - 2026-12-21: S1 の調査と、セクション id → 置き場所の表（`inspector-model.ts` の `SECTION_PLACE`）を入れた。fullpass / lighting / shadow / sdf がシーンに保存されない点はユーザー判断待ち。
 - 2026-12-21: 案 2 に切り替え（ユーザー）。S3 取りやめ。S2 → S4 の順。
 - 2026-12-21: S4: 保存済み dock に Settings タブを足す移行（`panelsToMigrate`）、design-ref の screen-details-empty を案内 1 行に作り直し・screen-settings を追加、0013 に追記。
+- 2026-12-21: S4 済み（保存済みレイアウトに Settings タブを足す、design-ref の Settings 画面、0013 追記）。検査 `--since 24715be` pass=21 fail=0。完了。残り: design-ref の Settings 画面はセクションを畳んで撮っている（Screens.tsx の SettingsFolded が共有の inspector の開閉状態を書き換える）。選択なしの Inspector に中身の無い検索欄が残る。
