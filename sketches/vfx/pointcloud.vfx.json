@@ -52,6 +52,10 @@
   ],
   "update": [
     {
+      "id": "pointcloudUpdate",
+      "module": "pointcloudUpdate.glsl"
+    },
+    {
       "id": "age",
       "module": "AgeAndKill"
     }

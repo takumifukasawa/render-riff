@@ -3,6 +3,9 @@
 // fixture converted by `upgradeEffectV1`, which G0b pinned to the TS definitions).
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { loadShaderCompiler } from '@render-riff/shader-compiler-wasm';
+import { generateLaneShaders } from './codegen';
+import { loadCustomModules } from './custom-module';
 import {
   BUILTIN_EFFECT_FILES,
   BUILTIN_EFFECT_LIST,
@@ -68,14 +71,25 @@ describe('built-in effect files', () => {
 });
 
 describe('the sample project (sketches/vfx)', () => {
-  it('holds the copies of the 4 built-ins, valid and equal to them (dev runs use sketches/)', () => {
+  const dir = `${__dirname}/../../../sketches/vfx`;
+  it('holds the copies of the 4 built-ins, valid and equal to them (dev runs use sketches/); G2a: pointcloud runs its module file first', async () => {
+    const sc = loadShaderCompiler();
     for (const [id, f] of BUILTIN_EFFECT_FILES) {
-      const r = parseEffectFile(
-        f.file,
-        readFileSync(`${__dirname}/../../../sketches/vfx/${f.file}`, 'utf8'),
+      const text = readFileSync(`${dir}/${f.file}`, 'utf8');
+      const { modules, errors } = await loadCustomModules(
+        JSON.parse(text),
+        async (path) => readFileSync(`${dir}/${path}`, 'utf8'),
+        async (mid, src) => sc.compileVfxModule(mid, src),
       );
+      expect(errors).toEqual([]);
+      const r = parseEffectFile(f.file, text, undefined, modules);
       if (!r.ok) throw new Error(r.errors.join('; '));
-      expect(r.def, id).toEqual(BUILTIN_EFFECTS.get(id));
+      const expected = structuredClone(BUILTIN_EFFECTS.get(id)!);
+      // the old vfx-pointcloud/update.glsl, moved into a custom module (G2a)
+      if (id === 'pointcloud')
+        expected.update.unshift({ id: 'pointcloudUpdate', module: 'pointcloudUpdate.glsl' });
+      expect(r.def, id).toEqual(expected);
+      expect(() => generateLaneShaders(resolveEffect(r.def, modules))).not.toThrow();
     }
   });
 });
