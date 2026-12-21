@@ -14,8 +14,10 @@ import {
   updateSourceVfxLayer,
   applyUpdateVfxLayer,
   rebuildLaneVfxLayer,
+  rebuildStateVfxLayer,
   type EffectDef,
 } from '@render-riff/vfx';
+import type { VfxLaneRebuild } from './vfx-docs';
 import { effectDiffersFromBuiltin } from './lane-effects';
 
 // G1d: lanes are scene entities (lane id = entity id); the editor's `update` text and the effect
@@ -85,6 +87,64 @@ export function laneAddedVfx(laneId: string, effectId: string): void {
   const text = startText(effectId, latest);
   if (updateSourceVfxLayer(layer, laneId) !== text)
     void track(effectId, text, applyUpdateVfxLayer(layer, laneId, text));
+}
+
+/** G1c: the lanes (entity ids) of the running layer that run effect `effectId` ([]: no layer). */
+export function effectLaneIds(effectId: string): string[] {
+  return layer ? lanesOfEffectVfxLayer(layer, effectId) : [];
+}
+
+/** Resolves true once lane `id` runs `revision` (false: timed out, or the lane went away). */
+function whenLaneLive(
+  target: AppVfxLayer,
+  id: string,
+  revision: number,
+  ms: number,
+): Promise<boolean> {
+  const until = Date.now() + ms;
+  return new Promise((resolve) => {
+    const poll = () => {
+      let live: number | null;
+      try {
+        live = rebuildStateVfxLayer(target, id).revision;
+      } catch {
+        return resolve(false); // the lane left the layer
+      }
+      if (live !== null && live >= revision) return resolve(true);
+      if (Date.now() > until) return resolve(false);
+      setTimeout(poll, 16);
+    };
+    poll();
+  });
+}
+
+/**
+ * G1c: effect `effectId` changed (its file, or a `vfx.*` edit): `def` is from now on the
+ * definition its lanes run; every running lane of it is rebuilt (`rebuildLaneVfxLayer`, keeping
+ * the lane's `update` source) whatever the built-in holds. Resolves per lane once it runs the
+ * new definition (`applied`), or after `waitMs` while it is still waiting for a frame (`staged`).
+ */
+export async function rebuildEffectLanes(
+  effectId: string,
+  def: EffectDef,
+  waitMs = 5000,
+): Promise<VfxLaneRebuild[]> {
+  effects.set(effectId, def);
+  for (const f of effectListeners) f(effectId); // a scene lane may wait for this effect
+  if (!layer) return [];
+  const target = layer;
+  return Promise.all(
+    lanesOfEffectVfxLayer(target, effectId).map(async (id): Promise<VfxLaneRebuild> => {
+      const next = { ...def, userUpdate: { source: updateSourceVfxLayer(target, id) } };
+      const r = await rebuildLaneVfxLayer(target, id, next);
+      if (r.status === 'failed')
+        return { lane: id, revision: r.revision, status: 'failed', errors: r.errors };
+      if (r.status === 'stale') return { lane: id, revision: r.revision, status: 'stale' };
+      if (r.status === 'applied') return { lane: id, revision: r.revision, status: 'applied' };
+      const live = await whenLaneLive(target, id, r.revision, waitMs);
+      return { lane: id, revision: r.revision, status: live ? 'applied' : 'staged' };
+    }),
+  );
 }
 
 /** Record the outcome of applying `text` to lane `id` (ignored once a newer text replaced it). */

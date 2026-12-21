@@ -66,6 +66,7 @@ function setup(
   const loads: [string, string | undefined, string | undefined][] = [];
   const distinct = new Set<string>();
   const sketch: SketchApi = {
+    list: async () => [],
     load: async (name, file, fallback) => {
       loads.push([name, file, fallback]);
       const err = o.loadError?.();

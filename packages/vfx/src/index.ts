@@ -7,6 +7,7 @@ export * from './curve';
 export * from './effects/free-particles';
 export * from './effects';
 export * from './effect-file';
+export * from './effect-api';
 export * from './filter';
 export * from './free/free-gpu';
 export * from './free/free-pass';
