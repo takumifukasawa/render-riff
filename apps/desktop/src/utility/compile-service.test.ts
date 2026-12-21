@@ -146,6 +146,29 @@ describe.skipIf(!existsSync(wasmEntryPath))('createCompileService (real WASM)', 
     expect(m.result.fragments[0]?.fragmentId).toBe('update');
   });
 
+  it('compiles a `vfxModule:<id>` request with compileVfxModule (G2a)', () => {
+    const svc = createCompileService(() => loadShaderCompiler(wasmEntryPath));
+    const code = `/* rr-module
+{ "reads": ["particle.velocity"], "writes": ["particle.velocity"] }
+*/
+void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime) {
+    particle.velocity.y += 1.0 * deltaTime;
+}
+`;
+    const m = svc.handle({ id: 1, fragmentId: 'vfxModule:lift', code });
+    expect(m.type).toBe('result');
+    if (m.type !== 'result') return;
+    expect(m.result.ok).toBe(true);
+    expect(m.vfxModule?.entry).toBe('vm_lift_module');
+    expect(m.result.wgsl).toBe(m.vfxModule?.wgsl);
+    const bad = svc.handle({
+      id: 2,
+      fragmentId: 'vfxModule:lift',
+      code: code.replace('1.0 *', 'nope *'),
+    });
+    expect(bad.type === 'result' && bad.vfxModule?.diagnostics[0]?.line).toBe(5);
+  });
+
   it('compiles the field update fragment with the fieldUpdate template (T308)', () => {
     const svc = createCompileService(() => loadShaderCompiler(wasmEntryPath));
     const m = svc.handle({

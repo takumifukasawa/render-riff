@@ -14,17 +14,43 @@ import {
   builtinEffectFile,
   effectFileName,
   parseEffectFile,
+  type CustomModules,
   type EffectDef,
 } from '@render-riff/vfx';
 import type { LaneConfig } from '@render-riff/features';
 import type { SketchApi } from '../../../../shared/preload-api';
+import { effectModulesLoader, type EffectModulesLoader } from './module-files';
+
+type Seed = (effectId: string, def: EffectDef, modules: CustomModules) => void;
+
+/**
+ * Parse effect file `file` with its custom module files (G2a: read + compiled first). Errors are
+ * the module files' read errors and the file's validation errors.
+ */
+async function parseWithModules(
+  file: string,
+  text: string,
+  loadModules: EffectModulesLoader,
+): Promise<{ ok: true; def: EffectDef; modules: CustomModules } | { ok: false; errors: string[] }> {
+  let json: unknown = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    // parseEffectFile reports it
+  }
+  const m = await loadModules(json);
+  const r = parseEffectFile(file, text, undefined, m.modules);
+  if (!r.ok) return { ok: false, errors: [...m.errors, ...r.errors] };
+  return { ok: true, def: r.def, modules: m.modules };
+}
 
 /** Read (and on first use copy) every lane's effect file; `seed` gets each valid definition. */
 export async function loadLaneEffectFiles(
   load: SketchApi['load'],
   config: LaneConfig,
-  seed: (laneId: string, def: EffectDef) => void,
+  seed: Seed,
   warn: (msg: string) => void = (m) => console.warn(m),
+  loadModules: EffectModulesLoader = effectModulesLoader(load),
 ): Promise<void> {
   await Promise.all(
     config.lanes.map(async ({ effect }) => {
@@ -37,8 +63,8 @@ export async function loadLaneEffectFiles(
         warn(`[vfx] cannot read ${VFX_EFFECTS_DIR}/${builtin.file}: ${String(e)}`);
         return;
       }
-      const r = parseEffectFile(builtin.file, text);
-      if (r.ok) seed(effect, r.def);
+      const r = await parseWithModules(builtin.file, text, loadModules);
+      if (r.ok) seed(effect, r.def, r.modules);
       else warn(`[vfx] ${r.errors.join('\n')}\n(lane ${effect} keeps the built-in effect)`);
     }),
   );
@@ -52,8 +78,9 @@ export async function loadLaneEffectFiles(
 export async function loadEffectFile(
   load: SketchApi['load'],
   name: string,
-  seed: (effectId: string, def: EffectDef) => void,
+  seed: Seed,
   warn: (msg: string) => void = (m) => console.warn(m),
+  loadModules: EffectModulesLoader = effectModulesLoader(load),
 ): Promise<boolean> {
   let file: string;
   try {
@@ -69,12 +96,12 @@ export async function loadEffectFile(
     warn(`[vfx] cannot read ${VFX_EFFECTS_DIR}/${file}: ${String(e)} (no lane for it)`);
     return false;
   }
-  const r = parseEffectFile(file, text);
+  const r = await parseWithModules(file, text, loadModules);
   if (!r.ok) {
     warn(`[vfx] ${r.errors.join('\n')}\n(no lane for effect ${name})`);
     return false;
   }
-  seed(name, r.def);
+  seed(name, r.def, r.modules);
   return true;
 }
 

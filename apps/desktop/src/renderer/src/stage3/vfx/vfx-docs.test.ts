@@ -15,32 +15,40 @@ import {
   vfxFileChanged,
   type VfxLaneRebuild,
 } from './vfx-docs';
+import { loadShaderCompiler, wasmEntryPath } from '@render-riff/shader-compiler-wasm';
+import { existsSync } from 'node:fs';
+import { effectModulesLoader } from './module-files';
 
-function setup(opts: { fail?: boolean; lanes?: string[] } = {}) {
+function setup(opts: { fail?: boolean; lanes?: string[]; compile?: boolean } = {}) {
   const disk = new Map<string, string>([
     ['mine.vfx.json', serializeEffectFile(effectTemplate('mine'))],
     ['broken.vfx.json', '{ nope'],
   ]);
   const saves: [string, string][] = [];
-  const rebuilds: [string, EffectDef][] = [];
+  const rebuilds: [string, EffectDef, number][] = [];
   const logs: string[] = [];
   let rev = 0;
+  const load = async (_dir: string, file?: string, fallback?: string) => {
+    const t = disk.get(file!) ?? fallback;
+    if (t === undefined) throw new Error('ENOENT');
+    disk.set(file!, t);
+    return t;
+  };
+  const sc = opts.compile ? loadShaderCompiler(wasmEntryPath) : null;
   const docs = createVfxDocs({
+    ...(sc
+      ? { loadModules: effectModulesLoader(load, async (id, src) => sc.compileVfxModule(id, src)) }
+      : {}),
     sketch: {
       list: async () => [...disk.keys()].sort(),
-      load: async (_dir, file, fallback) => {
-        const t = disk.get(file!) ?? fallback;
-        if (t === undefined) throw new Error('ENOENT');
-        disk.set(file!, t);
-        return t;
-      },
+      load,
       save: async (_dir, text, file) => {
         saves.push([file!, text]);
         disk.set(file!, text);
       },
     },
-    rebuild: async (id, def): Promise<VfxLaneRebuild[]> => {
-      rebuilds.push([id, def]);
+    rebuild: async (id, def, modules): Promise<VfxLaneRebuild[]> => {
+      rebuilds.push([id, def, modules.size]);
       return (opts.lanes ?? ['a']).map((lane) =>
         opts.fail
           ? { lane, revision: ++rev, status: 'failed', errors: ['post: 1:1 nope'] }
@@ -76,9 +84,9 @@ describe('G1c vfx docs', () => {
     const { docs, saves, rebuilds } = setup();
     await loadVfxDocs(docs);
     const before = docs.files.get('mine')!.history!.doc;
-    const ok = checkVfxOps(docs, 'mine', [setLifeMax]);
+    const ok = await checkVfxOps(docs, 'mine', [setLifeMax]);
     expect(ok.ok).toBe(true);
-    const bad = checkVfxOps(docs, 'mine', [
+    const bad = await checkVfxOps(docs, 'mine', [
       { op: 'set', path: ['update', 'age', 'module'], value: 'Nope' },
     ]);
     expect(bad.ok).toBe(false);
@@ -144,10 +152,12 @@ describe('G1c vfx docs', () => {
     expect(r.warnings).toHaveLength(1);
     expect(r.warnings[0]).toMatch(/^MIDI slot 3: vfx\.a\.life\.min names no param of lane a/);
     expect(
-      checkVfxOps(
-        docs,
-        'mine',
-        [setLifeMax].map((o) => ({ ...o, path: ['initialize', 'life2', 'params', 'max'] })),
+      (
+        await checkVfxOps(
+          docs,
+          'mine',
+          [setLifeMax].map((o) => ({ ...o, path: ['initialize', 'life2', 'params', 'max'] })),
+        )
       ).warnings,
     ).toHaveLength(1);
   });
@@ -180,4 +190,40 @@ describe('G1c vfx docs', () => {
       apiError: { code: 'invalid' },
     });
   });
+
+  it.skipIf(!existsSync(wasmEntryPath))(
+    'G2a: a module file is compiled with the effect; a change of it rebuilds; a broken one keeps the lanes',
+    async () => {
+      const { docs, disk, rebuilds, logs } = setup({ compile: true });
+      const mod = (k: string) => `/* rr-module
+{ "reads": ["particle.velocity"], "writes": ["particle.velocity"] }
+*/
+void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime) {
+    particle.velocity.y += ${k} * deltaTime;
+}
+`;
+      disk.set('lift.glsl', mod('1.0'));
+      const def = effectTemplate('mine');
+      def.update = [{ id: 'lift', module: 'lift.glsl' }, ...def.update];
+      disk.set('mine.vfx.json', serializeEffectFile(def));
+      await loadVfxDocs(docs);
+      expect(docs.files.get('mine')!.problems).toEqual([]);
+      expect(docs.files.get('mine')!.modules.get('lift')?.compiled.ok).toBe(true);
+      // the module file changed outside: the effect's lanes rebuild with it
+      disk.set('lift.glsl', mod('2.0'));
+      const r = await vfxFileChanged(docs, 'lift.glsl', mod('2.0'));
+      expect(r).toEqual([{ lane: 'a', revision: 1, status: 'applied' }]);
+      expect(rebuilds.at(-1)![2]).toBe(1);
+      expect(docs.files.get('mine')!.modules.get('lift')!.source).toContain('2.0');
+      // broken: a line-numbered error, no rebuild, the document keeps the last valid modules
+      disk.set('lift.glsl', mod('nope'));
+      expect(await vfxFileChanged(docs, 'lift.glsl', mod('nope'))).toEqual([]);
+      expect(rebuilds).toHaveLength(1);
+      expect(docs.files.get('mine')!.problems.join('\n')).toMatch(/lift\.glsl:5:/);
+      expect(logs.at(-1)).toMatch(/keep running/);
+      expect(docs.files.get('mine')!.modules.get('lift')!.source).toContain('2.0');
+      // an unrelated module file touches nothing
+      expect(await vfxFileChanged(docs, 'other.glsl', '')).toEqual([]);
+    },
+  );
 });

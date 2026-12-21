@@ -9,6 +9,7 @@ import type { TimelineFileEntry } from '../../../../shared/timeline-files';
 import type { SketchApi } from '../../../../shared/preload-api';
 import { DEFAULT_MIDI_TARGETS } from '../../midi/targets';
 import { effectLaneIds, rebuildEffectLanes } from './active-layer';
+import { effectModulesLoader } from './module-files';
 import { createVfxDocs, vfxFileChanged, type VfxDocs } from './vfx-docs';
 
 let docs: VfxDocs | null = null;
@@ -38,7 +39,8 @@ export function bootVfxDocs(
   if (docs || !sketch) return docs;
   const self = createVfxDocs({
     sketch,
-    rebuild: (id, def) => rebuildEffectLanes(id, def),
+    rebuild: (id, def, modules) => rebuildEffectLanes(id, def, undefined, modules),
+    loadModules: effectModulesLoader(sketch.load.bind(sketch)),
     lanesOf: effectLaneIds,
     bindings: () => vfxBindingsOf(DEFAULT_MIDI_TARGETS, timelines()),
     log: (level, msg) => (level === 'warn' ? console.warn(msg) : console.info(msg)),

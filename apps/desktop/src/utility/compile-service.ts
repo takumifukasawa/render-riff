@@ -1,6 +1,8 @@
 import type { ShaderCompiler } from '@render-riff/shader-compiler-wasm';
 import {
   compileOptionsFor,
+  vfxModuleAsCompileResult,
+  vfxModuleIdOf,
   type UtilityMessage,
   type UtilityRequest,
 } from '../shared/compiler-protocol';
@@ -25,6 +27,18 @@ export function createCompileService(
     handle(req: UtilityRequest): UtilityMessage {
       const t0 = now();
       try {
+        const moduleId = vfxModuleIdOf(req.fragmentId);
+        if (moduleId !== null) {
+          const vfxModule = compiler.compileVfxModule(moduleId, req.code);
+          return {
+            type: 'result',
+            id: req.id,
+            result: vfxModuleAsCompileResult(vfxModule),
+            vfxModule,
+            convertMs: now() - t0,
+            wasmLoads,
+          };
+        }
         const opts = compileOptionsFor(req.fragmentId);
         const result = opts ? compiler.compile(req.code, opts) : compiler.compile(req.code);
         return { type: 'result', id: req.id, result, convertMs: now() - t0, wasmLoads };

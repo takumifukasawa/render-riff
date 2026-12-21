@@ -3,7 +3,13 @@
 import { describe, expect, it } from 'vitest';
 import { loadShaderCompiler } from '@render-riff/shader-compiler-wasm';
 import { generateLaneShaders } from './codegen';
-import { customModuleRefs, locateKernelMessage, type CustomModuleInput } from './custom-module';
+import {
+  customModuleRefs,
+  loadCustomModules,
+  locateKernelMessage,
+  type CustomModuleInput,
+} from './custom-module';
+import { checkEffectDoc } from './effect-api';
 import { POINT_CLOUD } from './effects/point-cloud';
 import { validateEffect, type EffectDef } from './schema';
 
@@ -148,5 +154,30 @@ describe('G2a custom modules', () => {
         1,
       ),
     ).toBeNull();
+  });
+});
+
+describe('loadCustomModules (G2a: module files end to end)', () => {
+  it('reads and compiles every referenced file; the effect then checks; a missing file is reported', async () => {
+    const files: Record<string, string> = { 'curl.glsl': CURL, 'heat.glsl': HEAT };
+    const doc = { ...effect(), id: 'mine', name: 'mine' };
+    const read = async (p: string) => {
+      const t = files[p];
+      if (t === undefined) throw new Error('ENOENT');
+      return t;
+    };
+    const compile = async (id: string, src: string) => sc.compileVfxModule(id, src);
+    const r = await loadCustomModules(doc, read, compile);
+    expect(r.errors).toEqual([]);
+    expect([...r.modules.keys()].sort()).toEqual(['curl', 'heat']);
+    expect(checkEffectDoc('mine', doc, r.modules).ok).toBe(true);
+    // without modules the effect does not validate
+    const none = checkEffectDoc('mine', doc);
+    expect(none.ok).toBe(false);
+    delete files['heat.glsl'];
+    const missing = await loadCustomModules(doc, read, compile);
+    expect(missing.errors).toEqual(['vfx/heat.glsl: cannot read: ENOENT']);
+    const bad = checkEffectDoc('mine', doc, missing.modules);
+    expect(bad.ok ? [] : bad.errors.join('\n')).toMatch(/heat\.glsl is not loaded/);
   });
 });

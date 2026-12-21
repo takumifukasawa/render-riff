@@ -240,3 +240,35 @@ export function locateKernelMessage(
   }
   return null;
 }
+
+/**
+ * Read and compile every custom module file an effect document references (`customModuleRefs`).
+ * `read(path)` returns the text of `vfx/<path>`; `compile(id, source)` is the shader compiler's
+ * `compileVfxModule`. A file that cannot be read or compiled at the host level is left out (the
+ * effect then fails validation with "is not loaded") and reported in `errors`.
+ */
+export async function loadCustomModules(
+  doc: unknown,
+  read: (path: string) => Promise<string>,
+  compile: (id: string, source: string) => Promise<CompiledVfxModule>,
+): Promise<{ modules: Map<string, CustomModuleInput>; errors: string[] }> {
+  const modules = new Map<string, CustomModuleInput>();
+  const errors: string[] = [];
+  await Promise.all(
+    customModuleRefs(doc).map(async ({ id, path }) => {
+      let source: string;
+      try {
+        source = await read(path);
+      } catch (e) {
+        errors.push(`vfx/${path}: cannot read: ${e instanceof Error ? e.message : String(e)}`);
+        return;
+      }
+      try {
+        modules.set(id, { path, source, compiled: await compile(id, source) });
+      } catch (e) {
+        errors.push(`vfx/${path}: cannot compile: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }),
+  );
+  return { modules, errors };
+}

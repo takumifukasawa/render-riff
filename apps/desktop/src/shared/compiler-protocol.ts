@@ -1,4 +1,8 @@
-import type { CompileOptions, CompileResult } from '@render-riff/shader-compiler-wasm/types';
+import type {
+  CompileOptions,
+  CompileResult,
+  VfxModuleResult,
+} from '@render-riff/shader-compiler-wasm/types';
 
 /** The only data the renderer sends: which fragment, its text, and a revision. */
 export interface CompileRequest {
@@ -28,6 +32,8 @@ export interface CompileResponse {
   timing: CompileTiming;
   /** How many times the WASM module was loaded in the utility (stays 1). */
   wasmLoads: number;
+  /** G2a: the full `compileVfxModule` result of a `vfxModule:<id>` request (`result` mirrors it). */
+  vfxModule?: VfxModuleResult;
 }
 
 /** main -> utility. */
@@ -40,7 +46,14 @@ export interface UtilityRequest {
 /** utility -> main. */
 export type UtilityMessage =
   | { type: 'ready'; wasmLoads: number }
-  | { type: 'result'; id: number; result: CompileResult; convertMs: number; wasmLoads: number }
+  | {
+      type: 'result';
+      id: number;
+      result: CompileResult;
+      convertMs: number;
+      wasmLoads: number;
+      vfxModule?: VfxModuleResult;
+    }
   | { type: 'error'; id: number; message: string };
 
 export function isCompileRequest(v: unknown): v is CompileRequest {
@@ -76,6 +89,31 @@ export const SURFACE_FRAGMENT_ID = 'surface';
 
 /** Fragment id of an SDF object's `map(p)` (T416, `fragmentSdf` template). */
 export const SDF_MAP_FRAGMENT_ID = 'map';
+
+/**
+ * G2a: fragment ids `vfxModule:<stack entry id>` compile a custom VFX module file with
+ * `compileVfxModule(<id>, code)` (no template). The response's `vfxModule` holds the full result.
+ */
+export const VFX_MODULE_FRAGMENT_PREFIX = 'vfxModule:';
+
+/** The stack entry id of a `vfxModule:<id>` fragment id, else null. */
+export function vfxModuleIdOf(fragmentId: string): string | null {
+  return fragmentId.startsWith(VFX_MODULE_FRAGMENT_PREFIX)
+    ? fragmentId.slice(VFX_MODULE_FRAGMENT_PREFIX.length)
+    : null;
+}
+
+/** A module result in the `CompileResult` shape every compile response carries. */
+export function vfxModuleAsCompileResult(m: VfxModuleResult): CompileResult {
+  return {
+    ok: m.ok,
+    wgsl: m.wgsl,
+    map: m.map,
+    diagnostics: m.diagnostics,
+    assembledGlsl: '',
+    fragments: [],
+  };
+}
 
 export function compileOptionsFor(fragmentId: string): CompileOptions | undefined {
   if (fragmentId === VFX_UPDATE_FRAGMENT_ID) return { template: 'vfxUpdate' };
