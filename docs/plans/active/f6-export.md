@@ -199,3 +199,4 @@ spike は `apps/player-spike/`（`src/main.ts` が起動部、`vite.config.ts` �
 - 2026-12-22: r2（Fable のレビュー。冒頭の行）。
 - 2026-12-22: F6-0 済み（「F6-0 の結果」）。
 - 2026-12-22: F6-1 済み。`sceneFit(scene, profile, ctx)`（`F/scene-fit.ts`）と `webgpu-player`（`TargetProfile.unavailableModules` を追加。iphone / midi は `runs-without-input`）。registry と modules は変更なし。effect の module 一覧と script の import は `ctx` で受ける（F6-2 / F6-8 が渡す）。
+- 2026-12-22 F6-5 merged. exportScripts takes `{path, source}[]` (the F6-2 manifest has no script kind; F6-8 passes the scripts). Shim paths are relative from each file: `<up>/rr/api/<module>.js`, a `/` in the module name stays a folder (`rr/api/render-riff/vfx.js`); F6-7 builds the shim to match.
