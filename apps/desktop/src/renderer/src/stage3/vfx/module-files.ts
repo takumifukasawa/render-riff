@@ -78,9 +78,10 @@ export function effectUsesModuleFile(doc: unknown, file: string): boolean {
 }
 
 /**
- * G2a-2: the editor diagnostics of a module file apply. An error `<file>:<line>: <message>` (the
- * compiler's, mapped to the module file) is underlined on that line of `text`; the rest are listed
- * without a place.
+ * G2a-2: the editor diagnostics of a module file apply. An error naming `<file>:<line>:` (the
+ * compiler's, mapped to the module file; the effect check prefixes it with the stack entry, e.g.
+ * `update.m: lift.glsl:9: ...`) is underlined on that line of `text`; the rest are listed without a
+ * place. The message is the whole error (it says which effect entry).
  */
 export function moduleDiagnostics(
   file: string,
@@ -88,14 +89,10 @@ export function moduleDiagnostics(
   errors: readonly string[],
 ): EditorDiagnostic[] {
   const path = `sketches/${VFX_EFFECTS_DIR}/${file}`;
-  const prefix = `${file}:`;
-  return errors.map((e) => {
-    const local = e.startsWith(`${VFX_EFFECTS_DIR}/${prefix}`)
-      ? e.slice(VFX_EFFECTS_DIR.length + 1)
-      : e;
-    const m = local.startsWith(prefix) ? /^(\d+): ?(.*)$/s.exec(local.slice(prefix.length)) : null;
-    if (!m) return { path, stage: 'Validate', message: e, range: null };
-    return { path, stage: 'Validate', message: m[2]!, range: lineRange(text, Number(m[1])) };
+  const at = new RegExp(`(?:^|[\\s/])${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:(\\d+):`);
+  return errors.map((message) => {
+    const m = at.exec(message);
+    return { path, stage: 'Validate', message, range: m ? lineRange(text, Number(m[1])) : null };
   });
 }
 

@@ -108,7 +108,7 @@ describe('app editable functions', () => {
       loadModules: async (_doc, override) => {
         compiled.push(override?.text ?? '(saved)');
         return override?.text.includes('nope')
-          ? { modules: new Map(), errors: ['mod.glsl:2: unknown identifier nope'] }
+          ? { modules: new Map(), errors: ['update.m: mod.glsl:2: unknown identifier nope'] }
           : { modules: new Map(), errors: [] };
       },
       lanesOf: () => ['fx'],
@@ -128,7 +128,7 @@ describe('app editable functions', () => {
     expect(bad?.status).toBe('compile-failed');
     expect(bad?.diagnostics[0]).toMatchObject({
       path: 'sketches/vfx/mod.glsl',
-      message: 'unknown identifier nope',
+      message: 'update.m: mod.glsl:2: unknown identifier nope',
       range: { from: 7, to: 12 },
     });
     expect(compiled).toContain('line 1\nnope;\n');
