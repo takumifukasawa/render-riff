@@ -74,7 +74,8 @@ export function goToKeyTick(
   delta: number,
   tpf: number,
 ): number | null {
-  const eps = tpf * 0.01;
+  // keys of a fast clip can sit a few ticks apart: the tolerance stays under half a tick (LSR)
+  const eps = Math.min(tpf * 0.01, 0.25);
   let best: number | null = null;
   for (const id of curves ?? numberCurveIds(asset))
     for (const inst of curveInstances(asset, id))
