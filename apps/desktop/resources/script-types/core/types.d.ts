@@ -22,7 +22,7 @@
  * migrate on load: the legacy `camera` component becomes a Camera, and a scene without
  * cameras gets the default Main Camera + iPhone Camera + Orbit Camera.
  */
-export declare const SCENE_VERSION: 7;
+export declare const SCENE_VERSION: 8;
 export type Vec3 = [number, number, number];
 /** Quaternion x, y, z, w (run time only: world matrices, rigs, blending; never stored). */
 export type Quat = [number, number, number, number];
