@@ -274,3 +274,6 @@ Symptom: narrow.spec "narrow Production" failed in every full run and passed alo
 
 ## 2026-12-20 A conflicted merge that changes package-lock fails typecheck at commit
 Symptom: after `wt-merge.sh` stopped on a CHANGELOG conflict, `git commit` of the merge failed typecheck (a vernia-ui prop "not assignable") although the branch passed its own check. Cause: the merge brought a package-lock with a newer vernia-ui, but `wt-merge.sh` runs `npm install` only after the merge commit, so the pre-commit typecheck saw the old node_modules. If it recurs: when the conflicted merge changes package-lock.json, run `npm install --no-audit --no-fund` before committing the resolution, then `wt-merge.sh --finish`.
+
+## 2026-12-21 A commit chained after wt-merge.sh became the merge commit
+- `wt-merge.sh` stops with exit 2 on a conflict and leaves the merge open; a `git commit` chained in the same shell line then records the merge with the conflict markers in it. If it recurs, first check `ls .git/MERGE_HEAD` and the conflict markers. Run `wt-merge.sh` alone in its own call and commit other docs only after it returned 0 (or after `--finish`).
