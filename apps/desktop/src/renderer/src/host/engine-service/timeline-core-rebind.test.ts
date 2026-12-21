@@ -233,7 +233,25 @@ describe('CE-perf: per-changed-track rebind', () => {
     ['liveOverride', [{ op: 'set', path: ['tracks', 'bloom', 'liveOverride'], value: true }]],
     ['the tick resolution', [{ op: 'set', path: ['tickResolution'], value: 2000 }]],
     ['the evaluation', [{ op: 'set', path: ['evaluation'], value: 'frameLocked' }]],
-    ['the easings', [{ op: 'set', path: ['easings'], value: {} }]],
+    // EE4: an edit of easing key data rebinds per track (timeline-core-easing-rebind.test.ts);
+    // a new easing name (as a rename / delete) can change references: the full bind
+    [
+      'a new easing',
+      [
+        {
+          op: 'set',
+          path: ['easings'],
+          value: {
+            e: {
+              keys: [
+                { x: 0, y: 0, interpolation: 'linear' },
+                { x: 1, y: 1, interpolation: 'linear' },
+              ],
+            },
+          },
+        },
+      ],
+    ],
     ['a number curve made empty', [{ op: 'set', path: keysOf('move', 'c1', 1), value: [] }]],
   ];
 
