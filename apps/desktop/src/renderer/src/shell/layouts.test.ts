@@ -8,6 +8,7 @@ import {
   layoutForPanel,
   PANEL_IDS,
   panelIdsOf,
+  panelsToMigrate,
   reAddPosition,
   savedDockUsable,
   savedPanelIds,
@@ -228,5 +229,33 @@ describe('default layouts (U02, decision 0013)', () => {
     ).toEqual(['code']);
     expect(savedPanelIds({ panels: { code: { contentComponent: 'other' } } })).toBeNull();
     expect(savedPanelIds({ panels: { code: 3 } })).toBeNull();
+  });
+});
+
+describe('layouts saved before the Settings panel (S4)', () => {
+  const prod = DEFAULT_LAYOUTS.production;
+  const known = (id: string) => (Object.values(PANEL_IDS) as string[]).includes(id);
+  const old = panelIdsOf(prod).filter((id) => id !== PANEL_IDS.settings);
+
+  it('loads a dock without Settings and names it for migration', () => {
+    expect(savedDockUsable(old, prod, known)).toBe(true);
+    expect(panelsToMigrate(prod, old)).toEqual([PANEL_IDS.settings]);
+  });
+  it('leaves a dock that has Settings, or closed it, as it is', () => {
+    expect(panelsToMigrate(prod, panelIdsOf(prod))).toEqual([]);
+    expect(panelsToMigrate(prod, old, [PANEL_IDS.settings])).toEqual([]);
+  });
+  it('does not add Settings to the Show layout', () => {
+    expect(panelsToMigrate(DEFAULT_LAYOUTS.show, ['code', 'show-deck'])).toEqual([]);
+  });
+  it('adds Settings beside the Inspector, or at the default side without it', () => {
+    expect(reAddPosition(prod, PANEL_IDS.settings, old)).toEqual({
+      referencePanel: PANEL_IDS.inspector,
+      direction: 'within',
+    });
+    const noInspector = old.filter((id) => id !== PANEL_IDS.inspector);
+    expect(reAddPosition(prod, PANEL_IDS.settings, noInspector)).toMatchObject({
+      direction: 'right',
+    });
   });
 });
