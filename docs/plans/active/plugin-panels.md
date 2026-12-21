@@ -21,7 +21,7 @@
 | PP1 | main: plugin の状態を `settings.modules` から計算（`packages/scene` の registry + `parseModuleConfig` + `moduleState`）。起動時・プロジェクトを開いたとき・スクリプトが module 設定を読んだときに更新し、editor に送る（channel + preload）。iPhone が無効なら capture host を止め、有効になったら起動する | 済み（`main/module-gate.ts`, `main/modules-ipc.ts`, `capture-ipc.ts` `setEnabled`） |
 | PP2 | renderer: module 状態の store。`PANEL_MODULES`（`shared/panels.ts`）。無効な module のパネルを dock から外す / 戻す、`panel.show` と Window > Panels（main の menu）から外す | 済み（`shell/inactive-modules.ts`, `layouts.ts` `withoutPanels` / `PLUGIN_PANELS`, `DockShell` の `hidden`） |
 | PP3 | renderer: iPhone パネル（接続状態、Record、debug リンク）、capture bar 削除、ヘッダーの Source チップ削除、iPhone チップを異常時だけにする | 済み |
-| PP4 | テスト: vitest（状態計算、チップのモデル、パネル表）、e2e（capture.spec などの追従）、design-ref の更新。decision 0013 に 0042 への参照 | vitest・docs は済み。e2e は実装役が作業中 |
+| PP4 | テスト: vitest（状態計算、チップのモデル、パネル表）、e2e（capture.spec などの追従）、design-ref の更新。decision 0013 に 0042 への参照 | 済み |
 
 ## 決定ログ
 
@@ -33,3 +33,5 @@
 
 - 2026-12-21: decision 0042 と計画を書いた。MIDI セッションに共通ルールを送った。
 - 2026-12-21: PP1〜PP3 を実装。`npx vitest run apps/desktop/src packages/scene` は 4921 件通過。保存済み dock は、plugin が無効の間に保存されてもパネルを失わない（有効に戻すと既定のグループに戻る）。
+- 2026-12-21: e2e を追従させ、design-ref のヘッダーの基準画像を作り直した（Source / iPhone のチップが消えただけ）。明示的な disconnect で `lastError` を消す（0042 §2）。`harness check --since auto` で落ちた stage3 T315 と timeline の @timing は、単独で回し直すと通った（load average 8〜16）。commit 4e92f4c7。
+- 残り: MIDI パネルを `PANEL_MODULES` に足すこと、無効時に MIDI 入力を閉じること（MIDI のセッションの作業。そのセッションは終了していて連絡は届いていない）。
