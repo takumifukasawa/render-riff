@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { audioWarning, failureMessage, limitShortfalls, probeGpu, type GpuLike } from './failures';
+import {
+  audioWarning,
+  failureMessage,
+  limitShortfalls,
+  probeGpu,
+  type GpuLike,
+  type PlayerFailure,
+} from './failures';
 
 const adapter = (limits: Record<string, number>) => ({ limits });
 const gpu = (a: unknown): GpuLike => ({ requestAdapter: async () => a as never });
@@ -91,7 +98,8 @@ describe('failureMessage (the plan\'s "失敗時の動き" table)', () => {
         /post\.grade.*bad token/s,
       ],
     ] as const;
-    for (const [f, fatal, re] of rows) {
+    for (const [row, fatal, re] of rows) {
+      const f = row as PlayerFailure;
       const m = failureMessage(f);
       expect(m.fatal, f.kind).toBe(fatal);
       expect(m.text, f.kind).toMatch(re);
