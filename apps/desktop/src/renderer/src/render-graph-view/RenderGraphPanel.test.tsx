@@ -5,11 +5,16 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { registerCommand } from '../commands/registry';
+import { getWindowCommands } from '../commands/window-commands';
+import { resetFrameDebuggerForTest, getFrameDebugger } from '../frame-debugger/store';
 import { setEngineClient } from '../host/engine-client';
 import type { EngineClient } from '../host/transport';
 import { setPanelPresences, type PanelPresence } from '../shell/panel-presence';
 import type { HostGraphJSON } from './model';
 import { RenderGraphPanel } from './RenderGraphPanel';
+import { registerRenderGraphCommands } from './commands';
+import { pageFrameDebugger, pageRenderGraph } from './page';
 import { resetRenderGraphForTest } from './store';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -100,7 +105,7 @@ type Handler = (e: unknown) => void;
 /** A fake engine client: counts `graph.describe`, lets the test emit `hud.tick`. */
 function fakeClient() {
   const handlers = new Map<string, Set<Handler>>();
-  const calls = { describe: 0 };
+  const calls = { describe: 0, capture: 0 };
   const client = {
     on: (type: string, cb: Handler) => {
       let s = handlers.get(type);
@@ -109,6 +114,16 @@ function fakeClient() {
       return () => s.delete(cb);
     },
     request: async (type: string) => {
+      if (type === 'frameDebugger.capture') {
+        calls.capture++;
+        return {
+          passes: [
+            { name: 'geometry', queue: 'opaque', snapshots: [] },
+            { name: 'tonemap', queue: 'post', snapshots: [] },
+          ],
+          snapshots: [],
+        };
+      }
       if (type !== 'graph.describe') throw new Error(`unexpected ${type}`);
       calls.describe++;
       return graph();
@@ -154,6 +169,7 @@ const qa = (sel: string) => [...host.querySelectorAll<HTMLElement>(sel)];
 
 beforeEach(() => {
   resetRenderGraphForTest();
+  resetFrameDebuggerForTest();
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -270,5 +286,82 @@ describe('RenderGraphPanel: the table', () => {
     ]);
     expect(q('[data-pass="geometry"]')!.getAttribute('aria-selected')).toBe('true');
     expect(q('[data-testid="render-graph-legend"]')!.textContent).toMatch(/not memory reuse/);
+  });
+});
+
+describe('RenderGraphPanel: Frame Debugger link (F3-5)', () => {
+  const shows: unknown[] = [];
+  let off: () => void = () => {};
+  let offShow: () => void = () => {};
+  beforeEach(() => {
+    shows.length = 0;
+    offShow = registerCommand(getWindowCommands(), {
+      id: 'panel.show',
+      title: 'Show panel',
+      run: (a) => void shows.push(a),
+    });
+    off = registerRenderGraphCommands(getWindowCommands(), pageRenderGraph, pageFrameDebugger);
+  });
+  afterEach(() => {
+    off();
+    offShow();
+  });
+
+  async function shown() {
+    const f = fakeClient();
+    setEngineClient(f.client);
+    presence('shown');
+    act(() => root.render(<RenderGraphPanel />));
+    await flush();
+    return f;
+  }
+  const btn = (pass: string) =>
+    q(`[data-pass="${pass}"] [data-testid="render-graph-open-fd"]`) as HTMLButtonElement;
+
+  it('is enabled for passes the game view runs, disabled with the reason for the others', async () => {
+    await shown();
+    expect(btn('geometry').disabled).toBe(false);
+    expect(btn('tonemap').disabled).toBe(false);
+    // bloom failed in game
+    expect(btn('bloom').disabled).toBe(true);
+    expect(btn('bloom').dataset.reason).toMatch(/game view only.*pass failed/);
+  });
+
+  it('click: shows the Frame Debugger, captures once, selects the pass by name', async () => {
+    const f = await shown();
+    act(() => btn('tonemap').click());
+    await flush();
+    expect(shows).toContainEqual({ id: 'frame-debugger' });
+    expect(f.calls.capture).toBe(1);
+    expect(getFrameDebugger().state.selected).toBe(1);
+    expect(q('[data-testid="render-graph-notice"]')).toBeNull();
+  });
+
+  it('a pass the capture lacks gives a message in the panel', async () => {
+    const f = await shown();
+    // geometry is in the graph and run by game, but the capture does not list it
+    const orig = f.client.request;
+    (f.client as unknown as { request: unknown }).request = async (t: string, a: unknown) =>
+      t === 'frameDebugger.capture'
+        ? { passes: [{ name: 'tonemap', queue: 'post', snapshots: [] }], snapshots: [] }
+        : orig(t as never, a as never);
+    act(() => btn('geometry').click());
+    await flush();
+    expect(q('[data-testid="render-graph-notice"]')!.textContent).toMatch(
+      /geometry.*not in the captured frame/,
+    );
+  });
+
+  it('the command refuses a pass the game view does not run, without a capture', async () => {
+    const f = await shown();
+    const res = await (getWindowCommands()
+      .commands.get('renderGraph.openInFrameDebugger')!
+      .run({ pass: 'bloom' }) as Promise<{
+      ok: boolean;
+      message: string;
+    }>);
+    expect(res.ok).toBe(false);
+    expect(res.message).toMatch(/bloom.*not run by the game view/);
+    expect(f.calls.capture).toBe(0);
   });
 });

@@ -47,7 +47,9 @@ test('F3-4: Render Graph panel shows the output graph, describe stops when hidde
 
   // details of the first pass
   const first = (await rows())[0]!;
-  await panel.locator(`[data-testid="render-graph-pass"][data-pass="${first}"] button`).click();
+  await panel
+    .locator(`[data-testid="render-graph-pass"][data-pass="${first}"] button.font-mono`)
+    .click();
   await expect(panel.getByTestId('render-graph-details')).toHaveAttribute('data-pass', first);
 
   // 2 Hz while shown
@@ -63,4 +65,13 @@ test('F3-4: Render Graph panel shows the output graph, describe stops when hidde
   await editor.waitForTimeout(3_000);
   await activateTab(editor, 'Render Graph');
   expect(await describes()).toBeLessThanOrEqual(d1 + 2);
+
+  // F3-5: "Frame Debugger" on a game view pass captures a frame and selects that pass there
+  const link = panel.locator('[data-testid="render-graph-open-fd"]:not([disabled])').first();
+  const linked = await link.getAttribute('data-pass');
+  await link.click();
+  const fd = editor.locator('[data-slot="frame-debugger"]');
+  await expect(
+    fd.locator(`[data-testid="frame-debugger-pass"][data-pass="${linked}"]`),
+  ).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 });
 });

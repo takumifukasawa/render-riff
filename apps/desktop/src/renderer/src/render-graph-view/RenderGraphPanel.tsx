@@ -24,6 +24,7 @@ import {
   type PassViewCell,
   type ResourceColumn,
 } from './model';
+import { frameDebuggerLink } from './link';
 import { pageRenderGraph, pageRenderGraphDeps } from './page';
 import {
   connectRenderGraph,
@@ -122,7 +123,31 @@ function rowStatus(r: PassRow): string {
   return '';
 }
 
-function Table(p: { model: GraphViewModel; selected: string | null; onPick: (n: string) => void }) {
+/** Per-row link (Q-F36 (a)): game view passes only; disabled with the reason otherwise. */
+function FrameDebuggerButton(p: { row: PassRow; views: string[]; onOpen: (n: string) => void }) {
+  const link = frameDebuggerLink(p.row, p.views);
+  return (
+    <Button
+      variant="link"
+      className="ml-1"
+      data-testid="render-graph-open-fd"
+      data-pass={p.row.name}
+      data-reason={link.reason ?? ''}
+      tip={link.reason ?? 'Capture a frame and show this pass in the Frame Debugger'}
+      disabled={!link.enabled}
+      onClick={() => p.onOpen(p.row.name)}
+    >
+      Frame Debugger
+    </Button>
+  );
+}
+
+function Table(p: {
+  model: GraphViewModel;
+  selected: string | null;
+  onPick: (n: string) => void;
+  onOpenInFrameDebugger: (n: string) => void;
+}) {
   const m = p.model;
   const views = m.views.map((v) => v.name);
   const span = 2 + views.length + m.columns.length;
@@ -180,6 +205,7 @@ function Table(p: { model: GraphViewModel; selected: string | null; onPick: (n: 
                 <Button variant="link" className="font-mono" onClick={() => p.onPick(r.name)}>
                   {r.name}
                 </Button>
+                <FrameDebuggerButton row={r} views={views} onOpen={p.onOpenInFrameDebugger} />
                 {rowStatus(r) && <span className="text-vj-state-danger-fg"> ({rowStatus(r)})</span>}
                 {r.error && (
                   <span className="text-vj-state-danger-fg block" data-testid="render-graph-error">
@@ -328,6 +354,11 @@ export function RenderGraphPanel() {
         >
           Buffers
         </Checkbox>
+        {st.notice && (
+          <span className="text-vj-state-warn-fg text-vj-xs" data-testid="render-graph-notice">
+            {st.notice}
+          </span>
+        )}
         <span
           className={`text-vj-xs ${st.status === 'error' ? 'text-vj-state-danger-fg' : 'text-vj-panel-fg-muted'}`}
           data-testid="render-graph-status"
@@ -365,6 +396,11 @@ export function RenderGraphPanel() {
                 model={model}
                 selected={st.selected}
                 onPick={(n) => selectPassRenderGraph(store, n)}
+                onOpenInFrameDebugger={(n) =>
+                  void execCommand(getWindowCommands(), 'renderGraph.openInFrameDebugger', {
+                    pass: n,
+                  })
+                }
               />
             </div>
             <div className="rr-rg-side">
