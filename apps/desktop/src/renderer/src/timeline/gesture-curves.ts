@@ -23,6 +23,9 @@
 import {
   curveSlopeAt,
   evalCurve,
+  localTickAt,
+  localWriteTickAt,
+  speedMilliOf,
   findSegment,
   INTERP_CUBIC,
   type DocOp,
@@ -32,7 +35,14 @@ import {
   type TimelineKey,
 } from '@render-riff/timeline';
 import { HANDLE_MAX_SCREEN_SLOPE } from './curve-hit';
-import { curveIdOfKey, curveInstances, instanceCurve, type CurveId } from './curve-view';
+import {
+  curveIdOfKey,
+  curveInstances,
+  instanceCurve,
+  isFirstCycleKey,
+  keyTickOf,
+  type CurveId,
+} from './curve-view';
 import { keyInClipOps, keyMoveOps, type AddKeyResult } from './gesture-keys';
 import {
   curvePath,
@@ -40,6 +50,7 @@ import {
   keyRefId,
   resolveKeyRef,
   sameKeyRef,
+  type GestureClip,
   type KeyRef,
 } from './gesture-refs';
 import { ensureClipAt } from './key-clip';
@@ -140,6 +151,17 @@ export function curveKeyMoveOps(
   const values = new Map<string, number>();
   const valueSets: DocOp[] = [];
   const seen = new Set<string>();
+  // LS2b: each curve's keys moved by their own clip-local delta (round(delta·speed), clamped):
+  // the smallest moved tick minus the smallest original tick of that curve's selected keys
+  const curveOf = (r: KeyRef) => `${r.trackId}\u0000${r.clipId}\u0000${r.curve}`;
+  const minTick = (refs: readonly KeyRef[]) => {
+    const m = new Map<string, number>();
+    for (const r of refs) m.set(curveOf(r), Math.min(m.get(curveOf(r)) ?? Infinity, r.tick));
+    return m;
+  };
+  const before = minTick(selection);
+  const after = minTick(moved.selection);
+  const pathDelta = new Map<string, number>();
   for (const r of selection) {
     const id = keyRefId(r);
     if (seen.has(id)) continue;
@@ -149,6 +171,8 @@ export function curveKeyMoveOps(
     const k = f.clip.curves![f.curveIndex]!.keys[f.keyIndex]!;
     if (typeof k.value !== 'number') continue;
     const keysPath: DocPath = [...curvePath(r, f.curveIndex), 'keys'];
+    const c = curveOf(r);
+    pathDelta.set(keysPathKey(keysPath), (after.get(c) ?? 0) - (before.get(c) ?? 0));
     const v = clean(k.value + dv);
     values.set(`${keysPathKey(keysPath)}\u0001${k.tick}`, v);
     valueSets.push({ op: 'set', path: [...keysPath, f.keyIndex, 'value'], value: v });
@@ -163,7 +187,7 @@ export function curveKeyMoveOps(
     const pk = keysPathKey(op.path);
     reinserted.add(pk);
     const key = op.value as TimelineKey;
-    const v = values.get(`${pk}\u0001${key.tick - moved.delta}`);
+    const v = values.get(`${pk}\u0001${key.tick - (pathDelta.get(pk) ?? moved.delta)}`);
     return v === undefined ? op : { ...op, value: { ...key, value: v } };
   });
   for (const s of valueSets) if (!reinserted.has(keysPathKey(s.path.slice(0, -2)))) ops.push(s);
@@ -198,7 +222,19 @@ export function handleDragOps(
   const { pxPerTick, pxPerValue } = spec.scale;
   const dir = spec.side === 'out' ? 1 : -1;
   let clamped = false;
-  let dx = (input.tick - (f.clip.start + k.tick)) * pxPerTick;
+  // LS2b: the key at its timeline position; the pointer slope is per timeline second, stored per
+  // clip-local second (/ speed)
+  const inst = {
+    clip: spec.key,
+    clipStart: f.clip.start,
+    clipDuration: f.clip.duration,
+    curveIndex: f.curveIndex,
+    curve: f.clip.curves![f.curveIndex]!,
+    keys,
+    time: f.clip,
+  };
+  const speed = speedMilliOf(f.clip) / 1000;
+  let dx = (input.tick - keyTickOf(inst, k.tick)) * pxPerTick;
   if (dx * dir < 1) {
     dx = dir;
     clamped = true;
@@ -209,7 +245,7 @@ export function handleDragOps(
     m = Math.sign(m) * HANDLE_MAX_SCREEN_SLOPE;
     clamped = true;
   }
-  const slope = clean(m * (pxPerTick / pxPerValue) * start.tickResolution);
+  const slope = clean((m * (pxPerTick / pxPerValue) * start.tickResolution) / speed);
 
   const base: DocPath = [...curvePath(spec.key, f.curveIndex), 'keys', f.keyIndex];
   const set = (field: string, value: unknown): DocOp => ({
@@ -224,14 +260,7 @@ export function handleDragOps(
     ops.push(set(field, slope));
   } else if (input.mods.alt) {
     // Break first: the other side keeps the slope it shows now.
-    const bound = instanceCurve(start, {
-      clip: spec.key,
-      clipStart: f.clip.start,
-      clipDuration: f.clip.duration,
-      curveIndex: f.curveIndex,
-      curve: f.clip.curves![f.curveIndex]!,
-      keys,
-    });
+    const bound = instanceCurve(start, inst);
     const other =
       spec.side === 'in' ? bound.outTangents[f.keyIndex]! : bound.inTangents[f.keyIndex]!;
     if ('tangent' in k) ops.push({ op: 'remove', path: [...base, 'tangent'] });
@@ -289,9 +318,11 @@ export function boxSelectKeys(
   for (const c of curves)
     for (const inst of curveInstances(asset, c))
       for (const k of inst.keys) {
-        const t = inst.clipStart + k.tick;
+        // LS2b: timeline positions, first-cycle keys only (marquee never takes ghosts)
+        const t = keyTickOf(inst, k.tick);
         if (t < t0) continue;
         if (t > t1) break;
+        if (!isFirstCycleKey(inst, k.tick)) continue;
         if (typeof k.value === 'number' && k.value >= v0 && k.value <= v1)
           inBox.push({ ...inst.clip, curve: c.curve, tick: k.tick });
       }
@@ -344,9 +375,10 @@ export function shapeKeptKeyOps(
   if (typeof near.keys[0]?.value !== 'number')
     return { ok: false, reason: 'value-type', message: 'the curve holds no numbers' };
   const rel = Math.min(Math.max(abs - near.clipStart, 0), near.clipDuration);
-  const value = clean(evalCurve(instanceCurve(asset, near), rel));
+  const value = clean(evalCurve(instanceCurve(asset, near), localTickAt(near.time, rel)));
   const clip = findClip(ens.asset, ens.clip)!.clip;
-  const k = keyInClipOps(ens.clip, clip.curves ?? [], near.curve, abs - clip.start, value);
+  const u = localWriteTickAt(clip as GestureClip, abs - clip.start);
+  const k = keyInClipOps(ens.clip, clip.curves ?? [], near.curve, u, value);
   return k.ok ? { ...k, ops: [...ens.ops, ...k.ops] } : k;
 }
 
@@ -361,7 +393,8 @@ function shapeKeptInClip(
     (i) => i.clipStart <= abs && abs <= i.clipStart + i.clipDuration,
   );
   if (!inst) return { ok: false, reason: 'no-clip', message: 'no clip of the curve at that frame' };
-  const rel = abs - inst.clipStart;
+  // LS2b: the clip-local tick a write stores, round(r·speed) half up (wrapped into the loop)
+  const rel = localWriteTickAt(inst.time, abs - inst.clipStart);
   const key: KeyRef = { ...inst.clip, curve: curve.curve, tick: rel };
   if (inst.keys.some((k) => k.tick === rel)) return { ok: true, ops: [], key };
   const bound = instanceCurve(asset, inst);

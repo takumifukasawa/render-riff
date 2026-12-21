@@ -12,9 +12,13 @@ import {
   bindCurve,
   bindEasings,
   curvePath,
+  localTickAt,
+  speedMilliOf,
+  timelineTicksOf,
   type BoundCurve,
   type BoundEasings,
   type CurvesViewRange,
+  type RetimedClip,
   type TimelineAsset,
   type TimelineKey,
 } from '@render-riff/timeline';
@@ -74,7 +78,41 @@ export type CurveInstance = {
   readonly curveIndex: number;
   readonly curve: AnyCurve;
   readonly keys: readonly TimelineKey[];
+  /** LS2b: the clip's duration / speed / loop (the clip itself), for the LS1 time helpers. */
+  readonly time: RetimedClip;
 };
+
+// ---- clip-local time (LS2b, plan f2-w2-draft.md slice LS) --------------------------------------
+
+/** Whether the instance's clip has speed or loop (else every helper below is the identity map). */
+export const isRetimedInstance = (inst: CurveInstance): boolean =>
+  inst.time.loop !== undefined || speedMilliOf(inst.time) !== 1000;
+
+/** Absolute (timeline) tick of clip-local tick `u` in loop cycle `cycle` (may be fractional). */
+export const keyTickOf = (inst: CurveInstance, u: number, cycle = 0): number =>
+  inst.clipStart + timelineTicksOf(inst.time, u, cycle);
+
+/** The clip-local tick the instance's curve is evaluated at, at absolute tick `abs`. */
+export const localTickOfInstance = (inst: CurveInstance, abs: number): number =>
+  localTickAt(inst.time, abs - inst.clipStart);
+
+/**
+ * The clip-local tick at absolute tick `abs` without the loop's wrap (monotonic in `abs`): the
+ * range search over the first cycle's keys.
+ */
+export const unwrappedLocalTickOf = (inst: CurveInstance, abs: number): number =>
+  localTickAt({ duration: inst.time.duration, speed: inst.time.speed }, abs - inst.clipStart);
+
+/**
+ * Whether a key at clip-local `u` is shown and editable (Q-LS2 a, as the dope sheet): every key of
+ * a plain clip; with speed / loop the keys with `0 <= u <= loop.ticks` (later cycles are ghosts).
+ */
+export const isFirstCycleKey = (inst: CurveInstance, u: number): boolean =>
+  !isRetimedInstance(inst) || (u >= 0 && u <= (inst.time.loop?.ticks ?? Infinity));
+
+/** Loop cycle length in timeline ticks (0: no loop). */
+export const cycleTicksOfInstance = (inst: CurveInstance): number =>
+  inst.time.loop ? timelineTicksOf(inst.time, inst.time.loop.ticks) : 0;
 
 const isNumberCurve = (c: AnyCurve): boolean => typeof c.keys[0]?.value === 'number';
 
@@ -95,6 +133,7 @@ export function curveInstances(asset: TimelineAsset, id: CurveId): CurveInstance
         curveIndex: i,
         curve: c,
         keys: c.keys,
+        time: clip,
       });
       break;
     }
@@ -406,13 +445,16 @@ export function frameCurves(input: FrameCurvesInput): CurvesScale | null {
     const found = resolveKeyRef(asset, r);
     if (!found) continue;
     const k = found.clip.curves![found.curveIndex]!.keys[found.keyIndex]!;
-    if (typeof k.value === 'number') grow(e, found.clip.start + k.tick, k.value);
+    if (typeof k.value === 'number')
+      grow(e, found.clip.start + timelineTicksOf(found.clip, k.tick), k.value);
   }
   if (e.t0 === Infinity) {
     for (const id of input.curves)
       for (const inst of curveInstances(asset, id)) {
         if (!isNumberCurve(inst.curve)) continue;
-        const keys = inst.keys;
+        // LS2b: the first cycle's keys (later cycles repeat their values)
+        const keys = inst.keys.filter((k) => isFirstCycleKey(inst, k.tick));
+        if (keys.length === 0) continue;
         const from = keys[0]!.tick;
         const to = keys[keys.length - 1]!.tick;
         const path = curvePath(instanceCurve(asset, inst), {
@@ -420,9 +462,11 @@ export function frameCurves(input: FrameCurvesInput): CurvesScale | null {
           toTick: to,
           ticksPerPixel: Math.max(1e-9, (to - from) / widthPx),
         });
-        for (let i = 0; i < path.ticks.length; i++)
-          grow(e, inst.clipStart + path.ticks[i]!, path.values[i]!);
-        for (const k of keys) grow(e, inst.clipStart + k.tick, k.value as number);
+        for (let i = 0; i < path.ticks.length; i++) {
+          const u = path.ticks[i]!;
+          if (u >= from && u <= to) grow(e, keyTickOf(inst, u), path.values[i]!);
+        }
+        for (const k of keys) grow(e, keyTickOf(inst, k.tick), k.value as number);
       }
   }
   if (e.t0 === Infinity) return null;

@@ -143,6 +143,49 @@ describe('curveDragReadout', () => {
   });
 });
 
+describe('curveDragReadout on a clip with speed (LS2b)', () => {
+  // c1 at frame 10 with speed 2: the key at clip-local frame 20 sits at frame 20
+  const sped = () => {
+    const a = curvesAsset(24_000, 60);
+    (a.tracks[0] as { clips: { speed?: number }[] }).clips[0]!.speed = 2;
+    return a;
+  };
+
+  it('a key drag shows the anchor at its timeline position', () => {
+    const { target } = docsWithAsset(sped());
+    const d = startDrag(
+      target,
+      { kind: 'curve-key-move', anchor: k20, scale, valueQuantum: 0, valueGrid: 0 },
+      { tick: 20 * TPF, value: 10, mods: NO_MODS },
+      [k20],
+      'Move keys',
+    )!;
+    // 3 timeline frames = 6 clip-local frames: u 26f at frame 10 + 13
+    moveDrag(target, d, { tick: 23 * TPF, value: 10, mods: NO_MODS });
+    const r = curveDragReadout(target.doc()!, d, scale, TPF)!;
+    expect(r.text.startsWith('f23 ')).toBe(true);
+    expect(r.x).toBeCloseTo(23 * TPF * scale.pxPerTick);
+    target.cancel();
+  });
+
+  it('a handle drag shows the stored slope (per clip-local second) at the key', () => {
+    const { target } = docsWithAsset(sped());
+    const d = startDrag(
+      target,
+      { kind: 'curve-handle', key: k20, side: 'out', scale },
+      { tick: 20 * TPF, value: 10, mods: NO_MODS },
+      [k20],
+      'Tangent',
+    )!;
+    // 10 timeline frames, 1 value up: 6 per timeline second = 3 per clip-local second
+    moveDrag(target, d, { tick: 30 * TPF, value: 11, mods: NO_MODS });
+    const r = curveDragReadout(target.doc()!, d, scale, TPF)!;
+    expect(r.text).toBe('out 3.000/s');
+    expect(r.x).toBeCloseTo(20 * TPF * scale.pxPerTick);
+    target.cancel();
+  });
+});
+
 describe('curvesRowDim (D6)', () => {
   it('dims activation / event rows and rows without number curves, with the reason', () => {
     const a = curvesAsset();

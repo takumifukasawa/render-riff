@@ -4,7 +4,13 @@
  * Curves and the previous / next key.
  */
 import type { TimelineAsset } from '@render-riff/timeline';
-import { curveInstances, numberCurveIds, type CurveId } from './curve-view';
+import {
+  curveInstances,
+  isFirstCycleKey,
+  keyTickOf,
+  numberCurveIds,
+  type CurveId,
+} from './curve-view';
 import type { PanelSelection } from './edit-selection';
 import { ZOOM_PER_100, type WheelInput } from './panel-model';
 
@@ -58,7 +64,8 @@ export const enterCurvesSelection = (s: PanelSelection): PanelSelection =>
 /**
  * The previous (`delta` < 0) / next (> 0) key tick (absolute) of `curves` relative to `from`
  * (null `curves`: every number curve). Null when there is none. `tpf` sets the tolerance so a
- * playhead resting on a key does not find that key again.
+ * playhead resting on a key does not find that key again. LS2b: keys of a clip with speed / loop
+ * sit at `start + u / speed` rounded to the nearest tick; only first-cycle keys count (no ghosts).
  */
 export function goToKeyTick(
   asset: TimelineAsset,
@@ -72,7 +79,8 @@ export function goToKeyTick(
   for (const id of curves ?? numberCurveIds(asset))
     for (const inst of curveInstances(asset, id))
       for (const k of inst.keys) {
-        const t = inst.clipStart + k.tick;
+        if (!isFirstCycleKey(inst, k.tick)) continue;
+        const t = Math.round(keyTickOf(inst, k.tick));
         if (delta > 0) {
           if (t > from + eps && (best === null || t < best)) best = t;
         } else if (t < from - eps && (best === null || t > best)) best = t;
