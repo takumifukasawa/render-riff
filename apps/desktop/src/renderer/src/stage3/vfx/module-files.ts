@@ -46,10 +46,25 @@ export function moduleCompilerOf(
   };
 }
 
-/** The output window's compiler (null in the editor window and in unit tests). */
+type Compile = (req: CompileRequest) => Promise<CompileResponse>;
+
+/**
+ * F6-3: the output engine service's recording compile (set once it exists), so module and
+ * expression compiles land in the export's shader table like every other compile.
+ */
+let outputCompile: Compile | null = null;
+export function setModuleCompile(compile: Compile | null): void {
+  outputCompile = compile;
+}
+
+/**
+ * The output window's compiler (null in the editor window and in unit tests): the engine
+ * service's recording compile once set (looked up per call), else the preload's.
+ */
 export function defaultModuleCompiler(): ModuleCompiler | null {
   const c = typeof window === 'undefined' ? undefined : window.api?.compiler;
-  return moduleCompilerOf(c ? (req) => c.compile(req) : null);
+  if (!outputCompile && !c) return null;
+  return moduleCompilerOf((req) => (outputCompile ?? ((r) => c!.compile(r)))(req));
 }
 
 /**

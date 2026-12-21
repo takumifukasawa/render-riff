@@ -30,6 +30,7 @@ import type {
 } from '@render-riff/scene';
 import type { ScriptDiagnostic } from '../../../shared/scripts';
 import type { TimelineFileEntry } from '../../../shared/timeline-files';
+import type { ExportShaders } from '../../../shared/export/shader-table';
 import type { DocOp } from '@render-riff/timeline';
 import type { FreeParticlesStats } from '@render-riff/vfx';
 import type { EditorDiagnostic } from '../editor/diagnostics';
@@ -277,6 +278,12 @@ export interface EngineRequests {
    * the scene still uses `from`).
    */
   'sdf.rename': { req: { from: string; to: string }; res: { moved: boolean } };
+  /**
+   * F6-3: the shader table of what the output runs now (key -> WGSL, from the compiles it sent)
+   * and the problems that keep it from being exported (a failed latest compile, a function file
+   * that differs from the applied text). `shared/export/shader-table.ts`.
+   */
+  'export.shaders': { req: Record<string, never>; res: ExportShaders };
   /** Respawn the shader compiler (after it gave up). */
   'compiler.restart': { req: Record<string, never>; res: { ok: true } };
   /**
