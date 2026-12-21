@@ -30,7 +30,7 @@ import {
   type ScenePath,
 } from '@render-riff/scene';
 import { useEngineEvent } from '../host/engine-client';
-import { BLOOM_PARAMS, GRADE_PARAMS, TONEMAP_PARAMS } from '../host/post-params';
+import { AA_PARAMS, BLOOM_PARAMS, GRADE_PARAMS, TONEMAP_PARAMS } from '../host/post-params';
 import { appSceneRegistry } from '../scene/app-registry';
 import { beginFieldDrag, setFieldValue, useFieldDrag } from '../edit/field-edit';
 import { addEntity, setActorEnabled, setEntityValue } from '../scene/scene-edits';
@@ -64,6 +64,7 @@ export const POST_VOLUME_DECLS: readonly { id: string; decl: ParamDecl }[] = [
   ...BLOOM_PARAMS.params.map((decl) => ({ id: `bloom.${decl.id}`, decl })),
   ...TONEMAP_PARAMS.params.map((decl) => ({ id: `tonemap.${decl.id}`, decl })),
   ...GRADE_PARAMS.params.map((decl) => ({ id: `grade.${decl.id}`, decl })),
+  ...AA_PARAMS.params.map((decl) => ({ id: `aa.${decl.id}`, decl })),
 ];
 
 const testIdOf = (id: string) => `inspector-post-${paramKey(id)}`;

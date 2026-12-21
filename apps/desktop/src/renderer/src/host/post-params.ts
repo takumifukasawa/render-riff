@@ -23,7 +23,9 @@ import {
   listParams,
 } from '@render-riff/params';
 import {
+  AA_PARAMS,
   BLOOM_PARAMS,
+  DEFAULT_AA_SETTINGS,
   DEFAULT_BLOOM_SETTINGS,
   DEFAULT_FULL_PASS_SETTINGS,
   DEFAULT_GRADE_SETTINGS,
@@ -32,6 +34,7 @@ import {
   FULL_PASS_PARAMS,
   GRADE_PARAMS,
   TONEMAP_PARAMS,
+  type AaSettings,
   type BloomSettings,
   type FullPassBlend,
   type FullPassMode,
@@ -43,13 +46,14 @@ import {
 } from '@render-riff/features';
 
 /** The declarations live in the catalogue (`packages/features` post.ts, X1-4). */
-export { BLOOM_PARAMS, FULL_PASS_PARAM_DECLS, GRADE_PARAMS, TONEMAP_PARAMS };
+export { AA_PARAMS, BLOOM_PARAMS, FULL_PASS_PARAM_DECLS, GRADE_PARAMS, TONEMAP_PARAMS };
 
 export interface PostParams {
   bloom: ParamSet<typeof BLOOM_PARAMS.params>;
   tonemap: ParamSet<typeof TONEMAP_PARAMS.params>;
   grade: ParamSet<typeof GRADE_PARAMS.params>;
   fullpass: ParamSet<typeof FULL_PASS_PARAM_DECLS.params>;
+  aa: ParamSet<typeof AA_PARAMS.params>;
   /** Both sets (register them where MIDI bindings resolve). */
   sets: readonly ParamSet[];
   /** Registry of the two sets (`bloom.*`, `tonemap.*`). */
@@ -67,17 +71,20 @@ export function createPostParams(): PostParams {
   const tonemap = createParamSet(TONEMAP_PARAMS);
   const grade = createParamSet(GRADE_PARAMS);
   const fullpass = createParamSet(FULL_PASS_PARAM_DECLS);
+  const aa = createParamSet(AA_PARAMS);
   const registry = createParamRegistry();
   registerParamSet(registry, bloom);
   registerParamSet(registry, tonemap);
   registerParamSet(registry, grade);
   registerParamSet(registry, fullpass);
+  registerParamSet(registry, aa);
   return {
     bloom,
     tonemap,
     grade,
     fullpass,
-    sets: [bloom, tonemap, grade, fullpass],
+    aa,
+    sets: [bloom, tonemap, grade, fullpass, aa],
     registry,
     set(id, value) {
       const r = resolveParam(registry, id);
@@ -95,6 +102,7 @@ export function createPostParams(): PostParams {
       resetParams(tonemap);
       resetParams(grade);
       resetParams(fullpass);
+      resetParams(aa);
     },
   };
 }
@@ -120,6 +128,11 @@ export function viewBloomPostSettings(
   };
 }
 
+/** `aa.fxaa` as the host reads it each frame (decides which encode a view runs, T420). */
+export function fxaaOn(p: PostParams): boolean {
+  return getParam(p.aa, 'fxaa') === true;
+}
+
 export function postSettings(p: PostParams): PostSettingsSource {
   const b = paramValues(p.bloom);
   const t = paramValues(p.tonemap);
@@ -139,6 +152,8 @@ export function postSettings(p: PostParams): PostSettingsSource {
   const fvAny = fv as unknown as Record<string, number>;
   const fullParams: number[] = new Array<number>(FULL_PASS_PARAMS).fill(0);
   const fullOut: FullPassSettings = { ...DEFAULT_FULL_PASS_SETTINGS, params: fullParams };
+  const aaV = paramValues(p.aa);
+  const aaOut: AaSettings = { ...DEFAULT_AA_SETTINGS };
   const fullKeys = fullParams.map((_, i) => `p${i}` as const);
   return {
     bloom: () => {
@@ -178,6 +193,10 @@ export function postSettings(p: PostParams): PostSettingsSource {
       fullOut.scale = fv.scale;
       for (let i = 0; i < fullKeys.length; i++) fullParams[i] = fvAny[fullKeys[i]!] ?? 0;
       return fullOut;
+    },
+    aa: () => {
+      aaOut.fxaa = aaV.fxaa;
+      return aaOut;
     },
   };
 }

@@ -150,6 +150,8 @@ const V4_POST_FIELDS: readonly V4PostField[] = [
   ['grade.user1', 'float', 0],
   ['grade.user2', 'float', 0],
   ['grade.user3', 'float', 0],
+  // T420: a field added later; the migrated default scene must equal the current default scene
+  ['aa.fxaa', 'bool', false],
 ].map(([id, kind, def]) => ({ id, kind, def }) as V4PostField);
 
 function v4PostValueOk(f: V4PostField, v: unknown): boolean {

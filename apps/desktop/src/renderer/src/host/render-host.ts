@@ -48,6 +48,7 @@ import {
   createRenderGraph,
   addGraphPass,
   graphErrors,
+  isGraphPassEnabled,
   resetGraphPass,
   removeGraphPass,
   getGraphPass,
@@ -64,6 +65,7 @@ import {
 import { createPostUser, type PostUser } from '@render-riff/render-graph/standard';
 import {
   declareHostGraph,
+  ENCODE_FXAA,
   ENCODE_RAW,
   GRAPH_MONITOR,
   GRAPH_OUTPUT,
@@ -74,6 +76,7 @@ import {
 import { createPanic, type PanicMode, type PanicState } from './panic';
 import {
   createPostParams,
+  fxaaOn,
   postSettings,
   viewBloomPostSettings,
   type PostParams,
@@ -838,6 +841,11 @@ function renderGraphRenderHost(self: RenderHost, f: HostFrame): void {
   if (!g || !device || self.views.length === 0) return;
   const ran: HostView[] = [];
   const views: View[] = [];
+  // the FXAA encode may stand in for `encode` only while it can draw (#15: else the plain encode)
+  const fxaaUsable =
+    self.panic.mode() !== 'bypass' &&
+    isGraphPassEnabled(g, ENCODE_FXAA) &&
+    !graphErrors(g).some((e) => e.disabled && e.pass === ENCODE_FXAA);
   for (const v of [...self.views]) {
     try {
       if (!viewDueRenderHost(self, v, f.timestamp)) continue;
@@ -846,9 +854,12 @@ function renderGraphRenderHost(self: RenderHost, f: HostFrame): void {
       const monitor = v.monitor?.() ?? null;
       // one encode per view: from `graded` (post on) or from `scene` (the view skips `post`)
       const postOn = !v.queues || v.queues.includes('post');
+      // T420: with `aa.fxaa` on (and the post chain running, the FXAA pass not failed, no panic
+      // bypass) the fused FXAA + encode replaces `encode`; off it never runs (no extra cost).
+      const fxaa = postOn && fxaaOn(self.post) && fxaaUsable;
       const exclude = [
         ...(v.exclude ?? []),
-        postOn ? ENCODE_RAW : 'encode',
+        ...(postOn ? [ENCODE_RAW, fxaa ? 'encode' : ENCODE_FXAA] : ['encode', ENCODE_FXAA]),
         ...(monitor ? [] : [PRESENT_MONITOR]),
       ];
       views.push({

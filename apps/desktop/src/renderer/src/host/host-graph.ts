@@ -37,6 +37,7 @@ import {
 } from '@render-riff/render-graph';
 import {
   createFallbackPass,
+  createFxaaPass,
   declarePost,
   POST_NAMES,
   type PostSettingsSource,
@@ -81,8 +82,19 @@ export const PRESENT_SOURCE = GRAPH_ENCODED;
  * `encode` (post on, reads `graded`) and this (post off); the render host picks per view.
  */
 export const ENCODE_RAW = 'encode-raw';
+/**
+ * T420: FXAA fused with the sRGB encode (reads `graded`, writes `encoded`). It stands in for
+ * `encode` while `aa.fxaa` is on (the host excludes exactly one of the two per view, like
+ * ENCODE_RAW); off = never runs, no extra blit or texture.
+ */
+export const ENCODE_FXAA = 'encode-fxaa';
 /** Passes a standalone graph built with declareHostGraph (probes, no canvas) leaves out. */
-export const STANDALONE_EXCLUDE: readonly string[] = ['present', PRESENT_MONITOR, ENCODE_RAW];
+export const STANDALONE_EXCLUDE: readonly string[] = [
+  'present',
+  PRESENT_MONITOR,
+  ENCODE_RAW,
+  ENCODE_FXAA,
+];
 
 /** Format of `scene` (decision 0011 #11). */
 export const GRAPH_SCENE_FORMAT: GPUTextureFormat = SCENE_COLOR_FORMAT;
@@ -143,6 +155,10 @@ export function declareHostGraph(
     }),
   );
   addGraphPass(g, createEncodePass({ source: GRAPH_GRADED, target: GRAPH_ENCODED }));
+  addGraphPass(
+    g,
+    createFxaaPass({ name: ENCODE_FXAA, source: GRAPH_GRADED, target: GRAPH_ENCODED }),
+  );
   addGraphPass(
     g,
     createEncodePass({ name: ENCODE_RAW, source: GRAPH_SCENE, target: GRAPH_ENCODED }),
