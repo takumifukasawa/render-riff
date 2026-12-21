@@ -60,6 +60,19 @@ describe('built-in effect files', () => {
   });
 });
 
+describe('the sample project (sketches/vfx)', () => {
+  it('holds the copies of the 4 built-ins, valid and equal to them (dev runs use sketches/)', () => {
+    for (const [id, f] of BUILTIN_EFFECT_FILES) {
+      const r = parseEffectFile(
+        f.file,
+        readFileSync(`${__dirname}/../../../sketches/vfx/${f.file}`, 'utf8'),
+      );
+      if (!r.ok) throw new Error(r.errors.join('; '));
+      expect(r.def, id).toEqual(BUILTIN_EFFECTS.get(id));
+    }
+  });
+});
+
 describe('parseEffectFile', () => {
   const text = (mut: (d: Record<string, unknown>) => void = () => {}): string => {
     const d = JSON.parse(builtinEffectFile('pointcloud')!.text) as Record<string, unknown>;

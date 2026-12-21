@@ -8,7 +8,14 @@
 import type { ApplyOutcome } from '../../live/apply-controller';
 import { isFailedApplyStatus } from '../../live/apply-metrics';
 import type { AppVfxLayer } from './vfx-layer';
-import { laneIdsVfxLayer, updateSourceVfxLayer, applyUpdateVfxLayer } from '@render-riff/vfx';
+import {
+  laneIdsVfxLayer,
+  updateSourceVfxLayer,
+  applyUpdateVfxLayer,
+  rebuildLaneVfxLayer,
+  type EffectDef,
+} from '@render-riff/vfx';
+import { effectDiffersFromBuiltin } from './lane-effects';
 
 let layer: AppVfxLayer | null = null;
 /** Latest text per lane (id = lane id) applied or queued from the editor. */
@@ -17,6 +24,27 @@ const sources = new Map<string, string>();
 const good = new Map<string, string>();
 /** Lanes whose newest `sources` text is known to have failed. */
 const failed = new Set<string>();
+/** G0d: per lane, the definition read from the project's `vfx/<id>.vfx.json`. */
+const effects = new Map<string, EffectDef>();
+
+/**
+ * Run lane `id` on the project's effect file when it differs from the built-in the layer was
+ * built from (an untouched copy needs nothing). The lane keeps its `update` source.
+ */
+function applyEffect(target: AppVfxLayer, id: string, def: EffectDef): void {
+  if (!laneIdsVfxLayer(target).includes(id) || !effectDiffersFromBuiltin(def)) return;
+  const next = { ...def, userUpdate: { source: updateSourceVfxLayer(target, id) } };
+  void rebuildLaneVfxLayer(target, id, next).then((r) => {
+    if (r.status === 'failed')
+      console.warn(`[vfx] vfx/${id}.vfx.json: ${r.errors.join('; ')} (the lane keeps running)`);
+  });
+}
+
+/** G0d: lane `laneId`'s effect file, read when the view opens (applied to the running layer). */
+export function seedLaneEffect(laneId: string, def: EffectDef): void {
+  effects.set(laneId, def);
+  if (layer) applyEffect(layer, laneId, def);
+}
 
 /** Record the outcome of applying `text` to lane `id` (ignored once a newer text replaced it). */
 async function track(
@@ -48,6 +76,7 @@ export function setActiveVfxLayer(next: AppVfxLayer | null): void {
   layer = next;
   if (!next) return;
   const ids = new Set(laneIdsVfxLayer(next));
+  for (const [id, def] of effects) applyEffect(next, id, def);
   for (const [id, latest] of sources) {
     const text = startText(id, latest);
     if (ids.has(id) && updateSourceVfxLayer(next, id) !== text)
