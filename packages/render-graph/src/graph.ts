@@ -82,7 +82,7 @@ import {
   createFrameSpan,
   trackFrameSpan,
 } from './timers';
-import { renderSize, viewRuns, type View } from './view';
+import { renderSize, viewActiveRect, viewRuns, type View } from './view';
 
 export interface RenderGraphOptions {
   /** Needed for execute / readback / timers. Planning and JSON work without one. */
@@ -522,6 +522,7 @@ export function executeGraph<V = unknown>(
   views.forEach((v, vi) => {
     const plan = plans[vi]!.filter((p) => !skipped.has(p));
     const size = renderSize(v);
+    const activeRect = viewActiveRect(v);
     const used = new Set<string>();
     for (const p of plan) for (const n of [...(p.reads ?? []), ...(p.writes ?? [])]) used.add(n);
     const handles = allocateHandles(g, v, size, used);
@@ -546,7 +547,7 @@ export function executeGraph<V = unknown>(
           return h;
         },
       };
-      return { device, view: v, renderSize: size, frame, resources };
+      return { device, view: v, renderSize: size, activeRect, frame, resources };
     };
     const ctxs = new Map<GraphPass<V>, PassContext<V>>();
     const ok: GraphPass<V>[] = [];

@@ -12,6 +12,7 @@
  * A stage-3 `Pass` runs on the graph through `stage3Pass` (`@render-riff/render-graph/standard`).
  */
 import type { PassSource } from './capture';
+import type { ActiveRect } from './dyn-res';
 import type { BufferHandle, TextureHandle } from './resources';
 import type { View } from './view';
 
@@ -51,6 +52,12 @@ export interface PassContext<V = unknown> {
   view: View<V>;
   /** The view's render size (base resolution x scale). */
   renderSize: { width: number; height: number };
+  /**
+   * T419: the sub-rect of the render targets this view draws into (the full target unless the
+   * view has an `activeScale`). Passes viewport / sample within it (T419b); until they do, the
+   * host keeps `activeScale` at 1, so every pass sees the full rect.
+   */
+  activeRect: ActiveRect;
   frame: FrameInfo;
   resources: PassResources;
 }
