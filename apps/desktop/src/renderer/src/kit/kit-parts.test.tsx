@@ -2,7 +2,8 @@
 // UI01: the kit parts' roles, ARIA state and keyboard behaviour in a DOM (the pure models have
 // their own tests next to them; the real-browser run is e2e/kit-gallery.spec.ts).
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { act, useState, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -116,7 +117,7 @@ describe('Select: groups and long options (UIF1)', () => {
     act(() => q('[data-testid="sg"]').click());
     expect(q('[data-testid="sg-option-a"]').dataset.separator).toBeUndefined();
     expect(q('[data-testid="sg-option-b"]').dataset.separator).toBe('true');
-    const css = readFileSync(resolve(process.cwd(), 'src/renderer/src/kit/kit.css'), 'utf8');
+    const css = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), 'kit.css'), 'utf8');
     expect(css).toMatch(/\.rr-list\s*\{[^}]*max-width:\s*var\(--vj-size-select-list-max\)/);
     expect(css).toMatch(
       /\.rr-option-text\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap/,

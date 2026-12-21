@@ -3,7 +3,8 @@
 // describe only while the panel is shown, the table (queues, per-view GPU cells, W / R use cells,
 // buffer columns behind a toggle), errors / warnings, view bands, details and the legend.
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -271,7 +272,7 @@ describe('RenderGraphPanel: the table', () => {
     for (const row of qa('[data-testid="render-graph-pass"]'))
       expect(row.querySelectorAll('td.rr-rg-num')).toHaveLength(3);
     const css = readFileSync(
-      resolve(process.cwd(), 'src/renderer/src/render-graph-view/render-graph.css'),
+      resolve(dirname(fileURLToPath(import.meta.url)), 'render-graph.css'),
       'utf8',
     );
     expect(css).toMatch(/\.rr-rg-table\s*\{[^}]*font-variant-numeric:\s*tabular-nums/);
