@@ -15,7 +15,11 @@ import { declarePost, POST_NAMES } from './post';
 import { bloomLevelWeights, BLOOM_MAX_LEVELS } from './post-math';
 import { DEFAULT_TONEMAP_SETTINGS, tonemapUniform, type TonemapSettings } from './tonemap';
 
-function setup(bloom: Partial<BloomSettings> = {}, tone: Partial<TonemapSettings> = {}) {
+function setup(
+  bloom: Partial<BloomSettings> = {},
+  tone: Partial<TonemapSettings> = {},
+  viewOpts: { width?: number; height?: number; activeScale?: number } = {},
+) {
   const device = fakeDevice();
   const g = createRenderGraph({ device });
   declareResource(g, { kind: 'texture', name: 'scene' });
@@ -25,7 +29,12 @@ function setup(bloom: Partial<BloomSettings> = {}, tone: Partial<TonemapSettings
     tone: { ...DEFAULT_TONEMAP_SETTINGS, ...tone },
   };
   declarePost(g, 'scene', { bloom: () => settings.bloom, tonemap: () => settings.tone });
-  const view = { name: 'v', camera: null, resolution: { width: 256, height: 144 } };
+  const view = {
+    name: 'v',
+    camera: null,
+    resolution: { width: viewOpts.width ?? 256, height: viewOpts.height ?? 144 },
+    ...(viewOpts.activeScale ? { activeScale: viewOpts.activeScale } : {}),
+  };
   const frame = () => {
     device.log.calls.length = 0;
     (device.queue as unknown as { writes: unknown[] }).writes.length = 0;
@@ -170,5 +179,44 @@ describe('post chain (bloom -> tonemap -> grade)', () => {
     expect(Array.from(f.slice(0, 5))).toEqual([1, 0.5, 0.25, 3, 0.25]);
     expect(u[5]).toBe(3);
     expect(u[6]).toBe(0);
+  });
+});
+
+describe('dynamic resolution in the post chain (T419b)', () => {
+  const viewports = (o: Parameters<typeof setup>[2]) => {
+    const { device, frame } = setup({ enabled: true }, {}, o);
+    device.log.viewports = [];
+    frame();
+    return device.log.viewports.filter((v) => v.startsWith('viewport'));
+  };
+  it('full rect: every draw covers its whole attachment (= no viewport, pixel-identical)', () => {
+    const vp = viewports({});
+    expect(vp.length).toBeGreaterThan(0);
+    // tonemap / grade / gradeUser at the render size, bloom levels at the mip sizes of 128x72
+    const mips = Array.from(
+      { length: 8 },
+      (_, k) => `viewport ${Math.max(1, 128 >> k)}x${Math.max(1, 72 >> k)}`,
+    );
+    for (const v of vp) expect(['viewport 256x144', ...mips]).toContain(v);
+    expect(vp).toContain('viewport 256x144');
+    expect(vp).toContain('viewport 128x72');
+  });
+  it('256x144 at scale 0.5 draws exactly what a native 128x72 view draws', () => {
+    expect(viewports({ activeScale: 0.5 })).toEqual(viewports({ width: 128, height: 72 }));
+  });
+  it('tonemap uniform carries the active sizes of scene and bloom (absent = 0 = whole texture)', () => {
+    const f = new Float32Array(
+      tonemapUniform(DEFAULT_TONEMAP_SETTINGS, DEFAULT_BLOOM_SETTINGS, {
+        scene: { width: 128, height: 72 },
+        bloom: { width: 64, height: 36 },
+      }),
+    );
+    expect([...f.slice(8, 12)]).toEqual([128, 72, 64, 36]);
+    expect([
+      ...new Float32Array(tonemapUniform(DEFAULT_TONEMAP_SETTINGS, DEFAULT_BLOOM_SETTINGS)).slice(
+        8,
+        12,
+      ),
+    ]).toEqual([0, 0, 0, 0]);
   });
 });

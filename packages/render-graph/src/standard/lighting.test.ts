@@ -33,11 +33,21 @@ describe('lighting pass per-view params (V402)', () => {
       }),
     });
     pass.prepareFrame!({ time: 0, dt: 0, frameIndex: 0 }, device);
-    for (const name of ['game', 'scene']) pass.prepare!({ device, view: { name } } as never);
+    const rects = {
+      game: { x: 0, y: 0, width: 128, height: 72 }, // T419b: active rect at scale 0.5
+      scene: { x: 0, y: 0, width: 256, height: 144 },
+    };
+    for (const name of ['game', 'scene'] as const)
+      pass.prepare!({ device, view: { name }, activeRect: rects[name] } as never);
     const w = (device.queue as unknown as { writes: Array<[string, ArrayBuffer]> }).writes;
     const blocks = w.filter(([l]) => l === 'lighting params').map(([, b]) => new Float32Array(b));
     expect(blocks.map((b) => b[3])).toEqual([1, 0]);
-    expect(device.log.calls.filter((c) => c === 'createBuffer lighting params 16')).toHaveLength(2);
+    // T419b: words 4..5 = the active size (the NDC reconstruction spans it)
+    expect(blocks.map((b) => [b[4], b[5]])).toEqual([
+      [128, 72],
+      [256, 144],
+    ]);
+    expect(device.log.calls.filter((c) => c === 'createBuffer lighting params 32')).toHaveLength(2);
   });
 
   it('the shader only multiplies the shadow factor while the params ask for it', () => {

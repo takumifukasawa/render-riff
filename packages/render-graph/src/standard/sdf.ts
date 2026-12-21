@@ -31,6 +31,7 @@
  * float) + a non-filtering sampler. Mirrors the template constants (fragmentTemplateLayout();
  * apps/desktop utility fragment-contract.test.ts compares them). Plain data + functions.
  */
+import { setActiveViewport } from './active';
 import {
   CAMERA_WGSL,
   GBUFFER_ALBEDO,
@@ -679,6 +680,7 @@ export function encodeSdfPass<V>(
     ],
     depthStencilAttachment: { view: depth.mip(0), depthLoadOp: 'load', depthStoreOp: 'store' },
   });
+  setActiveViewport(rp, ctx.activeRect); // T419b: the proxies rasterise into the active rect
   rp.setBindGroup(SDF_CAMERA_GROUP, camBind(self, device, camera));
   rp.setBindGroup(SDF_FRAME_GROUP, self.frameBind);
   rp.setBindGroup(SDF_OBJECT_GROUP, objectBind(self, device, depthView));

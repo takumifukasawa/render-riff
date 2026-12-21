@@ -12,8 +12,10 @@ import type { GraphPass } from '../pass';
 import { SRGB_WGSL } from '@render-riff/gpu-pass';
 import { FXAA_CONSTANTS_WGSL, FXAA_SEARCH_STEPS } from './fxaa-math';
 import { POST_COMMON_WGSL } from './post-math';
+import { ACTIVE_UV_WGSL, activeSizeOf, setActiveViewport } from './active';
 
 const FRAGMENT = 2;
+const UNIFORM_COPY_DST = 0x0040 | 0x0008;
 
 export const FXAA_WGSL = /* wgsl */ `
 ${POST_COMMON_WGSL}
@@ -21,11 +23,15 @@ ${SRGB_WGSL}
 ${FXAA_CONSTANTS_WGSL}
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
+/** T419b: xy = the active size of \`src\` (taps are clamped there; the texel size is unchanged). */
+@group(0) @binding(2) var<uniform> act: vec4f;
+${ACTIVE_UV_WGSL}
 
 /** Encoded colour at a continuous pixel position (centres at i + 0.5). */
 fn fetch(p: vec2f) -> vec3f {
   let size = vec2f(textureDimensions(src));
-  return linearToSrgb(saturate(finite3(textureSampleLevel(src, samp, p / size, 0.0).rgb)));
+  let uv = rrActiveUv(p, act.xy, size);
+  return linearToSrgb(saturate(finite3(textureSampleLevel(src, samp, uv, 0.0).rgb)));
 }
 
 @fragment
@@ -114,6 +120,8 @@ export function createFxaaPass<V = unknown>(o: FxaaPassOptions): GraphPass<V> {
     module: null as GPUShaderModule | null,
     sampler: null as GPUSampler | null,
     pipelines: new Map<GPUTextureFormat, GPURenderPipeline>(),
+    /** The active-size uniform per view. */
+    acts: new Map<string, GPUBuffer>(),
   };
   const reset = (device: GPUDevice | null) => {
     s.device = device;
@@ -121,6 +129,8 @@ export function createFxaaPass<V = unknown>(o: FxaaPassOptions): GraphPass<V> {
     s.module = null;
     s.sampler = null;
     s.pipelines.clear();
+    for (const b of s.acts.values()) b.destroy();
+    s.acts.clear();
   };
   const layout = (device: GPUDevice) =>
     (s.layout ??= device.createBindGroupLayout({
@@ -128,6 +138,7 @@ export function createFxaaPass<V = unknown>(o: FxaaPassOptions): GraphPass<V> {
       entries: [
         { binding: 0, visibility: FRAGMENT, texture: { sampleType: 'float' } },
         { binding: 1, visibility: FRAGMENT, sampler: { type: 'filtering' } },
+        { binding: 2, visibility: FRAGMENT, buffer: { type: 'uniform' } },
       ],
     }));
   const pipeline = (device: GPUDevice, format: GPUTextureFormat) => {
@@ -162,18 +173,27 @@ export function createFxaaPass<V = unknown>(o: FxaaPassOptions): GraphPass<V> {
         addressModeU: 'clamp-to-edge',
         addressModeV: 'clamp-to-edge',
       });
+      let act = s.acts.get(ctx.view.name);
+      if (!act) {
+        act = device.createBuffer({ label: 'fxaa active', size: 16, usage: UNIFORM_COPY_DST });
+        s.acts.set(ctx.view.name, act);
+      }
+      const a = activeSizeOf(ctx.activeRect, ctx.renderSize, src);
+      device.queue.writeBuffer(act, 0, new Float32Array([a.width, a.height, 0, 0]));
       const group = device.createBindGroup({
         label: 'fxaa',
         layout: layout(device),
         entries: [
           { binding: 0, resource: src.mip(0) },
           { binding: 1, resource: s.sampler },
+          { binding: 2, resource: { buffer: act } },
         ],
       });
       const pass = encoder.beginRenderPass({
         label: 'fxaa',
         colorAttachments: [{ view: dst.mip(0), loadOp: 'clear', storeOp: 'store' }],
       });
+      setActiveViewport(pass, activeSizeOf(ctx.activeRect, ctx.renderSize, dst));
       pass.setPipeline(pipeline(device, dst.format));
       pass.setBindGroup(0, group);
       pass.draw(3);

@@ -23,6 +23,8 @@
  */
 import type { GraphPass } from '../pass';
 import type { TextureDecl, TextureHandle } from '../resources';
+import type { ActiveRect } from '../dyn-res';
+import { ACTIVE_UV_WGSL, activeSizeOf, setActiveViewport, type Size } from './active';
 import { BLOOM_MAX_LEVELS, BLUR_WGSL, bloomLevelWeights, POST_COMMON_WGSL } from './post-math';
 import { DEFAULT_BLOOM_SETTINGS, type BloomSettings } from '@render-riff/features';
 
@@ -51,6 +53,8 @@ ${POST_COMMON_WGSL}
 struct Pre { threshold: f32, knee: f32, _a: f32, _b: f32 };
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> u: Pre;
+/** T419b: xy = active size of the source, zw = of the target level. */
+@group(0) @binding(2) var<uniform> act: vec4f;
 
 fn bright(c: vec3f) -> vec3f {
   let br = max(c.r, max(c.g, c.b));
@@ -62,8 +66,8 @@ fn bright(c: vec3f) -> vec3f {
 
 @fragment
 fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-  let size = vec2i(textureDimensions(src));
-  let dst = max(vec2f(1.0), floor(vec2f(size) * 0.5 + 0.5));
+  let size = vec2i(act.xy);
+  let dst = act.zw;
   // 4x4 footprint centred on this texel's centre in source texels
   let o = vec2i(round(pos.xy * vec2f(size) / dst)) - vec2i(2);
   var sum = vec3f(0.0);
@@ -91,18 +95,22 @@ const DOWNSAMPLE_WGSL = /* wgsl */ `
 ${POST_COMMON_WGSL}
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
+/** T419b: xy = active size of the source level, zw = of the target level. */
+@group(0) @binding(2) var<uniform> act: vec4f;
+${ACTIVE_UV_WGSL}
+
+fn tap(px: vec2f) -> vec3f {
+  return textureSampleLevel(src, samp, rrActiveUv(px, act.xy, vec2f(textureDimensions(src))), 0.0).rgb;
+}
 
 @fragment
 fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-  let s = vec2u(textureDimensions(src));
-  let d = vec2f(max(vec2u(1u), s >> vec2u(1u)));
-  let uv = pos.xy / d;
-  let t = 1.0 / vec2f(s);
+  let p = pos.xy / act.zw * act.xy; // in source texels
   // four bilinear taps on texel corners = the mean of a 4x4 box
-  let c = textureSampleLevel(src, samp, uv + vec2f(-t.x, -t.y), 0.0).rgb
-        + textureSampleLevel(src, samp, uv + vec2f( t.x, -t.y), 0.0).rgb
-        + textureSampleLevel(src, samp, uv + vec2f(-t.x,  t.y), 0.0).rgb
-        + textureSampleLevel(src, samp, uv + vec2f( t.x,  t.y), 0.0).rgb;
+  let c = tap(p + vec2f(-1.0, -1.0))
+        + tap(p + vec2f( 1.0, -1.0))
+        + tap(p + vec2f(-1.0,  1.0))
+        + tap(p + vec2f( 1.0,  1.0));
   return vec4f(c * 0.25, 1.0);
 }
 `;
@@ -111,9 +119,11 @@ const BLUR_SHADER = /* wgsl */ `
 ${POST_COMMON_WGSL}
 ${BLUR_WGSL}
 @group(0) @binding(0) var src: texture_2d<f32>;
+/** T419b: xy = active size of the level. */
+@group(0) @binding(1) var<uniform> act: vec4f;
 
 fn blur(pos: vec2f, dir: vec2i) -> vec4f {
-  let size = vec2i(textureDimensions(src));
+  let size = vec2i(act.xy);
   let p = vec2i(pos);
   var c = vec3f(0.0);
   for (var k = -BLUR_R; k <= BLUR_R; k++) {
@@ -134,19 +144,23 @@ struct Comb { weight: f32, coarse: f32, _a: f32, _b: f32 };
 @group(0) @binding(1) var coarse: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
 @group(0) @binding(3) var<uniform> u: Comb;
+/** T419b: xy = active size of the fine level, zw = of the coarse level. */
+@group(0) @binding(4) var<uniform> act: vec4f;
+${ACTIVE_UV_WGSL}
 
 @fragment
 fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   var c = u.weight * textureLoad(fine, vec2i(pos.xy), 0).rgb;
   if (u.coarse > 0.0) {
     // 3x3 tent on the coarser level (bilinear taps one coarse texel apart)
-    let uv = pos.xy / vec2f(textureDimensions(fine));
-    let t = 1.0 / vec2f(textureDimensions(coarse));
+    let p = pos.xy / act.xy * act.zw; // in coarse texels
+    let dims = vec2f(textureDimensions(coarse));
     var up = vec3f(0.0);
     for (var j = -1; j <= 1; j++) {
       for (var i = -1; i <= 1; i++) {
         let w = f32((2 - abs(i)) * (2 - abs(j))) / 16.0;
-        up += w * textureSampleLevel(coarse, samp, uv + vec2f(f32(i), f32(j)) * t, 0.0).rgb;
+        let uv = rrActiveUv(p + vec2f(f32(i), f32(j)), act.zw, dims);
+        up += w * textureSampleLevel(coarse, samp, uv, 0.0).rgb;
       }
     }
     c += up;
@@ -181,6 +195,24 @@ interface Pipelines {
   };
 }
 
+/**
+ * T419b: the active size of each of the `n` bloom levels for the view's active rect: level 0 at
+ * the levels texture's scale of the render size, then halved per level (as the mips). With the
+ * full rect these are exactly the mip sizes.
+ */
+export function bloomActiveLevels(
+  active: ActiveRect,
+  render: Size,
+  levels: Size,
+  n: number,
+): Size[] {
+  const a0 = activeSizeOf(active, render, levels);
+  return Array.from({ length: n }, (_, i) => ({
+    width: Math.max(1, Math.min(levels.width >> i, a0.width >> i)),
+    height: Math.max(1, Math.min(levels.height >> i, a0.height >> i)),
+  }));
+}
+
 /** Number of levels actually run for a texture with `mips` levels. */
 export const bloomLevelCount = (s: BloomSettings, mips: number): number =>
   Math.max(1, Math.min(Math.round(s.levels) || 1, mips, BLOOM_MAX_LEVELS));
@@ -198,9 +230,13 @@ export function createBloomPass<V = unknown>(o: BloomPassOptions): GraphPass<V> 
     cur: DEFAULT_BLOOM_SETTINGS,
     frame: -1,
     written: new Map<number, number>(),
+    /** T419b: the active-size uniform of each (view, draw). */
+    acts: new Map<string, GPUBuffer>(),
   };
   const reset = (device: GPUDevice | null) => {
     s.pre?.destroy();
+    for (const b of s.acts.values()) b.destroy();
+    s.acts = new Map();
     for (const set of s.comb.values()) for (const b of set) b.destroy();
     s.device = device;
     s.pipes = null;
@@ -230,19 +266,19 @@ export function createBloomPass<V = unknown>(o: BloomPassOptions): GraphPass<V> 
     const layouts = {
       load1: device.createBindGroupLayout({
         label: 'bloom load',
-        entries: [tex('unfilterable-float', 0)],
+        entries: [tex('unfilterable-float', 0), ubo(1)],
       }),
       pre: device.createBindGroupLayout({
         label: 'bloom prefilter',
-        entries: [tex('unfilterable-float', 0), ubo(1)],
+        entries: [tex('unfilterable-float', 0), ubo(1), ubo(2)],
       }),
       sample1: device.createBindGroupLayout({
         label: 'bloom downsample',
-        entries: [tex('float', 0), samp(1)],
+        entries: [tex('float', 0), samp(1), ubo(2)],
       }),
       combine: device.createBindGroupLayout({
         label: 'bloom combine',
-        entries: [tex('unfilterable-float', 0), tex('float', 1), samp(2), ubo(3)],
+        entries: [tex('unfilterable-float', 0), tex('float', 1), samp(2), ubo(3), ubo(4)],
       }),
     };
     const make = (label: string, code: string, layout: GPUBindGroupLayout, entryPoint = 'fs') => {
@@ -311,17 +347,34 @@ export function createBloomPass<V = unknown>(o: BloomPassOptions): GraphPass<V> 
     if (!g) m.set(key, (g = device.createBindGroup(make())));
     return g;
   };
+  /** The active-size uniform of one draw of one view, written with `a` (src) and `b` (dst). */
+  const act = (device: GPUDevice, key: string, a: Size, b: Size): GPUBuffer => {
+    let buf = s.acts.get(key);
+    if (!buf)
+      s.acts.set(
+        key,
+        (buf = device.createBuffer({
+          label: `bloom active ${key}`,
+          size: 16,
+          usage: UNIFORM_COPY_DST,
+        })),
+      );
+    device.queue.writeBuffer(buf, 0, new Float32Array([a.width, a.height, b.width, b.height]));
+    return buf;
+  };
   const draw = (
     encoder: GPUCommandEncoder,
     label: string,
     target: GPUTextureView,
     pipe: GPURenderPipeline,
     bg: GPUBindGroup,
+    size: Size,
   ) => {
     const pass = encoder.beginRenderPass({
       label: `bloom ${label}`,
       colorAttachments: [{ view: target, loadOp: 'clear', storeOp: 'store' }],
     });
+    setActiveViewport(pass, size);
     pass.setPipeline(pipe);
     pass.setBindGroup(0, bg);
     pass.draw(3);
@@ -364,47 +417,62 @@ export function createBloomPass<V = unknown>(o: BloomPassOptions): GraphPass<V> 
         addressModeV: 'clamp-to-edge',
       });
       const sampler = s.sampler;
+      const vn = ctx.view.name;
+      const sceneA = activeSizeOf(ctx.activeRect, ctx.renderSize, src);
+      const A = bloomActiveLevels(ctx.activeRect, ctx.renderSize, lv, n);
 
       // 1. + 2.: levels
       for (let i = 0; i < n; i++) {
         if (i === 0) {
-          const bg = group(device, src.texture, `pre/${lv.version}`, () => ({
+          const a = act(device, `${vn}/pre`, sceneA, A[0]!);
+          const bg = group(device, src.texture, `pre/${lv.version}/${vn}`, () => ({
             label: 'bloom prefilter',
             layout: p.layouts.pre,
             entries: [
               { binding: 0, resource: src.mip(0) },
               { binding: 1, resource: { buffer: prefilterBuffer(device) } },
+              { binding: 2, resource: { buffer: a } },
             ],
           }));
-          draw(encoder, 'prefilter', lv.mip(0), p.prefilter, bg);
+          draw(encoder, 'prefilter', lv.mip(0), p.prefilter, bg, A[0]!);
         } else {
-          const bg = group(device, lv.texture, `down/${i}`, () => ({
+          const a = act(device, `${vn}/down/${i}`, A[i - 1]!, A[i]!);
+          const bg = group(device, lv.texture, `down/${i}/${vn}`, () => ({
             label: `bloom downsample ${i}`,
             layout: p.layouts.sample1,
             entries: [
               { binding: 0, resource: lv.mip(i - 1) },
               { binding: 1, resource: sampler },
+              { binding: 2, resource: { buffer: a } },
             ],
           }));
-          draw(encoder, `downsample ${i}`, lv.mip(i), p.downsample, bg);
+          draw(encoder, `downsample ${i}`, lv.mip(i), p.downsample, bg, A[i]!);
         }
-        const h = group(device, lv.texture, `blurH/${i}`, () => ({
+        const ab = act(device, `${vn}/blur/${i}`, A[i]!, A[i]!);
+        const h = group(device, lv.texture, `blurH/${i}/${vn}`, () => ({
           label: `bloom blur h ${i}`,
           layout: p.layouts.load1,
-          entries: [{ binding: 0, resource: lv.mip(i) }],
+          entries: [
+            { binding: 0, resource: lv.mip(i) },
+            { binding: 1, resource: { buffer: ab } },
+          ],
         }));
-        draw(encoder, `blur h ${i}`, cb.mip(i), p.blurH, h);
-        const v = group(device, cb.texture, `blurV/${i}`, () => ({
+        draw(encoder, `blur h ${i}`, cb.mip(i), p.blurH, h, A[i]!);
+        const v = group(device, cb.texture, `blurV/${i}/${vn}`, () => ({
           label: `bloom blur v ${i}`,
           layout: p.layouts.load1,
-          entries: [{ binding: 0, resource: cb.mip(i) }],
+          entries: [
+            { binding: 0, resource: cb.mip(i) },
+            { binding: 1, resource: { buffer: ab } },
+          ],
         }));
-        draw(encoder, `blur v ${i}`, lv.mip(i), p.blurV, v);
+        draw(encoder, `blur v ${i}`, lv.mip(i), p.blurV, v, A[i]!);
       }
       // 3.: combine, coarsest first (the coarsest binds its own level as an unused `coarse`)
       for (let i = n - 1; i >= 0; i--) {
         const last = i === n - 1;
-        const bg = group(device, cb.texture, `comb/${n}/${i}/${lv.version}`, () => ({
+        const a = act(device, `${vn}/comb/${i}`, A[i]!, last ? A[i]! : A[i + 1]!);
+        const bg = group(device, cb.texture, `comb/${n}/${i}/${lv.version}/${vn}`, () => ({
           label: `bloom combine ${i}`,
           layout: p.layouts.combine,
           entries: [
@@ -412,9 +480,10 @@ export function createBloomPass<V = unknown>(o: BloomPassOptions): GraphPass<V> 
             { binding: 1, resource: last ? lv.mip(i) : cb.mip(i + 1) },
             { binding: 2, resource: sampler },
             { binding: 3, resource: { buffer: comb[i]! } },
+            { binding: 4, resource: { buffer: a } },
           ],
         }));
-        draw(encoder, `combine ${i}`, cb.mip(i), p.combine, bg);
+        draw(encoder, `combine ${i}`, cb.mip(i), p.combine, bg, A[i]!);
       }
     },
     destroy() {

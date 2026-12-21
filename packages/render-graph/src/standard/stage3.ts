@@ -24,6 +24,7 @@ import {
   timelineFieldsOf,
 } from '@render-riff/gpu-pass';
 import { frameSteps, type GraphPass, type PassContext } from '../pass';
+import { activeViewportEncoder, isFullRect } from './active';
 
 export interface Stage3Inputs<C extends PassCamera> {
   cam: C;
@@ -105,9 +106,23 @@ export function stage3Pass<C extends PassCamera, V = unknown>(
       ? (encoder, ctx) => {
           const color = ctx.resources.texture(opts.color);
           const depth = ctx.resources.texture(opts.depth);
+          // T419b: render passes on the view's targets draw into the active rect only
+          const enc = isFullRect(ctx.activeRect, color)
+            ? encoder
+            : activeViewportEncoder(
+                encoder,
+                new Set([
+                  color.mip(0),
+                  depth.mip(0),
+                  ...(opts.gbuffer
+                    ? GBUFFER_NAMES.map((n) => ctx.resources.texture(n).mip(0))
+                    : []),
+                ]),
+                ctx.activeRect,
+              );
           draw.call(
             pass,
-            encoder,
+            enc,
             {
               color: color.mip(0),
               colorFormat: color.format,

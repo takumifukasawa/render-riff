@@ -536,6 +536,12 @@ export interface SnapshotCandidate {
   resource: string;
   srcWidth: number;
   srcHeight: number;
+  /**
+   * T419b: the source region read back (the view's active rect at the texture's scale, anchored
+   * at the origin). Absent = the whole texture.
+   */
+  cropWidth?: number;
+  cropHeight?: number;
   /** The pass's main target (its bytes are reserved before any extra target is taken). */
   main: boolean;
   /** Snapshot size and staging bytes. */
@@ -546,10 +552,13 @@ export interface SnapshotCandidate {
 
 /** A snapshot candidate with its size (`maxHeight` rows at most). */
 export function snapshotCandidate(
-  c: Pick<SnapshotCandidate, 'pass' | 'resource' | 'srcWidth' | 'srcHeight' | 'main'>,
+  c: Pick<
+    SnapshotCandidate,
+    'pass' | 'resource' | 'srcWidth' | 'srcHeight' | 'main' | 'cropWidth' | 'cropHeight'
+  >,
   maxHeight: number = CAPTURE_SNAPSHOT_HEIGHT,
 ): SnapshotCandidate {
-  const s = snapshotSize(c.srcWidth, c.srcHeight, maxHeight);
+  const s = snapshotSize(c.cropWidth ?? c.srcWidth, c.cropHeight ?? c.srcHeight, maxHeight);
   return { ...c, ...s, bytes: snapshotBytes(s.width, s.height) };
 }
 
@@ -600,6 +609,7 @@ const RENDER_ATTACHMENT = 0x10;
 const TEX_COPY_SRC = 0x01;
 const BUF_MAP_READ = 0x0001;
 const BUF_COPY_DST = 0x0008;
+const BUF_UNIFORM = 0x0040;
 
 const BLIT_VS = /* wgsl */ `
 struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
@@ -610,6 +620,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
   o.uv = vec2f(p.x, 1.0 - p.y);
   return o;
 }
+@group(0) @binding(1) var<uniform> crop: vec4f;
 fn texel(uv: vec2f, size: vec2u) -> vec2u {
   let s = vec2f(size);
   return vec2u(clamp(floor(uv * s), vec2f(0.0), s - 1.0));
@@ -620,14 +631,14 @@ fn texel(uv: vec2f, size: vec2u) -> vec2u {
 const BLIT_FLOAT_WGSL = `${BLIT_VS}
 @group(0) @binding(0) var src: texture_2d<f32>;
 @fragment fn fs(in: VOut) -> @location(0) vec4f {
-  return textureLoad(src, texel(in.uv, textureDimensions(src, 0)), 0);
+  return textureLoad(src, texel(in.uv, vec2u(crop.xy)), 0);
 }
 `;
 
 const BLIT_DEPTH_WGSL = `${BLIT_VS}
 @group(0) @binding(0) var src: texture_depth_2d;
 @fragment fn fs(in: VOut) -> @location(0) vec4f {
-  return vec4f(textureLoad(src, texel(in.uv, textureDimensions(src, 0)), 0), 0.0, 0.0, 1.0);
+  return vec4f(textureLoad(src, texel(in.uv, vec2u(crop.xy)), 0), 0.0, 0.0, 1.0);
 }
 `;
 
@@ -647,6 +658,8 @@ const blitLayoutDesc = (kind: 'float' | 'depth'): GPUBindGroupLayoutDescriptor =
       visibility: FRAGMENT,
       texture: { sampleType: kind === 'depth' ? 'depth' : 'unfilterable-float' },
     },
+    // T419b: the source region (the view's active rect at the texture's scale)
+    { binding: 1, visibility: FRAGMENT, buffer: { type: 'uniform' } },
   ],
 });
 
@@ -721,10 +734,12 @@ async function createBlitterAsync(device: GPUDevice): Promise<void> {
 export type SnapshotScratch = {
   readonly textures: Map<string, GPUTexture>;
   readonly buffers: GPUBuffer[];
+  /** The blits' source-region uniforms (destroyed with the scratch textures). */
+  readonly uniforms?: GPUBuffer[];
 };
 
 export function createSnapshotScratch(): SnapshotScratch {
-  return { textures: new Map(), buffers: [] };
+  return { textures: new Map(), buffers: [], uniforms: [] };
 }
 
 /**
@@ -738,7 +753,7 @@ export function encodeSnapshot(
   scratch: SnapshotScratch,
   src: GPUTexture,
   srcFormat: string,
-  size: { width: number; height: number },
+  size: { width: number; height: number; cropWidth?: number; cropHeight?: number },
 ): GPUBuffer {
   const kind = snapshotSampleKind(srcFormat);
   if (!kind) throw new Error(`capture: format ${srcFormat} cannot be read`);
@@ -763,9 +778,24 @@ export function encodeSnapshot(
     arrayLayerCount: 1,
     ...(kind === 'depth' ? { aspect: 'depth-only' as const } : {}),
   });
+  // T419b: only the active rect of the source (default: the whole mip 0)
+  const crop = device.createBuffer({
+    label: 'capture crop',
+    size: 16,
+    usage: BUF_UNIFORM | BUF_COPY_DST,
+  });
+  scratch.uniforms?.push(crop);
+  device.queue.writeBuffer(
+    crop,
+    0,
+    new Float32Array([size.cropWidth ?? src.width, size.cropHeight ?? src.height, 0, 0]),
+  );
   const bindGroup = device.createBindGroup({
     layout: blit.layouts[kind],
-    entries: [{ binding: 0, resource: view }],
+    entries: [
+      { binding: 0, resource: view },
+      { binding: 1, resource: { buffer: crop } },
+    ],
   });
   const pass = encoder.beginRenderPass({
     label: 'capture snapshot',
@@ -796,6 +826,7 @@ export function encodeSnapshot(
 export function releaseSnapshotTextures(scratch: SnapshotScratch): void {
   for (const t of scratch.textures.values()) t.destroy();
   scratch.textures.clear();
+  if (scratch.uniforms) for (const b of scratch.uniforms.splice(0)) b.destroy();
 }
 
 /** Map one staging buffer and return its tight rows (the buffer is destroyed). */

@@ -64,3 +64,30 @@ export function activeRectOf(size: { width: number; height: number }, activeScal
     height: Math.min(size.height, Math.max(1, Math.ceil(size.height * k - 1e-6))),
   };
 }
+
+/** T419b helpers (used by the graph's capture crop and the standard passes). */
+export type Size = { width: number; height: number };
+
+/**
+ * The active extent of one dimension of a texture of size `to` whose full size corresponds to
+ * `from` (the view's render size) when `a` of `from` is active. `a === from` gives `to` exactly.
+ */
+export function scaleActive(a: number, from: number, to: number): number {
+  if (a >= from) return to;
+  return Math.min(to, Math.max(1, Math.round((a * to) / from)));
+}
+
+/** The active size of a texture of `tex` size for the view's `active` rect in `render` size. */
+export function activeSizeOf(active: ActiveRect, render: Size, tex: Size): Size {
+  return {
+    width: scaleActive(active.width, render.width, tex.width),
+    height: scaleActive(active.height, render.height, tex.height),
+  };
+}
+
+/** True when `active` covers the whole `size`. */
+export function isFullRect(active: ActiveRect, size: Size): boolean {
+  return (
+    active.x === 0 && active.y === 0 && active.width >= size.width && active.height >= size.height
+  );
+}

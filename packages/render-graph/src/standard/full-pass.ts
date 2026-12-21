@@ -28,6 +28,7 @@ import {
   type FrameInputs,
 } from './fragment-contract';
 import { POST_COMMON_WGSL } from './post-math';
+import { activeSizeOf, setActiveViewport } from './active';
 import { drawUserFragment, fragmentShared, type UserFragment } from './user-fragment';
 import {
   DEFAULT_FULL_PASS_SETTINGS,
@@ -40,6 +41,7 @@ import {
 const FRAGMENT = 2;
 const UNIFORM_COPY_DST = 0x0040 | 0x0008;
 const TARGET_USAGE = 0x04 | 0x10 | 0x01; // TEXTURE_BINDING | RENDER_ATTACHMENT | COPY_SRC
+const SCENE_COPY_USAGE = 0x04 | 0x02; // TEXTURE_BINDING | COPY_DST
 
 export { DEFAULT_FULL_PASS_SETTINGS, type FullPassBlend, type FullPassMode, type FullPassSettings };
 
@@ -85,6 +87,11 @@ interface ViewState {
   prev: GPUTexture;
   frame: GPUBuffer;
   size: GPUBuffer;
+  /**
+   * T419b: the active rect of the target copied out (the user's \`rrSceneTex\`, so UV 0..1 spans
+   * what the view drew). Created on the first frame with a smaller active rect.
+   */
+  scene?: GPUTexture;
 }
 
 export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
@@ -104,6 +111,7 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
       v.prev.destroy();
       v.frame.destroy();
       v.size.destroy();
+      v.scene?.destroy();
     }
     s.views.clear();
   };
@@ -164,6 +172,7 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
       have.prev.destroy();
       have.frame.destroy();
       have.size.destroy();
+      have.scene?.destroy();
     }
     const tex = (label: string) =>
       device.createTexture({
@@ -208,11 +217,13 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
     target: GPUTextureView,
     load: GPULoadOp,
     label: string,
+    viewport?: { width: number; height: number },
   ) => {
     const pass = encoder.beginRenderPass({
       label,
       colorAttachments: [{ view: target, loadOp: load, storeOp: 'store' }],
     });
+    if (viewport) setActiveViewport(pass, viewport);
     pass.setPipeline(p);
     pass.setBindGroup(0, group);
     pass.draw(3);
@@ -238,11 +249,25 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
       const pipe = o.slot.current(device);
       if (!pipe) return;
       const target = ctx.resources.texture(o.target);
-      const { width, height } = scaleSize(
-        { width: target.width, height: target.height },
-        Math.min(1, Math.max(0.05, st.scale)),
-      );
+      // T419b: the user shader runs at the active size (its resolution, vUv and rrPrevTex span it)
+      const active = activeSizeOf(ctx.activeRect, ctx.renderSize, target);
+      const full = active.width === target.width && active.height === target.height;
+      const { width, height } = scaleSize(active, Math.min(1, Math.max(0.05, st.scale)));
       const v = viewState(device, ctx.view.name, width, height);
+      let scene = target.mip(0);
+      if (!full) {
+        if (!v.scene || v.scene.width !== active.width || v.scene.height !== active.height) {
+          v.scene?.destroy();
+          v.scene = device.createTexture({
+            label: `${o.name} ${ctx.view.name} scene`,
+            size: active,
+            format: target.format,
+            usage: SCENE_COPY_USAGE,
+          });
+        }
+        encoder.copyTextureToTexture({ texture: target.texture }, { texture: v.scene }, active);
+        scene = v.scene.createView();
+      }
 
       const params = new Array<number>(FRAGMENT_PARAMS).fill(0);
       for (let i = 0; i < FULL_PASS_PARAMS; i++) params[i] = st.params[i] ?? 0;
@@ -268,7 +293,7 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
         label: `${o.name} shader`,
         pipeline: pipe,
         frame: v.frame,
-        scene: target.mip(0),
+        scene,
         prev: v.prev.createView(),
         capture: cap?.rgb ?? null,
         depth: cap?.depth ?? null,
@@ -285,8 +310,8 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
       );
       // 3. composite into the target (replace / add), upsampling when scale < 1
       const add = st.blend === 'add';
-      s.sizeData[0] = target.width;
-      s.sizeData[1] = target.height;
+      s.sizeData[0] = active.width;
+      s.sizeData[1] = active.height;
       device.queue.writeBuffer(v.size, 0, s.sizeData as Float32Array<ArrayBuffer>);
       fullScreen(
         encoder,
@@ -295,6 +320,7 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
         target.mip(0),
         add ? 'load' : 'clear',
         `${o.name} composite`,
+        active,
       );
     },
     destroy() {

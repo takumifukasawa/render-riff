@@ -8,6 +8,7 @@
  * The bloom (half size, `combine` mip 0) is upsampled bilinearly. `scene` is read texel exact.
  * The output is linear (the sRGB OETF stays in `encode`, #9). Plain object + closures.
  */
+import { ACTIVE_UV_WGSL, activeSizeOf, setActiveViewport, type Size } from './active';
 import type { GraphPass } from '../pass';
 import type { BloomSettings } from './bloom';
 import { exposureScale, POST_COMMON_WGSL, tonemapModeIndex } from './post-math';
@@ -27,7 +28,10 @@ struct Tone {
   mode: u32,
   bloom: u32,
   _pad: u32,
+  /** T419b: active size of the scene (xy) and of the bloom texture (zw); 0 = the whole texture. */
+  act: vec4f,
 };
+${ACTIVE_UV_WGSL}
 @group(0) @binding(0) var scene: texture_2d<f32>;
 @group(0) @binding(1) var bloomTex: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
@@ -36,7 +40,10 @@ struct Tone {
 @fragment
 fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   var c = finite3(textureLoad(scene, vec2i(pos.xy), 0).rgb);
-  let uv = pos.xy / vec2f(textureDimensions(scene));
+  let sA = select(vec2f(textureDimensions(scene)), u.act.xy, u.act.x > 0.0);
+  let bD = vec2f(textureDimensions(bloomTex));
+  let bA = select(bD, u.act.zw, u.act.z > 0.0);
+  let uv = rrActiveUv(pos.xy / sA * bA, bA, bD);
   let b = finite3(textureSampleLevel(bloomTex, samp, uv, 0.0).rgb);
   // select, not a multiply by 0: stale bloom content never leaks in while bloom is off
   c += select(vec3f(0.0), b * u.tint * u.intensity, u.bloom != 0u);
@@ -58,9 +65,16 @@ export interface TonemapPassOptions {
   bloomSettings: (view: string) => BloomSettings;
 }
 
-/** The tonemap uniform block (32 bytes) for the current settings. */
-export function tonemapUniform(t: TonemapSettings, b: BloomSettings): ArrayBuffer {
-  const buf = new ArrayBuffer(32);
+/**
+ * The tonemap uniform block (48 bytes) for the current settings. `act` (T419b): the active sizes
+ * of the scene and the bloom texture; absent = the whole textures.
+ */
+export function tonemapUniform(
+  t: TonemapSettings,
+  b: BloomSettings,
+  act?: { scene: Size; bloom: Size },
+): ArrayBuffer {
+  const buf = new ArrayBuffer(48);
   const f = new Float32Array(buf);
   const u = new Uint32Array(buf);
   f[0] = b.tint[0];
@@ -70,6 +84,12 @@ export function tonemapUniform(t: TonemapSettings, b: BloomSettings): ArrayBuffe
   f[4] = exposureScale(t.exposure);
   u[5] = Math.max(0, tonemapModeIndex(t.mode));
   u[6] = b.enabled ? 1 : 0;
+  if (act) {
+    f[8] = act.scene.width;
+    f[9] = act.scene.height;
+    f[10] = act.bloom.width;
+    f[11] = act.bloom.height;
+  }
   return buf;
 }
 
@@ -123,7 +143,7 @@ export function createTonemapPass<V = unknown>(o: TonemapPassOptions): GraphPass
     if (!b)
       s.ubos.set(
         view,
-        (b = device.createBuffer({ label: 'tonemap', size: 32, usage: UNIFORM_COPY_DST })),
+        (b = device.createBuffer({ label: 'tonemap', size: 48, usage: UNIFORM_COPY_DST })),
       );
     return b;
   };
@@ -139,7 +159,10 @@ export function createTonemapPass<V = unknown>(o: TonemapPassOptions): GraphPass
       device.queue.writeBuffer(
         ubo(device, ctx.view.name),
         0,
-        tonemapUniform(o.settings(), o.bloomSettings(ctx.view.name)),
+        tonemapUniform(o.settings(), o.bloomSettings(ctx.view.name), {
+          scene: ctx.activeRect,
+          bloom: activeSizeOf(ctx.activeRect, ctx.renderSize, ctx.resources.texture(o.bloom)),
+        }),
       );
     },
     encode(encoder, ctx) {
@@ -175,6 +198,7 @@ export function createTonemapPass<V = unknown>(o: TonemapPassOptions): GraphPass
         label: 'tonemap',
         colorAttachments: [{ view: dst.mip(0), loadOp: 'clear', storeOp: 'store' }],
       });
+      setActiveViewport(pass, ctx.activeRect);
       pass.setPipeline(pipeline(device, dst.format));
       pass.setBindGroup(0, group);
       pass.draw(3);
