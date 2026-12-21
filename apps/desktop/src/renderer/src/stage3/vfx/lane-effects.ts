@@ -78,15 +78,12 @@ export async function loadEffectFile(
   return true;
 }
 
-const withoutUserUpdate = (def: EffectDef): string =>
-  JSON.stringify({ ...def, userUpdate: undefined });
-
 /**
- * Whether `def` differs from the built-in of the same id, ignoring `userUpdate` (the lane's
- * `update` source is its own file, `vfx-<lane>/update.glsl`, until G2a makes it a module). A new
- * layer builds its lanes from the built-ins, so an untouched copy needs no rebuild.
+ * Whether `def` differs from the built-in of the same id (a custom module file in its stacks
+ * always differs, G2a). A new layer builds its lanes from the built-ins, so an untouched copy
+ * needs no rebuild.
  */
 export function effectDiffersFromBuiltin(def: EffectDef): boolean {
   const builtin = BUILTIN_EFFECTS.get(def.id);
-  return !builtin || withoutUserUpdate(def) !== withoutUserUpdate(builtin);
+  return !builtin || JSON.stringify(def) !== JSON.stringify(builtin);
 }

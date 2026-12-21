@@ -48,7 +48,7 @@ import { orientationUvTransform } from '../../../shared/orientation';
 import type { SketchApi } from '../../../shared/preload-api';
 import { getDebugSource } from '../capture/view/source';
 import type { EditorDiagnostic } from '../editor/diagnostics';
-import { FIELD_FUNCTION_ID, laneFunctionId } from '../editor/functions/app-functions';
+import { FIELD_FUNCTION_ID } from '../editor/functions/app-functions';
 import { loadFieldSource, loadLaneSources } from './function-apply';
 import type { Engine } from '../engine/engine';
 import { getFreeParticlesEngine, setFreeParticlesPausedEngine } from '../engine/engine';
@@ -70,6 +70,7 @@ import { createAppField, type FieldAction } from './field/field';
 import { installStage3TestHook, STAGE3_TEST_HOOK } from './test-hook';
 import {
   effectDefForLane,
+  effectModulesForLane,
   laneAddedVfx,
   onLaneEffectSeeded,
   seedLaneEffect,
@@ -228,20 +229,16 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   const shared = createSharedResourceRegistry();
   // G1d: one lane per scene entity that runs an effect file (lane id = entity id)
   const wantLanes = runnableVfxInstances(sceneVfxInstances(d.scene?.()));
-  const initialLanes = laneInstancesFor(wantLanes, effectDefForLane).instances;
-  const effectOfLane = new Map(initialLanes.map((i) => [i.id, i.def.id]));
-  const laneEffect = (laneId: string) =>
-    sceneLanes?.effectOf.get(laneId) ?? effectOfLane.get(laneId) ?? laneId;
+  const initialLanes = laneInstancesFor(
+    wantLanes,
+    effectDefForLane,
+    effectModulesForLane,
+  ).instances;
   let sceneLanes: SceneLanes | null = null;
   const layer = createAppVfxLayer({
     instances: initialLanes,
-    effectOf: laneEffect,
-    compile: d.compile,
-    midiSlots: d.midiSlots,
     initialThrottle: initialLanes.map((i) => VFX_INITIAL_THROTTLE[i.def.id] ?? 0),
     shared,
-    // Lane `update` diagnostics belong to that lane's editable function (editor switcher).
-    onDiagnostics: (laneId, list) => d.onDiagnostics(laneFunctionId(laneEffect(laneId)), list),
     deferred: true, // T414: the Voxels are lit through the G-buffer
   });
   // The editor applies lane edits through this layer; saved lane sources go live on open.
@@ -318,6 +315,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     layer,
     {
       defFor: effectDefForLane,
+      modulesFor: effectModulesForLane,
       register: (set) => registerParamSet(params, set),
       added: laneAddedVfx,
       missing: (effect) => {

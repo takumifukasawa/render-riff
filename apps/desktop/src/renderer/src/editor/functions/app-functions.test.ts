@@ -1,10 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApplyOutcome } from '../../live/apply-controller';
-import {
-  resetActiveVfxLayer,
-  seedLaneSource,
-  setActiveVfxLayer,
-} from '../../stage3/vfx/active-layer';
+import { resetActiveVfxLayer } from '../../stage3/vfx/active-layer';
 import { resetActiveField, setActiveFieldPass } from '../../stage3/field/active-field';
 import type { AppFieldPass } from '../../stage3/field/field';
 
@@ -14,28 +10,6 @@ type FakeFieldPass = {
   source: () => string;
   applyUpdate: (glsl: string) => Promise<unknown>;
 };
-// Same for the VFX layer: the fake layer carries `laneIds` / `updateSource` / `applyUpdate`.
-type FakeVfxLayer = {
-  laneIds: () => string[];
-  updateSource: (id: string) => string;
-  applyUpdate: (id: string, glsl: string) => Promise<unknown>;
-};
-vi.mock('@render-riff/vfx', async (importActual) => {
-  const actual = await importActual<typeof import('@render-riff/vfx')>();
-  type Real = Parameters<typeof actual.laneIdsVfxLayer>[0];
-  const isFake = (l: unknown): l is Real & FakeVfxLayer =>
-    typeof (l as FakeVfxLayer).laneIds === 'function';
-  return {
-    ...actual,
-    laneIdsVfxLayer: (l: Real) => (isFake(l) ? l.laneIds() : actual.laneIdsVfxLayer(l)),
-    lanesOfEffectVfxLayer: (l: Real, effect: string) =>
-      isFake(l) ? l.laneIds().filter((i) => i === effect) : actual.lanesOfEffectVfxLayer(l, effect),
-    updateSourceVfxLayer: (l: Real, id: string) =>
-      isFake(l) ? l.updateSource(id) : actual.updateSourceVfxLayer(l, id),
-    applyUpdateVfxLayer: (l: Real, id: string, glsl: string) =>
-      isFake(l) ? l.applyUpdate(id, glsl) : actual.applyUpdateVfxLayer(l, id, glsl),
-  };
-});
 vi.mock('@render-riff/field', async (importActual) => {
   const actual = await importActual<typeof import('@render-riff/field')>();
   const isFake = (p: unknown): p is Parameters<typeof actual.sourceFieldPass>[0] & FakeFieldPass =>
@@ -48,7 +22,6 @@ vi.mock('@render-riff/field', async (importActual) => {
       isFake(p) ? p.applyUpdate(glsl) : actual.applyUpdateFieldPass(p, glsl),
   };
 });
-import type { AppVfxLayer } from '../../stage3/vfx/vfx-layer';
 import {
   createAppFunctionRegistry,
   fixedFunctionFiles,
@@ -80,19 +53,6 @@ const outcome = (status: string, n = 0): ApplyOutcome =>
     diagnostics: status === 'applied' ? [] : Array.from({ length: n }, () => ({})),
   }) as unknown as ApplyOutcome;
 
-function fakeLayer(ids: string[], sources: Record<string, string> = {}) {
-  const applyUpdate = vi.fn(async (id: string, glsl: string) => {
-    sources[id] = glsl;
-    return outcome('applied');
-  });
-  const layer = {
-    laneIds: () => ids,
-    updateSource: (id: string) => sources[id] ?? '// built-in',
-    applyUpdate,
-  } as unknown as AppVfxLayer;
-  return { layer, applyUpdate, sources };
-}
-
 const LANE_ID_FOR_TEST = 'vfx.pointcloud.update';
 
 describe('app editable functions', () => {
@@ -118,46 +78,21 @@ describe('app editable functions', () => {
     expect(r).toEqual({ status: 'compile-failed', diagnostics: [{}, {}] });
   });
 
-  it('a lane function is queued while no stage-3 layer runs and applied through it once it does', async () => {
+  it('G2a: a lane update function no longer runs: its apply says where the code goes', async () => {
     const fn = laneFunction('pointcloud', 'Point cloud', '// d', directRoute);
-    expect(await fn.apply('// v1')).toEqual({ status: 'queued', diagnostics: null });
-
-    const f = fakeLayer(['pointcloud']);
-    setActiveVfxLayer(f.layer);
-    // The queued edit is handed to the layer that starts.
-    expect(f.applyUpdate).toHaveBeenCalledWith('pointcloud', '// v1');
-    expect(await fn.apply('// v2')).toEqual({ status: 'applied', diagnostics: [] });
-    expect(f.applyUpdate).toHaveBeenLastCalledWith('pointcloud', '// v2');
-    // An unknown lane id (config / layer mismatch) is queued, not thrown.
-    expect(await laneFunction('nope', 'x', '', directRoute).apply('x')).toEqual({
-      status: 'queued',
-      diagnostics: null,
-    });
+    const r = await fn.apply('// v1');
+    expect(r.status).toBe('compile-failed');
+    expect(r.diagnostics![0]!.message).toMatch(
+      /vfx\.pointcloud\.update no longer runs .*custom module/,
+    );
   });
 
-  it('saved lane sources are seeded unless an editor edit is already newer', async () => {
-    const f = fakeLayer(['pointcloud']);
-    setActiveVfxLayer(f.layer);
-    seedLaneSource('pointcloud', '// saved');
-    expect(f.applyUpdate).toHaveBeenCalledWith('pointcloud', '// saved');
-    seedLaneSource('pointcloud', '// older disk');
-    expect(f.applyUpdate).toHaveBeenCalledTimes(1);
-  });
-
-  it('loadLaneSources reads each lane file with the effect default as fallback', async () => {
-    const f = fakeLayer(['pointcloud']);
-    setActiveVfxLayer(f.layer);
-    const load = vi.fn(async (_n: string, _f?: string, fb?: string) => `${fb ?? ''}\n// mine`);
-    await loadLaneSources({ load } as never);
+  it('loadLaneSources reads the effect files only (no lane update.glsl any more, G2a)', async () => {
+    const load = vi.fn(async (_n: string, _f?: string, fb?: string) => fb ?? '');
+    await loadLaneSources({ load, functionFiles: async () => ({}) } as never);
     const cfg = laneFunctions();
-    // G0d: each lane also reads its effect file vfx/<id>.vfx.json (stage3/vfx/lane-effects.test.ts)
-    const updates = load.mock.calls.filter((c) => c[0] !== 'vfx');
-    expect(updates).toHaveLength(cfg.length);
+    expect(load.mock.calls.filter((c) => c[0] !== 'vfx')).toHaveLength(0);
     expect(load.mock.calls.filter((c) => c[0] === 'vfx')).toHaveLength(cfg.length);
-    expect(updates[0]![0]).toBe('vfx-pointcloud');
-    expect(updates[0]![1]).toBe('update.glsl');
-    expect(f.applyUpdate).toHaveBeenCalledTimes(1);
-    expect(f.sources['pointcloud']).toContain('// mine');
   });
 
   it('registers the field fieldUpdate after the lanes, on its own file', () => {
@@ -209,11 +144,10 @@ describe('app editable functions', () => {
       });
       expect(functionPath(laneFunctions()[0]!)).toBe('sketches/vfx-pointcloud/mine.glsl');
       const loadLane = vi.fn(async (_n: string, _f?: string, fb?: string) => fb ?? '');
-      setActiveVfxLayer(fakeLayer(['pointcloud']).layer);
       await loadLaneSources({ load: loadLane, functionFiles: async () => ({}) } as never);
-      // the loader asks main for the map itself (the output window has no other way)
-      const laneUpdates = loadLane.mock.calls.filter((c) => c[0] !== 'vfx'); // G0d: not the effect files
-      expect(laneUpdates[0]!.slice(0, 2)).toEqual(['vfx-pointcloud', 'update.glsl']);
+      // the loader asks main for the map itself (the output window has no other way); G2a: the
+      // lane update files are not read any more
+      expect(loadLane.mock.calls.filter((c) => c[0] !== 'vfx')).toEqual([]);
       const load = vi.fn(async (_n: string, _f?: string, fb?: string) => fb ?? '');
       await loadFieldSource({
         load,

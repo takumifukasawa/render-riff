@@ -360,18 +360,14 @@ describe('engine service (engine side of the protocol)', () => {
     expect(s.e.raw.stop).toHaveBeenCalled();
   });
 
-  it('function.apply: lane / field edits are queued while the stage-3 view is closed', async () => {
+  it('function.apply: field edits are queued while the stage-3 view is closed; lane updates no longer run (G2a)', async () => {
     const s = setup();
     const lane = await s.client.request('function.apply', {
       id: 'vfx.pointcloud.update',
       text: '//',
     });
-    expect(lane).toEqual({
-      id: 'vfx.pointcloud.update',
-      revision: null,
-      status: 'queued',
-      diagnostics: null,
-    });
+    expect(lane.status).toBe('compile-failed');
+    expect(lane.diagnostics![0]!.message).toMatch(/no longer runs \(G2a\)/);
     const field = await s.client.request('function.apply', { id: 'field.fieldUpdate', text: '//' });
     expect(field.status).toBe('queued');
     await expect(s.client.request('function.apply', { id: 'nope', text: '' })).rejects.toThrow(

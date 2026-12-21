@@ -116,7 +116,7 @@ import {
 import { MEASURE_COUNT, runMeasure } from '../live/measure';
 import { applyFieldUpdate } from '../stage3/field/active-field';
 import { createStage3Runtime, STAGE3_AUTOSHOW, type Stage3Runtime } from '../stage3/stage3-runtime';
-import { applyLaneUpdate } from '../stage3/vfx/active-layer';
+import { laneUpdateRetired } from '../stage3/vfx/active-layer';
 import { createUserPassApply, type UserPassApply } from './user-passes';
 import { mergeSceneSettings } from '../stage3/view/scene-view';
 import { openMonitorWindow, type MonitorWindow, type OpenMonitorOptions } from './monitor-windows';
@@ -396,14 +396,16 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     );
 
   // --- editable functions (engine-side dispatch; ids from app-functions.ts) ------------------
-  const appliers = new Map<string, (text: string) => Promise<ApplyOutcome | null>>();
+  type Applied = Pick<ApplyOutcome, 'revision' | 'status' | 'diagnostics'>;
+  const appliers = new Map<string, (text: string) => Promise<Applied | null>>();
   appliers.set(FREE_PARTICLES_FUNCTION_ID, async (text) =>
     controller ? controller.apply(text) : null,
   );
   for (const fn of laneFunctions()) {
     const laneId = fn.id.slice('vfx.'.length, -'.update'.length);
     if (laneFunctionId(laneId) !== fn.id) throw new Error(`unexpected lane function id ${fn.id}`);
-    appliers.set(fn.id, (text) => applyLaneUpdate(laneId, text));
+    // G2a: the lane update kernel is gone (custom module files replace it; G2a-2 edits them)
+    appliers.set(fn.id, async () => laneUpdateRetired(laneId));
   }
   appliers.set(FIELD_FUNCTION_ID, (text) => applyFieldUpdate(text));
 
@@ -501,7 +503,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   }
   d.host.user.inputs.midi = () => ctx.midi;
   /** The applier of a function id: the fixed ones, or an SDF map file's (`sdf.<name>`, T416). */
-  const applierOf = (id: string): ((text: string) => Promise<ApplyOutcome | null>) | undefined =>
+  const applierOf = (id: string): ((text: string) => Promise<Applied | null>) | undefined =>
     appliers.get(id) ??
     (sdfMaps && sdfMapFileOf(id)
       ? async (text) => (await applySdfMaps(sdfMaps, id, text)) ?? null

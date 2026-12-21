@@ -28,3 +28,4 @@ export * from './spawn';
 export * from './trails';
 export * from './trails-codegen';
 export * from './vfx-layer';
+export * from './custom-module';

@@ -20,7 +20,7 @@ import {
 import { createAppVfxLayer } from './vfx-layer';
 
 function setup() {
-  const layer = createAppVfxLayer({ compile: null });
+  const layer = createAppVfxLayer();
   const free = createFreeParticlesPass({ source: () => null });
   const reg = createParamRegistry();
   for (const s of paramSetsVfxLayer(layer)) registerParamSet(reg, s);

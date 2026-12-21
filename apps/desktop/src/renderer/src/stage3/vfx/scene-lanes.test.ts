@@ -45,7 +45,6 @@ describe('scene lanes (G1d)', () => {
   it('two entities on one effect file: two lanes with their own param values; sync adds / removes', () => {
     const want = sceneVfxInstances(src([particles('a', 'trails'), particles('b', 'trails')], 1));
     const layer = createAppVfxLayer({
-      compile: null,
       instances: laneInstancesFor(want, defFor).instances,
     });
     const reg = createParamRegistry();

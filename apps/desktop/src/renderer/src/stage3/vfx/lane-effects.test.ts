@@ -76,7 +76,6 @@ describe('effectDiffersFromBuiltin', () => {
     for (const id of BUILTIN_EFFECTS.keys())
       expect(effectDiffersFromBuiltin(JSON.parse(builtinEffectFile(id)!.text)), id).toBe(false);
     const pc = BUILTIN_EFFECTS.get('pointcloud')!;
-    expect(effectDiffersFromBuiltin({ ...pc, userUpdate: { source: '// mine' } })).toBe(false);
     expect(effectDiffersFromBuiltin({ ...pc, capacity: 4096 })).toBe(true);
     expect(effectDiffersFromBuiltin({ ...pc, id: 'mySparks' })).toBe(true);
   });

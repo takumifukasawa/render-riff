@@ -58,8 +58,8 @@ interface VfxHook {
   stats(): { id: string; alive: number | null; sleeping: boolean; ms: number | null }[];
   sampleParticles(id: string, max?: number): Promise<Particles | null>;
   sampleMotion(id: string): Promise<{ alive: number; meanVelocity: number[] } | null>;
-  source(id: string): string;
-  apply(id: string, glsl: string): Promise<{ status: string; diagnostics: unknown[] } | null>;
+  effect(id: string): { update: { id: string; module: string; params?: object }[] };
+  rebuild(id: string, def: object): Promise<{ status: string }>;
 }
 interface Particles {
   alive: number;
@@ -436,18 +436,18 @@ test('M3: lane particles persist in world space while the camera pans; a live up
     expect(medianMoved).toBeLessThan(0.4 * attachedShift);
   }
 
-  // Live edit of the lane's update while the clip loops: motion changes, particles are kept.
-  const original = await vfx((h) => h.source('trails'));
+  // Live edit of the lane's effect while the clip loops (G2a: an update-stack module, rebuilt in
+  // place; was the separate update kernel): motion changes, particles are kept.
+  const original = (await vfx((h) => h.effect('trails')))!;
   const before = (await vfx((h) => h.sampleParticles('trails', 4000)))!;
   const mean = (s: Particles, k: number) =>
     s.particles.reduce((a, p) => a + p.velocity[k]!, 0) / Math.max(1, s.particles.length);
-  const edit = `vec3 update(vec3 position, vec3 velocity, float age, float lifetime, float time) {
-    return vec3(0.0, 12.0, 0.0);
-}
-`;
-  const r = await vfx((h, glsl) => h.apply('trails', glsl as string), edit);
-  expect(r?.status).toBe('applied');
-  expect(r?.diagnostics ?? []).toHaveLength(0);
+  const edit = {
+    ...original,
+    update: [{ id: 'rise', module: 'Accelerate', params: { accelY: 12 } }, ...original.update],
+  };
+  const r = await vfx((h, def) => h.rebuild('trails', def as typeof edit), edit);
+  expect(r?.status).not.toBe('failed');
   await page.waitForTimeout(300);
   const after = (await vfx((h) => h.sampleParticles('trails', 4000)))!;
   // Motion changed: the mean vertical velocity rose clearly (it was ~0 before)...
@@ -465,9 +465,9 @@ test('M3: lane particles persist in world space while the camera pans; a live up
   );
   expect(kept).toBeGreaterThan(0.05 * before.particles.length);
 
-  // restore the lane's own update
-  const back = await vfx((h, glsl) => h.apply('trails', glsl as string), original);
-  expect(back?.status).toBe('applied');
+  // restore the lane's own effect
+  const back = await vfx((h, def) => h.rebuild('trails', def as typeof original), original);
+  expect(back?.status).not.toBe('failed');
   await vfx((h) => h.setThrottle('trails', 0));
 });
 

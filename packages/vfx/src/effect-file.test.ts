@@ -16,7 +16,14 @@ import {
   effectIdOfFile,
   parseEffectFile,
 } from './effect-file';
-import { resolveEffect, upgradeEffectV1, type EffectDef, type EffectDefV1 } from './schema';
+import {
+  dropUserUpdate,
+  resolveEffect,
+  upgradeEffectV1,
+  type EffectDef,
+  type EffectDefV1,
+} from './schema';
+import { withoutAccel } from './__fixtures__/g2a';
 
 const V1 = JSON.parse(
   readFileSync(`${__dirname}/__fixtures__/g0b-before/effects-v1.json`, 'utf8'),
@@ -41,10 +48,10 @@ describe('built-in effect files', () => {
       if (!up.ok) throw new Error(up.errors.join('; '));
       const file = BUILTIN_EFFECTS.get(v1.id);
       expect(file, v1.id).toBeDefined();
-      expect(plain(file), v1.id).toEqual(plain(up.def));
-      expect(plain(resolveEffect(file!)), v1.id).toEqual(
-        plain(resolveEffect(up.def as unknown as EffectDef)),
-      );
+      // G2a: v1's update kernel is gone (the post kernel integrates; its constant acceleration is the file's Accelerate)
+      const def = dropUserUpdate(up.def) as unknown as EffectDef;
+      expect(plain(withoutAccel(file!)), v1.id).toEqual(plain(def));
+      expect(plain(resolveEffect(withoutAccel(file!))), v1.id).toEqual(plain(resolveEffect(def)));
     }
     expect(BUILTIN_EFFECTS.size).toBe(V1.length);
   });
@@ -111,7 +118,7 @@ describe('parseEffectFile', () => {
     const r = parseEffectFile(
       'pointcloud.vfx.json',
       text((d) => {
-        (d['update'] as { id: string; module: string }[])[0]!.module = 'NoSuchModule';
+        (d['update'] as { id: string; module: string }[]).at(-1)!.module = 'NoSuchModule';
       }),
     );
     expect(r.ok ? [] : r.errors).toContainEqual(

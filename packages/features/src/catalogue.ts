@@ -36,6 +36,7 @@ export const VFX_MODULES = [
   'SetVelocityRandom',
   'Drag',
   'Turbulence',
+  'Accelerate',
   'AgeAndKill',
   'OutputPoint',
   'OutputQuad',

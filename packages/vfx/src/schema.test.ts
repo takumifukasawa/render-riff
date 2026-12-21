@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { BLOCKS, type BlockDef } from './blocks';
 import { BUILTIN_EFFECT_LIST } from './effects';
 import { POINT_CLOUD } from './effects/point-cloud';
+import { withoutAccel } from './__fixtures__/g2a';
 import {
+  dropUserUpdate,
   VFX_PARAM_SLOTS,
   upgradeEffectV1,
   validateEffect,
@@ -61,9 +63,6 @@ describe('effect schema (v2 stacks)', () => {
       expect.stringMatching(/^capacity/),
     );
     expect(errorsOf({ ...clone(), id: '1bad' })).toContainEqual(expect.stringMatching(/^id/));
-    expect(errorsOf({ ...clone(), userUpdate: { source: '' } })).toContainEqual(
-      expect.stringMatching(/^userUpdate.source/),
-    );
     expect(errorsOf({ ...clone(), update: undefined })).toContainEqual(
       'update: expected an array of modules',
     );
@@ -149,13 +148,23 @@ describe('effect schema (v2 stacks)', () => {
     expect(errorsOf(early)).toEqual([]);
   });
 
-  it('refuses a module touching particle.user until the kernel Particle has it (G2a)', () => {
+  it('accepts a module touching particle.user (G2a: the kernel Particle has it)', () => {
     const user: BlockDef = { ...BLOCKS.get('Drag')!, id: 'UsesUser', reads: ['particle.user'] };
     const e = clone();
     e.update.unshift({ id: 'u', module: 'UsesUser' });
-    expect(errorsOf(e, new Map([...BLOCKS, [user.id, user]]))).toContainEqual(
-      'update.u: UsesUser uses particle.user, but the kernel Particle has no user member yet (G2a)',
-    );
+    expect(errorsOf(e, new Map([...BLOCKS, [user.id, user]]))).toEqual([]);
+  });
+
+  it('a pre-G2a file with userUpdate reads without it (the post kernel integrates)', () => {
+    const old = { ...clone(), userUpdate: { source: 'vec3 update() {}' } } as Record<
+      string,
+      unknown
+    >;
+    const r = validateEffect(old);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.effect.update.map((n) => n.id)).toEqual(['age']);
+    expect('userUpdate' in r.effect.def).toBe(false);
   });
 
   it('more than VFX_PARAM_SLOTS GPU params is an error with the count', () => {
@@ -175,7 +184,9 @@ describe('schema v1 -> v2', () => {
       const up = upgradeEffectV1(v1(def.id) as unknown as Record<string, unknown>);
       expect(up.ok, def.id).toBe(true);
       if (!up.ok) continue;
-      expect(JSON.parse(JSON.stringify(up.def)), def.id).toEqual(JSON.parse(JSON.stringify(def)));
+      expect(JSON.parse(JSON.stringify(dropUserUpdate(up.def))), def.id).toEqual(
+        JSON.parse(JSON.stringify(withoutAccel(def))),
+      );
     }
   });
 

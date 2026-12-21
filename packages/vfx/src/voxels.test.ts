@@ -193,7 +193,7 @@ describe('Voxels effect', () => {
     expect(e.emitter.raw['rate']).toBe(20_000);
     expect(e.emitter.raw['trigger']).toBe('rate');
     expect(e.render.block.id).toBe('OutputMesh');
-    expect(e.update.map((n) => n.id)).toEqual(['drag', 'turb', 'size', 'age']);
+    expect(e.update.map((n) => n.id)).toEqual(['accel', 'drag', 'turb', 'size', 'age']);
     const turb = e.update.find((n) => n.id === 'turb')!;
     expect([turb.raw['strength'], turb.raw['frequency'], turb.raw['octaves']]).toEqual([4, 10, 6]);
     const used = effectModules(e).reduce((s, n) => s + Object.keys(n.slots).length, 0);

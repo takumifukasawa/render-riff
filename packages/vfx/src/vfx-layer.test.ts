@@ -147,9 +147,9 @@ describe('VfxLayer compute node + draw hooks (T406)', () => {
       const { encoder, c } = fakeEncoder();
       simulateVfxLayer(l, encoder, sim(dev, steps));
       expect(c.compute).toBe(steps * lanes);
-      // each step copies its staged uniforms (lane + update params) into place first
+      // each step copies its staged lane uniform into place first
       // (plus the throttled counter readback copies)
-      expect(c.copies).toBeGreaterThanOrEqual(steps * lanes * 2);
+      expect(c.copies).toBeGreaterThanOrEqual(steps * lanes);
       if (steps === 0) expect(c.copies).toBe(0);
       expect(c.renderPasses).toBe(0); // simulating never draws
     }

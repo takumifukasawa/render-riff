@@ -5,11 +5,10 @@
  *   effect's lane starts at Throttle 1 instead of 0.
  * - VITE_VFX_FREE_ON=1: the free-particles lane (stage 1's 1M particles) is drawn in the stage-3
  *   view at Throttle 1 instead of 0.
- * - VITE_VFX_DEV_EDIT_MS=N: N ms after the view opened, apply DEV_EDIT_UPDATE to PointCloud and
- *   log `[vfx-dev]` mean velocity of the alive particles before and after (live-edit evidence).
  * - window.__renderRiffVfx (installed when any flag or the test hooks are on):
- *   { lanes(), stats(), setThrottle(id, v), setParam(id, param, v), source(id), apply(id, glsl), diagnostics(id),
- *     sampleMotion(id) }. Editor switching between lanes is T309.
+ *   { lanes(), stats(), setThrottle(id, v), setParam(id, param, v), effect(id), rebuild(id, def),
+ *     sampleMotion(id), sampleParticles(id, max) }. G2a: the live `update` edit (source / apply /
+ *   diagnostics, the dev edit timer flag) is gone with the update kernel; an effect edit is a rebuild.
  */
 import type { AppVfxLayer as VfxLayer } from './vfx-layer';
 import { editorLaneEffects } from './vfx-layer';
@@ -19,15 +18,14 @@ import {
   statsVfxLayer,
   setThrottleVfxLayer,
   paramsVfxLayer,
-  updateSourceVfxLayer,
-  applyUpdateVfxLayer,
-  diagnosticsVfxLayer,
+  rebuildLaneVfxLayer,
+  laneDefVfxLayer,
+  type EffectDef,
   sampleMotionVfxLayer,
   sampleParticlesVfxLayer,
 } from '@render-riff/vfx';
 
 export const VFX_FREE_ON = import.meta.env['VITE_VFX_FREE_ON'] === '1';
-export const VFX_DEV_EDIT_MS = Number(import.meta.env['VITE_VFX_DEV_EDIT_MS'] ?? 0);
 /**
  * Dev "on" flag per effect id. Literal `import.meta.env[...]` reads (Vite replaces them
  * statically); a new effect adds one line here and its name to BUILD_TIME_FLAGS (checked by a
@@ -52,15 +50,7 @@ export const VFX_INITIAL_THROTTLE: Readonly<Record<string, number>> = Object.fro
  * reads), so a production build drops the hook code; the dev flags only act under the dev server.
  */
 const HOOK_BUILD = import.meta.env.DEV || TEST_HOOKS;
-export const VFX_DEV_HOOK = VFX_ANY_ON || VFX_FREE_ON || VFX_DEV_EDIT_MS > 0 || TEST_HOOKS;
-
-/** Rising, swirling update used by the dev edit (visibly different from the default). */
-export const DEV_EDIT_UPDATE = `// dev edit: rise + swirl
-vec3 update(vec3 position, vec3 velocity, float age, float lifetime, float time) {
-    vec3 swirl = vec3(-position.z, 0.0, position.x) * 3.0;
-    return vec3(0.0, 6.0, 0.0) + swirl;
-}
-`;
+export const VFX_DEV_HOOK = VFX_ANY_ON || VFX_FREE_ON || TEST_HOOKS;
 
 export interface VfxDevHook {
   lanes(): string[];
@@ -68,9 +58,10 @@ export interface VfxDevHook {
   setThrottle(id: string, v: number): void;
   /** Set a node param of a lane's ParamSet (`<node>.<param>`, e.g. `out.emissive`). */
   setParam(id: string, param: string, value: number): void;
-  source(id: string): string;
-  apply(id: string, glsl: string): ReturnType<typeof applyUpdateVfxLayer>;
-  diagnostics(id: string): ReturnType<typeof diagnosticsVfxLayer>;
+  /** The effect definition lane `id` runs now. */
+  effect(id: string): EffectDef;
+  /** Rebuild lane `id` on `def` (built-in modules only; the particles are kept). */
+  rebuild(id: string, def: EffectDef): ReturnType<typeof rebuildLaneVfxLayer>;
   sampleMotion(id: string): ReturnType<typeof sampleMotionVfxLayer>;
   /** Up to `max` alive particles (world position, velocity, age, lifetime, seed); T311 e2e. */
   sampleParticles(id: string, max?: number): ReturnType<typeof sampleParticlesVfxLayer>;
@@ -89,37 +80,12 @@ export function installVfxDevHook(layer: VfxLayer): () => void {
     stats: () => statsVfxLayer(layer),
     setThrottle: (id, v) => setThrottleVfxLayer(layer, id, v),
     setParam: (id, param, value) => setParamAny(paramsVfxLayer(layer, id), param, value),
-    source: (id) => updateSourceVfxLayer(layer, id),
-    apply: (id, glsl) => applyUpdateVfxLayer(layer, id, glsl),
-    diagnostics: (id) => diagnosticsVfxLayer(layer, id),
+    effect: (id) => laneDefVfxLayer(layer, id),
+    rebuild: (id, def) => rebuildLaneVfxLayer(layer, id, def),
     sampleMotion: (id) => sampleMotionVfxLayer(layer, id),
     sampleParticles: (id, max) => sampleParticlesVfxLayer(layer, id, max),
   };
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  if (VFX_DEV_EDIT_MS > 0) {
-    timer = setTimeout(() => void devEdit(layer), VFX_DEV_EDIT_MS);
-  }
   return () => {
-    if (timer) clearTimeout(timer);
     delete window.__renderRiffVfx;
   };
-}
-
-const fmt = (m: Awaited<ReturnType<typeof sampleMotionVfxLayer>>) =>
-  m
-    ? `alive=${m.alive} meanVel=(${m.meanVelocity.map((v) => v.toFixed(4)).join(', ')}) meanSpeed=${m.meanSpeed.toFixed(4)}`
-    : 'no gpu';
-
-async function devEdit(layer: VfxLayer): Promise<void> {
-  const id = laneIdsVfxLayer(layer)[0];
-  if (!id) return;
-  console.info(`[vfx-dev] before edit: ${fmt(await sampleMotionVfxLayer(layer, id))}`);
-  const r = await applyUpdateVfxLayer(layer, id, DEV_EDIT_UPDATE);
-  console.info(
-    `[vfx-dev] applied edit rev ${r?.revision ?? '-'} status=${r?.status ?? 'no compiler'} diagnostics=${r?.diagnostics?.length ?? 0}`,
-  );
-  for (const d of r?.diagnostics ?? [])
-    console.info(`[vfx-dev] diagnostic: ${d.stage}: ${d.message}`);
-  await new Promise((res) => setTimeout(res, 500));
-  console.info(`[vfx-dev] after edit: ${fmt(await sampleMotionVfxLayer(layer, id))}`);
 }

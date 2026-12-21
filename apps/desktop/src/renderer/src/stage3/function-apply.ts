@@ -7,7 +7,6 @@ import type { SketchApi } from '../../../shared/preload-api';
 import {
   FIELD_FUNCTION_ID,
   fieldFunction,
-  laneFunctions,
   mappedFunction,
   setFunctionFiles,
   toResult,
@@ -15,7 +14,7 @@ import {
 } from '../editor/functions/app-functions';
 import { applyFieldUpdate, seedFieldSource } from './field/active-field';
 import { editorLaneEffects } from '../../../shared/lane-config';
-import { applyLaneUpdate, seedLaneEffect, seedLaneSource } from './vfx/active-layer';
+import { laneUpdateRetired, seedLaneEffect } from './vfx/active-layer';
 import { loadLaneEffectFiles } from './vfx/lane-effects';
 
 const laneIdOf = (fnId: string): string | null =>
@@ -27,7 +26,7 @@ const laneIdOf = (fnId: string): string | null =>
 export const directRoute: FunctionRoute = async (id, text) => {
   if (id === FIELD_FUNCTION_ID) return toResult(await applyFieldUpdate(text));
   const lane = laneIdOf(id);
-  if (lane !== null) return toResult(await applyLaneUpdate(lane, text));
+  if (lane !== null) return laneUpdateRetired(lane);
   return { status: 'queued', diagnostics: null };
 };
 
@@ -53,21 +52,12 @@ export async function loadFieldSource(api: SketchApi | undefined) {
 }
 
 /**
- * Read every lane's saved `update.glsl` (created from the effect default when missing) and hand it
- * to the running layer, so a saved lane edit is live as soon as the stage-3 view opens. G0d: also
- * every lane's effect file `vfx/<id>.vfx.json` (copied from the built-in when missing).
+ * G0d: read every lane's effect file `vfx/<id>.vfx.json` (copied from the built-in when missing)
+ * with its custom module files (G2a) and hand them to the running layer. The old lane
+ * `update.glsl` files are not read any more (G2a: `laneUpdateRetired`).
  */
 export async function loadLaneSources(api: SketchApi | undefined, config = editorLaneEffects()) {
   if (!api) return;
   await loadLaneEffectFiles(api.load.bind(api), config, seedLaneEffect);
   await loadFunctionFiles(api);
-  await Promise.all(
-    laneFunctions(config).map(async (fn) => {
-      try {
-        seedLaneSource(laneIdOf(fn.id)!, await api.load(fn.sketch, fn.file, fn.defaultText()));
-      } catch (e) {
-        console.warn(`[functions] cannot load ${fn.sketch}/${fn.file}:`, e);
-      }
-    }),
-  );
 }

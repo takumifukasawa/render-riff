@@ -51,6 +51,13 @@
   ],
   "update": [
     {
+      "id": "accel",
+      "module": "Accelerate",
+      "params": {
+        "accelZ": 3
+      }
+    },
+    {
       "id": "avoid",
       "module": "AvoidDensity",
       "params": {
@@ -86,8 +93,5 @@
         "sizeScale": 1
       }
     }
-  ],
-  "userUpdate": {
-    "source": "// Avoid demo: fly toward the phone (+Z); AvoidDensity pushes around dense cells.\nvec3 update(vec3 position, vec3 velocity, float age, float lifetime, float time) {\n    return vec3(0.0, 0.0, 3.0);\n}\n"
-  }
+  ]
 }

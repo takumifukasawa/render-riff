@@ -24,12 +24,11 @@ describe('built-in effects vs the catalogue', () => {
     expect([...BLOCKS.keys()].sort()).toEqual([...VFX_MODULES].sort());
   });
 
-  it('the built-in effects are the catalogue lane effects, with its names and update bodies', () => {
+  it('the built-in effects are the catalogue lane effects, with its names', () => {
     expect(BUILTIN_EFFECT_LIST.map((e) => e.id)).toEqual([...LANE_EFFECTS]);
     for (const e of BUILTIN_EFFECT_LIST) {
       const d = LANE_EFFECT_DEFAULTS[e.id as keyof typeof LANE_EFFECT_DEFAULTS];
       expect(e.name).toBe(d.name);
-      expect(e.userUpdate.source).toBe(d.update);
     }
   });
 
@@ -40,11 +39,7 @@ describe('built-in effects vs the catalogue', () => {
     expect(parseLaneConfigShape(appJson())).toEqual(r);
     for (const entry of r.config.lanes) {
       const e = effectForLane(entry);
-      expect(laneEffectInfo(entry)).toEqual({
-        id: e.def.id,
-        name: e.def.name,
-        update: e.def.userUpdate.source,
-      });
+      expect(laneEffectInfo(entry)).toMatchObject({ id: e.def.id, name: e.def.name });
     }
   });
 });

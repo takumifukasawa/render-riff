@@ -16,7 +16,7 @@ describe('app VFX adapter', () => {
   });
 
   it('creates the layer without a compiler (no live update)', () => {
-    const layer = createAppVfxLayer({ compile: null, initialThrottle: [1] });
+    const layer = createAppVfxLayer({ initialThrottle: [1] });
     expect(laneIdsVfxLayer(layer)).toEqual(BUILTIN_EFFECT_LIST.map((e) => e.id));
     for (const e of BUILTIN_EFFECT_LIST)
       expect(getParam(paramsVfxLayer(layer, e.id), 'throttle')).toBe(e.id === 'pointcloud' ? 1 : 0);

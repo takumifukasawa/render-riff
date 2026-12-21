@@ -99,7 +99,7 @@ describe('MIDI slot -> param targets', () => {
     const reg = createParamRegistry();
     const bg = createBackgroundParams();
     registerParamSet(reg, bg);
-    const layer = createAppVfxLayer({ compile: null });
+    const layer = createAppVfxLayer();
     for (const s of paramSetsVfxLayer(layer)) registerParamSet(reg, s);
     registerParamSet(reg, createFreeParticlesPass({ source: () => null }).params);
     registerParamSet(reg, createFieldParams());

@@ -1,6 +1,6 @@
 /**
  * GPU side of one VFX lane: buffers, explicit bind group layouts, the fixed / generated WGSL
- * kernels, the user `update` pipeline (hot-swapped by revision), the output pipeline, and
+ * kernels, the output pipeline, and
  * throttled readback of the counters + timing. No canvas, no frame loop: the lane layer
  * (vfx-layer.ts, a stage-3 `Pass` in the transparent slot) calls `simulate` (the compute node:
  * once per frame, one compute pass per fixed step), `drawTransparent` (per view) and
@@ -11,23 +11,13 @@ import {
   buildPipeline,
   type CaptureTextures,
   type FrameTargets,
-  type PipelineApplyResult as ApplyResult,
-  type RevisionSlot,
   type SharedUse,
-  createRevisionSlot,
-  supersedeRevision,
-  acceptRevision,
-  isLatestRevision,
-  stageRevision,
-  swapRevisionSlot,
-  revisionSlotCurrent,
 } from '@render-riff/gpu-pass';
 import {
   beginGBufferPass,
   beginShadowPass,
   gbufferColorTargets,
   type ShadowTargets,
-  type TimelineClock,
 } from '@render-riff/gpu-pass';
 import { B, generateLaneShaders, EXT_GROUP, type LaneShaders, type SharedSlot } from '../codegen';
 import {
@@ -38,10 +28,9 @@ import {
   LANE_FLAG,
   LANE_UNIFORM_BYTES,
   VFX_PARTICLE_BYTES,
-  VFX_UPDATE_LAYOUT,
   writeLaneUniform,
-  writeUpdateParams,
 } from '../layout';
+import { locateKernelMessage } from '../custom-module';
 import type { ResolvedEffect } from '../schema';
 import {
   LaneTimer,
@@ -84,7 +73,6 @@ export interface LaneGpuStats {
   reseeded: number | null;
   ms: number | null;
   timing: TimingSource;
-  updateRevision: number | null;
   /** Strip / GPU-event counters (lanes with a strip output only). */
   trails: TrailsStats | null;
   /** Set when the lane's capacity was clamped to the device's storage-buffer limit. */
@@ -122,13 +110,10 @@ export interface LaneSimInput {
   fixedDt: number;
   throttle: number;
   steps: readonly LaneStepInput[];
-  midi: ArrayLike<number> | null;
   /** Game camera buffer (spawn reads it; draws use their own view's buffer). */
   camera: GPUBuffer;
   /** Host capture textures (@render-riff/gpu-pass); null until RGB + depth + pose are live. */
   capture: CaptureTextures | null;
-  /** Main director clock of this frame (`timelineTime` uniform); absent = each step's own time. */
-  timeline?: TimelineClock | null;
 }
 
 interface ExtKernel {
@@ -137,8 +122,6 @@ interface ExtKernel {
   layout: GPUBindGroupLayout;
   cache: { key: GPUBuffer[]; group: GPUBindGroup } | null;
 }
-
-type Waiter = (status: 'applied' | 'stale' | 'disposed', firstFrameAt: number | null) => void;
 
 // GPUShaderStage flag values (spec constants), local so the module also loads in Node tests.
 const C = 0x4; // COMPUTE
@@ -155,15 +138,12 @@ export type LaneGpu = {
   dead: GPUBuffer;
   alive: [GPUBuffer, GPUBuffer];
   laneBuf: GPUBuffer;
-  updBuf: GPUBuffer;
   /**
-   * Per-step uniform staging: one slot per fixed step, copied into `laneBuf` / `updBuf` inside the
-   * encoder right before that step's compute pass (queue.writeBuffer would land before ALL steps).
+   * Per-step uniform staging: one slot per fixed step, copied into `laneBuf` inside the encoder
+   * right before that step's compute pass (queue.writeBuffer would land before ALL steps).
    */
   laneStage: GPUBuffer;
-  updStage: GPUBuffer;
   readonly laneData: ArrayBuffer;
-  readonly updData: Float32Array<ArrayBuffer>;
   timer: LaneTimer;
   trails: TrailsGpu | null;
   sampler: GPUSampler;
@@ -171,7 +151,6 @@ export type LaneGpu = {
     fixed: GPUBindGroupLayout;
     post: GPUBindGroupLayout;
     spawn: GPUBindGroupLayout;
-    update: GPUBindGroupLayout;
     render: GPUBindGroupLayout;
   };
   prepareP: GPUComputePipeline;
@@ -184,27 +163,16 @@ export type LaneGpu = {
   /** T415: the depth-only shadow-map pipeline of an opaque output (lit voxels cast shadows). */
   renderShadowP: { key: string; pipeline: GPURenderPipeline } | null;
   /**
-   * The live GLSL `update` pipeline (by revision). A rebuilt lane takes over the running lane's
-   * slot and waiters at the swap (`handOverUpdateLaneGpu`): the same objects, so an apply in
-   * flight on the old lane lands on the new one.
-   */
-  updateSlot: RevisionSlot<GPUComputePipeline>;
-  waiters: Map<number, Waiter>;
-  /** The slot / waiters moved to a rebuilt lane: dispose must not resolve them. */
-  updateHandedOver: boolean;
-  /**
    * Holders of the particle pool (particles, counters, args, dead / alive lists): every LaneGpu
    * that adopted it shares this object; the last dispose destroys the buffers.
    */
   poolRef: { n: number };
   /** G1a: the lane whose pool this one adopted, until the swap takes its position over. */
   adoptedFrom: LaneGpu | null;
-  swappedRevision: number | null;
   fixedBind: GPUBindGroup;
   computeCache: {
     camera: GPUBuffer;
     post: [GPUBindGroup, GPUBindGroup];
-    update: [GPUBindGroup, GPUBindGroup];
   } | null;
   /** render[i] draws alive list i; one entry per view camera buffer. */
   readonly renderCache: Map<GPUBuffer, [GPUBindGroup, GPUBindGroup]>;
@@ -228,7 +196,6 @@ export type LaneGpu = {
   dead_: boolean;
   capacityError: string | null;
   stats: LaneGpuStats;
-  pendingApplied: number | null;
   /** R416 `particles.reset`: the next simulated step kills every alive particle (LANE_FLAG.reset). */
   resetPending: boolean;
   readonly device: GPUDevice;
@@ -242,10 +209,8 @@ export function createLaneGpu(
   effect: ResolvedEffect,
   now: () => number = () => performance.now(),
   sharedUses: ReadonlyMap<string, SharedUse> = new Map(),
-  /** Edit the generated kernels (tests). */
-  patchShaders: ((s: LaneShaders) => LaneShaders) | null = null,
 ): LaneGpu {
-  const self = allocLaneGpu(device, effect, now, sharedUses, null, patchShaders);
+  const self = allocLaneGpu(device, effect, now, sharedUses, null, null);
   const compute = (name: string, code: string, layout: GPUBindGroupLayout, ext: ExtKernel | null) =>
     device.createComputePipeline(
       computeDescLaneGpu(
@@ -400,8 +365,14 @@ export async function createLaneGpuAsync(
   const done = await Promise.all(builds);
   const trailDone = await Promise.all(trailBuilds);
   const drawn = await Promise.all(draws);
+  const kernels: Record<string, { code: string; modules: ResolvedEffect['update'] }> = {
+    post: { code: self.shaders.post, modules: effect.update },
+    spawn: { code: self.shaders.spawn, modules: effect.initialize },
+  };
   const errors = [...done, ...trailDone, ...drawn].flatMap(({ name, r }) =>
-    r.ok ? [] : [`${name}: ${errorLines(r.messages, r.pipelineError?.message ?? 'failed')}`],
+    r.ok
+      ? []
+      : [`${name}: ${errorLines(r.messages, r.pipelineError?.message ?? 'failed', kernels[name])}`],
   );
   if (errors.length > 0) {
     disposeLaneGpu(self);
@@ -431,15 +402,29 @@ export async function createLaneGpuAsync(
   return self;
 }
 
-/** `<line>:<col> <message>` per compile error (the pipeline / validation message only without). */
+/**
+ * `<line>:<col> <message>` per compile error (the pipeline / validation message only without);
+ * G2a: an error inside a custom module's functions is `<module file>:<line>: <message>` (the
+ * module's line, `locateKernelMessage`).
+ */
 function errorLines(
   messages: readonly { type: string; lineNum: number; linePos: number; message: string }[],
   fallback: string,
+  kernel?: { code: string; modules: ResolvedEffect['update'] },
 ): string {
   const e = messages.filter((m) => m.type === 'error');
-  return e.length > 0
-    ? e.map((m) => `${m.lineNum}:${m.linePos} ${m.message}`).join('; ')
-    : fallback;
+  const one = (m: (typeof e)[number]) => {
+    const at =
+      kernel &&
+      locateKernelMessage(
+        kernel.code,
+        kernel.modules.map((n) => n.block),
+        m.lineNum,
+        m.linePos,
+      );
+    return at ? `${at.path}:${at.line}: ${m.message}` : `${m.lineNum}:${m.linePos} ${m.message}`;
+  };
+  return e.length > 0 ? e.map(one).join('; ') : fallback;
 }
 
 const formatKey = (t: LaneTargetFormats): string => `${t.colorFormat}/${t.depthFormat}`;
@@ -477,21 +462,6 @@ export function takeOverLaneGpu(next: LaneGpu): boolean {
   return true;
 }
 
-/**
- * At the swap: `next` takes over the live GLSL `update` pipeline of `prev` (slot, waiters, the
- * applied revision; same objects). The pipeline was made with `prev`'s update layout, which is
- * group-equivalent to `next`'s (same descriptor), so `next`'s bind groups fit it.
- */
-export function handOverUpdateLaneGpu(next: LaneGpu, prev: LaneGpu): void {
-  next.updateSlot = prev.updateSlot;
-  next.waiters = prev.waiters;
-  next.swappedRevision = prev.swappedRevision;
-  next.pendingApplied = prev.pendingApplied;
-  next.stats.updateRevision = prev.stats.updateRevision;
-  prev.pendingApplied = null;
-  prev.updateHandedOver = true;
-}
-
 /** Everything of a lane but its compute pipelines (`adopt`: take over that lane's pool). */
 function allocLaneGpu(
   device: GPUDevice,
@@ -503,15 +473,10 @@ function allocLaneGpu(
 ): LaneGpu {
   const self = {
     laneData: new ArrayBuffer(LANE_UNIFORM_BYTES),
-    updData: new Float32Array(VFX_UPDATE_LAYOUT.params.size / 4),
     renderP: null,
     renderLitP: null,
     renderShadowP: null,
-    updateSlot: createRevisionSlot<GPUComputePipeline>(),
-    waiters: new Map<number, Waiter>(),
-    updateHandedOver: false,
     adoptedFrom: adopt,
-    swappedRevision: null,
     computeCache: null,
     renderCache: new Map<GPUBuffer, [GPUBindGroup, GPUBindGroup]>(),
     spawnCache: null,
@@ -524,7 +489,6 @@ function allocLaneGpu(
     readbackDue: false,
     mapping: false,
     dead_: false,
-    pendingApplied: null,
     resetPending: false,
     device,
     effect,
@@ -571,15 +535,9 @@ function allocLaneGpu(
   }
   self.countersRead = buf('counters read', COUNTERS_BYTES, GPUBufferUsage.MAP_READ | D);
   self.laneBuf = buf('lane', LANE_UNIFORM_BYTES, GPUBufferUsage.UNIFORM | D);
-  self.updBuf = buf('update params', VFX_UPDATE_LAYOUT.params.size, GPUBufferUsage.UNIFORM | D);
   self.laneStage = buf(
     'lane stage',
     LANE_UNIFORM_BYTES * MAX_SIM_STEPS,
-    GPUBufferUsage.COPY_SRC | D,
-  );
-  self.updStage = buf(
-    'update params stage',
-    VFX_UPDATE_LAYOUT.params.size * MAX_SIM_STEPS,
     GPUBufferUsage.COPY_SRC | D,
   );
   self.timer = createLaneTimer(device, label);
@@ -591,7 +549,6 @@ function allocLaneGpu(
     reseeded: 0,
     ms: null,
     timing: self.timer.source,
-    updateRevision: null,
     trails: null,
     error: self.capacityError,
   };
@@ -635,12 +592,6 @@ function allocLaneGpu(
       { binding: B.mask, visibility: C, texture: { sampleType: 'float' } },
       { binding: B.rgb, visibility: C, texture: { sampleType: 'float' } },
       { binding: B.sampler, visibility: C, sampler: { type: 'filtering' } },
-    ]),
-    update: bgl('update', [
-      sto(VFX_UPDATE_LAYOUT.particlesBinding),
-      sto(VFX_UPDATE_LAYOUT.aliveBinding),
-      sto(VFX_UPDATE_LAYOUT.countersBinding),
-      uni(VFX_UPDATE_LAYOUT.paramsBinding, C),
     ]),
     render: bgl('render', [
       uni(B.cam, V),
@@ -700,7 +651,6 @@ export function getStatsLaneGpu(self: LaneGpu): LaneGpuStats {
   return {
     ...self.stats,
     ms: self.timer.ms,
-    updateRevision: self.swappedRevision,
     trails: (self.trails ? getStatsTrailsGpu(self.trails) : undefined) ?? null,
     error: self.capacityError,
   };
@@ -708,84 +658,6 @@ export function getStatsLaneGpu(self: LaneGpu): LaneGpuStats {
 
 export function capacityLaneGpu(self: LaneGpu): number {
   return self.cap;
-}
-
-// --- update pipeline (live GLSL edit) --------------------------------------
-
-/** Engine-compatible: a newer revision was issued upstream (apply-controller). */
-export function supersedeLaneGpu(self: LaneGpu, revision: number): void {
-  const { superseded, dropped } = supersedeRevision(self.updateSlot, revision);
-  if (superseded && dropped?.revision != null)
-    resolveLaneGpu(self, dropped.revision, 'stale', null);
-}
-
-/** Build the compiled `update` WGSL and swap it in at the next encoded frame. */
-export async function applyUpdateLaneGpu(
-  self: LaneGpu,
-  wgsl: string,
-  revision: number,
-): Promise<ApplyResult> {
-  const base = (status: ApplyResult['status'], extra: Partial<ApplyResult> = {}): ApplyResult => ({
-    kind: 'compute',
-    revision,
-    status,
-    messages: [],
-    pipelineError: null,
-    timings: { moduleMs: 0, compilationInfoMs: 0, pipelineMs: 0, firstFrameAt: null },
-    deviceLost: null,
-    ...extra,
-  });
-  if (self.dead_) return base('disposed');
-  const { accepted, dropped } = acceptRevision(self.updateSlot, revision);
-  if (!accepted) return base('stale');
-  if (dropped?.revision != null) resolveLaneGpu(self, dropped.revision, 'stale', null);
-  const layout = self.device.createPipelineLayout({ bindGroupLayouts: [self.layouts.update] });
-  const built = await buildPipeline(
-    self.device,
-    wgsl,
-    (module) =>
-      self.device.createComputePipelineAsync({
-        label: `vfx:${self.effect.def.id} update r${revision}`,
-        layout,
-        compute: { module, entryPoint: 'main' },
-      }),
-    self.now,
-  );
-  const fields = {
-    messages: built.messages,
-    pipelineError: built.ok ? null : built.pipelineError,
-    timings: { ...built.timings, firstFrameAt: null },
-  };
-  if (self.dead_) return base('disposed', fields);
-  if (!isLatestRevision(self.updateSlot, revision)) return base('stale', fields);
-  if (!built.ok) return base('failed', fields);
-  return new Promise<ApplyResult>((resolve) => {
-    self.waiters.set(revision, (status, firstFrameAt) =>
-      resolve(base(status, { ...fields, timings: { ...fields.timings, firstFrameAt } })),
-    );
-    stageRevision(self.updateSlot, revision, built.pipeline);
-    if (!self.running) swapUpdateLaneGpu(self); // sleeping lane: swap now, used on wake
-  });
-}
-
-function resolveLaneGpu(
-  self: LaneGpu,
-  rev: number,
-  status: 'applied' | 'stale' | 'disposed',
-  at: number | null,
-) {
-  const w = self.waiters.get(rev);
-  if (!w) return;
-  self.waiters.delete(rev);
-  w(status, at);
-}
-
-function swapUpdateLaneGpu(self: LaneGpu): void {
-  const e = swapRevisionSlot(self.updateSlot);
-  if (e?.revision == null) return;
-  self.swappedRevision = e.revision;
-  if (self.running) self.pendingApplied = e.revision;
-  else resolveLaneGpu(self, e.revision, 'applied', null);
 }
 
 // --- frame ------------------------------------------------------------------
@@ -805,24 +677,12 @@ function computeBindsLaneGpu(self: LaneGpu, camera: GPUBuffer) {
     f(self.alive[0], self.alive[1]),
     f(self.alive[1], self.alive[0]),
   ];
-  const L = VFX_UPDATE_LAYOUT;
   self.computeCache = {
     camera,
     post: pair((cur, next) =>
       d.createBindGroup({
         layout: self.layouts.post,
         entries: [...pool(next), { binding: B.aliveCur, resource: { buffer: cur } }],
-      }),
-    ),
-    update: pair((cur) =>
-      d.createBindGroup({
-        layout: self.layouts.update,
-        entries: [
-          { binding: L.particlesBinding, resource: { buffer: self.particles } },
-          { binding: L.aliveBinding, resource: { buffer: cur } },
-          { binding: L.countersBinding, resource: { buffer: self.counters } },
-          { binding: L.paramsBinding, resource: { buffer: self.updBuf } },
-        ],
       }),
     ),
   };
@@ -922,7 +782,7 @@ function extBindLaneGpu(self: LaneGpu, k: ExtKernel): GPUBindGroup {
 
 /**
  * CPU part of the compute node for a frame: per-step uniforms into the staging slots (queue
- * writes) and the update swap. Returns the steps that run.
+ * writes). Returns the steps that run.
  */
 function stageStepsLaneGpu(self: LaneGpu, f: LaneSimInput, n: number): number[] {
   const ran: number[] = [];
@@ -947,16 +807,6 @@ function stageStepsLaneGpu(self: LaneGpu, f: LaneSimInput, n: number): number[] 
       params: self.effect.paramValues,
     });
     self.device.queue.writeBuffer(self.laneStage, i * LANE_UNIFORM_BYTES, self.laneData);
-    writeUpdateParams(self.updData, {
-      time: s.time,
-      dt: f.fixedDt,
-      throttle: f.throttle,
-      laneSeed: 0,
-      midi: f.midi ?? undefined,
-      timeline: f.timeline ?? null,
-      timelineStep: { index: i, count: n },
-    });
-    self.device.queue.writeBuffer(self.updStage, i * VFX_UPDATE_LAYOUT.params.size, self.updData);
   }
   return ran;
 }
@@ -1119,7 +969,6 @@ export function simulateLaneGpu(self: LaneGpu, encoder: GPUCommandEncoder, f: La
   self.running = f.steps[n - 1]!.run;
   const ran = stageStepsLaneGpu(self, f, n);
   if (ran.length === 0) return;
-  swapUpdateLaneGpu(self);
   const t = self.now();
   if (t - self.lastReadback >= READBACK_MS) {
     self.lastReadback = t;
@@ -1137,8 +986,6 @@ export function simulateLaneGpu(self: LaneGpu, encoder: GPUCommandEncoder, f: La
       0,
       LANE_UNIFORM_BYTES,
     );
-    const us = VFX_UPDATE_LAYOUT.params.size;
-    encoder.copyBufferToBuffer(self.updStage, i * us, self.updBuf, 0, us);
     const pass = encoder.beginComputePass({
       label: `vfx:${self.effect.def.id}`,
       // one timestamp pair spans the first .. last step of the frame
@@ -1148,12 +995,6 @@ export function simulateLaneGpu(self: LaneGpu, encoder: GPUCommandEncoder, f: La
     pass.setBindGroup(0, self.fixedBind);
     pass.dispatchWorkgroups(1);
     if (tr) beginFrameTrailsGpu(tr, pass); // swap event buffers, consumer args from last step's count
-    const upd = revisionSlotCurrent(self.updateSlot)?.value;
-    if (upd) {
-      pass.setPipeline(upd);
-      pass.setBindGroup(0, b.update[cur]);
-      pass.dispatchWorkgroupsIndirect(self.args, ARGS.update);
-    }
     pass.setPipeline(self.postP);
     pass.setBindGroup(0, b.post[cur]);
     if (self.extK.post) pass.setBindGroup(EXT_GROUP, extBindLaneGpu(self, self.extK.post));
@@ -1204,10 +1045,6 @@ export function drawTransparentLaneGpu(
 }
 
 export function afterSubmitLaneGpu(self: LaneGpu): void {
-  if (self.pendingApplied !== null) {
-    resolveLaneGpu(self, self.pendingApplied, 'applied', self.now());
-    self.pendingApplied = null;
-  }
   afterSubmitLaneTimer(self.timer);
   if (self.trails) afterSubmitTrailsGpu(self.trails);
   if (!self.readbackDue) return;
@@ -1265,7 +1102,7 @@ export async function sampleMotionLaneGpu(
   const v = [0, 0, 0];
   let speed = 0;
   for (let i = 0; i < n; i++) {
-    const o = (a[i] ?? 0) * 16 + 4;
+    const o = (a[i] ?? 0) * (VFX_PARTICLE_BYTES / 4) + 4;
     const vx = p[o] ?? 0;
     const vy = p[o + 1] ?? 0;
     const vz = p[o + 2] ?? 0;
@@ -1325,7 +1162,7 @@ export async function sampleParticlesLaneGpu(
   const step = Math.max(1, Math.ceil(n / Math.max(1, max)));
   const particles = [];
   for (let i = 0; i < n; i += step) {
-    const o = (a[i] ?? 0) * 16;
+    const o = (a[i] ?? 0) * (VFX_PARTICLE_BYTES / 4);
     particles.push({
       position: [p[o] ?? 0, p[o + 1] ?? 0, p[o + 2] ?? 0] as [number, number, number],
       age: p[o + 3] ?? 0,
@@ -1345,8 +1182,6 @@ export function disposeLaneGpu(self: LaneGpu): void {
   if (self.dead_) return;
   self.dead_ = true;
   self.adoptedFrom = null;
-  if (!self.updateHandedOver)
-    for (const rev of [...self.waiters.keys()]) resolveLaneGpu(self, rev, 'disposed', null);
   const pool =
     --self.poolRef.n > 0
       ? []
@@ -1355,9 +1190,7 @@ export function disposeLaneGpu(self: LaneGpu): void {
     ...pool,
     self.countersRead,
     self.laneBuf,
-    self.updBuf,
     self.laneStage,
-    self.updStage,
     ...self.fallbacks.values(),
   ])
     b.destroy();

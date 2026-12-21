@@ -1,3 +1,4 @@
+import type { CustomModules } from './custom-module';
 /**
  * Lanes (pure part): which effects are resident, their Throttle (0..1), the sleep rule and the
  * per-frame spawn request. The GPU side (gpu/lane-gpu.ts) only executes what
@@ -63,6 +64,7 @@ export function parseLaneConfig(
 export function effectForLane(
   entry: LaneConfigEntry,
   effects: ReadonlyMap<string, EffectDef> = BUILTIN_EFFECTS,
+  modules: CustomModules = new Map(),
 ): ResolvedEffect {
   const base = effects.get(entry.effect);
   if (!base) throw new Error(`unknown effect ${entry.effect}`);
@@ -80,7 +82,7 @@ export function effectForLane(
     update: base.update.map(override),
     render: base.render.map(override),
   };
-  return resolveEffect(def);
+  return resolveEffect(def, modules);
 }
 
 export interface LaneFrame {
