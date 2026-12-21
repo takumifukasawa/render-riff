@@ -26,6 +26,7 @@ import {
 import { appPassSource } from './frame-capture';
 import type { RenderHost } from './render-host';
 import { presetSize } from './render-resolution';
+import type { GraphDescribe, GraphDescribeSource } from './protocol/graph-describe';
 
 /** Why a view does not run a pass (checked in this order). */
 export type PassSkipReason = 'failed' | 'off' | 'not-in-view' | 'queue-off' | 'exclude';
@@ -121,4 +122,19 @@ export function describeGraphRenderHost(
     return source ? { ...p, source } : p;
   });
   return { ...json, passes, views };
+}
+
+/** The `graph.describe` reply (protocol DTO): `source` with language-tagged shader files. */
+export function graphDescribeOf(j: HostGraphJSON): GraphDescribe {
+  return {
+    ...j,
+    passes: j.passes.map(({ source, ...p }) => {
+      if (!source) return p;
+      const out: GraphDescribeSource = {};
+      if (source.wgsl?.length)
+        out.shaders = source.wgsl.map((path) => ({ language: 'wgsl', path }));
+      if (source.functions?.length) out.functions = [...source.functions];
+      return { ...p, source: out };
+    }),
+  };
 }

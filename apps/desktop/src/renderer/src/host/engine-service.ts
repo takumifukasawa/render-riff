@@ -172,7 +172,7 @@ import type { OutputSurfaces, SurfaceName } from './surfaces';
 import { canvasOutputSurfaces, subscribeOutputSurfaces, attachOutputSurfaces } from './surfaces';
 import { withTransfer, type EngineEndpoint } from './transport';
 import { captureFrameRenderHost, captureTransferList, passUserFunctions } from './frame-capture';
-import { describeGraphRenderHost } from './graph-describe';
+import { describeGraphRenderHost, graphDescribeOf } from './graph-describe';
 
 const SKETCH = 'default';
 const SKETCH_PATH = `sketches/${SKETCH}/acceleration.glsl`;
@@ -785,9 +785,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     return withTransfer(c, captureTransferList(c));
   });
   // F3: built only here (no per-frame work; the panel asks while it is visible)
-  endpoint.handle('graph.describe', () =>
-    describeGraphRenderHost(d.host, { functionsOf: passFunctions() }),
-  );
+  endpoint.handle('graph.describe', () => {
+    const j = describeGraphRenderHost(d.host, { functionsOf: passFunctions() });
+    return j && graphDescribeOf(j);
+  });
 
   // --- MIDI mirror ---------------------------------------------------------------------------
   setMidiSourceEngine(engine, () => ctx.midi);

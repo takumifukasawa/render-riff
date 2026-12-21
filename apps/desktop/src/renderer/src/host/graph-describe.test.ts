@@ -13,13 +13,28 @@ import {
   statsRenderHost,
   type HostView,
 } from './render-host';
-import { describeGraphRenderHost, passSkipReason, type HostGraphJSON } from './graph-describe';
+import {
+  describeGraphRenderHost,
+  graphDescribeOf,
+  passSkipReason,
+  type HostGraphJSON,
+} from './graph-describe';
 import { HOST_QUEUES } from './host-graph';
+import type { GraphDescribe } from './protocol/graph-describe';
 
 vi.mock('@render-riff/render-graph', async (orig) => {
   const m = await orig<typeof import('@render-riff/render-graph')>();
   return { ...m, graphToJSON: vi.fn(m.graphToJSON) };
 });
+
+// the protocol DTO and the renderer type are the same shape but `passes[].source` (C4: the protocol
+// imports no renderer type; C5: the DTO tags shader files with their language)
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+type NoSource<J extends { passes: unknown[] }> = Omit<J, 'passes'> & {
+  passes: Array<Omit<J['passes'][number], 'source'>>;
+};
+const sameShape: Same<NoSource<HostGraphJSON>, NoSource<GraphDescribe>> = true;
+void sameShape;
 
 const quietLog = { log: () => {}, warn: () => {}, error: () => {} };
 
@@ -195,6 +210,14 @@ describe('describeGraphRenderHost (F3-2)', () => {
     expect(src.wgsl![0]).toBe('own.wgsl');
     expect(src.wgsl!.length).toBeGreaterThan(1);
     expect(src.functions).toEqual(['fn-a']);
+    // the protocol reply: the same files tagged with their language
+    const dto = graphDescribeOf(j).passes.find((p) => p.name === 'scene-meshes')!.source!;
+    expect(dto.shaders!.map((x) => x.path)).toEqual(src.wgsl);
+    expect(new Set(dto.shaders!.map((x) => x.language))).toEqual(new Set(['wgsl']));
+    expect(dto.functions).toEqual(['fn-a']);
+    expect(graphDescribeOf(j).passes.filter((p) => !p.source).length).toBe(
+      j.passes.filter((p) => !p.source).length,
+    );
   });
 
   it('a removed view leaves no last view behind (no canvas texture kept)', async () => {

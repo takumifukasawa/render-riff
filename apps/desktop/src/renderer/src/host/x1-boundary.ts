@@ -51,6 +51,7 @@ export const RENDERER_PATHS = [
     'surfaces',
     'monitor-windows',
     'frame-capture',
+    'graph-describe',
     'user-passes',
     'sdf-maps',
     'gbuffer-probe',

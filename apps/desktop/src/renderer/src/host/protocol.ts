@@ -48,7 +48,7 @@ import type { Stage3ViewState } from '../stage3/view/stage3-view';
 import type { PanicMode } from './panic';
 import type { PlayRequest, PlayTarget } from '../play/play-mode';
 import type { HostStats } from './render-host';
-import type { HostGraphJSON } from './graph-describe';
+import type { GraphDescribe } from './protocol/graph-describe';
 import type { RenderResolutionPreset } from './render-resolution';
 
 /** Stage-3 view input (keys already classified by the pure predicates in stage3/view/input.ts). */
@@ -287,10 +287,10 @@ export interface EngineRequests {
   'frameDebugger.capture': { req: FrameCaptureRequest; res: GraphCapture };
   /**
    * F3 Render graph view: the output's graph with every registered view, why each view skips a
-   * pass, and the shader source per pass (`describeGraphRenderHost`). Built only when asked (the
+   * pass, and the shader source per pass (`describeGraphRenderHost`; DTO in `protocol/graph-describe.ts`). Built only when asked (the
    * panel asks while visible); null before the GPU device exists.
    */
-  'graph.describe': { req: Record<string, never>; res: HostGraphJSON | null };
+  'graph.describe': { req: Record<string, never>; res: GraphDescribe | null };
   /**
    * RV02 (P404): asked by the editor on every new link BEFORE it sends its scene / Play state:
    * the Play state the output runs in. An editor that reloaded (or crashed) while the output
