@@ -236,3 +236,28 @@ export async function giveSceneViewRoom(editor: Page, by = 100): Promise<void> {
   await editor.mouse.up();
   await expect.poll(async () => (await tab.boundingBox())!.y - tb.y).toBeGreaterThan(by - 4);
 }
+
+/**
+ * S2: the settings sections (Output, Render, MIDI, Modules, Editor look, Lighting, ...) live in the
+ * Settings panel, a tab of the Inspector's group (Production). Brings it forward and waits for it.
+ */
+export async function openSettings(editor: Page): Promise<void> {
+  await activateTab(editor, 'Settings');
+  await expect(editor.locator('[data-slot="settings"]')).toBeVisible();
+}
+
+/** S2: brings the Inspector tab (the selection's sections) forward again. */
+export async function openInspector(editor: Page): Promise<void> {
+  await activateTab(editor, 'Inspector');
+  await expect(editor.locator('[data-slot="inspector"]')).toBeVisible();
+}
+
+/** S2: runs `body` with the Settings panel in front, then puts the Inspector tab back in front. */
+export async function withSettings<T>(editor: Page, body: () => Promise<T>): Promise<T> {
+  await openSettings(editor);
+  try {
+    return await body();
+  } finally {
+    await openInspector(editor);
+  }
+}

@@ -24,7 +24,7 @@ import {
   type Hook,
 } from './fixtures';
 import { PANIC_BYPASS_PLAYWRIGHT } from '../src/shared/panic-keys';
-import { activateTab, toLayout } from './ui';
+import { activateTab, openSettings, toLayout } from './ui';
 import { attributeOverVsyncs, classifyVsyncs, intervalsOfTicks } from '../../../scripts/vsync.mjs';
 import { alignClocks, describeOutside } from './frame-attribution';
 import { rot, testEntity } from '../../../packages/scene/src/test-builders';
@@ -430,6 +430,7 @@ test('reloading the output restores it from last-good; the editor links to the n
     expect(r.status).toBe('applied');
     await toLayout(editor, 'production'); // U06: the Inspector is in Production (own app instance)
     // P403: the volume's authored value (on) shows with the resumed live override row (off)
+    await openSettings(editor);
     await editor.getByTestId('inspector-post-volume-select').click();
     await expect(editor.getByTestId('inspector-post-bloom-enabled')).toHaveAttribute(
       'aria-pressed',

@@ -36,7 +36,7 @@ import {
 } from '../../../packages/frame-format/tools/demo-clip';
 import { seedSketchRoot } from './sketch-root';
 import { appPages, captureWindows } from './fixtures';
-import { activateTab, addIphone, toLayout } from './ui';
+import { activateTab, addIphone, openInspector, openSettings, toLayout } from './ui';
 import type {} from '../src/renderer/src/play/play-boot';
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -642,6 +642,8 @@ test('T421: the Scene view tab shows the same graph from its own camera at half 
       const per = (n: string) => ((b.viewFrames[n] ?? 0) - (a.viewFrames[n] ?? 0)) / s;
       return { game: per('game'), scene: per('scene'), ticks: (b.ticks - a.ticks) / s };
     };
+    // S2: the monitor controls (Render section) are in the Settings panel
+    await openSettings(editor);
     const button = (id: string) => editor.getByTestId(`monitor-${id}`);
     // SM01: the scene view is the Scene view dock tab (the scene monitor window is gone): shown =
     // open, another tab of its group (Code) = closed
@@ -881,6 +883,7 @@ test('T421: the Scene view tab shows the same graph from its own camera at half 
       .toBeNull();
     await button('scene-post').click(); // back to the default for later runs
   } finally {
+    await openInspector(editor);
     await toLayout(editor, 'show');
   }
 });

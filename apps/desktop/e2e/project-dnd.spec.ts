@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import type { JSHandle, Locator, Page } from '@playwright/test';
 import { expect, launchApp, test, type Launched } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
-import { activateTab, dockTab, toLayout } from './ui';
+import { activateTab, dockTab, openSettings, toLayout } from './ui';
 import { roleDataOf, roleTypeOf } from '../../../packages/scene/src/test-builders';
 
 test.describe.configure({ mode: 'serial' });
@@ -109,6 +109,7 @@ test('Project panel: double-click opens a scene and applies a LUT; drag and drop
     await expect(lut).toHaveAttribute('aria-current', 'true', { timeout: 20_000 });
 
     // ---- drag a LUT onto the Details LUT field (a real mouse drag: both are on screen) ----
+    await openSettings(editor);
     await editor.getByTestId('inspector-post-volume-select').click();
     const lutField = editor.getByTestId('inspector-post-grade-lut-path');
     await expect(lutField).toHaveValue('looks/pb04.cube');

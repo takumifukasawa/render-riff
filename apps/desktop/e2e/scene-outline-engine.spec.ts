@@ -11,7 +11,7 @@ import { rgbaOf } from '../src/renderer/src/stage3/view/editor-palette';
 import type {} from '../src/renderer/src/stage3/test-hook';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
-import { activateTab, clearSelection, toLayout } from './ui';
+import { activateTab, clearSelection, toLayout, withSettings } from './ui';
 import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
@@ -92,7 +92,7 @@ async function openScene() {
   await expect(editor.getByTestId('scene-view')).toHaveAttribute('data-status', 'live', {
     timeout: 30_000,
   });
-  await editor.getByTestId('monitor-scene-rate-1').click();
+  await withSettings(editor, () => editor.getByTestId('monitor-scene-rate-1').click());
   return app;
 }
 

@@ -7,11 +7,20 @@
 import type { Page } from '@playwright/test';
 import { MIDI_SLOTS } from '../src/renderer/src/midi/mapping';
 import { expect, test } from './fixtures';
-import { activateTab, toLayout, withDeveloper, withLayout } from './ui';
+import {
+  activateTab,
+  openInspector,
+  openSettings,
+  toLayout,
+  withDeveloper,
+  withLayout,
+  withSettings,
+} from './ui';
 
 test.describe.configure({ mode: 'serial' });
 
-const inspector = (p: Page) => p.locator('[data-slot="inspector"]');
+// S2: the global sections are in the Settings panel (a tab next to the Inspector)
+const inspector = (p: Page) => p.locator('[data-slot="settings"]');
 const section = (p: Page, id: string) => p.getByTestId(`inspector-section-${id}`);
 
 const GLOBAL_SECTIONS = [
@@ -125,6 +134,7 @@ test('every control is reachable in the layout it lives in (Show: deck; Producti
   // Production: every inspector control (the old Controls panel's), the header, the developer
   await toLayout(editor, 'production');
   try {
+    await openSettings(editor);
     for (const id of [...GLOBAL_SECTIONS, ...RESERVED])
       await expect(section(editor, id)).toBeVisible();
     for (const id of GLOBAL_SECTIONS)
@@ -139,6 +149,7 @@ test('every control is reachable in the layout it lives in (Show: deck; Producti
       for (const id of DEVELOPER_CONTROLS) await expect(editor.getByTestId(id), id).toBeVisible();
     });
   } finally {
+    await openInspector(editor);
     await toLayout(editor, 'show');
   }
 });
@@ -147,21 +158,24 @@ test('T416: the SDF section is generated from the sdf.* params (no reserved sect
   hook,
 }) => {
   const { editor } = hook;
-  await withLayout(editor, 'production', async () => {
-    await expect(editor.locator('[data-reserved="true"]')).toHaveCount(0);
-    await expect(section(editor, 'sdf')).toBeVisible();
-    for (const id of ['enabled', 'earlyOut', 'castShadows'])
-      await expect(section(editor, 'sdf').getByTestId(`param-sdf-${id}`)).toHaveCount(1);
-  });
+  await withLayout(editor, 'production', () =>
+    withSettings(editor, async () => {
+      await expect(editor.locator('[data-reserved="true"]')).toHaveCount(0);
+      await expect(section(editor, 'sdf')).toBeVisible();
+      for (const id of ['enabled', 'earlyOut', 'castShadows'])
+        await expect(section(editor, 'sdf').getByTestId(`param-sdf-${id}`)).toHaveCount(1);
+    }),
+  );
 });
 
 test('the search filters the inspector sections and rows by label', async ({ hook }) => {
   const { editor } = hook;
-  const search = editor.getByTestId('inspector-search');
+  const search = editor.getByTestId('settings-search');
   const ins = inspector(editor);
   const sections = ins.locator('[data-testid^="inspector-section-"]');
   const all = GLOBAL_SECTIONS.length + RESERVED.length;
   await toLayout(editor, 'production'); // U06: the Inspector is in Production
+  await openSettings(editor);
   await expect(sections).toHaveCount(all);
   try {
     await search.fill('depth bias');
@@ -198,6 +212,7 @@ test('the search filters the inspector sections and rows by label', async ({ hoo
     await expect(sections).toHaveCount(all);
   } finally {
     await search.fill('');
+    await openInspector(editor);
     await toLayout(editor, 'show');
   }
 });
@@ -206,6 +221,7 @@ test("a section's open state is remembered and survives F5 (layout switch)", asy
   const { editor } = hook;
   await toLayout(editor, 'show');
   await toLayout(editor, 'production'); // U06: the Inspector is in Production
+  await openSettings(editor);
   const post = section(editor, 'fullpass');
   const toggle = editor.getByTestId('inspector-toggle-fullpass');
   const stored = () =>
@@ -222,20 +238,22 @@ test("a section's open state is remembered and survives F5 (layout switch)", asy
     await toLayout(editor, 'show');
     await expect(inspector(editor)).toBeHidden();
     await toLayout(editor, 'production');
+    await openSettings(editor);
     await expect(post).toHaveAttribute('data-open', 'false');
     await expect(editor.getByTestId('param-fullpass-enabled')).toHaveCount(0);
     await expect(section(editor, 'output')).toHaveAttribute('data-open', 'true');
 
     // a search shows the matching rows of a closed section without changing the remembered state
-    await editor.getByTestId('inspector-search').fill('full pass');
+    await editor.getByTestId('settings-search').fill('full pass');
     await expect(editor.getByTestId('param-fullpass-enabled')).toBeVisible();
-    await editor.getByTestId('inspector-search').fill('');
+    await editor.getByTestId('settings-search').fill('');
     await expect(post).toHaveAttribute('data-open', 'false');
   } finally {
     if ((await post.getAttribute('data-open')) === 'false') await toggle.click();
   }
   await expect(post).toHaveAttribute('data-open', 'true');
   await expect.poll(stored).toEqual({ version: 1, closed: [] });
+  await openInspector(editor);
   await toLayout(editor, 'show');
 });
 
@@ -245,6 +263,7 @@ test('inspector controls are at least the 18 px control height (decision 0013 K1
   const { editor } = hook;
   await toLayout(editor, 'production');
   try {
+    await openSettings(editor);
     const ins = inspector(editor);
     const small = await ins.evaluate((root) =>
       [
@@ -261,6 +280,7 @@ test('inspector controls are at least the 18 px control height (decision 0013 K1
     );
     expect(small).toEqual([]);
   } finally {
+    await openInspector(editor);
     await toLayout(editor, 'show');
   }
 });
@@ -319,7 +339,7 @@ test('V6R01: Add Component gives an Empty a primary (Light); Remove on the prima
   );
 });
 
-test('FX1: Escape clears the selection in the Hierarchy and the Scene view; the Inspector shows the global sections', async ({
+test('FX1: Escape clears the selection in the Hierarchy and the Scene view; the Inspector is empty (settings are in the Settings panel)', async ({
   hook,
 }) => {
   const { editor } = hook;
@@ -350,7 +370,7 @@ test('FX1: Escape clears the selection in the Hierarchy and the Scene view; the 
     await row.click();
     await expect(editor.getByTestId('inspector-actor-type')).toHaveText('Empty');
     await editor.keyboard.press('Escape');
-    await expect(section(editor, 'render')).toBeVisible();
+    await expect(editor.getByTestId('inspector-empty')).toContainText('Select an item');
     await expect.poll(selectedCount).toBe(0);
 
     // the Scene view: focus its root, select again, Escape
@@ -359,7 +379,7 @@ test('FX1: Escape clears the selection in the Hierarchy and the Scene view; the 
     await activateTab(editor, 'Scene view');
     await editor.getByTestId('scene-view').focus();
     await editor.keyboard.press('Escape');
-    await expect(section(editor, 'render')).toBeVisible();
+    await expect(editor.getByTestId('inspector-empty')).toContainText('Select an item');
     await expect.poll(selectedCount).toBe(0);
   });
   await editor.evaluate(() =>

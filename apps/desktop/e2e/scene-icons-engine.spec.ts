@@ -14,7 +14,7 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
-import { activateTab, giveSceneViewRoom, toLayout } from './ui';
+import { activateTab, giveSceneViewRoom, toLayout, withSettings } from './ui';
 import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
@@ -114,7 +114,7 @@ test('SV02c: engine-drawn icons at the editor layout, Scene view only, Gizmos to
     await expect(editor.getByTestId('scene-view')).toHaveAttribute('data-status', 'live', {
       timeout: 30_000,
     });
-    await editor.getByTestId('monitor-scene-rate-1').click();
+    await withSettings(editor, () => editor.getByTestId('monitor-scene-rate-1').click());
 
     // two empties (an icon, no helper), apart; A selected
     const a: Vec3 = [0.6, 1.2, 0.3];

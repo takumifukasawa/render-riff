@@ -18,7 +18,7 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
-import { activateTab, toLayout } from './ui';
+import { activateTab, openSettings, toLayout } from './ui';
 import { roleDataOf, rolePathOf, roleTypeOf } from '../../../packages/scene/src/test-builders';
 
 test.describe.configure({ mode: 'serial' });
@@ -111,6 +111,7 @@ test('the volume authors the look: inspector edit (undo, restart), palette live 
       await expect(editor.getByTestId('hierarchy-add-post-process-volume')).toBeHidden();
 
       // the global Post Process section names the default volume and selects it
+      await openSettings(editor);
       await expect(editor.getByTestId('inspector-post-volume-name')).toHaveText(
         'Post Process Volume',
       );
@@ -155,6 +156,7 @@ test('the volume authors the look: inspector edit (undo, restart), palette live 
       expect(await authored(editor, 'bloom', 'intensity')).toBe(2.5);
       await expect.poll(() => post(page, 'bloom.intensity')).toBe(2.5);
       await toLayout(editor, 'production');
+      await openSettings(editor);
       await editor.getByTestId('inspector-post-volume-select').click();
 
       // the palette (`param.set`, the path MIDI takes too) moves the live value: no undo step,
@@ -187,6 +189,7 @@ test('the volume authors the look: inspector edit (undo, restart), palette live 
       await editor.keyboard.press('Delete');
       await expect.poll(async () => (await volume(editor)) === undefined).toBe(true);
       await expect.poll(() => post(page, 'bloom.enabled')).toBe(false);
+      await openSettings(editor);
       await expect(editor.getByTestId('inspector-post-volume-add')).toBeVisible();
       await editor.keyboard.press('ControlOrMeta+Z');
       await expect.poll(async () => (await volume(editor)) !== undefined).toBe(true);

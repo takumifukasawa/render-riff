@@ -18,7 +18,7 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
-import { activateTab, addIphone, play, toLayout } from './ui';
+import { activateTab, addIphone, play, toLayout, withSettings } from './ui';
 import { rolePathOf, rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
@@ -198,7 +198,7 @@ test('V401: helpers only in the scene view, after post (bloom does not touch the
       .poll(async () => (await page.evaluate(() => window.__renderRiffStage3!.state())).lastFrameId)
       .toBeGreaterThan(5);
     // every frame, at the tab's own size (the scene view otherwise skips every other frame)
-    await editor.getByTestId('monitor-scene-rate-1').click();
+    await withSettings(editor, () => editor.getByTestId('monitor-scene-rate-1').click());
     await expect
       .poll(async () =>
         (await page.evaluate(() => window.__renderRiffTest!.graph.json()))?.views.some(

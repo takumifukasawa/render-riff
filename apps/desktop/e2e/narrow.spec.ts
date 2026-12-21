@@ -19,6 +19,8 @@ import { BASE_GLSL, UNDEFINED_VAR_GLSL, expect, test } from './fixtures';
 import type { Hook } from './fixtures';
 import {
   activateTab,
+  openInspector,
+  openSettings,
   dockBoxes,
   dockTab,
   menuShowPanel,
@@ -74,6 +76,7 @@ const AREAS: Record<string, string> = {
   header: '[data-testid="header"]',
   deck: '[data-testid="show-deck"]',
   inspector: '[data-slot="inspector"]',
+  settings: '[data-slot="settings"]',
   capture: '[data-slot="capture-controls"]',
   tabs: '[data-slot="function-tabs"]',
   rail: '[data-testid="panel-rail"]',
@@ -179,7 +182,7 @@ function overflow(editor: Page): Promise<Overflow> {
 /** Opens every closed inspector section, runs `body`, closes them again (state as found). */
 async function withInspectorOpen<T>(editor: Page, body: () => Promise<T>): Promise<T> {
   const closed = editor.locator(
-    '[data-slot="inspector"] [data-testid^="inspector-toggle-"][aria-expanded="false"]',
+    '[data-slot="inspector"] [data-testid^="inspector-toggle-"][aria-expanded="false"], [data-slot="settings"] [data-testid^="inspector-toggle-"][aria-expanded="false"]',
   );
   const ids: string[] = [];
   for (let n = await closed.count(); n > 0; n = await closed.count()) {
@@ -200,6 +203,7 @@ const RAIL_CONTENT: Record<string, string> = {
   hierarchy: '[data-slot="hierarchy"]',
   source: '[data-slot="source-panel"]',
   inspector: '[data-slot="inspector"]',
+  settings: '[data-slot="settings"]',
   console: '[data-testid="console"]',
   developer: '[data-slot="developer"]',
 };
@@ -208,6 +212,7 @@ const RAIL_LABEL: Record<string, string> = {
   hierarchy: 'Hierarchy',
   source: 'Source',
   inspector: 'Inspector',
+  settings: 'Settings',
   console: 'Console',
   developer: 'Developer',
 };
@@ -254,7 +259,15 @@ test('narrow Production: labelled rail + resizable drawer + one console line; th
     await setEditorSize(hook, { width: 760, height: 900 });
     await expect.poll(() => narrowState(editor)).toBe('rail');
     // the side panels left the dock; the centre group (code) stayed
-    for (const t of ['Project', 'Hierarchy', 'Source', 'Inspector', 'Console', 'Developer'])
+    for (const t of [
+      'Project',
+      'Hierarchy',
+      'Source',
+      'Inspector',
+      'Settings',
+      'Console',
+      'Developer',
+    ])
       await expect(dockTab(editor, t), t).toHaveCount(0);
     await expect(dockTab(editor, 'Code')).toBeVisible();
     await expect(editor.locator('.cm-editor[data-u07="1"]')).toBeVisible();
@@ -408,7 +421,7 @@ test('overflow guard: 760 x 900 and 1440 x 900, both layouts, nothing overflows 
             expect
               .poll(() => overflow(editor), { message: `Production ${at}, drawer ${id}` })
               .toMatchObject({ problems: [], found: { drawer: 1 } });
-          if (id === 'inspector') await withInspectorOpen(editor, check);
+          if (id === 'inspector' || id === 'settings') await withInspectorOpen(editor, check);
           else await check();
           if (shot && id === 'inspector')
             await editor.screenshot({
@@ -419,6 +432,7 @@ test('overflow guard: 760 x 900 and 1440 x 900, both layouts, nothing overflows 
       } else {
         await expect.poll(() => narrowState(editor)).toBe('off');
         await activateTab(editor, 'Code');
+        await openSettings(editor); // S2: the sections are in the Settings tab
         await withInspectorOpen(editor, () =>
           expect
             .poll(() => overflow(editor), { message: `Production ${at}` })
@@ -426,7 +440,7 @@ test('overflow guard: 760 x 900 and 1440 x 900, both layouts, nothing overflows 
               problems: [],
               found: {
                 header: 1,
-                inspector: 1,
+                settings: 1,
                 capture: 1,
                 tabs: 1,
                 rail: 0,
@@ -435,6 +449,7 @@ test('overflow guard: 760 x 900 and 1440 x 900, both layouts, nothing overflows 
               },
             }),
         );
+        await openInspector(editor);
         if (shot) await editor.screenshot({ path: join(shot, `u07-production-${size.width}.png`) });
         // U08: the Source panel in its tab of the left group (220 px) fits too
         await activateTab(editor, 'Source');
