@@ -29,3 +29,4 @@ export * from './trails';
 export * from './trails-codegen';
 export * from './vfx-layer';
 export * from './custom-module';
+export * from './param-expr';
