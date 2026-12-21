@@ -93,7 +93,8 @@ describe('render-riff/vfx: burst(vfx, n)', () => {
       api.burst('sparks', 0); // nothing
     });
     playFrames(s);
-    expect(takeVfxBursts(s.out)).toEqual([['pointcloud', 17]]);
+    // G1d: the lane is the entity's own (lane id = entity id), not the effect it runs
+    expect(takeVfxBursts(s.out)).toEqual([['sparks', 17]]);
     expect(takeVfxBursts(s.out)).toEqual([]); // taken
     expect(s.warnings).toEqual([]);
   });
@@ -178,8 +179,8 @@ describe('render-riff/vfx: burst(vfx, n)', () => {
     );
     playFrames(s);
     expect(takeVfxBursts(s.out)).toEqual([
-      ['trails', 5],
-      ['pointcloud', 1],
+      ['trails2', 5],
+      ['sparks', 1],
     ]);
   });
 });

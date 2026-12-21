@@ -18,10 +18,10 @@ import { TRAIL_BLOCKS } from '../blocks-trails';
 import { VOXEL_BLOCKS } from '../blocks-voxels';
 import { FIELD_BLOCKS } from '../blocks-field';
 import type { EffectDef } from '../schema';
-import pointcloudJson from './pointcloud.vfx.json';
-import voxelsJson from './voxels.vfx.json';
-import trailsJson from './trails.vfx.json';
-import pointcloudAvoidJson from './pointcloudAvoid.vfx.json';
+import pointcloudJson from './pointcloud.vfx.json' with { type: 'json' };
+import voxelsJson from './voxels.vfx.json' with { type: 'json' };
+import trailsJson from './trails.vfx.json' with { type: 'json' };
+import pointcloudAvoidJson from './pointcloudAvoid.vfx.json' with { type: 'json' };
 
 export interface BuiltinEffectEntry {
   /** The file's content (schema v2). */

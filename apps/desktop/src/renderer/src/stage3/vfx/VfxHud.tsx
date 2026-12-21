@@ -74,7 +74,10 @@ export function collectRows(src: VfxHudSources): Row[] {
     src.diagnostics,
   );
   const free = src.free();
-  return specs.map((spec) => {
+  // a lane whose params the tick does not carry yet (just added to the scene) gets its row on a
+  // later tick; reading it now would throw and take the editor down
+  const known = specs.filter((s) => src.registry.get((s.throttle ?? s.enabled)!) !== undefined);
+  return known.map((spec) => {
     const state = readLane(src.registry, spec);
     const lane = lanes.find((l) => l.id === spec.id);
     // The field's own line lives in the bottom-left status panel (T316): its row keeps the toggle.

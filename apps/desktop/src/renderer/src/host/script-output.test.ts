@@ -779,7 +779,8 @@ describe('script output: render-riff/vfx bursts (SC04b)', () => {
       vfx,
       burst: (l, n) => {
         bursts.push(`${l} ${n}`);
-        return l === 'pointcloud';
+        // G1d: the lane is the entity's (id `e`); the output runs it when it knows the effect
+        return l === 'e' && lane === 'pointcloud';
       },
       addClient: (c) => {
         client = c;
@@ -803,7 +804,7 @@ describe('script output: render-riff/vfx bursts (SC04b)', () => {
     t.out.setPlaying(true);
     t.frame();
     t.frame();
-    expect(t.bursts).toEqual(['pointcloud 4', 'pointcloud 4']);
+    expect(t.bursts).toEqual(['e 4', 'e 4']);
     expect(t.warnings).toEqual([]);
     t.out.setPlaying(false);
     vfxScriptApi(t.vfx).burst('e', 1); // e.g. a timer callback after Stop
@@ -821,9 +822,9 @@ describe('script output: render-riff/vfx bursts (SC04b)', () => {
     t.out.setPlaying(true);
     t.frame();
     t.frame();
-    expect(t.bursts).toEqual(['ghost 4', 'ghost 4']);
+    expect(t.bursts).toEqual(['e 4', 'e 4']);
     expect(t.warnings).toHaveLength(1);
-    expect(t.warnings[0]).toMatch(/no VFX lane "ghost" runs in the output/);
+    expect(t.warnings[0]).toMatch(/no VFX lane "e" runs in the output/);
     t.out.restart();
     t.frame();
     expect(t.warnings).toHaveLength(2);
@@ -937,7 +938,7 @@ describe('RC01: run boundaries of the output (C1 / C3 / CC2)', () => {
     t.frame();
     Burst();
     t.frame();
-    expect(t.bursts).toEqual(['pointcloud 3', 'pointcloud 3']);
+    expect(t.bursts).toEqual(['e 3', 'e 3']);
     expect(t.warnings.filter((w) => /no live capture/.test(w))).toHaveLength(1);
     t.out.restart();
     t.frame();
