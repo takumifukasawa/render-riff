@@ -65,3 +65,33 @@
 **Built-in blocks stay WGSL** (all 20, not only the atomics / shared-buffer ones): with (c) the custom modules and the built-ins meet at the WGSL function level, so porting the pure per-particle built-ins to GLSL brings nothing on WebGPU. Custom modules cannot use atomics or bind buffers (the wrapper refuses non-private globals); Trails / Field stay privileged WGSL. GLSL versions of the pure built-ins matter only for a WebGL2 export (X1); that is judged in F6 (#13).
 
 **For G0b / G1** (not done in the spike): the interface comes from the entry's signature today; #5's header declaration (reads / writes / params with doc and unit) has to be parsed, and the declared writes can be checked against the IR (which `Particle` members the module stores). Modules need the kernel's `ctx` (random numbers) and `local.*` / `particle.user` attributes; params other than `float`; the WGSL -> GLSL map shifted by the splice offset (runtime WGSL errors are not located yet); `codegen.ts` emits the call instead of the spike's text splice.
+
+## G-S2 result (2026-12-21): a whole lane rebuilt with create*PipelineAsync and swapped by revision; no frame-time peak
+
+**Works.** `createLaneGpuAsync` (`packages/vfx/src/gpu/lane-gpu.ts`, spike, not on the app's paths) builds every compute pipeline of a lane (prepare, finalize, post with the G-S1 module spliced, spawn) and its transparent render pipeline with `createComputePipelineAsync` / `createRenderPipelineAsync`, each through `buildPipeline` (error scopes + compilation info). The lane goes into a `RevisionSlot<LaneGpu>` (the bookkeeping the update-kernel hot swap already uses: latest wins, a failed build never reaches the slot); the frame loop promotes it at the frame boundary and retires the old lane after `onSubmittedWorkDone`. When `keepParticlesGs2` allows, the new lane adopts the old lane's pool (particles, counters, draw args, dead / alive lists); the pool position (current alive list, frame counter) is taken at the swap (`takeOverLaneGpu`), not at build start, because the old lane keeps simulating while the new one compiles. Param values are carried by `<module id>.<param>` (`carryParamsGs2`, slots may move). Pure parts: `packages/vfx/src/spike/gs2-lane-swap.ts` (vitest); GPU: `host/vfx-lane-swap-probe.ts` + `e2e/gs2-lane-swap.spec.ts` (`graph.vfxLaneSwapProbe`).
+
+**Proven on the GPU** (Apple GPU, 2026-12-21, a requestAnimationFrame loop simulating + drawing the lane every frame, 120 Hz display): rev 1 = the G-S1 curl module between the two Drag blocks + a live `drag1.coefficient` edit (2.5, the file says 1.5) on the running lane; rev 2 = a module whose WGSL does not compile. After both, the current lane is rev 1, all particles are alive (4096 / 1,048,576 of 4096 / 1,048,576), and the next step's velocities equal drag2(curl(drag1'(v))) with the carried drag1' = 2.5 within 6.5e-8. Rev 2 comes back `failed` with the WGSL error and its line (`post: 97:29 unresolved value 'no_such_name'`); the output kept running on rev 1.
+
+**Numbers** (1M particles unless noted; "frame" = the rAF callback that swaps + encodes + submits)
+
+| | steady (119 frames before the edit) | swap window (edit .. swap + 10 frames) |
+|---|---|---|
+| async: main-thread ms per frame (median / max) | 0.0 / 0.2 | 0.1 / 0.9 (the swap frame: bind groups of the new lane) |
+| async: rAF interval ms (median / p95 / max) | 8.3 / 16.5 / 99.1 | 8.4 / 16.6 / 16.6 |
+| async: submit -> onSubmittedWorkDone ms (median / max) | 43.6 / 57.5 | 44.8 / 54.1 |
+| sync (today's `createLaneGpu`, fresh pool): main-thread ms | 0.0 / 0.2 | swap frame 15.3 (codegen + 1M dead-list init + 4 sync pipelines) |
+
+- **Frame-time peak of the async swap: none measurable.** The swap window stays inside the steady jitter (rAF max 16.6 ms = one late vsync, which the steady state also shows at p95); the main thread spends 0.6 ms on the request (resolve + carry + codegen + buffers + `createShaderModule`) and 0.9 ms in the swap frame. The synchronous build costs 15.3 ms of main thread in one frame.
+- **Edit to swap:** module compile 0.23 ms (wasm, warm, in Node) + 0.6 ms request + async build 21.7 ms (4096) / 80.6 ms (1M) -> swapped 3 / 9 frames later (24.9 / 80.9 ms). The pipeline compile itself is ~16 ms (G-S1); at 1M the promises (`getCompilationInfo`, `popErrorScope`, the async pipelines) resolve behind the queued GPU work (submit -> done is ~44 ms in this loop, which also carries the app's own frames and a 1M-quad draw), so edit -> swap ~ compile + GPU queue latency.
+- Only the kernels whose WGSL changed compile: prepare / finalize / spawn / render hit the browser's pipeline cache (the probe salts only `post`, which is what an update-stack edit changes).
+
+**Blocks in WebGPU / Dawn:** none found. Notes for G1: error scopes must be pushed and popped synchronously around each create call (`buildPipeline` does), and a failing build must dispose only its own buffers (`disposeLaneGpu(lane, keepPool)` when it adopted a pool).
+
+**Not in the spike** (G1 must implement):
+
+- Trails: `createTrailsGpu` creates its pipelines synchronously and owns the strip / event buffers; adoption refuses Trails lanes. G1: async Trails pipelines, and adopt the strip rings + event buffers when `stripCount / points / eventCapacity` are equal.
+- The lit (G-buffer) and shadow render pipelines (`renderLitP`, `renderShadowP`) are still created on first draw, synchronously; build them async with the lane for each host format.
+- `vfx-layer.ts`: one `RevisionSlot<LaneGpu>` per lane instead of one `LaneGpu`; swap in `simulateVfxLayer` before the compute; retire after `onSubmittedWorkDone`; the apply result (revision, status, messages) goes back to `vfx.apply` (P7). The user `update` kernel becomes a module, so its separate update slot goes away.
+- Param carry through the param registry: the lane's schema (`laneParamSchema`) is regenerated per revision, values are taken from the registry by `<module id>.<param>`, MIDI / timeline bindings move with the ids.
+- The probe's camera is zero (the draw rasterizes nothing); the draw cost of 1M quads is not in these numbers, and a lane with captures (spawn) was not swapped.
+- The keep rule: `OutputQuad.blend` and `OutputMesh.mesh` change only the render pipeline; the pool does not depend on them, so they could keep particles (P6 lists them as reset conditions). Left as a question for G1.
