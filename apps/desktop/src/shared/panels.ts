@@ -21,6 +21,7 @@ export const PANEL_IDS = {
   frameDebugger: 'frame-debugger',
   frameDebuggerView: 'frame-debugger-view',
   stage3: 'stage3',
+  renderGraph: 'render-graph',
 } as const;
 
 export type PanelId = (typeof PANEL_IDS)[keyof typeof PANEL_IDS];
@@ -50,6 +51,8 @@ export const PANELS: readonly PanelInfo[] = [
   { id: P.stage3, title: 'Stage 3' },
   // D401 "Open large": the Frame Debugger's preview as a centre tab (next to Code / Scene view)
   { id: P.frameDebuggerView, title: 'Frame Debugger (large)' },
+  // F3: the output's render graph (passes x resources, per-view GPU times); no default places it
+  { id: P.renderGraph, title: 'Render Graph' },
   { id: P.showDeck, title: 'Deck' },
 ];
 

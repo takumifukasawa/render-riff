@@ -75,6 +75,20 @@ describe('default layouts (U02, decision 0013)', () => {
     for (const id of CENTRE_PANELS) expect(placed.has(id)).toBe(false);
   });
 
+  it('F3-4: the Render Graph opens as a centre tab; saved docks with or without it load', () => {
+    const prod = DEFAULT_LAYOUTS.production;
+    const all = panelIdsOf(prod);
+    expect(reAddPosition(prod, PANEL_IDS.renderGraph, all)).toEqual({
+      referencePanel: 'code',
+      direction: 'within',
+    });
+    const registered = (id: string) => (Object.values(PANEL_IDS) as string[]).includes(id);
+    // a dock saved before the panel existed keeps the user's arrangement (no default places it)
+    expect(savedDockUsable(all, prod, registered)).toBe(true);
+    expect(savedDockUsable([...all, PANEL_IDS.renderGraph], prod, registered)).toBe(true);
+    expect(panelsToMigrate(prod, all)).not.toContain(PANEL_IDS.renderGraph);
+  });
+
   it('D401: an on-demand centre panel opens as a tab of the code group', () => {
     const prod = DEFAULT_LAYOUTS.production;
     const all = panelIdsOf(prod);

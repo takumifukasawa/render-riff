@@ -10,24 +10,18 @@
  * - Times: `<view>/<pass>` is only shown when the view ran the pass in its last frame; the stats
  *   map keeps the last mean of a pass that stopped running, which must not be shown (A3).
  */
-import type { GraphJSON, PassSource } from '@render-riff/render-graph';
+import type { GraphDescribe, GraphDescribeSource } from '../host/protocol/graph-describe';
 
 // ---- input ----
 
-/** Host-only fields on top of `GraphJSON` (F3-2 builds this; shape fixed in f3-render-graph-view.md). */
-export type HostGraphJSON = Omit<GraphJSON, 'passes' | 'views'> & {
-  passes: Array<GraphJSON['passes'][number] & { source?: PassSource }>;
-  views: Array<
-    GraphJSON['views'][number] & {
-      /** The view was in the host's last rendered frame. */
-      ranLastFrame: boolean;
-      /** Render size divisor of the view (host quality divisor). */
-      divisor: number;
-      /** Dynamic resolution applies to the view and is on. */
-      dynamic: boolean;
-    }
-  >;
-};
+/**
+ * The output window's `graph.describe` reply (F3-2): `GraphJSON` + host fields, as the protocol
+ * DTO (`passes[].source` lists the shader files with their language; decision 0030 C4 / C5).
+ */
+export type HostGraphJSON = GraphDescribe;
+
+/** Shader files / user functions the host knows of a pass. */
+export type PassSourceInfo = GraphDescribeSource;
 
 type JsonPass = HostGraphJSON['passes'][number];
 type JsonView = HostGraphJSON['views'][number];
@@ -92,7 +86,7 @@ export type PassRow = {
   computeNotInViewTime: boolean;
   error: PassError | null;
   warnings: string[];
-  source: PassSource | null;
+  source: PassSourceInfo | null;
   /** Per column (same order as `columns`). */
   cells: UsageCell[];
 };
