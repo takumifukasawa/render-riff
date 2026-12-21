@@ -125,6 +125,17 @@ describe('frame uniform (fragment contract)', () => {
     // no timeline: timelineTime @176 / timelineDeltaTime @180 = time / dt
     expect(out[44]).toBe(2.5);
     expect(out[45]).toBeCloseTo(0.016, 6);
+    // T419R2: rrSceneActive @184; absent = 0 (the whole texture)
+    expect([out[46], out[47]]).toEqual([0, 0]);
+    writeFrameUniform(out, {
+      width: 1,
+      height: 1,
+      time: 0,
+      dt: 0,
+      params: [],
+      sceneActive: { width: 320, height: 180 },
+    });
+    expect([out[46], out[47]]).toEqual([320, 180]);
   });
 
   it('TL09: timelineTime / timelineDeltaTime come from the timeline clock when given', () => {

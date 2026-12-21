@@ -12,7 +12,7 @@
  * The user slot's output is not clamped to 1 (the encode's unorm store clamps what is shown).
  * Plain object + closures.
  */
-import { ACTIVE_UV_WGSL, setActiveViewport } from './active';
+import { ACTIVE_UV_WGSL, isFullRect, setActiveViewport } from './active';
 import type { GraphPass } from '../pass';
 import { SRGB_WGSL, timelineClockOf } from '@render-riff/gpu-pass';
 import {
@@ -92,14 +92,15 @@ export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V
     lutView: null as GPUTextureView | null,
     lutVersion: -1,
     uniform: new Float32Array(GRADE_UNIFORM_FLOATS),
-    frame: null as GPUBuffer | null,
+    /** The user slot's Frame uniform per view (T419R2: resolution / rrSceneActive per view). */
+    frames: new Map<string, GPUBuffer>(),
     frameData: new Float32Array(FRAME_FLOAT_COUNT),
     identity: null as GPURenderPipeline | null,
   };
   const reset = (device: GPUDevice | null) => {
     for (const b of s.ubos.values()) b.destroy();
     s.lutTex?.destroy();
-    s.frame?.destroy();
+    for (const b of s.frames.values()) b.destroy();
     s.device = device;
     s.layout = null;
     s.module = null;
@@ -108,7 +109,7 @@ export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V
     s.lutTex = null;
     s.lutView = null;
     s.lutVersion = -1;
-    s.frame = null;
+    s.frames.clear();
     s.identity = null;
   };
   const layout = (device: GPUDevice) =>
@@ -255,15 +256,19 @@ export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V
       const device = ctx.device;
       const src = ctx.resources.texture(o.builtin);
       const dst = ctx.resources.texture(o.target);
-      s.frame ??= device.createBuffer({
-        label: 'gradeUser frame',
-        size: FRAME_FLOAT_COUNT * 4,
-        usage: UNIFORM_COPY_DST,
-      });
+      let frame = s.frames.get(ctx.view.name);
+      if (!frame) {
+        frame = device.createBuffer({
+          label: `gradeUser frame ${ctx.view.name}`,
+          size: FRAME_FLOAT_COUNT * 4,
+          usage: UNIFORM_COPY_DST,
+        });
+        s.frames.set(ctx.view.name, frame);
+      }
       const params = [...o.settings().user];
       params.length = FRAGMENT_PARAMS;
       device.queue.writeBuffer(
-        s.frame,
+        frame,
         0,
         writeFrameUniform(s.frameData, {
           // T419b: the user shader sees the active size as its resolution
@@ -273,6 +278,8 @@ export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V
           dt: ctx.frame.dt,
           timeline: timelineClockOf(ctx.frame),
           params,
+          // T419R2: rrSceneLod(uv) maps into the active rect of the full-size input
+          sceneActive: isFullRect(ctx.activeRect, src) ? null : ctx.activeRect,
           ...(o.inputs ? { inputs: o.inputs } : {}),
         }) as Float32Array<ArrayBuffer>,
       );
@@ -281,7 +288,7 @@ export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V
         encoder,
         label: 'gradeUser',
         pipeline: o.slot.current(device) ?? identity(device),
-        frame: s.frame,
+        frame,
         scene: src.mip(0),
         target: dst.mip(0),
         viewport: ctx.activeRect,

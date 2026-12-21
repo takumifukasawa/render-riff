@@ -60,6 +60,41 @@ test('a 256x144 view at scale 0.5 equals a native 128x72 render (debug tap + pre
   expect(fxaa.output.mean).toBeLessThan(1);
 });
 
+// T419R2: a user full-pass written for UV 0..1 sees the same image at scale 0.5 as natively.
+// It samples the scene outside 0..1 (clamped to the active rect's edge) and feeds back a zoomed
+// previous frame over 4 frames, so a UV or history that spans the whole texture shows up.
+const FULL_PASS_GLSL = `void main() {
+    vec3 s = rrSceneLod(vUv * 1.2 - 0.1, 0.0).rgb;
+    vec3 p = rrPrevLod(vUv * 0.9 + 0.05, 0.0).rgb;
+    outColor = vec4(s * 0.5 + p * 0.5 + vec3(0.1) * resolution.x / 128.0, 1.0);
+}
+`;
+
+test('a user full-pass (scene + previous frame) at scale 0.5 equals the native render', async ({
+  hook,
+}) => {
+  const { loadShaderCompiler } = await import('@render-riff/shader-compiler-wasm');
+  const c = loadShaderCompiler().compile(FULL_PASS_GLSL, { template: 'fragmentFull' });
+  expect(c.diagnostics).toEqual([]);
+  const wgsl = c.wgsl!;
+  const run = (scale: number) =>
+    hook.page.evaluate(
+      ([w, s]) =>
+        window.__renderRiffTest!.graph.dynResProbe({ full: { wgsl: w, frames: 4, scale: s } }),
+      [wgsl, scale] as const,
+    );
+  const plain = await hook.page.evaluate(() => window.__renderRiffTest!.graph.dynResProbe({}));
+  for (const scale of [1, 0.5]) {
+    const r = await run(scale);
+    console.log(`[dyn-res] full pass (own scale ${scale}) ${JSON.stringify(r)}`);
+    expect(r.active).toEqual({ width: 128, height: 72 });
+    expect(Math.abs(r.tonemappedMean - plain.tonemappedMean)).toBeGreaterThan(1e-3); // it ran
+    expect(r.tonemapped.max).toBeLessThan(1e-3); // measured 0 (Apple GPU, 2026-12-21)
+    expect(r.encoded.max).toBeLessThanOrEqual(2);
+    expect(r.output.mean).toBeLessThan(1);
+  }
+});
+
 test('the controller lowers the Game view scale under a forced low budget; off restores 1', async ({
   hook,
 }) => {

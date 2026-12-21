@@ -14,6 +14,10 @@
  * T419R: `grade` (vignette + chromatic aberration, both centred on the frame) and `fxaa` (the
  * FXAA encode in place of `encode`) run the same comparison through those passes.
  *
+ * T419R2: `full` adds a user full-pass (`scene` placement, WGSL compiled by the caller from GLSL)
+ * and renders several frames, so a shader that samples the scene (`rrSceneLod`) and its previous
+ * frame (`rrPrevLod`) is compared too: UV 0..1 must span the active rect in both.
+ *
  * Plain functions.
  */
 import {
@@ -25,8 +29,8 @@ import {
   activeSizeOf,
   type Size,
 } from '@render-riff/render-graph';
-import { setActiveViewport } from '@render-riff/render-graph/standard';
-import type { GradeSettings } from '@render-riff/features';
+import { createPostUser, setActiveViewport } from '@render-riff/render-graph/standard';
+import { DEFAULT_FULL_PASS_SETTINGS, type GradeSettings } from '@render-riff/features';
 import {
   declareHostGraph,
   ENCODE_FXAA,
@@ -47,6 +51,8 @@ export interface DynResProbeSpec {
   grade?: Partial<GradeSettings>;
   /** T419R: the FXAA encode instead of `encode`. */
   fxaa?: boolean;
+  /** T419R2: a user full-pass (WGSL of the `fragmentFull` template) run for `frames` frames. */
+  full?: { wgsl: string; frames?: number; scale?: number };
 }
 
 export interface DiffStat {
@@ -137,7 +143,22 @@ async function runOnce(
   spec: DynResProbeSpec,
 ): Promise<Run> {
   const g = createRenderGraph({ device, queues: HOST_QUEUES });
-  declareHostGraph(g, format, fixedPostSettings({ enabled: spec.bloom ?? false }, {}, spec.grade));
+  const post = fixedPostSettings({ enabled: spec.bloom ?? false }, {}, spec.grade);
+  const user = createPostUser({ device: () => device, acquire: () => Promise.resolve(device) });
+  if (spec.full) {
+    const full = { ...DEFAULT_FULL_PASS_SETTINGS, enabled: true, scale: spec.full.scale ?? 1 };
+    post.fullPass = () => full;
+    const applied = user.fullSlot.apply(spec.full.wgsl, 1);
+    // the pipeline builds asynchronously; swap it in before the first frame
+    while (user.fullSlot.revision() !== 1) {
+      user.fullSlot.swap();
+      await new Promise((r) => setTimeout(r, 5));
+      const r = await Promise.race([applied, Promise.resolve(null)]);
+      if (r && r.status !== 'applied')
+        throw new Error(`full pass: ${r.status} ${JSON.stringify(r.messages)}`);
+    }
+  }
+  declareHostGraph(g, format, post, user);
   const module = device.createShaderModule({ label: 'dyn-res probe', code: INPUT_WGSL });
   let pipeline: GPURenderPipeline | null = null;
   let group: GPUBindGroup | null = null;
@@ -191,7 +212,8 @@ async function runOnce(
     external: { [GRAPH_OUTPUT]: out },
   };
   try {
-    runGraphFrame(g, [view], { time: 0, dt: 0, frameIndex: 0 });
+    for (let i = 0; i < (spec.full?.frames ?? 1); i++)
+      runGraphFrame(g, [view], { time: 0, dt: 0, frameIndex: i });
     const enc = device.createCommandEncoder({ label: 'dyn-res probe canvas read' });
     enc.copyTextureToBuffer({ texture: out }, { buffer: buf, bytesPerRow: BIG.width * 4 }, [
       BIG.width,
@@ -215,6 +237,8 @@ async function runOnce(
     };
   } finally {
     destroyGraph(g);
+    user.fullSlot.dispose();
+    user.gradeSlot.dispose();
     out.destroy();
     buf.destroy();
   }

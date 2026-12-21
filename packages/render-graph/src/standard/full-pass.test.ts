@@ -42,10 +42,11 @@ function setup(full: Partial<FullPassSettings>, live = true, activeScale?: numbe
     undefined,
     user,
   );
-  const frame = () => {
+  const frame = (scale = activeScale) => {
     device.log.calls.length = 0;
+    writesOf(device).length = 0;
     const view = { name: 'v', camera: null, resolution: { width: 256, height: 144 } };
-    runGraphFrame(g, [activeScale ? { ...view, activeScale } : view], {
+    runGraphFrame(g, [scale ? { ...view, activeScale: scale } : view], {
       time: 1,
       dt: 0.016,
       frameIndex: 0,
@@ -114,12 +115,60 @@ describe('full fragment pass (T409)', () => {
     const { frame, device } = setup({ enabled: true, scale: 0.5 }, true, 0.5);
     device.log.viewports = [];
     frame();
-    expect(device.log.calls).toContain('createTexture fullPass.scene v cur 64x36 rgba16float');
-    expect(device.log.calls).toContain(
-      'copyTextureToTexture v/scene -> fullPass.scene v scene 128x72',
-    );
-    // the composite (and every other post draw) stays inside the 128x72 active rect
+    // T419R2: cur / prev at the max size (256x144 x 0.5); only the active part is drawn
+    expect(device.log.calls).toContain('createTexture fullPass.scene v cur 128x72 rgba16float');
+    expect(device.log.calls).toContain('createTexture fullPass.scene v prev 128x72 rgba16float');
+    // the scene is bound in place (rrSceneLod maps into rrSceneActive): no copy
+    expect(device.log.calls.some((c) => c.startsWith('copyTextureToTexture'))).toBe(false);
+    const fr = frameUniform(device);
+    expect([fr[0], fr[1]]).toEqual([64, 36]); // resolution = the shader's active size
+    expect([fr[46], fr[47]]).toEqual([128, 72]); // rrSceneActive = the view's active rect
+    // composite: target active 128x72, source active 64x36 (inside the 128x72 history)
+    expect([...sizeUniform(device)]).toEqual([128, 72, 64, 36]);
+    expect(device.log.viewports).toContain('viewport 64x36');
     expect(device.log.viewports).toContain('viewport 128x72');
     expect(device.log.viewports).not.toContain('viewport 256x144');
   });
+
+  it('T419R2 full rect: the scene active size is 0 (whole texture), sizes equal the textures', () => {
+    const { frame, device } = setup({ enabled: true });
+    frame();
+    const fr = frameUniform(device);
+    expect([fr[0], fr[1], fr[46], fr[47]]).toEqual([256, 144, 0, 0]);
+    expect([...sizeUniform(device)]).toEqual([256, 144, 256, 144]);
+  });
+
+  it('T419R2 a dynamic-resolution step keeps the history (resampled, not recreated)', () => {
+    const { frame, device } = setup({ enabled: true }, true, 0.5);
+    frame();
+    frame();
+    expect(device.log.calls.some((c) => c.includes('resample'))).toBe(false);
+    frame(0.75);
+    expect(device.log.calls.some((c) => c.startsWith('createTexture fullPass'))).toBe(false);
+    expect(device.log.calls.some((c) => c.startsWith('destroy fullPass'))).toBe(false);
+    // last frame's 128x72 history is stretched into the new 192x108 rect before the shader runs
+    const calls = device.log.calls.filter((c) => c.startsWith('render fullPass'));
+    expect(calls.slice(0, 2)).toEqual([
+      'render fullPass.scene resample',
+      'render fullPass.scene shader',
+    ]);
+    const resize = writesOf(device).find(([l]) => l === 'fullPass.scene v resize');
+    expect([...new Float32Array(resize![1])]).toEqual([192, 108, 128, 72]);
+    frame(1);
+    expect(device.log.calls.some((c) => c.startsWith('createTexture fullPass'))).toBe(false);
+  });
 });
+
+function frameUniform(device: ReturnType<typeof fakeDevice>): Float32Array {
+  const w = writesOf(device).find(([l]) => l === 'fullPass.scene v frame');
+  return new Float32Array(w![1]);
+}
+
+function sizeUniform(device: ReturnType<typeof fakeDevice>): Float32Array {
+  const w = writesOf(device).find(([l]) => l === 'fullPass.scene v size');
+  return new Float32Array(w![1]);
+}
+
+function writesOf(device: ReturnType<typeof fakeDevice>): Array<[string, ArrayBuffer]> {
+  return (device.queue as unknown as { writes: Array<[string, ArrayBuffer]> }).writes;
+}

@@ -80,7 +80,7 @@ pub const FRAGMENT_MIDI_LEN: usize = 16;
 pub const FRAGMENT_AUDIO_LEN: usize = 8;
 
 /// `uniform Frame` (std140) size in bytes.
-/// 184 B of fields, rounded up to the 16 B std140 block alignment.
+/// 192 B of fields (T419R2: `rrSceneActive` fills the former padding), rounded up to the 16 B std140 block alignment.
 pub const FRAGMENT_FRAME_SIZE: u32 = 192;
 pub const FRAGMENT_FRAME_FIELDS: &[Field] = &[
     Field {
@@ -130,6 +130,14 @@ pub const FRAGMENT_FRAME_FIELDS: &[Field] = &[
         glsl_type: "float",
         offset: 180,
         size: 4,
+    },
+    // T419R2: the active size of `rrSceneTex` in texels (dynamic resolution); 0 = the whole
+    // texture. `rrSceneLod` maps the user's 0..1 UV into it.
+    Field {
+        glsl_name: "rrSceneActive",
+        glsl_type: "vec2",
+        offset: 184,
+        size: 8,
     },
 ];
 
@@ -376,6 +384,7 @@ layout(std140, set = 0, binding = 0) uniform Frame {
     vec4 paramsPacked[4];
     float timelineTime;
     float timelineDeltaTime;
+    vec2 rrSceneActive;
 };
 layout(set = 0, binding = 1) uniform texture2D rrPrevTex;
 layout(set = 0, binding = 2) uniform texture2D rrCaptureTex;
@@ -387,8 +396,23 @@ float rrParam(int i) { return paramsPacked[i / 4][i % 4]; }
 float rrMidi(int i) { return midiPacked[i / 4][i % 4]; }
 float rrAudio(int i) { return audioPacked[i / 4][i % 4]; }
 
-vec4 rrSceneLod(vec2 uv, float lod) { return textureLod(sampler2D(rrSceneTex, rrSmp), uv, lod); }
-vec4 rrPrevLod(vec2 uv, float lod) { return textureLod(sampler2D(rrPrevTex, rrSmp), uv, lod); }
+// T419R2 (dynamic resolution): a texture may hold valid texels only in an origin-anchored active
+// rect `act` (texels; 0 = the whole texture). The user's UV 0..1 spans that rect; the result is
+// clamped to its texel centres (= clamp-to-edge of a texture of that size). With the whole
+// texture `act / dims` is exactly 1, so the UV passes through unchanged.
+vec2 rrActiveUv(vec2 uv, vec2 act, vec2 dims) {
+    vec2 a = act.x > 0.0 ? act : dims;
+    return clamp(uv * (a / dims), 0.5 / dims, max(a - 0.5, vec2(0.5)) / dims);
+}
+vec4 rrSceneLod(vec2 uv, float lod) {
+    vec2 d = vec2(textureSize(sampler2D(rrSceneTex, rrSmp), 0));
+    return textureLod(sampler2D(rrSceneTex, rrSmp), rrActiveUv(uv, rrSceneActive, d), lod);
+}
+// The previous frame of this pass spans `resolution` (the pass's output size).
+vec4 rrPrevLod(vec2 uv, float lod) {
+    vec2 d = vec2(textureSize(sampler2D(rrPrevTex, rrSmp), 0));
+    return textureLod(sampler2D(rrPrevTex, rrSmp), rrActiveUv(uv, resolution, d), lod);
+}
 vec4 rrCaptureLod(vec2 uv, float lod) { return textureLod(sampler2D(rrCaptureTex, rrSmp), uv, lod); }
 vec4 rrSceneFetch(ivec2 px) { return texelFetch(sampler2D(rrSceneTex, rrSmp), px, 0); }
 vec4 rrPrevFetch(ivec2 px) { return texelFetch(sampler2D(rrPrevTex, rrSmp), px, 0); }
@@ -425,6 +449,7 @@ layout(std140, set = {group}, binding = 0) uniform Frame {{
     vec4 paramsPacked[4];
     float timelineTime;
     float timelineDeltaTime;
+    vec2 rrSceneActive;
 }};
 
 float rrParam(int i) {{ return paramsPacked[i / 4][i % 4]; }}
@@ -520,6 +545,7 @@ layout(std140, set = {frame}, binding = 0) uniform Frame {{
     vec4 paramsPacked[4];
     float timelineTime;
     float timelineDeltaTime;
+    vec2 rrSceneActive;
 }};
 
 // One SDF object: object -> world, its inverse, the proxy box half extents (object units), the
