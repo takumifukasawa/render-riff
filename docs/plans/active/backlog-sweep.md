@@ -16,8 +16,8 @@
 | W1 | F2 slice KC（key のコピー / 貼り付け / Duplicate） | f2-timeline.md「Slice KC」 | 済み（KC1 dd1f738c、KC2 a04fd01c、最終レビュー → KCR 5e0f9523）。アプリでの試用はまだ |
 | W1 | 段階 4 backlog T419（動的解像度）・T420（FXAA の param） | stage4-render-pipeline.md | T420 済み（bf921894、FXAA は encode と同じパス）。T419 は T419a / b / c に分割（Game view と出力ウィンドウだけ、ユーザー 2026-12-21）。T419a 済み（d9545e31）、T419b 実装中 |
 | W1 | UI: 18 px で窮屈な所（ヘッダーのタブ名の切れ、Inspector の行間、dock タブ 26 px / ヘッダー 40 px） | dg6-vernia-kit.md の後回し | 未着手（見た目の判断があるので案を見せてから） |
-| W2 | F2: 独自 easing の編集（EE） | f2-w2-draft.md（r2、回答済み） | EE1 済み（a4287b4e）。次は EE2a / EE2b / EE3 / EE4 |
-| W2 | F2: clip のループ / 速度（LS） | f2-w2-draft.md（r2、回答済み） | LS1 済み（cd70a962）。LS2a 実装中、次は LS2b / LS2c / LS3 |
+| W2 | F2: 独自 easing の編集（EE） | f2-w2-draft.md（r2、回答済み） | 済み: EE1〜EE4、最終レビュー、EER（b0c1fe8b） |
+| W2 | F2: clip のループ / 速度（LS） | f2-w2-draft.md（r2、回答済み） | 済み: LS1〜LS3、最終レビュー、LSR（274177a7） |
 | W2 | UI: vernia-ui 0.4.0 の部品（Tooltip / Popover / Select / Menu）への置き換え | vernia-ui 0.4.0 の公開待ち | 未確認 |
 | W3 | F1 slice D（spawn / destroy / prefab） | f1-scripts.md | F1 の試用後にやるか決める（ユーザー） |
 | W3 | F3 Render graph view | 新しい計画 | 設計待ち |
@@ -35,3 +35,4 @@
 - 2026-12-21: 計画を作成。KC1 を worktree `kc1` で開始（start 5071d5c）。
 - 2026-12-21: KC1・T420 を取り込み。W2 の下書き r2 に回答（EE1 popover、EE3 置き換えて削除、LS3 v1 は断る、LS7 中身を保って長さを変える）。
 - 2026-12-21: KC2・KCR・EE1・LS1・T419a を取り込み。vernia-ui 0.3.6（Switch）に上げ、design-ref の基準画像 3 枚を作り直した。LS2a・T419b を開始。
+- 2026-12-21: W2 の EE と LS を完了（最終レビューと修正 EER / LSR まで）。T419（動的解像度、Game view と出力ウィンドウのみ）も T419a〜c、レビュー、T419R / T419R2 まで完了。Scene view の GPU 時間を数える件はユーザーの判断で後回し（tech-debt）。残る W2 は vernia-ui 0.4.0 の部品（公開待ち）。
