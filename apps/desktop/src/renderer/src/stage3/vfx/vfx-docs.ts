@@ -317,7 +317,8 @@ export async function createVfxDoc(
   const r = checkEffectDoc(name, def);
   if (!r.ok) throw new Error(r.errors.join('; '));
   await self.deps.sketch.save(VFX_EFFECTS_DIR, r.text, fileOf(name));
-  takeText(self, name, r.text);
+  // read it back through the load: main watches a file from its first load by this window
+  takeText(self, name, await self.deps.sketch.load(VFX_EFFECTS_DIR, fileOf(name)));
   // a scene entity may already name it: its lane starts from this definition
   await self.deps.rebuild(name, r.def);
   return { name, effect: self.files.get(name)!.history!.doc };

@@ -408,6 +408,7 @@
         "hud.spec.ts",
         "gs1-custom-module.spec.ts",
         "vfx-lane-swap.spec.ts",
+        "vfx-api.spec.ts",
         "stage3.spec.ts",
         "stage3-panel.spec.ts",
         "show-deck.spec.ts",
@@ -608,7 +609,8 @@
         "api-document.spec.ts",
         "api-live.spec.ts",
         "api-reload.spec.ts",
-        "api-seq.spec.ts"
+        "api-seq.spec.ts",
+        "vfx-api.spec.ts"
       ]
     },
     {
