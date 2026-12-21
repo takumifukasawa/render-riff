@@ -45,6 +45,21 @@ test('F3-4: Render Graph panel shows the output graph, describe stops when hidde
     panel.locator('[data-testid="render-graph-cell"][data-state="ran"]').first(),
   ).toBeVisible();
 
+  // UIF1: the table's columns keep their widths while the GPU times update (a number, a dash and an
+  // empty cell are one width): the header cells' widths are the same over 3 s of hud ticks
+  const widths = () =>
+    panel
+      .locator('[data-testid="render-graph-table"] thead th')
+      .evaluateAll((els) =>
+        els.map((e) => Math.round(e.getBoundingClientRect().width * 100) / 100),
+      );
+  const w0 = await widths();
+  expect(w0.length).toBeGreaterThan(3);
+  for (let i = 0; i < 6; i++) {
+    await editor.waitForTimeout(500);
+    expect(await widths()).toEqual(w0);
+  }
+
   // details of the first pass
   const first = (await rows())[0]!;
   await panel

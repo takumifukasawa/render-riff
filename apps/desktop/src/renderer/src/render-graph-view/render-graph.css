@@ -54,6 +54,12 @@
   color: var(--vj-panel-fg-muted);
   background: var(--vj-panel-header);
 }
+/* UIF1: a time column keeps one width whatever its text is (a number, a dash, empty), so the
+   columns do not move as the GPU times update (tabular-nums on the table keeps the digits equal) */
+.rr-rg-table .rr-rg-num {
+  min-width: var(--vj-size-rg-num);
+  box-sizing: border-box;
+}
 .rr-rg-res-name {
   display: inline-block;
   max-width: 6rem;
@@ -62,6 +68,7 @@
   vertical-align: bottom;
 }
 .rr-rg-table .rr-rg-use {
+  min-width: var(--vj-size-rg-use);
   text-align: center;
   border-left: var(--vj-border-w) solid var(--vj-panel-border);
 }

@@ -2,6 +2,8 @@
 // F3-4: the Render graph panel on the page's real wiring (engine client cache, panel presence):
 // describe only while the panel is shown, the table (queues, per-view GPU cells, W / R use cells,
 // buffer columns behind a toggle), errors / warnings, view bands, details and the legend.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -250,6 +252,31 @@ describe('RenderGraphPanel: the table', () => {
     expect(q('[data-pass="tonemap"] [data-testid="render-graph-warning"]')!.textContent).toMatch(
       /reads color before any pass writes it/,
     );
+  });
+
+  // UIF1: the time columns keep their width as the numbers change (jsdom has no layout: the
+  // classes that carry the width and the CSS that gives it are asserted)
+  it('every time column (header and cells) carries the fixed-width class; the CSS sets a min width and tabular numbers', async () => {
+    await shown();
+    const headers = qa('thead th').filter((h) => !h.classList.contains('rr-rg-name'));
+    const timeHeaders = headers.filter(
+      (h) => h.dataset.testid === 'render-graph-view-col' || h.textContent === 'compute',
+    );
+    expect(timeHeaders.map((h) => h.textContent)).toEqual(['game', 'scene', 'compute']);
+    for (const h of timeHeaders) expect(h.classList.contains('rr-rg-num')).toBe(true);
+    const cells = qa('[data-testid="render-graph-cell"]');
+    expect(cells.length).toBeGreaterThan(0);
+    // a number, a dash and an empty compute cell all sit in the same class
+    for (const c of cells) expect(c.classList.contains('rr-rg-num')).toBe(true);
+    for (const row of qa('[data-testid="render-graph-pass"]'))
+      expect(row.querySelectorAll('td.rr-rg-num')).toHaveLength(3);
+    const css = readFileSync(
+      resolve(process.cwd(), 'src/renderer/src/render-graph-view/render-graph.css'),
+      'utf8',
+    );
+    expect(css).toMatch(/\.rr-rg-table\s*\{[^}]*font-variant-numeric:\s*tabular-nums/);
+    expect(css).toMatch(/\.rr-rg-num\s*\{[^}]*min-width:\s*var\(--vj-size-rg-num\)/);
+    expect(css).toMatch(/\.rr-rg-use\s*\{[^}]*min-width:\s*var\(--vj-size-rg-use\)/);
   });
 
   it('buffer columns are hidden until the toggle is on', async () => {

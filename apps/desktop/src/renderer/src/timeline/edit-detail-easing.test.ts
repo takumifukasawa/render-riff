@@ -25,6 +25,16 @@ describe('easeChoices', () => {
     expect(values.slice(-3)).toEqual([`custom:${EASING_NAME}`, 'custom:b', EASE_NEW]);
     expect(c.at(-1)!.label).toBe('New custom easing…');
   });
+  it("UIF1: a rule starts the file's custom easings and the actions (the groups are told apart)", () => {
+    const c = easeChoices(withSecond(easingAsset()), `custom:${EASING_NAME}`);
+    expect(c.filter((o) => o.separatorBefore).map((o) => o.value)).toEqual([
+      `custom:${EASING_NAME}`,
+      EASE_NEW,
+    ]);
+    // no custom easing: only the action gets its rule
+    const none = easeChoices({ ...easingAsset(), easings: undefined }, 'linear');
+    expect(none.filter((o) => o.separatorBefore).map((o) => o.value)).toEqual([EASE_NEW]);
+  });
   it('offers Edit for the selected custom easing only', () => {
     const c = easeChoices(easingAsset(), `custom:${EASING_NAME}`);
     expect(c.at(-1)).toEqual({ value: EASE_EDIT, label: `Edit "${EASING_NAME}"…` });
