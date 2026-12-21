@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import ts from 'typescript';
 import { expect, launchApp, test, type Hook } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
-import { activateTab, openInspector, openSettings, play, toLayout } from './ui';
+import { activateTab, openInspector, openMidi, play, toLayout } from './ui';
 import { generateDemoClip } from '../../../packages/frame-format/tools/demo-clip';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook';
@@ -139,7 +139,7 @@ test('SC05: the F1 demo scene: MIDI motion, Orbit + VFX burst on a note, iPhone 
     // use case 1: the keyboard device (off by default) sets CC 16; MIDI Cube y = cc * height (2)
     const cubeY = async () => (await patchOf(hook, 'demo-midi-cube'))?.transform?.t?.[1] ?? null;
     await expect.poll(cubeY, { timeout: 20_000 }).toBe(0);
-    await openSettings(editor);
+    await openMidi(editor);
     const toggle = editor.getByTestId('midi-keymap-toggle');
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-checked', 'true');

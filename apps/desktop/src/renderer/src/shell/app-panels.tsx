@@ -63,6 +63,8 @@ export function createAppPanels(): PanelRegistry {
     [P.inspector]: slotPanel(P.inspector),
     // the app / project settings (the global sections; settings/SettingsPanel.tsx, App-owned like the Inspector)
     [P.settings]: slotPanel(P.settings),
+    // the MIDI module's panel (midi/MidiPanel.tsx)
+    [P.midi]: slotPanel(P.midi),
     [P.console]: ConsolePanel,
     [P.developer]: slotPanel(P.developer),
     // TB7a: the read-only timeline of the main director (timeline/TimelinePanel.tsx)

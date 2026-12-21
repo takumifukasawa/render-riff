@@ -28,6 +28,7 @@ describe('narrow window (U07)', () => {
       'source',
       'inspector',
       'settings',
+      'midi',
       'console',
       'timeline',
       'developer',
