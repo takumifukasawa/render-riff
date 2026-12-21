@@ -2,7 +2,7 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-12-20（DG6 完了の後）
+最終更新: 2026-12-21（Slice KC の計画の後）
 
 ## いま何をしているか（1〜3 行）
 
@@ -28,7 +28,7 @@
 ## NEXT（依存順）
 
 0. **デザインガイドライン / DG6（このブランチ、完了）** ユーザーが desktop を触って 18 px の見た目と操作を確かめる（`RENDER_RIFF_BACKGROUND=0 npm run dev`）。ui-lab の Guidelines ページの下の方と 240 px の列はまだ目視していない。後に回すもの（vernia-ui 0.4.0 の部品、18 px で窮屈な所）は plans/completed/dg6-vernia-kit.md の進捗の末尾。ブランチの push / main へのマージは指示待ち。
-1. **slice C の試用（ユーザー、2026-12-20 開始）と次の slice の計画** 指摘（plans/active/f2-timeline.md の決定ログ 2026-12-20）: (1) Cmd+C / Cmd+V の clip の貼り付けが「select a track row first」で断られる → CP1 で直した（コピー元の track に貼る、断る文は「click a track row ... then paste」。未 push）。(2) keyframe のコピペがほしい → 次の slice に入れる（ユーザー了承）。(3) f1-demo の開き方 → Project パネルでダブルクリックか、パレットの Open Scene。次: 試用の続きを待ちつつ、次の slice の計画を書く（keyframe のコピペ + "D (later)" から選ぶ）。実装役は 60 turn 前後に分け、Entry points を書く（決定 0039）。
+1. **slice C の試用（ユーザー、2026-12-20 開始）と次の slice の計画** 指摘（plans/active/f2-timeline.md の決定ログ 2026-12-20）: (1) Cmd+C / Cmd+V の clip の貼り付けが「select a track row first」で断られる → CP1 で直した（コピー元の track に貼る、断る文は「click a track row ... then paste」。未 push）。(2) keyframe のコピペがほしい → 次の slice に入れる（ユーザー了承）。(3) f1-demo の開き方 → Project パネルでダブルクリックか、パレットの Open Scene。次の slice は KC（keyframe のコピー / 貼り付け / Duplicate、plans/active/f2-timeline.md の「Slice KC」、2026-12-21 にユーザーが回答済み）。KC1 → KC2 の順に実装役で進める。その後に独自 easing の編集、clip のループ / 速度の slice（それぞれ設計から）。実装役は 60 turn 前後に分け、Entry points を書く（決定 0039）。
    - 後回し（0029 / 0032 / 0033 / 0035 / 計画の "D (later)"）: 独自 easing の編集、key のコピー / 貼り付け、Normalize、clip の入れ子 / ループ / 速度、重み付き tangent、clip の blending、entity なしで param の key を打つ、Project パネルの rename と参照の書き換え。
    - 次の slice の実装役は 60 turn 前後に分け、指示に「Entry points」を書く（決定 0039）。同じ集計（`python3 scripts/agent/transcript-tokens.py <実装役の transcript>`）で CA5〜CA8b（93〜125 turn、2.1〜3.5M）と比べる。
 2. A7（grade）の揺れは A7I（2026-12-19）で調べた: 負荷 4〜90 と 2 つ目のアプリの描画の下で 13 回とも通り、再現しなかった（環境要因と判断。assert は弱めていない）。apply の終わりが自分の 300 ms の標本の外に出ると後の apply の区間まで失敗に数える潜在的な不具合を直した。再発したら次の e2e が上書きする前に `apps/desktop/e2e/.reports/last-report.json` を退避する（tech-debt の A7 の項）。
