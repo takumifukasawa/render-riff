@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { activeRectOf, createDynRes, stepDynRes, DYN_RES_MIN, type DynRes } from './dyn-res';
+import {
+  activeRectOf,
+  createDynRes,
+  stepDynRes,
+  DYN_RES_MIN,
+  DYN_RES_SETTLE_FRAMES,
+  type DynRes,
+} from './dyn-res';
 
 const BUDGET = 16;
 const run = (s: DynRes, ms: number | null, n: number): DynRes => {
@@ -13,7 +20,26 @@ describe('dyn-res controller', () => {
   it('lowers one step after 10 consecutive frames above 90 % of the budget', () => {
     expect(run(createDynRes(), 15, 9).scale).toBe(1);
     expect(run(createDynRes(), 15, 10).scale).toBe(0.95);
-    expect(run(createDynRes(), 15, 20).scale).toBe(0.9);
+    expect(run(createDynRes(), 15, 20).scale).toBe(0.95);
+    expect(run(createDynRes(), 15, 20 + DYN_RES_SETTLE_FRAMES).scale).toBe(0.9);
+  });
+
+  it('T419R: after a step the input window settles before it counts again (no double step)', () => {
+    // the input is a rolling mean over the last 16 frames: right after a step it still carries
+    // the old scale's cost. A constant over-budget mean must not lower twice inside the window.
+    expect(DYN_RES_SETTLE_FRAMES).toBe(16);
+    const s = run(createDynRes(), 15, 10);
+    expect(s.scale).toBe(0.95);
+    expect(run(s, 15, DYN_RES_SETTLE_FRAMES + 9).scale).toBe(0.95);
+    expect(run(s, 15, DYN_RES_SETTLE_FRAMES + 10).scale).toBe(0.9);
+    // a mean that drops inside the band once the window refilled keeps the scale
+    let t = run(s, 15, DYN_RES_SETTLE_FRAMES - 1);
+    t = run(t, 12, 200);
+    expect(t.scale).toBe(0.95);
+    // raising after a step also waits for the window
+    const up = run(s, 5, DYN_RES_SETTLE_FRAMES + 29);
+    expect(up.scale).toBe(0.95);
+    expect(stepDynRes(up, 5, BUDGET).scale).toBe(1);
   });
 
   it('a frame inside the band resets the over-budget run', () => {
@@ -27,18 +53,19 @@ describe('dyn-res controller', () => {
   });
 
   it('raises one step after 30 consecutive frames below 70 %', () => {
-    const low = run(createDynRes(), 40, 30); // 0.85
+    const low = run(createDynRes(), 40, 10 + 2 * (DYN_RES_SETTLE_FRAMES + 10)); // 0.85
     expect(low.scale).toBe(0.85);
-    expect(run(low, 5, 29).scale).toBe(0.85);
-    expect(run(low, 5, 30).scale).toBe(0.9);
+    const settled = run(low, 12, DYN_RES_SETTLE_FRAMES); // inside the band: no run
+    expect(run(settled, 5, 29).scale).toBe(0.85);
+    expect(run(settled, 5, 30).scale).toBe(0.9);
   });
 
   it('never goes above 1.0', () => expect(run(createDynRes(), 1, 500).scale).toBe(1));
 
   it('floating point steps stay exact', () => {
-    const s = run(createDynRes(), 40, 100);
+    const s = run(createDynRes(), 40, 1000);
     expect(s.scale).toBe(0.5);
-    expect(run(s, 1, 30 * 10).scale).toBe(1);
+    expect(run(s, 1, (30 + DYN_RES_SETTLE_FRAMES) * 10).scale).toBe(1);
   });
 
   it('without GPU timestamps the scale stays 1.0', () => {
@@ -47,6 +74,7 @@ describe('dyn-res controller', () => {
 
   it('losing timestamps resets to 1.0', () => {
     const low = run(createDynRes(), 40, 30);
+    expect(low.scale).toBeLessThan(1);
     expect(stepDynRes(low, null, BUDGET).scale).toBe(1);
   });
 });
