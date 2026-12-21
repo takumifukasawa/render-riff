@@ -441,7 +441,9 @@
       "paths": [
         "apps/desktop/src/renderer/src/palette/**",
         "apps/desktop/src/renderer/src/commands/**",
-        "apps/desktop/src/renderer/src/editor-commands.ts"
+        "apps/desktop/src/renderer/src/editor-commands.ts",
+        "apps/desktop/src/renderer/src/**/commands*.ts",
+        "apps/desktop/src/renderer/src/**/*-commands.ts"
       ],
       "specs": [
         "palette.spec.ts",
