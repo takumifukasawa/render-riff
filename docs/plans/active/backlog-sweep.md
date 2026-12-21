@@ -13,11 +13,11 @@
 
 | 波 | 内容 | 計画 | 状態 |
 |---|---|---|---|
-| W1 | F2 slice KC（key のコピー / 貼り付け / Duplicate） | f2-timeline.md「Slice KC」 | KC1 実装中 |
-| W1 | 段階 4 backlog T419（動的解像度）・T420（FXAA の param） | stage4-render-pipeline.md | 未着手 |
+| W1 | F2 slice KC（key のコピー / 貼り付け / Duplicate） | f2-timeline.md「Slice KC」 | KC1 済み（dd1f738c）、KC2 実装中 |
+| W1 | 段階 4 backlog T419（動的解像度）・T420（FXAA の param） | stage4-render-pipeline.md | T420 済み（bf921894、FXAA は encode と同じパス）。T419 未着手 |
 | W1 | UI: 18 px で窮屈な所（ヘッダーのタブ名の切れ、Inspector の行間、dock タブ 26 px / ヘッダー 40 px） | dg6-vernia-kit.md の後回し | 未着手（見た目の判断があるので案を見せてから） |
-| W2 | F2: 独自 easing の編集 | f2-timeline.md に slice を足す | 設計待ち |
-| W2 | F2: clip のループ / 速度 | f2-timeline.md に slice を足す | 設計待ち |
+| W2 | F2: 独自 easing の編集（EE） | f2-w2-draft.md（r2、回答済み） | KC の後に実装 |
+| W2 | F2: clip のループ / 速度（LS） | f2-w2-draft.md（r2、回答済み） | KC の後に実装 |
 | W2 | UI: vernia-ui 0.4.0 の部品（Tooltip / Popover / Select / Menu）への置き換え | vernia-ui 0.4.0 の公開待ち | 未確認 |
 | W3 | F1 slice D（spawn / destroy / prefab） | f1-scripts.md | F1 の試用後にやるか決める（ユーザー） |
 | W3 | F3 Render graph view | 新しい計画 | 設計待ち |
@@ -33,3 +33,4 @@
 ## 進捗
 
 - 2026-12-21: 計画を作成。KC1 を worktree `kc1` で開始（start 5071d5c）。
+- 2026-12-21: KC1・T420 を取り込み。W2 の下書き r2 に回答（EE1 popover、EE3 置き換えて削除、LS3 v1 は断る、LS7 中身を保って長さを変える）。
