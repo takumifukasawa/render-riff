@@ -213,3 +213,8 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 - `apps/desktop/e2e/design-ref.spec.ts:21` `SHOT = { maxDiffPixelRatio: 0.002 }` lets a small change on a dark screen pass, so a baseline can keep an old look: `screen-details-mesh` still showed the pre-VectorField Transform after DG6 (found by a before/after capture, regenerated in R5 with 12 more drifted baselines).
 - `--update-snapshots` does not rewrite a baseline that is within tolerance: delete the png and run the spec twice to regenerate it.
 - Fix options: a per-screen pixel count limit instead of a ratio, or a lower ratio for the small `screen-details-*` frames.
+
+## 2026-12-21 x1-boundary baseline test times out under machine load
+- `apps/desktop/src/renderer/src/host/x1-boundary.test.ts` "the tree matches the generated baseline" scans the tree and takes about 6 s at load average 30-40 (12 cores), over vitest's 5 s default, so `harness check` classifies it as caused by whatever task runs then (LS2a, T419b, 2026-12-21). On stage4 alone it failed the same way; with `--testTimeout=30000` all 27 pass.
+- If it recurs: rerun that file alone with `--testTimeout=30000` before blaming the change. Fix option: give that test its own timeout (e.g. 30 s) or cache the scan.
+- Same day, same load: `apps/desktop/src/renderer/src/timeline/record.test.ts` TBR1 bench measured 1.30 ms against its 1 ms limit (passes alone).
