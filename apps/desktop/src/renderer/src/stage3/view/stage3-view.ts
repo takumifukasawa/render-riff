@@ -421,6 +421,7 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
     removeView: null,
     hostView: {
       name: GAME_VIEW,
+      dynamicResolution: true,
       canvasSize: () => ({ width: self.o.canvas.width, height: self.o.canvas.height }),
       output: () => (self.gpu && self.inputs ? self.gpu.context.getCurrentTexture() : null),
       camera: () => self.inputs,

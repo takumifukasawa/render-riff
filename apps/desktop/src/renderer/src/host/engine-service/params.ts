@@ -14,7 +14,12 @@ import { type ParamDecl, coerce, setParamAny } from '@render-riff/params';
 import { LIGHTING_PARAMS } from '../../stage3/scene/lighting-params';
 import { SHADOW_PARAMS } from '../../stage3/scene/shadow-params';
 import { SDF_PARAMS } from '../../stage3/scene/sdf-params';
-import { setRenderResolutionRenderHost, type RenderHost } from '../render-host';
+import {
+  setDynamicResolutionRenderHost,
+  setRenderResolutionRenderHost,
+  type RenderHost,
+} from '../render-host';
+import { DYNAMIC_RESOLUTION_PARAM } from '../render-resolution';
 import { loadGradeLut } from '../user-passes';
 import type { EngineContext } from './context';
 
@@ -43,6 +48,11 @@ export function createParams(ctx: EngineContext, deps: ParamsDeps): ParamsFeatur
   const { endpoint } = ctx;
   endpoint.onCommand('param.set', ({ id, value }) => {
     ctx.userParams.add(id);
+    // T419a: dynamic resolution (Game view / output window), off by default
+    if (id === DYNAMIC_RESOLUTION_PARAM) {
+      setDynamicResolutionRenderHost(deps.host, value === true);
+      return;
+    }
     // host post params (`bloom.*`, `tonemap.*`, T407) exist without the stage-3 view
     if (deps.host.post.set(id, value)) return;
     if (id.startsWith('panic.')) {

@@ -60,6 +60,9 @@ import {
   graphToJSON,
   graphTimings,
   trackDevicePipelines,
+  createDynRes,
+  stepDynRes,
+  type DynRes,
   type GraphTimings,
 } from '@render-riff/render-graph';
 import { createPostUser, type PostUser } from '@render-riff/render-graph/standard';
@@ -168,6 +171,11 @@ export interface HostView {
   /** Per-view resolution scale (default 1). */
   readonly scale?: number;
   /**
+   * T419: this view takes part in dynamic resolution (the Game view and the output window;
+   * never the Scene view, user 2026-12-21).
+   */
+  readonly dynamicResolution?: boolean;
+  /**
    * Pass names this view skips. Read every frame (V402: the scene view's Show Flags change it
    * live), so it may be a getter.
    */
@@ -194,6 +202,27 @@ export interface HostRenderStats {
   preset: RenderResolutionPreset;
   /** Render size per view of the last graph frame. */
   views: Array<{ name: string; width: number; height: number }>;
+  /** T419a: dynamic resolution (`render.dynamicResolution`). */
+  dynRes: HostDynResStats;
+}
+
+export interface HostDynResStats {
+  enabled: boolean;
+  /** Is the scale used for rendering? (false until T419b / c: the controller only reports.) */
+  applied: boolean;
+  /** Controller scale per participating view (1 when off or without GPU timestamps). */
+  views: Array<{ name: string; scale: number }>;
+}
+
+/**
+ * T419a: the scale the passes actually draw at stays 1.0 until the passes honour
+ * `PassContext.activeRect` (T419b) and the app side crops / presents it (T419c). The controller
+ * already runs and reports; flip this in T419c.
+ */
+export const DYN_RES_APPLIED = false;
+/** GPU budget of one rendered frame (ms): 60 Hz x the host's rate divisor. */
+export function dynResBudgetMs(divisor: number): number {
+  return (1000 / 60) * Math.max(1, divisor);
 }
 
 export type RecoveryState = 'ok' | 'recovering' | 'failed';
@@ -334,6 +363,9 @@ export type RenderHost = {
   readonly viewRates: Map<HostView, { skipper: TimeSkipper; frames: number }>;
   lastViews: View[];
   preset: RenderResolutionPreset;
+  /** T419a: `render.dynamicResolution` (default off) and the controller state per view. */
+  dynResOn: boolean;
+  readonly dynRes: Map<string, DynRes>;
   readonly passErrorListeners: Set<(e: GraphPassError) => void>;
   afterGraph: Array<() => void>;
   /** P404: runs after EVERY graph frame's submit (the Game view tab stream). */
@@ -398,6 +430,8 @@ export function createRenderHost(o: RenderHostOptions = {}): RenderHost {
     views: [],
     viewRates: new Map<HostView, { skipper: TimeSkipper; frames: number }>(),
     lastViews: [],
+    dynResOn: false,
+    dynRes: new Map<string, DynRes>(),
     preset: DEFAULT_RENDER_RESOLUTION,
     passErrorListeners: new Set<(e: GraphPassError) => void>(),
     afterGraph: [],
@@ -787,6 +821,7 @@ export function addViewRenderHost(self: RenderHost, v: HostView): () => void {
     self.viewRates.delete(v);
     if (self.graph_) releaseGraphView(self.graph_, v.name);
     self.lastViews = self.lastViews.filter((x) => x.name !== v.name);
+    self.dynRes.delete(v.name);
   };
 }
 
@@ -810,6 +845,33 @@ export function renderResolutionRenderHost(self: RenderHost): RenderResolutionPr
 export function setRenderResolutionRenderHost(self: RenderHost, p: RenderResolutionPreset): void {
   if (!isRenderResolutionPreset(p)) throw new Error(`unknown render resolution ${String(p)}`);
   self.preset = p;
+}
+
+export function dynamicResolutionRenderHost(self: RenderHost): boolean {
+  return self.dynResOn;
+}
+
+/** `render.dynamicResolution` (T419a). Off drops every controller back to 1.0. */
+export function setDynamicResolutionRenderHost(self: RenderHost, on: boolean): void {
+  self.dynResOn = on;
+  if (!on) self.dynRes.clear();
+}
+
+/** One controller step for a participating view; the scale to give `View.activeScale`. */
+function stepDynResRenderHost(self: RenderHost, v: HostView): number {
+  if (!v.dynamicResolution || !self.dynResOn) {
+    self.dynRes.delete(v.name);
+    return 1;
+  }
+  const t = self.graph_ ? graphTimings(self.graph_) : null;
+  const gpuMs = t && t.source === 'gpu' ? t.frameSpanMs : null;
+  const next = stepDynRes(
+    self.dynRes.get(v.name) ?? createDynRes(),
+    gpuMs,
+    dynResBudgetMs(v.divisor ?? 1),
+  );
+  self.dynRes.set(v.name, next);
+  return DYN_RES_APPLIED ? next.scale : 1;
 }
 
 /** Render size of a view with this canvas pixel size and scale (preset x scale). */
@@ -867,6 +929,7 @@ function renderGraphRenderHost(self: RenderHost, f: HostFrame): void {
         camera: v.camera(),
         resolution: v.resolution?.() ?? presetSize(self.preset, v.canvasSize()),
         scale: v.scale ?? 1,
+        activeScale: stepDynResRenderHost(self, v),
         exclude,
         queues: v.queues,
         external: monitor
@@ -1007,6 +1070,11 @@ export function statsRenderHost(self: RenderHost): HostStats {
     render: {
       preset: self.preset,
       views: self.lastViews.map((v) => ({ name: v.name, ...renderSize(v) })),
+      dynRes: {
+        enabled: self.dynResOn,
+        applied: DYN_RES_APPLIED,
+        views: [...self.dynRes].map(([name, s]) => ({ name, scale: s.scale })),
+      },
     },
     recovery: { ...self.recoveryStats },
     panic: self.panic.mode(),
