@@ -213,7 +213,7 @@ export function interpolationOps(
   asset: TimelineAsset,
   refs: readonly KeyRef[],
   interpolation: Interpolation,
-  ease?: NamedEasing,
+  ease?: EasingRef,
 ): DocOp[] {
   const ops: DocOp[] = [];
   for (const r of refs) {
@@ -267,7 +267,7 @@ export function clipEaseCurveOps(
   asset: TimelineAsset,
   ref: ClipRef,
   side: 'in' | 'out',
-  ease: NamedEasing,
+  ease: EasingRef,
 ): DocOp[] {
   const f = findClip(asset, ref);
   if (!f || f.track.kind === 'activation') return [];
