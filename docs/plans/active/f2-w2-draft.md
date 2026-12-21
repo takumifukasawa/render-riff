@@ -88,7 +88,7 @@ Open questions for the user (recommended first):
 | ID | Task | Depends | Status |
 |---|---|---|---|
 | LS1 | format + eval (+ vitest, A0-6 bench): `types.ts`, `validate.ts:305-370`, `clip.ts` helpers + integer end rule + rounding, `bind.ts:457-535`, `eval.ts:122-139` (`u` for curves, `r` for ease) | - | done (LS1 branch) |
-| LS2a | dope sheet: `view-model-rows.ts`, `view-model-keys.ts`, `view-model-hit.ts`, `lane-draw.ts` (dividers, ghosts), `gesture-keys.ts`, `scrub-snap.ts` through the helpers. Entry: `tl/view-model-rows.ts:346`, `tl/gesture-keys.ts:157-248` | LS1 | todo |
+| LS2a | dope sheet: `view-model-rows.ts`, `view-model-keys.ts`, `view-model-hit.ts`, `lane-draw.ts` (dividers, ghosts), `gesture-keys.ts`, `scrub-snap.ts` through the helpers. Entry: `tl/view-model-rows.ts:346`, `tl/gesture-keys.ts:157-248` | LS1 | done (LS2a branch): first-cycle keys in `Row.keys` with `localTick`, ghosts in `Row.ghosts`; `RowClip.cycleTicks` / `speed`; `keyMoveOps` returns `delta` in timeline ticks (LS2b: `gesture-curves.ts:166` recovers keys with `tick - delta`, wrong under speed) |
 | LS2b | curves: `curve-view.ts`, `curve-draw.ts:206`, `curve-hit.ts:51-56`, `:219`, `:276`, `gesture-curves.ts:335-378`, `curves-nav.ts`; handle slope factor | LS1 | todo |
 | LS2c | record / key field / tracks / growing: `record.ts:340-494`, `key-field.ts:503`, `edit-tracks.ts:497-523`, `key-clip.ts:226` (Q-LS3) | LS1 | todo |
 | LS3 | clip ops + UI + commands: `clip-edit.ts:225-479` (Q-LS3 / Q-LS7), Detail fields, `tl/commands-clip-time.ts`, `methods-timeline.ts` + test, CHANGELOG | LS1 | todo |

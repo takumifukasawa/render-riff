@@ -12,6 +12,7 @@
 import {
   ticksPerFrame,
   type ClipBase,
+  type ClipLoop,
   type ParamCurve,
   type PropertyCurve,
   type TimelineAsset,
@@ -38,6 +39,9 @@ export type AnyCurve = PropertyCurve | ParamCurve;
 /** A clip as seen by gestures (activation clips have no curves / ease). */
 export type GestureClip = ClipBase & {
   curves?: AnyCurve[];
+  /** LS1 speed / loop (curve clips only). */
+  speed?: number;
+  loop?: ClipLoop;
   easeIn?: { ticks: number; ease?: string };
   easeOut?: { ticks: number; ease?: string };
 };
@@ -109,7 +113,12 @@ export function keyRefFromRowKey(a: TimelineAsset, k: RowKey): KeyRef | null {
   if (k.kind !== 'key' || k.clipId === null) return null;
   const found = findClip(a, { trackId: k.trackId, clipId: k.clipId });
   if (!found) return null;
-  return { trackId: k.trackId, clipId: k.clipId, curve: k.curve, tick: k.tick - found.clip.start };
+  return {
+    trackId: k.trackId,
+    clipId: k.clipId,
+    curve: k.curve,
+    tick: k.localTick ?? k.tick - found.clip.start,
+  };
 }
 
 /** Resolve a key ref in a document: where its key is now, or undefined when it is gone. */

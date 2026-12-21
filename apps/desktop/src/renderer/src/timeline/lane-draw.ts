@@ -13,7 +13,9 @@ import {
   rulerTicks,
   tickToX,
   visibleTickRange,
+  xToTick,
   type FlatRow,
+  type RowClip,
   type Viewport,
 } from './view-model';
 import { visibleRowWindow } from './panel-model';
@@ -53,6 +55,40 @@ export const KEY_MIN_PX = 2;
 /** Opacity of the clip-range tint on a channel row (CE2). */
 const TINT_ALPHA = 0.35;
 
+/** LS2a (Q-LS2 a): opacity of the keys of later loop cycles (ghosts). */
+export const GHOST_ALPHA = 0.35;
+/** LS2a: cycle dividers closer than this (px) are not drawn. */
+export const DIVIDER_MIN_PX = 4;
+/** LS2a: the speed label (`×1.5`) is drawn on bars at least this wide (px). */
+export const SPEED_LABEL_MIN_PX = 28;
+
+/** LS2a: a line at each loop cycle start inside the clip (`start + n·loop/speed`, n >= 1). */
+function drawCycleDividers(
+  ctx: CanvasRenderingContext2D,
+  t: TimelineTokens,
+  v: Viewport,
+  c: RowClip,
+  top: number,
+  bottom: number,
+  w: number,
+): void {
+  if (c.cycleTicks <= 0 || c.cycleTicks * v.pxPerTick < DIVIDER_MIN_PX) return;
+  const end = c.start + c.duration;
+  let n = Math.max(1, Math.floor((xToTick(v, 0) - c.start) / c.cycleTicks));
+  ctx.strokeStyle = t.clipEdge;
+  ctx.lineWidth = t.lineW;
+  ctx.beginPath();
+  for (; ; n++) {
+    const tick = c.start + n * c.cycleTicks;
+    if (tick >= end) break;
+    const x = tickToX(v, tick);
+    if (x > w) break;
+    ctx.moveTo(x, top);
+    ctx.lineTo(x, bottom);
+  }
+  ctx.stroke();
+}
+
 /** The clip lanes: alternating row bands, clip bars with ease ramps, keys and event markers. */
 export function drawLanes(
   ctx: CanvasRenderingContext2D,
@@ -86,6 +122,8 @@ export function drawLanes(
         ctx.fillRect(x0, y0, tickToX(s.viewport, c.start + c.duration) - x0, t.rowH - t.lineW);
       }
       ctx.globalAlpha = 1;
+      for (const c of s.memo.clips(fr.row, range.start, range.end))
+        drawCycleDividers(ctx, t, s.viewport, c, y0, y0 + t.rowH - t.lineW, w);
     }
     for (const c of fr.drawClips ? s.memo.clips(fr.row, range.start, range.end) : []) {
       const x0 = tickToX(s.viewport, c.start);
@@ -99,6 +137,13 @@ export function drawLanes(
       ctx.lineWidth = picked ? 2 * t.lineW : t.lineW;
       ctx.strokeRect(x0, top, x1 - x0, bh);
       ctx.lineWidth = t.lineW;
+      drawCycleDividers(ctx, t, s.viewport, c, top, top + bh, w);
+      if (c.speed !== 1 && x1 - x0 >= SPEED_LABEL_MIN_PX) {
+        ctx.font = t.font;
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = t.clipEdge;
+        ctx.fillText(`×${c.speed}`, Math.max(x0, 0) + 3, top + 1);
+      }
       if (c.easeIn > 0 || c.easeOut > 0) {
         ctx.strokeStyle = t.ease;
         ctx.beginPath();
@@ -153,6 +198,24 @@ export function drawLanes(
       ctx.strokeStyle = t.keyEdge;
       ctx.lineWidth = t.lineW;
       ctx.stroke();
+    }
+    // LS2a (Q-LS2 a): later loop cycles, faint and never selected
+    if (fr.drawKeys && fr.row.ghosts.length > 0) {
+      ctx.globalAlpha = GHOST_ALPHA;
+      let gx = -Infinity;
+      for (const k of s.memo.ghosts(fr.row, range.start - margin, range.end + margin)) {
+        const x = tickToX(s.viewport, k.tick);
+        if (x - gx < KEY_MIN_PX) continue;
+        gx = x;
+        drawnKeys++;
+        traceKeyGlyph(ctx, k.glyphLeft, k.glyphRight, x, yc, t.keyR);
+        ctx.fillStyle = t.key;
+        ctx.fill();
+        ctx.strokeStyle = t.keyEdge;
+        ctx.lineWidth = t.lineW;
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
     }
   }
   drawLaneGrid(ctx, w, h, t, s.viewport, s.grid);

@@ -9,6 +9,9 @@
  *   selection moves by the same tick delta (sub-frame offsets between keys are kept).
  * - Keys never leave their clip: the delta is CLAMPED so every selected key stays in
  *   `[0, clip duration]` (a key already outside, e.g. after a start trim, may only move inward).
+ * - LS2a, a clip with speed / loop: the anchor lands on a display frame of the timeline; each
+ *   clip's keys move by `round(delta·speed)` clip-local ticks (half up), clamped to
+ *   `[0, min(loop.ticks, duration·speed)]`.
  * - A key landing on an unselected key of its curve makes the position invalid: the move keeps
  *   the last valid position (the gesture state machine does that) and the keys jump over the
  *   occupied frame once a free one is reached. Keys crossing neighbours are re-sorted in one
@@ -26,6 +29,7 @@ import type {
   TimelineAsset,
   TimelineKey,
 } from '@render-riff/timeline';
+import { speedMilliOf, timelineTicksOf, type RetimedClip } from '@render-riff/timeline';
 import { ensureClipAt } from './key-clip';
 import { snapTargetFor } from './time-unit';
 import { deleteMarkersOps, isMarkerRef, markerMoveOps, markersFollowOps } from './marker-edit';
@@ -53,6 +57,8 @@ type CurveGroup = {
   clip: ClipRef;
   clipStart: number;
   clipDuration: number;
+  /** LS2a: the clip's speed / loop (`timelineTicksOf`). */
+  time: RetimedClip;
   curveIndex: number;
   keys: readonly TimelineKey[];
   /** Selected key indices, ascending. */
@@ -81,6 +87,7 @@ function groupSelection(start: TimelineAsset, selection: readonly KeyRef[]): Cur
         clip: { trackId: r.trackId, clipId: r.clipId },
         clipStart: found.clip.start,
         clipDuration: found.clip.duration,
+        time: found.clip,
         curveIndex,
         keys,
         moved: [],
@@ -93,6 +100,15 @@ function groupSelection(start: TimelineAsset, selection: readonly KeyRef[]): Cur
   }
   for (const g of groups.values()) g.moved.sort((x, y) => x - y);
   return [...groups.values()];
+}
+
+/**
+ * LS2a: the last clip-local tick a key may be dragged to: the clip duration in clip-local ticks
+ * (`duration·speed`, floored), capped at `loop.ticks` (keys live in the first cycle).
+ */
+export function localEndOf(clip: RetimedClip): number {
+  const end = Math.floor((clip.duration * speedMilliOf(clip)) / 1000);
+  return clip.loop ? Math.min(clip.loop.ticks, end) : end;
 }
 
 /** The ops moving the group's selected keys by `d` (keys re-sorted when they cross others). */
@@ -154,17 +170,27 @@ export function keyMoveOps(
   const anchorClip = findClip(start, anchor);
   if (groups.length === 0 || !anchorClip) return { valid: true, ops: [], selection: [], delta: 0 };
   const markers = selection.filter(isMarkerRef);
-  const anchorAbs = anchorClip.clip.start + anchor.tick;
+  // LS2a: positions are timeline ticks (`start + u / speed`); keys move in clip-local ticks
+  const anchorAbs = anchorClip.clip.start + timelineTicksOf(anchorClip.clip, anchor.tick);
 
-  // Allowed delta: each key at t stays in [min(0, t), max(duration, t)].
+  // Allowed delta: each key at u stays in [min(0, u), max(localEnd, u)] (localEnd: the clip
+  // duration in clip-local ticks, capped at loop.ticks); as timeline ticks: / speed.
   let lo = -Infinity;
   let hi = Infinity;
-  for (const g of groups)
+  const local = groups.map((g) => {
+    const sm = speedMilliOf(g.time);
+    const end = localEndOf(g.time);
+    let gLo = -Infinity;
+    let gHi = Infinity;
     for (const i of g.moved) {
       const t = g.keys[i]!.tick;
-      lo = Math.max(lo, Math.min(0, t) - t);
-      hi = Math.min(hi, Math.max(g.clipDuration, t) - t);
+      gLo = Math.max(gLo, Math.min(0, t) - t);
+      gHi = Math.min(gHi, Math.max(end, t) - t);
     }
+    lo = Math.max(lo, (gLo * 1000) / sm);
+    hi = Math.min(hi, (gHi * 1000) / sm);
+    return { sm, gLo, gHi };
+  });
   // Keep the anchor on a frame inside the allowed range (none: do not move).
   const snap = snapTargetFor(start, tpf);
   let dLo = snapEditTickInward(anchorAbs + lo, snap, 1) - anchorAbs;
@@ -185,14 +211,19 @@ export function keyMoveOps(
     };
 
   const ops: DocOp[] = [];
-  for (const g of groups) {
-    const o = groupMoveOps(g, d);
+  const moved: KeyRef[] = [];
+  for (let gi = 0; gi < groups.length; gi++) {
+    const g = groups[gi]!;
+    // LS2a: clip-local delta = round(d·speed) half up (= d without speed), kept in the clamp
+    const { sm, gLo, gHi } = local[gi]!;
+    const dg = Math.min(gHi, Math.max(gLo, Math.floor((d * sm) / 1000 + 0.5)));
+    const o = groupMoveOps(g, dg);
     if (!o) return { valid: false, delta: d };
     ops.push(...o);
+    for (const r of g.refs) moved.push({ ...r, tick: r.tick + dg });
   }
-  const moved = groups.flatMap((g) => g.refs.map((r) => ({ ...r, tick: r.tick + d })));
   // CA7: selected markers follow the keys' delta (invalid when one would go below 0)
-  const follow = markers.length > 0 ? markersFollowOps(start, markers, d) : null;
+  const follow = markers.length > 0 ? markersFollowOps(start, markers, Math.round(d)) : null;
   if (markers.length > 0 && !follow) return { valid: false, delta: d };
   if (follow) {
     ops.push(...follow.ops);

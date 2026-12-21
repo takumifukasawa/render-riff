@@ -14,7 +14,7 @@
  *   selects them all.
  * Keys and clips are selected apart: a plain key press drops the selected clips and vice versa.
  */
-import type { TimelineAsset } from '@render-riff/timeline';
+import { timelineTicksOf, type TimelineAsset } from '@render-riff/timeline';
 import type { GestureSpec } from './gesture';
 import {
   findClip,
@@ -285,7 +285,10 @@ export function selectedKeyDrawIds(asset: TimelineAsset, sel: PanelSelection): S
       continue;
     }
     const found = findClip(asset, r);
-    if (found) out.add(`${r.trackId}/${r.clipId}/${r.curve}/${found.clip.start + r.tick}`);
+    if (found)
+      out.add(
+        `${r.trackId}/${r.clipId}/${r.curve}/${found.clip.start + timelineTicksOf(found.clip, r.tick)}`,
+      );
   }
   return out;
 }

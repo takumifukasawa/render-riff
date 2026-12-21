@@ -47,7 +47,7 @@ const key = (tick: number, trackId = 't', curve = 'p:0'): RowKey => ({
   glyphRight: 'none' as never,
 });
 const row = (keys: RowKey[], clips: Row['clips'] = []): Row =>
-  ({ id: 'r', keys, clips, children: [] }) as unknown as Row;
+  ({ id: 'r', keys, ghosts: [], clips, children: [] }) as unknown as Row;
 const flat = (r: Row, drawKeys = true, drawClips = true): FlatRow =>
   ({ row: r, drawKeys, drawClips }) as unknown as FlatRow;
 const clip = (start: number, duration: number): Row['clips'][number] => ({
@@ -59,6 +59,8 @@ const clip = (start: number, duration: number): Row['clips'][number] => ({
   easeOut: 0,
   preExtrapolation: 'hold',
   postExtrapolation: 'hold',
+  cycleTicks: 0,
+  speed: 1,
 });
 
 describe('collectSnapPoints', () => {
