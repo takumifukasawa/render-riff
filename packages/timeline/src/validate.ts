@@ -641,21 +641,43 @@ function replayTrackIds(cx: Cx, t: Obj, path: string): void {
  * those are re-checked only for file-wide id uniqueness. Everything document-wide (top-level
  * fields, time model, audio, easings, the track limit, ids across tracks / clips / markers) and
  * every changed or added track is checked fully. Falls back to the full check when `prev` is not
- * valid or `easings` changed (custom easing references of every track depend on it).
+ * valid or the set of easing names changed (custom easing references of every track depend on the
+ * names only, `checkEaseRef`). EE4: an edit of easing key data with the same names re-checks only
+ * the easings that are new objects (the doc ops share every untouched subtree).
  */
 export function validateTimelineEdit(prev: unknown, next: unknown): TimelineValidation {
-  if (!isPlainObject(prev) || !isPlainObject(next) || prev['easings'] !== next['easings'])
-    return validateWith(next, null);
+  if (!isPlainObject(prev) || !isPlainObject(next)) return validateWith(next, null);
+  const pe = prev['easings'];
+  const ne = next['easings'];
+  if (pe !== ne && !sameEasingNames(pe, ne)) return validateWith(next, null);
   if (!validDocs.has(prev) && !validateWith(prev, null).ok) return validateWith(next, null);
   let known = trackSets.get(prev);
   if (!known) {
     known = new Set(prev['tracks'] as unknown[]);
     trackSets.set(prev, known);
   }
-  return validateWith(next, known);
+  return validateWith(next, known, pe as Obj | undefined);
 }
 
-function validateWith(raw: unknown, known: ReadonlySet<unknown> | null): TimelineValidation {
+/** Both easings are objects with the same own keys (a valid `prev`'s names are all good names). */
+function sameEasingNames(a: unknown, b: unknown): boolean {
+  if (!isPlainObject(a) || !isPlainObject(b)) return false;
+  const ka = Object.keys(a);
+  if (ka.length !== Object.keys(b).length) return false;
+  for (const k of ka) if (!Object.hasOwn(b, k)) return false;
+  return true;
+}
+
+/**
+ * `known`: tracks of a valid previous document with the same easing names (trusted except for
+ * file-wide id uniqueness); `knownEasings`: that document's easings (an easing that is the same
+ * object is valid and is not re-checked).
+ */
+function validateWith(
+  raw: unknown,
+  known: ReadonlySet<unknown> | null,
+  knownEasings?: Obj,
+): TimelineValidation {
   const cx: Cx = { errors: [], ids: new Set(), easings: new Set() };
   if (!isPlainObject(raw)) {
     fail(cx, '$', 'not a timeline (expected an object)');
@@ -708,7 +730,9 @@ function validateWith(raw: unknown, known: ReadonlySet<unknown> | null): Timelin
         else names.add(name);
       }
       cx.easings = names;
-      for (const name of Object.keys(e)) checkCustomEasing(cx, e[name], at('$.easings', name));
+      for (const name of Object.keys(e))
+        if (!(knownEasings && Object.hasOwn(knownEasings, name) && knownEasings[name] === e[name]))
+          checkCustomEasing(cx, e[name], at('$.easings', name));
     }
   }
 

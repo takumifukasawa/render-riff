@@ -28,6 +28,7 @@
  */
 import {
   bindTimeline,
+  changedEasingNames,
   createTimelineClock,
   createTimelineOutput,
   evalBoundTimeline,
@@ -52,6 +53,7 @@ import {
   type TimelineClock,
   type TimelineOutput,
   type TimelineWrap,
+  trackUsesEasings,
 } from '@render-riff/timeline';
 import {
   applyTimelineOutput,
@@ -632,8 +634,9 @@ const slotKey = (f: TimelineFieldSlot): string =>
 /**
  * CE-perf (0033 D15, tech-debt 2026-12-13): `prev` (= `bindTimeline(prevAsset, scene, director)`)
  * for `asset`, an edit of `prevAsset` that keeps every track's shape (`sameTrackShape`: ids, order,
- * bindings, curve targets) and the asset's time model and easings. Only the changed tracks (a new
- * object: the doc ops share every untouched subtree) are bound again, alone, and their curves
+ * bindings, curve targets) and the asset's time model and easing names. Only the changed tracks (a
+ * new object: the doc ops share every untouched subtree) and, EE4, the tracks that reference an
+ * easing whose key data changed (`changedEasingNames`) are bound again, alone, and their curves
  * mapped onto `prev`'s field slots; the other bound tracks, the fields, activations, bindings and
  * warnings are `prev`'s. The result equals `bindTimeline(asset, scene, director)`. Null: the full
  * bind is needed (another shape, or a changed track that warns now).
@@ -648,11 +651,13 @@ export function rebindTimelineTracks(
   if (
     asset.tickResolution !== prevAsset.tickResolution ||
     asset.evaluation !== prevAsset.evaluation ||
-    asset.easings !== prevAsset.easings ||
     asset.displayRate.num !== prevAsset.displayRate.num ||
     asset.displayRate.den !== prevAsset.displayRate.den
   )
     return null;
+  // a rename / delete / new easing can change any reference: the full bind
+  const eased = changedEasingNames(prevAsset.easings, asset.easings);
+  if (!eased) return null;
   const tracks = asset.tracks;
   const prevTracks = prevAsset.tracks;
   if (tracks.length !== prevTracks.length) return null;
@@ -660,7 +665,11 @@ export function rebindTimelineTracks(
   for (let i = 0; i < tracks.length; i++) {
     const t = tracks[i]!;
     const p = prevTracks[i]!;
-    if (t === p) continue;
+    if (t === p) {
+      // same track, same shape: bound again with the new easing table when it uses a changed one
+      if (trackUsesEasings(t, eased)) (changed ??= []).push(t);
+      continue;
+    }
     if (!sameTrackShape(t, p)) return null;
     (changed ??= []).push(t);
   }
