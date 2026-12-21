@@ -5,8 +5,10 @@
  *
  * - `graphToJSON` over the LAST graph view of each registered view (`lastViewByName`, which keeps
  *   a view that skipped this frame: divisor, no output) + what only the host knows per view
- *   (`ranLastFrame`, `divisor`, `dynamic`) + why each pass the view does not run is skipped.
- * - A registered view that never ran is `ran: false` with its name and host fields only.
+ *   (`ranLastFrame`, `divisor`, `dynamic`). Why a view skips a pass is `passSkipReason` over this
+ *   JSON (the panel's model computes it; not sent).
+ * - A registered view that never ran is a normal entry from its HostView (resolution, render size,
+ *   queues, exclude) with no passes and `ranLastFrame: false`.
  * - `source` per pass: the pass's own `GraphPass.source` merged with what the host knows of app
  *   passes (`appPassSource`; the user functions come from the engine service, `functionsOf`).
  * - `graphJSONRenderHost` keeps its meaning (views of the last frame; the test hooks use it).
@@ -16,11 +18,14 @@
 import {
   getGraphPass,
   graphToJSON,
+  renderSize,
+  viewActiveRect,
   type GraphJSON,
   type PassSource,
 } from '@render-riff/render-graph';
 import { appPassSource } from './frame-capture';
 import type { RenderHost } from './render-host';
+import { presetSize } from './render-resolution';
 
 /** Why a view does not run a pass (checked in this order). */
 export type PassSkipReason = 'failed' | 'off' | 'not-in-view' | 'queue-off' | 'exclude';
@@ -28,32 +33,23 @@ export type PassSkipReason = 'failed' | 'off' | 'not-in-view' | 'queue-off' | 'e
 type GraphPassJSON = GraphJSON['passes'][number];
 type GraphViewJSON = GraphJSON['views'][number];
 
-/** What the host knows of a registered view. */
-export type HostViewInfo = {
-  name: string;
-  /** The view ran in the host's last graph frame (`graphJSONRenderHost`'s views). */
-  ranLastFrame: boolean;
-  /** Renders on every n-th host frame (`HostView.divisor`, default 1). */
-  divisor: number;
-  /** Takes part in dynamic resolution now (`HostView.dynamicResolution` and the setting on). */
-  dynamic: boolean;
-};
-
-export type HostGraphViewJSON =
-  /** Registered, never ran yet: no graph view to describe. */
-  | (HostViewInfo & { ran: false })
-  /** The view as it ran last (`GraphJSON` view) + the reason for every pass it skips. */
-  | (GraphViewJSON & HostViewInfo & { ran: true; skipped: Record<string, PassSkipReason> });
-
-export type HostGraphPassJSON = GraphPassJSON & {
-  /** Shader source the host knows (WGSL files, user function ids); absent = not described. */
-  source?: PassSource;
-};
-
-/** `GraphJSON` of the output's graph with every registered view (in registration order). */
-export type HostGraphJSON = Omit<GraphJSON, 'views' | 'passes'> & {
-  passes: HostGraphPassJSON[];
-  views: HostGraphViewJSON[];
+/**
+ * `GraphJSON` of the output's graph with every registered view (in registration order). Same shape
+ * as `HostGraphJSON` in `render-graph-view/model.ts` (F3-3, the consumer); keep them equal.
+ */
+export type HostGraphJSON = Omit<GraphJSON, 'passes' | 'views'> & {
+  /** `source`: shader source the host knows (WGSL files, user function ids); absent = none. */
+  passes: Array<GraphPassJSON & { source?: PassSource }>;
+  views: Array<
+    GraphViewJSON & {
+      /** The view was in the host's last rendered frame. */
+      ranLastFrame: boolean;
+      /** Renders on every n-th host frame (`HostView.divisor`, default 1). */
+      divisor: number;
+      /** Takes part in dynamic resolution now (`HostView.dynamicResolution` and the setting on). */
+      dynamic: boolean;
+    }
+  >;
 };
 
 export type DescribeGraphOptions = {
@@ -91,23 +87,33 @@ export function describeGraphRenderHost(
   const json = graphToJSON(g, [...self.lastViewByName.values()]);
   const ranNow = new Set(self.lastViews.map((v) => v.name));
   const byName = new Map(json.views.map((v) => [v.name, v]));
-  const views = self.views.map((hv): HostGraphViewJSON => {
-    const info: HostViewInfo = {
-      name: hv.name,
+  const views = self.views.map((hv): HostGraphJSON['views'][number] => {
+    const info = {
       ranLastFrame: ranNow.has(hv.name),
       divisor: hv.divisor ?? 1,
       dynamic: !!hv.dynamicResolution && self.dynResOn,
     };
-    const v = byName.get(hv.name);
-    if (!v) return { ...info, ran: false };
-    const skipped: Record<string, PassSkipReason> = {};
-    for (const p of json.passes) {
-      const r = passSkipReason(p, v);
-      if (r) skipped[p.name] = r;
-    }
-    return { ...v, ...info, ran: true, skipped };
+    const ran = byName.get(hv.name);
+    if (ran) return { ...ran, ...info };
+    // registered, never ran: what it would run at (no passes yet)
+    const v = {
+      resolution: hv.resolution?.() ?? presetSize(self.preset, hv.canvasSize()),
+      scale: hv.scale ?? 1,
+    };
+    return {
+      name: hv.name,
+      resolution: { ...v.resolution },
+      scale: v.scale,
+      renderSize: renderSize(v),
+      queues: hv.queues ? [...hv.queues] : null,
+      exclude: [...(hv.exclude ?? [])],
+      passes: [],
+      activeScale: 1,
+      active: viewActiveRect(v),
+      ...info,
+    };
   });
-  const passes = json.passes.map((p): HostGraphPassJSON => {
+  const passes = json.passes.map((p): HostGraphJSON['passes'][number] => {
     const source = mergeSource(
       getGraphPass(g, p.name)?.source,
       appPassSource(p.name, o.functionsOf),

@@ -49,7 +49,7 @@ async function setup() {
 const viewOf = (j: HostGraphJSON, name: string) => j.views.find((v) => v.name === name)!;
 
 describe('describeGraphRenderHost (F3-2)', () => {
-  it('is null before the device; a registered view that never ran is ran:false with host fields', async () => {
+  it('is null before the device; a registered view that never ran is a normal entry with no passes', async () => {
     const { f, host, before, view } = await setup();
     expect(before).toBeNull();
     addViewRenderHost(host, view('game', { dynamicResolution: true }));
@@ -60,13 +60,19 @@ describe('describeGraphRenderHost (F3-2)', () => {
     expect(j.views.map((v) => v.name)).toEqual(['game', 'idle']);
     expect(viewOf(j, 'idle')).toEqual({
       name: 'idle',
-      ran: false,
+      resolution: { width: 1920, height: 1080 },
+      scale: 1,
+      renderSize: { width: 1920, height: 1080 },
+      queues: null,
+      exclude: [],
+      passes: [],
+      activeScale: 1,
+      active: { x: 0, y: 0, width: 1920, height: 1080 },
       ranLastFrame: false,
       divisor: 3,
       dynamic: false,
     });
     expect(viewOf(j, 'game')).toMatchObject({
-      ran: true,
       ranLastFrame: true,
       divisor: 1,
       dynamic: true,
@@ -87,7 +93,8 @@ describe('describeGraphRenderHost (F3-2)', () => {
     // graphJSONRenderHost keeps its meaning: the views of the last frame only
     expect(graphJSONRenderHost(host)!.views.map((v) => v.name)).toEqual(['game']);
     const s = viewOf(describeGraphRenderHost(host)!, 'scene');
-    expect(s).toMatchObject({ ran: true, ranLastFrame: false });
+    expect(s).toMatchObject({ ranLastFrame: false });
+    expect(s.passes.length).toBeGreaterThan(0);
   });
 
   it('gives the reason per view for every pass the view does not run', async () => {
@@ -120,22 +127,33 @@ describe('describeGraphRenderHost (F3-2)', () => {
     const j = describeGraphRenderHost(host)!;
     const game = viewOf(j, 'game');
     const scene = viewOf(j, 'scene');
-    if (!game.ran || !scene.ran) throw new Error('views ran');
-    expect(game.skipped).toMatchObject({
+    const skipped = (v: typeof game) =>
+      Object.fromEntries(
+        j.passes.flatMap((p) => {
+          const r = passSkipReason(p, v);
+          return r ? [[p.name, r]] : [];
+        }),
+      ) as Record<string, string>;
+    const gs = skipped(game);
+    const ss = skipped(scene);
+    expect(gs).toMatchObject({
       'only-scene': 'not-in-view',
       'switched-off': 'off',
       broken: 'failed',
     });
-    expect(game.skipped['hidden']).toBeUndefined();
-    expect(scene.skipped).toMatchObject({ hidden: 'exclude', 'switched-off': 'off' });
-    expect(scene.skipped['only-scene']).toBeUndefined();
+    expect(gs['hidden']).toBeUndefined();
+    expect(ss).toMatchObject({ hidden: 'exclude', 'switched-off': 'off' });
+    expect(ss['only-scene']).toBeUndefined();
     const postPass = j.passes.find((p) => p.queue === 'post')!.name;
-    expect(scene.skipped[postPass]).toBe('queue-off');
+    expect(ss[postPass]).toBe('queue-off');
     // the host's encode swap shows as exclude
-    expect(game.skipped['encode-raw']).toBe('exclude');
+    expect(gs['encode-raw']).toBe('exclude');
     // reasons agree with the passes each view ran
-    for (const v of [game, scene])
-      for (const p of j.passes) expect(v.passes.includes(p.name)).toBe(!v.skipped[p.name]);
+    for (const [v, sk] of [
+      [game, gs],
+      [scene, ss],
+    ] as const)
+      for (const p of j.passes) expect(v.passes.includes(p.name)).toBe(!sk[p.name]);
     expect(j.passes.find((p) => p.name === 'broken')!.error?.phase).toBe('encode');
   });
 
