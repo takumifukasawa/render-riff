@@ -10,6 +10,7 @@ import { expect, test } from './fixtures';
 import {
   activateTab,
   openInspector,
+  openMidi,
   openSettings,
   toLayout,
   withDeveloper,
@@ -28,7 +29,6 @@ const GLOBAL_SECTIONS = [
   'fullpass',
   'render',
   'output',
-  'midi',
   'modules', // SC04: the read-only module list
   'look',
   'lighting', // T415: generated from the stage-3 `lighting.*` / `shadow.*` params
@@ -62,11 +62,6 @@ const INSPECTOR_CONTROLS = [
   'placement-on-top',
   'placement-fullscreen',
   'placement-status',
-  // MIDI (was MidiPanel: 16 meters that were the learn buttons, reset) + the bindable list
-  ...Array.from({ length: MIDI_SLOTS }, (_, i) => `midi-learn-${i}`),
-  ...Array.from({ length: MIDI_SLOTS }, (_, i) => `midi-meter-${i}`),
-  'midi-reset',
-  'midi-bindable',
   // Editor look (was the Preset select + the "Layout: overlay / split" button)
   // UI06: the project's own look (Details rows) and Start from
   ...['clear', 'dense', 'glow'].map((id) => `look-start-${id}`),
@@ -80,6 +75,17 @@ const INSPECTOR_CONTROLS = [
   'look-layout-overlay',
   'look-layout-split',
 ];
+
+/** The MIDI panel's controls (the MIDI module's tab beside Settings): 16 meters that are the learn
+ * buttons, reset, the bindable list, the keyboard device. */
+const MIDI_CONTROLS = [
+  ...Array.from({ length: MIDI_SLOTS }, (_, i) => `midi-learn-${i}`),
+  ...Array.from({ length: MIDI_SLOTS }, (_, i) => `midi-meter-${i}`),
+  'midi-reset',
+  'midi-bindable',
+  'midi-keymap-toggle',
+];
+const midiPanel = (p: Page) => p.locator('[data-slot="midi"]');
 
 /** The latching panics: the header's, in both layouts (U04; U06 removed the inspector copy). */
 const HEADER_CONTROLS = ['panic-bypass', 'panic-black'];
@@ -115,7 +121,24 @@ async function expectInspectorControls(editor: Page) {
   const ins = inspector(editor);
   for (const id of INSPECTOR_CONTROLS)
     await expect(ins.getByTestId(id), `production: ${id}`).toBeVisible();
-  await expect(ins.locator('[data-slot="midi-device"]'), 'production: midi device').toBeVisible();
+  // the MIDI section is not in Settings any more
+  await expect(section(editor, 'midi')).toHaveCount(0);
+}
+
+async function expectMidiControls(editor: Page) {
+  await openMidi(editor);
+  const midi = midiPanel(editor);
+  await expect(midi.getByTestId('inspector-section-midi')).toBeVisible();
+  for (const id of MIDI_CONTROLS) await expect(midi.getByTestId(id), `midi: ${id}`).toBeVisible();
+  await expect(midi.locator('[data-slot="midi-device"]'), 'midi: device').toBeVisible();
+  // the search of the MIDI panel: a slot's default target finds its row
+  const search = editor.getByTestId('midi-search');
+  try {
+    await search.fill('keymap');
+    await expect(midi.locator('[data-row]')).toHaveCount(2); // Keyboard device + Keymap
+  } finally {
+    await search.fill('');
+  }
 }
 
 test('every control is reachable in the layout it lives in (Show: deck; Production: inspector)', async ({
@@ -129,6 +152,7 @@ test('every control is reachable in the layout it lives in (Show: deck; Producti
   await expectSharedControls(editor, 'show');
   await expect(inspector(editor)).toBeHidden();
   for (const id of INSPECTOR_CONTROLS) await expect(editor.getByTestId(id), id).toBeHidden();
+  for (const id of MIDI_CONTROLS) await expect(editor.getByTestId(id), id).toBeHidden();
   for (const id of DEVELOPER_CONTROLS) await expect(editor.getByTestId(id), id).toHaveCount(0);
 
   // Production: every inspector control (the old Controls panel's), the header, the developer
@@ -140,6 +164,8 @@ test('every control is reachable in the layout it lives in (Show: deck; Producti
     for (const id of GLOBAL_SECTIONS)
       await expect(section(editor, id), id).toHaveAttribute('data-open', 'true');
     await expectInspectorControls(editor);
+    await expectMidiControls(editor);
+    await openSettings(editor);
     await expectSharedControls(editor, 'production');
     // the Output section has no second copy of the panics (U06: header only)
     for (const id of ['failure-bypass', 'failure-blackout', 'panic-bypass', 'panic-black'])
@@ -189,10 +215,10 @@ test('the search filters the inspector sections and rows by label', async ({ hoo
     await expect(sections).toHaveCount(1);
     await expect(section(editor, 'post-volume')).toBeVisible();
 
-    // a section title keeps the whole section; keywords find non-param rows
-    await search.fill('midi');
-    // SC03: + Keyboard device and Keymap rows (device, slots, reset, bindable, keymap x2)
-    await expect(section(editor, 'midi').locator('[data-row]')).toHaveCount(MIDI_SLOTS + 5);
+    // a section title keeps the whole section (Modules: its row's keywords hold no "modules")
+    await search.fill('render');
+    await expect(section(editor, 'render').locator('[data-row]')).toHaveCount(5);
+    // keywords find non-param rows
     await search.fill('projector');
     await expect(sections).toHaveCount(1); // the Output display row (keyword)
     await expect(ins.getByTestId('placement-select')).toBeVisible();

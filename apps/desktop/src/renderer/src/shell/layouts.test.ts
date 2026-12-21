@@ -39,7 +39,8 @@ describe('default layouts (U02, decision 0013)', () => {
       // V01: the Timeline's place is reserved (decision 0013: "Timeline (later)")
       // D401: the Frame Debugger with the other readouts; U10: Stage 3 (status + VFX HUD) after it
       ['console', 'timeline', 'developer', 'frame-debugger', 'stage3'],
-      ['inspector', 'settings'],
+      // S4: Settings; the MIDI module's panel beside it
+      ['inspector', 'settings', 'midi'],
     ]);
     // every panel the registry has is reachable in Production, except the Show-only deck and the
     // on-demand centre tabs (D401: the Frame Debugger's "Open large")
@@ -182,7 +183,7 @@ describe('default layouts (U02, decision 0013)', () => {
       direction: 'left',
       initialWidth: 220,
     });
-    expect(reAddPosition(prod, 'inspector', minus('inspector', 'settings'))).toEqual({
+    expect(reAddPosition(prod, 'inspector', minus('inspector', 'settings', 'midi'))).toEqual({
       direction: 'right',
       initialWidth: 360,
     });
@@ -235,15 +236,20 @@ describe('default layouts (U02, decision 0013)', () => {
 describe('layouts saved before the Settings panel (S4)', () => {
   const prod = DEFAULT_LAYOUTS.production;
   const known = (id: string) => (Object.values(PANEL_IDS) as string[]).includes(id);
-  const old = panelIdsOf(prod).filter((id) => id !== PANEL_IDS.settings);
+  // saved before Settings and the MIDI panel
+  const old = panelIdsOf(prod).filter((id) => id !== PANEL_IDS.settings && id !== PANEL_IDS.midi);
 
   it('loads a dock without Settings and names it for migration', () => {
     expect(savedDockUsable(old, prod, known)).toBe(true);
-    expect(panelsToMigrate(prod, old)).toEqual([PANEL_IDS.settings]);
+    expect(panelsToMigrate(prod, old)).toEqual([PANEL_IDS.settings, PANEL_IDS.midi]);
+    // saved with Settings, before the MIDI panel
+    const withSettings = [...old, PANEL_IDS.settings];
+    expect(savedDockUsable(withSettings, prod, known)).toBe(true);
+    expect(panelsToMigrate(prod, withSettings)).toEqual([PANEL_IDS.midi]);
   });
   it('leaves a dock that has Settings, or closed it, as it is', () => {
     expect(panelsToMigrate(prod, panelIdsOf(prod))).toEqual([]);
-    expect(panelsToMigrate(prod, old, [PANEL_IDS.settings])).toEqual([]);
+    expect(panelsToMigrate(prod, old, [PANEL_IDS.settings, PANEL_IDS.midi])).toEqual([]);
   });
   it('does not add Settings to the Show layout', () => {
     expect(panelsToMigrate(DEFAULT_LAYOUTS.show, ['code', 'show-deck'])).toEqual([]);
@@ -256,6 +262,10 @@ describe('layouts saved before the Settings panel (S4)', () => {
     const noInspector = old.filter((id) => id !== PANEL_IDS.inspector);
     expect(reAddPosition(prod, PANEL_IDS.settings, noInspector)).toMatchObject({
       direction: 'right',
+    });
+    expect(reAddPosition(prod, PANEL_IDS.midi, old)).toEqual({
+      referencePanel: PANEL_IDS.inspector,
+      direction: 'within',
     });
   });
 });

@@ -190,7 +190,7 @@ export function midiSlotLabel(i: number): string {
 }
 
 /** Where a global section is shown: in the Scene's Inspector or in the Settings panel. */
-export type SectionPlace = 'scene' | 'settings';
+export type SectionPlace = 'scene' | 'settings' | 'midi';
 
 /**
  * The one table that decides the place of every global section (plan inspector-scene-settings:
@@ -206,7 +206,8 @@ export const SECTION_PLACE: Readonly<Record<string, SectionPlace>> = {
   sdf: 'settings',
   output: 'settings',
   render: 'settings',
-  midi: 'settings',
+  // the MIDI module (render-riff/midi, decision 0022) has its own panel (midi/MidiPanel.tsx)
+  midi: 'midi',
   modules: 'settings',
   look: 'settings',
 };
@@ -219,6 +220,11 @@ export function sceneSections(): SectionSpec[] {
 /** The global sections placed in the Settings panel, in the global order. */
 export function settingsSections(): SectionSpec[] {
   return allGlobalSections().filter((s) => SECTION_PLACE[s.id] === 'settings');
+}
+
+/** The global sections placed in the MIDI panel (the MIDI module's), in the global order. */
+export function midiSections(): SectionSpec[] {
+  return allGlobalSections().filter((s) => SECTION_PLACE[s.id] === 'midi');
 }
 
 /** Every global section from one definition, in the order of decision 0013. */

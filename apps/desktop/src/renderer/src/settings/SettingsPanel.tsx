@@ -1,6 +1,6 @@
 /**
  * The Settings panel (inspector-scene-settings S2): the app and project settings that used to be
- * the Inspector's global sections (Output, Render, MIDI, Modules, Editor look, ...). The rows,
+ * the Inspector's global sections (Output, Render, Modules, Editor look, ...; MIDI has its own panel, midi/MidiPanel.tsx). The rows,
  * the remembered open sections and the keywords search are the Inspector's (SectionPanel); only
  * the list of sections (inspector-model.ts `settingsSections`) differs.
  */

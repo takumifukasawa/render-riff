@@ -4,6 +4,7 @@ import { createPostParams } from '../host/post-params';
 import {
   filterSections,
   formatValue,
+  midiSections,
   sceneSections,
   settingsSections,
   SECTION_PLACE,
@@ -28,7 +29,6 @@ describe('inspector sections', () => {
       'fullpass',
       'output',
       'render',
-      'midi',
       'modules',
       'look',
       'lighting',
@@ -102,7 +102,7 @@ describe('inspector sections', () => {
   });
 
   it('MIDI: 16 slots + learn, device, reset and the bindable list', () => {
-    const midi = settingsSections().find((s) => s.id === 'midi');
+    const midi = midiSections().find((s) => s.id === 'midi');
     const keys = rowKeys(midi);
     expect(keys.filter((k) => k.startsWith('midi-slot-'))).toHaveLength(16);
     expect(keys).toEqual(expect.arrayContaining(['midi-device', 'midi-reset', 'midi-bindable']));
@@ -210,13 +210,12 @@ describe('row value helpers', () => {
   });
 });
 
-describe('S2: every global section is in the Settings panel', () => {
+describe('S2: every global section is in the Settings panel, except MIDI (its own panel)', () => {
   const EXPECTED = [
     'post-volume',
     'fullpass',
     'output',
     'render',
-    'midi',
     'modules',
     'look',
     'lighting',
@@ -224,9 +223,12 @@ describe('S2: every global section is in the Settings panel', () => {
     'sdf',
   ];
 
-  it('the table covers exactly the settings sections, all placed in settings', () => {
-    expect(Object.keys(SECTION_PLACE).sort()).toEqual([...EXPECTED].sort());
-    expect(Object.values(SECTION_PLACE).every((v) => v === 'settings')).toBe(true);
+  it('the table covers the settings sections and MIDI; only MIDI is placed in the MIDI panel', () => {
+    expect(Object.keys(SECTION_PLACE).sort()).toEqual([...EXPECTED, 'midi'].sort());
+    expect(Object.entries(SECTION_PLACE).filter(([, v]) => v !== 'settings')).toEqual([
+      ['midi', 'midi'],
+    ]);
+    expect(ids(midiSections())).toEqual(['midi']);
   });
 
   it('settingsSections is the whole list in the global order; sceneSections is empty', () => {

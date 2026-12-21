@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { CUSTOM_ROWS } from './Inspector';
-import { settingsSections } from './inspector-model';
+import { midiSections, settingsSections } from './inspector-model';
 
 describe('inspector custom rows', () => {
   it('every non-param row the model names has a renderer, and no renderer is unused', () => {
-    const keys = settingsSections()
+    const keys = [...settingsSections(), ...midiSections()]
       .flatMap((s) => s.rows)
       .filter((r) => r.kind === 'custom')
       .map((r) => r.key);
