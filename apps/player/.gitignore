@@ -1,0 +1,5 @@
+# written by the dev page's record mode (run.mjs): compiled shaders and default function files
+/fixture/*
+!/fixture/export.json
+!/fixture/scenes/
+/dist/
