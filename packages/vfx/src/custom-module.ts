@@ -17,6 +17,7 @@
  * - Runtime WGSL errors in a module's lines map back to the module file (`locateKernelMessage`).
  */
 import type { BlockDef, InputPort, OutputPort, ParamDef, PortType, VfxStage } from './blocks';
+import { exprCompileId, exprKey, exprModuleSource, paramExpressions } from './param-expr';
 
 /** The `compileVfxModule` result fields this package uses (shader-compiler-wasm `VfxModuleResult`). */
 export interface CompiledVfxModule {
@@ -42,7 +43,12 @@ export interface CompiledVfxModule {
     wgslUtf16: { start: number; end: number };
     glsl: { bytes: { start: number; end: number } };
   }[];
-  diagnostics: { message: string; line: number | null }[];
+  diagnostics: {
+    message: string;
+    line: number | null;
+    /** G2b: the file range (UTF-16 offsets map an expression's column). */
+    location?: { utf16: { start: number; end: number } } | null;
+  }[];
 }
 
 export type CustomValueType = 'float' | 'vec2' | 'vec3' | 'vec4' | 'int' | 'bool';
@@ -241,8 +247,14 @@ export function locateKernelMessage(
   return null;
 }
 
+/** Whether an effect document needs the compiler: a module file or a G2b `{expr}` param. */
+export const effectNeedsCompiler = (doc: unknown): boolean =>
+  customModuleRefs(doc).length > 0 || paramExpressions(doc).length > 0;
+
 /**
- * Read and compile every custom module file an effect document references (`customModuleRefs`).
+ * Read and compile every custom module file an effect document references (`customModuleRefs`),
+ * and (G2b) every `{expr}` param value (`paramExpressions`, key `<module id>.<param>`, compile id
+ * `xp_<module id>_<param>`, path `<module id>.<param>`).
  * `read(path)` returns the text of `vfx/<path>`; `compile(id, source)` is the shader compiler's
  * `compileVfxModule`. A file that cannot be read or compiled at the host level is left out (the
  * effect then fails validation with "is not loaded") and reported in `errors`.
@@ -267,6 +279,21 @@ export async function loadCustomModules(
         modules.set(id, { path, source, compiled: await compile(id, source) });
       } catch (e) {
         errors.push(`vfx/${path}: cannot compile: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }),
+  );
+  await Promise.all(
+    paramExpressions(doc).map(async ({ moduleId, param, expr }) => {
+      const key = exprKey(moduleId, param);
+      const source = exprModuleSource(expr);
+      try {
+        modules.set(key, {
+          path: key,
+          source,
+          compiled: await compile(exprCompileId(moduleId, param), source),
+        });
+      } catch (e) {
+        errors.push(`${key}: cannot compile: ${e instanceof Error ? e.message : String(e)}`);
       }
     }),
   );

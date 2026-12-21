@@ -76,7 +76,7 @@ export function laneParamSchema(
     },
   ];
   for (const n of nodes(effect))
-    for (const p of n.block.params) if (!p.codegen) decls.push(toDecl(n, p));
+    for (const p of n.block.params) if (!p.codegen && !n.bindings[p.name]) decls.push(toDecl(n, p)); // G2b: bound = no live param
   return defineParams(laneParamsId(laneId), decls);
 }
 
@@ -90,7 +90,7 @@ export function applyLaneParam(effect: ResolvedEffect, id: string, value: ParamV
   const node = nodes(effect).find((n) => n.id === id.slice(0, dot));
   const name = id.slice(dot + 1);
   const p = node?.block.params.find((q) => q.name === name);
-  if (!node || !p || p.codegen) return false;
+  if (!node || !p || p.codegen || node.bindings[name]) return false;
   node.raw[name] = value as number | boolean | string;
   const f =
     p.type === 'bool'

@@ -249,7 +249,7 @@ export async function checkVfxOps(
   return {
     ok: true,
     errors: [],
-    warnings: danglingVfxBindings(self.deps.lanesOf(name), r.def, self.deps.bindings()),
+    warnings: danglingVfxBindings(self.deps.lanesOf(name), r.def, self.deps.bindings(), r.modules),
     effect: pre.doc,
   };
 }
@@ -264,7 +264,7 @@ async function writeAndRebuild(
   await self.deps.sketch.save(VFX_EFFECTS_DIR, text, fileOf(name));
   docOf(self, name).modules = modules;
   self.rev++;
-  const warnings = danglingVfxBindings(self.deps.lanesOf(name), def, self.deps.bindings());
+  const warnings = danglingVfxBindings(self.deps.lanesOf(name), def, self.deps.bindings(), modules);
   for (const w of warnings) self.deps.log('warn', `[vfx] ${w}`);
   const done = settle(await self.deps.rebuild(name, def, modules));
   if (done.status === 'failed')

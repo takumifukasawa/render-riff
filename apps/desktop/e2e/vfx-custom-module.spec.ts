@@ -10,6 +10,8 @@
 //    stack) is read, compiled by the compiler utility and run by the pointcloud lane; an outside
 //    edit of the module file rebuilds the lane; a broken module is a warning with the module
 //    file's line and the lane keeps running the previous build.
+// 3. G2b: a module param given as {expr} (size by life) compiles into the post kernel; the
+//    probe draws the lane's quads after one dispatch and old particles cover more pixels.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
@@ -139,6 +141,73 @@ test('G2a: a custom module between two built-in blocks matches a CPU copy; GPU /
   );
   if (gpuDelta.length > 0) expect(median(gpuDelta)).toBeLessThanOrEqual(0.1);
   expect(median(pipeDelta)).toBeLessThanOrEqual(3);
+});
+
+const GROW = `/* rr-module
+{
+  "doc": "G2b e2e: set the size.",
+  "reads": [],
+  "writes": ["particle.attrib"],
+  "params": { "size": {"type": "float", "default": 0.004, "doc": "Size (m)."} }
+}
+*/
+void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime, float size) {
+    particle.attrib.x = size;
+}
+`;
+const GROW_EXPR = '0.1 * particle.age01';
+
+test('G2b: an {expr} param (size by life) is compiled into the post kernel and shows in the render', async ({
+  hook,
+}) => {
+  test.setTimeout(120_000);
+  const { loadShaderCompiler } = await import('@render-riff/shader-compiler-wasm');
+  const vfx = await import('../../../packages/vfx/src/index');
+  const sc = loadShaderCompiler();
+  const def = {
+    ...structuredClone(vfx.BUILTIN_EFFECTS.get('pointcloud')!),
+    update: [
+      { id: 'age', module: 'AgeAndKill' },
+      { id: 'grow', module: 'grow.glsl', params: { size: { expr: GROW_EXPR } } },
+    ],
+  };
+  // the app's path: module files and expressions through loadCustomModules + compileVfxModule
+  const loaded = await vfx.loadCustomModules(
+    def,
+    async () => GROW,
+    async (id, src) => sc.compileVfxModule(id, src),
+  );
+  expect(loaded.errors).toEqual([]);
+  const eff = vfx.resolveEffect(def, loaded.modules);
+  const shaders = vfx.generateLaneShaders(eff);
+  expect(shaders.post).toContain('xp_grow_size(&pt, &ctx)');
+  expect(shaders.output.kind).toBe('quad');
+  const lifetime = 1;
+  const run = (age: number) =>
+    hook.page.evaluate((spec) => window.__renderRiffTest!.graph.vfxModuleProbe(spec), {
+      post: shaders.post,
+      base: shaders.post,
+      params: [...eff.paramValues],
+      particles: 2048,
+      frames: 1,
+      time: TIME,
+      dt: DT,
+      age,
+      lifetime,
+      render: { code: shaders.render, size: 256, vertsPerParticle: 6 },
+    });
+  const young = await run(0.1);
+  const old = await run(0.8);
+  for (const [r, age] of [
+    [young, 0.1],
+    [old, 0.8],
+  ] as const) {
+    const want = Math.fround(0.1 * Math.fround(Math.fround(age + DT) / lifetime));
+    for (const s of r.sample) expect(Math.abs(s.attrib[0]! - want)).toBeLessThan(1e-6);
+  }
+  console.log(`[g2b] covered px: age 0.1 -> ${young.covered}, age 0.8 -> ${old.covered}`);
+  expect(young.covered!).toBeGreaterThan(100);
+  expect(old.covered!).toBeGreaterThan(4 * young.covered!);
 });
 
 const LIFT = (k: string) => `/* rr-module

@@ -226,4 +226,40 @@ void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime)
       expect(await vfxFileChanged(docs, 'other.glsl', '')).toEqual([]);
     },
   );
+
+  it.skipIf(!existsSync(wasmEntryPath))(
+    'G2b: vfx.check / vfx.apply take {expr} / {bind} param values; a broken expression names <module>.<param>:<column>',
+    async () => {
+      const { docs, rebuilds, saves } = setup({ compile: true });
+      await loadVfxDocs(docs);
+      const size = (value: unknown) => ({
+        op: 'set' as const,
+        path: ['initialize', 'size', 'params', 'size'],
+        value,
+      });
+      const bad = await checkVfxOps(docs, 'mine', [size({ expr: '0.004 * nope' })]);
+      expect(bad.ok).toBe(false);
+      expect(bad.errors).toContain(
+        'vfx/mine.vfx.json: initialize.size.size:9: Unknown variable: nope',
+      );
+      const good = await checkVfxOps(docs, 'mine', [
+        size({ expr: '0.004 + 0.002 * particle.random' }),
+      ]);
+      expect(good).toMatchObject({ ok: true, errors: [] });
+      expect(saves).toEqual([]);
+      const r = await applyVfxOps(docs, 'mine', [size({ bind: 'particle.random' })], 'bind');
+      expect(r).toMatchObject({ status: 'applied', errors: [] });
+      const e = await applyVfxOps(
+        docs,
+        'mine',
+        [size({ expr: '0.004 + 0.002 * particle.random' })],
+        'expr',
+      );
+      expect(e).toMatchObject({ status: 'applied', errors: [] });
+      expect(rebuilds.at(-1)![2]).toBe(1); // the compiled expression goes to the lanes
+      expect(JSON.parse(saves.at(-1)![1]).initialize[2].params.size).toEqual({
+        expr: '0.004 + 0.002 * particle.random',
+      });
+    },
+  );
 });
