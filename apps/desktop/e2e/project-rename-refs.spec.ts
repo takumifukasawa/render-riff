@@ -5,7 +5,7 @@
 //   keeps the user's code under the new name (its Code tab shows it, nothing is re-created under
 //   the old name), the engine keeps the code it APPLIED (never saved) under the new name (PB07),
 //   Undo after the rename undoes the earlier edit only and keeps the new reference;
-// - a lane file with its Code tab open: no question (PB07: the project remembers the new file),
+// - a function file with its Code tab open: no question (PB07: the project remembers the new file),
 //   the tab shows the new name and Save writes the new file (no refused Save, no re-created old
 //   file); the restart half is project-rename-follow.spec.ts;
 // - a rename a reference could not load (a space in a map name) is refused inline, nothing moves;
@@ -33,7 +33,7 @@ const mapOfScene = (text: string) =>
     (e) => (roleDataOf(e) as { map?: string }).map,
   );
 
-test('Rename rewrites references: an SDF map in the open and a second saved scene (not undoable, the applied code moves), a lane file with its Code tab open', async () => {
+test('Rename rewrites references: an SDF map in the open and a second saved scene (not undoable, the applied code moves), a function file with its Code tab open', async () => {
   test.setTimeout(300_000);
   const tmp = mkdtempSync(join(tmpdir(), 'rr-e2e-pb06-'));
   const root = seedSketchRoot(join(tmp, 'show'));
@@ -194,18 +194,18 @@ test('Rename rewrites references: an SDF map in the open and a second saved scen
       .toEqual(['pb06-renamed.glsl']);
     expect(existsSync(join(root, 'sdf', 'pb06-map.glsl'))).toBe(false);
 
-    // ---- a lane file with its Code tab open: the tab follows the new name, Save writes it ----
-    await editor.evaluate(() =>
-      window.__renderRiffTest!.functions!.select('vfx.pointcloud.update'),
-    );
+    // ---- a function file with its Code tab open: the tab follows the new name, Save writes it ----
+    // (G2a: the sample's lane file vfx-pointcloud/update.glsl became a module file; the field's
+    // function file stands in until G2a-2 makes module files editor functions)
+    await editor.evaluate(() => window.__renderRiffTest!.functions!.select('field.fieldUpdate'));
     await expect
       .poll(() =>
-        editor.evaluate(() => window.__renderRiffTest!.functions!.text('vfx.pointcloud.update')),
+        editor.evaluate(() => window.__renderRiffTest!.functions!.text('field.fieldUpdate')),
       )
       .not.toBeNull();
     await crumbRoot.click();
-    await contents.locator('[data-item-folder="vfx-pointcloud"]').dblclick();
-    const lane = contents.locator('[data-file-path="vfx-pointcloud/update.glsl"]');
+    await contents.locator('[data-item-folder="field"]').dblclick();
+    const lane = contents.locator('[data-file-path="field/fieldUpdate.glsl"]');
     await expect(lane).toBeVisible();
     await lane.focus();
     await editor.keyboard.press('F2');
@@ -214,16 +214,15 @@ test('Rename rewrites references: an SDF map in the open and a second saved scen
     // PB07 (Q130): no question any more (the project remembers the file), no session-only warning
     await expect(input).toHaveCount(0);
     await expect(confirm).toHaveCount(0);
-    await expect(status).toContainText(
-      'Renamed vfx-pointcloud/update.glsl to vfx-pointcloud/step.glsl',
-    );
-    expect(existsSync(join(root, 'vfx-pointcloud', 'step.glsl'))).toBe(true);
+    await expect(status).toContainText('Renamed field/fieldUpdate.glsl to field/step.glsl');
+    expect(existsSync(join(root, 'field', 'step.glsl'))).toBe(true);
     await expect
-      .poll(async () => (await fnList()).find((f) => f.id === 'vfx.pointcloud.update')?.file)
+      .poll(async () => (await fnList()).find((f) => f.id === 'field.fieldUpdate')?.file)
       .toBe('step.glsl');
-    await expect(
-      editor.locator('[data-function-id="vfx.pointcloud.update"]').first(),
-    ).toHaveAttribute('data-tip', /vfx-pointcloud\/step\.glsl/);
+    await expect(editor.locator('[data-function-id="field.fieldUpdate"]').first()).toHaveAttribute(
+      'data-tip',
+      /field\/step\.glsl/,
+    );
     // Save writes the NEW file: no refusal, nothing written back under the old name
     const marker = '// pb06-saved-under-the-new-name\n';
     await editor.locator('.cm-content').click();
@@ -231,15 +230,15 @@ test('Rename rewrites references: an SDF map in the open and a second saved scen
     await editor.keyboard.insertText(
       marker +
         (await editor.evaluate(() =>
-          window.__renderRiffTest!.functions!.text('vfx.pointcloud.update')!,
+          window.__renderRiffTest!.functions!.text('field.fieldUpdate')!,
         )),
     );
     await editor.keyboard.press('Meta+s');
     await expect(editor.locator('[data-slot="notice"]')).toHaveText('Saved');
     await expect
-      .poll(() => readFileSync(join(root, 'vfx-pointcloud', 'step.glsl'), 'utf8'))
+      .poll(() => readFileSync(join(root, 'field', 'step.glsl'), 'utf8'))
       .toContain('pb06-saved-under-the-new-name');
-    expect(existsSync(join(root, 'vfx-pointcloud', 'update.glsl'))).toBe(false);
+    expect(existsSync(join(root, 'field', 'fieldUpdate.glsl'))).toBe(false);
   } finally {
     await app?.close();
     rmSync(tmp, { recursive: true, force: true });
