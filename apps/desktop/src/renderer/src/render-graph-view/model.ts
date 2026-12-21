@@ -328,7 +328,13 @@ export function buildGraphViewModel(json: HostGraphJSON, opts: ModelOptions = {}
       };
     });
     const hasCompute = p.phases?.includes('compute') ?? false;
-    const computeRan = hasCompute && p.enabled && !p.failed && notes.gpuAvailable;
+    // compute/<pass> keeps its last label mean: show it only while some view runs the pass
+    const computeRan =
+      hasCompute &&
+      p.enabled &&
+      !p.failed &&
+      notes.gpuAvailable &&
+      views.some((c) => c.state === 'ran');
     return {
       index,
       name: p.name,
