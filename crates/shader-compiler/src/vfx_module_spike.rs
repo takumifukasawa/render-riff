@@ -85,7 +85,7 @@ pub fn compile_vfx_module(id: &str, src: &str) -> ModuleCompile {
     let prefix = module_prefix(id);
     let entry = format!("{prefix}{MODULE_ENTRY}");
     let mut params = Vec::new();
-    let mut fail = |diagnostics| ModuleCompile {
+    let fail = |diagnostics| ModuleCompile {
         wgsl: None,
         entry: entry.clone(),
         params: Vec::new(),
