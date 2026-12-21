@@ -11,6 +11,8 @@ import {
   buildPipeline,
   type CaptureTextures,
   type FrameTargets,
+  type PipelineError,
+  type ShaderMessage,
   type SharedUse,
 } from '@render-riff/gpu-pass';
 import {
@@ -273,10 +275,25 @@ export interface LaneDrawFormats {
 }
 
 /** A rebuilt lane failed: `errors` has one entry per kernel, `<kernel>: <line>:<col> <message>`. */
-export type LaneBuildError = Error & { errors: string[] };
+/**
+ * `kernels`: the raw result of every pipeline that failed (G2c: the stage-1 apply maps the post
+ * kernel's WebGPU messages back to the user's text itself).
+ */
+export type LaneBuildError = Error & { errors: string[]; kernels: LaneKernelFailure[] };
 
-function laneBuildError(laneId: string, errors: string[]): LaneBuildError {
-  return Object.assign(new Error(`lane ${laneId}: ${errors.join(' | ')}`), { errors });
+/** One failed pipeline of a lane build (`buildPipeline`'s messages and pipeline error). */
+export interface LaneKernelFailure {
+  name: string;
+  messages: readonly ShaderMessage[];
+  pipelineError: PipelineError | null;
+}
+
+function laneBuildError(
+  laneId: string,
+  errors: string[],
+  kernels: LaneKernelFailure[],
+): LaneBuildError {
+  return Object.assign(new Error(`lane ${laneId}: ${errors.join(' | ')}`), { errors, kernels });
 }
 
 /** The per-kernel messages of a failed build (`[message]` for any other error). */
@@ -378,7 +395,10 @@ export async function createLaneGpuAsync(
   );
   if (errors.length > 0) {
     disposeLaneGpu(self);
-    throw laneBuildError(effect.def.id, errors);
+    const kernels = [...done, ...trailDone, ...drawn].flatMap(({ name, r }) =>
+      r.ok ? [] : [{ name, messages: r.messages, pipelineError: r.pipelineError ?? null }],
+    );
+    throw laneBuildError(effect.def.id, errors, kernels);
   }
   const p = (name: string) => {
     const b = done.find((d) => d.name === name)!.r;

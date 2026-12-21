@@ -2,22 +2,22 @@
 // Node-only test: loads the shader-compiler WASM, whose loader needs Node types.
 import { describe, expect, it } from 'vitest';
 import { loadShaderCompiler } from '@render-riff/shader-compiler-wasm';
+import { accelerationModuleSource } from '@render-riff/vfx';
 import defaultGlsl from './acceleration-default.glsl?raw';
-import defaultWgsl from './acceleration-default.wgsl?raw';
 import altGlsl from './acceleration-alt.glsl?raw';
-import altWgsl from './acceleration-alt.wgsl?raw';
+import defaultModule from './free-acceleration-default.json';
 
-const REGEN = 'Regenerate: node --experimental-strip-types scripts/gen-engine-fixtures.ts';
+const REGEN = 'Regenerate: npx tsx scripts/gen-engine-fixtures.ts';
 
-describe('engine WGSL fixtures', () => {
+describe('engine fixtures (G2c: the built-in free-particles module)', () => {
   const sc = loadShaderCompiler();
-  it.each([
-    ['acceleration-default', defaultGlsl, defaultWgsl],
-    ['acceleration-alt', altGlsl, altWgsl],
-  ])('%s.wgsl matches the compiler output', (name, glsl, wgsl) => {
-    const r = sc.compile(glsl);
+  it('free-acceleration-default.json is the compiler output for acceleration-default.glsl', () => {
+    const r = sc.compileVfxModule('acceleration', accelerationModuleSource(defaultGlsl));
     expect(r.diagnostics).toEqual([]);
-    const header = `// GENERATED from ${name}.glsl by scripts/gen-engine-fixtures.ts. Do not edit.\n`;
-    expect(wgsl, REGEN).toBe(header + r.wgsl);
+    expect(JSON.parse(JSON.stringify(r)), REGEN).toEqual(defaultModule);
+  });
+
+  it('acceleration-alt.glsl compiles as a module too', () => {
+    expect(sc.compileVfxModule('acceleration', accelerationModuleSource(altGlsl)).ok).toBe(true);
   });
 });

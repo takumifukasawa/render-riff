@@ -1,6 +1,11 @@
 // Controller + real Engine (fake WebGPU, manual frames): the revision bookkeeping
-// across both, with a fake compiler host.
-import { describe, expect, it } from 'vitest';
+// across both, with a fake compiler host. G2c: the "WGSL" is the freeParticles lane's post kernel
+// (the built-in one + the text as a marker comment, so each revision's kernel is told apart).
+import { describe, expect, it, vi } from 'vitest';
+import { generateLaneShaders, type CompiledVfxModule } from '@render-riff/vfx';
+import { resolveFreeEffect } from '../host/free-particles-apply';
+import defaultGlsl from '../fixtures/acceleration-default.glsl?raw';
+import defaultModule from '../fixtures/free-acceleration-default.json';
 import type { CompileRequest, CompileResponse } from '../../../shared/compiler-protocol';
 import {
   createEngine,
@@ -13,7 +18,26 @@ import {
 import { fakeFrames, fakeGpu } from '../engine/testing/fake-gpu';
 import { createApplyController } from './apply-controller';
 
-const INITIAL = '/* initial compute */';
+vi.stubGlobal('GPUBufferUsage', {
+  MAP_READ: 1,
+  COPY_SRC: 4,
+  COPY_DST: 8,
+  UNIFORM: 64,
+  STORAGE: 128,
+  INDIRECT: 256,
+  QUERY_RESOLVE: 512,
+});
+vi.stubGlobal('GPUShaderStage', { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 });
+vi.stubGlobal('GPUMapMode', { READ: 1 });
+vi.stubGlobal('GPUTextureUsage', { COPY_DST: 2, TEXTURE_BINDING: 4 });
+
+const effect = (() => {
+  const r = resolveFreeEffect(defaultGlsl, defaultModule as unknown as CompiledVfxModule);
+  if (!r.ok) throw new Error(r.errors.join('\n'));
+  return r.effect;
+})();
+const INITIAL = generateLaneShaders(effect).post;
+const kernel = (code: string) => `${INITIAL}\n${code}`;
 const quiet = { log: () => {}, warn: () => {}, error: () => {}, info: () => {} };
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
@@ -26,7 +50,7 @@ function respond(req: CompileRequest): CompileResponse {
     revision: req.revision,
     result: {
       ok: !bad,
-      wgsl: bad ? null : req.code,
+      wgsl: bad ? null : kernel(req.code),
       map: [],
       diagnostics: bad ? [{ stage: 'parse', message: 'nope', location: null }] : [],
       assembledGlsl: '',
@@ -42,8 +66,7 @@ async function setup() {
   const g = fakeGpu();
   const f = fakeFrames();
   const engine = createEngine({
-    initialComputeWgsl: INITIAL,
-    particleCount: 1000,
+    initialLane: { effect, post: null },
     gpu: g.gpu,
     requestFrame: f.requestFrame,
     cancelFrame: f.cancelFrame,
@@ -53,21 +76,25 @@ async function setup() {
   startEngine(engine);
   const ctl = createApplyController({
     compile: async (req) => respond(req),
-    applyCompute: (wgsl, revision) => applyComputeEngine(engine, wgsl, revision),
+    applyCompute: (wgsl, revision) => applyComputeEngine(engine, { effect, post: wgsl }, revision),
     supersede: (revision) => supersedeEngine(engine, 'compute', revision),
     onDiagnostics: () => {},
     sketchPath: 'default',
     displayPath: 'sketches/default/acceleration.glsl',
     log: quiet,
   });
-  const lastCompute = () => g.computeSetPipeline.at(-1) as { code: string } | undefined;
+  /** The last post kernel a lane step used (only post holds the module functions). */
+  const lastCompute = () =>
+    (g.computeSetPipeline as { code: string }[])
+      .filter((p) => p.code.includes('vm_acceleration_module'))
+      .at(-1);
   return { g, f, engine, ctl, lastCompute };
 }
 
 describe('apply controller + engine', () => {
   it('older good then newer bad: the superseded good revision never goes live', async () => {
     const { g, f, engine, ctl, lastCompute } = await setup();
-    const open = g.gate('/* A */');
+    const open = g.gate(kernel('/* A */'));
     const a = ctl.apply('/* A */');
     await flush(); // A compiled, building in the engine
     const b = await ctl.apply('BAD');
@@ -101,7 +128,7 @@ describe('apply controller + engine', () => {
     await flush();
     f.tick();
     expect((await c).status).toBe('applied');
-    expect(lastCompute()?.code).toBe('/* C */');
+    expect(lastCompute()?.code).toBe(kernel('/* C */'));
     expect(getStatsEngine(engine).computeRevision).toBe(2);
   });
 });

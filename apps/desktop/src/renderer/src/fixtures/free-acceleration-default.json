@@ -1,0 +1,3327 @@
+{
+  "ok": true,
+  "wgsl": "var<private> vm_acceleration_time: f32;\nvar<private> vm_acceleration_deltaTime: f32;\nvar<private> vm_acceleration_timelineTime: f32;\nvar<private> vm_acceleration_timelineDeltaTime: f32;\nvar<private> vm_acceleration_resolution: vec2<f32>;\nvar<private> vm_acceleration_audio: array<f32, 8>;\nvar<private> vm_acceleration_midi: array<f32, 16>;\n\nfn vm_acceleration_acceleration(position: vec3<f32>, velocity: vec3<f32>, time: f32) -> vec3<f32> {\n    var position_1: vec3<f32>;\n    var velocity_1: vec3<f32>;\n    var time_1: f32;\n    var toCenter: vec3<f32>;\n    var swirl: vec3<f32>;\n    var flow: vec3<f32>;\n\n    position_1 = position;\n    velocity_1 = velocity;\n    time_1 = time;\n    let _e13 = position_1;\n    toCenter = (-(_e13) * 1.5f);\n    let _e22 = position_1;\n    swirl = (cross(vec3<f32>(0f, 1f, 0f), _e22) * 1.2f);\n    let _e27 = position_1;\n    let _e31 = time_1;\n    let _e34 = position_1;\n    let _e38 = time_1;\n    let _e43 = position_1;\n    let _e47 = time_1;\n    flow = vec3<f32>(sin(((_e27.y * 3f) + _e31)), sin(((_e34.z * 3f) + (_e38 * 1.3f))), sin(((_e43.x * 3f) + (_e47 * 0.7f))));\n    let _e54 = toCenter;\n    let _e55 = swirl;\n    let _e56 = velocity_1;\n    let _e61 = flow;\n    return ((_e54 + ((_e55 - _e56) * 0.6f)) + _e61);\n}\n\nfn vm_acceleration_rrFreeClock(t: f32, dt: f32) {\n    var t_1: f32;\n    var dt_1: f32;\n\n    t_1 = t;\n    dt_1 = dt;\n    let _e11 = t_1;\n    vm_acceleration_time = _e11;\n    let _e12 = dt_1;\n    vm_acceleration_deltaTime = _e12;\n    let _e13 = t_1;\n    vm_acceleration_timelineTime = _e13;\n    let _e14 = dt_1;\n    vm_acceleration_timelineDeltaTime = _e14;\n    return;\n}\n\nfn vm_acceleration_module(particle: ptr<function, Particle>, ctx: ptr<function, Ctx>, time_2: f32, deltaTime: f32) {\n    var time_3: f32;\n    var deltaTime_1: f32;\n    var v0_: vec3<f32>;\n    var p0_: vec3<f32>;\n    var dv: vec3<f32>;\n\n    time_3 = time_2;\n    deltaTime_1 = deltaTime;\n    let _e13 = time_3;\n    let _e14 = deltaTime_1;\n    vm_acceleration_rrFreeClock(_e13, _e14);\n    let _e15 = (*particle);\n    v0_ = _e15.velocity.xyz;\n    let _e19 = (*particle);\n    let _e22 = v0_;\n    let _e23 = deltaTime_1;\n    p0_ = (_e19.position.xyz - (_e22 * _e23));\n    let _e27 = p0_;\n    let _e28 = v0_;\n    let _e29 = time_3;\n    let _e30 = vm_acceleration_acceleration(_e27, _e28, _e29);\n    let _e31 = deltaTime_1;\n    dv = (_e30 * _e31);\n    let _e35 = (*particle).velocity;\n    let _e37 = v0_;\n    let _e38 = dv;\n    let _e39 = (_e37 + _e38);\n    (*particle).velocity.x = _e39.x;\n    (*particle).velocity.y = _e39.y;\n    (*particle).velocity.z = _e39.z;\n    let _e47 = (*particle).position;\n    let _e49 = (*particle);\n    let _e52 = dv;\n    let _e53 = deltaTime_1;\n    let _e55 = (_e49.position.xyz + (_e52 * _e53));\n    (*particle).position.x = _e55.x;\n    (*particle).position.y = _e55.y;\n    (*particle).position.z = _e55.z;\n    return;\n}\n",
+  "entry": "vm_acceleration_module",
+  "declaration": {
+    "doc": "Free particles: acceleration(position, velocity, time) in m/s^2, the stage-1 function. Globals as in stage 1: time, deltaTime, timelineTime, timelineDeltaTime (= the lane clock), resolution, audio[8], midi[16] (0 until the host feeds them).",
+    "reads": ["particle.position", "particle.velocity"],
+    "writes": ["particle.position", "particle.velocity"],
+    "params": [],
+    "user": []
+  },
+  "args": [],
+  "map": [
+    {
+      "wgslBytes": { "start": 0, "end": 39 },
+      "wgslUtf16": { "start": 0, "end": 39 },
+      "kind": "global",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 389, "end": 393 },
+        "utf16": { "start": 389, "end": 393 },
+        "assembledBytes": { "start": 1020, "end": 1024 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 40, "end": 84 },
+      "wgslUtf16": { "start": 40, "end": 84 },
+      "kind": "global",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 401, "end": 410 },
+        "utf16": { "start": 401, "end": 410 },
+        "assembledBytes": { "start": 1032, "end": 1041 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 85, "end": 132 },
+      "wgslUtf16": { "start": 85, "end": 132 },
+      "kind": "global",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 418, "end": 430 },
+        "utf16": { "start": 418, "end": 430 },
+        "assembledBytes": { "start": 1049, "end": 1061 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 133, "end": 185 },
+      "wgslUtf16": { "start": 133, "end": 185 },
+      "kind": "global",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 438, "end": 455 },
+        "utf16": { "start": 438, "end": 455 },
+        "assembledBytes": { "start": 1069, "end": 1086 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 186, "end": 237 },
+      "wgslUtf16": { "start": 186, "end": 237 },
+      "kind": "global",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 462, "end": 472 },
+        "utf16": { "start": 462, "end": 472 },
+        "assembledBytes": { "start": 1093, "end": 1103 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 238, "end": 288 },
+      "wgslUtf16": { "start": 238, "end": 288 },
+      "kind": "global",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 480, "end": 488 },
+        "utf16": { "start": 480, "end": 488 },
+        "assembledBytes": { "start": 1111, "end": 1119 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 289, "end": 339 },
+      "wgslUtf16": { "start": 289, "end": 339 },
+      "kind": "global",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 496, "end": 504 },
+        "utf16": { "start": 496, "end": 504 },
+        "assembledBytes": { "start": 1127, "end": 1135 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 445, "end": 471 },
+      "wgslUtf16": { "start": 445, "end": 471 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 984, "end": 992 },
+        "utf16": { "start": 984, "end": 992 },
+        "assembledBytes": { "start": 1615, "end": 1623 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 476, "end": 502 },
+      "wgslUtf16": { "start": 476, "end": 502 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 999, "end": 1007 },
+        "utf16": { "start": 999, "end": 1007 },
+        "assembledBytes": { "start": 1630, "end": 1638 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 507, "end": 523 },
+      "wgslUtf16": { "start": 507, "end": 523 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1015, "end": 1019 },
+        "utf16": { "start": 1015, "end": 1019 },
+        "assembledBytes": { "start": 1646, "end": 1650 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 528, "end": 552 },
+      "wgslUtf16": { "start": 528, "end": 552 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1032, "end": 1058 },
+        "utf16": { "start": 1032, "end": 1058 },
+        "assembledBytes": { "start": 1663, "end": 1689 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 557, "end": 578 },
+      "wgslUtf16": { "start": 557, "end": 578 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1069, "end": 1119 },
+        "utf16": { "start": 1069, "end": 1119 },
+        "assembledBytes": { "start": 1700, "end": 1750 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 583, "end": 603 },
+      "wgslUtf16": { "start": 583, "end": 603 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1130, "end": 1273 },
+        "utf16": { "start": 1130, "end": 1273 },
+        "assembledBytes": { "start": 1761, "end": 1904 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 609, "end": 619 },
+      "wgslUtf16": { "start": 609, "end": 619 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 984, "end": 992 },
+        "utf16": { "start": 984, "end": 992 },
+        "assembledBytes": { "start": 1615, "end": 1623 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 622, "end": 630 },
+      "wgslUtf16": { "start": 622, "end": 630 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 984, "end": 992 },
+        "utf16": { "start": 984, "end": 992 },
+        "assembledBytes": { "start": 1615, "end": 1623 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 609, "end": 631 },
+      "wgslUtf16": { "start": 609, "end": 631 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 984, "end": 992 },
+        "utf16": { "start": 984, "end": 992 },
+        "assembledBytes": { "start": 1615, "end": 1623 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 636, "end": 646 },
+      "wgslUtf16": { "start": 636, "end": 646 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 999, "end": 1007 },
+        "utf16": { "start": 999, "end": 1007 },
+        "assembledBytes": { "start": 1630, "end": 1638 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 649, "end": 657 },
+      "wgslUtf16": { "start": 649, "end": 657 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 999, "end": 1007 },
+        "utf16": { "start": 999, "end": 1007 },
+        "assembledBytes": { "start": 1630, "end": 1638 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 636, "end": 658 },
+      "wgslUtf16": { "start": 636, "end": 658 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 999, "end": 1007 },
+        "utf16": { "start": 999, "end": 1007 },
+        "assembledBytes": { "start": 1630, "end": 1638 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 663, "end": 669 },
+      "wgslUtf16": { "start": 663, "end": 669 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1015, "end": 1019 },
+        "utf16": { "start": 1015, "end": 1019 },
+        "assembledBytes": { "start": 1646, "end": 1650 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 672, "end": 676 },
+      "wgslUtf16": { "start": 672, "end": 676 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1015, "end": 1019 },
+        "utf16": { "start": 1015, "end": 1019 },
+        "assembledBytes": { "start": 1646, "end": 1650 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 663, "end": 677 },
+      "wgslUtf16": { "start": 663, "end": 677 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1015, "end": 1019 },
+        "utf16": { "start": 1015, "end": 1019 },
+        "assembledBytes": { "start": 1646, "end": 1650 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 693, "end": 703 },
+      "wgslUtf16": { "start": 693, "end": 703 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 984, "end": 992 },
+        "utf16": { "start": 984, "end": 992 },
+        "assembledBytes": { "start": 1615, "end": 1623 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 693, "end": 703 },
+      "wgslUtf16": { "start": 693, "end": 703 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1044, "end": 1052 },
+        "utf16": { "start": 1044, "end": 1052 },
+        "assembledBytes": { "start": 1675, "end": 1683 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 682, "end": 704 },
+      "wgslUtf16": { "start": 682, "end": 704 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1044, "end": 1052 },
+        "utf16": { "start": 1044, "end": 1052 },
+        "assembledBytes": { "start": 1675, "end": 1683 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 682, "end": 704 },
+      "wgslUtf16": { "start": 682, "end": 704 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1043, "end": 1052 },
+        "utf16": { "start": 1043, "end": 1052 },
+        "assembledBytes": { "start": 1674, "end": 1683 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 709, "end": 717 },
+      "wgslUtf16": { "start": 709, "end": 717 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1032, "end": 1058 },
+        "utf16": { "start": 1032, "end": 1058 },
+        "assembledBytes": { "start": 1663, "end": 1689 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 723, "end": 727 },
+      "wgslUtf16": { "start": 723, "end": 727 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1044, "end": 1052 },
+        "utf16": { "start": 1044, "end": 1052 },
+        "assembledBytes": { "start": 1675, "end": 1683 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 721, "end": 728 },
+      "wgslUtf16": { "start": 721, "end": 728 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1043, "end": 1052 },
+        "utf16": { "start": 1043, "end": 1052 },
+        "assembledBytes": { "start": 1674, "end": 1683 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 731, "end": 735 },
+      "wgslUtf16": { "start": 731, "end": 735 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1055, "end": 1058 },
+        "utf16": { "start": 1055, "end": 1058 },
+        "assembledBytes": { "start": 1686, "end": 1689 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 720, "end": 736 },
+      "wgslUtf16": { "start": 720, "end": 736 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1043, "end": 1058 },
+        "utf16": { "start": 1043, "end": 1058 },
+        "assembledBytes": { "start": 1674, "end": 1689 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 709, "end": 737 },
+      "wgslUtf16": { "start": 709, "end": 737 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1032, "end": 1058 },
+        "utf16": { "start": 1032, "end": 1058 },
+        "assembledBytes": { "start": 1663, "end": 1689 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 753, "end": 763 },
+      "wgslUtf16": { "start": 753, "end": 763 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 984, "end": 992 },
+        "utf16": { "start": 984, "end": 992 },
+        "assembledBytes": { "start": 1615, "end": 1623 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 753, "end": 763 },
+      "wgslUtf16": { "start": 753, "end": 763 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1104, "end": 1112 },
+        "utf16": { "start": 1104, "end": 1112 },
+        "assembledBytes": { "start": 1735, "end": 1743 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 742, "end": 764 },
+      "wgslUtf16": { "start": 742, "end": 764 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1104, "end": 1112 },
+        "utf16": { "start": 1104, "end": 1112 },
+        "assembledBytes": { "start": 1735, "end": 1743 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 742, "end": 764 },
+      "wgslUtf16": { "start": 742, "end": 764 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1083, "end": 1112 },
+        "utf16": { "start": 1083, "end": 1112 },
+        "assembledBytes": { "start": 1714, "end": 1743 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 769, "end": 774 },
+      "wgslUtf16": { "start": 769, "end": 774 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1069, "end": 1119 },
+        "utf16": { "start": 1069, "end": 1119 },
+        "assembledBytes": { "start": 1700, "end": 1750 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 794, "end": 796 },
+      "wgslUtf16": { "start": 794, "end": 796 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1088, "end": 1091 },
+        "utf16": { "start": 1088, "end": 1091 },
+        "assembledBytes": { "start": 1719, "end": 1722 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 798, "end": 800 },
+      "wgslUtf16": { "start": 798, "end": 800 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1093, "end": 1096 },
+        "utf16": { "start": 1093, "end": 1096 },
+        "assembledBytes": { "start": 1724, "end": 1727 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 802, "end": 804 },
+      "wgslUtf16": { "start": 802, "end": 804 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1098, "end": 1101 },
+        "utf16": { "start": 1098, "end": 1101 },
+        "assembledBytes": { "start": 1729, "end": 1732 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 784, "end": 805 },
+      "wgslUtf16": { "start": 784, "end": 805 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1083, "end": 1102 },
+        "utf16": { "start": 1083, "end": 1102 },
+        "assembledBytes": { "start": 1714, "end": 1733 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 807, "end": 811 },
+      "wgslUtf16": { "start": 807, "end": 811 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1104, "end": 1112 },
+        "utf16": { "start": 1104, "end": 1112 },
+        "assembledBytes": { "start": 1735, "end": 1743 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 815, "end": 819 },
+      "wgslUtf16": { "start": 815, "end": 819 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1116, "end": 1119 },
+        "utf16": { "start": 1116, "end": 1119 },
+        "assembledBytes": { "start": 1747, "end": 1750 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 777, "end": 820 },
+      "wgslUtf16": { "start": 777, "end": 820 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1077, "end": 1119 },
+        "utf16": { "start": 1077, "end": 1119 },
+        "assembledBytes": { "start": 1708, "end": 1750 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 769, "end": 821 },
+      "wgslUtf16": { "start": 769, "end": 821 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1069, "end": 1119 },
+        "utf16": { "start": 1069, "end": 1119 },
+        "assembledBytes": { "start": 1700, "end": 1750 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 837, "end": 847 },
+      "wgslUtf16": { "start": 837, "end": 847 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 984, "end": 992 },
+        "utf16": { "start": 984, "end": 992 },
+        "assembledBytes": { "start": 1615, "end": 1623 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 837, "end": 847 },
+      "wgslUtf16": { "start": 837, "end": 847 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1155, "end": 1163 },
+        "utf16": { "start": 1155, "end": 1163 },
+        "assembledBytes": { "start": 1786, "end": 1794 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 826, "end": 848 },
+      "wgslUtf16": { "start": 826, "end": 848 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1155, "end": 1163 },
+        "utf16": { "start": 1155, "end": 1163 },
+        "assembledBytes": { "start": 1786, "end": 1794 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 826, "end": 848 },
+      "wgslUtf16": { "start": 826, "end": 848 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1155, "end": 1165 },
+        "utf16": { "start": 1155, "end": 1165 },
+        "assembledBytes": { "start": 1786, "end": 1796 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 864, "end": 870 },
+      "wgslUtf16": { "start": 864, "end": 870 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1015, "end": 1019 },
+        "utf16": { "start": 1015, "end": 1019 },
+        "assembledBytes": { "start": 1646, "end": 1650 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 864, "end": 870 },
+      "wgslUtf16": { "start": 864, "end": 870 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1174, "end": 1178 },
+        "utf16": { "start": 1174, "end": 1178 },
+        "assembledBytes": { "start": 1805, "end": 1809 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 853, "end": 871 },
+      "wgslUtf16": { "start": 853, "end": 871 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1174, "end": 1178 },
+        "utf16": { "start": 1174, "end": 1178 },
+        "assembledBytes": { "start": 1805, "end": 1809 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 887, "end": 897 },
+      "wgslUtf16": { "start": 887, "end": 897 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 984, "end": 992 },
+        "utf16": { "start": 984, "end": 992 },
+        "assembledBytes": { "start": 1615, "end": 1623 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 887, "end": 897 },
+      "wgslUtf16": { "start": 887, "end": 897 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1193, "end": 1201 },
+        "utf16": { "start": 1193, "end": 1201 },
+        "assembledBytes": { "start": 1824, "end": 1832 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 876, "end": 898 },
+      "wgslUtf16": { "start": 876, "end": 898 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1193, "end": 1201 },
+        "utf16": { "start": 1193, "end": 1201 },
+        "assembledBytes": { "start": 1824, "end": 1832 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 853, "end": 898 },
+      "wgslUtf16": { "start": 853, "end": 898 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1163, "end": 1203 },
+        "utf16": { "start": 1163, "end": 1203 },
+        "assembledBytes": { "start": 1794, "end": 1834 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 914, "end": 920 },
+      "wgslUtf16": { "start": 914, "end": 920 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1015, "end": 1019 },
+        "utf16": { "start": 1015, "end": 1019 },
+        "assembledBytes": { "start": 1646, "end": 1650 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 914, "end": 920 },
+      "wgslUtf16": { "start": 914, "end": 920 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1212, "end": 1216 },
+        "utf16": { "start": 1212, "end": 1216 },
+        "assembledBytes": { "start": 1843, "end": 1847 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 903, "end": 921 },
+      "wgslUtf16": { "start": 903, "end": 921 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1212, "end": 1216 },
+        "utf16": { "start": 1212, "end": 1216 },
+        "assembledBytes": { "start": 1843, "end": 1847 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 903, "end": 921 },
+      "wgslUtf16": { "start": 903, "end": 921 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1201, "end": 1216 },
+        "utf16": { "start": 1201, "end": 1216 },
+        "assembledBytes": { "start": 1832, "end": 1847 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 937, "end": 947 },
+      "wgslUtf16": { "start": 937, "end": 947 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 984, "end": 992 },
+        "utf16": { "start": 984, "end": 992 },
+        "assembledBytes": { "start": 1615, "end": 1623 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 937, "end": 947 },
+      "wgslUtf16": { "start": 937, "end": 947 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1237, "end": 1245 },
+        "utf16": { "start": 1237, "end": 1245 },
+        "assembledBytes": { "start": 1868, "end": 1876 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 926, "end": 948 },
+      "wgslUtf16": { "start": 926, "end": 948 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1237, "end": 1245 },
+        "utf16": { "start": 1237, "end": 1245 },
+        "assembledBytes": { "start": 1868, "end": 1876 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 926, "end": 948 },
+      "wgslUtf16": { "start": 926, "end": 948 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1201, "end": 1247 },
+        "utf16": { "start": 1201, "end": 1247 },
+        "assembledBytes": { "start": 1832, "end": 1878 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 964, "end": 970 },
+      "wgslUtf16": { "start": 964, "end": 970 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1015, "end": 1019 },
+        "utf16": { "start": 1015, "end": 1019 },
+        "assembledBytes": { "start": 1646, "end": 1650 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 964, "end": 970 },
+      "wgslUtf16": { "start": 964, "end": 970 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1256, "end": 1260 },
+        "utf16": { "start": 1256, "end": 1260 },
+        "assembledBytes": { "start": 1887, "end": 1891 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 953, "end": 971 },
+      "wgslUtf16": { "start": 953, "end": 971 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1256, "end": 1260 },
+        "utf16": { "start": 1256, "end": 1260 },
+        "assembledBytes": { "start": 1887, "end": 1891 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 953, "end": 971 },
+      "wgslUtf16": { "start": 953, "end": 971 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1245, "end": 1260 },
+        "utf16": { "start": 1245, "end": 1260 },
+        "assembledBytes": { "start": 1876, "end": 1891 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 976, "end": 980 },
+      "wgslUtf16": { "start": 976, "end": 980 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1130, "end": 1273 },
+        "utf16": { "start": 1130, "end": 1273 },
+        "assembledBytes": { "start": 1761, "end": 1904 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 999, "end": 1003 },
+      "wgslUtf16": { "start": 999, "end": 1003 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1155, "end": 1163 },
+        "utf16": { "start": 1155, "end": 1163 },
+        "assembledBytes": { "start": 1786, "end": 1794 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 999, "end": 1005 },
+      "wgslUtf16": { "start": 999, "end": 1005 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1163, "end": 1165 },
+        "utf16": { "start": 1163, "end": 1165 },
+        "assembledBytes": { "start": 1794, "end": 1796 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1008, "end": 1010 },
+      "wgslUtf16": { "start": 1008, "end": 1010 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1168, "end": 1171 },
+        "utf16": { "start": 1168, "end": 1171 },
+        "assembledBytes": { "start": 1799, "end": 1802 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 998, "end": 1011 },
+      "wgslUtf16": { "start": 998, "end": 1011 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1163, "end": 1171 },
+        "utf16": { "start": 1163, "end": 1171 },
+        "assembledBytes": { "start": 1794, "end": 1802 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1014, "end": 1018 },
+      "wgslUtf16": { "start": 1014, "end": 1018 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1174, "end": 1178 },
+        "utf16": { "start": 1174, "end": 1178 },
+        "assembledBytes": { "start": 1805, "end": 1809 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 997, "end": 1019 },
+      "wgslUtf16": { "start": 997, "end": 1019 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1163, "end": 1178 },
+        "utf16": { "start": 1163, "end": 1178 },
+        "assembledBytes": { "start": 1794, "end": 1809 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1028, "end": 1032 },
+      "wgslUtf16": { "start": 1028, "end": 1032 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1193, "end": 1201 },
+        "utf16": { "start": 1193, "end": 1201 },
+        "assembledBytes": { "start": 1824, "end": 1832 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1028, "end": 1034 },
+      "wgslUtf16": { "start": 1028, "end": 1034 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1201, "end": 1203 },
+        "utf16": { "start": 1201, "end": 1203 },
+        "assembledBytes": { "start": 1832, "end": 1834 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1037, "end": 1039 },
+      "wgslUtf16": { "start": 1037, "end": 1039 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1206, "end": 1209 },
+        "utf16": { "start": 1206, "end": 1209 },
+        "assembledBytes": { "start": 1837, "end": 1840 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1027, "end": 1040 },
+      "wgslUtf16": { "start": 1027, "end": 1040 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1201, "end": 1209 },
+        "utf16": { "start": 1201, "end": 1209 },
+        "assembledBytes": { "start": 1832, "end": 1840 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1044, "end": 1048 },
+      "wgslUtf16": { "start": 1044, "end": 1048 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1212, "end": 1216 },
+        "utf16": { "start": 1212, "end": 1216 },
+        "assembledBytes": { "start": 1843, "end": 1847 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1051, "end": 1055 },
+      "wgslUtf16": { "start": 1051, "end": 1055 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1219, "end": 1222 },
+        "utf16": { "start": 1219, "end": 1222 },
+        "assembledBytes": { "start": 1850, "end": 1853 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1043, "end": 1056 },
+      "wgslUtf16": { "start": 1043, "end": 1056 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1212, "end": 1222 },
+        "utf16": { "start": 1212, "end": 1222 },
+        "assembledBytes": { "start": 1843, "end": 1853 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1026, "end": 1057 },
+      "wgslUtf16": { "start": 1026, "end": 1057 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1201, "end": 1222 },
+        "utf16": { "start": 1201, "end": 1222 },
+        "assembledBytes": { "start": 1832, "end": 1853 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1066, "end": 1070 },
+      "wgslUtf16": { "start": 1066, "end": 1070 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1237, "end": 1245 },
+        "utf16": { "start": 1237, "end": 1245 },
+        "assembledBytes": { "start": 1868, "end": 1876 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1066, "end": 1072 },
+      "wgslUtf16": { "start": 1066, "end": 1072 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1245, "end": 1247 },
+        "utf16": { "start": 1245, "end": 1247 },
+        "assembledBytes": { "start": 1876, "end": 1878 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1075, "end": 1077 },
+      "wgslUtf16": { "start": 1075, "end": 1077 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1250, "end": 1253 },
+        "utf16": { "start": 1250, "end": 1253 },
+        "assembledBytes": { "start": 1881, "end": 1884 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1065, "end": 1078 },
+      "wgslUtf16": { "start": 1065, "end": 1078 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1245, "end": 1253 },
+        "utf16": { "start": 1245, "end": 1253 },
+        "assembledBytes": { "start": 1876, "end": 1884 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1082, "end": 1086 },
+      "wgslUtf16": { "start": 1082, "end": 1086 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1256, "end": 1260 },
+        "utf16": { "start": 1256, "end": 1260 },
+        "assembledBytes": { "start": 1887, "end": 1891 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1089, "end": 1093 },
+      "wgslUtf16": { "start": 1089, "end": 1093 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1263, "end": 1266 },
+        "utf16": { "start": 1263, "end": 1266 },
+        "assembledBytes": { "start": 1894, "end": 1897 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1081, "end": 1094 },
+      "wgslUtf16": { "start": 1081, "end": 1094 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1256, "end": 1266 },
+        "utf16": { "start": 1256, "end": 1266 },
+        "assembledBytes": { "start": 1887, "end": 1897 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1064, "end": 1095 },
+      "wgslUtf16": { "start": 1064, "end": 1095 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1245, "end": 1266 },
+        "utf16": { "start": 1245, "end": 1266 },
+        "assembledBytes": { "start": 1876, "end": 1897 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 983, "end": 1097 },
+      "wgslUtf16": { "start": 983, "end": 1097 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1137, "end": 1273 },
+        "utf16": { "start": 1137, "end": 1273 },
+        "assembledBytes": { "start": 1768, "end": 1904 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 976, "end": 1098 },
+      "wgslUtf16": { "start": 976, "end": 1098 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1130, "end": 1273 },
+        "utf16": { "start": 1130, "end": 1273 },
+        "assembledBytes": { "start": 1761, "end": 1904 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1114, "end": 1122 },
+      "wgslUtf16": { "start": 1114, "end": 1122 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1032, "end": 1058 },
+        "utf16": { "start": 1032, "end": 1058 },
+        "assembledBytes": { "start": 1663, "end": 1689 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1114, "end": 1122 },
+      "wgslUtf16": { "start": 1114, "end": 1122 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1286, "end": 1294 },
+        "utf16": { "start": 1286, "end": 1294 },
+        "assembledBytes": { "start": 1917, "end": 1925 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1103, "end": 1123 },
+      "wgslUtf16": { "start": 1103, "end": 1123 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1286, "end": 1294 },
+        "utf16": { "start": 1286, "end": 1294 },
+        "assembledBytes": { "start": 1917, "end": 1925 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1139, "end": 1144 },
+      "wgslUtf16": { "start": 1139, "end": 1144 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1069, "end": 1119 },
+        "utf16": { "start": 1069, "end": 1119 },
+        "assembledBytes": { "start": 1700, "end": 1750 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1139, "end": 1144 },
+      "wgslUtf16": { "start": 1139, "end": 1144 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1298, "end": 1303 },
+        "utf16": { "start": 1298, "end": 1303 },
+        "assembledBytes": { "start": 1929, "end": 1934 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1128, "end": 1145 },
+      "wgslUtf16": { "start": 1128, "end": 1145 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1298, "end": 1303 },
+        "utf16": { "start": 1298, "end": 1303 },
+        "assembledBytes": { "start": 1929, "end": 1934 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1161, "end": 1171 },
+      "wgslUtf16": { "start": 1161, "end": 1171 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 999, "end": 1007 },
+        "utf16": { "start": 999, "end": 1007 },
+        "assembledBytes": { "start": 1630, "end": 1638 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1161, "end": 1171 },
+      "wgslUtf16": { "start": 1161, "end": 1171 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1306, "end": 1314 },
+        "utf16": { "start": 1306, "end": 1314 },
+        "assembledBytes": { "start": 1937, "end": 1945 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1150, "end": 1172 },
+      "wgslUtf16": { "start": 1150, "end": 1172 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1306, "end": 1314 },
+        "utf16": { "start": 1306, "end": 1314 },
+        "assembledBytes": { "start": 1937, "end": 1945 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1103, "end": 1172 },
+      "wgslUtf16": { "start": 1103, "end": 1172 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1286, "end": 1314 },
+        "utf16": { "start": 1286, "end": 1314 },
+        "assembledBytes": { "start": 1917, "end": 1945 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1188, "end": 1192 },
+      "wgslUtf16": { "start": 1188, "end": 1192 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1130, "end": 1273 },
+        "utf16": { "start": 1130, "end": 1273 },
+        "assembledBytes": { "start": 1761, "end": 1904 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1188, "end": 1192 },
+      "wgslUtf16": { "start": 1188, "end": 1192 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1324, "end": 1328 },
+        "utf16": { "start": 1324, "end": 1328 },
+        "assembledBytes": { "start": 1955, "end": 1959 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1177, "end": 1193 },
+      "wgslUtf16": { "start": 1177, "end": 1193 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1324, "end": 1328 },
+        "utf16": { "start": 1324, "end": 1328 },
+        "assembledBytes": { "start": 1955, "end": 1959 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1177, "end": 1193 },
+      "wgslUtf16": { "start": 1177, "end": 1193 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1286, "end": 1328 },
+        "utf16": { "start": 1286, "end": 1328 },
+        "assembledBytes": { "start": 1917, "end": 1959 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1207, "end": 1211 },
+      "wgslUtf16": { "start": 1207, "end": 1211 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1286, "end": 1294 },
+        "utf16": { "start": 1286, "end": 1294 },
+        "assembledBytes": { "start": 1917, "end": 1925 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1216, "end": 1220 },
+      "wgslUtf16": { "start": 1216, "end": 1220 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1298, "end": 1303 },
+        "utf16": { "start": 1298, "end": 1303 },
+        "assembledBytes": { "start": 1929, "end": 1934 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1223, "end": 1227 },
+      "wgslUtf16": { "start": 1223, "end": 1227 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1306, "end": 1314 },
+        "utf16": { "start": 1306, "end": 1314 },
+        "assembledBytes": { "start": 1937, "end": 1945 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1215, "end": 1228 },
+      "wgslUtf16": { "start": 1215, "end": 1228 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1298, "end": 1314 },
+        "utf16": { "start": 1298, "end": 1314 },
+        "assembledBytes": { "start": 1929, "end": 1945 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1231, "end": 1235 },
+      "wgslUtf16": { "start": 1231, "end": 1235 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1318, "end": 1321 },
+        "utf16": { "start": 1318, "end": 1321 },
+        "assembledBytes": { "start": 1949, "end": 1952 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1214, "end": 1236 },
+      "wgslUtf16": { "start": 1214, "end": 1236 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1298, "end": 1321 },
+        "utf16": { "start": 1298, "end": 1321 },
+        "assembledBytes": { "start": 1929, "end": 1952 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1206, "end": 1237 },
+      "wgslUtf16": { "start": 1206, "end": 1237 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1286, "end": 1321 },
+        "utf16": { "start": 1286, "end": 1321 },
+        "assembledBytes": { "start": 1917, "end": 1952 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1240, "end": 1244 },
+      "wgslUtf16": { "start": 1240, "end": 1244 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1324, "end": 1328 },
+        "utf16": { "start": 1324, "end": 1328 },
+        "assembledBytes": { "start": 1955, "end": 1959 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1205, "end": 1245 },
+      "wgslUtf16": { "start": 1205, "end": 1245 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1286, "end": 1328 },
+        "utf16": { "start": 1286, "end": 1328 },
+        "assembledBytes": { "start": 1917, "end": 1959 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1198, "end": 1246 },
+      "wgslUtf16": { "start": 1198, "end": 1246 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1286, "end": 1328 },
+        "utf16": { "start": 1286, "end": 1328 },
+        "assembledBytes": { "start": 1917, "end": 1959 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 341, "end": 1248 },
+      "wgslUtf16": { "start": 341, "end": 1248 },
+      "kind": "function",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 961, "end": 1020 },
+        "utf16": { "start": 961, "end": 1020 },
+        "assembledBytes": { "start": 1592, "end": 1651 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1304, "end": 1317 },
+      "wgslUtf16": { "start": 1304, "end": 1317 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1418, "end": 1419 },
+        "utf16": { "start": 1418, "end": 1419 },
+        "assembledBytes": { "start": 2049, "end": 2050 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1322, "end": 1336 },
+      "wgslUtf16": { "start": 1322, "end": 1336 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1427, "end": 1429 },
+        "utf16": { "start": 1427, "end": 1429 },
+        "assembledBytes": { "start": 2058, "end": 2060 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1342, "end": 1345 },
+      "wgslUtf16": { "start": 1342, "end": 1345 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1418, "end": 1419 },
+        "utf16": { "start": 1418, "end": 1419 },
+        "assembledBytes": { "start": 2049, "end": 2050 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1348, "end": 1349 },
+      "wgslUtf16": { "start": 1348, "end": 1349 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1418, "end": 1419 },
+        "utf16": { "start": 1418, "end": 1419 },
+        "assembledBytes": { "start": 2049, "end": 2050 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1342, "end": 1350 },
+      "wgslUtf16": { "start": 1342, "end": 1350 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1418, "end": 1419 },
+        "utf16": { "start": 1418, "end": 1419 },
+        "assembledBytes": { "start": 2049, "end": 2050 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1355, "end": 1359 },
+      "wgslUtf16": { "start": 1355, "end": 1359 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1427, "end": 1429 },
+        "utf16": { "start": 1427, "end": 1429 },
+        "assembledBytes": { "start": 2058, "end": 2060 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1362, "end": 1364 },
+      "wgslUtf16": { "start": 1362, "end": 1364 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1427, "end": 1429 },
+        "utf16": { "start": 1427, "end": 1429 },
+        "assembledBytes": { "start": 2058, "end": 2060 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1355, "end": 1365 },
+      "wgslUtf16": { "start": 1355, "end": 1365 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1427, "end": 1429 },
+        "utf16": { "start": 1427, "end": 1429 },
+        "assembledBytes": { "start": 2058, "end": 2060 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1381, "end": 1384 },
+      "wgslUtf16": { "start": 1381, "end": 1384 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1418, "end": 1419 },
+        "utf16": { "start": 1418, "end": 1419 },
+        "assembledBytes": { "start": 2049, "end": 2050 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1381, "end": 1384 },
+      "wgslUtf16": { "start": 1381, "end": 1384 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1444, "end": 1445 },
+        "utf16": { "start": 1444, "end": 1445 },
+        "assembledBytes": { "start": 2075, "end": 2076 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1370, "end": 1385 },
+      "wgslUtf16": { "start": 1370, "end": 1385 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1444, "end": 1445 },
+        "utf16": { "start": 1444, "end": 1445 },
+        "assembledBytes": { "start": 2075, "end": 2076 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1370, "end": 1385 },
+      "wgslUtf16": { "start": 1370, "end": 1385 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1444, "end": 1445 },
+        "utf16": { "start": 1444, "end": 1445 },
+        "assembledBytes": { "start": 2075, "end": 2076 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1390, "end": 1410 },
+      "wgslUtf16": { "start": 1390, "end": 1410 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 389, "end": 393 },
+        "utf16": { "start": 389, "end": 393 },
+        "assembledBytes": { "start": 1020, "end": 1024 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1413, "end": 1417 },
+      "wgslUtf16": { "start": 1413, "end": 1417 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1444, "end": 1445 },
+        "utf16": { "start": 1444, "end": 1445 },
+        "assembledBytes": { "start": 2075, "end": 2076 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1390, "end": 1418 },
+      "wgslUtf16": { "start": 1390, "end": 1418 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1437, "end": 1445 },
+        "utf16": { "start": 1437, "end": 1445 },
+        "assembledBytes": { "start": 2068, "end": 2076 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1434, "end": 1438 },
+      "wgslUtf16": { "start": 1434, "end": 1438 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1427, "end": 1429 },
+        "utf16": { "start": 1427, "end": 1429 },
+        "assembledBytes": { "start": 2058, "end": 2060 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1434, "end": 1438 },
+      "wgslUtf16": { "start": 1434, "end": 1438 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1463, "end": 1465 },
+        "utf16": { "start": 1463, "end": 1465 },
+        "assembledBytes": { "start": 2094, "end": 2096 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1423, "end": 1439 },
+      "wgslUtf16": { "start": 1423, "end": 1439 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1463, "end": 1465 },
+        "utf16": { "start": 1463, "end": 1465 },
+        "assembledBytes": { "start": 2094, "end": 2096 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1423, "end": 1439 },
+      "wgslUtf16": { "start": 1423, "end": 1439 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1463, "end": 1465 },
+        "utf16": { "start": 1463, "end": 1465 },
+        "assembledBytes": { "start": 2094, "end": 2096 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1444, "end": 1469 },
+      "wgslUtf16": { "start": 1444, "end": 1469 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 401, "end": 410 },
+        "utf16": { "start": 401, "end": 410 },
+        "assembledBytes": { "start": 1032, "end": 1041 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1472, "end": 1476 },
+      "wgslUtf16": { "start": 1472, "end": 1476 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1463, "end": 1465 },
+        "utf16": { "start": 1463, "end": 1465 },
+        "assembledBytes": { "start": 2094, "end": 2096 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1444, "end": 1477 },
+      "wgslUtf16": { "start": 1444, "end": 1477 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1451, "end": 1465 },
+        "utf16": { "start": 1451, "end": 1465 },
+        "assembledBytes": { "start": 2082, "end": 2096 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1493, "end": 1496 },
+      "wgslUtf16": { "start": 1493, "end": 1496 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1418, "end": 1419 },
+        "utf16": { "start": 1418, "end": 1419 },
+        "assembledBytes": { "start": 2049, "end": 2050 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1493, "end": 1496 },
+      "wgslUtf16": { "start": 1493, "end": 1496 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1486, "end": 1487 },
+        "utf16": { "start": 1486, "end": 1487 },
+        "assembledBytes": { "start": 2117, "end": 2118 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1482, "end": 1497 },
+      "wgslUtf16": { "start": 1482, "end": 1497 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1486, "end": 1487 },
+        "utf16": { "start": 1486, "end": 1487 },
+        "assembledBytes": { "start": 2117, "end": 2118 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1482, "end": 1497 },
+      "wgslUtf16": { "start": 1482, "end": 1497 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1486, "end": 1487 },
+        "utf16": { "start": 1486, "end": 1487 },
+        "assembledBytes": { "start": 2117, "end": 2118 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1502, "end": 1530 },
+      "wgslUtf16": { "start": 1502, "end": 1530 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 418, "end": 430 },
+        "utf16": { "start": 418, "end": 430 },
+        "assembledBytes": { "start": 1049, "end": 1061 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1533, "end": 1537 },
+      "wgslUtf16": { "start": 1533, "end": 1537 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1486, "end": 1487 },
+        "utf16": { "start": 1486, "end": 1487 },
+        "assembledBytes": { "start": 2117, "end": 2118 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1502, "end": 1538 },
+      "wgslUtf16": { "start": 1502, "end": 1538 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1471, "end": 1487 },
+        "utf16": { "start": 1471, "end": 1487 },
+        "assembledBytes": { "start": 2102, "end": 2118 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1554, "end": 1558 },
+      "wgslUtf16": { "start": 1554, "end": 1558 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1427, "end": 1429 },
+        "utf16": { "start": 1427, "end": 1429 },
+        "assembledBytes": { "start": 2058, "end": 2060 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1554, "end": 1558 },
+      "wgslUtf16": { "start": 1554, "end": 1558 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1513, "end": 1515 },
+        "utf16": { "start": 1513, "end": 1515 },
+        "assembledBytes": { "start": 2144, "end": 2146 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1543, "end": 1559 },
+      "wgslUtf16": { "start": 1543, "end": 1559 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1513, "end": 1515 },
+        "utf16": { "start": 1513, "end": 1515 },
+        "assembledBytes": { "start": 2144, "end": 2146 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1543, "end": 1559 },
+      "wgslUtf16": { "start": 1543, "end": 1559 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1513, "end": 1515 },
+        "utf16": { "start": 1513, "end": 1515 },
+        "assembledBytes": { "start": 2144, "end": 2146 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1564, "end": 1597 },
+      "wgslUtf16": { "start": 1564, "end": 1597 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 438, "end": 455 },
+        "utf16": { "start": 438, "end": 455 },
+        "assembledBytes": { "start": 1069, "end": 1086 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1600, "end": 1604 },
+      "wgslUtf16": { "start": 1600, "end": 1604 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1513, "end": 1515 },
+        "utf16": { "start": 1513, "end": 1515 },
+        "assembledBytes": { "start": 2144, "end": 2146 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1564, "end": 1605 },
+      "wgslUtf16": { "start": 1564, "end": 1605 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1493, "end": 1515 },
+        "utf16": { "start": 1493, "end": 1515 },
+        "assembledBytes": { "start": 2124, "end": 2146 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1250, "end": 1619 },
+      "wgslUtf16": { "start": 1250, "end": 1619 },
+      "kind": "function",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1395, "end": 1430 },
+        "utf16": { "start": 1395, "end": 1430 },
+        "assembledBytes": { "start": 2026, "end": 2061 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1742, "end": 1758 },
+      "wgslUtf16": { "start": 1742, "end": 1758 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1577, "end": 1581 },
+        "utf16": { "start": 1577, "end": 1581 },
+        "assembledBytes": { "start": 2208, "end": 2212 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1763, "end": 1784 },
+      "wgslUtf16": { "start": 1763, "end": 1784 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1589, "end": 1598 },
+        "utf16": { "start": 1589, "end": 1598 },
+        "assembledBytes": { "start": 2220, "end": 2229 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1789, "end": 1808 },
+      "wgslUtf16": { "start": 1789, "end": 1808 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1645, "end": 1671 },
+        "utf16": { "start": 1645, "end": 1671 },
+        "assembledBytes": { "start": 2276, "end": 2302 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1813, "end": 1832 },
+      "wgslUtf16": { "start": 1813, "end": 1832 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1682, "end": 1725 },
+        "utf16": { "start": 1682, "end": 1725 },
+        "assembledBytes": { "start": 2313, "end": 2356 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1837, "end": 1855 },
+      "wgslUtf16": { "start": 1837, "end": 1855 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1736, "end": 1779 },
+        "utf16": { "start": 1736, "end": 1779 },
+        "assembledBytes": { "start": 2367, "end": 2410 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1861, "end": 1867 },
+      "wgslUtf16": { "start": 1861, "end": 1867 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1577, "end": 1581 },
+        "utf16": { "start": 1577, "end": 1581 },
+        "assembledBytes": { "start": 2208, "end": 2212 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1870, "end": 1876 },
+      "wgslUtf16": { "start": 1870, "end": 1876 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1577, "end": 1581 },
+        "utf16": { "start": 1577, "end": 1581 },
+        "assembledBytes": { "start": 2208, "end": 2212 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1861, "end": 1877 },
+      "wgslUtf16": { "start": 1861, "end": 1877 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1577, "end": 1581 },
+        "utf16": { "start": 1577, "end": 1581 },
+        "assembledBytes": { "start": 2208, "end": 2212 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1882, "end": 1893 },
+      "wgslUtf16": { "start": 1882, "end": 1893 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1589, "end": 1598 },
+        "utf16": { "start": 1589, "end": 1598 },
+        "assembledBytes": { "start": 2220, "end": 2229 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1896, "end": 1905 },
+      "wgslUtf16": { "start": 1896, "end": 1905 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1589, "end": 1598 },
+        "utf16": { "start": 1589, "end": 1598 },
+        "assembledBytes": { "start": 2220, "end": 2229 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1882, "end": 1906 },
+      "wgslUtf16": { "start": 1882, "end": 1906 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1589, "end": 1598 },
+        "utf16": { "start": 1589, "end": 1598 },
+        "assembledBytes": { "start": 2220, "end": 2229 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1922, "end": 1928 },
+      "wgslUtf16": { "start": 1922, "end": 1928 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1577, "end": 1581 },
+        "utf16": { "start": 1577, "end": 1581 },
+        "assembledBytes": { "start": 2208, "end": 2212 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1922, "end": 1928 },
+      "wgslUtf16": { "start": 1922, "end": 1928 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1618, "end": 1622 },
+        "utf16": { "start": 1618, "end": 1622 },
+        "assembledBytes": { "start": 2249, "end": 2253 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1911, "end": 1929 },
+      "wgslUtf16": { "start": 1911, "end": 1929 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1618, "end": 1622 },
+        "utf16": { "start": 1618, "end": 1622 },
+        "assembledBytes": { "start": 2249, "end": 2253 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1945, "end": 1956 },
+      "wgslUtf16": { "start": 1945, "end": 1956 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1589, "end": 1598 },
+        "utf16": { "start": 1589, "end": 1598 },
+        "assembledBytes": { "start": 2220, "end": 2229 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1945, "end": 1956 },
+      "wgslUtf16": { "start": 1945, "end": 1956 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1624, "end": 1633 },
+        "utf16": { "start": 1624, "end": 1633 },
+        "assembledBytes": { "start": 2255, "end": 2264 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1934, "end": 1957 },
+      "wgslUtf16": { "start": 1934, "end": 1957 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1624, "end": 1633 },
+        "utf16": { "start": 1624, "end": 1633 },
+        "assembledBytes": { "start": 2255, "end": 2264 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1911, "end": 1957 },
+      "wgslUtf16": { "start": 1911, "end": 1957 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1618, "end": 1633 },
+        "utf16": { "start": 1618, "end": 1633 },
+        "assembledBytes": { "start": 2249, "end": 2264 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1990, "end": 1994 },
+      "wgslUtf16": { "start": 1990, "end": 1994 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1618, "end": 1622 },
+        "utf16": { "start": 1618, "end": 1622 },
+        "assembledBytes": { "start": 2249, "end": 2253 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1996, "end": 2000 },
+      "wgslUtf16": { "start": 1996, "end": 2000 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1624, "end": 1633 },
+        "utf16": { "start": 1624, "end": 1633 },
+        "assembledBytes": { "start": 2255, "end": 2264 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1962, "end": 2002 },
+      "wgslUtf16": { "start": 1962, "end": 2002 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1606, "end": 1634 },
+        "utf16": { "start": 1606, "end": 1634 },
+        "assembledBytes": { "start": 2237, "end": 2265 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2018, "end": 2029 },
+      "wgslUtf16": { "start": 2018, "end": 2029 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1546, "end": 1554 },
+        "utf16": { "start": 1546, "end": 1554 },
+        "assembledBytes": { "start": 2177, "end": 2185 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2018, "end": 2029 },
+      "wgslUtf16": { "start": 2018, "end": 2029 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1650, "end": 1658 },
+        "utf16": { "start": 1650, "end": 1658 },
+        "assembledBytes": { "start": 2281, "end": 2289 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2007, "end": 2030 },
+      "wgslUtf16": { "start": 2007, "end": 2030 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1650, "end": 1658 },
+        "utf16": { "start": 1650, "end": 1658 },
+        "assembledBytes": { "start": 2281, "end": 2289 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2007, "end": 2030 },
+      "wgslUtf16": { "start": 2007, "end": 2030 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1650, "end": 1671 },
+        "utf16": { "start": 1650, "end": 1671 },
+        "assembledBytes": { "start": 2281, "end": 2302 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2035, "end": 2038 },
+      "wgslUtf16": { "start": 2035, "end": 2038 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1645, "end": 1671 },
+        "utf16": { "start": 1645, "end": 1671 },
+        "assembledBytes": { "start": 2276, "end": 2302 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2041, "end": 2045 },
+      "wgslUtf16": { "start": 2041, "end": 2045 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1650, "end": 1658 },
+        "utf16": { "start": 1650, "end": 1658 },
+        "assembledBytes": { "start": 2281, "end": 2289 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2041, "end": 2054 },
+      "wgslUtf16": { "start": 2041, "end": 2054 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1658, "end": 1667 },
+        "utf16": { "start": 1658, "end": 1667 },
+        "assembledBytes": { "start": 2289, "end": 2298 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2041, "end": 2058 },
+      "wgslUtf16": { "start": 2041, "end": 2058 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1667, "end": 1671 },
+        "utf16": { "start": 1667, "end": 1671 },
+        "assembledBytes": { "start": 2298, "end": 2302 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2035, "end": 2059 },
+      "wgslUtf16": { "start": 2035, "end": 2059 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1645, "end": 1671 },
+        "utf16": { "start": 1645, "end": 1671 },
+        "assembledBytes": { "start": 2276, "end": 2302 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2075, "end": 2086 },
+      "wgslUtf16": { "start": 2075, "end": 2086 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1546, "end": 1554 },
+        "utf16": { "start": 1546, "end": 1554 },
+        "assembledBytes": { "start": 2177, "end": 2185 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2075, "end": 2086 },
+      "wgslUtf16": { "start": 2075, "end": 2086 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1687, "end": 1695 },
+        "utf16": { "start": 1687, "end": 1695 },
+        "assembledBytes": { "start": 2318, "end": 2326 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2064, "end": 2087 },
+      "wgslUtf16": { "start": 2064, "end": 2087 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1687, "end": 1695 },
+        "utf16": { "start": 1687, "end": 1695 },
+        "assembledBytes": { "start": 2318, "end": 2326 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2103, "end": 2106 },
+      "wgslUtf16": { "start": 2103, "end": 2106 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1645, "end": 1671 },
+        "utf16": { "start": 1645, "end": 1671 },
+        "assembledBytes": { "start": 2276, "end": 2302 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2103, "end": 2106 },
+      "wgslUtf16": { "start": 2103, "end": 2106 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1711, "end": 1713 },
+        "utf16": { "start": 1711, "end": 1713 },
+        "assembledBytes": { "start": 2342, "end": 2344 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2092, "end": 2107 },
+      "wgslUtf16": { "start": 2092, "end": 2107 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1711, "end": 1713 },
+        "utf16": { "start": 1711, "end": 1713 },
+        "assembledBytes": { "start": 2342, "end": 2344 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2123, "end": 2134 },
+      "wgslUtf16": { "start": 2123, "end": 2134 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1589, "end": 1598 },
+        "utf16": { "start": 1589, "end": 1598 },
+        "assembledBytes": { "start": 2220, "end": 2229 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2123, "end": 2134 },
+      "wgslUtf16": { "start": 2123, "end": 2134 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1716, "end": 1725 },
+        "utf16": { "start": 1716, "end": 1725 },
+        "assembledBytes": { "start": 2347, "end": 2356 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2112, "end": 2135 },
+      "wgslUtf16": { "start": 2112, "end": 2135 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1716, "end": 1725 },
+        "utf16": { "start": 1716, "end": 1725 },
+        "assembledBytes": { "start": 2347, "end": 2356 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2064, "end": 2135 },
+      "wgslUtf16": { "start": 2064, "end": 2135 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1687, "end": 1725 },
+        "utf16": { "start": 1687, "end": 1725 },
+        "assembledBytes": { "start": 2318, "end": 2356 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2140, "end": 2143 },
+      "wgslUtf16": { "start": 2140, "end": 2143 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1682, "end": 1725 },
+        "utf16": { "start": 1682, "end": 1725 },
+        "assembledBytes": { "start": 2313, "end": 2356 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2147, "end": 2151 },
+      "wgslUtf16": { "start": 2147, "end": 2151 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1687, "end": 1695 },
+        "utf16": { "start": 1687, "end": 1695 },
+        "assembledBytes": { "start": 2318, "end": 2326 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2147, "end": 2160 },
+      "wgslUtf16": { "start": 2147, "end": 2160 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1695, "end": 1704 },
+        "utf16": { "start": 1695, "end": 1704 },
+        "assembledBytes": { "start": 2326, "end": 2335 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2147, "end": 2164 },
+      "wgslUtf16": { "start": 2147, "end": 2164 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1704, "end": 1708 },
+        "utf16": { "start": 1704, "end": 1708 },
+        "assembledBytes": { "start": 2335, "end": 2339 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2168, "end": 2172 },
+      "wgslUtf16": { "start": 2168, "end": 2172 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1711, "end": 1713 },
+        "utf16": { "start": 1711, "end": 1713 },
+        "assembledBytes": { "start": 2342, "end": 2344 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2175, "end": 2179 },
+      "wgslUtf16": { "start": 2175, "end": 2179 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1716, "end": 1725 },
+        "utf16": { "start": 1716, "end": 1725 },
+        "assembledBytes": { "start": 2347, "end": 2356 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2167, "end": 2180 },
+      "wgslUtf16": { "start": 2167, "end": 2180 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1711, "end": 1725 },
+        "utf16": { "start": 1711, "end": 1725 },
+        "assembledBytes": { "start": 2342, "end": 2356 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2146, "end": 2181 },
+      "wgslUtf16": { "start": 2146, "end": 2181 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1704, "end": 1725 },
+        "utf16": { "start": 1704, "end": 1725 },
+        "assembledBytes": { "start": 2335, "end": 2356 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2140, "end": 2182 },
+      "wgslUtf16": { "start": 2140, "end": 2182 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1682, "end": 1725 },
+        "utf16": { "start": 1682, "end": 1725 },
+        "assembledBytes": { "start": 2313, "end": 2356 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2198, "end": 2201 },
+      "wgslUtf16": { "start": 2198, "end": 2201 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1682, "end": 1725 },
+        "utf16": { "start": 1682, "end": 1725 },
+        "assembledBytes": { "start": 2313, "end": 2356 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2198, "end": 2201 },
+      "wgslUtf16": { "start": 2198, "end": 2201 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1754, "end": 1756 },
+        "utf16": { "start": 1754, "end": 1756 },
+        "assembledBytes": { "start": 2385, "end": 2387 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2187, "end": 2202 },
+      "wgslUtf16": { "start": 2187, "end": 2202 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1754, "end": 1756 },
+        "utf16": { "start": 1754, "end": 1756 },
+        "assembledBytes": { "start": 2385, "end": 2387 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2218, "end": 2221 },
+      "wgslUtf16": { "start": 2218, "end": 2221 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1645, "end": 1671 },
+        "utf16": { "start": 1645, "end": 1671 },
+        "assembledBytes": { "start": 2276, "end": 2302 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2218, "end": 2221 },
+      "wgslUtf16": { "start": 2218, "end": 2221 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1758, "end": 1760 },
+        "utf16": { "start": 1758, "end": 1760 },
+        "assembledBytes": { "start": 2389, "end": 2391 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2207, "end": 2222 },
+      "wgslUtf16": { "start": 2207, "end": 2222 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1758, "end": 1760 },
+        "utf16": { "start": 1758, "end": 1760 },
+        "assembledBytes": { "start": 2389, "end": 2391 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2238, "end": 2244 },
+      "wgslUtf16": { "start": 2238, "end": 2244 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1577, "end": 1581 },
+        "utf16": { "start": 1577, "end": 1581 },
+        "assembledBytes": { "start": 2208, "end": 2212 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2238, "end": 2244 },
+      "wgslUtf16": { "start": 2238, "end": 2244 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1762, "end": 1766 },
+        "utf16": { "start": 1762, "end": 1766 },
+        "assembledBytes": { "start": 2393, "end": 2397 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2227, "end": 2245 },
+      "wgslUtf16": { "start": 2227, "end": 2245 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1762, "end": 1766 },
+        "utf16": { "start": 1762, "end": 1766 },
+        "assembledBytes": { "start": 2393, "end": 2397 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2187, "end": 2245 },
+      "wgslUtf16": { "start": 2187, "end": 2245 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1754, "end": 1766 },
+        "utf16": { "start": 1754, "end": 1766 },
+        "assembledBytes": { "start": 2385, "end": 2397 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2290, "end": 2294 },
+      "wgslUtf16": { "start": 2290, "end": 2294 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1754, "end": 1756 },
+        "utf16": { "start": 1754, "end": 1756 },
+        "assembledBytes": { "start": 2385, "end": 2387 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2296, "end": 2300 },
+      "wgslUtf16": { "start": 2296, "end": 2300 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1758, "end": 1760 },
+        "utf16": { "start": 1758, "end": 1760 },
+        "assembledBytes": { "start": 2389, "end": 2391 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2302, "end": 2306 },
+      "wgslUtf16": { "start": 2302, "end": 2306 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1762, "end": 1766 },
+        "utf16": { "start": 1762, "end": 1766 },
+        "assembledBytes": { "start": 2393, "end": 2397 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2250, "end": 2308 },
+      "wgslUtf16": { "start": 2250, "end": 2308 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1741, "end": 1767 },
+        "utf16": { "start": 1741, "end": 1767 },
+        "assembledBytes": { "start": 2372, "end": 2398 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2324, "end": 2335 },
+      "wgslUtf16": { "start": 2324, "end": 2335 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1589, "end": 1598 },
+        "utf16": { "start": 1589, "end": 1598 },
+        "assembledBytes": { "start": 2220, "end": 2229 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2324, "end": 2335 },
+      "wgslUtf16": { "start": 2324, "end": 2335 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1770, "end": 1779 },
+        "utf16": { "start": 1770, "end": 1779 },
+        "assembledBytes": { "start": 2401, "end": 2410 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2313, "end": 2336 },
+      "wgslUtf16": { "start": 2313, "end": 2336 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1770, "end": 1779 },
+        "utf16": { "start": 1770, "end": 1779 },
+        "assembledBytes": { "start": 2401, "end": 2410 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2313, "end": 2336 },
+      "wgslUtf16": { "start": 2313, "end": 2336 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1741, "end": 1779 },
+        "utf16": { "start": 1741, "end": 1779 },
+        "assembledBytes": { "start": 2372, "end": 2410 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2341, "end": 2343 },
+      "wgslUtf16": { "start": 2341, "end": 2343 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1736, "end": 1779 },
+        "utf16": { "start": 1736, "end": 1779 },
+        "assembledBytes": { "start": 2367, "end": 2410 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2347, "end": 2351 },
+      "wgslUtf16": { "start": 2347, "end": 2351 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1741, "end": 1767 },
+        "utf16": { "start": 1741, "end": 1767 },
+        "assembledBytes": { "start": 2372, "end": 2398 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2354, "end": 2358 },
+      "wgslUtf16": { "start": 2354, "end": 2358 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1770, "end": 1779 },
+        "utf16": { "start": 1770, "end": 1779 },
+        "assembledBytes": { "start": 2401, "end": 2410 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2346, "end": 2359 },
+      "wgslUtf16": { "start": 2346, "end": 2359 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1741, "end": 1779 },
+        "utf16": { "start": 1741, "end": 1779 },
+        "assembledBytes": { "start": 2372, "end": 2410 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2341, "end": 2360 },
+      "wgslUtf16": { "start": 2341, "end": 2360 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1736, "end": 1779 },
+        "utf16": { "start": 1736, "end": 1779 },
+        "assembledBytes": { "start": 2367, "end": 2410 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2376, "end": 2387 },
+      "wgslUtf16": { "start": 2376, "end": 2387 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1546, "end": 1554 },
+        "utf16": { "start": 1546, "end": 1554 },
+        "assembledBytes": { "start": 2177, "end": 2185 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2376, "end": 2396 },
+      "wgslUtf16": { "start": 2376, "end": 2396 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1793, "end": 1802 },
+        "utf16": { "start": 1793, "end": 1802 },
+        "assembledBytes": { "start": 2424, "end": 2433 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2376, "end": 2396 },
+      "wgslUtf16": { "start": 2376, "end": 2396 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1802, "end": 1806 },
+        "utf16": { "start": 1802, "end": 1806 },
+        "assembledBytes": { "start": 2433, "end": 2437 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2365, "end": 2397 },
+      "wgslUtf16": { "start": 2365, "end": 2397 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1802, "end": 1806 },
+        "utf16": { "start": 1802, "end": 1806 },
+        "assembledBytes": { "start": 2433, "end": 2437 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2413, "end": 2416 },
+      "wgslUtf16": { "start": 2413, "end": 2416 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1645, "end": 1671 },
+        "utf16": { "start": 1645, "end": 1671 },
+        "assembledBytes": { "start": 2276, "end": 2302 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2413, "end": 2416 },
+      "wgslUtf16": { "start": 2413, "end": 2416 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1809, "end": 1811 },
+        "utf16": { "start": 1809, "end": 1811 },
+        "assembledBytes": { "start": 2440, "end": 2442 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2402, "end": 2417 },
+      "wgslUtf16": { "start": 2402, "end": 2417 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1809, "end": 1811 },
+        "utf16": { "start": 1809, "end": 1811 },
+        "assembledBytes": { "start": 2440, "end": 2442 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2433, "end": 2435 },
+      "wgslUtf16": { "start": 2433, "end": 2435 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1736, "end": 1779 },
+        "utf16": { "start": 1736, "end": 1779 },
+        "assembledBytes": { "start": 2367, "end": 2410 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2433, "end": 2435 },
+      "wgslUtf16": { "start": 2433, "end": 2435 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1814, "end": 1816 },
+        "utf16": { "start": 1814, "end": 1816 },
+        "assembledBytes": { "start": 2445, "end": 2447 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2422, "end": 2436 },
+      "wgslUtf16": { "start": 2422, "end": 2436 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1814, "end": 1816 },
+        "utf16": { "start": 1814, "end": 1816 },
+        "assembledBytes": { "start": 2445, "end": 2447 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2453, "end": 2457 },
+      "wgslUtf16": { "start": 2453, "end": 2457 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1809, "end": 1811 },
+        "utf16": { "start": 1809, "end": 1811 },
+        "assembledBytes": { "start": 2440, "end": 2442 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2460, "end": 2464 },
+      "wgslUtf16": { "start": 2460, "end": 2464 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1814, "end": 1816 },
+        "utf16": { "start": 1814, "end": 1816 },
+        "assembledBytes": { "start": 2445, "end": 2447 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2452, "end": 2465 },
+      "wgslUtf16": { "start": 2452, "end": 2465 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1809, "end": 1816 },
+        "utf16": { "start": 1809, "end": 1816 },
+        "assembledBytes": { "start": 2440, "end": 2447 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2441, "end": 2466 },
+      "wgslUtf16": { "start": 2441, "end": 2466 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1809, "end": 1816 },
+        "utf16": { "start": 1809, "end": 1816 },
+        "assembledBytes": { "start": 2440, "end": 2447 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2365, "end": 2466 },
+      "wgslUtf16": { "start": 2365, "end": 2466 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1793, "end": 1816 },
+        "utf16": { "start": 1793, "end": 1816 },
+        "assembledBytes": { "start": 2424, "end": 2447 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2471, "end": 2482 },
+      "wgslUtf16": { "start": 2471, "end": 2482 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1546, "end": 1554 },
+        "utf16": { "start": 1546, "end": 1554 },
+        "assembledBytes": { "start": 2177, "end": 2185 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2471, "end": 2491 },
+      "wgslUtf16": { "start": 2471, "end": 2491 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1793, "end": 1802 },
+        "utf16": { "start": 1793, "end": 1802 },
+        "assembledBytes": { "start": 2424, "end": 2433 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2471, "end": 2493 },
+      "wgslUtf16": { "start": 2471, "end": 2493 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1802, "end": 1816 },
+        "utf16": { "start": 1802, "end": 1816 },
+        "assembledBytes": { "start": 2433, "end": 2447 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2496, "end": 2500 },
+      "wgslUtf16": { "start": 2496, "end": 2500 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1809, "end": 1816 },
+        "utf16": { "start": 1809, "end": 1816 },
+        "assembledBytes": { "start": 2440, "end": 2447 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2496, "end": 2502 },
+      "wgslUtf16": { "start": 2496, "end": 2502 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1802, "end": 1816 },
+        "utf16": { "start": 1802, "end": 1816 },
+        "assembledBytes": { "start": 2433, "end": 2447 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2471, "end": 2503 },
+      "wgslUtf16": { "start": 2471, "end": 2503 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1802, "end": 1816 },
+        "utf16": { "start": 1802, "end": 1816 },
+        "assembledBytes": { "start": 2433, "end": 2447 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2508, "end": 2519 },
+      "wgslUtf16": { "start": 2508, "end": 2519 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1546, "end": 1554 },
+        "utf16": { "start": 1546, "end": 1554 },
+        "assembledBytes": { "start": 2177, "end": 2185 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2508, "end": 2528 },
+      "wgslUtf16": { "start": 2508, "end": 2528 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1793, "end": 1802 },
+        "utf16": { "start": 1793, "end": 1802 },
+        "assembledBytes": { "start": 2424, "end": 2433 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2508, "end": 2530 },
+      "wgslUtf16": { "start": 2508, "end": 2530 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1802, "end": 1816 },
+        "utf16": { "start": 1802, "end": 1816 },
+        "assembledBytes": { "start": 2433, "end": 2447 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2533, "end": 2537 },
+      "wgslUtf16": { "start": 2533, "end": 2537 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1809, "end": 1816 },
+        "utf16": { "start": 1809, "end": 1816 },
+        "assembledBytes": { "start": 2440, "end": 2447 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2533, "end": 2539 },
+      "wgslUtf16": { "start": 2533, "end": 2539 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1802, "end": 1816 },
+        "utf16": { "start": 1802, "end": 1816 },
+        "assembledBytes": { "start": 2433, "end": 2447 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2508, "end": 2540 },
+      "wgslUtf16": { "start": 2508, "end": 2540 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1802, "end": 1816 },
+        "utf16": { "start": 1802, "end": 1816 },
+        "assembledBytes": { "start": 2433, "end": 2447 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2545, "end": 2556 },
+      "wgslUtf16": { "start": 2545, "end": 2556 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1546, "end": 1554 },
+        "utf16": { "start": 1546, "end": 1554 },
+        "assembledBytes": { "start": 2177, "end": 2185 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2545, "end": 2565 },
+      "wgslUtf16": { "start": 2545, "end": 2565 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1793, "end": 1802 },
+        "utf16": { "start": 1793, "end": 1802 },
+        "assembledBytes": { "start": 2424, "end": 2433 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2545, "end": 2567 },
+      "wgslUtf16": { "start": 2545, "end": 2567 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1802, "end": 1816 },
+        "utf16": { "start": 1802, "end": 1816 },
+        "assembledBytes": { "start": 2433, "end": 2447 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2570, "end": 2574 },
+      "wgslUtf16": { "start": 2570, "end": 2574 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1809, "end": 1816 },
+        "utf16": { "start": 1809, "end": 1816 },
+        "assembledBytes": { "start": 2440, "end": 2447 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2570, "end": 2576 },
+      "wgslUtf16": { "start": 2570, "end": 2576 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1802, "end": 1816 },
+        "utf16": { "start": 1802, "end": 1816 },
+        "assembledBytes": { "start": 2433, "end": 2447 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2545, "end": 2577 },
+      "wgslUtf16": { "start": 2545, "end": 2577 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1802, "end": 1816 },
+        "utf16": { "start": 1802, "end": 1816 },
+        "assembledBytes": { "start": 2433, "end": 2447 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2593, "end": 2604 },
+      "wgslUtf16": { "start": 2593, "end": 2604 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1546, "end": 1554 },
+        "utf16": { "start": 1546, "end": 1554 },
+        "assembledBytes": { "start": 2177, "end": 2185 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2593, "end": 2613 },
+      "wgslUtf16": { "start": 2593, "end": 2613 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1830, "end": 1839 },
+        "utf16": { "start": 1830, "end": 1839 },
+        "assembledBytes": { "start": 2461, "end": 2470 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2593, "end": 2613 },
+      "wgslUtf16": { "start": 2593, "end": 2613 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1839, "end": 1843 },
+        "utf16": { "start": 1839, "end": 1843 },
+        "assembledBytes": { "start": 2470, "end": 2474 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2582, "end": 2614 },
+      "wgslUtf16": { "start": 2582, "end": 2614 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1839, "end": 1843 },
+        "utf16": { "start": 1839, "end": 1843 },
+        "assembledBytes": { "start": 2470, "end": 2474 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2630, "end": 2641 },
+      "wgslUtf16": { "start": 2630, "end": 2641 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1546, "end": 1554 },
+        "utf16": { "start": 1546, "end": 1554 },
+        "assembledBytes": { "start": 2177, "end": 2185 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2630, "end": 2641 },
+      "wgslUtf16": { "start": 2630, "end": 2641 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1822, "end": 1830 },
+        "utf16": { "start": 1822, "end": 1830 },
+        "assembledBytes": { "start": 2453, "end": 2461 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2619, "end": 2642 },
+      "wgslUtf16": { "start": 2619, "end": 2642 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1822, "end": 1830 },
+        "utf16": { "start": 1822, "end": 1830 },
+        "assembledBytes": { "start": 2453, "end": 2461 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2658, "end": 2660 },
+      "wgslUtf16": { "start": 2658, "end": 2660 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1736, "end": 1779 },
+        "utf16": { "start": 1736, "end": 1779 },
+        "assembledBytes": { "start": 2367, "end": 2410 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2658, "end": 2660 },
+      "wgslUtf16": { "start": 2658, "end": 2660 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1847, "end": 1849 },
+        "utf16": { "start": 1847, "end": 1849 },
+        "assembledBytes": { "start": 2478, "end": 2480 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2647, "end": 2661 },
+      "wgslUtf16": { "start": 2647, "end": 2661 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1847, "end": 1849 },
+        "utf16": { "start": 1847, "end": 1849 },
+        "assembledBytes": { "start": 2478, "end": 2480 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2677, "end": 2688 },
+      "wgslUtf16": { "start": 2677, "end": 2688 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1589, "end": 1598 },
+        "utf16": { "start": 1589, "end": 1598 },
+        "assembledBytes": { "start": 2220, "end": 2229 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2677, "end": 2688 },
+      "wgslUtf16": { "start": 2677, "end": 2688 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1852, "end": 1861 },
+        "utf16": { "start": 1852, "end": 1861 },
+        "assembledBytes": { "start": 2483, "end": 2492 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2666, "end": 2689 },
+      "wgslUtf16": { "start": 2666, "end": 2689 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1852, "end": 1861 },
+        "utf16": { "start": 1852, "end": 1861 },
+        "assembledBytes": { "start": 2483, "end": 2492 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2706, "end": 2710 },
+      "wgslUtf16": { "start": 2706, "end": 2710 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1822, "end": 1830 },
+        "utf16": { "start": 1822, "end": 1830 },
+        "assembledBytes": { "start": 2453, "end": 2461 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2706, "end": 2719 },
+      "wgslUtf16": { "start": 2706, "end": 2719 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1830, "end": 1839 },
+        "utf16": { "start": 1830, "end": 1839 },
+        "assembledBytes": { "start": 2461, "end": 2470 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2706, "end": 2723 },
+      "wgslUtf16": { "start": 2706, "end": 2723 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1839, "end": 1843 },
+        "utf16": { "start": 1839, "end": 1843 },
+        "assembledBytes": { "start": 2470, "end": 2474 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2727, "end": 2731 },
+      "wgslUtf16": { "start": 2727, "end": 2731 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1847, "end": 1849 },
+        "utf16": { "start": 1847, "end": 1849 },
+        "assembledBytes": { "start": 2478, "end": 2480 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2734, "end": 2738 },
+      "wgslUtf16": { "start": 2734, "end": 2738 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1852, "end": 1861 },
+        "utf16": { "start": 1852, "end": 1861 },
+        "assembledBytes": { "start": 2483, "end": 2492 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2726, "end": 2739 },
+      "wgslUtf16": { "start": 2726, "end": 2739 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1847, "end": 1861 },
+        "utf16": { "start": 1847, "end": 1861 },
+        "assembledBytes": { "start": 2478, "end": 2492 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2705, "end": 2740 },
+      "wgslUtf16": { "start": 2705, "end": 2740 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1839, "end": 1861 },
+        "utf16": { "start": 1839, "end": 1861 },
+        "assembledBytes": { "start": 2470, "end": 2492 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2694, "end": 2741 },
+      "wgslUtf16": { "start": 2694, "end": 2741 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1839, "end": 1861 },
+        "utf16": { "start": 1839, "end": 1861 },
+        "assembledBytes": { "start": 2470, "end": 2492 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2582, "end": 2741 },
+      "wgslUtf16": { "start": 2582, "end": 2741 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1822, "end": 1861 },
+        "utf16": { "start": 1822, "end": 1861 },
+        "assembledBytes": { "start": 2453, "end": 2492 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2746, "end": 2757 },
+      "wgslUtf16": { "start": 2746, "end": 2757 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1546, "end": 1554 },
+        "utf16": { "start": 1546, "end": 1554 },
+        "assembledBytes": { "start": 2177, "end": 2185 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2746, "end": 2766 },
+      "wgslUtf16": { "start": 2746, "end": 2766 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1830, "end": 1839 },
+        "utf16": { "start": 1830, "end": 1839 },
+        "assembledBytes": { "start": 2461, "end": 2470 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2746, "end": 2768 },
+      "wgslUtf16": { "start": 2746, "end": 2768 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1839, "end": 1861 },
+        "utf16": { "start": 1839, "end": 1861 },
+        "assembledBytes": { "start": 2470, "end": 2492 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2771, "end": 2775 },
+      "wgslUtf16": { "start": 2771, "end": 2775 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1839, "end": 1861 },
+        "utf16": { "start": 1839, "end": 1861 },
+        "assembledBytes": { "start": 2470, "end": 2492 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2771, "end": 2777 },
+      "wgslUtf16": { "start": 2771, "end": 2777 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1839, "end": 1861 },
+        "utf16": { "start": 1839, "end": 1861 },
+        "assembledBytes": { "start": 2470, "end": 2492 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2746, "end": 2778 },
+      "wgslUtf16": { "start": 2746, "end": 2778 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1839, "end": 1861 },
+        "utf16": { "start": 1839, "end": 1861 },
+        "assembledBytes": { "start": 2470, "end": 2492 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2783, "end": 2794 },
+      "wgslUtf16": { "start": 2783, "end": 2794 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1546, "end": 1554 },
+        "utf16": { "start": 1546, "end": 1554 },
+        "assembledBytes": { "start": 2177, "end": 2185 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2783, "end": 2803 },
+      "wgslUtf16": { "start": 2783, "end": 2803 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1830, "end": 1839 },
+        "utf16": { "start": 1830, "end": 1839 },
+        "assembledBytes": { "start": 2461, "end": 2470 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2783, "end": 2805 },
+      "wgslUtf16": { "start": 2783, "end": 2805 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1839, "end": 1861 },
+        "utf16": { "start": 1839, "end": 1861 },
+        "assembledBytes": { "start": 2470, "end": 2492 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2808, "end": 2812 },
+      "wgslUtf16": { "start": 2808, "end": 2812 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1839, "end": 1861 },
+        "utf16": { "start": 1839, "end": 1861 },
+        "assembledBytes": { "start": 2470, "end": 2492 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2808, "end": 2814 },
+      "wgslUtf16": { "start": 2808, "end": 2814 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1839, "end": 1861 },
+        "utf16": { "start": 1839, "end": 1861 },
+        "assembledBytes": { "start": 2470, "end": 2492 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2783, "end": 2815 },
+      "wgslUtf16": { "start": 2783, "end": 2815 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1839, "end": 1861 },
+        "utf16": { "start": 1839, "end": 1861 },
+        "assembledBytes": { "start": 2470, "end": 2492 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2820, "end": 2831 },
+      "wgslUtf16": { "start": 2820, "end": 2831 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1546, "end": 1554 },
+        "utf16": { "start": 1546, "end": 1554 },
+        "assembledBytes": { "start": 2177, "end": 2185 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2820, "end": 2840 },
+      "wgslUtf16": { "start": 2820, "end": 2840 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1830, "end": 1839 },
+        "utf16": { "start": 1830, "end": 1839 },
+        "assembledBytes": { "start": 2461, "end": 2470 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2820, "end": 2842 },
+      "wgslUtf16": { "start": 2820, "end": 2842 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1839, "end": 1861 },
+        "utf16": { "start": 1839, "end": 1861 },
+        "assembledBytes": { "start": 2470, "end": 2492 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2845, "end": 2849 },
+      "wgslUtf16": { "start": 2845, "end": 2849 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1839, "end": 1861 },
+        "utf16": { "start": 1839, "end": 1861 },
+        "assembledBytes": { "start": 2470, "end": 2492 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2845, "end": 2851 },
+      "wgslUtf16": { "start": 2845, "end": 2851 },
+      "kind": "expr",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1839, "end": 1861 },
+        "utf16": { "start": 1839, "end": 1861 },
+        "assembledBytes": { "start": 2470, "end": 2492 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 2820, "end": 2852 },
+      "wgslUtf16": { "start": 2820, "end": 2852 },
+      "kind": "stmt",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1839, "end": 1861 },
+        "utf16": { "start": 1839, "end": 1861 },
+        "assembledBytes": { "start": 2470, "end": 2492 }
+      }
+    },
+    {
+      "wgslBytes": { "start": 1621, "end": 2866 },
+      "wgslUtf16": { "start": 1621, "end": 2866 },
+      "kind": "function",
+      "glsl": {
+        "fragmentId": "module",
+        "bytes": { "start": 1519, "end": 1599 },
+        "utf16": { "start": 1519, "end": 1599 },
+        "assembledBytes": { "start": 2150, "end": 2230 }
+      }
+    }
+  ],
+  "diagnostics": []
+}

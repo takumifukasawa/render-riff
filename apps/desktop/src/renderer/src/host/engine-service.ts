@@ -75,6 +75,7 @@ import {
   syncSdfMaps,
   type SdfMapsStats,
 } from './sdf-maps';
+import { createFreeApplyCompile } from './free-particles-apply';
 import {
   getStatusEngine,
   subscribeEngine,
@@ -408,10 +409,13 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
 
   // --- stage-1 apply controller ------------------------------------------------------------
   const compiler = d.compiler;
-  const controller: ApplyController | null = compiler
+  // G2c: the function is the `freeParticles` lane's acceleration module (free-particles-apply.ts)
+  const freeApply = compiler ? createFreeApplyCompile((req) => compiler.compile(req)) : null;
+  const controller: ApplyController | null = freeApply
     ? createApplyController({
-        compile: (req) => compiler.compile(req),
-        applyCompute: (wgsl, revision) => applyComputeEngine(engine, wgsl, revision),
+        compile: freeApply.compile,
+        applyCompute: (wgsl, revision) =>
+          applyComputeEngine(engine, freeApply.source(wgsl, revision), revision),
         supersede: (revision) => supersedeEngine(engine, 'compute', revision),
         onDiagnostics: (list) => emitDiagnostics(FREE_PARTICLES_FUNCTION_ID, list),
         sketchPath: SKETCH,

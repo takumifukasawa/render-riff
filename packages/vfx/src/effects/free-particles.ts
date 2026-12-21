@@ -76,6 +76,12 @@ void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime)
 /** Lines of the module file before the first line of the acceleration text (editor line mapping). */
 export const ACCELERATION_LINE_OFFSET = HEADER.split('\n').length - 1;
 
+/** UTF-16 offset (= UTF-8 byte offset: the header is ASCII) of the acceleration text in the module file. */
+export const ACCELERATION_TEXT_START = HEADER.length;
+
+/** The stack entry id of the acceleration module in `free-particles.vfx.json`. */
+export const FREE_ACCELERATION_ENTRY = 'acceleration';
+
 /** The module file for a stage-1 `acceleration()` text (kept verbatim between the markers). */
 export function accelerationModuleSource(acceleration: string): string {
   const body = acceleration.endsWith('\n') ? acceleration : `${acceleration}\n`;
