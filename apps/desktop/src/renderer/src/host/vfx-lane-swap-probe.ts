@@ -1,98 +1,97 @@
 /**
- * **G-S2 spike** (decision 0043 "G-S2 result"; test hooks only, `graph.vfxLaneSwapProbe`): a
- * whole VFX lane rebuilt off the frame path and swapped in at a frame boundary by revision, while
- * a requestAnimationFrame loop keeps simulating + drawing the running lane.
+ * G1a (test hooks only, `graph.vfxLaneSwapProbe`): a VFX lane rebuilt through the production path
+ * (`rebuildLaneVfxLayer`: async pipelines, swap by revision at the frame boundary, old lane retired
+ * after onSubmittedWorkDone) while a requestAnimationFrame loop keeps simulating + drawing the
+ * layer (`simulateVfxLayer` / draw hooks / `afterSubmitVfxLayer`), like a host frame.
  *
- *   rev 1  the G-S1 custom module spliced between the two Drag blocks + a live param edit on the
- *          old lane (`drag1.coefficient`) that must be carried; built with `createLaneGpuAsync`
- *          (create*PipelineAsync), particle pool adopted (`keepParticlesGs2`), swapped by
- *          `frameLaneSwapGs2`;
- *   rev 2  a module whose WGSL does not compile: the build fails, the error is reported, the
- *          rev-1 lane keeps running;
- *   sync   (mode 'sync') the same rev 1 built with today's synchronous `createLaneGpu` and swapped in
- *          the same frame (fresh pool): the stall the async build avoids.
+ *   rev 1  warm-up: the same definition rebuilt before the steady frames (unmeasured);
+ *   rev 2  a Drag module added to the update stack, with a live edit of `drag1.coefficient` on the
+ *          running lane that must carry over; the pool is adopted (`kept`);
+ *   rev 3  the same definition with a `post` kernel that does not compile (`patchShaders`): it
+ *          must come back `failed` with line-numbered errors while rev 1 keeps running.
  *
- * Per frame: CPU ms of the frame callback (swap + encode + submit), submit -> onSubmittedWorkDone ms,
- * rAF interval. After the loop, one controlled step checks on the GPU that the swapped lane runs the
- * new kernel with the carried param and the adopted particles (velocity = drag2(curl(drag1'(v)))).
- * The caller (Node: the e2e spec) compiles the module GLSL with the shader-compiler wasm.
+ * `lit`: the lane is the Voxels effect (OutputMesh) on a deferred layer, drawn into a G-buffer and a
+ * shadow map; synchronous pipeline creation for the lane is counted from the edit on (must be 0).
+ * Per frame: CPU ms of the frame callback (swap + encode + submit) and the rAF interval. The camera
+ * is zero (the draw rasterizes nothing, as in G-S2): the numbers are the swap's, not the draw's.
  */
 import {
   COUNTER,
   COUNTERS_BYTES,
-  VFX_PARTICLE_BYTES,
-  afterSubmitLaneGpu,
-  createLaneGpu,
-  createLaneGpuAsync,
-  disposeLaneGpu,
-  drawTransparentLaneGpu,
-  simulateLaneGpu,
-  takeOverLaneGpu,
-  resolveEffect,
-  type LaneGpu,
+  POINT_CLOUD,
+  VOXELS,
+  afterSubmitVfxLayer,
+  createVfxLayer,
+  disposeVfxLayer,
+  drawOpaqueVfxLayer,
+  drawShadowVfxLayer,
+  drawTransparentVfxLayer,
+  effectModules,
+  paramsVfxLayer,
+  rebuildLaneVfxLayer,
+  rebuildStateVfxLayer,
+  setThrottleVfxLayer,
+  simulateVfxLayer,
+  type EffectDef,
   type LaneShaders,
+  type VfxRebuildResult,
 } from '@render-riff/vfx';
-import { CAMERA_UNIFORM_BYTES, type FrameTargets } from '@render-riff/gpu-pass';
 import {
-  GS1_DRAG2,
-  GS1_SPIKE_EFFECT,
-  gs1CurlCpu,
-  firstFreeSlot,
-  spliceCustomModule,
-} from '@render-riff/vfx/src/spike/gs1-custom-module';
-import {
-  carryParamsGs2,
-  createLaneSwapGs2,
-  currentLaneSwapGs2,
-  frameLaneSwapGs2,
-  keepParticlesGs2,
-  requestLaneSwapGs2,
-  type LaneSwapOutcomeGs2,
-} from '@render-riff/vfx/src/spike/gs2-lane-swap';
+  CAMERA_UNIFORM_BYTES,
+  GBUFFER_FORMATS,
+  type CaptureTextures,
+  type FrameContext,
+  type FrameTargets,
+  type ShadowTargets,
+  type SimContext,
+} from '@render-riff/gpu-pass';
+import { getParam, setParamAny } from '@render-riff/params';
 
 export interface VfxLaneSwapProbeSpec {
-  /** `compileVfxModuleSpike` output of the G-S1 curl module. */
-  module: { wgsl: string; entry: string; params: string[] };
   particles: number;
   /** Frames before the edit (steady state), and the frames run after it. */
   steadyFrames: number;
   afterFrames: number;
-  mode: 'async' | 'sync';
+  /** Voxels (OutputMesh) on a deferred layer (G-buffer + shadow) instead of PointCloud quads. */
+  lit: boolean;
 }
 
 interface FrameRow {
   cpuMs: number;
-  gpuMs: number;
   rafMs: number;
 }
 
 type Stat = { median: number; p95: number; max: number; n: number };
 
 export interface VfxLaneSwapProbeResult {
-  mode: 'async' | 'sync';
+  lit: boolean;
   particles: number;
   /** Frames before the edit / from the edit to 10 frames after the swap. */
   steady: Record<keyof FrameRow, Stat>;
   swapWindow: Record<keyof FrameRow, Stat>;
-  /** Main-thread ms of the request call (resolve + carry + codegen + buffers + module creation). */
-  buildSyncMs: number;
-  /** Edit (request) -> build resolved / -> first frame drawn with the new lane. */
-  buildMs: number;
+  /** Main-thread ms of the `rebuildLaneVfxLayer` call until it awaits the GPU. */
+  requestMs: number;
+  /** The warm-up rebuild (first async build of the process): request -> swapped, ms. */
+  coldMs: number;
+  /** Edit -> the build resolved (staged). */
+  stagedMs: number;
+  /** Edit -> the frame that swapped the new lane in (ms, frames). */
   editToSwapMs: number;
   framesToSwap: number;
-  rev1: LaneSwapOutcomeGs2 | null;
-  rev2: LaneSwapOutcomeGs2 | null;
-  keptParticles: boolean;
-  carried: string[];
-  /** After the loop: the current lane is the rev-1 one, its alive count, the GPU check. */
-  currentIsRev1: boolean;
+  /** The measured edit (rev 2) and the broken one (rev 3). */
+  rev1: VfxRebuildResult | null;
+  rev2: VfxRebuildResult | null;
+  /** The live drag1.coefficient after the swap (param set / the new lane's uniform slot). */
+  carried: { param: number; slot: number };
+  /** Synchronous pipeline creations of the lane from the edit to the end of the loop. */
+  syncPipelines: number;
+  /** After the loop: the revision the lane runs, its alive count, its last rebuild error. */
+  revisionAfter: number | null;
   aliveAfter: number;
-  maxError: number;
-  moduleEffect: number;
-  laneError: string | null;
+  laneError: string[] | null;
 }
 
-const STRENGTH = 3;
+const LANE = 'g1aprobe';
 const DRAG1_LIVE = 2.5; // the live (edited) value the rebuild must carry; the file says 1.5
 const DT = 1 / 60;
 const W = 1280;
@@ -107,19 +106,18 @@ const stat = (xs: number[]): Stat => {
 };
 const stats = (rows: FrameRow[]) => ({
   cpuMs: stat(rows.map((r) => r.cpuMs)),
-  gpuMs: stat(rows.map((r) => r.gpuMs)),
   rafMs: stat(rows.map((r) => r.rafMs)),
 });
 
-/** Salt the post kernel so every build compiles cold (the browser caches identical WGSL). */
-const salt = (s: LaneShaders): LaneShaders => {
-  const post = s.post.replace(
-    'let i = gid.x;',
-    `let i = gid.x + min(lane.frame, ${nonce++}u) * 0u;`,
-  );
-  if (post === s.post) throw new Error('vfx-lane-swap-probe: no `let i = gid.x;` to salt');
-  return { ...s, post };
-};
+/** Edit the post kernel's first statement (every build compiles it cold; or breaks it). */
+const patchPost =
+  (line: string) =>
+  (s: LaneShaders): LaneShaders => {
+    const post = s.post.replace('let i = gid.x;', line);
+    if (post === s.post) throw new Error('vfx-lane-swap-probe: no `let i = gid.x;` in post');
+    return { ...s, post };
+  };
+const salt = () => patchPost(`let i = gid.x + min(lane.frame, ${nonce++}u) * 0u;`);
 
 async function readBuffer(device: GPUDevice, src: GPUBuffer, size: number): Promise<ArrayBuffer> {
   const read = device.createBuffer({
@@ -141,35 +139,84 @@ export async function vfxLaneSwapProbe(
   spec: VfxLaneSwapProbeSpec,
 ): Promise<VfxLaneSwapProbeResult> {
   const n = spec.particles;
-  const defA = { ...GS1_SPIKE_EFFECT, capacity: n };
-  const effA = resolveEffect(defA);
-  const drag1Slot = effA.update.find((x) => x.id === 'drag1')!.slots.coefficient!;
-  effA.paramValues[drag1Slot] = DRAG1_LIVE; // a live edit (as the param registry does)
-  const colorTex = device.createTexture({
-    size: [W, H],
-    format: 'rgba16float',
-    usage: GPUTextureUsage.RENDER_ATTACHMENT,
+  const base = spec.lit ? VOXELS : POINT_CLOUD;
+  const drag1 = { id: 'drag1', module: 'Drag', params: { coefficient: 1.5 } };
+  const drag2 = { id: 'drag2', module: 'Drag', params: { coefficient: 0.5 } };
+  const defA: EffectDef = { ...base, id: LANE, capacity: n, update: [drag1, ...base.update] };
+  const defB: EffectDef = { ...defA, update: [drag1, drag2, ...base.update] };
+  const layer = createVfxLayer({
+    config: { version: 2, lanes: [{ effect: LANE, params: {} }] },
+    effects: new Map([[LANE, defA]]),
+    deferred: spec.lit,
+    log: { info() {}, warn() {} },
   });
-  const depthTex = device.createTexture({
-    size: [W, H],
-    format: 'depth32float',
-    usage: GPUTextureUsage.RENDER_ATTACHMENT,
-  });
+  setThrottleVfxLayer(layer, LANE, 1);
+
+  const tex = (format: GPUTextureFormat, w = W, h = H) =>
+    device.createTexture({ size: [w, h], format, usage: GPUTextureUsage.RENDER_ATTACHMENT });
+  const textures = [tex('rgba16float'), tex('depth32float')];
+  const gbuffer = spec.lit
+    ? {
+        albedo: tex(GBUFFER_FORMATS['gbuffer.albedo']),
+        normal: tex(GBUFFER_FORMATS['gbuffer.normal']),
+        velocity: tex(GBUFFER_FORMATS['gbuffer.velocity']),
+      }
+    : null;
+  const shadowTex = spec.lit ? tex('depth32float', 1024, 1024) : null;
+  if (gbuffer) textures.push(gbuffer.albedo, gbuffer.normal, gbuffer.velocity);
+  if (shadowTex) textures.push(shadowTex);
   const targets: FrameTargets = {
-    color: colorTex.createView(),
+    color: textures[0]!.createView(),
     colorFormat: 'rgba16float',
-    depth: depthTex.createView(),
+    depth: textures[1]!.createView(),
     depthFormat: 'depth32float',
     width: W,
     height: H,
+    ...(gbuffer
+      ? {
+          gbuffer: {
+            albedo: gbuffer.albedo.createView(),
+            normal: gbuffer.normal.createView(),
+            velocity: gbuffer.velocity.createView(),
+          },
+        }
+      : {}),
   };
+  const shadow: ShadowTargets | null = shadowTex
+    ? { depth: shadowTex.createView(), depthFormat: 'depth32float', width: 1024, height: 1024 }
+    : null;
   const camera = device.createBuffer({
     size: CAMERA_UNIFORM_BYTES,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   });
-  const laneA = await createLaneGpuAsync(device, effA, { targets, patchShaders: salt });
+  const capture = { hasRgb: false, hasDepth: false, frameId: null } as unknown as CaptureTextures;
+  let time = 1;
+  let frameIndex = 0;
+  const sim = (steps: number): SimContext => ({
+    device,
+    cam: { hasCapture: false },
+    cameraBuffer: camera,
+    capture,
+    time,
+    fixedDt: DT,
+    steps,
+    frameIndex,
+  });
+  const ctx = { cameraBuffer: camera } as unknown as FrameContext;
+  const frame = (steps: number) => {
+    const enc = device.createCommandEncoder();
+    simulateVfxLayer(layer, enc, sim(steps));
+    drawOpaqueVfxLayer(layer, enc, targets, ctx);
+    if (shadow) drawShadowVfxLayer(layer, enc, shadow, ctx);
+    drawTransparentVfxLayer(layer, enc, targets, ctx);
+    device.queue.submit([enc.finish()]);
+    afterSubmitVfxLayer(layer);
+  };
+  frame(0); // attach (the lane's first LaneGpu is built synchronously, as in the app)
+  const lane = () => layer.lanes[0]!.gpu!;
 
   // Seed N alive particles (capacity N: dead stack empty), lifetime 1e6.
+  const first = lane();
   const init = new Float32Array(n * 16);
   for (let i = 0; i < n; i++) {
     const o = i * 16;
@@ -178,226 +225,123 @@ export async function vfxLaneSwapProbe(
     init.set([1, 1, 1, 1], o + 8);
     init.set([0.01, 0.5, -1, 0], o + 12);
   }
-  device.queue.writeBuffer(laneA.particles, 0, init);
+  device.queue.writeBuffer(first.particles, 0, init);
   device.queue.writeBuffer(
-    laneA.alive[laneA.cur === 0 ? 0 : 1],
+    first.alive[first.cur]!,
     0,
     new Uint32Array(n).map((_, i) => i),
   );
   const c = new Uint32Array(COUNTERS_BYTES / 4);
   c[COUNTER.alive] = n;
   c[COUNTER.dead] = 0;
-  device.queue.writeBuffer(laneA.counters, 0, c);
+  device.queue.writeBuffer(first.counters, 0, c);
+  // Warm-up rebuild (rev 1, unmeasured; same definition): the first async pipeline build of a
+  // process pays a one-time cost (G-S2 built its first lane async). Its cold time is reported.
+  const warmAt = performance.now();
+  const warm = await rebuildLaneVfxLayer(layer, LANE, defA, { patchShaders: salt() });
+  if (warm.status !== 'staged') throw new Error(`warm-up rebuild: ${JSON.stringify(warm)}`);
+  frame(0); // the frame boundary swaps it in
+  const coldMs = performance.now() - warmAt;
+  // A live edit on the running lane (as MIDI / the inspector does).
+  setParamAny(paramsVfxLayer(layer, LANE), 'drag1.coefficient', DRAG1_LIVE);
 
-  // rev-1 / rev-2 effects and their kernels (G1's codegen emits the module call itself).
-  const effB = resolveEffect(defA);
-  const strengthSlot = firstFreeSlot(effB);
-  effB.paramValues[strengthSlot] = STRENGTH;
-  const splice = (m: VfxLaneSwapProbeSpec['module'], eff: typeof effB) => (s: LaneShaders) =>
-    salt({
-      ...s,
-      post: spliceCustomModule(s.post, eff, 'drag1', {
-        wgsl: m.wgsl,
-        entry: m.entry,
-        paramSlots: m.params.map((_, i) => strengthSlot + i),
-      }),
-    });
-  const bad = {
-    wgsl: 'fn vm_bad_module(particle: ptr<function, Particle>, time: f32, deltaTime: f32) {\n  (*particle).velocity.x += no_such_name;\n}\n',
-    entry: 'vm_bad_module',
-    params: [],
+  // Count synchronous pipeline creation of this lane (labels `vfx:<lane> ...`) from the edit on.
+  let counting = false;
+  let syncPipelines = 0;
+  const d = device as unknown as Record<string, unknown>;
+  const originals = {
+    createRenderPipeline: device.createRenderPipeline,
+    createComputePipeline: device.createComputePipeline,
   };
+  for (const [k, f] of Object.entries(originals))
+    d[k] = function (this: GPUDevice, desc: { label?: string }) {
+      if (counting && desc.label?.startsWith(`vfx:${LANE}`)) syncPipelines++;
+      return (f as (x: unknown) => unknown).call(this, desc);
+    };
 
-  const swap = createLaneSwapGs2<LaneGpu>(laneA);
-  const adopted = new Set<LaneGpu>();
-  const retire = (l: LaneGpu) => {
-    const keep = adopted.has(l);
-    void device.queue.onSubmittedWorkDone().then(() => disposeLaneGpu(l, keep));
-  };
   const rows: FrameRow[] = [];
-  let lane1: LaneGpu | null = null;
-  let rev1: LaneSwapOutcomeGs2 | null = null;
-  let rev2: LaneSwapOutcomeGs2 | null = null;
+  let rev1: VfxRebuildResult | null = null;
+  let rev2: VfxRebuildResult | null = null;
   let rev2P: Promise<unknown> | null = null;
-  let carried: string[] = [];
-  let keptParticles = false;
-  let buildSyncMs = 0;
-  let buildMs = 0;
+  let requestMs = 0;
+  let stagedMs = 0;
   let editAt = 0;
   let editFrame = -1;
   let swapFrame = -1;
   let editToSwapMs = 0;
   let lastRaf = 0;
-  let time = 1;
-
-  const edit = (frame: number) => {
-    editFrame = frame;
-    editAt = performance.now();
-    if (spec.mode === 'sync') {
-      const eff = resolveEffect(defA);
-      eff.paramValues[strengthSlot] = STRENGTH;
-      carried = carryParamsGs2(currentLaneSwapGs2(swap).effect, eff);
-      lane1 = createLaneGpu(device, eff, undefined, undefined, splice(spec.module, eff));
-      buildSyncMs = performance.now() - editAt;
-      rev1 = { revision: 1, status: 'staged' };
-      buildMs = buildSyncMs;
-      return lane1;
-    }
-    void requestLaneSwapGs2(
-      swap,
-      1,
-      async () => {
-        const from = currentLaneSwapGs2(swap);
-        const eff = resolveEffect(defA);
-        eff.paramValues[strengthSlot] = STRENGTH;
-        carried = carryParamsGs2(from.effect, eff);
-        keptParticles = keepParticlesGs2(from.effect, eff).keep;
-        const p = createLaneGpuAsync(device, eff, {
-          targets,
-          adopt: keptParticles ? from : null,
-          patchShaders: splice(spec.module, eff),
-        });
-        buildSyncMs = performance.now() - editAt;
-        const l = await p;
-        if (keptParticles) adopted.add(from);
-        lane1 = l;
-        return l;
-      },
-      retire,
-    ).then((r) => {
-      rev1 = r;
-      buildMs = performance.now() - editAt;
-    });
-    return null;
-  };
-
-  await new Promise<void>((done) => {
-    let frame = 0;
-    const total = spec.steadyFrames + spec.afterFrames;
-    const tick = (now: number) => {
-      const t0 = performance.now();
-      const rafMs = lastRaf ? now - lastRaf : 0;
-      lastRaf = now;
-      let syncLane: LaneGpu | null = null;
-      if (frame === spec.steadyFrames) syncLane = edit(frame);
-      let lane: LaneGpu;
-      if (syncLane) {
-        retire(currentLaneSwapGs2(swap));
-        lane = syncLane;
-        swap.slot.live = { revision: 1, value: syncLane };
-      } else {
-        const { current, retired } = frameLaneSwapGs2(swap);
-        if (retired) {
-          if (adopted.has(retired)) takeOverLaneGpu(current, retired);
-          retire(retired);
+  try {
+    await new Promise<void>((done) => {
+      let f = 0;
+      const total = spec.steadyFrames + spec.afterFrames;
+      const tick = (now: number) => {
+        const t0 = performance.now();
+        const rafMs = lastRaf ? now - lastRaf : 0;
+        lastRaf = now;
+        if (f === spec.steadyFrames) {
+          editFrame = f;
+          editAt = t0;
+          counting = true;
+          const p = rebuildLaneVfxLayer(layer, LANE, defB, { patchShaders: salt() });
+          requestMs = performance.now() - editAt;
+          void p.then((r) => {
+            rev1 = r;
+            stagedMs = performance.now() - editAt;
+          });
         }
-        lane = current;
-      }
-      if (lane === lane1 && swapFrame < 0) {
-        swapFrame = frame;
-        editToSwapMs = performance.now() - editAt;
-        // rev 2: a broken module; must fail and leave lane1 running.
-        rev2P = requestLaneSwapGs2(
-          swap,
-          2,
-          () => {
-            const eff = resolveEffect(defA);
-            carryParamsGs2(lane.effect, eff);
-            return createLaneGpuAsync(device, eff, {
-              targets,
-              adopt: lane,
-              patchShaders: splice(bad, eff),
-            });
-          },
-          retire,
-        ).then((r) => (rev2 = r));
-      }
-      time += DT;
-      const enc = device.createCommandEncoder();
-      simulateLaneGpu(lane, enc, {
-        fixedDt: DT,
-        throttle: 1,
-        steps: [{ run: true, time, spawnRequest: 0 }],
-        midi: null,
-        camera,
-        capture: null,
-      });
-      drawTransparentLaneGpu(lane, enc, targets, camera);
-      device.queue.submit([enc.finish()]);
-      afterSubmitLaneGpu(lane);
-      const submitted = performance.now();
-      const row: FrameRow = { cpuMs: submitted - t0, gpuMs: 0, rafMs };
-      rows.push(row);
-      void device.queue.onSubmittedWorkDone().then(() => {
-        row.gpuMs = performance.now() - submitted;
-      });
-      frame++;
-      if (frame < total) requestAnimationFrame(tick);
-      else void device.queue.onSubmittedWorkDone().then(() => done());
-    };
-    requestAnimationFrame(tick);
-  });
+        time += DT;
+        frameIndex++;
+        frame(1);
+        if (swapFrame < 0 && rebuildStateVfxLayer(layer, LANE).revision === 2) {
+          swapFrame = f;
+          editToSwapMs = performance.now() - editAt;
+          rev2P = rebuildLaneVfxLayer(layer, LANE, defB, {
+            patchShaders: patchPost('let i = gid.x + no_such_name;'),
+          }).then((r) => (rev2 = r));
+        }
+        rows.push({ cpuMs: performance.now() - t0, rafMs });
+        f++;
+        if (f < total) requestAnimationFrame(tick);
+        else void device.queue.onSubmittedWorkDone().then(() => done());
+      };
+      requestAnimationFrame(tick);
+    });
+    if (rev2P) await rev2P;
+  } finally {
+    Object.assign(d, originals);
+  }
 
-  if (rev2P) await rev2P;
   const steadyRows = rows.slice(1, editFrame);
   const windowEnd = swapFrame >= 0 ? swapFrame + 10 : rows.length;
   const windowRows = rows.slice(editFrame, windowEnd);
-
-  // Controlled step on the current lane: velocity = drag2(curl(drag1'(v))), drag1' carried.
-  const cur = currentLaneSwapGs2(swap);
-  const before = new Float32Array(await readBuffer(device, cur.particles, n * VFX_PARTICLE_BYTES));
-  const T = time + DT;
-  {
-    const enc = device.createCommandEncoder();
-    simulateLaneGpu(cur, enc, {
-      fixedDt: DT,
-      throttle: 1,
-      steps: [{ run: true, time: T, spawnRequest: 0 }],
-      midi: null,
-      camera,
-      capture: null,
-    });
-    device.queue.submit([enc.finish()]);
-    afterSubmitLaneGpu(cur);
-  }
-  const got = new Float32Array(await readBuffer(device, cur.particles, n * VFX_PARTICLE_BYTES));
+  const cur = lane();
   const counters = new Uint32Array(await readBuffer(device, cur.counters, COUNTERS_BYTES));
-  const k1 = Math.exp(-DRAG1_LIVE * DT);
-  const k2 = Math.exp(-GS1_DRAG2 * DT);
-  let maxError = 0;
-  let moduleEffect = 0;
-  for (let i = 0; i < n; i++) {
-    const o = i * 16;
-    const p = [...before.subarray(o, o + 3)];
-    const v1 = [...before.subarray(o + 4, o + 7)].map((x) => x * k1);
-    const v2 = gs1CurlCpu(p, v1, T, DT, STRENGTH);
-    for (let k = 0; k < 3; k++) {
-      maxError = Math.max(maxError, Math.abs(got[o + 4 + k]! - v2[k]! * k2));
-      moduleEffect = Math.max(moduleEffect, Math.abs(v2[k]! - v1[k]!));
-    }
-  }
+  const effect = layer.lanes[0]!.ctl.effect;
+  const slot = effectModules(effect).find((m) => m.id === 'drag1')!.slots['coefficient']!;
+  const st = rebuildStateVfxLayer(layer, LANE);
   const result: VfxLaneSwapProbeResult = {
-    mode: spec.mode,
+    lit: spec.lit,
     particles: n,
     steady: stats(steadyRows),
     swapWindow: stats(windowRows),
-    buildSyncMs,
-    buildMs,
+    requestMs,
+    coldMs,
+    stagedMs,
     editToSwapMs,
     framesToSwap: swapFrame - editFrame,
     rev1,
     rev2,
-    keptParticles,
-    carried,
-    currentIsRev1: cur === lane1,
+    carried: {
+      param: getParam(paramsVfxLayer(layer, LANE), 'drag1.coefficient') as number,
+      slot: effect.paramValues[slot]!,
+    },
+    syncPipelines,
+    revisionAfter: st.revision,
     aliveAfter: counters[COUNTER.alive]!,
-    maxError,
-    moduleEffect,
-    laneError: swap.error?.message ?? null,
+    laneError: st.error?.errors ?? null,
   };
-  disposeLaneGpu(cur);
-  colorTex.destroy();
-  depthTex.destroy();
+  disposeVfxLayer(layer);
+  for (const t of textures) t.destroy();
   camera.destroy();
   return result;
 }

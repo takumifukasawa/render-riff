@@ -266,6 +266,50 @@ export function resetParams<Ds extends readonly ParamDecl[]>(
   else for (const d of p.schema.params) setParamAny(p, d.id, d.default);
 }
 
+/**
+ * G1a: the set's schema is replaced in place (a VFX lane rebuilt with another module stack), so
+ * everything holding the set (the registry namespace, MIDI / timeline bindings by id, listeners,
+ * UI) keeps working. A param whose id and declared default are unchanged keeps its live value
+ * (when it still fits the new declaration); a new param, or one whose default changed (the file
+ * was edited), takes the new default. Holds of removed params are dropped. Listeners hear the
+ * changed values of params present before and after. The schema id must stay the same.
+ */
+export function reschemaParamSet(
+  p: ParamSet<readonly ParamDecl[]>,
+  schema: ParamSchema<readonly ParamDecl[]>,
+): { carried: string[]; reset: string[] } {
+  if (schema.id !== p.id) throw new Error(`reschema ${p.id}: schema id ${schema.id}`);
+  const old = p.schema;
+  const prev = { ...p.vals };
+  const next: Record<string, ParamValue> = {};
+  const carried: string[] = [];
+  const reset: string[] = [];
+  for (const d of schema.params) {
+    const o = old.get(d.id);
+    const live = o && sameValue(o.default, d.default) ? coerce(d, prev[d.id]) : null;
+    if (live?.ok) {
+      next[d.id] = live.value;
+      carried.push(d.id);
+    } else {
+      next[d.id] = coerceOrThrow(d, d.default);
+      if (o) reset.push(d.id);
+      const h = p.holds.get(d.id);
+      if (h) h.base = next[d.id]!;
+    }
+  }
+  for (const id of p.holds.keys()) if (!schema.get(id)) p.holds.delete(id);
+  (p as { schema: ParamSchema<readonly ParamDecl[]> }).schema = schema;
+  for (const k of Object.keys(p.vals)) delete p.vals[k];
+  Object.assign(p.vals, next);
+  if (p.listeners.size > 0)
+    for (const id of [...carried, ...reset]) {
+      const previous = prev[id]!;
+      const value = next[id]!;
+      if (!sameValue(previous, value)) for (const cb of p.listeners) cb({ id, value, previous });
+    }
+  return { carried, reset };
+}
+
 /** Fires after each actual change (not for no-op sets). Returns unsubscribe. */
 export function subscribeParams<Ds extends readonly ParamDecl[]>(
   p: ParamSet<Ds>,
