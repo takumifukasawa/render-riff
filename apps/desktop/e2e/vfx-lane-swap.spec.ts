@@ -5,22 +5,33 @@
 // rAF interval max <= steady p95 + 1 frame, edit -> swap <= 200 ms (1M) / 60 ms (4096) after one
 // warm-up rebuild (the process's first async build, reported as coldMs); a broken
 // change fails with line-numbered errors while the old lane keeps running; a lit lane (Voxels on a
-// deferred layer, G-buffer + shadow) swaps without any synchronous pipeline creation.
+// deferred layer, G-buffer + shadow) swaps without any synchronous pipeline creation, edit -> swap
+// <= 300 ms at 1M (median of 3 runs; F4 decision log 2026-12-22).
+// G1b: a Trails lane (heads + strips) whose update stack changes keeps its strip ring, event
+// buffers and pool: the strip count and the live head count are the same before and after the
+// swap, with the same main-thread limit.
 import { expect, test } from './fixtures';
 import type {} from '../src/renderer/src/stage3/test-hook';
+
+const LIT_RUNS = 3;
+const LIT_EDIT_TO_SWAP_MS = 300;
 
 test('a VFX lane is rebuilt asynchronously and swapped without stopping the output', async ({
   hook,
 }) => {
-  test.setTimeout(180_000);
-  for (const [lit, particles] of [
-    [false, 4096],
-    [false, 1 << 20],
-    [true, 1 << 20],
+  test.setTimeout(240_000);
+  const litEditToSwap: number[] = [];
+  for (const [kind, particles] of [
+    ['quad', 4096],
+    ['quad', 1 << 20],
+    ['trails', 512],
+    ...Array.from({ length: LIT_RUNS }, () => ['lit', 1 << 20] as const),
   ] as const) {
+    const lit = kind === 'lit';
+    const trails = kind === 'trails';
     const r = await hook.page.evaluate(
       (spec) => window.__renderRiffTest!.graph.vfxLaneSwapProbe(spec),
-      { particles, steadyFrames: 120, afterFrames: 120, lit },
+      { particles, steadyFrames: 120, afterFrames: 120, lit, trails },
     );
     console.log(`[g1a] ${JSON.stringify(r)}`);
     expect(r.rev1).toMatchObject({ revision: 2, status: 'staged', kept: true });
@@ -33,9 +44,19 @@ test('a VFX lane is rebuilt asynchronously and swapped without stopping the outp
     expect(r.syncPipelines).toBe(0);
     const frame = r.steady.rafMs.median;
     expect(r.swapWindow.rafMs.max).toBeLessThanOrEqual(r.steady.rafMs.p95 + frame);
-    if (particles > 4096) expect(r.swapWindow.cpuMs.max).toBeLessThanOrEqual(2);
-    // edit -> swap: the row's limits are for the quad lane (G-S2's case); the lit 1M lane is
-    // GPU-bound here (1M instanced cubes into G-buffer + shadow), its time is logged only.
-    if (!lit) expect(r.editToSwapMs).toBeLessThanOrEqual(particles > 4096 ? 200 : 60);
+    if (particles > 4096 || trails) expect(r.swapWindow.cpuMs.max).toBeLessThanOrEqual(2);
+    if (trails) {
+      // G1b: the strips and the heads went over to the new lane (no reset)
+      expect(r.trailsBefore).toEqual({ strips: particles, alive: particles });
+      expect(r.trailsAfter).toEqual(r.trailsBefore);
+    }
+    // edit -> swap: the quad lane per run (G-S2's case); the lit 1M lane is GPU-bound here (1M
+    // instanced cubes into G-buffer + shadow): its own limit on the median of the runs below.
+    if (kind === 'quad') expect(r.editToSwapMs).toBeLessThanOrEqual(particles > 4096 ? 200 : 60);
+    if (lit) litEditToSwap.push(r.editToSwapMs);
   }
+  const sorted = [...litEditToSwap].sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)]!;
+  console.log(`[g1b] lit 1M edit->swap ms ${JSON.stringify(litEditToSwap)} median ${median}`);
+  expect(median).toBeLessThanOrEqual(LIT_EDIT_TO_SWAP_MS);
 });

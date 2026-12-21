@@ -441,8 +441,8 @@ export function statsVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic
  * and validated now; with a GPU attached, every pipeline is created async (`createLaneGpuAsync`,
  * the draw pipelines for the host targets the layer has drawn into) and the new lane swaps in at
  * the next simulated frame (latest revision wins; the old lane is destroyed after the GPU is done
- * with it). It adopts the particle pool when `keepParticlesLane` allows (not yet for Trails:
- * G1b). The lane's ParamSet keeps its id and its live values (`reschemaParamSet`), so MIDI /
+ * with it). It adopts the particle pool when `keepParticlesLane` allows (Trails: with the strip
+ * ring and event buffers, G1b). The lane's ParamSet keeps its id and its live values (`reschemaParamSet`), so MIDI /
  * timeline bindings stay. A failure (invalid definition, a kernel that does not compile) leaves
  * the running lane untouched and comes back `failed` with the messages (kernel: line:col ...).
  */
@@ -480,8 +480,7 @@ export async function rebuildLaneVfxLayer<O extends VfxApplyOutcome, D extends V
     return { revision, status: 'applied', kept: false, reason: 'no GPU' };
   }
   const from = l.gpu;
-  const trails = from.trails !== null || b.effect.render.block.id === 'OutputStrip';
-  const adopt = keep.keep && !trails ? from : null;
+  const adopt = keep.keep ? from : null;
   const r = await requestLaneSwap(
     swap,
     revision,
@@ -515,7 +514,7 @@ export async function rebuildLaneVfxLayer<O extends VfxApplyOutcome, D extends V
     revision,
     status: 'staged',
     kept: adopt !== null,
-    reason: adopt ? null : keep.keep ? 'Trails lanes start empty (G1b)' : keep.reason,
+    reason: keep.keep ? null : keep.reason,
   };
 }
 

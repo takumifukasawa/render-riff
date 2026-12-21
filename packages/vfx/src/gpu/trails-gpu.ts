@@ -12,6 +12,7 @@ import {
   stripStateBytes,
   stripStateOffsets,
   TRAIL_WORKGROUP,
+  type TrailsConfig,
 } from '../trails';
 import { TB, TB_PREP, TB_RENDER, type TrailShaders } from '../trails-codegen';
 
@@ -34,6 +35,13 @@ export type TrailsGpu = {
   ev: [GPUBuffer, GPUBuffer];
   state: GPUBuffer;
   points: GPUBuffer;
+  /**
+   * G1b: holders of the strip ring (`ev`, `state`, `points`): a rebuilt lane with the same
+   * `stripCount / points / eventCapacity` shares this object; the last dispose destroys them.
+   */
+  ring: { n: number };
+  /** G1b: the Trails part whose ring this one adopted, until the swap takes its position over. */
+  adoptedFrom: TrailsGpu | null;
   statsRead: GPUBuffer;
   prepP: GPUComputePipeline;
   consumeP: GPUComputePipeline;
@@ -55,12 +63,52 @@ export type TrailsGpu = {
   readonly args: GPUBuffer;
 };
 
+/** The compute kernels of the Trails part (pipeline fields of `TrailsGpu`). */
+export type TrailsKernel = 'evPrepare' | 'consume' | 'sweep';
+const KERNEL_FIELD = { evPrepare: 'prepP', consume: 'consumeP', sweep: 'sweepP' } as const;
+
+/**
+ * G1b: can a rebuilt lane take over the strip ring and the event buffers? Only when they have the
+ * same sizes: `stripCount / points / eventCapacity` (else the new lane starts with empty strips).
+ */
+export function keepRingTrailsGpu(from: TrailsConfig, to: TrailsConfig): boolean {
+  return (
+    from.stripCount === to.stripCount &&
+    from.points === to.points &&
+    from.eventCapacity === to.eventCapacity
+  );
+}
+
+/** Buffers, layouts, bind groups and the compute pipelines, created synchronously. */
 export function createTrailsGpu(
   device: GPUDevice,
   label: string,
   shaders: TrailShaders,
   laneBuf: GPUBuffer,
   args: GPUBuffer,
+): TrailsGpu {
+  const self = allocTrailsGpu(device, label, shaders, laneBuf, args, null);
+  for (const k of kernelsTrailsGpu(self)) {
+    const module = device.createShaderModule({ label: `${label} trails ${k.name}`, code: k.code });
+    setPipelineTrailsGpu(self, k.name, device.createComputePipeline(k.desc(module)));
+  }
+  return self;
+}
+
+/**
+ * Everything of the Trails part but its pipelines (G1b: the async lane build creates them with
+ * `kernelsTrailsGpu` / `renderDescTrailsGpu`). `adopt` = the Trails part of the lane whose pool
+ * the new lane shares: its strip ring and event buffers are shared too (same sizes required,
+ * `keepRingTrailsGpu`) and nothing is reset; the swap moves the event parity over
+ * (`takeOverTrailsGpu`).
+ */
+export function allocTrailsGpu(
+  device: GPUDevice,
+  label: string,
+  shaders: TrailShaders,
+  laneBuf: GPUBuffer,
+  args: GPUBuffer,
+  adopt: TrailsGpu | null,
 ): TrailsGpu {
   const self = {
     renderP: null,
@@ -69,6 +117,7 @@ export function createTrailsGpu(
     copied: false,
     mapping: false,
     dead: false,
+    adoptedFrom: adopt,
     device,
     label,
     shaders,
@@ -80,19 +129,32 @@ export function createTrailsGpu(
   const D = GPUBufferUsage.COPY_DST;
   const buf = (name: string, size: number, usage: number) =>
     device.createBuffer({ label: `${label} ${name}`, size, usage });
-  self.ev = [
-    buf('events A', eventBufferBytes(c.eventCapacity), S | D | GPUBufferUsage.COPY_SRC),
-    buf('events B', eventBufferBytes(c.eventCapacity), S | D | GPUBufferUsage.COPY_SRC),
-  ];
-  self.state = buf('strip state', stripStateBytes(c.stripCount), S | D | GPUBufferUsage.COPY_SRC);
-  self.points = buf('strip points', stripPointsBytes(c), S | D);
+  if (adopt) {
+    if (!keepRingTrailsGpu(adopt.shaders.config, c))
+      throw new Error('adopt: the Trails strip pool sizes differ');
+    self.ev = adopt.ev;
+    self.state = adopt.state;
+    self.points = adopt.points;
+    self.ring = adopt.ring;
+    self.ring.n++;
+  } else {
+    self.ring = { n: 1 };
+    self.ev = [
+      buf('events A', eventBufferBytes(c.eventCapacity), S | D | GPUBufferUsage.COPY_SRC),
+      buf('events B', eventBufferBytes(c.eventCapacity), S | D | GPUBufferUsage.COPY_SRC),
+    ];
+    self.state = buf('strip state', stripStateBytes(c.stripCount), S | D | GPUBufferUsage.COPY_SRC);
+    self.points = buf('strip points', stripPointsBytes(c), S | D);
+    const o = stripStateOffsets(c.stripCount);
+    const init = new Uint32Array(stripStateBytes(c.stripCount) / 4);
+    init[o.free / 4] = c.stripCount;
+    for (let i = 0; i < c.stripCount; i++) init[o.freeList / 4 + i] = c.stripCount - 1 - i;
+    device.queue.writeBuffer(self.state, 0, init);
+  }
   self.statsRead = buf('trails stats', 16, GPUBufferUsage.MAP_READ | D);
-  self.stats = { strips: 0, stripCapacity: c.stripCount, events: 0, dropped: 0 };
-  const o = stripStateOffsets(c.stripCount);
-  const init = new Uint32Array(stripStateBytes(c.stripCount) / 4);
-  init[o.free / 4] = c.stripCount;
-  for (let i = 0; i < c.stripCount; i++) init[o.freeList / 4 + i] = c.stripCount - 1 - i;
-  device.queue.writeBuffer(self.state, 0, init);
+  self.stats = adopt
+    ? { ...adopt.stats }
+    : { strips: 0, stripCapacity: c.stripCount, events: 0, dropped: 0 };
   const sto = (binding: number, visibility: number, readOnly = false): GPUBindGroupLayoutEntry => ({
     binding,
     visibility,
@@ -126,18 +188,6 @@ export function createTrailsGpu(
       sto(TB_RENDER.stripPoints, V, true),
     ],
   });
-  const compute = (name: string, code: string, layout: GPUBindGroupLayout) =>
-    device.createComputePipeline({
-      label: `${label} trails ${name}`,
-      layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
-      compute: {
-        module: device.createShaderModule({ label: `${label} trails ${name}`, code }),
-        entryPoint: 'main',
-      },
-    });
-  self.prepP = compute('evPrepare', shaders.evPrepare, self.prepLayout);
-  self.consumeP = compute('consume', shaders.consume, self.extLayout);
-  self.sweepP = compute('sweep', shaders.sweep, self.extLayout);
   const prepGroup = (w: GPUBuffer, r: GPUBuffer) =>
     device.createBindGroup({
       layout: self.prepLayout,
@@ -161,6 +211,49 @@ export function createTrailsGpu(
     });
   self.ext = [extGroup(self.ev[0], self.ev[1]), extGroup(self.ev[1], self.ev[0])];
   return self;
+}
+
+/** The compute kernels to build: code + descriptor for a compiled module. */
+export function kernelsTrailsGpu(self: TrailsGpu): {
+  name: TrailsKernel;
+  code: string;
+  desc: (m: GPUShaderModule) => GPUComputePipelineDescriptor;
+}[] {
+  const k = (name: TrailsKernel, code: string, layout: GPUBindGroupLayout) => ({
+    name,
+    code,
+    desc: (module: GPUShaderModule): GPUComputePipelineDescriptor => ({
+      label: `${self.label} trails ${name}`,
+      layout: self.device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+      compute: { module, entryPoint: 'main' },
+    }),
+  });
+  return [
+    k('evPrepare', self.shaders.evPrepare, self.prepLayout),
+    k('consume', self.shaders.consume, self.extLayout),
+    k('sweep', self.shaders.sweep, self.extLayout),
+  ];
+}
+
+export function setPipelineTrailsGpu(
+  self: TrailsGpu,
+  name: TrailsKernel,
+  pipeline: GPUComputePipeline,
+): void {
+  self[KERNEL_FIELD[name]] = pipeline;
+}
+
+/**
+ * At the swap: the Trails part of `next` continues where the one it adopted left the ring (event
+ * parity: which buffer holds last frame's events, and the last stats). Returns whether it did.
+ */
+export function takeOverTrailsGpu(next: TrailsGpu): boolean {
+  const prev = next.adoptedFrom;
+  if (!prev) return false;
+  next.adoptedFrom = null;
+  next.parity = prev.parity;
+  next.stats = { ...prev.stats };
+  return true;
 }
 
 export function getStatsTrailsGpu(self: TrailsGpu): TrailsStats {
@@ -222,6 +315,17 @@ function renderPipelineTrailsGpu(self: TrailsGpu, t: FrameTargets): GPURenderPip
     label: `${self.label} trails render`,
     code: self.shaders.render,
   });
+  const pipeline = self.device.createRenderPipeline(renderDescTrailsGpu(self, t, module));
+  self.renderP = { key, pipeline };
+  return pipeline;
+}
+
+/** The ribbon pipeline for one host target format (G1b: the async build creates it up front). */
+export function renderDescTrailsGpu(
+  self: TrailsGpu,
+  t: Pick<FrameTargets, 'colorFormat' | 'depthFormat'>,
+  module: GPUShaderModule,
+): GPURenderPipelineDescriptor {
   const blend: GPUBlendState =
     self.shaders.blend === 'additive'
       ? {
@@ -232,7 +336,7 @@ function renderPipelineTrailsGpu(self: TrailsGpu, t: FrameTargets): GPURenderPip
           color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
           alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
         };
-  const pipeline = self.device.createRenderPipeline({
+  return {
     label: `${self.label} trails render`,
     layout: self.device.createPipelineLayout({ bindGroupLayouts: [self.renderLayout] }),
     vertex: { module, entryPoint: 'vs' },
@@ -244,9 +348,15 @@ function renderPipelineTrailsGpu(self: TrailsGpu, t: FrameTargets): GPURenderPip
       depthWriteEnabled: self.shaders.blend === 'alpha',
       depthCompare: 'less',
     },
-  });
+  };
+}
+
+export function setRenderPipelineTrailsGpu(
+  self: TrailsGpu,
+  key: string,
+  pipeline: GPURenderPipeline,
+): void {
   self.renderP = { key, pipeline };
-  return pipeline;
 }
 
 /** The ribbon draw: strips x (points - 1) segments, culled in the vertex shader when unused. */
@@ -312,8 +422,11 @@ export function afterSubmitTrailsGpu(self: TrailsGpu): void {
   );
 }
 
+/** The strip ring goes with the last Trails part holding it (`ring`, shared by adoption). */
 export function disposeTrailsGpu(self: TrailsGpu): void {
   if (self.dead) return;
   self.dead = true;
-  for (const b of [...self.ev, self.state, self.points, self.statsRead]) b.destroy();
+  self.adoptedFrom = null;
+  const ring = --self.ring.n > 0 ? [] : [...self.ev, self.state, self.points];
+  for (const b of [...ring, self.statsRead]) b.destroy();
 }

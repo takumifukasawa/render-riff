@@ -55,7 +55,13 @@ import {
 import {
   TrailsGpu,
   type TrailsStats,
-  createTrailsGpu,
+  allocTrailsGpu,
+  kernelsTrailsGpu,
+  renderDescTrailsGpu,
+  setPipelineTrailsGpu,
+  setRenderPipelineTrailsGpu,
+  takeOverTrailsGpu,
+  type TrailsKernel,
   kernelLayoutEntriesTrailsGpu,
   getStatsTrailsGpu,
   kernelResourcesTrailsGpu,
@@ -254,6 +260,14 @@ export function createLaneGpu(
   self.finalizeP = compute('finalize', self.shaders.finalize, self.layouts.fixed, null);
   self.postP = compute('post', self.shaders.post, self.layouts.post, self.extK.post);
   self.spawnP = compute('spawn', self.shaders.spawn, self.layouts.spawn, self.extK.spawn);
+  if (self.trails)
+    for (const k of kernelsTrailsGpu(self.trails)) {
+      const module = device.createShaderModule({
+        label: `vfx:${effect.def.id} ${k.name}`,
+        code: k.code,
+      });
+      setPipelineTrailsGpu(self.trails, k.name, device.createComputePipeline(k.desc(module)));
+    }
   return self;
 }
 
@@ -360,12 +374,21 @@ export async function createLaneGpuAsync(
     compute('post', self.shaders.post, self.layouts.post, self.extK.post),
     compute('spawn', self.shaders.spawn, self.layouts.spawn, self.extK.spawn),
   ];
+  // G1b: the Trails kernels (evPrepare / consume / sweep) are built async with the lane's
+  const trailBuilds = (self.trails ? kernelsTrailsGpu(self.trails) : []).map((k) =>
+    buildPipeline(device, k.code, (m) => device.createComputePipelineAsync(k.desc(m)), now).then(
+      (r): Built => ({ name: `trails ${k.name}`, r }),
+    ),
+  );
   const f = o.formats ?? {};
   const t = f.transparent;
   const lit = self.shaders.renderLit;
   const draws: Promise<BuiltR>[] = [];
   if (t && !self.trails && !(f.deferred && lit))
     draws.push(render('render', self.shaders.render, (m) => renderDescLaneGpu(self, t, m)));
+  const tr = self.trails;
+  if (t && tr)
+    draws.push(render('trails render', tr.shaders.render, (m) => renderDescTrailsGpu(tr, t, m)));
   if (lit && f.lit) {
     const l = f.lit;
     draws.push(render('render lit', lit, (m) => renderLitDescLaneGpu(self, l, m)));
@@ -375,8 +398,9 @@ export async function createLaneGpuAsync(
     draws.push(render('shadow', lit, (m) => renderShadowDescLaneGpu(self, d, m)));
   }
   const done = await Promise.all(builds);
+  const trailDone = await Promise.all(trailBuilds);
   const drawn = await Promise.all(draws);
-  const errors = [...done, ...drawn].flatMap(({ name, r }) =>
+  const errors = [...done, ...trailDone, ...drawn].flatMap(({ name, r }) =>
     r.ok ? [] : [`${name}: ${errorLines(r.messages, r.pipelineError?.message ?? 'failed')}`],
   );
   if (errors.length > 0) {
@@ -392,8 +416,13 @@ export async function createLaneGpuAsync(
   self.finalizeP = p('finalize');
   self.postP = p('post');
   self.spawnP = p('spawn');
+  for (const { name, r } of trailDone)
+    if (r.ok && tr)
+      setPipelineTrailsGpu(tr, name.slice('trails '.length) as TrailsKernel, r.pipeline);
   for (const { name, r } of drawn) {
     if (!r.ok) continue;
+    if (name === 'trails render' && t && tr)
+      setRenderPipelineTrailsGpu(tr, formatKey(t), r.pipeline);
     if (name === 'render' && t) self.renderP = { key: formatKey(t), pipeline: r.pipeline };
     if (name === 'render lit' && f.lit)
       self.renderLitP = { key: formatKey(f.lit), pipeline: r.pipeline };
@@ -430,7 +459,8 @@ export function drawFormatsLaneGpu(self: LaneGpu): {
 
 /**
  * At the frame boundary that swaps `next` in: when `next` adopted a pool, the pool's position
- * (current alive list, frame counter, drawable state, a pending reset) moves over from the lane
+ * (current alive list, frame counter, drawable state, a pending reset, the Trails event parity)
+ * moves over from the lane
  * it adopted. Taken at the swap, not at build start: that lane kept simulating while `next`
  * compiled. Returns whether a pool was taken over.
  */
@@ -443,6 +473,7 @@ export function takeOverLaneGpu(next: LaneGpu): boolean {
   next.simulated = prev.simulated;
   next.running = prev.running;
   next.resetPending = prev.resetPending;
+  if (next.trails) takeOverTrailsGpu(next.trails);
   return true;
 }
 
@@ -518,8 +549,8 @@ function allocLaneGpu(
   if (adopt) {
     // The pool is shared; where the last step left it moves over at the swap (takeOverLaneGpu).
     if (adopt.cap !== self.cap) throw new Error(`adopt: capacity ${adopt.cap} != ${self.cap}`);
-    if (adopt.trails || self.shaders.trails)
-      throw new Error('adopt: Trails lanes do not adopt a pool yet (G1b)');
+    if (!adopt.trails !== !self.shaders.trails)
+      throw new Error("adopt: a Trails lane adopts only a Trails lane's pool");
     for (const k of POOL_KEYS) (self as Record<string, unknown>)[k] = adopt[k];
     self.poolRef = adopt.poolRef;
     self.poolRef.n++;
@@ -618,8 +649,16 @@ function allocLaneGpu(
       sto(B.aliveCur, true, V),
     ]),
   };
+  // G1b: an adopted pool brings its strip ring + event buffers (allocTrailsGpu checks the sizes)
   self.trails = self.shaders.trails
-    ? createTrailsGpu(device, label, self.shaders.trails, self.laneBuf, self.args)
+    ? allocTrailsGpu(
+        device,
+        label,
+        self.shaders.trails,
+        self.laneBuf,
+        self.args,
+        adopt?.trails ?? null,
+      )
     : null;
   const extKernel = (name: 'post' | 'spawn'): ExtKernel | null => {
     const slots = self.shaders.shared[name];
