@@ -11,6 +11,12 @@
  * own resolution scale (#13): the shader runs at round(render size * scale) and is upsampled
  * (bilinear) into the target.
  *
+ * Dynamic resolution (T419b / T419R2): the view draws only into its active rect. The textures keep
+ * their max size (target size x `scale`); the shader runs in the origin-anchored part of it
+ * (`resolution` = round(active size x scale)) and reads the target in place (`rrSceneActive` =
+ * the active rect; the template's `rrSceneLod` / `rrPrevLod` map UV 0..1 into the active part). A
+ * step of the active size keeps the history: last frame's part is resampled into the new one.
+ *
  * Per view the pass owns two textures: `cur` (the shader's output) and `prev` (its guarded copy
  * from the last frame: `rrPrevTex` next frame; ping-pong in effect). The guard (`finite3`, NaN /
  * Inf -> 0, clamp) sits between the shader and everything that reads it, so a NaN never feeds
@@ -28,7 +34,7 @@ import {
   type FrameInputs,
 } from './fragment-contract';
 import { POST_COMMON_WGSL } from './post-math';
-import { activeSizeOf, setActiveViewport } from './active';
+import { activeSizeOf, setActiveViewport, type Size } from './active';
 import { drawUserFragment, fragmentShared, type UserFragment } from './user-fragment';
 import {
   DEFAULT_FULL_PASS_SETTINGS,
@@ -41,7 +47,6 @@ import {
 const FRAGMENT = 2;
 const UNIFORM_COPY_DST = 0x0040 | 0x0008;
 const TARGET_USAGE = 0x04 | 0x10 | 0x01; // TEXTURE_BINDING | RENDER_ATTACHMENT | COPY_SRC
-const SCENE_COPY_USAGE = 0x04 | 0x02; // TEXTURE_BINDING | COPY_DST
 
 export { DEFAULT_FULL_PASS_SETTINGS, type FullPassBlend, type FullPassMode, type FullPassSettings };
 
@@ -50,7 +55,8 @@ export const FULL_PASS_BLIT_WGSL = /* wgsl */ `
 ${POST_COMMON_WGSL}
 @group(0) @binding(0) var tex: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
-@group(0) @binding(2) var<uniform> target_size: vec4f;
+// xy = active size of the draw's target (its viewport), zw = active size of \`tex\` (texels)
+@group(0) @binding(2) var<uniform> sizes: vec4f;
 
 @fragment
 fn fsGuard(@builtin(position) pos: vec4f) -> @location(0) vec4f {
@@ -60,7 +66,12 @@ fn fsGuard(@builtin(position) pos: vec4f) -> @location(0) vec4f {
 
 @fragment
 fn fsBlit(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-  let c = textureSampleLevel(tex, samp, pos.xy / target_size.xy, 0.0);
+  // UV 0..1 over the target's active rect -> the source's active rect, clamped to its texel
+  // centres. Whole source: a / d is exactly 1 and the clamp equals clamp-to-edge (unchanged).
+  let d = vec2f(textureDimensions(tex));
+  let a = sizes.zw;
+  let uv = clamp(pos.xy / sizes.xy * (a / d), 0.5 / d, max(a - vec2f(0.5), vec2f(0.5)) / d);
+  let c = textureSampleLevel(tex, samp, uv, 0.0);
   return vec4f(finite3(c.rgb), clamp(c.a, 0.0, 1.0));
 }
 `;
@@ -87,11 +98,10 @@ interface ViewState {
   prev: GPUTexture;
   frame: GPUBuffer;
   size: GPUBuffer;
-  /**
-   * T419b: the active rect of the target copied out (the user's \`rrSceneTex\`, so UV 0..1 spans
-   * what the view drew). Created on the first frame with a smaller active rect.
-   */
-  scene?: GPUTexture;
+  /** T419R2: sizes of the history resample (a dynamic-resolution step). */
+  resize: GPUBuffer;
+  /** The shader size of the last frame (the part of `prev` that holds the history). */
+  last: { width: number; height: number } | null;
 }
 
 export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
@@ -111,7 +121,7 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
       v.prev.destroy();
       v.frame.destroy();
       v.size.destroy();
-      v.scene?.destroy();
+      v.resize.destroy();
     }
     s.views.clear();
   };
@@ -172,7 +182,7 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
       have.prev.destroy();
       have.frame.destroy();
       have.size.destroy();
-      have.scene?.destroy();
+      have.resize.destroy();
     }
     const tex = (label: string) =>
       device.createTexture({
@@ -196,6 +206,12 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
         size: 16,
         usage: UNIFORM_COPY_DST,
       }),
+      resize: device.createBuffer({
+        label: `${o.name} ${view} resize`,
+        size: 16,
+        usage: UNIFORM_COPY_DST,
+      }),
+      last: null,
     };
     s.views.set(view, next);
     return next;
@@ -210,6 +226,13 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
         { binding: 2, resource: { buffer: size } },
       ],
     });
+  const writeSizes = (device: GPUDevice, buf: GPUBuffer, dst: Size, src: Size) => {
+    s.sizeData[0] = dst.width;
+    s.sizeData[1] = dst.height;
+    s.sizeData[2] = src.width;
+    s.sizeData[3] = src.height;
+    device.queue.writeBuffer(buf, 0, s.sizeData as Float32Array<ArrayBuffer>);
+  };
   const fullScreen = (
     encoder: GPUCommandEncoder,
     p: GPURenderPipeline,
@@ -249,25 +272,29 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
       const pipe = o.slot.current(device);
       if (!pipe) return;
       const target = ctx.resources.texture(o.target);
-      // T419b: the user shader runs at the active size (its resolution, vUv and rrPrevTex span it)
+      // T419b / T419R2: the user shader runs at the active size (its resolution and vUv span it);
+      // the textures stay at the max size so a dynamic-resolution step keeps the history
       const active = activeSizeOf(ctx.activeRect, ctx.renderSize, target);
       const full = active.width === target.width && active.height === target.height;
-      const { width, height } = scaleSize(active, Math.min(1, Math.max(0.05, st.scale)));
-      const v = viewState(device, ctx.view.name, width, height);
-      let scene = target.mip(0);
-      if (!full) {
-        if (!v.scene || v.scene.width !== active.width || v.scene.height !== active.height) {
-          v.scene?.destroy();
-          v.scene = device.createTexture({
-            label: `${o.name} ${ctx.view.name} scene`,
-            size: active,
-            format: target.format,
-            usage: SCENE_COPY_USAGE,
-          });
-        }
-        encoder.copyTextureToTexture({ texture: target.texture }, { texture: v.scene }, active);
-        scene = v.scene.createView();
+      const scale = Math.min(1, Math.max(0.05, st.scale));
+      const { width, height } = scaleSize(active, scale);
+      const v = viewState(device, ctx.view.name, ...sizeOf(scaleSize(target, scale)));
+      const shader = { width, height };
+      if (v.last && (v.last.width !== width || v.last.height !== height)) {
+        // last frame's history (v.last in prev) stretched into the new size (in cur), then swapped
+        writeSizes(device, v.resize, shader, v.last);
+        fullScreen(
+          encoder,
+          pipeline(device, 'fsBlit', false),
+          blitGroup(device, v.prev, v.resize),
+          v.cur.createView(),
+          'clear',
+          `${o.name} resample`,
+          shader,
+        );
+        [v.cur, v.prev] = [v.prev, v.cur];
       }
+      v.last = shader;
 
       const params = new Array<number>(FRAGMENT_PARAMS).fill(0);
       for (let i = 0; i < FULL_PASS_PARAMS; i++) params[i] = st.params[i] ?? 0;
@@ -281,6 +308,7 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
           dt: ctx.frame.dt,
           timeline: timelineClockOf(ctx.frame),
           params,
+          sceneActive: full ? null : active,
           ...(o.inputs ? { inputs: o.inputs } : {}),
         }) as Float32Array<ArrayBuffer>,
       );
@@ -293,11 +321,12 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
         label: `${o.name} shader`,
         pipeline: pipe,
         frame: v.frame,
-        scene,
+        scene: target.mip(0),
         prev: v.prev.createView(),
         capture: cap?.rgb ?? null,
         depth: cap?.depth ?? null,
         target: v.cur.createView(),
+        viewport: shader,
       });
       // 2. guard (NaN / Inf -> finite) into `prev`: next frame's feedback and the composite input
       fullScreen(
@@ -307,12 +336,11 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
         v.prev.createView(),
         'clear',
         `${o.name} guard`,
+        shader,
       );
       // 3. composite into the target (replace / add), upsampling when scale < 1
       const add = st.blend === 'add';
-      s.sizeData[0] = active.width;
-      s.sizeData[1] = active.height;
-      device.queue.writeBuffer(v.size, 0, s.sizeData as Float32Array<ArrayBuffer>);
+      writeSizes(device, v.size, active, shader);
       fullScreen(
         encoder,
         pipeline(device, 'fsBlit', add),
@@ -328,3 +356,5 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
     },
   };
 }
+
+const sizeOf = (z: Size): [number, number] => [z.width, z.height];

@@ -90,7 +90,8 @@ fn frame_layout_matches_naga() {
         (last.offset + last.size + 15) / 16 * 16,
         FRAGMENT_FRAME_SIZE
     );
-    assert_eq!(last.glsl_name, "timelineDeltaTime");
+    assert_eq!(last.glsl_name, "rrSceneActive");
+    assert_eq!(last.offset, 184);
     let c = compile_fragment(
         FragmentKind::Full,
         "void main() { outColor = vec4(time); }\n",
@@ -342,4 +343,25 @@ fn sdf_template_takes_an_optional_surface_and_lints_like_a_slot() {
     // a missing map() is an error too (the template calls it)
     let c = compile_fragment(FragmentKind::Sdf, "float other(vec3 p) { return 0.0; }\n");
     assert!(c.wgsl.is_none());
+}
+
+/// T419R2: the UV helpers map the user's 0..1 into the active rect of the texture and clamp to
+/// its texel centres (`rrSceneActive` for the scene, `resolution` for the previous frame); the
+/// texel-fetch helpers stay raw.
+#[test]
+fn lod_helpers_map_into_the_active_rect() {
+    let c = compile_fragment(
+        FragmentKind::Full,
+        "void main() { outColor = rrSceneLod(vUv, 0.0) + rrPrevLod(vUv, 0.0); }\n",
+    );
+    assert!(c.diagnostics.is_empty(), "{:?}", c.diagnostics);
+    let wgsl = c.wgsl.unwrap();
+    assert!(wgsl.contains("rrSceneActive: vec2<f32>"), "{wgsl}");
+    assert!(wgsl.contains("textureDimensions("), "{wgsl}");
+    assert!(wgsl.contains("clamp("), "{wgsl}");
+    for p in [shader_compiler::fragment_template::FRAGMENT_PRELUDE.to_string()] {
+        assert!(p.contains("vec2 rrSceneActive;"), "{p}");
+        assert!(p.contains("rrActiveUv(uv, rrSceneActive"), "{p}");
+        assert!(p.contains("rrActiveUv(uv, resolution"), "{p}");
+    }
 }

@@ -15,7 +15,9 @@ import {
  * Frame uniform (std140, 192 B): resolution vec2 @0, time @8, deltaTime @12, audioPacked
  * vec4[2] @16, midiPacked vec4[4] @48, paramsPacked vec4[4] @112 (`rrAudio(i)`, `rrMidi(i)`,
  * `rrParam(i)` read them), timelineTime @176, timelineDeltaTime @180 (TL09: the main director's
- * seconds; `time` / `dt` without one). Plain data + functions.
+ * seconds; `time` / `dt` without one), rrSceneActive vec2 @184 (T419R2: the active size of
+ * `rrSceneTex` in texels, 0 = the whole texture; `rrSceneLod(uv)` maps UV 0..1 into it).
+ * Plain data + functions.
  */
 
 export const FRAGMENT_BIND_GROUP = 0;
@@ -75,6 +77,7 @@ const AUDIO_AT = 4;
 const MIDI_AT = 12;
 const PARAMS_AT = 28;
 const TIMELINE_AT = 44;
+const SCENE_ACTIVE_AT = 46;
 
 /** Fill `out` (48 floats) with the Frame uniform. Missing / short inputs read as 0. */
 export function writeFrameUniform(
@@ -88,6 +91,8 @@ export function writeFrameUniform(
     inputs?: FrameInputs;
     /** Main director clock (`timelineTime` / `timelineDeltaTime`); absent = `time` / `dt`. */
     timeline?: TimelineClock | null;
+    /** T419R2: active size of the bound `rrSceneTex` (dynamic resolution); absent = whole. */
+    sceneActive?: { width: number; height: number } | null;
   },
 ): Float32Array {
   if (out.length < FRAME_FLOATS) throw new Error('writeFrameUniform: out too small');
@@ -104,6 +109,10 @@ export function writeFrameUniform(
   const t = resolveTimelineUniforms({ time: o.time, dt: o.dt }, o.timeline);
   out[TIMELINE_AT] = t.timelineTime;
   out[TIMELINE_AT + 1] = t.timelineDeltaTime;
+  if (o.sceneActive) {
+    out[SCENE_ACTIVE_AT] = o.sceneActive.width;
+    out[SCENE_ACTIVE_AT + 1] = o.sceneActive.height;
+  }
   return out;
 }
 
