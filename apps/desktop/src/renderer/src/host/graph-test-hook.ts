@@ -25,6 +25,7 @@
  *                                     o.width x o.height, frames run one at a time (submit ->
  *                                     onSubmittedWorkDone wall ms), alternating blocks with the
  *                                     defaults (bloom + ACES) and with bloom off + tonemap none
+ *   graph.vfxModuleProbe(spec)         G-S1 spike: custom GLSL module between two VFX blocks (GPU)
  *   graph.gbufferTiming(o)            T414: GPU ms of a full-screen G-buffer write + lighting
  *                                     read per candidate layout (gbuffer-probe.ts)
  *   graph.postProbe(spec)             T407 (A2, A3): a 256x144 host graph (declareHostGraph) with
@@ -80,6 +81,11 @@ import {
 } from './host-graph';
 import { fixedPostSettings } from './post-params';
 import { gbufferTiming, type GBufferTimingOptions, type GBufferTimingRow } from './gbuffer-probe';
+import {
+  vfxModuleProbe,
+  type VfxModuleProbeResult,
+  type VfxModuleProbeSpec,
+} from './vfx-module-probe';
 import type { PanicMode } from './panic';
 import type { HostStats, RenderHost } from './render-host';
 import {
@@ -179,6 +185,8 @@ export interface GraphTestHook {
   postTiming(o: PostTimingOptions): Promise<PostTimingResult>;
   /** T414: G-buffer write + lighting read GPU ms per candidate layout (gbuffer-probe.ts). */
   gbufferTiming(o: GBufferTimingOptions): Promise<GBufferTimingRow[]>;
+  /** G-S1 spike: a custom GLSL module between two built-in VFX blocks on the GPU (vfx-module-probe.ts). */
+  vfxModuleProbe(spec: VfxModuleProbeSpec): Promise<VfxModuleProbeResult>;
   sample(
     view: string,
     name: string,
@@ -1056,6 +1064,11 @@ export function graphTestHook(host: RenderHost): GraphTestHook {
       const device = deviceRenderHost(host);
       if (!device) return Promise.reject(new Error('no device'));
       return gbufferTiming(device, o);
+    },
+    vfxModuleProbe: (spec) => {
+      const device = deviceRenderHost(host);
+      if (!device) return Promise.reject(new Error('no device'));
+      return vfxModuleProbe(device, spec);
     },
     postProbe: (spec) => {
       const device = deviceRenderHost(host);

@@ -56,6 +56,7 @@ export const RENDERER_PATHS = [
     'gbuffer-probe',
     'graph-test-hook',
     'dyn-res-probe',
+    'vfx-module-probe',
   ].map((f) => `host/${f}.ts`),
 ] as const;
 
