@@ -91,7 +91,7 @@ function ViewCell(p: { cell: PassViewCell; gpu: boolean }) {
   const text = c.state === 'ran' ? (p.gpu ? ms(c.gpuMs) : DASH) : DASH;
   const cell = (
     <td
-      className={`font-mono ${c.state === 'ran' ? '' : 'text-vj-panel-fg-muted'}`}
+      className={`rr-rg-num font-mono ${c.state === 'ran' ? '' : 'text-vj-panel-fg-muted'}`}
       data-testid="render-graph-cell"
       data-view={c.view}
       data-state={c.state}
@@ -128,8 +128,7 @@ function FrameDebuggerButton(p: { row: PassRow; views: string[]; onOpen: (n: str
   const link = frameDebuggerLink(p.row, p.views);
   return (
     <Button
-      variant="link"
-      className="ml-1"
+      className="rr-rg-fd"
       data-testid="render-graph-open-fd"
       data-pass={p.row.name}
       data-reason={link.reason ?? ''}
@@ -157,13 +156,13 @@ function Table(p: {
         <tr>
           <th className="rr-rg-name">Pass</th>
           {views.map((v) => (
-            <th key={v} data-testid="render-graph-view-col" data-view={v}>
+            <th key={v} className="rr-rg-num" data-testid="render-graph-view-col" data-view={v}>
               <Tooltip text={`GPU ms of the pass in view ${v} (16-frame rolling mean)`}>
                 <span>{v}</span>
               </Tooltip>
             </th>
           ))}
-          <th>
+          <th className="rr-rg-num">
             <Tooltip text="compute/<pass>: once per frame, not part of the per-view time">
               <span>compute</span>
             </Tooltip>
@@ -202,10 +201,17 @@ function Table(p: {
               aria-selected={p.selected === r.name}
             >
               <td className="rr-rg-name">
-                <Button variant="link" className="font-mono" onClick={() => p.onPick(r.name)}>
-                  {r.name}
-                </Button>
-                <FrameDebuggerButton row={r} views={views} onOpen={p.onOpenInFrameDebugger} />
+                <div className="rr-rg-passrow">
+                  <Button
+                    variant="link"
+                    className="rr-rg-passname font-mono"
+                    truncate
+                    onClick={() => p.onPick(r.name)}
+                  >
+                    {r.name}
+                  </Button>
+                  <FrameDebuggerButton row={r} views={views} onOpen={p.onOpenInFrameDebugger} />
+                </div>
                 {rowStatus(r) && <span className="text-vj-state-danger-fg"> ({rowStatus(r)})</span>}
                 {r.error && (
                   <span className="text-vj-state-danger-fg block" data-testid="render-graph-error">
@@ -225,7 +231,7 @@ function Table(p: {
               {r.views.map((c) => (
                 <ViewCell key={c.view} cell={c} gpu={m.timing.gpuAvailable} />
               ))}
-              <td className="text-vj-panel-fg-muted font-mono">
+              <td className="rr-rg-num text-vj-panel-fg-muted font-mono">
                 {r.computeNotInViewTime ? ms(r.computeGpuMs) : ''}
               </td>
               {m.columns.map((c, i) => (
