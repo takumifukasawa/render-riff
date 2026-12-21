@@ -8,9 +8,11 @@ import {
   LANE_EFFECT_DEFAULTS,
   LANE_EFFECTS,
   laneEffectInfo,
+  VFX_MODULES,
   parseLaneConfig as parseLaneConfigShape,
 } from '@render-riff/features';
 import { describe, expect, it } from 'vitest';
+import { BLOCKS } from './blocks';
 import { BUILTIN_EFFECT_LIST } from './effects';
 import { effectForLane, parseLaneConfig } from './lanes';
 
@@ -19,6 +21,10 @@ const appJson = (): unknown =>
   JSON.parse(readFileSync(join(REPO, 'apps/desktop/src/shared/lanes.config.json'), 'utf8'));
 
 describe('built-in effects vs the catalogue', () => {
+  it('every module type of the block registry has its catalogue feature (0030 C8, G0d)', () => {
+    expect([...BLOCKS.keys()].sort()).toEqual([...VFX_MODULES].sort());
+  });
+
   it('the built-in effects are the catalogue lane effects, with its names and update bodies', () => {
     expect(BUILTIN_EFFECT_LIST.map((e) => e.id)).toEqual([...LANE_EFFECTS]);
     for (const e of BUILTIN_EFFECT_LIST) {

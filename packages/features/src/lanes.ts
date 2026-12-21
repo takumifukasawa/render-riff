@@ -14,7 +14,7 @@
 import { LANE_EFFECTS, LANE_EFFECT_NAMES } from './catalogue';
 import { FREE_PARTICLES_LANE } from '@render-riff/scene';
 
-/** A lane effect of the catalogue (`vfx.effect.<name>`). */
+/** A lane effect of the catalogue (`LANE_EFFECTS`; the editor lane list, not a feature id since G0d). */
 export type LaneEffect = (typeof LANE_EFFECTS)[number];
 
 /** A lane param override value (an effect node param). */

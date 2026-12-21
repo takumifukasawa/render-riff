@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { featureLabel, LANE_EFFECTS, laneEffectFeature } from './catalogue';
+import { LANE_EFFECTS } from './catalogue';
 import {
   FREE_PARTICLES_LANE_ID,
   LANE_CONFIG_VERSION,
@@ -81,14 +81,12 @@ describe('lane config (catalogue)', () => {
     expect(THROTTLE_PARAM).toBe('throttle');
   });
 
-  it('one display name per effect: the editor names are unchanged and the feature label derives from them', () => {
+  it('one display name per effect: the editor names are unchanged', () => {
     expect(LANE_EFFECTS.map((e) => LANE_EFFECT_DEFAULTS[e].name)).toEqual([
       'Point cloud',
       'Voxels',
       'Trails',
       'Point cloud (field avoid demo)',
     ]);
-    for (const e of LANE_EFFECTS)
-      expect(featureLabel(laneEffectFeature(e))).toBe(`VFX · ${LANE_EFFECT_DEFAULTS[e].name}`);
   });
 });
