@@ -4,8 +4,8 @@ import {
   FEATURE_IDS,
   FEATURES,
   isFeatureId,
-  laneEffectFeature,
-  LANE_EFFECTS,
+  vfxModuleFeature,
+  VFX_MODULES,
   SLOT_IDS,
   slotFeature,
 } from './catalogue';
@@ -17,10 +17,11 @@ describe('feature catalogue', () => {
     for (const f of FEATURES) expect(f.label.length).toBeGreaterThan(0);
   });
 
-  it('names one feature per lane effect and per editable slot (0030 §3)', () => {
-    for (const e of LANE_EFFECTS) expect(isFeatureId(laneEffectFeature(e))).toBe(true);
+  it('names one feature per VFX module type and per editable slot (0030 §3, C8 as of G0d)', () => {
+    for (const m of VFX_MODULES) expect(isFeatureId(vfxModuleFeature(m))).toBe(true);
     for (const s of SLOT_IDS) expect(isFeatureId(slotFeature(s))).toBe(true);
-    expect(laneEffectFeature('trails')).toBe('vfx.effect.trails');
+    expect(vfxModuleFeature('Turbulence')).toBe('vfx.module.Turbulence');
+    expect(FEATURE_IDS.filter((id) => id.startsWith('vfx.effect.'))).toEqual([]);
     expect(slotFeature('lane.update')).toBe('slot:lane.update');
   });
 

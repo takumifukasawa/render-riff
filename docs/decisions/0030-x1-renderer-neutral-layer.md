@@ -52,7 +52,7 @@ Goal: scene, timeline, scripts and authored shader bodies stay data any renderer
 The target's `features` list (plus `limits`) is the only truth: what a feature needs depends on the implementation (PaleGL runs particles by transform feedback, without compute), so the catalogue does not encode `needs`.
 
 ```ts
-type FeatureId = string;   // 'vfx.lane', 'vfx.effect.<name>', 'slot:lane.update', ...
+type FeatureId = string;   // 'vfx.lane', 'vfx.module.<Module>' (was 'vfx.effect.<name>' until G0d), 'slot:lane.update', ...
 type TargetProfile = {
   id: string;              // 'webgpu', 'webgl2-palegl', 'three'
   label: string;
@@ -63,7 +63,7 @@ type TargetProfile = {
 };
 ```
 
-- **Feature ids** (granularity = what an export report must name and what a player may add later): `lighting.deferred`, `shadows.directional`, `sdf`, `post.bloom`, `post.tonemap`, `post.grade`, `post.lut`, `post.fullPass`, `vfx.lane`, `vfx.effect.<name>` (one per effect / block family in `lanes.config.json`), `vfx.trails`, `vfx.fieldCoupling`, `vfx.freeParticles`, `field.grid`, `capture.background`, `capture.occlusion`, `slot:<id>` per editable slot (`surface`, `sdf.map`, `grade`, `fullPass`, `lane.update`, `lane.acceleration`, `fieldUpdate`), `debug.frameCapture`, `debug.gpuTimings`.
+- **Feature ids** (granularity = what an export report must name and what a player may add later): `lighting.deferred`, `shadows.directional`, `sdf`, `post.bloom`, `post.tonemap`, `post.grade`, `post.lut`, `post.fullPass`, `vfx.lane`, ~~`vfx.effect.<name>` (one per effect / block family in `lanes.config.json`)~~ `vfx.module.<Module>` (one per VFX module type; revised by G0d, see "C8 revised" below), `vfx.trails`, `vfx.fieldCoupling`, `vfx.freeParticles`, `field.grid`, `capture.background`, `capture.occlusion`, `slot:<id>` per editable slot (`surface`, `sdf.map`, `grade`, `fullPass`, `lane.update`, `lane.acceleration`, `fieldUpdate`), `debug.frameCapture`, `debug.gpuTimings`.
 - Profiles now: `webgpu` (every feature) and provisional `webgl2-palegl` / `three` (fixed in F6). GPU capability words (`compute`, `timestampQuery`) appear only in reason texts; no capability flag set (r1's 20 candidates are implementation details of a renderer).
 - `limits` fields exist only with a consumer (`maxParticlesPerLane`: lane capacity; `maxRenderTargetSize`: resolution presets).
 - **A feature a target lacks** (user answer; compute VFX, field, ...): not exported at first, reported at export (A5 / F6). Scene data that uses it is kept and saved unchanged. Per-effect ids let a WebGL implementation be added later by listing the id.
@@ -82,7 +82,7 @@ All checks are ratchets: the baseline is **generated** by the check (`--update-b
 | C5 | Per-file count of `\bGPU[A-Z]\w*`, `navigator.gpu`, `wgsl` / `WGSL` and the string literal `'WebGPU'` may not grow; new files have zero (comments stripped): **no new `'WebGPU'` / WGSL in editor-visible data** | editor value graph, `src/{main,shared,preload}`, `host/protocol.ts`, `packages/{features,scene,timeline,params}` | A4 (diagnostics `stage`, `generated` text) |
 | C6 | The editor value graph reaches no file under the renderer directories (`stage3/**`, `engine/**`, `capture/view/**`, `host/{render-host,app-host,host-graph,encode-pass,present-pass,canvas-target,surfaces,monitor-windows,frame-capture,user-passes,sdf-maps,gbuffer-probe,graph-test-hook}.ts`); supersedes the hand list `OUTPUT_ONLY` for those folders | editor value graph | A5 |
 | C7 | Package graph (§2) | `check-package-deps.mjs` | player reuse in F6 |
-| C8 | Feature coverage: every core component type with a renderer meaning, every effect in `lanes.config.json`, every editable slot id maps to a catalogue feature id (or is listed as core) | `packages/features` test | A5 (**new features carry a feature id**) |
+| C8 | Feature coverage: every core component type with a renderer meaning, every VFX module type the effect files use (was: every effect in `lanes.config.json`, until G0d), every editable slot id maps to a catalogue feature id (or is listed as core) | `packages/features` test (+ `packages/vfx` `catalogue-defaults.test.ts`: the block registry equals `VFX_MODULES`) | A5 (**new features carry a feature id**) |
 
 Not extended: `ui-boundary.test.ts` to `.ts` (C1 / C6 walk every `.ts` the editor entry reaches).
 
@@ -92,6 +92,14 @@ Not extended: `ui-boundary.test.ts` to `.ts` (C1 / C6 walk every `.ts` the edito
 - A new scene component that only a renderer feature gives meaning sets `feature`.
 - Protocol additions are plain DTOs: no GPU identifiers or format strings; shader text tagged with its language (`{language, text}`); matrices in the clip convention.
 - Authored shader code stays GLSL function bodies; target-specific code lives in templates.
+
+#### C8 revised (G0d, 2026-12-22): per-module feature ids, user effects need none
+
+F4 (decision 0043 #1) makes an effect a project file `vfx/<id>.vfx.json` that people and the AI write, so the set of effects is open and no longer the catalogue's to list.
+
+- **Adopted:** the feature unit is the VFX module type. `VFX_MODULES` (`packages/features/src/catalogue.ts`, the 21 ids of the WebGPU block registry) gives one feature `vfx.module.<Module>` each (`vfxModuleFeature`); the `webgpu` profile lists them all, the players lack them with the lanes' reason. An effect file (built-in or user) is supported by a target when every module of its stacks is; it carries no feature id of its own. C8 checks that every module type used by the built-in effect files has its feature (`coverage.test.ts` reads `packages/vfx/src/effects/*.vfx.json`), and the vfx side checks that the block registry equals `VFX_MODULES` (the catalogue cannot import the renderer). `LANE_EFFECTS` / `LANE_EFFECT_NAMES` stay as the editor's lane list (until G1d moves lanes to scene references), not as feature ids. `vfx.effect.<name>` is removed; no app code, export report or saved file used those ids.
+- **Rejected:** (a) keep `vfx.effect.<name>` and add an id per user effect: every user file would need a catalogue edit, which the catalogue (shipped code) cannot get. (b) one id `vfx.effect` for all effects: an export report could not say which part of an effect a player lacks; module ids name exactly that. (c) an id per block family (`vfx.trails`, `vfx.fieldCoupling` only): too coarse for WebGL2, where per-particle pure modules can be ported one by one (transform feedback) and the atomics / shared-buffer ones cannot.
+- **Later:** custom GLSL modules (G2a) are compiled per target from the authored GLSL; their feature is the slot they fill (a slot id, decided with G2a), not a module id.
 
 ### 5. Plan: A1-A3 tasks
 

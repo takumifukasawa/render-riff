@@ -1,8 +1,11 @@
-// X1-3 (decision 0030 §4 C8): feature coverage. Every core component type with a renderer meaning,
-// every effect of the app's lane config and every editable slot maps to a catalogue feature id
-// (or the component is listed as core: every target draws it). Reads the app's lanes.config.json
-// from disk (a whole-tree check: listed in scripts/vitest-related.mjs STRUCTURAL_TESTS).
-import { readFileSync } from 'node:fs';
+// X1-3 (decision 0030 §4 C8, revised by G0d): feature coverage. Every core component type with a
+// renderer meaning, every VFX module type the built-in effect files use and every editable slot
+// maps to a catalogue feature id (or the component is listed as core: every target draws it).
+// Reads the app's lanes.config.json and packages/vfx/src/effects/*.vfx.json from disk (a
+// whole-tree check: listed in scripts/vitest-related.mjs STRUCTURAL_TESTS). That every module type
+// of the WebGPU block registry is in VFX_MODULES is checked on the vfx side
+// (packages/vfx catalogue-defaults.test.ts: the catalogue cannot import the renderer).
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCoreRegistry } from '@render-riff/scene';
@@ -12,12 +15,27 @@ import { CORE_COMPONENT_TYPES, featureCoverageProblems, type CoverageInput } fro
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const LANES_CONFIG = 'apps/desktop/src/shared/lanes.config.json';
+const EFFECTS_DIR = 'packages/vfx/src/effects';
 
 function appLaneEffects(): string[] {
   const json = JSON.parse(readFileSync(join(REPO, LANES_CONFIG), 'utf8')) as {
     lanes: { effect: string }[];
   };
   return json.lanes.map((l) => l.effect);
+}
+
+/** The module types of every built-in effect file (`<id>.vfx.json`, schema v2 stacks). */
+function effectFileModules(): string[] {
+  const out = new Set<string>();
+  for (const f of readdirSync(join(REPO, EFFECTS_DIR)).filter((n) => n.endsWith('.vfx.json'))) {
+    const def = JSON.parse(readFileSync(join(REPO, EFFECTS_DIR, f), 'utf8')) as Record<
+      string,
+      { module: string }[]
+    >;
+    for (const stage of ['emitter', 'initialize', 'update', 'render'])
+      for (const m of def[stage] ?? []) out.add(m.module);
+  }
+  return [...out];
 }
 
 function coreComponents(): CoverageInput['components'] {
@@ -28,12 +46,13 @@ function coreComponents(): CoverageInput['components'] {
 
 const real = (): CoverageInput => ({
   components: coreComponents(),
-  laneEffects: appLaneEffects(),
+  vfxModules: effectFileModules(),
   slots: SLOT_IDS,
 });
 
 describe('feature coverage (C8)', () => {
-  it('the core component types, the lane config and the slots are covered', () => {
+  it("the core component types, the effect files' modules and the slots are covered", () => {
+    expect(effectFileModules().length).toBeGreaterThan(10);
     expect(featureCoverageProblems(real())).toEqual([]);
   });
 
@@ -50,14 +69,14 @@ describe('feature coverage (C8)', () => {
     expect(CORE_COMPONENT_TYPES).toContain('mesh');
   });
 
-  it('fails for an unmapped lane effect', () => {
+  it('fails for an unmapped VFX module type (a user effect needs no feature of its own)', () => {
     const input = real();
     const problems = featureCoverageProblems({
       ...input,
-      laneEffects: [...input.laneEffects, 'sparks'],
+      vfxModules: [...input.vfxModules, 'Sparkle'],
     });
     expect(problems).toEqual([
-      'lane effect sparks has no feature vfx.effect.sparks: add it to packages/features catalogue.ts (LANE_EFFECTS) and to the webgpu profile',
+      'vfx module Sparkle has no feature vfx.module.Sparkle: add it to VFX_MODULES in packages/features catalogue.ts (the webgpu profile lists them all)',
     ]);
   });
 
@@ -69,7 +88,7 @@ describe('feature coverage (C8)', () => {
           { id: 'mesh', feature: 'post.fog' },
           { id: 'sdf', feature: 'sdf' },
         ],
-        laneEffects: [],
+        vfxModules: [],
         slots: ['grade', 'paint'],
       },
       ['mesh', 'gone'],

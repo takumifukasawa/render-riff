@@ -148,9 +148,12 @@ describe('app editable functions', () => {
     const load = vi.fn(async (_n: string, _f?: string, fb?: string) => `${fb ?? ''}\n// mine`);
     await loadLaneSources({ load } as never);
     const cfg = laneFunctions();
-    expect(load).toHaveBeenCalledTimes(cfg.length);
-    expect(load.mock.calls[0]![0]).toBe('vfx-pointcloud');
-    expect(load.mock.calls[0]![1]).toBe('update.glsl');
+    // G0d: each lane also reads its effect file vfx/<id>.vfx.json (stage3/vfx/lane-effects.test.ts)
+    const updates = load.mock.calls.filter((c) => c[0] !== 'vfx');
+    expect(updates).toHaveLength(cfg.length);
+    expect(load.mock.calls.filter((c) => c[0] === 'vfx')).toHaveLength(cfg.length);
+    expect(updates[0]![0]).toBe('vfx-pointcloud');
+    expect(updates[0]![1]).toBe('update.glsl');
     expect(f.applyUpdate).toHaveBeenCalledTimes(1);
     expect(f.sources['pointcloud']).toContain('// mine');
   });
@@ -207,7 +210,8 @@ describe('app editable functions', () => {
       setActiveVfxLayer(fakeLayer(['pointcloud']).layer);
       await loadLaneSources({ load: loadLane, functionFiles: async () => ({}) } as never);
       // the loader asks main for the map itself (the output window has no other way)
-      expect(loadLane.mock.calls[0]!.slice(0, 2)).toEqual(['vfx-pointcloud', 'update.glsl']);
+      const laneUpdates = loadLane.mock.calls.filter((c) => c[0] !== 'vfx'); // G0d: not the effect files
+      expect(laneUpdates[0]!.slice(0, 2)).toEqual(['vfx-pointcloud', 'update.glsl']);
       const load = vi.fn(async (_n: string, _f?: string, fb?: string) => fb ?? '');
       await loadFieldSource({
         load,

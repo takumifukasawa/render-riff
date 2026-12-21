@@ -9,7 +9,13 @@
  * shading, bloom, transform-feedback particles; three.js: forward renderer with shadow maps and
  * an effect composer), to be fixed when F6 writes the players. Nothing reads them yet.
  */
-import { FEATURE_IDS, isFeatureId, type FeatureId } from './catalogue';
+import {
+  FEATURE_IDS,
+  isFeatureId,
+  vfxModuleFeature,
+  VFX_MODULES,
+  type FeatureId,
+} from './catalogue';
 
 /** The template family a target wraps the shared GLSL bodies in (0030 §2 "Shaders"). */
 export type ShaderTarget = 'wgsl' | 'glsl-es-300' | 'three';
@@ -43,10 +49,7 @@ export const WEBGPU_PROFILE: TargetProfile = {
     'post.lut',
     'post.fullPass',
     'vfx.lane',
-    'vfx.effect.pointcloud',
-    'vfx.effect.voxels',
-    'vfx.effect.trails',
-    'vfx.effect.pointcloudAvoid',
+    ...VFX_MODULES.map(vfxModuleFeature),
     'vfx.trails',
     'vfx.fieldCoupling',
     'vfx.freeParticles',
@@ -75,10 +78,7 @@ const NOT_MAPPED = 'not mapped to the player yet (provisional, fixed in F6)';
 /** Reasons shared by both players: VFX, field, capture and debug tools are not exported at first. */
 const PLAYER_LACKS: Readonly<Record<FeatureId, string>> = {
   'vfx.lane': LANES_NEED_COMPUTE,
-  'vfx.effect.pointcloud': LANES_NEED_COMPUTE,
-  'vfx.effect.voxels': LANES_NEED_COMPUTE,
-  'vfx.effect.trails': LANES_NEED_COMPUTE,
-  'vfx.effect.pointcloudAvoid': LANES_NEED_COMPUTE,
+  ...Object.fromEntries(VFX_MODULES.map((m) => [vfxModuleFeature(m), LANES_NEED_COMPUTE])),
   'vfx.trails': LANES_NEED_COMPUTE,
   'vfx.freeParticles': LANES_NEED_COMPUTE,
   'slot:lane.update': LANES_NEED_COMPUTE,

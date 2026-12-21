@@ -47,8 +47,15 @@ export function addWatchLimits(self: WatchLimits, name: string, file: string): b
 /**
  * Whether a `sketch:load` of `file` starts a watch. Only editable shader functions are watched
  * (the editor shows external edits); the default file has its own per-window watcher and a `.cube`
- * LUT is data nobody edits live, so loading LUTs must not use up the per-sketch watch slots.
+ * LUT is data nobody edits live, so loading LUTs must not use up the per-sketch watch slots. A
+ * `vfx/<id>.vfx.json` effect file (G0d) is not watched either: reloading it on change is G1c, and
+ * a project may hold more effects than the per-sketch cap.
  */
 export function isWatchedSketchFile(file: string | undefined): boolean {
-  return file !== undefined && file !== SKETCH_FILE && !file.endsWith('.cube');
+  return (
+    file !== undefined &&
+    file !== SKETCH_FILE &&
+    !file.endsWith('.cube') &&
+    !file.endsWith('.vfx.json')
+  );
 }

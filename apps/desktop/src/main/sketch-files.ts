@@ -55,8 +55,8 @@ vec3 acceleration(vec3 position, vec3 velocity, float time) {
 `;
 
 const NAME_RE = /^[A-Za-z0-9_-]+$/;
-/** A sketch directory holds one file per editable function (T309); this is what a file may be named. */
-export const SKETCH_FILE_RE = /^[A-Za-z0-9_-]{1,64}\.(glsl|cube)$/;
+/** A sketch directory holds one file per editable function (T309); this is what a file may be named. G0d: `vfx/<id>.vfx.json` effect files are read (and copied from the built-in when missing) through the same load. */
+export const SKETCH_FILE_RE = /^[A-Za-z0-9_-]{1,64}\.(glsl|cube|vfx\.json)$/;
 
 interface WatchEntry {
   watcher: FSWatcher;

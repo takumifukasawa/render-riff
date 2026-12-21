@@ -169,6 +169,22 @@ describe('SketchFiles', () => {
       expect(await loadSketchFiles(files, 'default')).toBe(DEFAULT_ACCELERATION);
     });
 
+    it('G0d: vfx/<id>.vfx.json is copied from the built-in once and never overwritten', async () => {
+      // the output side passes the shipped text (packages/vfx builtinEffectFile; main does not import vfx, C3)
+      const builtin = { file: 'trails.vfx.json', text: '{"id": "trails"}\n' };
+      const text = await loadSketchFiles(files, 'vfx', builtin.file, builtin.text);
+      expect(text).toBe(builtin.text);
+      const path = join(root, 'vfx', 'trails.vfx.json');
+      expect(await readFile(path, 'utf8')).toBe(builtin.text);
+      // the project's copy is its own: edited, it is read back, never replaced by the built-in
+      await writeFile(path, '{"edited": true}\n');
+      expect(await loadSketchFiles(files, 'vfx', builtin.file, builtin.text)).toBe(
+        '{"edited": true}\n',
+      );
+      expect(await readFile(path, 'utf8')).toBe('{"edited": true}\n');
+      expect(await readdir(join(root, 'vfx'))).toEqual(['trails.vfx.json']);
+    });
+
     it('throws ENOENT for a missing non-default file without a fallback', async () => {
       await expect(loadSketchFiles(files, FN, 'update.glsl')).rejects.toMatchObject({
         code: 'ENOENT',

@@ -10,7 +10,15 @@ import {
   VFX_CURVE_SAMPLES,
 } from './curve';
 import { BUILTIN_EFFECT_LIST } from './effects';
-import { VOXELS, VOXELS_SIZE_CURVE } from './effects/voxels';
+import { VOXELS } from './effects/voxels';
+import type { CurveKey } from './curve';
+
+/** The Voxels size-over-life curve (vfx/voxels.vfx.json, SetSizeOverLife). */
+const VOXELS_SIZE_CURVE: readonly CurveKey[] = [
+  { t: 0, v: 1 },
+  { t: 0.6, v: 0.8 },
+  { t: 1, v: 0 },
+];
 import { DEFAULT_LANE_CONFIG, effectForLane, parseLaneConfig } from './lanes';
 import {
   AMBIENT,
