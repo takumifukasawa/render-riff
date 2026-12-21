@@ -12,7 +12,7 @@
  * The user slot's output is not clamped to 1 (the encode's unorm store clamps what is shown).
  * Plain object + closures.
  */
-import { setActiveViewport } from './active';
+import { ACTIVE_UV_WGSL, setActiveViewport } from './active';
 import type { GraphPass } from '../pass';
 import { SRGB_WGSL, timelineClockOf } from '@render-riff/gpu-pass';
 import {
@@ -38,6 +38,7 @@ const TEX_BINDING_COPY_DST = 0x04 | 0x02;
 export const GRADE_WGSL = /* wgsl */ `
 ${POST_COMMON_WGSL}
 ${SRGB_WGSL}
+${ACTIVE_UV_WGSL}
 ${GRADE_BUILTIN_BODY_WGSL}
 `;
 
@@ -85,7 +86,8 @@ export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V
     layout: null as GPUBindGroupLayout | null,
     module: null as GPUShaderModule | null,
     pipelines: new Map<GPUTextureFormat, GPURenderPipeline>(),
-    ubo: null as GPUBuffer | null,
+    /** One uniform block per view (T419R: the active size differs per view). */
+    ubos: new Map<string, GPUBuffer>(),
     lutTex: null as GPUTexture | null,
     lutView: null as GPUTextureView | null,
     lutVersion: -1,
@@ -95,14 +97,14 @@ export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V
     identity: null as GPURenderPipeline | null,
   };
   const reset = (device: GPUDevice | null) => {
-    s.ubo?.destroy();
+    for (const b of s.ubos.values()) b.destroy();
     s.lutTex?.destroy();
     s.frame?.destroy();
     s.device = device;
     s.layout = null;
     s.module = null;
     s.pipelines.clear();
-    s.ubo = null;
+    s.ubos.clear();
     s.lutTex = null;
     s.lutView = null;
     s.lutVersion = -1;
@@ -159,6 +161,19 @@ export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V
     s.lutVersion = o.lut.version;
     return s.lutView;
   };
+  const ubo = (device: GPUDevice, view: string) => {
+    let b = s.ubos.get(view);
+    if (!b)
+      s.ubos.set(
+        view,
+        (b = device.createBuffer({
+          label: 'grade',
+          size: GRADE_UNIFORM_FLOATS * 4,
+          usage: UNIFORM_COPY_DST,
+        })),
+      );
+    return b;
+  };
   const identity = (device: GPUDevice) => {
     if (s.identity) return s.identity;
     const sh = fragmentShared(device);
@@ -182,17 +197,18 @@ export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V
     source: { wgsl: ['packages/render-graph/src/standard/grade.ts'] },
     reads: [o.source],
     writes: [o.builtin],
-    prepareFrame(_frame, device) {
+    prepare(ctx) {
+      const device = ctx.device;
       if (s.device !== device) reset(device);
-      s.ubo ??= device.createBuffer({
-        label: 'grade',
-        size: GRADE_UNIFORM_FLOATS * 4,
-        usage: UNIFORM_COPY_DST,
-      });
       device.queue.writeBuffer(
-        s.ubo,
+        ubo(device, ctx.view.name),
         0,
-        gradeUniform(o.settings(), o.lut.lut !== null, s.uniform) as Float32Array<ArrayBuffer>,
+        gradeUniform(
+          o.settings(),
+          o.lut.lut !== null,
+          s.uniform,
+          ctx.activeRect,
+        ) as Float32Array<ArrayBuffer>,
       );
     },
     encode(encoder, ctx) {
@@ -200,11 +216,6 @@ export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V
       if (s.device !== device) reset(device);
       const src = ctx.resources.texture(o.source);
       const dst = ctx.resources.texture(o.builtin);
-      s.ubo ??= device.createBuffer({
-        label: 'grade',
-        size: GRADE_UNIFORM_FLOATS * 4,
-        usage: UNIFORM_COPY_DST,
-      });
       const group = device.createBindGroup({
         label: 'grade',
         layout: layout(device),
@@ -212,7 +223,7 @@ export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V
           { binding: 0, resource: src.mip(0) },
           { binding: 1, resource: fragmentShared(device).sampler },
           { binding: 2, resource: lutView(device) },
-          { binding: 3, resource: { buffer: s.ubo } },
+          { binding: 3, resource: { buffer: ubo(device, ctx.view.name) } },
         ],
       });
       const pass = encoder.beginRenderPass({

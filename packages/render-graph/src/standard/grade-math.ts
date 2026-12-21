@@ -76,10 +76,19 @@ export function gradePointwise(c: Rgb, uv: readonly [number, number], s: GradeSe
   return [r[0] * v, r[1] * v, r[2] * v];
 }
 
-/** Floats of the built-in uniform block (5 x vec4). */
-export const GRADE_UNIFORM_FLOATS = 20;
+/** Floats of the built-in uniform block (6 x vec4). */
+export const GRADE_UNIFORM_FLOATS = 24;
 
-export function gradeUniform(s: GradeSettings, lutLoaded: boolean, out = new Float32Array(20)) {
+/**
+ * The uniform block. `active` (T419R, decision 0011 #12): the active size of the source; the
+ * vignette / CA frame UV spans it and the CA taps are clamped there. Absent = 0 = the whole texture.
+ */
+export function gradeUniform(
+  s: GradeSettings,
+  lutLoaded: boolean,
+  out = new Float32Array(GRADE_UNIFORM_FLOATS),
+  active?: { width: number; height: number },
+) {
   out[0] = s.recolor.enabled ? clamp(s.recolor.amount, 0, 1) : 0;
   out[1] = clamp(s.blackout, 0, 1);
   out[2] = clamp(s.vignette.intensity, 0, 1);
@@ -91,6 +100,8 @@ export function gradeUniform(s: GradeSettings, lutLoaded: boolean, out = new Flo
   out.set(s.recolor.dark, 8);
   out.set(s.recolor.mid, 12);
   out.set(s.recolor.light, 16);
+  out[20] = active?.width ?? 0;
+  out[21] = active?.height ?? 0;
   return out;
 }
 
@@ -100,8 +111,8 @@ export const GRADE_BUILTIN_BODY_WGSL = /* wgsl */ `
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var lut: texture_3d<f32>;
 // [0] recolor amount, blackout, vignette intensity, smoothness; [1] ca amount, radial, lut strength, _
-// [2..4] recolor dark / mid / light
-@group(0) @binding(3) var<uniform> u: array<vec4f, 5>;
+// [2..4] recolor dark / mid / light; [5] xy = active size of src (T419R; 0 = whole texture)
+@group(0) @binding(3) var<uniform> u: array<vec4f, 6>;
 
 fn lutLookup(c: vec3f) -> vec3f {
   let n = f32(textureDimensions(lut).x);
@@ -112,16 +123,18 @@ fn lutLookup(c: vec3f) -> vec3f {
 
 @fragment
 fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-  let size = vec2f(textureDimensions(src));
+  let dims = vec2f(textureDimensions(src));
+  // frame UV over the active rect (T419R): the vignette / CA centre is the active centre
+  let size = select(dims, u[5].xy, u[5].x > 0.0);
   let uv = pos.xy / size;
   let p = (uv - 0.5) * 2.0;
-  var c = textureSampleLevel(src, samp, uv, 0.0);
+  var c = textureSampleLevel(src, samp, pos.xy / dims, 0.0);
   if (u[1].x != 0.0) {
     let dir = vec2f(mix(1.0, p.x, u[1].y), mix(0.0, p.y, u[1].y)) * u[1].x;
     c = vec4f(
-      textureSampleLevel(src, samp, uv + dir, 0.0).r,
+      textureSampleLevel(src, samp, rrActiveUv((uv + dir) * size, size, dims), 0.0).r,
       c.g,
-      textureSampleLevel(src, samp, uv - dir, 0.0).b,
+      textureSampleLevel(src, samp, rrActiveUv((uv - dir) * size, size, dims), 0.0).b,
       c.a);
   }
   var rgb = finite3(c.rgb);

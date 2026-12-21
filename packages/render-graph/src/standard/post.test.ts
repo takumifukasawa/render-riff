@@ -13,6 +13,7 @@ import { DEFAULT_BLOOM_SETTINGS, bloomLevelCount, type BloomSettings } from './b
 import { clearPass } from './clear';
 import { declarePost, POST_NAMES } from './post';
 import { bloomLevelWeights, BLOOM_MAX_LEVELS } from './post-math';
+import { GRADE_UNIFORM_FLOATS } from './grade-math';
 import { DEFAULT_TONEMAP_SETTINGS, tonemapUniform, type TonemapSettings } from './tonemap';
 
 function setup(
@@ -203,6 +204,17 @@ describe('dynamic resolution in the post chain (T419b)', () => {
   });
   it('256x144 at scale 0.5 draws exactly what a native 128x72 view draws', () => {
     expect(viewports({ activeScale: 0.5 })).toEqual(viewports({ width: 128, height: 72 }));
+  });
+  it('grade uniform carries the active size per view (T419R: vignette / CA centre on the active rect)', () => {
+    const grade = (o: Parameters<typeof setup>[2]) => {
+      const { frame, writes } = setup({}, {}, o);
+      frame();
+      const w = writes().filter(([l]) => l === 'grade');
+      expect(w.length).toBe(1);
+      return [...new Float32Array(w[0]![1]).slice(GRADE_UNIFORM_FLOATS - 4)];
+    };
+    expect(grade({ activeScale: 0.5 })).toEqual([128, 72, 0, 0]);
+    expect(grade({ width: 128, height: 72 })).toEqual([128, 72, 0, 0]);
   });
   it('tonemap uniform carries the active sizes of scene and bloom (absent = 0 = whole texture)', () => {
     const f = new Float32Array(

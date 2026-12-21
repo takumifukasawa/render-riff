@@ -58,6 +58,13 @@ describe('grade math (T409)', () => {
     expect(gradePointwise(c, [0.3, 0.3], { ...D, blackout: 0.5 })).toEqual([0.1, 0.2, 0.3]);
   });
 
+  it('uniform packing: the active size (T419R) sits in the last vec4; absent = 0 = whole texture', () => {
+    expect([...gradeUniform(D, false).slice(20, 24)]).toEqual([0, 0, 0, 0]);
+    expect([...gradeUniform(D, false, undefined, { width: 64, height: 36 }).slice(20, 24)]).toEqual(
+      [64, 36, 0, 0],
+    );
+  });
+
   it('uniform packing: recolor amount is 0 when off, LUT strength 0 until a LUT is loaded', () => {
     const on = { ...D, recolor: { ...D.recolor, enabled: true, amount: 0.7 }, lutStrength: 0.4 };
     const u = gradeUniform(on, false);
