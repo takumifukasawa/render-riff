@@ -96,7 +96,7 @@ const TRACK_PROP = {
 const KEYS_PROP = {
   type: 'array',
   description:
-    'Keys of {track} to act on (default: the selected keys): {clip, curve (curve id as timeline.get shows it), tick (relative to the clip start)}.',
+    'Keys of {track} to act on (default: the selected keys): {clip, curve (curve id as timeline.get shows it), tick (relative to the clip start; for a clip with speed or loop the clip-local tick u, not a timeline tick)}.',
   items: {
     type: 'object',
     properties: {
