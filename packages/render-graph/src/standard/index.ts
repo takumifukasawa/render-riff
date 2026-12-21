@@ -20,3 +20,4 @@ export * from './ambient';
 export * from './lighting';
 export * from './shadow';
 export * from './sdf';
+export { ACTIVE_UV_WGSL, activeViewportEncoder, setActiveViewport } from './active';

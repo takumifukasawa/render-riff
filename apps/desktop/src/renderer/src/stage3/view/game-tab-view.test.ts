@@ -27,6 +27,7 @@ import {
   createGameTabView,
   GAME_TAB_CAMERA_PASS,
   GAME_TAB_VIEW,
+  activeCameraFrame,
   gameTabRenderSize,
   reaspectCameraFrame,
 } from './game-tab-view';
@@ -45,6 +46,22 @@ function mainFrame(w: number, h: number) {
   };
   return frameCameraRig(rig, c, view, 'free', w, h);
 }
+
+describe('activeCameraFrame (T419c dynamic resolution)', () => {
+  it('full scale: the same frame', () => {
+    const game = mainFrame(256, 144);
+    expect(activeCameraFrame(game, 1)).toBe(game);
+  });
+
+  it('below 1: only the output size shrinks to the active rect (projection kept)', () => {
+    const game = mainFrame(256, 144);
+    const cam = activeCameraFrame(game, 0.5);
+    expect([cam.outputWidth, cam.outputHeight]).toEqual([128, 72]);
+    expect(cam.proj).toEqual(game.proj);
+    expect(cam.viewProj).toEqual(game.viewProj);
+    expect(game.outputWidth).toBe(256);
+  });
+});
 
 describe('game tab view (GV01)', () => {
   it('re-aspects the Main Camera: vertical fov kept, horizontal follows the new aspect', () => {

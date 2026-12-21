@@ -22,6 +22,8 @@ import {
   setRenderResolutionRenderHost,
   setDynamicResolutionRenderHost,
   DYN_RES_APPLIED,
+  dynResScaleRenderHost,
+  setDynResGpuMsForTestRenderHost,
   resetFailedPassesRenderHost,
   restartClockRenderHost,
   setTimelineRenderHost,
@@ -697,11 +699,38 @@ describe('dynamic resolution (T419a)', () => {
     f.tick();
     expect(statsRenderHost(host).render.dynRes).toEqual({
       enabled: true,
-      applied: false,
+      applied: true,
       views: [{ name: 'game', scale: 1 }],
     });
     expect(host.lastViews.map((v) => v.activeScale ?? 1)).toEqual([1, 1]);
     setDynamicResolutionRenderHost(host, false);
+    expect(statsRenderHost(host).render.dynRes.views).toEqual([]);
+  });
+
+  it('T419c: over budget the Game view scale drops (applied the frame after the step); the Scene view stays 1; off restores 1', async () => {
+    const { f, host } = await withViews();
+    setDynResGpuMsForTestRenderHost(host, 100); // far above the 60 Hz budget
+    setDynamicResolutionRenderHost(host, true);
+    for (let i = 0; i < 12; i++) f.tick();
+    const game = statsRenderHost(host).render.dynRes.views.find((v) => v.name === 'game')!;
+    expect(game.scale).toBeLessThan(1);
+    f.tick();
+    const [g, s] = host.lastViews.map((v) => v.activeScale ?? 1);
+    expect(g).toBeLessThan(1);
+    expect(s).toBe(1);
+    expect(dynResScaleRenderHost(host, 'game')).toBe(g);
+    expect(dynResScaleRenderHost(host, 'scene')).toBe(1);
+    setDynamicResolutionRenderHost(host, false);
+    f.tick();
+    expect(host.lastViews.map((v) => v.activeScale ?? 1)).toEqual([1, 1]);
+    expect(dynResScaleRenderHost(host, 'game')).toBe(1);
+  });
+
+  it('T419c: off is identical: the forced GPU time changes nothing while the param is off', async () => {
+    const { f, host } = await withViews();
+    setDynResGpuMsForTestRenderHost(host, 100);
+    for (let i = 0; i < 40; i++) f.tick();
+    expect(host.lastViews.map((v) => v.activeScale ?? 1)).toEqual([1, 1]);
     expect(statsRenderHost(host).render.dynRes.views).toEqual([]);
   });
 });
