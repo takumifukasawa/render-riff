@@ -12,6 +12,7 @@ import {
   iphoneAlertChip,
   LAYOUT_SET_COMMAND,
   layoutTabs,
+  midiAlertChip,
   midiChip,
   scriptsChip,
   outputChip,
@@ -82,6 +83,17 @@ describe('header chips (U04): always text, the tone only adds to it', () => {
     );
     expect(iphoneAlertChip(capture({ lastError: 'link closed' }))).toMatchObject({
       text: 'iPhone: disconnected',
+      tone: 'error',
+    });
+  });
+
+  it('MIDI in the header only when it needs a look (decision 0042)', () => {
+    expect(midiAlertChip(null)).toBeNull();
+    expect(midiAlertChip(midi('ready', 1))).toBeNull();
+    expect(midiAlertChip(midi('ready', 0))).toBeNull();
+    expect(midiAlertChip(midi('disabled'))).toBeNull();
+    expect(midiAlertChip(midi('unavailable'))).toMatchObject({
+      text: 'MIDI: unavailable',
       tone: 'error',
     });
   });

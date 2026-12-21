@@ -60,6 +60,7 @@ export const PANELS: readonly PanelInfo[] = [
  */
 export const PANEL_MODULES: Readonly<Partial<Record<PanelId, string>>> = {
   [P.source]: 'render-riff/iphone',
+  [P.midi]: 'render-riff/midi',
 };
 
 /** Whether panel `id` may be shown with these modules inactive. */

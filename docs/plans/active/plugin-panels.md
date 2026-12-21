@@ -34,4 +34,4 @@
 - 2026-12-21: decision 0042 と計画を書いた。MIDI セッションに共通ルールを送った。
 - 2026-12-21: PP1〜PP3 を実装。`npx vitest run apps/desktop/src packages/scene` は 4921 件通過。保存済み dock は、plugin が無効の間に保存されてもパネルを失わない（有効に戻すと既定のグループに戻る）。
 - 2026-12-21: e2e を追従させ、design-ref のヘッダーの基準画像を作り直した（Source / iPhone のチップが消えただけ）。明示的な disconnect で `lastError` を消す（0042 §2）。`harness check --since auto` で落ちた stage3 T315 と timeline の @timing は、単独で回し直すと通った（load average 8〜16）。commit 4e92f4c7。
-- 残り: MIDI パネルを `PANEL_MODULES` に足すこと、無効時に MIDI 入力を閉じること（MIDI のセッションの作業。そのセッションは終了していて連絡は届いていない）。
+- 2026-12-21: stage4 の MIDI パネルを取り込み、MIDI も 0042 に揃えた（`PANEL_MODULES`、`midiAlertChip`、`setEnabledMidiInput`）。ユーザーの了承済み。

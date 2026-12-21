@@ -11,7 +11,7 @@
 
 ## Decision
 
-1. **Each plugin's UI is one panel.** iPhone: the Source panel (id `source` kept for saved docks, title `iPhone`) holds the link state and its detail, the capture debug link, Record / Stop rec with the elapsed time, the input pick, clip playback and the recordings. MIDI: its own panel (the MIDI session's work). Nothing of a plugin sits in the header, the capture bar under the code, or the Inspector.
+1. **Each plugin's UI is one panel.** iPhone: the Source panel (id `source` kept for saved docks, title `iPhone`) holds the link state and its detail, the capture debug link, Record / Stop rec with the elapsed time, the input pick, clip playback and the recordings. MIDI: the MIDI panel (`midi/MidiPanel.tsx`, from stage4). Nothing of a plugin sits in the header, the capture bar under the code, or the Inspector.
 2. **The header shows a plugin only when something is wrong**: a link lost or an error gives one chip (`iPhone: disconnected`, `MIDI: …`) that opens the plugin's panel. A healthy or idle plugin shows nothing there. The `Source:` chip is gone.
 3. **A disabled plugin (or one whose dependency is disabled) has no UI**: its panel is not in the dock, Window > Panels and `panel.show` do not offer it, the header has no chip for it. A saved dock stays usable either way: enabling the plugin adds the tab back to its default group (like a migrated panel, `layouts.ts` `PLUGIN_PANELS`), unless the user had closed it.
 4. **A disabled plugin's main-side service stops**: the iPhone link does not listen (nothing can connect) and the MIDI input is closed. Enabling starts it again.
@@ -30,3 +30,4 @@
 - 0013 U08 (header Source chip) and V02 (Record in the Show capture bar) are replaced by this.
 - F5's toggle UI flips `settings.modules`; the rest follows from 5.
 - A future plugin (audio-in) follows the same shape: one panel, an error-only header chip, a main-side service gated by the module.
+- MIDI (2026-12-21): the MIDI panel is in `PANEL_MODULES`; the header shows `MIDI:` only while Web MIDI is refused or missing (`midiAlertChip`); with the module off the output window closes the Web MIDI input (`setEnabledMidiInput`: no device read, virtual messages dropped, the 16 slots at 0, status `disabled`), so MIDI-bound params and panics do not move either.

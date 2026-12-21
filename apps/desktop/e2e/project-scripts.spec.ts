@@ -930,6 +930,16 @@ test('SC04: project.json disables the midi module: types gone, import diagnostic
     // the module list: midi disabled, iphone on; the project.json note-free
     expect(await midiModule()).toMatchObject({ state: 'disabled', alwaysOn: false });
     expect(readdirSync(types).sort()).toEqual(['iphone.d.ts', 'vfx.d.ts']);
+    // decision 0042: no MIDI panel, no Window > Panels item, no header chip
+    const midiMenuItem = () =>
+      hook.app.evaluate(
+        ({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('panel:midi') != null,
+      );
+    await toLayout(editor, 'production');
+    await expect(dockTab(editor, 'Code')).toBeVisible();
+    await expect(dockTab(editor, 'MIDI')).toHaveCount(0);
+    expect(await midiMenuItem()).toBe(false);
+    await expect(editor.getByTestId('chip-midi')).toHaveCount(0);
 
     // Play: the script that imports it has its import diagnostic (the file stays off)
     await play(hook);
@@ -961,6 +971,9 @@ test('SC04: project.json disables the midi module: types gone, import diagnostic
       .poll(() => readdirSync(types).sort(), { timeout: 15_000 })
       .toEqual(['iphone.d.ts', 'midi.d.ts', 'vfx.d.ts']);
     expect(await importDiagnostic()).toEqual([]);
+    // decision 0042: the MIDI panel and its menu item are back
+    await expect(dockTab(editor, 'MIDI')).toHaveCount(1, { timeout: 30_000 });
+    expect(await midiMenuItem()).toBe(true);
   } finally {
     await launched.close();
     rmSync(root, { recursive: true, force: true });

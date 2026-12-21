@@ -17,7 +17,7 @@ import { PANEL_IDS } from '../../../shared/panels';
 import type { UiLayoutName } from '../../../shared/ui-layout';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
-import { IPHONE_MODULE } from '@render-riff/scene';
+import { IPHONE_MODULE, MIDI_MODULE } from '@render-riff/scene';
 import { useSource } from '../capture/source-store';
 import { moduleOn, useInactiveModules } from '../shell/inactive-modules';
 import { useEngineEvent } from '../host/engine-client';
@@ -32,7 +32,7 @@ import {
   iphoneAlertChip,
   LAYOUT_SET_COMMAND,
   layoutTabs,
-  midiChip,
+  midiAlertChip,
   outputChip,
   scriptsChip,
   type Chip,
@@ -142,6 +142,8 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
   const iphone = moduleOn(modules, IPHONE_MODULE) ? iphoneAlertChip(capture) : null;
   const placement = usePlacement();
   const midi = useEngineEvent('midi.state');
+  // decision 0042 §2: only when MIDI needs a look, and never while the plugin is off
+  const midiAlert = moduleOn(modules, MIDI_MODULE) ? midiAlertChip(midi) : null;
   // SB02: "Scripts changed: Restart to apply" / load errors (only when there is something)
   const scripts = scriptsChip(useEngineEvent('scripts.state'));
   const live = useEngineEvent('hud.tick')?.engine;
@@ -176,7 +178,20 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
           },
         ]
       : []),
-    { id: 'midi', chip: midiChip(midi), testId: 'chip-midi' },
+    ...(midiAlert
+      ? [
+          {
+            id: 'midi' as const,
+            chip: midiAlert,
+            testId: 'chip-midi',
+            action: {
+              label: 'Open the MIDI panel',
+              run: () =>
+                void execCommand(getWindowCommands(), 'panel.show', { id: PANEL_IDS.midi }),
+            },
+          },
+        ]
+      : []),
     { id: 'output', chip: outputChip(placement, hud ? hud.fps : null), testId: 'chip-output' },
     ...(gpu ? [{ id: 'gpu' as const, chip: gpu, testId: 'chip-gpu', wide: true }] : []),
     ...(scripts

@@ -98,6 +98,16 @@ export function captureChip(s: CaptureStatus | null): Chip {
 }
 
 /**
+ * Decision 0042 §2: the header's MIDI chip, only when MIDI needs a look (Web MIDI refused or
+ * missing); null while it is fine, starting, without devices or off. The MIDI panel has the rest.
+ */
+export function midiAlertChip(m: MidiStateEvent | null): Chip | null {
+  if (!m || m.status === 'disabled') return null;
+  const chip = midiChip(m);
+  return chip.tone === 'error' ? chip : null;
+}
+
+/**
  * Decision 0042 §2: the header's iPhone chip, only when the link needs a look (an error, or a lost
  * link being retried); null while it is fine, idle or not linked. The iPhone panel has the rest.
  */
@@ -134,6 +144,7 @@ export function scriptsChip(
 
 export function midiChip(m: MidiStateEvent | null): Chip {
   if (!m || m.status === 'idle') return { text: 'MIDI: starting', tone: 'idle' };
+  if (m.status === 'disabled') return { text: 'MIDI: off', tone: 'idle' };
   if (m.status === 'unavailable')
     return { text: 'MIDI: unavailable', tone: 'error', detail: 'Web MIDI refused or missing' };
   const n = m.devices.length;

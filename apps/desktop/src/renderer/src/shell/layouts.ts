@@ -144,7 +144,7 @@ export function panelsToMigrate(
   closed: readonly string[] = [],
 ): string[] {
   const placed = panelIdsOf(tree);
-  return [...MIGRATED_PANELS, ...PLUGIN_PANELS].filter(
+  return [...new Set([...MIGRATED_PANELS, ...PLUGIN_PANELS])].filter(
     (id) => placed.includes(id) && !ids.includes(id) && !closed.includes(id),
   );
 }

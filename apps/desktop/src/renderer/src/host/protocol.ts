@@ -495,7 +495,7 @@ export interface EngineHud {
 
 /** The output side's MIDI input (T411): what the editor's MIDI panel shows. */
 export interface MidiStateEvent {
-  status: 'idle' | 'ready' | 'unavailable';
+  status: 'idle' | 'ready' | 'unavailable' | 'disabled';
   devices: { id: string; name: string }[];
   mapping: (MidiBinding | null)[];
   learning: number | null;
