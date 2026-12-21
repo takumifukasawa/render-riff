@@ -1,13 +1,13 @@
 /**
  * GL1: pins a hover or focus look on the parts inside it, through vernia-ui's own
  * `data-force` hook (its CSS draws `[data-force~='hover']` like :hover and
- * `[data-force~='focus-visible']` like the keyboard focus ring). Parts whose hover is only
- * `:hover` (the number field) show no change; use the pointer on those.
+ * `[data-force~='focus-visible']` like the keyboard focus ring). The number field and the vector
+ * field take it on their outer `.vn-num` / `.vn-num-vector` (vernia-ui 0.3.5).
  */
 import { useEffect, useRef, type ReactNode } from 'react';
 
 const TARGETS =
-  'input, button, [role="spinbutton"], [role="switch"], [role="checkbox"], .vn-num-box';
+  'input, button, [role="spinbutton"], [role="switch"], [role="checkbox"], .vn-num, .vn-num-vector';
 
 export function Forced({
   state,
