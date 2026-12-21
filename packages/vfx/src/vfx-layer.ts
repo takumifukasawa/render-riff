@@ -120,6 +120,8 @@ export type LiveUpdateFactory<O extends VfxApplyOutcome, D extends VfxDiagnostic
 
 export interface VfxLaneStats extends LaneGpuStats {
   id: string;
+  /** The effect the lane runs (G1d: lane id = entity id; the effect's `update` is shared). */
+  effect: string;
   name: string;
   throttle: number;
   sleeping: boolean;
@@ -513,6 +515,7 @@ export function statsVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic
     return {
       ...g,
       id: idLaneController(l.ctl),
+      effect: l.ctl.effect.def.id,
       name: l.ctl.effect.def.name,
       throttle: throttleLaneController(l.ctl),
       sleeping: sleepingLaneController(l.ctl),

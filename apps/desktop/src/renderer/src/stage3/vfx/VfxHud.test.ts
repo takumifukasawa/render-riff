@@ -34,4 +34,20 @@ describe('VFX HUD rows (G1d)', () => {
     expect(rows.map((r) => r.spec.id)).toEqual(['pointcloud', 'free-particles', 'field']);
     expect(rows[0]!.state).toEqual({ throttle: 0.5, on: true });
   });
+
+  it("an entity's lane shows the compile errors of its effect's update function", () => {
+    const values: Record<string, ParamValue> = { 'vfx.sparks.throttle': 0, 'field.enabled': true };
+    const src: VfxHudSources = {
+      stats: () => [{ ...lane('sparks'), effect: 'trails' }],
+      free: () =>
+        ({ sleeping: false, drawn: 0, count: 0, ms: null, timing: 'gpu' }) as ReturnType<
+          VfxHudSources['free']
+        >,
+      registry: { get: (id) => values[id], set: () => {} },
+      diagnostics: (fn) => (fn === 'vfx.trails.update' ? [{ message: 'bad' }] : []),
+    };
+    const [row] = collectRows(src);
+    expect(row!.spec.functionId).toBe('vfx.trails.update');
+    expect(row!.error).toMatchObject({ functionId: 'vfx.trails.update', count: 1 });
+  });
 });

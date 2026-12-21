@@ -68,7 +68,10 @@ export function freeText(s: FreeParticlesStats): string {
 
 export function collectRows(src: VfxHudSources): Row[] {
   const lanes = src.stats();
-  const specs = laneControlSpecs(lanes.map((l) => l.id));
+  const specs = laneControlSpecs(
+    lanes.map((l) => l.id),
+    (id) => lanes.find((l) => l.id === id)?.effect ?? id,
+  );
   const errs = functionErrors(
     specs.map((s) => s.functionId),
     src.diagnostics,
