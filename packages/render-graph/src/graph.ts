@@ -146,6 +146,13 @@ export interface GraphJSON {
     enabled: boolean;
     /** Disabled after an encode failure. */
     failed: boolean;
+    /** F3: the phases the pass has (`compute` runs once per frame, `encode` once per view). */
+    phases?: Array<'compute' | 'encode'>;
+    /**
+     * F3: the pass's last error (prepare / prepareFrame failures too, which skip the pass without
+     * disabling it). Omitted when the pass has none.
+     */
+    error?: { phase: PassPhase; message: string; count: number };
   }>;
   views: Array<{
     name: string;
@@ -156,7 +163,13 @@ export interface GraphJSON {
     exclude: string[];
     /** Passes this view runs, in order. */
     passes: string[];
+    /** F3: dynamic resolution scale of the view (1 = the full render size). */
+    activeScale?: number;
+    /** F3: the rect of the render targets the passes draw into (`viewActiveRect`). */
+    active?: ActiveRect;
   }>;
+  /** F3: `validateGraph` for the views given to `graphToJSON`. */
+  issues?: GraphIssues;
 }
 
 const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -491,14 +504,18 @@ export function executeGraph<V = unknown>(
   // D401: the captured frame (null on every other frame)
   const cap = g.capture_ ? beginCapture(g, views, frame) : null;
   const capIndex = cap ? views.findIndex((v) => v.name === cap.view) : -1;
-  beginTimersFrame(
-    timers,
-    plans.reduce((n, p) => n + p.length + 1, 0) + (cap ? plans[capIndex]!.length : 0),
-  );
-
   // once per frame, for every pass any view runs
   const ran = new Set<GraphPass<V>>();
   for (const plan of plans) for (const p of plan) ran.add(p);
+  // F3 (Q-F38 b): compute nodes are timed as `compute/<pass>` (a start marker + one per node)
+  let computes = 0;
+  for (const p of ran) if (p.compute) computes++;
+  beginTimersFrame(
+    timers,
+    plans.reduce((n, p) => n + p.length + 1, 0) +
+      (cap ? plans[capIndex]!.length : 0) +
+      (computes ? computes + 1 : 0),
+  );
   const skipped = new Set<GraphPass<V>>();
   for (const p of g.list) {
     if (!ran.has(p) || !p.prepareFrame) continue;
@@ -511,11 +528,16 @@ export function executeGraph<V = unknown>(
   }
 
   // compute nodes: once per frame, before any view draws (same encoder, one submit)
+  let computeMarked = false;
   for (const p of g.list) {
     if (!ran.has(p) || skipped.has(p) || !p.compute) continue;
     if (g.errors_.get(p.name)?.disabled) continue;
+    if (!computeMarked) {
+      markTimer(timers, encoder, null);
+      computeMarked = true;
+    }
     const rec = cap ? captureRecord(cap, p, 'compute') : null;
-    const t0 = rec ? nowMs() : 0;
+    const t0 = nowMs();
     try {
       p.compute(rec ? recordingEncoder(encoder, rec) : encoder, frame, device);
     } catch (err) {
@@ -523,7 +545,11 @@ export function executeGraph<V = unknown>(
       skipped.add(p);
       if (rec) rec.error = errorText(err);
     }
-    if (rec) rec.cpuMs += nowMs() - t0;
+    const ms = nowMs() - t0;
+    const label = `compute/${p.name}`;
+    recordTimerCpu(timers, label, ms);
+    markTimer(timers, encoder, label);
+    if (rec) rec.cpuMs += ms;
   }
 
   views.forEach((v, vi) => {
@@ -1099,15 +1125,23 @@ export function graphToJSON<V = unknown>(
             external: d.external ?? false,
           },
     ),
-    passes: g.list.map((p) => ({
-      name: p.name,
-      queue: p.queue,
-      reads: [...(p.reads ?? [])],
-      writes: [...(p.writes ?? [])],
-      views: p.views ? [...p.views] : null,
-      enabled: isGraphPassEnabled(g, p.name),
-      failed: !!g.errors_.get(p.name)?.disabled,
-    })),
+    passes: g.list.map((p) => {
+      const err = g.errors_.get(p.name);
+      const phases: Array<'compute' | 'encode'> = [];
+      if (p.compute) phases.push('compute');
+      if (p.encode) phases.push('encode');
+      return {
+        name: p.name,
+        queue: p.queue,
+        reads: [...(p.reads ?? [])],
+        writes: [...(p.writes ?? [])],
+        views: p.views ? [...p.views] : null,
+        enabled: isGraphPassEnabled(g, p.name),
+        failed: !!err?.disabled,
+        phases,
+        ...(err ? { error: { phase: err.phase, message: err.message, count: err.count } } : {}),
+      };
+    }),
     views: views.map((v) => ({
       name: v.name,
       resolution: { ...v.resolution },
@@ -1116,6 +1150,9 @@ export function graphToJSON<V = unknown>(
       queues: v.queues ? [...v.queues] : null,
       exclude: [...(v.exclude ?? [])],
       passes: planGraphView(g, v).map((p) => p.name),
+      activeScale: v.activeScale ?? 1,
+      active: viewActiveRect(v),
     })),
+    issues: validateGraph(g, views),
   };
 }

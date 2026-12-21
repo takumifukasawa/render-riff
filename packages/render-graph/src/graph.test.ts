@@ -17,6 +17,8 @@ import {
   validateGraph,
   resetGraphPass,
   graphToJSON,
+  graphTimings,
+  afterSubmitGraph,
 } from './graph';
 import { frameSteps, type GraphPass, type PassContext } from './pass';
 import { fakeDevice, fakeEncoder } from './testing/fake-gpu';
@@ -413,5 +415,152 @@ describe('active rect (T419)', () => {
       width: 960,
       height: 540,
     });
+  });
+});
+
+describe('toJSON for the render graph view (F3-1)', () => {
+  it('lists the phases of each pass', () => {
+    const g = createRenderGraph();
+    addGraphPass(g, pass('draw', 'opaque'));
+    addGraphPass(g, { name: 'sim', queue: 'opaque', compute: () => {}, encode: () => {} });
+    addGraphPass(g, { name: 'only-sim', queue: 'opaque', compute: () => {} });
+    expect(graphToJSON(g).passes.map((p) => [p.name, p.phases])).toEqual([
+      ['draw', ['encode']],
+      ['sim', ['compute', 'encode']],
+      ['only-sim', ['compute']],
+    ]);
+  });
+
+  it('carries the last error of a pass (prepare failures too), omitted when none', () => {
+    const g = createRenderGraph({ device: fakeDevice(), log: silent });
+    addGraphPass(g, pass('ok', 'opaque'));
+    addGraphPass(
+      g,
+      pass('prep', 'opaque', {
+        prepare: () => {
+          throw new Error('no mesh');
+        },
+      }),
+    );
+    addGraphPass(g, {
+      name: 'sim',
+      queue: 'opaque',
+      compute: () => {
+        throw new Error('bad dispatch');
+      },
+    });
+    executeGraph(g, fakeEncoder(), [game], frame);
+    executeGraph(g, fakeEncoder(), [game], frame);
+    const json = graphToJSON(g, [game]);
+    const byName = Object.fromEntries(json.passes.map((p) => [p.name, p]));
+    expect('error' in byName.ok!).toBe(false);
+    expect(byName.prep).toMatchObject({
+      failed: false,
+      error: { phase: 'prepare', message: 'no mesh', count: 2 },
+    });
+    expect(byName.sim).toMatchObject({
+      failed: true,
+      error: { phase: 'compute', message: 'bad dispatch', count: 1 },
+    });
+    expect(JSON.parse(JSON.stringify(json))).toEqual(json);
+  });
+
+  it('gives each view its active scale and active rect', () => {
+    const g = createRenderGraph();
+    addGraphPass(g, pass('draw', 'opaque'));
+    const json = graphToJSON(g, [{ ...game, activeScale: 0.75 }, scene]);
+    expect(json.views[0]).toMatchObject({
+      activeScale: 0.75,
+      active: { x: 0, y: 0, width: 1440, height: 810 },
+    });
+    expect(json.views[1]).toMatchObject({
+      activeScale: 1,
+      active: { x: 0, y: 0, width: 960, height: 540 },
+    });
+  });
+
+  it('includes the validateGraph issues for the given views', () => {
+    const g = createRenderGraph();
+    declareResource(g, { kind: 'texture', name: 'scene' });
+    declareResource(g, { kind: 'texture', name: 'bloom' });
+    addGraphPass(g, pass('bloom', 'post', { reads: ['scene'], writes: ['bloom'] }));
+    addGraphPass(g, pass('draw', 'opaque', { writes: ['scene'] }));
+    addGraphPass(g, pass('tonemap', 'post', { reads: ['scene', 'bloom'] }));
+    expect(graphToJSON(g, [game, scene]).issues).toEqual({
+      errors: [],
+      warnings: ['view scene: pass tonemap reads bloom before any pass writes it'],
+    });
+    expect(graphToJSON(g).issues).toEqual({ errors: [], warnings: [] });
+  });
+});
+
+describe('compute GPU timers (F3-1, Q-F38 b)', () => {
+  const MARKER = 'compute render-graph marker';
+  const tick = async () => {
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+  };
+  function build(features: string[], withCompute: boolean) {
+    const device = fakeDevice(features);
+    const g = createRenderGraph({ device, log: silent });
+    addGraphPass(g, pass('draw', 'opaque'));
+    if (withCompute)
+      addGraphPass(g, {
+        name: 'sim',
+        queue: 'opaque',
+        compute: (e) => e.beginComputePass({ label: 'sim' }).end(),
+        encode: () => {},
+      });
+    return { device, g };
+  }
+
+  it('times each compute pass as compute/<pass>, before the views and apart from <view>/<pass>', async () => {
+    const { device, g } = build(['timestamp-query'], true);
+    const enc = fakeEncoder();
+    executeGraph(g, enc, [game, scene], frame);
+    const calls = enc.log.calls.filter((c) => c === MARKER || c === 'compute sim');
+    // start marker, the compute pass, its end marker; then per view: start + one per pass
+    expect(calls).toEqual([MARKER, 'compute sim', MARKER, ...Array(6).fill(MARKER)]);
+    expect(g.timers_!.due).toEqual([
+      null,
+      'compute/sim',
+      null,
+      'game/draw',
+      'game/sim',
+      null,
+      'scene/draw',
+      'scene/sim',
+    ]);
+    afterSubmitGraph(g, device.queue);
+    await tick();
+    expect(Object.keys(graphTimings(g).passes).sort()).toEqual([
+      'compute/sim',
+      'game/draw',
+      'game/sim',
+      'scene/draw',
+      'scene/sim',
+    ]);
+    expect(graphTimings(g).passes['compute/sim']).toMatchObject({ gpuMs: 0 });
+  });
+
+  it('adds no marker when no pass has a compute phase', () => {
+    const { g } = build(['timestamp-query'], false);
+    const enc = fakeEncoder();
+    executeGraph(g, enc, [game], frame);
+    expect(g.timers_!.due).toEqual([null, 'game/draw']);
+    expect(enc.log.calls.filter((c) => c === MARKER)).toHaveLength(2);
+  });
+
+  it('writes no timestamp without timestamp-query', () => {
+    const { g } = build([], true);
+    const enc = fakeEncoder();
+    executeGraph(g, enc, [game], frame);
+    expect(enc.log.calls.filter((c) => c === MARKER)).toEqual([]);
+    expect(graphTimings(g).passes['compute/sim']?.gpuMs ?? null).toBeNull();
+  });
+
+  it('skips the compute markers of a pass no view runs', () => {
+    const { g } = build(['timestamp-query'], true);
+    executeGraph(g, fakeEncoder(), [{ ...game, exclude: ['sim'] }], frame);
+    expect(g.timers_!.due).toEqual([null, 'game/draw']);
   });
 });

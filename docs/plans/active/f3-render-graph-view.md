@@ -58,6 +58,8 @@ r2（2026-12-21、レビュー）: r1 の主張をコードと照合し、revisi
   - `views[]` に `activeScale` と `active`（`viewActiveRect`、`RG/view.ts:51`）。
   - `issues`: `validateGraph(g, views)`（`RG/graph.ts:365`）の errors / warnings。
   - `revision` は足さない（上の前提 3 つ目）。
+  - 実装した型（F3-1、`RG/graph.ts` の `GraphJSON`）: `passes[].phases?: ('compute' | 'encode')[]`（持つフェーズを compute → encode の順で。`graphToJSON` は常に入れる）、`passes[].error?: { phase: PassPhase; message: string; count: number }`（`PassPhase` は `prepareFrame` / `compute` / `prepare` / `encode` / `afterSubmit`）、`views[].activeScale?: number`（`View.activeScale ?? 1`）、`views[].active?: ActiveRect`（`{x, y, width, height}`）、`issues?: GraphIssues`（`{ errors: string[]; warnings: string[] }`、`graphToJSON` に渡した views で検査）。
+  - compute の時間（Q-F38 (b)、F3-1）: compute フェーズの前に開始の印 1 つ、各 compute の後に印 1 つを書き、`compute/<pass>` のラベルで `<view>/<pass>` と同じ `graphTimings().passes` に入る（CPU ms も同じラベル）。compute を持つパスがそのフレームに 1 つも回らなければ印は増えない。timestamp-query が無ければ `gpuMs` は null。
 - **出力側（`R/host`）**: 新しい `describeGraphRenderHost(self)`。`graphJSONRenderHost` は変えない。
   - host に `lastViewByName: Map<string, View>` を足し、`renderGraphRenderHost` で view を作ったときに入れる（`render-host.ts:958-969`。すでに作っているオブジェクトの参照を置くだけ）。view を外すとき（`:829-834`）と device を作り直すときに消す。登録済みで一度も回っていない view は `ran: false` として名前だけ返す。
   - `graphToJSON(g, [...lastViewByName.values()])` の結果の各 view に、host だけが知る項目を足す: `ranLastFrame`（`lastViews` に居るか）、`divisor`、`dynamic`（`HostView.dynamicResolution` かつ `dynResOn`）。型は `HostGraphJSON`（`GraphJSON` を広げる）。
@@ -109,7 +111,7 @@ Q-F37（F4 の挿入点の見せ方）は質問から外した。挿入点の名
 
 | ID | タスク | 触るファイル | 依存 | 状態 |
 |---|---|---|---|---|
-| F3-1 | `GraphJSON` の追加（`passes[].phases` / `error`、`views[].activeScale` / `active`、`issues`）+ vitest。Q-F38 が (b) なら compute の印もここ | `RG/graph.ts:124-162`、`:513-527`、`:1075-1121`、`RG/graph.test.ts`、（Q-F38 (b)）`RG/timers.ts` | - | 未着手 |
+| F3-1 | `GraphJSON` の追加（`passes[].phases` / `error`、`views[].activeScale` / `active`、`issues`）+ vitest。Q-F38 が (b) なら compute の印もここ | `RG/graph.ts:124-162`、`:513-527`、`:1075-1121`、`RG/graph.test.ts`、（Q-F38 (b)）`RG/timers.ts` | - | 済（2026-12-21。`timers.ts` は変更不要だった） |
 | F3-2 | 出力側: `lastViewByName`、`describeGraphRenderHost`、`HostGraphJSON`、`graph.describe` request（`source` 付き）+ vitest。`graphJSONRenderHost` は変えない | `R/host/render-host.ts:372`、`:829-834`、`:927-977`、`R/host/protocol.ts:286`、`R/host/engine-service.ts:774` | F3-1 | 未着手 |
 | F3-3 | 表示のモデル（純粋な関数）: queue の区切り、行・列・帯、view ごとの状態と理由、`<view>/<pass>` の時間の結合（古い値を落とす）、実寸、警告とエラーの割り当て + vitest。型は F3-1 の `GraphJSON` と、F3-2 と先に合意した `HostGraphJSON` の形（本計画の「データの出どころ」）で書く | 新規 `R/render-graph-view/model.ts`、`model.test.ts`。参考 `R/frame-debugger/model.ts:244-275`、`R/ui/timings-model.ts` | F3-1 | 未着手 |
 | F3-4 | パネル: store（見えている間だけ 2 Hz で describe）、`RenderGraphPanel.tsx`、`PANEL_IDS` / `PANELS` への追加、Q-F33 の配置、コマンド `renderGraph.selectPass` + React テスト、e2e 1 本（出力側のグラフが editor に出る、窓をまたぐ配線） | 新規 `R/render-graph-view/store.ts`、`RenderGraphPanel.tsx`、`S/panels.ts:7-60`、`R/shell/app-panels.tsx:78`、（Q-F33 (b)）`R/shell/layouts.ts:52`、`:129`。参考 `R/frame-debugger/store.ts:1-80` | F3-2、F3-3 | 未着手 |
@@ -134,3 +136,4 @@ Q-F37（F4 の挿入点の見せ方）は質問から外した。挿入点の名
 
 - 2026-12-21: 下書き r1。
 - 2026-12-21: r2（コードと照合したレビュー。変更点は冒頭の 1 行）。
+- 2026-12-21: F3-1 済。形は「データの出どころ」の計画どおり（実装した型を同節に追記）。compute の時間は `compute/<pass>`。
