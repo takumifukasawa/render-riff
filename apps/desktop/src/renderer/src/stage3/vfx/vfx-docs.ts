@@ -386,6 +386,7 @@ async function rebuildAfterChange(
  * warning with the module file's line (`d.problems`) and the lanes keep running.
  */
 async function moduleFileChanged(self: VfxDocs, file: string): Promise<VfxLaneRebuild[]> {
+  await loadVfxDocs(self); // the effects that name it may not have been read by the API yet
   const out: VfxLaneRebuild[] = [];
   for (const d of [...self.files.values()]) {
     const doc = d.history?.doc;

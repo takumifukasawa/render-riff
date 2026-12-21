@@ -7,7 +7,7 @@
  *   view at Throttle 1 instead of 0.
  * - window.__renderRiffVfx (installed when any flag or the test hooks are on):
  *   { lanes(), stats(), setThrottle(id, v), setParam(id, param, v), effect(id), rebuild(id, def),
- *     sampleMotion(id), sampleParticles(id, max) }. G2a: the live `update` edit (source / apply /
+ *     sampleMotion(id), sampleParticles(id, max), revision(id) }. G2a: the live `update` edit (source / apply /
  *   diagnostics, the dev edit timer flag) is gone with the update kernel; an effect edit is a rebuild.
  */
 import type { AppVfxLayer as VfxLayer } from './vfx-layer';
@@ -19,6 +19,7 @@ import {
   setThrottleVfxLayer,
   paramsVfxLayer,
   rebuildLaneVfxLayer,
+  rebuildStateVfxLayer,
   laneDefVfxLayer,
   type EffectDef,
   sampleMotionVfxLayer,
@@ -62,6 +63,8 @@ export interface VfxDevHook {
   effect(id: string): EffectDef;
   /** Rebuild lane `id` on `def` (built-in modules only; the particles are kept). */
   rebuild(id: string, def: EffectDef): ReturnType<typeof rebuildLaneVfxLayer>;
+  /** G2a: the revision lane `id` runs (grows with every rebuild that swapped in; null: none yet). */
+  revision(id: string): number | null;
   sampleMotion(id: string): ReturnType<typeof sampleMotionVfxLayer>;
   /** Up to `max` alive particles (world position, velocity, age, lifetime, seed); T311 e2e. */
   sampleParticles(id: string, max?: number): ReturnType<typeof sampleParticlesVfxLayer>;
@@ -82,6 +85,7 @@ export function installVfxDevHook(layer: VfxLayer): () => void {
     setParam: (id, param, value) => setParamAny(paramsVfxLayer(layer, id), param, value),
     effect: (id) => laneDefVfxLayer(layer, id),
     rebuild: (id, def) => rebuildLaneVfxLayer(layer, id, def),
+    revision: (id) => rebuildStateVfxLayer(layer, id).revision,
     sampleMotion: (id) => sampleMotionVfxLayer(layer, id),
     sampleParticles: (id, max) => sampleParticlesVfxLayer(layer, id, max),
   };

@@ -402,11 +402,14 @@
         "apps/desktop/src/renderer/src/host/particles-reset.ts",
         "apps/desktop/src/renderer/src/host/vfx-module-probe.ts",
         "apps/desktop/src/renderer/src/host/vfx-lane-swap-probe.ts",
-        "crates/shader-compiler/src/vfx_module.rs"
+        "crates/shader-compiler/src/vfx_module.rs",
+        "apps/desktop/src/utility/compile-service.ts",
+        "sketches/vfx/**"
       ],
       "specs": [
         "hud.spec.ts",
         "vfx-lane-swap.spec.ts",
+        "vfx-custom-module.spec.ts",
         "vfx-api.spec.ts",
         "stage3.spec.ts",
         "stage3-panel.spec.ts",
