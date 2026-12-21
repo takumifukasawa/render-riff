@@ -406,7 +406,6 @@
       ],
       "specs": [
         "hud.spec.ts",
-        "vfx-custom-module.spec.ts",
         "vfx-lane-swap.spec.ts",
         "vfx-api.spec.ts",
         "stage3.spec.ts",
