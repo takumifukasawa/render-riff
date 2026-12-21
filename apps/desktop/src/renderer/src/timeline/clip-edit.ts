@@ -22,6 +22,10 @@
  *   on property tracks the left post and the right pre are `hold`; on param / activation tracks
  *   they stay unset (the track default `none`).
  * - New clips get an id unique in the file: `<track id>.clip`, `<track id>.clip-2`, ...
+ * - Speed / loop (LS3, f2-w2 draft Q-LS3 a / Q-LS7 a): a clip with speed ≠ 1 or a loop is not split
+ *   and its start is not trimmed (`retimed`); its end trims, duplicate and paste keep the fields. A
+ *   speed change keeps the content (`duration·speed`), so the length follows (`overlap` refused);
+ *   a loop change keeps the length (the loop fills the clip). Curve clips only (Q-LS6 a).
  */
 import {
   bindCurve,
@@ -32,6 +36,8 @@ import {
   evalCurve,
   INTERP_CUBIC,
   sampleClips,
+  localTickAt,
+  speedMilliOf,
   type BoundCurve,
   type BoundEasings,
   type DocOp,
@@ -78,7 +84,15 @@ export type ClipEditReason =
   /** The tick is before 0 (or, to add a clip, at / after the timeline end). */
   | 'outside-timeline'
   /** Paste: the clipboard holds a clip of another track kind. */
-  | 'kind-mismatch';
+  | 'kind-mismatch'
+  /** Split / start trim of a clip with speed ≠ 1 or a loop (Q-LS3 a). */
+  | 'retimed'
+  /** Speed / loop on an activation clip (Q-LS6 a). */
+  | 'not-curve-clip'
+  /** Speed outside 0.01..100 or with more than 3 decimals. */
+  | 'bad-speed'
+  /** Loop length not a whole number of ticks > 0. */
+  | 'bad-loop';
 
 export type ClipEditRefusal = { ok: false; reason: ClipEditReason; message: string };
 /** `clip`: the clip the operation made or changed (select it). */
@@ -114,7 +128,14 @@ const MESSAGES: Record<ClipEditReason, string> = {
   overlap: 'the clip would overlap another clip',
   'outside-timeline': 'the playhead is outside the timeline',
   'kind-mismatch': 'the copied clip is for another kind of track',
+  retimed: 'the clip has speed or a loop: set speed 1 and turn the loop off first',
+  'not-curve-clip': 'an activation clip has no speed or loop',
+  'bad-speed': 'speed must be a number in 0.01..100 with at most 3 decimals',
+  'bad-loop': 'the loop length must be a whole number of ticks > 0',
 };
+
+/** Speed ≠ 1 or a loop: the clip-local time is not `t − start` (as `isRetimedClip`, key-clip.ts). */
+const retimed = (c: GestureClip): boolean => c.loop !== undefined || speedMilliOf(c) !== 1000;
 
 const refuse = (reason: ClipEditReason, message = MESSAGES[reason]): ClipEditRefusal => ({
   ok: false,
@@ -266,6 +287,11 @@ export function splitClip(
   const found = lookup(asset, ref);
   if ('ok' in found) return found;
   const { track, clip, index } = found;
+  if (retimed(clip))
+    return refuse(
+      'retimed',
+      'a clip with speed or a loop cannot be split: set speed 1 and turn the loop off first',
+    );
   const end = clipEnd(clip);
   if (tick < clip.start || tick > end) return refuse('outside-clip');
   if (tick === clip.start || tick === end) return refuse('at-edge');
@@ -321,7 +347,7 @@ const holdKey = (value: TimelineKey['value']): TimelineKey => ({
   interpolation: typeof value === 'number' ? 'cubic' : 'constant',
 });
 
-/** The curves of `src` sampled at its relative `r`, each as one key. */
+/** The curves of `src` sampled at its relative `r` (its local `u`), each as one key. */
 function heldCurves(
   asset: TimelineAsset,
   src: GestureClip,
@@ -332,7 +358,8 @@ function heldCurves(
     .filter((c) => c.keys.length > 0)
     .map((c) => {
       const b = bindCurve(c.keys, asset.tickResolution, easings);
-      const v = isNumberCurve(c) ? clean(evalCurve(b, r)) : c.keys[curveKeyIndex(b, r)]!.value;
+      const u = localTickAt(src, r);
+      const v = isNumberCurve(c) ? clean(evalCurve(b, u)) : c.keys[curveKeyIndex(b, u)]!.value;
       return { ...copyJson(c), keys: [holdKey(v)] } as AnyCurve;
     });
 }
@@ -454,6 +481,11 @@ export function trimClipStart(
   const { track, clip } = found;
   const out = { trackId: track.id, clipId: clip.id };
   if (tick === clip.start) return { ok: true, ops: [], clip: out };
+  if (retimed(clip))
+    return refuse(
+      'retimed',
+      'the start of a clip with speed or a loop cannot be trimmed: trim its end, or set speed 1 and turn the loop off first',
+    );
   if (tick < 0) return refuse('outside-timeline');
   const end = clipEnd(clip);
   if (end - tick < minDuration(clip, tpf)) return refuse('too-short');
@@ -493,4 +525,88 @@ export function trimClipEnd(
     ops: [{ op: 'set', path: [...clipPath(ref), 'duration'], value: tick - clip.start }],
     clip: out,
   };
+}
+
+// ---- speed / loop (LS3) ------------------------------------------------------------------------
+
+function curveClip(asset: TimelineAsset, ref: ClipRef) {
+  const found = lookup(asset, ref);
+  if ('ok' in found) return found;
+  return found.track.kind === 'activation' ? refuse('not-curve-clip') : found;
+}
+
+/**
+ * Set the clip's speed (Q-LS7 a): the content stays, the length becomes `duration·old / new`
+ * (rounded to a tick); refused when it would overlap the next clip or get too short. Speed 1
+ * removes the field. Keys and the loop keep their clip-local ticks.
+ */
+export function setClipSpeed(
+  asset: TimelineAsset,
+  tpf: number,
+  ref: ClipRef,
+  speed: number,
+): ClipEditResult {
+  const found = curveClip(asset, ref);
+  if ('ok' in found) return found;
+  const { track, clip } = found;
+  const out = { trackId: track.id, clipId: clip.id };
+  const milli = Math.round(speed * 1000);
+  if (
+    !Number.isFinite(speed) ||
+    speed < 0.01 ||
+    speed > 100 ||
+    Math.abs(speed * 1000 - milli) > 1e-6
+  )
+    return refuse('bad-speed');
+  const old = speedMilliOf(clip);
+  if (milli === old) return { ok: true, ops: [], clip: out };
+  const duration = Math.round((clip.duration * old) / milli);
+  if (duration < minDuration(clip, tpf))
+    return refuse(
+      'too-short',
+      `at speed ${milli / 1000} the clip would be too short (its length follows the content)`,
+    );
+  if (overlaps(track.clips as GestureClip[], clip.start, clip.start + duration, clip))
+    return refuse(
+      'overlap',
+      `at speed ${milli / 1000} the clip would overlap the next clip (its length follows the content): make room after it first`,
+    );
+  const base = clipPath(ref);
+  const ops: DocOp[] = [
+    milli === 1000
+      ? { op: 'remove', path: [...base, 'speed'] }
+      : { op: 'set', path: [...base, 'speed'], value: milli / 1000 },
+    { op: 'set', path: [...base, 'duration'], value: duration },
+  ];
+  return { ok: true, ops, clip: out };
+}
+
+/** The loop length a new loop gets (Q-LS5 a): the last key tick, at least one frame. */
+export function loopDefaultTicks(clip: GestureClip, tpf: number): number {
+  let last = 0;
+  for (const c of clip.curves ?? []) last = Math.max(last, c.keys[c.keys.length - 1]?.tick ?? 0);
+  return Math.max(last, tpf, 1);
+}
+
+/**
+ * Set the clip's loop length in clip-local ticks (`null` turns the loop off; absent: the default,
+ * `loopDefaultTicks`). The clip length stays: the loop fills it (Q-LS1 a).
+ */
+export function setClipLoop(
+  asset: TimelineAsset,
+  tpf: number,
+  ref: ClipRef,
+  ticks?: number | null,
+): ClipEditResult {
+  const found = curveClip(asset, ref);
+  if ('ok' in found) return found;
+  const { track, clip } = found;
+  const out = { trackId: track.id, clipId: clip.id };
+  const path = [...clipPath(ref), 'loop'];
+  if (ticks === null)
+    return { ok: true, ops: clip.loop ? [{ op: 'remove', path }] : [], clip: out };
+  const t = ticks ?? loopDefaultTicks(clip, tpf);
+  if (!Number.isInteger(t) || t <= 0) return refuse('bad-loop');
+  if (clip.loop?.ticks === t) return { ok: true, ops: [], clip: out };
+  return { ok: true, ops: [{ op: 'set', path, value: { ticks: t } }], clip: out };
 }
