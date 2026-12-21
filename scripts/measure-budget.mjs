@@ -11,6 +11,9 @@
 //   c  scene monitor open (960x540, half rate), post on
 //   d  4K render resolution, post on                  reference only
 //   e  3 lanes + the free-particles lane (1M) at full Throttle, post on   reference only (opt-in)
+//   g  row a with the Render Graph panel shown (F3-7: `graph.describe` at 2 Hz in the editor, output side
+//      unchanged). Reference, opt-in; compare with row a of the same run (`--rows a,g --no-doc`). Also
+//      reports the editor page's long tasks, rAF rate and describe rate per row.
 //   l  row a with the T414 deferred lighting pass off (G-buffer still written)   reference only (opt-in)
 //   m  row c with the deferred lighting pass off                                 reference only (opt-in)
 //   n  row a with the T415 directional shadow off (`shadow.enabled` false)         reference only (opt-in)
@@ -39,7 +42,7 @@
 // Not measurable from outside the app (no hook yet): stage 3 with the stage-1 view hidden while
 // stage 3 stays open. Row s gives the stage-1 view's own cost; the stage-3 share is read as the
 // difference, which is indicative only (GPU work does not add up exactly).
-/* global window, performance, setTimeout, GPUQueue -- used inside page.evaluate (browser context) */
+/* global window, document, performance, PerformanceObserver, requestAnimationFrame, setTimeout, GPUQueue -- used inside page.evaluate (browser context) */
 import console from 'node:console';
 import process from 'node:process';
 import { execFileSync } from 'node:child_process';
@@ -104,6 +107,16 @@ const ROWS = [
     scene: false,
     stage3: true,
     free: true,
+    reference: true,
+  },
+  {
+    id: 'g',
+    name: '(g) row a with the Render Graph panel shown (reference)',
+    post: true,
+    res: '1080p',
+    scene: false,
+    stage3: true,
+    rgPanel: true,
     reference: true,
   },
   {
@@ -360,7 +373,12 @@ try {
     });
 
   const sceneButton = editor.getByTestId('monitor-scene');
-  const sceneOpen = async () => (await sceneButton.getAttribute('aria-pressed')) === 'true';
+  // the scene monitor button is no longer in the toolbar (it moved into Settings): read the state from the graph;
+  // opening it (rows c / m / o) still needs the button and fails with a timeout until that is updated
+  const sceneOpen = () =>
+    page.evaluate(
+      () => !!window.__renderRiffTest.graph.json()?.views.some((v) => v.name === 'scene'),
+    );
   const setScene = async (open) => {
     if ((await sceneOpen()) === open) return;
     await sceneButton.click();
@@ -370,6 +388,58 @@ try {
       { timeout: 30000 },
     );
   };
+
+  // F3-7: the Render Graph panel (Production layout, Window > Panels > Render Graph). Closed = behind
+  // the Code tab of its group (hidden: the store drops its hud.tick subscription).
+  let rgOpened = false;
+  const rgStatus = () => editor.getByTestId('render-graph-status');
+  const setRgPanel = async (open) => {
+    if (open) {
+      if (
+        (await editor.locator('[data-ui-layout]').getAttribute('data-ui-layout')) !== 'production'
+      )
+        await editor.keyboard.press('F5');
+      await editor.waitForFunction(
+        () =>
+          document.querySelector('[data-ui-layout]')?.getAttribute('data-ui-layout') ===
+          'production',
+      );
+      await editor.waitForTimeout(1000);
+      await app.evaluate(({ Menu }) =>
+        Menu.getApplicationMenu()?.getMenuItemById('panel:render-graph')?.click(),
+      );
+      await rgStatus().waitFor({ state: 'visible', timeout: 15000 });
+      rgOpened = true;
+    } else if (rgOpened) {
+      await editor.locator('.dv-tab', { hasText: 'Code' }).first().click();
+      await editor.waitForTimeout(500);
+      if (
+        (await editor.locator('[data-ui-layout]').getAttribute('data-ui-layout')) === 'production'
+      )
+        await editor.keyboard.press('F5');
+      rgOpened = false;
+    }
+  };
+  const describes = () =>
+    editor.evaluate(() => {
+      const el = document.querySelector('[data-testid="render-graph-status"]');
+      return el ? Number(el.getAttribute('data-describes')) : null;
+    });
+  // editor page main thread: long tasks (>= 50 ms) and rAF frame count over the sampling window
+  await editor.evaluate(() => {
+    const p = (window.__budgetEditor = { longMs: 0, longN: 0, raf: 0 });
+    new PerformanceObserver((l) => {
+      for (const e of l.getEntries()) {
+        p.longMs += e.duration;
+        p.longN++;
+      }
+    }).observe({ type: 'longtask', buffered: false });
+    const loop = () => {
+      p.raf++;
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  });
 
   for (const row of ROWS) {
     // judged rows and the baseline sample >= 30 s of intervals (A6)
@@ -449,9 +519,21 @@ try {
       );
     }
     await page.evaluate((r) => window.__renderRiffTest.graph.setResolution(r), row.res);
+    await setRgPanel(!!row.rgPanel);
     await page.waitForTimeout(warmup * 1000);
     if (row.stage3) canvas ??= await readCanvas(); // after layout: the canvas has its real size
+    const ed0 = await editor.evaluate(() => ({ ...window.__budgetEditor }));
+    const d0 = row.rgPanel ? await describes() : null;
     const phase = await samplePhase(page, rowSeconds * 1000);
+    const ed1 = await editor.evaluate(() => ({ ...window.__budgetEditor }));
+    const d1 = row.rgPanel ? await describes() : null;
+    phase.editor = {
+      longTaskMs: ed1.longMs - ed0.longMs,
+      longTasks: ed1.longN - ed0.longN,
+      rafPerSec: (ed1.raf - ed0.raf) / rowSeconds,
+      describesPerSec: d0 != null && d1 != null ? (d1 - d0) / rowSeconds : null,
+    };
+    console.log(`[budget] ${row.id} editor ${JSON.stringify(phase.editor)}`);
     const loadEnd = loads();
     const views = await page.evaluate(() =>
       window.__renderRiffTest.graph
@@ -485,6 +567,7 @@ try {
       postTiming,
     };
   }
+  await setRgPanel(false).catch(() => {});
   await setScene(false).catch(() => {});
   await page.evaluate(() => window.__renderRiffTest.graph.setResolution('1080p'));
 } finally {
@@ -526,6 +609,7 @@ const summarize = (r) => {
     loadBefore: r.loadBefore,
     loadAfter: r.loadAfter,
     deferredPasses: r.deferredPasses,
+    editor: phase.editor,
   };
 };
 const summary = ROWS.map((row) => summarize(results[row.id]));
