@@ -35,7 +35,8 @@ type Obj = Record<string, unknown>;
 type Cx = { errors: TimelineError[]; ids: Set<string>; easings: ReadonlySet<string> };
 
 const IDENT_RE = /^[A-Za-z_$][\w$]*$/;
-const EASING_NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
+/** The custom easing name rule; `easing-edit.ts` quotes it in refusals. */
+export const EASING_NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const DIGITS_RE = /^\d+$/;
 
 const at = (path: string, key: string): string =>

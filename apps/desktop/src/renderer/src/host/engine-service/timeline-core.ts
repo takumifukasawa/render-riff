@@ -711,6 +711,9 @@ export function rebindTimelineTracks(
   let had = 0;
   for (const t of changed) if (at.has(t.id)) had++;
   if (had !== placed) return null;
+  // NOTE: `{ ...prev, tracks: out }` keeps every other BoundTimeline field from `prev`. A future
+  // field derived from `asset.easings` must be rebuilt here, or it goes stale. The equivalence test
+  // (`shape`) flattens functions to 'fn', so it would not catch that.
   return { ...prev, tracks: out };
 }
 
