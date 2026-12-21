@@ -109,6 +109,75 @@ describe('validateTimelineEdit: targeted cases', () => {
     expect(validateTimelineEdit(prev, dup).ok).toBe(false);
   });
 
+  // EE4: an edit of easing key data (same easing names) re-checks only the changed easings and
+  // trusts the tracks of the valid previous document; renames / deletes / new names do not.
+  it('an easing key edit with the same names: same result as the full check', () => {
+    const prev = fullTimeline();
+    const edits: DocOp[][] = [
+      [{ op: 'set', path: ['easings', 'snap', 'keys', 1, 'y'], value: 0.4 }],
+      [{ op: 'set', path: ['easings', 'snap', 'keys', 1, 'x'], value: 1.5 }],
+      [{ op: 'set', path: ['easings', 'snap', 'keys', 0, 'x'], value: 0.1 }],
+      [{ op: 'set', path: ['easings', 'snap', 'keys', 1, 'interpolation'], value: 'bogus' }],
+      [{ op: 'remove', path: ['easings', 'snap', 'keys', 1] }],
+      [{ op: 'set', path: ['easings', 'snap', 'keys'], value: [] }],
+    ];
+    for (const ops of edits) expectSame(prev, apply(prev, ops));
+    expect(
+      validateTimelineEdit(
+        prev,
+        apply(prev, [{ op: 'set', path: ['easings', 'snap', 'keys', 1, 'y'], value: 0.4 }]),
+      ).ok,
+    ).toBe(true);
+  });
+
+  /** A valid prev whose first track is broken afterwards, in place (white box: never in the app). */
+  const prevWithBrokenTrack = () => {
+    const prev = fullTimeline();
+    expect(validateTimeline(prev).ok).toBe(true);
+    (prev.tracks[0] as unknown as Obj)['bogus'] = 1;
+    return prev;
+  };
+
+  it('an easing key edit with the same names does not re-walk the shared tracks', () => {
+    const prev = prevWithBrokenTrack();
+    const next = apply(prev, [
+      { op: 'set', path: ['easings', 'snap', 'keys', 1, 'y'], value: 0.4 },
+    ]);
+    expect(validateTimelineEdit(prev, next).ok).toBe(true); // the broken track was trusted
+    expect(validateTimeline(next).ok).toBe(false);
+  });
+
+  const fullPathEdits: [string, DocOp[]][] = [
+    ['a delete', [{ op: 'remove', path: ['easings', 'snap'] }]],
+    [
+      'a new name',
+      [
+        {
+          op: 'set',
+          path: ['easings', 'other'],
+          value: {
+            keys: [
+              { x: 0, y: 0, interpolation: 'linear' },
+              { x: 1, y: 1, interpolation: 'linear' },
+            ],
+          },
+        },
+      ],
+    ],
+    [
+      'a rename',
+      [{ op: 'set', path: ['easings'], value: { snap2: fullTimeline().easings!['snap'] } }],
+    ],
+    ['easings removed', [{ op: 'remove', path: ['easings'] }]],
+  ];
+  for (const [what, ops] of fullPathEdits)
+    it(`${what} takes the full path (every track re-checked)`, () => {
+      const prev = prevWithBrokenTrack();
+      const r = validateTimelineEdit(prev, apply(prev, ops));
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.errors.map((e) => e.path)).toContain('$.tracks[0].bogus');
+    });
+
   it('falls back to the full check when prev is not valid', () => {
     const bad = apply(fullTimeline(), [
       { op: 'set', path: ['tracks', 0, 'clips', 0, 'id'], value: 'm1' },
@@ -248,6 +317,11 @@ function randomOps(rnd: () => number, doc: TimelineAsset): DocOp[] {
         },
       },
       { op: 'set', path: ['displayRate', 'den'], value: 7 },
+      // EE4: easing key edits with the same names (the incremental path)
+      { op: 'set', path: ['easings', 'snap', 'keys', 1, 'y'], value: rnd() * 2 - 0.5 },
+      { op: 'set', path: ['easings', 'snap', 'keys', 1, 'x'], value: rnd() * 1.4 - 0.2 },
+      { op: 'set', path: ['easings', 'snap', 'keys', 1, 'ease'], value: 'custom:snap' },
+      { op: 'remove', path: ['easings', 'snap', 'keys', 1] },
     ];
     return [choices[Math.floor(rnd() * choices.length)]!];
   }
