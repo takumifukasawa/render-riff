@@ -1,15 +1,15 @@
 {
-  "harness_version": "2.14.0",
+  "harness_version": "2.14.1",
   "source": "https://github.com/takumifukasawa/agent-harness.git",
   "source_ref": "main",
-  "source_commit": "a4f6fcaa96b5a35b60f34c2a94bfd35a44885288",
-  "installed_at": "2026-12-20",
+  "source_commit": "ef813500c4f283bff091d70f3ac783b3d54d354a",
+  "installed_at": "2026-12-21",
   "agents": "claude,codex",
   "files": [
     {"path":".harness/bin/harness","src":"@self","ownership":"managed","sha256":"0ff2769ad0df8095af102a4ed6090d64c97db75f","source_sha256":""},
     {"path":".harness/bin/harness.cmd","src":"@self-cmd","ownership":"managed","sha256":"ea0412b083ac80ca626465aead989eaad79b8ae4","source_sha256":""},
     {"path":".harness/scripts/check.sh","src":"scripts/check.sh","ownership":"managed","sha256":"8b95d5692cab3d29b0066a8b1cc80f64e1131c19","source_sha256":""},
-    {"path":".harness/scripts/doctor.sh","src":"scripts/doctor.sh","ownership":"managed","sha256":"2b46c364482ddf6a5ca37d67f5f309e3e5085040","source_sha256":""},
+    {"path":".harness/scripts/doctor.sh","src":"scripts/doctor.sh","ownership":"managed","sha256":"548053dfd2d36eeaf9e7a2bdfa50d188546158bb","source_sha256":""},
     {"path":".harness/scripts/gc.sh","src":"scripts/gc.sh","ownership":"managed","sha256":"8ae269dc9ead937169215877c6848423a018e4c5","source_sha256":""},
     {"path":".harness/scripts/seed-case.sh","src":"scripts/seed-case.sh","ownership":"managed","sha256":"387d60a97475d389ebff0800646057c2d7636cad","source_sha256":""},
     {"path":".harness/scripts/session-start.sh","src":"scripts/session-start.sh","ownership":"managed","sha256":"be44669efa8276930723520d7998fdaa45677fad","source_sha256":""},
@@ -42,7 +42,7 @@
     {"path":"docs/rules/README.md","src":"docs-template/rules/README.md","ownership":"seed","sha256":"-","source_sha256":"-"},
     {"path":"docs/spec/README.md","src":"docs-template/spec/README.md","ownership":"seed","sha256":"-","source_sha256":"-"},
     {"path":"docs/tech-debt.md","src":"docs-template/tech-debt.md","ownership":"seed","sha256":"-","source_sha256":"-"},
-    {"path":"AGENTS.md","src":"AGENTS.core.md","ownership":"merge","sha256":"9fb6104739bfd2c54317240a05e106d9ee269f68","source_sha256":"-"},
+    {"path":"AGENTS.md","src":"AGENTS.core.md","ownership":"merge","sha256":"67370e9403253bd243b85c5ec5c3ef69a6ff10c2","source_sha256":"-"},
     {"path":"CLAUDE.md","src":"adapters/claude/CLAUDE.md.template","ownership":"managed","sha256":"fcaf5d8406e36b729c4fb77c017027bc2d5eab1e","source_sha256":""},
     {"path":".harness/adapters/claude.settings.fragment.json","src":"adapters/claude/settings.fragment.json","ownership":"managed","sha256":"40285bb33fd3e5437051027354b6d5f2ebec29bb","source_sha256":""},
     {"path":".harness/scripts/push-gate.sh","src":"adapters/claude/push-gate.sh","ownership":"managed","sha256":"548486c3ae58aca11f0e6f041322253743643ee5","source_sha256":""},
@@ -50,7 +50,7 @@
     {"path":".claude/agents/reviewer.md","src":"docs-template/roles/reviewer.md","ownership":"generated","sha256":"1e2baec0768b2b3f02b281fbf48e96a38d8cd53d","source_sha256":"8ce7658a4d82d774b1768e8188664bff5a5f2257"},
     {"path":".agents/skills/role-implementer/SKILL.md","src":"docs-template/roles/implementer.md","ownership":"generated","sha256":"32b2f6b383a790d3c7582e7fb7085b925f1bf291","source_sha256":"79a4a4104490b0cfc66134e6008548a9e3996b9c"},
     {"path":".agents/skills/role-reviewer/SKILL.md","src":"docs-template/roles/reviewer.md","ownership":"generated","sha256":"7a5326a71c9b37e2b66a1c1bc6ca439fb3215bbb","source_sha256":"8ce7658a4d82d774b1768e8188664bff5a5f2257"},
-    {"path":".codex/hooks.json","src":"adapters/codex/hooks.json","ownership":"managed","sha256":"0bed6c2dec668ee3022fb0efb16ee9bf6b22711c","source_sha256":""},
+    {"path":".codex/hooks.json","src":"adapters/codex/hooks.json","ownership":"managed","sha256":"10b8dbcce8e28479b0294237b90228d82135fd37","source_sha256":""},
     {"path":".harness/scripts/codex-deny.sh","src":"adapters/codex/deny.sh","ownership":"managed","sha256":"62749b12e997fbb2dd09dc60171d5fc7f0953500","source_sha256":""},
     {"path":".githooks/pre-commit","src":"@pre-commit","ownership":"seed","sha256":"-","source_sha256":"-"}
   ]
