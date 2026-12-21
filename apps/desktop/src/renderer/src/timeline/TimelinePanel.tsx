@@ -80,6 +80,7 @@ import {
   skippedHint,
   timelinePanelProps,
   type ClipPanelContext,
+  type KeyPanelContext,
   type TimelinePanelTransport,
 } from './commands-panel';
 import { deleteSelectionOps } from './gesture-keys';
@@ -1243,6 +1244,16 @@ function TimelineViewBody({
     hint,
     select: (ref) => setSelection({ keys: [], clips: [ref] }),
   };
+  // KC2: the key copy / paste / duplicate commands' view of the panel (commands-keyclip.ts)
+  const keyCtx = useRef<KeyPanelContext>(null as never);
+  keyCtx.current = {
+    selected: () => selection.keys,
+    trackId: () => clipCtx.current.trackId() ?? selection.clips[0]?.trackId ?? null,
+    playhead: playheadNow,
+    editable: () => target !== null,
+    hint,
+    select: (refs) => setSelection({ keys: [...refs], clips: [] }),
+  };
   // CE5c (0033 D11): the key menu (right-click on a key, `T`); its items are the CE6 commands
   const [keyMenu, setKeyMenu] = useState<{ x: number; y: number } | null>(null);
   const lastPointer = useRef<{ x: number; y: number } | null>(null);
@@ -1358,6 +1369,14 @@ function TimelineViewBody({
           editable: () => clipCtx.current.editable(),
           hint: (m) => clipCtx.current.hint(m),
           select: (r) => clipCtx.current.select(r),
+        },
+        keys: {
+          selected: () => keyCtx.current.selected(),
+          trackId: () => keyCtx.current.trackId(),
+          playhead: () => keyCtx.current.playhead(),
+          editable: () => keyCtx.current.editable(),
+          hint: (m) => keyCtx.current.hint(m),
+          select: (r) => keyCtx.current.select(r),
         },
         markers: markerCtx,
         transport: {

@@ -132,6 +132,9 @@ describe('timeline edit commands (TB5)', () => {
         'editMarker',
         'copyMarkers',
         'pasteMarkers',
+        'copyKeys', // KC2
+        'pasteKeys',
+        'duplicateKeys',
         'setTempo', // CA6
         'tempoAtPlayhead',
         'setTimeUnit',

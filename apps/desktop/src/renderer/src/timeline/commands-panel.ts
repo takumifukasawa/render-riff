@@ -106,6 +106,24 @@ export type MarkerPanelContext = {
   edit(ref: KeyRef): void;
 };
 
+/**
+ * KC2 (plan f2-timeline.md, Slice KC): what the key copy / paste / duplicate commands need from
+ * the panel (commands-keyclip.ts). Optional on the handle.
+ *
+ * - `selected`: the panel's key selection (may hold marker refs; the commands ignore those).
+ * - `trackId`: the paste target: the picked track row, else the selected clip's track (null: none).
+ * - `playhead`: the playhead tick now (absolute, not snapped). `editable`: false while read-only.
+ * - `hint`: a refusal in the panel's problem slot. `select`: select the keys a paste made.
+ */
+export type KeyPanelContext = {
+  selected(): readonly KeyRef[];
+  trackId(): string | null;
+  playhead(): number;
+  editable(): boolean;
+  hint(message: string): void;
+  select(refs: readonly KeyRef[]): void;
+};
+
 /** What the panel gives the commands. Every call acts on what the panel shows now. */
 export type TimelinePanelHandle = {
   /** The timeline file the panel shows (null: none open). */
@@ -156,6 +174,8 @@ export type TimelinePanelHandle = {
   clips?: ClipPanelContext;
   /** CA7: the marker commands' view of the panel. */
   markers?: MarkerPanelContext;
+  /** KC2: the key copy / paste / duplicate commands' view of the panel. */
+  keys?: KeyPanelContext;
 };
 
 let panel: TimelinePanelHandle | null = null;

@@ -47,4 +47,11 @@ describe('timeline methods in the catalogue (TL10)', () => {
       summary.indexOf('timeline.setTempo'),
     );
   });
+  it('KC2: apply names the key clipboard commands, their answer and their refusals', () => {
+    const summary = table.get('timeline.apply')!.summary;
+    for (const c of ['timeline.copyKeys', 'timeline.pasteKeys', 'timeline.duplicateKeys'])
+      expect(summary).toContain(c);
+    expect(summary).toContain('{ok, file, track, clip?, keys: [{clip, curve, tick}]}');
+    for (const r of ['multi-track', 'kind-mismatch', 'overlap']) expect(summary).toContain(r);
+  });
 });
