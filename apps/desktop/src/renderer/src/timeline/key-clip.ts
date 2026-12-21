@@ -63,6 +63,10 @@ type PlanTrack = { readonly id: string; readonly clips: readonly GestureClip[] }
 export const isRetimedClip = (c: { speed?: number; loop?: unknown }): boolean =>
   c.loop !== undefined || speedMilliOf(c) !== 1000;
 
+/** The refusal text of a start edit (trim, split-less start drag) on a clip with speed / loop. */
+export const RETIMED_START_MESSAGE =
+  'the start of a clip with speed or a loop cannot be trimmed: trim its end, or set speed 1 and turn the loop off first';
+
 const keyCount = (c: GestureClip): number =>
   (c.curves ?? []).reduce((n, x) => n + x.keys.length, 0);
 

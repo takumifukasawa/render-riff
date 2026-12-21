@@ -71,7 +71,7 @@ function applyStep(target: EditTarget, d: Drag, step: GestureStep | null): boole
     d.selection = step.selection;
   }
   d.invalid = step.invalid;
-  d.problem = null;
+  d.problem = step.invalid ? (step.message ?? null) : null;
   return true;
 }
 

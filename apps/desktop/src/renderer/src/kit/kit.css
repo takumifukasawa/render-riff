@@ -2508,9 +2508,18 @@ button.rr-tree-toggle {
 .rr-tl-toolbar > .rr-tl-info {
   flex: 1 1 0;
 }
+.rr-tl-detail-wrap {
+  position: relative;
+  flex: none;
+}
+/* LSR: a narrow panel scrolls the fields sideways (they keep their size and place); the problem
+   text hangs under the bar (it never shares the single line, so it is never squeezed to 0) */
 .rr-tl-detail-bar {
   display: flex;
   flex: none;
+  overflow: hidden;
+  overflow-x: auto;
+  scrollbar-width: thin;
   align-items: center;
   gap: var(--vj-space-3);
   box-sizing: border-box;
@@ -2521,10 +2530,9 @@ button.rr-tree-toggle {
 }
 .rr-tl-detail {
   display: flex;
-  flex: 0 1 auto;
+  flex: none;
   align-items: center;
   gap: var(--vj-space-2);
-  min-width: 0;
 }
 .rr-tl-detail .rr-select-wrap {
   flex: none;
@@ -2582,9 +2590,17 @@ button.rr-tree-toggle {
   font-size: var(--vj-type-size-xs);
 }
 .rr-tl-problem {
-  flex: 1 1 0;
-  min-width: 0;
+  position: absolute;
+  top: 100%;
+  right: var(--vj-space-2);
+  z-index: 2;
+  box-sizing: border-box;
+  max-width: calc(100% - 2 * var(--vj-space-2));
+  padding: 0 var(--vj-space-2);
+  background: var(--vj-panel-header);
+  border: var(--vj-border-w) solid var(--vj-panel-border);
   color: var(--vj-state-danger-fg);
+  font-size: var(--vj-type-size-xs);
 }
 .rr-tl-tempo {
   display: inline-flex;

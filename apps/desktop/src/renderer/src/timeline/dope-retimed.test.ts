@@ -20,6 +20,7 @@ import { drawLanes } from './lane-draw';
 import { collectSnapPoints } from './scrub-snap';
 import { buildRows, createVisibleMemo, flattenRows, type FlatRow } from './view-model';
 import { hitTest } from './view-model-hit';
+import { MAX_GHOSTS_PER_CURVE } from './view-model-rows';
 
 const X = 'transform.t:0';
 
@@ -112,6 +113,45 @@ describe('LS2a rows: keys at timeline positions, ghosts for later cycles', () =>
     expect(keyRefFromRowKey(a, k)).toEqual(ref('sp', 400));
     const ids = selectedKeyDrawIds(a, { keys: [ref('sp', 400)], clips: [] });
     expect(ids.has(rowKeyDrawId(k))).toBe(true);
+  });
+});
+
+describe('LSR: ghost generation stays cheap', () => {
+  const longAsset = (keys: TimelineKey[], loopTicks: number): TimelineAsset => {
+    const a = createTimelineAsset(2_000_000_000);
+    a.tracks = [
+      {
+        id: 'mv',
+        kind: 'property',
+        binding: 'Cam',
+        clips: [
+          {
+            id: 'lp',
+            start: 0,
+            duration: 1_000_000_000,
+            loop: { ticks: loopTicks },
+            curves: [{ property: 'transform.t', channel: 0, keys }],
+          },
+        ],
+      },
+    ];
+    expect(checkTimelineDoc(a)).toBeNull();
+    return a;
+  };
+  it('no key can be ghosted (the only key sits on the loop end): returns at once', () => {
+    const a = longAsset([key(1, 0)], 1);
+    const t0 = performance.now();
+    const leaf = leafOf(a);
+    expect(performance.now() - t0).toBeLessThan(100);
+    expect(leaf.row.ghosts).toEqual([]);
+    expect(leaf.row.keys).toHaveLength(1);
+  });
+  it('a 1-tick loop over a long clip builds at most MAX_GHOSTS_PER_CURVE ghosts, fast', () => {
+    const a = longAsset([key(0, 0)], 1);
+    const t0 = performance.now();
+    const leaf = leafOf(a);
+    expect(performance.now() - t0).toBeLessThan(500);
+    expect(leaf.row.ghosts.length).toBe(MAX_GHOSTS_PER_CURVE);
   });
 });
 

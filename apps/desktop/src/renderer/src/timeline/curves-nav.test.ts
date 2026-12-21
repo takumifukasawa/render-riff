@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gestureAsset } from './gesture-fixtures';
+import { gestureAsset, retimedAsset } from './gesture-fixtures';
 import {
   curvesWheelAction,
   defaultValueRange,
@@ -100,6 +100,13 @@ describe('goToKeyTick', () => {
     expect(goToKeyTick(asset, mv, 12000, 1, 1)).toBe(20000);
     expect(goToKeyTick(asset, mv, 4200, 1, 1)).toBe(4400);
     expect(goToKeyTick(asset, mv, 4200, -1, 1)).toBe(4000);
+  });
+  it('LSR: keys closer than the tolerance at a high speed are not skipped', () => {
+    // speed 100: keys at 4000, 4004, 4008, 4080 (8 ticks per u 800); tpf 400 -> eps 4
+    const fast = retimedAsset({ speed: 100 });
+    expect(goToKeyTick(fast, mv, 4000, 1, 400)).toBe(4004);
+    expect(goToKeyTick(fast, mv, 4004, 1, 400)).toBe(4008);
+    expect(goToKeyTick(fast, mv, 4008, -1, 400)).toBe(4004);
   });
   it('null at the ends', () => {
     expect(goToKeyTick(asset, mv, 4000, -1, 1)).toBeNull();
