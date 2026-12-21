@@ -14,6 +14,7 @@ import {
   type ClipEditResult,
 } from './clip-edit';
 import { clipResizeOps } from './gesture-clips';
+import { beginGesture, moveGesture } from './gesture';
 import { applyValid, gestureAsset, retimedAsset, TPF } from './gesture-fixtures';
 import type { GestureClip } from './gesture-refs';
 
@@ -126,6 +127,23 @@ describe('start edits of a retimed clip are refused (Q-LS3 a)', () => {
       expect(clipResizeOps(a, TPF, c1, 'start', 800)).toMatchObject({ ops: [], blocked: true });
     });
   }
+  it('LSR: dragging the start edge shows the same refusal as the trim', () => {
+    const a = retimedAsset({ speed: 2 });
+    const t = trimClipStart(a, TPF, c1, 4400);
+    const g = beginGesture(a, { kind: 'clip-resize', clip: c1, side: 'start' }, 4000, [])!;
+    const step = moveGesture(g, 4800)!;
+    expect(step.invalid).toBe(true);
+    expect(step.message).toBeTruthy();
+    if (!t.ok) expect(step.message).toBe(t.message);
+    // a plain clip's blocked drag has no message
+    const p = beginGesture(
+      gestureAsset(),
+      { kind: 'clip-resize', clip: c1, side: 'start' },
+      4000,
+      [],
+    )!;
+    expect(moveGesture(p, -90000)!.message).toBeUndefined();
+  });
   it('a plain clip still splits and trims', () => {
     const a = gestureAsset();
     expect(trimClipStart(a, TPF, c1, 4400).ok).toBe(true);

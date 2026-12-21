@@ -81,6 +81,7 @@ Open questions for the user (recommended first):
 - Q-LS2: keys of later cycles: (a) dimmed, not selectable (recommended); (b) selectable, editing the shared key; (c) not drawn.
 - Q-LS3: start trim, split and K growing a clip at its start, on a clip with speed ≠ 1 or loop: (a) refuse with `retimed` and a message; K outside such a clip creates a new clip in the gap (recommended); (b) add a clip-in `offset` field (Unity "Clip In") so all of them keep the motion.
 - Q-LS7: changing speed: (a) keep the content, the clip length changes (Unity / AE) and refuses on overlap with the next clip (recommended); (b) keep the duration (keys past the end appear or vanish: keys are not checked against duration).
+- LS decision note (2026-12-21, LSR): the duration of a speed change is rounded (`round(duration·old/new)`), so a round trip is not reversible in duration (speed 1 -> 3 -> 1 turns 100 into 99). Undo restores the exact value.
 - Q-LS5: loop length default: (a) last key tick (recommended); (b) the clip duration in local ticks.
 - Q-LS4: a looped clip re-fires markers: (a) no, markers stay absolute (recommended); (b) later, with nested sequences.
 - Q-LS6: speed / loop on activation clips: (a) no, curve clips only (recommended); (b) allowed with no effect.

@@ -71,6 +71,8 @@ export type GestureStep = {
   selection: KeyRef[];
   /** The pointer position cannot be applied as such (kept the last valid one, or a bound stopped it). */
   invalid: boolean;
+  /** Why the position is invalid, when the gesture knows (the panel shows it while invalid). */
+  message?: string;
 };
 
 export type Gesture = {
@@ -129,7 +131,13 @@ export function beginGesture(
   return g;
 }
 
-type Computed = { ops: DocOp[]; selection: KeyRef[]; invalid: boolean; pos: string } | null;
+type Computed = {
+  ops: DocOp[];
+  selection: KeyRef[];
+  invalid: boolean;
+  pos: string;
+  message?: string;
+} | null;
 
 function compute(g: Gesture, input: GestureInput): Computed {
   const { spec, start, tpf } = g;
@@ -152,6 +160,7 @@ function compute(g: Gesture, input: GestureInput): Computed {
           selection: shiftKeyRefs(g.moving, spec.clip, r.shift),
           invalid: r.blocked,
           pos: `${r.value}`,
+          message: r.message,
         }
       );
     }
@@ -213,6 +222,7 @@ export function moveGesture(g: Gesture, pointer: number | GestureInput): Gesture
     docChanged,
     selection: c.selection,
     invalid: c.invalid,
+    message: c.message,
   };
   return g.last;
 }

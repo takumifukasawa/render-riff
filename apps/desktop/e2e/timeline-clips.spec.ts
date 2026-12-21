@@ -401,3 +401,91 @@ test('timeline clips: dragging a clip edge on the bar and on a channel row trims
     await launched.app.close();
   }
 });
+
+// LSR: a refusal shown by the Detail bar stays readable on a narrow panel (it hung at width 0 on the
+// bar's single line), and the Detail fields keep their place when the problem appears.
+test('timeline clips: a speed refusal stays visible with the window narrow; the Speed field does not move', async () => {
+  test.setTimeout(240_000);
+  const a = asset();
+  const track = a.tracks[0] as unknown as { clips: Clip[] };
+  const first = track.clips[0]!;
+  first.duration = 60 * TPF;
+  track.clips.push({ ...first, id: 'c2', start: 60 * TPF } as Clip);
+  const launched = await launchApiApp();
+  const { client } = launched;
+  const { editor, page: output, sketchRoot } = launched.app.hook;
+  try {
+    mkdirSync(join(sketchRoot, 'timelines'), { recursive: true });
+    writeFileSync(join(sketchRoot, 'timelines', `${NAME}.timeline.json`), serializeTimelineFile(a));
+    await expect
+      .poll(
+        async () =>
+          (
+            await client.result<{ timelines: Array<{ name: string; status: string }> }>(
+              'timeline.list',
+            )
+          ).timelines.find((t) => t.name === NAME)?.status,
+        { timeout: 30_000 },
+      )
+      .toBe('ok');
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await output.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
+    const applied = await client.result<SceneApplyResult>('scene.apply', {
+      ops: [{ op: 'add', entities: [cube, director] }],
+      label: 'LSR scene',
+    });
+    await client.result<SceneGetResult>('scene.get', { layer: 'live', afterSeq: applied.seq });
+    await toLayout(editor, 'production');
+    await client.result('commands.run', { id: 'panel.show', args: { id: 'timeline' } });
+    await expect
+      .poll(async () => (await client.result<ApiTimelineState>('timeline.state')).previewing)
+      .toBe(true);
+    // a narrow window: the Detail fields no longer fit on one line
+    await launched.app.hook.app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find((x) =>
+        x.webContents.getURL().includes('role=editor'),
+      )!;
+      const [, height] = win.getContentSize() as [number, number];
+      win.setContentSize(1000, Math.max(height, 700));
+    });
+    await expect.poll(() => editor.evaluate(() => window.innerWidth)).toBe(1000);
+    // pick c1: a click on its bar at frame 30
+    await client.result('timeline.seek', { frame: 30 });
+    await expect
+      .poll(async () => (await client.result<ApiTimelineState>('timeline.state')).frame)
+      .toBe(30);
+    await expect
+      .poll(async () => editor.getByTestId('timeline-playhead').boundingBox())
+      .not.toBeNull();
+    const ph = (await editor.getByTestId('timeline-playhead').boundingBox())!;
+    const bar = (await editor.getByTestId(ROW_BAR).boundingBox())!;
+    await editor.mouse.click(ph.x + ph.width / 2 + 3, bar.y + bar.height * 0.6);
+    const speed = editor.getByTestId('timeline-detail-speed');
+    await expect(speed).toBeAttached({ timeout: 15_000 });
+    await speed.scrollIntoViewIfNeeded();
+    const barBox = async () => (await editor.getByTestId('timeline-detail-bar').boundingBox())!;
+    const before = await barBox();
+    // speed 0.5 doubles c1 to 120f: overlaps c2, refused
+    await speed.click();
+    await editor.keyboard.press('ControlOrMeta+a');
+    await editor.keyboard.type('0.5');
+    await editor.keyboard.press('Enter');
+    const problem = editor.getByTestId('timeline-problem');
+    await expect(problem).toBeVisible({ timeout: 15_000 });
+    const pb = (await problem.boundingBox())!;
+    // the text sits inside the panel's own width (the dock may scroll under a narrow window)
+    const wrap = (await editor.locator('.rr-tl-detail-wrap').boundingBox())!;
+    expect(pb.width).toBeGreaterThan(100);
+    expect(pb.x).toBeGreaterThanOrEqual(wrap.x - 1);
+    expect(pb.x + pb.width).toBeLessThanOrEqual(wrap.x + wrap.width + 1);
+    // the problem hangs under the bar: the bar (and the lanes below it) keep their place and size
+    const after = await barBox();
+    expect(after.y).toBe(before.y);
+    expect(after.height).toBe(before.height);
+    expect(pb.y).toBeGreaterThanOrEqual(after.y + after.height - 1);
+  } finally {
+    await launched.app.close();
+  }
+});
