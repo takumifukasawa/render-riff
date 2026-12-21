@@ -25,7 +25,7 @@ import {
   type NamedEasing,
   type TimelineAsset,
 } from './types';
-import { validateTimeline } from './validate';
+import { EASING_NAME_RE, validateTimeline } from './validate';
 
 /** UI cap of keys per custom easing (validation keeps `MAX_CURVE_KEYS`). */
 export const MAX_EASING_KEYS = 64;
@@ -33,8 +33,7 @@ export const MAX_EASING_KEYS = 64;
 export const EASING_X_QUANTUM = 0.001;
 /** What a deleted easing's references become when the caller names nothing (`edit-detail.ts`). */
 export const DEFAULT_EASING_REPLACEMENT: NamedEasing = 'sineInOut';
-/** The name rule of `validate.ts` (`EASING_NAME_RE`), quoted in refusals. */
-const EASING_NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
+/** The name rule text of `EASING_NAME_RE` (`validate.ts`), quoted in refusals. */
 const NAME_RULE = '1..64 characters of A-Z a-z 0-9 _ -';
 
 export type EasingEditRefusal =

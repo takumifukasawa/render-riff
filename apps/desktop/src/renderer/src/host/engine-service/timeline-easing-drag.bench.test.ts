@@ -8,8 +8,10 @@
 // check re-walks only the changed easing and the rebind binds only the tracks that use it.
 // Measured 2026-12-21 (load average 3-9, best of 3 runs of 60 moves): before EE4 median 2.95 ms
 // per move (check 1.86 ms, rebind + eval 1.03 ms); after EE4 median 0.25 ms (check 0.01 ms,
-// rebind + eval 0.23 ms). The limit is the 0029 1 ms per-move rule: 4x headroom over the median
-// after, while a return to the full check + full rebind per move fails it.
+// rebind + eval 0.23 ms). The gate is relative (EER): the incremental median must stay under 0.35x
+// of the full path (validate + full bind) measured in the same run (0.10x measured at load 10-11,
+// full path 2.8 ms; forcing the full path gives 1.05x and fails), so machine load scales both
+// sides. The absolute cap is a sanity guard only.
 import { describe, expect, it } from 'vitest';
 import {
   createModuleRegistry,
@@ -22,6 +24,7 @@ import {
 import { testEntity } from '@render-riff/scene/src/test-builders';
 import {
   applyDocOps,
+  bindTimeline,
   createTimelineAsset,
   validateTimeline,
   validateTimelineEdit,
@@ -198,9 +201,35 @@ describe('EE4: Play-time custom easing key drag at 50 tracks / 10 000 keys', () 
         `  frame (rebind + eval): ${fmt(s.frame)}\n` +
         `  total:                 ${fmt(s.total)}`,
     );
-    expect(s.total.median).toBeLessThan(EE4_MEDIAN_LIMIT_MS);
+    // The full path (what every move cost before EE4: the whole-document check + the whole-director
+    // bind), measured in the same run on the same document, so machine load scales both sides.
+    const fullMs: number[] = [];
+    for (let rep = 0; rep < 3; rep++) {
+      for (let i = 0; i < MOVES; i++) {
+        const r = applyDocOps(doc, [{ op: 'set', path: keyPath, value: keyAt(i) }]);
+        const next = (r as { doc: unknown }).doc as TimelineAsset;
+        const t0 = performance.now();
+        const v = validateTimeline(next);
+        const b = bindTimeline(next, scene, scene.entities.at(-1)!.components![0]!.data as never);
+        const t1 = performance.now();
+        expect(v.ok).toBe(true);
+        expect(b.tracks.length).toBeGreaterThan(0);
+        fullMs.push(t1 - t0);
+      }
+    }
+    const full = stats(fullMs);
+    const ratio = s.total.median / full.median;
+    console.info(
+      `  full path (validate + bind): ${fmt(full)}; incremental / full = ${ratio.toFixed(3)}`,
+    );
+    // Relative: the incremental path stays a fraction of the full path measured here (a return to
+    // the full check + full rebind gives ~1). Absolute: a loose sanity cap only.
+    expect(ratio).toBeLessThan(EE4_MAX_RATIO_TO_FULL);
+    expect(s.total.median).toBeLessThan(EE4_SANITY_LIMIT_MS);
   });
 });
 
-/** Decision 0029: one drag move costs at most 1 ms (numbers in the header). */
-const EE4_MEDIAN_LIMIT_MS = 1;
+/** Incremental median at most this fraction of the full path measured in the same run. */
+const EE4_MAX_RATIO_TO_FULL = 0.35;
+/** Sanity cap only (decision 0029's 1 ms rule is shown by the numbers above, not gated: load). */
+const EE4_SANITY_LIMIT_MS = 5;
