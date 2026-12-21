@@ -1,6 +1,6 @@
 # F4 Node graph → effect stacks（段階 5、E4）
 
-状態: 設計済み（2026-12-21、decision [0043](../../decisions/0043-f4-effect-stacks.md)。下書き r1 → Fable のレビュー → r2 → ユーザーの回答）。G-S1 済み（2026-12-21、(c) を採用、0043「G-S1 result」）。次は spike G-S2。
+状態: 設計済み（2026-12-21、decision [0043](../../decisions/0043-f4-effect-stacks.md)。下書き r1 → Fable のレビュー → r2 → ユーザーの回答）。G-S1 済み（2026-12-21、(c) を採用、0043「G-S1 result」）。G-S2 済み（2026-12-21、レーン全体の非同期の作り直しと revision での差し替え、0043「G-S2 result」）。次は G0 以降の受け入れ条件とタスクを書く。
 
 ## ユーザーの意向（2026-12-21）
 
@@ -109,7 +109,7 @@ param の値は `定数 | {bind: "particle.age01"} | {expr: "<GLSL の式>"}`。
 | slice | 内容 | 受け入れ条件の骨子 |
 |---|---|---|
 | G-S1 | spike: カスタム GLSL module の実現方法（a 別カーネル / b カーネル全体を GLSL で Naga / c 関数単位の変換）| 組み込み 2 つの間にカスタム module を 1 つ挟んで動く。コンパイル時間を測る。Trails / Field の atomics を通せるか。結果を 0043 に追記（組み込みブロックの言語も）。**済み（2026-12-21）: (c) を採用。naga の GLSL は atomics を通さないので (b) は不可。(a) は module 1 つで 1M 粒子あたり GPU +0.75 ms。組み込みは 20 個とも WGSL のまま** |
-| G-S2 | spike: レーン全体の非同期の作り直し | 出力を止めずに差し替える（フレーム時間の山を測る）。失敗時に前のレーンが残る。param の引き継ぎ |
+| G-S2 | spike: レーン全体の非同期の作り直し | 出力を止めずに差し替える（フレーム時間の山を測る）。失敗時に前のレーンが残る。param の引き継ぎ。**済み（2026-12-21）: `create*PipelineAsync` でレーン全体を作り、revision でフレームの境目に差し替える。1M 粒子でフレーム時間の山は定常の揺れの中（メインスレッドは差し替えのフレームで 0.9 ms、同期で作ると 15.3 ms）。編集から差し替えまで 25 ms（4096）/ 81 ms（1M）。失敗時は前のレーンが残る。粒子プールの引き継ぎと param の引き継ぎも GPU で確認。Trails は未対応（0043「G-S2 result」）** |
 | G0a | doc-ops / doc-history を共通パッケージへ | timeline の既存テストがそのまま通る |
 | G0b | スタック形式: emitter の分離、`particle.*` / `local.*`、reads / writes（宣言と本体のずれを検出するテスト）、param の doc / unit / 制約、組み込み 4 つをファイルへ、0030 C8 の改訂 | 4 エフェクトの見た目が変わらない（既存 e2e）。検証エラーに module id |
 | G0c | シーンの参照の移行: `particles` がファイルを参照、エンティティごとのプール（instancing）、param id のエンティティ基準化と MIDI / timeline の割り当ての移行、free-particles を emitter モードへ | 段階 1 の e2e が通る。既存シーンと割り当てが移行後も同じに動く |
@@ -122,6 +122,7 @@ param の値は `定数 | {bind: "particle.age01"} | {expr: "<GLSL の式>"}`。
 
 ## 決定ログ
 
+- 2026-12-21: G-S2 の結果、レーンの作り直しは「`create*PipelineAsync` でレーン全体を別に作り、`RevisionSlot<LaneGpu>` でフレームの境目に差し替え、粒子プールは差し替えの時点で引き継ぐ」に決めた。同期の `createLaneGpu` はメインスレッドを 15 ms 止めるので G1 では使わない。数値と G1 の残りは 0043「G-S2 result」。
 - 2026-12-21: G-S1 の結果、カスタム module は (c)（module 単位で GLSL → WGSL の関数にして WGSL のカーネルに差し込む）に決めた。組み込みブロックは 20 個とも WGSL のまま。数値と落選理由は 0043「G-S1 result」。
 - 2026-12-21: 設計を 0043 で採用（ユーザーの回答: 範囲は VFX + マテリアル + ポストの挿入点、順序は任意 → VFX から、エンティティごとのプール、すぐ作り直す、人はスタックを全部編集、F4 は WebGPU だけ、free-particles は emitter モードへ。ポスト / レンダーグラフは UE5 を調べて挿入点 + priority に決めた）。
 
@@ -129,3 +130,4 @@ param の値は `定数 | {bind: "particle.age01"} | {expr: "<GLSL の式>"}`。
 
 - 2026-12-21: 下書き r1 → Fable のレビュー → r2 → ユーザーの回答 → 0043 と本計画。
 - 2026-12-21: G-S1 済み。spike のコードは `vfx_module_spike.rs`、`packages/vfx/src/spike/`、`host/vfx-module-probe.ts`、`e2e/gs1-custom-module.spec.ts`（アプリの経路には入っていない）。
+- 2026-12-21: G-S2 済み。spike のコードは `createLaneGpuAsync` / `takeOverLaneGpu`（`packages/vfx/src/gpu/lane-gpu.ts`）、`packages/vfx/src/spike/gs2-lane-swap.ts`、`host/vfx-lane-swap-probe.ts`、`e2e/gs2-lane-swap.spec.ts`（アプリの経路には入っていない）。
