@@ -107,6 +107,7 @@ export function fakeGpu() {
         renderPasses.push(d),
         {
           setViewport: vi.fn(),
+          setScissorRect: vi.fn(),
           setPipeline: vi.fn(),
           setBindGroup: vi.fn(),
           draw: (n: number) => draws.push(n),
