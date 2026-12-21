@@ -72,7 +72,7 @@ export interface SketchChange {
 }
 /**
  * Reads/writes `<root>/<name>/<file>` (default file `acceleration.glsl`; a sketch directory may hold
- * one file per editable function, e.g. `vfx-pointcloud/update.glsl`) and reports external edits.
+ * one file per editable function, e.g. `field/fieldUpdate.glsl` or a VFX module file `vfx/pointcloudUpdate.glsl`) and reports external edits.
  * Echo suppression: a change event is reported only if the file content differs from the
  * last content this service loaded or wrote.
  */
