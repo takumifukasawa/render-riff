@@ -86,6 +86,54 @@ describe('stage3Pass', () => {
     ]);
   });
 
+  it('T419b: render passes on the view targets get the active viewport; own targets do not', () => {
+    const run = (activeScale?: number) => {
+      const device = fakeDevice();
+      const g = createRenderGraph<{ id: string }>({ device });
+      declareResource(g, { kind: 'texture', name: 'scene' });
+      declareResource(g, { kind: 'texture', name: 'depth', format: 'depth32float' });
+      const own = { label: 'own' } as GPUTextureView;
+      let got: GPUCommandEncoder | null = null;
+      const legacy: Pass<{ hasCapture: boolean; id: string }> = {
+        name: 'background',
+        slot: 'background',
+        encode: (e, targets) => {
+          got = e;
+          e.beginRenderPass({
+            colorAttachments: [{ view: own, loadOp: 'clear', storeOp: 'store' }],
+          }).end();
+          e.beginRenderPass({
+            colorAttachments: [{ view: targets.color, loadOp: 'load', storeOp: 'store' }],
+          }).end();
+        },
+      };
+      addGraphPass(
+        g,
+        stage3Pass(legacy, {
+          color: 'scene',
+          depth: 'depth',
+          inputs: (c) => ({
+            cam: { hasCapture: true, id: c.view.camera.id },
+            cameraBuffer: { label: 'cam' } as GPUBuffer,
+            capture,
+          }),
+        }),
+      );
+      const enc = fakeEncoder();
+      const view = { name: 'game', camera: { id: 'c' }, resolution: { width: 256, height: 144 } };
+      executeGraph(g, enc, [activeScale ? { ...view, activeScale } : view], {
+        time: 0,
+        dt: 0,
+        frameIndex: 0,
+      });
+      return { same: got === enc, viewports: enc.log.viewports ?? [] };
+    };
+    // full rect: the pass gets the graph's encoder itself (unchanged)
+    expect(run()).toEqual({ same: true, viewports: [] });
+    // active rect: only the render pass on the view's colour target is restricted
+    expect(run(0.5)).toEqual({ same: false, viewports: ['viewport 128x72', 'scissor 128x72'] });
+  });
+
   it('runs simulate once per frame (per-step input) and the queue draw hook once per view', () => {
     const device = fakeDevice();
     const g = createRenderGraph<{ id: string }>({ device });

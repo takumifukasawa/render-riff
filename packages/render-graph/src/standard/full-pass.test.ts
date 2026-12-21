@@ -19,7 +19,7 @@ const stubSlot = (live: boolean): UserFragment => ({
   dispose: () => {},
 });
 
-function setup(full: Partial<FullPassSettings>, live = true) {
+function setup(full: Partial<FullPassSettings>, live = true, activeScale?: number) {
   const device = fakeDevice();
   const g = createRenderGraph({ device });
   declareResource(g, { kind: 'texture', name: 'scene' });
@@ -44,7 +44,8 @@ function setup(full: Partial<FullPassSettings>, live = true) {
   );
   const frame = () => {
     device.log.calls.length = 0;
-    runGraphFrame(g, [{ name: 'v', camera: null, resolution: { width: 256, height: 144 } }], {
+    const view = { name: 'v', camera: null, resolution: { width: 256, height: 144 } };
+    runGraphFrame(g, [activeScale ? { ...view, activeScale } : view], {
       time: 1,
       dt: 0.016,
       frameIndex: 0,
@@ -100,5 +101,25 @@ describe('full fragment pass (T409)', () => {
     frame();
     // the first frame allocates the per-view textures at half size
     expect(device.log.calls).toContain('createTexture fullPass.scene v cur 128x72 rgba16float');
+  });
+
+  it('T419b full rect: no copy, no smaller textures (unchanged)', () => {
+    const { frame, device } = setup({ enabled: true });
+    frame();
+    expect(device.log.calls.some((c) => c.startsWith('copyTextureToTexture'))).toBe(false);
+    expect(device.log.calls).toContain('createTexture fullPass.scene v cur 256x144 rgba16float');
+  });
+
+  it('T419b active rect: the user shader runs at the active size and reads the active scene', () => {
+    const { frame, device } = setup({ enabled: true, scale: 0.5 }, true, 0.5);
+    device.log.viewports = [];
+    frame();
+    expect(device.log.calls).toContain('createTexture fullPass.scene v cur 64x36 rgba16float');
+    expect(device.log.calls).toContain(
+      'copyTextureToTexture v/scene -> fullPass.scene v scene 128x72',
+    );
+    // the composite (and every other post draw) stays inside the 128x72 active rect
+    expect(device.log.viewports).toContain('viewport 128x72');
+    expect(device.log.viewports).not.toContain('viewport 256x144');
   });
 });

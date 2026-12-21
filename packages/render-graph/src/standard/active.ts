@@ -29,3 +29,32 @@ fn rrActiveUv(px: vec2f, size: vec2f, dims: vec2f) -> vec2f {
   return clamp(px, vec2f(0.5), max(size - vec2f(0.5), vec2f(0.5))) / dims;
 }
 `;
+
+/**
+ * An encoder whose render passes get the active viewport + scissor when they attach one of
+ * `targets` (the view's colour / depth / G-buffer mips): lets a pass that opens its own render
+ * passes (a stage-3 `Pass`) draw into the active rect unchanged. A pass that sets its own viewport
+ * afterwards wins. Render passes on other attachments (own offscreen textures) are untouched.
+ */
+export function activeViewportEncoder(
+  encoder: GPUCommandEncoder,
+  targets: ReadonlySet<GPUTextureView>,
+  size: Size,
+): GPUCommandEncoder {
+  const hits = (d: GPURenderPassDescriptor) =>
+    [...d.colorAttachments].some((a) => a != null && targets.has(a.view as GPUTextureView)) ||
+    (d.depthStencilAttachment != null &&
+      targets.has(d.depthStencilAttachment.view as GPUTextureView));
+  return new Proxy(encoder, {
+    get(t, k) {
+      if (k === 'beginRenderPass')
+        return (d: GPURenderPassDescriptor) => {
+          const pass = t.beginRenderPass(d);
+          if (hits(d)) setActiveViewport(pass, size);
+          return pass;
+        };
+      const v = Reflect.get(t, k, t) as unknown;
+      return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+    },
+  });
+}

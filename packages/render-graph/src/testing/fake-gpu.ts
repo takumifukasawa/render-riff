@@ -126,6 +126,14 @@ export function fakeEncoder(log: FakeLog = { calls: [] }): GPUCommandEncoder & {
     beginComputePass: (d?: GPUComputePassDescriptor) => pass('compute', d?.label),
     resolveQuerySet: () => log.calls.push('resolveQuerySet'),
     copyBufferToBuffer: () => log.calls.push('copyBufferToBuffer'),
+    copyTextureToTexture: (
+      src: GPUTexelCopyTextureInfo,
+      dst: GPUTexelCopyTextureInfo,
+      size: GPUExtent3DDict,
+    ) =>
+      log.calls.push(
+        `copyTextureToTexture ${src.texture.label} -> ${dst.texture.label} ${size.width}x${size.height ?? 1}`,
+      ),
     copyTextureToBuffer: (
       src: GPUTexelCopyTextureInfo,
       _dst: GPUTexelCopyBufferInfo,
