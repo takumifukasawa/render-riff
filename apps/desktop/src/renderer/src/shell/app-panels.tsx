@@ -7,6 +7,7 @@ import { createContext, useContext, type ComponentType, type ReactNode } from 'r
 import { SourcePanel } from '../capture/SourcePanel';
 import { ConsolePanel } from '../console/ConsolePanel';
 import { FrameDebuggerPanel, FrameDebuggerView } from '../frame-debugger/FrameDebuggerPanel';
+import { RenderGraphPanel } from '../render-graph-view/RenderGraphPanel';
 import { HierarchyPanel } from '../hierarchy/HierarchyPanel';
 import { GameViewPanel } from '../game-view/GameViewPanel';
 import { SceneViewPanel } from '../scene-view/SceneViewPanel';
@@ -79,6 +80,8 @@ export function createAppPanels(): PanelRegistry {
     [P.frameDebuggerView]: FrameDebuggerView,
     // U10: the stage-3 status line, orientation control, key hint and VFX lane HUD (Show: over the image)
     [P.stage3]: Stage3Panel,
+    // F3: the output's render graph as a table (render-graph-view/), a centre tab (layouts.ts)
+    [P.renderGraph]: RenderGraphPanel,
   };
   for (const { id, title } of PANELS) registerPanel(reg, { id, title, component: components[id] });
   return reg;

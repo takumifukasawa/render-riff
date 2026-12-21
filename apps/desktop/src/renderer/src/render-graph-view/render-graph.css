@@ -1,0 +1,84 @@
+/* Render graph panel (F3-4): view bands, the pass x resource table, details + legend. */
+.rr-rg-bands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vj-space-1) var(--vj-space-3);
+  padding: var(--vj-space-1) var(--vj-space-2);
+  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
+}
+.rr-rg-band {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vj-space-2);
+}
+.rr-rg-main {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: 1fr 18rem;
+}
+.rr-rg-scroll {
+  min-width: 0;
+  overflow: auto;
+}
+.rr-rg-side {
+  min-width: 0;
+  overflow-y: auto;
+  padding: var(--vj-space-2);
+  border-left: var(--vj-border-w) solid var(--vj-panel-border);
+}
+.rr-rg-table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.rr-rg-table th,
+.rr-rg-table td {
+  padding: 0 var(--vj-space-2);
+  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
+  text-align: right;
+  white-space: nowrap;
+}
+.rr-rg-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--vj-panel-header);
+  font-weight: var(--vj-type-weight-regular);
+}
+.rr-rg-table .rr-rg-name {
+  text-align: left;
+}
+.rr-rg-table .rr-rg-queue {
+  text-align: left;
+  text-transform: uppercase;
+  color: var(--vj-panel-fg-muted);
+  background: var(--vj-panel-header);
+}
+.rr-rg-res-name {
+  display: inline-block;
+  max-width: 6rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+.rr-rg-table .rr-rg-use {
+  text-align: center;
+  border-left: var(--vj-border-w) solid var(--vj-panel-border);
+}
+/* first write .. last read of the resource (a usage interval, not memory reuse) */
+.rr-rg-table .rr-rg-span {
+  background: var(--vj-control-bg);
+}
+.rr-rg-table .rr-rg-selected td {
+  background: var(--vj-selection);
+}
+.rr-rg-field {
+  display: grid;
+  grid-template-columns: 4rem 1fr;
+  gap: var(--vj-space-2);
+}
+.rr-rg-legend {
+  margin-top: var(--vj-space-3);
+  padding-left: var(--vj-space-3);
+  list-style: disc;
+}

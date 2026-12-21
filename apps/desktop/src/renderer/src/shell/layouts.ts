@@ -196,9 +196,11 @@ export const EVERY_LAYOUT_PANELS: readonly string[] = [P.source];
 
 /**
  * D401: panels no default places that open as a tab of the centre group (the one with the code):
- * the Frame Debugger's "Open large" view, next to Code / Scene view.
+ * the Frame Debugger's "Open large" view, next to Code / Scene view; F3 (Q-F33 (a)): the Render
+ * Graph (a wide table). A saved dock without them stays usable (no default places them, so
+ * `savedDockUsable` does not ask for them and `MIGRATED_PANELS` has nothing to add).
  */
-export const CENTRE_PANELS: readonly string[] = [P.frameDebuggerView];
+export const CENTRE_PANELS: readonly string[] = [P.frameDebuggerView, P.renderGraph];
 
 /** Width (px) of an every-layout panel added beside a layout that does not place it. */
 export const BESIDE_WIDTH = 320;

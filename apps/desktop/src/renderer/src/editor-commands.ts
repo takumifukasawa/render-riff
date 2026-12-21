@@ -16,6 +16,8 @@ import { registerPlayCommands } from './play/play-commands';
 import { registerOutputStartCommand } from './ui/output-start';
 import { startProjectCommands } from './projects/project-commands';
 import { startSceneFileCommands } from './scene/scene-commands';
+import { registerRenderGraphCommands } from './render-graph-view/commands';
+import { pageRenderGraph } from './render-graph-view/page';
 
 let stop: (() => void) | null = null;
 
@@ -40,6 +42,8 @@ export function startEditorDocumentCommands(): () => void {
     startEditorApplyCommand(reg),
     // PB03: Open Scene... / New Scene... (switch scenes inside the project)
     startSceneFileCommands(reg),
+    // F3-4: renderGraph.selectPass {pass} (shows the Render Graph panel, selects the pass)
+    registerRenderGraphCommands(reg, pageRenderGraph),
   ];
   stop = () => {
     for (const off of offs) off();

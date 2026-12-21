@@ -17,6 +17,10 @@ import { viewRates, type HostGraphJSON, type TimingsInput, type ViewFilter } fro
 export type RenderGraphHud = {
   timings: TimingsInput | undefined;
   viewFrames: Readonly<Record<string, number>> | undefined;
+  /** Panic action in effect (`off` / `bypass` / `blackout`); bypass excludes the post passes. */
+  panic?: string;
+  /** The post chain draws the fallback blit (a post pass failed, or panic bypass). */
+  postFallback?: boolean;
 };
 
 export type RenderGraphOptions = {
@@ -33,6 +37,9 @@ export type RenderGraphState = {
   timings: TimingsInput | null;
   /** fps by view name (difference of `viewFrames` between two ticks). */
   rates: Record<string, number>;
+  /** From the last `hud.tick`: why post passes may be excluded in every view. */
+  panic: string;
+  postFallback: boolean;
   /** Name of the selected pass. */
   selected: string | null;
   options: RenderGraphOptions;
@@ -66,6 +73,8 @@ export function createRenderGraphStore(
       json: null,
       timings: null,
       rates: {},
+      panic: 'off',
+      postFallback: false,
       selected: null,
       options: { view: null, hideDisabled: false, showBuffers: false },
     },
@@ -121,7 +130,12 @@ export function hudTickRenderGraph(s: RenderGraphStore, hud: RenderGraphHud): vo
   const rates = viewRates(s.prevFrames, cur, (at - s.prevAt) / 1000);
   s.prevFrames = cur;
   s.prevAt = at;
-  setState(s, { timings: hud.timings ?? null, rates });
+  setState(s, {
+    timings: hud.timings ?? null,
+    rates,
+    panic: hud.panic ?? 'off',
+    postFallback: hud.postFallback ?? false,
+  });
   s.ticks++;
   if (s.ticks % 2 === 0) void describeRenderGraph(s);
 }
