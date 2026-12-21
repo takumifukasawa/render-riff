@@ -4,7 +4,7 @@
  * over `rr-audio:` (the URL carries the file's mtime: a changed file is fetched and decoded again);
  * background mode uses `sinkId: {type: 'none'}`; the A/V offset follows the Play settings.
  */
-import { audioUrl, type AudioSnapshot } from '../../../../shared/audio-files';
+import { audioUrl as rrAudioUrl, type AudioSnapshot } from '../../../../shared/audio-files';
 import type { OutputAudioApi } from '../../../../shared/preload-api';
 import {
   createTimelineAudio,
@@ -18,6 +18,8 @@ import {
 export function createBrowserTimelineAudio(
   api: OutputAudioApi | undefined,
   warn: (message: string) => void,
+  /** F6-4: the URL of an audio file (with its mtime); default the app's `rr-audio:` scheme. */
+  audioUrl: (file: string, mtimeMs: number) => string = rrAudioUrl,
 ): TimelineAudio | null {
   if (typeof AudioContext === 'undefined') return null;
   // file -> URL with its mtime (one string per file and change: no allocation per frame)

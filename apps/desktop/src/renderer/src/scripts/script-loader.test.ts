@@ -88,6 +88,26 @@ describe('SC01: the iPhone plugin in the script API', () => {
 });
 
 describe('loadScripts', () => {
+  it('F6-4: imports from the URL scriptUrl gives (default rr-script:)', async () => {
+    const urls: string[] = [];
+    const loader = createScriptLoader({
+      registry: createBuiltinModuleRegistry(),
+      global: {},
+      api: {
+        begin: () =>
+          Promise.resolve({ gen: 5, files: ['scripts/spin.ts'], edits: {}, diagnostics: [] }),
+      },
+      scriptUrl: (gen, file) => `./g${gen}/${file.replace(/\.ts$/, '.js')}`,
+      importUrl: (url) => {
+        urls.push(url);
+        return Promise.resolve({ Spin: spin });
+      },
+    });
+    const load = await loadScripts(loader);
+    expect(urls).toEqual(['./g5/scripts/spin.js']);
+    expect(load.components.map((c) => c.exportName)).toEqual(['Spin']);
+  });
+
   it('imports every file of the generation and finds their component definitions', async () => {
     const { loader, registry, asked, g } = setup(
       { files: ['scripts/spin.ts', 'scripts/util.ts'] },

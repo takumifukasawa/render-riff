@@ -115,7 +115,12 @@ import {
 } from '../live/apply-metrics';
 import { MEASURE_COUNT, runMeasure } from '../live/measure';
 import { applyFieldUpdate } from '../stage3/field/active-field';
-import { createStage3Runtime, STAGE3_AUTOSHOW, type Stage3Runtime } from '../stage3/stage3-runtime';
+import {
+  createStage3Runtime,
+  STAGE3_AUTOSHOW,
+  type Stage3Capture,
+  type Stage3Runtime,
+} from '../stage3/stage3-runtime';
 import { applyVfxModuleFunction } from '../stage3/function-apply';
 import { getVfxDocs } from '../stage3/vfx/vfx-docs-boot';
 import { vfxDocsModuleFiles } from '../stage3/vfx/vfx-docs';
@@ -226,6 +231,31 @@ export interface EngineServiceDeps {
    * The clock itself needs Web Audio (absent in tests: every timeline clock is accumulated).
    */
   outputAudio?: PreloadApi['outputAudio'] | undefined;
+  /**
+   * F6-4: the URL of an audio file (with its mtime). Absent = the app's `rr-audio:` scheme
+   * (`shared/audio-files.ts`, served by main).
+   */
+  audioUrl?: (file: string, mtimeMs: number) => string;
+  /**
+   * F6-4: the URL a project script of load generation `gen` is imported from. Absent = the app's
+   * `rr-script:` scheme (`shared/scripts.ts`, served by main).
+   */
+  scriptUrl?: (gen: number, path: string) => string;
+  /**
+   * F6-4: the iPhone capture (stage-3 view): its status (a paused clip holds the iPhone Camera; a
+   * link or a playing clip is `connected` for the iPhone module) and its frame source (the debug
+   * view's live + recorded frames, asked for when the view opens). Absent = no capture (the
+   * output window passes `window.api.capture` and `capture/view/source.ts`).
+   */
+  capture?: Stage3Capture;
+  /** F6-4: version info added to `dev.measure` results (the output window: `window.api.versions`). */
+  versions?: Readonly<Record<string, string>>;
+  /**
+   * F6-4: acquire the render host's GPU device at start. In the app the stage-1 canvas (React
+   * `EngineView` -> Engine start) does it; a page without that canvas (the web player) sets this,
+   * or the host loop waits for a device forever. Default false.
+   */
+  acquireDevice?: boolean;
   /** Capture debug view open at start (dev flag VITE_CAPTURE_DEBUG_AUTOSHOW). */
   captureDebugOpen?: boolean;
   /** Stage-3 view open at start (dev flag VITE_CAMERA_VIEW). */
@@ -870,6 +900,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     api: d.scripts,
     setInterval: d.setInterval,
     midi: d.midi,
+    scriptUrl: d.scriptUrl,
   });
   const { scripts, scriptProject } = scriptsFeature;
   // TL08: the main director's clock, the timeline layer, Edit Preview (engine-service/timeline.ts)
@@ -877,10 +908,14 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const timeline = createTimeline(ctx, {
     host: d.host,
     scripts,
-    audio: createBrowserTimelineAudio(d.outputAudio, (message) => {
-      console.warn(message);
-      ctx.endpoint.emit({ type: 'script.warn', message });
-    }),
+    audio: createBrowserTimelineAudio(
+      d.outputAudio,
+      (message) => {
+        console.warn(message);
+        ctx.endpoint.emit({ type: 'script.warn', message });
+      },
+      d.audioUrl,
+    ),
   });
   // CA3 (0037 §6.1): the runner calls the event handlers of the markers the evaluation passed
   scripts.setTimelineEvents(() => timelineCoreFired(timeline.core));
@@ -1005,6 +1040,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         engine,
         compile: compiler ? (req) => compiler.compile(req) : null,
         sketch: d.sketch,
+        capture: d.capture,
         midiSlots: () => ctx.midi,
         onMidiSlots: (cb) => {
           ctx.midiListeners.add(cb);
@@ -1266,7 +1302,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           beginRun: (id) => beginRunApplyMetrics(controller.metrics, id),
           samples: (runId) => samplesApplyMetrics(controller.metrics, runId),
           meta: () => ({
-            ...window.api?.versions,
+            ...d.versions,
             particleCount: getStatsEngine(engine).particleCount,
           }),
         },
@@ -1415,6 +1451,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           );
         })()
       : Promise.resolve();
+
+  // F6-4: no stage-1 canvas on this page (the web player): the service asks for the device itself
+  if (d.acquireDevice)
+    acquireDeviceRenderHost(d.host).catch((e: unknown) =>
+      console.warn(`[engine] no GPU device: ${String(e)}`),
+    );
 
   return {
     controller,

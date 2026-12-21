@@ -45,8 +45,8 @@ import { SHADOW_PARAMS } from './scene/shadow-params';
 import { SDF_PARAMS } from './scene/sdf-params';
 import type { CompileRequest, CompileResponse } from '../../../shared/compiler-protocol';
 import { orientationUvTransform } from '../../../shared/orientation';
-import type { SketchApi } from '../../../shared/preload-api';
-import { getDebugSource } from '../capture/view/source';
+import type { CaptureApi, SketchApi } from '../../../shared/preload-api';
+import type { CaptureSource } from '../capture/capture-source';
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import { FIELD_FUNCTION_ID } from '../functions/function-table';
 import { loadFieldSource, loadLaneSources } from './function-apply';
@@ -131,12 +131,25 @@ function parseDevCube(v: string | undefined): { distance: number; size?: number 
   return sz! > 0 ? { distance: d!, size: sz! } : { distance: d! };
 }
 
+/**
+ * F6-4: the iPhone capture the view uses (the output window: `window.api.capture` and the debug
+ * view's source, `capture/view/source.ts`). Absent parts = no capture: no frames, never linked.
+ */
+export type Stage3Capture = {
+  /** The capture utility's status (a paused clip holds the iPhone Camera). */
+  onStatus?: CaptureApi['onStatus'];
+  /** The frame source (live + recorded), asked for when the view opens. */
+  source?: () => CaptureSource | null;
+};
+
 export interface Stage3RuntimeDeps {
   canvas: HTMLCanvasElement;
   host: RenderHost;
   engine: Engine;
   compile: ((req: CompileRequest) => Promise<CompileResponse>) | null;
   sketch: SketchApi | undefined;
+  /** F6-4: the iPhone capture (absent = none). */
+  capture?: Stage3Capture | undefined;
   /** The engine side's mirror of the 16 MIDI slots (fed by `midi.slots`). */
   midiSlots: () => Float32Array;
   onMidiSlots: (cb: (slots: Float32Array) => void) => () => void;
@@ -248,7 +261,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   const c = createStage3View({
     canvas,
     host: d.host,
-    source: getDebugSource(),
+    source: d.capture?.source?.() ?? null,
     uvTransformFor: orientationUvTransform,
     cube: DEV_CUBE ? { ...DEV_CUBE, autoPlace: true } : undefined,
     background: DEV_DEBUG ? { debug: DEV_DEBUG } : undefined,
@@ -417,7 +430,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   // SC01: a phone link or a clip playing is `connected` for the iPhone module
   let linked = false;
   const unCaptureStatus =
-    window.api?.capture?.onStatus((st) => {
+    d.capture?.onStatus?.((st) => {
       c.rig.held = st.playback?.active === true && st.playback.paused;
       linked = st.state === 'connected' || st.playback?.active === true;
     }) ?? (() => {});
