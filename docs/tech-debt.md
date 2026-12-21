@@ -222,3 +222,6 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 ## 2026-12-21 dynamic resolution counts the Scene view's GPU time
 - The controller's input is the graph's whole-frame GPU span (`packages/render-graph/src/graph.ts:1053` `frameSpanMs`), which includes the Scene view's passes, so a heavy Scene view lowers the Game view / output window scale (T419 review finding 4, .harness/state/reports/t419-review.md). Deferred by the user (2026-12-21): fixing it needs per-view GPU time.
 - Fix option: per-view timestamp spans in the graph timers, and feed the Game view / output window span only.
+
+## 2026-12-22 measure-budget rows c / m / o cannot open the Scene monitor
+- `scripts/measure-budget.mjs` rows c, m and o click a `monitor-scene` toolbar button that the toolbar no longer has, so they do not measure what they claim (found by F3-7; pre-existing). Fix: open the monitor through its command (`commands.run`) or the current control, and fail the row loudly when the control is missing.
