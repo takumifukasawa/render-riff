@@ -1,15 +1,18 @@
 // F6-6: the player's dev server (the build and its boundary are F6-7). Serves apps/player with the
 // fixture export under /fixture/. Record mode (`?record=1`, src/dev-record.ts): `/__dev/compile`
 // runs the shader-compiler wasm in Node and keeps every success under its shaderKey;
-// `/__dev/save` writes them as fixture/shaders.json (`{table, problems}`, the export.shaders form).
+// `/__dev/save` writes them as shaders.json (GENERATED below, served as fixture/shaders.json) (`{table, problems}`, the export.shaders form).
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import { loadShaderCompiler } from '../../packages/shader-compiler-wasm/src/index';
 import { createCompileService } from '../desktop/src/utility/compile-service';
 import type { CompileRequest, CompileResponse } from '../desktop/src/shared/compiler-protocol';
 import { shaderTargetOf, type ShaderTableEntry } from '../desktop/src/shared/export/shader-table';
+
+/** Record mode's output (outside the tree: generated, machine-specific), served over fixture/. */
+const GENERATED = resolve(__dirname, '../../node_modules/.cache/render-riff/player-fixture');
 
 function recordMiddleware(): Plugin {
   let service: ReturnType<typeof createCompileService> | null = null;
@@ -56,12 +59,20 @@ function recordMiddleware(): Plugin {
           res.end(JSON.stringify(out));
         });
       });
+      // fixture/<path>: the generated file when there is one (record mode), else the committed one
+      server.middlewares.use('/fixture/', (req, res, next) => {
+        const path = decodeURIComponent((req.url ?? '/').split('?')[0]!).replace(/^\//, '');
+        const file = resolve(GENERATED, path);
+        if (!file.startsWith(`${GENERATED}/`) || !existsSync(file)) return next();
+        res.setHeader('content-type', path.endsWith('.json') ? 'application/json' : 'text/plain');
+        res.end(readFileSync(file));
+      });
       server.middlewares.use('/__dev/file', (req, res) => {
         let body = '';
         req.on('data', (c) => (body += c));
         req.on('end', () => {
           const { path, text } = JSON.parse(body) as { path: string; text: string };
-          const dir = resolve(__dirname, 'fixture');
+          const dir = GENERATED;
           const to = resolve(dir, path);
           if (!to.startsWith(`${dir}/`) || !/\.(glsl|vfx\.json)$/.test(path)) {
             res.statusCode = 400;
@@ -73,10 +84,8 @@ function recordMiddleware(): Plugin {
         });
       });
       server.middlewares.use('/__dev/save', (_req, res) => {
-        writeFileSync(
-          resolve(__dirname, 'fixture/shaders.json'),
-          JSON.stringify({ table, problems: [] }),
-        );
+        mkdirSync(GENERATED, { recursive: true });
+        writeFileSync(resolve(GENERATED, 'shaders.json'), JSON.stringify({ table, problems: [] }));
         res.end(`saved ${Object.keys(table).length} shaders`);
       });
     },
