@@ -357,6 +357,15 @@
       "specs": ["frame-debugger.spec.ts"]
     },
     {
+      "name": "render-graph-view",
+      "paths": [
+        "apps/desktop/src/renderer/src/render-graph-view/**",
+        "apps/desktop/src/renderer/src/host/graph-describe.ts",
+        "apps/desktop/src/renderer/src/host/protocol/graph-describe.ts"
+      ],
+      "specs": ["render-graph.spec.ts"]
+    },
+    {
       "name": "capture / iPhone",
       "paths": [
         "apps/desktop/src/renderer/src/capture/**",

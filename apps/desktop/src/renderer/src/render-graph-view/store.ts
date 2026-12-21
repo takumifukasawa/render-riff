@@ -43,6 +43,8 @@ export type RenderGraphState = {
   /** Name of the selected pass. */
   selected: string | null;
   options: RenderGraphOptions;
+  /** `graph.describe` requests sent (the panel's `data-describes`: e2e checks none while hidden). */
+  describes: number;
 };
 
 export type DescribeFn = () => Promise<HostGraphJSON | null>;
@@ -58,8 +60,6 @@ export type RenderGraphStore = {
   lastText: string | null;
   prevFrames: Readonly<Record<string, number>> | undefined;
   prevAt: number;
-  /** Requests sent (tests, e2e readout). */
-  describes: number;
 };
 
 export function createRenderGraphStore(
@@ -77,6 +77,7 @@ export function createRenderGraphStore(
       postFallback: false,
       selected: null,
       options: { view: null, hideDisabled: false, showBuffers: false },
+      describes: 0,
     },
     listeners: new Set(),
     request,
@@ -86,7 +87,6 @@ export function createRenderGraphStore(
     lastText: null,
     prevFrames: undefined,
     prevAt: 0,
-    describes: 0,
   };
 }
 
@@ -104,7 +104,7 @@ export function subscribeRenderGraph(s: RenderGraphStore, cb: () => void): () =>
 export async function describeRenderGraph(s: RenderGraphStore): Promise<void> {
   if (s.inFlight) return;
   s.inFlight = true;
-  s.describes++;
+  setState(s, { describes: s.state.describes + 1 });
   try {
     const json = await s.request();
     if (!json) {

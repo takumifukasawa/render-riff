@@ -332,7 +332,7 @@ export function RenderGraphPanel() {
           className={`text-vj-xs ${st.status === 'error' ? 'text-vj-state-danger-fg' : 'text-vj-panel-fg-muted'}`}
           data-testid="render-graph-status"
           data-status={st.status}
-          data-describes={store.describes}
+          data-describes={st.describes}
         >
           {st.status === 'error'
             ? st.error
