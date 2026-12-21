@@ -502,8 +502,11 @@ describe('engine service (engine side of the protocol)', () => {
       'free-particles.acceleration':
         'vec3 acceleration(vec3 p, vec3 v, float t) { return vec3(1.0); }',
     });
-    // P402: live values are not saved, only the settings (the render resolution)
-    expect(Object.keys(saved[0]!.params)).toEqual(['render.resolution']);
+    // P402: live values are not saved, only the settings (render resolution, dynamic resolution)
+    expect(Object.keys(saved[0]!.params)).toEqual([
+      'render.resolution',
+      'render.dynamicResolution',
+    ]);
   });
 
   it('last-good: at start the saved live params are NOT restored (P402) and the sources go through the apply path', async () => {
@@ -839,10 +842,15 @@ describe('engine service last-good restore (R401)', () => {
     const s = setup({ ok: true, lastGood, sketch });
     s.client.send({ type: 'grade.lut', path: 'looks/teal.cube' });
     s.client.send({ type: 'render.resolution', preset: '4k' });
+    // T419c: dynamic resolution is a setting saved next to the preset
+    s.client.send({ type: 'param.set', id: 'render.dynamicResolution', value: true });
     await tick();
     await tick();
     await s.client.request('function.apply', { id: ACCEL, text: '// x' });
-    expect(saved.at(-1)!.params).toEqual({ 'render.resolution': '4k' });
+    expect(saved.at(-1)!.params).toEqual({
+      'render.resolution': '4k',
+      'render.dynamicResolution': true,
+    });
     // a new start with that document sets the preset; the LUT is live and stays unloaded
     const s2 = setup({
       ok: true,
@@ -852,6 +860,7 @@ describe('engine service last-good restore (R401)', () => {
     ready(s2);
     await s2.service.restored;
     expect(statsRenderHost(s2.host).render.preset).toBe('4k');
+    expect(statsRenderHost(s2.host).render.dynRes.enabled).toBe(true);
     s2.hud();
     await tick();
     const hud = s2.events.filter((e) => e.type === 'hud.tick').at(-1) as Extract<

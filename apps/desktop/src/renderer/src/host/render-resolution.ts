@@ -14,9 +14,10 @@ export const DEFAULT_RENDER_RESOLUTION: RenderResolutionPreset = '1080p';
 
 /**
  * T419a: dynamic resolution on / off, set with `param.set` (boolean, default off). Applies to the
- * Game view and the output window only; the Scene view always renders at scale 1.0.
+ * Game view and the output window only; the Scene view always renders at scale 1.0. Saved in
+ * last-good as a setting next to the render resolution (T419c).
  */
-export const DYNAMIC_RESOLUTION_PARAM = 'render.dynamicResolution';
+export const DYNAMIC_RESOLUTION_PARAM = 'render.dynamicResolution'; // = LAST_GOOD_DYNAMIC_RESOLUTION_ID
 
 export interface Size {
   width: number;

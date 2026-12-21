@@ -9,16 +9,17 @@ import { cleanLastGood, emptyLastGood, parseLastGood, settingParams } from './la
 import { roleTypeOf, rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 describe('P402 setting params', () => {
-  it('keeps only the settings (render resolution); live values and the LUT path are dropped', () => {
+  it('keeps only the settings (render resolution, dynamic resolution); live values and the LUT path are dropped', () => {
     expect(
       settingParams({
         'render.resolution': '4k',
+        'render.dynamicResolution': true,
         'bloom.intensity': 3,
         'camera.orbitYaw': 20,
         'grade.lut.path': 'a.cube',
         'lighting.ambient': 0.5,
       }),
-    ).toEqual({ 'render.resolution': '4k' });
+    ).toEqual({ 'render.resolution': '4k', 'render.dynamicResolution': true });
     expect(settingParams({})).toEqual({});
   });
 });

@@ -14,6 +14,7 @@ import {
   type SessionValues,
 } from '../../../shared/session-values';
 import {
+  LAST_GOOD_DYNAMIC_RESOLUTION_ID,
   LAST_GOOD_LUT_ID,
   LAST_GOOD_RESOLUTION_ID,
   LAST_GOOD_SETTING_PARAM_IDS,
@@ -142,11 +143,13 @@ import {
   acquireDeviceRenderHost,
   addClientRenderHost,
   deviceRenderHost,
+  dynamicResolutionRenderHost,
   onDeviceRestoredRenderHost,
   renderResolutionRenderHost,
   resetFailedPassesRenderHost,
   onEveryGraphFrameRenderHost,
   restartClockRenderHost,
+  setDynamicResolutionRenderHost,
   setRenderResolutionRenderHost,
   statsRenderHost,
 } from './render-host';
@@ -564,6 +567,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     timelineParamBases(ctx.timelineParams, ctx.paramState);
     ctx.paramState[LAST_GOOD_LUT_ID] = ctx.lut.path;
     ctx.paramState[LAST_GOOD_RESOLUTION_ID] = renderResolutionRenderHost(d.host);
+    ctx.paramState[LAST_GOOD_DYNAMIC_RESOLUTION_ID] = dynamicResolutionRenderHost(d.host);
   };
   const saveLastGood = (): Promise<void> => {
     if (!lastGoodApi) return Promise.resolve();
@@ -1318,12 +1322,15 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // says so in `hud.tick` (`engine.lastGood`, FailureControl).
   // P402 (decision 0015 Q76): only the settings among the saved params come back (the render
   // resolution); live values (post / camera / Orbit / Lighting / ... and the grade LUT) start from
-  // the scene's authored values, which `syncPost` pushed from the restored scene mirror.
+  // the scene's authored values, which `syncPost` pushed from the restored scene mirror. T419c:
+  // dynamic resolution on / off is a setting too.
   const restoreParams = (params: LastGood['params']) => {
     for (const [id, v] of Object.entries(settingParams(params))) {
       if (ctx.userParams.has(id)) continue;
       if (id === LAST_GOOD_RESOLUTION_ID && isRenderResolutionPreset(v))
         setRenderResolutionRenderHost(d.host, v);
+      if (id === LAST_GOOD_DYNAMIC_RESOLUTION_ID && typeof v === 'boolean')
+        setDynamicResolutionRenderHost(d.host, v);
     }
   };
   const restored: Promise<void> =
