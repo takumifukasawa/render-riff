@@ -8,7 +8,9 @@
  *     them against a CPU copy of the stack);
  *   - pipeline creation (createShaderModule + createComputePipelineAsync, wall ms, a runtime nonce
  *     per call defeats the shader cache) of both kernels;
- *   - GPU ms (timestamp-query) of one `post` dispatch of each (variants alternate frame by frame).
+ *   - GPU ms (timestamp-query) of one `post` dispatch of each (variants alternate frame by frame);
+ *   - G2b (`render`): the lane's render shader drawn after that dispatch (identity camera, so
+ *     positions are clip coordinates) into a `size` x `size` target: the covered pixel count.
  *
  * The caller (Node: the e2e spec) compiles the module with the shader-compiler wasm and generates
  * both kernels (`validateEffect` + `generateLaneShaders`). Plain functions.
@@ -34,12 +36,18 @@ export interface VfxModuleProbeSpec {
   frames: number;
   time: number;
   dt: number;
+  /** G2b: every particle's initial age (position.w) and lifetime (velocity.w); default 0 / 1e6. */
+  age?: number;
+  lifetime?: number;
+  /** G2b: draw the lane's (quad / point) render shader after the dispatch. */
+  render?: { code: string; size: number; vertsPerParticle: number };
 }
 
 export interface VfxModuleProbeSample {
   index: number;
   position: number[];
   velocity: number[];
+  attrib: number[];
 }
 
 export interface VfxModuleProbeResult {
@@ -48,6 +56,8 @@ export interface VfxModuleProbeResult {
   pipelineMs: { base: number; post: number };
   /** Median and mean per variant (timestamps are quantized on some GPUs). */
   gpuMs: Record<'base' | 'post', { median: number; mean: number }> | null;
+  /** G2b: pixels with alpha > 0 in the drawn target (`spec.render`). */
+  covered: number | null;
 }
 
 /** Initial state of particle `i` (position xyz + age, velocity xyz + lifetime), shared with Node. */
@@ -149,6 +159,8 @@ export async function vfxModuleProbe(
   for (let i = 0; i < n; i++) {
     const o = i * F;
     const p = vfxProbeInitialParticle(i);
+    if (spec.age !== undefined) p.position[3] = spec.age;
+    if (spec.lifetime !== undefined) p.velocity[3] = spec.lifetime;
     init.set(p.position, o); // position, age
     init.set(p.velocity, o + 4); // velocity, lifetime
     init.set([1, 1, 1, 1], o + 8);
@@ -194,9 +206,13 @@ export async function vfxModuleProbe(
         index: i,
         position: [...got.subarray(o, o + 4)],
         velocity: [...got.subarray(o + 4, o + 8)],
+        attrib: [...got.subarray(o + 12, o + 16)],
       });
     }
   }
+  const covered = spec.render
+    ? await drawCoverage(device, spec.render, n, [cam, lane, particles, aliveCur])
+    : null;
 
   // Timing (variants alternate frame by frame).
   let gpuMs: VfxModuleProbeResult['gpuMs'] = null;
@@ -245,5 +261,77 @@ export async function vfxModuleProbe(
     sample,
     pipelineMs: { base: median(times.base), post: median(times.post) },
     gpuMs,
+    covered,
   };
+}
+
+/** G2b: draw `n` instances of the lane render shader (identity camera); count covered pixels. */
+async function drawCoverage(
+  device: GPUDevice,
+  r: NonNullable<VfxModuleProbeSpec['render']>,
+  n: number,
+  [cam, lane, particles, aliveCur]: GPUBuffer[],
+): Promise<number> {
+  const V = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT;
+  const bgl = device.createBindGroupLayout({
+    label: 'vfx module probe render',
+    entries: [
+      { binding: B.cam, visibility: V, buffer: { type: 'uniform' } },
+      { binding: B.lane, visibility: V, buffer: { type: 'uniform' } },
+      { binding: B.particles, visibility: V, buffer: { type: 'read-only-storage' } },
+      { binding: B.aliveCur, visibility: V, buffer: { type: 'read-only-storage' } },
+    ],
+  });
+  const camData = new Float32Array(CAMERA_UNIFORM_BYTES / 4);
+  for (let m = 0; m < 4; m++) for (let k = 0; k < 4; k++) camData[m * 16 + k * 5] = 1; // viewProj, view, invView, proj
+  device.queue.writeBuffer(cam!, 0, camData);
+  const module = device.createShaderModule({ code: r.code });
+  const format: GPUTextureFormat = 'rgba8unorm';
+  const pipeline = await device.createRenderPipelineAsync({
+    layout: device.createPipelineLayout({ bindGroupLayouts: [bgl] }),
+    vertex: { module, entryPoint: 'vs' },
+    fragment: { module, entryPoint: 'fs', targets: [{ format }] },
+    primitive: { topology: r.vertsPerParticle === 1 ? 'point-list' : 'triangle-list' },
+  });
+  const group = device.createBindGroup({
+    layout: bgl,
+    entries: [
+      { binding: B.cam, resource: { buffer: cam! } },
+      { binding: B.lane, resource: { buffer: lane! } },
+      { binding: B.particles, resource: { buffer: particles! } },
+      { binding: B.aliveCur, resource: { buffer: aliveCur! } },
+    ],
+  });
+  const size = r.size;
+  const tex = device.createTexture({
+    size: [size, size],
+    format,
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+  });
+  const bytesPerRow = Math.ceil((size * 4) / 256) * 256;
+  const read = device.createBuffer({
+    size: bytesPerRow * size,
+    usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+  });
+  const enc = device.createCommandEncoder();
+  const pass = enc.beginRenderPass({
+    colorAttachments: [
+      { view: tex.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] },
+    ],
+  });
+  pass.setPipeline(pipeline);
+  pass.setBindGroup(0, group);
+  pass.draw(r.vertsPerParticle, n);
+  pass.end();
+  enc.copyTextureToBuffer({ texture: tex }, { buffer: read, bytesPerRow }, [size, size]);
+  device.queue.submit([enc.finish()]);
+  await read.mapAsync(GPUMapMode.READ);
+  const px = new Uint8Array(read.getMappedRange());
+  let covered = 0;
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) if (px[y * bytesPerRow + x * 4 + 3]! > 0) covered++;
+  read.unmap();
+  read.destroy();
+  tex.destroy();
+  return covered;
 }
