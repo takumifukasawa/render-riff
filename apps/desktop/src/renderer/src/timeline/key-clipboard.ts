@@ -17,11 +17,19 @@
  *   refused (`overlap`). The extended side's ease out is removed (0031 M2).
  * - Duplicate copies the same way and pastes on the same track with the earliest copy one display
  *   frame (edit snap) after the latest selected key; the clipboard is not involved.
+ * - LS2a, clips with speed / loop: copy spaces keys by their drawn (timeline) positions
+ *   (`start + u / speed`, possibly fractional). Paste maps the playhead to `u` of the target clip
+ *   (in a later loop cycle: the first cycle's `u`) and writes `u = round(r·speed)` half up per key
+ *   (`localWriteTickAt`); keys landing on the same tick merge (the later wins). A key past
+ *   `loop.ticks` is refused (`outside-loop`).
  * - v1: same timeline file only (no tick resolution conversion, no custom easing check).
  */
 import {
   MAX_CURVE_KEYS,
+  localWriteTickAt,
+  timelineTicksOf,
   type DocOp,
+  type RetimedClip,
   type KeyValue,
   type TimelineAsset,
   type TimelineKey,
@@ -69,7 +77,8 @@ export type KeyClipboardRefusalReason =
   | 'value-type'
   | 'not-keyable'
   | 'too-many-keys'
-  | 'overlap';
+  | 'overlap'
+  | 'outside-loop';
 
 export type KeyClipboardRefusal = {
   ok: false;
@@ -112,7 +121,7 @@ function copyInternal(asset: TimelineAsset, refs: readonly KeyRef[]): Copied | K
     const at = resolveKeyRef(asset, r);
     if (!at) continue;
     const curve = at.clip.curves![at.curveIndex]!;
-    const abs = at.clip.start + r.tick;
+    const abs = at.clip.start + timelineTicksOf(at.clip, r.tick);
     const id = `${r.trackId}\u0000${r.clipId}\u0000${r.curve}\u0000${r.tick}`;
     if (seen.has(id)) continue;
     seen.add(id);
@@ -209,6 +218,25 @@ function placeKeys(
   const clip = clips[ci]!;
   const ref: ClipRef = { trackId: track.id, clipId: clip.id };
   const rel0 = tick - clip.start;
+  // LS2a: clip-local write ticks. Without the loop wrap, then shifted back by the whole cycles
+  // the playhead's own `u` drops (`localWriteTickAt` wraps; the difference is n·loop.ticks).
+  const unwrapped: RetimedClip = {
+    duration: clip.duration,
+    ...(clip.speed !== undefined ? { speed: clip.speed } : {}),
+  };
+  const cycleBase = clip.loop
+    ? localWriteTickAt(unwrapped, rel0) - localWriteTickAt(clip, rel0)
+    : 0;
+  const uOf = (offset: number): number => localWriteTickAt(unwrapped, rel0 + offset) - cycleBase;
+  if (clip.loop) {
+    const L = clip.loop.ticks;
+    const past = board.curves.some((c) => c.keys.some((k) => uOf(k.tick) > L));
+    if (past)
+      return refuse(
+        'outside-loop',
+        `The keys would reach past the loop length (${L} ticks): paste earlier in the cycle`,
+      );
+  }
 
   // K (ensureClipAt) refuses a tick at or past the timeline end: paste / duplicate do the same
   const lastAbs0 =
@@ -218,7 +246,8 @@ function placeKeys(
 
   // UX6: the end grows to the last key + 1 frame, capped at the next clip (or timeline end)
   const ops: DocOp[] = [];
-  const lastRel = rel0 + Math.max(...board.curves.map((c) => c.keys.at(-1)?.tick ?? 0));
+  const lastU = Math.max(...board.curves.map((c) => uOf(c.keys.at(-1)?.tick ?? 0)));
+  const lastRel = Math.ceil(timelineTicksOf(clip, lastU));
   if (lastRel > clip.duration) {
     const next = clips[ci + 1];
     const cap = next ? next.start : Math.max(asset.duration, clip.start + clip.duration);
@@ -247,7 +276,7 @@ function placeKeys(
   for (const c of board.curves) {
     if (c.keys.length === 0) continue;
     const id = curveIdOf(c.spec);
-    const pasted = c.keys.map((k) => ({ ...copyJson(k), tick: rel0 + k.tick }));
+    const pasted = c.keys.map((k) => ({ ...copyJson(k), tick: uOf(k.tick) }));
     const index = curves.findIndex((x) => curveIdOf(x) === id);
     const existing = index >= 0 ? curves[index]!.keys : [];
     const kind = valueKind(pasted[0]!.value);

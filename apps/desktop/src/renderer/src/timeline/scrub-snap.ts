@@ -75,7 +75,7 @@ export function tempoSnapPoints(g: TempoSnap): number[] {
   return out;
 }
 
-/** Ascending snap points: keys, clip starts / ends, the timeline end, beats and bars (with a tempo). */
+/** Ascending snap points: keys (and LS2a loop ghosts), clip starts / ends, the timeline end, beats and bars (with a tempo). */
 export function collectSnapPoints({
   rows,
   duration,
@@ -92,10 +92,15 @@ export function collectSnapPoints({
         out.add(c.start);
         out.add(c.start + c.duration);
       }
+    // LS2a: a key of a clip with speed sits between ticks: its snap point is the nearest tick
     if (curves) {
       for (const k of f.row.keys)
-        if (k.kind === 'key' && curves.has(`${k.trackId}/${k.curve}`)) out.add(k.tick);
-    } else if (f.drawKeys) for (const k of f.row.keys) out.add(k.tick);
+        if (k.kind === 'key' && curves.has(`${k.trackId}/${k.curve}`)) out.add(Math.round(k.tick));
+    } else if (f.drawKeys) {
+      for (const k of f.row.keys) out.add(Math.round(k.tick));
+      // every drawn position snaps, the faint later loop cycles too (plan f2-w2 LS)
+      for (const k of f.row.ghosts) out.add(Math.round(k.tick));
+    }
   }
   return [...out].sort((a, b) => a - b);
 }

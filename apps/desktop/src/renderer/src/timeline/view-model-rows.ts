@@ -10,7 +10,10 @@
 import {
   createBindingResolver,
   resolveBinding,
+  speedMilliOf,
+  timelineTicksOf,
   type ClipBase,
+  type ClipLoop,
   type Interpolation,
   type PropertyCurve,
   type TimelineAsset,
@@ -54,6 +57,11 @@ export type RowKey = {
   /** CA7: an event marker's id and event name (absent on keys). */
   markerId?: string;
   event?: string;
+  /**
+   * LS2a: the key's clip-local tick when the clip has speed / loop (`tick` is then
+   * `start + u / speed`, possibly fractional); absent = `tick - clip start`.
+   */
+  localTick?: number;
 };
 
 export type RowClip = {
@@ -67,6 +75,10 @@ export type RowClip = {
   /** Effective (defaults applied). */
   preExtrapolation: 'hold' | 'none';
   postExtrapolation: 'hold' | 'none';
+  /** LS2a: loop cycle length in timeline ticks (`loop.ticks / speed`, may be fractional); 0 = no loop. */
+  cycleTicks: number;
+  /** LS2a: playback speed (1 = none). */
+  speed: number;
 };
 
 export type Row = {
@@ -83,6 +95,11 @@ export type Row = {
   children: Row[];
   /** Own keys for leaves, the union of descendants' otherwise; sorted by tick. */
   keys: RowKey[];
+  /**
+   * LS2a (Q-LS2 a): keys of later loop cycles, drawn faint and snapped to, never hit / selected
+   * (kept out of `keys` so no selection path sees them); sorted by tick.
+   */
+  ghosts: RowKey[];
   clips: RowClip[];
 };
 
@@ -130,11 +147,14 @@ function effExtrap(v: 'hold' | 'none' | undefined, def: 'hold' | 'none'): 'hold'
   return v ?? def;
 }
 
-function toClip(
-  trackId: string,
-  c: ClipBase & { easeIn?: { ticks: number }; easeOut?: { ticks: number } },
-  def: 'hold' | 'none',
-): RowClip {
+type RowSourceClip = ClipBase & {
+  easeIn?: { ticks: number };
+  easeOut?: { ticks: number };
+  speed?: number;
+  loop?: ClipLoop;
+};
+
+function toClip(trackId: string, c: RowSourceClip, def: 'hold' | 'none'): RowClip {
   return {
     id: c.id,
     trackId,
@@ -144,7 +164,52 @@ function toClip(
     easeOut: c.easeOut?.ticks ?? 0,
     preExtrapolation: effExtrap(c.preExtrapolation, def),
     postExtrapolation: effExtrap(c.postExtrapolation, def),
+    cycleTicks: c.loop ? timelineTicksOf(c, c.loop.ticks) : 0,
+    speed: speedMilliOf(c) / 1000,
   };
+}
+
+/** Ghost keys of one curve beyond this count are not built (a 1-tick loop over a long clip). */
+export const MAX_GHOSTS_PER_CURVE = 20_000;
+
+/**
+ * LS2a: the drawn keys of one curve of a clip. A clip without speed / loop: every key at
+ * `start + tick` (unchanged). With speed: `start + u / speed`. With a loop: first-cycle keys
+ * (`u <= loop.ticks`) are keys; keys of cycles 1.. with `u < loop.ticks` and a position before
+ * the clip end are ghosts (ids suffixed `#<cycle>`); keys past `loop.ticks` are not drawn.
+ */
+function pushCurveKeys(
+  clip: RowSourceClip,
+  curveKeys: readonly { tick: number; interpolation: Interpolation }[],
+  make: (tick: number, i: number) => RowKey,
+  leaf: Row,
+): void {
+  const retimed = clip.loop !== undefined || speedMilliOf(clip) !== 1000;
+  if (!retimed) {
+    curveKeys.forEach((k, i) => leaf.keys.push(make(clip.start + k.tick, i)));
+    return;
+  }
+  const L = clip.loop?.ticks ?? Infinity;
+  curveKeys.forEach((k, i) => {
+    if (k.tick < 0 || k.tick > L) return;
+    leaf.keys.push({
+      ...make(clip.start + timelineTicksOf(clip, k.tick), i),
+      localTick: k.tick,
+    });
+  });
+  if (!clip.loop) return;
+  let built = 0;
+  for (let n = 1; timelineTicksOf(clip, 0, n) < clip.duration; n++) {
+    for (let i = 0; i < curveKeys.length; i++) {
+      const u = curveKeys[i]!.tick;
+      if (u < 0 || u >= L) continue;
+      const rel = timelineTicksOf(clip, u, n);
+      if (rel >= clip.duration) break;
+      const g = make(clip.start + rel, i);
+      leaf.ghosts.push({ ...g, id: `${g.id}#${n}`, localTick: u });
+      if (++built >= MAX_GHOSTS_PER_CURVE) return;
+    }
+  }
 }
 
 /** RC6: the glyph halves of a key from the previous key's interpolation (null: the first key) and its own. */
@@ -190,6 +255,7 @@ function makeRow(
     problem,
     children: [],
     keys: [],
+    ghosts: [],
     clips: [],
   };
 }
@@ -199,17 +265,21 @@ function finish(row: Row, depth: number): void {
   row.depth = depth;
   if (row.children.length === 0) {
     row.keys.sort(byTick);
+    row.ghosts.sort(byTick);
     row.clips = dedupeClips(row.clips);
     return;
   }
   const keys: RowKey[] = [];
+  const ghosts: RowKey[] = [];
   const clips: RowClip[] = [];
   for (const c of row.children) {
     finish(c, depth + 1);
     keys.push(...c.keys);
+    ghosts.push(...c.ghosts);
     clips.push(...c.clips);
   }
   row.keys = keys.sort(byTick);
+  row.ghosts = ghosts.sort(byTick);
   row.clips = dedupeClips(clips);
 }
 
@@ -339,18 +409,21 @@ export function buildRows(input: RowsInput): Row[] {
             channels.set(curve.channel, leaf);
           }
           leaf.clips.push(rc);
-          curve.keys.forEach((k, i) =>
-            leaf.keys.push({
-              id: `${t.id}/${clip.id}/${curve.channel ?? ''}/${k.tick}`,
+          pushCurveKeys(
+            clip,
+            curve.keys,
+            (tick, i) => ({
+              id: `${t.id}/${clip.id}/${curve.channel ?? ''}/${curve.keys[i]!.tick}`,
               kind: 'key',
-              tick: clip.start + k.tick,
+              tick,
               trackId: t.id,
               clipId: clip.id,
               curve: `:${curve.channel ?? ''}`,
               index: i,
-              interpolation: k.interpolation,
-              ...glyphsOf(curve.keys[i - 1]?.interpolation ?? null, k.interpolation),
+              interpolation: curve.keys[i]!.interpolation,
+              ...glyphsOf(curve.keys[i - 1]?.interpolation ?? null, curve.keys[i]!.interpolation),
             }),
+            leaf,
           );
         }
         if (clip.curves.length === 0) row.clips.push(rc);
@@ -442,18 +515,21 @@ export function buildRows(input: RowsInput): Row[] {
           }
           leaf.clips.push(rc);
           const cid = `${p.info.key}:${curve.channel ?? ''}`;
-          curve.keys.forEach((k, i) =>
-            leaf.keys.push({
-              id: `${t.id}/${clip.id}/${cid}/${k.tick}`,
+          pushCurveKeys(
+            clip,
+            curve.keys,
+            (tick, i) => ({
+              id: `${t.id}/${clip.id}/${cid}/${curve.keys[i]!.tick}`,
               kind: 'key',
-              tick: clip.start + k.tick,
+              tick,
               trackId: t.id,
               clipId: clip.id,
               curve: cid,
               index: i,
-              interpolation: k.interpolation,
-              ...glyphsOf(curve.keys[i - 1]?.interpolation ?? null, k.interpolation),
+              interpolation: curve.keys[i]!.interpolation,
+              ...glyphsOf(curve.keys[i - 1]?.interpolation ?? null, curve.keys[i]!.interpolation),
             }),
+            leaf,
           );
         }
       }

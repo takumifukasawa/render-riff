@@ -44,6 +44,8 @@ type Entry<T> = { start: number; end: number; items: readonly T[] };
 export function createVisibleMemo(): {
   keys: (row: Row, start: number, end: number) => readonly RowKey[];
   clips: (row: Row, start: number, end: number) => readonly RowClip[];
+  /** LS2a: the row's loop ghosts in the range (`Row.ghosts`). */
+  ghosts: (row: Row, start: number, end: number) => readonly RowKey[];
 } {
   const cached = <T>(compute: (row: Row, start: number, end: number) => readonly T[]) => {
     const cache = new WeakMap<Row, Entry<T>>();
@@ -61,5 +63,9 @@ export function createVisibleMemo(): {
       return lo === 0 && hi === row.keys.length ? row.keys : row.keys.slice(lo, hi);
     }),
     clips: cached((row, start, end) => visibleClips(row.clips, start, end)),
+    ghosts: cached((row, start, end) => {
+      const { lo, hi } = keyIndexRange(row.ghosts, start, end);
+      return lo === 0 && hi === row.ghosts.length ? row.ghosts : row.ghosts.slice(lo, hi);
+    }),
   };
 }
