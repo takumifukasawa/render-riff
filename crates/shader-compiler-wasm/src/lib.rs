@@ -6,6 +6,8 @@
 //!   returns a plain JS object, see [`CompileResult`].
 //! - `templateLayout()` returns the host template's GPU layout, see [`Layout`];
 //!   `vfxTemplateLayout()` / `fieldTemplateLayout()` those of the other kinds.
+//! - `compileVfxModule(id: string, src: string)` compiles a custom VFX module file (G0c), see
+//!   [`VfxModuleResult`].
 //!
 //! Values cross the boundary via `serde-wasm-bindgen` with the JSON-compatible
 //! serializer: plain objects (no `Map`), `None` -> `null`, field names in
@@ -15,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use shader_compiler::field_template::{self as ft, FieldTemplateOptions};
 use shader_compiler::fragment_template::{self as fr, FragmentKind};
 use shader_compiler::template::{self as t, TemplateOptions};
+use shader_compiler::vfx_module as vmod;
 use shader_compiler::vfx_module_spike as vm;
 use shader_compiler::vfx_template::{self as vt, VfxTemplateOptions};
 use shader_compiler::{MapKind, Stage};
@@ -573,9 +576,163 @@ pub fn compile_vfx_module_spike(id: &str, src: &str) -> Result<JsValue, JsError>
     to_js(&vfx_module_spike_result(id, src))
 }
 
+/// G0c: a declared param of a custom VFX module (see `shader_compiler::vfx_module`).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VfxModuleParam {
+    pub name: String,
+    /// `"float" | "vec2" | "vec3" | "vec4" | "int" | "bool"`
+    #[serde(rename = "type")]
+    pub ty: &'static str,
+    /// `components` numbers; `bool` is 0 / 1.
+    pub default: Vec<f64>,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub unit: Option<String>,
+    pub doc: String,
+}
+
+/// G0c: the module's `rr-module` declaration.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VfxModuleDeclaration {
+    pub doc: Option<String>,
+    pub reads: Vec<String>,
+    pub writes: Vec<String>,
+    pub params: Vec<VfxModuleParam>,
+    /// `[alias, swizzle of particle.user]` in declaration order.
+    pub user: Vec<(String, String)>,
+}
+
+/// G0c: an argument of `module` after `(particle, ctx, time, deltaTime)`, in call order.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VfxModuleArg {
+    pub name: String,
+    /// `"param" | "local"`
+    pub kind: &'static str,
+    #[serde(rename = "type")]
+    pub ty: &'static str,
+    /// A written local: the kernel passes `&local_<name>`.
+    pub by_pointer: bool,
+}
+
+/// G0c: a diagnostic of `compileVfxModule` (`line` is 1-based in the module file).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VfxModuleDiagnostic {
+    pub stage: &'static str,
+    pub message: String,
+    pub location: Option<Location>,
+    pub line: Option<usize>,
+}
+
+/// G0c: result of `compileVfxModule`.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VfxModuleResult {
+    pub ok: bool,
+    pub wgsl: Option<String>,
+    pub entry: String,
+    pub declaration: Option<VfxModuleDeclaration>,
+    pub args: Vec<VfxModuleArg>,
+    pub map: Vec<MapEntry>,
+    pub diagnostics: Vec<VfxModuleDiagnostic>,
+}
+
+pub fn vfx_module_result(id: &str, src: &str) -> VfxModuleResult {
+    let c = vmod::compile_vfx_module(id, src);
+    VfxModuleResult {
+        ok: c.wgsl.is_some(),
+        wgsl: c.wgsl,
+        entry: c.entry,
+        declaration: c.declaration.map(|d| VfxModuleDeclaration {
+            doc: d.doc,
+            reads: d.reads,
+            writes: d.writes,
+            params: d
+                .params
+                .into_iter()
+                .map(|p| VfxModuleParam {
+                    name: p.name,
+                    ty: p.ty.name(),
+                    default: p.default,
+                    min: p.min,
+                    max: p.max,
+                    unit: p.unit,
+                    doc: p.doc,
+                })
+                .collect(),
+            user: d.user,
+        }),
+        args: c
+            .args
+            .into_iter()
+            .map(|a| VfxModuleArg {
+                name: a.name,
+                kind: match a.kind {
+                    vmod::ArgKind::Param => "param",
+                    vmod::ArgKind::Local => "local",
+                },
+                ty: a.ty.name(),
+                by_pointer: a.by_pointer,
+            })
+            .collect(),
+        map: c
+            .map
+            .into_iter()
+            .map(|e| MapEntry {
+                wgsl_bytes: e.wgsl_bytes.into(),
+                wgsl_utf16: e.wgsl_utf16.into(),
+                kind: kind_name(e.kind),
+                glsl: location(e.glsl),
+            })
+            .collect(),
+        diagnostics: c
+            .diagnostics
+            .into_iter()
+            .map(|d| VfxModuleDiagnostic {
+                stage: stage_name(d.stage),
+                message: d.message,
+                location: d.location.map(location),
+                line: d.line,
+            })
+            .collect(),
+    }
+}
+
+/// G0c: compile a custom VFX module file (`rr-module` declaration + GLSL) to WGSL functions for
+/// a lane kernel (decision 0043 "Custom module file").
+#[wasm_bindgen(js_name = compileVfxModule)]
+pub fn compile_vfx_module(id: &str, src: &str) -> Result<JsValue, JsError> {
+    to_js(&vfx_module_result(id, src))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vfx_module_result_carries_declaration_args_and_lines() {
+        let src = "/* rr-module\n{\"reads\": [], \"writes\": [\"local.n\"],\n \"params\": {\"k\": {\"type\": \"int\", \"default\": 2, \"doc\": \"K.\"}}}\n*/\nvoid module(inout Particle particle, inout Ctx ctx, float time, float deltaTime, int k, inout float n) { n = float(k); }\n";
+        let r = vfx_module_result("m", src);
+        assert!(r.ok, "{:?}", r.diagnostics);
+        assert_eq!(r.entry, "vm_m_module");
+        let p = &r.declaration.as_ref().unwrap().params[0];
+        assert_eq!((p.ty, p.default.as_slice()), ("int", &[2.0][..]));
+        assert_eq!(
+            r.args
+                .iter()
+                .map(|a| (a.kind, a.ty, a.by_pointer))
+                .collect::<Vec<_>>(),
+            [("param", "int", false), ("local", "float", true)]
+        );
+        assert!(!r.map.is_empty());
+        let bad = vfx_module_result("m", &src.replace("\"local.n\"", "\"local.n\", \"oops\""));
+        assert!(!bad.ok);
+        assert_eq!(bad.diagnostics[0].line, Some(2));
+        assert_eq!(bad.diagnostics[0].stage, "template");
+    }
 
     #[test]
     fn validate_wgsl_accepts_good_and_locates_bad_sources() {

@@ -181,3 +181,70 @@ describe('shader-compiler WASM', () => {
     expect(r.diagnostics[0]!.location!.utf16).toEqual({ start: at, end: at + 1 });
   });
 });
+
+// G0c: custom VFX module files (crates/shader-compiler/src/vfx_module.rs).
+const MODULE = `/* rr-module
+{
+  "reads": ["particle.position", "particle.velocity"],
+  "writes": ["particle.velocity"],
+  "params": {"strength": {"type": "float", "default": 1, "unit": "m/s^2", "doc": "Swirl strength."}}
+}
+*/
+const float K = 1.7;
+vec3 curlish(vec3 p, float t) { return vec3(sin(p.y * K + t), cos(p.x * K), 1.0); }
+void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime, float strength) {
+    particle.velocity.xyz += curlish(particle.position.xyz, time) * strength * deltaTime * ctxRand(ctx);
+}
+`;
+
+describe('compileVfxModule', () => {
+  it('returns WGSL, the declaration, the call args and a map into the module file', () => {
+    const r = sc.compileVfxModule('curl', MODULE);
+    expect(r.diagnostics).toEqual([]);
+    expect(r.ok).toBe(true);
+    expect(r.entry).toBe('vm_curl_module');
+    expect(r.wgsl).toContain(
+      'fn vm_curl_module(particle: ptr<function, Particle>, ctx: ptr<function, Ctx>',
+    );
+    expect(r.wgsl).not.toContain('struct Particle');
+    expect(r.declaration?.params[0]).toEqual({
+      name: 'strength',
+      type: 'float',
+      default: [1],
+      min: null,
+      max: null,
+      unit: 'm/s^2',
+      doc: 'Swirl strength.',
+    });
+    expect(r.args).toEqual([{ name: 'strength', kind: 'param', type: 'float', byPointer: false }]);
+    const wgsl = r.wgsl!;
+    const inFile = r.map.filter((e) => e.glsl.fragmentId === 'module');
+    expect(inFile.length).toBeGreaterThan(0);
+    for (const e of inFile) expect(e.wgslUtf16.end).toBeLessThanOrEqual(wgsl.length);
+  });
+
+  it('locates an undeclared write at its line in the module file', () => {
+    const src = MODULE.replace(
+      '*/\n',
+      '*/\nvoid paint(inout Particle p) { p.color = vec4(1.0); }\n',
+    ).replace('* ctxRand(ctx);', '* ctxRand(ctx);\n    paint(particle);');
+    const r = sc.compileVfxModule('curl', src);
+    expect(r.ok).toBe(false);
+    const d = r.diagnostics.find((x) => x.message.includes('particle.color'));
+    expect(d?.line).toBe(src.slice(0, src.indexOf('paint(particle);')).split('\n').length);
+  });
+
+  // Budget (plan row G0c): warm wasm compile of one module <= 1 ms (G-S1: 0.11 ms). The best
+  // batch mean is taken so a loaded machine (parallel checks) does not fail it.
+  it('compiles one module in <= 1 ms warm', () => {
+    for (let i = 0; i < 5; i++) sc.compileVfxModule('curl', MODULE);
+    let best = Infinity;
+    for (let b = 0; b < 5; b++) {
+      const t = performance.now();
+      for (let i = 0; i < 20; i++) sc.compileVfxModule('curl', MODULE);
+      best = Math.min(best, (performance.now() - t) / 20);
+    }
+    console.log(`[g0c] warm wasm compileVfxModule: ${best.toFixed(3)} ms`);
+    expect(best).toBeLessThanOrEqual(1);
+  });
+});
