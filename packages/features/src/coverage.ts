@@ -57,8 +57,9 @@ export function featureCoverageProblems(
         `component type ${c.id} is in CORE_COMPONENT_TYPES and names feature ${c.feature}: keep one`,
       );
   }
+  // A custom module file (`<name>.glsl`, G2a) is the project's code, not a catalogue module.
   for (const m of input.vfxModules)
-    if (!isFeatureId(vfxModuleFeature(m)))
+    if (!m.endsWith('.glsl') && !isFeatureId(vfxModuleFeature(m)))
       out.push(
         `vfx module ${m} has no feature ${vfxModuleFeature(m)}: add it to VFX_MODULES in packages/features catalogue.ts (the webgpu profile lists them all)`,
       );

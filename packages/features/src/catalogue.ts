@@ -38,6 +38,8 @@ export const VFX_MODULES = [
   'Turbulence',
   'Accelerate',
   'AgeAndKill',
+  'FillToCapacity',
+  'FreeSpawn',
   'OutputPoint',
   'OutputQuad',
   'SetLifetimePow',

@@ -418,8 +418,18 @@ function stackErrors(
     if (m.block.positionSource)
       errors.push(`initialize.${m.id}: only the first initialize module can be a position source`);
   const kills = stacks.update.filter((m) => m.block.kills);
-  if (kills.length !== 1)
-    errors.push(`update: exactly one AgeAndKill (kills) module is required (got ${list(kills)})`);
+  // G2c: a slot-seeded source (FreeSpawn) re-seeds in place, so its particles need not die.
+  const seedsSlot = init[0]?.block.seedsSlot === true;
+  if (seedsSlot ? kills.length > 1 : kills.length !== 1)
+    errors.push(
+      `update: ${seedsSlot ? 'at most' : 'exactly'} one AgeAndKill (kills) module is required (got ${list(kills)})`,
+    );
+  if (seedsSlot)
+    for (const m of init)
+      if (m.block.rejects)
+        errors.push(
+          `initialize.${m.id}: ${m.block.id} rejects samples, which a slot-seeded source (${init[0]!.block.id}) cannot take`,
+        );
   if (stacks.render.length === 1)
     errors.push(
       ...trailsErrors({

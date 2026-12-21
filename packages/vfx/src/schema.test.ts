@@ -118,7 +118,7 @@ describe('effect schema (v2 stacks)', () => {
     const noSource = clone();
     noSource.initialize.shift();
     expect(errorsOf(noSource)).toContainEqual(
-      'initialize: the first module must be a spawn position source (PositionFromDepth), got initialize.life (SetLifetime)',
+      'initialize: the first module must be a spawn position source (PositionFromDepth | FreeSpawn), got initialize.life (SetLifetime)',
     );
     const dup = clone();
     dup.update.push({ id: 'life', module: 'Drag' });

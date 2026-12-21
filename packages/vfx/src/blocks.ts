@@ -26,6 +26,7 @@
 import type { SharedBufferExpect } from '@render-riff/gpu-pass';
 import type { CustomCall } from './custom-module';
 import { BUILTIN_EFFECT_BLOCKS } from './effects';
+import { FREE_BLOCKS } from './blocks-free';
 import { EMISSIVE_PARAM } from './emissive';
 
 export type VfxStage = 'emitter' | 'initialize' | 'update' | 'render';
@@ -115,6 +116,15 @@ export interface BlockDef {
   positionSource?: true;
   /** Update: returns false to kill the particle. */
   kills?: true;
+  /**
+   * G2c: a position source that seeds one slot (`blk_<id>(pt, ctx, slot, ...)`): the spawn kernel
+   * takes the dead slot before the initialize stack, and R416 / `particles.reset` re-seed a
+   * particle in place with it (no kill, no free slot in between), so an effect with it needs no
+   * kill module. No initialize module of the effect may reject samples.
+   */
+  seedsSlot?: true;
+  /** G2c: the position source reads no capture texture: the lane spawns without a live capture. */
+  noCapture?: true;
   /**
    * Needs the GPU-event / strip extension (trails.ts, trails-codegen.ts): the kernels get the
    * extra bind group and its declarations (`evW`, `stripState`, `TRAIL_*`), the lane gets
@@ -658,6 +668,7 @@ export const BLOCKS: ReadonlyMap<string, BlockDef> = new Map(
     AGE_AND_KILL,
     OUTPUT_POINT,
     OUTPUT_QUAD,
+    ...FREE_BLOCKS,
     ...BUILTIN_EFFECT_BLOCKS,
   ].map((b) => [b.id, b]),
 );

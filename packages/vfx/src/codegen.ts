@@ -16,7 +16,12 @@ import { WGSL_TYPE, type BlockDef, type BlockSharedBinding } from './blocks';
 import { customMarker } from './custom-module';
 import { LANE_FLAG, LANE_RESEED_BOUND_EXP } from './layout';
 import { meshRenderShader, meshRenderShaderLit, meshVertexCount } from './mesh';
-import { VFX_PARAM_SLOTS, type ResolvedEffect, type ResolvedModule } from './schema';
+import {
+  VFX_PARAM_SLOTS,
+  positionSource,
+  type ResolvedEffect,
+  type ResolvedModule,
+} from './schema';
 import {
   killExt,
   postExtDecls,
@@ -181,7 +186,9 @@ function callCustom(n: ResolvedModule, eff: ResolvedEffect): string {
 
 function callBlock(n: ResolvedModule, eff: ResolvedEffect, onKill: string): string {
   if (n.block.custom) return callCustom(n, eff);
-  const call = `blk_${n.block.id}(&pt, &ctx${blockArgs(n, eff)
+  // G2c: a slot-seeded position source also gets the particle's slot.
+  const slot = n.block.seedsSlot ? ', slot' : '';
+  const call = `blk_${n.block.id}(&pt, &ctx${slot}${blockArgs(n, eff)
     .map((a) => `, ${a}`)
     .join('')})`;
   if (n.block.kills) return `  if (!${call}) {\n${onKill}  }\n`;
@@ -273,9 +280,21 @@ ${bindings([
 }
 `;
 
+const INTEGRATE =
+  '  // G2a: the integration the removed update kernel did (same point of the frame, same f32 order).\n' +
+  '  pt.position = vec4f(pt.position.xyz + pt.velocity.xyz * lane.dt, pt.position.w);\n';
+
 function postKernel(eff: ResolvedEffect): string {
   const kill = `${killExt(eff)}    let d = atomicAdd(&counters.dead, 1u);\n    deadList[d] = slot;\n    return;\n`;
   const body = eff.update.map((n) => callBlock(n, eff, kill)).join('');
+  // G2c: a slot-seeded source re-seeds a diverged / reset particle in place (the stage-1 rule:
+  // the buffer never holds a diverged particle, slot i restarts at spawn i), also after the modules.
+  const src = positionSource(eff);
+  const inPlace = src.block.seedsSlot === true;
+  const reseed = inPlace ? callBlock(src, eff, '') : kill;
+  const after = inPlace
+    ? `  if (vfxNeedsReseed(pt.position.xyz, pt.velocity.xyz)) {\n    atomicAdd(&counters.reseeded, 1u);\n  ${reseed}  }\n`
+    : '';
   return /* wgsl */ `
 ${COMMON}
 ${CAMERA_WGSL}
@@ -292,7 +311,7 @@ ${sharedDecls(eff.update, sharedSlots(eff.update))}
 ${CTX}
 ${postExtDecls(eff)}
 ${RESEED_WGSL}
-${blockFunctions(eff.update)}
+${blockFunctions(inPlace ? [src, ...eff.update] : eff.update)}
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) gid: vec3u) {
   let i = gid.x;
   if (i >= atomicLoad(&counters.alive)) { return; }
@@ -302,15 +321,13 @@ ${blockFunctions(eff.update)}
   ctx.rng = vfxPcg(slot ^ vfxPcg(lane.frame + 0x9e3779b9u));
   ctx.index = i;
   ctx.count = atomicLoad(&counters.alive);
-  // G2a: the integration the removed update kernel did (same point of the frame, same f32 order).
-  pt.position = vec4f(pt.position.xyz + pt.velocity.xyz * lane.dt, pt.position.w);
-  // R416: after the integration, before the modules: a diverged particle (or every particle on
+${inPlace ? '' : INTEGRATE}  // R416: after the integration, before the modules: a diverged particle (or every particle on
   // particles.reset) takes the kill path; the spawn kernel refills the slot.
-  let vfxReset = (lane.flags & LANE_RESET) != 0u;
+${inPlace ? '  // G2c: a slot-seeded source re-seeds in place, before the integration.\n' : ''}  let vfxReset = (lane.flags & LANE_RESET) != 0u;
   if (vfxReset || vfxNeedsReseed(pt.position.xyz, pt.velocity.xyz)) {
     if (!vfxReset) { atomicAdd(&counters.reseeded, 1u); }
-${kill}  }
-${body}  particles[slot] = pt;
+${inPlace ? `  ${reseed}` : kill}  }
+${inPlace ? INTEGRATE : ''}${body}${after}  particles[slot] = pt;
   let a = atomicAdd(&counters.aliveNext, 1u);
   aliveNext[a] = slot;
 }
@@ -320,6 +337,9 @@ ${body}  particles[slot] = pt;
 function spawnKernel(eff: ResolvedEffect): string {
   const nodes = eff.initialize;
   const body = nodes.map((n) => callBlock(n, eff, '    return;\n')).join('');
+  // G2c: a slot-seeded source needs the slot first (validateEffect: no module rejects then).
+  const take = '  let d = atomicSub(&counters.dead, 1u) - 1u;\n  let slot = deadList[d];\n';
+  const early = positionSource(eff).block.seedsSlot === true;
   return /* wgsl */ `
 ${COMMON}
 ${CAMERA_WGSL}
@@ -354,10 +374,7 @@ ${blockFunctions(nodes)}
   pt.color = vec4f(1.0);
   pt.attrib = vec4f(0.01, ctxRand(&ctx), -1.0, 0.0); // z = strip id (-1 none), w = event seq (trails.ts)
   pt.user = vec4f(0.0);
-${body}  // Accepted: take a dead slot (budget <= dead, so this never underflows).
-  let d = atomicSub(&counters.dead, 1u) - 1u;
-  let slot = deadList[d];
-  particles[slot] = pt;
+${early ? take : ''}${body}${early ? '' : `  // Accepted: take a dead slot (budget <= dead, so this never underflows).\n${take}`}  particles[slot] = pt;
   let a = atomicAdd(&counters.aliveNext, 1u);
   aliveNext[a] = slot;
   atomicAdd(&counters.spawned, 1u);
