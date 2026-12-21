@@ -33,8 +33,15 @@ export type NumberFieldProps = {
   snap?: number;
   /** Shown after the value in a dim grey. */
   unit?: string;
-  /** aria-valuetext of the spinbutton (vernia-ui sets none). */
-  valueText?: string;
+  /** aria-valuetext of the field ("50 %"). */
+  valueText?: (v: number) => string;
+  /** Always show `precision` decimals (1.00, not 1). */
+  fixedPrecision?: boolean;
+  /**
+   * `false`: no typing; a click without moving on a ranged field sets the value under the pointer,
+   * the element is a `slider`, and Home / End / PageUp / PageDown work (vernia-ui 0.3.5).
+   */
+  typed?: boolean;
   disabled?: boolean;
   onDragStart: () => void;
   onDrag: (v: number) => void;
@@ -56,18 +63,19 @@ export function NumberField(p: NumberFieldProps) {
   const root = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
   // vernia-ui switches to typing on its own state; a render of this wrapper after each
-  // interaction re-tags the element it shows (the spinbutton or the typing input)
+  // interaction re-tags the element it shows (the spinbutton / slider or the typing input)
   const [, touched] = useReducer((n: number) => n + 1, 0);
 
   useEffect(() => addEscapeClaim(() => dragging.current), []); // FX1: Escape cancels, not a deselect
 
   // the kit contract: `testId` (and `data-typing` while typing) on the element the user works with
   useLayoutEffect(() => {
-    const el = root.current?.querySelector<HTMLElement>('input, [role="spinbutton"]');
+    const el = root.current?.querySelector<HTMLElement>(
+      'input, [role="spinbutton"], [role="slider"]',
+    );
     if (!el) return;
     if (p.testId) el.setAttribute('data-testid', p.testId);
     if (el.tagName === 'INPUT') el.setAttribute('data-typing', 'true');
-    else if (p.valueText !== undefined) el.setAttribute('aria-valuetext', p.valueText);
   });
 
   const end = (how: DragEnd) => {
@@ -92,10 +100,13 @@ export function NumberField(p: NumberFieldProps) {
           step: p.step,
           snap: p.snap ?? snapFor(p.step, p.precision),
           precision: p.precision,
+          ...(p.fixedPrecision ? { fixedPrecision: true } : {}),
           ...(p.min !== undefined && p.max !== undefined ? { min: p.min, max: p.max } : {}),
           ...(p.unit ? { unit: p.unit } : {}),
         }}
         disabled={p.disabled}
+        typed={p.typed}
+        valueText={p.valueText}
         onChange={(v) => {
           if (dragging.current) p.onDrag(v);
           else if (v !== p.value) p.onSubmit(v);

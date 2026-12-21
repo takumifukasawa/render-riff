@@ -124,7 +124,7 @@ test('GV01: Game view size menu renders a preview only; the output keeps its siz
 
     // Scale 2x: the picture is twice the fitted size, centred: half the area in each direction
     const fit = (await picture(editor)).rect;
-    const slider = editor.getByTestId('game-view-scale').getByRole('spinbutton');
+    const slider = editor.getByTestId('game-view-scale').getByRole('slider');
     await slider.focus();
     await slider.press('ArrowUp'); // 1x
     await slider.press('ArrowUp'); // 2x

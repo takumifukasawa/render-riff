@@ -4,10 +4,11 @@
  * drag's first change), ↑ ↓ keys and ◂ ▸, a click or Enter to type (junk is refused, Escape
  * reverts) all come from vernia-ui; edits are snapped to `step` here.
  *
- * Differences from the earlier hand-drawn slider: the element is a `spinbutton` (not `slider`),
- * a plain click on the bar types a value instead of jumping, `typed={false}` has no effect, and
- * Home / End / Page keys are not handled. Escape during a drag puts the value of the press back
- * (an `onChange` with it, then `onDragEnd`).
+ * Differences from the earlier hand-drawn slider: by default the element is a `spinbutton` and a
+ * plain click on the bar types a value. `typed={false}` (vernia-ui 0.3.5) restores the old
+ * behaviour: a `slider` whose click jumps to the pressed position, with Home / End / PageUp /
+ * PageDown. Decimals are fixed to the step's (`fixedPrecision`: 1.00, not 1). Escape during a drag
+ * puts the value of the press back (an `onChange` with it, then `onDragEnd`).
  */
 import type { HTMLAttributes } from 'react';
 import { tidy } from 'vernia-ui';
@@ -27,7 +28,10 @@ export type SliderProps = SliderRange & {
   /** Accessible name. */
   label: string;
   disabled?: boolean;
-  /** Not used: vernia-ui's bar field always types on a click. Kept for the callers' props. */
+  /**
+   * `false`: no typing; a click jumps to the pressed position, the element is a `slider`, and
+   * Home / End / PageUp / PageDown work. Default: a click types (a `spinbutton`).
+   */
   typed?: boolean;
   /** Text for aria-valuetext, e.g. "50 %". */
   valueText?: (v: number) => string;
@@ -54,7 +58,9 @@ export function Slider(p: SliderProps) {
         snap={p.step > 0 ? tidy(p.step * 10) : undefined} // Shift + ↑ ↓ = ten steps, as before
         precision={precisionOf(r)}
         disabled={p.disabled}
-        valueText={p.valueText ? p.valueText(p.value) : formatValue(p.value, r)}
+        fixedPrecision
+        typed={p.typed}
+        valueText={p.valueText ?? ((v) => formatValue(v, r))}
         testId={p.testId ? `${p.testId}-slider` : undefined}
         onDragStart={() => {
           p.onDragStart?.();
