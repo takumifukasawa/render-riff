@@ -78,6 +78,7 @@ import {
   passTimerStats,
   beginTimersFrame,
   markTimer,
+  timedComputeEncoder,
   recordTimerCpu,
   endTimersFrame,
   createFrameSpan,
@@ -507,14 +508,14 @@ export function executeGraph<V = unknown>(
   // once per frame, for every pass any view runs
   const ran = new Set<GraphPass<V>>();
   for (const plan of plans) for (const p of plan) ran.add(p);
-  // F3 (Q-F38 b): compute nodes are timed as `compute/<pass>` (a start marker + one per node)
+  // F3 (Q-F38 b): compute nodes are timed as `compute/<pass>` (two stamps on their own passes)
   let computes = 0;
   for (const p of ran) if (p.compute) computes++;
   beginTimersFrame(
     timers,
     plans.reduce((n, p) => n + p.length + 1, 0) +
       (cap ? plans[capIndex]!.length : 0) +
-      (computes ? computes + 1 : 0),
+      computes * 2,
   );
   const skipped = new Set<GraphPass<V>>();
   for (const p of g.list) {
@@ -528,27 +529,22 @@ export function executeGraph<V = unknown>(
   }
 
   // compute nodes: once per frame, before any view draws (same encoder, one submit)
-  let computeMarked = false;
   for (const p of g.list) {
     if (!ran.has(p) || skipped.has(p) || !p.compute) continue;
     if (g.errors_.get(p.name)?.disabled) continue;
-    if (!computeMarked) {
-      markTimer(timers, encoder, null);
-      computeMarked = true;
-    }
     const rec = cap ? captureRecord(cap, p, 'compute') : null;
     const t0 = nowMs();
     try {
-      p.compute(rec ? recordingEncoder(encoder, rec) : encoder, frame, device);
+      const label = `compute/${p.name}`;
+      const inner = rec ? recordingEncoder(encoder, rec) : encoder;
+      p.compute(timedComputeEncoder(timers, inner, label), frame, device);
     } catch (err) {
       failGraphPass(g, p, 'compute', err);
       skipped.add(p);
       if (rec) rec.error = errorText(err);
     }
     const ms = nowMs() - t0;
-    const label = `compute/${p.name}`;
-    recordTimerCpu(timers, label, ms);
-    markTimer(timers, encoder, label);
+    recordTimerCpu(timers, `compute/${p.name}`, ms);
     if (rec) rec.cpuMs += ms;
   }
 
