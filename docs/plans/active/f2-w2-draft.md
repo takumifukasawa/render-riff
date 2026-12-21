@@ -39,7 +39,7 @@ Open questions for the user (recommended first):
 
 | ID | Task | Depends | Status |
 |---|---|---|---|
-| EE1 | pure ops `packages/timeline/src/easing-edit.ts` (+ vitest): create, add / move / delete key, tangents (rules of `curve-edit.ts:184` with x), rename / delete with reference rewrite; results pass `checkTimelineDoc`; refusal codes. Entry: `easing-custom.ts`, `validate.ts:83-182` | - | todo |
+| EE1 | pure ops `packages/timeline/src/easing-edit.ts` (+ vitest): create, add / move / delete key, tangents (rules of `curve-edit.ts:184` with x), rename / delete with reference rewrite; results pass `checkTimelineDoc`; refusal codes. Entry: `easing-custom.ts`, `validate.ts:83-182` | - | done |
 | EE2a | canvas model `tl/easing-draw.ts`, `tl/easing-hit.ts`, gesture -> ops model (plain data, vitest like `curve-draw.test.ts`, `gesture-curves.test.ts`). Entry: `tl/curve-hit.ts`, `tl/gesture-curves.ts` | EE1 | todo |
 | EE2b | popover `tl/easing-popover.tsx` + Detail Select wiring, widened ops, state rules (React test). Entry: `tl/TimelineDetail.tsx:106-336`, `tl/marker-ui.tsx` | EE2a | todo |
 | EE3 | commands `tl/commands-easing.ts` in `tl/commands.ts`, texts `commands.ts:247`, `methods-timeline.ts:249` + test, CHANGELOG | EE1 | todo |
