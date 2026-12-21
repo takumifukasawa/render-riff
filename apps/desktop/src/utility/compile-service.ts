@@ -1,11 +1,23 @@
 import type { ShaderCompiler } from '@render-riff/shader-compiler-wasm';
+import type { CompileResult, VfxModuleResult } from '@render-riff/shader-compiler-wasm/types';
 import {
   compileOptionsFor,
-  vfxModuleAsCompileResult,
   vfxModuleIdOf,
   type UtilityMessage,
   type UtilityRequest,
 } from '../shared/compiler-protocol';
+
+/** A module result in the `CompileResult` shape every compile response carries (G2a). */
+function vfxModuleAsCompileResult(m: VfxModuleResult): CompileResult {
+  return {
+    ok: m.ok,
+    wgsl: m.wgsl,
+    map: m.map,
+    diagnostics: m.diagnostics,
+    assembledGlsl: '',
+    fragments: [],
+  };
+}
 
 /**
  * Pure core of the compiler utility process: loads the WASM exactly once (at

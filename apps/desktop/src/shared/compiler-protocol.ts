@@ -96,18 +96,6 @@ export function vfxModuleIdOf(fragmentId: string): string | null {
     : null;
 }
 
-/** A module result in the `CompileResult` shape every compile response carries. */
-export function vfxModuleAsCompileResult(m: VfxModuleResult): CompileResult {
-  return {
-    ok: m.ok,
-    wgsl: m.wgsl,
-    map: m.map,
-    diagnostics: m.diagnostics,
-    assembledGlsl: '',
-    fragments: [],
-  };
-}
-
 export function compileOptionsFor(fragmentId: string): CompileOptions | undefined {
   if (fragmentId === FIELD_UPDATE_FRAGMENT_ID) return { template: 'fieldUpdate' };
   if (fragmentId === GRADE_FRAGMENT_ID) return { template: 'fragmentGrade' };
