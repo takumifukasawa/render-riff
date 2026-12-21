@@ -127,6 +127,13 @@ describe('timeline edit commands (TB5)', () => {
         'trimClipEnd',
         'setClipSpeed', // LS3
         'setClipLoop',
+        'createEasing', // EE3
+        'renameEasing',
+        'deleteEasing',
+        'addEasingKey',
+        'deleteEasingKey',
+        'setEasingKey',
+        'assignEasing',
         'addTrack', // AT4
         'addTrackToRow',
         'addEventTrack', // CA7

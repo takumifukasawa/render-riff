@@ -62,4 +62,21 @@ describe('timeline methods in the catalogue (TL10)', () => {
     for (const c of ['timeline.setClipSpeed', 'timeline.setClipLoop']) expect(summary).toContain(c);
     expect(summary).toContain('{ok, file, track, clipId, speed, loop: ticks | null, duration}');
   });
+  it('EE3: apply names the custom easing commands, their answer and refusals', () => {
+    const summary = table.get('timeline.apply')!.summary;
+    for (const c of [
+      'timeline.createEasing',
+      'timeline.renameEasing',
+      'timeline.deleteEasing',
+      'timeline.addEasingKey',
+      'timeline.deleteEasingKey',
+      'timeline.setEasingKey',
+      'timeline.assignEasing',
+    ])
+      expect(summary).toContain(c);
+    expect(summary).toContain('custom:<name>');
+    expect(summary).toContain('{ok, file, easing, ...}');
+    for (const r of ['name-exists', 'end-key', 'bad-replacement']) expect(summary).toContain(r);
+    expect(summary).not.toContain('ease = a named easing, present');
+  });
 });
