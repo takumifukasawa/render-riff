@@ -7,17 +7,18 @@
  */
 import type {
   DocOp,
+  EasingRef,
   Extrapolation,
   Interpolation,
-  NamedEasing,
   TangentMode,
   TimelineAsset,
 } from '@render-riff/timeline';
 import { tangentModeOps } from '@render-riff/timeline';
-import { useCallback, useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Checkbox,
   NumberField,
+  rectOf,
   Select,
   Tooltip,
   type NumberFieldProps,
@@ -26,6 +27,7 @@ import {
 import { loopDefaultTicks, setClipLoop, setClipSpeed, type ClipEditResult } from './clip-edit';
 import { findClip } from './gesture-refs';
 import {
+  BEGIN_REFUSED,
   clipEaseCurveOps,
   clipEaseFramesOps,
   clipExtrapolationOps,
@@ -33,7 +35,6 @@ import {
   interpolationOps,
   keyCurveName,
   keyValueOps,
-  NAMED_EASINGS,
   noCurveText,
   tangentFieldOps,
   tangentModeDetailOps,
@@ -41,13 +42,21 @@ import {
   type KeyTangent,
 } from './edit-detail';
 import type { EditTarget } from './edit-target';
+import {
+  customEasingName,
+  EASE_EDIT,
+  EASE_NEW,
+  easeChoices,
+  newEasingOps,
+} from './edit-detail-easing';
+import { EasingPopover } from './easing-popover';
+import type { Rect } from '../kit/position';
 import { skippedHint } from './commands-panel';
 import { curveKeyRefs } from './tangent-commands';
 
 type Report = (problem: string | null) => void;
 
-/** A drag whose transaction cannot open (another edit holds the document). */
-export const BEGIN_REFUSED = 'Cannot edit now (another edit is open)';
+export { BEGIN_REFUSED };
 
 export type NumberEdit = (
   label: string,
@@ -112,7 +121,6 @@ const TANGENT_OPTIONS: SelectOption[] = [
   { value: 'user', label: 'User' },
   { value: 'break', label: 'Break' },
 ];
-const EASE_OPTIONS: SelectOption[] = NAMED_EASINGS.map((e) => ({ value: e, label: e }));
 const EXTRAP_OPTIONS: SelectOption[] = [
   { value: 'hold', label: 'Hold' },
   { value: 'none', label: 'None' },
@@ -157,6 +165,16 @@ export type TimelineDetailProps = {
   numberEdit: NumberEdit;
 };
 
+/** EE2b: the easing popover's field (the Select it came from) and the easing it edits. */
+type EasingEdit = { field: string; name: string; anchor: Rect; testId: string };
+
+/** The field an ease Select edits: the selected keys, or one side of one clip. */
+function easeFieldOf(detail: Detail, side?: 'in' | 'out'): string {
+  if (detail.kind === 'clip') return `clip:${detail.ref.trackId}:${detail.ref.clipId}:${side}`;
+  const refs = detail.kind === 'key' ? [detail.ref] : detail.refs;
+  return `keys:${refs.map((r) => `${r.trackId}/${r.clipId}/${r.curve}/${r.tick}`).join(',')}`;
+}
+
 export function TimelineDetail({
   detail,
   asset,
@@ -167,6 +185,80 @@ export function TimelineDetail({
   numberEdit,
 }: TimelineDetailProps) {
   const apply = (ops: DocOp[], label: string) => report(target.apply(ops, label));
+  // EE2b: the popover stays while its easing exists and the selection still shows its field
+  const [edit, setEdit] = useState<EasingEdit | null>(null);
+  const fields =
+    detail.kind === 'clip'
+      ? [easeFieldOf(detail, 'in'), easeFieldOf(detail, 'out')]
+      : [easeFieldOf(detail)];
+  const editing = edit && asset.easings?.[edit.name] && fields.includes(edit.field) ? edit : null;
+  // drop it at once, so the easing coming back (redo) does not reopen it
+  if (edit && !editing) setEdit(null);
+  /**
+   * One ease Select: named easings, the file's custom easings, then New / Edit (EE2b). `assign` is
+   * the field's ops for an easing; New creates and assigns in one undo step and opens the popover.
+   */
+  const easeSelect = (
+    field: string,
+    props: { label: string; testId: string; disabled: boolean; placeholder?: string },
+    value: EasingRef | null,
+    assign: (doc: TimelineAsset, ref: EasingRef) => DocOp[],
+    label: string,
+  ) => {
+    const openOn = (name: string) => {
+      const el = document.querySelector(`[data-testid="${props.testId}"]`);
+      setEdit({
+        field,
+        name,
+        anchor: el ? rectOf(el) : { left: 0, top: 0, width: 0, height: 0 },
+        testId: props.testId,
+      });
+    };
+    return (
+      <Select
+        size="sm"
+        aria-label={props.label}
+        testId={props.testId}
+        options={easeChoices(asset, value)}
+        value={value}
+        placeholder={props.placeholder}
+        disabled={props.disabled}
+        onChange={(v) => {
+          if (v === EASE_EDIT) {
+            const name = customEasingName(value);
+            if (name !== null) openOn(name);
+            return;
+          }
+          if (v === EASE_NEW) {
+            const r = newEasingOps(asset, (ref) => assign(asset, ref));
+            if (!r.ok) return report(r.message);
+            const problem = target.apply(r.ops, 'New easing');
+            report(problem);
+            if (problem === null) openOn(r.name);
+            return;
+          }
+          apply(assign(asset, v as EasingRef), label);
+        }}
+      />
+    );
+  };
+  const popover = editing && (
+    <EasingPopover
+      anchor={editing.anchor}
+      asset={asset}
+      name={editing.name}
+      target={target}
+      onClose={(refocus) => {
+        setEdit(null);
+        // a keyboard close gives the focus back to the Select it came from
+        if (refocus)
+          (
+            document.querySelector(`[data-testid="${editing.testId}"]`) as HTMLElement | null
+          )?.focus({ preventScroll: true });
+      }}
+      onRenamed={(to) => setEdit({ ...editing, name: to })}
+    />
+  );
   const frames = (ticks: number) => Math.round(ticks / tpf);
   if (detail.kind === 'clip') {
     const { ref } = detail;
@@ -183,17 +275,17 @@ export function TimelineDetail({
           disabled={!eased}
           {...numberEdit('Clip ease', (doc, v) => clipEaseFramesOps(doc, ref, side, v, tpf))}
         />
-        <Select
-          size="sm"
-          aria-label={side === 'in' ? 'Ease in curve' : 'Ease out curve'}
-          testId={`timeline-detail-ease-${side}-curve`}
-          options={EASE_OPTIONS}
-          value={side === 'in' ? detail.easeInCurve : detail.easeOutCurve}
-          disabled={!eased}
-          onChange={(v) =>
-            apply(clipEaseCurveOps(asset, ref, side, v as NamedEasing), 'Clip ease curve')
-          }
-        />
+        {easeSelect(
+          easeFieldOf(detail, side),
+          {
+            label: side === 'in' ? 'Ease in curve' : 'Ease out curve',
+            testId: `timeline-detail-ease-${side}-curve`,
+            disabled: !eased,
+          },
+          side === 'in' ? detail.easeInCurve : detail.easeOutCurve,
+          (doc, e) => clipEaseCurveOps(doc, ref, side, e),
+          'Clip ease curve',
+        )}
       </>
     );
     const extrap = (side: 'pre' | 'post') => (
@@ -274,6 +366,7 @@ export function TimelineDetail({
         {extrap('pre')}
         {extrap('post')}
         {timeFields}
+        {popover}
       </TimelineDetailSection>
     );
   }
@@ -387,18 +480,18 @@ export function TimelineDetail({
       )}
       {slot(
         'ease',
-        <Select
-          size="sm"
-          aria-label="Key ease"
-          testId="timeline-detail-ease"
-          options={EASE_OPTIONS}
-          value={interpolation === 'ease' ? ease : null}
-          placeholder="—"
-          disabled={interpolation !== 'ease'}
-          onChange={(v) =>
-            apply(interpolationOps(asset, refs, 'ease', v as NamedEasing), 'Key ease')
-          }
-        />,
+        easeSelect(
+          easeFieldOf(detail),
+          {
+            label: 'Key ease',
+            testId: 'timeline-detail-ease',
+            disabled: interpolation !== 'ease',
+            placeholder: '—',
+          },
+          interpolation === 'ease' ? ease : null,
+          (doc, e) => interpolationOps(doc, refs, 'ease', e),
+          'Key ease',
+        ),
       )}
       {sides.in || sides.out ? (
         <>
@@ -454,6 +547,7 @@ export function TimelineDetail({
           </span>
         </Tooltip>
       )}
+      {popover}
     </TimelineDetailSection>
   );
 }

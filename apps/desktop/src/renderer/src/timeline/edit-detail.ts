@@ -36,6 +36,8 @@ import { curveRowLabel } from './view-model-rows';
 import { curveKeyRefs } from './tangent-commands';
 
 export const INTERPOLATIONS: readonly Interpolation[] = ['constant', 'linear', 'cubic', 'ease'];
+/** A drag whose transaction cannot open (another edit holds the document). */
+export const BEGIN_REFUSED = 'Cannot edit now (another edit is open)';
 /** The ease a key or clip gets when none is set. */
 export const DEFAULT_EASE: NamedEasing = 'sineInOut';
 export { NAMED_EASINGS };
