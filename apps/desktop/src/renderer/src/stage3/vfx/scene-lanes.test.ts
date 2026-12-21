@@ -7,6 +7,8 @@ import { createAppVfxLayer } from './vfx-layer';
 import {
   createSceneLanes,
   laneInstancesFor,
+  midiTargetsForLanes,
+  runnableVfxInstances,
   sceneVfxInstances,
   syncSceneLanes,
 } from './scene-lanes';
@@ -74,5 +76,39 @@ describe('scene lanes (G1d)', () => {
     const r2 = syncSceneLanes(lanes, layer, sceneVfxInstances(src([particles('a', 'voxels')], 3)));
     expect(r2).toEqual({ added: ['a'], removed: ['a', 'd'] });
     expect(paramsVfxLayer(layer, 'a').schema.get('throttle')).toBeDefined();
+  });
+
+  it('a switched-off particles component runs no lane', () => {
+    const off = particles('b', 'voxels');
+    (off.components[0]!.data as { enabled: boolean }).enabled = false;
+    const want = sceneVfxInstances(src([particles('a', 'trails'), off], 1));
+    expect(want.map((i) => i.id)).toEqual(['a', 'b']);
+    expect(runnableVfxInstances(want).map((i) => i.id)).toEqual(['a']);
+  });
+
+  it('MIDI targets follow the lane entities; the ones that cannot are kept and warned', () => {
+    const targets = [
+      'vfx.pointcloud.throttle',
+      'background.frontFill',
+      null,
+      'vfx.trails.throttle',
+    ];
+    // migrated scene: the lane entities kept the old ids -> nothing changes
+    expect(midiTargetsForLanes(targets, sceneVfxInstances(null))).toEqual({
+      targets,
+      warnings: [],
+    });
+    // pointcloud's id was taken (pointcloud-2 runs it); no entity runs trails
+    const r = midiTargetsForLanes(targets, [
+      { id: 'pointcloud-2', effect: 'pointcloud', enabled: true },
+    ]);
+    expect(r.targets).toEqual([
+      'vfx.pointcloud-2.throttle',
+      'background.frontFill',
+      null,
+      'vfx.trails.throttle',
+    ]);
+    expect(r.warnings).toHaveLength(1);
+    expect(r.warnings[0]).toMatch(/^MIDI slot 3: vfx\.trails\.throttle: no entity runs/);
   });
 });

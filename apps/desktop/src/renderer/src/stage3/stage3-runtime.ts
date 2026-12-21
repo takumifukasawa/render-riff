@@ -5,7 +5,7 @@
  * engine service (host/engine-service.ts) through protocol messages. The React shell only mounts
  * the canvas surface and renders the HUD from `hud.tick` events.
  */
-import { iphoneTrackingState, type IphoneFeed } from '@render-riff/scene';
+import { iphoneTrackingState, type IphoneFeed, type VfxInstance } from '@render-riff/scene';
 import type { EffectiveValues } from '../host/effective-values';
 import {
   type ParamValue,
@@ -79,6 +79,8 @@ import { loadEffectFile } from './vfx/lane-effects';
 import {
   createSceneLanes,
   laneInstancesFor,
+  midiTargetsForLanes,
+  runnableVfxInstances,
   sceneVfxInstances,
   syncSceneLanes,
   type SceneLanes,
@@ -225,7 +227,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   // Shared GPU buffers between passes (T308 contract): the field provides, lanes / debug read.
   const shared = createSharedResourceRegistry();
   // G1d: one lane per scene entity that runs an effect file (lane id = entity id)
-  const wantLanes = sceneVfxInstances(d.scene?.());
+  const wantLanes = runnableVfxInstances(sceneVfxInstances(d.scene?.()));
   const initialLanes = laneInstancesFor(wantLanes, effectDefForLane).instances;
   const effectOfLane = new Map(initialLanes.map((i) => [i.id, i.def.id]));
   const laneEffect = (laneId: string) =>
@@ -338,7 +340,10 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
       const rev = src ? src.revision : -1;
       if (rev === lanesRevision || !sceneLanes) return;
       lanesRevision = rev;
-      syncSceneLanes(sceneLanes, layer, sceneVfxInstances(src));
+      const want = runnableVfxInstances(sceneVfxInstances(src));
+      const changed = syncSceneLanes(sceneLanes, layer, want);
+      // a lane added / removed: the MIDI targets bind again (they may name it)
+      if (changed.added.length > 0 || changed.removed.length > 0) bindMidi(want);
     },
     encode: () => {},
   });
@@ -379,8 +384,20 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     });
   }
   // MIDI slot -> param (only slots that change after this point move their param).
-  const bindings = createControlBindings(params, DEFAULT_MIDI_TARGETS, d.midiSlots());
-  for (const e of checkControlBindings(bindings)) console.warn(`[midi] ${e}`);
+  // G1d: the targets follow the lane entities (old `vfx.<effect>.*` ids); bound again when the
+  // scene adds / removes a lane. Each warning is logged once.
+  const midiWarned = new Set<string>();
+  let bindings: ReturnType<typeof createControlBindings>;
+  function bindMidi(lanes: readonly VfxInstance[]): void {
+    const r = midiTargetsForLanes(DEFAULT_MIDI_TARGETS, lanes);
+    bindings = createControlBindings(params, r.targets, d.midiSlots());
+    for (const e of [...r.warnings, ...checkControlBindings(bindings)]) {
+      if (midiWarned.has(e)) continue;
+      midiWarned.add(e);
+      console.warn(`[midi] ${e}`);
+    }
+  }
+  bindMidi(wantLanes);
   const unMidi = d.onMidiSlots((slots) => applyControlSlots(bindings, slots));
   // C403: what Restart puts back: this view's own sets as created (the shared host post / panic /
   // trigger sets excluded: the engine service resets those)
@@ -406,7 +423,8 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
       linked = st.state === 'connected' || st.playback?.active === true;
     }) ?? (() => {});
 
-  const hudParamIds = [
+  // the lane part is read per snapshot: lanes come and go with the scene (G1d)
+  const hudParamIds = () => [
     ...laneControlSpecs(laneIdsVfxLayer(layer)).flatMap((s) =>
       [s.throttle, s.enabled].filter((x): x is string => x !== null),
     ),
@@ -478,7 +496,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     },
     snapshot: () => {
       const values: Record<string, ParamValue> = {};
-      for (const id of hudParamIds) {
+      for (const id of hudParamIds()) {
         const v = readParam(id);
         if (v !== undefined) values[id] = v;
       }
