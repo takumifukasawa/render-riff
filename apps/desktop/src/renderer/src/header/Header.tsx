@@ -2,10 +2,9 @@
 // Show. The layout tabs (WS01, Blender's workspace tabs: Production | Show, the active one
 // highlighted), project name (Production), the open scene's name (PF02 F4: both layouts), status chips (text, not colour only), Restart (C403) and
 // the two latching panics, Safe and Blackout (U08 names). The layout switch and the panics run their named commands
-// (the same as F5 / the panic keys, decision 0013 addendum). U08: the transport moved into the
-// Source panel (playback is part of the input); the header keeps a source chip (U09: a button that
-// opens the Source panel, command `panel.show`). Nothing here owns
-// state beyond what it shows.
+// (the same as F5 / the panic keys, decision 0013 addendum). Decision 0042: a plugin (iPhone) shows
+// here only when something is wrong, as a chip that opens its panel (command `panel.show`); the
+// rest is in the plugin's panel. Nothing here owns state beyond what it shows.
 import {
   PANIC_BLACKOUT_LABEL,
   PANIC_BLACKOUT_SHOW_LABEL,
@@ -18,18 +17,19 @@ import { PANEL_IDS } from '../../../shared/panels';
 import type { UiLayoutName } from '../../../shared/ui-layout';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
-import { sourceChip } from '../capture/source-model';
+import { IPHONE_MODULE } from '@render-riff/scene';
 import { useSource } from '../capture/source-store';
+import { moduleOn, useInactiveModules } from '../shell/inactive-modules';
 import { useEngineEvent } from '../host/engine-client';
 import type { EngineHud } from '../host/protocol';
 import { Button, Chip as KitChip, ChipRow, Tabs, Tooltip } from '../kit';
 import {
   CHIP_RANK,
-  captureChip,
   chipParts,
   chipRank,
   shortChipText,
   failureChip,
+  iphoneAlertChip,
   LAYOUT_SET_COMMAND,
   layoutTabs,
   midiChip,
@@ -136,7 +136,10 @@ export type HeaderProps = {
 
 export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
   const show = layout === 'show';
-  const { status: capture, recordings } = useSource();
+  const { status: capture } = useSource();
+  const modules = useInactiveModules();
+  // decision 0042 §2: only when the link needs a look, and never while the plugin is off
+  const iphone = moduleOn(modules, IPHONE_MODULE) ? iphoneAlertChip(capture) : null;
   const placement = usePlacement();
   const midi = useEngineEvent('midi.state');
   // SB02: "Scripts changed: Restart to apply" / load errors (only when there is something)
@@ -157,19 +160,22 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
   // UI12 (decision 0017 Q137): the bar never wraps and its height is fixed; the status chips
   // shorten, then go into a More menu (kit ChipRow) when the transport buttons leave too little room
   // (HDR01: the project / scene names give way first; Play / Standalone / Stop shrink to icons)
-  // U08: what feeds the frames (picked in the Source panel); U09: opens that panel
   // (data text: a fixed slot for the disabled pass names; P404: the Play state in text)
   const chips: ChipSpec[] = [
-    {
-      id: 'source',
-      chip: sourceChip(capture, recordings),
-      testId: 'chip-source',
-      action: {
-        label: 'Open the Source panel',
-        run: () => void execCommand(getWindowCommands(), 'panel.show', { id: PANEL_IDS.source }),
-      },
-    },
-    { id: 'iphone', chip: captureChip(capture), testId: 'chip-iphone' },
+    ...(iphone
+      ? [
+          {
+            id: 'iphone' as const,
+            chip: iphone,
+            testId: 'chip-iphone',
+            action: {
+              label: 'Open the iPhone panel',
+              run: () =>
+                void execCommand(getWindowCommands(), 'panel.show', { id: PANEL_IDS.source }),
+            },
+          },
+        ]
+      : []),
     { id: 'midi', chip: midiChip(midi), testId: 'chip-midi' },
     { id: 'output', chip: outputChip(placement, hud ? hud.fps : null), testId: 'chip-output' },
     ...(gpu ? [{ id: 'gpu' as const, chip: gpu, testId: 'chip-gpu', wide: true }] : []),

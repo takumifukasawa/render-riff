@@ -29,7 +29,7 @@
  * the project's scripts are not trusted, clears a watchdog / crash-loop stop, loads them again.
  */
 import type { MenuItemConstructorOptions } from 'electron';
-import { PANELS, type PanelId } from '../shared/panels';
+import { PANELS, panelAvailable, type PanelId } from '../shared/panels';
 import {
   PROJECT_COMMANDS,
   PROJECT_KEYS,
@@ -150,6 +150,8 @@ export function buildMenuTemplate(
     onRemoveMissing: () => {},
     onClearRecent: () => {},
   },
+  /** Decision 0042: the modules that are off; their panels are not in Window > Panels. */
+  inactiveModules: readonly string[] = [],
 ): MenuItemConstructorOptions[] {
   const view: MenuItemConstructorOptions = {
     label: 'View',
@@ -194,11 +196,13 @@ export function buildMenuTemplate(
       {
         id: 'panels',
         label: 'Panels',
-        submenu: PANELS.map((p): MenuItemConstructorOptions => ({
-          id: panelMenuItemId(p.id),
-          label: p.title,
-          click: () => onShowPanel(p.id),
-        })),
+        submenu: PANELS.filter((p) => panelAvailable(p.id, inactiveModules)).map(
+          (p): MenuItemConstructorOptions => ({
+            id: panelMenuItemId(p.id),
+            label: p.title,
+            click: () => onShowPanel(p.id),
+          }),
+        ),
       },
       { id: OUTPUT_WINDOW_ITEM_ID, label: 'Output Window', click: onOutputWindow },
       { type: 'separator' },

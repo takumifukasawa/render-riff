@@ -1,15 +1,16 @@
 // U04 (decision 0013): the header bar, the Console panel, the error strip and the latching panics.
-//  - the header chips say their state in text (iPhone, MIDI, output), in both layouts
+//  - the header chips say their state in text (MIDI, output), in both layouts; decision 0042: no
+//    iPhone chip while the link needs no look (capture.spec.ts has the error chip opening the panel)
 //  - Blackout latches and releases (header button and Cmd/Ctrl+Shift+.): output pixels black, then
 //    not; the simulation keeps running; Safe latches with Cmd/Ctrl+. (U08: the UI names of Black /
 //    Bypass, each with a description)
 //  - a compile error shows the strip ("last good still running") and a console line; fixing it
 //    clears the strip
 //  - U08: the error line is a fixed slot ("OK" when nothing fails): an error appearing / clearing
-//    moves neither the dock nor the code editor, in both layouts; the header shows a source chip
-//    instead of the transport (playback is in the Source panel)
-//  - U09: the source chip is a button that opens the Source panel (command `panel.show`), in both
-//    layouts (Show: beside the deck, no layout switch)
+//    moves neither the dock nor the code editor, in both layouts; no transport in the header
+//    (playback is in the iPhone panel)
+//  - decision 0042 (replaces U09's Source chip): Window > Panels > iPhone (command `panel.show`)
+//    opens the iPhone panel in both layouts (Show: beside the deck, no layout switch)
 import type { Page } from '@playwright/test';
 import { BASE_GLSL, UNDEFINED_VAR_GLSL, expect, test } from './fixtures';
 import type { Hook } from './fixtures';
@@ -18,7 +19,7 @@ import {
   PANIC_BYPASS_SHOW_PLAYWRIGHT,
 } from '../src/shared/panic-keys';
 import type { HostStats } from '../src/renderer/src/host/render-host';
-import { activateTab, dockBoxes, dockTab, toLayout } from './ui';
+import { activateTab, dockBoxes, dockTab, menuShowPanel, toLayout } from './ui';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -52,22 +53,23 @@ async function inProduction(editor: Page, body: () => Promise<void>) {
   }
 }
 
-test('header: status chips show text in both layouts; the source chip replaced the transport', async ({
+test('header: status chips show text in both layouts; no transport, no Source chip, no iPhone chip while the link is fine', async ({
   hook,
 }) => {
   const { editor } = hook;
   const header = editor.getByTestId('header');
   await expect(header).toBeVisible();
   const check = async () => {
-    await expect(header.getByTestId('chip-iphone')).toHaveText(/^iPhone: \S/);
+    // decision 0042: the iPhone chip only when the link needs a look (this app never linked)
+    await expect(header.getByTestId('chip-iphone')).toHaveCount(0);
     await expect(header.getByTestId('chip-midi')).toHaveText(/^MIDI: \S/);
     // background mode: off-screen; the fps comes with the 4 Hz HUD tick
     await expect(header.getByTestId('chip-output')).toHaveText(
       /^Output: .+ · (windowed|fullscreen) · \d+ fps$/,
       { timeout: 10_000 },
     );
-    // U08: what feeds the frames; no Play / Pause / Stop / Rec in the header any more
-    await expect(header.getByTestId('chip-source')).toHaveText(/^Source: (Live|Clip|none)/);
+    // U08: no Play / Pause / Stop / Rec in the header; decision 0042: no Source chip either
+    await expect(header.getByTestId('chip-source')).toHaveCount(0);
     for (const id of ['transport-play', 'transport-pause', 'transport-stop', 'transport-record'])
       await expect(header.getByTestId(id), id).toHaveCount(0);
     // U08: the panics are Safe / Blackout, each saying what it does
@@ -97,32 +99,36 @@ test('header: status chips show text in both layouts; the source chip replaced t
   });
 });
 
-test('U09: the source chip opens the Source panel in both layouts', async ({ hook }) => {
+test('decision 0042: Window > Panels > iPhone opens the iPhone panel in both layouts', async ({
+  hook,
+}) => {
   const { editor } = hook;
-  const chip = editor.getByTestId('header').getByRole('button', { name: /^Source: / });
   const panel = editor.locator('[data-slot="source-panel"]');
-  // Show: not placed by default; the chip opens it beside the deck without a layout switch
-  await expect(dockTab(editor, 'Source')).toHaveCount(0);
-  expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(18); // K1: one 18 px height
+  // Show: not placed by default; the menu opens it beside the deck without a layout switch
+  await expect(dockTab(editor, 'iPhone')).toHaveCount(0);
   try {
-    await chip.click();
+    await menuShowPanel(hook, 'source');
     await expect(panel).toBeVisible();
+    await expect(dockTab(editor, 'iPhone')).toHaveClass(/dv-active-tab/);
     expect(await uiLayout(editor)).toBe('show');
     await expect(editor.getByTestId('show-deck')).toBeVisible();
+    // decision 0042 §1: the link and Record are in the panel
+    await expect(panel.getByTestId('source-link')).toBeVisible();
+    await expect(panel.getByTestId('source-record')).toHaveText(/^(Record|Stop rec)$/);
   } finally {
-    // leave the Show dock as found: close the Source tab again
-    const tab = dockTab(editor, 'Source');
+    // leave the Show dock as found: close the iPhone tab again
+    const tab = dockTab(editor, 'iPhone');
     if ((await tab.count()) > 0) await tab.locator('.dv-default-tab-action').click();
-    await expect(dockTab(editor, 'Source')).toHaveCount(0);
+    await expect(dockTab(editor, 'iPhone')).toHaveCount(0);
   }
-  // Production: the Source tab of the left group comes to the front
+  // Production: the iPhone tab of the left group comes to the front
   await inProduction(editor, async () => {
     await activateTab(editor, 'Project');
     await expect(panel).toBeHidden();
     try {
-      await chip.click();
+      await menuShowPanel(hook, 'source');
       await expect(panel).toBeVisible();
-      await expect(dockTab(editor, 'Source')).toHaveClass(/dv-active-tab/);
+      await expect(dockTab(editor, 'iPhone')).toHaveClass(/dv-active-tab/);
       expect(await uiLayout(editor)).toBe('production');
     } finally {
       await activateTab(editor, 'Project');

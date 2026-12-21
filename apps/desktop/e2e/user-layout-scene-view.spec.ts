@@ -29,7 +29,7 @@ const leaf = (id: string, views: string[], activeView: string, size: number): Le
 });
 const TITLES: Record<string, string> = {
   hierarchy: 'Hierarchy',
-  source: 'Source',
+  source: 'iPhone',
   code: 'Code',
   'scene-view': 'Scene view',
   'game-view': 'Game view',

@@ -1,17 +1,20 @@
 /**
- * The Source panel (U08, decision 0013 addendum "user try-out"): picks the input (iPhone live /
- * recorded clip / none) and holds the clip playback (Play / Pause / Stop, Loop, seek) and the
- * recording list. It replaces the header transport (playback is part of the input). Talks to
+ * The iPhone panel (panel id `source`; U08, decision 0013 addendum "user try-out"; decision 0042:
+ * every iPhone control and readout is here). The link state (opens the capture debug view), Record
+ * / Stop rec with the elapsed time, the input (iPhone live / recorded clip / none), the clip
+ * playback (Play / Pause / Stop, Loop, seek) and the recording list. Talks to
  * `window.api.capture`; the state comes from the window's source store (`source-store.ts`, shared
  * with the header chip, the capture bar and the Assets panel) and the pure `source-model.ts`.
  * None of these actions has a key or a MIDI binding, so they call the API directly (decision 0013
- * addendum: they become commands when they get one). Recording itself stays in the capture bar
- * under the code.
+ * addendum: they become commands when they get one). It is gone while the iPhone module is off
+ * (project.json settings.modules, decision 0042).
  */
-import { useState } from 'react';
-import { Button, Checkbox, ListRow, Slider, Tooltip } from '../kit';
+import { useEffect, useState } from 'react';
+import { execCommand } from '../commands/registry';
+import { getWindowCommands } from '../commands/window-commands';
+import { Button, Checkbox, Chip, ListRow, Slider, Tooltip } from '../kit';
 import { appendConsoleLog, getConsoleLog } from '../console/console-log';
-import { clampSeekIndex, clipLabel, summarizeConnection } from './controls-model';
+import { clampSeekIndex, clipLabel, formatElapsed, summarizeConnection } from './controls-model';
 import {
   SOURCE_KINDS,
   SOURCE_LABELS,
@@ -47,6 +50,15 @@ export function SourcePanel() {
   const ctl = playbackControls(p);
   const chosen = pickClip(recordings, selected);
   const conn = summarizeConnection(status);
+  const rec = status?.recording;
+  const recording = rec?.active === true;
+  const [, tick] = useState(0);
+  // smooth elapsed display between the ~2 Hz status pushes
+  useEffect(() => {
+    if (!recording) return;
+    const t = setInterval(() => tick((n) => n + 1), 200);
+    return () => clearInterval(t);
+  }, [recording]);
 
   const fail = (what: string) => (e: unknown) => {
     const text = `${what} failed: ${message(e)}`;
@@ -54,7 +66,7 @@ export function SourcePanel() {
     appendConsoleLog(getConsoleLog(), { level: 'error', source: 'playback', message: text });
   };
   const nothingToPlay = () => {
-    const text = 'nothing to play: no iPhone recordings yet (record one in the capture bar)';
+    const text = 'nothing to play: no iPhone recordings yet (Record in the iPhone panel)';
     setError(text);
     appendConsoleLog(getConsoleLog(), { level: 'warn', source: 'playback', message: text });
   };
@@ -97,6 +109,61 @@ export function SourcePanel() {
       data-slot="source-panel"
       data-source={kind}
     >
+      <h3 className={HEADING}>Link</h3>
+      <div className="flex min-w-0 items-center gap-2">
+        <Chip
+          wide
+          slot="capture-conn"
+          testId="source-link"
+          tone={conn.tone}
+          tip={`${conn.label} - click to open the capture debug view (Cmd/Ctrl+Shift+D)`}
+          onClick={() => void execCommand(getWindowCommands(), 'captureDebug.toggle')}
+        >
+          {conn.label}
+        </Chip>
+        {playing ? (
+          <span className="text-vj-panel-fg-muted min-w-0 flex-1 truncate">
+            live paused while a clip plays
+          </span>
+        ) : null}
+      </div>
+      {/* layout stability: the detail line is always there (empty while there is no detail), so
+          Record and the sections under it never move when the link state changes */}
+      {(() => {
+        const line = (
+          <p
+            className={`h-4 truncate ${conn.tone === 'error' ? 'text-vj-state-danger-fg' : 'text-vj-state-warn-fg'}`}
+            data-slot="capture-conn-detail"
+          >
+            {conn.detail}
+          </p>
+        );
+        return conn.detail ? <Tooltip text={conn.detail}>{line}</Tooltip> : line;
+      })()}
+
+      <h3 className={HEADING}>Record</h3>
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Record">
+        <Button
+          className="w-16"
+          data-testid="source-record"
+          aria-pressed={recording}
+          tip={recording ? 'Stop the recording' : 'Record the iPhone feed to a clip'}
+          onClick={() => {
+            setError(null);
+            void (recording ? api.stopRecording() : api.startRecording()).catch(fail('record'));
+          }}
+        >
+          {recording ? 'Stop rec' : 'Record'}
+        </Button>
+        <span className="rr-slot-time font-mono tabular-nums" data-slot="rec-elapsed">
+          {recording ? <span className="text-vj-state-danger-fg">● </span> : null}
+          {formatElapsed(rec?.elapsedMs ?? 0, true)}
+          {rec && rec.file ? ` · ${rec.frames} fr` : ''}
+          {rec && rec.droppedToDisk > 0 ? ` · ${rec.droppedToDisk} dropped` : ''}
+          {rec?.error ? ` · ${rec.error}` : ''}
+        </span>
+      </div>
+
       <h3 className={HEADING}>Input</h3>
       <div className="flex flex-wrap gap-1" role="group" aria-label="Input">
         {SOURCE_KINDS.map((k) => (
@@ -118,12 +185,6 @@ export function SourcePanel() {
           </Button>
         ))}
       </div>
-      <Tooltip text={conn.detail || conn.label}>
-        <p className="text-vj-panel-fg-muted truncate" data-testid="source-link">
-          {conn.label}
-          {playing ? ' · live paused while a clip plays' : ''}
-        </p>
-      </Tooltip>
 
       <h3 className={HEADING}>Playback</h3>
       <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Playback">
@@ -190,7 +251,7 @@ export function SourcePanel() {
       </div>
       {recordings.length === 0 ? (
         <p className="text-vj-panel-fg-muted" data-testid="source-no-clips">
-          none yet: record one in the capture bar under the code
+          none yet: Record above
         </p>
       ) : (
         <ul

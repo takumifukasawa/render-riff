@@ -141,12 +141,12 @@ async function recordClip(n: number): Promise<string> {
   return stopped.file!;
 }
 
-/** U08: the Source panel (Production's left group; the transport left the header). */
+/** U08 / decision 0042: the iPhone panel (id `source`, Production's left group). */
 const sourcePanel = () => editor.locator('[data-slot="source-panel"]');
 const sourceBtn = (id: 'play' | 'pause' | 'stop' | 'input-live' | 'input-clip' | 'input-none') =>
   sourcePanel().getByTestId(`source-${id}`);
 async function showSource(): Promise<void> {
-  await activateTab(editor, 'Source');
+  await activateTab(editor, 'iPhone');
   await expect(sourcePanel()).toBeVisible();
 }
 
@@ -163,11 +163,9 @@ test('U08: Source Play with no recordings says so in the panel and the console (
   // the input switch says the same for "Recorded clip"
   await sourceBtn('input-clip').click();
   await expect(sourcePanel().getByTestId('source-position')).toHaveText('stopped');
-  // UI12: the chip may be shortened to "Source" in a narrow header: its tooltip has the full text
-  await expect(editor.getByTestId('chip-source')).toHaveAttribute(
-    'data-tip',
-    /^Source: none(\.| \()/,
-  );
+  // decision 0042: the input is the panel's (no Source chip in the header any more)
+  await expect(sourcePanel()).toHaveAttribute('data-source', 'none');
+  await expect(editor.getByTestId('chip-source')).toHaveCount(0);
   expect((await status())?.playback?.active ?? false).toBe(false);
 });
 
@@ -286,6 +284,40 @@ test('clock offset follows the device clock skew', async () => {
   }
 });
 
+test('decision 0042: a link that fails gives the header an iPhone chip that opens the iPhone panel; none while the link is fine', async () => {
+  // a good link first: no chip (an earlier test's sender went away before its disconnect, so the
+  // error chip of that lost link may still be up; a good connect clears it)
+  const sender = await startSender([]);
+  try {
+    await connect(sender.port);
+    await expect.poll(async () => (await status())?.state, { timeout: 30_000 }).toBe('connected');
+    await expect(editor.getByTestId('chip-iphone')).toHaveCount(0);
+    await page.evaluate(() => window.api!.capture.disconnect());
+    await expect.poll(async () => (await status())?.state, { timeout: 15_000 }).toBe('idle');
+    await expect(editor.getByTestId('chip-iphone')).toHaveCount(0);
+  } finally {
+    stopSender(sender);
+  }
+  // nothing listens on this port: the link keeps retrying with an error
+  const closed = await freePort();
+  await activateTab(editor, 'Project');
+  await expect(sourcePanel()).toBeHidden();
+  await connect(closed);
+  await expect
+    .poll(async () => (await status())?.lastError ?? null, { timeout: 15_000 })
+    .not.toBeNull();
+  const chip = editor.getByTestId('header').getByTestId('chip-iphone');
+  await expect(chip).toBeVisible({ timeout: 10_000 });
+  // a button (decision 0042 §2), unlike a status chip
+  expect(await chip.evaluate((el) => el.tagName)).toBe('BUTTON');
+  await expect(chip).toHaveAttribute('data-tip', /^iPhone: (connecting|reconnecting|disconnected)/);
+  expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(18); // K1
+  await chip.click();
+  await expect(sourcePanel()).toBeVisible();
+  await expect(sourcePanel().getByTestId('source-link')).toHaveText(/connecting|disconnected/);
+  // the link is dropped by afterEach; the next test's good connect clears the error (and the chip)
+});
+
 test('T317: capture controls keep their layout when playback starts', async () => {
   const sender = await startSender([]);
   try {
@@ -301,12 +333,13 @@ test('T317: capture controls keep their layout when playback starts', async () =
       .toBeGreaterThanOrEqual(30);
     const stopped = await page.evaluate(() => window.api!.capture.stopRecording());
 
-    const bar = editor.locator('[data-slot="capture-controls"]');
+    // decision 0042: the capture bar is gone; its Link chip and Record are the iPhone panel's
+    const bar = sourcePanel();
     await showSource();
-    // U08: the playback controls are the Source panel's; neither it nor the bar shifts
+    // U08: the playback controls are the iPhone panel's; none of them shifts
     const targets = {
-      bar,
-      record: bar.getByRole('button', { name: /^(Record|Stop rec)$/ }),
+      link: bar.getByTestId('source-link'),
+      record: bar.getByTestId('source-record'),
       live: sourceBtn('input-live'),
       clip: sourceBtn('input-clip'),
       none: sourceBtn('input-none'),
@@ -338,18 +371,12 @@ test('T317: capture controls keep their layout when playback starts', async () =
     await page.evaluate((f) => window.api!.capture.play({ file: f, loop: true }), file);
     await expect(targets.position).toContainText('playing');
     await expect(targets.seek).toBeEnabled();
-    await expect(editor.getByTestId('chip-source')).toHaveAttribute(
-      'data-tip',
-      /^Source: Clip ▶ \d+:\d\d(\.| \()/,
-    );
+    await expect(sourcePanel()).toHaveAttribute('data-source', 'clip');
     const playing = await measure();
     if (shot) await bar.screenshot({ path: `${shot}-playing.png` });
     await page.evaluate(() => window.api!.capture.pausePlayback(true));
     await expect(targets.position).toContainText('paused');
-    await expect(editor.getByTestId('chip-source')).toHaveAttribute(
-      'data-tip',
-      /^Source: Clip paused \d+:\d\d(\.| \()/,
-    );
+    await expect(sourcePanel()).toHaveAttribute('data-source', 'clip');
     const paused = await measure();
 
     for (const state of [playing, paused]) {
@@ -358,9 +385,8 @@ test('T317: capture controls keep their layout when playback starts', async () =
           expect(Math.abs(state[k]![d] - idle[k]![d]), `${k}.${d}`).toBeLessThanOrEqual(1);
       }
     }
-    // The bar never overflows its box. U07: it wraps onto more rows when the Code panel is
-    // narrower than one row (before U07 it stayed one 32 px row and cut the controls off on the
-    // right); its height is the same in every state (checked above), nothing sticks out of it.
+    // The panel never overflows its box sideways (decision 0042: the Link / Record rows the
+    // capture bar had wrap inside the panel); nothing sticks out of it.
     const fit = await bar.evaluate((el) => {
       const b = el.getBoundingClientRect();
       const out = [...el.querySelectorAll('button, input, select')]
@@ -377,15 +403,15 @@ test('T317: capture controls keep their layout when playback starts', async () =
 test('T319: the connection chip has a fixed-width slot: controls never shift on connect/disconnect', async () => {
   const sender = await startSender([]);
   try {
-    const bar = editor.locator('[data-slot="capture-controls"]');
     await showSource();
+    // decision 0042: the Link chip (capture-conn) and Record moved from the capture bar into the
+    // iPhone panel. The detail line comes and goes, so it is not a fixed target; what is below it
+    // (Record, the input, the playback) must not move when it does.
+    const chip = sourcePanel().locator('[data-slot="capture-conn"]');
     const targets = {
-      chip: bar.locator('[data-slot="capture-conn"]'),
-      detail: bar.locator('[data-slot="capture-conn-detail"]'),
-      record: bar.getByRole('button', { name: /^(Record|Stop rec)$/ }),
-      // U08: the Source panel's controls (its link line changes with the connection)
+      chip,
+      record: sourcePanel().getByTestId('source-record'),
       live: sourceBtn('input-live'),
-      link: sourcePanel().getByTestId('source-link'),
       loop: sourcePanel().getByTestId('source-loop'),
       play: sourceBtn('play'),
       stop: sourceBtn('stop'),
@@ -411,15 +437,15 @@ test('T319: the connection chip has a fixed-width slot: controls never shift on 
     };
 
     await page.evaluate(() => window.api!.capture.disconnect().catch(() => undefined));
-    await expect(targets.chip).toHaveText(/disconnected|not connected/, { timeout: 15_000 });
+    await expect(chip).toHaveText(/disconnected|not connected/, { timeout: 15_000 });
     const before = await measure();
 
     await connect(sender.port);
-    await expect(targets.chip).toHaveText(/connected · \d+ fps/, { timeout: 30_000 });
+    await expect(chip).toHaveText(/connected · \d+ fps/, { timeout: 30_000 });
     expectSame(before, await measure(), 'connected');
 
     await page.evaluate(() => window.api!.capture.disconnect());
-    await expect(targets.chip).toHaveText(/disconnected|not connected/, { timeout: 15_000 });
+    await expect(chip).toHaveText(/disconnected|not connected/, { timeout: 15_000 });
     expectSame(before, await measure(), 'disconnected again');
   } finally {
     stopSender(sender);
@@ -428,7 +454,7 @@ test('T319: the connection chip has a fixed-width slot: controls never shift on 
 
 // Last in the file: `stats.reconnects` counts every connect after the app's first one
 // (shared/capture.ts), and the reconnect test above expects to be the second connect.
-test('U08: Source panel: Play starts the NEWEST clip looped, Pause / Resume, Stop; the input switch and the header chip', async () => {
+test('U08: iPhone panel: Play starts the NEWEST clip looped, Pause / Resume, Stop; the input switch; no header chip while the link is fine', async () => {
   const sender = await startSender([]);
   try {
     await connect(sender.port);
@@ -443,11 +469,14 @@ test('U08: Source panel: Play starts the NEWEST clip looped, Pause / Resume, Sto
     expect(list.map((c) => c.file).indexOf(newer)).toBe(0);
     expect(list.map((c) => c.file)).toContain(older);
     await showSource();
-    const chip = editor.getByTestId('chip-source');
     const position = sourcePanel().getByTestId('source-position');
-    await expect(chip).toHaveAttribute('data-tip', /^Source: Live(\.| \()/);
+    // decision 0042: the input is the panel's; the header has no iPhone chip while the link is up
+    const input = sourcePanel();
+    await expect(input).toHaveAttribute('data-source', 'live');
+    await expect(editor.getByTestId('chip-iphone')).toHaveCount(0);
+    await expect(editor.getByTestId('chip-source')).toHaveCount(0);
     await expect(sourceBtn('input-live')).toHaveAttribute('aria-pressed', 'true');
-    // the Source panel and the Project panel's Recordings section list the same recordings (one shared list)
+    // the iPhone panel and the Project panel's Recordings section list the same recordings (one shared list)
     await expect(sourcePanel().locator(`[data-file="${newer}"]`)).toHaveCount(1);
     await expect(sourcePanel().locator(`[data-file="${older}"]`)).toHaveCount(1);
 
@@ -455,7 +484,7 @@ test('U08: Source panel: Play starts the NEWEST clip looped, Pause / Resume, Sto
     await expect.poll(async () => (await status())?.playback?.file).toBe(newer);
     expect((await status())!.playback!.loop).toBe(true);
     await expect(position).toContainText('playing');
-    await expect(chip).toHaveAttribute('data-tip', /^Source: Clip ▶ /);
+    await expect(input).toHaveAttribute('data-source', 'clip');
     await expect(sourceBtn('input-clip')).toHaveAttribute('aria-pressed', 'true');
     await expect(sourceBtn('play')).toBeDisabled();
 
@@ -470,7 +499,7 @@ test('U08: Source panel: Play starts the NEWEST clip looped, Pause / Resume, Sto
     await sourceBtn('stop').click();
     await expect.poll(async () => (await status())?.playback?.active).toBe(false);
     await expect(position).toHaveText('stopped');
-    await expect(chip).toHaveAttribute('data-tip', /^Source: Live(\.| \()/);
+    await expect(input).toHaveAttribute('data-source', 'live');
 
     // the input switch: a chosen older clip, back to live, then none (drops the link)
     await sourcePanel().locator(`[data-file="${older}"]`).click();
@@ -478,10 +507,10 @@ test('U08: Source panel: Play starts the NEWEST clip looped, Pause / Resume, Sto
     await expect.poll(async () => (await status())?.playback?.file).toBe(older);
     await sourceBtn('input-live').click();
     await expect.poll(async () => (await status())?.playback?.active).toBe(false);
-    await expect(chip).toHaveAttribute('data-tip', /^Source: Live(\.| \()/);
+    await expect(input).toHaveAttribute('data-source', 'live');
     await sourceBtn('input-none').click();
     await expect.poll(async () => (await status())?.state).toBe('idle');
-    await expect(chip).toHaveAttribute('data-tip', /^Source: none(\.| \()/);
+    await expect(input).toHaveAttribute('data-source', 'none');
     await expect(sourceBtn('input-none')).toHaveAttribute('aria-pressed', 'true');
   } finally {
     // disconnect before the sender goes away: otherwise the link retries it and the reconnect

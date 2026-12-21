@@ -15,7 +15,7 @@ describe('debug view source', () => {
     });
     const shared = await import('../shared-sources');
     const m = await import('./source');
-    shared.getCaptureSource('live'); // e.g. CaptureControls
+    shared.getCaptureSource('live'); // e.g. the iPhone panel
     const view = m.getDebugSource()!;
     expect(m.getDebugSource()).toBe(view);
     const got: string[] = [];

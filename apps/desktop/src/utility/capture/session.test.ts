@@ -347,6 +347,15 @@ describe('CaptureSession', () => {
     expect(statusCaptureSession(r.session).target).toBeNull();
   });
 
+  it('disconnect clears the last link error (decision 0042 §2: no header alert after it)', async () => {
+    const r = rig();
+    connectCaptureSession(r.session, { kind: 'tcp', host: 'h', port: 1 });
+    await until(() => statusCaptureSession(r.session).state === 'connected');
+    r.session.lastError = 'h:1: link closed';
+    disconnectCaptureSession(r.session);
+    expect(statusCaptureSession(r.session).lastError).toBeNull();
+  });
+
   it('a new connect() replaces the previous target', async () => {
     const r = rig();
     connectCaptureSession(r.session, { kind: 'tcp', host: 'a', port: 1 });

@@ -184,6 +184,33 @@ export function watchdogMsFromEnv(env: NodeJS.ProcessEnv, isPackaged: boolean): 
 }
 
 /** After ready: the scheme handler, `scripts:begin` and the watcher. `output()` = the window. */
+/**
+ * SC04: the project's `settings.modules` as written (undefined when there is no project.json).
+ * Throws, with the reason logged, when project.json is unreadable or unusable (every plugin on).
+ */
+export async function readProjectModules(
+  root: string,
+  log: (line: string) => void,
+): Promise<unknown> {
+  let r: Awaited<ReturnType<typeof readProject>>;
+  try {
+    r = await readProject(root);
+  } catch (e) {
+    // no project.json is a normal project (every plugin on); any other failure is reported
+    if ((e as NodeJS.ErrnoException)?.code === 'ENOENT') return undefined;
+    const reason = e instanceof Error ? e.message : String(e);
+    log(`[scripts] project.json could not be read: ${reason}`);
+    throw new Error(`project.json could not be read (${reason}): every plugin stays on`, {
+      cause: e,
+    });
+  }
+  if (!r.ok) {
+    log(`[scripts] project.json is unusable: ${r.problem}`);
+    throw new Error(`project.json is unusable (${r.problem}): every plugin stays on`);
+  }
+  return r.project.settings['modules'];
+}
+
 export function installScripts(
   root: () => string,
   output: () => BrowserWindow | null,
@@ -192,6 +219,8 @@ export function installScripts(
   safety?: ScriptSafetyDeps,
   /** SB06: hands a project script to the OS's default app (e2e builds record the path). */
   openFile?: (abs: string) => Promise<void> | void,
+  /** Decision 0042 §5: each read of `settings.modules` (undefined: absent / unusable, all on). */
+  onModuleConfig?: (raw: unknown) => void,
 ): { server: ScriptServer; dispose: () => void; safety: ScriptSafety | null } {
   const server = createScriptServer(root);
   protocol.handle(SCRIPT_SCHEME, (req) => {
@@ -228,23 +257,14 @@ export function installScripts(
     ipcMain,
     CHANNELS.scriptsModuleConfig,
     async (): Promise<unknown> => {
-      let r: Awaited<ReturnType<typeof readProject>>;
       try {
-        r = await readProject(root());
+        const raw = await readProjectModules(root(), log);
+        onModuleConfig?.(raw);
+        return raw;
       } catch (e) {
-        // no project.json is a normal project (every plugin on); any other failure is reported
-        if ((e as NodeJS.ErrnoException)?.code === 'ENOENT') return undefined;
-        const reason = e instanceof Error ? e.message : String(e);
-        log(`[scripts] project.json could not be read: ${reason}`);
-        throw new Error(`project.json could not be read (${reason}): every plugin stays on`, {
-          cause: e,
-        });
+        onModuleConfig?.(undefined);
+        throw e;
       }
-      if (!r.ok) {
-        log(`[scripts] project.json is unusable: ${r.problem}`);
-        throw new Error(`project.json is unusable (${r.problem}): every plugin stays on`);
-      }
-      return r.project.settings['modules'];
     },
     ['output'],
   );

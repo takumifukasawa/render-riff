@@ -2,7 +2,7 @@
 //  - below 1000 px the Production side panels are a labelled rail + a resizable drawer, with one
 //    console line under the dock; crossing the breakpoint does not remount the code editor
 //  - the overflow guard (the 4a regression): at 760 x 900 and 1440 x 900, in both layouts, no
-//    header / deck / inspector / capture bar / function tabs / rail / drawer overflows
+//    header / deck / inspector / function tabs / rail / drawer overflows (decision 0042: no capture bar)
 //    horizontally, every visible control lies inside its area and the window and no control runs
 //    under another; every rail panel opens
 //  - tabs can be closed; Window > Panels (driven through Electron's Menu, not OS clicks) brings a
@@ -77,6 +77,7 @@ const AREAS: Record<string, string> = {
   deck: '[data-testid="show-deck"]',
   inspector: '[data-slot="inspector"]',
   settings: '[data-slot="settings"]',
+  // decision 0042: the capture bar is gone (found 0 everywhere); its controls are the iPhone panel's
   capture: '[data-slot="capture-controls"]',
   tabs: '[data-slot="function-tabs"]',
   rail: '[data-testid="panel-rail"]',
@@ -84,7 +85,7 @@ const AREAS: Record<string, string> = {
   // V01: the error strip (under the header) and the narrow window's console line
   strip: '[data-slot="status"]',
   console: '[data-testid="console-status"]',
-  // U08: the Source panel (input, clip playback, recordings)
+  // U08 / decision 0042: the iPhone panel (link, Record, input, clip playback, recordings)
   source: '[data-slot="source-panel"]',
 };
 
@@ -210,7 +211,7 @@ const RAIL_CONTENT: Record<string, string> = {
 const RAIL_LABEL: Record<string, string> = {
   project: 'Project',
   hierarchy: 'Hierarchy',
-  source: 'Source',
+  source: 'iPhone',
   inspector: 'Inspector',
   settings: 'Settings',
   console: 'Console',
@@ -262,7 +263,7 @@ test('narrow Production: labelled rail + resizable drawer + one console line; th
     for (const t of [
       'Project',
       'Hierarchy',
-      'Source',
+      'iPhone',
       'Inspector',
       'Settings',
       'Console',
@@ -381,7 +382,7 @@ test('overflow guard: 760 x 900 and 1440 x 900, both layouts, nothing overflows 
       await setEditorSize(hook, size);
       const at = `${size.width} x ${size.height}`;
 
-      // Show: header, code (function tabs, capture bar) over the deck
+      // Show: header, code (function tabs) over the deck
       await toLayout(editor, 'show');
       await expect.poll(() => narrowState(editor)).toBe('off');
       await expect(editor.locator('[data-testid="show-deck"]')).toBeVisible();
@@ -392,7 +393,7 @@ test('overflow guard: 760 x 900 and 1440 x 900, both layouts, nothing overflows 
           found: {
             header: 1,
             deck: 1,
-            capture: 1,
+            capture: 0,
             tabs: 1,
             inspector: 0,
             rail: 0,
@@ -410,7 +411,7 @@ test('overflow guard: 760 x 900 and 1440 x 900, both layouts, nothing overflows 
           .poll(() => overflow(editor), { message: `Production ${at}` })
           .toMatchObject({
             problems: [],
-            found: { header: 1, capture: 1, tabs: 1, rail: 1, drawer: 0, strip: 1, console: 1 },
+            found: { header: 1, capture: 0, tabs: 1, rail: 1, drawer: 0, strip: 1, console: 1 },
           });
         // every side panel is reachable from the rail, and fits in the drawer
         for (const [id, content] of Object.entries(RAIL_CONTENT)) {
@@ -441,7 +442,7 @@ test('overflow guard: 760 x 900 and 1440 x 900, both layouts, nothing overflows 
               found: {
                 header: 1,
                 settings: 1,
-                capture: 1,
+                capture: 0,
                 tabs: 1,
                 rail: 0,
                 strip: 1,
@@ -451,10 +452,10 @@ test('overflow guard: 760 x 900 and 1440 x 900, both layouts, nothing overflows 
         );
         await openInspector(editor);
         if (shot) await editor.screenshot({ path: join(shot, `u07-production-${size.width}.png`) });
-        // U08: the Source panel in its tab of the left group (220 px) fits too
-        await activateTab(editor, 'Source');
+        // U08: the iPhone panel in its tab of the left group (220 px) fits too
+        await activateTab(editor, 'iPhone');
         await expect
-          .poll(() => overflow(editor), { message: `Production ${at}, Source` })
+          .poll(() => overflow(editor), { message: `Production ${at}, iPhone` })
           .toMatchObject({ problems: [], found: { source: 1 } });
         await activateTab(editor, 'Project');
       }

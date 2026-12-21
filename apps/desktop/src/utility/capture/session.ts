@@ -235,6 +235,8 @@ export function disconnectCaptureSession(self: CaptureSession): void {
   teardownCaptureSession(self);
   self.target = null;
   self.gen++;
+  // decision 0042 §2: a link the user dropped is not a problem; the last failure goes with it
+  self.lastError = null;
   setStateCaptureSession(self, 'idle', true);
 }
 

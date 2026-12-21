@@ -45,9 +45,9 @@ test('F5 switches Show <-> Production; the code editor is not remounted', async 
   await expect(editor.locator('.cm-editor[data-u02="1"]')).toBeVisible();
   await expect(editor.locator('.cm-editor')).toHaveCount(1);
   expect(await editor.locator('.cm-content').textContent()).toBe(text);
-  // the inspector and the capture bar (under the code) are live
+  // the inspector is live; decision 0042: no capture bar under the code (Record is in the iPhone panel)
   await expect(editor.locator('[data-slot="inspector"]')).toBeVisible();
-  await expect(editor.locator('[data-slot="capture-controls"]')).toBeVisible();
+  await expect(editor.locator('[data-slot="capture-controls"]')).toHaveCount(0);
   // the stage's overlay / split toggle still works inside the Code panel
   const stage = () => editor.locator('[data-layout]').getAttribute('data-layout');
   const before = await stage();

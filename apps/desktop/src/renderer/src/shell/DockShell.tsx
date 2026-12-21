@@ -65,6 +65,7 @@ import {
   savedDockUsable,
   savedPanelIds,
   tabsOf,
+  withoutPanels,
   type LayoutTree,
   type TabsNode,
 } from './layouts';
@@ -237,14 +238,21 @@ export function loadDock(
   reg: PanelRegistry,
   log: (msg: string) => void = (m) => console.warn(m),
   closed: readonly string[] = [],
+  /** Decision 0042: panels of plugins that are off (taken out of a saved dock, not placed). */
+  hidden: readonly string[] = [],
 ): 'saved' | 'default' {
+  const tree = withoutPanels(DEFAULT_LAYOUTS[name], hidden);
   if (saved) {
     const ids = savedPanelIds(saved);
     const known = (id: string) => findPanel(reg, id) !== undefined;
-    if (savedDockUsable(ids, DEFAULT_LAYOUTS[name], known, closed)) {
+    if (savedDockUsable(ids, tree, known, closed)) {
       try {
         api.fromJSON(saved as unknown as SerializedDockview);
-        migrateDock(api, DEFAULT_LAYOUTS[name], ids ?? [], closed, reg);
+        for (const id of hidden) {
+          const p = api.getPanel(id);
+          if (p) api.removePanel(p);
+        }
+        migrateDock(api, tree, ids ?? [], closed, reg);
         return 'saved';
       } catch (e) {
         log(
@@ -255,7 +263,7 @@ export function loadDock(
       log(`[ui-layout] saved ${name} layout names unknown panels or lacks one, using the default`);
     }
   }
-  buildTree(api, DEFAULT_LAYOUTS[name], reg);
+  buildTree(api, tree, reg);
   return 'default';
 }
 
@@ -344,10 +352,12 @@ const DRAWER_ID = 'rr-panel-drawer';
 /** The narrow window's labelled rail (U07): one full-word button per side panel. */
 function Rail({
   reg,
+  hidden,
   open,
   onPick,
 }: {
   reg: PanelRegistry;
+  hidden: readonly string[];
   open: string | null;
   onPick: (id: string) => void;
 }) {
@@ -358,7 +368,7 @@ function Rail({
       className="bg-vj-panel border-vj-panel-border flex shrink-0 flex-col gap-1 overflow-y-auto border-r p-1"
       style={{ width: RAIL_WIDTH }}
     >
-      {RAIL_PANELS.map((id) => {
+      {RAIL_PANELS.filter((id) => !hidden.includes(id)).map((id) => {
         const on = open === id;
         return (
           <Button
@@ -456,11 +466,26 @@ export type DockShellProps = {
   onChange: (layout: UiLayoutName, dock: DockJson, closed: string[]) => void;
   /** U07: command `panel.show` needs the other layout (e.g. the deck asked for in Production). */
   onLayout?: (layout: UiLayoutName) => void;
+  /**
+   * Decision 0042: the panels of plugins that are off: not in the dock, the rail or `panel.show`.
+   * A change rebuilds the dock (a saved dock keeps the user's arrangement of the rest).
+   */
+  hidden?: readonly string[];
 };
 
 type Shown = { layout: UiLayoutName; rail: boolean };
 
-export function DockShell({ registry, layout, docks, closed, onChange, onLayout }: DockShellProps) {
+const NO_HIDDEN: readonly string[] = [];
+
+export function DockShell({
+  registry,
+  layout,
+  docks,
+  closed,
+  onChange,
+  onLayout,
+  hidden = NO_HIDDEN,
+}: DockShellProps) {
   const panels = listPanels(registry);
   // one kept-alive host element per panel id (created once, never replaced)
   const [hosts] = useState(() => new Map<string, HTMLDivElement>());
@@ -476,16 +501,23 @@ export function DockShell({ registry, layout, docks, closed, onChange, onLayout 
   const width = useWindowWidth();
   const narrow = isNarrowWidth(width);
   const rail = usesRail(layout, narrow);
-  const [drawer, setDrawer] = useState<string | null>(null);
+  const [drawerPick, setDrawer] = useState<string | null>(null);
+  // decision 0042: the drawer of a panel that went away is closed
+  const drawer = drawerPick && !hidden.includes(drawerPick) ? drawerPick : null;
   const [drawerWidth, setDrawerWidth] = useState(DRAWER_DEFAULT);
   const shownDrawerWidth = clampDrawerWidth(drawerWidth, width, RAIL_WIDTH);
 
-  const latest = useRef({ layout, rail, docks, closed, onChange, onLayout, registry });
+  const latest = useRef({ layout, rail, docks, closed, onChange, onLayout, registry, hidden });
   useEffect(() => {
-    latest.current = { layout, rail, docks, closed, onChange, onLayout, registry };
+    latest.current = { layout, rail, docks, closed, onChange, onLayout, registry, hidden };
   });
+  /** The tree the dock shows now: the layout's (or the narrow one) without the hidden panels. */
+  const shownTree = (name: UiLayoutName, withRail: boolean) =>
+    withoutPanels(dockTree(name, withRail), latest.current.hidden);
   const apiRef = useRef<DockviewApi | null>(null);
   const shown = useRef<Shown | null>(null);
+  /** The hidden panels the dock was last built with (decision 0042: a change rebuilds it). */
+  const shownHidden = useRef('');
   const loading = useRef(false);
   /**
    * The root element: `data-dock-shown` names the dock tree actually built (set by `show`, which
@@ -512,11 +544,13 @@ export function DockShell({ registry, layout, docks, closed, onChange, onLayout 
   };
 
   const show = (api: DockviewApi, name: UiLayoutName, withRail: boolean) => {
+    shownHidden.current = latest.current.hidden.join(',');
     loading.current = true;
     try {
       const l = latest.current;
-      if (withRail) buildTree(api, dockTree(name, true), l.registry);
-      else loadDock(api, name, l.docks[name], l.registry, undefined, l.closed?.[name] ?? []);
+      if (withRail) buildTree(api, shownTree(name, true), l.registry);
+      else
+        loadDock(api, name, l.docks[name], l.registry, undefined, l.closed?.[name] ?? [], l.hidden);
     } finally {
       loading.current = false;
     }
@@ -528,12 +562,13 @@ export function DockShell({ registry, layout, docks, closed, onChange, onLayout 
   /** Shows `id` where the current view has it: the drawer (rail panels when narrow) or the dock. */
   const reveal = (id: string) => {
     const l = latest.current;
+    if (l.hidden.includes(id)) return;
     if (l.rail && RAIL_PANELS.includes(id)) {
       setDrawer(id);
       return;
     }
     const api = apiRef.current;
-    if (api) revealInDock(api, dockTree(l.layout, l.rail), id, l.registry);
+    if (api) revealInDock(api, shownTree(l.layout, l.rail), id, l.registry);
   };
 
   useCommand(
@@ -542,6 +577,8 @@ export function DockShell({ registry, layout, docks, closed, onChange, onLayout 
     (args) => {
       const id = (args as { id?: unknown } | undefined)?.id;
       if (typeof id !== 'string' || !findPanel(latest.current.registry, id)) return;
+      // decision 0042: a plugin that is off has no panel to show
+      if (latest.current.hidden.includes(id)) return;
       const target = layoutForPanel(latest.current.layout, id);
       // P404: Play brings the Game view tab forward only where it is (never switches the layout:
       // pressing Play in Show must not leave Show)
@@ -585,7 +622,11 @@ export function DockShell({ registry, layout, docks, closed, onChange, onLayout 
       if (loading.current || !s || s.rail) return;
       const dock = e.api.toJSON() as unknown as DockJson;
       const ids = e.api.panels.map((p) => p.id);
-      latest.current.onChange(s.layout, dock, closedPanels(DEFAULT_LAYOUTS[s.layout], ids));
+      const l = latest.current;
+      // decision 0042: a hidden plugin panel the user had closed stays closed for when it is back
+      const keep = (l.closed?.[s.layout] ?? []).filter((id) => l.hidden.includes(id));
+      const tree = withoutPanels(DEFAULT_LAYOUTS[s.layout], l.hidden);
+      l.onChange(s.layout, dock, [...closedPanels(tree, ids), ...keep]);
     };
     e.api.onDidLayoutChange(save);
     // a tab click inside a group changes no layout, but the active tab is part of the saved state
@@ -605,13 +646,14 @@ export function DockShell({ registry, layout, docks, closed, onChange, onLayout 
     const api = apiRef.current;
     if (!api) return;
     const s = shown.current;
-    if (!s || s.layout !== layout || s.rail !== rail) show(api, layout, rail);
+    if (!s || s.layout !== layout || s.rail !== rail || shownHidden.current !== hidden.join(','))
+      show(api, layout, rail);
     const id = pending.current;
     if (id && layoutForPanel(layout, id) === layout) {
       pending.current = null;
       reveal(id);
     }
-  }, [layout, rail]);
+  }, [layout, rail, hidden]);
 
   // TB7c: the drawer (narrow rail) opening / closing changes presence too
   useEffect(() => {
@@ -643,6 +685,7 @@ export function DockShell({ registry, layout, docks, closed, onChange, onLayout 
         {rail && (
           <Rail
             reg={registry}
+            hidden={hidden}
             open={drawer}
             onPick={(id) => setDrawer(drawer === id ? null : id)}
           />

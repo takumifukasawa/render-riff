@@ -50,6 +50,18 @@ export function createProjectApi(ipc: IpcRenderer): ProjectApi {
         ipc.removeListener(CHANNELS.projectRecentChanged, listener);
       };
     },
+    modules: {
+      inactive: () => ipc.invoke(CHANNELS.modulesInactive) as Promise<string[]>,
+      onInactiveChanged: (cb) => {
+        const listener = (_e: unknown, list: unknown) => {
+          if (Array.isArray(list) && list.every((n) => typeof n === 'string')) cb(list);
+        };
+        ipc.on(CHANNELS.modulesInactiveChanged, listener);
+        return () => {
+          ipc.removeListener(CHANNELS.modulesInactiveChanged, listener);
+        };
+      },
+    },
     files: createProjectFilesApi(ipc),
     look: {
       get: () => ipc.invoke(CHANNELS.projectLookGet) as Promise<Look>,

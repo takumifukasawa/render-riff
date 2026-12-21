@@ -161,6 +161,13 @@ export const CHANNELS = {
    * fresh from the file before each script load (`undefined`: none / unusable). Output only.
    */
   scriptsModuleConfig: 'scripts:module-config',
+  /**
+   * Decision 0042 §5: the modules that are not active (project.json `settings.modules`, main's
+   * module gate). editor -> main `modules:inactive` (invoke: now); main -> editor
+   * `modules:inactive-changed` (push, on a change). Editor only.
+   */
+  modulesInactive: 'modules:inactive',
+  modulesInactiveChanged: 'modules:inactive-changed',
   scriptsChanged: 'scripts:changed',
   /**
    * SB05: output -> main `scripts:heartbeat` (send, every second: `{live}`, main's watchdog).
