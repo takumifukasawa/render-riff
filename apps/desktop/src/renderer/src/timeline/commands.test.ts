@@ -125,6 +125,8 @@ describe('timeline edit commands (TB5)', () => {
         'pasteClip',
         'trimClipStart',
         'trimClipEnd',
+        'setClipSpeed', // LS3
+        'setClipLoop',
         'addTrack', // AT4
         'addTrackToRow',
         'addEventTrack', // CA7

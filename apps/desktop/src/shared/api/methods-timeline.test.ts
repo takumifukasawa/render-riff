@@ -54,4 +54,12 @@ describe('timeline methods in the catalogue (TL10)', () => {
     expect(summary).toContain('{ok, file, track, clip?, keys: [{clip, curve, tick}]}');
     for (const r of ['multi-track', 'kind-mismatch', 'overlap']) expect(summary).toContain(r);
   });
+  it('LS3: apply states the clip speed / loop fields, the refusal and the commands', () => {
+    const summary = table.get('timeline.apply')!.summary;
+    expect(summary).toContain('u = r * speed');
+    expect(summary).toContain('loop {ticks}');
+    expect(summary).toContain('refusal retimed');
+    for (const c of ['timeline.setClipSpeed', 'timeline.setClipLoop']) expect(summary).toContain(c);
+    expect(summary).toContain('{ok, file, track, clipId, speed, loop: ticks | null, duration}');
+  });
 });

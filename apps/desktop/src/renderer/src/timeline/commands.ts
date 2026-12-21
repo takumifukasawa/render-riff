@@ -78,6 +78,7 @@ import {
 } from './clip-commands';
 import { audioCommands } from './commands-audio';
 import { tempoCommands } from './commands-tempo';
+import { clipTimeCommands } from './commands-clip-time';
 import {
   createMarkerClipboardStore,
   editorMarkerClipboard,
@@ -712,6 +713,7 @@ export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
       clipboard,
       onCopy: onCopy.clip,
     }),
+    ...clipTimeCommands({ docs: deps.docs, panel: deps.panel, focused: deps.focused }),
     ...tempoCommands({ docs: deps.docs, panel: deps.panel }),
     ...audioCommands({ docs: deps.docs, panel: deps.panel }),
     ...markerCommands({
