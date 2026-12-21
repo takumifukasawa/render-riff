@@ -12,7 +12,7 @@
  *     sampleMotion(id) }. Editor switching between lanes is T309.
  */
 import type { AppVfxLayer as VfxLayer } from './vfx-layer';
-import { appLaneConfig } from './vfx-layer';
+import { editorLaneEffects } from './vfx-layer';
 import { setParamAny } from '@render-riff/params';
 import {
   laneIdsVfxLayer,
@@ -43,9 +43,9 @@ export const VFX_ANY_ON = Object.values(VFX_ON).some(Boolean);
 const TEST_HOOKS =
   import.meta.env.VITE_RENDER_RIFF_TEST_HOOKS === '1' ||
   import.meta.env.VITE_RENDER_RIFF_SELFTEST === '1';
-/** Initial Throttle per lane index, following lanes.config.json order. */
-export const VFX_INITIAL_THROTTLE: readonly number[] = appLaneConfig().lanes.map((l) =>
-  VFX_ON[l.effect] ? 1 : 0,
+/** Initial Throttle by effect id (G1d: every lane that runs the effect; dev flags). */
+export const VFX_INITIAL_THROTTLE: Readonly<Record<string, number>> = Object.fromEntries(
+  editorLaneEffects().lanes.map((l) => [l.effect, VFX_ON[l.effect] ? 1 : 0]),
 );
 /**
  * R413 (review 4b A5): a build that can install the dev hook at all. Static (Vite replaces both

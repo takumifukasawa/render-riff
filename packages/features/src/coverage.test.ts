@@ -10,19 +10,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCoreRegistry } from '@render-riff/scene';
 import { describe, expect, it } from 'vitest';
-import { LANE_EFFECTS, SLOT_IDS } from './catalogue';
+import { SLOT_IDS } from './catalogue';
 import { CORE_COMPONENT_TYPES, featureCoverageProblems, type CoverageInput } from './coverage';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../../..');
-const LANES_CONFIG = 'apps/desktop/src/shared/lanes.config.json';
 const EFFECTS_DIR = 'packages/vfx/src/effects';
-
-function appLaneEffects(): string[] {
-  const json = JSON.parse(readFileSync(join(REPO, LANES_CONFIG), 'utf8')) as {
-    lanes: { effect: string }[];
-  };
-  return json.lanes.map((l) => l.effect);
-}
 
 /** The module types of every built-in effect file (`<id>.vfx.json`, schema v2 stacks). */
 function effectFileModules(): string[] {
@@ -54,10 +46,6 @@ describe('feature coverage (C8)', () => {
   it("the core component types, the effect files' modules and the slots are covered", () => {
     expect(effectFileModules().length).toBeGreaterThan(10);
     expect(featureCoverageProblems(real())).toEqual([]);
-  });
-
-  it('the catalogue lists the effects of lanes.config.json', () => {
-    expect([...LANE_EFFECTS]).toEqual(appLaneEffects());
   });
 
   it('core types name the features that give them meaning', () => {

@@ -14,6 +14,8 @@ vi.mock('@render-riff/vfx', async (importActual) => {
   return {
     ...actual,
     laneIdsVfxLayer: (p: unknown) => fake(p).ids,
+    // lane id = effect id in these fakes (one lane per effect)
+    lanesOfEffectVfxLayer: (p: unknown, effect: string) => fake(p).ids.filter((i) => i === effect),
     updateSourceVfxLayer: (p: unknown, id: string) => fake(p).src.get(id) ?? '',
     applyUpdateVfxLayer: (p: unknown, id: string, glsl: string) => fake(p).applyUpdate(id, glsl),
   };

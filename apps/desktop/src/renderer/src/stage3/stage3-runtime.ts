@@ -33,7 +33,6 @@ import {
   clearBurstsVfxLayer,
   captureLiveVfxLayer,
   statsFreeParticlesPass,
-  paramSetsVfxLayer,
   laneIdsVfxLayer,
   paramsVfxLayer,
   statsVfxLayer,
@@ -69,7 +68,21 @@ import type { OrientationMode } from './camera/pose-orientation';
 import { setActiveFieldPass } from './field/active-field';
 import { createAppField, type FieldAction } from './field/field';
 import { installStage3TestHook, STAGE3_TEST_HOOK } from './test-hook';
-import { setActiveVfxLayer } from './vfx/active-layer';
+import {
+  effectDefForLane,
+  laneAddedVfx,
+  onLaneEffectSeeded,
+  seedLaneEffect,
+  setActiveVfxLayer,
+} from './vfx/active-layer';
+import { loadEffectFile } from './vfx/lane-effects';
+import {
+  createSceneLanes,
+  laneInstancesFor,
+  sceneVfxInstances,
+  syncSceneLanes,
+  type SceneLanes,
+} from './vfx/scene-lanes';
 import { installVfxDevHook, VFX_FREE_ON, VFX_INITIAL_THROTTLE } from './vfx/dev';
 import { laneControlSpecs } from './vfx/lane-controls';
 import {
@@ -211,13 +224,22 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   const { canvas, engine } = d;
   // Shared GPU buffers between passes (T308 contract): the field provides, lanes / debug read.
   const shared = createSharedResourceRegistry();
+  // G1d: one lane per scene entity that runs an effect file (lane id = entity id)
+  const wantLanes = sceneVfxInstances(d.scene?.());
+  const initialLanes = laneInstancesFor(wantLanes, effectDefForLane).instances;
+  const effectOfLane = new Map(initialLanes.map((i) => [i.id, i.def.id]));
+  const laneEffect = (laneId: string) =>
+    sceneLanes?.effectOf.get(laneId) ?? effectOfLane.get(laneId) ?? laneId;
+  let sceneLanes: SceneLanes | null = null;
   const layer = createAppVfxLayer({
+    instances: initialLanes,
+    effectOf: laneEffect,
     compile: d.compile,
     midiSlots: d.midiSlots,
-    initialThrottle: VFX_INITIAL_THROTTLE,
+    initialThrottle: initialLanes.map((i) => VFX_INITIAL_THROTTLE[i.def.id] ?? 0),
     shared,
     // Lane `update` diagnostics belong to that lane's editable function (editor switcher).
-    onDiagnostics: (laneId, list) => d.onDiagnostics(laneFunctionId(laneId), list),
+    onDiagnostics: (laneId, list) => d.onDiagnostics(laneFunctionId(laneEffect(laneId)), list),
     deferred: true, // T414: the Voxels are lit through the G-buffer
   });
   // The editor applies lane edits through this layer; saved lane sources go live on open.
@@ -290,7 +312,36 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   registerParamSet(params, c.lighting); // T414 `lighting.*`
   registerParamSet(params, c.shadowParams); // T415 `shadow.*`
   registerParamSet(params, c.sdfParams); // T416 `sdf.*`
-  for (const s of paramSetsVfxLayer(layer)) registerParamSet(params, s);
+  sceneLanes = createSceneLanes(
+    layer,
+    {
+      defFor: effectDefForLane,
+      register: (set) => registerParamSet(params, set),
+      added: laneAddedVfx,
+      missing: (effect) => {
+        if (requestedEffects.has(effect) || !d.sketch) return;
+        requestedEffects.add(effect);
+        void loadEffectFile(d.sketch.load.bind(d.sketch), effect, seedLaneEffect);
+      },
+    },
+    (id) => paramsVfxLayer(layer, id),
+  );
+  const requestedEffects = new Set<string>();
+  let lanesRevision: number | null = null;
+  const unSeeded = onLaneEffectSeeded(() => (lanesRevision = null));
+  // G1d: the lanes follow the scene (checked once per frame, on the scene mirror's revision)
+  c.passes.add({
+    name: 'vfx-scene-lanes',
+    slot: 'opaque',
+    prepare: () => {
+      const src = d.scene?.() ?? null;
+      const rev = src ? src.revision : -1;
+      if (rev === lanesRevision || !sceneLanes) return;
+      lanesRevision = rev;
+      syncSceneLanes(sceneLanes, layer, sceneVfxInstances(src));
+    },
+    encode: () => {},
+  });
   registerParamSet(params, fieldCtl.pass.params);
   registerParamSet(params, free.params);
   // Host post chain (`bloom.*`, `tonemap.*`, T407): MIDI-bindable from this view's targets too.
@@ -451,6 +502,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
       cam.dispose();
       setFreeParticlesPausedEngine(engine, false);
       unHook();
+      unSeeded();
       unStage3Hook();
     },
   };

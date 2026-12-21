@@ -14,7 +14,7 @@ import {
   type FunctionRoute,
 } from '../editor/functions/app-functions';
 import { applyFieldUpdate, seedFieldSource } from './field/active-field';
-import { appLaneConfig } from '../../../shared/lane-config';
+import { editorLaneEffects } from '../../../shared/lane-config';
 import { applyLaneUpdate, seedLaneEffect, seedLaneSource } from './vfx/active-layer';
 import { loadLaneEffectFiles } from './vfx/lane-effects';
 
@@ -57,7 +57,7 @@ export async function loadFieldSource(api: SketchApi | undefined) {
  * to the running layer, so a saved lane edit is live as soon as the stage-3 view opens. G0d: also
  * every lane's effect file `vfx/<id>.vfx.json` (copied from the built-in when missing).
  */
-export async function loadLaneSources(api: SketchApi | undefined, config = appLaneConfig()) {
+export async function loadLaneSources(api: SketchApi | undefined, config = editorLaneEffects()) {
   if (!api) return;
   await loadLaneEffectFiles(api.load.bind(api), config, seedLaneEffect);
   await loadFunctionFiles(api);

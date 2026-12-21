@@ -42,7 +42,7 @@ import {
   type RenamedItem,
 } from '../../../../shared/project-rename-refs';
 import type { ApplyOutcome } from '../../live/apply-controller';
-import { appLaneConfig } from '../../../../shared/lane-config';
+import { editorLaneEffects } from '../../../../shared/lane-config';
 import {
   FunctionRegistry,
   type EditableFunction,
@@ -320,7 +320,10 @@ export function fixedFunctionFiles(registry: FunctionRegistry): FunctionFiles {
 }
 
 /** One function per configured lane (with its mapped file). */
-export function laneFunctions(config = appLaneConfig(), route?: FunctionRoute): EditableFunction[] {
+export function laneFunctions(
+  config = editorLaneEffects(),
+  route?: FunctionRoute,
+): EditableFunction[] {
   return config.lanes.map((entry) => {
     const e = laneEffectInfo(entry);
     return mappedFunction(laneFunction(e.id, e.name, e.update, route));
@@ -345,7 +348,7 @@ export function createAppFunctionRegistry(free: FreeFunction): FunctionRegistry 
     fresh,
     route ? { ...freeFn, apply: (text) => route(FREE_PARTICLES_FUNCTION_ID, text) } : freeFn,
   );
-  for (const entry of appLaneConfig().lanes) {
+  for (const entry of editorLaneEffects().lanes) {
     const e = laneEffectInfo(entry);
     registerFixed(fresh, laneFunction(e.id, e.name, e.update, route));
   }

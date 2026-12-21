@@ -12,6 +12,7 @@ import {
   BUILTIN_EFFECTS,
   VFX_EFFECTS_DIR,
   builtinEffectFile,
+  effectFileName,
   parseEffectFile,
   type EffectDef,
 } from '@render-riff/vfx';
@@ -41,6 +42,40 @@ export async function loadLaneEffectFiles(
       else warn(`[vfx] ${r.errors.join('\n')}\n(lane ${effect} keeps the built-in effect)`);
     }),
   );
+}
+
+/**
+ * G1d: read the project's effect file `vfx/<name>.vfx.json` for a scene entity that names an
+ * effect that is not a built-in (a user effect: never created here). `seed` gets the definition;
+ * a missing or invalid file is a warning (the entity runs no lane).
+ */
+export async function loadEffectFile(
+  load: SketchApi['load'],
+  name: string,
+  seed: (effectId: string, def: EffectDef) => void,
+  warn: (msg: string) => void = (m) => console.warn(m),
+): Promise<boolean> {
+  let file: string;
+  try {
+    file = effectFileName(name);
+  } catch (e) {
+    warn(`[vfx] particles lane "${name}": ${String(e)} (no lane for it)`);
+    return false;
+  }
+  let text: string;
+  try {
+    text = await load(VFX_EFFECTS_DIR, file);
+  } catch (e) {
+    warn(`[vfx] cannot read ${VFX_EFFECTS_DIR}/${file}: ${String(e)} (no lane for it)`);
+    return false;
+  }
+  const r = parseEffectFile(file, text);
+  if (!r.ok) {
+    warn(`[vfx] ${r.errors.join('\n')}\n(no lane for effect ${name})`);
+    return false;
+  }
+  seed(name, r.def);
+  return true;
 }
 
 const withoutUserUpdate = (def: EffectDef): string =>

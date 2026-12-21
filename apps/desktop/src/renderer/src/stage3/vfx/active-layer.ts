@@ -9,7 +9,8 @@ import type { ApplyOutcome } from '../../live/apply-controller';
 import { isFailedApplyStatus } from '../../live/apply-metrics';
 import type { AppVfxLayer } from './vfx-layer';
 import {
-  laneIdsVfxLayer,
+  BUILTIN_EFFECTS,
+  lanesOfEffectVfxLayer,
   updateSourceVfxLayer,
   applyUpdateVfxLayer,
   rebuildLaneVfxLayer,
@@ -17,33 +18,73 @@ import {
 } from '@render-riff/vfx';
 import { effectDiffersFromBuiltin } from './lane-effects';
 
+// G1d: lanes are scene entities (lane id = entity id); the editor's `update` text and the effect
+// file are per EFFECT and go to every lane that runs it. The maps below are keyed by effect id.
 let layer: AppVfxLayer | null = null;
-/** Latest text per lane (id = lane id) applied or queued from the editor. */
+/** Latest text per effect applied or queued from the editor. */
 const sources = new Map<string, string>();
 /** R401: per lane, the last text whose apply went live. */
 const good = new Map<string, string>();
 /** Lanes whose newest `sources` text is known to have failed. */
 const failed = new Set<string>();
-/** G0d: per lane, the definition read from the project's `vfx/<id>.vfx.json`. */
+/** G0d: per effect, the definition read from the project's `vfx/<id>.vfx.json`. */
 const effects = new Map<string, EffectDef>();
+const effectListeners = new Set<(effectId: string) => void>();
 
 /**
- * Run lane `id` on the project's effect file when it differs from the built-in the layer was
+ * Run lane `laneId` on the project's effect file when it differs from the built-in the lane was
  * built from (an untouched copy needs nothing). The lane keeps its `update` source.
  */
-function applyEffect(target: AppVfxLayer, id: string, def: EffectDef): void {
-  if (!laneIdsVfxLayer(target).includes(id) || !effectDiffersFromBuiltin(def)) return;
-  const next = { ...def, userUpdate: { source: updateSourceVfxLayer(target, id) } };
-  void rebuildLaneVfxLayer(target, id, next).then((r) => {
+function applyEffectToLane(target: AppVfxLayer, laneId: string, def: EffectDef): void {
+  if (!effectDiffersFromBuiltin(def)) return;
+  const next = { ...def, userUpdate: { source: updateSourceVfxLayer(target, laneId) } };
+  void rebuildLaneVfxLayer(target, laneId, next).then((r) => {
     if (r.status === 'failed')
-      console.warn(`[vfx] vfx/${id}.vfx.json: ${r.errors.join('; ')} (the lane keeps running)`);
+      console.warn(
+        `[vfx] vfx/${def.id}.vfx.json (lane ${laneId}): ${r.errors.join('; ')} (the lane keeps running)`,
+      );
   });
 }
 
-/** G0d: lane `laneId`'s effect file, read when the view opens (applied to the running layer). */
-export function seedLaneEffect(laneId: string, def: EffectDef): void {
-  effects.set(laneId, def);
-  if (layer) applyEffect(layer, laneId, def);
+function applyEffect(target: AppVfxLayer, effectId: string, def: EffectDef): void {
+  for (const id of lanesOfEffectVfxLayer(target, effectId)) applyEffectToLane(target, id, def);
+}
+
+/** G0d: effect `effectId`'s file, read when the view opens (applied to its running lanes). */
+export function seedLaneEffect(effectId: string, def: EffectDef): void {
+  effects.set(effectId, def);
+  if (layer) applyEffect(layer, effectId, def);
+  for (const f of effectListeners) f(effectId);
+}
+
+/**
+ * G1d: the definition a new lane of effect `effectId` is built from: the built-in (a project
+ * copy that differs is applied by a rebuild, `laneAddedVfx`), else the project's effect file once
+ * read; null = not read yet (or not readable).
+ */
+export function effectDefForLane(effectId: string): EffectDef | null {
+  return BUILTIN_EFFECTS.get(effectId) ?? effects.get(effectId) ?? null;
+}
+
+/** G1d: called with an effect id each time an effect file is read (a lane may wait for it). */
+export function onLaneEffectSeeded(f: (effectId: string) => void): () => void {
+  effectListeners.add(f);
+  return () => effectListeners.delete(f);
+}
+
+/**
+ * G1d: lane `laneId` (effect `effectId`) was added to the running layer: hand it the project's
+ * effect file and the effect's `update` text, as a new layer's lanes get them.
+ */
+export function laneAddedVfx(laneId: string, effectId: string): void {
+  if (!layer) return;
+  const def = effects.get(effectId);
+  if (def && BUILTIN_EFFECTS.has(effectId)) applyEffectToLane(layer, laneId, def);
+  const latest = sources.get(effectId);
+  if (latest === undefined) return;
+  const text = startText(effectId, latest);
+  if (updateSourceVfxLayer(layer, laneId) !== text)
+    void track(effectId, text, applyUpdateVfxLayer(layer, laneId, text));
 }
 
 /** Record the outcome of applying `text` to lane `id` (ignored once a newer text replaced it). */
@@ -75,12 +116,12 @@ function startText(id: string, latest: string): string {
 export function setActiveVfxLayer(next: AppVfxLayer | null): void {
   layer = next;
   if (!next) return;
-  const ids = new Set(laneIdsVfxLayer(next));
   for (const [id, def] of effects) applyEffect(next, id, def);
-  for (const [id, latest] of sources) {
-    const text = startText(id, latest);
-    if (ids.has(id) && updateSourceVfxLayer(next, id) !== text)
-      void track(id, text, applyUpdateVfxLayer(next, id, text));
+  for (const [effectId, latest] of sources) {
+    const text = startText(effectId, latest);
+    for (const id of lanesOfEffectVfxLayer(next, effectId))
+      if (updateSourceVfxLayer(next, id) !== text)
+        void track(effectId, text, applyUpdateVfxLayer(next, id, text));
   }
 }
 
@@ -88,26 +129,33 @@ export function setActiveVfxLayer(next: AppVfxLayer | null): void {
  * A lane's saved source (read from its file when the view opens). Applied unless an edit was
  * already applied or queued from the editor this session (that one is newer).
  */
-export function seedLaneSource(laneId: string, text: string): void {
-  if (sources.has(laneId)) return;
-  sources.set(laneId, text);
-  if (
-    layer &&
-    laneIdsVfxLayer(layer).includes(laneId) &&
-    updateSourceVfxLayer(layer, laneId) !== text
-  )
-    void track(laneId, text, applyUpdateVfxLayer(layer, laneId, text));
+export function seedLaneSource(effectId: string, text: string): void {
+  if (sources.has(effectId)) return;
+  sources.set(effectId, text);
+  if (!layer) return;
+  for (const id of lanesOfEffectVfxLayer(layer, effectId))
+    if (updateSourceVfxLayer(layer, id) !== text)
+      void track(effectId, text, applyUpdateVfxLayer(layer, id, text));
 }
 
 /**
- * Apply `glsl` as lane `laneId`'s `update`. Resolves null when no layer is running (the text is
- * queued for the next one).
+ * Apply `glsl` as effect `effectId`'s `update` on every lane that runs it. Resolves with the
+ * first lane's outcome (a failure on any lane wins); null when no lane runs it (the text is
+ * queued for the next layer / lane).
  */
-export async function applyLaneUpdate(laneId: string, glsl: string): Promise<ApplyOutcome | null> {
-  sources.set(laneId, glsl);
-  failed.delete(laneId);
-  if (!layer || !laneIdsVfxLayer(layer).includes(laneId)) return null;
-  return track(laneId, glsl, applyUpdateVfxLayer(layer, laneId, glsl));
+export async function applyLaneUpdate(
+  effectId: string,
+  glsl: string,
+): Promise<ApplyOutcome | null> {
+  sources.set(effectId, glsl);
+  failed.delete(effectId);
+  const ids = layer ? lanesOfEffectVfxLayer(layer, effectId) : [];
+  if (!layer || ids.length === 0) return null;
+  const target = layer;
+  const outs = await Promise.all(
+    ids.map((id) => track(effectId, glsl, applyUpdateVfxLayer(target, id, glsl))),
+  );
+  return outs.find((o) => o && isFailedApplyStatus(o.status)) ?? outs[0] ?? null;
 }
 
 /** Test seam: forget everything. */
@@ -116,4 +164,6 @@ export function resetActiveVfxLayer(): void {
   sources.clear();
   good.clear();
   failed.clear();
+  effects.clear();
+  effectListeners.clear();
 }

@@ -219,6 +219,8 @@ describe('scene edits (SC03)', () => {
     for (const [, id] of kinds) expect(deleteEntities(store, [id])).toBe(true);
     // C401: the Main Camera comes back with its id; its Live starts empty (first usable)
     expect(deleteEntities(store, [DEFAULT_ENTITY_IDS.mainCamera])).toBe(true);
+    // G1d: the VFX lane entities of the default scene
+    expect(deleteEntities(store, ['pointcloud', 'voxels', 'trails', 'pointcloudAvoid'])).toBe(true);
     expect(store.doc.scene.entities).toHaveLength(0);
     expect(addEntity(store, 'camera', null)).toBe(DEFAULT_ENTITY_IDS.mainCamera);
     expect(roleSpecOf(byId(store.doc.scene, DEFAULT_ENTITY_IDS.mainCamera))).toMatchObject(
@@ -230,7 +232,7 @@ describe('scene edits (SC03)', () => {
       expect(addEntity(store, kind, null)).toBe(id);
       expect(byId(store.doc.scene, id)).toEqual({ ...def(id), name: label });
     }
-    expect(store.doc.undo).toHaveLength(17); // one step each
+    expect(store.doc.undo).toHaveLength(18); // one step each (G1d: + the lane entities delete)
     // a second one: a fresh (never reserved) id, a unique name, the same components
     const reserved = new Set<string>(Object.values(DEFAULT_ENTITY_IDS));
     for (const [kind, id, label] of kinds) {
