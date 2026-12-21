@@ -15,6 +15,7 @@ import {
   type ApiHandlerRegistry,
 } from '../registry';
 import { registerEditorDocumentHandlers } from './document';
+import { registerEditorGraphHandlers } from './graph';
 import { editorStatusPart, pageEditorStatusSources } from './status';
 import { registerEditorTimelineHandlers } from './timeline';
 
@@ -35,5 +36,6 @@ export function bootEditorApi(control: ControlApi | undefined = window.api?.cont
   registerCommandApiHandlers(reg, getWindowCommands(), 'editor'); // AI02 commands.list / run
   registerEditorDocumentHandlers(reg);
   registerEditorTimelineHandlers(reg); // TB3: timeline.list / get from the editor's documents
+  registerEditorGraphHandlers(reg); // F3-6: graph.get (asks the output's graph.describe per call)
   connectApiHandlerRegistry(reg, control);
 }
