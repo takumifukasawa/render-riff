@@ -116,14 +116,15 @@ test('switch between the free-particles acceleration and a lane update; both app
   // functions) takes a row from the stage.
   const focusEditor = () => editor.locator('.cm-line').first().click();
   // Dev hook of the VFX layer (stage3/vfx/dev.ts), installed with the test hooks.
+  // G2a: the lanes have no update pipeline any more; "ready" = the first lane has its GPU state.
   const laneRev = () =>
     output.evaluate(
       () =>
         (
           window as unknown as {
-            __renderRiffVfx: { stats(): { updateRevision: number | null }[] };
+            __renderRiffVfx: { stats(): { alive: number | null }[] };
           }
-        ).__renderRiffVfx.stats()[0]?.updateRevision ?? null,
+        ).__renderRiffVfx.stats()[0]?.alive ?? null,
     );
 
   // Open the stage-3 view: the PointCloud lane needs its GPU to build a pipeline.
@@ -143,14 +144,13 @@ test('switch between the free-particles acceleration and a lane update; both app
   await expect(editor).not.toContainText('* 4.0');
   expect(await f.dirty()).toEqual([FREE]);
 
-  // Apply an edit to the lane: its update pipeline is swapped (revision moves), no errors.
-  const before = await laneRev();
+  // Apply an edit to the lane: G2a: the lane update no longer runs (custom module files replace
+  // it; G2a-2 lists them here): the apply answers with a diagnostic, the text stays.
   await focusEditor();
   await page.keyboard.press('Meta+a');
   await page.keyboard.insertText(LANE_EDIT);
   await page.keyboard.press('Meta+Enter');
-  await expect.poll(laneRev, { timeout: 20_000 }).not.toBe(before);
-  expect(await f.diags(LANE)).toBe(0);
+  await expect.poll(() => f.diags(LANE), { timeout: 20_000 }).toBeGreaterThan(0);
   expect(await f.dirty()).toEqual([FREE, LANE]);
 
   // A broken lane edit: diagnostics belong to the lane, the last good pipeline keeps running.
@@ -264,7 +264,9 @@ test('every editable function applies: free-particles, each lane update, field f
       )
       .toBe('done');
     console.info(`[e2e-functions] ${id}: ${r.status} diagnostics=${r.diagnostics}`);
-    expect(r.status).toBe('applied');
+    // G2a: a lane update no longer runs (its apply says so); G2a-2 replaces it with module files
+    const lane = id.startsWith('vfx.') && id.endsWith('.update');
+    expect(r.status).toBe(lane ? 'compile-failed' : 'applied');
   }
   expect(await fieldRev()).not.toBe(fieldBefore);
 

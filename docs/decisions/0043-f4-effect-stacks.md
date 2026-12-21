@@ -98,6 +98,10 @@ void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime,
 - Output: user items renamed `vm_<id>_*`; host items (`Particle`, `Ctx`, `vfxPcg`, `ctxRand`) cut off; the kernel calls `vm_<id>_module(&pt, &ctx, lane.time, lane.dt, <args>)`. The kernel's `Particle` must have a `user: vec4f` member before a module that touches `particle.user` is spliced (the 64 B layout has none yet; G0b / G2a). `map` is the WGSL -> GLSL map in the cut WGSL's coordinates, pointing into the file (G2a adds the splice offset).
 - Warm wasm compile of one module: 0.23 ms (vitest, 2026-12-22; G-S1's spike 0.11 ms without the map and the declaration).
 
+## G2a note (2026-12-22): integration stays in the kernel
+
+The separate GLSL `update` kernel is gone. Its integration `p += v * dt` is not a module: the `post` kernel does it first, before the R416 reseed check, where the update kernel ran (same f32 expression), so a stack without any velocity module still moves its particles and the reseed timing is unchanged. A user `update()` becomes a custom module file (`velocity += update(...) * deltaTime`) in the update stack; the built-in effects' constant accelerations became the built-in `Accelerate` module (`v += a * dt`). A velocity change by a module reaches the position in the next frame (as Drag / Turbulence already did); for the two built-ins with a non-zero acceleration that is a difference of a·dt² per frame against the old kernel. Rejected: an `Integrate` module in the stack (removing it would freeze the particles), an effect-level constant acceleration field (one more schema field).
+
 ## Stack format v2 (G0b, 2026-12-22): details the implementation fixed
 
 `packages/vfx/src/schema.ts` (the module doc comment is the reference) and `blocks.ts`.
