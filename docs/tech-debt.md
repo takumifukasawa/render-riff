@@ -225,3 +225,6 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 
 ## 2026-12-22 measure-budget rows c / m / o cannot open the Scene monitor
 - `scripts/measure-budget.mjs` rows c, m and o click a `monitor-scene` toolbar button that the toolbar no longer has, so they do not measure what they claim (found by F3-7; pre-existing). Fix: open the monitor through its command (`commands.run`) or the current control, and fail the row loudly when the control is missing.
+
+## 2026-12-22 Cost of the always-on compute GPU timestamps not measured
+- F3 / E2EFIX time every compute phase with timestampWrites every frame, panel open or not. F3R tried measure-budget row a with and without the timers (5 pairs) but the machine load was 16-87, so the result is noise (`docs/plans/active/f3-render-graph-view.md` perf section has the steps). Re-measure on a quiet machine (load < 4) with a temporary no-timer build; if the cost shows, time compute only while the Render Graph panel or graph.get asks.
