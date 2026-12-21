@@ -24,7 +24,7 @@ import type { Command, CommandSource } from '../commands/registry';
 import { ticksPerFrame, type DocOp } from '@render-riff/timeline';
 import type { KeyPanelContext, TimelinePanelHandle } from './commands-panel';
 import { editTimelineDoc, timelineDoc, type TimelineDocs } from './docs';
-import { findClipTrack, type KeyRef } from './gesture-refs';
+import { findClipTrack, resolveKeyRef, type KeyRef } from './gesture-refs';
 import {
   copyKeys,
   duplicateKeysOps,
@@ -128,9 +128,8 @@ const SPECS: Record<KeyClipKind, { id: string; title: string; args: ReturnType<t
       track: TRACK_PROP,
       tick: {
         type: 'number',
-        minimum: 0,
         description:
-          'Absolute tick of the earliest key, used as given (default: the playhead at the edit snap).',
+          'Absolute tick of the earliest key, an integer >= 0, used as given (default: the playhead at the edit snap). Otherwise refused with invalid-tick.',
       },
       name: NAME_PROP,
     }),
@@ -194,10 +193,13 @@ export function execKeyClipCommand(
     ctx?.hint(message);
     return { ok: false, reason, message };
   };
-  const apply = (ops: DocOp[], label: string) => {
-    if (ops.length === 0) return;
+  const apply = (ops: DocOp[], label: string): KeyClipAnswer | null => {
+    if (ops.length === 0) return null;
     const e = editTimelineDoc(docs, file, ops, label);
-    if (!e.ok) throw applyError(id, file, e);
+    if (e.ok) return null;
+    // a drag / Record drag in progress is a refusal (data + panel hint), not a thrown error
+    if (e.error.reason === 'busy') return refuse('busy', e.error.message);
+    throw applyError(id, file, e);
   };
   const refsOf = (): { refs: readonly KeyRef[] } | { answer: KeyClipAnswer } => {
     if (a.keys !== undefined) {
@@ -217,7 +219,8 @@ export function execKeyClipCommand(
   };
   const placed = (r: KeyPasteResult, label: string): KeyClipAnswer => {
     if (!r.ok) return refuse(r.reason, r.message);
-    apply(r.ops, label);
+    const busy = apply(r.ops, label);
+    if (busy) return busy;
     ctx?.select(r.keys);
     return { ok: true, file, track: r.clip.trackId, clip: r.clip.clipId, keys: keyAnswer(r.keys) };
   };
@@ -235,7 +238,7 @@ export function execKeyClipCommand(
         ok: true,
         file,
         track: r.clipboard.source.trackId,
-        keys: keyAnswer(refs),
+        keys: keyAnswer(r.refs),
       };
     }
     case 'paste': {
@@ -248,6 +251,8 @@ export function execKeyClipCommand(
           'no-track',
           ctx ? 'Click a track row (the name on the left), then paste' : 'pass {track}',
         );
+      if (a.tick !== undefined && !(Number.isInteger(a.tick) && a.tick >= 0))
+        return refuse('invalid-tick', `tick must be an integer >= 0 (got ${String(a.tick)})`);
       const tick =
         a.tick !== undefined
           ? a.tick
@@ -274,10 +279,17 @@ export function keyClipCommands(deps: KeyClipCommandDeps): Command[] {
   const focused = () => deps.focused() && ctx() !== undefined;
   // Mod+C / Mod+V / Mod+D are shared with the clip commands (always enabled while focused): these
   // rows come first and are enabled only with something to act on, else the next row runs
-  const hasKeys = () =>
-    ctx()!
-      .selected()
-      .some((r) => !isMarkerRef(r));
+  const hasKeys = () => {
+    const docs = deps.docs();
+    const file = deps.panel()?.timeline();
+    const asset = docs && file ? timelineDoc(docs, file) : null;
+    return (
+      !!asset &&
+      ctx()!
+        .selected()
+        .some((r) => !isMarkerRef(r) && resolveKeyRef(asset, r) !== undefined)
+    );
+  };
   const enabled: Record<KeyClipKind, (a?: unknown, s?: CommandSource) => boolean> = {
     copy: (_a, s) => s === 'api' || (focused() && hasKeys()),
     paste: (_a, s) => s === 'api' || (focused() && deps.clipboard.get() !== null),

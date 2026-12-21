@@ -77,7 +77,9 @@ export type KeyClipboardRefusal = {
   message: string;
 };
 
-export type KeyCopyResult = { ok: true; clipboard: KeyClipboard } | KeyClipboardRefusal;
+/** `refs`: the keys actually copied (deduped, resolved) in tick order. */
+export type KeyCopyResult =
+  { ok: true; clipboard: KeyClipboard; refs: KeyRef[] } | KeyClipboardRefusal;
 
 export type KeyPasteResult =
   { ok: true; ops: DocOp[]; clip: ClipRef; keys: KeyRef[] } | KeyClipboardRefusal;
@@ -99,7 +101,7 @@ const specOf = (c: AnyCurve): CurveSpec => {
   return spec as CurveSpec;
 };
 
-type Copied = { clipboard: KeyClipboard; latest: number; latestClipId: string };
+type Copied = { clipboard: KeyClipboard; refs: KeyRef[]; latest: number; latestClipId: string };
 
 function copyInternal(asset: TimelineAsset, refs: readonly KeyRef[]): Copied | KeyClipboardRefusal {
   type Found = { ref: KeyRef; abs: number; order: number; curve: AnyCurve; key: TimelineKey };
@@ -151,6 +153,7 @@ function copyInternal(asset: TimelineAsset, refs: readonly KeyRef[]): Copied | K
       source: { trackId, clipId: earliest.ref.clipId },
       curves,
     },
+    refs: found.map((f) => f.ref),
     latest: found.at(-1)!.abs,
     latestClipId: found.at(-1)!.ref.clipId,
   };
@@ -159,7 +162,7 @@ function copyInternal(asset: TimelineAsset, refs: readonly KeyRef[]): Copied | K
 /** Copy the selected keys (marker refs ignored) to plain data (Mod+C). */
 export function copyKeys(asset: TimelineAsset, refs: readonly KeyRef[]): KeyCopyResult {
   const r = copyInternal(asset, refs);
-  return 'ok' in r ? r : { ok: true, clipboard: r.clipboard };
+  return 'ok' in r ? r : { ok: true, clipboard: r.clipboard, refs: r.refs };
 }
 
 /** Merge `pasted` into `existing` (both in tick order): a pasted key replaces one on its tick. */
