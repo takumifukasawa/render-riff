@@ -41,6 +41,7 @@ import {
 } from '@render-riff/params';
 import { POINT_CLOUD } from './effects/point-cloud';
 import { VOXELS } from './effects/voxels';
+import { TRAILS } from './effects/trails';
 import { effectModules, type EffectDef, type ResolvedEffect } from './schema';
 import { DEFAULT_LANE_CONFIG, frameLaneController } from './lanes';
 import { LANE_FLAG, LANE_UNIFORM_BYTES } from './layout';
@@ -379,6 +380,51 @@ describe('rebuildLaneVfxLayer (G1a)', () => {
     expect(lane(l, 'pointcloud').gpu!.cap).toBe(2048);
     await flush();
     expect(old.dead_).toBe(true);
+  });
+
+  it('G1b: Trails keeps its strip ring + event buffers when the pool params match, async pipelines', async () => {
+    const { l, dev } = gpuLayer();
+    const targets = { colorFormat: 'rgba16float', depthFormat: 'depth32float' } as FrameTargets;
+    const ctx = { cameraBuffer: {} } as unknown as FrameContext;
+    drawTransparentVfxLayer(l, fakeEncoder().encoder, targets, ctx); // records the format
+    const sync = dev.syncPipelines;
+    const T = TRAILS;
+    const out = T.render[0]!;
+    const old = lane(l, 'trails').gpu!;
+    const oldTrails = old.trails!;
+    const r = await rebuildLaneVfxLayer(l, 'trails', {
+      ...T,
+      update: [{ id: 'drag2', module: 'Drag', params: { coefficient: 2 } }, ...T.update],
+    });
+    expect(r).toEqual({ revision: 1, status: 'staged', kept: true, reason: null });
+    const parity = oldTrails.parity;
+    simulateVfxLayer(l, fakeEncoder().encoder, sim(dev, 1));
+    drawTransparentVfxLayer(l, fakeEncoder().encoder, targets, ctx);
+    const next = lane(l, 'trails').gpu!;
+    const tr = next.trails!;
+    expect(next).not.toBe(old);
+    expect(next.particles).toBe(old.particles);
+    expect(tr.state).toBe(oldTrails.state);
+    expect(tr.points).toBe(oldTrails.points);
+    expect(tr.ev).toEqual(oldTrails.ev);
+    expect(tr.parity).toBe(1 - parity); // continued from the old lane's parity, one step later
+    expect(tr.renderP).not.toBeNull();
+    expect(dev.syncPipelines).toBe(sync);
+    await flush();
+    expect(old.dead_).toBe(true);
+    expect(tr.ring.n).toBe(1);
+    // a pool param change resets the strips (new ring) and the particles
+    const r2 = await rebuildLaneVfxLayer(l, 'trails', {
+      ...T,
+      render: [{ ...out, params: { ...out.params, stripCount: 256 } }],
+    });
+    expect(r2).toMatchObject({ status: 'staged', kept: false });
+    expect((r2 as { reason: string }).reason).toContain('OutputStrip.stripCount');
+    simulateVfxLayer(l, fakeEncoder().encoder, sim(dev, 1));
+    const reset = lane(l, 'trails').gpu!;
+    expect(reset.trails!.state).not.toBe(tr.state);
+    expect(reset.particles).not.toBe(next.particles);
+    expect(reset.trails!.ring.n).toBe(1);
   });
 
   it('a lit lane on a deferred host: lit + shadow pipelines are built async with the lane', async () => {
