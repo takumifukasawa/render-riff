@@ -370,6 +370,43 @@ const A7_P95_MS = { grade: 250, fullpass: 250 } as const;
 /** Decision 0026: an apply's time runs from the apply to this many frames after the swap's first frame. */
 const A7_AFTER_SWAP_FRAMES = 6;
 
+test('T420: aa.fxaa smooths a diagonal edge of `encoded`; off leaves it binary and identical', async ({
+  hook,
+}) => {
+  const { page } = hook;
+  // a hard black / white diagonal in pixel units (x + y < 400), tonemap none, no bloom
+  await setPost(page, { 'fullpass.enabled': true, 'fullpass.mode': 'scene' });
+  const edge =
+    'void main() {\n    float e = step(gl_FragCoord.x + gl_FragCoord.y, 400.0);\n    outColor = vec4(e, e, e, 1.0);\n}\n';
+  expect((await apply(page, FULL, edge)).status).toBe('applied');
+  const read = (x: number, y: number) =>
+    page.evaluate(([v, r]) => window.__renderRiffTest!.graph.read(v, 'encoded', r), [
+      VIEW,
+      { x, y, width: 16, height: 16 },
+    ] as const);
+  const onEdge = (x = 192, y = 192) => read(x, y);
+  const smoothTexels = (d: number[]) => d.filter((v) => v > 0.06 && v < 0.94).length;
+
+  await setPost(page, { 'aa.fxaa': false });
+  await frames(page);
+  const off = await onEdge();
+  expect(smoothTexels(off.data), 'FXAA off: a hard edge stays binary').toBe(0);
+  const offFlat = await read(16, 16);
+
+  await setPost(page, { 'aa.fxaa': true });
+  await frames(page);
+  const on = await onEdge();
+  expect(smoothTexels(on.data), 'FXAA on: edge texels get intermediate values').toBeGreaterThan(4);
+  // flat areas are untouched
+  expect((await read(16, 16)).data).toEqual(offFlat.data);
+
+  await setPost(page, { 'aa.fxaa': false });
+  await frames(page);
+  expect((await onEdge()).data, 'switching it off again restores the plain encode').toEqual(
+    off.data,
+  );
+});
+
 test('apply latency of both modes over 20 applies (A7) @perf', async ({ hook }) => {
   test.setTimeout(240_000);
   const { page } = hook;

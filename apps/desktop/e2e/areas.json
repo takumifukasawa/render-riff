@@ -278,7 +278,7 @@
       "name": "post / grade",
       "perf": true,
       "paths": [
-        "packages/render-graph/src/standard/{bloom,grade,grade-math,lut,post,post-math,tonemap}.ts",
+        "packages/render-graph/src/standard/{bloom,fxaa,fxaa-math,grade,grade-math,lut,post,post-math,tonemap}.ts",
         "apps/desktop/src/renderer/src/host/post-*.ts",
         "apps/desktop/src/renderer/src/host/engine-service/params.ts",
         "apps/desktop/src/renderer/src/inspector/PostProcessRows.tsx",
