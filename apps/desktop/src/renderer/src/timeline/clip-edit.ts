@@ -46,6 +46,7 @@ import {
   type TrackKind,
 } from '@render-riff/timeline';
 import { uniqueFileId } from './edit-tracks';
+import { RETIMED_START_MESSAGE } from './key-clip';
 import {
   clipPath,
   findClip,
@@ -481,11 +482,7 @@ export function trimClipStart(
   const { track, clip } = found;
   const out = { trackId: track.id, clipId: clip.id };
   if (tick === clip.start) return { ok: true, ops: [], clip: out };
-  if (retimed(clip))
-    return refuse(
-      'retimed',
-      'the start of a clip with speed or a loop cannot be trimmed: trim its end, or set speed 1 and turn the loop off first',
-    );
+  if (retimed(clip)) return refuse('retimed', RETIMED_START_MESSAGE);
   if (tick < 0) return refuse('outside-timeline');
   const end = clipEnd(clip);
   if (end - tick < minDuration(clip, tpf)) return refuse('too-short');

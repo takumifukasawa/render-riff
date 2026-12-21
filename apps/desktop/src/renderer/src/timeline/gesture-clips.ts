@@ -26,13 +26,15 @@ import {
 import { snapTargetFor } from './time-unit';
 import { snapEditTick } from './view-model-time';
 import { clipPath, findClip, type ClipRef, type GestureClip, type KeyRef } from './gesture-refs';
-import { isRetimedClip } from './key-clip';
+import { isRetimedClip, RETIMED_START_MESSAGE } from './key-clip';
 
 export type EdgeResult = {
   ops: DocOp[];
   /** The new value of the dragged quantity (start, edge tick, ease ticks or duration). */
   value: number;
   blocked: boolean;
+  /** Why the drag is blocked, when a bound is not the whole story (shown while invalid). */
+  message?: string;
 };
 
 const clampB = (v: number, lo: number, hi: number): { v: number; blocked: boolean } =>
@@ -104,8 +106,15 @@ export function clipResizeOps(
     return { ops, value: v, blocked, shift: 0 };
   }
 
-  // LS3 (Q-LS3 a): the start of a clip with speed / loop stays (the commands say why)
-  if (isRetimedClip(clip)) return { ops: [], value: clip.start, blocked: true, shift: 0 };
+  // LS3 (Q-LS3 a): the start of a clip with speed / loop stays; the drag says why (LSR)
+  if (isRetimedClip(clip))
+    return {
+      ops: [],
+      value: clip.start,
+      blocked: true,
+      shift: 0,
+      message: RETIMED_START_MESSAGE,
+    };
   const target = snapEditTick(clip.start + pointerDelta, snapTargetFor(start, tpf));
   const { v, blocked } = clampB(target, n.prevEnd, end - minDur);
   const shift = v - clip.start;
