@@ -23,7 +23,7 @@ import {
   snapToGrid,
   snapVec3,
 } from './mesh';
-import { resolveEffect, VFX_PARAM_SLOTS } from './schema';
+import { effectModules, resolveEffect, VFX_PARAM_SLOTS } from './schema';
 
 describe('snap to grid', () => {
   it('snaps to the centre of the cell (floor + half a cell), also for negatives', () => {
@@ -97,7 +97,7 @@ describe('curve LUT', () => {
     const block = BLOCKS.get('SizeOverLife')!;
     expect(block.params.map((q) => q.name)).toEqual(['size', ...curveParamNames()]);
     const lutFromNode = curveParamNames().map(
-      (n) => VOXELS.nodes.find((x) => x.id === 'size')!.params![n],
+      (n) => VOXELS.update.find((x) => x.id === 'size')!.params![n],
     );
     expect(lutFromNode).toEqual(buildCurveLut(VOXELS_SIZE_CURVE));
   });
@@ -182,16 +182,13 @@ describe('Voxels effect', () => {
   it('is valid, fits the param slots, and carries the LiMixer values', () => {
     const e = resolveEffect(VOXELS);
     expect(e.def.capacity).toBe(8192);
-    expect(e.spawn.raw['rate']).toBe(20_000);
-    expect(e.spawn.raw['trigger']).toBe('rate');
-    expect(e.output.block.id).toBe('OutputMesh');
+    expect(e.emitter.raw['rate']).toBe(20_000);
+    expect(e.emitter.raw['trigger']).toBe('rate');
+    expect(e.render.block.id).toBe('OutputMesh');
     expect(e.update.map((n) => n.id)).toEqual(['drag', 'turb', 'size', 'age']);
     const turb = e.update.find((n) => n.id === 'turb')!;
     expect([turb.raw['strength'], turb.raw['frequency'], turb.raw['octaves']]).toEqual([4, 10, 6]);
-    const used = [e.spawn, ...e.initialize, ...e.update, e.output].reduce(
-      (s, n) => s + Object.keys(n.slots).length,
-      0,
-    );
+    const used = effectModules(e).reduce((s, n) => s + Object.keys(n.slots).length, 0);
     expect(used).toBeLessThanOrEqual(VFX_PARAM_SLOTS);
   });
 
@@ -200,7 +197,7 @@ describe('Voxels effect', () => {
     expect(BUILTIN_EFFECT_LIST).toContain(VOXELS);
     expect(parseLaneConfig(DEFAULT_LANE_CONFIG).ok).toBe(true);
     expect(
-      effectForLane({ effect: 'voxels', params: { out: { snapCell: 0.02 } } }).output.raw[
+      effectForLane({ effect: 'voxels', params: { out: { snapCell: 0.02 } } }).render.raw[
         'snapCell'
       ],
     ).toBe(0.02);

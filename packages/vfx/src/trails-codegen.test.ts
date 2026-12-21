@@ -11,19 +11,21 @@ import { hasTrails, trailsConfig } from './trails-codegen';
 const trails = () => resolveEffect(TRAILS);
 const without = (id: string): EffectDef => ({
   ...TRAILS,
-  nodes: TRAILS.nodes.filter((n) => n.id !== id),
+  initialize: TRAILS.initialize.filter((n) => n.id !== id),
+  update: TRAILS.update.filter((n) => n.id !== id),
 });
 
 describe('Trails effect definition', () => {
   it('is valid graph data with the LiMixer initial values', () => {
     const e = trails();
     expect(e.def.capacity).toBe(1024);
-    expect(e.spawn.raw).toMatchObject({ trigger: 'rate', rate: 200_000, includeHuman: true });
+    expect(e.emitter.raw).toMatchObject({ trigger: 'rate', rate: 200_000 });
+    expect(e.initialize[0]!.raw).toMatchObject({ includeHuman: true });
     expect(e.update.find((n) => n.id === 'drag')!.raw['coefficient']).toBe(6);
     const t = e.update.find((n) => n.id === 'turb')!.raw;
     expect(t).toMatchObject({ frequency: 1.5, strength: 0.1 });
     expect(e.update.find((n) => n.id === 'emit')!.raw['rate']).toBe(60);
-    expect(e.output.raw).toMatchObject({
+    expect(e.render.raw).toMatchObject({
       blend: 'additive',
       stripCount: 512,
       points: 32,
@@ -59,15 +61,15 @@ describe('Trails effect definition', () => {
     expect(miss('emit')).toMatch(/EmitTrailEvents/);
     const noOut = validateEffect({
       ...TRAILS,
-      nodes: [...without('out').nodes, { id: 'out', block: 'OutputQuad' }],
+      render: [{ id: 'out', module: 'OutputQuad' }],
     });
     expect(noOut.ok).toBe(false);
     const order = validateEffect({
       ...TRAILS,
-      nodes: [
-        TRAILS.nodes.find((n) => n.id === 'spawn')!,
-        TRAILS.nodes.find((n) => n.id === 'strip')!,
-        ...TRAILS.nodes.filter((n) => n.id !== 'spawn' && n.id !== 'strip'),
+      initialize: [
+        TRAILS.initialize[0]!,
+        TRAILS.initialize.find((n) => n.id === 'strip')!,
+        ...TRAILS.initialize.filter((n) => n.id !== 'spawn' && n.id !== 'strip'),
       ],
     });
     expect(order.ok).toBe(false);

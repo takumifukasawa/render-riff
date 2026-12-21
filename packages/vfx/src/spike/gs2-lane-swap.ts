@@ -19,14 +19,9 @@ import {
   swapRevisionSlot,
   type RevisionSlot,
 } from '@render-riff/gpu-pass';
-import type { ResolvedEffect, ResolvedNode } from '../schema';
+import { effectModules, type ResolvedEffect } from '../schema';
 
-const nodesOf = (e: ResolvedEffect): ResolvedNode[] => [
-  e.spawn,
-  ...e.initialize,
-  ...e.update,
-  e.output,
-];
+const nodesOf = effectModules;
 
 /** Output params whose change resets the particles (decision 0043 P6 / f4-node-graph.md P6). */
 const RESET_PARAMS: Record<string, readonly string[]> = {
@@ -46,8 +41,8 @@ export function keepParticlesGs2(
 ): { keep: true } | { keep: false; reason: string } {
   if (from.def.capacity !== to.def.capacity)
     return { keep: false, reason: `capacity ${from.def.capacity} -> ${to.def.capacity}` };
-  const a = from.output;
-  const b = to.output;
+  const a = from.render;
+  const b = to.render;
   if (a.block.id !== b.block.id)
     return { keep: false, reason: `render ${a.block.id} -> ${b.block.id}` };
   for (const p of RESET_PARAMS[a.block.id] ?? [])

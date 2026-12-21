@@ -41,9 +41,9 @@ describe('lane config', () => {
 
   it('param overrides make the human-only filter configurable', () => {
     const e = effectForLane({ effect: 'pointcloud', params: { spawn: { includeNonHuman: true } } });
-    expect(e.spawn.raw['includeNonHuman']).toBe(true);
-    expect(e.spawn.raw['includeHuman']).toBe(true);
-    expect(resolveEffect(POINT_CLOUD).spawn.raw['includeNonHuman']).toBe(false);
+    expect(e.initialize[0]!.raw['includeNonHuman']).toBe(true);
+    expect(e.initialize[0]!.raw['includeHuman']).toBe(true);
+    expect(resolveEffect(POINT_CLOUD).initialize[0]!.raw['includeNonHuman']).toBe(false);
   });
 });
 
@@ -115,7 +115,7 @@ describe('LaneController', () => {
 
   it('rate trigger uses round(rate * Throttle^2 * dt) with carry, capped at capacity', () => {
     const def = JSON.parse(JSON.stringify(POINT_CLOUD)) as typeof POINT_CLOUD;
-    def.nodes[0]!.params = { ...def.nodes[0]!.params, trigger: 'rate', rate: 500_000 };
+    def.emitter[0]!.params = { trigger: 'rate', rate: 500_000 };
     const l = createLaneController(0, resolveEffect(def));
     setThrottleLaneController(l, 1);
     expect(frameLaneController(l, 1 / 60, false).spawnRequest).toBe(8333);

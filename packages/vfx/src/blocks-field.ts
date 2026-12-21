@@ -78,9 +78,21 @@ export const SPLAT_DENSITY: BlockDef = {
   doc:
     'Adds weight x dt density (fixed point, atomicAdd) to the field cell under the particle ' +
     '(shared `field.density`). Outside the box or without a field: nothing.',
+  reads: ['particle.position'],
+  writes: [],
   inputs: [],
   outputs: [],
-  params: [{ name: 'weight', type: 'float', default: 1, min: 0, max: 10000 }],
+  params: [
+    {
+      name: 'weight',
+      doc: 'Density added per second (0 = off).',
+      unit: '1/s',
+      type: 'float',
+      default: 1,
+      min: 0,
+      max: 10000,
+    },
+  ],
   shared: [FIELD_GRID_USE, FIELD_DENSITY_USE],
   preludes: [FIELD_PRELUDE, FIELD_HELPERS],
   wgsl: /* wgsl */ `
@@ -105,11 +117,28 @@ export const AVOID_DENSITY: BlockDef = {
   doc:
     'Pushes the particle down the density gradient (central differences of the trilinear ' +
     'field, one cell apart): v += clamp(-grad * strength, maxAccel) * dt.',
+  reads: ['particle.position', 'particle.velocity'],
+  writes: ['particle.velocity'],
   inputs: [],
   outputs: [],
   params: [
-    { name: 'strength', type: 'float', default: 1, min: 0, max: 1000 },
-    { name: 'maxAccel', type: 'float', default: 30, min: 0, max: 10000 },
+    {
+      name: 'strength',
+      doc: 'Acceleration per unit of density gradient.',
+      type: 'float',
+      default: 1,
+      min: 0,
+      max: 1000,
+    },
+    {
+      name: 'maxAccel',
+      doc: 'Acceleration cap.',
+      unit: 'm/s^2',
+      type: 'float',
+      default: 30,
+      min: 0,
+      max: 10000,
+    },
   ],
   shared: [FIELD_GRID_USE, FIELD_DENSITY_USE],
   preludes: [FIELD_PRELUDE, FIELD_HELPERS],

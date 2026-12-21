@@ -62,7 +62,7 @@ import {
   frameLaneController,
   burstLaneController,
 } from './lanes';
-import type { EffectDef } from './schema';
+import { effectModules, type EffectDef } from './schema';
 
 /** What a live-update controller may do with one lane's GPU `update` slot. */
 export interface LiveUpdateTarget {
@@ -175,15 +175,14 @@ export function createVfxLayer<
       setParamAny(params, THROTTLE_PARAM, finiteOr0(o.initialThrottle?.[i]));
       const shared = new Map<string, SharedUse>();
       if (o.shared) {
-        const nodes = [effect.spawn, ...effect.initialize, ...effect.update, effect.output];
-        for (const { use } of sharedSlots(nodes))
+        for (const { use } of sharedSlots(effectModules(effect)))
           shared.set(use.name, acquireSharedResource(o.shared, `vfx:${effect.def.id}`, use));
       }
       return {
         shared,
         ctl,
         params,
-        source: effect.def.update.source,
+        source: effect.def.userUpdate.source,
         gpu: null,
         apply: null,
         diagnostics: [],

@@ -15,34 +15,37 @@ import type { EffectDef } from '../schema';
 
 export const TRAILS: EffectDef = {
   schema: 'render-riff.vfx-effect',
-  version: 1,
+  version: 2,
   id: 'trails',
   name: LANE_EFFECT_DEFAULTS.trails.name,
   capacity: 1024,
-  nodes: [
+  emitter: [{ id: 'spawnRate', module: 'SpawnRate', params: { trigger: 'rate', rate: 200_000 } }],
+  initialize: [
     {
       id: 'spawn',
-      block: 'SpawnFromDepth',
+      module: 'PositionFromDepth',
       params: {
         sampling: 'random',
-        trigger: 'rate',
-        rate: 200_000,
         minConfidence: 1,
         includeHuman: true,
         includeNonHuman: false,
       },
     },
-    { id: 'life', block: 'SetLifetime', params: { min: 1.2, max: 1.6 } },
-    { id: 'color', block: 'SetColorFromCapture', params: { gain: 1, alpha: 1 } },
-    { id: 'vel', block: 'SetVelocityRandom', params: { speed: 1.5 } },
-    { id: 'strip', block: 'AllocStrip' },
-    { id: 'drag', block: 'Drag', params: { coefficient: 6 } },
-    { id: 'turb', block: 'Turbulence', params: { strength: 0.1, frequency: 1.5, speed: 0.5 } },
-    { id: 'emit', block: 'EmitTrailEvents', params: { rate: 60 } },
-    { id: 'age', block: 'AgeAndKill' },
+    { id: 'life', module: 'SetLifetime', params: { min: 1.2, max: 1.6 } },
+    { id: 'color', module: 'SetColorFromCapture', params: { gain: 1, alpha: 1 } },
+    { id: 'vel', module: 'SetVelocityRandom', params: { speed: 1.5 } },
+    { id: 'strip', module: 'AllocStrip' },
+  ],
+  update: [
+    { id: 'drag', module: 'Drag', params: { coefficient: 6 } },
+    { id: 'turb', module: 'Turbulence', params: { strength: 0.1, frequency: 1.5, speed: 0.5 } },
+    { id: 'emit', module: 'EmitTrailEvents', params: { rate: 60 } },
+    { id: 'age', module: 'AgeAndKill' },
+  ],
+  render: [
     {
       id: 'out',
-      block: 'OutputStrip',
+      module: 'OutputStrip',
       params: {
         blend: 'additive',
         stripCount: 512,
@@ -56,6 +59,5 @@ export const TRAILS: EffectDef = {
       },
     },
   ],
-  edges: [{ from: { node: 'spawn', port: 'uv' }, to: { node: 'color', port: 'uv' } }],
-  update: { source: TRAILS_UPDATE },
+  userUpdate: { source: TRAILS_UPDATE },
 };

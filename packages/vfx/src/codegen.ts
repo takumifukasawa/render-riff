@@ -1,12 +1,12 @@
 /**
- * Effect graph -> WGSL for one lane (pure string generation, no GPU).
+ * Effect stack -> WGSL for one lane (pure string generation, no GPU).
  *
  * Per frame a lane runs, in one compute pass (see docs/architecture.md, VFX):
  *   prepare  (1 thread)  budget = min(spawnRequest, dead); aliveNext = 0; indirect args
  *   update   (GLSL user `update`, vfxUpdate template; indirect over alive)  integrate
- *   post     (WGSL update blocks in graph order, incl. AgeAndKill; indirect over alive)
+ *   post     (WGSL update modules in stack order, incl. AgeAndKill; indirect over alive)
  *            dead -> dead stack (atomicAdd), alive -> aliveNext (atomicAdd)
- *   spawn    (spawn + initialize blocks; indirect over budget)
+ *   spawn    (initialize modules, the position source first; indirect over budget)
  *            rejected samples return early; accepted pop the dead stack (atomicSub)
  *   finalize (1 thread)  alive = aliveNext; draw args instanceCount = alive
  * then the output draw (drawIndirect) reads the list just written. The alive lists ping-pong.
@@ -15,7 +15,7 @@ import { CAMERA_WGSL } from '@render-riff/gpu-pass';
 import { WGSL_TYPE, type BlockDef, type BlockSharedBinding } from './blocks';
 import { LANE_FLAG, LANE_RESEED_BOUND_EXP } from './layout';
 import { meshRenderShader, meshRenderShaderLit, meshVertexCount } from './mesh';
-import { VFX_PARAM_SLOTS, type ResolvedEffect, type ResolvedNode } from './schema';
+import { VFX_PARAM_SLOTS, type ResolvedEffect, type ResolvedModule } from './schema';
 import {
   killExt,
   postExtDecls,
@@ -132,22 +132,18 @@ fn vfxPassesFilter(d: f32, conf: u32, person: bool, minConf: u32, human: bool, n
 }
 `;
 
-function blockArgs(n: ResolvedNode, eff: ResolvedEffect): string[] {
+/** Locals read (the writer's `n_<module>.<name>`, else the fallback), then the param slots. */
+function blockArgs(n: ResolvedModule, eff: ResolvedEffect): string[] {
   const args: string[] = [];
   for (const p of n.block.inputs) {
-    const src = eff.inputs.get(`${n.id}.${p.name}`);
-    if (src) args.push(`n_${src.node}.${src.port}`);
-    else if (n.slots[p.name] !== undefined) args.push(`P(${n.slots[p.name]}u)`);
-    else args.push(p.fallback ?? `${WGSL_TYPE[p.type]}()`);
+    const src = eff.locals.get(`${n.id}.${p.name}`);
+    args.push(src ? `n_${src.module}.${src.port}` : (p.fallback ?? `${WGSL_TYPE[p.type]}()`));
   }
-  for (const p of n.block.params) {
-    if (n.block.inputs.some((i) => i.name === p.name)) continue;
-    args.push(`P(${n.slots[p.name]}u)`);
-  }
+  for (const p of n.block.params) args.push(`P(${n.slots[p.name]}u)`);
   return args;
 }
 
-function callBlock(n: ResolvedNode, eff: ResolvedEffect, onKill: string): string {
+function callBlock(n: ResolvedModule, eff: ResolvedEffect, onKill: string): string {
   const call = `blk_${n.block.id}(&pt, &ctx${blockArgs(n, eff)
     .map((a) => `, ${a}`)
     .join('')})`;
@@ -159,14 +155,14 @@ function callBlock(n: ResolvedNode, eff: ResolvedEffect, onKill: string): string
   return `  ${call};\n`;
 }
 
-function blockFunctions(nodes: readonly ResolvedNode[]): string {
+function blockFunctions(nodes: readonly ResolvedModule[]): string {
   const seen = new Map<string, BlockDef>();
   for (const n of nodes) seen.set(n.block.id, n.block);
   return [...seen.values()].map((b) => b.wgsl).join('\n');
 }
 
 /** Distinct shared buffers the nodes bind, sorted by name (binding = SHARED_BINDING_BASE + index). */
-export function sharedSlots(nodes: readonly ResolvedNode[]): SharedSlot[] {
+export function sharedSlots(nodes: readonly ResolvedModule[]): SharedSlot[] {
   const byName = new Map<string, BlockSharedBinding>();
   for (const n of nodes)
     for (const u of n.block.shared ?? []) {
@@ -181,7 +177,7 @@ export function sharedSlots(nodes: readonly ResolvedNode[]): SharedSlot[] {
     .map((name, i) => ({ binding: SHARED_BINDING_BASE + i, use: byName.get(name)! }));
 }
 
-function sharedDecls(nodes: readonly ResolvedNode[], slots: readonly SharedSlot[]): string {
+function sharedDecls(nodes: readonly ResolvedModule[], slots: readonly SharedSlot[]): string {
   const preludes = new Map<string, string>();
   for (const n of nodes) for (const p of n.block.preludes ?? []) preludes.set(p.key, p.wgsl);
   const decls = slots.map(({ binding, use }) => {
@@ -275,7 +271,7 @@ ${body}  particles[slot] = pt;
 }
 
 function spawnKernel(eff: ResolvedEffect): string {
-  const nodes = [eff.spawn, ...eff.initialize];
+  const nodes = eff.initialize;
   const body = nodes.map((n) => callBlock(n, eff, '    return;\n')).join('');
   return /* wgsl */ `
 ${COMMON}
@@ -326,7 +322,7 @@ function renderShader(eff: ResolvedEffect): {
   lit?: string;
   output: LaneShaders['output'];
 } {
-  const out = eff.output;
+  const out = eff.render;
   const head = `
 ${COMMON}
 ${CAMERA_WGSL}
@@ -398,7 +394,7 @@ export function generateLaneShaders(eff: ResolvedEffect): LaneShaders {
   const r = renderShader(eff);
   const trails = trailsShaders(eff, COMMON, CAMERA_WGSL);
   return {
-    shared: { post: sharedSlots(eff.update), spawn: sharedSlots([eff.spawn, ...eff.initialize]) },
+    shared: { post: sharedSlots(eff.update), spawn: sharedSlots(eff.initialize) },
     prepare: PREPARE_WGSL,
     post: postKernel(eff),
     spawn: spawnKernel(eff),
