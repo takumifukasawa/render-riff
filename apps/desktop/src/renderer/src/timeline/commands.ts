@@ -84,6 +84,12 @@ import {
   markerCommands,
   type MarkerClipboardStore,
 } from './commands-markers';
+import {
+  createKeyClipboardStore,
+  editorKeyClipboard,
+  keyClipCommands,
+  type KeyClipboardStore,
+} from './commands-keyclip';
 import { getAppRecordState } from './record-state';
 import { recordUnavailable, toggleRecord } from './record-ui';
 import {
@@ -115,6 +121,8 @@ export type TimelineEditDeps = {
   clipboard?: ClipClipboardStore;
   /** CA7: the marker clipboard (default: one per registration). */
   markerClipboard?: MarkerClipboardStore;
+  /** KC2: the key clipboard (default: one per registration). */
+  keyClipboard?: KeyClipboardStore;
   /** Record mode: toggle (returns the state after it and why it could not turn on) and why not now. */
   record?: {
     toggle(on: boolean | undefined): { on: boolean; file: string | null; refusal: string | null };
@@ -413,6 +421,14 @@ export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
   const record = deps.record;
   const keys = deps.keys;
   const clipboard = deps.clipboard ?? createClipClipboardStore();
+  const markerClipboard = deps.markerClipboard ?? createMarkerClipboardStore();
+  const keyClipboard = deps.keyClipboard ?? createKeyClipboardStore();
+  // KC2: one "last copied kind": a copy of any kind clears the other two clipboards
+  const onCopy = {
+    clip: () => (markerClipboard.clear(), keyClipboard.clear()),
+    marker: () => (clipboard.clear(), keyClipboard.clear()),
+    key: () => (clipboard.clear(), markerClipboard.clear()),
+  };
 
   /** `timeline.keyField` / `removeFieldKey` (0032 D13). */
   const keyFieldRun = (action: 'add' | 'remove') => (args?: unknown) => {
@@ -694,6 +710,7 @@ export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
       panel: deps.panel,
       focused: deps.focused,
       clipboard,
+      onCopy: onCopy.clip,
     }),
     ...tempoCommands({ docs: deps.docs, panel: deps.panel }),
     ...audioCommands({ docs: deps.docs, panel: deps.panel }),
@@ -701,7 +718,15 @@ export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
       docs: deps.docs,
       panel: deps.panel,
       focused: deps.focused,
-      clipboard: deps.markerClipboard ?? createMarkerClipboardStore(),
+      clipboard: markerClipboard,
+      onCopy: onCopy.marker,
+    }),
+    ...keyClipCommands({
+      docs: deps.docs,
+      panel: deps.panel,
+      focused: deps.focused,
+      clipboard: keyClipboard,
+      onCopy: onCopy.key,
     }),
     {
       id: 'timeline.goToKey',
@@ -834,6 +859,7 @@ export function registerTimelineEditCommands(reg: CommandRegistry): () => void {
       focused: () => timelineFocused(),
       clipboard: editorClipClipboard,
       markerClipboard: editorMarkerClipboard,
+      keyClipboard: editorKeyClipboard,
       record: {
         toggle: (on) => toggleRecord(on),
         unavailable: () => recordUnavailable(),

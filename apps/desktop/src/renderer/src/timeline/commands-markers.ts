@@ -48,11 +48,12 @@ import { snapEditTick } from './view-model-time';
 export type MarkerClipboardStore = {
   get(): MarkerClipboard | null;
   set(c: MarkerClipboard): void;
+  clear(): void;
 };
 
 export function createMarkerClipboardStore(): MarkerClipboardStore {
   let held: MarkerClipboard | null = null;
-  return { get: () => held, set: (c) => void (held = c) };
+  return { get: () => held, set: (c) => void (held = c), clear: () => void (held = null) };
 }
 
 /** The editor window's marker clipboard. */
@@ -63,6 +64,8 @@ export type MarkerCommandDeps = {
   panel(): TimelinePanelHandle | null;
   focused(): boolean;
   clipboard: MarkerClipboardStore;
+  /** KC2: a copy succeeded (the other kinds' clipboards are cleared: one "last copied kind"). */
+  onCopy?(): void;
 };
 
 export type MarkerAnswer =
@@ -246,6 +249,7 @@ export function execMarkerCommand(
       const board = copyMarkers(asset, refs);
       if (!board) return refuse('no-marker', ctx ? 'Select markers to copy' : 'pass {markers}');
       deps.clipboard.set(board);
+      deps.onCopy?.();
       return done(refs[0]!.trackId, refs);
     }
     case 'paste': {

@@ -41,11 +41,15 @@ import { snapTargetFor } from './time-unit';
 import { snapEditTick } from './view-model-time';
 
 /** The panel-local clipboard (plain JSON). */
-export type ClipClipboardStore = { get(): ClipClipboard | null; set(c: ClipClipboard): void };
+export type ClipClipboardStore = {
+  get(): ClipClipboard | null;
+  set(c: ClipClipboard): void;
+  clear(): void;
+};
 
 export function createClipClipboardStore(): ClipClipboardStore {
   let held: ClipClipboard | null = null;
-  return { get: () => held, set: (c) => void (held = c) };
+  return { get: () => held, set: (c) => void (held = c), clear: () => void (held = null) };
 }
 
 /** The editor window's clipboard: the commands and the panel's gap menu (Paste) share it. */
@@ -57,6 +61,8 @@ export type ClipCommandDeps = {
   /** The timeline keys act (focus in the panel). */
   focused(): boolean;
   clipboard: ClipClipboardStore;
+  /** KC2: a copy succeeded (the other kinds' clipboards are cleared: one "last copied kind"). */
+  onCopy?(): void;
 };
 
 export type ClipAnswer =
@@ -316,6 +322,7 @@ export function execClipCommand(deps: ClipCommandDeps, kind: ClipKind, args: unk
         const r = copyClip(asset, ref);
         if (!r.ok) return refuse(r.reason, r.message);
         deps.clipboard.set(r.clipboard);
+        deps.onCopy?.();
         return done(ref);
       }
       case 'split':

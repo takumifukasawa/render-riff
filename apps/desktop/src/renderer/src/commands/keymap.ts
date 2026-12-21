@@ -72,6 +72,11 @@ export const KEYMAP: readonly KeymapEntry[] = [
   { key: 'Enter', command: 'timeline.editMarker', windows: ['editor'], scope: 'timeline' },
   { key: 'Mod+C', command: 'timeline.copyMarkers', windows: ['editor'], scope: 'timeline' },
   { key: 'Mod+V', command: 'timeline.pasteMarkers', windows: ['editor'], scope: 'timeline' },
+  // KC2: Mod+C / Mod+V / Mod+D act on keys when keys are selected (copy, duplicate) or the key
+  // clipboard holds keys (paste); else the clip rows below run
+  { key: 'Mod+C', command: 'timeline.copyKeys', windows: ['editor'], scope: 'timeline' },
+  { key: 'Mod+V', command: 'timeline.pasteKeys', windows: ['editor'], scope: 'timeline' },
+  { key: 'Mod+D', command: 'timeline.duplicateKeys', windows: ['editor'], scope: 'timeline' },
   { key: 'K', command: 'timeline.addKey', windows: ['editor'], scope: 'timeline' },
   {
     key: 'ArrowLeft',

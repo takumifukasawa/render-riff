@@ -458,8 +458,9 @@ describe('clip keys', () => {
         id,
         title: id,
         run: () => void runs.push(id),
-        // CA7: the marker rows on the same keys are disabled without markers to act on
-        enabled: () => (id.startsWith('timeline.') ? panelFocused && !/Markers?$/.test(id) : true),
+        // CA7 / KC2: the marker and key rows on the same keys are disabled without things to act on
+        enabled: () =>
+          id.startsWith('timeline.') ? panelFocused && !/(Markers?|Keys)$/.test(id) : true,
       });
     }
     return { reg, runs };
