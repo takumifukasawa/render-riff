@@ -123,9 +123,19 @@ export type ClipBase = {
   postExtrapolation?: Extrapolation;
 };
 
+/** A clip's loop (LS1): `ticks` > 0 = cycle length in clip-local ticks; loops fill the clip. */
+export type ClipLoop = { ticks: number };
+
 export type CurveClip<C> = ClipBase & {
   easeIn?: ClipEase;
   easeOut?: ClipEase;
+  /**
+   * Playback speed (LS1): clip-local tick `u = r·speed` (`r` = clip-relative timeline tick).
+   * 0.01..100 with at most 3 decimals (`speed·1000` is an integer), default 1.
+   */
+  speed?: number;
+  /** Repeat the first `loop.ticks` clip-local ticks over the clip (LS1). Absent = no loop. */
+  loop?: ClipLoop;
   curves: C[];
 };
 export type PropertyClip = CurveClip<PropertyCurve>;

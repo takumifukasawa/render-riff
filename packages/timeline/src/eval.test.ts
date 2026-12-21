@@ -154,7 +154,10 @@ declare const process: {
 declare const performance: { now(): number };
 
 /** A0-6: 50 tracks / 10 000 keys / 100 fields, segments cycling through `modes`. */
-function benchAsset(modes: readonly Interpolation[]): { asset: TimelineAsset; scene: Scene } {
+function benchAsset(
+  modes: readonly Interpolation[],
+  retime: { speed?: number; loop?: { ticks: number } } = {},
+): { asset: TimelineAsset; scene: Scene } {
   const a = createTimelineAsset(24_000 * 60);
   const entities: Entity[] = [];
   for (let i = 0; i < 50; i++) {
@@ -177,15 +180,18 @@ function benchAsset(modes: readonly Interpolation[]): { asset: TimelineAsset; sc
       id: `t${i}`,
       kind: 'property',
       binding: `E${i}`,
-      clips: [{ id: 'c', start: 0, duration: 24_000 * 60, curves }],
+      clips: [{ id: 'c', start: 0, duration: 24_000 * 60, curves, ...retime }],
     });
   }
   return { asset: a, scene: { version: SCENE_VERSION, entities } };
 }
 
 /** Time per frame (best of 9 runs of 2000 frames: robust under load) and median heap growth. */
-function bench(modes: readonly Interpolation[]): { ms: number; bytes: number } {
-  const { asset, scene: s } = benchAsset(modes);
+function bench(
+  modes: readonly Interpolation[],
+  retime: { speed?: number; loop?: { ticks: number } } = {},
+): { ms: number; bytes: number } {
+  const { asset, scene: s } = benchAsset(modes, retime);
   const b = bindTimeline(asset, s);
   expect(b.tracks).toHaveLength(50);
   expect(b.fields).toHaveLength(100);
@@ -274,6 +280,77 @@ describe('param clip default extrapolation (0028 §7, TL22)', () => {
   });
 });
 
+describe('clip speed / loop evaluation (LS1)', () => {
+  const valueAt = (clip: Record<string, unknown>, t: number): number => {
+    const a = oneTrack([
+      {
+        id: 'c',
+        start: 1000,
+        duration: 4000,
+        curves: [{ property: 'transform.t', channel: 0, keys: [lin(0, 0), lin(1000, 10)] }],
+        ...clip,
+      } as PropertyTrack['clips'][number],
+    ]);
+    const b = bindTimeline(a, scene(ent('e', 'A')));
+    const o = createTimelineOutput(b);
+    evalBoundTimeline(b, t, o);
+    return o.fields[0]!.numbers[0]!;
+  };
+
+  it('old clips (no fields) evaluate identically to explicit speed 1, fractional ticks too', () => {
+    for (const t of [0, 999.5, 1000, 1234.567, 1500.25, 2000, 2999.999, 6000])
+      expect(valueAt({}, t)).toBe(valueAt({ speed: 1 }, t));
+    expect(valueAt({}, 1500)).toBe(5);
+  });
+  it('curves read u = r·speed', () => {
+    expect(valueAt({ speed: 2 }, 1250)).toBeCloseTo(5);
+    expect(valueAt({ speed: 0.5 }, 2000)).toBeCloseTo(5);
+  });
+  it('loop wraps curves; post hold at an exact cycle end gives the end value', () => {
+    expect(valueAt({ loop: { ticks: 1000 } }, 2500)).toBeCloseTo(5);
+    expect(valueAt({ loop: { ticks: 1000 } }, 3000)).toBeCloseTo(0); // next cycle starts
+    expect(valueAt({ loop: { ticks: 1000 } }, 9000)).toBeCloseTo(10); // post hold: r = 4000 = 4·L
+    // speed 0.1: duration 4000 -> 400 local ticks; L = 100 -> 4 cycles, end value
+    expect(valueAt({ speed: 0.1, loop: { ticks: 100 } }, 9000)).toBeCloseTo(1);
+  });
+  it('frameLocked evaluation with speed / loop samples the frame start', () => {
+    const a = oneTrack([
+      {
+        id: 'c',
+        start: 0,
+        duration: 24_000,
+        speed: 0.1,
+        loop: { ticks: 100 },
+        curves: [{ property: 'transform.t', channel: 0, keys: [lin(0, 0), lin(100, 10)] }],
+      },
+    ]);
+    a.evaluation = 'frameLocked';
+    const b = bindTimeline(a, scene(ent('e', 'A')));
+    const o = createTimelineOutput(b);
+    const f = b.ticksPerFrame;
+    evalBoundTimeline(b, f * 3 + 7, o);
+    const v = o.fields[0]!.numbers[0]!;
+    expect(v).toBeCloseTo((((f * 3 * 0.1) % 100) / 100) * 10); // frame start, not + 7
+    evalBoundTimeline(b, f * 3, o);
+    expect(o.fields[0]!.numbers[0]).toBe(v);
+  });
+  it('clip ease stays on r (timeline time), not on u', () => {
+    const clip = {
+      speed: 4,
+      easeIn: { ticks: 2000 },
+      preExtrapolation: 'none',
+      curves: [{ property: 'transform.t', channel: 0, keys: [lin(0, 10)] }],
+    };
+    const a = oneTrack([
+      { id: 'c', start: 0, duration: 4000, ...clip } as PropertyTrack['clips'][number],
+    ]);
+    const b = bindTimeline(a, scene(ent('e', 'A')));
+    const o = createTimelineOutput(b);
+    evalBoundTimeline(b, 1000, o);
+    expect(o.fields[0]!.weights[0]).toBeCloseTo(0.5); // r / easeIn = 1000 / 2000
+  });
+});
+
 describe('evalBoundTimeline bench (A0-6)', () => {
   it('evaluates 50 tracks / 10 000 keys / 100 fields under 0.2 ms per frame without allocating', () => {
     // evalBoundTimeline creates no object, array or closure per frame. What V8 may still add is
@@ -284,13 +361,21 @@ describe('evalBoundTimeline bench (A0-6)', () => {
     // `ease` segments): a per-field or per-curve object would exceed it. docs/tech-debt.md.
     const plain = bench(['linear', 'cubic', 'constant']);
     const eased = bench(['linear', 'cubic', 'ease']);
+    // LS1: speed / loop clips (u = r·speed wrapped into the cycle) stay in the same budget
+    const retimed = bench(['linear', 'cubic', 'constant'], {
+      speed: 1.5,
+      loop: { ticks: 700_000 },
+    });
     process.stdout.write(
       `A0-6 bench: linear/cubic/constant ${(plain.ms * 1000).toFixed(2)} us/frame ${plain.bytes.toFixed(1)} B/frame; ` +
-        `with ease ${(eased.ms * 1000).toFixed(2)} us/frame ${eased.bytes.toFixed(1)} B/frame\n`,
+        `with ease ${(eased.ms * 1000).toFixed(2)} us/frame ${eased.bytes.toFixed(1)} B/frame; ` +
+        `speed/loop ${(retimed.ms * 1000).toFixed(2)} us/frame ${retimed.bytes.toFixed(1)} B/frame\n`,
     );
     expect(plain.ms).toBeLessThan(0.2);
     expect(eased.ms).toBeLessThan(0.2);
+    expect(retimed.ms).toBeLessThan(0.2);
     expect(plain.bytes).toBeLessThanOrEqual(16 * (50 + 1));
     expect(eased.bytes).toBeLessThanOrEqual(16 * (50 + 100 + 1));
+    expect(retimed.bytes).toBeLessThanOrEqual(16 * (50 + 1));
   });
 });

@@ -303,7 +303,7 @@ function checkParamCurve(cx: Cx, c: Obj, path: string): void {
 
 const EXTRAPOLATIONS = ['hold', 'none'] as const;
 const CLIP_BASE_KEYS = ['id', 'start', 'duration', 'preExtrapolation', 'postExtrapolation'];
-const CURVE_CLIP_KEYS = [...CLIP_BASE_KEYS, 'easeIn', 'easeOut', 'curves'];
+const CURVE_CLIP_KEYS = [...CLIP_BASE_KEYS, 'easeIn', 'easeOut', 'speed', 'loop', 'curves'];
 
 /** The ease's ticks when valid and > 0, else 0. */
 function checkClipEase(cx: Cx, e: unknown, path: string): number {
@@ -321,6 +321,27 @@ function checkClipEase(cx: Cx, e: unknown, path: string): number {
     return 0;
   }
   return t;
+}
+
+/** Clip speed (LS1): 0.01..100 with at most 3 decimals (`speed·1000` an integer). */
+function checkClipSpeed(cx: Cx, v: unknown, path: string): void {
+  if (v === undefined) return;
+  const milli = isFiniteNumber(v) ? Math.round(v * 1000) : NaN;
+  if (!(milli >= 10 && milli <= 100_000 && Math.abs((v as number) * 1000 - milli) < 1e-6))
+    fail(cx, path, 'speed must be a number in 0.01..100 with at most 3 decimals');
+}
+
+/** Clip loop (LS1): `{ticks}` with ticks an int tick > 0 (cycle length in clip-local ticks). */
+function checkClipLoop(cx: Cx, v: unknown, path: string): void {
+  if (v === undefined) return;
+  if (!isPlainObject(v)) {
+    fail(cx, path, 'loop must be {ticks}');
+    return;
+  }
+  onlyKeys(cx, v, path, ['ticks']);
+  const t = v['ticks'];
+  if (checkTick(cx, t, at(path, 'ticks'), 'ticks') && t <= 0)
+    fail(cx, at(path, 'ticks'), 'ticks must be > 0');
 }
 
 type ClipKind = 'property' | 'param' | 'activation';
@@ -347,6 +368,8 @@ function checkClip(cx: Cx, c: Obj, path: string, kind: ClipKind): [number, numbe
   if (kind === 'activation') return range;
   const easeIn = checkClipEase(cx, c['easeIn'], at(path, 'easeIn'));
   const easeOut = checkClipEase(cx, c['easeOut'], at(path, 'easeOut'));
+  checkClipSpeed(cx, c['speed'], at(path, 'speed'));
+  checkClipLoop(cx, c['loop'], at(path, 'loop'));
   // The effective default is `none` on a param track, `hold` on a property track (0028 §7).
   const defaultExtrapolation = kind === 'param' ? 'none' : 'hold';
   if (easeIn > 0 && (c['preExtrapolation'] ?? defaultExtrapolation) !== 'none')

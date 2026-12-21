@@ -693,7 +693,7 @@ export function rebindTimelineTracks(
         if (slot !== pc.curves[k]!.slot || cv.channel !== pc.curves[k]!.channel) return null;
         curves.push({ ...cv, slot });
       }
-      boundClips.push({ ease: clip.ease, curves });
+      boundClips.push({ ...clip, curves });
     }
     out[i] = { ...nt, activation: pt.activation, boundClips };
     placed++;

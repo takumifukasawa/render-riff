@@ -458,3 +458,51 @@ describe('validateTimeline: markers', () => {
     expect(validateTimeline(t).ok).toBe(true);
   });
 });
+
+describe('validateTimeline: clip speed / loop (LS1)', () => {
+  const clipPath = '$.tracks[0].clips[0]';
+  it('valid speed / loop on curve clips', () => {
+    for (const speed of [0.01, 0.1, 1, 1.5, 1.001, 2.125, 100]) {
+      const t = fullTimeline() as any;
+      t.tracks[0].clips[0].speed = speed;
+      t.tracks[0].clips[0].loop = { ticks: 1 };
+      const r = validateTimeline(t);
+      expect(r.ok, `${speed} ${JSON.stringify(r)}`).toBe(true);
+    }
+  });
+  it('speed: number in 0.01..100 with at most 3 decimals', () => {
+    for (const speed of [0, -1, 0.009, 100.001, 1.0005, Infinity, NaN, '1', null]) {
+      expectError(
+        (t) => (t.tracks[0].clips[0].speed = speed),
+        `${clipPath}.speed`,
+        /speed must be a number in 0.01..100 with at most 3 decimals/,
+      );
+    }
+  });
+  it('loop: {ticks} with ticks an int > 0', () => {
+    expectError((t) => (t.tracks[0].clips[0].loop = 5), `${clipPath}.loop`, /must be \{ticks\}/);
+    expectError(
+      (t) => (t.tracks[0].clips[0].loop = { ticks: 0 }),
+      `${clipPath}.loop.ticks`,
+      /ticks must be > 0/,
+    );
+    expectError(
+      (t) => (t.tracks[0].clips[0].loop = { ticks: 1.5 }),
+      `${clipPath}.loop.ticks`,
+      /integer tick/,
+    );
+    expectError(
+      (t) => (t.tracks[0].clips[0].loop = { ticks: 10, count: 2 }),
+      `${clipPath}.loop.count`,
+      /unknown key/,
+    );
+  });
+  it('activation clips refuse speed / loop (curve clips only)', () => {
+    const t = fullTimeline() as any;
+    const ti = t.tracks.findIndex((x: any) => x.kind === 'activation');
+    t.tracks[ti].clips[0].speed = 2;
+    const r = validateTimeline(t);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(JSON.stringify(r.errors)).toMatch(/speed/);
+  });
+});

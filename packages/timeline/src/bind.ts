@@ -24,7 +24,14 @@
  * Plain data + functions.
  */
 import { componentField, overrideFieldOfPath, type Entity, type Scene } from '@render-riff/scene';
-import { bindClipEase, createClipSample, type BoundClipEase, type ClipSample } from './clip';
+import {
+  bindClipEase,
+  bindClipTime,
+  createClipSample,
+  type BoundClipEase,
+  type BoundClipTime,
+  type ClipSample,
+} from './clip';
 import { bindCurve, type BoundCurve } from './curve';
 import { bindEasings } from './easing-custom';
 import type { BoundEasings } from './easing';
@@ -157,7 +164,12 @@ export type BoundTrackCurve = {
   readonly values: readonly (string | boolean)[] | null;
 };
 
-export type BoundTrackClip = { readonly ease: BoundClipEase; readonly curves: BoundTrackCurve[] };
+export type BoundTrackClip = {
+  readonly ease: BoundClipEase;
+  /** Speed / loop: curves read `localTickBound(time, r)` (LS1). */
+  readonly time: BoundClipTime;
+  readonly curves: BoundTrackCurve[];
+};
 
 export type BoundTrack = {
   readonly id: string;
@@ -480,7 +492,7 @@ export function bindTimeline(
           const b = bindTrackCurve(cx, c.keys, { slot, channel }, where);
           if (b) curves.push(b);
         });
-        return { ease: bindClipEase(clip, cx.easings), curves };
+        return { ease: bindClipEase(clip, cx.easings), time: bindClipTime(clip), curves };
       });
       tracks.push({
         id: track.id,
@@ -532,7 +544,7 @@ export function bindTimeline(
         const b = bindTrackCurve(cx, c.keys, target, where);
         if (b) curves.push(b);
       });
-      return { ease: bindClipEase(clip, cx.easings), curves };
+      return { ease: bindClipEase(clip, cx.easings), time: bindClipTime(clip), curves };
     });
     tracks.push({
       id: track.id,
