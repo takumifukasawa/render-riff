@@ -32,7 +32,7 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-const scene = { version: 7, entities: [] } as unknown as Scene;
+const scene = { version: 8, entities: [] } as unknown as Scene;
 
 function view(record: NavRecord | undefined, note: string | null = null): TimelineViewProps {
   const docs = createTimelineDocs({

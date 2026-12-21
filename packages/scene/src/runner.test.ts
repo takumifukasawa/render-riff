@@ -59,7 +59,7 @@ const ent = (id: string, components: SceneEntity['components'] = []): SceneEntit
     data: {},
     components,
   });
-const scene = (...entities: SceneEntity[]): Scene => ({ version: 7, entities });
+const scene = (...entities: SceneEntity[]): Scene => ({ version: 8, entities });
 const frame = (o: Partial<RunnerFrame> = {}): RunnerFrame => ({
   time: 0,
   dt: 1 / 60,

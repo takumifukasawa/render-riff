@@ -36,7 +36,7 @@ function fixture(opts: { shown?: boolean } = {}) {
   ];
   const cube: Entity = entityOfPreset('cube', 'cube', 'Cube', null);
   cube.transform = { ...cube.transform, t: [1, 2, 3] };
-  const scene: Scene = { version: 7, entities: [dir, cube] };
+  const scene: Scene = { version: 8, entities: [dir, cube] };
   const store = createEditorScene('main', scene);
   const sceneOps: SceneOp[] = [];
   subscribeEditorScene(store, (c) => {

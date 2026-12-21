@@ -74,7 +74,7 @@ const asset = (): TimelineAsset =>
   }) as unknown as TimelineAsset;
 
 const scene = {
-  version: 7,
+  version: 8,
   entities: [
     testEntity({
       id: 'dir',
@@ -306,7 +306,7 @@ describe('RF1: Edit Preview off releases the waiters; Preview shows in the app C
 
 describe('TL17: the transport names a director', () => {
   const two = {
-    version: 7,
+    version: 8,
     entities: [
       testEntity({
         id: 'dir',
@@ -373,7 +373,7 @@ async function drive<T>(t: ReturnType<typeof setup>, p: Promise<T>): Promise<T> 
 describe("RA1: Edit before any Play / Preview sees the scene's directors (A2 review F1 / F4)", () => {
   const d = { entity: 'dir', component: 'd' };
   const withD2 = {
-    version: 7,
+    version: 8,
     entities: [
       testEntity({
         id: 'dir',

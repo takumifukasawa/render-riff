@@ -59,7 +59,7 @@ const ent = (
     role: actor,
     components: [],
   });
-const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 8, entities });
 /** The registry's default data of a type (sub-type), so every op validates. */
 const data = (type: string, sub?: string, extra: Record<string, unknown> = {}) =>
   ({ ...componentDefaultData(appSceneRegistry, type, sub), ...extra }) as JsonObject;

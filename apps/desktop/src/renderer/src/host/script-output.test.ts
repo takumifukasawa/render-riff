@@ -28,7 +28,7 @@ import { registerTestComponentTypes, rot, testEntity } from '@render-riff/scene/
 registerTestComponentTypes('other');
 
 const scene = (components: Entity['components']): Scene => ({
-  version: 7,
+  version: 8,
   entities: [
     testEntity({
       id: 'e',
@@ -306,7 +306,7 @@ describe('script output: the timeline layer (TL06)', () => {
 describe('script output: the override patch (SA04)', () => {
   const mirror = (s: Scene, revision = 1) => ({
     scene: s,
-    runtime: { version: 7 as const, entities: [] },
+    runtime: { version: 8 as const, entities: [] },
     revision,
     source: 'editor',
   });

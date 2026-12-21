@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 const cube: Scene = {
-  version: 7,
+  version: 8,
   entities: [
     testEntity({
       id: 'cube-1',
@@ -148,7 +148,7 @@ describe('scene file (SC01)', () => {
       JSON.stringify({
         kind: 'render-riff.scene',
         version: 2,
-        scene: { version: 7, entities: [{ ...cube.entities[0], parent: 'cube-1' }] },
+        scene: { version: 8, entities: [{ ...cube.entities[0], parent: 'cube-1' }] },
       }),
     ],
     [
@@ -158,7 +158,7 @@ describe('scene file (SC01)', () => {
         kind: 'render-riff.scene',
         version: 2,
         scene: {
-          version: 7,
+          version: 8,
           entities: [
             {
               ...cube.entities[0],

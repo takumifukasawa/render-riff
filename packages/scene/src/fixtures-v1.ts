@@ -3,6 +3,7 @@
  * what `defaultScene()` returned up to T416 (every new sketch folder's `scenes/main.scene.json`).
  * Used by the migration tests here and by the desktop app's e2e (a v1 file on disk).
  */
+import { LEGACY_VFX_LANES } from './vfx-instances';
 import {
   defaultCameraEntities,
   defaultScene,
@@ -48,6 +49,12 @@ export function asV5Entity(e: Entity): Record<string, unknown> {
  * Camera live on the iPhone Camera, the Orbit Camera; C402's Main Camera Orbit not): an old scene file migrates to exactly this, and S401 adds
  * the iPhone to a new scene through Add > Input > iPhone instead.
  */
+/** G1d: the entities without the VFX lane entities scene version 8 adds (an older file's set). */
+export function beforeVfxLanes<T extends { id: string }>(entities: readonly T[]): T[] {
+  const lanes = new Set(LEGACY_VFX_LANES.map((l) => l.lane));
+  return entities.filter((e) => !lanes.has(e.id));
+}
+
 export function legacyDefaultScene(): Scene {
   const s = defaultScene();
   const at = (id: string) => s.entities.findIndex((e) => e.id === id);

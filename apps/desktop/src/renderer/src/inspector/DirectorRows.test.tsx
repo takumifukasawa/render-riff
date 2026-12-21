@@ -77,7 +77,7 @@ function setup(timeline: string, snapshot: TimelineSnapshot) {
     request,
   } as never);
   store = createEditorScene('main', {
-    version: 7,
+    version: 8,
     entities: [
       testEntity({
         id: 'd',

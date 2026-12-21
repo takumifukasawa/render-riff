@@ -51,7 +51,7 @@ describe('ui layout file (U02)', () => {
   });
 
   it('an unknown version or a corrupt file falls back to the default and is logged', async () => {
-    for (const text of [JSON.stringify({ ...state, version: 7 }), '{broken']) {
+    for (const text of [JSON.stringify({ ...state, version: 8 }), '{broken']) {
       const p = uiLayoutPath(tmp());
       writeFileSync(p, text);
       const logs: string[] = [];
@@ -62,7 +62,7 @@ describe('ui layout file (U02)', () => {
   });
 
   it('a newer-version or corrupt file is kept as a backup before the next save replaces it (V03)', async () => {
-    for (const text of [JSON.stringify({ ...state, version: 7 }), '{broken']) {
+    for (const text of [JSON.stringify({ ...state, version: 8 }), '{broken']) {
       const p = uiLayoutPath(tmp());
       writeFileSync(p, text);
       const logs: string[] = [];

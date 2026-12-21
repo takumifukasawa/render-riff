@@ -43,7 +43,7 @@ const cam = {
   transform: { t: [1, 2, 3], r: [0, 0, 0], s: [1, 1, 1] },
   components: [],
 } as unknown as Entity;
-const scene = { version: 7, entities: [cam] } as unknown as Scene;
+const scene = { version: 8, entities: [cam] } as unknown as Scene;
 
 function docsWith(): TimelineDocs {
   const docs = createTimelineDocs({

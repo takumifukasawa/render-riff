@@ -60,7 +60,7 @@ function setup(call: Call, extra: Entity[] = []) {
   const runner = createScriptRunner({ registry: r });
   setVfxContext(out, () => (runner.playing ? runner.lastCtx : null));
   const scene: Scene = {
-    version: 7,
+    version: 8,
     entities: [
       testEntity({ id: 'caller', components: [{ id: 'c', type: 'caller', data: {} }] }),
       testEntity({ id: 'sparks', name: 'Sparks', components: [particles('p', 'pointcloud')] }),

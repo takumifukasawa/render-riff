@@ -18,7 +18,7 @@ function setup() {
     editorLinks: 1,
     authoredMirror: null,
     playTarget: null,
-    sceneMirror: { name: 'main', scene: { version: 7, entities: [] }, source: 'editor' },
+    sceneMirror: { name: 'main', scene: { version: 8, entities: [] }, source: 'editor' },
   };
   const deps: PlayDeps = {
     scripts: {

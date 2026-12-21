@@ -45,7 +45,7 @@ const ent = (id: string, components: Entity['components'] = []): Entity =>
     data: {},
     components,
   });
-const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 8, entities });
 const byId = (s: Scene, id: string): Entity => s.entities.find((e) => e.id === id)!;
 
 /** A layer bound to `fields`, with field i's channels written as given (undefined = not written). */

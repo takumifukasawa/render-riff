@@ -18,7 +18,7 @@ const cube = (id: string, x: number) =>
   });
 
 function setup() {
-  const store = createEditorScene('main', { version: 7, entities: [] });
+  const store = createEditorScene('main', { version: 8, entities: [] });
   const sync = createSceneSync(store, { send: () => true });
   linkSceneSync(sync);
   applyEditorScene(store, { op: 'add', entities: [cube('a', 0)] as never }); // 1
@@ -61,8 +61,8 @@ describe('shownDocOf (RF03)', () => {
 describe('playDocOf (SA04b)', () => {
   it('RR3 L4: the same inputs give the same document (a redraw copies nothing)', () => {
     const doc = {
-      scene: { version: 7, entities: [cube('a', 0)] } as unknown as Scene,
-      runtime: { version: 7, entities: [] } as unknown as Scene,
+      scene: { version: 8, entities: [cube('a', 0)] } as unknown as Scene,
+      runtime: { version: 8, entities: [] } as unknown as Scene,
     };
     const held = { a: { transform: { t: [1, 2, 3] as [number, number, number] } } };
     const first = playDocOf(doc, false, undefined, held);
@@ -73,8 +73,8 @@ describe('playDocOf (SA04b)', () => {
   });
 
   const doc = {
-    scene: { version: 7, entities: [cube('a', 0), cube('b', 3)] } as unknown as Scene,
-    runtime: { version: 7, entities: [] } as unknown as Scene,
+    scene: { version: 8, entities: [cube('a', 0), cube('b', 3)] } as unknown as Scene,
+    runtime: { version: 8, entities: [] } as unknown as Scene,
   };
   it("applies the frame's override patch in Play (the effective pose the picture shows)", () => {
     const out = playDocOf(doc, true, { a: { transform: { t: [0, 1.5, 0] } } });
@@ -94,8 +94,8 @@ describe('playDocOf (SA04b)', () => {
 
 describe('TBR2: the timeline-held values of the frame (0031 D16)', () => {
   const doc = {
-    scene: { version: 7, entities: [cube('a', 0), cube('b', 3)] } as unknown as Scene,
-    runtime: { version: 7, entities: [] } as unknown as Scene,
+    scene: { version: 8, entities: [cube('a', 0), cube('b', 3)] } as unknown as Scene,
+    runtime: { version: 8, entities: [] } as unknown as Scene,
   };
   const held = { a: { transform: { t: [0, 0, 7] as [number, number, number] } } };
   it('Edit Preview (not playing): the gizmo is laid out on the held pose the picture shows', () => {
