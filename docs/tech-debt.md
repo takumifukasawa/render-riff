@@ -234,3 +234,6 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 
 ## 2026-12-22 Old projects' vfx-<lane>/update.glsl is not migrated (G2a-2)
 - Since G2a, lane updates are module files (`vfx/<name>.glsl`, editor function `vfxModule.<name>`). A project that still has `vfx-<lane>/update.glsl` only gets a Console warning; its custom update no longer runs. The sample project was migrated by hand. Add an automatic migration (move the body into a module file named in the effect's first update module) if a real project needs it.
+
+## 2026-12-22 failure.spec "device lost with the stage-3 view open" fails inside full / task checks since G1a
+- It failed in the G1a, G1d, G2a task checks and the G2a post-merge check (load 7-16), and passed every time alone (stage4 after G2a: 9 passed twice). The case waits for the stage-3 view to be rebuilt on the new device; since G1a lanes build asynchronously, so the rebuild may take longer than the spec waits under load. Triage with the flaky-test-triage skill: log the time from device loss to the first new-device draw in a loaded run, then fix the wait (event, not timeout) or the rebuild.
