@@ -14,7 +14,6 @@ import type { CompileRequest, CompileResponse } from '@shared/compiler-protocol'
 import type { SketchApi } from '@shared/preload-api';
 import { getAppHost } from '../../desktop/src/renderer/src/host/app-host';
 import { getEngine } from '../../desktop/src/renderer/src/engine';
-import { acquireDeviceRenderHost } from '../../desktop/src/renderer/src/host/render-host';
 import { startEngineService } from '../../desktop/src/renderer/src/host/engine-service';
 import {
   attachOutputSurfaces,
@@ -66,6 +65,10 @@ const sketch: SketchApi = {
   async functionFiles() {
     return {};
   },
+  // G2a reads the effect files' folder (no files here)
+  async list() {
+    return [];
+  },
   async save() {},
   onExternalChange: () => () => {},
 };
@@ -82,13 +85,12 @@ const service = startEngineService({
   compiler,
   sketch,
   stage3Open: true,
+  // F6-4: no stage-1 canvas here, so the service acquires the GPU device itself
+  acquireDevice: true,
 });
 endpoint.connect(engineSide);
 const canvas = document.getElementById('c') as HTMLCanvasElement;
 attachOutputSurfaces(getOutputSurfaces(), 'stage3', canvas);
-// coupling found: in the app the stage-1 canvas (React EngineCanvas -> Engine start) acquires the
-// device; with only the stage-3 surface nobody does and the host loop never starts
-void acquireDeviceRenderHost(getAppHost()).then(() => note('boot', 'device acquired'));
 
 let seq = 1;
 {
