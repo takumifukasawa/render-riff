@@ -11,7 +11,7 @@ import {
   INTERP_LINEAR,
   type BoundCurve,
 } from './curve';
-import type { DocOp, DocPath } from './doc-ops';
+import type { DocOp, DocPath } from '@render-riff/doc-ops';
 import type { BoundEasings } from './easing';
 import type { TangentMode, TimelineAsset, TimelineKey } from './types';
 

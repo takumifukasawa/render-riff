@@ -49,7 +49,9 @@ export const RUNTIME_ALLOWLIST = {
   '@render-riff/vfx': ['@render-riff/gpu-pass', '@render-riff/params', '@render-riff/features'],
   '@render-riff/field': ['@render-riff/gpu-pass', '@render-riff/params', '@render-riff/features'],
   // decision 0028 §15: pure timeline data / evaluation over the scene types
-  '@render-riff/timeline': ['@render-riff/scene'],
+  '@render-riff/timeline': ['@render-riff/scene', '@render-riff/doc-ops'],
+  // G0a: generic JSON document ops and history shared by the timeline and the VFX effect files
+  '@render-riff/doc-ops': [],
   // decision 0030 §2 / X1-6 (RX1): WebGPU types and the host <-> pass contract only; the timeline
   // clock fields are a structural copy, not an import of @render-riff/timeline
   '@render-riff/gpu-pass': [],

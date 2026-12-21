@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyDocOps, type DocOp, type DocPath } from './doc-ops';
+import { applyDocOps, type DocOp, type DocPath } from '@render-riff/doc-ops';
 import { fullTimeline } from './test-fixtures';
 import type { TimelineAsset } from './types';
 import { validateTimeline, validateTimelineEdit } from './validate';

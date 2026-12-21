@@ -189,3 +189,4 @@ VFX スライスが終わってから受け入れ条件とタスクを書く。
 - 2026-12-21: G-S1 済み。spike のコードは `vfx_module_spike.rs`、`packages/vfx/src/spike/`、`host/vfx-module-probe.ts`、`e2e/gs1-custom-module.spec.ts`（アプリの経路には入っていない）。
 - 2026-12-21: G-S2 済み。spike のコードは `createLaneGpuAsync` / `takeOverLaneGpu`（`packages/vfx/src/gpu/lane-gpu.ts`）、`packages/vfx/src/spike/gs2-lane-swap.ts`、`host/vfx-lane-swap-probe.ts`、`e2e/gs2-lane-swap.spec.ts`（アプリの経路には入っていない）。
 - 2026-12-21: VFX スライスのタスク G0a-G3（受け入れ条件・入口・依存・並列の波・spike の片付け）と未決 Q-G1 / Q-G2 を書いた。マテリアル・ポストは仮の行。
+- 2026-12-21: G0a 済み。doc-ops / doc-history を `packages/doc-ops`（`@render-riff/doc-ops`）へ移した。`packages/timeline` は `index.ts` で再 export し、内部の import も新しいパッケージを指す。`RUNTIME_ALLOWLIST` に追加（doc-ops は依存なし、timeline は scene と doc-ops）。

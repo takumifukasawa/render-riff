@@ -9,6 +9,7 @@
     "tools/rr-mcp",
     "apps/ios",
     "apps/ui-lab",
+    "packages/doc-ops",
     "packages/features",
     "packages/field",
     "packages/frame-format",

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { applyDoc, beginDocTx, commitDocTx, replaceDocTx, undoDoc } from './doc-history';
-import { applyDocOps, type DocOp } from './doc-ops';
+import {
+  applyDoc,
+  applyDocOps,
+  beginDocTx,
+  commitDocTx,
+  replaceDocTx,
+  undoDoc,
+  type DocOp,
+} from '@render-riff/doc-ops';
 import { fullTimeline } from './test-fixtures';
 import {
   applyTimelineOps,

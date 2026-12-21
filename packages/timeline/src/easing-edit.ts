@@ -13,7 +13,7 @@
 import { RESERVED_IDS } from '@render-riff/scene';
 import { bindKeys } from './curve';
 import type { TangentAction } from './curve-edit';
-import type { DocOp, DocPath } from './doc-ops';
+import type { DocOp, DocPath } from '@render-riff/doc-ops';
 import { bindCustomEasing } from './easing-custom';
 import {
   CUSTOM_EASING_PREFIX,
