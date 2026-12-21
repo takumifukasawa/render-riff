@@ -155,6 +155,7 @@ test('design reference: every editor screen (real component, fixture data) match
       'details-post',
       'details-keys',
       'settings',
+      'midi',
       'hierarchy',
       'project',
       'console',

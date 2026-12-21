@@ -54,7 +54,7 @@ export const DEFAULT_LAYOUTS: Record<UiLayoutName, LayoutTree> = {
           },
         ],
       },
-      { kind: 'tabs', panels: [P.inspector, P.settings], active: P.inspector, size: 360 },
+      { kind: 'tabs', panels: [P.inspector, P.settings, P.midi], active: P.inspector, size: 360 },
     ],
   },
   // the stage (code over the image) over the performance deck (U06: editor looks, MIDI faders,
@@ -124,9 +124,9 @@ export function savedDockUsable(
  * S4: panels added after layouts were first saved. A saved dock lacking one (and not closing it:
  * `closed`) is still loaded; `panelsToMigrate` names what to add to it (beside the panels of its
  * default group, `reAddPosition`) so a layout saved before the panel keeps the user's arrangement.
- * Settings (S2) sits with the Inspector.
+ * Settings (S2) and MIDI sit with the Inspector.
  */
-export const MIGRATED_PANELS: readonly string[] = [P.settings];
+export const MIGRATED_PANELS: readonly string[] = [P.settings, P.midi];
 
 /**
  * Decision 0042: the plugin panels (`PANEL_MODULES`). A dock saved while a plugin was off lacks its

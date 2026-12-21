@@ -24,6 +24,7 @@ import { DEFAULT_GIZMO_SETTINGS } from '../scene-view/gizmo-settings';
 import { askSceneIn, createSceneNotices, showSceneErrorIn } from '../scene/scene-notice';
 import { createSelection, setSelection } from '../selection/selection';
 import { SettingsPanel } from '../settings/SettingsPanel';
+import { MidiPanel } from '../midi/MidiPanel';
 import { ShowDeck } from '../show/ShowDeck';
 import { TimelineView } from '../timeline/TimelinePanel';
 import { timelineFixture } from './timeline-fixture';
@@ -322,9 +323,16 @@ export const SCREENS: Screen[] = [
   {
     id: 'settings',
     title: 'Settings',
-    note: 'Every global section, folded: Post Process, Full pass, Output, Render, MIDI, Modules, Editor look, Lighting, Shadow, SDF.',
+    note: 'Every settings section, folded: Post Process, Full pass, Output, Render, Modules, Editor look, Lighting, Shadow, SDF.',
     size: 'tall',
     render: () => <SettingsFolded />,
+  },
+  {
+    id: 'midi',
+    title: 'MIDI',
+    note: "The MIDI module's panel (a tab beside Settings): device, 16 slots with Learn, reset, bindable params, keyboard device, keymap.",
+    size: 'tall',
+    render: () => <MidiPanel look={LOOK} />,
   },
   {
     id: 'project',

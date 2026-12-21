@@ -10,7 +10,7 @@ import type { Page } from '@playwright/test';
 import type { Entity } from '@render-riff/scene';
 import { expect, launchApp, test, type Hook } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
-import { activateTab, openInspector, openSettings, play, toLayout } from './ui';
+import { activateTab, openInspector, openMidi, play, toLayout } from './ui';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook';
 import { rot, testEntity } from '../../../packages/scene/src/test-builders';
@@ -98,7 +98,7 @@ test('SC03: keys in the Game view drive a CC-bound param and render-riff/midi; o
     await expect.poll(() => probeT(hook), { timeout: 20_000 }).toEqual([0, -1, 0]);
 
     // off by default: keys never reach the device
-    await openSettings(editor);
+    await openMidi(editor);
     const toggle = editor.getByTestId('midi-keymap-toggle');
     await expect(toggle).toHaveAttribute('aria-checked', 'false');
     await view.focus();

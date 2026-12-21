@@ -11,6 +11,7 @@ export const PANEL_IDS = {
   source: 'source',
   inspector: 'inspector',
   settings: 'settings',
+  midi: 'midi',
   console: 'console',
   developer: 'developer',
   timeline: 'timeline',
@@ -39,6 +40,8 @@ export const PANELS: readonly PanelInfo[] = [
   { id: P.source, title: 'iPhone' },
   { id: P.inspector, title: 'Inspector' },
   { id: P.settings, title: 'Settings' },
+  // the MIDI module's panel (device, mapping, learn, keyboard device): a tab beside Settings
+  { id: P.midi, title: 'MIDI' },
   { id: P.console, title: 'Console' },
   { id: P.timeline, title: 'Timeline' },
   { id: P.developer, title: 'Developer' },

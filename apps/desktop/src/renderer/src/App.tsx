@@ -30,6 +30,7 @@ import { getWindowCommands, useCommand, useKeymap } from './commands/window-comm
 import { DeveloperPanel } from './developer/DeveloperPanel';
 import { Inspector } from './inspector/Inspector';
 import { SettingsPanel } from './settings/SettingsPanel';
+import { MidiPanel } from './midi/MidiPanel';
 import { ShowDeck } from './show/ShowDeck';
 import { createAppPanels, PanelSlotsContext } from './shell/app-panels';
 import { DockShell } from './shell/DockShell';
@@ -459,6 +460,7 @@ export function App() {
     // U03: Post / Grade / Full pass / Render / Output / MIDI / Editor look (decision 0013)
     [PANEL_IDS.inspector]: <Inspector look={lookProps} />,
     [PANEL_IDS.settings]: <SettingsPanel look={lookProps} />,
+    [PANEL_IDS.midi]: <MidiPanel look={lookProps} />,
     // U06: the Show layout's performance deck (editor looks, MIDI faders, output state)
     [PANEL_IDS.showDeck]: <ShowDeck active={ui.state?.active === 'show'} />,
     // U03: capture debug, GPU timings, apply metrics, failure details (Production only)

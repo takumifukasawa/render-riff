@@ -246,6 +246,12 @@ export async function openSettings(editor: Page): Promise<void> {
   await expect(editor.locator('[data-slot="settings"]')).toBeVisible();
 }
 
+/** Brings the MIDI panel (the MIDI module's tab beside Settings) forward. */
+export async function openMidi(editor: Page): Promise<void> {
+  await activateTab(editor, 'MIDI');
+  await expect(editor.locator('[data-slot="midi"]')).toBeVisible();
+}
+
 /** S2: brings the Inspector tab (the selection's sections) forward again. */
 export async function openInspector(editor: Page): Promise<void> {
   await activateTab(editor, 'Inspector');
