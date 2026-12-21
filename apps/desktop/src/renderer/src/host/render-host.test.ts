@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getGraphPass } from '@render-riff/render-graph';
 import { fakeFrames, fakeGpu } from '../engine/testing/fake-gpu';
 import {
   type HostFrame,
@@ -437,6 +438,40 @@ describe('RenderHost render graph (T404)', () => {
     });
     expect(once).toBe(1);
     expect(() => setRenderResolutionRenderHost(host, '8k' as never)).toThrow();
+  });
+
+  it('T420: aa.fxaa swaps `encode` for the fused FXAA encode; off runs no FXAA; a failed FXAA falls back', async () => {
+    const { g, f, host } = setup();
+    await acquireDeviceRenderHost(host);
+    const canvasTex = g.context.getCurrentTexture();
+    addClientRenderHost(host, { frame: () => {} });
+    addViewRenderHost(host, {
+      name: 'v',
+      canvasSize: () => ({ width: 320, height: 200 }),
+      output: () => canvasTex as unknown as GPUTexture,
+      camera: () => null,
+    });
+    const passes = () => graphJSONRenderHost(host)!.views[0]!.passes;
+    f.tick();
+    expect(passes()).toContain('encode');
+    expect(passes()).not.toContain('encode-fxaa');
+    host.post.set('aa.fxaa', true);
+    f.tick();
+    expect(passes()).toContain('encode-fxaa');
+    expect(passes()).not.toContain('encode');
+    const fx = graphJSONRenderHost(host)!.passes.find((p) => p.name === 'encode-fxaa')!;
+    expect(fx).toMatchObject({ queue: 'encode', reads: ['graded'], writes: ['encoded'] });
+    // a pass disabled by an encode throw: the plain encode stands in again (#15)
+    (getGraphPass(host.graph_!, 'encode-fxaa') as { encode?: () => void }).encode = () => {
+      throw new Error('boom');
+    };
+    f.tick();
+    f.tick();
+    expect(passes()).toContain('encode');
+    expect(passes()).not.toContain('encode-fxaa');
+    host.post.set('aa.fxaa', false);
+    f.tick();
+    expect(passes()).toContain('encode');
   });
 
   it('T405: linear rgba16float scene, encode into the canvas format, hud after encode, present last', async () => {

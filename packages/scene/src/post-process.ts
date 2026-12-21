@@ -87,6 +87,7 @@ export const POST_PROCESS_FIELDS: readonly PostFieldDef[] = [
   f('grade.user1', 0),
   f('grade.user2', 0),
   f('grade.user3', 0),
+  b('aa.fxaa', false),
 ];
 
 const FIELD_BY_ID: ReadonlyMap<string, PostFieldDef> = new Map(

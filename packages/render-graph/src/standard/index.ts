@@ -5,6 +5,8 @@ export * from './post-math';
 export * from './bloom';
 export * from './tonemap';
 export * from './grade';
+export * from './fxaa-math';
+export * from './fxaa';
 export * from './post';
 export * from './fragment-contract';
 export * from './user-fragment';

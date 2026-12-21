@@ -19,11 +19,13 @@ import {
   postFieldDef,
 } from '@render-riff/scene';
 import {
+  AA_PARAMS,
   BLOOM_PARAMS,
   GRADE_PARAMS,
   TONEMAP_PARAMS,
   createPostParams,
   fixedPostSettings,
+  fxaaOn,
   postSettings,
   viewBloomPostSettings,
 } from './post-params';
@@ -167,6 +169,7 @@ describe('Post Process Volume fields = the post param declarations (P401)', () =
       ...BLOOM_PARAMS.params.map((d) => [`bloom.${d.id}`, d] as const),
       ...TONEMAP_PARAMS.params.map((d) => [`tonemap.${d.id}`, d] as const),
       ...GRADE_PARAMS.params.map((d) => [`grade.${d.id}`, d] as const),
+      ...AA_PARAMS.params.map((d) => [`aa.${d.id}`, d] as const),
     ];
     expect(POST_PROCESS_FIELDS.map((f) => f.id)).toEqual(decls.map(([id]) => id));
     for (const [id, d] of decls) {
@@ -181,5 +184,20 @@ describe('Post Process Volume fields = the post param declarations (P401)', () =
     const defaults = p.values();
     for (const [id, v] of Object.entries(NEUTRAL_POST_VALUES))
       expect(v, id).toEqual(id === 'bloom.enabled' ? false : defaults[id]);
+  });
+
+  it('T420: aa.fxaa is a bool volume field, off by default and in the neutral post', () => {
+    expect(postFieldDef('aa.fxaa')).toMatchObject({ kind: 'bool', default: false });
+    expect(NEUTRAL_POST_VALUES['aa.fxaa']).toBe(false);
+    const p = createPostParams();
+    expect(p.values()['aa.fxaa']).toBe(false);
+    expect(fxaaOn(p)).toBe(false);
+    expect(postSettings(p).aa!()).toEqual({ fxaa: false });
+    expect(p.set('aa.fxaa', true)).toBe(true);
+    expect(fxaaOn(p)).toBe(true);
+    expect(postSettings(p).aa!().fxaa).toBe(true);
+    expect(() => p.set('aa.fxaa', 0.5)).toThrow();
+    p.reset();
+    expect(fxaaOn(p)).toBe(false);
   });
 });

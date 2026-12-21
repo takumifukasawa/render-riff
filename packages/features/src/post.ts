@@ -97,6 +97,16 @@ export type FullPassBlend = (typeof FULL_PASS_BLENDS)[number];
 /** `rrParam(0..7)` of the full pass. */
 export const FULL_PASS_PARAMS = 8;
 
+// --- anti-aliasing -------------------------------------------------------------------------------
+
+/** Screen-space anti-aliasing after the grade (T420). Off by default (decision 0011 #20). */
+export interface AaSettings {
+  /** FXAA 3.x style edge smoothing, fused with the sRGB encode (render-graph `standard/fxaa.ts`). */
+  fxaa: boolean;
+}
+
+export const DEFAULT_AA_SETTINGS: AaSettings = { fxaa: false };
+
 export interface FullPassSettings {
   enabled: boolean;
   mode: FullPassMode;
@@ -127,6 +137,8 @@ export interface PostSettingsSource {
   grade?(): GradeSettings;
   /** Absent = the full pass disabled. */
   fullPass?(): FullPassSettings;
+  /** Absent = anti-aliasing off. */
+  aa?(): AaSettings;
 }
 
 // --- param declarations --------------------------------------------------------------------------
@@ -353,6 +365,21 @@ export const GRADE_PARAMS = defineParams('grade', [
   })),
 ]);
 
+const AA = DEFAULT_AA_SETTINGS;
+
+/** Anti-aliasing (T420): one switch; the quality constants are fixed (fxaa-math.ts). */
+export const AA_PARAMS = defineParams('aa', [
+  {
+    id: 'fxaa',
+    label: 'FXAA',
+    group: 'post',
+    type: 'bool',
+    default: AA.fxaa,
+    midi: true,
+    description: 'Edge smoothing after the grade (FXAA). Off = the encode runs untouched.',
+  },
+]);
+
 const F = DEFAULT_FULL_PASS_SETTINGS;
 
 /** The full fragment-shader pass (T409): placement, blend, own resolution scale, `rrParam(0..7)`. */
@@ -414,4 +441,5 @@ export const POST_PARAM_SCHEMAS = [
   TONEMAP_PARAMS,
   GRADE_PARAMS,
   FULL_PASS_PARAM_DECLS,
+  AA_PARAMS,
 ] as const;
