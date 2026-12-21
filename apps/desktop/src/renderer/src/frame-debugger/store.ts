@@ -18,6 +18,8 @@ export type FrameDebuggerState = {
   capture: GraphCapture | null;
   /** Wall ms from the request to the reply (editor side). */
   roundTripMs: number | null;
+  /** `now()` when the capture arrived (F3-5: an old capture is taken again before a link selects). */
+  capturedAt: number | null;
   /** Index of the selected pass in `capture.passes`. */
   selected: number | null;
   channel: Channel;
@@ -46,6 +48,7 @@ export function createFrameDebuggerStore(
       error: null,
       capture: null,
       roundTripMs: null,
+      capturedAt: null,
       selected: null,
       channel: 'color',
       display: { exposure: 0, tonemap: 'clamp' },
@@ -95,6 +98,7 @@ export async function captureFrameDebugger(s: FrameDebuggerStore): Promise<void>
       status: 'ready',
       capture: c,
       roundTripMs: s.now() - t0,
+      capturedAt: s.now(),
       selected,
       channel,
       full: null,
@@ -111,6 +115,40 @@ export function selectPassFrameDebugger(s: FrameDebuggerStore, index: number): v
   if (!c || !p) return;
   const channel = passChannels(c, p).includes(s.state.channel) ? s.state.channel : 'color';
   setState(s, { selected: index, channel });
+}
+
+/** A capture older than this is taken again when another panel asks for a pass (F3-5). */
+export const CAPTURE_STALE_MS = 10_000;
+
+export type OpenPassResult = { ok: true; pass: string } | { ok: false; message: string };
+
+/**
+ * Select a pass by name for a link from another panel (Render Graph, F3-5). Captures first when
+ * there is no capture, it is older than `CAPTURE_STALE_MS`, or it lacks the pass (the graph may
+ * have changed since); a pass still absent from a fresh capture gives a message, not a throw.
+ */
+export async function openPassFrameDebugger(
+  s: FrameDebuggerStore,
+  name: string,
+): Promise<OpenPassResult> {
+  if (s.state.status === 'capturing')
+    return { ok: false, message: 'A capture is running; try again when it is done.' };
+  const find = () => s.state.capture?.passes.findIndex((p) => p.name === name) ?? -1;
+  const at = s.state.capturedAt;
+  const fresh = at !== null && s.now() - at <= CAPTURE_STALE_MS;
+  if (!fresh || find() < 0) {
+    await captureFrameDebugger(s);
+    if (s.state.status === 'error')
+      return { ok: false, message: `Capture failed: ${s.state.error}` };
+  }
+  const i = find();
+  if (i < 0)
+    return {
+      ok: false,
+      message: `Pass "${name}" is not in the captured frame (the game view did not run it, or it has nothing to capture).`,
+    };
+  selectPassFrameDebugger(s, i);
+  return { ok: true, pass: name };
 }
 
 export function setChannelFrameDebugger(s: FrameDebuggerStore, channel: Channel): void {

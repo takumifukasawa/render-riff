@@ -4,6 +4,7 @@ import {
   captureFrameDebugger,
   createFrameDebuggerStore,
   fullSizeFrameDebugger,
+  openPassFrameDebugger,
   selectPassFrameDebugger,
   setChannelFrameDebugger,
   shownSnapshot,
@@ -81,5 +82,50 @@ describe('frame debugger store', () => {
     await fullSizeFrameDebugger(s);
     expect(request).toHaveBeenLastCalledWith({ only: { pass: 'bloom', resource: 'bloom' } });
     expect(shownSnapshot(s.state)!.width).toBe(960);
+  });
+});
+
+describe('openPassFrameDebugger (F3-5)', () => {
+  it('captures when there is no capture, then selects the pass by name', async () => {
+    const request = vi.fn(async () => capture());
+    const s = createFrameDebuggerStore(request);
+    expect(await openPassFrameDebugger(s, 'bloom')).toEqual({ ok: true, pass: 'bloom' });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(s.state.selected).toBe(1);
+  });
+
+  it('reuses a fresh capture that has the pass; recaptures a stale one', async () => {
+    let t = 1000;
+    const request = vi.fn(async () => capture());
+    const s = createFrameDebuggerStore(request, () => t);
+    await captureFrameDebugger(s);
+    t += 1000;
+    await openPassFrameDebugger(s, 'meshes');
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(s.state.selected).toBe(0);
+    t += 60_000;
+    await openPassFrameDebugger(s, 'bloom');
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(s.state.selected).toBe(1);
+  });
+
+  it('says so when the pass is not in the capture (after one fresh capture)', async () => {
+    const request = vi.fn(async () => capture());
+    const s = createFrameDebuggerStore(request);
+    const r = await openPassFrameDebugger(s, 'gizmo');
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.message).toMatch(/gizmo.*not in the captured frame/);
+    expect(request).toHaveBeenCalledTimes(1);
+    // an existing fresh capture without the pass is captured once more, then reported
+    await openPassFrameDebugger(s, 'gizmo');
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports a failed capture', async () => {
+    const s = createFrameDebuggerStore(async () => {
+      throw new Error('no output');
+    });
+    const r = await openPassFrameDebugger(s, 'bloom');
+    expect(r).toEqual({ ok: false, message: 'Capture failed: no output' });
   });
 });
