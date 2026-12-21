@@ -230,6 +230,29 @@ describe('easing popover canvas (EE2b)', () => {
   });
 });
 
+describe('popover state per opening (EER)', () => {
+  it('opening Edit on another easing starts from a fresh popover (no leftover delete confirm)', () => {
+    const lin = {
+      keys: [
+        { x: 0, y: 0, interpolation: 'linear' as const },
+        { x: 1, y: 1, interpolation: 'linear' as const },
+      ],
+    };
+    setup(KEY_SEL, (a) => {
+      a.easings = { one: lin, two: lin };
+    });
+    pick('timeline-detail-ease', 'custom:one');
+    pick('timeline-detail-ease', '__edit-easing__');
+    expect(tid('easing-popover')!.getAttribute('aria-label')).toBe('Easing one');
+    act(() => tid('easing-delete')!.click());
+    expect(tid('easing-delete-confirm')).not.toBeNull();
+    pick('timeline-detail-ease', 'custom:two');
+    pick('timeline-detail-ease', '__edit-easing__');
+    expect(tid('easing-popover')!.getAttribute('aria-label')).toBe('Easing two');
+    expect(tid('easing-delete-confirm')).toBeNull();
+  });
+});
+
 describe('rename and delete (EE2b)', () => {
   it('rename rewrites the references; a bad or taken name is refused in the popover', () => {
     const { docs } = setup(KEY_SEL, (a) => {

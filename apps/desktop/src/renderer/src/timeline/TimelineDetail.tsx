@@ -166,7 +166,8 @@ export type TimelineDetailProps = {
 };
 
 /** EE2b: the easing popover's field (the Select it came from) and the easing it edits. */
-type EasingEdit = { field: string; name: string; anchor: Rect; testId: string };
+/** `open`: which opening this is; a rename keeps it, an Edit / New on another easing bumps it. */
+type EasingEdit = { field: string; name: string; anchor: Rect; testId: string; open: number };
 
 /** The field an ease Select edits: the selected keys, or one side of one clip. */
 function easeFieldOf(detail: Detail, side?: 'in' | 'out'): string {
@@ -187,6 +188,7 @@ export function TimelineDetail({
   const apply = (ops: DocOp[], label: string) => report(target.apply(ops, label));
   // EE2b: the popover stays while its easing exists and the selection still shows its field
   const [edit, setEdit] = useState<EasingEdit | null>(null);
+  const openCount = useRef(0);
   const fields =
     detail.kind === 'clip'
       ? [easeFieldOf(detail, 'in'), easeFieldOf(detail, 'out')]
@@ -212,6 +214,7 @@ export function TimelineDetail({
         name,
         anchor: el ? rectOf(el) : { left: 0, top: 0, width: 0, height: 0 },
         testId: props.testId,
+        open: ++openCount.current,
       });
     };
     return (
@@ -244,6 +247,8 @@ export function TimelineDetail({
   };
   const popover = editing && (
     <EasingPopover
+      // the popover's selected key / view belong to one opening, not to the next easing's
+      key={`${editing.field}#${editing.open}`}
       anchor={editing.anchor}
       asset={asset}
       name={editing.name}
