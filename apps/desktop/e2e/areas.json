@@ -741,7 +741,7 @@
         "apps/desktop/src/renderer/src/timeline/{TimelinePanel,TimelineNav,panel-model,panel-transport,preview-rule,preview-boot,new-timeline}.{ts,tsx}",
         "apps/desktop/src/renderer/src/timeline/{key-field,key-values,record,record-boot,record-notice,record-session,record-state,record-ui}.ts",
         "apps/desktop/src/renderer/src/timeline/{gesture,gesture-clips,gesture-keys,gesture-refs,edit-target,state,view-model-time,use-timeline-doc}.ts",
-        "apps/desktop/src/renderer/src/timeline/{curve-*,curves-*,gesture-curves,tangent-commands,key-menu,edit-detail,edit-drag,edit-selection,edit-tracks,use-lane-edit,lane-draw,key-glyph,view-model-*}.{ts,tsx}",
+        "apps/desktop/src/renderer/src/timeline/{curve-*,curves-*,gesture-curves,tangent-commands,key-menu,edit-detail,edit-detail-easing,edit-drag,edit-selection,edit-tracks,use-lane-edit,lane-draw,key-glyph,view-model-*}.{ts,tsx}",
         "apps/desktop/src/renderer/src/timeline/{TimelineCurves,TimelineDetail,TimelineEditBar,view-model}.{ts,tsx}",
         "apps/desktop/src/renderer/src/timeline/{TimelineTempo,time-unit,tempo-ops,commands-tempo,pinned-rows,lane-grid,lane-markers,waveform}.{ts,tsx}",
         "apps/desktop/src/renderer/src/timeline/{audio-row,audio-row-model,audio-ops,audio-peaks,audio-drop,audio-mute,audio-picker,use-audio-files,commands-audio}.{ts,tsx}",
