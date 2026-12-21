@@ -12,7 +12,7 @@ as an example to copy.
 
 ## Without hardware
 
-- MIDI: Inspector > MIDI > Keyboard device on, then click the Game view and press keys.
+- MIDI: the MIDI tab (right-hand dock) > Keyboard device on, then click the Game view and press keys.
   `1`..`9`, `0` set CC 16 (0 .. 127): the MIDI Cube moves up. `J` `K` `L` `;` play notes: the
   camera turns 30 degrees and Sparks bursts.
 - iPhone: double-click a clip in the Project panel's "Recordings (app data)" folder (it plays in a
