@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   bindClipEase,
+  bindClipTime,
   blendClipValue,
   clipEaseWeight as weightOf,
   createClipSample,
+  localTickAt,
+  localTickBound,
+  localWriteTickAt,
   sampleClips,
+  speedMilliOf,
+  timelineTicksOf,
 } from './clip';
 import { bindCurve, evalCurve } from './curve';
 import { bindEasings } from './easing-custom';
@@ -135,5 +141,70 @@ describe('clipEaseWeight (0028 §3, A0-3)', () => {
     expect(blendClipValue(10, 20, 0)).toBe(10);
     expect(blendClipValue(10, 20, 0.25)).toBe(12.5);
     expect(blendClipValue(10, 20, 1)).toBe(20);
+  });
+});
+
+describe('clip speed / loop time map (LS1)', () => {
+  const rc = (duration: number, speed?: number, loopTicks?: number) => ({
+    duration,
+    ...(speed !== undefined ? { speed } : {}),
+    ...(loopTicks !== undefined ? { loop: { ticks: loopTicks } } : {}),
+  });
+
+  it('no speed / loop: u = r exactly (fractional r too)', () => {
+    for (const r of [0, 1, 0.1, 123.456, 1000]) expect(localTickAt(rc(1000), r)).toBe(r);
+  });
+  it('speed scales: u = r·speed, exact for integer r (speed 0.1)', () => {
+    expect(localTickAt(rc(1000, 2), 300)).toBe(600);
+    expect(localTickAt(rc(1000, 0.1), 30)).toBe(3); // 30 * 0.1 = 3.0000000000000004 in floats
+    expect(localTickAt(rc(1000, 1.5), 7)).toBe(10.5);
+  });
+  it('loop wraps: u − floor(u / L)·L; a cycle start inside the clip is 0', () => {
+    const c = rc(1000, undefined, 100);
+    expect(localTickAt(c, 50)).toBe(50);
+    expect(localTickAt(c, 100)).toBe(0);
+    expect(localTickAt(c, 250)).toBe(50);
+    expect(localTickAt(rc(1000, 2, 100), 75)).toBe(50);
+  });
+  it('end of the clip (post hold, r = duration) at an exact cycle end is L, not 0', () => {
+    expect(localTickAt(rc(400, undefined, 100), 400)).toBe(100);
+    // speed 0.1: 1000 ticks of timeline = 100 local ticks = exactly one cycle
+    expect(localTickAt(rc(1000, 0.1, 100), 1000)).toBe(100);
+    expect(localTickAt(rc(3000, 0.1, 100), 3000)).toBe(100);
+    // speed < 1 not at a cycle end: wraps as usual
+    expect(localTickAt(rc(1050, 0.1, 100), 1050)).toBeCloseTo(5);
+    expect(localTickAt(rc(1000, 1.5, 100), 1000)).toBe(100); // 1500 = 15 cycles -> L
+    expect(localTickAt(rc(1000, 1.5, 100), 999)).toBeCloseTo(98.5);
+  });
+  it('inverse: timelineTicksOf(u, cycle) = (u + cycle·L) / speed', () => {
+    expect(timelineTicksOf(rc(1000), 300)).toBe(300);
+    expect(timelineTicksOf(rc(1000, 2), 300)).toBe(150);
+    expect(timelineTicksOf(rc(1000, 0.1), 3)).toBe(30);
+    expect(timelineTicksOf(rc(1000, 2, 100), 50, 3)).toBe(175);
+    for (const r of [0, 7, 33, 99]) {
+      const c = rc(1000, 1.5);
+      expect(timelineTicksOf(c, localTickAt(c, r))).toBeCloseTo(r, 9);
+    }
+  });
+  it('writes round u half up: localWriteTickAt', () => {
+    expect(localWriteTickAt(rc(1000, 1.5), 7)).toBe(11); // 10.5 -> 11
+    expect(localWriteTickAt(rc(1000, 1.5), 6)).toBe(9);
+    expect(localWriteTickAt(rc(1000, 0.333), 10)).toBe(3); // 3.33
+    expect(localWriteTickAt(rc(1000), 12)).toBe(12);
+    expect(localWriteTickAt(rc(1000, 2, 100), 75)).toBe(50);
+  });
+  it('speedMilli quantizes speed to thousandths', () => {
+    expect(speedMilliOf({})).toBe(1000);
+    expect(speedMilliOf({ speed: 1.001 })).toBe(1001);
+    expect(speedMilliOf({ speed: 0.01 })).toBe(10);
+  });
+  it('bindClipTime: not retimed without fields; localTickBound matches localTickAt', () => {
+    expect(bindClipTime(rc(1000)).retimed).toBe(false);
+    expect(bindClipTime(rc(1000, 1)).retimed).toBe(false);
+    const c = rc(3000, 0.1, 100);
+    const b = bindClipTime(c);
+    expect(b.retimed).toBe(true);
+    for (const r of [0, 1, 999, 1000, 1001, 2500.5, 3000])
+      expect(localTickBound(b, r)).toBe(localTickAt(c, r));
   });
 });

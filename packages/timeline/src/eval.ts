@@ -125,18 +125,33 @@ export function evalBoundTimeline(bound: BoundTimeline, T: number, out: Timeline
     const r = sample.r;
     const ease = clip.ease;
     const w = ease.inTicks === 0 && ease.outTicks === 0 ? 1 : clipEaseWeight(ease, r);
+    // curves read the clip-local tick (speed / loop, LS1); the ease above stays on `r`.
+    // `localTickBound` inlined (a double returned from a call is boxed, see `evaluationTicks`);
+    // the eval tests below the speed / loop describe cover it.
+    const tm = clip.time;
+    let u = r;
+    if (tm.retimed) {
+      const U = r * tm.speedMilli;
+      const L = tm.loopTicks;
+      if (L <= 0) u = U / 1000;
+      else {
+        const LM = L * 1000;
+        const m = U % LM;
+        u = m === 0 && r === tm.duration && U > 0 ? L : m / 1000;
+      }
+    }
     const curves = clip.curves;
     for (let j = 0; j < curves.length; j++) {
       const cv = curves[j]!;
       const f = fields[cv.slot]!;
       const ch = cv.channel;
       if (cv.values === null) {
-        evalCurveInto(cv.curve, r, f.numbers, ch);
+        evalCurveInto(cv.curve, u, f.numbers, ch);
         f.values[ch] = null;
         f.weights[ch] = w;
         f.written[ch] = 1;
       } else if (w > 0) {
-        f.values[ch] = cv.values[curveKeyIndex(cv.curve, r)]!;
+        f.values[ch] = cv.values[curveKeyIndex(cv.curve, u)]!;
         f.numbers[ch] = 0;
         f.weights[ch] = 1;
         f.written[ch] = 1;
