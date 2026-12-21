@@ -245,6 +245,10 @@ describe('isReadOnlyMethod', () => {
         'timeline.get',
         'timeline.list',
         'timeline.state',
+        'vfx.blocks',
+        'vfx.check',
+        'vfx.get',
+        'vfx.list',
       ].sort(),
     );
     expect(isReadOnlyMethod('scene.apply')).toBe(false);

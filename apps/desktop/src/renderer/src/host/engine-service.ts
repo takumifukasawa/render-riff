@@ -168,6 +168,7 @@ import {
 } from './engine-service/timeline-mirror';
 import { timelineParamBase, timelineParamBases } from './engine-service/timeline-params';
 import { timelineCoreFired } from './engine-service/timeline-core';
+import type { TimelineFileEntry } from '../../../shared/timeline-files';
 import type { OutputSurfaces, SurfaceName } from './surfaces';
 import { canvasOutputSurfaces, subscribeOutputSurfaces, attachOutputSurfaces } from './surfaces';
 import { withTransfer, type EngineEndpoint } from './transport';
@@ -303,6 +304,8 @@ export interface EngineService {
   sdfMaps(): SdfMapsStats | null;
   /** P404: the Play state mirrored from the editor (false = Edit: behaviours paused). */
   playing(): boolean;
+  /** G1c: the timeline files the output knows (their param tracks bind params). */
+  timelineFiles(): Iterable<TimelineFileEntry>;
   /** SA03: the script runner's instances (test hooks, `scripts.status` later). */
   scripts(): ScriptRunnerStatus;
   /** SB02: the scripts' override patch now, a copy (test hooks). */
@@ -1436,6 +1439,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       settled: timeline.settled,
     },
     playing: () => ctx.playing,
+    timelineFiles: () => timeline.core.files.values(),
     scripts: () => scripts.status(),
     scriptPatch: () => structuredClone(scripts.patch()),
     scriptsState: () => (scriptProject ? structuredClone(scriptProject.state) : null),

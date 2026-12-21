@@ -8,6 +8,7 @@
  * - this page's own small UI (stage-3 canvas shell, capture debug view) over in-process ports.
  */
 import { bootOutputApi } from '../api/output/boot';
+import { bootVfxDocs } from '../stage3/vfx/vfx-docs-boot';
 import { readbackCanvas, tapCaptureService } from '../api/output/capture';
 import { appliedSceneSeq } from '../api/output/scene';
 import { getEngine } from '../engine';
@@ -79,6 +80,8 @@ export function bootOutput(): void {
       effective: (m) => service?.liveScene(m) ?? m.scene,
       settled: (m) => service?.timeline.settled(m.seq) ?? true, // TL13
       timeline: () => service?.timeline ?? null, // TL10
+      // G1c: the effect files (`vfx.*`)
+      vfx: bootVfxDocs(window.api?.sketch, () => service?.timelineFiles() ?? []),
     },
     // AI04: capture taps exist only while a capture is pending
     {
