@@ -34,7 +34,7 @@ describe('WatchLimits', () => {
   it('LUT (.cube) loads are not watched, so they never consume a watch slot', () => {
     expect(isWatchedSketchFile(undefined)).toBe(false); // the default file has its own watcher
     expect(isWatchedSketchFile('acceleration.glsl')).toBe(false);
-    expect(isWatchedSketchFile('trails.vfx.json')).toBe(false); // G0d: reloading effect files is G1c
+    expect(isWatchedSketchFile('trails.vfx.json')).toBe(true); // G1c: a change rebuilds the lanes
     expect(isWatchedSketchFile('update.glsl')).toBe(true);
     expect(isWatchedSketchFile('look.cube')).toBe(false);
     // the 17th distinct LUT of one sketch loads fine: nothing was recorded for the first 16

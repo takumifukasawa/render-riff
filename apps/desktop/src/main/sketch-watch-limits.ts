@@ -5,6 +5,8 @@
  */
 import { SKETCH_FILE } from './sketch-files';
 
+const EFFECT_FILE_SUFFIX = '.vfx.json';
+
 /** Max distinct watched (name, file) pairs per renderer. */
 export const MAX_WATCHED_PAIRS_PER_RENDERER = 64;
 /** Max distinct watched files within one sketch (the editable functions are a handful). */
@@ -31,7 +33,9 @@ export function checkWatchLimits(self: WatchLimits, name: string, file: string):
   if (hasWatchLimits(self, name, file)) return;
   if (self.pairs.size >= MAX_WATCHED_PAIRS_PER_RENDERER)
     throw new Error(`sketch: too many watched files (max ${MAX_WATCHED_PAIRS_PER_RENDERER})`);
-  if ((self.perSketch.get(name) ?? 0) >= MAX_FILES_PER_SKETCH)
+  // G1c: effect files (`vfx/<id>.vfx.json`) count toward the per-renderer cap only: a project may
+  // hold more effects than a sketch holds editable functions
+  if (!file.endsWith(EFFECT_FILE_SUFFIX) && (self.perSketch.get(name) ?? 0) >= MAX_FILES_PER_SKETCH)
     throw new Error(`sketch ${name}: too many files (max ${MAX_FILES_PER_SKETCH})`);
 }
 
@@ -47,15 +51,10 @@ export function addWatchLimits(self: WatchLimits, name: string, file: string): b
 /**
  * Whether a `sketch:load` of `file` starts a watch. Only editable shader functions are watched
  * (the editor shows external edits); the default file has its own per-window watcher and a `.cube`
- * LUT is data nobody edits live, so loading LUTs must not use up the per-sketch watch slots. A
- * `vfx/<id>.vfx.json` effect file (G0d) is not watched either: reloading it on change is G1c, and
- * a project may hold more effects than the per-sketch cap.
+ * LUT is data nobody edits live, so loading LUTs must not use up the per-sketch watch slots. G1c:
+ * a `vfx/<id>.vfx.json` effect file is watched (a change rebuilds the lanes that run it); it is
+ * not counted against the per-sketch cap (`checkWatchLimits`).
  */
 export function isWatchedSketchFile(file: string | undefined): boolean {
-  return (
-    file !== undefined &&
-    file !== SKETCH_FILE &&
-    !file.endsWith('.cube') &&
-    !file.endsWith('.vfx.json')
-  );
+  return file !== undefined && file !== SKETCH_FILE && !file.endsWith('.cube');
 }

@@ -1,5 +1,5 @@
 import { watch, type FSWatcher } from 'node:fs';
-import { lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { MAX_CODE_BYTES } from '../shared/ipc-validation';
 import { assertRealInside, projectPath } from './project-root';
@@ -138,6 +138,23 @@ export async function loadSketchFiles(
   }
   self.lastKnown.set(keySketchFiles(self, name, file), text);
   return text;
+}
+
+/**
+ * G1c: the file names of sketch folder `name` a sketch file may have (`<n>.glsl`, `.cube`,
+ * `.vfx.json`), sorted; [] when the folder does not exist.
+ */
+export async function listSketchFiles(self: SketchFiles, name: string): Promise<string[]> {
+  const dir = dirSketchFiles(self, name);
+  let names: string[];
+  try {
+    await assertRealInside(self.root, dir);
+    names = await readdir(dir);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw e;
+  }
+  return names.filter((f) => SKETCH_FILE_RE.test(f)).sort();
 }
 
 /** Writes to the same file are serialized so concurrent saves cannot interleave. */
