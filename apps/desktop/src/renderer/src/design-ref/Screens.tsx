@@ -13,6 +13,8 @@ import { Header } from '../header/Header';
 import { SceneNoticeStrip } from '../header/SceneNoticeStrip';
 import { HierarchyPanel } from '../hierarchy/HierarchyPanel';
 import { Inspector } from '../inspector/Inspector';
+import { settingsSections } from '../inspector/inspector-model';
+import { getInspectorStore } from '../inspector/inspector-state';
 import { Button, DialogContainer, FieldRow, KeyMarker, NumberField, Section } from '../kit';
 import { FolderPicker } from '../projects/FolderPicker';
 import { ProjectPanel } from '../project/ProjectPanel';
@@ -21,6 +23,7 @@ import { SceneViewToolbar } from '../scene-view/SceneViewPanel';
 import { DEFAULT_GIZMO_SETTINGS } from '../scene-view/gizmo-settings';
 import { askSceneIn, createSceneNotices, showSceneErrorIn } from '../scene/scene-notice';
 import { createSelection, setSelection } from '../selection/selection';
+import { SettingsPanel } from '../settings/SettingsPanel';
 import { ShowDeck } from '../show/ShowDeck';
 import { TimelineView } from '../timeline/TimelinePanel';
 import { timelineFixture } from './timeline-fixture';
@@ -44,6 +47,18 @@ function Details({ id }: { id: string | null }) {
     return s;
   }, [id]);
   return <Inspector look={LOOK} selection={selection} />;
+}
+
+/**
+ * The Settings panel with every section folded, so one frame shows all section titles (the open
+ * sections together are taller than a frame). Only Settings section ids are folded.
+ */
+function SettingsFolded() {
+  useEffect(() => {
+    const store = getInspectorStore();
+    for (const sec of settingsSections()) store.setOpen(sec.id, false);
+  }, []);
+  return <SettingsPanel look={LOOK} />;
 }
 
 /**
@@ -112,7 +127,7 @@ export type Screen = {
   id: string;
   title: string;
   note: string;
-  size: 'bar' | 'strip' | 'tight' | 'narrow' | 'panel' | 'wide' | 'dialog';
+  size: 'bar' | 'strip' | 'tight' | 'narrow' | 'panel' | 'tall' | 'wide' | 'dialog';
   render: (f: Fixtures) => ReactNode;
   /** The screen draws a dialog: it needs its frame as the dialog's container. */
   dialog?: boolean;
@@ -300,9 +315,16 @@ export const SCREENS: Screen[] = [
   {
     id: 'details-empty',
     title: 'Details: nothing selected',
-    note: 'The empty state of the editor (Render, Output, MIDI, Editor look).',
+    note: 'The empty Inspector: one guide line pointing at the Settings panel.',
     size: 'panel',
     render: () => <Details id={null} />,
+  },
+  {
+    id: 'settings',
+    title: 'Settings',
+    note: 'Every global section, folded: Post Process, Full pass, Output, Render, MIDI, Modules, Editor look, Lighting, Shadow, SDF.',
+    size: 'tall',
+    render: () => <SettingsFolded />,
   },
   {
     id: 'project',
