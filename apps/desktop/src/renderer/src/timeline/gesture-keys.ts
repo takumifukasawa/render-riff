@@ -218,7 +218,10 @@ const valueKind = (v: KeyValue): string =>
   typeof v === 'object' ? 'binding' : typeof v === 'number' ? 'number' : typeof v;
 
 /** The clip of the track at `tick`: the one containing it, else one ending exactly there. */
-function clipAt(clips: readonly { start: number; duration: number }[], tick: number): number {
+export function clipAt(
+  clips: readonly { start: number; duration: number }[],
+  tick: number,
+): number {
   const i = clips.findIndex((c) => c.start <= tick && tick < c.start + c.duration);
   return i >= 0 ? i : clips.findIndex((c) => c.start + c.duration === tick);
 }
