@@ -12,7 +12,7 @@ import {
   toResult,
   vfxModuleFileOf,
   type FunctionRoute,
-} from '../editor/functions/app-functions';
+} from '../functions/function-table';
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import { applyFieldUpdate, seedFieldSource } from './field/active-field';
 import { editorLaneEffects } from '../../../shared/lane-config';

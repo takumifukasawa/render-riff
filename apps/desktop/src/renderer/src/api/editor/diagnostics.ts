@@ -7,6 +7,7 @@
 import type { DiagnosticsGetResult, GlslDiagnostic } from '../../../../shared/api/methods-document';
 import type { EditorDiagnostic } from '../../editor/diagnostics';
 import type { FunctionRegistry } from '../../editor/functions/registry';
+import { absoluteFile } from '../../functions/function-table';
 import {
   diagnosticsFunctionSessions,
   diagnosticsTextFunctionSessions,
@@ -25,19 +26,9 @@ export function lineColAt(text: string, at: number): { line: number; col: number
   return { line, col: end - lineStart + 1 };
 }
 
-/**
- * The absolute path of a compiler label (`sketches/<sketch>/<file>`, `/`-separated) under the
- * project folder `root`: the folder IS the sketches root (`<root>/<sketch>/<file>`), so the
- * label's `sketches/` is dropped. The folder's own separator is used; an unknown root or an
- * absolute label stays as it is.
- */
-export function absoluteFile(root: string | null, label: string): string {
-  if (root === null || label.startsWith('/') || /^[A-Za-z]:[\\/]/.test(label)) return label;
-  const file = label.replace(/^sketches\//, '');
-  const sep = root.includes('\\') && !root.includes('/') ? '\\' : '/';
-  const rel = sep === '/' ? file : file.replaceAll('/', sep);
-  return root.endsWith(sep) ? `${root}${rel}` : `${root}${sep}${rel}`;
-}
+// F6-4: `absoluteFile` lives in the neutral `functions/function-table.ts` (the output side's script
+// errors use it too).
+export { absoluteFile } from '../../functions/function-table';
 
 export function toGlslDiagnostic(
   fn: string,

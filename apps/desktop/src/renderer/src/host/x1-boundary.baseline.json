@@ -56,7 +56,7 @@
       "renderer/src/editor/DiagnosticsPanel.tsx [wgsl]": 13,
       "renderer/src/editor/ErrorStrip.tsx [wgsl]": 1,
       "renderer/src/editor/diagnostics.ts ['WebGPU']": 1,
-      "renderer/src/editor/diagnostics.ts [wgsl]": 6,
+      "renderer/src/editor/diagnostics.ts [wgsl]": 2,
       "renderer/src/frame-debugger/FrameDebuggerPanel.tsx [wgsl]": 2
     },
     "misplaced": {

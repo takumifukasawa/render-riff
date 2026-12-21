@@ -175,6 +175,8 @@ function setup(
     midi?: MidiSource;
     stage3Open?: boolean;
     sketch?: PreloadApi['sketch'];
+    gpu?: GPU;
+    acquireDevice?: boolean;
   } = {},
 ) {
   const { client, endpoint } = createInProcessTransport({
@@ -194,7 +196,7 @@ function setup(
     timing: { convertMs: 1, utilityRoundTripMs: 2, ipcRoundTripMs: 3 },
     wasmLoads: 1,
   }));
-  const host = createRenderHost({ gpu: undefined });
+  const host = createRenderHost({ gpu: o.gpu });
   if (o.ok) {
     e.raw.applyCompute.mockResolvedValue({
       kind: 'compute',
@@ -219,6 +221,7 @@ function setup(
     sessionValues: o.sessionValues,
     setInterval: (cb) => void (hudTick = cb),
     midi: o.midi ?? defaultMidi.source,
+    acquireDevice: o.acquireDevice,
     openMonitor: (name, mo) => {
       const f = fakeMonitor(name, mo.onClosed);
       monitors.push(f);
@@ -808,6 +811,31 @@ describe('engine service (engine side of the protocol)', () => {
     expect(s.monitors.every((m) => m.close.mock.calls.length === 1)).toBe(true);
     expect(state().open).toEqual({ game: false });
     expect(canvasOutputSurfaces(s.surfaces, 'gameMonitor')).toBeNull();
+  });
+});
+
+describe('engine service device acquisition (F6-4)', () => {
+  const fakeGpu = () => {
+    const requestAdapter = vi.fn(async () => null);
+    return { gpu: { requestAdapter } as unknown as GPU, requestAdapter };
+  };
+
+  it('acquireDevice: the service asks the render host for the device at start', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const f = fakeGpu();
+    setup({ gpu: f.gpu, acquireDevice: true });
+    await vi.waitFor(() => expect(f.requestAdapter).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('[engine] no GPU device')),
+    );
+    warn.mockRestore();
+  });
+
+  it('default: the device is left to the stage-1 canvas (no request at start)', async () => {
+    const f = fakeGpu();
+    setup({ gpu: f.gpu });
+    await Promise.resolve();
+    expect(f.requestAdapter).not.toHaveBeenCalled();
   });
 });
 

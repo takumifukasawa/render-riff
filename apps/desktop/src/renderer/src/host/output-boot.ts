@@ -14,6 +14,9 @@ import { appliedSceneSeq } from '../api/output/scene';
 import { getEngine } from '../engine';
 import { getMidi } from '../midi';
 import { AUTOSHOW as CAPTURE_DEBUG_AUTOSHOW } from '../capture/view/shortcut';
+import { getDebugSource } from '../capture/view/source';
+import { audioUrl } from '../../../shared/audio-files';
+import { scriptUrl } from '../../../shared/scripts';
 import { getAppHost } from './app-host';
 import { setEngineClient } from './engine-client';
 import { createEditorLink } from './editor-link';
@@ -35,6 +38,7 @@ export function bootOutput(): void {
   // this page's UI
   const [ui, engineSide] = createInProcessPorts();
   const local = createEngineClient(ui);
+  const capture = window.api?.capture;
   service = startEngineService({
     endpoint,
     host: getAppHost(),
@@ -48,6 +52,14 @@ export function bootOutput(): void {
     scripts: window.api?.scripts,
     // CA4: the audio clock (background flag, audio list, A/V offset)
     outputAudio: window.api?.outputAudio,
+    // F6-4: the Electron-only pieces the service takes as arguments (main serves the schemes)
+    audioUrl,
+    scriptUrl,
+    capture: {
+      onStatus: capture ? (cb) => capture.onStatus(cb) : undefined,
+      source: getDebugSource,
+    },
+    versions: window.api?.versions,
     midi: getMidi(),
     captureDebugOpen: CAPTURE_DEBUG_AUTOSHOW,
   });

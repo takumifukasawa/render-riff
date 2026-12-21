@@ -12,10 +12,7 @@ import {
   type ParamValue,
 } from '@render-riff/params';
 import { FREE_PARTICLES_LANE_ID } from '@render-riff/features';
-import {
-  FIELD_FUNCTION_ID,
-  FREE_PARTICLES_FUNCTION_ID,
-} from '../../editor/functions/app-functions';
+import { FIELD_FUNCTION_ID, FREE_PARTICLES_FUNCTION_ID } from '../../functions/function-table';
 
 /** Below this the lane counts as off (the lanes' sleep threshold). */
 export const LANE_ON_THRESHOLD = 0.01;
