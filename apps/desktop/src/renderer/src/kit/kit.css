@@ -315,6 +315,32 @@ textarea {
   display: flex;
   gap: var(--vj-space-2);
 }
+/* EE2b: the custom easing popover; the canvas is square, the rows keep their boxes */
+.rr-popover:has(.rr-easing-canvas) {
+  width: var(--vj-size-popover-easing);
+}
+.rr-easing-canvas {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  outline: none;
+}
+.rr-easing-canvas canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.rr-easing-row {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-2);
+  min-width: 0;
+}
+.rr-easing-row .rr-select-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .rr-list {
   margin: 0;
   padding: var(--vj-space-1) 0;

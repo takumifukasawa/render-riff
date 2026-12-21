@@ -36,6 +36,8 @@ import { curveRowLabel } from './view-model-rows';
 import { curveKeyRefs } from './tangent-commands';
 
 export const INTERPOLATIONS: readonly Interpolation[] = ['constant', 'linear', 'cubic', 'ease'];
+/** A drag whose transaction cannot open (another edit holds the document). */
+export const BEGIN_REFUSED = 'Cannot edit now (another edit is open)';
 /** The ease a key or clip gets when none is set. */
 export const DEFAULT_EASE: NamedEasing = 'sineInOut';
 export { NAMED_EASINGS };
@@ -213,7 +215,7 @@ export function interpolationOps(
   asset: TimelineAsset,
   refs: readonly KeyRef[],
   interpolation: Interpolation,
-  ease?: NamedEasing,
+  ease?: EasingRef,
 ): DocOp[] {
   const ops: DocOp[] = [];
   for (const r of refs) {
@@ -267,7 +269,7 @@ export function clipEaseCurveOps(
   asset: TimelineAsset,
   ref: ClipRef,
   side: 'in' | 'out',
-  ease: NamedEasing,
+  ease: EasingRef,
 ): DocOp[] {
   const f = findClip(asset, ref);
   if (!f || f.track.kind === 'activation') return [];
