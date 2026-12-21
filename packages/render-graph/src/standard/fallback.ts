@@ -8,6 +8,7 @@
  * `graded` stays. The WGSL is fixed (nothing to compile from user input) and only reads `source`.
  * Plain object + closures.
  */
+import { setActiveViewport } from './active';
 import type { GraphPass } from '../pass';
 import { POST_COMMON_WGSL } from './post-math';
 
@@ -99,6 +100,7 @@ export function createFallbackPass<V = unknown>(o: FallbackPassOptions): GraphPa
         label: 'post-fallback',
         colorAttachments: [{ view: dst.mip(0), loadOp: 'clear', storeOp: 'store' }],
       });
+      setActiveViewport(pass, ctx.activeRect);
       pass.setPipeline(pipeline(device, dst.format));
       pass.setBindGroup(0, group);
       pass.draw(3);

@@ -14,6 +14,7 @@
  * `drawUserFragment` records the full-screen draw with the contract's bind group. Plain data +
  * functions.
  */
+import { setActiveViewport, type Size } from './active';
 import {
   buildPipeline,
   type BuildTimings,
@@ -293,6 +294,8 @@ export interface FragmentDraw {
   capture?: GPUTextureView | null;
   depth?: GPUTextureView | null;
   target: GPUTextureView;
+  /** T419b: draw only into this origin-anchored rect (the view's active rect). Absent = all. */
+  viewport?: Size;
 }
 
 /** One full-screen draw of a user fragment into `target` (cleared first). */
@@ -314,6 +317,7 @@ export function drawUserFragment(d: FragmentDraw): void {
     label: d.label,
     colorAttachments: [{ view: d.target, loadOp: 'clear', storeOp: 'store' }],
   });
+  if (d.viewport) setActiveViewport(pass, d.viewport);
   pass.setPipeline(d.pipeline);
   pass.setBindGroup(0, group);
   pass.draw(3);

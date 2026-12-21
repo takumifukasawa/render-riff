@@ -18,6 +18,7 @@
  * their emissive only), `ambient` (scale of the ambient term, 0 = direct light only),
  * `direct` (scale of the lights). Plain data + functions.
  */
+import { setActiveViewport } from './active';
 import {
   CAMERA_WGSL,
   GBUFFER_ALBEDO,
@@ -94,7 +95,7 @@ export interface LightingPassOptions<V> {
   shadow?: ShadowProvider<V>;
 }
 
-const PARAMS_BYTES = 16;
+const PARAMS_BYTES = 32;
 
 export function lightingWgsl(ambient: AmbientProvider, shadow?: { wgsl: string }): string {
   return /* wgsl */ `
@@ -102,7 +103,7 @@ ${CAMERA_WGSL}
 ${GBUFFER_WGSL}
 ${BRDF_WGSL}
 ${LIGHT_WGSL}
-struct LightingParams { count: u32, ambient: f32, direct: f32, shadows: f32 };
+struct LightingParams { count: u32, ambient: f32, direct: f32, shadows: f32, size: vec2f, _p: vec2f };
 @group(0) @binding(0) var<uniform> cam: Camera;
 @group(0) @binding(1) var depthTex: texture_depth_2d;
 @group(0) @binding(2) var albedoTex: texture_2d<f32>;
@@ -123,7 +124,7 @@ ${shadow?.wgsl ?? NO_SHADOW_WGSL}
   let a = textureLoad(albedoTex, px, 0);
   if (d >= 1.0 || gbShadingId(a.a) != u32(SHADING_LIT)) { discard; }
   let g = textureLoad(normalTex, px, 0);
-  let size = vec2f(textureDimensions(depthTex));
+  let size = params.size; // T419b: the active rect (ndc spans it)
   let ndc = vec2f(pos.x / size.x * 2.0 - 1.0, 1.0 - pos.y / size.y * 2.0);
   let w4 = cam.invViewProj * vec4f(ndc, d, 1.0);
   let world = w4.xyz / w4.w;
@@ -248,6 +249,9 @@ export function createLightingPass<V = unknown>(o: LightingPassOptions<V>): Ligh
       f[0] = Number.isFinite(s.ambient) ? s.ambient : 0;
       f[1] = Number.isFinite(s.direct) ? s.direct : 0;
       f[2] = s.shadows === false ? 0 : 1;
+      const sz = new Float32Array(pdata, 16, 2);
+      sz[0] = ctx.activeRect.width;
+      sz[1] = ctx.activeRect.height;
       d.queue.writeBuffer(buf, 0, pdata);
     },
     encode(encoder, ctx) {
@@ -326,6 +330,7 @@ export function createLightingPass<V = unknown>(o: LightingPassOptions<V>): Ligh
         label: 'graph lighting',
         colorAttachments: [{ view: scene.mip(0), loadOp: 'load', storeOp: 'store' }],
       });
+      setActiveViewport(pass, ctx.activeRect);
       pass.setPipeline(pipeline);
       pass.setBindGroup(0, g.group);
       pass.setBindGroup(1, ambient.bindGroup(d, layout1!));

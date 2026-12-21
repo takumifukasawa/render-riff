@@ -12,6 +12,7 @@
  * The user slot's output is not clamped to 1 (the encode's unorm store clamps what is shown).
  * Plain object + closures.
  */
+import { setActiveViewport } from './active';
 import type { GraphPass } from '../pass';
 import { SRGB_WGSL, timelineClockOf } from '@render-riff/gpu-pass';
 import {
@@ -218,6 +219,7 @@ export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V
         label: 'grade',
         colorAttachments: [{ view: dst.mip(0), loadOp: 'clear', storeOp: 'store' }],
       });
+      setActiveViewport(pass, ctx.activeRect);
       pass.setPipeline(pipeline(device, dst.format));
       pass.setBindGroup(0, group);
       pass.draw(3);
@@ -253,8 +255,9 @@ export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V
         s.frame,
         0,
         writeFrameUniform(s.frameData, {
-          width: dst.width,
-          height: dst.height,
+          // T419b: the user shader sees the active size as its resolution
+          width: ctx.activeRect.width,
+          height: ctx.activeRect.height,
           time: ctx.frame.time,
           dt: ctx.frame.dt,
           timeline: timelineClockOf(ctx.frame),
@@ -270,6 +273,7 @@ export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V
         frame: s.frame,
         scene: src.mip(0),
         target: dst.mip(0),
+        viewport: ctx.activeRect,
       });
     },
     destroy() {
