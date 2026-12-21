@@ -204,20 +204,29 @@ Errors from naga and Tint map back through the same WGSL -> GLSL map.
 
 Two modes, one input contract (`FRAGMENT_PRELUDE`, bind group 0):
 
-| binding | GLSL                                                                                                                                                                          | WebGPU                                  |
-| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| 0       | `uniform Frame { vec2 resolution; float time; float deltaTime; vec4 audioPacked[2]; vec4 midiPacked[4]; vec4 paramsPacked[4]; float timelineTime; float timelineDeltaTime; }` | uniform, 192 B                          |
-| 1       | `texture2D rrPrevTex` (previous frame)                                                                                                                                        | float, filterable                       |
-| 2       | `texture2D rrCaptureTex` (capture RGB)                                                                                                                                        | float, filterable                       |
-| 3       | `texture2D rrDepthTex` (capture depth)                                                                                                                                        | unfilterable-float, `rrDepthFetch` only |
-| 4       | `sampler rrSmp`                                                                                                                                                               | filtering                               |
-| 5       | `texture2D rrSceneTex` (pass input; the slot's source)                                                                                                                        | float, filterable                       |
+| binding | GLSL                                                                                                                                                                                              | WebGPU                                  |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| 0       | `uniform Frame { vec2 resolution; float time; float deltaTime; vec4 audioPacked[2]; vec4 midiPacked[4]; vec4 paramsPacked[4]; float timelineTime; float timelineDeltaTime; vec2 rrSceneActive; }` | uniform, 192 B                          |
+| 1       | `texture2D rrPrevTex` (previous frame)                                                                                                                                                            | float, filterable                       |
+| 2       | `texture2D rrCaptureTex` (capture RGB)                                                                                                                                                            | float, filterable                       |
+| 3       | `texture2D rrDepthTex` (capture depth)                                                                                                                                                            | unfilterable-float, `rrDepthFetch` only |
+| 4       | `sampler rrSmp`                                                                                                                                                                                   | filtering                               |
+| 5       | `texture2D rrSceneTex` (pass input; the slot's source)                                                                                                                                            | float, filterable                       |
 
 In: `vec2 vUv` (location 0, from the library full-screen vertex shader
 `FULLSCREEN_VERTEX_WGSL`, entry `vs`). Out: `vec4 outColor` (location 0).
 Helpers (explicit LOD / texelFetch only): `rr{Scene,Prev,Capture}Lod(uv, lod)`,
 `rr{Scene,Prev,Capture}Fetch(ivec2)`, `rrDepthFetch(ivec2)`; `rrParam(i)` (16),
 `rrMidi(i)` (16), `rrAudio(i)` (8) read the packed arrays.
+
+Dynamic resolution (T419R2): `vUv` 0..1 spans the image the pass draws, and `resolution` is
+its size in pixels (a view at scale < 1 draws only the origin-anchored active rect of its
+targets). `rrSceneLod(uv)` maps `uv` 0..1 into the active rect of `rrSceneTex`
+(`rrSceneActive`, texels; 0 = the whole texture) and `rrPrevLod(uv)` into the first
+`resolution` texels of `rrPrevTex`; both clamp to the rect's edge texels, so a shader
+written for 0..1 sees the same image at any scale. At scale 1 the mapping is the identity
+(unchanged pixels). `rr*Fetch(ivec2)` take texel coordinates (the active rect starts at
+0,0). `rrCaptureLod` takes a whole-texture UV (the capture is not scaled with the view).
 
 - **Slot `grade`** (`compile(src, { template: 'fragmentGrade' })`, fragment id `grade`):
   `vec3 grade(vec3 color, vec2 uv)`. The template `main` reads `rrSceneTex` at the pixel,
