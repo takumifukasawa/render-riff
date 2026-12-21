@@ -108,7 +108,7 @@ const CLIP_ARGS = {
   optional: true,
 } as const;
 
-type ClipArgs = { track?: string; clip?: string; tick?: number; name?: string };
+export type ClipArgs = { track?: string; clip?: string; tick?: number; name?: string };
 
 const SPECS: Record<
   ClipKind,
@@ -168,7 +168,7 @@ const SPECS: Record<
 const contains = (c: GestureClip, tick: number) => tick >= c.start && tick < c.start + c.duration;
 
 /** The clip an operation acts on, or null (nothing selected / nothing under the tick / unknown id). */
-function targetClip(
+export function targetClip(
   asset: TimelineAsset,
   a: ClipArgs,
   ctx: ClipPanelContext | undefined,
@@ -229,7 +229,7 @@ function targetTrack(
   return a.track ?? ctx?.trackId() ?? ctx?.selectedClips()[0]?.trackId ?? source;
 }
 
-function applyError(
+export function applyError(
   id: string,
   file: string,
   e: ReturnType<typeof editTimelineDoc> & { ok: false },

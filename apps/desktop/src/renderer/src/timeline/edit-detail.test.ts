@@ -69,6 +69,8 @@ describe('timeline detail row', () => {
       easeOutCurve: 'linear',
       pre: 'none',
       post: 'none',
+      speed: 1, // LS3
+      loop: null,
     });
     expect(selectionDetail(asset, { keys: [], clips: [c2] })).toMatchObject({
       pre: 'hold',

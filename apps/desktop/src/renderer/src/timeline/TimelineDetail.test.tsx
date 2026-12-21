@@ -6,7 +6,13 @@ import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { TimelineAsset } from '@render-riff/timeline';
-import { applyTimelineSnapshot, createTimelineDocs, timelineDoc, type TimelineDocs } from './docs';
+import {
+  applyTimelineSnapshot,
+  createTimelineDocs,
+  timelineDoc,
+  timelineDocFile,
+  type TimelineDocs,
+} from './docs';
 import { selectionDetail, tangentModeDetailOps } from './edit-detail';
 import type { PanelSelection } from './edit-selection';
 import { docsEditTarget } from './edit-target';
@@ -359,5 +365,68 @@ describe('detail row slots never move (UX1)', () => {
       expect(rule, id).toBeDefined();
       expect(rule!.body, id).toMatch(/width:\s*(var|calc)\(/);
     }
+  });
+});
+
+// LS3 (f2-w2 draft): the clip section's Speed / Loop / Loop length fields. Each change is one
+// undo step; the section's controls keep their order for every clip kind and loop state (H1).
+describe('clip speed / loop fields (LS3)', () => {
+  const c1 = { keys: [], clips: [{ trackId: 'mv', clipId: 'c1' }] };
+  const clipOf = (docs: TimelineDocs, id = 'c1') =>
+    (
+      timelineDoc(docs, 'a')!.tracks[0] as unknown as {
+        clips: { id: string; duration: number; speed?: number; loop?: { ticks: number } }[];
+      }
+    ).clips.find((c) => c.id === id)!;
+  const undos = (docs: TimelineDocs) => timelineDocFile(docs, 'a')!.history!.undo.length;
+  const value = (id: string) => tid(id)!.getAttribute('aria-valuenow');
+  const off = (id: string) =>
+    tid(id)!.hasAttribute('disabled') || tid(id)!.getAttribute('aria-disabled') === 'true';
+
+  it('a typed speed keeps the content: the length follows; one undo step', () => {
+    const docs = setup(c1);
+    expect(value('timeline-detail-speed')).toBe('1');
+    typeSlope('timeline-detail-speed', '2');
+    expect(clipOf(docs)).toMatchObject({ speed: 2, duration: 4000 });
+    expect(undos(docs)).toBe(1);
+    // refused (overlap with c2): nothing changes
+    typeSlope('timeline-detail-speed', '0.25');
+    expect(clipOf(docs)).toMatchObject({ speed: 2, duration: 4000 });
+    expect(undos(docs)).toBe(1);
+  });
+
+  it('Loop on takes the last key tick; the length field is in frames; Loop off clears', () => {
+    const docs = setup(c1);
+    expect(off('timeline-detail-loop-length')).toBe(true);
+    act(() => tid('timeline-detail-loop')!.click());
+    expect(clipOf(docs).loop).toEqual({ ticks: 8000 });
+    expect(value('timeline-detail-loop-length')).toBe('20');
+    typeSlope('timeline-detail-loop-length', '5');
+    expect(clipOf(docs).loop).toEqual({ ticks: 2000 });
+    act(() => tid('timeline-detail-loop')!.click());
+    expect(clipOf(docs).loop).toBeUndefined();
+    expect(undos(docs)).toBe(3);
+  });
+
+  it('the controls keep their order for curve / activation clips and loop on / off (H1)', () => {
+    const order = () =>
+      [...tid('timeline-detail')!.querySelectorAll('[data-testid^="timeline-detail-"]')].map((e) =>
+        e.getAttribute('data-testid'),
+      );
+    setup(c1);
+    const plain = order();
+    expect(plain).toEqual(
+      expect.arrayContaining([
+        'timeline-detail-speed',
+        'timeline-detail-loop',
+        'timeline-detail-loop-length',
+      ]),
+    );
+    act(() => tid('timeline-detail-loop')!.click());
+    expect(order()).toEqual(plain);
+    act(() => root.render(<></>));
+    setup({ keys: [], clips: [{ trackId: 'act', clipId: 'a1' }] });
+    expect(order()).toEqual(plain);
+    expect(off('timeline-detail-speed')).toBe(true);
   });
 });
