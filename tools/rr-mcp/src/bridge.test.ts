@@ -236,6 +236,7 @@ describe('isReadOnlyMethod', () => {
         'commands.list',
         'console.read',
         'diagnostics.get',
+        'graph.get',
         'rr.hello',
         'rr.status',
         'scene.get',
