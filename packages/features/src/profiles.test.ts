@@ -67,7 +67,12 @@ describe('target profiles', () => {
   });
 
   it('has webgpu and the provisional export players', () => {
-    expect(TARGET_PROFILES.map((p) => p.id)).toEqual(['webgpu', 'webgl2-palegl', 'three']);
+    expect(TARGET_PROFILES.map((p) => p.id)).toEqual([
+      'webgpu',
+      'webgpu-player',
+      'webgl2-palegl',
+      'three',
+    ]);
     expect(targetProfile('webgl2-palegl')?.shaderTarget).toBe('glsl-es-300');
     expect(targetProfile('three')?.shaderTarget).toBe('three');
     expect(targetProfile('webgl2-palegl')?.provisional).toBe(true);

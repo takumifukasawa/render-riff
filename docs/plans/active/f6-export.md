@@ -147,7 +147,7 @@ r2 (Fable review) 2026-12-22: コードと照らして直した。(1) 再生の�
 | ID | タスク | 触るファイル | 依存 | 状態 |
 |---|---|---|---|---|
 | F6-0 | spike（使い捨てブランチ、1 日まで）: (1) `startEngineService` を preload 無しの Vite のページで起動し、既定のシーンが描画されるか。Electron 専用の結合の一覧と JS の大きさを出す。(2) Playwright の Chromium を headless で起動し、macOS で WebGPU の adapter が取れるか、フォーカスを取らないか（`scripts/frontmost-watch.sh`）。Chromium の入れ方も決める。(3) 無効なエンティティと後から有効になるレーンのコンパイルの要求がいつ出るか。結果を本計画に書く | spike 用のページ `apps/player-spike/`（F6-5 で消す） | - | 済み（下の「F6-0 の結果」） |
-| F6-1 | `sceneFit(scene, profile)` と `webgpu-player` profile: feature の不足を要素ごとに返す純粋関数（plugin の有無も含む）+ vitest | `F/profiles.ts:32`、`:145`、新規 `F/scene-fit.ts`、`packages/scene/src/registry.ts:71`、`packages/scene/src/modules.ts:360-363` | - | 未着手 |
+| F6-1 | `sceneFit(scene, profile)` と `webgpu-player` profile: feature の不足を要素ごとに返す純粋関数（plugin の有無も含む）+ vitest | `F/profiles.ts:32`、`:145`、新規 `F/scene-fit.ts`、`packages/scene/src/registry.ts:71`、`packages/scene/src/modules.ts:360-363` | - | 済み |
 | F6-2 | manifest（純粋）: 出力が読むファイルを scene / timeline / `functionFiles` / エフェクト / LUT / 音声から集める関数を 1 つ作り、`export.json` を組み立てる。秘密と絶対パスの検査、フォルダの規則 + vitest | 新規 `S/export/manifest.ts`、`S/function-files.ts`、`packages/timeline/src/file.ts` | G0d、G1d | 未着手 |
 | F6-3 | シェーダーの表: 出力側の `compile` の記録、request `export.shaders`、未保存の検出、`compileVfxModule` と式の鍵 + vitest | `R/host/engine-service.ts:378`、`:422`、`:490`、`:999`、`R/host/protocol.ts`（`EngineRequests`）、新規 `R/host/engine-service/compile-record.ts` | G2a、F6-0 | 未着手 |
 | F6-4 | 出力側の継ぎ目を引数に出す: 音声とスクリプトの URL、`capture.onStatus`、`function-apply.ts` が使う関数の表を editor の外へ。既存の動きは変えない（既存の vitest と e2e が通る） | `R/host/engine-service/timeline-audio-browser.ts:27`、`R/scripts/script-loader.ts:191`、`R/stage3/stage3-runtime.ts:353`、`R/stage3/function-apply.ts:7`、`engine-service.ts:205-250` | F6-0 | 未着手 |
@@ -198,3 +198,4 @@ spike は `apps/player-spike/`（`src/main.ts` が起動部、`vite.config.ts` �
 - 2026-12-22: 下書き r1。
 - 2026-12-22: r2（Fable のレビュー。冒頭の行）。
 - 2026-12-22: F6-0 済み（「F6-0 の結果」）。
+- 2026-12-22: F6-1 済み。`sceneFit(scene, profile, ctx)`（`F/scene-fit.ts`）と `webgpu-player`（`TargetProfile.unavailableModules` を追加。iphone / midi は `runs-without-input`）。registry と modules は変更なし。effect の module 一覧と script の import は `ctx` で受ける（F6-2 / F6-8 が渡す）。
