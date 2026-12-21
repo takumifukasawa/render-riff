@@ -9,7 +9,7 @@
  */
 
 import { applyTheme, createTheme, themeToCssVars, type Theme } from 'vernia-ui';
-import { ACCENTS, DEFAULT_ACCENT, MUTED_CHROMA, accentHex, type AccentId } from './accent';
+import { ACCENTS, MUTED_CHROMA, accentHex, type AccentId } from './accent';
 import { DEFAULT_TONE, TONES, toneOf, type ToneId } from './tone';
 
 export type LookFont = 'inter' | 'intertight' | 'geist' | 'plex' | 'roboto' | 'system';
@@ -81,30 +81,32 @@ export const LOOK_OPTIONS = {
   radius: [0, 1, 2, 3, 4],
 } as const satisfies Record<NumericKey, readonly number[]>;
 
+/** the look the user picked on 2026-12-15, which the desktop app uses since DG6 (18 px controls,
+ * Geist 11 px): the lab opens with it so its pages match the app (2026-12-21, user) */
 export const DEFAULT_SHAPE: LookShape = {
-  font: 'inter',
-  size: 12,
-  weight: 500,
-  height: 24,
+  font: 'geist',
+  size: 11,
+  weight: 400,
+  height: 18,
   pad: 8,
-  radius: 4,
+  radius: 3,
   tone: DEFAULT_TONE,
   style: 'soft',
 };
 
-export const DEFAULT_LOOK: Look = { ...DEFAULT_SHAPE, accent: DEFAULT_ACCENT, muted: false };
+/** the accent was Live orange until 2026-12-20, then vernia-ui's default (docs/design/render-riff.md) */
+export const DEFAULT_LOOK: Look = { ...DEFAULT_SHAPE, accent: 'vernia', muted: false };
 
 /** today's greys and On style: the UL1d / UL1f presets only set the face and box */
 const NEXT = { tone: 'next', style: 'soft' } as const;
 
 export const LOOK_PRESETS: readonly LookPreset[] = [
-  { name: 'Current next', look: DEFAULT_SHAPE },
   // the look the user picked on 2026-12-15 (docs/plans/active/ui-design-research.md, decision log)
+  { name: 'Chosen 2026-12-15', look: DEFAULT_SHAPE, accent: DEFAULT_LOOK.accent },
+  // the lab's default until 2026-12-21 (bundled Inter 12 px, buttons 500, 24 px controls)
   {
-    name: 'Chosen 2026-12-15',
-    look: { font: 'geist', size: 11, weight: 400, height: 18, pad: 8, radius: 3, ...NEXT },
-    // the accent was Live orange until 2026-12-20, then vernia-ui's default (docs/design/render-riff.md)
-    accent: 'vernia',
+    name: 'Earlier next (24 px)',
+    look: { font: 'inter', size: 12, weight: 500, height: 24, pad: 8, radius: 4, ...NEXT },
   },
   {
     name: 'Tweeq',

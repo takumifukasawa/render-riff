@@ -11,18 +11,19 @@
  * filter, which decision 0003 bans in the app renderer (styles/no-backdrop-filter.test.ts).
  */
 
-/* the Look bar writes these on <html>; the values here are today's next look (bundled Inter 12 px,
-   buttons 500, 24 px controls, 8 px side padding, 4 px radius, accent "Blue (current)") and apply
-   until the bar has run (tests, a page without script) */
+/* the Look bar writes these on <html>; the values here are the sizes of its default look (the one
+   chosen on 2026-12-15: 11 px text, weight 400, 18 px controls, 8 px side padding, 3 px radius) and
+   apply until the bar has run (tests, a page without script). The face and accent stay the bundled
+   Inter and blue here; the bar sets Geist and the vernia accent */
 :root {
   --vn-font:
     'RenderRiffSans', 'RenderRiffSansJP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN',
     'Yu Gothic UI', 'Meiryo', sans-serif;
-  --vn-font-size: 12px;
-  --vn-font-weight: 500;
-  --vn-control-height: 24px;
+  --vn-font-size: 11px;
+  --vn-font-weight: 400;
+  --vn-control-height: 18px;
   --vn-padding: 8px;
-  --vn-radius: 4px;
+  --vn-radius: 3px;
   --vn-ring-width: 1px;
   --vn-gap-related: 6px;
   --vn-gap-control: 9px;

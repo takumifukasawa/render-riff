@@ -37,6 +37,6 @@ ui-lab の Look bar の preset「Chosen 2026-12-15」（`apps/ui-lab/src/look/lo
 
 ## 見て確かめる場所
 
-- ui-lab: `npm run dev -w @render-riff/ui-lab` → `http://localhost:5180/`。上の Look bar の preset で「Chosen 2026-12-15」を選ぶ。
+- ui-lab: `npm run dev -w @render-riff/ui-lab` → `http://localhost:5180/`。Look bar の初期値が「Chosen 2026-12-15」（desktop と同じ 18 px・Geist 11 px）。2026-12-21 までの初期値（24 px・Inter 12 px）は preset「Earlier next (24 px)」。
 - ui-lab の Guidelines ページ（実物の部品の一覧と、guidelines の md を折りたたんだ規則）: `npm run dev -w @render-riff/ui-lab` → `http://localhost:5180/?page=guidelines`。
 - vernia-ui の playground（Inputs lab、Guidelines）: vernia-ui のリポジトリで `npm run dev` → `http://localhost:5190/`。

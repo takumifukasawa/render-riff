@@ -16,20 +16,20 @@ import {
 } from './look';
 
 describe('look model', () => {
-  it("the default is today's next look", () => {
+  it("the default is the look chosen on 2026-12-15, the desktop app's (2026-12-21)", () => {
     expect(DEFAULT_LOOK).toEqual({
-      font: 'inter',
-      size: 12,
-      weight: 500,
-      height: 24,
+      font: 'geist',
+      size: 11,
+      weight: 400,
+      height: 18,
       pad: 8,
-      radius: 4,
+      radius: 3,
       tone: 'next',
       style: 'soft',
-      accent: 'blue',
+      accent: 'vernia',
       muted: false,
     });
-    expect(findPreset(DEFAULT_LOOK)?.name).toBe('Current next');
+    expect(findPreset(DEFAULT_LOOK)?.name).toBe('Chosen 2026-12-15');
   });
 
   it('has the five presets with the requested values', () => {
@@ -133,15 +133,16 @@ describe('look model', () => {
       expect(lookFromHash(lookToHash(look))).toEqual(look);
     }
     expect(lookToHash(DEFAULT_LOOK)).toBe(
-      '#font=inter&size=12&weight=500&h=24&pad=8&radius=4&tone=next&style=soft&accent=blue&muted=0',
+      '#font=geist&size=11&weight=400&h=18&pad=8&radius=3&tone=next&style=soft&accent=vernia&muted=0',
     );
     const rose = { ...DEFAULT_LOOK, accent: 'rose', muted: true } as const;
     expect(lookFromHash(lookToHash(rose))).toEqual(rose);
   });
 
   it('a preset matches by shape only: the accent does not make the look "Custom" (UL1e)', () => {
-    const mono: Look = { ...DEFAULT_LOOK, accent: 'mono', muted: true };
-    expect(findPreset(mono)?.name).toBe('Current next');
+    const earlier = LOOK_PRESETS.find((p) => p.name === 'Earlier next (24 px)')!;
+    const mono: Look = { ...applyPreset(DEFAULT_LOOK, earlier), accent: 'mono', muted: true };
+    expect(findPreset(mono)?.name).toBe('Earlier next (24 px)');
   });
 
   it('ignores unknown or missing hash values (an anchor such as #compare keeps the default)', () => {
@@ -169,6 +170,7 @@ describe('look model', () => {
   it('turns a look into the theme variables and the lab variables (K1)', () => {
     const vars = lookCssVars({
       ...DEFAULT_LOOK,
+      accent: 'blue',
       ...LOOK_PRESETS.find((p) => p.name === 'Dense tool')!.look,
     });
     expect(vars['--vn-control-height']).toBe('20px');
@@ -241,8 +243,8 @@ describe('look model', () => {
       for (const size of LOOK_OPTIONS.size) expect(OPTICAL_Y[f.id][size]).toBeTypeOf('number');
     expect(LOOK_OPTIONS.height).toEqual([16, 18, 20, 22, 24]);
     // a 12 px line in a 16 px box leaves 1 px: the optical padding never takes more than that
-    expect(opticalY({ ...DEFAULT_LOOK, size: 12, height: 16 })).toBe(1);
-    expect(opticalY({ ...DEFAULT_LOOK, size: 12, height: 18 })).toBe(2);
+    expect(opticalY({ ...DEFAULT_LOOK, font: 'inter', size: 12, height: 16 })).toBe(1);
+    expect(opticalY({ ...DEFAULT_LOOK, font: 'inter', size: 12, height: 18 })).toBe(2);
     expect(opticalY({ ...DEFAULT_LOOK, font: 'intertight', size: 11, height: 16 })).toBe(2);
     expect(LOOK_OPTIONS.radius).toEqual([0, 1, 2, 3, 4]);
     expect(LOOK_OPTIONS.pad).toEqual([4, 6, 8, 10]);
