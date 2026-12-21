@@ -1,0 +1,93 @@
+// T419c (decision 0011 #12, dynamic resolution) with real WebGPU:
+//  - the debug tap: the host graph (declareHostGraph + present into an off-screen 256x144 canvas)
+//    renders a 256x144 view at activeScale 0.5 and a native 128x72 view of the same pattern;
+//    `tonemapped` / `encoded` (cropped to the active rect by the debug tap) and the presented
+//    canvas agree within tolerance (graph.dynResProbe, host/dyn-res-probe.ts);
+//  - the controller: with `render.dynamicResolution` on and a forced GPU time far above the
+//    60 Hz budget, the Game view's scale drops below 1 and the debug tap reads the smaller active
+//    rect; off brings it back to 1 (the Scene view never takes part).
+import { expect, test } from './fixtures';
+import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
+import type {} from '../src/renderer/src/stage3/test-hook';
+
+test.describe.configure({ mode: 'serial' });
+
+test('a 256x144 view at scale 0.5 equals a native 128x72 render (debug tap + present)', async ({
+  hook,
+}) => {
+  const run = (bloom: boolean) =>
+    hook.page.evaluate((b) => window.__renderRiffTest!.graph.dynResProbe({ bloom: b }), bloom);
+  const off = await run(false);
+  console.log(`[dyn-res] bloom off ${JSON.stringify(off)}`);
+  expect(off.active).toEqual({ width: 128, height: 72 });
+  expect(off.native).toEqual({ width: 128, height: 72 });
+  expect(off.encodedMean).toBeGreaterThan(20); // a picture, not an empty target
+  // no bloom: every pass is texel-exact over the active rect
+  expect(off.tonemapped.max).toBeLessThan(1e-3);
+  expect(off.encoded.max).toBeLessThanOrEqual(1);
+  // present: the active 128x72 vs the whole 128x72 target, bilinear into the same canvas rect
+  expect(off.output.max).toBeLessThanOrEqual(2);
+  const on = await run(true);
+  console.log(`[dyn-res] bloom on ${JSON.stringify(on)}`);
+  expect(on.active).toEqual({ width: 128, height: 72 });
+  expect(on.tonemappedMean).toBeGreaterThan(off.tonemappedMean); // bloom ran
+  // bloom mips: the active level sizes round like the native chain's (measured identical)
+  expect(on.encoded.mean).toBeLessThan(1);
+  expect(on.encoded.max).toBeLessThanOrEqual(2); // measured 0 (Apple GPU, 2026-12-21)
+  expect(on.output.mean).toBeLessThan(1);
+});
+
+test('the controller lowers the Game view scale under a forced low budget; off restores 1', async ({
+  hook,
+}) => {
+  const { page, editor } = hook;
+  const stats = () => page.evaluate(() => window.__renderRiffTest!.graph.stats().render.dynRes);
+  await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+  await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+    timeout: 30_000,
+  });
+  await expect
+    .poll(
+      async () =>
+        (await page.evaluate(() => window.__renderRiffTest!.graph.stats())).viewFrames['game'] ?? 0,
+      {
+        timeout: 30_000,
+      },
+    )
+    .toBeGreaterThan(0);
+  const full = await page.evaluate(
+    () =>
+      window.__renderRiffTest!.graph.stats().render.views.find((v) => v.name === 'game') ?? null,
+  );
+  expect(full).not.toBeNull();
+  try {
+    await page.evaluate(() => {
+      const g = window.__renderRiffTest!.graph;
+      g.setDynResGpuMs(100); // ~6x the 60 Hz budget
+      g.setDynamicResolution(true);
+    });
+    await expect
+      .poll(async () => (await stats()).views.find((v) => v.name === 'game')?.scale ?? 1, {
+        timeout: 30_000,
+      })
+      .toBeLessThan(0.9);
+    const s = await stats();
+    expect(s.enabled).toBe(true);
+    expect(s.applied).toBe(true);
+    expect(s.views.some((v) => v.name === 'scene')).toBe(false);
+    // the debug tap reads the active rect of the Game view: smaller than the render size
+    const tap = await page.evaluate(() => window.__renderRiffTest!.graph.sample('game', 'encoded'));
+    expect(tap.width).toBeLessThan(full!.width);
+    expect(tap.height).toBeLessThan(full!.height);
+    expect(tap.finite).toBe(true);
+  } finally {
+    await page.evaluate(() => {
+      const g = window.__renderRiffTest!.graph;
+      g.setDynamicResolution(false);
+      g.setDynResGpuMs(null);
+    });
+  }
+  expect((await stats()).views).toEqual([]);
+  const tap = await page.evaluate(() => window.__renderRiffTest!.graph.sample('game', 'encoded'));
+  expect([tap.width, tap.height]).toEqual([full!.width, full!.height]);
+});

@@ -329,11 +329,13 @@
       "perf": true,
       "paths": [
         "apps/desktop/src/renderer/src/host/graph-test-hook.ts",
+        "apps/desktop/src/renderer/src/host/dyn-res-probe.ts",
         "apps/desktop/src/renderer/src/host/render-resolution.ts",
         "apps/desktop/src/renderer/src/ui/RenderResolutionControl.tsx"
       ],
       "specs": [
         "graph.spec.ts",
+        "dyn-res.spec.ts",
         "post.spec.ts",
         "grade.spec.ts",
         "lighting.spec.ts",

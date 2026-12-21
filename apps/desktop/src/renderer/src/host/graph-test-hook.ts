@@ -90,9 +90,12 @@ import {
   statsRenderHost,
   resetFailedPassesRenderHost,
   setRenderResolutionRenderHost,
+  setDynamicResolutionRenderHost,
+  setDynResGpuMsForTestRenderHost,
   deviceRenderHost,
   formatRenderHost,
 } from './render-host';
+import { dynResProbe, type DynResProbeResult, type DynResProbeSpec } from './dyn-res-probe';
 import { letterbox, type RenderResolutionPreset } from './render-resolution';
 import type { SurfaceName } from './surfaces';
 import { getOutputSurfaces, canvasOutputSurfaces } from './surfaces';
@@ -167,6 +170,12 @@ export interface GraphTestHook {
   /** The host graph's timings (frame span + per-pass GPU / CPU ms). */
   timings(): GraphTimings | null;
   postProbe(spec: PostProbeSpec): Promise<PostProbeResult>;
+  /** T419c: 256x144 at activeScale 0.5 vs native 128x72 through the debug tap (dyn-res-probe.ts). */
+  dynResProbe(spec?: DynResProbeSpec): Promise<DynResProbeResult>;
+  /** T419c: `render.dynamicResolution` on / off (the function `param.set` calls). */
+  setDynamicResolution(on: boolean): void;
+  /** T419c: force the GPU ms the dynamic-resolution controller sees (null = real timings). */
+  setDynResGpuMs(ms: number | null): void;
   postTiming(o: PostTimingOptions): Promise<PostTimingResult>;
   /** T414: G-buffer write + lighting read GPU ms per candidate layout (gbuffer-probe.ts). */
   gbufferTiming(o: GBufferTimingOptions): Promise<GBufferTimingRow[]>;
@@ -1054,6 +1063,14 @@ export function graphTestHook(host: RenderHost): GraphTestHook {
       if (!device || !format) return Promise.reject(new Error('no device'));
       return postProbe(device, format, spec);
     },
+    dynResProbe: (spec) => {
+      const device = deviceRenderHost(host);
+      const format = formatRenderHost(host);
+      if (!device || !format) return Promise.reject(new Error('no device'));
+      return dynResProbe(device, format, spec);
+    },
+    setDynamicResolution: (on) => setDynamicResolutionRenderHost(host, on),
+    setDynResGpuMs: (ms) => setDynResGpuMsForTestRenderHost(host, ms),
     stats: () => statsRenderHost(host),
     diffViews: (a, b) => diffViews(host, a, b),
     keyOnSurface: (surface, key, times = 1) => {
