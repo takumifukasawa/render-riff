@@ -127,7 +127,7 @@ Q-F37（F4 の挿入点の見せ方）は質問から外した。挿入点の名
 | F3-4 | パネル: store（見えている間だけ 2 Hz で describe）、`RenderGraphPanel.tsx`、`PANEL_IDS` / `PANELS` への追加、Q-F33 の配置、コマンド `renderGraph.selectPass` + React テスト、e2e 1 本（出力側のグラフが editor に出る、窓をまたぐ配線） | 新規 `R/render-graph-view/store.ts`、`RenderGraphPanel.tsx`、`S/panels.ts:7-60`、`R/shell/app-panels.tsx:78`、（Q-F33 (b)）`R/shell/layouts.ts:52`、`:129`。参考 `R/frame-debugger/store.ts:1-80` | F3-2、F3-3 | 済（2026-12-21。開くと Code の群のタブ: `CENTRE_PANELS`） |
 | F3-5 | Frame Debugger への連携（Q-F36）: パス名で選ぶ入口、コマンド `renderGraph.openInFrameDebugger` | `R/frame-debugger/store.ts:78-115`、`R/render-graph-view/RenderGraphPanel.tsx` | F3-4 | 済 |
 | F3-6 | API: `graph.get` + テスト、CHANGELOG | 新規 `S/api/methods-graph.ts`、`S/api/methods.ts:19`、新規 `R/api/editor/graph.ts`。`R/render-graph-view/model.ts` は読むだけ | F3-2、F3-3 | 済（2026-12-21） |
-| F3-7 | 性能の確認: 閉じた状態（describe が呼ばれない、HUD が同じ）の vitest、パネルを開いた `measure:budget` 行 a | `scripts/measure-budget.mjs`、`R/host/engine-service.ts` のテスト | F3-5 | 未着手 |
+| F3-7 | 性能の確認: 閉じた状態（describe が呼ばれない、HUD が同じ）の vitest、パネルを開いた `measure:budget` 行 a | `scripts/measure-budget.mjs`、`R/host/engine-service.ts` のテスト | F3-5 | 済（2026-12-21） |
 
 並行できる組: F3-1 の後に F3-2 と F3-3（`R/host/` と `R/render-graph-view/model.ts` で重ならない）。その後に F3-4 と F3-6（F3-6 は `S/api/` と `R/api/editor/` だけを触り、コマンドは F3-4 / F3-5 に置いたので重ならない）。F3-5 と F3-7 は順に 1 つずつ。
 
