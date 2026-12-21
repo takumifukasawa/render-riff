@@ -46,7 +46,7 @@ test('Project panel context menu: New Folder / New Shader / Rename / Delete / Co
   const { editor } = hook;
   const root = hook.sketchRoot;
   const work = join(root, 'pb02');
-  // PB07: a lane-file rename writes project.json (the function file map); the shared sample
+  // PB07: a function-file rename writes project.json (the function file map); the shared sample
   // project's file is put back at the end (project-folder.spec.ts expects it untouched)
   const projectJson = readFileSync(join(root, 'project.json'), 'utf8');
   rmSync(work, { recursive: true, force: true });
@@ -180,27 +180,29 @@ test('Project panel context menu: New Folder / New Shader / Rename / Delete / Co
     await expect(menu.getByTestId('project-menu-reveal')).toBeEnabled();
     await editor.keyboard.press('Escape');
 
-    // a file a lane uses: PB07 (Q130): Rename asks nothing (the project remembers the new file
-    // name in project.json); rename it back so the shared app is left as it was
-    await tree.locator('[data-tree-path="vfx-pointcloud"]').click();
-    await item('vfx-pointcloud/update.glsl').focus();
+    // a file an editable function uses: PB07 (Q130): Rename asks nothing (the project remembers
+    // the new file name in project.json); rename it back so the shared app is left as it was.
+    // G2a: the sample's lane file vfx-pointcloud/update.glsl became a module file; the field's
+    // function file stands in until G2a-2 makes module files editor functions.
+    await tree.locator('[data-tree-path="field"]').click();
+    await item('field/fieldUpdate.glsl').focus();
     await editor.keyboard.press('F2');
     await input.fill('renamed.glsl');
     await input.press('Enter');
     await expect(input).toHaveCount(0);
     await expect(confirm).toHaveCount(0);
     await expect(panel.locator('[data-slot="project-op-status"]')).toContainText(
-      'Renamed vfx-pointcloud/update.glsl to vfx-pointcloud/renamed.glsl',
+      'Renamed field/fieldUpdate.glsl to field/renamed.glsl',
     );
-    expect(existsSync(join(root, 'vfx-pointcloud', 'update.glsl'))).toBe(false);
-    expect(existsSync(join(root, 'vfx-pointcloud', 'renamed.glsl'))).toBe(true);
-    await item('vfx-pointcloud/renamed.glsl').focus();
+    expect(existsSync(join(root, 'field', 'fieldUpdate.glsl'))).toBe(false);
+    expect(existsSync(join(root, 'field', 'renamed.glsl'))).toBe(true);
+    await item('field/renamed.glsl').focus();
     await editor.keyboard.press('F2');
-    await input.fill('update.glsl');
+    await input.fill('fieldUpdate.glsl');
     await input.press('Enter');
     await expect(input).toHaveCount(0);
-    expect(existsSync(join(root, 'vfx-pointcloud', 'update.glsl'))).toBe(true);
-    expect(existsSync(join(root, 'vfx-pointcloud', 'renamed.glsl'))).toBe(false);
+    expect(existsSync(join(root, 'field', 'fieldUpdate.glsl'))).toBe(true);
+    expect(existsSync(join(root, 'field', 'renamed.glsl'))).toBe(false);
 
     // PB06 (was PF01 spec F1): a file only a saved scene that is NOT open uses is renamed without
     // a question, and that scene (a file on disk, written by main) follows the new name
