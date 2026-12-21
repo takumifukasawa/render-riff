@@ -5,9 +5,11 @@
  *   the editable function of the free-particles lane (template kind `particle`, fragment
  *   `acceleration`); file `sketches/default/acceleration.glsl` (unchanged since stage 1); applied
  *   through the stage-1 apply controller into the Engine.
- * - one `vfx.<lane>.update` per lane of the lane config (`src/shared/lanes.config.json`),
- *   file `sketches/vfx-<lane>/update.glsl`; applied through the stage-3 layer
- *   (`stage3/vfx/active-layer.ts`), queued while the stage-3 view is closed.
+ * - `vfxModule.<name>` (G2a-2): one per custom module file `sketches/vfx/<name>.glsl` an effect
+ *   file names in a stack (`syncVfxModuleFunctions`, from the effect files the editor reads);
+ *   applied on the engine side through the output window's effect documents
+ *   (`stage3/vfx/vfx-docs.ts` `applyModuleText`: every effect naming the file is rebuilt). They
+ *   replace the retired `vfx.<lane>.update` functions (`vfx-<lane>/update.glsl`).
  *
  * - `field.fieldUpdate`: the 3D grid field's cell update (`sketches/field/fieldUpdate.glsl`),
  *   applied through the stage-3 field pass (T309i).
@@ -34,15 +36,16 @@ import {
   DEFAULT_SURFACE_GLSL,
 } from '@render-riff/features';
 import { isSdfMapFile, SDF_MAP_SKETCH } from '@render-riff/scene';
-import { DEFAULT_FIELD_UPDATE, laneEffectInfo } from '@render-riff/features';
+import { DEFAULT_FIELD_UPDATE, DEFAULT_VFX_MODULE_GLSL } from '@render-riff/features';
 import { sanitizeFunctionFiles, type FunctionFiles } from '../../../../shared/function-files';
 import {
+  effectModuleFiles,
   renamedPath,
   sdfMapOfPath,
+  vfxModuleFileOfPath,
   type RenamedItem,
 } from '../../../../shared/project-rename-refs';
 import type { ApplyOutcome } from '../../live/apply-controller';
-import { editorLaneEffects } from '../../../../shared/lane-config';
 import {
   FunctionRegistry,
   type EditableFunction,
@@ -75,9 +78,34 @@ export function sdfMapFileOf(id: string): string | null {
   return isSdfMapFile(file) ? file : null;
 }
 
-export const laneFunctionId = (laneId: string): string => `vfx.${laneId}.update`;
-/** Sketch directory of a lane's `update` file. */
-export const laneSketch = (laneId: string): string => `vfx-${laneId}`;
+/** G2a-2: the sketch folder of the custom module files (`vfx/<name>.glsl`, beside the effect files). */
+export const VFX_MODULE_SKETCH = 'vfx';
+const VFX_MODULE_PREFIX = 'vfxModule.';
+/** Whether `file` (a name inside `vfx/`) can be a custom module file. */
+export const isVfxModuleFile = (file: string): boolean =>
+  vfxModuleFileOfPath(`${VFX_MODULE_SKETCH}/${file}`) === file;
+/** The function id of module file `file` (`pointcloudUpdate.glsl` -> `vfxModule.pointcloudUpdate`). */
+export const vfxModuleFunctionId = (file: string): string =>
+  `${VFX_MODULE_PREFIX}${file.replace(/\.glsl$/, '')}`;
+/** The module file of a `vfxModule.<name>` function id (null = not one). */
+export function vfxModuleFileOf(id: string): string | null {
+  if (!id.startsWith(VFX_MODULE_PREFIX)) return null;
+  const file = `${id.slice(VFX_MODULE_PREFIX.length)}.glsl`;
+  return isVfxModuleFile(file) ? file : null;
+}
+/** The module file of a project path `vfx/<name>.glsl` (null = not one). */
+export function vfxModuleOfPath(path: string): string | null {
+  const [dir, file, ...rest] = path.split('/');
+  return dir === VFX_MODULE_SKETCH &&
+    file !== undefined &&
+    rest.length === 0 &&
+    isVfxModuleFile(file)
+    ? file
+    : null;
+}
+/** Functions whose file is their identity (no entry in the project's function file map). */
+const fileIsIdentity = (id: string): boolean =>
+  id.startsWith('sdf.') || id.startsWith(VFX_MODULE_PREFIX);
 
 export const toResult = (o: ApplyOutcome | null): FunctionApplyResult =>
   o === null
@@ -109,23 +137,73 @@ export function freeParticlesFunction(
  */
 export type FunctionRoute = (id: string, text: string) => Promise<FunctionApplyResult>;
 
-export function laneFunction(
-  laneId: string,
-  name: string,
-  defaultText: string,
-  route?: FunctionRoute,
-): EditableFunction {
-  const id = laneFunctionId(laneId);
+/**
+ * G2a-2: a custom module file `sketches/vfx/<file>` an effect names (slot `vfx.customModule`).
+ * Apply = the effects naming the file are checked with the text and their lanes rebuilt (engine
+ * side); a compile error is on the module file's line. New files start from `DEFAULT_VFX_MODULE_GLSL`.
+ */
+export function vfxModuleFunction(file: string, route?: FunctionRoute): EditableFunction {
+  const id = vfxModuleFunctionId(file);
   return {
     id,
-    label: `${name} · update`,
-    group: 'VFX lane',
-    sketch: laneSketch(laneId),
-    file: 'update.glsl',
-    defaultText: () => defaultText,
+    label: `VFX module · ${file.replace(/\.glsl$/, '')}`,
+    group: 'VFX module',
+    sketch: VFX_MODULE_SKETCH,
+    file,
+    defaultText: () => DEFAULT_VFX_MODULE_GLSL,
     apply: route ? (text) => route(id, text) : QUEUED,
   };
 }
+
+/**
+ * Register a function for every module file in `files` not registered yet (the editor calls it
+ * with the module files its effect files name). Like the SDF maps, a file stays registered once
+ * seen. Returns the ids added.
+ */
+export function syncVfxModuleFunctions(
+  registry: FunctionRegistry,
+  files: Iterable<string>,
+  route?: FunctionRoute,
+): string[] {
+  if (route) moduleRoute = route;
+  const added: string[] = [];
+  for (const file of files) {
+    if (!isVfxModuleFile(file)) continue;
+    const id = vfxModuleFunctionId(file);
+    if (registry.fns.some((f) => f.id === id)) continue;
+    registerFunctionRegistry(registry, vfxModuleFunction(file, route));
+    added.push(id);
+  }
+  return added;
+}
+
+/**
+ * G2a-2: the module files the project's effect files (`vfx/*.vfx.json`) name, read through the
+ * sketch file API (a file that does not parse names none). Sorted, each once.
+ */
+export async function effectModuleFilesOf(sketch: {
+  list(name: string): Promise<string[]>;
+  load(name: string, file?: string): Promise<string>;
+}): Promise<string[]> {
+  const names = (await sketch.list(VFX_MODULE_SKETCH).catch(() => [] as string[])).filter((n) =>
+    n.endsWith('.vfx.json'),
+  );
+  const out = new Set<string>();
+  await Promise.all(
+    names.map(async (n) => {
+      try {
+        for (const f of effectModuleFiles(JSON.parse(await sketch.load(VFX_MODULE_SKETCH, n))))
+          out.add(f);
+      } catch {
+        // an effect file that cannot be read or parsed names no module here (the output window reports it)
+      }
+    }),
+  );
+  return [...out].sort();
+}
+
+/** The route module functions apply through (remembered from the sync; renames). */
+let moduleRoute: FunctionRoute | undefined;
 
 /**
  * The 3D grid field's `fieldUpdate` (T308): `sketches/field/fieldUpdate.glsl`, compile kind
@@ -237,9 +315,9 @@ export type FollowedFunction = { id: string; label: string; from: string; to: st
 
 /**
  * PB06 (Q124 rewrite): `item` (a file / folder of the project) was renamed. Every editable
- * function whose file is it or inside it follows: a lane / field / post / material function keeps
- * its id and reads / writes the new path; an SDF map function (its id comes from the file name)
- * becomes the function of the new file, keeping its editor text, unsaved edits and place in the
+ * function whose file is it or inside it follows: a field / post / material function keeps
+ * its id and reads / writes the new path; an SDF map or VFX module function (its id comes from the
+ * file name) becomes the function of the new file, keeping its editor text, unsaved edits and place in the
  * switcher. The Code tab then loads the new file; Save writes it (no refusal, no re-creation
  * under the old name). The caller checked `functionRenameProblem` first (a new path the sketch
  * IPC could not load never gets here).
@@ -254,10 +332,11 @@ export function followRenamedFunctions(
     const from = `${fn.sketch}/${fn.file}`;
     const to = renamedPath(from, item);
     if (to === null) continue;
-    if (fn.id.startsWith('sdf.')) {
-      const file = sdfMapOfPath(to);
+    if (fileIsIdentity(fn.id)) {
+      const sdf = fn.id.startsWith('sdf.');
+      const file = sdf ? sdfMapOfPath(to) : vfxModuleFileOfPath(to);
       if (file === null) continue;
-      const next = sdfMapFunction(file, sdfRoute);
+      const next = sdf ? sdfMapFunction(file, sdfRoute) : vfxModuleFunction(file, moduleRoute);
       if (registry.fns.some((f) => f.id === next.id)) unregisterFunctionRegistry(registry, fn.id);
       else replaceFunctionRegistry(registry, fn.id, next);
       renamedFunctionSessions(sessions, fn.id, next.id);
@@ -274,7 +353,7 @@ export function followRenamedFunctions(
 
 /**
  * PB07 (Q130): the project's function file map (`settings.functionFiles`, read by main). A fixed
- * function (lane / field / post / material) listed here uses that file instead of its built-in
+ * function (field / post / material) listed here uses that file instead of its built-in
  * path. Set once per window before the functions are built (the editor's boot, the stage-3
  * loaders); a function without an entry keeps its default, so an older project is unchanged.
  */
@@ -307,27 +386,16 @@ function registerFixed(registry: FunctionRegistry, fn: EditableFunction): void {
 }
 
 /**
- * The path each fixed function (lane / field / post / material) uses now, `<sketch>/<file>`: what
- * a Rename sends main so it can write the moved ones into the map. The SDF map functions (their
- * file is their identity) and the free-particles function (no map) are not in it.
+ * The path each fixed function (field / post / material) uses now, `<sketch>/<file>`: what
+ * a Rename sends main so it can write the moved ones into the map. The SDF map and VFX module
+ * functions (their file is their identity) and the free-particles function (no map) are not in it.
  */
 export function fixedFunctionFiles(registry: FunctionRegistry): FunctionFiles {
   const out: FunctionFiles = {};
   for (const f of registry.fns)
-    if (!f.id.startsWith('sdf.') && f.id !== FREE_PARTICLES_FUNCTION_ID)
+    if (!fileIsIdentity(f.id) && f.id !== FREE_PARTICLES_FUNCTION_ID)
       out[f.id] = `${f.sketch}/${f.file}`;
   return out;
-}
-
-/** One function per configured lane (with its mapped file). */
-export function laneFunctions(
-  config = editorLaneEffects(),
-  route?: FunctionRoute,
-): EditableFunction[] {
-  return config.lanes.map((entry) => {
-    const e = laneEffectInfo(entry);
-    return mappedFunction(laneFunction(e.id, e.name, e.update, route));
-  });
 }
 
 let registry: FunctionRegistry | null = null;
@@ -348,10 +416,6 @@ export function createAppFunctionRegistry(free: FreeFunction): FunctionRegistry 
     fresh,
     route ? { ...freeFn, apply: (text) => route(FREE_PARTICLES_FUNCTION_ID, text) } : freeFn,
   );
-  for (const entry of editorLaneEffects().lanes) {
-    const e = laneEffectInfo(entry);
-    registerFixed(fresh, laneFunction(e.id, e.name, e.update, route));
-  }
   registerFixed(fresh, fieldFunction(undefined, route));
   registerFixed(fresh, postGradeFunction(route));
   registerFixed(fresh, postFullPassFunction(route));
@@ -361,7 +425,7 @@ export function createAppFunctionRegistry(free: FreeFunction): FunctionRegistry 
 
 /**
  * The app-wide registry. First use registers the stage-1 function (`free.apply` = the Engine's
- * apply controller) and the lane functions; later calls return the same registry. With
+ * apply controller) and the fixed functions; later calls return the same registry. With
  * `free.route` EVERY function applies through it instead (the UI: the engine-side dispatch over
  * the protocol, host/engine-service.ts).
  */

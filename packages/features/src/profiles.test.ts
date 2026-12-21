@@ -22,7 +22,7 @@ describe('feature catalogue', () => {
     for (const s of SLOT_IDS) expect(isFeatureId(slotFeature(s))).toBe(true);
     expect(vfxModuleFeature('Turbulence')).toBe('vfx.module.Turbulence');
     expect(FEATURE_IDS.filter((id) => id.startsWith('vfx.effect.'))).toEqual([]);
-    expect(slotFeature('lane.update')).toBe('slot:lane.update');
+    expect(slotFeature('vfx.customModule')).toBe('slot:vfx.customModule');
   });
 
   it('holds the ids of decision 0030 §3', () => {
@@ -51,7 +51,7 @@ describe('feature catalogue', () => {
       'sdf.map',
       'grade',
       'fullPass',
-      'lane.update',
+      'vfx.customModule',
       'lane.acceleration',
       'fieldUpdate',
     ]);

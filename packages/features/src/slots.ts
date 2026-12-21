@@ -42,6 +42,23 @@ Surface surface(Surface s) {
 }
 `;
 
+/**
+ * G2a-2: the text a new custom module file `vfx/<name>.glsl` starts from (slot `vfx.customModule`;
+ * an effect's update stack names the file). Header = the module's reads / writes; `module()` runs
+ * once per particle per frame, in stack order.
+ */
+export const DEFAULT_VFX_MODULE_GLSL = `/* rr-module
+{
+  "doc": "A custom update module: add an acceleration to the velocity.",
+  "reads": ["particle.velocity"],
+  "writes": ["particle.velocity"]
+}
+*/
+void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime) {
+    particle.velocity.xyz += vec3(0.0) * deltaTime;
+}
+`;
+
 /** The default `map(p)` text: a sphere filling the default proxy box. */
 export const DEFAULT_SDF_MAP_GLSL = `// map(p): the signed distance (object units) from p to the surface of this SDF object.
 // p is in the object's own space: the entity's transform places it, its SDF "Size" is the proxy
@@ -56,7 +73,7 @@ float map(vec3 p) {
 
 /**
  * The slot an app editable function id edits (X1-4 mapping; the ids are `editor/functions/
- * app-functions.ts`'s): fixed ids by table, `vfx.<lane>.update` and `sdf.<map file>` by
+ * app-functions.ts`'s): fixed ids by table, `vfxModule.<module file>` (G2a-2) and `sdf.<map file>` by
  * pattern. Undefined = not a slot function.
  */
 export const FUNCTION_SLOTS: Readonly<Record<string, SlotId>> = {
@@ -69,7 +86,7 @@ export const FUNCTION_SLOTS: Readonly<Record<string, SlotId>> = {
 
 export function slotOfFunctionId(id: string): SlotId | undefined {
   if (Object.hasOwn(FUNCTION_SLOTS, id)) return FUNCTION_SLOTS[id];
-  if (/^vfx\.[^./]+\.update$/.test(id)) return 'lane.update';
+  if (/^vfxModule\.[^./]+$/.test(id)) return 'vfx.customModule';
   if (/^sdf\.[^./]+$/.test(id)) return 'sdf.map';
   return undefined;
 }

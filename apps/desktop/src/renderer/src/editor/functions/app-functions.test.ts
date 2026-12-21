@@ -31,14 +31,25 @@ import {
   fieldFunction,
   freeParticlesFunction,
   getFunctionRegistry,
-  laneFunction,
-  laneFunctions,
   POST_FULLPASS_FUNCTION_ID,
   POST_GRADE_FUNCTION_ID,
   SCENE_SURFACE_FUNCTION_ID,
+  syncVfxModuleFunctions,
+  vfxModuleFileOf,
+  vfxModuleFunction,
+  vfxModuleFunctionId,
 } from './app-functions';
 // T411: the engine-side apply / loaders (the output window's route)
-import { directRoute, loadFieldSource, loadLaneSources } from '../../stage3/function-apply';
+import {
+  applyVfxModuleFunction,
+  directRoute,
+  loadFieldSource,
+  loadLaneSources,
+  retiredLaneUpdateFiles,
+} from '../../stage3/function-apply';
+import { createVfxDocs } from '../../stage3/vfx/vfx-docs';
+import { createDocHistory } from '@render-riff/timeline';
+import { createFunctionRegistry } from './registry';
 import { functionPath, listFunctionRegistry, findFunctionRegistry } from './registry';
 
 afterEach(() => {
@@ -53,21 +64,84 @@ const outcome = (status: string, n = 0): ApplyOutcome =>
     diagnostics: status === 'applied' ? [] : Array.from({ length: n }, () => ({})),
   }) as unknown as ApplyOutcome;
 
-const LANE_ID_FOR_TEST = 'vfx.pointcloud.update';
-
 describe('app editable functions', () => {
-  it('registers the stage-1 acceleration first, then one update per configured lane', () => {
+  it('registers the stage-1 acceleration first; no lane update functions any more (G2a-2)', () => {
     const apply = vi.fn(async () => outcome('applied'));
     const reg = getFunctionRegistry({ apply, defaultText: () => '// accel' });
     const list = listFunctionRegistry(reg);
     expect(list[0]!.id).toBe(FREE_PARTICLES_FUNCTION_ID);
     expect(functionPath(list[0]!)).toBe('sketches/default/acceleration.glsl');
-    expect(list.map((f) => f.id)).toContain('vfx.pointcloud.update');
-    const pc = findFunctionRegistry(reg, 'vfx.pointcloud.update')!;
-    expect(functionPath(pc)).toBe('sketches/vfx-pointcloud/update.glsl');
-    expect(pc.defaultText()).toContain('vec3 update(vec3 position');
+    expect(list.map((f) => f.id).filter((id) => id.startsWith('vfx.'))).toEqual([]);
     // The registry is a singleton: later calls reuse it.
     expect(getFunctionRegistry()).toBe(reg);
+  });
+
+  it('G2a-2: a custom module file is a function of its own (id from the file name)', () => {
+    const fn = vfxModuleFunction('pointcloudUpdate.glsl');
+    expect(fn.id).toBe('vfxModule.pointcloudUpdate');
+    expect(functionPath(fn)).toBe('sketches/vfx/pointcloudUpdate.glsl');
+    expect(fn.defaultText()).toContain('void module(inout Particle particle');
+    expect(vfxModuleFileOf(fn.id)).toBe('pointcloudUpdate.glsl');
+    expect(vfxModuleFileOf('vfx.pointcloud.update')).toBeNull();
+    expect(vfxModuleFunctionId('a-b.glsl')).toBe('vfxModule.a-b');
+    const reg = createFunctionRegistry();
+    expect(
+      syncVfxModuleFunctions(reg, ['a.glsl', 'bad name.glsl', 'b.vfx.json', 'a.glsl']),
+    ).toEqual(['vfxModule.a']);
+    expect(syncVfxModuleFunctions(reg, ['a.glsl'])).toEqual([]);
+  });
+
+  it('G2a-2: a module apply rebuilds the effects naming the file; an error is on its line', async () => {
+    const effect = {
+      version: 1,
+      id: 'fx',
+      update: [{ id: 'm', module: 'mod.glsl' }],
+    };
+    const compiled: string[] = [];
+    const docs = createVfxDocs({
+      sketch: {
+        load: async (_n: string, f: string) => (f === 'fx.vfx.json' ? JSON.stringify(effect) : ''),
+        save: async () => undefined,
+        list: async () => [],
+      } as never,
+      rebuild: async () => [{ lane: 'fx', revision: 1, status: 'applied' as const }],
+      loadModules: async (_doc, override) => {
+        compiled.push(override?.text ?? '(saved)');
+        return override?.text.includes('nope')
+          ? { modules: new Map(), errors: ['mod.glsl:2: unknown identifier nope'] }
+          : { modules: new Map(), errors: [] };
+      },
+      lanesOf: () => ['fx'],
+      bindings: () => [],
+      log: () => undefined,
+    });
+    docs.files.set('fx', {
+      name: 'fx',
+      history: createDocHistory({ doc: effect }),
+      problems: [],
+      modules: new Map(),
+    });
+    // not a module id / no documents in this window: not handled here
+    expect(await applyVfxModuleFunction('field.fieldUpdate', '', docs)).toBeNull();
+    expect(await applyVfxModuleFunction('vfxModule.mod', '', null)).toBeNull();
+    const bad = await applyVfxModuleFunction('vfxModule.mod', 'line 1\nnope;\n', docs);
+    expect(bad?.status).toBe('compile-failed');
+    expect(bad?.diagnostics[0]).toMatchObject({
+      path: 'sketches/vfx/mod.glsl',
+      message: 'unknown identifier nope',
+      range: { from: 7, to: 12 },
+    });
+    expect(compiled).toContain('line 1\nnope;\n');
+  });
+
+  it("G2a-2: an old project's lane update.glsl is named in a message (not migrated)", async () => {
+    const list = vi.fn(async (name: string) => (name === 'vfx-pointcloud' ? ['update.glsl'] : []));
+    const msgs = await retiredLaneUpdateFiles({ list } as never);
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0]).toMatch(
+      /sketches\/vfx-pointcloud\/update\.glsl no longer runs .*vfx\/<name>\.glsl.*vfx\/pointcloud\.vfx\.json/,
+    );
+    expect(await retiredLaneUpdateFiles({ list: async () => [] } as never)).toEqual([]);
   });
 
   it('the stage-1 function applies through the Engine apply controller and reports its outcome', async () => {
@@ -78,27 +152,17 @@ describe('app editable functions', () => {
     expect(r).toEqual({ status: 'compile-failed', diagnostics: [{}, {}] });
   });
 
-  it('G2a: a lane update function no longer runs: its apply says where the code goes', async () => {
-    const fn = laneFunction('pointcloud', 'Point cloud', '// d', directRoute);
-    const r = await fn.apply('// v1');
-    expect(r.status).toBe('compile-failed');
-    expect(r.diagnostics![0]!.message).toMatch(
-      /vfx\.pointcloud\.update no longer runs .*custom module/,
-    );
-  });
-
   it('loadLaneSources reads the effect files only (no lane update.glsl any more, G2a)', async () => {
     const load = vi.fn(async (_n: string, _f?: string, fb?: string) => fb ?? '');
-    await loadLaneSources({ load, functionFiles: async () => ({}) } as never);
-    const cfg = laneFunctions();
+    await loadLaneSources({ load, list: async () => [], functionFiles: async () => ({}) } as never);
     expect(load.mock.calls.filter((c) => c[0] !== 'vfx')).toHaveLength(0);
-    expect(load.mock.calls.filter((c) => c[0] === 'vfx')).toHaveLength(cfg.length);
+    expect(load.mock.calls.filter((c) => c[0] === 'vfx').length).toBeGreaterThan(0);
   });
 
-  it('registers the field fieldUpdate after the lanes, on its own file', () => {
+  it('registers the field fieldUpdate after the stage-1 function, on its own file', () => {
     const reg = getFunctionRegistry({ apply: vi.fn(), defaultText: () => '' });
     const ids = listFunctionRegistry(reg).map((f) => f.id);
-    expect(ids.indexOf(FIELD_FUNCTION_ID)).toBeGreaterThan(ids.indexOf(LANE_ID_FOR_TEST));
+    expect(ids.indexOf(FIELD_FUNCTION_ID)).toBeGreaterThan(ids.indexOf(FREE_PARTICLES_FUNCTION_ID));
     // T409: the post chain's two functions follow the field
     // T414: the scene meshes' surface() slot after the post functions
     expect(ids.slice(-3)).toEqual([
@@ -136,15 +200,17 @@ describe('app editable functions', () => {
   it("PB07 (Q130): the project's function file map decides each fixed function's file; default without it", async () => {
     try {
       setFunctionFiles({
-        'vfx.pointcloud.update': 'vfx-pointcloud/mine.glsl',
         'field.fieldUpdate': 'field/my-field.glsl',
         'post.grade': 'post/look.glsl',
         'scene.surface': 'materials/skin.glsl',
         'post.fullpass': '../escape.glsl', // not loadable: that function keeps its default
       });
-      expect(functionPath(laneFunctions()[0]!)).toBe('sketches/vfx-pointcloud/mine.glsl');
       const loadLane = vi.fn(async (_n: string, _f?: string, fb?: string) => fb ?? '');
-      await loadLaneSources({ load: loadLane, functionFiles: async () => ({}) } as never);
+      await loadLaneSources({
+        load: loadLane,
+        list: async () => [],
+        functionFiles: async () => ({}),
+      } as never);
       // the loader asks main for the map itself (the output window has no other way); G2a: the
       // lane update files are not read any more
       expect(loadLane.mock.calls.filter((c) => c[0] !== 'vfx')).toEqual([]);
@@ -165,13 +231,12 @@ describe('app editable functions', () => {
       expect(at(POST_GRADE_FUNCTION_ID)).toBe('sketches/post/look.glsl');
       expect(at(SCENE_SURFACE_FUNCTION_ID)).toBe('sketches/materials/skin.glsl');
       expect(at(POST_FULLPASS_FUNCTION_ID)).toBe('sketches/post/fullpass.glsl');
-      expect(at(LANE_ID_FOR_TEST)).toBe('sketches/vfx-pointcloud/update.glsl');
-      // a Rename sends main what every fixed function uses now (not the SDF maps / free particles)
-      expect(fixedFunctionFiles(reg)).toMatchObject({
-        'post.grade': 'post/look.glsl',
-        'vfx.pointcloud.update': 'vfx-pointcloud/update.glsl',
-      });
+      // a Rename sends main what every fixed function uses now (not the SDF maps / VFX modules /
+      // free particles: their file is their identity)
+      syncVfxModuleFunctions(reg, ['pointcloudUpdate.glsl']);
+      expect(fixedFunctionFiles(reg)).toMatchObject({ 'post.grade': 'post/look.glsl' });
       expect(Object.keys(fixedFunctionFiles(reg))).not.toContain(FREE_PARTICLES_FUNCTION_ID);
+      expect(Object.keys(fixedFunctionFiles(reg))).not.toContain('vfxModule.pointcloudUpdate');
     } finally {
       setFunctionFiles({});
     }
@@ -179,6 +244,9 @@ describe('app editable functions', () => {
 
   it('PB07: an old project (no map) keeps every default path', () => {
     setFunctionFiles({});
-    expect(functionPath(laneFunctions()[0]!)).toBe('sketches/vfx-pointcloud/update.glsl');
+    const reg = createAppFunctionRegistry({ apply: vi.fn(), defaultText: () => '' });
+    expect(functionPath(findFunctionRegistry(reg, FIELD_FUNCTION_ID)!)).toBe(
+      'sketches/field/fieldUpdate.glsl',
+    );
   });
 });

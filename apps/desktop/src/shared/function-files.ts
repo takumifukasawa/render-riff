@@ -1,5 +1,5 @@
 /**
- * PB07 (decision 0016 Q130): which file each fixed editable function (a lane's `update`, the
+ * PB07 (decision 0016 Q130): which file each fixed editable function (the
  * field's `fieldUpdate`, the post `grade` / `fullpass`, the material `surface`) uses, stored per
  * project in `project.json` as `settings.functionFiles`: `{ "<function id>": "<sketch>/<file>" }`.
  * A function without an entry uses its built-in default path, so an older project (no entry, no
@@ -32,7 +32,9 @@ export function sanitizeFunctionFiles(raw: unknown): FunctionFiles {
   if (!isPlainObject(raw)) return out;
   for (const [id, path] of Object.entries(raw)) {
     if (Object.keys(out).length >= MAX_FUNCTION_FILES) break;
-    if (!FUNCTION_ID_RE.test(id) || id.startsWith('sdf.')) continue;
+    // the SDF map / VFX module functions: their file is their identity (G2a-2: an old project's
+    // `vfx.<lane>.update` entry names a function that no longer exists; it is kept as it is and unused)
+    if (!FUNCTION_ID_RE.test(id) || id.startsWith('sdf.') || id.startsWith('vfxModule.')) continue;
     if (typeof path !== 'string' || !isSketchFilePath(path) || !path.endsWith('.glsl')) continue;
     out[id] = path;
   }

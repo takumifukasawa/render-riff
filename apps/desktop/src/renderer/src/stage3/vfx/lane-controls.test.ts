@@ -87,18 +87,21 @@ describe('lane controls (HUD) share the MIDI-driven params', () => {
 
   it('function errors list every function with diagnostics, not only the open one', () => {
     const { specs } = setup();
-    const ids = specs.map((s) => s.functionId);
+    // G2a-2: a VFX lane has no function of its own (its module files are functions)
+    expect(
+      specs.filter((s) => s.id !== 'free-particles' && s.id !== 'field').map((s) => s.functionId),
+    ).not.toContain(expect.any(String));
+    const ids = specs.flatMap((s) => (s.functionId === null ? [] : [s.functionId]));
     const diag: Record<string, { message: string }[]> = {
-      'vfx.voxels.update': [{ message: 'oops' }, { message: 'again' }],
+      'free-particles.acceleration': [{ message: 'oops' }, { message: 'again' }],
       'field.fieldUpdate': [{ message: 'bad field' }],
     };
     const errs = functionErrors(ids, (id) => diag[id] ?? []);
-    expect([...errs.keys()]).toEqual(['vfx.voxels.update', 'field.fieldUpdate']);
-    expect(errs.get('vfx.voxels.update')).toEqual({
-      functionId: 'vfx.voxels.update',
+    expect([...errs.keys()]).toEqual(['free-particles.acceleration', 'field.fieldUpdate']);
+    expect(errs.get('free-particles.acceleration')).toEqual({
+      functionId: 'free-particles.acceleration',
       count: 2,
       first: 'oops',
     });
-    expect(ids).toContain('free-particles.acceleration');
   });
 });

@@ -15,7 +15,6 @@ import { FREE_PARTICLES_LANE_ID } from '@render-riff/features';
 import {
   FIELD_FUNCTION_ID,
   FREE_PARTICLES_FUNCTION_ID,
-  laneFunctionId,
 } from '../../editor/functions/app-functions';
 
 /** Below this the lane counts as off (the lanes' sleep threshold). */
@@ -28,21 +27,21 @@ export interface LaneControlSpec {
   throttle: string | null;
   /** Global param id of a bool on/off (when there is no Throttle). */
   enabled: string | null;
-  /** The editable function whose compile errors belong to this lane. */
-  functionId: string;
+  /**
+   * The editable function whose compile errors belong to this lane. null for a VFX lane (G2a-2:
+   * its code is the custom module files of its effect, each its own function; their errors show
+   * in the editor and the Console).
+   */
+  functionId: string | null;
 }
 
-/** `effectOf`: the effect a lane runs (G1d: its `update` function is the effect's). */
-export function laneControlSpecs(
-  laneIds: readonly string[],
-  effectOf: (laneId: string) => string = (id) => id,
-): LaneControlSpec[] {
+export function laneControlSpecs(laneIds: readonly string[]): LaneControlSpec[] {
   return [
     ...laneIds.map((id) => ({
       id,
       throttle: `vfx.${id}.throttle`,
       enabled: null,
-      functionId: laneFunctionId(effectOf(id)),
+      functionId: null,
     })),
     {
       id: FREE_PARTICLES_LANE_ID,

@@ -60,7 +60,7 @@ export const SLOT_IDS = [
   'sdf.map',
   'grade',
   'fullPass',
-  'lane.update',
+  'vfx.customModule',
   'lane.acceleration',
   'fieldUpdate',
 ] as const;
@@ -83,7 +83,7 @@ const SLOT_LABELS: Record<SlotId, string> = {
   'sdf.map': 'SDF map()',
   grade: 'grade()',
   fullPass: 'Full pass',
-  'lane.update': 'Lane update()',
+  'vfx.customModule': 'VFX custom module()',
   'lane.acceleration': 'acceleration()',
   fieldUpdate: 'fieldUpdate()',
 };

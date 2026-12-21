@@ -220,51 +220,49 @@ describe("Rename keeps the fixed functions' files in project.json (PB07, Q130)",
   const writeProject = (settings: Record<string, unknown> = {}) =>
     writeFileSync(join(root, 'project.json'), serializeProjectFile({ name: 'P', settings }));
   const functions = {
-    'vfx.pointcloud.update': 'vfx-pointcloud/update.glsl',
+    'field.fieldUpdate': 'field/fieldUpdate.glsl',
     'post.grade': 'post/grade.glsl',
   };
   beforeEach(() => {
-    mkdirSync(join(root, 'vfx-pointcloud'));
-    writeFileSync(join(root, 'vfx-pointcloud', 'update.glsl'), '// user lane code');
+    mkdirSync(join(root, 'field'));
+    writeFileSync(join(root, 'field', 'fieldUpdate.glsl'), '// user field code');
   });
 
-  it('a renamed lane file is written to the map; a restart (a fresh read) sees it; nothing re-created', async () => {
+  it('a renamed field file is written to the map; a restart (a fresh read) sees it; nothing re-created', async () => {
     writeProject({ web: { keep: true } });
-    const r = await renameItem(host, 'vfx-pointcloud/update.glsl', 'mine.glsl', functions);
+    const r = await renameItem(host, 'field/fieldUpdate.glsl', 'mine.glsl', functions);
     expect(r).toMatchObject({
       ok: true,
-      refs: { functionFiles: { moved: ['vfx.pointcloud.update'], problem: null } },
+      refs: { functionFiles: { moved: ['field.fieldUpdate'], problem: null } },
     });
     expect(await readProjectFunctionFiles(root)).toEqual({
-      'vfx.pointcloud.update': 'vfx-pointcloud/mine.glsl',
+      'field.fieldUpdate': 'field/mine.glsl',
     });
     const file = parseProjectFile(readFileSync(join(root, 'project.json'), 'utf8'));
     expect(file.ok && file.project).toMatchObject({ name: 'P', settings: { web: { keep: true } } });
-    expect(readFileSync(join(root, 'vfx-pointcloud', 'mine.glsl'), 'utf8')).toBe(
-      '// user lane code',
-    );
-    expect(existsSync(join(root, 'vfx-pointcloud', 'update.glsl'))).toBe(false);
+    expect(readFileSync(join(root, 'field', 'mine.glsl'), 'utf8')).toBe('// user field code');
+    expect(existsSync(join(root, 'field', 'fieldUpdate.glsl'))).toBe(false);
     // renaming it again moves the entry on (the editor now reports the mapped path)
-    const again = await renameItem(host, 'vfx-pointcloud/mine.glsl', 'second.glsl', {
+    const again = await renameItem(host, 'field/mine.glsl', 'second.glsl', {
       ...functions,
-      'vfx.pointcloud.update': 'vfx-pointcloud/mine.glsl',
+      'field.fieldUpdate': 'field/mine.glsl',
     });
     expect(again).toMatchObject({ ok: true });
     expect(await readProjectFunctionFiles(root)).toEqual({
-      'vfx.pointcloud.update': 'vfx-pointcloud/second.glsl',
+      'field.fieldUpdate': 'field/second.glsl',
     });
   });
 
   it('a folder rename moves every function inside it; others keep their entry', async () => {
     writeProject({ functionFiles: { 'post.grade': 'post/grade.glsl' } });
-    const r = await renameItem(host, 'vfx-pointcloud', 'lane', functions);
+    const r = await renameItem(host, 'field', 'lane', functions);
     expect(r).toMatchObject({
       ok: true,
-      refs: { functionFiles: { moved: ['vfx.pointcloud.update'] } },
+      refs: { functionFiles: { moved: ['field.fieldUpdate'] } },
     });
     expect(await readProjectFunctionFiles(root)).toEqual({
       'post.grade': 'post/grade.glsl',
-      'vfx.pointcloud.update': 'lane/update.glsl',
+      'field.fieldUpdate': 'lane/fieldUpdate.glsl',
     });
   });
 
@@ -276,8 +274,8 @@ describe("Rename keeps the fixed functions' files in project.json (PB07, Q130)",
   });
 
   it('an unusable project.json: the rename stands and says the map was not written', async () => {
-    const r = await renameItem(host, 'vfx-pointcloud/update.glsl', 'mine.glsl', functions);
-    expect(r).toMatchObject({ ok: true, path: 'vfx-pointcloud/mine.glsl' });
+    const r = await renameItem(host, 'field/fieldUpdate.glsl', 'mine.glsl', functions);
+    expect(r).toMatchObject({ ok: true, path: 'field/mine.glsl' });
     expect(r.ok && r.refs.functionFiles.problem).toMatch(/project\.json is unusable/);
     expect(readFileSync(join(root, 'project.json'), 'utf8')).toBe('{}');
     expect(await readProjectFunctionFiles(root)).toEqual({});
@@ -285,8 +283,45 @@ describe("Rename keeps the fixed functions' files in project.json (PB07, Q130)",
 
   it('the map argument is data only: a bad one writes nothing', async () => {
     writeProject();
-    const r = await renameItem(host, 'vfx-pointcloud/update.glsl', 'mine.glsl', 'nope');
+    const r = await renameItem(host, 'field/fieldUpdate.glsl', 'mine.glsl', 'nope');
     expect(r).toMatchObject({ ok: true, refs: { functionFiles: { moved: [] } } });
     expect(await readProjectFunctionFiles(root)).toEqual({});
+  });
+});
+
+describe('G2a-2: renaming a custom module file rewrites the effect files naming it', () => {
+  const effect = (module: string) => ({
+    version: 1,
+    id: 'pc',
+    update: [
+      { id: 'm', module },
+      { id: 'd', module: 'Drag' },
+    ],
+  });
+  beforeEach(() => {
+    mkdirSync(join(root, 'vfx'), { recursive: true });
+    writeFileSync(join(root, 'vfx', 'lift.glsl'), '// module');
+    writeFileSync(join(root, 'vfx', 'pc.vfx.json'), JSON.stringify(effect('lift.glsl')));
+    writeFileSync(join(root, 'vfx', 'other.vfx.json'), JSON.stringify(effect('else.glsl')));
+  });
+
+  it('the effect names the new file; the other effect is untouched; no temp file is left', async () => {
+    const before = readFileSync(join(root, 'vfx', 'other.vfx.json'), 'utf8');
+    const r = await renameItem(host, 'vfx/lift.glsl', 'up.glsl', {});
+    expect(r).toMatchObject({
+      ok: true,
+      refs: { updated: [{ scene: 'vfx/pc.vfx.json', count: 1 }] },
+    });
+    expect(JSON.parse(readFileSync(join(root, 'vfx', 'pc.vfx.json'), 'utf8'))).toEqual(
+      effect('up.glsl'),
+    );
+    expect(readFileSync(join(root, 'vfx', 'other.vfx.json'), 'utf8')).toBe(before);
+    expect(readdirSync(join(root, 'vfx')).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+  });
+
+  it('renaming the vfx folder is refused while an effect names a module (nothing renamed)', async () => {
+    const r = await renameItem(host, 'vfx', 'fx', {});
+    expect(r).toMatchObject({ ok: false });
+    expect(existsSync(join(root, 'vfx', 'lift.glsl'))).toBe(true);
   });
 });

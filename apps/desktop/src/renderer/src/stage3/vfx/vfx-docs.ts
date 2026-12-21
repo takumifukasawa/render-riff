@@ -14,6 +14,7 @@ import {
   builtinEffectFile,
   VFX_EFFECTS_DIR,
   checkEffectDoc,
+  customModuleRefs,
   danglingVfxBindings,
   effectFileName,
   effectIdOfFile,
@@ -101,12 +102,13 @@ async function checkWithModules(
   self: VfxDocs,
   name: string,
   doc: unknown,
+  override?: ModuleOverride,
 ): Promise<
   | { ok: true; def: EffectDef; text: string; modules: CustomModules }
   | { ok: false; errors: string[] }
 > {
   const m = self.deps.loadModules
-    ? await self.deps.loadModules(doc)
+    ? await self.deps.loadModules(doc, override)
     : { modules: new Map(), errors: [] };
   const r = checkEffectDoc(name, doc, m.modules);
   if (!r.ok) return { ok: false, errors: [...m.errors, ...r.errors] };
@@ -380,20 +382,31 @@ async function rebuildAfterChange(
   return rebuilt;
 }
 
+/** A module file's text that replaces the saved one while checking (an editor apply, G2a-2). */
+export type ModuleOverride = { file: string; text: string };
+
 /**
- * G2a: custom module file `vfx/<file>.glsl` changed: every effect whose document names it is
- * checked again with the new file and its lanes rebuilt. A module that does not compile is a
- * warning with the module file's line (`d.problems`) and the lanes keep running.
+ * Check every effect whose document names module file `file` again (with `override` as the file's
+ * text when given) and rebuild its lanes. A module that does not compile is a warning with the
+ * module file's line (`d.problems`) and the lanes keep running. `errors` = every problem found.
  */
-async function moduleFileChanged(self: VfxDocs, file: string): Promise<VfxLaneRebuild[]> {
+async function recheckModuleUsers(
+  self: VfxDocs,
+  file: string,
+  override?: ModuleOverride,
+): Promise<{ users: number; rebuilt: VfxLaneRebuild[]; errors: string[] }> {
   await loadVfxDocs(self); // the effects that name it may not have been read by the API yet
   const out: VfxLaneRebuild[] = [];
+  const errors: string[] = [];
+  let users = 0;
   for (const d of [...self.files.values()]) {
     const doc = d.history?.doc;
     if (doc === undefined || !effectUsesModuleFile(doc, file)) continue;
-    const r = await checkWithModules(self, d.name, doc);
+    users++;
+    const r = await checkWithModules(self, d.name, doc, override);
     if (!r.ok) {
       d.problems = r.errors;
+      errors.push(...r.errors);
       self.rev++;
       self.deps.log('warn', `[vfx] ${r.errors.join('\n')}\n(the lanes of ${d.name} keep running)`);
       continue;
@@ -401,9 +414,30 @@ async function moduleFileChanged(self: VfxDocs, file: string): Promise<VfxLaneRe
     d.problems = [];
     d.modules = r.modules;
     self.rev++;
-    out.push(...(await rebuildAfterChange(self, d.name, file, r.def, r.modules)));
+    const rebuilt = await rebuildAfterChange(self, d.name, file, r.def, r.modules);
+    for (const f of rebuilt) if (f.status === 'failed') errors.push(...f.errors);
+    out.push(...rebuilt);
   }
-  return out;
+  return { users, rebuilt: out, errors };
+}
+
+/** G2a: custom module file `vfx/<file>.glsl` changed on disk: its effects are rebuilt. */
+async function moduleFileChanged(self: VfxDocs, file: string): Promise<VfxLaneRebuild[]> {
+  return (await recheckModuleUsers(self, file)).rebuilt;
+}
+
+/**
+ * G2a-2: the editor applied `text` to module file `vfx/<file>` (its `vfxModule.<name>` function;
+ * not saved): every effect naming the file is checked with that text and its lanes rebuilt.
+ * `errors` = the compile / validation / pipeline problems (module errors start with
+ * `<file>:<line>:`); `users` = 0 when no effect names the file.
+ */
+export function applyModuleText(
+  self: VfxDocs,
+  file: string,
+  text: string,
+): Promise<{ users: number; rebuilt: VfxLaneRebuild[]; errors: string[] }> {
+  return recheckModuleUsers(self, file, { file, text });
 }
 
 /**
@@ -428,4 +462,12 @@ export async function vfxFileChanged(
     return null;
   }
   return rebuildAfterChange(self, name, file, taken.def, taken.modules);
+}
+
+/** G2a-2: the custom module files (names in `vfx/`) the valid effect documents name, sorted. */
+export function vfxDocsModuleFiles(self: VfxDocs | null): string[] {
+  const out = new Set<string>();
+  for (const d of self?.files.values() ?? [])
+    if (d.history) for (const r of customModuleRefs(d.history.doc)) out.add(r.path);
+  return [...out].sort();
 }

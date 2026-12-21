@@ -5,7 +5,6 @@
  * the next layer as soon as it is published.
  */
 import type { AppVfxLayer } from './vfx-layer';
-import type { EditorDiagnostic } from '../../editor/diagnostics';
 import {
   BUILTIN_EFFECTS,
   lanesOfEffectVfxLayer,
@@ -153,34 +152,6 @@ export function setActiveVfxLayer(next: AppVfxLayer | null): void {
   layer = next;
   if (!next) return;
   for (const [id, e] of effects) applyEffect(next, id, e);
-}
-
-/**
- * G2a: the lane `update` function (`vfx-<effect>/update.glsl`, the removed separate update kernel)
- * no longer runs: its GLSL goes into a custom module file of the effect (`vfx/<name>.glsl`, listed
- * in the effect's update stack; `velocity += update(...) * deltaTime`). Until the editor lists
- * module files (G2a-2), applying the old function answers this, and nothing changes on screen.
- */
-export function laneUpdateRetired(effectId: string): {
-  revision: number;
-  status: 'compile-failed';
-  diagnostics: EditorDiagnostic[];
-} {
-  return {
-    revision: 0,
-    status: 'compile-failed',
-    diagnostics: [
-      {
-        path: `sketches/vfx-${effectId}/update.glsl`,
-        stage: 'Host',
-        message:
-          `vfx.${effectId}.update no longer runs (G2a): move the code into a custom module file ` +
-          `vfx/<name>.glsl (velocity += update(...) * deltaTime) and add it to the update stack ` +
-          `of vfx/${effectId}.vfx.json`,
-        range: null,
-      },
-    ],
-  };
 }
 
 /** Test seam: forget everything. */
