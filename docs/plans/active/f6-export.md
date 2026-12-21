@@ -146,7 +146,7 @@ r2 (Fable review) 2026-12-22: コードと照らして直した。(1) 再生の�
 
 | ID | タスク | 触るファイル | 依存 | 状態 |
 |---|---|---|---|---|
-| F6-0 | spike（使い捨てブランチ、1 日まで）: (1) `startEngineService` を preload 無しの Vite のページで起動し、既定のシーンが描画されるか。Electron 専用の結合の一覧と JS の大きさを出す。(2) Playwright の Chromium を headless で起動し、macOS で WebGPU の adapter が取れるか、フォーカスを取らないか（`scripts/frontmost-watch.sh`）。Chromium の入れ方も決める。(3) 無効なエンティティと後から有効になるレーンのコンパイルの要求がいつ出るか。結果を本計画に書く | spike 用のページ、`apps/desktop/playwright.spike.config.ts` | - | 未着手 |
+| F6-0 | spike（使い捨てブランチ、1 日まで）: (1) `startEngineService` を preload 無しの Vite のページで起動し、既定のシーンが描画されるか。Electron 専用の結合の一覧と JS の大きさを出す。(2) Playwright の Chromium を headless で起動し、macOS で WebGPU の adapter が取れるか、フォーカスを取らないか（`scripts/frontmost-watch.sh`）。Chromium の入れ方も決める。(3) 無効なエンティティと後から有効になるレーンのコンパイルの要求がいつ出るか。結果を本計画に書く | spike 用のページ `apps/player-spike/`（F6-5 で消す） | - | 済み（下の「F6-0 の結果」） |
 | F6-1 | `sceneFit(scene, profile)` と `webgpu-player` profile: feature の不足を要素ごとに返す純粋関数（plugin の有無も含む）+ vitest | `F/profiles.ts:32`、`:145`、新規 `F/scene-fit.ts`、`packages/scene/src/registry.ts:71`、`packages/scene/src/modules.ts:360-363` | - | 未着手 |
 | F6-2 | manifest（純粋）: 出力が読むファイルを scene / timeline / `functionFiles` / エフェクト / LUT / 音声から集める関数を 1 つ作り、`export.json` を組み立てる。秘密と絶対パスの検査、フォルダの規則 + vitest | 新規 `S/export/manifest.ts`、`S/function-files.ts`、`packages/timeline/src/file.ts` | G0d、G1d | 未着手 |
 | F6-3 | シェーダーの表: 出力側の `compile` の記録、request `export.shaders`、未保存の検出、`compileVfxModule` と式の鍵 + vitest | `R/host/engine-service.ts:378`、`:422`、`:490`、`:999`、`R/host/protocol.ts`（`EngineRequests`）、新規 `R/host/engine-service/compile-record.ts` | G2a、F6-0 | 未着手 |
@@ -161,9 +161,28 @@ r2 (Fable review) 2026-12-22: コードと照らして直した。(1) 再生の�
 
 並行できる組: (1) F6-0・F6-1（今すぐ。F4 と重ならない）。(2) F6-2・F6-3・F6-4（F4 の 3 タスクの後。`S/export/`、`engine-service.ts` の compile の 4 か所、継ぎ目の 4 ファイルで重ならないが、F6-3 と F6-4 はどちらも `engine-service.ts` を触るので順に入れる）。(3) F6-5・F6-6。(4) F6-7。(5) F6-8（`S/api/methods.ts` と `menu.ts` を触るのはこれだけ）。(6) F6-9。CHANGELOG の衝突は両方を残す。
 
+## F6-0 の結果（2026-12-22）
+
+spike は `apps/player-spike/`（`src/main.ts` が起動部、`vite.config.ts` の dev server が `/__spike/compile` で Node の wasm コンパイラを呼び要求を記録、`run.mjs` が Chrome で開く）。`bash scripts/frontmost-watch.sh -- node apps/player-spike/run.mjs base|toggle` で再現できる。F6-5 で消す。
+
+**(1) preload 無しの Vite のページで既定のシーンが描画される。** `defaultScene()` を `sceneDoc.snapshot`（`runtime` は `emptyScene()`。同じシーンを入れると `R/scene/scene-mirror.ts:71` の runtime 層の検査で拒まれる）と `play.set {playing: true, restart: true}` で送ると、グリッドが描かれ（スクリーンショットの 1.8% が点灯）、host は約 60 tick/s で回り、VFX 4 レーンと field がコンパイル・適用された。
+- JS の大きさ（`vite build`、wasm を含まない）: minify 後 671 KB、gzip 後 219 KB（`gzip -9`。Vite の表示は 222 KB）。目標（1.5 MB / 400 KB）の半分以下なので「player の作り方」の決定は見直さない。
+- 当たった結合（上の 5 か所に加えて）:
+  - **GPU の device を取る人がいない**: app では stage-1 の canvas（React の `R/engine/EngineView.tsx:20` → Engine の起動、`R/engine/engine.ts:723`）が `acquireDeviceRenderHost` を呼ぶ。stage-3 の surface だけでは `R/host/render-host.ts:1139` の `wantsLoop` が device 待ちのままで、ループが始まらない。spike は起動部で `acquireDeviceRenderHost(getAppHost())` を呼んで解決した。F6-6 の起動部に入れる。
+  - `R/host/output-boot.ts:42-49` の `window.api` の部品（差し替え前提どおり）。`engine-service.ts:1262` と `stage3-runtime.ts:353` は `?.` なので無くても動いた。音声とスクリプトの URL（`rr-audio:` / `rr-script:`）は既定のシーンでは通らなかった（バンドルには入る）。
+- React と editor を引く経路: React は `R/host/scene-view-parts-output.ts:21` → `R/scene-view/scene-view-parts.ts:42` → `R/scene-view/gizmo-settings.ts`（`useSyncExternalStore`）の 1 本だけ（React の本体 18 KB 分）。editor は `R/editor/functions/app-functions.ts`（関数 id と既定の GLSL）と `R/editor/diagnostics.ts`（型と `fromCompilerDiagnostic`）の 2 ファイルを、`engine-service.ts`、`stage3-runtime.ts`、`function-apply.ts`、`user-passes.ts`、`sdf-maps.ts`、`frame-capture.ts`、`stage3/vfx/lane-controls.ts`、`live/apply-controller.ts` が import する。`R/capture/`（JPEG の decoder など、`stage3/view/stage3-view.ts:35-49`）と `R/midi/` も入る。どれも F6-4 / F6-5 の境界の walker で切る対象。
+
+**(2) macOS の headless でインストール済みの Google Chrome（Playwright `channel: 'chrome'`、`headless: true`）は WebGPU が使える。** `navigator.gpu.requestAdapter()` が adapter（vendor `apple`、`metal-3`）を返し、フラグ無しでも `--enable-unsafe-webgpu` 付きでも描画された。`frontmost-watch.sh` の exit は全回 0 で、最前面のアプリと最上位のウィンドウの持ち主は一度も変わらなかった。注意: ページ内で `createImageBitmap(canvas)` で読むと黒になる（WebGPU の canvas は present 後にテクスチャが消える）。画素はスクリーンショット（`locator.screenshot()`）で見る。Playwright 同梱の Chromium は download が要るので試していない。**F6-8 / F6-9 の e2e は `channel: 'chrome'` の headless にする。** Chrome が無い機械では skip して理由を出す。preload 無しの Electron ウィンドウ案は使わない。
+
+**(3) 出力がコンパイルを要求するのは次の時点だけ。**
+- VFX のレーン（lane config の全レーン、`sleeping` でも）と field: Stage3 の view を開いたときに 1 回。シーンの有効・無効とは関係ない。全エンティティを無効にして戻しても要求は 0 件だった。レーンの集合はアプリ同梱の `lanes.config.json` で決まるので、タイムラインで後から動くレーンも起動時に要求済み。
+- SDF の map: シーンが参照したとき（`sdfMapFiles` は無効なアクターも数える）。無効な sdf アクターを足した snapshot の 16 ms 後に `map` の要求が出た。
+- stage-1 の compute、`surface`、`grade`、`fragmentPass`: エディターの `function.apply`（`engine-service.ts:728`）、last-good の復元（`:1363`）、resync（`:1104`）のときだけ。ファイルがあっても適用されていなければ出力は要求せず、既定のパイプラインで描く。
+- 結論: 「出力が実際に送った要求の記録」は、出力が今描いているものの全部を拾える。有効・無効の切り替えのための全部コンパイルの手順は要らない。残る穴は 2 つ: (a) ディスクにあるが適用していない関数ファイル（本文の「未保存の検出」で書き出しを止める条件を「適用中の text とディスクが違う」に広げる）、(b) G2a の `compileVfxModule` と G2b の式は未接続なので確かめていない（F6-3 で同じ記録に乗るかを確かめる）。
+
 ## 残るリスク
 
-- headless の Chromium が macOS で WebGPU を使えるかは確かめていない（F6-0）。使えないときの方式は「本文で決めたこと」の e2e の行。
+- headless の Chrome で WebGPU が使えることは F6-0 で確かめた。Playwright 同梱の Chromium と CI（Chrome の無い機械）は確かめていない。
 - 出力側の import が React や editor の module を引く範囲は測っていない（`R/host/engine-client.ts` と `R/stage3/stage3-shell.ts` は React を import する）。F6-0 (1) で出す。
 - 記録方式は、出力がまだコンパイルしていない要求を拾えない（F6-0 (3)）。
 - Safari の WGSL コンパイラと上限の差は e2e で確かめられない。F6-9 の後に Safari で手で開く確認を 1 回入れる。
@@ -178,3 +197,4 @@ r2 (Fable review) 2026-12-22: コードと照らして直した。(1) 再生の�
 
 - 2026-12-22: 下書き r1。
 - 2026-12-22: r2（Fable のレビュー。冒頭の行）。
+- 2026-12-22: F6-0 済み（「F6-0 の結果」）。
