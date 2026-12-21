@@ -545,7 +545,7 @@ describe('AT4 row add', () => {
 
   it('a resolved entity row and the Scene params row can add', () => {
     const rows = rowsOf(withPh('Cam'), {
-      version: 7,
+      version: 8,
       entities: [ent('e1', 'Cam')],
     } as unknown as Scene);
     expect(rowAddBlocked(rows.find((r) => r.id === 'binding:Cam')!)).toBeNull();
@@ -555,14 +555,14 @@ describe('AT4 row add', () => {
 
   it('an unresolved row says Rebind first, with the resolver reason', () => {
     const rows = rowsOf(withPh('Ghost'), {
-      version: 7,
+      version: 8,
       entities: [ent('e1', 'Cam')],
     } as unknown as Scene);
     expect(rowAddBlocked(rows.find((r) => r.id === 'binding:Ghost')!)).toMatch(/^Rebind first: /);
   });
 
   it('RA1 (review S3): an empty row hints "+ adds a property" only while its + can add', () => {
-    const scene = { version: 7, entities: [ent('e1', 'Cam')] } as unknown as Scene;
+    const scene = { version: 8, entities: [ent('e1', 'Cam')] } as unknown as Scene;
     const ok = rowsOf(withPh('Cam'), scene).find((r) => r.id === 'binding:Cam')!;
     expect(emptyRowHint(ok)).toBe('+ adds a property');
     const ghost = rowsOf(withPh('Ghost'), scene).find((r) => r.id === 'binding:Ghost')!;
@@ -575,7 +575,7 @@ describe('AT4 row add', () => {
 
   it('a property row is not an entity row; no scene: no entity to read', () => {
     const rows = rowsOf(gestureAsset(), {
-      version: 7,
+      version: 8,
       entities: [ent('e1', 'Cam')],
     } as unknown as Scene);
     const leaf = rows.find((r) => r.kind === 'property')!;

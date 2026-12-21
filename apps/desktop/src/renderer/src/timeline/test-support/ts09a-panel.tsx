@@ -99,7 +99,7 @@ export function mountTs09aPanel(asset: TimelineAsset, entities: Entity[]): Ts09a
     seq: 1,
     timelines: [{ name: TS09A_NAME, status: 'ok', timeline: asset, rev: 1 }],
   });
-  const scene = { version: 7, entities } as unknown as Scene;
+  const scene = { version: 8, entities } as unknown as Scene;
   const registry = createSceneRegistry();
   const target = docsEditTarget(docs, TS09A_NAME);
   const host = document.createElement('div');

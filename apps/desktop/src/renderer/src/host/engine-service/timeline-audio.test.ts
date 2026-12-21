@@ -68,7 +68,7 @@ const director = (id: string, data: Record<string, unknown> = {}): ComponentItem
 
 const scene = (...directors: ComponentItem[]): Scene =>
   ({
-    version: 7,
+    version: 8,
     entities: [
       testEntity({ id: 'cube', name: 'Cube' }),
       testEntity({ id: 'dir', name: 'Director', components: directors }),

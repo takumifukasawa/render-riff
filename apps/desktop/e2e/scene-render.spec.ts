@@ -62,6 +62,11 @@ test('SC02: scene cubes render in the game and scene views (colour edits, remove
       'sun', // T414: the default directional light (the cubes are deferred-lit)
       'main-camera', // C402: the Main Camera with its Orbit (no Orbit Camera, no iPhone: S401)
       'post-process', // P401: the Post Process Volume
+      // G1d: the four VFX lanes are particles entities (id = the old lane id)
+      'pointcloud',
+      'voxels',
+      'trails',
+      'pointcloudAvoid',
     ]);
 
     // open the stage-3 view (game) and the Scene view tab (scene view)

@@ -14,7 +14,7 @@ import {
 } from '@render-riff/params';
 import { describe, expect, it } from 'vitest';
 import { createBackgroundParams } from '../stage3/background/params';
-import { createAppVfxLayer, appLaneConfig } from '../stage3/vfx/vfx-layer';
+import { createAppVfxLayer, editorLaneEffects } from '../stage3/vfx/vfx-layer';
 import { bindCameraParams } from '../stage3/camera/camera-params';
 import { createCameraRig } from '../stage3/camera/camera-rig';
 import { createFieldParams } from '@render-riff/field';
@@ -90,7 +90,7 @@ describe('MIDI slot -> param targets', () => {
     expect(DEFAULT_MIDI_TARGETS[11]).toBe('panic.mode');
     expect(DEFAULT_MIDI_TARGETS.slice(12).every((t) => t === null)).toBe(true);
     // every lane (config lanes + free-particles) has its Throttle on a slot
-    for (const id of [...appLaneConfig().lanes.map((l) => l.effect), 'free-particles'])
+    for (const id of [...editorLaneEffects().lanes.map((l) => l.effect), 'free-particles'])
       expect(DEFAULT_MIDI_TARGETS, id).toContain(`vfx.${id}.throttle`);
     expect(() => parseMidiTargets({ version: 1, slots: [] })).toThrow(/targets.config.json/);
   });

@@ -17,7 +17,7 @@ const ent = (id: string, parent: string | null = null): Entity => ({
   transform: { t: [0, 0, 0], r: [0, 0, 0], s: [1, 1, 1] },
   components: [],
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 8, entities });
 /** V604: a primary component item (`c-<type>`). */
 const primary = (type: string, data: Record<string, unknown>) => ({ id: `c-${type}`, type, data });
 
@@ -41,7 +41,7 @@ describe('validateScene', () => {
   it.each<[string, unknown, RegExp]>([
     ['not an object', 3, /not an object/],
     ['a wrong version', { version: 1, entities: [] }, /version/],
-    ['entities not an array', { version: 7, entities: {} }, /array/],
+    ['entities not an array', { version: 8, entities: {} }, /array/],
     ['a duplicate id', scene(ent('a'), ent('a')), /duplicate/],
     ['a missing parent', scene(ent('a', 'x')), /does not exist/],
     ['a parent cycle', scene(ent('a', 'b'), ent('b', 'a')), /cycle/],
@@ -231,9 +231,9 @@ describe('scene file envelope', () => {
       JSON.stringify({
         kind: 'render-riff.scene',
         version: 3,
-        scene: { version: 8, entities: [] },
+        scene: { version: 9, entities: [] },
       }),
-      /newer scene version 8/,
+      /newer scene version 9/,
     ],
     [
       'an invalid scene',
@@ -255,7 +255,7 @@ describe('scene file envelope', () => {
         '  "kind": "render-riff.scene",',
         '  "version": 3,',
         '  "scene": {',
-        '    "version": 7,',
+        '    "version": 8,',
         '    "entities": [',
         '      {',
         '        "id": "a",',
@@ -327,7 +327,7 @@ describe('scene file envelope', () => {
     const v5 = JSON.stringify({
       kind: 'render-riff.scene',
       version: 3,
-      scene: { version: 7, entities: [{ ...ent('x'), actor: { type: 'empty', data: {} } }] },
+      scene: { version: 8, entities: [{ ...ent('x'), actor: { type: 'empty', data: {} } }] },
     });
     const r4 = parseSceneFile(v5, {}, 'x.scene.json');
     expect(r4.ok).toBe(false);

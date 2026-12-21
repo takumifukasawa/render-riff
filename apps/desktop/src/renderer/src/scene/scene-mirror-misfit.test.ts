@@ -18,7 +18,7 @@ const Spin = defineComponent({
   props: { speed: prop.number({ default: 1, max: 5 }) },
 });
 const scene = (speed: unknown): Scene => ({
-  version: 7,
+  version: 8,
   entities: [
     testEntity({
       id: 'e1',
@@ -32,7 +32,7 @@ const scene = (speed: unknown): Scene => ({
     }),
   ],
 });
-const empty: Scene = { version: 7, entities: [] };
+const empty: Scene = { version: 8, entities: [] };
 
 afterEach(() => void syncProjectComponentTypes(appSceneRegistry, []));
 

@@ -32,6 +32,7 @@ import {
   postProcessData,
 } from './post-process';
 import { componentList } from './components';
+import { LEGACY_VFX_LANES, legacyVfxLaneEntity } from './vfx-instances';
 import { quatToEulerDeg, tidyDeg } from './rotation';
 import {
   SCENE_VERSION,
@@ -260,6 +261,8 @@ export function defaultScene(): Scene {
       ...defaultSceneCameras(),
       // P401: the Post / Grade settings at their defaults (the look the app had)
       defaultPostProcessEntity(),
+      // G1d: the VFX lanes the app ran from its lane config, as entities (Throttle 0 = asleep)
+      ...LEGACY_VFX_LANES.map(({ lane, name }) => legacyVfxLaneEntity(lane, lane, name)),
     ],
   };
 }

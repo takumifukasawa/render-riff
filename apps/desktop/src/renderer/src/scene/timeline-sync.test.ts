@@ -66,7 +66,7 @@ function linked(
   } = {},
 ) {
   const sent: EngineCommand[] = [];
-  const store = createEditorScene('main', { version: 7, entities: [] });
+  const store = createEditorScene('main', { version: 8, entities: [] });
   const timers: Array<() => void> = [];
   const docs = createTimelineDocs({
     save: async (name, text) => {

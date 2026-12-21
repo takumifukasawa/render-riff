@@ -64,7 +64,7 @@ function fixture(opts: { panel?: Partial<TimelinePanelHandle> | null; focused?: 
       data: { ...defaultTimelineDirectorData(), timeline: 'main' },
     },
   ];
-  const store = createEditorScene('main', { version: 7, entities: [dir] });
+  const store = createEditorScene('main', { version: 8, entities: [dir] });
   const docs = createTimelineDocs({
     save: () => new Promise(() => {}),
     log: () => {},

@@ -597,10 +597,17 @@ export function executeGraph<V = unknown>(
     markTimer(timers, encoder, null);
     for (const p of ok) {
       if (g.errors_.get(p.name)?.disabled) continue; // failed in an earlier view this frame
-      const rec = capturing && p.encode ? captureRecord(cap, p, 'encode') : null;
+      // G1d: no draw, no GPU work: no marker either. A marker is a compute pass on the GPU, and
+      // the marker layout of the frame moves the Apple GPU stamps: one marker more before
+      // `game/sdf-objects` (a no-op stage-3 pass) made it read ~1 ms whatever its cost, the cost
+      // landing on other passes (sdf.spec A5; same effect as the compute markers, see
+      // timedComputeEncoder in timers.ts)
+      const encode = p.encode?.bind(p);
+      if (!encode) continue;
+      const rec = capturing ? captureRecord(cap, p, 'encode') : null;
       const t0 = nowMs();
       try {
-        p.encode?.(rec ? recordingEncoder(encoder, rec, cap!.viewNames) : encoder, ctxs.get(p)!);
+        encode(rec ? recordingEncoder(encoder, rec, cap!.viewNames) : encoder, ctxs.get(p)!);
       } catch (err) {
         failGraphPass(g, p, 'encode', err);
         if (rec) rec.error = errorText(err);

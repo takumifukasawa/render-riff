@@ -50,7 +50,7 @@ const ent = (id: string, o: Partial<Entity> & { role?: ReturnType<typeof roleSpe
 };
 const phoneCam = (o: Partial<Entity> = {}) =>
   ent('ph', { role: roleSpec('iphoneCamera', undefined, { enabled: true, blendIn: null }), ...o });
-const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 8, entities });
 const near = (a: readonly number[], b: readonly number[], d = 5) => {
   expect(a.length).toBe(b.length);
   for (const [i, v] of a.entries()) expect(v).toBeCloseTo(b[i]!, d);

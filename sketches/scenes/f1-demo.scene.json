@@ -2,7 +2,7 @@
   "kind": "render-riff.scene",
   "version": 3,
   "scene": {
-    "version": 7,
+    "version": 8,
     "entities": [
       {
         "id": "particles",
@@ -309,6 +309,86 @@
             "data": {
               "offset": [0, 0, -1],
               "target": "demo-pose-cube"
+            }
+          }
+        ]
+      },
+      {
+        "id": "pointcloud",
+        "name": "PointCloud",
+        "parent": null,
+        "transform": {
+          "t": [0, 0, 0],
+          "r": [0, 0, 0],
+          "s": [1, 1, 1]
+        },
+        "components": [
+          {
+            "id": "c-particles",
+            "type": "particles",
+            "data": {
+              "enabled": true,
+              "lane": "pointcloud"
+            }
+          }
+        ]
+      },
+      {
+        "id": "voxels",
+        "name": "Voxels",
+        "parent": null,
+        "transform": {
+          "t": [0, 0, 0],
+          "r": [0, 0, 0],
+          "s": [1, 1, 1]
+        },
+        "components": [
+          {
+            "id": "c-particles",
+            "type": "particles",
+            "data": {
+              "enabled": true,
+              "lane": "voxels"
+            }
+          }
+        ]
+      },
+      {
+        "id": "trails",
+        "name": "Trails",
+        "parent": null,
+        "transform": {
+          "t": [0, 0, 0],
+          "r": [0, 0, 0],
+          "s": [1, 1, 1]
+        },
+        "components": [
+          {
+            "id": "c-particles",
+            "type": "particles",
+            "data": {
+              "enabled": true,
+              "lane": "trails"
+            }
+          }
+        ]
+      },
+      {
+        "id": "pointcloudAvoid",
+        "name": "PointCloud Avoid",
+        "parent": null,
+        "transform": {
+          "t": [0, 0, 0],
+          "r": [0, 0, 0],
+          "s": [1, 1, 1]
+        },
+        "components": [
+          {
+            "id": "c-particles",
+            "type": "particles",
+            "data": {
+              "enabled": true,
+              "lane": "pointcloudAvoid"
             }
           }
         ]

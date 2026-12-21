@@ -59,7 +59,7 @@ const ent = (id: string, components: Entity['components'] = []): Entity =>
     data: {},
     components,
   });
-const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 8, entities });
 const frame = (): RunnerFrame => ({ time: 0, dt: 1 / 60, steps: 0, fixedDt: 1 / 120 });
 const byId = (s: Scene, id: string): Entity => s.entities.find((e) => e.id === id)!;
 

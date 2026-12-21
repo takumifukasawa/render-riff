@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { defaultScene, POST_PROCESS_ACTOR } from '@render-riff/scene';
+import { defaultScene, LEGACY_VFX_LANES, POST_PROCESS_ACTOR } from '@render-riff/scene';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/preload-check';
 import type {} from '../src/renderer/src/stage3/test-hook';
@@ -223,10 +223,14 @@ test('a version-3 scene file migrates to a volume: the game view is identical (r
     } finally {
       await app.close();
     }
-    // the scene file as a pre-P401 build wrote it: scene version 3, no volume
+    // the scene file as a pre-P401 build wrote it: scene version 3, no volume (and no VFX lane
+    // entities: those came with scene version 8, G1d)
+    const laneIds = new Set(LEGACY_VFX_LANES.map((l) => l.lane));
     const v3 = {
       version: 3,
-      entities: defaultScene().entities.filter((e) => roleTypeOf(e) !== POST_PROCESS_ACTOR),
+      entities: defaultScene().entities.filter(
+        (e) => roleTypeOf(e) !== POST_PROCESS_ACTOR && !laneIds.has(e.id),
+      ),
     };
     mkdirSync(join(sketchRoot, 'scenes'), { recursive: true });
     writeFileSync(

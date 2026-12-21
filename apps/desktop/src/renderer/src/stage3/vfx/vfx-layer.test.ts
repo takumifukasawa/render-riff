@@ -7,13 +7,12 @@ import {
 import { describe, expect, it } from 'vitest';
 import { BUILD_TIME_FLAGS } from '../../../../shared/build-flags';
 import { VFX_INITIAL_THROTTLE, VFX_ON } from './dev';
-import { appLaneConfig, createAppVfxLayer } from './vfx-layer';
+import { editorLaneEffects, createAppVfxLayer } from './vfx-layer';
 import { getParam } from '@render-riff/params';
 
 describe('app VFX adapter', () => {
-  it('the checked-in lane config is valid and equals the package default (one lane per built-in effect, registry order)', () => {
-    expect(appLaneConfig()).toEqual(DEFAULT_LANE_CONFIG);
-    expect(() => appLaneConfig({ version: 1, lanes: [] })).toThrow(/lanes.config.json/);
+  it('the editor lists one lane effect per built-in effect, registry order (G1d: no lane config file)', () => {
+    expect(editorLaneEffects()).toEqual(DEFAULT_LANE_CONFIG);
   });
 
   it('creates the layer without a compiler (no live update)', () => {
@@ -29,6 +28,6 @@ describe('app VFX adapter', () => {
     expect(Object.keys(VFX_ON).sort()).toEqual([...ids].sort());
     for (const id of ids)
       expect(BUILD_TIME_FLAGS).toContain(['VITE', 'VFX', id.toUpperCase(), 'ON'].join('_'));
-    expect(VFX_INITIAL_THROTTLE).toHaveLength(ids.length);
+    expect(Object.keys(VFX_INITIAL_THROTTLE).sort()).toEqual([...ids].sort());
   });
 });

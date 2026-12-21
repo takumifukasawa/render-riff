@@ -107,7 +107,7 @@ type Env = RecordEnv & {
 function setup(
   opts: { tick?: number; primary?: string; syncSeq?: number; scriptFields?: string[] } = {},
 ) {
-  const scene: Scene = { version: 7, entities: [directorEntity('main'), cube()] };
+  const scene: Scene = { version: 8, entities: [directorEntity('main'), cube()] };
   const store = createEditorScene('main', scene);
   const docs = createTimelineDocs({
     save: () => Promise.resolve({ rev: 1 }),

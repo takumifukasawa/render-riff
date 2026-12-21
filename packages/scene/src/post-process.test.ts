@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asV5Entity } from './fixtures-v1';
+import { asV5Entity, beforeVfxLanes } from './fixtures-v1';
 import {
   applySceneOp,
   createCoreRegistry,
@@ -52,14 +52,16 @@ const vol = (id: string, data: object = {}, parent: string | null = null): Entit
   });
 const empty = (id: string, parent: string | null = null): Entity =>
   withRole(vol(id, {}, parent), roleSpec('empty', undefined, {}));
-const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 8, entities });
 
 /** The default scene as P401 found it (scene version 3: no volume). */
 function defaultSceneV3(): Record<string, unknown> {
   const s = defaultScene();
   return {
     version: 3,
-    entities: s.entities.filter((e) => roleTypeOf(e) !== POST_PROCESS_ACTOR).map(asV5Entity),
+    entities: beforeVfxLanes(s.entities)
+      .filter((e) => roleTypeOf(e) !== POST_PROCESS_ACTOR)
+      .map(asV5Entity),
   };
 }
 
@@ -127,7 +129,7 @@ describe('migration v3 -> v4 (P401)', () => {
     });
     expect(r1.ok && r1.migratedFrom).toBe(3);
     if (!r1.ok) return;
-    const v = r1.scene.entities.at(-1)!;
+    const v = r1.scene.entities.find((e) => roleTypeOf(e) === POST_PROCESS_ACTOR)!;
     expect(v.id).toBe(DEFAULT_ENTITY_IDS.postProcess);
     const got = postVolumeValues(v);
     expect(got.values['bloom.intensity']).toBe(2.5);
@@ -144,7 +146,7 @@ describe('migration v3 -> v4 (P401)', () => {
     expect(m.ok).toBe(true);
     if (!m.ok) return;
     const s = m.scene as Scene;
-    expect(s.version).toBe(7);
+    expect(s.version).toBe(8);
     const v = s.entities.find((e) => roleTypeOf(e) === POST_PROCESS_ACTOR)!;
     expect(v.id).toBe(`${DEFAULT_ENTITY_IDS.postProcess}-2`);
     expect(postVolumeValues(v).values['grade.blackout']).toBe(0.5);
@@ -152,7 +154,10 @@ describe('migration v3 -> v4 (P401)', () => {
     const p = parseSceneFile(file, { postValues: { 'bloom.enabled': false } });
     expect(p.ok && p.migratedFrom).toBe(3);
     if (p.ok)
-      expect(postVolumeValues(p.scene.entities.at(-1)!).values['bloom.enabled']).toBe(false);
+      expect(
+        postVolumeValues(p.scene.entities.find((e) => roleTypeOf(e) === POST_PROCESS_ACTOR)!)
+          .values['bloom.enabled'],
+      ).toBe(false);
   });
 
   it('the input is not changed', () => {

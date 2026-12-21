@@ -36,7 +36,7 @@ import {
 const e = (id: string, parent: string | null = null, name = id): Entity => ({
   ...cubeEntity(id, name, parent),
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 8, entities });
 const empty = scene();
 
 /** Children ids of `parent` (null = roots) in sibling order. */
@@ -75,7 +75,7 @@ describe('treeRows icons and Missing (A401)', () => {
   it('each row carries its actor type icon / label; a Missing type is flagged', () => {
     const rows = treeRows(
       {
-        version: 7,
+        version: 8,
         entities: [
           ...legacyDefaultScene().entities,
           e('c'),
@@ -93,6 +93,10 @@ describe('treeRows icons and Missing (A401)', () => {
       ['iphone-camera', 'iphone-camera', 'iPhone Camera', false],
       ['orbit-camera', 'virtual-camera', 'Virtual Camera', false],
       ['post-process', 'post-process', 'Post Process Volume', false], // P401
+      // G1d: the VFX lanes as particles entities
+      ...['pointcloud', 'voxels', 'trails', 'pointcloudAvoid'].map(
+        (id) => [id, 'particles', 'Particles', false] as const,
+      ),
       ['c', 'cube', 'Cube Mesh', false],
       ['h', 'missing', 'Missing: hologram (type not loaded)', true],
     ]);

@@ -32,13 +32,17 @@ export interface LaneControlSpec {
   functionId: string;
 }
 
-export function laneControlSpecs(laneIds: readonly string[]): LaneControlSpec[] {
+/** `effectOf`: the effect a lane runs (G1d: its `update` function is the effect's). */
+export function laneControlSpecs(
+  laneIds: readonly string[],
+  effectOf: (laneId: string) => string = (id) => id,
+): LaneControlSpec[] {
   return [
     ...laneIds.map((id) => ({
       id,
       throttle: `vfx.${id}.throttle`,
       enabled: null,
-      functionId: laneFunctionId(id),
+      functionId: laneFunctionId(effectOf(id)),
     })),
     {
       id: FREE_PARTICLES_LANE_ID,

@@ -68,7 +68,7 @@ const cube = {
   transform: { t: [0.5, 0, 0], r: [0, 0, 0], s: [1, 1, 1] },
   components: [],
 } as unknown as Entity;
-const scene = { version: 7, entities: [cube] } as unknown as Scene;
+const scene = { version: 8, entities: [cube] } as unknown as Scene;
 const registry = createSceneRegistry();
 
 type Clip = { id: string; start: number; curves: { keys: TimelineKey[] }[] };

@@ -23,7 +23,13 @@
  *
  * Plain data + functions.
  */
-import { componentField, overrideFieldOfPath, type Entity, type Scene } from '@render-riff/scene';
+import {
+  componentField,
+  overrideFieldOfPath,
+  rewriteVfxParamId,
+  type Entity,
+  type Scene,
+} from '@render-riff/scene';
 import {
   bindClipEase,
   bindClipTime,
@@ -466,6 +472,11 @@ export function bindTimeline(
         );
         continue;
       }
+      // G1d: a VFX param id from before lanes were entities (`vfx.<effect>.*`) follows the lane
+      // entity that runs the effect; one that cannot follow is a warning and stays as it is
+      const rewritten = rewriteVfxParamId(track.param, scene);
+      if (!rewritten.ok) cx.warnings.push(`track ${track.id}: ${rewritten.warning}`);
+      const param = rewritten.ok ? rewritten.id : track.param;
       const boundClips: BoundTrackClip[] = track.clips.map((clip) => {
         const curves: BoundTrackCurve[] = [];
         clip.curves.forEach((c, k) => {
@@ -474,12 +485,12 @@ export function bindTimeline(
           const channel = c.channel ?? 0;
           const slot = slotFor(
             cx,
-            timelineParamKey(track.param),
+            timelineParamKey(param),
             {
               target: 'param',
               entity: '',
-              field: track.param,
-              path: [track.param],
+              field: param,
+              path: [param],
               tuple,
               size: 1,
               liveOverride: track.liveOverride ?? false,

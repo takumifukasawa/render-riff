@@ -95,7 +95,7 @@ const director = (id: string, timeline = 'intro'): ComponentItem => ({
 
 const sceneOf = (...directors: ComponentItem[]): Scene =>
   ({
-    version: 7,
+    version: 8,
     entities: [testEntity({ id: 'dir', name: 'Director', components: directors })],
   }) as Scene;
 

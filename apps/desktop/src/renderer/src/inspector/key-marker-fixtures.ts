@@ -121,7 +121,7 @@ export function markerPage(
 ) {
   registerVecType();
   const components = o.components ?? 2;
-  const scene: Scene = { version: 7, entities: [directorEntity('main'), cube(components)] };
+  const scene: Scene = { version: 8, entities: [directorEntity('main'), cube(components)] };
   const docs = createTimelineDocs({
     save: () => Promise.resolve({ rev: 1 }),
     log: () => {},

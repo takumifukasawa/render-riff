@@ -94,14 +94,21 @@ export type LaneController = {
   readonly sleep: SleepTimer;
   readonly rate: RateAccumulator;
   readonly index: number;
+  /** G1d: the lane id (the scene entity that runs it; default the effect id). */
+  readonly id: string;
   /** Replaced when a rebuilt lane swaps in (G1a `rebuildLaneVfxLayer`); the id stays. */
   effect: ResolvedEffect;
   /** SC04b: particles requested by `burstLaneController` for the next step (on top of its own). */
   burst: number;
 };
 
-export function createLaneController(index: number, effect: ResolvedEffect): LaneController {
+export function createLaneController(
+  index: number,
+  effect: ResolvedEffect,
+  id: string = effect.def.id,
+): LaneController {
   const self: LaneController = {
+    id,
     throttleValue: 0,
     sleep: createSleepTimer(true),
     rate: createRateAccumulator(),
@@ -113,7 +120,7 @@ export function createLaneController(index: number, effect: ResolvedEffect): Lan
 }
 
 export function idLaneController(self: LaneController): string {
-  return self.effect.def.id;
+  return self.id;
 }
 
 export function throttleLaneController(self: LaneController): number {

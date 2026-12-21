@@ -82,7 +82,7 @@ function setup(
 ) {
   const cube = entityOfPreset('cube', 'cube', 'Cube', null);
   cube.transform = { ...cube.transform, t: over.t ?? [1, 2, 3], r: [0, 170, 0], s: [1, 1, 1] };
-  const scene: Scene = { version: 7, entities: [directorEntity(), cube] };
+  const scene: Scene = { version: 8, entities: [directorEntity(), cube] };
   const store = createEditorScene('main', scene);
   const docs = createTimelineDocs({
     save: () => Promise.resolve({ rev: 1 }),
@@ -303,7 +303,7 @@ describe('deferGizmoMove: wait up to 2 frames, else refuse', () => {
 
 describe('recordOptsOf: the frame on screen', () => {
   const scene: Scene = {
-    version: 7,
+    version: 8,
     entities: [directorEntity(), entityOfPreset('cube', 'cube', 'Cube', null)],
   };
   const stampKey = `${DIRECTOR.entity}\0${DIRECTOR.component}`;
@@ -566,8 +566,8 @@ describe('the gizmo lock is lifted only for a recordable held field (scene-view-
   const held = [{ id: 'cube', fields: ['transform.t'] }];
   const parts = (state: SceneViewEditorState) =>
     sceneViewPartsOf({
-      scene: { version: 7, entities: [entityC()] },
-      runtime: { version: 7, entities: [] },
+      scene: { version: 8, entities: [entityC()] },
+      runtime: { version: 8, entities: [] },
       registry: appSceneRegistry,
       state,
       playing: false,
@@ -587,7 +587,7 @@ describe('the gizmo lock is lifted only for a recordable held field (scene-view-
 
 describe('Pilot refuses a timeline-held camera (U9 a)', () => {
   const cam = () => entityOfPreset('camera', 'cam', 'Cam', null);
-  const scene: Scene = { version: 7, entities: [cam()] };
+  const scene: Scene = { version: 8, entities: [cam()] };
 
   it('gives the lock reason; a camera / light the timeline does not hold pilots as before', () => {
     const held = [{ id: 'cam', fields: ['transform.r'] }];

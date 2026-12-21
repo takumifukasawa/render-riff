@@ -1,9 +1,6 @@
 // X1-5 (decision 0030 §2): the built-in effects take their display name and default `update` body
 // from the catalogue (`@render-riff/features` lanes.ts), and the WebGPU parser accepts exactly
 // what the catalogue's structural parser accepts for the checked-in lane config.
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   LANE_EFFECT_DEFAULTS,
   LANE_EFFECTS,
@@ -16,9 +13,11 @@ import { BLOCKS } from './blocks';
 import { BUILTIN_EFFECT_LIST } from './effects';
 import { effectForLane, parseLaneConfig } from './lanes';
 
-const REPO = join(dirname(fileURLToPath(import.meta.url)), '../../..');
-const appJson = (): unknown =>
-  JSON.parse(readFileSync(join(REPO, 'apps/desktop/src/shared/lanes.config.json'), 'utf8'));
+// G1d: no app lane config file any more; a config of the catalogue lane effects stands in
+const appJson = (): unknown => ({
+  version: 2,
+  lanes: LANE_EFFECTS.map((effect) => ({ effect, params: {} })),
+});
 
 describe('built-in effects vs the catalogue', () => {
   it('every module type of the block registry has its catalogue feature (0030 C8, G0d)', () => {

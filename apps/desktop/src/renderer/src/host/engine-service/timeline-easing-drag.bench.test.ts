@@ -110,7 +110,7 @@ describe('EE4: Play-time custom easing key drag at 50 tracks / 10 000 keys', () 
     const runner = createScriptRunner({ registry: createModuleRegistry() });
     const core = createTimelineCore(runner.timelineStack, () => {});
     const scene: Scene = {
-      version: 7,
+      version: 8,
       entities: [
         ...Array.from({ length: TRACKS }, (_, i) =>
           testEntity({ id: `bench-${i}`, name: `B${i}`, transform: { t: [i, 0, 0] } }),

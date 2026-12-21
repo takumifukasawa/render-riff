@@ -309,6 +309,39 @@ describe('bindTimeline (0028 §4, A0-4)', () => {
     expect(b.tracks.length).toBe(0);
     expect(b.warnings.filter((w) => w.includes('panic.mode'))).toHaveLength(1);
   });
+  it('G1d: a VFX param track of an old lane id follows the lane entity; one that cannot is warned', () => {
+    const lane = (id: string, effect: string): Entity => ({
+      ...ent(id, id),
+      components: [{ id: 'c-particles', type: 'particles', data: { lane: effect } }],
+    });
+    const track = (id: string, param: string): TimelineTrack => ({
+      id,
+      kind: 'param',
+      param,
+      clips: [{ id: 'c', start: 0, duration: 24_000, curves: [{ keys: [lin(0, 2)] }] }],
+    });
+    const a = asset([
+      track('kept', 'vfx.voxels.throttle'),
+      track('moved', 'vfx.pointcloud.throttle'),
+      track('lost', 'vfx.trails.throttle'),
+    ]);
+    // `pointcloud` was taken by another entity: the lane entity is `pointcloud-2`; no trails lane
+    const b = bindTimeline(
+      a,
+      scene(ent('pointcloud', 'Box'), lane('voxels', 'voxels'), lane('pointcloud-2', 'pointcloud')),
+    );
+    expect(b.fieldIndex.has(timelineParamKey('vfx.voxels.throttle'))).toBe(true);
+    expect(b.fieldIndex.has(timelineParamKey('vfx.pointcloud-2.throttle'))).toBe(true);
+    expect(b.fieldIndex.has(timelineParamKey('vfx.pointcloud.throttle'))).toBe(false);
+    // kept as it is (it moves nothing) and warned
+    expect(b.fieldIndex.has(timelineParamKey('vfx.trails.throttle'))).toBe(true);
+    expect(b.warnings).toEqual([
+      'track lost: vfx.trails.throttle: no entity runs a VFX lane "trails" in this scene',
+    ]);
+    const out = createTimelineOutput(b);
+    evalBoundTimeline(b, 0, out);
+    expect(read(b, out, timelineParamKey('vfx.pointcloud-2.throttle'))).toBe(2);
+  });
   it('activation clips default to extrapolation none; an explicit hold keeps the entity enabled (TL16)', () => {
     const track = (id: string, c: object): TimelineTrack =>
       ({

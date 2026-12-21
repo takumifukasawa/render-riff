@@ -41,7 +41,7 @@ const ent = (id: string, components: SceneEntity['components'] = []): SceneEntit
     data: {},
     components,
   });
-const scene = (...entities: SceneEntity[]): Scene => ({ version: 7, entities });
+const scene = (...entities: SceneEntity[]): Scene => ({ version: 8, entities });
 const frame = (): RunnerFrame => ({ time: 0, dt: 1 / 60, steps: 1, fixedDt: 1 / 120 });
 const clock = (time: number): ScriptTimeline => ({
   time,
