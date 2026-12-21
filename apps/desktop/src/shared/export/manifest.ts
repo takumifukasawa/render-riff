@@ -39,7 +39,7 @@ export type ExportEntry = {
   kind: ExportFileKind;
   hash: string;
   bytes: number;
-  /** Elements that read the file (`entity "Sparks"`, `timeline "intro"`, `function lane.update`). */
+  /** Elements that read the file (`entity "Sparks"`, `timeline "intro"`, `function field.fieldUpdate`). */
   usedBy: string[];
 };
 

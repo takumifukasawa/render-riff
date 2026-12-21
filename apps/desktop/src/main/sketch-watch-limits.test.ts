@@ -55,3 +55,15 @@ describe('SDF map files vs the watch caps (R411, review 4b A3)', () => {
     expect(w.perSketch.get('sdf')).toBe(MAX_SDF_MAP_FILES);
   });
 });
+
+describe('custom VFX module files vs the per-sketch cap (G2a)', () => {
+  it('vfx/<name>.glsl files are watched and only count toward the per-renderer cap', () => {
+    expect(isWatchedSketchFile('pointcloudUpdate.glsl')).toBe(true);
+    const w = createWatchLimits();
+    for (let i = 0; i < MAX_FILES_PER_SKETCH + 4; i++) addWatchLimits(w, 'vfx', `m${i}.glsl`);
+    expect(w.pairs.size).toBe(MAX_FILES_PER_SKETCH + 4);
+    // another sketch folder keeps its cap
+    for (let i = 0; i < MAX_FILES_PER_SKETCH; i++) addWatchLimits(w, 'x', `m${i}.glsl`);
+    expect(() => addWatchLimits(w, 'x', 'one-more.glsl')).toThrow(/too many files/);
+  });
+});

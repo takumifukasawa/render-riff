@@ -10,7 +10,7 @@ const EDITOR_LANE_EFFECTS: LaneConfig = {
   lanes: LANE_EFFECTS.map((effect) => ({ effect, params: {} })),
 };
 
-/** The effects the editor lists a lane `update` function for (the built-ins, in catalogue order). */
+/** The built-in lane effects, in catalogue order (the output window loads their effect files; G2a-2: no lane `update` function any more). */
 export function editorLaneEffects(): LaneConfig {
   return EDITOR_LANE_EFFECTS;
 }

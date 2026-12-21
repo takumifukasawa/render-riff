@@ -6,6 +6,8 @@
 import { SKETCH_FILE } from './sketch-files';
 
 const EFFECT_FILE_SUFFIX = '.vfx.json';
+/** The project's effect folder (packages/vfx `VFX_EFFECTS_DIR`). */
+const VFX_DIR = 'vfx';
 
 /** Max distinct watched (name, file) pairs per renderer. */
 export const MAX_WATCHED_PAIRS_PER_RENDERER = 64;
@@ -35,7 +37,12 @@ export function checkWatchLimits(self: WatchLimits, name: string, file: string):
     throw new Error(`sketch: too many watched files (max ${MAX_WATCHED_PAIRS_PER_RENDERER})`);
   // G1c: effect files (`vfx/<id>.vfx.json`) count toward the per-renderer cap only: a project may
   // hold more effects than a sketch holds editable functions
-  if (!file.endsWith(EFFECT_FILE_SUFFIX) && (self.perSketch.get(name) ?? 0) >= MAX_FILES_PER_SKETCH)
+  // G2a: so do the custom module files next to them (`vfx/<name>.glsl`)
+  if (
+    !file.endsWith(EFFECT_FILE_SUFFIX) &&
+    name !== VFX_DIR &&
+    (self.perSketch.get(name) ?? 0) >= MAX_FILES_PER_SKETCH
+  )
     throw new Error(`sketch ${name}: too many files (max ${MAX_FILES_PER_SKETCH})`);
 }
 
@@ -53,7 +60,8 @@ export function addWatchLimits(self: WatchLimits, name: string, file: string): b
  * (the editor shows external edits); the default file has its own per-window watcher and a `.cube`
  * LUT is data nobody edits live, so loading LUTs must not use up the per-sketch watch slots. G1c:
  * a `vfx/<id>.vfx.json` effect file is watched (a change rebuilds the lanes that run it); it is
- * not counted against the per-sketch cap (`checkWatchLimits`).
+ * not counted against the per-sketch cap (`checkWatchLimits`). G2a: so is a custom module file
+ * `vfx/<name>.glsl` (a change rebuilds the lanes of every effect that names it).
  */
 export function isWatchedSketchFile(file: string | undefined): boolean {
   return file !== undefined && file !== SKETCH_FILE && !file.endsWith('.cube');

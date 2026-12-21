@@ -14,10 +14,12 @@ import {
   builtinEffectFile,
   VFX_EFFECTS_DIR,
   checkEffectDoc,
+  customModuleRefs,
   danglingVfxBindings,
   effectFileName,
   effectIdOfFile,
   effectTemplate,
+  type CustomModules,
   type EffectDef,
   type VfxBinding,
 } from '@render-riff/vfx';
@@ -32,6 +34,7 @@ import {
 } from '@render-riff/timeline';
 import { createApiError } from '../../../../shared/api/protocol';
 import type { SketchApi } from '../../../../shared/preload-api';
+import { effectUsesModuleFile, type EffectModulesLoader } from './module-files';
 
 /** One lane's rebuild after an edit (`revision` = the lane's rebuild revision). */
 export type VfxLaneRebuild =
@@ -45,7 +48,12 @@ export type VfxDocsDeps = {
    * Run `def` on every lane of effect `effectId` (also the definition new lanes of it start
    * from); resolves once each lane runs it (or failed). [] = no lane runs it.
    */
-  rebuild: (effectId: string, def: EffectDef) => Promise<VfxLaneRebuild[]>;
+  rebuild: (effectId: string, def: EffectDef, modules: CustomModules) => Promise<VfxLaneRebuild[]>;
+  /**
+   * G2a: read + compile the custom module files `vfx/<name>.glsl` a document names (absent: an
+   * effect with module files does not validate).
+   */
+  loadModules?: EffectModulesLoader;
   /** The lane (entity) ids that run effect `effectId` in the scene now. */
   lanesOf: (effectId: string) => string[];
   /** The timeline / MIDI bindings of params (for dangling-binding warnings). */
@@ -59,6 +67,8 @@ export type VfxDoc = {
   history: DocHistory | null;
   /** The file's problems when it does not validate (else []). */
   problems: string[];
+  /** G2a: the compiled custom module files of the document (by stack entry id). */
+  modules: CustomModules;
 };
 
 export type VfxDocs = {
@@ -77,7 +87,7 @@ const fileOf = (name: string): string => effectFileName(name);
 function docOf(self: VfxDocs, name: string): VfxDoc {
   let d = self.files.get(name);
   if (!d) {
-    d = { name, history: null, problems: [] };
+    d = { name, history: null, problems: [], modules: new Map() };
     self.files.set(name, d);
   }
   return d;
@@ -87,7 +97,29 @@ function docOf(self: VfxDocs, name: string): VfxDoc {
  * Take the text of `vfx/<name>.vfx.json` into the document: a valid one becomes the document
  * (an outside change is one undo step, `takeoverDoc`); an invalid one is kept as problems.
  */
-function takeText(self: VfxDocs, name: string, text: string): EffectDef | null {
+/** Check `doc` as effect `name` with its module files read and compiled now (G2a). */
+async function checkWithModules(
+  self: VfxDocs,
+  name: string,
+  doc: unknown,
+  override?: ModuleOverride,
+): Promise<
+  | { ok: true; def: EffectDef; text: string; modules: CustomModules }
+  | { ok: false; errors: string[] }
+> {
+  const m = self.deps.loadModules
+    ? await self.deps.loadModules(doc, override)
+    : { modules: new Map(), errors: [] };
+  const r = checkEffectDoc(name, doc, m.modules);
+  if (!r.ok) return { ok: false, errors: [...m.errors, ...r.errors] };
+  return { ...r, modules: m.modules };
+}
+
+async function takeText(
+  self: VfxDocs,
+  name: string,
+  text: string,
+): Promise<{ def: EffectDef; modules: CustomModules } | null> {
   const d = docOf(self, name);
   let json: unknown;
   try {
@@ -97,17 +129,18 @@ function takeText(self: VfxDocs, name: string, text: string): EffectDef | null {
     self.rev++;
     return null;
   }
-  const r = checkEffectDoc(name, json);
+  const r = await checkWithModules(self, name, json);
   if (!r.ok) {
     d.problems = r.errors;
     self.rev++;
     return null;
   }
   d.problems = [];
+  d.modules = r.modules;
   if (!d.history) d.history = createDocHistory({ doc: json });
   else takeoverDoc(d.history, json);
   self.rev++;
-  return r.def;
+  return { def: r.def, modules: r.modules };
 }
 
 /** Read every effect file of the project (`vfx/*.vfx.json`) not read yet. Returns the names. */
@@ -133,7 +166,7 @@ export async function readVfxDoc(self: VfxDocs, name: string): Promise<boolean> 
   } catch {
     return false;
   }
-  if (!self.files.get(name)?.history) takeText(self, name, text);
+  if (!self.files.get(name)?.history) await takeText(self, name, text);
   return true;
 }
 
@@ -194,11 +227,11 @@ export function editableVfxDoc(self: VfxDocs, name: string): DocHistory {
  * Dry run (`vfx.check`): the ops on a copy of the document, checked as an apply checks them. Never
  * writes, never touches a lane.
  */
-export function checkVfxOps(
+export async function checkVfxOps(
   self: VfxDocs,
   name: string,
   ops: readonly DocOp[],
-): { ok: boolean; errors: string[]; warnings: string[]; effect: unknown } {
+): Promise<{ ok: boolean; errors: string[]; warnings: string[]; effect: unknown }> {
   const h = editableVfxDoc(self, name);
   const pre = applyCheckedDocOps(h.doc, ops, null);
   if (!pre.ok) {
@@ -211,7 +244,7 @@ export function checkVfxOps(
           : e.problems.map((p) => p.message).join('; ');
     return { ok: false, errors: [msg], warnings: [], effect: h.doc };
   }
-  const r = checkEffectDoc(name, pre.doc);
+  const r = await checkWithModules(self, name, pre.doc);
   if (!r.ok) return { ok: false, errors: r.errors, warnings: [], effect: pre.doc };
   return {
     ok: true,
@@ -226,12 +259,14 @@ async function writeAndRebuild(
   name: string,
   def: EffectDef,
   text: string,
+  modules: CustomModules,
 ): Promise<Omit<VfxApplyResult, 'opCount'>> {
   await self.deps.sketch.save(VFX_EFFECTS_DIR, text, fileOf(name));
+  docOf(self, name).modules = modules;
   self.rev++;
   const warnings = danglingVfxBindings(self.deps.lanesOf(name), def, self.deps.bindings());
   for (const w of warnings) self.deps.log('warn', `[vfx] ${w}`);
-  const done = settle(await self.deps.rebuild(name, def));
+  const done = settle(await self.deps.rebuild(name, def, modules));
   if (done.status === 'failed')
     self.deps.log('warn', `[vfx] ${name}: ${done.errors.join('; ')} (the lanes keep running)`);
   return { ...done, warnings };
@@ -260,7 +295,7 @@ export async function applyVfxOps(
       );
     throw refused(e.reason === 'busy' ? e.message : 'the ops do not apply', ['ops']);
   }
-  const r = checkEffectDoc(name, pre.doc);
+  const r = await checkWithModules(self, name, pre.doc);
   if (!r.ok) {
     self.deps.log('warn', `[vfx] ${label} was not applied to ${name}: ${r.errors.join('; ')}`);
     return {
@@ -275,7 +310,7 @@ export async function applyVfxOps(
   }
   const applied = applyDoc(h, ops, label);
   if (!applied.ok) throw refused('the ops do not apply', ['ops']);
-  const done = await writeAndRebuild(self, name, r.def, r.text);
+  const done = await writeAndRebuild(self, name, r.def, r.text, r.modules);
   return { ...done, opCount: applied.ops.length };
 }
 
@@ -286,9 +321,9 @@ export async function undoVfxDoc(
 ): Promise<Omit<VfxApplyResult, 'opCount'> | null> {
   const h = editableVfxDoc(self, name);
   if (!undoDoc(h)) return null;
-  const r = checkEffectDoc(name, h.doc);
+  const r = await checkWithModules(self, name, h.doc);
   if (!r.ok) throw new Error(`undo left an invalid effect: ${r.errors.join('; ')}`);
-  return writeAndRebuild(self, name, r.def, r.text);
+  return writeAndRebuild(self, name, r.def, r.text, r.modules);
 }
 
 /**
@@ -318,33 +353,21 @@ export async function createVfxDoc(
   if (!r.ok) throw new Error(r.errors.join('; '));
   await self.deps.sketch.save(VFX_EFFECTS_DIR, r.text, fileOf(name));
   // read it back through the load: main watches a file from its first load by this window
-  takeText(self, name, await self.deps.sketch.load(VFX_EFFECTS_DIR, fileOf(name)));
+  await takeText(self, name, await self.deps.sketch.load(VFX_EFFECTS_DIR, fileOf(name)));
   // a scene entity may already name it: its lane starts from this definition
-  await self.deps.rebuild(name, r.def);
+  await self.deps.rebuild(name, r.def, new Map());
   return { name, effect: self.files.get(name)!.history!.doc };
 }
 
-/**
- * An effect file changed outside this window (main's watcher; the window's own saves are not
- * reported). A valid file becomes the document and rebuilds the lanes; an invalid one is a
- * warning and the lanes keep running.
- */
-export async function vfxFileChanged(
+/** Rebuild effect `name` on `def`; failed lanes are warnings (they keep running). */
+async function rebuildAfterChange(
   self: VfxDocs,
+  name: string,
   file: string,
-  text: string,
-): Promise<VfxLaneRebuild[] | null> {
-  const name = effectIdOfFile(file);
-  if (name === null) return null;
-  const def = takeText(self, name, text);
-  if (!def) {
-    self.deps.log(
-      'warn',
-      `[vfx] ${self.files.get(name)!.problems.join('\n')}\n(the lanes of ${name} keep running)`,
-    );
-    return null;
-  }
-  const rebuilt = await self.deps.rebuild(name, def);
+  def: EffectDef,
+  modules: CustomModules,
+): Promise<VfxLaneRebuild[]> {
+  const rebuilt = await self.deps.rebuild(name, def, modules);
   const failed = rebuilt.filter((r) => r.status === 'failed');
   for (const f of failed)
     self.deps.log(
@@ -357,4 +380,94 @@ export async function vfxFileChanged(
       `[vfx] ${VFX_EFFECTS_DIR}/${file} changed: ${rebuilt.length} lane(s) rebuilt`,
     );
   return rebuilt;
+}
+
+/** A module file's text that replaces the saved one while checking (an editor apply, G2a-2). */
+export type ModuleOverride = { file: string; text: string };
+
+/**
+ * Check every effect whose document names module file `file` again (with `override` as the file's
+ * text when given) and rebuild its lanes. A module that does not compile is a warning with the
+ * module file's line (`d.problems`) and the lanes keep running. `errors` = every problem found.
+ */
+async function recheckModuleUsers(
+  self: VfxDocs,
+  file: string,
+  override?: ModuleOverride,
+): Promise<{ users: number; rebuilt: VfxLaneRebuild[]; errors: string[] }> {
+  await loadVfxDocs(self); // the effects that name it may not have been read by the API yet
+  const out: VfxLaneRebuild[] = [];
+  const errors: string[] = [];
+  let users = 0;
+  for (const d of [...self.files.values()]) {
+    const doc = d.history?.doc;
+    if (doc === undefined || !effectUsesModuleFile(doc, file)) continue;
+    users++;
+    const r = await checkWithModules(self, d.name, doc, override);
+    if (!r.ok) {
+      d.problems = r.errors;
+      errors.push(...r.errors);
+      self.rev++;
+      self.deps.log('warn', `[vfx] ${r.errors.join('\n')}\n(the lanes of ${d.name} keep running)`);
+      continue;
+    }
+    d.problems = [];
+    d.modules = r.modules;
+    self.rev++;
+    const rebuilt = await rebuildAfterChange(self, d.name, file, r.def, r.modules);
+    for (const f of rebuilt) if (f.status === 'failed') errors.push(...f.errors);
+    out.push(...rebuilt);
+  }
+  return { users, rebuilt: out, errors };
+}
+
+/** G2a: custom module file `vfx/<file>.glsl` changed on disk: its effects are rebuilt. */
+async function moduleFileChanged(self: VfxDocs, file: string): Promise<VfxLaneRebuild[]> {
+  return (await recheckModuleUsers(self, file)).rebuilt;
+}
+
+/**
+ * G2a-2: the editor applied `text` to module file `vfx/<file>` (its `vfxModule.<name>` function;
+ * not saved): every effect naming the file is checked with that text and its lanes rebuilt.
+ * `errors` = the compile / validation / pipeline problems (module errors start with
+ * `<file>:<line>:`); `users` = 0 when no effect names the file.
+ */
+export function applyModuleText(
+  self: VfxDocs,
+  file: string,
+  text: string,
+): Promise<{ users: number; rebuilt: VfxLaneRebuild[]; errors: string[] }> {
+  return recheckModuleUsers(self, file, { file, text });
+}
+
+/**
+ * An effect file (or a custom module file, G2a) changed outside this window (main's watcher; the
+ * window's own saves are not reported). A valid file becomes the document and rebuilds the lanes;
+ * an invalid one is a warning and the lanes keep running.
+ */
+export async function vfxFileChanged(
+  self: VfxDocs,
+  file: string,
+  text: string,
+): Promise<VfxLaneRebuild[] | null> {
+  if (file.endsWith('.glsl')) return moduleFileChanged(self, file);
+  const name = effectIdOfFile(file);
+  if (name === null) return null;
+  const taken = await takeText(self, name, text);
+  if (!taken) {
+    self.deps.log(
+      'warn',
+      `[vfx] ${self.files.get(name)!.problems.join('\n')}\n(the lanes of ${name} keep running)`,
+    );
+    return null;
+  }
+  return rebuildAfterChange(self, name, file, taken.def, taken.modules);
+}
+
+/** G2a-2: the custom module files (names in `vfx/`) the valid effect documents name, sorted. */
+export function vfxDocsModuleFiles(self: VfxDocs | null): string[] {
+  const out = new Set<string>();
+  for (const d of self?.files.values() ?? [])
+    if (d.history) for (const r of customModuleRefs(d.history.doc)) out.add(r.path);
+  return [...out].sort();
 }

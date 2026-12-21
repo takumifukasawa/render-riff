@@ -360,18 +360,17 @@ describe('engine service (engine side of the protocol)', () => {
     expect(s.e.raw.stop).toHaveBeenCalled();
   });
 
-  it('function.apply: lane / field edits are queued while the stage-3 view is closed', async () => {
+  it('function.apply: field / module edits are queued while the stage-3 view is closed; lane updates are gone (G2a-2)', async () => {
     const s = setup();
-    const lane = await s.client.request('function.apply', {
-      id: 'vfx.pointcloud.update',
+    // G2a-2: a module file applies through the effect documents (none in this window yet)
+    const mod = await s.client.request('function.apply', {
+      id: 'vfxModule.pointcloudUpdate',
       text: '//',
     });
-    expect(lane).toEqual({
-      id: 'vfx.pointcloud.update',
-      revision: null,
-      status: 'queued',
-      diagnostics: null,
-    });
+    expect(mod.status).toBe('queued');
+    await expect(
+      s.client.request('function.apply', { id: 'vfx.pointcloud.update', text: '//' }),
+    ).rejects.toThrow(/unknown function/);
     const field = await s.client.request('function.apply', { id: 'field.fieldUpdate', text: '//' });
     expect(field.status).toBe('queued');
     await expect(s.client.request('function.apply', { id: 'nope', text: '' })).rejects.toThrow(

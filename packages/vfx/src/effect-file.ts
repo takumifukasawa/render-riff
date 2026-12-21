@@ -6,6 +6,7 @@
  * (`validateEffect`), so a broken file names both the file and the module.
  */
 import type { BlockDef } from './blocks';
+import type { CustomModules } from './custom-module';
 import { validateEffect, type EffectDef } from './schema';
 
 /** The project folder of effect files. */
@@ -35,6 +36,7 @@ export function parseEffectFile(
   file: string,
   text: string,
   blocks?: ReadonlyMap<string, BlockDef>,
+  modules?: CustomModules,
 ): EffectFileResult {
   const at = (m: string): string => `${VFX_EFFECTS_DIR}/${file}: ${m}`;
   const id = effectIdOfFile(file);
@@ -53,7 +55,7 @@ export function parseEffectFile(
   } catch (e) {
     return { ok: false, errors: [at(`not JSON: ${(e as Error).message}`)] };
   }
-  const r = validateEffect(json, blocks);
+  const r = validateEffect(json, blocks, modules);
   if (!r.ok) return { ok: false, errors: r.errors.map(at) };
   const def = r.effect.def;
   if (def.id !== id)

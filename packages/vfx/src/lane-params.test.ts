@@ -7,7 +7,7 @@ import {
   checkControlBindings,
   applyControlSlots,
 } from '@render-riff/params';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { BUILTIN_EFFECT_LIST } from './effects';
 import { POINT_CLOUD } from './effects/point-cloud';
 import { applyLaneParam, laneParamSchema } from './lane-params';
@@ -20,8 +20,6 @@ import {
   statsVfxLayer,
   setThrottleVfxLayer,
   paramSetsVfxLayer,
-  applyUpdateVfxLayer,
-  updateSourceVfxLayer,
 } from './vfx-layer';
 
 describe('lane params', () => {
@@ -106,13 +104,5 @@ describe('VfxLayer (no GPU)', () => {
     slots[0] = 0.25;
     applyControlSlots(b, slots);
     expect(statsVfxLayer(layer)[0]!.throttle).toBe(0.25);
-  });
-
-  it('applyUpdate without a GPU / live update keeps the source and returns null', async () => {
-    const factory = vi.fn();
-    const layer = createVfxLayer({ liveUpdate: factory });
-    expect(await applyUpdateVfxLayer(layer, 'pointcloud', 'vec3 update() {}')).toBeNull();
-    expect(updateSourceVfxLayer(layer, 'pointcloud')).toBe('vec3 update() {}');
-    expect(factory).not.toHaveBeenCalled(); // only on GPU attach
   });
 });

@@ -68,7 +68,7 @@ describe('findUserWork (compare to the sample)', () => {
 
   it('entries mode (root is the sample dir, no git): anything outside the sample entries', async () => {
     const r = workRoot();
-    put(r, 'vfx-pointcloud/update.glsl', 'x');
+    put(r, 'vfx/pointcloudUpdate.glsl', 'x');
     expect((await findUserWork({ root: r, sampleDir: r, mode: 'entries' }))?.files).toEqual([
       'luts/warm.cube',
       'scenes/main.scene.json',

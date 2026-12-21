@@ -32,7 +32,7 @@ extraResources:
       - project.json
       - default/**
       - field/**
-      - vfx-pointcloud/**
+      - vfx/**
 npmRebuild: false
 mac:
   target:

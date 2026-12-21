@@ -14,6 +14,7 @@ import {
   type VfxStage,
 } from './blocks';
 import { generateLaneShaders } from './codegen';
+import type { CustomModules } from './custom-module';
 import { BUILTIN_EFFECTS } from './effects';
 import {
   EFFECT_FILE_SUFFIX,
@@ -44,7 +45,11 @@ export type EffectDocCheck =
  * (errors `vfx/<file>: <stage>.<module>: ...`), then the WGSL codegen of its kernels (`codegen:`).
  * Pure: no GPU, no lane.
  */
-export function checkEffectDoc(name: string, doc: unknown): EffectDocCheck {
+export function checkEffectDoc(
+  name: string,
+  doc: unknown,
+  modules: CustomModules = new Map(),
+): EffectDocCheck {
   let file: string;
   try {
     file = effectFileName(name);
@@ -55,10 +60,10 @@ export function checkEffectDoc(name: string, doc: unknown): EffectDocCheck {
     };
   }
   const text = serializeEffectFile(doc);
-  const r = parseEffectFile(file, text);
+  const r = parseEffectFile(file, text, undefined, modules);
   if (!r.ok) return r;
   try {
-    generateLaneShaders(resolveEffect(r.def));
+    generateLaneShaders(resolveEffect(r.def, modules));
   } catch (e) {
     return { ok: false, errors: [`${VFX_EFFECTS_DIR}/${file}: codegen: ${(e as Error).message}`] };
   }

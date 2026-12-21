@@ -126,7 +126,7 @@ export async function vfxCheck(docs: VfxDocs, params: unknown): Promise<VfxCheck
   const name = nameOf(params);
   const ops = parseVfxOps((params as Record<string, unknown>)['ops']);
   await known(docs, name);
-  const r = checkVfxOps(docs, name, ops);
+  const r = await checkVfxOps(docs, name, ops);
   return { ok: r.ok, errors: r.errors, warnings: r.warnings };
 }
 

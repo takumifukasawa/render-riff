@@ -7,8 +7,11 @@ import {
   type Scene,
 } from '@render-riff/scene';
 import {
+  effectModuleFiles,
   functionRenameProblem,
   isLutPath,
+  renameEffectModuleRefs,
+  vfxModuleFileOfPath,
   renameRefChanges,
   renameRefOps,
   renamedPath,
@@ -127,7 +130,12 @@ describe('path shapes', () => {
 
 describe('functionRenameProblem', () => {
   const fns = [
-    { id: 'vfx.pc.update', label: 'Point cloud · update', sketch: 'vfx-pc', file: 'update.glsl' },
+    {
+      id: 'field.fieldUpdate',
+      label: 'Field · fieldUpdate',
+      sketch: 'vfx-pc',
+      file: 'update.glsl',
+    },
     { id: 'sdf.sphere', label: 'SDF · sphere', sketch: 'sdf', file: 'sphere.glsl' },
   ];
   it('a function file may be renamed to a loadable name, also through its folder', () => {
@@ -140,8 +148,55 @@ describe('functionRenameProblem', () => {
   it('a name the sketch files cannot load is refused, naming the function', () => {
     expect(
       functionRenameProblem({ from: 'vfx-pc/update.glsl', to: 'vfx-pc/my step.glsl' }, fns),
-    ).toMatch(/Point cloud · update.*vfx-pc\/my step\.glsl/);
-    expect(functionRenameProblem({ from: 'vfx-pc', to: 'vfx pc' }, fns)).toMatch(/Point cloud/);
+    ).toMatch(/Field · fieldUpdate.*vfx-pc\/my step\.glsl/);
+    expect(functionRenameProblem({ from: 'vfx-pc', to: 'vfx pc' }, fns)).toMatch(/Field/);
     expect(functionRenameProblem({ from: 'sdf', to: 'maps' }, fns)).toMatch(/SDF · sphere/);
+  });
+});
+
+describe('G2a-2: custom module files of effect files', () => {
+  const effect = {
+    version: 1,
+    id: 'pc',
+    initialize: [{ id: 'a', module: 'SetLifetime' }],
+    update: [
+      { id: 'm', module: 'lift.glsl' },
+      { id: 'd', module: 'Drag' },
+      { id: 'n', module: 'lift.glsl' },
+      { id: 'o', module: 'other.glsl' },
+    ],
+  };
+  it('lists the module files an effect names, each once', () => {
+    expect(effectModuleFiles(effect)).toEqual(['lift.glsl', 'other.glsl']);
+    expect(effectModuleFiles(null)).toEqual([]);
+    expect(vfxModuleFileOfPath('vfx/lift.glsl')).toBe('lift.glsl');
+    expect(vfxModuleFileOfPath('vfx/a/b.glsl')).toBeNull();
+    expect(vfxModuleFileOfPath('sdf/lift.glsl')).toBeNull();
+  });
+  it('a renamed module file: every entry naming it follows; the input is not changed', () => {
+    const r = renameEffectModuleRefs(effect, { from: 'vfx/lift.glsl', to: 'vfx/up.glsl' });
+    expect(r.problem).toBeNull();
+    expect(r.count).toBe(2);
+    expect(effectModuleFiles(r.doc)).toEqual(['up.glsl', 'other.glsl']);
+    expect(effect.update[0]!.module).toBe('lift.glsl');
+    const none = renameEffectModuleRefs(effect, { from: 'vfx/x.glsl', to: 'vfx/y.glsl' });
+    expect(none).toEqual({ doc: effect, count: 0, problem: null });
+  });
+  it('a rename that would leave a module unloadable is a problem', () => {
+    expect(renameEffectModuleRefs(effect, { from: 'vfx', to: 'fx' }).problem).toMatch(
+      /does not load/,
+    );
+    expect(
+      renameEffectModuleRefs(effect, { from: 'vfx/lift.glsl', to: 'vfx/lift.txt' }).problem,
+    ).toMatch(/does not load/);
+  });
+  it('a module function must stay in vfx/<name>.glsl', () => {
+    const fns = [
+      { id: 'vfxModule.lift', label: 'VFX module · lift', sketch: 'vfx', file: 'lift.glsl' },
+    ];
+    expect(functionRenameProblem({ from: 'vfx/lift.glsl', to: 'vfx/up.glsl' }, fns)).toBeNull();
+    expect(functionRenameProblem({ from: 'vfx', to: 'fx' }, fns)).toMatch(
+      /VFX module · lift.*vfx\/<letters/,
+    );
   });
 });

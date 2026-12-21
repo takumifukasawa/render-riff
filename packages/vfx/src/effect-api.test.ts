@@ -29,7 +29,7 @@ describe('G1c effect api', () => {
 
   it('checkEffectDoc names the file and the module of an error', () => {
     const doc = clone(effectTemplate('mine')) as unknown as Record<string, unknown[]>;
-    (doc['update'] as { module: string }[])[0]!.module = 'NoSuchModule';
+    (doc['update'] as { module: string }[]).at(-1)!.module = 'NoSuchModule';
     const r = checkEffectDoc('mine', doc);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.errors.join('\n')).toMatch(/^vfx\/mine\.vfx\.json: update\.age/m);

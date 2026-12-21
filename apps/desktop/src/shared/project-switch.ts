@@ -165,15 +165,11 @@ export function isProjectSwitch(v: unknown): v is ProjectSwitch {
 
 /**
  * The files / folders of the sample project that a new project starts from (the tracked part of
- * the repo's `sketches/`; the local scenes / sdf / vfx-* a dev run leaves there are not copied).
+ * the repo's `sketches/`; the local scenes / sdf a dev run leaves there are not copied; G2a: `vfx/` holds the sample's
+ * effect files and the pointcloud module file that replaced `vfx-pointcloud/update.glsl`).
  * electron-builder.yml ships the same list as the packaged sample (a test checks they agree).
  */
-export const SAMPLE_PROJECT_ENTRIES = [
-  'project.json',
-  'default',
-  'field',
-  'vfx-pointcloud',
-] as const;
+export const SAMPLE_PROJECT_ENTRIES = ['project.json', 'default', 'field', 'vfx'] as const;
 
 /** The packaged app's sample project folder under `process.resourcesPath`. */
 export const PACKAGED_SAMPLE_DIR = 'sample-project';

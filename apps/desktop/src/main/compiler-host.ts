@@ -104,6 +104,7 @@ export function createCompilerHost(
           ipcRoundTripMs: 0,
         },
         wasmLoads: m.wasmLoads,
+        ...(m.vfxModule ? { vfxModule: m.vfxModule } : {}),
       });
     });
     h.onExit((code) => {

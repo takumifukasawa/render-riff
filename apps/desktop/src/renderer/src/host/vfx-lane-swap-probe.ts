@@ -41,6 +41,7 @@ import {
   type EffectDef,
   type LaneShaders,
   type VfxRebuildResult,
+  VFX_PARTICLE_BYTES,
 } from '@render-riff/vfx';
 import {
   CAMERA_UNIFORM_BYTES,
@@ -244,9 +245,10 @@ export async function vfxLaneSwapProbe(
 
   // Seed N alive particles (capacity N: dead stack empty), lifetime 1e6.
   const first = lane();
-  const init = new Float32Array(n * 16);
+  const F = VFX_PARTICLE_BYTES / 4; // G2a: 80 B (Particle.user)
+  const init = new Float32Array(n * F);
   for (let i = 0; i < n; i++) {
-    const o = i * 16;
+    const o = i * F;
     init.set([Math.sin(i) * 2, Math.cos(i * 0.7), (i % 97) * 0.01, 0], o);
     init.set([0.3, -0.2 + (i % 13) * 0.05, 0.1, 1e6], o + 4);
     init.set([1, 1, 1, 1], o + 8);

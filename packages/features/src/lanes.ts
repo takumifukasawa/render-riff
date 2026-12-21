@@ -1,7 +1,7 @@
 /**
  * X1-5 (decision 0030 §2): the VFX lanes' renderer-neutral data. The lane-config schema + its
  * structural parser, lane ids, the Throttle param id and each lane effect's display name and
- * default `update` body (the authored GLSL of slot `lane.update`). A renderer adds its own checks
+ * display name (G2a-2: no default `update` body any more; slot `vfx.customModule`). A renderer adds its own checks
  * to the parser (`parseLaneConfig(v, { effects, checkEntry })`: the WebGPU one validates the param
  * overrides against its block graph, packages/vfx `parseLaneConfig`).
  *
@@ -41,54 +41,24 @@ export const FREE_PARTICLES_LANE_ID: typeof FREE_PARTICLES_LANE = FREE_PARTICLES
 /** Free-particles count before any override (the stage-1 template's `PARTICLE_COUNT`). */
 export const FREE_PARTICLES_DEFAULT_COUNT = 1_000_000;
 
-export const POINT_CLOUD_UPDATE = `// PointCloud update: return an acceleration (m/s^2) for one particle.
-// Visible: time, deltaTime, throttle, midi[16], particleIndex, particleSeed, particleColor.
-vec3 update(vec3 position, vec3 velocity, float age, float lifetime, float time) {
-    return vec3(0.0);
-}
-`;
-
-export const VOXELS_UPDATE = `// Voxels update: return an acceleration (m/s^2) for one particle.
-// Visible: time, deltaTime, throttle, midi[16], particleIndex, particleSeed, particleColor.
-vec3 update(vec3 position, vec3 velocity, float age, float lifetime, float time) {
-    return vec3(0.0, 0.1, 0.0);
-}
-`;
-
-export const TRAILS_UPDATE = `// Trails update: return an acceleration (m/s^2) for one head.
-// Drag and turbulence are update-stage blocks of the effect graph; this is the live-editable part.
-vec3 update(vec3 position, vec3 velocity, float age, float lifetime, float time) {
-    return vec3(0.0);
-}
-`;
-
-export const FIELD_AVOID_UPDATE = `// Avoid demo: fly toward the phone (+Z); AvoidDensity pushes around dense cells.
-vec3 update(vec3 position, vec3 velocity, float age, float lifetime, float time) {
-    return vec3(0.0, 0.0, 3.0);
-}
-`;
-
-/** Each lane effect's display name and default `update` body (catalogue order). */
-export const LANE_EFFECT_DEFAULTS: Readonly<Record<LaneEffect, { name: string; update: string }>> =
-  {
-    pointcloud: { name: LANE_EFFECT_NAMES.pointcloud, update: POINT_CLOUD_UPDATE },
-    voxels: { name: LANE_EFFECT_NAMES.voxels, update: VOXELS_UPDATE },
-    trails: { name: LANE_EFFECT_NAMES.trails, update: TRAILS_UPDATE },
-    pointcloudAvoid: { name: LANE_EFFECT_NAMES.pointcloudAvoid, update: FIELD_AVOID_UPDATE },
-  };
+/**
+ * Each lane effect's display name (catalogue order). G2a-2: the per-lane default `update` body is
+ * gone (the lane `update` function became the effect's custom module files `vfx/<name>.glsl`).
+ */
+export const LANE_EFFECT_DEFAULTS: Readonly<Record<LaneEffect, { name: string }>> = {
+  pointcloud: { name: LANE_EFFECT_NAMES.pointcloud },
+  voxels: { name: LANE_EFFECT_NAMES.voxels },
+  trails: { name: LANE_EFFECT_NAMES.trails },
+  pointcloudAvoid: { name: LANE_EFFECT_NAMES.pointcloudAvoid },
+};
 
 const isLaneEffect = (e: string): e is LaneEffect =>
   (LANE_EFFECTS as readonly string[]).includes(e);
 
-/** A lane's id, name and default `update` body (what the editor lists). Throws on an unknown effect. */
-export function laneEffectInfo(entry: LaneConfigEntry): {
-  id: string;
-  name: string;
-  update: string;
-} {
+/** A lane's id and display name. Throws on an unknown effect. */
+export function laneEffectInfo(entry: LaneConfigEntry): { id: string; name: string } {
   if (!isLaneEffect(entry.effect)) throw new Error(`unknown effect ${entry.effect}`);
-  const d = LANE_EFFECT_DEFAULTS[entry.effect];
-  return { id: entry.effect, name: d.name, update: d.update };
+  return { id: entry.effect, name: LANE_EFFECT_DEFAULTS[entry.effect].name };
 }
 
 export type LaneConfigChecks = {

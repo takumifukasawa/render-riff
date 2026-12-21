@@ -71,7 +71,7 @@ describe('lane config (catalogue)', () => {
       const info = laneEffectInfo({ effect: e, params: {} });
       expect(info.id).toBe(e);
       expect(info.name).toBe(LANE_EFFECT_DEFAULTS[e].name);
-      expect(info.update).toMatch(/vec3 update\(vec3 position/);
+      expect(info).toEqual({ id: e, name: LANE_EFFECT_DEFAULTS[e].name });
     }
     expect(() => laneEffectInfo({ effect: 'nope', params: {} })).toThrow(/unknown effect nope/);
   });

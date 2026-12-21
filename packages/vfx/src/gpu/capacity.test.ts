@@ -40,7 +40,7 @@ describe('VFX lane capacity vs device limits (F301-7)', () => {
       maxLaneCapacity({
         limits: { maxStorageBufferBindingSize: 128 * 2 ** 20, maxBufferSize: 256 * 2 ** 20 },
       } as GPUDevice),
-    ).toBe((128 * 2 ** 20) / VFX_PARTICLE_BYTES);
+    ).toBe(Math.floor((128 * 2 ** 20) / VFX_PARTICLE_BYTES));
   });
 
   it('a capacity above the limit is clamped and reported, not silently oversized', () => {
@@ -54,9 +54,9 @@ describe('VFX lane capacity vs device limits (F301-7)', () => {
     });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const gpu = createLaneGpu(dev, effect);
-    expect(capacityLaneGpu(gpu)).toBe(2_097_152);
+    expect(capacityLaneGpu(gpu)).toBe(1_677_721);
     expect(sizes['vfx:pointcloud particles']).toBeLessThanOrEqual(128 * 2 ** 20);
-    expect(getStatsLaneGpu(gpu).error).toMatch(/clamped to 2097152/);
+    expect(getStatsLaneGpu(gpu).error).toMatch(/clamped to 1677721/);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
   });

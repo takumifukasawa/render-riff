@@ -1,3 +1,4 @@
+import { g2aUndo } from './__fixtures__/g2a';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { generateLaneShaders } from './codegen';
@@ -46,7 +47,7 @@ describe('lane codegen', () => {
       ) as unknown;
       const e = resolveEffect(def);
       const now = JSON.parse(JSON.stringify(bySlotName(e, generateLaneShaders(e)))) as unknown;
-      expect(now, def.id).toEqual(g0bRewrite(before));
+      expect(g2aUndo(now), def.id).toEqual(g2aUndo(g0bRewrite(before)));
     }
   });
 
@@ -80,6 +81,13 @@ describe('lane codegen', () => {
         'if (vfxReset || vfxNeedsReseed(pt.position.xyz, pt.velocity.xyz)) {',
       );
       expect(check, def.id).toBeGreaterThan(0);
+      // G2a: the integration of the removed update kernel (p += v * dt, same f32 order as its
+      // `pos.xyz + v * deltaTime`) still runs before the check, so the reseed timing is unchanged
+      const integrate = p.indexOf(
+        'pt.position = vec4f(pt.position.xyz + pt.velocity.xyz * lane.dt, pt.position.w);',
+      );
+      expect(integrate, def.id).toBeGreaterThan(p.indexOf('fn main('));
+      expect(integrate, def.id).toBeLessThan(check);
       expect(p).toContain(`let vfxReset = (lane.flags & LANE_RESET) != 0u;`);
       expect(p).toContain('if (!vfxReset) { atomicAdd(&counters.reseeded, 1u); }');
       // the kill path after the check pushes the slot to the dead stack and returns

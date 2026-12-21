@@ -8,9 +8,8 @@
  *     "emitter":    [ { "id": "spawnRate", "module": "SpawnRate", "params": { "trigger": "captureBurst" } } ],
  *     "initialize": [ { "id": "spawn", "module": "PositionFromDepth", "params": { "gridCols": 320 } },
  *                     { "id": "color", "module": "SetColorFromCapture" } ],
- *     "update":     [ { "id": "age", "module": "AgeAndKill" } ],
- *     "render":     [ { "id": "out", "module": "OutputQuad" } ],
- *     "userUpdate": { "source": "vec3 update(vec3 position, ...) { ... }" }
+ *     "update":     [ { "id": "age", "module": "AgeAndKill" }, ... ],
+ *     "render":     [ { "id": "out", "module": "OutputQuad" } ]
  *   }
  *
  * - Stages: `emitter` (CPU, exactly one module: the spawn request), `initialize` (the spawn
@@ -26,14 +25,18 @@
  * - params: by name; missing = module default. float/int are numbers in [min, max] (int must be
  *   an integer), bool is a boolean, enum is one of `options`. Every GPU module param takes one
  *   f32 slot of `Lane.vp` (stack order), at most VFX_PARAM_SLOTS; emitter params are CPU only.
- * - userUpdate.source: the lane's editable GLSL `update` fragment (vfxUpdate template, see
- *   crates/shader-compiler/README.md). It runs before the update stack (G2a turns it into a module).
+ * - Custom modules (G2a, custom-module.ts): a `module` ending in `.glsl` names a GLSL module file
+ *   next to the effect file; `validateEffect` takes the compiled files (by stack entry id).
+ * - `userUpdate` (the separate GLSL `update` kernel before G2a) is no longer part of the format:
+ *   a file that still has it reads without it (the post kernel integrates `p += v * dt` itself);
+ *   its GLSL is dropped (move it into a custom module: `velocity += update(...) * deltaTime`).
  *
  * Version 1 (graph-shaped: `nodes` + `edges`, `update.source`) is still read: `upgradeEffectV1`
  * converts it (SpawnFromDepth -> SpawnRate emitter + PositionFromDepth; an edge becomes a
  * `local.*` of the output port's name).
  */
 import { trailsErrors } from './blocks-trails';
+import { customModuleBlock, isCustomModuleRef, type CustomModules } from './custom-module';
 import {
   BLOCKS,
   PARTICLE_MEMBERS,
@@ -53,13 +56,11 @@ export const VFX_MAX_CAPACITY = 65_535 * 64;
 /** Float slots in the lane uniform for module params (`Lane.vp`). */
 export const VFX_PARAM_SLOTS = 64;
 const ID_RE = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
-const MAX_SOURCE = 64 * 1024;
-
 export type ParamValue = number | boolean | string;
 
 export interface EffectModule {
   id: string;
-  /** Module id in the registry (`BLOCKS`). */
+  /** Module id in the registry (`BLOCKS`), or a custom module file (`<name>.glsl`). */
   module: string;
   params?: Record<string, ParamValue>;
 }
@@ -74,7 +75,6 @@ export interface EffectDef {
   initialize: EffectModule[];
   update: EffectModule[];
   render: EffectModule[];
-  userUpdate: { source: string };
 }
 
 /** Schema version 1 (graph-shaped), read through `upgradeEffectV1`. */
@@ -294,10 +294,6 @@ function headerErrors(input: Record<string, unknown>): string[] {
   const cap = input['capacity'];
   if (typeof cap !== 'number' || !Number.isInteger(cap) || cap < 1 || cap > VFX_MAX_CAPACITY)
     errors.push(`capacity: expected an integer in [1, ${VFX_MAX_CAPACITY}]`);
-  const upd = input['userUpdate'];
-  if (!isObj(upd) || typeof upd['source'] !== 'string' || upd['source'].length === 0)
-    errors.push('userUpdate.source: expected a non-empty GLSL string');
-  else if (upd['source'].length > MAX_SOURCE) errors.push('userUpdate.source: too long');
   for (const k of VFX_STAGES)
     if (!Array.isArray(input[k])) errors.push(`${k}: expected an array of modules`);
   return errors;
@@ -308,7 +304,12 @@ function resolveModule(
   m: unknown,
   stage: VfxStage,
   i: number,
-  ctx: { blocks: ReadonlyMap<string, BlockDef>; seen: Set<string>; slot: { next: number } },
+  ctx: {
+    blocks: ReadonlyMap<string, BlockDef>;
+    modules: CustomModules;
+    seen: Set<string>;
+    slot: { next: number };
+  },
   errors: string[],
 ): ResolvedModule | null {
   if (!isObj(m)) return (errors.push(`${stage}[${i}]: expected { id, module, params? }`), null);
@@ -318,7 +319,15 @@ function resolveModule(
   const where = `${stage}.${id}`;
   if (ctx.seen.has(id)) return (errors.push(`${where}: duplicate module id "${id}"`), null);
   ctx.seen.add(id);
-  const block = typeof m['module'] === 'string' ? ctx.blocks.get(m['module']) : undefined;
+  let block = typeof m['module'] === 'string' ? ctx.blocks.get(m['module']) : undefined;
+  if (isCustomModuleRef(m['module'])) {
+    const file = ctx.modules.get(id);
+    if (!file || file.path !== m['module'])
+      return (errors.push(`${where}.module: custom module ${m['module']} is not loaded`), null);
+    const c = customModuleBlock(id, stage, file);
+    if (!c.ok) return (errors.push(...c.errors.map((e) => `${where}: ${e}`)), null);
+    block = c.block;
+  }
   if (!block)
     return (errors.push(`${where}.module: unknown module ${JSON.stringify(m['module'])}`), null);
   if (block.stage !== stage)
@@ -429,16 +438,18 @@ function stackErrors(
 export function validateEffect(
   input: unknown,
   blocks: ReadonlyMap<string, BlockDef> = BLOCKS,
+  modules: CustomModules = new Map(),
 ): ValidationResult {
   if (!isObj(input)) return { ok: false, errors: ['effect: expected an object'] };
   if (input['version'] === 1) {
     const up = upgradeEffectV1(input);
-    return up.ok ? validateEffect(up.def, blocks) : up;
+    return up.ok ? validateEffect(up.def, blocks, modules) : up;
   }
+  if ('userUpdate' in input) return validateEffect(dropUserUpdate(input), blocks, modules);
   const errors = headerErrors(input);
   if (errors.length > 0) return { ok: false, errors };
 
-  const ctx = { blocks, seen: new Set<string>(), slot: { next: 0 } };
+  const ctx = { blocks, modules, seen: new Set<string>(), slot: { next: 0 } };
   const stacks = {} as Record<VfxStage, ResolvedModule[]>;
   for (const stage of VFX_STAGES)
     stacks[stage] = (input[stage] as unknown[]).flatMap((m, i) => {
@@ -469,9 +480,22 @@ export function validateEffect(
   };
 }
 
+/**
+ * A pre-G2a v2 file (`userUpdate`: the separate GLSL `update` kernel): drop `userUpdate`. The post
+ * kernel still integrates `p += v * dt`; the GLSL acceleration is not carried over.
+ */
+export function dropUserUpdate(input: Record<string, unknown>): Record<string, unknown> {
+  const rest = { ...input };
+  delete rest['userUpdate'];
+  return rest;
+}
+
 /** `validateEffect` that throws (built-in effects). */
-export function resolveEffect(def: EffectDef | EffectDefV1): ResolvedEffect {
-  const r = validateEffect(def);
+export function resolveEffect(
+  def: EffectDef | EffectDefV1,
+  modules: CustomModules = new Map(),
+): ResolvedEffect {
+  const r = validateEffect(def, BLOCKS, modules);
   if (!r.ok) throw new Error(`invalid effect ${def.id}: ${r.errors.join('; ')}`);
   return r.effect;
 }

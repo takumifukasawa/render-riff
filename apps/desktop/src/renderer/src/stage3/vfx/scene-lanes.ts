@@ -17,6 +17,7 @@ import {
   addLaneVfxLayer,
   laneIdsVfxLayer,
   removeLaneVfxLayer,
+  type CustomModules,
   type EffectDef,
   type VfxLaneInstance,
 } from '@render-riff/vfx';
@@ -49,12 +50,14 @@ export function sceneVfxInstances(src: SceneSystemsSource | null | undefined): V
 export function laneInstancesFor(
   want: readonly VfxInstance[],
   defFor: (effect: string) => EffectDef | null,
+  modulesFor?: (effect: string) => CustomModules,
 ): { instances: VfxLaneInstance[]; missing: string[] } {
   const instances: VfxLaneInstance[] = [];
   const missing: string[] = [];
   for (const i of want) {
     const def = defFor(i.effect);
-    if (def) instances.push({ id: i.id, def });
+    if (def)
+      instances.push({ id: i.id, def, ...(modulesFor ? { modules: modulesFor(i.effect) } : {}) });
     else if (!missing.includes(i.effect)) missing.push(i.effect);
   }
   return { instances, missing };
@@ -62,6 +65,8 @@ export function laneInstancesFor(
 
 export type SceneLanesDeps = {
   defFor: (effect: string) => EffectDef | null;
+  /** G2a: the compiled custom module files of `defFor(effect)`; default none. */
+  modulesFor?: (effect: string) => CustomModules;
   /** A lane was added: register its ParamSet; returns its unregister. */
   register: (set: ParamSet) => () => void;
   /** A lane was added (after its params are registered). */
@@ -113,6 +118,7 @@ export function syncSceneLanes(
   const { instances, missing } = laneInstancesFor(
     want.filter((i) => !self.effectOf.has(i.id)),
     self.deps.defFor,
+    self.deps.modulesFor,
   );
   for (const inst of instances) {
     let set: ParamSet;

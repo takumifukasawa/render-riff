@@ -61,9 +61,9 @@ export interface CompileOptions {
   /** Test hook: put an undefined identifier into the template's main(). */
   injectTemplateDefect?: boolean;
   /**
-   * Template kind (T304): `'particle'` (default, stage 1 `acceleration`) or `'vfxUpdate'`
-   * (stage-3 VFX lane `update`, fragment id `update`; `particleCount` is ignored) or
-   * `'fieldUpdate'` (T308: stage-3 3D grid field, fragment id `fieldUpdate`).
+   * Template kind: `'particle'` (default, stage 1 `acceleration`) or `'fieldUpdate'` (T308:
+   * stage-3 3D grid field, fragment id `fieldUpdate`) or a fragment template. (G2a removed the
+   * stage-3 lane `'vfxUpdate'` template: lane code is custom modules, `compileVfxModule`.)
    */
   template?: TemplateKind;
 }
@@ -77,13 +77,7 @@ export interface CompileOptions {
  * `surface()`): the object-space march writing the G-buffer + frag depth, groups `sdf*Group`.
  */
 export type TemplateKind =
-  | 'particle'
-  | 'vfxUpdate'
-  | 'fieldUpdate'
-  | 'fragmentGrade'
-  | 'fragmentFull'
-  | 'fragmentSurface'
-  | 'fragmentSdf';
+  'particle' | 'fieldUpdate' | 'fragmentGrade' | 'fragmentFull' | 'fragmentSurface' | 'fragmentSdf';
 
 export interface LayoutField {
   name: string;
@@ -113,22 +107,6 @@ export interface TemplateLayout {
   defaultParticleCount: number;
   maxParticleCount: number;
   audioLength: number;
-  midiLength: number;
-  particle: StructLayout;
-  params: StructLayout;
-}
-
-/** GPU layout of the VFX lane `update` template (T304, crates/shader-compiler/src/vfx_template.rs). */
-export interface VfxTemplateLayout {
-  updateFragmentId: string;
-  workgroupSize: number;
-  bindGroup: number;
-  particlesBinding: number;
-  aliveBinding: number;
-  countersBinding: number;
-  paramsBinding: number;
-  /** Index of the alive count in the `counters` u32 array. */
-  aliveCounter: number;
   midiLength: number;
   particle: StructLayout;
   params: StructLayout;
@@ -206,8 +184,6 @@ export interface ShaderCompiler {
   /** Throws only for malformed options; shader errors are `diagnostics`. */
   compile(fragmentSrc: string, options?: CompileOptions): CompileResult;
   templateLayout(): TemplateLayout;
-  /** Layout of the `vfxUpdate` template (T304). */
-  vfxTemplateLayout(): VfxTemplateLayout;
   /** Layout of the `fieldUpdate` template (T308). */
   fieldTemplateLayout(): FieldTemplateLayout;
   /** Layout of the stage-4 fragment templates (T401). */
@@ -222,8 +198,6 @@ export interface ShaderCompiler {
    * declaration comment + GLSL) to WGSL functions for a lane kernel. Errors are diagnostics.
    */
   compileVfxModule(id: string, src: string): VfxModuleResult;
-  /** G-S1 spike (decision 0043 "G-S1 result"): a custom VFX module as WGSL functions (optional: mocks omit it). */
-  compileVfxModuleSpike?(id: string, src: string): VfxModuleSpikeResult;
 }
 
 export type VfxValueType = 'float' | 'vec2' | 'vec3' | 'vec4' | 'int' | 'bool';
@@ -282,17 +256,6 @@ export interface VfxModuleResult {
   args: VfxModuleArg[];
   map: MapEntry[];
   diagnostics: VfxModuleDiagnostic[];
-}
-
-/** G-S1 spike: `wgsl` = prefixed WGSL items to splice into a lane kernel declaring `Particle`. */
-export interface VfxModuleSpikeResult {
-  ok: boolean;
-  wgsl: string | null;
-  /** WGSL name of `module` (`vm_<id>_module`). */
-  entry: string;
-  /** Param names in call order (after particle, time, deltaTime). */
-  params: string[];
-  diagnostics: Diagnostic[];
 }
 
 /** Result of `validateWgsl`: the first problem and its byte range in the source. */

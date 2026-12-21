@@ -35,7 +35,7 @@ describe('VFX HUD rows (G1d)', () => {
     expect(rows[0]!.state).toEqual({ throttle: 0.5, on: true });
   });
 
-  it("an entity's lane shows the compile errors of its effect's update function", () => {
+  it("G2a-2: an entity's lane row has no function of its own (module errors show in the editor)", () => {
     const values: Record<string, ParamValue> = { 'vfx.sparks.throttle': 0, 'field.enabled': true };
     const src: VfxHudSources = {
       stats: () => [{ ...lane('sparks'), effect: 'trails' }],
@@ -47,7 +47,7 @@ describe('VFX HUD rows (G1d)', () => {
       diagnostics: (fn) => (fn === 'vfx.trails.update' ? [{ message: 'bad' }] : []),
     };
     const [row] = collectRows(src);
-    expect(row!.spec.functionId).toBe('vfx.trails.update');
-    expect(row!.error).toMatchObject({ functionId: 'vfx.trails.update', count: 1 });
+    expect(row!.spec.functionId).toBeNull();
+    expect(row!.error).toBeNull();
   });
 });

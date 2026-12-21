@@ -98,8 +98,5 @@
         "alphaCurve": 1
       }
     }
-  ],
-  "userUpdate": {
-    "source": "// Trails update: return an acceleration (m/s^2) for one head.\n// Drag and turbulence are update-stage blocks of the effect graph; this is the live-editable part.\nvec3 update(vec3 position, vec3 velocity, float age, float lifetime, float time) {\n    return vec3(0.0);\n}\n"
-  }
+  ]
 }

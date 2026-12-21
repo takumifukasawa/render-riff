@@ -72,8 +72,8 @@ function declarationErrors(block: BlockDef): string[] {
 }
 
 describe('module reads / writes declarations (0043 #3)', () => {
-  it('the registry has the 21 built-in modules, every one with declarations', () => {
-    expect(BLOCKS.size).toBe(21); // the 20 of schema v1, SpawnFromDepth split in two
+  it('the registry has the 22 built-in modules, every one with declarations', () => {
+    expect(BLOCKS.size).toBe(22); // the 20 of schema v1, SpawnFromDepth split in two, Accelerate (G2a)
     for (const b of BLOCKS.values()) {
       expect(Array.isArray(b.reads), b.id).toBe(true);
       expect(Array.isArray(b.writes), b.id).toBe(true);

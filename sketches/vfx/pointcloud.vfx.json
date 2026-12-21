@@ -52,6 +52,10 @@
   ],
   "update": [
     {
+      "id": "pointcloudUpdate",
+      "module": "pointcloudUpdate.glsl"
+    },
+    {
       "id": "age",
       "module": "AgeAndKill"
     }
@@ -65,8 +69,5 @@
         "sizeScale": 1
       }
     }
-  ],
-  "userUpdate": {
-    "source": "// PointCloud update: return an acceleration (m/s^2) for one particle.\n// Visible: time, deltaTime, throttle, midi[16], particleIndex, particleSeed, particleColor.\nvec3 update(vec3 position, vec3 velocity, float age, float lifetime, float time) {\n    return vec3(0.0);\n}\n"
-  }
+  ]
 }

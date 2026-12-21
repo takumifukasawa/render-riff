@@ -24,6 +24,7 @@
  */
 
 import type { SharedBufferExpect } from '@render-riff/gpu-pass';
+import type { CustomCall } from './custom-module';
 import { BUILTIN_EFFECT_BLOCKS } from './effects';
 import { EMISSIVE_PARAM } from './emissive';
 
@@ -34,11 +35,10 @@ export const VFX_STAGES: readonly VfxStage[] = ['emitter', 'initialize', 'update
 export const PARTICLE_MEMBERS = ['position', 'velocity', 'color', 'attrib', 'user'] as const;
 export type ParticleMember = (typeof PARTICLE_MEMBERS)[number];
 /**
- * `particle.user` (the spare vec4 of 0043 #3, G0c aliases) is part of the attribute list, but the
- * kernel's 64 B `Particle` has no `user` member yet: validation refuses a module that touches it
- * until G2a adds the member (built-in output stays byte-identical until then).
+ * `particle.user` (the spare vec4 of 0043 #3, G0c aliases): G2a added the member to the kernel's
+ * `Particle` (80 B), so modules may read / write it.
  */
-export const PARTICLE_USER_IN_KERNEL = false;
+export const PARTICLE_USER_IN_KERNEL = true;
 export type AttributeName = `particle.${ParticleMember}` | `local.${string}`;
 
 export type PortType = 'float' | 'vec2' | 'vec3' | 'vec4' | 'bool';
@@ -127,6 +127,8 @@ export interface BlockDef {
   shared?: readonly BlockSharedBinding[];
   /** WGSL emitted once per kernel per `key` (structs / helpers several modules share). */
   preludes?: readonly { key: string; wgsl: string }[];
+  /** G2a: a custom GLSL module (custom-module.ts); `wgsl` holds its compiled functions. */
+  custom?: CustomCall;
 }
 
 /** Emitter (CPU): how many particles to request per frame (lanes.ts `frameLaneController`). */
@@ -547,6 +549,37 @@ fn blk_Turbulence(pt: ptr<function, Particle>, ctx: ptr<function, Ctx>, strength
 `,
 };
 
+const accel = (axis: 'X' | 'Y' | 'Z'): ParamDef => ({
+  name: `accel${axis}`,
+  doc: `Constant acceleration, ${axis.toLowerCase()} component.`,
+  unit: 'm/s^2',
+  type: 'float',
+  default: 0,
+  min: -1000,
+  max: 1000,
+});
+
+/**
+ * G2a: a constant acceleration (`v += a * dt`), what the built-in effects' GLSL `update()` returned
+ * before custom modules. Position integration (`p += v * dt`) is not a module: the post kernel does
+ * it before the R416 check, where the removed update kernel did (codegen.ts postKernel).
+ */
+const ACCELERATE: BlockDef = {
+  id: 'Accelerate',
+  stage: 'update',
+  doc: 'velocity += acceleration * dt (a constant acceleration, m/s^2).',
+  reads: ['particle.velocity'],
+  writes: ['particle.velocity'],
+  inputs: [],
+  outputs: [],
+  params: [accel('X'), accel('Y'), accel('Z')],
+  wgsl: /* wgsl */ `
+fn blk_Accelerate(pt: ptr<function, Particle>, ctx: ptr<function, Ctx>, ax: f32, ay: f32, az: f32) {
+  (*pt).velocity = vec4f((*pt).velocity.xyz + vec3f(ax, ay, az) * lane.dt, (*pt).velocity.w);
+}
+`,
+};
+
 const AGE_AND_KILL: BlockDef = {
   id: 'AgeAndKill',
   stage: 'update',
@@ -621,6 +654,7 @@ export const BLOCKS: ReadonlyMap<string, BlockDef> = new Map(
     SET_VELOCITY_RANDOM,
     DRAG,
     TURBULENCE,
+    ACCELERATE,
     AGE_AND_KILL,
     OUTPUT_POINT,
     OUTPUT_QUAD,

@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   fieldFunction,
   followRenamedFunctions,
-  laneFunction,
   syncSdfMapFunctions,
+  syncVfxModuleFunctions,
   type FunctionRoute,
 } from './app-functions';
 import {
@@ -31,42 +31,64 @@ const setup = () => {
     calls.push(id);
     return { status: 'applied', diagnostics: [] };
   };
-  registerFunctionRegistry(registry, laneFunction('pc', 'Point cloud', '// d', route));
   registerFunctionRegistry(registry, fieldFunction('// f', route));
+  syncVfxModuleFunctions(registry, ['pc.glsl'], route);
   syncSdfMapFunctions(registry, ['sphere.glsl', 'blob.glsl'], route);
-  return { registry, sessions: createFunctionSessions('vfx.pc.update'), calls };
+  return { registry, sessions: createFunctionSessions('field.fieldUpdate'), calls };
 };
 const paths = (r: ReturnType<typeof setup>['registry']) =>
   listFunctionRegistry(r).map((f) => `${f.id}=${f.sketch}/${f.file}`);
 
 describe('followRenamedFunctions', () => {
-  it('a lane file keeps its id and place and reads the new path; no "gone" mark', () => {
+  it('a field file keeps its id and place and reads the new path; no "gone" mark', () => {
     const { registry, sessions } = setup();
-    adoptedFunctionSessions(sessions, 'vfx.pc.update', 'old');
-    editedFunctionSessions(sessions, 'vfx.pc.update', 'unsaved edit');
+    adoptedFunctionSessions(sessions, 'field.fieldUpdate', 'old');
+    editedFunctionSessions(sessions, 'field.fieldUpdate', 'unsaved edit');
     const r = followRenamedFunctions(registry, sessions, {
-      from: 'vfx-pc/update.glsl',
-      to: 'vfx-pc/step.glsl',
+      from: 'field/fieldUpdate.glsl',
+      to: 'field/step.glsl',
     });
     expect(r).toEqual([
       {
-        id: 'vfx.pc.update',
-        label: 'Point cloud · update',
-        from: 'vfx-pc/update.glsl',
-        to: 'vfx-pc/step.glsl',
+        id: 'field.fieldUpdate',
+        label: 'Field · fieldUpdate',
+        from: 'field/fieldUpdate.glsl',
+        to: 'field/step.glsl',
       },
     ]);
-    expect(paths(registry)[0]).toBe('vfx.pc.update=vfx-pc/step.glsl');
-    expect(textFunctionSessions(sessions, 'vfx.pc.update')).toBe('unsaved edit');
-    expect(isDirtyFunctionSessions(sessions, 'vfx.pc.update')).toBe(true);
-    expect(goneFunctionSessions(sessions, 'vfx.pc.update')).toBeNull();
+    expect(paths(registry)[0]).toBe('field.fieldUpdate=field/step.glsl');
+    expect(textFunctionSessions(sessions, 'field.fieldUpdate')).toBe('unsaved edit');
+    expect(isDirtyFunctionSessions(sessions, 'field.fieldUpdate')).toBe(true);
+    expect(goneFunctionSessions(sessions, 'field.fieldUpdate')).toBeNull();
   });
 
   it('a folder rename moves every function under it', () => {
     const { registry, sessions } = setup();
-    followRenamedFunctions(registry, sessions, { from: 'vfx-pc', to: 'vfx-cloud' });
-    expect(paths(registry)[0]).toBe('vfx.pc.update=vfx-cloud/update.glsl');
-    expect(paths(registry)[1]).toBe('field.fieldUpdate=field/fieldUpdate.glsl');
+    followRenamedFunctions(registry, sessions, { from: 'field', to: 'grid' });
+    expect(paths(registry)[0]).toBe('field.fieldUpdate=grid/fieldUpdate.glsl');
+    expect(paths(registry)[1]).toBe('vfxModule.pc=vfx/pc.glsl');
+  });
+
+  it('G2a-2: a VFX module function becomes the function of the new file, keeping its text and place', async () => {
+    const { registry, sessions, calls } = setup();
+    adoptedFunctionSessions(sessions, 'vfxModule.pc', 'void module() {}');
+    editedFunctionSessions(sessions, 'vfxModule.pc', 'edited');
+    const r = followRenamedFunctions(registry, sessions, {
+      from: 'vfx/pc.glsl',
+      to: 'vfx/lift.glsl',
+    });
+    expect(r).toEqual([
+      {
+        id: 'vfxModule.lift',
+        label: 'VFX module · lift',
+        from: 'vfx/pc.glsl',
+        to: 'vfx/lift.glsl',
+      },
+    ]);
+    expect(paths(registry)[1]).toBe('vfxModule.lift=vfx/lift.glsl');
+    expect(textFunctionSessions(sessions, 'vfxModule.lift')).toBe('edited');
+    await findFunctionRegistry(registry, 'vfxModule.lift')!.apply('x');
+    expect(calls).toEqual(['vfxModule.lift']);
   });
 
   it('an SDF map function becomes the function of the new file, keeping text, place and the active tab', async () => {

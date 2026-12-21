@@ -10,6 +10,9 @@ import {
   getFunctionRegistry,
   getFunctionSessions,
   syncSdfMapFunctions,
+  syncVfxModuleFunctions,
+  effectModuleFilesOf,
+  VFX_MODULE_SKETCH,
   type FunctionRoute,
 } from './editor/functions/app-functions';
 import { sdfMapFiles } from '@render-riff/scene';
@@ -123,6 +126,29 @@ function wireSdfMapFunctions(
   sync();
 }
 
+/**
+ * G2a-2: one editable function per custom module file the project's effect files name (read once
+ * at boot and again when an effect file changes on disk; see app-functions.ts
+ * `syncVfxModuleFunctions`). Once per page.
+ */
+let moduleWired = false;
+function wireVfxModuleFunctions(
+  registry: ReturnType<typeof getFunctionRegistry>,
+  route: FunctionRoute,
+) {
+  const sketch = window.api?.sketch;
+  if (moduleWired || !sketch) return;
+  moduleWired = true;
+  const sync = () =>
+    void effectModuleFilesOf(sketch).then((files) =>
+      syncVfxModuleFunctions(registry, files, route),
+    );
+  sketch.onExternalChange((c) => {
+    if (c.name === VFX_MODULE_SKETCH && c.file?.endsWith('.vfx.json')) sync();
+  });
+  sync();
+}
+
 /** Every function compiles + applies on the engine side (protocol `function.apply`). */
 const engineRoute: FunctionRoute = async (id, text) => {
   const r = await getEngineClient().request('function.apply', { id, text });
@@ -138,6 +164,7 @@ function appRegistry() {
     route: engineRoute,
   });
   wireSdfMapFunctions(registry, engineRoute);
+  wireVfxModuleFunctions(registry, engineRoute);
   return registry;
 }
 

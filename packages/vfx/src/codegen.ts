@@ -3,8 +3,8 @@
  *
  * Per frame a lane runs, in one compute pass (see docs/architecture.md, VFX):
  *   prepare  (1 thread)  budget = min(spawnRequest, dead); aliveNext = 0; indirect args
- *   update   (GLSL user `update`, vfxUpdate template; indirect over alive)  integrate
- *   post     (WGSL update modules in stack order, incl. AgeAndKill; indirect over alive)
+ *   post     (p += v * dt, where the removed GLSL update kernel integrated; then the update
+ *            modules in stack order, incl. custom GLSL modules and AgeAndKill; indirect over alive)
  *            dead -> dead stack (atomicAdd), alive -> aliveNext (atomicAdd)
  *   spawn    (initialize modules, the position source first; indirect over budget)
  *            rejected samples return early; accepted pop the dead stack (atomicSub)
@@ -13,6 +13,7 @@
  */
 import { CAMERA_WGSL } from '@render-riff/gpu-pass';
 import { WGSL_TYPE, type BlockDef, type BlockSharedBinding } from './blocks';
+import { customMarker } from './custom-module';
 import { LANE_FLAG, LANE_RESEED_BOUND_EXP } from './layout';
 import { meshRenderShader, meshRenderShaderLit, meshVertexCount } from './mesh';
 import { VFX_PARAM_SLOTS, type ResolvedEffect, type ResolvedModule } from './schema';
@@ -79,7 +80,7 @@ export interface LaneShaders {
 }
 
 const COMMON = /* wgsl */ `
-struct Particle { position: vec4f, velocity: vec4f, color: vec4f, attrib: vec4f };
+struct Particle { position: vec4f, velocity: vec4f, color: vec4f, attrib: vec4f, user: vec4f };
 struct Lane {
   time: f32, dt: f32, throttle: f32, capacity: u32,
   spawnRequest: u32, frame: u32, vertsPerParticle: u32, flags: u32,
@@ -143,7 +144,43 @@ function blockArgs(n: ResolvedModule, eff: ResolvedEffect): string[] {
   return args;
 }
 
+/** G2a: `vm_<id>_module(&pt, &ctx, lane.time, lane.dt, <args>)` (custom-module.ts). */
+function callCustom(n: ResolvedModule, eff: ResolvedEffect): string {
+  const c = n.block.custom!;
+  let pre = '';
+  if (n.block.outputs.length > 0) {
+    pre += `  var n_${n.id}: Out_${n.block.id};\n`;
+    for (const o of n.block.outputs) {
+      const src = eff.locals.get(`${n.id}.${o.name}`);
+      if (src) pre += `  n_${n.id}.${o.name} = n_${src.module}.${src.port};\n`;
+    }
+  }
+  const args = c.args.map((a) => {
+    if (a.kind === 'local') {
+      if (a.byPointer) return `&n_${n.id}.${a.name}`;
+      const src = eff.locals.get(`${n.id}.${a.name}`);
+      return src ? `n_${src.module}.${src.port}` : `${WGSL_TYPE[a.type as 'float']}()`;
+    }
+    const s = (name: string) => `P(${n.slots[name]}u)`;
+    switch (a.type) {
+      case 'float':
+        return s(a.name);
+      case 'int':
+        return `i32(${s(a.name)})`;
+      case 'bool':
+        return `(${s(a.name)} != 0.0)`;
+      default: {
+        const w = Number(a.type.slice(3));
+        const comps = ['x', 'y', 'z', 'w'].slice(0, w).map((k) => s(`${a.name}_${k}`));
+        return `vec${w}f(${comps.join(', ')})`;
+      }
+    }
+  });
+  return `${pre}  ${c.entry}(&pt, &ctx, lane.time, lane.dt${args.map((a) => `, ${a}`).join('')});\n`;
+}
+
 function callBlock(n: ResolvedModule, eff: ResolvedEffect, onKill: string): string {
+  if (n.block.custom) return callCustom(n, eff);
   const call = `blk_${n.block.id}(&pt, &ctx${blockArgs(n, eff)
     .map((a) => `, ${a}`)
     .join('')})`;
@@ -158,7 +195,15 @@ function callBlock(n: ResolvedModule, eff: ResolvedEffect, onKill: string): stri
 function blockFunctions(nodes: readonly ResolvedModule[]): string {
   const seen = new Map<string, BlockDef>();
   for (const n of nodes) seen.set(n.block.id, n.block);
-  return [...seen.values()].map((b) => b.wgsl).join('\n');
+  return [...seen.values()]
+    .map((b) => {
+      if (!b.custom) return b.wgsl;
+      const out = b.outputs.map((o) => `${o.name}: ${WGSL_TYPE[o.type]}`).join(', ');
+      const struct = out ? `struct Out_${b.id} { ${out} };\n` : '';
+      // the marker and the functions' first line are found by locateKernelMessage
+      return `${struct}${customMarker(b.id, b.custom.path)}\n${b.custom.functions}`;
+    })
+    .join('\n');
 }
 
 /** Distinct shared buffers the nodes bind, sorted by name (binding = SHARED_BINDING_BASE + index). */
@@ -257,8 +302,10 @@ ${blockFunctions(eff.update)}
   ctx.rng = vfxPcg(slot ^ vfxPcg(lane.frame + 0x9e3779b9u));
   ctx.index = i;
   ctx.count = atomicLoad(&counters.alive);
-  // R416: after the user update (previous kernel), before the blocks: a diverged particle (or
-  // every particle on particles.reset) takes the kill path; the spawn kernel refills the slot.
+  // G2a: the integration the removed update kernel did (same point of the frame, same f32 order).
+  pt.position = vec4f(pt.position.xyz + pt.velocity.xyz * lane.dt, pt.position.w);
+  // R416: after the integration, before the modules: a diverged particle (or every particle on
+  // particles.reset) takes the kill path; the spawn kernel refills the slot.
   let vfxReset = (lane.flags & LANE_RESET) != 0u;
   if (vfxReset || vfxNeedsReseed(pt.position.xyz, pt.velocity.xyz)) {
     if (!vfxReset) { atomicAdd(&counters.reseeded, 1u); }
@@ -306,6 +353,7 @@ ${blockFunctions(nodes)}
   pt.velocity = vec4f(0.0, 0.0, 0.0, 1.0);
   pt.color = vec4f(1.0);
   pt.attrib = vec4f(0.01, ctxRand(&ctx), -1.0, 0.0); // z = strip id (-1 none), w = event seq (trails.ts)
+  pt.user = vec4f(0.0);
 ${body}  // Accepted: take a dead slot (budget <= dead, so this never underflows).
   let d = atomicSub(&counters.dead, 1u) - 1u;
   let slot = deadList[d];

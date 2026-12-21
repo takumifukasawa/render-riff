@@ -57,7 +57,7 @@ function laneText(r: VfxLaneStats): string {
     (r.trails
       ? ` · strips ${r.trails.strips ?? '-'}/${r.trails.stripCapacity} · ev ${r.trails.events ?? '-'}${r.trails.dropped ? ` (-${r.trails.dropped})` : ''}`
       : '') +
-    ` · ${ms(r.ms, r.timing)} · upd r${r.updateRevision ?? '-'}` +
+    ` · ${ms(r.ms, r.timing)}` +
     (r.error ? ` · ${r.error}` : '')
   );
 }
@@ -68,12 +68,9 @@ export function freeText(s: FreeParticlesStats): string {
 
 export function collectRows(src: VfxHudSources): Row[] {
   const lanes = src.stats();
-  const specs = laneControlSpecs(
-    lanes.map((l) => l.id),
-    (id) => lanes.find((l) => l.id === id)?.effect ?? id,
-  );
+  const specs = laneControlSpecs(lanes.map((l) => l.id));
   const errs = functionErrors(
-    specs.map((s) => s.functionId),
+    specs.flatMap((s) => (s.functionId === null ? [] : [s.functionId])),
     src.diagnostics,
   );
   const free = src.free();
@@ -85,7 +82,12 @@ export function collectRows(src: VfxHudSources): Row[] {
     const lane = lanes.find((l) => l.id === spec.id);
     // The field's own line lives in the bottom-left status panel (T316): its row keeps the toggle.
     const text = lane ? laneText(lane) : spec.id === FIELD_LANE_ID ? '' : freeText(free);
-    return { spec, state, text, error: errs.get(spec.functionId) ?? null };
+    return {
+      spec,
+      state,
+      text,
+      error: (spec.functionId !== null && errs.get(spec.functionId)) || null,
+    };
   });
 }
 

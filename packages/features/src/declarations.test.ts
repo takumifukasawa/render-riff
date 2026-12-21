@@ -63,11 +63,12 @@ describe('editable slots', () => {
       ['sdf.sphere', 'sdf.map'],
       ['post.grade', 'grade'],
       ['post.fullpass', 'fullPass'],
-      ['vfx.pointcloud.update', 'lane.update'],
+      ['vfxModule.pointcloudUpdate', 'vfx.customModule'],
+      ['vfx.pointcloud.update', undefined],
       ['free-particles.acceleration', 'lane.acceleration'],
       ['field.fieldUpdate', 'fieldUpdate'],
       ['post.unknown', undefined],
-      ['vfx.a.b.update', undefined],
+      ['vfxModule.a.b', undefined],
       ['toString', undefined],
     ];
     for (const [id, slot] of cases) expect(slotOfFunctionId(id), id).toBe(slot);
