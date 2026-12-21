@@ -79,6 +79,7 @@ import {
 import { audioCommands } from './commands-audio';
 import { tempoCommands } from './commands-tempo';
 import { clipTimeCommands } from './commands-clip-time';
+import { easingCommands } from './commands-easing';
 import {
   createMarkerClipboardStore,
   editorMarkerClipboard,
@@ -253,7 +254,8 @@ const SET_INTERPOLATION_ARGS = {
       },
       ease: {
         type: ['string', 'object'],
-        description: 'The easing (a name such as "cubicInOut"); required with ease only.',
+        description:
+          'The easing: a named easing such as "cubicInOut" or custom:<name> of the file\'s easings (see timeline.createEasing); required with ease only.',
       },
       ...TARGET_PROPS,
     },
@@ -714,6 +716,7 @@ export function timelineEditCommands(deps: TimelineEditDeps): Command[] {
       onCopy: onCopy.clip,
     }),
     ...clipTimeCommands({ docs: deps.docs, panel: deps.panel, focused: deps.focused }),
+    ...easingCommands({ docs: deps.docs, panel: deps.panel, focused: deps.focused }),
     ...tempoCommands({ docs: deps.docs, panel: deps.panel }),
     ...audioCommands({ docs: deps.docs, panel: deps.panel }),
     ...markerCommands({
