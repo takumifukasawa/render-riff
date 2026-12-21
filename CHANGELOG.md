@@ -6,6 +6,7 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Changed
 
+- Settings panel (S2): every section the Inspector showed with nothing selected (Post Process, Full pass, Render, Output, MIDI, Modules, Editor look, Lighting, Shadow, SDF) moved to a new Settings dock tab next to the Inspector (Window > Panels > Settings; same rows, search and open state); with nothing selected the Inspector is empty and points to the Hierarchy and the Settings panel; Select / Add on the Post Process Volume row brings the Inspector forward.
 - Inspector and output chrome on/off values and choices (R6 of DG6): the hand-made `Toggle` / `Segmented` of `inspector/controls.tsx` are now vernia-ui's Switch (`role=switch`, `aria-checked`) and Segmented (`role=radio`, `aria-checked`); window openers, Keep and MIDI Learn stay push buttons with `aria-pressed`.
 - Desktop kit Slider (R7 of DG6): drawn as the kit NumberField with a range (vernia-ui bar field) with the same props; the field is a `spinbutton` (was `slider`), a click types a value instead of jumping to the pointer, ↑ ↓ move one step, and Home / End / Page keys are gone.
 - Desktop colour fields (K9 of DG6): vernia-ui 0.3.4; Escape during a colour drag in the picker restores the colour before the drag and keeps the popover open (a second Escape closes it), and partly typed hex text is kept while the picker is opened and closed without picking.
