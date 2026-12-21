@@ -89,3 +89,18 @@
   padding-left: var(--vj-space-3);
   list-style: disc;
 }
+/* UIF1: the pass name (ellipsis) then the Frame Debugger button at the right end of the cell, so
+   the button keeps its place whatever the name is */
+.rr-rg-passrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vj-space-3);
+}
+.rr-rg-passrow .rr-rg-passname {
+  max-width: var(--vj-size-slot-wide);
+}
+.rr-rg-passrow .rr-rg-fd {
+  flex: none;
+  margin-left: auto;
+}

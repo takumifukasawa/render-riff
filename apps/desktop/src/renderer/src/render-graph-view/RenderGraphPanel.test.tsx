@@ -355,6 +355,23 @@ describe('RenderGraphPanel: Frame Debugger link (F3-5)', () => {
     expect(btn('bloom').dataset.reason).toMatch(/game view only.*pass failed/);
   });
 
+  it('UIF1: the pass name and the button are two controls in one flex row; the CSS truncates the name and keeps the button at the right end', async () => {
+    await shown();
+    const row = q('[data-pass="geometry"] .rr-rg-passrow')!;
+    const [name, fd] = Array.from(row.children) as HTMLElement[];
+    expect(name!.tagName).toBe('BUTTON');
+    expect(name!.textContent).toBe('geometry');
+    expect(fd!.dataset.testid).toBe('render-graph-open-fd');
+    expect(fd!.textContent).toBe('Frame Debugger');
+    const css = readFileSync(
+      resolve(dirname(fileURLToPath(import.meta.url)), 'render-graph.css'),
+      'utf8',
+    );
+    expect(css).toMatch(/\.rr-rg-passrow\s*\{[^}]*display:\s*flex[^}]*gap:\s*var\(--vj-space-3\)/);
+    expect(css).toMatch(/\.rr-rg-passname\s*\{[^}]*max-width:\s*var\(--vj-size-slot-wide\)/);
+    expect(css).toMatch(/\.rr-rg-fd\s*\{[^}]*flex:\s*none[^}]*margin-left:\s*auto/);
+  });
+
   it('click: shows the Frame Debugger, captures once, selects the pass by name', async () => {
     const f = await shown();
     act(() => btn('tonemap').click());

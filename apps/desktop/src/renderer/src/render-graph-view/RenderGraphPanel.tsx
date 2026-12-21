@@ -128,8 +128,7 @@ function FrameDebuggerButton(p: { row: PassRow; views: string[]; onOpen: (n: str
   const link = frameDebuggerLink(p.row, p.views);
   return (
     <Button
-      variant="link"
-      className="ml-1"
+      className="rr-rg-fd"
       data-testid="render-graph-open-fd"
       data-pass={p.row.name}
       data-reason={link.reason ?? ''}
@@ -202,10 +201,17 @@ function Table(p: {
               aria-selected={p.selected === r.name}
             >
               <td className="rr-rg-name">
-                <Button variant="link" className="font-mono" onClick={() => p.onPick(r.name)}>
-                  {r.name}
-                </Button>
-                <FrameDebuggerButton row={r} views={views} onOpen={p.onOpenInFrameDebugger} />
+                <div className="rr-rg-passrow">
+                  <Button
+                    variant="link"
+                    className="rr-rg-passname font-mono"
+                    truncate
+                    onClick={() => p.onPick(r.name)}
+                  >
+                    {r.name}
+                  </Button>
+                  <FrameDebuggerButton row={r} views={views} onOpen={p.onOpenInFrameDebugger} />
+                </div>
                 {rowStatus(r) && <span className="text-vj-state-danger-fg"> ({rowStatus(r)})</span>}
                 {r.error && (
                   <span className="text-vj-state-danger-fg block" data-testid="render-graph-error">
