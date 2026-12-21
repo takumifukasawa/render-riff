@@ -205,6 +205,18 @@ describe('pasteKeysOps', () => {
     ]);
   });
 
+  it('a key on or past the timeline end is refused like K (ensureClipAt: tick >= duration)', () => {
+    const a = gestureAsset();
+    const cb = board(a, [ref('mv', 'c1', X, 0), ref('mv', 'c1', X, 8000)]);
+    a.duration = 12400; // pasted at 4000, the last key sits on tick 12000: inside
+    expect(pasteKeysOps(a, cb, 'mv', 4000, TPF)).toMatchObject({ ok: true });
+    a.duration = 12000; // the same key now sits on the end
+    expect(pasteKeysOps(a, cb, 'mv', 4000, TPF)).toMatchObject({ ok: false, reason: 'overlap' });
+    expect(
+      duplicateKeysOps(a, [ref('mv', 'c1', X, 0), ref('mv', 'c1', X, 8000)], TPF),
+    ).toMatchObject({ ok: false, reason: 'overlap' });
+  });
+
   it('growth stops at the next clip start; past it -> overlap', () => {
     const a = gestureAsset();
     const cb = board(a, [ref('mv', 'c1', X, 0), ref('mv', 'c1', X, 8000)]);

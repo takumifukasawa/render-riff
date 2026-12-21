@@ -210,6 +210,12 @@ function placeKeys(
   const ref: ClipRef = { trackId: track.id, clipId: clip.id };
   const rel0 = tick - clip.start;
 
+  // K (ensureClipAt) refuses a tick at or past the timeline end: paste / duplicate do the same
+  const lastAbs0 =
+    clip.start + rel0 + Math.max(...board.curves.map((c) => c.keys.at(-1)?.tick ?? 0));
+  if (lastAbs0 >= asset.duration)
+    return refuse('overlap', 'The keys would reach the timeline end: paste earlier');
+
   // UX6: the end grows to the last key + 1 frame, capped at the next clip (or timeline end)
   const ops: DocOp[] = [];
   const lastRel = rel0 + Math.max(...board.curves.map((c) => c.keys.at(-1)?.tick ?? 0));
