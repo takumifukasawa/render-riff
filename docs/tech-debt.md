@@ -218,3 +218,7 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 - `apps/desktop/src/renderer/src/host/x1-boundary.test.ts` "the tree matches the generated baseline" scans the tree and takes about 6 s at load average 30-40 (12 cores), over vitest's 5 s default, so `harness check` classifies it as caused by whatever task runs then (LS2a, T419b, 2026-12-21). On stage4 alone it failed the same way; with `--testTimeout=30000` all 27 pass.
 - If it recurs: rerun that file alone with `--testTimeout=30000` before blaming the change. Fix option: give that test its own timeout (e.g. 30 s) or cache the scan.
 - Same day, same load: `apps/desktop/src/renderer/src/timeline/record.test.ts` TBR1 bench measured 1.30 ms against its 1 ms limit (passes alone).
+
+## 2026-12-21 dynamic resolution counts the Scene view's GPU time
+- The controller's input is the graph's whole-frame GPU span (`packages/render-graph/src/graph.ts:1053` `frameSpanMs`), which includes the Scene view's passes, so a heavy Scene view lowers the Game view / output window scale (T419 review finding 4, .harness/state/reports/t419-review.md). Deferred by the user (2026-12-21): fixing it needs per-view GPU time.
+- Fix option: per-view timestamp spans in the graph timers, and feed the Game view / output window span only.
