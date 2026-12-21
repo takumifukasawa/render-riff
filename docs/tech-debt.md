@@ -228,3 +228,6 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 
 ## 2026-12-22 Cost of the always-on compute GPU timestamps not measured
 - F3 / E2EFIX time every compute phase with timestampWrites every frame, panel open or not. F3R tried measure-budget row a with and without the timers (5 pairs) but the machine load was 16-87, so the result is noise (`docs/plans/active/f3-render-graph-view.md` perf section has the steps). Re-measure on a quiet machine (load < 4) with a temporary no-timer build; if the cost shows, time compute only while the Render Graph panel or graph.get asks.
+
+## 2026-12-22 vfx-lane-swap.spec: quad 4096 edit-to-swap asserted on a single run
+- The 60 ms limit (G1a) is checked per run; under load 10 one G1b run measured 60.3 ms. The lit (300 ms) case already asserts the median of 3. Assert the quad limits on the median too (next VFX task that touches the spec).
