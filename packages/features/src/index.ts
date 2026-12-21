@@ -11,3 +11,4 @@ export * from './lanes';
 export * from './field';
 export * from './background';
 export * from './camera';
+export * from './scene-fit';

@@ -32,6 +32,19 @@ export type TargetProfile = {
   limits?: { maxParticlesPerLane?: number; maxRenderTargetSize?: number };
   /** A first reading, not yet checked against a player (fixed in F6). */
   provisional?: boolean;
+  /**
+   * F6-1: script modules (plugins, `render-riff/iphone`) the target has no implementation for,
+   * with the reason and how it degrades. Scripts still import them; the values stay at their
+   * defaults. Absent = every module works.
+   */
+  unavailableModules?: Readonly<Record<string, ModuleUnavailable>>;
+};
+
+/** How a script module the target lacks behaves (F6-1, plan "範囲外と劣化のしかた"). */
+export type ModuleUnavailable = {
+  reason: string;
+  /** `runs-without-input`: the element runs as it does with no input; `dropped`: not run. */
+  degrade: 'runs-without-input' | 'dropped';
 };
 
 /** The editor's renderer: lists every feature id (C8; a new feature adds its id here). */
@@ -66,6 +79,45 @@ export const WEBGPU_PROFILE: TargetProfile = {
     'debug.frameCapture',
     'debug.gpuTimings',
   ],
+};
+
+/**
+ * F6-1: the web player (first export slice, plan f6-export.md): the editor's WebGPU renderer
+ * without the tools that need the editor or a live capture. Everything else is the same code.
+ * MIDI and iPhone plugins are unavailable (scripts import them, values stay at their defaults,
+ * 0030 §6); elements that read the capture run as they do with no input.
+ */
+const PLAYER_NO_CAPTURE = 'the web player has no live capture (no iPhone input)';
+const PLAYER_EDITOR_ONLY = 'editor-only tool, not part of the web player';
+const PLAYER_LACKS_FEATURES = [
+  'capture.background',
+  'capture.occlusion',
+  'debug.frameCapture',
+  'debug.gpuTimings',
+] as const;
+export const WEBGPU_PLAYER_PROFILE: TargetProfile = {
+  id: 'webgpu-player',
+  label: 'WebGPU (web player)',
+  shaderTarget: 'wgsl',
+  features: WEBGPU_PROFILE.features.filter(
+    (f) => !(PLAYER_LACKS_FEATURES as readonly string[]).includes(f),
+  ),
+  unavailable: {
+    'capture.background': PLAYER_NO_CAPTURE,
+    'capture.occlusion': PLAYER_NO_CAPTURE,
+    'debug.frameCapture': PLAYER_EDITOR_ONLY,
+    'debug.gpuTimings': PLAYER_EDITOR_ONLY,
+  },
+  unavailableModules: {
+    'render-riff/iphone': {
+      reason: 'the web player has no iPhone input; values stay at their defaults',
+      degrade: 'runs-without-input',
+    },
+    'render-riff/midi': {
+      reason: 'the web player has no MIDI input; values stay at their defaults',
+      degrade: 'runs-without-input',
+    },
+  },
 };
 
 const LANES_NEED_COMPUTE =
@@ -144,6 +196,7 @@ export const THREE_PROFILE: TargetProfile = {
 
 export const TARGET_PROFILES: readonly TargetProfile[] = [
   WEBGPU_PROFILE,
+  WEBGPU_PLAYER_PROFILE,
   WEBGL2_PALEGL_PROFILE,
   THREE_PROFILE,
 ];
