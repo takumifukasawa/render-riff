@@ -66,7 +66,7 @@ param の値は `定数 | {bind: "particle.age01"} | {expr: "<GLSL の式>"}`。
 ### P6 実行時
 
 - エフェクトをプロジェクトのファイル（`vfx/<name>.vfx.json`）に移す。シーンの `particles` コンポーネントはファイルを参照する。`lanes.config.json` と TS のハードコードは移行して無くす。
-- 作り直しはレーン全体を別に非同期で作り、revision で差し替える（G-S2）。失敗したら前のレーンを残す。param の現在値は `<module id>.<param>` で引き継ぐ。粒子を残せる条件は capacity、render の種類、Trails の `stripCount / points / eventCapacity`、`OutputMesh.mesh`、`OutputQuad.blend` が同じこと。
+- 作り直しはレーン全体を別に非同期で作り、revision で差し替える（G-S2）。失敗したら前のレーンを残す。param の現在値は `<module id>.<param>` で引き継ぐ。粒子を残せる条件は capacity、render の種類、Trails の `stripCount / points / eventCapacity`、`OutputMesh.mesh`、`OutputQuad.blend` が同じこと（2026-12-21 ユーザー: mesh と blend は条件から外す。描画のパイプラインだけを作り直す。0043 末尾）。
 - param スロット 64 の上限は `vfx.blocks` で見せ、超えたら数つきの検証エラーにする。codegen の param がスロットを使うのをやめるかは G0 で決める。
 - module を消したり改名したりして宙に浮いた timeline / MIDI の割り当ては、`vfx.apply` が警告で返す。
 

@@ -95,3 +95,5 @@
 - Param carry through the param registry: the lane's schema (`laneParamSchema`) is regenerated per revision, values are taken from the registry by `<module id>.<param>`, MIDI / timeline bindings move with the ids.
 - The probe's camera is zero (the draw rasterizes nothing); the draw cost of 1M quads is not in these numbers, and a lane with captures (spawn) was not swapped.
 - The keep rule: `OutputQuad.blend` and `OutputMesh.mesh` change only the render pipeline; the pool does not depend on them, so they could keep particles (P6 lists them as reset conditions). Left as a question for G1.
+
+- 2026-12-21 user decision (after G-S2): `OutputQuad.blend` and `OutputMesh.mesh` are removed from the particle-reset conditions; changing them rebuilds only the render pipelines and keeps the particles. Rejected: keep the plan's reset on those two (it would clear particles for a look-only change during a live set).
