@@ -1551,19 +1551,21 @@ function TimelineViewBody({
           nothing is selected, so a selection or a problem appearing mid-gesture never moves the
           lanes under the pointer */}
       {target && (
-        <div className="rr-tl-detail-bar" data-testid="timeline-detail-bar">
-          {!detail && (markerUi.detail ?? pinnedDetail)}
-          {detail && (
-            <TimelineDetail
-              detail={detail}
-              asset={asset}
-              target={target}
-              tpf={tpf}
-              report={report}
-              hint={hint}
-              numberEdit={numberEdit}
-            />
-          )}
+        <div className="rr-tl-detail-wrap">
+          <div className="rr-tl-detail-bar" data-testid="timeline-detail-bar">
+            {!detail && (markerUi.detail ?? pinnedDetail)}
+            {detail && (
+              <TimelineDetail
+                detail={detail}
+                asset={asset}
+                target={target}
+                tpf={tpf}
+                report={report}
+                hint={hint}
+                numberEdit={numberEdit}
+              />
+            )}
+          </div>
           {problem && (
             <Tooltip text={problem} ifTruncated>
               <span
