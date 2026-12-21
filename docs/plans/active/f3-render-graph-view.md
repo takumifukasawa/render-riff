@@ -75,6 +75,15 @@ r2（2026-12-21、レビュー）: r1 の主張をコードと照合し、revisi
 - 閉じているとき: 出力側は回った view ごとに `Map.set` 1 回。`graph.describe` は呼ばれず、HUD は変わらない。パスの GPU タイマーはもともと常に動いている（`RG/graph.ts:589`、動的解像度の入力でもある）ので、F3 のために増えない。Q-F38 で (b) を選ぶと、compute を持つパス 1 つにつき timestamp の書き込みが毎フレーム 1 回増える（閉じていても増える）。
 - 開いているとき: `graph.describe` が 2 Hz。40 パス・30 リソース・3 view で JSON は数 KB、組み立てはフレームの外（IPC の handler）で走る。描画は 4 Hz で時間の数字だけを差し替え、行と列は JSON が変わったときだけ作り直す。
 - 測り方: 閉じた状態で `graph.describe` が 1 回も呼ばれないことと HUD の形が変わらないことを vitest で確かめる。開いた状態の予算は `npm run measure:budget`（`scripts/measure-budget.mjs`）の行 a を、パネルを開いた回と閉じた回で比べ、interval p95 の差が 0.5 ms 以内（0011 #24）であること。パネルを開いて回す入口が `measure-budget.mjs` に無いので F3-7 で足す。
+- 測定結果（F3-7、2026-12-21、`node scripts/measure-budget.mjs --rows a,g --no-doc --no-build` を 5 回、各回で行 a（パネルを閉じる）→ 行 g（行 a と同じ構成 + Render Graph パネルを表示、`graph.describe` 2 Hz）の順。1920x1080、120 Hz、1 行 35 s = 5 s ウォームアップ + 30 s）。負荷は 4.1〜15 で、1 回目だけ高い（10.8〜15）。
+  - interval p95（ms）a / g: 10.00/10.10、10.10/10.10、10.10/10.10、10.10/10.10、10.10/10.10。差 g − a は +0.1、0、0、0、0（中央値 0.0、最大 +0.1。rAF の刻みが 0.1 ms 単位なので +0.1 は 1 刻み）。予算 0.5 ms（0011 #24）に対して最大 +0.1 ms。interval の中央値は全 10 行で 8.30 ms。3 vsync 以上の interval は全 10 行で 0。
+  - frame span p95（ms）a / g: 8.5/8.1、7.9/7.5、7.7/7.7、8.0/8.5、8.9/8.6。差 g − a の中央値 −0.3、範囲 −0.4〜+0.5（ばらつきの範囲内で、開いたことによる増加は読めない）。
+  - GPU busy p95（ms、レーンの compute + ポスト。参考）差 g − a: −0.004、−0.012、+0.012、+0.016、+0.045（中央値 +0.012）。
+  - editor 側（行 g のみ）: describe は 2.0 回/s（予定どおり）。editor ページの long task（50 ms 以上）は行 a / g とも 0 回、editor の rAF は 120.5〜120.8 回/s で差なし。
+  - compute タイマー（Q-F38 (b)）は行 a にも入っている（閉じていても常時）。F3-7 では (b) 追加前との差は測っていない。パスごとの GPU タイマーはもともと常時動いており、行 a の GPU busy p95 は 0.55〜0.66 ms（負荷 4.5 の 3 回は 0.56〜0.60）。
+  - 言える限界: このマシン・この構成（3 レーン + bloom + tonemap、40 前後のパス、3 view 以下）で、パネルを開いても interval p95 は +0.1 ms 以内（5 回中 4 回は差 0）、editor の long task は出ない。これ以上の view 数・パス数・低い負荷余裕では測っていない。行 s（baseline）は同じ実行に入れていないので、A6 の判定行としては使っていない（開閉の差だけを見る）。
+  - 閉じた状態の vitest: `host/graph-describe.test.ts`（回った view 1 つにつき `Map.set` 1 回、`graphToJSON` を呼ばない、HUD の項目が固定）と `host/engine-service.test.ts`（F3-2: HUD 4 tick、F3-7: 60 tick で describe を作らない、`hud.tick` の項目が全 tick で同じ）、`render-graph-view/store.test.ts`（非表示 / 閉じている間は要求を出さず HUD の購読を外す）。
+  - 測定の入口: `measure-budget.mjs` に行 g（opt-in、`--rows a,g`）を足した。Production レイアウトにして Window > Panels > Render Graph（`panel:render-graph`）を開き、行を抜けるときに Code タブへ戻して Show レイアウトに戻す。行ごとに editor の long task / rAF / describe 回数も出す。注意: シーンモニターのボタン（`monitor-scene`）は toolbar から無くなっているため行 c / m / o は開けずタイムアウトする（F3-7 以前から。開いているかの読み取りだけグラフから読むように直した）。
 
 ## MCP / コマンド
 
