@@ -61,6 +61,8 @@ export function createAppPanels(): PanelRegistry {
     // U08: the input (iPhone live / clip / none) with the clip playback (capture/SourcePanel.tsx)
     [P.source]: SourcePanel,
     [P.inspector]: slotPanel(P.inspector),
+    // the app / project settings (the global sections; settings/SettingsPanel.tsx, App-owned like the Inspector)
+    [P.settings]: slotPanel(P.settings),
     [P.console]: ConsolePanel,
     [P.developer]: slotPanel(P.developer),
     // TB7a: the read-only timeline of the main director (timeline/TimelinePanel.tsx)

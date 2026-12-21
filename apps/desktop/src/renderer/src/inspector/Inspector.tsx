@@ -90,7 +90,7 @@ export type InspectorProps = {
 /** TBR3a: Record for the inspector: active, the entity it records (the first selected), echoes. */
 type RecordView = { active: boolean; entity: string | null; echoes: readonly RecordEcho[] };
 
-type Ctx = { look: LookProps; scene: EditorSceneView | null; record?: RecordView };
+export type Ctx = { look: LookProps; scene: EditorSceneView | null; record?: RecordView };
 
 const NO_ECHOES: readonly RecordEcho[] = [];
 
@@ -318,50 +318,55 @@ function EntityEntityRow(p: { section: SectionSpec; rowKey: string; label: strin
   return ctx ? <EntityRow section={p.section} rowKey={p.rowKey} label={p.label} ctx={ctx} /> : null;
 }
 
-export function Inspector({ look, selection: own }: InspectorProps) {
-  const selection = useSelection(own);
-  const scene = useEditorScene();
-  const overrides = useEngineEvent('script.overrides');
-  // SB03: the project's component types come with `scripts.state` (editor-boot.ts registers them)
-  const scripts = useEngineEvent('scripts.state');
-  const sections = useMemo(
-    () => inspectorSections(selection, entitySectionsOf(scene, overrides, scripts)),
-    [selection, scene, overrides, scripts],
-  );
-  const [query, setQuery] = useState('');
-  const shown = useMemo(() => filterSections(sections, query), [sections, query]);
-  const state = useInspectorState();
-  const store = getInspectorStore();
+/** T415: the generated Lighting / Shadow rows read the stage-3 view's params (absent while closed). */
+export function useGlobalParams(): Readonly<Record<string, unknown>> | undefined {
   const tick = useEngineEvent('hud.tick');
-  // T415: the generated Lighting / Shadow rows read the stage-3 view's params (absent while closed)
   const enginePost = tick?.engine.post;
   const stage3Params = tick?.stage3?.params;
-  const post = useMemo(
+  return useMemo(
     () => (stage3Params ? { ...enginePost, ...stage3Params } : enginePost),
     [enginePost, stage3Params],
   );
+}
+
+/**
+ * The search field and the collapsible section list the Inspector and the Settings panel share
+ * (same rows, same remembered open state, same keywords search).
+ */
+export function SectionPanel(p: {
+  sections: readonly SectionSpec[];
+  ctx: Ctx;
+  slot: string;
+  searchLabel: string;
+  searchTestId: string;
+  emptyText: (query: string) => string;
+  header?: ReactNode;
+}) {
+  const [query, setQuery] = useState('');
+  const shown = useMemo(() => filterSections(p.sections, query), [p.sections, query]);
+  const state = useInspectorState();
+  const store = getInspectorStore();
+  const post = useGlobalParams();
   const searching = query.trim() !== '';
-  const record = useRecordView(selection);
-  const ctx: Ctx = { look, scene, record };
   return (
-    <div className="bg-vj-panel text-vj-panel-fg min-h-full text-xs" data-slot="inspector">
+    <div className="bg-vj-panel text-vj-panel-fg min-h-full text-xs" data-slot={p.slot}>
       <div className="bg-vj-panel border-vj-panel-border sticky top-0 z-10 border-b p-1.5">
         <InspectorKeyNotice />
         <TextField
           placeholder="Search"
-          aria-label="Search the inspector"
-          data-testid="inspector-search"
+          aria-label={p.searchLabel}
+          data-testid={p.searchTestId}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') setQuery('');
           }}
         />
-        <RecordRefusalNote selection={selection} />
+        {p.header}
       </div>
       {shown.length === 0 ? (
         <div className="text-vj-panel-fg-muted p-2" data-testid="inspector-empty">
-          {inspectorEmptyText(query, selection.length > 0)}
+          {p.emptyText(query)}
         </div>
       ) : (
         <div className="rr-columns">
@@ -375,11 +380,36 @@ export function Inspector({ look, selection: own }: InspectorProps) {
                 if (!searching) store.setOpen(s.id, !isSectionOpen(state, s.id));
               }}
               post={post}
-              ctx={ctx}
+              ctx={p.ctx}
             />
           ))}
         </div>
       )}
     </div>
+  );
+}
+
+export function Inspector({ look, selection: own }: InspectorProps) {
+  const selection = useSelection(own);
+  const scene = useEditorScene();
+  const overrides = useEngineEvent('script.overrides');
+  // SB03: the project's component types come with `scripts.state` (editor-boot.ts registers them)
+  const scripts = useEngineEvent('scripts.state');
+  const sections = useMemo(
+    () => inspectorSections(selection, entitySectionsOf(scene, overrides, scripts)),
+    [selection, scene, overrides, scripts],
+  );
+  const record = useRecordView(selection);
+  const ctx: Ctx = { look, scene, record };
+  return (
+    <SectionPanel
+      sections={sections}
+      ctx={ctx}
+      slot="inspector"
+      searchLabel="Search the inspector"
+      searchTestId="inspector-search"
+      emptyText={(q) => inspectorEmptyText(q, selection.length > 0)}
+      header={<RecordRefusalNote selection={selection} />}
+    />
   );
 }

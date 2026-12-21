@@ -6,7 +6,7 @@
 import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { activateTab, chooseOption, clearSelection } from './ui';
+import { activateTab, chooseOption, clearSelection, openSettings } from './ui';
 import { BASE_GLSL, UNDEFINED_VAR_GLSL, expect, test, type Hook } from './fixtures';
 
 test.describe.configure({ mode: 'serial' });
@@ -304,6 +304,7 @@ test('Project panel: LUTs are items that load as the grade LUT; the Recordings (
     await expect(lut.locator('svg[data-icon="lut"]')).toHaveCount(1);
 
     if (shot) await editor.screenshot({ path: join(shot, 'u05-project-lut.png') });
+    await openSettings(editor);
     await editor.getByTestId('inspector-post-volume-select').click();
     // PB04 (Q122): a double-click applies it to the selected Post Process Volume
     await lut.dblclick();

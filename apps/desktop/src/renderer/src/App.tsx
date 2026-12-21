@@ -30,6 +30,7 @@ import { execCommand } from './commands/registry';
 import { getWindowCommands, useCommand, useKeymap } from './commands/window-commands';
 import { DeveloperPanel } from './developer/DeveloperPanel';
 import { Inspector } from './inspector/Inspector';
+import { SettingsPanel } from './settings/SettingsPanel';
 import { ShowDeck } from './show/ShowDeck';
 import { createAppPanels, PanelSlotsContext } from './shell/app-panels';
 import { DockShell } from './shell/DockShell';
@@ -393,6 +394,15 @@ export function App() {
   };
   // V02: Show sizes (32 px targets) and no developer readouts in the code panel
   const show = ui.state?.active === 'show';
+  // U03: Inspector / Settings: the editor look controls (decision 0013)
+  const lookProps = {
+    look: look.look,
+    onEdit: look.editLook,
+    onStartFrom: look.startFrom,
+    saveProblem: look.saveProblem,
+    mode: look.mode,
+    onToggleLayout: runCommand('layout.toggle'),
+  };
   const slots = {
     // U04: the function tabs above the code (V01: the error strip is under the header), then the stage: code over the
     // image (overlay) or side by side (split, Cmd/Ctrl+Shift+L), with the capture bar under it (U03)
@@ -443,18 +453,8 @@ export function App() {
       />
     ),
     // U03: Post / Grade / Full pass / Render / Output / MIDI / Editor look (decision 0013)
-    [PANEL_IDS.inspector]: (
-      <Inspector
-        look={{
-          look: look.look,
-          onEdit: look.editLook,
-          onStartFrom: look.startFrom,
-          saveProblem: look.saveProblem,
-          mode: look.mode,
-          onToggleLayout: runCommand('layout.toggle'),
-        }}
-      />
-    ),
+    [PANEL_IDS.inspector]: <Inspector look={lookProps} />,
+    [PANEL_IDS.settings]: <SettingsPanel look={lookProps} />,
     // U06: the Show layout's performance deck (editor looks, MIDI faders, output state)
     [PANEL_IDS.showDeck]: <ShowDeck active={ui.state?.active === 'show'} />,
     // U03: capture debug, GPU timings, apply metrics, failure details (Production only)

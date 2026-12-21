@@ -4,7 +4,7 @@
 // `tonemapped` (display-linear), `encoded` (sRGB) and the bloom mips. CPU references:
 // @render-riff/render-graph/standard post-math (also covered by vitest).
 import { expect, test } from './fixtures';
-import { withDeveloper, withLayout } from './ui';
+import { withDeveloper, withLayout, withSettings } from './ui';
 import type { Page } from '@playwright/test';
 import { linearToSrgb } from '@render-riff/gpu-pass';
 import { tonemap, TONEMAP_MODES } from '@render-riff/render-graph/standard';
@@ -220,22 +220,24 @@ test('HUD: every full pass param is an inspector row (R404; U03: generated from 
 }) => {
   const { editor } = hook;
   // U06: the Inspector is in Production
-  await withLayout(editor, 'production', async () => {
-    // UI02: the kit Slider's typed value field
-    const p7 = editor.getByTestId('param-fullpass-p7-slider');
-    const typeP7 = async (text: string) => {
-      await p7.click();
-      await editor.keyboard.press('ControlOrMeta+a');
-      await editor.keyboard.type(text);
-      await editor.keyboard.press('Enter');
-    };
-    await typeP7('0.8');
-    await expect(p7).toHaveAttribute('aria-valuenow', '0.8');
-    await expect(p7).toHaveAttribute('aria-valuetext', '0.800'); // the step's precision
-    await typeP7('0');
-    await expect(p7).toHaveAttribute('aria-valuenow', '0');
-    await expect(p7).toHaveAttribute('aria-valuetext', '0.000');
-  });
+  await withLayout(editor, 'production', () =>
+    withSettings(editor, async () => {
+      // UI02: the kit Slider's typed value field
+      const p7 = editor.getByTestId('param-fullpass-p7-slider');
+      const typeP7 = async (text: string) => {
+        await p7.click();
+        await editor.keyboard.press('ControlOrMeta+a');
+        await editor.keyboard.type(text);
+        await editor.keyboard.press('Enter');
+      };
+      await typeP7('0.8');
+      await expect(p7).toHaveAttribute('aria-valuenow', '0.8');
+      await expect(p7).toHaveAttribute('aria-valuetext', '0.800'); // the step's precision
+      await typeP7('0');
+      await expect(p7).toHaveAttribute('aria-valuenow', '0');
+      await expect(p7).toHaveAttribute('aria-valuetext', '0.000');
+    }),
+  );
 });
 
 test('per-pass GPU timings are measured, not all 0 ms (P02)', async ({ hook }) => {

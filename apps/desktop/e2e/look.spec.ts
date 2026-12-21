@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, launchApp, test } from './fixtures';
-import { toLayout } from './ui';
+import { openSettings, toLayout } from './ui';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -53,6 +53,7 @@ test('a new project is Dense; edits show at once, land in project.json and survi
       const { editor } = first.hook;
       const root = first.hook.sketchRoot;
       await toLayout(editor, 'production');
+      await openSettings(editor);
       // Dense: 12 px, line background black at 0.8, dark outline; nothing stored yet
       await expect.poll(() => rootVar(editor, '--vj-font-size')).toBe('12px');
       expect(await rootVar(editor, '--vj-line-bg')).toBe('rgb(0 0 0 / 0.8)');
@@ -116,6 +117,7 @@ test('a new project is Dense; edits show at once, land in project.json and survi
       const { editor } = second.hook;
       const root = second.hook.sketchRoot;
       await toLayout(editor, 'production');
+      await openSettings(editor);
       await expect.poll(() => rootVar(editor, '--vj-font-size')).toBe('30px');
       expect(await rootVar(editor, '--vj-line-bg')).toBe('rgb(17 34 51 / 0.5)');
       await expect(editor.getByTestId('look-fontSize-slider')).toHaveAttribute(

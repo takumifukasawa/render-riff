@@ -125,6 +125,7 @@
       "name": "inspector",
       "paths": [
         "apps/desktop/src/renderer/src/inspector/**",
+        "apps/desktop/src/renderer/src/settings/**",
         "apps/desktop/src/renderer/src/developer/**"
       ],
       "specs": [

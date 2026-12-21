@@ -38,6 +38,9 @@ import { getAppSelection, setSelection } from '../selection/selection';
 import { useEditorScene } from '../scene/use-editor-scene';
 import { Button, NumberField, TextField, Tooltip } from '../kit';
 import { Note, Readout, Segmented, Toggle } from './controls';
+import { PANEL_IDS } from '../../../shared/panels';
+import { execCommand } from '../commands/registry';
+import { getWindowCommands } from '../commands/window-commands';
 import {
   ENABLED_KEYWORDS,
   registerComponentSection,
@@ -341,6 +344,12 @@ export function registerPostProcessSections(r: ComponentSectionRegistry<EntityRo
   });
 }
 
+/** Selecting from the Settings panel: bring the Inspector (which shows the selected volume) forward. */
+function selectInSettings(items: { kind: string; id: string }[]): void {
+  setSelection(getAppSelection(), items);
+  execCommand(getWindowCommands(), 'panel.show', { id: PANEL_IDS.inspector });
+}
+
 /**
  * The global "Post Process" section's row: which volume authors the look (the first enabled one
  * in hierarchy order) with Select, or "None (neutral post)" with Add.
@@ -358,7 +367,7 @@ export function PostVolumeShortcut() {
         <Button
           data-testid="inspector-post-volume-select"
           tip="Select the volume (its section edits the Post / Grade settings)"
-          onClick={() => setSelection(getAppSelection(), [{ kind: 'entity', id: winner.id }])}
+          onClick={() => selectInSettings([{ kind: 'entity', id: winner.id }])}
         >
           Select
         </Button>
@@ -376,7 +385,7 @@ export function PostVolumeShortcut() {
           tip="Add a Post Process Volume and select it"
           onClick={() => {
             const id = addEntity(view.store, preset.id, null);
-            if (id) setSelection(getAppSelection(), [{ kind: 'entity', id }]);
+            if (id) selectInSettings([{ kind: 'entity', id }]);
           }}
         >
           Add

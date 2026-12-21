@@ -26,7 +26,7 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import type { ReadResult } from '../src/renderer/src/host/graph-test-hook';
 import { expect, launchApp, test } from './fixtures';
-import { activateTab, toLayout } from './ui';
+import { activateTab, openInspector, openSettings, toLayout } from './ui';
 import { roleDataOf, rolePathOf, rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
@@ -242,6 +242,7 @@ test('T415 A4: directional shadow mask vs the CPU mask (IoU >= 0.9), castShadows
 
     // --- inspector: the generated Shadow section + the Light section's Cast shadows ---------------
     await toLayout(editor, 'production');
+    await openSettings(editor);
     const shadowOn = editor.getByTestId('param-shadow-enabled');
     await expect(editor.getByTestId('inspector-section-shadow')).toBeVisible();
     await expect(shadowOn).toHaveAttribute('aria-checked', 'true');
@@ -250,6 +251,7 @@ test('T415 A4: directional shadow mask vs the CPU mask (IoU >= 0.9), castShadows
     await expect(shadowOn).toHaveAttribute('aria-checked', 'false');
     await shadowOn.click();
     await expect.poll(async () => (await hook()).active).toBe(true);
+    await openInspector(editor);
     await activateTab(editor, 'Hierarchy');
     await editor.getByTestId('hierarchy-row-sun').click();
     const cast = editor.getByTestId('inspector-light-cast-shadows');

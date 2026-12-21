@@ -27,7 +27,7 @@ import {
   traceStart,
   traceStop,
 } from './frame-attribution';
-import { clearSelection, withLayout } from './ui';
+import { clearSelection, openSettings, withLayout } from './ui';
 import type { Page } from '@playwright/test';
 import { linearToSrgb, srgbToLinear } from '@render-riff/gpu-pass';
 import {
@@ -317,6 +317,7 @@ test('LUT: a .cube file loaded from the HUD path field is applied by strength', 
     await setPost(page, { 'fullpass.enabled': true, 'fullpass.mode': 'scene' });
     await apply(page, FULL, colorShader(0.25, 0.5, 0.75));
     // P401: the LUT file is the Post Process Volume's (a scene edit): select the volume
+    await openSettings(editor);
     await editor.getByTestId('inspector-post-volume-select').click();
     const input = editor.getByTestId('inspector-post-grade-lut-path');
     await input.fill('post/invert.cube');

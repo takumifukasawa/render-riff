@@ -31,7 +31,15 @@ import { discoveryFile, type ApiInstance } from '../src/main/api/discovery';
 import { rawClient } from './api-client';
 import { expect, launchApp, test, type Hook } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
-import { activateTab, addIphone, play, stopPlay, toLayout } from './ui';
+import {
+  activateTab,
+  addIphone,
+  openInspector,
+  openSettings,
+  play,
+  stopPlay,
+  toLayout,
+} from './ui';
 import { generateDemoClip } from '../../../packages/frame-format/tools/demo-clip';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook';
@@ -861,7 +869,8 @@ test('SC04: project.json disables the midi module: types gone, import diagnostic
     expect((await importDiagnostic())[0]).toMatchObject({ file: 'scripts/midi-user.ts' });
     expect((await importDiagnostic())[0]!.message).toMatch(/disabled/);
 
-    // the Inspector's Modules section (nothing selected): read-only, one line per module
+    // the Settings panel's Modules section: read-only, one line per module
+    await openSettings(editor);
     const line = editor.getByTestId('module-render-riff/midi');
     await expect(editor.getByTestId('inspector-section-modules')).toBeVisible({ timeout: 15_000 });
     if (!(await line.isVisible())) await editor.getByTestId('inspector-toggle-modules').click();
@@ -871,6 +880,7 @@ test('SC04: project.json disables the midi module: types gone, import diagnostic
       'data-state',
       'enabled',
     );
+    await openInspector(editor);
 
     // the entry removed: the next Play loads it again, the types are back
     await stopPlay(hook);

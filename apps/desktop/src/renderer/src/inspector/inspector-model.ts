@@ -199,11 +199,11 @@ export type SectionPlace = 'scene' | 'settings';
  * (not saved in the scene file); see the plan's "調べた結果".
  */
 export const SECTION_PLACE: Readonly<Record<string, SectionPlace>> = {
-  'post-volume': 'scene',
-  fullpass: 'scene',
-  lighting: 'scene',
-  shadow: 'scene',
-  sdf: 'scene',
+  'post-volume': 'settings',
+  fullpass: 'settings',
+  lighting: 'settings',
+  shadow: 'settings',
+  sdf: 'settings',
   output: 'settings',
   render: 'settings',
   midi: 'settings',
@@ -219,11 +219,6 @@ export function sceneSections(): SectionSpec[] {
 /** The global sections placed in the Settings panel, in the global order. */
 export function settingsSections(): SectionSpec[] {
   return allGlobalSections().filter((s) => SECTION_PLACE[s.id] === 'settings');
-}
-
-/** The global sections (no selection), in the order of decision 0013 (Production, right). */
-export function globalSections(): SectionSpec[] {
-  return allGlobalSections();
 }
 
 /** Every global section from one definition, in the order of decision 0013. */
@@ -327,20 +322,23 @@ export function selectionSections(
 
 /**
  * What the inspector shows (decision 0034): the selection's sections only while something is
- * selected (search included), the global sections when nothing is.
+ * selected (search included); with nothing selected, the Scene sections (none now: every global
+ * section is in the Settings panel, settings/SettingsPanel.tsx).
  */
 export function inspectorSections(
   items: readonly SelectionItem[],
   sectionsOf?: SelectionSectionsOf,
 ): SectionSpec[] {
-  return items.length > 0 ? selectionSections(items, sectionsOf) : globalSections();
+  return items.length > 0 ? selectionSections(items, sectionsOf) : sceneSections();
 }
 
 /** The line shown when no section is listed: a search with no hit, or a selection without sections. */
 export function inspectorEmptyText(query: string, hasSelection: boolean): string {
   const q = query.trim();
   if (q !== '') return `Nothing matches “${q}”`;
-  return hasSelection ? 'Nothing to edit for this item. Press Esc for scene settings.' : '';
+  return hasSelection
+    ? 'Nothing to edit for this item.'
+    : 'Select an item in the Hierarchy. Settings are in Window > Panels > Settings.';
 }
 
 const norm = (s: string) => s.toLowerCase().trim();

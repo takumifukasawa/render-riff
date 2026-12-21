@@ -4,7 +4,7 @@
 import type { ElectronApplication } from '@playwright/test';
 import { FULLSCREEN_PLAYWRIGHT } from '../src/shared/fullscreen-key';
 import { expect, test } from './fixtures';
-import { chooseOption, expectSelected, toLayout } from './ui';
+import { chooseOption, expectSelected, openSettings, toLayout } from './ui';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -38,6 +38,7 @@ test('background mode: sending the output to a display keeps the window off-scre
   expect(await outputState(app)).toMatchObject({ off: true, focused: false, onTop: false });
 
   // the operator panel lists the displays by label + size
+  await openSettings(editor);
   const select = editor.getByTestId('placement-select');
   await expect(select).toBeVisible();
   await select.click();
@@ -85,6 +86,7 @@ test('background mode: the manual fullscreen toggle keeps the window off-screen 
   hook,
 }) => {
   const { editor, app, page } = hook;
+  await openSettings(editor);
   const button = editor.getByTestId('placement-fullscreen');
   await expect(button).toBeVisible();
   await expect(button).toHaveAttribute('aria-pressed', 'false');

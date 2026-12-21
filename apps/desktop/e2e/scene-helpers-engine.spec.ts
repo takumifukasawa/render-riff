@@ -16,7 +16,7 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
-import { activateTab, toLayout } from './ui';
+import { activateTab, toLayout, withSettings } from './ui';
 import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 import type { JsonObject } from '@render-riff/scene';
 
@@ -112,7 +112,7 @@ test('SV02b: engine-drawn light helpers in the Scene view only, depth-tested, Gi
     await expect(editor.getByTestId('scene-view')).toHaveAttribute('data-status', 'live', {
       timeout: 30_000,
     });
-    await editor.getByTestId('monitor-scene-rate-1').click();
+    await withSettings(editor, () => editor.getByTestId('monitor-scene-rate-1').click());
 
     // a point light with a 1 m range, selected (its range circles are drawn only when selected)
     const at: Vec3 = [0.4, 0.6, 0.4];
@@ -252,7 +252,7 @@ test('SV02h / SV02f: engine-drawn frustum lines, far side capped, no plane fills
     await expect(editor.getByTestId('scene-view')).toHaveAttribute('data-status', 'live', {
       timeout: 30_000,
     });
-    await editor.getByTestId('monitor-scene-rate-1').click();
+    await withSettings(editor, () => editor.getByTestId('monitor-scene-rate-1').click());
 
     // the Scene view behind and above a virtual camera that looks down -Z with a 500 m far clip
     const camAt: Vec3 = [0, 3, 0];
