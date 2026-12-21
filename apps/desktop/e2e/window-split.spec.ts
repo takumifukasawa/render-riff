@@ -433,7 +433,7 @@ test('reloading the output restores it from last-good; the editor links to the n
     await openSettings(editor);
     await editor.getByTestId('inspector-post-volume-select').click();
     await expect(editor.getByTestId('inspector-post-bloom-enabled')).toHaveAttribute(
-      'aria-pressed',
+      'aria-checked',
       'true',
     );
     await expect(editor.getByTestId('inspector-post-bloom-enabled-live')).toHaveCount(1);
