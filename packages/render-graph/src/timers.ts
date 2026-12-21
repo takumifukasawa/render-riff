@@ -166,6 +166,57 @@ export function markTimer(t: PassTimers, encoder: GPUCommandEncoder, label: stri
   t.labels.push(label);
 }
 
+/**
+ * E2EFIX: times one compute node as `label` with timestamps on its own compute passes (begin of the
+ * first, end of the last) instead of marker dispatches around it. F3-1 first put marker passes
+ * next to the compute nodes; on Apple GPUs that scrambled every later stamp of the frame (negative
+ * and lumped intervals, the cost of `game/sdf-objects` read on another pass). A pass that brings its
+ * own `timestampWrites` is left alone; a node whose first pass does gets no GPU time.
+ */
+export function timedComputeEncoder(
+  t: PassTimers,
+  encoder: GPUCommandEncoder,
+  label: string,
+): GPUCommandEncoder {
+  if (!t.active || !t.querySet) return encoder;
+  let end = -1;
+  let skip = false;
+  const beginComputePass = (d: GPUComputePassDescriptor = {}) => {
+    if (skip || d.timestampWrites) {
+      if (end < 0) skip = true;
+      return encoder.beginComputePass(d);
+    }
+    if (end < 0) {
+      if (t.labels.length + 2 > t.capacity) {
+        skip = true;
+        return encoder.beginComputePass(d);
+      }
+      const begin = t.labels.length;
+      end = begin + 1;
+      t.labels.push(null, label);
+      return encoder.beginComputePass({
+        ...d,
+        timestampWrites: {
+          querySet: t.querySet!,
+          beginningOfPassWriteIndex: begin,
+          endOfPassWriteIndex: end,
+        },
+      });
+    }
+    return encoder.beginComputePass({
+      ...d,
+      timestampWrites: { querySet: t.querySet!, endOfPassWriteIndex: end },
+    });
+  };
+  return new Proxy(encoder, {
+    get(target, key) {
+      if (key === 'beginComputePass') return beginComputePass;
+      const v = Reflect.get(target, key, target) as unknown;
+      return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+    },
+  });
+}
+
 export function recordTimerCpu(t: PassTimers, label: string, ms: number): void {
   let s = t.cpu.get(label);
   if (!s) t.cpu.set(label, (s = createStat(t.window)));

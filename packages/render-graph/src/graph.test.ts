@@ -516,10 +516,21 @@ describe('compute GPU timers (F3-1, Q-F38 b)', () => {
   it('times each compute pass as compute/<pass>, before the views and apart from <view>/<pass>', async () => {
     const { device, g } = build(['timestamp-query'], true);
     const enc = fakeEncoder();
+    const writes: (GPUComputePassTimestampWrites | undefined)[] = [];
+    const begin = enc.beginComputePass.bind(enc);
+    enc.beginComputePass = (d?: GPUComputePassDescriptor) => {
+      if (d?.label === 'sim') writes.push(d.timestampWrites);
+      return begin(d);
+    };
     executeGraph(g, enc, [game, scene], frame);
     const calls = enc.log.calls.filter((c) => c === MARKER || c === 'compute sim');
-    // start marker, the compute pass, its end marker; then per view: start + one per pass
-    expect(calls).toEqual([MARKER, 'compute sim', MARKER, ...Array(6).fill(MARKER)]);
+    // E2EFIX: no marker dispatch around the compute node (extra marker passes next to the compute
+    // nodes scrambled every later stamp on Apple GPUs): its own pass carries the begin / end
+    // stamps; then per view: start + one per pass
+    expect(calls).toEqual(['compute sim', ...Array(6).fill(MARKER)]);
+    expect(writes).toEqual([
+      { querySet: expect.anything(), beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 },
+    ]);
     expect(g.timers_!.due).toEqual([
       null,
       'compute/sim',
@@ -556,6 +567,57 @@ describe('compute GPU timers (F3-1, Q-F38 b)', () => {
     executeGraph(g, enc, [game], frame);
     expect(enc.log.calls.filter((c) => c === MARKER)).toEqual([]);
     expect(graphTimings(g).passes['compute/sim']?.gpuMs ?? null).toBeNull();
+  });
+
+  it('leaves a compute pass that has its own timestamp writes alone (no compute/<pass> GPU time)', () => {
+    const device = fakeDevice(['timestamp-query']);
+    const g = createRenderGraph({ device, log: silent });
+    addGraphPass(g, pass('draw', 'opaque'));
+    const own = { querySet: {} as GPUQuerySet, beginningOfPassWriteIndex: 0 };
+    let seen: unknown = null;
+    addGraphPass(g, {
+      name: 'sim',
+      queue: 'opaque',
+      compute: (e) => e.beginComputePass({ label: 'sim', timestampWrites: own }).end(),
+      encode: () => {},
+    });
+    const enc = fakeEncoder();
+    const begin = enc.beginComputePass.bind(enc);
+    enc.beginComputePass = (d?: GPUComputePassDescriptor) => {
+      if (d?.label === 'sim') seen = d.timestampWrites;
+      return begin(d);
+    };
+    executeGraph(g, enc, [game], frame);
+    expect(seen).toBe(own);
+    expect(g.timers_!.due).toEqual([null, 'game/draw', 'game/sim']);
+  });
+
+  it('times a compute node with several passes from the first begin to the last end', () => {
+    const device = fakeDevice(['timestamp-query']);
+    const g = createRenderGraph({ device, log: silent });
+    addGraphPass(g, pass('draw', 'opaque'));
+    addGraphPass(g, {
+      name: 'sim',
+      queue: 'opaque',
+      compute: (e) => {
+        e.beginComputePass({ label: 'sim' }).end();
+        e.beginComputePass({ label: 'sim' }).end();
+      },
+      encode: () => {},
+    });
+    const enc = fakeEncoder();
+    const writes: (GPUComputePassTimestampWrites | undefined)[] = [];
+    const begin = enc.beginComputePass.bind(enc);
+    enc.beginComputePass = (d?: GPUComputePassDescriptor) => {
+      if (d?.label === 'sim') writes.push(d.timestampWrites);
+      return begin(d);
+    };
+    executeGraph(g, enc, [game], frame);
+    expect(writes.map((w) => [w?.beginningOfPassWriteIndex, w?.endOfPassWriteIndex])).toEqual([
+      [0, 1],
+      [undefined, 1],
+    ]);
+    expect(g.timers_!.due).toEqual([null, 'compute/sim', null, 'game/draw', 'game/sim']);
   });
 
   it('skips the compute markers of a pass no view runs', () => {
