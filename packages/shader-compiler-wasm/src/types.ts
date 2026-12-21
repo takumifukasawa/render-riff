@@ -217,8 +217,71 @@ export interface ShaderCompiler {
    * limits differ): unit tests use it to catch syntax / reserved-word / type errors early.
    */
   validateWgsl(src: string): WgslCheck;
+  /**
+   * G0c (decision 0043 "Custom module file"): compile a custom VFX module file (`rr-module`
+   * declaration comment + GLSL) to WGSL functions for a lane kernel. Errors are diagnostics.
+   */
+  compileVfxModule(id: string, src: string): VfxModuleResult;
   /** G-S1 spike (decision 0043 "G-S1 result"): a custom VFX module as WGSL functions (optional: mocks omit it). */
   compileVfxModuleSpike?(id: string, src: string): VfxModuleSpikeResult;
+}
+
+export type VfxValueType = 'float' | 'vec2' | 'vec3' | 'vec4' | 'int' | 'bool';
+
+/** A declared param of a custom VFX module. */
+export interface VfxModuleParam {
+  name: string;
+  type: VfxValueType;
+  /** One number per component; `bool` is 0 / 1. */
+  default: number[];
+  min: number | null;
+  max: number | null;
+  unit: string | null;
+  doc: string;
+}
+
+/** The module file's `rr-module` declaration. */
+export interface VfxModuleDeclaration {
+  doc: string | null;
+  /** `particle.<member>`, `particle.<user alias>`, `local.<name>`. */
+  reads: string[];
+  writes: string[];
+  /** In declaration order. */
+  params: VfxModuleParam[];
+  /** `[alias, swizzle of particle.user]` in declaration order. */
+  user: [string, string][];
+}
+
+/** An argument of `module` after `(particle, ctx, time, deltaTime)`, in call order. */
+export interface VfxModuleArg {
+  name: string;
+  kind: 'param' | 'local';
+  type: VfxValueType;
+  /** A written local: the kernel passes `&local_<name>`. */
+  byPointer: boolean;
+}
+
+/** A `compileVfxModule` diagnostic. `location.fragmentId` is `'module'` (bytes are file offsets). */
+export interface VfxModuleDiagnostic extends Diagnostic {
+  /** 1-based line in the module file; `null` when not located in the file. */
+  line: number | null;
+}
+
+/**
+ * G0c: `wgsl` = `vm_<id>_*` WGSL items for a kernel that declares `Particle`, `Ctx`, `vfxPcg`
+ * and `ctxRand`; the kernel calls `<entry>(&pt, &ctx, time, deltaTime, <args>)`. `map` indexes
+ * `wgsl` and points into the module file.
+ */
+export interface VfxModuleResult {
+  ok: boolean;
+  wgsl: string | null;
+  /** WGSL name of `module` (`vm_<id>_module`). */
+  entry: string;
+  /** `null` when the declaration did not parse. */
+  declaration: VfxModuleDeclaration | null;
+  args: VfxModuleArg[];
+  map: MapEntry[];
+  diagnostics: VfxModuleDiagnostic[];
 }
 
 /** G-S1 spike: `wgsl` = prefixed WGSL items to splice into a lane kernel declaring `Particle`. */

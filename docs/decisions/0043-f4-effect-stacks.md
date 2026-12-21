@@ -66,6 +66,38 @@
 
 **For G0b / G1** (not done in the spike): the interface comes from the entry's signature today; #5's header declaration (reads / writes / params with doc and unit) has to be parsed, and the declared writes can be checked against the IR (which `Particle` members the module stores). Modules need the kernel's `ctx` (random numbers) and `local.*` / `particle.user` attributes; params other than `float`; the WGSL -> GLSL map shifted by the splice offset (runtime WGSL errors are not located yet); `codegen.ts` emits the call instead of the spike's text splice.
 
+## Custom module file (G0c, 2026-12-22): the `rr-module` declaration and the entry
+
+Q-G2 (a): the declaration is one JSON object in the file's leading block comment. Compiler: `crates/shader-compiler/src/vfx_module.rs` (wasm `compileVfxModule`, TS `VfxModuleResult` in `packages/shader-compiler-wasm/src/types.ts`); the module's doc comment is the reference, this is the summary.
+
+```glsl
+/* rr-module
+{
+  "doc": "Curl-like swirl.",
+  "reads": ["particle.position", "particle.velocity", "local.uv"],
+  "writes": ["particle.velocity", "particle.heat"],
+  "user": {"heat": "x"},
+  "params": {
+    "strength": {"type": "float", "default": 1, "unit": "m/s^2", "doc": "Swirl strength.", "min": 0}
+  }
+}
+*/
+void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime, float strength, vec2 uv) {
+    particle.velocity.xyz += vec3(uv, 1.0) * strength * deltaTime;
+    particle.heat += ctxRand(ctx) * deltaTime;
+}
+```
+
+- The file starts with the comment (leading whitespace allowed); the text after `/*` is `rr-module` and one JSON object. Unknown keys are errors.
+- `reads`, `writes` (required, may be empty): attribute names `particle.<position|velocity|color|attrib|user>`, `particle.<user alias>`, `local.<name>`.
+- `params` (optional): `name -> {type, default, doc, unit?, min?, max?}`. `type` is `float | vec2 | vec3 | vec4 | int | bool`; `default` is a number (an integer for `int`), `true` / `false`, or an array of N numbers for `vecN`; `doc` is required.
+- `user` (optional): aliases of the spare `particle.user` vec4, `alias -> swizzle` (`"x"`, `"yzw"`; no overlap). In GLSL `particle.<alias>` (a `#define <alias> user.<swizzle>`); a store through an alias counts as a write of `particle.user`.
+- `doc` (optional): what the module does.
+- Entry: `void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime, <args>)`. Each extra argument is a declared param (by value, the declared type) or a declared `local.<name>` of the same name (by value when only read, `inout` / `out` when in `writes`); any order, the result's `args` is the call order. `ctxRand(ctx)` is the kernel's random stream.
+- Checks, each located at a line of the module file: the declaration (at its JSON line), the signature against the declaration (at `module`), every `Particle` member the module stores (directly, through a helper's `inout` argument, or through an alias) against `writes` (at the store or the call), no buffers / uniforms / shared memory, no atomics.
+- Output: user items renamed `vm_<id>_*`; host items (`Particle`, `Ctx`, `vfxPcg`, `ctxRand`) cut off; the kernel calls `vm_<id>_module(&pt, &ctx, lane.time, lane.dt, <args>)`. The kernel's `Particle` must have a `user: vec4f` member before a module that touches `particle.user` is spliced (the 64 B layout has none yet; G0b / G2a). `map` is the WGSL -> GLSL map in the cut WGSL's coordinates, pointing into the file (G2a adds the splice offset).
+- Warm wasm compile of one module: 0.23 ms (vitest, 2026-12-22; G-S1's spike 0.11 ms without the map and the declaration).
+
 ## G-S2 result (2026-12-21): a whole lane rebuilt with create*PipelineAsync and swapped by revision; no frame-time peak
 
 **Works.** `createLaneGpuAsync` (`packages/vfx/src/gpu/lane-gpu.ts`, spike, not on the app's paths) builds every compute pipeline of a lane (prepare, finalize, post with the G-S1 module spliced, spawn) and its transparent render pipeline with `createComputePipelineAsync` / `createRenderPipelineAsync`, each through `buildPipeline` (error scopes + compilation info). The lane goes into a `RevisionSlot<LaneGpu>` (the bookkeeping the update-kernel hot swap already uses: latest wins, a failed build never reaches the slot); the frame loop promotes it at the frame boundary and retires the old lane after `onSubmittedWorkDone`. When `keepParticlesGs2` allows, the new lane adopts the old lane's pool (particles, counters, draw args, dead / alive lists); the pool position (current alive list, frame counter) is taken at the swap (`takeOverLaneGpu`), not at build start, because the old lane keeps simulating while the new one compiles. Param values are carried by `<module id>.<param>` (`carryParamsGs2`, slots may move). Pure parts: `packages/vfx/src/spike/gs2-lane-swap.ts` (vitest); GPU: `host/vfx-lane-swap-probe.ts` + `e2e/gs2-lane-swap.spec.ts` (`graph.vfxLaneSwapProbe`).

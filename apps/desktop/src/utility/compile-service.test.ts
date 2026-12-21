@@ -26,6 +26,9 @@ describe('createCompileService (fake compiler)', () => {
       validateWgsl: () => {
         throw new Error('unused');
       },
+      compileVfxModule: () => {
+        throw new Error('unused');
+      },
     }));
     svc.handle({ id: 1, fragmentId: 'acceleration', code: 'a' });
     svc.handle({ id: 2, fragmentId: 'update', code: 'b' });
@@ -66,6 +69,9 @@ describe('createCompileService (fake compiler)', () => {
       validateWgsl: () => {
         throw new Error('unused');
       },
+      compileVfxModule: () => {
+        throw new Error('unused');
+      },
     }));
     const svc = createCompileService(load);
     for (let i = 0; i < 25; i++) {
@@ -94,6 +100,9 @@ describe('createCompileService (fake compiler)', () => {
         throw new Error('unused');
       },
       validateWgsl: () => {
+        throw new Error('unused');
+      },
+      compileVfxModule: () => {
         throw new Error('unused');
       },
     }));
