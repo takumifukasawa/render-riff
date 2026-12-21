@@ -48,6 +48,7 @@ import {
   type SnapshotCandidate,
   type SnapshotScratch,
 } from './capture';
+import { activeRectOf, activeSizeOf, isFullRect, type ActiveRect } from './dyn-res';
 import { DEFAULT_QUEUES } from './queues';
 import { readTexture, type Readback, type Region } from './readback';
 import {
@@ -210,6 +211,11 @@ export type RenderGraph<V = unknown> = {
   readonly frameSpan: FrameSpan;
   /** Handles allocated in the last execute, by view. */
   readonly lastHandles: Map<string, Map<string, TextureHandle | BufferHandle>>;
+  /** T419b: the active rect and render size of each view in the last execute (debug tap crop). */
+  readonly lastActive?: Map<
+    string,
+    { active: ActiveRect; size: { width: number; height: number } }
+  >;
   readonly opts: RenderGraphOptions;
   /** D401: a requested frame capture (null = none: the only per-frame cost of capturing). */
   capture_: PendingCapture | null;
@@ -230,6 +236,7 @@ export function createRenderGraph<V = unknown>(opts: RenderGraphOptions = {}): R
     timers_: null,
     frameSpan: createFrameSpan(opts.timerWindow ?? 16),
     lastHandles: new Map<string, Map<string, TextureHandle | BufferHandle>>(),
+    lastActive: new Map(),
     opts,
     capture_: null,
     recording_: null,
@@ -523,11 +530,12 @@ export function executeGraph<V = unknown>(
     const plan = plans[vi]!.filter((p) => !skipped.has(p));
     const size = renderSize(v);
     const activeRect = viewActiveRect(v);
+    g.lastActive?.set(v.name, { active: activeRect, size });
     const used = new Set<string>();
     for (const p of plan) for (const n of [...(p.reads ?? []), ...(p.writes ?? [])]) used.add(n);
     const handles = allocateHandles(g, v, size, used);
     const capturing = cap !== null && v.name === cap.view;
-    if (capturing) planCapture(g, cap, plan, handles, size);
+    if (capturing) planCapture(g, cap, plan, handles, size, activeRect);
     const ctxFor = (p: GraphPass<V>): PassContext<V> => {
       const allowed = new Set([...(p.reads ?? []), ...(p.writes ?? [])]);
       const get = (n: string) => {
@@ -704,6 +712,7 @@ function planCapture<V>(
   plan: readonly GraphPass<V>[],
   handles: Map<string, TextureHandle | BufferHandle>,
   size: { width: number; height: number },
+  active: ActiveRect = activeRectOf(size),
 ): void {
   cap.renderSize = { ...size };
   cap.viewNames = captureViewNames(handles);
@@ -727,8 +736,16 @@ function planCapture<V>(
         cap.skipped.push({ pass: p.name, resource: t, reason: refusal ?? 'buffer' });
         return;
       }
+      const crop = activeCrop(g.decls.get(t), h, active, size);
       const c = snapshotCandidate(
-        { pass: p.name, resource: t, srcWidth: h.width, srcHeight: h.height, main: i === 0 },
+        {
+          pass: p.name,
+          resource: t,
+          srcWidth: h.width,
+          srcHeight: h.height,
+          main: i === 0,
+          ...(crop ? { cropWidth: crop.width, cropHeight: crop.height } : {}),
+        },
         cap.height,
       );
       list.push(c);
@@ -737,6 +754,21 @@ function planCapture<V>(
     if (list.length) cap.candidates.set(p.name, list);
   }
   cap.budget = createSnapshotBudget(all, cap.maxBytes);
+}
+
+/**
+ * T419b: the part of a view-relative texture the view drew into (its active rect at the
+ * texture's scale); null = the whole texture (full rect, or an absolute-size texture).
+ */
+export function activeCrop(
+  decl: ResourceDecl | undefined,
+  h: { width: number; height: number },
+  active: ActiveRect,
+  size: { width: number; height: number },
+): { width: number; height: number } | null {
+  if (decl?.kind === 'texture' && decl.size && !('scale' in decl.size)) return null;
+  if (isFullRect(active, size)) return null;
+  return activeSizeOf(active, size, h);
 }
 
 /** The pass's planned snapshots into staging buffers. True when any was recorded. */
@@ -1001,7 +1033,18 @@ export async function readbackGraphTexture<V = unknown>(
   if (!h)
     throw new Error(`debug tap: ${view}/${name} was not allocated (no pass of the view uses it)`);
   if (h.kind !== 'texture') throw new Error(`debug tap: ${name} is a buffer`);
-  return readTexture(requireGraphDevice(g), h.texture, region);
+  // T419b: without an explicit region only the active rect is read back
+  const last = g.lastActive?.get(view);
+  const crop =
+    last &&
+    (region?.mip ?? 0) === 0 &&
+    region?.x === undefined &&
+    region?.y === undefined &&
+    region?.width === undefined &&
+    region?.height === undefined
+      ? activeCrop(g.decls.get(name), h, last.active, last.size)
+      : null;
+  return readTexture(requireGraphDevice(g), h.texture, crop ? { ...region, ...crop } : region);
 }
 
 export function graphTimings<V>(g: RenderGraph<V>): GraphTimings {

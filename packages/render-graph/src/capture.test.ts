@@ -1,3 +1,5 @@
+import { activeRectOf } from './dyn-res';
+import { activeCrop } from './graph';
 import { describe, expect, it } from 'vitest';
 import {
   CAPTURE_MAX_BYTES,
@@ -307,6 +309,66 @@ describe('graph frame capture', () => {
     (device.queue as unknown as { flushDone(): void }).flushDone();
     return enc;
   };
+
+  it('T419b: reads back only the active rect of the view (256x144 at 0.5 -> 128x72)', async () => {
+    const small = (activeScale?: number): View => ({
+      ...view,
+      resolution: { width: 256, height: 144 },
+      ...(activeScale ? { activeScale } : {}),
+    });
+    const sizes = async (v: View) => {
+      const { g, device } = graph();
+      const p = requestGraphCapture(g, { view: 'game' });
+      run(g, device, [v]);
+      await p;
+      return device.log.calls
+        .filter((x) => x.startsWith('copyTextureToBuffer'))
+        .map((x) => x.split(' ').pop());
+    };
+    const full = await sizes(small());
+    expect(full.length).toBeGreaterThan(0);
+    expect(new Set(full)).toEqual(new Set(['256x144']));
+    const half = await sizes(small(0.5));
+    expect(half.length).toBe(full.length);
+    expect(new Set(half)).toEqual(new Set(['128x72']));
+  });
+
+  it('T419b: activeCrop: null for the full rect and absolute-size textures', () => {
+    const size = { width: 256, height: 144 };
+    const tex = { kind: 'texture', name: 't' } as const;
+    expect(activeCrop(tex, size, activeRectOf(size), size)).toBeNull();
+    expect(activeCrop(tex, size, activeRectOf(size, 0.5), size)).toEqual({
+      width: 128,
+      height: 72,
+    });
+    expect(
+      activeCrop(
+        { ...tex, size: { scale: 0.5 } },
+        { width: 128, height: 72 },
+        activeRectOf(size, 0.5),
+        size,
+      ),
+    ).toEqual({ width: 64, height: 36 });
+    expect(
+      activeCrop(
+        { ...tex, size: { width: 2048, height: 2048 } },
+        { width: 2048, height: 2048 },
+        activeRectOf(size, 0.5),
+        size,
+      ),
+    ).toBeNull();
+    expect(
+      snapshotCandidate({
+        pass: 'p',
+        resource: 't',
+        srcWidth: 256,
+        srcHeight: 144,
+        main: true,
+        cropWidth: 128,
+        cropHeight: 72,
+      }),
+    ).toMatchObject({ width: 128, height: 72 });
+  });
 
   it('zero cost when not capturing: passes get the real encoder, nothing is snapshot', () => {
     const { g, device, seen } = graph();

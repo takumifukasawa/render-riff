@@ -5,6 +5,8 @@
 
 export interface FakeLog {
   calls: string[];
+  /** T419b: `setViewport` / `setScissorRect` of render passes (`viewport WxH` / `scissor WxH`). */
+  viewports?: string[];
 }
 
 export function fakeTexture(
@@ -105,7 +107,10 @@ export function fakeEncoder(log: FakeLog = { calls: [] }): GPUCommandEncoder & {
       end: () => {},
       setPipeline: () => {},
       setBindGroup: () => {},
-      setViewport: () => {},
+      setViewport: (_x: number, _y: number, w: number, h: number) =>
+        (log.viewports ??= []).push(`viewport ${w}x${h}`),
+      setScissorRect: (_x: number, _y: number, w: number, h: number) =>
+        (log.viewports ??= []).push(`scissor ${w}x${h}`),
       draw: (v: number, i = 1) => log.calls.push(`draw ${v}x${i}`),
       drawIndexed: (v: number, i = 1) => log.calls.push(`drawIndexed ${v}x${i}`),
       drawIndirect: () => log.calls.push('drawIndirect'),
