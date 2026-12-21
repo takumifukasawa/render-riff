@@ -22,6 +22,7 @@ import {
   setRenderResolutionRenderHost,
   setDynamicResolutionRenderHost,
   DYN_RES_APPLIED,
+  dynResBudgetMs,
   dynResScaleRenderHost,
   setDynResGpuMsForTestRenderHost,
   resetFailedPassesRenderHost,
@@ -662,6 +663,16 @@ describe('RenderHost render graph (T404)', () => {
 });
 
 describe('dynamic resolution (T419a)', () => {
+  it('T419R: the budget is the host TimeSkipper target (real display interval x host divisor) x the view divisor', () => {
+    // 60 Hz display, host every 2nd interval -> 33.3 ms, not a fixed 16.7 ms
+    expect(dynResBudgetMs({ intervalMs: 1000 / 60, divisor: 2 }, 1)).toBeCloseTo(1000 / 30, 6);
+    // 120 Hz display at full rate -> 8.3 ms
+    expect(dynResBudgetMs({ intervalMs: 1000 / 120, divisor: 1 }, 1)).toBeCloseTo(1000 / 120, 6);
+    // a view rendering every 2nd host frame doubles it
+    expect(dynResBudgetMs({ intervalMs: 1000 / 60, divisor: 1 }, 2)).toBeCloseTo(1000 / 30, 6);
+    expect(dynResBudgetMs({ intervalMs: 1000 / 60, divisor: 1 }, 0)).toBeCloseTo(1000 / 60, 6);
+  });
+
   async function withViews() {
     const { g, f, host } = setup();
     await acquireDeviceRenderHost(host);

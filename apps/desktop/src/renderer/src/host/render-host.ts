@@ -104,6 +104,7 @@ import {
   execTimeSkipper,
   restartTimeSkipper,
   setTimeSkipperDivisor,
+  timeSkipperTargetMs,
   type TimeSkipper,
 } from './time-skipper';
 
@@ -220,9 +221,16 @@ export interface HostDynResStats {
  * size) follows it (T419c). Off (`render.dynamicResolution` false) = scale 1 = unchanged picture.
  */
 export const DYN_RES_APPLIED = true;
-/** GPU budget of one rendered frame (ms): 60 Hz x the host's rate divisor. */
-export function dynResBudgetMs(divisor: number): number {
-  return (1000 / 60) * Math.max(1, divisor);
+/**
+ * GPU budget of one rendered frame of a view (ms): the host TimeSkipper's target interval (the
+ * measured display interval x the host's rate divisor, decision 0011 #12 / #13) x the view's own
+ * divisor (T419R: not a fixed 60 Hz).
+ */
+export function dynResBudgetMs(
+  skipper: Pick<TimeSkipper, 'intervalMs' | 'divisor'>,
+  viewDivisor: number,
+): number {
+  return timeSkipperTargetMs(skipper) * Math.max(1, viewDivisor);
 }
 
 export type RecoveryState = 'ok' | 'recovering' | 'failed';
@@ -891,7 +899,7 @@ function stepDynResRenderHost(self: RenderHost, v: HostView): number {
   const next = stepDynRes(
     self.dynRes.get(v.name) ?? createDynRes(),
     gpuMs,
-    dynResBudgetMs(v.divisor ?? 1),
+    dynResBudgetMs(self.skipper, v.divisor ?? 1),
   );
   self.dynRes.set(v.name, next);
   return scale;

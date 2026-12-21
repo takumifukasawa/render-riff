@@ -11,6 +11,9 @@
  * rect, resp. the whole 128x72 target, into the same letterboxed 256x144 rect). The result holds
  * only the differences (max / mean), so little crosses CDP.
  *
+ * T419R: `grade` (vignette + chromatic aberration, both centred on the frame) and `fxaa` (the
+ * FXAA encode in place of `encode`) run the same comparison through those passes.
+ *
  * Plain functions.
  */
 import {
@@ -23,9 +26,12 @@ import {
   type Size,
 } from '@render-riff/render-graph';
 import { setActiveViewport } from '@render-riff/render-graph/standard';
+import type { GradeSettings } from '@render-riff/features';
 import {
   declareHostGraph,
+  ENCODE_FXAA,
   GRAPH_ENCODED,
+  GRAPH_GRADED,
   GRAPH_OUTPUT,
   GRAPH_SCENE,
   GRAPH_TONEMAPPED,
@@ -37,6 +43,10 @@ import { fixedPostSettings } from './post-params';
 export interface DynResProbeSpec {
   /** Bloom on (default false: the post chain without the mip chain is texel-exact). */
   bloom?: boolean;
+  /** T419R: grade settings over the defaults (e.g. vignette + CA). */
+  grade?: Partial<GradeSettings>;
+  /** T419R: the FXAA encode instead of `encode`. */
+  fxaa?: boolean;
 }
 
 export interface DiffStat {
@@ -54,6 +64,8 @@ export interface DynResProbeResult {
   /** Mean of the scaled view's `tonemapped` (linear; bloom adds to it). */
   tonemappedMean: number;
   tonemapped: DiffStat;
+  /** T419R: the grade output (linear). */
+  graded: DiffStat;
   encoded: DiffStat;
   /** The presented 256x144 canvas (0..255). */
   output: DiffStat;
@@ -111,6 +123,7 @@ export function diffStat(a: ArrayLike<number>, b: ArrayLike<number>): DiffStat {
 type Run = {
   size: Size;
   tonemapped: ArrayLike<number>;
+  graded: ArrayLike<number>;
   encoded: ArrayLike<number>;
   output: Uint8Array;
 };
@@ -121,10 +134,10 @@ async function runOnce(
   pat: GPUTexture,
   resolution: Size,
   activeScale: number,
-  bloom: boolean,
+  spec: DynResProbeSpec,
 ): Promise<Run> {
   const g = createRenderGraph({ device, queues: HOST_QUEUES });
-  declareHostGraph(g, format, fixedPostSettings({ enabled: bloom }));
+  declareHostGraph(g, format, fixedPostSettings({ enabled: spec.bloom ?? false }, {}, spec.grade));
   const module = device.createShaderModule({ label: 'dyn-res probe', code: INPUT_WGSL });
   let pipeline: GPURenderPipeline | null = null;
   let group: GPUBindGroup | null = null;
@@ -171,7 +184,10 @@ async function runOnce(
     camera: null,
     resolution,
     activeScale,
-    exclude: STANDALONE_EXCLUDE.filter((p) => p !== 'present'),
+    exclude: [
+      ...STANDALONE_EXCLUDE.filter((p) => p !== 'present' && !(spec.fxaa && p === ENCODE_FXAA)),
+      ...(spec.fxaa ? ['encode'] : []),
+    ],
     external: { [GRAPH_OUTPUT]: out },
   };
   try {
@@ -182,8 +198,9 @@ async function runOnce(
       BIG.height,
     ]);
     device.queue.submit([enc.finish()]);
-    const [tm, en] = await Promise.all([
+    const [tm, gr, en] = await Promise.all([
       readbackGraphTexture(g, view.name, GRAPH_TONEMAPPED),
+      readbackGraphTexture(g, view.name, GRAPH_GRADED),
       readbackGraphTexture(g, view.name, GRAPH_ENCODED),
       buf.mapAsync(GPUMapMode.READ),
     ]);
@@ -192,6 +209,7 @@ async function runOnce(
     return {
       size: { width: en.width, height: en.height },
       tonemapped: tm.data,
+      graded: gr.data,
       encoded: en.data,
       output,
     };
@@ -220,15 +238,15 @@ export async function dynResProbe(
     [SMALL.width, SMALL.height],
   );
   try {
-    const bloom = spec.bloom ?? false;
-    const scaled = await runOnce(device, format, pat, BIG, 0.5, bloom);
-    const native = await runOnce(device, format, pat, SMALL, 1, bloom);
+    const scaled = await runOnce(device, format, pat, BIG, 0.5, spec);
+    const native = await runOnce(device, format, pat, SMALL, 1, spec);
     return {
       active: scaled.size,
       native: native.size,
       encodedMean: meanOf(scaled.encoded),
       tonemappedMean: meanOf(scaled.tonemapped),
       tonemapped: diffStat(scaled.tonemapped, native.tonemapped),
+      graded: diffStat(scaled.graded, native.graded),
       encoded: diffStat(scaled.encoded, native.encoded),
       output: diffStat(scaled.output, native.output),
     };

@@ -71,7 +71,7 @@ export function setTimeSkipperDivisor(s: TimeSkipper, n: number): void {
 }
 
 /** Target interval between rendered ticks (ms). */
-export function timeSkipperTargetMs(s: TimeSkipper): number {
+export function timeSkipperTargetMs(s: Pick<TimeSkipper, 'intervalMs' | 'divisor'>): number {
   return s.intervalMs * s.divisor;
 }
 

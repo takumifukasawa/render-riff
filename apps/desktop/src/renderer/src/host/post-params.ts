@@ -205,8 +205,10 @@ export function postSettings(p: PostParams): PostSettingsSource {
 export function fixedPostSettings(
   bloom: Partial<BloomSettings> = {},
   tonemap: Partial<TonemapSettings> = {},
+  grade: Partial<GradeSettings> = {},
 ): PostSettingsSource {
   const b = { ...DEFAULT_BLOOM_SETTINGS, ...bloom };
   const t = { ...DEFAULT_TONEMAP_SETTINGS, ...tonemap };
-  return { bloom: () => b, tonemap: () => t, grade: () => DEFAULT_GRADE_SETTINGS };
+  const gr = { ...DEFAULT_GRADE_SETTINGS, ...grade };
+  return { bloom: () => b, tonemap: () => t, grade: () => gr };
 }
