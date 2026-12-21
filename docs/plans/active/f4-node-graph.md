@@ -1,6 +1,6 @@
 # F4 Node graph → effect stacks（段階 5、E4）
 
-状態: 設計済み（2026-12-21、decision [0043](../../decisions/0043-f4-effect-stacks.md)。下書き r1 → Fable のレビュー → r2 → ユーザーの回答）。G-S1 済み（2026-12-21、(c) を採用、0043「G-S1 result」）。G-S2 済み（2026-12-21、レーン全体の非同期の作り直しと revision での差し替え、0043「G-S2 result」）。次は G0 以降の受け入れ条件とタスクを書く。
+状態: 設計済み（2026-12-21、decision [0043](../../decisions/0043-f4-effect-stacks.md)。下書き r1 → Fable のレビュー → r2 → ユーザーの回答）。G-S1 済み（2026-12-21、(c) を採用、0043「G-S1 result」）。G-S2 済み（2026-12-21、レーン全体の非同期の作り直しと revision での差し替え、0043「G-S2 result」）。VFX スライスのタスク（G0a-G3）を書いた（2026-12-21）。次は Q-G1 / Q-G2 の回答を受けて波 1 から実装する。
 
 ## ユーザーの意向（2026-12-21）
 
@@ -104,21 +104,78 @@ param の値は `定数 | {bind: "particle.age01"} | {expr: "<GLSL の式>"}`。
 
 ## スライス
 
-順番は VFX → マテリアル → ポスト（0043 #14）。G-S1 / G-S2 の結果で G0 以降の中身が変わるので、spike の後に各スライスの受け入れ条件とタスクを書く。
+順番は VFX → マテリアル → ポスト（0043 #14）。VFX スライスのタスクは G-S1 / G-S2 の結果を受けて下に書いた（2026-12-21）。マテリアル・ポストは VFX スライスの後に書く。
 
 | slice | 内容 | 受け入れ条件の骨子 |
 |---|---|---|
 | G-S1 | spike: カスタム GLSL module の実現方法（a 別カーネル / b カーネル全体を GLSL で Naga / c 関数単位の変換）| 組み込み 2 つの間にカスタム module を 1 つ挟んで動く。コンパイル時間を測る。Trails / Field の atomics を通せるか。結果を 0043 に追記（組み込みブロックの言語も）。**済み（2026-12-21）: (c) を採用。naga の GLSL は atomics を通さないので (b) は不可。(a) は module 1 つで 1M 粒子あたり GPU +0.75 ms。組み込みは 20 個とも WGSL のまま** |
 | G-S2 | spike: レーン全体の非同期の作り直し | 出力を止めずに差し替える（フレーム時間の山を測る）。失敗時に前のレーンが残る。param の引き継ぎ。**済み（2026-12-21）: `create*PipelineAsync` でレーン全体を作り、revision でフレームの境目に差し替える。1M 粒子でフレーム時間の山は定常の揺れの中（メインスレッドは差し替えのフレームで 0.9 ms、同期で作ると 15.3 ms）。編集から差し替えまで 25 ms（4096）/ 81 ms（1M）。失敗時は前のレーンが残る。粒子プールの引き継ぎと param の引き継ぎも GPU で確認。Trails は未対応（0043「G-S2 result」）** |
-| G0a | doc-ops / doc-history を共通パッケージへ | timeline の既存テストがそのまま通る |
-| G0b | スタック形式: emitter の分離、`particle.*` / `local.*`、reads / writes（宣言と本体のずれを検出するテスト）、param の doc / unit / 制約、組み込み 4 つをファイルへ、0030 C8 の改訂 | 4 エフェクトの見た目が変わらない（既存 e2e）。検証エラーに module id |
-| G0c | シーンの参照の移行: `particles` がファイルを参照、エンティティごとのプール（instancing）、param id のエンティティ基準化と MIDI / timeline の割り当ての移行、free-particles を emitter モードへ | 段階 1 の e2e が通る。既存シーンと割り当てが移行後も同じに動く |
-| G1 | ファイル変更で作り直す、`vfx.list / get / create / apply / check / blocks` | AI がファイルなしで新しいエフェクトを作れる（MCP で確認）。宙に浮いた割り当てを警告で返す |
-| G2 | param の式（`bind` / `expr`）、カスタム module（`update.glsl` を置き換え） | エラー位置が module のファイルと行で返る |
-| G3 | スタックの UI（param と式、オン/オフ、追加・削除・並べ替え、コードタブ） | undo が 1 操作 1 step |
-| G4a / G4b | マテリアル: ファイル、メッシュからの参照、param / テクスチャ | 2 つのメッシュが別のマテリアルで描ける |
-| G5 | ポスト: 挿入点 + priority のパスのファイル、コードからの拡張口、F3 での表示 | ファイルを足すだけでパスが増える |
+| G0a-G3 | VFX スライス | 下の「VFX スライスのタスク」 |
+| G4a / G4b | マテリアル | 下の「マテリアル・ポスト（仮）」 |
+| G5 | ポスト | 同上 |
 | G6 | ノードのキャンバス | G3 の試用後に要るかを決める |
+
+### VFX スライスのタスク
+
+前提（このタスク分けで決めたこと）:
+
+- 属性の名前は `particle.<Particle の member 名>`（`packages/vfx/src/layout.ts`）と `particle.user` の別名、`local.<名前>`。G0b と G0c はこの一覧を共有し、互いの完了を待たない。
+- codegen の param（Trails の codegen ほか）は今のままスロットを使う。64 を超えたら数つきの検証エラーにする（P6 の「G0 で決める」はこれで閉じる。上限に当たる例が出たら見直す）。
+- 実装は 1 タスク 1 体。行の「入口」は 2026-12-21 の stage4（`5fa95fa0`）で確かめた。パスの先頭の `packages/vfx/src/` は `vfx/` と略す。
+
+| id | 内容 | 受け入れ条件（何で確かめるか） | 入口 | 依存 |
+|---|---|---|---|---|
+| G0a | doc-ops / doc-history を共通パッケージ（例: `packages/doc-ops`）へ移す。`packages/timeline` は再 export する | timeline の既存 vitest（`doc-ops.test.ts`、`doc-history.test.ts` ほか）が変更なしで通る。`scripts/check-package-deps.mjs` が新しいパッケージを許す | `packages/timeline/src/doc-ops.ts`、`doc-history.ts`、`index.ts:15-16` | なし |
+| G0b | スタック形式（schema v2）: ステージを `emitter / initialize / update / render` に、`SpawnFromDepth` を emitter の rate 系と initialize の位置 module に分ける。edge を消して `particle.*` / `local.*` で受け渡す。20 ブロックに `reads / writes`、param に doc / unit / 制約、検証エラーに module id。v1 の EffectDef を読み替える | vitest: 宣言と本体のずれを検出する（各ブロックの WGSL 本体の `(*pt).<member>` の読み書きと宣言を比べ、宣言を 1 つ外すと落ちる）。`local.uv` を先に書く module が無いときに module id つきのエラー。emitter の発生数が今の `frameLaneController` と同じ（`lanes.test.ts`）。組み込み 4 つの生成 WGSL が G0b の前と同じ（差は `local.*` の変数名だけ、`codegen.test.ts`）。e2e `particles.spec.ts`、`stage1.spec.ts` が通る | `vfx/schema.ts:56`（EffectDef）/ `:136`（validateEffect）/ `:286`（resolveEffect）、`vfx/blocks.ts:25`（VFX_STAGES）/ `:80`（BlockDef）、`vfx/blocks-field.ts`、`blocks-trails.ts`、`blocks-voxels.ts`、`vfx/codegen.ts:135`（blockArgs）/ `:150`（callBlock）、`vfx/lanes.ts:144-155`（param 名を直接読む所）、`vfx/effects/*.ts` | なし |
+| G0c | カスタム module の本番のコンパイラ（Rust + wasm）: `vfx_module_spike.rs` を元に `vfx_module.rs` を作る。ファイル先頭の宣言（reads / writes / params と doc / unit。形式は Q-G2）を読み、宣言した writes を IR の store と照合する。`ctx` を渡す（`inout Ctx` と乱数の関数）。float 以外の param（vec2-4、int、bool）、`local.*` の入出力、`particle.user` の別名。WGSL → GLSL の行対応（`MapEntry`）を出力に含める。wasm に `compileVfxModule`（必須の関数）を足す | cargo test（`tests/vfx_module.rs`）: 宣言の誤りと宣言に無い write が module ファイルの行つきで返る、同じ helper 名の 2 module が衝突しない、atomics と非 private の global を拒む。`naga_glsl_frontend_rejects_atomics` をここへ移す。wasm（warm）で 1 module 1 ms 以下（G-S1 は 0.11 ms） | `crates/shader-compiler/src/vfx_module_spike.rs:84`（compile_vfx_module）/ `:129`（rename）/ `:205`（extract）、`crates/shader-compiler/src/lib.rs:88`（compile_glsl_edited）/ `:178`（map_wgsl_to_glsl）、`crates/shader-compiler-wasm/src/lib.rs:540-571`、`packages/shader-compiler-wasm/src/types.ts:221` | Q-G2 の回答 |
+| G1a | レーンの作り直しを本番へ: `vfx-layer` のレーンごとに `RevisionSlot<LaneGpu>` を持ち、`createLaneGpuAsync` で作って `simulateVfxLayer` の compute の前で差し替え、古いレーンは `onSubmittedWorkDone` の後に破棄する。失敗時は前のレーンを残し、結果（revision、status、メッセージ）を返す。粒子を残す条件を本番の関数に移す（`OutputQuad.blend` / `OutputMesh.mesh` の変更は描画のパイプラインだけを作り直して粒子を残す。0043 末尾）。lit / shadow のパイプラインをホストの format ごとにレーンと一緒に非同期で作る。param は registry で引き継ぐ（revision ごとに `laneParamSchema` を作り直し、同じ名前空間の ParamSet を差し替える。MIDI / timeline の割り当ては id で付いたまま）。入口は `rebuildLaneVfxLayer(layer, laneId, def)` で、ファイルと AI API はまだ繋がない。G-S2 の spike を消す（下の「spike の片付け」） | vitest: 残す条件（mesh / blend の変更で残る、capacity・render の種類・Trails の 3 つで消える）、registry の値の引き継ぎ、MIDI の割り当てが差し替え後のレーンの slot を動かす（`vfx-layer.test.ts`）。e2e `vfx-lane-swap.spec.ts`（`gs2-lane-swap.spec.ts` を置き換え、vfx-layer の経路を通す）: 1M 粒子で差し替えの前後のメインスレッド max 2 ms 以下（G-S2 は 0.9 ms）、rAF 間隔の max が定常の p95 + 1 フレーム以内、編集から差し替えまで 1M で 200 ms 以下・4096 で 60 ms 以下（G-S2 は 81 / 25 ms）、壊れた変更は failed + 行つきのエラーで前のレーンが描かれ続ける、lit で描くレーンを差し替えても同期のパイプライン作成が起きない | `vfx/vfx-layer.ts:136`（Lane）/ `:158`（createVfxLayer）/ `:371`（attachVfxLayer。`:377` で同期の createLaneGpu）/ `:405`（simulateVfxLayer）/ `:519`（afterSubmitVfxLayer）、`vfx/gpu/lane-gpu.ts:273`（createLaneGpuAsync）/ `:351`（takeOverLaneGpu）/ `:862`（renderLitPipelineLaneGpu）/ `:902`（renderShadowPipelineLaneGpu）/ `:1178`（disposeLaneGpu）、`vfx/spike/gs2-lane-swap.ts:32`（RESET_PARAMS。mesh / blend を外す）/ `:43` / `:66` / `:109` / `:137`、`packages/gpu-pass/src/revision-slot.ts:23`、`vfx/lane-params.ts:59`、`packages/params/src/registry.ts:30`（同じ名前空間の差し替えが今は無い）、`apps/desktop/src/renderer/src/stage3/stage3-runtime.ts:293` | なし |
+| G0d | エフェクトをファイルへ: `vfx/<name>.vfx.json` の読み込みと検証、組み込み 4 つ（point-cloud / point-cloud-avoid / trails / voxels）をファイルにする（置き場は Q-G1）、`vfx/effects/index.ts` の TS のハードコードを無くす。0030 C8 を改める（ユーザーが作るエフェクトと module ごとの feature id） | vitest: 4 つのファイルを読んで resolve した結果が G0b の TS 版と同じ、壊れたファイルの検証エラーにファイル名と module id、`packages/features` の C8 テストが新しい id で通る。e2e `particles.spec.ts`、`stage3.spec.ts` が通る | `vfx/effects/index.ts:26`、`vfx/lanes.ts:56`（effectForLane）、`apps/desktop/src/shared/lane-config.ts:5`、`docs/decisions/0030-x1-renderer-neutral-layer.md:85`（C8） | G0b、Q-G1 の回答 |
+| G1b | Trails の非同期化と引き継ぎ: `createTrailsGpu` のパイプラインを非同期で作り、`stripCount / points / eventCapacity` が同じなら strip のリングと event のバッファを新しいレーンへ移す（今の `takeOverLaneGpu` は Trails を拒む） | vitest（残す条件）。e2e（`vfx-lane-swap.spec.ts` に Trails のケース）: Trails レーンの update スタックを変えても、差し替えの前後で strip の数と生きている粒子数が同じ。メインスレッドの上限は G1a と同じ | `vfx/gpu/trails-gpu.ts:58`（createTrailsGpu）/ `:315`（disposeTrailsGpu）、`vfx/gpu/lane-gpu.ts:351`（takeOverLaneGpu）/ `:511`（createTrailsGpu の呼び出し） | G1a |
+| G1d | シーンの参照とインスタンス: `particles` コンポーネントの `lane` をエフェクトのファイル名に変え、エンティティごとにプールと ParamSet を持つ。param id を `vfx.<entity id>.<module id>.<param>` にし、MIDI / timeline の割り当てとシーンを移行する。`lanes.config.json` を消す | vitest: 今のシーンと v1 のシーンの移行（`packages/scene` の migrate）、割り当ての id の書き換え、同じファイルを参照する 2 エンティティが別の param 値を持つ。e2e `stage1.spec.ts`、`stage3.spec.ts`、`midi-keymap.spec.ts`、`show-deck.spec.ts` が通る | `packages/scene/src/types.ts:127`（`lane`）、`packages/scene/src/migrate.ts:223`、`vfx/vfx-layer.ts:158-197`（config.lanes からレーンを作る所）、`vfx/lane-params.ts:26`（laneParamsId）、`apps/desktop/src/shared/lane-config.ts`、`apps/desktop/src/renderer/src/stage3/vfx/dev.ts:46`、`stage3-runtime.ts:293` | G0d、G1a |
+| G1c | ファイルの変更で作り直す + AI API: `vfx/*.vfx.json` の変更（autosave と外部のエディター）で参照するエンティティのレーンを `rebuildLaneVfxLayer` で作り直す。`vfx.list / get / create / apply {name, ops} / check / blocks`。apply は構造の検証を同期で返し、コンパイルとパイプラインの結果を revision つきで待って返す。宙に浮いた割り当てを警告で返す | vitest: `vfx.check` がライブの出力に触れない、ops の適用と undo（G0a の doc-ops）、宙に浮いた割り当ての警告、`vfx.blocks` に module・属性・param と制約が出る。e2e（MCP 経由）: AI がファイルなしで `vfx.create` → `vfx.apply` でエフェクトを作って描画される、壊れた apply は failed で前の見た目が残る | `apps/desktop/src/shared/api/methods-timeline.ts`、`apps/desktop/src/renderer/src/api/editor/timeline.ts`（同じ形で vfx 用を足す）、G0a の doc-ops、G1a の `rebuildLaneVfxLayer` | G0a、G1d |
+| G2a | カスタム module を本番へ: codegen がスタックの custom module の呼び出しを出す（spike の文字列の差し込みを置き換える）。`ctx` を渡し、param は空きスロットに置く。ランタイムの WGSL エラーは module の開始位置のずれを引いてから `map_wgsl_to_glsl` で module ファイルの行に戻す。ユーザーの `update.glsl` を custom module に置き換える（既存の中身は update の先頭の module に移す: `velocity += update(...) * dt`）。別カーネルの update（`updateSlot`、`applyUpdateLaneGpu`、`vfx_template.rs`、`LiveUpdateFactory`）を消す。G-S1 の spike を消す | vitest: 2 module（同じ helper 名）を入れた post カーネルを naga で検証、組み込み 2 つの間に置いた順で呼ばれる、エラーの行が module ファイルの行になる。e2e `vfx-custom-module.spec.ts`（`gs1-custom-module.spec.ts` を置き換え、ファイル → G1c の経路）: Drag → module → Drag → AgeAndKill の速度が CPU の写しと 1e-6 以内（4096 / 1M）、1M 粒子の post の GPU 時間が module 無しと比べて +0.1 ms 以内（timestamp の刻みは 65 µs）、post のパイプライン作成が module 無しと比べて +3 ms 以内、壊れた module は行つきのエラーで前のレーンが残る。`functions.spec.ts`（`vfx.pointcloud.update` を編集する）を module の編集に書き換えて通す | `vfx/codegen.ts:150`（callBlock）/ `:235`（postKernel）/ `:397`（generateLaneShaders）、`vfx/spike/gs1-custom-module.ts:84`（spliceCustomModule。置き換える元）、`vfx/gpu/lane-gpu.ts:220`（createLaneGpu の 5 番目の引数 patchShaders を消す）/ `:373`（updateSlot）/ `:573`（applyUpdateLaneGpu）、`vfx/vfx-layer.ts:314`（applyUpdateVfxLayer）、`apps/desktop/src/renderer/src/stage3/vfx/vfx-layer.ts:30,59`、`apps/desktop/src/renderer/src/editor/functions/app-functions.ts:8`、`crates/shader-compiler/src/vfx_template.rs:148`、`crates/shader-compiler-wasm/src/lib.rs:159` | G0b、G0c、G1b、G1c |
+| G2b | param の式: `{bind: "particle.age01"}` と `{expr: "<GLSL の式>"}`。式は G0c のコンパイラで WGSL の式にし、呼び出しの引数に置く | vitest: bind / expr の生成 WGSL、式のエラーが `<module id>.<param>` と式の中の列で返る、式が読む属性が reads の検証に入る。e2e: 大きさを寿命で変える式が描画に出る（`vfx-custom-module.spec.ts` に 1 ケース） | `vfx/codegen.ts:135`（blockArgs）、`vfx/schema.ts:38`（ParamValue） | G2a |
+| G2c | free-particles を emitter モードへ: 最初に capacity まで埋めて kill しない emitter、`acceleration()` を custom module にし、Engine が持つ simulation を普通のエフェクトのファイルに置き換える | 段階 1 の受け入れの e2e（`stage1.spec.ts`、`stage1-ux.spec.ts`、`particles.spec.ts`）が変更なしで通る。1M 粒子のフレーム時間が今の free-particles と比べて +5% 以内（`scripts/measure.mjs`） | `vfx/effects/free-particles.ts`、`vfx/free/`、`stage3-runtime.ts:272`（createFreeParticlesPass）、`vfx/lanes.ts:132`（frameLaneController） | G2a、G1d |
+| G3 | スタックの UI: ステージごとの module の一覧、param と式、オン / オフ、追加・削除・並べ替え、カスタム module のコードタブ。編集は全部 `vfx.apply` の ops を通す | vitest: UI の 1 操作が ops 1 つ・undo 1 step。e2e: 追加・並べ替え・param の変更が描画に出て、undo で戻る | UI は未着手。G1c の API と G0a の doc-history を使う | G1c、G2a（式の欄が動くのは G2b の後） |
+
+並列に回す組（同じファイルを 2 体が書き換えない組だけ）:
+
+| 波 | タスク | 分け方 |
+|---|---|---|
+| 1 | G0a、G0b、G0c、G1a | G0a は `packages/timeline` と新しいパッケージ。G0b は `schema / blocks* / codegen / lanes / effects`。G0c は `crates/` と `packages/shader-compiler-wasm/src/types.ts`。G1a は `vfx-layer / gpu/lane-gpu / lane-params / spike/gs2*`、`packages/params`、apps の host・e2e。G0b が `ResolvedEffect` の形（`output` → `render` ほか）を変えるので、後から入る方が G1a の残す条件の関数を合わせる |
+| 2 | G0d、G1b | G0d は `effects/`、`lanes.ts:56`、`packages/features`、app の lane-config。G1b は `gpu/trails-gpu.ts` と `gpu/lane-gpu.ts` の Trails の部分 |
+| 3 | G1d | `vfx-layer.ts` と `packages/scene` を大きく変えるので単独 |
+| 4 | G1c | apps の API と G0a のパッケージ。`vfx-layer.ts` は触らない |
+| 5 | G2a | `codegen.ts`、`lane-gpu.ts`、`vfx-layer.ts`、apps の functions を横断するので単独 |
+| 6 | G2b、G2c、G3 | G2b は `codegen.ts` と `schema.ts`。G2c は `effects/free-particles.ts`、`free/`、`stage3-runtime.ts`。G3 は apps の editor UI だけ |
+
+spike の片付け:
+
+- G-S2 は G1a で消す: `vfx/spike/gs2-lane-swap.ts`（+ test。中身は本番の関数へ移す）、`apps/desktop/src/renderer/src/host/vfx-lane-swap-probe.ts`、`apps/desktop/e2e/gs2-lane-swap.spec.ts`、`graph.vfxLaneSwapProbe`（`host/graph-test-hook.ts:29,91,197,1081-1084`）、`host/x1-boundary.ts:60`、`e2e/areas.json:395` と spec の行。`createLaneGpuAsync` / `takeOverLaneGpu` は本番として残す。
+- G-S1 は G2a で消す: `vfx/spike/`（フォルダごと）、`host/vfx-module-probe.ts`、`e2e/gs1-custom-module.spec.ts`、`graph.vfxModuleProbe`（`graph-test-hook.ts:28,86,195,1076-1079`）、`x1-boundary.ts:59`、`areas.json:394,396` と spec の行、`crates/shader-compiler/src/vfx_module_spike.rs` と `tests/vfx_module_spike.rs`、wasm の `compileVfxModuleSpike`（`crates/shader-compiler-wasm/src/lib.rs:540-580`、`types.ts:221`）。`compile_glsl_edited` は G0c が使うので残す。atomics のテストは G0c で `tests/vfx_module.rs` へ移してある。
+
+### マテリアル・ポスト（仮）
+
+VFX スライスが終わってから受け入れ条件とタスクを書く。
+
+| id | 内容 | VFX スライスから使うもの |
+|---|---|---|
+| G4a | マテリアルのファイル（`surface()` と同じ形の GLSL 関数 + param）、メッシュからの参照、マテリアルごとの G-buffer パイプライン、描画ごとの param の置き場 | G0c のコンパイラ（宣言の読み方と行対応）、G1a の非同期の作成と revision での差し替え、G1c の AI API の形、G0a の doc-ops |
+| G4b | マテリアルのテクスチャ | G4a |
+| G5 | ポスト: 挿入点 + priority のパスのファイル、コードからの拡張口、F3 での表示 | G0c のコンパイラ、G1a の差し替えの作り、G1c の AI API の形 |
+
+## ユーザーが決めること
+
+- **Q-G1 組み込みエフェクトのファイルの置き場**（G0d の前に要る）
+  - (a) アプリにテンプレートとして同梱し、プロジェクトを作るときと既存のプロジェクトを移行するときにプロジェクトの `vfx/` へコピーする。プロジェクトのファイルだけが正になり、AI も人もそのまま編集できる。アプリ側でテンプレートを直しても既存のプロジェクトには届かない。
+  - (b) アプリ同梱の読み取り専用のファイルを `builtin:point-cloud` のように参照する。編集するときはプロジェクトへ複製する。アプリの更新が届くが、読み取り専用と編集できるものの 2 種類ができる。
+  - (c) 同梱を参照し、プロジェクトに同じ名前のファイルがあればそちらを使う。どちらが効いているかが見えにくい。
+  - 推奨: (a)。正がプロジェクトのファイル 1 か所になり（0043 #1）、AI API に読み取り専用の分岐が要らない。
+- **Q-G2 カスタム module のファイル先頭の宣言の書き方**（G0c の前に要る）
+  - (a) 先頭のコメントに JSON を 1 つ書く（例: `/* rr-module {"reads": ["particle.velocity"], "writes": [...], "params": {"strength": {"type": "float", "default": 1, "unit": "1/s", "doc": "..."}}} */`）。`vfx.blocks` が返す形と同じキーにできる。
+  - (b) 1 行ずつの指示（`// @reads particle.velocity`、`// @param float strength = 1.0 unit=1/s "..."`）。人が読み書きしやすいが、独自の構文の parser が要る。
+  - (c) 宣言を書かず、reads / writes は IR から、params は `module()` の引数から求める。ずれは起きないが、doc / unit / 範囲を書く場所が無い。
+  - 推奨: (a)。AI は `vfx.blocks` の出力をそのまま写せて、parser は JSON だけで済む。
 
 ## 決定ログ
 
@@ -131,3 +188,4 @@ param の値は `定数 | {bind: "particle.age01"} | {expr: "<GLSL の式>"}`。
 - 2026-12-21: 下書き r1 → Fable のレビュー → r2 → ユーザーの回答 → 0043 と本計画。
 - 2026-12-21: G-S1 済み。spike のコードは `vfx_module_spike.rs`、`packages/vfx/src/spike/`、`host/vfx-module-probe.ts`、`e2e/gs1-custom-module.spec.ts`（アプリの経路には入っていない）。
 - 2026-12-21: G-S2 済み。spike のコードは `createLaneGpuAsync` / `takeOverLaneGpu`（`packages/vfx/src/gpu/lane-gpu.ts`）、`packages/vfx/src/spike/gs2-lane-swap.ts`、`host/vfx-lane-swap-probe.ts`、`e2e/gs2-lane-swap.spec.ts`（アプリの経路には入っていない）。
+- 2026-12-21: VFX スライスのタスク G0a-G3（受け入れ条件・入口・依存・並列の波・spike の片付け）と未決 Q-G1 / Q-G2 を書いた。マテリアル・ポストは仮の行。
