@@ -198,15 +198,21 @@ function pushCurveKeys(
     });
   });
   if (!clip.loop) return;
+  // only keys inside [0, L) repeat; none: nothing to ghost, so no cycle is walked (LSR)
+  const ghostable: number[] = [];
+  curveKeys.forEach((k, i) => {
+    if (k.tick >= 0 && k.tick < L) ghostable.push(i);
+  });
+  if (ghostable.length === 0) return;
   let built = 0;
-  for (let n = 1; timelineTicksOf(clip, 0, n) < clip.duration; n++) {
-    for (let i = 0; i < curveKeys.length; i++) {
-      const u = curveKeys[i]!.tick;
-      if (u < 0 || u >= L) continue;
-      const rel = timelineTicksOf(clip, u, n);
+  // every cycle builds at least its first ghostable key (u = 0 cycles start inside the clip), so
+  // the cap also bounds the walk; the extra `n` bound covers cycles whose keys all fall past the end
+  for (let n = 1; n <= MAX_GHOSTS_PER_CURVE && timelineTicksOf(clip, 0, n) < clip.duration; n++) {
+    for (const i of ghostable) {
+      const rel = timelineTicksOf(clip, curveKeys[i]!.tick, n);
       if (rel >= clip.duration) break;
       const g = make(clip.start + rel, i);
-      leaf.ghosts.push({ ...g, id: `${g.id}#${n}`, localTick: u });
+      leaf.ghosts.push({ ...g, id: `${g.id}#${n}`, localTick: curveKeys[i]!.tick });
       if (++built >= MAX_GHOSTS_PER_CURVE) return;
     }
   }
