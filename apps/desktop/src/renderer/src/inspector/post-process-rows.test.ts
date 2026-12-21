@@ -5,7 +5,7 @@ import { defaultScene, POST_PROCESS_ACTOR, POST_PROCESS_FIELDS } from '@render-r
 import { appSceneRegistry } from '../scene/app-registry';
 import { entitySectionSpecs } from './entity-sections';
 import { getComponentSections } from './EntityRows';
-import { filterSections, globalSections, paramKey } from './inspector-model';
+import { filterSections, settingsSections, paramKey } from './inspector-model';
 import { POST_VOLUME_DECLS } from './PostProcessRows';
 import { roleTypeOf } from '@render-riff/scene/src/test-builders';
 
@@ -32,9 +32,9 @@ describe('Post Process Volume inspector (P401)', () => {
 
   it('a search for a moved field finds the volume section and the global shortcut', () => {
     const s = entitySectionSpecs(volume, getComponentSections(), appSceneRegistry);
-    const r = filterSections([...s, ...globalSections()], 'bloom.intensity');
+    const r = filterSections([...s, ...settingsSections()], 'bloom.intensity');
     expect(r.map((x) => x.id)).toEqual([`entity-a-${POST_PROCESS_ACTOR}`, 'post-volume']);
-    expect(globalSections().map((x) => x.id)).not.toContain('post');
-    expect(globalSections().map((x) => x.id)).not.toContain('grade');
+    expect(settingsSections().map((x) => x.id)).not.toContain('post');
+    expect(settingsSections().map((x) => x.id)).not.toContain('grade');
   });
 });

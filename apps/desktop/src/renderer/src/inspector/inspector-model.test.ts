@@ -4,7 +4,6 @@ import { createPostParams } from '../host/post-params';
 import {
   filterSections,
   formatValue,
-  globalSections,
   sceneSections,
   settingsSections,
   SECTION_PLACE,
@@ -24,7 +23,7 @@ const rowKeys = (s: SectionSpec | undefined) => (s?.rows ?? []).map((r) => r.key
 
 describe('inspector sections', () => {
   it('global sections in the order of decision 0013: T415 Lighting / Shadow replace the reserved Lights 4b, T416 SDF (generated) last', () => {
-    expect(ids(globalSections())).toEqual([
+    expect(ids(settingsSections())).toEqual([
       'post-volume', // P401: Post / Grade are the Post Process Volume's
       'fullpass',
       'output',
@@ -36,7 +35,7 @@ describe('inspector sections', () => {
       'shadow',
       'sdf',
     ]);
-    const byId = new Map(globalSections().map((s) => [s.id, s]));
+    const byId = new Map(settingsSections().map((s) => [s.id, s]));
     expect(byId.get('sdf')?.reserved).toBeUndefined();
     expect(rowKeys(byId.get('sdf'))).toEqual([
       'sdf.enabled',
@@ -63,7 +62,7 @@ describe('inspector sections', () => {
 
   it('every global param (full pass, stage 3) is a generated row, exactly once, in the section of its declared group', () => {
     const post = createPostParams();
-    const params = globalSections()
+    const params = settingsSections()
       .flatMap((s) => s.rows.map((r) => ({ s: s.id, r })))
       .filter((x) => x.r.kind === 'param');
     const declared = [
@@ -82,7 +81,7 @@ describe('inspector sections', () => {
   });
 
   it('section keys are unique across the inspector', () => {
-    const keys = globalSections().flatMap((s) => rowKeys(s));
+    const keys = settingsSections().flatMap((s) => rowKeys(s));
     expect(new Set(keys).size).toBe(keys.length);
   });
 
@@ -103,22 +102,23 @@ describe('inspector sections', () => {
   });
 
   it('MIDI: 16 slots + learn, device, reset and the bindable list', () => {
-    const midi = globalSections().find((s) => s.id === 'midi');
+    const midi = settingsSections().find((s) => s.id === 'midi');
     const keys = rowKeys(midi);
     expect(keys.filter((k) => k.startsWith('midi-slot-'))).toHaveLength(16);
     expect(keys).toEqual(expect.arrayContaining(['midi-device', 'midi-reset', 'midi-bindable']));
   });
 
-  it('no selection: only the global sections; a selection: no global sections', () => {
-    expect(ids(inspectorSections([]))).toEqual(ids(globalSections()));
+  it('no selection: no sections (the globals are in the Settings panel); a selection: no global sections', () => {
+    expect(inspectorSections([])).toEqual([]);
     // decision 0034: a selection hides the global sections, even when its kind has no sections
     expect(ids(inspectorSections([{ kind: 'light', id: 'x' }]))).toEqual([]);
   });
 
   it('empty text: search miss first, then a selection without sections', () => {
     expect(inspectorEmptyText(' zz ', true)).toBe('Nothing matches “zz”');
-    expect(inspectorEmptyText('', true)).toContain('Press Esc');
-    expect(inspectorEmptyText('', false)).toBe('');
+    expect(inspectorEmptyText('', true)).toBe('Nothing to edit for this item.');
+    expect(inspectorEmptyText('', false)).toContain('Select an item in the Hierarchy');
+    expect(inspectorEmptyText('', false)).toContain('Settings');
   });
 
   it('paramKey', () => {
@@ -127,7 +127,7 @@ describe('inspector sections', () => {
 });
 
 describe('inspector search', () => {
-  const all = globalSections();
+  const all = settingsSections();
 
   it('empty query keeps everything', () => {
     expect(filterSections(all, '  ')).toEqual(all);
@@ -210,26 +210,27 @@ describe('row value helpers', () => {
   });
 });
 
-describe('S1: scene / settings split of the global sections', () => {
-  it('the table covers exactly the ids of globalSections', () => {
-    expect(Object.keys(SECTION_PLACE).sort()).toEqual(ids(globalSections()).sort());
+describe('S2: every global section is in the Settings panel', () => {
+  const EXPECTED = [
+    'post-volume',
+    'fullpass',
+    'output',
+    'render',
+    'midi',
+    'modules',
+    'look',
+    'lighting',
+    'shadow',
+    'sdf',
+  ];
+
+  it('the table covers exactly the settings sections, all placed in settings', () => {
+    expect(Object.keys(SECTION_PLACE).sort()).toEqual([...EXPECTED].sort());
+    expect(Object.values(SECTION_PLACE).every((v) => v === 'settings')).toBe(true);
   });
 
-  it('sceneSections / settingsSections follow the table, in the global order', () => {
-    const all = globalSections();
-    expect(ids(sceneSections())).toEqual(ids(all).filter((id) => SECTION_PLACE[id] === 'scene'));
-    expect(ids(settingsSections())).toEqual(
-      ids(all).filter((id) => SECTION_PLACE[id] === 'settings'),
-    );
-    expect(ids(sceneSections())).toEqual(['post-volume', 'fullpass', 'lighting', 'shadow', 'sdf']);
-    expect(ids(settingsSections())).toEqual(['output', 'render', 'midi', 'modules', 'look']);
-  });
-
-  it('the two halves are disjoint and together are globalSections (same specs)', () => {
-    const merged = [...sceneSections(), ...settingsSections()];
-    expect(merged).toHaveLength(globalSections().length);
-    expect(new Set(ids(merged)).size).toBe(merged.length);
-    const byId = new Map(globalSections().map((s) => [s.id, s]));
-    for (const s of merged) expect(s).toEqual(byId.get(s.id));
+  it('settingsSections is the whole list in the global order; sceneSections is empty', () => {
+    expect(ids(settingsSections())).toEqual(EXPECTED);
+    expect(ids(sceneSections())).toEqual([]);
   });
 });

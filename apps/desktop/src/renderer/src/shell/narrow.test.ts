@@ -27,6 +27,7 @@ describe('narrow window (U07)', () => {
       'hierarchy',
       'source',
       'inspector',
+      'settings',
       'console',
       'timeline',
       'developer',

@@ -38,7 +38,7 @@ describe('default layouts (U02, decision 0013)', () => {
       // V01: the Timeline's place is reserved (decision 0013: "Timeline (later)")
       // D401: the Frame Debugger with the other readouts; U10: Stage 3 (status + VFX HUD) after it
       ['console', 'timeline', 'developer', 'frame-debugger', 'stage3'],
-      ['inspector'],
+      ['inspector', 'settings'],
     ]);
     // every panel the registry has is reachable in Production, except the Show-only deck and the
     // on-demand centre tabs (D401: the Frame Debugger's "Open large")
@@ -181,7 +181,7 @@ describe('default layouts (U02, decision 0013)', () => {
       direction: 'left',
       initialWidth: 220,
     });
-    expect(reAddPosition(prod, 'inspector', minus('inspector'))).toEqual({
+    expect(reAddPosition(prod, 'inspector', minus('inspector', 'settings'))).toEqual({
       direction: 'right',
       initialWidth: 360,
     });

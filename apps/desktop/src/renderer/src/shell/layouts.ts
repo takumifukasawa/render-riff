@@ -54,7 +54,7 @@ export const DEFAULT_LAYOUTS: Record<UiLayoutName, LayoutTree> = {
           },
         ],
       },
-      { kind: 'tabs', panels: [P.inspector], size: 360 },
+      { kind: 'tabs', panels: [P.inspector, P.settings], active: P.inspector, size: 360 },
     ],
   },
   // the stage (code over the image) over the performance deck (U06: editor looks, MIDI faders,

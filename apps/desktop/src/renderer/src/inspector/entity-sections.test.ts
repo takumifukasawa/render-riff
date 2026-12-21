@@ -29,7 +29,7 @@ import {
   TIMELINE_DRIVEN_ROW,
 } from './entity-sections';
 import { keepPathOfRow } from './keep-paths';
-import { filterSections, globalSections, inspectorSections } from './inspector-model';
+import { filterSections, inspectorSections } from './inspector-model';
 import { decimalsOf, formatNumber, parseNumberText, scrubValue } from '../kit';
 import { getComponentSections } from './EntityRows';
 import {
@@ -505,13 +505,11 @@ describe('entitySectionSpecs', () => {
     expect(componentSummary({ long: 'x'.repeat(200) }, 20)).toHaveLength(20);
   });
 
-  it('the inspector: only the selected entity sections (decision 0034); globals when nothing is selected', () => {
+  it('the inspector: only the selected entity sections (decision 0034); none when nothing is selected (the globals are in the Settings panel)', () => {
     const sectionsOf = () => entitySectionSpecs(cube, reg(), appSceneRegistry);
     const all = inspectorSections([{ kind: 'entity', id: 'c' }], sectionsOf);
     expect(all.map((s) => s.id)).toEqual(['entity', 'entity-transform', 'entity-a-mesh']);
-    expect(inspectorSections([], sectionsOf).map((s) => s.id)).toEqual(
-      globalSections().map((s) => s.id),
-    );
+    expect(inspectorSections([], sectionsOf)).toEqual([]);
     // several selected: the first one's sections only (ids never repeat)
     expect(
       inspectorSections(
