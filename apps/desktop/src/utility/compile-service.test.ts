@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { createCompileService } from './compile-service';
 
 describe('createCompileService (fake compiler)', () => {
-  it('passes no options for stage 1 and the vfxUpdate template for `update`', () => {
+  it('passes no options for stage 1 and a template for the slot fragment ids', () => {
     const calls: unknown[][] = [];
     const svc = createCompileService(() => ({
       compile: (...args: unknown[]) => {
@@ -12,9 +12,6 @@ describe('createCompileService (fake compiler)', () => {
         return { ok: true, wgsl: '', map: [], diagnostics: [], assembledGlsl: '', fragments: [] };
       },
       templateLayout: () => {
-        throw new Error('unused');
-      },
-      vfxTemplateLayout: () => {
         throw new Error('unused');
       },
       fieldTemplateLayout: () => {
@@ -31,13 +28,13 @@ describe('createCompileService (fake compiler)', () => {
       },
     }));
     svc.handle({ id: 1, fragmentId: 'acceleration', code: 'a' });
-    svc.handle({ id: 2, fragmentId: 'update', code: 'b' });
+    svc.handle({ id: 2, fragmentId: 'update', code: 'b' }); // G2a: no lane template any more
     svc.handle({ id: 3, fragmentId: 'fieldUpdate', code: 'c' });
     svc.handle({ id: 4, fragmentId: 'grade', code: 'd' });
     svc.handle({ id: 5, fragmentId: 'fragmentPass', code: 'e' });
     expect(calls).toEqual([
       ['a'],
-      ['b', { template: 'vfxUpdate' }],
+      ['b'],
       ['c', { template: 'fieldUpdate' }],
       ['d', { template: 'fragmentGrade' }],
       ['e', { template: 'fragmentFull' }],
@@ -55,9 +52,6 @@ describe('createCompileService (fake compiler)', () => {
         fragments: [],
       }),
       templateLayout: () => {
-        throw new Error('unused');
-      },
-      vfxTemplateLayout: () => {
         throw new Error('unused');
       },
       fieldTemplateLayout: () => {
@@ -88,9 +82,6 @@ describe('createCompileService (fake compiler)', () => {
         throw new Error('boom');
       },
       templateLayout: () => {
-        throw new Error('unused');
-      },
-      vfxTemplateLayout: () => {
         throw new Error('unused');
       },
       fieldTemplateLayout: () => {
@@ -130,20 +121,6 @@ describe.skipIf(!existsSync(wasmEntryPath))('createCompileService (real WASM)', 
     }
     expect(last).toBe(1);
     expect(load).toHaveBeenCalledTimes(1);
-  });
-
-  it('compiles the VFX update fragment with the vfxUpdate template (T304)', () => {
-    const svc = createCompileService(() => loadShaderCompiler(wasmEntryPath));
-    const m = svc.handle({
-      id: 1,
-      fragmentId: 'update',
-      code: 'vec3 update(vec3 position, vec3 velocity, float age, float lifetime, float time) { return -velocity; }',
-    });
-    expect(m.type).toBe('result');
-    if (m.type !== 'result') return;
-    expect(m.result.ok).toBe(true);
-    expect(m.result.wgsl).toContain('struct AliveList');
-    expect(m.result.fragments[0]?.fragmentId).toBe('update');
   });
 
   it('compiles a `vfxModule:<id>` request with compileVfxModule (G2a)', () => {

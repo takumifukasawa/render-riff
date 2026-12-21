@@ -5,7 +5,7 @@
 //! - `compile(fragmentSrc: string, options?: { particleCount?, injectTemplateDefect? })`
 //!   returns a plain JS object, see [`CompileResult`].
 //! - `templateLayout()` returns the host template's GPU layout, see [`Layout`];
-//!   `vfxTemplateLayout()` / `fieldTemplateLayout()` those of the other kinds.
+//!   `fieldTemplateLayout()` / `fragmentTemplateLayout()` those of the other kinds.
 //! - `compileVfxModule(id: string, src: string)` compiles a custom VFX module file (G0c), see
 //!   [`VfxModuleResult`].
 //!
@@ -18,8 +18,6 @@ use shader_compiler::field_template::{self as ft, FieldTemplateOptions};
 use shader_compiler::fragment_template::{self as fr, FragmentKind};
 use shader_compiler::template::{self as t, TemplateOptions};
 use shader_compiler::vfx_module as vmod;
-use shader_compiler::vfx_module_spike as vm;
-use shader_compiler::vfx_template::{self as vt, VfxTemplateOptions};
 use shader_compiler::{MapKind, Stage};
 use std::ops::Range;
 use wasm_bindgen::prelude::*;
@@ -31,9 +29,10 @@ pub struct CompileOptions {
     pub particle_count: Option<u32>,
     /// Test hook: see `TemplateOptions::inject_template_defect`.
     pub inject_template_defect: bool,
-    /// Template kind: `"particle"` (default, stage 1) or `"vfxUpdate"` (stage-3
-    /// VFX lane `update`, T304) or `"fieldUpdate"` (stage-3 3D grid field,
-    /// T308). `particleCount` is ignored for both.
+    /// Template kind: `"particle"` (default, stage 1), `"fieldUpdate"` (stage-3 3D
+    /// grid field, T308) or a fragment template. `particleCount` is ignored for all
+    /// but `"particle"`. (The stage-3 lane `"vfxUpdate"` template went away in G2a:
+    /// lane code is custom modules, `compileVfxModule`.)
     pub template: Option<String>,
 }
 
@@ -45,7 +44,6 @@ impl CompileOptions {
 
 /// `options.template` values.
 pub const TEMPLATE_PARTICLE: &str = "particle";
-pub const TEMPLATE_VFX_UPDATE: &str = "vfxUpdate";
 pub const TEMPLATE_FIELD_UPDATE: &str = "fieldUpdate";
 /// Stage-4 fragment templates (T401): the `grade` slot and a whole fragment pass.
 pub const TEMPLATE_FRAGMENT_GRADE: &str = "fragmentGrade";
@@ -159,12 +157,6 @@ fn stage_name(s: Stage) -> &'static str {
 pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileResult {
     let c = match options.template.as_deref() {
         None | Some(TEMPLATE_PARTICLE) => t::compile_particle_fragment(fragment_src, &options.into()),
-        Some(TEMPLATE_VFX_UPDATE) => vt::compile_vfx_update(
-            fragment_src,
-            &VfxTemplateOptions {
-                inject_template_defect: options.inject_template_defect,
-            },
-        ),
         Some(TEMPLATE_FIELD_UPDATE) => ft::compile_field_update(
             fragment_src,
             &FieldTemplateOptions {
@@ -185,7 +177,7 @@ pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileRe
             diagnostics: vec![t::LocatedDiagnostic {
                 stage: Stage::Template,
                 message: format!(
-                    "unknown template `{other}` (expected `{TEMPLATE_PARTICLE}`, `{TEMPLATE_VFX_UPDATE}`, `{TEMPLATE_FIELD_UPDATE}`, `{TEMPLATE_FRAGMENT_GRADE}`, `{TEMPLATE_FRAGMENT_FULL}`, `{TEMPLATE_FRAGMENT_SURFACE}` or `{TEMPLATE_FRAGMENT_SDF}`)"
+                    "unknown template `{other}` (expected `{TEMPLATE_PARTICLE}`, `{TEMPLATE_FIELD_UPDATE}`, `{TEMPLATE_FRAGMENT_GRADE}`, `{TEMPLATE_FRAGMENT_FULL}`, `{TEMPLATE_FRAGMENT_SURFACE}` or `{TEMPLATE_FRAGMENT_SDF}`)"
                 ),
                 location: None,
             }],
@@ -299,45 +291,6 @@ pub fn layout() -> Layout {
         params: StructLayout {
             size: t::PARAMS_SIZE,
             fields: fields(t::PARAMS_FIELDS),
-        },
-    }
-}
-
-/// GPU layout of the VFX `update` template (`vfxTemplateLayout()`).
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VfxLayout {
-    pub update_fragment_id: &'static str,
-    pub workgroup_size: u32,
-    pub bind_group: u32,
-    pub particles_binding: u32,
-    pub alive_binding: u32,
-    pub counters_binding: u32,
-    pub params_binding: u32,
-    pub alive_counter: u32,
-    pub midi_length: usize,
-    pub particle: StructLayout,
-    pub params: StructLayout,
-}
-
-pub fn vfx_layout() -> VfxLayout {
-    VfxLayout {
-        update_fragment_id: vt::UPDATE_FRAGMENT_ID,
-        workgroup_size: vt::VFX_WORKGROUP_SIZE,
-        bind_group: vt::VFX_BIND_GROUP,
-        particles_binding: vt::VFX_BINDING_PARTICLES,
-        alive_binding: vt::VFX_BINDING_ALIVE,
-        counters_binding: vt::VFX_BINDING_COUNTERS,
-        params_binding: vt::VFX_BINDING_PARAMS,
-        alive_counter: vt::ALIVE_COUNTER,
-        midi_length: t::MIDI_LEN,
-        particle: StructLayout {
-            size: vt::VFX_PARTICLE_STRIDE,
-            fields: fields(vt::VFX_PARTICLE_FIELDS),
-        },
-        params: StructLayout {
-            size: vt::VFX_PARAMS_SIZE,
-            fields: fields(vt::VFX_PARAMS_FIELDS),
         },
     }
 }
@@ -492,12 +445,6 @@ pub fn template_layout() -> Result<JsValue, JsError> {
     to_js(&layout())
 }
 
-/// The VFX `update` template's GPU-visible layout (T304).
-#[wasm_bindgen(js_name = vfxTemplateLayout)]
-pub fn vfx_template_layout() -> Result<JsValue, JsError> {
-    to_js(&vfx_layout())
-}
-
 /// The 3D grid field `fieldUpdate` template's GPU-visible layout (T308).
 #[wasm_bindgen(js_name = fieldTemplateLayout)]
 pub fn field_template_layout() -> Result<JsValue, JsError> {
@@ -538,42 +485,6 @@ pub fn validate_wgsl_result(src: &str) -> WgslCheck {
 #[wasm_bindgen(js_name = validateWgsl)]
 pub fn validate_wgsl(src: &str) -> Result<JsValue, JsError> {
     to_js(&validate_wgsl_result(src))
-}
-
-/// G-S1 spike: result of `compileVfxModuleSpike` (see `shader_compiler::vfx_module_spike`).
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VfxModuleSpikeResult {
-    pub ok: bool,
-    pub wgsl: Option<String>,
-    pub entry: String,
-    pub params: Vec<String>,
-    pub diagnostics: Vec<Diagnostic>,
-}
-
-pub fn vfx_module_spike_result(id: &str, src: &str) -> VfxModuleSpikeResult {
-    let c = vm::compile_vfx_module(id, src);
-    VfxModuleSpikeResult {
-        ok: c.wgsl.is_some(),
-        wgsl: c.wgsl,
-        entry: c.entry,
-        params: c.params,
-        diagnostics: c
-            .diagnostics
-            .into_iter()
-            .map(|d| Diagnostic {
-                stage: stage_name(d.stage),
-                message: d.message,
-                location: d.location.map(location),
-            })
-            .collect(),
-    }
-}
-
-/// G-S1 spike: compile a custom VFX module to WGSL functions to splice into a lane kernel.
-#[wasm_bindgen(js_name = compileVfxModuleSpike)]
-pub fn compile_vfx_module_spike(id: &str, src: &str) -> Result<JsValue, JsError> {
-    to_js(&vfx_module_spike_result(id, src))
 }
 
 /// G0c: a declared param of a custom VFX module (see `shader_compiler::vfx_module`).
@@ -785,24 +696,17 @@ mod tests {
     }
 
     #[test]
-    fn vfx_update_template_compiles_and_unknown_template_is_a_diagnostic() {
-        let o = CompileOptions {
-            template: Some(TEMPLATE_VFX_UPDATE.into()),
-            ..CompileOptions::default()
-        };
-        let r = compile_result(
-            "vec3 update(vec3 position, vec3 velocity, float age, float lifetime, float time) { return -velocity; }\n",
-            &o,
-        );
-        assert!(r.ok, "{:?}", r.diagnostics);
-        assert_eq!(r.fragments[0].fragment_id, "update");
-        let bad = CompileOptions {
-            template: Some("nope".into()),
-            ..CompileOptions::default()
-        };
-        let r = compile_result("", &bad);
-        assert!(!r.ok);
-        assert_eq!(r.diagnostics[0].stage, "template");
+    fn unknown_template_is_a_diagnostic() {
+        // G2a: the stage-3 lane `vfxUpdate` template is gone (custom modules instead)
+        for name in ["nope", "vfxUpdate"] {
+            let bad = CompileOptions {
+                template: Some(name.into()),
+                ..CompileOptions::default()
+            };
+            let r = compile_result("", &bad);
+            assert!(!r.ok);
+            assert_eq!(r.diagnostics[0].stage, "template");
+        }
     }
 
     #[test]

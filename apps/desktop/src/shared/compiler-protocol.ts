@@ -68,13 +68,6 @@ export function isCompileRequest(v: unknown): v is CompileRequest {
   );
 }
 
-/**
- * Fragment id of a stage-3 VFX lane's editable `update` (T304). Requests with this id are
- * compiled with the `vfxUpdate` template; every other id (stage 1: `acceleration`) keeps the
- * particle template, called exactly as before (no options).
- */
-export const VFX_UPDATE_FRAGMENT_ID = 'update';
-
 /** Fragment id of the stage-3 3D grid field's editable `fieldUpdate` (T308, `fieldUpdate` template). */
 export const FIELD_UPDATE_FRAGMENT_ID = 'fieldUpdate';
 
@@ -116,7 +109,6 @@ export function vfxModuleAsCompileResult(m: VfxModuleResult): CompileResult {
 }
 
 export function compileOptionsFor(fragmentId: string): CompileOptions | undefined {
-  if (fragmentId === VFX_UPDATE_FRAGMENT_ID) return { template: 'vfxUpdate' };
   if (fragmentId === FIELD_UPDATE_FRAGMENT_ID) return { template: 'fieldUpdate' };
   if (fragmentId === GRADE_FRAGMENT_ID) return { template: 'fragmentGrade' };
   if (fragmentId === FRAGMENT_PASS_FRAGMENT_ID) return { template: 'fragmentFull' };
