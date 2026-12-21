@@ -407,7 +407,7 @@
       "specs": [
         "hud.spec.ts",
         "gs1-custom-module.spec.ts",
-        "gs2-lane-swap.spec.ts",
+        "vfx-lane-swap.spec.ts",
         "stage3.spec.ts",
         "stage3-panel.spec.ts",
         "show-deck.spec.ts",

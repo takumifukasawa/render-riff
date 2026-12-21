@@ -13,7 +13,14 @@
  * revision) and returns a controller whose `apply(glsl)` compiles (GLSL -> WGSL with the app's
  * compiler host), reports diagnostics and calls `target.applyCompute`.
  */
-import { ParamSet, createParamSet, subscribeParams, setParamAny } from '@render-riff/params';
+import {
+  ParamSet,
+  createParamSet,
+  subscribeParams,
+  setParamAny,
+  reschemaParamSet,
+  type ParamSchema,
+} from '@render-riff/params';
 import type {
   CaptureTextures,
   FrameContext,
@@ -26,7 +33,7 @@ import type {
   ShadowTargets,
 } from '@render-riff/gpu-pass';
 import { acquireSharedResource, timelineClockOf } from '@render-riff/gpu-pass';
-import { sharedSlots } from './codegen';
+import { sharedSlots, type LaneShaders } from './codegen';
 import {
   capacityLaneGpu,
   type LaneGpu,
@@ -36,6 +43,12 @@ import {
   sampleParticlesLaneGpu,
   getStatsLaneGpu,
   createLaneGpu,
+  createLaneGpuAsync,
+  buildErrorsOf,
+  handOverUpdateLaneGpu,
+  takeOverLaneGpu,
+  type LaneDrawFormats,
+  type LaneTargetFormats,
   applyUpdateLaneGpu,
   supersedeLaneGpu,
   simulateLaneGpu,
@@ -62,7 +75,17 @@ import {
   frameLaneController,
   burstLaneController,
 } from './lanes';
-import { effectModules, type EffectDef } from './schema';
+import {
+  createLaneSwap,
+  frameLaneSwap,
+  keepParticlesLane,
+  requestLaneSwap,
+  stagedLaneSwap,
+  type LaneSwap,
+} from './lane-swap';
+import { resolveEffect } from './schema';
+import { VFX_STAGES } from './blocks';
+import { effectModules, type EffectDef, type ResolvedEffect } from './schema';
 
 /** What a live-update controller may do with one lane's GPU `update` slot. */
 export interface LiveUpdateTarget {
@@ -135,12 +158,50 @@ export interface VfxLayerOptions<
 
 interface Lane<O extends VfxApplyOutcome, D extends VfxDiagnostic> {
   ctl: LaneController;
+  /** One set for the lane's life: a rebuild replaces its schema in place (`reschemaParamSet`). */
   params: ParamSet;
   source: string;
+  /** The current LaneGpu (= `swap`'s current). */
   gpu: LaneGpu | null;
+  /** G1a: rebuilt lanes by revision (null while no GPU is attached). */
+  swap: LaneSwap<LaneGpu> | null;
+  /** What a built (not yet swapped in) LaneGpu brings along. */
+  builds: Map<LaneGpu, LaneBuild>;
+  /** Last revision issued by `rebuildLaneVfxLayer` (0 = none). */
+  revision: number;
+  /** Revision of the definition the lane runs (null = the one it was created with). */
+  liveRevision: number | null;
+  /** The latest rebuild failed (the lane keeps running the previous one); cleared by a swap. */
+  error: { revision: number; errors: string[] } | null;
   apply: LiveUpdate<O> | null;
   diagnostics: readonly D[];
   shared: Map<string, SharedUse>;
+}
+
+interface LaneBuild {
+  revision: number;
+  effect: ResolvedEffect;
+  schema: ParamSchema;
+  shared: Map<string, SharedUse>;
+  source: string;
+}
+
+/** Result of `rebuildLaneVfxLayer`. */
+export type VfxRebuildResult =
+  | {
+      revision: number;
+      /** `staged`: built, swapped in at the next simulated frame; `applied`: no GPU, swapped now. */
+      status: 'staged' | 'applied';
+      /** The new lane adopted the particle pool (else it starts empty), and why not. */
+      kept: boolean;
+      reason: string | null;
+    }
+  | { revision: number; status: 'stale' }
+  | { revision: number; status: 'failed'; errors: string[] };
+
+export interface VfxRebuildOptions {
+  /** Edit the generated kernels (tests: a kernel that does not compile). */
+  patchShaders?: ((s: LaneShaders) => LaneShaders) | null;
 }
 export type VfxLayer<
   O extends VfxApplyOutcome = VfxApplyOutcome,
@@ -152,6 +213,8 @@ export type VfxLayer<
   readonly lanes: Lane<O, D>[];
   device: GPUDevice | null;
   lastFrameId: number | null;
+  /** The host targets the layer last drew into (what a rebuild creates its draw pipelines for). */
+  readonly formats: LaneDrawFormats;
   readonly o: VfxLayerOptions<O, D>;
 };
 
@@ -170,7 +233,7 @@ export function createVfxLayer<
       const params = createParamSet(laneParamSchema(effect));
       subscribeParams(params, ({ id, value }) => {
         if (id === THROTTLE_PARAM) setThrottleLaneController(ctl, value as number);
-        else applyLaneParam(effect, id, value);
+        else applyLaneParam(ctl.effect, id, value);
       });
       setParamAny(params, THROTTLE_PARAM, finiteOr0(o.initialThrottle?.[i]));
       const shared = new Map<string, SharedUse>();
@@ -184,12 +247,18 @@ export function createVfxLayer<
         params,
         source: effect.def.userUpdate.source,
         gpu: null,
+        swap: null,
+        builds: new Map(),
+        revision: 0,
+        liveRevision: null,
+        error: null,
         apply: null,
         diagnostics: [],
       };
     }),
     device: null,
     lastFrameId: null,
+    formats: { deferred: !!o.deferred },
     o,
     simulate: (encoder, sim) => simulateVfxLayer(self, encoder, sim),
     drawTransparent: (encoder, targets, ctx) =>
@@ -367,6 +436,194 @@ export function statsVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic
   });
 }
 
+/**
+ * G1a: rebuild lane `laneId` from `def` (same id) off the frame path. The definition is resolved
+ * and validated now; with a GPU attached, every pipeline is created async (`createLaneGpuAsync`,
+ * the draw pipelines for the host targets the layer has drawn into) and the new lane swaps in at
+ * the next simulated frame (latest revision wins; the old lane is destroyed after the GPU is done
+ * with it). It adopts the particle pool when `keepParticlesLane` allows (not yet for Trails:
+ * G1b). The lane's ParamSet keeps its id and its live values (`reschemaParamSet`), so MIDI /
+ * timeline bindings stay. A failure (invalid definition, a kernel that does not compile) leaves
+ * the running lane untouched and comes back `failed` with the messages (kernel: line:col ...).
+ */
+export async function rebuildLaneVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+  laneId: string,
+  def: EffectDef,
+  opts: VfxRebuildOptions = {},
+): Promise<VfxRebuildResult> {
+  const l = laneVfxLayer(self, laneId);
+  const revision = ++l.revision;
+  const failed = (errors: string[]): VfxRebuildResult => {
+    if (revision === l.revision) l.error = { revision, errors };
+    return { revision, status: 'failed', errors };
+  };
+  if (def.id !== laneId) return failed([`id: expected "${laneId}", got "${def.id}"`]);
+  let b: LaneBuild;
+  try {
+    const effect = resolveForLaneVfxLayer(self, l, def);
+    b = {
+      revision,
+      effect,
+      schema: laneParamSchema(effect),
+      shared: acquireSharedVfxLayer(self, effect),
+      source: effect.def.userUpdate.source,
+    };
+  } catch (e) {
+    return failed(buildErrorsOf(e));
+  }
+  const keep = keepParticlesLane(l.ctl.effect, b.effect);
+  const device = self.device;
+  const swap = l.swap;
+  if (!device || !swap || !l.gpu) {
+    commitLaneVfxLayer(l, b);
+    return { revision, status: 'applied', kept: false, reason: 'no GPU' };
+  }
+  const from = l.gpu;
+  const trails = from.trails !== null || b.effect.render.block.id === 'OutputStrip';
+  const adopt = keep.keep && !trails ? from : null;
+  const r = await requestLaneSwap(
+    swap,
+    revision,
+    async () => {
+      let lane: LaneGpu;
+      try {
+        lane = await createLaneGpuAsync(device, b.effect, {
+          sharedUses: b.shared,
+          adopt,
+          formats: self.formats,
+          patchShaders: opts.patchShaders ?? null,
+        });
+      } catch (e) {
+        releaseShared(b.shared);
+        throw e;
+      }
+      if (l.swap !== swap) {
+        // the GPU went away while building: nothing to swap into
+        disposeLaneGpu(lane);
+        releaseShared(b.shared);
+        throw new Error('the layer lost its GPU while building');
+      }
+      l.builds.set(lane, b);
+      return lane;
+    },
+    (lane) => discardBuildVfxLayer(l, lane),
+  );
+  if (r.status === 'failed') return failed(buildErrorsOf(r.error));
+  if (r.status === 'stale') return r;
+  return {
+    revision,
+    status: 'staged',
+    kept: adopt !== null,
+    reason: adopt ? null : keep.keep ? 'Trails lanes start empty (G1b)' : keep.reason,
+  };
+}
+
+/** G1a: the revision the lane runs and the latest failed rebuild (null = none since the swap). */
+export function rebuildStateVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+  id: string,
+): { revision: number | null; error: { revision: number; errors: string[] } | null } {
+  const l = laneVfxLayer(self, id);
+  return { revision: l.liveRevision, error: l.error };
+}
+
+/** The lane's effect from `def`, with the lane config's param overrides of modules it still has. */
+function resolveForLaneVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+  l: Lane<O, D>,
+  def: EffectDef,
+): ResolvedEffect {
+  const entry = self.config.lanes[l.ctl.index];
+  if (!entry) return resolveEffect(def);
+  const ids = new Set(VFX_STAGES.flatMap((s) => def[s].map((n) => n.id)));
+  const params = Object.fromEntries(Object.entries(entry.params).filter(([id]) => ids.has(id)));
+  return effectForLane({ ...entry, params }, new Map([[entry.effect, def]]));
+}
+
+function acquireSharedVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+  effect: ResolvedEffect,
+): Map<string, SharedUse> {
+  const shared = new Map<string, SharedUse>();
+  if (!self.o.shared) return shared;
+  try {
+    for (const { use } of sharedSlots(effectModules(effect)))
+      shared.set(use.name, acquireSharedResource(self.o.shared, `vfx:${effect.def.id}`, use));
+  } catch (e) {
+    releaseShared(shared);
+    throw e;
+  }
+  return shared;
+}
+
+function releaseShared(shared: Map<string, SharedUse>): void {
+  for (const u of shared.values()) u.release();
+  shared.clear();
+}
+
+/** A built lane that will never swap in (stale, or the layer released its GPU). */
+function discardBuildVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  l: Lane<O, D>,
+  lane: LaneGpu,
+): void {
+  const b = l.builds.get(lane);
+  l.builds.delete(lane);
+  disposeLaneGpu(lane);
+  if (b) releaseShared(b.shared);
+}
+
+/** The lane now runs `b` (its effect, params, shared buffers, update source). */
+function commitLaneVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  l: Lane<O, D>,
+  b: LaneBuild,
+): void {
+  l.ctl.effect = b.effect;
+  reschemaParamSet(l.params, b.schema);
+  for (const d of b.schema.params)
+    if (d.id !== THROTTLE_PARAM) applyLaneParam(b.effect, d.id, l.params.vals[d.id]!);
+  releaseShared(l.shared);
+  l.shared = b.shared;
+  l.liveRevision = b.revision;
+  l.error = null;
+  if (b.source !== l.source) {
+    l.source = b.source;
+    void l.apply?.apply(b.source);
+  }
+}
+
+/**
+ * Frame boundary (before the compute): a staged rebuilt lane becomes current. It takes over the
+ * adopted pool's position and the live `update` slot; the old lane is destroyed once the GPU has
+ * finished the work submitted so far (nothing later uses it).
+ */
+function swapLaneVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+  l: Lane<O, D>,
+): void {
+  if (!l.swap) return;
+  const { current, retired } = frameLaneSwap(l.swap);
+  if (!retired) return;
+  const b = l.builds.get(current)!;
+  l.builds.delete(current);
+  takeOverLaneGpu(current);
+  handOverUpdateLaneGpu(current, retired);
+  l.gpu = current;
+  commitLaneVfxLayer(l, b);
+  const device = self.device;
+  if (device) void device.queue.onSubmittedWorkDone().then(() => disposeLaneGpu(retired));
+  else disposeLaneGpu(retired);
+}
+
+function sameFormats(
+  prev: LaneTargetFormats | null | undefined,
+  t: LaneTargetFormats,
+): LaneTargetFormats {
+  return prev && prev.colorFormat === t.colorFormat && prev.depthFormat === t.depthFormat
+    ? prev
+    : { colorFormat: t.colorFormat, depthFormat: t.depthFormat };
+}
+
 function attachVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
   self: VfxLayer<O, D>,
   device: GPUDevice,
@@ -375,14 +632,19 @@ function attachVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
   for (const l of self.lanes) {
     const gpu = createLaneGpu(device, l.ctl.effect, undefined, l.shared);
     l.gpu = gpu;
+    l.swap = createLaneSwap(gpu);
     const factory = self.o.liveUpdate;
     if (factory) {
       const id = idLaneController(l.ctl);
+      // Always the lane's current LaneGpu: a rebuilt lane takes the update slot over.
       l.apply = factory(
         {
           laneId: id,
-          applyCompute: (wgsl, rev) => applyUpdateLaneGpu(gpu, wgsl, rev),
-          supersede: (rev) => supersedeLaneGpu(gpu, rev),
+          applyCompute: (wgsl, rev) =>
+            l.gpu ? applyUpdateLaneGpu(l.gpu, wgsl, rev) : Promise.reject(new Error('no GPU')),
+          supersede: (rev) => {
+            if (l.gpu) supersedeLaneGpu(l.gpu, rev);
+          },
         },
         (list) => {
           l.diagnostics = list;
@@ -410,6 +672,7 @@ export function simulateVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnos
     releaseGpuVfxLayer(self);
     attachVfxLayer(self, sim.device);
   }
+  for (const l of self.lanes) swapLaneVfxLayer(self, l); // G1a: frame boundary of rebuilt lanes
   if (sim.steps <= 0) return; // no simulated time: nothing advances (lanes keep drawing)
   // Spawn reads the capture only once RGB + depth + pose of a frame are live.
   const c = sim.capture;
@@ -454,6 +717,7 @@ export function drawTransparentVfxLayer<O extends VfxApplyOutcome, D extends Vfx
   targets: FrameTargets,
   ctx: FrameContext,
 ): void {
+  self.formats.transparent = sameFormats(self.formats.transparent, targets);
   for (const l of self.lanes)
     if (l.gpu && !(self.o.deferred && litLaneGpu(l.gpu)))
       drawTransparentLaneGpu(l.gpu, encoder, targets, ctx.cameraBuffer);
@@ -471,6 +735,7 @@ export function drawOpaqueVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagn
   ctx: FrameContext,
 ): void {
   if (!self.o.deferred) return;
+  if (targets.gbuffer) self.formats.lit = sameFormats(self.formats.lit, targets);
   for (const l of self.lanes)
     if (l.gpu) drawOpaqueLaneGpu(l.gpu, encoder, targets, ctx.cameraBuffer);
 }
@@ -486,6 +751,7 @@ export function drawShadowVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagn
   ctx: FrameContext,
 ): void {
   if (!self.o.deferred) return;
+  self.formats.shadow = targets.depthFormat;
   for (const l of self.lanes)
     if (l.gpu) drawShadowLaneGpu(l.gpu, encoder, targets, ctx.cameraBuffer);
 }
@@ -525,8 +791,11 @@ function releaseGpuVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
   self: VfxLayer<O, D>,
 ): void {
   for (const l of self.lanes) {
+    const staged = l.swap ? stagedLaneSwap(l.swap) : null;
+    if (staged) discardBuildVfxLayer(l, staged);
     if (l.gpu) disposeLaneGpu(l.gpu);
     l.gpu = null;
+    l.swap = null; // builds in flight see another swap and dispose themselves
     l.apply = null;
   }
   self.device = null;

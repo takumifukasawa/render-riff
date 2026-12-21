@@ -94,7 +94,8 @@ export type LaneController = {
   readonly sleep: SleepTimer;
   readonly rate: RateAccumulator;
   readonly index: number;
-  readonly effect: ResolvedEffect;
+  /** Replaced when a rebuilt lane swaps in (G1a `rebuildLaneVfxLayer`); the id stays. */
+  effect: ResolvedEffect;
   /** SC04b: particles requested by `burstLaneController` for the next step (on top of its own). */
   burst: number;
 };
