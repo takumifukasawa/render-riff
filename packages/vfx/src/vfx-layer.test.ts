@@ -30,6 +30,10 @@ import {
   paramSetsVfxLayer,
   rebuildLaneVfxLayer,
   rebuildStateVfxLayer,
+  addLaneVfxLayer,
+  removeLaneVfxLayer,
+  lanesOfEffectVfxLayer,
+  statsVfxLayer,
 } from './vfx-layer';
 import {
   applyControlSlots,
@@ -459,5 +463,65 @@ describe('rebuildLaneVfxLayer (G1a)', () => {
     draw();
     expect(lane(l, 'voxels').gpu!.renderLitP).not.toBeNull();
     expect(dev.syncPipelines).toBe(sync);
+  });
+});
+
+describe('instances: one lane per scene entity (G1d)', () => {
+  const two = () =>
+    createVfxLayer({
+      log: { info() {}, warn() {} },
+      instances: [
+        { id: 'left', def: TRAILS },
+        { id: 'right', def: TRAILS },
+      ],
+    });
+
+  it('two entities on the same effect file hold their own params (ids vfx.<entity>.<module>.<param>)', () => {
+    const l = two();
+    expect(laneIdsVfxLayer(l)).toEqual(['left', 'right']);
+    expect(lanesOfEffectVfxLayer(l, 'trails')).toEqual(['left', 'right']);
+    const reg = createParamRegistry();
+    for (const s of paramSetsVfxLayer(l)) registerParamSet(reg, s);
+    expect([...reg.sets.keys()]).toEqual(['vfx.left', 'vfx.right']);
+    const id = paramsVfxLayer(l, 'left')
+      .schema.params.map((d) => d.id)
+      .find((k) => k.includes('.') && paramsVfxLayer(l, 'left').schema.get(k)!.type === 'float')!;
+    const before = getParam(paramsVfxLayer(l, 'right'), id);
+    setParamAny(paramsVfxLayer(l, 'left'), id, typeof before === 'number' ? before + 1 : !before);
+    setParamAny(paramsVfxLayer(l, 'left'), 'throttle', 1);
+    expect(getParam(paramsVfxLayer(l, 'left'), id)).not.toEqual(before);
+    expect(getParam(paramsVfxLayer(l, 'right'), id)).toEqual(before);
+    expect(getParam(paramsVfxLayer(l, 'right'), 'throttle')).toBe(0);
+    // the lane controllers follow their own set
+    const st = statsVfxLayer(l);
+    expect(st.map((x) => [x.id, x.throttle])).toEqual([
+      ['left', 1],
+      ['right', 0],
+    ]);
+  });
+
+  it('each entity owns its pool: two LaneGpus; add / remove at run time', () => {
+    const dev = fakeDevice();
+    const l = two();
+    simulateVfxLayer(l, fakeEncoder().encoder, sim(dev, 0)); // attach
+    const gpus = l.lanes.map((x) => x.gpu);
+    expect(gpus[0]).not.toBeNull();
+    expect(gpus[0]).not.toBe(gpus[1]);
+    expect(gpus[0]!.poolRef).not.toBe(gpus[1]!.poolRef);
+    const set = addLaneVfxLayer(l, { id: 'third', def: POINT_CLOUD });
+    expect(set.id).toBe('vfx.third');
+    expect(l.lanes.at(-1)!.gpu).not.toBeNull(); // attached at once (the layer has a device)
+    expect(() => addLaneVfxLayer(l, { id: 'left', def: POINT_CLOUD })).toThrow(/exists/);
+    expect(removeLaneVfxLayer(l, 'left')).toBe(true);
+    expect(removeLaneVfxLayer(l, 'left')).toBe(false);
+    expect(laneIdsVfxLayer(l)).toEqual(['right', 'third']);
+  });
+
+  it('a rebuild checks the effect id, not the lane id', async () => {
+    const l = two();
+    const r = await rebuildLaneVfxLayer(l, 'left', TRAILS);
+    expect(r.status).toBe('applied');
+    const bad = await rebuildLaneVfxLayer(l, 'left', POINT_CLOUD);
+    expect(bad.status === 'failed' && bad.errors[0]).toMatch(/expected "trails"/);
   });
 });

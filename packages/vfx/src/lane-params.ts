@@ -8,7 +8,8 @@
  *                          when ranged, enums are not
  *
  * Params flagged `codegen` (OutputQuad.blend) are baked into the pipeline and stay effect data.
- * Schema id / registry namespace: `vfx.<effect id>`.
+ * Schema id / registry namespace: `vfx.<lane id>` (G1d: the lane id is the scene entity's id, so
+ * a global id is `vfx.<entity id>.<module id>.<param>`; default the effect id).
  */
 import {
   defineParams,
@@ -23,7 +24,7 @@ import { THROTTLE_PARAM } from '@render-riff/features';
 
 export { THROTTLE_PARAM } from '@render-riff/features';
 
-export const laneParamsId = (effectId: string): string => `vfx.${effectId}`;
+export const laneParamsId = (laneId: string): string => `vfx.${laneId}`;
 
 const nodes = effectModules;
 
@@ -55,7 +56,10 @@ function toDecl(n: ResolvedModule, p: ParamDef): ParamDecl {
   }
 }
 
-export function laneParamSchema(effect: ResolvedEffect): ParamSchema {
+export function laneParamSchema(
+  effect: ResolvedEffect,
+  laneId: string = effect.def.id,
+): ParamSchema {
   const decls: ParamDecl[] = [
     {
       id: THROTTLE_PARAM,
@@ -73,7 +77,7 @@ export function laneParamSchema(effect: ResolvedEffect): ParamSchema {
   ];
   for (const n of nodes(effect))
     for (const p of n.block.params) if (!p.codegen) decls.push(toDecl(n, p));
-  return defineParams(laneParamsId(effect.def.id), decls);
+  return defineParams(laneParamsId(laneId), decls);
 }
 
 /**
