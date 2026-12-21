@@ -12,9 +12,9 @@ import { BASE_GLSL, UNDEFINED_VAR_GLSL, expect, test, type Hook } from './fixtur
 test.describe.configure({ mode: 'serial' });
 
 const FREE = 'free-particles.acceleration';
-// G2a: the sample has no vfx-pointcloud/update.glsl any more; the field's function file stands in
-// for a second editable function until G2a-2 makes module files editor functions
-const LANE = 'field.fieldUpdate';
+// G2a-2: the second editable function is the sample effect's custom module file
+// vfx/pointcloudUpdate.glsl (it replaced vfx-pointcloud/update.glsl)
+const LANE = 'vfxModule.pointcloudUpdate';
 const uiLayout = (p: Page) => p.locator('[data-ui-layout]').getAttribute('data-ui-layout');
 const dockTab = (p: Page, title: string) => p.locator('.dv-tab', { hasText: title });
 /** Optional: screenshots (U05_SHOT=<dir>). */
@@ -143,7 +143,7 @@ test('Project panel: folder tree + contents + breadcrumb; double-clicking a shad
     expect(await active(editor)).toBe(FREE);
     await panel.locator(`[data-function-id="${LANE}"]`).dblclick();
     await expect.poll(() => active(editor)).toBe(LANE);
-    await expect(editor.locator('.cm-content')).toContainText('float fieldUpdate(', {
+    await expect(editor.locator('.cm-content')).toContainText('void module(', {
       timeout: 10_000,
     });
     await expect(panel.locator(`[data-function-id="${LANE}"]`)).toHaveAttribute(

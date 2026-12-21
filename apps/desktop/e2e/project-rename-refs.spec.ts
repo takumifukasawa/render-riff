@@ -5,9 +5,10 @@
 //   keeps the user's code under the new name (its Code tab shows it, nothing is re-created under
 //   the old name), the engine keeps the code it APPLIED (never saved) under the new name (PB07),
 //   Undo after the rename undoes the earlier edit only and keeps the new reference;
-// - a function file with its Code tab open: no question (PB07: the project remembers the new file),
-//   the tab shows the new name and Save writes the new file (no refused Save, no re-created old
-//   file); the restart half is project-rename-follow.spec.ts;
+// - a custom module file with its Code tab open (G2a-2): no question, the effect file naming it
+//   follows, the tab becomes the new file's function and Save writes the new file (no refused
+//   Save, no re-created old file); the restart half of a fixed function's file is
+//   project-rename-follow.spec.ts;
 // - a rename a reference could not load (a space in a map name) is refused inline, nothing moves;
 // - a scene file that cannot be switched over is named in the panel (the partial-failure path is
 //   covered in vitest: main/project-files-rename.test.ts).
@@ -33,7 +34,7 @@ const mapOfScene = (text: string) =>
     (e) => (roleDataOf(e) as { map?: string }).map,
   );
 
-test('Rename rewrites references: an SDF map in the open and a second saved scene (not undoable, the applied code moves), a function file with its Code tab open', async () => {
+test('Rename rewrites references: an SDF map in the open and a second saved scene (not undoable, the applied code moves), a module file with its Code tab open', async () => {
   test.setTimeout(300_000);
   const tmp = mkdtempSync(join(tmpdir(), 'rr-e2e-pb06-'));
   const root = seedSketchRoot(join(tmp, 'show'));
@@ -194,51 +195,52 @@ test('Rename rewrites references: an SDF map in the open and a second saved scen
       .toEqual(['pb06-renamed.glsl']);
     expect(existsSync(join(root, 'sdf', 'pb06-map.glsl'))).toBe(false);
 
-    // ---- a function file with its Code tab open: the tab follows the new name, Save writes it ----
-    // (G2a: the sample's lane file vfx-pointcloud/update.glsl became a module file; the field's
-    // function file stands in until G2a-2 makes module files editor functions)
-    await editor.evaluate(() => window.__renderRiffTest!.functions!.select('field.fieldUpdate'));
+    // ---- a module file with its Code tab open: the tab follows the new name, Save writes it ----
+    // (G2a-2: the sample effect's custom module file; its function id comes from the file name)
+    const OLD = 'vfxModule.pointcloudUpdate';
+    const NEW = 'vfxModule.step';
+    await expect.poll(async () => (await fnList()).map((f) => f.id)).toContain(OLD);
+    await editor.evaluate((id) => window.__renderRiffTest!.functions!.select(id), OLD);
     await expect
-      .poll(() =>
-        editor.evaluate(() => window.__renderRiffTest!.functions!.text('field.fieldUpdate')),
-      )
+      .poll(() => editor.evaluate((id) => window.__renderRiffTest!.functions!.text(id), OLD))
       .not.toBeNull();
     await crumbRoot.click();
-    await contents.locator('[data-item-folder="field"]').dblclick();
-    const lane = contents.locator('[data-file-path="field/fieldUpdate.glsl"]');
+    await contents.locator('[data-item-folder="vfx"]').dblclick();
+    const lane = contents.locator('[data-file-path="vfx/pointcloudUpdate.glsl"]');
     await expect(lane).toBeVisible();
     await lane.focus();
     await editor.keyboard.press('F2');
     await input.fill('step.glsl');
     await input.press('Enter');
-    // PB07 (Q130): no question any more (the project remembers the file), no session-only warning
     await expect(input).toHaveCount(0);
     await expect(confirm).toHaveCount(0);
-    await expect(status).toContainText('Renamed field/fieldUpdate.glsl to field/step.glsl');
-    expect(existsSync(join(root, 'field', 'step.glsl'))).toBe(true);
+    await expect(status).toContainText('Renamed vfx/pointcloudUpdate.glsl to vfx/step.glsl');
+    expect(existsSync(join(root, 'vfx', 'step.glsl'))).toBe(true);
+    // the effect file naming it follows (main rewrote it)
+    expect(readFileSync(join(root, 'vfx', 'pointcloud.vfx.json'), 'utf8')).toContain(
+      '"module": "step.glsl"',
+    );
     await expect
-      .poll(async () => (await fnList()).find((f) => f.id === 'field.fieldUpdate')?.file)
+      .poll(async () => (await fnList()).find((f) => f.id === NEW)?.file)
       .toBe('step.glsl');
-    await expect(editor.locator('[data-function-id="field.fieldUpdate"]').first()).toHaveAttribute(
+    expect((await fnList()).map((f) => f.id)).not.toContain(OLD);
+    await expect(editor.locator(`[data-function-id="${NEW}"]`).first()).toHaveAttribute(
       'data-tip',
-      /field\/step\.glsl/,
+      /vfx\/step\.glsl/,
     );
     // Save writes the NEW file: no refusal, nothing written back under the old name
     const marker = '// pb06-saved-under-the-new-name\n';
     await editor.locator('.cm-content').click();
     await editor.keyboard.press('Meta+a');
     await editor.keyboard.insertText(
-      marker +
-        (await editor.evaluate(() =>
-          window.__renderRiffTest!.functions!.text('field.fieldUpdate')!,
-        )),
+      marker + (await editor.evaluate((id) => window.__renderRiffTest!.functions!.text(id)!, NEW)),
     );
     await editor.keyboard.press('Meta+s');
     await expect(editor.locator('[data-slot="notice"]')).toHaveText('Saved');
     await expect
-      .poll(() => readFileSync(join(root, 'field', 'step.glsl'), 'utf8'))
+      .poll(() => readFileSync(join(root, 'vfx', 'step.glsl'), 'utf8'))
       .toContain('pb06-saved-under-the-new-name');
-    expect(existsSync(join(root, 'field', 'fieldUpdate.glsl'))).toBe(false);
+    expect(existsSync(join(root, 'vfx', 'pointcloudUpdate.glsl'))).toBe(false);
   } finally {
     await app?.close();
     rmSync(tmp, { recursive: true, force: true });
