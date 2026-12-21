@@ -154,6 +154,7 @@ test('design reference: every editor screen (real component, fixture data) match
       'details-particles',
       'details-post',
       'details-keys',
+      'settings',
       'hierarchy',
       'project',
       'console',

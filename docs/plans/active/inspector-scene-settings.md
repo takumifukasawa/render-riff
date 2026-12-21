@@ -71,3 +71,4 @@ S2 と S3 は触る範囲が重ならないので worktree で並列にする。
 - 2026-12-21: 計画を書いた。分解の合意待ち。
 - 2026-12-21: S1 の調査と、セクション id → 置き場所の表（`inspector-model.ts` の `SECTION_PLACE`）を入れた。fullpass / lighting / shadow / sdf がシーンに保存されない点はユーザー判断待ち。
 - 2026-12-21: 案 2 に切り替え（ユーザー）。S3 取りやめ。S2 → S4 の順。
+- 2026-12-21: S4: 保存済み dock に Settings タブを足す移行（`panelsToMigrate`）、design-ref の screen-details-empty を案内 1 行に作り直し・screen-settings を追加、0013 に追記。

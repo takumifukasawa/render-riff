@@ -111,7 +111,32 @@ export function savedDockUsable(
   if (!ids || ids.length === 0 || !ids.every(isRegistered)) return false;
   const placed = panelIdsOf(tree);
   if (ids.some((id) => !isClosablePanel(id) && !placed.includes(id))) return false;
-  return placed.every((id) => ids.includes(id) || (closed.includes(id) && isClosablePanel(id)));
+  return placed.every(
+    (id) =>
+      ids.includes(id) ||
+      MIGRATED_PANELS.includes(id) ||
+      (closed.includes(id) && isClosablePanel(id)),
+  );
+}
+
+/**
+ * S4: panels added after layouts were first saved. A saved dock lacking one (and not closing it:
+ * `closed`) is still loaded; `panelsToMigrate` names what to add to it (beside the panels of its
+ * default group, `reAddPosition`) so a layout saved before the panel keeps the user's arrangement.
+ * Settings (S2) sits with the Inspector.
+ */
+export const MIGRATED_PANELS: readonly string[] = [P.settings];
+
+/** The migrated panels `tree` places that a saved dock holding `ids` lacks and the user did not close. */
+export function panelsToMigrate(
+  tree: LayoutTree,
+  ids: readonly string[],
+  closed: readonly string[] = [],
+): string[] {
+  const placed = panelIdsOf(tree);
+  return MIGRATED_PANELS.filter(
+    (id) => placed.includes(id) && !ids.includes(id) && !closed.includes(id),
+  );
 }
 
 /** The panels of `tree` a dock holding `ids` lacks (closed by the user; saved with the dock). */

@@ -60,6 +60,7 @@ import {
   DEFAULT_LAYOUTS,
   isClosablePanel,
   layoutForPanel,
+  panelsToMigrate,
   reAddPosition,
   savedDockUsable,
   savedPanelIds,
@@ -243,6 +244,7 @@ export function loadDock(
     if (savedDockUsable(ids, DEFAULT_LAYOUTS[name], known, closed)) {
       try {
         api.fromJSON(saved as unknown as SerializedDockview);
+        migrateDock(api, DEFAULT_LAYOUTS[name], ids ?? [], closed, reg);
         return 'saved';
       } catch (e) {
         log(
@@ -255,6 +257,25 @@ export function loadDock(
   }
   buildTree(api, DEFAULT_LAYOUTS[name], reg);
   return 'default';
+}
+
+/**
+ * S4: adds the panels a dock saved before they existed lacks (layouts.ts `panelsToMigrate`), each as
+ * a tab of its default group, then keeps the tab that was active there active.
+ */
+function migrateDock(
+  api: DockviewApi,
+  tree: LayoutTree,
+  ids: readonly string[],
+  closed: readonly string[],
+  reg: PanelRegistry,
+): void {
+  for (const id of panelsToMigrate(tree, ids, closed)) {
+    const group = tabsOf(tree).find((t) => t.panels.includes(id));
+    const keep = group?.panels.map((p) => api.getPanel(p)).find((p) => p?.api.isActive);
+    revealInDock(api, tree, id, reg);
+    keep?.api.setActive();
+  }
 }
 
 /** Builds `tree` and sizes it again on the next frame (the dock may not be measured yet). */
