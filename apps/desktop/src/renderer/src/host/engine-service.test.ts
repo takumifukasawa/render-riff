@@ -705,6 +705,24 @@ describe('engine service (engine side of the protocol)', () => {
     expect(describe.mock.calls[0]![1]!.functionsOf!('field')).toEqual(['field.fieldUpdate']);
   });
 
+  it('F3-7: closed panel over 60 hud ticks: describe never built, hud.tick has one fixed shape', async () => {
+    const s = setup();
+    const describe = vi.mocked(describeGraphRenderHost);
+    describe.mockClear();
+    for (let i = 0; i < 60; i++) s.hud();
+    await tick();
+    expect(describe).not.toHaveBeenCalled();
+    const hud = s.events.filter((e) => e.type === 'hud.tick');
+    expect(hud.length).toBeGreaterThanOrEqual(60);
+    // nothing in the payload grows with the graph: the same keys on every tick, no graph JSON in it
+    const keys = (e: unknown) =>
+      Object.keys(e as object)
+        .sort()
+        .join();
+    for (const t of hud) expect(keys(t)).toBe(keys(hud[0]));
+    expect(JSON.stringify(hud[0])).not.toMatch(/describe|ranLastFrame|lastViewByName|"issues"/);
+  });
+
   it('compiler.restart is answered after the compiler restarted', async () => {
     const s = setup();
     expect(await s.client.request('compiler.restart', {})).toEqual({ ok: true });
