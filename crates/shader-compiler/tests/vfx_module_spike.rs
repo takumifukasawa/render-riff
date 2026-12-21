@@ -2,7 +2,7 @@
 //! WGSL functions (option (c)), plus the feasibility check that ruled out option (b).
 
 use shader_compiler::vfx_module_spike::{compile_vfx_module, MODULE_FRAGMENT_ID};
-use shader_compiler::{compile_glsl_compute, Stage};
+use shader_compiler::Stage;
 
 pub const CURL: &str = "\
 const float K = 1.7;
@@ -63,23 +63,7 @@ fn a_module_without_the_entry_or_with_a_buffer_is_refused() {
     );
 }
 
-/// Option (b) needs the built-in blocks in GLSL; Trails / Field / the lane bookkeeping use
-/// atomics, and naga 30's GLSL frontend has no atomic functions at all (builtins.rs has none).
-/// If this starts to pass, revisit option (b) (decision 0043 G-S1 result).
-#[test]
-fn naga_glsl_frontend_rejects_atomics() {
-    for call in [
-        "atomicAdd(c[0], 1u)",
-        "atomicCompSwap(c[0], 0u, 1u)",
-        "atomicExchange(c[0], 1u)",
-    ] {
-        let src = format!(
-            "#version 450\nlayout(local_size_x = 1) in;\nlayout(std430, binding = 0) buffer C {{ uint c[]; }};\nvoid main() {{ uint r = {call}; }}\n"
-        );
-        let e = compile_glsl_compute(&src).unwrap_err();
-        assert!(e[0].message.contains("Unknown function"), "{call}: {:?}", e);
-    }
-}
+// `naga_glsl_frontend_rejects_atomics` moved to tests/vfx_module.rs (G0c).
 
 /// Compile time of option (c) (native, release / debug as built). Prints; asserts only a loose
 /// upper bound so a loaded machine does not fail it.
