@@ -172,6 +172,7 @@ import type { OutputSurfaces, SurfaceName } from './surfaces';
 import { canvasOutputSurfaces, subscribeOutputSurfaces, attachOutputSurfaces } from './surfaces';
 import { withTransfer, type EngineEndpoint } from './transport';
 import { captureFrameRenderHost, captureTransferList, passUserFunctions } from './frame-capture';
+import { describeGraphRenderHost, graphDescribeOf } from './graph-describe';
 
 const SKETCH = 'default';
 const SKETCH_PATH = `sketches/${SKETCH}/acceleration.glsl`;
@@ -771,15 +772,22 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     return { ok: true };
   });
   // D401 Frame Debugger: one frame of the game view, snapshots moved in the reply's transfer list
-  endpoint.handle('frameDebugger.capture', async (req) => {
+  // the user functions each pass runs now (lanes / SDF maps of the scene), by pass name
+  const passFunctions = (): ((pass: string) => string[]) => {
     const lanes = laneFunctions().map((f) => f.id);
     const sdfMaps = sdfMapFiles([ctx.sceneMirror.scene, ctx.sceneMirror.runtime]).map(
       sdfMapFunctionId,
     );
-    const c = await captureFrameRenderHost(d.host, req, {
-      functionsOf: (pass) => passUserFunctions(pass, { lanes, sdfMaps }),
-    });
+    return (pass) => passUserFunctions(pass, { lanes, sdfMaps });
+  };
+  endpoint.handle('frameDebugger.capture', async (req) => {
+    const c = await captureFrameRenderHost(d.host, req, { functionsOf: passFunctions() });
     return withTransfer(c, captureTransferList(c));
+  });
+  // F3: built only here (no per-frame work; the panel asks while it is visible)
+  endpoint.handle('graph.describe', () => {
+    const j = describeGraphRenderHost(d.host, { functionsOf: passFunctions() });
+    return j && graphDescribeOf(j);
   });
 
   // --- MIDI mirror ---------------------------------------------------------------------------

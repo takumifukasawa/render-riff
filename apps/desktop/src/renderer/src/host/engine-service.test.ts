@@ -18,6 +18,7 @@ import { resetActiveVfxLayer } from '../stage3/vfx/active-layer';
 import type { MonitorName } from '../../../shared/monitors';
 import type { EngineEvent } from './protocol';
 import { createRenderHost, statsRenderHost } from './render-host';
+import { describeGraphRenderHost } from './graph-describe';
 import {
   AUTO_LOAD_STABLE_FRAMES,
   RESTORE_STABLE_FRAMES,
@@ -54,6 +55,12 @@ vi.mock('../engine/engine', async (importActual) => {
         : (v as (...x: unknown[]) => unknown)(e, ...a);
   }
   return out;
+});
+
+// F3-2: count the describe calls (the routed request builds it; nothing else does)
+vi.mock('./graph-describe', async (importActual) => {
+  const actual = await importActual<typeof import('./graph-describe')>();
+  return { ...actual, describeGraphRenderHost: vi.fn(actual.describeGraphRenderHost) };
 });
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -678,6 +685,24 @@ describe('engine service (engine side of the protocol)', () => {
     editor.client.send({ type: 'captureDebug.toggle' });
     await tick();
     expect(editor.last('captureDebug.open')).toMatchObject({ open: true });
+  });
+
+  it('F3-2: graph.describe is routed to the host; nobody asking = never built, HUD unchanged', async () => {
+    const s = setup();
+    const describe = vi.mocked(describeGraphRenderHost);
+    describe.mockClear();
+    for (let i = 0; i < 4; i++) s.hud();
+    await tick();
+    expect(describe).not.toHaveBeenCalled();
+    const hud = s.events.filter((e) => e.type === 'hud.tick');
+    expect(hud.length).toBeGreaterThan(0);
+    for (const t of hud)
+      expect(JSON.stringify(t)).not.toMatch(/describe|ranLastFrame|lastViewByName/);
+    // no device in this setup: null, but answered (and built once)
+    expect(await s.client.request('graph.describe', {})).toBeNull();
+    expect(describe).toHaveBeenCalledTimes(1);
+    expect(describe.mock.calls[0]![0]).toBe(s.host);
+    expect(describe.mock.calls[0]![1]!.functionsOf!('field')).toEqual(['field.fieldUpdate']);
   });
 
   it('compiler.restart is answered after the compiler restarted', async () => {

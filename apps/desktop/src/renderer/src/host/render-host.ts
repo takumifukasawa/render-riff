@@ -370,6 +370,11 @@ export type RenderHost = {
   /** Per-view rate (TimeSkipper fed with the rendered frames' timestamps) + executed frames. */
   readonly viewRates: Map<HostView, { skipper: TimeSkipper; frames: number }>;
   lastViews: View[];
+  /**
+   * F3: the graph view each registered view ran with last (one `Map.set` per ran view per frame;
+   * removed with the view and on a device change: the views hold canvas textures).
+   */
+  readonly lastViewByName: Map<string, View>;
   preset: RenderResolutionPreset;
   /** T419a: `render.dynamicResolution` (default off) and the controller state per view. */
   dynResOn: boolean;
@@ -440,6 +445,7 @@ export function createRenderHost(o: RenderHostOptions = {}): RenderHost {
     views: [],
     viewRates: new Map<HostView, { skipper: TimeSkipper; frames: number }>(),
     lastViews: [],
+    lastViewByName: new Map(),
     dynResOn: false,
     dynRes: new Map<string, DynRes>(),
     dynResGpuMs: null,
@@ -580,6 +586,8 @@ function bindDeviceRenderHost(self: RenderHost, device: GPUDevice): void {
   // pipeline creation, nothing per frame)
   trackDevicePipelines(device);
   self.dev = device;
+  // the last views hold the old device's canvas textures
+  self.lastViewByName.clear();
   if (self.graph_) rebindGraph(self.graph_, device);
   else createGraphRenderHost(self, device, self.fmt);
 }
@@ -708,6 +716,7 @@ export function disposeRenderHost(self: RenderHost): void {
   if (self.graph_) destroyGraph(self.graph_);
   self.graph_ = null;
   self.views.length = 0;
+  self.lastViewByName.clear();
   self.dev?.destroy();
   self.dev = null;
 }
@@ -832,6 +841,7 @@ export function addViewRenderHost(self: RenderHost, v: HostView): () => void {
     self.viewRates.delete(v);
     if (self.graph_) releaseGraphView(self.graph_, v.name);
     self.lastViews = self.lastViews.filter((x) => x.name !== v.name);
+    self.lastViewByName.delete(v.name);
     self.dynRes.delete(v.name);
   };
 }
@@ -975,6 +985,7 @@ function renderGraphRenderHost(self: RenderHost, f: HostFrame): void {
   }
   if (views.length === 0) return;
   self.lastViews = views;
+  for (const v of views) self.lastViewByName.set(v.name, v);
   const mode = self.panic.mode();
   if (mode === 'off' && self.panicPrev !== 'off') resetFailedPassesRenderHost(self);
   self.panicPrev = mode;
