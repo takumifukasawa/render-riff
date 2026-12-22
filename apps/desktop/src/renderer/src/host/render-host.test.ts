@@ -15,6 +15,7 @@ import {
   graphRenderHost,
   addViewRenderHost,
   onRecoveryFailedRenderHost,
+  onUncapturedErrorRenderHost,
   disposeRenderHost,
   addPassRenderHost,
   afterNextGraphFrameRenderHost,
@@ -216,6 +217,21 @@ describe('RenderHost', () => {
     expect(deviceRenderHost(host)).toBeNull();
     expect(lostRenderHost(host)).toEqual({ reason: 'unknown', message: 'gone' });
     expect(f.pendingCount).toBe(0);
+  });
+
+  it('F6-R1: an uncaptured WebGPU error (a WGSL / pipeline error) reaches the listeners and the log', async () => {
+    const { host } = setup();
+    const device = await acquireDeviceRenderHost(host);
+    const seen: string[] = [];
+    const off = onUncapturedErrorRenderHost(host, (m) => seen.push(m));
+    const call = (
+      device.addEventListener as unknown as { mock: { calls: unknown[][] } }
+    ).mock.calls.find((c) => c[0] === 'uncapturederror');
+    const fire = call![1] as (e: unknown) => void;
+    fire({ error: { message: 'Error while parsing WGSL: bad token' } });
+    off();
+    fire({ error: { message: 'second' } });
+    expect(seen).toEqual(['Error while parsing WGSL: bad token']);
   });
 
   it('device loss is recovered: new device, graph rebound, handlers in order, loop resumes', async () => {
