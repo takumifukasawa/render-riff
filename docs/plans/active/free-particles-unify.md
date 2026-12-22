@@ -60,3 +60,9 @@ FU2 と FU3 は続けて取り込む。FU2 だけの状態では見た目は変�
 - 2026-12-23: 以前の出荷値のままの `freeParticles.vfx.json` は、`vfx.get` と VFX パネルにも `OutputFreePoint` と見せ、最初の編集でそのまま書き出す（FU2）。落選: ファイルの `OutputPoint` を見せる（param を 1 つ変えると読み替えの条件から外れ、白い点に戻る）。
 - 2026-12-23: FU2 を取り込んだ。`audio[8]` は今の Engine でも 0 のままなので、レーンにも 0 を渡す。
 - 2026-12-23: web player の書き出しに `vfx/freeParticles.vfx.json` を含める（FU4）。FU3 の後は player にも free-particles が出るため。落選: 含めない（編集した effect が出荷値で再生される）。
+- 2026-12-23: FU3 を取り込んだ。計画と変えた点と、計画に無かった点:
+  - 別名は ParamSet の二重登録ではなく、id 単位の別名（`setParamAliases`）にした。一覧と保存には entity 側の id だけが出る。以前のセッションの `vfx.free-particles.*` の値は、復元のときに最初の entity へ移す（entity 自身の値があればそちらを使う）。
+  - 行列は `entity の world 行列 × world.*`。entity を動かす・回す・拡大するとまとまりごと動く。上の「world.* の行列 × entity」は誤り。
+  - Stage 3 を開いている間、stage 1 の canvas には粒子を描かない。`failure.spec.ts` の「開いたまま stage 1 も描く」の確認を、「開いている間は粒子が止まり、閉じると描かれて動く」に変えた（受け入れ条件どおり）。
+  - free-particles の entity を動かしてある以前の scene は、Transform が効くようになり見た目が変わる（Console に 1 回だけ警告）。
+  - 負荷の前後比較は未計測（FU4 で行う）。
