@@ -276,4 +276,9 @@ test('G2a: the pointcloud lane runs vfx/pointcloudUpdate.glsl; an outside edit r
   await expect
     .poll(async () => (await state())?.revision ?? 0, { timeout: 20_000 })
     .toBeGreaterThan(r1);
+  // the app is shared: leave the stage-3 view closed, as it was
+  await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+  await page.waitForFunction(() => window.__renderRiffStage3 === undefined, null, {
+    timeout: 30_000,
+  });
 });
