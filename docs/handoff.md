@@ -30,7 +30,9 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。2026-12-22 に F4
 - **いまの作業は docs/plans/active/backlog-sweep.md の表が正**（2026-12-21〜）。進行中のタスクと worktree は `.harness/state/stages.json` と `git worktree list`。
 
 
-0a. **F5 の実機の手順（ユーザー）** F5-0（実機の spike）と F5-9b（実機の遅延: 撮影中 p50 35 / p95 60 ms、止めている間 p95 25 ms）。チェックリストは渡し済み。測った値は plans/active/f5-iphone-control.md の進捗に書く。済めば F5 の計画を completed/ へ。
+0. **VFX パネルの試用（ユーザー、2026-12-22 途中）** アプリを `npm run dev` で起動し直す（FX-FP の後のコード）→ Hierarchy > Particles > Inspector の Effect `free-particles` > 鉛筆（Edit effect）で右の列の VFX タブが開く。粒子を出すには下の段の Stage 3 パネル（VfxHud）で `free-particles` の Throttle を 1 に上げる（API なら `params.set` の `vfx.free-particles.throttle`）。Stage 3 パネルの画面での経路は未確認。試す操作の一覧は plans/completed/g3-vfx-stack-ui.md の受け入れ条件。
+0-. **free-particles を最初から描くか（ユーザーの判断待ち）** (a) 今のまま全レーン Throttle 0 から（推奨、spec lidar-livecoding.md:98「既定オフ」）/ (b) free-particles だけ 1 から（1M 粒子の負荷が起動直後から）。改善の候補: VFX パネルのヘッダーにそのレーンの Throttle を出す（今は Stage 3 パネルにしか無く、見つけにくいとユーザーの指摘 2026-12-22）。
+0a. **F5 の実機の手順（ユーザー）** F5-0（実機の spike）と F5-9b（実機の遅延: 撮影中 p50 35 / p95 60 ms、止めている間 p95 25 ms）。手順: iPhone を USB で接続 → 出力ウィンドウ（Stage 3）を開く → `render-riff/remote` を有効（`modules.set` か project.json の `settings.modules`）→ 左のドックの Remote タブ → iPhone でリモートを開き、撮影中と停止中に 1 分ずつ操作。画面の Latency は直前 1 回だけなので、p50 / p95 は統括が `remote.get` の `latencyMs` を 100 ms ごとに集めて出す。測った値は plans/active/f5-iphone-control.md の進捗に書く。済めば F5 の計画を completed/ へ。
 0b. **push の判断（ユーザー）** stage4 は未 push。指示があれば push の関門（leak-audit）を通して push する。
 0c. **残りの負債** docs/tech-debt.md の 2026-12-22 の項目: メニューからの書き出しの短い隙間、VFX のドラッグ中に別クライアントが同じ param を変えたとき、G2c の 1M 粒子 +5% の未証明、export の compile 待ちの poll。
 0. **デザインガイドライン / DG6（このブランチ、完了）** ユーザーが desktop を触って 18 px の見た目と操作を確かめる（`RENDER_RIFF_BACKGROUND=0 npm run dev`）。ui-lab の Guidelines ページの下の方と 240 px の列はまだ目視していない。後に回すもの（vernia-ui 0.4.0 の部品、18 px で窮屈な所）は plans/completed/dg6-vernia-kit.md の進捗の末尾。ブランチの push / main へのマージは指示待ち。
