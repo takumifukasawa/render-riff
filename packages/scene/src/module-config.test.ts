@@ -5,8 +5,10 @@ import {
   createBuiltinModuleRegistry,
   defineModule,
   moduleListOf,
+  moduleSetProblem,
   parseModuleConfig,
   registerModule,
+  withModuleEnabled,
 } from './index';
 
 describe('parseModuleConfig', () => {
@@ -113,5 +115,47 @@ describe('scriptWarn (SC04)', () => {
     setScriptWarnSink(null);
     scriptWarn('three');
     expect(got).toEqual(['one']);
+  });
+});
+
+describe('withModuleEnabled (F5-6)', () => {
+  it('writes { enabled: false } to switch a plugin off, keeping the other entries', () => {
+    expect(withModuleEnabled({ 'render-riff/midi': 'bad' }, 'render-riff/iphone', false)).toEqual({
+      'render-riff/midi': 'bad',
+      'render-riff/iphone': { enabled: false },
+    });
+  });
+  it('removes the entry to switch it back on (not listed = on); empty -> undefined', () => {
+    expect(
+      withModuleEnabled({ 'render-riff/iphone': { enabled: false } }, 'render-riff/iphone', true),
+    ).toBeUndefined();
+    expect(
+      withModuleEnabled(
+        { 'render-riff/iphone': { enabled: false }, 'render-riff/midi': { enabled: false } },
+        'render-riff/iphone',
+        true,
+      ),
+    ).toEqual({ 'render-riff/midi': { enabled: false } });
+  });
+  it('starts afresh from an absent or malformed settings.modules', () => {
+    expect(withModuleEnabled(undefined, 'render-riff/midi', false)).toEqual({
+      'render-riff/midi': { enabled: false },
+    });
+    expect(withModuleEnabled([1], 'render-riff/midi', false)).toEqual({
+      'render-riff/midi': { enabled: false },
+    });
+    expect(withModuleEnabled(undefined, 'render-riff/midi', true)).toBeUndefined();
+  });
+});
+
+describe('moduleSetProblem (F5-6)', () => {
+  const r = createBuiltinModuleRegistry();
+  it('allows a plugin', () => {
+    expect(moduleSetProblem(r, 'render-riff/midi')).toBeNull();
+  });
+  it('refuses an unknown module, the project and an always-on module', () => {
+    expect(moduleSetProblem(r, 'nope/x')).toMatch(/unknown module nope\/x/);
+    expect(moduleSetProblem(r, 'project')).toMatch(/project/);
+    expect(moduleSetProblem(r, 'render-riff')).toMatch(/always on/);
   });
 });

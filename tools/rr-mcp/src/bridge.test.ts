@@ -237,6 +237,7 @@ describe('isReadOnlyMethod', () => {
         'console.read',
         'diagnostics.get',
         'graph.get',
+        'modules.list',
         'rr.hello',
         'rr.status',
         'scene.get',
