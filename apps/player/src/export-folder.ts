@@ -10,6 +10,8 @@ import {
   type RenderResolutionPreset,
 } from '../../desktop/src/renderer/src/host/render-resolution';
 
+import { chooseFallback } from './fallback-media';
+
 export type PlayerManifest = {
   /** The scene's name: the file is `scenes/<scene>.scene.json`. */
   scene: string;
@@ -22,6 +24,8 @@ export type PlayerManifest = {
   functionFiles: Record<string, string>;
   /** Project-relative `scripts/**\/*.ts` the export wrote as `.js` (F6-5). */
   scripts: string[];
+  /** F6-10: the user's fallback media name (shown when WebGPU is missing), or null. */
+  fallback: string | null;
 };
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -65,6 +69,7 @@ export function parsePlayerManifest(
       scripts: Array.isArray(raw['scripts'])
         ? (raw['scripts'] as unknown[]).filter((s): s is string => typeof s === 'string')
         : [],
+      fallback: chooseFallback(raw['fallback'])?.path ?? null,
     },
   };
 }

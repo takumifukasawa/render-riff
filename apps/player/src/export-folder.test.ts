@@ -29,6 +29,7 @@ describe('parsePlayerManifest', () => {
         limits: {},
         functionFiles: {},
         scripts: [],
+        fallback: null,
       },
     });
   });
@@ -75,5 +76,18 @@ describe('folder files', () => {
   it('json', async () => {
     expect(await fetchFolderJson('/', 'a.json', respond(200, '{"a":1}'))).toEqual({ a: 1 });
     await expect(fetchFolderJson('/', 'a.json', respond(200, '{'))).rejects.toThrow(/a\.json/);
+  });
+});
+
+describe('parsePlayerManifest fallback (F6-10)', () => {
+  it('reads a valid fallback name and drops anything else', () => {
+    const base = { format: 'render-riff.export', scene: 's' };
+    const get = (f: unknown) => {
+      const r = parsePlayerManifest({ ...base, fallback: f });
+      return r.ok ? r.manifest.fallback : 'bad';
+    };
+    expect(get('fallback.webm')).toBe('fallback.webm');
+    expect(get('../x.mp4')).toBeNull();
+    expect(get(5)).toBeNull();
   });
 });
