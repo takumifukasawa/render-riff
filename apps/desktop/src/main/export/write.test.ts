@@ -407,7 +407,7 @@ describe('exportWebPlayer: write', () => {
 });
 
 describe('what the output has compiled', () => {
-  it('a closed Stage 3 view or a running compile stops the export', async () => {
+  it('a closed Stage 3 view or a running compile stops a write (the editor opens it first)', async () => {
     const closed = info();
     closed.settings.stage3 = false;
     closed.settings.compiling = 2;
@@ -418,6 +418,14 @@ describe('what the output has compiled', () => {
       expect.stringContaining('Stage 3 view is not open'),
       '2 shader compile(s) are still running: export again in a moment',
     ]);
+  });
+  it('a check with Stage 3 closed is ok and says the export will open it (F6-11)', async () => {
+    const closed = info();
+    closed.settings.stage3 = false;
+    const r = await exportWebPlayer(setup().deps, closed, null);
+    expect(r.problems.shaders).toEqual([]);
+    expect(r.ok).toBe(true);
+    expect(r.notes.join('\n')).toContain('will open it by itself');
   });
 });
 

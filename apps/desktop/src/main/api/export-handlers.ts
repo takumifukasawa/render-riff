@@ -19,18 +19,31 @@ export type ExportHandlerDeps = {
 };
 
 export function registerExportHandlers(r: ApiRouter, deps: ExportHandlerDeps): void {
-  const gather = async (): Promise<ExportWindowInfo> => {
-    const info = await r.callWindow('editor', EXPORT_INTERNAL.gather, {}, EXPORT_GATHER_TIMEOUT_MS);
+  // open: the editor opens the Stage 3 view itself and waits for its compiles (F6-11); only
+  // `export.run` does (`export.check` changes nothing in the app and reports "will open")
+  const gather = async (open: boolean): Promise<ExportWindowInfo> => {
+    const info = await r.callWindow(
+      'editor',
+      EXPORT_INTERNAL.gather,
+      { open },
+      EXPORT_GATHER_TIMEOUT_MS,
+    );
     if (!isExportWindowInfo(info))
       throw createApiError('internal', 'the editor answered no usable export information');
     return info;
   };
   const run = async (dir: string | null): Promise<ExportReport> => {
-    const info = await gather();
     try {
+      const info = await gather(dir !== null);
       return await deps.run(info, dir);
     } catch (e) {
+      if (e instanceof Error && 'apiError' in e) throw e;
       throw createApiError('internal', e instanceof Error ? e.message : String(e));
+    } finally {
+      if (dir !== null)
+        await r
+          .callWindow('editor', EXPORT_INTERNAL.release, {}, EXPORT_GATHER_TIMEOUT_MS)
+          .catch(() => undefined);
     }
   };
   registerMainApiHandler(r, 'export.check', () => run(null));

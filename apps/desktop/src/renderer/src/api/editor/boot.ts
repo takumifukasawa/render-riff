@@ -8,7 +8,7 @@ import { API_INTERNAL } from '../../../../shared/api/methods-core';
 import { EXPORT_INTERNAL } from '../../../../shared/api/methods-export';
 import type { ControlApi } from '../../../../shared/preload-api';
 import { getWindowCommands } from '../../commands/window-commands';
-import { gatherPageExportInfo } from '../../export/export-page';
+import { gatherPageExportInfo, releasePageExportView } from '../../export/export-page';
 import { registerCommandApiHandlers } from '../commands-api';
 import {
   connectApiHandlerRegistry,
@@ -40,6 +40,12 @@ export function bootEditorApi(control: ControlApi | undefined = window.api?.cont
   registerEditorTimelineHandlers(reg); // TB3: timeline.list / get from the editor's documents
   registerEditorGraphHandlers(reg); // F3-6: graph.get (asks the output's graph.describe per call)
   // F6-8: main's export.check / export.run ask this window for the scene name and the output's part
-  registerApiHandler(reg, EXPORT_INTERNAL.gather, () => gatherPageExportInfo());
+  registerApiHandler(reg, EXPORT_INTERNAL.gather, (params) =>
+    gatherPageExportInfo((params as { open?: unknown } | null)?.open === true),
+  );
+  registerApiHandler(reg, EXPORT_INTERNAL.release, async () => {
+    await releasePageExportView();
+    return {};
+  });
   connectApiHandlerRegistry(reg, control);
 }

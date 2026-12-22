@@ -29,6 +29,8 @@ export type ExportGatherDeps = {
   flush: () => Promise<boolean>;
   shaders: () => Promise<ExportShaders>;
   settings: () => Promise<ExportSettings>;
+  /** Opens the Stage 3 view and waits for its compiles (F6-11); omitted = gather as it is. */
+  acquire?: () => Promise<void>;
 };
 
 export async function gatherExportInfo(d: ExportGatherDeps): Promise<ExportWindowInfo> {
@@ -36,6 +38,7 @@ export async function gatherExportInfo(d: ExportGatherDeps): Promise<ExportWindo
   if (scene === null) throw new Error('no scene is open yet');
   if (!(await d.flush()))
     throw new Error('the scene or a timeline could not be saved; the export reads the files');
+  await d.acquire?.();
   const [shaders, settings] = await Promise.all([d.shaders(), d.settings()]);
   return { scene, shaders, settings };
 }
@@ -47,7 +50,10 @@ export type ExportCommandDeps = {
     places: readonly FolderPlace[],
     confirm: ExportWebApi['confirmChoice'],
   ) => Promise<string | null>;
+  /** Gathers; opens the Stage 3 view first when it is closed (F6-11), see `release`. */
   gather: () => Promise<ExportWindowInfo>;
+  /** Closes the Stage 3 view again when `gather` opened it. */
+  release: () => Promise<void>;
   api: () => ExportWebApi | undefined;
   log: (level: 'info' | 'warn' | 'error', message: string) => void;
 };
@@ -69,6 +75,8 @@ export async function runExportCommand(d: ExportCommandDeps): Promise<ExportRunA
     const message = e instanceof Error ? e.message : String(e);
     d.log('error', `Web player export failed: ${message}`);
     throw e;
+  } finally {
+    await d.release().catch(() => undefined);
   }
   if (answer.status === 'done')
     for (const l of exportReportLines(answer.report)) d.log(l.level, l.message);
