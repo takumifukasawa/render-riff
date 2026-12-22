@@ -383,6 +383,7 @@
       "specs": [
         "capture.spec.ts",
         "capture-bar.spec.ts",
+        "remote.spec.ts",
         "hud.spec.ts",
         "project-switch-recording.spec.ts",
         "stage3.spec.ts",

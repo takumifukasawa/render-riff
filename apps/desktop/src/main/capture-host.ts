@@ -7,6 +7,24 @@ import {
   type CaptureUtilityMessage,
 } from '../shared/capture';
 
+/**
+ * F5-9a: the arguments main forks the capture utility with. `--usbmuxd-socket` (a fake usbmuxd
+ * for the e2e: remote input is taken only from a USB link, and the fake iPhone sender can reach
+ * the utility over "USB" only through a usbmuxd double) is passed for e2e builds only: unpackaged
+ * AND `RENDER_RIFF_E2E=1`, like the other e2e seams of main. A packaged app never passes it, so
+ * production always talks to the system usbmuxd and the USB-only check stays as it is.
+ */
+export function captureUtilityArgs(
+  recordingsDir: string,
+  env: Record<string, string | undefined>,
+  isPackaged: boolean,
+): string[] {
+  const args = [`--recordings-dir=${recordingsDir}`];
+  const mux = env['RENDER_RIFF_E2E_USBMUXD_SOCKET'];
+  if (!isPackaged && env['RENDER_RIFF_E2E'] === '1' && mux) args.push(`--usbmuxd-socket=${mux}`);
+  return args;
+}
+
 /** Thin seam over `utilityProcess.fork()` so the host is testable without Electron. */
 export interface CaptureUtilityHandle {
   post(m: CaptureRequest): void;

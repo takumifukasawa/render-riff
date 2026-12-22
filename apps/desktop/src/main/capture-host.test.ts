@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CaptureRequest, CaptureStatus, CaptureUtilityMessage } from '../shared/capture';
 import { emptyCaptureStats } from '../shared/capture';
-import { createCaptureHost, type CaptureUtilityHandle } from './capture-host';
+import { captureUtilityArgs, createCaptureHost, type CaptureUtilityHandle } from './capture-host';
 type FakeChild = CaptureUtilityHandle & {
   posted: CaptureRequest[];
   ports: string[];
@@ -126,6 +126,25 @@ const status = (state: CaptureStatus['state']): CaptureStatus => ({
   lastError: null,
   device: null,
   stats: emptyCaptureStats(),
+});
+
+describe('capture utility args (F5-9a)', () => {
+  const mux = { RENDER_RIFF_E2E_USBMUXD_SOCKET: '/tmp/x/usbmuxd' };
+  it('passes the fake usbmuxd only to an unpackaged e2e build', () => {
+    expect(captureUtilityArgs('/r', { ...mux, RENDER_RIFF_E2E: '1' }, false)).toEqual([
+      '--recordings-dir=/r',
+      '--usbmuxd-socket=/tmp/x/usbmuxd',
+    ]);
+  });
+  it('never in a packaged app, nor without RENDER_RIFF_E2E', () => {
+    expect(captureUtilityArgs('/r', { ...mux, RENDER_RIFF_E2E: '1' }, true)).toEqual([
+      '--recordings-dir=/r',
+    ]);
+    expect(captureUtilityArgs('/r', mux, false)).toEqual(['--recordings-dir=/r']);
+    expect(captureUtilityArgs('/r', { RENDER_RIFF_E2E: '1' }, false)).toEqual([
+      '--recordings-dir=/r',
+    ]);
+  });
 });
 
 describe('capture host request timeouts', () => {

@@ -17,6 +17,11 @@ const recordingsDir =
   process.argv.find((a) => a.startsWith('--recordings-dir='))?.slice('--recordings-dir='.length) ??
   null;
 
+/** F5-9a: a fake usbmuxd socket; main passes it to e2e builds only (`captureUtilityArgs`). */
+const usbmuxdSocket =
+  process.argv.find((a) => a.startsWith('--usbmuxd-socket='))?.slice('--usbmuxd-socket='.length) ??
+  undefined;
+
 function send(m: CaptureUtilityMessage): void {
   parentPort.postMessage(m);
 }
@@ -33,7 +38,12 @@ function wrapPort(port: MessagePortMain): FramePortLike {
 }
 
 const service = createCaptureService({
-  usbmux: process.platform === 'darwin' ? createUsbmuxClient() : null,
+  usbmux:
+    usbmuxdSocket !== undefined
+      ? createUsbmuxClient({ socketPath: usbmuxdSocket })
+      : process.platform === 'darwin'
+        ? createUsbmuxClient()
+        : null,
   bonjour: createBonjourBrowser(),
   recordingsDir,
   emitStatus: (status) => send({ type: 'status', status }),
