@@ -9,6 +9,7 @@ import {
   MAX_CUBE_BYTES,
   SketchFiles,
   type SketchChange,
+  checkSketchFiles,
   createSketchFiles,
   disposeSketchFiles,
   listSketchFiles,
@@ -226,6 +227,27 @@ describe('SketchFiles', () => {
       await sleep(100);
       expect(seen).toEqual([{ name: FN, file: 'update.glsl', text: 'external' }]);
       expect(seenDefault).toEqual([]);
+    });
+
+    it('G3-8: a check that overlaps an own write is not reported (the echo raced lastKnown)', async () => {
+      await loadSketchFiles(files, FN, 'update.glsl', 'a');
+      const seen: SketchChange[] = [];
+      await watchSketchFiles(files, FN, (c) => seen.push(c), 'update.glsl');
+      // the disk already holds the new text while lastKnown is still the old one: what a watcher
+      // check sees when its read lands between the rename and the lastKnown update of the save
+      await writeFile(join(root, FN, 'update.glsl'), 'own save', 'utf8');
+      let open = () => {};
+      files.writeQueue.set(`${FN}/update.glsl`, new Promise<void>((r) => (open = r))); // an earlier write still running
+      const saving = saveSketchFiles(files, FN, 'own save', 'update.glsl');
+      await checkSketchFiles(files, FN, 'update.glsl');
+      open();
+      await saving;
+      await sleep(100);
+      expect(seen).toEqual([]);
+      // an edit after the write is still reported
+      await writeFile(join(root, FN, 'update.glsl'), 'external', 'utf8');
+      await waitFor(() => seen.length > 0);
+      expect(seen).toEqual([{ name: FN, file: 'update.glsl', text: 'external' }]);
     });
   });
 });

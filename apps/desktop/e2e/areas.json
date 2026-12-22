@@ -413,6 +413,7 @@
         "vfx-lane-swap.spec.ts",
         "vfx-custom-module.spec.ts",
         "vfx-api.spec.ts",
+        "vfx-stack-ui.spec.ts",
         "stage3.spec.ts",
         "stage3-panel.spec.ts",
         "show-deck.spec.ts",
@@ -423,6 +424,17 @@
         "failure.spec.ts",
         "window-split.spec.ts"
       ]
+    },
+    {
+      "name": "vfx stack panel (G3)",
+      "paths": [
+        "apps/desktop/src/renderer/src/vfx-stack/**",
+        "apps/desktop/src/renderer/src/inspector/ParticlesRows.tsx",
+        "apps/desktop/src/renderer/src/api/output/vfx.ts",
+        "apps/desktop/src/renderer/src/host/engine-service/vfx-live.ts",
+        "apps/desktop/src/main/sketch-files.ts"
+      ],
+      "specs": ["vfx-stack-ui.spec.ts", "vfx-api.spec.ts"]
     },
     {
       "name": "stage-3 panel / readouts",
