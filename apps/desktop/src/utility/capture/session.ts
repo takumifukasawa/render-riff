@@ -14,8 +14,18 @@
  *   phone app restarted its session: accepted.
  * - Clock: ping on connect and every `pingIntervalMs`; `estimateClockOffset` over the last pongs.
  *   The estimate is reset whenever a link is adopted (reconnect, link switch, new target).
+ * - Remote control (F5): the phone's `remoteOpen` / `remoteInput` are accepted only from a USB link
+ *   (the Mac dialed it to the device it chose; Wi-Fi has no authentication, decision 0006) and only
+ *   while the `render-riff/remote` plugin flag is on. The open state is per connection: it is the
+ *   phone's last `remoteOpen` on this link AND usb AND the flag; every change is reported through
+ *   `onRemote` (link loss / disconnect / flag off report a close). Input while not open is
+ *   dropped. `sendRemoteCaptureSession` sends surface / values only while open. A malformed
+ *   remote payload drops that message only (the link stays).
  */
 import {
+  DEFAULT_MAX_CONTROL_PAYLOAD_BYTES,
+  MESSAGE_HEADER_BYTES,
+  MessageKind,
   decodeMessage,
   encodeControlMessage,
   estimateClockOffset,
@@ -24,6 +34,10 @@ import {
   type ErrorMessage,
   type FrameMeta,
   type RawMessage,
+  type RemoteInputMessage,
+  type RemoteOpenMessage,
+  type RemoteSurfaceMessage,
+  type RemoteValuesMessage,
   type StatusMessage,
 } from '@render-riff/frame-format';
 import {
@@ -114,9 +128,25 @@ function clip(s: string): string {
 
 /** Max. time a closing link may take to flush `stop` before the socket is destroyed. */
 const STOP_FLUSH_MS = 500;
+export type SessionRemoteState = {
+  /** `render-riff/remote` is on (main's module gate; F5-7 wires it). Default off. */
+  enabled: boolean;
+  /** The phone's last `remoteOpen` on the current link. */
+  phoneOpen: boolean;
+  /** Last state reported through `onRemote`. */
+  open: boolean;
+  /** Remote messages from the device that were not accepted (non-USB, plugin off, not open, malformed). */
+  dropped: number;
+  /** `sendRemoteCaptureSession` calls that sent nothing while open (over the payload cap). */
+  sendDropped: number;
+};
+
 export type CaptureSession = {
   /** Device status / error messages, in arrival order (never dropped). */
   onControl: ((m: StatusMessage | ErrorMessage) => void) | null;
+  /** Remote open-state changes and accepted input (see the header). */
+  onRemote: ((m: RemoteOpenMessage | RemoteInputMessage) => void) | null;
+  readonly remote: SessionRemoteState;
   /** State, link or target changed. */
   onStateChange: (() => void) | null;
   readonly now: () => number;
@@ -154,6 +184,8 @@ export function createCaptureSession(deps: SessionDeps): CaptureSession {
   const o = deps.options ?? {};
   const self: CaptureSession = {
     onControl: null,
+    onRemote: null,
+    remote: { enabled: false, phoneOpen: false, open: false, dropped: 0, sendDropped: 0 },
     onStateChange: null,
     now: deps.now ?? (() => performance.timeOrigin + performance.now()),
     baseDelayMs: o.baseDelayMs ?? 250,
@@ -251,8 +283,41 @@ export function devicesChangedCaptureSession(self: CaptureSession): void {
   }
 }
 
+/** The `render-riff/remote` plugin flag (main's module gate). Off = remote messages are dropped. */
+export function setRemoteEnabledCaptureSession(self: CaptureSession, enabled: boolean): void {
+  self.remote.enabled = enabled;
+  updateRemoteOpenCaptureSession(self);
+}
+
+/**
+ * Send a surface / values message to the device. Only while the remote is open on a USB link with
+ * the plugin on; a payload over the control cap is not sent (the device would reject it). Returns
+ * whether it was sent.
+ */
+export function sendRemoteCaptureSession(
+  self: CaptureSession,
+  m: RemoteSurfaceMessage | RemoteValuesMessage,
+): boolean {
+  const link = self.link;
+  if (!link || !self.remote.open) return false;
+  let bytes: Uint8Array;
+  try {
+    bytes = encodeControlMessage(m);
+  } catch {
+    self.remote.sendDropped++;
+    return false;
+  }
+  if (bytes.byteLength - MESSAGE_HEADER_BYTES > DEFAULT_MAX_CONTROL_PAYLOAD_BYTES) {
+    self.remote.sendDropped++;
+    return false;
+  }
+  link.send(bytes);
+  return true;
+}
+
 export function disposeCaptureSession(self: CaptureSession): void {
   self.onControl = null;
+  self.onRemote = null;
   self.onStateChange = null;
   disconnectCaptureSession(self);
 }
@@ -329,6 +394,9 @@ function adoptCaptureSession(self: CaptureSession, link: CaptureLink): void {
   const prev = self.link;
   self.link = link;
   if (prev) closeLinkCaptureSession(self, prev);
+  // Open is per connection: the phone re-sends `remoteOpen` on every new one.
+  self.remote.phoneOpen = false;
+  updateRemoteOpenCaptureSession(self);
   if (self.everConnected) self.stats.reconnects++;
   self.everConnected = true;
   self.attempt = 0;
@@ -382,12 +450,25 @@ function teardownCaptureSession(self: CaptureSession): void {
   stopTimersCaptureSession(self);
   const link = self.link;
   self.link = null;
+  self.remote.phoneOpen = false;
+  updateRemoteOpenCaptureSession(self);
   if (link) closeLinkCaptureSession(self, link);
+}
+
+/** Recompute the open state (usb AND plugin on AND phone open) and report a change. */
+function updateRemoteOpenCaptureSession(self: CaptureSession): void {
+  const r = self.remote;
+  const open = self.link?.kind === 'usb' && r.enabled && r.phoneOpen;
+  if (open === r.open) return;
+  r.open = open;
+  self.onRemote?.({ kind: 'remoteOpen', open });
 }
 
 function linkClosedCaptureSession(self: CaptureSession, link: CaptureLink, err?: Error): void {
   if (link !== self.link) return;
   self.link = null;
+  self.remote.phoneOpen = false;
+  updateRemoteOpenCaptureSession(self);
   stopTimersCaptureSession(self);
   self.lastError = clip(err ? `${link.endpoint}: ${err.message}` : `${link.endpoint}: link closed`);
   if (!self.target) return;
@@ -407,6 +488,11 @@ function handleCaptureSession(self: CaptureSession, link: CaptureLink, raw: RawM
   try {
     msg = decodeMessage(raw);
   } catch (e) {
+    if (raw.kind >= MessageKind.remoteOpen && raw.kind <= MessageKind.remoteInput) {
+      // A broken remote payload is dropped alone; the capture link stays (plan: security).
+      self.remote.dropped++;
+      return;
+    }
     link.close(new Error(`bad message: ${errMessage(e)}`));
     return;
   }
@@ -432,8 +518,23 @@ function handleCaptureSession(self: CaptureSession, link: CaptureLink, raw: RawM
       self.lastError = clip(`device: ${msg.code}: ${msg.message}`);
       self.onControl?.(msg);
       return;
+    case 'remoteOpen':
+      if (link.kind !== 'usb') {
+        self.remote.dropped++;
+        return;
+      }
+      self.remote.phoneOpen = msg.open;
+      updateRemoteOpenCaptureSession(self);
+      return;
+    case 'remoteInput':
+      if (!self.remote.open) {
+        self.remote.dropped++;
+        return;
+      }
+      self.onRemote?.(msg);
+      return;
     default:
-      // ping/start/stop/config are Mac -> device; unknown kinds are skipped (forward compat).
+      // ping/start/stop/config/remoteSurface/remoteValues are Mac -> device; unknown kinds are skipped (forward compat).
       return;
   }
 }
