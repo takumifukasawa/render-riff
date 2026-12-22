@@ -284,7 +284,7 @@ function allGlobalSections(): SectionSpec[] {
       ],
     },
     {
-      // SC04: read-only (the toggle UI is F5; project.json settings.modules decides until then)
+      // SC04 / F5-6: a switch per plugin (writes project.json settings.modules through main)
       id: 'modules',
       title: 'Modules',
       rows: [custom('modules-list', 'Modules', ['plugin', 'enabled', 'disabled', 'dependency'])],

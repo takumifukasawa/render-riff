@@ -10,7 +10,7 @@ import type { ProjectApi } from '../../../shared/preload-api';
 
 export type InactiveModules = { known: boolean; inactive: readonly string[] };
 
-type ModulesApi = ProjectApi['modules'];
+type ModulesApi = Pick<ProjectApi['modules'], 'inactive' | 'onInactiveChanged'>;
 
 export type InactiveModulesStore = {
   api: ModulesApi | null;

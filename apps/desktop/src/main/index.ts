@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { recordingsDir, setupCapture } from './capture-ipc';
 import { createModuleGate, onModuleGateChange, setModuleGateConfig } from './module-gate';
 import { registerModulesIpc } from './modules-ipc';
+import { listProjectModules, setProjectModule } from './project-modules';
 import { setupCompiler } from './compiler-ipc';
 import {
   installDevScreenshot,
@@ -515,7 +516,7 @@ void app.whenReady().then(async () => {
   const modulesRead = readProjectModules(projectRoot(), (l) => console.log(l))
     .catch(() => undefined)
     .then((raw) => setModuleGateConfig(moduleGate, raw));
-  registerModulesIpc(moduleGate, modulesRead, () => live('editor'));
+  registerModulesIpc(moduleGate, modulesRead, () => live('editor'), projectRoot);
   // SB04: the project's type definitions (`.render-riff/types`, tsconfig.json): written on open,
   // when the enabled modules change (`scripts:begin`) and by `project.writeTypes`
   const projectTypes = createProjectTypes({
@@ -534,6 +535,12 @@ void app.whenReady().then(async () => {
     writeTypes: () => refreshProjectTypes(projectTypes),
     listAudio: () => audioIpc.list(),
     runExport: exportHost.run,
+    modules: {
+      list: () => listProjectModules(projectRoot()),
+      // after main's first read of the modules (it must not overwrite this write's gate update)
+      set: (name, enabled) =>
+        modulesRead.then(() => setProjectModule(projectRoot(), moduleGate, name, enabled)),
+    },
     log: (l) => console.log(l),
   });
   // SB02: the project's scripts/** served to the output window over rr-script:

@@ -1,6 +1,7 @@
 /**
  * SC04 (decision 0022 D): which modules are on, from the project (`project.json`
- * `settings.modules`, hand-edited until F5's toggle UI), and the module list the editor shows.
+ * `settings.modules`, written by the Inspector's Modules switches (F5-6) / `modules.set`, or by
+ * hand), and the module list the editor shows.
  *
  *   "settings": { "modules": { "render-riff/midi": { "enabled": false } } }
  *
@@ -56,6 +57,31 @@ export function applyModuleConfig(r: ModuleRegistry, c: ModuleConfig): string[] 
     e.enabled = c.enabled[name] ?? true;
   }
   return notes;
+}
+
+/**
+ * F5-6: `settings.modules` after switching `name` on or off. Off writes `{ enabled: false }`; on
+ * removes the entry (a plugin not listed is on), and an object left empty is `undefined` (drop the
+ * key). The other entries are kept as written; an absent or malformed value starts afresh.
+ */
+export function withModuleEnabled(
+  raw: unknown,
+  name: string,
+  enabled: boolean,
+): Record<string, unknown> | undefined {
+  const next: Record<string, unknown> = isObject(raw) ? { ...raw } : {};
+  if (enabled) delete next[name];
+  else next[name] = { enabled: false };
+  return Object.keys(next).length > 0 ? next : undefined;
+}
+
+/** F5-6: why `name` cannot be switched on or off (null: it is a plugin of the registry). */
+export function moduleSetProblem(r: ModuleRegistry, name: string): string | null {
+  if (name === 'project') return 'the project module (your scripts) cannot be switched off';
+  const e = r.modules.get(name);
+  if (!e) return `unknown module ${name}`;
+  if (e.alwaysOn) return `${name} is always on`;
+  return null;
 }
 
 export type ModuleInfo = {

@@ -11,7 +11,9 @@ import {
   applyModuleConfig,
   createBuiltinModuleRegistry,
   isModuleActive,
+  moduleListOf,
   parseModuleConfig,
+  type ModuleInfo,
 } from '@render-riff/scene';
 
 /** The registered modules that are not active (disabled, or a dependency disabled), sorted. */
@@ -19,6 +21,13 @@ export function inactiveModulesOf(raw: unknown): string[] {
   const r = createBuiltinModuleRegistry();
   applyModuleConfig(r, parseModuleConfig(raw));
   return [...r.modules.keys()].filter((name) => !isModuleActive(r, name)).sort();
+}
+
+/** F5-6: every registered module with its state under the raw `settings.modules`. */
+export function moduleListOfConfig(raw: unknown): ModuleInfo[] {
+  const r = createBuiltinModuleRegistry();
+  applyModuleConfig(r, parseModuleConfig(raw));
+  return moduleListOf(r);
 }
 
 export type ModuleGate = {

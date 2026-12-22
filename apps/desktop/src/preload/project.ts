@@ -7,6 +7,8 @@ import type {
   ProjectRefsResult,
   ProjectTrashResult,
 } from '../shared/project-files';
+import type { ModuleInfo } from '@render-riff/scene';
+import type { ModulesSetAnswer } from '../shared/api/methods-modules';
 import type { Look } from '../shared/project-look';
 import type { ProjectRenameResult } from '../shared/project-rename-refs';
 import {
@@ -52,6 +54,9 @@ export function createProjectApi(ipc: IpcRenderer): ProjectApi {
     },
     modules: {
       inactive: () => ipc.invoke(CHANNELS.modulesInactive) as Promise<string[]>,
+      list: () => ipc.invoke(CHANNELS.modulesList) as Promise<ModuleInfo[]>,
+      set: (name, enabled) =>
+        ipc.invoke(CHANNELS.modulesSet, name, enabled) as Promise<ModulesSetAnswer>,
       onInactiveChanged: (cb) => {
         const listener = (_e: unknown, list: unknown) => {
           if (Array.isArray(list) && list.every((n) => typeof n === 'string')) cb(list);

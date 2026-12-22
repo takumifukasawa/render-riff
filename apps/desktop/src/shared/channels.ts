@@ -179,6 +179,9 @@ export const CHANNELS = {
    */
   modulesInactive: 'modules:inactive',
   modulesInactiveChanged: 'modules:inactive-changed',
+  /** F5-6: the module list as project.json has it / switch a plugin (editor only). */
+  modulesList: 'modules:list',
+  modulesSet: 'modules:set',
   scriptsChanged: 'scripts:changed',
   /**
    * SB05: output -> main `scripts:heartbeat` (send, every second: `{live}`, main's watchdog).

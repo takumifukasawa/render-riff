@@ -37,7 +37,8 @@ import type {
   ProjectSwitch,
   RecentProject,
 } from './project-switch';
-import type { Scene } from '@render-riff/scene';
+import type { ModuleInfo, Scene } from '@render-riff/scene';
+import type { ModulesSetAnswer } from './api/methods-modules';
 import type { ExportRunAnswer, ExportWindowInfo } from './export/report';
 import type { ApiCall, ApiReply } from './api/protocol';
 import type {
@@ -196,6 +197,13 @@ export interface ProjectApi {
   modules: {
     inactive(): Promise<string[]>;
     onInactiveChanged(cb: (inactive: string[]) => void): () => void;
+    /** F5-6: every module with its state as project.json has it now. */
+    list(): Promise<ModuleInfo[]>;
+    /**
+     * F5-6: switch plugin `name` on or off (main writes project.json, then the gate; the scripts
+     * see it at the next Play / Restart). `problem` says why nothing was written.
+     */
+    set(name: string, enabled: boolean): Promise<ModulesSetAnswer>;
   };
   /** PB02: the Project panel's file operations (main writes; paths relative to the project). */
   files: ProjectFilesApi;
