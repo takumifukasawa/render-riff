@@ -9,10 +9,19 @@ import {
   holdParam,
   registerParamSet,
   resolveParam,
+  setParamAny,
 } from '@render-riff/params';
 import type { RemoteLayout } from '../../../shared/remote/layout';
 import { createPlayTriggers, pollPlayTriggers } from '../host/play-triggers';
-import { createRemoteExec, planRemoteInput, runRemotePlan, type RemoteStep } from './exec';
+import {
+  MAX_REMOTE_PRESS_PER_INPUT,
+  MAX_REMOTE_WARNED,
+  createRemoteExec,
+  planRemoteInput,
+  planRemotePreset,
+  runRemotePlan,
+  type RemoteStep,
+} from './exec';
 import { buildRemoteSurface } from './surface';
 
 const FX = defineParams('fx', [
@@ -241,5 +250,93 @@ describe('runRemotePlan', () => {
       timeline: () => {},
     });
     expect(fired).toEqual(['toggle', 'toggle']);
+  });
+});
+
+describe('F5-R1: caps, edges, failures, Mac-side preset', () => {
+  const playRig = () => {
+    const triggers = createPlayTriggers();
+    const registry = createParamRegistry();
+    registerParamSet(registry, triggers.set);
+    const l: RemoteLayout = {
+      pages: [{ name: 'P', controls: [{ type: 'button', param: 'play.toggle' }] }],
+      presets: [],
+    };
+    const x = createRemoteExec(
+      l,
+      buildRemoteSurface(l, (id) => resolveParam(registry, id), 4),
+    );
+    return { triggers, x };
+  };
+
+  it('caps the presses of one input (conc-1): the rest are dropped with one warning', () => {
+    const { x } = playRig();
+    const p = planRemoteInput(x, input({ press: Array(5000).fill('play.toggle') }));
+    expect(p.steps).toHaveLength(MAX_REMOTE_PRESS_PER_INPUT);
+    expect(p.warnings.filter((w) => w.includes('presses'))).toHaveLength(1);
+  });
+
+  it('caps the writes of one input at the surface size plus a margin (conc-1)', () => {
+    const { x } = rig();
+    const writes = Array.from({ length: 5000 }, (_, i) => ({ id: `fx.no${i}`, n: 0.5 }));
+    const p = planRemoteInput(x, input({ writes }));
+    expect(p.warnings.length).toBeLessThanOrEqual(MAX_REMOTE_WARNED + 2);
+    expect(x.warned.size).toBeLessThanOrEqual(MAX_REMOTE_WARNED + 1);
+  });
+
+  it('bounds the warned set: past the cap one "more" line, then silence (conc-1)', () => {
+    const { x } = rig();
+    const lines: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      const writes = Array.from({ length: 10 }, (_, k) => ({ id: `fx.u${i}_${k}`, n: 0.5 }));
+      lines.push(...planRemoteInput(x, input({ writes })).warnings);
+    }
+    expect(x.warned.size).toBeLessThanOrEqual(MAX_REMOTE_WARNED + 1);
+    expect(lines.filter((l) => l.includes('more remote problems'))).toHaveLength(1);
+    expect(lines.length).toBe(MAX_REMOTE_WARNED + 1);
+  });
+
+  it('a trigger left true (params.set / a held MIDI button) still fires on the next press (conc-4)', () => {
+    const { triggers, x } = playRig();
+    setParamAny(triggers.set, 'toggle', true, false, 'live');
+    expect(pollPlayTriggers(triggers)).toEqual(['toggle']); // the API's own fire
+    const fired: string[] = [];
+    runRemotePlan(planRemoteInput(x, input({ press: ['play.toggle'] })), {
+      poll: () => fired.push(...pollPlayTriggers(triggers)),
+      timeline: () => {},
+    });
+    expect(fired).toEqual(['toggle']);
+    expect(getParam(triggers.set, 'toggle')).toBe(false);
+  });
+
+  it('a poll that throws still turns the trigger off and the rest of the plan runs (conc-5)', () => {
+    const { triggers, x } = playRig();
+    const warned: string[] = [];
+    let calls = 0;
+    const ops: string[] = [];
+    runRemotePlan(
+      planRemoteInput(x, input({ press: ['play.toggle'], action: { op: 'timeline.play' } })),
+      {
+        poll: () => {
+          if (++calls === 1) throw new Error('boom');
+        },
+        timeline: (op) => ops.push(op),
+        warn: (l) => warned.push(l),
+      },
+    );
+    expect(getParam(triggers.set, 'toggle')).toBe(false);
+    expect(ops).toEqual(['play']);
+    expect(warned.join('\n')).toMatch(/boom/);
+  });
+
+  it('planRemotePreset + the live source: the Mac recalls a layout preset (spec-1)', () => {
+    const { set, x } = rig();
+    holdParam(set, 'mode');
+    const p = planRemotePreset(x, 'calm');
+    expect(kinds(p.steps)).toEqual(['preset calm fx.gain=0.25,fx.mode=b']);
+    runRemotePlan(p, { poll: () => {}, timeline: () => {} }, 'live');
+    expect(getParam(set, 'gain')).toBe(0.25);
+    // 'live' goes to the base of a held param without counting as a remote write
+    expect(heldParam(set, 'mode')).toMatchObject({ base: 'b', remoteWrites: 0 });
   });
 });

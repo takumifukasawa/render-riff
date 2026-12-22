@@ -16,6 +16,7 @@
  * (`host/surfaces.ts`), the capture debug view's canvases, the e2e / dev test hooks (one set per
  * window, live/test-hooks.ts).
  */
+import type { RemotePresetReply } from '../remote/preset';
 import type { FieldStats } from '@render-riff/field';
 import type { ParamDecl, ParamValue } from '@render-riff/params';
 import type { GraphCapture } from '@render-riff/render-graph';
@@ -354,6 +355,11 @@ export interface EngineRequests {
    * entity selected. No stage-3 view / no lane: `lanes` is empty.
    */
   'vfx.live': { req: { name: string }; res: VfxLiveReply };
+  /**
+   * F5-R1 (review spec-1): the Remote panel recalls a `remote.json` preset (remote/preset.ts):
+   * live writes of the layout's params; `ok: false` names the presets there are.
+   */
+  'remote.preset': { req: { name: string }; res: RemotePresetReply };
   /** Respawn the shader compiler (after it gave up). */
   'compiler.restart': { req: Record<string, never>; res: { ok: true } };
   /**
@@ -758,14 +764,21 @@ export type RemoteStateEvent = {
   inputs: number;
   /** Inputs dropped while closed / before the surface. */
   dropped: number;
-  /** Inputs for an old rev. */
+  /** Inputs for an old rev (or for param sets a Restart / script reload just replaced). */
   stale: number;
   /** Inputs over the rate cap (writes held, presses / actions dropped), since the output started. */
   limited: number;
   /** The same, since the remote was last opened (0 while closed): the header chip's "limited". */
   limitedOpen: number;
-  /** Why controls of the layout are disabled, and why the newest remote.json was not used. */
+  /** F5-R1: Mac -> phone messages the port did not take (values are sent again on the next tick). */
+  unsent: number;
+  /**
+   * Why controls of the layout are disabled, why the newest remote.json was not used, a layout
+   * that could not be read, a surface part over the size cap. Kept while the remote is closed.
+   */
   problems: string[];
+  /** F5-R1: the layout's preset names (`remote.json` `presets`; the Remote panel recalls them). */
+  presets: string[];
   lastInput: RemoteLastInput | null;
 };
 

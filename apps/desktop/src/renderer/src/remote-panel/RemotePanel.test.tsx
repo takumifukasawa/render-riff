@@ -10,11 +10,19 @@ import type { RemoteStateEvent } from '../host/protocol';
 let remote: Partial<RemoteStateEvent> | null = null;
 let stage3Open = true;
 const sent: unknown[] = [];
+const requests: [string, unknown][] = [];
+let reply: unknown = { ok: true, name: 'calm', written: ['fx.gain'], warnings: [] };
 vi.mock('../host/engine-client', () => ({
   useEngineEvent: (t: string) =>
     t === 'remote.state' ? remote : t === 'stage3.open' ? { open: stage3Open } : null,
   subscribeLatest: () => () => {},
-  getEngineClient: () => ({ send: (m: unknown) => sent.push(m) > 0 }),
+  getEngineClient: () => ({
+    send: (m: unknown) => sent.push(m) > 0,
+    request: (t: string, req: unknown) => {
+      requests.push([t, req]);
+      return Promise.resolve(reply);
+    },
+  }),
 }));
 vi.mock('../capture/source-store', () => ({
   useSource: () => ({
@@ -39,7 +47,9 @@ const full = (p: Partial<RemoteStateEvent>): RemoteStateEvent => ({
   stale: 0,
   limited: 0,
   limitedOpen: 0,
+  unsent: 0,
   problems: [],
+  presets: [],
   lastInput: null,
   ...p,
 });
@@ -51,6 +61,7 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
   sent.length = 0;
+  requests.length = 0;
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -103,5 +114,31 @@ describe('RemotePanel', () => {
     expect(sent.at(-1)).toEqual({ type: 'remote.watch', on: false });
     root = createRoot(host);
     shown = false;
+  });
+
+  it('F5-R1: presets of remote.json recall from the Mac (closed too); the result is shown', async () => {
+    remote = full({ presets: ['calm', 'loud'] });
+    render();
+    const btn = host.querySelector<HTMLButtonElement>('[data-testid="remote-preset-calm"]');
+    expect(btn).not.toBeNull();
+    expect(host.querySelector('[data-testid="remote-preset-loud"]')).not.toBeNull();
+    await act(async () => {
+      btn!.click();
+      await Promise.resolve();
+    });
+    expect(requests).toEqual([['remote.preset', { name: 'calm' }]]);
+    expect(text('remote-preset-result')).toBe('calm: 1 param');
+    reply = { ok: false, message: 'no preset "calm" in remote.json (presets: none)' };
+    await act(async () => {
+      btn!.click();
+      await Promise.resolve();
+    });
+    expect(text('remote-preset-result')).toBe('no preset "calm" in remote.json (presets: none)');
+  });
+
+  it('F5-R1: no presets: a muted "none" row', () => {
+    remote = full({});
+    render();
+    expect(text('remote-presets-none')).toBe('none');
   });
 });

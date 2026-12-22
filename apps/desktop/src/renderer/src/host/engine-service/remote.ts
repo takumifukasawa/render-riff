@@ -4,12 +4,15 @@
  * capture port hub, main's layout (`remote.json` over IPC), the trigger poll MIDI uses and the
  * timeline transport.
  *
- * - Closed (no phone has the remote open): only a passive hub listener exists. No timer, no layout
- *   read or subscription, no surface; an input is dropped (counted). The hub listener never asks for
- *   a port and frame messages never reach it (capture/capture-source.ts `onRemote`).
- * - `remoteOpen true`: read the layout, build the surface (a new `rev`), send it, start one 10 Hz
- *   timer and follow layout changes. Again while open (the utility re-announces it on a new port):
- *   resend the surface. `remoteOpen false`: everything above is dropped.
+ * - Closed (no phone has the remote open): a passive hub listener and the layout (read once at
+ *   start, then main's change pushes: F5-R1, so `remote.json` problems show in the Remote panel,
+ *   the chip and `remote.get` before any phone opens it). No timer, no surface, nothing sent; an
+ *   input is dropped (counted). The hub listener never asks for a port and frame messages never
+ *   reach it (capture/capture-source.ts `onRemote`).
+ * - `remoteOpen true`: build the surface (a new `rev`), send it, start one 10 Hz timer. A layout
+ *   that could not be read is a problem line and the surface has the fixed controls only (the phone
+ *   does not say "Mac unsupported"). Again while open (the utility re-announces it on a new port):
+ *   resend the surface. `remoteOpen false`: the surface and timer are dropped.
  * - Each tick: rebuild when a layout param now resolves to another declaration (script reload,
  *   Restart, the stage-3 view opening / closing), else send the changed values (and the last
  *   input's `seq` once). Nothing changed = nothing sent.
@@ -17,30 +20,43 @@
  *   capped at `REMOTE_INPUT_RATE` per second (token bucket): writes over the cap wait (latest per
  *   id) and go in on a later input or tick; a press / action over the cap is dropped (one warning
  *   per open). Warnings go to `warn` (the Console).
+ * - F5-R1: an input whose params now resolve to other sets (a Restart / script reload since the last
+ *   tick) is dropped as stale and the surface rebuilt at once. Values the port did not take are sent
+ *   again (`unsent`); a surface part over the control cap is a problem line.
  *
  * Plain data + functions.
  */
 import type { RemoteInputMessage, RemoteOpenMessage, RemoteWrite } from '@render-riff/frame-format';
 import type { RemoteLastInput, RemoteStateEvent } from '../protocol';
 import type { CapturePortInbound } from '../../../../shared/capture';
-import { layoutParams, type RemoteLayoutState } from '../../../../shared/remote/layout';
+import {
+  layoutParams,
+  type RemoteLayout,
+  type RemoteLayoutState,
+} from '../../../../shared/remote/layout';
 import {
   createRemoteExec,
   planRemoteInput,
   runRemotePlan,
   type RemoteExec,
+  type RemoteStep,
   type RemoteTimelineOp,
 } from '../../remote/exec';
 import {
   buildRemoteSurface,
   createRemoteValueState,
   diffRemoteValues,
+  forgetRemoteValues,
   remoteSurfaceMessages,
-  remoteValuesMessage,
+  remoteSurfaceOversize,
+  remoteValuesMessages,
   type RemoteResolve,
   type RemoteSurface,
+  type RemoteTarget,
   type RemoteValueState,
 } from '../../remote/surface';
+
+const EMPTY_LAYOUT: RemoteLayout = { pages: [], presets: [] };
 
 /** Mac -> iPhone values: every 100 ms (10 Hz) while open. */
 export const REMOTE_VALUES_MS = 100;
@@ -97,7 +113,12 @@ type RemoteState = {
   open: boolean;
   /** Bumped on every open / close: a layout read of an older open is ignored. */
   gen: number;
+  /** main's layout, kept while closed too (F5-R1); null until the first read / push. */
   layout: RemoteLayoutState | null;
+  /** The last layout read failed (cleared by a later read / push). */
+  layoutError: string | null;
+  /** Surface parts over the control cap (problem lines of the current surface). */
+  sendProblems: string[];
   surface: RemoteSurface | null;
   exec: RemoteExec | null;
   values: RemoteValueState | null;
@@ -105,7 +126,6 @@ type RemoteState = {
   decls: unknown[];
   rev: number;
   timer: unknown;
-  offLayout: (() => void) | null;
   tokens: number;
   refilledAt: number;
   pending: Pending | null;
@@ -113,7 +133,7 @@ type RemoteState = {
   resentFor: number | null;
   warnedRate: boolean;
   warned: Set<string>;
-  counts: { inputs: number; dropped: number; stale: number; limited: number };
+  counts: { inputs: number; dropped: number; stale: number; limited: number; unsent: number };
   /** Inputs over the cap since the last open. */
   limitedOpen: number;
   lastInput: RemoteLastInput | null;
@@ -142,13 +162,14 @@ export function createRemote(d: RemoteDeps): RemoteFeature {
     open: false,
     gen: 0,
     layout: null,
+    layoutError: null,
+    sendProblems: [],
     surface: null,
     exec: null,
     values: null,
     decls: [],
     rev: 0,
     timer: null,
-    offLayout: null,
     tokens: REMOTE_INPUT_RATE,
     refilledAt: clock.now(),
     pending: null,
@@ -156,7 +177,7 @@ export function createRemote(d: RemoteDeps): RemoteFeature {
     resentFor: null,
     warnedRate: false,
     warned: new Set(),
-    counts: { inputs: 0, dropped: 0, stale: 0, limited: 0 },
+    counts: { inputs: 0, dropped: 0, stale: 0, limited: 0, unsent: 0 },
     limitedOpen: 0,
     lastInput: null,
   };
@@ -168,34 +189,44 @@ export function createRemote(d: RemoteDeps): RemoteFeature {
     d.warn(line);
   };
 
-  const sendSurface = () => {
-    if (!st.surface) return;
-    for (const m of remoteSurfaceMessages(st.surface))
-      d.hub.send({ type: 'remote-send', message: m });
+  const send = (m: CapturePortInbound): boolean => {
+    if (d.hub.send(m)) return true;
+    st.counts.unsent++;
+    return false;
   };
 
+  const sendSurface = () => {
+    if (!st.surface) return;
+    const msgs = remoteSurfaceMessages(st.surface);
+    st.sendProblems = remoteSurfaceOversize(msgs);
+    for (const p of st.sendProblems) warnOnce(`[remote] ${p}`);
+    for (const m of msgs) send({ type: 'remote-send', message: m });
+  };
+
+  const layoutOf = (): RemoteLayout => st.layout?.layout ?? EMPTY_LAYOUT;
+
   /** Each layout param's set and declaration, flat (a re-created set resolves to another one). */
-  const declsOf = (layout: RemoteLayoutState): unknown[] =>
-    layoutParams(layout.layout).flatMap((id) => {
+  const declsOf = (layout: RemoteLayout): unknown[] =>
+    layoutParams(layout).flatMap((id) => {
       const r = d.resolve(id);
       return [r?.set ?? null, r?.decl ?? null];
     });
 
   const build = () => {
-    if (!st.layout) return;
     st.rev++;
-    const surface = buildRemoteSurface(st.layout.layout, d.resolve, st.rev);
+    const layout = layoutOf();
+    const surface = buildRemoteSurface(layout, d.resolve, st.rev);
     const seq = st.exec?.seq ?? 0;
-    const exec = createRemoteExec(st.layout.layout, surface);
+    const exec = createRemoteExec(layout, surface);
     exec.seq = seq;
     if (st.exec) for (const k of st.exec.warned) exec.warned.add(k);
     st.surface = surface;
     st.exec = exec;
     st.values = createRemoteValueState(surface);
-    st.decls = declsOf(st.layout);
+    st.decls = declsOf(layout);
     st.resentFor = null;
     st.pending = null; // its rev is gone
-    for (const p of st.layout.problems) warnOnce(`[remote] remote.json: ${p}`);
+    for (const p of st.layout?.problems ?? []) warnOnce(`[remote] remote.json: ${p}`);
     for (const p of surface.problems) warnOnce(`[remote] ${p}`);
     sendSurface();
     st.sentSeq = seq;
@@ -203,10 +234,25 @@ export function createRemote(d: RemoteDeps): RemoteFeature {
   };
 
   const declsChanged = (): boolean => {
-    if (!st.layout) return false;
-    const now = declsOf(st.layout);
+    const now = declsOf(layoutOf());
     return now.length !== st.decls.length || now.some((x, i) => x !== st.decls[i]);
   };
+
+  const targetsOf = (step: RemoteStep): RemoteTarget[] =>
+    step.kind === 'write' || step.kind === 'press'
+      ? [step.target]
+      : step.kind === 'preset'
+        ? step.values.map((v) => v.target)
+        : [];
+
+  /** A step's param now resolves to another set (Restart / script reload before the next tick). */
+  const moved = (steps: RemoteStep[]): boolean =>
+    steps.some((step) =>
+      targetsOf(step).some((t) => {
+        const r = d.resolve(t.id);
+        return !r || r.set !== t.set || r.param !== t.param;
+      }),
+    );
 
   const refill = () => {
     const t = clock.now();
@@ -231,7 +277,13 @@ export function createRemote(d: RemoteDeps): RemoteFeature {
       }
       return;
     }
-    runRemotePlan(plan, { poll: d.poll, timeline: d.timeline });
+    if (moved(plan.steps)) {
+      // the ParamSets were replaced: writing into the old ones would be lost silently
+      st.counts.stale++;
+      build();
+      return;
+    }
+    runRemotePlan(plan, { poll: d.poll, timeline: d.timeline, warn: d.warn });
   };
 
   /** The held writes, merged under `m` (its own ids win); `m` alone when none / another rev. */
@@ -298,11 +350,13 @@ export function createRemote(d: RemoteDeps): RemoteFeature {
     }
     const vals = diffRemoteValues(st.values, st.surface);
     if (vals.length === 0 && st.exec.seq === st.sentSeq) return;
-    st.sentSeq = st.exec.seq;
-    d.hub.send({
-      type: 'remote-send',
-      message: remoteValuesMessage(st.surface, st.exec.seq, vals),
-    });
+    let ok = true;
+    for (const m of remoteValuesMessages(st.surface, st.exec.seq, vals))
+      if (!send({ type: 'remote-send', message: m })) {
+        forgetRemoteValues(st.values, m.values); // not sent: the next tick tries again
+        ok = false;
+      }
+    if (ok) st.sentSeq = st.exec.seq;
   };
 
   const stop = () => {
@@ -310,10 +364,8 @@ export function createRemote(d: RemoteDeps): RemoteFeature {
     st.open = false;
     if (st.timer !== null) clock.clearInterval(st.timer);
     st.timer = null;
-    st.offLayout?.();
-    st.offLayout = null;
-    st.layout = null;
     st.surface = null;
+    st.sendProblems = [];
     st.exec = null;
     st.values = null;
     st.decls = [];
@@ -322,31 +374,49 @@ export function createRemote(d: RemoteDeps): RemoteFeature {
     st.limitedOpen = 0;
   };
 
+  /** The surface and the 10 Hz timer of an open that has none yet. */
+  const show = () => {
+    if (!st.open || st.surface) return;
+    build();
+    if (st.timer === null) st.timer = clock.setInterval(tick, REMOTE_VALUES_MS);
+  };
+
+  /** Read main's layout now (start, and an open that has none yet). */
+  const read = () => {
+    const gen = st.gen;
+    d.layout.get().then(
+      (s) => {
+        if (!st.layout || s.rev > st.layout.rev) st.layout = s;
+        st.layoutError = null;
+        if (gen === st.gen) show();
+        changed();
+      },
+      (e: unknown) => {
+        st.layoutError = `could not read the remote layout: ${String(e)}`;
+        d.warn(`[remote] ${st.layoutError}`);
+        if (gen === st.gen) show(); // the fixed controls only
+        changed();
+      },
+    );
+  };
+
+  const offLayout = d.layout.onChange((s) => {
+    st.layout = s;
+    st.layoutError = null;
+    if (st.open && st.surface) build();
+    else show();
+    changed();
+  });
+
   const start = () => {
     if (st.open) {
       sendSurface(); // the utility re-announced it (a new port): the device may need it again
       return;
     }
     st.open = true;
-    const gen = ++st.gen;
-    st.offLayout = d.layout.onChange((s) => {
-      if (gen !== st.gen) return;
-      st.layout = s;
-      build();
-    });
-    d.layout.get().then(
-      (s) => {
-        if (gen !== st.gen) return;
-        if (!st.layout || s.rev > st.layout.rev) {
-          st.layout = s;
-          build();
-        }
-        if (st.timer === null) st.timer = clock.setInterval(tick, REMOTE_VALUES_MS);
-      },
-      (e: unknown) => {
-        if (gen === st.gen) d.warn(`[remote] could not read the remote layout: ${String(e)}`);
-      },
-    );
+    st.gen++;
+    if (st.layout && st.layoutError === null) show();
+    else read();
   };
 
   const off = d.hub.onRemote((m) => {
@@ -361,6 +431,7 @@ export function createRemote(d: RemoteDeps): RemoteFeature {
       }
     } else if (m.kind === 'remoteInput') onInput(m);
   });
+  read();
 
   return {
     status: () => ({
@@ -369,10 +440,17 @@ export function createRemote(d: RemoteDeps): RemoteFeature {
       ...st.counts,
       limitedOpen: st.limitedOpen,
       lastInput: st.lastInput,
-      problems: [...(st.layout?.problems ?? []), ...(st.surface?.problems ?? [])],
+      problems: [
+        ...(st.layoutError !== null ? [st.layoutError] : []),
+        ...(st.layout?.problems ?? []),
+        ...(st.surface?.problems ?? []),
+        ...st.sendProblems,
+      ],
+      presets: (st.layout?.layout.presets ?? []).map((p) => p.name),
     }),
     dispose() {
       off();
+      offLayout();
       stop();
     },
   };

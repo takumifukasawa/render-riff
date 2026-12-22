@@ -13,6 +13,7 @@ import { readbackCanvas, tapCaptureService } from '../api/output/capture';
 import { appliedSceneSeq } from '../api/output/scene';
 import { runRemoteTimelineOp } from '../api/output/timeline';
 import { runVfxCall } from '../api/output/vfx';
+import { recallRemotePreset, resolveInRegistries, type RemotePresetReply } from '../remote/preset';
 import { getEngine } from '../engine';
 import { getMidi } from '../midi';
 import { AUTOSHOW as CAPTURE_DEBUG_AUTOSHOW } from '../capture/view/shortcut';
@@ -49,6 +50,15 @@ export function bootOutput(): void {
   // F5-3b: the iPhone remote (passive until a phone opens it): the window's capture hub, main's layout
   const hub = getCaptureHub();
   const remoteLayout = window.api?.remoteLayout;
+  // F5-R1: the Mac recalls a remote.json preset (Remote panel `remote.preset`, API `remote.preset`)
+  const recallPreset = async (name: string): Promise<RemotePresetReply> => {
+    const layout = await remoteLayout?.get();
+    const params = service?.apiParams();
+    if (!layout || !params) return { ok: false, message: 'no remote layout in this window' };
+    const r = recallRemotePreset(layout.layout, resolveInRegistries(params.registries), name);
+    if (r.ok) for (const w of r.warnings) console.warn(w);
+    return r;
+  };
   // G1c / G3-1b: the effect documents (the `vfx.*` API and the editor's `vfx.call` / `vfx.changed`)
   const vfxDocs = bootVfxDocs(window.api?.sketch, () => service?.timelineFiles() ?? []);
   service = startEngineService({
@@ -87,6 +97,7 @@ export function bootOutput(): void {
       : {}),
     captureDebugOpen: CAPTURE_DEBUG_AUTOSHOW,
   });
+  endpoint.handle('remote.preset', ({ name }) => recallPreset(name));
   endpoint.connect(engineSide);
   setEngineClient(local);
   // the editor window (one at a time: a new link replaces the old one; R413: a link-down notice
@@ -120,7 +131,11 @@ export function bootOutput(): void {
       vfx: vfxDocs,
       // F5-8: `params.*` over the remote's lookup, `remote.get`
       params: () => service?.apiParams() ?? null,
-      remote: { remote: () => service?.remote() ?? null, capture: () => lastCapture },
+      remote: {
+        remote: () => service?.remote() ?? null,
+        capture: () => lastCapture,
+        recall: recallPreset,
+      },
     },
     // AI04: capture taps exist only while a capture is pending
     {

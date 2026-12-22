@@ -20,7 +20,9 @@ const state = (p: Partial<RemoteStateEvent> = {}): RemoteStateEvent => ({
   stale: 0,
   limited: 0,
   limitedOpen: 0,
+  unsent: 0,
   problems: [],
+  presets: [],
   lastInput: null,
   ...p,
 });
