@@ -11,8 +11,11 @@ import {
   createVfxDoc,
   createVfxDocs,
   loadVfxDocs,
+  redoVfxDoc,
+  subscribeVfxDocs,
   undoVfxDoc,
   vfxFileChanged,
+  type VfxDocChange,
   type VfxLaneRebuild,
 } from './vfx-docs';
 import { loadShaderCompiler, wasmEntryPath } from '@render-riff/shader-compiler-wasm';
@@ -260,6 +263,161 @@ void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime)
       expect(JSON.parse(saves.at(-1)![1]).initialize[2].params.size).toEqual({
         expr: '0.004 + 0.002 * particle.random',
       });
+    },
+  );
+});
+
+describe('G3-1a vfx docs: serial edits, redo, change notices, last build', () => {
+  const setCapacity = { op: 'set' as const, path: ['capacity'], value: 999 };
+
+  it('two overlapping applies leave the file and the document equal (applies run one at a time)', async () => {
+    const { docs, disk } = setup();
+    await loadVfxDocs(docs);
+    const [a, b] = await Promise.all([
+      applyVfxOps(docs, 'mine', [setLifeMax], 'a'),
+      applyVfxOps(docs, 'mine', [setCapacity], 'b'),
+    ]);
+    expect([a.status, b.status]).toEqual(['applied', 'applied']);
+    const doc = docs.files.get('mine')!.history!.doc as EffectDef;
+    expect(JSON.parse(disk.get('mine.vfx.json')!)).toEqual(doc);
+    expect(doc.capacity).toBe(999);
+    expect(doc.initialize.find((m) => m.id === 'life')!.params!['max']).toBe(0.5);
+    expect(docs.files.get('mine')!.history!.undo.map((s) => s.label)).toEqual(['a', 'b']);
+  });
+
+  it('an apply and an undo started together do not interleave', async () => {
+    const { docs, disk } = setup();
+    await loadVfxDocs(docs);
+    await applyVfxOps(docs, 'mine', [setLifeMax], 'a');
+    await Promise.all([undoVfxDoc(docs, 'mine'), applyVfxOps(docs, 'mine', [setCapacity], 'b')]);
+    const doc = docs.files.get('mine')!.history!.doc;
+    expect(JSON.parse(disk.get('mine.vfx.json')!)).toEqual(doc);
+  });
+
+  it('undo -> redo gives the same document and file; the labels say what moves', async () => {
+    const { docs, disk } = setup();
+    await loadVfxDocs(docs);
+    await applyVfxOps(docs, 'mine', [setLifeMax], 'longer life');
+    const after = docs.files.get('mine')!.history!.doc;
+    const text = disk.get('mine.vfx.json');
+    expect(await redoVfxDoc(docs, 'mine')).toBeNull();
+    expect((await undoVfxDoc(docs, 'mine'))!.status).toBe('applied');
+    const h = docs.files.get('mine')!.history!;
+    expect(h.redo.map((s) => s.label)).toEqual(['longer life']);
+    const r = await redoVfxDoc(docs, 'mine');
+    expect(r!.status).toBe('applied');
+    expect(docs.files.get('mine')!.history!.doc).toEqual(after);
+    expect(disk.get('mine.vfx.json')).toBe(text);
+    expect(h.redo).toEqual([]);
+  });
+
+  it('one change notice per change (with the effect name); none for a refused or failed edit', async () => {
+    const { docs } = setup();
+    await loadVfxDocs(docs);
+    const seen: VfxDocChange[] = [];
+    const off = subscribeVfxDocs(docs, (c) => seen.push(c));
+    await applyVfxOps(docs, 'mine', [setLifeMax]);
+    expect(seen.map((c) => c.name)).toEqual(['mine']);
+    await applyVfxOps(docs, 'mine', [{ op: 'remove', path: ['update', 'age'] }]); // failed / validate
+    await expect(
+      applyVfxOps(docs, 'mine', [{ op: 'remove', path: ['nope', 3] }]),
+    ).rejects.toThrow();
+    expect(seen).toHaveLength(1);
+    await undoVfxDoc(docs, 'mine');
+    await redoVfxDoc(docs, 'mine');
+    const next = effectTemplate('mine');
+    next.capacity = 1234;
+    await vfxFileChanged(docs, 'mine.vfx.json', serializeEffectFile(next));
+    await vfxFileChanged(docs, 'mine.vfx.json', '{ nope'); // problems change: a notice too
+    expect(seen.map((c) => c.name)).toEqual(['mine', 'mine', 'mine', 'mine', 'mine']);
+    expect(seen.map((c) => c.rev)).toEqual([...seen.map((c) => c.rev)].sort((x, y) => x - y));
+    expect(seen.at(-1)!.rev).toBe(docs.rev);
+    off();
+    await applyVfxOps(docs, 'mine', [setCapacity]);
+    expect(seen).toHaveLength(5);
+  });
+
+  it('keeps the last rebuild result of each document', async () => {
+    const ok = setup();
+    await loadVfxDocs(ok.docs);
+    expect(ok.docs.files.get('mine')!.build).toBeNull();
+    await applyVfxOps(ok.docs, 'mine', [setLifeMax]);
+    expect(ok.docs.files.get('mine')!.build).toEqual({
+      status: 'applied',
+      revision: 1,
+      errors: [],
+    });
+    const bad = setup({ fail: true });
+    await loadVfxDocs(bad.docs);
+    await applyVfxOps(bad.docs, 'mine', [setLifeMax]);
+    expect(bad.docs.files.get('mine')!.build).toEqual({
+      status: 'failed',
+      revision: 1,
+      errors: ['lane a: post: 1:1 nope'],
+    });
+    const none = setup({ lanes: [] });
+    await loadVfxDocs(none.docs);
+    await applyVfxOps(none.docs, 'mine', [setLifeMax]);
+    expect(none.docs.files.get('mine')!.build).toEqual({
+      status: 'stored',
+      revision: null,
+      errors: [],
+    });
+  });
+
+  it.skipIf(!existsSync(wasmEntryPath))(
+    'a failing undo / redo answers failed / validate and leaves the history where it was',
+    async () => {
+      const { docs, disk, saves } = setup({ compile: true });
+      const mod = (k: string) => `/* rr-module
+{ "reads": ["particle.velocity"], "writes": ["particle.velocity"] }
+*/
+void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime) {
+    particle.velocity.y += ${k} * deltaTime;
+}
+`;
+      disk.set('lift.glsl', mod('1.0'));
+      const def = effectTemplate('mine');
+      def.update = [{ id: 'lift', module: 'lift.glsl' }, ...def.update];
+      disk.set('mine.vfx.json', serializeEffectFile(def));
+      await loadVfxDocs(docs);
+      // undo would bring back a module whose file is broken now
+      expect(
+        (await applyVfxOps(docs, 'mine', [{ op: 'remove', path: ['update', 'lift'] }], 'drop'))
+          .status,
+      ).toBe('applied');
+      disk.set('lift.glsl', mod('nope'));
+      const h = docs.files.get('mine')!.history!;
+      const doc = h.doc;
+      const writes = saves.length;
+      const seen: VfxDocChange[] = [];
+      subscribeVfxDocs(docs, (c) => seen.push(c));
+      const u = await undoVfxDoc(docs, 'mine');
+      expect(u).toMatchObject({ status: 'failed', stage: 'validate', revision: null, lanes: [] });
+      expect(u!.errors.join('\n')).toMatch(/lift\.glsl:5:/);
+      expect(h.doc).toBe(doc);
+      expect(h.undo.map((s) => s.label)).toEqual(['drop']);
+      expect(h.redo).toEqual([]);
+      expect(saves).toHaveLength(writes);
+      expect(seen).toEqual([]);
+      // redo: the same, the other way (redo would put the broken module back)
+      disk.set('lift.glsl', mod('1.0'));
+      expect((await undoVfxDoc(docs, 'mine'))!.status).toBe('applied'); // lift back
+      await applyVfxOps(docs, 'mine', [{ op: 'remove', path: ['update', 'lift'] }], 'drop2');
+      await applyVfxOps(
+        docs,
+        'mine',
+        [{ op: 'insert', path: ['update'], index: 0, value: { id: 'lift', module: 'lift.glsl' } }],
+        'add',
+      );
+      expect((await undoVfxDoc(docs, 'mine'))!.status).toBe('applied');
+      disk.set('lift.glsl', mod('nope'));
+      const before = h.doc;
+      const undoLabels = h.undo.map((s) => s.label);
+      expect(await redoVfxDoc(docs, 'mine')).toMatchObject({ status: 'failed', stage: 'validate' });
+      expect(h.doc).toBe(before);
+      expect(h.undo.map((s) => s.label)).toEqual(undoLabels);
+      expect(h.redo.map((s) => s.label)).toEqual(['add']);
     },
   );
 });

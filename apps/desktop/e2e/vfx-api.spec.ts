@@ -4,7 +4,7 @@
 // running it; vfx.apply edits it and answers once the lane runs the edit (revision), and the lane
 // draws particles from the capture. vfx.check is a dry run (the file and the lane stay as they
 // are). A broken vfx.apply answers failed and the lane keeps its look. A file written from
-// outside rebuilds the lane (main's watcher).
+// outside rebuilds the lane (main's watcher). G3-1a: vfx.undo / vfx.redo move the effect's history.
 import { execFile } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,6 +16,7 @@ import type {
   VfxApplyApiResult,
   VfxCheckResult,
   VfxGetResult,
+  VfxStepApiResult,
 } from '../src/shared/api/methods-vfx';
 import type { SceneApplyResult } from '../src/shared/api/methods-document';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
@@ -167,6 +168,32 @@ test('G1c: an AI makes an effect over MCP (no file to start from) and it draws; 
     await expect
       .poll(async () => (await lane())?.alive ?? 0, { timeout: 10_000 })
       .toBeGreaterThan(0);
+
+    // G3-1a: undo / redo over the API (one history per effect), answered like an apply
+    expect(get).toMatchObject({
+      undoLabel: 'smaller pool',
+      canRedo: false,
+      problems: [],
+      modules: [],
+      build: { status: 'applied', revision: applied.revision, errors: [] },
+    });
+    const undone = await call<VfxStepApiResult>(dir, 'vfx.undo', { name: NAME });
+    expect(undone.status, JSON.stringify(undone)).toBe('applied');
+    expect(undone.revision).toBeGreaterThan(applied.revision!);
+    expect(await lane()).toMatchObject({ capacity: 98304, name: NAME });
+    expect(JSON.parse(readFileSync(file, 'utf8')).capacity).toBe(98304);
+    expect(await call<VfxGetResult>(dir, 'vfx.get', { name: NAME })).toMatchObject({
+      canRedo: true,
+      redoLabel: 'smaller pool',
+      build: { revision: undone.revision },
+    });
+    const redone = await call<VfxStepApiResult>(dir, 'vfx.redo', { name: NAME });
+    expect(redone.status, JSON.stringify(redone)).toBe('applied');
+    expect(await lane()).toMatchObject({ capacity: 4096, name: 'AI sparks' });
+    expect(JSON.parse(readFileSync(file, 'utf8')).capacity).toBe(4096);
+    const nothing = await bridge(dir, ['--call', 'vfx.redo', JSON.stringify({ name: NAME })]);
+    expect(nothing.code).toBe(1);
+    expect(nothing.stderr).toContain('error invalid');
 
     // an op that does not apply is refused with invalid
     const refused = await bridge(dir, [

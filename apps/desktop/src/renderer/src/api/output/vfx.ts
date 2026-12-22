@@ -10,17 +10,21 @@ import {
   type VfxCheckResult,
   type VfxGetResult,
   type VfxListResult,
+  type VfxStepApiResult,
 } from '../../../../shared/api/methods-vfx';
 import { createApiError } from '../../../../shared/api/protocol';
 import { BUILTIN_EFFECTS, vfxBlocksInfo, type VfxBlocksInfo } from '@render-riff/vfx';
 import type { DocOp } from '@render-riff/timeline';
-import { canUndoDoc } from '@render-riff/timeline';
+import { canRedoDoc, canUndoDoc } from '@render-riff/timeline';
 import {
   applyVfxOps,
   checkVfxOps,
   createVfxDoc,
   loadVfxDocs,
   readVfxDoc,
+  redoVfxDoc,
+  undoVfxDoc,
+  vfxDocModuleInfos,
   type VfxDocs,
 } from '../../stage3/vfx/vfx-docs';
 import { registerApiHandler, type ApiHandlerRegistry } from '../registry';
@@ -101,10 +105,47 @@ export async function vfxGet(docs: VfxDocs, params: unknown): Promise<VfxGetResu
       `no effect "${name}" (vfx/${name}.vfx.json); vfx.list shows ${[...docs.files.keys()].join(', ') || 'none'}`,
       ['name'],
     );
-  const lanes = docs.deps.lanesOf(name);
-  if (!d.history) return { name, status: 'bad', problems: [...d.problems], lanes, canUndo: false };
-  return { name, status: 'ok', effect: d.history.doc, lanes, canUndo: canUndoDoc(d.history) };
+  const base = {
+    name,
+    problems: [...d.problems],
+    lanes: docs.deps.lanesOf(name),
+    ...(d.build ? { build: { ...d.build, errors: [...d.build.errors] } } : {}),
+    modules: vfxDocModuleInfos(d),
+  };
+  const h = d.history;
+  if (!h) return { ...base, status: 'bad', canUndo: false, canRedo: false };
+  const canUndo = canUndoDoc(h);
+  const canRedo = canRedoDoc(h);
+  return {
+    ...base,
+    status: 'ok',
+    effect: h.doc,
+    canUndo,
+    canRedo,
+    ...(canUndo ? { undoLabel: h.undo.at(-1)!.label } : {}),
+    ...(canRedo ? { redoLabel: h.redo.at(-1)!.label } : {}),
+  };
 }
+
+/** `vfx.undo` / `vfx.redo`: nothing to move is refused (`invalid`, vfx.get canUndo / canRedo). */
+async function vfxStep(
+  docs: VfxDocs,
+  params: unknown,
+  dir: 'undo' | 'redo',
+): Promise<VfxStepApiResult> {
+  const name = nameOf(params);
+  await known(docs, name);
+  const r = await (dir === 'undo' ? undoVfxDoc : redoVfxDoc)(docs, name);
+  if (!r)
+    throw bad(
+      `nothing to ${dir} in effect "${name}" (vfx.get can${dir === 'undo' ? 'Undo' : 'Redo'} is false)`,
+      ['name'],
+    );
+  return r;
+}
+
+export const vfxUndo = (docs: VfxDocs, params: unknown) => vfxStep(docs, params, 'undo');
+export const vfxRedo = (docs: VfxDocs, params: unknown) => vfxStep(docs, params, 'redo');
 
 export async function vfxApply(docs: VfxDocs, params: unknown): Promise<VfxApplyApiResult> {
   const name = nameOf(params);
@@ -137,11 +178,11 @@ export async function vfxCreate(
   const name = nameOf(params);
   const from = (params as Record<string, unknown>)['from'];
   if (from !== undefined && (typeof from !== 'string' || from === ''))
-    throw bad('from must be a built-in effect name', ['from']);
+    throw bad('from must be an effect name (a project effect or a built-in)', ['from']);
   return createVfxDoc(docs, name, from as string | undefined);
 }
 
-/** Registers `vfx.list / get / create / apply / check / blocks`. Returns unregister. */
+/** Registers `vfx.list / get / create / apply / undo / redo / check / blocks`. Returns unregister. */
 export function registerOutputVfxHandlers(
   api: ApiHandlerRegistry,
   src: OutputVfxSources,
@@ -152,6 +193,8 @@ export function registerOutputVfxHandlers(
     registerApiHandler(api, 'vfx.get', (p) => vfxGet(docsOf(src), p)),
     registerApiHandler(api, 'vfx.create', (p) => vfxCreate(docsOf(src), p)),
     registerApiHandler(api, 'vfx.apply', (p) => vfxApply(docsOf(src), p)),
+    registerApiHandler(api, 'vfx.undo', (p) => vfxUndo(docsOf(src), p)),
+    registerApiHandler(api, 'vfx.redo', (p) => vfxRedo(docsOf(src), p)),
     registerApiHandler(api, 'vfx.check', (p) => vfxCheck(docsOf(src), p)),
     registerApiHandler(api, 'vfx.blocks', () => (blocks ??= vfxBlocksInfo())),
   ];
