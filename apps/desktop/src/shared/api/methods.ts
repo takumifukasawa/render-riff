@@ -14,8 +14,10 @@ import { DOCUMENT_API_METHODS } from './methods-document';
 import { EXPORT_API_METHODS } from './methods-export';
 import { GRAPH_API_METHODS } from './methods-graph';
 import { MODULES_API_METHODS } from './methods-modules';
+import { PARAMS_API_METHODS } from './methods-params';
 import { PROJECT_API_METHODS } from './methods-project';
 import type { ApiMethodSpec } from './protocol';
+import { REMOTE_API_METHODS } from './methods-remote';
 import { SCRIPTS_API_METHODS } from './methods-scripts';
 import { TIMELINE_API_METHODS } from './methods-timeline';
 import { VFX_API_METHODS } from './methods-vfx';
@@ -32,6 +34,8 @@ export const API_METHOD_MODULES: readonly (readonly ApiMethodSpec[])[] = [
   VFX_API_METHODS,
   EXPORT_API_METHODS,
   MODULES_API_METHODS,
+  PARAMS_API_METHODS,
+  REMOTE_API_METHODS,
 ];
 
 export const API_METHODS: readonly ApiMethodSpec[] = API_METHOD_MODULES.flat();

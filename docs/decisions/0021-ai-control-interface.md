@@ -66,6 +66,7 @@ Today:
 - Refused from the API by default: effects `output` (panic changes, output placement, fullscreen) and `relaunch` unless the request says `allowRelaunch`; their state is readable through `rr.status`.
 - Every external call is logged to the Console (source `api`). (A header chip "API connected": later.)
 - External edits are normal undo steps the user can undo.
+- Methods too (F5-8, 2026-12-22): adopted: a method declares effects (`writesProject` = rewrites project.json; `modules.set`), and main's router refuses the effects its policy lists with `disabled` before the handler runs (env `RENDER_RIFF_API_REFUSE=writesProject`; default: nothing refused, so `modules.set` runs as before). Rejected: refusing `modules.set` by default (the AI is meant to switch plugins, A10) and a per-handler check (each new writing method would have to remember it; the router sees every call). Why: the same "effects, not names" rule as commands (D), in one place.
 
 ### H. X2 layer 1: AI-friendly data formats (standing rule)
 - Every file format: text, `kind` + `version` at the top, stable ids (never array positions as identity), deterministic key order and formatting, no inline binary, errors name the file and the JSON path.

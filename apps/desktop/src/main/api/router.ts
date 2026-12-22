@@ -7,12 +7,43 @@
 import { createHash } from 'node:crypto';
 import type { AppRole } from '../../shared/app-windows';
 import { methodTable } from '../../shared/api/methods';
-import { createApiError, type ApiMethodSpec } from '../../shared/api/protocol';
+import {
+  API_METHOD_EFFECTS,
+  createApiError,
+  type ApiMethodEffect,
+  type ApiMethodSpec,
+} from '../../shared/api/protocol';
 
 export type MainApiHandler = (params: unknown) => unknown;
 
+/**
+ * F5-8 (decision 0021 D / G for methods): the method effects main refuses from the API, like the
+ * commands' effect policy. Default: none (`modules.set` and other project-writing methods run).
+ */
+export type ApiMethodPolicy = { readonly refuse: readonly ApiMethodEffect[] };
+
+export const DEFAULT_API_METHOD_POLICY: ApiMethodPolicy = { refuse: [] };
+
+/** `RENDER_RIFF_API_REFUSE=writesProject[,...]`: the effects to refuse (unknown names ignored). */
+export function apiMethodPolicyFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): ApiMethodPolicy {
+  const names = (env['RENDER_RIFF_API_REFUSE'] ?? '').split(',').map((n) => n.trim());
+  return { refuse: API_METHOD_EFFECTS.filter((e) => names.includes(e)) };
+}
+
+/** Why the policy refuses `spec` (the `disabled` reason), else null. */
+export function methodRefusal(spec: ApiMethodSpec, policy: ApiMethodPolicy): string | null {
+  const hit = spec.effects?.find((e) => policy.refuse.includes(e));
+  return hit === undefined
+    ? null
+    : `refused from the API by the method policy (decision 0021 G): ${spec.name} has effect ${hit} (RENDER_RIFF_API_REFUSE)`;
+}
+
 export type ApiRouterDeps = {
   methods: readonly ApiMethodSpec[];
+  /** Default `DEFAULT_API_METHOD_POLICY` (nothing refused). */
+  policy?: ApiMethodPolicy;
   callWindow: (
     role: AppRole,
     method: string,
@@ -25,10 +56,16 @@ export type ApiRouter = {
   readonly table: ReadonlyMap<string, ApiMethodSpec>;
   readonly main: Map<string, MainApiHandler>;
   readonly callWindow: ApiRouterDeps['callWindow'];
+  readonly policy: ApiMethodPolicy;
 };
 
 export function createApiRouter(deps: ApiRouterDeps): ApiRouter {
-  return { table: methodTable(deps.methods), main: new Map(), callWindow: deps.callWindow };
+  return {
+    table: methodTable(deps.methods),
+    main: new Map(),
+    callWindow: deps.callWindow,
+    policy: deps.policy ?? DEFAULT_API_METHOD_POLICY,
+  };
 }
 
 /** Register the handler of a `target: 'main'` method of the catalogue. */
@@ -63,6 +100,8 @@ export async function routeApiCall(
   if (!spec) throw createApiError('unknownMethod', `unknown method ${method}`);
   const extra = unknownParamKey(spec, params);
   if (extra !== null) throw createApiError('invalid', `unknown param ${extra}`, { path: [extra] });
+  const refused = methodRefusal(spec, r.policy);
+  if (refused !== null) throw createApiError('disabled', refused, { reason: refused });
   if (spec.target === 'main') {
     const fn = r.main.get(method);
     if (!fn) throw createApiError('unknownMethod', `method ${method} has no handler in main`);

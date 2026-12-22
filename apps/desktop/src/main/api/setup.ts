@@ -41,7 +41,7 @@ import {
   stopApiEndpoint,
   type ApiEndpoint,
 } from './endpoint';
-import { createApiRouter, routeApiCall, type ApiRouter } from './router';
+import { apiMethodPolicyFromEnv, createApiRouter, routeApiCall, type ApiRouter } from './router';
 import {
   callWindowBridge,
   createWindowBridge,
@@ -100,6 +100,7 @@ export function setupExternalApi(deps: ExternalApiDeps): ExternalApi | null {
   });
   const router = createApiRouter({
     methods: API_METHODS,
+    policy: apiMethodPolicyFromEnv(process.env), // F5-8: method effects refused (0021 G)
     callWindow: (role, method, params, timeoutMs) =>
       callWindowBridge(bridge, role, method, params, timeoutMs),
   });
