@@ -58,6 +58,16 @@ describe('gatherExportInfo', () => {
     expect(r).toEqual(info);
     expect(order).toEqual(['flush', 'shaders']);
   });
+  it('acquires the Stage 3 view after the flush and before asking the output (F6-11)', async () => {
+    const order: string[] = [];
+    await gatherExportInfo({
+      ...deps,
+      flush: async () => (order.push('flush'), true),
+      acquire: async () => void order.push('acquire'),
+      shaders: async () => (order.push('shaders'), info.shaders),
+    });
+    expect(order).toEqual(['flush', 'acquire', 'shaders']);
+  });
   it('refuses without a scene or when the save failed', async () => {
     await expect(gatherExportInfo({ ...deps, sceneName: () => null })).rejects.toThrow(/no scene/);
     await expect(gatherExportInfo({ ...deps, flush: async () => false })).rejects.toThrow(
@@ -84,11 +94,21 @@ describe('export.webPlayer', () => {
     const deps = {
       pickFolder,
       gather: async () => info,
+      release: vi.fn(async () => undefined),
       api: () => ({ choose: async () => state.start, confirmChoice, run }),
       log: (level: string, message: string) => void lines.push(`${level}: ${message}`),
     };
     return { lines, run, deps, state, pickFolder, confirmChoice };
   };
+
+  it('closes the Stage 3 view again after the export, also when it failed (F6-11)', async () => {
+    const s = setup({ status: 'done', report: report() });
+    await runExportCommand(s.deps);
+    expect(s.deps.release).toHaveBeenCalledTimes(1);
+    s.run.mockRejectedValueOnce(new Error('disk full'));
+    await expect(runExportCommand(s.deps)).rejects.toThrow('disk full');
+    expect(s.deps.release).toHaveBeenCalledTimes(2);
+  });
 
   it('writes the report to the Console: the outcome first, then warnings', async () => {
     const s = setup({ status: 'done', report: report() });

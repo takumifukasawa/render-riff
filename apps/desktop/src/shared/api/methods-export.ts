@@ -8,10 +8,15 @@
 import type { ApiMethodSpec } from './protocol';
 
 /** Internal editor method behind `export.check` / `export.run`. */
-export const EXPORT_INTERNAL = { gather: 'export.gather' } as const;
+export const EXPORT_INTERNAL = {
+  /** Params `{ open?: boolean }`: true opens the Stage 3 view when closed and waits for its compiles (F6-11). */
+  gather: 'export.gather',
+  /** Closes the Stage 3 view again if `gather {open: true}` opened it. */
+  release: 'export.release',
+} as const;
 
 /** How long main waits for the editor's `export.gather` (it flushes the scene and asks the output). */
-export const EXPORT_GATHER_TIMEOUT_MS = 20_000;
+export const EXPORT_GATHER_TIMEOUT_MS = 90_000;
 
 const lines = { type: 'array', items: { type: 'string' } } as const;
 const placed = {

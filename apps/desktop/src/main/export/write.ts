@@ -341,13 +341,20 @@ export async function exportWebPlayer(
       : { element: `function ${p.functionId}`, message: p.message },
   );
   // the table holds what the output compiled: it must have compiled what the player will ask for
-  if (!info.settings.stage3)
+  // closed + check only: the export opens the view itself (F6-11), a check changes nothing
+  const willOpen = !info.settings.stage3 && dir === null;
+  if (willOpen)
+    report.notes = [
+      ...report.notes,
+      'Stage 3 view is closed: the export will open it by itself, wait for the shader compiles and close it again',
+    ].sort();
+  else if (!info.settings.stage3)
     report.problems.shaders.push({
       element: 'the output',
       message:
-        'the Stage 3 view is not open in the output, so its effect and field shaders are not compiled (the player always draws that view): turn on View > Stage 3 camera view and export again',
+        'the Stage 3 view is not open in the output, so its effect and field shaders are not compiled (the player always draws that view)',
     });
-  if (info.settings.compiling > 0)
+  if (info.settings.compiling > 0 && !willOpen)
     report.problems.shaders.push({
       element: 'the output',
       message: `${info.settings.compiling} shader compile(s) are still running: export again in a moment`,

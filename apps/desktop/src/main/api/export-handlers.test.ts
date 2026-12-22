@@ -17,8 +17,8 @@ function setup(gathered: unknown = info) {
   const calls: unknown[] = [];
   const router = createApiRouter({
     methods: API_METHODS,
-    callWindow: async (role, method) => {
-      calls.push([role, method]);
+    callWindow: async (role, method, params) => {
+      calls.push([role, method, params]);
       return gathered;
     },
   });
@@ -37,9 +37,21 @@ describe('export API handlers', () => {
     const s = setup();
     expect(await routeApiCall(s.router, 'export.check', {})).toMatchObject({ written: null });
     expect(s.calls).toEqual([
-      ['editor', EXPORT_INTERNAL.gather],
+      ['editor', EXPORT_INTERNAL.gather, { open: false }],
       ['run', 'main', null],
     ]);
+  });
+  it('export.run opens Stage 3 through the editor and releases it afterwards, also on a failed write (F6-11)', async () => {
+    const s = setup();
+    await routeApiCall(s.router, 'export.run', { dir: '/out' });
+    expect(s.calls).toEqual([
+      ['editor', EXPORT_INTERNAL.gather, { open: true }],
+      ['run', 'main', '/out'],
+      ['editor', EXPORT_INTERNAL.release, {}],
+    ]);
+    const f = setup();
+    await expect(routeApiCall(f.router, 'export.run', { dir: '/boom' })).rejects.toBeDefined();
+    expect(f.calls.at(-1)).toEqual(['editor', EXPORT_INTERNAL.release, {}]);
   });
   it('export.run passes the folder; a bad dir, a bad answer and a write error are ApiErrors', async () => {
     const s = setup();

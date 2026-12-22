@@ -3,8 +3,9 @@
 // 1. The app (API endpoint on) opens the sample project (the e2e sketch root: its default scene
 //    has a lit lane `voxels` (OutputMesh, deferred-lit), the `pointcloud` lane whose update stack
 //    starts with the custom module file vfx/pointcloudUpdate.glsl, and the free particle lane
-//    `free-particles` (stage-1 `acceleration`)). Stage 3 is opened (`stage3.toggle`): the output
-//    compiles lanes and fields only while that view is open (F6-0 (3)).
+//    `free-particles` (stage-1 `acceleration`)). Stage 3 stays closed (F6-11): the output compiles
+//    lanes and fields only while that view is open (F6-0 (3)), so `export.run` opens it itself,
+//    waits for the compiles and closes it again.
 // 2. `export.check` -> ok, then `export.run {dir}` into a temp folder. The player build is a
 //    fresh `vite build` of apps/player into a temp folder (RENDER_RIFF_PLAYER_DIR: the e2e app
 //    path is out-e2e/main, not apps/desktop).
@@ -40,6 +41,7 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 type Report = {
   ok: boolean;
   problems: Record<string, unknown>;
+  notes: string[];
   written: { dir: string; files: number } | null;
   size: { files: number; bytes: number; playerBytes: number; dataBytes: number };
 };
@@ -178,18 +180,10 @@ test('F6-9: export a project with a lit lane, a custom module and the free lane;
     );
     expect(readFileSync(join(sketchRoot, 'vfx/voxels.vfx.json'), 'utf8')).toContain('OutputMesh');
 
-    await client.result('commands.run', { id: 'stage3.toggle' });
-    // the output compiles the lanes and fields once the view is open; check is ok after that
-    let check: Report | null = null;
-    await expect
-      .poll(
-        async () => {
-          check = await client.result<Report>('export.check', {});
-          return check.ok;
-        },
-        { timeout: 60_000, intervals: [500, 1000] },
-      )
-      .toBe(true);
+    // Stage 3 is closed: the check is ok and says the export will open it (F6-11)
+    const check = await client.result<Report>('export.check', {});
+    expect(check.ok, JSON.stringify(check.problems)).toBe(true);
+    expect(check.notes.join('\n')).toContain('will open it by itself');
 
     // ---- 2. export through the API -------------------------------------------------------------
     const t0 = Date.now();
@@ -197,6 +191,9 @@ test('F6-9: export a project with a lit lane, a custom module and the free lane;
     const exportMs = Date.now() - t0;
     expect(report.ok, JSON.stringify(report.problems)).toBe(true);
     expect(report.written?.files).toBeGreaterThan(0);
+    // and Stage 3 is closed again afterwards
+    const after = await client.result<Report>('export.check', {});
+    expect(after.notes.join('\n')).toContain('will open it by itself');
 
     // ---- 3. the folder -------------------------------------------------------------------------
     const manifest = JSON.parse(readFileSync(join(site, 'export.json'), 'utf8')) as ExportJson;
