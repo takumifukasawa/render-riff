@@ -5,6 +5,7 @@ import {
   defineParams,
   registerParamSet,
   setParam,
+  setParamAliases,
 } from '@render-riff/params';
 import { listDeclaredParams } from './params-declared';
 
@@ -47,6 +48,31 @@ describe('params.declared', () => {
     expect(list[2]).toMatchObject({ type: 'color', tuple: 3, range: null, value: [1, 1, 1] });
     expect(list[1]).toMatchObject({ type: 'bool', range: null, tuple: 0, value: true });
     expect(list[3]).toMatchObject({ type: 'enum', options: ['off', 'bypass'], value: 'off' });
+  });
+
+  it('FU3: a second id is listed after its param, marked `aliasOf`; one that leads nowhere is not', () => {
+    const reg = createParamRegistry();
+    registerParamSet(reg, bloom);
+    setParamAliases(
+      reg,
+      new Map([
+        ['old.level', 'bloom.intensity'],
+        ['old.gone', 'nothing.here'],
+      ]),
+    );
+    setParam(bloom, 'intensity', 3);
+    const list = listDeclaredParams({ registries: [reg], sets: [] });
+    expect(list.filter((p) => p.id.startsWith('old.'))).toEqual([
+      {
+        id: 'old.level',
+        type: 'float',
+        range: { min: 0, max: 4 },
+        tuple: 0,
+        value: 3,
+        aliasOf: 'bloom.intensity',
+      },
+    ]);
+    expect(list.filter((p) => p.aliasOf === undefined)).toHaveLength(3);
   });
 
   it('lists an id met twice once (the first source wins)', () => {

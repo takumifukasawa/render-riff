@@ -116,6 +116,8 @@ resets params not in the preset to their defaults; `merge` changes only the pres
 `createParamRegistry()` + `registerParamSet(registry, set, namespace = set.id)` gives each param a global id
 `<namespace>.<id>` (`background.frontFill`, `vfx.pointcloud.throttle`); `resolveParam` takes the
 longest registered namespace prefix; `listParams` is the inspector listing.
+`setParamAliases(registry, map)` gives params a second id (`alias id -> global id`): it resolves to
+the same param (one value), is not listed, and loses against a param declared under that id.
 
 `createControlBindings(registry, targets, initial?)`: `targets[i]` = global param id or `null` for
 control slot `i` (MIDI `midi[16]`). `applyControlSlots(bindings, slots)` sets a target from its slot **only when that

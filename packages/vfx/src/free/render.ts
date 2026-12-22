@@ -1,20 +1,13 @@
 /**
- * Render shaders of the free-particles lane: one point per particle, drawn straight from the
- * `freeParticles` lane's particle buffer (G2c: 80 B VFX particles, slot order) (no CPU readback), additive, colour from speed. Two view variants share
- * everything except the vertex transform (`FREE_VIEW_*` below):
- *
- * - `orbit`: the stage-1 view, a camera orbiting the origin at distance 3.5 (Params.time,
- *   Params.resolution); bind group 0 = particles, Params.
- * - `camera`: the stage-3 pass, world positions (offset + scale, T309i) through the shared Camera
- *   block (`cam.viewProj`) as pixel-sized quads (6 vertices per particle); bind group 0 =
- *   particles, Params, Camera, World.
- *
- * Entry points: `vs` / `fs`. The bind group shape of bindings 0 / 1 matches the compute side.
+ * Render shader of the stage-1 view of the free particles: one point per particle, drawn straight
+ * from the `freeParticles` lane's particle buffer (G2c: 80 B VFX particles, slot order; no CPU
+ * readback), additive, colour from speed. The camera orbits the origin at distance 3.5
+ * (Params.time, Params.resolution). Entry points `vs` / `fs`; bind group 0 = particles, Params
+ * (the shape of bindings 0 / 1 matches the compute side). Stage 3 draws the particles through the
+ * effect's `OutputFreePoint` module, which shares the colour rule (`FREE_COLOR`) and the quad.
  */
-import { CAMERA_WGSL, SRGB_WGSL } from '@render-riff/gpu-pass';
+import { SRGB_WGSL } from '@render-riff/gpu-pass';
 import { FREE_COLOR } from './world';
-
-export type FreeView = 'orbit' | 'camera';
 
 const COMMON = /* wgsl */ `
 // G2c: the lane's 80 B particle (VFX_PARTICLE_FIELDS, codegen COMMON); the draw reads xyz only.
@@ -65,38 +58,11 @@ fn vs(@builtin(vertex_index) index: u32) -> VsOut {
 }
 `;
 
-/** The unit quad of a point (6 vertices, edge 1), shared with the `OutputFreePoint` module. */
+/** The unit quad of a point (6 vertices, edge 1) of the `OutputFreePoint` module. */
 export const FREE_CORNERS_WGSL = /* wgsl */ `const CORNERS = array<vec2<f32>, 6>(
   vec2<f32>(-0.5, -0.5), vec2<f32>(0.5, -0.5), vec2<f32>(-0.5, 0.5),
   vec2<f32>(-0.5, 0.5), vec2<f32>(0.5, -0.5), vec2<f32>(0.5, 0.5),
 );
-`;
-
-const CAMERA_VS = /* wgsl */ `
-// Stage-3 world draw: world = offset + scale * position; each particle is a screen-space quad of
-// \`pointSize\` pixels (point-list primitives are always 1 px), colour x opacity.
-struct World {
-  offsetScale: vec4<f32>,
-  look: vec4<f32>, // x pointSize (px), y opacity
-}
-
-@group(0) @binding(2) var<uniform> cam: Camera;
-@group(0) @binding(3) var<uniform> world: World;
-
-${FREE_CORNERS_WGSL}
-@vertex
-fn vs(@builtin(vertex_index) vi: u32) -> VsOut {
-  let p = particles[vi / 6u];
-  let corner = CORNERS[vi % 6u];
-  let wp = p.position.xyz * world.offsetScale.w + world.offsetScale.xyz;
-  let clip = cam.viewProj * vec4<f32>(wp, 1.0);
-  let res = max(cam.nearFarSize.zw, vec2<f32>(1.0, 1.0));
-  var out: VsOut;
-  out.position = vec4<f32>(clip.xy + corner * (2.0 * world.look.x) / res * clip.w, clip.z, clip.w);
-  let c = particleColor(p);
-  out.color = vec4<f32>(c.rgb * world.look.y, c.a);
-  return out;
-}
 `;
 
 /** An sRGB colour as a WGSL f32 vector (`1` -> `1.0`). */
@@ -119,9 +85,7 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
 }
 `;
 
-/** The render WGSL for a view variant (the stage-1 default is `orbit`). */
-export function freeRenderWgsl(view: FreeView): string {
-  return view === 'orbit'
-    ? COMMON + COLOR_FS + ORBIT_VS
-    : CAMERA_WGSL + COMMON + COLOR_FS + CAMERA_VS;
+/** The render WGSL of the stage-1 view. */
+export function freeRenderWgsl(): string {
+  return COMMON + COLOR_FS + ORBIT_VS;
 }

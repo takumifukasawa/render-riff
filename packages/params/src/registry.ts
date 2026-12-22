@@ -20,10 +20,25 @@ export interface ResolvedParam {
 
 export type ParamRegistry = {
   readonly sets: Map<string, ParamSet>;
+  /**
+   * Second ids of params (FU3): alias id -> the global id it leads to (`setParamAliases`). A param
+   * a set declares under the same id wins; a target no set declares resolves to nothing.
+   */
+  readonly aliases: Map<string, string>;
 };
 
 export function createParamRegistry(): ParamRegistry {
-  return { sets: new Map() };
+  return { sets: new Map(), aliases: new Map() };
+}
+
+/** Replace the registry's second ids. True = something changed. */
+export function setParamAliases(r: ParamRegistry, aliases: ReadonlyMap<string, string>): boolean {
+  const same =
+    r.aliases.size === aliases.size && [...aliases].every(([id, to]) => r.aliases.get(id) === to);
+  if (same) return false;
+  r.aliases.clear();
+  for (const [id, to] of aliases) r.aliases.set(id, to);
+  return true;
 }
 
 /** Register under `namespace` (default: the set's schema id). Returns unregister. */
@@ -47,7 +62,7 @@ export function getParamSet(r: ParamRegistry, namespace: string): ParamSet | und
   return r.sets.get(namespace);
 }
 
-export function resolveParam(r: ParamRegistry, globalId: string): ResolvedParam | null {
+function resolveInSets(r: ParamRegistry, globalId: string): ResolvedParam | null {
   let best: string | null = null;
   for (const ns of r.sets.keys())
     if (globalId.startsWith(`${ns}.`) && (best === null || ns.length > best.length)) best = ns;
@@ -58,7 +73,20 @@ export function resolveParam(r: ParamRegistry, globalId: string): ResolvedParam 
   return decl ? { set, param, decl } : null;
 }
 
-/** Every param with its global id (inspector listing). */
+export function resolveParam(r: ParamRegistry, globalId: string): ResolvedParam | null {
+  const own = resolveInSets(r, globalId);
+  if (own) return own;
+  const target = r.aliases.get(globalId);
+  return target === undefined ? null : resolveInSets(r, target);
+}
+
+/** The id a param is listed and saved under: a second id becomes the one it leads to. */
+export function canonicalParamId(r: ParamRegistry, globalId: string): string {
+  const target = r.aliases.get(globalId);
+  return target === undefined || resolveInSets(r, globalId) ? globalId : target;
+}
+
+/** Every param once, with its global id (inspector listing; aliases are not listed). */
 export function listParams(
   r: ParamRegistry,
 ): { id: string; namespace: string; decl: ParamDecl; set: ParamSet }[] {

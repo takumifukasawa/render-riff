@@ -191,6 +191,26 @@ describe('paramPickTree (0036 §4)', () => {
     expect(labels(free.children)).toEqual(['opacity', 'size']);
   });
 
+  it('FU3: a second id is not offered; a track on it takes its param', () => {
+    const params = [
+      dp('vfx.particles.throttle'),
+      { ...dp('vfx.free-particles.throttle'), aliasOf: 'vfx.particles.throttle' },
+      dp('camera.fov'),
+    ];
+    const leaf = (a: TimelineAsset) => paramPickTree(params, a).filter((n) => n.kind === 'leaf');
+    expect(leaf(asset()).map((n) => [n.id, n.taken])).toEqual([
+      ['vfx.particles.throttle', false],
+      ['camera.fov', false],
+    ]);
+    const track = {
+      id: 't',
+      kind: 'param',
+      param: 'vfx.free-particles.throttle',
+      clips: [],
+    } as unknown as TimelineAsset['tracks'][number];
+    expect(leaf({ ...asset(), tracks: [track] }).map((n) => n.taken)).toEqual([true, false]);
+  });
+
   it('merges a chain of lone levels into one leaf label', () => {
     const tree = paramPickTree([dp('a.b.c.d')], asset());
     expect(labels(tree)).toEqual(['a.b.c.d']);

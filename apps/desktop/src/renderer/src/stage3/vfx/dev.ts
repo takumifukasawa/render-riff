@@ -3,8 +3,7 @@
  * builds):
  * - the per-effect "on" flags (POINTCLOUD, VOXELS, TRAILS, POINTCLOUDAVOID: one per built-in effect, see VFX_ON): that
  *   effect's lane starts at Throttle 1 instead of 0.
- * - VITE_VFX_FREE_ON=1: the free-particles lane (stage 1's 1M particles) is drawn in the stage-3
- *   view at Throttle 1 instead of 0.
+ * - VITE_VFX_FREE_ON=1: the free-particles lanes start at Throttle 1 instead of 0.
  * - window.__renderRiffVfx (installed when any flag or the test hooks are on):
  *   { lanes(), stats(), setThrottle(id, v), setParam(id, param, v), effect(id), rebuild(id, def),
  *     sampleMotion(id), sampleParticles(id, max), revision(id) }. G2a: the live `update` edit (source / apply /
@@ -14,6 +13,7 @@ import type { AppVfxLayer as VfxLayer } from './vfx-layer';
 import { editorLaneEffects } from './vfx-layer';
 import { setParamAny } from '@render-riff/params';
 import {
+  FREE_PARTICLES_EFFECT_ID,
   laneIdsVfxLayer,
   statsVfxLayer,
   setThrottleVfxLayer,
@@ -46,6 +46,11 @@ const TEST_HOOKS =
 export const VFX_INITIAL_THROTTLE: Readonly<Record<string, number>> = Object.fromEntries(
   editorLaneEffects().lanes.map((l) => [l.effect, VFX_ON[l.effect] ? 1 : 0]),
 );
+/** The Throttle a lane of effect `effectId` starts at under the dev flags (0 = its own value). */
+export const initialLaneThrottle = (effectId: string): number =>
+  effectId === FREE_PARTICLES_EFFECT_ID
+    ? Number(VFX_FREE_ON)
+    : (VFX_INITIAL_THROTTLE[effectId] ?? 0);
 /**
  * R413 (review 4b A5): a build that can install the dev hook at all. Static (Vite replaces both
  * reads), so a production build drops the hook code; the dev flags only act under the dev server.

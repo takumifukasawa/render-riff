@@ -122,22 +122,31 @@ describe('Engine (G2c: the freeParticles lane)', () => {
     expect(g.device.queue.submit.mock.calls.length - s0).toBe(3);
   });
 
-  it('setFreeParticlesPaused skips the lane step and keeps drawing; resume steps again (the stage-3 lane asleep, as before G2c)', async () => {
+  it('setFreeParticlesPaused: no lane step and no draw of the particles; an apply still goes live; resume goes on (FU3: stage 3 open)', async () => {
     const { g, f, engine, posts } = setup();
     await initEngine(engine, g.canvas);
     startEngine(engine);
     f.tick();
     const d0 = engine.dispatches;
     const p0 = posts().length;
+    const drawn = () => g.draws.filter((n) => n === 1_000_000).length;
+    const n0 = drawn();
     setFreeParticlesPausedEngine(engine, true);
     expect(isFreeParticlesPausedEngine(engine)).toBe(true);
     for (let i = 0; i < 3; i++) f.tick();
     expect(engine.dispatches).toBe(d0);
     expect(posts().length).toBe(p0);
+    expect(drawn()).toBe(n0);
     expect(getStatsEngine(engine).frames).toBeGreaterThan(1);
+    const applied = applyComputeEngine(engine, lane('/* vm_acceleration_module paused */'), 1);
+    await flush();
+    f.tick();
+    expect((await applied).status).toBe('applied');
+    expect(engine.dispatches).toBe(d0);
     setFreeParticlesPausedEngine(engine, false);
     f.tick();
     expect(engine.dispatches).toBeGreaterThan(d0);
+    expect(drawn()).toBeGreaterThan(n0);
   });
 
   it('feeds the midi source into the draw Params uniform (midi[16] at float offset 12)', async () => {

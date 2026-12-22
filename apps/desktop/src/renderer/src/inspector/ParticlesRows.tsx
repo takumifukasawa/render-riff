@@ -171,6 +171,6 @@ export function ParticlesLiveRows({ ctx }: { ctx: EntityRowCtx }) {
   );
   const st = useVfxLive(live);
   const c = ctx.entity.components.find((x) => x.type === 'particles');
-  const name = typeof c?.data['lane'] === 'string' ? c.data['lane'] : null;
+  const name = typeof c?.data['lane'] === 'string' ? effectIdOfLane(c.data['lane']) : null;
   return <ParticlesLiveField ctx={ctx} lane={lastLaneOf(st, name, id)} />;
 }

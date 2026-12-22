@@ -48,6 +48,7 @@ vi.mock('../stage3/stage3-runtime', () => ({
       restart,
       setParam: set as unknown as Stage3Runtime['setParam'],
       readParam: () => undefined,
+      canonicalParamId: (id) => (id === 'vfx.free-particles.throttle' ? 'vfx.sparks.throttle' : id),
       iphoneFeed: () => ({ pose: null, state: 'disconnected' }),
       snapshot: () =>
         ({ params: { ...params } }) as unknown as ReturnType<Stage3Runtime['snapshot']>,
@@ -138,6 +139,21 @@ describe('engine service (R401)', () => {
     await tick();
     expect(runtimes).toHaveLength(2);
     expect(runtimes[1]!.set).toHaveBeenCalledWith('vfx.sparks.throttle', 0.25);
+  });
+
+  it('FU3: a second id the HUD shows is not kept: only the param it leads to', async () => {
+    const s = setup();
+    s.client.send({ type: 'stage3.setOpen', open: true });
+    await tick();
+    runtimes[0]!.params['vfx.free-particles.throttle'] = 0.25; // = vfx.sparks.throttle in the mock
+    s.client.send({ type: 'stage3.setOpen', open: false });
+    s.client.send({ type: 'stage3.setOpen', open: true });
+    await tick();
+    expect(runtimes[1]!.set).toHaveBeenCalledWith('vfx.sparks.throttle', 1);
+    expect(runtimes[1]!.set).not.toHaveBeenCalledWith(
+      'vfx.free-particles.throttle',
+      expect.anything(),
+    );
   });
 
   it('C403 scene.restart: the open view restarts itself; a later reopen does not bring the old value back', async () => {

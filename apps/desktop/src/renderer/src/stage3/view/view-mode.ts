@@ -25,10 +25,10 @@ import type { SceneViewSettings, ViewMode } from '../../host/scene-settings';
 
 /** The graph pass of the bloom (post queue). */
 export const BLOOM_PASS = 'bloom';
-/** The draw passes of the particles Show Flag (VFX lanes, lit lanes, free particles). */
-export const PARTICLE_PASSES: readonly string[] = ['vfx-lanes', 'vfx-lanes-lit', 'free-particles'];
+/** The draw passes of the particles Show Flag (VFX lanes, lit lanes). */
+export const PARTICLE_PASSES: readonly string[] = ['vfx-lanes', 'vfx-lanes-lit'];
 /** The forward (transparent / additive) particle draws: pointless when the image is replaced. */
-const FORWARD_PARTICLE_PASSES: readonly string[] = ['vfx-lanes', 'free-particles'];
+const FORWARD_PARTICLE_PASSES: readonly string[] = ['vfx-lanes'];
 
 /** The `scene-view-mode` pass' mode index (also the WGSL `params.mode`). */
 export const MODE_PASS_INDEX = {

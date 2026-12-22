@@ -13,6 +13,7 @@
  * not go away under a drag), and the view asks again at once. Plain data + functions.
  */
 import { useSyncExternalStore } from 'react';
+import { effectIdOfLane } from '@render-riff/features';
 import type { ParamValue } from '@render-riff/params';
 import type { Scene } from '@render-riff/scene';
 import type { VfxLiveLane, VfxLiveReply } from '../host/protocol';
@@ -118,7 +119,9 @@ export function liveTargetOf(
   if (!scene || selected.length !== 1 || selected[0]!.kind !== 'entity') return null;
   const e = scene.entities.find((x) => x.id === selected[0]!.id);
   const lane = e?.components.find((c) => c.type === 'particles')?.data['lane'];
-  return e && typeof lane === 'string' && lane !== '' ? { entity: e.id, name: lane } : null;
+  return e && typeof lane === 'string' && lane !== ''
+    ? { entity: e.id, name: effectIdOfLane(lane) }
+    : null;
 }
 
 /** What `connectVfxLive` needs of the page. */

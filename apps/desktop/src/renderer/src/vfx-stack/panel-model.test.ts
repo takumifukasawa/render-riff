@@ -114,7 +114,10 @@ describe('header', () => {
     expect(throttleTarget('fx', [a, b], sel('cam'))).toHaveProperty('why');
     expect(throttleTarget('fx', [], [])).toHaveProperty('why');
     expect(throttleTarget(null, [], [])).toHaveProperty('why');
-    expect(throttleTarget('freeParticles', [a], [])).toEqual({ lane: 'free-particles' });
+    // FU3: the free particles are lanes of their entities like any other effect
+    expect(throttleTarget('freeParticles', [a], [])).toEqual({ lane: 'a' });
+    expect(throttleTarget('freeParticles', [a, b], sel('b'))).toEqual({ lane: 'b' });
+    expect(throttleTarget('freeParticles', [a, b], [])).toHaveProperty('why');
   });
   it('⋯ menu: Undo / Redo carry the step label; Duplicate needs a valid file (G3-6)', () => {
     const items = headerMenuItems({

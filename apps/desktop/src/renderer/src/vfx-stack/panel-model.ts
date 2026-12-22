@@ -4,11 +4,7 @@
  * the module choices of `[+]` and of a single-module row's Select, the errors per module row, and
  * the `⋯` menu items. No React, no store.
  */
-import {
-  FREE_PARTICLES_EFFECT_ID,
-  FREE_PARTICLES_LANE_ID,
-  effectIdOfLane,
-} from '@render-riff/features';
+import { effectIdOfLane } from '@render-riff/features';
 import type { Scene } from '@render-riff/scene';
 import type { VfxListEntry } from '../../../shared/api/methods-vfx';
 import type { MenuItem, SelectOption } from '../kit';
@@ -73,8 +69,7 @@ export type ThrottleTarget = { lane: string } | { why: string };
 
 /**
  * The lane of effect `name` the Throttle drives: the selected entity's when it runs the effect,
- * else the only user's. Lane id = entity id, except the free particles (one fixed lane whatever
- * the entity).
+ * else the only user's. Lane id = entity id.
  */
 export function throttleTarget(
   name: string | null,
@@ -83,7 +78,6 @@ export function throttleTarget(
 ): ThrottleTarget {
   if (name === null) return { why: 'No effect' };
   if (users.length === 0) return { why: 'No entity uses this effect' };
-  if (name === FREE_PARTICLES_EFFECT_ID) return { lane: FREE_PARTICLES_LANE_ID };
   const one = selected.length === 1 && selected[0]!.kind === 'entity' ? selected[0]!.id : null;
   const user = users.find((u) => u.id === one) ?? (users.length === 1 ? users[0] : undefined);
   return user ? { lane: user.id } : { why: `Select one of the ${users.length} entities` };

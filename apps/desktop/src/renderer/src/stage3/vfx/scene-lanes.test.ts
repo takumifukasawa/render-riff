@@ -43,16 +43,21 @@ const src = (entities: unknown[], revision: number): SceneSystemsSource => ({
 const defFor = (e: string) => BUILTIN_EFFECTS.get(e) ?? null;
 
 describe('scene lanes (G1d)', () => {
-  it('no scene yet = the four lanes the app always ran; the default scene holds the same', () => {
+  it('no scene yet = the lanes the app always ran; the default scene holds the same effects', () => {
     expect(sceneVfxInstances(null).map((i) => i.id)).toEqual([
       'pointcloud',
       'voxels',
       'trails',
       'pointcloudAvoid',
+      'free-particles',
     ]);
     const s = defaultScene();
     const d = sceneVfxInstances({ scene: s, runtime: s, revision: 0, source: 'editor' });
-    expect(d.map((i) => i.id)).toEqual(sceneVfxInstances(null).map((i) => i.id));
+    expect(d.map((i) => i.effect).sort()).toEqual(
+      sceneVfxInstances(null)
+        .map((i) => i.effect)
+        .sort(),
+    );
   });
 
   it('two entities on one effect file: two lanes with their own param values; sync adds / removes', () => {

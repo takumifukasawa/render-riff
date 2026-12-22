@@ -48,6 +48,7 @@ import {
   type LaneDrawFormats,
   type LaneTargetFormats,
   simulateLaneGpu,
+  holdLaneGpu,
   drawTransparentLaneGpu,
   drawOpaqueLaneGpu,
   drawShadowLaneGpu,
@@ -89,7 +90,8 @@ import {
   type LaneSwap,
 } from './lane-swap';
 import { resolveEffect } from './schema';
-import type { LaneConfigEntry } from '@render-riff/features';
+import { FREE_PARTICLES_EFFECT_ID, type LaneConfigEntry } from '@render-riff/features';
+import { freeDrawCount } from './free/world';
 import { BUILTIN_EFFECTS } from './effects';
 import { VFX_STAGES } from './blocks';
 import { effectModules, type EffectDef, type ResolvedEffect } from './schema';
@@ -103,6 +105,8 @@ export interface VfxLaneStats extends LaneGpuStats {
   throttle: number;
   sleeping: boolean;
   capacity: number;
+  /** FU3: particles drawn now, for a lane whose Throttle is that count (`OutputFreePoint`). */
+  drawn?: number;
   /** Messages of the latest failed rebuild (0 / null once a rebuild swaps in). */
   diagnostics: number;
   firstDiagnostic: string | null;
@@ -477,6 +481,7 @@ export function statsVfxLayer(self: VfxLayer): VfxLaneStats[] {
       trails: null,
       error: null,
     };
+    const capacity = l.gpu ? capacityLaneGpu(l.gpu) : l.ctl.effect.def.capacity;
     return {
       ...g,
       id: idLaneController(l.ctl),
@@ -484,7 +489,10 @@ export function statsVfxLayer(self: VfxLayer): VfxLaneStats[] {
       name: l.ctl.effect.def.name,
       throttle: throttleLaneController(l.ctl),
       sleeping: sleepingLaneController(l.ctl),
-      capacity: l.gpu ? capacityLaneGpu(l.gpu) : l.ctl.effect.def.capacity,
+      capacity,
+      ...(l.ctl.effect.render.block.id === 'OutputFreePoint'
+        ? { drawn: freeDrawCount(capacity, throttleLaneController(l.ctl)) }
+        : {}),
       diagnostics: l.error?.errors.length ?? 0,
       firstDiagnostic: l.error?.errors[0] ?? null,
     };
@@ -774,7 +782,11 @@ export function simulateVfxLayer(
     attachVfxLayer(self, sim.device);
   }
   for (const l of self.lanes) swapLaneVfxLayer(self, l); // G1a: frame boundary of rebuilt lanes
-  if (sim.steps <= 0) return; // no simulated time: nothing advances (lanes keep drawing)
+  if (sim.steps <= 0) {
+    // no simulated time: nothing advances, lanes keep drawing (a drawn-count Throttle still acts)
+    for (const l of self.lanes) if (l.gpu) holdLaneGpu(l.gpu, throttleLaneController(l.ctl));
+    return;
+  }
   // Spawn reads the capture only once RGB + depth + pose of a frame are live.
   const c = sim.capture;
   const capture: CaptureTextures | null =
@@ -807,7 +819,8 @@ export function simulateVfxLayer(
 
 /**
  * Draw hook, `transparent` queue: draws every awake lane's current state with this view's
- * camera buffer. Never simulates: call it for any number of views.
+ * camera buffer. Never simulates: call it for any number of views. The free particles come last
+ * whatever the lane order: they add up over the other lanes (as when they were a pass of their own).
  */
 export function drawTransparentVfxLayer(
   self: VfxLayer,
@@ -816,9 +829,14 @@ export function drawTransparentVfxLayer(
   ctx: FrameContext,
 ): void {
   self.formats.transparent = sameFormats(self.formats.transparent, targets);
-  for (const l of self.lanes)
-    if (l.gpu && !(self.o.deferred && litLaneGpu(l.gpu)))
-      drawTransparentLaneGpu(l.gpu, encoder, targets, ctx.cameraBuffer);
+  for (const last of [false, true])
+    for (const l of self.lanes)
+      if (
+        l.gpu &&
+        (l.ctl.effect.def.id === FREE_PARTICLES_EFFECT_ID) === last &&
+        !(self.o.deferred && litLaneGpu(l.gpu))
+      )
+        drawTransparentLaneGpu(l.gpu, encoder, targets, ctx.cameraBuffer);
 }
 
 /**

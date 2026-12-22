@@ -3,12 +3,13 @@
  * matrix (lane id = entity id; parents included, scene + runtime layers). The rendered scene is the
  * effective one, so script writes and timeline-driven transforms move the particles too. Applied at
  * draw time (`setLaneModelVfxLayer`): the simulation runs in the entity's local space, nothing is
- * rebuilt and no particle is lost. The free particles (the Engine's lane) are not in this layer:
- * they keep their own `world.*` params.
+ * rebuilt and no particle is lost. The free particles' lanes also have their `world.*` params, which
+ * move without a scene revision: `placeFreeLanes` (free-lanes.ts) sets their matrices each frame.
  */
 import { scriptWarn, worldMatrices, type Mat4 } from '@render-riff/scene';
 import { laneIdsVfxLayer, setLaneModelVfxLayer } from '@render-riff/vfx';
 import type { SceneSystemsSource } from '../scene/scene-systems';
+import { freeLaneIds } from './free-lanes';
 import { runnableVfxInstances, sceneVfxInstances } from './scene-lanes';
 import type { AppVfxLayer } from './vfx-layer';
 
@@ -38,18 +39,21 @@ const reported = new Set<string>();
 /**
  * Place the layer's lanes. Call it when the scene's revision changed or lanes were added (the
  * caller holds the revision check). The first time the editor's scene of a name arrives, its lanes
- * that are not at the identity are reported once: before VI3 the Transform did not move them.
+ * that are not at the identity are reported once: before VI3 (the free particles: FU3) the
+ * Transform did not move them. Returns the lanes' world matrices.
  */
 export function syncLaneTransforms(
   layer: AppVfxLayer,
   src: SceneSystemsSource | null,
   o: { warn?: (message: string) => void; reported?: Set<string> } = {},
-): void {
+): ReadonlyMap<string, Mat4> {
   const lanes = laneIdsVfxLayer(layer);
   const world = laneWorldMatrices(src, lanes);
-  for (const id of lanes) setLaneModelVfxLayer(layer, id, world.get(id) ?? IDENTITY);
+  const free = new Set(freeLaneIds(layer));
+  for (const id of lanes)
+    if (!free.has(id)) setLaneModelVfxLayer(layer, id, world.get(id) ?? IDENTITY);
   const seen = o.reported ?? reported;
-  if (src?.source !== 'editor' || typeof src.name !== 'string' || seen.has(src.name)) return;
+  if (src?.source !== 'editor' || typeof src.name !== 'string' || seen.has(src.name)) return world;
   seen.add(src.name);
   // every lane the scene asks for: one whose effect file is still being read has no lane yet
   const wanted = runnableVfxInstances(sceneVfxInstances(src)).map((i) => i.id);
@@ -59,6 +63,7 @@ export function syncLaneTransforms(
     .filter((e) => isPlaced(placed.get(e.id)))
     .map((e) => e.name);
   if (names.length > 0) (o.warn ?? scriptWarn)(placedLanesMessage(src.name, names));
+  return world;
 }
 
 /** Not the identity (1e-6: a rotation of 360 degrees is not a move). */

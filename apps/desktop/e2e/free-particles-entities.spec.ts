@@ -1,0 +1,252 @@
+// FU3: every `free-particles` entity is a stage-3 VFX lane of its own: two entities with their own
+// Transform, Throttle, seed and look draw as two clouds, an `acceleration()` apply reaches both
+// running lanes and reads `midi[]` there, `vfx.free-particles.*` moves the FIRST entity's params
+// (one value, listed once), and the scene's values survive a restart of the app.
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Page } from '@playwright/test';
+import { legacyVfxLaneEntity } from '../../../packages/scene/src/vfx-instances';
+import type { CaptureResult } from '../src/shared/api/methods-capture';
+import type { SceneApplyResult, SceneGetResult } from '../src/shared/api/methods-document';
+import type { ParamsListResult } from '../src/shared/api/methods-params';
+import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
+import type {} from '../src/renderer/src/live/test-hooks';
+import type {} from '../src/renderer/src/stage3/test-hook';
+import type {} from '../src/renderer/src/stage3/vfx/dev';
+import { launchApiApp, type ApiClient } from './api-client';
+import { expect, lastGoodFileOf, test } from './fixtures';
+import { decodePng } from './png-probe';
+import { seedSketchRoot } from './sketch-root';
+import { activateTab, openMidi, toLayout } from './ui';
+
+const CAPACITY = 1_000_000;
+/** The default scene's entity (the first), and the one this test adds. */
+const FIRST = 'particles';
+const SECOND = 'e-dust';
+const FREE_FN = 'free-particles.acceleration';
+const OLD_THROTTLE = 'vfx.free-particles.throttle';
+
+/** Damped to rest; the first MIDI slot at more than half pushes up (terminal speed 1). */
+const MIDI_PUSH = `vec3 acceleration(vec3 position, vec3 velocity, float time) {
+  float push = midi[0] > 0.6 ? 4.0 : 0.0;
+  return vec3(0.0, push, 0.0) - velocity * 4.0;
+}
+`;
+
+const waitStage3 = (page: Page) =>
+  page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, { timeout: 30_000 });
+
+/** The free lanes: [id, Throttle, drawn, error], once every one of them is full. */
+const freeLanes = (page: Page) =>
+  page.evaluate(() =>
+    (window.__renderRiffVfx?.stats() ?? [])
+      .filter((s) => s.effect === 'freeParticles')
+      .map((s) => [s.id, Math.round(s.throttle * 100) / 100, s.alive, s.drawn, s.error]),
+  );
+const laneRow = (id: string, throttle: number) => [
+  id,
+  throttle,
+  CAPACITY,
+  Math.round(CAPACITY * throttle ** 2),
+  null,
+];
+
+/** Mean speed and mean velocity.y of a lane's particles. */
+const motion = (page: Page, id: string) =>
+  page.evaluate(async (lane) => {
+    const p = (await window.__renderRiffVfx!.sampleParticles(lane, 500))?.particles ?? [];
+    if (p.length === 0) return null;
+    const mean = (f: (v: number[]) => number) =>
+      p.reduce((s, x) => s + f(x.velocity), 0) / p.length;
+    return { speed: mean((v) => Math.hypot(...v)), vy: mean((v) => v[1]!) };
+  }, id);
+/** Both lanes at rest (0) or both going up at speed 1. */
+const bothMove = (page: Page, want: 0 | 1) => async () => {
+  const m = [await motion(page, FIRST), await motion(page, SECOND)];
+  return m.map((x) => !!x && Math.abs(x.speed - want) < 0.05 && Math.abs(x.vy - want) < 0.05);
+};
+
+async function shot(client: ApiClient, name: string, env: string, afterSeq?: number) {
+  const r = await client.result<CaptureResult>('capture', {
+    target: 'game',
+    ...(afterSeq === undefined ? {} : { afterSeq }),
+  });
+  copyFileSync(r.path, test.info().outputPath(`${name}.png`));
+  if (process.env[env]) copyFileSync(r.path, process.env[env]);
+  return decodePng(r.path);
+}
+
+/** Lit pixels of the left / right half, by colour: the shipped blue look, and pure red. */
+function halves(img: ReturnType<typeof decodePng>) {
+  const n = { blueLeft: 0, blueRight: 0, redLeft: 0, redRight: 0 };
+  for (let i = 0; i < img.rgba.length; i += 4) {
+    const [r, g, b] = [img.rgba[i]!, img.rgba[i + 1]!, img.rgba[i + 2]!];
+    const left = (i / 4) % img.width < img.width / 2;
+    if (b > r + 30) n[left ? 'blueLeft' : 'blueRight']++;
+    if (r > 100 && g < 60 && b < 60) n[left ? 'redLeft' : 'redRight']++;
+  }
+  return n;
+}
+function expectTwoClouds(img: ReturnType<typeof decodePng>, name: string) {
+  const n = halves(img);
+  const seen = `${name} ${JSON.stringify(n)}`;
+  console.log(`[fu3] ${seen}`);
+  expect(n.blueLeft, seen).toBeGreaterThan(200);
+  expect(n.redRight, seen).toBeGreaterThan(200);
+  expect(n.blueRight, seen).toBeLessThan(n.blueLeft / 20);
+  expect(n.redLeft, seen).toBeLessThan(n.redRight / 20);
+}
+
+test('two free-particles entities: two clouds, one apply for both, midi[] in the lanes, the old ids = the first; after a restart too', async () => {
+  test.setTimeout(360_000);
+  const userData = mkdtempSync(join(tmpdir(), 'rr-e2e-fu3-'));
+  const sketchRoot = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-fu3-sk-')));
+  const values = async (client: ApiClient) => {
+    const list = (await client.result<ParamsListResult>('params.list', {})).params;
+    const free = list.filter((p) => p.id.startsWith('vfx.free-particles.')).map((p) => p.id);
+    // listed once, under the entity's own id
+    expect(free.sort()).toEqual(
+      ['anchor', 'scale', 'x', 'y', 'z'].map((k) => `vfx.free-particles.world.${k}`),
+    );
+    const at = (id: string) => list.find((p) => p.id === id)?.value;
+    return [at(`vfx.${FIRST}.throttle`), at(`vfx.${SECOND}.throttle`)];
+  };
+  try {
+    const first = await launchApiApp({ userData, sketchRoot });
+    try {
+      const { client } = first;
+      const { hook } = first.app;
+      const { editor, page } = hook;
+      await toLayout(editor, 'production');
+      await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+      await waitStage3(page);
+      // off by default (as before: Throttle 0); the old id moves the entity's own param
+      await expect
+        .poll(async () => (await freeLanes(page)).map((l) => l.slice(0, 2)), { timeout: 30_000 })
+        .toEqual([[FIRST, 0]]);
+      await client.result('params.set', { id: OLD_THROTTLE, value: 1 });
+      await expect.poll(() => freeLanes(page), { timeout: 30_000 }).toEqual([laneRow(FIRST, 1)]);
+      expect(await values(client)).toEqual([1, undefined]);
+      // ... and its look: the OutputFreePoint entry's param of the same lane
+      const opacity = async (c: ApiClient) =>
+        (
+          await c.result<ParamsListResult>('params.list', { namespace: `vfx.${FIRST}` })
+        ).params.find((p) => p.id === `vfx.${FIRST}.out.opacity`)?.value;
+      await client.result('params.set', { id: 'vfx.free-particles.opacity', value: 0.3 });
+      expect(await opacity(client)).toBeCloseTo(0.3);
+      // the stage-1 Engine rests: no step of its own while this view is open
+      const engine0 = await hook.particles(8);
+      await hook.waitFrames(20);
+      expect(await hook.particles(8)).toEqual(engine0);
+      const alone = halves(await shot(client, 'default', 'RR_SHOT_DEFAULT'));
+      expect(alone.blueLeft + alone.blueRight, JSON.stringify(alone)).toBeGreaterThan(1000);
+
+      // the scene: the first to the left, a red one with another seed and a quarter of the points
+      const camera = () => page.evaluate(() => window.__renderRiffStage3!.gameCamera());
+      const cam = (await camera())!;
+      const anchor = await page.evaluate(() => window.__renderRiffStage3!.freeOffset());
+      const s = 0.5;
+      /** Transform that puts the cloud 3 m ahead, `x` metres to the right (entity x world.*). */
+      const at = (x: number) => ({
+        t: [0, 1, 2].map(
+          (k) => cam[12 + k]! - 3 * cam[8 + k]! + x * cam[k]! - s * anchor[k as 0 | 1 | 2],
+        ),
+        r: [0, 0, 0],
+        s: [s, s, s],
+      });
+      const dust = legacyVfxLaneEntity(SECOND, 'free-particles', 'Dust');
+      Object.assign(dust.components[0]!.data, {
+        throttle: 0.5,
+        params: {
+          spawn: { seed: 2 },
+          out: { slowR: 0.5, slowG: 0, slowB: 0, fastR: 0.5, fastG: 0, fastB: 0 },
+        },
+      });
+      const { t, s: scale } = at(-0.7);
+      const { scene } = await client.result<SceneGetResult>('scene.get', { layer: 'authored' });
+      const component = scene.entities
+        .find((e) => e.id === FIRST)!
+        .components.find((c) => c.type === 'particles')!.id;
+      const placed = await client.result<SceneApplyResult>('scene.apply', {
+        ops: [
+          { op: 'set', id: FIRST, path: ['transform', 't'], value: t },
+          { op: 'set', id: FIRST, path: ['transform', 's'], value: scale },
+          { op: 'set', id: FIRST, path: ['components', component, 'data', 'throttle'], value: 0.8 },
+          // dimmer: a million additive points in a small cloud would only be white
+          {
+            op: 'set',
+            id: FIRST,
+            path: ['components', component, 'data', 'params'],
+            value: { out: { opacity: 0.04 } },
+          },
+          {
+            op: 'add',
+            entities: [
+              { ...dust, transform: { ...dust.transform, ...at(0.7), r: dust.transform.r } },
+            ],
+          },
+        ],
+        label: 'two clouds',
+      });
+      const both = [laneRow(FIRST, 0.8), laneRow(SECOND, 0.5)];
+      await expect.poll(() => freeLanes(page), { timeout: 60_000 }).toEqual(both);
+      expect(await values(client)).toEqual([0.8, 0.5]);
+
+      // one apply, both running lanes (their particles are kept): everything comes to rest
+      expect(await bothMove(page, 0)()).toEqual([false, false]);
+      const outcome = await editor.evaluate(
+        ([id, text]) => window.__renderRiffTest!.functions!.apply(id!, text!),
+        [FREE_FN, MIDI_PUSH] as const,
+      );
+      expect(outcome.status).toBe('applied');
+      await expect.poll(bothMove(page, 0), { timeout: 30_000 }).toEqual([true, true]);
+      expectTwoClouds(await shot(client, 'two', 'RR_SHOT', placed.seq), 'two');
+
+      // midi[0] from the keyboard device: CC 16 at 127 = slot 1
+      await activateTab(editor, 'Game view');
+      const view = editor.getByTestId('game-view');
+      await expect(view).toHaveAttribute('data-status', 'live', { timeout: 30_000 });
+      await openMidi(editor);
+      await editor.getByTestId('midi-keymap-toggle').click();
+      await view.focus();
+      await editor.keyboard.press('0');
+      await expect.poll(bothMove(page, 1), { timeout: 30_000 }).toEqual([true, true]);
+      await editor.keyboard.press('5'); // 56 / 127
+      await expect.poll(bothMove(page, 0), { timeout: 30_000 }).toEqual([true, true]);
+
+      expect(await hook.diagnostics()).toEqual([]);
+      await editor.evaluate(() => window.__renderRiffTest!.scene!.flush!());
+      const file = lastGoodFileOf(userData, sketchRoot);
+      const saved = () =>
+        existsSync(file)
+          ? (JSON.parse(readFileSync(file, 'utf8')) as { sources: Record<string, string> }).sources[
+              FREE_FN
+            ]
+          : null;
+      await expect.poll(saved, { timeout: 15_000 }).toBe(MIDI_PUSH);
+    } finally {
+      await first.app.close();
+    }
+
+    // no input: the view opens again, both entities as the scene has them (no old value wins)
+    const again = await launchApiApp({ userData, sketchRoot });
+    try {
+      const { page } = again.app.hook;
+      await waitStage3(page);
+      await expect
+        .poll(() => freeLanes(page), { timeout: 60_000 })
+        .toEqual([laneRow(FIRST, 0.8), laneRow(SECOND, 0.5)]);
+      expect(await values(again.client)).toEqual([0.8, 0.5]);
+      // the applied function came back too, in both: at rest without MIDI
+      await expect.poll(bothMove(page, 0), { timeout: 30_000 }).toEqual([true, true]);
+      expectTwoClouds(await shot(again.client, 'again', 'RR_SHOT_AGAIN'), 'again');
+      expect(await again.app.hook.diagnostics()).toEqual([]);
+    } finally {
+      await again.app.close();
+    }
+  } finally {
+    rmSync(userData, { recursive: true, force: true });
+    rmSync(sketchRoot, { recursive: true, force: true });
+  }
+});

@@ -464,8 +464,9 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) color: vec4f };
     };
   }
   if (out.block.id === 'OutputFreePoint') {
-    // The free particles' camera view (free/render.ts CAMERA_VS + particleColor) with live params.
-    // FU1: Throttle thins by slot (freeDrawCount, free/free-pass.ts), so the same particles are
+    // The free particles in the world: pixel-sized additive quads, the colour rule of the stage-1
+    // view (free/render.ts particleColor) with live params.
+    // FU1: Throttle thins by slot (freeDrawCount, free/world.ts), so the same particles are
     // drawn every frame; the alive list's order changes every step. A culled quad is outside clip.
     const p = (name: string): string => `P(${out.slots[name]}u)`;
     const rgb = (name: string): string =>

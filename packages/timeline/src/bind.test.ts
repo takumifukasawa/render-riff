@@ -346,11 +346,18 @@ describe('bindTimeline (0028 §4, A0-4)', () => {
       track('kept', 'vfx.voxels.throttle'),
       track('moved', 'vfx.pointcloud.throttle'),
       track('lost', 'vfx.trails.throttle'),
+      track('free', 'vfx.free-particles.throttle'),
+      track('freeEntity', 'vfx.dust.throttle'),
     ]);
     // `pointcloud` was taken by another entity: the lane entity is `pointcloud-2`; no trails lane
     const b = bindTimeline(
       a,
-      scene(ent('pointcloud', 'Box'), lane('voxels', 'voxels'), lane('pointcloud-2', 'pointcloud')),
+      scene(
+        ent('pointcloud', 'Box'),
+        lane('voxels', 'voxels'),
+        lane('pointcloud-2', 'pointcloud'),
+        lane('dust', 'free-particles'),
+      ),
     );
     expect(b.fieldIndex.has(timelineParamKey('vfx.voxels.throttle'))).toBe(true);
     expect(b.fieldIndex.has(timelineParamKey('vfx.pointcloud-2.throttle'))).toBe(true);

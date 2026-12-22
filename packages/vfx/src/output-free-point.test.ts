@@ -64,7 +64,7 @@ describe('OutputFreePoint', () => {
     );
     expect(s.render).toContain(P('pointSize'));
     expect(loadShaderCompiler().validateWgsl(s.render).message).toBeNull();
-    const free = freeRenderWgsl('camera');
+    const free = freeRenderWgsl();
     expect(free).toContain(`* ${FREE_COLOR.speedScale}, 0.0, 1.0)`);
     expect(free).toContain(`rgb * ${FREE_COLOR.weight}`);
     expect(free).toContain('srgbToLinear(vec3<f32>(0.15, 0.45, 1.0))');
@@ -75,7 +75,7 @@ describe('OutputFreePoint', () => {
     const vs = generateLaneShaders(resolveEffect(withRender())).render.split('fn vs(')[1]!;
     // the slot number, not the place in the alive list (which changes every step)
     expect(vs).toContain('let slot = aliveList[ii];');
-    // the rule of freeDrawCount (free/free-pass.ts): Math.round(count * t * t), t = 0..1
+    // the rule of freeDrawCount (free/world.ts): Math.round(count * t * t), t = 0..1
     expect(vs).toContain(
       'let drawn = u32(floor(f32(lane.capacity) * lane.throttle * lane.throttle + 0.5));',
     );

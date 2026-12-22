@@ -480,7 +480,7 @@ export function bindTimeline(
       }
       // G1d: a VFX param id from before lanes were entities (`vfx.<effect>.*`) follows the lane
       // entity that runs the effect; one that cannot follow is a warning and stays as it is
-      const rewritten = rewriteVfxParamId(track.param, scene);
+      const rewritten = rewriteVfxParamId(track.param, scene, { freeParticles: true });
       if (!rewritten.ok) cx.warnings.push(`track ${track.id}: ${rewritten.warning}`);
       const param = rewritten.ok ? rewritten.id : track.param;
       const boundClips: BoundTrackClip[] = track.clips.map((clip) => {

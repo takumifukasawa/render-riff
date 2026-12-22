@@ -79,6 +79,7 @@ import {
   syncSdfMaps,
   type SdfMapsStats,
 } from './sdf-maps';
+import { FREE_PARTICLES_EFFECT_ID } from '@render-riff/features';
 import type { EffectDef } from '@render-riff/vfx';
 import { createFreeApplyCompile } from './free-particles-apply';
 import {
@@ -88,7 +89,7 @@ import {
   rebuildFreeEffect,
   setFreeEffectRebuilder,
 } from './free-particles-effect';
-import { setFreeLaneRun } from './free-particles-source';
+import { freeLaneRun, setFreeLaneRun } from './free-particles-source';
 import {
   getStatusEngine,
   subscribeEngine,
@@ -140,6 +141,7 @@ import { applyVfxModuleFunction } from '../stage3/function-apply';
 import { getVfxDocs } from '../stage3/vfx/vfx-docs-boot';
 import { subscribeVfxDocs, vfxDocsModuleFiles, type VfxDocs } from '../stage3/vfx/vfx-docs';
 import { effectLaneIds, laneOverridesParam } from '../stage3/vfx/active-layer';
+import { foldFreeParams, freeLaneOwner } from '../stage3/vfx/free-lanes';
 import { sceneVfxInstances, staleThrottleIds } from '../stage3/vfx/scene-lanes';
 import { createVfxPreview, endVfxPreview, previewVfx } from './engine-service/vfx-preview';
 import { vfxLiveValues } from './engine-service/vfx-live';
@@ -693,8 +695,11 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const readParams = (): void => {
     for (const [id, v] of Object.entries(d.host.post.values()))
       ctx.paramState[id] = v as LastGoodParam;
-    const hud = ctx.runtime?.snapshot().params;
-    if (hud) for (const [id, v] of Object.entries(hud)) ctx.paramState[id] = v as LastGoodParam;
+    const view = ctx.runtime;
+    if (view)
+      for (const [id, v] of Object.entries(view.snapshot().params))
+        // FU3: a second id (`vfx.free-particles.throttle`) is not saved: its param is, once
+        if ((view.canonicalParamId?.(id) ?? id) === id) ctx.paramState[id] = v as LastGoodParam;
     // TL18: a param a timeline track holds is saved with its base, never the timeline's value
     timelineParamBases(ctx.timelineParams, ctx.paramState);
     ctx.paramState[LAST_GOOD_LUT_ID] = ctx.lut.path;
@@ -757,9 +762,14 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
    * while the view is not open yet, into `paramState` (a new runtime takes them from there).
    * No scene op, no undo step: these are live values.
    */
-  const applyLive = (values: SessionValues): void => {
+  const applyLive = (saved: SessionValues): void => {
+    // FU3: a session of before the free particles were lanes has `vfx.free-particles.*` only
+    const owner = freeLaneOwner(sceneVfxInstances(ctx.sceneMirror));
+    const fold = <T>(v: Record<string, T>) => foldFreeParams(v, owner, freeLaneRun().def);
+    const values = fold(saved);
+    const moved = fold(Object.fromEntries([...ctx.userParams].map((id) => [id, true])));
     for (const [id, v] of Object.entries(values)) {
-      if (ctx.userParams.has(id) || id.startsWith('panic.')) continue;
+      if (Object.hasOwn(moved, id) || id.startsWith('panic.')) continue;
       if (id === LAST_GOOD_LUT_ID) {
         if (typeof v === 'string' && v !== ctx.lut.path) void setLut(v);
         continue;
@@ -927,7 +937,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // the user functions each pass runs now (lanes / SDF maps of the scene), by pass name
   const passFunctions = (): ((pass: string) => string[]) => {
     // G2a-2: the lanes run the custom module files their effects name
-    const lanes = vfxDocsModuleFiles(getVfxDocs()).map(vfxModuleFunctionId);
+    const lanes = [
+      ...vfxDocsModuleFiles(getVfxDocs()).map(vfxModuleFunctionId),
+      ...(effectLaneIds(FREE_PARTICLES_EFFECT_ID).length > 0 ? [FREE_PARTICLES_FUNCTION_ID] : []),
+    ];
     const sdfMaps = sdfMapFiles([ctx.sceneMirror.scene, ctx.sceneMirror.runtime]).map(
       sdfMapFunctionId,
     );

@@ -11,12 +11,12 @@
  *     sampleColors()       one frame's canvas pixels classified by colour (cube / marker / hand),
  *                          read inside the letterbox rect (so u, v are render-target 0..1 too)
  *     cameras()            C401 the Main Camera's live (id / name), mode, background weight, blend weight
- *     setFreeThrottle(v) (free-particles lane), frameTimes(reset?) -> submit -> GPU-done wall ms per frame
+ *     setFreeThrottle(v) (the first free-particles lane), freeOffset(), frameTimes(reset?) -> submit -> GPU-done wall ms per frame
  *     sceneCamera()        the scene view's camera-to-world (T421), null while closed
  *     gameCamera()         the game view's camera-to-world of its last frame (SC02)
  *     meshes()             SC02 scene mesh pass stats (instances, rebuilds, uploads, capacity)
  *     meshBounds()         SA04 the world box of the mesh instances as packed (null = none)
- *     systems()            SC02 systems the rendered scene turns on (particles, capture, grid count)
+ *     systems()            SC02 systems the rendered scene turns on (free particles, capture, grid count)
  *     lights()             T414 the lighting pass's light list (count, rebuilds, packed floats)
  *     setLighting(v)       T414 `lighting.*` params (enabled / direct / ambient)
  *     gameViewProj()       T415 the game view's viewProj of its last frame (column-major)
@@ -31,7 +31,6 @@
  */
 import { setParamAny } from '@render-riff/params';
 import { ORBIT_PARAM_IDS } from '@render-riff/scene';
-import { lookFreeParticlesPass, type FreeParticlesPass } from '@render-riff/vfx';
 import { mat4, transformPoint } from './camera/mat4';
 import type { Stage3View } from './view/stage3-view';
 import {
@@ -88,9 +87,9 @@ export interface Stage3TestHook {
     background: number;
     blend: number;
   };
-  /** Throttle of the free-particles lane (the 1M stage-1 particles drawn in the stage-3 view). */
+  /** Throttle of the first free-particles entity's lane. */
   setFreeThrottle(v: number): void;
-  /** World offset the free-particles cloud is drawn at (the anchor + the offset params), m. */
+  /** `vfx.free-particles.world.*`: the anchor + the offset params, m (a free lane's entity adds). */
   freeOffset(): [number, number, number];
   frameTimes(reset?: boolean): number[];
   /** The scene view's camera (cameraToWorld of its last frame), null while it is closed (T421). */
@@ -133,6 +132,14 @@ export interface Stage3TestHook {
   }): void;
 }
 
+/** What the hook needs of the free-particles lanes (FU3). */
+export type Stage3TestFree = {
+  /** Some free-particles lane runs. */
+  running(): boolean;
+  setThrottle(v: number): void;
+  offset(): [number, number, number];
+};
+
 declare global {
   interface Window {
     __renderRiffStage3?: Stage3TestHook;
@@ -160,7 +167,7 @@ export function classify(r: number, g: number, b: number): 'cube' | 'marker' | '
 export function installStage3TestHook(
   view: Stage3View,
   canvas: HTMLCanvasElement,
-  free: FreeParticlesPass,
+  free: Stage3TestFree,
 ): () => void {
   const hook: Stage3TestHook = {
     state: () => {
@@ -235,11 +242,8 @@ export function installStage3TestHook(
       background: view.state.firstPersonWeight,
       blend: view.cameras.blend.w,
     }),
-    setFreeThrottle: (v) => setParamAny(free.params, 'throttle', v),
-    freeOffset: () => {
-      const o = lookFreeParticlesPass(free).offset;
-      return [o[0]!, o[1]!, o[2]!];
-    },
+    setFreeThrottle: (v) => free.setThrottle(v),
+    freeOffset: () => free.offset(),
     frameTimes: (reset = false) => {
       view.frameGpuWallMs ??= [];
       const out = view.frameGpuWallMs.slice();
@@ -297,7 +301,7 @@ export function installStage3TestHook(
         if (x !== undefined) setParamAny(view.sdfParams, k, x);
     },
     systems: () => ({
-      particles: view.systems.particles,
+      particles: free.running(),
       capture: view.systems.capture,
       grids: view.systems.grids.length,
       revision: view.systems.revision,

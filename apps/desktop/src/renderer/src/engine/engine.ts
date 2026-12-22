@@ -6,8 +6,8 @@
 // G2c: the simulation is the `freeParticles` effect (packages/vfx effects/free-particles.vfx.json)
 // run as an ordinary VFX lane (`LaneGpu`): an apply builds a new lane that adopts the particle pool
 // of the live one (particle state is kept) and swaps it in at a frame boundary. The lane never
-// sleeps (no Throttle). `FreeParticlesGpu` draws the lane's 80 B particle buffer (stage-1 orbit
-// here, stage-3 world in `FreeParticlesPass`).
+// sleeps (no Throttle). `FreeParticlesGpu` draws the lane's 80 B particle buffer (stage-1 orbit);
+// stage 3 runs lanes of its own (FU3), and the lane here rests while that view is open.
 //
 // T404: the orbit DRAW is on the host's render graph (view `stage1`: `stage1-clear` +
 // `stage1-particles`, then the host's letterboxed `present` into the canvas, at the render
@@ -222,7 +222,7 @@ export type Engine = {
   /** Registered with the host (the frame loop calls `client.frame`). */
   attached: boolean;
   midiSource: (() => ArrayLike<number>) | null;
-  /** The lane does not step (the stage-3 free lane asleep; setFreeParticlesPausedEngine). */
+  /** The lane neither steps nor draws (stage 3 is open; setFreeParticlesPausedEngine). */
   freePaused: boolean;
   /** Pipelines swapped at a frame boundary, resolved after the graph submit. */
   readonly pendingSwaps: [ShaderKind, SlotEntry<unknown> | null][];
@@ -435,20 +435,9 @@ export async function readParticlesEngine(self: Engine, count: number): Promise<
 }
 
 /**
- * The free-particles draw state (the live lane's particle buffer, layouts, draw helpers) once a
- * lane is live; null before init / after dispose / device loss. The stage-3 `FreeParticlesPass`
- * draws it.
- */
-export function getFreeParticlesEngine(self: Engine): FreeParticlesGpu | null {
-  return self.dead ? null : (self.gpu?.free ?? null);
-}
-
-/**
- * Stop / resume stepping the particle simulation (the lane step); the draw and every other part
- * of the frame keep running, the particles just hold still. The stage-3 free lane asleep
- * (Throttle <= 0.01 for 1 s) pauses it and the stage-3 view resumes it when it closes, so stage 1
- * is unaffected whenever stage 3 is not open (as the Engine's own simulation did before G2c; a
- * 1M-lane step in every stage-3 frame also moved the per-pass GPU stamps, sdf.spec A5).
+ * Rest / go on: while paused the stage-1 lane neither steps nor draws and its particles keep their
+ * state; applies still go live. The stage-3 view pauses it for as long as it is open (FU3: the free
+ * particles are lanes of its own there), whatever any Throttle is.
  */
 export function setFreeParticlesPausedEngine(self: Engine, paused: boolean): void {
   self.freePaused = paused;
@@ -827,7 +816,7 @@ async function doInitEngine(self: Engine, canvas: HTMLCanvasElement): Promise<vo
     context,
     format,
     self.opts.initialLane,
-    self.opts.renderWgsl ?? freeRenderWgsl('orbit'),
+    self.opts.renderWgsl ?? freeRenderWgsl(),
   );
   if (self.dead) {
     if (lane.ok) disposeLaneGpu(lane.value);
@@ -887,7 +876,7 @@ function addGraphPassesEngine(self: Engine): void {
     encode: (encoder, ctx) => {
       const gpu = self.gpu;
       const render = revisionSlotCurrent(self.slots.render);
-      if (!gpu?.free || !render || !liveLaneEngine(self)) return;
+      if (self.freePaused || !gpu?.free || !render || !liveLaneEngine(self)) return;
       const pass = encoder.beginRenderPass({
         label: 'stage1 particles',
         colorAttachments: [
@@ -942,7 +931,7 @@ async function restoreEngine(self: Engine, device: GPUDevice): Promise<void> {
     context,
     format,
     self.lastGood.compute ?? self.opts.initialLane,
-    self.lastGood.render ?? self.opts.renderWgsl ?? freeRenderWgsl('orbit'),
+    self.lastGood.render ?? self.opts.renderWgsl ?? freeRenderWgsl(),
   );
   if (self.dead) {
     if (lane.ok) disposeLaneGpu(lane.value);

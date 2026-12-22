@@ -128,11 +128,15 @@ export function paramPickTree(
   params: readonly DeclaredParam[],
   asset: TimelineAsset,
 ): ParamPickNode[] {
-  const used = new Set(asset.tracks.flatMap((t) => (t.kind === 'param' ? [t.param] : [])));
+  // FU3: a param with a second id is offered once, and taken by a track on either id
+  const aliasOf = new Map(params.flatMap((p) => (p.aliasOf ? [[p.id, p.aliasOf] as const] : [])));
+  const used = new Set(
+    asset.tracks.flatMap((t) => (t.kind === 'param' ? [aliasOf.get(t.param) ?? t.param] : [])),
+  );
   const root: Trie = { name: '', kids: new Map() };
   let order = 0;
   for (const p of params) {
-    if (!isKeyableParam(p)) continue;
+    if (p.aliasOf !== undefined || !isKeyableParam(p)) continue;
     let node = root;
     for (const seg of p.id.split('.')) {
       let next = node.kids.get(seg);

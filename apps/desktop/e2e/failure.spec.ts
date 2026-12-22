@@ -105,14 +105,21 @@ test('device lost with the stage-3 view open: the view is rebuilt on the new dev
   const hs = await hostStats(hook);
   expect(hs.failedPasses).toEqual([]);
   expect(hs.recovery.state).toBe('ok');
-  // both canvases are drawn on the new device (the stage-3 view was re-created, not stale)
+  // the stage-3 canvas is drawn on the new device (the view was re-created, not stale)
   const game = await hook.page.evaluate(() =>
     window.__renderRiffTest!.graph.compareCanvas('game', 'stage3'),
   );
   expect(Number.isFinite(game.meanCanvas)).toBe(true);
-  expect((await canvas(hook)).meanCanvas).toBeGreaterThan(0);
+  // FU3: the stage-1 particles neither step nor draw while the stage-3 view is open, also on the
+  // new device; closed, they are drawn there and move
+  const resting = await hook.particles(8);
+  await hook.waitFrames(10);
+  expect(await hook.particles(8)).toEqual(resting);
   await hook.editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
   await expect.poll(viewNames, { timeout: 30_000 }).toEqual(['stage1']);
+  await hook.waitFrames(10);
+  expect((await canvas(hook)).meanCanvas).toBeGreaterThan(0);
+  expect(await hook.particles(8)).not.toEqual(resting);
 });
 
 test('panic: bypass (key) draws the plain scene without post; the key again restores', async ({

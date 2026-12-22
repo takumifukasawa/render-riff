@@ -22,11 +22,8 @@ describe('VFX HUD rows (G1d)', () => {
     };
     const src: VfxHudSources = {
       // `pointcloud-2` was just added to the scene: its stats came, its params not yet
-      stats: () => [lane('pointcloud'), lane('pointcloud-2')],
-      free: () =>
-        ({ sleeping: false, drawn: 0, count: 0, ms: null, timing: 'gpu' }) as ReturnType<
-          VfxHudSources['free']
-        >,
+      stats: () => [lane('pointcloud'), lane('pointcloud-2'), lane('particles')],
+      freeLane: () => 'particles',
       registry: { get: (id) => values[id], set: () => {} },
       diagnostics: () => [],
     };
@@ -43,10 +40,7 @@ describe('VFX HUD rows (G1d)', () => {
       stats: () => [
         { ...lane('sparks'), effect: 'trails', functions: ['vfxModule.lift', 'vfxModule.drag'] },
       ],
-      free: () =>
-        ({ sleeping: false, drawn: 0, count: 0, ms: null, timing: 'gpu' }) as ReturnType<
-          VfxHudSources['free']
-        >,
+      freeLane: () => null,
       registry: { get: (id) => values[id], set: () => {} },
       diagnostics: (fn) =>
         fn === 'vfxModule.drag' ? [{ message: 'bad' }, { message: 'worse' }] : [],
@@ -60,14 +54,50 @@ describe('VFX HUD rows (G1d)', () => {
     const values: Record<string, ParamValue> = { 'vfx.sparks.throttle': 0, 'field.enabled': true };
     const src: VfxHudSources = {
       stats: () => [{ ...lane('sparks'), effect: 'trails' }],
-      free: () =>
-        ({ sleeping: false, drawn: 0, count: 0, ms: null, timing: 'gpu' }) as ReturnType<
-          VfxHudSources['free']
-        >,
+      freeLane: () => null,
       registry: { get: (id) => values[id], set: () => {} },
       diagnostics: () => [{ message: 'not this lane' }],
     };
     const [row] = collectRows(src);
     expect(row!.error).toBeNull();
+  });
+
+  // FU3: the first free-particles entity keeps the old row; the others are lanes like any other
+  it('free-particles lanes: one row `free-particles` for the first, own rows for the rest', () => {
+    const free = (id: string, throttle: number) => ({
+      ...lane(id),
+      effect: 'freeParticles',
+      throttle,
+      capacity: 1000,
+      drawn: Math.round(1000 * throttle ** 2),
+      sleeping: throttle === 0,
+      functions: ['free-particles.acceleration'],
+    });
+    const values: Record<string, ParamValue> = {
+      'vfx.particles.throttle': 0.5,
+      'vfx.free-particles.throttle': 0.5,
+      'vfx.sparks.throttle': 0,
+      'field.enabled': true,
+    };
+    const src: VfxHudSources = {
+      stats: () => [free('particles', 0.5), free('sparks', 0)],
+      freeLane: () => 'particles',
+      registry: { get: (id) => values[id], set: () => {} },
+      diagnostics: (fn) => (fn === 'free-particles.acceleration' ? [{ message: 'bad' }] : []),
+    };
+    const rows = collectRows(src);
+    expect(rows.map((r) => [r.spec.id, r.spec.throttle])).toEqual([
+      ['sparks', 'vfx.sparks.throttle'],
+      ['free-particles', 'vfx.free-particles.throttle'],
+      ['field', null],
+    ]);
+    expect(rows[0]!.text).toBe('asleep (sim paused) · drawn 0/1000 · gpu - ms');
+    expect(rows[1]!.text).toBe('awake · drawn 250/1000 · gpu - ms');
+    expect(rows[1]!.state).toEqual({ throttle: 0.5, on: true });
+    // every one of them runs the applied acceleration
+    expect(rows.map((r) => r.error?.count ?? 0)).toEqual([1, 1, 0]);
+    // none: no row
+    const none = { ...src, stats: () => [], freeLane: () => null };
+    expect(collectRows(none).map((r) => r.spec.id)).toEqual(['field']);
   });
 });

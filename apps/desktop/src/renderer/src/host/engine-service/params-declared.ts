@@ -7,6 +7,7 @@
 import {
   getParam,
   listParams,
+  resolveParam,
   type ParamDecl,
   type ParamRegistry,
   type ParamSet,
@@ -53,6 +54,14 @@ export function listDeclaredParams(src: DeclaredParamSources): DeclaredParam[] {
       if (!out.has(p.id))
         out.set(p.id, declaredParam(p.id, p.decl, getParam(p.set, p.decl.id as never)));
   }
+  // FU3: the second ids too, marked: a track that names one still finds its range and value
+  for (const r of src.registries)
+    for (const [id, aliasOf] of r?.aliases ?? []) {
+      const hit = resolveParam(r!, id);
+      if (!hit || out.has(id)) continue;
+      const value = getParam(hit.set, hit.param as never);
+      out.set(id, { ...declaredParam(id, hit.decl, value), aliasOf });
+    }
   for (const { prefix, set } of src.sets)
     for (const decl of set.schema.params) {
       const id = `${prefix}.${decl.id}`;

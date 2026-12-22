@@ -1,6 +1,6 @@
 /**
  * Engine side of the stage-3 view (T403): everything the React shell used to build in its effect
- * (the imperative Stage3View on the render host, VFX layer, field, free-particles pass, params +
+ * (the imperative Stage3View on the render host, VFX layer, field, params +
  * MIDI bindings, view-throttle follower, dev / test hooks) now lives here and is driven by the
  * engine service (host/engine-service.ts) through protocol messages. The React shell only mounts
  * the canvas surface and renders the HUD from `hud.tick` events.
@@ -20,19 +20,26 @@ import {
   createParamRegistry,
   registerParamSet,
   resolveParam,
+  canonicalParamId,
+  setParamAliases,
   createControlBindings,
   checkControlBindings,
   applyControlSlots,
 } from '@render-riff/params';
 import { createSharedResourceRegistry } from '@render-riff/gpu-pass';
 import {
-  createFreeParticlesPass,
-  reanchorFreeParticlesPass,
+  createFreeWorld,
+  latchFreeWorld,
+  freeWorldOffset,
+  THROTTLE_PARAM,
+  reanchorFreeWorld,
+  setThrottleVfxLayer,
+  laneDefVfxLayer,
+  FREE_PARTICLES_EFFECT_ID,
   resetVfxLayer,
   burstVfxLayer,
   clearBurstsVfxLayer,
   captureLiveVfxLayer,
-  statsFreeParticlesPass,
   laneIdsVfxLayer,
   paramsVfxLayer,
   statsVfxLayer,
@@ -48,14 +55,19 @@ import { orientationUvTransform } from '../../../shared/orientation';
 import type { CaptureApi, SketchApi } from '../../../shared/preload-api';
 import type { CaptureSource } from '../capture/capture-source';
 import type { EditorDiagnostic } from '../editor/diagnostics';
-import { FIELD_FUNCTION_ID, vfxModuleFunctionId } from '../functions/function-table';
+import {
+  FIELD_FUNCTION_ID,
+  FREE_PARTICLES_FUNCTION_ID,
+  vfxModuleFunctionId,
+} from '../functions/function-table';
 import { getVfxDocs } from './vfx/vfx-docs-boot';
 import { vfxDocModuleFilesOf } from './vfx/vfx-docs';
 import { loadFieldSource, loadLaneSources } from './function-apply';
 import type { Engine } from '../engine/engine';
-import { getFreeParticlesEngine, setFreeParticlesPausedEngine } from '../engine/engine';
+import { setFreeParticlesPausedEngine } from '../engine/engine';
 import type { FramePatch, Stage3Hud, Stage3Input } from '../host/protocol';
 import type { RenderHost } from '../host/render-host';
+import { FREE_PARTICLES_LANE_ID } from '@render-riff/features';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
 import { BACKGROUND_DEBUG_MODES } from './background/params';
 import { bindCameraParams } from './camera/camera-params';
@@ -65,7 +77,6 @@ import {
   sampleCapturePoseCameraRig,
 } from './camera/camera-rig';
 import { restartSceneCameras } from './camera/scene-cameras';
-import { identity } from './camera/mat4';
 import type { OrientationMode } from './camera/pose-orientation';
 import { setActiveFieldPass } from './field/active-field';
 import { createAppField, type FieldAction } from './field/field';
@@ -93,7 +104,9 @@ import {
   type SceneLanes,
 } from './vfx/scene-lanes';
 import { syncLaneTransforms } from './vfx/lane-transforms';
-import { installVfxDevHook, VFX_FREE_ON, VFX_INITIAL_THROTTLE } from './vfx/dev';
+import { freeLaneAliases, freeLaneIds, freeLaneOwner, placeFreeLanes } from './vfx/free-lanes';
+import { freeLaneRun } from '../host/free-particles-source';
+import { initialLaneThrottle, installVfxDevHook, VFX_FREE_ON } from './vfx/dev';
 import { laneControlSpecs } from './vfx/lane-controls';
 import {
   createViewThrottleFollower,
@@ -119,7 +132,6 @@ import {
   stopStage3View,
 } from './view/stage3-view';
 import { statsFieldDebugPass, statsFieldPass } from '@render-riff/field';
-import { gatePass } from './pipeline/gate-pass';
 import type { SceneSystemsSource } from './scene/scene-systems';
 
 /** Dev: VITE_CAMERA_VIEW=1 opens the view at startup (and connects to VITE_CAPTURE_TARGET if set). */
@@ -232,6 +244,13 @@ export interface Stage3Runtime {
   readParam(id: string): ParamValue | undefined;
   /** TL18: a registry param's set by global id (the timeline's param write port holds it). */
   resolveParam?(id: string): ResolvedParam | null;
+  /**
+   * FU3: the id `id` is saved and written under: `vfx.free-particles.*` = the first free-particles
+   * entity's param; any other id as it is.
+   */
+  canonicalParamId?(id: string): string;
+  /** FU3: another object whenever a cached `resolveParam` answer may be out of date (lanes changed). */
+  paramsKey?(): object;
   /** TB7b: the view's param registry (`params.declared` lists it while the view is open). */
   paramRegistry?: ParamRegistry;
   /**
@@ -245,10 +264,13 @@ export interface Stage3Runtime {
 
 export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   const { canvas, engine } = d;
+  // FU3: the free particles are lanes here: the Engine's own lane rests while this view is open
+  setFreeParticlesPausedEngine(engine, true);
   // Shared GPU buffers between passes (T308 contract): the field provides, lanes / debug read.
   const shared = createSharedResourceRegistry();
   // G1d: one lane per scene entity that runs an effect file (lane id = entity id)
-  const wantLanes = runnableVfxInstances(sceneVfxInstances(d.scene?.()));
+  const startInstances = sceneVfxInstances(d.scene?.());
+  const wantLanes = runnableVfxInstances(startInstances);
   const initialLanes = laneInstancesFor(
     wantLanes,
     effectDefForLane,
@@ -259,7 +281,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   let sceneLanes: SceneLanes | null = null;
   const layer = createAppVfxLayer({
     instances: initialLanes,
-    initialThrottle: initialLanes.map((i) => VFX_INITIAL_THROTTLE[i.def.id] ?? 0),
+    initialThrottle: initialLanes.map((i) => initialLaneThrottle(i.def.id)),
     shared,
     deferred: true, // T414: the Voxels are lit through the G-buffer
   });
@@ -310,23 +332,14 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   // T415: ... and cast into the shadow map (`drawShadow`); their bounds are GPU-side only
   c.passes.add(opaqueViewVfxLayer(layer), { scene: true });
   c.unboundedCasters = () => castsShadowsVfxLayer(layer);
-  // Free particles (stage 1's 1M particles, the Engine's `freeParticles` lane): draws its buffer
-  // in the same slot; Throttle 0 (off) unless VITE_VFX_FREE_ON=1.
-  const free = createFreeParticlesPass({
-    source: () => getFreeParticlesEngine(engine),
-    initialThrottle: VFX_FREE_ON ? 1 : 0,
-    pose: () => capturePoseCameraRig(c.rig),
+  // FU3: `vfx.free-particles.world.*`: where every free-particles lane is placed (free-lanes.ts)
+  const freeWorld = createFreeWorld();
+  const freePoses = () => ({
+    phone: capturePoseCameraRig(c.rig),
     // No phone pose yet: anchor in front of the game camera (not the origin).
-    fallbackPose: () => c.lastCam?.invView ?? identity(),
-    // Asleep (Throttle <= 0.01 for 1 s): the Engine stops stepping the lane; the Engine is
-    // resumed on close (dispose), so stage 1 is unaffected while this view is closed.
-    setSimulationPaused: (p) => setFreeParticlesPausedEngine(engine, p),
+    camera: c.lastCam?.invView ?? null,
   });
-  // SC02: drawn while the scene has an enabled `vfxLane` entity for it (the default `Particles`)
-  c.passes.add(
-    gatePass(free, () => c.systems.particles),
-    { scene: true },
-  );
+  let entityWorlds: ReadonlyMap<string, ArrayLike<number>> = new Map();
   // Params of this view (namespaces `background`, `vfx.<lane>`), driven by the MIDI targets.
   const params = createParamRegistry();
   registerParamSet(params, c.background);
@@ -339,7 +352,14 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
       defFor: effectDefForLane,
       modulesFor: effectModulesForLane,
       register: (set) => registerParamSet(params, set),
-      added: laneAddedVfx,
+      added: (id, effect) => {
+        laneAddedVfx(id, effect);
+        if (effect === FREE_PARTICLES_EFFECT_ID && VFX_FREE_ON) {
+          // the dev flag also starts the lane of a scene that arrives after the view opened
+          setThrottleVfxLayer(layer, id, 1);
+          laneStart.set(paramsVfxLayer(layer, id), 1);
+        }
+      },
       settled: (id) => !readingEffects && laneSettled(id),
       missing: (effect) => {
         if (requestedEffects.has(effect) || !d.sketch) return;
@@ -352,6 +372,22 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   const requestedEffects = new Set<string>();
   let lanesRevision: number | null = null;
   const unSeeded = onLaneEffectSeeded(() => (lanesRevision = null));
+  // FU3: `vfx.free-particles.*` = second ids of the first free-particles entity's params. Set again
+  // when that entity or the effect it runs changed; bindings that keep a resolved param (the
+  // timeline) look at `paramsKey`.
+  let freeOwner = freeLaneOwner(startInstances);
+  let paramsKey: object = {};
+  let aliasedDef: unknown = null;
+  let aliasedOwner: string | null = null;
+  function followFreeOwner(): void {
+    const running = freeOwner !== null && laneIdsVfxLayer(layer).includes(freeOwner);
+    const def = running ? laneDefVfxLayer(layer, freeOwner!) : freeLaneRun().def;
+    if (aliasedDef === def && aliasedOwner === freeOwner) return;
+    aliasedDef = def;
+    aliasedOwner = freeOwner;
+    if (setParamAliases(params, freeLaneAliases(freeOwner, def))) paramsKey = {};
+  }
+  followFreeOwner();
   // FU2: what the free-particles module reads as resolution / midi[16] (audio[8]: 0, as in stage 1)
   const hostValues = { width: 0, height: 0, midi: d.midiSlots() };
   // G1d: the lanes follow the scene (checked once per frame, on the scene mirror's revision)
@@ -360,19 +396,27 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     const rev = src ? src.revision : -1;
     if (rev === lanesRevision) return;
     lanesRevision = rev;
-    const want = runnableVfxInstances(sceneVfxInstances(src));
+    const instances = sceneVfxInstances(src);
+    const want = runnableVfxInstances(instances);
     const changed = syncSceneLanes(lanes, layer, want);
-    syncLaneTransforms(layer, src); // VI3: every lane at its entity's world matrix
+    entityWorlds = syncLaneTransforms(layer, src); // VI3: every lane at its entity's world matrix
+    freeOwner = freeLaneOwner(instances);
+    followFreeOwner(); // before the bindings check their ids
     // a lane added / removed: the MIDI targets bind again (they may name it)
-    if (changed.added.length > 0 || changed.removed.length > 0) bindMidi(want);
+    if (changed.added.length > 0 || changed.removed.length > 0) {
+      paramsKey = {};
+      bindMidi(want);
+    }
   }
   c.passes.add({
     name: 'vfx-scene-lanes',
     slot: 'opaque',
-    prepare: () => {
+    prepare: (ctx) => {
       if (!sceneLanes) return;
       warnDroppedOverrides(sceneLanes, layer);
       followScene(sceneLanes);
+      followFreeOwner(); // a rebuilt effect may name its render module differently
+      placeFreeLanes(layer, freeWorld, entityWorlds, freePoses, ctx.dt);
       hostValues.width = c.renderSize_.width;
       hostValues.height = c.renderSize_.height;
       hostValues.midi = d.midiSlots();
@@ -382,7 +426,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     // stamps: sdf.spec A5 read the SDF pass cost on other passes)
   });
   registerParamSet(params, fieldCtl.pass.params);
-  registerParamSet(params, free.params);
+  registerParamSet(params, freeWorld.params);
   // Host post chain (`bloom.*`, `tonemap.*`, T407): MIDI-bindable from this view's targets too.
   for (const set of d.host.post.sets) registerParamSet(params, set);
   // Panic (T410): bound by the engine service as well (works without this view); same ParamSet.
@@ -447,13 +491,24 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   const laneSets = new Set(laneIdsVfxLayer(layer).map((id) => paramsVfxLayer(layer, id)));
   const laneStart = new Map<ParamSet, number>();
   for (const i of initialLanes) {
-    const throttle = VFX_INITIAL_THROTTLE[i.def.id] ?? 0;
+    const throttle = initialLaneThrottle(i.def.id);
     if (throttle > 0) laneStart.set(paramsVfxLayer(layer, i.id), throttle);
   }
   const startValues = [...params.sets.values()]
     .filter((set) => !serviceSets.has(set) && !laneSets.has(set))
     .map((set) => ({ set, values: snapshotParams(set) }));
-  const unStage3Hook = STAGE3_TEST_HOOK ? installStage3TestHook(c, canvas, free) : () => {};
+  const unStage3Hook = STAGE3_TEST_HOOK
+    ? installStage3TestHook(c, canvas, {
+        running: () => freeLaneIds(layer).length > 0,
+        setThrottle: (v) => {
+          if (freeOwner !== null) setThrottleVfxLayer(layer, freeOwner, v);
+        },
+        offset: () => {
+          latchFreeWorld(freeWorld, freePoses());
+          return freeWorldOffset(freeWorld);
+        },
+      })
+    : () => {};
   startStage3View(c);
   // C401: a paused clip holds its frame: the iPhone Camera stays usable (no staleness fallback)
   // SC01: a phone link or a clip playing is `connected` for the iPhone module
@@ -464,11 +519,16 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
       linked = st.state === 'connected' || st.playback?.active === true;
     }) ?? (() => {});
 
+  /** The running lane `vfx.free-particles.*` leads to (null: none, or its entity is switched off). */
+  const freeHudLane = (): string | null =>
+    freeOwner !== null && laneIdsVfxLayer(layer).includes(freeOwner) ? freeOwner : null;
   // the lane part is read per snapshot: lanes come and go with the scene (G1d)
   const hudParamIds = () => [
     ...laneControlSpecs(laneIdsVfxLayer(layer)).flatMap((s) =>
       [s.throttle, s.enabled].filter((x): x is string => x !== null),
     ),
+    // FU3: the HUD row of the first free-particles lane reads its old id
+    ...(freeHudLane() === null ? [] : [`vfx.${FREE_PARTICLES_LANE_ID}.${THROTTLE_PARAM}`]),
     // T415: the inspector's generated Lighting / Shadow rows show these values
     ...LIGHTING_PARAMS.params.map((p) => `lighting.${p.id}`),
     ...SHADOW_PARAMS.params.map((p) => `shadow.${p.id}`),
@@ -504,7 +564,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
       setOrientationModeStage3View(c, m);
     },
     fieldAction: (a) => fieldCtl.act(a),
-    reanchorFree: () => reanchorFreeParticlesPass(free),
+    reanchorFree: () => reanchorFreeWorld(freeWorld),
     resetParticles: () => resetVfxLayer(layer),
     burstVfx: (lane, n) => burstVfxLayer(layer, lane, n),
     clearBursts: () => clearBurstsVfxLayer(layer),
@@ -523,6 +583,8 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     setParam: setParamById,
     readParam,
     resolveParam: (id) => resolveParam(params, id),
+    canonicalParamId: (id) => canonicalParamId(params, id),
+    paramsKey: () => paramsKey,
     paramRegistry: params,
     iphoneFeed: () => {
       const now = performance.now();
@@ -547,9 +609,12 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
         // G-R2: each lane names its effect's module functions (the HUD row shows their errors)
         lanes: statsVfxLayer(layer).map((l) => ({
           ...l,
-          functions: vfxDocModuleFilesOf(getVfxDocs(), l.effect).map(vfxModuleFunctionId),
+          functions:
+            l.effect === FREE_PARTICLES_EFFECT_ID
+              ? [FREE_PARTICLES_FUNCTION_ID]
+              : vfxDocModuleFilesOf(getVfxDocs(), l.effect).map(vfxModuleFunctionId),
         })),
-        free: statsFreeParticlesPass(free),
+        freeLane: freeHudLane(),
         field: { pass: statsFieldPass(fieldCtl.pass), debug: statsFieldDebugPass(fieldCtl.debug) },
         params: values,
       };
