@@ -28,6 +28,18 @@ export const FREE_WORLD_DEFAULTS: FreeWorldLook = {
   opacity: 0.25,
 };
 
+/**
+ * Colour of a free particle: mix(slow, fast, clamp(speed * speedScale, 0, 1)) * weight. The pair is
+ * sRGB-authored (linearised before the mix); `weight` is the additive share of one particle. Shared
+ * by the free-particles shaders (render.ts) and the `OutputFreePoint` module (blocks-free.ts).
+ */
+export const FREE_COLOR = {
+  slowSrgb: [0.15, 0.45, 1],
+  fastSrgb: [1, 0.55, 0.2],
+  speedScale: 0.6,
+  weight: 0.08,
+} as const;
+
 /** Point `distance` m along a camera-to-world pose's forward (-Z) axis (column-major 4x4). */
 export function pointInFront(
   pose: ArrayLike<number>,

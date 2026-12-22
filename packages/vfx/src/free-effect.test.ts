@@ -57,6 +57,13 @@ describe('G2c free-particles effect', () => {
     expect(e.update.some((m) => m.block.kills)).toBe(false);
   });
 
+  it('VI4: a project file from before OutputFreePoint (render OutputPoint) still loads', () => {
+    const old = resolved({ ...FREE_PARTICLES_VFX, render: [{ id: 'out', module: 'OutputPoint' }] });
+    expect(generateLaneShaders(old).output.kind).toBe('point');
+    // same kernels as the shipped effect: the Engine's lane simulates the same
+    expect(generateLaneShaders(old).post).toBe(generateLaneShaders(resolved()).post);
+  });
+
   it('the emitter requests the whole capacity every running step (the GPU caps it by the free slots)', () => {
     const c = createLaneController(0, resolved());
     setThrottleLaneController(c, 1);

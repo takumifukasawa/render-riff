@@ -4,13 +4,15 @@
 // made then), a panel edit rebuilds the Engine's lane with its particles kept (no re-seed jump),
 // and the panel's Mod+Z puts the file and the lane back. The panel header's Throttle drives the
 // lane's param.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ParamsListResult } from '../src/shared/api/methods-params';
 import type { VfxListResult } from '../src/shared/api/methods-vfx';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import { launchApiApp } from './api-client';
 import { FLOATS, expect, test } from './fixtures';
+import { seedSketchRoot } from './sketch-root';
 import { activateTab, expectSelected } from './ui';
 
 type Module = { id: string; module: string; params?: Record<string, unknown> };
@@ -25,10 +27,13 @@ function maxPosDelta(a: number[], b: number[]): number {
 
 test('FX-FP: Edit effect on the Particles entity opens freeParticles; a panel edit rebuilds the Engine lane (particles kept); Mod+Z', async () => {
   test.setTimeout(240_000);
-  const { app, client } = await launchApiApp();
-  const hook = app.hook;
-  const { editor, sketchRoot } = hook;
+  // the sample project has the file; this test is about a project without one
+  const sketchRoot = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-free-effect-')));
   const file = join(sketchRoot, 'vfx', 'freeParticles.vfx.json');
+  rmSync(file, { force: true });
+  const { app, client } = await launchApiApp({ sketchRoot });
+  const hook = app.hook;
+  const { editor } = hook;
   const fileEffect = () => JSON.parse(readFileSync(file, 'utf8')) as Effect;
   const emissive = (e: Effect) => e.render.find((m) => m.id === 'out')?.params?.['emissive'];
   try {
@@ -121,5 +126,6 @@ test('FX-FP: Edit effect on the Particles entity opens freeParticles; a panel ed
     expect(await hook.diagnostics()).toEqual([]);
   } finally {
     await app.close();
+    rmSync(sketchRoot, { recursive: true, force: true });
   }
 });

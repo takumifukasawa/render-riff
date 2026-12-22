@@ -29,7 +29,7 @@
   "render": [
     {
       "id": "out",
-      "module": "OutputPoint"
+      "module": "OutputFreePoint"
     }
   ]
 }

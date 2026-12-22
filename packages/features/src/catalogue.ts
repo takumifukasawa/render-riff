@@ -42,6 +42,7 @@ export const VFX_MODULES = [
   'FreeSpawn',
   'OutputPoint',
   'OutputQuad',
+  'OutputFreePoint',
   'SetLifetimePow',
   'SnapToGrid',
   'SizeOverLife',
