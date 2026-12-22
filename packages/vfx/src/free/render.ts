@@ -12,6 +12,7 @@
  * Entry points: `vs` / `fs`. The bind group shape of bindings 0 / 1 matches the compute side.
  */
 import { CAMERA_WGSL, SRGB_WGSL } from '@render-riff/gpu-pass';
+import { FREE_COLOR } from './world';
 
 export type FreeView = 'orbit' | 'camera';
 
@@ -64,6 +65,13 @@ fn vs(@builtin(vertex_index) index: u32) -> VsOut {
 }
 `;
 
+/** The unit quad of a point (6 vertices, edge 1), shared with the `OutputFreePoint` module. */
+export const FREE_CORNERS_WGSL = /* wgsl */ `const CORNERS = array<vec2<f32>, 6>(
+  vec2<f32>(-0.5, -0.5), vec2<f32>(0.5, -0.5), vec2<f32>(-0.5, 0.5),
+  vec2<f32>(-0.5, 0.5), vec2<f32>(0.5, -0.5), vec2<f32>(0.5, 0.5),
+);
+`;
+
 const CAMERA_VS = /* wgsl */ `
 // Stage-3 world draw: world = offset + scale * position; each particle is a screen-space quad of
 // \`pointSize\` pixels (point-list primitives are always 1 px), colour x opacity.
@@ -75,11 +83,7 @@ struct World {
 @group(0) @binding(2) var<uniform> cam: Camera;
 @group(0) @binding(3) var<uniform> world: World;
 
-const CORNERS = array<vec2<f32>, 6>(
-  vec2<f32>(-0.5, -0.5), vec2<f32>(0.5, -0.5), vec2<f32>(-0.5, 0.5),
-  vec2<f32>(-0.5, 0.5), vec2<f32>(0.5, -0.5), vec2<f32>(0.5, 0.5),
-);
-
+${FREE_CORNERS_WGSL}
 @vertex
 fn vs(@builtin(vertex_index) vi: u32) -> VsOut {
   let p = particles[vi / 6u];
@@ -95,14 +99,18 @@ fn vs(@builtin(vertex_index) vi: u32) -> VsOut {
 }
 `;
 
+/** An sRGB colour as a WGSL f32 vector (`1` -> `1.0`). */
+const vec3Wgsl = (c: readonly number[]): string =>
+  `vec3<f32>(${c.map((v) => (Number.isInteger(v) ? v.toFixed(1) : String(v))).join(', ')})`;
+
 // The tint pair is sRGB-authored (linearised); 0.08 is the additive weight per particle, applied in
 // linear (T405): the dominant channel saturates at the same overlap count (12.5) as before.
 const COLOR_FS = /* wgsl */ `
 ${SRGB_WGSL}
 fn particleColor(p: Particle) -> vec4<f32> {
-  let speed = clamp(length(p.velocity.xyz) * 0.6, 0.0, 1.0);
-  let rgb = mix(srgbToLinear(vec3<f32>(0.15, 0.45, 1.0)), srgbToLinear(vec3<f32>(1.0, 0.55, 0.2)), speed);
-  return vec4<f32>(rgb * 0.08, 1.0);
+  let speed = clamp(length(p.velocity.xyz) * ${FREE_COLOR.speedScale}, 0.0, 1.0);
+  let rgb = mix(srgbToLinear(${vec3Wgsl(FREE_COLOR.slowSrgb)}), srgbToLinear(${vec3Wgsl(FREE_COLOR.fastSrgb)}), speed);
+  return vec4<f32>(rgb * ${FREE_COLOR.weight}, 1.0);
 }
 
 @fragment

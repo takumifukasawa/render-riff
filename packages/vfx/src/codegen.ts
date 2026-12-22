@@ -15,6 +15,8 @@ import { CAMERA_WGSL } from '@render-riff/gpu-pass';
 import { WGSL_TYPE, type BlockDef, type BlockSharedBinding } from './blocks';
 import { customMarker } from './custom-module';
 import { bindingArg } from './param-expr';
+import { FREE_CORNERS_WGSL } from './free/render';
+import { FREE_COLOR } from './free/world';
 import { LANE_FLAG, LANE_RESEED_BOUND_EXP } from './layout';
 import { meshRenderShader, meshRenderShaderLit, meshVertexCount } from './mesh';
 import {
@@ -455,6 +457,30 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) color: vec4f };
 }
 `,
       output: { kind: 'point', blend: 'alpha', vertsPerParticle: 1 },
+    };
+  }
+  if (out.block.id === 'OutputFreePoint') {
+    // The free particles' camera view (free/render.ts CAMERA_VS + particleColor) with live params.
+    const p = (name: string): string => `P(${out.slots[name]}u)`;
+    const rgb = (name: string): string =>
+      `vec3f(${p(`${name}R`)}, ${p(`${name}G`)}, ${p(`${name}B`)})`;
+    return {
+      code: `${head2}
+${FREE_CORNERS_WGSL}
+@vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
+  let pt = particles[aliveList[ii]];
+  let corner = CORNERS[vi];
+  let clip = cam.viewProj * vec4f(pt.position.xyz, 1.0);
+  let res = max(cam.nearFarSize.zw, vec2f(1.0));
+  let speed = clamp(length(pt.velocity.xyz) * ${FREE_COLOR.speedScale}, 0.0, 1.0);
+  let rgb = mix(${rgb('slow')}, ${rgb('fast')}, speed);
+  var o: VOut;
+  o.pos = vec4f(clip.xy + corner * (2.0 * ${p('pointSize')}) / res * clip.w, clip.zw);
+  o.color = vec4f(rgb * ${FREE_COLOR.weight} * ${p('opacity')} * ${p('emissive')} * pt.color.rgb, 1.0);
+  return o;
+}
+`,
+      output: { kind: 'quad', blend: 'additive', vertsPerParticle: 6 },
     };
   }
   const blend: BlendKind = out.raw['blend'] === 'additive' ? 'additive' : 'alpha';
