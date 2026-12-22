@@ -9,7 +9,9 @@ import { basename, dirname, isAbsolute, join } from 'node:path';
 import { EXPORT_MANIFEST_FILE, checkExportFolder } from '../../shared/export/manifest';
 import { folderNameProblem, type BrowseResult } from '../../shared/folder-browse';
 import { checkOpenTarget } from '../folder-browse';
+import { withoutFallback } from './fallback';
 import { nodeExportFs } from './node-fs';
+import { withoutExportTmp } from './write';
 
 const sentence = (s: string): string => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
 
@@ -47,7 +49,9 @@ export async function checkExportTarget(
   if (s) {
     let files: string[] | null;
     try {
-      files = await nodeExportFs.listFiles(target, false);
+      const listed = await nodeExportFs.listFiles(target, false);
+      // the writer's own rule: fallback media and a stopped run's temp folder do not count
+      files = listed && withoutFallback(withoutExportTmp(listed));
     } catch (e) {
       return { ok: false, reason: e instanceof Error ? e.message : String(e) };
     }

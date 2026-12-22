@@ -248,3 +248,5 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 ## Dock panels have no error boundary (G3-4a, 2026-12-22)
 
 An exception thrown while rendering one panel blanks the whole editor page (G3-4a hit it with a doc that had extra keys). Fix: wrap each panel in `shell/app-panels.tsx` with an error boundary that shows the error in that panel only, plus an RTL test that a throwing panel leaves the others drawn.
+
+- 2026-12-22 Export from the menu: after the confirm dialog the editor gathers again and main reads the files, so an edit in that short gap can make `shaders.json` (from the gathered table) disagree with the GLSL files read later. `export.json` hashes always match the written bytes (read-once, F6-R2). The API path re-checks the shader table revision right before writing; the menu path cannot, because main has no request channel to the editor outside the external API. Close it by adding an IPC request for the table revision (`apps/desktop/src/main/export/export-host.ts`).

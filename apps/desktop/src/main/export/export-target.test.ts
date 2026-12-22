@@ -47,4 +47,13 @@ describe('checkExportTarget', () => {
     await symlink(ctx.projectDir, join(root, 'link'));
     expect(await reason(join(root, 'link', 'export'))).toContain('inside the project');
   });
+
+  it("F6-R2: a folder holding only fallback media or a stopped run's temp folder counts as empty", async () => {
+    await mkdir(join(root, 'fb'));
+    await writeFile(join(root, 'fb/fallback.mp4'), '');
+    expect(await checkExportTarget(join(root, 'fb'), ctx)).toMatchObject({ ok: true });
+    await mkdir(join(root, 'stale/.rr-export.tmp'), { recursive: true });
+    await writeFile(join(root, 'stale/.rr-export.tmp/x.js'), '');
+    expect(await checkExportTarget(join(root, 'stale'), ctx)).toMatchObject({ ok: true });
+  });
 });
