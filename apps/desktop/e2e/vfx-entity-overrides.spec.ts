@@ -1,7 +1,8 @@
-// VI1c: two entities on ONE effect file, told apart only by what the scene holds (`data.params`,
-// `data.throttle`): two colours at once, an override edit moves the live param without rebuilding
-// the lane, and a restarted app draws both again without any input.
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+// VI1c / VI5: two entities on ONE effect file, told apart only by what the scene holds
+// (`data.params`, `data.throttle`, the Transform): each colour is on its own side of the picture and
+// the lower Throttle has fewer points, an override edit moves the live param without rebuilding the
+// lane, and a restarted app draws the same again without any input.
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
@@ -17,7 +18,7 @@ import { expect, test } from './fixtures';
 import { decodePng } from './png-probe';
 import { seedSketchRoot } from './sketch-root';
 
-const CAPACITY = 50_000;
+const CAPACITY = 5_000;
 const EFFECT = {
   schema: 'render-riff.vfx-effect',
   version: 2,
@@ -25,19 +26,22 @@ const EFFECT = {
   name: 'Two looks',
   capacity: CAPACITY,
   emitter: [{ id: 'fill', module: 'FillToCapacity' }],
-  initialize: [
-    { id: 'spawn', module: 'FreeSpawn', params: { seed: 1 } },
-    { id: 'color', module: 'SetColor', params: { r: 1, g: 1, b: 1 } },
-  ],
-  update: [{ id: 'drag', module: 'Drag', params: { coefficient: 1 } }],
-  render: [{ id: 'out', module: 'OutputPoint' }],
+  initialize: [{ id: 'spawn', module: 'FreeSpawn', params: { seed: 1 } }],
+  // strong: the points stop close to where they spawn, so the picture does not depend on the time
+  update: [{ id: 'drag', module: 'Drag', params: { coefficient: 16 } }],
+  render: [{ id: 'out', module: 'OutputFreePoint' }],
 };
-// Different spawn seeds: with the same one the points of both lanes cover each other.
-const PARAMS = {
-  'e-red': { spawn: { seed: 1 }, color: { r: 4, g: 0, b: 0 } },
-  'e-blue': { spawn: { seed: 2 }, color: { r: 0, g: 0, b: 4 } },
+/** One colour for slow and fast points (the module mixes them by speed). */
+const look = (r: number, g: number, b: number) => ({
+  ...{ slowR: r, slowG: g, slowB: b },
+  ...{ fastR: r, fastG: g, fastB: b },
+});
+// `x`: metres right of the game camera's axis. Throttle 0.5 draws a quarter of the points.
+const LOOKS = {
+  'e-red': { x: -0.6, throttle: 1, params: { spawn: { seed: 1 }, out: look(16, 0, 0) } },
+  'e-blue': { x: 0.6, throttle: 0.5, params: { spawn: { seed: 2 }, out: look(0, 0, 16) } },
 };
-const IDS = Object.keys(PARAMS) as (keyof typeof PARAMS)[];
+const IDS = Object.keys(LOOKS) as (keyof typeof LOOKS)[];
 
 const waitStage3 = (page: Page) =>
   page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, { timeout: 30_000 });
@@ -55,26 +59,30 @@ async function waitLanes(page: Page): Promise<void> {
     .toEqual(IDS.map((id) => [id, CAPACITY, null]));
 }
 
-async function expectBothColours(client: ApiClient, afterSeq?: number): Promise<void> {
+/** Capture (kept as `<name>.png` of the test output) and check colour, side and Throttle. */
+async function expectBothLooks(client: ApiClient, name: string, afterSeq?: number) {
   const shot = await client.result<CaptureResult>('capture', {
     target: 'game',
     ...(afterSeq === undefined ? {} : { afterSeq }),
   });
+  copyFileSync(shot.path, test.info().outputPath(`${name}.png`));
   const img = decodePng(shot.path);
-  let red = 0;
-  let blue = 0;
+  const n = { redLeft: 0, redRight: 0, blueLeft: 0, blueRight: 0 };
   for (let i = 0; i < img.rgba.length; i += 4) {
     const [r, g, b] = [img.rgba[i]!, img.rgba[i + 1]!, img.rgba[i + 2]!];
-    if (r > 120 && g < 80 && b < 80) red++;
-    if (b > 120 && g < 80 && r < 80) blue++;
+    const left = (i / 4) % img.width < img.width / 2;
+    if (r > 120 && g < 80 && b < 80) n[left ? 'redLeft' : 'redRight']++;
+    if (b > 120 && g < 80 && r < 80) n[left ? 'blueLeft' : 'blueRight']++;
   }
-  expect({ red: red > 200, blue: blue > 200 }, `red ${red} blue ${blue}`).toEqual({
-    red: true,
-    blue: true,
-  });
+  const seen = `${name} ${JSON.stringify(n)}`;
+  console.log(`[vi5] ${seen}`);
+  expect(n.blueRight, seen).toBeGreaterThan(200);
+  expect(n.redLeft, seen).toBeGreaterThan(n.blueRight * 2);
+  expect(n.redRight, seen).toBeLessThan(n.redLeft / 50);
+  expect(n.blueLeft, seen).toBeLessThan(n.blueRight / 50);
 }
 
-test('one effect, two entities: the colours and Throttles saved in the scene draw, also after a restart', async () => {
+test('one effect, two entities: the colours, positions and Throttles saved in the scene draw, also after a restart', async () => {
   test.setTimeout(300_000);
   const userData = mkdtempSync(join(tmpdir(), 'rr-e2e-vi1c-'));
   const sketchRoot = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-vi1c-sk-')));
@@ -86,17 +94,23 @@ test('one effect, two entities: the colours and Throttles saved in the scene dra
       const { editor, page } = first.app.hook;
       await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
       await waitStage3(page);
+      const camera = () => page.evaluate(() => window.__renderRiffStage3!.gameCamera());
+      await expect.poll(camera, { timeout: 30_000 }).not.toBeNull();
+      const cam = (await camera())!;
       const entities = IDS.map((id) => {
+        const { x, params, throttle } = LOOKS[id];
         const e = legacyVfxLaneEntity(id, EFFECT.id, id);
-        Object.assign(e.components[0]!.data, { params: PARAMS[id], throttle: 1 });
-        return e;
+        Object.assign(e.components[0]!.data, { params, throttle });
+        // 3 m in front of the game camera; the cloud's radius is 0.3 m
+        const t = [0, 1, 2].map((k) => cam[12 + k]! - 3 * cam[8 + k]! + x * cam[k]!);
+        return { ...e, transform: { ...e.transform, t, s: [0.2, 0.2, 0.2] } };
       });
       const added = await client.result<SceneApplyResult>('scene.apply', {
         ops: [{ op: 'add', entities }],
         label: 'two looks',
       });
       await waitLanes(page);
-      await expectBothColours(client, added.seq);
+      await expectBothLooks(client, 'before', added.seq);
 
       // an override edit: the live param follows, the lane is not rebuilt
       const lane = () =>
@@ -108,7 +122,7 @@ test('one effect, two entities: the colours and Throttles saved in the scene dra
         const r = await client.result<{ params: { id: string; value: unknown }[] }>('params.list', {
           namespace: 'vfx.e-red',
         });
-        return r.params.find((p) => p.id === 'vfx.e-red.color.g')?.value;
+        return r.params.find((p) => p.id === 'vfx.e-red.out.slowG')?.value;
       };
       expect(await green()).toBe(0);
       const before = await lane();
@@ -117,7 +131,7 @@ test('one effect, two entities: the colours and Throttles saved in the scene dra
           {
             op: 'set',
             id: 'e-red',
-            path: ['components', 'c-particles', 'data', 'params', 'color', 'g'],
+            path: ['components', 'c-particles', 'data', 'params', 'out', 'slowG'],
             value: 0.125,
           },
         ],
@@ -133,11 +147,11 @@ test('one effect, two entities: the colours and Throttles saved in the scene dra
 
     const again = await launchApiApp({ userData, sketchRoot });
     try {
-      // no input: the stage-3 view comes back open, the lanes at the Throttle of the scene file
+      // no input: the stage-3 view comes back open, the lanes as the scene file has them
       const { page } = again.app.hook;
       await waitStage3(page);
       await waitLanes(page);
-      await expectBothColours(again.client);
+      await expectBothLooks(again.client, 'after');
       expect(await again.app.hook.diagnostics()).toEqual([]);
     } finally {
       await again.app.close();
