@@ -48,7 +48,7 @@ describe('setProjectModule (F5-6)', () => {
       other: 7,
       modules: { 'render-riff/midi': { enabled: false }, 'render-riff/iphone': { enabled: false } },
     });
-    expect(seen).toEqual([['render-riff/iphone', 'render-riff/midi']]);
+    expect(seen).toEqual([['render-riff/iphone', 'render-riff/midi', 'render-riff/remote']]);
     expect(readdirSync(root)).toEqual(['project.json']);
   });
 

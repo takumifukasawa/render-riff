@@ -37,6 +37,13 @@ import type { EulerDeg, Quat, Vec3 } from './types';
 import { writeWorldPose } from './world-pose';
 
 export const IPHONE_MODULE = 'render-riff/iphone';
+/**
+ * F5-7: the iPhone remote-control plugin (docs/plans/active/f5-iphone-control.md). It rides on
+ * the iPhone link, so it depends on `render-riff/iphone` (off with it). It has no script API in
+ * v1: the module only gates the app side (the capture utility's `remote-enable`, the output's
+ * remote executor, the Remote panel and its header chip). Assembled in modules.ts.
+ */
+export const REMOTE_MODULE = 'render-riff/remote';
 
 export type IphoneTrackingState = 'disconnected' | 'connected' | 'tracking' | 'lost';
 

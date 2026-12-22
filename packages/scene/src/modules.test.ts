@@ -12,6 +12,7 @@ import {
   createModuleRegistry,
   defineComponent,
   defineModule,
+  IPHONE_MODULE,
   isModuleActive,
   moduleDependents,
   moduleRegistry,
@@ -19,6 +20,7 @@ import {
   moduleSystems,
   registerModule,
   registerModules,
+  REMOTE_MODULE,
   setModuleEnabled,
   unregisterModule,
   VFX_MODULE,
@@ -226,5 +228,17 @@ describe('built-in modules', () => {
       expect(r.modules.get(VFX_MODULE)!.module.dependencies).toEqual([CORE_MODULE]);
       expect(() => setModuleEnabled(r, VFX_MODULE, false)).toThrow(/always on/);
     }
+  });
+
+  it('F5-7: render-riff/remote is a plugin over the iPhone link (off with it), no script API', () => {
+    const r = createBuiltinModuleRegistry();
+    expect(REMOTE_MODULE).toBe('render-riff/remote');
+    const e = r.modules.get(REMOTE_MODULE)!;
+    expect(e.alwaysOn).toBe(false);
+    expect(e.module.dependencies).toEqual([CORE_MODULE, IPHONE_MODULE]);
+    expect(Object.keys(e.module.exports)).toEqual([]);
+    expect(isModuleActive(r, REMOTE_MODULE)).toBe(true);
+    setModuleEnabled(r, IPHONE_MODULE, false);
+    expect(isModuleActive(r, REMOTE_MODULE)).toBe(false);
   });
 });
