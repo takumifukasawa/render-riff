@@ -2,11 +2,15 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-12-22（backlog sweep の途中、ユーザー就寝中に F4 VFX slice を進行）
+最終更新: 2026-12-22 09:40（Claude の更新のためユーザーの指示で停止）
 
 ## いま何をしているか（1〜3 行）
 
-backlog sweep（docs/plans/active/backlog-sweep.md が正）。2026-12-21〜22 に F2 W2（KC / EE / LS）、T419 / T420、F3 Render graph view（F3-1〜F3-7、F3R、UIF1）が完了。F4 は spike G-S1 / G-S2 の後、VFX slice の G0a / G0b / G0c / G1a まで merge 済みで、G0d / G1b を実装中。stage4 は未 push（push はユーザーの指示待ち）。
+backlog sweep（docs/plans/active/backlog-sweep.md が正）。2026-12-22 夜に F4 VFX slice（G0b〜G2b）と F6 Export（F6-0〜F6-7）を stage4 に merge（未 push）。停止時点で途中のもの:
+- G2c（worktree `g2c`、ブランチ takumifukasawa/g2c、HEAD cf2fa263、未 merge）: free-particles を effect レーンへ。part 3 の実装役は API エラーで止まり、統括が diff を確認済み（A5 の修正 = stage-3 の free レーンが眠る間はレーンを止める、MIDI / 解像度を host* param で渡す）。残り: `sdf.spec` を単独 3 回 + `harness check --task G2c --since 12ca5a5` を回し、通れば `wt-merge.sh g2c G2c`。
+- F6-8（worktree `f6-8`、start cab2a13、変更なし）: 実装役を停止した。指示文はそのまま使い直せる（F6-8 行と reports/F6-1〜F6-7）。次に F6-9（e2e）、F6-10（WebGPU 無しの置いた動画 / 画像）。
+- F5（plans/active/f5-iphone-control.md r2）: 質問 Q1〜Q5 をまだユーザーに聞いていない。F6 の Q-F63〜Q-F66 は回答済み（全部 (a)、f6-export.md の決定ログ）。
+- G3（スタックの UI）は未着手。案を作ってユーザーに見せる（エフェクト文書の置き場は f4 の決定ログ G1c の行）。
 
 ## 状態
 
