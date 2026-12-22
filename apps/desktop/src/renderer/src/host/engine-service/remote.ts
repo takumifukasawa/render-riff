@@ -21,6 +21,7 @@
  * Plain data + functions.
  */
 import type { RemoteInputMessage, RemoteOpenMessage, RemoteWrite } from '@render-riff/frame-format';
+import type { RemoteLastInput, RemoteStateEvent } from '../protocol';
 import type { CapturePortInbound } from '../../../../shared/capture';
 import { layoutParams, type RemoteLayoutState } from '../../../../shared/remote/layout';
 import {
@@ -57,6 +58,8 @@ export type RemoteLayoutSource = {
 };
 
 export type RemoteClock = {
+  /** `now()` + origin = Mac clock (ms since epoch); default 0 (the global clock: `performance.timeOrigin`). */
+  origin?: number;
   now(): number;
   setInterval(cb: () => void, ms: number): unknown;
   clearInterval(handle: unknown): void;
@@ -72,24 +75,16 @@ export type RemoteDeps = {
   timeline: (op: RemoteTimelineOp) => void;
   /** A Console line. */
   warn: (line: string) => void;
+  /**
+   * F5-7: something the header chip shows may have changed (open / close, a new surface or
+   * layout problems, the first input over the cap of an open). Not called per input.
+   */
+  onChange?: () => void;
   clock?: RemoteClock;
 };
 
-export type RemoteStatus = {
-  open: boolean;
-  /** The surface's rev (0 before the first one). */
-  rev: number;
-  /** Inputs run. */
-  inputs: number;
-  /** Inputs dropped while closed / before the surface. */
-  dropped: number;
-  /** Inputs for an old rev. */
-  stale: number;
-  /** Inputs over the rate cap (writes held, presses / actions dropped). */
-  limited: number;
-  /** Why controls of the layout are disabled, and why the newest remote.json was not used. */
-  problems: string[];
-};
+/** The remote's state (protocol.ts `RemoteStateEvent`: the Remote panel shows it). */
+export type RemoteStatus = RemoteStateEvent;
 
 export type RemoteFeature = {
   status(): RemoteStatus;
@@ -119,13 +114,27 @@ type RemoteState = {
   warnedRate: boolean;
   warned: Set<string>;
   counts: { inputs: number; dropped: number; stale: number; limited: number };
+  /** Inputs over the cap since the last open. */
+  limitedOpen: number;
+  lastInput: RemoteLastInput | null;
 };
 
 const globalClock: RemoteClock = {
+  origin: performance.timeOrigin,
   now: () => performance.now(),
   setInterval: (cb, ms) => setInterval(cb, ms),
   clearInterval: (h) => clearInterval(h as ReturnType<typeof setInterval>),
 };
+
+/** What an input did, for the Remote panel: a pressed trigger, the action, or the written params. */
+export function inputWhat(m: RemoteInputMessage): string {
+  if (m.press.length > 0)
+    return m.press.length > 1 ? `${m.press[0]} +${m.press.length - 1}` : m.press[0]!;
+  if (m.action) return m.action.name ? `${m.action.op} ${m.action.name}` : m.action.op;
+  const w = m.writes;
+  if (w.length === 0) return '-';
+  return w.length > 1 ? `${w[0]!.id} +${w.length - 1}` : w[0]!.id;
+}
 
 export function createRemote(d: RemoteDeps): RemoteFeature {
   const clock = d.clock ?? globalClock;
@@ -148,7 +157,10 @@ export function createRemote(d: RemoteDeps): RemoteFeature {
     warnedRate: false,
     warned: new Set(),
     counts: { inputs: 0, dropped: 0, stale: 0, limited: 0 },
+    limitedOpen: 0,
+    lastInput: null,
   };
+  const changed = () => d.onChange?.();
 
   const warnOnce = (line: string) => {
     if (st.warned.has(line)) return;
@@ -187,6 +199,7 @@ export function createRemote(d: RemoteDeps): RemoteFeature {
     for (const p of surface.problems) warnOnce(`[remote] ${p}`);
     sendSurface();
     st.sentSeq = seq;
+    changed();
   };
 
   const declsChanged = (): boolean => {
@@ -207,6 +220,7 @@ export function createRemote(d: RemoteDeps): RemoteFeature {
   const run = (m: RemoteInputMessage) => {
     if (!st.exec) return;
     st.counts.inputs++;
+    st.lastInput = { at: (clock.origin ?? 0) + clock.now(), t: m.t, what: inputWhat(m) };
     const plan = planRemoteInput(st.exec, m);
     for (const w of plan.warnings) d.warn(w);
     if (plan.stale) {
@@ -254,6 +268,7 @@ export function createRemote(d: RemoteDeps): RemoteFeature {
       return;
     }
     st.counts.limited++;
+    if (++st.limitedOpen === 1) changed();
     if (m.press.length === 0 && !m.action) {
       const p: Pending =
         st.pending && st.pending.rev === m.rev
@@ -304,6 +319,7 @@ export function createRemote(d: RemoteDeps): RemoteFeature {
     st.decls = [];
     st.pending = null;
     st.warnedRate = false;
+    st.limitedOpen = 0;
   };
 
   const start = () => {
@@ -335,8 +351,14 @@ export function createRemote(d: RemoteDeps): RemoteFeature {
 
   const off = d.hub.onRemote((m) => {
     if (m.kind === 'remoteOpen') {
-      if (m.open) start();
-      else if (st.open) stop();
+      if (m.open) {
+        const was = st.open;
+        start();
+        if (!was) changed();
+      } else if (st.open) {
+        stop();
+        changed();
+      }
     } else if (m.kind === 'remoteInput') onInput(m);
   });
 
@@ -345,6 +367,8 @@ export function createRemote(d: RemoteDeps): RemoteFeature {
       open: st.open,
       rev: st.surface?.rev ?? 0,
       ...st.counts,
+      limitedOpen: st.limitedOpen,
+      lastInput: st.lastInput,
       problems: [...(st.layout?.problems ?? []), ...(st.surface?.problems ?? [])],
     }),
     dispose() {

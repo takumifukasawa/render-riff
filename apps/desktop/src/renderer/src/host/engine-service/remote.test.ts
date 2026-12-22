@@ -66,6 +66,7 @@ function rig(o: { layout?: RemoteLayout } = {}) {
   const fired: string[] = [];
   const ops: string[] = [];
   const warnings: string[] = [];
+  let changes = 0;
   const deps: RemoteDeps = {
     hub: {
       onRemote(cb) {
@@ -97,7 +98,9 @@ function rig(o: { layout?: RemoteLayout } = {}) {
     },
     timeline: (op) => ops.push(op),
     warn: (l) => warnings.push(l),
+    onChange: () => void changes++,
     clock: {
+      origin: 1_000_000,
       now: () => now,
       setInterval: (cb, ms) => {
         const id = nextTimer++;
@@ -133,6 +136,9 @@ function rig(o: { layout?: RemoteLayout } = {}) {
     },
     get layoutGets() {
       return layoutGets;
+    },
+    get changes() {
+      return changes;
     },
     setLayout(s: RemoteLayoutState) {
       current = s;
@@ -372,5 +378,54 @@ describe(`remote: input cap ${REMOTE_INPUT_RATE} / s`, () => {
     r.advance(1000);
     r.input({ seq: 1001, press: ['play.toggle'] });
     expect(r.fired).toEqual(['toggle']);
+  });
+});
+
+describe('remote: what the Remote panel reads (F5-7)', () => {
+  it('the last input: when it ran (Mac clock), its touch time and what it did', async () => {
+    const r = rig();
+    expect(r.remote.status().lastInput).toBeNull();
+    await r.open();
+    r.input({
+      seq: 2,
+      t: 555,
+      writes: [
+        { id: 'fx.gain', n: 0.2 },
+        { id: 'fx.mix', n: 0.1 },
+      ],
+    });
+    expect(r.remote.status().lastInput).toEqual({ at: 1_001_000, t: 555, what: 'fx.gain +1' });
+    r.input({ seq: 3, t: 556, press: ['play.toggle'] });
+    expect(r.remote.status().lastInput?.what).toBe('play.toggle');
+    r.input({ seq: 4, t: 557, action: { op: 'timeline', name: 'play' } });
+    expect(r.remote.status().lastInput?.what).toBe('timeline play');
+  });
+
+  it('onChange on open, close and a new surface; not on a plain input', async () => {
+    const r = rig();
+    expect(r.changes).toBe(0);
+    await r.open();
+    const opened = r.changes;
+    expect(opened).toBeGreaterThan(0);
+    r.input({ writes: [{ id: 'fx.gain', n: 0.2 }] });
+    expect(r.changes).toBe(opened);
+    r.layoutCb!(layoutState(LAYOUT, 2));
+    expect(r.changes).toBeGreaterThan(opened);
+    const before = r.changes;
+    r.close();
+    expect(r.changes).toBe(before + 1);
+  });
+
+  it('limitedOpen counts the inputs over the cap since this open (onChange on the first)', async () => {
+    const r = rig();
+    await r.open();
+    const c = r.changes;
+    for (let i = 1; i <= REMOTE_INPUT_RATE + 2; i++)
+      r.input({ seq: i, writes: [{ id: 'fx.gain', n: 0.5 }] });
+    expect(r.remote.status().limitedOpen).toBe(2);
+    expect(r.changes).toBe(c + 1);
+    r.close();
+    expect(r.remote.status().limitedOpen).toBe(0);
+    expect(r.remote.status().limited).toBe(2);
   });
 });

@@ -155,6 +155,11 @@ export type EngineCommand =
   | { type: 'vfx.preview'; name: string; module: string; param: string; value: number }
   /** G3-1b: end the previews of effect `name`; `restore` writes the kept values back (Esc). */
   | { type: 'vfx.previewEnd'; name: string; restore: boolean }
+  /**
+   * F5-7: the editor's Remote panel is shown (`on`) or not: while on and the remote is open, the
+   * output sends `remote.state` at a low rate. Sent again on every `engine.status` (a new link).
+   */
+  | { type: 'remote.watch'; on: boolean }
   /** Place the free-particles cloud again in front of the phone / free camera. */
   | { type: 'free.reanchor' }
   /**
@@ -709,6 +714,40 @@ export type ScriptValuesEvent = {
   effective?: EffectiveValues;
 };
 
+/** F5-7: the iPhone remote's last input (the Remote panel's "Last input" and latency). */
+export type RemoteLastInput = {
+  /** Mac clock (ms since epoch) when the output ran it. */
+  at: number;
+  /** The touch time on the phone (device clock, ms since epoch: `remoteInput.t`). */
+  t: number;
+  /** What it did: the first written param (`+n` more), the pressed trigger or the action. */
+  what: string;
+};
+
+/**
+ * F5-3b / F5-7: the output's iPhone remote (host/engine-service/remote.ts `status()`), the payload
+ * of `remote.state`.
+ */
+export type RemoteStateEvent = {
+  /** A phone has the remote open (and the output holds the frame port). */
+  open: boolean;
+  /** The surface's rev (0 before the first one). */
+  rev: number;
+  /** Inputs run. */
+  inputs: number;
+  /** Inputs dropped while closed / before the surface. */
+  dropped: number;
+  /** Inputs for an old rev. */
+  stale: number;
+  /** Inputs over the rate cap (writes held, presses / actions dropped), since the output started. */
+  limited: number;
+  /** The same, since the remote was last opened (0 while closed): the header chip's "limited". */
+  limitedOpen: number;
+  /** Why controls of the layout are disabled, and why the newest remote.json was not used. */
+  problems: string[];
+  lastInput: RemoteLastInput | null;
+};
+
 export type EngineEvent =
   /** Engine lifecycle (status line). */
   | { type: 'engine.status'; status: EngineStatus }
@@ -724,6 +763,13 @@ export type EngineEvent =
   | ({ type: 'monitor.state' } & MonitorState)
   /** MIDI devices / mapping / learn state / slot values (on change; slot values at most ~30 Hz). */
   | ({ type: 'midi.state' } & MidiStateEvent)
+  /**
+   * F5-7: the iPhone remote's state (engine-service/remote-status.ts): on a change of what the
+   * header chip shows (open, layout problems, inputs limited) and on each editor link; while the
+   * editor watches (`remote.watch`, the Remote panel is shown) and the remote is open, every
+   * `REMOTE_STATE_MS` too. Nothing while the remote is closed and unchanged (A8).
+   */
+  | ({ type: 'remote.state' } & RemoteStateEvent)
   /**
    * The source of every editable function that is live on the output side (applied, or restored
    * from last-good at start), by function id. Sent to every window that connects (an editor that
