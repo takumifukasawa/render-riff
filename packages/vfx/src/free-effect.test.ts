@@ -9,6 +9,7 @@ import { generateLaneShaders } from './codegen';
 import type { CustomModuleInput } from './custom-module';
 import {
   FREE_ACCELERATION_MODULE,
+  writeFreeHostGlobals,
   FREE_ACCELERATION_MODULE_FILE,
   FREE_PARTICLES_VFX,
   accelerationModuleSource,
@@ -109,6 +110,28 @@ describe('G2c free-particles effect', () => {
     expect(accelerationOfModuleSource(src)).toBe(STAGE1_ACCELERATION);
     const c = sc.compileVfxModule('acceleration', src);
     expect(c.ok, JSON.stringify(c)).toBe(true);
+  });
+
+  it('the host feeds resolution, audio[8] and midi[16] into the module params (as stage 1 did)', () => {
+    const e = resolved();
+    const audio = Array.from({ length: 8 }, (_, i) => 0.1 * (i + 1));
+    const midi = Array.from({ length: 16 }, (_, i) => i / 16);
+    writeFreeHostGlobals(e, { width: 640, height: 360, audio, midi });
+    const acc = e.update[0]!;
+    const v = (name: string) => e.paramValues[acc.slots[name]!];
+    expect([v('hostResolution_x'), v('hostResolution_y')]).toEqual([640, 360]);
+    const comps = ['x', 'y', 'z', 'w'];
+    for (let i = 0; i < 8; i++)
+      expect(v(`hostAudio${i >> 2}_${comps[i & 3]}`)).toBeCloseTo(audio[i]!, 6);
+    for (let i = 0; i < 16; i++)
+      expect(v(`hostMidi${i >> 2}_${comps[i & 3]}`)).toBeCloseTo(midi[i]!, 6);
+    // absent sources -> 0 (stage 1 never fed audio)
+    writeFreeHostGlobals(e, { width: 1, height: 1 });
+    expect(v('hostAudio1_w')).toBe(0);
+    expect(v('hostMidi3_w')).toBe(0);
+    // the post kernel copies the params into the globals the acceleration code reads
+    const post = generateLaneShaders(e).post;
+    expect(sc.validateWgsl(post).message).toBeNull();
   });
 
   it('acceleration code sees the stage-1 globals (deltaTime, audio, midi)', () => {

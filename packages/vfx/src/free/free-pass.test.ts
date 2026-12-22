@@ -8,6 +8,7 @@ import {
   encodeFreeParticlesPass,
   drawnFreeParticlesPass,
   prepareFreeParticlesPass,
+  destroyFreeParticlesPass,
   statsFreeParticlesPass,
   lookFreeParticlesPass,
   reanchorFreeParticlesPass,
@@ -141,21 +142,62 @@ describe('FreeParticlesPass (stage-3 draw of the host-owned lane)', () => {
   });
 });
 
-describe('free-particles lane parity (F303): sleep stops the draw only, GPU timing', () => {
+describe('free-particles lane parity (F303): sleep pauses the host simulation, GPU timing', () => {
   const ctx = (device: GPUDevice, dt: number) =>
     ({ device, dt, cameraBuffer: {} as GPUBuffer }) as FrameContext;
 
-  it('Throttle <= 0.01 for 1 s puts the draw to sleep; waking is immediate (G2c: the simulation never sleeps)', () => {
+  it('Throttle <= 0.01 for 1 s pauses the simulation; waking resumes at once', () => {
     const f = fakeDevice();
-    const pass = createFreeParticlesPass({ source: () => null, initialThrottle: 1 });
+    const calls: boolean[] = [];
+    const pass = createFreeParticlesPass({
+      source: () => null,
+      initialThrottle: 1,
+      setSimulationPaused: (p) => calls.push(p),
+    });
+    prepareFreeParticlesPass(pass, ctx(f.device, 0.5));
+    expect(calls).toEqual([]);
     setParamAny(pass.params, 'throttle', 0.01);
     prepareFreeParticlesPass(pass, ctx(f.device, 0.5));
+    expect(calls).toEqual([]); // 0.5 s low
     expect(statsFreeParticlesPass(pass).sleeping).toBe(false);
     prepareFreeParticlesPass(pass, ctx(f.device, 0.5));
+    expect(calls).toEqual([true]);
     expect(statsFreeParticlesPass(pass).sleeping).toBe(true);
+    prepareFreeParticlesPass(pass, ctx(f.device, 1)); // stays asleep: no repeat call
+    expect(calls).toEqual([true]);
     setParamAny(pass.params, 'throttle', 0.3);
     prepareFreeParticlesPass(pass, ctx(f.device, 1 / 60));
-    expect(statsFreeParticlesPass(pass).sleeping).toBe(false);
+    expect(calls).toEqual([true, false]);
+  });
+
+  it('a brief dip below 0.01 does not pause (the timer resets)', () => {
+    const f = fakeDevice();
+    const calls: boolean[] = [];
+    const pass = createFreeParticlesPass({
+      source: () => null,
+      initialThrottle: 1,
+      setSimulationPaused: (p) => calls.push(p),
+    });
+    setParamAny(pass.params, 'throttle', 0);
+    prepareFreeParticlesPass(pass, ctx(f.device, 0.9));
+    setParamAny(pass.params, 'throttle', 0.5);
+    prepareFreeParticlesPass(pass, ctx(f.device, 0.1));
+    setParamAny(pass.params, 'throttle', 0);
+    prepareFreeParticlesPass(pass, ctx(f.device, 0.9));
+    expect(calls).toEqual([]);
+  });
+
+  it('destroy resumes a paused simulation', () => {
+    const f = fakeDevice();
+    const calls: boolean[] = [];
+    const pass = createFreeParticlesPass({
+      source: () => null,
+      setSimulationPaused: (p) => calls.push(p),
+    });
+    prepareFreeParticlesPass(pass, ctx(f.device, 2));
+    expect(calls).toEqual([true]);
+    destroyFreeParticlesPass(pass);
+    expect(calls).toEqual([true, false]);
   });
 
   it('times the draw (cpu fallback without timestamp-query) and reports it in stats()', () => {

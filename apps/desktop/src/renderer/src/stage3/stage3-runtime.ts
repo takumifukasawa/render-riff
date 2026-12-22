@@ -51,7 +51,7 @@ import type { EditorDiagnostic } from '../editor/diagnostics';
 import { FIELD_FUNCTION_ID } from '../functions/function-table';
 import { loadFieldSource, loadLaneSources } from './function-apply';
 import type { Engine } from '../engine/engine';
-import { getFreeParticlesEngine } from '../engine/engine';
+import { getFreeParticlesEngine, setFreeParticlesPausedEngine } from '../engine/engine';
 import type { FramePatch, Stage3Hud, Stage3Input } from '../host/protocol';
 import type { RenderHost } from '../host/render-host';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
@@ -302,14 +302,16 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   c.passes.add(opaqueViewVfxLayer(layer), { scene: true });
   c.unboundedCasters = () => castsShadowsVfxLayer(layer);
   // Free particles (stage 1's 1M particles, the Engine's `freeParticles` lane): draws its buffer
-  // in the same slot; Throttle 0 (off) unless VITE_VFX_FREE_ON=1. G2c: the simulation never
-  // sleeps (stage 1 draws it too), Throttle only drives this draw.
+  // in the same slot; Throttle 0 (off) unless VITE_VFX_FREE_ON=1.
   const free = createFreeParticlesPass({
     source: () => getFreeParticlesEngine(engine),
     initialThrottle: VFX_FREE_ON ? 1 : 0,
     pose: () => capturePoseCameraRig(c.rig),
     // No phone pose yet: anchor in front of the game camera (not the origin).
     fallbackPose: () => c.lastCam?.invView ?? identity(),
+    // Asleep (Throttle <= 0.01 for 1 s): the Engine stops stepping the lane; the Engine is
+    // resumed on close (dispose), so stage 1 is unaffected while this view is closed.
+    setSimulationPaused: (p) => setFreeParticlesPausedEngine(engine, p),
   });
   // SC02: drawn while the scene has an enabled `vfxLane` entity for it (the default `Particles`)
   c.passes.add(
@@ -528,6 +530,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
       unMidi();
       if (follower) disposeViewThrottleFollower(follower);
       cam.dispose();
+      setFreeParticlesPausedEngine(engine, false);
       unHook();
       unSeeded();
       unStage3Hook();

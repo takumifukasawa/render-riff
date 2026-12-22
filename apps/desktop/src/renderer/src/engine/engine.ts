@@ -44,6 +44,7 @@ import {
   createFreeParticlesGpu,
   drawOrbitFreeParticlesGpu,
   writeParamsFreeParticlesGpu,
+  writeFreeHostGlobals,
   type LaneGpu,
   type LaneBuildError,
   type ResolvedEffect,
@@ -221,6 +222,8 @@ export type Engine = {
   /** Registered with the host (the frame loop calls `client.frame`). */
   attached: boolean;
   midiSource: (() => ArrayLike<number>) | null;
+  /** The lane does not step (the stage-3 free lane asleep; setFreeParticlesPausedEngine). */
+  freePaused: boolean;
   /** Pipelines swapped at a frame boundary, resolved after the graph submit. */
   readonly pendingSwaps: [ShaderKind, SlotEntry<unknown> | null][];
   /** Lane steps recorded since creation (one per fixed step; tests / stats). */
@@ -289,6 +292,7 @@ export function createEngine(opts: EngineOptions): Engine {
     wantRunning: false,
     attached: false,
     midiSource: null,
+    freePaused: false,
     pendingSwaps: [],
     dispatches: 0,
     reseeds: 0,
@@ -437,6 +441,21 @@ export async function readParticlesEngine(self: Engine, count: number): Promise<
  */
 export function getFreeParticlesEngine(self: Engine): FreeParticlesGpu | null {
   return self.dead ? null : (self.gpu?.free ?? null);
+}
+
+/**
+ * Stop / resume stepping the particle simulation (the lane step); the draw and every other part
+ * of the frame keep running, the particles just hold still. The stage-3 free lane asleep
+ * (Throttle <= 0.01 for 1 s) pauses it and the stage-3 view resumes it when it closes, so stage 1
+ * is unaffected whenever stage 3 is not open (as the Engine's own simulation did before G2c; a
+ * 1M-lane step in every stage-3 frame also moved the per-pass GPU stamps, sdf.spec A5).
+ */
+export function setFreeParticlesPausedEngine(self: Engine, paused: boolean): void {
+  self.freePaused = paused;
+}
+
+export function isFreeParticlesPausedEngine(self: Engine): boolean {
+  return self.freePaused;
 }
 
 function liveLaneEngine(self: Engine): LaneGpu | null {
@@ -840,11 +859,11 @@ function addGraphPassesEngine(self: Engine): void {
     queue: 'transparent',
     views: [STAGE1_VIEW],
     writes: [GRAPH_SCENE],
-    // one lane step per fixed step (each with the fixed dt), never asleep
+    // one lane step per fixed step (each with the fixed dt); none while paused
     compute: (encoder, frame) => {
       const gpu = self.gpu;
       const lane = revisionSlotCurrent(self.slots.compute)?.value;
-      if (!gpu || !lane) return;
+      if (!gpu || !lane || self.freePaused) return;
       const { steps, fixedDt } = frameSteps(frame);
       const n = Math.min(steps, MAX_SIM_STEPS);
       if (n <= 0) return;
@@ -982,6 +1001,11 @@ function frameEngine(self: Engine, f: HostFrame): void {
 
   // The orbit projection's aspect = the render target's (render resolution, not the canvas).
   const size = viewRenderSizeRenderHost(self.host, { width: canvas.width, height: canvas.height });
+  // the acceleration globals of stage 1 (resolution, audio[8] = 0 as before, midi[16]): the
+  // module's host* params, read by the next lane step
+  const midi = self.midiSource?.();
+  const live = liveLaneEngine(self);
+  if (live) writeFreeHostGlobals(live.effect, { width: size.width, height: size.height, midi });
   if (gpu.free)
     writeParamsFreeParticlesGpu(gpu.free, {
       time: f.time,
@@ -989,7 +1013,7 @@ function frameEngine(self: Engine, f: HostFrame): void {
       timeline: timelineClockOf(f),
       width: size.width,
       height: size.height,
-      midi: self.midiSource?.(),
+      midi,
     });
 
   // The lane steps and the submit are the graph's (`stage1-particles.compute`, T406);

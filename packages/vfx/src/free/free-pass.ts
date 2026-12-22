@@ -14,8 +14,9 @@
  * anchored (offset relative to the point 1.5 m along the first phone pose's forward axis), scale
  * 0.4 (shell radius 0.08..0.6 m), 3 px, opacity 0.25.
  *
- * Like every lane, Throttle <= 0.01 for 1 s puts the draw to sleep. G2c: the simulation never
- * sleeps (the stage-1 view draws the same particles whatever this pass does). GPU time of the draw: `stats().ms`
+ * Like every lane, Throttle <= 0.01 for 1 s puts it to sleep: the host is told to stop stepping
+ * the simulation (`setSimulationPaused(true)`; Engine.setFreeParticlesPaused) and resumes the
+ * moment the throttle rises or the pass is destroyed. GPU time of the draw: `stats().ms`
  * (timestamp-query, "cpu" fallback). The lane has no live GLSL `update` slot here and no
  * lanes.config.json entry (it is not an effect of the VfxLayer: its simulation is the host's
  * `acceleration`).
@@ -143,11 +144,16 @@ export interface FreeParticlesPassOptions {
    * (not the world origin). A phone pose seen later does not move it; `reanchor()` does.
    */
   fallbackPose?: () => ArrayLike<number> | null;
+  /**
+   * Called when the lane falls asleep (true: Throttle <= 0.01 for 1 s) or wakes (false). The host
+   * stops / resumes stepping the particle simulation. Also called with false on `destroy`.
+   */
+  setSimulationPaused?: (paused: boolean) => void;
 }
 
 export interface FreeParticlesStats {
   throttle: number;
-  /** Asleep (Throttle <= 0.01 for 1 s): nothing drawn (the simulation keeps running). */
+  /** Asleep: simulation paused, nothing drawn. */
   sleeping: boolean;
   /** Particles of the host's buffer (0 until it exists). */
   count: number;
@@ -174,6 +180,7 @@ export type FreeParticlesPass = Pass & {
   /** Where `anchor` came from; a `fallback` one is re-latched whenever the lane wakes. */
   anchorFrom: 'phone' | 'fallback' | null;
   readonly sleep: SleepTimer;
+  paused: boolean;
   timer: { device: GPUDevice; t: LaneTimer } | null;
   lastSample: number;
   sampling: boolean;
@@ -188,6 +195,7 @@ export function createFreeParticlesPass(o: FreeParticlesPassOptions): FreePartic
     anchor: null,
     anchorFrom: null,
     sleep: createSleepTimer(false),
+    paused: false,
     timer: null,
     lastSample: -Infinity,
     sampling: false,
@@ -201,7 +209,7 @@ export function createFreeParticlesPass(o: FreeParticlesPassOptions): FreePartic
   return self;
 }
 
-/** Throttle <= 0.01 for 1 s -> the draw sleeps; wake immediately. */
+/** Throttle <= 0.01 for 1 s -> pause the host's simulation; wake immediately. */
 export function prepareFreeParticlesPass(self: FreeParticlesPass, ctx: FrameContext): void {
   const wasSleeping = sleepingSleepTimer(self.sleep);
   const sleeping = updateSleepTimer(
@@ -212,6 +220,7 @@ export function prepareFreeParticlesPass(self: FreeParticlesPass, ctx: FrameCont
   // Waking up: a provisional (non-phone) anchor is placed again in front of the camera now.
   if (wasSleeping && !sleeping && self.anchorFrom === 'fallback')
     clearAnchorFreeParticlesPass(self);
+  setPausedFreeParticlesPass(self, sleeping);
 }
 
 /** Place the cloud again: 1.5 m in front of the phone (or, without one, the free camera) now. */
@@ -222,6 +231,12 @@ export function reanchorFreeParticlesPass(self: FreeParticlesPass): void {
 function clearAnchorFreeParticlesPass(self: FreeParticlesPass): void {
   self.anchor = null;
   self.anchorFrom = null;
+}
+
+function setPausedFreeParticlesPass(self: FreeParticlesPass, paused: boolean): void {
+  if (paused === self.paused) return;
+  self.paused = paused;
+  self.o.setSimulationPaused?.(paused);
 }
 
 export function statsFreeParticlesPass(self: FreeParticlesPass): FreeParticlesStats {
@@ -314,4 +329,5 @@ export function afterSubmitFreeParticlesPass(self: FreeParticlesPass): void {
 export function destroyFreeParticlesPass(self: FreeParticlesPass): void {
   if (self.timer) disposeLaneTimer(self.timer.t);
   self.timer = null;
+  setPausedFreeParticlesPass(self, false);
 }

@@ -12,7 +12,7 @@
  * (`accelerationModuleSource` wraps the stage-1 function text: the stage-1 globals, then the
  * function as written, then `module()` doing the stage-1 step `v += a * dt; p += v * dt`).
  */
-import type { EffectDef } from '../schema';
+import type { EffectDef, ResolvedEffect } from '../schema';
 import { FREE_LAYOUT } from '../free/layout';
 import freeParticlesJson from './free-particles.vfx.json' with { type: 'json' };
 
@@ -38,9 +38,18 @@ const END = '// ---- step: the stage-1 order, v += a * dt; p += v * dt ----\n';
 
 const HEADER = `/* rr-module
 {
-  "doc": "Free particles: acceleration(position, velocity, time) in m/s^2, the stage-1 function. Globals as in stage 1: time, deltaTime, timelineTime, timelineDeltaTime (= the lane clock), resolution, audio[8], midi[16] (0 until the host feeds them).",
+  "doc": "Free particles: acceleration(position, velocity, time) in m/s^2, the stage-1 function. Globals as in stage 1: time, deltaTime, timelineTime, timelineDeltaTime (= the lane clock), resolution, audio[8], midi[16] (the host writes the host* params every frame).",
   "reads": ["particle.position", "particle.velocity"],
-  "writes": ["particle.position", "particle.velocity"]
+  "writes": ["particle.position", "particle.velocity"],
+  "params": {
+    "hostResolution": {"type": "vec2", "default": [0, 0], "doc": "Host: render size in px (resolution)."},
+    "hostAudio0": {"type": "vec4", "default": [0, 0, 0, 0], "doc": "Host: audio[0..3]."},
+    "hostAudio1": {"type": "vec4", "default": [0, 0, 0, 0], "doc": "Host: audio[4..7]."},
+    "hostMidi0": {"type": "vec4", "default": [0, 0, 0, 0], "doc": "Host: midi[0..3]."},
+    "hostMidi1": {"type": "vec4", "default": [0, 0, 0, 0], "doc": "Host: midi[4..7]."},
+    "hostMidi2": {"type": "vec4", "default": [0, 0, 0, 0], "doc": "Host: midi[8..11]."},
+    "hostMidi3": {"type": "vec4", "default": [0, 0, 0, 0], "doc": "Host: midi[12..15]."}
+  }
 }
 */
 float time;
@@ -63,8 +72,17 @@ const FOOTER = `${END}void rrFreeClock(float t, float dt) {
     timelineTime = t;
     timelineDeltaTime = dt;
 }
-void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime) {
+void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime, vec2 hostResolution, vec4 hostAudio0, vec4 hostAudio1, vec4 hostMidi0, vec4 hostMidi1, vec4 hostMidi2, vec4 hostMidi3) {
     rrFreeClock(time, deltaTime);
+    resolution = hostResolution;
+    for (int i = 0; i < 4; i++) {
+        audio[i] = hostAudio0[i];
+        audio[i + 4] = hostAudio1[i];
+        midi[i] = hostMidi0[i];
+        midi[i + 4] = hostMidi1[i];
+        midi[i + 8] = hostMidi2[i];
+        midi[i + 12] = hostMidi3[i];
+    }
     vec3 v0 = particle.velocity.xyz;
     vec3 p0 = particle.position.xyz - v0 * deltaTime;
     vec3 dv = acceleration(p0, v0, time) * deltaTime;
@@ -94,6 +112,36 @@ export function accelerationOfModuleSource(source: string): string | null {
   const b = source.indexOf(END);
   if (a < 0 || b < a) return null;
   return source.slice(a + BEGIN.length, b);
+}
+
+/** What the host feeds the acceleration globals every frame (stage 1's Params uniform). */
+export interface FreeHostGlobals {
+  /** Render size in px (`resolution`). */
+  width: number;
+  height: number;
+  /** `audio[8]`; absent = 0. */
+  audio?: ArrayLike<number>;
+  /** `midi[16]` (normalized slots); absent = 0. */
+  midi?: ArrayLike<number>;
+}
+
+const COMPS = ['x', 'y', 'z', 'w'] as const;
+
+/**
+ * Write the host globals into the acceleration module's `host*` params (`Lane.vp`, picked up by
+ * the next lane step's `writeLaneUniform`). No-op for an effect without the module.
+ */
+export function writeFreeHostGlobals(effect: ResolvedEffect, g: FreeHostGlobals): void {
+  const m = effect.update.find((u) => u.id === FREE_ACCELERATION_ENTRY);
+  if (!m) return;
+  const put = (name: string, v: number) => {
+    const slot = m.slots[name];
+    if (slot !== undefined) effect.paramValues[slot] = v;
+  };
+  put('hostResolution_x', g.width);
+  put('hostResolution_y', g.height);
+  for (let i = 0; i < 8; i++) put(`hostAudio${i >> 2}_${COMPS[i & 3]}`, g.audio?.[i] ?? 0);
+  for (let i = 0; i < 16; i++) put(`hostMidi${i >> 2}_${COMPS[i & 3]}`, g.midi?.[i] ?? 0);
 }
 
 /** The stage-1 default acceleration (sketches/default/acceleration.glsl, main sketch-files.ts). */

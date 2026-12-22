@@ -18,6 +18,8 @@ import {
   subscribeEngine,
   disposeEngine,
   resetParticlesEngine,
+  setFreeParticlesPausedEngine,
+  isFreeParticlesPausedEngine,
 } from './engine';
 import { fakeFrames, fakeGpu } from './testing/fake-gpu';
 import { resolveFreeEffect } from '../host/free-particles-apply';
@@ -107,7 +109,7 @@ describe('Engine (G2c: the freeParticles lane)', () => {
     expect(getStatsEngine(engine)).toMatchObject({ computeRevision: null, particleCount: 1e6 });
   });
 
-  it('T406: one lane step per fixed step, in ONE submit per frame; never asleep', async () => {
+  it('T406: one lane step per fixed step, in ONE submit per frame', async () => {
     const { g, f, engine, posts } = setup(0.008);
     await initEngine(engine, g.canvas);
     startEngine(engine);
@@ -120,6 +122,24 @@ describe('Engine (G2c: the freeParticles lane)', () => {
     expect(g.device.queue.submit.mock.calls.length - s0).toBe(3);
   });
 
+  it('setFreeParticlesPaused skips the lane step and keeps drawing; resume steps again (the stage-3 lane asleep, as before G2c)', async () => {
+    const { g, f, engine, posts } = setup();
+    await initEngine(engine, g.canvas);
+    startEngine(engine);
+    f.tick();
+    const d0 = engine.dispatches;
+    const p0 = posts().length;
+    setFreeParticlesPausedEngine(engine, true);
+    expect(isFreeParticlesPausedEngine(engine)).toBe(true);
+    for (let i = 0; i < 3; i++) f.tick();
+    expect(engine.dispatches).toBe(d0);
+    expect(posts().length).toBe(p0);
+    expect(getStatsEngine(engine).frames).toBeGreaterThan(1);
+    setFreeParticlesPausedEngine(engine, false);
+    f.tick();
+    expect(engine.dispatches).toBeGreaterThan(d0);
+  });
+
   it('feeds the midi source into the draw Params uniform (midi[16] at float offset 12)', async () => {
     const { g, f, engine } = setup();
     await initEngine(engine, g.canvas);
@@ -130,6 +150,25 @@ describe('Engine (G2c: the freeParticles lane)', () => {
       .filter(([b]) => (b as GPUBuffer).label === 'params')
       .at(-1)![2] as Float32Array;
     expect(params[12]).toBe(0.5);
+  });
+
+  it('feeds midi and the render size into the lane: the acceleration module params (hostMidi*, hostResolution)', async () => {
+    const { g, f, engine } = setup();
+    await initEngine(engine, g.canvas);
+    setMidiSourceEngine(engine, () =>
+      Array.from({ length: 16 }, (_, i) => (i === 15 ? 0.75 : 0.25)),
+    );
+    startEngine(engine);
+    f.tick();
+    const lane = (engine.slots.compute as unknown as { live: { value: LaneGpu } }).live.value;
+    const e = lane.effect;
+    const acc = e.update[0]!;
+    const v = (n: string) => e.paramValues[acc.slots[n]!];
+    expect(v('hostMidi0_x')).toBe(0.25);
+    expect(v('hostMidi3_w')).toBe(0.75);
+    expect(v('hostAudio0_x')).toBe(0); // stage 1 never fed audio
+    expect(v('hostResolution_x')).toBeGreaterThan(0);
+    expect(v('hostResolution_y')).toBeGreaterThan(0);
   });
 
   it('an apply builds a lane on the SAME particle pool and swaps it in at the next frame', async () => {
