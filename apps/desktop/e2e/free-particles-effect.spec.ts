@@ -3,7 +3,7 @@
 // Particles entity opens them in the VFX panel (the project copy vfx/freeParticles.vfx.json is
 // made then), a panel edit rebuilds the Engine's lane with its particles kept (no re-seed jump),
 // and the panel's Mod+Z puts the file and the lane back. The panel header's Throttle drives the
-// lane's param.
+// param of the selected entity's lane.
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -118,7 +118,7 @@ test('FX-FP: Edit effect on the Particles entity opens freeParticles; a panel ed
     await throttle.press('End');
     const value = async () =>
       (await client.result<ParamsListResult>('params.list', {})).params.find(
-        (p) => p.id === 'vfx.free-particles.throttle',
+        (p) => p.id === 'vfx.particles.throttle', // FU3: listed once, under the entity's id
       )?.value;
     await expect.poll(value, { timeout: 10_000 }).toBe(1);
     await throttle.press('Home');
