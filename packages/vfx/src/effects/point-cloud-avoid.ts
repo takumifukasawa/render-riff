@@ -6,37 +6,7 @@
  * moving cube) and leave a hole behind it. `SplatDensity` (weight 0 = off, live param
  * `vfx.pointcloudAvoid.splat.weight`) lets the points feed the field too.
  */
-import { LANE_EFFECT_DEFAULTS, FIELD_AVOID_UPDATE } from '@render-riff/features';
-import type { EffectDef } from '../schema';
-import { POINT_CLOUD } from './point-cloud';
-
-export const POINT_CLOUD_AVOID: EffectDef = {
-  ...POINT_CLOUD,
-  id: 'pointcloudAvoid',
-  name: LANE_EFFECT_DEFAULTS.pointcloudAvoid.name,
-  capacity: 98_304,
-  nodes: [
-    {
-      id: 'spawn',
-      block: 'SpawnFromDepth',
-      params: {
-        sampling: 'random',
-        trigger: 'rate',
-        rate: 60_000,
-        minConfidence: 1,
-        includeHuman: false,
-        includeNonHuman: true,
-      },
-    },
-    { id: 'life', block: 'SetLifetime', params: { min: 1.2, max: 1.6 } },
-    { id: 'size', block: 'SetSize', params: { size: 0.012 } },
-    { id: 'color', block: 'SetColorFromCapture', params: { gain: 1.6, alpha: 1 } },
-    { id: 'avoid', block: 'AvoidDensity', params: { strength: 4, maxAccel: 60 } },
-    { id: 'drag', block: 'Drag', params: { coefficient: 0.6 } },
-    { id: 'splat', block: 'SplatDensity', params: { weight: 0 } },
-    { id: 'age', block: 'AgeAndKill' },
-    { id: 'out', block: 'OutputQuad', params: { blend: 'additive', sizeScale: 1 } },
-  ],
-  edges: [{ from: { node: 'spawn', port: 'uv' }, to: { node: 'color', port: 'uv' } }],
-  update: { source: FIELD_AVOID_UPDATE },
-};
+//
+// G0d: the definition is the data file pointcloudAvoid.vfx.json; this module only re-exports it for the
+// existing imports (the values above describe that file).
+export { POINT_CLOUD_AVOID } from './index';

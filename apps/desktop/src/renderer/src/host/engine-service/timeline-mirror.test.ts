@@ -92,7 +92,7 @@ function setup(directors: ComponentItem[] = [director('d', 'intro')]) {
   const runner = createScriptRunner({ registry: createModuleRegistry() });
   const core = createTimelineCore(runner.timelineStack, (m) => warnings.push(m));
   const scene: Scene = {
-    version: 7,
+    version: 8,
     entities: [
       testEntity({ id: 'cube', name: 'Cube', transform: { t: [5, 1, 2] } }),
       testEntity({ id: 'ball', name: 'Ball', transform: { t: [7, 1, 2] } }),

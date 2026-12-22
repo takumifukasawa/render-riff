@@ -26,7 +26,7 @@ import {
   POST_FULLPASS_FUNCTION_ID,
   POST_GRADE_FUNCTION_ID,
   SCENE_SURFACE_FUNCTION_ID,
-} from '../editor/functions/app-functions';
+} from '../functions/function-table';
 import { GRAPH_DEPTH } from './host-graph';
 import type { FrameCaptureRequest } from './protocol';
 import { graphRenderHost, type RenderHost } from './render-host';
@@ -60,8 +60,8 @@ export const APP_PASS_WGSL: Readonly<Record<string, readonly string[]>> = {
 
 /**
  * The user GLSL functions (editor function ids) a pass runs: the post slots, the scene meshes'
- * `surface()`, the SDF maps the scene uses, the VFX lanes' `update`, the field, the stage-1
- * particles. `lanes` / `sdfMaps` are the current function ids of those families.
+ * `surface()`, the SDF maps the scene uses, the VFX lanes' custom module files (G2a-2), the
+ * field, the stage-1 particles. `lanes` / `sdfMaps` are the current function ids of those families.
  */
 export function passUserFunctions(
   name: string,

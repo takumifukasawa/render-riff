@@ -33,7 +33,20 @@ export type TransformContext = {
   /** Every project-relative script path of this generation (`scripts/a.ts`). */
   files: ReadonlySet<string>;
   modules: ScriptModulesInfo;
+  /**
+   * Rewrite target. `app` (default) = the in-app scheme (`./a.ts`, `rr-script://api/<m>.js`).
+   * `export` (F6-5) = what a static server can serve: relative imports end in `.js`, app modules
+   * become the player's shim `<up>/rr/api/<module>.js` (relative to the importing file, the
+   * module name's `/` kept as folders; F6-7 builds the shim).
+   */
+  target?: 'app' | 'export';
 };
+
+/** The shim path of app module `name` as seen from project-relative `file` (export target). */
+export function exportShimPath(file: string, name: string): string {
+  const rel = posix.relative(posix.dirname(file), `rr/api/${name}.js`);
+  return rel.startsWith('.') ? rel : `./${rel}`;
+}
 
 export type TransformResult = {
   /** The served text (an error module when `problems` is not empty). */
@@ -113,9 +126,11 @@ export function resolveSpecifier(file: string, spec: string, ctx: TransformConte
     if (!target.startsWith(`${SCRIPTS_DIR}/`))
       return { problem: `cannot import ${spec}: it leaves the project's ${SCRIPTS_DIR}/ folder` };
     if (!ctx.files.has(target)) return { problem: `cannot import ${spec}: no file ${target}` };
+    if (ctx.target === 'export') return { to: `${withTs.slice(0, -3)}.js` };
     return { to: withTs };
   }
-  if (Object.hasOwn(ctx.modules.active, spec)) return { to: apiModuleUrl(spec) };
+  if (Object.hasOwn(ctx.modules.active, spec))
+    return { to: ctx.target === 'export' ? exportShimPath(file, spec) : apiModuleUrl(spec) };
   if (ctx.modules.inactive.includes(spec))
     return { problem: `cannot import ${spec}: the module is disabled` };
   if (spec === 'render-riff' || spec.startsWith('render-riff/') || spec.startsWith('@'))

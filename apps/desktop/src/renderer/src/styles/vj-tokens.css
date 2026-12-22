@@ -251,6 +251,14 @@
   --vj-size-slot-label: 1.75rem;
   --vj-size-slot-wide: 12rem;
   --vj-size-select: 10rem;
+  /* UIF1: the widest an open Select list grows for a long option */
+  --vj-size-select-list-max: 20rem;
+  /* UIF1: Render Graph table: a time column ("12.34", a dash, empty) and a usage cell (R / W / RW) */
+  --vj-size-rg-num: 4.5rem;
+  --vj-size-rg-use: 2rem;
+  /* Render Graph view band: "120 fps" and the dynamic text ("1440x810 / 1920x1080, 0.75") */
+  --vj-size-rg-fps: 4rem;
+  --vj-size-rg-dyn: 13rem;
   --vj-size-select-narrow: 4.5rem;
   --vj-size-slot-name: 6rem;
   /* the room a ChipRow keeps at least: its More button */

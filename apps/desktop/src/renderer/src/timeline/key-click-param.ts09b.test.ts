@@ -95,7 +95,7 @@ function fixture() {
   ];
   const cube: Entity = entityOfPreset('cube', ID, 'Cube', null);
   cube.transform = { ...cube.transform, t: [0.5, 0, 0] };
-  const scene: Scene = { version: 7, entities: [dir, cube] };
+  const scene: Scene = { version: 8, entities: [dir, cube] };
   const store = createEditorScene('main', scene);
 
   // the file on disk: the last autosave text

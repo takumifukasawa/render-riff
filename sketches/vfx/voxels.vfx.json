@@ -1,0 +1,109 @@
+{
+  "schema": "render-riff.vfx-effect",
+  "version": 2,
+  "id": "voxels",
+  "name": "Voxels",
+  "capacity": 8192,
+  "emitter": [
+    {
+      "id": "spawnRate",
+      "module": "SpawnRate",
+      "params": {
+        "trigger": "rate",
+        "rate": 20000
+      }
+    }
+  ],
+  "initialize": [
+    {
+      "id": "spawn",
+      "module": "PositionFromDepth",
+      "params": {
+        "sampling": "random",
+        "minConfidence": 1,
+        "includeHuman": true,
+        "includeNonHuman": false
+      }
+    },
+    {
+      "id": "life",
+      "module": "SetLifetimePow",
+      "params": {
+        "min": 0,
+        "max": 0.4,
+        "power": 12
+      }
+    },
+    {
+      "id": "snap",
+      "module": "SnapToGrid",
+      "params": {
+        "cell": 0.01
+      }
+    },
+    {
+      "id": "color",
+      "module": "SetColorFromCapture",
+      "params": {
+        "gain": 1,
+        "alpha": 1
+      }
+    }
+  ],
+  "update": [
+    {
+      "id": "accel",
+      "module": "Accelerate",
+      "params": {
+        "accelY": 0.1
+      }
+    },
+    {
+      "id": "drag",
+      "module": "Drag",
+      "params": {
+        "coefficient": 3
+      }
+    },
+    {
+      "id": "turb",
+      "module": "Turbulence",
+      "params": {
+        "strength": 4,
+        "frequency": 10,
+        "speed": 0.5,
+        "octaves": 6
+      }
+    },
+    {
+      "id": "size",
+      "module": "SizeOverLife",
+      "params": {
+        "size": 0.01,
+        "k0": 1,
+        "k1": 0.9523809523809524,
+        "k2": 0.9047619047619048,
+        "k3": 0.8571428571428572,
+        "k4": 0.8095238095238095,
+        "k5": 0.5714285714285714,
+        "k6": 0.2857142857142858,
+        "k7": 0
+      }
+    },
+    {
+      "id": "age",
+      "module": "AgeAndKill"
+    }
+  ],
+  "render": [
+    {
+      "id": "out",
+      "module": "OutputMesh",
+      "params": {
+        "mesh": "cube",
+        "sizeScale": 1,
+        "snapCell": 0.01
+      }
+    }
+  ]
+}

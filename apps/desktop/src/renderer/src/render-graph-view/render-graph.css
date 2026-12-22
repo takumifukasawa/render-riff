@@ -11,15 +11,15 @@
   flex-wrap: wrap;
   gap: var(--vj-space-2);
 }
-/* Fixed minimum widths so a value that gains a digit (99 -> 120 fps, 9.99 -> 10.00 ms)
-   does not resize the band or the column every frame. */
+/* a band's fps and dynamic-resolution text keep one width as the numbers change (99 -> 120 fps,
+   a scale that gains a digit), so the bands after it do not shift every frame */
 .rr-rg-fps {
   display: inline-block;
-  min-width: 7ch;
+  min-width: var(--vj-size-rg-fps);
   text-align: right;
 }
 .rr-rg-dyn {
-  min-width: 28ch;
+  min-width: var(--vj-size-rg-dyn);
 }
 .rr-rg-main {
   display: grid;
@@ -55,10 +55,6 @@
   background: var(--vj-panel-header);
   font-weight: var(--vj-type-weight-regular);
 }
-/* in an auto-layout table, width acts as the column's minimum */
-.rr-rg-table .rr-rg-ms {
-  width: 7ch;
-}
 .rr-rg-table .rr-rg-name {
   text-align: left;
 }
@@ -68,6 +64,12 @@
   color: var(--vj-panel-fg-muted);
   background: var(--vj-panel-header);
 }
+/* UIF1: a time column keeps one width whatever its text is (a number, a dash, empty), so the
+   columns do not move as the GPU times update (tabular-nums on the table keeps the digits equal) */
+.rr-rg-table .rr-rg-num {
+  min-width: var(--vj-size-rg-num);
+  box-sizing: border-box;
+}
 .rr-rg-res-name {
   display: inline-block;
   max-width: 6rem;
@@ -76,6 +78,7 @@
   vertical-align: bottom;
 }
 .rr-rg-table .rr-rg-use {
+  min-width: var(--vj-size-rg-use);
   text-align: center;
   border-left: var(--vj-border-w) solid var(--vj-panel-border);
 }
@@ -95,4 +98,19 @@
   margin-top: var(--vj-space-3);
   padding-left: var(--vj-space-3);
   list-style: disc;
+}
+/* UIF1: the pass name (ellipsis) then the Frame Debugger button at the right end of the cell, so
+   the button keeps its place whatever the name is */
+.rr-rg-passrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vj-space-3);
+}
+.rr-rg-passrow .rr-rg-passname {
+  max-width: var(--vj-size-slot-wide);
+}
+.rr-rg-passrow .rr-rg-fd {
+  flex: none;
+  margin-left: auto;
 }

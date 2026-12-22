@@ -1,7 +1,13 @@
 /** Select (listbox popup): the pure keyboard model. */
 import { menuFocusIndex } from './menu-model';
 
-export type SelectOption = { value: string; label: string; disabled?: boolean };
+export type SelectOption = {
+  value: string;
+  label: string;
+  disabled?: boolean;
+  /** A rule above the option: it starts a group (UIF1: the ease Select's custom easings, actions). */
+  separatorBefore?: boolean;
+};
 
 export const optionsEnabled = (options: readonly SelectOption[]): boolean[] =>
   options.map((o) => !o.disabled);

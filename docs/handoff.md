@@ -2,11 +2,11 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-12-21（backlog sweep の途中）
+最終更新: 2026-12-22（backlog sweep の途中、ユーザー就寝中に F4 VFX slice を進行）
 
 ## いま何をしているか（1〜3 行）
 
-テスト方法の見直し（TS07〜TS10b）は 2026-12-20 に完了し、stage4 を 09c14865 まで push した。harness は 2.14.0（`git branch -D` / `git reset --hard` は ask）。ユーザーが slice C の試用を始め、指摘 1（clip の貼り付け先）は CP1 で直した。次は残りの試用（slice C の続き、F1）と、keyframe のコピペを入れた次の slice の計画。
+backlog sweep（docs/plans/active/backlog-sweep.md が正）。2026-12-21〜22 に F2 W2（KC / EE / LS）、T419 / T420、F3 Render graph view（F3-1〜F3-7、F3R、UIF1）が完了。F4 は spike G-S1 / G-S2 の後、VFX slice の G0a / G0b / G0c / G1a まで merge 済みで、G0d / G1b を実装中。stage4 は未 push（push はユーザーの指示待ち）。
 
 ## 状態
 

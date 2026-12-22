@@ -9,7 +9,7 @@ import type { EngineClient } from '../host/transport';
 import { rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 const scene = (...ids: string[]): Scene => ({
-  version: 7,
+  version: 8,
   entities: ids.map((id) =>
     testEntity({
       id,

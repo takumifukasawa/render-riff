@@ -40,7 +40,7 @@ export interface TrailShaders {
 }
 
 export function trailsNode(eff: ResolvedEffect) {
-  const out = eff.output;
+  const out = eff.render;
   return out.block.id === 'OutputStrip' ? out : null;
 }
 

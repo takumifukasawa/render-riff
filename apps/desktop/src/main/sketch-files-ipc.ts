@@ -1,6 +1,6 @@
 import { app, ipcMain, type BrowserWindow } from 'electron';
 import { CHANNELS } from '../shared/channels';
-import { assertSketchLoad, assertSketchSave } from '../shared/ipc-validation';
+import { assertSketchLoad, assertSketchName, assertSketchSave } from '../shared/ipc-validation';
 import { guardedHandle } from './ipc-guard';
 import { projectRoot } from './project';
 import { readProjectFunctionFiles } from './project-function-files';
@@ -8,6 +8,7 @@ import { readProjectLook, writeProjectLook } from './project-look';
 import { listProjectTree } from './project-tree';
 import {
   createSketchFiles,
+  listSketchFiles,
   loadSketchFiles,
   watchSketchFiles,
   saveSketchFiles,
@@ -64,6 +65,11 @@ export function registerSketchIpc(): {
       return text;
     },
   );
+  // G1c: the files of a sketch folder (`vfx.list` reads the effect files of `vfx/`)
+  guardedHandle(ipcMain, CHANNELS.sketchList, (_e, name: unknown) => {
+    assertSketchName(name);
+    return listSketchFiles(files, name);
+  });
   guardedHandle(ipcMain, CHANNELS.sketchFunctionFiles, () =>
     readProjectFunctionFiles(projectRoot()),
   );

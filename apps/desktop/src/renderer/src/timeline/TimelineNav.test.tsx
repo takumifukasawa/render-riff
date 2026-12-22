@@ -50,7 +50,7 @@ const runFrames = () =>
   });
 const flush = () => act(() => new Promise((r) => setTimeout(r, 0)));
 
-const scene = { version: 7, entities: [] } as unknown as Scene;
+const scene = { version: 8, entities: [] } as unknown as Scene;
 const DIRECTOR = { entity: 'd', component: 'c', timeline: 'a', data: {} };
 
 function fakeTransport() {

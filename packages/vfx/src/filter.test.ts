@@ -4,7 +4,7 @@ import { POINT_CLOUD } from './effects/point-cloud';
 import { isValidDepth, passesFilter } from './filter';
 import { resolveEffect } from './schema';
 
-describe('SpawnFromDepth filter (CPU mirror of vfxPassesFilter)', () => {
+describe('PositionFromDepth filter (CPU mirror of vfxPassesFilter)', () => {
   const humanOnly = { minConfidence: 1, includeHuman: true, includeNonHuman: false };
 
   it('rejects invalid depth', () => {

@@ -38,7 +38,7 @@ const ent = (id: string, o: Partial<Entity> & { role?: RoleSpec } = {}): Entity 
   });
   return { ...e, ...rest, components: e.components };
 };
-const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 8, entities });
 const orbit = (o: JsonObject = {}) =>
   componentList([
     'orbit',

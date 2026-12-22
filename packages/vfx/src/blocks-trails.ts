@@ -6,7 +6,7 @@
  */
 import type { BlockDef } from './blocks';
 import { EMISSIVE_PARAM } from './emissive';
-import type { ResolvedNode } from './schema';
+import type { ResolvedModule } from './schema';
 import { MAX_EVENTS_PER_FRAME } from './trails';
 
 const ALLOC_STRIP: BlockDef = {
@@ -15,7 +15,9 @@ const ALLOC_STRIP: BlockDef = {
   doc:
     'Takes a strip from the free stack for the new head (attrib.z = strip id, attrib.w = event ' +
     'sequence 0). No strip left = the head is rejected (no slot is consumed). Must be the last ' +
-    'initialize node.',
+    'initialize module.',
+  reads: [],
+  writes: ['particle.attrib'],
   inputs: [],
   outputs: [],
   params: [],
@@ -53,9 +55,21 @@ const EMIT_TRAIL_EVENTS: BlockDef = {
     'GPU events: appends `rate` events per second of the head age to the event buffer (position ' +
     'back-extrapolated to the event time, head colour, strip id, sequence). The strip consumes ' +
     'them next frame. Heads without a strip emit nothing.',
+  reads: ['particle.position', 'particle.velocity', 'particle.color', 'particle.attrib'],
+  writes: ['particle.attrib'],
   inputs: [],
   outputs: [],
-  params: [{ name: 'rate', type: 'float', default: 60, min: 0, max: 1000 }],
+  params: [
+    {
+      name: 'rate',
+      doc: 'Events per second of head age.',
+      unit: '1/s',
+      type: 'float',
+      default: 60,
+      min: 0,
+      max: 1000,
+    },
+  ],
   ext: 'trails',
   wgsl: /* wgsl */ `
 fn blk_EmitTrailEvents(pt: ptr<function, Particle>, ctx: ptr<function, Ctx>, rate: f32) {
@@ -83,33 +97,95 @@ fn blk_EmitTrailEvents(pt: ptr<function, Particle>, ctx: ptr<function, Ctx>, rat
 
 const OUTPUT_STRIP: BlockDef = {
   id: 'OutputStrip',
-  stage: 'output',
+  stage: 'render',
   doc:
     'Camera-facing ribbon per strip: segment between consecutive points, width ' +
     'widthStart -> widthEnd over the point age (pow curve), alpha (1 - t)^alphaCurve, ' +
-    'additive (no depth write) or alpha blend; depth-tested against the target.',
+    'additive (no depth write) or alpha blend; depth-tested against the target. Draws the ' +
+    'strips (fed by EmitTrailEvents), not the head particles.',
+  reads: [],
+  writes: [],
   inputs: [],
   outputs: [],
   params: [
     {
       name: 'blend',
+      doc: 'alpha = premultiplied alpha blend; additive = add (no depth write).',
       type: 'enum',
       default: 'additive',
       options: ['alpha', 'additive'],
       codegen: true,
     },
-    /** Strips (ring buffers) = concurrent trails; heads without a strip are rejected. */
-    { name: 'stripCount', type: 'int', default: 512, min: 1, max: 4096, codegen: true },
-    /** Points per strip ring. */
-    { name: 'points', type: 'int', default: 32, min: 2, max: 256, codegen: true },
-    /** Event buffer capacity per frame (two buffers). */
-    { name: 'eventCapacity', type: 'int', default: 16384, min: 64, max: 1_048_576, codegen: true },
-    /** Seconds a point stays visible. */
-    { name: 'pointLife', type: 'float', default: 0.15, min: 0.001, max: 60 },
-    { name: 'widthStart', type: 'float', default: 0.025, min: 0, max: 10 },
-    { name: 'widthEnd', type: 'float', default: 0.01, min: 0, max: 10 },
-    { name: 'widthCurve', type: 'float', default: 1, min: 0.01, max: 16 },
-    { name: 'alphaCurve', type: 'float', default: 1, min: 0.01, max: 16 },
+    {
+      name: 'stripCount',
+      doc: 'Strips (ring buffers) = concurrent trails; heads without a strip are rejected.',
+      type: 'int',
+      default: 512,
+      min: 1,
+      max: 4096,
+      codegen: true,
+    },
+    {
+      name: 'points',
+      doc: 'Points per strip ring.',
+      type: 'int',
+      default: 32,
+      min: 2,
+      max: 256,
+      codegen: true,
+    },
+    {
+      name: 'eventCapacity',
+      doc: 'Event buffer capacity per frame (two buffers).',
+      type: 'int',
+      default: 16384,
+      min: 64,
+      max: 1_048_576,
+      codegen: true,
+    },
+    {
+      name: 'pointLife',
+      doc: 'Seconds a point stays visible.',
+      unit: 's',
+      type: 'float',
+      default: 0.15,
+      min: 0.001,
+      max: 60,
+    },
+    {
+      name: 'widthStart',
+      doc: 'Ribbon width at a new point.',
+      unit: 'm',
+      type: 'float',
+      default: 0.025,
+      min: 0,
+      max: 10,
+    },
+    {
+      name: 'widthEnd',
+      doc: 'Ribbon width at the end of pointLife.',
+      unit: 'm',
+      type: 'float',
+      default: 0.01,
+      min: 0,
+      max: 10,
+    },
+    {
+      name: 'widthCurve',
+      doc: 'Width easing exponent over the point age.',
+      type: 'float',
+      default: 1,
+      min: 0.01,
+      max: 16,
+    },
+    {
+      name: 'alphaCurve',
+      doc: 'Alpha = (1 - t)^alphaCurve over the point age.',
+      type: 'float',
+      default: 1,
+      min: 0.01,
+      max: 16,
+    },
     EMISSIVE_PARAM,
   ],
   ext: 'trails',
@@ -118,26 +194,38 @@ const OUTPUT_STRIP: BlockDef = {
 
 export const TRAIL_BLOCKS: readonly BlockDef[] = [ALLOC_STRIP, EMIT_TRAIL_EVENTS, OUTPUT_STRIP];
 
-export const usesTrails = (nodes: readonly ResolvedNode[]): boolean =>
-  nodes.some((n) => n.block.ext === 'trails');
+export const usesTrails = (modules: readonly ResolvedModule[]): boolean =>
+  modules.some((n) => n.block.ext === 'trails');
 
-/** Cross-node rules of the extension (AllocStrip + EmitTrailEvents + OutputStrip go together). */
+/** Cross-module rules of the extension (AllocStrip + EmitTrailEvents + OutputStrip go together). */
 export function trailsErrors(r: {
-  initialize: readonly ResolvedNode[];
-  update: readonly ResolvedNode[];
-  output: ResolvedNode;
+  initialize: readonly ResolvedModule[];
+  update: readonly ResolvedModule[];
+  render: ResolvedModule;
 }): string[] {
-  const all = [...r.initialize, ...r.update, r.output];
+  const all = [...r.initialize, ...r.update, r.render];
   if (!usesTrails(all)) return [];
   const errors: string[] = [];
-  const count = (id: string) => all.filter((n) => n.block.id === id).length;
-  if (r.output.block.id !== 'OutputStrip')
-    errors.push('nodes: AllocStrip / EmitTrailEvents need an OutputStrip output');
-  if (count('AllocStrip') !== 1) errors.push('nodes: exactly one AllocStrip node is required');
-  if (count('EmitTrailEvents') !== 1)
-    errors.push('nodes: exactly one EmitTrailEvents node is required');
+  const named = (id: string) =>
+    all.filter((n) => n.block.id === id).map((n) => `${n.stage}.${n.id}`);
+  if (r.render.block.id !== 'OutputStrip')
+    errors.push(
+      `render.${r.render.id}: AllocStrip / EmitTrailEvents need an OutputStrip render module (got ${r.render.block.id})`,
+    );
+  const alloc = named('AllocStrip');
+  const emit = named('EmitTrailEvents');
+  if (alloc.length !== 1)
+    errors.push(
+      `initialize: exactly one AllocStrip module is required (got ${alloc.join(', ') || 'none'})`,
+    );
+  if (emit.length !== 1)
+    errors.push(
+      `update: exactly one EmitTrailEvents module is required (got ${emit.join(', ') || 'none'})`,
+    );
   const last = r.initialize[r.initialize.length - 1];
-  if (count('AllocStrip') === 1 && last?.block.id !== 'AllocStrip')
-    errors.push('nodes: AllocStrip must be the last initialize node (it can reject the head)');
+  if (alloc.length === 1 && last?.block.id !== 'AllocStrip')
+    errors.push(
+      `${alloc[0]}: AllocStrip must be the last initialize module (it can reject the head)`,
+    );
   return errors;
 }

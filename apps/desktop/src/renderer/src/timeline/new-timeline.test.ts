@@ -28,7 +28,7 @@ const withDirector = (id: string, timeline: string): Entity => {
   return e;
 };
 const plain = (id: string): Entity => entityOfPreset('empty', id, id.toUpperCase(), null);
-const sceneOf = (...entities: Entity[]): Scene => ({ version: 7, entities });
+const sceneOf = (...entities: Entity[]): Scene => ({ version: 8, entities });
 
 function setup(scene: Scene, existing: string[] = []) {
   const files = new Set(existing);

@@ -43,7 +43,11 @@
  * (`rotation.ts`), kept as given (no wrap). Version-6 scenes migrate on load: the quaternion
  * becomes the principal triple (`migrate.ts`).
  */
-export const SCENE_VERSION = 7 as const;
+/*
+ * G1d (scene version 8, decision 0043 #6): VFX lanes are `particles` entities (`vfx-instances.ts`);
+ * version-7 scenes get the four lanes the app used to run as entities on load.
+ */
+export const SCENE_VERSION = 8 as const;
 
 export type Vec3 = [number, number, number];
 /** Quaternion x, y, z, w (run time only: world matrices, rigs, blending; never stored). */

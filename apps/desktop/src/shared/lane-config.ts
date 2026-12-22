@@ -1,12 +1,16 @@
-// The app's VFX lane config (pure: the editor lists the lane functions from it, the output side
-// builds the lanes from it; T411). Schema + structural parse: `@render-riff/features` (X1-5); the
-// output's VfxLayer validates the param overrides against its blocks when it builds the lanes.
-import { parseLaneConfig, type LaneConfig } from '@render-riff/features';
-import laneConfigJson from './lanes.config.json';
+// G1d (decision 0043 #6): the lanes come from the scene (one per `particles` entity that names an
+// effect file, `@render-riff/scene` `vfxInstancesOf`); the app's lane config file
+// (`lanes.config.json`) is gone. What stays is the editor's list of lane effects: the built-in
+// effects, one editable `update` function each (`vfx.<effect>.update`, shared by every entity that
+// runs the effect).
+import { LANE_EFFECTS, type LaneConfig } from '@render-riff/features';
 
-/** The checked-in lane config (lanes.config.json); invalid = error (fix the file). */
-export function appLaneConfig(json: unknown = laneConfigJson): LaneConfig {
-  const r = parseLaneConfig(json);
-  if (!r.ok) throw new Error(`shared/lanes.config.json: ${r.errors.join('; ')}`);
-  return r.config;
+const EDITOR_LANE_EFFECTS: LaneConfig = {
+  version: 2,
+  lanes: LANE_EFFECTS.map((effect) => ({ effect, params: {} })),
+};
+
+/** The built-in lane effects, in catalogue order (the output window loads their effect files; G2a-2: no lane `update` function any more). */
+export function editorLaneEffects(): LaneConfig {
+  return EDITOR_LANE_EFFECTS;
 }

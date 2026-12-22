@@ -51,7 +51,7 @@ function setup(recordOn: boolean) {
     },
   ];
   const cube: Entity = entityOfPreset('cube', 'cube', 'Cube', null);
-  const scene: Scene = { version: 7, entities: [dir, cube] };
+  const scene: Scene = { version: 8, entities: [dir, cube] };
   const store = createEditorScene('main', scene);
   const docs = createTimelineDocs({
     save: () => Promise.resolve({ rev: 1 }),

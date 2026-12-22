@@ -7,7 +7,8 @@
  *   burst(ctx.getComponent(e, 'particles'), 50); // a VFX component view
  *
  * `burst(vfx, n)` spawns n particles on the VFX lane of a VFX component (type `particles`, the
- * Particles entity's primary component; its `lane` names the output's VFX lane) on the lane's
+ * Particles entity's primary component; its `lane` names the effect file, and the entity runs
+ * its own lane of it, lane id = entity id, G1d) on the lane's
  * next simulated step, whatever its Throttle (an explicit count, as Unity's
  * `ParticleSystem.Emit`); a sleeping lane wakes for at least a second. `vfx` is an entity (a view
  * from a `ref(Entity)` prop / `findEntity` / `self.entity`, or its id: its first VFX component) or
@@ -167,7 +168,9 @@ export function burstVfx(out: VfxOutput, target: VfxTarget | null | undefined, n
     return;
   }
   if (n === 0) return;
-  out.requests.set(lane, (out.requests.get(lane) ?? 0) + n);
+  // G1d: every entity that runs an effect has its own lane, lane id = entity id
+  const id = c.entity.id;
+  out.requests.set(id, (out.requests.get(id) ?? 0) + n);
 }
 
 /** The script API over `out` (what `render-riff/vfx` exports). */

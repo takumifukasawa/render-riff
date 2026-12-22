@@ -36,7 +36,7 @@ export const projectModule = defineModule({
 });
 
 export const exampleScene: Scene = {
-  version: 7,
+  version: 8,
   entities: [
     {
       id: 'rig',

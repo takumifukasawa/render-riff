@@ -27,3 +27,6 @@ schemas
 
 # Agent screenshots / captures (capture-result skill)
 .capture-result
+
+# Local-only file excluded from git (.git/info/exclude): the user's working timeline, written by the app.
+sketches/timelines/timeline.timeline.json

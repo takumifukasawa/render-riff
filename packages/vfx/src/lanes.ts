@@ -1,3 +1,4 @@
+import type { CustomModules } from './custom-module';
 /**
  * Lanes (pure part): which effects are resident, their Throttle (0..1), the sleep rule and the
  * per-frame spawn request. The GPU side (gpu/lane-gpu.ts) only executes what
@@ -6,9 +7,9 @@
  * Config (the app's `shared/lanes.config.json`, version 2; schema + structural parse in
  * `@render-riff/features` lanes.ts):
  *   { "version": 2, "lanes": [ { "effect": "<effect id>",
- *                                "params": { "<node id>": { "<param>": value } } } ] }
- * `params` overrides node params of the built-in effect (e.g. `{"spawn": {"includeNonHuman":
- * true}}`); the result is validated like any effect. Default: one lane per built-in effect in registry order (effects/index.ts: PointCloud, Voxels, Trails). Every lane
+ *                                "params": { "<module id>": { "<param>": value } } } ] }
+ * `params` overrides module params of the built-in effect (e.g. `{"spawn": {"includeNonHuman":
+ * true}}`, `{"spawnRate": {"rate": 5000}}`); the result is validated like any effect. Default: one lane per built-in effect in registry order (effects/index.ts: PointCloud, Voxels, Trails). Every lane
  * starts at Throttle 0 (off, asleep). MIDI is not part of the lane config any more (version 1 had
  * `throttleMidiSlot`): a lane's Throttle is the param `vfx.<effect>.throttle` (lane-params.ts),
  * bound to a control slot by the host's slot -> param id targets.
@@ -20,7 +21,14 @@ import {
   type LaneConfigEntry,
 } from '@render-riff/features';
 import { BUILTIN_EFFECTS, BUILTIN_EFFECT_LIST } from './effects';
-import { resolveEffect, type EffectDef, type ResolvedEffect } from './schema';
+import { VFX_STAGES } from './blocks';
+import {
+  positionSource,
+  resolveEffect,
+  type EffectDef,
+  type EffectModule,
+  type ResolvedEffect,
+} from './schema';
 import {
   burstCount,
   clamp01,
@@ -56,19 +64,25 @@ export function parseLaneConfig(
 export function effectForLane(
   entry: LaneConfigEntry,
   effects: ReadonlyMap<string, EffectDef> = BUILTIN_EFFECTS,
+  modules: CustomModules = new Map(),
 ): ResolvedEffect {
   const base = effects.get(entry.effect);
   if (!base) throw new Error(`unknown effect ${entry.effect}`);
+  const all = VFX_STAGES.flatMap((s) => base[s]);
   for (const id of Object.keys(entry.params))
-    if (!base.nodes.some((n) => n.id === id)) throw new Error(`no node "${id}" in ${base.id}`);
+    if (!all.some((n) => n.id === id)) throw new Error(`no module "${id}" in ${base.id}`);
+  const override = (n: EffectModule): EffectModule => ({
+    ...n,
+    params: { ...(n.params ?? {}), ...(entry.params[n.id] ?? {}) },
+  });
   const def: EffectDef = {
     ...base,
-    nodes: base.nodes.map((n) => ({
-      ...n,
-      params: { ...(n.params ?? {}), ...(entry.params[n.id] ?? {}) },
-    })),
+    emitter: base.emitter.map(override),
+    initialize: base.initialize.map(override),
+    update: base.update.map(override),
+    render: base.render.map(override),
   };
-  return resolveEffect(def);
+  return resolveEffect(def, modules);
 }
 
 export interface LaneFrame {
@@ -82,13 +96,21 @@ export type LaneController = {
   readonly sleep: SleepTimer;
   readonly rate: RateAccumulator;
   readonly index: number;
-  readonly effect: ResolvedEffect;
+  /** G1d: the lane id (the scene entity that runs it; default the effect id). */
+  readonly id: string;
+  /** Replaced when a rebuilt lane swaps in (G1a `rebuildLaneVfxLayer`); the id stays. */
+  effect: ResolvedEffect;
   /** SC04b: particles requested by `burstLaneController` for the next step (on top of its own). */
   burst: number;
 };
 
-export function createLaneController(index: number, effect: ResolvedEffect): LaneController {
+export function createLaneController(
+  index: number,
+  effect: ResolvedEffect,
+  id: string = effect.def.id,
+): LaneController {
   const self: LaneController = {
+    id,
     throttleValue: 0,
     sleep: createSleepTimer(true),
     rate: createRateAccumulator(),
@@ -100,7 +122,7 @@ export function createLaneController(index: number, effect: ResolvedEffect): Lan
 }
 
 export function idLaneController(self: LaneController): string {
-  return self.effect.def.id;
+  return self.id;
 }
 
 export function throttleLaneController(self: LaneController): number {
@@ -142,15 +164,17 @@ export function frameLaneController(
     return { run: false, spawnRequest: 0 };
   }
   const cap = self.effect.def.capacity;
-  const s = self.effect.spawn.raw;
+  const s = self.effect.emitter.raw; // SpawnRate
   let n = 0;
   if (s['trigger'] === 'rate') {
     n = nextRateAccumulator(self.rate, Number(s['rate'] ?? 0), self.throttleValue, dt, cap);
   } else if (captureRefreshed) {
+    // burstCount 0 = the position source's grid (PositionFromDepth gridCols x gridRows)
+    const g = positionSource(self.effect).raw;
     const base =
       Number(s['burstCount'] ?? 0) > 0
         ? Number(s['burstCount'])
-        : Number(s['gridCols'] ?? 0) * Number(s['gridRows'] ?? 0);
+        : Number(g['gridCols'] ?? 0) * Number(g['gridRows'] ?? 0);
     n = burstCount(base, self.throttleValue, cap);
   }
   return { run: true, spawnRequest: Math.min(n + burst, cap) };

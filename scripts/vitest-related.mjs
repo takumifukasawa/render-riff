@@ -25,6 +25,8 @@ export const STRUCTURAL_TESTS = [
   `${R}/host/window-split.test.ts`,
   `${R}/host/ui-boundary.test.ts`,
   `${R}/host/x1-boundary.test.ts`,
+  // F6-4: the output core's import walker (no React / editor / window.api on the player path)
+  `${R}/host/output-core-boundary.test.ts`,
   `${R}/styles/no-backdrop-filter.test.ts`,
   `${R}/styles/raw-class-contrast.test.ts`,
   `${R}/commands/keymap.test.ts`,

@@ -57,9 +57,9 @@ import {
   SNAP_STEPS,
   getGizmoSettingsStore,
   setGizmoSettings,
-  useGizmoSettings,
   type GizmoTool,
 } from './gizmo-settings';
+import { useGizmoSettings } from './use-gizmo-settings';
 import { dropProject, leaveProjectDrop, overProjectDrop } from '../project/project-dnd';
 import { dropPoint, type ProjectDropTarget } from '../project/project-drop';
 import { useEditorSceneStore } from '../scene/use-editor-scene';

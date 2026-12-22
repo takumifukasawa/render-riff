@@ -225,3 +225,18 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 
 ## 2026-12-22 measure-budget rows c / m / o cannot open the Scene monitor
 - `scripts/measure-budget.mjs` rows c, m and o click a `monitor-scene` toolbar button that the toolbar no longer has, so they do not measure what they claim (found by F3-7; pre-existing). Fix: open the monitor through its command (`commands.run`) or the current control, and fail the row loudly when the control is missing.
+
+## 2026-12-22 Cost of the always-on compute GPU timestamps not measured
+- F3 / E2EFIX time every compute phase with timestampWrites every frame, panel open or not. F3R tried measure-budget row a with and without the timers (5 pairs) but the machine load was 16-87, so the result is noise (`docs/plans/active/f3-render-graph-view.md` perf section has the steps). Re-measure on a quiet machine (load < 4) with a temporary no-timer build; if the cost shows, time compute only while the Render Graph panel or graph.get asks.
+
+## 2026-12-22 vfx-lane-swap.spec: quad 4096 edit-to-swap asserted on a single run
+- The 60 ms limit (G1a) is checked per run; under load 10 one G1b run measured 60.3 ms. The lit (300 ms) case already asserts the median of 3. Assert the quad limits on the median too (next VFX task that touches the spec).
+
+## 2026-12-22 Old projects' vfx-<lane>/update.glsl is not migrated (G2a-2)
+- Since G2a, lane updates are module files (`vfx/<name>.glsl`, editor function `vfxModule.<name>`). A project that still has `vfx-<lane>/update.glsl` only gets a Console warning; its custom update no longer runs. The sample project was migrated by hand. Add an automatic migration (move the body into a module file named in the effect's first update module) if a real project needs it.
+
+## 2026-12-22 failure.spec "device lost with the stage-3 view open" fails inside full / task checks since G1a
+- It failed in the G1a, G1d, G2a task checks and the G2a post-merge check (load 7-16), and passed every time alone (stage4 after G2a: 9 passed twice). The case waits for the stage-3 view to be rebuilt on the new device; since G1a lanes build asynchronously, so the rebuild may take longer than the spec waits under load. Triage with the flaky-test-triage skill: log the time from device loss to the first new-device draw in a loaded run, then fix the wait (event, not timeout) or the rebuild.
+
+## 2026-12-22 G2c frame time compared only under load
+- free-particles moved to an ordinary effect lane (G2c). measure-budget row s (stage-1 view, 1M) frame span medians of 3: before 7.00 ms, after 6.20 ms, but at load 5.7-9.3 the runs spread 4.5-7.7 ms, so the +5% limit is not proven. Re-run `node scripts/measure-budget.mjs --rows s,e` at the G2c start commit and after it on a quiet machine (load < 4).

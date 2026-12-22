@@ -1,0 +1,237 @@
+/**
+ * G1c (decision 0043 #12, plan f4-node-graph P7): the pure part of the `vfx.*` API. An effect file
+ * is edited as a JSON document (doc-ops `set / insert / remove`); every candidate is checked here
+ * the same way the lanes load it (`parseEffectFile`) plus the WGSL codegen of its kernels, without
+ * a GPU, so `vfx.check` never touches the running output. `vfxBlocksInfo` is the machine-readable
+ * catalogue of modules, attributes, params and the stack constraints.
+ */
+import {
+  BLOCKS,
+  PARTICLE_MEMBERS,
+  VFX_STAGES,
+  type BlockDef,
+  type ParamDef,
+  type VfxStage,
+} from './blocks';
+import { generateLaneShaders } from './codegen';
+import type { CustomModules } from './custom-module';
+import { BUILTIN_EFFECTS } from './effects';
+import {
+  EFFECT_FILE_SUFFIX,
+  VFX_EFFECTS_DIR,
+  effectFileName,
+  parseEffectFile,
+} from './effect-file';
+import { laneParamSchema, laneParamsId } from './lane-params';
+import { PARAM_BINDS } from './param-expr';
+import {
+  VFX_MAX_CAPACITY,
+  VFX_PARAM_SLOTS,
+  VFX_SCHEMA_ID,
+  VFX_SCHEMA_VERSION,
+  resolveEffect,
+  type EffectDef,
+} from './schema';
+
+/** The text of an effect file (2-space JSON + newline, as the built-in files). */
+export function serializeEffectFile(doc: unknown): string {
+  return `${JSON.stringify(doc, null, 2)}\n`;
+}
+
+export type EffectDocCheck =
+  { ok: true; def: EffectDef; text: string } | { ok: false; errors: string[] };
+
+/**
+ * Check effect document `doc` as file `vfx/<name>.vfx.json`: the file validation the lanes run
+ * (errors `vfx/<file>: <stage>.<module>: ...`), then the WGSL codegen of its kernels (`codegen:`).
+ * Pure: no GPU, no lane.
+ */
+export function checkEffectDoc(
+  name: string,
+  doc: unknown,
+  modules: CustomModules = new Map(),
+): EffectDocCheck {
+  let file: string;
+  try {
+    file = effectFileName(name);
+  } catch (e) {
+    return {
+      ok: false,
+      errors: [`${VFX_EFFECTS_DIR}/${name}${EFFECT_FILE_SUFFIX}: ${(e as Error).message}`],
+    };
+  }
+  const text = serializeEffectFile(doc);
+  const r = parseEffectFile(file, text, undefined, modules);
+  if (!r.ok) return r;
+  try {
+    generateLaneShaders(resolveEffect(r.def, modules));
+  } catch (e) {
+    return { ok: false, errors: [`${VFX_EFFECTS_DIR}/${file}: codegen: ${(e as Error).message}`] };
+  }
+  return { ok: true, def: r.def, text };
+}
+
+/** The effect `vfx.create` writes: a copy of built-in `from` (default `pointcloud`) as `id`. */
+export function effectTemplate(id: string, from = 'pointcloud', name = id): EffectDef {
+  const base = BUILTIN_EFFECTS.get(from);
+  if (!base)
+    throw new Error(`no built-in effect "${from}" (${[...BUILTIN_EFFECTS.keys()].join(', ')})`);
+  return { ...(JSON.parse(JSON.stringify(base)) as EffectDef), id, name };
+}
+
+/** The ids of a lane's params (relative to `vfx.<lane>`): throttle + `<module id>.<param>`. */
+export function effectParamIds(def: EffectDef, modules: CustomModules = new Map()): string[] {
+  return laneParamSchema(resolveEffect(def, modules), def.id).params.map((p) => p.id);
+}
+
+/** A timeline / MIDI binding of a param id (`vfx.<lane>.<module>.<param>`). */
+export type VfxBinding = { source: string; id: string };
+
+/**
+ * The bindings that name a param of lane `lanes[i]` that effect `def` does not have (a module
+ * removed or renamed): one warning per binding, `<source>: <id> names no param of ...`.
+ */
+export function danglingVfxBindings(
+  lanes: readonly string[],
+  def: EffectDef,
+  bindings: readonly VfxBinding[],
+  /** The compiled module files / `{expr}` params of `def` (G2a / G2b). */
+  modules: CustomModules = new Map(),
+): string[] {
+  const ids = new Set(effectParamIds(def, modules));
+  const out: string[] = [];
+  for (const lane of lanes) {
+    const prefix = `${laneParamsId(lane)}.`;
+    for (const b of bindings) {
+      if (!b.id.startsWith(prefix)) continue;
+      const rel = b.id.slice(prefix.length);
+      if (ids.has(rel)) continue;
+      out.push(
+        `${b.source}: ${b.id} names no param of lane ${lane} (effect ${def.id}); the binding does nothing until a module "${rel.split('.')[0]}" with that param is back`,
+      );
+    }
+  }
+  return out;
+}
+
+export type VfxParamInfo = {
+  name: string;
+  type: ParamDef['type'];
+  doc: string;
+  unit?: string;
+  default: number | boolean | string;
+  min?: number;
+  max?: number;
+  options?: readonly string[];
+  /** Baked into the kernels: not a live lane param (changing it rebuilds the lane). */
+  codegen?: true;
+};
+
+export type VfxModuleInfo = {
+  module: string;
+  stage: VfxStage;
+  doc: string;
+  reads: readonly string[];
+  writes: readonly string[];
+  inputs: { name: string; type: string; optional: boolean }[];
+  outputs: { name: string; type: string }[];
+  params: VfxParamInfo[];
+  positionSource?: true;
+  kills?: true;
+  rejects?: true;
+};
+
+export type VfxBlocksInfo = {
+  schema: { id: string; version: number };
+  stages: readonly VfxStage[];
+  attributes: string[];
+  /** G2b: the names a `{bind}` param value takes (also usable inside `{expr}`). */
+  binds: { name: string; doc: string }[];
+  modules: VfxModuleInfo[];
+  limits: { paramSlots: number; maxCapacity: number };
+  /** Machine-readable stack rules (`rule` is a stable key; `text` says it in words). */
+  constraints: { rule: string; text: string }[];
+  /** The built-in effects `vfx.create {from}` copies. */
+  builtins: string[];
+};
+
+function paramInfo(p: ParamDef): VfxParamInfo {
+  return {
+    name: p.name,
+    type: p.type,
+    doc: p.doc,
+    ...(p.unit !== undefined ? { unit: p.unit } : {}),
+    default: p.default,
+    ...('min' in p && p.min !== undefined ? { min: p.min } : {}),
+    ...('max' in p && p.max !== undefined ? { max: p.max } : {}),
+    ...(p.type === 'enum' ? { options: p.options } : {}),
+    ...(p.codegen ? { codegen: true as const } : {}),
+  };
+}
+
+function moduleInfo(b: BlockDef): VfxModuleInfo {
+  return {
+    module: b.id,
+    stage: b.stage,
+    doc: b.doc,
+    reads: b.reads,
+    writes: b.writes,
+    inputs: b.inputs.map((i) => ({
+      name: i.name,
+      type: i.type,
+      optional: i.fallback !== undefined,
+    })),
+    outputs: b.outputs.map((o) => ({ name: o.name, type: o.type })),
+    params: b.params.map(paramInfo),
+    ...(b.positionSource ? { positionSource: true as const } : {}),
+    ...(b.kills ? { kills: true as const } : {}),
+    ...(b.rejects ? { rejects: true as const } : {}),
+  };
+}
+
+/** `vfx.blocks`: every module with its attributes, params (doc, unit, range) and the stack rules. */
+export function vfxBlocksInfo(blocks: ReadonlyMap<string, BlockDef> = BLOCKS): VfxBlocksInfo {
+  const sources = [...blocks.values()].filter((b) => b.positionSource).map((b) => b.id);
+  const kills = [...blocks.values()].filter((b) => b.kills).map((b) => b.id);
+  return {
+    schema: { id: VFX_SCHEMA_ID, version: VFX_SCHEMA_VERSION },
+    stages: VFX_STAGES,
+    attributes: PARTICLE_MEMBERS.map((m) => `particle.${m}`),
+    binds: Object.entries(PARAM_BINDS).map(([name, b]) => ({ name, doc: b.doc })),
+    modules: [...blocks.values()].map(moduleInfo),
+    limits: { paramSlots: VFX_PARAM_SLOTS, maxCapacity: VFX_MAX_CAPACITY },
+    constraints: [
+      { rule: 'emitter.count', text: 'emitter: exactly one module' },
+      { rule: 'render.count', text: 'render: exactly one module' },
+      {
+        rule: 'initialize.first.positionSource',
+        text: `initialize: the first module is a spawn position source (${sources.join(' | ')}); no other initialize module is one`,
+      },
+      { rule: 'update.kills', text: `update: exactly one kills module (${kills.join(' | ')})` },
+      {
+        rule: 'local.writtenBefore',
+        text: 'a module that reads local.<name> needs an earlier module of the same stage that writes it (same type), unless the input is optional',
+      },
+      {
+        rule: 'module.idUnique',
+        text: 'module ids are unique in the effect ([A-Za-z][A-Za-z0-9_]{0,31})',
+      },
+      { rule: 'module.stage', text: 'a module sits in the stage its catalogue entry names' },
+      {
+        rule: 'params.slots',
+        text: `the params of the initialize / update / render modules use at most ${VFX_PARAM_SLOTS} slots (one per param)`,
+      },
+      { rule: 'capacity.range', text: `capacity: an integer in [1, ${VFX_MAX_CAPACITY}]` },
+      {
+        rule: 'trails.allocStrip',
+        text: 'AllocStrip / EmitTrailEvents need an OutputStrip render module; exactly one AllocStrip, the last initialize module, and exactly one EmitTrailEvents in update',
+      },
+      {
+        rule: 'params.binding',
+        text: 'a float / int param of an initialize / update module may be {"bind": <name of binds>} or {"expr": "<GLSL float expression over particle.<member>, the particle.* binds, time, deltaTime>"}; errors name <stage>.<module>.<param>:<column>',
+      },
+      { rule: 'id.fileName', text: 'id equals the file name: vfx/<id>.vfx.json' },
+    ],
+    builtins: [...BUILTIN_EFFECTS.keys()],
+  };
+}

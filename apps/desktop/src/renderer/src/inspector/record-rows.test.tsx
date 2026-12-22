@@ -95,7 +95,7 @@ beforeEach(() => {
   root = createRoot(host);
   const cube = entityOfPreset('cube', 'cube', 'Cube', null);
   cube.transform = { ...cube.transform, t: [1, 2, 3] };
-  store = createEditorScene('main', { version: 7, entities: [directorEntity(), cube] });
+  store = createEditorScene('main', { version: 8, entities: [directorEntity(), cube] });
   sceneOps = [];
   subscribeEditorScene(store, (c) => {
     if (c.kind === 'ops' && c.layer === 'scene') sceneOps.push(...c.ops);

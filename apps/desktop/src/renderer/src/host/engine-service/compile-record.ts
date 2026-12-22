@@ -1,0 +1,208 @@
+/**
+ * F6-3 (plan f6-export, "シェーダーの表"): the output window records every compile request it
+ * sends and its result, so the export can ship the WGSL of what the output actually runs (the
+ * web player has no GLSL compiler). The engine service wraps the preload's `compile` once with
+ * `recordingCompile` and hands the wrapped function to every caller (stage-1 apply controller,
+ * SDF maps, user passes, the stage-3 runtime, VFX module / expression compiles via
+ * `stage3/vfx/module-files.ts`).
+ *
+ * Cost: nothing per frame (only compiles are recorded). Per target (`sketchPath` + fragment id)
+ * the record holds the latest attempt and the newest success: references to the request's code and
+ * the response's WGSL / map / module result, no copies. Template slots keep one success each; VFX
+ * module / expression entries (whose fragment id is a stack entry id, shared by effects) are kept
+ * per code, at most `MODULE_KEEP`. Hashing (sha256) runs only when the table is asked for.
+ */
+import { SDF_MAP_SKETCH } from '@render-riff/scene';
+import type { CompileRequest, CompileResponse } from '../../../../shared/compiler-protocol';
+import {
+  shaderKey,
+  shaderTargetOf,
+  type ExportShaders,
+  type ShaderProblem,
+  type ShaderTableEntry,
+} from '../../../../shared/export/shader-table';
+import { sanitizeFunctionFiles } from '../../../../shared/function-files';
+import {
+  VFX_MODULE_SKETCH,
+  fieldFunction,
+  freeParticlesFunction,
+  postFullPassFunction,
+  postGradeFunction,
+  sceneSurfaceFunction,
+  sdfMapFileOf,
+  vfxModuleFileOf,
+} from '../../functions/function-table';
+
+export type CompileFn = (req: CompileRequest) => Promise<CompileResponse>;
+
+/** Module / expression successes kept (distinct code); the oldest is dropped past this. */
+export const MODULE_KEEP = 256;
+
+type Success = { seq: number; req: CompileRequest; entry: Omit<ShaderTableEntry, 'kind' | 'id'> };
+type Attempt = {
+  seq: number;
+  req: CompileRequest;
+  failure: Omit<FailedProblem, 'type' | 'kind' | 'id' | 'source'> | null;
+};
+type FailedProblem = Extract<ShaderProblem, { type: 'compile-failed' }>;
+
+export type CompileRecord = {
+  seq: number;
+  /** target -> latest attempt (by send order). */
+  readonly attempts: Map<string, Attempt>;
+  /** slot target -> newest success. */
+  readonly slots: Map<string, Success>;
+  /** module target + code -> success (insertion order = age). */
+  readonly modules: Map<string, Success>;
+};
+
+export function createCompileRecord(): CompileRecord {
+  return { seq: 0, attempts: new Map(), slots: new Map(), modules: new Map() };
+}
+
+const targetOf = (req: CompileRequest) => `${req.sketchPath}\u0000${req.fragmentId}`;
+
+/** `compile` that records each request and its result in `rec` (the response is passed through). */
+export function recordingCompile(rec: CompileRecord, compile: CompileFn): CompileFn {
+  return async (req) => {
+    const seq = ++rec.seq;
+    let res: CompileResponse;
+    try {
+      res = await compile(req);
+    } catch (e) {
+      noteAttempt(rec, seq, req, {
+        message: e instanceof Error ? e.message : String(e),
+        diagnostics: [],
+      });
+      throw e;
+    }
+    noteResponse(rec, seq, req, res);
+    return res;
+  };
+}
+
+function noteAttempt(
+  rec: CompileRecord,
+  seq: number,
+  req: CompileRequest,
+  failure: Attempt['failure'],
+) {
+  const target = targetOf(req);
+  const prev = rec.attempts.get(target);
+  if (!prev || prev.seq < seq) rec.attempts.set(target, { seq, req, failure });
+}
+
+function noteResponse(rec: CompileRecord, seq: number, req: CompileRequest, res: CompileResponse) {
+  const r = res.vfxModule ?? res.result;
+  if (!r || r.ok === false || r.wgsl === null || r.diagnostics.length > 0) {
+    noteAttempt(rec, seq, req, {
+      message: res.hostError ?? r?.diagnostics[0]?.message ?? 'compile failed',
+      diagnostics: r?.diagnostics ?? [],
+    });
+    return;
+  }
+  noteAttempt(rec, seq, req, null);
+  const success: Success = {
+    seq,
+    req,
+    entry: {
+      source: req.sketchPath,
+      text: r.wgsl,
+      map: r.map,
+      ...(res.vfxModule ? { vfxModule: res.vfxModule } : {}),
+    },
+  };
+  const target = targetOf(req);
+  if (shaderTargetOf(req.fragmentId).kind === 'slot') {
+    const prev = rec.slots.get(target);
+    if (!prev || prev.seq < seq) rec.slots.set(target, success);
+    return;
+  }
+  const key = `${target}\u0000${req.code}`;
+  rec.modules.delete(key);
+  rec.modules.set(key, success);
+  if (rec.modules.size > MODULE_KEEP) {
+    const oldest = rec.modules.keys().next().value;
+    if (oldest !== undefined) rec.modules.delete(oldest);
+  }
+}
+
+/** The table of what the output runs now, and the targets whose latest compile failed. */
+export async function shaderTableOf(rec: CompileRecord): Promise<ExportShaders> {
+  const table: ExportShaders['table'] = {};
+  for (const s of [...rec.slots.values(), ...rec.modules.values()]) {
+    const { kind, id } = shaderTargetOf(s.req.fragmentId);
+    table[await shaderKey(s.req)] = { kind, id, ...s.entry };
+  }
+  const problems: ShaderProblem[] = [];
+  for (const a of [...rec.attempts.values()].sort((x, y) => x.seq - y.seq)) {
+    if (!a.failure) continue;
+    const { kind, id } = shaderTargetOf(a.req.fragmentId);
+    problems.push({ type: 'compile-failed', kind, id, source: a.req.sketchPath, ...a.failure });
+  }
+  return { table, problems };
+}
+
+const FIXED_FUNCTIONS = [
+  freeParticlesFunction(
+    () => undefined,
+    () => '',
+  ),
+  fieldFunction(''),
+  postGradeFunction(),
+  postFullPassFunction(),
+  sceneSurfaceFunction(),
+];
+
+/** `<sketch>/<file>` of function `id` (the project's function file map first), null = unknown. */
+export function functionFileOf(
+  id: string,
+  functionFiles: Readonly<Record<string, string>>,
+): string | null {
+  const sdf = sdfMapFileOf(id);
+  if (sdf) return `${SDF_MAP_SKETCH}/${sdf}`;
+  const module = vfxModuleFileOf(id);
+  if (module) return `${VFX_MODULE_SKETCH}/${module}`;
+  const fixed = FIXED_FUNCTIONS.find((f) => f.id === id);
+  if (!fixed) return null;
+  return functionFiles[id] ?? `${fixed.sketch}/${fixed.file}`;
+}
+
+/**
+ * Functions whose file on disk is not the text the output runs (`applied`: function id -> the
+ * applied text): unsaved in the output, saved but not applied, or unreadable. `read(sketch,
+ * file)` is the sketch file API's load (without a fallback: a missing file throws).
+ */
+export async function notAppliedProblems(
+  applied: ReadonlyMap<string, string>,
+  read: (sketch: string, file: string) => Promise<string>,
+  rawFunctionFiles: unknown,
+): Promise<ShaderProblem[]> {
+  const functionFiles = sanitizeFunctionFiles(rawFunctionFiles);
+  const problems: ShaderProblem[] = [];
+  for (const [functionId, text] of applied) {
+    const path = functionFileOf(functionId, functionFiles);
+    if (path === null) continue;
+    const slash = path.indexOf('/');
+    let disk: string;
+    try {
+      disk = await read(path.slice(0, slash), path.slice(slash + 1));
+    } catch (e) {
+      problems.push({
+        type: 'not-applied',
+        functionId,
+        file: path,
+        message: `${path}: cannot read (${e instanceof Error ? e.message : String(e)}); save the function`,
+      });
+      continue;
+    }
+    if (disk !== text)
+      problems.push({
+        type: 'not-applied',
+        functionId,
+        file: path,
+        message: `${path}: the file differs from the text the output runs; save and apply it`,
+      });
+  }
+  return problems;
+}

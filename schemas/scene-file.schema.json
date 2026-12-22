@@ -29,7 +29,7 @@
       "properties": {
         "version": {
           "type": "number",
-          "const": 7
+          "const": 8
         },
         "entities": {
           "type": "array",

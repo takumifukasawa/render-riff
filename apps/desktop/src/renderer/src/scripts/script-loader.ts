@@ -69,6 +69,8 @@ export type ScriptLoaderDeps = {
   registry: ModuleRegistry;
   /** Default: `import()`. */
   importUrl?: (url: string) => Promise<Record<string, unknown>>;
+  /** F6-4: the URL of a project script of generation `gen`; default the app's `rr-script:` scheme. */
+  scriptUrl?: (gen: number, path: string) => string;
   /** Default: `globalThis` (where the API objects go). */
   global?: object;
   /** RB02: default `SCRIPT_LOAD_TIMEOUT_MS`. */
@@ -183,12 +185,13 @@ export async function loadScripts(
   const diagnostics: ScriptDiagnostic[] = [];
   for (const d of begin.diagnostics) pushOnce(diagnostics, d);
   const importUrl = l.deps.importUrl ?? defaultImport;
+  const urlOf = l.deps.scriptUrl ?? scriptUrl;
   const found: LoadedComponent[] = [];
   // one at a time, in path order: a file's top-level code runs in a stable order
   for (const file of begin.files) {
     let mod: Record<string, unknown> | typeof TIMED_OUT;
     try {
-      mod = await settleWithin(importUrl(scriptUrl(begin.gen, file)), ms);
+      mod = await settleWithin(importUrl(urlOf(begin.gen, file)), ms);
     } catch (e) {
       pushOnce(diagnostics, importDiagnostic(l, file, e));
       continue;

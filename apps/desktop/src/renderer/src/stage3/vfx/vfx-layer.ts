@@ -1,53 +1,32 @@
 /**
- * Thin app adapter for @render-riff/vfx: the lane config file of the app, and the live `update`
- * editing wired to the app's compiler host (window.api.compiler -> utility WASM) through the
- * stage-1 apply controller (RevisionGate, Naga + WebGPU diagnostics back-mapped to GLSL). The
- * package only sees the injected `LiveUpdateFactory`.
+ * Thin app adapter for @render-riff/vfx: the lanes (G1d: one per scene entity). G2a: the user GLSL
+ * is custom module files inside the effect (compiled over the compiler IPC by `vfx-docs.ts` and
+ * handed over with the effect, `active-layer.ts`); there is no separate live `update` kernel.
  */
 import type { SharedResourceRegistry } from '@render-riff/gpu-pass';
 import {
-  VfxLayer,
-  type LiveUpdateFactory,
+  type VfxLayer,
   type VfxLaneStats as PackageLaneStats,
+  type VfxLaneInstance,
   createVfxLayer,
+  BUILTIN_EFFECTS,
 } from '@render-riff/vfx';
-import type { CompileRequest, CompileResponse } from '../../../../shared/compiler-protocol';
-import { VFX_UPDATE_FRAGMENT_ID } from '../../../../shared/compiler-protocol';
-import type { EditorDiagnostic } from '../../editor/diagnostics';
-import { createApplyController, type ApplyOutcome } from '../../live/apply-controller';
+import { LEGACY_VFX_LANES } from '@render-riff/scene';
 
-export type AppVfxLayer = VfxLayer<ApplyOutcome, EditorDiagnostic>;
+export type AppVfxLayer = VfxLayer;
 export type VfxLaneStats = PackageLaneStats;
 
-import { appLaneConfig } from '../../../../shared/lane-config';
+import { editorLaneEffects } from '../../../../shared/lane-config';
 
-export { appLaneConfig };
-
-/** Per-lane apply controller over the compiler IPC (fragment id `update` = vfxUpdate template). */
-export function compilerLiveUpdate(
-  compile: (req: CompileRequest) => Promise<CompileResponse>,
-  log?: Pick<Console, 'info' | 'warn'>,
-): LiveUpdateFactory<ApplyOutcome, EditorDiagnostic> {
-  return (target, onDiagnostics) =>
-    createApplyController({
-      compile,
-      applyCompute: (wgsl, rev) => target.applyCompute(wgsl, rev),
-      supersede: (rev) => target.supersede(rev),
-      onDiagnostics,
-      sketchPath: `vfx/${target.laneId}`,
-      displayPath: `sketches/vfx-${target.laneId}/update.glsl`,
-      fragmentId: VFX_UPDATE_FRAGMENT_ID,
-      log,
-    });
-}
+export { editorLaneEffects };
 
 export interface AppVfxLayerOptions {
-  /** Compiler IPC (window.api.compiler.compile); null = no live update (tests, no preload). */
-  compile: ((req: CompileRequest) => Promise<CompileResponse>) | null;
-  midiSlots?: () => ArrayLike<number>;
+  /**
+   * G1d: the lanes (one per scene entity that runs an effect; `scene-lanes.ts`). Default: the
+   * four built-in lanes the app runs before a scene arrives, lane id = effect id.
+   */
+  instances?: readonly VfxLaneInstance[];
   initialThrottle?: readonly number[];
-  /** Diagnostics of lane `laneId`'s `update` (full list of its current revision; empty clears). */
-  onDiagnostics?: (laneId: string, list: readonly EditorDiagnostic[]) => void;
   log?: Pick<Console, 'info' | 'warn'>;
   /** The view's shared-buffer registry (T308: field blocks bind `field.*`). */
   shared?: SharedResourceRegistry;
@@ -55,14 +34,13 @@ export interface AppVfxLayerOptions {
   deferred?: boolean;
 }
 
-export function createAppVfxLayer(o: AppVfxLayerOptions): AppVfxLayer {
-  return createVfxLayer<ApplyOutcome, EditorDiagnostic>({
-    config: appLaneConfig(),
+export function createAppVfxLayer(o: AppVfxLayerOptions = {}): AppVfxLayer {
+  return createVfxLayer({
+    instances:
+      o.instances ??
+      LEGACY_VFX_LANES.map((l) => ({ id: l.lane, def: BUILTIN_EFFECTS.get(l.lane)! })),
     shared: o.shared,
-    liveUpdate: o.compile ? compilerLiveUpdate(o.compile, o.log) : null,
-    midiSlots: o.midiSlots,
     initialThrottle: o.initialThrottle,
-    ...(o.onDiagnostics ? { onDiagnostics: o.onDiagnostics } : {}),
     log: o.log,
     deferred: o.deferred ?? false,
   });

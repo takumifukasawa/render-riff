@@ -112,6 +112,26 @@ describe('describeGraphRenderHost (F3-2)', () => {
     expect(s.passes.length).toBeGreaterThan(0);
   });
 
+  it('M1: a divisor-2 view counts as ran on the frame it skipped (no flicker); a stalled view does not', async () => {
+    const { f, host, view } = await setup();
+    let out = true;
+    const base = view('game');
+    addViewRenderHost(host, view('game'));
+    addViewRenderHost(
+      host,
+      view('scene', { divisor: 2, output: () => (out ? base.output() : null) }),
+    );
+    const seen: boolean[] = [];
+    for (let i = 0; i < 6; i++) {
+      f.tick();
+      seen.push(viewOf(describeGraphRenderHost(host)!, 'scene').ranLastFrame);
+    }
+    expect(seen.slice(1)).toEqual([true, true, true, true, true]);
+    out = false;
+    for (let i = 0; i < 3; i++) f.tick();
+    expect(viewOf(describeGraphRenderHost(host)!, 'scene').ranLastFrame).toBe(false);
+  });
+
   it('gives the reason per view for every pass the view does not run', async () => {
     const { f, host, view } = await setup();
     const pass = (name: string, o: Partial<rg.GraphPass> = {}): rg.GraphPass => ({

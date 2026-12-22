@@ -31,6 +31,7 @@ const patchOf = (h: Hook, id: string) =>
     id,
   );
 
+// the Sparks entity's own lane of the Trails effect (G1d: lane id = entity id)
 const trails = (h: Hook) =>
   h.page.evaluate(() => {
     const s = (
@@ -39,7 +40,7 @@ const trails = (h: Hook) =>
       }
     ).__renderRiffVfx
       ?.stats()
-      .find((x) => x.id === 'trails');
+      .find((x) => x.id === 'demo-sparks');
     return s ? { alive: s.alive ?? 0, throttle: s.throttle } : null;
   });
 

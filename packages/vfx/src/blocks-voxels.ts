@@ -11,12 +11,37 @@ const SET_LIFETIME_POW: BlockDef = {
   id: 'SetLifetimePow',
   stage: 'initialize',
   doc: 'Lifetime = mix(min, max, random^power) seconds; a high power makes most particles short-lived.',
+  reads: [],
+  writes: ['particle.velocity'],
   inputs: [],
   outputs: [],
   params: [
-    { name: 'min', type: 'float', default: 0, min: 0, max: 600 },
-    { name: 'max', type: 'float', default: 0.4, min: 0, max: 600 },
-    { name: 'power', type: 'float', default: 1, min: 0.01, max: 64 },
+    {
+      name: 'min',
+      doc: 'Shortest lifetime.',
+      unit: 's',
+      type: 'float',
+      default: 0,
+      min: 0,
+      max: 600,
+    },
+    {
+      name: 'max',
+      doc: 'Longest lifetime.',
+      unit: 's',
+      type: 'float',
+      default: 0.4,
+      min: 0,
+      max: 600,
+    },
+    {
+      name: 'power',
+      doc: 'Exponent on the random number.',
+      type: 'float',
+      default: 1,
+      min: 0.01,
+      max: 64,
+    },
   ],
   wgsl: /* wgsl */ `
 fn blk_SetLifetimePow(pt: ptr<function, Particle>, ctx: ptr<function, Ctx>, lo: f32, hi: f32,
@@ -32,9 +57,21 @@ const SNAP_TO_GRID: BlockDef = {
   doc:
     'Snaps the spawn position to the centre of its grid cell, (floor(p / cell) + 0.5) * cell ' +
     '(cell 0 = off). OutputMesh.snapCell re-snaps at draw time so drifting particles stay on the grid.',
+  reads: ['particle.position'],
+  writes: ['particle.position'],
   inputs: [],
   outputs: [],
-  params: [{ name: 'cell', type: 'float', default: 0.01, min: 0, max: 10 }],
+  params: [
+    {
+      name: 'cell',
+      doc: 'Grid cell edge (0 = off).',
+      unit: 'm',
+      type: 'float',
+      default: 0.01,
+      min: 0,
+      max: 10,
+    },
+  ],
   wgsl: /* wgsl */ `${SNAP_WGSL}
 fn blk_SnapToGrid(pt: ptr<function, Particle>, ctx: ptr<function, Ctx>, cell: f32) {
   (*pt).position = vec4f(vfxSnapToGrid((*pt).position.xyz, cell), (*pt).position.w);
@@ -42,8 +79,10 @@ fn blk_SnapToGrid(pt: ptr<function, Particle>, ctx: ptr<function, Ctx>, cell: f3
 `,
 };
 
-const CURVE_PARAMS = curveParamNames().map((name) => ({
+const CURVE_PARAMS = curveParamNames().map((name, i) => ({
   name,
+  doc: `Curve sample ${i} (t = ${i} / ${VFX_CURVE_SAMPLES - 1}).`,
+  unit: 'x',
   type: 'float' as const,
   default: 1,
   min: 0,
@@ -57,9 +96,22 @@ const SIZE_OVER_LIFE: BlockDef = {
     `Size = size x curve(age / lifetime): the curve is a ${VFX_CURVE_SAMPLES}-sample LUT ` +
     '(params k0..k7, t = i / 7, linear between samples; build it with curveParams()). ' +
     'Writes attrib.x every frame (absolute, so it does not compound).',
+  reads: ['particle.position', 'particle.velocity'],
+  writes: ['particle.attrib'],
   inputs: [],
   outputs: [],
-  params: [{ name: 'size', type: 'float', default: 0.01, min: 0, max: 10 }, ...CURVE_PARAMS],
+  params: [
+    {
+      name: 'size',
+      doc: 'Size at curve value 1.',
+      unit: 'm',
+      type: 'float',
+      default: 0.01,
+      min: 0,
+      max: 10,
+    },
+    ...CURVE_PARAMS,
+  ],
   wgsl: /* wgsl */ `
 fn blk_SizeOverLife(pt: ptr<function, Particle>, ctx: ptr<function, Ctx>, size: f32,
     ${curveParamNames()
@@ -76,17 +128,42 @@ fn blk_SizeOverLife(pt: ptr<function, Particle>, ctx: ptr<function, Ctx>, size: 
 /** Output: codegen emits the vertex / fragment shader (mesh.ts `meshRenderShader`). */
 const OUTPUT_MESH: BlockDef = {
   id: 'OutputMesh',
-  stage: 'output',
+  stage: 'render',
   doc:
     'Opaque instanced mesh per particle (depth write + test): scale = attrib.x x sizeScale, ' +
     'colour = particle colour, placeholder Lambert (fixed key light + ambient). snapCell > 0 ' +
     'snaps the drawn centre to a grid. `mesh` picks a built-in mesh (cube).',
+  reads: ['particle.position', 'particle.color', 'particle.attrib'],
+  writes: [],
   inputs: [],
   outputs: [],
   params: [
-    { name: 'mesh', type: 'enum', default: 'cube', options: MESH_IDS, codegen: true },
-    { name: 'sizeScale', type: 'float', default: 1, min: 0, max: 100 },
-    { name: 'snapCell', type: 'float', default: 0, min: 0, max: 10 },
+    {
+      name: 'mesh',
+      doc: 'Built-in mesh.',
+      type: 'enum',
+      default: 'cube',
+      options: MESH_IDS,
+      codegen: true,
+    },
+    {
+      name: 'sizeScale',
+      doc: 'Multiplier on attrib.x (size).',
+      unit: 'x',
+      type: 'float',
+      default: 1,
+      min: 0,
+      max: 100,
+    },
+    {
+      name: 'snapCell',
+      doc: 'Draw-time grid snap of the centre (0 = off).',
+      unit: 'm',
+      type: 'float',
+      default: 0,
+      min: 0,
+      max: 10,
+    },
     EMISSIVE_PARAM,
   ],
   wgsl: '',

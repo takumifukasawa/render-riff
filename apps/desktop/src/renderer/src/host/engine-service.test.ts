@@ -175,6 +175,8 @@ function setup(
     midi?: MidiSource;
     stage3Open?: boolean;
     sketch?: PreloadApi['sketch'];
+    gpu?: GPU;
+    acquireDevice?: boolean;
   } = {},
 ) {
   const { client, endpoint } = createInProcessTransport({
@@ -194,7 +196,7 @@ function setup(
     timing: { convertMs: 1, utilityRoundTripMs: 2, ipcRoundTripMs: 3 },
     wasmLoads: 1,
   }));
-  const host = createRenderHost({ gpu: undefined });
+  const host = createRenderHost({ gpu: o.gpu });
   if (o.ok) {
     e.raw.applyCompute.mockResolvedValue({
       kind: 'compute',
@@ -219,6 +221,7 @@ function setup(
     sessionValues: o.sessionValues,
     setInterval: (cb) => void (hudTick = cb),
     midi: o.midi ?? defaultMidi.source,
+    acquireDevice: o.acquireDevice,
     openMonitor: (name, mo) => {
       const f = fakeMonitor(name, mo.onClosed);
       monitors.push(f);
@@ -360,18 +363,17 @@ describe('engine service (engine side of the protocol)', () => {
     expect(s.e.raw.stop).toHaveBeenCalled();
   });
 
-  it('function.apply: lane / field edits are queued while the stage-3 view is closed', async () => {
+  it('function.apply: field / module edits are queued while the stage-3 view is closed; lane updates are gone (G2a-2)', async () => {
     const s = setup();
-    const lane = await s.client.request('function.apply', {
-      id: 'vfx.pointcloud.update',
+    // G2a-2: a module file applies through the effect documents (none in this window yet)
+    const mod = await s.client.request('function.apply', {
+      id: 'vfxModule.pointcloudUpdate',
       text: '//',
     });
-    expect(lane).toEqual({
-      id: 'vfx.pointcloud.update',
-      revision: null,
-      status: 'queued',
-      diagnostics: null,
-    });
+    expect(mod.status).toBe('queued');
+    await expect(
+      s.client.request('function.apply', { id: 'vfx.pointcloud.update', text: '//' }),
+    ).rejects.toThrow(/unknown function/);
     const field = await s.client.request('function.apply', { id: 'field.fieldUpdate', text: '//' });
     expect(field.status).toBe('queued');
     await expect(s.client.request('function.apply', { id: 'nope', text: '' })).rejects.toThrow(
@@ -392,6 +394,25 @@ describe('engine service (engine side of the protocol)', () => {
     expect(r.diagnostics![0]!.message).toContain('utility crashed');
     // diagnostics were also announced as an event, before the reply
     expect(s.events.some((e) => e.type === 'function.diagnostics')).toBe(true);
+  });
+
+  it('F6-3: export.shaders reports the stage-1 compile the output sent (failed here: host error)', async () => {
+    const s = setup();
+    expect(await s.client.request('export.shaders', {})).toEqual({ table: {}, problems: [] });
+    await s.client.request('function.apply', {
+      id: 'free-particles.acceleration',
+      text: 'vec3 acceleration(vec3 p, vec3 v, float t) { return vec3(0.0); }',
+    });
+    const r = await s.client.request('export.shaders', {});
+    expect(r.table).toEqual({});
+    expect(r.problems).toEqual([
+      expect.objectContaining({
+        type: 'compile-failed',
+        kind: 'slot',
+        id: 'acceleration',
+        message: 'utility crashed',
+      }),
+    ]);
   });
 
   it('the output-side MIDI slots fill the mirror the Engine reads', async () => {
@@ -812,6 +833,31 @@ describe('engine service (engine side of the protocol)', () => {
   });
 });
 
+describe('engine service device acquisition (F6-4)', () => {
+  const fakeGpu = () => {
+    const requestAdapter = vi.fn(async () => null);
+    return { gpu: { requestAdapter } as unknown as GPU, requestAdapter };
+  };
+
+  it('acquireDevice: the service asks the render host for the device at start', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const f = fakeGpu();
+    setup({ gpu: f.gpu, acquireDevice: true });
+    await vi.waitFor(() => expect(f.requestAdapter).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('[engine] no GPU device')),
+    );
+    warn.mockRestore();
+  });
+
+  it('default: the device is left to the stage-1 canvas (no request at start)', async () => {
+    const f = fakeGpu();
+    setup({ gpu: f.gpu });
+    await Promise.resolve();
+    expect(f.requestAdapter).not.toHaveBeenCalled();
+  });
+});
+
 describe('engine service last-good restore (R401)', () => {
   const ACCEL = 'free-particles.acceleration';
   /** A last-good API whose load resolves when the test says so; saves are recorded. */
@@ -990,7 +1036,7 @@ describe('engine service last-good restore (R401)', () => {
   const sdfScene = {
     name: 'main',
     scene: {
-      version: 7 as const,
+      version: 8 as const,
       entities: [
         testEntity({
           id: 's1',
@@ -1100,7 +1146,7 @@ describe('engine service last-good restore (R401)', () => {
       name: 'main',
       seq: 0,
       scene: renamed as never,
-      runtime: { version: 7, entities: [] } as never,
+      runtime: { version: 8, entities: [] } as never,
     });
     await tick();
     await s.client.request('sdf.rename', { from: 'sphere.glsl', to: 'ball.glsl' });
@@ -1146,7 +1192,7 @@ describe('engine service scene mirror (SC01)', () => {
     data: { color: [1, 0, 0] },
     components: [],
   });
-  const scene = (...entities: unknown[]) => ({ version: 7, entities }) as never;
+  const scene = (...entities: unknown[]) => ({ version: 8, entities }) as never;
 
   it('mirrors snapshots and op batches; a gap asks for a resync', async () => {
     const s = setup();
@@ -1376,8 +1422,8 @@ describe('engine service session values (P403)', () => {
       type: 'sceneDoc.snapshot',
       name,
       seq: 0,
-      scene: { version: 7, entities: [] },
-      runtime: { version: 7, entities: [] },
+      scene: { version: 8, entities: [] },
+      runtime: { version: 8, entities: [] },
     }) as never;
   const api = (stored: Record<string, unknown>) => {
     const save = vi.fn(async (...a: [Record<string, unknown>]) => void a);
@@ -1447,7 +1493,7 @@ describe('engine service Restart (C403)', () => {
     roleSpec('postProcess', undefined, postProcessData({ 'bloom.intensity': 2.5 })),
   );
   const cube = ent('c1', roleSpec('mesh', 'cube', { color: [1, 0, 0] }));
-  const doc = { version: 7, entities: [volume, cube] };
+  const doc = { version: 8, entities: [volume, cube] };
   const api = () => {
     const save = vi.fn(async (...a: [Record<string, unknown>]) => void a);
     return { save, api: { load: vi.fn(async () => ({})), save } as never };
@@ -1463,7 +1509,7 @@ describe('engine service Restart (C403)', () => {
       name: 'main',
       seq: 0,
       scene: doc as never,
-      runtime: { version: 7, entities: [] },
+      runtime: { version: 8, entities: [] },
     });
     await tick();
     expect(s.host.post.values()['bloom.intensity']).toBe(2.5);
@@ -1514,8 +1560,8 @@ describe('engine service Restart (C403)', () => {
       type: 'sceneDoc.snapshot',
       name: 'main',
       seq: 0,
-      scene: { version: 7, entities: [cube] } as never,
-      runtime: { version: 7, entities: [] },
+      scene: { version: 8, entities: [cube] } as never,
+      runtime: { version: 8, entities: [] },
     });
     await tick();
     const start = s.host.post.values();
@@ -1535,8 +1581,8 @@ describe('engine service Restart (C403)', () => {
         type: 'sceneDoc.snapshot',
         name,
         seq: 0,
-        scene: { version: 7, entities } as never,
-        runtime: { version: 7, entities: [] },
+        scene: { version: 8, entities } as never,
+        runtime: { version: 8, entities: [] },
       });
     snap('main', [volume, cube]);
     await tick();
@@ -1552,8 +1598,8 @@ describe('engine service Restart (C403)', () => {
       type: 'sceneDoc.snapshot',
       name: 'second',
       seq: 0,
-      scene: { version: 7, entities: [cube] } as never,
-      runtime: { version: 7, entities: [] },
+      scene: { version: 8, entities: [cube] } as never,
+      runtime: { version: 8, entities: [] },
     });
     await tick();
     const start = ref.host.post.values();
@@ -1583,7 +1629,7 @@ describe('engine service Play / Stop (P404)', () => {
     name: 'main',
     seq: 0,
     scene: {
-      version: 7,
+      version: 8,
       entities: [
         testEntity({
           id: 'c1',
@@ -1597,7 +1643,7 @@ describe('engine service Play / Stop (P404)', () => {
         }),
       ],
     } as never,
-    runtime: { version: 7 as const, entities: [] },
+    runtime: { version: 8 as const, entities: [] },
   });
 
   it('starts in Edit; play.set mirrors the editor and runs the restart path when asked', async () => {

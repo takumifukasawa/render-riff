@@ -30,7 +30,7 @@ const DIRECTOR: { bindings?: unknown; [k: string]: unknown } = {
 
 function scene(): Scene {
   return {
-    version: 7,
+    version: 8,
     entities: [
       testEntity({ id: 'cube', name: 'Cube', transform: { t: [1, 2, 3] } }),
       testEntity({

@@ -2,8 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import { forEachDiagnostic, setDiagnostics } from '@codemirror/lint';
+import { fromCompilerDiagnostic } from '../functions/diagnostics';
 import {
-  fromCompilerDiagnostic,
   isCompilerUnavailable,
   splitDiagnostics,
   splitWgsl,

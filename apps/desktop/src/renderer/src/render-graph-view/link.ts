@@ -6,7 +6,12 @@
  */
 import { openPassFrameDebugger, type FrameDebuggerStore } from '../frame-debugger/store';
 import type { PassRow } from './model';
-import { setNoticeRenderGraph, type RenderGraphStore } from './store';
+import { describeRenderGraph, setNoticeRenderGraph, type RenderGraphStore } from './store';
+
+/** A link capture older than this is taken again (the scene may have changed since). */
+export const LINK_CAPTURE_STALE_MS = 2000;
+/** The graph text at the capture each Frame Debugger store last made for a link. */
+const linkedGraph = new WeakMap<FrameDebuggerStore, string | null>();
 
 /** The view the Frame Debugger captures: `game` (the output picture), else the first view. */
 export const FRAME_DEBUGGER_VIEW = 'game';
@@ -31,9 +36,10 @@ export function frameDebuggerLink(row: PassRow, views: readonly string[]): LinkS
 export type OpenInFrameDebuggerResult = { pass: string; ok: boolean; message: string | null };
 
 /**
- * Show the Frame Debugger, capture if needed, select `pass`. A pass the shown graph says the
- * game view does not run is refused without a capture; an unknown graph (panel never opened)
- * just tries and lets the capture decide.
+ * Show the Frame Debugger, capture if needed, select `pass`. The graph is described once first (F3R M2).
+ * A pass the graph says the game view does not run is refused without a capture; an unknown
+ * graph just tries and lets the capture decide. A capture older than `LINK_CAPTURE_STALE_MS`, or
+ * one made before the graph changed, is taken again (F3R L1).
  */
 export async function openInFrameDebugger(
   rg: RenderGraphStore,
@@ -41,6 +47,8 @@ export async function openInFrameDebugger(
   pass: string,
   showFrameDebugger: () => void,
 ): Promise<OpenInFrameDebuggerResult> {
+  // the panel does not describe while hidden: refresh once so the decision uses the current graph
+  await describeRenderGraph(rg);
   const p = rg.state.json?.passes.find((x) => x.name === pass);
   const viewNames = rg.state.json?.views.map((v) => v.name) ?? [];
   const name = captureViewName(viewNames);
@@ -52,7 +60,10 @@ export async function openInFrameDebugger(
     message = `Pass "${pass}" is not run by the ${name} view, which is the only view the Frame Debugger captures.`;
   if (message === null) {
     showFrameDebugger();
-    const r = await openPassFrameDebugger(fd, pass);
+    const graphText = rg.lastText;
+    const changed = linkedGraph.has(fd) && linkedGraph.get(fd) !== graphText;
+    const r = await openPassFrameDebugger(fd, pass, changed ? 0 : LINK_CAPTURE_STALE_MS);
+    linkedGraph.set(fd, graphText);
     if (!r.ok) message = r.message;
   }
   setNoticeRenderGraph(rg, message);

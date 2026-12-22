@@ -1,5 +1,5 @@
 import { watch, type FSWatcher } from 'node:fs';
-import { lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { MAX_CODE_BYTES } from '../shared/ipc-validation';
 import { assertRealInside, projectPath } from './project-root';
@@ -55,8 +55,8 @@ vec3 acceleration(vec3 position, vec3 velocity, float time) {
 `;
 
 const NAME_RE = /^[A-Za-z0-9_-]+$/;
-/** A sketch directory holds one file per editable function (T309); this is what a file may be named. */
-export const SKETCH_FILE_RE = /^[A-Za-z0-9_-]{1,64}\.(glsl|cube)$/;
+/** A sketch directory holds one file per editable function (T309); this is what a file may be named. G0d: `vfx/<id>.vfx.json` effect files are read (and copied from the built-in when missing) through the same load. */
+export const SKETCH_FILE_RE = /^[A-Za-z0-9_-]{1,64}\.(glsl|cube|vfx\.json)$/;
 
 interface WatchEntry {
   watcher: FSWatcher;
@@ -72,7 +72,7 @@ export interface SketchChange {
 }
 /**
  * Reads/writes `<root>/<name>/<file>` (default file `acceleration.glsl`; a sketch directory may hold
- * one file per editable function, e.g. `vfx-pointcloud/update.glsl`) and reports external edits.
+ * one file per editable function, e.g. `field/fieldUpdate.glsl` or a VFX module file `vfx/pointcloudUpdate.glsl`) and reports external edits.
  * Echo suppression: a change event is reported only if the file content differs from the
  * last content this service loaded or wrote.
  */
@@ -138,6 +138,23 @@ export async function loadSketchFiles(
   }
   self.lastKnown.set(keySketchFiles(self, name, file), text);
   return text;
+}
+
+/**
+ * G1c: the file names of sketch folder `name` a sketch file may have (`<n>.glsl`, `.cube`,
+ * `.vfx.json`), sorted; [] when the folder does not exist.
+ */
+export async function listSketchFiles(self: SketchFiles, name: string): Promise<string[]> {
+  const dir = dirSketchFiles(self, name);
+  let names: string[];
+  try {
+    await assertRealInside(self.root, dir);
+    names = await readdir(dir);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw e;
+  }
+  return names.filter((f) => SKETCH_FILE_RE.test(f)).sort();
 }
 
 /** Writes to the same file are serialized so concurrent saves cannot interleave. */

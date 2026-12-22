@@ -1,0 +1,57 @@
+/**
+ * G1c: the output window's effect documents (`vfx-docs.ts`) wired to the app: the sketch file API
+ * (read / write / list `vfx/`), the running stage-3 lanes (`active-layer.ts`), the MIDI targets
+ * and timeline param tracks (for dangling-binding warnings), and main's file watcher (an effect
+ * file changed outside the app rebuilds the lanes that run it).
+ */
+import { VFX_EFFECTS_DIR, type VfxBinding } from '@render-riff/vfx';
+import type { TimelineFileEntry } from '../../../../shared/timeline-files';
+import type { SketchApi } from '../../../../shared/preload-api';
+import { DEFAULT_MIDI_TARGETS } from '../../midi/targets';
+import { effectLaneIds, rebuildEffectLanes } from './active-layer';
+import { effectModulesLoader } from './module-files';
+import { createVfxDocs, vfxFileChanged, type VfxDocs } from './vfx-docs';
+
+let docs: VfxDocs | null = null;
+
+/** The bindings of params: MIDI slots and the param tracks of the timeline files. */
+export function vfxBindingsOf(
+  midi: readonly (string | null)[],
+  timelines: Iterable<TimelineFileEntry>,
+): VfxBinding[] {
+  const out: VfxBinding[] = [];
+  midi.forEach((id, slot) => {
+    if (id !== null) out.push({ source: `MIDI slot ${slot}`, id });
+  });
+  for (const f of timelines) {
+    if (f.status !== 'ok') continue;
+    for (const t of f.timeline.tracks)
+      if (t.kind === 'param') out.push({ source: `timeline ${f.name} track ${t.id}`, id: t.param });
+  }
+  return out;
+}
+
+/** Create the output window's documents (once) and follow outside changes of effect files. */
+export function bootVfxDocs(
+  sketch: SketchApi | undefined,
+  timelines: () => Iterable<TimelineFileEntry>,
+): VfxDocs | null {
+  if (docs || !sketch) return docs;
+  const self = createVfxDocs({
+    sketch,
+    rebuild: (id, def, modules) => rebuildEffectLanes(id, def, undefined, modules),
+    loadModules: effectModulesLoader(sketch.load.bind(sketch)),
+    lanesOf: effectLaneIds,
+    bindings: () => vfxBindingsOf(DEFAULT_MIDI_TARGETS, timelines()),
+    log: (level, msg) => (level === 'warn' ? console.warn(msg) : console.info(msg)),
+  });
+  sketch.onExternalChange((c) => {
+    if (c.name === VFX_EFFECTS_DIR && c.file) void vfxFileChanged(self, c.file, c.text);
+  });
+  docs = self;
+  return docs;
+}
+
+export function getVfxDocs(): VfxDocs | null {
+  return docs;
+}

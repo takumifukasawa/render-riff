@@ -25,8 +25,8 @@
  *                                     o.width x o.height, frames run one at a time (submit ->
  *                                     onSubmittedWorkDone wall ms), alternating blocks with the
  *                                     defaults (bloom + ACES) and with bloom off + tonemap none
- *   graph.vfxModuleProbe(spec)         G-S1 spike: custom GLSL module between two VFX blocks (GPU)
- *   graph.vfxLaneSwapProbe(spec)       G-S2 spike: a VFX lane rebuilt async and swapped by revision
+ *   graph.vfxModuleProbe(spec)         G2a: a lane post kernel with / without a custom module (GPU)
+ *   graph.vfxLaneSwapProbe(spec)       G1a: a VFX lane rebuilt (rebuildLaneVfxLayer) under a rAF loop
  *   graph.gbufferTiming(o)            T414: GPU ms of a full-screen G-buffer write + lighting
  *                                     read per candidate layout (gbuffer-probe.ts)
  *   graph.postProbe(spec)             T407 (A2, A3): a 256x144 host graph (declareHostGraph) with
@@ -191,9 +191,9 @@ export interface GraphTestHook {
   postTiming(o: PostTimingOptions): Promise<PostTimingResult>;
   /** T414: G-buffer write + lighting read GPU ms per candidate layout (gbuffer-probe.ts). */
   gbufferTiming(o: GBufferTimingOptions): Promise<GBufferTimingRow[]>;
-  /** G-S1 spike: a custom GLSL module between two built-in VFX blocks on the GPU (vfx-module-probe.ts). */
+  /** G2a: a lane post kernel with a custom module vs without it on the GPU (vfx-module-probe.ts). */
   vfxModuleProbe(spec: VfxModuleProbeSpec): Promise<VfxModuleProbeResult>;
-  /** G-S2 spike: a lane rebuilt off the frame path, swapped by revision (vfx-lane-swap-probe.ts). */
+  /** G1a: a lane rebuilt through rebuildLaneVfxLayer while frames run (vfx-lane-swap-probe.ts). */
   vfxLaneSwapProbe(spec: VfxLaneSwapProbeSpec): Promise<VfxLaneSwapProbeResult>;
   sample(
     view: string,

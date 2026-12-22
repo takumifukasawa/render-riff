@@ -30,3 +30,4 @@ export * from './checks';
 export * from './cameras';
 export * from './timeline-director';
 export * from './post-process';
+export * from './vfx-instances';

@@ -368,7 +368,7 @@ export type RenderHost = {
   readonly pendingPasses: Array<{ pass: GraphPass; at: InsertAt }>;
   readonly views: HostView[];
   /** Per-view rate (TimeSkipper fed with the rendered frames' timestamps) + executed frames. */
-  readonly viewRates: Map<HostView, { skipper: TimeSkipper; frames: number }>;
+  readonly viewRates: Map<HostView, { skipper: TimeSkipper; frames: number; lastRanIndex: number }>;
   lastViews: View[];
   /**
    * F3: the graph view each registered view ran with last (one `Map.set` per ran view per frame;
@@ -443,7 +443,7 @@ export function createRenderHost(o: RenderHostOptions = {}): RenderHost {
     graph_: null,
     pendingPasses: [],
     views: [],
-    viewRates: new Map<HostView, { skipper: TimeSkipper; frames: number }>(),
+    viewRates: new Map<HostView, { skipper: TimeSkipper; frames: number; lastRanIndex: number }>(),
     lastViews: [],
     lastViewByName: new Map(),
     dynResOn: false,
@@ -833,7 +833,11 @@ export function addPassRenderHost(
 export function addViewRenderHost(self: RenderHost, v: HostView): () => void {
   if (self.views.some((x) => x.name === v.name)) throw new Error(`duplicate view ${v.name}`);
   self.views.push(v);
-  self.viewRates.set(v, { skipper: createTimeSkipper({ divisor: v.divisor ?? 1 }), frames: 0 });
+  self.viewRates.set(v, {
+    skipper: createTimeSkipper({ divisor: v.divisor ?? 1 }),
+    frames: 0,
+    lastRanIndex: -Infinity,
+  });
   return () => {
     const i = self.views.indexOf(v);
     if (i < 0) return;
@@ -978,7 +982,9 @@ function renderGraphRenderHost(self: RenderHost, f: HostFrame): void {
           : { [GRAPH_OUTPUT]: output },
       });
       ran.push(v);
-      self.viewRates.get(v)!.frames++;
+      const rate = self.viewRates.get(v)!;
+      rate.frames++;
+      rate.lastRanIndex = f.index;
     } catch (e) {
       self.log.error(`[host] view ${v.name} failed`, e);
     }

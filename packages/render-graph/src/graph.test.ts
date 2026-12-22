@@ -561,6 +561,17 @@ describe('compute GPU timers (F3-1, Q-F38 b)', () => {
     expect(enc.log.calls.filter((c) => c === MARKER)).toHaveLength(2);
   });
 
+  it('writes no marker for a pass without encode (G1d: extra markers skew Apple stamps)', () => {
+    const { g } = build(['timestamp-query'], false);
+    const prepared: string[] = [];
+    addGraphPass(g, { name: 'sync', queue: 'opaque', prepare: () => void prepared.push('sync') });
+    const enc = fakeEncoder();
+    executeGraph(g, enc, [game], frame);
+    expect(prepared).toEqual(['sync']);
+    expect(g.timers_!.due).toEqual([null, 'game/draw']);
+    expect(enc.log.calls.filter((c) => c === MARKER)).toHaveLength(2);
+  });
+
   it('writes no timestamp without timestamp-query', () => {
     const { g } = build([], true);
     const enc = fakeEncoder();

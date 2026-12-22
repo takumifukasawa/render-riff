@@ -72,6 +72,8 @@ export interface SketchApi {
    * loads the lane / field sources from these files).
    */
   functionFiles(): Promise<FunctionFiles>;
+  /** G1c: the file names in `<project>/<name>/` (sketch files only, sorted; [] when absent). */
+  list(name: string): Promise<string[]>;
   save(name: string, text: string, file?: string): Promise<void>;
   /**
    * Fires when a loaded file changes on disk outside this app (`file` is absent for the default

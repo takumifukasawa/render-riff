@@ -1,0 +1,51 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from 'vitest';
+import { showNoWebGpu } from './no-webgpu';
+import { showStartScreen } from './start-screen';
+import { createStatusView } from './status-view';
+
+const quiet = () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+};
+
+describe('status view (DOM)', () => {
+  it('no WebGPU: the page shows the requirement, not a black canvas', () => {
+    quiet();
+    const root = document.createElement('div');
+    showNoWebGpu(createStatusView(root), { kind: 'no-webgpu' });
+    expect(root.querySelector('[role=alert]')?.textContent).toMatch(/needs WebGPU/);
+  });
+  it('corner lines: once per text, the newest kept', () => {
+    quiet();
+    const root = document.createElement('div');
+    const v = createStatusView(root);
+    v.fail({ kind: 'audio', file: 'audio/a.ogg', reason: 'x' });
+    v.fail({ kind: 'audio', file: 'audio/a.ogg', reason: 'x' });
+    for (let i = 0; i < 8; i++) v.line(`l${i}`);
+    expect(v.lines()).toEqual(['l2', 'l3', 'l4', 'l5', 'l6', 'l7']);
+    expect(root.querySelector('[role=status]')?.children).toHaveLength(6);
+    expect(v.fatalText()).toBeNull();
+  });
+  it('fatal rows cover the page', () => {
+    quiet();
+    const root = document.createElement('div');
+    const v = createStatusView(root);
+    v.fail({ kind: 'device-lost', recovered: false, message: 'reset' });
+    expect(v.fatalText()).toMatch(/Reload/);
+  });
+});
+
+describe('start screen (provisional Q-F66)', () => {
+  it('starts once on click and goes away', () => {
+    const root = document.createElement('div');
+    const start = vi.fn();
+    showStartScreen(root, 'main', start);
+    const b = root.querySelector('button')!;
+    expect(b.textContent).toMatch(/main.*click to start/);
+    b.click();
+    b.click();
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(root.querySelector('button')).toBeNull();
+  });
+});

@@ -15,8 +15,6 @@ pub mod fragment_template;
 pub mod span_json;
 pub mod template;
 pub mod vfx_module;
-pub mod vfx_module_spike;
-pub mod vfx_template;
 
 use std::ops::Range;
 

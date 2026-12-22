@@ -153,6 +153,7 @@ export function Select(p: SelectProps) {
                 aria-selected={i === selected}
                 aria-disabled={o.disabled || undefined}
                 data-active={i === active || undefined}
+                data-separator={o.separatorBefore && i > 0 ? 'true' : undefined}
                 data-testid={p.testId ? `${p.testId}-option-${o.value}` : undefined}
                 className="rr-option"
                 onMouseMove={() => !o.disabled && i !== active && setActive(i)}

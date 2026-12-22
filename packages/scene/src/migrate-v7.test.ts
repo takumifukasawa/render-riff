@@ -4,7 +4,13 @@
  * the validation says about a quaternion in a v7 scene.
  */
 import { describe, expect, it } from 'vitest';
-import { asV5Entity, asV6Entity, DEFAULT_SCENE_V1, legacyDefaultScene } from './fixtures-v1';
+import {
+  asV5Entity,
+  asV6Entity,
+  beforeVfxLanes,
+  DEFAULT_SCENE_V1,
+  legacyDefaultScene,
+} from './fixtures-v1';
 import {
   applySceneOps,
   createCoreRegistry,
@@ -81,8 +87,9 @@ describe('migration v6 -> v7 (V605)', () => {
 describe('round trip: v1..v6 to the same v7 scene (V605, decision 0024 C)', () => {
   it('the legacy default scene written in each older version reads to the same v7 scene', () => {
     const want = legacyDefaultScene();
-    const asV6 = want.entities.map(asV6Entity);
-    const asV5 = want.entities.map(asV5Entity);
+    const old = beforeVfxLanes(want.entities);
+    const asV6 = old.map(asV6Entity);
+    const asV5 = old.map(asV5Entity);
     const v4Entities: Record<string, unknown>[] = asV5.map((e) => ({
       ...e,
       components: Object.fromEntries(
@@ -96,6 +103,7 @@ describe('round trip: v1..v6 to the same v7 scene (V605, decision 0024 C)', () =
       [4, { version: 4, entities: v4Entities }],
       [5, { version: 5, entities: asV5 }],
       [6, { version: 6, entities: asV6 }],
+      [7, { version: 7, entities: old }], // G1d: v7 -> v8 appends the VFX lane entities
     ] as const) {
       const r = readScene(scene);
       expect(r, `v${version}`).toEqual({ ok: true, scene: want, migratedFrom: version });
@@ -107,7 +115,7 @@ describe('round trip: v1..v6 to the same v7 scene (V605, decision 0024 C)', () =
 
 describe('a quaternion in a v7 scene (V605)', () => {
   const scene = (r: unknown): Scene =>
-    ({ version: 7, entities: [v6Entity('a', r)] }) as unknown as Scene;
+    ({ version: 8, entities: [v6Entity('a', r)] }) as unknown as Scene;
   it('validation names the conversion; degrees are kept as given (no wrap)', () => {
     const q = validateScene(scene([0, 0, 0, 1]));
     expect(q.ok).toBe(false);

@@ -11,7 +11,6 @@ output, sent as scene setting `gizmos`) and this tab's transform gizmo overlay. 
  * (V402): the View Mode and Show Flags menus, sent as scene settings too (Scene view only). An
  * unknown version or a bad value falls back to the default. Plain data + functions.
  */
-import { useSyncExternalStore } from 'react';
 import type { StorageLike } from '../inspector/inspector-state';
 import {
   DEFAULT_SHOW_FLAGS,
@@ -146,13 +145,4 @@ export function getGizmoSettingsStore(): GizmoSettingsStore {
     appStore = createGizmoSettingsStore(storage);
   }
   return appStore;
-}
-
-export function useGizmoSettings(
-  store: GizmoSettingsStore = getGizmoSettingsStore(),
-): GizmoSettings {
-  return useSyncExternalStore(
-    (cb) => subscribeGizmoSettings(store, cb),
-    () => store.state,
-  );
 }

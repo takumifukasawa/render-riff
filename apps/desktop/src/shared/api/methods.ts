@@ -16,6 +16,7 @@ import { PROJECT_API_METHODS } from './methods-project';
 import type { ApiMethodSpec } from './protocol';
 import { SCRIPTS_API_METHODS } from './methods-scripts';
 import { TIMELINE_API_METHODS } from './methods-timeline';
+import { VFX_API_METHODS } from './methods-vfx';
 
 export const API_METHOD_MODULES: readonly (readonly ApiMethodSpec[])[] = [
   CORE_API_METHODS,
@@ -26,6 +27,7 @@ export const API_METHOD_MODULES: readonly (readonly ApiMethodSpec[])[] = [
   SCRIPTS_API_METHODS,
   TIMELINE_API_METHODS,
   GRAPH_API_METHODS,
+  VFX_API_METHODS,
 ];
 
 export const API_METHODS: readonly ApiMethodSpec[] = API_METHOD_MODULES.flat();

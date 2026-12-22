@@ -15,7 +15,7 @@
  * lane's `emissive` above 1 adds glow), lit by the host's light entities.
  */
 import { GBUFFER_WGSL } from '@render-riff/gpu-pass';
-import type { ResolvedNode } from './schema';
+import type { ResolvedModule } from './schema';
 
 export type Vec3 = readonly [number, number, number];
 
@@ -206,7 +206,7 @@ var<private> MESH_NRM = array<vec3f, ${mesh.normals.length}>(${mesh.normals.map(
  * Full render module of an `OutputMesh` node. `base` = the lane's common declarations (structs,
  * Camera, bindings, `P()`), from codegen.ts.
  */
-export function meshRenderShader(base: string, out: ResolvedNode): string {
+export function meshRenderShader(base: string, out: ResolvedModule): string {
   const mesh = MESHES.get(String(out.raw['mesh'])) ?? CUBE_MESH;
   return `${base}
 ${SNAP_WGSL}
@@ -240,7 +240,7 @@ export const LIT_MESH_METALLIC = 0;
  * `gbufferLit`). Albedo = the particle colour; `emissive` (default 1) above 1 adds
  * colour x (emissive - 1) as glow; velocity from the camera's previous viewProj.
  */
-export function meshRenderShaderLit(base: string, out: ResolvedNode): string {
+export function meshRenderShaderLit(base: string, out: ResolvedModule): string {
   const mesh = MESHES.get(String(out.raw['mesh'])) ?? CUBE_MESH;
   return `${base}
 ${SNAP_WGSL}

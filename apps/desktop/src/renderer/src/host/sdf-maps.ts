@@ -35,7 +35,7 @@ import {
 } from '../../../shared/compiler-protocol';
 import type { SketchApi } from '../../../shared/preload-api';
 import type { EditorDiagnostic } from '../editor/diagnostics';
-import { sdfMapFileOf, sdfMapFunctionId } from '../editor/functions/app-functions';
+import { sdfMapFileOf, sdfMapFunctionId } from '../functions/function-table';
 import {
   createApplyController,
   type ApplyController,

@@ -11,6 +11,7 @@ import {
   type SketchChange,
   createSketchFiles,
   disposeSketchFiles,
+  listSketchFiles,
   loadSketchFiles,
   watchSketchFiles,
   saveSketchFiles,
@@ -169,6 +170,22 @@ describe('SketchFiles', () => {
       expect(await loadSketchFiles(files, 'default')).toBe(DEFAULT_ACCELERATION);
     });
 
+    it('G0d: vfx/<id>.vfx.json is copied from the built-in once and never overwritten', async () => {
+      // the output side passes the shipped text (packages/vfx builtinEffectFile; main does not import vfx, C3)
+      const builtin = { file: 'trails.vfx.json', text: '{"id": "trails"}\n' };
+      const text = await loadSketchFiles(files, 'vfx', builtin.file, builtin.text);
+      expect(text).toBe(builtin.text);
+      const path = join(root, 'vfx', 'trails.vfx.json');
+      expect(await readFile(path, 'utf8')).toBe(builtin.text);
+      // the project's copy is its own: edited, it is read back, never replaced by the built-in
+      await writeFile(path, '{"edited": true}\n');
+      expect(await loadSketchFiles(files, 'vfx', builtin.file, builtin.text)).toBe(
+        '{"edited": true}\n',
+      );
+      expect(await readFile(path, 'utf8')).toBe('{"edited": true}\n');
+      expect(await readdir(join(root, 'vfx'))).toEqual(['trails.vfx.json']);
+    });
+
     it('throws ENOENT for a missing non-default file without a fallback', async () => {
       await expect(loadSketchFiles(files, FN, 'update.glsl')).rejects.toMatchObject({
         code: 'ENOENT',
@@ -262,4 +279,29 @@ describe('symlinks out of the project folder (RV01, review try-out L)', () => {
       }
     },
   );
+});
+
+describe('G1c listSketchFiles', () => {
+  it('lists the sketch files of a folder, sorted; [] when the folder is absent', async () => {
+    expect(await listSketchFiles(files, 'vfx')).toEqual([]);
+    await mkdir(join(root, 'vfx'), { recursive: true });
+    await writeFile(join(root, 'vfx', 'b.vfx.json'), '{}');
+    await writeFile(join(root, 'vfx', 'a.vfx.json'), '{}');
+    await writeFile(join(root, 'vfx', 'notes.txt'), 'x');
+    expect(await listSketchFiles(files, 'vfx')).toEqual(['a.vfx.json', 'b.vfx.json']);
+    await expect(listSketchFiles(files, '../x')).rejects.toThrow(/invalid sketch name/);
+  });
+
+  it('a watched effect file reports an outside change, not its own save', async () => {
+    const seen: SketchChange[] = [];
+    await loadSketchFiles(files, 'vfx', 'a.vfx.json', '{"v":1}\n');
+    const off = await watchSketchFiles(files, 'vfx', (c) => seen.push(c), 'a.vfx.json');
+    await saveSketchFiles(files, 'vfx', '{"v":2}\n', 'a.vfx.json');
+    await new Promise((r) => setTimeout(r, 150));
+    expect(seen).toEqual([]);
+    await writeFile(join(root, 'vfx', 'a.vfx.json'), '{"v":3}\n');
+    await expect.poll(() => seen.length, { timeout: 3000 }).toBe(1);
+    expect(seen[0]).toEqual({ name: 'vfx', file: 'a.vfx.json', text: '{"v":3}\n' });
+    off();
+  });
 });

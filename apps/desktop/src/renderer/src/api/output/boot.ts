@@ -20,6 +20,8 @@ import type { SceneMirror } from '../../scene/scene-mirror';
 import { CAPTURE_INTERNAL } from '../../../../shared/api/methods-capture';
 import { captureOutputFrame, type OutputCaptureSources } from './capture';
 import { registerOutputTimelineHandlers, type OutputTimelineSources } from './timeline';
+import { registerOutputVfxHandlers } from './vfx';
+import type { VfxDocs } from '../../stage3/vfx/vfx-docs';
 import { sceneGetLiveAfter, sceneGetRuntimeAfter } from './scene';
 import { outputStatusPart, type OutputStatusSources } from './status';
 
@@ -40,6 +42,8 @@ export type OutputDocumentSources = {
   settled?: (m: SceneMirror) => boolean;
   /** TL10: the engine service's timeline feature (`timeline.*` methods). */
   timeline?: OutputTimelineSources;
+  /** G1c: the effect documents (`vfx.*` methods). */
+  vfx?: VfxDocs | null;
 };
 
 export function bootOutputApi(
@@ -68,6 +72,10 @@ export function bootOutputApi(
     ),
   );
   if (doc.timeline) registerOutputTimelineHandlers(reg, doc.timeline); // TL10 timeline.*
+  if (doc.vfx) {
+    const vfx = doc.vfx;
+    registerOutputVfxHandlers(reg, () => vfx); // G1c vfx.*
+  }
   if (capture)
     registerApiHandler(reg, CAPTURE_INTERNAL.frame, (p) => captureOutputFrame(capture, p));
   connectApiHandlerRegistry(reg, control);

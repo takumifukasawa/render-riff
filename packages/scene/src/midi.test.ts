@@ -183,7 +183,7 @@ describe('render-riff/midi: module', () => {
     registerModules(r, [defineModule({ name: 'project', components: [Reader] })]);
     const runner = createScriptRunner({ registry: r });
     const scene: Scene = {
-      version: 7,
+      version: 8,
       entities: [
         testEntity({
           id: 'a',

@@ -30,6 +30,7 @@ import {
   type JsonObject,
   type Scene,
   type SceneRegistry,
+  LEGACY_VFX_LANES,
 } from './index';
 import {
   roleDataOf,
@@ -72,7 +73,7 @@ const ent = (
     role: actor,
     components: componentList(...Object.entries(o.components ?? {})),
   });
-const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 8, entities });
 const vcam = (id: string, o: Parameters<typeof ent>[2] = {}, data: object = {}) =>
   ent(
     id,
@@ -337,6 +338,7 @@ describe('migration v2 -> v3 (C401)', () => {
       DEFAULT_ENTITY_IDS.iphoneCamera,
       DEFAULT_ENTITY_IDS.orbitCamera,
       DEFAULT_ENTITY_IDS.postProcess, // P401 (v3 -> v4)
+      ...LEGACY_VFX_LANES.map((l) => l.lane), // G1d (v7 -> v8)
     ]);
   });
 
@@ -370,9 +372,9 @@ describe('migration v2 -> v3 (C401)', () => {
     if (!r.ok) return;
     expect(roleSpecOf(r.scene.entities.find((e) => e.id === 'cam')).type).toBe(CAMERA_ACTOR);
     const text = serializeSceneFile(r.scene);
-    expect(JSON.parse(text)).toMatchObject({ version: 3, scene: { version: 7 } });
+    expect(JSON.parse(text)).toMatchObject({ version: 3, scene: { version: 8 } });
     expect(parseSceneFile(text)).toEqual({ ok: true, scene: r.scene });
     const s = defaultScene();
-    expect(migrateScene(s)).toEqual({ ok: true, scene: s, from: 7 });
+    expect(migrateScene(s)).toEqual({ ok: true, scene: s, from: 8 });
   });
 });
