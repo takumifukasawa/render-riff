@@ -33,7 +33,7 @@ import type { TimelineFileEntry } from '../../../shared/timeline-files';
 import type { ExportSettings } from '../../../shared/export/report';
 import type { ExportShaders } from '../../../shared/export/shader-table';
 import type { DocOp } from '@render-riff/timeline';
-import type { FreeParticlesStats, VfxBlocksInfo } from '@render-riff/vfx';
+import type { FreeParticlesStats } from '@render-riff/vfx';
 import type { ApiErrorBody } from '../../../shared/api/protocol';
 import type {
   VfxApplyApiResult,
@@ -112,7 +112,11 @@ export type VfxCallMethods = {
   undo: { params: { name: string }; result: VfxStepApiResult };
   redo: { params: { name: string }; result: VfxStepApiResult };
   check: { params: { name: string; ops: DocOp[] }; result: VfxCheckResult };
-  blocks: { params: Record<string, never>; result: VfxBlocksInfo };
+  /**
+   * `@render-riff/vfx` `VfxBlocksInfo` (plain JSON). Not named here: the protocol imports types
+   * only from the neutral modules (decision 0030 §4 C4); the editor narrows it.
+   */
+  blocks: { params: Record<string, never>; result: unknown };
 };
 export type VfxCallMethod = keyof VfxCallMethods;
 export type VfxCallRequest = {
