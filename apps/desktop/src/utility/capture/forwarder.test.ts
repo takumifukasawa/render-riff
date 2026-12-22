@@ -56,6 +56,20 @@ function frameIdsFakePort(self: FakePort): number[] {
   return self.posted.flatMap((m) => (m.type === 'frame' ? [m.frameId] : []));
 }
 
+/**
+ * Attach, check the remote open state every attach posts first (F5-R1), and drop it from
+ * `posted` so a test reads only what came after.
+ */
+function attach(f: ReturnType<typeof createFrameForwarder>, port: FakePort): void {
+  attachFrameForwarder(f, port);
+  const at = port.posted.findIndex((m) => m.type === 'remote');
+  expect(port.posted[at]).toEqual({
+    type: 'remote',
+    message: { kind: 'remoteOpen', open: f.remote.open },
+  });
+  port.posted.splice(at, 1);
+}
+
 const frame = (id: number, bytes = 4) => ({
   frameId: id,
   payload: new Uint8Array(bytes).fill(id & 0xff),
@@ -77,7 +91,7 @@ describe('FrameForwarder', () => {
   it('posts frames as owned ArrayBuffers with id, time and offset', () => {
     const f = createFrameForwarder({ maxInFlight: 2, queueCapacity: 2 });
     const port = createFakePort();
-    attachFrameForwarder(f, port);
+    attach(f, port);
     const src = new Uint8Array(16).fill(7);
     pushFrameFrameForwarder(f, {
       frameId: 1,
@@ -97,7 +111,7 @@ describe('FrameForwarder', () => {
   it('copies exactly the payload even when it is a view into a Node Buffer chunk', () => {
     const f = createFrameForwarder();
     const port = createFakePort();
-    attachFrameForwarder(f, port);
+    attach(f, port);
     const chunk = Buffer.alloc(64, 1);
     chunk.fill(9, 10, 20);
     pushFrameFrameForwarder(f, {
@@ -117,7 +131,7 @@ describe('FrameForwarder', () => {
   it('limits frames in flight and drops the oldest queued frames when the renderer is behind', () => {
     const f = createFrameForwarder({ maxInFlight: 1, queueCapacity: 2 });
     const port = createFakePort();
-    attachFrameForwarder(f, port);
+    attach(f, port);
     for (let i = 1; i <= 6; i++) pushFrameFrameForwarder(f, frame(i));
     expect(frameIdsFakePort(port)).toEqual([1]); // 2..4 dropped as 5, 6 arrived
     expect(statsFrameForwarder(f)).toMatchObject({
@@ -135,7 +149,7 @@ describe('FrameForwarder', () => {
   it('never drops control messages and does not hold them behind frames waiting for credit', () => {
     const f = createFrameForwarder({ maxInFlight: 1, queueCapacity: 1 });
     const port = createFakePort();
-    attachFrameForwarder(f, port);
+    attach(f, port);
     pushFrameFrameForwarder(f, frame(1)); // in flight
     pushFrameFrameForwarder(f, frame(2));
     pushControlFrameForwarder(f, status);
@@ -154,7 +168,7 @@ describe('FrameForwarder', () => {
     pushControlFrameForwarder(f, status);
     expect(statsFrameForwarder(f)).toMatchObject({ framesDropped: 3, queueDepth: 3 });
     const port = createFakePort();
-    attachFrameForwarder(f, port);
+    attach(f, port);
     expect(port.posted.map((m) => (m.type === 'frame' ? m.frameId : 'control'))).toEqual([
       4,
       5,
@@ -165,11 +179,11 @@ describe('FrameForwarder', () => {
   it('a new port (renderer reload) replaces the old one and resets credits', () => {
     const f = createFrameForwarder({ maxInFlight: 1, queueCapacity: 4 });
     const a = createFakePort();
-    attachFrameForwarder(f, a);
+    attach(f, a);
     pushFrameFrameForwarder(f, frame(1)); // never acked by the old page
     pushFrameFrameForwarder(f, frame(2));
     const b = createFakePort();
-    attachFrameForwarder(f, b);
+    attach(f, b);
     expect(a.closed).toBe(true);
     expect(frameIdsFakePort(b)).toEqual([2]);
     ackFakePort(a, 1); // a stale ack from the old port does not add credit
@@ -182,7 +196,7 @@ describe('FrameForwarder', () => {
   it('ignores malformed and unknown-id acks', () => {
     const f = createFrameForwarder({ maxInFlight: 1, queueCapacity: 4 });
     const port = createFakePort();
-    attachFrameForwarder(f, port);
+    attach(f, port);
     pushFrameFrameForwarder(f, frame(1));
     pushFrameFrameForwarder(f, frame(2));
     ackFakePort(port, 99);
@@ -204,7 +218,7 @@ describe('FrameForwarder', () => {
     pushFrameFrameForwarder(f, frame(1));
     resetFrameForwarder(f);
     const port = createFakePort();
-    attachFrameForwarder(f, port);
+    attach(f, port);
     expect(frameIdsFakePort(port)).toEqual([]);
     expect(port.posted.map((m) => m.type)).toEqual(['control']);
   });
@@ -212,7 +226,7 @@ describe('FrameForwarder', () => {
   it('counts a repeated frameId as separate credits (loop playback)', () => {
     const f = createFrameForwarder({ maxInFlight: 2, queueCapacity: 8 });
     const port = createFakePort();
-    attachFrameForwarder(f, port);
+    attach(f, port);
     for (let i = 0; i < 5; i++) pushFrameFrameForwarder(f, frame(7));
     expect(frameIdsFakePort(port)).toEqual([7, 7]);
     ackFakePort(port, 7);
@@ -251,7 +265,7 @@ describe('FrameForwarder remote', () => {
   it('coalesces writes-only inputs to the latest value per id, keeping the newest seq', () => {
     const f = manual();
     const port = createFakePort();
-    attachFrameForwarder(f, port);
+    attach(f, port);
     pushRemoteInputFrameForwarder(
       f,
       input(1, [
@@ -282,7 +296,7 @@ describe('FrameForwarder remote', () => {
   it('keeps every press in order: an input with presses is never merged into a later one', () => {
     const f = manual();
     const port = createFakePort();
-    attachFrameForwarder(f, port);
+    attach(f, port);
     pushRemoteInputFrameForwarder(f, input(1, [['a', 0.1]]));
     pushRemoteInputFrameForwarder(f, input(2, [['a', 0.2]], ['go']));
     pushRemoteInputFrameForwarder(f, input(3, [], ['go']));
@@ -301,7 +315,7 @@ describe('FrameForwarder remote', () => {
   it('does not merge inputs for different surface revisions', () => {
     const f = manual();
     const port = createFakePort();
-    attachFrameForwarder(f, port);
+    attach(f, port);
     pushRemoteInputFrameForwarder(f, input(1, [['a', 0.1]]));
     pushRemoteInputFrameForwarder(f, input(2, [['a', 0.2]], [], { rev: 2 }));
     flushRemoteFrameForwarder(f);
@@ -311,7 +325,7 @@ describe('FrameForwarder remote', () => {
   it('caps the distinct ids of one coalesced input: past the cap the pending one is sent first', () => {
     const f = manual();
     const port = createFakePort();
-    attachFrameForwarder(f, port);
+    attach(f, port);
     for (let i = 0; i <= MAX_COALESCED_WRITES; i++) {
       pushRemoteInputFrameForwarder(f, input(i + 1, [[`p${i}`, 0.5]]));
     }
@@ -325,7 +339,7 @@ describe('FrameForwarder remote', () => {
     const f = manual();
     pushRemoteInputFrameForwarder(f, input(1, [['a', 0.1]], ['go']));
     const port = createFakePort();
-    attachFrameForwarder(f, port);
+    attach(f, port);
     flushRemoteFrameForwarder(f);
     expect(remoteOf(port)).toEqual([]);
     expect(f.remote.inputsDropped).toBe(1);
@@ -334,7 +348,7 @@ describe('FrameForwarder remote', () => {
   it('flushes on the default deferral after a burst (one post per burst)', async () => {
     const f = createFrameForwarder();
     const port = createFakePort();
-    attachFrameForwarder(f, port);
+    attach(f, port);
     pushRemoteInputFrameForwarder(f, input(1, [['a', 0.1]]));
     pushRemoteInputFrameForwarder(f, input(2, [['a', 0.2]]));
     await Promise.resolve();
@@ -346,6 +360,8 @@ describe('FrameForwarder remote', () => {
     const f = manual();
     const p1 = createFakePort();
     attachFrameForwarder(f, p1);
+    expect(remoteOf(p1)).toEqual([{ kind: 'remoteOpen', open: false }]);
+    p1.posted.length = 0;
     pushRemoteOpenFrameForwarder(f, true);
     pushRemoteInputFrameForwarder(f, input(1, [['a', 0.1]]));
     pushRemoteOpenFrameForwarder(f, false);
@@ -370,15 +386,16 @@ describe('FrameForwarder remote', () => {
     const p2 = createFakePort();
     pushRemoteOpenFrameForwarder(f, false);
     attachFrameForwarder(f, p2);
-    expect(remoteOf(p2)).toEqual([]);
+    // F5-R1: a closed state is stated too (a renderer that still thinks it is open closes)
+    expect(remoteOf(p2)).toEqual([{ kind: 'remoteOpen', open: false }]);
   });
 
   it('drops input pending for the old port when the port is replaced', () => {
     const f = manual();
-    attachFrameForwarder(f, createFakePort());
+    attach(f, createFakePort());
     pushRemoteInputFrameForwarder(f, input(1, [['a', 0.1]]));
     const p2 = createFakePort();
-    attachFrameForwarder(f, p2);
+    attach(f, p2);
     flushRemoteFrameForwarder(f);
     expect(remoteOf(p2)).toEqual([]);
     expect(f.remote.inputsDropped).toBe(1);
@@ -389,14 +406,14 @@ describe('FrameForwarder remote', () => {
     const got: unknown[] = [];
     f.onRemoteSend = (m) => got.push(m);
     const p1 = createFakePort();
-    attachFrameForwarder(f, p1);
+    attach(f, p1);
     const values = { kind: 'remoteValues', rev: 1, seq: 0, values: [] };
     p1.cb?.({ type: 'remote-send', message: values });
     p1.cb?.({ type: 'remote-send', message: { kind: 'remoteInput' } });
     p1.cb?.({ type: 'remote-send', message: null });
     p1.cb?.({ type: 'remote-send' });
     const old = p1.cb;
-    attachFrameForwarder(f, createFakePort());
+    attach(f, createFakePort());
     old?.({ type: 'remote-send', message: values });
     expect(got).toEqual([values]);
   });
@@ -408,7 +425,7 @@ describe('FrameForwarder remote', () => {
     }
     expect(f.controlsDropped).toBe(5);
     const port = createFakePort();
-    attachFrameForwarder(f, port);
+    attach(f, port);
     const sent = port.posted.flatMap((m) =>
       m.type === 'control' && m.message.kind === 'status' ? [m.message.status.framesSent] : [],
     );

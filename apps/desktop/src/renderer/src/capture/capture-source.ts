@@ -128,8 +128,11 @@ export function createPortHub(ports: FramePortProvider): PortHub {
         if (listeners.size === 0) {
           unsubscribePorts?.();
           unsubscribePorts = null;
+          const had = port !== null;
           port?.close();
           port = null;
+          // F5-R1: no port = no phone can reach this window: a remote that was open closes
+          if (had) for (const r of [...remoteListeners]) r({ kind: 'remoteOpen', open: false });
         }
       };
     },
