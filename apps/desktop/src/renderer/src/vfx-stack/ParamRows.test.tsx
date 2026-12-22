@@ -366,6 +366,57 @@ describe('errors', () => {
     expect(store.undoVfxStack).toHaveBeenCalledTimes(1);
   });
 
+  it('G3-7: the strip shows an error without the effect file prefix', () => {
+    const s = makeStore({
+      errors: ['vfx/fx.vfx.json: update.drag.params.coefficient: must be >= 0'],
+    });
+    draw(s);
+    expect(q('[data-testid="vfx-stack-strip-error"]')!.textContent).toBe(
+      'update.drag.params.coefficient: must be >= 0',
+    );
+  });
+
+  it('G3-7: a live value that differs from the file shows a dot; Write live value to file is one apply', () => {
+    const s = makeStore();
+    const live = {
+      decls: [],
+      values: { 'drag.coefficient': 2.3, 'drag.steps': 1, 'wind.on': false },
+    };
+    act(() =>
+      root.render(
+        <VfxStackView
+          s={s}
+          st={s.state}
+          effects={[]}
+          users={[]}
+          onSelectEntity={() => {}}
+          live={live}
+        />,
+      ),
+    );
+    openRow('drag');
+    const dot = q('[data-testid="vfx-param-live"]', field('drag', 'coefficient'))!;
+    expect(dot).not.toBeNull();
+    expect(dot.getAttribute('aria-label')).toContain('live: 2.30');
+    // steps: live 1 = its default (the file does not set it) -> no dot; the column stays
+    expect(q('[data-testid="vfx-param-live"]', field('drag', 'steps'))).toBeNull();
+    expect(q('.rr-vfx-param-live', field('drag', 'steps'))).not.toBeNull();
+    runMenu(dot, 'Write live value to file');
+    expect(applied()).toHaveBeenCalledTimes(1);
+    const [, edit, held] = applied().mock.calls[0]!;
+    expect(edit!.ops).toEqual([
+      { op: 'set', path: ['update', 'drag', 'params', 'coefficient'], value: 2.3 },
+    ]);
+    expect(held).toMatchObject({ value: 2.3 });
+  });
+
+  it('G3-7: no live values (nothing selected / hidden): no dot', () => {
+    const s = makeStore();
+    draw(s);
+    openRow('drag');
+    expect(q('[data-testid="vfx-param-live"]')).toBeNull();
+  });
+
   it('no strip outside the stack (no output)', () => {
     const s = makeStore({ status: 'unlinked', doc: null });
     draw(s);

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildStackModel,
   createStackOps,
+  effectErrorText,
   locateVfxError,
   uniqueId,
   type StackDoc,
@@ -229,6 +230,11 @@ describe('operations: 1 operation = 1 apply, and undo restores the document', ()
       'add at index',
       () => ops.addModule(doc(), 'update', 'lift.glsl', 1),
       (d) => expect(d.update.map((m) => m.id)).toEqual(['drag', 'lift2', 'kill', 'lift']),
+    ],
+    [
+      'add to update without an index goes before the kills module (G3-7)',
+      () => ops.addModule(doc(), 'update', 'Drag'),
+      (d) => expect(d.update.map((m) => m.id)).toEqual(['drag', 'Drag', 'kill', 'lift']),
     ],
     [
       'add appends by default',
@@ -484,5 +490,12 @@ describe('locateVfxError: every error shape', () => {
       text: 'effect: expected an object',
     });
     expect(locateVfxError('something odd', null).stage).toBeUndefined();
+  });
+
+  it('effectErrorText drops the effect file prefix for display (G3-7)', () => {
+    expect(effectErrorText('vfx/pointcloud.vfx.json: update.drag.params.coefficient: bad')).toBe(
+      'update.drag.params.coefficient: bad',
+    );
+    expect(effectErrorText('update.drag: x')).toBe('update.drag: x');
   });
 });

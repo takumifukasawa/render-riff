@@ -4,7 +4,9 @@
  * the panel (G3-4a) and the `vfx.*` commands (G3-5).
  */
 import { PANEL_IDS } from '../../../shared/panels';
-import { getEngineClient } from '../host/engine-client';
+import { getEngineClient, latestEvent, subscribeLatest } from '../host/engine-client';
+import { getEditorScene } from '../scene/scene-boot';
+import { getAppSelection, getSelection } from '../selection/selection';
 import { onEngineLink } from '../host/editor-boot';
 import { panelPresence, subscribePanelPresence } from '../shell/panel-presence';
 import {
@@ -13,6 +15,13 @@ import {
   getVfxEffectList,
   type VfxEffectList,
 } from './effect-list';
+import {
+  getVfxLive,
+  liveTargetOf,
+  type VfxLiveDeps,
+  type VfxLiveStore,
+  type VfxLiveTarget,
+} from './live';
 import { getVfxStack, type VfxStackDeps, type VfxStackStore } from './store';
 
 /** The panel's dock id (`shared/panels.ts`). */
@@ -52,4 +61,36 @@ export function connectPageInspectorVfxEffectList(l: VfxEffectList): () => void 
     ...pageVfxStackDeps(),
     isShown: () => panelPresence(PANEL_IDS.inspector) === 'shown',
   }));
+}
+
+/** G3-7: the page's live-value store (`vfx.live` on the same engine client). */
+export function pageVfxLive(): VfxLiveStore {
+  return getVfxLive({ request: (name) => getEngineClient().request('vfx.live', { name }) });
+}
+
+/** G3-7: the selected particles entity and its effect (null: none / not a particles entity). */
+export function pageLiveTarget(): VfxLiveTarget | null {
+  return liveTargetOf(getEditorScene()?.store.doc.scene, getSelection(getAppSelection()));
+}
+
+/**
+ * G3-7: a view's live-value connection: shown = `panel` is shown in the dock; `accept` narrows the
+ * selected entity's target (the VFX panel: only the effect it shows).
+ */
+export function pageVfxLiveDeps(
+  panel: string,
+  accept: (t: VfxLiveTarget) => boolean = () => true,
+): VfxLiveDeps {
+  const stack = pageVfxStackDeps();
+  return {
+    isShown: () => panelPresence(panel) === 'shown',
+    subscribeShown: subscribePanelPresence,
+    subscribeHud: (cb) => subscribeLatest('hud.tick', () => cb(latestEvent('hud.tick'))),
+    target: () => {
+      const t = pageLiveTarget();
+      return t && accept(t) ? t : null;
+    },
+    subscribeChanged: stack.subscribeChanged,
+    subscribeLink: stack.subscribeLink,
+  };
 }

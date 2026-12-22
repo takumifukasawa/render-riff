@@ -72,6 +72,7 @@ describe('component section registry', () => {
     expect(findComponentSection(r, 'grid')?.rows.map((x) => x.key)).toEqual(['grid-enabled']);
     expect(findComponentSection(r, 'particles')?.rows.map((x) => x.key)).toEqual([
       'particles-lane',
+      'particles-live',
       'particles-enabled',
     ]);
     // the iPhone extension registers no section: its data has `enabled`, so a toggle is made

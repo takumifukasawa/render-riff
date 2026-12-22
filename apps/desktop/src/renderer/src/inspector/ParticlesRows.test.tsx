@@ -10,7 +10,12 @@ import { testEntity } from '@render-riff/scene/src/test-builders';
 import type { VfxListEntry } from '../../../shared/api/methods-vfx';
 import { createEditorScene, undoEditorScene } from '../scene/scene-store';
 import type { EntityRowCtx } from './EntityRows';
-import { laneOptions, ParticlesEffectField } from './ParticlesRows';
+import {
+  laneOptions,
+  liveParamRows,
+  ParticlesEffectField,
+  ParticlesLiveField,
+} from './ParticlesRows';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -99,5 +104,38 @@ describe('Inspector Particles Effect row (G3-6)', () => {
     expect(
       laneOptions([{ name: 'x', status: 'bad', lanes: [] }], 'gone').map((o) => o.label),
     ).toEqual(['gone', 'x (bad)']);
+  });
+});
+
+describe('Inspector Particles live rows (G3-7)', () => {
+  it('one generated ParamRow per live param of this entity, on vfx.<entity>.<module>.<param>', () => {
+    const lane = {
+      decls: [
+        {
+          id: 'drag.coefficient',
+          label: 'drag coefficient',
+          type: 'float' as const,
+          default: 1,
+          min: 0,
+          max: 4,
+          midi: true,
+        },
+        { id: 'wind.on', label: 'wind on', type: 'bool' as const, default: false, midi: true },
+      ],
+      values: { 'drag.coefficient': 2.3, 'wind.on': true },
+    };
+    expect(liveParamRows('p', lane).map((r) => r.id)).toEqual([
+      'vfx.p.drag.coefficient',
+      'vfx.p.wind.on',
+    ]);
+    act(() => root.render(<ParticlesLiveField entity="p" lane={lane} />));
+    expect(host.querySelector('[data-testid="param-vfx-p-drag-coefficient"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="param-vfx-p-wind-on"]')).not.toBeNull();
+  });
+
+  it('no live values: one muted line', () => {
+    act(() => root.render(<ParticlesLiveField entity="p" lane={null} />));
+    expect(host.textContent).toContain('Not running');
+    expect(host.querySelector('[data-testid="inspector-particles-live"]')).toBeNull();
   });
 });

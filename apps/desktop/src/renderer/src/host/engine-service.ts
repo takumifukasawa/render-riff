@@ -30,6 +30,7 @@ import {
   createControlBindings,
   applyControlSlots,
   resetParams,
+  getParamSet,
   resolveParam,
   type ParamRegistry,
 } from '@render-riff/params';
@@ -134,6 +135,7 @@ import {
   endVfxPreview,
   previewVfx,
 } from './engine-service/vfx-preview';
+import { vfxLiveValues } from './engine-service/vfx-live';
 import { createUserPassApply, type UserPassApply } from './user-passes';
 import { mergeSceneSettings } from '../stage3/view/scene-view';
 import { openMonitorWindow, type MonitorWindow, type OpenMonitorOptions } from './monitor-windows';
@@ -1327,6 +1329,19 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       return view ? resolveParam(view, id) : null;
     },
   };
+  // G3-7: the live values of an effect's params per lane (the editor asks at 2 Hz while shown)
+  endpoint.handle('vfx.live', ({ name }) =>
+    vfxLiveValues(
+      {
+        lanesOf: effectLaneIds,
+        paramSet: (ns) => {
+          const view = ctx.runtime?.paramRegistry;
+          return view ? getParamSet(view, ns) : undefined;
+        },
+      },
+      name,
+    ),
+  );
   endpoint.onCommand('vfx.preview', (cmd) => void previewVfx(vfxPreview, vfxPreviewDeps, cmd));
   endpoint.onCommand(
     'vfx.previewEnd',

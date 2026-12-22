@@ -23,6 +23,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { VfxListEntry } from '../../../shared/api/methods-vfx';
+import type { VfxLiveLane } from '../host/protocol';
 import { Button, Combobox, DropdownMenu, IconButton, Section, Select } from '../kit';
 import { entityItems } from '../hierarchy/hierarchy-state';
 import { useEditorScene } from '../scene/use-editor-scene';
@@ -39,7 +40,15 @@ import { ModuleRow, type RowAction } from './ModuleRow';
 import { ParamRows } from './ParamRows';
 import { errorStrip, placeParamErrors, stackErrorTexts } from './strip-model';
 import { VfxErrorStrip } from './VfxErrorStrip';
-import { pageVfxEffectList, pageVfxStack, pageVfxStackDeps } from './page';
+import {
+  pageVfxEffectList,
+  pageVfxLive,
+  pageVfxLiveDeps,
+  pageVfxStack,
+  pageVfxStackDeps,
+  VFX_STACK_PANEL_ID,
+} from './page';
+import { connectVfxLive, liveLaneOf, liveTargetOf, useVfxLive } from './live';
 import { pageVfxPanelActions, type VfxPanelActions } from './page-actions';
 import { NameDialog } from './NameDialog';
 import { NEW_MODULE_CHOICE, effectNameProblem, moduleNameProblem } from './effect-actions';
@@ -83,6 +92,8 @@ export type VfxStackViewProps = {
   renderParams?: (row: ModuleRowModel) => ReactNode;
   /** G3-6: the file actions (absent: the code button, New / Duplicate / Open file are off). */
   actions?: VfxPanelActions;
+  /** G3-7: the selected entity's live values for the shown effect (dots on differing rows). */
+  live?: VfxLiveLane | null;
 };
 
 /** G3-6: the open name dialog. */
@@ -358,7 +369,13 @@ function Stages(p: VfxStackViewProps & { goTo: GoTo; ask: Ask }) {
                     {p.renderParams ? (
                       p.renderParams(row)
                     ) : (
-                      <ParamRows s={s} st={st} row={row} errors={paramErrors} />
+                      <ParamRows
+                        s={s}
+                        st={st}
+                        row={row}
+                        errors={paramErrors}
+                        live={p.live ?? null}
+                      />
                     )}
                   </ModuleRow>
                 ))}
@@ -530,6 +547,17 @@ export function VfxStackPanel() {
   const list = pageVfxEffectList();
   useEffect(() => connectVfxStack(s, pageVfxStackDeps()), [s]);
   useEffect(() => connectVfxEffectList(list, pageVfxStackDeps()), [list]);
+  // G3-7: the selected entity's live values, only for the effect the panel shows
+  const live = pageVfxLive();
+  useEffect(
+    () =>
+      connectVfxLive(
+        live,
+        pageVfxLiveDeps(VFX_STACK_PANEL_ID, (t) => t.name === s.state.name),
+      ),
+    [live, s],
+  );
+  const liveSt = useVfxLive(live);
   const st = useVfxStack(s);
   const effects = useVfxEffectList(list);
   const scene = useEditorScene()?.scene ?? null;
@@ -555,6 +583,7 @@ export function VfxStackPanel() {
       st={st}
       effects={effects}
       users={users}
+      live={liveLaneOf(liveSt, st.name, liveTargetOf(scene, selected)?.entity ?? null)}
       onSelectEntity={(id) => setSelection(getAppSelection(), entityItems([id]))}
     />
   );

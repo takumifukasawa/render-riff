@@ -361,7 +361,11 @@ export function createStackOps(modules: readonly StackModuleInfo[]): StackOps {
   const addModule: StackOps['addModule'] = (doc, stage, module, index) => {
     if (stage === 'emitter' || stage === 'render') return null;
     const lo = minIndexOf(doc, stage, infos);
-    const at = Math.min(Math.max(index ?? doc[stage].length, lo), doc[stage].length);
+    // G3-7: without an index a new update module goes before the kills module (AgeAndKill), so it
+    // runs on the particles before they are killed; elsewhere it is appended
+    const kills = doc[stage].findIndex((m) => infos.get(m.module)?.kills === true);
+    const end = kills < 0 ? doc[stage].length : kills;
+    const at = Math.min(Math.max(index ?? end, lo), doc[stage].length);
     const id = uniqueId(doc, module);
     return {
       label: `Add ${id}`,
@@ -469,6 +473,11 @@ export type LocatedVfxError = {
 const STAGE_RE = /^(emitter|initialize|update|render)(?:\[(\d+)\]|\.([A-Za-z][A-Za-z0-9_]*))?/;
 const FILE_RE = /(?:^|[\s/])([A-Za-z0-9_.-]+\.glsl)(?::(\d+))?:\s?/;
 
+const EFFECT_FILE_RE = /^[^\s:]*\.vfx\.json:\s?/;
+
+/** An error as the panel shows it: without the effect file the output puts first (G3-7). */
+export const effectErrorText = (text: string): string => text.replace(EFFECT_FILE_RE, '');
+
 /**
  * Locate an error of `vfx.apply` / `vfx.check` / `vfx.get`. Shapes:
  * `<stage>.<id>.params.<param>: ...`, `<stage>.<id>.<param>[:<col>]: ...`, `<stage>.<id>: ...`
@@ -479,7 +488,7 @@ const FILE_RE = /(?:^|[\s/])([A-Za-z0-9_.-]+\.glsl)(?::(\d+))?:\s?/;
  */
 export function locateVfxError(text: string, doc: StackDoc | null): LocatedVfxError {
   // the output names the effect file first (`vfx/<name>.vfx.json: <error>`, G3-4b)
-  const effectFile = /^[^\s:]*\.vfx\.json:\s?/.exec(text);
+  const effectFile = EFFECT_FILE_RE.exec(text);
   if (effectFile) return { ...locateVfxError(text.slice(effectFile[0].length), doc), text };
   const out: LocatedVfxError = { message: text, text };
 
