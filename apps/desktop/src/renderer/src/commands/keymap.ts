@@ -33,11 +33,11 @@ export type KeymapEntry = {
   /** Only while the code editor has focus (bound inside CodeMirror). Default: the whole window. */
   when?: 'editorFocus';
   /**
-   * TB5: the command is enabled only while that panel has the focus. Such a row may share its
+   * TB5 / G3-5: the command is enabled only while that panel has the focus. Such a row may share its
    * chord with a later row (`timeline.undo` before `scene.undo`): the dispatcher runs the first
    * enabled one, and the scene command is disabled inside the panel.
    */
-  scope?: 'timeline';
+  scope?: 'timeline' | 'vfx';
 };
 
 const up = (k: string) => k.toUpperCase();
@@ -141,6 +141,16 @@ export const KEYMAP: readonly KeymapEntry[] = [
   // CA5 (decision 0037 §2.5): Mute of the audio, per editor session
   { key: 'Mod+Shift+M', command: 'timeline.toggleMute', windows: ['editor'], scope: 'timeline' },
   { key: 'Space', command: 'timeline.playPause', windows: ['editor'], scope: 'timeline' },
+  // G3-5 (plan g3-vfx-stack-ui.md): the VFX panel's keys, enabled only while it has the focus
+  // (vfx-stack/commands.ts); like the timeline rows they come before the scene rows of a chord.
+  { key: 'Mod+Z', command: 'vfx.undo', windows: ['editor'], scope: 'vfx' },
+  { key: 'Mod+Shift+Z', command: 'vfx.redo', windows: ['editor'], scope: 'vfx' },
+  { key: 'Alt+ArrowUp', command: 'vfx.moveUp', windows: ['editor'], scope: 'vfx' },
+  { key: 'Alt+ArrowDown', command: 'vfx.moveDown', windows: ['editor'], scope: 'vfx' },
+  { key: 'Delete', command: 'vfx.remove', windows: ['editor'], scope: 'vfx' },
+  { key: 'Backspace', command: 'vfx.remove', windows: ['editor'], scope: 'vfx' },
+  { key: 'Mod+D', command: 'vfx.duplicate', windows: ['editor'], scope: 'vfx' },
+  { key: 'Space', command: 'vfx.toggleEnabled', windows: ['editor'], scope: 'vfx' },
   { key: 'Mod+Z', command: 'scene.undo', windows: ['editor'] },
   { key: 'Mod+Shift+Z', command: 'scene.redo', windows: ['editor'] },
   { key: 'Delete', command: 'scene.delete', windows: ['editor'] },

@@ -373,7 +373,9 @@ describe('keys: timeline before scene (TB5)', () => {
         id,
         title: id,
         run: (a) => void runs.push([id, a]),
-        enabled: () => (id.startsWith('timeline.') ? timelineOn : !timelineOn),
+        // G3-5: the vfx.* rows need the VFX panel focused (not here)
+        enabled: () =>
+          id.startsWith('vfx.') ? false : id.startsWith('timeline.') ? timelineOn : !timelineOn,
       });
     return { reg, runs };
   }

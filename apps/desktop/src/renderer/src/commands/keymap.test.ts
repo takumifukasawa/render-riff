@@ -30,7 +30,7 @@ function recorder() {
       title: id,
       run: (args) => runs.push({ id, args }),
       // TB5: the timeline keys act only with the Timeline panel focused (not here)
-      ...(id.startsWith('timeline.') ? { enabled: () => false } : {}),
+      ...(id.startsWith('timeline.') || id.startsWith('vfx.') ? { enabled: () => false } : {}),
     });
   }
   return { reg, runs };
@@ -49,7 +49,8 @@ describe('keymap table (U01)', () => {
             const a = rows[i]!;
             const b = rows[j]!;
             // TB5: a panel-scoped row may precede a row with the same chord (scene.undo)
-            if (a.scope === 'timeline' && b.scope === undefined) continue;
+            // G3-5: and rows of two different panels (the focus is in one of them)
+            if (a.scope !== undefined && b.scope !== a.scope) continue;
             // CE6: F frames the keys while Curves is shown (the row is disabled in Dope), else all
             if (a.command === 'timeline.frameSelection' && b.command === 'timeline.frameAll')
               continue;

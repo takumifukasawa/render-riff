@@ -41,6 +41,7 @@ import { appSceneRegistry } from '../scene/app-registry';
 import { startCameraCommands } from './camera-commands';
 import { getEngineClient } from '../host/engine-client';
 import { timelinePanelHasFocus } from '../timeline/commands-panel';
+import { vfxPanelHasFocus } from '../vfx-stack/commands-panel';
 import { getEditorScene } from '../scene/scene-boot';
 import { keepProblem, setKeepAfterStop } from '../scene/scene-keep';
 import { isAddPreset } from '../scene/scene-tree';
@@ -82,6 +83,7 @@ const scope = () => focusScope(typeof document === 'undefined' ? null : document
 const outsideText = (source?: CommandSource) => {
   if (source === 'api') return true;
   if (timelinePanelHasFocus()) return false; // TB5: the Timeline panel has its own undo / redo
+  if (vfxPanelHasFocus()) return false; // G3-5: so does the VFX panel
   const s = scope();
   return s !== 'code' && s !== 'text';
 };
@@ -100,6 +102,7 @@ const inSceneEditWithSelection = (_args?: unknown, source?: CommandSource) =>
   (source === 'api'
     ? selectedAuthored().length > 0
     : !timelinePanelHasFocus() && // TB5: Delete in the Timeline panel deletes keys / clips
+      !vfxPanelHasFocus() && // G3-5: in the VFX panel it removes a module
       entityKeysEnabled(
         typeof document === 'undefined' ? null : document.activeElement,
         selectedAuthored().length > 0,
@@ -167,6 +170,7 @@ export function startSceneEditCommands(reg: CommandRegistry): () => void {
         if (source === 'api') return has;
         return (
           !timelinePanelHasFocus() &&
+          !vfxPanelHasFocus() &&
           escapeDeselectEnabled(
             typeof document === 'undefined' ? null : document.activeElement,
             has,

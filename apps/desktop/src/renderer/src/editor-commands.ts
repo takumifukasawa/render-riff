@@ -12,6 +12,8 @@ import { dirtyIdsFunctionSessions } from './editor/functions/sessions';
 import { startSceneEditCommands } from './hierarchy/scene-edit-commands';
 import { registerTimelineCommands } from './commands/timeline-commands';
 import { registerTimelineEditCommands } from './timeline/commands';
+import { registerVfxCommands } from './vfx-stack/commands';
+import { pageVfxStack } from './vfx-stack/page';
 import { registerPlayCommands } from './play/play-commands';
 import { registerOutputStartCommand } from './ui/output-start';
 import { startProjectCommands } from './projects/project-commands';
@@ -38,6 +40,8 @@ export function startEditorDocumentCommands(): () => void {
     registerTimelineCommands(reg),
     // TB5: timeline.undo / redo / addKey / deleteSelection / stepFrame / goTo* / frameAll / playPause
     registerTimelineEditCommands(reg),
+    // G3-5: vfx.undo / redo / moveUp / moveDown / remove / duplicate / toggleEnabled (VFX panel focus)
+    registerVfxCommands(reg, pageVfxStack),
     // PJ02: File > New / Open / Open Recent (decision 0016); unsaved shader text asks before a switch
     startProjectCommands(reg, () => dirtyIdsFunctionSessions(getFunctionSessions())),
     // F6-8: export.webPlayer (File > Export Web Player...; the menu click arrives via menu.onProject)

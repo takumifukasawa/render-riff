@@ -352,6 +352,7 @@ export function VfxStackView(p: VfxStackViewProps) {
     <div
       className="rr-vfx bg-vj-panel text-vj-panel-fg flex h-full min-h-0 flex-col text-xs"
       data-slot="vfx-stack"
+      tabIndex={-1}
       data-status={p.st.status}
       aria-busy={p.st.busy || undefined}
     >
