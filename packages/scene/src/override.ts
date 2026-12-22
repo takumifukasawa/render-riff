@@ -44,6 +44,7 @@ import {
 import { componentDataProblem, KIND_KEY, type SceneRegistry } from './registry';
 import { ACTOR_GONE } from './validate';
 import { rotationProblem } from './rotation';
+import { vfxOverrideWriteProblem } from './vfx-instances';
 import type { ComponentItem, Entity, JsonObject, Scene, Transform, Vec3 } from './types';
 
 /** One entity's overridden fields (a sparse Entity). */
@@ -243,6 +244,8 @@ export function writeOverride(
         `${componentField(cid, KIND_KEY)}: scripts cannot switch the kind (it replaces the whole component data)`,
       );
     const base = `components.${cid}.data`;
+    const vfx = vfxOverrideWriteProblem(id, item, keys);
+    if (vfx) throw overrideWriteError(`${[base, ...keys].join('.')}: ${vfx}`);
     // SA05c: a script component's props are checked against their schema (one level: no prop
     // kind is an object, so a deeper path is refused by the authored shape first)
     const leaves =

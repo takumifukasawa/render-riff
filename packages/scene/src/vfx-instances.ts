@@ -3,7 +3,9 @@
  * file (`lane` = `<name>` of the project's `vfx/<name>.vfx.json`, or `free-particles`, the
  * stage-1 particles); each entity that references an effect file owns one lane (its own particle
  * pool and ParamSet). The lane id is the entity id, so the lane's params are
- * `vfx.<entity id>.throttle` and `vfx.<entity id>.<module id>.<param>`.
+ * `vfx.<entity id>.throttle` and `vfx.<entity id>.<module id>.<param>`. The component may override
+ * the effect file's values for its entity (`params`, `throttle`): the overrides are the defaults of
+ * the lane's live params.
  *
  * Before G1d the app ran four lanes from its lane config (`lanes.config.json`) whatever the scene
  * held, with params `vfx.<effect id>.*`. Scene version 8 makes them entities: a v7 scene gets one
@@ -11,8 +13,8 @@
  * timeline bindings keep their ids (`rewriteVfxParamId` maps the ones whose id was taken, and
  * reports the ones it cannot map). The default scene holds the same four.
  */
-import { isPlainObject } from './checks';
-import type { Entity } from './types';
+import { isId, isPlainObject } from './checks';
+import type { Entity, VfxParamOverrides } from './types';
 
 /** `defaults.ts` FREE_PARTICLES_LANE (not imported: defaults.ts imports this module). */
 const FREE_PARTICLES_LANE = 'free-particles';
@@ -28,7 +30,65 @@ export const LEGACY_VFX_LANES: readonly { readonly lane: string; readonly name: 
 const PARTICLES = 'particles';
 
 /** One VFX lane of a scene: entity `id` runs effect file `effect`. */
-export type VfxInstance = { id: string; effect: string; enabled: boolean };
+export type VfxInstance = {
+  id: string;
+  effect: string;
+  enabled: boolean;
+  /** The entity's param overrides (`data.params`); absent = none. */
+  params?: VfxParamOverrides;
+  /** The entity's saved Throttle (`data.throttle`); absent = the lane starts at 0. */
+  throttle?: number;
+};
+
+/** A key of `data.params`: it becomes one segment of a dotted param id / scene path. */
+const isOverrideKey = (k: string): boolean => isId(k) && !k.includes('.');
+
+/**
+ * Why `d.params` / `d.throttle` of a `particles` component are malformed, or null. Only the shape:
+ * whether the effect has the module / param is known when the lane is made (packages/vfx
+ * `filterLaneOverrides` drops what does not fit).
+ */
+export function vfxOverridesProblem(d: Record<string, unknown>): string | null {
+  const t = d['throttle'];
+  if (t !== undefined && !(typeof t === 'number' && t >= 0 && t <= 1))
+    return 'throttle must be a number in 0..1';
+  const params = d['params'];
+  if (params === undefined) return null;
+  if (!isPlainObject(params)) return 'params must be an object {"<module id>": {"<param>": value}}';
+  for (const [module, values] of Object.entries(params)) {
+    if (!isOverrideKey(module)) return `params: key ${JSON.stringify(module)} is not a module id`;
+    if (!isPlainObject(values)) return `params.${module} must be an object {"<param>": value}`;
+    for (const [name, v] of Object.entries(values)) {
+      if (!isOverrideKey(name))
+        return `params.${module}: key ${JSON.stringify(name)} is not a param name`;
+      if (typeof v !== 'boolean' && typeof v !== 'string' && !Number.isFinite(v))
+        return `params.${module}.${name} must be a finite number, a boolean or a string`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Scripts and timelines cannot write `data.params` / `data.throttle` of a `particles` component
+ * (`keys` = the path under `data`): the overrides are the DEFAULTS of the lane's live params, so a
+ * write per frame would reset the live values per frame. Returns why, naming the live param to
+ * drive instead; null = another field.
+ */
+export function vfxOverrideWriteProblem(
+  entity: string,
+  item: { type: string; data: Record<string, unknown> },
+  keys: readonly string[],
+): string | null {
+  if (item.type !== PARTICLES || (keys[0] !== 'params' && keys[0] !== 'throttle')) return null;
+  const free = item.data['lane'] === FREE_PARTICLES_LANE;
+  const param =
+    keys[0] === 'throttle'
+      ? 'throttle'
+      : free
+        ? '<param>'
+        : `${keys[1] ?? '<module>'}.${keys[2] ?? '<param>'}`;
+  return `scripts and timelines cannot write a VFX override; drive the live param vfx.${free ? FREE_PARTICLES_LANE : entity}.${param} instead`;
+}
 
 function particlesDataOf(e: unknown): Record<string, unknown> | null {
   if (!isPlainObject(e) || !Array.isArray(e['components'])) return null;
@@ -46,10 +106,13 @@ export function vfxInstancesOf(scene: { entities: readonly unknown[] }): VfxInst
     const d = particlesDataOf(e);
     const lane = d?.['lane'];
     if (!d || typeof lane !== 'string' || lane === '' || lane === FREE_PARTICLES_LANE) continue;
+    const { params, throttle } = d;
     out.push({
       id: String((e as { id: unknown }).id),
       effect: lane,
       enabled: d['enabled'] !== false,
+      ...(isPlainObject(params) ? { params: params as VfxParamOverrides } : {}),
+      ...(typeof throttle === 'number' ? { throttle } : {}),
     });
   }
   return out;

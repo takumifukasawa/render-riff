@@ -42,6 +42,7 @@ import {
   timelineDirectorProblem,
 } from './timeline-director';
 import { DEFAULT_SDF_MAP_FILE, isSdfMapFile, type JsonObject } from './types';
+import { vfxOverridesProblem } from './vfx-instances';
 
 /** Default colour of a new cube (sRGB-authored, light grey). */
 export const DEFAULT_CUBE_COLOR: [number, number, number] = [0.8, 0.8, 0.8];
@@ -225,7 +226,10 @@ export function registerCoreTypes(r: SceneRegistry): void {
     icon: 'particles',
     owner: 'core',
     defaultData: () => ({ lane: FREE_PARTICLES_LANE, enabled: true }),
-    validate: (d) => (isId(d['lane']) ? enabledProblem(d) : 'lane must be a non-empty string'),
+    validate: (d) =>
+      isId(d['lane'])
+        ? (enabledProblem(d) ?? vfxOverridesProblem(d))
+        : 'lane must be a non-empty string',
   });
 
   // C401 cameras (cameras.ts). The legacy v1 `camera` component migrates into these (v2 -> v3).
