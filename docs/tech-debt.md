@@ -245,10 +245,6 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 
 `apps/desktop/src/renderer/src/export/export-view.ts` treats the compile record as complete when Stage 3 is open, nothing is compiling, and the shader table size is unchanged on 2 polls 250 ms apart (60 s timeout). A lane that starts compiling after a 500 ms quiet gap would be missed. Fix: an explicit "compiles settled" event from the engine service, then swap it in there.
 
-## Dock panels have no error boundary (G3-4a, 2026-12-22)
-
-An exception thrown while rendering one panel blanks the whole editor page (G3-4a hit it with a doc that had extra keys). Fix: wrap each panel in `shell/app-panels.tsx` with an error boundary that shows the error in that panel only, plus an RTL test that a throwing panel leaves the others drawn.
-
 - 2026-12-22 Export from the menu: after the confirm dialog the editor gathers again and main reads the files, so an edit in that short gap can make `shaders.json` (from the gathered table) disagree with the GLSL files read later. `export.json` hashes always match the written bytes (read-once, F6-R2). The API path re-checks the shader table revision right before writing; the menu path cannot, because main has no request channel to the editor outside the external API. Close it by adding an IPC request for the table revision (`apps/desktop/src/main/export/export-host.ts`).
 
 - 2026-12-22 VFX drag preview: if another client (AI or a second window) applies the same param while a drag is running, Esc restores the value captured when the drag started, not the other client's value (G-R1 keeps previews per client and per param; the cross-client case is left). Fix in `apps/desktop/src/renderer/src/host/engine-service/vfx-preview.ts` by dropping the kept value when an apply from another client writes that param.
