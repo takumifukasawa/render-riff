@@ -459,8 +459,13 @@ describe('clip keys', () => {
         title: id,
         run: () => void runs.push(id),
         // CA7 / KC2: the marker and key rows on the same keys are disabled without things to act on
+        // G3-5: the vfx.* rows are enabled only with the VFX panel focused (not here)
         enabled: () =>
-          id.startsWith('timeline.') ? panelFocused && !/(Markers?|Keys)$/.test(id) : true,
+          id.startsWith('vfx.')
+            ? false
+            : id.startsWith('timeline.')
+              ? panelFocused && !/(Markers?|Keys)$/.test(id)
+              : true,
       });
     }
     return { reg, runs };
