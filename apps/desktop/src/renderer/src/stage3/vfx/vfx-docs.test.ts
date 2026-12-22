@@ -472,3 +472,39 @@ describe('G-R1 vfx docs: review fixes', () => {
     expect(docs.files.get('mine')!.history!.undo).toHaveLength(0);
   });
 });
+
+describe('G-R1 F6: a staged rebuild does not hold the effect queue', () => {
+  it('apply is noticed at once, the next edit runs while the lanes wait, the answer and build follow the swap', async () => {
+    const { docs } = setup();
+    await loadVfxDocs(docs);
+    const waits: ((v: VfxLaneRebuild[]) => void)[] = [];
+    let rev = 0;
+    Object.assign(docs.deps, {
+      rebuild: async (): Promise<VfxLaneRebuild[]> => [
+        { lane: 'a', revision: ++rev, status: 'staged' },
+      ],
+      whenLive: (lanes: VfxLaneRebuild[]) =>
+        new Promise<VfxLaneRebuild[]>((res) =>
+          waits.push(() => res(lanes.map((l) => ({ ...l, status: 'applied' as const })))),
+        ),
+    });
+    const seen: VfxDocChange[] = [];
+    subscribeVfxDocs(docs, (c) => seen.push(c));
+    const first = applyVfxOps(docs, 'mine', [setLifeMax], 'one');
+    await expect.poll(() => waits.length).toBe(1);
+    expect(seen).toHaveLength(1);
+    expect(docs.files.get('mine')!.build).toMatchObject({ status: 'staged', revision: 1 });
+    // the next edit is not held by the first one's wait
+    const second = applyVfxOps(docs, 'mine', [{ ...setLifeMax, value: 0.25 }], 'two');
+    await expect.poll(() => waits.length).toBe(2);
+    expect(docs.files.get('mine')!.history!.undo.map((s) => s.label)).toEqual(['one', 'two']);
+    waits[0]!([]);
+    expect(await first).toMatchObject({ status: 'applied', revision: 1 });
+    // a newer build is not overwritten by the older edit's swap
+    expect(docs.files.get('mine')!.build).toMatchObject({ status: 'staged', revision: 2 });
+    waits[1]!([]);
+    expect(await second).toMatchObject({ status: 'applied', revision: 2 });
+    expect(docs.files.get('mine')!.build).toMatchObject({ status: 'applied', revision: 2 });
+    expect(seen.length).toBe(3);
+  });
+});

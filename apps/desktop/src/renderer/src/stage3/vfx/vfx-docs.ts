@@ -63,6 +63,11 @@ export type VfxDocsDeps = {
    */
   rebuild: (effectId: string, def: EffectDef, modules: CustomModules) => Promise<VfxLaneRebuild[]>;
   /**
+   * G-R1 F6: the `staged` lanes of a rebuild once they run it (`applied`) or the wait ended
+   * (`staged`). Called outside the effect's edit queue. Absent: `staged` is final.
+   */
+  whenLive?: (lanes: VfxLaneRebuild[]) => Promise<VfxLaneRebuild[]>;
+  /**
    * G2a: read + compile the custom module files `vfx/<name>.glsl` a document names (absent: an
    * effect with module files does not validate).
    */
@@ -336,6 +341,47 @@ const buildOf = (done: ReturnType<typeof settle>): VfxDocBuild => ({
 });
 
 /**
+ * G-R1 F6: wait (outside the edit queue) for the `staged` lanes of build `build` of `name`, then
+ * (queued again) record the result and report the change, unless a newer build replaced it.
+ * Resolves with the lanes as they ended.
+ */
+async function followBuild(
+  self: VfxDocs,
+  name: string,
+  build: VfxDocBuild | null,
+  lanes: VfxLaneRebuild[],
+): Promise<VfxLaneRebuild[]> {
+  const wait = self.deps.whenLive;
+  if (!wait || !lanes.some((l) => l.status === 'staged')) return lanes;
+  let ended: VfxLaneRebuild[];
+  try {
+    ended = await wait(lanes);
+  } catch {
+    return lanes; // the view closed: staged stays the answer
+  }
+  const done = settle(ended);
+  if (done.status === 'staged') return ended; // nothing new to record
+  await serial(self, name, async () => {
+    const d = self.files.get(name);
+    if (!d || d.build !== build) return;
+    d.build = buildOf(done);
+    changed(self, name);
+  });
+  return ended;
+}
+
+/** An edit's answer once its staged lanes swapped in (or the wait ended). */
+async function liveAnswer<T extends Omit<VfxApplyResult, 'opCount'>>(
+  self: VfxDocs,
+  name: string,
+  first: { result: T; build: VfxDocBuild | null },
+): Promise<T> {
+  const lanes = await followBuild(self, name, first.build, first.result.lanes);
+  if (lanes === first.result.lanes) return first.result;
+  return { ...first.result, ...settle(lanes) };
+}
+
+/**
  * Write the checked document, then move the history (`commit`; G-R1 F1: a save that fails leaves
  * the history as the file is, and rejects), rebuild its lanes, keep the build, report the change
  * once.
@@ -347,7 +393,7 @@ async function writeAndRebuild(
   text: string,
   modules: CustomModules,
   commit: () => void,
-): Promise<Omit<VfxApplyResult, 'opCount'>> {
+): Promise<{ result: Omit<VfxApplyResult, 'opCount'>; build: VfxDocBuild }> {
   try {
     await self.deps.sketch.save(VFX_EFFECTS_DIR, text, fileOf(name));
   } catch (e) {
@@ -368,7 +414,7 @@ async function writeAndRebuild(
     self.deps.log('warn', `[vfx] ${name}: ${done.errors.join('; ')} (the lanes keep running)`);
   d.build = buildOf(done);
   changed(self, name);
-  return { ...done, warnings };
+  return { result: { ...done, warnings }, build: d.build };
 }
 
 /** The answer of an edit whose result does not validate (nothing applied). */
@@ -387,13 +433,13 @@ const notValid = (errors: string[]): Omit<VfxApplyResult, 'opCount'> => ({
  * else the file is written and the lanes rebuilt, answered when they run it. Runs after the
  * effect's earlier edits (G3-1a).
  */
-export function applyVfxOps(
+export async function applyVfxOps(
   self: VfxDocs,
   name: string,
   ops: readonly DocOp[],
   label = 'API effect edit',
 ): Promise<VfxApplyResult> {
-  return serial(self, name, async () => {
+  const first = await serial(self, name, async () => {
     const h = editableVfxDoc(self, name);
     const pre = applyCheckedDocOps(h.doc, ops, null);
     if (!pre.ok) {
@@ -409,7 +455,7 @@ export function applyVfxOps(
     const r = await checkWithModules(self, name, pre.doc);
     if (!r.ok) {
       self.deps.log('warn', `[vfx] ${label} was not applied to ${name}: ${r.errors.join('; ')}`);
-      return { ...notValid(r.errors), opCount: 0 };
+      return { result: { ...notValid(r.errors), opCount: 0 }, build: null };
     }
     let opCount = 0;
     const done = await writeAndRebuild(self, name, r.def, r.text, r.modules, () => {
@@ -418,8 +464,9 @@ export function applyVfxOps(
       if (!applied.ok) throw new Error(`effect ${name}: the checked ops no longer apply`);
       opCount = applied.ops.length;
     });
-    return { ...done, opCount };
+    return { result: { ...done.result, opCount }, build: done.build };
   });
+  return liveAnswer(self, name, first);
 }
 
 /**
@@ -427,12 +474,12 @@ export function applyVfxOps(
  * checked before the history moves: one that does not validate now (a module file it names broke)
  * is answered `failed` / `validate` and the history stays. Null: nothing to undo / redo.
  */
-function stepVfxDoc(
+async function stepVfxDoc(
   self: VfxDocs,
   name: string,
   dir: 'undo' | 'redo',
 ): Promise<Omit<VfxApplyResult, 'opCount'> | null> {
-  return serial(self, name, async () => {
+  const first = await serial(self, name, async () => {
     const h = editableVfxDoc(self, name);
     const step = dir === 'undo' ? h.undo.at(-1) : h.redo.at(-1);
     if (!step || !(dir === 'undo' ? canUndoDoc(h) : canRedoDoc(h))) return null;
@@ -441,13 +488,14 @@ function stepVfxDoc(
     const r = await checkWithModules(self, name, pre.doc);
     if (!r.ok) {
       self.deps.log('warn', `[vfx] ${dir} of "${step.label}" on ${name}: ${r.errors.join('; ')}`);
-      return notValid(r.errors);
+      return { result: notValid(r.errors), build: null };
     }
     return writeAndRebuild(self, name, r.def, r.text, r.modules, () => {
       if (dir === 'undo') undoDoc(h);
       else redoDoc(h);
     });
   });
+  return first && liveAnswer(self, name, first);
 }
 
 /** Undo the newest edit of `name`. Null: nothing to undo. */
@@ -501,7 +549,9 @@ export async function createVfxDoc(
     await takeText(self, name, await self.deps.sketch.load(VFX_EFFECTS_DIR, fileOf(name)));
     // a scene entity may already name it: its lane starts from this definition
     const d = docOf(self, name);
-    d.build = buildOf(settle(await self.deps.rebuild(name, r.def, r.modules)));
+    const lanes = await self.deps.rebuild(name, r.def, r.modules);
+    d.build = buildOf(settle(lanes));
+    void followBuild(self, name, d.build, lanes);
     changed(self, name);
     return { name, effect: d.history!.doc };
   });
@@ -519,7 +569,9 @@ async function rebuildAfterChange(
   modules: CustomModules,
 ): Promise<VfxLaneRebuild[]> {
   const rebuilt = await self.deps.rebuild(name, def, modules);
-  docOf(self, name).build = buildOf(settle(rebuilt));
+  const d = docOf(self, name);
+  d.build = buildOf(settle(rebuilt));
+  void followBuild(self, name, d.build, rebuilt); // G-R1 F6: after this change's queue turn
   const failed = rebuilt.filter((r) => r.status === 'failed');
   for (const f of failed)
     self.deps.log(
