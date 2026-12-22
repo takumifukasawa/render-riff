@@ -25,8 +25,10 @@
 //    fails after the adapter probe shows the adapter / device text after the start click, not a
 //    black canvas.
 //    No installed Chrome: skipped with the reason.
+// 7. FU4 (second test): two free-particles entities on an edited vfx/freeParticles.vfx.json.
 import { execFileSync } from 'node:child_process';
 import {
+  copyFileSync,
   createReadStream,
   existsSync,
   lstatSync,
@@ -41,6 +43,11 @@ import { homedir, tmpdir, userInfo } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium, type Browser, type Page } from '@playwright/test';
+import { legacyVfxLaneEntity } from '../../../packages/scene/src/vfx-instances';
+import type { SceneGetResult } from '../src/shared/api/methods-document';
+import type { VfxApplyApiResult } from '../src/shared/api/methods-vfx';
+import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
+import type {} from '../src/renderer/src/stage3/test-hook';
 import { launchApiApp } from './api-client';
 import { expect, test } from './fixtures';
 
@@ -147,24 +154,18 @@ const PROJECT_ACCELERATION = `vec3 acceleration(vec3 position, vec3 velocity, fl
 }
 `;
 
-test('F6-9: export a project with a lit lane, a custom module and the free lane; it plays in Chrome', async () => {
-  test.setTimeout(300_000);
-  const work = mkdtempSync(join(tmpdir(), 'rr-e2e-export-'));
-  const playerDir = join(work, 'player');
-  const site = join(work, 'site');
-  const launched = await chromium
+/** The installed Google Chrome (headless, WebGPU), or why there is none. */
+async function launchChrome(): Promise<Browser | string> {
+  return chromium
     .launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu'] })
-    .catch((e: unknown) => String(e));
-  if (typeof launched === 'string') {
-    rmSync(work, { recursive: true, force: true });
-    test.skip(
-      true,
-      `no installed Google Chrome for Playwright channel 'chrome': ${launched.slice(0, 200)}`,
+    .catch(
+      (e: unknown) =>
+        `no installed Google Chrome for Playwright channel 'chrome': ${String(e).slice(0, 200)}`,
     );
-    return;
-  }
-  const browser: Browser = launched;
-  // the player build the app copies (as `npm run build -w @render-riff/player`, into a temp folder)
+}
+
+/** The player build the app copies (as `npm run build -w @render-riff/player`) into `outDir`. */
+function buildPlayer(outDir: string): void {
   execFileSync(
     join(repo, 'node_modules/.bin/vite'),
     [
@@ -172,14 +173,28 @@ test('F6-9: export a project with a lit lane, a custom module and the free lane;
       '--config',
       join(repo, 'apps/player/vite.config.ts'),
       '--outDir',
-      playerDir,
+      outDir,
       '--emptyOutDir',
       '--logLevel',
       'warn',
     ],
     { cwd: join(repo, 'apps/player'), stdio: 'pipe' },
   );
-  expect(existsSync(join(playerDir, 'index.html'))).toBe(true);
+  expect(existsSync(join(outDir, 'index.html'))).toBe(true);
+}
+
+test('F6-9: export a project with a lit lane, a custom module and the free lane; it plays in Chrome', async () => {
+  test.setTimeout(300_000);
+  const work = mkdtempSync(join(tmpdir(), 'rr-e2e-export-'));
+  const playerDir = join(work, 'player');
+  const site = join(work, 'site');
+  const browser = await launchChrome();
+  if (typeof browser === 'string') {
+    rmSync(work, { recursive: true, force: true });
+    test.skip(true, browser);
+    return;
+  }
+  buildPlayer(playerDir);
 
   const {
     app,
@@ -428,6 +443,186 @@ test('F6-9: export a project with a lit lane, a custom module and the free lane;
     } finally {
       await server.close();
     }
+  } finally {
+    await browser.close();
+    client.socket.destroy();
+    await app.close();
+    rmSync(apiDir, { recursive: true, force: true });
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+/** The shipped acceleration around a point one unit higher: every cloud that runs it sits higher. */
+const HIGHER = `vec3 acceleration(vec3 position, vec3 velocity, float time) {
+    vec3 p = position - vec3(0.0, 1.0, 0.0);
+    vec3 swirl = cross(vec3(0.0, 1.0, 0.0), p) * 1.2;
+    vec3 flow = vec3(sin(p.y * 3.0 + time), sin(p.z * 3.0 + time * 1.3), sin(p.x * 3.0 + time * 0.7));
+    return -p * 1.5 + (swirl - velocity) * 0.6 + flow;
+}
+`;
+
+type Cloud = { left: number; right: number; y: number };
+/** Pixels that are clearly green / clearly red: count per half, mean height (0 = top, 1 = bottom). */
+async function cloudsOf(decoder: Page, png: Buffer): Promise<{ green: Cloud; red: Cloud }> {
+  return decoder.evaluate(async (b64) => {
+    const blob = await (await fetch(`data:image/png;base64,${b64}`)).blob();
+    const bmp = await createImageBitmap(blob);
+    const g = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d')!;
+    g.drawImage(bmp, 0, 0);
+    const d = g.getImageData(0, 0, bmp.width, bmp.height).data;
+    const cloud = (main: 0 | 1) => {
+      const c = { left: 0, right: 0, y: 0 };
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + main]! < 60 || d[i + main]! < 1.5 * d[i + 1 - main]!) continue;
+        const px = i / 4;
+        c[px % bmp.width < bmp.width / 2 ? 'left' : 'right']++;
+        c.y += Math.floor(px / bmp.width) / bmp.height;
+      }
+      c.y /= Math.max(1, c.left + c.right);
+      return c;
+    };
+    return { green: cloud(1), red: cloud(0) };
+  }, png.toString('base64'));
+}
+
+test('FU4: two free-particles entities on an edited effect play as two clouds in Chrome, without and with an applied acceleration', async () => {
+  test.setTimeout(300_000);
+  const work = mkdtempSync(join(tmpdir(), 'rr-e2e-export-free-'));
+  const playerDir = join(work, 'player');
+  const browser = await launchChrome();
+  if (typeof browser === 'string') {
+    rmSync(work, { recursive: true, force: true });
+    test.skip(true, browser);
+    return;
+  }
+  buildPlayer(playerDir);
+  const {
+    app,
+    client,
+    dir: apiDir,
+  } = await launchApiApp({ env: { RENDER_RIFF_PLAYER_DIR: playerDir } });
+  /** Export into `<work>/<name>`, play it in Chrome, and look at the clouds after 3 s. */
+  const exportAndLook = async (name: string) => {
+    const site = join(work, name);
+    const report = await client.result<Report>('export.run', { dir: site });
+    expect(report.ok, JSON.stringify(report.problems)).toBe(true);
+    const manifest = JSON.parse(readFileSync(join(site, 'export.json'), 'utf8')) as ExportJson;
+    expect(manifest.files.map((f) => f.path)).toContain('vfx/freeParticles.vfx.json');
+    const server = await serve(site);
+    try {
+      const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+      const decoder = await browser.newPage();
+      const errors: string[] = [];
+      page.on('console', (m) => {
+        if (m.type() === 'error' || m.text().includes('is not in the export'))
+          errors.push(m.text().slice(0, 300));
+      });
+      page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`.slice(0, 300)));
+      await page.goto(server.url);
+      await page.locator('.rr-player-start').waitFor({ timeout: 30_000 });
+      await page.click('.rr-player-start');
+      const look = async () => cloudsOf(decoder, await page.locator('canvas').screenshot());
+      await expect
+        .poll(async () => (await look()).red.right, { timeout: 30_000 })
+        .toBeGreaterThan(200);
+      await page.waitForTimeout(3000); // the acceleration moves them to where they stay
+      const png = test.info().outputPath(`${name}.png`);
+      await page.screenshot({ path: png });
+      if (process.env['RR_SHOT_PLAYER']) copyFileSync(png, process.env['RR_SHOT_PLAYER']);
+      const seen = await look();
+      const lines = await page.evaluate(() =>
+        [...document.querySelectorAll('.rr-player-lines div, .rr-player-fatal')].map(
+          (d) => d.textContent ?? '',
+        ),
+      );
+      const text = `${name} ${JSON.stringify(seen)}`;
+      console.log(`[fu4] ${text}`);
+      expect(lines).toEqual([]);
+      expect(errors).toEqual([]);
+      expect(server.notFound).toEqual([]);
+      // the first: the edited effect's green, on the left; the second: its own red, on the right
+      expect(seen.green.left, text).toBeGreaterThan(200);
+      expect(seen.red.right, text).toBeGreaterThan(200);
+      expect(seen.green.right, text).toBeLessThan(seen.green.left / 20);
+      expect(seen.red.left, text).toBeLessThan(seen.red.right / 20);
+      await page.close();
+      await decoder.close();
+      return seen;
+    } finally {
+      await server.close();
+    }
+  };
+  try {
+    const { editor, page } = app.hook;
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
+    // the effect file: green instead of the shipped blue
+    await client.result('vfx.get', { name: 'freeParticles' });
+    const colour = { slowR: 0, slowG: 0.5, slowB: 0, fastR: 0, fastG: 0.5, fastB: 0 };
+    const edit = await client.result<VfxApplyApiResult>('vfx.apply', {
+      name: 'freeParticles',
+      ops: [{ op: 'set', path: ['render', 'out', 'params'], value: colour }],
+      label: 'green',
+    });
+    expect(edit.status, JSON.stringify(edit)).toBe('applied');
+    // the scene: the first to the left; a second one to the right, red by its own params
+    const { scene } = await client.result<SceneGetResult>('scene.get', { layer: 'authored' });
+    const component = scene.entities
+      .find((e) => e.id === 'particles')!
+      .components.find((c) => c.type === 'particles')!.id;
+    const data = ['components', component, 'data'];
+    await client.result('params.set', { id: 'vfx.particles.throttle', value: 1 });
+    const freeOffset = () => page.evaluate(() => window.__renderRiffStage3!.freeOffset());
+    await expect.poll(async () => (await freeOffset()).some((v) => v !== 0)).toBe(true);
+    const cam = (await page.evaluate(() => window.__renderRiffStage3!.gameCamera()))!;
+    const anchor = await freeOffset();
+    const s = 0.5;
+    /** Transform that puts a cloud 3 m ahead, `x` metres to the right (entity x world.*). */
+    const at = (x: number) => ({
+      t: [0, 1, 2].map(
+        (k) => cam[12 + k]! - 3 * cam[8 + k]! + x * cam[k]! - s * anchor[k as 0 | 1 | 2],
+      ),
+      s: [s, s, s],
+    });
+    const dust = legacyVfxLaneEntity('e-dust', 'free-particles', 'Dust');
+    Object.assign(dust.components[0]!.data, {
+      throttle: 0.5,
+      params: { out: { slowR: 0.5, slowG: 0, slowB: 0, fastR: 0.5, fastG: 0, fastB: 0 } },
+    });
+    const left = at(-0.7);
+    await client.result('scene.apply', {
+      ops: [
+        { op: 'set', id: 'particles', path: ['transform', 't'], value: left.t },
+        { op: 'set', id: 'particles', path: ['transform', 's'], value: left.s },
+        { op: 'set', id: 'particles', path: [...data, 'throttle'], value: 0.8 },
+        // dimmer: a million additive points in a small cloud would only be white
+        {
+          op: 'set',
+          id: 'particles',
+          path: [...data, 'params'],
+          value: { out: { opacity: 0.04 } },
+        },
+        { op: 'add', entities: [{ ...dust, transform: { ...dust.transform, ...at(0.7) } }] },
+      ],
+      label: 'two clouds',
+    });
+
+    const shipped = await exportAndLook('built-in-acceleration');
+    await client.result('commands.run', { id: 'editor.save', args: { text: HIGHER } });
+    await expect
+      .poll(() => readFileSync(join(app.hook.sketchRoot, 'default/acceleration.glsl'), 'utf8'))
+      .toBe(HIGHER);
+    const applied = await client.result<{ result: { status: string } }>('commands.run', {
+      id: 'editor.apply',
+      args: { function: 'free-particles.acceleration', text: HIGHER },
+    });
+    expect(applied.result.status).toBe('applied');
+    const higher = await exportAndLook('applied-acceleration');
+    // one apply, both lanes
+    expect(higher.green.y).toBeLessThan(shipped.green.y - 0.05);
+    expect(higher.red.y).toBeLessThan(shipped.red.y - 0.05);
   } finally {
     await browser.close();
     client.socket.destroy();
