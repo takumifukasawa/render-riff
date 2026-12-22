@@ -2,6 +2,9 @@
 // F3-4: the Render graph panel on the page's real wiring (engine client cache, panel presence):
 // describe only while the panel is shown, the table (queues, per-view GPU cells, W / R use cells,
 // buffer columns behind a toggle), errors / warnings, view bands, details and the legend.
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -252,6 +255,31 @@ describe('RenderGraphPanel: the table', () => {
     );
   });
 
+  // UIF1: the time columns keep their width as the numbers change (jsdom has no layout: the
+  // classes that carry the width and the CSS that gives it are asserted)
+  it('every time column (header and cells) carries the fixed-width class; the CSS sets a min width and tabular numbers', async () => {
+    await shown();
+    const headers = qa('thead th').filter((h) => !h.classList.contains('rr-rg-name'));
+    const timeHeaders = headers.filter(
+      (h) => h.dataset.testid === 'render-graph-view-col' || h.textContent === 'compute',
+    );
+    expect(timeHeaders.map((h) => h.textContent)).toEqual(['game', 'scene', 'compute']);
+    for (const h of timeHeaders) expect(h.classList.contains('rr-rg-num')).toBe(true);
+    const cells = qa('[data-testid="render-graph-cell"]');
+    expect(cells.length).toBeGreaterThan(0);
+    // a number, a dash and an empty compute cell all sit in the same class
+    for (const c of cells) expect(c.classList.contains('rr-rg-num')).toBe(true);
+    for (const row of qa('[data-testid="render-graph-pass"]'))
+      expect(row.querySelectorAll('td.rr-rg-num')).toHaveLength(3);
+    const css = readFileSync(
+      resolve(dirname(fileURLToPath(import.meta.url)), 'render-graph.css'),
+      'utf8',
+    );
+    expect(css).toMatch(/\.rr-rg-table\s*\{[^}]*font-variant-numeric:\s*tabular-nums/);
+    expect(css).toMatch(/\.rr-rg-num\s*\{[^}]*min-width:\s*var\(--vj-size-rg-num\)/);
+    expect(css).toMatch(/\.rr-rg-use\s*\{[^}]*min-width:\s*var\(--vj-size-rg-use\)/);
+  });
+
   it('buffer columns are hidden until the toggle is on', async () => {
     await shown();
     const resources = () =>
@@ -325,6 +353,23 @@ describe('RenderGraphPanel: Frame Debugger link (F3-5)', () => {
     // bloom failed in game
     expect(btn('bloom').disabled).toBe(true);
     expect(btn('bloom').dataset.reason).toMatch(/game view only.*pass failed/);
+  });
+
+  it('UIF1: the pass name and the button are two controls in one flex row; the CSS truncates the name and keeps the button at the right end', async () => {
+    await shown();
+    const row = q('[data-pass="geometry"] .rr-rg-passrow')!;
+    const [name, fd] = Array.from(row.children) as HTMLElement[];
+    expect(name!.tagName).toBe('BUTTON');
+    expect(name!.textContent).toBe('geometry');
+    expect(fd!.dataset.testid).toBe('render-graph-open-fd');
+    expect(fd!.textContent).toBe('Frame Debugger');
+    const css = readFileSync(
+      resolve(dirname(fileURLToPath(import.meta.url)), 'render-graph.css'),
+      'utf8',
+    );
+    expect(css).toMatch(/\.rr-rg-passrow\s*\{[^}]*display:\s*flex[^}]*gap:\s*var\(--vj-space-3\)/);
+    expect(css).toMatch(/\.rr-rg-passname\s*\{[^}]*max-width:\s*var\(--vj-size-slot-wide\)/);
+    expect(css).toMatch(/\.rr-rg-fd\s*\{[^}]*flex:\s*none[^}]*margin-left:\s*auto/);
   });
 
   it('click: shows the Frame Debugger, captures once, selects the pass by name', async () => {

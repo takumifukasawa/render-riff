@@ -58,7 +58,7 @@ function benchAsset(): TimelineAsset {
 }
 
 const scene = {
-  version: 7,
+  version: 8,
   entities: [
     testEntity({ id: 'cube', name: 'Cube' }),
     testEntity({

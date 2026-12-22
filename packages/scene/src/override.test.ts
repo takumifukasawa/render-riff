@@ -60,7 +60,7 @@ const light = (id: string): Entity =>
     data: { color: [1, 1, 1], intensity: { param: 'x.y' } },
     components: [],
   });
-const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 8, entities });
 
 describe('effective(authored, patch)', () => {
   it('an empty patch returns the authored scene itself', () => {

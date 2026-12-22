@@ -31,7 +31,7 @@ import {
   postGradeFunction,
   SCENE_SURFACE_FUNCTION_ID,
   sceneSurfaceFunction,
-} from '../editor/functions/app-functions';
+} from '../functions/function-table';
 import {
   createApplyController,
   type ApplyController,

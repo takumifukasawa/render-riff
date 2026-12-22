@@ -5,6 +5,8 @@
  */
 export const EMISSIVE_PARAM = {
   name: 'emissive',
+  doc: 'Colour multiplier (HDR, above 1 feeds bloom); 1 = the colour as authored.',
+  unit: 'x',
   type: 'float',
   default: 1,
   min: 0,

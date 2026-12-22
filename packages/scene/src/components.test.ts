@@ -58,8 +58,8 @@ const roundTrip = (s: Scene, op: SceneOp): Scene => {
 };
 
 describe('component list (scene version 5; V604: version 6; V605: version 7)', () => {
-  it('is version 7 (V605: rotation in degrees)', () => {
-    expect(SCENE_VERSION).toBe(7);
+  it('is version 8 (V605: rotation in degrees; G1d: VFX lanes as entities)', () => {
+    expect(SCENE_VERSION).toBe(8);
   });
   it('accepts several components of one type', () => {
     const s = scene(ent('a', [orbit('c-1'), orbit('c-2', 6), follow('c-3')]));
@@ -293,7 +293,7 @@ describe('migration v4 -> v5', () => {
     const m = migrateScene(v4);
     expect(m.ok && m.from).toBe(4);
     const s6 = (m as { scene: Scene }).scene;
-    expect(s6.version).toBe(7);
+    expect(s6.version).toBe(8);
     expect(s6.entities[0]!.components.map((c) => c.id)).toEqual([
       'c-camera',
       'c-orbit',
@@ -325,7 +325,7 @@ describe('migration v4 -> v5', () => {
     };
     const r = readScene(v1);
     expect(r.ok).toBe(true);
-    expect(r.ok && r.scene.version).toBe(7);
+    expect(r.ok && r.scene.version).toBe(8);
     expect(r.ok && r.scene.entities.every((e) => Array.isArray(e.components))).toBe(true);
   });
 });

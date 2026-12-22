@@ -24,7 +24,29 @@ import {
   burstVfxLayer,
   clearBurstsVfxLayer,
   captureLiveVfxLayer,
+  drawOpaqueVfxLayer,
+  drawShadowVfxLayer,
+  paramsVfxLayer,
+  paramSetsVfxLayer,
+  rebuildLaneVfxLayer,
+  rebuildStateVfxLayer,
+  addLaneVfxLayer,
+  removeLaneVfxLayer,
+  lanesOfEffectVfxLayer,
+  statsVfxLayer,
 } from './vfx-layer';
+import {
+  applyControlSlots,
+  createControlBindings,
+  createParamRegistry,
+  getParam,
+  registerParamSet,
+  setParamAny,
+} from '@render-riff/params';
+import { POINT_CLOUD } from './effects/point-cloud';
+import { VOXELS } from './effects/voxels';
+import { TRAILS } from './effects/trails';
+import { effectModules, type EffectDef, type ResolvedEffect } from './schema';
 import { DEFAULT_LANE_CONFIG, frameLaneController } from './lanes';
 import { LANE_FLAG, LANE_UNIFORM_BYTES } from './layout';
 
@@ -36,8 +58,31 @@ function fakeDevice() {
   const d = {
     limits: {},
     features: new Set<string>(),
+    /** Synchronous pipeline creations (G1a: a rebuilt lane must not cause any). */
+    syncPipelines: 0,
     createBuffer: () => ({ destroy() {} }),
+    // G1a async builds: a module whose code contains BROKEN_TOKEN fails with a line-numbered error
+    createShaderModule: ({ code }: { code: string }) => ({
+      getCompilationInfo: async () => ({
+        messages: code.includes('BROKEN_TOKEN')
+          ? [{ type: 'error', lineNum: 7, linePos: 3, message: "unresolved value 'BROKEN_TOKEN'" }]
+          : [],
+      }),
+    }),
+    pushErrorScope() {},
+    popErrorScope: async () => null,
+    createComputePipelineAsync: async (x: { label?: string }) => ({ label: x.label }),
+    createRenderPipelineAsync: async (x: { label?: string }) => ({ label: x.label }),
+    createComputePipeline(x: { label?: string }) {
+      d.syncPipelines++;
+      return { label: x.label };
+    },
+    createRenderPipeline(x: { label?: string }) {
+      d.syncPipelines++;
+      return { label: x.label };
+    },
     queue: {
+      onSubmittedWorkDone: () => Promise.resolve(),
       writeBuffer(_b: unknown, _o: number, data: ArrayBuffer | ArrayBufferView) {
         const buf = ArrayBuffer.isView(data) ? data.buffer : data;
         if (buf.byteLength === LANE_UNIFORM_BYTES) laneFlags.push(new Uint32Array(buf)[7]!);
@@ -102,9 +147,9 @@ describe('VfxLayer compute node + draw hooks (T406)', () => {
       const { encoder, c } = fakeEncoder();
       simulateVfxLayer(l, encoder, sim(dev, steps));
       expect(c.compute).toBe(steps * lanes);
-      // each step copies its staged uniforms (lane + update params) into place first
+      // each step copies its staged lane uniform into place first
       // (plus the throttled counter readback copies)
-      expect(c.copies).toBeGreaterThanOrEqual(steps * lanes * 2);
+      expect(c.copies).toBeGreaterThanOrEqual(steps * lanes);
       if (steps === 0) expect(c.copies).toBe(0);
       expect(c.renderPasses).toBe(0); // simulating never draws
     }
@@ -190,5 +235,293 @@ describe('RC01: bursts handed to a lane end with the run (C2)', () => {
     expect(captureLiveVfxLayer(l)).toBe(false);
     l.lastFrameId = 3; // what simulateVfxLayer records for a live capture
     expect(captureLiveVfxLayer(l)).toBe(true);
+  });
+});
+
+// --- G1a: rebuilding a lane (rebuildLaneVfxLayer) -----------------------------------------
+
+describe('rebuildLaneVfxLayer (G1a)', () => {
+  const PC = POINT_CLOUD;
+  /** PointCloud with a Drag in front of its update stack and a module in front of `size`. */
+  const edited = (over: Partial<EffectDef> = {}): EffectDef => ({
+    ...PC,
+    initialize: [
+      PC.initialize[0]!,
+      { id: 'life0', module: 'SetLifetime', params: { min: 1, max: 2 } },
+      ...PC.initialize.slice(1),
+    ],
+    update: [{ id: 'drag', module: 'Drag', params: { coefficient: 2 } }, ...PC.update],
+    ...over,
+  });
+  const slotOf = (e: ResolvedEffect, mod: string, p: string) =>
+    effectModules(e).find((n) => n.id === mod)!.slots[p]!;
+  const gpuLayer = (o: Parameters<typeof createVfxLayer>[0] = {}) => {
+    const dev = fakeDevice();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const l = createVfxLayer({ log: { info() {}, warn() {} }, ...o });
+    for (const id of laneIdsVfxLayer(l)) setThrottleVfxLayer(l, id, 1);
+    simulateVfxLayer(l, fakeEncoder().encoder, sim(dev, 1));
+    return { l, dev: dev as GPUDevice & { syncPipelines: number } };
+  };
+  const lane = (l: ReturnType<typeof createVfxLayer>, id: string) =>
+    l.lanes.find((x) => x.ctl.effect.def.id === id)!;
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  it('without a GPU: applies now; live values carry by id even when slots move', async () => {
+    const l = createVfxLayer({ log: { info() {}, warn() {} } });
+    const params = paramsVfxLayer(l, 'pointcloud');
+    setParamAny(params, 'size.size', 0.02);
+    setParamAny(params, 'life.min', 0.03);
+    const before = slotOf(lane(l, 'pointcloud').ctl.effect, 'size', 'size');
+    const def = edited();
+    // the file changed life.min: the file wins over the live value for that param
+    def.initialize = def.initialize.map((n) =>
+      n.id === 'life' ? { ...n, params: { ...n.params, min: 0.05 } } : n,
+    );
+    const r = await rebuildLaneVfxLayer(l, 'pointcloud', def);
+    expect(r).toMatchObject({ revision: 1, status: 'applied' });
+    const e = lane(l, 'pointcloud').ctl.effect;
+    expect(paramsVfxLayer(l, 'pointcloud')).toBe(params); // same set (registry, bindings)
+    expect(slotOf(e, 'size', 'size')).not.toBe(before);
+    expect(getParam(params, 'size.size')).toBeCloseTo(0.02);
+    expect(e.paramValues[slotOf(e, 'size', 'size')]).toBeCloseTo(0.02);
+    expect(getParam(params, 'life.min')).toBeCloseTo(0.05);
+    expect(getParam(params, 'drag.coefficient')).toBe(2);
+    expect(rebuildStateVfxLayer(l, 'pointcloud')).toEqual({ revision: 1, error: null });
+  });
+
+  it('a MIDI binding drives the swapped lane’s slot', async () => {
+    const { l } = gpuLayer();
+    const reg = createParamRegistry();
+    for (const s of paramSetsVfxLayer(l)) registerParamSet(reg, s);
+    const b = createControlBindings(reg, ['vfx.pointcloud.size.size']);
+    expect((await rebuildLaneVfxLayer(l, 'pointcloud', edited())).status).toBe('staged');
+    simulateVfxLayer(l, fakeEncoder().encoder, sim(lane(l, 'pointcloud').gpu!.device, 1));
+    const e = lane(l, 'pointcloud').ctl.effect;
+    expect(lane(l, 'pointcloud').gpu!.effect).toBe(e);
+    applyControlSlots(b, [0.5]); // SetSize.size 0..10
+    expect(e.paramValues[slotOf(e, 'size', 'size')]).toBeCloseTo(5);
+  });
+
+  it('builds async, swaps at the next simulated frame, keeps the pool, retires the old lane', async () => {
+    const { l, dev } = gpuLayer();
+    const old = lane(l, 'pointcloud').gpu!;
+    const sync = dev.syncPipelines;
+    const r = await rebuildLaneVfxLayer(l, 'pointcloud', edited());
+    expect(r).toEqual({ revision: 1, status: 'staged', kept: true, reason: null });
+    expect(lane(l, 'pointcloud').gpu).toBe(old); // not before the frame boundary
+    simulateVfxLayer(l, fakeEncoder().encoder, sim(dev, 1));
+    const next = lane(l, 'pointcloud').gpu!;
+    expect(next).not.toBe(old);
+    expect(next.particles).toBe(old.particles);
+    expect(next.alive).toBe(old.alive);
+    expect(dev.syncPipelines).toBe(sync);
+    expect(old.dead_).toBe(false); // until the GPU is done with the submitted work
+    await flush();
+    expect(old.dead_).toBe(true);
+    expect(next.poolRef.n).toBe(1);
+    expect(rebuildStateVfxLayer(l, 'pointcloud').revision).toBe(1);
+  });
+
+  it('resets on capacity and render kind; mesh / blend changes keep the particles', async () => {
+    const { l, dev } = gpuLayer();
+    const cases: [EffectDef, boolean, string | null][] = [
+      [
+        edited({ render: [{ id: 'out', module: 'OutputQuad', params: { blend: 'additive' } }] }),
+        true,
+        null,
+      ],
+      [edited({ capacity: 1024 }), false, 'capacity 98304 -> 1024'],
+      [
+        edited({ capacity: 1024, render: [{ id: 'out', module: 'OutputPoint' }] }),
+        false,
+        'render OutputQuad -> OutputPoint',
+      ],
+    ];
+    for (const [def, kept, reason] of cases) {
+      const before = lane(l, 'pointcloud').gpu!;
+      const r = await rebuildLaneVfxLayer(l, 'pointcloud', def);
+      expect(r).toMatchObject({ status: 'staged', kept, reason });
+      simulateVfxLayer(l, fakeEncoder().encoder, sim(dev, 1));
+      expect(lane(l, 'pointcloud').gpu!.particles === before.particles).toBe(kept);
+    }
+  });
+
+  it('a broken change fails with line-numbered errors; the old lane keeps running', async () => {
+    const { l, dev } = gpuLayer();
+    const old = lane(l, 'pointcloud').gpu!;
+    const r = await rebuildLaneVfxLayer(l, 'pointcloud', edited(), {
+      patchShaders: (s) => ({ ...s, post: `${s.post}\nBROKEN_TOKEN` }),
+    });
+    expect(r).toEqual({
+      revision: 1,
+      status: 'failed',
+      errors: ["post: 7:3 unresolved value 'BROKEN_TOKEN'"],
+    });
+    simulateVfxLayer(l, fakeEncoder().encoder, sim(dev, 1));
+    expect(lane(l, 'pointcloud').gpu).toBe(old);
+    expect(old.dead_).toBe(false);
+    expect(old.poolRef.n).toBe(1); // the failed lane let go of the adopted pool
+    expect(rebuildStateVfxLayer(l, 'pointcloud').error?.errors[0]).toContain('post: 7:3');
+    expect(getParam(paramsVfxLayer(l, 'pointcloud'), 'size.size')).toBeDefined();
+    expect(() => getParam(paramsVfxLayer(l, 'pointcloud'), 'drag.coefficient')).toThrow();
+    // an invalid definition fails before any GPU work
+    const bad = await rebuildLaneVfxLayer(l, 'pointcloud', {
+      ...PC,
+      update: [{ id: 'x', module: 'NoSuchModule' }],
+    });
+    expect(bad).toMatchObject({ revision: 2, status: 'failed' });
+  });
+
+  it('latest wins: a rebuild superseded before the frame boundary is discarded', async () => {
+    const { l, dev } = gpuLayer();
+    const old = lane(l, 'pointcloud').gpu!;
+    const p1 = rebuildLaneVfxLayer(l, 'pointcloud', edited());
+    const p2 = rebuildLaneVfxLayer(l, 'pointcloud', edited({ capacity: 2048 }));
+    expect((await p1).status).toBe('stale');
+    expect((await p2).status).toBe('staged');
+    simulateVfxLayer(l, fakeEncoder().encoder, sim(dev, 1));
+    expect(lane(l, 'pointcloud').gpu!.cap).toBe(2048);
+    await flush();
+    expect(old.dead_).toBe(true);
+  });
+
+  it('G1b: Trails keeps its strip ring + event buffers when the pool params match, async pipelines', async () => {
+    const { l, dev } = gpuLayer();
+    const targets = { colorFormat: 'rgba16float', depthFormat: 'depth32float' } as FrameTargets;
+    const ctx = { cameraBuffer: {} } as unknown as FrameContext;
+    drawTransparentVfxLayer(l, fakeEncoder().encoder, targets, ctx); // records the format
+    const sync = dev.syncPipelines;
+    const T = TRAILS;
+    const out = T.render[0]!;
+    const old = lane(l, 'trails').gpu!;
+    const oldTrails = old.trails!;
+    const r = await rebuildLaneVfxLayer(l, 'trails', {
+      ...T,
+      update: [{ id: 'drag2', module: 'Drag', params: { coefficient: 2 } }, ...T.update],
+    });
+    expect(r).toEqual({ revision: 1, status: 'staged', kept: true, reason: null });
+    const parity = oldTrails.parity;
+    simulateVfxLayer(l, fakeEncoder().encoder, sim(dev, 1));
+    drawTransparentVfxLayer(l, fakeEncoder().encoder, targets, ctx);
+    const next = lane(l, 'trails').gpu!;
+    const tr = next.trails!;
+    expect(next).not.toBe(old);
+    expect(next.particles).toBe(old.particles);
+    expect(tr.state).toBe(oldTrails.state);
+    expect(tr.points).toBe(oldTrails.points);
+    expect(tr.ev).toEqual(oldTrails.ev);
+    expect(tr.parity).toBe(1 - parity); // continued from the old lane's parity, one step later
+    expect(tr.renderP).not.toBeNull();
+    expect(dev.syncPipelines).toBe(sync);
+    await flush();
+    expect(old.dead_).toBe(true);
+    expect(tr.ring.n).toBe(1);
+    // a pool param change resets the strips (new ring) and the particles
+    const r2 = await rebuildLaneVfxLayer(l, 'trails', {
+      ...T,
+      render: [{ ...out, params: { ...out.params, stripCount: 256 } }],
+    });
+    expect(r2).toMatchObject({ status: 'staged', kept: false });
+    expect((r2 as { reason: string }).reason).toContain('OutputStrip.stripCount');
+    simulateVfxLayer(l, fakeEncoder().encoder, sim(dev, 1));
+    const reset = lane(l, 'trails').gpu!;
+    expect(reset.trails!.state).not.toBe(tr.state);
+    expect(reset.particles).not.toBe(next.particles);
+    expect(reset.trails!.ring.n).toBe(1);
+  });
+
+  it('a lit lane on a deferred host: lit + shadow pipelines are built async with the lane', async () => {
+    const { l, dev } = gpuLayer({ deferred: true });
+    const targets = {
+      colorFormat: 'rgba16float',
+      depthFormat: 'depth32float',
+      gbuffer: any(),
+      color: any(),
+      depth: any(),
+    } as unknown as FrameTargets;
+    const ctx = { cameraBuffer: {} } as unknown as FrameContext;
+    const draw = () => {
+      drawOpaqueVfxLayer(l, fakeEncoder().encoder, targets, ctx);
+      drawShadowVfxLayer(
+        l,
+        fakeEncoder().encoder,
+        { depthFormat: 'depth32float', depth: any() } as never,
+        ctx,
+      );
+      drawTransparentVfxLayer(l, fakeEncoder().encoder, targets, ctx);
+    };
+    draw(); // first draws create the pipelines synchronously (attach), and record the formats
+    const sync = dev.syncPipelines;
+    const v = VOXELS;
+    const r = await rebuildLaneVfxLayer(l, 'voxels', {
+      ...v,
+      update: [{ id: 'drag2', module: 'Drag', params: { coefficient: 2 } }, ...v.update],
+    });
+    expect(r).toMatchObject({ status: 'staged' });
+    simulateVfxLayer(l, fakeEncoder().encoder, sim(dev, 1));
+    draw();
+    expect(lane(l, 'voxels').gpu!.renderLitP).not.toBeNull();
+    expect(dev.syncPipelines).toBe(sync);
+  });
+});
+
+describe('instances: one lane per scene entity (G1d)', () => {
+  const two = () =>
+    createVfxLayer({
+      log: { info() {}, warn() {} },
+      instances: [
+        { id: 'left', def: TRAILS },
+        { id: 'right', def: TRAILS },
+      ],
+    });
+
+  it('two entities on the same effect file hold their own params (ids vfx.<entity>.<module>.<param>)', () => {
+    const l = two();
+    expect(laneIdsVfxLayer(l)).toEqual(['left', 'right']);
+    expect(lanesOfEffectVfxLayer(l, 'trails')).toEqual(['left', 'right']);
+    const reg = createParamRegistry();
+    for (const s of paramSetsVfxLayer(l)) registerParamSet(reg, s);
+    expect([...reg.sets.keys()]).toEqual(['vfx.left', 'vfx.right']);
+    const id = paramsVfxLayer(l, 'left')
+      .schema.params.map((d) => d.id)
+      .find((k) => k.includes('.') && paramsVfxLayer(l, 'left').schema.get(k)!.type === 'float')!;
+    const before = getParam(paramsVfxLayer(l, 'right'), id);
+    setParamAny(paramsVfxLayer(l, 'left'), id, typeof before === 'number' ? before + 1 : !before);
+    setParamAny(paramsVfxLayer(l, 'left'), 'throttle', 1);
+    expect(getParam(paramsVfxLayer(l, 'left'), id)).not.toEqual(before);
+    expect(getParam(paramsVfxLayer(l, 'right'), id)).toEqual(before);
+    expect(getParam(paramsVfxLayer(l, 'right'), 'throttle')).toBe(0);
+    // the lane controllers follow their own set
+    const st = statsVfxLayer(l);
+    expect(st.map((x) => [x.id, x.throttle])).toEqual([
+      ['left', 1],
+      ['right', 0],
+    ]);
+  });
+
+  it('each entity owns its pool: two LaneGpus; add / remove at run time', () => {
+    const dev = fakeDevice();
+    const l = two();
+    simulateVfxLayer(l, fakeEncoder().encoder, sim(dev, 0)); // attach
+    const gpus = l.lanes.map((x) => x.gpu);
+    expect(gpus[0]).not.toBeNull();
+    expect(gpus[0]).not.toBe(gpus[1]);
+    expect(gpus[0]!.poolRef).not.toBe(gpus[1]!.poolRef);
+    const set = addLaneVfxLayer(l, { id: 'third', def: POINT_CLOUD });
+    expect(set.id).toBe('vfx.third');
+    expect(l.lanes.at(-1)!.gpu).not.toBeNull(); // attached at once (the layer has a device)
+    expect(() => addLaneVfxLayer(l, { id: 'left', def: POINT_CLOUD })).toThrow(/exists/);
+    expect(removeLaneVfxLayer(l, 'left')).toBe(true);
+    expect(removeLaneVfxLayer(l, 'left')).toBe(false);
+    expect(laneIdsVfxLayer(l)).toEqual(['right', 'third']);
+  });
+
+  it('a rebuild checks the effect id, not the lane id', async () => {
+    const l = two();
+    const r = await rebuildLaneVfxLayer(l, 'left', TRAILS);
+    expect(r.status).toBe('applied');
+    const bad = await rebuildLaneVfxLayer(l, 'left', POINT_CLOUD);
+    expect(bad.status === 'failed' && bad.errors[0]).toMatch(/expected "trails"/);
   });
 });

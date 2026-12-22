@@ -1,0 +1,12 @@
+{
+  "format": "render-riff.export",
+  "version": 1,
+  "profile": "webgpu-player",
+  "scene": "default",
+  "files": [{ "path": "scenes/default.scene.json", "kind": "scene", "hash": "dev", "bytes": 0 }],
+  "report": {
+    "notes": ["dev fixture (apps/player): the default scene, shaders.json from record mode"]
+  },
+  "resolution": "720p",
+  "limits": {}
+}

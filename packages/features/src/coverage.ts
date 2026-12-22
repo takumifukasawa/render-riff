@@ -1,11 +1,12 @@
 /**
  * X1-3 (decision 0030 §4 C8): feature coverage. New renderer features carry a feature id: every
  * core component type either names the feature that gives it meaning (`ComponentTypeDef.feature`)
- * or is listed here as core (every target draws it), every lane effect has `vfx.effect.<name>`,
- * every editable slot has `slot:<id>`. Pure; the test feeds it the core registry and the app's
- * lane config.
+ * or is listed here as core (every target draws it), every VFX module type an effect uses has
+ * `vfx.module.<Module>` (G0d: effects are files, user effects included, so the module is the unit;
+ * no per-effect id), every editable slot has `slot:<id>`. Pure; the test feeds it the core
+ * registry and the module types of the built-in effect files.
  */
-import { isFeatureId, laneEffectFeature, slotFeature } from './catalogue';
+import { isFeatureId, slotFeature, vfxModuleFeature } from './catalogue';
 
 /**
  * Core component types without a renderer feature: every export target draws (or reads) them.
@@ -26,8 +27,8 @@ export const CORE_COMPONENT_TYPES: readonly string[] = [
 export type CoverageInput = {
   /** The core-owned component types (`owner: 'core'`). */
   components: readonly { id: string; feature?: string }[];
-  /** The effects of the app's lane config. */
-  laneEffects: readonly string[];
+  /** The VFX module types the effects use. */
+  vfxModules: readonly string[];
   /** The editable slot ids. */
   slots: readonly string[];
 };
@@ -56,10 +57,10 @@ export function featureCoverageProblems(
         `component type ${c.id} is in CORE_COMPONENT_TYPES and names feature ${c.feature}: keep one`,
       );
   }
-  for (const e of input.laneEffects)
-    if (!isFeatureId(laneEffectFeature(e)))
+  for (const m of input.vfxModules)
+    if (!isFeatureId(vfxModuleFeature(m)))
       out.push(
-        `lane effect ${e} has no feature ${laneEffectFeature(e)}: add it to packages/features catalogue.ts (LANE_EFFECTS) and to the webgpu profile`,
+        `vfx module ${m} has no feature ${vfxModuleFeature(m)}: add it to VFX_MODULES in packages/features catalogue.ts (the webgpu profile lists them all)`,
       );
   for (const s of input.slots)
     if (!isFeatureId(slotFeature(s)))

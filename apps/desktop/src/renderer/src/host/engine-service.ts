@@ -48,11 +48,11 @@ import {
   POST_FULLPASS_FUNCTION_ID,
   POST_GRADE_FUNCTION_ID,
   SCENE_SURFACE_FUNCTION_ID,
-  laneFunctionId,
-  laneFunctions,
+  vfxModuleFileOf,
+  vfxModuleFunctionId,
   sdfMapFileOf,
   sdfMapFunctionId,
-} from '../editor/functions/app-functions';
+} from '../functions/function-table';
 import type { Engine } from '../engine/engine';
 import { createUserFragment } from '@render-riff/render-graph/standard';
 import { buildSurfacePipeline } from '../stage3/scene/mesh-pass';
@@ -115,8 +115,15 @@ import {
 } from '../live/apply-metrics';
 import { MEASURE_COUNT, runMeasure } from '../live/measure';
 import { applyFieldUpdate } from '../stage3/field/active-field';
-import { createStage3Runtime, STAGE3_AUTOSHOW, type Stage3Runtime } from '../stage3/stage3-runtime';
-import { applyLaneUpdate } from '../stage3/vfx/active-layer';
+import {
+  createStage3Runtime,
+  STAGE3_AUTOSHOW,
+  type Stage3Capture,
+  type Stage3Runtime,
+} from '../stage3/stage3-runtime';
+import { applyVfxModuleFunction } from '../stage3/function-apply';
+import { getVfxDocs } from '../stage3/vfx/vfx-docs-boot';
+import { vfxDocsModuleFiles } from '../stage3/vfx/vfx-docs';
 import { createUserPassApply, type UserPassApply } from './user-passes';
 import { mergeSceneSettings } from '../stage3/view/scene-view';
 import { openMonitorWindow, type MonitorWindow, type OpenMonitorOptions } from './monitor-windows';
@@ -168,9 +175,17 @@ import {
 } from './engine-service/timeline-mirror';
 import { timelineParamBase, timelineParamBases } from './engine-service/timeline-params';
 import { timelineCoreFired } from './engine-service/timeline-core';
+import type { TimelineFileEntry } from '../../../shared/timeline-files';
 import type { OutputSurfaces, SurfaceName } from './surfaces';
 import { canvasOutputSurfaces, subscribeOutputSurfaces, attachOutputSurfaces } from './surfaces';
 import { withTransfer, type EngineEndpoint } from './transport';
+import {
+  createCompileRecord,
+  notAppliedProblems,
+  recordingCompile,
+  shaderTableOf,
+} from './engine-service/compile-record';
+import { setModuleCompile } from '../stage3/vfx/module-files';
 import { captureFrameRenderHost, captureTransferList, passUserFunctions } from './frame-capture';
 import { describeGraphRenderHost, graphDescribeOf } from './graph-describe';
 
@@ -223,6 +238,31 @@ export interface EngineServiceDeps {
    * The clock itself needs Web Audio (absent in tests: every timeline clock is accumulated).
    */
   outputAudio?: PreloadApi['outputAudio'] | undefined;
+  /**
+   * F6-4: the URL of an audio file (with its mtime). Absent = the app's `rr-audio:` scheme
+   * (`shared/audio-files.ts`, served by main).
+   */
+  audioUrl?: (file: string, mtimeMs: number) => string;
+  /**
+   * F6-4: the URL a project script of load generation `gen` is imported from. Absent = the app's
+   * `rr-script:` scheme (`shared/scripts.ts`, served by main).
+   */
+  scriptUrl?: (gen: number, path: string) => string;
+  /**
+   * F6-4: the iPhone capture (stage-3 view): its status (a paused clip holds the iPhone Camera; a
+   * link or a playing clip is `connected` for the iPhone module) and its frame source (the debug
+   * view's live + recorded frames, asked for when the view opens). Absent = no capture (the
+   * output window passes `window.api.capture` and `capture/view/source.ts`).
+   */
+  capture?: Stage3Capture;
+  /** F6-4: version info added to `dev.measure` results (the output window: `window.api.versions`). */
+  versions?: Readonly<Record<string, string>>;
+  /**
+   * F6-4: acquire the render host's GPU device at start. In the app the stage-1 canvas (React
+   * `EngineView` -> Engine start) does it; a page without that canvas (the web player) sets this,
+   * or the host loop waits for a device forever. Default false.
+   */
+  acquireDevice?: boolean;
   /** Capture debug view open at start (dev flag VITE_CAPTURE_DEBUG_AUTOSHOW). */
   captureDebugOpen?: boolean;
   /** Stage-3 view open at start (dev flag VITE_CAMERA_VIEW). */
@@ -303,6 +343,8 @@ export interface EngineService {
   sdfMaps(): SdfMapsStats | null;
   /** P404: the Play state mirrored from the editor (false = Edit: behaviours paused). */
   playing(): boolean;
+  /** G1c: the timeline files the output knows (their param tracks bind params). */
+  timelineFiles(): Iterable<TimelineFileEntry>;
   /** SA03: the script runner's instances (test hooks, `scripts.status` later). */
   scripts(): ScriptRunnerStatus;
   /** SB02: the scripts' override patch now, a copy (test hooks). */
@@ -373,9 +415,13 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
 
   // --- stage-1 apply controller ------------------------------------------------------------
   const compiler = d.compiler;
-  const controller: ApplyController | null = compiler
+  // F6-3: every compile the output sends goes through one recording wrapper (export.shaders)
+  const compileRecord = createCompileRecord();
+  const compile = compiler ? recordingCompile(compileRecord, (req) => compiler.compile(req)) : null;
+  setModuleCompile(compile);
+  const controller: ApplyController | null = compile
     ? createApplyController({
-        compile: (req) => compiler.compile(req),
+        compile,
         applyCompute: (wgsl, revision) => applyComputeEngine(engine, wgsl, revision),
         supersede: (revision) => supersedeEngine(engine, 'compute', revision),
         onDiagnostics: (list) => emitDiagnostics(FREE_PARTICLES_FUNCTION_ID, list),
@@ -393,15 +439,11 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     );
 
   // --- editable functions (engine-side dispatch; ids from app-functions.ts) ------------------
-  const appliers = new Map<string, (text: string) => Promise<ApplyOutcome | null>>();
+  type Applied = Pick<ApplyOutcome, 'revision' | 'status' | 'diagnostics'>;
+  const appliers = new Map<string, (text: string) => Promise<Applied | null>>();
   appliers.set(FREE_PARTICLES_FUNCTION_ID, async (text) =>
     controller ? controller.apply(text) : null,
   );
-  for (const fn of laneFunctions()) {
-    const laneId = fn.id.slice('vfx.'.length, -'.update'.length);
-    if (laneFunctionId(laneId) !== fn.id) throw new Error(`unexpected lane function id ${fn.id}`);
-    appliers.set(fn.id, (text) => applyLaneUpdate(laneId, text));
-  }
   appliers.set(FIELD_FUNCTION_ID, (text) => applyFieldUpdate(text));
 
   // T414: the scene meshes' `surface()` slot: lives as long as the service (the stage-3 view
@@ -415,11 +457,11 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   });
   // T416: one slot per SDF map file the scene references (function ids `sdf.<name>`); files are
   // found on scene changes and auto-loaded once the start restore is done (host/sdf-maps.ts)
-  const sdfMaps = compiler
+  const sdfMaps = compile
     ? createSdfMaps({
         device: () => deviceRenderHost(d.host),
         acquire: () => acquireDeviceRenderHost(d.host),
-        compile: (req) => compiler.compile(req),
+        compile,
         onDiagnostics: emitDiagnostics,
         sketch: d.sketch,
         ready: () => restored,
@@ -484,10 +526,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   });
 
   // T409: the post chain's user pipelines (grade slot, full fragment pass) live on the host
-  const userPasses = compiler
+  const userPasses = compile
     ? createUserPassApply({
         host: d.host,
-        compile: (req) => compiler.compile(req),
+        compile,
         onDiagnostics: emitDiagnostics,
         surface: surfaceSlot,
       })
@@ -497,12 +539,17 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       appliers.set(id, async (text) => (await userPasses.apply(id, text)) ?? null);
   }
   d.host.user.inputs.midi = () => ctx.midi;
-  /** The applier of a function id: the fixed ones, or an SDF map file's (`sdf.<name>`, T416). */
-  const applierOf = (id: string): ((text: string) => Promise<ApplyOutcome | null>) | undefined =>
+  /**
+   * The applier of a function id: the fixed ones, an SDF map file's (`sdf.<name>`, T416), or a
+   * VFX custom module file's (`vfxModule.<name>`, G2a-2: the effect documents rebuild the lanes).
+   */
+  const applierOf = (id: string): ((text: string) => Promise<Applied | null>) | undefined =>
     appliers.get(id) ??
     (sdfMaps && sdfMapFileOf(id)
       ? async (text) => (await applySdfMaps(sdfMaps, id, text)) ?? null
-      : undefined);
+      : vfxModuleFileOf(id) !== null
+        ? (text) => applyVfxModuleFunction(id, text)
+        : undefined);
 
   // --- last-good persistence (T410): sources that went live + the param values ----------------
   // `applied` = the text of every function whose apply succeeded; `paramState` = the last known
@@ -767,6 +814,19 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     void saveLastGood();
     return { moved: text !== undefined };
   });
+  // F6-3: the shader table of what the output runs now, and what keeps it from being exported
+  endpoint.handle('export.shaders', async () => {
+    const { table, problems } = await shaderTableOf(compileRecord);
+    const sketch = d.sketch;
+    const notApplied = sketch
+      ? await notAppliedProblems(
+          ctx.applied,
+          (name, file) => sketch.load(name, file),
+          await sketch.functionFiles().catch(() => ({})),
+        )
+      : [];
+    return { table, problems: [...problems, ...notApplied] };
+  });
   endpoint.handle('compiler.restart', async () => {
     await compiler?.restart();
     return { ok: true };
@@ -774,7 +834,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // D401 Frame Debugger: one frame of the game view, snapshots moved in the reply's transfer list
   // the user functions each pass runs now (lanes / SDF maps of the scene), by pass name
   const passFunctions = (): ((pass: string) => string[]) => {
-    const lanes = laneFunctions().map((f) => f.id);
+    // G2a-2: the lanes run the custom module files their effects name
+    const lanes = vfxDocsModuleFiles(getVfxDocs()).map(vfxModuleFunctionId);
     const sdfMaps = sdfMapFiles([ctx.sceneMirror.scene, ctx.sceneMirror.runtime]).map(
       sdfMapFunctionId,
     );
@@ -863,6 +924,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     api: d.scripts,
     setInterval: d.setInterval,
     midi: d.midi,
+    scriptUrl: d.scriptUrl,
   });
   const { scripts, scriptProject } = scriptsFeature;
   // TL08: the main director's clock, the timeline layer, Edit Preview (engine-service/timeline.ts)
@@ -870,10 +932,14 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const timeline = createTimeline(ctx, {
     host: d.host,
     scripts,
-    audio: createBrowserTimelineAudio(d.outputAudio, (message) => {
-      console.warn(message);
-      ctx.endpoint.emit({ type: 'script.warn', message });
-    }),
+    audio: createBrowserTimelineAudio(
+      d.outputAudio,
+      (message) => {
+        console.warn(message);
+        ctx.endpoint.emit({ type: 'script.warn', message });
+      },
+      d.audioUrl,
+    ),
   });
   // CA3 (0037 §6.1): the runner calls the event handlers of the markers the evaluation passed
   scripts.setTimelineEvents(() => timelineCoreFired(timeline.core));
@@ -996,8 +1062,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         canvas,
         host: d.host,
         engine,
-        compile: compiler ? (req) => compiler.compile(req) : null,
+        compile,
         sketch: d.sketch,
+        capture: d.capture,
         midiSlots: () => ctx.midi,
         onMidiSlots: (cb) => {
           ctx.midiListeners.add(cb);
@@ -1259,7 +1326,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           beginRun: (id) => beginRunApplyMetrics(controller.metrics, id),
           samples: (runId) => samplesApplyMetrics(controller.metrics, runId),
           meta: () => ({
-            ...window.api?.versions,
+            ...d.versions,
             particleCount: getStatsEngine(engine).particleCount,
           }),
         },
@@ -1409,6 +1476,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         })()
       : Promise.resolve();
 
+  // F6-4: no stage-1 canvas on this page (the web player): the service asks for the device itself
+  if (d.acquireDevice)
+    acquireDeviceRenderHost(d.host).catch((e: unknown) =>
+      console.warn(`[engine] no GPU device: ${String(e)}`),
+    );
+
   return {
     controller,
     engine,
@@ -1424,6 +1497,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       if (linkSceneTabOutput(sceneTab, port)) syncScene();
     },
     dispose: () => {
+      setModuleCompile(null);
       timeline.dispose();
       scriptsFeature.dispose();
     },
@@ -1436,6 +1510,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       settled: timeline.settled,
     },
     playing: () => ctx.playing,
+    timelineFiles: () => timeline.core.files.values(),
     scripts: () => scripts.status(),
     scriptPatch: () => structuredClone(scripts.patch()),
     scriptsState: () => (scriptProject ? structuredClone(scriptProject.state) : null),

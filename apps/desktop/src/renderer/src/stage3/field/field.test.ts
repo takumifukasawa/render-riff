@@ -41,7 +41,7 @@ describe('stage-3 field adapter', () => {
   it('field + debug + the avoid demo lane share one registry without mismatches', () => {
     const shared = createSharedResourceRegistry();
     const f = createAppField({ shared, compile: null, pose: () => null });
-    createAppVfxLayer({ compile: null, shared });
+    createAppVfxLayer({ shared });
     const users = listSharedResources(shared).map((r) => [r.decl.name, r.users.map((u) => u.user)]);
     expect(users).toEqual([
       ['field.density', ['field-debug', 'vfx:pointcloudAvoid']],

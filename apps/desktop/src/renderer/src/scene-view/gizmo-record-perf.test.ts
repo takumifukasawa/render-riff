@@ -102,7 +102,7 @@ describe('TBR3b: record drag at 50 tracks / 10 000 keys', () => {
         },
       ],
     };
-    const scene = { version: 7, entities: [...benchEntities, director] } as Scene;
+    const scene = { version: 8, entities: [...benchEntities, director] } as Scene;
 
     // ---- the editor side (the real record session) ----
     const store = createEditorScene('main', scene);

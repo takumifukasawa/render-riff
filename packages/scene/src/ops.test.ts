@@ -30,7 +30,7 @@ const ent = (id: string, parent: string | null = null): Entity =>
     data: {},
     components: [],
   });
-const scene = (...entities: Entity[]): Scene => ({ version: 7, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 8, entities });
 const ids = (s: Scene) => s.entities.map((e) => `${e.id}<${e.parent ?? '-'}`);
 /** Apply `op`, then its inverse: back to `s` (deep equal), and `s` itself never mutated. */
 const roundTrip = (s: Scene, op: SceneOp): Scene => {

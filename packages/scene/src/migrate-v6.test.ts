@@ -3,7 +3,7 @@
  * round trip of every older version to the same v6 scene.
  */
 import { describe, expect, it } from 'vitest';
-import { asV5Entity, DEFAULT_SCENE_V1, legacyDefaultScene } from './fixtures-v1';
+import { asV5Entity, beforeVfxLanes, DEFAULT_SCENE_V1, legacyDefaultScene } from './fixtures-v1';
 import {
   createCoreRegistry,
   migrateScene,
@@ -138,7 +138,7 @@ describe('two registered primaries on one entity (V604)', () => {
       defaultData: () => ({}),
     });
     const text = serializeSceneFile({
-      version: 7,
+      version: 8,
       entities: [
         {
           ...(v5Entity('lamp', undefined) as unknown as Entity),
@@ -172,7 +172,7 @@ describe('two registered primaries on one entity (V604)', () => {
 describe('round trip: v1..v5 to the same current scene (V604; V605: v7)', () => {
   it('the legacy default scene written in each older version reads to the same v6 scene', () => {
     const want = legacyDefaultScene();
-    const asV5 = want.entities.map(asV5Entity);
+    const asV5 = beforeVfxLanes(want.entities).map(asV5Entity);
     // v5: the actor form with component lists; v4: component maps (the defaults hold lists that
     // v4 -> v5 leaves alone, as the earlier steps' appended entities are)
     const v4Entities: Record<string, unknown>[] = asV5.map((e) => ({

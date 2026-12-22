@@ -1,0 +1,247 @@
+{
+  "version": 8,
+  "entities": [
+    {
+      "id": "particles",
+      "name": "Particles",
+      "parent": null,
+      "transform": {
+        "t": [0, 0, 0],
+        "r": [0, 0, 0],
+        "s": [1, 1, 1]
+      },
+      "components": [
+        {
+          "id": "c-particles",
+          "type": "particles",
+          "data": {
+            "lane": "free-particles",
+            "enabled": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "grid",
+      "name": "Grid",
+      "parent": null,
+      "transform": {
+        "t": [0, 0, 0],
+        "r": [0, 0, 0],
+        "s": [1, 1, 1]
+      },
+      "components": [
+        {
+          "id": "c-grid",
+          "type": "grid",
+          "data": {
+            "enabled": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "sun",
+      "name": "Directional Light",
+      "parent": null,
+      "transform": {
+        "t": [0, 3, 0],
+        "r": [-57.994617, 53.130102, -30.97864],
+        "s": [1, 1, 1]
+      },
+      "components": [
+        {
+          "id": "c-light",
+          "type": "light",
+          "data": {
+            "kind": "directional",
+            "color": [1, 1, 1],
+            "intensity": 3,
+            "castShadows": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "main-camera",
+      "name": "Main Camera",
+      "parent": null,
+      "transform": {
+        "t": [2.079347162902738, 1.6904730469627978, 2.9696155060244163],
+        "r": [-25, 35, 0],
+        "s": [1, 1, 1]
+      },
+      "components": [
+        {
+          "id": "c-camera",
+          "type": "camera",
+          "data": {
+            "live": null,
+            "blend": 1,
+            "fov": 40,
+            "near": 0.05,
+            "far": 100
+          }
+        },
+        {
+          "id": "c-orbit",
+          "type": "orbit",
+          "data": {
+            "target": null,
+            "distance": {
+              "param": "camera.orbitDistance"
+            },
+            "yaw": {
+              "param": "camera.orbitYaw"
+            },
+            "pitch": {
+              "param": "camera.orbitPitch"
+            },
+            "lag": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "post-process",
+      "name": "Post Process Volume",
+      "parent": null,
+      "transform": {
+        "t": [0, 0, 0],
+        "r": [0, 0, 0],
+        "s": [1, 1, 1]
+      },
+      "components": [
+        {
+          "id": "c-postProcess",
+          "type": "postProcess",
+          "data": {
+            "enabled": true,
+            "bloom": {
+              "enabled": true,
+              "threshold": 1,
+              "knee": 0.5,
+              "intensity": 1,
+              "spread": 0.7,
+              "tint": [1, 1, 1],
+              "levels": 7
+            },
+            "tonemap": {
+              "mode": "aces",
+              "exposure": 0
+            },
+            "grade": {
+              "recolor": {
+                "enabled": false,
+                "amount": 1,
+                "dark": [0.02, 0.02, 0.08],
+                "mid": [0.6, 0.15, 0.35],
+                "light": [1, 0.9, 0.6]
+              },
+              "blackout": 0,
+              "vignette": {
+                "intensity": 0,
+                "smoothness": 0.6
+              },
+              "ca": {
+                "amount": 0,
+                "radial": 1
+              },
+              "lut": {
+                "strength": 0,
+                "path": ""
+              },
+              "user0": 0,
+              "user1": 0,
+              "user2": 0,
+              "user3": 0
+            },
+            "aa": {
+              "fxaa": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "pointcloud",
+      "name": "PointCloud",
+      "parent": null,
+      "transform": {
+        "t": [0, 0, 0],
+        "r": [0, 0, 0],
+        "s": [1, 1, 1]
+      },
+      "components": [
+        {
+          "id": "c-particles",
+          "type": "particles",
+          "data": {
+            "lane": "pointcloud",
+            "enabled": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "voxels",
+      "name": "Voxels",
+      "parent": null,
+      "transform": {
+        "t": [0, 0, 0],
+        "r": [0, 0, 0],
+        "s": [1, 1, 1]
+      },
+      "components": [
+        {
+          "id": "c-particles",
+          "type": "particles",
+          "data": {
+            "lane": "voxels",
+            "enabled": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "trails",
+      "name": "Trails",
+      "parent": null,
+      "transform": {
+        "t": [0, 0, 0],
+        "r": [0, 0, 0],
+        "s": [1, 1, 1]
+      },
+      "components": [
+        {
+          "id": "c-particles",
+          "type": "particles",
+          "data": {
+            "lane": "trails",
+            "enabled": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "pointcloudAvoid",
+      "name": "PointCloud Avoid",
+      "parent": null,
+      "transform": {
+        "t": [0, 0, 0],
+        "r": [0, 0, 0],
+        "s": [1, 1, 1]
+      },
+      "components": [
+        {
+          "id": "c-particles",
+          "type": "particles",
+          "data": {
+            "lane": "pointcloudAvoid",
+            "enabled": true
+          }
+        }
+      ]
+    }
+  ]
+}

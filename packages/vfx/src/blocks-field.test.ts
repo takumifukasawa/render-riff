@@ -13,8 +13,8 @@ import { DEFAULT_LANE_CONFIG } from './lanes';
 
 function withFieldBlocks(): EffectDef {
   const def = JSON.parse(JSON.stringify(POINT_CLOUD)) as EffectDef;
-  def.nodes.splice(4, 0, { id: 'avoid', block: 'AvoidDensity', params: { strength: 2 } });
-  def.nodes.push({ id: 'splat', block: 'SplatDensity', params: { weight: 3 } });
+  def.update.unshift({ id: 'avoid', module: 'AvoidDensity', params: { strength: 2 } });
+  def.update.push({ id: 'splat', module: 'SplatDensity', params: { weight: 3 } });
   return def;
 }
 

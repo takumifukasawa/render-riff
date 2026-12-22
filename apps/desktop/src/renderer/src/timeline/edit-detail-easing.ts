@@ -18,7 +18,7 @@ import {
 export const EASE_NEW = '__new-easing__';
 export const EASE_EDIT = '__edit-easing__';
 
-export type EaseChoice = { value: string; label: string };
+export type EaseChoice = { value: string; label: string; separatorBefore?: boolean };
 
 /** The name of a `custom:<name>` ref (null for a named easing / none). */
 export const customEasingName = (ref: string | null | undefined): string | null =>
@@ -27,7 +27,12 @@ export const customEasingName = (ref: string | null | undefined): string | null 
 const customChoices = (asset: TimelineAsset, except?: string): EaseChoice[] =>
   Object.keys(asset.easings ?? {})
     .filter((n) => n !== except)
-    .map((n) => ({ value: `${CUSTOM_EASING_PREFIX}${n}`, label: n }));
+    .map((n, i) => ({
+      value: `${CUSTOM_EASING_PREFIX}${n}`,
+      label: n,
+      // a rule between the named easings and the file's own (UIF1)
+      ...(i === 0 ? { separatorBefore: true } : {}),
+    }));
 
 const namedChoices = (): EaseChoice[] => NAMED_EASINGS.map((e) => ({ value: e, label: e }));
 
@@ -39,7 +44,7 @@ export function easeChoices(asset: TimelineAsset, value: EasingRef | null): Ease
   const out = [
     ...namedChoices(),
     ...customChoices(asset),
-    { value: EASE_NEW, label: 'New custom easing…' },
+    { value: EASE_NEW, label: 'New custom easing…', separatorBefore: true },
   ];
   const name = customEasingName(value);
   if (name !== null && asset.easings?.[name])

@@ -7,19 +7,52 @@
  * first, then the WebGPU implementation, then the id in the `webgpu` profile (C8 test).
  */
 
-/** A feature id: `vfx.lane`, `vfx.effect.<name>`, `slot:<id>`, ... (0030 §3). */
+/** A feature id: `vfx.lane`, `vfx.module.<Module>`, `slot:<id>`, ... (0030 §3, C8). */
 export type FeatureId = string;
 
 export type FeatureDef = { id: FeatureId; label: string };
 
 /**
- * The effects of the app's lane config (`lanes.config.json`; one feature per effect / block
- * family). Schema, parser and per-effect defaults: lanes.ts; the C8 test checks the config.
+ * The effects of the app's lane config (`lanes.config.json`): the editor's lane list. Schema,
+ * parser and per-effect defaults: lanes.ts. Not feature ids (0030 C8 as revised by G0d): an
+ * effect is a project file (`vfx/<id>.vfx.json`, user effects included) and needs exactly the
+ * features of the modules in its stacks.
  */
 export const LANE_EFFECTS = ['pointcloud', 'voxels', 'trails', 'pointcloudAvoid'] as const;
 
-/** The feature id of lane effect `name` (`vfx.effect.<name>`). */
-export const laneEffectFeature = (name: string): FeatureId => `vfx.effect.${name}`;
+/**
+ * The VFX module types (the WebGPU block registry's ids, packages/vfx blocks.ts): one feature
+ * `vfx.module.<Module>` each, so a target declares the modules it can run and an effect file is
+ * supported where every module of its stacks is (0030 C8, G0d). A new module adds its id here
+ * (packages/vfx catalogue-defaults.test.ts checks the registry against this list).
+ */
+export const VFX_MODULES = [
+  'SpawnRate',
+  'PositionFromDepth',
+  'SetLifetime',
+  'SetSize',
+  'SetColorFromCapture',
+  'SetColor',
+  'SetVelocityRandom',
+  'Drag',
+  'Turbulence',
+  'Accelerate',
+  'AgeAndKill',
+  'OutputPoint',
+  'OutputQuad',
+  'SetLifetimePow',
+  'SnapToGrid',
+  'SizeOverLife',
+  'OutputMesh',
+  'AllocStrip',
+  'EmitTrailEvents',
+  'OutputStrip',
+  'SplatDensity',
+  'AvoidDensity',
+] as const;
+
+/** The feature id of VFX module type `module` (`vfx.module.<Module>`). */
+export const vfxModuleFeature = (module: string): FeatureId => `vfx.module.${module}`;
 
 /** Editable shader slots: one authored GLSL body each, wrapped per target (0030 §2 "Shaders"). */
 export const SLOT_IDS = [
@@ -27,7 +60,7 @@ export const SLOT_IDS = [
   'sdf.map',
   'grade',
   'fullPass',
-  'lane.update',
+  'vfx.customModule',
   'lane.acceleration',
   'fieldUpdate',
 ] as const;
@@ -37,7 +70,7 @@ export type SlotId = (typeof SLOT_IDS)[number];
 /** The feature id of slot `id` (`slot:<id>`): a target lists the slots it can wrap. */
 export const slotFeature = (id: string): FeatureId => `slot:${id}`;
 
-/** Each lane effect's display name: the one source (the editor's lane list and the feature label). */
+/** Each lane effect's display name: the one source (the editor's lane list). */
 export const LANE_EFFECT_NAMES: Readonly<Record<(typeof LANE_EFFECTS)[number], string>> = {
   pointcloud: 'Point cloud',
   voxels: 'Voxels',
@@ -50,7 +83,7 @@ const SLOT_LABELS: Record<SlotId, string> = {
   'sdf.map': 'SDF map()',
   grade: 'grade()',
   fullPass: 'Full pass',
-  'lane.update': 'Lane update()',
+  'vfx.customModule': 'VFX custom module()',
   'lane.acceleration': 'acceleration()',
   fieldUpdate: 'fieldUpdate()',
 };
@@ -66,10 +99,7 @@ export const FEATURES: readonly FeatureDef[] = [
   { id: 'post.lut', label: 'LUT' },
   { id: 'post.fullPass', label: 'Full-screen pass' },
   { id: 'vfx.lane', label: 'VFX lanes' },
-  ...LANE_EFFECTS.map((e) => ({
-    id: laneEffectFeature(e),
-    label: `VFX · ${LANE_EFFECT_NAMES[e]}`,
-  })),
+  ...VFX_MODULES.map((m) => ({ id: vfxModuleFeature(m), label: `VFX module · ${m}` })),
   { id: 'vfx.trails', label: 'VFX trails' },
   { id: 'vfx.fieldCoupling', label: 'VFX field coupling' },
   { id: 'vfx.freeParticles', label: 'Free particles' },

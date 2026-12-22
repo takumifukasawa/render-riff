@@ -1,10 +1,7 @@
 // X1-5 (decision 0030 §2): the lane-config schema + parser, lane ids and the lane effects'
 // neutral defaults live in the catalogue. The app's lanes.config.json round-trips through it.
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { featureLabel, LANE_EFFECTS, laneEffectFeature } from './catalogue';
+import { LANE_EFFECTS } from './catalogue';
 import {
   FREE_PARTICLES_LANE_ID,
   LANE_CONFIG_VERSION,
@@ -14,12 +11,15 @@ import {
   THROTTLE_PARAM,
 } from './lanes';
 
-const REPO = join(dirname(fileURLToPath(import.meta.url)), '../../..');
-const LANES_CONFIG = 'apps/desktop/src/shared/lanes.config.json';
-const appJson = (): unknown => JSON.parse(readFileSync(join(REPO, LANES_CONFIG), 'utf8'));
+// G1d: the app's lanes.config.json is gone (lanes are scene entities); a config of the catalogue
+// lane effects stands in for it.
+const appJson = (): unknown => ({
+  version: LANE_CONFIG_VERSION,
+  lanes: LANE_EFFECTS.map((effect) => ({ effect, params: {} })),
+});
 
 describe('lane config (catalogue)', () => {
-  it('lanes.config.json round-trips: parse(json).config equals the json', () => {
+  it('a config of the catalogue lane effects round-trips: parse(json).config equals the json', () => {
     const json = appJson();
     const r = parseLaneConfig(json);
     expect(r).toEqual({ ok: true, config: json });
@@ -71,7 +71,7 @@ describe('lane config (catalogue)', () => {
       const info = laneEffectInfo({ effect: e, params: {} });
       expect(info.id).toBe(e);
       expect(info.name).toBe(LANE_EFFECT_DEFAULTS[e].name);
-      expect(info.update).toMatch(/vec3 update\(vec3 position/);
+      expect(info).toEqual({ id: e, name: LANE_EFFECT_DEFAULTS[e].name });
     }
     expect(() => laneEffectInfo({ effect: 'nope', params: {} })).toThrow(/unknown effect nope/);
   });
@@ -81,14 +81,12 @@ describe('lane config (catalogue)', () => {
     expect(THROTTLE_PARAM).toBe('throttle');
   });
 
-  it('one display name per effect: the editor names are unchanged and the feature label derives from them', () => {
+  it('one display name per effect: the editor names are unchanged', () => {
     expect(LANE_EFFECTS.map((e) => LANE_EFFECT_DEFAULTS[e].name)).toEqual([
       'Point cloud',
       'Voxels',
       'Trails',
       'Point cloud (field avoid demo)',
     ]);
-    for (const e of LANE_EFFECTS)
-      expect(featureLabel(laneEffectFeature(e))).toBe(`VFX · ${LANE_EFFECT_DEFAULTS[e].name}`);
   });
 });

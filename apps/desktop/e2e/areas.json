@@ -402,12 +402,15 @@
         "apps/desktop/src/renderer/src/host/particles-reset.ts",
         "apps/desktop/src/renderer/src/host/vfx-module-probe.ts",
         "apps/desktop/src/renderer/src/host/vfx-lane-swap-probe.ts",
-        "crates/shader-compiler/src/vfx_module_spike.rs"
+        "crates/shader-compiler/src/vfx_module.rs",
+        "apps/desktop/src/utility/compile-service.ts",
+        "sketches/vfx/**"
       ],
       "specs": [
         "hud.spec.ts",
-        "gs1-custom-module.spec.ts",
-        "gs2-lane-swap.spec.ts",
+        "vfx-lane-swap.spec.ts",
+        "vfx-custom-module.spec.ts",
+        "vfx-api.spec.ts",
         "stage3.spec.ts",
         "stage3-panel.spec.ts",
         "show-deck.spec.ts",
@@ -608,7 +611,8 @@
         "api-document.spec.ts",
         "api-live.spec.ts",
         "api-reload.spec.ts",
-        "api-seq.spec.ts"
+        "api-seq.spec.ts",
+        "vfx-api.spec.ts"
       ]
     },
     {

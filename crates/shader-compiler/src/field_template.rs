@@ -2,8 +2,8 @@
 //! (T308, decision 0009).
 //!
 //! A third template kind next to the stage-1 particle template
-//! ([`crate::template`]) and the VFX lane `update` ([`crate::vfx_template`]);
-//! both are unchanged. The user edits one fragment, `fieldUpdate` (fragment id
+//! ([`crate::template`]) and the VFX lane `update` (removed in G2a);
+//! the particle template is unchanged. The user edits one fragment, `fieldUpdate` (fragment id
 //! [`FIELD_UPDATE_FRAGMENT_ID`]):
 //!
 //! ```glsl

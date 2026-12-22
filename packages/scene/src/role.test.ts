@@ -33,7 +33,7 @@ const sun = ent('sun', [item('light', { kind: 'directional', color: [1, 1, 1], i
 const cube = ent('cube', [item('mesh', { kind: 'cube', color: [0.5, 0.5, 0.5] })]);
 const group = ent('group', [orbit]);
 const alien = ent('alien', [orbit, item('alienThing', { x: 1 })]);
-const scene: Scene = { version: 7, entities: [sun, group, cube, alien] };
+const scene: Scene = { version: 8, entities: [sun, group, cube, alien] };
 
 describe('roleOf (V604: the primary component)', () => {
   it('names the primary type, its component id and its kind (data.kind)', () => {
@@ -111,7 +111,7 @@ describe('primaryData / primaryDataPath', () => {
 describe('findByPrimary', () => {
   it('lists entities of the primary type with data and kind, in scene order', () => {
     const second = ent('sun2', [item('light', { kind: 'point', color: [1, 0, 0], intensity: 1 })]);
-    const s: Scene = { version: 7, entities: [sun, cube, second] };
+    const s: Scene = { version: 8, entities: [sun, cube, second] };
     expect(findByPrimary(s, 'light')).toEqual([
       { entity: sun, data: sun.components[0]!.data, sub: 'directional' },
       { entity: second, data: second.components[0]!.data, sub: 'point' },

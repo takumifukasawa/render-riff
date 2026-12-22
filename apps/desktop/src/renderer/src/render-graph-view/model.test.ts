@@ -198,6 +198,18 @@ describe('timings', () => {
     expect(m.rows[0]!.views[0]!.gpuMs).toBe(1);
   });
 
+  it('M4: hides compute/<pass> when no view ran the pass', () => {
+    const j = base();
+    j.passes[0]!.phases = ['compute', 'encode'];
+    j.views = [view('game', ['tonemap'], { exclude: ['geometry'] })];
+    const m = buildGraphViewModel(j, { timings: timings([['compute/geometry', 2]]) });
+    expect(m.rows[0]!.computeGpuMs).toBeNull();
+    j.views = [view('game', ['geometry', 'tonemap'])];
+    expect(
+      buildGraphViewModel(j, { timings: timings([['compute/geometry', 2]]) }).rows[0]!.computeGpuMs,
+    ).toBe(2);
+  });
+
   it('drops times of a view that did not run last frame, and of a disabled compute pass', () => {
     const j = base();
     j.views[0]!.ranLastFrame = false;

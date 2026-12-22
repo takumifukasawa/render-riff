@@ -8,7 +8,7 @@
  * Plain data + functions.
  */
 import type { GlslDiagnostic } from '../../../shared/api/methods-document';
-import { absoluteFile } from '../api/editor/diagnostics';
+import { absoluteFile } from '../functions/function-table';
 import type { ScriptErrorEvent, ScriptsStateEvent } from '../host/protocol';
 
 /** At most this many are kept (the oldest go first). */

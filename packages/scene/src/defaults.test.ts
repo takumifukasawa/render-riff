@@ -16,6 +16,7 @@ import {
   type Entity,
   type Scene,
   type JsonObject,
+  LEGACY_VFX_LANES,
 } from './index';
 import {
   roleDataOf,
@@ -39,7 +40,7 @@ const ent = (role: Record<string, unknown>): Entity =>
         components: [role],
       } as unknown as Entity)
     : testEntity({ id: 'a', role: role as RoleSpec });
-const scene = (e: Entity): Scene => ({ version: 7, entities: [e] });
+const scene = (e: Entity): Scene => ({ version: 8, entities: [e] });
 const item = (type: string, data: unknown) => ({ id: `c-${type}`, type, data });
 
 describe('default scene (SC02, A401 actors)', () => {
@@ -52,6 +53,7 @@ describe('default scene (SC02, A401 actors)', () => {
       DEFAULT_ENTITY_IDS.sun,
       DEFAULT_ENTITY_IDS.mainCamera, // C402: no Orbit Camera actor
       DEFAULT_ENTITY_IDS.postProcess, // P401
+      ...LEGACY_VFX_LANES.map((l) => l.lane), // G1d
     ]);
     expect(roleSpecOf(s.entities[2]!)).toMatchObject({ type: 'light', sub: 'directional' });
     expect(roleSpecOf(s.entities[0]!)).toEqual(
@@ -145,7 +147,7 @@ describe('default light (T414)', () => {
     for (const d of [DEFAULT_SUN_FROM, [0, 0, 1], [1, 0, 0], [0, -1, 0.2]] as const) {
       const q = rotationFromZ(d);
       const s: Scene = {
-        version: 7,
+        version: 8,
         entities: [
           testEntity({
             id: 'l',
@@ -167,7 +169,7 @@ describe('default light (T414)', () => {
 
 describe('light castShadows (T415)', () => {
   const withLight = (light: unknown): unknown => ({
-    version: 7,
+    version: 8,
     entities: [
       testEntity({
         id: 'l',
@@ -197,7 +199,7 @@ describe('light castShadows (T415)', () => {
 
 describe('sdf actor (T416)', () => {
   const withSdf = (sdf: unknown): unknown => ({
-    version: 7,
+    version: 8,
     entities: [
       testEntity({
         id: 's',

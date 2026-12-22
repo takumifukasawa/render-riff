@@ -2,13 +2,14 @@
  * A lane's adjustable values as a @render-riff/params schema, generated from the resolved effect:
  *
  *   throttle               float 0..1, default 0, MIDI-bindable (spawn = base x Throttle^2)
- *   <node>.<param>         every block param that lives in the lane uniform (`Lane.vp`) or is
- *                          read by the CPU each frame (spawn trigger / rate / grid), default = the
+ *   <module>.<param>       every module param that lives in the lane uniform (`Lane.vp`) or is
+ *                          read by the CPU each frame (emitter trigger / rate, grid), default = the
  *                          effect's (config-overridden) value; float / int / bool are MIDI-bindable
  *                          when ranged, enums are not
  *
  * Params flagged `codegen` (OutputQuad.blend) are baked into the pipeline and stay effect data.
- * Schema id / registry namespace: `vfx.<effect id>`.
+ * Schema id / registry namespace: `vfx.<lane id>` (G1d: the lane id is the scene entity's id, so
+ * a global id is `vfx.<entity id>.<module id>.<param>`; default the effect id).
  */
 import {
   defineParams,
@@ -17,24 +18,23 @@ import {
   type ParamValue,
 } from '@render-riff/params';
 import type { ParamDef } from './blocks';
-import type { ResolvedEffect, ResolvedNode } from './schema';
+import { effectModules, type ResolvedEffect, type ResolvedModule } from './schema';
 
 import { THROTTLE_PARAM } from '@render-riff/features';
 
 export { THROTTLE_PARAM } from '@render-riff/features';
 
-export const laneParamsId = (effectId: string): string => `vfx.${effectId}`;
+export const laneParamsId = (laneId: string): string => `vfx.${laneId}`;
 
-function nodes(e: ResolvedEffect): ResolvedNode[] {
-  return [e.spawn, ...e.initialize, ...e.update, e.output];
-}
+const nodes = effectModules;
 
-function toDecl(n: ResolvedNode, p: ParamDef): ParamDecl {
+function toDecl(n: ResolvedModule, p: ParamDef): ParamDecl {
   const base = {
     id: `${n.id}.${p.name}`,
     label: `${n.id} ${p.name}`,
     group: n.id,
-    description: `${n.block.id}.${p.name}`,
+    description: `${n.block.id}.${p.name}: ${p.doc}`,
+    ...(p.unit !== undefined ? { unit: p.unit } : {}),
     liveSafe: true,
   };
   const raw = n.raw[p.name];
@@ -56,7 +56,10 @@ function toDecl(n: ResolvedNode, p: ParamDef): ParamDecl {
   }
 }
 
-export function laneParamSchema(effect: ResolvedEffect): ParamSchema {
+export function laneParamSchema(
+  effect: ResolvedEffect,
+  laneId: string = effect.def.id,
+): ParamSchema {
   const decls: ParamDecl[] = [
     {
       id: THROTTLE_PARAM,
@@ -73,8 +76,8 @@ export function laneParamSchema(effect: ResolvedEffect): ParamSchema {
     },
   ];
   for (const n of nodes(effect))
-    for (const p of n.block.params) if (!p.codegen) decls.push(toDecl(n, p));
-  return defineParams(laneParamsId(effect.def.id), decls);
+    for (const p of n.block.params) if (!p.codegen && !n.bindings[p.name]) decls.push(toDecl(n, p)); // G2b: bound = no live param
+  return defineParams(laneParamsId(laneId), decls);
 }
 
 /**
@@ -87,7 +90,7 @@ export function applyLaneParam(effect: ResolvedEffect, id: string, value: ParamV
   const node = nodes(effect).find((n) => n.id === id.slice(0, dot));
   const name = id.slice(dot + 1);
   const p = node?.block.params.find((q) => q.name === name);
-  if (!node || !p || p.codegen) return false;
+  if (!node || !p || p.codegen || node.bindings[name]) return false;
   node.raw[name] = value as number | boolean | string;
   const f =
     p.type === 'bool'
@@ -98,6 +101,7 @@ export function applyLaneParam(effect: ResolvedEffect, id: string, value: ParamV
         ? Math.max(0, p.options.indexOf(value as string))
         : (value as number);
   node.values[name] = f;
-  effect.paramValues[node.slots[name]!] = f;
+  const slot = node.slots[name];
+  if (slot !== undefined) effect.paramValues[slot] = f; // emitter params live on the CPU only
   return true;
 }

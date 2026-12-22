@@ -1,5 +1,5 @@
 // T309: the editor switches between editable functions (stage-1 acceleration = the free-particles
-// lane, and the PointCloud lane's `update`). Real keyboard / tab input (U05: function tabs above the
+// lane, and, G2a-2, the PointCloud effect's custom module file `vfx/pointcloudUpdate.glsl`). Real keyboard / tab input (U05: function tabs above the
 // code editor, the ones that do not fit in a "More" menu) against the built app;
 // each function applies on its own and keeps its unsaved edits across switches. The stage-3 view is
 // opened (STAGE3_TOGGLE key) so the lane has a GPU; sketch files (in the temp root) are reset afterwards.
@@ -15,19 +15,28 @@ import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type { Page } from '@playwright/test';
 
 const FREE = 'free-particles.acceleration';
-const LANE = 'vfx.pointcloud.update';
+// G2a-2: the lane `update` function became the module files its effect names (sample:
+// vfx/pointcloud.vfx.json names vfx/pointcloudUpdate.glsl first in its update stack)
+const LANE = 'vfxModule.pointcloudUpdate';
 const FIELD = 'field.fieldUpdate';
 // Files under the e2e temp sketch root (hook.sketchRoot), set per test.
 let freeFile = '';
 let laneFile = '';
 let fieldFile = '';
 
-const LANE_EDIT = `// e2e lane edit
-vec3 update(vec3 position, vec3 velocity, float age, float lifetime, float time) {
-    return vec3(0.0, 1.0, 0.0);
+const LANE_EDIT = `/* rr-module
+{
+  "doc": "e2e module edit",
+  "reads": ["particle.velocity"],
+  "writes": ["particle.velocity"]
+}
+*/
+void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime) {
+    particle.velocity.y += 1.0 * deltaTime;
 }
 `;
-const LANE_BROKEN = LANE_EDIT.replace('vec3(0.0, 1.0, 0.0)', 'nope');
+// line 9 of the module file
+const LANE_BROKEN = LANE_EDIT.replace('1.0 * deltaTime', 'nope * deltaTime');
 
 test.describe.configure({ mode: 'serial' });
 
@@ -70,7 +79,7 @@ let laneOriginal: string | null = null;
 let fieldOriginal: string | null = null;
 test.beforeEach(async ({ hook }) => {
   freeFile = join(hook.sketchRoot, 'default/acceleration.glsl');
-  laneFile = join(hook.sketchRoot, 'vfx-pointcloud/update.glsl');
+  laneFile = join(hook.sketchRoot, 'vfx/pointcloudUpdate.glsl');
   fieldFile = join(hook.sketchRoot, 'field/fieldUpdate.glsl');
   freeOriginal = await readFile(freeFile, 'utf8');
   laneOriginal = await readFile(laneFile, 'utf8').catch(() => null);
@@ -91,15 +100,25 @@ test.afterEach(async ({ hook }) => {
   else await writeFile(fieldFile, fieldOriginal);
 });
 
-test('the function tabs list the stage-1 function and every lane update', async ({ hook }) => {
+test('the function tabs list the stage-1 function and the module files the effects name', async ({
+  hook,
+}) => {
+  // the module functions come from the effect files (read after boot)
+  await expect
+    .poll(async () =>
+      (await hook.editor.evaluate(() => window.__renderRiffTest!.functions!.list())).map(
+        (f) => f.id,
+      ),
+    )
+    .toEqual(expect.arrayContaining([FREE, LANE]));
   const list = await hook.editor.evaluate(() => window.__renderRiffTest!.functions!.list());
-  expect(list.map((f) => f.id)).toEqual(expect.arrayContaining([FREE, LANE]));
+  expect(list.map((f) => f.id).filter((id) => /^vfx\..*\.update$/.test(id))).toEqual([]);
   const options = await functionLabels(hook.editor);
   expect(options.join('|')).toContain('Free particles');
-  expect(options.join('|')).toContain('update');
+  expect(options.join('|')).toContain('VFX module · pointcloudUpdate');
 });
 
-test('switch between the free-particles acceleration and a lane update; both apply, edits are kept', async ({
+test('switch between the free-particles acceleration and a module file; both apply, edits are kept', async ({
   hook,
 }) => {
   const { page: output, editor: page } = hook;
@@ -115,20 +134,20 @@ test('switch between the free-particles acceleration and a lane update; both app
   // centre of a short text lands on it when the error strip (V01: also naming other failing
   // functions) takes a row from the stage.
   const focusEditor = () => editor.locator('.cm-line').first().click();
-  // Dev hook of the VFX layer (stage3/vfx/dev.ts), installed with the test hooks.
+  // Dev hook of the VFX layer (stage3/vfx/dev.ts), installed with the test hooks: the
+  // pointcloud lane's rebuild revision (null = not built yet).
   const laneRev = () =>
-    output.evaluate(
-      () =>
-        (
-          window as unknown as {
-            __renderRiffVfx: { stats(): { updateRevision: number | null }[] };
-          }
-        ).__renderRiffVfx.stats()[0]?.updateRevision ?? null,
-    );
+    output.evaluate(() => {
+      const v = window.__renderRiffVfx;
+      return v && v.lanes().includes('pointcloud') ? v.revision('pointcloud') : null;
+    });
 
   // Open the stage-3 view: the PointCloud lane needs its GPU to build a pipeline.
   await page.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
   await expect.poll(laneRev, { timeout: 30_000 }).not.toBeNull();
+  await expect
+    .poll(() => page.evaluate(() => window.__renderRiffTest!.functions!.list().map((x) => x.id)))
+    .toContain(LANE);
 
   // Unsaved edit in the stage-1 function (not applied, not saved).
   await focusEditor();
@@ -136,28 +155,37 @@ test('switch between the free-particles acceleration and a lane update; both app
   await page.keyboard.insertText(FAST_GLSL);
   await expect.poll(f.dirty).toEqual([FREE]);
 
-  // Switch to the lane: its own file text, the stage-1 edit stays parked.
+  // Switch to the module file: its own file text, the stage-1 edit stays parked.
   await selectFunctionTab(page, LANE);
   await expect.poll(f.active).toBe(LANE);
-  await expect(editor).toContainText('vec3 update(', { timeout: 10_000 });
+  await expect(editor).toContainText('void module(', { timeout: 10_000 });
   await expect(editor).not.toContainText('* 4.0');
   expect(await f.dirty()).toEqual([FREE]);
 
-  // Apply an edit to the lane: its update pipeline is swapped (revision moves), no errors.
-  const before = await laneRev();
+  // Apply an edit to the module file: the effect naming it rebuilds the pointcloud lane.
+  const rev0 = (await laneRev())!;
   await focusEditor();
   await page.keyboard.press('Meta+a');
   await page.keyboard.insertText(LANE_EDIT);
   await page.keyboard.press('Meta+Enter');
-  await expect.poll(laneRev, { timeout: 20_000 }).not.toBe(before);
+  await expect.poll(laneRev, { timeout: 20_000 }).toBeGreaterThan(rev0);
   expect(await f.diags(LANE)).toBe(0);
   expect(await f.dirty()).toEqual([FREE, LANE]);
+  const rev1 = (await laneRev())!;
 
-  // A broken lane edit: diagnostics belong to the lane, the last good pipeline keeps running.
+  // A broken edit: diagnostics belong to the module file (its line 9), the lane keeps its build.
   await page.keyboard.press('Meta+a');
   await page.keyboard.insertText(LANE_BROKEN);
   await page.keyboard.press('Meta+Enter');
   await expect.poll(() => f.diags(LANE), { timeout: 20_000 }).toBeGreaterThan(0);
+  const first = await page.evaluate(
+    (id) => window.__renderRiffTest!.functions!.diagnostics(id)[0]!,
+    LANE,
+  );
+  expect(first.path).toBe('sketches/vfx/pointcloudUpdate.glsl');
+  const line9 = LANE_BROKEN.split('\n').slice(0, 8).join('\n').length + 1;
+  expect(first.range?.from).toBe(line9);
+  expect(await laneRev()).toBe(rev1);
   // U08: the error is on the fixed error line; its details open on demand
   await expect(page.getByTestId('error-strip')).toBeVisible();
   await page.getByTestId('error-strip-details').click();
@@ -202,8 +230,8 @@ test('switch between the free-particles acceleration and a lane update; both app
 });
 
 // Every registered function lists in the function tabs and applies by itself (log evidence: one line per
-// function with its status), the stage-1 acceleration, each lane's update and the field's update.
-test('every editable function applies: free-particles, each lane update, field fieldUpdate', async ({
+// function with its status), the stage-1 acceleration, each module file and the field's update.
+test('every editable function applies: free-particles, each module file, field fieldUpdate', async ({
   hook,
 }) => {
   const { page: output, editor: page } = hook;
@@ -213,12 +241,13 @@ test('every editable function applies: free-particles, each lane update, field f
       Boolean((window as unknown as { __renderRiffField?: unknown }).__renderRiffField),
     );
   await expect.poll(hasField, { timeout: 30_000 }).toBe(true);
+  await expect
+    .poll(() => page.evaluate(() => window.__renderRiffTest!.functions!.list().map((x) => x.id)))
+    .toContain(LANE);
   const list = await page.evaluate(() => window.__renderRiffTest!.functions!.list());
   const ids = list.map((f) => f.id);
   expect(ids).toEqual(expect.arrayContaining([FREE, FIELD]));
-  expect(ids.filter((i) => i.startsWith('vfx.') && i.endsWith('.update')).length).toBeGreaterThan(
-    0,
-  );
+  expect(ids.filter((i) => i.startsWith('vfxModule.')).length).toBeGreaterThan(0);
   const options = await functionLabels(hook.editor);
   expect(options.join('|')).toContain('fieldUpdate');
 
@@ -249,7 +278,7 @@ test('every editable function applies: free-particles, each lane update, field f
               ? DEFAULT_SURFACE_GLSL
               : LANE_EDIT;
   for (const id of ids) {
-    // Lanes / field attach their GPU asynchronously: `queued` = not running yet, retry.
+    // Module files / field attach their GPU asynchronously: `queued` = not running yet, retry.
     let r = { status: '', diagnostics: null as number | null };
     await expect
       .poll(

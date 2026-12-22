@@ -9,39 +9,14 @@
  * controller it wraps). Per-function editor state (unsaved text, diagnostics) lives in
  * `FunctionSessions`. Pure TypeScript (no React, no GPU): vitest `registry.test.ts`.
  */
-import type { EditorDiagnostic } from '../diagnostics';
+import { functionPath, type EditableFunction } from '../../functions/function-table';
 
-/** What the editor needs back from an apply. */
-export interface FunctionApplyResult {
-  /**
-   * `applied` / `compile-failed` / `gpu-failed` / `stale` ... (ApplyOutcomeStatus), or `queued`:
-   * the target is not running (e.g. the stage-3 view is closed); the text is kept and applied when
-   * it starts.
-   */
-  status: string;
-  /** Diagnostics of that revision; null = stale (nothing to show). */
-  diagnostics: readonly EditorDiagnostic[] | null;
-}
+export {
+  functionPath,
+  type EditableFunction,
+  type FunctionApplyResult,
+} from '../../functions/function-table';
 
-export interface EditableFunction {
-  /** Stable id, e.g. `free-particles.acceleration`, `vfx.pointcloud.update`. */
-  readonly id: string;
-  /** Switcher label. */
-  readonly label: string;
-  /** Group heading in the switcher (e.g. `Stage 1`, `VFX lane`). */
-  readonly group: string;
-  /** `sketches/<sketch>/<file>` (sketch name = directory). */
-  readonly sketch: string;
-  readonly file: string;
-  /** Text written to the file on first load. */
-  defaultText(): string;
-  /** Compile + swap `text`. */
-  apply(text: string): Promise<FunctionApplyResult>;
-}
-
-/** Display path of a function's file (diagnostics, switcher tooltip). */
-export const functionPath = (f: Pick<EditableFunction, 'sketch' | 'file'>): string =>
-  `sketches/${f.sketch}/${f.file}`;
 export type FunctionRegistry = {
   readonly fns: EditableFunction[];
   readonly listeners: Set<() => void>;

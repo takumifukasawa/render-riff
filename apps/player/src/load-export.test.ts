@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import { defaultScene } from '@render-riff/scene';
+import type { FetchLike } from './export-folder';
+import { loadExport, loadManifest } from './load-export';
+
+const manifest = {
+  format: 'render-riff.export',
+  version: 1,
+  profile: 'webgpu-player',
+  scene: 'main',
+  files: [{ path: 'timelines/intro.timeline.json', kind: 'timeline', hash: 'h', bytes: 1 }],
+  report: { notes: [] },
+};
+
+function folder(files: Record<string, unknown>): FetchLike {
+  return async (url) => {
+    const path = decodeURIComponent(url.replace(/^\.\//, ''));
+    if (!(path in files)) return { ok: false, status: 404, text: async () => '' };
+    const v = files[path];
+    return {
+      ok: true,
+      status: 200,
+      text: async () => (typeof v === 'string' ? v : JSON.stringify(v)),
+    };
+  };
+}
+
+async function load(files: Record<string, unknown>) {
+  const f = folder(files);
+  const m = await loadManifest('./', f);
+  if (!m.ok) return m;
+  return loadExport('./', m.manifest, f);
+}
+
+describe('loadExport', () => {
+  const good = {
+    'export.json': manifest,
+    'scenes/main.scene.json': defaultScene(),
+    'timelines/intro.timeline.json': '{',
+    'shaders.json': { table: {}, problems: [] },
+  };
+  it('reads the scene, the timelines (a bad one kept as bad) and the table', async () => {
+    const r = await load(good);
+    expect(r.ok).toBe(true);
+    if (!r.ok || !('loaded' in r)) return;
+    expect(r.loaded.scene.entities.length).toBe(defaultScene().entities.length);
+    expect(r.loaded.timelines).toMatchObject([{ name: 'intro', status: 'bad' }]);
+    expect(r.loaded.table).toEqual({});
+  });
+  it('a missing file is a fetch failure naming the path', async () => {
+    const rest: Record<string, unknown> = { ...good };
+    delete rest['shaders.json'];
+    expect(await load(rest)).toEqual({
+      ok: false,
+      error: { failure: { kind: 'fetch', path: 'shaders.json', status: 404 } },
+    });
+    expect(await load({})).toEqual({
+      ok: false,
+      error: { failure: { kind: 'fetch', path: 'export.json', status: 404 } },
+    });
+  });
+  it('an invalid scene names its file', async () => {
+    const r = await load({ ...good, 'scenes/main.scene.json': { nope: 1 } });
+    expect(!r.ok && r.error).toMatchObject({
+      text: expect.stringMatching(/^scenes\/main\.scene\.json: /),
+    });
+  });
+});

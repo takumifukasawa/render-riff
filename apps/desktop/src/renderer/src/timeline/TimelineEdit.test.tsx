@@ -42,7 +42,7 @@ const cam = {
   transform: { t: [1, 2, 3], r: [0, 0, 0], s: [1, 1, 1] },
   components: [],
 } as unknown as Entity;
-const scene = { version: 7, entities: [cam] } as unknown as Scene;
+const scene = { version: 8, entities: [cam] } as unknown as Scene;
 
 function docsWith(asset: TimelineAsset): TimelineDocs {
   const docs = createTimelineDocs({
@@ -427,7 +427,7 @@ describe('Timeline panel: the + Track picker after an earlier use (RA1, review A
   const ent = (id: string, name: string) => ({ ...cam, id, name }) as unknown as Entity;
   const ball = ent('e2', 'Ball');
   const sphere = ent('e3', 'Sphere');
-  const three = { version: 7, entities: [cam, ball, sphere] } as unknown as Scene;
+  const three = { version: 8, entities: [cam, ball, sphere] } as unknown as Scene;
   const show = (docs: TimelineDocs, selected: Entity) => {
     const p = props(docs);
     act(() =>

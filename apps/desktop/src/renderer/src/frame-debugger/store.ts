@@ -130,12 +130,14 @@ export type OpenPassResult = { ok: true; pass: string } | { ok: false; message: 
 export async function openPassFrameDebugger(
   s: FrameDebuggerStore,
   name: string,
+  /** Captures older than this are taken again (default `CAPTURE_STALE_MS`; 0 = always). */
+  staleMs: number = CAPTURE_STALE_MS,
 ): Promise<OpenPassResult> {
   if (s.state.status === 'capturing')
     return { ok: false, message: 'A capture is running; try again when it is done.' };
   const find = () => s.state.capture?.passes.findIndex((p) => p.name === name) ?? -1;
   const at = s.state.capturedAt;
-  const fresh = at !== null && s.now() - at <= CAPTURE_STALE_MS;
+  const fresh = at !== null && s.now() - at <= staleMs;
   if (!fresh || find() < 0) {
     await captureFrameDebugger(s);
     if (s.state.status === 'error')

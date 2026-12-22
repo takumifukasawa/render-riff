@@ -348,6 +348,8 @@ textarea {
   gap: var(--vj-space-2);
 }
 .rr-list {
+  /* UIF1: a long option never stretches the list past this (its text ends in an ellipsis) */
+  max-width: var(--vj-size-select-list-max);
   margin: 0;
   padding: var(--vj-space-1) 0;
   list-style: none;
@@ -396,6 +398,15 @@ textarea {
 .rr-menu-label {
   flex: 1;
   min-width: 0;
+}
+.rr-option-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* UIF1: a group boundary inside a list */
+.rr-option[data-separator='true'] {
+  border-top: var(--vj-border-w) solid var(--vj-panel-border);
 }
 .rr-menu {
   min-width: 11rem;

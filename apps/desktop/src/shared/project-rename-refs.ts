@@ -58,6 +58,83 @@ export function sdfMapOfPath(path: string): string | null {
   return isSdfMapFile(file) ? file : null;
 }
 
+/** G2a-2: the folder of the effect files and their custom module files. */
+export const VFX_FOLDER = 'vfx';
+const VFX_MODULE_FILE_RE = /^[A-Za-z0-9_-]{1,64}\.glsl$/;
+
+/** `vfx/<name>.glsl` (a custom module file); returns the file name, or null. */
+export function vfxModuleFileOfPath(path: string): string | null {
+  const prefix = `${VFX_FOLDER}/`;
+  if (!path.startsWith(prefix)) return null;
+  const file = path.slice(prefix.length);
+  return VFX_MODULE_FILE_RE.test(file) ? file : null;
+}
+
+const EFFECT_STACKS = ['emitter', 'initialize', 'update', 'render'] as const;
+
+/**
+ * G2a-2: the custom module files (names in `vfx/`) an effect file names in its stacks (the same
+ * entries as packages/vfx `customModuleRefs`; the editor lists a function for each).
+ */
+export function effectModuleFiles(doc: unknown): string[] {
+  if (typeof doc !== 'object' || doc === null) return [];
+  const out: string[] = [];
+  for (const stage of EFFECT_STACKS) {
+    const list = (doc as Record<string, unknown>)[stage];
+    if (!Array.isArray(list)) continue;
+    for (const m of list) {
+      const module =
+        typeof m === 'object' && m !== null ? (m as Record<string, unknown>)['module'] : null;
+      if (typeof module === 'string' && module.endsWith('.glsl') && !out.includes(module))
+        out.push(module);
+    }
+  }
+  return out;
+}
+
+/**
+ * G2a-2: an effect file's custom module references (`{"module": "<name>.glsl"}` in a stack, a
+ * file in `vfx/`) after `item` was renamed. `doc` = the parsed effect file. Returns the new document
+ * (a copy; `doc` is untouched) and how many entries changed, or a problem when a reference would no
+ * longer load (`vfx/<name>.glsl`).
+ */
+export function renameEffectModuleRefs(
+  doc: unknown,
+  item: RenamedItem,
+): { doc: unknown; count: number; problem: string | null } {
+  if (typeof doc !== 'object' || doc === null || Array.isArray(doc))
+    return { doc, count: 0, problem: null };
+  const next: Record<string, unknown> = { ...(doc as Record<string, unknown>) };
+  let count = 0;
+  for (const stage of EFFECT_STACKS) {
+    const list = next[stage];
+    if (!Array.isArray(list)) continue;
+    next[stage] = list.map((m: unknown) => {
+      if (typeof m !== 'object' || m === null) return m;
+      const module = (m as Record<string, unknown>)['module'];
+      if (typeof module !== 'string' || !module.endsWith('.glsl')) return m;
+      const to = renamedPath(`${VFX_FOLDER}/${module}`, item);
+      if (to === null) return m;
+      const file = vfxModuleFileOfPath(to);
+      if (file === null) {
+        count = -1;
+        return m;
+      }
+      if (count >= 0) count++;
+      return { ...(m as Record<string, unknown>), module: file };
+    });
+    if (count < 0)
+      return {
+        doc,
+        count: 0,
+        problem:
+          `its custom module ${VFX_FOLDER}/<name>.glsl would move to a path that does not load ` +
+          `(${VFX_FOLDER}/<letters, digits, _ or ->.glsl)`,
+      };
+  }
+  return { doc: count > 0 ? next : doc, count, problem: null };
+}
+
 /** The stage-1 free-particles function (renderer app-functions.ts): its file cannot move. */
 const FREE_PARTICLES_FILE_ID = 'free-particles.acceleration';
 
@@ -183,9 +260,9 @@ export const noRenameRefs = (): RenameRefsReport => ({
 });
 
 /**
- * The editable functions' files (lane / field / post / material): whether the new name still
- * loads (`isSketchFilePath`). Returns why not (the first function), or null. `sdf.*` functions
- * need `sdf/<name>.glsl`.
+ * The editable functions' files (field / post / material / SDF map / VFX module): whether the new
+ * name still loads (`isSketchFilePath`). Returns why not (the first function), or null. `sdf.*`
+ * functions need `sdf/<name>.glsl`, `vfxModule.*` functions (G2a-2) `vfx/<name>.glsl`.
  */
 export function functionRenameProblem(
   item: RenamedItem,
@@ -200,11 +277,18 @@ export function functionRenameProblem(
       return `${path} is the file of ${f.label}: it cannot be renamed (the app always reads it there)`;
     const ok = f.id.startsWith('sdf.')
       ? sdfMapOfPath(to) !== null
-      : isSketchFilePath(to) && to.endsWith('.glsl');
+      : f.id.startsWith('vfxModule.')
+        ? vfxModuleFileOfPath(to) !== null
+        : isSketchFilePath(to) && to.endsWith('.glsl');
+    const dir = f.id.startsWith('sdf.')
+      ? 'sdf/'
+      : f.id.startsWith('vfxModule.')
+        ? 'vfx/'
+        : '<folder>/';
     if (!ok)
       return (
         `${path} is the file of ${f.label}: its new path ${to} could not be loaded ` +
-        `(${f.id.startsWith('sdf.') ? 'sdf/' : '<folder>/'}<letters, digits, _ or ->.glsl)`
+        `(${dir}<letters, digits, _ or ->.glsl)`
       );
   }
   return null;

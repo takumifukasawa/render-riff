@@ -57,6 +57,9 @@
  * and z in (-180, 180]; at |x| = 90, z = 0 with the roll folded into y), rounded to
  * `ROTATION_TIDY` like the defaults (`rotation.ts`). An `r` that is not 4 finite numbers is left
  * alone (validation reports it).
+ *
+ * G1d: version 7 -> version 8 (decision 0043 #6, `vfx-instances.ts` `migrateSceneV7`): one
+ * `particles` entity per lane the app ran from its lane config, appended at the root.
  */
 import { finiteTuple, isPlainObject } from './checks';
 import { componentIdFor } from './components';
@@ -64,6 +67,7 @@ import { sceneRegistry } from './core';
 import { KIND_KEY, type SceneRegistry } from './registry';
 import { quatToEulerDeg } from './rotation';
 import { SCENE_VERSION } from './types';
+import { migrateSceneV7 } from './vfx-instances';
 
 // --- frozen v5-shaped defaults of the v1 -> v4 steps (decision 0024 C) -------------------------
 
@@ -460,17 +464,19 @@ export function migrateScene(
   if (!isPlainObject(raw)) return { ok: false, problem: 'scene is not an object' };
   const from = raw['version'];
   if (from === SCENE_VERSION) return { ok: true, scene: raw, from };
-  const to7 = (s: Record<string, unknown>) =>
-    migrateSceneV6(migrateSceneV5(migrateSceneV4(s), registry));
-  if (from === 6) return { ok: true, scene: migrateSceneV6(raw), from };
-  if (from === 5) return { ok: true, scene: migrateSceneV6(migrateSceneV5(raw, registry)), from };
-  if (from === 4) return { ok: true, scene: to7(raw), from };
-  if (from === 3) return { ok: true, scene: to7(migrateSceneV3(raw, input)), from };
-  if (from === 2) return { ok: true, scene: to7(migrateSceneV3(migrateSceneV2(raw), input)), from };
+  const to8 = (s: Record<string, unknown>) =>
+    migrateSceneV7(migrateSceneV6(migrateSceneV5(migrateSceneV4(s), registry)));
+  if (from === 7) return { ok: true, scene: migrateSceneV7(raw), from };
+  if (from === 6) return { ok: true, scene: migrateSceneV7(migrateSceneV6(raw)), from };
+  if (from === 5)
+    return { ok: true, scene: migrateSceneV7(migrateSceneV6(migrateSceneV5(raw, registry))), from };
+  if (from === 4) return { ok: true, scene: to8(raw), from };
+  if (from === 3) return { ok: true, scene: to8(migrateSceneV3(raw, input)), from };
+  if (from === 2) return { ok: true, scene: to8(migrateSceneV3(migrateSceneV2(raw), input)), from };
   if (from === 1)
     return {
       ok: true,
-      scene: to7(migrateSceneV3(migrateSceneV2(migrateSceneV1(raw)), input)),
+      scene: to8(migrateSceneV3(migrateSceneV2(migrateSceneV1(raw)), input)),
       from,
     };
   if (typeof from === 'number' && from > SCENE_VERSION)

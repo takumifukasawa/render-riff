@@ -36,6 +36,8 @@ export type ScriptsDeps = {
   setInterval?: ((cb: () => void, ms: number) => unknown) | undefined;
   /** Decision 0042 §4: opened / closed with the `render-riff/midi` module at each script load. */
   midi?: Pick<MidiInput, 'setEnabled'> | undefined;
+  /** F6-4: the URL a project script is imported from (absent = the app's `rr-script:` scheme). */
+  scriptUrl?: ((gen: number, path: string) => string) | undefined;
 };
 
 export type ScriptsFeature = {
@@ -54,7 +56,11 @@ export function createScripts(ctx: EngineContext, deps: ScriptsDeps): ScriptsFea
   // SB02 (decision 0022 E): the project's scripts/** loaded into the module registry (`project`)
   const scriptProject = api
     ? createScriptProject({
-        loader: createScriptLoader({ api, registry: moduleRegistry }),
+        loader: createScriptLoader({
+          api,
+          registry: moduleRegistry,
+          ...(deps.scriptUrl ? { scriptUrl: deps.scriptUrl } : {}),
+        }),
         registry: moduleRegistry,
         sceneRegistry: appSceneRegistry, // SB03
         ...(api.moduleConfig ? { moduleConfig: () => api.moduleConfig!() } : {}), // SC04

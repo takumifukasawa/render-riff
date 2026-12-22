@@ -4,7 +4,7 @@ import { handleLiveEntities, liveEntities } from './live-entities';
 import type { EngineEndpoint } from '../transport';
 
 const scene = {
-  version: 7,
+  version: 8,
   entities: [
     { id: 'a', name: 'A', parent: null, transform: { t: [7, 0, 0] }, components: [] },
     { id: 'b', name: 'B', parent: null, transform: { t: [0, 0, 0] }, components: [] },

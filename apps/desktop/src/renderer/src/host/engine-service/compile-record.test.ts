@@ -1,0 +1,221 @@
+// F6-3: the output's compile record -> the export's shader table (key -> WGSL) and its problems.
+import { describe, expect, it } from 'vitest';
+import type { CompileRequest, CompileResponse } from '../../../../shared/compiler-protocol';
+import { shaderKey } from '../../../../shared/export/shader-table';
+import { effectModulesLoader, moduleCompilerOf } from '../../stage3/vfx/module-files';
+import {
+  createCompileRecord,
+  notAppliedProblems,
+  recordingCompile,
+  shaderTableOf,
+} from './compile-record';
+
+const BAD = 'BROKEN';
+const diag = { stage: 'parse' as const, message: 'expected ;', location: null };
+
+/** A fake compiler: WGSL = `wgsl(<code>)`; code `BROKEN` fails; `vfxModule:` requests carry the module result. */
+async function fakeCompile(req: CompileRequest): Promise<CompileResponse> {
+  const ok = !req.code.includes(BAD);
+  const wgsl = ok ? `wgsl(${req.code})` : null;
+  const result = {
+    ok,
+    wgsl,
+    map: [],
+    diagnostics: ok ? [] : [diag],
+    assembledGlsl: '',
+    fragments: [],
+  };
+  const base = {
+    sketchPath: req.sketchPath,
+    fragmentId: req.fragmentId,
+    revision: req.revision,
+    result,
+    hostError: null,
+    timing: { convertMs: 0, utilityRoundTripMs: 0, ipcRoundTripMs: 0 },
+    wasmLoads: 1,
+  };
+  if (!req.fragmentId.startsWith('vfxModule:')) return base;
+  return {
+    ...base,
+    vfxModule: {
+      ok,
+      wgsl,
+      entry: 'vm_x_module',
+      declaration: null,
+      args: [],
+      map: [],
+      diagnostics: ok ? [] : [{ ...diag, path: null } as never],
+    },
+  };
+}
+
+const req = (sketchPath: string, fragmentId: string, code: string, revision = 1) => ({
+  sketchPath,
+  fragmentId,
+  code,
+  revision,
+});
+
+describe('compile record (F6-3)', () => {
+  it('covers stage-1, SDF, VFX module and expression requests, keyed by kind', async () => {
+    const rec = createCompileRecord();
+    const compile = recordingCompile(rec, fakeCompile);
+    await compile(req('default', 'acceleration', 'vec3 acc;'));
+    await compile(req('sdf/ball.glsl', 'map', 'float map;'));
+    await compile(req('post/grade.glsl', 'grade', 'vec3 grade;'));
+    // modules and expressions go through module-files' compiler (G2a / G2b)
+    const loader = effectModulesLoader(
+      async (_dir, path) => `module ${path}`,
+      moduleCompilerOf(compile),
+    );
+    const effect = {
+      update: [
+        { id: 'lift', module: 'lift.glsl', params: {} },
+        { id: 'drag', module: 'Drag', params: { coefficient: { expr: '1.0 + time' } } },
+      ],
+    };
+    const loaded = await loader(effect);
+    expect(loaded.errors).toEqual([]);
+
+    const { table, problems } = await shaderTableOf(rec);
+    expect(problems).toEqual([]);
+    const kinds = Object.values(table).map((e) => `${e.kind}:${e.id}`);
+    expect(kinds.sort()).toEqual([
+      'slot:acceleration',
+      'slot:grade',
+      'slot:map',
+      'vfxExpr:xp_drag_coefficient',
+      'vfxModule:lift',
+    ]);
+    const key = await shaderKey({ fragmentId: 'map', code: 'float map;' });
+    expect(table[key]).toMatchObject({ source: 'sdf/ball.glsl', text: 'wgsl(float map;)' });
+    const lift = Object.values(table).find((e) => e.id === 'lift');
+    expect(lift?.vfxModule?.entry).toBe('vm_x_module');
+    for (const [k, e] of Object.entries(table))
+      expect(k).toBe(await shaderKey({ fragmentId: fragmentOf(e), code: codeOf(e) }));
+  });
+
+  it('keeps only the newest success per slot; module entries of the same id stay apart', async () => {
+    const rec = createCompileRecord();
+    const compile = recordingCompile(rec, fakeCompile);
+    await compile(req('default', 'acceleration', 'v1', 1));
+    await compile(req('default', 'acceleration', 'v2', 2));
+    await compile(req('sdf/a.glsl', 'map', 'same'));
+    await compile(req('sdf/b.glsl', 'map', 'same'));
+    // two effects with a stack entry `m` each (same fragment id, other code)
+    await compile(req('vfx', 'vfxModule:m', 'effect A'));
+    await compile(req('vfx', 'vfxModule:m', 'effect B'));
+    const { table } = await shaderTableOf(rec);
+    const codes = Object.values(table).map((e) => e.text);
+    expect(codes.sort()).toEqual(['wgsl(effect A)', 'wgsl(effect B)', 'wgsl(same)', 'wgsl(v2)']);
+  });
+
+  it('reports the latest failed compile of a target (and keeps the last good WGSL)', async () => {
+    const rec = createCompileRecord();
+    const compile = recordingCompile(rec, fakeCompile);
+    await compile(req('post/grade.glsl', 'grade', 'good'));
+    await compile(req('post/grade.glsl', 'grade', `${BAD} grade`, 2));
+    await compile(req('vfx', 'vfxModule:xp_m_size', `${BAD} expr`));
+    const { table, problems } = await shaderTableOf(rec);
+    expect(Object.values(table).map((e) => e.text)).toEqual(['wgsl(good)']);
+    expect(problems).toEqual([
+      expect.objectContaining({
+        type: 'compile-failed',
+        kind: 'slot',
+        id: 'grade',
+        source: 'post/grade.glsl',
+        diagnostics: [diag],
+      }),
+      expect.objectContaining({ type: 'compile-failed', kind: 'vfxExpr', id: 'xp_m_size' }),
+    ]);
+    // fixed again: no problem
+    await compile(req('post/grade.glsl', 'grade', 'fixed', 3));
+    const again = await shaderTableOf(rec);
+    expect(again.problems.map((p) => p.type === 'compile-failed' && p.id)).toEqual(['xp_m_size']);
+  });
+
+  it('reports a host error / a rejected compile as failed', async () => {
+    const rec = createCompileRecord();
+    const compile = recordingCompile(rec, async (r) => {
+      if (r.fragmentId === 'surface') throw new Error('utility gone');
+      return { ...(await fakeCompile(r)), result: null, hostError: 'crashed' };
+    });
+    await compile(req('field/f', 'fieldUpdate', 'x')).catch(() => {});
+    await expect(compile(req('materials/surface.glsl', 'surface', 'x'))).rejects.toThrow(
+      'utility gone',
+    );
+    const { table, problems } = await shaderTableOf(rec);
+    expect(table).toEqual({});
+    expect(problems.map((p) => p.type === 'compile-failed' && p.message)).toEqual([
+      'crashed',
+      'utility gone',
+    ]);
+  });
+
+  it('ignores an older response that arrives after a newer one', async () => {
+    const rec = createCompileRecord();
+    let release: () => void = () => {};
+    const slow = new Promise<void>((r) => (release = r));
+    const compile = recordingCompile(rec, async (r) => {
+      if (r.code === 'old') await slow;
+      return fakeCompile(r);
+    });
+    const first = compile(req('default', 'acceleration', 'old', 1));
+    await compile(req('default', 'acceleration', 'new', 2));
+    release();
+    await first;
+    const { table } = await shaderTableOf(rec);
+    expect(Object.values(table).map((e) => e.text)).toEqual(['wgsl(new)']);
+  });
+});
+
+describe('not-applied functions (F6-3)', () => {
+  const files: Record<string, string> = {
+    'default/acceleration.glsl': 'applied text',
+    'post/grade.glsl': 'edited on disk',
+    'sdf/ball.glsl': 'ball',
+    'vfx/lift.glsl': 'lift',
+  };
+  const read = async (sketch: string, file: string) => {
+    const t = files[`${sketch}/${file}`];
+    if (t === undefined) throw new Error('ENOENT');
+    return t;
+  };
+
+  it('reports a function whose file differs from the applied text or cannot be read', async () => {
+    const applied = new Map([
+      ['free-particles.acceleration', 'applied text'],
+      ['post.grade', 'applied in the output only'],
+      ['sdf.ball', 'ball'],
+      ['vfxModule.lift', 'lift'],
+      ['scene.surface', 'never saved'],
+    ]);
+    const problems = await notAppliedProblems(applied, read, {});
+    expect(problems).toEqual([
+      expect.objectContaining({
+        type: 'not-applied',
+        functionId: 'post.grade',
+        file: 'post/grade.glsl',
+      }),
+      expect.objectContaining({
+        type: 'not-applied',
+        functionId: 'scene.surface',
+        file: 'materials/surface.glsl',
+      }),
+    ]);
+  });
+
+  it('follows the project function file map', async () => {
+    const applied = new Map([['post.grade', 'edited on disk']]);
+    expect(await notAppliedProblems(applied, read, {})).toEqual([]);
+    const moved = await notAppliedProblems(applied, read, { 'post.grade': 'looks/grade.glsl' });
+    expect(moved).toEqual([expect.objectContaining({ file: 'looks/grade.glsl' })]);
+  });
+});
+
+function fragmentOf(e: { kind: string; id: string }): string {
+  return e.kind === 'slot' ? e.id : `vfxModule:${e.id}`;
+}
+function codeOf(e: { text: string }): string {
+  return e.text.slice('wgsl('.length, -1);
+}

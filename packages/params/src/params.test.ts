@@ -33,6 +33,9 @@ import {
   createControlBindings,
   checkControlBindings,
   applyControlSlots,
+  reschemaParamSet,
+  holdParam,
+  hasParam,
 } from './index';
 
 const LOOK = defineParams('look', [
@@ -340,5 +343,48 @@ describe('typing (checked by tsc)', () => {
     });
     expect(applyBankPreset(bank, s, 'q').ok).toBe(true);
     expect(getParam(s, 'gain')).toBe(0.2);
+  });
+});
+
+describe('reschemaParamSet (G1a: a rebuilt VFX lane keeps its ParamSet)', () => {
+  const v1 = defineParams('vfx.l', [
+    { id: 'a', label: 'a', type: 'float', default: 1, min: 0, max: 10, midi: true },
+    { id: 'b', label: 'b', type: 'float', default: 2, min: 0, max: 10 },
+    { id: 'gone', label: 'gone', type: 'bool', default: false },
+  ] as const);
+  const v2 = defineParams('vfx.l', [
+    { id: 'new', label: 'new', type: 'float', default: 5, min: 0, max: 10 },
+    { id: 'a', label: 'a', type: 'float', default: 1, min: 0, max: 10, midi: true },
+    { id: 'b', label: 'b', type: 'float', default: 3, min: 0, max: 10 },
+  ] as const);
+
+  it('carries live values of unchanged params; new and re-defaulted ones take the default', () => {
+    const p = createParamSet(v1);
+    setParamAny(p, 'a', 7);
+    setParamAny(p, 'b', 8);
+    const heard: string[] = [];
+    subscribeParams(p, (c) => heard.push(`${c.id}=${String(c.value)}`));
+    holdParam(p, 'gone');
+    const r = reschemaParamSet(p, v2);
+    expect(r).toEqual({ carried: ['a'], reset: ['b'] });
+    expect(p.schema).toBe(v2);
+    expect({ ...p.vals }).toEqual({ new: 5, a: 7, b: 3 });
+    expect(heard).toEqual(['b=3']);
+    expect(p.holds.has('gone')).toBe(false);
+    expect(hasParam(p, 'gone')).toBe(false);
+  });
+
+  it('a binding by global id follows the set after the reschema', () => {
+    const p = createParamSet(v1);
+    const r = createParamRegistry();
+    registerParamSet(r, p);
+    reschemaParamSet(p, v2);
+    const b = createControlBindings(r, ['vfx.l.a']);
+    applyControlSlots(b, [0.5]);
+    expect(getParam(p, 'a')).toBe(5);
+  });
+
+  it('rejects another schema id', () => {
+    expect(() => reschemaParamSet(createParamSet(v1), defineParams('other', []))).toThrow();
   });
 });

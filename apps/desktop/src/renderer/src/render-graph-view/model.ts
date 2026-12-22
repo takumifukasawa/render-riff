@@ -159,6 +159,7 @@ export const LEGEND: string[] = [
   'A band runs from the first write to the last read of a resource. It is a usage interval, not memory reuse: the graph does no pooling or aliasing (one GPU object per resource and view; global resources are shared by all views).',
   'GPU time is the 16-frame rolling mean of the pass (per view). The sum over-counts on TBDR GPUs, so no total is shown.',
   'A pass with a compute phase also has `compute/<pass>` time, which is not part of the per-view time.',
+  'Per-pass times are indicative: on Apple GPUs the timestamp stream can jitter (E2EFIX), so read the last digit as noise.',
   'Passes a view did not run show no time (the stats keep the last value of a pass that stopped).',
 ];
 
@@ -328,7 +329,13 @@ export function buildGraphViewModel(json: HostGraphJSON, opts: ModelOptions = {}
       };
     });
     const hasCompute = p.phases?.includes('compute') ?? false;
-    const computeRan = hasCompute && p.enabled && !p.failed && notes.gpuAvailable;
+    // compute/<pass> keeps its last label mean: show it only while some view runs the pass
+    const computeRan =
+      hasCompute &&
+      p.enabled &&
+      !p.failed &&
+      notes.gpuAvailable &&
+      views.some((c) => c.state === 'ran');
     return {
       index,
       name: p.name,

@@ -105,6 +105,9 @@ const READ_ONLY_NAMES: ReadonlySet<string> = new Set([
   'scripts.status',
   'timeline.state',
   'capture',
+  // G1c: a dry run and the module catalogue (vfx.get / list match the pattern below)
+  'vfx.check',
+  'vfx.blocks',
 ]);
 
 /** Methods that only read: running one twice is harmless, so it may be resent after a drop. */

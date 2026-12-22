@@ -1,0 +1,95 @@
+/**
+ * F6-6: everything the player reads before it starts: `export.json`, the scene (validated against
+ * the app's registry), its timeline files and the shader table. A file that cannot be read is a
+ * `fetch` failure naming the path (failures.ts); a file that is not what it should be is a
+ * `bad-file` text naming the path.
+ */
+import { validateScene, type Scene } from '@render-riff/scene';
+import { parseTimelineFile } from '@render-riff/timeline';
+import { appSceneRegistry } from '../../desktop/src/renderer/src/scene/app-registry';
+import { EXPORT_MANIFEST_FILE } from '../../desktop/src/shared/export/manifest';
+import { EXPORT_SHADERS_FILE } from '../../desktop/src/shared/export/shader-table';
+import type { TimelineFileEntry } from '../../desktop/src/shared/timeline-files';
+import {
+  fetchFolderJson,
+  fetchFolderText,
+  isFolderFetchError,
+  parsePlayerManifest,
+  type FetchLike,
+  type PlayerManifest,
+} from './export-folder';
+import type { PlayerFailure } from './failures';
+import { parseShaderTable, type ShaderTable } from './shader-compiler';
+
+export type LoadedExport = {
+  manifest: PlayerManifest;
+  scene: Scene;
+  timelines: TimelineFileEntry[];
+  table: ShaderTable;
+};
+
+export type LoadFailure = { failure: PlayerFailure } | { text: string };
+
+const TIMELINE_RE = /^timelines\/(.+)\.timeline\.json$/;
+
+/** The export's manifest only (read first: the GPU check needs its limits). */
+export async function loadManifest(
+  base: string,
+  f: FetchLike,
+): Promise<{ ok: true; manifest: PlayerManifest } | { ok: false; error: LoadFailure }> {
+  try {
+    const m = parsePlayerManifest(await fetchFolderJson(base, EXPORT_MANIFEST_FILE, f));
+    return m.ok ? m : { ok: false, error: { text: m.reason } };
+  } catch (e) {
+    return { ok: false, error: asFailure(e) };
+  }
+}
+
+export async function loadExport(
+  base: string,
+  manifest: PlayerManifest,
+  f: FetchLike,
+  /** Dev record mode: no table is read (another compiler answers). */
+  o: { withoutTable?: boolean } = {},
+): Promise<{ ok: true; loaded: LoadedExport } | { ok: false; error: LoadFailure }> {
+  try {
+    const scenePath = `scenes/${manifest.scene}.scene.json`;
+    const v = validateScene(await fetchFolderJson(base, scenePath, f), appSceneRegistry);
+    if (!v.ok) return { ok: false, error: { text: `${scenePath}: ${v.problem}` } };
+    const timelines: TimelineFileEntry[] = [];
+    for (const file of manifest.files) {
+      const name = TIMELINE_RE.exec(file.path)?.[1];
+      if (file.kind !== 'timeline' || name === undefined) continue;
+      const t = parseTimelineFile(await fetchFolderText(base, file.path, f), file.path);
+      timelines.push(
+        t.ok
+          ? { name, status: 'ok', timeline: t.timeline, rev: 1 }
+          : { name, status: 'bad', problems: t.errors.map((x) => x.message), kept: false, rev: 1 },
+      );
+    }
+    const table = o.withoutTable
+      ? {}
+      : parseShaderTable(await fetchFolderJson(base, EXPORT_SHADERS_FILE, f));
+    if (!table)
+      return { ok: false, error: { text: `${EXPORT_SHADERS_FILE} is not a shader table` } };
+    return { ok: true, loaded: { manifest, scene: v.scene, timelines, table } };
+  } catch (e) {
+    return { ok: false, error: asFailure(e) };
+  }
+}
+
+const fileProtocol = (): boolean =>
+  typeof location !== 'undefined' && location.protocol === 'file:';
+
+function asFailure(e: unknown): LoadFailure {
+  if (isFolderFetchError(e))
+    return {
+      failure: {
+        kind: 'fetch',
+        path: e.path,
+        ...(e.status ? { status: e.status } : {}),
+        ...(fileProtocol() ? { fileProtocol: true } : {}),
+      },
+    };
+  return { text: e instanceof Error ? e.message : String(e) };
+}

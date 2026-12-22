@@ -273,7 +273,7 @@ pub fn compile_particle_fragment(
 }
 
 /// Compile an already assembled template and locate every position (shared by
-/// the particle template and [`crate::vfx_template`]).
+/// the particle template and the other template kinds).
 pub(crate) fn compile_assembly(assembly: Assembly) -> ParticleCompile {
     compile_assembly_stage(assembly, naga::ShaderStage::Compute)
 }

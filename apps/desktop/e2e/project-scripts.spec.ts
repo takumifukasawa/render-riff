@@ -741,7 +741,8 @@ test('SC04b: a project script bursts a VFX lane (render-riff/vfx) when its prop 
   const launched = await launchApp({ sketchRoot: root, userData });
   const { hook } = launched;
   const { editor, page } = hook;
-  // the Trails lane (Throttle 0: asleep, it spawns only what the script bursts)
+  // the Sparks entity's lane (G1d: a particles entity runs its own lane of the Trails effect;
+  // Throttle 0: asleep, it spawns only what the script bursts)
   const trails = () =>
     page.evaluate(() => {
       const s = (
@@ -752,7 +753,7 @@ test('SC04b: a project script bursts a VFX lane (render-riff/vfx) when its prop 
         }
       ).__renderRiffVfx
         ?.stats()
-        .find((x) => x.id === 'trails');
+        .find((x) => x.id === 'sc04b-sparks');
       return s ? { alive: s.alive ?? 0, sleeping: s.sleeping, throttle: s.throttle } : null;
     });
   try {
