@@ -153,3 +153,5 @@ Accepted by the orchestrator (2026-12-22): the built-in `Accelerate` at the fron
 - The keep rule: `OutputQuad.blend` and `OutputMesh.mesh` change only the render pipeline; the pool does not depend on them, so they could keep particles (P6 lists them as reset conditions). Left as a question for G1.
 
 - 2026-12-21 user decision (after G-S2): `OutputQuad.blend` and `OutputMesh.mesh` are removed from the particle-reset conditions; changing them rebuilds only the render pipelines and keeps the particles. Rejected: keep the plan's reset on those two (it would clear particles for a look-only change during a live set).
+
+- 2026-12-22 G3（スタックの UI）: 専用の VFX パネル（右の列、Inspector のタブ）でエフェクトファイルを編集する。値 / bind / 式は行の右端のボタン + Menu（inputs.md の Segmented の規則の例外。280 px の幅で値の欄を狭めないため）。パネルはファイルの値だけを編集し、live 値は点と書き戻しで見せる。ファイルの値を変えると live 値は全エンティティで新しい値になる。落選: Inspector に全部（共有ファイルを 1 エンティティの値と誤解させる）、独立の列（中央が 280 px 狭くなる）、常時の Segmented（値の欄が 3 割狭い）、`=` で式（手がかりが無い）、2 欄の live 値（欄が半分）。
