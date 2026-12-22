@@ -40,7 +40,7 @@ offset keeps the frame sections 8-byte aligned.
 **Size guard.** Readers reject a message whose `payloadLength` exceeds the limit (default
 `DEFAULT_MAX_PAYLOAD_BYTES` = 32 MiB) as soon as the header arrives, without buffering the
 payload. Every known kind but `frame` (2...12) is capped at `DEFAULT_MAX_CONTROL_PAYLOAD_BYTES` =
-64 KiB; unknown kinds keep the large cap so a newer peer's messages are skipped, not fatal. After any framing error the stream is unusable: close the connection.
+64 KiB; unknown kinds keep the large cap so a newer peer's messages are skipped, not fatal. A remote kind (9...12) over 64 KiB (but within the large cap) is not a framing error either: the reader skips its payload without buffering it and returns it as `{kind, payload: empty, oversize: <length>}` (Swift `RawMessage.oversize`); the receiver drops and counts it and keeps the link (F5-R1). After any framing error the stream is unusable: close the connection.
 
 **Streaming.** `pushMessageReader(reader, chunk)` (TS) / `MessageReader.push(_:)` (Swift) accept any
 chunking: partial headers, partial payloads, several messages per chunk. TS returns payloads as
