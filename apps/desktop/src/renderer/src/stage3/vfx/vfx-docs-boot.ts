@@ -41,7 +41,8 @@ export function bootVfxDocs(
   if (docs || !sketch) return docs;
   const self = createVfxDocs({
     sketch,
-    // FX-FP: the free particles' lane is the Engine's (host/free-particles-effect.ts)
+    // FX-FP / FU2: the free particles go to the Engine's lane first, then to their stage-3 lanes
+    // (host/free-particles-effect.ts)
     rebuild: (id, def, modules) =>
       id === FREE_PARTICLES_EFFECT_ID
         ? rebuildActiveFreeEffect(def)

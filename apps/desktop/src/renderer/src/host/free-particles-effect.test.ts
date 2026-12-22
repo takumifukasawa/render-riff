@@ -1,9 +1,25 @@
 // FX-FP: a document change of `freeParticles` rebuilds the Engine's lane through the stage-1
 // apply (the running acceleration text on the new definition); a failed build keeps the old one.
 import { existsSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { loadShaderCompiler, wasmEntryPath } from '@render-riff/shader-compiler-wasm';
-import { DEFAULT_FREE_ACCELERATION, FREE_PARTICLES_VFX, type EffectDef } from '@render-riff/vfx';
+import {
+  DEFAULT_FREE_ACCELERATION,
+  FREE_ACCELERATION_MODULE,
+  FREE_PARTICLES_VFX,
+  addLaneVfxLayer,
+  createVfxLayer,
+  type EffectDef,
+} from '@render-riff/vfx';
+import {
+  effectDefForLane,
+  effectModulesForLane,
+  resetActiveVfxLayer,
+  seedLaneEffect,
+  setActiveVfxLayer,
+} from '../stage3/vfx/active-layer';
+import { loadEffectFile } from '../stage3/vfx/lane-effects';
+import { freeLaneRun, setFreeLaneRun } from './free-particles-source';
 import {
   createFreeEffect,
   freeEffectLanes,
@@ -82,6 +98,55 @@ describe('FX-FP free-particles effect -> Engine lane', () => {
     expect(await rebuildActiveFreeEffect(edited)).toHaveLength(1);
     setFreeEffectRebuilder(null);
   });
+
+  it('FU2: with stage-3 lanes of the effect, they are the lanes', () => {
+    setFreeEffectRebuilder(async () => []);
+    const { def, modules } = freeLaneRun();
+    setActiveVfxLayer(createVfxLayer({ instances: [{ id: 'dust', def, modules }] }));
+    expect(freeEffectLanes()).toEqual(['dust']);
+    setActiveVfxLayer(null);
+    expect(freeEffectLanes()).toEqual(['free-particles']);
+    setFreeEffectRebuilder(null);
+  });
+});
+
+describe('FU2: what a freeParticles lane starts from', () => {
+  afterEach(() => {
+    setFreeLaneRun(null);
+    resetActiveVfxLayer();
+  });
+
+  it('nothing applied: the shipped effect with the module compiled at build time', () => {
+    expect(effectDefForLane('freeParticles')).toBe(FREE_PARTICLES_VFX);
+    const m = effectModulesForLane('freeParticles').get('acceleration')!;
+    expect(m.source).toBe(FREE_ACCELERATION_MODULE);
+    expect(m.compiled.ok).toBe(true);
+    const layer = createVfxLayer({ instances: [] });
+    addLaneVfxLayer(layer, {
+      id: 'f1',
+      def: effectDefForLane('freeParticles')!,
+      modules: effectModulesForLane('freeParticles'),
+    });
+    expect(layer.lanes).toHaveLength(1);
+  });
+
+  it('the project file is never read or taken for it', async () => {
+    const run = { def: edited, modules: freeLaneRun().modules };
+    setFreeLaneRun(run);
+    seedLaneEffect('freeParticles', FREE_PARTICLES_VFX, new Map());
+    expect(effectDefForLane('freeParticles')).toBe(edited);
+    expect(effectModulesForLane('freeParticles')).toBe(run.modules);
+    let reads = 0;
+    const seeded = await loadEffectFile(
+      async () => {
+        reads++;
+        return '';
+      },
+      'freeParticles',
+      seedLaneEffect,
+    );
+    expect([seeded, reads]).toEqual([false, 0]);
+  });
 });
 
 describe('FX-FP start: the project copy of freeParticles', () => {
@@ -127,7 +192,6 @@ describe('FX-FP start: the project copy of freeParticles', () => {
     'an edited project copy is rebuilt on; the shipped one is not',
     async () => {
       const { loadProjectFreeEffect } = await import('./free-particles-effect');
-      const { FREE_ACCELERATION_MODULE } = await import('@render-riff/vfx');
       const same = new Map([
         ['freeParticles.vfx.json', `${JSON.stringify(FREE_PARTICLES_VFX, null, 2)}\n`],
         ['freeParticlesAcceleration.glsl', FREE_ACCELERATION_MODULE],

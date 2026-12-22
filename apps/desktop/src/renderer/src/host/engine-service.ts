@@ -83,10 +83,12 @@ import type { EffectDef } from '@render-riff/vfx';
 import { createFreeApplyCompile } from './free-particles-apply';
 import {
   createFreeEffect,
+  goLiveFreeEffect,
   loadProjectFreeEffect,
   rebuildFreeEffect,
   setFreeEffectRebuilder,
 } from './free-particles-effect';
+import { setFreeLaneRun } from './free-particles-source';
 import {
   getStatusEngine,
   subscribeEngine,
@@ -98,6 +100,7 @@ import {
   startEngine,
   getStatsEngine,
   resetParticlesEngine,
+  type ApplyResult,
 } from '../engine/engine';
 import { createParticlesResetTrigger, pollParticlesResetTrigger } from './particles-reset';
 import { createSceneRestartTrigger, pollSceneRestartTrigger } from './scene-restart';
@@ -446,6 +449,17 @@ function whenEngineReady(engine: Engine, timeoutMs: number): Promise<boolean> {
 
 export { PLAY_REQUEST_DEDUPE_MS } from './engine-service/play';
 
+/** The free-particles apply on a page whose Engine never starts (no stage-1 canvas). */
+const appliedWithoutEngine = (revision: number): ApplyResult => ({
+  kind: 'compute',
+  revision,
+  status: 'applied',
+  messages: [],
+  pipelineError: null,
+  timings: { moduleMs: 0, compilationInfoMs: 0, pipelineMs: 0, firstFrameAt: null },
+  deviceLost: null,
+});
+
 export function startEngineService(d: EngineServiceDeps): EngineService {
   const { endpoint, engine } = d;
   const lastGoodApi = d.lastGood;
@@ -474,8 +488,16 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const controller: ApplyController | null = freeApply
     ? createApplyController({
         compile: freeApply.compile,
-        applyCompute: (wgsl, revision) =>
-          applyComputeEngine(engine, freeApply.source(wgsl, revision), revision),
+        // FU2: what went live in the Engine goes to the stage-3 lanes of the effect too. A page
+        // without the stage-1 canvas (the web player) runs no Engine: the lanes alone take it.
+        applyCompute: async (wgsl, revision) => {
+          const { lane, run } = freeApply.source(wgsl, revision);
+          const r = d.acquireDevice
+            ? appliedWithoutEngine(revision)
+            : await applyComputeEngine(engine, lane, revision);
+          if (r.status === 'applied') goLiveFreeEffect(freeEffect, revision, run);
+          return r;
+        },
         supersede: (revision) => supersedeEngine(engine, 'compute', revision),
         onDiagnostics: (list) => emitDiagnostics(FREE_PARTICLES_FUNCTION_ID, list),
         sketchPath: SKETCH,
@@ -1675,6 +1697,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       remote?.dispose();
       unVfxDocs();
       setFreeEffectRebuilder(null);
+      setFreeLaneRun(null);
       setModuleCompile(null);
       timeline.dispose();
       scriptsFeature.dispose();

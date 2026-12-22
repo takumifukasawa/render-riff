@@ -12,6 +12,11 @@
  * previous definition back (G-R1 F5: the definition new builds start from changes only on
  * success).
  *
+ * FU2: the stage-3 lanes of effect `freeParticles` follow the Engine: an apply that went live there
+ * becomes what they run (`goLiveFreeEffect`: `free-particles-source.ts`, then every running lane is
+ * rebuilt with the same compile result). A failed or stale apply changes nothing. While such lanes
+ * run, the rebuild answers name them (entity ids) instead of `free-particles`.
+ *
  * The acceleration module of the lane stays the editor function's text (the module file
  * `vfx/freeParticlesAcceleration.glsl` the document names is only read to check the document).
  */
@@ -26,7 +31,9 @@ import {
 } from '@render-riff/vfx';
 import { FREE_PARTICLES_LANE_ID } from '@render-riff/features';
 import { readVfxDoc, type VfxDocs, type VfxLaneRebuild } from '../stage3/vfx/vfx-docs';
+import { effectLaneIds, rebuildEffectLanes } from '../stage3/vfx/active-layer';
 import type { ApplyOutcomeStatus } from '../live/apply-metrics';
+import { setFreeLaneRun, type FreeLaneRun } from './free-particles-source';
 
 /** What the rebuild needs of the apply controller's outcome. */
 export type FreeApplyOutcome = {
@@ -38,15 +45,37 @@ export type FreeApplyOutcome = {
 export type FreeEffect = {
   /** The definition the next acceleration apply builds the lane from. */
   def: EffectDef;
+  /** FU2: the stage-3 lanes' rebuild of the last apply that went live. */
+  lanes: { revision: number; done: Promise<VfxLaneRebuild[]> } | null;
 };
 
 export function createFreeEffect(def: EffectDef = FREE_PARTICLES_VFX): FreeEffect {
-  return { def };
+  return { def, lanes: null };
 }
 
-/** An apply outcome as the effect documents' lane rebuild. */
-export function freeLaneRebuildOf(o: FreeApplyOutcome | null): VfxLaneRebuild {
-  const lane = FREE_PARTICLES_LANE_ID;
+/**
+ * FU2: apply `revision` is live in the Engine: `run` is what `freeParticles` lanes run from now
+ * on, and every running one is rebuilt with it (no compile; the particles stay when the layout
+ * does). Not awaited by the apply. A lane that does not build keeps its previous version (warned).
+ */
+export function goLiveFreeEffect(self: FreeEffect, revision: number, run: FreeLaneRun): void {
+  setFreeLaneRun(run);
+  const done = rebuildEffectLanes(FREE_PARTICLES_EFFECT_ID, run.def, run.modules);
+  self.lanes = { revision, done };
+  void done.then((lanes) => {
+    for (const l of lanes)
+      if (l.status === 'failed')
+        console.warn(
+          `[vfx] ${FREE_PARTICLES_EFFECT_ID} (lane ${l.lane}): ${l.errors.join('; ')} (the lane keeps running)`,
+        );
+  });
+}
+
+/** An apply outcome as lane `lane`'s rebuild. */
+export function freeLaneRebuildOf(
+  o: FreeApplyOutcome | null,
+  lane: string = FREE_PARTICLES_LANE_ID,
+): VfxLaneRebuild {
   if (!o)
     return { lane, revision: 0, status: 'failed', errors: ['the stage-1 apply is not available'] };
   if (o.status === 'applied') return { lane, revision: o.revision, status: 'applied' };
@@ -74,17 +103,29 @@ export async function rebuildFreeEffect(
 ): Promise<VfxLaneRebuild[]> {
   const prev = self.def;
   self.def = def;
+  const answer = (x: FreeApplyOutcome | null): VfxLaneRebuild[] =>
+    freeLaneNames().map((lane) => freeLaneRebuildOf(x, lane));
   let o: FreeApplyOutcome | null;
   try {
     o = await deps.apply(deps.text() ?? DEFAULT_FREE_ACCELERATION);
   } catch (e) {
     self.def = prev;
-    return [{ lane: FREE_PARTICLES_LANE_ID, revision: 0, status: 'failed', errors: [String(e)] }];
+    return answer({ revision: 0, status: 'host-error', diagnostics: [{ message: String(e) }] });
   }
   const r = freeLaneRebuildOf(o);
   // a newer apply superseded this one (stale): it already built from `self.def`
   if (r.status === 'failed' && self.def === def) self.def = prev;
-  return [r];
+  if (r.status === 'applied' && self.lanes?.revision === r.revision) {
+    const lanes = await self.lanes.done;
+    if (lanes.length > 0) return lanes;
+  }
+  return answer(o);
+}
+
+/** The running `freeParticles` lanes (entity ids), else the Engine's own lane. */
+function freeLaneNames(): string[] {
+  const ids = effectLaneIds(FREE_PARTICLES_EFFECT_ID);
+  return ids.length > 0 ? ids : [FREE_PARTICLES_LANE_ID];
 }
 
 /** Same effect; `enabled: true` is the default (a module switched off and on again keeps it). */
@@ -125,9 +166,12 @@ export function setFreeEffectRebuilder(
   active = f;
 }
 
-/** The lanes that run the free-particles effect ([]: no Engine apply on this page). */
+/**
+ * The lanes that run the free-particles effect: its stage-3 lanes (entity ids) when there are any,
+ * else the Engine's ([]: no Engine apply on this page).
+ */
 export function freeEffectLanes(): string[] {
-  return active ? [FREE_PARTICLES_LANE_ID] : [];
+  return active ? freeLaneNames() : [];
 }
 
 /** Rebuild the free lane on `def` ([]: nothing runs it on this page). */
