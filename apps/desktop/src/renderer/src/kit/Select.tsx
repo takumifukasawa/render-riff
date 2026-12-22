@@ -23,6 +23,8 @@ export type SelectProps = {
   /** Shown when no option matches `value`. */
   placeholder?: string;
   disabled?: boolean;
+  /** An error ring (states.md); the reason is the owner's aria-describedby / tip. */
+  invalid?: boolean;
   size?: 'sm' | 'md' | 'lg';
   className?: string;
   /** Tooltip text of the trigger (UI03; replaces `title=`). */
@@ -108,6 +110,7 @@ export function Select(p: SelectProps) {
       aria-label={p['aria-label']}
       aria-labelledby={p['aria-labelledby']}
       disabled={p.disabled}
+      aria-invalid={(p.invalid && !p.disabled) || undefined}
       data-size={p.size ?? 'md'}
       data-testid={p.testId}
       data-value={p.value ?? ''}

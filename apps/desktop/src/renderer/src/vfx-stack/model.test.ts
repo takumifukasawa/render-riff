@@ -387,6 +387,21 @@ describe('locateVfxError: every error shape', () => {
       locateVfxError('update.drag.params.coefficient: must be >= 0', d).column,
     ).toBeUndefined();
   });
+  it('G3-4b: the output prefixes the effect file (`vfx/<name>.vfx.json: `); it is skipped', () => {
+    expect(
+      locateVfxError(
+        'vfx/fx.vfx.json: update.drag.coefficient:23: Expected LeftParen, found RightParen',
+        d,
+      ),
+    ).toMatchObject({
+      stage: 'update',
+      moduleId: 'drag',
+      param: 'coefficient',
+      column: 23,
+      message: 'Expected LeftParen, found RightParen',
+      text: 'vfx/fx.vfx.json: update.drag.coefficient:23: Expected LeftParen, found RightParen',
+    });
+  });
   it('<stage>.<id>.<param>: bind, and with :<column> for an expression', () => {
     expect(locateVfxError('update.drag.coefficient: unknown bind "x"', d)).toMatchObject({
       stage: 'update',
