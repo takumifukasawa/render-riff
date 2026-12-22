@@ -23,6 +23,7 @@ import {
   type ShaderProblem,
   type ShaderTableEntry,
 } from '../../../../shared/export/shader-table';
+import { exportLimitsOf } from '../../../../shared/export/limits';
 import type { ExportSettings } from '../../../../shared/export/report';
 import { sanitizeFunctionFiles } from '../../../../shared/function-files';
 import {
@@ -169,14 +170,19 @@ const FIXED_FUNCTIONS = [
  */
 export function exportSettingsOf(
   resolution: string,
-  state: { stage3: boolean; compiling: number } = { stage3: true, compiling: 0 },
+  state: { stage3: boolean; compiling: number; storageBytes?: number } = {
+    stage3: true,
+    compiling: 0,
+  },
 ): ExportSettings {
   const defaults: Readonly<Record<string, string>> = {
     [fieldFunction().id]: fieldFunction().defaultText(),
   };
+  const { storageBytes, ...rest } = state;
   return {
     resolution,
-    ...state,
+    ...rest,
+    limits: exportLimitsOf({ storageBytes: storageBytes ?? 0 }),
     functions: FIXED_FUNCTIONS.map((f) => ({
       id: f.id,
       path: `${f.sketch}/${f.file}`,

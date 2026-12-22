@@ -117,6 +117,7 @@ const info = (over: Partial<ExportWindowInfo> = {}): ExportWindowInfo => ({
     resolution: '720p',
     stage3: true,
     compiling: 0,
+    limits: { maxStorageBufferBindingSize: 300 << 20 },
     functions: [
       { id: 'free-particles.acceleration', path: 'default/acceleration.glsl', defaultText: '' },
       {
@@ -307,7 +308,7 @@ describe('exportWebPlayer: write', () => {
       profile: 'webgpu-player',
       scene: 'main',
       resolution: '720p',
-      limits: {},
+      limits: { maxStorageBufferBindingSize: 300 << 20 },
       functionFiles: {},
       scripts: ['scripts/spin.ts', 'scripts/util.ts'],
     });

@@ -436,6 +436,7 @@ describe('engine service (engine side of the protocol)', () => {
     const r = await s.client.request('export.settings', {});
     expect(typeof r.resolution).toBe('string');
     expect(r).toMatchObject({ stage3: false, compiling: 0 });
+    expect(r.limits).toEqual({}); // the default pool fits the WebGPU defaults
     expect(r.functions.find((f) => f.id === 'field.fieldUpdate')).toMatchObject({
       path: 'field/fieldUpdate.glsl',
     });

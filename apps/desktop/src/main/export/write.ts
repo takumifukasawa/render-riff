@@ -508,7 +508,7 @@ export async function exportWebPlayer(
     files: outs.map(({ path, kind, hash, bytes }) => ({ path, kind, hash, bytes })),
     report: { notes: [...report.notes, ...report.fit.map((f) => f.message)] },
     resolution: info.settings.resolution,
-    limits: {},
+    limits: { ...info.settings.limits },
     functionFiles: { ...functionFiles },
     scripts: scriptPaths,
     ...(fallback !== null ? { fallback } : {}),

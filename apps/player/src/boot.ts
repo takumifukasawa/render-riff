@@ -74,7 +74,7 @@ export async function bootPlayer(o: BootPlayerOptions): Promise<PlayerBoot> {
   const gpu = await probeGpu(o.gpu ?? (navigator.gpu as GpuLike | undefined), m.manifest.limits);
   if (!gpu.ok) {
     const fl = gpu.failure;
-    if (fl.kind === 'no-webgpu' || fl.kind === 'no-adapter')
+    if (fl.kind === 'no-webgpu' || fl.kind === 'no-adapter' || fl.kind === 'limits')
       showNoWebGpu(view, fl, { name: m.manifest.fallback, base, root: o.root });
     else view.fail(fl);
     return { view, started: Promise.resolve(null) };

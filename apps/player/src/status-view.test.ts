@@ -71,4 +71,17 @@ describe('no WebGPU with fallback media (F6-10)', () => {
     expect(r2.querySelector('video, img')).toBeNull();
     expect(r2.querySelector('[role=alert]')).not.toBeNull();
   });
+
+  it('F6-12: an adapter too small names the limit and still shows the media', () => {
+    quiet();
+    const root = document.createElement('div');
+    showNoWebGpu(
+      createStatusView(root),
+      { kind: 'limits', short: [{ name: 'maxBufferSize', need: 2, have: 1 }] },
+      { name: 'fallback.png', base: './', root },
+    );
+    const box = root.querySelector('[role=alert]')!;
+    expect(box.textContent).toMatch(/maxBufferSize needs 2, the GPU has 1/);
+    expect(box.querySelector('img')?.getAttribute('src')).toBe('./fallback.png');
+  });
 });
