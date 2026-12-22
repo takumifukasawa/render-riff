@@ -2,15 +2,11 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-12-22 09:40（Claude の更新のためユーザーの指示で停止）
+最終更新: 2026-12-22 18:30
 
 ## いま何をしているか（1〜3 行）
 
-backlog sweep（docs/plans/active/backlog-sweep.md が正）。2026-12-22 夜に F4 VFX slice（G0b〜G2b）と F6 Export（F6-0〜F6-7）を stage4 に merge（未 push）。停止時点で途中のもの:
-- G2c（worktree `g2c`、ブランチ takumifukasawa/g2c、HEAD cf2fa263、未 merge）: free-particles を effect レーンへ。part 3 の実装役は API エラーで止まり、統括が diff を確認済み（A5 の修正 = stage-3 の free レーンが眠る間はレーンを止める、MIDI / 解像度を host* param で渡す）。残り: `sdf.spec` を単独 3 回 + `harness check --task G2c --since 12ca5a5` を回し、通れば `wt-merge.sh g2c G2c`。
-- F6-8（worktree `f6-8`、start cab2a13、変更なし）: 実装役を停止した。指示文はそのまま使い直せる（F6-8 行と reports/F6-1〜F6-7）。次に F6-9（e2e）、F6-10（WebGPU 無しの置いた動画 / 画像）。
-- F5（plans/active/f5-iphone-control.md r2）: 質問 Q1〜Q5 をまだユーザーに聞いていない。F6 の Q-F63〜Q-F66 は回答済み（全部 (a)、f6-export.md の決定ログ）。
-- G3（スタックの UI）は未着手。案を作ってユーザーに見せる（エフェクト文書の置き場は f4 の決定ログ G1c の行）。
+backlog sweep（docs/plans/active/backlog-sweep.md が正）。2026-12-22 に F4 の G 系列（G0〜G3、G3-8 の e2e）、F5（F5-1〜F5-9a）、F6（F6-0〜F6-14）を stage4 に merge し、最終レビュー（観点別 6 体 + 高コスト指摘の反証 2 体）の指摘を F6-R1 / F6-R2 / G-R1 / G-R2 / F5-R1 で直した（未 push）。`harness check --full` の失敗は 4 件とも片付いた: CaptureCore の swift test は古い `.build` のせい（FX-SW）、design-ref は基準画像の作り直し漏れ（FX-DR）、failure.spec と timeline の @timing は単独で通った（負荷）。完了した計画 f6-export.md / g3-vfx-stack-ui.md は completed/ へ、決定 0044。
 
 ## 状態
 
@@ -34,6 +30,9 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。2026-12-22 夜に
 - **いまの作業は docs/plans/active/backlog-sweep.md の表が正**（2026-12-21〜）。進行中のタスクと worktree は `.harness/state/stages.json` と `git worktree list`。
 
 
+0a. **F5 の実機の手順（ユーザー）** F5-0（実機の spike）と F5-9b（実機の遅延: 撮影中 p50 35 / p95 60 ms、止めている間 p95 25 ms）。チェックリストは渡し済み。測った値は plans/active/f5-iphone-control.md の進捗に書く。済めば F5 の計画を completed/ へ。
+0b. **push の判断（ユーザー）** stage4 は未 push。指示があれば push の関門（leak-audit）を通して push する。
+0c. **残りの負債** docs/tech-debt.md の 2026-12-22 の項目: メニューからの書き出しの短い隙間、VFX のドラッグ中に別クライアントが同じ param を変えたとき、G2c の 1M 粒子 +5% の未証明、export の compile 待ちの poll。
 0. **デザインガイドライン / DG6（このブランチ、完了）** ユーザーが desktop を触って 18 px の見た目と操作を確かめる（`RENDER_RIFF_BACKGROUND=0 npm run dev`）。ui-lab の Guidelines ページの下の方と 240 px の列はまだ目視していない。後に回すもの（vernia-ui 0.4.0 の部品、18 px で窮屈な所）は plans/completed/dg6-vernia-kit.md の進捗の末尾。ブランチの push / main へのマージは指示待ち。
 1. **slice C の試用（ユーザー、2026-12-20 開始）と次の slice の計画** 指摘（plans/active/f2-timeline.md の決定ログ 2026-12-20）: (1) Cmd+C / Cmd+V の clip の貼り付けが「select a track row first」で断られる → CP1 で直した（コピー元の track に貼る、断る文は「click a track row ... then paste」。未 push）。(2) keyframe のコピペがほしい → 次の slice に入れる（ユーザー了承）。(3) f1-demo の開き方 → Project パネルでダブルクリックか、パレットの Open Scene。次の slice は KC（keyframe のコピー / 貼り付け / Duplicate、plans/active/f2-timeline.md の「Slice KC」、2026-12-21 にユーザーが回答済み）。KC1 → KC2 の順に実装役で進める。その後に独自 easing の編集、clip のループ / 速度の slice（それぞれ設計から）。実装役は 60 turn 前後に分け、Entry points を書く（決定 0039）。
    - 後回し（0029 / 0032 / 0033 / 0035 / 計画の "D (later)"）: 独自 easing の編集、key のコピー / 貼り付け、Normalize、clip の入れ子 / ループ / 速度、重み付き tangent、clip の blending、entity なしで param の key を打つ、Project パネルの rename と参照の書き換え。
