@@ -91,6 +91,10 @@ export function setupCapture() {
    * connect); `setEnabled` starts / stops it. Off until main has read the project's modules.
    */
   let host: CaptureHost | null = null;
+  /** F5-7: the `render-riff/remote` plugin flag; a new utility gets it (capture-host re-applies it after a crash). */
+  let remoteOn = false;
+  const sendRemote = (h: CaptureHost) =>
+    void h.request({ type: 'remote-enable', enabled: remoteOn }).catch(() => {});
   const need = (): CaptureHost => {
     if (!host) throw new Error('the iPhone module is disabled (project.json settings.modules)');
     return host;
@@ -169,12 +173,22 @@ export function setupCapture() {
       statusWins.add(w);
       w.on('closed', () => statusWins.delete(w));
     },
+    /**
+     * F5-7: the `render-riff/remote` plugin on / off (decision 0042 §4): off = the utility drops
+     * the phone's remote-control messages. Kept while the utility is stopped and sent when it starts.
+     */
+    setRemoteEnabled(on: boolean): void {
+      if (on === remoteOn) return;
+      remoteOn = on;
+      if (host) sendRemote(host);
+    },
     /** Decision 0042 §4: start the utility (the iPhone module is on) or stop it (off). */
     setEnabled(on: boolean): void {
       if (on && !host) {
         host = makeHost();
         const w = live();
         if (w && !w.webContents.isLoading()) host.attachRenderer();
+        if (remoteOn) sendRemote(host);
         return;
       }
       if (on || !host) return;

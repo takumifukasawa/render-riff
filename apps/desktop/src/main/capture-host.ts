@@ -52,7 +52,8 @@ interface Pending {
 /**
  * Owns the single capture utility process (same pattern as the compiler host): spawned once,
  * respawned with backoff after a crash, given up after `crashCap` crashes within `windowMs`.
- * After a respawn the renderer gets a fresh frame port and the last connect target is re-applied.
+ * After a respawn the renderer gets a fresh frame port and the last connect target is re-applied
+ * (and the remote plugin flag, F5-7).
  */
 export function createCaptureHost(spawn: () => CaptureUtilityHandle, opts: CaptureHostOptions) {
   const baseDelayMs = opts.baseDelayMs ?? 200;
@@ -77,6 +78,8 @@ export function createCaptureHost(spawn: () => CaptureUtilityHandle, opts: Captu
   let activeTarget: CaptureTarget | null = null;
   /** Stream settings of the current connection (cleared by connect / disconnect); re-applied after a crash. */
   let activeSettings: CaptureStreamSettings | null = null;
+  /** F5-7: the `render-riff/remote` flag main last asked for; a respawned utility starts off. */
+  let remoteEnabled = false;
 
   function giveRendererPort(h: CaptureUtilityHandle): void {
     const [utilityEnd, rendererEnd] = opts.makePortPair();
@@ -140,6 +143,7 @@ export function createCaptureHost(spawn: () => CaptureUtilityHandle, opts: Captu
   function restore(): void {
     start();
     if (rendererAttached && child) giveRendererPort(child);
+    if (remoteEnabled) void request({ type: 'remote-enable', enabled: true }).catch(() => {});
     if (activeTarget) {
       const settings = activeSettings;
       void request({ type: 'connect', target: activeTarget })
@@ -152,6 +156,7 @@ export function createCaptureHost(spawn: () => CaptureUtilityHandle, opts: Captu
   }
 
   function request(body: RequestBody): Promise<unknown> {
+    if (body.type === 'remote-enable') remoteEnabled = body.enabled;
     return new Promise((resolve, reject) => {
       if (disposed) return reject(new Error('capture disposed'));
       if (unavailable || !child) return reject(new Error('capture unavailable'));
