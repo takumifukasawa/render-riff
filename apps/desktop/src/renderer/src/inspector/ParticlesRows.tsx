@@ -1,7 +1,8 @@
 /**
  * G3-6 (plan g3-vfx-stack-ui.md "UI の置き場", Q-G31 (a)): the Inspector Particles section's
  * Effect row. A Select of the `vfx.list` names writes the entity's `particles.lane` (one scene
- * op = one undo step); while there is no list (no output) the lane stays a read-only Readout.
+ * op = one undo step); while there is no list (no output) the lane stays a read-only Readout with
+ * a muted "output not running" beside it (G-R2).
  * "Edit effect" shows the VFX panel (`panel.show {id: 'vfx-stack'}`) with that effect. The
  * effects themselves are edited in the VFX panel only: they are shared by every entity naming them.
  *
@@ -51,6 +52,13 @@ export function editEffect(name: string): void {
   execCommand(getWindowCommands(), 'panel.show', { id: PANEL_IDS.vfxStack });
 }
 
+/** Why the Effect row has no Select (G-R2: the Readout alone looked like a fixed value). */
+function noChoiceTip(path: string[] | null): string {
+  return path === null
+    ? 'This entity has no particles component'
+    : 'The effect list comes from the output window: start the output to choose another effect';
+}
+
 export function ParticlesEffectField(p: {
   ctx: EntityRowCtx;
   effects: readonly VfxListEntry[];
@@ -63,9 +71,14 @@ export function ParticlesEffectField(p: {
   return (
     <div className="rr-row">
       {p.effects.length === 0 || path === null ? (
-        <Readout truncate testId="inspector-particles-lane">
-          {lane}
-        </Readout>
+        <>
+          <Readout truncate testId="inspector-particles-lane" tip={noChoiceTip(path)}>
+            {lane}
+          </Readout>
+          <Readout muted testId="inspector-particles-lane-why" tip={noChoiceTip(path)}>
+            {path === null ? 'no particles component' : 'output not running'}
+          </Readout>
+        </>
       ) : (
         <Select
           className="rr-grow-line"

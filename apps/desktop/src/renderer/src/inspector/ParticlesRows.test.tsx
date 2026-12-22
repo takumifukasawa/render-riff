@@ -89,6 +89,19 @@ describe('Inspector Particles Effect row (G3-6)', () => {
     expect(el.textContent).toBe('sparks');
   });
 
+  // G-R2 (review-G-spec #6): the Readout does not pass for a fixed value: the row says why
+  it('no list: the row says why there is no choice (the output is not running)', () => {
+    draw([]);
+    const why = host.querySelector<HTMLElement>('[data-testid="inspector-particles-lane-why"]');
+    expect(why?.textContent).toBe('output not running');
+    expect(why?.className).toContain('rr-readout-muted');
+  });
+
+  it('with a list there is no reason line', () => {
+    draw(LIST);
+    expect(host.querySelector('[data-testid="inspector-particles-lane-why"]')).toBeNull();
+  });
+
   it('Edit effect opens the entity effect', () => {
     const { onEdit } = draw([]);
     act(() => host.querySelector<HTMLElement>('[data-testid="inspector-particles-edit"]')!.click());
