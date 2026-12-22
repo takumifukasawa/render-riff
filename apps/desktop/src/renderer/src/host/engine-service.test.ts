@@ -11,7 +11,9 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 // G2c: the stage-1 apply compiles the acceleration as the freeParticles module file; the stub
 // compiler answers with the built-in module (any text resolves to the effect).
-import { accelerationModuleSource } from '@render-riff/vfx';
+import { accelerationModuleSource, effectTemplate, serializeEffectFile } from '@render-riff/vfx';
+import { createVfxDocs } from '../stage3/vfx/vfx-docs';
+import { runVfxCall } from '../api/output/vfx';
 import FREE_MODULE_JSON from '../fixtures/free-acceleration-default.json';
 import type { VfxModuleResult } from '@render-riff/shader-compiler-wasm/types';
 const FREE_MODULE = FREE_MODULE_JSON as unknown as VfxModuleResult;
@@ -186,6 +188,7 @@ function setup(
     gpu?: GPU;
     acquireDevice?: boolean;
     remote?: EngineServiceDeps['remote'];
+    vfx?: EngineServiceDeps['vfx'];
   } = {},
 ) {
   const { client, endpoint } = createInProcessTransport({
@@ -233,6 +236,7 @@ function setup(
     midi: o.midi ?? defaultMidi.source,
     acquireDevice: o.acquireDevice,
     ...(o.remote ? { remote: o.remote } : {}),
+    ...(o.vfx ? { vfx: o.vfx } : {}),
     openMonitor: (name, mo) => {
       const f = fakeMonitor(name, mo.onClosed);
       monitors.push(f);
@@ -541,6 +545,57 @@ describe('engine service (engine side of the protocol)', () => {
     info.mockRestore();
     s.service.dispose();
     expect(onRemote).toBeNull();
+  });
+
+  it('G3-1b: vfx.call runs the vfx API on the documents; a finished change reaches the editor as vfx.changed', async () => {
+    const disk = new Map([['mine.vfx.json', serializeEffectFile(effectTemplate('mine'))]]);
+    const docs = createVfxDocs({
+      sketch: {
+        list: async () => [...disk.keys()],
+        load: async (_dir, file) => disk.get(file!) ?? Promise.reject(new Error('ENOENT')),
+        save: async (_dir, text, file) => void disk.set(file!, text),
+      },
+      rebuild: async () => [],
+      lanesOf: () => [],
+      bindings: () => [],
+      log: () => {},
+    });
+    const s = setup({ vfx: { docs, call: (m, p) => runVfxCall(() => docs, m, p) } });
+    const editor = connectEditor(s.endpoint);
+    const got = await s.client.request('vfx.call', { method: 'get', params: { name: 'mine' } });
+    expect(got).toMatchObject({ ok: true, result: { name: 'mine', status: 'ok', canUndo: false } });
+    const bad = await s.client.request('vfx.call', {
+      method: 'apply',
+      params: { name: 'mine', ops: [] },
+    });
+    expect(bad).toMatchObject({ ok: false, error: { code: 'invalid', data: { path: ['ops'] } } });
+    await s.client.request('vfx.call', {
+      method: 'apply',
+      params: {
+        name: 'mine',
+        ops: [{ op: 'set', path: ['initialize', 'life', 'params', 'max'], value: 0.5 }],
+      },
+    });
+    await tick();
+    expect(editor.last('vfx.changed')).toEqual({
+      type: 'vfx.changed',
+      name: 'mine',
+      rev: docs.rev,
+    });
+    // no stage-3 view: a preview has no lane to write, restore has nothing kept
+    s.client.send({ type: 'vfx.preview', name: 'mine', module: 'life', param: 'max', value: 2 });
+    s.client.send({ type: 'vfx.previewEnd', name: 'mine', restore: true });
+    await tick();
+    s.service.dispose();
+    expect(docs.listeners.size).toBe(0);
+  });
+
+  it('G3-1b: without effect documents vfx.call answers noOutput', async () => {
+    const s = setup();
+    expect(await s.client.request('vfx.call', { method: 'list', params: {} })).toMatchObject({
+      ok: false,
+      error: { code: 'noOutput' },
+    });
   });
 
   it('R416: particles.reset re-seeds the free particles (the stage-3 view closed); the HUD carries reseeds', async () => {
