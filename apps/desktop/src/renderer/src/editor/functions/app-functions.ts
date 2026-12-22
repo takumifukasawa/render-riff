@@ -97,7 +97,8 @@ import { FunctionSessions, createFunctionSessions, renamedFunctionSessions } fro
 /**
  * Register a function for every module file in `files` not registered yet (the editor calls it
  * with the module files its effect files name). Like the SDF maps, a file stays registered once
- * seen. Returns the ids added.
+ * seen. Returns the ids added. Without `route` the one of an earlier call is used (G3-6: the VFX
+ * panel's "New custom module…" registers its file this way).
  */
 export function syncVfxModuleFunctions(
   registry: FunctionRegistry,
@@ -110,7 +111,8 @@ export function syncVfxModuleFunctions(
     if (!isVfxModuleFile(file)) continue;
     const id = vfxModuleFunctionId(file);
     if (registry.fns.some((f) => f.id === id)) continue;
-    registerFunctionRegistry(registry, vfxModuleFunction(file, route));
+    // G3-6: a call without `route` (a module file the VFX panel just made) uses the remembered one
+    registerFunctionRegistry(registry, vfxModuleFunction(file, route ?? moduleRoute));
     added.push(id);
   }
   return added;

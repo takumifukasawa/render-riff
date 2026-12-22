@@ -30,6 +30,8 @@ export type ModuleRowProps = {
   onDragEnd: () => void;
   onDragOver: (e: DragEvent<HTMLElement>, after: boolean) => void;
   onDrop: (e: DragEvent<HTMLElement>) => void;
+  /** G3-6: a custom module's `{}`: its `vfxModule.<name>` function in the Code panel (absent: off). */
+  onOpenCode?: () => void;
   children?: ReactNode;
 };
 
@@ -132,8 +134,13 @@ export function ModuleRow(p: ModuleRowProps) {
         </span>
         <span className="rr-vfx-col rr-vfx-col-code">
           {r.custom && (
-            // G3-6 wires it to the Code panel (`vfxModule.<name>`)
-            <IconButton variant="ghost" label="Open code" disabled data-testid="vfx-module-code">
+            <IconButton
+              variant="ghost"
+              label="Open code"
+              disabled={!p.onOpenCode}
+              data-testid="vfx-module-code"
+              onClick={p.onOpenCode}
+            >
               {'{}'}
             </IconButton>
           )}

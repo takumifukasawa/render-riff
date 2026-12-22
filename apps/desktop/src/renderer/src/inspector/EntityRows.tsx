@@ -118,6 +118,7 @@ import {
 } from './entity-sections';
 import type { SectionSpec } from './inspector-model';
 import { registerPostProcessSections } from './PostProcessRows';
+import { ParticlesEffectRow } from './ParticlesRows';
 
 export type EntityRowCtx = {
   /** SA04b: in Play with the scripts' effective values of its overridden fields. */
@@ -1355,14 +1356,11 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
     title: 'Particles',
     rows: [
       {
+        // G3-6: the Effect Select (the lane's effect file) + Edit effect (ParticlesRows.tsx)
         key: 'particles-lane',
-        label: 'Lane',
-        keywords: ['particles', 'vfx'],
-        render: (ctx) => (
-          <Readout truncate testId="inspector-particles-lane">
-            {String(roleData(ctx)['lane'] ?? '')}
-          </Readout>
-        ),
+        label: 'Effect',
+        keywords: ['particles', 'vfx', 'lane', 'effect'],
+        render: (ctx) => <ParticlesEffectRow ctx={ctx} />,
       },
       enabledRow('particles'),
     ],

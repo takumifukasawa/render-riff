@@ -1,0 +1,91 @@
+/**
+ * G3-6 (plan g3-vfx-stack-ui.md "UI の置き場", Q-G31 (a)): the Inspector Particles section's
+ * Effect row. A Select of the `vfx.list` names writes the entity's `particles.lane` (one scene
+ * op = one undo step); while there is no list (no output) the lane stays a read-only Readout.
+ * "Edit effect" shows the VFX panel (`panel.show {id: 'vfx-stack'}`) with that effect. The
+ * effects themselves are edited in the VFX panel only: they are shared by every entity naming them.
+ */
+import { useEffect } from 'react';
+import type { VfxListEntry } from '../../../shared/api/methods-vfx';
+import { PANEL_IDS } from '../../../shared/panels';
+import { execCommand } from '../commands/registry';
+import { getWindowCommands } from '../commands/window-commands';
+import { IconButton, Select, type SelectOption } from '../kit';
+import { setEntityValue } from '../scene/scene-edits';
+import { particlesLanePath } from '../vfx-stack/effect-actions';
+import { useVfxEffectList } from '../vfx-stack/effect-list';
+import {
+  connectPageInspectorVfxEffectList,
+  pageInspectorVfxEffectList,
+  pageVfxStack,
+} from '../vfx-stack/page';
+import { openVfxEffect } from '../vfx-stack/store';
+import { Readout } from './controls';
+import { fieldReadOnly, type EntityRowCtx } from './EntityRows';
+
+/** The Select's options: the list's names (a bad file marked), the current lane kept first. */
+export function laneOptions(effects: readonly VfxListEntry[], lane: string): SelectOption[] {
+  const out: SelectOption[] = effects.map((e) => ({
+    value: e.name,
+    label: e.status === 'bad' ? `${e.name} (bad)` : e.name,
+  }));
+  if (lane !== '' && !effects.some((e) => e.name === lane))
+    out.unshift({ value: lane, label: lane });
+  return out;
+}
+
+/** Show the VFX panel with effect `name`. */
+export function editEffect(name: string): void {
+  openVfxEffect(pageVfxStack(), name);
+  execCommand(getWindowCommands(), 'panel.show', { id: PANEL_IDS.vfxStack });
+}
+
+export function ParticlesEffectField(p: {
+  ctx: EntityRowCtx;
+  effects: readonly VfxListEntry[];
+  onEdit: (name: string) => void;
+}) {
+  const { ctx } = p;
+  const c = ctx.entity.components.find((x) => x.type === 'particles');
+  const lane = typeof c?.data['lane'] === 'string' ? c.data['lane'] : '';
+  const path = particlesLanePath(ctx.entity);
+  return (
+    <div className="rr-row">
+      {p.effects.length === 0 || path === null ? (
+        <Readout truncate testId="inspector-particles-lane">
+          {lane}
+        </Readout>
+      ) : (
+        <Select
+          className="rr-grow-line"
+          aria-label="Effect"
+          testId="inspector-particles-lane"
+          tip="The effect file this entity runs (vfx/<name>.vfx.json)"
+          options={laneOptions(p.effects, lane)}
+          value={lane}
+          disabled={fieldReadOnly(ctx, path)}
+          onChange={(next) => {
+            if (next !== lane) setEntityValue(ctx.store, ctx.entity.id, path, next, 'Set effect');
+          }}
+        />
+      )}
+      <IconButton
+        variant="ghost"
+        label="Edit effect"
+        data-testid="inspector-particles-edit"
+        disabled={lane === ''}
+        onClick={() => p.onEdit(lane)}
+      >
+        ✎
+      </IconButton>
+    </div>
+  );
+}
+
+/** The page row: the Inspector's own `vfx.list` while the Inspector is shown and linked. */
+export function ParticlesEffectRow({ ctx }: { ctx: EntityRowCtx }) {
+  const list = pageInspectorVfxEffectList();
+  useEffect(() => connectPageInspectorVfxEffectList(list), [list]);
+  const effects = useVfxEffectList(list);
+  return <ParticlesEffectField ctx={ctx} effects={effects} onEdit={editEffect} />;
+}

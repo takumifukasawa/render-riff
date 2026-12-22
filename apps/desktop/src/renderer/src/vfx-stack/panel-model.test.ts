@@ -96,15 +96,23 @@ describe('header', () => {
       ]),
     ).toBeNull();
   });
-  it('⋯ menu: Undo / Redo carry the step label; Duplicate / Open file wait for G3-6', () => {
-    const items = headerMenuItems({ canUndo: true, canRedo: false, undoLabel: 'Remove drag' });
+  it('⋯ menu: Undo / Redo carry the step label; Duplicate needs a valid file (G3-6)', () => {
+    const items = headerMenuItems({
+      canUndo: true,
+      canRedo: false,
+      undoLabel: 'Remove drag',
+      status: 'bad',
+    });
     expect(items.find((i) => i.id === 'undo')).toMatchObject({
       label: 'Undo Remove drag',
       enabled: true,
     });
     expect(items.find((i) => i.id === 'redo')).toMatchObject({ label: 'Redo', enabled: false });
     expect(items.find((i) => i.id === 'duplicate')?.enabled).toBe(false);
-    expect(items.find((i) => i.id === 'open-file')?.enabled).toBe(false);
+    expect(items.find((i) => i.id === 'open-file')?.enabled).toBe(true);
+    const ok = headerMenuItems({ canUndo: false, canRedo: false, status: 'ok' });
+    expect(ok.find((i) => i.id === 'duplicate')?.enabled).toBe(true);
+    expect(headerMenuItems(null).find((i) => i.id === 'open-file')?.enabled).toBe(false);
   });
 });
 
@@ -115,6 +123,14 @@ describe('module choices', () => {
   it('[+] offers the stage modules except position sources', () => {
     expect(addChoices(MODULES, 'initialize')).toEqual(['ColorFromCapture']);
     expect(addChoices(MODULES, 'update')).toEqual(['Drag', 'AgeAndKill']);
+  });
+  it('G3-6: [+] also offers the custom module files, each once, after the built-ins', () => {
+    const own = [...MODULES, mod('lift.glsl', 'update')];
+    expect(addChoices(own, 'initialize', ['b.glsl', 'lift.glsl', 'x.vfx.json'])).toEqual([
+      'ColorFromCapture',
+      'b.glsl',
+      'lift.glsl',
+    ]);
   });
   it('single rows swap within their kind', () => {
     expect(replaceChoices(MODULES, row('emitter', 'emit')).map((o) => o.value)).toEqual([
