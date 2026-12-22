@@ -430,7 +430,9 @@
       "name": "vfx stack panel (G3)",
       "paths": [
         "apps/desktop/src/renderer/src/vfx-stack/**",
-        "apps/desktop/src/renderer/src/inspector/ParticlesRows.tsx",
+        "apps/desktop/src/renderer/src/inspector/{ParticlesRows,ParticlesOverrideRows}.tsx",
+        "apps/desktop/src/renderer/src/inspector/particles-overrides.{ts,css}",
+        "apps/desktop/src/renderer/src/host/engine-service/vfx-preview.ts",
         "apps/desktop/src/renderer/src/api/output/vfx.ts",
         "apps/desktop/src/renderer/src/host/engine-service/vfx-live.ts",
         "apps/desktop/src/renderer/src/host/free-particles-effect.ts",
@@ -438,6 +440,7 @@
       ],
       "specs": [
         "vfx-stack-ui.spec.ts",
+        "vfx-inspector-overrides.spec.ts",
         "vfx-api.spec.ts",
         "free-particles-effect.spec.ts",
         "vfx-two-colours.spec.ts"
