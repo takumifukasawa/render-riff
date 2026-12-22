@@ -12,6 +12,7 @@ import { bootVfxDocs } from '../stage3/vfx/vfx-docs-boot';
 import { readbackCanvas, tapCaptureService } from '../api/output/capture';
 import { appliedSceneSeq } from '../api/output/scene';
 import { runRemoteTimelineOp } from '../api/output/timeline';
+import { runVfxCall } from '../api/output/vfx';
 import { getEngine } from '../engine';
 import { getMidi } from '../midi';
 import { AUTOSHOW as CAPTURE_DEBUG_AUTOSHOW } from '../capture/view/shortcut';
@@ -44,6 +45,8 @@ export function bootOutput(): void {
   // F5-3b: the iPhone remote (passive until a phone opens it): the window's capture hub, main's layout
   const hub = getCaptureHub();
   const remoteLayout = window.api?.remoteLayout;
+  // G1c / G3-1b: the effect documents (the `vfx.*` API and the editor's `vfx.call` / `vfx.changed`)
+  const vfxDocs = bootVfxDocs(window.api?.sketch, () => service?.timelineFiles() ?? []);
   service = startEngineService({
     endpoint,
     host: getAppHost(),
@@ -66,6 +69,7 @@ export function bootOutput(): void {
     },
     versions: window.api?.versions,
     midi: getMidi(),
+    vfx: { docs: vfxDocs, call: (method, params) => runVfxCall(() => vfxDocs, method, params) },
     ...(hub && remoteLayout
       ? {
           remote: {
@@ -109,7 +113,7 @@ export function bootOutput(): void {
       settled: (m) => service?.timeline.settled(m.seq) ?? true, // TL13
       timeline: () => service?.timeline ?? null, // TL10
       // G1c: the effect files (`vfx.*`)
-      vfx: bootVfxDocs(window.api?.sketch, () => service?.timelineFiles() ?? []),
+      vfx: vfxDocs,
     },
     // AI04: capture taps exist only while a capture is pending
     {

@@ -125,7 +125,14 @@ import {
 } from '../stage3/stage3-runtime';
 import { applyVfxModuleFunction } from '../stage3/function-apply';
 import { getVfxDocs } from '../stage3/vfx/vfx-docs-boot';
-import { vfxDocsModuleFiles } from '../stage3/vfx/vfx-docs';
+import { subscribeVfxDocs, vfxDocsModuleFiles, type VfxDocs } from '../stage3/vfx/vfx-docs';
+import { effectLaneIds } from '../stage3/vfx/active-layer';
+import {
+  createVfxPreview,
+  dropVfxPreview,
+  endVfxPreview,
+  previewVfx,
+} from './engine-service/vfx-preview';
 import { createUserPassApply, type UserPassApply } from './user-passes';
 import { mergeSceneSettings } from '../stage3/view/scene-view';
 import { openMonitorWindow, type MonitorWindow, type OpenMonitorOptions } from './monitor-windows';
@@ -145,7 +152,7 @@ import {
 } from './scene-view-parts-output';
 import { pickSelection, readSelectionIds } from './selection-link';
 import { appSceneRegistry } from '../scene/app-registry';
-import type { FunctionApplied, MidiStateEvent, ScriptsStateEvent } from './protocol';
+import type { FunctionApplied, MidiStateEvent, ScriptsStateEvent, VfxCallReply } from './protocol';
 import { isMidiMessage, type MidiInput } from '../midi/midi-input';
 import type { RenderHost } from './render-host';
 import {
@@ -274,6 +281,15 @@ export interface EngineServiceDeps {
     hub: RemoteHub;
     layout: RemoteLayoutSource;
     timeline: (op: RemoteTimelineOp) => void;
+  };
+  /**
+   * G3-1b: the effect documents for the VFX stack panel: `vfx.call` runs `call` (the output
+   * window passes api/output/vfx.ts `runVfxCall`), a finished change of `docs` goes to the editor
+   * as `vfx.changed`. Absent = `vfx.call` answers `noOutput`, no `vfx.changed`.
+   */
+  vfx?: {
+    docs: VfxDocs | null;
+    call(method: string, params: unknown): Promise<VfxCallReply>;
   };
   /** F6-4: version info added to `dev.measure` results (the output window: `window.api.versions`). */
   versions?: Readonly<Record<string, string>>;
@@ -1267,6 +1283,33 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       })
     : null;
 
+  // --- VFX stack panel (G3-1b): the vfx API over the port, change notices, the number drag ---
+  const vfx = d.vfx;
+  endpoint.handle('vfx.call', ({ method, params }) =>
+    vfx
+      ? vfx.call(method, params)
+      : { ok: false, error: { code: 'noOutput', message: 'no effect documents in this window' } },
+  );
+  const vfxPreview = createVfxPreview();
+  const vfxPreviewDeps = {
+    lanesOf: effectLaneIds,
+    resolve: (id: string) => {
+      const view = ctx.runtime?.paramRegistry;
+      return view ? resolveParam(view, id) : null;
+    },
+  };
+  endpoint.onCommand('vfx.preview', (cmd) => void previewVfx(vfxPreview, vfxPreviewDeps, cmd));
+  endpoint.onCommand(
+    'vfx.previewEnd',
+    ({ name, restore }) => void endVfxPreview(vfxPreview, vfxPreviewDeps, name, restore),
+  );
+  const unVfxDocs = vfx?.docs
+    ? subscribeVfxDocs(vfx.docs, ({ name, rev }) => {
+        dropVfxPreview(vfxPreview, name);
+        endpoint.emit({ type: 'vfx.changed', name, rev });
+      })
+    : () => {};
+
   // --- monitor windows + scene view (T421) ---------------------------------------------------
   const emitMonitors = () =>
     endpoint.emit({
@@ -1554,6 +1597,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     },
     dispose: () => {
       remote?.dispose();
+      unVfxDocs();
       setModuleCompile(null);
       timeline.dispose();
       scriptsFeature.dispose();
