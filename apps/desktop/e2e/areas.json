@@ -435,7 +435,12 @@
         "apps/desktop/src/renderer/src/host/free-particles-effect.ts",
         "apps/desktop/src/main/sketch-files.ts"
       ],
-      "specs": ["vfx-stack-ui.spec.ts", "vfx-api.spec.ts", "free-particles-effect.spec.ts"]
+      "specs": [
+        "vfx-stack-ui.spec.ts",
+        "vfx-api.spec.ts",
+        "free-particles-effect.spec.ts",
+        "vfx-two-colours.spec.ts"
+      ]
     },
     {
       "name": "stage-3 panel / readouts",

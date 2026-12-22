@@ -184,6 +184,13 @@ describe('G1c vfx docs', () => {
     expect((docs.files.get('mine')!.history!.doc as EffectDef).capacity).toBe(1234);
   });
 
+  it('create copies the free particles before the project has their file', async () => {
+    const { docs, disk } = setup({ compile: true });
+    const c = await createVfxDoc(docs, 'freeRed', 'freeParticles');
+    expect(c.effect).toMatchObject({ id: 'freeRed', initialize: [{ module: 'FreeSpawn' }] });
+    expect(disk.has('freeParticles.vfx.json')).toBe(false);
+  });
+
   it('create writes a copy of a built-in; an existing name or a built-in id is refused', async () => {
     const { docs, disk } = setup();
     const c = await createVfxDoc(docs, 'sparks', 'trails');

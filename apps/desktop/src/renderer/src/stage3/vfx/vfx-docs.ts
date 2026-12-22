@@ -15,7 +15,6 @@
  * rebuild result of a document is kept (`VfxDoc.build`).
  */
 import {
-  BUILTIN_EFFECTS,
   EFFECT_FILE_SUFFIX,
   PROJECT_SEEDED_EFFECT_IDS,
   effectSeedFile,
@@ -535,7 +534,7 @@ export async function createVfxDoc(
         def = effectTemplate(name, from);
       } catch {
         throw refused(
-          `no effect "${from}" to copy (project: ${[...self.files.keys()].join(', ') || 'none'}; built-in: ${[...BUILTIN_EFFECTS.keys()].join(', ')})`,
+          `no effect "${from}" to copy (project: ${[...self.files.keys()].join(', ') || 'none'}; built-in: ${PROJECT_SEEDED_EFFECT_IDS.join(', ')})`,
           ['from'],
         );
       }

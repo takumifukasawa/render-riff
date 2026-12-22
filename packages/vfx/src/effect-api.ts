@@ -16,6 +16,8 @@ import {
 import { generateLaneShaders } from './codegen';
 import type { CustomModules } from './custom-module';
 import { BUILTIN_EFFECTS } from './effects';
+import { FREE_PARTICLES_VFX } from './effects/free-particles';
+import { FREE_PARTICLES_EFFECT_ID, PROJECT_SEEDED_EFFECT_IDS } from './effects/project-seeds';
 import {
   EFFECT_FILE_SUFFIX,
   VFX_EFFECTS_DIR,
@@ -71,11 +73,12 @@ export function checkEffectDoc(
   return { ok: true, def: r.def, text };
 }
 
-/** The effect `vfx.create` writes: a copy of built-in `from` (default `pointcloud`) as `id`. */
+/** The effect `vfx.create` writes: a copy of built-in or free-particles `from` (default `pointcloud`) as `id`. */
 export function effectTemplate(id: string, from = 'pointcloud', name = id): EffectDef {
-  const base = BUILTIN_EFFECTS.get(from);
+  const base =
+    BUILTIN_EFFECTS.get(from) ?? (from === FREE_PARTICLES_EFFECT_ID ? FREE_PARTICLES_VFX : null);
   if (!base)
-    throw new Error(`no built-in effect "${from}" (${[...BUILTIN_EFFECTS.keys()].join(', ')})`);
+    throw new Error(`no built-in effect "${from}" (${PROJECT_SEEDED_EFFECT_IDS.join(', ')})`);
   return { ...(JSON.parse(JSON.stringify(base)) as EffectDef), id, name };
 }
 
@@ -236,6 +239,6 @@ export function vfxBlocksInfo(blocks: ReadonlyMap<string, BlockDef> = BLOCKS): V
       },
       { rule: 'id.fileName', text: 'id equals the file name: vfx/<id>.vfx.json' },
     ],
-    builtins: [...BUILTIN_EFFECTS.keys()],
+    builtins: [...PROJECT_SEEDED_EFFECT_IDS],
   };
 }
