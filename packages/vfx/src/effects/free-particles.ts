@@ -12,7 +12,7 @@
  * (`accelerationModuleSource` wraps the stage-1 function text: the stage-1 globals, then the
  * function as written, then `module()` doing the stage-1 step `v += a * dt; p += v * dt`).
  */
-import type { EffectDef, ResolvedEffect } from '../schema';
+import type { EffectDef, ResolvedEffect, ResolvedModule } from '../schema';
 import { FREE_LAYOUT } from '../free/layout';
 import freeParticlesJson from './free-particles.vfx.json' with { type: 'json' };
 
@@ -127,13 +127,39 @@ export interface FreeHostGlobals {
 
 const COMPS = ['x', 'y', 'z', 'w'] as const;
 
+/** The slot params of the module's `host*` params (`vec4 hostMidi0` = `hostMidi0_x` ...). */
+const HOST_PARAMS: ReadonlySet<string> = new Set([
+  'hostResolution_x',
+  'hostResolution_y',
+  ...['hostAudio0', 'hostAudio1', 'hostMidi0', 'hostMidi1', 'hostMidi2', 'hostMidi3'].flatMap((n) =>
+    COMPS.map((c) => `${n}_${c}`),
+  ),
+]);
+
+/**
+ * FU1: param `name` of module `m` is one the host writes every frame (the free module's `host*`
+ * params, also in a copy of the module file). Not a live param of the lane: absent from
+ * `laneParamSchema`, no override.
+ */
+export const isHostParam = (m: ResolvedModule, name: string): boolean =>
+  m.block.custom !== undefined && HOST_PARAMS.has(name);
+
 /**
  * Write the host globals into the acceleration module's `host*` params (`Lane.vp`, picked up by
  * the next lane step's `writeLaneUniform`). No-op for an effect without the module.
  */
 export function writeFreeHostGlobals(effect: ResolvedEffect, g: FreeHostGlobals): void {
   const m = effect.update.find((u) => u.id === FREE_ACCELERATION_ENTRY);
-  if (!m) return;
+  if (m) writeHostParams(effect, m, g);
+}
+
+/** FU1: the same for every custom module of a lane's effect, whatever its entry id. */
+export function writeLaneHostParams(effect: ResolvedEffect, g: FreeHostGlobals): void {
+  for (const m of [...effect.initialize, ...effect.update])
+    if (m.block.custom) writeHostParams(effect, m, g);
+}
+
+function writeHostParams(effect: ResolvedEffect, m: ResolvedModule, g: FreeHostGlobals): void {
   const put = (name: string, v: number) => {
     const slot = m.slots[name];
     if (slot !== undefined) effect.paramValues[slot] = v;
@@ -142,6 +168,23 @@ export function writeFreeHostGlobals(effect: ResolvedEffect, g: FreeHostGlobals)
   put('hostResolution_y', g.height);
   for (let i = 0; i < 8; i++) put(`hostAudio${i >> 2}_${COMPS[i & 3]}`, g.audio?.[i] ?? 0);
   for (let i = 0; i < 16; i++) put(`hostMidi${i >> 2}_${COMPS[i & 3]}`, g.midi?.[i] ?? 0);
+}
+
+/**
+ * FU1: the id that now moves what `vfx.free-particles.pointSize` / `.opacity` moved: the param of
+ * the `OutputFreePoint` entry of `def` on lane `entityId` (the first free-particles entity,
+ * `firstFreeParticlesEntity`). Null when there is no such entity or entry. Other ids are returned
+ * as they are.
+ */
+export function freeLookParamId(
+  id: string,
+  entityId: string | null,
+  def: EffectDef,
+): string | null {
+  const name = /^vfx\.free-particles\.(pointSize|opacity)$/.exec(id)?.[1];
+  if (!name) return id;
+  const out = def.render.find((m) => m.module === 'OutputFreePoint');
+  return entityId !== null && out ? `vfx.${entityId}.${out.id}.${name}` : null;
 }
 
 /** The stage-1 default acceleration (sketches/default/acceleration.glsl, main sketch-files.ts). */

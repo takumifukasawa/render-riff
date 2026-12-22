@@ -7,6 +7,8 @@
  *                          effect's (config-overridden) value; float / int / bool are MIDI-bindable
  *                          when ranged, enums are not
  *
+ * The `host*` params of the free particles' module are written by the host every frame
+ * (`isHostParam`) and are not declared.
  * Params flagged `codegen` (OutputQuad.blend) are baked into the pipeline and stay effect data.
  * Schema id / registry namespace: `vfx.<lane id>` (G1d: the lane id is the scene entity's id, so
  * a global id is `vfx.<entity id>.<module id>.<param>`; default the effect id).
@@ -18,6 +20,7 @@ import {
   type ParamValue,
 } from '@render-riff/params';
 import type { ParamDef } from './blocks';
+import { isHostParam } from './effects/free-particles';
 import { effectModules, type ResolvedEffect, type ResolvedModule } from './schema';
 
 import { THROTTLE_PARAM } from '@render-riff/features';
@@ -78,7 +81,9 @@ export function laneParamSchema(
     },
   ];
   for (const n of nodes(effect))
-    for (const p of n.block.params) if (!p.codegen && !n.bindings[p.name]) decls.push(toDecl(n, p)); // G2b: bound = no live param
+    for (const p of n.block.params)
+      // G2b: bound = no live param
+      if (!p.codegen && !n.bindings[p.name] && !isHostParam(n, p.name)) decls.push(toDecl(n, p));
   return defineParams(laneParamsId(laneId), decls);
 }
 
@@ -92,7 +97,7 @@ export function applyLaneParam(effect: ResolvedEffect, id: string, value: ParamV
   const node = nodes(effect).find((n) => n.id === id.slice(0, dot));
   const name = id.slice(dot + 1);
   const p = node?.block.params.find((q) => q.name === name);
-  if (!node || !p || p.codegen || node.bindings[name]) return false;
+  if (!node || !p || p.codegen || node.bindings[name] || isHostParam(node, name)) return false;
   node.raw[name] = value as number | boolean | string;
   const f =
     p.type === 'bool'

@@ -8,6 +8,7 @@ import { DEFAULT_SCENE_V1 } from './fixtures-v1';
 import {
   createOverrides,
   defaultScene,
+  firstFreeParticlesEntity,
   LEGACY_VFX_LANES,
   migrateScene,
   parseSceneFile,
@@ -200,5 +201,63 @@ describe('per-entity param overrides (particles data.params / data.throttle)', (
     expect(o.patch).toEqual({});
     write(['enabled'], false); // the other keys stay writable
     expect(o.revision).toBe(1);
+  });
+});
+
+describe('free-particles entities as lanes (FU1)', () => {
+  const FREE = 'free-particles';
+  const over = particles('f2', FREE, false);
+  Object.assign(over.components[0]!.data, { throttle: 0.5, params: { out: { slowR: 1 } } });
+  const scene = {
+    entities: [particles('a', 'trails'), particles('f1', FREE), empty('e'), over],
+  };
+
+  it('vfxInstancesOf: excluded by default, in hierarchy order with the option', () => {
+    const lane = { id: 'a', effect: 'trails', enabled: true };
+    expect(vfxInstancesOf(scene)).toEqual([lane]);
+    expect(vfxInstancesOf(scene, { freeParticles: false })).toEqual([lane]);
+    expect(vfxInstancesOf(scene, { freeParticles: true })).toEqual([
+      lane,
+      { id: 'f1', effect: 'freeParticles', enabled: true },
+      {
+        id: 'f2',
+        effect: 'freeParticles',
+        enabled: false,
+        params: { out: { slowR: 1 } },
+        throttle: 0.5,
+      },
+    ]);
+  });
+
+  it('firstFreeParticlesEntity: scene layer, then runtime layer; a disabled one counts', () => {
+    const none = { entities: [particles('a', 'trails'), empty('e')] };
+    const runtime = { entities: [particles('r1', FREE), particles('r2', FREE)] };
+    expect(firstFreeParticlesEntity(scene)).toBe('f1');
+    expect(firstFreeParticlesEntity({ entities: [over, particles('f1', FREE)] })).toBe('f2');
+    expect(firstFreeParticlesEntity(scene, runtime)).toBe('f1');
+    expect(firstFreeParticlesEntity(none, runtime)).toBe('r1');
+    expect(firstFreeParticlesEntity(none, none)).toBeNull();
+    expect(firstFreeParticlesEntity(none)).toBeNull();
+  });
+
+  it('rewriteVfxParamId: vfx.<free entity>.* is a lane id only with the option', () => {
+    const id = 'vfx.f2.out.slowR';
+    const same = { ok: true, id, changed: false };
+    expect(rewriteVfxParamId(id, scene)).toMatchObject({ ok: false });
+    expect(rewriteVfxParamId(id, scene, { freeParticles: true })).toEqual(same);
+    expect(rewriteVfxParamIds([id], scene).warnings).toHaveLength(1);
+    expect(rewriteVfxParamIds([id], scene, { freeParticles: true })).toEqual({
+      ids: [id],
+      warnings: [],
+    });
+    // the option adds entity ids only: the effect id was never a param namespace
+    expect(
+      rewriteVfxParamId('vfx.freeParticles.throttle', scene, { freeParticles: true }),
+    ).toMatchObject({ ok: false });
+    expect(rewriteVfxParamId('vfx.trails.throttle', scene, { freeParticles: true })).toEqual({
+      ok: true,
+      id: 'vfx.a.throttle',
+      changed: true,
+    });
   });
 });

@@ -15,6 +15,7 @@ import type { CustomModules } from './custom-module';
  * bound to a control slot by the host's slot -> param id targets.
  */
 import {
+  FREE_PARTICLES_EFFECT_ID,
   LANE_CONFIG_VERSION,
   parseLaneConfig as parseLaneConfigShape,
   type LaneConfig,
@@ -143,7 +144,8 @@ export function sleepingLaneController(self: LaneController): boolean {
  * stays awake at least `SLEEP_AFTER_S` after the burst's step, then sleeps again at Throttle 0
  * (its particles stop drawing then). Requests add up until that step and are capped by the
  * capacity; the GPU caps them again by the free slots, and spawns nothing without a live capture
- * (lanes spawn from it). Non-positive / non-finite n: nothing.
+ * (lanes spawn from it). Non-positive / non-finite n: nothing. FU1: a `freeParticles` lane that
+ * fills its pool ignores bursts (`frameLaneController`): its pool is always full.
  */
 export function burstLaneController(self: LaneController, n: number): void {
   if (!(n > 0) || !Number.isFinite(n)) return;
@@ -156,7 +158,8 @@ export function frameLaneController(
   dt: number,
   captureRefreshed: boolean,
 ): LaneFrame {
-  const burst = self.burst;
+  const fills = self.effect.emitter.block.id === 'FillToCapacity';
+  const burst = fills && self.effect.def.id === FREE_PARTICLES_EFFECT_ID ? 0 : self.burst;
   self.burst = 0;
   if (burst > 0) self.sleep.low = 0; // a burst wakes the lane
   if (updateSleepTimer(self.sleep, self.throttleValue, dt)) {
@@ -165,7 +168,7 @@ export function frameLaneController(
   }
   const cap = self.effect.def.capacity;
   // G2c: FillToCapacity asks for every slot; the GPU caps it by the free ones (blocks-free.ts).
-  if (self.effect.emitter.block.id === 'FillToCapacity') return { run: true, spawnRequest: cap };
+  if (fills) return { run: true, spawnRequest: cap };
   const s = self.effect.emitter.raw; // SpawnRate
   let n = 0;
   if (s['trigger'] === 'rate') {
