@@ -10,6 +10,7 @@ import {
   registerParamSet,
   resolveParam,
   setParamAny,
+  setParamNormalized,
   type ParamSet,
 } from '@render-riff/params';
 import { createTimelineStack, type ComponentItem, type Scene } from '@render-riff/scene';
@@ -588,6 +589,21 @@ describe('param track liveOverride (TL19, A2-2)', () => {
     r.step(0, back);
     r.step(0.1, back);
     expect(r.gain()).toBe(10);
+  });
+
+  it('an iPhone remote write pauses like MIDI (F5 A3); off: it only updates base', () => {
+    const on = rig({ intro: asset([overrideTrack(true)]) });
+    playAt(on, 1500);
+    setParamNormalized(on.set, 'gain', 0.75, 'remote');
+    on.step(0.1);
+    expect(on.gain()).toBe(50);
+    expect(heldParam(on.set, 'gain')).toBeUndefined();
+    const off = rig({ intro: asset([overrideTrack(false)]) });
+    playAt(off, 1500);
+    setParamNormalized(off.set, 'gain', 0.75, 'remote');
+    off.step(0.1);
+    expect(off.gain()).toBe(16);
+    expect(heldParam(off.set, 'gain')!.base).toBe(50);
   });
 
   it('non-MIDI live writes never pause', () => {
