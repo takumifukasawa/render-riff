@@ -238,16 +238,12 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 ## 2026-12-22 failure.spec "device lost with the stage-3 view open" fails inside full / task checks since G1a
 - It failed in the G1a, G1d, G2a task checks and the G2a post-merge check (load 7-16), and passed every time alone (stage4 after G2a: 9 passed twice). The case waits for the stage-3 view to be rebuilt on the new device; since G1a lanes build asynchronously, so the rebuild may take longer than the spec waits under load. Triage with the flaky-test-triage skill: log the time from device loss to the first new-device draw in a loaded run, then fix the wait (event, not timeout) or the rebuild.
 
-## 2026-12-22 G2c frame time compared only under load
-- free-particles moved to an ordinary effect lane (G2c). measure-budget row s (stage-1 view, 1M) frame span medians of 3: before 7.00 ms, after 6.20 ms, but at load 5.7-9.3 the runs spread 4.5-7.7 ms, so the +5% limit is not proven. Re-run `node scripts/measure-budget.mjs --rows s,e` at the G2c start commit and after it on a quiet machine (load < 4).
+## 2026-12-22 G2c frame time compared only under load (open: G2c acceptance)
+- Open item: the G2c acceptance "1M particles within +5% of the old free-particles frame time" is NOT proven (plan `docs/plans/active/f4-node-graph.md` G2c row; G-R2 marked everything else done). free-particles moved to an ordinary effect lane (G2c). measure-budget row s (stage-1 view, 1M) frame span medians of 3: before 7.00 ms, after 6.20 ms, but at load 5.7-9.3 the runs spread 4.5-7.7 ms, so the +5% limit is not proven. Re-run `node scripts/measure-budget.mjs --rows s,e` at the G2c start commit and after it on a quiet machine (load < 4).
 
 ## Export waits for shader compiles by polling (F6-11, 2026-12-22)
 
 `apps/desktop/src/renderer/src/export/export-view.ts` treats the compile record as complete when Stage 3 is open, nothing is compiling, and the shader table size is unchanged on 2 polls 250 ms apart (60 s timeout). A lane that starts compiling after a 500 ms quiet gap would be missed. Fix: an explicit "compiles settled" event from the engine service, then swap it in there.
-
-## Dock panels have no error boundary (G3-4a, 2026-12-22)
-
-An exception thrown while rendering one panel blanks the whole editor page (G3-4a hit it with a doc that had extra keys). Fix: wrap each panel in `shell/app-panels.tsx` with an error boundary that shows the error in that panel only, plus an RTL test that a throwing panel leaves the others drawn.
 
 - 2026-12-22 Export from the menu: after the confirm dialog the editor gathers again and main reads the files, so an edit in that short gap can make `shaders.json` (from the gathered table) disagree with the GLSL files read later. `export.json` hashes always match the written bytes (read-once, F6-R2). The API path re-checks the shader table revision right before writing; the menu path cannot, because main has no request channel to the editor outside the external API. Close it by adding an IPC request for the table revision (`apps/desktop/src/main/export/export-host.ts`).
 

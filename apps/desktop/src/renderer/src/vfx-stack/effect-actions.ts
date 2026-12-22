@@ -4,8 +4,8 @@
  * `effect-actions.test.ts`):
  * - "New custom module…" (`[+]` of Initialize / Update): `vfx/<name>.glsl` from the template
  *   (`DEFAULT_VFX_MODULE_GLSL`, through the sketch load that creates a missing file and never
- *   overwrites one), its `vfxModule.<name>` function registered (the Code panel lists it), then ONE
- *   apply that adds it to the stack.
+ *   overwrites one), ONE apply that adds it to the stack, then its `vfxModule.<name>` function
+ *   registered (the Code panel lists it). A refused add moves the new file to the trash again.
  * - "Duplicate as…" (`⋯`): ONE `vfx.create {name, from: <shown effect>}` (module files shared), the
  *   selected entity's `particles.lane` moved to the copy (one scene undo step), the copy shown.
  * - "Open file": the effect file shown in the OS file manager through the Project panel's reveal
@@ -53,23 +53,41 @@ export type NewModuleDeps = {
   register: (file: string) => void;
   /** Add the module to the stack (one apply); false = refused. */
   add: (file: string) => Promise<boolean>;
+  /** Remove `vfx/<file>` again (a refused add: no orphan file, the name stays free). */
+  discard: (file: string) => Promise<void>;
 };
 
-/** Create `vfx/<name>.glsl` from the template, list its function, add it to the stack. */
+/**
+ * Create `vfx/<name>.glsl` from the template, add it to the stack, then list its function. A
+ * refused (or failed) add removes the new file again, so the same name can be tried again
+ * (G-R2: before, the file stayed and `moduleNameProblem` refused the name).
+ */
 export async function createCustomModule(d: NewModuleDeps, name: string): Promise<Done> {
+  let file: string | null = null;
   try {
     const files = await d.sketch.list(VFX_DIR);
     const problem = moduleNameProblem(name, files);
     if (problem) return { ok: false, reason: problem };
-    const file = `${name}.glsl`;
     // the load creates a missing file from the fallback (never overwrites one)
-    await d.sketch.load(VFX_DIR, file, DEFAULT_VFX_MODULE_GLSL);
+    await d.sketch.load(VFX_DIR, `${name}.glsl`, DEFAULT_VFX_MODULE_GLSL);
+    file = `${name}.glsl`;
+    if (!(await d.add(file))) return await undo(d, file, 'the stack refused it');
     d.register(file);
-    if (!(await d.add(file)))
-      return { ok: false, reason: `vfx/${file} was created, but the stack refused it` };
     return { ok: true, name: file };
   } catch (e) {
-    return { ok: false, reason: errText(e) };
+    return file === null ? { ok: false, reason: errText(e) } : await undo(d, file, errText(e));
+  }
+}
+
+async function undo(d: NewModuleDeps, file: string, why: string): Promise<Done> {
+  try {
+    await d.discard(file);
+    return { ok: false, reason: `vfx/${file} not added (${why}); the file was removed` };
+  } catch (e) {
+    return {
+      ok: false,
+      reason: `vfx/${file} not added (${why}), and removing it failed: ${errText(e)}`,
+    };
   }
 }
 

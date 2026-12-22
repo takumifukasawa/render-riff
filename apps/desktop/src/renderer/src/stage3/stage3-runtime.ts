@@ -48,7 +48,9 @@ import { orientationUvTransform } from '../../../shared/orientation';
 import type { CaptureApi, SketchApi } from '../../../shared/preload-api';
 import type { CaptureSource } from '../capture/capture-source';
 import type { EditorDiagnostic } from '../editor/diagnostics';
-import { FIELD_FUNCTION_ID } from '../functions/function-table';
+import { FIELD_FUNCTION_ID, vfxModuleFunctionId } from '../functions/function-table';
+import { getVfxDocs } from './vfx/vfx-docs-boot';
+import { vfxDocModuleFilesOf } from './vfx/vfx-docs';
 import { loadFieldSource, loadLaneSources } from './function-apply';
 import type { Engine } from '../engine/engine';
 import { getFreeParticlesEngine, setFreeParticlesPausedEngine } from '../engine/engine';
@@ -514,7 +516,11 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
       }
       return {
         state: getStateStage3View(c),
-        lanes: statsVfxLayer(layer),
+        // G-R2: each lane names its effect's module functions (the HUD row shows their errors)
+        lanes: statsVfxLayer(layer).map((l) => ({
+          ...l,
+          functions: vfxDocModuleFilesOf(getVfxDocs(), l.effect).map(vfxModuleFunctionId),
+        })),
         free: statsFreeParticlesPass(free),
         field: { pass: statsFieldPass(fieldCtl.pass), debug: statsFieldDebugPass(fieldCtl.debug) },
         params: values,

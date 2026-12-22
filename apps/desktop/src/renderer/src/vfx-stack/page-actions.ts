@@ -12,7 +12,11 @@ import {
   syncVfxModuleFunctions,
 } from '../editor/functions/app-functions';
 import { selectFunctionSessions } from '../editor/functions/sessions';
-import { vfxModuleFileOf, vfxModuleFunctionId } from '../functions/function-table';
+import {
+  VFX_MODULE_SKETCH,
+  vfxModuleFileOf,
+  vfxModuleFunctionId,
+} from '../functions/function-table';
 import { setEntityValue } from '../scene/scene-edits';
 import { getEditorScene } from '../scene/scene-boot';
 import { getAppSelection, getSelection } from '../selection/selection';
@@ -68,6 +72,12 @@ export function pageVfxPanelActions(s: VfxStackStore): VfxPanelActions {
           add: (file) => {
             const doc = s.state.doc;
             return applyVfxEdit(s, doc ? vfxStackOps(s).addModule(doc, stage, file) : null);
+          },
+          discard: async (file) => {
+            const files = window.api?.project?.files;
+            if (!files) throw new Error('Not available in this window');
+            const r = await files.trash([`${VFX_MODULE_SKETCH}/${file}`]);
+            if (!r.ok) throw new Error(r.reason);
           },
         },
         name,

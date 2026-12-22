@@ -6,13 +6,7 @@
  * a new one gets a lane as soon as its effect definition is known (built-in, or the project's
  * effect file once read). Before any scene arrives the lanes are the four the app always ran.
  */
-import {
-  LEGACY_VFX_LANES,
-  legacyVfxLaneEntity,
-  rewriteVfxParamIds,
-  vfxInstancesOf,
-  type VfxInstance,
-} from '@render-riff/scene';
+import { LEGACY_VFX_LANES, vfxInstancesOf, type VfxInstance } from '@render-riff/scene';
 import {
   addLaneVfxLayer,
   laneIdsVfxLayer,
@@ -142,22 +136,5 @@ export function runnableVfxInstances(want: readonly VfxInstance[]): VfxInstance[
   return want.filter((i) => i.enabled);
 }
 
-/**
- * The MIDI slot targets for these lanes (G1d): a `vfx.<effect>.*` target from before lanes were
- * entities follows the lane entity that runs the effect (`rewriteVfxParamIds`); one that cannot
- * follow stays as it is and comes back as a warning ("MIDI slot <n>: ...").
- */
-export function midiTargetsForLanes(
-  targets: readonly (string | null)[],
-  lanes: readonly VfxInstance[],
-): { targets: (string | null)[]; warnings: string[] } {
-  const scene = { entities: lanes.map((i) => legacyVfxLaneEntity(i.id, i.effect, i.id)) };
-  const warnings: string[] = [];
-  const out = targets.map((t, slot) => {
-    if (t === null) return t;
-    const r = rewriteVfxParamIds([t], scene);
-    for (const w of r.warnings) warnings.push(`MIDI slot ${slot}: ${w}`);
-    return r.ids[0]!;
-  });
-  return { targets: out, warnings };
-}
+/** G1d: the MIDI slot targets for these lanes (moved to `midi/lane-targets.ts`, G-R2: the editor shows them too). */
+export { midiTargetsForLanes } from '../../midi/lane-targets';

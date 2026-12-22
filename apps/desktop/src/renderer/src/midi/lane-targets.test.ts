@@ -1,0 +1,25 @@
+// G-R2 (review-G-spec #3, plan f4-node-graph G1d): the MIDI targets the editor shows follow the
+// running lanes the same way the output binds them.
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_MIDI_TARGETS } from './targets';
+import { midiTargetsForLanes, shownMidiTargets } from './lane-targets';
+
+describe('shownMidiTargets', () => {
+  it('no stage-3 lanes known: the defaults', () => {
+    expect(shownMidiTargets(DEFAULT_MIDI_TARGETS, null)).toBe(DEFAULT_MIDI_TARGETS);
+  });
+
+  it('a lane entity running an old effect id takes its targets (entity id != effect name)', () => {
+    const lanes = [
+      { id: 'sparks', effect: 'pointcloud' },
+      { id: 'voxels', effect: 'voxels' },
+    ];
+    const t = shownMidiTargets(DEFAULT_MIDI_TARGETS, lanes);
+    expect(t[0]).toBe('vfx.sparks.throttle');
+    expect(t[3]).toBe('vfx.voxels.throttle');
+    // not a vfx target: unchanged
+    expect(t[1]).toBe(DEFAULT_MIDI_TARGETS[1]);
+    // the same as the output binds
+    expect(t).toEqual(midiTargetsForLanes(DEFAULT_MIDI_TARGETS, lanes).targets);
+  });
+});

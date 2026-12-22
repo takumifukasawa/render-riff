@@ -1,9 +1,18 @@
 /**
  * The editor window's panels (U02). Console, Source (U08), Hierarchy (SC03) and Scene view (SC08) render their own component. Code, Inspector, Developer and the show deck show live app UI that App owns
  * (it has the editor / file / look state), handed in through `PanelSlotsContext`; the rest are
- * labelled placeholders that later tasks fill (the label says which).
+ * labelled placeholders that later tasks fill (the label says which). Each panel is drawn inside
+ * its own error boundary (`guardedPanel`, G-R2).
  */
-import { createContext, useContext, type ComponentType, type ReactNode } from 'react';
+import {
+  Component,
+  createContext,
+  useContext,
+  type ComponentType,
+  type ErrorInfo,
+  type ReactNode,
+} from 'react';
+import { Notice } from '../kit';
 import { SourcePanel } from '../capture/SourcePanel';
 import { ConsolePanel } from '../console/ConsolePanel';
 import { FrameDebuggerPanel, FrameDebuggerView } from '../frame-debugger/FrameDebuggerPanel';
@@ -45,6 +54,61 @@ export function placeholderPanel(label: string): ComponentType {
   }
   PlaceholderPanel.displayName = `PlaceholderPanel(${label})`;
   return PlaceholderPanel;
+}
+
+type BoundaryProps = { title: string; children: ReactNode };
+type BoundaryState = { error: Error | null };
+
+/**
+ * G-R2: a render exception inside one dock panel shows in that panel (a kit error strip with
+ * Retry) instead of unmounting the whole editor page. A class because React has no function form
+ * of an error boundary (`getDerivedStateFromError` / `componentDidCatch`); the only class here.
+ */
+class PanelBoundary extends Component<BoundaryProps, BoundaryState> {
+  override state: BoundaryState = { error: null };
+
+  static getDerivedStateFromError(e: unknown): BoundaryState {
+    return { error: e instanceof Error ? e : new Error(String(e)) };
+  }
+
+  override componentDidCatch(e: Error, info: ErrorInfo): void {
+    console.error(`[panel] ${this.props.title} failed to render:`, e, info.componentStack);
+  }
+
+  override render(): ReactNode {
+    const { error } = this.state;
+    if (!error) return this.props.children;
+    return (
+      <div className="bg-vj-panel h-full">
+        <Notice
+          tone="error"
+          slot="panel-error"
+          label={`${this.props.title} panel error`}
+          message={`${this.props.title} could not be drawn: ${error.message}`}
+          actions={[
+            {
+              label: 'Retry',
+              testId: 'panel-error-retry',
+              onClick: () => this.setState({ error: null }),
+            },
+          ]}
+        />
+      </div>
+    );
+  }
+}
+
+/** `Panel` inside its own error boundary (G-R2: one panel's exception stays in that panel). */
+export function guardedPanel(title: string, Panel: ComponentType): ComponentType {
+  function GuardedPanel() {
+    return (
+      <PanelBoundary title={title}>
+        <Panel />
+      </PanelBoundary>
+    );
+  }
+  GuardedPanel.displayName = `Guarded(${Panel.displayName ?? Panel.name ?? title})`;
+  return GuardedPanel;
 }
 
 /** U10: Production's Stage 3 panel (stage3/Stage3Readouts.tsx). */
@@ -89,6 +153,7 @@ export function createAppPanels(): PanelRegistry {
     // G3-4a: the VFX stack of one effect file (vfx-stack/), a tab beside the Inspector
     [P.vfxStack]: VfxStackPanel,
   };
-  for (const { id, title } of PANELS) registerPanel(reg, { id, title, component: components[id] });
+  for (const { id, title } of PANELS)
+    registerPanel(reg, { id, title, component: guardedPanel(title, components[id]) });
   return reg;
 }

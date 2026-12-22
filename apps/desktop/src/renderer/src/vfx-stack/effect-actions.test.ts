@@ -53,7 +53,12 @@ describe('createCustomModule', () => {
     const registry = createFunctionRegistry();
     const add = vi.fn(async () => true);
     const r = await createCustomModule(
-      { sketch, register: (f) => void syncVfxModuleFunctions(registry, [f]), add },
+      {
+        sketch,
+        register: (f) => void syncVfxModuleFunctions(registry, [f]),
+        add,
+        discard: vi.fn(async () => {}),
+      },
       'lift',
     );
     expect(r).toEqual({ ok: true, name: 'lift.glsl' });
@@ -68,13 +73,42 @@ describe('createCustomModule', () => {
     const sketch = fakeSketch(files);
     const add = vi.fn(async () => true);
     const register = vi.fn();
-    const r = await createCustomModule({ sketch, register, add }, 'lift');
+    const discard = vi.fn(async () => {});
+    const r = await createCustomModule({ sketch, register, add, discard }, 'lift');
     expect(r.ok).toBe(false);
+    expect(discard).not.toHaveBeenCalled();
     expect(files['vfx/lift.glsl']).toBe('mine');
     expect(sketch.load).not.toHaveBeenCalled();
     expect(register).not.toHaveBeenCalled();
     expect(add).not.toHaveBeenCalled();
   });
+
+  // G-R2 (review-G-spec #5): a refused add leaves no orphan file, so the same name works again
+  it.each([
+    ['refused', async () => false],
+    ['throws', async (): Promise<boolean> => Promise.reject(new Error('apply failed'))],
+  ])(
+    'the stack add %s: the new file is removed and not listed; the name can be used again',
+    async (_, refuse) => {
+      const files: Record<string, string> = {};
+      const sketch = fakeSketch(files);
+      const register = vi.fn();
+      const discard = vi.fn(async (file: string) => {
+        delete files[`vfx/${file}`];
+      });
+      const r = await createCustomModule({ sketch, register, add: vi.fn(refuse), discard }, 'lift');
+      expect(r.ok).toBe(false);
+      expect(discard).toHaveBeenCalledWith('lift.glsl');
+      expect(files['vfx/lift.glsl']).toBeUndefined();
+      expect(register).not.toHaveBeenCalled();
+      const again = await createCustomModule(
+        { sketch, register, add: vi.fn(async () => true), discard },
+        'lift',
+      );
+      expect(again).toEqual({ ok: true, name: 'lift.glsl' });
+      expect(register).toHaveBeenCalledWith('lift.glsl');
+    },
+  );
 });
 
 describe('duplicateVfxEffect', () => {
