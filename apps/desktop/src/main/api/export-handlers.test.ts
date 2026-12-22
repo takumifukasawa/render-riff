@@ -23,8 +23,10 @@ function setup(gathered: unknown = info) {
     },
   });
   registerExportHandlers(router, {
-    run: async (i, dir) => {
+    run: async (i, dir, opts) => {
       calls.push(['run', i.scene, dir]);
+      if (opts?.shadersNow)
+        calls.push(['shadersNow', Object.keys((await opts.shadersNow()).table)]);
       if (dir === '/boom') throw new Error('could not write the export folder: disk full');
       return report(dir);
     },
@@ -44,14 +46,18 @@ describe('export API handlers', () => {
   it('export.run opens Stage 3 through the editor and releases it afterwards, also on a failed write (F6-11)', async () => {
     const s = setup();
     await routeApiCall(s.router, 'export.run', { dir: '/out' });
+    // F6-R2: the run holds the view under its own lease and releases only that lease; the shader
+    // table is asked again (without opening) right before the write
     expect(s.calls).toEqual([
-      ['editor', EXPORT_INTERNAL.gather, { open: true }],
+      ['editor', EXPORT_INTERNAL.gather, { open: true, lease: 'api-1' }],
       ['run', 'main', '/out'],
-      ['editor', EXPORT_INTERNAL.release, {}],
+      ['editor', EXPORT_INTERNAL.gather, { open: false }],
+      ['shadersNow', []],
+      ['editor', EXPORT_INTERNAL.release, { lease: 'api-1' }],
     ]);
     const f = setup();
     await expect(routeApiCall(f.router, 'export.run', { dir: '/boom' })).rejects.toBeDefined();
-    expect(f.calls.at(-1)).toEqual(['editor', EXPORT_INTERNAL.release, {}]);
+    expect(f.calls.at(-1)).toEqual(['editor', EXPORT_INTERNAL.release, { lease: 'api-1' }]);
   });
   it('export.run passes the folder; a bad dir, a bad answer and a write error are ApiErrors', async () => {
     const s = setup();

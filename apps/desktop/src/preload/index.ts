@@ -150,7 +150,8 @@ const full: PreloadApi = {
       ipcRenderer.invoke(CHANNELS.exportChooseConfirm, path) as Promise<
         BrowseResult<{ path: string }>
       >,
-    run: (info) => ipcRenderer.invoke(CHANNELS.exportRun, info) as Promise<ExportRunAnswer>,
+    run: (info, opts) =>
+      ipcRenderer.invoke(CHANNELS.exportRun, info, opts) as Promise<ExportRunAnswer>,
   },
 };
 

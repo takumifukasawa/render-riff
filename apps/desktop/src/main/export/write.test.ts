@@ -1,10 +1,13 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { defaultScene, serializeSceneFile } from '@render-riff/scene';
+import type { TimelineAsset } from '@render-riff/timeline';
 import { EXPORT_MANIFEST_FILE, type ExportJson } from '../../shared/export/manifest';
 import type { ExportWindowInfo } from '../../shared/export/report';
 import { mainSceneRegistry } from '../scene-registry';
 import {
+  audioDecodeLines,
+  copyVerified,
   effectModuleRefs,
   exportWebPlayer,
   importedModules,
@@ -22,7 +25,10 @@ function memFs(files: Record<string, string>) {
   const data = new Map(Object.entries(files));
   const dirs = new Set<string>();
   const log: string[] = [];
+  const links = new Set<string>();
+  const afterRead = new Map<string, () => void>();
   let failWrite: string | null = null;
+  let failRename: string | null = null;
   const under = (dir: string) => [...data.keys()].filter((p) => p.startsWith(`${dir}/`));
   const dirExists = (dir: string) => dirs.has(dir) || under(dir).length > 0;
   const fs: ExportFs = {
@@ -35,7 +41,20 @@ function memFs(files: Record<string, string>) {
     async readText(path) {
       const t = data.get(path);
       if (t === undefined) throw new Error(`ENOENT ${path}`);
+      afterRead.get(path)?.();
+      afterRead.delete(path);
       return t;
+    },
+    async readBytes(path) {
+      const t = await fs.readText(path);
+      return new Uint8Array(Buffer.from(t, 'utf8'));
+    },
+    async writeBytes(path, bytes) {
+      log.push(`write ${path}`);
+      data.set(path, Buffer.from(bytes).toString('utf8'));
+    },
+    async isLink(path) {
+      return links.has(path);
     },
     async info(path) {
       const t = await fs.readText(path);
@@ -55,6 +74,7 @@ function memFs(files: Record<string, string>) {
     },
     async rename(from, to) {
       log.push(`rename ${from} -> ${to}`);
+      if (failRename !== null && to.endsWith(failRename)) throw new Error('EBUSY');
       if (data.has(from)) {
         data.set(to, data.get(from)!);
         data.delete(from);
@@ -85,7 +105,10 @@ function memFs(files: Record<string, string>) {
     fs,
     data,
     log,
+    links,
+    afterRead,
     failOn: (suffix: string) => (failWrite = suffix),
+    failRenameOn: (suffix: string | null) => (failRename = suffix),
     tree: (dir: string) =>
       under(dir)
         .map((p) => p.slice(dir.length + 1))
@@ -155,7 +178,6 @@ function setup(files: Record<string, string> = projectFiles()) {
     registry: mainSceneRegistry,
     functionFiles: async () => ({}),
     modules: () => ({ active: { 'render-riff': ['defineComponent'] }, inactive: [] }),
-    tag: () => 't1',
   };
   return { ...m, deps };
 }
@@ -282,7 +304,7 @@ describe('exportWebPlayer: write', () => {
       'vfx/trails.vfx.json',
       'vfx/voxels.vfx.json',
     ]);
-    const tmp = '/vol7/out/.demo.rr-export-t1.tmp';
+    const tmp = '/vol7/out/.demo.rr-export.tmp';
     // every write went to the temp folder; the only thing done to the target is one rename
     expect(s.log.filter((l) => /^(write|copy) /.test(l)).every((l) => l.includes(`${tmp}/`))).toBe(
       true,
@@ -376,9 +398,9 @@ describe('exportWebPlayer: write', () => {
     const renames = s.log.filter((l) => l.startsWith('rename'));
     expect(renames.at(-1)).toContain(`-> ${OUT}/export.json`);
     expect(
-      s.log.filter((l) => l.startsWith('rmdir')).every((l) => l.includes('.rr-export-t1.tmp')),
+      s.log.filter((l) => l.startsWith('rmdir')).every((l) => l.includes(`${OUT}/.rr-export.tmp`)),
     ).toBe(true);
-    expect([...s.data.keys()].some((p) => p.includes('.rr-export-'))).toBe(false);
+    expect([...s.data.keys()].some((p) => p.includes('.rr-export'))).toBe(false);
     expect(manifestOf(s).files.map((f) => f.path)).not.toContain('CNAME');
   });
 
@@ -403,7 +425,7 @@ describe('exportWebPlayer: write', () => {
       /could not write the export folder: disk full/,
     );
     expect(s.tree(OUT)).toEqual([]);
-    expect([...s.data.keys()].some((p) => p.includes('.rr-export-'))).toBe(false);
+    expect([...s.data.keys()].some((p) => p.includes('.rr-export'))).toBe(false);
   });
 });
 
@@ -502,5 +524,161 @@ describe('exportWebPlayer: fallback media (F6-10)', () => {
     t.data.set(`${OUT}/fallback.mp4`, 'v');
     t.data.set(`${OUT}/other.txt`, 'x');
     expect((await exportWebPlayer(t.deps, info(), OUT)).problems.folder).toMatch(/not empty/);
+  });
+});
+
+describe('F6-R2: final-review fixes', () => {
+  const sha = (t: string) => createHash('sha256').update(t).digest('hex');
+
+  it('conc-3: each file is read once; an edit after the read does not split export.json from the content', async () => {
+    const s = setup();
+    const glsl = `${PROJECT}/default/acceleration.glsl`;
+    s.afterRead.set(glsl, () => s.data.set(glsl, 'vec3 acceleration() { edited }\n'));
+    const r = await exportWebPlayer(s.deps, info(), OUT);
+    expect(r.ok).toBe(true);
+    const written = s.data.get(`${OUT}/default/acceleration.glsl`)!;
+    const listed = manifestOf(s).files.find((f) => f.path === 'default/acceleration.glsl')!;
+    expect(listed.hash).toBe(sha(written));
+  });
+
+  it('conc-3: a copied (audio) file that changed since its hash stops the write', async () => {
+    const files = new Map([['/a', 'one']]);
+    const fs = {
+      copyFile: async (from: string, to: string) => void files.set(to, `${files.get(from)}!`),
+      info: async (p: string) => ({ hash: sha(files.get(p)!), bytes: files.get(p)!.length }),
+    };
+    await expect(
+      copyVerified(fs, '/a', '/b', { hash: sha('one'), bytes: 3 }, 'audio/a.wav'),
+    ).rejects.toThrow('audio/a.wav changed during the export');
+  });
+
+  it('conc-3: a shader table that moved before the write stops it (nothing written)', async () => {
+    const s = setup();
+    s.deps.shadersNow = async () => ({ table: {}, problems: [] });
+    const r = await exportWebPlayer(s.deps, info(), OUT);
+    expect(r.ok).toBe(false);
+    expect(r.problems.shaders.at(-1)!.message).toMatch(/project changed during the export/);
+    expect(s.tree(OUT)).toEqual([]);
+    s.deps.shadersNow = async () => info().shaders;
+    expect((await exportWebPlayer(s.deps, info(), OUT)).ok).toBe(true);
+  });
+
+  it('conc-4: a re-export stopped mid-way leaves a folder the next export accepts', async () => {
+    const s = setup();
+    await exportWebPlayer(s.deps, info(), OUT);
+    s.data.delete(`${PLAYER}/assets/index-1.js`);
+    s.data.set(`${PLAYER}/assets/index-2.js`, 'console.log(2)');
+    s.failRenameOn(`${OUT}/index.html`);
+    await expect(exportWebPlayer(s.deps, info(), OUT)).rejects.toThrow(/EBUSY/);
+    // the old index.html still has its files; every file in the folder is listed
+    expect(s.tree(OUT)).toContain('assets/index-1.js');
+    expect(s.tree(OUT)).toContain('assets/index-2.js');
+    const listed = manifestOf(s).files.map((f) => f.path);
+    for (const p of s.tree(OUT)) if (p !== 'export.json') expect(listed).toContain(p);
+    s.failRenameOn(null);
+    const r = await exportWebPlayer(s.deps, info(), OUT);
+    expect(r.problems.folder).toBeNull();
+    expect(r.ok).toBe(true);
+    expect(s.tree(OUT)).not.toContain('assets/index-1.js');
+    expect(manifestOf(s).files.map((f) => f.path)).not.toContain('assets/index-1.js');
+  });
+
+  it('conc-4: old files are deleted only after the new files are in', async () => {
+    const s = setup();
+    await exportWebPlayer(s.deps, info(), OUT);
+    s.data.delete(`${PLAYER}/assets/index-1.js`);
+    s.data.set(`${PLAYER}/assets/index-2.js`, 'console.log(2)');
+    s.log.length = 0;
+    await exportWebPlayer(s.deps, info(), OUT);
+    const unlinkAt = s.log.indexOf(`unlink ${OUT}/assets/index-1.js`);
+    const indexAt = s.log.findIndex((l) => l.endsWith(`-> ${OUT}/index.html`));
+    expect(unlinkAt).toBeGreaterThan(indexAt);
+    expect(s.log.findIndex((l) => l.endsWith(`-> ${OUT}/export.json`))).toBeLessThan(indexAt);
+  });
+
+  it('conc-5: a link in a previous export folder is a folder problem; nothing is written', async () => {
+    const s = setup();
+    await exportWebPlayer(s.deps, info(), OUT);
+    s.links.add(`${OUT}/assets/index-1.js`);
+    s.log.length = 0;
+    const r = await exportWebPlayer(s.deps, info(), OUT);
+    expect(r.problems.folder).toMatch(/assets\/index-1\.js, which is a link/);
+    expect(s.log).toEqual([]);
+  });
+
+  it("conc-6: the temp folder of a re-export is inside the target; a stopped run's is cleaned up", async () => {
+    const s = setup();
+    await exportWebPlayer(s.deps, info(), OUT);
+    s.data.set(`${OUT}/.rr-export.tmp/assets/old.js`, 'left by a killed run');
+    s.log.length = 0;
+    const r = await exportWebPlayer(s.deps, info(), OUT);
+    expect(r.ok).toBe(true);
+    expect(
+      s.log
+        .filter((l) => /^(write|copy) /.test(l))
+        .every((l) => l.includes(`${OUT}/.rr-export.tmp/`)),
+    ).toBe(true);
+    expect([...s.data.keys()].some((p) => p.includes('.rr-export'))).toBe(false);
+    // a new folder: a stale temp beside it is cleaned too
+    s.data.set('/vol7/out/.other.rr-export.tmp/x.js', 'stale');
+    expect((await exportWebPlayer(s.deps, info(), '/vol7/out/other')).ok).toBe(true);
+    expect(s.data.has('/vol7/out/.other.rr-export.tmp/x.js')).toBe(false);
+  });
+
+  it('conc-9: a project file at a generated path is refused, not silently kept', async () => {
+    const s = setup({ ...projectFiles(), [`${PROJECT}/shaders.json`]: 'void f() {}\n' });
+    s.deps.functionFiles = async () => ({ 'free-particles.acceleration': 'shaders.json' });
+    const r = await exportWebPlayer(s.deps, info(), null);
+    expect(r.problems.refused).toContainEqual(
+      expect.objectContaining({
+        path: 'shaders.json',
+        message: expect.stringMatching(/generated/),
+      }),
+    );
+    expect(r.ok).toBe(false);
+  });
+
+  it('conc-1: the folder check resolves the folder; a refusal is the folder problem', async () => {
+    const s = setup();
+    s.deps.checkDir = async () => ({
+      ok: false,
+      reason: 'The export folder is inside the project',
+    });
+    const r = await exportWebPlayer(s.deps, info(), '/vol7/link-to-project');
+    expect(r.problems.folder).toBe('The export folder is inside the project');
+    expect(s.log).toEqual([]);
+    s.deps.checkDir = async () => ({ ok: true, path: OUT });
+    const w = await exportWebPlayer(s.deps, info(), '/vol7/alias');
+    expect(w.ok).toBe(true);
+    expect(s.tree(OUT)).toContain('export.json');
+  });
+
+  it('spec-7: the decode memory of each audio file is in the report', () => {
+    const timelines = new Map([
+      [
+        'intro',
+        {
+          asset: {
+            tickResolution: 1000,
+            duration: 300_000,
+            audio: { file: 'audio/song.wav' },
+          } as unknown as TimelineAsset,
+        },
+      ],
+    ]);
+    expect(audioDecodeLines(['audio/song.wav', 'audio/unused.wav'], timelines)).toEqual([
+      'audio/song.wav: decoded into memory by the browser, at least 109.9 MB for the 300 s timeline (length × 48 kHz × 2 ch × 4 byte)',
+    ]);
+  });
+
+  it('spec-4: a dry run reports the folder problems for dir and writes nothing', async () => {
+    const s = setup();
+    s.deps.dryRun = true;
+    const r = await exportWebPlayer(s.deps, info(), OUT);
+    expect(r.ok).toBe(true);
+    expect(r.written).toBeNull();
+    expect(s.log).toEqual([]);
+    s.data.set(`${OUT}/photo.jpg`, 'mine');
+    expect((await exportWebPlayer(s.deps, info(), OUT)).problems.folder).toMatch(/not empty/);
   });
 });

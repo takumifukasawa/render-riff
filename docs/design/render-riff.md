@@ -34,6 +34,7 @@ ui-lab の Look bar の preset「Chosen 2026-12-15」（`apps/ui-lab/src/look/lo
 - [ui-design-research.md](../plans/active/ui-design-research.md) の 3 章の規則の値（高さ 24 px、角丸 4 px、14 px の見出し、青のアクセント）は 2026-12-15 の preset の選択より前のもの。値は [guidelines/tokens.md](guidelines/tokens.md) が新しい。
 - **操作の定義（修飾キー、ドラッグ、キーでの増減）は vernia-ui に揃え、食い違ったら vernia-ui を優先する**（ユーザー、2026-12-20）。見た目の値は上書きしてよく、vernia-ui に定義が無いところはガイドラインかこの文書で補う（[guidelines/README.md](guidelines/README.md)）。
 - これにより修飾キーは vernia-ui 0.1.0 の意味（Ctrl / Alt が最大 / 最小の刻み、Shift で今の速さに固定）にした（[guidelines/keys.md](guidelines/keys.md)）。ui-design-research.md の 2026-12-16 の決定ログ（Shift ×10 / Alt ×0.1、Control で倍率を固定）は置き換わった。
+- **VFX パネルの param の行は値 / bind / 式を `Segmented` でなく行の右端の固定幅のボタン + `Menu` で切り替える**（Q-G32 (a)、ユーザー 2026-12-22、決定 [0043](../decisions/0043-f4-effect-stacks.md)、`apps/desktop/src/renderer/src/vfx-stack/ParamRows.tsx`）。[guidelines/inputs.md](guidelines/inputs.md) の「2〜4 択は Segmented」の例外。理由: パネルは幅 280 px から使い、`Segmented` を並べると値の欄が 3 割狭くなる。
 
 ## 見て確かめる場所
 

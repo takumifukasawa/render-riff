@@ -1,6 +1,6 @@
-# G3 VFX スタックの UI — 下書き r2
+# G3 VFX スタックの UI
 
-下書き 2026-12-22（統括の依頼で設計役が作成）。[f4-node-graph.md](f4-node-graph.md) の G3 行、決定 [0043](../../decisions/0043-f4-effect-stacks.md) #11 / #12、G1c / G2a / G2a-2 / G2b の報告から。Q-G31〜Q-G34 は決まっていない。回答後に 0043 へ追記し、受け入れ条件とタスクを確定する。
+状態: 済み（G3-0〜G3-8、2026-12-22）。下書き 2026-12-22（統括の依頼で設計役が作成）。[f4-node-graph.md](f4-node-graph.md) の G3 行、決定 [0043](../../decisions/0043-f4-effect-stacks.md) #11 / #12、G1c / G2a / G2a-2 / G2b の報告から。Q-G31〜Q-G34 は 2026-12-22 にユーザーが決めた（全部 (a)。決定ログの末尾）。結果は 0043「G3 result」、境界は `docs/architecture.md` の「VFX stack panel」。
 
 r2 (Fable review、2026-12-22): 入口の file:line を全部コードと照らした（行は合っていた）。コードと違った記述を直した: vecN の param は無い、`params` の無い module には `set [.., 'params', name]` が通らない、live 値はエディターに届いていない、`vfx.blocks` はカスタム module の param を返さない、既定のレイアウトの入口。足した物: 出力側の apply の直列化と undo の失敗時の巻き戻し、出力ウィンドウが無い / 読み直されたときの動き、作り直しの失敗を `vfx.get` で返す、ドラッグのプレビューを出力側の `vfx.preview` にする、並べ替えを remove + insert にする、`enabled` と kills / trails の規則。質問は Q-G34（コードの置き場）を下書きで決め、live 値の上書きの規則に入れ替えた。タスクは G3-1 と G3-4 を分け、live 値を G3-7 にした。
 
@@ -28,7 +28,7 @@ r2 (Fable review、2026-12-22): 入口の file:line を全部コードと照ら�
 - **既定のレイアウト**: Production の右の列は `[inspector, settings, midi]`、幅 360 px（`R/shell/layouts.ts:57`）。保存済みのレイアウトに後から足すパネルは `MIGRATED_PANELS`（`layouts.ts:129`）。`CENTRE_PANELS`（`:203`）は中央のタブ用。
 - 組み込みエフェクトは `vfx.get` がプロジェクトへコピーしてから返す（`vfx-docs.ts:158`、Q-G1 (a)）。`vfx.create` の `from` は組み込みだけ（`R/api/output/vfx.ts:140`）。
 
-## 受け入れ条件（Q の回答で確定する）
+## 受け入れ条件（2026-12-22 に確定）
 
 - vitest: UI の 1 操作（オン / オフ、追加、削除、並べ替え、param の確定、モードの切り替え）が `vfx.apply` 1 回を作り、undo 1 回で元の文書に戻る。エラー文字列から module / param / 式の列を取り出せる。`enabled: false` の module は呼び出しが生成 WGSL から消え、他の param の slot は動かない。重なった 2 つの apply の後で、ファイルの文字列と文書が同じになる。
 - e2e（`vfx-stack-ui.spec.ts`、`E2E_ONLY_SPECS=1 bash apps/desktop/e2e/run-check.sh` で単独）: パネルで module の追加・並べ替え・param の変更をすると出力のレーンの revision が上がり、描画が変わる。Mod+Z で戻る。壊れた式は param の行にエラーが出て、出力は前の見た目のまま。
@@ -204,7 +204,7 @@ Q-G33 (a) 推奨                       (b)                               (c)
  （• = live が違う。title に値）  （左: file、右: live）              （選択中は live を編集、↧ で file へ）
 ```
 
-## タスク（Q の回答後に確定。入口は 2026-12-22 に r2 で確認）
+## タスク（2026-12-22 に確定。入口は r2 で確認）
 
 | ID | 内容 | 受け入れ条件 | 入口 | 依存 |
 |---|---|---|---|---|
@@ -218,7 +218,7 @@ Q-G33 (a) 推奨                       (b)                               (c)
 | G3-5 | **済み（2026-12-22）。`vfx-stack/commands.ts` / `commands-panel.ts`（focus は `[data-slot="vfx-stack"]` の中で文字の欄の外、選択行 = focus のある `.rr-vfx-module`、パネルの root は `tabIndex=-1`）。キーは Mod+Z / Mod+Shift+Z / Alt+↑↓ / Delete・Backspace / Mod+D / Space。Space は focus がボタン・switch のときは本人のクリックに任せる。API には focus も選択行も無いので行のコマンドは API では使えない（`vfx.apply` を使う）。** コマンドとキー: `vfx.undo` / `redo` / `moveUp` / `moveDown` / `remove` / `duplicate` / `toggleEnabled`、`scope: 'vfx'`、focus の判定、シーンのコマンドをパネルの中で無効に | vitest: keymap の表、focus の外では無効でシーンの undo が効く、文字の欄の中では無効 | `R/commands/keymap.ts:40` / `:65`、`R/timeline/commands-panel.ts:25` / `:37`、`R/timeline/commands.ts:626`、`R/hierarchy/scene-edit-commands.ts:84` | G3-4a |
 | G3-6 | **済み（2026-12-22）。`inspector/ParticlesRows.tsx`（Effect の Select = `setEntityValue` 1 回、一覧が無い間は Readout、Edit effect。Inspector 用の `vfx.list` は表示中だけ）、`vfx-stack/effect-actions.ts` / `page-actions.ts` / `NameDialog.tsx`。Open file はエフェクトファイルを Project パネルの reveal（`files.reveal`）でファイルマネージャーに出す（Code パネルは関数しか開けないため）** Inspector と module ファイル: Particles セクションの Effect の Select と「Edit effect」、コードのボタンで関数を開く、「New custom module…」のファイル作成、「Duplicate as…」 | vitest: Select がシーンの op を 1 つ作る、新しい module ファイルが関数の一覧に出る | `R/inspector/EntityRows.tsx:1353`、`R/render-graph-view/RenderGraphPanel.tsx:42`、`R/editor/functions/app-functions.ts:102`、`packages/features/src/slots.ts:50` | G3-4a |
 | G3-7 | **済み（2026-12-22）。要求 `vfx.live {name}` → `{lanes: {<entity>: {decls, values}}}`（`host/engine-service/vfx-live.ts`。値は hold の下の値 `liveParamValue`、throttle は除く）。エディターは `vfx-stack/live.ts` の 1 つの store を VFX パネルと Inspector で共有し、HUD の同じ tick を 1 回だけ数え、エフェクトごとに要求を 1 本にする。`vfx.changed` でそのエフェクトの値を捨て、前に送った要求の答えも捨てる。パネルの点は値の欄の左の固定幅の列で、点そのものが Menu（「Write live value to file」= apply 1 回）。Inspector の行は `PARTICLES_LIVE_ROW`（`EntityRow` が行で包まない）。あわせて `addModule` は index なしなら kills の module の前に入れ、エラーの帯は `vfx/<name>.vfx.json: ` を外して出す** live 値（Q-G33 が (d) なら G3 から外す）: 要求 `vfx.live`、表示中だけの 2 Hz の取得、パネルの点と「Write live value to file」、Inspector の live 値の行 | vitest: 非表示・particles 以外の選択で要求しない、点が出る条件、書き込みが apply 1 回 | `R/host/protocol.ts:300`、`R/render-graph-view/store.ts:157`、`R/inspector/ParamRow.tsx`、`R/inspector/EntityRows.tsx:1353` | G3-4b、G3-6、Q-G33 |
-| G3-8 | e2e `vfx-stack-ui.spec.ts`、`apps/desktop/e2e/areas.json`（`:411` の並び）、docs（architecture.md、0043 の追記、f4-node-graph.md の G3 行） | 上の受け入れ条件の e2e。`harness check --task G3-8` | `apps/desktop/e2e/vfx-api.spec.ts`、`apps/desktop/e2e/inspector.spec.ts` | 他の全部 |
+| G3-8 | **済み（2026-12-22）。`apps/desktop/e2e/vfx-stack-ui.spec.ts`（1 本の実アプリ: パネルの param・Alt+↓ の並べ替え・追加で revision が上がりレーンが新しいエフェクトを走らせる、Mod+Z で戻る / 壊れた式は行と帯にエラー、revision とレーンはそのまま / `vfx.apply`（API）が 1 秒以内にパネルに出てパネルの Mod+Z で戻る / ドラッグ中は revision が変わらず Esc で全レーンの live 値がドラッグ前に戻る / live の点と Write live value to file が apply 1 回）。areas.json に登録。docs: architecture.md「VFX stack panel」、0043「G3 result」、inputs.md の例外、f4-node-graph.md の G3 行** e2e `vfx-stack-ui.spec.ts`、`apps/desktop/e2e/areas.json`（`:411` の並び）、docs（architecture.md、0043 の追記、f4-node-graph.md の G3 行） | 上の受け入れ条件の e2e。`harness check --task G3-8` | `apps/desktop/e2e/vfx-api.spec.ts`、`apps/desktop/e2e/inspector.spec.ts` | 他の全部 |
 
 ### 並列の波
 

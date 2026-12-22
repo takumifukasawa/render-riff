@@ -1,7 +1,8 @@
 /**
  * Main's handlers of `export.check` / `export.run` (F6-8): ask the editor window what only the
  * windows know (internal `export.gather`), then run the export (main/export/write.ts) on the
- * project folder. `dir` follows the folder rules of the writer (0021 D: the same as the menu's).
+ * project folder. `dir` follows the folder rules of the writer (0021 D: the same as the menu's,
+ * including the picker's real-path check, which the host runs for every folder).
  * Plain Node, no Electron.
  */
 import { EXPORT_GATHER_TIMEOUT_MS, EXPORT_INTERNAL } from '../../shared/api/methods-export';
@@ -11,21 +12,32 @@ import {
   type ExportReport,
   type ExportWindowInfo,
 } from '../../shared/export/report';
+import type { ExportShaders } from '../../shared/export/shader-table';
 import { registerMainApiHandler, type ApiRouter } from './router';
 
 export type ExportHandlerDeps = {
-  /** The report; with `dir` the folder is written when nothing stops it. */
-  run: (info: ExportWindowInfo, dir: string | null) => Promise<ExportReport>;
+  /**
+   * The report; with `dir` the folder is written when nothing stops it. `shadersNow` asks the
+   * editor for the output's shader table again right before the write (F6-R2).
+   */
+  run: (
+    info: ExportWindowInfo,
+    dir: string | null,
+    opts?: { shadersNow?: () => Promise<ExportShaders> },
+  ) => Promise<ExportReport>;
 };
 
 export function registerExportHandlers(r: ApiRouter, deps: ExportHandlerDeps): void {
   // open: the editor opens the Stage 3 view itself and waits for its compiles (F6-11); only
   // `export.run` does (`export.check` changes nothing in the app and reports "will open")
-  const gather = async (open: boolean): Promise<ExportWindowInfo> => {
+  // each run holds the Stage 3 view under its own lease: a run that fails or never opened it
+  // cannot close it under another run (F6-R2)
+  let leases = 0;
+  const gather = async (open: boolean, lease?: string): Promise<ExportWindowInfo> => {
     const info = await r.callWindow(
       'editor',
       EXPORT_INTERNAL.gather,
-      { open },
+      lease === undefined ? { open } : { open, lease },
       EXPORT_GATHER_TIMEOUT_MS,
     );
     if (!isExportWindowInfo(info))
@@ -33,16 +45,18 @@ export function registerExportHandlers(r: ApiRouter, deps: ExportHandlerDeps): v
     return info;
   };
   const run = async (dir: string | null): Promise<ExportReport> => {
+    const lease = dir === null ? undefined : `api-${++leases}`;
     try {
-      const info = await gather(dir !== null);
-      return await deps.run(info, dir);
+      const info = await gather(dir !== null, lease);
+      if (dir === null) return await deps.run(info, null);
+      return await deps.run(info, dir, { shadersNow: async () => (await gather(false)).shaders });
     } catch (e) {
       if (e instanceof Error && 'apiError' in e) throw e;
       throw createApiError('internal', e instanceof Error ? e.message : String(e));
     } finally {
-      if (dir !== null)
+      if (lease !== undefined)
         await r
-          .callWindow('editor', EXPORT_INTERNAL.release, {}, EXPORT_GATHER_TIMEOUT_MS)
+          .callWindow('editor', EXPORT_INTERNAL.release, { lease }, EXPORT_GATHER_TIMEOUT_MS)
           .catch(() => undefined);
     }
   };

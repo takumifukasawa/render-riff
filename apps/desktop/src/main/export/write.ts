@@ -12,9 +12,21 @@
  * Folder rules (plan "書き出し先のフォルダの安全"): never inside the project or the app data
  * folder; only a missing / empty folder or one holding a previous `export.json`; of a previous
  * export only the files its `export.json` lists are deleted, one by one (no recursive delete).
- * Everything is first written to a temp folder beside the target; a new target is that folder
- * renamed, an existing one gets the files moved in one by one, `export.json` last. A problem
+ * Everything is first written to a temp folder: a new target's is beside it
+ * (`.<name>.rr-export.tmp`) and is renamed into place; an existing target's is inside it
+ * (`.rr-export.tmp`, same volume, so no cross-device rename) and its files are moved in one by
+ * one. A temp folder a stopped run left behind is emptied file by file on the next run. A problem
  * stops the export before anything is touched.
+ *
+ * Re-export (F6-R2): a transitional `export.json` listing the old and the new files goes in first,
+ * then the new files, then the old files the new export lacks are deleted, then the final
+ * `export.json`. A run stopped anywhere leaves a folder the next export accepts (every file in it
+ * is listed) and the old `index.html` keeps its files until the new one is in.
+ *
+ * Every file is read once (F6-R2): the hash in `export.json` is of the bytes that are written.
+ * Audio is copied (it can be large) and the copy is hashed again; a mismatch stops the write.
+ * Links are never followed in the target: a link in it is a folder problem, and each folder and
+ * file is checked again right before a move.
  */
 import { createHash } from 'node:crypto';
 import { basename, dirname, join, posix } from 'node:path';
@@ -35,7 +47,7 @@ import {
   type FileInfo,
 } from '../../shared/export/manifest';
 import type { ExportReport, ExportWindowInfo } from '../../shared/export/report';
-import { EXPORT_SHADERS_FILE } from '../../shared/export/shader-table';
+import { EXPORT_SHADERS_FILE, type ExportShaders } from '../../shared/export/shader-table';
 import type { FunctionFiles } from '../../shared/function-files';
 import { SCRIPTS_DIR, type ScriptModulesInfo } from '../../shared/scripts';
 import { findFallback, withoutFallback } from './fallback';
@@ -49,9 +61,14 @@ export type ExportFs = {
    */
   listFiles(dir: string, project: boolean): Promise<string[] | null>;
   readText(path: string): Promise<string>;
+  /** The whole file (read once: hashed and written from the same bytes). */
+  readBytes(path: string): Promise<Uint8Array>;
   /** sha256 (hex) and size of a file. */
   info(path: string): Promise<FileInfo>;
   writeFile(path: string, text: string): Promise<void>;
+  writeBytes(path: string, bytes: Uint8Array): Promise<void>;
+  /** `path` itself is a symbolic link (lstat; false when missing). */
+  isLink(path: string): Promise<boolean>;
   copyFile(from: string, to: string): Promise<void>;
   /** Creates `path` and its missing parents. */
   mkdir(path: string): Promise<void>;
@@ -72,13 +89,32 @@ export type ExportDeps = {
   functionFiles: () => Promise<FunctionFiles>;
   /** The modules the project's scripts may import (null: the scripts were never loaded). */
   modules: () => ScriptModulesInfo | null;
-  /** A name part unique per run (the temp folder). */
-  tag?: () => string;
+  /**
+   * The folder check of the picker (export-target.ts: real path, name, project / app data,
+   * empty or previous export); the resolved path is written to. Omitted: the lexical check only.
+   */
+  checkDir?: (dir: string) => Promise<{ ok: true; path: string } | { ok: false; reason: string }>;
+  /**
+   * The output's shader table now, asked right before the write: a table that moved since `info`
+   * means the project changed during the export (shaders.json would not match the files).
+   */
+  shadersNow?: () => Promise<ExportShaders>;
+  /** The report for `dir` (its folder problems included) without writing (the menu's confirm step). */
+  dryRun?: boolean;
 };
 
 type Out = { path: string; kind: ExportFileKind; hash: string; bytes: number } & (
-  { from: string } | { text: string }
+  { from: string } | { text: string } | { data: Uint8Array }
 );
+
+/** The temp folder inside an existing export folder (hidden; never listed in export.json). */
+export const EXPORT_TMP_NAME = '.rr-export.tmp';
+/** The temp folder beside a new export folder. */
+export const exportTmpBeside = (dir: string): string =>
+  join(dirname(dir), `.${basename(dir)}.rr-export.tmp`);
+/** A listing without the temp folder of a stopped run. */
+export const withoutExportTmp = (files: readonly string[]): string[] =>
+  files.filter((p) => p !== EXPORT_TMP_NAME && !p.startsWith(`${EXPORT_TMP_NAME}/`));
 
 const TIMELINE_RE = /^timelines\/(.+)\.timeline\.json$/;
 const TEXT_KINDS: readonly ExportFileKind[] = ['scene', 'timeline', 'effect', 'glsl', 'sdf-map'];
@@ -92,6 +128,52 @@ const textInfo = (text: string): FileInfo => ({
   hash: createHash('sha256').update(text, 'utf8').digest('hex'),
   bytes: Buffer.byteLength(text, 'utf8'),
 });
+const bytesInfo = (data: Uint8Array): FileInfo => ({
+  hash: createHash('sha256').update(data).digest('hex'),
+  bytes: data.byteLength,
+});
+const utf8 = new TextDecoder();
+
+/** Audio decodes to 32-bit float stereo at 48 kHz in the browser (plan "容量と読み込み時間の目標"). */
+export const AUDIO_DECODE_BYTES_PER_SECOND = 48000 * 2 * 4;
+
+/**
+ * F6-R2 (plan "容量と読み込み時間の目標"): the decode memory of each exported audio file,
+ * length × 48 kHz × 2 ch × 4 byte. The length is that of the longest timeline playing it (the
+ * player decodes the whole file, so a longer file takes more).
+ */
+export function audioDecodeLines(
+  audio: readonly string[],
+  timelines: ReadonlyMap<string, { asset: TimelineAsset }>,
+): string[] {
+  const out: string[] = [];
+  for (const path of audio) {
+    let seconds = 0;
+    for (const t of timelines.values())
+      if (t.asset.audio?.file === path && t.asset.tickResolution > 0)
+        seconds = Math.max(seconds, t.asset.duration / t.asset.tickResolution);
+    if (seconds <= 0) continue;
+    const mb = (seconds * AUDIO_DECODE_BYTES_PER_SECOND) / MB;
+    out.push(
+      `${path}: decoded into memory by the browser, at least ${mb.toFixed(1)} MB for the ${Math.round(seconds)} s timeline (length × 48 kHz × 2 ch × 4 byte)`,
+    );
+  }
+  return out;
+}
+
+/** Copies a large file and hashes the copy: a file changed since it was hashed stops the export. */
+export async function copyVerified(
+  fs: Pick<ExportFs, 'copyFile' | 'info'>,
+  from: string,
+  to: string,
+  expect: FileInfo,
+  path: string,
+): Promise<void> {
+  await fs.copyFile(from, to);
+  const got = await fs.info(to);
+  if (got.hash !== expect.hash || got.bytes !== expect.bytes)
+    throw new Error(`${path} changed during the export; run the export again`);
+}
 
 const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -192,13 +274,21 @@ export async function exportWebPlayer(
   }
   const listed = (await fs.listFiles(projectDir, true)) ?? [];
   const project = new Set(listed);
+  /** Each project file is read once: what is parsed, hashed and written are the same bytes. */
+  const read = new Map<string, Uint8Array>();
+  const readOnce = async (path: string): Promise<Uint8Array> => {
+    let b = read.get(path);
+    if (b === undefined) read.set(path, (b = await fs.readBytes(src(path))));
+    return b;
+  };
+  const readTextOnce = async (path: string): Promise<string> => utf8.decode(await readOnce(path));
 
   // ---- scene and timelines ----------------------------------------------------------------
   const scenePath = `scenes/${info.scene}.scene.json`;
   let scene: Scene | null = null;
   if (!project.has(scenePath)) report.problems.scene.push(`${scenePath}: not found in the project`);
   else {
-    const r = parseSceneFile(await fs.readText(src(scenePath)), {}, scenePath);
+    const r = parseSceneFile(await readTextOnce(scenePath), {}, scenePath);
     if (!r.ok) report.problems.scene.push(r.problem);
     else if (r.migratedFrom !== undefined)
       report.problems.scene.push(
@@ -213,8 +303,8 @@ export async function exportWebPlayer(
   for (const path of listed) {
     const name = TIMELINE_RE.exec(path)?.[1];
     if (name === undefined || name.includes('/')) continue;
-    const t = parseTimelineFile(await fs.readText(src(path)), path);
-    if (t.ok) timelines.set(name, { ...(await fs.info(src(path))), asset: t.timeline });
+    const t = parseTimelineFile(await readTextOnce(path), path);
+    if (t.ok) timelines.set(name, { ...bytesInfo(await readOnce(path)), asset: t.timeline });
     else badTimelines.set(path, t.errors.map((e) => e.message).join('; '));
   }
 
@@ -224,7 +314,7 @@ export async function exportWebPlayer(
   const builtinEffects = new Set(
     info.settings.effects.filter((e) => !project.has(e.path)).map((e) => e.id),
   );
-  const sceneInfo = await fs.info(src(scenePath));
+  const sceneInfo = bytesInfo(await readOnce(scenePath));
   const input = (projectFiles: ReadonlyMap<string, FileInfo>, texts: ReadonlyMap<string, string>) =>
     buildExportManifest({
       profile: WEBGPU_PLAYER_PROFILE.id,
@@ -244,8 +334,10 @@ export async function exportWebPlayer(
     (e) => project.has(e.path) && !first.entries.some((x) => x.path === e.path),
   );
   for (const e of first.entries) {
-    infos.set(e.path, await fs.info(src(e.path)));
-    if (TEXT_KINDS.includes(e.kind)) texts.set(e.path, await fs.readText(src(e.path)));
+    // audio can be large: hashed here, copied and hashed again at the write (copyVerified)
+    if (e.kind === 'audio') infos.set(e.path, await fs.info(src(e.path)));
+    else infos.set(e.path, bytesInfo(await readOnce(e.path)));
+    if (TEXT_KINDS.includes(e.kind)) texts.set(e.path, await readTextOnce(e.path));
   }
   const manifest = input(infos, texts);
   report.problems.missing = manifest.missing.map((m) =>
@@ -254,18 +346,23 @@ export async function exportWebPlayer(
   report.problems.refused = [...manifest.refused];
   report.notes = [...manifest.notes].sort();
 
-  const outs: Out[] = manifest.entries.map((e) => ({
-    path: e.path,
-    kind: e.kind,
-    hash: e.hash,
-    bytes: e.bytes,
-    from: src(e.path),
-  }));
+  const outs: Out[] = [];
+  for (const e of manifest.entries) {
+    const base = { path: e.path, kind: e.kind, hash: e.hash, bytes: e.bytes };
+    if (e.kind === 'audio') outs.push({ ...base, from: src(e.path) });
+    else {
+      const data = await readOnce(e.path);
+      outs.push({ ...base, ...bytesInfo(data), data });
+    }
+  }
   const taken = new Set(outs.map((o) => o.path));
   const refuse = (p: ExportProblem) => report.problems.refused.push(p);
   /** A generated text: scanned for secrets and for this machine's folders before it is kept. */
   const addText = (path: string, kind: ExportFileKind, text: string, element: string): void => {
-    if (taken.has(path)) return;
+    if (taken.has(path)) {
+      refuse({ element, path, message: 'a project file has the path of this generated file' });
+      return;
+    }
     const secrets = secretsIn(text);
     for (const s of secrets) refuse({ element, path, message: `contains a secret (${s})` });
     const local = [deps.projectDir, deps.userDataDir].some((d) => d !== '' && text.includes(d));
@@ -283,18 +380,14 @@ export async function exportWebPlayer(
       effectTexts.set(e.id, e.text);
       addText(e.path, 'effect', e.text, `effect ${e.id}`);
     } else {
-      const text = texts.get(e.path) ?? (await fs.readText(src(e.path)));
+      const text = texts.get(e.path) ?? (await readTextOnce(e.path));
       effectTexts.set(e.id, text);
       if (!effectCopies.includes(e)) continue;
       for (const s of secretsIn(text))
         refuse({ element: `effect ${e.id}`, path: e.path, message: `contains a secret (${s})` });
       taken.add(e.path);
-      outs.push({
-        path: e.path,
-        kind: 'effect',
-        ...(await fs.info(src(e.path))),
-        from: src(e.path),
-      });
+      const data = await readOnce(e.path);
+      outs.push({ path: e.path, kind: 'effect', ...bytesInfo(data), data });
     }
   }
   for (const f of info.settings.functions) {
@@ -306,7 +399,7 @@ export async function exportWebPlayer(
   // the custom module files the exported effect files name (`vfx/<name>.glsl`, read by the player)
   const effectFiles = new Map<string, string>(effectTexts);
   for (const o of outs)
-    if (o.kind === 'effect' && 'from' in o && texts.has(o.path))
+    if (o.kind === 'effect' && 'data' in o && texts.has(o.path))
       effectFiles.set(o.path, texts.get(o.path)!);
   for (const [effect, text] of effectFiles)
     for (const file of effectModuleRefs(text)?.files ?? []) {
@@ -318,11 +411,11 @@ export async function exportWebPlayer(
         );
         continue;
       }
-      const body = await fs.readText(src(path));
-      for (const sec of secretsIn(body))
+      const data = await readOnce(path);
+      for (const sec of secretsIn(utf8.decode(data)))
         refuse({ element: `effect ${effect}`, path, message: `contains a secret (${sec})` });
       taken.add(path);
-      outs.push({ path, kind: 'glsl', ...(await fs.info(src(path))), from: src(path) });
+      outs.push({ path, kind: 'glsl', ...bytesInfo(data), data });
     }
 
   // ---- shaders ---------------------------------------------------------------------------------
@@ -371,8 +464,7 @@ export async function exportWebPlayer(
     .filter((p) => p.startsWith(`${SCRIPTS_DIR}/`) && exportedScriptPath(p) !== null)
     .sort();
   const scriptSources: { path: string; source: string }[] = [];
-  for (const path of scriptPaths)
-    scriptSources.push({ path, source: await fs.readText(src(path)) });
+  for (const path of scriptPaths) scriptSources.push({ path, source: await readTextOnce(path) });
   const modules = deps.modules();
   if (scriptSources.length > 0 && modules === null)
     report.problems.scripts.push({
@@ -406,9 +498,9 @@ export async function exportWebPlayer(
         report.problems.player.push(`the project's ${p} collides with a file of the player`);
         continue;
       }
-      const from = join(deps.playerDir, ...p.split('/'));
+      const data = await fs.readBytes(join(deps.playerDir, ...p.split('/')));
       taken.add(p);
-      outs.push({ path: p, kind: 'player', ...(await fs.info(from)), from });
+      outs.push({ path: p, kind: 'player', ...bytesInfo(data), data });
     }
 
   // ---- fit, sizes, warnings --------------------------------------------------------------------
@@ -447,6 +539,12 @@ export async function exportWebPlayer(
     if (a.bytes > EXPORT_AUDIO_FILE_WARN_BYTES)
       report.warnings.push(`${a.path}: ${mb(a.bytes)}, above the 100 MB a static host may refuse`);
   }
+  report.warnings.push(
+    ...audioDecodeLines(
+      audio.map((a) => a.path),
+      timelines,
+    ),
+  );
   if (report.size.dataBytes > EXPORT_DATA_WARN_BYTES)
     report.warnings.push(
       `the scene data (scene, timelines, shaders, scripts) is ${mb(report.size.dataBytes)}, above the 1 MB target`,
@@ -458,19 +556,37 @@ export async function exportWebPlayer(
   );
 
   // ---- the folder ------------------------------------------------------------------------------
+  /** Where the files go: `dir`, or its real path when the folder check resolves it. */
+  let target = dir;
   let existing: string[] | null = null;
   let deleteFiles: string[] = [];
+  let previousFiles: { path?: unknown }[] = [];
   if (dir !== null) {
-    report.problems.folder = checkExportFolder(dir, {
-      projectDir: deps.projectDir,
-      userDataDir: deps.userDataDir,
-    });
+    if (deps.checkDir) {
+      const c = await deps.checkDir(dir);
+      if (!c.ok) report.problems.folder = c.reason;
+      else target = c.path;
+    }
+    if (report.problems.folder === null)
+      report.problems.folder = checkExportFolder(target!, {
+        projectDir: deps.projectDir,
+        userDataDir: deps.userDataDir,
+      });
     if (report.problems.folder === null) {
-      existing = await fs.listFiles(dir, false);
+      const listedDir = await fs.listFiles(target!, false);
+      existing = listedDir === null ? null : withoutExportTmp(listedDir);
+      // a link would be written through (to a place outside the folder): never followed
+      for (const p of existing ?? [])
+        if (await fs.isLink(join(target!, ...p.split('/')))) {
+          report.problems.folder = `the folder has ${p}, which is a link (the export never writes through links)`;
+          break;
+        }
+    }
+    if (report.problems.folder === null) {
       let previous: { files?: { path?: unknown }[] } | null = null;
       if (existing?.includes(EXPORT_MANIFEST_FILE))
         try {
-          const raw = JSON.parse(await fs.readText(join(dir, EXPORT_MANIFEST_FILE))) as unknown;
+          const raw = JSON.parse(await fs.readText(join(target!, EXPORT_MANIFEST_FILE))) as unknown;
           const ok =
             typeof raw === 'object' &&
             raw !== null &&
@@ -482,6 +598,7 @@ export async function exportWebPlayer(
         } catch {
           previous = null;
         }
+      previousFiles = previous?.files ?? [];
       const plan = planExportWrite(withoutFallback(existing ?? []), previous);
       if (!plan.ok) report.problems.folder = plan.reason;
       else {
@@ -500,7 +617,21 @@ export async function exportWebPlayer(
   const fallback = existing === null ? null : findFallback(existing);
 
   report.ok = !stopped(report);
-  if (dir === null || !report.ok) return report;
+  if (dir === null || target === null || !report.ok || deps.dryRun) return report;
+
+  // the shader table must not have moved while the files were read (shaders.json and the GLSL
+  // would come from different states of the project)
+  if (deps.shadersNow) {
+    const keys = (t: ExportShaders) => Object.keys(t.table).sort().join('\n');
+    if (keys(await deps.shadersNow()) !== keys(info.shaders)) {
+      report.problems.shaders.push({
+        element: 'the output',
+        message: 'the project changed during the export (the shader table moved); run it again',
+      });
+      report.ok = false;
+      return report;
+    }
+  }
 
   // ---- write -----------------------------------------------------------------------------------
   const json: ExportJson = {
@@ -513,50 +644,101 @@ export async function exportWebPlayer(
     scripts: scriptPaths,
     ...(fallback !== null ? { fallback } : {}),
   };
-  const tag = deps.tag?.() ?? `${process.pid}-${Date.now().toString(36)}`;
-  const tmp = join(dirname(dir), `.${basename(dir)}.rr-export-${tag}.tmp`);
-  if ((await fs.listFiles(tmp, false)) !== null)
-    throw new Error(`the temp folder ${basename(tmp)} already exists beside the export folder`);
+  const into = target;
+  const tmp = existing === null ? exportTmpBeside(into) : join(into, EXPORT_TMP_NAME);
   const madeDirs = new Set<string>();
   const wrote: string[] = [];
-  const mkdirIn = async (root: string, rel: string): Promise<void> => {
+  /** Refuses a link at `rel` or any of its folders under `root` (checked right before a move). */
+  const noLink = async (root: string, rel: string): Promise<void> => {
+    const parts = rel.split('/');
+    for (let i = 1; i <= parts.length; i++) {
+      const at = parts.slice(0, i).join('/');
+      if (await fs.isLink(join(root, ...parts.slice(0, i))))
+        throw new Error(
+          `${at} in the export folder is a link; the export never writes through links`,
+        );
+    }
+  };
+  const mkdirIn = async (root: string, rel: string, track: boolean): Promise<void> => {
     const parts = posix.dirname(rel) === '.' ? [] : posix.dirname(rel).split('/');
-    for (let i = 1; i <= parts.length; i++) madeDirs.add(parts.slice(0, i).join('/'));
+    if (track) for (let i = 1; i <= parts.length; i++) madeDirs.add(parts.slice(0, i).join('/'));
     await fs.mkdir(join(root, ...parts));
   };
-  const all = [...outs.map((o) => o.path), EXPORT_MANIFEST_FILE];
-  /** Removes what this run put under `tmp`: files one by one, then the (empty) folders. */
-  const removeTmp = async (): Promise<void> => {
-    for (const p of wrote) await fs.unlink(join(tmp, ...p.split('/'))).catch(() => {});
-    const dirs = [...madeDirs].sort((a, b) => b.split('/').length - a.split('/').length);
-    for (const d of dirs) await fs.rmdir(join(tmp, ...d.split('/'))).catch(() => {});
+  /** Empties a temp folder file by file (a stopped run's, or this run's on a failure). */
+  const emptyTmp = async (files: readonly string[], dirs: Iterable<string>): Promise<void> => {
+    for (const p of files) await fs.unlink(join(tmp, ...p.split('/'))).catch(() => {});
+    const sorted = [...dirs].sort((a, b) => b.split('/').length - a.split('/').length);
+    for (const d of sorted) await fs.rmdir(join(tmp, ...d.split('/'))).catch(() => {});
     await fs.rmdir(tmp).catch(() => {});
   };
+  const removeTmp = () => emptyTmp(wrote, madeDirs);
+  const TRANSITIONAL = 'export.transitional.json';
+  const all = [...outs.map((o) => o.path), EXPORT_MANIFEST_FILE];
   try {
+    // a temp folder a stopped run left: emptied file by file (never a recursive delete)
+    if (await fs.isLink(tmp)) throw new Error(`${basename(tmp)} is a link`);
+    const stale = await fs.listFiles(tmp, false);
+    if (stale !== null) {
+      const dirs = new Set<string>();
+      for (const p of stale)
+        for (let d = posix.dirname(p); d !== '.'; d = posix.dirname(d)) dirs.add(d);
+      await emptyTmp(stale, dirs);
+      if ((await fs.listFiles(tmp, false)) !== null)
+        throw new Error(
+          `the temp folder ${basename(tmp)} of a stopped export could not be removed`,
+        );
+    }
     await fs.mkdir(tmp);
     for (const o of outs) {
-      await mkdirIn(tmp, o.path);
+      await mkdirIn(tmp, o.path, true);
       const to = join(tmp, ...o.path.split('/'));
       wrote.push(o.path);
-      if ('from' in o) await fs.copyFile(o.from, to);
+      if ('from' in o) await copyVerified(fs, o.from, to, o, o.path);
+      else if ('data' in o) await fs.writeBytes(to, o.data);
       else await fs.writeFile(to, o.text);
     }
     wrote.push(EXPORT_MANIFEST_FILE);
     await fs.writeFile(join(tmp, EXPORT_MANIFEST_FILE), serializeExportJson(json));
     if (existing === null) {
-      await fs.mkdir(dirname(dir));
-      await fs.rename(tmp, dir);
+      await fs.mkdir(dirname(into));
+      await fs.rename(tmp, into);
     } else {
-      // the previous export's files that the new one does not have go first (its export.json
-      // still lists them, so a stop here leaves a folder the next export accepts)
-      for (const p of deleteFiles)
-        if (!taken.has(p) && p !== EXPORT_MANIFEST_FILE)
-          await fs.unlink(join(dir, ...p.split('/')));
+      const move = async (from: string, rel: string): Promise<void> => {
+        await noLink(into, rel);
+        await mkdirIn(into, rel, false);
+        await fs.rename(join(tmp, ...from.split('/')), join(into, ...rel.split('/')));
+      };
+      // 1. a transitional export.json listing the old and the new files: a run stopped from here
+      //    on leaves a folder whose every file is listed (the next export accepts it)
+      const newPaths = new Set(all);
+      const oldOnly = previousFiles.filter(
+        (f): f is ExportJson['files'][number] =>
+          typeof f.path === 'string' &&
+          relativePathProblem(f.path) === null &&
+          !newPaths.has(f.path),
+      );
+      wrote.push(TRANSITIONAL);
+      await fs.writeFile(
+        join(tmp, TRANSITIONAL),
+        serializeExportJson({ ...json, files: [...json.files, ...oldOnly] }),
+      );
+      await move(TRANSITIONAL, EXPORT_MANIFEST_FILE);
+      wrote.splice(wrote.indexOf(TRANSITIONAL), 1);
+      // 2. the new files (the old index.html keeps its files until the new one is in)
       for (const p of all) {
-        await mkdirIn(dir, p);
-        await fs.rename(join(tmp, ...p.split('/')), join(dir, ...p.split('/')));
+        if (p === EXPORT_MANIFEST_FILE) continue;
+        await move(p, p);
         wrote.splice(wrote.indexOf(p), 1);
       }
+      // 3. the previous export's files that the new one does not have
+      for (const p of deleteFiles)
+        if (!newPaths.has(p)) {
+          await noLink(into, p);
+          await fs.unlink(join(into, ...p.split('/')));
+        }
+      // 4. the final export.json
+      await move(EXPORT_MANIFEST_FILE, EXPORT_MANIFEST_FILE);
+      wrote.splice(wrote.indexOf(EXPORT_MANIFEST_FILE), 1);
       await removeTmp();
     }
   } catch (e) {

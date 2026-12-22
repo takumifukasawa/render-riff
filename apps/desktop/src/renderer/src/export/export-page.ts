@@ -9,6 +9,7 @@ import { pageProjectDialogs, requestFolder } from '../projects/project-dialogs';
 import { flushEditorScene, getEditorScene } from '../scene/scene-boot';
 import { flushEditorTimelines } from '../timeline/docs-boot';
 import { gatherExportInfo, type ExportCommandDeps } from './export-commands';
+import { pageExportConfirm, requestExportConfirm } from './export-confirm';
 import { createExportView } from './export-view';
 import type { ExportWindowInfo } from '../../../shared/export/report';
 
@@ -22,10 +23,13 @@ const exportView = createExportView({
   log: (level, message) => appendConsoleLog(getConsoleLog(), { level, source: 'file', message }),
 });
 
-/** `open`: open the Stage 3 view when closed and wait for its compiles (call `releasePageExportView` after). */
-export const gatherPageExportInfo = (open = true): Promise<ExportWindowInfo> =>
+/**
+ * `lease`: hold the Stage 3 view under it, opening it when closed and waiting for its compiles
+ * (call `releasePageExportView(lease)` after); none = gather as it is.
+ */
+export const gatherPageExportInfo = (lease?: string): Promise<ExportWindowInfo> =>
   gatherExportInfo({
-    acquire: open ? exportView.acquire : undefined,
+    acquire: lease === undefined ? undefined : () => exportView.acquire(lease),
     sceneName: () => getEditorScene()?.loaded.name ?? null,
     flush: async () => {
       const scene = await flushEditorScene();
@@ -35,13 +39,14 @@ export const gatherPageExportInfo = (open = true): Promise<ExportWindowInfo> =>
     settings: () => getEngineClient().request('export.settings', {}),
   });
 
-export const releasePageExportView = (): Promise<void> => exportView.release();
+export const releasePageExportView = (lease: string): Promise<void> => exportView.release(lease);
 
 export const pageExportDeps = (): ExportCommandDeps => ({
   pickFolder: (start, places, confirm) =>
     requestFolder(pageProjectDialogs, { kind: 'export', start, places, confirm }),
-  gather: () => gatherPageExportInfo(true),
+  gather: (lease) => gatherPageExportInfo(lease),
   release: releasePageExportView,
+  confirm: (report) => requestExportConfirm(pageExportConfirm, report),
   api: () => window.api?.exportWeb,
   log: (level, message) => appendConsoleLog(getConsoleLog(), { level, source: 'file', message }),
 });

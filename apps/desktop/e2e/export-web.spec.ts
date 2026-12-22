@@ -20,6 +20,10 @@
 //    and applied in the app; the table holds its compile (`vfxModule/acceleration`) and the
 //    player asks for it: a second page served with that entry under another key names it as
 //    missing.
+// 6. F6-R1 failure texts in the browser: the folder opened over file:// shows the "serve it over
+//    http(s)" text (a classic script; the module is blocked there); a GPU device request that
+//    fails after the adapter probe shows the adapter / device text after the start click, not a
+//    black canvas.
 //    No installed Chrome: skipped with the reason.
 import { execFileSync } from 'node:child_process';
 import {
@@ -35,7 +39,7 @@ import {
 import { createServer, type Server } from 'node:http';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium, type Browser, type Page } from '@playwright/test';
 import { launchApiApp } from './api-client';
 import { expect, test } from './fixtures';
@@ -290,7 +294,9 @@ test('F6-9: export a project with a lit lane, a custom module and the free lane;
     for (const p of onDisk.files) {
       const text = readFileSync(join(site, p), 'latin1');
       for (const o of outside) if (text.includes(o)) leaks.push(`${p}: ${o}`);
-      if (/file:\/\//.test(text) && !p.startsWith('assets/')) leaks.push(`${p}: file://`);
+      // the bundle and the file:// check (F6-R1) carry the text "file://", not a path
+      if (/file:\/\//.test(text) && !p.startsWith('assets/') && p !== 'file-protocol.js')
+        leaks.push(`${p}: file://`);
     }
     expect(leaks).toEqual([]);
 
@@ -388,6 +394,31 @@ test('F6-9: export a project with a lit lane, a custom module and the free lane;
         .toContain('vfxModule/acceleration');
       console.log(`[f6-13] free lane entry re-keyed: named missing in ${Date.now() - p0} ms`);
       await without.close();
+
+      // ---- 6. F6-R1: failure texts that need a browser ----------------------------------------
+      const fatalOf = (pg: Page) =>
+        pg.evaluate(() =>
+          [...document.querySelectorAll('.rr-player-fatal')].map((d) => d.textContent ?? ''),
+        );
+      const local = await browser.newPage();
+      await local.goto(pathToFileURL(join(site, 'index.html')).href);
+      await expect.poll(() => fatalOf(local), { timeout: 10_000 }).toHaveLength(1);
+      expect((await fatalOf(local))[0]).toMatch(/^Opened from file:\/\/ .*http\(s\)/);
+      await local.close();
+
+      const noDevice = await browser.newPage({ viewport: { width: 480, height: 270 } });
+      await noDevice.addInitScript(() => {
+        const g = globalThis as unknown as { GPUAdapter: { prototype: Record<string, unknown> } };
+        g.GPUAdapter.prototype['requestDevice'] = () =>
+          Promise.reject(new Error('F6-R1 test: requestDevice refused'));
+      });
+      await noDevice.goto(server.url);
+      await noDevice.locator('.rr-player-start').waitFor({ timeout: 30_000 });
+      await noDevice.click('.rr-player-start');
+      await expect
+        .poll(() => fatalOf(noDevice), { timeout: 15_000 })
+        .toEqual([expect.stringMatching(/adapter or device.*F6-R1 test: requestDevice refused/s)]);
+      await noDevice.close();
     } finally {
       await server.close();
     }

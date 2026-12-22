@@ -40,11 +40,15 @@ export function bootEditorApi(control: ControlApi | undefined = window.api?.cont
   registerEditorTimelineHandlers(reg); // TB3: timeline.list / get from the editor's documents
   registerEditorGraphHandlers(reg); // F3-6: graph.get (asks the output's graph.describe per call)
   // F6-8: main's export.check / export.run ask this window for the scene name and the output's part
-  registerApiHandler(reg, EXPORT_INTERNAL.gather, (params) =>
-    gatherPageExportInfo((params as { open?: unknown } | null)?.open === true),
-  );
-  registerApiHandler(reg, EXPORT_INTERNAL.release, async () => {
-    await releasePageExportView();
+  // F6-R2: main names a lease per export run; only that lease is released
+  registerApiHandler(reg, EXPORT_INTERNAL.gather, (params) => {
+    const p = params as { open?: unknown; lease?: unknown } | null;
+    const lease = typeof p?.lease === 'string' ? p.lease : 'api';
+    return gatherPageExportInfo(p?.open === true ? lease : undefined);
+  });
+  registerApiHandler(reg, EXPORT_INTERNAL.release, async (params) => {
+    const lease = (params as { lease?: unknown } | null)?.lease;
+    await releasePageExportView(typeof lease === 'string' ? lease : 'api');
     return {};
   });
   connectApiHandlerRegistry(reg, control);

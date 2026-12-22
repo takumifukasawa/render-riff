@@ -341,6 +341,8 @@ export type RenderHost = {
   disposed: boolean;
   readonly lostListeners: Set<(l: DeviceLost) => void>;
   readonly failedListeners: Set<(l: DeviceLost) => void>;
+  /** F6-R1: uncaptured WebGPU errors (the web player shows them on screen). */
+  readonly errorListeners: Set<(message: string) => void>;
   readonly restoreHandlers: Array<{ order: number; cb: DeviceRestoreHandler }>;
   readonly autoRecover: boolean;
   readonly recoverDelays: readonly number[];
@@ -417,6 +419,7 @@ export function createRenderHost(o: RenderHostOptions = {}): RenderHost {
     disposed: false,
     lostListeners: new Set<(l: DeviceLost) => void>(),
     failedListeners: new Set<(l: DeviceLost) => void>(),
+    errorListeners: new Set<(message: string) => void>(),
     restoreHandlers: [],
     autoRecover: o.recover ?? true,
     recoverDelays: o.recoverDelaysMs ?? [100, 250, 500, 1000, 2000],
@@ -577,9 +580,9 @@ async function requestDeviceRenderHost(self: RenderHost): Promise<GPUDevice> {
 function bindDeviceRenderHost(self: RenderHost, device: GPUDevice): void {
   void device.lost.then((info) => onLostRenderHost(self, device, info));
   device.addEventListener('uncapturederror', (e) => {
-    self.log.error(
-      `[host] uncaptured WebGPU error: ${(e as GPUUncapturedErrorEvent).error.message}`,
-    );
+    const message = (e as GPUUncapturedErrorEvent).error.message;
+    self.log.error(`[host] uncaptured WebGPU error: ${message}`);
+    for (const l of [...self.errorListeners]) l(message);
   });
   self.fmt = self.gpuApi!.getPreferredCanvasFormat();
   // D401: the Frame Debugger shows each pipeline's blend / depth state (one WeakMap entry per
@@ -696,6 +699,15 @@ async function recoverRenderHost(self: RenderHost): Promise<void> {
   self.recoveryStats = { ...self.recoveryStats, state: 'failed' };
   const lost = self.lostInfo ?? { reason: 'unknown', message: 'device recovery failed' };
   for (const l of [...self.failedListeners]) l(lost);
+}
+
+/** F6-R1: an uncaptured WebGPU error on the host device (e.g. WGSL / pipeline). Returns unsubscribe. */
+export function onUncapturedErrorRenderHost(
+  self: RenderHost,
+  cb: (message: string) => void,
+): () => void {
+  self.errorListeners.add(cb);
+  return () => void self.errorListeners.delete(cb);
 }
 
 /** Recovery gave up (after the retries): the host stays dead. Returns unsubscribe. */

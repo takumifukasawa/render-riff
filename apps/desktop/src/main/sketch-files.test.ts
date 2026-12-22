@@ -9,6 +9,7 @@ import {
   MAX_CUBE_BYTES,
   SketchFiles,
   type SketchChange,
+  checkSketchFiles,
   createSketchFiles,
   disposeSketchFiles,
   listSketchFiles,
@@ -227,6 +228,27 @@ describe('SketchFiles', () => {
       expect(seen).toEqual([{ name: FN, file: 'update.glsl', text: 'external' }]);
       expect(seenDefault).toEqual([]);
     });
+
+    it('G3-8: a check that overlaps an own write is not reported (the echo raced lastKnown)', async () => {
+      await loadSketchFiles(files, FN, 'update.glsl', 'a');
+      const seen: SketchChange[] = [];
+      await watchSketchFiles(files, FN, (c) => seen.push(c), 'update.glsl');
+      // the disk already holds the new text while lastKnown is still the old one: what a watcher
+      // check sees when its read lands between the rename and the lastKnown update of the save
+      await writeFile(join(root, FN, 'update.glsl'), 'own save', 'utf8');
+      let open = () => {};
+      files.writeQueue.set(`${FN}/update.glsl`, new Promise<void>((r) => (open = r))); // an earlier write still running
+      const saving = saveSketchFiles(files, FN, 'own save', 'update.glsl');
+      await checkSketchFiles(files, FN, 'update.glsl');
+      open();
+      await saving;
+      await sleep(100);
+      expect(seen).toEqual([]);
+      // an edit after the write is still reported
+      await writeFile(join(root, FN, 'update.glsl'), 'external', 'utf8');
+      await waitFor(() => seen.length > 0);
+      expect(seen).toEqual([{ name: FN, file: 'update.glsl', text: 'external' }]);
+    });
   });
 });
 
@@ -290,24 +312,6 @@ describe('G1c listSketchFiles', () => {
     await writeFile(join(root, 'vfx', 'notes.txt'), 'x');
     expect(await listSketchFiles(files, 'vfx')).toEqual(['a.vfx.json', 'b.vfx.json']);
     await expect(listSketchFiles(files, '../x')).rejects.toThrow(/invalid sketch name/);
-  });
-
-  it('G-R1 F8: the watcher reads after a save in flight finishes (its echo is not an outside change)', async () => {
-    const seen: SketchChange[] = [];
-    await loadSketchFiles(files, 'vfx', 'a.vfx.json', '{"v":1}\n');
-    const off = await watchSketchFiles(files, 'vfx', (c) => seen.push(c), 'a.vfx.json');
-    // a save in flight: renamed into place, lastKnown not set yet
-    let finish!: () => void;
-    const gate = new Promise<void>((r) => (finish = r));
-    files.writeQueue.set('vfx/a.vfx.json', gate);
-    await writeFile(join(root, 'vfx', 'a.vfx.json'), '{"v":2}\n');
-    await sleep(200);
-    expect(seen).toEqual([]);
-    files.lastKnown.set('vfx/a.vfx.json', '{"v":2}\n');
-    finish();
-    await sleep(100);
-    expect(seen).toEqual([]);
-    off();
   });
 
   it('a watched effect file reports an outside change, not its own save', async () => {
