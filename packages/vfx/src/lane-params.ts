@@ -1,7 +1,7 @@
 /**
  * A lane's adjustable values as a @render-riff/params schema, generated from the resolved effect:
  *
- *   throttle               float 0..1, default 0, MIDI-bindable (spawn = base x Throttle^2)
+ *   throttle               float 0..1, default 0 (or the entity's override), MIDI-bindable (spawn = base x Throttle^2)
  *   <module>.<param>       every module param that lives in the lane uniform (`Lane.vp`) or is
  *                          read by the CPU each frame (emitter trigger / rate, grid), default = the
  *                          effect's (config-overridden) value; float / int / bool are MIDI-bindable
@@ -59,6 +59,8 @@ function toDecl(n: ResolvedModule, p: ParamDef): ParamDecl {
 export function laneParamSchema(
   effect: ResolvedEffect,
   laneId: string = effect.def.id,
+  /** Default of `throttle` (the entity's override). */
+  throttle = 0,
 ): ParamSchema {
   const decls: ParamDecl[] = [
     {
@@ -66,7 +68,7 @@ export function laneParamSchema(
       label: 'Throttle',
       group: 'lane',
       type: 'float',
-      default: 0,
+      default: throttle,
       min: 0,
       max: 1,
       midi: true,
