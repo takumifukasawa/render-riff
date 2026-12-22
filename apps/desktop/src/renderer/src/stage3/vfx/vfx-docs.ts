@@ -221,7 +221,13 @@ export async function loadVfxDocs(self: VfxDocs): Promise<string[]> {
  * Read one effect file into its document (false: no such file). A built-in without a project
  * copy is copied now (G0d "first use": an edit makes the project's copy the effect).
  */
-export async function readVfxDoc(self: VfxDocs, name: string): Promise<boolean> {
+export function readVfxDoc(self: VfxDocs, name: string): Promise<boolean> {
+  // G-R1 F8: queued with the effect's edits (two reads at once take the file in once)
+  return serial(self, name, () => readVfxDocNow(self, name));
+}
+
+async function readVfxDocNow(self: VfxDocs, name: string): Promise<boolean> {
+  if (self.files.get(name)?.history) return true;
   let text: string;
   try {
     text = await self.deps.sketch.load(
@@ -329,17 +335,32 @@ const buildOf = (done: ReturnType<typeof settle>): VfxDocBuild => ({
   errors: done.errors,
 });
 
-/** Write the checked document, rebuild its lanes, keep the build, report the change once. */
+/**
+ * Write the checked document, then move the history (`commit`; G-R1 F1: a save that fails leaves
+ * the history as the file is, and rejects), rebuild its lanes, keep the build, report the change
+ * once.
+ */
 async function writeAndRebuild(
   self: VfxDocs,
   name: string,
   def: EffectDef,
   text: string,
   modules: CustomModules,
+  commit: () => void,
 ): Promise<Omit<VfxApplyResult, 'opCount'>> {
-  await self.deps.sketch.save(VFX_EFFECTS_DIR, text, fileOf(name));
+  try {
+    await self.deps.sketch.save(VFX_EFFECTS_DIR, text, fileOf(name));
+  } catch (e) {
+    self.deps.log(
+      'warn',
+      `[vfx] ${name}: the edit was not saved (${(e as Error).message}); the file, the history and the lanes keep the previous version`,
+    );
+    throw e;
+  }
+  commit();
   const d = docOf(self, name);
   d.modules = modules;
+  d.problems = []; // G-R1 F4: the file now holds a valid document
   const warnings = danglingVfxBindings(self.deps.lanesOf(name), def, self.deps.bindings(), modules);
   for (const w of warnings) self.deps.log('warn', `[vfx] ${w}`);
   const done = settle(await self.deps.rebuild(name, def, modules));
@@ -390,10 +411,14 @@ export function applyVfxOps(
       self.deps.log('warn', `[vfx] ${label} was not applied to ${name}: ${r.errors.join('; ')}`);
       return { ...notValid(r.errors), opCount: 0 };
     }
-    const applied = applyDoc(h, ops, label);
-    if (!applied.ok) throw refused('the ops do not apply', ['ops']);
-    const done = await writeAndRebuild(self, name, r.def, r.text, r.modules);
-    return { ...done, opCount: applied.ops.length };
+    let opCount = 0;
+    const done = await writeAndRebuild(self, name, r.def, r.text, r.modules, () => {
+      const applied = applyDoc(h, ops, label);
+      // pre.doc applied above on the same document: this cannot refuse
+      if (!applied.ok) throw new Error(`effect ${name}: the checked ops no longer apply`);
+      opCount = applied.ops.length;
+    });
+    return { ...done, opCount };
   });
 }
 
@@ -418,9 +443,10 @@ function stepVfxDoc(
       self.deps.log('warn', `[vfx] ${dir} of "${step.label}" on ${name}: ${r.errors.join('; ')}`);
       return notValid(r.errors);
     }
-    if (dir === 'undo') undoDoc(h);
-    else redoDoc(h);
-    return writeAndRebuild(self, name, r.def, r.text, r.modules);
+    return writeAndRebuild(self, name, r.def, r.text, r.modules, () => {
+      if (dir === 'undo') undoDoc(h);
+      else redoDoc(h);
+    });
   });
 }
 

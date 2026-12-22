@@ -170,14 +170,20 @@ export function saveSketchFiles(
   } catch (e) {
     return Promise.reject(e instanceof Error ? e : new Error(String(e)));
   }
+  return queueSketchFiles(self, key, async () => {
+    await writeAtomicSketchFiles(self, name, file, text);
+    // Only after the rename: the watcher echo of this write is then recognised.
+    self.lastKnown.set(key, text);
+  });
+}
+
+/**
+ * Run `fn` after every earlier write / watcher read of `key` (G-R1 F8: a watcher read never sees
+ * a save between its rename and its lastKnown, and never sets lastKnown back to an older text).
+ */
+function queueSketchFiles(self: SketchFiles, key: string, fn: () => Promise<void>): Promise<void> {
   const prev = self.writeQueue.get(key) ?? Promise.resolve();
-  const run = prev
-    .catch(() => undefined)
-    .then(async () => {
-      await writeAtomicSketchFiles(self, name, file, text);
-      // Only after the rename: the watcher echo of this write is then recognised.
-      self.lastKnown.set(key, text);
-    });
+  const run = prev.catch(() => undefined).then(fn);
   self.writeQueue.set(key, run);
   void run.then(
     () => clearQueueSketchFiles(self, key, run),
@@ -246,18 +252,24 @@ export async function watchSketchFiles(
   };
 }
 
-async function checkSketchFiles(self: SketchFiles, name: string, file: string): Promise<void> {
+function checkSketchFiles(self: SketchFiles, name: string, file: string): Promise<void> {
   const key = keySketchFiles(self, name, file);
-  let text: string;
-  try {
-    text = await readCapped(self.root, fileSketchFiles(self, name, file), file);
-  } catch {
-    return; // mid-rename or deleted (or grown past the read cap: not pushed to the editor): wait for the next event
-  }
-  if (self.lastKnown.get(key) === text) return;
-  self.lastKnown.set(key, text);
-  const change: SketchChange = file === SKETCH_FILE ? { name, text } : { name, file, text };
-  for (const l of [...(self.watchers.get(key)?.listeners ?? [])]) l(change);
+  let change: SketchChange | null = null;
+  const run = queueSketchFiles(self, key, async () => {
+    let text: string;
+    try {
+      text = await readCapped(self.root, fileSketchFiles(self, name, file), file);
+    } catch {
+      return; // mid-rename or deleted (or grown past the read cap: not pushed to the editor): wait for the next event
+    }
+    if (self.lastKnown.get(key) === text) return;
+    self.lastKnown.set(key, text);
+    change = file === SKETCH_FILE ? { name, text } : { name, file, text };
+  });
+  // the listeners run outside the queue (a listener may save the file)
+  return run.then(() => {
+    if (change) for (const l of [...(self.watchers.get(key)?.listeners ?? [])]) l(change);
+  });
 }
 
 function unwatchSketchFiles(self: SketchFiles, key: string): void {

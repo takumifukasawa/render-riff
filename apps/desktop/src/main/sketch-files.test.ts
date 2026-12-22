@@ -292,6 +292,24 @@ describe('G1c listSketchFiles', () => {
     await expect(listSketchFiles(files, '../x')).rejects.toThrow(/invalid sketch name/);
   });
 
+  it('G-R1 F8: the watcher reads after a save in flight finishes (its echo is not an outside change)', async () => {
+    const seen: SketchChange[] = [];
+    await loadSketchFiles(files, 'vfx', 'a.vfx.json', '{"v":1}\n');
+    const off = await watchSketchFiles(files, 'vfx', (c) => seen.push(c), 'a.vfx.json');
+    // a save in flight: renamed into place, lastKnown not set yet
+    let finish!: () => void;
+    const gate = new Promise<void>((r) => (finish = r));
+    files.writeQueue.set('vfx/a.vfx.json', gate);
+    await writeFile(join(root, 'vfx', 'a.vfx.json'), '{"v":2}\n');
+    await sleep(200);
+    expect(seen).toEqual([]);
+    files.lastKnown.set('vfx/a.vfx.json', '{"v":2}\n');
+    finish();
+    await sleep(100);
+    expect(seen).toEqual([]);
+    off();
+  });
+
   it('a watched effect file reports an outside change, not its own save', async () => {
     const seen: SketchChange[] = [];
     await loadSketchFiles(files, 'vfx', 'a.vfx.json', '{"v":1}\n');

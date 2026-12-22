@@ -262,13 +262,32 @@ export function redoDoc(h: DocHistory): DocOp[] | null {
   return step.ops;
 }
 
+/** Structural equality of two JSON values (objects by own keys, order ignored). */
+function jsonEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    const bb = b as unknown[];
+    return a.length === bb.length && a.every((v, i) => jsonEqual(v, bb[i]));
+  }
+  const ao = a as Record<string, unknown>;
+  const bo = b as Record<string, unknown>;
+  const ak = Object.keys(ao);
+  if (ak.length !== Object.keys(bo).length) return false;
+  return ak.every((k) => Object.prototype.hasOwnProperty.call(bo, k) && jsonEqual(ao[k], bo[k]));
+}
+
 /**
  * Take over an outside change: `next` (owned, immutable: e.g. a freshly parsed file) replaces the
  * whole document as one step, merged with the previous step when that was a takeover too.
- * Refused while a transaction is open (the editor's version wins then, decision 0029 §2).
+ * Refused while a transaction is open (the editor's version wins then, decision 0029 §2). A
+ * `next` equal to the document is no step (`ops` = []).
  */
 export function takeoverDoc(h: DocHistory, next: unknown, label = TAKEOVER_LABEL): DocEditResult {
   if (h.tx) return busy('a transaction is open');
+  // G-R1 F8: an echo of the document (a watcher read racing a save) is no step
+  if (jsonEqual(h.doc, next)) return { ok: true, ops: [] };
   const ops: DocOp[] = [{ op: 'set', path: [], value: next }];
   const r = applyCheckedDocOps(h.doc, ops, h.check, true);
   if (!r.ok) return r;
