@@ -4,7 +4,7 @@ import type { Scene } from '@render-riff/scene';
 import { BUILTIN_EFFECTS } from '@render-riff/vfx';
 import { createAppVfxLayer } from './vfx-layer';
 import { laneInstancesFor, sceneVfxInstances } from './scene-lanes';
-import { laneWorldMatrices, syncLaneTransforms } from './lane-transforms';
+import { laneWorldMatrices, PLACED_NOTICE_KEY, syncLaneTransforms } from './lane-transforms';
 import type { SceneSystemsSource } from '../scene/scene-systems';
 
 type T3 = [number, number, number];
@@ -82,5 +82,33 @@ describe('lane transforms (VI3)', () => {
     syncLaneTransforms(layer, at0, o);
     syncLaneTransforms(layer, src([entity('a', [1, 0, 0])], [], { name: 'other' }), o);
     expect(o.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a scene once per machine; entities placed later do not bring it back', () => {
+    const kept = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, v: string) => void kept.set(k, v),
+    };
+    /** One app start with this scene; whether it was reported. */
+    const start = (entities: unknown[], name = 'main', st: typeof storage | null = storage) => {
+      const warn = vi.fn();
+      const s = src(entities, [], { name });
+      syncLaneTransforms(layerFor(s), s, { warn, reported: new Set(), storage: st });
+      return warn.mock.calls.length;
+    };
+    const [a, b, c] = ['a', 'b', 'c'].map((id) => entity(id, [1, 0, 0]));
+    expect(start([a])).toBe(1);
+    expect(start([a])).toBe(0);
+    expect(start([a, b])).toBe(0); // b was placed since
+    expect(start([b])).toBe(0); // a went
+    expect(start([a], 'other')).toBe(1);
+    expect(start([c])).toBe(1); // another project's scene of the same name
+    expect(start([a], '__proto__')).toBe(1);
+    expect(start([a], '__proto__')).toBe(0);
+    // no storage, or a value that is not ours: as before
+    expect([start([a], 'main', null), start([a], 'main', null)]).toEqual([1, 1]);
+    kept.set(PLACED_NOTICE_KEY, '{"version":1,"scenes":{"main":3}}');
+    expect([start([a]), start([a])]).toEqual([1, 0]);
   });
 });

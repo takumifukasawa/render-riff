@@ -140,6 +140,12 @@ export interface VfxLayerOptions {
    * host's opaque queue) and are skipped by `drawTransparent`. Default false (forward).
    */
   deferred?: boolean;
+  /**
+   * Called once per simulated frame before any lane steps, with the lanes of that frame (rebuilt
+   * ones swapped in): the place to write what the steps read (`setLaneHostParamsVfxLayer`), a
+   * lane's first step included.
+   */
+  beforeSteps?: (layer: VfxLayer) => void;
 }
 
 /** G1d: one lane of a layer: lane id `id` (the entity id) runs effect `def`. */
@@ -227,6 +233,11 @@ export type VfxLayer = Pass & {
   readonly slot: 'transparent';
   readonly config: LaneConfig;
   readonly lanes: Lane[];
+  /**
+   * Lanes removed since the last submit: the frame being recorded may use their buffers, so they
+   * are destroyed after its submit (`afterSubmitVfxLayer`), or with the layer's GPU state.
+   */
+  readonly retired: LaneGpu[];
   /** Index of the next lane created (lane indices are never reused). */
   nextIndex: number;
   device: GPUDevice | null;
@@ -243,6 +254,7 @@ export function createVfxLayer(o: VfxLayerOptions = {}): VfxLayer {
     slot: 'transparent' as const,
     config,
     lanes: [],
+    retired: [],
     nextIndex: 0,
     device: null,
     lastFrameId: null,
@@ -325,15 +337,16 @@ export function addLaneVfxLayer(self: VfxLayer, inst: VfxLaneInstance): ParamSet
 }
 
 /**
- * G1d: remove lane `id` (its entity left the scene): its GPU state, shared-buffer users and
- * pending builds go with it. False when there is no such lane.
+ * G1d: remove lane `id` (its entity left the scene): its shared-buffer users and pending builds go
+ * with it, its GPU state after the next submit (this may run while a frame that already recorded
+ * the lane's steps is being encoded). False when there is no such lane.
  */
 export function removeLaneVfxLayer(self: VfxLayer, id: string): boolean {
   const i = self.lanes.findIndex((x) => idLaneController(x.ctl) === id);
   if (i < 0) return false;
   const l = self.lanes[i]!;
   self.lanes.splice(i, 1);
-  releaseLaneGpu(l);
+  releaseLaneGpu(l, (gpu) => self.retired.push(gpu));
   l.revision++; // a rebuild in flight comes back stale
   for (const u of l.shared.values()) u.release();
   l.shared.clear();
@@ -782,8 +795,9 @@ export function simulateVfxLayer(
     attachVfxLayer(self, sim.device);
   }
   for (const l of self.lanes) swapLaneVfxLayer(self, l); // G1a: frame boundary of rebuilt lanes
+  self.o.beforeSteps?.(self);
   if (sim.steps <= 0) {
-    // no simulated time: nothing advances, lanes keep drawing (a drawn-count Throttle still acts)
+    // no simulated time: nothing advances, lanes keep drawing (`holdLaneGpu`)
     for (const l of self.lanes) if (l.gpu) holdLaneGpu(l.gpu, throttleLaneController(l.ctl));
     return;
   }
@@ -896,6 +910,7 @@ export function opaqueViewVfxLayer(
 }
 
 export function afterSubmitVfxLayer(self: VfxLayer): void {
+  disposeRetiredVfxLayer(self);
   for (const l of self.lanes) {
     if (l.gpu) afterSubmitLaneGpu(l.gpu);
     // the frame's one advance of the previous model (every frame, also when no step ran)
@@ -904,14 +919,20 @@ export function afterSubmitVfxLayer(self: VfxLayer): void {
 }
 
 function releaseGpuVfxLayer(self: VfxLayer): void {
-  for (const l of self.lanes) releaseLaneGpu(l);
+  disposeRetiredVfxLayer(self); // a lane removed just before the view closed / the device went
+  for (const l of self.lanes) releaseLaneGpu(l, disposeLaneGpu);
   self.device = null;
 }
 
-function releaseLaneGpu(l: Lane): void {
+function disposeRetiredVfxLayer(self: VfxLayer): void {
+  for (const gpu of self.retired.splice(0)) disposeLaneGpu(gpu);
+}
+
+/** Detach `l` from the GPU; `release` gets the LaneGpu it ran (a staged one was never recorded). */
+function releaseLaneGpu(l: Lane, release: (gpu: LaneGpu) => void): void {
   const staged = l.swap ? stagedLaneSwap(l.swap) : null;
   if (staged) discardBuildVfxLayer(l, staged);
-  if (l.gpu) disposeLaneGpu(l.gpu);
+  if (l.gpu) release(l.gpu);
   l.gpu = null;
   l.swap = null; // builds in flight see another swap and dispose themselves
 }

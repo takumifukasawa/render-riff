@@ -204,10 +204,13 @@ export type LaneGpu = {
   /** The lane's last simulated step ran (awake): it draws. */
   running: boolean;
   /**
-   * Throttle of the uniform the draws read (NaN: this lane's buffer was not written yet). FU3: only
-   * a lane whose Throttle is its drawn count (`OutputFreePoint`) looks at it between steps.
+   * Throttle of the uniform the draws read (NaN: this lane's buffer was not written yet). FU3: a
+   * lane whose Throttle is its drawn count (`OutputFreePoint`) also follows it between steps.
    */
   drawThrottle: number;
+  /** `time` / `dt` of the last step recorded: a uniform written between steps repeats them. */
+  drawTime: number;
+  drawDt: number;
   /** At least one step was recorded: the alive list / args hold a drawable state. */
   simulated: boolean;
   lastReadback: number;
@@ -495,6 +498,8 @@ export function takeOverLaneGpu(next: LaneGpu): boolean {
   next.frame = prev.frame;
   next.simulated = prev.simulated;
   next.running = prev.running;
+  next.drawTime = prev.drawTime;
+  next.drawDt = prev.drawDt;
   next.resetPending = prev.resetPending;
   if (next.trails) takeOverTrailsGpu(next.trails);
   return true;
@@ -525,6 +530,8 @@ function allocLaneGpu(
     running: false,
     simulated: false,
     drawThrottle: NaN,
+    drawTime: 0,
+    drawDt: 0,
     lastReadback: -Infinity,
     readbackDue: false,
     mapping: false,
@@ -1061,6 +1068,8 @@ export function simulateLaneGpu(self: LaneGpu, encoder: GPUCommandEncoder, f: La
   const ran = stageStepsLaneGpu(self, f, n);
   if (ran.length === 0) return;
   self.drawThrottle = f.throttle;
+  self.drawTime = f.steps[ran[ran.length - 1]!]!.time;
+  self.drawDt = f.fixedDt;
   const t = self.now();
   if (t - self.lastReadback >= READBACK_MS) {
     self.lastReadback = t;
@@ -1120,21 +1129,26 @@ const throttleIsDrawCount = (self: LaneGpu): boolean =>
 
 /**
  * A frame without a step (time stopped, or a display faster than the step rate): no staged uniform
- * reaches `laneBuf`, so a Throttle that is the drawn count is written here, only when it moved. A
- * lane that fell asleep draws its last state again; one that never ran a step has none.
+ * reaches `laneBuf`, so what the draws need is written here: the whole uniform of a lane that
+ * swapped in on this frame (its buffer is new, all zero), and a Throttle that is the drawn count
+ * when it moved. A lane that fell asleep draws its last state again when that Throttle rises; one
+ * that never ran a step has none.
  */
 export function holdLaneGpu(self: LaneGpu, throttle: number): void {
-  if (self.dead_ || !self.simulated || !throttleIsDrawCount(self)) return;
-  if (throttle > SLEEP_THRESHOLD) self.running = true;
-  if (Object.is(self.drawThrottle, throttle)) return;
+  if (self.dead_ || !self.simulated) return;
+  const drawCount = throttleIsDrawCount(self);
+  if (drawCount && throttle > SLEEP_THRESHOLD) self.running = true;
+  if (drawCount) {
+    if (Object.is(self.drawThrottle, throttle)) return;
+  } else if (!self.running || !Number.isNaN(self.drawThrottle)) return;
   self.drawThrottle = throttle;
   writeLaneUniform(self.laneData, {
-    time: 0,
-    dt: 0,
+    time: self.drawTime,
+    dt: self.drawDt,
     throttle,
     capacity: self.cap,
     spawnRequest: 0,
-    frame: self.frame,
+    frame: Math.max(0, self.frame - 1), // the last step's
     vertsPerParticle: self.shaders.output.vertsPerParticle,
     flags: 0,
     params: self.effect.paramValues,

@@ -266,3 +266,9 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 
 ## 2026-12-23 OutputFreePoint's colours are number fields (review U13)
 - `slowR/G/B` and `fastR/G/B` (`packages/vfx/src/blocks-free.ts` `colorParams`) are six linear 0..16 floats, so the Inspector and the VFX panel show no swatch and one colour change is up to three undo steps; `docs/design/guidelines/inputs.md` asks for `ColorField`. `SetColor` has the same form. Needs a colour param type for modules (HDR above 1 included).
+
+## 2026-12-23 VFX lane sync runs for the whole scene every frame while a script or the timeline writes it (FR1)
+- The gate is the scene's revision (`followScene`, `apps/desktop/src/renderer/src/stage3/stage3-runtime.ts`), and a script or timeline that writes any field raises it every frame: then the instance scan (`sceneVfxInstances`) and the world matrices of ALL entities of both layers (`laneWorldMatrices`, `stage3/vfx/lane-transforms.ts`) are computed again, so the cost grows with the entity count, not the lane count. Not measured. If it shows with some hundreds of entities: compute the matrices of the lane entities and their parents only.
+
+## 2026-12-23 A free-particles lane holds its ~92 MB pool also at Throttle 0 (FR1)
+- Every enabled `free-particles` entity allocates its 1M pool when the view attaches or the entity is added (`attachLaneVfxLayer`, `packages/vfx/src/vfx-layer.ts`), whatever its Throttle, and the Engine's resting stage-1 pool stays too: ten entities at Throttle 0 are about 1 GB. No cap, and a failed allocation is not handled (its behaviour is not verified). Fix option: create the lane's GPU state on its first wake (needs the async pipeline path, or that frame waits for the compile), or warn above a count.

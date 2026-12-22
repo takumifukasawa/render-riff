@@ -1,0 +1,107 @@
+// FR1: opening / closing the stage-3 view and the Engine's pause, on the real runtime with a render
+// host that has no GPU.
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Scene } from '@render-riff/scene';
+import { createRenderHost } from '../host/render-host';
+import type { Engine } from '../engine/engine';
+import { createStage3Runtime, type Stage3RuntimeDeps } from './stage3-runtime';
+import { resetActiveField } from './field/active-field';
+import { resetActiveVfxLayer } from './vfx/active-layer';
+
+afterEach(() => {
+  resetActiveVfxLayer();
+  resetActiveField();
+  vi.restoreAllMocks();
+});
+
+function deps(o: Partial<Stage3RuntimeDeps> = {}) {
+  const engine = { freePaused: false } as Engine;
+  const midi = new Set<unknown>();
+  const d: Stage3RuntimeDeps = {
+    canvas: { width: 16, height: 9 } as HTMLCanvasElement,
+    host: createRenderHost({ gpu: undefined }),
+    engine,
+    compile: null,
+    sketch: undefined,
+    midiSlots: () => new Float32Array(16),
+    onMidiSlots: (cb) => {
+      midi.add(cb);
+      return () => void midi.delete(cb);
+    },
+    onDiagnostics: () => {},
+    ...o,
+  };
+  return { d, engine, midi };
+}
+const sceneWith = (ids: string[]) => ({
+  scene: {
+    version: 8,
+    entities: ids.map((id) => ({
+      id,
+      name: id,
+      parent: null,
+      transform: { t: [0, 0, 0], r: [0, 0, 0], s: [1, 1, 1] },
+      components: [
+        {
+          id: 'c',
+          type: 'particles',
+          data: { lane: 'free-particles', enabled: true, throttle: 0.5 },
+        },
+      ],
+    })),
+  } as unknown as Scene,
+  runtime: { version: 8, entities: [] } as unknown as Scene,
+  revision: 1,
+  source: 'editor',
+});
+
+describe('the Engine rests exactly while the stage-3 view is open', () => {
+  it('a creation that throws leaves the Engine running and nothing behind', () => {
+    const { d, engine, midi } = deps();
+    const failing = {
+      ...d,
+      capture: {
+        onStatus: () => {
+          throw new Error('no capture');
+        },
+      },
+    };
+    expect(() => createStage3Runtime(failing)).toThrow('no capture');
+    expect(engine.freePaused).toBe(false);
+    expect(midi.size).toBe(0);
+    // the same host opens the view afterwards (no pass or view of the failed one is left)
+    const r = createStage3Runtime(d);
+    expect(engine.freePaused).toBe(true);
+    r.dispose();
+    expect(engine.freePaused).toBe(false);
+  });
+
+  it('a step of dispose that throws stops neither the Engine nor the other steps', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { d, engine } = deps();
+    const r = createStage3Runtime({
+      ...d,
+      onMidiSlots: () => () => {
+        throw new Error('gone');
+      },
+    });
+    r.dispose();
+    expect(engine.freePaused).toBe(false);
+    expect(error).toHaveBeenCalledTimes(1);
+    createStage3Runtime(d).dispose(); // the host has none of its passes left
+  });
+});
+
+it('an entity id that collides with the world params of the free particles: the view opens', () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const { d } = deps({ scene: () => sceneWith(['free-particles.world', 'other']) });
+  const r = createStage3Runtime(d);
+  expect(r.snapshot().lanes.map((l) => [l.id, l.throttle])).toEqual([
+    ['free-particles.world', 0.5],
+    ['other', 0.5],
+  ]);
+  expect(r.readParam('vfx.free-particles.world.scale')).toBeTypeOf('number');
+  expect(r.readParam('vfx.other.throttle')).toBe(0.5);
+  expect(warn.mock.calls.flat().join('\n')).toContain('vfx.free-particles.world.* are reserved');
+  r.dispose();
+});
