@@ -7,7 +7,9 @@
  *    never emptied during a show), `problems` names the paths, and a copy is NOT made (the file is
  *    the user's / the AI's to fix; no `.bad` loop with the watcher);
  *  - the watcher fires on `remote.json` only; the state changes (and `onChange` fires) only when
- *    the layout or problems differ.
+ *    the layout or problems differ;
+ *  - F5-R1: a watcher that errors (or cannot be made: the folder is gone for a moment) is made
+ *    again after `REARM_MS`, with a reload, so later edits are not missed until a restart.
  */
 import { watch, type FSWatcher } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
@@ -32,6 +34,14 @@ export type { RemoteLayoutState };
 const RECENT_WRITE_MS = 1000;
 const RETRY_DELAY_MS = 200;
 const DEBOUNCE_MS = 150;
+/** F5-R1: wait before making a failed watcher again. */
+export const REARM_MS = 2000;
+
+/** The part of `fs.watch` the host uses (tests pass a fake). */
+export type RemoteLayoutWatch = (
+  dir: string,
+  cb: (event: string, filename: string | Buffer | null) => void,
+) => Pick<FSWatcher, 'close' | 'on'>;
 
 /** Read once; no state. A missing file is `missing`, not an error. */
 export async function readRemoteLayoutFile(root: string): Promise<RemoteLayoutRead> {
@@ -110,12 +120,17 @@ export function createRemoteLayoutHost(a: {
   defaultSlots: readonly (string | null)[];
   onChange?: (s: RemoteLayoutState) => void;
   log?: (msg: string) => void;
+  watch?: RemoteLayoutWatch;
+  rearmMs?: number;
 }): RemoteLayoutHost {
   const log = a.log ?? ((m: string) => console.log(m));
+  const watchDir: RemoteLayoutWatch = a.watch ?? ((dir, cb) => watch(dir, cb));
+  const rearmMs = a.rearmMs ?? REARM_MS;
   let state: RemoteLayoutState = nextRemoteLayoutState(null, { kind: 'missing' }, a.defaultSlots);
   let current: Promise<unknown> = Promise.resolve();
   let timer: NodeJS.Timeout | undefined;
-  let watcher: FSWatcher | undefined;
+  let rearmTimer: NodeJS.Timeout | undefined;
+  let watcher: Pick<FSWatcher, 'close' | 'on'> | undefined;
   let disposed = false;
   let lastLogged = '';
 
@@ -138,10 +153,20 @@ export function createRemoteLayoutHost(a: {
     return run.then(() => state);
   };
 
+  const rearm = () => {
+    if (disposed || rearmTimer !== undefined) return;
+    rearmTimer = setTimeout(() => {
+      rearmTimer = undefined;
+      if (disposed) return;
+      void reload(); // what changed while nothing watched
+      arm();
+    }, rearmMs);
+  };
+
   const arm = () => {
     if (disposed) return;
     try {
-      const w = watch(a.root(), (_e, filename) => {
+      const w = watchDir(a.root(), (_e, filename) => {
         if (filename !== null && String(filename) !== REMOTE_LAYOUT_FILE) return;
         clearTimeout(timer);
         timer = setTimeout(() => void reload(), DEBOUNCE_MS);
@@ -149,10 +174,11 @@ export function createRemoteLayoutHost(a: {
       w.on('error', () => {
         w.close();
         if (watcher === w) watcher = undefined;
+        rearm();
       });
       watcher = w;
     } catch {
-      /* project folder gone: the next reload() reports it */
+      rearm(); // project folder gone for a moment: try again (reload() reports it meanwhile)
     }
   };
 
@@ -165,6 +191,7 @@ export function createRemoteLayoutHost(a: {
     dispose() {
       disposed = true;
       clearTimeout(timer);
+      clearTimeout(rearmTimer);
       watcher?.close();
     },
   };

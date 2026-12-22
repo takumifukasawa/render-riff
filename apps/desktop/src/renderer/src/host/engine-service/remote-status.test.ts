@@ -10,7 +10,9 @@ const closed = (): RemoteStateEvent => ({
   stale: 0,
   limited: 0,
   limitedOpen: 0,
+  unsent: 0,
   problems: [],
+  presets: [],
   lastInput: null,
 });
 
@@ -105,10 +107,11 @@ describe('remote.state feed (F5-7)', () => {
     expect(r.timers.size).toBe(0);
   });
 
-  it('remoteAlertKey: open, limited since open and the problems', () => {
-    expect(remoteAlertKey(closed())).toBe('0|0|');
+  it('remoteAlertKey: open, limited since open, the problems and the preset names', () => {
+    expect(remoteAlertKey(closed())).toBe('0|0||');
     expect(remoteAlertKey({ ...closed(), open: true, limitedOpen: 4, problems: ['a', 'b'] })).toBe(
-      '1|1|a\nb',
+      '1|1|a\nb|',
     );
+    expect(remoteAlertKey({ ...closed(), presets: ['calm', 'loud'] })).toBe('0|0||calm\nloud');
   });
 });

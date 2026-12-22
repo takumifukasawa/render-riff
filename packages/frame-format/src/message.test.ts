@@ -92,6 +92,12 @@ describe('MessageReader', () => {
       h[4] = kind;
       return h;
     };
+    for (const kind of [MessageKind.ping, MessageKind.status, MessageKind.error]) {
+      const r = createMessageReader();
+      expect(() => pushMessageReader(r, header(kind, 64 * 1024 + 1))).toThrow(
+        /message-too-large|exceeds|>/,
+      );
+    }
     for (const kind of [
       MessageKind.ping,
       MessageKind.status,
@@ -100,15 +106,10 @@ describe('MessageReader', () => {
       MessageKind.remoteSurface,
       MessageKind.remoteValues,
       MessageKind.remoteInput,
-    ]) {
-      const r = createMessageReader();
-      expect(() => pushMessageReader(r, header(kind, 64 * 1024 + 1))).toThrow(
-        /message-too-large|exceeds|>/,
-      );
+    ])
       expect(() => decodeMessageBytes(header(kind, 64 * 1024 + 1))).toThrow(
         expect.objectContaining({ name: 'FrameFormatError' }),
       );
-    }
     // a frame header of the same size is fine (just incomplete), as is the largest control size
     expect(
       pushMessageReader(createMessageReader(), header(MessageKind.frame, 64 * 1024 + 1)),
@@ -118,6 +119,31 @@ describe('MessageReader', () => {
     );
     // unknown kinds from a newer peer keep the large cap (they are skipped, not rejected)
     expect(pushMessageReader(createMessageReader(), header(200, 64 * 1024 + 1))).toEqual([]);
+  });
+
+  it('skips an over-cap remote message (F5-R1, conc-8): the stream stays usable', () => {
+    const big = encodeMessage(MessageKind.remoteInput, new Uint8Array(64 * 1024 + 10).fill(7));
+    const after = encodeMessage(MessageKind.ping, bytes(1, 2, 3));
+    for (const step of [1, 7, 4096, big.length + after.length]) {
+      const r = createMessageReader();
+      const all = new Uint8Array(big.length + after.length);
+      all.set(big);
+      all.set(after, big.length);
+      const out = [];
+      for (let i = 0; i < all.length; i += step)
+        out.push(...pushMessageReader(r, all.subarray(i, i + step)));
+      expect(out.map((m) => [m.kind, m.payload.length, m.oversize ?? null])).toEqual([
+        [MessageKind.remoteInput, 0, 64 * 1024 + 10],
+        [MessageKind.ping, 3, null],
+      ]);
+      expect(messageReaderBufferedBytes(r)).toBe(0);
+    }
+    // still capped by the overall limit
+    const r = createMessageReader({ maxPayloadBytes: 128 * 1024 });
+    const h = new Uint8Array(MESSAGE_HEADER_BYTES);
+    new DataView(h.buffer).setUint32(0, 128 * 1024 + 1, true);
+    h[4] = MessageKind.remoteSurface;
+    expect(() => pushMessageReader(r, h)).toThrow(/message-too-large|>/);
   });
 
   it('numbers the remote kinds 9..12', () => {

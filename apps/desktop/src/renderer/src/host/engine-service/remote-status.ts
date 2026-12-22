@@ -17,9 +17,12 @@ import type { RemoteClock } from './remote';
 /** The Remote panel's refresh while shown and open (2 Hz). */
 export const REMOTE_STATE_MS = 500;
 
-/** What the header chip depends on: a change of this sends `remote.state` at once. */
+/**
+ * What the header chip and the Remote panel's fixed lists depend on: a change of this sends
+ * `remote.state` at once (F5-R1: also the preset names, which change only with remote.json).
+ */
 export function remoteAlertKey(s: RemoteStateEvent): string {
-  return `${s.open ? 1 : 0}|${s.limitedOpen > 0 ? 1 : 0}|${s.problems.join('\n')}`;
+  return `${s.open ? 1 : 0}|${s.limitedOpen > 0 ? 1 : 0}|${s.problems.join('\n')}|${s.presets.join('\n')}`;
 }
 
 export type RemoteStatusFeedDeps = {

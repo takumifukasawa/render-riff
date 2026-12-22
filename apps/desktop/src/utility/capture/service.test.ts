@@ -240,7 +240,10 @@ describe('capture service', () => {
     await wait(() => svc.status().state === 'connected' && conns.length === 1);
     expect(svc.status().link).toBe('usb');
 
-    // Plugin flag off (default): nothing reaches the port.
+    // Plugin flag off (default): nothing but the attach-time closed state reaches the port (F5-R1).
+    const closed = { type: 'remote', message: { kind: 'remoteOpen', open: false } };
+    expect(remote()).toEqual([closed]);
+    posted.splice(posted.indexOf(remote()[0]!), 1);
     toPhone({ kind: 'remoteOpen', open: true });
     toPhone(input);
     await new Promise((r) => setTimeout(r, 50));

@@ -9,13 +9,18 @@ import {
   setParamAny,
   writeHeldParam,
 } from '@render-riff/params';
-import type { RemoteLayout } from '../../../shared/remote/layout';
+import { REMOTE_FIXED_PRESS, type RemoteLayout } from '../../../shared/remote/layout';
+import { createPlayTriggers } from '../host/play-triggers';
+import { createSceneRestartTrigger } from '../host/scene-restart';
 import {
   buildRemoteSurface,
   createRemoteValueState,
   diffRemoteValues,
+  forgetRemoteValues,
   remoteSurfaceMessages,
+  remoteSurfaceOversize,
   remoteValuesMessage,
+  remoteValuesMessages,
 } from './surface';
 
 const FX = defineParams('fx', [
@@ -156,5 +161,84 @@ describe('remote values diff', () => {
       seq: 9,
       values: [],
     });
+  });
+});
+
+describe('F5-R1: fixed Play / Stop / Restart, values over the cap', () => {
+  const withTriggers = () => {
+    const set = createParamSet(FX);
+    const triggers = createPlayTriggers();
+    const restart = createSceneRestartTrigger();
+    const registry = createParamRegistry();
+    registerParamSet(registry, set);
+    registerParamSet(registry, triggers.set);
+    registerParamSet(registry, restart.set);
+    return { set, resolve: (id: string) => resolveParam(registry, id) };
+  };
+
+  it('the fixed triggers are pressable and sent even when the layout omits them (spec-2, A4)', () => {
+    const { resolve } = withTriggers();
+    const empty: RemoteLayout = { pages: [], presets: [] };
+    const s = buildRemoteSurface(empty, resolve, 1);
+    expect([...s.pressable.keys()]).toEqual([...REMOTE_FIXED_PRESS]);
+    expect(s.fixed).toEqual([...REMOTE_FIXED_PRESS]);
+    const [m] = remoteSurfaceMessages(s);
+    expect(m!.params.map((p) => [p.id, p.type])).toEqual(
+      REMOTE_FIXED_PRESS.map((id) => [id, 'trigger']),
+    );
+    expect(s.problems).toEqual([]);
+  });
+
+  it('every surface part carries the fixed triggers', () => {
+    const { resolve } = withTriggers();
+    const s = buildRemoteSurface(layout, resolve, 1);
+    const parts = remoteSurfaceMessages(s, 400);
+    expect(parts.length).toBeGreaterThan(1);
+    for (const part of parts)
+      for (const id of REMOTE_FIXED_PRESS) expect(part.params.map((p) => p.id)).toContain(id);
+  });
+
+  it('no trigger registry: no fixed controls and no problem lines', () => {
+    const { resolve } = rig();
+    const s = buildRemoteSurface({ pages: [], presets: [] }, resolve, 1);
+    expect(s.fixed).toEqual([]);
+    expect(s.pressable.size).toBe(0);
+    expect(s.problems).toEqual([]);
+  });
+
+  it('values over the cap are split into messages that each fit (conc-3)', () => {
+    const values = Array.from({ length: 3000 }, (_, i) => ({
+      id: `fx.param_number_${i}`,
+      n: 0.123456789,
+      held: false,
+    }));
+    const s = buildRemoteSurface({ pages: [], presets: [] }, rig().resolve, 3);
+    const msgs = remoteValuesMessages(s, 9, values);
+    expect(msgs.length).toBeGreaterThan(1);
+    const utf8 = new TextEncoder();
+    for (const m of msgs) {
+      expect(utf8.encode(JSON.stringify(m)).length).toBeLessThanOrEqual(64 * 1024);
+      expect(m.seq).toBe(9);
+    }
+    expect(msgs.flatMap((m) => m.values)).toEqual(values);
+    expect(remoteValuesMessages(s, 1, [])).toEqual([remoteValuesMessage(s, 1, [])]);
+  });
+
+  it('forgetValues: ids whose send failed go out again on the next diff (conc-3)', () => {
+    const { set, resolve } = rig();
+    const s = buildRemoteSurface(layout, resolve, 1);
+    const st = createRemoteValueState(s);
+    setParamAny(set, 'gain', 1.5);
+    const sent = diffRemoteValues(st, s);
+    expect(sent.map((v) => v.id)).toEqual(['fx.gain']);
+    forgetRemoteValues(st, sent);
+    expect(diffRemoteValues(st, s).map((v) => v.id)).toEqual(['fx.gain']);
+  });
+
+  it('remoteSurfaceOversize names the parts over the cap (a single huge page)', () => {
+    const { resolve } = rig();
+    const s = buildRemoteSurface(layout, resolve, 1);
+    expect(remoteSurfaceOversize(remoteSurfaceMessages(s))).toEqual([]);
+    expect(remoteSurfaceOversize(remoteSurfaceMessages(s, 100), 100).length).toBeGreaterThan(0);
   });
 });

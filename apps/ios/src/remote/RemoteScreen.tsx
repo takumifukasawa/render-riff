@@ -2,7 +2,15 @@ import { useState } from 'react';
 import type { RemoteControl } from '@render-riff/frame-format';
 import { selectBridge, type RemoteBridge } from './bridge';
 import { Fader, PressButton, Toggle, XYPad, type ControlProps } from './controls';
-import { ACTIONS, MODE_TEXT, controlDisabledReason, displayN, isHeld, recallAction } from './model';
+import {
+  ACTIONS,
+  MODE_TEXT,
+  controlDisabledReason,
+  displayN,
+  fixedPresses,
+  isHeld,
+  recallAction,
+} from './model';
 import { useRemote, type RemoteApi } from './use-remote';
 
 const btn = 'min-h-[44px] min-w-[44px] rounded bg-neutral-800/80 px-3 text-sm disabled:opacity-40';
@@ -110,6 +118,23 @@ export function RemoteScreen({
           {r.model.locked ? 'Locked' : 'Lock'}
         </button>
       </header>
+
+      {fixedPresses(surface).length > 0 && (
+        <div className="flex items-center gap-2" aria-label="scene" data-testid="remote-fixed">
+          <span className="px-1 text-xs text-neutral-300">Scene</span>
+          {fixedPresses(surface).map((p) => (
+            <button
+              key={p.id}
+              className={btn}
+              disabled={!usable}
+              data-testid={`fixed-${p.id}`}
+              onClick={() => r.press(p.id)}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {surface && (
         <nav className="flex gap-2 overflow-x-auto" aria-label="pages">

@@ -108,6 +108,10 @@ test('F5-9a: iPhone remote over a fake USB link: surface, writes, values, press,
       expect(surface.pages[0]!.controls.map((c) => c.params[0])).toContain(
         'vfx.pointcloud.throttle',
       );
+      // F5-R1 (A4): the fixed Play / Stop / Restart triggers come with the default layout too
+      expect(surface.params.map((p) => p.id)).toEqual(
+        expect.arrayContaining(['play.toggle', 'play.stop', 'scene.restart']),
+      );
       await expect.poll(async () => (await remoteGet()).open).toBe(true);
       // the panel names the rev the phone has last (a rebuild right after open, e.g. while the
       // stage-3 view settles, sends a newer surface: the phone always has the newest)
@@ -181,6 +185,8 @@ test('F5-9a: iPhone remote over a fake USB link: surface, writes, values, press,
 
     await test.step('remote.json with a button: a press fires the trigger once', async () => {
       const oldRev = s.remote.rev!;
+      const info = (await param(id))!;
+      const mid = ((info.min ?? 0) + (info.max ?? 1)) / 2;
       writeFileSync(
         join(sketchRoot, 'remote.json'),
         `${JSON.stringify({
@@ -195,6 +201,7 @@ test('F5-9a: iPhone remote over a fake USB link: surface, writes, values, press,
               ],
             },
           ],
+          presets: [{ name: 'e2e', values: { [id]: mid } }],
         })}\n`,
       );
       await expect.poll(() => s.remote.rev, { timeout: 15_000 }).toBeGreaterThan(oldRev);
@@ -212,6 +219,15 @@ test('F5-9a: iPhone remote over a fake USB link: surface, writes, values, press,
       await sleep(500);
       expect(resets()).toBe(before + 1);
       expect((await remoteGet()).lastInput?.what).toContain('particles.reset');
+
+      // F5-R1 (spec-1): the Mac recalls the preset (API; the Remote panel lists it)
+      expect((await remoteGet()).presets).toEqual(['e2e']);
+      await expect(editor.getByTestId('remote-preset-e2e')).toBeVisible();
+      const recalled = await client.result<{ written: string[] }>('remote.preset', {
+        name: 'e2e',
+      });
+      expect(recalled.written).toEqual([id]);
+      expect((await param(id))!.value).toBeCloseTo(mid, 5);
     });
 
     await test.step('a timeline action: play, then stop', async () => {

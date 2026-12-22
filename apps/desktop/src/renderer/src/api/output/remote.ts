@@ -1,10 +1,15 @@
 /**
+ * F5-R1: `remote.preset` recalls a remote.json preset from the Mac (remote/preset.ts, through
+ * `recall`, the same function as the Remote panel's Presets).
+ *
  * The output window's `remote.get` (F5-8, shared/api/methods-remote.ts): the engine service's iPhone
  * remote status (the payload of `remote.state`, F5-7) plus the capture link this window last heard
  * and the last input's touch -> output latency (the Remote panel's formula,
  * remote-panel/model.ts `remoteLatencyMs`: `at - (t - clockOffsetMs)`).
  */
-import type { RemoteGetResult } from '../../../../shared/api/methods-remote';
+import type { RemoteGetResult, RemotePresetResult } from '../../../../shared/api/methods-remote';
+import { createApiError } from '../../../../shared/api/protocol';
+import type { RemotePresetReply } from '../../remote/preset';
 import type { CaptureStatus } from '../../../../shared/capture';
 import type { RemoteStateEvent } from '../../host/protocol';
 import { registerApiHandler, type ApiHandlerRegistry } from '../registry';
@@ -14,6 +19,8 @@ export type RemoteApiSources = {
   remote: () => RemoteStateEvent | null;
   /** The last capture status this window received (null: none yet). */
   capture: () => CaptureStatus | null;
+  /** F5-R1: recall a remote.json preset (absent: no remote layout in this window). */
+  recall?: (name: string) => Promise<RemotePresetReply>;
 };
 
 const IDLE: RemoteStateEvent = {
@@ -24,7 +31,9 @@ const IDLE: RemoteStateEvent = {
   stale: 0,
   limited: 0,
   limitedOpen: 0,
+  unsent: 0,
   problems: [],
+  presets: [],
   lastInput: null,
 };
 
@@ -39,14 +48,32 @@ export function remoteGetApi(src: RemoteApiSources): RemoteGetResult {
     link: c ? { state: c.state, kind: c.link } : null,
     ...st,
     problems: [...st.problems],
+    presets: [...st.presets],
     lastInput: last ? { ...last } : null,
     latencyMs: last && offset !== null ? last.at - (last.t - offset) : null,
   };
+}
+
+export async function remotePresetApi(
+  src: RemoteApiSources,
+  params: unknown,
+): Promise<RemotePresetResult> {
+  const name = (params as { name?: unknown } | null)?.name;
+  if (typeof name !== 'string' || name === '')
+    throw createApiError('invalid', 'remote.preset takes {name}', { path: ['name'] });
+  if (!src.recall) throw createApiError('noOutput', 'no remote layout in this window');
+  const r = await src.recall(name);
+  if (!r.ok) throw createApiError('invalid', r.message, { path: ['name'] });
+  return { name: r.name, written: r.written, warnings: r.warnings };
 }
 
 export function registerOutputRemoteHandlers(
   api: ApiHandlerRegistry,
   src: RemoteApiSources,
 ): () => void {
-  return registerApiHandler(api, 'remote.get', () => remoteGetApi(src));
+  const offs = [
+    registerApiHandler(api, 'remote.get', () => remoteGetApi(src)),
+    registerApiHandler(api, 'remote.preset', (p) => remotePresetApi(src, p)),
+  ];
+  return () => offs.forEach((off) => off());
 }

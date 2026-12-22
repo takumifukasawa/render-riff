@@ -17,6 +17,13 @@ export const MAX_REMOTE_PRESETS = 64;
 
 export type RemoteValue = number | boolean | string;
 
+/**
+ * F5-R1 (A4, plan "固定のコントロール"): the trigger params the phone always shows as its fixed
+ * Play / Stop / Restart row, whether or not the layout has them (the editor's play toggle, stop and
+ * the output restart). The phone has the same list (apps/ios/src/remote/model.ts `FIXED_PRESS`).
+ */
+export const REMOTE_FIXED_PRESS = ['play.toggle', 'play.stop', 'scene.restart'] as const;
+
 export type RemoteControl =
   | { type: 'fader'; param: string; label?: string }
   | { type: 'xy'; x: string; y: string; label?: string }

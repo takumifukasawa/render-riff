@@ -269,4 +269,22 @@ describe('port hub remote (F5-3b)', () => {
     off();
     ch.port1.close();
   });
+
+  it('releasing the port (Stage 3 closed) tells the remote it is closed (F5-R1)', async () => {
+    const p = provider();
+    const hub = createPortHub(p);
+    const got: unknown[] = [];
+    hub.onRemote((m) => got.push(m));
+    const off = hub.subscribe(() => {});
+    const ch = new MessageChannel();
+    p.give(ch.port2);
+    ch.port1.postMessage({ type: 'remote', message: { kind: 'remoteOpen', open: true } });
+    await wait(20);
+    off();
+    expect(got).toEqual([
+      { kind: 'remoteOpen', open: true },
+      { kind: 'remoteOpen', open: false },
+    ]);
+    ch.port1.close();
+  });
 });

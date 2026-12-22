@@ -51,6 +51,27 @@ final class MessageReaderTests: XCTestCase {
         XCTAssertEqual(try ok.push(encodeMessage(kind: 1, payload: [UInt8](repeating: 0, count: 16))).count, 1)
     }
 
+    func testSkipsOverCapRemoteMessageAndStaysUsable() throws {
+        // F5-R1 (conc-8): an over-cap remote message is dropped alone; the stream goes on.
+        let big = try encodeMessage(kind: MessageKind.remoteSurface.rawValue, payload: [UInt8](repeating: 7, count: 64 * 1024 + 10))
+        let after = try encodeMessage(kind: MessageKind.ping.rawValue, payload: [1, 2, 3])
+        let all = big + after
+        for step in [1, 7, 4096, all.count] {
+            var r = MessageReader()
+            var out: [RawMessage] = []
+            var i = 0
+            while i < all.count {
+                out += try r.push(all[i..<min(i + step, all.count)])
+                i += step
+            }
+            XCTAssertEqual(out, [
+                RawMessage(kind: MessageKind.remoteSurface.rawValue, payload: [], oversize: 64 * 1024 + 10),
+                RawMessage(kind: MessageKind.ping.rawValue, payload: [1, 2, 3]),
+            ], "step \(step)")
+            XCTAssertEqual(r.bufferedBytes, 0)
+        }
+    }
+
     func testControlMessagesCappedAt64KiBWhileFramesKeepLargeCap() throws {
         func header(_ kind: MessageKind, _ len: Int) -> [UInt8] {
             var h: [UInt8] = []
@@ -61,9 +82,11 @@ final class MessageReaderTests: XCTestCase {
         let controls = MessageKind.allCases.filter { $0 != .frame }
         XCTAssertEqual(controls.map(\.rawValue), Array(2...12))
         for kind in controls {
-            var r = MessageReader()
-            XCTAssertThrowsError(try r.push(header(kind, 64 * 1024 + 1))) {
-                XCTAssertEqual(($0 as? FrameFormatError)?.code, .messageTooLarge)
+            if kind.rawValue < MessageKind.remoteOpen.rawValue {
+                var r = MessageReader()
+                XCTAssertThrowsError(try r.push(header(kind, 64 * 1024 + 1))) {
+                    XCTAssertEqual(($0 as? FrameFormatError)?.code, .messageTooLarge)
+                }
             }
             XCTAssertThrowsError(try decodeMessageBytes(header(kind, 64 * 1024 + 1))) {
                 XCTAssertEqual(($0 as? FrameFormatError)?.code, .messageTooLarge)

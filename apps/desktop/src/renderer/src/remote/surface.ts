@@ -11,6 +11,11 @@
  *   is the timeline's value, not the base: a relative fader drag starts from what the device shows,
  *   so the first write (base = shown + delta) does not jump when a `liveOverride` track lets go.
  * - Values go out as diffs (`diffRemoteValues`): only params whose `n` or `held` changed.
+ * - F5-R1: the fixed triggers (`REMOTE_FIXED_PRESS`: Play / Stop / Restart) are pressable and
+ *   sent in every surface part, whether or not the layout has them (A4); one that does not resolve
+ *   is left out without a problem line. Values over the control cap are split
+ *   (`remoteValuesMessages`); values whose send failed are forgotten (`forgetRemoteValues`) so
+ *   the next tick sends them again; a surface part over the cap is named (`remoteSurfaceOversize`).
  *
  * Plain data + functions.
  */
@@ -31,6 +36,7 @@ import {
   type ParamSet,
 } from '@render-riff/params';
 import {
+  REMOTE_FIXED_PRESS,
   controlParams,
   type RemoteControl,
   type RemoteLayout,
@@ -50,6 +56,8 @@ export type RemoteSurface = {
   /** Params of the enabled controls, first-seen order (values as of the build). */
   params: RemoteParamInfo[];
   presets: string[];
+  /** The fixed triggers that resolved (`REMOTE_FIXED_PRESS` order): pressable, in every part. */
+  fixed: string[];
   /** Params of enabled fader / xy / toggle controls: `writes` may set them. */
   writable: Map<string, RemoteTarget>;
   /** Params of enabled button controls: `press` may fire them. */
@@ -135,6 +143,17 @@ export function buildRemoteSurface(
       return { type: c.type, params: ids };
     }),
   }));
+  const fixed: string[] = [];
+  for (const id of REMOTE_FIXED_PRESS) {
+    const r = resolve(id);
+    if (!r || r.decl.type !== 'bool' || !isMidiBindable(r.decl)) continue;
+    fixed.push(id);
+    if (!pressable.has(id)) pressable.set(id, { id, set: r.set, param: r.param, decl: r.decl });
+    if (!seen.has(id)) {
+      seen.add(id);
+      order.push(pressable.get(id)!);
+    }
+  }
   const params = order.map((t) =>
     paramInfo(t, labels.get(t.id), pressable.has(t.id) && !writable.has(t.id)),
   );
@@ -144,6 +163,7 @@ export function buildRemoteSurface(
     pages,
     params,
     presets: layout.presets.map((p) => p.name),
+    fixed,
     writable,
     pressable,
     reasons,
@@ -152,10 +172,11 @@ export function buildRemoteSurface(
 }
 
 const utf8 = new TextEncoder();
-const byteLength = (m: RemoteSurfaceMessage): number => utf8.encode(JSON.stringify(m)).length;
+const byteLength = (m: RemoteSurfaceMessage | RemoteValuesMessage): number =>
+  utf8.encode(JSON.stringify(m)).length;
 
 function surfacePart(s: RemoteSurface, pages: WirePage[]): RemoteSurfaceMessage {
-  const ids = new Set<string>();
+  const ids = new Set<string>(s.fixed);
   for (const p of pages)
     for (const c of p.controls) if (!c.disabled) for (const id of c.params) ids.add(id);
   return {
@@ -215,6 +236,52 @@ export function diffRemoteValues(st: RemoteValueState, s: RemoteSurface): WireVa
     st.last.set(p.id, { n, held });
     out.push({ id: p.id, n, held });
   }
+  return out;
+}
+
+/** The values of a send that failed: the next `diffRemoteValues` reports them again. */
+export function forgetRemoteValues(st: RemoteValueState, values: readonly WireValue[]): void {
+  for (const v of values) st.last.delete(v.id);
+}
+
+/** The surface parts over `maxBytes` (a single page too large to split): `part: bytes` lines. */
+export function remoteSurfaceOversize(
+  msgs: readonly RemoteSurfaceMessage[],
+  maxBytes: number = DEFAULT_MAX_CONTROL_PAYLOAD_BYTES,
+): string[] {
+  const out: string[] = [];
+  for (const m of msgs) {
+    const n = byteLength(m);
+    if (n > maxBytes)
+      out.push(
+        `surface part ${m.part + 1}/${m.parts} (pages ${m.pages.map((p) => p.name).join(', ')}) is ${n} bytes, over the ${maxBytes} byte cap: split it into smaller pages`,
+      );
+  }
+  return out;
+}
+
+/** `remoteValuesMessage`, split so each message stays under `maxBytes` (same rev / seq). */
+export function remoteValuesMessages(
+  s: RemoteSurface,
+  seq: number,
+  values: WireValue[],
+  maxBytes: number = DEFAULT_MAX_CONTROL_PAYLOAD_BYTES,
+): RemoteValuesMessage[] {
+  const head = utf8.encode(JSON.stringify(remoteValuesMessage(s, seq, []))).length;
+  const out: RemoteValuesMessage[] = [];
+  let cur: WireValue[] = [];
+  let bytes = head;
+  for (const v of values) {
+    const n = utf8.encode(JSON.stringify(v)).length + 1; // + the comma
+    if (cur.length > 0 && bytes + n > maxBytes) {
+      out.push(remoteValuesMessage(s, seq, cur));
+      cur = [];
+      bytes = head;
+    }
+    cur.push(v);
+    bytes += n;
+  }
+  out.push(remoteValuesMessage(s, seq, cur));
   return out;
 }
 

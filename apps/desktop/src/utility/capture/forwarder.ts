@@ -154,7 +154,9 @@ export function attachFrameForwarder(self: FrameForwarder, port: FramePortLike):
     }
   });
   pumpFrameForwarder(self);
-  if (self.remote.open) port.postMessage({ type: 'remote', message: remoteOpen(true) });
+  // F5-R1: always state it, so a renderer that still thinks a phone is open (this utility was
+  // respawned, or the port was replaced) closes its remote; a closed renderer ignores `false`.
+  port.postMessage({ type: 'remote', message: remoteOpen(self.remote.open) });
 }
 
 function remoteOpen(open: boolean) {

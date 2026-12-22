@@ -34,10 +34,20 @@ function isControlKind(kind: number): boolean {
   return kind >= MessageKind.ping && kind <= MessageKind.remoteInput;
 }
 
+/** F5-R1: a remote kind over the control cap is skipped by the reader, not a stream error. */
+function isRemoteKind(kind: number): boolean {
+  return kind >= MessageKind.remoteOpen && kind <= MessageKind.remoteInput;
+}
+
 export interface RawMessage {
   kind: number;
   /** May be a view into the chunk passed to `pushMessageReader` (zero copy) or a fresh copy. */
   payload: Uint8Array;
+  /**
+   * F5-R1: a remote message (kinds 9..12) over the control cap was skipped by the reader: its
+   * declared payload length; `payload` is empty. The receiver drops it (the link stays).
+   */
+  oversize?: number;
 }
 
 export function encodeMessage(kind: number, payload: Uint8Array): Uint8Array {
@@ -88,6 +98,8 @@ export interface MessageReaderOptions {
  * Incremental reader state for a byte stream (TCP). Handles messages split across chunks and
  * several messages per chunk. A payload larger than `maxPayloadBytes` throws `message-too-large`
  * as soon as its header is seen; after any error the reader stays failed (close the connection).
+ * A remote message over the control cap (but within `maxPayloadBytes`) is skipped without
+ * buffering it and comes out as `{kind, payload: empty, oversize}` (F5-R1).
  */
 export type MessageReader = {
   readonly max: number;
@@ -96,6 +108,8 @@ export type MessageReader = {
   start: number;
   end: number;
   failed: FrameFormatError | null;
+  /** Bytes of a skipped over-cap remote payload still to discard. */
+  skip: number;
 };
 
 export function createMessageReader(options: MessageReaderOptions = {}): MessageReader {
@@ -107,6 +121,7 @@ export function createMessageReader(options: MessageReaderOptions = {}): Message
     start: 0,
     end: 0,
     failed: null,
+    skip: 0,
   };
 }
 
@@ -127,10 +142,25 @@ export function pushMessageReader(r: MessageReader, chunk: Uint8Array): RawMessa
 function pushInner(r: MessageReader, chunk: Uint8Array): RawMessage[] {
   const out: RawMessage[] = [];
   let pos = 0;
+  if (r.skip > 0) {
+    pos = Math.min(r.skip, chunk.length);
+    r.skip -= pos;
+    if (r.skip > 0) return out;
+  }
   // Fast path: nothing buffered -> complete messages are returned as views of `chunk`.
   if (messageReaderBufferedBytes(r) === 0) {
     while (chunk.length - pos >= MESSAGE_HEADER_BYTES) {
       const len = payloadLength(r, chunk, pos);
+      if (isOversize(r, chunk, pos, len)) {
+        out.push(skipped(chunk[pos + 4]!, len));
+        const have = chunk.length - pos - MESSAGE_HEADER_BYTES;
+        if (have < len) {
+          r.skip = len - have;
+          return out;
+        }
+        pos += MESSAGE_HEADER_BYTES + len;
+        continue;
+      }
       if (chunk.length - pos < MESSAGE_HEADER_BYTES + len) break;
       out.push({
         kind: chunk[pos + 4]!,
@@ -143,6 +173,17 @@ function pushInner(r: MessageReader, chunk: Uint8Array): RawMessage[] {
   appendBytes(r, chunk.subarray(pos));
   while (messageReaderBufferedBytes(r) >= MESSAGE_HEADER_BYTES) {
     const len = payloadLength(r, r.buf, r.start);
+    if (isOversize(r, r.buf, r.start, len)) {
+      out.push(skipped(r.buf[r.start + 4]!, len));
+      const have = messageReaderBufferedBytes(r) - MESSAGE_HEADER_BYTES;
+      if (have < len) {
+        r.skip = len - have;
+        r.start = r.end = 0;
+        return out;
+      }
+      r.start += MESSAGE_HEADER_BYTES + len;
+      continue;
+    }
     if (messageReaderBufferedBytes(r) < MESSAGE_HEADER_BYTES + len) break;
     const p = r.start + MESSAGE_HEADER_BYTES;
     out.push({ kind: r.buf[r.start + 4]!, payload: r.buf.slice(p, p + len) });
@@ -152,10 +193,20 @@ function pushInner(r: MessageReader, chunk: Uint8Array): RawMessage[] {
   return out;
 }
 
+const isOversize = (r: MessageReader, bytes: Uint8Array, at: number, len: number): boolean =>
+  len > r.maxControl && isRemoteKind(bytes[at + 4]!);
+
+const skipped = (kind: number, len: number): RawMessage => ({
+  kind,
+  payload: new Uint8Array(0),
+  oversize: len,
+});
+
 function payloadLength(r: MessageReader, bytes: Uint8Array, at: number): number {
   const len =
     (bytes[at]! | (bytes[at + 1]! << 8) | (bytes[at + 2]! << 16) | (bytes[at + 3]! << 24)) >>> 0;
-  const limit = isControlKind(bytes[at + 4]!) ? r.maxControl : r.max;
+  const kind = bytes[at + 4]!;
+  const limit = isControlKind(kind) && !isRemoteKind(kind) ? r.maxControl : r.max;
   if (len > limit) {
     throw createFrameFormatError('message-too-large', `${len} > ${limit} bytes`);
   }

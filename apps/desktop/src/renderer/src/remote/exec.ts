@@ -17,7 +17,11 @@
  *   fire twice.
  * - `action`: `timeline.play | pause | stop | rewind` go to the caller; `preset.recall` writes the
  *   layout preset's values of writable layout params (others and wrong types are warned, not
- *   written).
+ *   written). The Mac recalls the same presets with `planRemotePreset` and the `'live'` source.
+ * - F5-R1 bounds: at most `MAX_REMOTE_PRESS_PER_INPUT` presses and the surface's writable count
+ *   (+ a margin) of writes per input; at most `MAX_REMOTE_WARNED` distinct warnings per executor
+ *   chain (then one "more" line). A press is an edge even when the trigger was left true (by
+ *   `params.set` or a held MIDI button), and a throwing poll still turns the trigger off.
  *
  * Faders are relative on the device (the finger's movement, not its position): the wire still
  * carries the resulting absolute `n`, computed from the shown value the surface reported.
@@ -25,11 +29,25 @@
  * Plain data + functions.
  */
 import type { RemoteInputMessage } from '@render-riff/frame-format';
-import { coerce, setParamAny, setParamNormalized, type ParamValue } from '@render-riff/params';
+import {
+  coerce,
+  setParamAny,
+  setParamNormalized,
+  type ParamValue,
+  type ParamWriteSource,
+} from '@render-riff/params';
 import type { RemoteLayout } from '../../../shared/remote/layout';
 import type { RemoteSurface, RemoteTarget } from './surface';
 
 export type RemoteTimelineOp = 'play' | 'pause' | 'stop' | 'rewind';
+
+/** Presses one input may carry (a phone sends one per tap; more is a broken / modified peer). */
+export const MAX_REMOTE_PRESS_PER_INPUT = 16;
+/** Writes past the surface's writable count that one input may carry (unknown ids, warned). */
+export const REMOTE_WRITES_MARGIN = 16;
+/** Distinct warnings kept per executor chain (the set is copied to the next surface's executor). */
+export const MAX_REMOTE_WARNED = 64;
+const MORE_KEY = '#more';
 
 const TIMELINE_OPS: Record<string, RemoteTimelineOp> = {
   'timeline.play': 'play',
@@ -67,6 +85,12 @@ export function createRemoteExec(layout: RemoteLayout, surface: RemoteSurface): 
 
 function warnOnce(x: RemoteExec, out: string[], key: string, line: string): void {
   if (x.warned.has(key)) return;
+  if (x.warned.size >= MAX_REMOTE_WARNED) {
+    if (x.warned.has(MORE_KEY)) return;
+    x.warned.add(MORE_KEY);
+    out.push(`[remote] more remote problems: not shown (${MAX_REMOTE_WARNED} kept)`);
+    return;
+  }
   x.warned.add(key);
   out.push(line);
 }
@@ -115,7 +139,22 @@ export function planRemoteInput(x: RemoteExec, m: RemoteInputMessage): RemotePla
   if (m.rev !== x.surface.rev) return { stale: true, steps: [], warnings };
   const s = x.surface;
   const steps: RemoteStep[] = [];
-  for (const w of m.writes) {
+  const maxWrites = s.writable.size + REMOTE_WRITES_MARGIN;
+  if (m.writes.length > maxWrites)
+    warnOnce(
+      x,
+      warnings,
+      'cap:writes',
+      `[remote] an input with ${m.writes.length} writes: only the first ${maxWrites} are read`,
+    );
+  if (m.press.length > MAX_REMOTE_PRESS_PER_INPUT)
+    warnOnce(
+      x,
+      warnings,
+      'cap:press',
+      `[remote] an input with ${m.press.length} presses: only the first ${MAX_REMOTE_PRESS_PER_INPUT} are run`,
+    );
+  for (const w of m.writes.slice(0, maxWrites)) {
     const target = s.writable.get(w.id);
     if (!target) {
       warnOnce(
@@ -137,7 +176,7 @@ export function planRemoteInput(x: RemoteExec, m: RemoteInputMessage): RemotePla
     }
     steps.push({ kind: 'write', target, n: Math.min(1, Math.max(0, w.n)) });
   }
-  for (const id of m.press) {
+  for (const id of m.press.slice(0, MAX_REMOTE_PRESS_PER_INPUT)) {
     const target = s.pressable.get(id);
     if (target) steps.push({ kind: 'press', target });
     else
@@ -158,32 +197,64 @@ export function planRemoteInput(x: RemoteExec, m: RemoteInputMessage): RemotePla
   return { stale: false, steps, warnings };
 }
 
+/**
+ * F5-R1 (spec-1): the plan that recalls layout preset `name` (the Mac's Remote panel / API). Run
+ * it with the `'live'` source: the Mac writes like the HUD, not like the phone.
+ */
+export function planRemotePreset(x: RemoteExec, name: string): RemotePlan {
+  const warnings: string[] = [];
+  return { stale: false, steps: planPreset(x, name, warnings), warnings };
+}
+
 export type RemoteRunHooks = {
   /** The trigger poll MIDI uses (play / restart / particles.reset edges). */
   poll: () => void;
   timeline: (op: RemoteTimelineOp) => void;
+  /** A step that threw (the rest of the plan still runs). Default: console.warn. */
+  warn?: (line: string) => void;
 };
 
-/** Run a plan's steps in order (writes with the `'remote'` source). */
-export function runRemotePlan(p: RemotePlan, hooks: RemoteRunHooks): void {
+function press(t: RemoteTarget, poll: () => void, source: ParamWriteSource): void {
+  // A trigger left true (params.set, a held MIDI button) would make this press no edge: off first.
+  if (t.set.vals[t.param] === true) {
+    setParamAny(t.set, t.param, false, false, source);
+    poll();
+  }
+  try {
+    setParamAny(t.set, t.param, true, false, source);
+    poll();
+  } finally {
+    setParamAny(t.set, t.param, false, false, source);
+    poll(); // the poll sees the off too, so the next press is an edge again
+  }
+}
+
+/** Run a plan's steps in order (writes with `source`: the phone's `'remote'` by default). */
+export function runRemotePlan(
+  p: RemotePlan,
+  hooks: RemoteRunHooks,
+  source: ParamWriteSource = 'remote',
+): void {
+  const warn = hooks.warn ?? ((l: string) => console.warn(l));
   for (const step of p.steps) {
-    switch (step.kind) {
-      case 'write':
-        setParamNormalized(step.target.set, step.target.param, step.n, 'remote');
-        break;
-      case 'press':
-        setParamAny(step.target.set, step.target.param, true, false, 'remote');
-        hooks.poll();
-        setParamAny(step.target.set, step.target.param, false, false, 'remote');
-        hooks.poll(); // the poll sees the off too, so the next press is an edge again
-        break;
-      case 'timeline':
-        hooks.timeline(step.op);
-        break;
-      case 'preset':
-        for (const v of step.values)
-          setParamAny(v.target.set, v.target.param, v.value, false, 'remote');
-        break;
+    try {
+      switch (step.kind) {
+        case 'write':
+          setParamNormalized(step.target.set, step.target.param, step.n, source);
+          break;
+        case 'press':
+          press(step.target, hooks.poll, source);
+          break;
+        case 'timeline':
+          hooks.timeline(step.op);
+          break;
+        case 'preset':
+          for (const v of step.values)
+            setParamAny(v.target.set, v.target.param, v.value, false, source);
+          break;
+      }
+    } catch (e) {
+      warn(`[remote] ${step.kind} failed: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 }

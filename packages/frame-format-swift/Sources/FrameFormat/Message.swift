@@ -33,11 +33,20 @@ public enum FrameFormatConstants {
 public struct RawMessage: Equatable, Sendable {
     public let kind: UInt8
     public let payload: [UInt8]
+    /// F5-R1: a remote message (kinds 9...12) over the control cap was skipped by the reader: its declared
+    /// payload length; `payload` is empty. The receiver drops it (the link stays). Same as TS `RawMessage.oversize`.
+    public let oversize: Int?
 
-    public init(kind: UInt8, payload: [UInt8]) {
+    public init(kind: UInt8, payload: [UInt8], oversize: Int? = nil) {
         self.kind = kind
         self.payload = payload
+        self.oversize = oversize
     }
+}
+
+/// F5-R1: a remote kind over the control cap is skipped by the reader, not a stream error.
+func isRemoteKind(_ kind: UInt8) -> Bool {
+    kind >= MessageKind.remoteOpen.rawValue && kind <= MessageKind.remoteInput.rawValue
 }
 
 /// Payload limit for a message of `kind`: control kinds (every known kind but frame: ping...remoteInput)
@@ -92,12 +101,15 @@ public func decodeMessageBytes(
 
 /// Incremental reader for a TCP byte stream: handles split and coalesced chunks. A payload
 /// larger than `maxPayloadBytes` throws `.messageTooLarge` as soon as its header arrives; after
-/// any error the reader stays failed (close the connection).
+/// any error the reader stays failed (close the connection). A remote message over the control cap (but within
+/// `maxPayloadBytes`) is skipped without buffering it and comes out as `RawMessage(kind:, payload: [], oversize:)`.
 public struct MessageReader: Sendable {
     public let maxPayloadBytes: Int
     private var buf: [UInt8] = []
     private var start = 0
     private var failure: FrameFormatError?
+    /// Bytes of a skipped over-cap remote payload still to discard.
+    private var skip = 0
 
     public init(maxPayloadBytes: Int = FrameFormatConstants.defaultMaxPayloadBytes) {
         self.maxPayloadBytes = maxPayloadBytes
@@ -107,12 +119,31 @@ public struct MessageReader: Sendable {
 
     public mutating func push(_ chunk: some Collection<UInt8>) throws -> [RawMessage] {
         if let failure { throw FrameFormatError(.readerFailed, failure.description) }
-        buf.append(contentsOf: chunk)
+        if skip > 0 {
+            let c = Array(chunk)
+            let n = min(skip, c.count)
+            skip -= n
+            buf.append(contentsOf: c[n...])
+        } else {
+            buf.append(contentsOf: chunk)
+        }
         let h = FrameFormatConstants.messageHeaderBytes
         var out: [RawMessage] = []
         while buf.count - start >= h {
             let len = Int(readU32LE(buf, start))
-            let limit = payloadLimit(kind: buf[start + 4], maxPayloadBytes: maxPayloadBytes)
+            let kind = buf[start + 4]
+            if isRemoteKind(kind) && len > FrameFormatConstants.defaultMaxControlPayloadBytes && len <= maxPayloadBytes {
+                out.append(RawMessage(kind: kind, payload: [], oversize: len))
+                let have = buf.count - start - h
+                if have < len {
+                    skip = len - have
+                    start = buf.count
+                    break
+                }
+                start += h + len
+                continue
+            }
+            let limit = payloadLimit(kind: kind, maxPayloadBytes: maxPayloadBytes)
             guard len <= limit else {
                 let e = FrameFormatError(.messageTooLarge, "\(len) > \(limit) bytes")
                 failure = e

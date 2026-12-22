@@ -484,6 +484,11 @@ function handleCaptureSession(self: CaptureSession, link: CaptureLink, raw: RawM
   if (link !== self.link) return;
   const t = self.now();
   self.lastRx = t;
+  if (raw.oversize !== undefined) {
+    // F5-R1: the reader skipped a remote message over the control cap: drop it, keep the link.
+    self.remote.dropped++;
+    return;
+  }
   let msg;
   try {
     msg = decodeMessage(raw);

@@ -356,3 +356,19 @@ export const ACTIONS = {
 } as const satisfies Record<string, RemoteAction>;
 
 export const recallAction = (name: string): RemoteAction => ({ op: 'preset.recall', name });
+
+/**
+ * F5-R1 (A4, plan "固定のコントロール"): the Mac's Play / Stop / Restart triggers, always on the
+ * screen whether or not the layout has them (Mac: shared/remote/layout.ts `REMOTE_FIXED_PRESS`;
+ * it puts them in every surface it can resolve). Sent as presses.
+ */
+export const FIXED_PRESS = [
+  { id: 'play.toggle', label: 'Play' },
+  { id: 'play.stop', label: 'Stop' },
+  { id: 'scene.restart', label: 'Restart' },
+] as const;
+
+/** The fixed triggers the Mac sent with this surface (none before a surface / from an old Mac). */
+export function fixedPresses(surface: Surface | null): (typeof FIXED_PRESS)[number][] {
+  return surface ? FIXED_PRESS.filter((p) => surface.params[p.id] !== undefined) : [];
+}

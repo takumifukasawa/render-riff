@@ -242,6 +242,8 @@ final class StreamServer {
                 let receivedAt = FrameMetaBuilder.unixMs()
                 do {
                     for raw in try self.reader.push(data) {
+                        // F5-R1: an over-cap remote message was skipped by the reader: drop it, keep the link.
+                        if raw.oversize != nil { continue }
                         if case .control(let m) = try decodeMessage(raw) { self.onControl?(m, receivedAt) }
                     }
                 } catch {

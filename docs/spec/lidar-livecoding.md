@@ -86,6 +86,7 @@ iPhoneを動かしても、Mac側でRGB・深度・姿勢が同じフレーム�
 ### 操作（2026-11-26 確定）
 - 開発中は Mac 側の確認画面（VFX の HUD）で各レーンの Throttle とオン / オフを操作する。MIDI の既定割り当てに全レーンの Throttle を入れる。
 - 最終的には Rcam4 と同様に iPhone 側の画面から操作する（レーンの切替、Throttle、プリセット）。Mac→iPhone の制御チャネルが要るため段階3の範囲外。decisions/0007（撮影機能の拡張）と合わせて設計する。
+- iPhone の操作画面（F5、2026-12-22 確定。計画 `docs/plans/active/f5-iphone-control.md`）: 並べるコントロールはプロジェクトの `remote.json`（書式は CHANGELOG の F5-R1 の項と API `remote.get` の説明。無いときは MIDI の既定の割り当てから 1 ページを作り、ファイルは書かない）。Play / Stop / Restart とタイムラインの再生・一時停止・停止・先頭へは、レイアウトに書かなくても出す。プリセットは `remote.json` に名前付きで保存し、iPhone と Mac（Remote パネルの Presets、API `remote.preset`）から呼び出す。`remote.json` が読めないときは最後に読めたレイアウトを使い続け、理由を Remote パネル・ヘッダーの chip・`remote.get` に出す（iPhone がつながっていないときも）。
 
 ### ライセンス（2026-11-26 確定）
 - render-riff は MIT で公開する。第三者のコード（シェーダー断片を含む）は出所・ライセンス・必要な表記を `THIRD_PARTY_NOTICES.md` に記録し、該当箇所のコメントにも出所を書く。CC BY-NC-SA・All Rights Reserved など MIT と両立しないものは持ち込まず、自前で書き直す。

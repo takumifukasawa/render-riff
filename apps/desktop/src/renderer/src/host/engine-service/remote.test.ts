@@ -48,7 +48,9 @@ const layoutState = (layout: RemoteLayout, rev = 1): RemoteLayoutState => ({
 });
 
 /** Fake hub, layout source, clock; the real param sets and play triggers. */
-function rig(o: { layout?: RemoteLayout } = {}) {
+function rig(o: { layout?: RemoteLayout; getError?: unknown } = {}) {
+  let sendOk = true;
+  let getError: unknown = o.getError ?? null;
   let remoteCb: ((m: RemoteOpenMessage | RemoteInputMessage) => void) | null = null;
   const sent: CapturePortInbound[] = [];
   let layoutCb: ((s: RemoteLayoutState) => void) | null = null;
@@ -76,6 +78,7 @@ function rig(o: { layout?: RemoteLayout } = {}) {
         };
       },
       send(m) {
+        if (!sendOk) return false;
         sent.push(m);
         return true;
       },
@@ -83,7 +86,7 @@ function rig(o: { layout?: RemoteLayout } = {}) {
     layout: {
       get() {
         layoutGets++;
-        return Promise.resolve(current);
+        return getError !== null ? Promise.reject(getError) : Promise.resolve(current);
       },
       onChange(cb) {
         layoutCb = cb;
@@ -143,6 +146,12 @@ function rig(o: { layout?: RemoteLayout } = {}) {
     setLayout(s: RemoteLayoutState) {
       current = s;
     },
+    setSendOk(ok: boolean) {
+      sendOk = ok;
+    },
+    setGetError(e: unknown) {
+      getError = e;
+    },
     advance(ms: number) {
       now += ms;
     },
@@ -173,12 +182,13 @@ function rig(o: { layout?: RemoteLayout } = {}) {
 }
 
 describe('remote: closed costs nothing (A8)', () => {
-  it('only a passive hub listener: no timer, no layout read or subscription, nothing sent', async () => {
+  it('a passive hub listener and the layout (read once, followed): no timer, nothing sent', async () => {
     const r = rig();
     expect(r.remoteCb).not.toBeNull();
     expect(r.timers.size).toBe(0);
-    expect(r.layoutGets).toBe(0);
-    expect(r.layoutCb).toBeNull();
+    // F5-R1 (spec-3): the layout is read once and followed while closed, so its problems show
+    expect(r.layoutGets).toBe(1);
+    expect(r.layoutCb).not.toBeNull();
     r.input({ rev: 0, writes: [{ id: 'fx.gain', n: 1 }] }); // input before open: dropped
     await new Promise((res) => setTimeout(res, 0));
     expect(getParam(r.set, 'gain')).toBe(0.5);
@@ -186,16 +196,14 @@ describe('remote: closed costs nothing (A8)', () => {
     expect(r.remote.status()).toMatchObject({ open: false, dropped: 1 });
   });
 
-  it('open: surface + one 10 Hz timer + the layout subscription; close: all gone', async () => {
+  it('open: surface + one 10 Hz timer; close: timer and surface gone', async () => {
     const r = rig();
     await r.open();
     expect(r.surfaces()).toHaveLength(1);
     expect(r.timers.size).toBe(1);
     expect([...r.timers.values()][0]!.ms).toBe(REMOTE_VALUES_MS);
-    expect(r.layoutCb).not.toBeNull();
     r.close();
     expect(r.timers.size).toBe(0);
-    expect(r.layoutCb).toBeNull();
     const before = r.sent.length;
     r.input({ writes: [{ id: 'fx.gain', n: 1 }] });
     expect(getParam(r.set, 'gain')).toBe(0.5);
@@ -427,5 +435,105 @@ describe('remote: what the Remote panel reads (F5-7)', () => {
     r.close();
     expect(r.remote.status().limitedOpen).toBe(0);
     expect(r.remote.status().limited).toBe(2);
+  });
+});
+
+describe('F5-R1 review fixes', () => {
+  const flush = () => new Promise((res) => setTimeout(res, 0));
+  const bad = (rev: number): RemoteLayoutState => ({
+    layout: LAYOUT,
+    source: 'file',
+    problems: ['remote.json: pages: must be an array'],
+    rev,
+  });
+
+  it('spec-3: layout problems reach status() and onChange while closed; no timer, nothing sent', async () => {
+    const r = rig();
+    await flush();
+    const c = r.changes;
+    r.layoutCb!(bad(2));
+    expect(r.remote.status().open).toBe(false);
+    expect(r.remote.status().problems).toContain('remote.json: pages: must be an array');
+    expect(r.changes).toBeGreaterThan(c);
+    expect(r.timers.size).toBe(0);
+    expect(r.sent).toEqual([]);
+  });
+
+  it('spec-3: the first read already shows the problems (before any open)', async () => {
+    const r = rig();
+    r.setLayout(bad(1));
+    const r2 = rig();
+    await flush();
+    expect(r2.remote.status().problems).toEqual([]);
+    expect(r.remote.status().problems).toEqual([]); // rig() read before setLayout
+    r.layoutCb!(bad(3));
+    expect(r.remote.status().problems).toEqual(['remote.json: pages: must be an array']);
+  });
+
+  it('spec-3: presets of the layout are in status (the Remote panel recalls them)', async () => {
+    const r = rig({ layout: { ...LAYOUT, presets: [{ name: 'calm', values: {} }] } });
+    await flush();
+    expect(r.remote.status().presets).toEqual(['calm']);
+  });
+
+  it('spec-6: a layout read that fails is a problem, and an open still sends a surface (fixed controls)', async () => {
+    const r = rig({ getError: new Error('ipc down') });
+    await flush();
+    expect(r.remote.status().problems.join('\n')).toMatch(
+      /could not read the remote layout.*ipc down/,
+    );
+    await r.open();
+    expect(r.surfaces()).toHaveLength(1);
+    expect(r.surfaces()[0]!.pages).toEqual([]);
+    expect(r.surfaces()[0]!.params.map((p) => p.id)).toEqual(['play.toggle', 'play.stop']);
+    expect(r.timers.size).toBe(1);
+    r.setGetError(null);
+    r.layoutCb!(layoutState(LAYOUT, 5));
+    expect(r.remote.status().problems.join('\n')).not.toMatch(/could not read/);
+    expect(r.surfaces().at(-1)!.pages).toHaveLength(1);
+  });
+
+  it('conc-3: values whose send failed go out again; the failure is counted', async () => {
+    const r = rig();
+    await r.open();
+    r.setSendOk(false);
+    setParam(r.set, 'gain', 1.5);
+    r.tick();
+    expect(r.remote.status().unsent).toBe(1);
+    r.setSendOk(true);
+    r.tick();
+    expect(
+      r
+        .values()
+        .at(-1)!
+        .values.map((v) => v.id),
+    ).toEqual(['fx.gain']);
+  });
+
+  it('conc-3: a surface page over the cap is a problem line and a Console warning', async () => {
+    const controls = Array.from({ length: 64 }, (_, i) => ({
+      type: 'fader' as const,
+      param: `fx.${'x'.repeat(1100)}${i}`,
+    }));
+    const r = rig({ layout: { pages: [{ name: 'Huge', controls }], presets: [] } });
+    await r.open();
+    const p = r.remote.status().problems.join('\n');
+    expect(p).toMatch(/over the 65536 byte cap/);
+    expect(r.warnings.join('\n')).toMatch(/over the 65536 byte cap/);
+  });
+
+  it('conc-6: after a Restart (new param sets) an input before the tick is dropped and the surface rebuilt', async () => {
+    const r = rig();
+    await r.open();
+    const rev0 = r.surfaces()[0]!.rev;
+    const old = r.set;
+    r.registry.sets.delete('fx');
+    const fresh = createParamSet(FX);
+    registerParamSet(r.registry, fresh);
+    r.input({ rev: rev0, seq: 3, writes: [{ id: 'fx.gain', n: 1 }] });
+    expect(getParam(old, 'gain')).toBe(0.5);
+    expect(getParam(fresh, 'gain')).toBe(0.5);
+    expect(r.surfaces().at(-1)!.rev).toBeGreaterThan(rev0);
+    expect(r.remote.status().stale).toBe(1);
   });
 });
