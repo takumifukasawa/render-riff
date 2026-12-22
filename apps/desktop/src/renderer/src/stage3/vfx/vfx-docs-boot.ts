@@ -1,13 +1,15 @@
 /**
  * G1c: the output window's effect documents (`vfx-docs.ts`) wired to the app: the sketch file API
- * (read / write / list `vfx/`), the running stage-3 lanes (`active-layer.ts`), the MIDI targets
+ * (read / write / list `vfx/`), the running stage-3 lanes (`active-layer.ts`; FX-FP: the
+ * Engine's lane for `freeParticles`, `host/free-particles-effect.ts`), the MIDI targets
  * and timeline param tracks (for dangling-binding warnings), and main's file watcher (an effect
  * file changed outside the app rebuilds the lanes that run it).
  */
-import { VFX_EFFECTS_DIR, type VfxBinding } from '@render-riff/vfx';
+import { FREE_PARTICLES_EFFECT_ID, VFX_EFFECTS_DIR, type VfxBinding } from '@render-riff/vfx';
 import type { TimelineFileEntry } from '../../../../shared/timeline-files';
 import type { SketchApi } from '../../../../shared/preload-api';
 import { DEFAULT_MIDI_TARGETS } from '../../midi/targets';
+import { freeEffectLanes, rebuildActiveFreeEffect } from '../../host/free-particles-effect';
 import { effectLaneIds, rebuildEffectLanes, whenEffectLanesLive } from './active-layer';
 import { effectModulesLoader } from './module-files';
 import { createVfxDocs, vfxFileChanged, type VfxDocs } from './vfx-docs';
@@ -39,10 +41,14 @@ export function bootVfxDocs(
   if (docs || !sketch) return docs;
   const self = createVfxDocs({
     sketch,
-    rebuild: (id, def, modules) => rebuildEffectLanes(id, def, modules),
+    // FX-FP: the free particles' lane is the Engine's (host/free-particles-effect.ts)
+    rebuild: (id, def, modules) =>
+      id === FREE_PARTICLES_EFFECT_ID
+        ? rebuildActiveFreeEffect(def)
+        : rebuildEffectLanes(id, def, modules),
     whenLive: (lanes) => whenEffectLanesLive(lanes),
     loadModules: effectModulesLoader(sketch.load.bind(sketch)),
-    lanesOf: effectLaneIds,
+    lanesOf: (id) => (id === FREE_PARTICLES_EFFECT_ID ? freeEffectLanes() : effectLaneIds(id)),
     bindings: () => vfxBindingsOf(DEFAULT_MIDI_TARGETS, timelines()),
     log: (level, msg) => (level === 'warn' ? console.warn(msg) : console.info(msg)),
   });

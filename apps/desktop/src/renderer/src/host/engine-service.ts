@@ -78,7 +78,14 @@ import {
   syncSdfMaps,
   type SdfMapsStats,
 } from './sdf-maps';
+import type { EffectDef } from '@render-riff/vfx';
 import { createFreeApplyCompile } from './free-particles-apply';
+import {
+  createFreeEffect,
+  loadProjectFreeEffect,
+  rebuildFreeEffect,
+  setFreeEffectRebuilder,
+} from './free-particles-effect';
 import {
   getStatusEngine,
   subscribeEngine,
@@ -459,7 +466,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const compile = compiler ? recordingCompile(compileRecord, (req) => compiler.compile(req)) : null;
   setModuleCompile(compile);
   // G2c: the function is the `freeParticles` lane's acceleration module (free-particles-apply.ts)
-  const freeApply = compile ? createFreeApplyCompile(compile) : null;
+  // FX-FP: built on the project's `vfx/freeParticles.vfx.json` (free-particles-effect.ts)
+  const freeEffect = createFreeEffect();
+  const freeApply = compile ? createFreeApplyCompile(compile, () => freeEffect.def) : null;
   const controller: ApplyController | null = freeApply
     ? createApplyController({
         compile: freeApply.compile,
@@ -475,6 +484,15 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         ),
       })
     : null;
+  // FX-FP: a change of the effect document rebuilds the lane (the running acceleration text on it)
+  const rebuildFree = controller
+    ? (def: EffectDef) =>
+        rebuildFreeEffect(freeEffect, def, {
+          text: () => ctx.applied.get(FREE_PARTICLES_FUNCTION_ID) ?? null,
+          apply: (text) => controller.apply(text),
+        })
+    : null;
+  setFreeEffectRebuilder(rebuildFree);
   if (controller?.metrics)
     subscribeApplyMetrics(controller?.metrics, () =>
       endpoint.emit({ type: 'apply.metrics', samples: samplesApplyMetrics(controller.metrics) }),
@@ -1614,6 +1632,14 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         })()
       : Promise.resolve();
 
+  // FX-FP: a project with its own (edited) `vfx/freeParticles.vfx.json` runs it once the start
+  // restore is done (the restored acceleration text is applied again on it)
+  const freeDocs = d.vfx?.docs ?? null;
+  if (rebuildFree && freeDocs)
+    void restored
+      .then(() => loadProjectFreeEffect(freeDocs, rebuildFree))
+      .catch((e: unknown) => console.warn(`[vfx] freeParticles: ${String(e)}`));
+
   // F6-4: no stage-1 canvas on this page (the web player): the service asks for the device itself
   if (d.acquireDevice)
     acquireDeviceRenderHost(d.host).catch((e: unknown) =>
@@ -1638,6 +1664,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       remoteFeed?.dispose();
       remote?.dispose();
       unVfxDocs();
+      setFreeEffectRebuilder(null);
       setModuleCompile(null);
       timeline.dispose();
       scriptsFeature.dispose();

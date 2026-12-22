@@ -17,7 +17,8 @@
 import {
   BUILTIN_EFFECTS,
   EFFECT_FILE_SUFFIX,
-  builtinEffectFile,
+  PROJECT_SEEDED_EFFECT_IDS,
+  effectSeedFile,
   VFX_EFFECTS_DIR,
   checkEffectDoc,
   customModuleBlock,
@@ -223,8 +224,9 @@ export async function loadVfxDocs(self: VfxDocs): Promise<string[]> {
 }
 
 /**
- * Read one effect file into its document (false: no such file). A built-in without a project
- * copy is copied now (G0d "first use": an edit makes the project's copy the effect).
+ * Read one effect file into its document (false: no such file). A built-in (or, FX-FP, the free
+ * particles `freeParticles`) without a project copy is copied now (G0d "first use": an edit makes
+ * the project's copy the effect).
  */
 export function readVfxDoc(self: VfxDocs, name: string): Promise<boolean> {
   // G-R1 F8: queued with the effect's edits (two reads at once take the file in once)
@@ -235,11 +237,7 @@ async function readVfxDocNow(self: VfxDocs, name: string): Promise<boolean> {
   if (self.files.get(name)?.history) return true;
   let text: string;
   try {
-    text = await self.deps.sketch.load(
-      VFX_EFFECTS_DIR,
-      fileOf(name),
-      builtinEffectFile(name)?.text,
-    );
+    text = await self.deps.sketch.load(VFX_EFFECTS_DIR, fileOf(name), effectSeedFile(name)?.text);
   } catch {
     return false;
   }
@@ -521,7 +519,7 @@ export async function createVfxDoc(
   }
   await loadVfxDocs(self);
   return serial(self, name, async () => {
-    if (self.files.has(name) || BUILTIN_EFFECTS.has(name))
+    if (self.files.has(name) || PROJECT_SEEDED_EFFECT_IDS.includes(name))
       throw refused(`effect "${name}" already exists (vfx.apply edits it)`, ['name']);
     const src = from !== undefined ? self.files.get(from) : undefined;
     let def: unknown;

@@ -9,6 +9,7 @@ import {
   customModuleRefs,
   effectNeedsCompiler,
   loadCustomModules,
+  moduleSeedText,
   type CompiledVfxModule,
   type CustomModules,
 } from '@render-riff/vfx';
@@ -84,7 +85,7 @@ export function effectModulesLoader(
     const read = (path: string) =>
       override && override.file === path
         ? Promise.resolve(override.text)
-        : load(VFX_EFFECTS_DIR, path);
+        : load(VFX_EFFECTS_DIR, path, moduleSeedText(path));
     return loadCustomModules(doc, read, c);
   };
 }

@@ -24,6 +24,7 @@ import {
   generateLaneShaders,
   validateEffect,
   type CompiledVfxModule,
+  type EffectDef,
   type ResolvedEffect,
 } from '@render-riff/vfx';
 import type {
@@ -49,10 +50,14 @@ export interface FreeKernelCompile {
   effect: ResolvedEffect | null;
 }
 
-/** The effect for an acceleration text and its compiled module file. */
+/**
+ * The effect for an acceleration text and its compiled module file. FX-FP: `def` = the project's
+ * `vfx/freeParticles.vfx.json` (default: the shipped one).
+ */
 export function resolveFreeEffect(
   text: string,
   compiled: CompiledVfxModule,
+  def: EffectDef = FREE_PARTICLES_VFX,
 ): { ok: true; effect: ResolvedEffect } | { ok: false; errors: string[] } {
   const modules = new Map([
     [
@@ -60,7 +65,7 @@ export function resolveFreeEffect(
       { path: FREE_ACCELERATION_MODULE_FILE, source: accelerationModuleSource(text), compiled },
     ],
   ]);
-  const r = validateEffect(FREE_PARTICLES_VFX, undefined, modules);
+  const r = validateEffect(def, undefined, modules);
   return r.ok ? { ok: true, effect: r.effect } : { ok: false, errors: r.errors };
 }
 
@@ -87,7 +92,11 @@ function userLocation(loc: Location, text: string, textBytes: number): Location 
  * The compiler's module result for `text` -> the apply controller's `CompileResult` (kernel WGSL,
  * user-text locations) and the effect the Engine builds the lane from.
  */
-export function freeKernelCompile(text: string, compiled: VfxModuleResult): FreeKernelCompile {
+export function freeKernelCompile(
+  text: string,
+  compiled: VfxModuleResult,
+  def: EffectDef = FREE_PARTICLES_VFX,
+): FreeKernelCompile {
   const textBytes = utf8Length(text);
   const fail = (diagnostics: Diagnostic[]): FreeKernelCompile => ({
     result: { ok: false, wgsl: null, map: [], diagnostics, assembledGlsl: '', fragments: [] },
@@ -103,7 +112,7 @@ export function freeKernelCompile(text: string, compiled: VfxModuleResult): Free
       list.length > 0 ? list : [{ stage: 'write', message: 'no WGSL produced', location: null }],
     );
   }
-  const r = resolveFreeEffect(text, compiled as CompiledVfxModule);
+  const r = resolveFreeEffect(text, compiled as CompiledVfxModule, def);
   if (!r.ok)
     return fail(r.errors.map((message) => ({ stage: 'validate', message, location: null })));
   const kernel = generateLaneShaders(r.effect).post;
@@ -129,10 +138,12 @@ export function freeKernelCompile(text: string, compiled: VfxModuleResult): Free
  * The apply controller's `compile` for the free-particles function: the bare text goes out as the
  * module file (`vfxModule:acceleration`), the answer comes back as the kernel `CompileResult`;
  * `source(wgsl, revision)` is then what the Engine builds for that revision (`wgsl` = the kernel
- * the controller passes on, possibly a dev substitution of it).
+ * the controller passes on, possibly a dev substitution of it). FX-FP: `def()` = the effect
+ * definition each compile builds on (the project's effect file).
  */
 export function createFreeApplyCompile(
   compile: (req: CompileRequest) => Promise<CompileResponse>,
+  def: () => EffectDef = () => FREE_PARTICLES_VFX,
 ): {
   compile: (req: CompileRequest) => Promise<CompileResponse>;
   source: (wgsl: string, revision: number) => FreeLaneSource;
@@ -147,7 +158,7 @@ export function createFreeApplyCompile(
       });
       const out: CompileResponse = { ...res, fragmentId: req.fragmentId };
       if (!res.vfxModule) return out;
-      const k = freeKernelCompile(req.code, res.vfxModule);
+      const k = freeKernelCompile(req.code, res.vfxModule, def());
       if (k.effect) effects.set(req.revision, k.effect);
       return { ...out, result: k.result };
     },

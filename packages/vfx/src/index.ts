@@ -6,6 +6,7 @@ export * from './codegen';
 export * from './curve';
 export * from './effects/free-particles';
 export * from './effects';
+export * from './effects/project-seeds';
 export * from './effect-file';
 export * from './effect-api';
 export * from './filter';

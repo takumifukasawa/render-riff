@@ -5,6 +5,9 @@
  * a muted "output not running" beside it (G-R2).
  * "Edit effect" shows the VFX panel (`panel.show {id: 'vfx-stack'}`) with that effect. The
  * effects themselves are edited in the VFX panel only: they are shared by every entity naming them.
+ * FX-FP: the lane value `free-particles` runs effect `freeParticles` (packages/features
+ * `effectIdOfLane`); a lane whose effect `vfx.list` does not know shows why (no effect file) and
+ * no Edit effect.
  *
  * G3-7 (Q-G33 (a)): the section's live rows (`ParticlesLiveRows`): this entity's live values of
  * its effect's params (`vfx.live`, 2 Hz while the Inspector is shown with this entity selected),
@@ -12,6 +15,7 @@
  * not the file; MIDI writes the same place).
  */
 import { useEffect } from 'react';
+import { effectIdOfLane, laneOfEffectId } from '@render-riff/features';
 import type { VfxLiveLane } from '../host/protocol';
 import type { VfxListEntry } from '../../../shared/api/methods-vfx';
 import { PANEL_IDS } from '../../../shared/panels';
@@ -37,13 +41,18 @@ import { fieldReadOnly, type EntityRowCtx } from './EntityRows';
 
 /** The Select's options: the list's names (a bad file marked), the current lane kept first. */
 export function laneOptions(effects: readonly VfxListEntry[], lane: string): SelectOption[] {
-  const out: SelectOption[] = effects.map((e) => ({
-    value: e.name,
-    label: e.status === 'bad' ? `${e.name} (bad)` : e.name,
-  }));
-  if (lane !== '' && !effects.some((e) => e.name === lane))
-    out.unshift({ value: lane, label: lane });
+  const out: SelectOption[] = effects.map((e) => {
+    const value = laneOfEffectId(e.name);
+    return { value, label: e.status === 'bad' ? `${value} (bad)` : value };
+  });
+  if (lane !== '' && !out.some((o) => o.value === lane)) out.unshift({ value: lane, label: lane });
   return out;
+}
+
+/** FX-FP: whether `vfx.list` knows the effect lane value `lane` runs. */
+export function laneEffectKnown(effects: readonly VfxListEntry[], lane: string): boolean {
+  const id = effectIdOfLane(lane);
+  return effects.some((e) => e.name === id);
 }
 
 /** Show the VFX panel with effect `name`. */
@@ -59,6 +68,11 @@ function noChoiceTip(path: string[] | null): string {
     : 'The effect list comes from the output window: start the output to choose another effect';
 }
 
+/** FX-FP: why an effect `vfx.list` does not know cannot be edited. */
+function unknownEffectTip(lane: string): string {
+  return `No effect file vfx/${effectIdOfLane(lane)}.vfx.json in this project: choose an effect, or create one in the VFX panel`;
+}
+
 export function ParticlesEffectField(p: {
   ctx: EntityRowCtx;
   effects: readonly VfxListEntry[];
@@ -68,6 +82,8 @@ export function ParticlesEffectField(p: {
   const c = ctx.entity.components.find((x) => x.type === 'particles');
   const lane = typeof c?.data['lane'] === 'string' ? c.data['lane'] : '';
   const path = particlesLanePath(ctx.entity);
+  // FX-FP: a list that does not hold the effect: say so instead of an Edit effect that fails
+  const unknown = p.effects.length > 0 && lane !== '' && !laneEffectKnown(p.effects, lane);
   return (
     <div className="rr-row">
       {p.effects.length === 0 || path === null ? (
@@ -93,12 +109,17 @@ export function ParticlesEffectField(p: {
           }}
         />
       )}
+      {unknown ? (
+        <Readout muted testId="inspector-particles-lane-why" tip={unknownEffectTip(lane)}>
+          no effect file
+        </Readout>
+      ) : null}
       <IconButton
         variant="ghost"
-        label="Edit effect"
+        label={unknown ? unknownEffectTip(lane) : 'Edit effect'}
         data-testid="inspector-particles-edit"
-        disabled={lane === ''}
-        onClick={() => p.onEdit(lane)}
+        disabled={lane === '' || unknown}
+        onClick={() => p.onEdit(effectIdOfLane(lane))}
       >
         ✎
       </IconButton>

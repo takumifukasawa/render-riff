@@ -1,0 +1,153 @@
+// FX-FP: a document change of `freeParticles` rebuilds the Engine's lane through the stage-1
+// apply (the running acceleration text on the new definition); a failed build keeps the old one.
+import { existsSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { loadShaderCompiler, wasmEntryPath } from '@render-riff/shader-compiler-wasm';
+import { DEFAULT_FREE_ACCELERATION, FREE_PARTICLES_VFX, type EffectDef } from '@render-riff/vfx';
+import {
+  createFreeEffect,
+  freeEffectLanes,
+  rebuildActiveFreeEffect,
+  rebuildFreeEffect,
+  setFreeEffectRebuilder,
+  type FreeApplyOutcome,
+} from './free-particles-effect';
+
+const edited: EffectDef = {
+  ...structuredClone(FREE_PARTICLES_VFX),
+  initialize: [{ id: 'spawn', module: 'FreeSpawn', params: { seed: 7 } }],
+};
+
+describe('FX-FP free-particles effect -> Engine lane', () => {
+  it('applies the running acceleration text on the new definition', async () => {
+    const fe = createFreeEffect();
+    const seen: [string, EffectDef][] = [];
+    const r = await rebuildFreeEffect(fe, edited, {
+      text: () => 'vec3 acceleration(vec3 p, vec3 v, float t) { return -p; }',
+      apply: async (text): Promise<FreeApplyOutcome> => {
+        seen.push([text, fe.def]);
+        return { revision: 4, status: 'applied', diagnostics: [] };
+      },
+    });
+    expect(r).toEqual([{ lane: 'free-particles', revision: 4, status: 'applied' }]);
+    expect(seen).toEqual([['vec3 acceleration(vec3 p, vec3 v, float t) { return -p; }', edited]]);
+    expect(fe.def).toBe(edited);
+  });
+
+  it('nothing applied yet: the built-in default acceleration', async () => {
+    const fe = createFreeEffect();
+    let got = '';
+    await rebuildFreeEffect(fe, edited, {
+      text: () => null,
+      apply: async (text) => {
+        got = text;
+        return { revision: 1, status: 'applied', diagnostics: [] };
+      },
+    });
+    expect(got).toBe(DEFAULT_FREE_ACCELERATION);
+  });
+
+  it('a failed build answers failed with the messages and keeps the previous definition', async () => {
+    const fe = createFreeEffect();
+    const r = await rebuildFreeEffect(fe, edited, {
+      text: () => 'x',
+      apply: async () => ({
+        revision: 2,
+        status: 'gpu-failed',
+        diagnostics: [{ message: 'post: 3:1 nope' }],
+      }),
+    });
+    expect(r).toEqual([
+      { lane: 'free-particles', revision: 2, status: 'failed', errors: ['post: 3:1 nope'] },
+    ]);
+    expect(fe.def).toBe(FREE_PARTICLES_VFX);
+    const thrown = await rebuildFreeEffect(fe, edited, {
+      text: () => 'x',
+      apply: async () => {
+        throw new Error('boom');
+      },
+    });
+    expect(thrown[0]!.status).toBe('failed');
+    expect(fe.def).toBe(FREE_PARTICLES_VFX);
+  });
+
+  it('the page rebuilder: no Engine apply = no lane, nothing rebuilt', async () => {
+    setFreeEffectRebuilder(null);
+    expect(freeEffectLanes()).toEqual([]);
+    expect(await rebuildActiveFreeEffect(edited)).toEqual([]);
+    setFreeEffectRebuilder(async () => [
+      { lane: 'free-particles', revision: 1, status: 'applied' },
+    ]);
+    expect(freeEffectLanes()).toEqual(['free-particles']);
+    expect(await rebuildActiveFreeEffect(edited)).toHaveLength(1);
+    setFreeEffectRebuilder(null);
+  });
+});
+
+describe('FX-FP start: the project copy of freeParticles', () => {
+  const docsWith = async (files: Map<string, string>, compile = false) => {
+    const { createVfxDocs } = await import('../stage3/vfx/vfx-docs');
+    const { effectModulesLoader } = await import('../stage3/vfx/module-files');
+    const sc = compile ? loadShaderCompiler(wasmEntryPath) : null;
+    const load = async (_d: string, file?: string, fallback?: string) => {
+      const t = files.get(file!) ?? fallback;
+      if (t === undefined) throw new Error('ENOENT');
+      files.set(file!, t);
+      return t;
+    };
+    return createVfxDocs({
+      sketch: {
+        list: async () => [...files.keys()].sort(),
+        load,
+        save: async (_d, text, file) => void files.set(file!, text),
+      },
+      ...(sc
+        ? {
+            loadModules: effectModulesLoader(load, async (id, src) => sc.compileVfxModule(id, src)),
+          }
+        : {}),
+      rebuild: async () => [],
+      lanesOf: () => [],
+      bindings: () => [],
+      log: () => {},
+    });
+  };
+
+  it('no project copy: nothing is written, nothing rebuilt', async () => {
+    const { loadProjectFreeEffect } = await import('./free-particles-effect');
+    const files = new Map<string, string>();
+    const r = await loadProjectFreeEffect(await docsWith(files), async () => {
+      throw new Error('no rebuild expected');
+    });
+    expect(r).toBeNull();
+    expect(files.size).toBe(0);
+  });
+
+  it.skipIf(!existsSync(wasmEntryPath))(
+    'an edited project copy is rebuilt on; the shipped one is not',
+    async () => {
+      const { loadProjectFreeEffect } = await import('./free-particles-effect');
+      const { FREE_ACCELERATION_MODULE } = await import('@render-riff/vfx');
+      const same = new Map([
+        ['freeParticles.vfx.json', `${JSON.stringify(FREE_PARTICLES_VFX, null, 2)}\n`],
+        ['freeParticlesAcceleration.glsl', FREE_ACCELERATION_MODULE],
+      ]);
+      expect(
+        await loadProjectFreeEffect(await docsWith(same, true), async () => {
+          throw new Error('no rebuild expected');
+        }),
+      ).toBeNull();
+      const files = new Map([
+        ['freeParticles.vfx.json', JSON.stringify(edited)],
+        ['freeParticlesAcceleration.glsl', FREE_ACCELERATION_MODULE],
+      ]);
+      const defs: EffectDef[] = [];
+      const r = await loadProjectFreeEffect(await docsWith(files, true), async (def) => {
+        defs.push(def);
+        return [{ lane: 'free-particles', revision: 1, status: 'applied' }];
+      });
+      expect(r).toHaveLength(1);
+      expect(defs[0]!.initialize[0]).toMatchObject({ params: { seed: 7 } });
+    },
+  );
+});
