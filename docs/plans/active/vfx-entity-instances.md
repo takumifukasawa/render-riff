@@ -93,3 +93,4 @@ G3 では「エンティティごとの param の上書きをシーンに保存�
 - 2026-12-23: VI1c を取り込んだ。Stage 3 を閉じている間に scene の Throttle を変えたら、閉じる前の live 値でなく scene の値で開く（採用）。落選: 閉じる前の値を常に戻す（保存した値が効かない）。
 - 2026-12-23: Throttle の Inspector の行（VI2）は `vfx.live` に throttle を足し、`vfx.preview` は `lane` を付けたときだけ throttle を受ける。VFX パネルと HUD の Throttle は live 値だけを書く。落選: ドラッグに `param.set` を使う（Esc で戻せない）。
 - 2026-12-23: VI3 を取り込んだ。Inspector の注意表示（capture や 3D field を読む effect は entity を動かすと人物や背景とずれる）は入れていない。editor がその情報を持っておらず、`vfx.list` か `vfx.live` に印（例 `readsWorld`）を足す必要がある。lit・影・ribbon の Transform は WGSL の test だけで、画素では確かめていない（VI5 で見る）。
+- 2026-12-23: VI2 を取り込んだ。Play 中の「Write to effect file」は effect ファイルを書き換えるが、上書きは Play の写しからだけ消える（Stop で戻る。残すには「Keep after Stop」）。上書きした行の印は「⋯」ボタンの押された状態で出す（既存の部品だけで作る。目立たせるかはユーザーに聞く）。
