@@ -25,6 +25,9 @@
  * - params: by name; missing = module default. float/int are numbers in [min, max] (int must be
  *   an integer), bool is a boolean, enum is one of `options`. Every GPU module param takes one
  *   f32 slot of `Lane.vp` (stack order), at most VFX_PARAM_SLOTS; emitter params are CPU only.
+ * - `enabled` (G3-0, default true): a disabled module emits no call but keeps its validation,
+ *   slots, live params and declarations; `local.*` writers, the kills module and the trails rules
+ *   count enabled modules only; the emitter, render and first initialize module must be enabled.
  * - Custom modules (G2a, custom-module.ts): a `module` ending in `.glsl` names a GLSL module file
  *   next to the effect file; `validateEffect` takes the compiled files (by stack entry id).
  * - `userUpdate` (the separate GLSL `update` kernel before G2a) is no longer part of the format:
