@@ -33,7 +33,6 @@ import type { TimelineFileEntry } from '../../../shared/timeline-files';
 import type { ExportSettings } from '../../../shared/export/report';
 import type { ExportShaders } from '../../../shared/export/shader-table';
 import type { DocOp } from '@render-riff/timeline';
-import type { FreeParticlesStats } from '@render-riff/vfx';
 import type { ApiErrorBody } from '../../../shared/api/protocol';
 import type {
   VfxApplyApiResult,
@@ -463,6 +462,8 @@ export interface DeclaredParam {
   options?: string[];
   /** The current value (D2: the value a new key takes when the track has no key yet). */
   value: ParamValue;
+  /** FU3: a second id of this param (kept for the tracks that name it; not offered to pick). */
+  aliasOf?: string;
 }
 
 /** TL08: `timeline.state` (0028 §6). */
@@ -599,7 +600,8 @@ export interface MonitorState {
 export interface Stage3Hud {
   state: Stage3ViewState;
   lanes: VfxLaneStats[];
-  free: FreeParticlesStats;
+  /** FU3: the running lane `vfx.free-particles.*` leads to (null: none runs). */
+  freeLane: string | null;
   field: { pass: FieldStats; debug: { timing: string; ms: number | null; view: string } } | null;
   /** Current values of the HUD's params (lane throttles, `field.enabled`), by global id. */
   params: Record<string, ParamValue>;

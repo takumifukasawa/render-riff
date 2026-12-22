@@ -29,8 +29,8 @@ import {
   createParamRegistry,
   registerParamSet,
   resolveParam,
+  setParamAliases,
   canonicalParamId,
-  setParamAlias,
   listParams,
   createControlBindings,
   checkControlBindings,
@@ -304,13 +304,10 @@ describe('registry + control bindings', () => {
   });
 });
 
-describe('aliases (FU3: a second name of a set)', () => {
+describe('aliases (FU3: a second id of a param)', () => {
   const schema = defineParams('lane', [
     { id: 'throttle', label: 't', type: 'float', default: 0, min: 0, max: 1, midi: true },
     { id: 'out.size', label: 's', type: 'float', default: 3, min: 1, max: 32, midi: true },
-  ]);
-  const extra = defineParams('extra', [
-    { id: 'x', label: 'x', type: 'float', default: 0, min: -1, max: 1 },
   ]);
   const make = () => {
     const r = createParamRegistry();
@@ -321,44 +318,40 @@ describe('aliases (FU3: a second name of a set)', () => {
     return { r, a, b };
   };
 
-  it('leads to the set itself: one value, listed once; follows when the target changes', () => {
+  it('leads to the param itself (one value, listed once) and follows when the target changes', () => {
     const { r, a, b } = make();
-    setParamAlias(r, 'vfx.free', { namespace: 'vfx.a', rename: { size: 'out.size' } });
+    const to = (x: string) =>
+      new Map([
+        ['vfx.free.throttle', `vfx.${x}.throttle`],
+        ['vfx.free.size', `vfx.${x}.out.size`],
+      ]);
+    expect(setParamAliases(r, to('a'))).toBe(true);
+    expect(setParamAliases(r, to('a'))).toBe(false);
     expect(resolveParam(r, 'vfx.free.throttle')?.set).toBe(a);
     expect(resolveParam(r, 'vfx.free.size')).toMatchObject({ set: a, param: 'out.size' });
-    expect(resolveParam(r, 'vfx.free.nope')).toBeNull();
+    expect(resolveParam(r, 'vfx.free.out.size')).toBeNull(); // only the ids that are named
     expect(canonicalParamId(r, 'vfx.free.size')).toBe('vfx.a.out.size');
     expect(canonicalParamId(r, 'vfx.a.throttle')).toBe('vfx.a.throttle');
-    expect(canonicalParamId(r, 'vfx.free.nope')).toBe('vfx.free.nope');
     expect(listParams(r).map((p) => p.id)).toEqual([
       'vfx.a.throttle',
       'vfx.a.out.size',
       'vfx.b.throttle',
       'vfx.b.out.size',
     ]);
-    setParamAlias(r, 'vfx.free', { namespace: 'vfx.b' });
+    setParamAliases(r, to('b'));
     expect(resolveParam(r, 'vfx.free.throttle')?.set).toBe(b);
-    setParamAlias(r, 'vfx.free', null);
+    setParamAliases(r, new Map());
     expect(resolveParam(r, 'vfx.free.throttle')).toBeNull();
   });
 
-  it('a registered set wins over the alias; a longer real namespace stays reachable', () => {
+  it('a declared param wins; a target nobody declares resolves to nothing; slots go through', () => {
     const { r, a } = make();
-    const w = createParamSet(extra);
-    registerParamSet(r, w, 'vfx.free.world');
-    setParamAlias(r, 'vfx.free', { namespace: 'vfx.a' });
-    expect(resolveParam(r, 'vfx.free.world.x')?.set).toBe(w);
-    expect(resolveParam(r, 'vfx.free.throttle')?.set).toBe(a);
-    const own = createParamSet(schema);
-    registerParamSet(r, own, 'vfx.free');
-    expect(resolveParam(r, 'vfx.free.throttle')?.set).toBe(own);
-  });
-
-  it('a target that is not registered resolves to nothing; control slots go through', () => {
-    const { r, a } = make();
-    setParamAlias(r, 'vfx.free', { namespace: 'vfx.gone' });
+    setParamAliases(r, new Map([['vfx.b.throttle', 'vfx.a.throttle']]));
+    expect(resolveParam(r, 'vfx.b.throttle')?.set).not.toBe(a);
+    expect(canonicalParamId(r, 'vfx.b.throttle')).toBe('vfx.b.throttle');
+    setParamAliases(r, new Map([['vfx.free.throttle', 'vfx.gone.throttle']]));
     expect(resolveParam(r, 'vfx.free.throttle')).toBeNull();
-    setParamAlias(r, 'vfx.free', { namespace: 'vfx.a' });
+    setParamAliases(r, new Map([['vfx.free.throttle', 'vfx.a.throttle']]));
     applyControlSlots(createControlBindings(r, ['vfx.free.throttle']), [0.5]);
     expect(getParam(a, 'throttle')).toBeCloseTo(0.5);
   });

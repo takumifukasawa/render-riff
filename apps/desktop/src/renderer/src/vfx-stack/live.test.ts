@@ -150,10 +150,16 @@ describe('liveTargetOf', () => {
     entities: [
       { id: 'p', components: [{ id: 'c', type: 'particles', data: { lane: 'fx' } }] },
       { id: 'm', components: [{ id: 'c', type: 'mesh', data: {} }] },
+      { id: 'f', components: [{ id: 'c', type: 'particles', data: { lane: 'free-particles' } }] },
     ],
   } as unknown as Scene;
   it('one selected particles entity -> its lane; else null', () => {
     expect(liveTargetOf(scene, [{ kind: 'entity', id: 'p' }])).toEqual({ entity: 'p', name: 'fx' });
+    // FU3: the lane value `free-particles` runs the effect freeParticles
+    expect(liveTargetOf(scene, [{ kind: 'entity', id: 'f' }])).toEqual({
+      entity: 'f',
+      name: 'freeParticles',
+    });
     expect(liveTargetOf(scene, [{ kind: 'entity', id: 'm' }])).toBeNull();
     expect(liveTargetOf(scene, [])).toBeNull();
     expect(

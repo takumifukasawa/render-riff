@@ -28,7 +28,6 @@
     "leak": [
       "renderer/src/host/protocol.ts -> @render-riff/field {FieldStats}",
       "renderer/src/host/protocol.ts -> @render-riff/render-graph {GraphCapture}",
-      "renderer/src/host/protocol.ts -> @render-riff/vfx {FreeParticlesStats}",
       "renderer/src/host/protocol.ts -> renderer/src/editor/diagnostics.ts {EditorDiagnostic}",
       "renderer/src/host/protocol.ts -> renderer/src/host/render-host.ts {HostStats}",
       "renderer/src/host/protocol.ts -> renderer/src/stage3/vfx/vfx-layer.ts {VfxLaneStats}",

@@ -1,16 +1,14 @@
 /**
- * Draw side of the free-particles lane (stage 1's 1,000,000 particles). G2c: the simulation is
- * the `freeParticles` effect (effects/free-particles.vfx.json) run as an ordinary VFX lane
- * (`LaneGpu`, owned by the stage-1 `Engine`); this object draws that lane's particle buffer
- * (80 B VFX particles, slot order: slot i = spawn i) in the stage-1 orbit view and the stage-3
- * world view, with its own Params uniform (time, resolution) and bind groups.
+ * Draw side of the stage-1 free particles (1,000,000 particles). G2c: the simulation is the
+ * `freeParticles` effect (effects/free-particles.vfx.json) run as an ordinary VFX lane (`LaneGpu`,
+ * owned by the stage-1 `Engine`); this object draws that lane's particle buffer (80 B VFX
+ * particles, slot order: slot i = spawn i) in the stage-1 orbit view, with its own Params uniform
+ * (time, resolution) and bind group. Stage 3 draws its own lanes of the effect (`OutputFreePoint`).
  * No canvas, no frame loop, no revision bookkeeping: a host owns those.
  */
 import { VFX_PARTICLE_BYTES } from '../layout';
 import { FREE_LAYOUT, FREE_PARAMS_FLOATS, FREE_PARTICLE_FLOATS, writeFreeParams } from './layout';
 import type { FreeParamsInput } from './layout';
-import { FREE_WORLD_UNIFORM_BYTES, writeFreeWorld, type FreeWorldLook } from './world';
-import { freeRenderWgsl } from './render';
 
 // WebGPU flag values (spec constants), local so the module also loads in Node tests.
 const BUFFER_UNIFORM = 0x40;
@@ -41,11 +39,6 @@ export type FreeParticlesGpu = {
   renderLayout: GPUPipelineLayout;
   renderBindGroup: GPUBindGroup;
   readonly paramsData: Float32Array<ArrayBuffer>;
-  readonly worldData: Float32Array<ArrayBuffer>;
-  worldBuffer: GPUBuffer | null;
-  readonly worldDraws: Map<string, GPURenderPipeline>;
-  worldLayout: GPUBindGroupLayout | null;
-  worldBind: { camera: GPUBuffer; group: GPUBindGroup } | null;
   readonly device: GPUDevice;
   readonly o: FreeParticlesGpuOptions;
 };
@@ -82,11 +75,6 @@ export function createFreeParticlesGpu(
       ],
     }),
     paramsData: new Float32Array(FREE_PARAMS_FLOATS),
-    worldData: new Float32Array(FREE_WORLD_UNIFORM_BYTES / 4),
-    worldBuffer: null,
-    worldDraws: new Map<string, GPURenderPipeline>(),
-    worldLayout: null,
-    worldBind: null,
     device,
     o,
   };
@@ -128,81 +116,6 @@ export function drawOrbitFreeParticlesGpu(
 }
 
 /**
- * Stage-3 view: draw the first `count` particles in world space through the Camera block,
- * depth-tested (less, no write) against the colour / depth targets' formats. Pipelines are
- * created on first use per format pair.
- */
-export function drawWorldFreeParticlesGpu(
-  self: FreeParticlesGpu,
-  pass: GPURenderPassEncoder,
-  o: {
-    cameraBuffer: GPUBuffer;
-    colorFormat: GPUTextureFormat;
-    depthFormat: GPUTextureFormat;
-    count: number;
-    /** Stage-3 world transform + look (offset / scale / point size / opacity). */
-    look: FreeWorldLook;
-  },
-): void {
-  const key = `${o.colorFormat}/${o.depthFormat}`;
-  let pipeline = self.worldDraws.get(key);
-  if (!pipeline) {
-    const d = self.device;
-    self.worldLayout ??= d.createBindGroupLayout({
-      label: 'free world bgl',
-      entries: [
-        { binding: 0, visibility: STAGE_VERTEX, buffer: { type: 'read-only-storage' } },
-        { binding: 1, visibility: STAGE_VERTEX | STAGE_FRAGMENT, buffer: { type: 'uniform' } },
-        { binding: 2, visibility: STAGE_VERTEX, buffer: { type: 'uniform' } },
-        { binding: 3, visibility: STAGE_VERTEX, buffer: { type: 'uniform' } },
-      ],
-    });
-    const module = d.createShaderModule({
-      label: 'free world render',
-      code: freeRenderWgsl('camera'),
-    });
-    pipeline = d.createRenderPipeline({
-      label: 'free particles world',
-      layout: d.createPipelineLayout({ bindGroupLayouts: [self.worldLayout] }),
-      vertex: { module, entryPoint: 'vs' },
-      fragment: {
-        module,
-        entryPoint: 'fs',
-        targets: [{ format: o.colorFormat, blend: { color: ADD, alpha: ADD } }],
-      },
-      primitive: { topology: 'triangle-list' },
-      depthStencil: { format: o.depthFormat, depthWriteEnabled: false, depthCompare: 'less' },
-    });
-    self.worldDraws.set(key, pipeline);
-  }
-  self.worldBuffer ??= self.device.createBuffer({
-    label: 'free world look',
-    size: FREE_WORLD_UNIFORM_BYTES,
-    usage: BUFFER_UNIFORM | BUFFER_COPY_DST,
-  });
-  writeFreeWorld(self.worldData, o.look);
-  self.device.queue.writeBuffer(self.worldBuffer, 0, self.worldData);
-  if (self.worldBind?.camera !== o.cameraBuffer) {
-    self.worldBind = {
-      camera: o.cameraBuffer,
-      group: self.device.createBindGroup({
-        label: 'free world',
-        layout: self.worldLayout!,
-        entries: [
-          { binding: 0, resource: { buffer: self.particles } },
-          { binding: 1, resource: { buffer: self.params } },
-          { binding: 2, resource: { buffer: o.cameraBuffer } },
-          { binding: 3, resource: { buffer: self.worldBuffer } },
-        ],
-      }),
-    };
-  }
-  pass.setPipeline(pipeline);
-  pass.setBindGroup(0, self.worldBind.group);
-  pass.draw(6 * Math.max(0, Math.min(o.count, self.count)));
-}
-
-/**
  * Read back the first `count` particles as FREE_LAYOUT.particle floats (8 per particle: position
  * xyz + age, velocity xyz + lifetime; slot order). Verification / test use: proves particle state
  * survives an apply.
@@ -240,5 +153,4 @@ export function packFreeParticles(raw: Float32Array, n: number): Float32Array {
 /** Release the buffers this object made (the particle buffer is the lane pool's). */
 export function disposeFreeParticlesGpu(self: FreeParticlesGpu): void {
   self.params.destroy();
-  self.worldBuffer?.destroy();
 }

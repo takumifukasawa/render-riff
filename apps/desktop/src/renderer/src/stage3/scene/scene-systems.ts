@@ -1,7 +1,6 @@
 /**
  * Which pre-scene systems the rendered scene turns on (SC02, decision 0014 Q21; A401 actors): the
- * free particles (a `particles` actor with lane `free-particles`), the ground grid (`grid`
- * actors) and the capture source (an actor whose registered type lists the `capture` system: the
+ * ground grid (`grid` actors) and the capture source (an actor whose registered type lists the `capture` system: the
  * iPhone extension's iPhone Source, found through the registry so this core module never names
  * the extension). A system draws while at least one actor of either layer is of its type without
  * `enabled: false`; none = not drawn (the entity IS the system). Missing actor types never count.
@@ -10,16 +9,15 @@
  * scene) everything is on, as before scenes existed. Pure; recomputed only when the mirror's
  * `revision` changes.
  *
- * Wired today: presence + `enabled` of all three; the grid entity's world matrix places the grid
+ * Wired today: presence + `enabled` of both; the grid entity's world matrix places the grid
  * (one grid drawn per enabled entity). Not wired: the capture source's transform (the capture pose
- * is ARKit world) and the free particles' (they have their own `world.*` anchor params).
+ * is ARKit world).
  *
- * The other `particles` entities are not a system: each runs a VFX lane of its own while it is
+ * The `particles` entities are not a system: each runs a VFX lane of its own while it is
  * enabled (`vfx/scene-lanes.ts`), drawn at its world matrix (`vfx/lane-transforms.ts`).
  */
 import {
   componentEnabled,
-  FREE_PARTICLES_LANE,
   primaryData,
   primaryType,
   worldMatrices,
@@ -43,8 +41,6 @@ export interface SceneSystemsSource {
 }
 
 export type SceneSystems = {
-  /** Free particles drawn in the stage-3 views. */
-  particles: boolean;
   /** Capture background + frustum gizmo + depth test points. */
   capture: boolean;
   /** World matrix of each enabled grid entity (empty = no grid). */
@@ -56,7 +52,7 @@ export type SceneSystems = {
 const IDENTITY: Mat4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
 export function createSceneSystems(): SceneSystems {
-  return { particles: true, capture: true, grids: [IDENTITY], revision: -1 };
+  return { capture: true, grids: [IDENTITY], revision: -1 };
 }
 
 /** Recompute from `src` when its revision changed. True = recomputed. */
@@ -67,14 +63,12 @@ export function syncSceneSystems(
 ): boolean {
   if (!src || src.source === 'none') {
     if (s.revision === -2) return false;
-    s.particles = true;
     s.capture = true;
     s.grids = [IDENTITY];
     s.revision = -2;
     return true;
   }
   if (src.revision === s.revision) return false;
-  let particles = false;
   let capture = false;
   const grids: Mat4[] = [];
   for (const layer of [src.scene, src.runtime]) {
@@ -83,7 +77,6 @@ export function syncSceneSystems(
       const type = primaryType(e);
       const data = primaryData(e);
       if (!data || !componentEnabled(data)) continue;
-      if (type === 'particles' && data['lane'] === FREE_PARTICLES_LANE) particles = true;
       if (roleTypeDef(registry, e)?.systems?.includes('capture')) capture = true;
       if (type === 'grid') {
         world ??= worldMatrices(layer);
@@ -92,7 +85,6 @@ export function syncSceneSystems(
       }
     }
   }
-  s.particles = particles;
   s.capture = capture;
   s.grids = grids;
   s.revision = src.revision;

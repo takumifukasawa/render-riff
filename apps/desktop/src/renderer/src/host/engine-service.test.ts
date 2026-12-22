@@ -1671,6 +1671,51 @@ describe('engine service session values (P403)', () => {
   });
 });
 
+// FU3: a session of before the free particles were lanes knows their Throttle by its old id only
+describe('engine service session values: vfx.free-particles.* (FU3)', () => {
+  const T = 'vfx.free-particles.throttle';
+  const free = testEntity({
+    id: 'dust',
+    name: 'Dust',
+    components: [{ id: 'c', type: 'particles', data: { lane: 'free-particles' } }],
+  });
+  const resumed = async (
+    stored: Record<string, unknown>,
+    entities: object[],
+    user: Record<string, number> = {},
+  ) => {
+    const save = vi.fn(async (...a: [Record<string, unknown>]) => void a);
+    const s = setup({ sessionValues: { load: async () => stored, save } as never });
+    for (const [id, value] of Object.entries(user)) s.client.send({ type: 'param.set', id, value });
+    s.client.send({
+      type: 'sceneDoc.snapshot',
+      name: 'main',
+      seq: 0,
+      scene: { version: 8, entities },
+      runtime: { version: 8, entities: [] },
+    } as never);
+    await tick();
+    s.hud();
+    const sent = save.mock.calls.at(-1)![0];
+    return Object.fromEntries(Object.entries(sent).filter(([id]) => id.startsWith('vfx.')));
+  };
+
+  it('is resumed and saved as the first entity value', async () => {
+    expect(await resumed({ [T]: 0.4 }, [free])).toEqual({ 'vfx.dust.throttle': 0.4 });
+  });
+
+  it('never overwrites the entity value, nor one the user moved meanwhile', async () => {
+    expect(await resumed({ [T]: 0.4, 'vfx.dust.throttle': 0.9 }, [free])).toEqual({
+      'vfx.dust.throttle': 0.9,
+    });
+    expect(await resumed({ 'vfx.dust.throttle': 0.4 }, [free], { [T]: 0.8 })).toEqual({});
+  });
+
+  it('goes away when no entity runs the free particles', async () => {
+    expect(await resumed({ [T]: 0.4 }, [])).toEqual({});
+  });
+});
+
 // C403 (decision 0015 Q97): Restart = the output from the app-start state, nothing saved touched
 describe('engine service Restart (C403)', () => {
   const ent = (id: string, actor: { type: string; sub?: string; data: Record<string, unknown> }) =>

@@ -46,7 +46,7 @@ export type TimelineParamResolver = (id: string) => TimelineParamTarget | null;
 
 /** One param some timeline track writes (made the first time it is seen; kept). */
 export type TimelineParamEntry = {
-  /** Global param id. */
+  /** Global param id (`canonical`). */
   readonly id: string;
   /** This frame's composed track values per channel (see `TimelineFieldOutput`). */
   numbers: Float64Array;
@@ -77,9 +77,19 @@ export type TimelineParamPort = {
   readonly list: TimelineParamEntry[];
   /** Global id -> set (null: no resolver yet, nothing is written). */
   resolve: TimelineParamResolver | null;
-  /** Changes when the resolver's answers may change (the stage-3 view opened / closed). */
+  /**
+   * Changes when the answers of `resolve` / `canonical` may change (the stage-3 view opened /
+   * closed, its lanes changed).
+   */
   resolveKey: () => unknown;
   key: unknown;
+  /**
+   * FU3: the id a track's param is written and saved under. Two ids of one param
+   * (`vfx.free-particles.throttle` and its entity's) are one entry, so one hold with one base.
+   */
+  canonical: ((id: string) => string) | null;
+  /** Track id -> `canonical` of it, for the current key. */
+  readonly ids: Map<string, string>;
   /** Reused vector value under composition. */
   readonly scratch: number[];
 };
@@ -94,11 +104,27 @@ export function createTimelineParamPort(
     resolve,
     resolveKey,
     key: undefined,
+    canonical: null,
+    ids: new Map(),
     scratch: [],
   };
 }
 
-function entryOf(port: TimelineParamPort, id: string, size: number): TimelineParamEntry {
+/** Forget the cached ids and targets when the resolver's key changed. */
+function refreshKey(port: TimelineParamPort): void {
+  const key = port.resolveKey();
+  if (key === port.key) return;
+  port.key = key;
+  port.ids.clear();
+  for (const e of port.list) e.resolved = false;
+}
+
+function entryOf(port: TimelineParamPort, trackId: string, size: number): TimelineParamEntry {
+  let id = port.ids.get(trackId);
+  if (id === undefined) {
+    id = port.canonical ? port.canonical(trackId) : trackId;
+    port.ids.set(trackId, id);
+  }
   let e = port.entries.get(id);
   if (!e) {
     e = {
@@ -136,6 +162,7 @@ function entryOf(port: TimelineParamPort, id: string, size: number): TimelinePar
 
 /** A new frame: nothing written yet. */
 export function beginTimelineParams(port: TimelineParamPort): void {
+  refreshKey(port);
   const list = port.list;
   for (let i = 0; i < list.length; i++) {
     const e = list[i]!;
@@ -204,7 +231,8 @@ export function unpauseTimelineParams(port: TimelineParamPort, owner: object): v
 
 function resolveEntry(port: TimelineParamPort, e: TimelineParamEntry): void {
   const t = port.resolve ? port.resolve(e.id) : null;
-  if (e.held && e.target && (!t || t.set !== e.target.set)) release(e);
+  if (e.held && e.target && (!t || t.set !== e.target.set || t.param !== e.target.param))
+    release(e);
   e.target = t;
   e.resolved = true;
 }
@@ -214,11 +242,7 @@ function resolveEntry(port: TimelineParamPort, e: TimelineParamEntry): void {
  * they no longer write. `warn` gets a message per problem (the caller shows each once).
  */
 export function commitTimelineParams(port: TimelineParamPort, warn: (m: string) => void): void {
-  const key = port.resolveKey();
-  if (key !== port.key) {
-    port.key = key;
-    for (const e of port.list) e.resolved = false;
-  }
+  refreshKey(port);
   const list = port.list;
   for (let i = 0; i < list.length; i++) {
     const e = list[i]!;

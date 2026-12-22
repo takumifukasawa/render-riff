@@ -7,6 +7,7 @@ import {
   getParam,
   createParamRegistry,
   registerParamSet,
+  setParamAliases,
   createControlBindings,
   checkControlBindings,
   applyControlSlots,
@@ -18,7 +19,9 @@ import { createAppVfxLayer, editorLaneEffects } from '../stage3/vfx/vfx-layer';
 import { bindCameraParams } from '../stage3/camera/camera-params';
 import { createCameraRig } from '../stage3/camera/camera-rig';
 import { createFieldParams } from '@render-riff/field';
-import { createFreeParticlesPass, paramSetsVfxLayer, paramsVfxLayer } from '@render-riff/vfx';
+import { freeLaneRun } from '../host/free-particles-source';
+import { freeLaneAliases } from '../stage3/vfx/free-lanes';
+import { addLaneVfxLayer, paramSetsVfxLayer, paramsVfxLayer } from '@render-riff/vfx';
 import { MIDI_SLOTS } from './mapping';
 import { createPostParams } from '../host/post-params';
 import { DEFAULT_MIDI_TARGETS, MIDI_BINDABLE_TARGETS, parseMidiTargets } from './targets';
@@ -100,8 +103,10 @@ describe('MIDI slot -> param targets', () => {
     const bg = createBackgroundParams();
     registerParamSet(reg, bg);
     const layer = createAppVfxLayer();
+    // FU3: the default scene's free-particles entity
+    addLaneVfxLayer(layer, { id: 'particles', ...freeLaneRun() });
     for (const s of paramSetsVfxLayer(layer)) registerParamSet(reg, s);
-    registerParamSet(reg, createFreeParticlesPass({ source: () => null }).params);
+    setParamAliases(reg, freeLaneAliases('particles', freeLaneRun().def));
     registerParamSet(reg, createFieldParams());
     registerParamSet(reg, bindCameraParams(createCameraRig()).params);
     registerParamSet(reg, createPanic().set); // slot 11 (T410): the host's panic action

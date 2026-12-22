@@ -18,28 +18,27 @@ export interface ResolvedParam {
   decl: ParamDecl;
 }
 
-/** A second name of a registered set (FU3): `<alias>.<param>` leads to `<namespace>.<param>`. */
-export type ParamAlias = {
-  /** The namespace of the set it leads to. */
-  namespace: string;
-  /** Params with another id in that set (alias param -> param of the set). */
-  rename?: Readonly<Record<string, string>>;
-};
-
 export type ParamRegistry = {
   readonly sets: Map<string, ParamSet>;
-  /** Second names (`setParamAlias`). A set registered under the same namespace wins. */
-  readonly aliases: Map<string, ParamAlias>;
+  /**
+   * Second ids of params (FU3): alias id -> the global id it leads to (`setParamAliases`). A param
+   * a set declares under the same id wins; a target no set declares resolves to nothing.
+   */
+  readonly aliases: Map<string, string>;
 };
 
 export function createParamRegistry(): ParamRegistry {
   return { sets: new Map(), aliases: new Map() };
 }
 
-/** Give a set a second name, change where the name leads, or take it away (null). */
-export function setParamAlias(r: ParamRegistry, name: string, alias: ParamAlias | null): void {
-  if (alias) r.aliases.set(name, alias);
-  else r.aliases.delete(name);
+/** Replace the registry's second ids. True = something changed. */
+export function setParamAliases(r: ParamRegistry, aliases: ReadonlyMap<string, string>): boolean {
+  const same =
+    r.aliases.size === aliases.size && [...aliases].every(([id, to]) => r.aliases.get(id) === to);
+  if (same) return false;
+  r.aliases.clear();
+  for (const [id, to] of aliases) r.aliases.set(id, to);
+  return true;
 }
 
 /** Register under `namespace` (default: the set's schema id). Returns unregister. */
@@ -63,47 +62,28 @@ export function getParamSet(r: ParamRegistry, namespace: string): ParamSet | und
   return r.sets.get(namespace);
 }
 
-/** The longest namespace of `names` that is a prefix of the id. */
-function namespaceOf(names: Iterable<string>, globalId: string): string | null {
-  let best: string | null = null;
-  for (const ns of names)
-    if (globalId.startsWith(`${ns}.`) && (best === null || ns.length > best.length)) best = ns;
-  return best;
-}
-
 function resolveInSets(r: ParamRegistry, globalId: string): ResolvedParam | null {
-  const ns = namespaceOf(r.sets.keys(), globalId);
-  if (ns === null) return null;
-  const set = r.sets.get(ns)!;
-  const param = globalId.slice(ns.length + 1);
+  let best: string | null = null;
+  for (const ns of r.sets.keys())
+    if (globalId.startsWith(`${ns}.`) && (best === null || ns.length > best.length)) best = ns;
+  if (best === null) return null;
+  const set = r.sets.get(best)!;
+  const param = globalId.slice(best.length + 1);
   const decl = set.schema.get(param);
   return decl ? { set, param, decl } : null;
-}
-
-/** The id an alias leads to (null: no alias has this prefix). */
-function throughAlias(r: ParamRegistry, globalId: string): string | null {
-  const name = namespaceOf(r.aliases.keys(), globalId);
-  if (name === null) return null;
-  const a = r.aliases.get(name)!;
-  const param = globalId.slice(name.length + 1);
-  return `${a.namespace}.${a.rename && Object.hasOwn(a.rename, param) ? a.rename[param]! : param}`;
 }
 
 export function resolveParam(r: ParamRegistry, globalId: string): ResolvedParam | null {
   const own = resolveInSets(r, globalId);
   if (own) return own;
-  const target = throughAlias(r, globalId);
-  return target === null ? null : resolveInSets(r, target);
+  const target = r.aliases.get(globalId);
+  return target === undefined ? null : resolveInSets(r, target);
 }
 
-/**
- * The one id a param is listed and saved under: an alias id becomes the id under the real set's
- * namespace; every other id (unknown ones too) is returned as it is.
- */
+/** The id a param is listed and saved under: a second id becomes the one it leads to. */
 export function canonicalParamId(r: ParamRegistry, globalId: string): string {
-  if (resolveInSets(r, globalId)) return globalId;
-  const target = throughAlias(r, globalId);
-  return target !== null && resolveInSets(r, target) ? target : globalId;
+  const target = r.aliases.get(globalId);
+  return target === undefined || resolveInSets(r, globalId) ? globalId : target;
 }
 
 /** Every param once, with its global id (inspector listing; aliases are not listed). */

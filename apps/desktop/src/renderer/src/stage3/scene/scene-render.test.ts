@@ -131,13 +131,13 @@ describe('scene systems (SC02)', () => {
   it('everything on before any scene; the default scene keeps everything on', () => {
     const s = createSceneSystems();
     syncSceneSystems(s, { ...mirror(emptyScene()), source: 'none' });
-    expect(s).toMatchObject({ particles: true, capture: true });
+    expect(s).toMatchObject({ capture: true });
     expect(s.grids).toHaveLength(1);
     expect(syncSceneSystems(s, mirror(defaultScene(), emptyScene(), 5))).toBe(true);
     // S401: no iPhone Source in the default scene: the capture system is off until it is added
-    expect(s).toMatchObject({ particles: true, capture: false, revision: 5 });
+    expect(s).toMatchObject({ capture: false, revision: 5 });
     expect(syncSceneSystems(s, mirror(legacyDefaultScene(), emptyScene(), 6))).toBe(true);
-    expect(s).toMatchObject({ particles: true, capture: true, revision: 6 });
+    expect(s).toMatchObject({ capture: true, revision: 6 });
     syncSceneSystems(s, mirror(defaultScene(), emptyScene(), 5));
     expect(Array.from(s.grids[0]!)).toEqual([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
     expect(syncSceneSystems(s, mirror(defaultScene(), emptyScene(), 5))).toBe(false);
@@ -149,9 +149,8 @@ describe('scene systems (SC02)', () => {
     const set = (id: string, path: (string | number)[], value?: unknown) =>
       (sc = applySceneOp(sc, { op: 'set', id, path, value }).scene);
     set(DEFAULT_ENTITY_IDS.grid, rolePathOf('grid', 'enabled'), false);
-    set(DEFAULT_ENTITY_IDS.particles, rolePathOf('particles', 'enabled'), false);
     syncSceneSystems(s, mirror(sc, emptyScene(), 1));
-    expect(s).toMatchObject({ particles: false, capture: true, grids: [] });
+    expect(s).toMatchObject({ capture: true, grids: [] });
     sc = applySceneOp(sc, { op: 'remove', id: DEFAULT_ENTITY_IDS.captureSource }).scene;
     set(DEFAULT_ENTITY_IDS.grid, rolePathOf('grid', 'enabled'), true);
     set(DEFAULT_ENTITY_IDS.grid, ['transform', 't'], [0, 1, 0]);
@@ -159,7 +158,7 @@ describe('scene systems (SC02)', () => {
     expect(s.capture).toBe(false);
     expect(s.grids).toHaveLength(1);
     expect(s.grids[0]![13]).toBe(1);
-    // an empty scene: nothing; a runtime entity counts too; another lane id is not the particles
+    // an empty scene: nothing; a runtime entity counts too
     syncSceneSystems(
       s,
       mirror(
@@ -168,7 +167,7 @@ describe('scene systems (SC02)', () => {
         3,
       ),
     );
-    expect(s).toMatchObject({ particles: false, capture: false });
+    expect(s).toMatchObject({ capture: false });
     expect(s.grids).toHaveLength(1);
     // A401: the capture system follows the registry (`systems: ['capture']`, iPhone extension);
     // a disabled one or a Missing type never counts

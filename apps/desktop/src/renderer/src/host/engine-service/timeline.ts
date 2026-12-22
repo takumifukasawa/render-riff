@@ -142,7 +142,9 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
       ? { set: host.panic.set, param: panic }
       : null;
   };
-  params.resolveKey = () => ctx.runtime;
+  // FU3: also when the view's lanes changed (a lane that comes back has a new set)
+  params.resolveKey = () => ctx.runtime?.paramsKey?.() ?? ctx.runtime;
+  params.canonical = (id) => ctx.runtime?.canonicalParamId?.(id) ?? id;
   const audio = deps.audio ?? null;
   const core = createTimelineCore(
     scripts.timelineStack(),

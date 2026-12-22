@@ -9,12 +9,9 @@ import { Button, Slider, Tooltip } from '../../kit';
 import { FREE_PARTICLES_LANE_ID } from '@render-riff/features';
 import type { EngineCommand, Stage3Hud } from '../../host/protocol';
 import type { VfxLaneStats } from './vfx-layer';
-
-type FreeParticlesStats = Stage3Hud['free'];
 import {
   functionErrors,
   laneFunctionIds,
-  FIELD_LANE_ID,
   laneControlSpecs,
   readLane,
   setLaneThrottle,
@@ -28,8 +25,8 @@ import { useParamAccess, type ParamAccess } from '../../param-access/use-param-a
 export interface VfxHudSources {
   /** The VfxLayer's lanes. */
   stats: () => VfxLaneStats[];
-  /** Free-particles lane (draw + sleep + GPU ms). */
-  free: () => FreeParticlesStats;
+  /** The lane shown as `free-particles` (null: none runs). */
+  freeLane: () => string | null;
   /** The params the MIDI targets drive (read / write). */
   registry: ParamAccess;
   /** Diagnostics per editable function id (all of them, not only the open one). */
@@ -56,35 +53,34 @@ function laneText(r: VfxLaneStats): string {
   );
 }
 
-export function freeText(s: FreeParticlesStats): string {
-  return `${s.sleeping ? 'asleep (sim paused)' : 'awake'} · drawn ${s.drawn}/${s.count} · ${ms(s.ms, s.timing)}`;
+/** A lane whose Throttle is the drawn count (the free particles): all of its particles live. */
+function drawnText(r: VfxLaneStats): string {
+  return (
+    `${r.sleeping ? 'asleep (sim paused)' : 'awake'} · drawn ${r.drawn}/${r.capacity}` +
+    ` · ${ms(r.ms, r.timing)}` +
+    (r.error ? ` · ${r.error}` : '')
+  );
 }
 
 export function collectRows(src: VfxHudSources): Row[] {
   const lanes = src.stats();
-  const specs = laneControlSpecs(lanes.map((l) => l.id));
-  const fns = new Map(
-    specs.map(
-      (s) =>
-        [
-          s.id,
-          laneFunctionIds(
-            s,
-            lanes.find((l) => l.id === s.id),
-          ),
-        ] as const,
-    ),
+  const freeLane = src.freeLane();
+  const specs = laneControlSpecs(
+    lanes.map((l) => l.id),
+    freeLane,
   );
+  const laneOf = (s: LaneControlSpec) =>
+    lanes.find((l) => l.id === (s.id === FREE_PARTICLES_LANE_ID ? freeLane : s.id));
+  const fns = new Map(specs.map((s) => [s.id, laneFunctionIds(s, laneOf(s))] as const));
   const errs = functionErrors([...new Set([...fns.values()].flat())], src.diagnostics);
-  const free = src.free();
   // a lane whose params the tick does not carry yet (just added to the scene) gets its row on a
   // later tick; reading it now would throw and take the editor down
   const known = specs.filter((s) => src.registry.get((s.throttle ?? s.enabled)!) !== undefined);
   return known.map((spec) => {
     const state = readLane(src.registry, spec);
-    const lane = lanes.find((l) => l.id === spec.id);
+    const lane = laneOf(spec);
     // The field's own line lives in the bottom-left status panel (T316): its row keeps the toggle.
-    const text = lane ? laneText(lane) : spec.id === FIELD_LANE_ID ? '' : freeText(free);
+    const text = !lane ? '' : lane.drawn !== undefined ? drawnText(lane) : laneText(lane);
     return {
       spec,
       state,
@@ -112,7 +108,12 @@ export function VfxHud({
 }) {
   const registry = useParamAccess(hud.params, send);
   const memory = useRef(new Map<string, number>());
-  const rows = collectRows({ stats: () => hud.lanes, free: () => hud.free, registry, diagnostics });
+  const rows = collectRows({
+    stats: () => hud.lanes,
+    freeLane: () => hud.freeLane,
+    registry,
+    diagnostics,
+  });
   const overlay = variant === 'overlay';
   const src = { registry, reanchorFree: () => send({ type: 'free.reanchor' }) };
   return (

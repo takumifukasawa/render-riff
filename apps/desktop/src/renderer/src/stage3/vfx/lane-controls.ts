@@ -1,6 +1,5 @@
 /**
- * Operator lane controls (the VFX HUD): one spec per lane (the VfxLayer lanes, the free-particles
- * lane, the field) naming the registry params the control reads / writes. The params are the
+ * Operator lane controls (the VFX HUD): one spec per lane (the VfxLayer lanes, the field) naming the registry params the control reads / writes. The params are the
  * very ones the MIDI targets drive (`vfx.<lane>.throttle`, `field.enabled`), so whoever wrote
  * last wins and the HUD, which reads the registry, always shows the current value.
  */
@@ -32,20 +31,34 @@ export interface LaneControlSpec {
   functionId: string | null;
 }
 
-export function laneControlSpecs(laneIds: readonly string[]): LaneControlSpec[] {
+/**
+ * The rows for these lanes. `freeLane` (the running lane `vfx.free-particles.*` leads to, FU3) has
+ * its row under the old name `free-particles`, after the other lanes, with the old param id.
+ */
+export function laneControlSpecs(
+  laneIds: readonly string[],
+  freeLane: string | null = null,
+): LaneControlSpec[] {
+  const free = freeLane !== null && laneIds.includes(freeLane);
   return [
-    ...laneIds.map((id) => ({
-      id,
-      throttle: `vfx.${id}.throttle`,
-      enabled: null,
-      functionId: null,
-    })),
-    {
-      id: FREE_PARTICLES_LANE_ID,
-      throttle: `vfx.${FREE_PARTICLES_LANE_ID}.throttle`,
-      enabled: null,
-      functionId: FREE_PARTICLES_FUNCTION_ID,
-    },
+    ...laneIds
+      .filter((id) => id !== freeLane)
+      .map((id) => ({
+        id,
+        throttle: `vfx.${id}.throttle`,
+        enabled: null,
+        functionId: null,
+      })),
+    ...(free
+      ? [
+          {
+            id: FREE_PARTICLES_LANE_ID,
+            throttle: `vfx.${FREE_PARTICLES_LANE_ID}.throttle`,
+            enabled: null,
+            functionId: FREE_PARTICLES_FUNCTION_ID,
+          },
+        ]
+      : []),
     { id: FIELD_LANE_ID, throttle: null, enabled: 'field.enabled', functionId: FIELD_FUNCTION_ID },
   ];
 }

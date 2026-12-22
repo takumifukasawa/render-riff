@@ -4,16 +4,19 @@
  * layers) runs one lane, lane id = entity id, with its own particle pool and ParamSet
  * (`vfx.<entity id>`). An entity that leaves the scene (or names another effect) loses its lane;
  * a new one gets a lane as soon as its effect definition is known (built-in, or the project's
- * effect file once read). Before any scene arrives the lanes are the four the app always ran.
+ * effect file once read). The `free-particles` entities are lanes like the others (FU3; what they
+ * have beyond that: free-lanes.ts). Before any scene arrives the lanes are those the app always ran.
  *
  * VI1c: a lane starts with its entity's overrides (`data.params` / `data.throttle`), and an
  * override edit reaches the running lane without a rebuild. The overrides are compared by value:
  * a revision that changed something else never touches the lane's live values (MIDI, the HUD).
  */
 import { LEGACY_VFX_LANES, vfxInstancesOf, type VfxInstance } from '@render-riff/scene';
+import { FREE_PARTICLES_LANE_ID } from '@render-riff/features';
 import {
   addLaneVfxLayer,
   droppedOverridesVfxLayer,
+  FREE_PARTICLES_EFFECT_ID,
   laneIdsVfxLayer,
   laneParamsId,
   paramsVfxLayer,
@@ -32,12 +35,14 @@ import { resetParams, setParamAny, type ParamSet } from '@render-riff/params';
 import type { SceneSystemsSource } from '../scene/scene-systems';
 import type { AppVfxLayer } from './vfx-layer';
 
-/** The lanes before a scene arrives (source `none`): the four lanes of the old lane config. */
-export const NO_SCENE_VFX_INSTANCES: readonly VfxInstance[] = LEGACY_VFX_LANES.map((l) => ({
-  id: l.lane,
-  effect: l.lane,
-  enabled: true,
-}));
+/**
+ * The lanes before a scene arrives (source `none`): the four lanes of the old lane config and the
+ * free particles.
+ */
+export const NO_SCENE_VFX_INSTANCES: readonly VfxInstance[] = [
+  ...LEGACY_VFX_LANES.map((l) => ({ id: l.lane, effect: l.lane, enabled: true })),
+  { id: FREE_PARTICLES_LANE_ID, effect: FREE_PARTICLES_EFFECT_ID, enabled: true },
+];
 
 /** The scene's VFX lanes (scene layer first, then runtime-only entities; ids unique). */
 export function sceneVfxInstances(src: SceneSystemsSource | null | undefined): VfxInstance[] {
@@ -45,7 +50,7 @@ export function sceneVfxInstances(src: SceneSystemsSource | null | undefined): V
   const seen = new Set<string>();
   const out: VfxInstance[] = [];
   for (const layer of [src.scene, src.runtime])
-    for (const i of vfxInstancesOf(layer))
+    for (const i of vfxInstancesOf(layer, { freeParticles: true }))
       if (!seen.has(i.id)) {
         seen.add(i.id);
         out.push(i);

@@ -1,7 +1,14 @@
-import { getParam, createParamRegistry, registerParamSet } from '@render-riff/params';
-import { createFieldParams } from '@render-riff/field';
 import {
-  createFreeParticlesPass,
+  getParam,
+  createParamRegistry,
+  registerParamSet,
+  setParamAliases,
+} from '@render-riff/params';
+import { createFieldParams } from '@render-riff/field';
+import { freeLaneRun } from '../../host/free-particles-source';
+import { freeLaneAliases } from './free-lanes';
+import {
+  addLaneVfxLayer,
   paramSetsVfxLayer,
   laneIdsVfxLayer,
   paramsVfxLayer,
@@ -21,13 +28,14 @@ import { createAppVfxLayer } from './vfx-layer';
 
 function setup() {
   const layer = createAppVfxLayer();
-  const free = createFreeParticlesPass({ source: () => null });
+  addLaneVfxLayer(layer, { id: 'particles', ...freeLaneRun() });
+  const free = paramsVfxLayer(layer, 'particles');
   const reg = createParamRegistry();
   for (const s of paramSetsVfxLayer(layer)) registerParamSet(reg, s);
-  registerParamSet(reg, free.params);
+  setParamAliases(reg, freeLaneAliases('particles', freeLaneRun().def));
   const field = createFieldParams();
   registerParamSet(reg, field);
-  const specs = laneControlSpecs(laneIdsVfxLayer(layer));
+  const specs = laneControlSpecs(laneIdsVfxLayer(layer), 'particles');
   return { layer, free, field, reg, specs };
 }
 
@@ -61,7 +69,7 @@ describe('lane controls (HUD) share the MIDI-driven params', () => {
     const { specs, reg, free, field } = setup();
     const f = specs.find((s) => s.id === 'free-particles')!;
     setLaneThrottle(reg, f, 0.7);
-    expect(getParam(free.params, 'throttle')).toBe(0.7);
+    expect(getParam(free, 'throttle')).toBe(0.7);
     const fld = specs.find((s) => s.id === 'field')!;
     expect(readLane(reg, fld)).toEqual({ throttle: null, on: true });
     toggleLane(reg, fld, new Map());

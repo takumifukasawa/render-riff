@@ -19,6 +19,14 @@ describe('shownMidiTargets', () => {
     expect(t[3]).toBe('vfx.voxels.throttle');
     // not a vfx target: unchanged
     expect(t[1]).toBe(DEFAULT_MIDI_TARGETS[1]);
+    // the free particles' target keeps its id: the output resolves it to their first entity
+    const free = [...lanes, { id: 'particles', effect: 'freeParticles' }];
+    expect(shownMidiTargets(DEFAULT_MIDI_TARGETS, free)[6]).toBe('vfx.free-particles.throttle');
+    // ... and `vfx.<entity id>.*` of any free-particles entity is a lane's
+    expect(midiTargetsForLanes(['vfx.particles.throttle', 'vfx.gone.throttle'], free)).toEqual({
+      targets: ['vfx.particles.throttle', 'vfx.gone.throttle'],
+      warnings: [expect.stringContaining('vfx.gone.throttle')],
+    });
     // the same as the output binds
     expect(t).toEqual(midiTargetsForLanes(DEFAULT_MIDI_TARGETS, lanes).targets);
   });

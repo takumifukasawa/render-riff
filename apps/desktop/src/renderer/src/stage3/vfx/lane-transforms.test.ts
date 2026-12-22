@@ -76,7 +76,7 @@ describe('lane transforms (VI3)', () => {
     syncLaneTransforms(layer, s, o);
     syncLaneTransforms(layer, { ...s, revision: 2 }, o);
     expect(o.warn).toHaveBeenCalledTimes(1);
-    expect(o.warn.mock.calls[0]![0]).toContain('particles of N-a, N-later (');
+    expect(o.warn.mock.calls[0]![0]).toContain('particles of N-a, N-later, N-free (');
     // loaded at the identity, moved by an edit: the user sees it move
     const at0 = src([entity('a', [0, 0, 0])], [], { name: 'other' });
     syncLaneTransforms(layer, at0, o);

@@ -157,6 +157,39 @@ describe('timeline param write port (TL18, A2-1)', () => {
     expect(r.gain()).toBe(16);
   });
 
+  it('FU3: two ids of one param are one entry: one hold, saved under the canonical id', () => {
+    const old = { ...gainTrack(), id: 'old', param: 'old.gain' } as TimelineAsset['tracks'][number];
+    const r = rig({ intro: asset([old]), both: asset([gainTrack()]) });
+    r.port.canonical = (id) => (id === 'old.gain' ? 'fx.gain' : id);
+    setParamAny(r.set, 'gain', 3);
+    playAt(r, 1500);
+    expect(r.gain()).toBe(15);
+    const bases: Record<string, unknown> = {};
+    timelineParamBases(r.port, bases);
+    expect(bases).toEqual({ 'fx.gain': 3 });
+    expect(r.port.list.map((e) => e.id)).toEqual(['fx.gain']);
+  });
+
+  it('FU3: a new key (the lanes changed) resolves again: the old set is let go, the new one held', () => {
+    const r = rig({ intro: asset([gainTrack()]) });
+    let key = {};
+    r.port.resolveKey = () => key;
+    playAt(r, 1500);
+    const next = createParamSet(schema);
+    r.port.resolve = (id) => (id === 'fx.gain' ? { set: next, param: 'gain' } : null);
+    r.step();
+    expect(getParam(next, 'gain')).toBe(1); // cached until the key changes
+    key = {};
+    r.step();
+    expect(r.gain()).toBe(1);
+    expect(getParam(next, 'gain')).toBe(15);
+    // the same set, another param of it is a move too
+    r.port.resolve = () => null;
+    key = {};
+    r.step();
+    expect(getParam(next, 'gain')).toBe(1);
+  });
+
   it('a live write while held updates the base (shown value unchanged); MIDI counts apart', () => {
     const r = rig({ intro: asset([gainTrack()]) });
     playAt(r, 1500);
