@@ -58,7 +58,9 @@ final class PlanePackingTests: XCTestCase {
         var reader = MessageReader()
         let raws = try reader.push(msg)
         XCTAssertEqual(raws.count, 1)
-        guard case .frame(let f) = try decodeMessage(raws[0]) else { return XCTFail("not a frame") }
+        // FX-SW: report an empty result as a failure instead of crashing the whole run on raws[0].
+        guard let raw = raws.first else { return XCTFail("reader returned no message") }
+        guard case .frame(let f) = try decodeMessage(raw) else { return XCTFail("not a frame") }
         XCTAssertEqual(try f.section(named: "depth")!.float32Values(), depth)
     }
 }

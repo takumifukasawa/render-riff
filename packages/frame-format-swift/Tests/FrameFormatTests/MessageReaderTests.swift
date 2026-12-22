@@ -72,6 +72,33 @@ final class MessageReaderTests: XCTestCase {
         }
     }
 
+    func testFrameMessagesOverAndUnderControlCapPassWholeAroundASkippedRemote() throws {
+        // FX-SW: the over-cap skip is for remote kinds only. Frames above and below 64 KiB come out whole,
+        // also right after a skipped remote message (the skip bookkeeping must not eat the next frame).
+        let bigPayload = (0..<(64 * 1024 + 100)).map { UInt8($0 & 0xFF) }
+        let smallPayload = (0..<1000).map { UInt8(($0 * 7) & 0xFF) }
+        let bigFrame = try encodeMessage(kind: MessageKind.frame.rawValue, payload: bigPayload)
+        let smallFrame = try encodeMessage(kind: MessageKind.frame.rawValue, payload: smallPayload)
+        let skipped = try encodeMessage(kind: MessageKind.remoteValues.rawValue, payload: [UInt8](repeating: 3, count: 64 * 1024 + 1))
+        let all = bigFrame + smallFrame + skipped + bigFrame + smallFrame
+        let expected = [
+            RawMessage(kind: 1, payload: bigPayload), RawMessage(kind: 1, payload: smallPayload),
+            RawMessage(kind: MessageKind.remoteValues.rawValue, payload: [], oversize: 64 * 1024 + 1),
+            RawMessage(kind: 1, payload: bigPayload), RawMessage(kind: 1, payload: smallPayload),
+        ]
+        for step in [1, 13, 4096, 70000, all.count] {
+            var r = MessageReader()
+            var out: [RawMessage] = []
+            var i = 0
+            while i < all.count {
+                out += try r.push(all[i..<min(i + step, all.count)])
+                i += step
+            }
+            XCTAssertEqual(out, expected, "step \(step)")
+            XCTAssertEqual(r.bufferedBytes, 0, "step \(step)")
+        }
+    }
+
     func testControlMessagesCappedAt64KiBWhileFramesKeepLargeCap() throws {
         func header(_ kind: MessageKind, _ len: Int) -> [UInt8] {
             var h: [UInt8] = []
