@@ -569,6 +569,20 @@ describe('CaptureSession remote', () => {
     expect(r.got.at(-1)).toEqual(input(2));
   });
 
+  it('an over-cap remote message the reader skipped is dropped and counted (F5-R1, conc-8)', async () => {
+    const r = await connected('usb');
+    deliverControlFakeLink(r.link, { kind: 'remoteOpen', open: true });
+    deliverRawFakeLink(r.link, {
+      kind: MessageKind.remoteInput,
+      payload: new Uint8Array(0),
+      oversize: 70_000,
+    });
+    expect(r.link.closed).toBe(false);
+    expect(r.session.remote.dropped).toBe(1);
+    deliverControlFakeLink(r.link, input(3));
+    expect(r.got.at(-1)).toEqual(input(3));
+  });
+
   it('does not send a remote message over the control payload cap', async () => {
     const r = await connected('usb');
     deliverControlFakeLink(r.link, { kind: 'remoteOpen', open: true });
