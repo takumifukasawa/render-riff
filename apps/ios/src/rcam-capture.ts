@@ -1,4 +1,10 @@
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import type {
+  RemoteInputMessage,
+  RemoteOpenMessage,
+  RemoteSurfaceMessage,
+  RemoteValuesMessage,
+} from '@render-riff/frame-format';
 
 /**
  * Snapshot of the native capture + stream state. Mirrors RcamCapturePlugin.swift `statusPayload`.
@@ -68,6 +74,20 @@ export interface CaptureStatus {
   error?: string;
 }
 
+/**
+ * `remoteConnection` event: a Mac connected / went away (sent on every change). While the remote screen is open
+ * (`remoteOpen` true, the last `remoteOpen` sent through `sendRemote`), the native side has already re-sent
+ * `remoteOpen {open: true}` on connect; the WebView does not need to.
+ */
+export interface RemoteConnectionEvent {
+  connected: boolean;
+  link?: 'usb' | 'wifi';
+  remoteOpen: boolean;
+}
+
+/** Messages the device may send to the Mac (docs/plans/active/f5-iphone-control.md "どうつなぐか"). */
+export type RemoteOutgoing = RemoteOpenMessage | RemoteInputMessage;
+
 export interface RcamCapturePlugin {
   start(): Promise<CaptureStatus>;
   stop(): Promise<CaptureStatus>;
@@ -76,9 +96,30 @@ export interface RcamCapturePlugin {
   setPreview(options: PreviewOptions): Promise<CaptureStatus>;
   /** Persistent Wi-Fi switch. On: all-interfaces listener + Bonjour; off: loopback-only (USB), no Bonjour. */
   setWifiEnabled(options: { enabled: boolean }): Promise<CaptureStatus>;
+  /**
+   * Send one remote message to the Mac. `sent: false` while no Mac is connected (dropped, not queued; disconnected
+   * input is discarded by design). Writes-only `remoteInput`s with the same set of ids replace a still-unsent one on a
+   * slow link (latest value wins); inputs with `press` / `action` are always delivered in order. Rejects a kind other
+   * than remoteOpen / remoteInput, a malformed message, or one over 64 KiB.
+   */
+  sendRemote(message: RemoteOutgoing): Promise<{ sent: boolean }>;
   addListener(
     eventName: 'status',
     listener: (status: CaptureStatus) => void,
+  ): Promise<PluginListenerHandle>;
+  /** Surface for `rev` from the Mac (possibly one of `parts`). */
+  addListener(
+    eventName: 'remoteSurface',
+    listener: (message: RemoteSurfaceMessage) => void,
+  ): Promise<PluginListenerHandle>;
+  /** Changed values (10 Hz) from the Mac. */
+  addListener(
+    eventName: 'remoteValues',
+    listener: (message: RemoteValuesMessage) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'remoteConnection',
+    listener: (event: RemoteConnectionEvent) => void,
   ): Promise<PluginListenerHandle>;
 }
 

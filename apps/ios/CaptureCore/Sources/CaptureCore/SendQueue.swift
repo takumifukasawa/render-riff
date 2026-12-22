@@ -2,6 +2,7 @@
 /// - Control messages go out before frames. Messages enqueued with a `coalesceKey` (status) replace a still-waiting one
 ///   with the same key, so a stalled socket holds at most one. The whole control queue is bounded by
 ///   `maxPendingControl`: beyond it the oldest keyed message goes first, then the oldest of any kind.
+///   With `moveToEnd` the replacement also moves behind everything queued since (remote writes: `seq` stays ordered).
 /// - Frames: at most `maxPendingFrames` wait; when full, the oldest waiting frame is dropped (latest wins).
 /// - At most `maxInFlight` messages are handed to the socket without a completion.
 public struct SendQueue<Item> {
@@ -26,10 +27,13 @@ public struct SendQueue<Item> {
     /// Waiting messages (not counting in-flight ones).
     public var depth: Int { frames.count + control.count }
 
-    public mutating func enqueueControl(_ item: Item, coalesceKey: String? = nil) {
+    public mutating func enqueueControl(_ item: Item, coalesceKey: String? = nil, moveToEnd: Bool = false) {
         if let key = coalesceKey, let i = control.firstIndex(where: { $0.key == key }) {
-            control[i].item = item
-            return
+            if !moveToEnd {
+                control[i].item = item
+                return
+            }
+            control.remove(at: i)
         }
         control.append((coalesceKey, item))
         while control.count > maxPendingControl {

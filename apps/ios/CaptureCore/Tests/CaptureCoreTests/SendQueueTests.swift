@@ -72,6 +72,19 @@ final class SendQueueTests: XCTestCase {
         XCTAssertEqual(q.next(), "status999")
     }
 
+    /// `moveToEnd` (remote writes): the newer message replaces the waiting one and goes behind everything queued since,
+    /// so `seq` stays in order on the wire.
+    func testCoalescingMoveToEndKeepsOrder() {
+        var q = SendQueue<String>(maxPendingFrames: 1, maxInFlight: 8)
+        q.enqueueControl("x1", coalesceKey: "w:x", moveToEnd: true)
+        q.enqueueControl("press")
+        q.enqueueControl("x2", coalesceKey: "w:x", moveToEnd: true)
+        XCTAssertEqual(q.pendingControl, 2)
+        var out: [String] = []
+        while let m = q.next() { out.append(m) }
+        XCTAssertEqual(out, ["press", "x2"])
+    }
+
     func testCoalescingKeepsOtherControlMessages() {
         var q = SendQueue<String>(maxPendingFrames: 1, maxInFlight: 8)
         q.enqueueControl("s1", coalesceKey: "status")
