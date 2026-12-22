@@ -77,8 +77,11 @@ export interface LoadOptions {
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** Who made a live write (TL18; TL19's `liveOverride` pauses a track on a MIDI move). */
-export type ParamWriteSource = 'live' | 'midi';
+/**
+ * Who made a live write (TL18; TL19's `liveOverride` pauses a track on a MIDI move). `'remote'` is
+ * the F5 iPhone remote: counted apart, and pauses a `liveOverride` track like MIDI.
+ */
+export type ParamWriteSource = 'live' | 'midi' | 'remote';
 
 /** A held param (see the module header): the value under the hold and the live writes it took. */
 export type ParamHold = {
@@ -88,7 +91,12 @@ export type ParamHold = {
   liveWrites: number;
   /** Of those, the ones from a MIDI control (`applyControlSlots`). */
   midiWrites: number;
+  /** Of those, the ones from the iPhone remote (F5). */
+  remoteWrites: number;
 };
+
+/** The hold's writes that pause a `liveOverride` track (MIDI + iPhone remote). */
+export const overrideWrites = (h: ParamHold): number => h.midiWrites + h.remoteWrites;
 
 export type ParamSet<Ds extends readonly ParamDecl[] = readonly ParamDecl[]> = {
   readonly schema: ParamSchema<Ds>;
@@ -169,6 +177,7 @@ export function setParamAny<Ds extends readonly ParamDecl[]>(
     h.base = r.value;
     h.liveWrites++;
     if (source === 'midi') h.midiWrites++;
+    else if (source === 'remote') h.remoteWrites++;
     return;
   }
   showParam(p, id, r.value, silent);
@@ -189,7 +198,8 @@ function showParam(p: ParamSet, id: string, value: ParamValue, silent: boolean):
 export function holdParam(p: ParamSet<readonly ParamDecl[]>, id: string): ParamHold {
   paramDecl(p, id);
   let h = p.holds.get(id);
-  if (!h) p.holds.set(id, (h = { base: p.vals[id]!, liveWrites: 0, midiWrites: 0 }));
+  if (!h)
+    p.holds.set(id, (h = { base: p.vals[id]!, liveWrites: 0, midiWrites: 0, remoteWrites: 0 }));
   return h;
 }
 
