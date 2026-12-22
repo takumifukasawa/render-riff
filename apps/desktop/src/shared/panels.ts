@@ -9,6 +9,7 @@ export const PANEL_IDS = {
   project: 'project',
   hierarchy: 'hierarchy',
   source: 'source',
+  remote: 'remote',
   inspector: 'inspector',
   settings: 'settings',
   midi: 'midi',
@@ -39,6 +40,8 @@ export const PANELS: readonly PanelInfo[] = [
   { id: P.hierarchy, title: 'Hierarchy' },
   // decision 0042: the iPhone plugin's panel (id `source` kept: saved docks name it)
   { id: P.source, title: 'iPhone' },
+  // F5-7: the iPhone remote's state (connection, layout problems, last input, latency, counters)
+  { id: P.remote, title: 'Remote' },
   { id: P.inspector, title: 'Inspector' },
   { id: P.settings, title: 'Settings' },
   // the MIDI module's panel (device, mapping, learn, keyboard device): a tab beside Settings
@@ -64,6 +67,7 @@ export const PANELS: readonly PanelInfo[] = [
 export const PANEL_MODULES: Readonly<Partial<Record<PanelId, string>>> = {
   [P.source]: 'render-riff/iphone',
   [P.midi]: 'render-riff/midi',
+  [P.remote]: 'render-riff/remote',
 };
 
 /** Whether panel `id` may be shown with these modules inactive. */

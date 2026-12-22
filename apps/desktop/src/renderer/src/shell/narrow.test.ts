@@ -26,6 +26,8 @@ describe('narrow window (U07)', () => {
       'project',
       'hierarchy',
       'source',
+      // F5-7
+      'remote',
       'inspector',
       'settings',
       'midi',

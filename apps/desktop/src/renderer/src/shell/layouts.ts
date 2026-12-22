@@ -41,7 +41,8 @@ export const DEFAULT_LAYOUTS: Record<UiLayoutName, LayoutTree> = {
     kind: 'split',
     direction: 'row',
     children: [
-      { kind: 'tabs', panels: [P.project, P.hierarchy, P.source], size: 220 },
+      // F5-7: the Remote panel beside the iPhone panel (a plugin panel: added back to saved docks)
+      { kind: 'tabs', panels: [P.project, P.hierarchy, P.source, P.remote], size: 220 },
       {
         kind: 'split',
         direction: 'column',

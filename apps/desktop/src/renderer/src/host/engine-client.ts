@@ -18,6 +18,7 @@ const CACHED = [
   'apply.metrics',
   'monitor.state',
   'midi.state',
+  'remote.state',
   'sources.current',
   'captureDebug.open',
   'script.overrides',

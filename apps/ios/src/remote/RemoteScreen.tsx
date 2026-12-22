@@ -2,23 +2,8 @@ import { useState } from 'react';
 import type { RemoteControl } from '@render-riff/frame-format';
 import { selectBridge, type RemoteBridge } from './bridge';
 import { Fader, PressButton, Toggle, XYPad, type ControlProps } from './controls';
-import {
-  ACTIONS,
-  controlDisabledReason,
-  displayN,
-  isHeld,
-  recallAction,
-  type RemoteMode,
-} from './model';
+import { ACTIONS, MODE_TEXT, controlDisabledReason, displayN, isHeld, recallAction } from './model';
 import { useRemote, type RemoteApi } from './use-remote';
-
-const MODE_TEXT: Record<RemoteMode, string> = {
-  disconnected: 'Disconnected: waiting for the Mac',
-  unsupported: 'Mac unsupported (or no output window)',
-  waiting: 'Waiting for the Mac...',
-  stale: 'Stale: no data from the Mac',
-  live: 'Live',
-};
 
 const btn = 'min-h-[44px] min-w-[44px] rounded bg-neutral-800/80 px-3 text-sm disabled:opacity-40';
 

@@ -369,6 +369,7 @@
       "name": "capture / iPhone",
       "paths": [
         "apps/desktop/src/renderer/src/capture/**",
+        "apps/desktop/src/renderer/src/remote-panel/**",
         "apps/desktop/src/utility/capture/**",
         "apps/desktop/src/utility/capture.ts",
         "apps/desktop/src/main/capture-*.ts",
