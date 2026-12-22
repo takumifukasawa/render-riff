@@ -90,3 +90,5 @@ G3 では「エンティティごとの param の上書きをシーンに保存�
 - 2026-12-23: VI4 の `OutputFreePoint` は色を live param で持つ（`slowR/G/B`、`fastR/G/B`。既定は今の青と橙）。`particle.color` も掛ける。落選: 色を定数のままにして `SetColor` を足させる（effect に module を足さないと色を変えられず、entity の上書きだけで 2 色にできない）。
 - 2026-12-23: C は別の計画 [free-particles-unify.md](free-particles-unify.md) に分けた（FU1〜FU4）。
 - 2026-12-23: VI1ab と VI4 を取り込んだ。VI4 の実装役が見つけた `export-web.spec` の失敗は、sample の `freeParticles.vfx.json` を commit したことで出た。原因は 2 つ: 出荷値と `"enabled": true` だけ違うファイルを編集済みとみなして起動時に作り直していた（比較を直した）、effect ファイルの検査で compile した module が同じ id で shader 表に入る（spec が `source` で選ぶようにした）。
+- 2026-12-23: VI1c を取り込んだ。Stage 3 を閉じている間に scene の Throttle を変えたら、閉じる前の live 値でなく scene の値で開く（採用）。落選: 閉じる前の値を常に戻す（保存した値が効かない）。
+- 2026-12-23: Throttle の Inspector の行（VI2）は `vfx.live` に throttle を足し、`vfx.preview` は `lane` を付けたときだけ throttle を受ける。VFX パネルと HUD の Throttle は live 値だけを書く。落選: ドラッグに `param.set` を使う（Esc で戻せない）。
