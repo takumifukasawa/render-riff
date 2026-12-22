@@ -274,12 +274,18 @@ test('F6-9: export a project with a lit lane, a custom module and the free lane;
       entries.some((e) => e.kind === 'vfxModule' && e.id === 'pointcloudUpdate'),
       JSON.stringify(entries.map((e) => `${e.kind}/${e.id} ${e.source}`)),
     ).toBe(true);
-    // F6-13: the free lane's applied acceleration (G2c: kind `vfxModule`, id `acceleration`)
+    // F6-13: the free lane's applied acceleration (G2c: kind `vfxModule`, id `acceleration`;
+    // source `default`. The project's vfx/freeParticlesAcceleration.glsl, compiled to check its
+    // effect file, has the same id and source `vfx`)
     const free = Object.entries(table).find(
-      ([, e]) => e.kind === 'vfxModule' && e.id === 'acceleration',
+      ([, e]) => e.kind === 'vfxModule' && e.id === 'acceleration' && e.source === 'default',
     );
     expect(free, JSON.stringify(entries.map((e) => `${e.kind}/${e.id}`))).toBeDefined();
-    console.log(`[f6-9] table: ${entries.map((e) => `${e.kind}/${e.id}`).join(', ')}`);
+    console.log(
+      `[f6-9] table: ${Object.entries(table)
+        .map(([k, e]) => `${k.slice(0, -56)} (${e.source})`)
+        .join(', ')}`,
+    );
     for (const e of entries) expect(e.text.length, `${e.kind}/${e.id}`).toBeGreaterThan(0);
     // no path outside the folder in any file: the project, temp and home folders, the user name
     const outside = [
