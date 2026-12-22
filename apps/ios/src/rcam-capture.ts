@@ -1,4 +1,10 @@
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import type {
+  RemoteInputMessage,
+  RemoteOpenMessage,
+  RemoteSurfaceMessage,
+  RemoteValuesMessage,
+} from '@render-riff/frame-format';
 
 /**
  * Snapshot of the native capture + stream state. Mirrors RcamCapturePlugin.swift `statusPayload`.
@@ -68,6 +74,9 @@ export interface CaptureStatus {
   error?: string;
 }
 
+/** Messages the device may send to the Mac (docs/plans/active/f5-iphone-control.md "どうつなぐか"). */
+export type RemoteOutgoing = RemoteOpenMessage | RemoteInputMessage;
+
 export interface RcamCapturePlugin {
   start(): Promise<CaptureStatus>;
   stop(): Promise<CaptureStatus>;
@@ -76,10 +85,28 @@ export interface RcamCapturePlugin {
   setPreview(options: PreviewOptions): Promise<CaptureStatus>;
   /** Persistent Wi-Fi switch. On: all-interfaces listener + Bonjour; off: loopback-only (USB), no Bonjour. */
   setWifiEnabled(options: { enabled: boolean }): Promise<CaptureStatus>;
+  /**
+   * Send one remote message to the Mac. `sent: false` while no Mac is connected (dropped, not queued; disconnected
+   * input is discarded by design). Writes-only `remoteInput`s with the same set of ids replace a still-unsent one on a
+   * slow link (latest value wins); inputs with `press` / `action` are always delivered in order. Rejects a kind other
+   * than remoteOpen / remoteInput, a malformed message, or one over 64 KiB.
+   */
+  sendRemote(options: { message: RemoteOutgoing }): Promise<{ sent: boolean }>;
   addListener(
     eventName: 'status',
     listener: (status: CaptureStatus) => void,
   ): Promise<PluginListenerHandle>;
+  /**
+   * A decoded `remoteSurface` (for `rev`, possibly one of `parts`) or `remoteValues` (10 Hz) from the Mac. While the
+   * remote screen is open (last `remoteOpen` sent), the native side re-sends `remoteOpen {open: true}` on every new
+   * connection. Connection state itself is `status.connection`.
+   */
+  addListener(
+    eventName: 'remote',
+    listener: (message: RemoteSurfaceMessage | RemoteValuesMessage) => void,
+  ): Promise<PluginListenerHandle>;
+  /** Fires (no payload) for every message received from the Mac (pings arrive each second): stale check. */
+  addListener(eventName: 'rx', listener: () => void): Promise<PluginListenerHandle>;
 }
 
 export const initialStatus: CaptureStatus = {
