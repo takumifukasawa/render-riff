@@ -37,6 +37,8 @@ export interface AppVfxLayerOptions {
   shared?: SharedResourceRegistry;
   /** T414: deferred host: lit lanes (Voxels) draw into the G-buffer (`opaqueViewVfxLayer`). */
   deferred?: boolean;
+  /** FR1: before a frame's lane steps (`VfxLayerOptions.beforeSteps`). */
+  beforeSteps?: (layer: AppVfxLayer) => void;
 }
 
 export function createAppVfxLayer(o: AppVfxLayerOptions = {}): AppVfxLayer {
@@ -48,5 +50,6 @@ export function createAppVfxLayer(o: AppVfxLayerOptions = {}): AppVfxLayer {
     initialThrottle: o.initialThrottle,
     log: o.log,
     deferred: o.deferred ?? false,
+    beforeSteps: o.beforeSteps,
   });
 }

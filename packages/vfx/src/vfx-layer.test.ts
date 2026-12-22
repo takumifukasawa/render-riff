@@ -11,6 +11,7 @@ vi.stubGlobal('GPUBufferUsage', {
   INDIRECT: 256,
   QUERY_RESOLVE: 512,
 });
+vi.stubGlobal('GPUTextureUsage', { TEXTURE_BINDING: 4, COPY_DST: 2 });
 vi.stubGlobal('GPUMapMode', { READ: 1 });
 vi.stubGlobal('GPUShaderStage', { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 });
 
@@ -39,7 +40,9 @@ import {
   droppedOverridesVfxLayer,
   laneDefVfxLayer,
   setLaneModelVfxLayer,
+  setLaneHostParamsVfxLayer,
   afterSubmitVfxLayer,
+  disposeVfxLayer,
   type VfxLaneInstance,
 } from './vfx-layer';
 import {
@@ -54,8 +57,13 @@ import {
   writeHeldParam,
   setParamAny,
 } from '@render-riff/params';
+import { loadShaderCompiler } from '@render-riff/shader-compiler-wasm';
 import { POINT_CLOUD } from './effects/point-cloud';
-import { FREE_PARTICLES_VFX } from './effects/free-particles';
+import {
+  FREE_ACCELERATION_MODULE,
+  FREE_ACCELERATION_MODULE_FILE,
+  FREE_PARTICLES_VFX,
+} from './effects/free-particles';
 import { VOXELS } from './effects/voxels';
 import { TRAILS } from './effects/trails';
 import { effectModules, type EffectDef, type ResolvedEffect } from './schema';
@@ -63,12 +71,16 @@ import { DEFAULT_LANE_CONFIG, frameLaneController } from './lanes';
 import { LANE_FLAG, LANE_UNIFORM_BYTES } from './layout';
 import { LANE_MODEL_AT, LANE_MODEL_BYTES } from './lane-model';
 
+const POINT_FREE: EffectDef = { ...POINT_CLOUD, render: FREE_PARTICLES_VFX.render };
+
 const any = (): unknown => new Proxy(function () {}, { get: () => any(), apply: () => any() });
 
 /** Lane uniform `flags` (u32 7) of every staged lane uniform write, in order. */
 let laneFlags: number[] = [];
 /** Throttle (f32 2) and capacity (u32 3) of the same writes. */
 let laneThrottles: { throttle: number; capacity: number }[] = [];
+/** The whole of the same writes, as f32. */
+let laneWrites: Float32Array[] = [];
 /** Lane model uniform writes, in order: the buffer, model and previous model x translation. */
 let modelWrites: { buffer: unknown; x: number; prevX: number }[] = [];
 function fakeDevice() {
@@ -108,6 +120,7 @@ function fakeDevice() {
         }
         if (buf.byteLength !== LANE_UNIFORM_BYTES) return;
         const u = new Uint32Array(buf);
+        laneWrites.push(new Float32Array(buf.slice(0)));
         laneFlags.push(u[7]!);
         laneThrottles.push({ throttle: new Float32Array(buf)[2]!, capacity: u[3]! });
       },
@@ -267,6 +280,29 @@ describe('Throttle of a lane whose drawn count it is, while time is stopped (FU3
     expect(run(0)).toMatchObject({ compute: 0, drawn: 0 });
     setThrottleVfxLayer(l, 'cloud', 0.5);
     expect(run(0)).toMatchObject({ compute: 0, drawn: 1, writes: [{ throttle: 0.5 }] });
+  });
+
+  it('a lane swapped in on a frame without a step gets its whole uniform, whatever its output', async () => {
+    for (const def of [POINT_CLOUD, VOXELS, TRAILS, POINT_FREE]) {
+      const dev = fakeDevice();
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const l = createVfxLayer({ instances: [{ id: 'a', def }], log: { info() {}, warn() {} } });
+      setThrottleVfxLayer(l, 'a', 0.7);
+      laneWrites = [];
+      simulateVfxLayer(l, fakeEncoder().encoder, sim(dev, 1));
+      const stepped = laneWrites.at(-1)!;
+      expect(await rebuildLaneVfxLayer(l, 'a', def)).toMatchObject({
+        status: 'staged',
+        kept: true,
+      });
+      laneWrites = [];
+      simulateVfxLayer(l, fakeEncoder().encoder, { ...sim(dev, 0), time: 9 });
+      // what the last step gave the draws: time, dt, Throttle, params, ...
+      expect(laneWrites, def.id).toEqual([stepped]);
+      laneWrites = [];
+      simulateVfxLayer(l, fakeEncoder().encoder, sim(dev, 0));
+      expect(laneWrites).toEqual([]); // once
+    }
   });
 
   it('any other lane is left alone between steps', () => {
@@ -596,6 +632,70 @@ describe('instances: one lane per scene entity (G1d)', () => {
     expect(removeLaneVfxLayer(l, 'left')).toBe(true);
     expect(removeLaneVfxLayer(l, 'left')).toBe(false);
     expect(laneIdsVfxLayer(l)).toEqual(['right', 'third']);
+  });
+
+  it('a removed lane keeps its buffers until the frame that recorded it is submitted', () => {
+    const run = () => {
+      const dev = fakeDevice();
+      const made: { destroyed: boolean }[] = [];
+      Object.assign(dev, {
+        createBuffer: () => {
+          const b = { destroyed: false, mapAsync: () => new Promise(() => {}) };
+          made.push(b);
+          return Object.assign(b, { destroy: () => void (b.destroyed = true) });
+        },
+      });
+      const l = createVfxLayer({
+        log: { info() {}, warn() {} },
+        instances: [{ id: 'left', def: TRAILS, throttle: 1 }],
+      });
+      simulateVfxLayer(l, fakeEncoder().encoder, sim(dev, 1)); // recorded, not submitted yet
+      removeLaneVfxLayer(l, 'left');
+      expect(made.length).toBeGreaterThan(0);
+      expect(made.filter((b) => b.destroyed)).toEqual([]);
+      const left = () => made.filter((b) => !b.destroyed).length;
+      return { l, dev, left };
+    };
+    const a = run();
+    afterSubmitVfxLayer(a.l);
+    expect(a.left()).toBe(0);
+    // the view closes before any submit
+    const b = run();
+    disposeVfxLayer(b.l);
+    expect(b.left()).toBe(0);
+    // the next frame is another device's
+    const c = run();
+    simulateVfxLayer(c.l, fakeEncoder().encoder, sim(fakeDevice(), 1));
+    expect(c.left()).toBe(0);
+  });
+
+  it('beforeSteps runs before a lane steps for the first time, also on a new device', () => {
+    const seen: number[] = [];
+    const compiled = loadShaderCompiler().compileVfxModule(
+      'acceleration',
+      FREE_ACCELERATION_MODULE,
+    );
+    const module = {
+      path: FREE_ACCELERATION_MODULE_FILE,
+      source: FREE_ACCELERATION_MODULE,
+      compiled,
+    };
+    const modules = new Map([['acceleration', module]]);
+    const l = createVfxLayer({
+      log: { info() {}, warn() {} },
+      instances: [{ id: 'free', def: FREE_PARTICLES_VFX, modules, throttle: 1 }],
+      beforeSteps: (x) => {
+        seen.push(laneWrites.length);
+        setLaneHostParamsVfxLayer(x, 'free', { width: 640, height: 360, midi: [0.25] });
+      },
+    });
+    for (let i = 0; i < 2; i++) {
+      laneWrites = [];
+      simulateVfxLayer(l, fakeEncoder().encoder, sim(fakeDevice(), 1));
+      expect(laneWrites).toHaveLength(1);
+      expect([...laneWrites[0]!]).toEqual(expect.arrayContaining([640, 360, 0.25]));
+    }
+    expect(seen).toEqual([0, 0]);
   });
 
   it('a rebuild checks the effect id, not the lane id', async () => {

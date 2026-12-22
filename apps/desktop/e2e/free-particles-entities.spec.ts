@@ -28,9 +28,13 @@ const SECOND = 'e-dust';
 const FREE_FN = 'free-particles.acceleration';
 const OLD_THROTTLE = 'vfx.free-particles.throttle';
 
-/** Damped to rest; the first MIDI slot at more than half pushes up (terminal speed 1). */
+/**
+ * Damped to rest; the first MIDI slot at more than half pushes up (terminal speed 1). A step without
+ * the real `resolution` throws the particles far out of the picture, for good.
+ */
 const MIDI_PUSH = `vec3 acceleration(vec3 position, vec3 velocity, float time) {
   float push = midi[0] > 0.6 ? 4.0 : 0.0;
+  if (resolution.x < 2.0) push = 1.0e5;
   return vec3(0.0, push, 0.0) - velocity * 4.0;
 }
 `;
@@ -260,6 +264,46 @@ test('two free-particles entities: two clouds, one apply for both, midi[] in the
       expect([look(`vfx.${SECOND}.out.slowR`), look(`vfx.${SECOND}.out.slowG`)]).toEqual([0.5, 0]);
       expectTwoClouds(await shot(again.client, 'recovered', 'RR_SHOT_RECOVERED'), 'recovered');
       expect(await again.app.hook.diagnostics()).toEqual([]);
+
+      // FR1: awake lanes go (another effect, switched off, removed) while a frame that recorded
+      // their steps is being encoded: that frame's submit stays valid
+      const { scene } = await again.client.result<SceneGetResult>('scene.get', {
+        layer: 'authored',
+      });
+      const particles = (id: string) => [
+        'components',
+        scene.entities.find((e) => e.id === id)!.components.find((c) => c.type === 'particles')!.id,
+        'data',
+      ];
+      const laneIds = async () => (await freeLanes(page)).map((l) => l[0]);
+      const steps: [string, unknown, string[]][] = [
+        [
+          'off',
+          { op: 'set', id: FIRST, path: [...particles(FIRST), 'enabled'], value: false },
+          [SECOND],
+        ],
+        [
+          'on',
+          { op: 'set', id: FIRST, path: [...particles(FIRST), 'enabled'], value: true },
+          [FIRST, SECOND],
+        ],
+        [
+          'effect',
+          { op: 'set', id: FIRST, path: [...particles(FIRST), 'lane'], value: 'trails' },
+          [SECOND],
+        ],
+        ['removed', { op: 'remove', id: SECOND }, []],
+      ];
+      for (const [label, op, left] of steps) {
+        await again.client.result<SceneApplyResult>('scene.apply', { ops: [op], label });
+        await expect
+          .poll(async () => (await laneIds()).sort(), { timeout: 30_000 })
+          .toEqual([...left].sort());
+        await again.app.hook.waitFrames(30); // every lane left is awake
+      }
+      expect(
+        again.app.hook.consoleLog.filter((l) => l.includes('uncaptured WebGPU error')),
+      ).toEqual([]);
     } finally {
       await again.app.close();
     }

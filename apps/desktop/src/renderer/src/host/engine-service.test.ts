@@ -19,6 +19,7 @@ import {
   laneDefVfxLayer,
   serializeEffectFile,
 } from '@render-riff/vfx';
+import { createStage3Runtime } from '../stage3/stage3-runtime';
 import { createVfxDocs } from '../stage3/vfx/vfx-docs';
 import { runVfxCall } from '../api/output/vfx';
 import FREE_MODULE_JSON from '../fixtures/free-acceleration-default.json';
@@ -84,6 +85,11 @@ vi.mock('../engine/engine', async (importActual) => {
 vi.mock('./graph-describe', async (importActual) => {
   const actual = await importActual<typeof import('./graph-describe')>();
   return { ...actual, describeGraphRenderHost: vi.fn(actual.describeGraphRenderHost) };
+});
+
+vi.mock('../stage3/stage3-runtime', async (importActual) => {
+  const actual = await importActual<typeof import('../stage3/stage3-runtime')>();
+  return { ...actual, createStage3Runtime: vi.fn(actual.createStage3Runtime) };
 });
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -381,6 +387,35 @@ describe('engine service (engine side of the protocol)', () => {
     await tick();
     const open = s.events.filter((e) => e.type === 'stage3.open');
     expect(open.map((e) => (e as { open: boolean }).open)).toEqual([false, true, false]);
+  });
+
+  it('FR1: a stage-3 view that cannot be made is logged; opening it again tries again', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const s = setup();
+    attachOutputSurfaces(s.surfaces, 'stage3', { width: 16, height: 9 } as HTMLCanvasElement);
+    vi.mocked(createStage3Runtime).mockImplementationOnce(() => {
+      throw new Error('no view');
+    });
+    const setOpen = async (open: boolean) => {
+      s.client.send({ type: 'stage3.setOpen', open });
+      await tick();
+      return s.service.stage3() !== null;
+    };
+    expect(await setOpen(true)).toBe(false);
+    expect(error.mock.calls.flat().map(String)).toContain('Error: no view');
+    expect(s.e.engine.freePaused).toBeFalsy();
+    expect(await setOpen(false)).toBe(false);
+    expect(await setOpen(true)).toBe(true);
+    expect(await setOpen(false)).toBe(false);
+    const open = s.events.filter((e) => e.type === 'stage3.open');
+    expect(open.map((e) => (e as { open: boolean }).open)).toEqual([
+      false,
+      true,
+      false,
+      true,
+      false,
+    ]);
+    error.mockRestore();
   });
 
   it('the stage-1 surface starts / stops the Engine', async () => {

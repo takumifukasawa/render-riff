@@ -136,6 +136,7 @@ import {
   STAGE3_AUTOSHOW,
   type Stage3Capture,
   type Stage3Runtime,
+  type Stage3RuntimeDeps,
 } from '../stage3/stage3-runtime';
 import { applyVfxModuleFunction } from '../stage3/function-apply';
 import { getVfxDocs } from '../stage3/vfx/vfx-docs-boot';
@@ -1174,13 +1175,14 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const disposeStage3 = () => {
     if (!ctx.runtime) return;
     closedVfx = vfxInstances();
-    ctx.runtime.dispose();
+    const runtime = ctx.runtime;
     ctx.runtime = null;
+    runtime.dispose();
   };
   const syncStage3 = () => {
     const canvas = canvasOutputSurfaces(d.surfaces, 'stage3');
     if (ctx.stage3Open && canvas && !ctx.runtime) {
-      ctx.runtime = createStage3Runtime({
+      const deps: Stage3RuntimeDeps = {
         canvas,
         host: d.host,
         engine,
@@ -1216,7 +1218,14 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         playTriggers: playTriggers.set,
         // RV04: `camera.switch.*` triggers too
         cameraTriggers: cameraTriggers.set,
-      });
+      };
+      try {
+        ctx.runtime = createStage3Runtime(deps);
+      } catch (e) {
+        // stage 1 goes on; opening the view again tries again
+        console.error('[engine] the stage-3 view could not be opened', e);
+        return;
+      }
       if (closedVfx)
         for (const id of staleThrottleIds(closedVfx, vfxInstances())) delete ctx.paramState[id];
       // A new runtime starts from its defaults: bring back the saved / last known values.
