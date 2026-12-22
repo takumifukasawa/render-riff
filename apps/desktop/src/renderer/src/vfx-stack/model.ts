@@ -1,5 +1,5 @@
 /**
- * VFX stack panel model (G3-2, docs/plans/active/g3-vfx-stack-ui.md): pure functions from the
+ * VFX stack panel model (G3-2, docs/plans/completed/g3-vfx-stack-ui.md): pure functions from the
  * effect document + module descriptions to what the panel shows, and one function per UI
  * operation that returns the ops for ONE `vfx.apply` (= one undo step). No layout, no
  * placement, no I/O. Plain data + functions.

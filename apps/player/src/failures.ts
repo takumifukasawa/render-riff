@@ -1,5 +1,5 @@
 /**
- * F6-6: the plan's "失敗時の動き" table (docs/plans/active/f6-export.md). Every row is a visible
+ * F6-6: the plan's "失敗時の動き" table (docs/plans/completed/f6-export.md). Every row is a visible
  * text (never a black screen) and a console line; `fatal` rows stop the player (full-page message),
  * the others are one line in the corner while drawing goes on. Pure: the page shows them
  * (status-view.ts).

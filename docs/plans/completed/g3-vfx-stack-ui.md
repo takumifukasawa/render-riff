@@ -1,6 +1,6 @@
 # G3 VFX スタックの UI
 
-状態: 済み（G3-0〜G3-8、2026-12-22）。下書き 2026-12-22（統括の依頼で設計役が作成）。[f4-node-graph.md](f4-node-graph.md) の G3 行、決定 [0043](../../decisions/0043-f4-effect-stacks.md) #11 / #12、G1c / G2a / G2a-2 / G2b の報告から。Q-G31〜Q-G34 は 2026-12-22 にユーザーが決めた（全部 (a)。決定ログの末尾）。結果は 0043「G3 result」、境界は `docs/architecture.md` の「VFX stack panel」。
+状態: 済み（G3-0〜G3-8、2026-12-22）。下書き 2026-12-22（統括の依頼で設計役が作成）。[f4-node-graph.md](../active/f4-node-graph.md) の G3 行、決定 [0043](../../decisions/0043-f4-effect-stacks.md) #11 / #12、G1c / G2a / G2a-2 / G2b の報告から。Q-G31〜Q-G34 は 2026-12-22 にユーザーが決めた（全部 (a)。決定ログの末尾）。結果は 0043「G3 result」、境界は `docs/architecture.md` の「VFX stack panel」。
 
 r2 (Fable review、2026-12-22): 入口の file:line を全部コードと照らした（行は合っていた）。コードと違った記述を直した: vecN の param は無い、`params` の無い module には `set [.., 'params', name]` が通らない、live 値はエディターに届いていない、`vfx.blocks` はカスタム module の param を返さない、既定のレイアウトの入口。足した物: 出力側の apply の直列化と undo の失敗時の巻き戻し、出力ウィンドウが無い / 読み直されたときの動き、作り直しの失敗を `vfx.get` で返す、ドラッグのプレビューを出力側の `vfx.preview` にする、並べ替えを remove + insert にする、`enabled` と kills / trails の規則。質問は Q-G34（コードの置き場）を下書きで決め、live 値の上書きの規則に入れ替えた。タスクは G3-1 と G3-4 を分け、live 値を G3-7 にした。
 
