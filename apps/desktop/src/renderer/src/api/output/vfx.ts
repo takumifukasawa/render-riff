@@ -15,7 +15,7 @@ import {
 } from '../../../../shared/api/methods-vfx';
 import { createApiError, toApiErrorBody } from '../../../../shared/api/protocol';
 import type { VfxCallReply } from '../../host/protocol';
-import { BUILTIN_EFFECTS, vfxBlocksInfo, type VfxBlocksInfo } from '@render-riff/vfx';
+import { PROJECT_SEEDED_EFFECT_IDS, vfxBlocksInfo, type VfxBlocksInfo } from '@render-riff/vfx';
 import type { DocOp } from '@render-riff/timeline';
 import { canRedoDoc, canUndoDoc } from '@render-riff/timeline';
 import {
@@ -80,12 +80,13 @@ export function parseVfxOps(raw: unknown): DocOp[] {
 
 async function known(docs: VfxDocs, name: string): Promise<void> {
   await loadVfxDocs(docs);
-  if (!docs.files.has(name) && BUILTIN_EFFECTS.has(name)) await readVfxDoc(docs, name);
+  if (!docs.files.has(name) && PROJECT_SEEDED_EFFECT_IDS.includes(name))
+    await readVfxDoc(docs, name);
 }
 
 export async function vfxList(docs: VfxDocs): Promise<VfxListResult> {
   await loadVfxDocs(docs);
-  const names = new Set([...docs.files.keys(), ...BUILTIN_EFFECTS.keys()]);
+  const names = new Set([...docs.files.keys(), ...PROJECT_SEEDED_EFFECT_IDS]);
   return {
     snapshot: docs.rev,
     effects: [...names].sort().map((name) => {

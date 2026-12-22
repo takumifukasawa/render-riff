@@ -38,6 +38,23 @@ export const THROTTLE_PARAM = 'throttle';
 /** The free-particles lane (stage 1's particles; not an effect of the lane config). */
 export const FREE_PARTICLES_LANE_ID: typeof FREE_PARTICLES_LANE = FREE_PARTICLES_LANE;
 
+/**
+ * FX-FP: the effect id of the free particles (their project file `vfx/freeParticles.vfx.json`,
+ * packages/vfx `FREE_PARTICLES_VFX`). A scene entity names them with `particles.lane =
+ * 'free-particles'`; `effectIdOfLane` / `laneOfEffectId` are the one place that maps the two.
+ */
+export const FREE_PARTICLES_EFFECT_ID = 'freeParticles';
+
+/** The effect id a `particles.lane` value runs (`free-particles` -> `freeParticles`). */
+export function effectIdOfLane(lane: string): string {
+  return lane === FREE_PARTICLES_LANE_ID ? FREE_PARTICLES_EFFECT_ID : lane;
+}
+
+/** The `particles.lane` value that runs effect `id` (`freeParticles` -> `free-particles`). */
+export function laneOfEffectId(id: string): string {
+  return id === FREE_PARTICLES_EFFECT_ID ? FREE_PARTICLES_LANE_ID : id;
+}
+
 /** Free-particles count before any override (the stage-1 template's `PARTICLE_COUNT`). */
 export const FREE_PARTICLES_DEFAULT_COUNT = 1_000_000;
 

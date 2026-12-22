@@ -432,9 +432,10 @@
         "apps/desktop/src/renderer/src/inspector/ParticlesRows.tsx",
         "apps/desktop/src/renderer/src/api/output/vfx.ts",
         "apps/desktop/src/renderer/src/host/engine-service/vfx-live.ts",
+        "apps/desktop/src/renderer/src/host/free-particles-effect.ts",
         "apps/desktop/src/main/sketch-files.ts"
       ],
-      "specs": ["vfx-stack-ui.spec.ts", "vfx-api.spec.ts"]
+      "specs": ["vfx-stack-ui.spec.ts", "vfx-api.spec.ts", "free-particles-effect.spec.ts"]
     },
     {
       "name": "stage-3 panel / readouts",

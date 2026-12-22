@@ -46,8 +46,19 @@ const LIST: VfxListEntry[] = [
   { name: 'pointcloud', status: 'builtin', lanes: [] },
 ];
 
-function draw(effects: readonly VfxListEntry[], onEdit = vi.fn()) {
-  const store = createEditorScene('main', { version: 8, entities: [emitter] } as never);
+function draw(effects: readonly VfxListEntry[], onEdit = vi.fn(), laneValue = 'sparks') {
+  const ent =
+    laneValue === 'sparks'
+      ? emitter
+      : testEntity({
+          id: 'p',
+          name: 'Sparks',
+          parent: null,
+          role: 'particles',
+          data: { lane: laneValue },
+          components: [],
+        });
+  const store = createEditorScene('main', { version: 8, entities: [ent] } as never);
   const render = () => {
     const entity = store.doc.scene.entities.find((e) => e.id === 'p')!;
     const ctx: EntityRowCtx = { entity, store, readOnly: false };
@@ -150,5 +161,45 @@ describe('Inspector Particles live rows (G3-7)', () => {
     act(() => root.render(<ParticlesLiveField entity="p" lane={null} />));
     expect(host.textContent).toContain('Not running');
     expect(host.querySelector('[data-testid="inspector-particles-live"]')).toBeNull();
+  });
+});
+
+describe('FX-FP: the free particles and an unknown effect in the Effect row', () => {
+  const WITH_FREE: VfxListEntry[] = [
+    ...LIST,
+    { name: 'freeParticles', status: 'builtin', lanes: [] },
+  ];
+
+  it('lane free-particles: Edit effect opens effect freeParticles; the option keeps the lane value', () => {
+    const { onEdit, store } = draw(WITH_FREE, vi.fn(), 'free-particles');
+    const select = host.querySelector<HTMLElement>('[data-testid="inspector-particles-lane"]')!;
+    expect(select.dataset['value']).toBe('free-particles');
+    expect(host.querySelector('[data-testid="inspector-particles-lane-why"]')).toBeNull();
+    act(() => host.querySelector<HTMLElement>('[data-testid="inspector-particles-edit"]')!.click());
+    expect(onEdit).toHaveBeenCalledWith('freeParticles');
+    expect(laneOptions(WITH_FREE, 'free-particles').map((o) => o.value)).toEqual([
+      'sparks',
+      'dust',
+      'pointcloud',
+      'free-particles',
+    ]);
+    expect(lane(store)).toBe('free-particles');
+  });
+
+  it('an effect vfx.list does not know: the reason instead of an Edit effect that fails', () => {
+    const { onEdit } = draw(LIST, vi.fn(), 'gone');
+    const why = host.querySelector<HTMLElement>('[data-testid="inspector-particles-lane-why"]');
+    expect(why?.textContent).toBe('no effect file');
+    expect(why?.className).toContain('rr-readout-muted');
+    const edit = host.querySelector<HTMLButtonElement>('[data-testid="inspector-particles-edit"]')!;
+    expect(edit.disabled).toBe(true);
+    act(() => edit.click());
+    expect(onEdit).not.toHaveBeenCalled();
+    // the Select stays: choosing a listed effect fixes it
+    expect(
+      host
+        .querySelector<HTMLElement>('[data-testid="inspector-particles-lane"]')!
+        .getAttribute('role'),
+    ).toBe('combobox');
   });
 });

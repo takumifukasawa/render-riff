@@ -1,0 +1,104 @@
+// FX-FP: the free particles (the Engine's `freeParticles` lane, scene lane `free-particles`) are a
+// project effect like the built-ins: vfx.list lists them, the Inspector's Edit effect on the
+// Particles entity opens them in the VFX panel (the project copy vfx/freeParticles.vfx.json is
+// made then), a panel edit rebuilds the Engine's lane with its particles kept (no re-seed jump),
+// and the panel's Mod+Z puts the file and the lane back.
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { VfxListResult } from '../src/shared/api/methods-vfx';
+import { launchApiApp } from './api-client';
+import { FLOATS, expect, test } from './fixtures';
+import { activateTab, expectSelected } from './ui';
+
+type Module = { id: string; module: string; params?: Record<string, unknown> };
+type Effect = Record<'emitter' | 'initialize' | 'update' | 'render', Module[]>;
+
+function maxPosDelta(a: number[], b: number[]): number {
+  let m = 0;
+  for (let i = 0; i + 2 < a.length; i += FLOATS)
+    for (let k = 0; k < 3; k++) m = Math.max(m, Math.abs(a[i + k]! - b[i + k]!));
+  return m;
+}
+
+test('FX-FP: Edit effect on the Particles entity opens freeParticles; a panel edit rebuilds the Engine lane (particles kept); Mod+Z', async () => {
+  test.setTimeout(240_000);
+  const { app, client } = await launchApiApp();
+  const hook = app.hook;
+  const { editor, sketchRoot } = hook;
+  const file = join(sketchRoot, 'vfx', 'freeParticles.vfx.json');
+  const fileEffect = () => JSON.parse(readFileSync(file, 'utf8')) as Effect;
+  const emissive = (e: Effect) => e.render.find((m) => m.id === 'out')?.params?.['emissive'];
+  try {
+    const list = await client.result<VfxListResult>('vfx.list', {});
+    expect(list.effects.find((e) => e.name === 'freeParticles')).toMatchObject({
+      status: 'builtin',
+    });
+    await expect
+      .poll(async () => (await hook.stats()).frames, { timeout: 30_000 })
+      .toBeGreaterThan(0);
+
+    // Hierarchy > Particles > Inspector Edit effect
+    await activateTab(editor, 'Hierarchy');
+    await editor.getByTestId('hierarchy-row-particles').click();
+    await expect(editor.getByTestId('inspector-particles-lane')).toHaveAttribute(
+      'data-value',
+      'free-particles',
+      { timeout: 30_000 },
+    );
+    await expect(editor.getByTestId('inspector-particles-lane-why')).toHaveCount(0);
+    const edit = editor.getByTestId('inspector-particles-edit');
+    await expect(edit).toBeEnabled();
+    await edit.click();
+    const panel = editor.locator('[data-slot="vfx-stack"]');
+    await expect(panel).toBeVisible();
+    await expectSelected(editor, 'vfx-stack-effect', 'freeParticles');
+    await expect(editor.getByTestId('vfx-stack-stages')).toBeVisible({ timeout: 30_000 });
+    await expect.poll(() => existsSync(file), { timeout: 10_000 }).toBe(true);
+    expect(emissive(fileEffect())).toBeUndefined();
+
+    // a panel edit: the Engine lane is rebuilt on it (new compute revision), particles kept
+    const row = (id: string) => panel.locator(`[data-testid="vfx-module"][data-id="${id}"]`);
+    await row('out').getByTestId('vfx-module-open').click();
+    const num = row('out')
+      .locator('.rr-vfx-param[data-param="emissive"]')
+      .getByTestId('vfx-param-number');
+    const rev0 = (await hook.stats()).computeRevision;
+    const before = await hook.particles(8);
+    const f0 = (await hook.stats()).frames;
+    await num.click();
+    await expect(num).toHaveAttribute('data-typing', 'true');
+    await editor.keyboard.press('ControlOrMeta+a');
+    await editor.keyboard.type('3');
+    await editor.keyboard.press('Enter');
+    await expect.poll(() => emissive(fileEffect()), { timeout: 20_000 }).toBe(3);
+    await expect
+      .poll(async () => (await hook.stats()).computeRevision, { timeout: 20_000 })
+      .not.toBe(rev0);
+    const after = await hook.particles(8);
+    const f1 = (await hook.stats()).frames;
+    // kept: the move across the rebuild is what the elapsed frames explain (a re-seed puts the
+    // particles back in their spawn shell, far from where they were)
+    const a0 = (await hook.stats()).frames;
+    const pa = await hook.particles(8);
+    await hook.waitFrames(10);
+    const pb = await hook.particles(8);
+    const rate = maxPosDelta(pa, pb) / Math.max(1, (await hook.stats()).frames - a0);
+    const gap = Math.max(1, f1 - f0 + 2);
+    expect(maxPosDelta(before, after)).toBeLessThan(0.05 + 1.5 * rate * gap);
+    expect(after.every(Number.isFinite)).toBe(true);
+
+    // Mod+Z (focus on a module row: the panel's keys) puts the file and the lane back
+    const rev1 = (await hook.stats()).computeRevision;
+    await expect(panel).not.toHaveAttribute('aria-busy', 'true', { timeout: 20_000 });
+    const at = row('out').getByTestId('vfx-module-open');
+    await at.focus();
+    await editor.keyboard.press('ControlOrMeta+z');
+    await expect.poll(() => emissive(fileEffect()), { timeout: 20_000 }).toBeUndefined();
+    await expect
+      .poll(async () => (await hook.stats()).computeRevision, { timeout: 20_000 })
+      .not.toBe(rev1);
+    expect(await hook.diagnostics()).toEqual([]);
+  } finally {
+    await app.close();
+  }
+});

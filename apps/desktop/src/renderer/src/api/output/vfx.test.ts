@@ -167,3 +167,40 @@ describe('G-R1 F7: vfx.apply takes test ops', () => {
     ]);
   });
 });
+
+describe('FX-FP: the free particles are a project effect', () => {
+  it('vfx.list lists freeParticles before the project has a copy', async () => {
+    const { vfxList } = await import('./vfx');
+    const { docs } = setup();
+    const l = await vfxList(docs);
+    expect(l.effects.find((e) => e.name === 'freeParticles')).toMatchObject({ status: 'builtin' });
+  });
+
+  it.skipIf(!existsSync(wasmEntryPath))(
+    'vfx.get freeParticles copies the effect and its acceleration module into vfx/ (ok, editable)',
+    async () => {
+      const { FREE_ACCELERATION_MODULE, FREE_PARTICLES_VFX } = await import('@render-riff/vfx');
+      const { docs, disk } = setup({ compile: true });
+      const g = await vfxGet(docs, { name: 'freeParticles' });
+      expect(g.status).toBe('ok');
+      expect(g.problems).toEqual([]);
+      expect(JSON.parse(disk.get('freeParticles.vfx.json')!)).toEqual(FREE_PARTICLES_VFX);
+      expect(disk.get('freeParticlesAcceleration.glsl')).toBe(FREE_ACCELERATION_MODULE);
+      // an existing module file is never overwritten
+      const { docs: d2, disk: disk2 } = setup({
+        compile: true,
+        files: [['freeParticlesAcceleration.glsl', FREE_ACCELERATION_MODULE.replace('1.5', '2.5')]],
+      });
+      expect((await vfxGet(d2, { name: 'freeParticles' })).status).toBe('ok');
+      expect(disk2.get('freeParticlesAcceleration.glsl')).toContain('2.5');
+      const r = await vfxApply(docs, {
+        name: 'freeParticles',
+        ops: [{ op: 'set', path: ['initialize', 'spawn', 'params', 'seed'], value: 7 }],
+      });
+      expect(r.status).toBe('applied');
+      expect(JSON.parse(disk.get('freeParticles.vfx.json')!).initialize[0].params.seed).toBe(7);
+      expect((await vfxUndo(docs, { name: 'freeParticles' })).status).toBe('applied');
+      expect(JSON.parse(disk.get('freeParticles.vfx.json')!).initialize[0].params.seed).toBe(1);
+    },
+  );
+});
