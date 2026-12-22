@@ -43,9 +43,7 @@ import {
 import { SleepTimer, createSleepTimer, sleepingSleepTimer, updateSleepTimer } from '../spawn';
 import type { FreeParticlesGpu } from './free-gpu';
 import { drawWorldFreeParticlesGpu } from './free-gpu';
-import { FREE_WORLD_DEFAULTS, pointInFront, type FreeWorldLook } from './world';
-
-export { FREE_PARTICLES_LANE_ID } from '@render-riff/features';
+import { FREE_WORLD_DEFAULTS, freeDrawCount, pointInFront, type FreeWorldLook } from './world';
 
 const worldParam = (axis: 'x' | 'y' | 'z', def: number) => ({
   id: `world.${axis}`,
@@ -125,12 +123,6 @@ export const FREE_PARTICLES_PARAMS = defineParams(`vfx.${FREE_PARTICLES_LANE_ID}
     description: 'Brightness multiplier of the additive colour.',
   },
 ]);
-
-/** Particles drawn for a throttle value (0 = nothing). */
-export function freeDrawCount(count: number, throttle: number): number {
-  const t = Number.isFinite(throttle) ? Math.min(1, Math.max(0, throttle)) : 0;
-  return Math.round(count * t * t);
-}
 
 export interface FreeParticlesPassOptions {
   /** The host's particle system for the shared device; null until it exists. */

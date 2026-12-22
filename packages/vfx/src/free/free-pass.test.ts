@@ -2,8 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { FrameContext, FrameTargets } from '@render-riff/gpu-pass';
 import { FreeParticlesGpu, createFreeParticlesGpu, packFreeParticles } from './free-gpu';
 import {
-  FREE_PARTICLES_LANE_ID,
-  freeDrawCount,
   createFreeParticlesPass,
   encodeFreeParticlesPass,
   drawnFreeParticlesPass,
@@ -14,7 +12,8 @@ import {
   reanchorFreeParticlesPass,
 } from './free-pass';
 import { freeRenderWgsl } from './render';
-import { FREE_WORLD_DEFAULTS, writeFreeWorld } from './world';
+import { FREE_PARTICLES_LANE_ID } from './free-world';
+import { FREE_WORLD_DEFAULTS, freeDrawCount, writeFreeWorld } from './world';
 import { getParam, setParamAny } from '@render-riff/params';
 
 const mapped = { value: 0 };

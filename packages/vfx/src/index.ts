@@ -12,6 +12,7 @@ export * from './effect-api';
 export * from './filter';
 export * from './free/free-gpu';
 export * from './free/free-pass';
+export * from './free/free-world';
 export * from './free/layout';
 export * from './free/render';
 export * from './free/seed';

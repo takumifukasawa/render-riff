@@ -48,6 +48,7 @@ import {
   type LaneDrawFormats,
   type LaneTargetFormats,
   simulateLaneGpu,
+  holdLaneGpu,
   drawTransparentLaneGpu,
   drawOpaqueLaneGpu,
   drawShadowLaneGpu,
@@ -774,7 +775,11 @@ export function simulateVfxLayer(
     attachVfxLayer(self, sim.device);
   }
   for (const l of self.lanes) swapLaneVfxLayer(self, l); // G1a: frame boundary of rebuilt lanes
-  if (sim.steps <= 0) return; // no simulated time: nothing advances (lanes keep drawing)
+  if (sim.steps <= 0) {
+    // no simulated time: nothing advances, lanes keep drawing (a drawn-count Throttle still acts)
+    for (const l of self.lanes) if (l.gpu) holdLaneGpu(l.gpu, throttleLaneController(l.ctl));
+    return;
+  }
   // Spawn reads the capture only once RGB + depth + pose of a frame are live.
   const c = sim.capture;
   const capture: CaptureTextures | null =

@@ -63,3 +63,9 @@ export function writeFreeWorld(out: Float32Array, look: FreeWorldLook): void {
   out[6] = 0;
   out[7] = 0;
 }
+
+/** Particles drawn for a throttle value (0 = nothing); `OutputFreePoint` has the same rule. */
+export function freeDrawCount(count: number, throttle: number): number {
+  const t = Number.isFinite(throttle) ? Math.min(1, Math.max(0, throttle)) : 0;
+  return Math.round(count * t * t);
+}

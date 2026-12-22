@@ -55,6 +55,7 @@ import {
   setParamAny,
 } from '@render-riff/params';
 import { POINT_CLOUD } from './effects/point-cloud';
+import { FREE_PARTICLES_VFX } from './effects/free-particles';
 import { VOXELS } from './effects/voxels';
 import { TRAILS } from './effects/trails';
 import { effectModules, type EffectDef, type ResolvedEffect } from './schema';
@@ -66,6 +67,8 @@ const any = (): unknown => new Proxy(function () {}, { get: () => any(), apply: 
 
 /** Lane uniform `flags` (u32 7) of every staged lane uniform write, in order. */
 let laneFlags: number[] = [];
+/** Throttle (f32 2) and capacity (u32 3) of the same writes. */
+let laneThrottles: { throttle: number; capacity: number }[] = [];
 /** Lane model uniform writes, in order: the buffer, model and previous model x translation. */
 let modelWrites: { buffer: unknown; x: number; prevX: number }[] = [];
 function fakeDevice() {
@@ -103,7 +106,10 @@ function fakeDevice() {
           const f = new Float32Array(buf);
           modelWrites.push({ buffer, x: f[12]!, prevX: f[LANE_MODEL_AT.prevModel + 12]! });
         }
-        if (buf.byteLength === LANE_UNIFORM_BYTES) laneFlags.push(new Uint32Array(buf)[7]!);
+        if (buf.byteLength !== LANE_UNIFORM_BYTES) return;
+        const u = new Uint32Array(buf);
+        laneFlags.push(u[7]!);
+        laneThrottles.push({ throttle: new Float32Array(buf)[2]!, capacity: u[3]! });
       },
     },
   };
@@ -214,6 +220,63 @@ describe('VfxLayer compute node + draw hooks (T406)', () => {
     expect(laneFlags.map((f) => (f & LANE_FLAG.reset) !== 0)).toEqual(
       Array.from({ length: lanes }, () => [true, false]).flat(),
     );
+  });
+});
+
+describe('Throttle of a lane whose drawn count it is, while time is stopped (FU3)', () => {
+  const free = (dev: GPUDevice, throttle: number) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const l = createVfxLayer({ instances: [], log: { info() {}, warn() {} } });
+    addLaneVfxLayer(l, { id: 'cloud', def: { ...POINT_CLOUD, render: FREE_PARTICLES_VFX.render } });
+    setThrottleVfxLayer(l, 'cloud', throttle);
+    const run = (steps: number) => {
+      const e = fakeEncoder();
+      laneThrottles = [];
+      simulateVfxLayer(l, e.encoder, sim(dev, steps));
+      drawTransparentVfxLayer(l, e.encoder, {} as FrameTargets, { cameraBuffer: {} } as never);
+      return { ...e.c, writes: laneThrottles };
+    };
+    return { l, run };
+  };
+
+  it('moving it reaches the draw without a step, once per change; steps write nothing extra', () => {
+    const { l, run } = free(fakeDevice(), 0.5);
+    expect(run(0)).toMatchObject({ compute: 0, drawn: 0, writes: [] }); // no particles yet
+    expect(run(1)).toMatchObject({ compute: 1, drawn: 1, writes: [{ throttle: 0.5 }] });
+    expect(run(0)).toMatchObject({ drawn: 1, writes: [] });
+    setThrottleVfxLayer(l, 'cloud', 0.25);
+    expect(run(0)).toMatchObject({
+      compute: 0,
+      copies: 0,
+      drawn: 1,
+      writes: [{ throttle: 0.25, capacity: POINT_CLOUD.capacity }],
+    });
+    expect(run(0).writes).toEqual([]);
+    setThrottleVfxLayer(l, 'cloud', 0);
+    expect(run(0)).toMatchObject({ drawn: 0 });
+    setThrottleVfxLayer(l, 'cloud', 1);
+    expect(run(0)).toMatchObject({ compute: 0, drawn: 1, writes: [{ throttle: 1 }] });
+  });
+
+  it('asleep: no compute, no draw; raised while time is stopped, the last state is drawn', () => {
+    const { l, run } = free(fakeDevice(), 1);
+    run(1);
+    setThrottleVfxLayer(l, 'cloud', 0);
+    for (let i = 0; i < 130; i++) run(1); // > 1 s of steps
+    expect(run(2)).toMatchObject({ compute: 0, drawn: 0, writes: [] });
+    expect(run(0)).toMatchObject({ compute: 0, drawn: 0 });
+    setThrottleVfxLayer(l, 'cloud', 0.5);
+    expect(run(0)).toMatchObject({ compute: 0, drawn: 1, writes: [{ throttle: 0.5 }] });
+  });
+
+  it('any other lane is left alone between steps', () => {
+    const dev = fakeDevice();
+    const l = layer(dev);
+    simulateVfxLayer(l, fakeEncoder().encoder, sim(dev, 1));
+    for (const id of laneIdsVfxLayer(l)) setThrottleVfxLayer(l, id, 0.3);
+    laneThrottles = [];
+    simulateVfxLayer(l, fakeEncoder().encoder, sim(dev, 0));
+    expect(laneThrottles).toEqual([]);
   });
 });
 

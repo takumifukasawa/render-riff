@@ -41,6 +41,8 @@ import {
   type LaneModel,
 } from '../lane-model';
 import { positionSource, type ResolvedEffect } from '../schema';
+import { SLEEP_THRESHOLD } from '../spawn';
+import { freeDrawCount } from '../free/world';
 import {
   LaneTimer,
   type TimingSource,
@@ -201,6 +203,11 @@ export type LaneGpu = {
   frame: number;
   /** The lane's last simulated step ran (awake): it draws. */
   running: boolean;
+  /**
+   * Throttle of the uniform the draws read (NaN: this lane's buffer was not written yet). FU3: only
+   * a lane whose Throttle is its drawn count (`OutputFreePoint`) looks at it between steps.
+   */
+  drawThrottle: number;
   /** At least one step was recorded: the alive list / args hold a drawable state. */
   simulated: boolean;
   lastReadback: number;
@@ -517,6 +524,7 @@ function allocLaneGpu(
     frame: 0,
     running: false,
     simulated: false,
+    drawThrottle: NaN,
     lastReadback: -Infinity,
     readbackDue: false,
     mapping: false,
@@ -1052,6 +1060,7 @@ export function simulateLaneGpu(self: LaneGpu, encoder: GPUCommandEncoder, f: La
   self.running = f.steps[n - 1]!.run;
   const ran = stageStepsLaneGpu(self, f, n);
   if (ran.length === 0) return;
+  self.drawThrottle = f.throttle;
   const t = self.now();
   if (t - self.lastReadback >= READBACK_MS) {
     self.lastReadback = t;
@@ -1105,6 +1114,34 @@ export function simulateLaneGpu(self: LaneGpu, encoder: GPUCommandEncoder, f: La
   } else self.readbackDue = false;
 }
 
+/** The lane draws `freeDrawCount(capacity, Throttle)` of its particles (nothing else reads it). */
+const throttleIsDrawCount = (self: LaneGpu): boolean =>
+  self.effect.render.block.id === 'OutputFreePoint';
+
+/**
+ * A frame without a step (time stopped, or a display faster than the step rate): no staged uniform
+ * reaches `laneBuf`, so a Throttle that is the drawn count is written here, only when it moved. A
+ * lane that fell asleep draws its last state again; one that never ran a step has none.
+ */
+export function holdLaneGpu(self: LaneGpu, throttle: number): void {
+  if (self.dead_ || !self.simulated || !throttleIsDrawCount(self)) return;
+  if (throttle > SLEEP_THRESHOLD) self.running = true;
+  if (Object.is(self.drawThrottle, throttle)) return;
+  self.drawThrottle = throttle;
+  writeLaneUniform(self.laneData, {
+    time: 0,
+    dt: 0,
+    throttle,
+    capacity: self.cap,
+    spawnRequest: 0,
+    frame: self.frame,
+    vertsPerParticle: self.shaders.output.vertsPerParticle,
+    flags: 0,
+    params: self.effect.paramValues,
+  });
+  self.device.queue.writeBuffer(self.laneBuf, 0, self.laneData);
+}
+
 /**
  * Draw hook for the `transparent` queue: draws the state the last `simulate` left, depth-tested
  * against min(CG, real), with THIS view's camera buffer. Pure draw: no simulation state moves,
@@ -1117,6 +1154,8 @@ export function drawTransparentLaneGpu(
   camera: GPUBuffer,
 ): void {
   if (self.dead_ || !self.simulated || !self.running) return;
+  // Throttle leaves no particle: no 6 x capacity vertices that are all outside the clip volume
+  if (throttleIsDrawCount(self) && freeDrawCount(self.cap, self.drawThrottle) === 0) return;
   if (self.trails) {
     encodeDrawTrailsGpu(self.trails, encoder, targets, camera);
     return;
