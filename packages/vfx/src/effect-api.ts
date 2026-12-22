@@ -218,6 +218,10 @@ export function vfxBlocksInfo(blocks: ReadonlyMap<string, BlockDef> = BLOCKS): V
       },
       { rule: 'module.stage', text: 'a module sits in the stage its catalogue entry names' },
       {
+        rule: 'module.enabled',
+        text: 'a module may have "enabled": false (default true): it emits no call but keeps its param validation, slots and live params; local.<name> writers, the kills module and the trails rules (AllocStrip / EmitTrailEvents) count enabled modules only; the emitter, render and first initialize module cannot be disabled',
+      },
+      {
         rule: 'params.slots',
         text: `the params of the initialize / update / render modules use at most ${VFX_PARAM_SLOTS} slots (one per param)`,
       },

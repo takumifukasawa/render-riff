@@ -190,6 +190,8 @@ function callCustom(n: ResolvedModule, eff: ResolvedEffect): string {
 }
 
 function callBlock(n: ResolvedModule, eff: ResolvedEffect, onKill: string): string {
+  // G3-0: a disabled module keeps its declarations (blockFunctions / sharedDecls) but no call
+  if (!n.enabled) return '';
   if (n.block.custom) return callCustom(n, eff);
   const call = `blk_${n.block.id}(&pt, &ctx${blockArgs(n, eff)
     .map((a) => `, ${a}`)
