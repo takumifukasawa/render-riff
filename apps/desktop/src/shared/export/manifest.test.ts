@@ -85,6 +85,38 @@ describe('buildExportManifest', () => {
     expect(serializeExportJson(m.json).endsWith('}\n')).toBe(true);
   });
 
+  it('FU4: the free-particles effect file is exported when the project has it, else a note', () => {
+    const base = input();
+    const doc = scene([
+      entity('Dust', 'particles', { lane: 'free-particles' }),
+      entity('Haze', 'particles', { lane: 'free-particles' }),
+    ]);
+    const over = { scene: { ...base.scene, doc }, timelines: new Map() };
+    const path = 'vfx/freeParticles.vfx.json';
+    const files = new Map(base.projectFiles).set(path, fi('free'));
+    const own = buildExportManifest(input({ ...over, projectFiles: files }));
+    expect(own.ok).toBe(true);
+    expect(own.entries.find((e) => e.path === path)).toEqual({
+      path,
+      kind: 'effect',
+      ...fi('free'),
+      usedBy: ['entity "Dust"', 'entity "Haze"'],
+    });
+
+    const none = buildExportManifest(input(over));
+    expect(none.missing).toEqual([]);
+    expect(none.ok).toBe(true);
+    expect(none.entries.map((e) => e.path)).not.toContain(path);
+    expect(none.notes).toContain('entity "Dust": built-in effect freeParticles');
+
+    const key = ['sk', 'abcdefghijklmnopqrstuvwxyz0123'].join('-');
+    const bad = buildExportManifest(
+      input({ ...over, projectFiles: files, texts: new Map([[path, `{"name":"${key}"}`]]) }),
+    );
+    expect(bad.refused.map((r) => r.path)).toEqual([path]);
+    expect(bad.entries.map((e) => e.path)).not.toContain(path);
+  });
+
   it('uses the functionFiles entry over the default', () => {
     const base = input();
     const files = new Map(base.projectFiles).set('mine/up.glsl', fi('x'));

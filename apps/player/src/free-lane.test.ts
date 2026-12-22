@@ -56,6 +56,17 @@ describe('F6-13 free lane', () => {
     ]);
   });
 
+  it('FU4: reads the acceleration from the file the project mapped it to', async () => {
+    const loads: string[] = [];
+    await applyFreeLane({
+      table: APPLIED,
+      functionFiles: { 'free-particles.acceleration': 'default/wind.glsl' },
+      sketch: { load: async (name, file) => (loads.push(`${name}/${file}`), '') },
+      apply: async () => ({ status: 'applied' }),
+    });
+    expect(loads).toEqual(['default/wind.glsl']);
+  });
+
   it('applies nothing when the app ran the built-in lane', async () => {
     let called = 0;
     const status = await applyFreeLane({

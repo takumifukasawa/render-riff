@@ -7,6 +7,7 @@
  * files that exist with their hash and size. The folder rules (`checkExportFolder`,
  * `planExportWrite`) are pure predicates over paths and listings.
  */
+import { FREE_PARTICLES_EFFECT_ID, FREE_PARTICLES_LANE_ID } from '@render-riff/features';
 import type { Scene } from '@render-riff/scene';
 import type { TimelineAsset } from '@render-riff/timeline';
 
@@ -194,7 +195,13 @@ export function buildExportManifest(input: ExportInput): ExportManifest {
         if (!timelineNames.includes(d['timeline'])) timelineNames.push(d['timeline']);
       if (c.type === 'particles') {
         const lane = d['lane'];
-        if (typeof lane === 'string' && lane !== '' && lane !== 'free-particles') {
+        if (lane === FREE_PARTICLES_LANE_ID) {
+          // FU4: the project's file is optional; without it the shipped effect plays (the player
+          // has it built in, so no file is written for it)
+          const path = `vfx/${FREE_PARTICLES_EFFECT_ID}.vfx.json`;
+          if (input.projectFiles.has(path)) reference(path, 'effect', label);
+          else notes.push(`${label}: built-in effect ${FREE_PARTICLES_EFFECT_ID}`);
+        } else if (typeof lane === 'string' && lane !== '') {
           if (input.builtinEffects.has(lane)) notes.push(`${label}: built-in effect ${lane}`);
           else reference(`vfx/${lane}.vfx.json`, 'effect', label);
         }

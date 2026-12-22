@@ -6,6 +6,8 @@
  */
 import { SCENE_FILE_KIND, validateScene, type Scene } from '@render-riff/scene';
 import { parseTimelineFile } from '@render-riff/timeline';
+import { FREE_PARTICLES_EFFECT_ID, checkEffectDoc, type EffectDef } from '@render-riff/vfx';
+import { freeLaneRun } from '../../desktop/src/renderer/src/host/free-particles-source';
 import { appSceneRegistry } from '../../desktop/src/renderer/src/scene/app-registry';
 import { EXPORT_MANIFEST_FILE } from '../../desktop/src/shared/export/manifest';
 import { EXPORT_SHADERS_FILE } from '../../desktop/src/shared/export/shader-table';
@@ -26,7 +28,14 @@ export type LoadedExport = {
   scene: Scene;
   timelines: TimelineFileEntry[];
   table: ShaderTable;
+  /** FU4: the project's `vfx/freeParticles.vfx.json`; null = not exported (the shipped one plays). */
+  freeEffect: FreeEffectFile | null;
 };
+
+/** The exported free-particles effect, or why it cannot run (the shipped one plays then). */
+export type FreeEffectFile = { def: EffectDef } | { problem: string };
+
+const FREE_EFFECT_PATH = `vfx/${FREE_PARTICLES_EFFECT_ID}.vfx.json`;
 
 export type LoadFailure = { failure: PlayerFailure } | { text: string };
 
@@ -72,10 +81,33 @@ export async function loadExport(
       : parseShaderTable(await fetchFolderJson(base, EXPORT_SHADERS_FILE, f));
     if (!table)
       return { ok: false, error: { text: `${EXPORT_SHADERS_FILE} is not a shader table` } };
-    return { ok: true, loaded: { manifest, scene: v.scene, timelines, table } };
+    const freeEffect = await loadFreeEffect(base, manifest, f);
+    return { ok: true, loaded: { manifest, scene: v.scene, timelines, table, freeEffect } };
   } catch (e) {
     return { ok: false, error: asFailure(e) };
   }
+}
+
+/**
+ * FU4: read and check the exported free-particles effect as the app's lanes do. Nothing is
+ * compiled: its one custom module is the acceleration, checked here with the built-in one (the
+ * exported acceleration text is applied on this effect afterwards, free-lane.ts).
+ */
+async function loadFreeEffect(
+  base: string,
+  manifest: PlayerManifest,
+  f: FetchLike,
+): Promise<FreeEffectFile | null> {
+  if (!manifest.files.some((x) => x.path === FREE_EFFECT_PATH)) return null;
+  const text = await fetchFolderText(base, FREE_EFFECT_PATH, f);
+  let doc: unknown;
+  try {
+    doc = JSON.parse(text);
+  } catch (e) {
+    return { problem: `${FREE_EFFECT_PATH} is not JSON (${String(e)})` };
+  }
+  const r = checkEffectDoc(FREE_PARTICLES_EFFECT_ID, doc, freeLaneRun().modules);
+  return r.ok ? { def: r.def } : { problem: r.errors.join('; ') };
 }
 
 /**

@@ -30,7 +30,12 @@
  */
 import { createHash } from 'node:crypto';
 import { basename, dirname, join, posix } from 'node:path';
-import { WEBGPU_PLAYER_PROFILE, sceneFit, type FitProblem } from '@render-riff/features';
+import {
+  FREE_PARTICLES_EFFECT_ID,
+  WEBGPU_PLAYER_PROFILE,
+  sceneFit,
+  type FitProblem,
+} from '@render-riff/features';
 import { parseSceneFile, type Scene, type SceneRegistry } from '@render-riff/scene';
 import { parseTimelineFile, type TimelineAsset } from '@render-riff/timeline';
 import {
@@ -397,9 +402,12 @@ export async function exportWebPlayer(
   }
 
   // the custom module files the exported effect files name (`vfx/<name>.glsl`, read by the player)
+  // (not the free particles': their acceleration module is the `free-particles.acceleration`
+  // function's text, the module file is never what runs)
+  const freeEffectPath = `vfx/${FREE_PARTICLES_EFFECT_ID}.vfx.json`;
   const effectFiles = new Map<string, string>(effectTexts);
   for (const o of outs)
-    if (o.kind === 'effect' && 'data' in o && texts.has(o.path))
+    if (o.kind === 'effect' && 'data' in o && texts.has(o.path) && o.path !== freeEffectPath)
       effectFiles.set(o.path, texts.get(o.path)!);
   for (const [effect, text] of effectFiles)
     for (const file of effectModuleRefs(text)?.files ?? []) {

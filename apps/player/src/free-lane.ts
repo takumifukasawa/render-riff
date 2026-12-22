@@ -7,6 +7,8 @@
  * `vfxModule`, id `acceleration`, source = the stage-1 sketch). The export refuses a file that
  * differs from the applied text (`not-applied`), so the file's text asks for exactly that entry.
  * No entry = the app ran the built-in lane: so does the player (nothing is applied).
+ * FU3 / FU4: every free-particles entity is a lane of its own, on the exported effect file
+ * (`load-export.ts` `freeEffect`): the one apply reaches all of them (`goLiveFreeEffect`).
  */
 import { FREE_ACCELERATION_ENTRY } from '@render-riff/vfx';
 import { freeParticlesFunction } from '../../desktop/src/renderer/src/functions/function-table';
@@ -31,6 +33,8 @@ export function freeLaneApplied(table: ShaderTable): boolean {
 
 export type FreeLaneDeps = {
   table: ShaderTable;
+  /** The export's function file map: the acceleration may be in a renamed file. */
+  functionFiles?: Readonly<Record<string, string>>;
   sketch: Pick<SketchApi, 'load'>;
   /** `function.apply` on the engine side; resolves with its status. */
   apply: (id: string, text: string) => Promise<{ status: string }>;
@@ -43,6 +47,9 @@ export type FreeLaneDeps = {
  */
 export async function applyFreeLane(d: FreeLaneDeps): Promise<string | null> {
   if (!freeLaneApplied(d.table)) return null;
-  const text = await d.sketch.load(FREE_FUNCTION.sketch, FREE_FUNCTION.file);
+  const path =
+    d.functionFiles?.[FREE_FUNCTION.id] ?? `${FREE_FUNCTION.sketch}/${FREE_FUNCTION.file}`;
+  const slash = path.indexOf('/');
+  const text = await d.sketch.load(path.slice(0, slash), path.slice(slash + 1));
   return (await d.apply(FREE_FUNCTION.id, text)).status;
 }

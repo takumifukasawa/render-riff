@@ -471,6 +471,20 @@ describe('custom module files', () => {
     expect(r.ok).toBe(true);
     expect(r.warnings.join('\n')).toContain('module file vfx/swirl.glsl is not in the project');
   });
+  it('FU4: the free particles: the effect file only, its module is the function text; a secret stops it', async () => {
+    const path = 'vfx/freeParticles.vfx.json';
+    const text = '{"id":"freeParticles","update":[{"module":"freeParticlesAcceleration.glsl"}]}\n';
+    const s = setup({ ...projectFiles(), [`${PROJECT}/${path}`]: text });
+    const r = await exportWebPlayer(s.deps, info(), OUT);
+    expect(r.ok).toBe(true);
+    expect(s.data.get(`${OUT}/${path}`)).toBe(text);
+    expect(manifestOf(s).files.find((f) => f.path === path)!.kind).toBe('effect');
+    expect(r.warnings.join('\n')).not.toContain('freeParticlesAcceleration');
+    const key = ['AKIA', 'ABCDEFGHIJKLMNOP'].join('');
+    s.data.set(`${PROJECT}/${path}`, `{"id":"freeParticles","name":"${key}"}`);
+    const bad = await exportWebPlayer(s.deps, info(), null);
+    expect(bad.problems.refused.map((p) => p.path)).toEqual([path]);
+  });
 });
 
 describe('helpers', () => {
