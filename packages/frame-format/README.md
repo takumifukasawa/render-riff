@@ -18,24 +18,29 @@ Every message on the socket (and every message appended to a recording) is:
 | 6      | 2               | u16   | `reserved`      | v1 writes 0, readers ignore    |
 | 8      | `payloadLength` | bytes | payload         |                                |
 
-| kind  | name     | direction     | payload                                                                   |
-| ----- | -------- | ------------- | ------------------------------------------------------------------------- |
-| 1     | `frame`  | device -> Mac | frame payload (section 2)                                                 |
-| 2     | `ping`   | Mac -> device | JSON `{"t0"}`                                                             |
-| 3     | `pong`   | device -> Mac | JSON `{"t0","t1","t2"}`                                                   |
-| 4     | `start`  | Mac -> device | JSON `{}`                                                                 |
-| 5     | `stop`   | Mac -> device | JSON `{}`                                                                 |
-| 6     | `config` | Mac -> device | JSON `StreamConfig`                                                       |
-| 7     | `status` | device -> Mac | JSON `StreamStatus`                                                       |
-| 8     | `error`  | either        | JSON `{"code","message"}`                                                 |
-| other | —        | —             | unknown: readers must skip it (`decodeMessage` returns `kind: 'unknown'`) |
+| kind  | name            | direction     | payload                                                                   |
+| ----- | --------------- | ------------- | ------------------------------------------------------------------------- |
+| 1     | `frame`         | device -> Mac | frame payload (section 2)                                                 |
+| 2     | `ping`          | Mac -> device | JSON `{"t0"}`                                                             |
+| 3     | `pong`          | device -> Mac | JSON `{"t0","t1","t2"}`                                                   |
+| 4     | `start`         | Mac -> device | JSON `{}`                                                                 |
+| 5     | `stop`          | Mac -> device | JSON `{}`                                                                 |
+| 6     | `config`        | Mac -> device | JSON `StreamConfig`                                                       |
+| 7     | `status`        | device -> Mac | JSON `StreamStatus`                                                       |
+| 8     | `error`         | either        | JSON `{"code","message"}`                                                 |
+| 9     | `remoteOpen`    | device -> Mac | JSON `RemoteOpen` (section 4, F5 remote control)                          |
+| 10    | `remoteSurface` | Mac -> device | JSON `RemoteSurface`                                                      |
+| 11    | `remoteValues`  | Mac -> device | JSON `RemoteValues`                                                       |
+| 12    | `remoteInput`   | device -> Mac | JSON `RemoteInput`                                                        |
+| other | —               | —             | unknown: readers must skip it (`decodeMessage` returns `kind: 'unknown'`) |
 
 The payload starts 8 bytes after the message start, so a message written at an 8-byte aligned
 offset keeps the frame sections 8-byte aligned.
 
 **Size guard.** Readers reject a message whose `payloadLength` exceeds the limit (default
 `DEFAULT_MAX_PAYLOAD_BYTES` = 32 MiB) as soon as the header arrives, without buffering the
-payload. After any framing error the stream is unusable: close the connection.
+payload. Every known kind but `frame` (2...12) is capped at `DEFAULT_MAX_CONTROL_PAYLOAD_BYTES` =
+64 KiB; unknown kinds keep the large cap so a newer peer's messages are skipped, not fatal. After any framing error the stream is unusable: close the connection.
 
 **Streaming.** `pushMessageReader(reader, chunk)` (TS) / `MessageReader.push(_:)` (Swift) accept any
 chunking: partial headers, partial payloads, several messages per chunk. TS returns payloads as
@@ -156,6 +161,23 @@ wire never carries padded `f32`/`u8` rows. Decoders validate `f32`/`u8` stride a
 | `error`         | `{"code":…,"message":…}`                                                                            |                                                                                                                 |
 
 Readers ignore unknown keys and reject missing / mistyped required ones (`bad-control`).
+
+### Remote control (F5, kinds 9...12)
+
+Plan: `docs/plans/active/f5-iphone-control.md`. `n` is always a normalized value 0..1. `?` = optional
+(omitted when absent). Types: `src/control.ts` (`Remote*`), `Sources/FrameFormat/Remote.swift`.
+
+| kind            | JSON fields                                                                                                                                                                                                                        |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `remoteOpen`    | `open` bool: the remote screen was opened / closed; re-sent on every connection                                                                                                                                                    |
+| `remoteSurface` | `rev`, `part`, `parts` (uint; split by whole pages when one payload would pass 64 KiB), `pages:[{name, controls:[{type, params:[id], disabled?}]}]`, `params:[{id, label, type, min?, max?, options?, n, held}]`, `presets:[name]` |
+| `remoteValues`  | `rev`, `seq` (last processed `remoteInput.seq`, 0 = none), `values:[{id, n, held}]`                                                                                                                                                |
+| `remoteInput`   | `rev`, `seq` (uint), `t` (touch time, `device-unix-ms`), `writes:[{id, n}]` (latest per id), `press:[id]` (every press counts, in order), `action?:{op, name?}`                                                                    |
+
+Control `type`: `fader` | `xy` (`params` = `[x, y]`) | `toggle` | `button`. Param `type`: `float` |
+`int` | `bool` | `enum` (`options`) | `trigger`. `held` = the timeline holds the param (`TL` mark).
+`action.op`: `timeline.play` | `timeline.pause` | `timeline.stop` | `timeline.rewind` |
+`preset.recall` (`name`). The wire checks types only; the receiver checks ids, ops and ranges.
 
 ## 5. Clock offset
 

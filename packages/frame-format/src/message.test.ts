@@ -92,7 +92,15 @@ describe('MessageReader', () => {
       h[4] = kind;
       return h;
     };
-    for (const kind of [MessageKind.ping, MessageKind.status, MessageKind.error]) {
+    for (const kind of [
+      MessageKind.ping,
+      MessageKind.status,
+      MessageKind.error,
+      MessageKind.remoteOpen,
+      MessageKind.remoteSurface,
+      MessageKind.remoteValues,
+      MessageKind.remoteInput,
+    ]) {
       const r = createMessageReader();
       expect(() => pushMessageReader(r, header(kind, 64 * 1024 + 1))).toThrow(
         /message-too-large|exceeds|>/,
@@ -108,6 +116,17 @@ describe('MessageReader', () => {
     expect(pushMessageReader(createMessageReader(), header(MessageKind.status, 64 * 1024))).toEqual(
       [],
     );
+    // unknown kinds from a newer peer keep the large cap (they are skipped, not rejected)
+    expect(pushMessageReader(createMessageReader(), header(200, 64 * 1024 + 1))).toEqual([]);
+  });
+
+  it('numbers the remote kinds 9..12', () => {
+    expect([
+      MessageKind.remoteOpen,
+      MessageKind.remoteSurface,
+      MessageKind.remoteValues,
+      MessageKind.remoteInput,
+    ]).toEqual([9, 10, 11, 12]);
   });
 
   it('rejects an oversized message from its header, before buffering the payload', () => {

@@ -82,6 +82,28 @@ final class FixtureTests: XCTestCase {
             ("swift-control-status.bin", .status(StreamStatus(
                 state: "error", fps: 14.5, framesSent: 31, framesDropped: 0, personMaskSupported: false))),
             ("swift-control-error.bin", .error(code: "thermal", message: "熱い\t\"serious\"\u{1F}")),
+            // F5 remote kinds 9...12.
+            ("swift-control-remoteOpen.bin", .remoteOpen(open: false)),
+            ("swift-control-remoteSurface.bin", .remoteSurface(RemoteSurface(
+                rev: 4_294_967_296, part: 1, parts: 2,
+                pages: [
+                    RemotePage(name: "B\u{08}\"面\"", controls: [
+                        RemoteControl(type: "xy", params: ["cam.orbit.x", "cam.orbit.y"]),
+                        RemoteControl(type: "toggle", params: ["fx.on"], disabled: "not midi: true"),
+                    ]),
+                    RemotePage(name: "Empty", controls: []),
+                ],
+                params: [
+                    RemoteParamInfo(id: "cam.orbit.x", label: "Orbit X", type: "float", min: -3.5, max: 1e21, n: 0.000001, held: false),
+                    RemoteParamInfo(id: "cam.orbit.y", label: "Orbit Y", type: "float", min: 0, max: 1, n: 1, held: true),
+                    RemoteParamInfo(id: "fx.on", label: "FX", type: "bool", n: 0, held: false),
+                ],
+                presets: []))),
+            ("swift-control-remoteValues.bin", .remoteValues(RemoteValues(rev: 4_294_967_296, seq: 0, values: []))),
+            ("swift-control-remoteInput.bin", .remoteInput(RemoteInput(
+                rev: 4_294_967_296, seq: 1, t: 1764000000999.0625,
+                writes: [RemoteWrite(id: "cam.orbit.x", n: 0.1), RemoteWrite(id: "cam.orbit.y", n: 0)],
+                press: [], action: RemoteAction(op: "timeline.rewind")))),
         ]
         for (file, m) in controls {
             out.append(.object([

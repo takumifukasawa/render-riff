@@ -47,4 +47,16 @@ final class StreamControllerTests: XCTestCase {
         var c = StreamController()
         XCTAssertEqual(c.handle(.pong(t0: 1, t1: 2, t2: 3), receivedAtMs: 0, nowMs: { 0 }), [])
     }
+
+    /// Remote kinds (F5) are not capture control: the plugin routes them to the WebView (F5-5a).
+    func testRemoteMessagesAreNotCaptureActions() {
+        var c = StreamController()
+        let ms: [ControlMessage] = [
+            .remoteOpen(open: true),
+            .remoteSurface(RemoteSurface(rev: 1, part: 0, parts: 1, pages: [], params: [], presets: [])),
+            .remoteValues(RemoteValues(rev: 1, seq: 0, values: [])),
+            .remoteInput(RemoteInput(rev: 1, seq: 1, t: 0, writes: [], press: [])),
+        ]
+        for m in ms { XCTAssertEqual(c.handle(m, receivedAtMs: 0, nowMs: { 0 }), []) }
+    }
 }

@@ -64,8 +64,8 @@ function createRendererPort(): RendererPort {
 function postMessageRendererPort(self: RendererPort, m: CapturePortOutbound): void {
   // Structured clone happens here in Electron; the payload must be a standalone ArrayBuffer.
   const msg = structuredClone(m);
-  if (msg.type === 'control') {
-    self.controls++;
+  if (msg.type !== 'frame') {
+    if (msg.type === 'control') self.controls++;
     return;
   }
   const frame = decodeFramePayload(new Uint8Array(msg.payload));

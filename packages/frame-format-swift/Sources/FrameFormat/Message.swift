@@ -8,6 +8,11 @@ public enum MessageKind: UInt8, Sendable, CaseIterable {
     case config = 6
     case status = 7
     case error = 8
+    // F5 iPhone remote control (docs/plans/active/f5-iphone-control.md).
+    case remoteOpen = 9
+    case remoteSurface = 10
+    case remoteValues = 11
+    case remoteInput = 12
 }
 
 public enum FrameFormatConstants {
@@ -35,10 +40,10 @@ public struct RawMessage: Equatable, Sendable {
     }
 }
 
-/// Payload limit for a message of `kind`: control kinds (ping...error) are capped at 64 KiB,
-/// frames and unknown kinds only by `maxPayloadBytes`.
+/// Payload limit for a message of `kind`: control kinds (every known kind but frame: ping...remoteInput)
+/// are capped at 64 KiB, frames and unknown kinds only by `maxPayloadBytes`.
 func payloadLimit(kind: UInt8, maxPayloadBytes: Int) -> Int {
-    (kind >= MessageKind.ping.rawValue && kind <= MessageKind.error.rawValue)
+    (kind >= MessageKind.ping.rawValue && kind <= MessageKind.remoteInput.rawValue)
         ? min(maxPayloadBytes, FrameFormatConstants.defaultMaxControlPayloadBytes) : maxPayloadBytes
 }
 
