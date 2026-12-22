@@ -6,6 +6,7 @@ import {
   type CaptureStatus,
   type PreviewOptions,
 } from './rcam-capture';
+import { RemoteScreen } from './remote/RemoteScreen';
 
 function connectionText(s: CaptureStatus): string {
   if (s.connection === 'connected')
@@ -24,6 +25,7 @@ export function App() {
   const [status, setStatus] = useState<CaptureStatus>(initialStatus);
   const [error, setError] = useState<string | null>(null);
   const [uiHidden, setUiHidden] = useState(false);
+  const [remoteOpen, setRemoteOpen] = useState(false);
 
   useEffect(() => {
     let remove: (() => void) | undefined;
@@ -107,6 +109,15 @@ export function App() {
   // Panels are semi-transparent so the native preview behind the (transparent) web view stays visible.
   const panel = 'rounded bg-neutral-900/60 backdrop-blur-sm';
 
+  if (remoteOpen) {
+    return (
+      <RemoteScreen
+        connected={status.connection === 'connected'}
+        onClose={() => setRemoteOpen(false)}
+      />
+    );
+  }
+
   if (uiHidden) {
     return (
       <button
@@ -131,6 +142,13 @@ export function App() {
           <h1 className="rounded bg-neutral-900/60 px-2 text-lg font-semibold">
             RenderRiff Capture
           </h1>
+          <button
+            className="min-h-[44px] rounded bg-neutral-900/60 px-3 py-1 text-sm"
+            data-testid="open-remote"
+            onClick={() => setRemoteOpen(true)}
+          >
+            Remote
+          </button>
           <button
             className="rounded bg-neutral-900/60 px-3 py-1 text-sm"
             data-testid="hide-ui"
