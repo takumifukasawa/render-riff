@@ -14,6 +14,8 @@ const USAGE = `usage: node scripts/fake-sender.mjs [options]
   --depth WxH       depth / confidence / mask size (default 256x192)
   --no-mask         omit the personMask section
   --auto-start      stream without waiting for a start message
+  --remote-open     open the remote screen (remoteOpen on every connection; logs the surfaces)
+  --link usb|wifi   the link the status messages report (default wifi)
   --quiet           no per-connection logs`;
 
 export function parseFakeSenderArgs(argv: string[]): FakeSenderOptions & { help?: boolean } {
@@ -68,6 +70,15 @@ export function parseFakeSenderArgs(argv: string[]): FakeSenderOptions & { help?
       case '--auto-start':
         o.autoStart = true;
         break;
+      case '--remote-open':
+        o.remoteOpen = true;
+        break;
+      case '--link': {
+        const v = next();
+        if (v !== 'usb' && v !== 'wifi') throw new Error(`${a} needs usb or wifi`);
+        o.link = v;
+        break;
+      }
       case '--quiet':
         o.log = () => {};
         break;
