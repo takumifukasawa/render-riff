@@ -601,6 +601,9 @@
         "apps/desktop/src/main/api/**",
         "apps/desktop/src/shared/api/**",
         "apps/desktop/src/renderer/src/api/**",
+        "apps/desktop/src/main/export/**",
+        "apps/desktop/src/shared/export/**",
+        "apps/desktop/src/renderer/src/export/**",
         "tools/rr-mcp/**"
       ],
       "specs": [

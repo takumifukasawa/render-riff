@@ -43,6 +43,7 @@ import { createNavigationTracker } from './api/navigation';
 import { openProjectAtStart, projectRoot, sampleDir } from './project';
 import { checkSampleProjectDir } from './project-new';
 import { registerUiLayoutIpc } from './ui-layout-ipc';
+import { createExportHost, registerExportIpc } from './export/export-host';
 import { registerSceneIpc } from './scene-ipc';
 import { registerAudioIpc, registerAudioScheme } from './audio-ipc';
 import { registerTimelineIpc } from './timeline-ipc';
@@ -117,6 +118,9 @@ const audioIpc = registerAudioIpc(projectRoot); // CA2
 registerPlaySettingsIpc(() => live('output')); // CA4: the output gets the A/V offset changes
 // PJ02: File > New / Open / Open Recent and the first-start picker (the menu is rebuilt when the recent list changes)
 registerProjectIpc(() => recentChanged());
+// F6-8: the web player export (File > Export Web Player..., API export.check / export.run)
+const exportHost = createExportHost(projectRoot);
+registerExportIpc(exportHost, projectRoot);
 // PB02: the Project panel's file operations (New Folder / Shader, Rename, Delete to the trash, ...)
 // PB04: Rename / Delete refuse the scene the editor has open (also in main, not only the renderer)
 registerProjectFilesIpc(recordingsDir, (fn) => sceneIpc.sceneGuard(fn));
@@ -521,6 +525,7 @@ void app.whenReady().then(async () => {
     projectRoot,
     writeTypes: () => refreshProjectTypes(projectTypes),
     listAudio: () => audioIpc.list(),
+    runExport: exportHost.run,
     log: (l) => console.log(l),
   });
   // SB02: the project's scripts/** served to the output window over rr-script:

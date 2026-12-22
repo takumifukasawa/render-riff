@@ -15,6 +15,8 @@ import { registerTimelineEditCommands } from './timeline/commands';
 import { registerPlayCommands } from './play/play-commands';
 import { registerOutputStartCommand } from './ui/output-start';
 import { startProjectCommands } from './projects/project-commands';
+import { registerExportCommands } from './export/export-commands';
+import { pageExportDeps } from './export/export-page';
 import { startSceneFileCommands } from './scene/scene-commands';
 import { registerRenderGraphCommands } from './render-graph-view/commands';
 import { pageFrameDebugger, pageRenderGraph } from './render-graph-view/page';
@@ -38,6 +40,8 @@ export function startEditorDocumentCommands(): () => void {
     registerTimelineEditCommands(reg),
     // PJ02: File > New / Open / Open Recent (decision 0016); unsaved shader text asks before a switch
     startProjectCommands(reg, () => dirtyIdsFunctionSessions(getFunctionSessions())),
+    // F6-8: export.webPlayer (File > Export Web Player...; the menu click arrives via menu.onProject)
+    registerExportCommands(reg, pageExportDeps()),
     // R704: editor.apply {function?, text?} (Cmd/Ctrl+Enter, the Apply button, the API)
     startEditorApplyCommand(reg),
     // PB03: Open Scene... / New Scene... (switch scenes inside the project)

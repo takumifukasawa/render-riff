@@ -12,6 +12,7 @@ import {
   projectRecentItemId,
   SCENE_NEW_ITEM_ID,
   SCENE_OPEN_ITEM_ID,
+  EXPORT_WEB_ITEM_ID,
   STAGE3_ACCELERATOR,
 } from './menu';
 
@@ -130,6 +131,14 @@ describe('application menu', () => {
       o?.click?.();
       expect(onCommand).toHaveBeenNthCalledWith(1, { command: 'scene.new' });
       expect(onCommand).toHaveBeenNthCalledWith(2, { command: 'scene.open' });
+    });
+
+    it('F6-8: Export Web Player... asks the editor to run export.webPlayer', () => {
+      const { items, onCommand } = build();
+      const x = items.find((i) => i.id === EXPORT_WEB_ITEM_ID);
+      expect(x?.label).toBe('Export Web Player...');
+      x?.click?.();
+      expect(onCommand).toHaveBeenCalledWith({ command: 'export.webPlayer' });
     });
 
     it('Open Recent lists the folders (a missing one is greyed) with Remove Missing / Clear', () => {

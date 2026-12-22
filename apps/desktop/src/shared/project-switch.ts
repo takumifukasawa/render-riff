@@ -23,6 +23,12 @@ export const SCENE_MENU_COMMANDS = { open: 'scene.open', new: 'scene.new' } as c
 
 export type SceneMenuCommandId = (typeof SCENE_MENU_COMMANDS)[keyof typeof SCENE_MENU_COMMANDS];
 
+/**
+ * F6-8: File > Export Web Player... runs this editor command (renderer/src/export/
+ * export-commands.ts) over the same menu channel.
+ */
+export const EXPORT_MENU_COMMAND = 'export.webPlayer';
+
 /** Chords of the commands (Mod = Cmd on macOS, Ctrl elsewhere); keymap.test.ts checks clashes. */
 export const PROJECT_KEYS = {
   new: 'Mod+Shift+N',
@@ -30,7 +36,10 @@ export const PROJECT_KEYS = {
 } as const;
 
 /** main -> editor (File menu click): which command to run. */
-export type ProjectMenuRequest = { command: ProjectCommandId | SceneMenuCommandId; path?: string };
+export type ProjectMenuRequest = {
+  command: ProjectCommandId | SceneMenuCommandId | typeof EXPORT_MENU_COMMAND;
+  path?: string;
+};
 
 export function isProjectMenuRequest(v: unknown): v is ProjectMenuRequest {
   if (typeof v !== 'object' || v === null) return false;
@@ -38,6 +47,7 @@ export function isProjectMenuRequest(v: unknown): v is ProjectMenuRequest {
   const ids: readonly unknown[] = [
     ...Object.values(PROJECT_COMMANDS),
     ...Object.values(SCENE_MENU_COMMANDS),
+    EXPORT_MENU_COMMAND,
   ];
   if (!ids.includes(o['command'])) return false;
   if (o['command'] === PROJECT_COMMANDS.openRecent)
@@ -84,6 +94,9 @@ export type ProjectInfo = {
 
 /** What `project.choose` asks the native dialog for. */
 export type ProjectChoice = 'new' | 'open';
+
+/** What the in-app folder browser is opened for (F6-8: `export` = the web player export folder). */
+export type FolderPickKind = ProjectChoice | 'export';
 
 /**
  * What `project.switchTo` does: `new` creates the folder from the sample project, `open` opens an

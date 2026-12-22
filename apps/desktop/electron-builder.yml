@@ -33,6 +33,11 @@ extraResources:
       - default/**
       - field/**
       - vfx/**
+  # F6-8: the web player's build (apps/player `vite build`, run by scripts/package-dir.sh before
+  # packaging). File > Export Web Player... copies it into the export folder; the packaged app has
+  # no Vite and no sources, so it cannot build it at export time (main/export/export-host.ts).
+  - from: ../player/dist
+    to: player
 npmRebuild: false
 mac:
   target:
