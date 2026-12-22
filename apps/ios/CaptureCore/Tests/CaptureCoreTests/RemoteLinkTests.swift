@@ -82,17 +82,10 @@ final class RemoteLinkTests: XCTestCase {
         XCTAssertEqual(r.onConnect(), [])
     }
 
-    func testConnectionEventPayload() {
-        var r = RemoteLink()
-        let up = r.connectionEvent(connected: true, link: "usb")
-        XCTAssertEqual(up["connected"] as? Bool, true)
-        XCTAssertEqual(up["link"] as? String, "usb")
-        XCTAssertEqual(up["remoteOpen"] as? Bool, false)
-        _ = try? r.outgoing(["kind": "remoteOpen", "open": true])
-        let down = r.connectionEvent(connected: false, link: nil)
-        XCTAssertEqual(down["connected"] as? Bool, false)
-        XCTAssertNil(down["link"])
-        XCTAssertEqual(down["remoteOpen"] as? Bool, true)
+    func testEventNamesMatchTheWebView() {
+        // apps/ios/src/remote/bridge.ts (F5-5b) listens to exactly these.
+        XCTAssertEqual(RemoteLink.messageEventName, "remote")
+        XCTAssertEqual(RemoteLink.rxEventName, "rx")
     }
 
     // MARK: Mac -> WebView
@@ -104,21 +97,19 @@ final class RemoteLinkTests: XCTestCase {
             params: [RemoteParamInfo(id: "a", label: "A", type: "float", min: 0, max: 2, n: 0.5, held: true)],
             presets: ["One"])
         let s = try XCTUnwrap(RemoteLink.webEvent(for: .remoteSurface(surface)))
-        XCTAssertEqual(s.name, "remoteSurface")
-        XCTAssertEqual(s.data["kind"] as? String, "remoteSurface")
-        XCTAssertEqual(s.data["rev"] as? Double, 2)
-        let params = try XCTUnwrap(s.data["params"] as? [[String: Any]])
+        XCTAssertEqual(s["kind"] as? String, "remoteSurface")
+        XCTAssertEqual(s["rev"] as? Double, 2)
+        let params = try XCTUnwrap(s["params"] as? [[String: Any]])
         XCTAssertEqual(params.first?["held"] as? Bool, true)
         XCTAssertEqual(params.first?["max"] as? Double, 2)
         XCTAssertNil(params.first?["options"])
         // The payload is plain JSON (Capacitor serializes it).
-        XCTAssertTrue(JSONSerialization.isValidJSONObject(s.data))
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(s))
 
         let v = try XCTUnwrap(RemoteLink.webEvent(for: .remoteValues(RemoteValues(rev: 2, seq: 9, values: [RemoteValue(id: "a", n: 1, held: false)]))))
-        XCTAssertEqual(v.name, "remoteValues")
-        XCTAssertEqual(v.data["kind"] as? String, "remoteValues")
-        XCTAssertEqual(v.data["seq"] as? Double, 9)
-        XCTAssertTrue(JSONSerialization.isValidJSONObject(v.data))
+        XCTAssertEqual(v["kind"] as? String, "remoteValues")
+        XCTAssertEqual(v["seq"] as? Double, 9)
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(v))
     }
 
     func testOtherKindsAreNotWebViewEvents() {

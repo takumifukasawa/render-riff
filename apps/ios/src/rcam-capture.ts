@@ -74,17 +74,6 @@ export interface CaptureStatus {
   error?: string;
 }
 
-/**
- * `remoteConnection` event: a Mac connected / went away (sent on every change). While the remote screen is open
- * (`remoteOpen` true, the last `remoteOpen` sent through `sendRemote`), the native side has already re-sent
- * `remoteOpen {open: true}` on connect; the WebView does not need to.
- */
-export interface RemoteConnectionEvent {
-  connected: boolean;
-  link?: 'usb' | 'wifi';
-  remoteOpen: boolean;
-}
-
 /** Messages the device may send to the Mac (docs/plans/active/f5-iphone-control.md "どうつなぐか"). */
 export type RemoteOutgoing = RemoteOpenMessage | RemoteInputMessage;
 
@@ -102,25 +91,22 @@ export interface RcamCapturePlugin {
    * slow link (latest value wins); inputs with `press` / `action` are always delivered in order. Rejects a kind other
    * than remoteOpen / remoteInput, a malformed message, or one over 64 KiB.
    */
-  sendRemote(message: RemoteOutgoing): Promise<{ sent: boolean }>;
+  sendRemote(options: { message: RemoteOutgoing }): Promise<{ sent: boolean }>;
   addListener(
     eventName: 'status',
     listener: (status: CaptureStatus) => void,
   ): Promise<PluginListenerHandle>;
-  /** Surface for `rev` from the Mac (possibly one of `parts`). */
+  /**
+   * A decoded `remoteSurface` (for `rev`, possibly one of `parts`) or `remoteValues` (10 Hz) from the Mac. While the
+   * remote screen is open (last `remoteOpen` sent), the native side re-sends `remoteOpen {open: true}` on every new
+   * connection. Connection state itself is `status.connection`.
+   */
   addListener(
-    eventName: 'remoteSurface',
-    listener: (message: RemoteSurfaceMessage) => void,
+    eventName: 'remote',
+    listener: (message: RemoteSurfaceMessage | RemoteValuesMessage) => void,
   ): Promise<PluginListenerHandle>;
-  /** Changed values (10 Hz) from the Mac. */
-  addListener(
-    eventName: 'remoteValues',
-    listener: (message: RemoteValuesMessage) => void,
-  ): Promise<PluginListenerHandle>;
-  addListener(
-    eventName: 'remoteConnection',
-    listener: (event: RemoteConnectionEvent) => void,
-  ): Promise<PluginListenerHandle>;
+  /** Fires (no payload) for every message received from the Mac (pings arrive each second): stale check. */
+  addListener(eventName: 'rx', listener: () => void): Promise<PluginListenerHandle>;
 }
 
 export const initialStatus: CaptureStatus = {

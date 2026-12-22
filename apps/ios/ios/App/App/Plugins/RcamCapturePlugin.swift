@@ -5,8 +5,9 @@ import UIKit
 
 /// Bridge for capture control, status and the F5 remote-control messages. Frame data never crosses the Capacitor
 /// bridge: frames go ARKit -> CaptureSession -> StreamServer (TCP) directly.
-/// Remote control (`RemoteLink`): `remoteSurface` / `remoteValues` from the Mac become WebView events of the same name,
-/// `sendRemote` sends `remoteOpen` / `remoteInput`, and every connect / disconnect emits `remoteConnection`.
+/// Remote control (`RemoteLink`): `remoteSurface` / `remoteValues` from the Mac become the WebView event `remote`, every
+/// message from the Mac fires `rx` (stale check), `sendRemote({message})` sends `remoteOpen` / `remoteInput`.
+/// Connect / disconnect reach the WebView through the `status` event (`connection`).
 ///
 /// Capture can be started/stopped from the UI or by the connected Mac (`start` / `stop` messages).
 /// The listener runs while the app is active; resigning active (before the background transition) suspends the preview,
@@ -90,9 +91,6 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
             } else {
                 self.loss.clientLost(now: Self.now())
             }
-            self.notifyListeners(
-                RemoteLink.connectionEventName,
-                data: self.remote.connectionEvent(connected: connected, link: connected ? self.server.link : nil))
             self.emitStatus()
         }
         server.startListening()
@@ -104,8 +102,9 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func handle(_ m: ControlMessage, receivedAt: Double) {
+        notifyListeners(RemoteLink.rxEventName, data: [:])
         if let event = RemoteLink.webEvent(for: m) {
-            notifyListeners(event.name, data: event.data)
+            notifyListeners(RemoteLink.messageEventName, data: event)
             return
         }
         for action in controller.handle(m, receivedAtMs: receivedAt, nowMs: { FrameMetaBuilder.unixMs() }) {
@@ -278,11 +277,15 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    /// `sendRemote(message)`: one `remoteOpen` / `remoteInput` (TS `RemoteOpenMessage` / `RemoteInputMessage`, with
+    /// `sendRemote({message})`: one `remoteOpen` / `remoteInput` (TS `RemoteOpenMessage` / `RemoteInputMessage`, with
     /// `kind`) to the Mac. Resolves `{sent}`: false while no client is connected (the message is dropped; the open
     /// state is still remembered and re-sent on the next connection). Rejects a refused or malformed message.
     @objc func sendRemote(_ call: CAPPluginCall) {
-        let message: [String: Any] = call.jsObjectRepresentation
+        guard let object = call.getObject("message") else {
+            call.reject("message (object) is required")
+            return
+        }
+        let message: [String: Any] = object
         queue.async {
             do {
                 let m = try self.remote.outgoing(message)

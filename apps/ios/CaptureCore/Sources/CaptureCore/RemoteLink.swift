@@ -22,17 +22,21 @@ public enum RemoteLinkError: Error, Equatable, CustomStringConvertible {
 /// The native side only routes and validates the wire shape; ids, ranges and `rev` are the Mac's job.
 /// - WebView -> Mac: `outgoing` (bridge `sendRemote`). Remembers whether the remote screen is open so a new
 ///   connection gets `remoteOpen(true)` again without a bridge round trip (`onConnect`).
-/// - Mac -> WebView: `webEvent` (`remoteSurface` / `remoteValues`, payload = the TS `Remote*Message` incl. `kind`).
-/// - Every connect / disconnect: `connectionEvent` (`remoteConnection`).
+/// - Mac -> WebView: event `remote` (`webEvent`: decoded `remoteSurface` / `remoteValues`, payload = the TS
+///   `Remote*Message` incl. `kind`), and event `rx` (no payload) for every message received from the Mac (the
+///   WebView's 3 s stale check). Connection state stays the `status` event's `connection`.
 public struct RemoteLink: Sendable {
-    public static let connectionEventName = "remoteConnection"
+    /// WebView event carrying a decoded `remoteSurface` / `remoteValues`.
+    public static let messageEventName = "remote"
+    /// WebView event sent for every message received from the Mac.
+    public static let rxEventName = "rx"
 
     /// Last `remoteOpen.open` the WebView sent.
     public private(set) var open = false
 
     public init() {}
 
-    /// Validate one message from the WebView (`{kind, ...fields}`, Foundation- or Swift-typed) into a wire message.
+    /// Validate one message from the WebView (`sendRemote({message})`'s `message`: `{kind, ...fields}`, Foundation- or Swift-typed) into a wire message.
     public mutating func outgoing(_ message: [String: Any]) throws -> ControlMessage {
         let kindName = message["kind"] as? String ?? ""
         let kind: MessageKind
@@ -60,24 +64,17 @@ public struct RemoteLink: Sendable {
     /// Messages to send right after a client connects.
     public func onConnect() -> [ControlMessage] { open ? [.remoteOpen(open: true)] : [] }
 
-    /// Payload of the `remoteConnection` WebView event. `remoteOpen`: the device re-sent `remoteOpen(true)` itself.
-    public func connectionEvent(connected: Bool, link: String?) -> [String: Any] {
-        var p: [String: Any] = ["connected": connected, "remoteOpen": open]
-        if let link { p["link"] = link }
-        return p
-    }
-
-    /// WebView event for a Mac -> device remote message; nil for every other kind.
-    public static func webEvent(for m: ControlMessage) -> (name: String, data: [String: Any])? {
-        let name: String
+    /// Payload of the `remote` WebView event for a Mac -> device remote message; nil for every other kind.
+    public static func webEvent(for m: ControlMessage) -> [String: Any]? {
+        let kind: String
         switch m {
-        case .remoteSurface: name = "remoteSurface"
-        case .remoteValues: name = "remoteValues"
+        case .remoteSurface: kind = "remoteSurface"
+        case .remoteValues: kind = "remoteValues"
         default: return nil
         }
         guard var data = JSONBridge.foundation(m.body) as? [String: Any] else { return nil }
-        data["kind"] = name
-        return (name, data)
+        data["kind"] = kind
+        return data
     }
 }
 
