@@ -1,0 +1,35 @@
+{
+  "schema": "render-riff.vfx-effect",
+  "version": 2,
+  "id": "freeParticles",
+  "name": "Free particles",
+  "capacity": 1000000,
+  "emitter": [
+    {
+      "id": "fill",
+      "module": "FillToCapacity"
+    }
+  ],
+  "initialize": [
+    {
+      "id": "spawn",
+      "module": "FreeSpawn",
+      "params": {
+        "seed": 1
+      }
+    }
+  ],
+  "update": [
+    {
+      "id": "acceleration",
+      "module": "freeParticlesAcceleration.glsl",
+      "enabled": true
+    }
+  ],
+  "render": [
+    {
+      "id": "out",
+      "module": "OutputPoint"
+    }
+  ]
+}
