@@ -71,6 +71,25 @@ describe('OutputFreePoint', () => {
     expect(free).toContain('srgbToLinear(vec3<f32>(1.0, 0.55, 0.2))');
   });
 
+  it('Throttle thins by slot: only slots below round(capacity x throttle^2) are drawn', () => {
+    const vs = generateLaneShaders(resolveEffect(withRender())).render.split('fn vs(')[1]!;
+    // the slot number, not the place in the alive list (which changes every step)
+    expect(vs).toContain('let slot = aliveList[ii];');
+    // the rule of freeDrawCount (free/free-pass.ts): Math.round(count * t * t), t = 0..1
+    expect(vs).toContain(
+      'let drawn = u32(floor(f32(lane.capacity) * lane.throttle * lane.throttle + 0.5));',
+    );
+    expect(vs).toMatch(/if \(slot >= drawn\) \{[^}]*return o;\s*\}/);
+    expect(vs.indexOf('slot >= drawn')).toBeLessThan(vs.indexOf('particles[slot]'));
+  });
+
+  it('no other render module reads the throttle', () => {
+    for (const m of ['OutputPoint', 'OutputQuad', 'OutputMesh'])
+      expect(
+        generateLaneShaders(resolveEffect(withRender(undefined, m))).render.split('@vertex')[1],
+      ).not.toContain('lane.throttle');
+  });
+
   it('the shipped freeParticles effect uses it as `out`; colour edits keep the particles', () => {
     expect(FREE_PARTICLES_VFX.render).toEqual([{ id: 'out', module: 'OutputFreePoint' }]);
     const a = resolveEffect(withRender());

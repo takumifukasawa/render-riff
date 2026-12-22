@@ -97,7 +97,8 @@ const OUTPUT_FREE_POINT: BlockDef = {
   doc:
     'Camera-facing quad of pointSize px per particle, additive (no depth write), colour from speed: ' +
     'mix(slow, fast, clamp(speed * 0.6, 0, 1)) * 0.08 * opacity * emissive * particle.color.rgb ' +
-    '(particle alpha is not used). The free-particles look. The built-in free-particles lane draws ' +
+    '(particle alpha is not used). The free-particles look. Only the particles whose slot is below ' +
+    'capacity * Throttle^2 are drawn (all at Throttle 1). The built-in free-particles lane draws ' +
     'with its own shader and ignores these params (its look: vfx.free-particles pointSize, opacity).',
   reads: ['particle.position', 'particle.velocity', 'particle.color'],
   writes: [],

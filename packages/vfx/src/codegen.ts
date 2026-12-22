@@ -465,6 +465,8 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) color: vec4f };
   }
   if (out.block.id === 'OutputFreePoint') {
     // The free particles' camera view (free/render.ts CAMERA_VS + particleColor) with live params.
+    // FU1: Throttle thins by slot (freeDrawCount, free/free-pass.ts), so the same particles are
+    // drawn every frame; the alive list's order changes every step. A culled quad is outside clip.
     const p = (name: string): string => `P(${out.slots[name]}u)`;
     const rgb = (name: string): string =>
       `vec3f(${p(`${name}R`)}, ${p(`${name}G`)}, ${p(`${name}B`)})`;
@@ -472,7 +474,14 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) color: vec4f };
       code: `${head2}
 ${FREE_CORNERS_WGSL}
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
-  let pt = particles[aliveList[ii]];
+  let slot = aliveList[ii];
+  let drawn = u32(floor(f32(lane.capacity) * lane.throttle * lane.throttle + 0.5));
+  if (slot >= drawn) {
+    var o: VOut;
+    o.pos = vec4f(0.0, 0.0, -2.0, 1.0);
+    return o;
+  }
+  let pt = particles[slot];
   let corner = CORNERS[vi];
   let clip = cam.viewProj * vfxWorld(pt.position.xyz);
   let res = max(cam.nearFarSize.zw, vec2f(1.0));

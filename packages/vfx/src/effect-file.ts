@@ -5,6 +5,7 @@
  * Every error starts with `vfx/<file>: `; errors about a module go on with `<stage>.<module id>: `
  * (`validateEffect`), so a broken file names both the file and the module.
  */
+import { FREE_PARTICLES_EFFECT_ID } from '@render-riff/features';
 import type { BlockDef } from './blocks';
 import type { CustomModules } from './custom-module';
 import { validateEffect, type EffectDef } from './schema';
@@ -31,6 +32,26 @@ export function effectIdOfFile(file: string): string | null {
 
 export type EffectFileResult = { ok: true; def: EffectDef } | { ok: false; errors: string[] };
 
+/**
+ * FU1: a `freeParticles` document whose render stack is the one shipped before `OutputFreePoint`
+ * (`[{"id": "out", "module": "OutputPoint"}]`, nothing changed in it) with today's render module,
+ * so its lanes look like the free particles; any other document is returned as it is. Reading
+ * only: the file keeps its text.
+ */
+function readOldFreeRender(doc: unknown): unknown {
+  if (typeof doc !== 'object' || doc === null) return doc;
+  const { id, render } = doc as Record<string, unknown>;
+  if (id !== FREE_PARTICLES_EFFECT_ID || !Array.isArray(render) || render.length !== 1) return doc;
+  const { enabled = true, params = {}, ...entry } = (render[0] ?? {}) as Record<string, unknown>;
+  const shipped =
+    enabled === true &&
+    JSON.stringify(params) === '{}' &&
+    Object.keys(entry).length === 2 &&
+    entry['id'] === 'out' &&
+    entry['module'] === 'OutputPoint';
+  return shipped ? { ...doc, render: [{ id: 'out', module: 'OutputFreePoint' }] } : doc;
+}
+
 /** Parse and validate the text of effect file `file` (a name inside `vfx/`). */
 export function parseEffectFile(
   file: string,
@@ -55,7 +76,7 @@ export function parseEffectFile(
   } catch (e) {
     return { ok: false, errors: [at(`not JSON: ${(e as Error).message}`)] };
   }
-  const r = validateEffect(json, blocks, modules);
+  const r = validateEffect(readOldFreeRender(json), blocks, modules);
   if (!r.ok) return { ok: false, errors: r.errors.map(at) };
   const def = r.effect.def;
   if (def.id !== id)

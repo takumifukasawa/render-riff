@@ -58,6 +58,7 @@ import {
   resetLaneGpu,
   writeModelLaneGpu,
 } from './gpu/lane-gpu';
+import { writeLaneHostParams, type FreeHostGlobals } from './effects/free-particles';
 import { advanceLaneModel, createLaneModel, setLaneModel, type LaneModel } from './lane-model';
 import {
   filterLaneOverrides,
@@ -171,7 +172,12 @@ interface Lane {
   shared: Map<string, SharedUse>;
   /** The lane's world transform; outlives its LaneGpu (rebuild, GPU re-attach). */
   readonly model: LaneModel;
+  /** FU1: the last `setLaneHostParamsVfxLayer` values (null = never); a rebuild writes them again. */
+  host: LaneHostValues | null;
 }
+
+/** `FreeHostGlobals` with own arrays. */
+type LaneHostValues = { width: number; height: number; audio: Float32Array; midi: Float32Array };
 
 type LaneSource = { def: EffectDef; modules: CustomModules };
 
@@ -298,6 +304,7 @@ function createLane(
     liveRevision: null,
     error: null,
     model: createLaneModel(),
+    host: null,
   };
 }
 
@@ -372,6 +379,31 @@ export function setLaneModelVfxLayer(
 ): void {
   const l = laneVfxLayer(self, laneId);
   if (setLaneModel(l.model, matrix) && l.gpu) writeModelLaneGpu(l.gpu, l.model);
+}
+
+/**
+ * FU1: write what the host feeds lane `laneId` this frame (`resolution`, `audio[8]`, `midi[16]`)
+ * into the `host*` params of its custom modules. They are not live params (`isHostParam`): this is
+ * the only way to write them on a lane. No rebuild; the next step reads them. The values are copied
+ * and kept across a rebuild. Nothing for an effect without such params. Throws for an unknown lane.
+ */
+export function setLaneHostParamsVfxLayer(
+  self: VfxLayer,
+  laneId: string,
+  values: FreeHostGlobals,
+): void {
+  const l = laneVfxLayer(self, laneId);
+  const h = (l.host ??= {
+    width: 0,
+    height: 0,
+    audio: new Float32Array(8),
+    midi: new Float32Array(16),
+  });
+  h.width = values.width;
+  h.height = values.height;
+  for (let i = 0; i < h.audio.length; i++) h.audio[i] = values.audio?.[i] ?? 0;
+  for (let i = 0; i < h.midi.length; i++) h.midi[i] = values.midi?.[i] ?? 0;
+  writeLaneHostParams(l.ctl.effect, h);
 }
 
 /** Any lane awake (dispatching / drawing)? */
@@ -671,6 +703,7 @@ function discardBuildVfxLayer(l: Lane, lane: LaneGpu): void {
 function commitLaneVfxLayer(l: Lane, b: LaneBuild): void {
   l.source = b.source;
   l.ctl.effect = b.resolved.effect; // the object the built LaneGpu reads
+  if (l.host) writeLaneHostParams(l.ctl.effect, l.host);
   takeResolvedLane(
     l,
     b.overrides === l.overrides
