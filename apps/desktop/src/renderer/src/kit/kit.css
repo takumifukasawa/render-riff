@@ -272,6 +272,9 @@ textarea {
   cursor: pointer;
   text-align: left;
 }
+.rr-select[aria-invalid='true'] {
+  box-shadow: inset 0 0 0 var(--vj-border-w) var(--vj-state-danger-border);
+}
 .rr-select-label {
   flex: 1;
   min-width: 0;

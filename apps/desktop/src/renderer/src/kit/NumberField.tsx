@@ -43,6 +43,8 @@ export type NumberFieldProps = {
    */
   typed?: boolean;
   disabled?: boolean;
+  /** An error ring on the field box (states.md; the reason is the owner's aria-describedby / tip). */
+  invalid?: boolean;
   onDragStart: () => void;
   onDrag: (v: number) => void;
   onDragEnd: () => void;
@@ -105,6 +107,7 @@ export function NumberField(p: NumberFieldProps) {
           ...(p.unit ? { unit: p.unit } : {}),
         }}
         disabled={p.disabled}
+        invalid={p.invalid}
         typed={p.typed}
         valueText={p.valueText}
         onChange={(v) => {

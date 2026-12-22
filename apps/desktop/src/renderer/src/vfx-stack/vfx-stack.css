@@ -100,3 +100,64 @@
 .rr-vfx-module[data-drop='after'] > .rr-vfx-row {
   box-shadow: inset 0 calc(-1 * var(--vj-space-0)) 0 var(--vj-state-drop-ok);
 }
+
+/* G3-4b: a param row = kit FieldRow: label | field box | mode button. The field box is one
+   control height and the full width left of the mode column in every mode (value / bind /
+   expression) and state (invalid is the field's ring only); a param without the button keeps the
+   mode column empty. */
+.rr-vfx-params {
+  padding: 0 var(--vj-space-1) var(--vj-space-0) calc(var(--vj-control-h) + var(--vj-space-2));
+}
+.rr-vfx-param {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--vj-control-h);
+  align-items: center;
+  column-gap: var(--vj-space-0);
+  width: 100%;
+  min-width: 0;
+}
+.rr-vfx-param-box {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--vj-control-h);
+  min-width: 0;
+}
+.rr-vfx-param-box > * {
+  flex: 1;
+  min-width: 0;
+}
+.rr-vfx-param-mode {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--vj-control-h);
+}
+.rr-vfx-mode {
+  width: var(--vj-control-h);
+  font-variant-numeric: tabular-nums;
+}
+.rr-vfx-noparams {
+  padding: var(--vj-space-0) 0;
+}
+
+/* the bottom line: one control height plus its padding, always there */
+.rr-vfx-strip {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--vj-space-1);
+  box-sizing: border-box;
+  height: calc(var(--vj-control-h) + var(--vj-space-1));
+  padding: 0 var(--vj-space-2);
+  overflow: hidden;
+  white-space: nowrap;
+  border-top: var(--vj-border-w) solid var(--vj-panel-border);
+  border-bottom: 0;
+}
+.rr-vfx-strip-error {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  color: inherit;
+}

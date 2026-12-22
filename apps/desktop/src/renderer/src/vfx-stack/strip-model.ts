@@ -1,0 +1,119 @@
+/**
+ * The pure parts of the VFX panel's param rows and error strip (G3-4b; plan g3-vfx-stack-ui.md
+ * "ステージごとのレイアウト" param rows / Q-G32, "エラーの見せ方"): which errors land on which param
+ * field (with an expression's column), what the bottom strip shows, the mode Menu's items and a
+ * number field's step / precision. No React, no store.
+ */
+import type { VfxGetResult } from '../../../shared/api/methods-vfx';
+import type { MenuItem } from '../kit';
+import {
+  locateVfxError,
+  type LocatedVfxError,
+  type ParamMode,
+  type ParamRowModel,
+  type StackDoc,
+  type StackParamValue,
+} from './model';
+
+/** Every error the panel shows: the last edit's, the file's problems and a failed rebuild, once each. */
+export function stackErrorTexts(st: {
+  errors: readonly string[];
+  get: VfxGetResult | null;
+}): string[] {
+  const g = st.get;
+  return [
+    ...new Set([
+      ...st.errors,
+      ...(g?.problems ?? []),
+      ...(g?.build?.status === 'failed' ? g.build.errors : []),
+    ]),
+  ];
+}
+
+export type ParamErrors = { messages: string[]; column?: number };
+
+/** Errors that name a param: `<stage>.<id>.<param>` (the store's `paramKey`) -> messages (+ the first column). */
+export function placeParamErrors(
+  texts: readonly string[],
+  doc: StackDoc | null,
+): Map<string, ParamErrors> {
+  const out = new Map<string, ParamErrors>();
+  for (const text of texts) {
+    const at = locateVfxError(text, doc);
+    if (at.stage === undefined || at.moduleId === undefined || at.param === undefined) continue;
+    const key = `${at.stage}.${at.moduleId}.${at.param}`;
+    const e = out.get(key) ?? { messages: [] };
+    e.messages.push(at.message);
+    if (e.column === undefined && at.column !== undefined) e.column = at.column;
+    out.set(key, e);
+  }
+  return out;
+}
+
+export type ErrorStripModel = {
+  entries: LocatedVfxError[];
+  /** The entry shown (the chosen one, wrapped into range; 0 without entries). */
+  index: number;
+  /** The last rebuild failed: the file holds the edit, the output the previous version (Undo). */
+  buildFailed: boolean;
+  /** A message that is not one of the entries (a refused op, a lost request). */
+  notice: string | null;
+};
+
+/** The bottom strip: the chosen error (else the first) of all the panel's errors, and their count. */
+export function errorStrip(
+  st: {
+    errors: readonly string[];
+    notice: string | null;
+    get: VfxGetResult | null;
+    doc: StackDoc | null;
+  },
+  chosen: number,
+): ErrorStripModel {
+  const texts = stackErrorTexts(st);
+  const entries = texts.map((t) => locateVfxError(t, st.doc));
+  const n = entries.length;
+  return {
+    entries,
+    index: n === 0 ? 0 : ((chosen % n) + n) % n,
+    buildFailed: st.get?.build?.status === 'failed',
+    notice: st.notice !== null && !texts.includes(st.notice) ? st.notice : null,
+  };
+}
+
+const isBinding = (v: unknown): v is { bind: string } | { expr: string } =>
+  typeof v === 'object' && v !== null && ('bind' in v || 'expr' in v);
+
+/** The mode a field shows: a held (sent, not yet answered) value first, else the file's. */
+export function modeOfShown(p: ParamRowModel, held: StackParamValue | undefined): ParamMode {
+  if (held === undefined) return p.mode;
+  if (isBinding(held)) return 'bind' in held ? 'bind' : 'expr';
+  return 'value';
+}
+
+/** The glyph of the mode button (Q-G32 (a)). */
+export const MODE_GLYPH: Record<ParamMode, string> = { value: '#', bind: '⇄', expr: 'ƒ' };
+export const MODE_LABEL: Record<ParamMode, string> = {
+  value: 'Value',
+  bind: 'Bind',
+  expr: 'Expression',
+};
+
+/** The mode button's Menu: value / bind / expression, the current one marked. */
+export function paramModeItems(current: ParamMode, hasBinds: boolean): MenuItem[] {
+  return (['value', 'bind', 'expr'] as const).map((m) => ({
+    id: m,
+    label: `${MODE_GLYPH[m]}  ${MODE_LABEL[m]}`,
+    testId: `vfx-param-mode-${m}`,
+    ...(m === current ? { marks: '✓' } : {}),
+    ...(m === 'bind' && !hasBinds ? { enabled: false, reason: 'No binds available' } : {}),
+  }));
+}
+
+/** A float / int field's drag step and decimals: a range divides into 400 steps (the Inspector's rule). */
+export function numberFieldSpec(p: ParamRowModel): { step: number; precision: number } {
+  if (p.type === 'int') return { step: 0.1, precision: 0 };
+  if (p.min !== undefined && p.max !== undefined && p.max > p.min)
+    return { step: (p.max - p.min) / 400, precision: 3 };
+  return { step: 0.01, precision: 3 };
+}

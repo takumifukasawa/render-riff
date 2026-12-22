@@ -5,21 +5,38 @@
  * with Undo / Redo / Duplicate as… / Open file), the four stages as kit Sections, the module rows
  * (ModuleRow.tsx) with `[+]` on Initialize / Update, and the empty states (no output, a file that
  * does not validate, no effect). Every edit goes through the store (`applyVfxEdit` = one
- * `vfx.apply`); the param rows under a module are G3-4b's (`renderParams`).
+ * `vfx.apply`). G3-4b: the param rows under an open module (ParamRows.tsx, the `renderParams`
+ * slot's default) and the bottom error strip (VfxErrorStrip.tsx; pressing it shows the row).
  *
  * `VfxStackPanel` wires the page (store, effect list, scene, selection); `VfxStackView` draws from
  * props (the RTL tests).
  */
-import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type ReactNode,
+} from 'react';
 import type { VfxListEntry } from '../../../shared/api/methods-vfx';
 import { Button, Combobox, DropdownMenu, IconButton, Section, Select } from '../kit';
 import { entityItems } from '../hierarchy/hierarchy-state';
 import { useEditorScene } from '../scene/use-editor-scene';
 import { getAppSelection, setSelection, useSelection } from '../selection/selection';
 import { StartOutputButton } from '../ui/StartOutputButton';
-import { buildStackModel, type ModuleRowModel, type StackStage } from './model';
+import {
+  buildStackModel,
+  type LocatedVfxError,
+  type ModuleRowModel,
+  type StackStage,
+} from './model';
 import { connectVfxEffectList, refreshVfxEffectList, useVfxEffectList } from './effect-list';
 import { ModuleRow, type RowAction } from './ModuleRow';
+import { ParamRows } from './ParamRows';
+import { errorStrip, placeParamErrors, stackErrorTexts } from './strip-model';
+import { VfxErrorStrip } from './VfxErrorStrip';
 import { pageVfxEffectList, pageVfxStack, pageVfxStackDeps } from './page';
 import {
   addChoices,
@@ -57,9 +74,12 @@ export type VfxStackViewProps = {
   /** The scene entities running the shown effect. */
   users: readonly EffectUser[];
   onSelectEntity: (id: string) => void;
-  /** G3-4b: the param rows of an open module. */
+  /** The param rows of an open module (default: G3-4b's ParamRows). */
   renderParams?: (row: ModuleRowModel) => ReactNode;
 };
+
+/** G3-4b: the strip's way into Stages (which owns the open rows): show an error's row. */
+type GoTo = (go: (e: LocatedVfxError) => void) => void;
 
 type DragState = { stage: StackStage; id: string; from: number };
 type DropAt = { stage: StackStage; index: number };
@@ -125,9 +145,12 @@ function Header(p: VfxStackViewProps) {
   );
 }
 
-function Stages(p: VfxStackViewProps) {
+function Stages(p: VfxStackViewProps & { goTo: GoTo }) {
   const { s, st } = p;
   const doc = st.doc!;
+  const paramErrors = useMemo(() => placeParamErrors(stackErrorTexts(st), doc), [st, doc]);
+  const root = useRef<HTMLDivElement | null>(null);
+  const [target, setTarget] = useState<LocatedVfxError | null>(null);
   const model = useMemo(() => buildStackModel(doc, st.modules), [doc, st.modules]);
   const errors = useMemo(
     () =>
@@ -167,6 +190,43 @@ function Stages(p: VfxStackViewProps) {
     else edit(o.removeModule(doc, row.stage, row.id));
   };
   const keyOf = (r: ModuleRowModel) => `${r.stage}.${r.id}`;
+
+  // G3-4b: the strip's error -> open its stage and row, then (after that render) scroll to it,
+  // focus the param's field and select an expression's column (1-based: the character at it)
+  const register = p.goTo;
+  useEffect(() => {
+    register((e) => {
+      const { stage, moduleId: id } = e;
+      if (stage === undefined || id === undefined) return;
+      if (closed.has(stage)) setClosed(new Set([...closed].filter((x) => x !== stage)));
+      const k = `${stage}.${id}`;
+      if (e.param !== undefined && !open.has(k)) setOpen(new Set(open).add(k));
+      setTarget({ ...e });
+    });
+  });
+  useEffect(() => {
+    if (!target) return;
+    // compare datasets (ids are user text: no selector quoting)
+    const el = [
+      ...(root.current?.querySelectorAll<HTMLElement>('[data-testid="vfx-module"]') ?? []),
+    ].find((x) => x.dataset.stage === target.stage && x.dataset.id === target.moduleId);
+    if (!el) return;
+    const field =
+      target.param === undefined
+        ? null
+        : ([...el.querySelectorAll<HTMLElement>('[data-param]')].find(
+            (x) => x.dataset.param === target.param,
+          ) ?? null);
+    (field ?? el).scrollIntoView?.({ block: 'nearest' });
+    const control = field?.querySelector<HTMLElement>(
+      'input, [role="spinbutton"], [role="slider"], [role="switch"], button',
+    );
+    control?.focus();
+    if (control instanceof HTMLInputElement && target.column !== undefined) {
+      const at = Math.min(Math.max(target.column - 1, 0), control.value.length);
+      control.setSelectionRange(at, Math.min(at + 1, control.value.length));
+    }
+  }, [target]);
   const endDrag = () => {
     drag.current = null;
     setDropAt(null);
@@ -195,7 +255,7 @@ function Stages(p: VfxStackViewProps) {
   };
 
   return (
-    <div className="rr-vfx-stages" data-testid="vfx-stack-stages">
+    <div className="rr-vfx-stages" data-testid="vfx-stack-stages" ref={root}>
       {model.stages.map((stage) => {
         const title = STAGE_TITLE[stage.stage];
         const isOpen = !closed.has(stage.stage);
@@ -270,7 +330,11 @@ function Stages(p: VfxStackViewProps) {
                     onDragOver={(e, after) => dragOver(row, stage.minIndex, e, after)}
                     onDrop={drop}
                   >
-                    {p.renderParams?.(row)}
+                    {p.renderParams ? (
+                      p.renderParams(row)
+                    ) : (
+                      <ParamRows s={s} st={st} row={row} errors={paramErrors} />
+                    )}
                   </ModuleRow>
                 ))}
               </div>
@@ -295,7 +359,7 @@ function Stages(p: VfxStackViewProps) {
   );
 }
 
-function Body(p: VfxStackViewProps) {
+function Body(p: VfxStackViewProps & { goTo: GoTo }) {
   const st = p.st;
   switch (st.status) {
     case 'unlinked':
@@ -348,6 +412,13 @@ function Body(p: VfxStackViewProps) {
 }
 
 export function VfxStackView(p: VfxStackViewProps) {
+  const { s, st } = p;
+  const [chosen, setChosen] = useState(0);
+  const go = useRef<((e: LocatedVfxError) => void) | null>(null);
+  const goTo = useCallback<GoTo>((fn) => {
+    go.current = fn;
+  }, []);
+  const strip = useMemo(() => errorStrip(st, chosen), [st, chosen]);
   return (
     <div
       className="rr-vfx bg-vj-panel text-vj-panel-fg flex h-full min-h-0 flex-col text-xs"
@@ -357,8 +428,17 @@ export function VfxStackView(p: VfxStackViewProps) {
     >
       <Header {...p} />
       <div className="rr-vfx-body min-h-0 flex-1 overflow-auto">
-        <Body {...p} />
+        <Body {...p} goTo={goTo} />
       </div>
+      {st.status === 'ready' && (
+        <VfxErrorStrip
+          model={strip}
+          canUndo={!!st.get?.canUndo}
+          onGo={(e) => go.current?.(e)}
+          onNext={() => setChosen(strip.index + 1)}
+          onUndo={() => void undoVfxStack(s)}
+        />
+      )}
     </div>
   );
 }
