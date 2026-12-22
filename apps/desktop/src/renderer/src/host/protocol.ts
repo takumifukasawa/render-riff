@@ -16,7 +16,6 @@
  * (`host/surfaces.ts`), the capture debug view's canvases, the e2e / dev test hooks (one set per
  * window, live/test-hooks.ts).
  */
-import type { RemotePresetReply } from '../remote/preset';
 import type { FieldStats } from '@render-riff/field';
 import type { ParamDecl, ParamValue } from '@render-riff/params';
 import type { GraphCapture } from '@render-riff/render-graph';
@@ -740,6 +739,11 @@ export type ScriptValuesEvent = {
    */
   effective?: EffectiveValues;
 };
+
+/** F5-R1: what a Mac-side recall of a `remote.json` preset did (remote/preset.ts). */
+export type RemotePresetReply =
+  | { ok: true; name: string; written: string[]; warnings: string[] }
+  | { ok: false; message: string };
 
 /** F5-7: the iPhone remote's last input (the Remote panel's "Last input" and latency). */
 export type RemoteLastInput = {

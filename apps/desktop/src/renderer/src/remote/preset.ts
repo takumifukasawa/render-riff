@@ -11,9 +11,9 @@ import type { RemoteLayout } from '../../../shared/remote/layout';
 import { createRemoteExec, planRemotePreset, runRemotePlan } from './exec';
 import { buildRemoteSurface, type RemoteResolve } from './surface';
 
-export type RemotePresetReply =
-  | { ok: true; name: string; written: string[]; warnings: string[] }
-  | { ok: false; message: string };
+import type { RemotePresetReply } from '../host/protocol';
+
+export type { RemotePresetReply };
 
 /** The lookup the remote uses: the first registry that has the id. */
 export function resolveInRegistries(regs: readonly ParamRegistry[]): RemoteResolve {
