@@ -16,7 +16,12 @@ import {
   assertRecordingFile,
   assertStreamSettings,
 } from '../shared/ipc-validation';
-import { createCaptureHost, type CaptureHost, type CaptureUtilityHandle } from './capture-host';
+import {
+  captureUtilityArgs,
+  createCaptureHost,
+  type CaptureHost,
+  type CaptureUtilityHandle,
+} from './capture-host';
 import { installQuitFinalizer } from './capture-quit';
 import { guardedHandle, senderHasRole, trustedOrigins } from './ipc-guard';
 import { isTrustedSenderUrl } from '../shared/ipc-validation';
@@ -40,7 +45,7 @@ function forkCaptureUtility(): CaptureUtilityHandle {
   // The utility has no `app`; it gets the recordings directory as an argument.
   const child = utilityProcess.fork(
     join(import.meta.dirname, 'capture.js'),
-    [`--recordings-dir=${recordingsDir()}`],
+    captureUtilityArgs(recordingsDir(), process.env, app.isPackaged),
     { serviceName: 'render-riff-capture' },
   );
   return {

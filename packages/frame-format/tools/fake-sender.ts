@@ -5,6 +5,9 @@
 // (device clock = Mac clock + clockSkewMs), applies `config` (fps, rgb size/quality, personMask),
 // sends `status` once per second. Frame ids are one counter per sender ("device session"), so
 // they continue across reconnects. CLI: scripts/fake-sender.mjs.
+// F5-9a: speaks the remote-control kinds 9-12 like the iPhone app (`remote` below): sends
+// `remoteOpen` (and re-sends it on every new connection while open), sends `remoteInput`, and
+// records the `remoteSurface` / `remoteValues` the Mac sends back with their arrival time.
 import net from 'node:net';
 import Bonjour from 'bonjour-service';
 import {
@@ -14,6 +17,10 @@ import {
   encodeControlMessage,
   encodeFrameMessage,
   type ControlMessage,
+  type RemoteAction,
+  type RemoteSurfaceMessage,
+  type RemoteValuesMessage,
+  type RemoteWrite,
 } from '../src/index';
 import { makeSyntheticFrame, type SyntheticOptions } from './synthetic';
 
@@ -38,11 +45,47 @@ export interface FakeSenderOptions extends SyntheticOptions {
   clockSkewMs?: number;
   /** Start streaming without waiting for `start` (debugging with nc). Default false. */
   autoStart?: boolean;
+  /** The `link` the status messages report (the iPhone app reports `usb` over a cable). */
+  link?: 'wifi' | 'usb';
+  /** Open the remote screen from the start (`remoteOpen true` on every connection). */
+  remoteOpen?: boolean;
   log?: (line: string) => void;
+}
+
+/** A message from the Mac with its arrival time (unix ms on this machine's clock). */
+export interface FakeReceived<M> {
+  at: number;
+  message: M;
+}
+
+export interface FakeRemoteInput {
+  /** Default: the rev of the last surface received (0 before any). */
+  rev?: number;
+  writes?: RemoteWrite[];
+  press?: string[];
+  action?: RemoteAction;
+}
+
+/** The iPhone remote screen, faked (kinds 9-12). */
+export interface FakeRemote {
+  readonly open: boolean;
+  /** Opens / closes the remote screen: `remoteOpen` to every connection (and each new one). */
+  setOpen(open: boolean): void;
+  /** Sends one `remoteInput` to every connection; `seq` counts up per sender, `t` = device now. */
+  input(i: FakeRemoteInput): { seq: number; t: number; sentAt: number };
+  /** Every `remoteSurface` received, in order. */
+  readonly surfaces: readonly FakeReceived<RemoteSurfaceMessage>[];
+  /** Every `remoteValues` received, in order. */
+  readonly values: readonly FakeReceived<RemoteValuesMessage>[];
+  /** The rev of the last surface received, or null. */
+  readonly rev: number | null;
+  /** Resolves with the first `remoteValues` (already received or later) whose seq >= `seq`. */
+  waitAck(seq: number, timeoutMs?: number): Promise<FakeReceived<RemoteValuesMessage>>;
 }
 
 export interface FakeSender {
   readonly port: number;
+  readonly remote: FakeRemote;
   /** Frames written to sockets, total. */
   readonly framesSent: number;
   /** Frame ids generated so far (the last one), 0 before the first. */
@@ -86,6 +129,66 @@ export async function startFakeSender(opts: FakeSenderOptions = {}): Promise<Fak
     if (!c.sock.destroyed) c.sock.write(bytes);
   };
   const sendControl = (c: Client, m: ControlMessage) => send(c, encodeControlMessage(m));
+  const wallNow = () => performance.timeOrigin + performance.now();
+
+  // --- remote screen (F5-9a) ---
+  let remoteOpen = opts.remoteOpen ?? false;
+  let remoteSeq = 0;
+  const surfaces: FakeReceived<RemoteSurfaceMessage>[] = [];
+  const values: FakeReceived<RemoteValuesMessage>[] = [];
+  const ackWaiters = new Set<{
+    seq: number;
+    done: (v: FakeReceived<RemoteValuesMessage>) => void;
+  }>();
+  const remote: FakeRemote = {
+    get open() {
+      return remoteOpen;
+    },
+    setOpen(open) {
+      remoteOpen = open;
+      for (const c of clients) sendControl(c, { kind: 'remoteOpen', open });
+      log(`[fake-sender] remote ${open ? 'open' : 'closed'}`);
+    },
+    input(i) {
+      const seq = ++remoteSeq;
+      const t = deviceNow();
+      const m: ControlMessage = {
+        kind: 'remoteInput',
+        rev: i.rev ?? remote.rev ?? 0,
+        seq,
+        t,
+        writes: i.writes ?? [],
+        press: i.press ?? [],
+        ...(i.action ? { action: i.action } : {}),
+      };
+      for (const c of clients) sendControl(c, m);
+      return { seq, t, sentAt: wallNow() };
+    },
+    surfaces,
+    values,
+    get rev() {
+      return surfaces.at(-1)?.message.rev ?? null;
+    },
+    waitAck(seq, timeoutMs = 5000) {
+      const hit = values.find((v) => v.message.seq >= seq);
+      if (hit) return Promise.resolve(hit);
+      return new Promise((resolve, reject) => {
+        const w = {
+          seq,
+          done: (v: FakeReceived<RemoteValuesMessage>) => {
+            clearTimeout(timer);
+            ackWaiters.delete(w);
+            resolve(v);
+          },
+        };
+        const timer = setTimeout(() => {
+          ackWaiters.delete(w);
+          reject(new Error(`[fake-sender] no remoteValues with seq >= ${seq} in ${timeoutMs} ms`));
+        }, timeoutMs);
+        ackWaiters.add(w);
+      });
+    },
+  };
 
   const sendFrame = (c: Client, bytes: Uint8Array) => {
     if (c.sock.writableLength > MAX_BACKLOG_BYTES) {
@@ -131,7 +234,7 @@ export async function startFakeSender(opts: FakeSenderOptions = {}): Promise<Fak
           framesSent: c.sentOnThisConnection,
           framesDropped: c.framesDropped,
           personMaskSupported: true,
-          link: 'wifi',
+          link: opts.link ?? 'wifi',
         },
       });
     }
@@ -163,6 +266,16 @@ export async function startFakeSender(opts: FakeSenderOptions = {}): Promise<Fak
         synth.personMask = m.config.personMask;
         log(`[fake-sender] config fps=${fps} rgb=${synth.rgbWidth}x${synth.rgbHeight}`);
         return;
+      case 'remoteSurface':
+        surfaces.push({ at: wallNow(), message: m });
+        log(`[fake-sender] remote surface rev ${m.rev} part ${m.part + 1}/${m.parts}`);
+        return;
+      case 'remoteValues': {
+        const v = { at: wallNow(), message: m };
+        values.push(v);
+        for (const w of [...ackWaiters]) if (m.seq >= w.seq) w.done(v);
+        return;
+      }
       default:
         return;
     }
@@ -178,6 +291,8 @@ export async function startFakeSender(opts: FakeSenderOptions = {}): Promise<Fak
       framesDropped: 0,
     };
     clients.add(c);
+    // like the iPhone app: the open remote screen is announced again on every connection
+    if (remoteOpen) sendControl(c, { kind: 'remoteOpen', open: true });
     log(`[fake-sender] client ${sock.remoteAddress ?? '?'}:${sock.remotePort ?? '?'} connected`);
     const reader = createMessageReader({ maxPayloadBytes: 1024 * 1024 });
     sock.on('data', (chunk: Buffer) => {
@@ -214,6 +329,7 @@ export async function startFakeSender(opts: FakeSenderOptions = {}): Promise<Fak
 
   return {
     port,
+    remote,
     get framesSent() {
       return framesSent;
     },
