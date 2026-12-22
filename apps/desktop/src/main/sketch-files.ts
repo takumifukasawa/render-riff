@@ -80,6 +80,8 @@ export type SketchFiles = {
   readonly lastKnown: Map<string, string>;
   readonly watchers: Map<string, WatchEntry>;
   readonly writeQueue: Map<string, Promise<void>>;
+  /** G3-8: own writes started per file (a check compares it before and after its read). */
+  readonly writes: Map<string, number>;
   tmpSeq: number;
   readonly root: string;
   readonly debounceMs: number;
@@ -90,6 +92,7 @@ export function createSketchFiles(root: string, debounceMs = 100): SketchFiles {
     lastKnown: new Map<string, string>(),
     watchers: new Map<string, WatchEntry>(),
     writeQueue: new Map<string, Promise<void>>(),
+    writes: new Map<string, number>(),
     tmpSeq: 0,
     root,
     debounceMs,
@@ -170,6 +173,7 @@ export function saveSketchFiles(
   } catch (e) {
     return Promise.reject(e instanceof Error ? e : new Error(String(e)));
   }
+  self.writes.set(key, (self.writes.get(key) ?? 0) + 1);
   const prev = self.writeQueue.get(key) ?? Promise.resolve();
   const run = prev
     .catch(() => undefined)
@@ -246,14 +250,29 @@ export async function watchSketchFiles(
   };
 }
 
-async function checkSketchFiles(self: SketchFiles, name: string, file: string): Promise<void> {
+/**
+ * A watcher event's check: report the file when its text differs from lastKnown. G3-8: skipped while
+ * an own write of the file is queued or running, or when one started during the read: the read may
+ * land between the rename and the write's lastKnown update and see the own text as foreign (an
+ * effect file then got a "Changed outside the app" undo step). An outside edit that lands while an
+ * own write is in flight is not reported (the own write wins); the next watcher event checks again.
+ */
+export async function checkSketchFiles(
+  self: SketchFiles,
+  name: string,
+  file: string,
+): Promise<void> {
   const key = keySketchFiles(self, name, file);
+  const writing = () => self.writeQueue.has(key);
+  if (writing()) return;
+  const writes = self.writes.get(key) ?? 0;
   let text: string;
   try {
     text = await readCapped(self.root, fileSketchFiles(self, name, file), file);
   } catch {
     return; // mid-rename or deleted (or grown past the read cap: not pushed to the editor): wait for the next event
   }
+  if (writing() || (self.writes.get(key) ?? 0) !== writes) return;
   if (self.lastKnown.get(key) === text) return;
   self.lastKnown.set(key, text);
   const change: SketchChange = file === SKETCH_FILE ? { name, text } : { name, file, text };

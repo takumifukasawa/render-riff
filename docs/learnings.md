@@ -291,3 +291,7 @@ G2c (same day): the Engine's 1M `freeParticles` lane stepping in every stage-3 f
 ## 2026-12-22 Parallel implementers overwrite each other's `$TMPDIR` logs
 
 Worktrees on one machine share `$TMPDIR`. With a fixed name (`$TMPDIR/t.log`), one implementer read another task's vitest log (G3-0 read F5-3a's). Fix: log names carry the task id (`$TMPDIR/t-<ID>.log`, AGENTS.md project rules). If a log shows files the task never touched, look here first.
+
+## 2026-12-22 An own save reported as "Changed outside the app" (watcher check raced lastKnown)
+
+G3-8's e2e failed about 1 run in 4: a panel Mod+Z did nothing because the effect's newest undo step was "Changed outside the app" with the same text as the window's own save (console: `[vfx] vfx/<name>.vfx.json changed: 1 lane(s) rebuilt` right after an apply). main's watcher check (`main/sketch-files.ts` `checkSketchFiles`) read the file between the save's rename and its `lastKnown` update. Fix: the check is skipped while an own write of that file is queued / running or started during its read (`writes` counter). If an undo step "Changed outside the app" shows up after the app's own edits, look there first.
