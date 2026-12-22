@@ -35,7 +35,28 @@ describe('VFX HUD rows (G1d)', () => {
     expect(rows[0]!.state).toEqual({ throttle: 0.5, on: true });
   });
 
-  it("G2a-2: an entity's lane row has no function of its own (module errors show in the editor)", () => {
+  // G-R2 (plan f4-node-graph G1d, laneFunctionIds): a lane row shows the compile errors of the
+  // custom module files of the effect its entity runs (lane id = entity id, not the effect name)
+  it("an entity's lane row shows the errors of its effect's module functions", () => {
+    const values: Record<string, ParamValue> = { 'vfx.sparks.throttle': 0, 'field.enabled': true };
+    const src: VfxHudSources = {
+      stats: () => [
+        { ...lane('sparks'), effect: 'trails', functions: ['vfxModule.lift', 'vfxModule.drag'] },
+      ],
+      free: () =>
+        ({ sleeping: false, drawn: 0, count: 0, ms: null, timing: 'gpu' }) as ReturnType<
+          VfxHudSources['free']
+        >,
+      registry: { get: (id) => values[id], set: () => {} },
+      diagnostics: (fn) =>
+        fn === 'vfxModule.drag' ? [{ message: 'bad' }, { message: 'worse' }] : [],
+    };
+    const [row] = collectRows(src);
+    expect(row!.spec.id).toBe('sparks');
+    expect(row!.error).toEqual({ functionId: 'vfxModule.drag', count: 2, first: 'bad' });
+  });
+
+  it('a lane whose effect has no module files (or none known yet) has no error', () => {
     const values: Record<string, ParamValue> = { 'vfx.sparks.throttle': 0, 'field.enabled': true };
     const src: VfxHudSources = {
       stats: () => [{ ...lane('sparks'), effect: 'trails' }],
@@ -44,10 +65,9 @@ describe('VFX HUD rows (G1d)', () => {
           VfxHudSources['free']
         >,
       registry: { get: (id) => values[id], set: () => {} },
-      diagnostics: (fn) => (fn === 'vfx.trails.update' ? [{ message: 'bad' }] : []),
+      diagnostics: () => [{ message: 'not this lane' }],
     };
     const [row] = collectRows(src);
-    expect(row!.spec.functionId).toBeNull();
     expect(row!.error).toBeNull();
   });
 });

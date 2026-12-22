@@ -26,8 +26,7 @@ export interface LaneControlSpec {
   enabled: string | null;
   /**
    * The editable function whose compile errors belong to this lane. null for a VFX lane (G2a-2:
-   * its code is the custom module files of its effect, each its own function; their errors show
-   * in the editor and the Console).
+   * its code is the custom module files of its effect, each its own function: `laneFunctionIds`).
    */
   functionId: string | null;
 }
@@ -126,6 +125,19 @@ export function toggleLane(
     access(reg).set(spec.enabled!, !s.on);
   }
   return readLane(reg, spec);
+}
+
+/**
+ * G1d / G-R2: the functions whose compile errors the lane's HUD row shows: the lane's own (free
+ * particles, field), or for an entity's VFX lane the custom module files of the effect it runs
+ * (`functions` of its stats: lane id = entity id, so the effect is looked up through the lane,
+ * never by the lane id).
+ */
+export function laneFunctionIds(
+  spec: LaneControlSpec,
+  lane?: { functions?: readonly string[] } | null,
+): readonly string[] {
+  return spec.functionId !== null ? [spec.functionId] : (lane?.functions ?? []);
 }
 
 export interface FunctionError {

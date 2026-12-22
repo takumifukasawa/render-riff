@@ -14,6 +14,7 @@ import type { VfxLaneStats } from './vfx-layer';
 type FreeParticlesStats = Stage3Hud['free'];
 import {
   functionErrors,
+  laneFunctionIds,
   FIELD_LANE_ID,
   laneControlSpecs,
   readLane,
@@ -69,10 +70,19 @@ export function freeText(s: FreeParticlesStats): string {
 export function collectRows(src: VfxHudSources): Row[] {
   const lanes = src.stats();
   const specs = laneControlSpecs(lanes.map((l) => l.id));
-  const errs = functionErrors(
-    specs.flatMap((s) => (s.functionId === null ? [] : [s.functionId])),
-    src.diagnostics,
+  const fns = new Map(
+    specs.map(
+      (s) =>
+        [
+          s.id,
+          laneFunctionIds(
+            s,
+            lanes.find((l) => l.id === s.id),
+          ),
+        ] as const,
+    ),
   );
+  const errs = functionErrors([...new Set([...fns.values()].flat())], src.diagnostics);
   const free = src.free();
   // a lane whose params the tick does not carry yet (just added to the scene) gets its row on a
   // later tick; reading it now would throw and take the editor down
@@ -86,7 +96,11 @@ export function collectRows(src: VfxHudSources): Row[] {
       spec,
       state,
       text,
-      error: (spec.functionId !== null && errs.get(spec.functionId)) || null,
+      error:
+        fns
+          .get(spec.id)!
+          .map((id) => errs.get(id))
+          .find((e) => e !== undefined) ?? null,
     };
   });
 }
@@ -196,7 +210,7 @@ export function VfxHud({
           {r.error ? (
             <Tooltip text={r.error.first}>
               <div className="text-vj-state-danger-fg pl-8" data-testid={`vfx-error-${r.spec.id}`}>
-                {r.error.count} err in {r.spec.functionId}: {r.error.first}
+                {r.error.count} err in {r.error.functionId}: {r.error.first}
               </div>
             </Tooltip>
           ) : null}

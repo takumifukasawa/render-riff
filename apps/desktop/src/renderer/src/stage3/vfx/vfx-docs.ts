@@ -686,6 +686,12 @@ export function vfxDocsModuleFiles(self: VfxDocs | null): string[] {
   return [...out].sort();
 }
 
+/** G-R2: the custom module files (names in `vfx/`) effect `name` names, sorted ([] = none / unknown). */
+export function vfxDocModuleFilesOf(self: VfxDocs | null, name: string): string[] {
+  const d = self?.files.get(name);
+  return d?.history ? [...new Set(customModuleRefs(d.history.doc).map((r) => r.path))].sort() : [];
+}
+
 /**
  * G3-1a: the custom module files a document names, described as `vfx.blocks` describes a
  * built-in (`module` = the file name as the stack entry names it; one entry per file, from its

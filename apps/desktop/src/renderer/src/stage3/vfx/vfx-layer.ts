@@ -14,7 +14,12 @@ import {
 import { LEGACY_VFX_LANES } from '@render-riff/scene';
 
 export type AppVfxLayer = VfxLayer;
-export type VfxLaneStats = PackageLaneStats;
+/**
+ * A lane's HUD stats. `functions` (G-R2): the function ids of the custom module files of the
+ * effect the lane runs (`vfxModule.<name>`; the output's effect documents know them, the editor's
+ * HUD shows their compile errors on the lane's row). Absent = none known.
+ */
+export type VfxLaneStats = PackageLaneStats & { functions?: readonly string[] };
 
 import { editorLaneEffects } from '../../../../shared/lane-config';
 

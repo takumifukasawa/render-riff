@@ -15,6 +15,7 @@ import {
   redoVfxDoc,
   subscribeVfxDocs,
   undoVfxDoc,
+  vfxDocModuleFilesOf,
   vfxFileChanged,
   type VfxDocChange,
   type VfxLaneRebuild,
@@ -215,6 +216,10 @@ void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime)
       await loadVfxDocs(docs);
       expect(docs.files.get('mine')!.problems).toEqual([]);
       expect(docs.files.get('mine')!.modules.get('lift')?.compiled.ok).toBe(true);
+      // G-R2: the HUD's lane functions of the effect (an unknown effect has none)
+      expect(vfxDocModuleFilesOf(docs, 'mine')).toEqual(['lift.glsl']);
+      expect(vfxDocModuleFilesOf(docs, 'absent')).toEqual([]);
+      expect(vfxDocModuleFilesOf(null, 'mine')).toEqual([]);
       // the module file changed outside: the effect's lanes rebuild with it
       disk.set('lift.glsl', mod('2.0'));
       const r = await vfxFileChanged(docs, 'lift.glsl', mod('2.0'));
