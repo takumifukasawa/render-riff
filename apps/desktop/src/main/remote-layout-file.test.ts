@@ -1,6 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   createRemoteLayoutHost,
@@ -94,4 +95,50 @@ describe('createRemoteLayoutHost', () => {
     expect(seen).toEqual(['file:0', 'file:1']);
     host.dispose();
   }, 10000);
+});
+
+describe('createRemoteLayoutHost: the watcher (F5-R1 spec-7)', () => {
+  it('a watcher error makes a new watcher after rearmMs and reloads', async () => {
+    const made: EventEmitter[] = [];
+    const cbs: ((e: string, f: string | null) => void)[] = [];
+    const host = createRemoteLayoutHost({
+      root: () => root,
+      defaultSlots: SLOTS,
+      log: () => {},
+      rearmMs: 5,
+      watch: (_dir, cb) => {
+        const w = Object.assign(new EventEmitter(), { close: () => {} });
+        made.push(w);
+        cbs.push(cb as (e: string, f: string | null) => void);
+        return w as never;
+      },
+    });
+    await host.reload();
+    expect(made).toHaveLength(1);
+    await writeFile(join(root, 'remote.json'), okText('x.y'));
+    made[0]!.emit('error', new Error('EPERM'));
+    await new Promise((r) => setTimeout(r, 40));
+    expect(made).toHaveLength(2);
+    await host.reload();
+    expect(host.get().source).toBe('file');
+    host.dispose();
+  });
+
+  it('a watcher that cannot be made is tried again', async () => {
+    let tries = 0;
+    const host = createRemoteLayoutHost({
+      root: () => root,
+      defaultSlots: SLOTS,
+      log: () => {},
+      rearmMs: 5,
+      watch: () => {
+        tries++;
+        if (tries < 3) throw new Error('ENOENT');
+        return Object.assign(new EventEmitter(), { close: () => {} }) as never;
+      },
+    });
+    await new Promise((r) => setTimeout(r, 60));
+    expect(tries).toBe(3);
+    host.dispose();
+  });
 });

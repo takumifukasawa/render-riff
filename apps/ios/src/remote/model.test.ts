@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { RemoteParamInfo, RemoteSurfaceMessage } from '@render-riff/frame-format';
 import {
   ACTIONS,
+  FIXED_PRESS,
   MODE_TEXT,
+  fixedPresses,
   STALE_MS,
   UNSUPPORTED_MS,
   act,
@@ -297,5 +299,37 @@ describe('gestures and formatting', () => {
 describe('MODE_TEXT (F5-7)', () => {
   it('no reply from the Mac: tells to open Stage 3 there', () => {
     expect(MODE_TEXT.unsupported).toMatch(/open Stage 3/);
+  });
+});
+
+describe('fixed Play / Stop / Restart (F5-R1, A4)', () => {
+  const trig = (id: string): RemoteParamInfo => ({
+    id,
+    label: id,
+    type: 'trigger',
+    n: 0,
+    held: false,
+  });
+
+  it('lists the fixed triggers the surface has, in order, whatever the layout', () => {
+    expect(FIXED_PRESS.map((p) => p.id)).toEqual(['play.toggle', 'play.stop', 'scene.restart']);
+    let m = setLink(createRemoteModel(), true, 1000);
+    expect(fixedPresses(m.surface)).toEqual([]);
+    m = receive(
+      m,
+      surfaceMsg({ pages: [], params: [trig('scene.restart'), trig('play.toggle')] }),
+      1000,
+    );
+    expect(fixedPresses(m.surface).map((p) => [p.id, p.label])).toEqual([
+      ['play.toggle', 'Play'],
+      ['scene.restart', 'Restart'],
+    ]);
+  });
+
+  it('a fixed button sends a press like a layout button', () => {
+    let m = live();
+    m = press(m, 'play.toggle', 1001);
+    const [, msg] = takeInput(m, 1002, 0);
+    expect(msg?.press).toEqual(['play.toggle']);
   });
 });
