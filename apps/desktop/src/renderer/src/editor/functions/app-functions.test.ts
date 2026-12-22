@@ -120,6 +120,7 @@ describe('app editable functions', () => {
       history: createDocHistory({ doc: effect }),
       problems: [],
       modules: new Map(),
+      build: null,
     });
     // not a module id / no documents in this window: not handled here
     expect(await applyVfxModuleFunction('field.fieldUpdate', '', docs)).toBeNull();

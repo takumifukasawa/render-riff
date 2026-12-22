@@ -30,13 +30,57 @@ export type VfxListEntry = {
 
 export type VfxListResult = { snapshot: number; effects: VfxListEntry[] };
 
+/**
+ * G3-1a: a module as `vfx.blocks` describes it (`@render-riff/vfx` `VfxModuleInfo`, restated here
+ * because the shared API types are read by tools that do not build the vfx package).
+ */
+export type VfxApiModuleInfo = {
+  module: string;
+  stage: 'emitter' | 'initialize' | 'update' | 'render';
+  doc: string;
+  reads: readonly string[];
+  writes: readonly string[];
+  inputs: { name: string; type: string; optional: boolean }[];
+  outputs: { name: string; type: string }[];
+  params: {
+    name: string;
+    type: 'float' | 'int' | 'bool' | 'enum';
+    doc: string;
+    unit?: string;
+    default: number | boolean | string;
+    min?: number;
+    max?: number;
+    options?: readonly string[];
+    codegen?: true;
+  }[];
+  positionSource?: true;
+  kills?: true;
+  rejects?: true;
+};
+
+/** G3-1a: the last rebuild of an effect's lanes in this session (`vfx.get` `build`). */
+export type VfxBuildInfo = {
+  status: 'applied' | 'staged' | 'stored' | 'failed';
+  revision: number | null;
+  errors: string[];
+};
+
 export type VfxGetResult = {
   name: string;
   status: 'ok' | 'bad';
   effect?: unknown;
-  problems?: string[];
+  /** The file's problems (also with status ok: a module file it names broke since). */
+  problems: string[];
   lanes: string[];
   canUndo: boolean;
+  canRedo: boolean;
+  /** The label of the step vfx.undo / vfx.redo would move. */
+  undoLabel?: string;
+  redoLabel?: string;
+  /** Absent: no rebuild by an edit or a file change in this session yet. */
+  build?: VfxBuildInfo;
+  /** The custom module files (`<name>.glsl`) the effect names, described as vfx.blocks does. */
+  modules: VfxApiModuleInfo[];
 };
 
 export type VfxLaneResult =
@@ -52,6 +96,9 @@ export type VfxApplyApiResult = {
   warnings: string[];
   opCount: number;
 };
+
+/** `vfx.undo` / `vfx.redo`: an apply's answer without `opCount`. */
+export type VfxStepApiResult = Omit<VfxApplyApiResult, 'opCount'>;
 
 export type VfxCheckResult = { ok: boolean; errors: string[]; warnings: string[] };
 
@@ -81,30 +128,44 @@ const OPS = {
 const LANES = { type: 'array', items: { type: 'string' } } as const;
 const STRINGS = { type: 'array', items: { type: 'string' } } as const;
 
+const STEP_RESULT_PROPERTIES = {
+  status: { enum: ['applied', 'staged', 'stored', 'failed'] },
+  stage: { enum: ['validate', 'build'] },
+  revision: { type: ['integer', 'null'] },
+  lanes: {
+    type: 'array',
+    items: {
+      type: 'object',
+      required: ['lane', 'revision', 'status'],
+      properties: {
+        lane: { type: 'string' },
+        revision: { type: 'integer' },
+        status: { enum: ['applied', 'staged', 'stale', 'failed'] },
+        errors: STRINGS,
+      },
+    },
+  },
+  errors: STRINGS,
+  warnings: STRINGS,
+} as const;
+
 const APPLY_RESULT = {
   type: 'object',
   required: ['status', 'revision', 'lanes', 'errors', 'warnings', 'opCount'],
-  properties: {
-    status: { enum: ['applied', 'staged', 'stored', 'failed'] },
-    stage: { enum: ['validate', 'build'] },
-    revision: { type: ['integer', 'null'] },
-    lanes: {
-      type: 'array',
-      items: {
-        type: 'object',
-        required: ['lane', 'revision', 'status'],
-        properties: {
-          lane: { type: 'string' },
-          revision: { type: 'integer' },
-          status: { enum: ['applied', 'staged', 'stale', 'failed'] },
-          errors: STRINGS,
-        },
-      },
-    },
-    errors: STRINGS,
-    warnings: STRINGS,
-    opCount: { type: 'integer' },
-  },
+  properties: { ...STEP_RESULT_PROPERTIES, opCount: { type: 'integer' } },
+} as const;
+
+const STEP_RESULT = {
+  type: 'object',
+  required: ['status', 'revision', 'lanes', 'errors', 'warnings'],
+  properties: STEP_RESULT_PROPERTIES,
+} as const;
+
+const NAME_ONLY = {
+  type: 'object',
+  required: ['name'],
+  properties: { name: NAME },
+  additionalProperties: false,
 } as const;
 
 const FLOW =
@@ -142,7 +203,7 @@ export const VFX_API_METHODS: readonly ApiMethodSpec[] = [
     name: 'vfx.get',
     target: 'output',
     summary:
-      'One effect as JSON (the file; a built-in is copied into the project first): {schema, version, id, name, capacity, emitter [1], initialize [...], update [...], render [1]}; a module is {id, module, params?}. status bad = the file does not validate (problems; the lanes keep the last valid version). lanes = entities running it; canUndo = an edit of this session can be undone.' +
+      'One effect as JSON (the file; a built-in is copied into the project first): {schema, version, id, name, capacity, emitter [1], initialize [...], update [...], render [1]}; a module is {id, module, params?}. status bad = the file does not validate (problems; the lanes keep the last valid version); problems is also filled with status ok when a module file the effect names broke since. lanes = entities running it; canUndo / canRedo = vfx.undo / vfx.redo can move (undoLabel / redoLabel = the label of that step); build = the last rebuild of the lanes in this session {status applied / staged / stored / failed, revision, errors} (absent: none yet); modules = the custom module files (<name>.glsl) the effect names, described as vfx.blocks describes a module (module = the file name).' +
       FLOW,
     params: {
       type: 'object',
@@ -152,7 +213,7 @@ export const VFX_API_METHODS: readonly ApiMethodSpec[] = [
     },
     result: {
       type: 'object',
-      required: ['name', 'status', 'lanes', 'canUndo'],
+      required: ['name', 'status', 'problems', 'lanes', 'canUndo', 'canRedo', 'modules'],
       properties: {
         name: { type: 'string' },
         status: { enum: ['ok', 'bad'] },
@@ -160,6 +221,19 @@ export const VFX_API_METHODS: readonly ApiMethodSpec[] = [
         problems: STRINGS,
         lanes: LANES,
         canUndo: { type: 'boolean' },
+        canRedo: { type: 'boolean' },
+        undoLabel: { type: 'string' },
+        redoLabel: { type: 'string' },
+        build: {
+          type: 'object',
+          required: ['status', 'revision', 'errors'],
+          properties: {
+            status: { enum: ['applied', 'staged', 'stored', 'failed'] },
+            revision: { type: ['integer', 'null'] },
+            errors: STRINGS,
+          },
+        },
+        modules: { type: 'array', items: { type: 'object' } },
       },
     },
   },
@@ -167,12 +241,15 @@ export const VFX_API_METHODS: readonly ApiMethodSpec[] = [
     name: 'vfx.create',
     target: 'output',
     summary:
-      'Create vfx/<name>.vfx.json (name: [A-Za-z][A-Za-z0-9_]{0,31}; an existing effect or a built-in id is refused with invalid) as a copy of built-in `from` (default pointcloud; vfx.blocks lists the built-ins). Not undoable. Returns {name, effect}. It draws once a scene entity has a particles component {lane: <name>} (scene.apply) and the capture feeds its spawn source.' +
+      'Create vfx/<name>.vfx.json (name: [A-Za-z][A-Za-z0-9_]{0,31}; an existing effect or a built-in id is refused with invalid) as a copy of `from` (default pointcloud): a project effect (vfx.list; its module files are shared, not copied) or a built-in (vfx.blocks lists them). Not undoable. Returns {name, effect}. It draws once a scene entity has a particles component {lane: <name>} (scene.apply) and the capture feeds its spawn source.' +
       FLOW,
     params: {
       type: 'object',
       required: ['name'],
-      properties: { name: NAME, from: { type: 'string', minLength: 1 } },
+      properties: {
+        name: NAME,
+        from: { type: 'string', minLength: 1, description: 'A project effect or a built-in.' },
+      },
       additionalProperties: false,
     },
     result: {
@@ -203,6 +280,24 @@ export const VFX_API_METHODS: readonly ApiMethodSpec[] = [
       additionalProperties: false,
     },
     result: APPLY_RESULT,
+    timeoutMs: VFX_APPLY_TIMEOUT_MS,
+  },
+  {
+    name: 'vfx.undo',
+    target: 'output',
+    summary:
+      "Undo the newest step of an effect's history (vfx.apply edits and changes of the file from outside, this session; one history per effect, shared with the editor's VFX panel, so it may be another client's edit: vfx.get undoLabel names it). Written and rebuilt like an apply, same answer without opCount. A step whose result does not validate now (e.g. a module file it names broke since) answers {status: failed, stage: validate, errors} and the history stays. Nothing to undo: refused with invalid (vfx.get canUndo).",
+    params: NAME_ONLY,
+    result: STEP_RESULT,
+    timeoutMs: VFX_APPLY_TIMEOUT_MS,
+  },
+  {
+    name: 'vfx.redo',
+    target: 'output',
+    summary:
+      'Redo the newest undone step of an effect (vfx.get redoLabel); a new vfx.apply clears the redo steps. Same answers as vfx.undo; nothing to redo: refused with invalid (vfx.get canRedo).',
+    params: NAME_ONLY,
+    result: STEP_RESULT,
     timeoutMs: VFX_APPLY_TIMEOUT_MS,
   },
   {
