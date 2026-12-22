@@ -619,6 +619,16 @@
       ]
     },
     {
+      "name": "web player export",
+      "paths": [
+        "apps/player/**",
+        "apps/desktop/src/main/export/**",
+        "apps/desktop/src/shared/export/**",
+        "apps/desktop/src/renderer/src/export/**"
+      ],
+      "specs": ["export-web.spec.ts"]
+    },
+    {
       "name": "header / window chrome",
       "paths": [
         "apps/desktop/src/renderer/src/header/**",
