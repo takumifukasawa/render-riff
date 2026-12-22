@@ -62,10 +62,15 @@ export function rawClient(path: string): Promise<ApiClient> {
   });
 }
 
-/** Launch an app with the endpoint on, connect and say hello. `dir` holds its discovery file. */
-export async function launchApiApp() {
+/**
+ * Launch an app with the endpoint on, connect and say hello. `dir` holds its discovery file.
+ * `env`: more environment for the app (F6-9: `RENDER_RIFF_PLAYER_DIR`).
+ */
+export async function launchApiApp(opts: { env?: Record<string, string> } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'rr-e2e-api-'));
-  const app = await launchApp({ env: { RENDER_RIFF_API_ENDPOINT: '1', RENDER_RIFF_API: dir } });
+  const app = await launchApp({
+    env: { ...opts.env, RENDER_RIFF_API_ENDPOINT: '1', RENDER_RIFF_API: dir },
+  });
   const pid = app.hook.app.process().pid!;
   await expect.poll(() => readdirSync(dir), { timeout: 30_000 }).toContain(`${pid}.json`);
   const inst = JSON.parse(readFileSync(discoveryFile(dir, pid), 'utf8')) as ApiInstance;
