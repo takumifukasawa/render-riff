@@ -35,6 +35,7 @@ ui-lab の Look bar の preset「Chosen 2026-12-15」（`apps/ui-lab/src/look/lo
 - **操作の定義（修飾キー、ドラッグ、キーでの増減）は vernia-ui に揃え、食い違ったら vernia-ui を優先する**（ユーザー、2026-12-20）。見た目の値は上書きしてよく、vernia-ui に定義が無いところはガイドラインかこの文書で補う（[guidelines/README.md](guidelines/README.md)）。
 - これにより修飾キーは vernia-ui 0.1.0 の意味（Ctrl / Alt が最大 / 最小の刻み、Shift で今の速さに固定）にした（[guidelines/keys.md](guidelines/keys.md)）。ui-design-research.md の 2026-12-16 の決定ログ（Shift ×10 / Alt ×0.1、Control で倍率を固定）は置き換わった。
 - **VFX パネルの param の行は値 / bind / 式を `Segmented` でなく行の右端の固定幅のボタン + `Menu` で切り替える**（Q-G32 (a)、ユーザー 2026-12-22、決定 [0043](../decisions/0043-f4-effect-stacks.md)、`apps/desktop/src/renderer/src/vfx-stack/ParamRows.tsx`）。[guidelines/inputs.md](guidelines/inputs.md) の「2〜4 択は Segmented」の例外。理由: パネルは幅 280 px から使い、`Segmented` を並べると値の欄が 3 割狭くなる。
+- **VFX パネルの param の行の左端の列**: 塗った点は「選んだ entity の live 値が保存値と違う」、輪だけの点は「選んだ entity がこの param を上書きしている（ここを変えてもその entity には効かない）」。どちらも同じ場所・同じ大きさで、両方に当たるときは塗った点だけを出す。理由は tip に書く（`apps/desktop/src/renderer/src/vfx-stack/ParamRows.tsx`）。
 
 ## 見て確かめる場所
 

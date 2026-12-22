@@ -206,3 +206,51 @@ describe('CA0 (decision 0037 §2.2, §5.1): the Audio / Events leaf slots', () =
     expect(toolbarPick(taken, AUDIO_LEAF)).toBeNull();
   });
 });
+
+describe('VFX params of an entity (U11)', () => {
+  const particles = (id: string, name: string) => ({
+    id,
+    name,
+    parent: null,
+    components: [{ id: 'c', type: 'particles', data: { lane: 'free-particles' } }],
+  });
+  const m = trackPickerModel({
+    scene: {
+      version: 8,
+      entities: [particles('e-x1', 'Zed cloud'), particles('e-x2', 'Dust')],
+    } as unknown as Scene,
+    selectedIds: [],
+    asset: asset(),
+    params: [
+      dp('vfx.e-x1.throttle'),
+      dp('vfx.e-x1.out.slowR'),
+      dp('vfx.e-x1.out.slowG'),
+      dp('vfx.e-x2.throttle'),
+      dp('vfx.e-x9.throttle'),
+      dp('other.e-x1.a'),
+      dp('other.e-x1.b'),
+    ],
+    outputLinked: true,
+  });
+  const params = toolbarPickerNodes(m).find((n) => n.id === 'params')!.children!;
+  const vfx = params.find((n) => n.id === 'plevel:vfx')!.children!;
+  it('shows the name; group and leaf ids stay the raw ids', () => {
+    expect(vfx.map((n) => [n.id, n.label])).toEqual([
+      ['plevel:vfx/e-x1', 'Zed cloud'],
+      ['param:vfx.e-x2.throttle', 'Dust.throttle'],
+      ['param:vfx.e-x9.throttle', 'e-x9.throttle'],
+    ]);
+    expect(vfx[0]!.children!.map((n) => n.id)).toEqual([
+      'plevel:vfx/e-x1/out',
+      'param:vfx.e-x1.throttle',
+    ]);
+    // only under `vfx`
+    expect(params.map((n) => n.label)).toContain('other.e-x1');
+  });
+  it('is found by the name and by the id', () => {
+    const hit = (q: string) => filterTree(params, q).map((r) => r.id);
+    expect(hit('zed throttle')).toEqual(['param:vfx.e-x1.throttle']);
+    expect(hit('e-x2')).toEqual(['param:vfx.e-x2.throttle']);
+    expect(hit('vfx.e-x1.out.slowR')).toEqual(['param:vfx.e-x1.out.slowR']);
+  });
+});

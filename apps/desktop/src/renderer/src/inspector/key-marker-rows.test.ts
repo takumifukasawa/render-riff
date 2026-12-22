@@ -414,3 +414,14 @@ describe('Play (the clock running)', () => {
     expect(p.store.runs).toBe(runs);
   });
 });
+
+describe('second ids (FU3): the page source hears them', () => {
+  it('a param row finds the track on the second id once the output named it', () => {
+    const m = markerPage({ param: 'vfx.free-particles.throttle' });
+    const f = markerFieldOfParam('vfx.cube.throttle');
+    expect(keyMarkerView(m.store, f, 'cube')!.state).toBe('untracked');
+    m.page.aliases = new Map([['vfx.free-particles.throttle', 'vfx.cube.throttle']]);
+    m.notify();
+    expect(keyMarkerView(m.store, f, 'cube')!.state).toBe('keyed');
+  });
+});

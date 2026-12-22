@@ -13,11 +13,14 @@
  * The panel edits file values only (Q-G33 (a)). G3-7: when the selected entity's live value of a
  * param differs from the file's, a small dot fills the fixed column left of the field (`title`
  * "live: 2.30"; VI2: for an entity that overrides the param, from its override); its Menu's "Write live value to file" writes that value with one apply.
+ * U6: without that dot, a param the selected entity overrides has a hollow dot in the same column:
+ * the entity's own value wins, so an edit here does not show on it.
  */
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { DropdownMenu, FieldRow, NumberField, Select, TextField, Toggle } from '../kit';
 import type { VfxLiveLane } from '../host/protocol';
 import { authoredValue, liveDot, liveDotText, liveFileValue, sameLive } from './live';
+import { overridingValue, type ShownOverrides } from './panel-model';
 import type { ModuleRowModel, ParamMode, ParamRowModel, StackParamValue } from './model';
 import {
   applyVfxEdit,
@@ -49,6 +52,8 @@ export type ParamRowsProps = {
   errors: ReadonlyMap<string, ParamErrors>;
   /** G3-7: the selected entity's live values for the shown effect (null: none). */
   live?: VfxLiveLane | null;
+  /** U6: the selected entity's own values (a param it overrides ignores the effect's value). */
+  overrides?: ShownOverrides | null;
 };
 
 export function ParamRows(p: ParamRowsProps) {
@@ -65,6 +70,7 @@ export function ParamRows(p: ParamRowsProps) {
           param={param}
           errors={p.errors.get(paramKey(p.row.stage, p.row.id, param.name))}
           live={p.live ?? null}
+          overrides={p.overrides ?? null}
         />
       ))}
     </>
@@ -78,6 +84,7 @@ type FieldProps = {
   param: ParamRowModel;
   errors: ParamErrors | undefined;
   live: VfxLiveLane | null;
+  overrides: ShownOverrides | null;
 };
 
 const literalOf = (v: StackParamValue | undefined): number | boolean | string | undefined =>
@@ -107,7 +114,13 @@ function ParamField(f: FieldProps) {
   const check = st.exprCheck?.key === key && st.exprCheck.text === draft ? st.exprCheck : null;
   const messages = [...(f.errors?.messages ?? []), ...(check && !check.ok ? check.errors : [])];
   const invalid = messages.length > 0;
-  const tip = [param.doc, ...messages].filter(Boolean).join('\n') || undefined;
+  // U6: an edit here does not reach an entity that has its own value: say so on the row
+  const own = overridingValue(f.overrides, row.id, param);
+  const ownText =
+    own === null
+      ? null
+      : `${f.overrides!.name} has its own value ${String(own)}: it wins over the value here`;
+  const tip = [param.doc, ownText, ...messages].filter(Boolean).join('\n') || undefined;
   const described = invalid ? errId : undefined;
 
   const setMode = (next: ParamMode) => {
@@ -291,6 +304,15 @@ function ParamField(f: FieldProps) {
             >
               <span className="rr-vfx-live-dot" aria-hidden />
             </DropdownMenu>
+          )}
+          {dot === null && ownText !== null && (
+            // no Tooltip of its own: the row's tip, which has the text, opens over it
+            <span
+              className="rr-vfx-own-dot"
+              role="img"
+              aria-label={ownText}
+              data-testid="vfx-param-own"
+            />
           )}
         </span>
         <div className="rr-vfx-param-box" data-testid="vfx-param-box">

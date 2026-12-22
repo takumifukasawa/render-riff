@@ -20,6 +20,7 @@ import {
   type TimelineBindingSource,
 } from '@render-riff/timeline';
 import type { DeclaredParam } from '../host/protocol';
+import { laneNames } from '../vfx-stack/lane-names';
 import {
   componentAddresses,
   entityTrackChoices,
@@ -108,7 +109,7 @@ export type ParamPickLeaf = {
 };
 export type ParamPickLevel = {
   kind: 'level';
-  /** Stable unique key: the displayed path of the level (`vfx/free-particles`). */
+  /** Stable unique key: the id path of the level (`vfx/free-particles`), also when it shows a name. */
   key: string;
   label: string;
   children: ParamPickNode[];
@@ -122,11 +123,13 @@ const byName = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 /**
  * The keyable declared params as a tree split at `.` (0036 §4). A level with one child merges with
  * it (`camera.fov`); an id that is both a leaf and a prefix shows both side by side; siblings:
- * levels first (by name), then leaves in declared order.
+ * levels first (by name), then leaves in declared order. `names` (U11): entity id -> the name shown
+ * for it in `vfx.<entity id>.*`; keys and param ids keep the id.
  */
 export function paramPickTree(
   params: readonly DeclaredParam[],
   asset: TimelineAsset,
+  names: ReadonlyMap<string, string> = new Map(),
 ): ParamPickNode[] {
   // FU3: a param with a second id is offered once, and taken by a track on either id
   const aliasOf = new Map(params.flatMap((p) => (p.aliasOf ? [[p.id, p.aliasOf] as const] : [])));
@@ -161,23 +164,28 @@ export function paramPickTree(
       ...(taken ? { reason: TRACK_TAKEN_REASON } : {}),
     };
   };
-  const entries = (t: Trie): Entry[] => {
+  const entries = (t: Trie, ofVfx = false): Entry[] => {
     const out: Entry[] = [];
     for (const kid of t.kids.values()) {
+      const shown = (ofVfx && names.get(kid.name)) || kid.name;
       if (kid.leaf) out.push({ node: leafOf(kid.name, kid.leaf.p), order: kid.leaf.order });
       if (kid.kids.size > 0) {
-        const sub = entries(kid);
+        const sub = entries(kid, t === root && kid.name === 'vfx');
         if (sub.length === 1) {
           // a level with one child merges with it
           const only = sub[0]!;
-          const label = `${kid.name}.${only.node.label}`;
-          out.push({ node: { ...only.node, label }, order: only.order });
+          const label = `${shown}.${only.node.label}`;
+          const node =
+            only.node.kind === 'level'
+              ? { ...only.node, label, key: `${kid.name}.${only.node.key}` }
+              : { ...only.node, label };
+          out.push({ node, order: only.order });
         } else
           out.push({
             node: {
               kind: 'level',
               key: kid.name,
-              label: kid.name,
+              label: shown,
               children: sub.map((e) => e.node),
             },
             order: -1,
@@ -200,8 +208,8 @@ function withKeys(nodes: ParamPickNode[], prefix = ''): ParamPickNode[] {
       ? n
       : {
           ...n,
-          key: `${prefix}${n.label}`,
-          children: withKeys(n.children, `${prefix}${n.label}/`),
+          key: `${prefix}${n.key}`,
+          children: withKeys(n.children, `${prefix}${n.key}/`),
         },
   );
 }
@@ -257,7 +265,7 @@ export function trackPickerModel(input: TrackPickerInput): TrackPickerModel {
   let tree: ParamPickNode[] = [];
   if (input.params === null) status = input.outputLinked ? 'asking' : 'no-output';
   else {
-    tree = paramPickTree(input.params, input.asset);
+    tree = paramPickTree(input.params, input.asset, laneNames(input.scene));
     status = tree.length === 0 ? 'none' : 'ready';
   }
   return {

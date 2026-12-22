@@ -18,6 +18,7 @@ import {
 import {
   getVfxLive,
   liveTargetOf,
+  liveTargetOfEntity,
   type VfxLiveDeps,
   type VfxLiveStore,
   type VfxLiveTarget,
@@ -73,23 +74,19 @@ export function pageLiveTarget(): VfxLiveTarget | null {
   return liveTargetOf(getEditorScene()?.store.doc.scene, getSelection(getAppSelection()));
 }
 
-/**
- * G3-7: a view's live-value connection: shown = `panel` is shown in the dock; `accept` narrows the
- * selected entity's target (the VFX panel: only the effect it shows).
- */
-export function pageVfxLiveDeps(
-  panel: string,
-  accept: (t: VfxLiveTarget) => boolean = () => true,
-): VfxLiveDeps {
+/** The target of entity `id`, selected alone or not (the Inspector's rows show one entity). */
+export function pageLiveTargetOf(id: string): VfxLiveTarget | null {
+  return liveTargetOfEntity(getEditorScene()?.store.doc.scene, id);
+}
+
+/** G3-7: a view's live-value connection: shown = `panel` is shown in the dock. */
+export function pageVfxLiveDeps(panel: string, target: () => VfxLiveTarget | null): VfxLiveDeps {
   const stack = pageVfxStackDeps();
   return {
     isShown: () => panelPresence(panel) === 'shown',
     subscribeShown: subscribePanelPresence,
     subscribeHud: (cb) => subscribeLatest('hud.tick', () => cb(latestEvent('hud.tick'))),
-    target: () => {
-      const t = pageLiveTarget();
-      return t && accept(t) ? t : null;
-    },
+    target,
     subscribeChanged: stack.subscribeChanged,
     subscribeLink: stack.subscribeLink,
   };

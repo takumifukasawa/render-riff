@@ -687,3 +687,76 @@ describe('LS2c: the marker and keyFieldOps in a clip with loop / speed', () => {
     expect(del.keys).toEqual(['mv/c1/transform.t:0@400', 'mv/c1/transform.t:1@400']);
   });
 });
+
+describe('second ids of a param (FU3 `aliasOf`): one track, one marker', () => {
+  const OWN = 'vfx.cloud.throttle';
+  const OLD = 'vfx.free-particles.throttle';
+  const aliases = new Map([[OLD, OWN]]);
+  const withTrack = (param: string): TimelineAsset => {
+    const a = gestureAsset();
+    const t = a.tracks.find((x) => x.id === 'p1') as ParamTrack;
+    a.tracks = [{ ...t, param }];
+    return a;
+  };
+  const start = (a: TimelineAsset) => (a.tracks[0] as ParamTrack).clips[0]!.start;
+
+  it('a track on the second id is the track of the param', () => {
+    const a = withTrack(OLD);
+    const at = (x?: ReadonlyMap<string, string>) =>
+      stateAt(a, paramField(OWN), start(a), OK_ENV, x ? { aliases: x } : {});
+    expect(at().state).toBe('untracked');
+    expect(at(aliases).state).not.toBe('untracked');
+    expect(at(aliases).blocked).toBeNull();
+    // a row that asks by the second id finds a track on the param's own id
+    const own = withTrack(OWN);
+    expect(stateAt(own, paramField(OLD), start(own), OK_ENV, { aliases }).state).not.toBe(
+      'untracked',
+    );
+  });
+
+  it('a click keys and removes on that track: no second track', () => {
+    const a = withTrack(OLD);
+    const tick = start(a) + 5 * TPF;
+    const op = (asset: TimelineAsset, action: 'add' | 'remove') =>
+      keyFieldOps({
+        index: indexInput({ asset, aliases }),
+        field: paramField(OWN),
+        tick,
+        action,
+        shown: 0.5,
+      });
+    const add = op(a, 'add');
+    if (!add.ok) throw new Error(add.problem);
+    expect(add.trackId).toBe('p1');
+    const keyed = applyValid(a, add.ops);
+    expect(keyed.tracks.map((t) => (t as ParamTrack).param)).toEqual([OLD]);
+    expect(stateAt(keyed, paramField(OWN), tick, OK_ENV, { aliases }).state).toBe('keyed');
+    const remove = op(keyed, 'remove');
+    if (!remove.ok) throw new Error(remove.problem);
+    expect(remove.keys.map((k) => k.trackId)).toEqual(['p1']);
+  });
+
+  it('a later director holding the second id blocks the marker', () => {
+    const other: RecordDirector = {
+      id: 'd2',
+      enabled: true,
+      file: 'other',
+      asset: withTrack(OLD),
+      resolver,
+    };
+    const me: RecordDirector = { ...other, id: 'd1', file: 'main', asset: gestureAsset() };
+    const m = stateAt(gestureAsset(), paramField(OWN), 0, OK_ENV, {
+      aliases,
+      directors: [me, other],
+    });
+    expect(m.blocked?.reason).toBe('later-director');
+  });
+
+  it('new second ids (the first entity changed) rebuild the index of the same document', () => {
+    const a = withTrack(OLD);
+    const f = paramField('vfx.other.throttle');
+    expect(stateAt(a, f, start(a), OK_ENV, { aliases }).state).toBe('untracked');
+    const moved = new Map([[OLD, 'vfx.other.throttle']]);
+    expect(stateAt(a, f, start(a), OK_ENV, { aliases: moved }).state).not.toBe('untracked');
+  });
+});

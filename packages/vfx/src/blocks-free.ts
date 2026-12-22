@@ -11,9 +11,8 @@
  *   kernel takes the slot before calling it, and R416 / `particles.reset` re-seed in place with
  *   it, so slot i always restarts at spawn i (what `particles.reset` and the e2e compare with).
  * - `OutputFreePoint` (render, VI4): the look of the Engine's own draw (free/render.ts) on an
- *   ordinary lane, so a copy of `freeParticles` looks like the original. The Engine's lane does not
- *   draw with it: it keeps free/render.ts and ignores every param of this module (its look is
- *   `vfx.free-particles` pointSize / opacity / world.*).
+ *   lane: what draws `freeParticles` and its copies in Stage 3. Only the stage-1 view does not use
+ *   it: the Engine draws its own particles there with free/render.ts (1 px points, no params).
  */
 import { srgbToLinear } from '@render-riff/gpu-pass';
 import type { BlockDef, ParamDef } from './blocks';
@@ -49,7 +48,9 @@ const FREE_SPAWN: BlockDef = {
   params: [
     {
       name: 'seed',
-      doc: 'Seed of the spawn rule (stage 1: 1).',
+      doc:
+        'Seed of the spawn rule (stage 1: 1). Read when a particle spawns: running particles keep ' +
+        'their places until they are reset (command particles.reset, or Stage 3 opened again).',
       type: 'int',
       default: FREE_LAYOUT.particleSeed,
       min: 0,
@@ -98,8 +99,8 @@ const OUTPUT_FREE_POINT: BlockDef = {
     'Camera-facing quad of pointSize px per particle, additive (no depth write), colour from speed: ' +
     'mix(slow, fast, clamp(speed * 0.6, 0, 1)) * 0.08 * opacity * emissive * particle.color.rgb ' +
     '(particle alpha is not used). The free-particles look. Only the particles whose slot is below ' +
-    'capacity * Throttle^2 are drawn (all at Throttle 1). The built-in free-particles lane draws ' +
-    'with its own shader and ignores these params (its look: vfx.free-particles pointSize, opacity).',
+    'capacity * Throttle^2 are drawn (all at Throttle 1). Draws the free particles in Stage 3; the ' +
+    'stage-1 view has its own shader and ignores these params.',
   reads: ['particle.position', 'particle.velocity', 'particle.color'],
   writes: [],
   inputs: [],

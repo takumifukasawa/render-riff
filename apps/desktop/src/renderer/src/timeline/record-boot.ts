@@ -16,7 +16,7 @@
 import { appendConsoleLog, getConsoleLog } from '../console/console-log';
 import { clientTransport } from '../commands/timeline-commands';
 import { onEngineLink } from '../host/editor-boot';
-import { getEngineClient, latestEvent } from '../host/engine-client';
+import { getEngineClient, latestEvent, subscribeLatest } from '../host/engine-client';
 import { scriptFieldsOf } from '../scripts/script-overrides';
 import { appSceneRegistry } from '../scene/app-registry';
 import { getEditorScene } from '../scene/scene-boot';
@@ -27,6 +27,7 @@ import { panelPresence, subscribePanelPresence } from '../shell/panel-presence';
 import { getTimelinePanel } from './commands-panel';
 import { subscribeTimelineDocs, timelineDocBanner } from './docs';
 import { getTimelineDocs } from './docs-boot';
+import { followParamAliases, getParamAliases } from './param-aliases';
 import { setTimelinePreview } from './preview-boot';
 import { bootRecordNotice } from './record-notice';
 import { cancelRecordGesture, createRecorder, setAppRecorder } from './record-session';
@@ -72,6 +73,7 @@ export function bootRecord(): void {
     syncSeq: () => getEditorScene()?.sync?.seq ?? null,
     primary: () => getSelection(selection).find((x) => x.kind === 'entity')?.id ?? null,
     docs: getTimelineDocs,
+    aliases: () => getParamAliases().map,
     scriptFields: (id) => scriptFieldsOf(latestEvent('script.overrides'), id),
     registry: appSceneRegistry,
     log: (message) =>
@@ -95,6 +97,12 @@ export function bootRecord(): void {
     // the clock started / the director went away: a gesture in progress ends now
     if (rec.active && recordSuspension(state, env))
       cancelRecordGesture(rec, `Record is suspended: ${recordSuspension(state, env)}`);
+  });
+  followParamAliases(getParamAliases(), {
+    request: () => client.request('params.declared', {}).then((r) => r.params),
+    hud: () => latestEvent('hud.tick')?.stage3 ?? null,
+    subscribeHud: (cb) => subscribeLatest('hud.tick', cb),
+    subscribeChanged: (cb) => client.on('vfx.changed', cb),
   });
   client.on('script.values', (v) => {
     rec.values = v;

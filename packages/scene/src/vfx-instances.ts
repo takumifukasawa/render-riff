@@ -82,14 +82,9 @@ export function vfxOverrideWriteProblem(
   keys: readonly string[],
 ): string | null {
   if (item.type !== PARTICLES || (keys[0] !== 'params' && keys[0] !== 'throttle')) return null;
-  const free = item.data['lane'] === FREE_PARTICLES_LANE;
   const param =
-    keys[0] === 'throttle'
-      ? 'throttle'
-      : free
-        ? '<param>'
-        : `${keys[1] ?? '<module>'}.${keys[2] ?? '<param>'}`;
-  return `scripts and timelines cannot write a VFX override; drive the live param vfx.${free ? FREE_PARTICLES_LANE : entity}.${param} instead`;
+    keys[0] === 'throttle' ? 'throttle' : `${keys[1] ?? '<module>'}.${keys[2] ?? '<param>'}`;
+  return `scripts and timelines cannot write a VFX override; drive the live param vfx.${entity}.${param} instead`;
 }
 
 function particlesDataOf(e: unknown): Record<string, unknown> | null {

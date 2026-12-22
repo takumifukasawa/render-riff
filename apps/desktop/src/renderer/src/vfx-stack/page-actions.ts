@@ -3,6 +3,7 @@
  * the sketch file API, the scene and selection, the Project panel's reveal). The logic is in
  * effect-actions.ts; this file only reaches the page.
  */
+import { laneOfEffectId } from '@render-riff/features';
 import { PANEL_IDS } from '../../../shared/panels';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
@@ -87,7 +88,7 @@ export function pageVfxPanelActions(s: VfxStackStore): VfxPanelActions {
       duplicateVfxEffect(s, name, (from, to) => {
         const store = getEditorScene()?.store;
         const at = laneToRetarget(store?.doc.scene, getSelection(getAppSelection()), from);
-        if (store && at) setEntityValue(store, at.id, at.path, to, 'Set effect');
+        if (store && at) setEntityValue(store, at.id, at.path, laneOfEffectId(to), 'Set effect');
       }),
     openFile: (name) => revealEffectFile(window.api?.project?.files?.reveal, name),
   };

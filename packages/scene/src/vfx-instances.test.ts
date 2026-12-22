@@ -17,6 +17,7 @@ import {
   rewriteVfxParamIds,
   serializeSceneFile,
   vfxInstancesOf,
+  vfxOverrideWriteProblem,
   writeOverride,
   type OverridePath,
   type Scene,
@@ -259,5 +260,23 @@ describe('free-particles entities as lanes (FU1)', () => {
       id: 'vfx.a.throttle',
       changed: true,
     });
+  });
+});
+
+describe('vfxOverrideWriteProblem: the live param it names (U9)', () => {
+  const item = (lane: string) => ({ type: 'particles', data: { lane } });
+  it('is the one of that entity, for free-particles entities too', () => {
+    for (const lane of ['sparks', 'free-particles']) {
+      expect(vfxOverrideWriteProblem('e2', item(lane), ['params', 'out', 'slowR'])).toContain(
+        'drive the live param vfx.e2.out.slowR instead',
+      );
+      expect(vfxOverrideWriteProblem('e2', item(lane), ['throttle'])).toContain(
+        'vfx.e2.throttle instead',
+      );
+      expect(vfxOverrideWriteProblem('e2', item(lane), ['params'])).toContain(
+        'vfx.e2.<module>.<param> instead',
+      );
+    }
+    expect(vfxOverrideWriteProblem('e2', item('free-particles'), ['lane'])).toBeNull();
   });
 });

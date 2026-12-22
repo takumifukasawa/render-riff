@@ -1,3 +1,4 @@
+import { FREE_PARTICLES_VFX } from './effects/free-particles';
 import { describe, expect, it } from 'vitest';
 import {
   checkEffectDoc,
@@ -66,6 +67,29 @@ describe('G1c effect api', () => {
     expect(w).toHaveLength(2);
     expect(w[0]).toMatch(/^MIDI slot 0: vfx\.a\.life\.min names no param of lane a/);
     expect(w[1]).toMatch(/^timeline show: vfx\.b\.life\.max/);
+  });
+
+  it('dangling bindings: vfx.free-particles.pointSize / .opacity follow the render module (U10)', () => {
+    const def = clone(FREE_PARTICLES_VFX);
+    def.update = []; // the acceleration module file has no part in it
+    const bindings = ['throttle', 'pointSize', 'opacity', 'world.scale'].map((p) => ({
+      source: 'MIDI',
+      id: `vfx.free-particles.${p}`,
+    }));
+    const without = clone(def);
+    without.render = [{ id: 'out', module: 'OutputPoint' }];
+    // entity lanes, or the Engine's own lane while Stage 3 is closed
+    for (const lanes of [['e1', 'e2'], ['free-particles']]) {
+      expect(danglingVfxBindings(lanes, def, bindings)).toEqual([]);
+      const w = danglingVfxBindings(lanes, without, bindings);
+      expect(w.map((x) => x.split(' names')[0])).toEqual([
+        'MIDI: vfx.free-particles.pointSize',
+        'MIDI: vfx.free-particles.opacity',
+      ]);
+      expect(w[0]).toContain('OutputFreePoint');
+    }
+    // another effect does not own these ids
+    expect(danglingVfxBindings(['e1'], effectTemplate('mine'), bindings)).toEqual([]);
   });
 
   it('vfxBlocksInfo lists modules, attributes, params with units / ranges, and the constraints', () => {

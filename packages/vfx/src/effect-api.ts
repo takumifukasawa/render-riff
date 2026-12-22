@@ -5,6 +5,7 @@
  * a GPU, so `vfx.check` never touches the running output. `vfxBlocksInfo` is the machine-readable
  * catalogue of modules, attributes, params and the stack constraints.
  */
+import { FREE_PARTICLES_LANE_ID } from '@render-riff/features';
 import {
   BLOCKS,
   PARTICLE_MEMBERS,
@@ -16,7 +17,7 @@ import {
 import { generateLaneShaders } from './codegen';
 import type { CustomModules } from './custom-module';
 import { BUILTIN_EFFECTS } from './effects';
-import { FREE_PARTICLES_VFX } from './effects/free-particles';
+import { FREE_PARTICLES_VFX, freeLookParamId } from './effects/free-particles';
 import { FREE_PARTICLES_EFFECT_ID, PROJECT_SEEDED_EFFECT_IDS } from './effects/project-seeds';
 import {
   EFFECT_FILE_SUFFIX,
@@ -93,6 +94,10 @@ export type VfxBinding = { source: string; id: string };
 /**
  * The bindings that name a param of lane `lanes[i]` that effect `def` does not have (a module
  * removed or renamed): one warning per binding, `<source>: <id> names no param of ...`.
+ *
+ * The free particles also have second ids, `vfx.free-particles.pointSize` / `.opacity` (FU3): they
+ * need the render module `OutputFreePoint`, whatever the lanes are called. `.world.*` are not the
+ * effect's params.
  */
 export function danglingVfxBindings(
   lanes: readonly string[],
@@ -103,10 +108,24 @@ export function danglingVfxBindings(
 ): string[] {
   const ids = new Set(effectParamIds(def, modules));
   const out: string[] = [];
+  const second = (id: string): boolean =>
+    def.id === FREE_PARTICLES_EFFECT_ID &&
+    id.startsWith(`${laneParamsId(FREE_PARTICLES_LANE_ID)}.`);
+  if (lanes.length > 0)
+    for (const b of bindings) {
+      if (!second(b.id)) continue;
+      const to = freeLookParamId(b.id, FREE_PARTICLES_LANE_ID, def);
+      if (to === b.id) continue; // throttle, world.*: there whatever the effect has
+      if (to !== null && ids.has(to.slice(laneParamsId(FREE_PARTICLES_LANE_ID).length + 1)))
+        continue;
+      out.push(
+        `${b.source}: ${b.id} names no param of effect ${def.id}; the binding does nothing until the render module OutputFreePoint with that live param is back`,
+      );
+    }
   for (const lane of lanes) {
     const prefix = `${laneParamsId(lane)}.`;
     for (const b of bindings) {
-      if (!b.id.startsWith(prefix)) continue;
+      if (!b.id.startsWith(prefix) || second(b.id)) continue;
       const rel = b.id.slice(prefix.length);
       if (ids.has(rel)) continue;
       out.push(

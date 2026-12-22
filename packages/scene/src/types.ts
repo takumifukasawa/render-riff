@@ -124,8 +124,9 @@ export interface GridData {
   enabled: boolean;
 }
 /**
- * `particles`: a VFX lane (v1 `vfxLane`). `lane` = a lane of the vfx lane config or
- * `free-particles` (the stage-1 particles drawn in the stage-3 views, SC02).
+ * `particles`: a VFX lane (v1 `vfxLane`). `lane` = the effect file it runs (`vfx/<lane>.vfx.json`),
+ * or `free-particles` = the effect `freeParticles`. Every enabled entity runs particles of its own
+ * while Stage 3 is open, placed by its Transform.
  */
 export interface ParticlesData {
   lane: string;

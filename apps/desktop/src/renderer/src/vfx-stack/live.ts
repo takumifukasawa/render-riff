@@ -2,8 +2,8 @@
  * G3-7 (plan g3-vfx-stack-ui "エンティティごとの値とエフェクトファイル", Q-G33 (a)): the live
  * values of the selected particles entity, fetched from the output (`vfx.live {name}`) for the VFX
  * panel's dots and the Inspector's live rows. Like the Render Graph panel (render-graph-view
- * store.ts `connectRenderGraph`): a connection asks only while its view is shown AND a particles
- * entity is selected, once at once and then on every 2nd `hud.tick` (4 Hz -> 2 Hz). The panel and
+ * store.ts `connectRenderGraph`): a connection asks only while its view is shown AND it has a target
+ * (the panel: the one selected particles entity; the Inspector: the entity whose rows it shows), once at once and then on every 2nd `hud.tick` (4 Hz -> 2 Hz). The panel and
  * the Inspector share one store: the tick counter follows the HUD event (not the connection) and
  * one request per effect is in flight, so two shown views do not double the requests.
  *
@@ -111,17 +111,25 @@ export function clearAllVfxLive(s: VfxLiveStore): void {
 /** What a view shows live values for: a selected particles entity and the effect it runs. */
 export type VfxLiveTarget = { entity: string; name: string };
 
+/** Entity `id`, when it has a particles component with a lane; else null. */
+export function liveTargetOfEntity(
+  scene: Scene | null | undefined,
+  id: string,
+): VfxLiveTarget | null {
+  const e = scene?.entities.find((x) => x.id === id);
+  const lane = e?.components.find((c) => c.type === 'particles')?.data['lane'];
+  return e && typeof lane === 'string' && lane !== ''
+    ? { entity: e.id, name: effectIdOfLane(lane) }
+    : null;
+}
+
 /** The one selected entity, when it has a particles component with a lane; else null. */
 export function liveTargetOf(
   scene: Scene | null | undefined,
   selected: readonly { kind: string; id: string }[],
 ): VfxLiveTarget | null {
-  if (!scene || selected.length !== 1 || selected[0]!.kind !== 'entity') return null;
-  const e = scene.entities.find((x) => x.id === selected[0]!.id);
-  const lane = e?.components.find((c) => c.type === 'particles')?.data['lane'];
-  return e && typeof lane === 'string' && lane !== ''
-    ? { entity: e.id, name: effectIdOfLane(lane) }
-    : null;
+  if (selected.length !== 1 || selected[0]!.kind !== 'entity') return null;
+  return liveTargetOfEntity(scene, selected[0]!.id);
 }
 
 /** What `connectVfxLive` needs of the page. */

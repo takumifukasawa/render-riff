@@ -109,6 +109,8 @@ export type KeyMarkerDeps = {
   scene: () => Scene | null;
   /** D2: the primary (first) selected entity id. */
   primary: () => string | null;
+  /** U2: the second ids of params (absent: none). */
+  aliases?: () => ReadonlyMap<string, string>;
   /** Everything the frame reads besides `read`'s own inputs notifies through this. */
   subscribe: (cb: () => void) => () => void;
 };
@@ -276,6 +278,7 @@ export function createKeyMarkerSource(deps: KeyMarkerDeps): KeyMarkerSource {
           resolver,
           entity,
           directors: directorsOf(cache, scene, docs),
+          ...(deps.aliases ? { aliases: deps.aliases() } : {}),
         }
       : null;
     const index = input ? fieldTrackIndex(input) : null;
@@ -318,6 +321,7 @@ export function createKeyMarkerSource(deps: KeyMarkerDeps): KeyMarkerSource {
       shown?.director?.component,
       view?.director,
       env?.linked(),
+      deps.aliases?.(),
     ];
   };
   return {

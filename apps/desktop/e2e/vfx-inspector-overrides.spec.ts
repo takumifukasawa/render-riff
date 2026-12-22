@@ -6,8 +6,12 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Scene } from '@render-riff/scene';
+import { createTimelineAsset, serializeTimelineFile } from '@render-riff/timeline';
+import type { TimelineAsset } from '@render-riff/timeline';
+import { testEntity } from '../../../packages/scene/src/test-builders';
 import { legacyVfxLaneEntity } from '../../../packages/scene/src/vfx-instances';
 import type { SceneApplyResult } from '../src/shared/api/methods-document';
+import type { TimelineGetResult } from '../src/shared/api/methods-timeline';
 import type { ParamsListResult } from '../src/shared/api/methods-params';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook';
@@ -15,7 +19,7 @@ import type {} from '../src/renderer/src/stage3/vfx/dev';
 import { launchApiApp } from './api-client';
 import { expect, test } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
-import { menuShowPanel, toLayout } from './ui';
+import { activateTab, menuShowPanel, toLayout } from './ui';
 
 const EFFECT = {
   schema: 'render-riff.vfx-effect',
@@ -138,6 +142,190 @@ test('two entities on one effect: a colour dragged in the Inspector is saved on 
     const written = JSON.parse(readFileSync(file, 'utf8')) as typeof EFFECT;
     expect(written.initialize[1]!.params).toMatchObject({ r: saved });
     expect(await app.hook.diagnostics()).toEqual([]);
+  } finally {
+    client.socket.destroy();
+    await app.close();
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(sketchRoot, { recursive: true, force: true });
+  }
+});
+
+/** Copy a screenshot to `$RENDER_RIFF_FR2_SHOTS/<name>` when that folder is given. */
+function keepShot(shot: string, name: string): void {
+  const dir = process.env.RENDER_RIFF_FR2_SHOTS;
+  if (!dir) return;
+  mkdirSync(dir, { recursive: true });
+  copyFileSync(shot, join(dir, name));
+}
+
+// FR2: what the editor says about two `free-particles` entities: why there are no live values, live
+// values with both selected (U1), the key marker on a track that names the second id (U2), the VFX
+// panel's mark on an overridden param (U6) and the names in the HUD (U11).
+test('two free-particles entities: reasons, live rows with both selected, the old track, the panel mark, HUD names', async () => {
+  test.setTimeout(240_000);
+  const sketchRoot = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-fr2-sk-')));
+  const NAME = 'fr2';
+  const OLD = 'vfx.free-particles.throttle';
+  const asset = createTimelineAsset(96_000);
+  asset.tracks = [
+    {
+      id: 'old',
+      kind: 'param',
+      param: OLD,
+      clips: [
+        {
+          id: 'c',
+          start: 0,
+          duration: 48_000,
+          curves: [
+            {
+              keys: [
+                { tick: 0, value: 0.2, interpolation: 'linear' as const },
+                { tick: 24_000, value: 0.4, interpolation: 'linear' as const },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ];
+  mkdirSync(join(sketchRoot, 'timelines'), { recursive: true });
+  writeFileSync(
+    join(sketchRoot, 'timelines', `${NAME}.timeline.json`),
+    serializeTimelineFile(asset),
+  );
+  const { app, client, dir } = await launchApiApp({ sketchRoot });
+  try {
+    const { editor, page } = app.hook;
+    await toLayout(editor, 'production');
+    const dust = legacyVfxLaneEntity('e-x7k2m9q4zt', 'free-particles', 'Dust');
+    dust.components[0]!.data['params'] = { out: { slowR: 0.5 } };
+    await client.result<SceneApplyResult>('scene.apply', {
+      ops: [
+        {
+          op: 'add',
+          entities: [
+            dust,
+            testEntity({
+              id: 'fr2-director',
+              name: 'Director',
+              components: [
+                {
+                  id: 'dir',
+                  type: 'timelineDirector',
+                  data: { timeline: NAME, playOnAwake: false, wrap: 'hold' },
+                },
+              ],
+            }),
+          ],
+        },
+      ],
+      label: 'two clouds',
+    });
+    const enable = (on: boolean) =>
+      client.result<SceneApplyResult>('scene.apply', {
+        ops: [
+          {
+            op: 'set',
+            id: dust.id,
+            path: ['components', 'c-particles', 'data', 'enabled'],
+            value: on,
+          },
+        ],
+        label: 'enabled',
+      });
+
+    // U5: the reason, not only "Not running"
+    await menuShowPanel(app.hook, 'inspector');
+    await menuShowPanel(app.hook, 'hierarchy');
+    const dustRow = editor.getByTestId(`hierarchy-row-${dust.id}`);
+    await dustRow.click();
+    const why = editor.getByTestId('inspector-particles-live-why');
+    await expect(why).toHaveText('Not running: Stage 3 is closed', { timeout: 30_000 });
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
+    const field = (id: string, param: string) =>
+      editor.getByTestId(`param-vfx-${id}-${param}-slider`);
+    await expect(field(dust.id, 'out-slowR')).toHaveAttribute('aria-valuenow', '0.5', {
+      timeout: 60_000,
+    });
+    await enable(false);
+    await expect(why).toHaveText('Not running: entity is off', { timeout: 20_000 });
+    keepShot(await shotOf('fr2-inspector-off.png'), 'fr2-inspector-off.png');
+    await enable(true);
+    await expect(field(dust.id, 'out-slowR')).toBeVisible({ timeout: 60_000 });
+
+    // U1: Particles, then Dust added to the selection: the rows shown follow the live values
+    await editor.getByTestId('hierarchy-row-particles').click();
+    await dustRow.click({ modifiers: ['ControlOrMeta'] });
+    const shown = editor.locator('[data-testid$="-out-opacity-slider"]');
+    await expect(shown).toHaveCount(1, { timeout: 30_000 });
+    const entity = /^param-vfx-(.*)-out-opacity/.exec(
+      (await shown.getAttribute('data-testid'))!,
+    )![1]!;
+    for (const v of [2, 3]) {
+      await page.evaluate(
+        ([id, value]) =>
+          window.__renderRiffVfx!.setParam(id as string, 'out.opacity', value as number),
+        [entity, v],
+      );
+      await expect(shown).toHaveAttribute('aria-valuenow', String(v), { timeout: 10_000 });
+    }
+
+    // U2: the track on the second id is this param's track: keyed at 0, the click removes that key
+    await editor.getByTestId('hierarchy-row-particles').click();
+    await client.result('commands.run', { id: 'panel.show', args: { id: 'timeline' } });
+    const marker = editor.getByTestId('param-key-vfx-particles-throttle');
+    await expect(marker).toHaveAttribute('data-state', 'keyed', { timeout: 60_000 });
+    keepShot(await shotOf('fr2-inspector.png'), 'fr2-inspector.png');
+    await marker.click();
+    await expect(marker).not.toHaveAttribute('data-state', 'keyed', { timeout: 10_000 });
+    const file = await client.result<TimelineGetResult>('timeline.get', { name: NAME });
+    if (file.status !== 'ok') throw new Error(file.status);
+    const tracks = (file.timeline as TimelineAsset).tracks;
+    expect(tracks).toHaveLength(1);
+    expect(tracks[0]).toMatchObject({ kind: 'param', param: OLD });
+    expect(JSON.stringify(tracks[0])).toContain('24000');
+
+    // U6: the VFX panel marks the param Dust overrides, in the fixed column (no box moves)
+    await menuShowPanel(app.hook, 'vfx-stack');
+    await editor.getByTestId('hierarchy-row-particles').click();
+    const panel = editor.locator('[data-slot="vfx-stack"]');
+    const out = panel.locator('[data-testid="vfx-module"][data-id="out"]');
+    await out.getByTestId('vfx-module-open').click({ timeout: 30_000 });
+    const slowR = out.locator('.rr-vfx-param[data-param="slowR"]');
+    await slowR.scrollIntoViewIfNeeded();
+    await expect(slowR.getByTestId('vfx-param-own')).toHaveCount(0);
+    const before = await slowR.getByTestId('vfx-param-box').boundingBox();
+    await dustRow.click();
+    const own = slowR.getByTestId('vfx-param-own');
+    await expect(own).toHaveAttribute('aria-label', /^Dust has its own value 0\.5/);
+    const after = await slowR.getByTestId('vfx-param-box').boundingBox();
+    expect([after!.x, after!.width, after!.height]).toEqual([
+      before!.x,
+      before!.width,
+      before!.height,
+    ]);
+    await own.hover();
+    const tip = editor.getByRole('tooltip');
+    await expect(tip).toHaveCount(1); // the row's; the mark has none of its own on top of it
+    await expect(tip).toContainText('Dust has its own value 0.5');
+    keepShot(await shotOf('fr2-panel.png'), 'fr2-panel.png');
+
+    // U11: the HUD names the entities; the row ids stay
+    await activateTab(editor, 'Stage 3');
+    await expect(editor.getByTestId(`vfx-row-${dust.id}`)).toContainText('Dust');
+    await expect(editor.getByTestId('vfx-row-free-particles')).toContainText('Particles');
+    keepShot(await shotOf('fr2-hud.png'), 'fr2-hud.png');
+    expect(await app.hook.diagnostics()).toEqual([]);
+
+    async function shotOf(name: string): Promise<string> {
+      const path = test.info().outputPath(name);
+      await editor.screenshot({ path });
+      return path;
+    }
   } finally {
     client.socket.destroy();
     await app.close();

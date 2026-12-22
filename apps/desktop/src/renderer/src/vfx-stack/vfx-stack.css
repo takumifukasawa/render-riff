@@ -170,6 +170,14 @@
   border-radius: 50%;
   background: var(--vj-state-warn-border);
 }
+/* U6: the selected entity has its own value (same place and size as the live dot) */
+.rr-vfx-own-dot {
+  box-sizing: border-box;
+  width: calc(var(--vj-space-1) + var(--vj-space-0));
+  height: calc(var(--vj-space-1) + var(--vj-space-0));
+  border: var(--vj-border-w) solid var(--vj-panel-fg-muted);
+  border-radius: 50%;
+}
 .rr-vfx-mode {
   width: var(--vj-control-h);
   font-variant-numeric: tabular-nums;
