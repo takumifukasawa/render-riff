@@ -146,6 +146,37 @@ describe('MessageReader', () => {
     expect(() => pushMessageReader(r, h)).toThrow(/message-too-large|>/);
   });
 
+  it('passes frames over and under the control cap whole, also right after a skipped remote message (FX-SW)', () => {
+    const bigPayload = new Uint8Array(64 * 1024 + 100).map((_, i) => i & 0xff);
+    const smallPayload = new Uint8Array(1000).map((_, i) => (i * 7) & 0xff);
+    const parts = [
+      encodeMessage(MessageKind.frame, bigPayload),
+      encodeMessage(MessageKind.frame, smallPayload),
+      encodeMessage(MessageKind.remoteValues, new Uint8Array(64 * 1024 + 1).fill(3)),
+      encodeMessage(MessageKind.frame, bigPayload),
+      encodeMessage(MessageKind.frame, smallPayload),
+    ];
+    const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    parts.reduce((at, p) => (all.set(p, at), at + p.length), 0);
+    for (const step of [1, 13, 4096, 70000, all.length]) {
+      const r = createMessageReader();
+      const out = [];
+      for (let i = 0; i < all.length; i += step)
+        out.push(...pushMessageReader(r, all.subarray(i, i + step)));
+      expect(out.map((m) => [m.kind, m.payload.length, m.oversize ?? null])).toEqual([
+        [MessageKind.frame, bigPayload.length, null],
+        [MessageKind.frame, smallPayload.length, null],
+        [MessageKind.remoteValues, 0, 64 * 1024 + 1],
+        [MessageKind.frame, bigPayload.length, null],
+        [MessageKind.frame, smallPayload.length, null],
+      ]);
+      expect(Array.from(out[0]!.payload)).toEqual(Array.from(bigPayload));
+      expect(Array.from(out[3]!.payload)).toEqual(Array.from(bigPayload));
+      expect(Array.from(out[4]!.payload)).toEqual(Array.from(smallPayload));
+      expect(messageReaderBufferedBytes(r)).toBe(0);
+    }
+  });
+
   it('numbers the remote kinds 9..12', () => {
     expect([
       MessageKind.remoteOpen,
