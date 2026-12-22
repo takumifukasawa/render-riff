@@ -9,6 +9,7 @@ import {
   getParam,
   holdParam,
   registerParamSet,
+  reschemaParamSet,
   resolveParam,
   setParamAny,
   writeHeldParam,
@@ -17,10 +18,10 @@ import {
 } from '@render-riff/params';
 import { createVfxPreview, endVfxPreview, previewVfx, type VfxPreviewDeps } from './vfx-preview';
 
-const laneSet = (lane: string) =>
+const laneSet = (lane: string, k = 1) =>
   createParamSet(
     defineParams(`vfx.${lane}`, [
-      { id: 'drag.k', label: 'k', type: 'float', default: 1, min: 0, max: 4, midi: true },
+      { id: 'drag.k', label: 'k', type: 'float', default: k, min: 0, max: 4, midi: true },
       { id: 'drag.m', label: 'm', type: 'float', default: 1, min: 0, max: 4, midi: true },
     ]),
   );
@@ -34,14 +35,16 @@ function setup(lanes: Record<string, string[]>) {
       sets.set(id, s);
       registerParamSet(reg, s);
     }
+  const overridden = new Set<string>();
   let r: ParamRegistry | null = reg;
   const deps: VfxPreviewDeps = {
     lanesOf: (name) => lanes[name] ?? [],
     resolve: (id) => (r ? resolveParam(r, id) : null),
+    overrides: (lane, param) => overridden.has(`${lane}.${param}`),
   };
   const k = (lane: string) => getParam(sets.get(lane)!, 'drag.k');
   const m = (lane: string) => getParam(sets.get(lane)!, 'drag.m');
-  return { deps, sets, k, m, closeView: () => (r = null) };
+  return { deps, sets, k, m, overridden, closeView: () => (r = null) };
 }
 
 const drag = (value: number) => ({ name: 'fx', module: 'drag', param: 'k', value });
@@ -142,6 +145,54 @@ describe('G3-1b vfx.preview / vfx.previewEnd', () => {
     endVfxPreview(p, s.deps, 'fx', true);
     expect(set.holds.get('drag.k')!.base).toBe(1);
     expect(s.k('a')).toBe(0.5);
+  });
+
+  it('VI1c: an effect-wide preview skips the lanes that override the param, not their others', () => {
+    const s = setup({ fx: ['a', 'b'] });
+    s.overridden.add('a.drag.k');
+    const p = createVfxPreview();
+    expect(previewVfx(p, s.deps, drag(3))).toBe(1);
+    expect([s.k('a'), s.k('b')]).toEqual([1, 3]);
+    expect(previewVfx(p, s.deps, { ...drag(2), param: 'm' })).toBe(2);
+    expect(endVfxPreview(p, s.deps, 'fx', true)).toBe(3);
+    expect([s.k('a'), s.k('b'), s.m('a')]).toEqual([1, 1, 1]);
+  });
+
+  it('VI1c: a preview of one lane writes only it, overridden or not, and restores its live value', () => {
+    const s = setup({ fx: ['a', 'b'] });
+    s.overridden.add('a.drag.k');
+    setParamAny(s.sets.get('a')!, 'drag.k', 1.5);
+    const p = createVfxPreview();
+    expect(previewVfx(p, s.deps, { ...drag(3), lane: 'a' })).toBe(1);
+    expect(previewVfx(p, s.deps, { ...drag(2), lane: 'b' })).toBe(1);
+    expect([s.k('a'), s.k('b')]).toEqual([3, 2]);
+    expect(previewVfx(p, s.deps, { ...drag(3), lane: 'other' })).toBe(0);
+    expect(endVfxPreview(p, s.deps, 'fx', true, { lane: 'a' })).toBe(1);
+    expect([s.k('a'), s.k('b')]).toEqual([1.5, 2]);
+    expect(endVfxPreview(p, s.deps, 'fx', true, { lane: 'b' })).toBe(1);
+    expect(s.k('b')).toBe(1);
+  });
+
+  it('VI1c: the kept values of a lane and of an effect-wide preview never mix', () => {
+    const s = setup({ fx: ['a', 'b'] });
+    const p = createVfxPreview();
+    previewVfx(p, s.deps, drag(3));
+    previewVfx(p, s.deps, { ...drag(2), lane: 'a' });
+    expect(endVfxPreview(p, s.deps, 'fx', true, { lane: 'a' })).toBe(1);
+    expect([s.k('a'), s.k('b')]).toEqual([3, 3]);
+    expect(endVfxPreview(p, s.deps, 'fx', true)).toBe(2);
+    expect([s.k('a'), s.k('b')]).toEqual([1, 1]);
+    expect(p.kept.size).toBe(0);
+  });
+
+  it('VI1c: the default changed during the drag (undo of an override): restore = the new default', () => {
+    const s = setup({ fx: ['a'] });
+    const p = createVfxPreview();
+    previewVfx(p, s.deps, { ...drag(3), lane: 'a' });
+    reschemaParamSet(s.sets.get('a')!, laneSet('a', 2).schema);
+    previewVfx(p, s.deps, { ...drag(3.5), lane: 'a' });
+    expect(endVfxPreview(p, s.deps, 'fx', true, { lane: 'a' })).toBe(1);
+    expect(s.k('a')).toBe(2);
   });
 
   it('a value the param refuses writes nothing and keeps nothing', () => {

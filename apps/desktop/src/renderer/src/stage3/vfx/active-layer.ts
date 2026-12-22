@@ -12,6 +12,7 @@ import {
   rebuildStateVfxLayer,
   type CustomModules,
   type EffectDef,
+  type VfxRebuildResult,
 } from '@render-riff/vfx';
 import type { VfxLaneRebuild } from './vfx-docs';
 import { effectDiffersFromBuiltin } from './lane-effects';
@@ -22,6 +23,37 @@ let layer: AppVfxLayer | null = null;
 /** G0d: per effect, the definition read from the project's `vfx/<id>.vfx.json` (+ its modules). */
 const effects = new Map<string, { def: EffectDef; modules: CustomModules }>();
 const effectListeners = new Set<(effectId: string) => void>();
+/** VI1c: per lane, its latest rebuild (`revision`: staged, live once the lane runs it). */
+const builds = new Map<string, { done: boolean; revision: number | null }>();
+
+/** `rebuildLaneVfxLayer`, remembered until the lane runs the result (`laneSettled`). */
+async function buildLane(
+  target: AppVfxLayer,
+  laneId: string,
+  def: EffectDef,
+  modules: CustomModules,
+): Promise<VfxRebuildResult> {
+  const b: { done: boolean; revision: number | null } = { done: false, revision: null };
+  builds.set(laneId, b);
+  try {
+    const r = await rebuildLaneVfxLayer(target, laneId, def, { modules });
+    if (r.status === 'staged') b.revision = r.revision;
+    return r;
+  } finally {
+    b.done = true;
+  }
+}
+
+/** VI1c: no rebuild of lane `laneId` is being built or waiting for its frame. */
+export function laneSettled(laneId: string): boolean {
+  const b = builds.get(laneId);
+  if (!layer || !b) return true;
+  if (!b.done) return false;
+  if (b.revision !== null && (rebuildStateVfxLayer(layer, laneId).revision ?? -1) < b.revision)
+    return false;
+  builds.delete(laneId);
+  return true;
+}
 
 /**
  * Run lane `laneId` on the project's effect file when it differs from the built-in the lane was
@@ -34,7 +66,7 @@ function applyEffectToLane(
   modules: CustomModules,
 ): void {
   if (!effectDiffersFromBuiltin(def)) return;
-  void rebuildLaneVfxLayer(target, laneId, def, { modules }).then((r) => {
+  void buildLane(target, laneId, def, modules).then((r) => {
     if (r.status === 'failed')
       console.warn(
         `[vfx] vfx/${def.id}.vfx.json (lane ${laneId}): ${r.errors.join('; ')} (the lane keeps running)`,
@@ -84,6 +116,7 @@ export function onLaneEffectSeeded(f: (effectId: string) => void): () => void {
 
 /** G1d: lane `laneId` (effect `effectId`) was added to the running layer: hand it the file. */
 export function laneAddedVfx(laneId: string, effectId: string): void {
+  builds.delete(laneId); // a build of the lane that had this id before
   if (!layer) return;
   const e = effects.get(effectId);
   if (e && BUILTIN_EFFECTS.has(effectId)) applyEffectToLane(layer, laneId, e.def, e.modules);
@@ -92,6 +125,14 @@ export function laneAddedVfx(laneId: string, effectId: string): void {
 /** G1c: the lanes (entity ids) of the running layer that run effect `effectId` ([]: no layer). */
 export function effectLaneIds(effectId: string): string[] {
   return layer ? lanesOfEffectVfxLayer(layer, effectId) : [];
+}
+
+/**
+ * VI1c: lane `laneId` runs with its entity's own value for param `param` (`<module id>.<param>`)
+ * instead of the effect file's. An override that does not fit the effect does not count.
+ */
+export function laneOverridesParam(laneId: string, param: string): boolean {
+  return layer?.lanes.find((l) => l.ctl.id === laneId)?.filtered.applied.has(param) ?? false;
 }
 
 /** Resolves true once lane `id` runs `revision` (false: timed out, or the lane went away). */
@@ -135,7 +176,7 @@ export async function rebuildEffectLanes(
   const out = target
     ? await Promise.all(
         lanesOfEffectVfxLayer(target, effectId).map(async (id): Promise<VfxLaneRebuild> => {
-          const r = await rebuildLaneVfxLayer(target, id, def, { modules });
+          const r = await buildLane(target, id, def, modules);
           if (r.status === 'failed')
             return { lane: id, revision: r.revision, status: 'failed', errors: r.errors };
           if (r.status === 'stale') return { lane: id, revision: r.revision, status: 'stale' };
@@ -171,6 +212,7 @@ export function whenEffectLanesLive(
 /** Publish (or retract with null) the running layer; known effect files are handed to it. */
 export function setActiveVfxLayer(next: AppVfxLayer | null): void {
   layer = next;
+  builds.clear();
   if (!next) return;
   for (const [id, e] of effects) applyEffect(next, id, e);
 }
@@ -178,6 +220,7 @@ export function setActiveVfxLayer(next: AppVfxLayer | null): void {
 /** Test seam: forget everything. */
 export function resetActiveVfxLayer(): void {
   layer = null;
+  builds.clear();
   effects.clear();
   effectListeners.clear();
 }

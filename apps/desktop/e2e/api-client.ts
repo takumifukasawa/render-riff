@@ -65,13 +65,14 @@ export function rawClient(path: string): Promise<ApiClient> {
 /**
  * Launch an app with the endpoint on, connect and say hello. `dir` holds its discovery file.
  * `env`: more environment for the app (F6-9: `RENDER_RIFF_PLAYER_DIR`).
+ * `userData` / `sketchRoot`: as `launchApp` (VI1c: the same project again after a restart).
  */
 export async function launchApiApp(
-  opts: { env?: Record<string, string>; sketchRoot?: string } = {},
+  opts: { env?: Record<string, string>; userData?: string; sketchRoot?: string } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'rr-e2e-api-'));
   const app = await launchApp({
-    ...(opts.sketchRoot ? { sketchRoot: opts.sketchRoot } : {}),
+    ...opts,
     env: { ...opts.env, RENDER_RIFF_API_ENDPOINT: '1', RENDER_RIFF_API: dir },
   });
   const pid = app.hook.app.process().pid!;

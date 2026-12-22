@@ -74,6 +74,7 @@ import {
   effectDefForLane,
   effectModulesForLane,
   laneAddedVfx,
+  laneSettled,
   onLaneEffectSeeded,
   seedLaneEffect,
   setActiveVfxLayer,
@@ -86,6 +87,8 @@ import {
   runnableVfxInstances,
   sceneVfxInstances,
   syncSceneLanes,
+  restartLaneParams,
+  warnDroppedOverrides,
   type SceneLanes,
 } from './vfx/scene-lanes';
 import { installVfxDevHook, VFX_FREE_ON, VFX_INITIAL_THROTTLE } from './vfx/dev';
@@ -215,10 +218,10 @@ export interface Stage3Runtime {
   /** RC01 (CC2): the VFX lanes have a live capture to spawn from (as of the last step). */
   captureLive(): boolean;
   /**
-   * C403 Restart: this view's params back to the values it was created with (its defaults; the
-   * host post / panic / trigger sets are the engine service's), the VFX lanes respawned and the
-   * cameras' runtime state (Orbit / Follow lag, a blend in flight) forgotten. No GPU object is
-   * rebuilt.
+   * C403 Restart: this view's params back to the values it was created with (a VFX lane's: the
+   * effect file's values with the entity's overrides, as they are now; the host post / panic /
+   * trigger sets are the engine service's), the VFX lanes respawned and the cameras' runtime
+   * state (Orbit / Follow lag, a blend in flight) forgotten. No GPU object is rebuilt.
    */
   restart(): void;
   /** Set a registry param by global id; false when unknown. */
@@ -249,6 +252,8 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     effectDefForLane,
     effectModulesForLane,
   ).instances;
+  // the built-ins' project files are being read: a lane may still run the shipped effect
+  let readingEffects = true;
   let sceneLanes: SceneLanes | null = null;
   const layer = createAppVfxLayer({
     instances: initialLanes,
@@ -258,7 +263,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   });
   // The editor applies lane edits through this layer; saved lane sources go live on open.
   setActiveVfxLayer(layer);
-  void loadLaneSources(d.sketch);
+  void loadLaneSources(d.sketch).finally(() => (readingEffects = false));
   const unHook = installVfxDevHook(layer);
   const c = createStage3View({
     canvas,
@@ -333,6 +338,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
       modulesFor: effectModulesForLane,
       register: (set) => registerParamSet(params, set),
       added: laneAddedVfx,
+      settled: (id) => !readingEffects && laneSettled(id),
       missing: (effect) => {
         if (requestedEffects.has(effect) || !d.sketch) return;
         requestedEffects.add(effect);
@@ -349,9 +355,11 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     name: 'vfx-scene-lanes',
     slot: 'opaque',
     prepare: () => {
+      if (!sceneLanes) return;
+      warnDroppedOverrides(sceneLanes, layer);
       const src = d.scene?.() ?? null;
       const rev = src ? src.revision : -1;
-      if (rev === lanesRevision || !sceneLanes) return;
+      if (rev === lanesRevision) return;
       lanesRevision = rev;
       const want = runnableVfxInstances(sceneVfxInstances(src));
       const changed = syncSceneLanes(sceneLanes, layer, want);
@@ -423,8 +431,15 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     ...(d.playTriggers ? [d.playTriggers] : []),
     ...(d.cameraTriggers ? [d.cameraTriggers] : []),
   ]);
+  // VI1c: the lanes' sets go back to their defaults of that moment instead (`restartLaneParams`)
+  const laneSets = new Set(laneIdsVfxLayer(layer).map((id) => paramsVfxLayer(layer, id)));
+  const laneStart = new Map<ParamSet, number>();
+  for (const i of initialLanes) {
+    const throttle = VFX_INITIAL_THROTTLE[i.def.id] ?? 0;
+    if (throttle > 0) laneStart.set(paramsVfxLayer(layer, i.id), throttle);
+  }
   const startValues = [...params.sets.values()]
-    .filter((set) => !serviceSets.has(set))
+    .filter((set) => !serviceSets.has(set) && !laneSets.has(set))
     .map((set) => ({ set, values: snapshotParams(set) }));
   const unStage3Hook = STAGE3_TEST_HOOK ? installStage3TestHook(c, canvas, free) : () => {};
   startStage3View(c);
@@ -484,6 +499,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     captureLive: () => captureLiveVfxLayer(layer),
     restart: () => {
       for (const { set, values } of startValues) applyParamValues(set, values);
+      restartLaneParams(layer, laneStart);
       // the PointCloud follower's "manual" memory: the restart's writes are not the operator's
       if (follower) {
         disposeViewThrottleFollower(follower);

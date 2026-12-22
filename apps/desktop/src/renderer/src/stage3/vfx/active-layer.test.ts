@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   effectDefForLane,
   effectLaneIds,
+  laneSettled,
   rebuildEffectLanes,
   whenEffectLanesLive,
   resetActiveVfxLayer,
@@ -61,6 +62,31 @@ describe('G1c rebuildEffectLanes', () => {
     ]);
     const slow = await whenEffectLanesLive(await rebuildEffectLanes('sparks', def), 0);
     expect(slow[0]!.status).toBe('staged');
+  });
+});
+
+describe('VI1c laneSettled', () => {
+  it('a lane is settled once it runs its latest rebuild, or that rebuild failed', async () => {
+    const live = new Map<string, number>();
+    let rev = 0;
+    const layer = {
+      ids: ['mine'],
+      live,
+      rebuild: async (_id: string, def: EffectDef) =>
+        def.capacity === 7
+          ? { revision: ++rev, status: 'failed', errors: ['x'] }
+          : { revision: ++rev, status: 'staged', kept: true, reason: null },
+    } as unknown as AppVfxLayer;
+    setActiveVfxLayer(layer);
+    expect(laneSettled('mine')).toBe(true);
+    const building = rebuildEffectLanes('mine', effectTemplate('mine'));
+    expect(laneSettled('mine')).toBe(false);
+    await building;
+    expect(laneSettled('mine')).toBe(false); // staged: swaps in at a frame
+    live.set('mine', rev);
+    expect(laneSettled('mine')).toBe(true);
+    await rebuildEffectLanes('mine', { ...effectTemplate('mine'), capacity: 7 });
+    expect(laneSettled('mine')).toBe(true);
   });
 });
 
