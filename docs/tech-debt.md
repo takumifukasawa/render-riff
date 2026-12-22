@@ -245,3 +245,18 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 - 2026-12-22 Export from the menu: after the confirm dialog the editor gathers again and main reads the files, so an edit in that short gap can make `shaders.json` (from the gathered table) disagree with the GLSL files read later. `export.json` hashes always match the written bytes (read-once, F6-R2). The API path re-checks the shader table revision right before writing; the menu path cannot, because main has no request channel to the editor outside the external API. Close it by adding an IPC request for the table revision (`apps/desktop/src/main/export/export-host.ts`).
 
 - 2026-12-22 VFX drag preview: if another client (AI or a second window) applies the same param while a drag is running, Esc restores the value captured when the drag started, not the other client's value (G-R1 keeps previews per client and per param; the cross-client case is left). Fix in `apps/desktop/src/renderer/src/host/engine-service/vfx-preview.ts` by dropping the kept value when an apply from another client writes that param.
+
+## 2026-12-23 Free particles as lanes: frame cost before / after FU3 not measured (FU4)
+- No comparison: only the run after FU3 had a usable load. `npm run measure:budget -- --rows a,e --seconds 30 --no-doc`, 1080p; row e = pointcloud + voxels + trails + the free particles at Throttle 1 with stage 3 open, row a = the same without the free particles.
+  - After (9d6de43e, load 2.5-2.9): row e frame interval median 8.4 / p95 24.6 ms (mean 11.0), frame span median 51.1 ms, the free lane's compute 1.38 ms; row a interval median 8.3 / p95 9.9 ms, span 5.0 ms.
+  - Before (82a622a6): the load was 7.6-8.4 during row e, so its numbers are not kept.
+- To finish: on an idle machine (`uptime` below 4 before and after) run that command at 82a622a6 and at a commit after FU4, twice each, alternating. One clean checkout is enough (`git checkout --detach 82a622a6`, then back; the script builds the app). The default scene with the free particles alone has no row; it needs one if that number is wanted.
+
+## 2026-12-23 The Inspector does not say that a module reads world space
+- A lane's Transform moves the drawn particles, but modules that read the world (spawn from the capture, `SplatDensity`, `AvoidDensity`) keep working at the unmoved place, so a moved entity separates from the person / field. Only the CHANGELOG says so. Add one line in the Inspector's Particles section when the effect has such a module and the Transform is not the identity.
+
+## 2026-12-23 vfx-two-colours.spec.ts: the name no longer matches the content
+- Rename it after what it tests now, together with its entries in `apps/desktop/e2e/areas.json`.
+
+## 2026-12-23 vfx-custom-module.spec "G2a: ... a broken one keeps the lane" timed out once
+- Seen once in a long run of FU3 (20 s without the compile warning after a second quick write of the module file); it passed 4 of 4 alone. The cause is not established. If it fails again, look first at whether the file watcher reported the second write.
