@@ -38,6 +38,7 @@ import type { ExportReport, ExportWindowInfo } from '../../shared/export/report'
 import { EXPORT_SHADERS_FILE } from '../../shared/export/shader-table';
 import type { FunctionFiles } from '../../shared/function-files';
 import { SCRIPTS_DIR, type ScriptModulesInfo } from '../../shared/scripts';
+import { findFallback, withoutFallback } from './fallback';
 import { exportedScriptPath, exportScripts } from './scripts';
 
 /** The file system the export uses (main: node-fs.ts; tests: in memory). Absolute paths. */
@@ -474,7 +475,7 @@ export async function exportWebPlayer(
         } catch {
           previous = null;
         }
-      const plan = planExportWrite(existing ?? [], previous);
+      const plan = planExportWrite(withoutFallback(existing ?? []), previous);
       if (!plan.ok) report.problems.folder = plan.reason;
       else {
         deleteFiles = plan.deleteFiles;
@@ -488,6 +489,9 @@ export async function exportWebPlayer(
     }
   }
 
+  // F6-10: a user-placed fallback.(mp4|webm|png|jpg) stays where it is; export.json names it
+  const fallback = existing === null ? null : findFallback(existing);
+
   report.ok = !stopped(report);
   if (dir === null || !report.ok) return report;
 
@@ -500,6 +504,7 @@ export async function exportWebPlayer(
     limits: {},
     functionFiles: { ...functionFiles },
     scripts: scriptPaths,
+    ...(fallback !== null ? { fallback } : {}),
   };
   const tag = deps.tag?.() ?? `${process.pid}-${Date.now().toString(36)}`;
   const tmp = join(dirname(dir), `.${basename(dir)}.rr-export-${tag}.tmp`);

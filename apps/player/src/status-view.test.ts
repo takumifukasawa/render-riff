@@ -49,3 +49,26 @@ describe('start screen (provisional Q-F66)', () => {
     expect(root.querySelector('button')).toBeNull();
   });
 });
+
+describe('no WebGPU with fallback media (F6-10)', () => {
+  it('shows the message and the media under it; none -> message only', () => {
+    quiet();
+    const root = document.createElement('div');
+    showNoWebGpu(
+      createStatusView(root),
+      { kind: 'no-webgpu' },
+      { name: 'fallback.mp4', base: './', root },
+    );
+    const box = root.querySelector('[role=alert]')!;
+    expect(box.textContent).toMatch(/needs WebGPU/);
+    expect(box.querySelector('video')?.getAttribute('src')).toBe('./fallback.mp4');
+    const r2 = document.createElement('div');
+    showNoWebGpu(
+      createStatusView(r2),
+      { kind: 'no-adapter' },
+      { name: null, base: './', root: r2 },
+    );
+    expect(r2.querySelector('video, img')).toBeNull();
+    expect(r2.querySelector('[role=alert]')).not.toBeNull();
+  });
+});

@@ -463,3 +463,35 @@ describe('helpers', () => {
     ).toEqual(['render-riff', 'render-riff/midi']);
   });
 });
+
+describe('exportWebPlayer: fallback media (F6-10)', () => {
+  it('a user-placed fallback file in an otherwise empty folder is accepted, kept and named in export.json', async () => {
+    const s = setup();
+    s.data.set(`${OUT}/fallback.webm`, 'video-bytes');
+    const r = await exportWebPlayer(s.deps, info(), OUT);
+    expect(r.problems.folder).toBeNull();
+    expect(r.ok).toBe(true);
+    expect(s.data.get(`${OUT}/fallback.webm`)).toBe('video-bytes');
+    const j = manifestOf(s);
+    expect(j.fallback).toBe('fallback.webm');
+    expect(j.files.map((f) => f.path)).not.toContain('fallback.webm');
+  });
+  it('it survives a second export', async () => {
+    const s = setup();
+    s.data.set(`${OUT}/fallback.png`, 'img');
+    await exportWebPlayer(s.deps, info(), OUT);
+    const r = await exportWebPlayer(s.deps, info(), OUT);
+    expect(r.ok).toBe(true);
+    expect(s.data.get(`${OUT}/fallback.png`)).toBe('img');
+    expect(manifestOf(s).fallback).toBe('fallback.png');
+  });
+  it('no fallback file: no fallback key; other foreign files still refuse the folder', async () => {
+    const s = setup();
+    await exportWebPlayer(s.deps, info(), OUT);
+    expect(manifestOf(s)).not.toHaveProperty('fallback');
+    const t = setup();
+    t.data.set(`${OUT}/fallback.mp4`, 'v');
+    t.data.set(`${OUT}/other.txt`, 'x');
+    expect((await exportWebPlayer(t.deps, info(), OUT)).problems.folder).toMatch(/not empty/);
+  });
+});

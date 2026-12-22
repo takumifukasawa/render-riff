@@ -14,6 +14,7 @@ const m: PlayerManifest = {
   limits: {},
   functionFiles: { 'post.grade': 'post/g.glsl' },
   scripts: ['scripts/a.ts'],
+  fallback: null,
 };
 
 describe('createWebParts', () => {

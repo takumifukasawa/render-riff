@@ -77,6 +77,8 @@ export type ExportJson = {
   functionFiles?: Record<string, string>;
   /** Project-relative `scripts/**\/*.ts` written as `.js`. */
   scripts?: string[];
+  /** F6-10: the user's `fallback.(mp4|webm|png|jpg)` in the folder, shown when WebGPU is missing. */
+  fallback?: string;
 };
 
 export type ExportManifest = {
