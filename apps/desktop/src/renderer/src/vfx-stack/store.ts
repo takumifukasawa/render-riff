@@ -1,0 +1,692 @@
+/**
+ * VFX stack panel store (G3-3, editor side; plan g3-vfx-stack-ui.md "編集の流れと undo" /
+ * "プレビューの費用"). The document and its history stay in the output window; this store keeps a
+ * read-only copy from `vfx.get` and sends every edit through `vfx.call` (the API's own functions).
+ * One store per editor page. Plain data + functions; React reads it through `useVfxStack`.
+ *
+ * - Copy: `vfx.get {name}` (+ `vfx.blocks` once per link) while the panel is shown and the output
+ *   linked. `vfx.changed` for the shown effect refetches; it is listened to only while shown.
+ *   Hidden / closed: no subscription, no request; shown again: one `vfx.get`.
+ * - Link: down = the `unlinked` empty state (copy dropped, queued edits fail, the apply in flight
+ *   fails when its request rejects); up = refetch.
+ * - Applies: one at a time, in order. A queued (not yet sent) apply of the same field (`held.key`)
+ *   is replaced by the newer one. While an apply waits, the field shows the entered value (`held`,
+ *   the idea of inspector/held-value.ts); it goes back to the file value when the apply fails, or
+ *   once the copy is refetched after it succeeded.
+ * - Number drag (float / int `value` params): `vfx.preview` on every move (codegen params: the
+ *   field only), no apply; release = one `vfx.apply`, or `vfx.previewEnd {restore: true}` when the
+ *   value equals the file's; Esc = `previewEnd {restore: true}`. An apply that fails also restores.
+ * - Expressions: typing debounces (150 ms) into a `vfx.check` dry run (errors only); Enter / blur
+ *   applies (`commitVfxExpr`).
+ *
+ * The editor must not import `@render-riff/vfx` (x1-boundary C1 / C2): `effect` and the
+ * `vfx.blocks` result are narrowed here into model.ts's structural shapes.
+ */
+import { useSyncExternalStore } from 'react';
+import type { EngineCommand, VfxCallReply, VfxCallRequest } from '../host/protocol';
+import type {
+  VfxCheckResult,
+  VfxGetResult,
+  VfxStepApiResult,
+} from '../../../shared/api/methods-vfx';
+import {
+  STACK_STAGES,
+  buildStackModel,
+  createStackOps,
+  type ParamRowModel,
+  type StackDoc,
+  type StackEdit,
+  type StackModuleInfo,
+  type StackOps,
+  type StackParamValue,
+  type StackStage,
+} from './model';
+
+/** Typing in an expression field waits this long before the `vfx.check` dry run. */
+export const VFX_EXPR_DEBOUNCE_MS = 150;
+
+export type VfxStackStatus =
+  /** No output window (or it is reloading): the panel shows "Start output". */
+  | 'unlinked'
+  /** Linked, no effect chosen. */
+  | 'idle'
+  | 'loading'
+  | 'ready'
+  /** The file does not validate: `get.problems`, no `doc`. */
+  | 'bad'
+  /** `vfx.get` was refused (e.g. the effect does not exist): `notice`. */
+  | 'error';
+
+export type VfxExprCheck = {
+  key: string;
+  text: string;
+  ok: boolean;
+  errors: string[];
+  warnings: string[];
+};
+
+export type VfxStackState = {
+  name: string | null;
+  status: VfxStackStatus;
+  /** The last `vfx.get` answer (status, problems, lanes, undo / redo, build, custom modules). */
+  get: VfxGetResult | null;
+  /** The effect's stack, narrowed from `get.effect` (null unless `ready`). */
+  doc: StackDoc | null;
+  /** `vfx.blocks` modules + the effect's custom modules (`get.modules`). */
+  modules: StackModuleInfo[];
+  /** `vfx.blocks` binds (the `{bind}` names). */
+  binds: { name: string; doc: string }[];
+  /** `paramKey` -> the value a field shows instead of the file's (dragging / apply pending). */
+  held: Readonly<Record<string, StackParamValue>>;
+  /** An apply / undo / redo is in flight or queued. */
+  busy: boolean;
+  /** The last failed edit or request, in words (the panel's strip). */
+  notice: string | null;
+  /** The last failed apply's / step's errors (`locateVfxError` places them). */
+  errors: string[];
+  /** The last `vfx.check` of an expression being typed. */
+  exprCheck: VfxExprCheck | null;
+  /** `vfx.call` requests sent (tests / e2e check none while hidden). */
+  requests: number;
+};
+
+export type VfxStackIo = {
+  call: (req: VfxCallRequest) => Promise<VfxCallReply>;
+  /** False = refused (the link is down). */
+  send: (cmd: EngineCommand) => boolean;
+};
+
+type Job = {
+  kind: 'apply' | 'undo' | 'redo';
+  name: string;
+  edit?: StackEdit;
+  held?: { key: string; value: StackParamValue };
+  resolves: ((ok: boolean) => void)[];
+};
+
+type Drag = {
+  key: string;
+  stage: StackStage;
+  id: string;
+  param: string;
+  /** The file's value when the drag began. */
+  from: number;
+  value: number;
+  /** Not codegen: moves are previewed on the output's live params. */
+  live: boolean;
+  previewed: boolean;
+};
+
+export type VfxStackStore = {
+  state: VfxStackState;
+  readonly listeners: Set<() => void>;
+  readonly io: VfxStackIo;
+  shown: boolean;
+  linked: boolean;
+  /** Bumped when the link or the effect changes: answers of an older epoch are dropped. */
+  epoch: number;
+  blocks: { modules: StackModuleInfo[]; binds: { name: string; doc: string }[] } | null;
+  refreshing: Promise<void> | null;
+  refreshAgain: boolean;
+  queue: Job[];
+  running: boolean;
+  drag: Drag | null;
+  exprTimer: ReturnType<typeof setTimeout> | null;
+  exprSeq: number;
+  opsCache: { modules: StackModuleInfo[]; ops: StackOps } | null;
+};
+
+export function createVfxStackStore(io: VfxStackIo): VfxStackStore {
+  return {
+    state: {
+      name: null,
+      status: 'unlinked',
+      get: null,
+      doc: null,
+      modules: [],
+      binds: [],
+      held: {},
+      busy: false,
+      notice: null,
+      errors: [],
+      exprCheck: null,
+      requests: 0,
+    },
+    listeners: new Set(),
+    io,
+    shown: false,
+    linked: false,
+    epoch: 0,
+    blocks: null,
+    refreshing: null,
+    refreshAgain: false,
+    queue: [],
+    running: false,
+    drag: null,
+    exprTimer: null,
+    exprSeq: 0,
+    opsCache: null,
+  };
+}
+
+function setState(s: VfxStackStore, patch: Partial<VfxStackState>): void {
+  s.state = { ...s.state, ...patch };
+  for (const l of [...s.listeners]) l();
+}
+
+export function subscribeVfxStack(s: VfxStackStore, cb: () => void): () => void {
+  s.listeners.add(cb);
+  return () => void s.listeners.delete(cb);
+}
+
+/** The `held` key of one param field. */
+export const paramKey = (stage: StackStage, id: string, param: string): string =>
+  `${stage}.${id}.${param}`;
+
+// ---------------------------------------------------------------------------------- narrowing
+
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** `vfx.get`'s `effect` as the stack the panel reads (null: not that shape). */
+export function narrowStackDoc(effect: unknown): StackDoc | null {
+  if (!isObj(effect)) return null;
+  for (const stage of STACK_STAGES) {
+    const list = effect[stage];
+    if (!Array.isArray(list)) return null;
+    for (const m of list)
+      if (!isObj(m) || typeof m.id !== 'string' || typeof m.module !== 'string') return null;
+  }
+  return effect as unknown as StackDoc;
+}
+
+/** The `vfx.blocks` result (`unknown` in the protocol) narrowed to what the panel reads. */
+export function narrowBlocks(result: unknown): {
+  modules: StackModuleInfo[];
+  binds: { name: string; doc: string }[];
+} {
+  if (!isObj(result)) return { modules: [], binds: [] };
+  const modules = Array.isArray(result.modules)
+    ? (result.modules.filter(
+        (m) =>
+          isObj(m) &&
+          typeof m.module === 'string' &&
+          STACK_STAGES.includes(m.stage as StackStage) &&
+          Array.isArray(m.params),
+      ) as StackModuleInfo[])
+    : [];
+  const binds = Array.isArray(result.binds)
+    ? (result.binds.filter((b) => isObj(b) && typeof b.name === 'string') as {
+        name: string;
+        doc: string;
+      }[])
+    : [];
+  return { modules, binds };
+}
+
+// ---------------------------------------------------------------------------------- requests
+
+const active = (s: VfxStackStore): boolean => s.shown && s.linked && s.state.name !== null;
+
+function request(s: VfxStackStore, req: VfxCallRequest): Promise<VfxCallReply> {
+  setState(s, { requests: s.state.requests + 1 });
+  return s.io.call(req);
+}
+
+const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+async function fetchOnce(s: VfxStackStore): Promise<void> {
+  const epoch = s.epoch;
+  const name = s.state.name;
+  if (name === null) return;
+  if (s.state.status !== 'ready' && s.state.status !== 'bad') setState(s, { status: 'loading' });
+  try {
+    if (!s.blocks) {
+      const b = await request(s, { method: 'blocks', params: {} });
+      if (epoch !== s.epoch) return;
+      if (b.ok) s.blocks = narrowBlocks(b.result);
+    }
+    const r = await request(s, { method: 'get', params: { name } });
+    if (epoch !== s.epoch) return;
+    if (!r.ok) {
+      setState(s, { status: 'error', get: null, doc: null, notice: r.error.message });
+      return;
+    }
+    const get = r.result as VfxGetResult;
+    const doc = get.status === 'ok' ? narrowStackDoc(get.effect) : null;
+    const custom = Array.isArray(get.modules) ? (get.modules as StackModuleInfo[]) : [];
+    setState(s, {
+      status: doc ? 'ready' : 'bad',
+      get,
+      doc,
+      modules: [...(s.blocks?.modules ?? []), ...custom],
+      binds: s.blocks?.binds ?? [],
+    });
+  } catch (e) {
+    if (epoch !== s.epoch) return;
+    setState(s, { status: 'error', notice: errorText(e) });
+  }
+}
+
+/**
+ * Fetch the copy now (nothing while hidden, unlinked or with no effect). Calls during a fetch run
+ * one more fetch after it; the promise settles when the copy is current.
+ */
+export function refreshVfxStack(s: VfxStackStore): Promise<void> {
+  if (!active(s)) return Promise.resolve();
+  if (s.refreshing) {
+    s.refreshAgain = true;
+    return s.refreshing;
+  }
+  s.refreshing = (async () => {
+    try {
+      do {
+        s.refreshAgain = false;
+        await fetchOnce(s);
+      } while (s.refreshAgain && active(s));
+    } finally {
+      s.refreshing = null;
+    }
+  })();
+  return s.refreshing;
+}
+
+// ---------------------------------------------------------------------------------- presence and link
+
+/** What `connectVfxStack` needs of the page (panel presence, the output link, `vfx.changed`). */
+export type VfxStackDeps = {
+  isShown: () => boolean;
+  subscribeShown: (cb: () => void) => () => void;
+  /** Called with true on every new link (also at once when linked now) and false when it drops. */
+  subscribeLink: (cb: (up: boolean) => void) => () => void;
+  subscribeChanged: (cb: (e: { name: string; rev: number }) => void) => () => void;
+};
+
+function failQueued(s: VfxStackStore): void {
+  const jobs = s.queue.splice(0);
+  for (const j of jobs) for (const r of j.resolves) r(false);
+}
+
+/** The output link went up (refetch) or down (the empty state; pending edits fail). */
+export function setLinkedVfxStack(s: VfxStackStore, up: boolean): void {
+  s.epoch++;
+  s.linked = up;
+  s.blocks = null;
+  stopExpr(s);
+  s.drag = null;
+  if (!up) {
+    failQueued(s);
+    setState(s, {
+      status: 'unlinked',
+      get: null,
+      doc: null,
+      held: {},
+      busy: s.running,
+      exprCheck: null,
+    });
+    return;
+  }
+  setState(s, { status: s.state.name === null ? 'idle' : 'loading', notice: null, errors: [] });
+  void refreshVfxStack(s);
+}
+
+/**
+ * Follow the panel's presence and the output link: while shown, listen to `vfx.changed` and fetch
+ * once; hidden or closed, listen to nothing and send nothing. Returns the function that disconnects.
+ */
+export function connectVfxStack(s: VfxStackStore, deps: VfxStackDeps): () => void {
+  let offChanged: (() => void) | null = null;
+  const follow = () => {
+    const shown = deps.isShown();
+    s.shown = shown;
+    if (shown && !offChanged) {
+      offChanged = deps.subscribeChanged((e) => {
+        if (e.name === s.state.name) void refreshVfxStack(s);
+      });
+      void refreshVfxStack(s);
+    } else if (!shown && offChanged) {
+      offChanged();
+      offChanged = null;
+      stopExpr(s);
+      if (s.state.exprCheck) setState(s, { exprCheck: null });
+    }
+  };
+  const offShown = deps.subscribeShown(follow);
+  follow();
+  const offLink = deps.subscribeLink((up) => setLinkedVfxStack(s, up));
+  return () => {
+    offShown();
+    offLink();
+    offChanged?.();
+    offChanged = null;
+    s.shown = false;
+    stopExpr(s);
+  };
+}
+
+/** Show effect `name` (null: none). A drag of the previous effect is cancelled (restored). */
+export function openVfxEffect(s: VfxStackStore, name: string | null): void {
+  if (name === s.state.name) return;
+  cancelVfxDrag(s);
+  stopExpr(s);
+  s.epoch++;
+  setState(s, {
+    name,
+    status: !s.linked ? 'unlinked' : name === null ? 'idle' : 'loading',
+    get: null,
+    doc: null,
+    held: {},
+    notice: null,
+    errors: [],
+    exprCheck: null,
+  });
+  void refreshVfxStack(s);
+}
+
+// ---------------------------------------------------------------------------------- applies
+
+/** The op factory for the current modules (one per module list). */
+export function vfxStackOps(s: VfxStackStore): StackOps {
+  if (s.opsCache?.modules !== s.state.modules)
+    s.opsCache = { modules: s.state.modules, ops: createStackOps(s.state.modules) };
+  return s.opsCache.ops;
+}
+
+function setHeld(s: VfxStackStore, key: string, value: StackParamValue | undefined): void {
+  const held = { ...s.state.held };
+  if (value === undefined) delete held[key];
+  else held[key] = value;
+  setState(s, { held });
+}
+
+/** Drop the held value of a finished job unless a newer edit / drag of the field holds it. */
+function releaseHeld(s: VfxStackStore, job: Job): void {
+  const h = job.held;
+  if (!h || s.state.held[h.key] !== h.value) return;
+  if (s.drag?.key === h.key || s.queue.some((j) => j.held?.key === h.key)) return;
+  setHeld(s, h.key, undefined);
+}
+
+function enqueue(s: VfxStackStore, job: Omit<Job, 'resolves'>): Promise<boolean> {
+  return new Promise((resolve) => {
+    const same =
+      job.held && s.queue.find((j) => j.kind === 'apply' && j.held?.key === job.held!.key);
+    if (same) {
+      same.edit = job.edit;
+      same.held = job.held;
+      same.resolves.push(resolve);
+    } else s.queue.push({ ...job, resolves: [resolve] });
+    setState(s, { busy: true });
+    void pump(s);
+  });
+}
+
+async function runJob(s: VfxStackStore, job: Job): Promise<boolean> {
+  const epoch = s.epoch;
+  let reply: VfxCallReply;
+  try {
+    reply =
+      job.kind === 'apply'
+        ? await request(s, {
+            method: 'apply',
+            params: { name: job.name, ops: job.edit!.ops, label: job.edit!.label },
+          })
+        : await request(s, { method: job.kind, params: { name: job.name } });
+  } catch (e) {
+    if (epoch === s.epoch) setState(s, { notice: errorText(e), errors: [] });
+    return false;
+  }
+  if (epoch !== s.epoch) return false;
+  if (!reply.ok) {
+    setState(s, { notice: reply.error.message, errors: [reply.error.message] });
+    await refreshVfxStack(s);
+    return false;
+  }
+  const result = reply.result as VfxStepApiResult;
+  if (result.status === 'failed') {
+    setState(s, { notice: result.errors[0] ?? `${job.kind} failed`, errors: result.errors });
+    return false;
+  }
+  setState(s, { notice: null, errors: [] });
+  await refreshVfxStack(s);
+  return true;
+}
+
+async function pump(s: VfxStackStore): Promise<void> {
+  if (s.running) return;
+  s.running = true;
+  try {
+    for (let job = s.queue.shift(); job; job = s.queue.shift()) {
+      const ok = await runJob(s, job);
+      releaseHeld(s, job);
+      for (const r of job.resolves) r(ok);
+    }
+  } finally {
+    s.running = false;
+    setState(s, { busy: false });
+  }
+}
+
+/**
+ * Send one edit (= one `vfx.apply` = one undo step) after the ones before it. `held`: the field
+ * shows `value` until the apply finished. Resolves true when applied; false when refused, failed,
+ * or the link dropped (nothing is sent while unlinked or for a null edit).
+ */
+export function applyVfxEdit(
+  s: VfxStackStore,
+  edit: StackEdit | null,
+  held?: { key: string; value: StackParamValue },
+): Promise<boolean> {
+  const name = s.state.name;
+  if (!edit || !s.linked || name === null) return Promise.resolve(false);
+  if (held) setHeld(s, held.key, held.value);
+  return enqueue(s, { kind: 'apply', name, edit, held });
+}
+
+/** `vfx.undo` of the shown effect, in order with the applies. */
+export function undoVfxStack(s: VfxStackStore): Promise<boolean> {
+  const name = s.state.name;
+  if (!s.linked || name === null) return Promise.resolve(false);
+  return enqueue(s, { kind: 'undo', name });
+}
+
+/** `vfx.redo` of the shown effect, in order with the applies. */
+export function redoVfxStack(s: VfxStackStore): Promise<boolean> {
+  const name = s.state.name;
+  if (!s.linked || name === null) return Promise.resolve(false);
+  return enqueue(s, { kind: 'redo', name });
+}
+
+// ---------------------------------------------------------------------------------- what a field shows
+
+function paramRow(
+  s: VfxStackStore,
+  stage: StackStage,
+  id: string,
+  param: string,
+): ParamRowModel | null {
+  const doc = s.state.doc;
+  if (!doc) return null;
+  const model = buildStackModel(doc, s.state.modules);
+  const row = model.stages.find((x) => x.stage === stage)?.rows.find((r) => r.id === id);
+  return row?.params.find((p) => p.name === param) ?? null;
+}
+
+/** The value a param field shows: the held value, else the file's (literal or binding), else the default. */
+export function shownParamValue(
+  s: VfxStackStore,
+  stage: StackStage,
+  id: string,
+  param: string,
+): StackParamValue | undefined {
+  const held = s.state.held[paramKey(stage, id, param)];
+  if (held !== undefined) return held;
+  const entry = s.state.doc?.[stage].find((m) => m.id === id);
+  const v = entry?.params?.[param];
+  if (v !== undefined) return v;
+  return s.state.modules
+    .find((m) => m.module === entry?.module)
+    ?.params.find((p) => p.name === param)?.default;
+}
+
+// ---------------------------------------------------------------------------------- number drag
+
+/**
+ * Pointer down on a float / int field in value mode. False (no drag) when the param is unknown, a
+ * bind / expr, or not a number.
+ */
+export function beginVfxDrag(
+  s: VfxStackStore,
+  stage: StackStage,
+  id: string,
+  param: string,
+): boolean {
+  if (!s.linked || s.state.name === null) return false;
+  const row = paramRow(s, stage, id, param);
+  if (!row || row.mode !== 'value' || (row.type !== 'float' && row.type !== 'int')) return false;
+  if (typeof row.value !== 'number') return false;
+  if (s.drag) cancelVfxDrag(s);
+  s.drag = {
+    key: paramKey(stage, id, param),
+    stage,
+    id,
+    param,
+    from: row.value,
+    value: row.value,
+    live: !row.codegen,
+    previewed: false,
+  };
+  return true;
+}
+
+/** A move: the field shows `value`; a live param is previewed on every lane (no apply). */
+export function dragVfx(s: VfxStackStore, value: number): void {
+  const d = s.drag;
+  if (!d || !Number.isFinite(value) || s.state.name === null) return;
+  d.value = value;
+  setHeld(s, d.key, value);
+  if (
+    d.live &&
+    s.io.send({ type: 'vfx.preview', name: s.state.name, module: d.id, param: d.param, value })
+  )
+    d.previewed = true;
+}
+
+function restorePreview(s: VfxStackStore, d: Drag, name: string | null): void {
+  if (d.previewed && name !== null) s.io.send({ type: 'vfx.previewEnd', name, restore: true });
+}
+
+/**
+ * Pointer up: one apply when the value differs from the file's (the output drops the kept preview
+ * values when the change finishes); else restore the previewed lanes. Resolves true when applied.
+ */
+export async function endVfxDrag(s: VfxStackStore): Promise<boolean> {
+  const d = s.drag;
+  if (!d) return false;
+  s.drag = null;
+  const name = s.state.name;
+  if (d.value === d.from || !s.state.doc) {
+    restorePreview(s, d, name);
+    setHeld(s, d.key, undefined);
+    return false;
+  }
+  const edit = vfxStackOps(s).setParam(s.state.doc, d.stage, d.id, d.param, d.value);
+  const ok = await applyVfxEdit(s, edit, { key: d.key, value: d.value });
+  if (!ok) {
+    restorePreview(s, d, name);
+    if (s.state.held[d.key] === d.value) setHeld(s, d.key, undefined);
+  }
+  return ok;
+}
+
+/** Esc during a drag: the lanes get their values back, nothing is applied. */
+export function cancelVfxDrag(s: VfxStackStore): void {
+  const d = s.drag;
+  if (!d) return;
+  s.drag = null;
+  restorePreview(s, d, s.state.name);
+  setHeld(s, d.key, undefined);
+}
+
+// ---------------------------------------------------------------------------------- expressions
+
+function stopExpr(s: VfxStackStore): void {
+  if (s.exprTimer !== null) clearTimeout(s.exprTimer);
+  s.exprTimer = null;
+  s.exprSeq++;
+}
+
+/** Typing in an expression field: after `VFX_EXPR_DEBOUNCE_MS` of quiet, one `vfx.check`. */
+export function editVfxExpr(
+  s: VfxStackStore,
+  stage: StackStage,
+  id: string,
+  param: string,
+  text: string,
+): void {
+  stopExpr(s);
+  const seq = s.exprSeq;
+  s.exprTimer = setTimeout(() => {
+    s.exprTimer = null;
+    const doc = s.state.doc;
+    const name = s.state.name;
+    if (!active(s) || !doc || name === null) return;
+    const edit = vfxStackOps(s).setParamExpr(doc, stage, id, param, text);
+    if (!edit) return;
+    const key = paramKey(stage, id, param);
+    const epoch = s.epoch;
+    request(s, { method: 'check', params: { name, ops: edit.ops } }).then(
+      (r) => {
+        if (seq !== s.exprSeq || epoch !== s.epoch) return;
+        const check = r.ok
+          ? (({ ok, errors, warnings }: VfxCheckResult) => ({ ok, errors, warnings }))(
+              r.result as VfxCheckResult,
+            )
+          : { ok: false, errors: [r.error.message], warnings: [] };
+        setState(s, { exprCheck: { key, text, ...check } });
+      },
+      (e: unknown) => {
+        if (seq !== s.exprSeq || epoch !== s.epoch) return;
+        setState(s, { exprCheck: { key, text, ok: false, errors: [errorText(e)], warnings: [] } });
+      },
+    );
+  }, VFX_EXPR_DEBOUNCE_MS);
+}
+
+/** Enter / blur in an expression field: drop the pending check and apply the expression once. */
+export function commitVfxExpr(
+  s: VfxStackStore,
+  stage: StackStage,
+  id: string,
+  param: string,
+  text: string,
+): Promise<boolean> {
+  stopExpr(s);
+  if (s.state.exprCheck) setState(s, { exprCheck: null });
+  const doc = s.state.doc;
+  if (!doc) return Promise.resolve(false);
+  const edit = vfxStackOps(s).setParamExpr(doc, stage, id, param, text);
+  return applyVfxEdit(s, edit, { key: paramKey(stage, id, param), value: { expr: text } });
+}
+
+// ---------------------------------------------------------------------------------- page store
+
+let pageStore: VfxStackStore | null = null;
+
+/** The page's store (created on first use with `io`). */
+export function getVfxStack(io: VfxStackIo): VfxStackStore {
+  pageStore ??= createVfxStackStore(io);
+  return pageStore;
+}
+
+/** Tests: forget the page's store. */
+export function resetVfxStackForTest(): void {
+  pageStore = null;
+}
+
+export function useVfxStack(s: VfxStackStore): VfxStackState {
+  return useSyncExternalStore(
+    (cb) => subscribeVfxStack(s, cb),
+    () => s.state,
+  );
+}
