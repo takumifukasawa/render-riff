@@ -341,6 +341,12 @@ textarea {
   flex: 1 1 auto;
   min-width: 0;
 }
+/* the delete confirm: the replacement select gets the popover's full width, the buttons a row below */
+.rr-easing-delete {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-2);
+}
 .rr-list {
   /* UIF1: a long option never stretches the list past this (its text ends in an ellipsis) */
   max-width: var(--vj-size-select-list-max);
