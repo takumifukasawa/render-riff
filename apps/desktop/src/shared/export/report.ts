@@ -24,6 +24,8 @@ export type ExportSettings = {
   compiling: number;
   /** The fixed functions: id, default path (`<sketch>/<file>`) and default body ('' = none). */
   functions: { id: string; path: string; defaultText: string }[];
+  /** F6-12: GPU limits the scene needs (`exportLimitsOf`); absent = none beyond the defaults. */
+  limits?: Record<string, number>;
   /** The effect files the app ships (`vfx/<id>.vfx.json` and the shipped text). */
   effects: { id: string; path: string; text: string }[];
 };
@@ -50,6 +52,8 @@ export function isExportWindowInfo(v: unknown): v is ExportWindowInfo {
     typeof st['resolution'] === 'string' &&
     typeof st['stage3'] === 'boolean' &&
     typeof st['compiling'] === 'number' &&
+    (st['limits'] === undefined ||
+      (isObj(st['limits']) && Object.values(st['limits']).every((n) => typeof n === 'number'))) &&
     isList(st['functions'], ['id', 'path', 'defaultText']) &&
     isList(st['effects'], ['id', 'path', 'text'])
   );

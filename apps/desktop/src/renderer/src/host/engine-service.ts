@@ -877,6 +877,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     exportSettingsOf(renderResolutionRenderHost(d.host), {
       stage3: ctx.runtime !== null,
       compiling: compileRecord.inFlight,
+      storageBytes: d.host.storageBytes,
     }),
   );
   endpoint.handle('compiler.restart', async () => {
