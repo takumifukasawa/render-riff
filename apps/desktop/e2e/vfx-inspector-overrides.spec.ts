@@ -309,7 +309,9 @@ test('two free-particles entities: reasons, live rows with both selected, the ol
       before!.height,
     ]);
     await own.hover();
-    await expect(editor.getByRole('tooltip').first()).toBeVisible();
+    const tip = editor.getByRole('tooltip');
+    await expect(tip).toHaveCount(1); // the row's; the mark has none of its own on top of it
+    await expect(tip).toContainText('Dust has its own value 0.5');
     keepShot(await shotOf('fr2-panel.png'), 'fr2-panel.png');
 
     // U11: the HUD names the entities; the row ids stay

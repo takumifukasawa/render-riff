@@ -17,7 +17,7 @@
  * the entity's own value wins, so an edit here does not show on it.
  */
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
-import { DropdownMenu, FieldRow, NumberField, Select, TextField, Toggle, Tooltip } from '../kit';
+import { DropdownMenu, FieldRow, NumberField, Select, TextField, Toggle } from '../kit';
 import type { VfxLiveLane } from '../host/protocol';
 import { authoredValue, liveDot, liveDotText, liveFileValue, sameLive } from './live';
 import { overridingValue, type ShownOverrides } from './panel-model';
@@ -306,14 +306,13 @@ function ParamField(f: FieldProps) {
             </DropdownMenu>
           )}
           {dot === null && ownText !== null && (
-            <Tooltip text={ownText}>
-              <span
-                className="rr-vfx-own-dot"
-                role="img"
-                aria-label={ownText}
-                data-testid="vfx-param-own"
-              />
-            </Tooltip>
+            // no Tooltip of its own: the row's tip, which has the text, opens over it
+            <span
+              className="rr-vfx-own-dot"
+              role="img"
+              aria-label={ownText}
+              data-testid="vfx-param-own"
+            />
           )}
         </span>
         <div className="rr-vfx-param-box" data-testid="vfx-param-box">
