@@ -1,25 +1,35 @@
 // G1d: the stage-3 lanes follow the scene's particles entities (one lane, pool and ParamSet each).
 import { describe, expect, it, vi } from 'vitest';
 import { defaultScene, type Scene } from '@render-riff/scene';
-import { BUILTIN_EFFECTS, laneIdsVfxLayer, paramsVfxLayer } from '@render-riff/vfx';
+import {
+  BUILTIN_EFFECTS,
+  laneIdsVfxLayer,
+  paramsVfxLayer,
+  rebuildLaneVfxLayer,
+  rebuildStateVfxLayer,
+  type EffectDef,
+} from '@render-riff/vfx';
 import { createParamRegistry, getParam, registerParamSet, setParamAny } from '@render-riff/params';
 import { createAppVfxLayer } from './vfx-layer';
 import {
   createSceneLanes,
   laneInstancesFor,
   midiTargetsForLanes,
+  restartLaneParams,
   runnableVfxInstances,
   sceneVfxInstances,
+  staleThrottleIds,
   syncSceneLanes,
+  warnDroppedOverrides,
 } from './scene-lanes';
 import type { SceneSystemsSource } from '../scene/scene-systems';
 
-const particles = (id: string, lane: string) => ({
+const particles = (id: string, lane: string, over: object = {}) => ({
   id,
   name: id,
   parent: null,
   transform: { t: [0, 0, 0], r: [0, 0, 0], s: [1, 1, 1] },
-  components: [{ id: 'c-particles', type: 'particles', data: { lane, enabled: true } }],
+  components: [{ id: 'c-particles', type: 'particles', data: { lane, enabled: true, ...over } }],
 });
 const src = (entities: unknown[], revision: number): SceneSystemsSource => ({
   scene: { version: 8, entities } as unknown as Scene,
@@ -109,5 +119,155 @@ describe('scene lanes (G1d)', () => {
     ]);
     expect(r.warnings).toHaveLength(1);
     expect(r.warnings[0]).toMatch(/^MIDI slot 3: vfx\.trails\.throttle: no entity runs/);
+  });
+});
+
+describe('per-entity overrides (VI1c)', () => {
+  const trails = BUILTIN_EFFECTS.get('trails')!;
+  const start = (first: object[], deps: Partial<Parameters<typeof createSceneLanes>[1]> = {}) => {
+    const wantOf = (es: object[]) => runnableVfxInstances(sceneVfxInstances(src(es, 1)));
+    const layer = createAppVfxLayer({
+      instances: laneInstancesFor(wantOf(first), defFor).instances,
+    });
+    const warn = vi.fn();
+    const lanes = createSceneLanes(
+      layer,
+      { defFor, register: () => () => {}, log: { warn }, ...deps },
+      (id) => paramsVfxLayer(layer, id),
+    );
+    const sync = (es: object[]) => syncSceneLanes(lanes, layer, wantOf(es));
+    const get = (id: string, param: string) => getParam(paramsVfxLayer(layer, id), param);
+    const revision = (id: string) => rebuildStateVfxLayer(layer, id).revision;
+    return { layer, lanes, warn, sync, get, revision };
+  };
+  const life = (max: number, throttle?: number) => ({
+    params: { life: { max } },
+    ...(throttle === undefined ? {} : { throttle }),
+  });
+  const fileMax = (trails.initialize.find((n) => n.id === 'life')!.params as { max: number }).max;
+
+  it('lanes start with their entity values; an edit reaches the running lane without a rebuild', () => {
+    const s = start([particles('a', 'trails', life(0.5, 0.75)), particles('b', 'trails')]);
+    expect([s.get('a', 'life.max'), s.get('a', 'throttle')]).toEqual([0.5, 0.75]);
+    expect([s.get('b', 'life.max'), s.get('b', 'throttle')]).toEqual([fileMax, 0]);
+    const set = paramsVfxLayer(s.layer, 'a');
+    expect(s.sync([particles('a', 'trails', life(0.6, 0.75)), particles('b', 'trails')])).toEqual({
+      added: [],
+      removed: [],
+    });
+    expect(s.get('a', 'life.max')).toBe(0.6);
+    expect(paramsVfxLayer(s.layer, 'a')).toBe(set);
+    expect(s.revision('a')).toBeNull();
+    // added later: the same
+    s.sync([particles('a', 'trails', life(0.6, 0.75)), particles('c', 'trails', life(0.4, 1))]);
+    expect([s.get('c', 'life.max'), s.get('c', 'throttle')]).toEqual([0.4, 1]);
+  });
+
+  it('a live value survives a scene change that leaves the overrides equal by value', () => {
+    const s = start([particles('a', 'trails', life(0.5, 0.75))]);
+    const set = paramsVfxLayer(s.layer, 'a');
+    setParamAny(set, 'life.max', 0.9);
+    setParamAny(set, 'throttle', 0.1);
+    s.sync([particles('a', 'trails', life(0.5, 0.75)), particles('b', 'voxels')]);
+    expect([s.get('a', 'life.max'), s.get('a', 'throttle')]).toEqual([0.9, 0.1]);
+    // only the changed override resets its live value
+    s.sync([particles('a', 'trails', life(0.5, 0.5))]);
+    expect([s.get('a', 'life.max'), s.get('a', 'throttle')]).toEqual([0.9, 0.5]);
+  });
+
+  it('undo / redo of an override, and off / on, end with the authored values', () => {
+    const s = start([particles('a', 'trails')]);
+    setParamAny(paramsVfxLayer(s.layer, 'a'), 'life.max', 0.9);
+    s.sync([particles('a', 'trails', life(0.5, 1))]);
+    expect(s.get('a', 'life.max')).toBe(0.5);
+    s.sync([particles('a', 'trails')]);
+    expect([s.get('a', 'life.max'), s.get('a', 'throttle')]).toEqual([fileMax, 0]);
+    s.sync([particles('a', 'trails', life(0.5, 1))]);
+    expect([s.get('a', 'life.max'), s.get('a', 'throttle')]).toEqual([0.5, 1]);
+    setParamAny(paramsVfxLayer(s.layer, 'a'), 'life.max', 0.9);
+    s.sync([particles('a', 'trails', { ...life(0.5, 1), enabled: false })]);
+    expect(laneIdsVfxLayer(s.layer)).toEqual([]);
+    s.sync([particles('a', 'trails', life(0.5, 1))]);
+    expect([s.get('a', 'life.max'), s.get('a', 'throttle')]).toEqual([0.5, 1]);
+  });
+
+  it('Restart puts the lanes back to the defaults of now, the overrides included', () => {
+    const s = start([particles('a', 'trails', life(0.5, 1)), particles('b', 'trails')]);
+    s.sync([particles('a', 'trails', life(0.6, 0.8)), particles('b', 'trails')]);
+    const b = paramsVfxLayer(s.layer, 'b');
+    for (const id of ['a', 'b']) {
+      setParamAny(paramsVfxLayer(s.layer, id), 'life.max', 0.9);
+      setParamAny(paramsVfxLayer(s.layer, id), 'throttle', 0.2);
+    }
+    restartLaneParams(s.layer, new Map([[b, 1]])); // b: started by a dev flag
+    expect([s.get('a', 'life.max'), s.get('a', 'throttle')]).toEqual([0.6, 0.8]);
+    expect([s.get('b', 'life.max'), s.get('b', 'throttle')]).toEqual([fileMax, 1]);
+  });
+
+  it('an override the effect does not take is warned once, and again after it was fixed', () => {
+    const bad = { params: { nope: { x: 1 }, life: { max: 0.5 } } };
+    const s = start([particles('a', 'trails', bad), particles('b', 'trails', bad)]);
+    const frame = () => warnDroppedOverrides(s.lanes, s.layer);
+    frame();
+    frame();
+    expect(s.warn).toHaveBeenCalledTimes(2);
+    expect(s.warn.mock.calls[0]![0]).toMatch(
+      /entity a \(effect trails\).*nope\.x = 1.*no module "nope"/,
+    );
+    expect(s.get('a', 'life.max')).toBe(0.5);
+    // another edit, the same bad one still there
+    s.sync([
+      particles('a', 'trails', { params: { ...bad.params, life: { max: 0.6 } } }),
+      particles('b', 'trails', bad),
+    ]);
+    frame();
+    expect(s.warn).toHaveBeenCalledTimes(2);
+    s.sync([particles('a', 'trails', life(0.6)), particles('b', 'trails', bad)]);
+    frame();
+    s.sync([particles('a', 'trails', bad), particles('b', 'trails', bad)]);
+    frame();
+    frame();
+    expect(s.warn).toHaveBeenCalledTimes(3);
+  });
+
+  it('no warning while the effect file is not built yet; a rebuild that drops one is warned', async () => {
+    let settled = false;
+    const s = start([particles('a', 'trails', { params: { extra: { coefficient: 0.1 } } })], {
+      settled: () => settled,
+    });
+    const drag = trails.update.find((n) => n.id === 'drag')!;
+    const withExtra: EffectDef = {
+      ...trails,
+      update: [{ ...drag, id: 'extra' }, ...trails.update],
+    };
+    warnDroppedOverrides(s.lanes, s.layer);
+    expect((await rebuildLaneVfxLayer(s.layer, 'a', withExtra)).status).toBe('applied');
+    settled = true;
+    warnDroppedOverrides(s.lanes, s.layer);
+    expect(s.warn).not.toHaveBeenCalled();
+    expect(s.get('a', 'extra.coefficient')).toBe(0.1);
+    await rebuildLaneVfxLayer(s.layer, 'a', trails); // the module is removed from the file
+    warnDroppedOverrides(s.lanes, s.layer);
+    expect(s.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('the view opens again: a Throttle kept from before is dropped when the authored one moved', () => {
+    const of = (...es: object[]) => sceneVfxInstances(src(es, 1));
+    const before = of(
+      particles('same', 'trails', { throttle: 0.5 }),
+      particles('edited', 'trails'),
+      particles('off', 'trails', { enabled: false }),
+      particles('effect', 'trails'),
+    );
+    const now = of(
+      particles('same', 'trails', { throttle: 0.5 }),
+      particles('edited', 'trails', { throttle: 1 }),
+      particles('off', 'trails'),
+      particles('effect', 'voxels'),
+      particles('new', 'trails'),
+    );
+    expect(staleThrottleIds(before, now)).toEqual(
+      ['edited', 'off', 'effect', 'new'].map((id) => `vfx.${id}.throttle`),
+    );
   });
 });
