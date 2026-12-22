@@ -12,7 +12,10 @@ import {
   devicesChangedCaptureSession,
   disconnectCaptureSession,
   configureCaptureSession,
+  setRemoteEnabledCaptureSession,
+  sendRemoteCaptureSession,
 } from './session';
+import { MessageKind, type RemoteInputMessage } from '@render-riff/frame-format';
 import {
   FakeEndpoint,
   until,
@@ -456,5 +459,129 @@ describe('CaptureSession', () => {
     await until(
       () => ep.links.length === 2 && statusCaptureSession(r.session).state === 'connected',
     );
+  });
+});
+
+describe('CaptureSession remote', () => {
+  const input = (seq: number): RemoteInputMessage => ({
+    kind: 'remoteInput',
+    rev: 1,
+    seq,
+    t: 1,
+    writes: [{ id: 'a', n: 0.5 }],
+    press: [],
+  });
+  const values = { kind: 'remoteValues' as const, rev: 1, seq: 0, values: [] };
+
+  async function connected(kind: 'usb' | 'wifi', enabled = true) {
+    const r = rig({ usb: 1 });
+    const got: unknown[] = [];
+    r.session.onRemote = (m) => got.push(m);
+    setRemoteEnabledCaptureSession(r.session, enabled);
+    if (kind === 'usb') connectCaptureSession(r.session, { kind: 'auto' });
+    else connectCaptureSession(r.session, { kind: 'tcp', host: 'h', port: 1 });
+    await until(() => statusCaptureSession(r.session).state === 'connected');
+    const link = lastFakeEndpoint(kind === 'usb' ? r.usb[0]! : r.manual.get('h:1')!);
+    return { ...r, got, link };
+  }
+
+  it('USB + plugin on: forwards open and input, and sends remote-send to the link', async () => {
+    const r = await connected('usb');
+    deliverControlFakeLink(r.link, { kind: 'remoteOpen', open: true });
+    deliverControlFakeLink(r.link, input(1));
+    expect(r.got).toEqual([{ kind: 'remoteOpen', open: true }, input(1)]);
+    expect(sendRemoteCaptureSession(r.session, values)).toBe(true);
+    expect(r.link.sent.at(-1)).toEqual(values);
+    deliverControlFakeLink(r.link, { kind: 'remoteOpen', open: false });
+    expect(r.got.at(-1)).toEqual({ kind: 'remoteOpen', open: false });
+    expect(sendRemoteCaptureSession(r.session, values)).toBe(false);
+  });
+
+  it('drops remote messages from a non-USB link and sends nothing to it', async () => {
+    const r = await connected('wifi');
+    deliverControlFakeLink(r.link, { kind: 'remoteOpen', open: true });
+    deliverControlFakeLink(r.link, input(1));
+    expect(r.got).toEqual([]);
+    expect(r.session.remote.dropped).toBe(2);
+    expect(sendRemoteCaptureSession(r.session, values)).toBe(false);
+    expect(sentKindsFakeLink(r.link)).not.toContain('remoteValues');
+  });
+
+  it('plugin off: drops input, remembers the phone open state, and follows the flag', async () => {
+    const r = await connected('usb', false);
+    deliverControlFakeLink(r.link, { kind: 'remoteOpen', open: true });
+    deliverControlFakeLink(r.link, input(1));
+    expect(r.got).toEqual([]);
+    expect(sendRemoteCaptureSession(r.session, values)).toBe(false);
+    setRemoteEnabledCaptureSession(r.session, true);
+    expect(r.got).toEqual([{ kind: 'remoteOpen', open: true }]);
+    deliverControlFakeLink(r.link, input(2));
+    setRemoteEnabledCaptureSession(r.session, false);
+    deliverControlFakeLink(r.link, input(3));
+    expect(r.got).toEqual([
+      { kind: 'remoteOpen', open: true },
+      input(2),
+      { kind: 'remoteOpen', open: false },
+    ]);
+  });
+
+  it('drops input before the phone said open', async () => {
+    const r = await connected('usb');
+    deliverControlFakeLink(r.link, input(1));
+    expect(r.got).toEqual([]);
+    expect(r.session.remote.dropped).toBe(1);
+  });
+
+  it('closes on link loss; the phone re-sends open after the reconnect', async () => {
+    const r = await connected('usb');
+    deliverControlFakeLink(r.link, { kind: 'remoteOpen', open: true });
+    remoteCloseFakeLink(r.link, new Error('cable'));
+    expect(r.got).toEqual([
+      { kind: 'remoteOpen', open: true },
+      { kind: 'remoteOpen', open: false },
+    ]);
+    await until(
+      () => r.usb[0]!.links.length === 2 && statusCaptureSession(r.session).state === 'connected',
+    );
+    deliverControlFakeLink(r.usb[0]!.links[1]!, input(1));
+    expect(r.got.length).toBe(2);
+    deliverControlFakeLink(r.usb[0]!.links[1]!, { kind: 'remoteOpen', open: true });
+    expect(r.got.at(-1)).toEqual({ kind: 'remoteOpen', open: true });
+  });
+
+  it('disconnect closes the remote', async () => {
+    const r = await connected('usb');
+    deliverControlFakeLink(r.link, { kind: 'remoteOpen', open: true });
+    disconnectCaptureSession(r.session);
+    expect(r.got.at(-1)).toEqual({ kind: 'remoteOpen', open: false });
+  });
+
+  it('a malformed remote payload drops only that message (the link stays)', async () => {
+    const r = await connected('usb');
+    deliverControlFakeLink(r.link, { kind: 'remoteOpen', open: true });
+    deliverRawFakeLink(r.link, {
+      kind: MessageKind.remoteInput,
+      payload: new TextEncoder().encode('{"rev":"x"}'),
+    });
+    expect(r.link.closed).toBe(false);
+    expect(r.session.remote.dropped).toBe(1);
+    deliverControlFakeLink(r.link, input(2));
+    expect(r.got.at(-1)).toEqual(input(2));
+  });
+
+  it('does not send a remote message over the control payload cap', async () => {
+    const r = await connected('usb');
+    deliverControlFakeLink(r.link, { kind: 'remoteOpen', open: true });
+    const big = {
+      ...values,
+      values: Array.from({ length: 4000 }, (_, i) => ({
+        id: `param-${i}-xxxx`,
+        n: 0.5,
+        held: false,
+      })),
+    };
+    expect(sendRemoteCaptureSession(r.session, big)).toBe(false);
+    expect(sentKindsFakeLink(r.link)).not.toContain('remoteValues');
+    expect(r.session.remote.sendDropped).toBe(1);
   });
 });

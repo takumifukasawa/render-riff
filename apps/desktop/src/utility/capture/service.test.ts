@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { CaptureStatus } from '../../shared/capture';
 import type { BonjourBrowserLike, UsbmuxLike } from './discovery';
 import { createCaptureService } from './service';
+import { encodeControlMessage, type ControlMessage } from '@render-riff/frame-format';
+import type { FramePortLike } from './forwarder';
 
 function stubs() {
   const calls = { bonjourStart: 0, listen: 0 };
@@ -188,6 +190,79 @@ describe('capture service', () => {
     }
     expect(svc.status()).toMatchObject({ state: 'connected', link: 'wifi' });
     expect(refreshes).toBeGreaterThanOrEqual(1);
+    svc.dispose();
+    for (const c of conns) c.destroy();
+    await new Promise((r) => server.close(r));
+  });
+
+  it('remote over USB: gated by the plugin flag, forwarded to the port, remote-send goes to the phone', async () => {
+    const conns: net.Socket[] = [];
+    const got: Buffer[] = [];
+    const server = net.createServer((c) => {
+      conns.push(c);
+      c.on('error', () => {});
+      c.on('data', (d: Buffer) => got.push(d));
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const tcpPort = (server.address() as net.AddressInfo).port;
+    const s = stubs();
+    s.usbmux.connect = () =>
+      new Promise((res, rej) => {
+        const sock = net.connect(tcpPort, '127.0.0.1', () => res(sock));
+        sock.on('error', rej);
+      });
+    const svc = createCaptureService({ ...s, emitStatus: () => {} });
+    const posted: unknown[] = [];
+    let portCb: ((m: unknown) => void) | null = null;
+    const port: FramePortLike = {
+      postMessage: (m) => posted.push(m),
+      onMessage: (cb) => (portCb = cb),
+      close: () => {},
+    };
+    svc.attachPort(port);
+    const wait = async (cond: () => boolean) => {
+      const deadline = Date.now() + 3000;
+      while (!cond() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+      expect(cond()).toBe(true);
+    };
+    const toPhone = (m: ControlMessage) => conns[0]!.write(encodeControlMessage(m));
+    const remote = () => posted.filter((m) => (m as { type: string }).type === 'remote');
+    const input: ControlMessage = {
+      kind: 'remoteInput',
+      rev: 1,
+      seq: 1,
+      t: 1,
+      writes: [{ id: 'a', n: 0.5 }],
+      press: [],
+    };
+
+    await svc.handle({ id: 1, type: 'connect', target: { kind: 'usb', deviceId: 7 } });
+    await wait(() => svc.status().state === 'connected' && conns.length === 1);
+    expect(svc.status().link).toBe('usb');
+
+    // Plugin flag off (default): nothing reaches the port.
+    toPhone({ kind: 'remoteOpen', open: true });
+    toPhone(input);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(remote()).toEqual([]);
+
+    expect(await svc.handle({ id: 2, type: 'remote-enable', enabled: true })).toMatchObject({
+      ok: true,
+    });
+    expect(remote()).toEqual([{ type: 'remote', message: { kind: 'remoteOpen', open: true } }]);
+    toPhone(input);
+    await wait(() => remote().length === 2);
+    expect(remote()[1]).toEqual({ type: 'remote', message: input });
+
+    portCb!({
+      type: 'remote-send',
+      message: { kind: 'remoteValues', rev: 1, seq: 77, values: [] },
+    });
+    await wait(() => Buffer.concat(got).toString('latin1').includes('"seq":77'));
+
+    const bad = await svc.handle({ id: 3, type: 'remote-enable', enabled: 'yes' as never });
+    expect(bad).toMatchObject({ ok: false });
+
     svc.dispose();
     for (const c of conns) c.destroy();
     await new Promise((r) => server.close(r));

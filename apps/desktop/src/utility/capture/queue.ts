@@ -60,6 +60,18 @@ export function shiftBoundedQueue<T>(self: BoundedQueue<T>): T | undefined {
   return item;
 }
 
+/** Remove the first item matching `pred` (not counted in `dropped`); false if none. */
+export function dropFirstBoundedQueue<T>(
+  self: BoundedQueue<T>,
+  pred: (item: T) => boolean,
+): boolean {
+  const i = self.items.findIndex(pred);
+  if (i < 0) return false;
+  const [item] = self.items.splice(i, 1);
+  if (self.isDroppable(item!)) self.nDroppable--;
+  return true;
+}
+
 export function clearBoundedQueue<T>(self: BoundedQueue<T>): void {
   self.items = [];
   self.nDroppable = 0;
