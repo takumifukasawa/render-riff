@@ -18,6 +18,8 @@ import type { Entity, VfxParamOverrides } from './types';
 
 /** `defaults.ts` FREE_PARTICLES_LANE (not imported: defaults.ts imports this module). */
 const FREE_PARTICLES_LANE = 'free-particles';
+/** The effect they run (packages/features `effectIdOfLane`; that package imports this one). */
+const FREE_PARTICLES_EFFECT = 'freeParticles';
 
 /** The lanes the app ran before G1d (old lane config order), with the entity names they get. */
 export const LEGACY_VFX_LANES: readonly { readonly lane: string; readonly name: string }[] = [
@@ -96,26 +98,54 @@ function particlesDataOf(e: unknown): Record<string, unknown> | null {
   return isPlainObject(c) && isPlainObject(c['data']) ? c['data'] : null;
 }
 
+/** Which entities count as lanes. */
+export type VfxInstanceOptions = {
+  /** Also the `free-particles` entities, as lanes of effect `freeParticles` (default false). */
+  freeParticles?: boolean;
+};
+
 /**
  * The VFX lanes of `scene` in hierarchy order: every entity with a `particles` component whose
- * `lane` names an effect file (not `free-particles`). Absent `enabled` = on.
+ * `lane` names an effect file (`free-particles` only with `opts.freeParticles`). Absent `enabled`
+ * = on.
  */
-export function vfxInstancesOf(scene: { entities: readonly unknown[] }): VfxInstance[] {
+export function vfxInstancesOf(
+  scene: { entities: readonly unknown[] },
+  opts: VfxInstanceOptions = {},
+): VfxInstance[] {
   const out: VfxInstance[] = [];
   for (const e of scene.entities) {
     const d = particlesDataOf(e);
     const lane = d?.['lane'];
-    if (!d || typeof lane !== 'string' || lane === '' || lane === FREE_PARTICLES_LANE) continue;
+    if (!d || typeof lane !== 'string' || lane === '') continue;
+    const free = lane === FREE_PARTICLES_LANE;
+    if (free && !opts.freeParticles) continue;
     const { params, throttle } = d;
     out.push({
       id: String((e as { id: unknown }).id),
-      effect: lane,
+      effect: free ? FREE_PARTICLES_EFFECT : lane,
       enabled: d['enabled'] !== false,
       ...(isPlainObject(params) ? { params: params as VfxParamOverrides } : {}),
       ...(typeof throttle === 'number' ? { throttle } : {}),
     });
   }
   return out;
+}
+
+/**
+ * The id of the first `free-particles` entity: the scene layer, then the runtime layer, each in
+ * hierarchy order; `enabled: false` counts. Null when there is none. `vfx.free-particles.*` is
+ * this entity's.
+ */
+export function firstFreeParticlesEntity(
+  scene: { entities: readonly unknown[] },
+  runtime?: { entities: readonly unknown[] } | null,
+): string | null {
+  for (const layer of [scene, runtime])
+    for (const e of layer?.entities ?? [])
+      if (particlesDataOf(e)?.['lane'] === FREE_PARTICLES_LANE)
+        return String((e as { id: unknown }).id);
+  return null;
 }
 
 /** The v8 entity of an old lane (`particles`, enabled; the lane's Throttle starts at 0). */
@@ -153,11 +183,13 @@ export type VfxParamIdRewrite =
  * entity stays; where `x` is an old lane (an effect id) it moves to the lane entity of that
  * effect: the one whose id is `x`, else the only one running effect `x` (several = ambiguous).
  * Ids outside `vfx.` and the free particles' `vfx.free-particles.*` stay. A `vfx.` id that maps
- * to nothing is a warning (the binding is kept as it is, it moves nothing).
+ * to nothing is a warning (the binding is kept as it is, it moves nothing). The id of a
+ * `free-particles` entity is a lane's only with `opts.freeParticles`.
  */
 export function rewriteVfxParamId(
   id: string,
   scene: { entities: readonly unknown[] },
+  opts: VfxInstanceOptions = {},
 ): VfxParamIdRewrite {
   const same = { ok: true as const, id, changed: false };
   if (!id.startsWith('vfx.')) return same;
@@ -166,8 +198,8 @@ export function rewriteVfxParamId(
   const x = id.slice(4, dot);
   const rest = id.slice(dot + 1);
   if (x === FREE_PARTICLES_LANE) return same;
+  if (vfxInstancesOf(scene, opts).some((i) => i.id === x)) return same;
   const instances = vfxInstancesOf(scene);
-  if (instances.some((i) => i.id === x)) return same;
   const running = instances.filter((i) => i.effect === x);
   if (running.length === 1) return { ok: true, id: `vfx.${running[0]!.id}.${rest}`, changed: true };
   if (running.length > 1)
@@ -185,11 +217,12 @@ export function rewriteVfxParamId(
 export function rewriteVfxParamIds<T extends string | null>(
   ids: readonly T[],
   scene: { entities: readonly unknown[] },
+  opts: VfxInstanceOptions = {},
 ): { ids: T[]; warnings: string[] } {
   const warnings: string[] = [];
   const out = ids.map((id) => {
     if (id === null) return id;
-    const r = rewriteVfxParamId(id, scene);
+    const r = rewriteVfxParamId(id, scene, opts);
     if (!r.ok) {
       warnings.push(r.warning);
       return id;
