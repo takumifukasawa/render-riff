@@ -1,0 +1,103 @@
+// @vitest-environment jsdom
+// G3-6: the Inspector Particles section's Effect row. Choosing an effect is ONE scene op (one undo
+// step) on `particles.lane`; without a list (no output) the lane is a Readout; Edit effect opens
+// the entity's effect.
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Entity } from '@render-riff/scene';
+import { testEntity } from '@render-riff/scene/src/test-builders';
+import type { VfxListEntry } from '../../../shared/api/methods-vfx';
+import { createEditorScene, undoEditorScene } from '../scene/scene-store';
+import type { EntityRowCtx } from './EntityRows';
+import { laneOptions, ParticlesEffectField } from './ParticlesRows';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let host: HTMLDivElement;
+let root: Root;
+beforeEach(() => {
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+});
+
+const emitter: Entity = testEntity({
+  id: 'p',
+  name: 'Sparks',
+  parent: null,
+  role: 'particles',
+  data: { lane: 'sparks' },
+  components: [],
+});
+
+const LIST: VfxListEntry[] = [
+  { name: 'sparks', status: 'ok', lanes: ['p'] },
+  { name: 'dust', status: 'ok', lanes: [] },
+  { name: 'pointcloud', status: 'builtin', lanes: [] },
+];
+
+function draw(effects: readonly VfxListEntry[], onEdit = vi.fn()) {
+  const store = createEditorScene('main', { version: 8, entities: [emitter] } as never);
+  const render = () => {
+    const entity = store.doc.scene.entities.find((e) => e.id === 'p')!;
+    const ctx: EntityRowCtx = { entity, store, readOnly: false };
+    act(() => root.render(<ParticlesEffectField ctx={ctx} effects={effects} onEdit={onEdit} />));
+  };
+  render();
+  return { store, render, onEdit };
+}
+
+const lane = (store: ReturnType<typeof draw>['store']) =>
+  store.doc.scene.entities[0]!.components.find((c) => c.type === 'particles')!.data['lane'];
+
+describe('Inspector Particles Effect row (G3-6)', () => {
+  it('choosing an effect writes particles.lane as one scene op (one undo step)', () => {
+    const { store, render } = draw(LIST);
+    const select = host.querySelector<HTMLElement>('[data-testid="inspector-particles-lane"]')!;
+    expect(select.getAttribute('role')).toBe('combobox');
+    expect(select.dataset['value']).toBe('sparks');
+    act(() => select.click());
+    act(() =>
+      document.body
+        .querySelector<HTMLElement>('[data-testid="inspector-particles-lane-option-dust"]')!
+        .click(),
+    );
+    expect(lane(store)).toBe('dust');
+    expect(store.doc.undo).toHaveLength(1);
+    undoEditorScene(store);
+    expect(lane(store)).toBe('sparks');
+    render();
+    expect(
+      host.querySelector<HTMLElement>('[data-testid="inspector-particles-lane"]')!.dataset['value'],
+    ).toBe('sparks');
+  });
+
+  it('no list (no output): the lane stays a read-only Readout', () => {
+    draw([]);
+    const el = host.querySelector<HTMLElement>('[data-testid="inspector-particles-lane"]')!;
+    expect(el.getAttribute('role')).toBeNull();
+    expect(el.textContent).toBe('sparks');
+  });
+
+  it('Edit effect opens the entity effect', () => {
+    const { onEdit } = draw([]);
+    act(() => host.querySelector<HTMLElement>('[data-testid="inspector-particles-edit"]')!.click());
+    expect(onEdit).toHaveBeenCalledWith('sparks');
+  });
+
+  it('options: plain names, a bad file marked, an unknown lane kept first', () => {
+    expect(laneOptions(LIST, 'sparks').map((o) => o.label)).toEqual([
+      'sparks',
+      'dust',
+      'pointcloud',
+    ]);
+    expect(
+      laneOptions([{ name: 'x', status: 'bad', lanes: [] }], 'gone').map((o) => o.label),
+    ).toEqual(['gone', 'x (bad)']);
+  });
+});

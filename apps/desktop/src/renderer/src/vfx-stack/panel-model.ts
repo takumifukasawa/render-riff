@@ -61,9 +61,22 @@ export function effectOfSelection(
   return e ? laneOf(e) : null;
 }
 
-/** `[+]` of `stage`: its modules (the position sources are only swapped, never added). */
-export function addChoices(modules: readonly StackModuleInfo[], stage: StackStage): string[] {
-  return modules.filter((m) => m.stage === stage && !m.positionSource).map((m) => m.module);
+/**
+ * `[+]` of `stage`: its built-in modules (the position sources are only swapped, never added),
+ * then the custom module files (G3-6: the effect's own and `files`, the project's `vfx/*.glsl` the
+ * editor knows; a custom module can be in initialize or update), sorted, each once.
+ */
+export function addChoices(
+  modules: readonly StackModuleInfo[],
+  stage: StackStage,
+  files: readonly string[] = [],
+): string[] {
+  const custom = (m: string) => m.endsWith('.glsl');
+  const builtIn = modules
+    .filter((m) => m.stage === stage && !m.positionSource && !custom(m.module))
+    .map((m) => m.module);
+  const own = modules.filter((m) => custom(m.module)).map((m) => m.module);
+  return [...builtIn, ...[...new Set([...own, ...files.filter(custom)])].sort()];
 }
 
 /** A single-module row's Select (emitter / render / the position source of initialize). */
@@ -110,23 +123,40 @@ export function placeErrors(texts: readonly string[], doc: StackDoc | null): Pla
   return { byModule, byStage, general };
 }
 
-/** The header's `⋯` menu (Duplicate as… / Open file are G3-6's: shown, not yet available). */
+/**
+ * The header's `⋯` menu. G3-6: Duplicate as… needs a valid effect (`vfx.create` copies it); Open
+ * file needs the effect's project file (shown at all).
+ */
 export function headerMenuItems(
   get: {
     canUndo: boolean;
     canRedo: boolean;
     undoLabel?: string;
     redoLabel?: string;
+    status?: string;
   } | null,
 ): MenuItem[] {
+  const valid = get?.status === 'ok';
   const undo = get?.canUndo ? `Undo ${get.undoLabel ?? ''}`.trim() : 'Undo';
   const redo = get?.canRedo ? `Redo ${get.redoLabel ?? ''}`.trim() : 'Redo';
   return [
     { id: 'undo', label: undo, enabled: !!get?.canUndo, testId: 'vfx-stack-undo' },
     { id: 'redo', label: redo, enabled: !!get?.canRedo, testId: 'vfx-stack-redo' },
     { id: 'sep', label: '', separator: true },
-    { id: 'duplicate', label: 'Duplicate as…', enabled: false, reason: 'Not available yet' },
-    { id: 'open-file', label: 'Open file', enabled: false, reason: 'Not available yet' },
+    {
+      id: 'duplicate',
+      label: 'Duplicate as…',
+      enabled: valid,
+      testId: 'vfx-stack-duplicate',
+      ...(valid ? {} : { reason: 'The effect file does not validate' }),
+    },
+    {
+      id: 'open-file',
+      label: 'Open file',
+      enabled: get !== null,
+      testId: 'vfx-stack-open-file-item',
+      ...(get !== null ? {} : { reason: 'No effect shown' }),
+    },
   ];
 }
 

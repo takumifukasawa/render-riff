@@ -161,3 +161,19 @@
   justify-content: flex-start;
   color: inherit;
 }
+
+/* G3-6: the name dialog (NameDialog.tsx): field + suffix, one fixed line for the reason */
+.rr-vfx-name {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-1);
+}
+.rr-vfx-name > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.rr-vfx-name-msg {
+  min-height: var(--vj-control-h);
+  padding-top: var(--vj-space-1);
+  color: var(--vj-state-danger-fg);
+}

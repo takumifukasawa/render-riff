@@ -3,7 +3,9 @@
  * panel is shown and the output linked, again on every `vfx.changed` (any effect: a copy of a
  * built-in or a new file changes the list) and when the panel asks (`refreshVfxEffectList`).
  * Hidden, closed or unlinked: no request and no subscription. Kept beside the stack store (not in
- * it) so the store's request sequence stays the one G3-3 tests.
+ * it) so the store's request sequence stays the one G3-3 tests. G3-6: the list empties when the
+ * link drops (the Inspector's Particles Effect row falls back to its read-only lane), and the
+ * Inspector has its own list (`getInspectorVfxEffectList`, shown = the Inspector is shown).
  */
 import { useSyncExternalStore } from 'react';
 import type { VfxListEntry } from '../../../shared/api/methods-vfx';
@@ -70,6 +72,7 @@ export function connectVfxEffectList(l: VfxEffectList, deps: VfxStackDeps): () =
     l.linked = up;
     l.seq++;
     if (up) void refreshVfxEffectList(l);
+    else if (l.effects.length > 0) setEffects(l, []);
   });
   return () => {
     offShown();
@@ -97,6 +100,34 @@ export function getVfxEffectList(io: Pick<VfxStackIo, 'call'>): VfxEffectList {
   return pageList;
 }
 
+let inspectorList: { list: VfxEffectList; users: number; off: (() => void) | null } | null = null;
+
+/** G3-6: the Inspector's own list (its Particles Effect row), apart from the VFX panel's. */
+export function getInspectorVfxEffectList(io: Pick<VfxStackIo, 'call'>): VfxEffectList {
+  inspectorList ??= { list: createVfxEffectList(io), users: 0, off: null };
+  return inspectorList.list;
+}
+
+/**
+ * Connect the Inspector's list while at least one row uses it (rows mount and unmount with the
+ * selection). Returns the release.
+ */
+export function connectInspectorVfxEffectList(
+  l: VfxEffectList,
+  deps: () => VfxStackDeps,
+): () => void {
+  const held = inspectorList?.list === l ? inspectorList : null;
+  if (!held) return connectVfxEffectList(l, deps());
+  if (held.users++ === 0) held.off = connectVfxEffectList(l, deps());
+  return () => {
+    if (--held.users === 0) {
+      held.off?.();
+      held.off = null;
+    }
+  };
+}
+
 export function resetVfxEffectListForTest(): void {
   pageList = null;
+  inspectorList = null;
 }

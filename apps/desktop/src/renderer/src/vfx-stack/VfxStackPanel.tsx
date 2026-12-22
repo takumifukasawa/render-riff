@@ -7,6 +7,8 @@
  * does not validate, no effect). Every edit goes through the store (`applyVfxEdit` = one
  * `vfx.apply`). G3-4b: the param rows under an open module (ParamRows.tsx, the `renderParams`
  * slot's default) and the bottom error strip (VfxErrorStrip.tsx; pressing it shows the row).
+ * G3-6: the file actions (page-actions.ts): a custom module's `{}` opens its function in the Code
+ * panel, "New custom module…" in `[+]`, `⋯` Duplicate as… / Open file (NameDialog.tsx).
  *
  * `VfxStackPanel` wires the page (store, effect list, scene, selection); `VfxStackView` draws from
  * props (the RTL tests).
@@ -38,6 +40,9 @@ import { ParamRows } from './ParamRows';
 import { errorStrip, placeParamErrors, stackErrorTexts } from './strip-model';
 import { VfxErrorStrip } from './VfxErrorStrip';
 import { pageVfxEffectList, pageVfxStack, pageVfxStackDeps } from './page';
+import { pageVfxPanelActions, type VfxPanelActions } from './page-actions';
+import { NameDialog } from './NameDialog';
+import { NEW_MODULE_CHOICE, effectNameProblem, moduleNameProblem } from './effect-actions';
 import {
   addChoices,
   effectOfSelection,
@@ -76,7 +81,13 @@ export type VfxStackViewProps = {
   onSelectEntity: (id: string) => void;
   /** The param rows of an open module (default: G3-4b's ParamRows). */
   renderParams?: (row: ModuleRowModel) => ReactNode;
+  /** G3-6: the file actions (absent: the code button, New / Duplicate / Open file are off). */
+  actions?: VfxPanelActions;
 };
+
+/** G3-6: the open name dialog. */
+type Asking = { kind: 'module'; stage: StackStage } | { kind: 'duplicate' } | null;
+type Ask = (a: Asking) => void;
 
 /** G3-4b: the strip's way into Stages (which owns the open rows): show an error's row. */
 type GoTo = (go: (e: LocatedVfxError) => void) => void;
@@ -94,7 +105,7 @@ function Empty(p: { title: string; detail?: string; testId: string; children?: R
   );
 }
 
-function Header(p: VfxStackViewProps) {
+function Header(p: VfxStackViewProps & { ask: Ask; onOpenFile: () => void }) {
   const { s, st } = p;
   const n = p.users.length;
   const editable = st.status === 'ready' || st.status === 'bad';
@@ -133,10 +144,16 @@ function Header(p: VfxStackViewProps) {
         disabled={!editable}
         menuLabel="Effect actions"
         menuTestId="vfx-stack-more-menu"
-        items={headerMenuItems(st.get)}
+        items={headerMenuItems(st.get).map((i) =>
+          (i.id === 'duplicate' || i.id === 'open-file') && !p.actions
+            ? { ...i, enabled: false }
+            : i,
+        )}
         onRun={(id) => {
           if (id === 'undo') void undoVfxStack(s);
           else if (id === 'redo') void redoVfxStack(s);
+          else if (id === 'duplicate') p.ask({ kind: 'duplicate' });
+          else if (id === 'open-file') p.onOpenFile();
         }}
       >
         ⋯
@@ -145,7 +162,7 @@ function Header(p: VfxStackViewProps) {
   );
 }
 
-function Stages(p: VfxStackViewProps & { goTo: GoTo }) {
+function Stages(p: VfxStackViewProps & { goTo: GoTo; ask: Ask }) {
   const { s, st } = p;
   const doc = st.doc!;
   const paramErrors = useMemo(() => placeParamErrors(stackErrorTexts(st), doc), [st, doc]);
@@ -260,7 +277,10 @@ function Stages(p: VfxStackViewProps & { goTo: GoTo }) {
         const title = STAGE_TITLE[stage.stage];
         const isOpen = !closed.has(stage.stage);
         const errCount = errors.byStage.get(stage.stage) ?? 0;
-        const choices = stage.canAdd ? addChoices(st.modules, stage.stage) : [];
+        const choices = stage.canAdd
+          ? addChoices(st.modules, stage.stage, p.actions?.moduleFiles() ?? [])
+          : [];
+        const options = p.actions ? [...choices, NEW_MODULE_CHOICE] : choices;
         return (
           <div key={stage.stage} className="rr-vfx-stage" data-stage={stage.stage}>
             <Section
@@ -291,11 +311,13 @@ function Stages(p: VfxStackViewProps & { goTo: GoTo }) {
                     placeholder="Type a module, ↓ for all"
                     aria-label={`Add ${title} module`}
                     testId={`vfx-add-${stage.stage}`}
-                    options={choices.map((value) => ({ value }))}
+                    options={options.map((value) => ({ value }))}
                     onCommit={(v) => {
                       if (!addArmed.current) return;
                       openAdd(null);
-                      if (choices.includes(v)) edit(ops().addModule(doc, stage.stage, v));
+                      if (v === NEW_MODULE_CHOICE && p.actions)
+                        p.ask({ kind: 'module', stage: stage.stage });
+                      else if (choices.includes(v)) edit(ops().addModule(doc, stage.stage, v));
                     }}
                   />
                 </div>
@@ -329,6 +351,9 @@ function Stages(p: VfxStackViewProps & { goTo: GoTo }) {
                     onDragEnd={endDrag}
                     onDragOver={(e, after) => dragOver(row, stage.minIndex, e, after)}
                     onDrop={drop}
+                    {...(p.actions && row.custom
+                      ? { onOpenCode: () => p.actions!.openCode(row.module) }
+                      : {})}
                   >
                     {p.renderParams ? (
                       p.renderParams(row)
@@ -346,7 +371,7 @@ function Stages(p: VfxStackViewProps & { goTo: GoTo }) {
                 label={`Add ${title} module`}
                 aria-expanded={adding === stage.stage}
                 data-testid={`vfx-stage-add-${stage.stage}`}
-                disabled={choices.length === 0}
+                disabled={options.length === 0}
                 onClick={() => openAdd(adding === stage.stage ? null : stage.stage)}
               >
                 +
@@ -359,7 +384,14 @@ function Stages(p: VfxStackViewProps & { goTo: GoTo }) {
   );
 }
 
-function Body(p: VfxStackViewProps & { goTo: GoTo }) {
+function Body(
+  p: VfxStackViewProps & {
+    goTo: GoTo;
+    ask: Ask;
+    onOpenFile: () => void;
+    fileNotice: string | null;
+  },
+) {
   const st = p.st;
   switch (st.status) {
     case 'unlinked':
@@ -400,10 +432,17 @@ function Body(p: VfxStackViewProps & { goTo: GoTo }) {
               </li>
             ))}
           </ul>
-          {/* G3-6 opens the file in the editor */}
-          <Button disabled tip="Not available yet" data-testid="vfx-stack-open-file">
+          <Button
+            disabled={!p.actions}
+            tip={`Show vfx/${st.name ?? ''}.vfx.json in the file manager`}
+            data-testid="vfx-stack-open-file"
+            onClick={p.onOpenFile}
+          >
             Open file
           </Button>
+          <div className="rr-readout rr-readout-muted" role="status">
+            {p.fileNotice ?? ''}
+          </div>
         </Empty>
       );
     case 'ready':
@@ -414,11 +453,22 @@ function Body(p: VfxStackViewProps & { goTo: GoTo }) {
 export function VfxStackView(p: VfxStackViewProps) {
   const { s, st } = p;
   const [chosen, setChosen] = useState(0);
+  const [asking, ask] = useState<Asking>(null);
+  const [fileNotice, setFileNotice] = useState<string | null>(null);
+  const onOpenFile = () => {
+    const name = st.name;
+    if (!p.actions || name === null) return;
+    setFileNotice(null);
+    void p.actions.openFile(name).then((why) => setFileNotice(why && `Open file: ${why}`));
+  };
   const go = useRef<((e: LocatedVfxError) => void) | null>(null);
   const goTo = useCallback<GoTo>((fn) => {
     go.current = fn;
   }, []);
-  const strip = useMemo(() => errorStrip(st, chosen), [st, chosen]);
+  const strip = useMemo(
+    () => errorStrip(fileNotice ? { ...st, notice: fileNotice } : st, chosen),
+    [st, chosen, fileNotice],
+  );
   return (
     <div
       className="rr-vfx bg-vj-panel text-vj-panel-fg flex h-full min-h-0 flex-col text-xs"
@@ -427,9 +477,9 @@ export function VfxStackView(p: VfxStackViewProps) {
       data-status={p.st.status}
       aria-busy={p.st.busy || undefined}
     >
-      <Header {...p} />
+      <Header {...p} ask={ask} onOpenFile={onOpenFile} />
       <div className="rr-vfx-body min-h-0 flex-1 overflow-auto">
-        <Body {...p} goTo={goTo} />
+        <Body {...p} goTo={goTo} ask={ask} onOpenFile={onOpenFile} fileNotice={fileNotice} />
       </div>
       {st.status === 'ready' && (
         <VfxErrorStrip
@@ -438,6 +488,37 @@ export function VfxStackView(p: VfxStackViewProps) {
           onGo={(e) => go.current?.(e)}
           onNext={() => setChosen(strip.index + 1)}
           onUndo={() => void undoVfxStack(s)}
+        />
+      )}
+      {asking?.kind === 'module' && p.actions && (
+        <NameDialog
+          title={`New custom module (${STAGE_TITLE[asking.stage]})`}
+          label="Module name"
+          suffix=".glsl"
+          initial=""
+          action="Create"
+          testId="vfx-new-module"
+          problem={(n) => moduleNameProblem(n, p.actions?.moduleFiles() ?? [])}
+          submit={(n) => p.actions!.newModule(n, asking.stage)}
+          onClose={() => ask(null)}
+        />
+      )}
+      {asking?.kind === 'duplicate' && p.actions && st.name !== null && (
+        <NameDialog
+          title={`Duplicate ${st.name} as`}
+          label="Effect name"
+          suffix=".vfx.json"
+          initial={`${st.name}Copy`.slice(0, 32)}
+          action="Duplicate"
+          testId="vfx-duplicate"
+          problem={(n) =>
+            effectNameProblem(
+              n,
+              p.effects.map((e) => e.name),
+            )
+          }
+          submit={(n) => p.actions!.duplicate(n)}
+          onClose={() => ask(null)}
         />
       )}
     </div>
@@ -466,9 +547,11 @@ export function VfxStackPanel() {
     if (shownName) void refreshVfxEffectList(list);
   }, [shownName, list]);
   const users = useMemo(() => effectUsers(scene, st.name), [scene, st.name]);
+  const actions = useMemo(() => pageVfxPanelActions(s), [s]);
   return (
     <VfxStackView
       s={s}
+      actions={actions}
       st={st}
       effects={effects}
       users={users}

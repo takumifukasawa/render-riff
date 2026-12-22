@@ -91,6 +91,15 @@ describe('app editable functions', () => {
     expect(syncVfxModuleFunctions(reg, ['a.glsl'])).toEqual([]);
   });
 
+  it('G3-6: a file synced without a route applies through the route of an earlier sync', async () => {
+    const reg = createFunctionRegistry();
+    const route = vi.fn(async () => ({ status: 'applied' as const, diagnostics: null }));
+    syncVfxModuleFunctions(reg, ['a.glsl'], route);
+    syncVfxModuleFunctions(reg, ['fresh.glsl']);
+    await findFunctionRegistry(reg, 'vfxModule.fresh')!.apply('x');
+    expect(route).toHaveBeenCalledWith('vfxModule.fresh', 'x');
+  });
+
   it('G2a-2: a module apply rebuilds the effects naming the file; an error is on its line', async () => {
     const effect = {
       version: 1,

@@ -372,3 +372,90 @@ describe('empty states', () => {
     expect(q('[data-testid="vfx-stack-no-effect"]')).not.toBeNull();
   });
 });
+
+describe('file actions (G3-6)', () => {
+  const actions = () => ({
+    openCode: vi.fn(),
+    moduleFiles: vi.fn(() => ['curl.glsl', 'lift.glsl']),
+    newModule: vi.fn(async (name: string) => ({ ok: true as const, name: `${name}.glsl` })),
+    duplicate: vi.fn(async (name: string) => ({ ok: true as const, name })),
+    openFile: vi.fn(async () => null),
+  });
+  const type = (input: HTMLInputElement, text: string) =>
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(input, text);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+  it('without actions the code button and the file items are off', () => {
+    draw(makeStore());
+    const code = row('curl').querySelector<HTMLButtonElement>('[data-testid="vfx-module-code"]')!;
+    expect(code.disabled).toBe(true);
+  });
+
+  it("a custom module's {} opens its file's function", () => {
+    const a = actions();
+    draw(makeStore(), { actions: a });
+    const code = row('curl').querySelector<HTMLButtonElement>('[data-testid="vfx-module-code"]')!;
+    expect(code.disabled).toBe(false);
+    act(() => code.click());
+    expect(a.openCode).toHaveBeenCalledWith('curl.glsl');
+  });
+
+  it('[+] lists the project module files and "New custom module…" creates one in one call', async () => {
+    const a = actions();
+    draw(makeStore(), { actions: a });
+    act(() => q('[data-testid="vfx-stage-add-update"]')!.click());
+    type(q('[data-testid="vfx-add-update"]') as HTMLInputElement, 'l');
+    expect(
+      document.body.querySelector('[data-testid="vfx-add-update-option-lift.glsl"]'),
+    ).not.toBeNull();
+    type(q('[data-testid="vfx-add-update"]') as HTMLInputElement, 'New');
+    act(() =>
+      document.body
+        .querySelector<HTMLElement>('[data-testid="vfx-add-update-option-New custom module…"]')!
+        .click(),
+    );
+    expect(applied()).not.toHaveBeenCalled();
+    const name = document.body.querySelector<HTMLInputElement>(
+      '[data-testid="vfx-new-module-name"]',
+    )!;
+    type(name, 'lift');
+    // an existing file is refused before anything is written
+    expect(
+      document.body.querySelector<HTMLButtonElement>('[data-testid="vfx-new-module-ok"]')!.disabled,
+    ).toBe(true);
+    type(name, 'push');
+    await act(async () =>
+      document.body.querySelector<HTMLButtonElement>('[data-testid="vfx-new-module-ok"]')!.click(),
+    );
+    expect(a.newModule).toHaveBeenCalledTimes(1);
+    expect(a.newModule).toHaveBeenCalledWith('push', 'update');
+    expect(document.body.querySelector('[data-testid="vfx-new-module"]')).toBeNull();
+  });
+
+  it('⋯ Duplicate as… asks a name and duplicates once; Open file reveals the file', async () => {
+    const a = actions();
+    const s = makeStore();
+    draw(s, { actions: a });
+    runMenu(q('[data-testid="vfx-stack-more"]')!, 'Duplicate as');
+    const name = document.body.querySelector<HTMLInputElement>(
+      '[data-testid="vfx-duplicate-name"]',
+    )!;
+    expect(name.value).toBe('fxCopy');
+    type(name, 'sparks');
+    // an existing effect name is refused
+    expect(
+      document.body.querySelector<HTMLButtonElement>('[data-testid="vfx-duplicate-ok"]')!.disabled,
+    ).toBe(true);
+    type(name, 'fx2');
+    await act(async () =>
+      document.body.querySelector<HTMLButtonElement>('[data-testid="vfx-duplicate-ok"]')!.click(),
+    );
+    expect(a.duplicate).toHaveBeenCalledTimes(1);
+    expect(a.duplicate).toHaveBeenCalledWith('fx2');
+    runMenu(q('[data-testid="vfx-stack-more"]')!, 'Open file');
+    expect(a.openFile).toHaveBeenCalledWith('fx');
+  });
+});
