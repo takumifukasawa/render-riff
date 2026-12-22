@@ -84,6 +84,7 @@ describe('moduleListOf', () => {
       'render-riff/vfx',
       'render-riff/iphone',
       'render-riff/midi',
+      'render-riff/remote',
     ]);
     expect(list[0]).toMatchObject({ kind: 'built-in', alwaysOn: true, dependencies: [] });
     expect(list[2]).toMatchObject({

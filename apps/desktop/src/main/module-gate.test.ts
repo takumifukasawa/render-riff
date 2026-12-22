@@ -12,8 +12,10 @@ describe('inactiveModulesOf (decision 0042 §5)', () => {
     expect(inactiveModulesOf(undefined)).toEqual([]);
   });
   it('lists a disabled plugin', () => {
+    // F5-7: render-riff/remote depends on the iPhone plugin, so it is off with it
     expect(inactiveModulesOf({ 'render-riff/iphone': { enabled: false } })).toEqual([
       'render-riff/iphone',
+      'render-riff/remote',
     ]);
   });
   it('ignores an always-on module and a malformed entry', () => {
@@ -33,7 +35,7 @@ describe('module gate', () => {
     setModuleGateConfig(g, {});
     setModuleGateConfig(g, { 'render-riff/iphone': { enabled: false } });
     setModuleGateConfig(g, { 'render-riff/iphone': { enabled: false } });
-    expect(seen).toEqual([[], ['render-riff/iphone']]);
+    expect(seen).toEqual([[], ['render-riff/iphone', 'render-riff/remote']]);
     expect(moduleGateActive(g, 'render-riff/iphone')).toBe(false);
   });
 });

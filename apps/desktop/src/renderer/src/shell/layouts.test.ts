@@ -35,7 +35,7 @@ describe('default layouts (U02, decision 0013)', () => {
     const groups = tabsOf(DEFAULT_LAYOUTS.production).map((t) => t.panels);
     expect(groups).toEqual([
       // U08: the input with its clip playback, next to the project and the scene tree
-      ['project', 'hierarchy', 'source'],
+      ['project', 'hierarchy', 'source', 'remote'],
       ['code', 'scene-view', 'game-view'],
       // V01: the Timeline's place is reserved (decision 0013: "Timeline (later)")
       // D401: the Frame Debugger with the other readouts; U10: Stage 3 (status + VFX HUD) after it
@@ -195,7 +195,9 @@ describe('default layouts (U02, decision 0013)', () => {
       direction: 'within',
     });
     // the whole left group closed: back on the left, at its default width
-    expect(reAddPosition(prod, 'project', minus('project', 'hierarchy', 'source'))).toEqual({
+    expect(
+      reAddPosition(prod, 'project', minus('project', 'hierarchy', 'source', 'remote')),
+    ).toEqual({
       direction: 'left',
       initialWidth: 220,
     });
@@ -317,11 +319,16 @@ describe('plugin panels (decision 0042)', () => {
   it('takes a hidden panel out of the tree, keeping its group', () => {
     const t = withoutPanels(prod, [PANEL_IDS.source]);
     expect(panelIdsOf(t)).toEqual(noSource);
-    expect(tabsOf(t)[0]).toMatchObject({ panels: ['project', 'hierarchy'], size: 220 });
+    expect(tabsOf(t)[0]).toMatchObject({ panels: ['project', 'hierarchy', 'remote'], size: 220 });
     expect(withoutPanels(prod, [])).toBe(prod);
   });
   it('drops a group left empty', () => {
-    const t = withoutPanels(prod, [PANEL_IDS.project, PANEL_IDS.hierarchy, PANEL_IDS.source]);
+    const t = withoutPanels(prod, [
+      PANEL_IDS.project,
+      PANEL_IDS.hierarchy,
+      PANEL_IDS.source,
+      PANEL_IDS.remote,
+    ]);
     expect(t.children).toHaveLength(2);
   });
   it('loads a dock saved while the plugin was off and adds the panel back once on', () => {

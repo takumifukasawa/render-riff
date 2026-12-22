@@ -183,6 +183,7 @@ import {
   type RemoteStatus,
 } from './engine-service/remote';
 import type { RemoteTimelineOp } from '../remote/exec';
+import { createRemoteStatusFeed } from './engine-service/remote-status';
 import { createBrowserTimelineAudio } from './engine-service/timeline-audio-browser';
 import {
   opsTimelineMirror,
@@ -1280,8 +1281,22 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         poll: () => pollTriggers('remote'),
         timeline: d.remote.timeline,
         warn: (line) => console.warn(line),
+        onChange: () => remoteFeed?.changed(),
       })
     : null;
+  // F5-7: `remote.state` to the editor (the Remote panel / header chip): on a chip-relevant change,
+  // and at 2 Hz only while the panel watches and the remote is open (engine-service/remote-status.ts)
+  const remoteFeed = remote
+    ? createRemoteStatusFeed({
+        status: () => remote.status(),
+        emit: (st) => endpoint.emit({ type: 'remote.state', ...st }),
+        clock: {
+          setInterval: (cb, ms) => setInterval(cb, ms),
+          clearInterval: (h) => clearInterval(h as ReturnType<typeof setInterval>),
+        },
+      })
+    : null;
+  endpoint.onCommand('remote.watch', ({ on }) => remoteFeed?.watch(on));
 
   // --- VFX stack panel (G3-1b): the vfx API over the port, change notices, the number drag ---
   const vfx = d.vfx;
@@ -1453,6 +1468,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     if (controller)
       endpoint.emit({ type: 'apply.metrics', samples: samplesApplyMetrics(controller.metrics) });
     emitMidi();
+    remoteFeed?.snapshot(); // F5-7
     emitSources();
     endpoint.emit({ type: 'captureDebug.open', open: ctx.captureDebugOpen });
     scripts.resendOverrides(); // SA04
@@ -1596,6 +1612,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       if (linkSceneTabOutput(sceneTab, port)) syncScene();
     },
     dispose: () => {
+      remoteFeed?.dispose();
       remote?.dispose();
       unVfxDocs();
       setModuleCompile(null);

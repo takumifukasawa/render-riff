@@ -547,6 +547,56 @@ describe('engine service (engine side of the protocol)', () => {
     expect(onRemote).toBeNull();
   });
 
+  it('F5-7: remote.state on open / close (chip); remote.watch adds a 2 Hz refresh only while open', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      let onRemote: ((m: RemoteOpenMessage | RemoteInputMessage) => void) | null = null;
+      const layout: RemoteLayoutState = {
+        layout: { pages: [{ name: 'A', controls: [] }], presets: [] },
+        source: 'file',
+        problems: [],
+        rev: 1,
+      };
+      const s = setup({
+        remote: {
+          hub: {
+            onRemote: (cb) => {
+              onRemote = cb;
+              return () => (onRemote = null);
+            },
+            send: () => true,
+          },
+          layout: { get: () => Promise.resolve(layout), onChange: () => () => {} },
+          timeline: () => {},
+        },
+      });
+      const got: boolean[] = [];
+      s.client.on('remote.state', (e) => got.push(e.open));
+      await tick();
+      got.length = 0; // the connect snapshot
+      s.client.send({ type: 'remote.watch', on: true });
+      await tick();
+      expect(got).toEqual([false]); // closed: one state for the panel, no timer
+      vi.advanceTimersByTime(2000);
+      expect(got).toEqual([false]);
+      onRemote!({ kind: 'remoteOpen', open: true });
+      await tick();
+      expect(got).toEqual([false, true]);
+      vi.advanceTimersByTime(1000);
+      await tick();
+      expect(got.length).toBeGreaterThanOrEqual(4); // 2 Hz while watched and open
+      const n = got.length;
+      s.client.send({ type: 'remote.watch', on: false });
+      await tick();
+      vi.advanceTimersByTime(2000);
+      await tick();
+      expect(got.length).toBe(n);
+      s.service.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('G3-1b: vfx.call runs the vfx API on the documents; a finished change reaches the editor as vfx.changed', async () => {
     const disk = new Map([['mine.vfx.json', serializeEffectFile(effectTemplate('mine'))]]);
     const docs = createVfxDocs({

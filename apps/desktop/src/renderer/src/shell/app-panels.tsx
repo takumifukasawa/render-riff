@@ -8,6 +8,7 @@ import { SourcePanel } from '../capture/SourcePanel';
 import { ConsolePanel } from '../console/ConsolePanel';
 import { FrameDebuggerPanel, FrameDebuggerView } from '../frame-debugger/FrameDebuggerPanel';
 import { RenderGraphPanel } from '../render-graph-view/RenderGraphPanel';
+import { RemotePanel } from '../remote-panel/RemotePanel';
 import { HierarchyPanel } from '../hierarchy/HierarchyPanel';
 import { GameViewPanel } from '../game-view/GameViewPanel';
 import { SceneViewPanel } from '../scene-view/SceneViewPanel';
@@ -62,6 +63,8 @@ export function createAppPanels(): PanelRegistry {
     [P.hierarchy]: HierarchyPanel,
     // U08: the input (iPhone live / clip / none) with the clip playback (capture/SourcePanel.tsx)
     [P.source]: SourcePanel,
+    // F5-7: the iPhone remote's state (remote-panel/RemotePanel.tsx)
+    [P.remote]: RemotePanel,
     [P.inspector]: slotPanel(P.inspector),
     // the app / project settings (the global sections; settings/SettingsPanel.tsx, App-owned like the Inspector)
     [P.settings]: slotPanel(P.settings),

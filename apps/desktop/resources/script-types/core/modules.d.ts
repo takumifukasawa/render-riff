@@ -188,6 +188,8 @@ export declare const iphoneModule: ModuleDefinition<IphoneExports>;
  */
 export declare function createMidiModule(feed: MidiFeed): ModuleDefinition<MidiScriptApi>;
 export declare const midiModule: ModuleDefinition<MidiScriptApi>;
+/** F5-7: `render-riff/remote` (iphone-module.ts `REMOTE_MODULE`): a gate only, no exports. */
+export declare const remoteModule: ModuleDefinition;
 /** The modules that ship with the app: the always-on ones, then the plugins (can be disabled). */
 export declare function registerBuiltinModules(r: ModuleRegistry): void;
 export declare function createBuiltinModuleRegistry(): ModuleRegistry;

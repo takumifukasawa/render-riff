@@ -42,9 +42,10 @@ export function shortChipText(text: string): string {
 }
 
 /** Hide order of the chips when even the short labels do not fit: a fault stays longest, then by
- * importance during a show (what plays, the source, MIDI, the output, the phone). */
+ * importance during a show (what plays, the remote, MIDI, the output, the phone). */
 export const CHIP_RANK = {
   play: 5,
+  remote: 4,
   midi: 3,
   output: 2,
   iphone: 1,

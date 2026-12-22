@@ -39,6 +39,8 @@ describe('player shims (F6-7)', () => {
       'rr/api/render-riff.js',
       'rr/api/render-riff/iphone.js',
       'rr/api/render-riff/midi.js',
+      // F5-7: no exports, so an empty shim (not a stub: importing it does nothing on the Mac either)
+      'rr/api/render-riff/remote.js',
       'rr/api/render-riff/vfx.js',
     ]);
     const stubs = files.filter((f) => f.text.includes(UNAVAILABLE_TEXT)).map((f) => f.path);

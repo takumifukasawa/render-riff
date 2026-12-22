@@ -51,6 +51,19 @@ export type RemoteModel = {
 
 export type RemoteMode = 'disconnected' | 'unsupported' | 'waiting' | 'stale' | 'live';
 
+/**
+ * The status line per mode. `unsupported` (no reply to `remoteOpen`): the Mac answers only while
+ * its output window holds the frame port, i.e. Stage 3 is open there (F5-7; plan decision
+ * 2026-12-22), or the Mac app is too old.
+ */
+export const MODE_TEXT: Record<RemoteMode, string> = {
+  disconnected: 'Disconnected: waiting for the Mac',
+  unsupported: 'No Mac output: open Stage 3 on the Mac (or update the Mac app)',
+  waiting: 'Waiting for the Mac...',
+  stale: 'Stale: no data from the Mac',
+  live: 'Live',
+};
+
 const emptyPending = (): RemoteModel['pending'] => ({ writes: {}, press: [], actions: [] });
 
 export function createRemoteModel(): RemoteModel {

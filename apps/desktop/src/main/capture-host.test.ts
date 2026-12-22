@@ -276,6 +276,18 @@ describe('capture host', () => {
     expect(s.last().posted.map((m) => m.type)).toEqual(['connect']);
   });
 
+  it('F5-7: re-applies the remote plugin flag after a crash (the utility starts with it off)', () => {
+    const s = setup();
+    void s.host.request({ type: 'remote-enable', enabled: true }).catch(() => {});
+    crashFakeChild(s.last());
+    s.timers.fire();
+    expect(s.last().posted[0]).toMatchObject({ type: 'remote-enable', enabled: true });
+    void s.host.request({ type: 'remote-enable', enabled: false }).catch(() => {});
+    crashFakeChild(s.last());
+    s.timers.fire();
+    expect(s.last().posted).toEqual([]);
+  });
+
   it('does not re-connect after an explicit disconnect', async () => {
     const s = setup();
     const c = s.host.request({ type: 'connect', target: { kind: 'auto' } });

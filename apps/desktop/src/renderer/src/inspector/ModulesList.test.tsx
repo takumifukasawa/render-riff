@@ -51,7 +51,7 @@ describe('ModulesList', () => {
     applyModuleConfig(r, { enabled: { 'render-riff/midi': false }, notes: [] });
     state = { modules: moduleListOf(r), diagnostics: [] };
     render();
-    expect(q('modules-list')!.querySelectorAll('li')).toHaveLength(4);
+    expect(q('modules-list')!.querySelectorAll('li')).toHaveLength(5);
     const midi = q('module-render-riff/midi')!;
     expect(midi.dataset['state']).toBe('disabled');
     expect(midi.className).toContain('rr-readout-muted');

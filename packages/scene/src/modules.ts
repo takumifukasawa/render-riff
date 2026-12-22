@@ -14,6 +14,7 @@
 import { Follow, Orbit } from './core-components';
 import {
   IPHONE_MODULE,
+  REMOTE_MODULE,
   iphoneInput,
   iphoneModuleParts,
   type IphoneExports,
@@ -356,10 +357,16 @@ export function createMidiModule(feed: MidiFeed): ModuleDefinition<MidiScriptApi
 }
 export const midiModule = createMidiModule(midiFeed);
 
+/** F5-7: `render-riff/remote` (iphone-module.ts `REMOTE_MODULE`): a gate only, no exports. */
+export const remoteModule: ModuleDefinition = defineModule({
+  name: REMOTE_MODULE,
+  dependencies: [CORE_MODULE, IPHONE_MODULE],
+});
+
 /** The modules that ship with the app: the always-on ones, then the plugins (can be disabled). */
 export function registerBuiltinModules(r: ModuleRegistry): void {
   registerModules(r, [coreModule, vfxModule], { builtin: true, alwaysOn: true });
-  registerModules(r, [iphoneModule, midiModule], { builtin: true });
+  registerModules(r, [iphoneModule, midiModule, remoteModule], { builtin: true });
 }
 
 export function createBuiltinModuleRegistry(): ModuleRegistry {

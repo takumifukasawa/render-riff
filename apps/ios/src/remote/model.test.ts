@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { RemoteParamInfo, RemoteSurfaceMessage } from '@render-riff/frame-format';
 import {
   ACTIONS,
+  MODE_TEXT,
   STALE_MS,
   UNSUPPORTED_MS,
   act,
@@ -290,5 +291,11 @@ describe('gestures and formatting', () => {
     ).toBe('y');
     expect(formatValue({ id: 'b', label: '', type: 'bool', n: 0, held: false }, 1)).toBe('on');
     expect(snapN({ id: 'b', label: '', type: 'bool', n: 0, held: false }, 0.4)).toBe(0);
+  });
+});
+
+describe('MODE_TEXT (F5-7)', () => {
+  it('no reply from the Mac: tells to open Stage 3 there', () => {
+    expect(MODE_TEXT.unsupported).toMatch(/open Stage 3/);
   });
 });

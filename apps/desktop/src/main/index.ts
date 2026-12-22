@@ -75,7 +75,12 @@ import { scriptOpenHost } from './script-open-host';
 import { createScriptGate, readTrustStore } from './script-safety';
 import { smokeScript } from './script-transform';
 import { createProjectTypes, refreshProjectTypes, smokeTypes } from './script-types';
-import { activeModules, createBuiltinModuleRegistry, IPHONE_MODULE } from '@render-riff/scene';
+import {
+  activeModules,
+  createBuiltinModuleRegistry,
+  IPHONE_MODULE,
+  REMOTE_MODULE,
+} from '@render-riff/scene';
 import { apiEndpointEnabled } from './api/enable';
 import { setupExternalApi, type ExternalApi } from './api/setup';
 import {
@@ -515,6 +520,8 @@ void app.whenReady().then(async () => {
   // decision 0042: the project's modules decide the iPhone utility, the panels and Window > Panels
   onModuleGateChange(moduleGate, (inactive) => {
     capture?.setEnabled(!inactive.includes(IPHONE_MODULE));
+    // F5-7: the remote plugin's flag in the utility (off with the iPhone plugin it depends on)
+    capture?.setRemoteEnabled(!inactive.includes(REMOTE_MODULE));
     installMenu();
   });
   const modulesRead = readProjectModules(projectRoot(), (l) => console.log(l))

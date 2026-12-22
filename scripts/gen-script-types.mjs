@@ -139,6 +139,10 @@ export declare function getTrackingState(): IphoneTrackingState;
 `,
   'render-riff/vfx': VFX_TYPES,
   'render-riff/midi': MIDI_TYPES,
+  // F5-7 (packages/scene/src/iphone-module.ts REMOTE_MODULE): the iPhone remote's gate, no exports in v1
+  'render-riff/remote': `// render-riff/remote: iPhone remote control (a plugin module over render-riff/iphone). It has no script API: scripts read the params the phone writes. Off in the project: no types.
+export {};
+`,
 };
 
 const HEADER =

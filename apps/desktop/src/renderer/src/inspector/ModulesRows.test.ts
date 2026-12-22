@@ -12,6 +12,7 @@ describe('moduleLine (SC04)', () => {
       'render-riff/vfx (built-in, always on): enabled, needs render-riff',
       'render-riff/iphone (plugin): enabled, needs render-riff',
       'render-riff/midi (plugin): disabled: disabled in project.json, needs render-riff',
+      'render-riff/remote (plugin): enabled, needs render-riff, render-riff/iphone',
     ]);
   });
 });
@@ -39,6 +40,7 @@ describe('moduleRowsOf (F5-6)', () => {
       ['render-riff/vfx', true, true, false],
       ['render-riff/iphone', true, false, false],
       ['render-riff/midi', false, false, false],
+      ['render-riff/remote', true, false, false],
     ]);
   });
 
@@ -51,6 +53,7 @@ describe('moduleRowsOf (F5-6)', () => {
       'render-riff/vfx',
       'render-riff/iphone',
       'render-riff/midi',
+      'render-riff/remote',
       'project',
     ]);
     expect(playing.filter((r) => r.restart).map((r) => r.info.name)).toEqual(['render-riff/midi']);
