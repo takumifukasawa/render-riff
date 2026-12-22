@@ -286,3 +286,7 @@ Symptom: G1d added a no-op `vfx-scene-lanes` pass (prepare only, `encode: () => 
 
 ## 2026-12-22 A merge with a staged deletion runs format:check on the whole tree
 - The pre-commit hook runs the full `format:check` when a deletion is staged, so a git-excluded local file (the user's `sketches/timelines/timeline.timeline.json`, written by the app) failed a merge commit. Do not reformat the user's file: it is listed in `.prettierignore`. If this recurs with another local-only file, add that exact path to `.prettierignore` (not a pattern that also covers tracked samples).
+
+## 2026-12-22 Parallel implementers overwrite each other's `$TMPDIR` logs
+
+Worktrees on one machine share `$TMPDIR`. With a fixed name (`$TMPDIR/t.log`), one implementer read another task's vitest log (G3-0 read F5-3a's). Fix: log names carry the task id (`$TMPDIR/t-<ID>.log`, AGENTS.md project rules). If a log shows files the task never touched, look here first.
