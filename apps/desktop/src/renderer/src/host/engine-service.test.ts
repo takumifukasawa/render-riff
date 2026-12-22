@@ -9,6 +9,12 @@ import {
   type Scene,
 } from '@render-riff/scene';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+// G2c: the stage-1 apply compiles the acceleration as the freeParticles module file; the stub
+// compiler answers with the built-in module (any text resolves to the effect).
+import { accelerationModuleSource } from '@render-riff/vfx';
+import FREE_MODULE_JSON from '../fixtures/free-acceleration-default.json';
+import type { VfxModuleResult } from '@render-riff/shader-compiler-wasm/types';
+const FREE_MODULE = FREE_MODULE_JSON as unknown as VfxModuleResult;
 import type { CompileRequest } from '../../../shared/compiler-protocol';
 import type { LastGood } from '../../../shared/last-good';
 import type { PreloadApi } from '../../../shared/preload-api';
@@ -192,6 +198,7 @@ function setup(
     fragmentId: req.fragmentId,
     revision: req.revision,
     result: (o.ok ? { wgsl: '/* wgsl */', diagnostics: [], map: [] } : null) as never,
+    ...(o.ok ? { vfxModule: FREE_MODULE } : {}),
     hostError: o.ok ? null : 'utility crashed',
     timing: { convertMs: 1, utilityRoundTripMs: 2, ipcRoundTripMs: 3 },
     wasmLoads: 1,
@@ -408,7 +415,8 @@ describe('engine service (engine side of the protocol)', () => {
     expect(r.problems).toEqual([
       expect.objectContaining({
         type: 'compile-failed',
-        kind: 'slot',
+        // G2c: the function is compiled as the freeParticles lane's module file (free-particles-apply.ts)
+        kind: 'vfxModule',
         id: 'acceleration',
         message: 'utility crashed',
       }),
@@ -565,7 +573,7 @@ describe('engine service (engine side of the protocol)', () => {
     await s.service.restored;
     expect(s.host.post.values()).toMatchObject({ 'bloom.enabled': true, 'tonemap.mode': 'aces' });
     expect(s.compile).toHaveBeenCalledTimes(1);
-    expect(s.compile.mock.calls[0]![0].code).toBe('// restored');
+    expect(s.compile.mock.calls[0]![0].code).toBe(accelerationModuleSource('// restored'));
     expect(s.e.raw.applyCompute).toHaveBeenCalledTimes(1);
   });
 
@@ -910,7 +918,9 @@ describe('engine service last-good restore (R401)', () => {
     await s.client.request('function.apply', { id: ACCEL, text: '// user' });
     ready(s);
     await s.service.restored;
-    expect(s.compile.mock.calls.map((c) => c[0].code)).toEqual(['// user']);
+    expect(s.compile.mock.calls.map((c) => c[0].code)).toEqual([
+      accelerationModuleSource('// user'),
+    ]);
     expect(s.host.post.values()['tonemap.mode']).toBe('none');
     expect(s.host.post.values()['bloom.enabled']).toBe(true); // saved live value: not restored (P402)
     expect(lg.saved.at(-1)!.sources).toEqual({ [ACCEL]: '// user' });
@@ -983,6 +993,7 @@ describe('engine service last-good restore (R401)', () => {
         fragmentId: req.fragmentId,
         revision: req.revision,
         result: { wgsl: '/* wgsl */', diagnostics: [], map: [] } as never,
+        vfxModule: FREE_MODULE,
         hostError: null,
         timing: { convertMs: 1, utilityRoundTripMs: 2, ipcRoundTripMs: 3 },
         wasmLoads: 1,
@@ -1116,6 +1127,7 @@ describe('engine service last-good restore (R401)', () => {
         fragmentId: req.fragmentId,
         revision: req.revision,
         result: { wgsl: '/* wgsl */', diagnostics: [], map: [] } as never,
+        vfxModule: FREE_MODULE,
         hostError: null,
         timing: { convertMs: 1, utilityRoundTripMs: 2, ipcRoundTripMs: 3 },
         wasmLoads: 1,

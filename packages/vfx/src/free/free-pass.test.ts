@@ -1,13 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { FrameContext, FrameTargets } from '@render-riff/gpu-pass';
-import {
-  FreeParticlesGpu,
-  createFreeParticlesGpu,
-  resetFreeParticlesGpu,
-  encodeReseedReadFreeParticlesGpu,
-  afterSubmitReseedFreeParticlesGpu,
-} from './free-gpu';
-import { seedFreeParticles } from './seed';
+import { FreeParticlesGpu, createFreeParticlesGpu, packFreeParticles } from './free-gpu';
 import {
   FREE_PARTICLES_LANE_ID,
   freeDrawCount,
@@ -15,8 +8,8 @@ import {
   encodeFreeParticlesPass,
   drawnFreeParticlesPass,
   prepareFreeParticlesPass,
-  statsFreeParticlesPass,
   destroyFreeParticlesPass,
+  statsFreeParticlesPass,
   lookFreeParticlesPass,
   reanchorFreeParticlesPass,
 } from './free-pass';
@@ -81,72 +74,20 @@ describe('freeDrawCount', () => {
   });
 });
 
-describe('FreeParticlesGpu', () => {
-  it('allocates 32 B x count + the 128 B Params uniform and seeds the buffer', () => {
+describe('FreeParticlesGpu (G2c: draws the lane buffer)', () => {
+  it('binds the given lane buffer and allocates only the 128 B Params uniform', () => {
     const f = fakeDevice();
-    const g = createFreeParticlesGpu(f.device, { count: 1000, format: 'bgra8unorm' });
-    // particles, reseed flag + its readback, the GPU copy of the spawn (CS06), params
-    expect(f.created.map((c) => c.size)).toEqual([32_000, 4, 4, 32_000, 128]);
-    expect(f.raw.queue.writeBuffer).toHaveBeenCalledTimes(1);
-    expect(g.count).toBe(1000);
+    const particles = { size: 1000 * 80 } as GPUBuffer;
+    const g = createFreeParticlesGpu(f.device, { count: 1000, particles, format: 'bgra8unorm' });
+    expect(g.particles).toBe(particles);
+    expect(f.created).toEqual([{ size: 128, label: 'params' }]);
   });
 
-  it('CS06: the spawn is uploaded once into a GPU buffer and copied into the particles', () => {
-    const f = fakeDevice();
-    const g = createFreeParticlesGpu(f.device, { count: 100, format: 'bgra8unorm' });
-    const w = f.raw.queue.writeBuffer.mock.calls;
-    expect(w).toHaveLength(1);
-    expect(w[0]![0]).toBe(g.spawn);
-    expect(w[0]![2]).toEqual(seedFreeParticles(100));
-    expect(f.encoders[0]!.copyBufferToBuffer).toHaveBeenCalledWith(
-      g.spawn,
-      0,
-      g.particles,
-      0,
-      3200,
-    );
-    expect(f.raw.queue.submit).toHaveBeenCalledTimes(1);
-  });
-
-  it('R416 / CS06: reset copies the spawn on the GPU (no CPU upload)', () => {
-    const f = fakeDevice();
-    const g = createFreeParticlesGpu(f.device, { count: 100, format: 'bgra8unorm' });
-    resetFreeParticlesGpu(g);
-    expect(f.raw.queue.writeBuffer).toHaveBeenCalledTimes(1); // only the creation upload
-    expect(f.encoders[1]!.copyBufferToBuffer).toHaveBeenCalledWith(
-      g.spawn,
-      0,
-      g.particles,
-      0,
-      3200,
-    );
-    expect(f.raw.queue.submit).toHaveBeenCalledTimes(2);
-  });
-
-  it('R416: reads the re-seed flag back (one copy in flight), clears it, counts the hits', async () => {
-    const f = fakeDevice();
-    const g = createFreeParticlesGpu(f.device, { count: 10, format: 'bgra8unorm' });
-    const enc = { copyBufferToBuffer: vi.fn(), clearBuffer: vi.fn() };
-    const e = enc as unknown as GPUCommandEncoder;
-    const hits: number[] = [];
-    afterSubmitReseedFreeParticlesGpu(g, () => hits.push(1)); // nothing encoded: no map
-    expect(encodeReseedReadFreeParticlesGpu(g, e)).toBe(true);
-    expect(enc.copyBufferToBuffer).toHaveBeenCalledWith(g.reseeds, 0, g.reseedsRead, 0, 4);
-    expect(enc.clearBuffer).toHaveBeenCalledWith(g.reseeds);
-    mapped.value = 1;
-    afterSubmitReseedFreeParticlesGpu(g, () => hits.push(1));
-    expect(encodeReseedReadFreeParticlesGpu(g, e)).toBe(false); // still mapping
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(hits).toEqual([1]);
-    expect(g.reseedHits).toBe(1);
-    mapped.value = 0;
-    expect(encodeReseedReadFreeParticlesGpu(g, e)).toBe(true);
-    afterSubmitReseedFreeParticlesGpu(g, () => hits.push(1));
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(hits).toEqual([1]);
-    expect(g.reseedHits).toBe(1);
+  it('packs 80 B VFX particles into 8 floats each (position + age, velocity + lifetime)', () => {
+    const raw = new Float32Array(2 * 20).map((_, i) => i);
+    expect([...packFreeParticles(raw, 2)]).toEqual([
+      0, 1, 2, 3, 4, 5, 6, 7, 20, 21, 22, 23, 24, 25, 26, 27,
+    ]);
   });
 });
 
@@ -163,7 +104,11 @@ describe('FreeParticlesPass (stage-3 draw of the host-owned lane)', () => {
 
   it('draws nothing while off or without a host, the throttled count otherwise', () => {
     const f = fakeDevice();
-    const g = createFreeParticlesGpu(f.device, { count: 1000, format: 'bgra8unorm' });
+    const g = createFreeParticlesGpu(f.device, {
+      count: 1000,
+      particles: {} as GPUBuffer,
+      format: 'bgra8unorm',
+    });
     let host: FreeParticlesGpu | null = null;
     const pass = createFreeParticlesPass({ source: () => host });
     const e = passEncoder();
@@ -185,7 +130,11 @@ describe('FreeParticlesPass (stage-3 draw of the host-owned lane)', () => {
   it('ignores a host on another device', () => {
     const f = fakeDevice();
     const other = fakeDevice();
-    const g = createFreeParticlesGpu(f.device, { count: 10, format: 'bgra8unorm' });
+    const g = createFreeParticlesGpu(f.device, {
+      count: 10,
+      particles: {} as GPUBuffer,
+      format: 'bgra8unorm',
+    });
     const pass = createFreeParticlesPass({ source: () => g, initialThrottle: 1 });
     const e = passEncoder();
     encodeFreeParticlesPass(pass, e.encoder, targets, ctxFor(other.device));
@@ -253,7 +202,11 @@ describe('free-particles lane parity (F303): sleep pauses the host simulation, G
 
   it('times the draw (cpu fallback without timestamp-query) and reports it in stats()', () => {
     const f = fakeDevice();
-    const g = createFreeParticlesGpu(f.device, { count: 1000, format: 'bgra8unorm' });
+    const g = createFreeParticlesGpu(f.device, {
+      count: 1000,
+      particles: {} as GPUBuffer,
+      format: 'bgra8unorm',
+    });
     const pass = createFreeParticlesPass({ source: () => g, initialThrottle: 1 });
     expect(statsFreeParticlesPass(pass)).toMatchObject({
       count: 1000,

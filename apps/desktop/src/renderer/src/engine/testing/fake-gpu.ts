@@ -101,6 +101,7 @@ export function fakeGpu() {
         setPipeline: (p: unknown) => computeSetPipeline.push(p),
         setBindGroup: (_i: number, g: unknown) => computeSetBindGroup.push(g),
         dispatchWorkgroups: vi.fn(),
+        dispatchWorkgroupsIndirect: vi.fn(),
         end: vi.fn(),
       }),
       beginRenderPass: (d: GPURenderPassDescriptor) => (
@@ -116,6 +117,8 @@ export function fakeGpu() {
       ),
       copyBufferToBuffer: vi.fn(),
       clearBuffer: vi.fn(),
+      writeTimestamp: vi.fn(),
+      resolveQuerySet: vi.fn(),
       finish: () => ({}),
     })),
   });

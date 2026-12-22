@@ -11,6 +11,8 @@ import {
   buildPipeline,
   type CaptureTextures,
   type FrameTargets,
+  type PipelineError,
+  type ShaderMessage,
   type SharedUse,
 } from '@render-riff/gpu-pass';
 import {
@@ -31,7 +33,7 @@ import {
   writeLaneUniform,
 } from '../layout';
 import { locateKernelMessage } from '../custom-module';
-import type { ResolvedEffect } from '../schema';
+import { positionSource, type ResolvedEffect } from '../schema';
 import {
   LaneTimer,
   type TimingSource,
@@ -183,6 +185,8 @@ export type LaneGpu = {
     spawn: ExtKernel | null;
   };
   readonly fallbacks: Map<string, GPUBuffer>;
+  /** G2c: 1x1 stand-ins bound when the position source reads no capture (`noCapture`). */
+  noCapture: { textures: GPUTexture[]; views: CaptureTextures } | null;
   /** Index of the alive list the last finalize published (the one drawn). */
   cur: number;
   frame: number;
@@ -271,10 +275,25 @@ export interface LaneDrawFormats {
 }
 
 /** A rebuilt lane failed: `errors` has one entry per kernel, `<kernel>: <line>:<col> <message>`. */
-export type LaneBuildError = Error & { errors: string[] };
+/**
+ * `kernels`: the raw result of every pipeline that failed (G2c: the stage-1 apply maps the post
+ * kernel's WebGPU messages back to the user's text itself).
+ */
+export type LaneBuildError = Error & { errors: string[]; kernels: LaneKernelFailure[] };
 
-function laneBuildError(laneId: string, errors: string[]): LaneBuildError {
-  return Object.assign(new Error(`lane ${laneId}: ${errors.join(' | ')}`), { errors });
+/** One failed pipeline of a lane build (`buildPipeline`'s messages and pipeline error). */
+export interface LaneKernelFailure {
+  name: string;
+  messages: readonly ShaderMessage[];
+  pipelineError: PipelineError | null;
+}
+
+function laneBuildError(
+  laneId: string,
+  errors: string[],
+  kernels: LaneKernelFailure[],
+): LaneBuildError {
+  return Object.assign(new Error(`lane ${laneId}: ${errors.join(' | ')}`), { errors, kernels });
 }
 
 /** The per-kernel messages of a failed build (`[message]` for any other error). */
@@ -376,7 +395,10 @@ export async function createLaneGpuAsync(
   );
   if (errors.length > 0) {
     disposeLaneGpu(self);
-    throw laneBuildError(effect.def.id, errors);
+    const kernels = [...done, ...trailDone, ...drawn].flatMap(({ name, r }) =>
+      r.ok ? [] : [{ name, messages: r.messages, pipelineError: r.pipelineError ?? null }],
+    );
+    throw laneBuildError(effect.def.id, errors, kernels);
   }
   const p = (name: string) => {
     const b = done.find((d) => d.name === name)!.r;
@@ -481,6 +503,7 @@ function allocLaneGpu(
     renderCache: new Map<GPUBuffer, [GPUBindGroup, GPUBindGroup]>(),
     spawnCache: null,
     fallbacks: new Map<string, GPUBuffer>(),
+    noCapture: null,
     cur: 0,
     frame: 0,
     running: false,
@@ -741,6 +764,41 @@ function spawnBindsLaneGpu(
   return groups;
 }
 
+/**
+ * The capture textures the spawn kernel binds: the host's, or (G2c) for a position source that
+ * reads none (`noCapture`, FreeSpawn) 1x1 stand-ins, so the lane spawns without a live capture.
+ * null = no spawn this frame.
+ */
+function spawnCaptureLaneGpu(self: LaneGpu, cap: CaptureTextures | null): CaptureTextures | null {
+  if (cap) return cap;
+  if (!positionSource(self.effect).block.noCapture) return null;
+  if (!self.noCapture) {
+    const tex = (format: GPUTextureFormat) =>
+      self.device.createTexture({
+        label: `vfx:${self.effect.def.id} no-capture ${format}`,
+        size: [1, 1],
+        format,
+        usage: GPUTextureUsage.TEXTURE_BINDING,
+      });
+    const textures = [tex('r32float'), tex('r8unorm'), tex('r8unorm'), tex('rgba8unorm')];
+    const [depth, confidence, mask, rgb] = textures.map((t) => t.createView());
+    self.noCapture = {
+      textures,
+      views: {
+        depth: depth!,
+        confidence: confidence!,
+        mask: mask!,
+        rgb: rgb!,
+        hasRgb: false,
+        hasDepth: false,
+        frameId: null,
+        version: -1,
+      },
+    };
+  }
+  return self.noCapture.views;
+}
+
 /** Zeroed stand-in when a shared buffer is not provided (the blocks then do nothing). */
 function fallbackLaneGpu(self: LaneGpu, slot: SharedSlot): GPUBuffer {
   const u = slot.use;
@@ -786,9 +844,9 @@ function extBindLaneGpu(self: LaneGpu, k: ExtKernel): GPUBindGroup {
  */
 function stageStepsLaneGpu(self: LaneGpu, f: LaneSimInput, n: number): number[] {
   const ran: number[] = [];
-  const cap = f.capture;
+  const cap = spawnCaptureLaneGpu(self, f.capture);
   // The host always binds valid confidence (1x1 of 2 when absent) and mask (1x1 of 0) textures.
-  const flags = cap ? LANE_FLAG.hasDepth | LANE_FLAG.hasConfidence | LANE_FLAG.hasMask : 0;
+  const flags = f.capture ? LANE_FLAG.hasDepth | LANE_FLAG.hasConfidence | LANE_FLAG.hasMask : 0;
   for (let i = 0; i < n; i++) {
     const s = f.steps[i]!;
     if (!s.run) continue;
@@ -1000,9 +1058,10 @@ export function simulateLaneGpu(self: LaneGpu, encoder: GPUCommandEncoder, f: La
     if (self.extK.post) pass.setBindGroup(EXT_GROUP, extBindLaneGpu(self, self.extK.post));
     pass.dispatchWorkgroupsIndirect(self.args, ARGS.update);
     if (tr) consumeTrailsGpu(tr, pass); // last step's GPU events -> strip rings
-    if (f.capture) {
+    const spawnCap = spawnCaptureLaneGpu(self, f.capture);
+    if (spawnCap) {
       pass.setPipeline(self.spawnP);
-      pass.setBindGroup(0, spawnBindsLaneGpu(self, f.camera, f.capture)[cur]);
+      pass.setBindGroup(0, spawnBindsLaneGpu(self, f.camera, spawnCap)[cur]);
       if (self.extK.spawn) pass.setBindGroup(EXT_GROUP, extBindLaneGpu(self, self.extK.spawn));
       pass.dispatchWorkgroupsIndirect(self.args, ARGS.spawn);
     }
@@ -1192,6 +1251,7 @@ export function disposeLaneGpu(self: LaneGpu): void {
     self.laneBuf,
     self.laneStage,
     ...self.fallbacks.values(),
+    ...(self.noCapture?.textures ?? []),
   ])
     b.destroy();
   if (self.trails) disposeTrailsGpu(self.trails);

@@ -301,16 +301,16 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   // T415: ... and cast into the shadow map (`drawShadow`); their bounds are GPU-side only
   c.passes.add(opaqueViewVfxLayer(layer), { scene: true });
   c.unboundedCasters = () => castsShadowsVfxLayer(layer);
-  // Free particles (stage 1's 1M particles as a lane): draws the Engine-hosted simulation in
-  // the same slot; Throttle 0 (off) unless VITE_VFX_FREE_ON=1.
+  // Free particles (stage 1's 1M particles, the Engine's `freeParticles` lane): draws its buffer
+  // in the same slot; Throttle 0 (off) unless VITE_VFX_FREE_ON=1.
   const free = createFreeParticlesPass({
     source: () => getFreeParticlesEngine(engine),
     initialThrottle: VFX_FREE_ON ? 1 : 0,
     pose: () => capturePoseCameraRig(c.rig),
     // No phone pose yet: anchor in front of the game camera (not the origin).
     fallbackPose: () => c.lastCam?.invView ?? identity(),
-    // Asleep (Throttle <= 0.01 for 1 s): the Engine stops stepping the simulation; the Engine
-    // is resumed on close (dispose), so stage 1 is unaffected while this view is closed.
+    // Asleep (Throttle <= 0.01 for 1 s): the Engine stops stepping the lane; the Engine is
+    // resumed on close (dispose), so stage 1 is unaffected while this view is closed.
     setSimulationPaused: (p) => setFreeParticlesPausedEngine(engine, p),
   });
   // SC02: drawn while the scene has an enabled `vfxLane` entity for it (the default `Particles`)

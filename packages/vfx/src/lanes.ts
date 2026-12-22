@@ -164,6 +164,8 @@ export function frameLaneController(
     return { run: false, spawnRequest: 0 };
   }
   const cap = self.effect.def.capacity;
+  // G2c: FillToCapacity asks for every slot; the GPU caps it by the free ones (blocks-free.ts).
+  if (self.effect.emitter.block.id === 'FillToCapacity') return { run: true, spawnRequest: cap };
   const s = self.effect.emitter.raw; // SpawnRate
   let n = 0;
   if (s['trigger'] === 'rate') {

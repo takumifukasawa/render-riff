@@ -1,6 +1,11 @@
 // R401 review fixes on the engine service that need fakes of its collaborators: a fake stage-3
 // runtime (its params change without a HUD tick), the measure runner, the host's pass reset.
 import { afterEach, describe, expect, it, vi } from 'vitest';
+// G2c: the stage-1 apply compiles the acceleration as the freeParticles module file; the stub
+// compiler answers with the built-in module (any text resolves to the effect).
+import FREE_MODULE_JSON from '../fixtures/free-acceleration-default.json';
+import type { VfxModuleResult } from '@render-riff/shader-compiler-wasm/types';
+const FREE_MODULE = FREE_MODULE_JSON as unknown as VfxModuleResult;
 import type { CompileRequest } from '../../../shared/compiler-protocol';
 import type { Engine, EngineStatus } from '../engine/engine';
 import type { Stage3Runtime } from '../stage3/stage3-runtime';
@@ -101,6 +106,7 @@ function setup(o: { devMeasure?: boolean } = {}) {
     fragmentId: req.fragmentId,
     revision: req.revision,
     result: { wgsl: '/* wgsl */', diagnostics: [], map: [] } as never,
+    vfxModule: FREE_MODULE,
     hostError: null,
     timing: { convertMs: 1, utilityRoundTripMs: 2, ipcRoundTripMs: 3 },
     wasmLoads: 1,

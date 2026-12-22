@@ -78,6 +78,7 @@ export const HOST_NON_RENDERER = [
     'engine-client',
     'engine-port',
     'engine-service',
+    'free-particles-apply',
     'game-tab-output',
     'import-graph',
     'output-boot',

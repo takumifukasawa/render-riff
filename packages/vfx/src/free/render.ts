@@ -1,6 +1,6 @@
 /**
  * Render shaders of the free-particles lane: one point per particle, drawn straight from the
- * compute storage buffer (no CPU readback), additive, colour from speed. Two view variants share
+ * `freeParticles` lane's particle buffer (G2c: 80 B VFX particles, slot order) (no CPU readback), additive, colour from speed. Two view variants share
  * everything except the vertex transform (`FREE_VIEW_*` below):
  *
  * - `orbit`: the stage-1 view, a camera orbiting the origin at distance 3.5 (Params.time,
@@ -16,9 +16,13 @@ import { CAMERA_WGSL, SRGB_WGSL } from '@render-riff/gpu-pass';
 export type FreeView = 'orbit' | 'camera';
 
 const COMMON = /* wgsl */ `
+// G2c: the lane's 80 B particle (VFX_PARTICLE_FIELDS, codegen COMMON); the draw reads xyz only.
 struct Particle {
   position: vec4<f32>,
   velocity: vec4<f32>,
+  color: vec4<f32>,
+  attrib: vec4<f32>,
+  user: vec4<f32>,
 }
 
 struct Params {

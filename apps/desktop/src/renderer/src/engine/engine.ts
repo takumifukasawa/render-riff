@@ -1,21 +1,22 @@
-// WebGPU Engine (no React): the stage-1 owner of the free-particles lane (packages/vfx
-// `FreeParticlesGpu`: particle buffer, layouts, seeding, shaders) and a CLIENT of the render host
-// (host/render-host.ts, T403): the host owns the device and the one frame loop; the Engine owns
-// its canvas context, the simulation stepping (fixed dt from the host's TimeAccumulator) and the
-// "WGSL -> diagnostics -> pipeline -> swap at frame boundary" path. The particle system itself
-// is the package's, shared with the stage-3 `FreeParticlesPass`.
+// WebGPU Engine (no React): the stage-1 owner of the free-particles lane and a CLIENT of the
+// render host (host/render-host.ts, T403): the host owns the device and the one frame loop; the
+// Engine owns its canvas context, the simulation stepping (fixed dt from the host's
+// TimeAccumulator) and the "build -> diagnostics -> swap at frame boundary" path.
+//
+// G2c: the simulation is the `freeParticles` effect (packages/vfx effects/free-particles.vfx.json)
+// run as an ordinary VFX lane (`LaneGpu`): an apply builds a new lane that adopts the particle pool
+// of the live one (particle state is kept) and swaps it in at a frame boundary. The lane never
+// sleeps (no Throttle). `FreeParticlesGpu` draws the lane's 80 B particle buffer (stage-1 orbit
+// here, stage-3 world in `FreeParticlesPass`).
 //
 // T404: the orbit DRAW is on the host's render graph (view `stage1`: `stage1-clear` +
 // `stage1-particles`, then the host's letterboxed `present` into the canvas, at the render
-// resolution). T406: the simulation is the compute node of `stage1-particles` (one dispatch per
-// fixed step, in the graph frame's single encoder, before the views draw): the Engine no longer
-// submits. Its host-client frame only swaps staged pipelines and writes the step uniform.
-// T405: the orbit draw writes the linear rgba16float `scene` (its render pipelines are created for
-// GRAPH_SCENE_FORMAT, not the canvas format); the host's `encode` makes it sRGB before `present`.
+// resolution). T406: the simulation is the compute node of `stage1-particles` (one lane step per
+// fixed step, in the graph frame's single encoder, before the views draw): the Engine never
+// submits. T405: the orbit draw writes the linear rgba16float `scene`.
 import {
   buildPipeline,
-  createRevisionGroup,
-  type RevisionGroup,
+  CAMERA_UNIFORM_BYTES,
   RevisionSlot,
   type BuildTimings,
   type PipelineError,
@@ -28,26 +29,34 @@ import {
   acceptRevision,
   isLatestRevision,
   stageRevision,
+  swapRevisionSlot,
   setRevisionSlotInitial,
   replaceRevisionSlotLive,
   timelineClockOf,
 } from '@render-riff/gpu-pass';
 import {
-  FREE_LAYOUT,
   freeParticleBytes,
   freeRenderWgsl,
   FreeParticlesGpu,
   disposeFreeParticlesGpu,
   readParticlesFreeParticlesGpu,
-  resetFreeParticlesGpu,
-  encodeReseedReadFreeParticlesGpu,
-  afterSubmitReseedFreeParticlesGpu,
-  computeDescriptorFreeParticlesGpu,
   renderDescriptorFreeParticlesGpu,
   createFreeParticlesGpu,
-  encodeComputeFreeParticlesGpu,
   drawOrbitFreeParticlesGpu,
   writeParamsFreeParticlesGpu,
+  writeFreeHostGlobals,
+  type LaneGpu,
+  type LaneBuildError,
+  type ResolvedEffect,
+  buildErrorsOf,
+  capacityLaneGpu,
+  createLaneGpuAsync,
+  disposeLaneGpu,
+  afterSubmitLaneGpu,
+  resetLaneGpu,
+  simulateLaneGpu,
+  takeOverLaneGpu,
+  MAX_SIM_STEPS,
 } from '@render-riff/vfx';
 import { frameSteps, type GraphPass } from '@render-riff/render-graph';
 import { clearPass } from '@render-riff/render-graph/standard';
@@ -91,8 +100,7 @@ export interface ApplyTimings extends BuildTimings {
 }
 
 export interface ApplyResult {
-  /** `group`: a multi-pipeline edit (compute + render swapped together, `applyGroup`). */
-  kind: ShaderKind | 'group';
+  kind: ShaderKind;
   revision: number;
   /**
    * applied: swapped in at a frame boundary (or immediately, with
@@ -110,24 +118,32 @@ export interface ApplyResult {
   deviceLost: DeviceLost | null;
 }
 
+/**
+ * G2c: what a `compute` apply builds: the `freeParticles` effect (its acceleration module
+ * compiled) and, optionally, the post kernel text to use instead of the generated one (the apply
+ * controller's kernel: identical unless a dev substitution changed it).
+ */
+export interface FreeLaneSource {
+  effect: ResolvedEffect;
+  post: string | null;
+}
+
 export interface EngineStats {
   fps: number;
   frames: number;
-  /** null: the built-in initial pipeline. */
+  /** null: the built-in initial lane. */
   computeRevision: number | null;
   renderRevision: number | null;
   particleCount: number;
   width: number;
   height: number;
-  /** R416: re-seed readbacks that found re-seeded particles (Engine.reseeds). */
+  /** R416: counter readbacks (4 Hz) that found newly re-seeded particles (Engine.reseeds). */
   reseeds: number;
 }
 
 export interface EngineOptions {
-  /** WGSL for the initial compute pipeline; its PARTICLE_COUNT must equal `particleCount`. */
-  initialComputeWgsl: string;
-  /** Default FREE_LAYOUT.defaultParticleCount (1,000,000). */
-  particleCount?: number;
+  /** The built-in lane (the default acceleration, compiled at build time). */
+  initialLane: FreeLaneSource;
   /** Fixed render shader (entry points vs / fs). */
   renderWgsl?: string;
   /**
@@ -149,15 +165,14 @@ interface Gpu {
   device: GPUDevice;
   context: GPUCanvasContext;
   format: GPUTextureFormat;
-  /** The free-particles lane's GPU state (shared with the stage-3 pass). */
-  free: FreeParticlesGpu;
+  /** The draw side over the live lane's particle buffer (null until a lane is live). */
+  free: FreeParticlesGpu | null;
+  /** Game camera block the lane's spawn kernel binds (zeros: stage 1 has no capture). */
+  camera: GPUBuffer;
 }
 
 type WaiterStatus = 'applied' | 'stale' | 'disposed' | 'failed';
 type Waiter = (status: WaiterStatus, firstFrameAt: number | null, message?: string) => void;
-
-/** R416: how often the re-seed flag is read back. */
-const RESEED_READ_MS = 250;
 
 const RECOVERING_MESSAGE = 'GPU device lost, recovering: apply again once the picture is back';
 
@@ -167,6 +182,16 @@ const NO_TIMINGS: ApplyTimings = {
   pipelineMs: 0,
   firstFrameAt: null,
 };
+
+type Built<T> =
+  | { ok: true; value: T; messages: ShaderMessage[]; timings: BuildTimings }
+  | {
+      ok: false;
+      messages: ShaderMessage[];
+      pipelineError: PipelineError | null;
+      timings: BuildTimings;
+    };
+
 export type Engine = {
   readonly particleCount: number;
   /** Number of real initializations (StrictMode double effects must keep this at 1). */
@@ -189,32 +214,35 @@ export type Engine = {
   recovering: boolean;
   /** Bumps on every device loss: a build started on an older device must not be staged. */
   epoch: number;
-  /** WGSL of the pipelines that last went live (restored on a new device, T410). */
-  readonly lastGood: { compute: string | null; render: string | null };
-  /** WGSL of staged builds by `kind:revision`, promoted to `lastGood` when they swap in. */
-  readonly stagedCode: Map<string, string>;
+  /** Sources of what last went live (rebuilt on a new device, T410). */
+  readonly lastGood: { compute: FreeLaneSource | null; render: string | null };
+  /** Sources of staged builds by `kind:revision`, promoted to `lastGood` when they swap in. */
+  readonly stagedCode: Map<string, FreeLaneSource | string>;
   wantRunning: boolean;
   /** Registered with the host (the frame loop calls `client.frame`). */
   attached: boolean;
   midiSource: (() => ArrayLike<number>) | null;
+  /** The lane does not step (the stage-3 free lane asleep; setFreeParticlesPausedEngine). */
   freePaused: boolean;
   /** Pipelines swapped at a frame boundary, resolved after the graph submit. */
   readonly pendingSwaps: [ShaderKind, SlotEntry<unknown> | null][];
-  /** Compute dispatches recorded since creation (one per fixed step; tests / stats). */
+  /** Lane steps recorded since creation (one per fixed step; tests / stats). */
   dispatches: number;
   /**
-   * R416: re-seed flag readbacks (4 Hz) that found re-seeded particles (the template re-seeds a
-   * particle that went non-finite / beyond the bound), cumulative over devices. HUD `reseeds`.
+   * R416: lane counter readbacks (4 Hz) that found newly re-seeded particles (the lane re-seeds a
+   * particle that went non-finite / beyond the bound in place), cumulative over devices. HUD
+   * `reseeds`; the Console line comes from its growth.
    */
   reseeds: number;
-  /** R416: when the last re-seed flag copy was encoded (ms, `now()`). */
-  reseedReadAt: number;
+  /** R416: the pool's cumulative re-seed counter at the last readback (per pool). */
+  reseedSeen: { pool: GPUBuffer | null; count: number };
+  /** Host time / fixed dt of the current frame (the lane steps' clock). */
+  clock: { time: number; fixedDt: number };
   readonly slots: {
-    compute: RevisionSlot<GPUComputePipeline>;
+    /** G2c: the live / staged `freeParticles` lanes. */
+    compute: RevisionSlot<LaneGpu>;
     render: RevisionSlot<GPURenderPipeline>;
   };
-  /** Compute + render staged and swapped together (one edit that needs both, T410). */
-  group: RevisionGroup<'compute' | 'render'>;
   readonly waiters: { compute: Map<number, Waiter>; render: Map<number, Waiter> };
   /** Removers of the Engine's graph passes (added once at init) and of its view (while attached). */
   removePasses: (() => void)[];
@@ -229,20 +257,9 @@ export type Engine = {
 };
 
 export function createEngine(opts: EngineOptions): Engine {
-  const particleCount = opts.particleCount ?? FREE_LAYOUT.defaultParticleCount;
-  if (
-    !Number.isInteger(particleCount) ||
-    particleCount < 1 ||
-    particleCount > FREE_LAYOUT.maxParticleCount
-  ) {
-    throw new Error(`particleCount must be 1..=${FREE_LAYOUT.maxParticleCount}`);
-  }
+  const particleCount = opts.initialLane.effect.def.capacity;
   const now = opts.now ?? (() => performance.now());
   const log = opts.log ?? console;
-  const slots = {
-    compute: createRevisionSlot<GPUComputePipeline>(),
-    render: createRevisionSlot<GPURenderPipeline>(),
-  };
   const self: Engine = {
     particleCount,
     initCount: 0,
@@ -270,11 +287,8 @@ export function createEngine(opts: EngineOptions): Engine {
     lost: null,
     recovering: false,
     epoch: 0,
-    lastGood: {
-      compute: null,
-      render: null,
-    },
-    stagedCode: new Map<string, string>(),
+    lastGood: { compute: null, render: null },
+    stagedCode: new Map<string, FreeLaneSource | string>(),
     wantRunning: false,
     attached: false,
     midiSource: null,
@@ -282,9 +296,12 @@ export function createEngine(opts: EngineOptions): Engine {
     pendingSwaps: [],
     dispatches: 0,
     reseeds: 0,
-    reseedReadAt: Number.NEGATIVE_INFINITY,
-    slots,
-    group: createRevisionGroup({ compute: slots.compute, render: slots.render }),
+    reseedSeen: { pool: null, count: 0 },
+    clock: { time: 0, fixedDt: 1 / 120 },
+    slots: {
+      compute: createRevisionSlot<LaneGpu>(),
+      render: createRevisionSlot<GPURenderPipeline>(),
+    },
     waiters: {
       compute: new Map<number, Waiter>(),
       render: new Map<number, Waiter>(),
@@ -358,11 +375,14 @@ export function disposeEngine(self: Engine): void {
   self.dead = true; // before stop(): pending applies resolve 'disposed', not swapped
   stopEngine(self);
   resolveAllWaitersEngine(self, 'disposed');
-  clearRevisionSlot(self.slots.compute);
+  const live = revisionSlotCurrent(self.slots.compute)?.value;
+  const staged = clearRevisionSlot(self.slots.compute)?.value;
+  for (const lane of [staged, live]) if (lane) disposeLaneGpu(lane);
   clearRevisionSlot(self.slots.render);
   for (const r of self.removePasses.splice(0)) r();
   if (self.gpu) {
-    disposeFreeParticlesGpu(self.gpu.free);
+    if (self.gpu.free) disposeFreeParticlesGpu(self.gpu.free);
+    self.gpu.camera.destroy();
     self.gpu = null;
   }
   // The device belongs to the host: destroyed only when this Engine created the host.
@@ -394,31 +414,41 @@ export function getStatsEngine(self: Engine): EngineStats {
 }
 
 /**
- * R416 `particles.reset`: every free particle back to its spawn (a GPU buffer copy from the kept spawn,
- * submitted before the next frame's compute; CS06). False when there is no GPU state (initializing / recovering).
+ * R416 `particles.reset`: every free particle back to its spawn (the lane's next step re-seeds
+ * every slot in place, G2c). False when there is no lane (initializing / recovering).
  */
 export function resetParticlesEngine(self: Engine): boolean {
-  const gpu = self.gpu;
-  if (!gpu || self.dead) return false;
-  resetFreeParticlesGpu(gpu.free);
+  const lane = liveLaneEngine(self);
+  if (!lane) return false;
+  resetLaneGpu(lane);
   return true;
 }
 
 /**
- * Read back the first `count` particles (raw floats, FREE_LAYOUT.particle
+ * Read back the first `count` particles (FREE_LAYOUT.particle floats: 8 per particle, slot
  * order). Verification/test use: proves particle state survives an apply.
  */
 export async function readParticlesEngine(self: Engine, count: number): Promise<Float32Array> {
-  const gpu = self.gpu;
-  if (!gpu || self.dead) throw new Error('engine not ready');
-  return readParticlesFreeParticlesGpu(gpu.free, count);
+  const free = self.dead ? null : (self.gpu?.free ?? null);
+  if (!free) throw new Error('engine not ready');
+  return readParticlesFreeParticlesGpu(free, count);
 }
 
 /**
- * Stop / resume stepping the particle simulation (the compute dispatch); the draw and every
- * other part of the frame keep running, the particles just hold still. The stage-3 free lane
- * asleep (Throttle <= 0.01 for 1 s) pauses it and the stage-3 view resumes it when it closes,
- * so stage 1 is unaffected whenever stage 3 is not open.
+ * The free-particles draw state (the live lane's particle buffer, layouts, draw helpers) once a
+ * lane is live; null before init / after dispose / device loss. The stage-3 `FreeParticlesPass`
+ * draws it.
+ */
+export function getFreeParticlesEngine(self: Engine): FreeParticlesGpu | null {
+  return self.dead ? null : (self.gpu?.free ?? null);
+}
+
+/**
+ * Stop / resume stepping the particle simulation (the lane step); the draw and every other part
+ * of the frame keep running, the particles just hold still. The stage-3 free lane asleep
+ * (Throttle <= 0.01 for 1 s) pauses it and the stage-3 view resumes it when it closes, so stage 1
+ * is unaffected whenever stage 3 is not open (as the Engine's own simulation did before G2c; a
+ * 1M-lane step in every stage-3 frame also moved the per-pass GPU stamps, sdf.spec A5).
  */
 export function setFreeParticlesPausedEngine(self: Engine, paused: boolean): void {
   self.freePaused = paused;
@@ -428,32 +458,35 @@ export function isFreeParticlesPausedEngine(self: Engine): boolean {
   return self.freePaused;
 }
 
-/**
- * The free-particles lane's GPU state (particle buffer, layouts, draw helpers) once initialised;
- * null before init / after dispose / device loss. The stage-3 `FreeParticlesPass` draws it.
- */
-export function getFreeParticlesEngine(self: Engine): FreeParticlesGpu | null {
-  return self.dead ? null : (self.gpu?.free ?? null);
+function liveLaneEngine(self: Engine): LaneGpu | null {
+  if (!self.gpu || self.dead) return null;
+  return revisionSlotCurrent(self.slots.compute)?.value ?? null;
 }
 
 // --- apply ---------------------------------------------------------------
 
-/** Build a compute pipeline from WGSL (entry point `main`) and swap it in at the next frame. */
+/**
+ * G2c: build a `freeParticles` lane from `src` that takes over the live lane's particles and
+ * swap it in at the next frame. Failure: the post kernel's WebGPU messages / pipeline error (the
+ * caller maps them back to the user's text), the live lane keeps running.
+ */
 export function applyComputeEngine(
   self: Engine,
-  wgsl: string,
+  src: FreeLaneSource,
   revision: number,
 ): Promise<ApplyResult> {
-  return applyEngine(self, 'compute', wgsl, revision);
+  return applyEngine(self, 'compute', src, revision, (gpu, epoch) =>
+    buildLaneEngine(self, gpu.device, src, epoch),
+  );
 }
 
-/** Same path for a render shader (entry points `vs` / `fs`). Not exposed in the stage-1 UI. */
+/** Same path for the orbit render shader (entry points `vs` / `fs`). Not exposed in the UI. */
 export function applyRenderEngine(
   self: Engine,
   wgsl: string,
   revision: number,
 ): Promise<ApplyResult> {
-  return applyEngine(self, 'render', wgsl, revision);
+  return applyEngine(self, 'render', wgsl, revision, (gpu) => buildRenderEngine(self, gpu, wgsl));
 }
 
 /**
@@ -467,15 +500,93 @@ export function supersedeEngine(self: Engine, kind: ShaderKind, revision: number
     self.slots[kind] as RevisionSlot<unknown>,
     revision,
   );
-  if (superseded && dropped?.revision != null)
-    resolveWaiterEngine(self, kind, dropped.revision, 'stale', null);
+  if (superseded && dropped) dropEngine(self, kind, dropped);
 }
 
-async function applyEngine(
+/** A staged entry that will never go live: resolve its waiter stale, free a lane. */
+function dropEngine(self: Engine, kind: ShaderKind, entry: SlotEntry<unknown>): void {
+  if (kind === 'compute') disposeLaneGpu(entry.value as LaneGpu);
+  if (entry.revision != null) resolveWaiterEngine(self, kind, entry.revision, 'stale', null);
+}
+
+/** The orbit render pipeline, against the draw object's layout (needs a live lane's buffer). */
+async function buildRenderEngine(
+  self: Engine,
+  gpu: Gpu,
+  wgsl: string,
+): Promise<Built<GPURenderPipeline>> {
+  const free = gpu.free;
+  if (!free) {
+    const message = 'no particle buffer yet (the lane did not build)';
+    return {
+      ok: false,
+      messages: [],
+      pipelineError: { kind: 'pipeline', message },
+      timings: { ...NO_TIMINGS },
+    };
+  }
+  const r = await buildPipeline(
+    gpu.device,
+    wgsl,
+    (m) => gpu.device.createRenderPipelineAsync(renderDescriptorFreeParticlesGpu(free, m)),
+    self.now,
+  );
+  return r.ok
+    ? { ok: true, value: r.pipeline, messages: r.messages, timings: r.timings }
+    : {
+        ok: false,
+        messages: r.messages,
+        pipelineError: r.pipelineError ?? null,
+        timings: r.timings,
+      };
+}
+
+/**
+ * One lane build (every kernel created async: the swap never waits for a compile). `adopt`: the
+ * live lane on the same device, so the new lane shares its particle pool.
+ */
+async function buildLaneEngine(
+  self: Engine,
+  device: GPUDevice,
+  src: FreeLaneSource,
+  epoch: number | null,
+): Promise<Built<LaneGpu>> {
+  const t0 = self.now();
+  const live = revisionSlotCurrent(self.slots.compute)?.value ?? null;
+  const adopt = epoch !== null && live && live.device === device ? live : null;
+  const post = src.post;
+  try {
+    const lane = await createLaneGpuAsync(device, src.effect, {
+      now: self.now,
+      adopt,
+      patchShaders: post !== null ? (s) => ({ ...s, post }) : null,
+    });
+    return {
+      ok: true,
+      value: lane,
+      messages: [],
+      timings: { moduleMs: 0, compilationInfoMs: 0, pipelineMs: self.now() - t0 },
+    };
+  } catch (e) {
+    const kernels = (e as Partial<LaneBuildError>).kernels ?? [];
+    const k = kernels.find((x) => x.name === 'post') ?? kernels[0];
+    return {
+      ok: false,
+      messages: [...(k?.messages ?? [])],
+      pipelineError: k
+        ? k.pipelineError
+        : { kind: 'pipeline', message: buildErrorsOf(e).join('; ') },
+      timings: { moduleMs: 0, compilationInfoMs: 0, pipelineMs: self.now() - t0 },
+    };
+  }
+}
+
+async function applyEngine<T>(
   self: Engine,
   kind: ShaderKind,
-  code: string,
+  code: FreeLaneSource | string,
   revision: number,
+  build: (gpu: Gpu, epoch: number) => Promise<Built<T>>,
 ): Promise<ApplyResult> {
   const result = (
     status: ApplyResult['status'],
@@ -504,7 +615,7 @@ async function applyEngine(
   // Accept synchronously so call order defines "latest".
   const { accepted, dropped } = acceptRevision(slot, revision);
   if (!accepted) return result('stale');
-  if (dropped?.revision != null) resolveWaiterEngine(self, kind, dropped.revision, 'stale', null);
+  if (dropped) dropEngine(self, kind, dropped);
 
   try {
     await self.initPromise;
@@ -520,31 +631,26 @@ async function applyEngine(
   }
   const epoch = self.epoch;
 
-  const built =
-    kind === 'compute'
-      ? await buildPipeline(
-          gpu.device,
-          code,
-          (m) =>
-            gpu.device.createComputePipelineAsync(computeDescriptorFreeParticlesGpu(gpu.free, m)),
-          self.now,
-        )
-      : await buildPipeline(
-          gpu.device,
-          code,
-          (m) =>
-            gpu.device.createRenderPipelineAsync(renderDescriptorFreeParticlesGpu(gpu.free, m)),
-          self.now,
-        );
+  const built = await build(gpu, epoch);
   const fields = {
     messages: built.messages,
     pipelineError: built.ok ? null : built.pipelineError,
     timings: { ...built.timings, firstFrameAt: null },
   };
-  if (self.dead) return result('disposed', fields);
-  if (!isLatestRevision(slot, revision)) return result('stale', fields);
+  const discard = () => {
+    if (built.ok && kind === 'compute') disposeLaneGpu(built.value as LaneGpu);
+  };
+  if (self.dead) {
+    discard();
+    return result('disposed', fields);
+  }
+  if (!isLatestRevision(slot, revision)) {
+    discard();
+    return result('stale', fields);
+  }
   // Built on a device that was lost meanwhile: never stage it on the new one.
   if (self.epoch !== epoch) {
+    discard();
     return result('failed', {
       ...fields,
       pipelineError: { kind: 'pipeline', message: RECOVERING_MESSAGE },
@@ -564,94 +670,45 @@ async function applyEngine(
       ),
     );
     self.stagedCode.set(`${kind}:${revision}`, code);
-    // Typed per kind above; the slot for `kind` holds that pipeline type.
-    stageRevision(slot, revision, built.pipeline);
+    stageRevision(slot, revision, built.value);
     if (!self.attached) swapWhileStoppedEngine(self);
   });
 }
 
 /**
- * One edit that needs BOTH pipelines (compute step + the render shader that draws its output):
- * both are built, then staged and swapped together at one frame boundary (decision 0011 #15:
- * never half applied). If either fails to build nothing changes and the last-good pair keeps
- * running. Revisions are shared with the single-kind applies (the newest accept wins per slot).
+ * Frame boundary: swap in the staged latest revisions. A new lane takes over the live lane's
+ * pool position (its alive list, frame counter, a pending reset; `takeOverLaneGpu`) and the old
+ * lane is released (the shared pool stays with the new one).
  */
-export async function applyGroupEngine(
-  self: Engine,
-  code: { compute: string; render: string },
-  revision: number,
-): Promise<ApplyResult> {
-  const result = (
-    status: ApplyResult['status'],
-    extra: Partial<Omit<ApplyResult, 'kind' | 'revision' | 'status' | 'deviceLost'>> = {},
-  ): ApplyResult => ({
-    kind: 'group',
-    revision,
-    status,
-    messages: [],
-    pipelineError: null,
-    timings: { ...NO_TIMINGS },
-    ...extra,
-    deviceLost: status === 'disposed' ? self.lost : null,
-  });
-  const failed = (message: string) =>
-    result('failed', { pipelineError: { kind: 'pipeline', message } });
-  if (self.dead) return result('disposed');
-  if (!self.initPromise) return failed('engine not initialized');
-  if (self.recovering) return failed(RECOVERING_MESSAGE);
-  const { accepted, dropped } = self.group.accept(revision);
-  if (!accepted) return result('stale');
-  for (const kind of ['compute', 'render'] as const) {
-    const d = dropped[kind];
-    if (d?.revision != null) resolveWaiterEngine(self, kind, d.revision, 'stale', null);
+function swapAllEngine(self: Engine): Partial<Record<ShaderKind, SlotEntry<unknown>>> {
+  const prev = revisionSlotCurrent(self.slots.compute)?.value ?? null;
+  const compute = swapRevisionSlot(self.slots.compute);
+  if (compute && prev && compute.value !== prev) {
+    const next = compute.value;
+    if (next.particles === prev.particles) {
+      next.adoptedFrom = prev;
+      takeOverLaneGpu(next);
+    }
+    disposeLaneGpu(prev);
   }
-  try {
-    await self.initPromise;
-  } catch {
-    return failed('engine failed to initialize');
-  }
-  const gpu = self.gpu;
-  if (self.dead) return result('disposed');
-  if (!gpu || self.recovering) return failed(RECOVERING_MESSAGE);
-  const epoch = self.epoch;
-  const [compute, render] = await Promise.all([
-    buildPipeline(
-      gpu.device,
-      code.compute,
-      (m) => gpu.device.createComputePipelineAsync(computeDescriptorFreeParticlesGpu(gpu.free, m)),
-      self.now,
-    ),
-    buildPipeline(
-      gpu.device,
-      code.render,
-      (m) => gpu.device.createRenderPipelineAsync(renderDescriptorFreeParticlesGpu(gpu.free, m)),
-      self.now,
-    ),
-  ]);
-  const bad = !compute.ok ? compute : !render.ok ? render : null;
-  const fields = {
-    messages: [...compute.messages, ...render.messages],
-    pipelineError: bad && !bad.ok ? bad.pipelineError : null,
-    timings: { ...compute.timings, firstFrameAt: null },
+  if (compute) bindLaneEngine(self);
+  const render = swapRevisionSlot(self.slots.render);
+  return {
+    ...(compute ? { compute: compute as SlotEntry<unknown> } : {}),
+    ...(render ? { render: render as SlotEntry<unknown> } : {}),
   };
-  if (self.dead) return result('disposed', fields);
-  if (!self.group.isLatest(revision)) return result('stale', fields);
-  if (self.epoch !== epoch) return failed(RECOVERING_MESSAGE);
-  if (bad || !compute.ok || !render.ok) return result('failed', fields);
+}
 
-  return new Promise<ApplyResult>((resolve) => {
-    // The compute waiter stands for the group; the render key resolves with it (no waiter).
-    self.waiters.compute.set(revision, (status, firstFrameAt, message) =>
-      resolve(
-        status === 'failed'
-          ? failed(message ?? RECOVERING_MESSAGE)
-          : result(status, { ...fields, timings: { ...fields.timings, firstFrameAt } }),
-      ),
-    );
-    self.stagedCode.set(`compute:${revision}`, code.compute);
-    self.stagedCode.set(`render:${revision}`, code.render);
-    self.group.stageAll(revision, { compute: compute.pipeline, render: render.pipeline });
-    if (!self.attached) swapWhileStoppedEngine(self);
+/** The draw object follows the live lane's particle buffer (a new pool = a new draw object). */
+function bindLaneEngine(self: Engine): void {
+  const gpu = self.gpu;
+  const lane = revisionSlotCurrent(self.slots.compute)?.value;
+  if (!gpu || !lane || gpu.free?.particles === lane.particles) return;
+  if (gpu.free) disposeFreeParticlesGpu(gpu.free);
+  gpu.free = createFreeParticlesGpu(gpu.device, {
+    count: capacityLaneGpu(lane),
+    particles: lane.particles,
+    format: GRAPH_SCENE_FORMAT,
   });
 }
 
@@ -664,7 +721,7 @@ export async function applyGroupEngine(
  * waits for its next frame.
  */
 function swapWhileStoppedEngine(self: Engine): void {
-  const swapped = self.group.swapAll();
+  const swapped = swapAllEngine(self);
   commitSwapsEngine(self, swapped);
   for (const kind of ['compute', 'render'] as const) {
     const entry = swapped[kind];
@@ -672,7 +729,7 @@ function swapWhileStoppedEngine(self: Engine): void {
   }
 }
 
-/** Remember the source of every pipeline that just went live (device recovery rebuilds them). */
+/** Remember the source of everything that just went live (device recovery rebuilds it). */
 function commitSwapsEngine(
   self: Engine,
   swapped: Partial<Record<ShaderKind, SlotEntry<unknown>>>,
@@ -681,7 +738,10 @@ function commitSwapsEngine(
     const rev = swapped[kind]?.revision;
     if (rev == null) continue;
     const code = self.stagedCode.get(`${kind}:${rev}`);
-    if (code !== undefined) self.lastGood[kind] = code;
+    if (code !== undefined) {
+      if (kind === 'compute') self.lastGood.compute = code as FreeLaneSource;
+      else self.lastGood.render = code as string;
+    }
     for (const key of [...self.stagedCode.keys()]) {
       if (key.startsWith(`${kind}:`) && Number(key.slice(kind.length + 1)) <= rev)
         self.stagedCode.delete(key);
@@ -716,6 +776,31 @@ function resolveAllWaitersEngine(
 
 // --- init ----------------------------------------------------------------
 
+/** The lane + the orbit render pipeline on `device` (init and device restore). */
+async function buildGpuStateEngine(
+  self: Engine,
+  device: GPUDevice,
+  context: GPUCanvasContext,
+  format: GPUTextureFormat,
+  lane: FreeLaneSource,
+  renderWgsl: string,
+): Promise<{ gpu: Gpu; lane: Built<LaneGpu>; render: Built<GPURenderPipeline> }> {
+  const camera = device.createBuffer({
+    label: 'free particles camera',
+    size: CAMERA_UNIFORM_BYTES,
+    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+  });
+  const gpu: Gpu = { device, context, format, free: null, camera };
+  const built = await buildLaneEngine(self, device, lane, null);
+  if (built.ok)
+    gpu.free = createFreeParticlesGpu(device, {
+      count: capacityLaneGpu(built.value),
+      particles: built.value.particles,
+      format: GRAPH_SCENE_FORMAT,
+    });
+  return { gpu, lane: built, render: await buildRenderEngine(self, gpu, renderWgsl) };
+}
+
 async function doInitEngine(self: Engine, canvas: HTMLCanvasElement): Promise<void> {
   self.initCount++;
   self.log.log(`[engine] init #${self.initCount} (${self.particleCount} particles)`);
@@ -736,43 +821,31 @@ async function doInitEngine(self: Engine, canvas: HTMLCanvasElement): Promise<vo
     setStatusEngine(self, { state: 'device-lost', reason: l.reason, message: l.message });
   });
   const { context, format } = configureCanvasRenderHost(self.host, canvas);
-
-  const free = createFreeParticlesGpu(device, {
-    count: self.particleCount,
-    format: GRAPH_SCENE_FORMAT,
-  });
-  const gpu: Gpu = { device, context, format, free };
-
-  const [compute, render] = await Promise.all([
-    buildPipeline(
-      device,
-      self.opts.initialComputeWgsl,
-      (m) => device.createComputePipelineAsync(computeDescriptorFreeParticlesGpu(free, m)),
-      self.now,
-    ),
-    buildPipeline(
-      device,
-      self.opts.renderWgsl ?? freeRenderWgsl('orbit'),
-      (m) => device.createRenderPipelineAsync(renderDescriptorFreeParticlesGpu(free, m)),
-      self.now,
-    ),
-  ]);
-  if (self.dead) return;
+  const { gpu, lane, render } = await buildGpuStateEngine(
+    self,
+    device,
+    context,
+    format,
+    self.opts.initialLane,
+    self.opts.renderWgsl ?? freeRenderWgsl('orbit'),
+  );
+  if (self.dead) {
+    if (lane.ok) disposeLaneGpu(lane.value);
+    return;
+  }
+  if (!lane.ok) {
+    throw new Error(
+      `free-particles lane failed: ${JSON.stringify(lane.messages)} ${lane.pipelineError?.message ?? ''}`,
+    );
+  }
   if (!render.ok) {
+    disposeLaneGpu(lane.value);
     throw new Error(
       `render pipeline failed: ${JSON.stringify(render.messages)} ${render.pipelineError?.message ?? ''}`,
     );
   }
-  setRevisionSlotInitial(self.slots.render, render.pipeline);
-  if (compute.ok) setRevisionSlotInitial(self.slots.compute, compute.pipeline);
-  else {
-    // Keep going: particles are drawn but not simulated until an apply succeeds.
-    self.log.error(
-      '[engine] initial compute pipeline failed',
-      compute.messages,
-      compute.pipelineError,
-    );
-  }
+  setRevisionSlotInitial(self.slots.render, render.value);
+  setRevisionSlotInitial(self.slots.compute, lane.value);
   self.gpu = gpu;
   addGraphPassesEngine(self);
   setStatusEngine(self, { state: 'ready' });
@@ -786,27 +859,35 @@ function addGraphPassesEngine(self: Engine): void {
     queue: 'transparent',
     views: [STAGE1_VIEW],
     writes: [GRAPH_SCENE],
-    // true per-step dispatches: frame.steps of them, each with the fixed dt (uniform below)
+    // one lane step per fixed step (each with the fixed dt); none while paused
     compute: (encoder, frame) => {
       const gpu = self.gpu;
-      const compute = revisionSlotCurrent(self.slots.compute);
-      if (!gpu || !compute || self.freePaused) return;
-      const { steps } = frameSteps(frame);
-      for (let i = 0; i < steps; i++)
-        encodeComputeFreeParticlesGpu(gpu.free, encoder, compute.value);
-      self.dispatches += steps;
-      // R416: the re-seed flag, 4 Hz (one copy in flight)
-      const t = self.now();
-      if (steps > 0 && t - self.reseedReadAt >= RESEED_READ_MS) {
-        if (encodeReseedReadFreeParticlesGpu(gpu.free, encoder)) self.reseedReadAt = t;
-      }
+      const lane = revisionSlotCurrent(self.slots.compute)?.value;
+      if (!gpu || !lane || self.freePaused) return;
+      const { steps, fixedDt } = frameSteps(frame);
+      const n = Math.min(steps, MAX_SIM_STEPS);
+      if (n <= 0) return;
+      const spawnRequest = capacityLaneGpu(lane);
+      const t = self.clock.time;
+      simulateLaneGpu(lane, encoder, {
+        fixedDt,
+        throttle: 1,
+        steps: Array.from({ length: n }, (_, i) => ({
+          run: true,
+          time: t - (n - 1 - i) * fixedDt,
+          spawnRequest,
+        })),
+        camera: gpu.camera,
+        capture: null,
+      });
+      self.dispatches += n;
     },
     // the graph frame was submitted: staged applies are live, count the frame
     afterSubmit: () => afterGraphSubmitEngine(self),
     encode: (encoder, ctx) => {
       const gpu = self.gpu;
       const render = revisionSlotCurrent(self.slots.render);
-      if (!gpu || !render) return;
+      if (!gpu?.free || !render || !liveLaneEngine(self)) return;
       const pass = encoder.beginRenderPass({
         label: 'stage1 particles',
         colorAttachments: [
@@ -849,40 +930,35 @@ function onDeviceLostEngine(self: Engine, info: DeviceLost): void {
 
 /**
  * Host restore handler: rebuild the engine's GPU state on the new device from the last-good
- * sources (the pipelines that last went live, else the built-in initial ones). Particle state is
- * re-seeded (the buffer died with the device); params / MIDI / revisions are untouched.
+ * sources (what last went live, else the built-in initial lane). Particle state is re-seeded
+ * (the pool died with the device); params / MIDI / revisions are untouched.
  */
 async function restoreEngine(self: Engine, device: GPUDevice): Promise<void> {
   if (self.dead || !self.canvas || !self.initPromise) return;
   const { context, format } = configureCanvasRenderHost(self.host, self.canvas);
-  const free = createFreeParticlesGpu(device, {
-    count: self.particleCount,
-    format: GRAPH_SCENE_FORMAT,
-  });
-  const [compute, render] = await Promise.all([
-    buildPipeline(
-      device,
-      self.lastGood.compute ?? self.opts.initialComputeWgsl,
-      (m) => device.createComputePipelineAsync(computeDescriptorFreeParticlesGpu(free, m)),
-      self.now,
-    ),
-    buildPipeline(
-      device,
-      self.lastGood.render ?? self.opts.renderWgsl ?? freeRenderWgsl('orbit'),
-      (m) => device.createRenderPipelineAsync(renderDescriptorFreeParticlesGpu(free, m)),
-      self.now,
-    ),
-  ]);
-  if (self.dead) return;
+  const { gpu, lane, render } = await buildGpuStateEngine(
+    self,
+    device,
+    context,
+    format,
+    self.lastGood.compute ?? self.opts.initialLane,
+    self.lastGood.render ?? self.opts.renderWgsl ?? freeRenderWgsl('orbit'),
+  );
+  if (self.dead) {
+    if (lane.ok) disposeLaneGpu(lane.value);
+    return;
+  }
   if (!render.ok) {
     throw new Error(
       `render pipeline failed on the new device: ${JSON.stringify(render.messages)} ${render.pipelineError?.message ?? ''}`,
     );
   }
-  replaceRevisionSlotLive(self.slots.render, render.pipeline);
-  if (compute.ok) replaceRevisionSlotLive(self.slots.compute, compute.pipeline);
-  else self.log.error('[engine] compute pipeline failed on the new device', compute.messages);
-  self.gpu = { device, context, format, free };
+  replaceRevisionSlotLive(self.slots.render, render.value);
+  if (lane.ok) {
+    const dropped = replaceRevisionSlotLive(self.slots.compute, lane.value);
+    if (dropped) disposeLaneGpu(dropped.value);
+  } else self.log.error('[engine] lane failed on the new device', lane.messages);
+  self.gpu = gpu;
   self.lost = null;
   self.recovering = false;
   setStatusEngine(self, self.attached ? { state: 'running' } : { state: 'ready' });
@@ -908,9 +984,9 @@ function detachEngine(self: Engine): void {
 }
 
 /**
- * One host frame (before the graph frame): swap staged pipelines (frame boundary) and write the
- * step uniform (fixed dt; shader `time` = real elapsed time, the host clock). The graph then
- * dispatches the simulation once per fixed step and draws the orbit view, in one submit.
+ * One host frame (before the graph frame): swap staged lanes / pipelines (frame boundary), keep
+ * the step clock and write the draw uniform (shader `time` = real elapsed time, the host clock).
+ * The graph then steps the lane once per fixed step and draws the orbit view, in one submit.
  */
 function frameEngine(self: Engine, f: HostFrame): void {
   const gpu = self.gpu;
@@ -919,21 +995,28 @@ function frameEngine(self: Engine, f: HostFrame): void {
   const canvas = self.canvas!;
 
   // Frame boundary: swap in staged latest revisions before encoding.
-  const swapped = self.group.swapAll();
+  const swapped = swapAllEngine(self);
   commitSwapsEngine(self, swapped);
+  self.clock = { time: f.time, fixedDt: f.fixedDt };
 
   // The orbit projection's aspect = the render target's (render resolution, not the canvas).
   const size = viewRenderSizeRenderHost(self.host, { width: canvas.width, height: canvas.height });
-  writeParamsFreeParticlesGpu(gpu.free, {
-    time: f.time,
-    deltaTime: f.fixedDt,
-    timeline: timelineClockOf(f),
-    width: size.width,
-    height: size.height,
-    midi: self.midiSource?.(),
-  });
+  // the acceleration globals of stage 1 (resolution, audio[8] = 0 as before, midi[16]): the
+  // module's host* params, read by the next lane step
+  const midi = self.midiSource?.();
+  const live = liveLaneEngine(self);
+  if (live) writeFreeHostGlobals(live.effect, { width: size.width, height: size.height, midi });
+  if (gpu.free)
+    writeParamsFreeParticlesGpu(gpu.free, {
+      time: f.time,
+      deltaTime: f.fixedDt,
+      timeline: timelineClockOf(f),
+      width: size.width,
+      height: size.height,
+      midi,
+    });
 
-  // The compute dispatches and the submit are the graph's (`stage1-particles.compute`, T406);
+  // The lane steps and the submit are the graph's (`stage1-particles.compute`, T406);
   // applies resolve in its afterSubmit.
   for (const kind of ['compute', 'render'] as const)
     self.pendingSwaps.push([kind, swapped[kind] ?? null]);
@@ -942,18 +1025,31 @@ function frameEngine(self: Engine, f: HostFrame): void {
 /** After the graph frame's submit: resolve the applies swapped in at its boundary, count it. */
 function afterGraphSubmitEngine(self: Engine): void {
   const submittedAt = self.now();
-  if (self.gpu) {
-    afterSubmitReseedFreeParticlesGpu(self.gpu.free, () => {
-      if (self.reseeds === 0)
-        self.log.warn('[engine] particles re-seeded (non-finite or beyond the bound)');
-      self.reseeds++;
-    });
+  const lane = liveLaneEngine(self);
+  if (lane) {
+    afterSubmitLaneGpu(lane);
+    countReseedsEngine(self, lane);
   }
   for (const [kind, entry] of self.pendingSwaps.splice(0)) {
     if (entry?.revision != null)
       resolveWaiterEngine(self, kind, entry.revision, 'applied', submittedAt);
   }
   countFrameEngine(self, submittedAt);
+}
+
+/** R416: the pool's re-seed counter grew since the last readback -> one more `reseeds`. */
+function countReseedsEngine(self: Engine, lane: LaneGpu): void {
+  const seen = self.reseedSeen;
+  if (seen.pool !== lane.particles) {
+    seen.pool = lane.particles;
+    seen.count = 0;
+  }
+  const count = lane.stats.reseeded ?? 0;
+  if (count <= seen.count) return;
+  seen.count = count;
+  if (self.reseeds === 0)
+    self.log.warn('[engine] particles re-seeded (non-finite or beyond the bound)');
+  self.reseeds++;
 }
 
 function resizeCanvasEngine(self: Engine): void {
