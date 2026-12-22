@@ -1,4 +1,5 @@
 import { g2aUndo } from './__fixtures__/g2a';
+import { vi3Undo } from './__fixtures__/vi3';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { generateLaneShaders } from './codegen';
@@ -47,7 +48,7 @@ describe('lane codegen', () => {
       ) as unknown;
       const e = resolveEffect(def);
       const now = JSON.parse(JSON.stringify(bySlotName(e, generateLaneShaders(e)))) as unknown;
-      expect(g2aUndo(now), def.id).toEqual(g2aUndo(g0bRewrite(before)));
+      expect(g2aUndo(vi3Undo(now)), def.id).toEqual(g2aUndo(g0bRewrite(before)));
     }
   });
 

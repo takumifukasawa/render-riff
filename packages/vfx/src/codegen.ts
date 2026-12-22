@@ -17,6 +17,7 @@ import { customMarker } from './custom-module';
 import { bindingArg } from './param-expr';
 import { FREE_CORNERS_WGSL } from './free/render';
 import { FREE_COLOR } from './free/world';
+import { LANE_MODEL_WGSL } from './lane-model';
 import { LANE_FLAG, LANE_RESEED_BOUND_EXP } from './layout';
 import { meshRenderShader, meshRenderShaderLit, meshVertexCount } from './mesh';
 import {
@@ -48,6 +49,8 @@ export const B = {
   mask: 10,
   rgb: 11,
   sampler: 12,
+  /** The lane's world transform (render modules only, lane-model.ts). */
+  model: 13,
 } as const;
 
 export type OutputKind = 'point' | 'quad' | 'mesh' | 'strip';
@@ -421,8 +424,9 @@ ${bindings([
   [B.lane, 'var<uniform> lane: Lane'],
   [B.particles, 'var<storage, read> particles: array<Particle>'],
   [B.aliveCur, 'var<storage, read> aliveList: array<u32>'],
+  [B.model, 'var<uniform> xf: LaneModel'],
 ])}
-fn P(k: u32) -> f32 { return lane.vp[k / 4u][k % 4u]; }
+${LANE_MODEL_WGSL}fn P(k: u32) -> f32 { return lane.vp[k / 4u][k % 4u]; }
 `;
   if (out.block.id === 'OutputMesh') {
     return {
@@ -451,7 +455,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) color: vec4f };
 @vertex fn vs(@builtin(instance_index) ii: u32) -> VOut {
   let pt = particles[aliveList[ii]];
   var o: VOut;
-  o.pos = cam.viewProj * vec4f(pt.position.xyz, 1.0);
+  o.pos = cam.viewProj * vfxWorld(pt.position.xyz);
   o.color = vec4f(pt.color.rgb * P(${out.slots['emissive']}u), pt.color.a);
   return o;
 }
@@ -470,7 +474,7 @@ ${FREE_CORNERS_WGSL}
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
   let pt = particles[aliveList[ii]];
   let corner = CORNERS[vi];
-  let clip = cam.viewProj * vec4f(pt.position.xyz, 1.0);
+  let clip = cam.viewProj * vfxWorld(pt.position.xyz);
   let res = max(cam.nearFarSize.zw, vec2f(1.0));
   let speed = clamp(length(pt.velocity.xyz) * ${FREE_COLOR.speedScale}, 0.0, 1.0);
   let rgb = mix(${rgb('slow')}, ${rgb('fast')}, speed);
@@ -490,8 +494,8 @@ ${FREE_CORNERS_WGSL}
   let pt = particles[aliveList[ii]];
   var corner = array<vec2f, 6>(vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0),
                                vec2f(-1.0, -1.0), vec2f(1.0, 1.0), vec2f(-1.0, 1.0));
-  let half = 0.5 * pt.attrib.x * P(${out.slots['sizeScale']}u);
-  var v = cam.view * vec4f(pt.position.xyz, 1.0);
+  let half = 0.5 * pt.attrib.x * P(${out.slots['sizeScale']}u) * xf.sizeScale;
+  var v = cam.view * vfxWorld(pt.position.xyz);
   v = vec4f(v.xy + corner[vi] * half, v.zw);
   var o: VOut;
   o.pos = cam.proj * v;

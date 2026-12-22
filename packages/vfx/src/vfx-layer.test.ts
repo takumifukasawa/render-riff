@@ -11,6 +11,7 @@ vi.stubGlobal('GPUBufferUsage', {
   INDIRECT: 256,
   QUERY_RESOLVE: 512,
 });
+vi.stubGlobal('GPUMapMode', { READ: 1 });
 vi.stubGlobal('GPUShaderStage', { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 });
 
 import type { FrameContext, FrameTargets, SimContext } from '@render-riff/gpu-pass';
@@ -37,6 +38,8 @@ import {
   setLaneOverridesVfxLayer,
   droppedOverridesVfxLayer,
   laneDefVfxLayer,
+  setLaneModelVfxLayer,
+  afterSubmitVfxLayer,
   type VfxLaneInstance,
 } from './vfx-layer';
 import {
@@ -57,18 +60,21 @@ import { TRAILS } from './effects/trails';
 import { effectModules, type EffectDef, type ResolvedEffect } from './schema';
 import { DEFAULT_LANE_CONFIG, frameLaneController } from './lanes';
 import { LANE_FLAG, LANE_UNIFORM_BYTES } from './layout';
+import { LANE_MODEL_AT, LANE_MODEL_BYTES } from './lane-model';
 
 const any = (): unknown => new Proxy(function () {}, { get: () => any(), apply: () => any() });
 
 /** Lane uniform `flags` (u32 7) of every staged lane uniform write, in order. */
 let laneFlags: number[] = [];
+/** Lane model uniform writes, in order: the buffer, model and previous model x translation. */
+let modelWrites: { buffer: unknown; x: number; prevX: number }[] = [];
 function fakeDevice() {
   const d = {
     limits: {},
     features: new Set<string>(),
     /** Synchronous pipeline creations (G1a: a rebuilt lane must not cause any). */
     syncPipelines: 0,
-    createBuffer: () => ({ destroy() {} }),
+    createBuffer: () => ({ destroy() {}, mapAsync: () => new Promise(() => {}) }),
     // G1a async builds: a module whose code contains BROKEN_TOKEN fails with a line-numbered error
     createShaderModule: ({ code }: { code: string }) => ({
       getCompilationInfo: async () => ({
@@ -91,8 +97,12 @@ function fakeDevice() {
     },
     queue: {
       onSubmittedWorkDone: () => Promise.resolve(),
-      writeBuffer(_b: unknown, _o: number, data: ArrayBuffer | ArrayBufferView) {
+      writeBuffer(buffer: unknown, _o: number, data: ArrayBuffer | ArrayBufferView) {
         const buf = ArrayBuffer.isView(data) ? data.buffer : data;
+        if (buf.byteLength === LANE_MODEL_BYTES) {
+          const f = new Float32Array(buf);
+          modelWrites.push({ buffer, x: f[12]!, prevX: f[LANE_MODEL_AT.prevModel + 12]! });
+        }
         if (buf.byteLength === LANE_UNIFORM_BYTES) laneFlags.push(new Uint32Array(buf)[7]!);
       },
     },
@@ -718,5 +728,70 @@ describe('per-entity overrides (params, throttle)', () => {
     await rebuildLaneVfxLayer(l, 'pointcloud', withSize(4));
     expect(l.lanes[0]!.ctl.effect.render.raw['blend']).toBe('additive');
     expect(uniform(l, 'pointcloud', 'size', 'size')).toBe(2);
+  });
+});
+
+describe('setLaneModelVfxLayer: the lane follows its entity (VI3)', () => {
+  const at = (x: number) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1];
+  const make = () => {
+    const l = createVfxLayer({ instances: [{ id: 'a', def: POINT_CLOUD }] });
+    setThrottleVfxLayer(l, 'a', 1);
+    return l;
+  };
+  /** One host frame: the compute node, two views, the submit. */
+  const frame = (l: ReturnType<typeof make>, dev: GPUDevice, steps: number) => {
+    simulateVfxLayer(l, fakeEncoder().encoder, sim(dev, steps));
+    for (const id of ['game', 'scene'])
+      drawTransparentVfxLayer(
+        l,
+        fakeEncoder().encoder,
+        {} as FrameTargets,
+        {
+          cameraBuffer: { id },
+        } as never,
+      );
+    afterSubmitVfxLayer(l);
+  };
+  const last = () => {
+    const { x, prevX } = modelWrites.at(-1)!;
+    return [x, prevX];
+  };
+
+  it('a paused lane moves, its previous model advances once per frame, then nothing is written', () => {
+    const l = make();
+    const dev = fakeDevice();
+    frame(l, dev, 1);
+    setLaneModelVfxLayer(l, 'a', at(2));
+    expect(last()).toEqual([2, 0]);
+    modelWrites = [];
+    frame(l, dev, 0);
+    expect(modelWrites.map((w) => [w.x, w.prevX])).toEqual([[2, 2]]);
+    modelWrites = [];
+    setLaneModelVfxLayer(l, 'a', at(2));
+    frame(l, dev, 0);
+    expect(modelWrites).toEqual([]);
+    expect(() => setLaneModelVfxLayer(l, 'nope', at(1))).toThrow('no VFX lane');
+  });
+
+  it('is kept by a rebuild and a GPU re-attach; the lane is not rebuilt by a move', async () => {
+    const l = make();
+    setLaneModelVfxLayer(l, 'a', at(3)); // before the GPU exists
+    const dev = fakeDevice();
+    frame(l, dev, 1);
+    const gpu = l.lanes[0]!.gpu!;
+    expect(last()).toEqual([3, 3]);
+    setLaneModelVfxLayer(l, 'a', at(4));
+    expect(l.lanes[0]!.gpu).toBe(gpu);
+    frame(l, dev, 1);
+    const def = { ...POINT_CLOUD, name: 'edited' };
+    expect((await rebuildLaneVfxLayer(l, 'a', def)).status).toBe('staged');
+    modelWrites = [];
+    frame(l, dev, 1);
+    const next = l.lanes[0]!.gpu!;
+    expect(next).not.toBe(gpu);
+    expect(modelWrites).toEqual([{ buffer: next.modelBuf, x: 4, prevX: 4 }]);
+    modelWrites = [];
+    frame(l, fakeDevice(), 1);
+    expect(modelWrites.at(-1)).toEqual({ buffer: l.lanes[0]!.gpu!.modelBuf, x: 4, prevX: 4 });
   });
 });

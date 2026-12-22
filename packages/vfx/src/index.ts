@@ -19,6 +19,7 @@ export * from './free/world';
 export * from './gpu/lane-gpu';
 export * from './gpu/timing';
 export * from './gpu/trails-gpu';
+export * from './lane-model';
 export * from './lane-overrides';
 export * from './lane-params';
 export * from './lanes';

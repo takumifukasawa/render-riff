@@ -56,7 +56,9 @@ import {
   afterSubmitLaneGpu,
   disposeLaneGpu,
   resetLaneGpu,
+  writeModelLaneGpu,
 } from './gpu/lane-gpu';
+import { advanceLaneModel, createLaneModel, setLaneModel, type LaneModel } from './lane-model';
 import {
   filterLaneOverrides,
   type DroppedLaneOverride,
@@ -167,6 +169,8 @@ interface Lane {
   /** The latest rebuild failed (the lane keeps running the previous one); cleared by a swap. */
   error: { revision: number; errors: string[] } | null;
   shared: Map<string, SharedUse>;
+  /** The lane's world transform; outlives its LaneGpu (rebuild, GPU re-attach). */
+  readonly model: LaneModel;
 }
 
 type LaneSource = { def: EffectDef; modules: CustomModules };
@@ -293,6 +297,7 @@ function createLane(
     revision: 0,
     liveRevision: null,
     error: null,
+    model: createLaneModel(),
   };
 }
 
@@ -352,6 +357,21 @@ function laneVfxLayer(self: VfxLayer, id: string): Lane {
   const l = self.lanes.find((x) => idLaneController(x.ctl) === id);
   if (!l) throw new Error(`no VFX lane "${id}"`);
   return l;
+}
+
+/**
+ * Place lane `laneId`: `matrix` = its local -> world matrix (16 floats, column-major; the entity's
+ * world matrix), applied to the particles when they are drawn. The simulation does not read it and
+ * no particle is lost. Kept across a rebuild and a GPU re-attach; default identity. A non-finite
+ * matrix is ignored. Throws for an unknown lane.
+ */
+export function setLaneModelVfxLayer(
+  self: VfxLayer,
+  laneId: string,
+  matrix: ArrayLike<number>,
+): void {
+  const l = laneVfxLayer(self, laneId);
+  if (setLaneModel(l.model, matrix) && l.gpu) writeModelLaneGpu(l.gpu, l.model);
 }
 
 /** Any lane awake (dispatching / drawing)? */
@@ -676,6 +696,7 @@ function swapLaneVfxLayer(self: VfxLayer, l: Lane): void {
   l.builds.delete(current);
   takeOverLaneGpu(current);
   l.gpu = current;
+  writeModelLaneGpu(current, l.model);
   commitLaneVfxLayer(l, b);
   const device = self.device;
   if (device) void device.queue.onSubmittedWorkDone().then(() => disposeLaneGpu(retired));
@@ -700,6 +721,7 @@ function attachLaneVfxLayer(self: VfxLayer, l: Lane, device: GPUDevice): void {
   {
     const gpu = createLaneGpu(device, l.ctl.effect, undefined, l.shared);
     l.gpu = gpu;
+    writeModelLaneGpu(gpu, l.model);
     l.swap = createLaneSwap(gpu);
   }
 }
@@ -823,7 +845,11 @@ export function opaqueViewVfxLayer(
 }
 
 export function afterSubmitVfxLayer(self: VfxLayer): void {
-  for (const l of self.lanes) if (l.gpu) afterSubmitLaneGpu(l.gpu);
+  for (const l of self.lanes) {
+    if (l.gpu) afterSubmitLaneGpu(l.gpu);
+    // the frame's one advance of the previous model (every frame, also when no step ran)
+    if (advanceLaneModel(l.model) && l.gpu) writeModelLaneGpu(l.gpu, l.model);
+  }
 }
 
 function releaseGpuVfxLayer(self: VfxLayer): void {
