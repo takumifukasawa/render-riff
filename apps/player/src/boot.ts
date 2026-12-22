@@ -30,6 +30,7 @@ import { playerCanvasLayout } from './display';
 import { createPlayerEditor, type PlayerEditor } from './editor-port';
 import type { FetchLike } from './export-folder';
 import { audioWarning, probeGpu, type GpuLike } from './failures';
+import { applyFreeLane } from './free-lane';
 import { loadExport, loadManifest, type LoadFailure } from './load-export';
 import { showNoWebGpu } from './no-webgpu';
 import { createTableCompiler, type TableCompiler } from './shader-compiler';
@@ -37,6 +38,9 @@ import { addFullscreenToggle, showStartScreen } from './start-screen';
 import { createStatusView, type StatusView } from './status-view';
 import { createWebParts } from './web-parts';
 import type { SketchApi } from '../../desktop/src/shared/preload-api';
+
+/** How long play waits for the free lane's apply (F6-13) before it starts anyway. */
+const FREE_APPLY_WAIT_MS = 5000;
 
 export type BootPlayerOptions = {
   root: HTMLElement;
@@ -165,7 +169,16 @@ export async function bootPlayer(o: BootPlayerOptions): Promise<PlayerBoot> {
       resolution: ex.manifest.resolution,
     });
     editor.start();
-    editor.play();
+    // F6-13: the project's acceleration before play (as the app's restore applies it), bounded
+    // so a stuck apply never keeps the scene from playing
+    void Promise.race([
+      applyFreeLane({
+        table: ex.table,
+        sketch,
+        apply: (id, text) => client.request('function.apply', { id, text }),
+      }).catch(() => null),
+      new Promise((ok) => setTimeout(ok, FREE_APPLY_WAIT_MS)),
+    ]).then(() => editor.play());
     return { service, editor };
   }
   return { view, started };

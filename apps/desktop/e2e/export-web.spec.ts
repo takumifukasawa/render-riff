@@ -16,6 +16,10 @@
 //    `channel: 'chrome'`, headless; F6-0 (2)). It draws (lit pixel share above a floor), asks for
 //    no shader the table lacks, makes no request outside the folder (and no 404), logs no
 //    console error. The time from the start click to the first lit frame is logged ([f6-9]).
+// 5. F6-13: before the export the project's own acceleration (not the engine default) is saved
+//    and applied in the app; the table holds its compile (`vfxModule/acceleration`) and the
+//    player asks for it: a second page served with that entry under another key names it as
+//    missing.
 //    No installed Chrome: skipped with the reason.
 import { execFileSync } from 'node:child_process';
 import {
@@ -102,7 +106,11 @@ async function serve(site: string) {
     url: `http://127.0.0.1:${port}/`,
     requests,
     notFound,
-    close: () => new Promise<void>((ok) => server.close(() => ok())),
+    close: () =>
+      new Promise<void>((ok) => {
+        server.closeAllConnections();
+        server.close(() => ok());
+      }),
   };
 }
 
@@ -121,6 +129,19 @@ async function litShare(decoder: Page, png: Buffer): Promise<number> {
 }
 
 const LIT_FLOOR = 0.005;
+
+/** F6-13: the project's acceleration, not the engine's default (a weaker spring, a stronger flow). */
+const PROJECT_ACCELERATION = `vec3 acceleration(vec3 position, vec3 velocity, float time) {
+    vec3 toCenter = -position * 0.9;
+    vec3 swirl = cross(vec3(0.0, 1.0, 0.0), position) * 1.7;
+    vec3 flow = vec3(
+        sin(position.y * 2.0 + time),
+        sin(position.z * 2.0 + time * 1.1),
+        sin(position.x * 2.0 + time * 0.9)
+    );
+    return toCenter + (swirl - velocity) * 0.5 + flow * 1.25;
+}
+`;
 
 test('F6-9: export a project with a lit lane, a custom module and the free lane; it plays in Chrome', async () => {
   test.setTimeout(300_000);
@@ -179,6 +200,31 @@ test('F6-9: export a project with a lit lane, a custom module and the free lane;
       'pointcloudUpdate.glsl',
     );
     expect(readFileSync(join(sketchRoot, 'vfx/voxels.vfx.json'), 'utf8')).toContain('OutputMesh');
+    // F6-13: the project's own acceleration (differs from the engine's built-in lane), saved and
+    // applied in the app as a user does: the output now runs it, so the export must carry it
+    // (the Code tab shows this function: editor.save writes the editor's text to its file)
+    await client.result('commands.run', {
+      id: 'editor.save',
+      args: { text: PROJECT_ACCELERATION },
+    });
+    const accelFile = join(sketchRoot, 'default/acceleration.glsl');
+    await expect
+      .poll(() => (existsSync(accelFile) ? readFileSync(accelFile, 'utf8') : '(none)'), {
+        message: 'editor.save wrote the project acceleration',
+        timeout: 10_000,
+      })
+      .toBe(PROJECT_ACCELERATION);
+    const accel = await client.result<{ result: { function: string; status: string } }>(
+      'commands.run',
+      {
+        id: 'editor.apply',
+        args: { function: 'free-particles.acceleration', text: PROJECT_ACCELERATION },
+      },
+    );
+    expect(accel.result).toMatchObject({
+      function: 'free-particles.acceleration',
+      status: 'applied',
+    });
 
     // Stage 3 is closed: the check is ok and says the export will open it (F6-11)
     const check = await client.result<Report>('export.check', {});
@@ -224,9 +270,11 @@ test('F6-9: export a project with a lit lane, a custom module and the free lane;
       entries.some((e) => e.kind === 'vfxModule' && e.id === 'pointcloudUpdate'),
       JSON.stringify(entries.map((e) => `${e.kind}/${e.id} ${e.source}`)),
     ).toBe(true);
-    // The free lane: neither the app nor the player sent a compile of `acceleration` here
-    // (2026-12-22: the table holds fieldUpdate and pointcloudUpdate only). When one is sent (G2c: kind `vfxModule`), the player's zero-missing
-    // check below covers it.
+    // F6-13: the free lane's applied acceleration (G2c: kind `vfxModule`, id `acceleration`)
+    const free = Object.entries(table).find(
+      ([, e]) => e.kind === 'vfxModule' && e.id === 'acceleration',
+    );
+    expect(free, JSON.stringify(entries.map((e) => `${e.kind}/${e.id}`))).toBeDefined();
     console.log(`[f6-9] table: ${entries.map((e) => `${e.kind}/${e.id}`).join(', ')}`);
     for (const e of entries) expect(e.text.length, `${e.kind}/${e.id}`).toBeGreaterThan(0);
     // no path outside the folder in any file: the project, temp and home folders, the user name
@@ -299,6 +347,47 @@ test('F6-9: export a project with a lit lane, a custom module and the free lane;
       expect(server.notFound, 'files the folder lacks').toEqual([]);
       expect(errors, 'console errors').toEqual([]);
       await page.screenshot({ path: test.info().outputPath('export-play.png') });
+
+      // F6-13: the player runs the project's acceleration, not the built-in lane: served with that
+      // entry under another key (still there, so the player knows the app applied one), the
+      // player's request for the exported text misses it and names it as missing
+      await page.close();
+      const p0 = Date.now();
+      const [freeKey] = free!;
+      const without = await browser.newPage({ viewport: { width: 480, height: 270 } });
+      const missing2: string[] = [];
+      without.on('console', (m) => {
+        if (m.text().includes('is not in the export')) missing2.push(m.text().slice(0, 300));
+      });
+      await without.route('**/shaders.json', async (route) => {
+        const body = JSON.parse(readFileSync(join(site, 'shaders.json'), 'utf8')) as {
+          table: Record<string, TableEntry>;
+        };
+        body.table[`vfxModule/acceleration/${'0'.repeat(64)}`] = body.table[freeKey]!;
+        delete body.table[freeKey];
+        await route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+      });
+      await without.goto(server.url);
+      await without.locator('.rr-player-start').waitFor({ timeout: 30_000 });
+      await without.click('.rr-player-start');
+      console.log(`[f6-13] second page started in ${Date.now() - p0} ms`);
+      await expect
+        .poll(
+          async () =>
+            (
+              await without.evaluate(() =>
+                [...document.querySelectorAll('.rr-player-lines div')].map(
+                  (d) => d.textContent ?? '',
+                ),
+              )
+            ).find((l) => l.includes('is not in the export')) ??
+            missing2[0] ??
+            '',
+          { timeout: 30_000 },
+        )
+        .toContain('vfxModule/acceleration');
+      console.log(`[f6-13] free lane entry re-keyed: named missing in ${Date.now() - p0} ms`);
+      await without.close();
     } finally {
       await server.close();
     }
