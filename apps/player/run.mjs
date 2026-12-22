@@ -45,7 +45,9 @@ async function open(name, query = '', setup = async () => {}) {
 
 async function litRatio(page) {
   const shot = await page.locator('canvas').screenshot();
-  return page.evaluate(async (b64) => {
+  // decoded in a blank page: the player page's CSP (connect-src 'self') refuses a data: fetch
+  const blank = await browser.newPage();
+  const r = await blank.evaluate(async (b64) => {
     const blob = await (await fetch(`data:image/png;base64,${b64}`)).blob();
     const bmp = await createImageBitmap(blob);
     const g = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d');
@@ -55,6 +57,8 @@ async function litRatio(page) {
     for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 30) lit++;
     return { w: bmp.width, h: bmp.height, litRatio: lit / (d.length / 4) };
   }, shot.toString('base64'));
+  await blank.close();
+  return r;
 }
 
 async function clickStart(page, lines) {
