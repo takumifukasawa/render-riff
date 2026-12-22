@@ -25,6 +25,7 @@ import {
   loadVfxDocs,
   readVfxDoc,
   redoVfxDoc,
+  shownVfxDoc,
   undoVfxDoc,
   vfxDocModuleInfos,
   type VfxDocs,
@@ -122,7 +123,7 @@ export async function vfxGet(docs: VfxDocs, params: unknown): Promise<VfxGetResu
   return {
     ...base,
     status: 'ok',
-    effect: h.doc,
+    effect: shownVfxDoc(h),
     canUndo,
     canRedo,
     ...(canUndo ? { undoLabel: h.undo.at(-1)!.label } : {}),

@@ -361,9 +361,9 @@ export function paramSetsVfxLayer(self: VfxLayer): ParamSet[] {
 }
 
 function laneVfxLayer(self: VfxLayer, id: string): Lane {
-  const l = self.lanes.find((x) => idLaneController(x.ctl) === id);
-  if (!l) throw new Error(`no VFX lane "${id}"`);
-  return l;
+  // called per lane and frame (`setLaneHostParamsVfxLayer`): no closure
+  for (const l of self.lanes) if (idLaneController(l.ctl) === id) return l;
+  throw new Error(`no VFX lane "${id}"`);
 }
 
 /**

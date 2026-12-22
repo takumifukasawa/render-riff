@@ -203,4 +203,75 @@ describe('FX-FP: the free particles are a project effect', () => {
       expect(JSON.parse(disk.get('freeParticles.vfx.json')!).initialize[0].params.seed).toBe(1);
     },
   );
+
+  const oldFile = async () => {
+    const { FREE_ACCELERATION_MODULE, FREE_PARTICLES_VFX } = await import('@render-riff/vfx');
+    const old = serializeEffectFile({
+      ...FREE_PARTICLES_VFX,
+      render: [{ id: 'out', module: 'OutputPoint' }],
+    });
+    const s = setup({
+      compile: true,
+      files: [
+        ['freeParticles.vfx.json', old],
+        ['freeParticlesAcceleration.glsl', FREE_ACCELERATION_MODULE],
+      ],
+    });
+    const file = () => s.disk.get('freeParticles.vfx.json')!;
+    const shown = async () =>
+      ((await vfxGet(s.docs, { name: 'freeParticles' })).effect as EffectDef).render;
+    return { ...s, old, file, shown };
+  };
+  const FREE_POINT = [{ id: 'out', module: 'OutputFreePoint' }];
+
+  it.skipIf(!existsSync(wasmEntryPath))(
+    'FU2: a file with the formerly shipped render stack is shown upgraded and written so by the first edit',
+    async () => {
+      const { docs, old, file, shown } = await oldFile();
+      expect(await shown()).toEqual(FREE_POINT);
+      const { vfxCheck } = await import('./vfx');
+      const ops = [{ op: 'set', path: ['render', 'out', 'params'], value: { emissive: 2 } }];
+      expect((await vfxCheck(docs, { name: 'freeParticles', ops })).ok).toBe(true);
+      const same = [{ op: 'test', path: ['render', 'out', 'module'], value: 'OutputFreePoint' }];
+      await vfxApply(docs, { name: 'freeParticles', ops: same });
+      expect(file()).toBe(old); // reading / testing writes no upgrade
+      expect((await vfxGet(docs, { name: 'freeParticles' })).canUndo).toBe(false);
+
+      const r = await vfxApply(docs, { name: 'freeParticles', ops });
+      expect(r).toMatchObject({ status: 'applied', opCount: 1 });
+      const edited = [{ ...FREE_POINT[0], params: { emissive: 2 } }];
+      expect(JSON.parse(file()).render).toEqual(edited);
+      expect(await shown()).toEqual(edited);
+      await vfxUndo(docs, { name: 'freeParticles' }); // one step
+      expect(file()).toBe(old);
+      const g = await vfxGet(docs, { name: 'freeParticles' });
+      expect(g).toMatchObject({ canUndo: false, canRedo: true, effect: { render: FREE_POINT } });
+      await vfxRedo(docs, { name: 'freeParticles' });
+      expect(JSON.parse(file()).render).toEqual(edited);
+    },
+  );
+
+  it.skipIf(!existsSync(wasmEntryPath))(
+    'FU2: an edit elsewhere writes the upgrade too; a refused op names its own index; a copy is upgraded',
+    async () => {
+      const { docs, disk, old, file } = await oldFile();
+      await expect(
+        vfxApply(docs, {
+          name: 'freeParticles',
+          ops: [{ op: 'remove', path: ['update', 'nope'] }],
+        }),
+      ).rejects.toMatchObject({ apiError: { data: { path: ['ops', 0] } } });
+      expect(file()).toBe(old);
+      await vfxCreate(docs, { name: 'red', from: 'freeParticles' });
+      expect(JSON.parse(disk.get('red.vfx.json')!).render).toEqual(FREE_POINT);
+      await vfxApply(docs, {
+        name: 'freeParticles',
+        ops: [{ op: 'set', path: ['initialize', 'spawn', 'params', 'seed'], value: 7 }],
+      });
+      expect(JSON.parse(file())).toMatchObject({
+        render: FREE_POINT,
+        initialize: [{ params: { seed: 7 } }],
+      });
+    },
+  );
 });

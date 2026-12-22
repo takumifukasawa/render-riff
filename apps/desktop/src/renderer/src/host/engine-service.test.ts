@@ -11,7 +11,14 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 // G2c: the stage-1 apply compiles the acceleration as the freeParticles module file; the stub
 // compiler answers with the built-in module (any text resolves to the effect).
-import { accelerationModuleSource, effectTemplate, serializeEffectFile } from '@render-riff/vfx';
+import {
+  FREE_PARTICLES_VFX,
+  accelerationModuleSource,
+  createVfxLayer,
+  effectTemplate,
+  laneDefVfxLayer,
+  serializeEffectFile,
+} from '@render-riff/vfx';
 import { createVfxDocs } from '../stage3/vfx/vfx-docs';
 import { runVfxCall } from '../api/output/vfx';
 import FREE_MODULE_JSON from '../fixtures/free-acceleration-default.json';
@@ -22,7 +29,13 @@ import type { LastGood } from '../../../shared/last-good';
 import type { PreloadApi } from '../../../shared/preload-api';
 import type { Engine, EngineStatus } from '../engine/engine';
 import { resetActiveField } from '../stage3/field/active-field';
-import { resetActiveVfxLayer } from '../stage3/vfx/active-layer';
+import {
+  effectModulesForLane,
+  resetActiveVfxLayer,
+  setActiveVfxLayer,
+} from '../stage3/vfx/active-layer';
+import { rebuildActiveFreeEffect } from './free-particles-effect';
+import { freeLaneRun } from './free-particles-source';
 import type { MonitorName } from '../../../shared/monitors';
 import type { EngineEvent } from './protocol';
 import { createRenderHost, statsRenderHost } from './render-host';
@@ -2015,5 +2028,91 @@ describe('engine service Play / Stop (P404)', () => {
       scene: { scene: { entities: { transform: { t: number[] } }[] } };
     };
     expect(doc.scene.scene.entities[0]!.transform.t[0]).toBe(1);
+  });
+});
+
+describe('FU2: the acceleration apply reaches the stage-3 lanes of freeParticles', () => {
+  const ACCEL = 'free-particles.acceleration';
+  const TEXT = 'vec3 acceleration(vec3 p, vec3 v, float t) { return -p; }\n';
+  const sourceOf = () => effectModulesForLane('freeParticles').get('acceleration')!.source;
+  const withLanes = (o: Parameters<typeof setup>[0]) => {
+    const s = setup(o);
+    const run = freeLaneRun();
+    const layer = createVfxLayer({
+      instances: ['f1', 'f2'].map((id) => ({ id, def: run.def, modules: run.modules })),
+      log: { info: () => {}, warn: () => {} },
+    });
+    setActiveVfxLayer(layer);
+    const lanes = () => layer.lanes.map((l) => l.source.modules.get('acceleration')!.source);
+    return { ...s, layer, lanes };
+  };
+  const edited = { ...structuredClone(FREE_PARTICLES_VFX), name: 'Edited' };
+
+  it('one compile; every lane and new lanes run the applied text', async () => {
+    const s = withLanes({ ok: true });
+    const r = await s.client.request('function.apply', { id: ACCEL, text: TEXT });
+    expect(r.status).toBe('applied');
+    expect(s.compile).toHaveBeenCalledTimes(1);
+    expect(s.lanes()).toEqual([accelerationModuleSource(TEXT), accelerationModuleSource(TEXT)]);
+    expect(sourceOf()).toBe(accelerationModuleSource(TEXT));
+    s.service.dispose();
+  });
+
+  it('a compile or Engine build that fails, or a stale one, changes no lane', async () => {
+    const down = withLanes({});
+    const before = down.lanes();
+    await down.client.request('function.apply', { id: ACCEL, text: TEXT });
+    expect(down.lanes()).toEqual(before);
+    down.service.dispose();
+    for (const status of ['failed', 'stale'] as const) {
+      const s = withLanes({ ok: true });
+      s.e.raw.applyCompute.mockResolvedValue({
+        kind: 'compute',
+        revision: 1,
+        status,
+        messages: [],
+        pipelineError: status === 'failed' ? { kind: 'pipeline', message: 'nope' } : null,
+        timings: { moduleMs: 0, compilationInfoMs: 0, pipelineMs: 0, firstFrameAt: null },
+        deviceLost: null,
+      });
+      await s.client.request('function.apply', { id: ACCEL, text: TEXT });
+      const r = await rebuildActiveFreeEffect(edited);
+      expect(r.map((l) => [l.lane, l.status])).toEqual([
+        ['f1', status],
+        ['f2', status],
+      ]);
+      expect(s.lanes()).toEqual(before);
+      expect(laneDefVfxLayer(s.layer, 'f1').name).toBe(FREE_PARTICLES_VFX.name);
+      expect(sourceOf()).toBe(before[0]);
+      s.service.dispose();
+    }
+  });
+
+  it('an edit of the effect rebuilds the Engine and the lanes with one compile, named by entity', async () => {
+    const s = withLanes({ ok: true });
+    await s.client.request('function.apply', { id: ACCEL, text: TEXT });
+    s.compile.mockClear();
+    s.e.raw.applyCompute.mockClear();
+    const r = await rebuildActiveFreeEffect(edited);
+    expect(r).toMatchObject([
+      { lane: 'f1', status: 'applied' },
+      { lane: 'f2', status: 'applied' },
+    ]);
+    expect(s.compile).toHaveBeenCalledTimes(1);
+    expect(s.e.raw.applyCompute).toHaveBeenCalledTimes(1);
+    expect(laneDefVfxLayer(s.layer, 'f2').name).toBe('Edited');
+    expect(s.lanes()[1]).toBe(accelerationModuleSource(TEXT)); // the applied text, not the default
+    s.service.dispose();
+  });
+
+  it('a page without the Engine (the web player): the lanes take the apply', async () => {
+    const s = withLanes({ ok: true, acquireDevice: true });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const r = await s.client.request('function.apply', { id: ACCEL, text: TEXT });
+    expect(r.status).toBe('applied');
+    expect(s.e.raw.applyCompute).not.toHaveBeenCalled();
+    expect(s.lanes()[0]).toBe(accelerationModuleSource(TEXT));
+    s.service.dispose();
+    warn.mockRestore();
   });
 });

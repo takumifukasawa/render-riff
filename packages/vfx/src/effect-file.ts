@@ -35,10 +35,10 @@ export type EffectFileResult = { ok: true; def: EffectDef } | { ok: false; error
 /**
  * FU1: a `freeParticles` document whose render stack is the one shipped before `OutputFreePoint`
  * (`[{"id": "out", "module": "OutputPoint"}]`, nothing changed in it) with today's render module,
- * so its lanes look like the free particles; any other document is returned as it is. Reading
- * only: the file keeps its text.
+ * so its lanes look like the free particles; any other document is returned as it is (the same
+ * object). Reading only: the file keeps its text. FU2: the effect documents show it this way too.
  */
-function readOldFreeRender(doc: unknown): unknown {
+export function readOldFreeRender(doc: unknown): unknown {
   if (typeof doc !== 'object' || doc === null) return doc;
   const { id, render } = doc as Record<string, unknown>;
   if (id !== FREE_PARTICLES_EFFECT_ID || !Array.isArray(render) || render.length !== 1) return doc;

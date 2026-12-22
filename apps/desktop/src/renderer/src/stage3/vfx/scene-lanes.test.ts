@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { defaultScene, type Scene } from '@render-riff/scene';
 import {
   BUILTIN_EFFECTS,
+  FREE_PARTICLES_VFX,
   laneIdsVfxLayer,
   paramsVfxLayer,
   rebuildLaneVfxLayer,
@@ -21,7 +22,9 @@ import {
   staleThrottleIds,
   syncSceneLanes,
   warnDroppedOverrides,
+  writeLaneHosts,
 } from './scene-lanes';
+import { freeLaneRun } from '../../host/free-particles-source';
 import type { SceneSystemsSource } from '../scene/scene-systems';
 
 const particles = (id: string, lane: string, over: object = {}) => ({
@@ -269,5 +272,37 @@ describe('per-entity overrides (VI1c)', () => {
     expect(staleThrottleIds(before, now)).toEqual(
       ['edited', 'off', 'effect', 'new'].map((id) => `vfx.${id}.throttle`),
     );
+  });
+});
+
+describe('FU2: host values of the lanes', () => {
+  it('every lane of the free-particles module gets them, a copy of the effect too', () => {
+    const { def, modules } = freeLaneRun();
+    const layer = createAppVfxLayer({
+      instances: [
+        { id: 'f1', def, modules },
+        { id: 'c1', def: { ...FREE_PARTICLES_VFX, id: 'copy', name: 'copy' }, modules },
+        { id: 't1', def: BUILTIN_EFFECTS.get('trails')! },
+      ],
+    });
+    const value = (id: string, name: string) => {
+      const e = layer.lanes.find((l) => l.ctl.id === id)!.ctl.effect;
+      return e.paramValues[e.update.find((m) => m.id === 'acceleration')!.slots[name]!];
+    };
+    const trails = [...layer.lanes[2]!.ctl.effect.paramValues];
+    const values = { width: 0, height: 0, midi: new Float32Array(16), audio: new Float32Array(8) };
+    writeLaneHosts(layer, values);
+    // the caller's object is reused every frame
+    Object.assign(values, { width: 640, height: 360 });
+    values.midi[5] = 0.5;
+    values.audio[7] = 0.25;
+    writeLaneHosts(layer, values);
+    for (const id of ['f1', 'c1'])
+      expect(
+        ['hostResolution_x', 'hostResolution_y', 'hostMidi1_y', 'hostMidi0_x', 'hostAudio1_w'].map(
+          (n) => value(id, n),
+        ),
+      ).toEqual([640, 360, 0.5, 0, 0.25]);
+    expect([...layer.lanes[2]!.ctl.effect.paramValues]).toEqual(trails);
   });
 });

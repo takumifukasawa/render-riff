@@ -7,6 +7,7 @@
 import type { AppVfxLayer } from './vfx-layer';
 import {
   BUILTIN_EFFECTS,
+  FREE_PARTICLES_EFFECT_ID,
   lanesOfEffectVfxLayer,
   rebuildLaneVfxLayer,
   rebuildStateVfxLayer,
@@ -14,6 +15,7 @@ import {
   type EffectDef,
   type VfxRebuildResult,
 } from '@render-riff/vfx';
+import { freeLaneRun } from '../../host/free-particles-source';
 import type { VfxLaneRebuild } from './vfx-docs';
 import { effectDiffersFromBuiltin } from './lane-effects';
 
@@ -83,12 +85,16 @@ function applyEffect(
     applyEffectToLane(target, id, e.def, e.modules);
 }
 
-/** G0d: effect `effectId`'s file, read when the view opens (applied to its running lanes). */
+/**
+ * G0d: effect `effectId`'s file, read when the view opens (applied to its running lanes). FU2:
+ * nothing for `freeParticles`, whose lanes run the applied acceleration (`freeLaneRun`).
+ */
 export function seedLaneEffect(
   effectId: string,
   def: EffectDef,
   modules: CustomModules = new Map(),
 ): void {
+  if (effectId === FREE_PARTICLES_EFFECT_ID) return;
   effects.set(effectId, { def, modules });
   if (layer) applyEffect(layer, effectId, { def, modules });
   for (const f of effectListeners) f(effectId);
@@ -97,14 +103,17 @@ export function seedLaneEffect(
 /**
  * G1d: the definition a new lane of effect `effectId` is built from: the built-in (a project
  * copy that differs is applied by a rebuild, `laneAddedVfx`), else the project's effect file once
- * read; null = not read yet (or not readable).
+ * read; null = not read yet (or not readable). FU2: `freeParticles` = what the last apply made live
+ * (`freeLaneRun`), always known.
  */
 export function effectDefForLane(effectId: string): EffectDef | null {
+  if (effectId === FREE_PARTICLES_EFFECT_ID) return freeLaneRun().def;
   return BUILTIN_EFFECTS.get(effectId) ?? effects.get(effectId)?.def ?? null;
 }
 
 /** G2a: the compiled custom module files of `effectDefForLane(effectId)` (none for a built-in). */
 export function effectModulesForLane(effectId: string): CustomModules {
+  if (effectId === FREE_PARTICLES_EFFECT_ID) return freeLaneRun().modules;
   return BUILTIN_EFFECTS.has(effectId) ? new Map() : (effects.get(effectId)?.modules ?? new Map());
 }
 
@@ -165,7 +174,8 @@ function whenLaneLive(
  * it is rebuilt (`rebuildLaneVfxLayer`) whatever the built-in holds. Resolves per lane once the
  * build is known: `applied`, `failed`, `stale`, or `staged` (built, waiting for a frame:
  * `whenEffectLanesLive` waits for it; G-R1 F6: never here, so an edit queue does not stall).
- * G-R1 F5: `def` becomes the definition new lanes start from only when no lane failed to build it.
+ * G-R1 F5: `def` becomes the definition new lanes start from only when no lane failed to build it
+ * (FU2: not for `freeParticles`: its definition is the Engine's, `goLiveFreeEffect`).
  */
 export async function rebuildEffectLanes(
   effectId: string,
@@ -185,7 +195,7 @@ export async function rebuildEffectLanes(
       )
     : [];
   if (out.every((r) => r.status !== 'failed')) {
-    effects.set(effectId, { def, modules });
+    if (effectId !== FREE_PARTICLES_EFFECT_ID) effects.set(effectId, { def, modules });
     for (const f of effectListeners) f(effectId); // a scene lane may wait for this effect
   }
   return out;

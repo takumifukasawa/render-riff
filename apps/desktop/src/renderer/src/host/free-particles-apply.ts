@@ -40,6 +40,7 @@ import {
   type CompileResponse,
 } from '../../../shared/compiler-protocol';
 import type { FreeLaneSource } from '../engine/engine';
+import { freeModulesOf, type FreeLaneRun } from './free-particles-source';
 
 /** The editor fragment id of the stage-1 function (the apply controller's default). */
 export const FREE_FRAGMENT_ID = 'acceleration';
@@ -48,6 +49,8 @@ export const FREE_FRAGMENT_ID = 'acceleration';
 export interface FreeKernelCompile {
   result: CompileResult;
   effect: ResolvedEffect | null;
+  /** FU2: the definition and module files `effect` was made from (null on failure). */
+  run: FreeLaneRun | null;
 }
 
 /**
@@ -59,13 +62,7 @@ export function resolveFreeEffect(
   compiled: CompiledVfxModule,
   def: EffectDef = FREE_PARTICLES_VFX,
 ): { ok: true; effect: ResolvedEffect } | { ok: false; errors: string[] } {
-  const modules = new Map([
-    [
-      FREE_ACCELERATION_ENTRY,
-      { path: FREE_ACCELERATION_MODULE_FILE, source: accelerationModuleSource(text), compiled },
-    ],
-  ]);
-  const r = validateEffect(def, undefined, modules);
+  const r = validateEffect(def, undefined, freeModulesOf(text, compiled));
   return r.ok ? { ok: true, effect: r.effect } : { ok: false, errors: r.errors };
 }
 
@@ -101,6 +98,7 @@ export function freeKernelCompile(
   const fail = (diagnostics: Diagnostic[]): FreeKernelCompile => ({
     result: { ok: false, wgsl: null, map: [], diagnostics, assembledGlsl: '', fragments: [] },
     effect: null,
+    run: null,
   });
   if (!compiled.ok || compiled.wgsl === null) {
     const list = compiled.diagnostics.map((d) => ({
@@ -131,14 +129,16 @@ export function freeKernelCompile(
   return {
     result: { ok: true, wgsl: kernel, map, diagnostics: [], assembledGlsl: '', fragments: [] },
     effect: r.effect,
+    run: { def, modules: freeModulesOf(text, compiled as CompiledVfxModule) },
   };
 }
 
 /**
  * The apply controller's `compile` for the free-particles function: the bare text goes out as the
  * module file (`vfxModule:acceleration`), the answer comes back as the kernel `CompileResult`;
- * `source(wgsl, revision)` is then what the Engine builds for that revision (`wgsl` = the kernel
- * the controller passes on, possibly a dev substitution of it). FX-FP: `def()` = the effect
+ * `source(wgsl, revision)` is then what the Engine builds for that revision (`lane`; `wgsl` = the
+ * kernel the controller passes on, possibly a dev substitution of it) and what the stage-3 lanes
+ * run once it is live (`run`, FU2: the same compile result). FX-FP: `def()` = the effect
  * definition each compile builds on (the project's effect file).
  */
 export function createFreeApplyCompile(
@@ -146,9 +146,9 @@ export function createFreeApplyCompile(
   def: () => EffectDef = () => FREE_PARTICLES_VFX,
 ): {
   compile: (req: CompileRequest) => Promise<CompileResponse>;
-  source: (wgsl: string, revision: number) => FreeLaneSource;
+  source: (wgsl: string, revision: number) => { lane: FreeLaneSource; run: FreeLaneRun };
 } {
-  const effects = new Map<number, ResolvedEffect>();
+  const built = new Map<number, { effect: ResolvedEffect; run: FreeLaneRun }>();
   return {
     compile: async (req) => {
       const res = await compile({
@@ -159,14 +159,14 @@ export function createFreeApplyCompile(
       const out: CompileResponse = { ...res, fragmentId: req.fragmentId };
       if (!res.vfxModule) return out;
       const k = freeKernelCompile(req.code, res.vfxModule, def());
-      if (k.effect) effects.set(req.revision, k.effect);
+      if (k.effect && k.run) built.set(req.revision, { effect: k.effect, run: k.run });
       return { ...out, result: k.result };
     },
     source: (wgsl, revision) => {
-      const effect = effects.get(revision);
-      for (const r of [...effects.keys()]) if (r <= revision) effects.delete(r);
-      if (!effect) throw new Error(`free particles: no compiled effect for revision ${revision}`);
-      return { effect, post: wgsl };
+      const b = built.get(revision);
+      for (const r of [...built.keys()]) if (r <= revision) built.delete(r);
+      if (!b) throw new Error(`free particles: no compiled effect for revision ${revision}`);
+      return { lane: { effect: b.effect, post: wgsl }, run: b.run };
     },
   };
 }

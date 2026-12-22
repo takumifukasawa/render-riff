@@ -10,6 +10,7 @@
  */
 import {
   BUILTIN_EFFECTS,
+  FREE_PARTICLES_EFFECT_ID,
   VFX_EFFECTS_DIR,
   builtinEffectFile,
   effectFileName,
@@ -73,7 +74,8 @@ export async function loadLaneEffectFiles(
 /**
  * G1d: read the project's effect file `vfx/<name>.vfx.json` for a scene entity that names an
  * effect that is not a built-in (a user effect: never created here). `seed` gets the definition;
- * a missing or invalid file is a warning (the entity runs no lane).
+ * a missing or invalid file is a warning (the entity runs no lane). FU2: never reads the file of
+ * `freeParticles` (its lanes run the applied acceleration, `host/free-particles-source.ts`).
  */
 export async function loadEffectFile(
   load: SketchApi['load'],
@@ -82,6 +84,7 @@ export async function loadEffectFile(
   warn: (msg: string) => void = (m) => console.warn(m),
   loadModules: EffectModulesLoader = effectModulesLoader(load),
 ): Promise<boolean> {
+  if (name === FREE_PARTICLES_EFFECT_ID) return false;
   let file: string;
   try {
     file = effectFileName(name);

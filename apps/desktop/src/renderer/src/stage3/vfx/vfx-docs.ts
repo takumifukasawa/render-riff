@@ -26,6 +26,7 @@ import {
   effectFileName,
   effectIdOfFile,
   effectTemplate,
+  readOldFreeRender,
   vfxBlocksInfo,
   type CustomModules,
   type EffectDef,
@@ -214,6 +215,32 @@ async function takeText(
   return { def: r.def, modules: r.modules };
 }
 
+/**
+ * FU2: the document as `vfx.get` and the VFX panel show it: a `freeParticles` file with the
+ * formerly shipped render stack is shown as its lanes run it (`readOldFreeRender`). The history
+ * and the file keep the old text until the first edit.
+ */
+export const shownVfxDoc = (h: DocHistory): unknown => readOldFreeRender(h.doc);
+
+/**
+ * `ops` (written against the shown document) as one edit of the document: the resulting document,
+ * and the ops that make it. FU2: the first edit of a document shown upgraded writes the upgrade
+ * with it (`upgrade` = the ops put in front), so undo gives the file's earlier text back; ops that
+ * change nothing (only `test`) do not.
+ */
+function editOf(h: DocHistory, ops: readonly DocOp[]) {
+  const shown = shownVfxDoc(h);
+  const pre = applyCheckedDocOps(shown, ops, null);
+  if (!pre.ok || shown === h.doc) return { pre, ops, upgrade: 0 };
+  if (pre.ops.length === 0) return { pre: { ...pre, doc: h.doc }, ops: [], upgrade: 0 };
+  const { render } = shown as { render: unknown };
+  return {
+    pre,
+    ops: [{ op: 'set', path: ['render'], value: render } as DocOp, ...ops],
+    upgrade: 1,
+  };
+}
+
 /** Read every effect file of the project (`vfx/*.vfx.json`) not read yet. Returns the names. */
 export async function loadVfxDocs(self: VfxDocs): Promise<string[]> {
   const files = await self.deps.sketch.list(VFX_EFFECTS_DIR);
@@ -310,7 +337,7 @@ export async function checkVfxOps(
   ops: readonly DocOp[],
 ): Promise<{ ok: boolean; errors: string[]; warnings: string[]; effect: unknown }> {
   const h = editableVfxDoc(self, name);
-  const pre = applyCheckedDocOps(h.doc, ops, null);
+  const { pre } = editOf(h, ops);
   if (!pre.ok) {
     const e = pre.error;
     const msg =
@@ -319,7 +346,7 @@ export async function checkVfxOps(
         : e.reason === 'busy'
           ? e.message
           : e.problems.map((p) => p.message).join('; ');
-    return { ok: false, errors: [msg], warnings: [], effect: h.doc };
+    return { ok: false, errors: [msg], warnings: [], effect: shownVfxDoc(h) };
   }
   const r = await checkWithModules(self, name, pre.doc);
   if (!r.ok) return { ok: false, errors: r.errors, warnings: [], effect: pre.doc };
@@ -438,7 +465,7 @@ export async function applyVfxOps(
 ): Promise<VfxApplyResult> {
   const first = await serial(self, name, async () => {
     const h = editableVfxDoc(self, name);
-    const pre = applyCheckedDocOps(h.doc, ops, null);
+    const { pre, ops: editOps, upgrade } = editOf(h, ops);
     if (!pre.ok) {
       const e = pre.error;
       if (e.reason === 'op')
@@ -456,10 +483,10 @@ export async function applyVfxOps(
     }
     let opCount = 0;
     const done = await writeAndRebuild(self, name, r.def, r.text, r.modules, () => {
-      const applied = applyDoc(h, ops, label);
+      const applied = applyDoc(h, editOps, label);
       // pre.doc applied above on the same document: this cannot refuse
       if (!applied.ok) throw new Error(`effect ${name}: the checked ops no longer apply`);
-      opCount = applied.ops.length;
+      opCount = applied.ops.length - upgrade;
     });
     return { result: { ...done.result, opCount }, build: done.build };
   });
@@ -528,7 +555,11 @@ export async function createVfxDoc(
           `effect "${from}" has no valid version to copy: ${src.problems.slice(0, 3).join('; ')}`,
           ['from'],
         );
-      def = { ...(structuredClone(src.history.doc) as Record<string, unknown>), id: name, name };
+      def = {
+        ...(structuredClone(shownVfxDoc(src.history)) as Record<string, unknown>),
+        id: name,
+        name,
+      };
     } else {
       try {
         def = effectTemplate(name, from);
