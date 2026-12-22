@@ -11,9 +11,11 @@ import { bootOutputApi } from '../api/output/boot';
 import { bootVfxDocs } from '../stage3/vfx/vfx-docs-boot';
 import { readbackCanvas, tapCaptureService } from '../api/output/capture';
 import { appliedSceneSeq } from '../api/output/scene';
+import { runRemoteTimelineOp } from '../api/output/timeline';
 import { getEngine } from '../engine';
 import { getMidi } from '../midi';
 import { AUTOSHOW as CAPTURE_DEBUG_AUTOSHOW } from '../capture/view/shortcut';
+import { getCaptureHub } from '../capture/shared-sources';
 import { getDebugSource } from '../capture/view/source';
 import { audioUrl } from '../../../shared/audio-files';
 import { scriptUrl } from '../../../shared/scripts';
@@ -39,6 +41,9 @@ export function bootOutput(): void {
   const [ui, engineSide] = createInProcessPorts();
   const local = createEngineClient(ui);
   const capture = window.api?.capture;
+  // F5-3b: the iPhone remote (passive until a phone opens it): the window's capture hub, main's layout
+  const hub = getCaptureHub();
+  const remoteLayout = window.api?.remoteLayout;
   service = startEngineService({
     endpoint,
     host: getAppHost(),
@@ -61,6 +66,17 @@ export function bootOutput(): void {
     },
     versions: window.api?.versions,
     midi: getMidi(),
+    ...(hub && remoteLayout
+      ? {
+          remote: {
+            hub,
+            layout: remoteLayout,
+            timeline: (op) => {
+              if (service) void runRemoteTimelineOp(service.timeline, op, (l) => console.warn(l));
+            },
+          },
+        }
+      : {}),
     captureDebugOpen: CAPTURE_DEBUG_AUTOSHOW,
   });
   endpoint.connect(engineSide);

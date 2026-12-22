@@ -37,7 +37,9 @@ import {
   createInProcessTransport,
   type EngineEndpoint,
 } from './transport';
-import type { MidiSource } from './engine-service';
+import type { EngineServiceDeps, MidiSource } from './engine-service';
+import type { RemoteInputMessage, RemoteOpenMessage } from '@render-riff/frame-format';
+import type { RemoteLayoutState } from '../../../shared/remote/layout';
 import {
   primaryAnd,
   roleDataOf,
@@ -183,6 +185,7 @@ function setup(
     sketch?: PreloadApi['sketch'];
     gpu?: GPU;
     acquireDevice?: boolean;
+    remote?: EngineServiceDeps['remote'];
   } = {},
 ) {
   const { client, endpoint } = createInProcessTransport({
@@ -229,6 +232,7 @@ function setup(
     setInterval: (cb) => void (hudTick = cb),
     midi: o.midi ?? defaultMidi.source,
     acquireDevice: o.acquireDevice,
+    ...(o.remote ? { remote: o.remote } : {}),
     openMonitor: (name, mo) => {
       const f = fakeMonitor(name, mo.onClosed);
       monitors.push(f);
@@ -496,6 +500,47 @@ describe('engine service (engine side of the protocol)', () => {
       { type: 'hud.tick' }
     >;
     expect(t.engine.host).toMatchObject({ panic: 'off', recovery: { state: 'ok' } });
+  });
+
+  it('F5-3b: an iPhone remote press runs the trigger poll MIDI uses (particles.reset)', async () => {
+    let onRemote: ((m: RemoteOpenMessage | RemoteInputMessage) => void) | null = null;
+    const sent: unknown[] = [];
+    const layout: RemoteLayoutState = {
+      layout: {
+        pages: [{ name: 'A', controls: [{ type: 'button', param: 'particles.reset' }] }],
+        presets: [],
+      },
+      source: 'file',
+      problems: [],
+      rev: 1,
+    };
+    const s = setup({
+      remote: {
+        hub: {
+          onRemote: (cb) => {
+            onRemote = cb;
+            return () => (onRemote = null);
+          },
+          send: (m) => sent.push(m) > 0,
+        },
+        layout: { get: () => Promise.resolve(layout), onChange: () => () => {} },
+        timeline: () => {},
+      },
+    });
+    expect(s.service.remote()).toMatchObject({ open: false });
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    onRemote!({ kind: 'remoteOpen', open: true });
+    await tick();
+    const rev = s.service.remote()!.rev;
+    expect(sent).toHaveLength(1); // the surface
+    onRemote!({ kind: 'remoteInput', rev, seq: 1, t: 0, writes: [], press: ['particles.reset'] });
+    expect(s.e.raw.resetParticles).toHaveBeenCalledTimes(1);
+    expect(info.mock.calls.some(([m]) => String(m).includes('particles.reset (remote)'))).toBe(
+      true,
+    );
+    info.mockRestore();
+    s.service.dispose();
+    expect(onRemote).toBeNull();
   });
 
   it('R416: particles.reset re-seeds the free particles (the stage-3 view closed); the HUD carries reseeds', async () => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { isApiError } from '../../../../shared/api/protocol';
 import type { EngineService } from '../../host/engine-service';
 import { createApiHandlerRegistry, dispatchApiCall } from '../registry';
-import { registerOutputTimelineHandlers } from './timeline';
+import { registerOutputTimelineHandlers, runRemoteTimelineOp } from './timeline';
 
 function fixture(director = true) {
   const calls: string[] = [];
@@ -48,7 +48,7 @@ function fixture(director = true) {
   registerOutputTimelineHandlers(reg, () => src);
   const call = (method: string, params?: unknown) =>
     dispatchApiCall(reg, { id: 1, method, params });
-  return { call, calls, down: () => (src = null) };
+  return { call, calls, feature, down: () => (src = null) };
 }
 
 describe('output timeline handlers', () => {
@@ -107,5 +107,31 @@ describe('output timeline handlers', () => {
       error: { code: 'noOutput' },
     });
     expect(isApiError).toBeTypeOf('function');
+  });
+});
+
+describe('F5-3b: the remote timeline ops', () => {
+  it('play / pause / stop / rewind run the transport rules of the API', async () => {
+    const f = fixture();
+    const warn: string[] = [];
+    await runRemoteTimelineOp(f.feature, 'play', (l) => warn.push(l));
+    expect(f.feature.state().playing).toBe(true);
+    await runRemoteTimelineOp(f.feature, 'rewind', (l) => warn.push(l)); // back to 0, still playing
+    expect(f.feature.state()).toMatchObject({ tick: 0, playing: true });
+    await runRemoteTimelineOp(f.feature, 'pause', (l) => warn.push(l));
+    expect(f.feature.state().playing).toBe(false);
+    await runRemoteTimelineOp(f.feature, 'play', (l) => warn.push(l));
+    await runRemoteTimelineOp(f.feature, 'stop', (l) => warn.push(l));
+    expect(f.feature.state()).toMatchObject({ tick: 0, playing: false });
+    expect(f.calls.filter((c) => c === 'seek')).toHaveLength(2);
+    expect(warn).toEqual([]);
+  });
+
+  it('no director: a Console line, no throw', async () => {
+    const f = fixture(false);
+    const warn: string[] = [];
+    await runRemoteTimelineOp(f.feature, 'play', (l) => warn.push(l));
+    expect(warn).toHaveLength(1);
+    expect(warn[0]).toMatch(/^\[remote\] timeline\.play: .*no timeline director/);
   });
 });

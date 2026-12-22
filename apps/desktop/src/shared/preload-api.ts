@@ -18,6 +18,7 @@ import type { ScriptLoadPurpose, ScriptTrustApi } from './script-safety';
 import type { ScriptToolsApi } from './script-tools';
 import type { PlacementSettings, PlacementState } from './output-placement';
 import type { PlaySettings } from './play-settings';
+import type { RemoteLayoutState } from './remote/layout';
 import type {
   ProjectFileResult,
   ProjectFileTarget,
@@ -319,6 +320,12 @@ export interface OutputAudioApi {
   onAvOffsetMs(cb: (ms: number) => void): () => void;
 }
 
+/** F5-3b: the iPhone remote layout main serves (`remote.json` or the MIDI default). Output only. */
+export interface RemoteLayoutApi {
+  get(): Promise<RemoteLayoutState>;
+  onChange(cb: (s: RemoteLayoutState) => void): () => void;
+}
+
 /** U02: the editor's docking layout state, persisted app-wide by main. Editor window only. */
 export interface UiLayoutApi {
   /** The saved state (the default when none / unreadable / unknown version). */
@@ -425,6 +432,8 @@ export interface PreloadApi {
   playSettings?: PlaySettingsApi;
   /** Output window only (CA4): the audio clock's background flag, audio list and A/V offset. */
   outputAudio?: OutputAudioApi;
+  /** Output window only (F5-3b): the iPhone remote layout. */
+  remoteLayout?: RemoteLayoutApi;
   /** Editor window only (PJ02). */
   project?: ProjectApi;
   /** Editor window only (UI04): the designed title bar's window buttons and menu. */

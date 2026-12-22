@@ -19,7 +19,9 @@ import {
 import {
   CAPTURE_PORT_TAG,
   type CaptureInputKind,
+  type CapturePortInbound,
   type CapturePortOutbound,
+  type RemotePortMessage,
 } from '../../../shared/capture';
 import type { CaptureApi } from '../../../shared/preload-api';
 
@@ -74,10 +76,19 @@ export function windowFramePorts(api: Pick<CaptureApi, 'requestFramePort'>): Fra
 export interface PortHub {
   /** Returns an unsubscribe function. The port is released when the last listener leaves. */
   subscribe(cb: (m: CapturePortOutbound) => void): () => void;
+  /**
+   * F5-3b: the device's remote-control messages. Passive: it never asks for a port (the frame
+   * consumers own the port's life), so a window with no remote open pays nothing for it, and frame
+   * messages never reach it. Returns an unsubscribe function.
+   */
+  onRemote(cb: (m: RemotePortMessage['message']) => void): () => void;
+  /** F5-3b: post to the utility on the current port; false when there is none. */
+  send(m: CapturePortInbound): boolean;
 }
 
 export function createPortHub(ports: FramePortProvider): PortHub {
   const listeners = new Set<(m: CapturePortOutbound) => void>();
+  const remoteListeners = new Set<(m: RemotePortMessage['message']) => void>();
   let port: MessagePort | null = null;
   let unsubscribePorts: (() => void) | null = null;
 
@@ -85,6 +96,7 @@ export function createPortHub(ports: FramePortProvider): PortHub {
     if (p !== port) return;
     const m = e.data as CapturePortOutbound;
     try {
+      if (m.type === 'remote') for (const cb of [...remoteListeners]) cb(m.message);
       for (const cb of listeners) cb(m);
     } finally {
       // Credit for the next frame, also after a failure (never stall the utility).
@@ -93,6 +105,15 @@ export function createPortHub(ports: FramePortProvider): PortHub {
   };
 
   return {
+    onRemote(cb) {
+      remoteListeners.add(cb);
+      return () => void remoteListeners.delete(cb);
+    },
+    send(m) {
+      if (!port) return false;
+      port.postMessage(m);
+      return true;
+    },
     subscribe(cb) {
       listeners.add(cb);
       if (!unsubscribePorts) {

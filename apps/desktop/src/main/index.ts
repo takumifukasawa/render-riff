@@ -49,6 +49,7 @@ import { registerSceneIpc } from './scene-ipc';
 import { registerAudioIpc, registerAudioScheme } from './audio-ipc';
 import { registerTimelineIpc } from './timeline-ipc';
 import { createRemoteLayoutHost } from './remote-layout-file';
+import { pushRemoteLayout, registerRemoteLayoutIpc } from './remote-layout-ipc';
 import midiTargetsJson from '../renderer/src/midi/targets.config.json';
 import { registerProjectFilesIpc } from './project-files-ipc';
 import { registerChromeIpc, watchMaximized } from './chrome-ipc';
@@ -118,10 +119,13 @@ registerUiLayoutIpc(projectRoot);
 const sceneIpc = registerSceneIpc(projectRoot);
 const timelineIpc = registerTimelineIpc(projectRoot); // TL07
 // F5-4: remote.json (iPhone layout); consumers (F5-3b / F5-7) read `.get()` and subscribe via onChange
+// F5-3b: the output window reads it over IPC and gets every change
 const remoteLayout = createRemoteLayoutHost({
   root: projectRoot,
   defaultSlots: midiTargetsJson.slots,
+  onChange: (s) => pushRemoteLayout(live('output'), s),
 });
+registerRemoteLayoutIpc(() => remoteLayout.get());
 app.on('will-quit', () => remoteLayout.dispose());
 const audioIpc = registerAudioIpc(projectRoot); // CA2
 registerPlaySettingsIpc(() => live('output')); // CA4: the output gets the A/V offset changes
