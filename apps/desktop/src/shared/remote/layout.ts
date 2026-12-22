@@ -27,6 +27,20 @@ export type RemotePage = { name: string; controls: RemoteControl[] };
 export type RemotePreset = { name: string; values: Record<string, RemoteValue> };
 export type RemoteLayout = { pages: RemotePage[]; presets: RemotePreset[] };
 
+/**
+ * F5-4 / F5-3b: the layout main serves (main/remote-layout-file.ts state; the output reads it over
+ * `remote-layout:get` / `remote-layout:changed`).
+ */
+export type RemoteLayoutState = {
+  layout: RemoteLayout;
+  /** 'file' = the last good remote.json; 'default' = built from the MIDI slots. */
+  source: 'file' | 'default';
+  /** Why the newest remote.json was not used (empty when it was). */
+  problems: string[];
+  /** Bumped on every change of layout / problems (main revision). */
+  rev: number;
+};
+
 export type RemoteLayoutError = { path: string; message: string };
 export type RemoteLayoutParse =
   { ok: true; layout: RemoteLayout } | { ok: false; errors: RemoteLayoutError[] };

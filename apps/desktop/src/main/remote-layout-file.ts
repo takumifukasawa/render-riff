@@ -17,6 +17,7 @@ import {
   defaultRemoteLayout,
   parseRemoteLayout,
   type RemoteLayout,
+  type RemoteLayoutState,
 } from '../shared/remote/layout';
 import { assertRealInside, projectPath } from './project-root';
 
@@ -26,15 +27,7 @@ export type RemoteLayoutRead =
   | { kind: 'bad'; problems: string[] }
   | { kind: 'unreadable'; problems: string[] };
 
-export type RemoteLayoutState = {
-  layout: RemoteLayout;
-  /** 'file' = the last good remote.json; 'default' = built from the MIDI slots. */
-  source: 'file' | 'default';
-  /** Why the newest remote.json was not used (empty when it was). */
-  problems: string[];
-  /** Bumped on every change of layout / problems (main revision). */
-  rev: number;
-};
+export type { RemoteLayoutState };
 
 const RECENT_WRITE_MS = 1000;
 const RETRY_DELAY_MS = 200;

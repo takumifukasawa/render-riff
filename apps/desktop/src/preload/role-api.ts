@@ -28,5 +28,6 @@ export function apiForRole(role: AppRole, full: PreloadApi): PreloadApi {
   delete editor.sessionValues;
   delete editor.scripts; // SB02: project scripts load into the output window only
   delete editor.outputAudio; // CA4: the audio clock runs in the output window
+  delete editor.remoteLayout; // F5-3b: the remote executor runs in the output window
   return editor;
 }

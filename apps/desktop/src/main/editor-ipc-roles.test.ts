@@ -60,7 +60,16 @@ beforeAll(async () => {
   registerPlaySettingsIpc(() => outputWin as never);
   const { registerChromeIpc } = await import('./chrome-ipc');
   registerChromeIpc();
+  const { registerRemoteLayoutIpc } = await import('./remote-layout-ipc');
+  registerRemoteLayoutIpc(() => remoteState);
 });
+/** F5-3b: what the remote layout host holds. */
+const remoteState = {
+  layout: { pages: [], presets: [] },
+  source: 'default' as const,
+  problems: [],
+  rev: 1,
+};
 afterAll(() => rmSync(userData, { recursive: true, force: true }));
 
 describe('editor-only channels (V03)', () => {
@@ -127,6 +136,15 @@ describe('editor-only channels (V03)', () => {
     expect(() => call(CHANNELS.playSettingsSet, editor, { startStandalone: 1 })).toThrow(
       /invalid play settings/,
     );
+  });
+
+  it('F5-3b: the output reads the remote layout and gets every change; the editor cannot read it', async () => {
+    expect(await call(CHANNELS.remoteLayoutGet, output)).toEqual(remoteState);
+    expect(() => call(CHANNELS.remoteLayoutGet, editor)).toThrow(/not available to this window/);
+    const { pushRemoteLayout } = await import('./remote-layout-ipc');
+    pushRemoteLayout(outputWin as never, { ...remoteState, rev: 2 });
+    pushRemoteLayout(null, remoteState); // no output window: nothing
+    expect(outputSent.at(-1)).toEqual([CHANNELS.remoteLayoutChanged, { ...remoteState, rev: 2 }]);
   });
 
   it('CA4: the output reads the Play settings (A/V offset) and gets every change; only the editor sets', async () => {

@@ -21,6 +21,7 @@ import { createScriptsApi, createScriptToolsApi, createScriptTrustApi } from './
 import { createSketchApi } from './sketch';
 import { createAudioFilesApi } from './audio';
 import { createOutputAudioApi } from './output-audio';
+import { createRemoteLayoutApi } from './remote-layout';
 import { createTimelineFilesApi } from './timeline';
 import { createAssetsApi, createSceneApi, createUiLayoutApi } from './ui-layout';
 import type { PlacementState } from '../shared/output-placement';
@@ -120,6 +121,7 @@ const full: PreloadApi = {
       }) as Promise<PlaySettings>,
   },
   outputAudio: createOutputAudioApi(ipcRenderer, location.search),
+  remoteLayout: createRemoteLayoutApi(ipcRenderer),
   engine: createEnginePortApi(
     ipcRenderer,
     (ports) => {

@@ -200,4 +200,11 @@ export const CHANNELS = {
    */
   scriptsStatus: 'scripts:status',
   scriptsOpen: 'scripts:open',
+  /**
+   * F5-3b: the iPhone remote layout (`remote.json`, main/remote-layout-file.ts). output -> main
+   * `remote-layout:get` (invoke: now); main -> output `remote-layout:changed` (push, on a change).
+   * Output only (the remote executor runs there).
+   */
+  remoteLayoutGet: 'remote-layout:get',
+  remoteLayoutChanged: 'remote-layout:changed',
 } as const;

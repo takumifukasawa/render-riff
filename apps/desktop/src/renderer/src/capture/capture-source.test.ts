@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CapturePortOutbound } from '../../../shared/capture';
+import type { CapturePortInbound, CapturePortOutbound } from '../../../shared/capture';
 import { ARKIT_CONVENTIONS, CLOCK_BASE, encodeFramePayload } from '@render-riff/frame-format';
 import {
   createCaptureSource,
@@ -228,5 +228,45 @@ describe('parseCaptureTarget', () => {
   it('rejects garbage', () => {
     expect(() => parseCaptureTarget('usb:x')).toThrow();
     expect(() => parseCaptureTarget('h:99999')).toThrow();
+  });
+});
+
+describe('port hub remote (F5-3b)', () => {
+  it('onRemote is passive: no port is asked for; remote messages reach it once a port exists', async () => {
+    const p = provider();
+    const hub = createPortHub(p);
+    const got: string[] = [];
+    const offRemote = hub.onRemote((m) => got.push(m.kind));
+    expect(p.requested).toBe(0); // remote listening alone costs nothing
+    expect(
+      hub.send({
+        type: 'remote-send',
+        message: { kind: 'remoteValues', rev: 1, seq: 0, values: [] },
+      }),
+    ).toBe(false);
+    const frames: number[] = [];
+    const off = hub.subscribe((m) => m.type === 'frame' && frames.push(m.frameId));
+    const ch = new MessageChannel();
+    p.give(ch.port2);
+    const sent: unknown[] = [];
+    ch.port1.onmessage = (e) => sent.push(e.data);
+    ch.port1.postMessage({ type: 'remote', message: { kind: 'remoteOpen', open: true } });
+    sendFrame(ch.port1, 4);
+    await wait(20);
+    expect(got).toEqual(['remoteOpen']);
+    expect(frames).toEqual([4]);
+    const out: CapturePortInbound = {
+      type: 'remote-send',
+      message: { kind: 'remoteValues', rev: 1, seq: 2, values: [] },
+    };
+    expect(hub.send(out)).toBe(true);
+    await wait(20);
+    expect(sent).toContainEqual(out);
+    offRemote();
+    ch.port1.postMessage({ type: 'remote', message: { kind: 'remoteOpen', open: false } });
+    await wait(20);
+    expect(got).toEqual(['remoteOpen']);
+    off();
+    ch.port1.close();
   });
 });
