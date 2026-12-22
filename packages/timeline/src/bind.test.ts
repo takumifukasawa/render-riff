@@ -120,6 +120,28 @@ describe('bindTimeline (0028 §4, A0-4)', () => {
     expect(read(b, o, timelineFieldKey('e1', 'transform.t'), 1)).toBe(3);
   });
 
+  it('a curve on a VFX override (particles params / throttle) is skipped, naming the live param', () => {
+    const curves = ['params.color.r', 'throttle'].map((property) => ({
+      component: 'particles',
+      property,
+      keys: [lin(0, 1)],
+    }));
+    const a = asset([
+      {
+        id: 'tr1',
+        kind: 'property',
+        binding: 'Sparks',
+        clips: [{ id: 'c1', start: 0, duration: 24_000, curves }],
+      },
+    ]);
+    const item = { id: 'P', type: 'particles', data: { lane: 'trails', throttle: 0.5 } };
+    const b = bindTimeline(a, scene(ent('e1', 'Sparks', [item])));
+    expect(b.fields).toEqual([]);
+    expect(b.warnings).toHaveLength(2);
+    expect(b.warnings[0]).toContain('vfx.e1.color.r');
+    expect(b.warnings[1]).toContain('vfx.e1.throttle');
+  });
+
   it('a property track without clips (the empty entity row, 0036) binds without a warning', () => {
     const empty: TimelineTrack = { id: 'empty', kind: 'property', binding: 'Lamp', clips: [] };
     const s = scene(ent('e1', 'Lamp', [light('L1')]));

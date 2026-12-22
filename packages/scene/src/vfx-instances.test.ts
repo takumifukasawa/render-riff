@@ -6,13 +6,18 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SCENE_V1 } from './fixtures-v1';
 import {
+  createOverrides,
   defaultScene,
   LEGACY_VFX_LANES,
   migrateScene,
+  parseSceneFile,
   readScene,
   rewriteVfxParamId,
   rewriteVfxParamIds,
+  serializeSceneFile,
   vfxInstancesOf,
+  writeOverride,
+  type OverridePath,
   type Scene,
 } from './index';
 
@@ -128,5 +133,72 @@ describe('binding id rewrite (G1d)', () => {
       /vfx\.pointcloud\.throttle: no entity runs a VFX lane "pointcloud"/,
     );
     expect(r.warnings[1]).toMatch(/2 entities run effect "voxels" \(a, b\)/);
+  });
+});
+
+describe('per-entity param overrides (particles data.params / data.throttle)', () => {
+  const sceneWith = (extra: Record<string, unknown>) => {
+    const e = particles('sparks', 'trails', true);
+    Object.assign(e.components[0]!.data, extra);
+    return { version: 8, entities: [e] };
+  };
+  const read = (extra: Record<string, unknown>): Scene => {
+    const r = readScene(sceneWith(extra));
+    if (!r.ok) throw new Error(JSON.stringify(r));
+    return r.scene;
+  };
+  const params = { color: { r: 1, on: true, mode: 'random' }, spawn: { seed: 3 } };
+
+  it('both keys survive parse -> serialize -> parse, and reach the VfxInstance', () => {
+    const scene = read({ params, throttle: 0.5 });
+    const again = parseSceneFile(serializeSceneFile(scene));
+    expect(again.ok && again.scene).toEqual(scene);
+    expect(vfxInstancesOf(scene)).toEqual([
+      { id: 'sparks', effect: 'trails', enabled: true, params, throttle: 0.5 },
+    ]);
+  });
+
+  it('a scene without them is unchanged and its instance has neither key', () => {
+    const scene = read({});
+    expect(scene.entities[0]!.components[0]!.data).toEqual({ lane: 'trails', enabled: true });
+    const text = serializeSceneFile(scene);
+    expect(text).not.toMatch(/params|throttle/);
+    expect(Object.keys(vfxInstancesOf(scene)[0]!)).toEqual(['id', 'effect', 'enabled']);
+  });
+
+  it.each([
+    [{ params: 3 }, 'particles.params must be'],
+    [{ params: { color: 1 } }, 'particles.params.color must be'],
+    [{ params: { color: { r: [1] } } }, 'particles.params.color.r must be'],
+    [{ params: { color: { r: null } } }, 'particles.params.color.r must be'],
+    [{ params: { 'a.b': {} } }, 'particles.params: key "a.b"'],
+    [{ params: { color: { 'r.x': 1 } } }, 'particles.params.color: key "r.x"'],
+    [{ throttle: 1.5 }, 'particles.throttle must be'],
+    [{ throttle: '1' }, 'particles.throttle must be'],
+  ])('bad shape %j is a validation error naming the path', (extra, message) => {
+    const r = readScene(sceneWith(extra));
+    expect(r.ok).toBe(false);
+    expect(JSON.stringify(r).replaceAll('\\"', '"')).toContain(message);
+  });
+
+  it('a script write is refused and names the live param', () => {
+    const e = read({ params, throttle: 0.5 }).entities[0]!;
+    const bare = read({}).entities[0]!;
+    const o = createOverrides();
+    const write = (keys: string[], v: unknown, entity = e) =>
+      writeOverride(
+        o,
+        'x',
+        entity,
+        ['components', 'c-particles', 'data', ...keys] as unknown as OverridePath,
+        v,
+      );
+    expect(() => write(['params', 'color', 'r'], 1)).toThrow('vfx.sparks.color.r');
+    expect(() => write(['params', 'color', 'r'], 1, bare)).toThrow('vfx.sparks.color.r');
+    expect(() => write(['params'], {})).toThrow('vfx.sparks.<module>.<param>');
+    expect(() => write(['throttle'], 1)).toThrow('vfx.sparks.throttle');
+    expect(o.patch).toEqual({});
+    write(['enabled'], false); // the other keys stay writable
+    expect(o.revision).toBe(1);
   });
 });

@@ -27,6 +27,7 @@ import {
   componentField,
   overrideFieldOfPath,
   rewriteVfxParamId,
+  vfxOverrideWriteProblem,
   type Entity,
   type Scene,
 } from '@render-riff/scene';
@@ -388,6 +389,11 @@ function propertyTarget(
     cx.warnings.push(
       `${where}: ${cc.component}.${cc.property} is not a field a timeline can write; this curve is skipped`,
     );
+    return null;
+  }
+  const vfx = vfxOverrideWriteProblem(e.id, item, keys);
+  if (vfx) {
+    cx.warnings.push(`${where}: ${cc.component}.${cc.property}: ${vfx}; this curve is skipped`);
     return null;
   }
   const field = componentField(item.id, cc.property);

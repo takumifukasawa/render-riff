@@ -131,7 +131,18 @@ export interface ParticlesData {
   lane: string;
   /** Absent = true. The lane is drawn only while an enabled entity references it (SC02). */
   enabled?: boolean;
+  /**
+   * This entity's values of the effect's live params (absent = the effect file's). Not writable by
+   * scripts / timelines: they drive `vfx.<entity id>.<module>.<param>`.
+   */
+  params?: VfxParamOverrides;
+  /** The lane's Throttle when it starts, 0..1 (absent = 0). Live param: `vfx.<entity id>.throttle`. */
+  throttle?: number;
 }
+/** `ParticlesData.params`: `{"<module id>": {"<param>": value}}`. */
+export type VfxParamOverrides = {
+  [moduleId: string]: { [param: string]: number | boolean | string };
+};
 
 /**
  * C401 `camera` (default "Main Camera"): renders the Game view from its live virtual camera

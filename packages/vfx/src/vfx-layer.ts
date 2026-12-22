@@ -18,6 +18,7 @@ import {
   subscribeParams,
   setParamAny,
   reschemaParamSet,
+  writeHeldParam,
   type ParamSchema,
 } from '@render-riff/params';
 import type {
@@ -56,6 +57,12 @@ import {
   disposeLaneGpu,
   resetLaneGpu,
 } from './gpu/lane-gpu';
+import {
+  filterLaneOverrides,
+  type DroppedLaneOverride,
+  type FilteredLaneOverrides,
+  type LaneOverrides,
+} from './lane-overrides';
 import { applyLaneParam, laneParamSchema, THROTTLE_PARAM } from './lane-params';
 import {
   DEFAULT_LANE_CONFIG,
@@ -102,12 +109,15 @@ export interface VfxLayerOptions {
   config?: LaneConfig;
   /**
    * G1d: the lanes as instances (one per scene entity that references an effect file): lane id =
-   * `id`, effect = `def` (with the entry's param overrides). Given = `config` is not read.
+   * `id`, effect = `def` (with the entity's overrides). Given = `config` is not read.
    */
   instances?: readonly VfxLaneInstance[];
   /** Effects the config may name (default: the built-in ones). */
   effects?: ReadonlyMap<string, EffectDef>;
-  /** Initial throttle per lane index (dev flag); default 0 = off. */
+  /**
+   * Initial live throttle per lane index (dev flag): a value above 0 is written over the lane's
+   * default (its `throttle` override, else 0 = off).
+   */
   initialThrottle?: readonly number[];
   log?: Pick<Console, 'info' | 'warn'>;
   /**
@@ -129,16 +139,19 @@ export interface VfxLayerOptions {
 export type VfxLaneInstance = {
   id: string;
   def: EffectDef;
-  /** Param overrides by module id (the lane config's); default none. */
-  params?: LaneConfigEntry['params'];
   /** G2a: the compiled custom module files of `def` (by stack entry id); default none. */
   modules?: CustomModules;
-};
+} & LaneOverrides;
 
 interface Lane {
   ctl: LaneController;
-  /** What the lane was created from (a rebuild re-applies its param overrides). */
-  entry: VfxLaneInstance;
+  /** The definition the lane runs, as the file has it (overrides are not baked in). */
+  source: LaneSource;
+  /** The lane config's param overrides (strict, may name codegen params); null = scene lane. */
+  readonly config: LaneConfigEntry['params'] | null;
+  /** The entity's overrides as given, and how they fit `source` (`filterLaneOverrides`). */
+  overrides: LaneOverrides;
+  filtered: FilteredLaneOverrides;
   /** One set for the lane's life: a rebuild replaces its schema in place (`reschemaParamSet`). */
   params: ParamSet;
   /** The current LaneGpu (= `swap`'s current). */
@@ -156,12 +169,22 @@ interface Lane {
   shared: Map<string, SharedUse>;
 }
 
-interface LaneBuild {
-  revision: number;
+type LaneSource = { def: EffectDef; modules: CustomModules };
+
+/** `source` with a lane's overrides applied, and the param schema made from it. */
+type ResolvedLane = {
   effect: ResolvedEffect;
   schema: ParamSchema;
+  filtered: FilteredLaneOverrides;
+};
+
+interface LaneBuild {
+  revision: number;
+  source: LaneSource;
+  /** The overrides `resolved` was made with (they may change until the commit). */
+  overrides: LaneOverrides;
+  resolved: ResolvedLane;
   shared: Map<string, SharedUse>;
-  modules: CustomModules;
 }
 
 /** Result of `rebuildLaneVfxLayer`. */
@@ -173,6 +196,8 @@ export type VfxRebuildResult =
       /** The new lane adopted the particle pool (else it starts empty), and why not. */
       kept: boolean;
       reason: string | null;
+      /** The lane's overrides that do not fit the new definition (absent = all fit). */
+      dropped?: DroppedLaneOverride[];
     }
   | { revision: number; status: 'stale' }
   | { revision: number; status: 'failed'; errors: string[] };
@@ -199,13 +224,6 @@ export type VfxLayer = Pass & {
 
 export function createVfxLayer(o: VfxLayerOptions = {}): VfxLayer {
   const config = o.config ?? DEFAULT_LANE_CONFIG;
-  const instances: VfxLaneInstance[] = o.instances
-    ? [...o.instances]
-    : config.lanes.map((entry) => ({
-        id: entry.effect,
-        def: (o.effects ?? BUILTIN_EFFECTS).get(entry.effect) ?? missingEffect(entry.effect),
-        params: entry.params,
-      }));
   const self: VfxLayer = {
     name: 'vfx-lanes',
     slot: 'transparent' as const,
@@ -223,37 +241,49 @@ export function createVfxLayer(o: VfxLayerOptions = {}): VfxLayer {
     afterSubmit: () => afterSubmitVfxLayer(self),
     destroy: () => destroyVfxLayer(self),
   };
-  for (const [i, inst] of instances.entries())
-    self.lanes.push(createLane(self, inst, finiteOr0(o.initialThrottle?.[i])));
+  const throttleOf = (i: number) => finiteOr0(o.initialThrottle?.[i]);
+  if (o.instances)
+    for (const [i, inst] of o.instances.entries())
+      self.lanes.push(createLane(self, inst, throttleOf(i)));
+  else
+    for (const [i, entry] of config.lanes.entries()) {
+      const effects = o.effects ?? BUILTIN_EFFECTS;
+      effectForLane(entry, effects); // strict: an unknown effect / module / bad value throws
+      const def = effects.get(entry.effect)!;
+      self.lanes.push(createLane(self, { id: entry.effect, def }, throttleOf(i), entry.params));
+    }
   return self;
 }
 
-function missingEffect(id: string): never {
-  throw new Error(`unknown effect ${id}`);
-}
-
-function createLane(self: VfxLayer, inst: VfxLaneInstance, throttle: number): Lane {
+function createLane(
+  self: VfxLayer,
+  inst: VfxLaneInstance,
+  throttle: number,
+  config: LaneConfigEntry['params'] | null = null,
+): Lane {
   if (self.lanes.some((l) => idLaneController(l.ctl) === inst.id))
     throw new Error(`VFX lane "${inst.id}" exists`);
-  const effect = effectForLane(
-    { effect: inst.def.id, params: inst.params ?? {} },
-    new Map([[inst.def.id, inst.def]]),
-    inst.modules,
-  );
+  const source: LaneSource = { def: inst.def, modules: inst.modules ?? new Map() };
+  const overrides = laneOverridesOf(inst);
+  const { effect, schema, filtered } = resolveLane(inst.id, source, config, overrides);
   const ctl = createLaneController(self.nextIndex++, effect, inst.id);
-  const params = createParamSet(laneParamSchema(effect, inst.id));
+  const params = createParamSet(schema);
+  setThrottleLaneController(ctl, params.vals[THROTTLE_PARAM] as number);
   subscribeParams(params, ({ id, value }) => {
     if (id === THROTTLE_PARAM) setThrottleLaneController(ctl, value as number);
     else applyLaneParam(ctl.effect, id, value);
   });
-  setParamAny(params, THROTTLE_PARAM, throttle);
+  if (throttle > 0) setParamAny(params, THROTTLE_PARAM, throttle);
   const shared = new Map<string, SharedUse>();
   if (self.o.shared) {
     for (const { use } of sharedSlots(effectModules(effect)))
       shared.set(use.name, acquireSharedResource(self.o.shared, `vfx:${inst.id}`, use));
   }
   return {
-    entry: inst,
+    source,
+    config,
+    overrides,
+    filtered,
     shared,
     ctl,
     params,
@@ -299,9 +329,9 @@ export function lanesOfEffectVfxLayer(self: VfxLayer, effectId: string): string[
   return self.lanes.filter((l) => l.ctl.effect.def.id === effectId).map((l) => l.ctl.id);
 }
 
-/** The effect definition lane `laneId` runs now (dev hook / tests). */
+/** The effect definition lane `laneId` runs now, as the file has it (dev hook / tests). */
 export function laneDefVfxLayer(self: VfxLayer, laneId: string): EffectDef {
-  return laneVfxLayer(self, laneId).ctl.effect.def;
+  return laneVfxLayer(self, laneId).source.def;
 }
 
 export function laneIdsVfxLayer(self: VfxLayer): string[] {
@@ -416,7 +446,8 @@ export function statsVfxLayer(self: VfxLayer): VfxLaneStats[] {
  * the next simulated frame (latest revision wins; the old lane is destroyed after the GPU is done
  * with it). It adopts the particle pool when `keepParticlesLane` allows (Trails: with the strip
  * ring and event buffers, G1b). The lane's ParamSet keeps its id and its live values (`reschemaParamSet`), so MIDI /
- * timeline bindings stay. A failure (invalid definition, a kernel that does not compile) leaves
+ * timeline bindings stay. The lane's overrides are applied to the new definition as they are when
+ * it swaps in; the ones it has no live param for are `dropped`. A failure (invalid definition, a kernel that does not compile) leaves
  * the running lane untouched and comes back `failed` with the messages (kernel: line:col ...).
  */
 export async function rebuildLaneVfxLayer(
@@ -435,24 +466,26 @@ export async function rebuildLaneVfxLayer(
   if (def.id !== effectId) return failed([`id: expected "${effectId}", got "${def.id}"`]);
   let b: LaneBuild;
   try {
-    const modules = opts.modules ?? l.entry.modules ?? new Map();
-    const effect = resolveForLaneVfxLayer(self, l, def, modules);
+    const source: LaneSource = { def, modules: opts.modules ?? l.source.modules };
+    const resolved = resolveLane(l.ctl.id, source, l.config, l.overrides);
     b = {
       revision,
-      effect,
-      schema: laneParamSchema(effect, l.ctl.id),
-      shared: acquireSharedVfxLayer(self, effect, l.ctl.id),
-      modules,
+      source,
+      overrides: l.overrides,
+      resolved,
+      shared: acquireSharedVfxLayer(self, resolved.effect, l.ctl.id),
     };
   } catch (e) {
     return failed(buildErrorsOf(e));
   }
-  const keep = keepParticlesLane(l.ctl.effect, b.effect);
+  const { effect, filtered } = b.resolved;
+  const dropped = filtered.dropped.length > 0 ? { dropped: filtered.dropped } : {};
+  const keep = keepParticlesLane(l.ctl.effect, effect);
   const device = self.device;
   const swap = l.swap;
   if (!device || !swap || !l.gpu) {
     commitLaneVfxLayer(l, b);
-    return { revision, status: 'applied', kept: false, reason: 'no GPU' };
+    return { revision, status: 'applied', kept: false, reason: 'no GPU', ...dropped };
   }
   const from = l.gpu;
   const adopt = keep.keep ? from : null;
@@ -462,7 +495,7 @@ export async function rebuildLaneVfxLayer(
     async () => {
       let lane: LaneGpu;
       try {
-        lane = await createLaneGpuAsync(device, b.effect, {
+        lane = await createLaneGpuAsync(device, effect, {
           sharedUses: b.shared,
           adopt,
           formats: self.formats,
@@ -490,6 +523,7 @@ export async function rebuildLaneVfxLayer(
     status: 'staged',
     kept: adopt !== null,
     reason: keep.keep ? null : keep.reason,
+    ...dropped,
   };
 }
 
@@ -502,20 +536,85 @@ export function rebuildStateVfxLayer(
   return { revision: l.liveRevision, error: l.error };
 }
 
-/** The lane's effect from `def`, with the lane config's param overrides of modules it still has. */
-function resolveForLaneVfxLayer(
+/** The overrides of `o` alone (a copy without its other keys). */
+const laneOverridesOf = (o: LaneOverrides): LaneOverrides => ({
+  ...(o.params !== undefined ? { params: o.params } : {}),
+  ...(o.throttle !== undefined ? { throttle: o.throttle } : {}),
+});
+
+/**
+ * Lane `laneId`'s effect from `source`: the lane config's overrides of modules it still has
+ * (strict: a bad one throws), then the entity's overrides that fit. The overrides are written like
+ * live values, so `effect.def` stays the file's. Throws only for an invalid definition / config.
+ */
+function resolveLane(
+  laneId: string,
+  { def, modules }: LaneSource,
+  config: LaneConfigEntry['params'] | null,
+  overrides: LaneOverrides,
+): ResolvedLane {
+  let effect: ResolvedEffect;
+  if (config && Object.keys(config).length > 0) {
+    const ids = new Set(VFX_STAGES.flatMap((s) => def[s].map((n) => n.id)));
+    const params = Object.fromEntries(Object.entries(config).filter(([id]) => ids.has(id)));
+    effect = effectForLane({ effect: def.id, params }, new Map([[def.id, def]]), modules);
+  } else effect = resolveEffect(def, modules);
+  const filtered = filterLaneOverrides(effect, overrides);
+  for (const [id, v] of filtered.applied) if (id !== THROTTLE_PARAM) applyLaneParam(effect, id, v);
+  const throttle = (filtered.applied.get(THROTTLE_PARAM) as number | undefined) ?? 0;
+  return { effect, schema: laneParamSchema(effect, laneId, throttle), filtered };
+}
+
+/**
+ * Replace the overrides of a live lane without a rebuild (its particles stay). The new values are
+ * the ParamSet's defaults: a param whose override changed or went away is reset to its default,
+ * every other param keeps its live value; a timeline-held param stays held and shown, its base
+ * moves. A rebuild in flight takes the new overrides when it swaps in. Returns the overrides that
+ * do not fit the effect (ignored). Throws for an unknown lane.
+ */
+export function setLaneOverridesVfxLayer(
   self: VfxLayer,
-  l: Lane,
-  def: EffectDef,
-  modules: CustomModules,
-): ResolvedEffect {
-  const overrides = l.entry.params ?? {};
-  if (Object.keys(overrides).length === 0) return resolveEffect(def, modules);
-  const ids = new Set(VFX_STAGES.flatMap((s) => def[s].map((n) => n.id)));
-  const params: LaneConfigEntry['params'] = Object.fromEntries(
-    Object.entries(overrides).filter(([id]) => ids.has(id)),
-  );
-  return effectForLane({ effect: def.id, params }, new Map([[def.id, def]]), modules);
+  laneId: string,
+  overrides: LaneOverrides,
+): DroppedLaneOverride[] {
+  const l = laneVfxLayer(self, laneId);
+  l.overrides = laneOverridesOf(overrides);
+  // a separate resolve: the running effect holds the live values, not the file's
+  takeResolvedLane(l, resolveLane(laneId, l.source, l.config, l.overrides));
+  return l.filtered.dropped;
+}
+
+/** The overrides lane `laneId` ignores now, with why (after an add / a rebuild that swapped in). */
+export function droppedOverridesVfxLayer(
+  self: VfxLayer,
+  laneId: string,
+): readonly DroppedLaneOverride[] {
+  return laneVfxLayer(self, laneId).filtered.dropped;
+}
+
+/**
+ * The lane's ParamSet takes `r`'s schema, and the effect the lane runs (`l.ctl.effect`) the
+ * resulting values. `reschemaParamSet` resets the params whose default changed; a changed override
+ * also resets its param when the default comes out the same (override = the file's value).
+ */
+function takeResolvedLane(l: Lane, r: ResolvedLane): void {
+  const p = l.params;
+  const shown = new Map([...p.holds.keys()].map((id) => [id, p.vals[id]!]));
+  const before = l.filtered.applied;
+  const after = r.filtered.applied;
+  reschemaParamSet(p, r.schema);
+  for (const id of new Set([...before.keys(), ...after.keys()])) {
+    const d = r.schema.get(id);
+    if (!d || before.get(id) === after.get(id)) continue;
+    const hold = p.holds.get(id);
+    if (hold) hold.base = d.default;
+    else setParamAny(p, id, d.default);
+  }
+  // the reschema shows a reset param's default even while it is held
+  for (const [id, v] of shown) if (p.holds.has(id)) writeHeldParam(p, id, v);
+  for (const d of r.schema.params)
+    if (d.id !== THROTTLE_PARAM) applyLaneParam(l.ctl.effect, d.id, p.vals[d.id]!);
+  l.filtered = r.filtered;
 }
 
 function acquireSharedVfxLayer(
@@ -550,15 +649,18 @@ function discardBuildVfxLayer(l: Lane, lane: LaneGpu): void {
 
 /** The lane now runs `b` (its effect, params, shared buffers, module files). */
 function commitLaneVfxLayer(l: Lane, b: LaneBuild): void {
-  l.ctl.effect = b.effect;
-  reschemaParamSet(l.params, b.schema);
-  for (const d of b.schema.params)
-    if (d.id !== THROTTLE_PARAM) applyLaneParam(b.effect, d.id, l.params.vals[d.id]!);
+  l.source = b.source;
+  l.ctl.effect = b.resolved.effect; // the object the built LaneGpu reads
+  takeResolvedLane(
+    l,
+    b.overrides === l.overrides
+      ? b.resolved
+      : resolveLane(l.ctl.id, b.source, l.config, l.overrides), // changed while it was building
+  );
   releaseShared(l.shared);
   l.shared = b.shared;
   l.liveRevision = b.revision;
   l.error = null;
-  l.entry = { ...l.entry, def: b.effect.def, modules: b.modules };
 }
 
 /**

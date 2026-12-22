@@ -34,13 +34,21 @@ import {
   removeLaneVfxLayer,
   lanesOfEffectVfxLayer,
   statsVfxLayer,
+  setLaneOverridesVfxLayer,
+  droppedOverridesVfxLayer,
+  laneDefVfxLayer,
+  type VfxLaneInstance,
 } from './vfx-layer';
 import {
   applyControlSlots,
   createControlBindings,
   createParamRegistry,
   getParam,
+  heldParam,
+  holdParam,
   registerParamSet,
+  releaseParam,
+  writeHeldParam,
   setParamAny,
 } from '@render-riff/params';
 import { POINT_CLOUD } from './effects/point-cloud';
@@ -523,5 +531,192 @@ describe('instances: one lane per scene entity (G1d)', () => {
     expect(r.status).toBe('applied');
     const bad = await rebuildLaneVfxLayer(l, 'left', POINT_CLOUD);
     expect(bad.status === 'failed' && bad.errors[0]).toMatch(/expected "trails"/);
+  });
+});
+
+describe('per-entity overrides (params, throttle)', () => {
+  const inst = (id: string, over: Partial<VfxLaneInstance> = {}): VfxLaneInstance => ({
+    id,
+    def: POINT_CLOUD,
+    ...over,
+  });
+  const make = (...instances: VfxLaneInstance[]) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    return createVfxLayer({ log: { info() {}, warn() {} }, instances });
+  };
+  const attach = (l: ReturnType<typeof createVfxLayer>) => {
+    const dev = fakeDevice();
+    simulateVfxLayer(l, fakeEncoder().encoder, sim(dev, 1));
+    return () => simulateVfxLayer(l, fakeEncoder().encoder, sim(dev, 1));
+  };
+  const val = (l: ReturnType<typeof createVfxLayer>, id: string, p: string) =>
+    getParam(paramsVfxLayer(l, id), p);
+  /** What the kernels get for `<module>.<param>`. */
+  const uniform = (l: ReturnType<typeof createVfxLayer>, id: string, mod: string, p: string) => {
+    const e = l.lanes.find((x) => x.ctl.id === id)!.ctl.effect;
+    return e.paramValues[effectModules(e).find((n) => n.id === mod)!.slots[p]!];
+  };
+  const withSize = (size: number): EffectDef => ({
+    ...POINT_CLOUD,
+    initialize: POINT_CLOUD.initialize.map((n) =>
+      n.id === 'size' ? { ...n, params: { size } } : n,
+    ),
+  });
+
+  it('are the defaults of a new lane; a bad one is dropped, the lane runs', () => {
+    const l = make(
+      inst('a', { params: { size: { size: 2 }, gone: { x: 1 } }, throttle: 0.5 }),
+      inst('b'),
+    );
+    expect(val(l, 'a', 'size.size')).toBe(2);
+    expect(paramsVfxLayer(l, 'a').schema.get('size.size')!.default).toBe(2);
+    expect(uniform(l, 'a', 'size', 'size')).toBe(2);
+    expect(statsVfxLayer(l).map((x) => x.throttle)).toEqual([0.5, 0]);
+    expect(droppedOverridesVfxLayer(l, 'a').map((d) => d.id)).toEqual(['gone.x']);
+    expect(val(l, 'b', 'size.size')).toBeCloseTo(0.004);
+    expect(laneDefVfxLayer(l, 'a')).toBe(POINT_CLOUD); // the file's, no override baked in
+    expect(getParam(addLaneVfxLayer(l, inst('c', { throttle: 0.25 })), 'throttle')).toBe(0.25);
+  });
+
+  it('initialThrottle is a live value over the override; 0 / absent leaves the override', () => {
+    const l = createVfxLayer({
+      instances: [inst('a', { throttle: 0.5 }), inst('b', { throttle: 0.5 })],
+      initialThrottle: [1, 0],
+    });
+    expect(statsVfxLayer(l).map((x) => x.throttle)).toEqual([1, 0.5]);
+    expect(paramsVfxLayer(l, 'a').schema.get('throttle')!.default).toBe(0.5);
+  });
+
+  it('a change keeps the lane GPU and other live values, resets what changed', () => {
+    const l = make(inst('a', { params: { size: { size: 2 }, life: { min: 0.02 } } }));
+    attach(l);
+    const gpu = l.lanes[0]!.gpu!;
+    const p = paramsVfxLayer(l, 'a');
+    for (const [k, v] of [
+      ['size.size', 7],
+      ['life.min', 0.03],
+      ['life.max', 0.9],
+      ['throttle', 0.8],
+    ] as const)
+      setParamAny(p, k, v);
+    // life.min keeps its override, size.size changes
+    const dropped = setLaneOverridesVfxLayer(l, 'a', {
+      params: { size: { size: 3 }, life: { min: 0.02 }, out: { blend: 'additive' } },
+    });
+    expect(dropped.map((d) => d.id)).toEqual(['out.blend']);
+    expect(l.lanes[0]!.gpu).toBe(gpu);
+    expect(gpu.effect).toBe(l.lanes[0]!.ctl.effect);
+    expect(uniform(l, 'a', 'size', 'size')).toBe(3);
+    expect(val(l, 'a', 'life.min')).toBe(0.03);
+    expect(val(l, 'a', 'life.max')).toBe(0.9);
+    expect(val(l, 'a', 'throttle')).toBe(0.8);
+    // removed: back to the file's value, not to what a live write left in the running effect
+    setParamAny(p, 'size.size', 7);
+    setLaneOverridesVfxLayer(l, 'a', { throttle: 0.4 });
+    expect(val(l, 'a', 'size.size')).toBeCloseTo(0.004);
+    expect(uniform(l, 'a', 'size', 'size')).toBeCloseTo(0.004);
+    expect(val(l, 'a', 'life.min')).toBe(0.045);
+    expect(statsVfxLayer(l)[0]!.throttle).toBe(0.4);
+    setLaneOverridesVfxLayer(l, 'a', {});
+    expect(statsVfxLayer(l)[0]!.throttle).toBe(0);
+  });
+
+  it('an override equal to the file value still replaces the live value', () => {
+    const l = make(inst('a'));
+    setParamAny(paramsVfxLayer(l, 'a'), 'size.size', 7);
+    setLaneOverridesVfxLayer(l, 'a', { params: { size: { size: 0.004 } } });
+    expect(val(l, 'a', 'size.size')).toBe(0.004);
+    expect(uniform(l, 'a', 'size', 'size')).toBeCloseTo(0.004);
+  });
+
+  it('a timeline hold stays held and shown; release shows the new override', () => {
+    const l = make(inst('a', { params: { size: { size: 2 } } }));
+    const p = paramsVfxLayer(l, 'a');
+    holdParam(p, 'size.size');
+    writeHeldParam(p, 'size.size', 5);
+    // the second one equals the file's value after a removal: same default, base still moves
+    for (const [o, base] of [
+      [{ params: { size: { size: 3 } } }, 3],
+      [{}, 0.004],
+      [{ params: { size: { size: 0.004 } } }, 0.004],
+    ] as const) {
+      const h = heldParam(p, 'size.size')!;
+      h.base = 9;
+      setLaneOverridesVfxLayer(l, 'a', o);
+      expect(heldParam(p, 'size.size')).toBe(h);
+      expect(h).toMatchObject({ base, liveWrites: 0 });
+      expect(val(l, 'a', 'size.size')).toBe(5);
+      expect(uniform(l, 'a', 'size', 'size')).toBe(5);
+    }
+    releaseParam(p, 'size.size');
+    expect(uniform(l, 'a', 'size', 'size')).toBeCloseTo(0.004);
+  });
+
+  it('an effect file edit: the overridden lane keeps its value, the other takes the new one', async () => {
+    const l = make(inst('a', { params: { size: { size: 2 } }, throttle: 0.5 }), inst('b'));
+    for (const id of ['a', 'b']) await rebuildLaneVfxLayer(l, id, withSize(4));
+    expect(uniform(l, 'a', 'size', 'size')).toBe(2);
+    expect(uniform(l, 'b', 'size', 'size')).toBe(4);
+    expect(statsVfxLayer(l).map((x) => x.throttle)).toEqual([0.5, 0]);
+    // the override goes: the edited file's value
+    setLaneOverridesVfxLayer(l, 'a', {});
+    expect(uniform(l, 'a', 'size', 'size')).toBe(4);
+  });
+
+  it('a rebuild drops the override of a module that went, and says so', async () => {
+    const l = make(inst('a', { params: { drag: { coefficient: 3 } } }));
+    const withDrag: EffectDef = {
+      ...POINT_CLOUD,
+      update: [...POINT_CLOUD.update, { id: 'drag', module: 'Drag' }],
+    };
+    expect(droppedOverridesVfxLayer(l, 'a')).toHaveLength(1);
+    const back = await rebuildLaneVfxLayer(l, 'a', withDrag);
+    expect(back).not.toHaveProperty('dropped');
+    expect(val(l, 'a', 'drag.coefficient')).toBe(3);
+    expect(droppedOverridesVfxLayer(l, 'a')).toEqual([]);
+    const gone = await rebuildLaneVfxLayer(l, 'a', POINT_CLOUD);
+    expect(gone).toMatchObject({ status: 'applied', dropped: [{ id: 'drag.coefficient' }] });
+  });
+
+  it('a rebuild in flight swaps in with the overrides of that moment', async () => {
+    const l = make(inst('a', { params: { size: { size: 2 } } }));
+    const step = attach(l);
+    const p = paramsVfxLayer(l, 'a');
+    const building = rebuildLaneVfxLayer(l, 'a', {
+      ...withSize(4),
+      update: [{ id: 'drag', module: 'Drag' }, ...POINT_CLOUD.update],
+    });
+    setLaneOverridesVfxLayer(l, 'a', {
+      params: { size: { size: 3 }, drag: { coefficient: 6 } },
+      throttle: 0.5,
+    });
+    expect(await building).toMatchObject({ status: 'staged', kept: true });
+    setParamAny(p, 'life.max', 0.9);
+    step();
+    const lane = l.lanes[0]!;
+    expect(lane.gpu!.effect).toBe(lane.ctl.effect);
+    expect(uniform(l, 'a', 'size', 'size')).toBe(3);
+    expect(uniform(l, 'a', 'drag', 'coefficient')).toBe(6); // new module: fits only now
+    expect(val(l, 'a', 'life.max')).toBe(0.9);
+    expect(statsVfxLayer(l)[0]!.throttle).toBe(0.5);
+    expect(droppedOverridesVfxLayer(l, 'a')).toEqual([]);
+    // removed while the next one builds: the new file's value
+    const next = rebuildLaneVfxLayer(l, 'a', withSize(5));
+    setLaneOverridesVfxLayer(l, 'a', {});
+    await next;
+    step();
+    expect(uniform(l, 'a', 'size', 'size')).toBe(5);
+  });
+
+  it('lane config overrides stay strict and may name codegen params, also across a rebuild', async () => {
+    const config = (params: Record<string, Record<string, number | string>>) => ({
+      ...DEFAULT_LANE_CONFIG,
+      lanes: [{ effect: 'pointcloud', params }],
+    });
+    expect(() => createVfxLayer({ config: config({ nope: { x: 1 } }) })).toThrow(/no module/);
+    const l = createVfxLayer({ config: config({ out: { blend: 'additive' }, size: { size: 2 } }) });
+    await rebuildLaneVfxLayer(l, 'pointcloud', withSize(4));
+    expect(l.lanes[0]!.ctl.effect.render.raw['blend']).toBe('additive');
+    expect(uniform(l, 'pointcloud', 'size', 'size')).toBe(2);
   });
 });
