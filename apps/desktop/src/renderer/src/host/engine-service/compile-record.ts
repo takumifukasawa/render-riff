@@ -14,6 +14,7 @@
  */
 import { SDF_MAP_SKETCH } from '@render-riff/scene';
 import { BUILTIN_EFFECT_FILES, VFX_EFFECTS_DIR } from '@render-riff/vfx';
+import defaultAcceleration from '../../fixtures/acceleration-default.glsl?raw';
 import type { CompileRequest, CompileResponse } from '../../../../shared/compiler-protocol';
 import {
   shaderKey,
@@ -238,6 +239,26 @@ export async function notAppliedProblems(
         file: path,
         message: `${path}: the file differs from the text the output runs; save and apply it`,
       });
+  }
+  // F6-14: a free lane never applied runs the engine's built-in acceleration; a saved file that
+  // differs from it is saved but not applied (an unreadable file is the default, nothing to say)
+  const free = freeParticlesFunction(
+    () => undefined,
+    () => '',
+  );
+  if (!applied.has(free.id)) {
+    const path = functionFileOf(free.id, functionFiles);
+    if (path !== null) {
+      const slash = path.indexOf('/');
+      const disk = await read(path.slice(0, slash), path.slice(slash + 1)).catch(() => null);
+      if (disk !== null && disk !== defaultAcceleration)
+        problems.push({
+          type: 'not-applied',
+          functionId: free.id,
+          file: path,
+          message: `${path}: the file differs from the text the output runs; save and apply it`,
+        });
+    }
   }
   return problems;
 }

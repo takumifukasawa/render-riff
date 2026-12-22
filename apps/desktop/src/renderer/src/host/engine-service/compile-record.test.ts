@@ -205,8 +205,38 @@ describe('not-applied functions (F6-3)', () => {
     ]);
   });
 
+  it('F6-14: a saved free-lane file that was never applied is reported; untouched default is not', async () => {
+    const dflt = (await import('../../fixtures/acceleration-default.glsl?raw')).default;
+    const readWith = (text: string | null) => async (sketch: string, file: string) => {
+      if (sketch === 'default' && file === 'acceleration.glsl') {
+        if (text === null) throw new Error('ENOENT');
+        return text;
+      }
+      throw new Error('ENOENT');
+    };
+    const none = new Map<string, string>();
+    expect(await notAppliedProblems(none, readWith(dflt), {})).toEqual([]);
+    expect(await notAppliedProblems(none, readWith(null), {})).toEqual([]);
+    expect(await notAppliedProblems(none, readWith('vec3 acceleration(){}'), {})).toEqual([
+      expect.objectContaining({
+        type: 'not-applied',
+        functionId: 'free-particles.acceleration',
+        file: 'default/acceleration.glsl',
+        message: expect.stringContaining('save and apply it'),
+      }),
+    ]);
+    // applied and equal to the file: not reported
+    const applied = new Map([['free-particles.acceleration', 'vec3 acceleration(){}']]);
+    expect(await notAppliedProblems(applied, readWith('vec3 acceleration(){}'), {})).toEqual([]);
+    // changed after the last apply: reported once
+    expect(await notAppliedProblems(applied, readWith('changed'), {})).toHaveLength(1);
+  });
+
   it('follows the project function file map', async () => {
-    const applied = new Map([['post.grade', 'edited on disk']]);
+    const applied = new Map([
+      ['free-particles.acceleration', 'applied text'],
+      ['post.grade', 'edited on disk'],
+    ]);
     expect(await notAppliedProblems(applied, read, {})).toEqual([]);
     const moved = await notAppliedProblems(applied, read, { 'post.grade': 'looks/grade.glsl' });
     expect(moved).toEqual([expect.objectContaining({ file: 'looks/grade.glsl' })]);
