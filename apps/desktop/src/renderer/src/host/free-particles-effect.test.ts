@@ -137,6 +137,19 @@ describe('FX-FP start: the project copy of freeParticles', () => {
           throw new Error('no rebuild expected');
         }),
       ).toBeNull();
+      // a module switched off and on again in the panel leaves `enabled: true` (the default)
+      const on = {
+        ...FREE_PARTICLES_VFX,
+        update: FREE_PARTICLES_VFX.update.map((n) => ({ ...n, enabled: true })),
+      };
+      expect(
+        await loadProjectFreeEffect(
+          await docsWith(new Map([...same, ['freeParticles.vfx.json', JSON.stringify(on)]]), true),
+          async () => {
+            throw new Error('no rebuild expected');
+          },
+        ),
+      ).toBeNull();
       const files = new Map([
         ['freeParticles.vfx.json', JSON.stringify(edited)],
         ['freeParticlesAcceleration.glsl', FREE_ACCELERATION_MODULE],

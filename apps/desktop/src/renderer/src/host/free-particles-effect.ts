@@ -87,6 +87,13 @@ export async function rebuildFreeEffect(
   return [r];
 }
 
+/** Same effect; `enabled: true` is the default (a module switched off and on again keeps it). */
+const sameEffect = (a: EffectDef, b: EffectDef): boolean => {
+  const text = (def: EffectDef) =>
+    JSON.stringify(def, (k, v: unknown) => (k === 'enabled' && v === true ? undefined : v));
+  return text(a) === text(b);
+};
+
 /**
  * At start: a project that has its own `vfx/freeParticles.vfx.json` (an edited copy) runs it.
  * A project without one is not given one here (the copy is made on first use: `vfx.get`, the VFX
@@ -103,7 +110,7 @@ export async function loadProjectFreeEffect(
   const d = docs.files.get(FREE_PARTICLES_EFFECT_ID);
   if (!d?.history) return null;
   const r = checkEffectDoc(FREE_PARTICLES_EFFECT_ID, d.history.doc, d.modules);
-  if (!r.ok || JSON.stringify(r.def) === JSON.stringify(FREE_PARTICLES_VFX)) return null;
+  if (!r.ok || sameEffect(r.def, FREE_PARTICLES_VFX)) return null;
   return rebuild(r.def);
 }
 

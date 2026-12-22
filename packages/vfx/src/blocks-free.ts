@@ -10,9 +10,16 @@
  *   spherical shell (radius 0.2..1.5), velocity tangential around +Y. `seedsSlot`: the spawn
  *   kernel takes the slot before calling it, and R416 / `particles.reset` re-seed in place with
  *   it, so slot i always restarts at spawn i (what `particles.reset` and the e2e compare with).
+ * - `OutputFreePoint` (render, VI4): the look of the Engine's own draw (free/render.ts) on an
+ *   ordinary lane, so a copy of `freeParticles` looks like the original. The Engine's lane does not
+ *   draw with it: it keeps free/render.ts and ignores every param of this module (its look is
+ *   `vfx.free-particles` pointSize / opacity / world.*).
  */
-import type { BlockDef } from './blocks';
+import { srgbToLinear } from '@render-riff/gpu-pass';
+import type { BlockDef, ParamDef } from './blocks';
+import { EMISSIVE_PARAM } from './emissive';
 import { FREE_LAYOUT } from './free/layout';
+import { FREE_COLOR, FREE_WORLD_DEFAULTS } from './free/world';
 
 const FILL_TO_CAPACITY: BlockDef = {
   id: 'FillToCapacity',
@@ -73,4 +80,53 @@ fn blk_FreeSpawn(pt: ptr<function, Particle>, ctx: ptr<function, Ctx>, slot: u32
 `,
 };
 
-export const FREE_BLOCKS: readonly BlockDef[] = [FILL_TO_CAPACITY, FREE_SPAWN];
+/** `<name>R/G/B`: one linear colour as three live floats, default = the sRGB-authored `srgb`. */
+const colorParams = (name: 'slow' | 'fast', at: string, srgb: readonly number[]): ParamDef[] =>
+  (['Red', 'Green', 'Blue'] as const).map((c, i) => ({
+    name: `${name}${c[0]}`,
+    doc: `${c} (linear, HDR above 1) of a particle ${at}.`,
+    type: 'float',
+    default: srgbToLinear(srgb[i]!),
+    min: 0,
+    max: 16,
+  }));
+
+const OUTPUT_FREE_POINT: BlockDef = {
+  id: 'OutputFreePoint',
+  stage: 'render',
+  doc:
+    'Camera-facing quad of pointSize px per particle, additive (no depth write), colour from speed: ' +
+    'mix(slow, fast, clamp(speed * 0.6, 0, 1)) * 0.08 * opacity * emissive * particle.color.rgb ' +
+    '(particle alpha is not used). The free-particles look. The built-in free-particles lane draws ' +
+    'with its own shader and ignores these params (its look: vfx.free-particles pointSize, opacity).',
+  reads: ['particle.position', 'particle.velocity', 'particle.color'],
+  writes: [],
+  inputs: [],
+  outputs: [],
+  params: [
+    {
+      name: 'pointSize',
+      doc: 'Edge of the quad on screen.',
+      unit: 'px',
+      type: 'float',
+      default: FREE_WORLD_DEFAULTS.pointSize,
+      min: 1,
+      max: 32,
+    },
+    {
+      name: 'opacity',
+      doc: 'Brightness multiplier of the additive colour.',
+      unit: 'x',
+      type: 'float',
+      default: FREE_WORLD_DEFAULTS.opacity,
+      min: 0,
+      max: 8,
+    },
+    EMISSIVE_PARAM,
+    ...colorParams('slow', 'at rest', FREE_COLOR.slowSrgb),
+    ...colorParams('fast', 'at 1.67 m/s and faster', FREE_COLOR.fastSrgb),
+  ],
+  wgsl: '',
+};
+
+export const FREE_BLOCKS: readonly BlockDef[] = [FILL_TO_CAPACITY, FREE_SPAWN, OUTPUT_FREE_POINT];

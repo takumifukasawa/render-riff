@@ -88,3 +88,5 @@ G3 では「エンティティごとの param の上書きをシーンに保存�
 - 2026-12-23: ユーザーの回答: Q1〜Q4 は全部 (a)。朝まで進められるだけ進める。A と B が終わったら C（free-particles の統合）を設計・レビュー・実装まで続ける（stage 1 の表示と既存の MIDI / timeline の割り当ては保つ）。設計に無い小さな判断は推奨で進めてここに書く。保存済みデータの形を壊す変更だけは止めて聞く。push はしない。`sketches/vfx/freeParticles.vfx.json` は commit する。
 - 2026-12-23: VI1a と VI1b は 1 つのタスク（VI1ab、packages だけ）にまとめ、VI4 と並列に進める。VI3 は VI1ab と VI4 の後（同じシェーダー生成とレーンのファイルを触るため）。
 - 2026-12-23: VI4 の `OutputFreePoint` は色を live param で持つ（`slowR/G/B`、`fastR/G/B`。既定は今の青と橙）。`particle.color` も掛ける。落選: 色を定数のままにして `SetColor` を足させる（effect に module を足さないと色を変えられず、entity の上書きだけで 2 色にできない）。
+- 2026-12-23: C は別の計画 [free-particles-unify.md](free-particles-unify.md) に分けた（FU1〜FU4）。
+- 2026-12-23: VI1ab と VI4 を取り込んだ。VI4 の実装役が見つけた `export-web.spec` の失敗は、sample の `freeParticles.vfx.json` を commit したことで出た。原因は 2 つ: 出荷値と `"enabled": true` だけ違うファイルを編集済みとみなして起動時に作り直していた（比較を直した）、effect ファイルの検査で compile した module が同じ id で shader 表に入る（spec が `source` で選ぶようにした）。
