@@ -148,4 +148,12 @@ test('the controller lowers the Game view scale under a forced low budget; off r
   expect((await stats()).views).toEqual([]);
   const tap = await page.evaluate(() => window.__renderRiffTest!.graph.sample('game', 'encoded'));
   expect([tap.width, tap.height]).toEqual([full!.width, full!.height]);
+  // the app is shared: a view left open turns the next spec's toggle into a close (failure.spec)
+  await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+  await expect
+    .poll(
+      () => page.evaluate(() => window.__renderRiffTest!.graph.json()!.views.map((v) => v.name)),
+      { timeout: 30_000 },
+    )
+    .toEqual(['stage1']);
 });
