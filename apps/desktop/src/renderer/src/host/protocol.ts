@@ -30,6 +30,7 @@ import type {
 } from '@render-riff/scene';
 import type { ScriptDiagnostic } from '../../../shared/scripts';
 import type { TimelineFileEntry } from '../../../shared/timeline-files';
+import type { ExportSettings } from '../../../shared/export/report';
 import type { ExportShaders } from '../../../shared/export/shader-table';
 import type { DocOp } from '@render-riff/timeline';
 import type { FreeParticlesStats } from '@render-riff/vfx';
@@ -284,6 +285,11 @@ export interface EngineRequests {
    * that differs from the applied text). `shared/export/shader-table.ts`.
    */
   'export.shaders': { req: Record<string, never>; res: ExportShaders };
+  /**
+   * F6-8: the rest of what an export needs from the output: the render resolution, the fixed
+   * functions' default paths and bodies, the shipped effect files (`shared/export/report.ts`).
+   */
+  'export.settings': { req: Record<string, never>; res: ExportSettings };
   /** Respawn the shader compiler (after it gave up). */
   'compiler.restart': { req: Record<string, never>; res: { ok: true } };
   /**

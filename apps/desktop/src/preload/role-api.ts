@@ -19,6 +19,7 @@ export function apiForRole(role: AppRole, full: PreloadApi): PreloadApi {
     delete output.audioFiles; // CA2: the project's audio list is the editor's; the output fetches rr-audio:
     delete output.scriptTrust; // SB05: the editor shows the trust prompt
     delete output.scriptTools; // SB06: the editor's status / Open in editor
+    delete output.exportWeb; // F6-8: the editor runs the export command
     return output;
   }
   const editor = { ...full };

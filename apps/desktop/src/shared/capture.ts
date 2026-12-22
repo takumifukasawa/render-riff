@@ -176,7 +176,9 @@ export type CaptureRequest =
   | { id: number; type: 'play'; file: string; loop: boolean }
   | { id: number; type: 'play-stop' }
   | { id: number; type: 'play-pause'; paused: boolean }
-  | { id: number; type: 'play-seek'; index: number };
+  | { id: number; type: 'play-seek'; index: number }
+  /** The `render-riff/remote` plugin flag (F5): off = the utility drops remote-control messages. */
+  | { id: number; type: 'remote-enable'; enabled: boolean };
 
 /** A recording file name: no directories, `.rrclip`. Checked in main and again in the utility. */
 export const RECORDING_FILE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.rrclip$/;

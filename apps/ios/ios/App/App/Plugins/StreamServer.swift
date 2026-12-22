@@ -261,11 +261,19 @@ final class StreamServer {
 
     // MARK: sending
 
-    /// Status messages coalesce (only the latest waits); everything else queues, bounded by the SendQueue.
-    func sendControl(_ m: ControlMessage) {
-        guard connection != nil, let bytes = try? encodeControlMessage(m) else { return }
-        if case .status = m { sendQueue.enqueueControl(bytes, coalesceKey: "status") } else { sendQueue.enqueueControl(bytes) }
+    /// Status and writes-only remote input coalesce (`ControlCoalescing`: only the latest waits); everything else
+    /// queues, bounded by the SendQueue. Returns false when there is no client (the message is dropped, not kept for
+    /// the next one) or it cannot be encoded.
+    @discardableResult
+    func sendControl(_ m: ControlMessage) -> Bool {
+        guard connection != nil, let bytes = try? encodeControlMessage(m) else { return false }
+        if let c = ControlCoalescing.of(m) {
+            sendQueue.enqueueControl(bytes, coalesceKey: c.key, moveToEnd: c.moveToEnd)
+        } else {
+            sendQueue.enqueueControl(bytes)
+        }
         pump()
+        return true
     }
 
     func sendFrame(_ bytes: [UInt8]) {

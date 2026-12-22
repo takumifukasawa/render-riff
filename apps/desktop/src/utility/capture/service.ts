@@ -34,6 +34,8 @@ import {
   resetFrameForwarder,
   attachFrameForwarder,
   disposeFrameForwarder,
+  pushRemoteInputFrameForwarder,
+  pushRemoteOpenFrameForwarder,
 } from './forwarder';
 import { clipFileName, createClipSink, listClips, openClipFile } from './clip-files';
 import {
@@ -64,6 +66,8 @@ import {
   configureCaptureSession,
   disconnectCaptureSession,
   disposeCaptureSession,
+  sendRemoteCaptureSession,
+  setRemoteEnabledCaptureSession,
 } from './session';
 
 export interface CaptureServiceDeps {
@@ -167,6 +171,13 @@ export function createCaptureService(deps: CaptureServiceDeps) {
     options: deps.sessionOptions,
   });
   session.onControl = (m) => pushControlFrameForwarder(forwarder, m);
+  // F5 remote: the session gates (USB, plugin flag, open); the forwarder keeps the open state for
+  // a reattached port and merges input bursts; the renderer's remote-send goes back to the phone.
+  session.onRemote = (m) => {
+    if (m.kind === 'remoteOpen') pushRemoteOpenFrameForwarder(forwarder, m.open);
+    else pushRemoteInputFrameForwarder(forwarder, m);
+  };
+  forwarder.onRemoteSend = (m) => void sendRemoteCaptureSession(session, m);
 
   function status(): CaptureStatus {
     const s = statusCaptureSession(session);
@@ -288,6 +299,11 @@ export function createCaptureService(deps: CaptureServiceDeps) {
         case 'play-pause':
           pauseClipPlayer(player, req.paused === true);
           return { type: 'reply', id: req.id, ok: true, value: statusClipPlayer(player) };
+        case 'remote-enable':
+          if (typeof req.enabled !== 'boolean')
+            throw new Error('remote-enable: enabled must be a boolean');
+          setRemoteEnabledCaptureSession(session, req.enabled);
+          return { type: 'reply', id: req.id, ok: true, value: null };
         case 'play-seek':
           await seekClipPlayer(player, req.index);
           return { type: 'reply', id: req.id, ok: true, value: statusClipPlayer(player) };

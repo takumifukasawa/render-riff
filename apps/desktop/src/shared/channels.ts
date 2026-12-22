@@ -145,6 +145,15 @@ export const CHANNELS = {
   /** PJ02: main -> editor, File > New Project / Open Project / Open Recent was chosen. */
   menuProject: 'menu:project',
   /**
+   * F6-8: editor -> main, File > Export Web Player... / command `export.webPlayer`. The folder is
+   * chosen in the editor's own folder browser (UI04): `export:choose` says where it starts,
+   * `export:choose-confirm` checks the picked folder and records it, `export:run` writes the
+   * export from what the editor gathered into the folder main recorded (a page never names it).
+   */
+  exportChoose: 'export:choose',
+  exportChooseConfirm: 'export:choose-confirm',
+  exportRun: 'export:run',
+  /**
    * AI01 (decision 0021 A1): the external API's calls routed to a window. main -> window
    * `api:call` (an ApiCall), window -> main `api:reply` (its ApiReply) and `api:ready` (the page
    * registered its handlers: calls go through until it reloads / closes). Both windows.

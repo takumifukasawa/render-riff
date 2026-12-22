@@ -9,9 +9,11 @@ import {
   heldParam,
   holdParam,
   liveParamValue,
+  overrideWrites,
   registerParamSet,
   releaseParam,
   setParamAny,
+  setParamNormalized,
   subscribeParams,
   writeHeldParam,
 } from './index';
@@ -98,5 +100,21 @@ describe('param holds (TL18: the timeline write port)', () => {
     expect(getParam(p, 'tint')).toEqual([0.5, 0.25, 0]);
     releaseParam(p, 'tint');
     expect(getParam(p, 'tint')).toEqual([1, 1, 1]);
+  });
+
+  it("a 'remote' write (F5 iPhone) lands in base and counts apart, like MIDI", () => {
+    const p = createParamSet(schema);
+    holdParam(p, 'gain');
+    writeHeldParam(p, 'gain', 1.5);
+    expect(setParamNormalized(p, 'gain', 0.25, 'remote')).toBe(true);
+    const h = heldParam(p, 'gain')!;
+    expect(h.base).toBe(0.5);
+    expect(h.remoteWrites).toBe(1);
+    expect(h.midiWrites).toBe(0);
+    expect(h.liveWrites).toBe(1);
+    expect(getParam(p, 'gain')).toBe(1.5);
+    setParamAny(p, 'gain', 1, false, 'midi');
+    setParamAny(p, 'gain', 1.2); // plain live: not an override
+    expect(overrideWrites(h)).toBe(2);
   });
 });

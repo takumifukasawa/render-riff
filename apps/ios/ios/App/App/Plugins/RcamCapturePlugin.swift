@@ -3,8 +3,11 @@ import CaptureCore
 import Foundation
 import UIKit
 
-/// Bridge for capture control and status only. Frame data never crosses the Capacitor bridge:
-/// frames go ARKit -> CaptureSession -> StreamServer (TCP) directly.
+/// Bridge for capture control, status and the F5 remote-control messages. Frame data never crosses the Capacitor
+/// bridge: frames go ARKit -> CaptureSession -> StreamServer (TCP) directly.
+/// Remote control (`RemoteLink`): `remoteSurface` / `remoteValues` from the Mac become the WebView event `remote`, every
+/// message from the Mac fires `rx` (stale check), `sendRemote({message})` sends `remoteOpen` / `remoteInput`.
+/// Connect / disconnect reach the WebView through the `status` event (`connection`).
 ///
 /// Capture can be started/stopped from the UI or by the connected Mac (`start` / `stop` messages).
 /// The listener runs while the app is active; resigning active (before the background transition) suspends the preview,
@@ -22,6 +25,7 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "getStatus", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setPreview", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setWifiEnabled", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "sendRemote", returnType: CAPPluginReturnPromise),
     ]
 
     /// Native preview layer behind the web view (set by RcamBridgeViewController before registration).
@@ -36,6 +40,8 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
     private lazy var server = StreamServer(queue: queue, settings: LinkSettingsStore.load(UserDefaults.standard))
     private var controller = StreamController()
     private var loss = ClientLossPolicy()
+    /// F5 remote control routing (WebView <-> link). On `queue`.
+    private var remote = RemoteLink()
     private var statusTimer: DispatchSourceTimer?
     private var ticks = 0
     private var observers: [NSObjectProtocol] = []
@@ -81,6 +87,7 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
             if connected {
                 self.loss.clientConnected()
                 self.server.sendControl(.status(self.streamStatus))
+                for m in self.remote.onConnect() { self.server.sendControl(m) }
             } else {
                 self.loss.clientLost(now: Self.now())
             }
@@ -95,6 +102,11 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func handle(_ m: ControlMessage, receivedAt: Double) {
+        notifyListeners(RemoteLink.rxEventName, data: [:])
+        if let event = RemoteLink.webEvent(for: m) {
+            notifyListeners(RemoteLink.messageEventName, data: event)
+            return
+        }
         for action in controller.handle(m, receivedAtMs: receivedAt, nowMs: { FrameMetaBuilder.unixMs() }) {
             switch action {
             case .send(let reply): server.sendControl(reply)
@@ -262,6 +274,25 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
             self.server.setWifiEnabled(enabled)
             self.emitStatus()
             call.resolve(self.statusPayload)
+        }
+    }
+
+    /// `sendRemote({message})`: one `remoteOpen` / `remoteInput` (TS `RemoteOpenMessage` / `RemoteInputMessage`, with
+    /// `kind`) to the Mac. Resolves `{sent}`: false while no client is connected (the message is dropped; the open
+    /// state is still remembered and re-sent on the next connection). Rejects a refused or malformed message.
+    @objc func sendRemote(_ call: CAPPluginCall) {
+        guard let object = call.getObject("message") else {
+            call.reject("message (object) is required")
+            return
+        }
+        let message: [String: Any] = object
+        queue.async {
+            do {
+                let m = try self.remote.outgoing(message)
+                call.resolve(["sent": self.server.clientReady && self.server.sendControl(m)])
+            } catch {
+                call.reject("\(error)")
+            }
         }
     }
 

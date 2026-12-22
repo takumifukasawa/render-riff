@@ -197,7 +197,18 @@ export const TRAIL_BLOCKS: readonly BlockDef[] = [ALLOC_STRIP, EMIT_TRAIL_EVENTS
 export const usesTrails = (modules: readonly ResolvedModule[]): boolean =>
   modules.some((n) => n.block.ext === 'trails');
 
-/** Cross-module rules of the extension (AllocStrip + EmitTrailEvents + OutputStrip go together). */
+/** G3-0: `; disabled: <stage>.<id>, ...` for the disabled ones of `ms` (empty when none). */
+export function disabledNote(ms: readonly ResolvedModule[]): string {
+  const off = ms.filter((m) => !m.enabled).map((m) => `${m.stage}.${m.id}`);
+  return off.length > 0 ? `; disabled: ${off.join(', ')}` : '';
+}
+
+/**
+ * Cross-module rules of the extension (AllocStrip + EmitTrailEvents + OutputStrip go together).
+ * G3-0: AllocStrip / EmitTrailEvents count enabled modules only (a disabled one emits no call);
+ * the extension is in use when any module, enabled or not, is a trails module (its declarations
+ * stay in the kernels).
+ */
 export function trailsErrors(r: {
   initialize: readonly ResolvedModule[];
   update: readonly ResolvedModule[];
@@ -206,23 +217,25 @@ export function trailsErrors(r: {
   const all = [...r.initialize, ...r.update, r.render];
   if (!usesTrails(all)) return [];
   const errors: string[] = [];
-  const named = (id: string) =>
-    all.filter((n) => n.block.id === id).map((n) => `${n.stage}.${n.id}`);
+  const of = (id: string) => all.filter((n) => n.block.id === id);
+  const named = (ms: readonly ResolvedModule[]) =>
+    ms.filter((n) => n.enabled).map((n) => `${n.stage}.${n.id}`);
   if (r.render.block.id !== 'OutputStrip')
     errors.push(
       `render.${r.render.id}: AllocStrip / EmitTrailEvents need an OutputStrip render module (got ${r.render.block.id})`,
     );
-  const alloc = named('AllocStrip');
-  const emit = named('EmitTrailEvents');
+  const alloc = named(of('AllocStrip'));
+  const emit = named(of('EmitTrailEvents'));
   if (alloc.length !== 1)
     errors.push(
-      `initialize: exactly one AllocStrip module is required (got ${alloc.join(', ') || 'none'})`,
+      `initialize: exactly one AllocStrip module is required (got ${alloc.join(', ') || 'none'}${disabledNote(of('AllocStrip'))})`,
     );
   if (emit.length !== 1)
     errors.push(
-      `update: exactly one EmitTrailEvents module is required (got ${emit.join(', ') || 'none'})`,
+      `update: exactly one EmitTrailEvents module is required (got ${emit.join(', ') || 'none'}${disabledNote(of('EmitTrailEvents'))})`,
     );
-  const last = r.initialize[r.initialize.length - 1];
+  const run = r.initialize.filter((n) => n.enabled);
+  const last = run[run.length - 1];
   if (alloc.length === 1 && last?.block.id !== 'AllocStrip')
     errors.push(
       `${alloc[0]}: AllocStrip must be the last initialize module (it can reject the head)`,

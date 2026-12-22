@@ -64,6 +64,8 @@ test -f "$UD/sketches/default/acceleration.glsl" || { echo "default sketch not c
 # RV01: the sample project a first New Project copies ships in Resources (electron-builder
 # extraResources) with its project.json; the app checked it too (main/project-new.ts checkSampleProjectDir)
 test -f "$APP/Contents/Resources/sample-project/project.json" || { echo "Resources/sample-project/project.json missing from the build"; exit 1; }
+# F6-8: the web player's build ships in Resources (File > Export Web Player... copies it)
+test -f "$APP/Contents/Resources/player/index.html" || { echo "Resources/player/index.html missing from the build"; exit 1; }
 echo "$LINE" | grep -q ' sample=ok' || { echo "packaged app found no usable sample project. full log:"; cat "$LOG"; exit 1; }
 # R702 (S6, 0021 G): the external API endpoint is off in the packaged app unless env / switch asks
 echo "$LINE" | grep -q ' api=off' || { echo "packaged app would open the external API endpoint by default (expected api=off). full log:"; cat "$LOG"; exit 1; }

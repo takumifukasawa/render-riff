@@ -9,8 +9,8 @@
  *   (`timelineParamBases`).
  * - The first frame a track writes the param, the hold takes the current value as BASE. While
  *   held, every other write (`setParamAny`) lands in the base; MIDI writes are counted apart
- *   (`ParamHold.midiWrites`). A track with
- *   `liveOverride` pauses on the first MIDI write while held (TL19, A2-2; TL22): it stops writing
+ *   (`ParamHold.midiWrites`; the iPhone remote's `remoteWrites` count the same, F5). A track with
+ *   `liveOverride` pauses on the first MIDI / remote write while held (TL19, A2-2; TL22): it stops writing
  *   and releases the hold, so the param shows base (= the MIDI value) and later MIDI moves are
  *   plain writes, visible at once. The pause ends on Stop / Preview off, a seek, Restart or a
  *   play-at-end restart of its director (`unpauseTimelineParams`); the track then holds the param
@@ -32,6 +32,7 @@
 import {
   heldParam,
   holdParam,
+  overrideWrites,
   releaseParam,
   writeHeldParam,
   type ParamSet,
@@ -65,7 +66,7 @@ export type TimelineParamEntry = {
   liveOverride: boolean;
   /** TL19: a MIDI move paused the track (until Stop / Preview off / a seek, Restart or restart of `owner`); TL22: the hold is released, the param shows base. */
   paused: boolean;
-  /** TL19: the hold's `midiWrites` already accounted for. */
+  /** TL19: the hold's `overrideWrites` (MIDI + remote) already accounted for. */
   seenMidi: number;
   /** TL19: who wrote it last (a director run; see `gatherTimelineParams`). */
   owner: object | null;
@@ -197,7 +198,7 @@ export function unpauseTimelineParams(port: TimelineParamPort, owner: object): v
     e.paused = false;
     const t = e.target;
     const h = e.held && t ? heldParam(t.set, t.param) : undefined;
-    if (h) e.seenMidi = h.midiWrites; // moves while paused are already in base
+    if (h) e.seenMidi = overrideWrites(h); // moves while paused are already in base
   }
 }
 
@@ -235,9 +236,9 @@ export function commitTimelineParams(port: TimelineParamPort, warn: (m: string) 
     }
     if (e.paused) continue; // a MIDI move took the param (TL19): the shown value stays
     if (!e.held) {
-      e.seenMidi = holdParam(t.set, t.param).midiWrites;
+      e.seenMidi = overrideWrites(holdParam(t.set, t.param));
       e.held = t.set;
-    } else if (e.liveOverride && heldParam(t.set, t.param)!.midiWrites > e.seenMidi) {
+    } else if (e.liveOverride && overrideWrites(heldParam(t.set, t.param)!) > e.seenMidi) {
       // base took the MIDI value (setParamAny); the track stops writing and lets go of the
       // param: it shows base, and later MIDI moves are plain writes (visible at once)
       e.paused = true;

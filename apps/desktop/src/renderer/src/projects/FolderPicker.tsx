@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { FolderListing, FolderPlace } from '../../../shared/folder-browse';
-import type { ProjectChoice } from '../../../shared/project-switch';
+import type { FolderPickKind } from '../../../shared/project-switch';
 import {
   Button,
   Checkbox,
@@ -29,7 +29,7 @@ import {
 import './folder-picker.css';
 
 export type FolderPickerProps = {
-  kind: ProjectChoice;
+  kind: FolderPickKind;
   start: string;
   places: readonly FolderPlace[];
   /** Main's check of the picked folder (exists / empty); a refusal is shown here, the browser stays. */
@@ -37,11 +37,34 @@ export type FolderPickerProps = {
   onDone: (path: string | null) => void;
 };
 
+const PICKER_TEXT: Record<
+  FolderPickKind,
+  { title: string; choose: (here: string) => string; hint: string }
+> = {
+  new: {
+    title: 'New Project',
+    choose: (here) => `Create project in "${here}"`,
+    hint: 'Go to where the project should live. Make a new folder for it (New Folder), or pick an empty one.',
+  },
+  open: {
+    title: 'Open Project',
+    choose: (here) => `Open "${here}"`,
+    hint: 'Go to the project folder and open it. Folders with a project file are marked.',
+  },
+  export: {
+    title: 'Export Web Player',
+    choose: (here) => `Export to "${here}"`,
+    hint: 'Go to where the web player folder should be written, outside the project. Make a new folder (New Folder), pick an empty one, or pick a previous export to replace it.',
+  },
+};
+
 type Api = NonNullable<NonNullable<typeof window.api>['project']>['browse'];
 
 export function FolderPicker({ kind, start, places, confirm, onDone }: FolderPickerProps) {
   const api: Api | undefined = window.api?.project?.browse;
-  const isNew = kind === 'new';
+  // New Project and the export (F6-8) pick a new or empty folder: both may create one
+  const isNew = kind !== 'open';
+  const text = PICKER_TEXT[kind];
   const [listing, setListing] = useState<FolderListing | null>(null);
   const [typed, setTyped] = useState(start);
   const [showHidden, setShowHidden] = useState(false);
@@ -116,7 +139,7 @@ export function FolderPicker({ kind, start, places, confirm, onDone }: FolderPic
   const here = listing ? folderLabel(listing.path) : '';
   return (
     <Dialog
-      title={isNew ? 'New Project' : 'Open Project'}
+      title={text.title}
       size="lg"
       testId="folder-picker"
       onClose={() => onDone(null)}
@@ -131,16 +154,12 @@ export function FolderPicker({ kind, start, places, confirm, onDone }: FolderPic
             disabled={!listing || busy}
             onClick={() => void choose()}
           >
-            {isNew ? `Create project in "${here}"` : `Open "${here}"`}
+            {text.choose(here)}
           </Button>
         </>
       }
     >
-      <p className="rr-fp-hint">
-        {isNew
-          ? 'Go to where the project should live. Make a new folder for it (New Folder), or pick an empty one.'
-          : 'Go to the project folder and open it. Folders with a project file are marked.'}
-      </p>
+      <p className="rr-fp-hint">{text.hint}</p>
       <div className="rr-fp-row">
         <Button
           aria-label="Parent folder"

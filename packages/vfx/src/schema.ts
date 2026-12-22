@@ -25,6 +25,9 @@
  * - params: by name; missing = module default. float/int are numbers in [min, max] (int must be
  *   an integer), bool is a boolean, enum is one of `options`. Every GPU module param takes one
  *   f32 slot of `Lane.vp` (stack order), at most VFX_PARAM_SLOTS; emitter params are CPU only.
+ * - `enabled` (G3-0, default true): a disabled module emits no call but keeps its validation,
+ *   slots, live params and declarations; `local.*` writers, the kills module and the trails rules
+ *   count enabled modules only; the emitter, render and first initialize module must be enabled.
  * - Custom modules (G2a, custom-module.ts): a `module` ending in `.glsl` names a GLSL module file
  *   next to the effect file; `validateEffect` takes the compiled files (by stack entry id).
  * - `userUpdate` (the separate GLSL `update` kernel before G2a) is no longer part of the format:
@@ -35,7 +38,7 @@
  * converts it (SpawnFromDepth -> SpawnRate emitter + PositionFromDepth; an edge becomes a
  * `local.*` of the output port's name).
  */
-import { trailsErrors } from './blocks-trails';
+import { disabledNote, trailsErrors } from './blocks-trails';
 import { customModuleBlock, isCustomModuleRef, type CustomModules } from './custom-module';
 import {
   exprKey,
@@ -73,6 +76,13 @@ export interface EffectModule {
   /** Module id in the registry (`BLOCKS`), or a custom module file (`<name>.glsl`). */
   module: string;
   params?: Record<string, ParamValue>;
+  /**
+   * G3-0: default true. A disabled module emits no call; it keeps its validation, slots, live
+   * params and its function / binding declarations. `local.*` writers, the kills module and the
+   * trails rules count enabled modules only. The emitter, render and first initialize module
+   * cannot be disabled.
+   */
+  enabled?: boolean;
 }
 
 export interface EffectDef {
@@ -114,6 +124,8 @@ export interface ResolvedModule {
   bindings: Record<string, ResolvedBinding>;
   /** Param name -> slot in `Lane.vp` (none for emitter modules). */
   slots: Record<string, number>;
+  /** G3-0: false = no call in the kernel (declarations, slots and live params stay). */
+  enabled: boolean;
 }
 /** @deprecated schema v1 name of `ResolvedModule`. */
 export type ResolvedNode = ResolvedModule;
@@ -327,7 +339,8 @@ function resolveModule(
   },
   errors: string[],
 ): ResolvedModule | null {
-  if (!isObj(m)) return (errors.push(`${stage}[${i}]: expected { id, module, params? }`), null);
+  if (!isObj(m))
+    return (errors.push(`${stage}[${i}]: expected { id, module, params?, enabled? }`), null);
   const id = m['id'];
   if (typeof id !== 'string' || !ID_RE.test(id))
     return (errors.push(`${stage}[${i}].id: expected an identifier`), null);
@@ -350,6 +363,8 @@ function resolveModule(
       errors.push(`${where}: ${block.id} is a ${block.stage} module, it cannot be in ${stage}`),
       null
     );
+  const enabled = m['enabled'] ?? true;
+  if (typeof enabled !== 'boolean') errors.push(`${where}.enabled: expected a boolean`);
   const params = m['params'] ?? {};
   if (!isObj(params)) return (errors.push(`${where}.params: expected an object`), null);
   for (const k of Object.keys(params))
@@ -396,7 +411,7 @@ function resolveModule(
         `${where}: ${block.id} uses particle.user, but the kernel Particle has no user member yet (G2a)`,
       );
   }
-  return { id, block, stage, values, raw, slots, bindings };
+  return { id, block, stage, values, raw, slots, bindings, enabled: enabled !== false };
 }
 
 /**
@@ -432,7 +447,10 @@ function bindParam(
   return { binding: r.binding, reads: r.reads };
 }
 
-/** local.*: every read needs an earlier writer in the same stack (the latest one wins). */
+/**
+ * local.*: every read needs an earlier writer in the same stack (the latest one wins). Only
+ * enabled modules count (G3-0): a disabled module neither writes nor is checked.
+ */
 function resolveLocals(
   stacks: Record<VfxStage, ResolvedModule[]>,
   errors: string[],
@@ -440,13 +458,22 @@ function resolveLocals(
   const locals = new Map<string, LocalSource>();
   for (const stage of ['initialize', 'update'] as const) {
     const written = new Map<string, { module: string; type: PortType }>();
+    const disabledWriters = new Map<string, string[]>();
     for (const m of stacks[stage]) {
+      if (!m.enabled) {
+        for (const o of m.block.outputs)
+          disabledWriters.set(o.name, [...(disabledWriters.get(o.name) ?? []), `${stage}.${m.id}`]);
+        continue;
+      }
       for (const p of m.block.inputs) {
         const w = written.get(p.name);
         if (!w) {
+          const off = disabledWriters.get(p.name);
           if (p.fallback === undefined)
             errors.push(
-              `${stage}.${m.id}: ${m.block.id} reads local.${p.name}, but no earlier ${stage} module writes it`,
+              off
+                ? `${stage}.${m.id}: ${m.block.id} reads local.${p.name}, but no earlier enabled ${stage} module writes it (${off.join(', ')} ${off.length > 1 ? 'are' : 'is'} disabled)`
+                : `${stage}.${m.id}: ${m.block.id} reads local.${p.name}, but no earlier ${stage} module writes it`,
             );
           continue;
         }
@@ -468,6 +495,12 @@ function stackErrors(
 ): string[] {
   const errors: string[] = [];
   const list = (ms: readonly ResolvedModule[]) => ms.map((m) => m.id).join(', ') || 'none';
+  const mustRun = (m: ResolvedModule | undefined, what: string) => {
+    if (m && !m.enabled) errors.push(`${m.stage}.${m.id}: ${what} cannot be disabled`);
+  };
+  for (const m of stacks.emitter) mustRun(m, 'the emitter module');
+  for (const m of stacks.render) mustRun(m, 'the render module');
+  mustRun(stacks.initialize[0], 'the first initialize module (the spawn position source)');
   if (stacks.emitter.length !== 1)
     errors.push(`emitter: exactly one module is required (got ${list(stacks.emitter)})`);
   if (stacks.render.length !== 1)
@@ -483,16 +516,16 @@ function stackErrors(
   for (const m of init.slice(1))
     if (m.block.positionSource)
       errors.push(`initialize.${m.id}: only the first initialize module can be a position source`);
-  const kills = stacks.update.filter((m) => m.block.kills);
+  const kills = stacks.update.filter((m) => m.block.kills && m.enabled);
   // G2c: a slot-seeded source (FreeSpawn) re-seeds in place, so its particles need not die.
   const seedsSlot = init[0]?.block.seedsSlot === true;
   if (seedsSlot ? kills.length > 1 : kills.length !== 1)
     errors.push(
-      `update: ${seedsSlot ? 'at most' : 'exactly'} one AgeAndKill (kills) module is required (got ${list(kills)})`,
+      `update: ${seedsSlot ? 'at most' : 'exactly'} one AgeAndKill (kills) module is required (got ${list(kills)}${disabledNote(stacks.update.filter((m) => m.block.kills))})`,
     );
   if (seedsSlot)
     for (const m of init)
-      if (m.block.rejects)
+      if (m.block.rejects && m.enabled)
         errors.push(
           `initialize.${m.id}: ${m.block.id} rejects samples, which a slot-seeded source (${init[0]!.block.id}) cannot take`,
         );

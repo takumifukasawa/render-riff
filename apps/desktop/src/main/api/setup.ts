@@ -19,6 +19,7 @@ import { CHANNELS } from '../../shared/channels';
 import { guardedOn } from '../ipc-guard';
 import { registerCaptureHandlers } from './capture-handlers';
 import { registerCommandsHandlers } from './commands-handlers';
+import { registerExportHandlers, type ExportHandlerDeps } from './export-handlers';
 import { registerProjectHandlers } from './project-handlers';
 import { createApiCallLog, registerDocumentHandlers, withApiCallLog } from './document-handlers';
 import { helloResult, registerCoreHandlers, type CoreHandlerDeps } from './core-handlers';
@@ -63,6 +64,8 @@ export type ExternalApiDeps = {
   writeTypes: () => Promise<ProjectWriteTypesResult>;
   /** CA2: the project's `audio/` files (`project.listAudio`). */
   listAudio: () => Promise<AudioSnapshot>;
+  /** F6-8: the web player export (`export.check`: `dir` null; `export.run`). */
+  runExport: ExportHandlerDeps['run'];
   log: (line: string) => void;
 };
 
@@ -106,6 +109,7 @@ export function setupExternalApi(deps: ExternalApiDeps): ExternalApi | null {
   registerCommandsHandlers(router);
   registerDocumentHandlers(router);
   registerProjectHandlers(router, { writeTypes: deps.writeTypes, listAudio: deps.listAudio });
+  registerExportHandlers(router, { run: deps.runExport });
   registerCaptureHandlers(router, {
     capturePage: (size) => captureEditorPage(deps.live('editor'), size),
   });

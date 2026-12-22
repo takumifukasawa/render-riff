@@ -13,7 +13,22 @@ import type { TimelineAsset } from '@render-riff/timeline';
 export const EXPORT_FORMAT_VERSION = 1;
 export const EXPORT_MANIFEST_FILE = 'export.json';
 
-export type ExportFileKind = 'scene' | 'timeline' | 'effect' | 'glsl' | 'sdf-map' | 'lut' | 'audio';
+/**
+ * The first seven are project files `buildExportManifest` collects. The writer (F6-8,
+ * main/export/write.ts) adds what it generates: `shaders` (`shaders.json`), `script` (a project
+ * script as `.js`) and `player` (the player's build: `index.html`, `assets/`, `rr/api/`).
+ */
+export type ExportFileKind =
+  | 'scene'
+  | 'timeline'
+  | 'effect'
+  | 'glsl'
+  | 'sdf-map'
+  | 'lut'
+  | 'audio'
+  | 'shaders'
+  | 'script'
+  | 'player';
 
 export type FileInfo = { hash: string; bytes: number };
 
@@ -51,8 +66,17 @@ export type ExportJson = {
   version: typeof EXPORT_FORMAT_VERSION;
   profile: string;
   scene: string;
+  /** Every file of the folder but `export.json` itself (a later export deletes exactly these). */
   files: { path: string; kind: ExportFileKind; hash: string; bytes: number }[];
   report: { notes: string[] };
+  /** F6-8, read by the player (apps/player/src/export-folder.ts): `render.resolution` at export. */
+  resolution?: string;
+  /** GPU limits the scene needs (never machine info); `{}` = not checked. */
+  limits?: Record<string, number>;
+  /** The project's function file map (function id -> `<sketch>/<file>`). */
+  functionFiles?: Record<string, string>;
+  /** Project-relative `scripts/**\/*.ts` written as `.js`. */
+  scripts?: string[];
 };
 
 export type ExportManifest = {

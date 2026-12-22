@@ -67,6 +67,14 @@ export function registerScriptScheme(): void {
   ]);
 }
 
+let lastModules: ScriptModulesInfo | null = null;
+
+/**
+ * F6-8: the modules the output named at its last `scripts:begin` (null: it never loaded the
+ * scripts in this run). The export rewrites the scripts' imports against the same list.
+ */
+export const lastScriptModulesInfo = (): ScriptModulesInfo | null => lastModules;
+
 /** The modules part of a `scripts:begin` request, keeping only well-formed entries. */
 export function cleanModulesInfo(v: unknown): ScriptModulesInfo {
   const o = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>;
@@ -234,6 +242,7 @@ export function installScripts(
     CHANNELS.scriptsBegin,
     async (_e, modules: unknown, purpose: unknown) => {
       const info = cleanModulesInfo(modules);
+      lastModules = info; // F6-8: what the export checks the scripts' imports against
       // SB04: the enabled modules decide which `.d.ts` exist (rewritten when the set changed)
       if (types) await syncProjectTypes(types, Object.keys(info.active));
       // SB05: the trust prompt and the stops (watchdog, breaker) come first

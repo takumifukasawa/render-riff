@@ -195,6 +195,8 @@ function callCustom(n: ResolvedModule, eff: ResolvedEffect): string {
 }
 
 function callBlock(n: ResolvedModule, eff: ResolvedEffect, onKill: string): string {
+  // G3-0: a disabled module keeps its declarations (blockFunctions / sharedDecls) but no call
+  if (!n.enabled) return '';
   if (n.block.custom) return callCustom(n, eff);
   // G2c: a slot-seeded position source also gets the particle's slot.
   const slot = n.block.seedsSlot ? ', slot' : '';

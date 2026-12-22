@@ -1,0 +1,465 @@
+import { createHash } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { defaultScene, serializeSceneFile } from '@render-riff/scene';
+import { EXPORT_MANIFEST_FILE, type ExportJson } from '../../shared/export/manifest';
+import type { ExportWindowInfo } from '../../shared/export/report';
+import { mainSceneRegistry } from '../scene-registry';
+import {
+  effectModuleRefs,
+  exportWebPlayer,
+  importedModules,
+  type ExportDeps,
+  type ExportFs,
+} from './write';
+
+const PROJECT = '/vol7/proj';
+const USER_DATA = '/vol7/appdata';
+const PLAYER = '/app/player';
+const OUT = '/vol7/out/demo';
+
+/** An in-memory file system: files by absolute path, folders made by mkdir; every call is logged. */
+function memFs(files: Record<string, string>) {
+  const data = new Map(Object.entries(files));
+  const dirs = new Set<string>();
+  const log: string[] = [];
+  let failWrite: string | null = null;
+  const under = (dir: string) => [...data.keys()].filter((p) => p.startsWith(`${dir}/`));
+  const dirExists = (dir: string) => dirs.has(dir) || under(dir).length > 0;
+  const fs: ExportFs = {
+    async listFiles(dir) {
+      if (!dirExists(dir)) return null;
+      return under(dir)
+        .map((p) => p.slice(dir.length + 1))
+        .sort();
+    },
+    async readText(path) {
+      const t = data.get(path);
+      if (t === undefined) throw new Error(`ENOENT ${path}`);
+      return t;
+    },
+    async info(path) {
+      const t = await fs.readText(path);
+      return { hash: createHash('sha256').update(t).digest('hex'), bytes: Buffer.byteLength(t) };
+    },
+    async writeFile(path, text) {
+      log.push(`write ${path}`);
+      if (failWrite !== null && path.endsWith(failWrite)) throw new Error('disk full');
+      data.set(path, text);
+    },
+    async copyFile(from, to) {
+      log.push(`copy ${to}`);
+      data.set(to, await fs.readText(from));
+    },
+    async mkdir(path) {
+      dirs.add(path);
+    },
+    async rename(from, to) {
+      log.push(`rename ${from} -> ${to}`);
+      if (data.has(from)) {
+        data.set(to, data.get(from)!);
+        data.delete(from);
+        return;
+      }
+      if (dirExists(to)) throw new Error(`EEXIST ${to}`);
+      for (const p of under(from)) {
+        data.set(`${to}${p.slice(from.length)}`, data.get(p)!);
+        data.delete(p);
+      }
+      for (const d of [...dirs])
+        if (d === from || d.startsWith(`${from}/`)) {
+          dirs.delete(d);
+          dirs.add(`${to}${d.slice(from.length)}`);
+        }
+    },
+    async unlink(path) {
+      log.push(`unlink ${path}`);
+      if (!data.delete(path)) throw new Error(`ENOENT ${path}`);
+    },
+    async rmdir(path) {
+      log.push(`rmdir ${path}`);
+      if (under(path).length > 0) throw new Error(`ENOTEMPTY ${path}`);
+      for (const d of [...dirs]) if (d === path || d.startsWith(`${path}/`)) dirs.delete(d);
+    },
+  };
+  return {
+    fs,
+    data,
+    log,
+    failOn: (suffix: string) => (failWrite = suffix),
+    tree: (dir: string) =>
+      under(dir)
+        .map((p) => p.slice(dir.length + 1))
+        .sort(),
+  };
+}
+
+const effect = (id: string) => ({
+  id,
+  path: `vfx/${id}.vfx.json`,
+  text: `${JSON.stringify({ id, update: [{ id: 'a', module: 'Gravity' }] })}\n`,
+});
+
+const info = (over: Partial<ExportWindowInfo> = {}): ExportWindowInfo => ({
+  scene: 'main',
+  shaders: {
+    table: {
+      'slot/fieldUpdate/abc': {
+        kind: 'slot',
+        id: 'fieldUpdate',
+        source: 'field/f',
+        text: 'fn x() {}',
+        map: [],
+      },
+    },
+    problems: [],
+  },
+  settings: {
+    resolution: '720p',
+    stage3: true,
+    compiling: 0,
+    functions: [
+      { id: 'free-particles.acceleration', path: 'default/acceleration.glsl', defaultText: '' },
+      {
+        id: 'field.fieldUpdate',
+        path: 'field/fieldUpdate.glsl',
+        defaultText: 'void fieldUpdate() {}\n',
+      },
+    ],
+    effects: ['pointcloud', 'trails', 'voxels', 'pointcloudAvoid'].map(effect),
+  },
+  ...over,
+});
+
+const projectFiles = (): Record<string, string> => ({
+  [`${PROJECT}/scenes/main.scene.json`]: serializeSceneFile(defaultScene()),
+  [`${PROJECT}/default/acceleration.glsl`]:
+    'vec3 acceleration(vec3 p, vec3 v, float t) { return p; }\n',
+  [`${PROJECT}/vfx/trails.vfx.json`]: '{"id":"trails","update":[]}\n',
+  [`${PROJECT}/scripts/spin.ts`]: "import { K } from './util';\nexport const n: number = K;\n",
+  [`${PROJECT}/scripts/util.ts`]: 'export const K = 1;\n',
+  [`${PROJECT}/notes/private.txt`]: 'not exported',
+  [`${PLAYER}/index.html`]:
+    '<!doctype html><script type="module" src="./assets/index-1.js"></script>',
+  [`${PLAYER}/assets/index-1.js`]: 'console.log(1)',
+  [`${PLAYER}/rr/api/render-riff.js`]: 'export {}',
+});
+
+function setup(files: Record<string, string> = projectFiles()) {
+  const m = memFs(files);
+  const deps: ExportDeps = {
+    fs: m.fs,
+    projectDir: PROJECT,
+    userDataDir: USER_DATA,
+    playerDir: PLAYER,
+    registry: mainSceneRegistry,
+    functionFiles: async () => ({}),
+    modules: () => ({ active: { 'render-riff': ['defineComponent'] }, inactive: [] }),
+    tag: () => 't1',
+  };
+  return { ...m, deps };
+}
+
+const manifestOf = (m: ReturnType<typeof memFs>, dir = OUT): ExportJson =>
+  JSON.parse(m.data.get(`${dir}/${EXPORT_MANIFEST_FILE}`)!) as ExportJson;
+
+describe('exportWebPlayer: check', () => {
+  it('reports without writing anything', async () => {
+    const s = setup();
+    const before = new Map(s.data);
+    const r = await exportWebPlayer(s.deps, info(), null);
+    expect(r.problems).toMatchObject({
+      scene: [],
+      missing: [],
+      refused: [],
+      shaders: [],
+      folder: null,
+    });
+    expect(r.ok).toBe(true);
+    expect(r.written).toBeNull();
+    expect(r.size.files).toBeGreaterThan(5);
+    expect(r.warnings.join('\n')).toContain('readable by anyone');
+    expect(s.data).toEqual(before);
+    expect(s.log).toEqual([]);
+  });
+
+  it('a missing scene, a shader problem and a script problem are in the report', async () => {
+    const s = setup();
+    expect((await exportWebPlayer(s.deps, info({ scene: 'nope' }), null)).problems.scene).toEqual([
+      'scenes/nope.scene.json: not found in the project',
+    ]);
+    const shaders = info({
+      shaders: {
+        table: {},
+        problems: [
+          {
+            type: 'not-applied',
+            functionId: 'post.grade',
+            file: 'post/grade.glsl',
+            message: 'differs',
+          },
+          {
+            type: 'compile-failed',
+            kind: 'slot',
+            id: 'grade',
+            source: 'post/grade.glsl',
+            message: 'compile failed',
+            diagnostics: [
+              { line: 3, column: 1, message: 'unknown identifier', severity: 'error' },
+            ] as never,
+          },
+        ],
+      },
+    });
+    const r = await exportWebPlayer(s.deps, shaders, null);
+    expect(r.ok).toBe(false);
+    expect(r.problems.shaders).toEqual([
+      { element: 'function post.grade', message: 'differs' },
+      {
+        element: 'shader slot/grade (post/grade.glsl)',
+        message: 'compile failed; line 3: unknown identifier',
+      },
+    ]);
+    s.data.set(`${PROJECT}/scripts/bad.ts`, "import _ from 'lodash';\n");
+    const bad = await exportWebPlayer(s.deps, info(), null);
+    expect(bad.ok).toBe(false);
+    expect(bad.problems.scripts[0]).toMatchObject({ element: 'scripts/bad.ts:1' });
+  });
+
+  it('scripts that were never loaded, a missing player build and a player collision stop it', async () => {
+    const s = setup();
+    const r = await exportWebPlayer({ ...s.deps, modules: () => null }, info(), null);
+    expect(r.problems.scripts[0]!.message).toContain('have not been loaded');
+    const none = await exportWebPlayer({ ...s.deps, playerDir: '/nowhere' }, info(), null);
+    expect(none.ok).toBe(false);
+    expect(none.problems.player[0]).toContain('npm run build -w @render-riff/player');
+    s.data.set(`${PLAYER}/shaders.json`, '{}');
+    const clash = await exportWebPlayer(s.deps, info(), null);
+    expect(clash.problems.player).toEqual([
+      "the project's shaders.json collides with a file of the player",
+    ]);
+  });
+
+  it('a secret in a script or a machine path in the shader table is refused', async () => {
+    const s = setup();
+    const key = ['AKIA', 'ABCDEFGHIJKLMNOP'].join('');
+    s.data.set(`${PROJECT}/scripts/util.ts`, `export const K = '${key}';\n`);
+    const r = await exportWebPlayer(s.deps, info(), null);
+    expect(r.ok).toBe(false);
+    expect(r.problems.refused.map((p) => p.path)).toEqual(['scripts/util.js']);
+    const t = info();
+    t.shaders.table['slot/fieldUpdate/abc']!.text = `// ${PROJECT}/field`;
+    const r2 = await exportWebPlayer(setup().deps, t, null);
+    expect(r2.problems.refused).toEqual([
+      {
+        element: 'the shader table',
+        path: 'shaders.json',
+        message: 'contains a folder path of this machine',
+      },
+    ]);
+  });
+});
+
+describe('exportWebPlayer: write', () => {
+  it('writes a new folder through a temp folder renamed into place', async () => {
+    const s = setup();
+    const r = await exportWebPlayer(s.deps, info(), OUT);
+    expect(r.ok).toBe(true);
+    expect(r.written).toEqual({ dir: OUT, files: s.tree(OUT).length });
+    expect(s.tree(OUT)).toEqual([
+      'assets/index-1.js',
+      'default/acceleration.glsl',
+      'export.json',
+      'field/fieldUpdate.glsl',
+      'index.html',
+      'rr/api/render-riff.js',
+      'scenes/main.scene.json',
+      'scripts/spin.js',
+      'scripts/util.js',
+      'shaders.json',
+      'vfx/pointcloud.vfx.json',
+      'vfx/pointcloudAvoid.vfx.json',
+      'vfx/trails.vfx.json',
+      'vfx/voxels.vfx.json',
+    ]);
+    const tmp = '/vol7/out/.demo.rr-export-t1.tmp';
+    // every write went to the temp folder; the only thing done to the target is one rename
+    expect(s.log.filter((l) => /^(write|copy) /.test(l)).every((l) => l.includes(`${tmp}/`))).toBe(
+      true,
+    );
+    expect(s.log.filter((l) => l.includes(` ${OUT}`) || l.includes(`> ${OUT}`))).toEqual([
+      `rename ${tmp} -> ${OUT}`,
+    ]);
+    expect(s.log.some((l) => l.startsWith('unlink') || l.startsWith('rmdir'))).toBe(false);
+    // the project copy wins over the shipped effect; the shipped text fills the one the project lacks
+    expect(s.data.get(`${OUT}/vfx/trails.vfx.json`)).toBe('{"id":"trails","update":[]}\n');
+    expect(JSON.parse(s.data.get(`${OUT}/vfx/pointcloud.vfx.json`)!)).toMatchObject({
+      id: 'pointcloud',
+    });
+    expect(s.data.get(`${OUT}/field/fieldUpdate.glsl`)).toBe('void fieldUpdate() {}\n');
+    expect(s.data.get(`${OUT}/scripts/spin.js`)).toContain("from './util.js'");
+    expect(JSON.parse(s.data.get(`${OUT}/shaders.json`)!)).toEqual({
+      table: info().shaders.table,
+      problems: [],
+    });
+    const m = manifestOf(s);
+    expect(m).toMatchObject({
+      format: 'render-riff.export',
+      profile: 'webgpu-player',
+      scene: 'main',
+      resolution: '720p',
+      limits: {},
+      functionFiles: {},
+      scripts: ['scripts/spin.ts', 'scripts/util.ts'],
+    });
+    // export.json lists every other file of the folder
+    expect(m.files.map((f) => f.path)).toEqual(s.tree(OUT).filter((p) => p !== 'export.json'));
+    expect(m.files.find((f) => f.path === 'index.html')!.kind).toBe('player');
+  });
+
+  it('A6: no written file holds a folder path of this machine', async () => {
+    const s = setup();
+    await exportWebPlayer(s.deps, info(), OUT);
+    for (const p of s.tree(OUT)) {
+      const text = s.data.get(`${OUT}/${p}`)!;
+      for (const local of [PROJECT, USER_DATA, PLAYER, OUT, '/vol7'])
+        expect(text.includes(local), `${p} holds ${local}`).toBe(false);
+    }
+  });
+
+  it('refuses a folder inside the project or the app data, a relative one, and a foreign folder', async () => {
+    for (const dir of [`${PROJECT}/export`, PROJECT, `${USER_DATA}/x`, 'out/demo']) {
+      const s = setup();
+      const r = await exportWebPlayer(s.deps, info(), dir);
+      expect(r.ok, dir).toBe(false);
+      expect(r.problems.folder, dir).not.toBeNull();
+      expect(s.log, dir).toEqual([]);
+    }
+    const s = setup({ ...projectFiles(), [`${OUT}/photo.jpg`]: 'mine' });
+    const r = await exportWebPlayer(s.deps, info(), OUT);
+    expect(r.problems.folder).toContain('not empty');
+    expect(r.written).toBeNull();
+    expect(s.tree(OUT)).toEqual(['photo.jpg']);
+    expect(s.log).toEqual([]);
+  });
+
+  it('a problem stops the write: the folder is not touched', async () => {
+    const s = setup();
+    s.data.set(`${PROJECT}/scripts/bad.ts`, "import _ from 'lodash';\n");
+    const r = await exportWebPlayer(s.deps, info(), OUT);
+    expect(r.ok).toBe(false);
+    expect(r.written).toBeNull();
+    expect(s.tree(OUT)).toEqual([]);
+    expect(s.log).toEqual([]);
+  });
+
+  it('exports again over a previous export: only its listed files go, the rest stays', async () => {
+    const s = setup();
+    await exportWebPlayer(s.deps, info(), OUT);
+    // the user's own file in the folder, a script removed and a new player build since
+    s.data.set(`${OUT}/CNAME`, 'example.org');
+    s.data.delete(`${PROJECT}/scripts/spin.ts`);
+    s.data.delete(`${PLAYER}/assets/index-1.js`);
+    s.data.set(`${PLAYER}/assets/index-2.js`, 'console.log(2)');
+    s.log.length = 0;
+    const r = await exportWebPlayer(s.deps, info(), OUT);
+    expect(r.ok).toBe(true);
+    expect(s.tree(OUT)).toContain('CNAME');
+    expect(s.tree(OUT)).toContain('assets/index-2.js');
+    expect(s.tree(OUT)).not.toContain('assets/index-1.js');
+    expect(s.tree(OUT)).not.toContain('scripts/spin.js');
+    expect(s.log.filter((l) => l.startsWith('unlink')).sort()).toEqual([
+      `unlink ${OUT}/assets/index-1.js`,
+      `unlink ${OUT}/scripts/spin.js`,
+    ]);
+    // export.json is the last file moved in; no folder of the target is removed; the temp is gone
+    const renames = s.log.filter((l) => l.startsWith('rename'));
+    expect(renames.at(-1)).toContain(`-> ${OUT}/export.json`);
+    expect(
+      s.log.filter((l) => l.startsWith('rmdir')).every((l) => l.includes('.rr-export-t1.tmp')),
+    ).toBe(true);
+    expect([...s.data.keys()].some((p) => p.includes('.rr-export-'))).toBe(false);
+    expect(manifestOf(s).files.map((f) => f.path)).not.toContain('CNAME');
+  });
+
+  it('never replaces a file the previous export did not write', async () => {
+    const s = setup();
+    await exportWebPlayer(s.deps, info(), OUT);
+    s.data.set(`${OUT}/scripts/extra.js`, 'mine');
+    s.data.set(`${PROJECT}/scripts/extra.ts`, 'export const E = 1;\n');
+    s.log.length = 0;
+    const r = await exportWebPlayer(s.deps, info(), OUT);
+    expect(r.problems.folder).toBe(
+      'the folder has scripts/extra.js, which the previous export did not write',
+    );
+    expect(s.data.get(`${OUT}/scripts/extra.js`)).toBe('mine');
+    expect(s.log).toEqual([]);
+  });
+
+  it('a write error removes the temp folder file by file and leaves the target alone', async () => {
+    const s = setup();
+    s.failOn('shaders.json');
+    await expect(exportWebPlayer(s.deps, info(), OUT)).rejects.toThrow(
+      /could not write the export folder: disk full/,
+    );
+    expect(s.tree(OUT)).toEqual([]);
+    expect([...s.data.keys()].some((p) => p.includes('.rr-export-'))).toBe(false);
+  });
+});
+
+describe('what the output has compiled', () => {
+  it('a closed Stage 3 view or a running compile stops the export', async () => {
+    const closed = info();
+    closed.settings.stage3 = false;
+    closed.settings.compiling = 2;
+    const r = await exportWebPlayer(setup().deps, closed, OUT);
+    expect(r.ok).toBe(false);
+    expect(r.written).toBeNull();
+    expect(r.problems.shaders.map((p) => p.message)).toEqual([
+      expect.stringContaining('Stage 3 view is not open'),
+      '2 shader compile(s) are still running: export again in a moment',
+    ]);
+  });
+});
+
+describe('custom module files', () => {
+  const withModule = (): Record<string, string> => ({
+    ...projectFiles(),
+    [`${PROJECT}/vfx/trails.vfx.json`]:
+      '{"id":"trails","update":[{"id":"m","module":"swirl.glsl"}]}\n',
+  });
+  it('the module file an exported effect names is exported; it is no fit problem', async () => {
+    const s = setup({ ...withModule(), [`${PROJECT}/vfx/swirl.glsl`]: 'void swirl() {}\n' });
+    const r = await exportWebPlayer(s.deps, info(), OUT);
+    expect(r.ok).toBe(true);
+    expect(s.data.get(`${OUT}/vfx/swirl.glsl`)).toBe('void swirl() {}\n');
+    expect(manifestOf(s).files.find((f) => f.path === 'vfx/swirl.glsl')!.kind).toBe('glsl');
+    expect(r.fit.filter((f) => f.message.includes('swirl'))).toEqual([]);
+  });
+  it('a module file the project lacks is a warning', async () => {
+    const r = await exportWebPlayer(setup(withModule()).deps, info(), null);
+    expect(r.ok).toBe(true);
+    expect(r.warnings.join('\n')).toContain('module file vfx/swirl.glsl is not in the project');
+  });
+});
+
+describe('helpers', () => {
+  it('effectModuleRefs lists the module types and the custom module files of an effect file', () => {
+    expect(
+      effectModuleRefs(
+        '{"emitter":[{"module":"SpawnRate"}],"update":[{"module":"Gravity"},{"module":"mine.glsl"},{"module":"SpawnRate"}]}',
+      ),
+    ).toEqual({ types: ['SpawnRate', 'Gravity'], files: ['mine.glsl'] });
+    expect(effectModuleRefs('not json')).toBeUndefined();
+  });
+  it('importedModules finds the app modules the scripts import', () => {
+    expect(
+      importedModules(
+        [
+          "import { a } from 'render-riff/midi';\nimport x from './local';",
+          "await import('render-riff')",
+        ],
+        ['render-riff', 'render-riff/midi', 'render-riff/iphone'],
+      ),
+    ).toEqual(['render-riff', 'render-riff/midi']);
+  });
+});

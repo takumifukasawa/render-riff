@@ -184,6 +184,7 @@ import {
   createCompileRecord,
   notAppliedProblems,
   recordingCompile,
+  exportSettingsOf,
   shaderTableOf,
 } from './engine-service/compile-record';
 import { setModuleCompile } from '../stage3/vfx/module-files';
@@ -831,6 +832,13 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       : [];
     return { table, problems: [...problems, ...notApplied] };
   });
+  // F6-8: the output's settings an export writes (resolution, default bodies, shipped effects)
+  endpoint.handle('export.settings', async () =>
+    exportSettingsOf(renderResolutionRenderHost(d.host), {
+      stage3: ctx.runtime !== null,
+      compiling: compileRecord.inFlight,
+    }),
+  );
   endpoint.handle('compiler.restart', async () => {
     await compiler?.restart();
     return { ok: true };

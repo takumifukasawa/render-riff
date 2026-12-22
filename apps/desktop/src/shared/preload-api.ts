@@ -38,6 +38,7 @@ import type {
   RecentProject,
 } from './project-switch';
 import type { Scene } from '@render-riff/scene';
+import type { ExportRunAnswer, ExportWindowInfo } from './export/report';
 import type { ApiCall, ApiReply } from './api/protocol';
 import type {
   TimelineCreateOptions,
@@ -428,6 +429,19 @@ export interface PreloadApi {
   scriptTrust?: ScriptTrustApi;
   /** Editor window only (SB06): `scripts.status` and Open in editor. */
   scriptTools?: ScriptToolsApi;
+  /** Editor window only (F6-8): the web player export behind File > Export Web Player... */
+  exportWeb?: ExportWebApi;
+}
+
+/**
+ * F6-8: the export folder is picked in the in-app folder browser (`choose` = where it starts,
+ * `confirmChoice` = main's check; main records the folder), then `run` writes the export from
+ * `info` into the recorded folder.
+ */
+export interface ExportWebApi {
+  choose(): Promise<ChooseStart>;
+  confirmChoice(path: string): Promise<BrowseResult<{ path: string }>>;
+  run(info: ExportWindowInfo): Promise<ExportRunAnswer>;
 }
 
 /** SB02 (decision 0022 E): the output window's side of the project scripts loader. */

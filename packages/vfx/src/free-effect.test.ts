@@ -103,6 +103,28 @@ describe('G2c free-particles effect', () => {
     expect(r.ok ? [] : r.errors).toContainEqual(expect.stringContaining('AgeAndKill'));
   });
 
+  it('G3-0 x G2c: a slot-seeded source counts enabled kill modules only (at most one)', () => {
+    const kills = (secondEnabled: boolean): EffectDef => ({
+      ...structuredClone(FREE_PARTICLES_VFX),
+      update: [
+        ...FREE_PARTICLES_VFX.update,
+        { id: 'age', module: 'AgeAndKill' },
+        { id: 'age2', module: 'AgeAndKill', enabled: secondEnabled },
+      ],
+    });
+    const modules = modulesOf(FREE_ACCELERATION_MODULE);
+    expect(validateEffect(kills(false), undefined, modules).ok).toBe(true);
+    const r = validateEffect(kills(true), undefined, modules);
+    expect(r.ok ? [] : r.errors).toContainEqual(
+      expect.stringContaining('update: at most one AgeAndKill (kills) module is required'),
+    );
+    const onlyDisabled: EffectDef = {
+      ...structuredClone(FREE_PARTICLES_VFX),
+      update: [...FREE_PARTICLES_VFX.update, { id: 'age', module: 'AgeAndKill', enabled: false }],
+    };
+    expect(validateEffect(onlyDisabled, undefined, modules).ok).toBe(true);
+  });
+
   it('the stage-1 acceleration.glsl migrates into the module file; the editor text round-trips', () => {
     const src = accelerationModuleSource(STAGE1_ACCELERATION);
     expect(src).toBe(FREE_ACCELERATION_MODULE);

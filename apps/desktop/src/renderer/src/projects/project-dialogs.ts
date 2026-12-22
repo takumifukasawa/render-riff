@@ -7,14 +7,14 @@
 import { useSyncExternalStore } from 'react';
 import type { BrowseResult, FolderPlace } from '../../../shared/folder-browse';
 import type {
+  FolderPickKind,
   ImportSummary,
-  ProjectChoice,
   ProjectImportAnswer,
 } from '../../../shared/project-switch';
 import type { ProjectFlowUi } from './switch-flow';
 
 export type FolderRequest = {
-  kind: ProjectChoice;
+  kind: FolderPickKind;
   start: string;
   places: readonly FolderPlace[];
   confirm: (path: string) => Promise<BrowseResult<{ path: string }>>;

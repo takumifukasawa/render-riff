@@ -7,6 +7,7 @@ import {
   toArrayBoundedQueue,
   droppableCountBoundedQueue,
   clearBoundedQueue,
+  dropFirstBoundedQueue,
 } from './queue';
 
 type Item = { kind: 'frame' | 'control'; id: number };
@@ -79,5 +80,18 @@ describe('BoundedQueue', () => {
 
   it('rejects a non-positive capacity', () => {
     expect(() => q(0)).toThrow();
+  });
+
+  it('dropFirst removes the first match and keeps the droppable count right', () => {
+    const b = q(4);
+    pushBoundedQueue(b, frame(1));
+    pushBoundedQueue(b, control(2));
+    pushBoundedQueue(b, control(3));
+    expect(dropFirstBoundedQueue(b, (i) => i.kind === 'control')).toBe(true);
+    expect(toArrayBoundedQueue(b).map((i) => i.id)).toEqual([1, 3]);
+    expect(dropFirstBoundedQueue(b, (i) => i.kind === 'frame')).toBe(true);
+    expect(droppableCountBoundedQueue(b)).toBe(0);
+    expect(dropFirstBoundedQueue(b, (i) => i.id === 9)).toBe(false);
+    expect(b.dropped).toBe(0);
   });
 });
