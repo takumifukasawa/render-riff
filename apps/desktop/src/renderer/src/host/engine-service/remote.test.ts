@@ -1,0 +1,376 @@
+import { describe, expect, it } from 'vitest';
+import type {
+  RemoteInputMessage,
+  RemoteOpenMessage,
+  RemoteSurfaceMessage,
+  RemoteValuesMessage,
+} from '@render-riff/frame-format';
+import {
+  createParamRegistry,
+  createParamSet,
+  defineParams,
+  getParam,
+  registerParamSet,
+  resolveParam,
+  setParam,
+  type ParamRegistry,
+} from '@render-riff/params';
+import type { CapturePortInbound } from '../../../../shared/capture';
+import type { RemoteLayout, RemoteLayoutState } from '../../../../shared/remote/layout';
+import { createPlayTriggers, pollPlayTriggers } from '../play-triggers';
+import { REMOTE_INPUT_RATE, REMOTE_VALUES_MS, createRemote, type RemoteDeps } from './remote';
+
+const FX = defineParams('fx', [
+  { id: 'gain', label: 'Gain', type: 'float', default: 0.5, min: 0, max: 2, midi: true },
+  { id: 'mix', label: 'Mix', type: 'float', default: 0, min: 0, max: 1, midi: true },
+]);
+
+const LAYOUT: RemoteLayout = {
+  pages: [
+    {
+      name: 'A',
+      controls: [
+        { type: 'fader', param: 'fx.gain' },
+        { type: 'fader', param: 'fx.mix' },
+        { type: 'button', param: 'play.toggle' },
+        { type: 'fader', param: 'fx.missing' },
+      ],
+    },
+  ],
+  presets: [],
+};
+
+const layoutState = (layout: RemoteLayout, rev = 1): RemoteLayoutState => ({
+  layout,
+  source: 'file',
+  problems: [],
+  rev,
+});
+
+/** Fake hub, layout source, clock; the real param sets and play triggers. */
+function rig(o: { layout?: RemoteLayout } = {}) {
+  let remoteCb: ((m: RemoteOpenMessage | RemoteInputMessage) => void) | null = null;
+  const sent: CapturePortInbound[] = [];
+  let layoutCb: ((s: RemoteLayoutState) => void) | null = null;
+  let layoutGets = 0;
+  let current = layoutState(o.layout ?? LAYOUT);
+  let now = 1000;
+  const timers = new Map<number, { cb: () => void; ms: number }>();
+  let nextTimer = 1;
+  const set = createParamSet(FX);
+  const registry: ParamRegistry = createParamRegistry();
+  registerParamSet(registry, set);
+  const play = createPlayTriggers();
+  const triggers = createParamRegistry();
+  registerParamSet(triggers, play.set);
+  const fired: string[] = [];
+  const ops: string[] = [];
+  const warnings: string[] = [];
+  const deps: RemoteDeps = {
+    hub: {
+      onRemote(cb) {
+        remoteCb = cb;
+        return () => {
+          remoteCb = null;
+        };
+      },
+      send(m) {
+        sent.push(m);
+        return true;
+      },
+    },
+    layout: {
+      get() {
+        layoutGets++;
+        return Promise.resolve(current);
+      },
+      onChange(cb) {
+        layoutCb = cb;
+        return () => {
+          layoutCb = null;
+        };
+      },
+    },
+    resolve: (id) => resolveParam(registry, id) ?? resolveParam(triggers, id),
+    poll: () => {
+      for (const a of pollPlayTriggers(play)) fired.push(a);
+    },
+    timeline: (op) => ops.push(op),
+    warn: (l) => warnings.push(l),
+    clock: {
+      now: () => now,
+      setInterval: (cb, ms) => {
+        const id = nextTimer++;
+        timers.set(id, { cb, ms });
+        return id;
+      },
+      clearInterval: (id) => void timers.delete(id as number),
+    },
+  };
+  const remote = createRemote(deps);
+  const messages = () => sent.flatMap((m) => (m.type === 'remote-send' ? [m.message] : []));
+  const surfaces = () =>
+    messages().filter((m): m is RemoteSurfaceMessage => m.kind === 'remoteSurface');
+  const values = () =>
+    messages().filter((m): m is RemoteValuesMessage => m.kind === 'remoteValues');
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  return {
+    remote,
+    set,
+    registry,
+    sent,
+    surfaces,
+    values,
+    fired,
+    ops,
+    warnings,
+    timers,
+    get remoteCb() {
+      return remoteCb;
+    },
+    get layoutCb() {
+      return layoutCb;
+    },
+    get layoutGets() {
+      return layoutGets;
+    },
+    setLayout(s: RemoteLayoutState) {
+      current = s;
+    },
+    advance(ms: number) {
+      now += ms;
+    },
+    /** One tick of every interval (10 Hz: 100 ms each). */
+    tick() {
+      now += REMOTE_VALUES_MS;
+      for (const t of [...timers.values()]) t.cb();
+    },
+    async open() {
+      remoteCb!({ kind: 'remoteOpen', open: true });
+      await flush();
+    },
+    close() {
+      remoteCb!({ kind: 'remoteOpen', open: false });
+    },
+    input(m: Partial<RemoteInputMessage>) {
+      remoteCb!({
+        kind: 'remoteInput',
+        rev: surfaces().at(-1)?.rev ?? 0,
+        seq: 1,
+        t: 0,
+        writes: [],
+        press: [],
+        ...m,
+      });
+    },
+  };
+}
+
+describe('remote: closed costs nothing (A8)', () => {
+  it('only a passive hub listener: no timer, no layout read or subscription, nothing sent', async () => {
+    const r = rig();
+    expect(r.remoteCb).not.toBeNull();
+    expect(r.timers.size).toBe(0);
+    expect(r.layoutGets).toBe(0);
+    expect(r.layoutCb).toBeNull();
+    r.input({ rev: 0, writes: [{ id: 'fx.gain', n: 1 }] }); // input before open: dropped
+    await new Promise((res) => setTimeout(res, 0));
+    expect(getParam(r.set, 'gain')).toBe(0.5);
+    expect(r.sent).toEqual([]);
+    expect(r.remote.status()).toMatchObject({ open: false, dropped: 1 });
+  });
+
+  it('open: surface + one 10 Hz timer + the layout subscription; close: all gone', async () => {
+    const r = rig();
+    await r.open();
+    expect(r.surfaces()).toHaveLength(1);
+    expect(r.timers.size).toBe(1);
+    expect([...r.timers.values()][0]!.ms).toBe(REMOTE_VALUES_MS);
+    expect(r.layoutCb).not.toBeNull();
+    r.close();
+    expect(r.timers.size).toBe(0);
+    expect(r.layoutCb).toBeNull();
+    const before = r.sent.length;
+    r.input({ writes: [{ id: 'fx.gain', n: 1 }] });
+    expect(getParam(r.set, 'gain')).toBe(0.5);
+    expect(r.sent.length).toBe(before);
+    expect(r.remote.status().open).toBe(false);
+  });
+
+  it('a close while the layout is still loading leaves nothing behind', async () => {
+    const r = rig();
+    r.remoteCb!({ kind: 'remoteOpen', open: true });
+    r.close();
+    await new Promise((res) => setTimeout(res, 0));
+    expect(r.sent).toEqual([]);
+    expect(r.timers.size).toBe(0);
+  });
+
+  it('dispose unsubscribes from the hub and stops an open remote', async () => {
+    const r = rig();
+    await r.open();
+    r.remote.dispose();
+    expect(r.remoteCb).toBeNull();
+    expect(r.timers.size).toBe(0);
+    expect(r.layoutCb).toBeNull();
+  });
+});
+
+describe('remote: surface and values', () => {
+  it('the surface follows the layout; problems go to the Console once', async () => {
+    const r = rig();
+    await r.open();
+    const s = r.surfaces()[0]!;
+    expect(s.pages[0]!.controls.map((c) => c.disabled ?? 'ok')).toEqual([
+      'ok',
+      'ok',
+      'ok',
+      'unknown param fx.missing',
+    ]);
+    expect(r.warnings.filter((w) => w.includes('fx.missing'))).toHaveLength(1);
+  });
+
+  it('writes reach the param; the next tick sends the changed value with the input seq', async () => {
+    const r = rig();
+    await r.open();
+    r.input({ seq: 7, writes: [{ id: 'fx.gain', n: 0.75 }] });
+    expect(getParam(r.set, 'gain')).toBeCloseTo(1.5);
+    r.tick();
+    const v = r.values().at(-1)!;
+    expect(v.seq).toBe(7);
+    expect(v.values).toEqual([{ id: 'fx.gain', n: 0.75, held: false }]);
+  });
+
+  it('a Mac-side change goes out on the next tick; an idle tick sends nothing', async () => {
+    const r = rig();
+    await r.open();
+    r.tick();
+    expect(r.values()).toHaveLength(0);
+    setParam(r.set, 'mix', 0.25);
+    r.tick();
+    expect(r.values().at(-1)!.values).toEqual([{ id: 'fx.mix', n: 0.25, held: false }]);
+    r.tick();
+    expect(r.values()).toHaveLength(1);
+  });
+
+  it('a seq with no value change is still acknowledged once', async () => {
+    const r = rig();
+    await r.open();
+    r.input({ seq: 3, writes: [{ id: 'fx.gain', n: 0.25 }] }); // 0.5 -> same n as now
+    r.tick();
+    expect(r.values().map((v) => v.seq)).toEqual([3]);
+    r.tick();
+    expect(r.values()).toHaveLength(1);
+  });
+
+  it('remoteOpen again while open (a new port) resends the surface, one timer still', async () => {
+    const r = rig();
+    await r.open();
+    await r.open();
+    expect(r.surfaces()).toHaveLength(2);
+    expect(r.surfaces()[1]!.rev).toBe(r.surfaces()[0]!.rev);
+    expect(r.timers.size).toBe(1);
+  });
+
+  it('a new layout from main: a new rev goes out', async () => {
+    const r = rig();
+    await r.open();
+    const rev0 = r.surfaces()[0]!.rev;
+    r.layoutCb!(
+      layoutState(
+        { pages: [{ name: 'B', controls: [{ type: 'fader', param: 'fx.mix' }] }], presets: [] },
+        2,
+      ),
+    );
+    const s = r.surfaces().at(-1)!;
+    expect(s.rev).toBeGreaterThan(rev0);
+    expect(s.pages.map((p) => p.name)).toEqual(['B']);
+  });
+
+  it('declarations changed (script reload / Restart): the tick rebuilds the surface', async () => {
+    const r = rig();
+    await r.open();
+    const rev0 = r.surfaces()[0]!.rev;
+    r.registry.sets.delete('fx');
+    registerParamSet(r.registry, createParamSet(FX));
+    r.tick();
+    expect(r.surfaces().at(-1)!.rev).toBeGreaterThan(rev0);
+    r.tick();
+    expect(r.surfaces()).toHaveLength(2);
+  });
+
+  it('a reopen starts from a new rev (inputs of the last open are stale)', async () => {
+    const r = rig();
+    await r.open();
+    const rev0 = r.surfaces()[0]!.rev;
+    r.close();
+    await r.open();
+    expect(r.surfaces().at(-1)!.rev).toBeGreaterThan(rev0);
+  });
+});
+
+describe('remote: presses, actions, stale input', () => {
+  it('a press fires once; two presses in one input fire twice (trigger poll)', async () => {
+    const r = rig();
+    await r.open();
+    r.input({ press: ['play.toggle'] });
+    expect(r.fired).toEqual(['toggle']);
+    r.input({ seq: 2, press: ['play.toggle', 'play.toggle'] });
+    expect(r.fired).toEqual(['toggle', 'toggle', 'toggle']);
+  });
+
+  it('timeline actions go to the timeline hook', async () => {
+    const r = rig();
+    await r.open();
+    for (const op of ['play', 'pause', 'stop', 'rewind'])
+      r.input({ action: { op: `timeline.${op}` } });
+    expect(r.ops).toEqual(['play', 'pause', 'stop', 'rewind']);
+  });
+
+  it('a stale rev runs nothing and resends the surface once per stale rev', async () => {
+    const r = rig();
+    await r.open();
+    const rev = r.surfaces()[0]!.rev;
+    r.input({ rev: rev - 1, writes: [{ id: 'fx.gain', n: 1 }] });
+    r.input({ rev: rev - 1, seq: 2, writes: [{ id: 'fx.gain', n: 1 }] });
+    expect(getParam(r.set, 'gain')).toBe(0.5);
+    expect(r.surfaces()).toHaveLength(2);
+    expect(r.remote.status().stale).toBe(2);
+  });
+
+  it('dropped writes warn once per id', async () => {
+    const r = rig();
+    await r.open();
+    r.input({ writes: [{ id: 'fx.missing', n: 1 }] });
+    r.input({ seq: 2, writes: [{ id: 'fx.missing', n: 1 }] });
+    expect(r.warnings.filter((w) => w.startsWith('[remote] fx.missing'))).toHaveLength(1);
+  });
+});
+
+describe(`remote: input cap ${REMOTE_INPUT_RATE} / s`, () => {
+  it('writes over the cap are held (latest per id) and applied when the rate allows', async () => {
+    const r = rig();
+    await r.open();
+    for (let i = 1; i <= REMOTE_INPUT_RATE + 60; i++)
+      r.input({ seq: i, writes: [{ id: 'fx.gain', n: i / (REMOTE_INPUT_RATE + 60) }] });
+    expect(r.remote.status().limited).toBe(60);
+    expect(getParam(r.set, 'gain')).toBeLessThan(2); // the last ones wait
+    r.tick(); // 100 ms later: room for 24 more
+    expect(getParam(r.set, 'gain')).toBeCloseTo(2);
+    expect(r.values().at(-1)!.seq).toBe(REMOTE_INPUT_RATE + 60);
+  });
+
+  it('a press over the cap is dropped with one warning', async () => {
+    const r = rig();
+    await r.open();
+    for (let i = 1; i <= REMOTE_INPUT_RATE; i++)
+      r.input({ seq: i, writes: [{ id: 'fx.mix', n: 0.5 }] });
+    r.input({ seq: 999, press: ['play.toggle'] });
+    r.input({ seq: 1000, press: ['play.toggle'] });
+    expect(r.fired).toEqual([]);
+    expect(r.warnings.filter((w) => w.includes('inputs / s'))).toHaveLength(1);
+    r.advance(1000);
+    r.input({ seq: 1001, press: ['play.toggle'] });
+    expect(r.fired).toEqual(['toggle']);
+  });
+});

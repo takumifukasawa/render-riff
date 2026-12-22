@@ -7,6 +7,7 @@
  */
 import { createApiError } from '../../../../shared/api/protocol';
 import type { EngineService } from '../../host/engine-service';
+import type { RemoteTimelineOp } from '../../remote/exec';
 import { registerApiHandler, type ApiHandlerRegistry } from '../registry';
 import {
   playTimeline,
@@ -63,4 +64,24 @@ export function registerOutputTimelineHandlers(
   return () => {
     for (const off of offs) off();
   };
+}
+
+/**
+ * F5-3b: the iPhone remote's timeline buttons on the main director, with the API's rules (no
+ * director = nothing runs). `rewind` = seek to tick 0 (the clock keeps playing or not); `stop` =
+ * pause + tick 0. A failure is a Console line (`warn`), never a throw.
+ */
+export async function runRemoteTimelineOp(
+  f: EngineService['timeline'],
+  op: RemoteTimelineOp,
+  warn: (line: string) => void,
+): Promise<void> {
+  const t = inProcessTransport(f);
+  try {
+    if (op === 'play' || op === 'pause') await playTimeline(t, op === 'play');
+    else if (op === 'stop') await stopTimeline(t);
+    else await seekTimeline(t, { tick: 0 });
+  } catch (e) {
+    warn(`[remote] timeline.${op}: ${e instanceof Error ? e.message : String(e)}`);
+  }
 }

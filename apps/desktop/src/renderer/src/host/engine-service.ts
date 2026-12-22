@@ -30,6 +30,7 @@ import {
   createControlBindings,
   applyControlSlots,
   resetParams,
+  resolveParam,
 } from '@render-riff/params';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
 import { isPanicMode } from './panic';
@@ -168,6 +169,13 @@ import { createParams } from './engine-service/params';
 import { createPlay } from './engine-service/play';
 import { createScripts } from './engine-service/scripts';
 import { createTimeline, type TimelineFeature } from './engine-service/timeline';
+import {
+  createRemote,
+  type RemoteHub,
+  type RemoteLayoutSource,
+  type RemoteStatus,
+} from './engine-service/remote';
+import type { RemoteTimelineOp } from '../remote/exec';
 import { createBrowserTimelineAudio } from './engine-service/timeline-audio-browser';
 import {
   opsTimelineMirror,
@@ -257,6 +265,16 @@ export interface EngineServiceDeps {
    * output window passes `window.api.capture` and `capture/view/source.ts`).
    */
   capture?: Stage3Capture;
+  /**
+   * F5-3b: the iPhone remote (host/engine-service/remote.ts): the capture port hub, main's layout
+   * and the timeline transport (api/output/timeline.ts `runRemoteTimelineOp`). Absent = none.
+   * Costs nothing until a phone opens the remote.
+   */
+  remote?: {
+    hub: RemoteHub;
+    layout: RemoteLayoutSource;
+    timeline: (op: RemoteTimelineOp) => void;
+  };
   /** F6-4: version info added to `dev.measure` results (the output window: `window.api.versions`). */
   versions?: Readonly<Record<string, string>>;
   /**
@@ -345,6 +363,8 @@ export interface EngineService {
   sdfMaps(): SdfMapsStats | null;
   /** P404: the Play state mirrored from the editor (false = Edit: behaviours paused). */
   playing(): boolean;
+  /** F5-3b: the iPhone remote's state (null: no remote wired). */
+  remote(): RemoteStatus | null;
   /** G1c: the timeline files the output knows (their param tracks bind params). */
   timelineFiles(): Iterable<TimelineFileEntry>;
   /** SA03: the script runner's instances (test hooks, `scripts.status` later). */
@@ -1211,17 +1231,41 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       : null,
   );
   const panicBindings = createControlBindings(panicRegistry, panicTargets, ctx.midi);
-  ctx.midiListeners.add((slots) => {
-    applyControlSlots(panicBindings, slots);
-    if (pollParticlesResetTrigger(particlesReset)) resetParticles('MIDI');
-    if (pollSceneRestartTrigger(sceneRestart)) requestPlay('restart', 'MIDI');
-    for (const a of pollPlayTriggers(playTriggers)) requestPlay(a, 'MIDI');
+  /** The trigger edges since the last poll (MIDI after its slots, F5-3b the remote per press). */
+  const pollTriggers = (from: string) => {
+    if (pollParticlesResetTrigger(particlesReset)) resetParticles(from);
+    if (pollSceneRestartTrigger(sceneRestart)) requestPlay('restart', from);
+    for (const a of pollPlayTriggers(playTriggers)) requestPlay(a, from);
     // RV04: the editor owns the scene (Live is a scene edit): hand the step over
     for (const action of pollCameraTriggers(cameraTriggers)) {
       if (ctx.editorLinked) endpoint.emit({ type: 'camera.request', action });
-      else console.warn(`[engine] camera.${action} (MIDI): no editor linked, ignored`);
+      else console.warn(`[engine] camera.${action} (${from}): no editor linked, ignored`);
     }
+  };
+  ctx.midiListeners.add((slots) => {
+    applyControlSlots(panicBindings, slots);
+    pollTriggers('MIDI');
   });
+
+  // --- iPhone remote (F5-3b): params of the host post, the stage-3 view (while open) and the
+  // trigger / panic registry; the same trigger poll as MIDI --------------------------------------
+  const remote = d.remote
+    ? createRemote({
+        hub: d.remote.hub,
+        layout: d.remote.layout,
+        resolve: (id) => {
+          const view = ctx.runtime?.paramRegistry;
+          return (
+            resolveParam(d.host.post.registry, id) ??
+            (view ? resolveParam(view, id) : null) ??
+            resolveParam(panicRegistry, id)
+          );
+        },
+        poll: () => pollTriggers('remote'),
+        timeline: d.remote.timeline,
+        warn: (line) => console.warn(line),
+      })
+    : null;
 
   // --- monitor windows + scene view (T421) ---------------------------------------------------
   const emitMonitors = () =>
@@ -1509,6 +1553,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       if (linkSceneTabOutput(sceneTab, port)) syncScene();
     },
     dispose: () => {
+      remote?.dispose();
       setModuleCompile(null);
       timeline.dispose();
       scriptsFeature.dispose();
@@ -1522,6 +1567,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       settled: timeline.settled,
     },
     playing: () => ctx.playing,
+    remote: () => remote?.status() ?? null,
     timelineFiles: () => timeline.core.files.values(),
     scripts: () => scripts.status(),
     scriptPatch: () => structuredClone(scripts.patch()),
