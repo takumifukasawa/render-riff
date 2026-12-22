@@ -25,12 +25,16 @@
  * PF02 F8: File > New Scene... / Open Scene... (after the project items) run the editor's
  * `scene.new` / `scene.open` the same way; the editor opens its palette on them.
  *
+ * F6-8: File > Export Web Player... runs the editor's `export.webPlayer` the same way (the editor
+ * gathers what the windows know, main asks for the folder and writes it).
+ *
  * SB05: File > Run Project Scripts... acts in main (scripts-ipc.ts `resume`): asks for trust when
  * the project's scripts are not trusted, clears a watchdog / crash-loop stop, loads them again.
  */
 import type { MenuItemConstructorOptions } from 'electron';
 import { PANELS, panelAvailable, type PanelId } from '../shared/panels';
 import {
+  EXPORT_MENU_COMMAND,
   PROJECT_COMMANDS,
   PROJECT_KEYS,
   SCENE_MENU_COMMANDS,
@@ -53,6 +57,8 @@ export const PROJECT_CLEAR_RECENT_ITEM_ID = 'project-clear-recent';
 export const projectRecentItemId = (i: number): string => `project-recent:${i}`;
 export const SCENE_NEW_ITEM_ID = 'scene-new';
 export const SCENE_OPEN_ITEM_ID = 'scene-open';
+/** F6-8: File > Export Web Player... (the editor's command `export.webPlayer`). */
+export const EXPORT_WEB_ITEM_ID = 'export-web-player';
 /** SB05: File > Run Project Scripts... (trust them if not yet, clear a watchdog / breaker stop). */
 export const SCRIPTS_RUN_ITEM_ID = 'scripts-run';
 
@@ -122,6 +128,12 @@ function fileMenu(isMac: boolean, project: ProjectMenu): MenuItemConstructorOpti
         id: SCENE_OPEN_ITEM_ID,
         label: 'Open Scene...',
         click: () => project.onCommand({ command: SCENE_MENU_COMMANDS.open }),
+      },
+      { type: 'separator' },
+      {
+        id: EXPORT_WEB_ITEM_ID,
+        label: 'Export Web Player...',
+        click: () => project.onCommand({ command: EXPORT_MENU_COMMAND }),
       },
       ...(project.onRunScripts
         ? ([

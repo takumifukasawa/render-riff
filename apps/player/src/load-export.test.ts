@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultScene } from '@render-riff/scene';
+import { defaultScene, serializeSceneFile } from '@render-riff/scene';
 import type { FetchLike } from './export-folder';
 import { loadExport, loadManifest } from './load-export';
 
@@ -46,6 +46,15 @@ describe('loadExport', () => {
     expect(r.loaded.scene.entities.length).toBe(defaultScene().entities.length);
     expect(r.loaded.timelines).toMatchObject([{ name: 'intro', status: 'bad' }]);
     expect(r.loaded.table).toEqual({});
+  });
+  it('F6-8: reads the scene file as the project keeps it (the envelope)', async () => {
+    const r = await load({
+      ...good,
+      'scenes/main.scene.json': serializeSceneFile(defaultScene()),
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok || !('loaded' in r)) return;
+    expect(r.loaded.scene.entities.length).toBe(defaultScene().entities.length);
   });
   it('a missing file is a fetch failure naming the path', async () => {
     const rest: Record<string, unknown> = { ...good };

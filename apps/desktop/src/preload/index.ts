@@ -2,6 +2,8 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { CAPTURE_PORT_TAG } from '../shared/capture';
 import { CHANNELS } from '../shared/channels';
+import type { ExportRunAnswer } from '../shared/export/report';
+import type { BrowseResult, ChooseStart } from '../shared/folder-browse';
 import { isPanelId } from '../shared/panels';
 import { isProjectMenuRequest } from '../shared/project-switch';
 import { createProjectApi } from './project';
@@ -139,6 +141,15 @@ const full: PreloadApi = {
   scriptTrust: createScriptTrustApi(ipcRenderer),
   // SB06: scripts.status / Open in editor (editor window only)
   scriptTools: createScriptToolsApi(ipcRenderer),
+  // F6-8: the web player export (editor window only)
+  exportWeb: {
+    choose: () => ipcRenderer.invoke(CHANNELS.exportChoose) as Promise<ChooseStart>,
+    confirmChoice: (path) =>
+      ipcRenderer.invoke(CHANNELS.exportChooseConfirm, path) as Promise<
+        BrowseResult<{ path: string }>
+      >,
+    run: (info) => ipcRenderer.invoke(CHANNELS.exportRun, info) as Promise<ExportRunAnswer>,
+  },
 };
 
 contextBridge.exposeInMainWorld('api', apiForRole(roleFromSearch(location.search), full));

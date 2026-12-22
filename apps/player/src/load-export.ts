@@ -4,7 +4,7 @@
  * `fetch` failure naming the path (failures.ts); a file that is not what it should be is a
  * `bad-file` text naming the path.
  */
-import { validateScene, type Scene } from '@render-riff/scene';
+import { SCENE_FILE_KIND, validateScene, type Scene } from '@render-riff/scene';
 import { parseTimelineFile } from '@render-riff/timeline';
 import { appSceneRegistry } from '../../desktop/src/renderer/src/scene/app-registry';
 import { EXPORT_MANIFEST_FILE } from '../../desktop/src/shared/export/manifest';
@@ -54,7 +54,7 @@ export async function loadExport(
 ): Promise<{ ok: true; loaded: LoadedExport } | { ok: false; error: LoadFailure }> {
   try {
     const scenePath = `scenes/${manifest.scene}.scene.json`;
-    const v = validateScene(await fetchFolderJson(base, scenePath, f), appSceneRegistry);
+    const v = validateScene(sceneOf(await fetchFolderJson(base, scenePath, f)), appSceneRegistry);
     if (!v.ok) return { ok: false, error: { text: `${scenePath}: ${v.problem}` } };
     const timelines: TimelineFileEntry[] = [];
     for (const file of manifest.files) {
@@ -76,6 +76,16 @@ export async function loadExport(
   } catch (e) {
     return { ok: false, error: asFailure(e) };
   }
+}
+
+/**
+ * F6-8: the export copies the project's scene file as it is, and that file is an envelope
+ * (`{kind: 'render-riff.scene', version, scene}`, packages/scene `serializeSceneFile`); the
+ * exporter refuses a file of an older scene version, so nothing is migrated here.
+ */
+function sceneOf(raw: unknown): unknown {
+  const o = raw as { kind?: unknown; scene?: unknown } | null;
+  return typeof o === 'object' && o !== null && o.kind === SCENE_FILE_KIND ? o.scene : raw;
 }
 
 const fileProtocol = (): boolean =>

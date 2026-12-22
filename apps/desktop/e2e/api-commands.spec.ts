@@ -60,6 +60,7 @@ const EXPECTED_EFFECTS: Record<string, string> = {
   'editor:captureDebug.toggle': 'output',
   'editor:editor.apply': '',
   'editor:editor.save': '',
+  'editor:export.webPlayer': 'dialog',
   'editor:function.next': '',
   'editor:function.previous': '',
   'editor:layout.set': '',

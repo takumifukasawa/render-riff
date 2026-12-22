@@ -24,6 +24,9 @@ describe('project switch vocabulary (PJ02)', () => {
     expect(isProjectMenuRequest({ command: 'scene.open', path: 'scenes/x.scene.json' })).toBe(
       false,
     );
+    // F6-8: File > Export Web Player... (no argument: main asks for the folder)
+    expect(isProjectMenuRequest({ command: 'export.webPlayer' })).toBe(true);
+    expect(isProjectMenuRequest({ command: 'export.webPlayer', path: '/out' })).toBe(false);
   });
 
   it('validates a switch target', () => {

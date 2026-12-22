@@ -415,6 +415,19 @@ describe('engine service (engine side of the protocol)', () => {
     ]);
   });
 
+  it('F6-8: export.settings answers the resolution, function defaults and shipped effects', async () => {
+    const s = setup();
+    const r = await s.client.request('export.settings', {});
+    expect(typeof r.resolution).toBe('string');
+    expect(r).toMatchObject({ stage3: false, compiling: 0 });
+    expect(r.functions.find((f) => f.id === 'field.fieldUpdate')).toMatchObject({
+      path: 'field/fieldUpdate.glsl',
+    });
+    expect(r.functions.find((f) => f.id === 'field.fieldUpdate')!.defaultText).not.toBe('');
+    expect(r.effects.map((e) => e.path)).toContain('vfx/pointcloud.vfx.json');
+    expect(JSON.parse(r.effects[0]!.text)).toMatchObject({ id: r.effects[0]!.id });
+  });
+
   it('the output-side MIDI slots fill the mirror the Engine reads', async () => {
     const s = setup();
     const slots = Array.from({ length: 16 }, (_, i) => i / 15);

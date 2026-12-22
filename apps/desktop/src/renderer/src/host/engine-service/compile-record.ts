@@ -13,6 +13,7 @@
  * per code, at most `MODULE_KEEP`. Hashing (sha256) runs only when the table is asked for.
  */
 import { SDF_MAP_SKETCH } from '@render-riff/scene';
+import { BUILTIN_EFFECT_FILES, VFX_EFFECTS_DIR } from '@render-riff/vfx';
 import type { CompileRequest, CompileResponse } from '../../../../shared/compiler-protocol';
 import {
   shaderKey,
@@ -21,6 +22,7 @@ import {
   type ShaderProblem,
   type ShaderTableEntry,
 } from '../../../../shared/export/shader-table';
+import type { ExportSettings } from '../../../../shared/export/report';
 import { sanitizeFunctionFiles } from '../../../../shared/function-files';
 import {
   VFX_MODULE_SKETCH,
@@ -48,6 +50,8 @@ type FailedProblem = Extract<ShaderProblem, { type: 'compile-failed' }>;
 
 export type CompileRecord = {
   seq: number;
+  /** Requests sent and not answered yet. */
+  inFlight: number;
   /** target -> latest attempt (by send order). */
   readonly attempts: Map<string, Attempt>;
   /** slot target -> newest success. */
@@ -57,7 +61,7 @@ export type CompileRecord = {
 };
 
 export function createCompileRecord(): CompileRecord {
-  return { seq: 0, attempts: new Map(), slots: new Map(), modules: new Map() };
+  return { seq: 0, inFlight: 0, attempts: new Map(), slots: new Map(), modules: new Map() };
 }
 
 const targetOf = (req: CompileRequest) => `${req.sketchPath}\u0000${req.fragmentId}`;
@@ -67,15 +71,18 @@ export function recordingCompile(rec: CompileRecord, compile: CompileFn): Compil
   return async (req) => {
     const seq = ++rec.seq;
     let res: CompileResponse;
+    rec.inFlight++;
     try {
       res = await compile(req);
     } catch (e) {
+      rec.inFlight--;
       noteAttempt(rec, seq, req, {
         message: e instanceof Error ? e.message : String(e),
         diagnostics: [],
       });
       throw e;
     }
+    rec.inFlight--;
     noteResponse(rec, seq, req, res);
     return res;
   };
@@ -153,6 +160,34 @@ const FIXED_FUNCTIONS = [
   postFullPassFunction(),
   sceneSurfaceFunction(),
 ];
+
+/**
+ * F6-8: what the export needs from the output besides the shader table: the fixed functions'
+ * default path and body (the free-particles default is main's, written on load: '' here) and the
+ * effect files the app ships (the player reads them without a fallback).
+ */
+export function exportSettingsOf(
+  resolution: string,
+  state: { stage3: boolean; compiling: number } = { stage3: true, compiling: 0 },
+): ExportSettings {
+  const defaults: Readonly<Record<string, string>> = {
+    [fieldFunction().id]: fieldFunction().defaultText(),
+  };
+  return {
+    resolution,
+    ...state,
+    functions: FIXED_FUNCTIONS.map((f) => ({
+      id: f.id,
+      path: `${f.sketch}/${f.file}`,
+      defaultText: defaults[f.id] ?? f.defaultText(),
+    })),
+    effects: [...BUILTIN_EFFECT_FILES].map(([id, f]) => ({
+      id,
+      path: `${VFX_EFFECTS_DIR}/${f.file}`,
+      text: f.text,
+    })),
+  };
+}
 
 /** `<sketch>/<file>` of function `id` (the project's function file map first), null = unknown. */
 export function functionFileOf(
