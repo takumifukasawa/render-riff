@@ -1,6 +1,6 @@
 // G3-1b: the VFX stack panel's number drag on the output (`vfx.preview` / `vfx.previewEnd`):
 // every lane of the effect gets the value, each lane's value before the drag is kept and written
-// back on restore, a finished change of the effect drops what was kept.
+// back on restore; G-R1: kept per caller and param until that caller's previewEnd.
 import { describe, expect, it } from 'vitest';
 import {
   createParamRegistry,
@@ -15,18 +15,13 @@ import {
   type ParamRegistry,
   type ParamSet,
 } from '@render-riff/params';
-import {
-  createVfxPreview,
-  dropVfxPreview,
-  endVfxPreview,
-  previewVfx,
-  type VfxPreviewDeps,
-} from './vfx-preview';
+import { createVfxPreview, endVfxPreview, previewVfx, type VfxPreviewDeps } from './vfx-preview';
 
 const laneSet = (lane: string) =>
   createParamSet(
     defineParams(`vfx.${lane}`, [
       { id: 'drag.k', label: 'k', type: 'float', default: 1, min: 0, max: 4, midi: true },
+      { id: 'drag.m', label: 'm', type: 'float', default: 1, min: 0, max: 4, midi: true },
     ]),
   );
 
@@ -45,7 +40,8 @@ function setup(lanes: Record<string, string[]>) {
     resolve: (id) => (r ? resolveParam(r, id) : null),
   };
   const k = (lane: string) => getParam(sets.get(lane)!, 'drag.k');
-  return { deps, sets, k, closeView: () => (r = null) };
+  const m = (lane: string) => getParam(sets.get(lane)!, 'drag.m');
+  return { deps, sets, k, m, closeView: () => (r = null) };
 }
 
 const drag = (value: number) => ({ name: 'fx', module: 'drag', param: 'k', value });
@@ -78,19 +74,32 @@ describe('G3-1b vfx.preview / vfx.previewEnd', () => {
     expect(s.k('a')).toBe(3);
   });
 
-  it('preview then a finished change (apply) drops the kept values', () => {
-    const s = setup({ fx: ['a', 'b'] });
+  it('G-R1 F2: an apply that ends one drag forgets only that param; a drag started meanwhile still restores', () => {
+    const s = setup({ fx: ['a'] });
     const p = createVfxPreview();
-    previewVfx(p, s.deps, drag(3));
-    // the apply's rebuild makes the new file value every lane's live value
-    for (const l of ['a', 'b']) setParamAny(s.sets.get(l)!, 'drag.k', 3);
-    dropVfxPreview(p, 'fx');
-    expect(endVfxPreview(p, s.deps, 'fx', true)).toBe(0);
-    expect([s.k('a'), s.k('b')]).toEqual([3, 3]);
-    // a new drag after the apply keeps the new values
-    previewVfx(p, s.deps, drag(1.5));
-    endVfxPreview(p, s.deps, 'fx', true);
-    expect([s.k('a'), s.k('b')]).toEqual([3, 3]);
+    previewVfx(p, s.deps, drag(3)); // drag k, released: its apply is in flight
+    previewVfx(p, s.deps, { ...drag(2), param: 'm' }); // drag m starts
+    // k's apply finishes: the rebuild makes 3 the live value, the editor forgets k's preview
+    setParamAny(s.sets.get('a')!, 'drag.k', 3);
+    endVfxPreview(p, s.deps, 'fx', false, { module: 'drag', param: 'k' });
+    previewVfx(p, s.deps, { ...drag(2.5), param: 'm' });
+    // Esc on m: m gets the value it had before its drag, k keeps the applied value
+    expect(endVfxPreview(p, s.deps, 'fx', true, { module: 'drag', param: 'm' })).toBe(1);
+    expect([s.k('a'), s.m('a')]).toEqual([3, 1]);
+    expect(p.kept.size).toBe(0);
+  });
+
+  it('G-R1 F3: kept values are per caller: one window ending its drag never restores another', () => {
+    const s = setup({ fx: ['a'] });
+    const p = createVfxPreview();
+    previewVfx(p, s.deps, { ...drag(3), client: 'A' });
+    previewVfx(p, s.deps, { ...drag(2), param: 'm', client: 'B' });
+    expect(endVfxPreview(p, s.deps, 'fx', true, { client: 'A' })).toBe(1);
+    expect([s.k('a'), s.m('a')]).toEqual([1, 2]);
+    expect(endVfxPreview(p, s.deps, 'fx', false, { client: 'A' })).toBe(0);
+    expect(s.m('a')).toBe(2);
+    expect(endVfxPreview(p, s.deps, 'fx', true, { client: 'B' })).toBe(1);
+    expect(s.m('a')).toBe(1);
   });
 
   it('no lane (or the stage-3 view closed, or no such param) writes nothing', () => {

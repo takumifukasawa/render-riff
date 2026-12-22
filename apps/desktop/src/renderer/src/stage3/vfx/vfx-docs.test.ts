@@ -11,6 +11,7 @@ import {
   createVfxDoc,
   createVfxDocs,
   loadVfxDocs,
+  readVfxDoc,
   redoVfxDoc,
   subscribeVfxDocs,
   undoVfxDoc,
@@ -23,6 +24,7 @@ import { existsSync } from 'node:fs';
 import { effectModulesLoader } from './module-files';
 
 function setup(opts: { fail?: boolean; lanes?: string[]; compile?: boolean } = {}) {
+  const ctl = { saveFails: false };
   const disk = new Map<string, string>([
     ['mine.vfx.json', serializeEffectFile(effectTemplate('mine'))],
     ['broken.vfx.json', '{ nope'],
@@ -46,6 +48,7 @@ function setup(opts: { fail?: boolean; lanes?: string[]; compile?: boolean } = {
       list: async () => [...disk.keys()].sort(),
       load,
       save: async (_dir, text, file) => {
+        if (ctl.saveFails) throw new Error('EROFS: read-only file system');
         saves.push([file!, text]);
         disk.set(file!, text);
       },
@@ -65,7 +68,7 @@ function setup(opts: { fail?: boolean; lanes?: string[]; compile?: boolean } = {
     ],
     log: (_l, m) => logs.push(m),
   });
-  return { docs, disk, saves, rebuilds, logs };
+  return { docs, disk, saves, rebuilds, logs, ctl };
 }
 
 const setLifeMax = {
@@ -420,4 +423,88 @@ void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime)
       expect(h.redo.map((s) => s.label)).toEqual(['add']);
     },
   );
+});
+
+describe('G-R1 vfx docs: review fixes', () => {
+  it('F1: a save that fails leaves the history, the file and the lanes as they were (the error is reported)', async () => {
+    const { docs, disk, rebuilds, logs, ctl } = setup();
+    await loadVfxDocs(docs);
+    const before = docs.files.get('mine')!.history!.doc;
+    const original = disk.get('mine.vfx.json');
+    ctl.saveFails = true;
+    await expect(applyVfxOps(docs, 'mine', [setLifeMax], 'longer life')).rejects.toThrow(/EROFS/);
+    const h = docs.files.get('mine')!.history!;
+    expect(h.doc).toBe(before);
+    expect(h.undo).toHaveLength(0);
+    expect(disk.get('mine.vfx.json')).toBe(original);
+    expect(rebuilds).toEqual([]);
+    expect(logs.some((l) => /mine.*not saved.*EROFS/.test(l))).toBe(true);
+    ctl.saveFails = false;
+    await applyVfxOps(docs, 'mine', [setLifeMax], 'longer life');
+    ctl.saveFails = true;
+    await expect(undoVfxDoc(docs, 'mine')).rejects.toThrow(/EROFS/);
+    expect(h.undo.map((s) => s.label)).toEqual(['longer life']);
+    expect(h.redo).toHaveLength(0);
+    ctl.saveFails = false;
+    await undoVfxDoc(docs, 'mine');
+    ctl.saveFails = true;
+    await expect(redoVfxDoc(docs, 'mine')).rejects.toThrow(/EROFS/);
+    expect(h.undo).toHaveLength(0);
+    expect(h.redo).toHaveLength(1);
+  });
+
+  it('F4: a successful write clears the problems of an invalid outside edit', async () => {
+    const { docs } = setup();
+    await loadVfxDocs(docs);
+    await vfxFileChanged(docs, 'mine.vfx.json', '{ nope');
+    expect(docs.files.get('mine')!.problems.length).toBeGreaterThan(0);
+    const r = await applyVfxOps(docs, 'mine', [setLifeMax]);
+    expect(r.status).toBe('applied');
+    expect(docs.files.get('mine')!.problems).toEqual([]);
+  });
+
+  it('F8: two reads of one effect at once take the file in once (one notice, no undo step)', async () => {
+    const { docs } = setup();
+    const seen: VfxDocChange[] = [];
+    subscribeVfxDocs(docs, (c) => seen.push(c));
+    await Promise.all([readVfxDoc(docs, 'mine'), readVfxDoc(docs, 'mine')]);
+    expect(seen.map((c) => c.name)).toEqual(['mine']);
+    expect(docs.files.get('mine')!.history!.undo).toHaveLength(0);
+  });
+});
+
+describe('G-R1 F6: a staged rebuild does not hold the effect queue', () => {
+  it('apply is noticed at once, the next edit runs while the lanes wait, the answer and build follow the swap', async () => {
+    const { docs } = setup();
+    await loadVfxDocs(docs);
+    const waits: ((v: VfxLaneRebuild[]) => void)[] = [];
+    let rev = 0;
+    Object.assign(docs.deps, {
+      rebuild: async (): Promise<VfxLaneRebuild[]> => [
+        { lane: 'a', revision: ++rev, status: 'staged' },
+      ],
+      whenLive: (lanes: VfxLaneRebuild[]) =>
+        new Promise<VfxLaneRebuild[]>((res) =>
+          waits.push(() => res(lanes.map((l) => ({ ...l, status: 'applied' as const })))),
+        ),
+    });
+    const seen: VfxDocChange[] = [];
+    subscribeVfxDocs(docs, (c) => seen.push(c));
+    const first = applyVfxOps(docs, 'mine', [setLifeMax], 'one');
+    await expect.poll(() => waits.length).toBe(1);
+    expect(seen).toHaveLength(1);
+    expect(docs.files.get('mine')!.build).toMatchObject({ status: 'staged', revision: 1 });
+    // the next edit is not held by the first one's wait
+    const second = applyVfxOps(docs, 'mine', [{ ...setLifeMax, value: 0.25 }], 'two');
+    await expect.poll(() => waits.length).toBe(2);
+    expect(docs.files.get('mine')!.history!.undo.map((s) => s.label)).toEqual(['one', 'two']);
+    waits[0]!([]);
+    expect(await first).toMatchObject({ status: 'applied', revision: 1 });
+    // a newer build is not overwritten by the older edit's swap
+    expect(docs.files.get('mine')!.build).toMatchObject({ status: 'staged', revision: 2 });
+    waits[1]!([]);
+    expect(await second).toMatchObject({ status: 'applied', revision: 2 });
+    expect(docs.files.get('mine')!.build).toMatchObject({ status: 'applied', revision: 2 });
+    expect(seen.length).toBe(3);
+  });
 });

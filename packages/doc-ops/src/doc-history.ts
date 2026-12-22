@@ -19,7 +19,7 @@
  * Every function that changes the document returns the ops that reproduce the change on a mirror
  * (another window holding the same document): apply them to the mirror's previous state.
  */
-import { applyDocOps, estimateDocOpsBytes, type DocOp, type DocPath } from './doc-ops';
+import { applyDocOps, estimateDocOpsBytes, jsonEqual, type DocOp, type DocPath } from './doc-ops';
 
 export type DocProblem = { path: string; message: string };
 /** Checks a whole document: null when valid, else its problems. */
@@ -265,10 +265,13 @@ export function redoDoc(h: DocHistory): DocOp[] | null {
 /**
  * Take over an outside change: `next` (owned, immutable: e.g. a freshly parsed file) replaces the
  * whole document as one step, merged with the previous step when that was a takeover too.
- * Refused while a transaction is open (the editor's version wins then, decision 0029 §2).
+ * Refused while a transaction is open (the editor's version wins then, decision 0029 §2). A
+ * `next` equal to the document is no step (`ops` = []).
  */
 export function takeoverDoc(h: DocHistory, next: unknown, label = TAKEOVER_LABEL): DocEditResult {
   if (h.tx) return busy('a transaction is open');
+  // G-R1 F8: an echo of the document (a watcher read racing a save) is no step
+  if (jsonEqual(h.doc, next)) return { ok: true, ops: [] };
   const ops: DocOp[] = [{ op: 'set', path: [], value: next }];
   const r = applyCheckedDocOps(h.doc, ops, h.check, true);
   if (!r.ok) return r;

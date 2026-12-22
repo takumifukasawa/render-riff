@@ -130,7 +130,9 @@ export type StackEdit = { label: string; ops: StackOp[] };
 export type StackOp =
   | { op: 'set'; path: (string | number)[]; value: unknown }
   | { op: 'insert'; path: (string | number)[]; index?: number; value: unknown }
-  | { op: 'remove'; path: (string | number)[] };
+  | { op: 'remove'; path: (string | number)[] }
+  /** G-R1 F7: a precondition (the value at `path` equals `value`; no `value`: absent). */
+  | { op: 'test'; path: (string | number)[]; value?: unknown };
 
 // ---------------------------------------------------------------------------------- the model
 
@@ -388,9 +390,11 @@ export function createStackOps(modules: readonly StackModuleInfo[]): StackOps {
     const to = Math.min(Math.max(toIndex, lo), doc[stage].length - 1);
     if (to === f.index) return null;
     // `insert` index is a position in the array AFTER the remove: it is the final index.
+    // G-R1 F7: the insert is the editor's copy, so the module must still be that copy.
     return {
       label: `Move ${id}`,
       ops: [
+        { op: 'test', path: [stage, id], value: copyModule(f.m) },
         { op: 'remove', path: [stage, id] },
         { op: 'insert', path: [stage], index: to, value: copyModule(f.m) },
       ],
@@ -411,10 +415,14 @@ export function createStackOps(modules: readonly StackModuleInfo[]): StackOps {
   const setParam: StackOps['setParam'] = (doc, stage, id, name, value) => {
     const f = find(doc, stage, id);
     if (!f) return null;
-    // doc-ops creates no intermediate keys: a module without `params` needs the whole object.
+    // doc-ops creates no intermediate keys: a module without `params` needs the whole object,
+    // set only while it still has none (G-R1 F7: else another value set meanwhile is lost).
     const ops: StackOp[] =
       f.m.params === undefined
-        ? [{ op: 'set', path: [stage, id, 'params'], value: { [name]: value } }]
+        ? [
+            { op: 'test', path: [stage, id, 'params'] },
+            { op: 'set', path: [stage, id, 'params'], value: { [name]: value } },
+          ]
         : [{ op: 'set', path: [stage, id, 'params', name], value }];
     return { label: `Set ${id}.${name}`, ops };
   };

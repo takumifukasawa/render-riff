@@ -12,6 +12,9 @@
  *   refuse it). An array item addressed by id must keep that id.
  * - `insert {path, index?, value}` inserts into the array at `path` (default: appended).
  * - `remove {path}` removes an array item or an object key: the only delete.
+ * - `test {path, value?}` changes nothing: the batch fails unless the value at `path` is
+ *   deep-equal to `value` (without `value`: unless `path` does not resolve). A precondition for
+ *   ops built from a copy that may be stale (G-R1 F7). Not in the normalized ops / inverse.
  *
  * Pure and immutable: the input document is never changed; the result shares every untouched
  * subtree with it (`===`). Documents must be treated as immutable by everyone holding them.
@@ -24,7 +27,8 @@ export type DocPath = readonly (string | number)[];
 export type DocOp =
   | { op: 'set'; path: DocPath; value: unknown }
   | { op: 'insert'; path: DocPath; index?: number; value: unknown }
-  | { op: 'remove'; path: DocPath };
+  | { op: 'remove'; path: DocPath }
+  | { op: 'test'; path: DocPath; value?: unknown };
 
 /** Why op `opIndex` did not apply; `path` is the prefix of the op's path that failed. */
 export type DocOpError = { opIndex: number; path: DocPath; message: string };
@@ -132,7 +136,44 @@ function duplicateId(arr: readonly unknown[], value: unknown, except: number): s
   return undefined;
 }
 
-type Applied = { doc: unknown; inverse: DocOp[]; op: DocOp } | Fail;
+type Applied = { doc: unknown; inverse: DocOp[]; op: DocOp | null } | Fail;
+
+/** Structural equality of two JSON values (objects by own keys, order ignored). */
+export function jsonEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    const bb = b as unknown[];
+    return a.length === bb.length && a.every((v, i) => jsonEqual(v, bb[i]));
+  }
+  const ao = a as Obj;
+  const bo = b as Obj;
+  const ak = Object.keys(ao);
+  if (ak.length !== Object.keys(bo).length) return false;
+  return ak.every((k) => hasOwn(bo, k) && jsonEqual(ao[k], bo[k]));
+}
+
+/** `test {path, value?}`: the document unchanged, or why the precondition fails. */
+function testOne(doc: unknown, op: { path: DocPath; value?: unknown }): Applied {
+  let node: unknown = doc;
+  let found = true;
+  for (const seg of op.path) {
+    const r = resolveSegment(node, seg, false);
+    if ('message' in r) {
+      found = false;
+      break;
+    }
+    node = (node as Obj)[r.key as string];
+  }
+  if (op.value === undefined)
+    return found
+      ? { path: op.path, message: 'test: the path exists' }
+      : { doc, inverse: [], op: null };
+  if (!found || !jsonEqual(node, op.value))
+    return { path: op.path, message: 'test: the value at the path differs (the document changed)' };
+  return { doc, inverse: [], op: null };
+}
 
 function applyOne(doc: unknown, op: DocOp, trusted: boolean): Applied {
   if (typeof op !== 'object' || op === null || !Array.isArray(op.path))
@@ -143,6 +184,7 @@ function applyOne(doc: unknown, op: DocOp, trusted: boolean): Applied {
     if (typeof s !== 'string' && typeof s !== 'number')
       return { path: path.slice(0, i + 1), message: 'a path segment must be a string or number' };
   }
+  if (op.op === 'test') return testOne(doc, op);
   if (op.op !== 'set' && op.op !== 'insert' && op.op !== 'remove')
     return { path, message: `unknown op ${JSON.stringify((op as { op: unknown }).op)}` };
 
@@ -265,7 +307,7 @@ export function applyDocOps(
       return { ok: false, error: { opIndex: i, path: r.path, message: r.message } };
     cur = r.doc;
     inverses.push(r.inverse);
-    normalized.push(r.op);
+    if (r.op) normalized.push(r.op);
   }
   const inverse: DocOp[] = [];
   for (let i = inverses.length - 1; i >= 0; i--) inverse.push(...inverses[i]!);
@@ -295,6 +337,6 @@ export function estimateJsonBytes(v: unknown): number {
 export function estimateDocOpsBytes(ops: readonly DocOp[]): number {
   let n = 0;
   for (const op of ops)
-    n += 32 + 8 * op.path.length + (op.op === 'remove' ? 0 : estimateJsonBytes(op.value));
+    n += 32 + 8 * op.path.length + ('value' in op ? estimateJsonBytes(op.value) : 0);
   return n;
 }

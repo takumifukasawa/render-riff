@@ -11,7 +11,7 @@
  * - `expr` is a GLSL float expression over `particle.<member>`, the `particle.*` names of
  *   {@link PARAM_BINDS}, `time` and `deltaTime`. It is compiled with the custom module compiler
  *   (`compileVfxModule`, G0c) as a one-line module file ({@link exprModuleSource}) under the
- *   compile id `xp_<module id>_<param>`, whose `vm_xp_<module id>_<param>_module` writes the value;
+ *   compile id `xp_<module id>_<param>` (`exprCompileId`), whose `vm_xp_<module id>_<param>_module` writes the value;
  *   codegen wraps it as `xp_<module id>_<param>(&pt, &ctx)` and passes that call as the argument.
  * - The attributes an expression or a bind reads (`particle.<member>`) join the module's reads,
  *   so they go through the same attribute validation as the module's own declaration.
@@ -84,8 +84,15 @@ export const PARAM_BINDS: Readonly<Record<string, BindDef>> = {
   deltaTime: { doc: 'Frame step (s).', wgsl: 'lane.dt', glsl: 'deltaTime', reads: [] },
 };
 
-/** The compile id (and WGSL prefix) of the expression of `<module id>.<param>`. */
-export const exprCompileId = (moduleId: string, param: string): string => `xp_${moduleId}_${param}`;
+/**
+ * The compile id (and WGSL prefix) of the expression of `<module id>.<param>`: `xp_<module>_<param>`
+ * when neither has a `_` (exactly two `_`), else `xp_<module length>_<module>_<param>` (G-R1 F9:
+ * module `a_b` param `c` and module `a` param `b_c` no longer share one id).
+ */
+export const exprCompileId = (moduleId: string, param: string): string =>
+  moduleId.includes('_') || param.includes('_')
+    ? `xp_${moduleId.length}_${moduleId}_${param}`
+    : `xp_${moduleId}_${param}`;
 
 /** The key of an expression's compile result in `CustomModules` (no stack entry id has a dot). */
 export const exprKey = (moduleId: string, param: string): string => `${moduleId}.${param}`;

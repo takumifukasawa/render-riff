@@ -284,6 +284,18 @@ describe('doc history: caps', () => {
 });
 
 describe('doc history: outside-change takeover', () => {
+  it('G-R1 F8: a takeover equal to the document is no undo step (redo kept)', () => {
+    const h = createDocHistory({ doc: base() });
+    applyDoc(h, [{ op: 'set', path: ['n'], value: 1 }]);
+    undoDoc(h);
+    const before = h.doc;
+    const r = takeoverDoc(h, JSON.parse(JSON.stringify(base())));
+    expect(r).toEqual({ ok: true, ops: [] });
+    expect(h.doc).toBe(before);
+    expect(h.undo).toHaveLength(0);
+    expect(h.redo).toHaveLength(1);
+  });
+
   it('is one undo step holding a whole-document replacement', () => {
     const start = base();
     const h = createDocHistory({ doc: start, check: sorted });

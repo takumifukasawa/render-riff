@@ -121,28 +121,49 @@ function whenLaneLive(
 /**
  * G1c: effect `effectId` changed (its file, or a `vfx.*` edit): `def` is from now on the
  * definition its lanes run (with its compiled custom module files, G2a); every running lane of
- * it is rebuilt (`rebuildLaneVfxLayer`) whatever the built-in holds. Resolves per lane once it runs the
- * new definition (`applied`), or after `waitMs` while it is still waiting for a frame (`staged`).
+ * it is rebuilt (`rebuildLaneVfxLayer`) whatever the built-in holds. Resolves per lane once the
+ * build is known: `applied`, `failed`, `stale`, or `staged` (built, waiting for a frame:
+ * `whenEffectLanesLive` waits for it; G-R1 F6: never here, so an edit queue does not stall).
+ * G-R1 F5: `def` becomes the definition new lanes start from only when no lane failed to build it.
  */
 export async function rebuildEffectLanes(
   effectId: string,
   def: EffectDef,
-  waitMs = 5000,
   modules: CustomModules = new Map(),
 ): Promise<VfxLaneRebuild[]> {
-  effects.set(effectId, { def, modules });
-  for (const f of effectListeners) f(effectId); // a scene lane may wait for this effect
-  if (!layer) return [];
+  const target = layer;
+  const out = target
+    ? await Promise.all(
+        lanesOfEffectVfxLayer(target, effectId).map(async (id): Promise<VfxLaneRebuild> => {
+          const r = await rebuildLaneVfxLayer(target, id, def, { modules });
+          if (r.status === 'failed')
+            return { lane: id, revision: r.revision, status: 'failed', errors: r.errors };
+          if (r.status === 'stale') return { lane: id, revision: r.revision, status: 'stale' };
+          return { lane: id, revision: r.revision, status: r.status };
+        }),
+      )
+    : [];
+  if (out.every((r) => r.status !== 'failed')) {
+    effects.set(effectId, { def, modules });
+    for (const f of effectListeners) f(effectId); // a scene lane may wait for this effect
+  }
+  return out;
+}
+
+/**
+ * G-R1 F6: the `staged` lanes of a rebuild once they run it (`applied`), or after `waitMs` while
+ * still waiting for a frame (`staged`). Other lanes are answered as they are.
+ */
+export function whenEffectLanesLive(
+  lanes: readonly VfxLaneRebuild[],
+  waitMs = 5000,
+): Promise<VfxLaneRebuild[]> {
   const target = layer;
   return Promise.all(
-    lanesOfEffectVfxLayer(target, effectId).map(async (id): Promise<VfxLaneRebuild> => {
-      const r = await rebuildLaneVfxLayer(target, id, def, { modules });
-      if (r.status === 'failed')
-        return { lane: id, revision: r.revision, status: 'failed', errors: r.errors };
-      if (r.status === 'stale') return { lane: id, revision: r.revision, status: 'stale' };
-      if (r.status === 'applied') return { lane: id, revision: r.revision, status: 'applied' };
-      const live = await whenLaneLive(target, id, r.revision, waitMs);
-      return { lane: id, revision: r.revision, status: live ? 'applied' : 'staged' };
+    lanes.map(async (r): Promise<VfxLaneRebuild> => {
+      if (r.status !== 'staged' || !target) return r;
+      const live = await whenLaneLive(target, r.lane, r.revision, waitMs);
+      return { lane: r.lane, revision: r.revision, status: live ? 'applied' : 'staged' };
     }),
   );
 }

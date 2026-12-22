@@ -8,7 +8,7 @@ import { VFX_EFFECTS_DIR, type VfxBinding } from '@render-riff/vfx';
 import type { TimelineFileEntry } from '../../../../shared/timeline-files';
 import type { SketchApi } from '../../../../shared/preload-api';
 import { DEFAULT_MIDI_TARGETS } from '../../midi/targets';
-import { effectLaneIds, rebuildEffectLanes } from './active-layer';
+import { effectLaneIds, rebuildEffectLanes, whenEffectLanesLive } from './active-layer';
 import { effectModulesLoader } from './module-files';
 import { createVfxDocs, vfxFileChanged, type VfxDocs } from './vfx-docs';
 
@@ -39,7 +39,8 @@ export function bootVfxDocs(
   if (docs || !sketch) return docs;
   const self = createVfxDocs({
     sketch,
-    rebuild: (id, def, modules) => rebuildEffectLanes(id, def, undefined, modules),
+    rebuild: (id, def, modules) => rebuildEffectLanes(id, def, modules),
+    whenLive: (lanes) => whenEffectLanesLive(lanes),
     loadModules: effectModulesLoader(sketch.load.bind(sketch)),
     lanesOf: effectLaneIds,
     bindings: () => vfxBindingsOf(DEFAULT_MIDI_TARGETS, timelines()),

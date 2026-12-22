@@ -7,7 +7,7 @@ import { loadCustomModules, type CustomModuleInput } from './custom-module';
 import { checkEffectDoc } from './effect-api';
 import { POINT_CLOUD } from './effects/point-cloud';
 import { laneParamSchema } from './lane-params';
-import { exprModuleSource, paramExpressions } from './param-expr';
+import { exprCompileId, exprModuleSource, paramExpressions } from './param-expr';
 import { validateEffect, type EffectDef, type EffectModule } from './schema';
 
 const sc = loadShaderCompiler();
@@ -154,5 +154,21 @@ describe('G2b param bindings', () => {
     expect(two.ok ? [] : two.errors).toEqual([
       'update.grow.size: expected exactly one of {bind} or {expr}',
     ]);
+  });
+});
+
+describe('G-R1 F9: expression compile ids', () => {
+  it('are distinct for distinct (module, param) pairs, ids with `_` included', () => {
+    expect(exprCompileId('a_b', 'c')).not.toBe(exprCompileId('a', 'b_c'));
+    expect(exprCompileId('grow', 'size')).toBe('xp_grow_size'); // no `_`: the short form
+    const parts = ['a', 'b', 'a_b', 'b_c', 'c', 'a_b_c', 'x1', 'x_1', '_c', 'a_'];
+    const seen = new Map<string, string>();
+    for (const m of parts)
+      for (const p of parts) {
+        const id = exprCompileId(m, p);
+        expect(id).toMatch(/^[A-Za-z][A-Za-z0-9_]*$/);
+        expect(seen.get(id) ?? `${m}.${p}`).toBe(`${m}.${p}`);
+        seen.set(id, `${m}.${p}`);
+      }
   });
 });

@@ -113,13 +113,18 @@ function setup(opts: { holdApply?: boolean; bad?: boolean } = {}) {
       },
     } as VfxCallReply);
   };
-  const s = createVfxStackStore({
-    call,
-    send: (c) => {
-      sent.push(c);
-      return true;
+  let up = true;
+  const s = createVfxStackStore(
+    {
+      call,
+      send: (c) => {
+        if (!up) return false;
+        sent.push(c);
+        return true;
+      },
     },
-  });
+    'w1',
+  );
   let shown = true;
   const shownCbs = new Set<() => void>();
   const linkCbs = new Set<(up: boolean) => void>();
@@ -151,8 +156,9 @@ function setup(opts: { holdApply?: boolean; bad?: boolean } = {}) {
       shown = v;
       for (const cb of [...shownCbs]) cb();
     },
-    link: (up: boolean) => {
-      for (const cb of [...linkCbs]) cb(up);
+    link: (next: boolean) => {
+      up = next;
+      for (const cb of [...linkCbs]) cb(next);
     },
     changed: (name: string) => {
       for (const cb of [...changedCbs]) cb({ name, rev: 2 });
@@ -297,7 +303,39 @@ describe('vfx stack store: applies', () => {
   });
 });
 
+const endOf = (param: string) => ({
+  type: 'vfx.previewEnd',
+  name: 'fx',
+  restore: true,
+  client: 'w1',
+  module: 'drag',
+  param,
+});
+
 describe('vfx stack store: drag preview', () => {
+  it('G-R1 F10: a link that drops and comes back during a drag restores the previewed lanes', async () => {
+    const t = setup();
+    const s = await ready(t);
+    beginVfxDrag(s, 'update', 'drag', 'k');
+    dragVfx(s, 2);
+    t.link(false); // the restore cannot be sent now
+    expect(t.sent.some((c) => c.type === 'vfx.previewEnd')).toBe(false);
+    t.link(true);
+    expect(t.sent.at(-1)).toEqual(endOf('k'));
+    await flush();
+    expect(s.drag).toBeNull();
+    expect(t.sent.filter((c) => c.type === 'vfx.previewEnd')).toHaveLength(1);
+  });
+
+  it('G-R1 F10: a new link during a drag restores at once', async () => {
+    const t = setup();
+    const s = await ready(t);
+    beginVfxDrag(s, 'update', 'drag', 'k');
+    dragVfx(s, 2);
+    t.link(true);
+    expect(t.sent.at(-1)).toEqual(endOf('k'));
+  });
+
   it('no apply during a drag and exactly one on release', async () => {
     const t = setup();
     const s = await ready(t);
@@ -308,9 +346,9 @@ describe('vfx stack store: drag preview', () => {
     await flush();
     expect(t.calls.filter((c) => c.method === 'apply')).toHaveLength(0);
     expect(t.sent).toEqual([
-      { type: 'vfx.preview', name: 'fx', module: 'drag', param: 'k', value: 0.6 },
-      { type: 'vfx.preview', name: 'fx', module: 'drag', param: 'k', value: 0.7 },
-      { type: 'vfx.preview', name: 'fx', module: 'drag', param: 'k', value: 0.75 },
+      { type: 'vfx.preview', name: 'fx', module: 'drag', param: 'k', value: 0.6, client: 'w1' },
+      { type: 'vfx.preview', name: 'fx', module: 'drag', param: 'k', value: 0.7, client: 'w1' },
+      { type: 'vfx.preview', name: 'fx', module: 'drag', param: 'k', value: 0.75, client: 'w1' },
     ]);
     expect(shownParamValue(s, 'update', 'drag', 'k')).toBe(0.75);
     await endVfxDrag(s);
@@ -320,7 +358,8 @@ describe('vfx stack store: drag preview', () => {
       name: 'fx',
       ops: [{ op: 'set', path: ['update', 'drag', 'params', 'k'], value: 0.75 }],
     });
-    expect(t.sent.some((c) => c.type === 'vfx.previewEnd')).toBe(false);
+    // G-R1 F2: the apply that ended the drag forgets this drag's kept values (no restore)
+    expect(t.sent.at(-1)).toEqual({ ...endOf('k'), restore: false });
   });
 
   it('released at the file value: no apply, previewEnd restore', async () => {
@@ -331,7 +370,7 @@ describe('vfx stack store: drag preview', () => {
     dragVfx(s, 0.5);
     await endVfxDrag(s);
     expect(t.calls.filter((c) => c.method === 'apply')).toHaveLength(0);
-    expect(t.sent.at(-1)).toEqual({ type: 'vfx.previewEnd', name: 'fx', restore: true });
+    expect(t.sent.at(-1)).toEqual(endOf('k'));
     expect(s.state.held).toEqual({});
   });
 
@@ -343,7 +382,7 @@ describe('vfx stack store: drag preview', () => {
     cancelVfxDrag(s);
     await flush();
     expect(t.calls.filter((c) => c.method === 'apply')).toHaveLength(0);
-    expect(t.sent.at(-1)).toEqual({ type: 'vfx.previewEnd', name: 'fx', restore: true });
+    expect(t.sent.at(-1)).toEqual(endOf('k'));
     expect(shownParamValue(s, 'update', 'drag', 'k')).toBe(0.5);
   });
 

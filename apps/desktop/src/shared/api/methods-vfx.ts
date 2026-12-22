@@ -13,11 +13,15 @@ export const VFX_APPLY_MAX_LABEL = 200;
 /** How long main waits for `vfx.apply` / `create` (the lanes' pipelines are built async). */
 export const VFX_APPLY_TIMEOUT_MS = 20_000;
 
-/** One generic document op (doc-ops: set / insert / remove; a string segment is a module id). */
+/**
+ * One generic document op (doc-ops: set / insert / remove, test = a precondition; a string segment
+ * is a module id).
+ */
 export type VfxApiOp =
   | { op: 'set'; path: (string | number)[]; value: unknown }
   | { op: 'insert'; path: (string | number)[]; index?: number; value: unknown }
-  | { op: 'remove'; path: (string | number)[] };
+  | { op: 'remove'; path: (string | number)[] }
+  | { op: 'test'; path: (string | number)[]; value?: unknown };
 
 export type VfxListEntry = {
   name: string;
@@ -116,10 +120,13 @@ const OPS = {
     type: 'object',
     required: ['op', 'path'],
     properties: {
-      op: { enum: ['set', 'insert', 'remove'] },
+      op: { enum: ['set', 'insert', 'remove', 'test'] },
       path: { type: 'array', minItems: 1, items: { type: ['string', 'integer'] } },
       index: { type: 'integer', minimum: 0, description: 'insert only (default: append).' },
-      value: { description: 'set / insert only.' },
+      value: {
+        description:
+          'set / insert; test: the value the path must hold (absent: the path must not exist).',
+      },
     },
     additionalProperties: false,
   },
@@ -263,7 +270,7 @@ export const VFX_API_METHODS: readonly ApiMethodSpec[] = [
     name: 'vfx.apply',
     target: 'output',
     summary:
-      "Edit an effect with generic ops as ONE undo step: set {path, value} / insert {path, index?, value} / remove {path}. A path starts at the file root (vfx.get shows it); a string segment addresses a module by its id (e.g. ['update', 'drag', 'params', 'k']), a number by index. An op that does not apply is refused (invalid + data.path ['ops', i]). The result is checked at once as the lanes load the file (module catalogue, stack rules, param ranges, codegen): a failure answers {status: failed, stage: validate, errors} and nothing is applied. Else the file is written and every lane running the effect is rebuilt off the frame path (pipelines async; particles are kept when capacity / render kind / strips match); the answer waits for that: status applied (every lane runs it; revision = the newest lane revision), staged (built, not swapped in yet), stored (no entity runs it), failed + stage build (a kernel or pipeline failed: errors with kernel line:col; the file holds the edit, the lanes keep the previous look). warnings = timeline / MIDI bindings that name a param the effect no longer has (a module removed or renamed). While the app runs use vfx.apply, not direct file writes (a file written from outside is picked up too: the lanes are rebuilt the same way).",
+      "Edit an effect with generic ops as ONE undo step: set {path, value} / insert {path, index?, value} / remove {path} / test {path, value?} (changes nothing; the call is refused unless the value at path deep-equals value, or, without value, unless path does not exist: put it first when the ops come from a copy that may be stale). A path starts at the file root (vfx.get shows it); a string segment addresses a module by its id (e.g. ['update', 'drag', 'params', 'k']), a number by index. An op that does not apply is refused (invalid + data.path ['ops', i]). The result is checked at once as the lanes load the file (module catalogue, stack rules, param ranges, codegen): a failure answers {status: failed, stage: validate, errors} and nothing is applied. Else the file is written and every lane running the effect is rebuilt off the frame path (pipelines async; particles are kept when capacity / render kind / strips match); the answer waits for that: status applied (every lane runs it; revision = the newest lane revision), staged (built, not swapped in yet), stored (no entity runs it), failed + stage build (a kernel or pipeline failed: errors with kernel line:col; the file holds the edit, the lanes keep the previous look). warnings = timeline / MIDI bindings that name a param the effect no longer has (a module removed or renamed). While the app runs use vfx.apply, not direct file writes (a file written from outside is picked up too: the lanes are rebuilt the same way).",
     params: {
       type: 'object',
       required: ['name', 'ops'],

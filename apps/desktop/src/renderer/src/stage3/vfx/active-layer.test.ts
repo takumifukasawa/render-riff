@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  effectDefForLane,
   effectLaneIds,
   rebuildEffectLanes,
+  whenEffectLanesLive,
   resetActiveVfxLayer,
   setActiveVfxLayer,
 } from './active-layer';
@@ -50,14 +52,56 @@ describe('G1c rebuildEffectLanes', () => {
     defs.length = 0;
     expect(effectLaneIds('sparks')).toEqual(['sparks']);
     const def = { ...effectTemplate('sparks'), capacity: 1000 };
-    const r = await rebuildEffectLanes('sparks', def);
+    const r = await whenEffectLanesLive(await rebuildEffectLanes('sparks', def));
     expect(r).toEqual([{ lane: 'sparks', revision: rev, status: 'applied' }]);
     expect(defs.at(-1)![1].capacity).toBe(1000);
     const f = await rebuildEffectLanes('sparks', { ...def, capacity: 7 });
     expect(f).toEqual([
       { lane: 'sparks', revision: rev, status: 'failed', errors: ['post: 1:1 x'] },
     ]);
-    const slow = await rebuildEffectLanes('sparks', def, 0);
+    const slow = await whenEffectLanesLive(await rebuildEffectLanes('sparks', def), 0);
     expect(slow[0]!.status).toBe('staged');
+  });
+});
+
+describe('G-R1 review fixes', () => {
+  it('F5: a definition whose lane build fails is not the one new lanes start from', async () => {
+    let rev = 0;
+    const layer = {
+      ids: ['mine'],
+      live: new Map(),
+      rebuild: async (_id: string, def: EffectDef) =>
+        def.capacity === 7
+          ? { revision: ++rev, status: 'failed', errors: ['x'] }
+          : { revision: ++rev, status: 'applied' },
+    } as unknown as AppVfxLayer;
+    setActiveVfxLayer(layer);
+    const good = { ...effectTemplate('mine'), capacity: 1000 };
+    await rebuildEffectLanes('mine', good);
+    expect(effectDefForLane('mine')).toBe(good);
+    await rebuildEffectLanes('mine', { ...good, capacity: 7 });
+    expect(effectDefForLane('mine')).toBe(good);
+  });
+
+  it('F6: a staged lane is answered at once; whenEffectLanesLive waits for it outside', async () => {
+    const live = new Map<string, number>();
+    let rev = 0;
+    const layer = {
+      ids: ['sparks'],
+      live,
+      rebuild: async () => ({ revision: ++rev, status: 'staged', kept: true, reason: null }),
+    } as unknown as AppVfxLayer;
+    setActiveVfxLayer(layer);
+    const t0 = Date.now();
+    const r = await rebuildEffectLanes('sparks', effectTemplate('sparks'));
+    expect(r).toEqual([{ lane: 'sparks', revision: 1, status: 'staged' }]);
+    expect(Date.now() - t0).toBeLessThan(1000);
+    setTimeout(() => live.set('sparks', 1), 30);
+    expect(await whenEffectLanesLive(r, 2000)).toEqual([
+      { lane: 'sparks', revision: 1, status: 'applied' },
+    ]);
+    expect(
+      await whenEffectLanesLive([{ lane: 'sparks', revision: 5, status: 'staged' }], 0),
+    ).toEqual([{ lane: 'sparks', revision: 5, status: 'staged' }]);
   });
 });

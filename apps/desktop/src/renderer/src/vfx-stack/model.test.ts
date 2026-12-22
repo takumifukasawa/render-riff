@@ -328,14 +328,14 @@ describe('operations: 1 operation = 1 apply, and undo restores the document', ()
 
   it('a reorder is remove + insert in the same apply, never a set of the array', () => {
     const e = ops.moveDown(doc(), 'update', 'drag')!;
-    expect(e.ops.map((o) => o.op)).toEqual(['remove', 'insert']);
+    expect(e.ops.map((o) => o.op)).toEqual(['test', 'remove', 'insert']);
     expect(e.ops.every((o) => o.path.length <= 2 && o.path[0] === 'update')).toBe(true);
   });
 
   it('ops do not share objects with the document', () => {
     const d = doc();
     const e = ops.moveModule(d, 'update', 'drag', 1)!;
-    const ins = e.ops[1] as { value: object };
+    const ins = e.ops[2] as { value: object };
     expect(ins.value).not.toBe(d.update[0]);
   });
 
@@ -343,6 +343,7 @@ describe('operations: 1 operation = 1 apply, and undo restores the document', ()
     const d = doc();
     const e = ops.setParam(d, 'initialize', 'life', 'seconds', 4)!;
     expect(e.ops).toEqual([
+      { op: 'test', path: ['initialize', 'life', 'params'] },
       { op: 'set', path: ['initialize', 'life', 'params'], value: { seconds: 4 } },
     ]);
     expect(run(d, e).doc).toMatchObject({ initialize: [{}, { params: { seconds: 4 } }, {}] });
@@ -357,6 +358,32 @@ describe('operations: 1 operation = 1 apply, and undo restores the document', ()
     expect(e2.ops).toEqual([
       { op: 'set', path: ['initialize', 'pos', 'params', 'radius'], value: 5 },
     ]);
+  });
+
+  it('G-R1 F7: two params of a fresh module changed from one stale copy: the second apply fails, the first value stays', () => {
+    const d = doc(); // the editor's copy: `life` has no params yet
+    const h = run(d, ops.setParam(d, 'initialize', 'life', 'seconds', 4));
+    // the second change is built before the editor refetched the document
+    const second = applyDoc(h, ops.setParam(d, 'initialize', 'life', 'jitter', 9)!.ops as DocOp[]);
+    expect(second.ok).toBe(false);
+    expect((h.doc as StackDoc).initialize[1]!.params).toEqual({ seconds: 4 });
+    // from the refetched document it applies and keeps both
+    const fresh = h.doc as StackDoc;
+    const again = applyDoc(
+      h,
+      ops.setParam(fresh, 'initialize', 'life', 'jitter', 9)!.ops as DocOp[],
+    );
+    expect(again.ok).toBe(true);
+    expect((h.doc as StackDoc).initialize[1]!.params).toEqual({ seconds: 4, jitter: 9 });
+  });
+
+  it('G-R1 F7: a move built from a copy older than the module fails instead of undoing a change', () => {
+    const d = doc();
+    const h = createDocHistory({ doc: structuredClone(d) });
+    applyDoc(h, [{ op: 'set', path: ['update', 'drag', 'params', 'coefficient'], value: 7 }]);
+    const move = applyDoc(h, ops.moveModule(d, 'update', 'drag', 1)!.ops as DocOp[]);
+    expect(move.ok).toBe(false);
+    expect((h.doc as StackDoc).update[0]!.params!['coefficient']).toBe(7);
   });
 
   it('refuses what the row does not allow (null, no ops)', () => {
