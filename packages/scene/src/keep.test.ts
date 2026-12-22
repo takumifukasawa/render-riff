@@ -95,6 +95,37 @@ describe('keptOps', () => {
     expect(r.ops).toEqual([{ op: 'set', id: 'b', path: ['components', 'c-1', 'data', 'enabled'] }]);
   });
 
+  it('VI2: a VFX override made or reverted in Play: its objects come and go with it', () => {
+    const lane = (data: object): Scene =>
+      scene(
+        testEntity({
+          id: 'p',
+          name: 'p',
+          parent: null,
+          role: 'particles',
+          data: { lane: 'fx', ...data },
+          components: [],
+        }),
+      );
+    const at = (...keys: string[]) => ({
+      id: 'p',
+      path: rolePathOf('particles', 'params', ...keys),
+    });
+    const keep = (from: Scene, to: Scene, ...marks: ReturnType<typeof at>[]) => {
+      const r = keptOps(from, to, marks);
+      expect(r.skipped).toEqual([]);
+      return r.ops.reduce((s, op) => applySceneOp(s, op).scene, from);
+    };
+    const none = lane({});
+    const r = lane({ params: { color: { r: 4 } } });
+    const rg = lane({ params: { color: { r: 4, g: 1 } } });
+    // the unmarked g is not kept; both marked: the second joins the object the first one made
+    expect(keep(none, rg, at('color', 'r'))).toEqual(r);
+    expect(keep(none, rg, at('color', 'r'), at('color', 'g'))).toEqual(rg);
+    expect(keep(r, none, at('color', 'r'))).toEqual(none);
+    expect(keep(rg, none, at('color', 'g'))).toEqual(r);
+  });
+
   it('skips entities and components that are not in the authored scene', () => {
     const played = scene(mesh('a', 9), mesh('b'), mesh('new', 1));
     const r = keptOps(authored, played, [

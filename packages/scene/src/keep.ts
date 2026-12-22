@@ -7,6 +7,8 @@
  * any other the Play-time edit) and returns `set` ops against the authored scene; the editor
  * applies them as ONE undoable transaction. Marks that no longer apply (the entity or component
  * was added / removed in Play, the path is not in the authored scene) are skipped and reported.
+ * VI2: a mark inside a data object only one side has (a VFX override: `data.params.<module>.
+ * <param>`, whose containers come and go with it) writes / removes that object with the value.
  *
  * Plain data + functions.
  */
@@ -64,6 +66,33 @@ export function readEntityPath(e: Entity, path: ScenePath): { found: boolean; va
   return { found: true, value: cur };
 }
 
+/**
+ * The `set` that writes `value` at `path` of `to`: objects missing on the way are created with it
+ * (list items are not: a component the entity does not have is no container).
+ */
+function writeOp(to: Entity, id: string, path: ScenePath, value: unknown): SceneOp {
+  for (let n = 1; n < path.length; n++) {
+    if (readEntityPath(to, path.slice(0, n)).found) continue;
+    if (!isPlainObject(readEntityPath(to, path.slice(0, n - 1)).value)) break;
+    const nested = path.slice(n).reduceRight<unknown>((v, key) => ({ [key]: v }), value);
+    return { op: 'set', id, path: path.slice(0, n), value: nested };
+  }
+  return { op: 'set', id, path: [...path], value };
+}
+
+/** The `set` that removes `path` of `to`, with the objects it empties that `from` lacks too. */
+function removeOp(from: Entity, to: Entity, id: string, path: ScenePath): SceneOp {
+  let cut = [...path];
+  while (cut.length > 1) {
+    const parent = cut.slice(0, -1);
+    const box = readEntityPath(to, parent).value;
+    if (!isPlainObject(box) || Object.keys(box).length > 1) break;
+    if (readEntityPath(from, parent).found) break;
+    cut = parent;
+  }
+  return { op: 'set', id, path: cut };
+}
+
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 export type KeptOps = {
@@ -96,9 +125,9 @@ export function keptOps(
     const now = readEntityPath(from, m.path);
     const was = readEntityPath(to, m.path);
     if (now.found === was.found && (!now.found || same(now.value, was.value))) continue;
-    const op: SceneOp = now.found
-      ? { op: 'set', id: m.id, path: [...m.path], value: JSON.parse(JSON.stringify(now.value)) }
-      : { op: 'set', id: m.id, path: [...m.path] };
+    const op = now.found
+      ? writeOp(to, m.id, m.path, JSON.parse(JSON.stringify(now.value)))
+      : removeOp(from, to, m.id, m.path);
     try {
       cur = applySceneOp(cur, op, opts).scene;
       ops.push(op);
