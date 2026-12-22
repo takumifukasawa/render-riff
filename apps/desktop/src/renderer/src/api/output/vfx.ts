@@ -1,7 +1,8 @@
 /**
  * G1c: the output window's `vfx.*` handlers (catalogue: shared/api/methods-vfx.ts) over the
  * effect documents (`stage3/vfx/vfx-docs.ts`). Shape checks here; the effect checks, the writes
- * and the lane rebuilds in the documents.
+ * and the lane rebuilds in the documents. G3-1b: the editor's `vfx.call` runs the same functions
+ * (`runVfxCall`).
  */
 import {
   VFX_APPLY_MAX_LABEL,
@@ -12,7 +13,8 @@ import {
   type VfxListResult,
   type VfxStepApiResult,
 } from '../../../../shared/api/methods-vfx';
-import { createApiError } from '../../../../shared/api/protocol';
+import { createApiError, toApiErrorBody } from '../../../../shared/api/protocol';
+import type { VfxCallReply } from '../../host/protocol';
 import { BUILTIN_EFFECTS, vfxBlocksInfo, type VfxBlocksInfo } from '@render-riff/vfx';
 import type { DocOp } from '@render-riff/timeline';
 import { canRedoDoc, canUndoDoc } from '@render-riff/timeline';
@@ -182,22 +184,50 @@ export async function vfxCreate(
   return createVfxDoc(docs, name, from as string | undefined);
 }
 
+let blocksInfo: VfxBlocksInfo | null = null;
+
+/** The `vfx.*` methods by short name (`vfx.call` and the API handlers run the same functions). */
+const VFX_METHODS: Readonly<Record<string, (docs: VfxDocs, params: unknown) => Promise<unknown>>> =
+  {
+    list: (docs) => vfxList(docs),
+    get: vfxGet,
+    create: vfxCreate,
+    apply: vfxApply,
+    undo: vfxUndo,
+    redo: vfxRedo,
+    check: vfxCheck,
+    blocks: async () => (blocksInfo ??= vfxBlocksInfo()),
+  };
+
+/**
+ * G3-1b: the editor's `vfx.call` engine request: method `method` (`get`, `apply`, ...) with the
+ * API's params; never throws, an API error comes back as data (`{ok: false, error}`).
+ */
+export async function runVfxCall(
+  src: OutputVfxSources,
+  method: string,
+  params: unknown,
+): Promise<VfxCallReply> {
+  try {
+    const fn = Object.hasOwn(VFX_METHODS, method) ? VFX_METHODS[method] : undefined;
+    if (!fn)
+      throw bad(`unknown vfx method "${method}" (${Object.keys(VFX_METHODS).join(', ')})`, [
+        'method',
+      ]);
+    return { ok: true, result: (await fn(docsOf(src), params ?? {})) as never };
+  } catch (e) {
+    return { ok: false, error: toApiErrorBody(e) };
+  }
+}
+
 /** Registers `vfx.list / get / create / apply / undo / redo / check / blocks`. Returns unregister. */
 export function registerOutputVfxHandlers(
   api: ApiHandlerRegistry,
   src: OutputVfxSources,
 ): () => void {
-  let blocks: VfxBlocksInfo | null = null;
-  const offs = [
-    registerApiHandler(api, 'vfx.list', () => vfxList(docsOf(src))),
-    registerApiHandler(api, 'vfx.get', (p) => vfxGet(docsOf(src), p)),
-    registerApiHandler(api, 'vfx.create', (p) => vfxCreate(docsOf(src), p)),
-    registerApiHandler(api, 'vfx.apply', (p) => vfxApply(docsOf(src), p)),
-    registerApiHandler(api, 'vfx.undo', (p) => vfxUndo(docsOf(src), p)),
-    registerApiHandler(api, 'vfx.redo', (p) => vfxRedo(docsOf(src), p)),
-    registerApiHandler(api, 'vfx.check', (p) => vfxCheck(docsOf(src), p)),
-    registerApiHandler(api, 'vfx.blocks', () => (blocks ??= vfxBlocksInfo())),
-  ];
+  const offs = Object.entries(VFX_METHODS).map(([m, fn]) =>
+    registerApiHandler(api, `vfx.${m}`, (p) => fn(docsOf(src), p)),
+  );
   return () => {
     for (const off of offs) off();
   };

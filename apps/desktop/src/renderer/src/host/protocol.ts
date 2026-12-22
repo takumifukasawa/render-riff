@@ -33,7 +33,15 @@ import type { TimelineFileEntry } from '../../../shared/timeline-files';
 import type { ExportSettings } from '../../../shared/export/report';
 import type { ExportShaders } from '../../../shared/export/shader-table';
 import type { DocOp } from '@render-riff/timeline';
-import type { FreeParticlesStats } from '@render-riff/vfx';
+import type { FreeParticlesStats, VfxBlocksInfo } from '@render-riff/vfx';
+import type { ApiErrorBody } from '../../../shared/api/protocol';
+import type {
+  VfxApplyApiResult,
+  VfxCheckResult,
+  VfxGetResult,
+  VfxListResult,
+  VfxStepApiResult,
+} from '../../../shared/api/methods-vfx';
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import type { EngineStatus } from '../engine/status';
 import type { ApplySample } from '../live/apply-metrics';
@@ -91,6 +99,32 @@ export type Stage3Input =
       leave?: true;
     };
 
+/**
+ * G3-1b: the `vfx.*` API methods the editor calls over the engine port (`vfx.call`), with the
+ * same params and results as the external API (`shared/api/methods-vfx.ts`; the output answers
+ * both with the functions of `api/output/vfx.ts`).
+ */
+export type VfxCallMethods = {
+  list: { params: Record<string, never>; result: VfxListResult };
+  get: { params: { name: string }; result: VfxGetResult };
+  create: { params: { name: string; from?: string }; result: { name: string; effect: unknown } };
+  apply: { params: { name: string; ops: DocOp[]; label?: string }; result: VfxApplyApiResult };
+  undo: { params: { name: string }; result: VfxStepApiResult };
+  redo: { params: { name: string }; result: VfxStepApiResult };
+  check: { params: { name: string; ops: DocOp[] }; result: VfxCheckResult };
+  blocks: { params: Record<string, never>; result: VfxBlocksInfo };
+};
+export type VfxCallMethod = keyof VfxCallMethods;
+export type VfxCallRequest = {
+  [M in VfxCallMethod]: { method: M; params: VfxCallMethods[M]['params'] };
+}[VfxCallMethod];
+/**
+ * The reply of `vfx.call`: the method's result, or its API error (`code`, `message`, `data.path`)
+ * as data, since a rejected engine request carries only a message.
+ */
+export type VfxCallReply<M extends VfxCallMethod = VfxCallMethod> =
+  { ok: true; result: VfxCallMethods[M]['result'] } | { ok: false; error: ApiErrorBody };
+
 export type EngineCommand =
   /** Set a registry param (`<namespace>.<id>`), e.g. the HUD's lane Throttle / on-off. */
   | { type: 'param.set'; id: string; value: ParamValue }
@@ -108,6 +142,15 @@ export type EngineCommand =
   | { type: 'stage3.input'; input: Stage3Input }
   /** Field keys G / H. */
   | { type: 'field.action'; action: FieldAction }
+  /**
+   * G3-1b (VFX stack panel, number drag): write `value` to param `<module>.<param>` of every lane
+   * running effect `name` (a uniform write, no rebuild). Each lane's value before the first
+   * preview is kept until `vfx.previewEnd` or a finished change of the effect (`vfx.changed`).
+   * No lane = nothing is written.
+   */
+  | { type: 'vfx.preview'; name: string; module: string; param: string; value: number }
+  /** G3-1b: end the previews of effect `name`; `restore` writes the kept values back (Esc). */
+  | { type: 'vfx.previewEnd'; name: string; restore: boolean }
   /** Place the free-particles cloud again in front of the phone / free camera. */
   | { type: 'free.reanchor' }
   /**
@@ -290,6 +333,11 @@ export interface EngineRequests {
    * functions' default paths and bodies, the shipped effect files (`shared/export/report.ts`).
    */
   'export.settings': { req: Record<string, never>; res: ExportSettings };
+  /**
+   * G3-1b: one `vfx.*` API method (list / get / create / apply / undo / redo / check / blocks) on
+   * the output's effect documents, answered by the same functions as the external API.
+   */
+  'vfx.call': { req: VfxCallRequest; res: VfxCallReply };
   /** Respawn the shader compiler (after it gave up). */
   'compiler.restart': { req: Record<string, never>; res: { ok: true } };
   /**
@@ -678,6 +726,12 @@ export type EngineEvent =
    * (re)loads gets the running code back) and after the last-good restore.
    */
   | { type: 'sources.current'; sources: Record<string, string> }
+  /**
+   * G3-1b: effect `name` finished a change (apply / undo / redo / create / a file changed outside
+   * the app), after its lanes were rebuilt: `vfx.get` already has the new `build`. `rev` = the
+   * documents' change counter.
+   */
+  | { type: 'vfx.changed'; name: string; rev: number }
   /** The capture debug view is shown in the output window. */
   | { type: 'captureDebug.open'; open: boolean }
   /** SC01: the output's scene mirror lost the sequence (`seq` = its last batch): send a snapshot. */
