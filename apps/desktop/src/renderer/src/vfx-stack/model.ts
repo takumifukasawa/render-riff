@@ -473,10 +473,14 @@ const FILE_RE = /(?:^|[\s/])([A-Za-z0-9_.-]+\.glsl)(?::(\d+))?:\s?/;
  * Locate an error of `vfx.apply` / `vfx.check` / `vfx.get`. Shapes:
  * `<stage>.<id>.params.<param>: ...`, `<stage>.<id>.<param>[:<col>]: ...`, `<stage>.<id>: ...`
  * (also `<stage>.<id>: <file>.glsl:<line>: ...`), `<stage>[<i>]...: ...`, `<stage>: ...`,
- * `params: ...`, `<file>.glsl:<line>: ...`, `lane <id>: ...`. Anything else: only `message`.
+ * `params: ...`, `<file>.glsl:<line>: ...`, `lane <id>: ...`, each maybe after the effect file
+ * (`vfx/<name>.vfx.json: `). Anything else: only `message`.
  * `doc` resolves `<stage>[<i>]` to a module id and a file to its module entry.
  */
 export function locateVfxError(text: string, doc: StackDoc | null): LocatedVfxError {
+  // the output names the effect file first (`vfx/<name>.vfx.json: <error>`, G3-4b)
+  const effectFile = /^[^\s:]*\.vfx\.json:\s?/.exec(text);
+  if (effectFile) return { ...locateVfxError(text.slice(effectFile[0].length), doc), text };
   const out: LocatedVfxError = { message: text, text };
 
   const lane = /^lane ([^:\s]+):\s?(.*)$/s.exec(text);
