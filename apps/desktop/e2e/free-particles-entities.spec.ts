@@ -1,7 +1,8 @@
 // FU3: every `free-particles` entity is a stage-3 VFX lane of its own: two entities with their own
 // Transform, Throttle, seed and look draw as two clouds, an `acceleration()` apply reaches both
 // running lanes and reads `midi[]` there, `vfx.free-particles.*` moves the FIRST entity's params
-// (one value, listed once), and the scene's values survive a restart of the app.
+// (one value, listed once), and the scene's values survive a restart of the app and a lost GPU
+// device.
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -241,6 +242,23 @@ test('two free-particles entities: two clouds, one apply for both, midi[] in the
       // the applied function came back too, in both: at rest without MIDI
       await expect.poll(bothMove(page, 0), { timeout: 30_000 }).toEqual([true, true]);
       expectTwoClouds(await shot(again.client, 'again', 'RR_SHOT_AGAIN'), 'again');
+
+      // FU4: a lost GPU device: the lanes are made again with the scene's Throttle and look
+      const recovery = () =>
+        page.evaluate(() => window.__renderRiffTest!.graph.failure.stats().recovery);
+      const { count } = await recovery();
+      await page.evaluate(() => window.__renderRiffTest!.graph.failure.loseDevice());
+      await expect.poll(async () => (await recovery()).count, { timeout: 15_000 }).toBe(count + 1);
+      await expect
+        .poll(() => freeLanes(page), { timeout: 60_000 })
+        .toEqual([laneRow(FIRST, 0.8), laneRow(SECOND, 0.5)]);
+      expect((await recovery()).state).toBe('ok');
+      expect(await values(again.client)).toEqual([0.8, 0.5]);
+      const { params } = await again.client.result<ParamsListResult>('params.list', {});
+      const look = (id: string) => params.find((p) => p.id === id)?.value;
+      expect(look(`vfx.${FIRST}.out.opacity`)).toBeCloseTo(0.04);
+      expect([look(`vfx.${SECOND}.out.slowR`), look(`vfx.${SECOND}.out.slowG`)]).toEqual([0.5, 0]);
+      expectTwoClouds(await shot(again.client, 'recovered', 'RR_SHOT_RECOVERED'), 'recovered');
       expect(await again.app.hook.diagnostics()).toEqual([]);
     } finally {
       await again.app.close();

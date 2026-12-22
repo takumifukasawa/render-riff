@@ -157,3 +157,19 @@ Accepted by the orchestrator (2026-12-22): the built-in `Accelerate` at the fron
 - 2026-12-22 G3（スタックの UI）: 専用の VFX パネル（右の列、Inspector のタブ）でエフェクトファイルを編集する。値 / bind / 式は行の右端のボタン + Menu（inputs.md の Segmented の規則の例外。280 px の幅で値の欄を狭めないため）。パネルはファイルの値だけを編集し、live 値は点と書き戻しで見せる。ファイルの値を変えると live 値は全エンティティで新しい値になる。落選: Inspector に全部（共有ファイルを 1 エンティティの値と誤解させる）、独立の列（中央が 280 px 狭くなる）、常時の Segmented（値の欄が 3 割狭い）、`=` で式（手がかりが無い）、2 欄の live 値（欄が半分）。
 
 - 2026-12-22 G3 result（G3-0〜G3-8、計画 [g3-vfx-stack-ui.md](../plans/completed/g3-vfx-stack-ui.md)）: 作った物は、スタックの要素の `enabled`、出力側のエフェクトごとの直列化と `vfx.undo` / `vfx.redo`、エディターの VFX パネル（`renderer/src/vfx-stack/`。module の一覧・オン / オフ・追加・削除・並べ替え・param の値 / bind / 式・エラーの帯・パネル内のキー）、Inspector の Effect の Select と Edit effect と live の行、New custom module / Duplicate as / Open file。文書と履歴は出力ウィンドウに残し、エディターは 4 つの口だけで話す: `vfx.call`（API と同じ関数表を engine の要求で呼ぶ。エラーはデータで返す）、`vfx.changed`（変更が終わったら 1 回の通知）、`vfx.preview` / `vfx.previewEnd`（数値のドラッグを作り直し無しで全レーンに書き、Esc で戻す）、`vfx.live`（live 値。表示中だけ 2 Hz）。エディターは `@render-riff/vfx` を import しない。e2e は `apps/desktop/e2e/vfx-stack-ui.spec.ts`（境界は `docs/architecture.md` の「VFX stack panel」）。
+
+## Free particles as ordinary lanes (FU1-FU4, 2026-12-23)
+
+Plan: [free-particles-unify.md](../plans/active/free-particles-unify.md). Code: `docs/architecture.md`, Free-particles lane.
+
+**Chosen**: in stage 3 every `free-particles` entity is an ordinary VFX lane of effect `freeParticles`, with its own pool, Transform, Throttle and params saved in the scene. The stage-1 `Engine` keeps one lane for the stage-1 view and rests while stage 3 is open. `vfx.free-particles.throttle` / `.pointSize` / `.opacity` are second ids of the first entity's params (one value, no copy). The web player exports and plays the project's effect file.
+
+**Why an option rejected at G3 is taken now**: G3 rejected per-entity param values saved in the scene, because a copy of the effect would do instead ([g3-vfx-stack-ui.md](../plans/completed/g3-vfx-stack-ui.md)). It does not: copies were drawn on top of each other (the Transform moved no lane), a copy of `freeParticles` lost its look, and an edit of the original does not reach its copies. With entity overrides, lane Transforms and `OutputFreePoint` in place, the special stage-3 draw of the free particles was the only reason two such entities could not differ. This also ends, for stage 3, the special lane this decision rejected from the start ("Keeping free-particles as a special lane").
+
+**Rejected**:
+
+- A compatibility ParamSet `vfx.free-particles.*` that forwards its values to the entity: after a Restart it forwards its own reset to 0 later than the scene's value is set, and the saved Throttle is lost.
+- Throttle draws the first N of the alive list: the order of that list changes every step, so the drawn set changes and the cloud flickers. `OutputFreePoint` thins by slot instead.
+- Removing the Engine's lane completely: the Engine's apply path and the stage-1 e2e would have to be rebuilt, and the G2c frame-time comparison is still open (docs/tech-debt.md). Left for a plan of its own.
+
+**Accepted costs**: stage 3 has its own simulation, which starts from the spawn when the view opens; about 92 MB more GPU memory per entity at 1M particles; the 1M step and draw run once per awake entity. The frame cost before / after FU3 is not measured (docs/tech-debt.md).

@@ -126,6 +126,8 @@ export async function bootPlayer(o: BootPlayerOptions): Promise<PlayerBoot> {
         throw e;
       });
     const table = createTableCompiler(ex.table, (x) => view.fail({ kind: 'shader-missing', ...x }));
+    if (ex.freeEffect && 'problem' in ex.freeEffect)
+      view.line(`Free particles play the built-in effect: ${ex.freeEffect.problem}`);
     const host = getAppHost();
     const endpoint = createEngineEndpoint();
     const [editorPort, engineSide] = createInProcessPorts();
@@ -141,6 +143,7 @@ export async function bootPlayer(o: BootPlayerOptions): Promise<PlayerBoot> {
       audioUrl: parts.audioUrl,
       scriptUrl: parts.scriptUrl,
       stage3Open: true,
+      ...(ex.freeEffect && 'def' in ex.freeEffect ? { freeEffect: ex.freeEffect.def } : {}),
       // no stage-1 canvas here: the service acquires the GPU device (F6-0, F6-4)
       acquireDevice: true,
     });
@@ -178,6 +181,7 @@ export async function bootPlayer(o: BootPlayerOptions): Promise<PlayerBoot> {
     void Promise.race([
       applyFreeLane({
         table: ex.table,
+        functionFiles: ex.manifest.functionFiles,
         sketch,
         apply: (id, text) => client.request('function.apply', { id, text }),
       }).catch(() => null),

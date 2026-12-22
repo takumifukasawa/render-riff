@@ -312,6 +312,12 @@ export interface EngineServiceDeps {
    * or the host loop waits for a device forever. Default false.
    */
   acquireDevice?: boolean;
+  /**
+   * FU4: the `freeParticles` effect the lanes and every acceleration apply start from (the web
+   * player: the exported `vfx/freeParticles.vfx.json`). Absent = the shipped one; the app loads the
+   * project's file through `vfx.docs` instead.
+   */
+  freeEffect?: EffectDef;
   /** Capture debug view open at start (dev flag VITE_CAPTURE_DEBUG_AUTOSHOW). */
   captureDebugOpen?: boolean;
   /** Stage-3 view open at start (dev flag VITE_CAMERA_VIEW). */
@@ -485,7 +491,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   setModuleCompile(compile);
   // G2c: the function is the `freeParticles` lane's acceleration module (free-particles-apply.ts)
   // FX-FP: built on the project's `vfx/freeParticles.vfx.json` (free-particles-effect.ts)
-  const freeEffect = createFreeEffect();
+  const freeEffect = createFreeEffect(d.freeEffect);
+  // no compile: the default acceleration's module is built in (free-particles-source.ts)
+  if (d.freeEffect) setFreeLaneRun({ def: d.freeEffect, modules: freeLaneRun().modules });
   const freeApply = compile ? createFreeApplyCompile(compile, () => freeEffect.def) : null;
   const controller: ApplyController | null = freeApply
     ? createApplyController({

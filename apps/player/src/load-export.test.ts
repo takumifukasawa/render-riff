@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultScene, serializeSceneFile } from '@render-riff/scene';
+import { FREE_PARTICLES_VFX } from '@render-riff/vfx';
 import type { FetchLike } from './export-folder';
 import { loadExport, loadManifest } from './load-export';
 
@@ -66,6 +67,40 @@ describe('loadExport', () => {
     expect(await load({})).toEqual({
       ok: false,
       error: { failure: { kind: 'fetch', path: 'export.json', status: 404 } },
+    });
+  });
+  it('FU4: reads the exported free-particles effect without a compile; a bad one is a problem', async () => {
+    const path = 'vfx/freeParticles.vfx.json';
+    const withFile = {
+      ...good,
+      'export.json': {
+        ...manifest,
+        files: [...manifest.files, { path, kind: 'effect', hash: 'h', bytes: 1 }],
+      },
+    };
+    const freeOf = async (files: Record<string, unknown>) => {
+      const r = await load(files);
+      if (!r.ok || !('loaded' in r)) throw new Error('not loaded');
+      return r.loaded.freeEffect;
+    };
+    expect(await freeOf(good)).toBeNull(); // not exported: the shipped effect
+    const edited = structuredClone(FREE_PARTICLES_VFX) as unknown as {
+      render: { module: string; params?: Record<string, unknown> }[];
+    };
+    edited.render.find((m) => m.module === 'OutputFreePoint')!.params = { slowR: 0.25 };
+    expect(await freeOf({ ...withFile, [path]: edited })).toMatchObject({
+      def: { render: [{ module: 'OutputFreePoint', params: { slowR: 0.25 } }] },
+    });
+    expect(await freeOf({ ...withFile, [path]: '{' })).toEqual({
+      problem: expect.stringContaining(`${path} is not JSON`),
+    });
+    expect(await freeOf({ ...withFile, [path]: { ...edited, render: [] } })).toEqual({
+      problem: expect.stringContaining(path),
+    });
+    // listed but not in the folder
+    expect(await load(withFile)).toEqual({
+      ok: false,
+      error: { failure: { kind: 'fetch', path, status: 404 } },
     });
   });
   it('an invalid scene names its file', async () => {

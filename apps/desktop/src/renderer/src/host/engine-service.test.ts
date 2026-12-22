@@ -200,6 +200,7 @@ function setup(
     sketch?: PreloadApi['sketch'];
     gpu?: GPU;
     acquireDevice?: boolean;
+    freeEffect?: EngineServiceDeps['freeEffect'];
     remote?: EngineServiceDeps['remote'];
     vfx?: EngineServiceDeps['vfx'];
   } = {},
@@ -248,6 +249,7 @@ function setup(
     setInterval: (cb) => void (hudTick = cb),
     midi: o.midi ?? defaultMidi.source,
     acquireDevice: o.acquireDevice,
+    ...(o.freeEffect ? { freeEffect: o.freeEffect } : {}),
     ...(o.remote ? { remote: o.remote } : {}),
     ...(o.vfx ? { vfx: o.vfx } : {}),
     openMonitor: (name, mo) => {
@@ -2148,6 +2150,21 @@ describe('FU2: the acceleration apply reaches the stage-3 lanes of freeParticles
     expect(laneDefVfxLayer(s.layer, 'f2').name).toBe('Edited');
     expect(s.lanes()[1]).toBe(accelerationModuleSource(TEXT)); // the applied text, not the default
     s.service.dispose();
+  });
+
+  it('FU4: a page with its own effect: lanes start from it without a compile, an apply keeps it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const s = withLanes({ ok: true, acquireDevice: true, freeEffect: edited });
+    expect(s.compile).not.toHaveBeenCalled();
+    const names = () => ['f1', 'f2'].map((id) => laneDefVfxLayer(s.layer, id).name);
+    expect(names()).toEqual(['Edited', 'Edited']);
+    await s.client.request('function.apply', { id: ACCEL, text: TEXT });
+    expect(s.compile).toHaveBeenCalledTimes(1);
+    expect(names()).toEqual(['Edited', 'Edited']);
+    expect(s.lanes()).toEqual([accelerationModuleSource(TEXT), accelerationModuleSource(TEXT)]);
+    s.service.dispose();
+    expect(freeLaneRun().def.name).toBe(FREE_PARTICLES_VFX.name);
+    warn.mockRestore();
   });
 
   it('a page without the Engine (the web player): the lanes take the apply', async () => {
