@@ -1,6 +1,6 @@
 # VFX を entity ごとに変える（param の上書きと Transform）
 
-状態: 下書き r1（2026-12-22）。ユーザーの回答待ち。回答の前に実装しない（backlog-sweep の進め方）。
+状態: 下書き r2（2026-12-22、Fable のレビューを反映）。ユーザーの回答待ち。回答の前に実装しない（backlog-sweep の進め方）。
 きっかけ: ユーザー 2026-12-22「同じパーティクルを使うが色だけ違うものを 2 つ置く、ができないのでは」。
 
 ## 目的
@@ -16,27 +16,43 @@
 - entity の Transform はどのレーンの粒子にも効かない（`stage3/scene/scene-systems.ts` の先頭コメントに「Not wired」とある）。
 - 使える土台: `VfxLaneInstance.params`（`packages/vfx/src/vfx-layer.ts`、`{module: {param: value}}`）はレーン作成時と作り直し時に既定値へ重ねる処理まで有るが、シーンからは渡していない。
 
+## G3 の落選案を戻す理由
+
+G3 では「エンティティごとの param の上書きをシーンに保存」を「エフェクトの複製で代わりになる」として落とした（`docs/plans/completed/g3-vfx-stack-ui.md` の落選案）。複製では足りないことが分かった。複製は粒子が重なって片方が見えない、`free-particles` の見た目を引き継がない、元の effect を直しても複製には反映されない。採用したら 0043 に追記する。
+
 ## A. entity ごとの param の上書き
 
-- **データ**: `particles` の data に省略可の `params: {"<module id>": {"<param>": 値}}`。`VfxLaneInstance.params` と同じ形。data のキーは `.` を含めない決まり（`packages/scene/src/override.ts`）なので、平らな `"color.r"` にはしない。省略可のキーなのでシーンの version は上げない。
-- **優先順**: effect ファイルの値 < entity の上書き < live 値（MIDI、HUD、`param.set`）< timeline の hold。上書きは ParamSet の既定値になる。
-- **effect ファイルの値を変えたとき**（Q-G34 (a) の規則）: 上書きの有る param は既定値が変わらないので、その entity の値を保つ。上書きの無い param は今までどおり新しい値になる。
-- **対象**: live param（`laneParamSchema` が宣言するもの）だけ。codegen の param と `{bind}` / `{expr}` の param は対象外。throttle も含めない（既定 0 はユーザー決定）。
-- **反映**: 上書きの変更は、レーンを作り直さず ParamSet の既定値と値を差し替える（`reschemaParamSet`）。粒子は保たれる。
-- **壊れた上書き**（無い module / param、範囲外）: その 1 件だけ捨てて Console に警告を 1 回出す。レーンは止めない。データは消さない（undo や別の effect への切り替えで戻るため）。
-- **UI**: Inspector の Particles セクションの live の行（`inspector/ParticlesRows.tsx`）の書き先を、live 値から上書きへ変える（Q1）。上書きの有る行に印を出し、行の Menu に「Revert to effect value」「Write to effect file」。ドラッグ中は `param.set`、離したときにシーンの op 1 つ（undo 1 step）。
+- **データ**: `particles` の data に省略可の `params: {"<module id>": {"<param>": 値}}`。`VfxLaneInstance.params` と同じ形。data のキーは `.` を含めない決まり（`packages/scene/src/override.ts`）なので、平らな `"color.r"` にはしない。検証は `lane` と `enabled` しか見ないので、scene の version は上げずに通る。古いビルドは無視する（保存し直したときにキーが残るかは VI1a で確かめる）。
+- **優先順**: effect ファイルの値 < entity の上書き < live 値（MIDI、HUD、`param.set`）< timeline の hold。上書きは ParamSet の既定値になる。上書きを変えると live 値は新しい上書きの値に戻る（Q-G34 (a) と同じ規則）。
+- **effect ファイルの値を変えたとき**: 上書きの有る param は既定値が変わらないので、その entity の値を保つ。上書きの無い param は新しい値になる。
+- **対象**: live param（`laneParamSchema` が宣言するもの）だけ。codegen の param と `{bind}` / `{expr}` の param は対象外。throttle は Q4。
+- **壊れた上書き**（無い module / param、範囲外）: その 1 件だけ捨てて Console に警告を 1 回出す。レーンは止めない。データは消さない。
+  - 今の `effectForLane` は無い module で throw し、codegen と `{bind}` を区別しない（`packages/vfx/src/lanes.ts`）。上書きを live param の一覧で絞って `{applied, dropped}` を返す純関数を作り、作成と作り直しの両方で使う。
+- **反映（粒子を保ち、作り直さない）**: `reschemaParamSet` だけでは足りない。`applyLaneParam` が schema の元になる `raw` を書き換え、`LaneGpu` は effect の参照を持つため。専用の関数で、`entry.params` を更新 → schema 用に別の resolve → `reschemaParamSet` → 今の effect へ `applyLaneParam` の順に行う。進行中の作り直しは古い上書きで作られているので、commit のときに今の上書きを当て直す。
+- **レーンの同期**: `syncSceneLanes` は effect 名しか比べない。上書きの値も比べる（revision では比べない。script が動かすと毎フレーム変わる）。
+- **script / timeline**: Stage 3 が読む scene は script の override patch を当てた後のもの。`data.params` を毎フレーム書くと live 値が毎フレーム消えるので、`params` への script / timeline の書き込みは拒み、`vfx.<entity id>.<module>.<param>` を使うよう知らせる。
+- **VFX パネルのドラッグ（`vfx.preview`）**: 全レーンに書くので、上書きの有るレーンにプレビューの値が残る。その param を上書きしているレーンは飛ばす。
+- **UI**: Inspector の Particles セクションの行（`inspector/ParticlesRows.tsx`）の書き先を上書きにする（Q1）。
+  - 行は 3 つの状態を区別する: effect の値 / 上書き / live 値がずれている（MIDI など）。欄に出すのは live 値。
+  - 行の Menu に「Revert to effect value」「Write to effect file」。
+  - ドラッグ中は `vfx.preview` を 1 レーンだけに広げて使う（`param.set` は Esc で戻せず G3 で落選）。離したときにシーンの op 1 つ（undo 1 step）。
+  - VFX パネルの点（live 値とファイルの差）は、上書きの有る entity では上書きと比べる。
+  - 出力が動いていないと param の一覧が無いので編集できない（今の行と同じ「Not running」）。
+- **Play 中**: Play の写しに書かれ、Stop で消える。残すには既存の「Keep after Stop」を使う（`packages/scene/src/keep.ts`）。
 - **AI API**: 既存の `scene.apply` で `components.<id>.data.params` を書く。新しい method は足さない。
 
 ## B. Transform を粒子に効かせる
 
 - **適用する場所**: 描画時に粒子の位置へ entity の world 行列を掛ける。シミュレーションは今までどおり（entity のローカル空間で動く）。entity を動かすと粒子全体が一緒に動く。
 - **全 effect に適用し、effect ファイルに切り替えは足さない**（Q2）。既定の entity は単位行列なので見た目は変わらない。
-- **データの流れ**: レーンごとの uniform（model と前フレームの model）。step を回さないフレーム（一時停止中）でも描画されるので、step 用の `Lane` uniform とは分ける。
-- **触るシェーダー**: `OutputPoint`、`OutputQuad`、`OutputMesh`（forward / G-buffer / 影。法線と velocity を含む）、`OutputStrip`。大きさ（quad / mesh / strip の幅）には scale を掛け、`OutputPoint` は 1 px のまま。
-- **例外**: 共有の 3D 場を使う `SplatDensity` / `AvoidDensity` は world 座標で読み書きするので、Transform を変えると描画位置と場がずれる。v1 は Inspector に注意を出すだけにする。
-- **capture から湧く effect**（point cloud など）: 人の点群そのものが entity の Transform で動く。
+- **データの流れ**: レーンごとの uniform（model と前フレームの model）。`simulateVfxLayer` は step が 0 のとき早く戻り、描画は view ごとに呼ばれるので、更新は 1 フレームに 1 回、この return の前で行う。行列は `worldMatrices` から取る（scene と runtime の両方の層）。
+- **触るシェーダー**: `OutputPoint`、`OutputQuad`、`OutputMesh`（forward / G-buffer / 影）、`OutputStrip`。
+  - 法線は逆転置行列で変換する。velocity には前の model を足す（entity の動きの分）。
+  - quad と strip の幅は view 空間で付くので、3 軸の scale の幾何平均を掛ける。`OutputPoint` は 1 px のまま。
+  - voxel の snap はローカル空間で掛かる。格子は entity と一緒に回転・拡大する。
+- **capture から湧く effect**（既定の 4 つ）と、共有の 3D 場を使う `SplatDensity` / `AvoidDensity`: world 座標で湧くか world 座標を読むので、Transform を動かすと人・背景・場からずれる。「点群をずらして置く」用途には使える。Inspector に注意を 1 行出す。
 - **既存シーン**: particles entity の Transform を動かして保存してあると見た目が変わる。読み込み時に単位行列でない particles entity があれば Console に 1 回知らせる。
-- **`free-particles`**: 専用の `world.*` param を持つので B の対象外（C で扱う）。
+- **`free-particles`**: 専用の `world.*` param を持つので B の対象外（C で扱う）。`scene-systems.ts` の先頭の古いコメントも直す。
 
 ## C. `free-particles` を通常のレーンにする（後回し）
 
@@ -51,18 +67,21 @@
 
 | ID | 内容 | 依存 |
 |---|---|---|
-| VI1 | A のデータ、検証、レーンへの受け渡し、上書き変更の反映（`packages/scene`、`packages/vfx`、`scene-lanes.ts`） | Q1 |
-| VI2 | A の Inspector（印、Revert、Write to effect file、ドラッグ） | VI1 |
-| VI3 | B の uniform と全 render module、影、velocity | Q2 |
+| VI1a | `packages/scene`: `params` の形の検証、`VfxInstance.params`、script / timeline の書き込みの拒否、保存で残ること | Q1 |
+| VI1b | `packages/vfx`: 上書きを絞る純関数、作成 / 作り直しでの使用、上書き変更の反映、進行中の作り直しとの競合 | Q1、Q4 |
+| VI1c | アプリ: `scene-lanes.ts` の比較と反映、`vfx.preview` の除外と 1 レーンのプレビュー | VI1a、VI1b |
+| VI2 | Inspector の行（3 つの状態、Menu、ドラッグ）と VFX パネルの点 | VI1c |
+| VI3 | B の uniform と全 render module、影、velocity（A と並列にできるが `vfx-layer.ts` を VI1b と共有するので順に行う） | Q2、VI1b |
 | VI4 | `OutputFreePoint`（加算、速さの色、px の大きさ）と `freeParticles` の複製の見た目 | Q3 |
-| VI5 | e2e: 1 つの effect、entity 2 つ、色と位置が違い、開き直しても同じ | VI1〜VI3 |
+| VI5 | e2e: 1 つの effect、entity 2 つ、色と位置（と Q4 なら Throttle）が違い、開き直しても同じ。複製の e2e `vfx-two-colours.spec.ts` を置き換える | VI1〜VI4 |
 
 ## 質問
 
-- **Q1 Inspector の行の書き先**: (a) entity の上書き（シーンに保存、undo できる）/ (b) 今の live 値のまま、別に「Keep on this entity」ボタン。推奨 (a)。(b) は保存し忘れて値が消える。
-- **Q2 Transform の空間**: (a) 全 effect を描画時に動かす / (b) effect ファイルに `space: local | world` を足し、`local` だけ動かす。推奨 (a)。(b) は動かない effect が残り、理由を UI で説明する必要がある。
-- **Q3 専用の見た目の module（VI4）を先に作るか**: (a) A と B と一緒に作る / (b) C まで待つ。推奨 (a)。複製した瞬間に白い 1 px の点へ変わるのは、今回の用途で最初に困る点になる。
+- **Q1 Inspector の行の書き先**: (a) entity の上書き（シーンに保存、undo できる）/ (b) 今の live 値のまま、別に「Keep on this entity」ボタン。推奨 (a)。(b) は保存し忘れて値が消える。どちらも Play 中の編集は Stop で消え、残すには「Keep after Stop」が要る。
+- **Q2 Transform の空間**: (a) 全 effect を描画時に動かす / (b) effect ファイルに `space: local | world` を足し、`local` だけ動かす。推奨 (a)。(b) は動かない effect が残り、理由を UI で説明する必要がある。(a) では capture から湧く effect も動くので、人や背景とずれる置き方もできてしまう。
+- **Q3 専用の見た目の module（VI4）を先に作るか**: (a) A と B と一緒に作る / (b) C まで待つ。推奨 (a)。今は複製した瞬間に白い 1 px の点へ変わる。
+- **Q4 Throttle も entity に保存できるようにするか**: (a) できるようにする。上書きが無ければ既定は今までどおり 0 / (b) 保存しない。推奨 (a)。(b) だと、開き直すたびに 2 つとも消えていて、手で Throttle を上げる必要がある。
 
 ## 決定ログ
 
-- 2026-12-22: 下書き r1。
+- 2026-12-22: 下書き r1。Fable のレビュー（高 5、中 9、低 4）を反映して r2。レビューから足した質問は Q4。
