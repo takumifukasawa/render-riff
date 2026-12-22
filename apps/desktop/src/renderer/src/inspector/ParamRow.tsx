@@ -125,7 +125,7 @@ function NumberControl({ row, value }: { row: ParamRowSpec; value: unknown }) {
 }
 
 /** TBK6 (0032 U4 b): the marker of a numeric param row (a colour / vector row has one, L1). */
-function ParamKeyMarker(p: {
+export function ParamKeyMarker(p: {
   param: string;
   label: string;
   shown: () => number | readonly number[];

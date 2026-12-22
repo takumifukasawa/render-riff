@@ -10,9 +10,8 @@
  * no Edit effect.
  *
  * G3-7 (Q-G33 (a)): the section's live rows (`ParticlesLiveRows`): this entity's live values of
- * its effect's params (`vfx.live`, 2 Hz while the Inspector is shown with this entity selected),
- * one generated ParamRow each (`param.set` on `vfx.<entity>.<module>.<param>`: only this entity,
- * not the file; MIDI writes the same place).
+ * its effect's params (`vfx.live`, 2 Hz while the Inspector is shown with this entity selected).
+ * VI2: they edit the entity's overrides, saved in the scene (ParticlesOverrideRows.tsx).
  */
 import { useEffect } from 'react';
 import { effectIdOfLane, laneOfEffectId } from '@render-riff/features';
@@ -33,10 +32,9 @@ import {
   pageVfxStack,
 } from '../vfx-stack/page';
 import { openVfxEffect } from '../vfx-stack/store';
-import { connectVfxLive, liveLaneOf, useVfxLive } from '../vfx-stack/live';
+import { connectVfxLive, lastLaneOf, useVfxLive } from '../vfx-stack/live';
 import { Readout, Row } from './controls';
-import type { ParamRowSpec } from './inspector-model';
-import { ParamRow } from './ParamRow';
+import { ParticlesOverrideRows, type OverrideIo } from './ParticlesOverrideRows';
 import { fieldReadOnly, type EntityRowCtx } from './EntityRows';
 
 /** The Select's options: the list's names (a bad file marked), the current lane kept first. */
@@ -138,17 +136,13 @@ export function ParticlesEffectRow({ ctx }: { ctx: EntityRowCtx }) {
 /** G3-7: the Inspector key of the live rows (EntityRows renders them without a row of their own). */
 export const PARTICLES_LIVE_ROW = 'particles-live';
 
-/** The generated rows of a lane's live params (global id `vfx.<entity>.<module>.<param>`). */
-export function liveParamRows(entity: string, lane: VfxLiveLane): ParamRowSpec[] {
-  return lane.decls.map((decl) => {
-    const id = `vfx.${entity}.${decl.id}`;
-    return { kind: 'param', key: id, label: decl.label, id, decl, midiSlot: null };
-  });
-}
-
 /** This entity's live rows, or one muted line while there are no live values (no output). */
-export function ParticlesLiveField(p: { entity: string; lane: VfxLiveLane | null }) {
-  if (!p.lane || p.lane.decls.length === 0)
+export function ParticlesLiveField(p: {
+  ctx: EntityRowCtx;
+  lane: VfxLiveLane | null;
+  io?: OverrideIo;
+}) {
+  if (!p.lane || (p.lane.decls.length === 0 && !p.lane.throttle))
     return (
       <Row label="Live" rowKey={PARTICLES_LIVE_ROW}>
         <Readout muted tip="This entity's live values appear while the output runs its effect">
@@ -156,12 +150,9 @@ export function ParticlesLiveField(p: { entity: string; lane: VfxLiveLane | null
         </Readout>
       </Row>
     );
-  const lane = p.lane;
   return (
     <div data-testid="inspector-particles-live">
-      {liveParamRows(p.entity, lane).map((row) => (
-        <ParamRow key={row.key} row={row} value={lane.values[row.decl.id]} />
-      ))}
+      <ParticlesOverrideRows ctx={p.ctx} lane={p.lane} io={p.io} />
     </div>
   );
 }
@@ -181,5 +172,5 @@ export function ParticlesLiveRows({ ctx }: { ctx: EntityRowCtx }) {
   const st = useVfxLive(live);
   const c = ctx.entity.components.find((x) => x.type === 'particles');
   const name = typeof c?.data['lane'] === 'string' ? c.data['lane'] : null;
-  return <ParticlesLiveField entity={id} lane={liveLaneOf(st, name, id)} />;
+  return <ParticlesLiveField ctx={ctx} lane={lastLaneOf(st, name, id)} />;
 }

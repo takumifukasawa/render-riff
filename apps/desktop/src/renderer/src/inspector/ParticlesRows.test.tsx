@@ -10,12 +10,7 @@ import { testEntity } from '@render-riff/scene/src/test-builders';
 import type { VfxListEntry } from '../../../shared/api/methods-vfx';
 import { createEditorScene, undoEditorScene } from '../scene/scene-store';
 import type { EntityRowCtx } from './EntityRows';
-import {
-  laneOptions,
-  liveParamRows,
-  ParticlesEffectField,
-  ParticlesLiveField,
-} from './ParticlesRows';
+import { laneOptions, ParticlesEffectField, ParticlesLiveField } from './ParticlesRows';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -132,7 +127,12 @@ describe('Inspector Particles Effect row (G3-6)', () => {
 });
 
 describe('Inspector Particles live rows (G3-7)', () => {
-  it('one generated ParamRow per live param of this entity, on vfx.<entity>.<module>.<param>', () => {
+  const ctx = (): EntityRowCtx => ({
+    entity: emitter,
+    store: createEditorScene('main', { version: 8, entities: [emitter] } as never),
+    readOnly: false,
+  });
+  it('one row per live param of this entity, on vfx.<entity>.<module>.<param>', () => {
     const lane = {
       decls: [
         {
@@ -148,17 +148,13 @@ describe('Inspector Particles live rows (G3-7)', () => {
       ],
       values: { 'drag.coefficient': 2.3, 'wind.on': true },
     };
-    expect(liveParamRows('p', lane).map((r) => r.id)).toEqual([
-      'vfx.p.drag.coefficient',
-      'vfx.p.wind.on',
-    ]);
-    act(() => root.render(<ParticlesLiveField entity="p" lane={lane} />));
+    act(() => root.render(<ParticlesLiveField ctx={ctx()} lane={lane} />));
     expect(host.querySelector('[data-testid="param-vfx-p-drag-coefficient"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="param-vfx-p-wind-on"]')).not.toBeNull();
   });
 
   it('no live values: one muted line', () => {
-    act(() => root.render(<ParticlesLiveField entity="p" lane={null} />));
+    act(() => root.render(<ParticlesLiveField ctx={ctx()} lane={null} />));
     expect(host.textContent).toContain('Not running');
     expect(host.querySelector('[data-testid="inspector-particles-live"]')).toBeNull();
   });

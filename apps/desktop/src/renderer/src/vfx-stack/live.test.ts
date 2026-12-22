@@ -6,10 +6,12 @@ import type { Scene } from '@render-riff/scene';
 import type { VfxLiveReply } from '../host/protocol';
 import type { ParamRowModel } from './model';
 import {
+  clearAllVfxLive,
   clearVfxLive,
   connectVfxLive,
   createVfxLiveStore,
   fetchVfxLive,
+  lastLaneOf,
   liveDot,
   liveDotText,
   liveFileValue,
@@ -124,6 +126,23 @@ describe('connectVfxLive', () => {
     clearVfxLive(s, 'fx');
     expect(s.state.byName['fx']).toBeUndefined();
   });
+
+  it('VI2: vfx.changed keeps the last answer for the Inspector and asks again; no output forgets it', async () => {
+    const request = vi.fn(() => Promise.resolve(REPLY));
+    const s = createVfxLiveStore({ request });
+    const p = page({ entity: 'e1', name: 'fx' });
+    connectVfxLive(s, p.deps);
+    await flush();
+    p.change('other');
+    expect(request).toHaveBeenCalledTimes(1);
+    p.change('fx');
+    expect(s.state.byName['fx']).toBeUndefined();
+    expect(lastLaneOf(s.state, 'fx', 'e1')).toBe(REPLY.lanes['e1']);
+    expect(request).toHaveBeenCalledTimes(2);
+    clearVfxLive(s, 'fx');
+    clearAllVfxLive(s);
+    expect(lastLaneOf(s.state, 'fx', 'e1')).toBeNull();
+  });
 });
 
 describe('liveTargetOf', () => {
@@ -179,6 +198,16 @@ describe('liveDot', () => {
     expect(liveDot(param({ mode: 'expr', expr: '1' }), 'drag', undefined, lane(2.3))).toBeNull();
     expect(liveDot(param(), 'drag', undefined, null)).toBeNull();
     expect(liveDot(param(), 'drag2', undefined, lane(2.3))).toBeNull();
+  });
+  it('VI2: an overriding lane is compared with its override, not with the file', () => {
+    const overridden = (live: number) => ({
+      ...lane(live),
+      decls: [
+        { id: 'drag.coefficient', label: 'c', type: 'float' as const, default: 3, midi: false },
+      ],
+    });
+    expect(liveDot(param(), 'drag', undefined, overridden(3))).toBeNull();
+    expect(liveDot(param(), 'drag', undefined, overridden(1.5))).toBe(1.5);
   });
   it('bool / enum differ by value; an int writes rounded', () => {
     expect(liveDot(param({ type: 'bool', value: false }), 'drag', undefined, lane(true))).toBe(

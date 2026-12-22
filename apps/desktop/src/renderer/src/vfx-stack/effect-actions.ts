@@ -10,12 +10,16 @@
  *   selected entity's `particles.lane` moved to the copy (one scene undo step), the copy shown.
  * - "Open file": the effect file shown in the OS file manager through the Project panel's reveal
  *   (main's `shell.showItemInFolder`; no OS dialog).
+ * VI2: also `writeEffectParam`, the Inspector's "Write to effect file" of one entity's param.
  */
 import type { Scene } from '@render-riff/scene';
 import type { ProjectFileResult, ProjectFileTarget } from '../../../shared/project-files';
 import { isVfxModuleFile } from '../functions/function-table';
 import { DEFAULT_VFX_MODULE_GLSL } from '@render-riff/features';
-import { openVfxEffect, type VfxStackStore } from './store';
+import type { VfxApplyApiResult, VfxGetResult } from '../../../shared/api/methods-vfx';
+import type { VfxCallReply, VfxCallRequest } from '../host/protocol';
+import { STACK_STAGES, createStackOps } from './model';
+import { narrowStackDoc, openVfxEffect, type VfxStackStore } from './store';
 
 /** The `[+]` Combobox entry that creates a module file. */
 export const NEW_MODULE_CHOICE = 'New custom module…';
@@ -134,6 +138,40 @@ export function laneToRetarget(
   if (!e || !path) return null;
   const c = e.components.find((x) => x.type === 'particles');
   return c?.data['lane'] === from ? { id: e.id, path } : null;
+}
+
+/**
+ * Set param `at` of effect file `name` to `value`: one `vfx.apply` (one step of the effect's own
+ * history). Works without the VFX panel. Returns why it was not written (null: written). A param
+ * bound in the file meanwhile is left alone (it has no literal value to set).
+ */
+export async function writeEffectParam(
+  call: (req: VfxCallRequest) => Promise<VfxCallReply>,
+  name: string,
+  at: { module: string; param: string },
+  value: number | boolean | string,
+): Promise<string | null> {
+  try {
+    const got = await call({ method: 'get', params: { name } });
+    if (!got.ok) return got.error.message;
+    const get = got.result as VfxGetResult;
+    const doc = get.status === 'ok' ? narrowStackDoc(get.effect) : null;
+    if (!doc) return 'the effect file does not validate';
+    const stage = STACK_STAGES.find((s) => doc[s].some((m) => m.id === at.module));
+    if (!stage) return `the effect has no module ${at.module}`;
+    if (typeof doc[stage].find((m) => m.id === at.module)!.params?.[at.param] === 'object')
+      return `${at.module}.${at.param} is bound in the effect file`;
+    const edit = createStackOps([]).setParam(doc, stage, at.module, at.param, value)!;
+    const r = await call({
+      method: 'apply',
+      params: { name, ops: edit.ops, label: edit.label },
+    });
+    if (!r.ok) return r.error.message;
+    const result = r.result as VfxApplyApiResult;
+    return result.status === 'failed' ? (result.errors[0] ?? 'the apply failed') : null;
+  } catch (e) {
+    return errText(e);
+  }
 }
 
 /** Show `vfx/<name>.vfx.json` in the file manager (the Project panel's reveal). */
