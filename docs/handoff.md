@@ -2,7 +2,7 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-12-23 04:00
+最終更新: 2026-12-23 04:55
 
 ## いま何をしているか（1〜3 行）
 
@@ -35,7 +35,7 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。2026-12-22 に F4
 0-2. **VFX を entity ごとに変える（実装済み、試用と判断待ち、2026-12-23）** 同じ effect を複数の entity に置き、色・位置・Throttle を entity ごとに保存できる。`free-particles` も同じ（Stage 3 では entity ごとに粒子を持ち、stage 1 の表示は Engine のまま）。計画と決定ログ: plans/completed/vfx-entity-instances.md、plans/completed/free-particles-unify.md。stage4 に merge 済み、未 push。
    - 試し方（ユーザー）: Hierarchy で Particles を複製 → Inspector の Transform で離す → Particles の `out slowR` などを変える → Throttle を上げる → View > Stage 3 camera view。
    - 判断待ち（ユーザー）: 複製で `spawn seed` を変えるか。動作中の seed の変更で粒子を置き直すか。Inspector の上書き行の印（「⋯」ボタンの押された状態）を目立たせるか。MIDI の画面から 2 つ目の entity を割り当てられるようにするか（保存データの形が変わる）。OutputFreePoint の色を `ColorField` にするか。
-   - 未計測: FU3 前後の負荷（load 4 未満が条件。手順は tech-debt の「Free particles as lanes: frame cost」）。
+   - 負荷（FU3 の前 → 後、1M 粒子 + 3 レーン、1080p）: 約 75 fps → 約 104 fps。2 つ置いたときは未計測。詳細は tech-debt の「Free particles as lanes: frame cost」。
 0a. **F5 の実機の手順（ユーザー）** F5-0（実機の spike）と F5-9b（実機の遅延: 撮影中 p50 35 / p95 60 ms、止めている間 p95 25 ms）。手順: iPhone を USB で接続 → 出力ウィンドウ（Stage 3）を開く → `render-riff/remote` を有効（`modules.set` か project.json の `settings.modules`）→ 左のドックの Remote タブ → iPhone でリモートを開き、撮影中と停止中に 1 分ずつ操作。画面の Latency は直前 1 回だけなので、p50 / p95 は統括が `remote.get` の `latencyMs` を 100 ms ごとに集めて出す。測った値は plans/active/f5-iphone-control.md の進捗に書く。済めば F5 の計画を completed/ へ。
 0b. **push の判断（ユーザー）** stage4 は未 push。指示があれば push の関門（leak-audit）を通して push する。
 0c. **残りの負債** docs/tech-debt.md の 2026-12-22 の項目: メニューからの書き出しの短い隙間、VFX のドラッグ中に別クライアントが同じ param を変えたとき、G2c の 1M 粒子 +5% の未証明、export の compile 待ちの poll。

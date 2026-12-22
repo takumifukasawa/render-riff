@@ -172,4 +172,4 @@ Plan: [free-particles-unify.md](../plans/completed/free-particles-unify.md). Cod
 - Throttle draws the first N of the alive list: the order of that list changes every step, so the drawn set changes and the cloud flickers. `OutputFreePoint` thins by slot instead.
 - Removing the Engine's lane completely: the Engine's apply path and the stage-1 e2e would have to be rebuilt, and the G2c frame-time comparison is still open (docs/tech-debt.md). Left for a plan of its own.
 
-**Accepted costs**: stage 3 has its own simulation, which starts from the spawn when the view opens; about 92 MB more GPU memory per entity at 1M particles; the 1M step and draw run once per awake entity. The frame cost before / after FU3 is not measured (docs/tech-debt.md).
+**Accepted costs**: stage 3 has its own simulation, which starts from the spawn when the view opens; about 92 MB more GPU memory per entity at 1M particles; the 1M step and draw run once per awake entity. Frame cost before / after FU3, one entity at 1M with three other lanes: about 75 -> 104 fps (docs/tech-debt.md).

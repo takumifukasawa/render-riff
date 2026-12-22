@@ -246,11 +246,12 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 
 - 2026-12-22 VFX drag preview: if another client (AI or a second window) applies the same param while a drag is running, Esc restores the value captured when the drag started, not the other client's value (G-R1 keeps previews per client and per param; the cross-client case is left). Fix in `apps/desktop/src/renderer/src/host/engine-service/vfx-preview.ts` by dropping the kept value when an apply from another client writes that param.
 
-## 2026-12-23 Free particles as lanes: frame cost before / after FU3 not measured (FU4)
-- No comparison: only the run after FU3 had a usable load. `npm run measure:budget -- --rows a,e --seconds 30 --no-doc`, 1080p; row e = pointcloud + voxels + trails + the free particles at Throttle 1 with stage 3 open, row a = the same without the free particles.
-  - After (9d6de43e, load 2.5-2.9): row e frame interval median 8.4 / p95 24.6 ms (mean 11.0), frame span median 51.1 ms, the free lane's compute 1.38 ms; row a interval median 8.3 / p95 9.9 ms, span 5.0 ms.
-  - Before (82a622a6): the load was 7.6-8.4 during row e, so its numbers are not kept.
-- To finish: on an idle machine (`uptime` below 4 before and after) run that command at 82a622a6 and at a commit after FU4, twice each, alternating. One clean checkout is enough (`git checkout --detach 82a622a6`, then back; the script builds the app). The default scene with the free particles alone has no row; it needs one if that number is wanted.
+## 2026-12-23 Free particles as lanes: frame cost before / after FU3 (measured; one open question)
+- `npm run measure:budget -- --rows a,e --seconds 30 --no-doc --no-build`, 1080p, 82a622a6 and 728954ef alternating, twice each, 1-min load 3.7-6.6 (above the wished 4, but the two runs of each side agree within 3%). Row e = pointcloud + voxels + trails + the free particles (1M, Throttle 1), stage 3 open.
+  - Row e before: 73.7 / 75.6 fps, interval p95 26.6 / 26.0 ms, frame span median 64.0 / 63.0 ms. After: 103.9 / 104.5 fps, p95 16.8 / 16.8 ms, span median 44.9 / 44.5 ms. The likely reason is that the Engine no longer draws the same 1M particles for the stage-1 view (not isolated).
+  - Row a (no free particles): 119-120 fps on both sides, span median 6.5 / 6.5 -> 6.0 / 5.4 ms.
+- Open: in row a the GPU time stamps went up after FU3 (post chain 0.39 -> 0.79 / 0.92 ms, lanes' compute 0.13 -> 0.26 / 0.22 ms) while the frame span went down and row e did not change (0.459 ms on both sides). A lower GPU clock at the lighter load would explain it; not verified. Limit: GPU busy p95 1.21 ms of 4.15 ms.
+- The default scene with the free particles alone has no row, and two free-particles entities were not measured.
 
 ## 2026-12-23 The Inspector does not say that a module reads world space
 - A lane's Transform moves the drawn particles, but modules that read the world (spawn from the capture, `SplatDensity`, `AvoidDensity`) keep working at the unmoved place, so a moved entity separates from the person / field. Only the CHANGELOG says so. Add one line in the Inspector's Particles section when the effect has such a module and the Transform is not the identity.
