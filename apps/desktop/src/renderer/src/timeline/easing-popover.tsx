@@ -253,30 +253,34 @@ export function EasingPopover(p: EasingPopoverProps) {
         />
       </label>
       {deleting ? (
-        <div className="rr-easing-row" data-testid="easing-delete-confirm">
-          {uses > 0 ? (
-            <>
-              <span className="rr-tl-detail-label">{`${uses} use${uses === 1 ? '' : 's'} take`}</span>
-              <Select
-                size="sm"
-                aria-label="Replace the uses with"
-                testId="easing-replace-with"
-                options={easingReplacementChoices(asset, name)}
-                value={replaceWith}
-                onChange={setReplaceWith}
-              />
-            </>
-          ) : (
-            <span className="rr-tl-detail-label">Not used</span>
-          )}
-          <Button
-            variant="danger"
-            data-testid="easing-delete-confirm-button"
-            onClick={confirmDelete}
-          >
-            Delete
-          </Button>
-          <Button onClick={() => setDeleting(false)}>Cancel</Button>
+        <div className="rr-easing-delete" data-testid="easing-delete-confirm">
+          <div className="rr-easing-row">
+            {uses > 0 ? (
+              <>
+                <span className="rr-tl-detail-label">{`${uses} use${uses === 1 ? '' : 's'} take`}</span>
+                <Select
+                  size="sm"
+                  aria-label="Replace the uses with"
+                  testId="easing-replace-with"
+                  options={easingReplacementChoices(asset, name)}
+                  value={replaceWith}
+                  onChange={setReplaceWith}
+                />
+              </>
+            ) : (
+              <span className="rr-tl-detail-label">Not used</span>
+            )}
+          </div>
+          <div className="rr-popover-buttons">
+            <Button
+              variant="danger"
+              data-testid="easing-delete-confirm-button"
+              onClick={confirmDelete}
+            >
+              Delete
+            </Button>
+            <Button onClick={() => setDeleting(false)}>Cancel</Button>
+          </div>
         </div>
       ) : (
         <div className="rr-popover-buttons">
