@@ -172,3 +172,4 @@ r2 (Fable review) 2026-12-22: コードと照らして直した。(1) タイム�
 - 2026-12-22: 下書き r1。同日 r2（Fable review: コードとの照合、失敗時の動き、タスクの分割）。
 - 2026-12-22 ユーザーの回答（全部推奨）: Q1 (a) 操作する端末は撮影している iPhone だけ。Q2 (a) 並べるものはレイアウトファイル `remote.json`、無ければ MIDI の既定の割り当てから 1 ページ。Q3 (a) プリセットはレイアウトにある param の値の組を名前付きで `remote.json` に保存し、iPhone と Mac から呼び出す。Q4 (a) 外部 plugin の読み込みは F5 から外す（別の設計）。Q5 (a) 接続は 1 本のまま撮影中 p95 60 ms を目標にし、F5-0 の実測で超えたときだけ 2 本目を相談する。
 - 2026-12-22 統括の判断（F5-6 の質問）: API の方針（決定 0021 D/G）は command の effects だけを見ていて、method には effects が無い。このため `modules.set` は今は既定で許可される。計画どおり「project.json を書く method は方針で拒否できる」にする。method に effects（`writesProject`）を持たせ、方針が読む形を F5-8 に足す。
+- 2026-12-22 統括の判断（F5-3b の質問）: リモートの受信は出力ウィンドウが frame port を持っている間だけ（stage-3 view を開いた後）にする（案 a）。Q1 (a) で操作する端末は撮影中の iPhone だけなので、使う場面では stage-3 view が開いている。案 b（remoteOpen のときだけ port を要求）は、port を持つと全 frame が出力へ流れ A8 に反する。port が無いときに iPhone に出る「Mac の出力が無い」の文に「Stage 3 を開く」を足すのは F5-7。
