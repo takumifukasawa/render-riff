@@ -1,5 +1,5 @@
 /**
- * FU2 (docs/plans/active/free-particles-unify.md): the one source of what a stage-3 lane of effect
+ * FU2 (docs/plans/completed/free-particles-unify.md): the one source of what a stage-3 lane of effect
  * `freeParticles` runs: the definition and the acceleration module of the last apply that went
  * live (`goLiveFreeEffect`, free-particles-effect.ts), both of the same apply. None yet = the
  * shipped effect with the module compiled at build time (the Engine's built-in lane), so a page

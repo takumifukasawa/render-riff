@@ -1,5 +1,5 @@
 /**
- * FU3 (docs/plans/active/free-particles-unify.md): what the stage-3 lanes of effect `freeParticles`
+ * FU3 (docs/plans/completed/free-particles-unify.md): what the stage-3 lanes of effect `freeParticles`
  * have beyond an ordinary lane.
  *
  * - `vfx.free-particles.*`, the ids from before those lanes were entities, are second ids of ONE

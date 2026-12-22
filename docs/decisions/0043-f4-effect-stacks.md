@@ -160,7 +160,7 @@ Accepted by the orchestrator (2026-12-22): the built-in `Accelerate` at the fron
 
 ## Free particles as ordinary lanes (FU1-FU4, 2026-12-23)
 
-Plan: [free-particles-unify.md](../plans/active/free-particles-unify.md). Code: `docs/architecture.md`, Free-particles lane.
+Plan: [free-particles-unify.md](../plans/completed/free-particles-unify.md). Code: `docs/architecture.md`, Free-particles lane.
 
 **Chosen**: in stage 3 every `free-particles` entity is an ordinary VFX lane of effect `freeParticles`, with its own pool, Transform, Throttle and params saved in the scene. The stage-1 `Engine` keeps one lane for the stage-1 view and rests while stage 3 is open. `vfx.free-particles.throttle` / `.pointSize` / `.opacity` are second ids of the first entity's params (one value, no copy). The web player exports and plays the project's effect file.
 
