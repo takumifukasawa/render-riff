@@ -148,7 +148,9 @@ export type EngineCommand =
   | { type: 'field.action'; action: FieldAction }
   /**
    * G3-1b (VFX stack panel, number drag): write `value` to param `<module>.<param>` of every lane
-   * running effect `name` (a uniform write, no rebuild). Each lane's value before the first
+   * running effect `name` whose entity does not override the param (a uniform write, no rebuild).
+   * VI1c: with `lane` (an entity id running `name`) that lane alone is written, whether its entity
+   * overrides the param or not. Each lane's value before the first
    * preview is kept per `client` (the editor window) and param until that client's
    * `vfx.previewEnd` (G-R1). No lane = nothing is written.
    */
@@ -159,16 +161,19 @@ export type EngineCommand =
       param: string;
       value: number;
       client?: string;
+      lane?: string;
     }
   /**
    * G3-1b: end the previews of effect `name` by `client` (of `module`.`param` only, when given);
    * `restore` writes the kept values back (Esc), else they are forgotten (the drag's apply done).
+   * With `lane` it ends that lane's own previews, without it the effect-wide ones.
    */
   | {
       type: 'vfx.previewEnd';
       name: string;
       restore: boolean;
       client?: string;
+      lane?: string;
       module?: string;
       param?: string;
     }

@@ -66,6 +66,7 @@ import {
   type PostValue,
   type Scene,
   type ScriptRunnerStatus,
+  type VfxInstance,
 } from '@render-riff/scene';
 import { SCRIPT_CLIENT_ORDER } from './script-output';
 import {
@@ -135,7 +136,8 @@ import {
 import { applyVfxModuleFunction } from '../stage3/function-apply';
 import { getVfxDocs } from '../stage3/vfx/vfx-docs-boot';
 import { subscribeVfxDocs, vfxDocsModuleFiles, type VfxDocs } from '../stage3/vfx/vfx-docs';
-import { effectLaneIds } from '../stage3/vfx/active-layer';
+import { effectLaneIds, laneOverridesParam } from '../stage3/vfx/active-layer';
+import { sceneVfxInstances, staleThrottleIds } from '../stage3/vfx/scene-lanes';
 import { createVfxPreview, endVfxPreview, previewVfx } from './engine-service/vfx-preview';
 import { vfxLiveValues } from './engine-service/vfx-live';
 import { createUserPassApply, type UserPassApply } from './user-passes';
@@ -1123,6 +1125,15 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     syncScene();
     syncGameTab();
   };
+  // VI1c: the VFX entities when the view closed: a Throttle authored since wins over the kept one
+  let closedVfx: VfxInstance[] | null = null;
+  const vfxInstances = () => sceneVfxInstances(scripts.view(ctx.sceneMirror));
+  const disposeStage3 = () => {
+    if (!ctx.runtime) return;
+    closedVfx = vfxInstances();
+    ctx.runtime.dispose();
+    ctx.runtime = null;
+  };
   const syncStage3 = () => {
     const canvas = canvasOutputSurfaces(d.surfaces, 'stage3');
     if (ctx.stage3Open && canvas && !ctx.runtime) {
@@ -1163,6 +1174,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         // RV04: `camera.switch.*` triggers too
         cameraTriggers: cameraTriggers.set,
       });
+      if (closedVfx)
+        for (const id of staleThrottleIds(closedVfx, vfxInstances())) delete ctx.paramState[id];
       // A new runtime starts from its defaults: bring back the saved / last known values.
       for (const [id, v] of Object.entries(ctx.paramState)) {
         if (!id.startsWith('bloom.') && !id.startsWith('tonemap.') && !RESERVED_PARAM_IDS.has(id))
@@ -1171,8 +1184,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       syncMonitors();
     } else if (ctx.runtime && (!ctx.stage3Open || !canvas)) {
       readParams(); // the view's params as they are now, not as of the last HUD tick
-      ctx.runtime.dispose();
-      ctx.runtime = null;
+      disposeStage3();
     }
   };
   const setStage3Open = (open: boolean) => {
@@ -1226,10 +1238,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     // start over on the new one (nothing in flight; a late bitmap is closed)
     resetFrameSender(sceneTab.sender);
     resetFrameSender(gameTab.sender);
-    if (ctx.runtime) {
-      ctx.runtime.dispose();
-      ctx.runtime = null;
-    }
+    disposeStage3();
     syncStage3();
     // T409: the user pipelines belonged to the lost device; build them again from the last-good
     // sources. Not awaited: an apply resolves at a frame boundary and the loop restarts after
@@ -1337,6 +1346,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const vfxPreview = createVfxPreview();
   const vfxPreviewDeps = {
     lanesOf: effectLaneIds,
+    overrides: laneOverridesParam,
     resolve: (id: string) => {
       const view = ctx.runtime?.paramRegistry;
       return view ? resolveParam(view, id) : null;

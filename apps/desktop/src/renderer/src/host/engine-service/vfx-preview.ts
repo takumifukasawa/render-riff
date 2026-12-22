@@ -11,6 +11,12 @@
  * live until that caller's `previewEnd`: a finished change of the effect (another window's or
  * the AI's apply, an outside file change) does not forget them, and one window's `previewEnd`
  * never touches another window's drag.
+ *
+ * VI1c: an effect-wide preview shows what the new file value will do, so it skips the lanes whose
+ * entity overrides the param. A preview with `lane` (the Inspector's row of one entity) writes
+ * that lane only, overridden or not; its kept values are apart from the effect-wide ones. When a
+ * param's default changed since its value was kept (the file or the override was edited, which
+ * resets the param), restore goes to the new default instead of the outdated value.
  */
 import { laneParamsId } from '@render-riff/vfx';
 import {
@@ -26,46 +32,72 @@ export type VfxPreviewDeps = {
   lanesOf(name: string): readonly string[];
   /** A registry param by global id (null: unknown, or the stage-3 view is closed). */
   resolve(id: string): ResolvedParam | null;
+  /** Lane `lane` has its own value for param `<module>.<param>` (not the effect file's). */
+  overrides(lane: string, param: string): boolean;
 };
 
 type Kept = {
   client: string;
+  /** The lane the preview was for alone (undefined: an effect-wide preview). */
+  lane: string | undefined;
+  /** Global param id. */
+  id: string;
   /** The stack entry id and param name (`vfx.preview`'s `module` / `param`). */
   module: string;
   name: string;
   set: ParamSet;
   param: string;
   value: ParamValue;
+  /** The param's default when `value` was kept. */
+  base: ParamValue;
 };
 
 export type VfxPreview = {
-  /** Effect name -> `<client>\n<global param id>` -> the live value before the first write. */
+  /** Effect name -> `keyOf` (caller, one lane or effect-wide, param) -> the live value before the first write. */
   readonly kept: Map<string, Map<string, Kept>>;
 };
 
-/** Who sent a preview (absent: one shared caller, as before G-R1). */
-export type VfxPreviewScope = { client?: string; module?: string; param?: string };
+/** Who sent a preview (absent: one shared caller, as before G-R1), for which lane and param. */
+export type VfxPreviewScope = { client?: string; lane?: string; module?: string; param?: string };
 
 export function createVfxPreview(): VfxPreview {
   return { kept: new Map() };
 }
 
-const keyOf = (client: string, id: string): string => `${client}\n${id}`;
+const keyOf = (client: string, lane: string | undefined, id: string): string =>
+  `${client}\n${lane === undefined ? 'effect' : 'lane'}\n${id}`;
 
-/** `vfx.preview`: write `value` to every lane of effect `name`. Returns the lanes written. */
+/**
+ * `vfx.preview`: write `value` to the lanes of effect `name` that take the file's value for the
+ * param, or to lane `lane` alone. Returns the lanes written.
+ */
 export function previewVfx(
   p: VfxPreview,
   deps: VfxPreviewDeps,
-  cmd: { name: string; module: string; param: string; value: number; client?: string },
+  cmd: {
+    name: string;
+    module: string;
+    param: string;
+    value: number;
+    client?: string;
+    lane?: string;
+  },
 ): number {
   const client = cmd.client ?? '';
   let n = 0;
   for (const lane of deps.lanesOf(cmd.name)) {
+    if (
+      cmd.lane === undefined
+        ? deps.overrides(lane, `${cmd.module}.${cmd.param}`)
+        : lane !== cmd.lane
+    )
+      continue;
     const id = `${laneParamsId(lane)}.${cmd.module}.${cmd.param}`;
     const r = deps.resolve(id);
     if (!r) continue;
     let kept = p.kept.get(cmd.name);
-    const before = kept?.get(keyOf(client, id));
+    const key = keyOf(client, cmd.lane, id);
+    const before = kept?.get(key);
     const original = before && before.set === r.set ? before.value : liveParamValue(r.set, r.param);
     try {
       setParamAny(r.set, r.param, cmd.value);
@@ -74,13 +106,16 @@ export function previewVfx(
     }
     if (!before || before.set !== r.set) {
       if (!kept) p.kept.set(cmd.name, (kept = new Map()));
-      kept.set(keyOf(client, id), {
+      kept.set(key, {
         client,
+        lane: cmd.lane,
+        id,
         module: cmd.module,
         name: cmd.param,
         set: r.set,
         param: r.param,
         value: original,
+        base: r.decl.default,
       });
     }
     n++;
@@ -90,7 +125,8 @@ export function previewVfx(
 
 /**
  * `vfx.previewEnd`: forget the kept values of effect `name` of caller `scope.client` (of param
- * `scope.module`.`scope.param` only, when given); `restore` first writes them back to the lanes
+ * `scope.module`.`scope.param` only, when given), of its previews of lane `scope.lane` or, without
+ * one, of its effect-wide previews; `restore` first writes them back to the lanes
  * that still have the same param set. Returns the lanes restored.
  */
 export function endVfxPreview(
@@ -105,14 +141,14 @@ export function endVfxPreview(
   const client = scope.client ?? '';
   let n = 0;
   for (const [key, k] of [...kept]) {
-    if (k.client !== client) continue;
+    if (k.client !== client || k.lane !== scope.lane) continue;
     if (scope.module !== undefined && k.module !== scope.module) continue;
     if (scope.param !== undefined && k.name !== scope.param) continue;
     kept.delete(key);
     if (!restore) continue;
-    const r = deps.resolve(key.slice(key.indexOf('\n') + 1));
+    const r = deps.resolve(k.id);
     if (!r || r.set !== k.set) continue; // the lane or its view went away
-    setParamAny(k.set, k.param, k.value);
+    setParamAny(k.set, k.param, r.decl.default === k.base ? k.value : r.decl.default);
     n++;
   }
   if (kept.size === 0) p.kept.delete(name);
