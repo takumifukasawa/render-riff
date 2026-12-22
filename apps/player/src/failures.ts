@@ -14,7 +14,11 @@ export type PlayerFailure =
   | { kind: 'shader-missing'; shader: string; source: string }
   | { kind: 'device-lost'; recovered: boolean; message: string }
   | { kind: 'audio'; file: string; reason: string }
-  | { kind: 'diagnostics'; id: string; message: string };
+  | { kind: 'diagnostics'; id: string; message: string }
+  /** F6-R1: an uncaptured WebGPU error (the browser's WGSL compiler, pipeline validation). */
+  | { kind: 'gpu-error'; message: string }
+  /** F6-R1: a project script that failed to load (404, import error). */
+  | { kind: 'script'; file: string; line: number | null; message: string };
 
 export type LimitShortfall = { name: string; need: number; have: number };
 
@@ -30,7 +34,7 @@ export function failureMessage(f: PlayerFailure): FailureMessage {
     case 'no-adapter':
       return {
         fatal: true,
-        text: `This browser has WebGPU but gave no GPU adapter${f.detail ? ` (${f.detail})` : ''}. Check that hardware acceleration is on.`,
+        text: `This browser has WebGPU but could not get a GPU adapter or device${f.detail ? ` (${f.detail})` : ''}. Check that hardware acceleration is on.`,
       };
     case 'limits':
       return {
@@ -65,6 +69,13 @@ export function failureMessage(f: PlayerFailure): FailureMessage {
       };
     case 'diagnostics':
       return { fatal: false, text: `${f.id}: ${f.message}` };
+    case 'gpu-error':
+      return { fatal: false, text: `WebGPU error: ${f.message}` };
+    case 'script':
+      return {
+        fatal: false,
+        text: `Script ${f.file}${f.line !== null ? `:${f.line}` : ''}: ${f.message}`,
+      };
   }
 }
 

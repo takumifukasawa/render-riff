@@ -14,8 +14,10 @@ import {
   type EngineService,
 } from '../../desktop/src/renderer/src/host/engine-service';
 import {
+  acquireDeviceRenderHost,
   onDeviceLostRenderHost,
   onRecoveryFailedRenderHost,
+  onUncapturedErrorRenderHost,
 } from '../../desktop/src/renderer/src/host/render-host';
 import {
   attachOutputSurfaces,
@@ -29,7 +31,8 @@ import {
 import { playerCanvasLayout } from './display';
 import { createPlayerEditor, type PlayerEditor } from './editor-port';
 import type { FetchLike } from './export-folder';
-import { audioWarning, probeGpu, type GpuLike } from './failures';
+import { probeGpu, type GpuLike } from './failures';
+import { wirePlayerFailures } from './failure-wiring';
 import { applyFreeLane } from './free-lane';
 import { loadExport, loadManifest, type LoadFailure } from './load-export';
 import { showNoWebGpu } from './no-webgpu';
@@ -151,16 +154,17 @@ export async function bootPlayer(o: BootPlayerOptions): Promise<PlayerBoot> {
       view.fail({ kind: 'device-lost', recovered: false, message: l.message || l.reason }),
     );
     const client = createEngineClient(editorPort);
-    client.on('script.warn', (e) => {
-      const a = audioWarning(e.message);
-      if (a) view.fail({ kind: 'audio', ...a });
-    });
-    client.on('function.diagnostics', (e) => {
-      const d = e.diagnostics[0];
-      // a missing table entry is already one line (shader-missing)
-      if (d && !d.message.includes('shaders.json'))
-        view.fail({ kind: 'diagnostics', id: e.id, message: d.message });
-    });
+    wirePlayerFailures(
+      {
+        on: client.on,
+        onGpuError: (cb) => void onUncapturedErrorRenderHost(host, cb),
+        // the service asked for the same (shared) promise: requestDevice may still fail after
+        // the adapter probe
+        device: acquireDeviceRenderHost(host),
+        noDevice: (f) => showNoWebGpu(view, f, { name: ex.manifest.fallback, base, root: o.root }),
+      },
+      view,
+    );
     const editor = createPlayerEditor({
       client,
       name: ex.manifest.scene,

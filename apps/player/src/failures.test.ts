@@ -92,6 +92,13 @@ describe('failureMessage (the plan\'s "失敗時の動き" table)', () => {
         false,
         /without sound.*a\.ogg/s,
       ],
+      [{ kind: 'no-adapter', detail: 'requestDevice failed' }, true, /adapter or device/],
+      [{ kind: 'gpu-error', message: 'WGSL: bad token' }, false, /WebGPU error: WGSL: bad token/],
+      [
+        { kind: 'script', file: 'scripts/a.ts', line: 3, message: 'import failed' },
+        false,
+        /scripts\/a\.ts:3: import failed/,
+      ],
       [
         { kind: 'diagnostics', id: 'post.grade', message: 'bad token' },
         false,
