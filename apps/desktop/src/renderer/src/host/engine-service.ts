@@ -129,12 +129,7 @@ import { applyVfxModuleFunction } from '../stage3/function-apply';
 import { getVfxDocs } from '../stage3/vfx/vfx-docs-boot';
 import { subscribeVfxDocs, vfxDocsModuleFiles, type VfxDocs } from '../stage3/vfx/vfx-docs';
 import { effectLaneIds } from '../stage3/vfx/active-layer';
-import {
-  createVfxPreview,
-  dropVfxPreview,
-  endVfxPreview,
-  previewVfx,
-} from './engine-service/vfx-preview';
+import { createVfxPreview, endVfxPreview, previewVfx } from './engine-service/vfx-preview';
 import { vfxLiveValues } from './engine-service/vfx-live';
 import { createUserPassApply, type UserPassApply } from './user-passes';
 import { mergeSceneSettings } from '../stage3/view/scene-view';
@@ -1345,11 +1340,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   endpoint.onCommand('vfx.preview', (cmd) => void previewVfx(vfxPreview, vfxPreviewDeps, cmd));
   endpoint.onCommand(
     'vfx.previewEnd',
-    ({ name, restore }) => void endVfxPreview(vfxPreview, vfxPreviewDeps, name, restore),
+    (cmd) => void endVfxPreview(vfxPreview, vfxPreviewDeps, cmd.name, cmd.restore, cmd),
   );
   const unVfxDocs = vfx?.docs
     ? subscribeVfxDocs(vfx.docs, ({ name, rev }) => {
-        dropVfxPreview(vfxPreview, name);
         endpoint.emit({ type: 'vfx.changed', name, rev });
       })
     : () => {};

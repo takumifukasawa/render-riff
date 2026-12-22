@@ -149,12 +149,29 @@ export type EngineCommand =
   /**
    * G3-1b (VFX stack panel, number drag): write `value` to param `<module>.<param>` of every lane
    * running effect `name` (a uniform write, no rebuild). Each lane's value before the first
-   * preview is kept until `vfx.previewEnd` or a finished change of the effect (`vfx.changed`).
-   * No lane = nothing is written.
+   * preview is kept per `client` (the editor window) and param until that client's
+   * `vfx.previewEnd` (G-R1). No lane = nothing is written.
    */
-  | { type: 'vfx.preview'; name: string; module: string; param: string; value: number }
-  /** G3-1b: end the previews of effect `name`; `restore` writes the kept values back (Esc). */
-  | { type: 'vfx.previewEnd'; name: string; restore: boolean }
+  | {
+      type: 'vfx.preview';
+      name: string;
+      module: string;
+      param: string;
+      value: number;
+      client?: string;
+    }
+  /**
+   * G3-1b: end the previews of effect `name` by `client` (of `module`.`param` only, when given);
+   * `restore` writes the kept values back (Esc), else they are forgotten (the drag's apply done).
+   */
+  | {
+      type: 'vfx.previewEnd';
+      name: string;
+      restore: boolean;
+      client?: string;
+      module?: string;
+      param?: string;
+    }
   /**
    * F5-7: the editor's Remote panel is shown (`on`) or not: while on and the remote is open, the
    * output sends `remote.state` at a low rate. Sent again on every `engine.status` (a new link).

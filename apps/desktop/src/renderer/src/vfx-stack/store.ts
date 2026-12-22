@@ -15,7 +15,10 @@
  *   once the copy is refetched after it succeeded.
  * - Number drag (float / int `value` params): `vfx.preview` on every move (codegen params: the
  *   field only), no apply; release = one `vfx.apply`, or `vfx.previewEnd {restore: true}` when the
- *   value equals the file's; Esc = `previewEnd {restore: true}`. An apply that fails also restores.
+ *   value equals the file's; Esc = `previewEnd {restore: true}`. An apply that fails also restores;
+ *   one that succeeds sends `previewEnd {restore: false}` (G-R1: the output keeps the values
+ *   before a drag per window (`client`) and param until then). A link that changes during a drag
+ *   restores (sent on the next link when the old one is down).
  * - Expressions: typing debounces (150 ms) into a `vfx.check` dry run (errors only); Enter / blur
  *   applies (`commitVfxExpr`).
  *
@@ -121,6 +124,10 @@ export type VfxStackStore = {
   state: VfxStackState;
   readonly listeners: Set<() => void>;
   readonly io: VfxStackIo;
+  /** G-R1 F3: this window's id in `vfx.preview` / `vfx.previewEnd`. */
+  readonly client: string;
+  /** G-R1 F10: a restore the link refused (sent on the next link). */
+  pendingRestore: { name: string; module: string; param: string } | null;
   shown: boolean;
   linked: boolean;
   /** Bumped when the link or the effect changes: answers of an older epoch are dropped. */
@@ -136,7 +143,10 @@ export type VfxStackStore = {
   opsCache: { modules: StackModuleInfo[]; ops: StackOps } | null;
 };
 
-export function createVfxStackStore(io: VfxStackIo): VfxStackStore {
+const newClientId = (): string =>
+  `vfx-stack-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
+export function createVfxStackStore(io: VfxStackIo, client = newClientId()): VfxStackStore {
   return {
     state: {
       name: null,
@@ -154,6 +164,8 @@ export function createVfxStackStore(io: VfxStackIo): VfxStackStore {
     },
     listeners: new Set(),
     io,
+    client,
+    pendingRestore: null,
     shown: false,
     linked: false,
     epoch: 0,
@@ -313,7 +325,13 @@ export function setLinkedVfxStack(s: VfxStackStore, up: boolean): void {
   s.linked = up;
   s.blocks = null;
   stopExpr(s);
+  // G-R1 F10: a drag the link change ends gives the lanes their values back
+  const d = s.drag;
   s.drag = null;
+  if (d?.previewed && s.state.name !== null)
+    s.pendingRestore = { name: s.state.name, module: d.id, param: d.param };
+  if (d) setHeld(s, d.key, undefined);
+  if (s.pendingRestore && sendPreviewEnd(s, s.pendingRestore, true)) s.pendingRestore = null;
   if (!up) {
     failQueued(s);
     setState(s, {
@@ -567,13 +585,28 @@ export function dragVfx(s: VfxStackStore, value: number): void {
   setHeld(s, d.key, value);
   if (
     d.live &&
-    s.io.send({ type: 'vfx.preview', name: s.state.name, module: d.id, param: d.param, value })
+    s.io.send({
+      type: 'vfx.preview',
+      name: s.state.name,
+      module: d.id,
+      param: d.param,
+      value,
+      client: s.client,
+    })
   )
     d.previewed = true;
 }
 
+function sendPreviewEnd(
+  s: VfxStackStore,
+  at: { name: string; module: string; param: string },
+  restore: boolean,
+): boolean {
+  return s.io.send({ type: 'vfx.previewEnd', ...at, restore, client: s.client });
+}
+
 function restorePreview(s: VfxStackStore, d: Drag, name: string | null): void {
-  if (d.previewed && name !== null) s.io.send({ type: 'vfx.previewEnd', name, restore: true });
+  if (d.previewed && name !== null) sendPreviewEnd(s, { name, module: d.id, param: d.param }, true);
 }
 
 /**
@@ -595,7 +628,8 @@ export async function endVfxDrag(s: VfxStackStore): Promise<boolean> {
   if (!ok) {
     restorePreview(s, d, name);
     if (s.state.held[d.key] === d.value) setHeld(s, d.key, undefined);
-  }
+  } else if (d.previewed && name !== null)
+    sendPreviewEnd(s, { name, module: d.id, param: d.param }, false); // G-R1 F2: applied
   return ok;
 }
 
