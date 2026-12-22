@@ -42,6 +42,7 @@ import { errorStrip, placeParamErrors, stackErrorTexts } from './strip-model';
 import { ThrottleRow } from './ThrottleRow';
 import { VfxErrorStrip } from './VfxErrorStrip';
 import {
+  pageLiveTarget,
   pageVfxEffectList,
   pageVfxLive,
   pageVfxLiveDeps,
@@ -60,8 +61,10 @@ import {
   effectUsers,
   headerMenuItems,
   placeErrors,
+  shownOverrides,
   throttleTarget,
   type EffectUser,
+  type ShownOverrides,
 } from './panel-model';
 import {
   applyVfxEdit,
@@ -96,6 +99,8 @@ export type VfxStackViewProps = {
   actions?: VfxPanelActions;
   /** G3-7: the selected entity's live values for the shown effect (dots on differing rows). */
   live?: VfxLiveLane | null;
+  /** U6: the selected entity's own values of the shown effect's params. */
+  overrides?: ShownOverrides | null;
   /** The header's second line: the lane's Throttle (ThrottleRow.tsx). */
   throttle?: ReactNode;
 };
@@ -379,6 +384,7 @@ function Stages(p: VfxStackViewProps & { goTo: GoTo; ask: Ask }) {
                         row={row}
                         errors={paramErrors}
                         live={p.live ?? null}
+                        overrides={p.overrides ?? null}
                       />
                     )}
                   </ModuleRow>
@@ -558,7 +564,10 @@ export function VfxStackPanel() {
     () =>
       connectVfxLive(
         live,
-        pageVfxLiveDeps(VFX_STACK_PANEL_ID, (t) => t.name === s.state.name),
+        pageVfxLiveDeps(VFX_STACK_PANEL_ID, () => {
+          const t = pageLiveTarget();
+          return t?.name === s.state.name ? t : null;
+        }),
       ),
     [live, s],
   );
@@ -590,6 +599,7 @@ export function VfxStackPanel() {
       users={users}
       throttle={<ThrottleRow target={throttleTarget(st.name, users, selected)} />}
       live={liveLaneOf(liveSt, st.name, liveTargetOf(scene, selected)?.entity ?? null)}
+      overrides={shownOverrides(scene, selected, st.name)}
       onSelectEntity={(id) => setSelection(getAppSelection(), entityItems([id]))}
     />
   );

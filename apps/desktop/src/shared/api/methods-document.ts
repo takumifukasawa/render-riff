@@ -99,7 +99,7 @@ export type ApiLogParams = { method: string; outcome: string; ok: boolean };
 const SCENE_SCHEMA = {
   type: 'object',
   description:
-    'A scene document (packages/scene: version + entities). Entity components are a list [{id, type, data}] (ids unique within the entity). Scene version 8: an entity has no actor (since 6); its role (Mesh, Light, Camera, ...) is its primary component (the first of a primary type; at most one), its kind is data.kind, and any component may carry data.enabled (absent = on). A particles component runs one VFX lane per entity: data.lane names the effect file vfx/<lane>.vfx.json (or free-particles); its params are vfx.<entity id>.throttle and vfx.<entity id>.<module id>.<param> (since 8).',
+    'A scene document (packages/scene: version + entities). Entity components are a list [{id, type, data}] (ids unique within the entity). Scene version 8: an entity has no actor (since 6); its role (Mesh, Light, Camera, ...) is its primary component (the first of a primary type; at most one), its kind is data.kind, and any component may carry data.enabled (absent = on). A particles component runs one VFX lane per entity: data.lane names the effect file vfx/<lane>.vfx.json (or free-particles = effect freeParticles); its live params are vfx.<entity id>.throttle and vfx.<entity id>.<module id>.<param> (since 8). Saved values of one entity (e.g. its colour) over the effect file: data.params {"<module id>": {"<param>": value}} and data.throttle (0..1), the defaults of those live params; a set creates no parent object, so set the first missing one (components.<id>.data.params as a whole when it is absent).',
   required: ['version', 'entities'],
   properties: { version: { type: 'integer' }, entities: { type: 'array' } },
 } as const;

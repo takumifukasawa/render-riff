@@ -10,11 +10,13 @@
  * no Edit effect.
  *
  * G3-7 (Q-G33 (a)): the section's live rows (`ParticlesLiveRows`): this entity's live values of
- * its effect's params (`vfx.live`, 2 Hz while the Inspector is shown with this entity selected).
+ * its effect's params (`vfx.live`, 2 Hz while the Inspector shows this entity).
  * VI2: they edit the entity's overrides, saved in the scene (ParticlesOverrideRows.tsx).
  */
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { effectIdOfLane, laneOfEffectId } from '@render-riff/features';
+import { onEngineLink } from '../host/editor-boot';
+import { useEngineEvent } from '../host/engine-client';
 import type { VfxLiveLane } from '../host/protocol';
 import type { VfxListEntry } from '../../../shared/api/methods-vfx';
 import { PANEL_IDS } from '../../../shared/panels';
@@ -24,9 +26,12 @@ import { IconButton, Select, type SelectOption } from '../kit';
 import { setEntityValue } from '../scene/scene-edits';
 import { particlesLanePath } from '../vfx-stack/effect-actions';
 import { useVfxEffectList } from '../vfx-stack/effect-list';
+import { notRunningReason, type EffectState, type NotRunning } from '../vfx-stack/not-running';
+import { AUTOSHOW } from '../stage3/stage3-shell';
 import {
   connectPageInspectorVfxEffectList,
   pageInspectorVfxEffectList,
+  pageLiveTargetOf,
   pageVfxLive,
   pageVfxLiveDeps,
   pageVfxStack,
@@ -136,17 +141,23 @@ export function ParticlesEffectRow({ ctx }: { ctx: EntityRowCtx }) {
 /** G3-7: the Inspector key of the live rows (EntityRows renders them without a row of their own). */
 export const PARTICLES_LIVE_ROW = 'particles-live';
 
-/** This entity's live rows, or one muted line while there are no live values (no output). */
+/** This entity's live rows, or one muted line that says why there are no live values (U5). */
 export function ParticlesLiveField(p: {
   ctx: EntityRowCtx;
   lane: VfxLiveLane | null;
+  why?: NotRunning;
   io?: OverrideIo;
 }) {
   if (!p.lane || (p.lane.decls.length === 0 && !p.lane.throttle))
     return (
       <Row label="Live" rowKey={PARTICLES_LIVE_ROW}>
-        <Readout muted tip="This entity's live values appear while the output runs its effect">
-          Not running
+        <Readout
+          muted
+          truncate
+          testId="inspector-particles-live-why"
+          tip={p.why?.tip ?? "This entity's live values appear while the output runs its effect"}
+        >
+          {p.why ? `Not running: ${p.why.text}` : 'Not running'}
         </Readout>
       </Row>
     );
@@ -157,7 +168,35 @@ export function ParticlesLiveField(p: {
   );
 }
 
-/** The page rows: `vfx.live` while the Inspector is shown and this entity is the selected one. */
+/** What `vfx.list` says about the effect of lane value `lane`. */
+export function effectStateOf(effects: readonly VfxListEntry[], lane: string): EffectState {
+  if (effects.length === 0) return 'unknown';
+  const e = effects.find((x) => x.name === effectIdOfLane(lane));
+  return !e ? 'missing' : e.status === 'bad' ? 'bad' : 'ok';
+}
+
+/** U5: why entity `ctx.entity` has no live values now. */
+function useNotRunning(ctx: EntityRowCtx): NotRunning {
+  const [linked, setLinked] = useState(false);
+  useEffect(() => onEngineLink(setLinked), []);
+  const stage3Open = useEngineEvent('stage3.open')?.open ?? AUTOSHOW;
+  // fetched by the Effect row of the same section
+  const effects = useVfxEffectList(pageInspectorVfxEffectList());
+  const data = ctx.entity.components.find((x) => x.type === 'particles')?.data;
+  const lane = typeof data?.['lane'] === 'string' ? data['lane'] : '';
+  return notRunningReason({
+    linked,
+    enabled: data?.['enabled'] !== false,
+    effect: effectStateOf(effects, lane),
+    name: effectIdOfLane(lane),
+    stage3Open,
+  });
+}
+
+/**
+ * The page rows: `vfx.live` while the Inspector is shown. The entity is the one the rows are for,
+ * also with more than one selected (U1: they stay editable, so their values must be current).
+ */
 export function ParticlesLiveRows({ ctx }: { ctx: EntityRowCtx }) {
   const live = pageVfxLive();
   const id = ctx.entity.id;
@@ -165,12 +204,13 @@ export function ParticlesLiveRows({ ctx }: { ctx: EntityRowCtx }) {
     () =>
       connectVfxLive(
         live,
-        pageVfxLiveDeps(PANEL_IDS.inspector, (t) => t.entity === id),
+        pageVfxLiveDeps(PANEL_IDS.inspector, () => pageLiveTargetOf(id)),
       ),
     [live, id],
   );
   const st = useVfxLive(live);
+  const why = useNotRunning(ctx);
   const c = ctx.entity.components.find((x) => x.type === 'particles');
   const name = typeof c?.data['lane'] === 'string' ? effectIdOfLane(c.data['lane']) : null;
-  return <ParticlesLiveField ctx={ctx} lane={lastLaneOf(st, name, id)} />;
+  return <ParticlesLiveField ctx={ctx} lane={lastLaneOf(st, name, id)} why={why} />;
 }

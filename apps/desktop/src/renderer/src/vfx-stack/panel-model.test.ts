@@ -11,6 +11,8 @@ import {
   replaceChoices,
   rowHasMenu,
   rowMenuItems,
+  shownOverrides,
+  overridingValue,
   throttleTarget,
 } from './panel-model';
 import { createVfxEffectList, connectVfxEffectList, refreshVfxEffectList } from './effect-list';
@@ -118,6 +120,62 @@ describe('header', () => {
     expect(throttleTarget('freeParticles', [a], [])).toEqual({ lane: 'a' });
     expect(throttleTarget('freeParticles', [a, b], sel('b'))).toEqual({ lane: 'b' });
     expect(throttleTarget('freeParticles', [a, b], [])).toHaveProperty('why');
+  });
+  it('Throttle: an entity that is switched off is named as the reason', () => {
+    const scene = {
+      ...SCENE,
+      entities: [
+        {
+          ...particles('a', 'Cloud', 'fx'),
+          components: [{ id: 'c', type: 'particles', data: { lane: 'fx', enabled: false } }],
+        },
+      ],
+    } as unknown as Scene;
+    const users = effectUsers(scene, 'fx');
+    expect(users).toEqual([{ id: 'a', name: 'Cloud', off: true }]);
+    expect(throttleTarget('fx', users, [])).toEqual({ lane: 'a', off: true });
+  });
+  it('the selected entity own values of the shown effect (U6)', () => {
+    const scene = {
+      ...SCENE,
+      entities: [
+        {
+          ...particles('a', 'Cloud', 'free-particles'),
+          components: [
+            {
+              id: 'c',
+              type: 'particles',
+              data: { lane: 'free-particles', params: { out: { slowR: 0.5, blend: 'x' } } },
+            },
+          ],
+        },
+      ],
+    } as unknown as Scene;
+    const sel = [{ kind: 'entity', id: 'a' }];
+    const own = shownOverrides(scene, sel, 'freeParticles');
+    expect(own?.name).toBe('Cloud');
+    expect(shownOverrides(scene, sel, 'sparks')).toBeNull();
+    expect(shownOverrides(scene, [], 'freeParticles')).toBeNull();
+    const param = (patch: object) =>
+      ({
+        name: 'slowR',
+        type: 'float',
+        doc: '',
+        codegen: false,
+        default: 1,
+        mode: 'value',
+        value: 1,
+        explicit: true,
+        canBind: false,
+        ...patch,
+      }) as never;
+    expect(overridingValue(own, 'out', param({}))).toBe(0.5);
+    expect(overridingValue(own, 'out', param({ name: 'slowG' }))).toBeNull();
+    expect(overridingValue(null, 'out', param({}))).toBeNull();
+    // what the lane drops does not win: a bound param, another type, out of range
+    expect(overridingValue(own, 'out', param({ mode: 'bind' }))).toBeNull();
+    expect(overridingValue(own, 'out', param({ name: 'blend' }))).toBeNull();
+    expect(overridingValue(own, 'out', param({ min: 0.6 }))).toBeNull();
   });
   it('⋯ menu: Undo / Redo carry the step label; Duplicate needs a valid file (G3-6)', () => {
     const items = headerMenuItems({

@@ -16,6 +16,7 @@ import {
   liveDotText,
   liveFileValue,
   liveTargetOf,
+  liveTargetOfEntity,
   type VfxLiveDeps,
   type VfxLiveTarget,
 } from './live';
@@ -169,6 +170,11 @@ describe('liveTargetOf', () => {
       ]),
     ).toBeNull();
     expect(liveTargetOf(null, [{ kind: 'entity', id: 'p' }])).toBeNull();
+  });
+  it('the target of one entity does not depend on the selection (the Inspector rows)', () => {
+    expect(liveTargetOfEntity(scene, 'p')).toEqual({ entity: 'p', name: 'fx' });
+    expect(liveTargetOfEntity(scene, 'm')).toBeNull();
+    expect(liveTargetOfEntity(null, 'p')).toBeNull();
   });
 });
 

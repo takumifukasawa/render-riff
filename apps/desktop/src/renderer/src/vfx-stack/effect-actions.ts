@@ -15,7 +15,7 @@
 import type { Scene } from '@render-riff/scene';
 import type { ProjectFileResult, ProjectFileTarget } from '../../../shared/project-files';
 import { isVfxModuleFile } from '../functions/function-table';
-import { DEFAULT_VFX_MODULE_GLSL } from '@render-riff/features';
+import { DEFAULT_VFX_MODULE_GLSL, effectIdOfLane } from '@render-riff/features';
 import type { VfxApplyApiResult, VfxGetResult } from '../../../shared/api/methods-vfx';
 import type { VfxCallReply, VfxCallRequest } from '../host/protocol';
 import { STACK_STAGES, createStackOps } from './model';
@@ -137,7 +137,8 @@ export function laneToRetarget(
   const path = e ? particlesLanePath(e) : null;
   if (!e || !path) return null;
   const c = e.components.find((x) => x.type === 'particles');
-  return c?.data['lane'] === from ? { id: e.id, path } : null;
+  const lane = c?.data['lane'];
+  return typeof lane === 'string' && effectIdOfLane(lane) === from ? { id: e.id, path } : null;
 }
 
 /**

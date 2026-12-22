@@ -174,7 +174,11 @@ export function markerPage(
     setPreview: () => {},
   };
   const state = createRecordState({ set: () => 0, clear: () => {} });
-  const page = { scene, primary: 'cube' as string | null };
+  const page = {
+    scene,
+    primary: 'cube' as string | null,
+    aliases: new Map() as ReadonlyMap<string, string>,
+  };
   const listeners = new Set<() => void>();
   const notify = () => {
     for (const cb of [...listeners]) cb();
@@ -187,6 +191,7 @@ export function markerPage(
     docs: () => docs,
     scene: () => page.scene,
     primary: () => page.primary,
+    aliases: () => page.aliases,
     subscribe: (cb) => {
       listeners.add(cb);
       return () => void listeners.delete(cb);

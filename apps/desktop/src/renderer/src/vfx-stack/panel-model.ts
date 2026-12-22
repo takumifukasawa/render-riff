@@ -5,13 +5,14 @@
  * the `⋯` menu items. No React, no store.
  */
 import { effectIdOfLane } from '@render-riff/features';
-import type { Scene } from '@render-riff/scene';
+import type { Scene, VfxParamOverrides } from '@render-riff/scene';
 import type { VfxListEntry } from '../../../shared/api/methods-vfx';
 import type { MenuItem, SelectOption } from '../kit';
 import {
   STACK_STAGES,
   locateVfxError,
   type ModuleRowModel,
+  type ParamRowModel,
   type StackDoc,
   type StackModuleInfo,
   type StackStage,
@@ -37,12 +38,15 @@ export function effectOptions(
   return out;
 }
 
-export type EffectUser = { id: string; name: string };
+/** `off`: its particles component is switched off (no lane runs). */
+export type EffectUser = { id: string; name: string; off?: true };
+
+const particlesOf = (entity: Scene['entities'][number]) =>
+  entity.components.find((x) => x.type === 'particles');
 
 /** The effect id an entity's particles component runs, if it has one (`effectIdOfLane`). */
 function effectOf(entity: Scene['entities'][number]): string | null {
-  const c = entity.components.find((x) => x.type === 'particles');
-  const lane = c?.data['lane'];
+  const lane = particlesOf(entity)?.data['lane'];
   return typeof lane === 'string' ? effectIdOfLane(lane) : null;
 }
 
@@ -51,7 +55,11 @@ export function effectUsers(scene: Scene | null | undefined, name: string | null
   if (!scene || name === null) return [];
   return scene.entities
     .filter((e) => effectOf(e) === name)
-    .map((e) => ({ id: e.id, name: e.name }));
+    .map((e) => ({
+      id: e.id,
+      name: e.name,
+      ...(particlesOf(e)?.data['enabled'] === false ? { off: true as const } : {}),
+    }));
 }
 
 /** The effect of the one selected particles entity (null: not exactly one such entity selected). */
@@ -64,8 +72,41 @@ export function effectOfSelection(
   return e ? effectOf(e) : null;
 }
 
-/** The lane the header's Throttle drives, or why there is none. */
-export type ThrottleTarget = { lane: string } | { why: string };
+/** U6: the overrides of the entity the panel shows values for. */
+export type ShownOverrides = { name: string; params: VfxParamOverrides };
+
+/** The one selected entity's overrides when it runs effect `name` (null: no such entity / none). */
+export function shownOverrides(
+  scene: Scene | null | undefined,
+  selected: readonly { kind: string; id: string }[],
+  name: string | null,
+): ShownOverrides | null {
+  if (name === null || effectOfSelection(scene, selected) !== name) return null;
+  const e = scene!.entities.find((x) => x.id === selected[0]!.id)!;
+  const params = particlesOf(e)?.data['params'];
+  return params ? { name: e.name, params: params as VfxParamOverrides } : null;
+}
+
+/**
+ * The entity's own value of a param row (null: it uses the effect's). Only a value its lane takes:
+ * a param with a literal value, the param's type and range (the lane drops the others).
+ */
+export function overridingValue(
+  own: ShownOverrides | null,
+  moduleId: string,
+  param: ParamRowModel,
+): number | boolean | string | null {
+  const v = own?.params[moduleId]?.[param.name];
+  if (v === undefined || param.mode !== 'value' || param.codegen) return null;
+  if (param.type === 'bool') return typeof v === 'boolean' ? v : null;
+  if (param.type === 'enum')
+    return typeof v === 'string' && (param.options ?? []).includes(v) ? v : null;
+  if (typeof v !== 'number') return null;
+  return v < (param.min ?? -Infinity) || v > (param.max ?? Infinity) ? null : v;
+}
+
+/** The lane the header's Throttle drives (`off`: its entity is switched off), or why there is none. */
+export type ThrottleTarget = { lane: string; off?: true } | { why: string };
 
 /**
  * The lane of effect `name` the Throttle drives: the selected entity's when it runs the effect,
@@ -80,7 +121,9 @@ export function throttleTarget(
   if (users.length === 0) return { why: 'No entity uses this effect' };
   const one = selected.length === 1 && selected[0]!.kind === 'entity' ? selected[0]!.id : null;
   const user = users.find((u) => u.id === one) ?? (users.length === 1 ? users[0] : undefined);
-  return user ? { lane: user.id } : { why: `Select one of the ${users.length} entities` };
+  return user
+    ? { lane: user.id, ...(user.off ? { off: true as const } : {}) }
+    : { why: `Select one of the ${users.length} entities` };
 }
 
 /**

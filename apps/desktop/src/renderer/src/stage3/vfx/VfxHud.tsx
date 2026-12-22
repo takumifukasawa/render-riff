@@ -4,7 +4,7 @@
 // revision, and which function has compile errors (also when another is open in the editor).
 // Fed by the engine's 4 Hz `hud.tick` (T403: stats + param values arrive as data; writes go out
 // as `param.set` / `free.reanchor` messages). Present in release builds (an operator control).
-import { useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import { Button, Slider, Tooltip } from '../../kit';
 import { FREE_PARTICLES_LANE_ID } from '@render-riff/features';
 import type { EngineCommand, Stage3Hud } from '../../host/protocol';
@@ -20,6 +20,8 @@ import {
   type LaneControlSpec,
   type LaneState,
 } from './lane-controls';
+import { useEditorScene } from '../../scene/use-editor-scene';
+import { laneNames } from '../../vfx-stack/lane-names';
 import { useParamAccess, type ParamAccess } from '../../param-access/use-param-access';
 
 export interface VfxHudSources {
@@ -27,6 +29,8 @@ export interface VfxHudSources {
   stats: () => VfxLaneStats[];
   /** The lane shown as `free-particles` (null: none runs). */
   freeLane: () => string | null;
+  /** U11: lane id -> its entity's name (absent: the ids are shown). */
+  names?: ReadonlyMap<string, string>;
   /** The params the MIDI targets drive (read / write). */
   registry: ParamAccess;
   /** Diagnostics per editable function id (all of them, not only the open one). */
@@ -35,6 +39,8 @@ export interface VfxHudSources {
 
 interface Row {
   spec: LaneControlSpec;
+  /** What the row is called on screen (`spec.id` stays the id of its params). */
+  label: string;
   state: LaneState;
   text: string;
   error: FunctionError | null;
@@ -83,6 +89,7 @@ export function collectRows(src: VfxHudSources): Row[] {
     const text = !lane ? '' : lane.drawn !== undefined ? drawnText(lane) : laneText(lane);
     return {
       spec,
+      label: src.names?.get(lane?.id ?? spec.id) ?? spec.id,
       state,
       text,
       error:
@@ -93,6 +100,10 @@ export function collectRows(src: VfxHudSources): Row[] {
     };
   });
 }
+
+/** The tooltip: the name and the id its params have (`vfx.<id>.throttle`). */
+const nameAndId = (r: Row): string =>
+  r.label.includes(r.spec.id) ? r.label : `${r.label} (${r.spec.id})`;
 
 export function VfxHud({
   hud,
@@ -108,9 +119,12 @@ export function VfxHud({
 }) {
   const registry = useParamAccess(hud.params, send);
   const memory = useRef(new Map<string, number>());
+  const scene = useEditorScene()?.scene ?? null;
+  const names = useMemo(() => laneNames(scene), [scene]);
   const rows = collectRows({
     stats: () => hud.lanes,
     freeLane: () => hud.freeLane,
+    names,
     registry,
     diagnostics,
   });
@@ -133,7 +147,7 @@ export function VfxHud({
               variant={r.state.on ? 'primary' : 'default'}
               data-testid={`lane-toggle-${r.spec.id}`}
               aria-pressed={r.state.on}
-              tip={`${r.spec.id}: ${r.state.on ? 'on (click: off)' : 'off (click: on)'}`}
+              tip={`${nameAndId(r)}: ${r.state.on ? 'on (click: off)' : 'off (click: on)'}`}
               className="rr-num-slot"
               onClick={() => {
                 toggleLane(src.registry, r.spec, memory.current);
@@ -141,7 +155,9 @@ export function VfxHud({
             >
               {r.state.on ? 'on' : 'off'}
             </Button>
-            <span className="w-28 truncate">{r.spec.id}</span>
+            <Tooltip text={nameAndId(r)}>
+              <span className="w-28 truncate">{r.label}</span>
+            </Tooltip>
             {r.state.throttle !== null ? (
               <>
                 <span className="rr-slider-compact">
@@ -152,7 +168,7 @@ export function VfxHud({
                     typed={false}
                     value={r.state.throttle}
                     testId={`lane-throttle-${r.spec.id}`}
-                    label={`${r.spec.id} throttle`}
+                    label={`${r.label} throttle`}
                     onChange={(v) => {
                       setLaneThrottle(src.registry, r.spec, v);
                     }}

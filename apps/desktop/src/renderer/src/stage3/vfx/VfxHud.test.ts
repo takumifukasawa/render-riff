@@ -94,6 +94,13 @@ describe('VFX HUD rows (G1d)', () => {
     expect(rows[0]!.text).toBe('asleep (sim paused) · drawn 0/1000 · gpu - ms');
     expect(rows[1]!.text).toBe('awake · drawn 250/1000 · gpu - ms');
     expect(rows[1]!.state).toEqual({ throttle: 0.5, on: true });
+    // U11: shown by the entity's name (the first one's old row too); ids without one
+    const names = new Map([['particles', 'Particles']]);
+    expect(collectRows({ ...src, names }).map((r) => r.label)).toEqual([
+      'sparks',
+      'Particles',
+      'field',
+    ]);
     // every one of them runs the applied acceleration
     expect(rows.map((r) => r.error?.count ?? 0)).toEqual([1, 1, 0]);
     // none: no row

@@ -158,6 +158,12 @@ describe('Inspector Particles live rows (G3-7)', () => {
     expect(host.textContent).toContain('Not running');
     expect(host.querySelector('[data-testid="inspector-particles-live"]')).toBeNull();
   });
+
+  it('no live values: the line says why (U5)', () => {
+    const why = { text: 'Stage 3 is closed', tip: 'Open it' };
+    act(() => root.render(<ParticlesLiveField ctx={ctx()} lane={null} why={why} />));
+    expect(host.textContent).toContain('Not running: Stage 3 is closed');
+  });
 });
 
 describe('FX-FP: the free particles and an unknown effect in the Effect row', () => {

@@ -106,6 +106,8 @@ export type RecorderDeps = {
   scriptFields?: (entity: string) => readonly string[];
   /** D12: the primary (first) selected entity id (absent: not checked). */
   primary?: () => string | null;
+  /** U2: the second ids of params (param-aliases.ts; absent: none). */
+  aliases?: () => ReadonlyMap<string, string>;
   /** RR4: the timeline version the editor last sent (a stamp must be at least that; absent: not checked). */
   syncSeq?: () => number | null;
   /** The echo expiry timer (default `setTimeout` / `clearTimeout`). */
@@ -730,6 +732,7 @@ export function keyFieldAt(rec: Recorder, req: KeyFieldRequest, at: KeyFieldAt):
       resolver: t.resolver,
       entity: t.entity,
       directors: recordDirectors(t.scene, docs),
+      ...(rec.deps.aliases ? { aliases: rec.deps.aliases() } : {}),
     },
     field,
     tick,

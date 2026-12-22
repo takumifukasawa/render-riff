@@ -53,5 +53,7 @@ it('says why there is no slider', () => {
   expect(q('vfx-stack-throttle-why')!.textContent).toContain('Stage 3');
   draw({ lane: 'new' }, { [ID]: 0 });
   expect(q('vfx-stack-throttle-why')!.textContent).toContain('Waiting');
+  draw({ lane: 'new', off: true }, { [ID]: 0 });
+  expect(q('vfx-stack-throttle-why')!.textContent).toBe('This entity is off');
   expect(q('vfx-stack-throttle-slider')).toBeNull();
 });

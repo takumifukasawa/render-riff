@@ -424,3 +424,38 @@ describe('errors', () => {
     expect(q('[data-testid="vfx-stack-strip"]')).toBeNull();
   });
 });
+
+describe('a param the selected entity overrides (U6)', () => {
+  const own = { name: 'Cloud', params: { drag: { coefficient: 0.25 } } };
+  const view = (live: object | null) => {
+    const s = makeStore();
+    act(() =>
+      root.render(
+        <VfxStackView
+          s={s}
+          st={s.state}
+          effects={[]}
+          users={[]}
+          onSelectEntity={() => {}}
+          overrides={own}
+          live={live as never}
+        />,
+      ),
+    );
+    openRow('drag');
+  };
+  const mark = (param: string) => q('[data-testid="vfx-param-own"]', field('drag', param));
+  it('is marked in the fixed column, with the reason; other params are not', () => {
+    view(null);
+    expect(mark('coefficient')!.getAttribute('aria-label')).toBe(
+      'Cloud has its own value 0.25: it wins over the value here',
+    );
+    expect(mark('steps')).toBeNull();
+    expect(field('drag', 'coefficient').querySelector('.rr-vfx-param-live')).not.toBeNull();
+  });
+  it('a differing live value keeps its dot and Menu', () => {
+    view({ decls: [{ id: 'drag.coefficient', default: 0.25 }], values: { 'drag.coefficient': 2 } });
+    expect(mark('coefficient')).toBeNull();
+    expect(q('[data-testid="vfx-param-live"]', field('drag', 'coefficient'))).not.toBeNull();
+  });
+});

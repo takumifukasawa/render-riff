@@ -11,6 +11,7 @@ import type { EngineCommand, Stage3Hud } from '../host/protocol';
 import { Slider } from '../kit';
 import { useParamAccess } from '../param-access/use-param-access';
 import { AUTOSHOW, sendStage3 } from '../stage3/stage3-shell';
+import { ENTITY_OFF_WHY, STAGE3_CLOSED_WHY } from './not-running';
 import type { ThrottleTarget } from './panel-model';
 
 const NO_PARAMS: Record<string, ParamValue> = {};
@@ -27,9 +28,11 @@ export function ThrottleRowView(p: {
   const why =
     'why' in p.target
       ? p.target.why
-      : p.hud === null
-        ? 'Stage 3 camera view is closed (View menu)'
-        : 'Waiting for the lane…';
+      : p.target.off
+        ? ENTITY_OFF_WHY
+        : p.hud === null
+          ? STAGE3_CLOSED_WHY
+          : 'Waiting for the lane…';
   return (
     <div className="rr-vfx-throttle" data-testid="vfx-stack-throttle-row">
       <span className="rr-readout">Throttle</span>

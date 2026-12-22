@@ -37,6 +37,7 @@ import {
   setRecordRefusal,
   subscribeRecord,
 } from '../timeline/record-state';
+import { getParamAliases, subscribeParamAliases } from '../timeline/param-aliases';
 import type { MarkerField } from '../timeline/key-field';
 import {
   createKeyMarkerSource,
@@ -69,6 +70,7 @@ export function createPageWiring(): KeyMarkerWiring {
     docs: getTimelineDocs,
     scene: () => get()?.doc.scene ?? null,
     primary: () => getSelection(getAppSelection()).find((x) => x.kind === 'entity')?.id ?? null,
+    aliases: () => getParamAliases().map,
     subscribe: (cb) => {
       const docs = getTimelineDocs();
       // RF04: a drag edits the scene at the pointer rate; the markers follow it like the panels
@@ -85,6 +87,7 @@ export function createPageWiring(): KeyMarkerWiring {
         // following the selection, its Select, and closing it must reach the markers
         subscribeTimelinePanel(cb),
         subscribePanelPresence(cb),
+        subscribeParamAliases(getParamAliases(), cb),
       ];
       return () => {
         offs.forEach((off) => off());

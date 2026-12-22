@@ -179,6 +179,21 @@ describe('laneToRetarget', () => {
     expect(laneToRetarget(scene, [{ kind: 'entity', id: 'b' }], 'sparks')).toBeNull();
     expect(laneToRetarget(scene, [], 'sparks')).toBeNull();
   });
+  it('the free particles: lane `free-particles` runs the effect freeParticles', () => {
+    const free = {
+      entities: [
+        {
+          id: 'f',
+          name: 'F',
+          components: [{ id: 'p1', type: 'particles', data: { lane: 'free-particles' } }],
+        },
+      ],
+    } as never;
+    expect(laneToRetarget(free, [{ kind: 'entity', id: 'f' }], 'freeParticles')).toEqual({
+      id: 'f',
+      path: ['components', 'p1', 'data', 'lane'],
+    });
+  });
 });
 
 describe('writeEffectParam (VI2)', () => {

@@ -148,10 +148,16 @@ export type FieldTrackIndexInput = {
   readonly entity: Entity;
   /** Every director in evaluation order, the target included (D8 / D23; a stable array). */
   readonly directors: readonly RecordDirector[];
+  /**
+   * Second id -> the id of its param (`params.declared` `aliasOf`, U2): a track on either id is the
+   * param's one track. Absent: none.
+   */
+  readonly aliases?: ReadonlyMap<string, string>;
 };
 
 export type FieldTrackIndex = {
   readonly asset: TimelineAsset;
+  readonly aliases: ReadonlyMap<string, string>;
   /** Field key -> the track a key goes into (the later one when two hold the field, D23). */
   readonly tracks: ReadonlyMap<string, KeyTrack>;
   /** The binding of a new track for an untracked field (D15 (2)-(4)), else the D22 refusal. */
@@ -187,6 +193,19 @@ function sameResolver(a: BindingResolver, b: BindingResolver): boolean {
   return true;
 }
 
+const NO_ALIASES: ReadonlyMap<string, string> = new Map();
+
+const sameAliases = (a = NO_ALIASES, b = NO_ALIASES): boolean =>
+  a === b || (a.size === b.size && [...a].every(([id, to]) => b.get(id) === to));
+
+/** The index key of a track's param id, second ids led to their param. */
+const trackParamKey = (param: string, aliases: ReadonlyMap<string, string>): string =>
+  paramKey(aliases.get(param) ?? param);
+
+/** The index key of a row's field. */
+const indexKeyOf = (index: FieldTrackIndex, field: MarkerField): string =>
+  field.kind === 'param' ? trackParamKey(field.param, index.aliases) : field.key;
+
 const sameDirectors = (a: readonly RecordDirector[], b: readonly RecordDirector[]): boolean =>
   a === b ||
   (a.length === b.length &&
@@ -212,6 +231,7 @@ const sameInput = (a: FieldTrackIndexInput, b: FieldTrackIndexInput): boolean =>
   a.entity.id === b.entity.id &&
   a.entity.name === b.entity.name &&
   sameResolver(a.resolver, b.resolver) &&
+  sameAliases(a.aliases, b.aliases) &&
   sameDirectors(a.directors, b.directors);
 
 /** The field index of `input.asset` for the entity (memoised: rebuilt per new document). */
@@ -260,10 +280,10 @@ export function holdingDirector(
 /** One pass over the tracks (and the other directors' tracks); not memoised. */
 export function buildFieldTrackIndex(input: FieldTrackIndexInput): FieldTrackIndex {
   builds++;
-  const { asset, resolver, entity } = input;
+  const { asset, resolver, entity, aliases = NO_ALIASES } = input;
   const tracks = new Map<string, KeyTrack>();
   for (const t of asset.tracks) {
-    if (t.kind === 'param') tracks.set(paramKey(t.param), t);
+    if (t.kind === 'param') tracks.set(trackParamKey(t.param, aliases), t);
     else if (t.kind === 'property') heldFields(t, resolver, entity.id, (k) => tracks.set(k, t));
   }
   const later = new Map<string, string>();
@@ -282,11 +302,11 @@ export function buildFieldTrackIndex(input: FieldTrackIndexInput): FieldTrackInd
         else if (!isLater && !earlier.has(k)) earlier.set(k, d.id);
       };
       // params: the same check as entity fields (D23 / D8; orchestrator decision, TBK2)
-      if (t.kind === 'param') held(paramKey(t.param));
+      if (t.kind === 'param') held(trackParamKey(t.param, aliases));
       else if (t.kind === 'property') heldFields(t, d.resolver, entity.id, held);
     }
   });
-  return { asset, tracks, newBinding: newBindingOf(resolver, entity), later, earlier };
+  return { asset, aliases, tracks, newBinding: newBindingOf(resolver, entity), later, earlier };
 }
 
 /** D15 (2)-(4) (as `recordBinding` once no track holds the field). */
@@ -400,15 +420,15 @@ export function markerState(
   tick: number,
   env: MarkerEnv,
 ): MarkerState {
-  const track = index?.tracks.get(field.key);
+  const key = index ? indexKeyOf(index, field) : field.key;
+  const track = index?.tracks.get(key);
   let blocked: MarkerState['blocked'] = null;
   if (env.file !== 'ok' || !index) blocked = blockedOf(env.file === 'ok' ? 'not-loaded' : env.file);
   else if (!env.outputLinked) blocked = blockedOf('no-output');
   else if (env.directorProblem !== null) blocked = blockedOf('director', env.directorProblem);
   else if (!track && field.kind === 'path' && 'problem' in index.newBinding)
     blocked = blockedOf('binding', index.newBinding.problem);
-  else if (index.later.has(field.key))
-    blocked = blockedOf('later-director', index.later.get(field.key));
+  else if (index.later.has(key)) blocked = blockedOf('later-director', index.later.get(key));
   else if (env.scriptDriven) blocked = blockedOf('script-driven');
   else if (env.clockRunning) blocked = blockedOf('clock-running');
   else if (!track && field.kind === 'param') blocked = blockedOf('param-no-track');
@@ -418,7 +438,7 @@ export function markerState(
     : env.clockRunning
       ? 'animated'
       : trackState(track, field, tick);
-  const alsoHeldBy = index?.earlier.get(field.key) ?? null;
+  const alsoHeldBy = index?.earlier.get(key) ?? null;
   return {
     state,
     blocked,
@@ -549,8 +569,9 @@ export function keyFieldOps(input: KeyFieldInput): KeyFieldResult {
   const { field } = input;
   const tick = keyFrameTick(asset, input.tick, tpf);
   const frame = Math.round(tick / tpf);
-  const track = index.tracks.get(field.key);
-  if (index.later.has(field.key)) return refuse('later-director', index.later.get(field.key)!);
+  const key = indexKeyOf(index, field);
+  const track = index.tracks.get(key);
+  if (index.later.has(key)) return refuse('later-director', index.later.get(key)!);
   if (!track && field.kind === 'param')
     return refuse('param-no-track', BLOCKED_TEXT['param-no-track']);
 

@@ -104,7 +104,9 @@ export function overrideMenuItems(p: {
       label: 'Write to effect file',
       testId: 'param-override-write',
       ...(p.overridden || !p.asSaved
-        ? { tip: `Every entity using ${p.effect} changes; the override here is removed` }
+        ? {
+            tip: `Every entity using ${p.effect} without its own value of this param changes; the override here is removed`,
+          }
         : { enabled: false, reason: 'The effect file already has this value' }),
     },
   ];
