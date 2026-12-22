@@ -18,8 +18,11 @@
 import {
   B,
   COUNTERS_BYTES,
+  createLaneModel,
+  LANE_MODEL_BYTES,
   LANE_UNIFORM_BYTES,
   VFX_PARTICLE_BYTES,
+  writeLaneModel,
   writeLaneUniform,
 } from '@render-riff/vfx';
 import { CAMERA_UNIFORM_BYTES } from '@render-riff/gpu-pass';
@@ -278,6 +281,7 @@ async function drawCoverage(
     entries: [
       { binding: B.cam, visibility: V, buffer: { type: 'uniform' } },
       { binding: B.lane, visibility: V, buffer: { type: 'uniform' } },
+      { binding: B.model, visibility: V, buffer: { type: 'uniform' } },
       { binding: B.particles, visibility: V, buffer: { type: 'read-only-storage' } },
       { binding: B.aliveCur, visibility: V, buffer: { type: 'read-only-storage' } },
     ],
@@ -285,6 +289,14 @@ async function drawCoverage(
   const camData = new Float32Array(CAMERA_UNIFORM_BYTES / 4);
   for (let m = 0; m < 4; m++) for (let k = 0; k < 4; k++) camData[m * 16 + k * 5] = 1; // viewProj, view, invView, proj
   device.queue.writeBuffer(cam!, 0, camData);
+  // VI3: the render shaders read the lane's world transform; identity here
+  const model = device.createBuffer({
+    size: LANE_MODEL_BYTES,
+    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+  });
+  const modelData = new Float32Array(LANE_MODEL_BYTES / 4);
+  writeLaneModel(modelData, createLaneModel());
+  device.queue.writeBuffer(model, 0, modelData);
   const module = device.createShaderModule({ code: r.code });
   const format: GPUTextureFormat = 'rgba8unorm';
   const pipeline = await device.createRenderPipelineAsync({
@@ -298,6 +310,7 @@ async function drawCoverage(
     entries: [
       { binding: B.cam, resource: { buffer: cam! } },
       { binding: B.lane, resource: { buffer: lane! } },
+      { binding: B.model, resource: { buffer: model } },
       { binding: B.particles, resource: { buffer: particles! } },
       { binding: B.aliveCur, resource: { buffer: aliveCur! } },
     ],
@@ -333,5 +346,6 @@ async function drawCoverage(
   read.unmap();
   read.destroy();
   tex.destroy();
+  model.destroy();
   return covered;
 }

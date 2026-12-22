@@ -723,7 +723,8 @@ test('T421: the Scene view tab shows the same graph from its own camera at half 
     expect(halfSize.height).toBeGreaterThan(0);
     expect(scene.passes.slice(0, 2)).toEqual(['stage3-clear', 'scene-camera']);
     // the draw passes and the draw hooks of the simulated passes (lanes, with the free particles
-    // among them since FU3; field debug); the field itself is a compute-only node (simulated once per frame, game camera)
+    // among them since FU3; field debug); the field itself is a compute-only node (simulated once
+    // per frame, game camera)
     for (const p of [
       'm2-cube',
       'background',
