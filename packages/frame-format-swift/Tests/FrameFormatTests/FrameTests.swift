@@ -141,6 +141,50 @@ final class FrameTests: XCTestCase {
         XCTAssertThrowsError(try decodeMessage(RawMessage(kind: 3, payload: Array(#"{"t0":1}"#.utf8))))
     }
 
+    func testRemoteRoundTripOmitsAbsentOptionals() throws {
+        let all: [ControlMessage] = [
+            .remoteOpen(open: false),
+            .remoteSurface(RemoteSurface(
+                rev: 2, part: 1, parts: 2,
+                pages: [RemotePage(name: "P", controls: [
+                    RemoteControl(type: "xy", params: ["a.x", "a.y"]),
+                    RemoteControl(type: "fader", params: ["b.z"], disabled: "not bindable"),
+                ])],
+                params: [
+                    RemoteParamInfo(id: "a.x", label: "X", type: "float", min: -1, max: 1, n: 0.5, held: true),
+                    RemoteParamInfo(id: "a.y", label: "Y", type: "enum", options: ["p", "q"], n: 1, held: false),
+                ],
+                presets: [])),
+            .remoteValues(RemoteValues(rev: 2, seq: 0, values: [RemoteValue(id: "a.x", n: 0.25, held: false)])),
+            .remoteInput(RemoteInput(rev: 2, seq: 9, t: 12.5, writes: [RemoteWrite(id: "a.x", n: 1)], press: ["c"],
+                                     action: RemoteAction(op: "timeline.stop"))),
+        ]
+        for m in all {
+            guard case .control(let back) = try decodeMessage(decodeMessageBytes(encodeControlMessage(m))) else { return XCTFail() }
+            XCTAssertEqual(back, m)
+        }
+        XCTAssertEqual(
+            try encodeControlPayload(.remoteInput(RemoteInput(rev: 1, seq: 2, t: 3, writes: [], press: []))),
+            Array(#"{"press":[],"rev":1,"seq":2,"t":3,"writes":[]}"#.utf8))
+    }
+
+    func testRemoteRejectsMistypedNestedFields() {
+        let bad: [(MessageKind, String)] = [
+            (.remoteOpen, #"{}"#),
+            (.remoteInput, #"{"rev":1,"seq":1,"t":0,"writes":[{"id":"a","n":"x"}],"press":[]}"#),
+            (.remoteInput, #"{"rev":1,"seq":1,"t":0,"writes":[],"press":[3]}"#),
+            (.remoteInput, #"{"rev":-1,"seq":1,"t":0,"writes":[],"press":[]}"#),
+            (.remoteValues, #"{"rev":1,"seq":0,"values":[{"id":"a","n":1}]}"#),
+            (.remoteSurface,
+             #"{"rev":1,"part":0,"parts":1,"pages":[{"name":"p","controls":[{"type":"fader","params":"a"}]}],"params":[],"presets":[]}"#),
+        ]
+        for (kind, json) in bad {
+            XCTAssertThrowsError(try decodeMessage(RawMessage(kind: kind.rawValue, payload: Array(json.utf8))), json) {
+                XCTAssertEqual(($0 as? FrameFormatError)?.code, .badControl, json)
+            }
+        }
+    }
+
     func testClockOffset() {
         XCTAssertNil(estimateClockOffset([]))
         XCTAssertEqual(

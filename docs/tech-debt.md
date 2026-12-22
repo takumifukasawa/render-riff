@@ -237,3 +237,6 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 
 ## 2026-12-22 failure.spec "device lost with the stage-3 view open" fails inside full / task checks since G1a
 - It failed in the G1a, G1d, G2a task checks and the G2a post-merge check (load 7-16), and passed every time alone (stage4 after G2a: 9 passed twice). The case waits for the stage-3 view to be rebuilt on the new device; since G1a lanes build asynchronously, so the rebuild may take longer than the spec waits under load. Triage with the flaky-test-triage skill: log the time from device loss to the first new-device draw in a loaded run, then fix the wait (event, not timeout) or the rebuild.
+
+## 2026-12-22 G2c frame time compared only under load
+- free-particles moved to an ordinary effect lane (G2c). measure-budget row s (stage-1 view, 1M) frame span medians of 3: before 7.00 ms, after 6.20 ms, but at load 5.7-9.3 the runs spread 4.5-7.7 ms, so the +5% limit is not proven. Re-run `node scripts/measure-budget.mjs --rows s,e` at the G2c start commit and after it on a quiet machine (load < 4).

@@ -1,0 +1,22 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>render-riff player</title>
+    <!--
+      F6-7: the exported folder runs on whatever origin it is put on, with the project's scripts.
+      Nothing leaves the folder's origin: no inline script or style, no request / image / media
+      from elsewhere. Built files only (assets/, rr/api/ shims, scripts/, the export's data).
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; worker-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <link rel="stylesheet" href="./src/player.css" />
+  </head>
+  <body>
+    <div id="player"></div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

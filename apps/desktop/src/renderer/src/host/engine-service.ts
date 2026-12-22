@@ -180,6 +180,13 @@ import type { TimelineFileEntry } from '../../../shared/timeline-files';
 import type { OutputSurfaces, SurfaceName } from './surfaces';
 import { canvasOutputSurfaces, subscribeOutputSurfaces, attachOutputSurfaces } from './surfaces';
 import { withTransfer, type EngineEndpoint } from './transport';
+import {
+  createCompileRecord,
+  notAppliedProblems,
+  recordingCompile,
+  shaderTableOf,
+} from './engine-service/compile-record';
+import { setModuleCompile } from '../stage3/vfx/module-files';
 import { captureFrameRenderHost, captureTransferList, passUserFunctions } from './frame-capture';
 import { describeGraphRenderHost, graphDescribeOf } from './graph-describe';
 
@@ -409,8 +416,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
 
   // --- stage-1 apply controller ------------------------------------------------------------
   const compiler = d.compiler;
+  // F6-3: every compile the output sends goes through one recording wrapper (export.shaders)
+  const compileRecord = createCompileRecord();
+  const compile = compiler ? recordingCompile(compileRecord, (req) => compiler.compile(req)) : null;
+  setModuleCompile(compile);
   // G2c: the function is the `freeParticles` lane's acceleration module (free-particles-apply.ts)
-  const freeApply = compiler ? createFreeApplyCompile((req) => compiler.compile(req)) : null;
+  const freeApply = compile ? createFreeApplyCompile(compile) : null;
   const controller: ApplyController | null = freeApply
     ? createApplyController({
         compile: freeApply.compile,
@@ -450,11 +461,11 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   });
   // T416: one slot per SDF map file the scene references (function ids `sdf.<name>`); files are
   // found on scene changes and auto-loaded once the start restore is done (host/sdf-maps.ts)
-  const sdfMaps = compiler
+  const sdfMaps = compile
     ? createSdfMaps({
         device: () => deviceRenderHost(d.host),
         acquire: () => acquireDeviceRenderHost(d.host),
-        compile: (req) => compiler.compile(req),
+        compile,
         onDiagnostics: emitDiagnostics,
         sketch: d.sketch,
         ready: () => restored,
@@ -519,10 +530,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   });
 
   // T409: the post chain's user pipelines (grade slot, full fragment pass) live on the host
-  const userPasses = compiler
+  const userPasses = compile
     ? createUserPassApply({
         host: d.host,
-        compile: (req) => compiler.compile(req),
+        compile,
         onDiagnostics: emitDiagnostics,
         surface: surfaceSlot,
       })
@@ -807,6 +818,19 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     void saveLastGood();
     return { moved: text !== undefined };
   });
+  // F6-3: the shader table of what the output runs now, and what keeps it from being exported
+  endpoint.handle('export.shaders', async () => {
+    const { table, problems } = await shaderTableOf(compileRecord);
+    const sketch = d.sketch;
+    const notApplied = sketch
+      ? await notAppliedProblems(
+          ctx.applied,
+          (name, file) => sketch.load(name, file),
+          await sketch.functionFiles().catch(() => ({})),
+        )
+      : [];
+    return { table, problems: [...problems, ...notApplied] };
+  });
   endpoint.handle('compiler.restart', async () => {
     await compiler?.restart();
     return { ok: true };
@@ -1042,7 +1066,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         canvas,
         host: d.host,
         engine,
-        compile: compiler ? (req) => compiler.compile(req) : null,
+        compile,
         sketch: d.sketch,
         capture: d.capture,
         midiSlots: () => ctx.midi,
@@ -1477,6 +1501,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       if (linkSceneTabOutput(sceneTab, port)) syncScene();
     },
     dispose: () => {
+      setModuleCompile(null);
       timeline.dispose();
       scriptsFeature.dispose();
     },

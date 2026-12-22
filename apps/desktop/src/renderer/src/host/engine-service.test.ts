@@ -403,6 +403,26 @@ describe('engine service (engine side of the protocol)', () => {
     expect(s.events.some((e) => e.type === 'function.diagnostics')).toBe(true);
   });
 
+  it('F6-3: export.shaders reports the stage-1 compile the output sent (failed here: host error)', async () => {
+    const s = setup();
+    expect(await s.client.request('export.shaders', {})).toEqual({ table: {}, problems: [] });
+    await s.client.request('function.apply', {
+      id: 'free-particles.acceleration',
+      text: 'vec3 acceleration(vec3 p, vec3 v, float t) { return vec3(0.0); }',
+    });
+    const r = await s.client.request('export.shaders', {});
+    expect(r.table).toEqual({});
+    expect(r.problems).toEqual([
+      expect.objectContaining({
+        type: 'compile-failed',
+        // G2c: the function is compiled as the freeParticles lane's module file (free-particles-apply.ts)
+        kind: 'vfxModule',
+        id: 'acceleration',
+        message: 'utility crashed',
+      }),
+    ]);
+  });
+
   it('the output-side MIDI slots fill the mirror the Engine reads', async () => {
     const s = setup();
     const slots = Array.from({ length: 16 }, (_, i) => i / 15);

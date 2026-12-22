@@ -42,7 +42,20 @@ describe('TS golden fixtures (fixtures/cases.jsonl)', () => {
     ]) {
       expect(files).toContain(f);
     }
-    for (const k of ['ping', 'pong', 'start', 'stop', 'config', 'status', 'error', 'unknown']) {
+    for (const k of [
+      'ping',
+      'pong',
+      'start',
+      'stop',
+      'config',
+      'status',
+      'error',
+      'remoteOpen',
+      'remoteSurface',
+      'remoteValues',
+      'remoteInput',
+      'unknown',
+    ]) {
       expect(committed.map((c) => c.kind)).toContain(k);
     }
   });

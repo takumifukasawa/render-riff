@@ -14,6 +14,7 @@
 import { CAMERA_WGSL } from '@render-riff/gpu-pass';
 import { WGSL_TYPE, type BlockDef, type BlockSharedBinding } from './blocks';
 import { customMarker } from './custom-module';
+import { bindingArg } from './param-expr';
 import { LANE_FLAG, LANE_RESEED_BOUND_EXP } from './layout';
 import { meshRenderShader, meshRenderShaderLit, meshVertexCount } from './mesh';
 import {
@@ -138,6 +139,15 @@ fn vfxPassesFilter(d: f32, conf: u32, person: bool, minConf: u32, human: bool, n
 }
 `;
 
+/**
+ * A param's argument: its `Lane.vp` slot, or (G2b) its `{bind}` WGSL / `{expr}` function call
+ * (`xp_<module>_<param>(&pt, &ctx)`, param-expr.ts) as an f32.
+ */
+function paramArg(n: ResolvedModule, name: string): string {
+  const b = n.bindings[name];
+  return b ? bindingArg(b) : `P(${n.slots[name]}u)`;
+}
+
 /** Locals read (the writer's `n_<module>.<name>`, else the fallback), then the param slots. */
 function blockArgs(n: ResolvedModule, eff: ResolvedEffect): string[] {
   const args: string[] = [];
@@ -145,7 +155,7 @@ function blockArgs(n: ResolvedModule, eff: ResolvedEffect): string[] {
     const src = eff.locals.get(`${n.id}.${p.name}`);
     args.push(src ? `n_${src.module}.${src.port}` : (p.fallback ?? `${WGSL_TYPE[p.type]}()`));
   }
-  for (const p of n.block.params) args.push(`P(${n.slots[p.name]}u)`);
+  for (const p of n.block.params) args.push(paramArg(n, p.name));
   return args;
 }
 
@@ -166,7 +176,7 @@ function callCustom(n: ResolvedModule, eff: ResolvedEffect): string {
       const src = eff.locals.get(`${n.id}.${a.name}`);
       return src ? `n_${src.module}.${src.port}` : `${WGSL_TYPE[a.type as 'float']}()`;
     }
-    const s = (name: string) => `P(${n.slots[name]}u)`;
+    const s = (name: string) => paramArg(n, name);
     switch (a.type) {
       case 'float':
         return s(a.name);
@@ -199,18 +209,29 @@ function callBlock(n: ResolvedModule, eff: ResolvedEffect, onKill: string): stri
   return `  ${call};\n`;
 }
 
+/** G2b: the compiled `{expr}` params of the nodes (functions + the f32 wrapper). */
+function exprFunctions(nodes: readonly ResolvedModule[]): string[] {
+  const out: string[] = [];
+  for (const n of nodes)
+    for (const b of Object.values(n.bindings))
+      if (b.kind === 'expr')
+        out.push(`// ---- ${b.entry}: ${b.expr.replace(/\n/g, ' ')}\n${b.functions}${b.wrapper}`);
+  return out;
+}
+
 function blockFunctions(nodes: readonly ResolvedModule[]): string {
   const seen = new Map<string, BlockDef>();
   for (const n of nodes) seen.set(n.block.id, n.block);
-  return [...seen.values()]
-    .map((b) => {
+  return [
+    ...exprFunctions(nodes),
+    ...[...seen.values()].map((b) => {
       if (!b.custom) return b.wgsl;
       const out = b.outputs.map((o) => `${o.name}: ${WGSL_TYPE[o.type]}`).join(', ');
       const struct = out ? `struct Out_${b.id} { ${out} };\n` : '';
       // the marker and the functions' first line are found by locateKernelMessage
       return `${struct}${customMarker(b.id, b.custom.path)}\n${b.custom.functions}`;
-    })
-    .join('\n');
+    }),
+  ].join('\n');
 }
 
 /** Distinct shared buffers the nodes bind, sorted by name (binding = SHARED_BINDING_BASE + index). */

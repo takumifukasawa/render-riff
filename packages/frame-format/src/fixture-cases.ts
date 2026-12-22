@@ -221,6 +221,83 @@ export function buildTsCases(): FixtureCase[] {
       },
     },
     { kind: 'error', code: 'arkit-unsupported', message: '深度なし "sceneDepth"\n\ttab\u0001' },
+    // F5 remote kinds (9..12).
+    { kind: 'remoteOpen', open: true },
+    {
+      kind: 'remoteSurface',
+      rev: 7,
+      part: 0,
+      parts: 2,
+      pages: [
+        {
+          name: 'Lanes ページ',
+          controls: [
+            { type: 'fader', params: ['vfx.pointcloud.throttle'] },
+            { type: 'xy', params: ['grade.vignette.intensity', 'grade.vignette.smoothness'] },
+            { type: 'toggle', params: ['field.mode'] },
+            { type: 'button', params: ['particles.reset'] },
+            { type: 'fader', params: ['nope.gone'], disabled: 'unknown param "nope.gone"' },
+          ],
+        },
+      ],
+      params: [
+        {
+          id: 'vfx.pointcloud.throttle',
+          label: 'Throttle',
+          type: 'float',
+          min: 0,
+          max: 2.5,
+          n: 0.1,
+          held: false,
+        },
+        {
+          id: 'grade.vignette.intensity',
+          label: 'Intensity',
+          type: 'float',
+          min: -1,
+          max: 1,
+          n: 0.5,
+          held: true,
+        },
+        {
+          id: 'grade.vignette.smoothness',
+          label: 'Smooth',
+          type: 'int',
+          min: 0,
+          max: 8,
+          n: 1,
+          held: false,
+        },
+        {
+          id: 'field.mode',
+          label: 'Mode',
+          type: 'enum',
+          options: ['off', 'flow', 'curl'],
+          n: 0.5,
+          held: false,
+        },
+        { id: 'particles.reset', label: 'Reset', type: 'trigger', n: 0, held: false },
+      ],
+      presets: ['Calm', 'Peak "drop"'],
+    },
+    {
+      kind: 'remoteValues',
+      rev: 7,
+      seq: 1234,
+      values: [
+        { id: 'vfx.pointcloud.throttle', n: 0.3333333333333333, held: false },
+        { id: 'grade.vignette.intensity', n: 1e-7, held: true },
+      ],
+    },
+    {
+      kind: 'remoteInput',
+      rev: 7,
+      seq: 1235,
+      t: 1764000000456.125,
+      writes: [{ id: 'vfx.pointcloud.throttle', n: 0.75 }],
+      press: ['particles.reset', 'particles.reset'],
+      action: { op: 'preset.recall', name: 'Calm' },
+    },
   ];
   for (const m of controls) cases.push({ file: `control-${m.kind}.bin`, kind: m.kind, message: m });
   cases.push({

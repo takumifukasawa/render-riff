@@ -61,28 +61,28 @@
       "id": "tmxx27t233pa9",
       "number": 7,
       "title": "vfxエディター、シェーダーエディター",
-      "status": "todo",
+      "status": "done",
       "notes": "",
       "created": "2026-12-21T09:15:34.491Z",
-      "updated": "2026-12-21T09:15:34.491Z"
+      "updated": "2026-12-22T00:22:00.741Z"
     },
     {
       "id": "tmxxf7x5i4zy2",
       "number": 8,
       "title": "customeasingのプルダウン",
-      "status": "todo",
+      "status": "done",
       "notes": "",
       "created": "2026-12-21T15:19:34.805Z",
-      "updated": "2026-12-21T15:19:34.805Z"
+      "updated": "2026-12-22T00:23:22.668Z"
     },
     {
       "id": "tmxxfbpo8ypnh",
       "number": 9,
       "title": "render graph、数字が変わるたびに列のwidth?が変わってる",
-      "status": "todo",
+      "status": "done",
       "notes": "",
       "created": "2026-12-21T15:22:31.736Z",
-      "updated": "2026-12-21T15:22:31.736Z"
+      "updated": "2026-12-22T00:23:41.602Z"
     }
   ]
 }

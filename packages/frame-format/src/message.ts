@@ -10,6 +10,11 @@ export const MessageKind = {
   config: 6,
   status: 7,
   error: 8,
+  // F5 iPhone remote control (docs/plans/active/f5-iphone-control.md).
+  remoteOpen: 9,
+  remoteSurface: 10,
+  remoteValues: 11,
+  remoteInput: 12,
 } as const;
 export type MessageKindName = keyof typeof MessageKind;
 
@@ -19,13 +24,14 @@ export const MESSAGE_HEADER_BYTES = 8;
 export const DEFAULT_MAX_PAYLOAD_BYTES = 32 * 1024 * 1024;
 
 /**
- * Guard for one non-frame message payload (ping/pong/start/stop/config/status/error): these are
- * a few hundred bytes. Frames keep the larger default; unknown kinds are not capped here.
+ * Guard for one non-frame message payload (every known kind but `frame`: ping ... error and the
+ * remote kinds). A larger remote surface is split into parts by the sender. Frames keep the larger
+ * default; unknown kinds are not capped here (readers skip them).
  */
 export const DEFAULT_MAX_CONTROL_PAYLOAD_BYTES = 64 * 1024;
 
 function isControlKind(kind: number): boolean {
-  return kind >= MessageKind.ping && kind <= MessageKind.error;
+  return kind >= MessageKind.ping && kind <= MessageKind.remoteInput;
 }
 
 export interface RawMessage {
@@ -74,7 +80,7 @@ export function decodeMessageBytes(
 export interface MessageReaderOptions {
   /** Cap for frames and unknown kinds. */
   maxPayloadBytes?: number;
-  /** Cap for control kinds (ping ... error). Default 64 KiB. */
+  /** Cap for control kinds (ping ... remoteInput). Default 64 KiB. */
   maxControlPayloadBytes?: number;
 }
 

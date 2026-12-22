@@ -57,7 +57,10 @@ final class MessageReaderTests: XCTestCase {
             appendU32LE(&h, UInt32(len))
             return h + [kind.rawValue, 0, 0, 0]
         }
-        for kind in [MessageKind.ping, .status, .error] {
+        // Every known kind but frame, including the F5 remote kinds 9...12.
+        let controls = MessageKind.allCases.filter { $0 != .frame }
+        XCTAssertEqual(controls.map(\.rawValue), Array(2...12))
+        for kind in controls {
             var r = MessageReader()
             XCTAssertThrowsError(try r.push(header(kind, 64 * 1024 + 1))) {
                 XCTAssertEqual(($0 as? FrameFormatError)?.code, .messageTooLarge)
@@ -70,5 +73,10 @@ final class MessageReaderTests: XCTestCase {
         XCTAssertEqual(try f.push(header(.frame, 64 * 1024 + 1)), [])
         var s = MessageReader()
         XCTAssertEqual(try s.push(header(.status, 64 * 1024)), [])
+        // An unknown kind from a newer peer keeps the large cap (it is skipped, not rejected).
+        var u = MessageReader()
+        var unknown: [UInt8] = []
+        appendU32LE(&unknown, UInt32(64 * 1024 + 1))
+        XCTAssertEqual(try u.push(unknown + [200, 0, 0, 0]), [])
     }
 }

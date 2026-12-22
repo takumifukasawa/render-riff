@@ -84,6 +84,8 @@ describe('G1c effect api', () => {
     const rules = info.constraints.map((c) => c.rule);
     expect(rules).toContain('emitter.count');
     expect(rules).toContain('trails.allocStrip');
+    expect(rules).toContain('params.binding');
+    expect(info.binds.map((b) => b.name)).toContain('particle.age01');
     expect(info.builtins).toContain('pointcloud');
     expect(JSON.parse(JSON.stringify(info))).toEqual(info);
   });

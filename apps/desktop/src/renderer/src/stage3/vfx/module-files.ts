@@ -7,6 +7,7 @@
 import {
   VFX_EFFECTS_DIR,
   customModuleRefs,
+  effectNeedsCompiler,
   loadCustomModules,
   type CompiledVfxModule,
   type CustomModules,
@@ -45,30 +46,46 @@ export function moduleCompilerOf(
   };
 }
 
-/** The output window's compiler (null in the editor window and in unit tests). */
-export function defaultModuleCompiler(): ModuleCompiler | null {
-  const c = typeof window === 'undefined' ? undefined : window.api?.compiler;
-  return moduleCompilerOf(c ? (req) => c.compile(req) : null);
+type Compile = (req: CompileRequest) => Promise<CompileResponse>;
+
+/**
+ * F6-3 / F6-7: the output engine service's recording compile (set once it exists; in the app it
+ * wraps the preload's compiler, `output-boot.ts`; in the web player the shader table), so module
+ * and expression compiles land in the export's shader table like every other compile. This module
+ * reads no `window.api`: the player's bundle must not reach it (`apps/player` bundle walker).
+ */
+let outputCompiler: ModuleCompiler | null = null;
+export function setModuleCompile(compile: Compile | null): void {
+  outputCompiler = moduleCompilerOf(compile);
 }
 
-/** Read + compile the module files an effect document names (none: no IPC at all). */
+/**
+ * Read + compile the module files an effect document names and its `{expr}` param values (G2b);
+ * none: no IPC at all. `compiler` omitted: the engine service's compile, looked up per load (a
+ * loader made before the service exists still finds it); `null`: no compiler.
+ */
 export function effectModulesLoader(
   load: SketchApi['load'],
-  compiler: ModuleCompiler | null = defaultModuleCompiler(),
+  compiler?: ModuleCompiler | null,
 ): EffectModulesLoader {
   return async (doc, override) => {
-    const refs = customModuleRefs(doc);
-    if (refs.length === 0) return { modules: new Map(), errors: [] };
-    if (!compiler)
+    if (!effectNeedsCompiler(doc)) return { modules: new Map(), errors: [] };
+    const c = compiler === undefined ? outputCompiler : compiler;
+    if (!c) {
+      const refs = customModuleRefs(doc);
       return {
         modules: new Map(),
-        errors: refs.map((r) => `${VFX_EFFECTS_DIR}/${r.path}: no shader compiler in this window`),
+        errors:
+          refs.length > 0
+            ? refs.map((r) => `${VFX_EFFECTS_DIR}/${r.path}: no shader compiler in this window`)
+            : ['param expressions: no shader compiler in this window'],
       };
+    }
     const read = (path: string) =>
       override && override.file === path
         ? Promise.resolve(override.text)
         : load(VFX_EFFECTS_DIR, path);
-    return loadCustomModules(doc, read, compiler);
+    return loadCustomModules(doc, read, c);
   };
 }
 

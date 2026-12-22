@@ -11,6 +11,16 @@
   flex-wrap: wrap;
   gap: var(--vj-space-2);
 }
+/* a band's fps and dynamic-resolution text keep one width as the numbers change (99 -> 120 fps,
+   a scale that gains a digit), so the bands after it do not shift every frame */
+.rr-rg-fps {
+  display: inline-block;
+  min-width: var(--vj-size-rg-fps);
+  text-align: right;
+}
+.rr-rg-dyn {
+  min-width: var(--vj-size-rg-dyn);
+}
 .rr-rg-main {
   display: grid;
   flex: 1;

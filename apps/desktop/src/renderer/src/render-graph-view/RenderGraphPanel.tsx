@@ -60,10 +60,10 @@ function ViewBands(p: { model: GraphViewModel; st: RenderGraphState }) {
           <span>
             {v.renderSize} {v.scaleText}
           </span>
-          <span className="font-mono">
+          <span className="rr-rg-fps font-mono">
             {v.fps === null ? `${DASH} fps` : `${v.fps.toFixed(0)} fps`}
           </span>
-          <span className="text-vj-panel-fg-muted">
+          <span className={`text-vj-panel-fg-muted ${v.dynamic === 'on' ? 'rr-rg-dyn' : ''}`}>
             {v.dynamic === 'on'
               ? `dynamic ${v.activeText ?? ''}`
               : v.dynamic === 'off'

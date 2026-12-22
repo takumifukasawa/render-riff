@@ -1,0 +1,21 @@
+{
+  "name": "@render-riff/player",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "The web player: the static page an exported folder runs in (F6). Bundles the output side of apps/desktop's renderer; no Electron, React or editor.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json"
+  },
+  "devDependencies": {
+    "@render-riff/features": "*",
+    "@render-riff/scene": "*",
+    "@render-riff/shader-compiler-wasm": "*",
+    "@render-riff/timeline": "*",
+    "@webgpu/types": "^0.1.74",
+    "playwright": "^1.65.1",
+    "vite": "^8.3.8"
+  }
+}

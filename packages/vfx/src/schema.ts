@@ -38,6 +38,13 @@
 import { trailsErrors } from './blocks-trails';
 import { customModuleBlock, isCustomModuleRef, type CustomModules } from './custom-module';
 import {
+  exprKey,
+  isParamBinding,
+  resolveBinding,
+  type ParamBinding,
+  type ResolvedBinding,
+} from './param-expr';
+import {
   BLOCKS,
   PARTICLE_MEMBERS,
   PARTICLE_USER_IN_KERNEL,
@@ -56,7 +63,10 @@ export const VFX_MAX_CAPACITY = 65_535 * 64;
 /** Float slots in the lane uniform for module params (`Lane.vp`). */
 export const VFX_PARAM_SLOTS = 64;
 const ID_RE = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
-export type ParamValue = number | boolean | string;
+/** A literal param value. */
+export type ParamLiteral = number | boolean | string;
+/** G2b: a literal or a binding (`{bind}` / `{expr}`, param-expr.ts). */
+export type ParamValue = ParamLiteral | ParamBinding;
 
 export interface EffectModule {
   id: string;
@@ -84,7 +94,7 @@ export interface EffectDefV1 {
   id: string;
   name: string;
   capacity: number;
-  nodes: { id: string; block: string; params?: Record<string, ParamValue> }[];
+  nodes: { id: string; block: string; params?: Record<string, ParamLiteral> }[];
   edges: { from: { node: string; port: string }; to: { node: string; port: string } }[];
   update: { source: string };
 }
@@ -95,8 +105,13 @@ export interface ResolvedModule {
   stage: VfxStage;
   /** Every param of the module, as the f32 the kernel sees (bool 0/1, enum = index). */
   values: Record<string, number>;
-  /** Raw (validated) values, defaults filled. */
-  raw: Record<string, ParamValue>;
+  /** Raw (validated) values, defaults filled (a bound param: its default). */
+  raw: Record<string, ParamLiteral>;
+  /**
+   * G2b: params whose value is a `{bind}` / `{expr}` (param-expr.ts); codegen passes the binding
+   * instead of the slot. `block.reads` then includes what the bindings read.
+   */
+  bindings: Record<string, ResolvedBinding>;
   /** Param name -> slot in `Lane.vp` (none for emitter modules). */
   slots: Record<string, number>;
 }
@@ -139,7 +154,7 @@ export const effectModules = (e: ResolvedEffect): ResolvedModule[] => [
 /** The spawn position source (first initialize module). */
 export const positionSource = (e: ResolvedEffect): ResolvedModule => e.initialize[0]!;
 
-function paramValue(p: ParamDef, v: unknown, where: string, errors: string[]): ParamValue {
+function paramValue(p: ParamDef, v: unknown, where: string, errors: string[]): ParamLiteral {
   if (v === undefined) return p.default;
   switch (p.type) {
     case 'float':
@@ -168,7 +183,7 @@ function paramValue(p: ParamDef, v: unknown, where: string, errors: string[]): P
   }
 }
 
-function toF32(p: ParamDef, v: ParamValue): number {
+function toF32(p: ParamDef, v: ParamLiteral): number {
   if (p.type === 'bool') return v ? 1 : 0;
   if (p.type === 'enum') return Math.max(0, p.options.indexOf(v as string));
   return v as number;
@@ -345,15 +360,33 @@ function resolveModule(
           : '';
       errors.push(`${where}.params.${k}: ${block.id} has no param "${k}"${hint}`);
     }
-  const raw: Record<string, ParamValue> = {};
+  const raw: Record<string, ParamLiteral> = {};
   const values: Record<string, number> = {};
   const slots: Record<string, number> = {};
+  const bindings: Record<string, ResolvedBinding> = {};
+  const bindingReads: BlockDef['reads'][number][] = [];
   for (const p of block.params) {
-    const v = paramValue(p, params[p.name], `${where}.params.${p.name}`, errors);
+    const given = params[p.name];
+    if (isParamBinding(given)) {
+      const b = bindParam(id, stage, p, given, ctx.modules, errors);
+      if (b) {
+        bindings[p.name] = b.binding;
+        bindingReads.push(...b.reads);
+      }
+    }
+    const v = paramValue(
+      p,
+      isParamBinding(given) ? undefined : given,
+      `${where}.params.${p.name}`,
+      errors,
+    );
     raw[p.name] = v;
     values[p.name] = toF32(p, v);
     if (stage !== 'emitter') slots[p.name] = ctx.slot.next++;
   }
+  const own = block.reads;
+  const extra = bindingReads.filter((r, i) => !own.includes(r) && bindingReads.indexOf(r) === i);
+  if (extra.length > 0) block = { ...block, reads: [...own, ...extra] };
   for (const a of [...block.reads, ...block.writes]) {
     const [ns, name] = a.split('.') as [string, string];
     if (ns === 'particle' && !(PARTICLE_MEMBERS as readonly string[]).includes(name))
@@ -363,7 +396,40 @@ function resolveModule(
         `${where}: ${block.id} uses particle.user, but the kernel Particle has no user member yet (G2a)`,
       );
   }
-  return { id, block, stage, values, raw, slots };
+  return { id, block, stage, values, raw, slots, bindings };
+}
+
+/**
+ * G2b: a `{bind}` / `{expr}` value of param `p`; errors `<stage>.<id>.<param>[:<column>]: ...`
+ * (the column inside the expression).
+ */
+function bindParam(
+  id: string,
+  stage: VfxStage,
+  p: ParamDef,
+  v: ParamBinding,
+  modules: CustomModules,
+  errors: string[],
+): { binding: ResolvedBinding; reads: BlockDef['reads'][number][] } | null {
+  const where = `${stage}.${id}.${p.name}`;
+  if (stage !== 'initialize' && stage !== 'update')
+    return (
+      errors.push(`${where}: only initialize / update params can be {bind} / {expr} (${stage})`),
+      null
+    );
+  if (p.type !== 'float' && p.type !== 'int')
+    return (
+      errors.push(`${where}: a ${p.type} param cannot be {bind} / {expr} (float / int)`),
+      null
+    );
+  if (p.codegen) return (errors.push(`${where}: a codegen param cannot be {bind} / {expr}`), null);
+  const r = resolveBinding(id, p.name, v, modules.get(exprKey(id, p.name))?.compiled);
+  if (!r.ok) {
+    for (const e of r.errors)
+      errors.push(`${where}${e.column !== null ? `:${e.column}` : ''}: ${e.message}`);
+    return null;
+  }
+  return { binding: r.binding, reads: r.reads };
 }
 
 /** local.*: every read needs an earlier writer in the same stack (the latest one wins). */

@@ -300,6 +300,23 @@ describe('RenderGraphPanel: the table', () => {
     expect(scene.textContent).toContain('dynamic resolution does not apply');
   });
 
+  // the fps and dynamic-resolution text keep their width so later bands do not shift (jsdom has
+  // no layout: the classes and the CSS that gives the width are asserted)
+  it('view bands: fps and the dynamic text carry the fixed-width classes', async () => {
+    await shown();
+    const game = q('[data-testid="render-graph-view"][data-view="game"]')!;
+    expect(game.querySelector('.rr-rg-fps')?.textContent).toMatch(/fps$/);
+    expect(game.querySelector('.rr-rg-dyn')?.textContent).toContain('1440x810 / 1920x1080, 0.75');
+    const scene = q('[data-testid="render-graph-view"][data-view="scene"]')!;
+    expect(scene.querySelector('.rr-rg-dyn')).toBeNull();
+    const css = readFileSync(
+      resolve(dirname(fileURLToPath(import.meta.url)), 'render-graph.css'),
+      'utf8',
+    );
+    expect(css).toMatch(/\.rr-rg-fps\s*\{[^}]*min-width:\s*var\(--vj-size-rg-fps\)/);
+    expect(css).toMatch(/\.rr-rg-dyn\s*\{[^}]*min-width:\s*var\(--vj-size-rg-dyn\)/);
+  });
+
   it('selecting a pass shows its details (views, source); the legend is there', async () => {
     await shown();
     act(() => q('[data-pass="geometry"] button')!.click());

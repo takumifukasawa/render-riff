@@ -8,6 +8,7 @@
     "apps/desktop",
     "tools/rr-mcp",
     "apps/ios",
+    "apps/player",
     "apps/ui-lab",
     "packages/doc-ops",
     "packages/features",
