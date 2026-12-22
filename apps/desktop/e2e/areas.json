@@ -415,6 +415,7 @@
         "vfx-entity-overrides.spec.ts",
         "vfx-api.spec.ts",
         "vfx-stack-ui.spec.ts",
+        "vfx-entity-transform.spec.ts",
         "stage3.spec.ts",
         "stage3-panel.spec.ts",
         "show-deck.spec.ts",

@@ -18,6 +18,7 @@ import {
   TRAIL_WORKGROUP,
   type TrailsConfig,
 } from './trails';
+import { LANE_MODEL_WGSL } from './lane-model';
 import type { ResolvedEffect } from './schema';
 
 /** Extension bind group (post / spawn at 1; consume / sweep at 0): entries by binding. */
@@ -25,7 +26,7 @@ export const TB = { evW: 0, evR: 1, stripState: 2, stripPoints: 3, lane: 4 } as 
 /** evPrepare layout: write / read event buffers + the lane's indirect args. */
 export const TB_PREP = { evW: 0, evR: 1, args: 2 } as const;
 /** Strip render layout. */
-export const TB_RENDER = { cam: 0, lane: 1, stripState: 2, stripPoints: 3 } as const;
+export const TB_RENDER = { cam: 0, lane: 1, stripState: 2, stripPoints: 3, model: 4 } as const;
 
 export interface TrailShaders {
   config: TrailsConfig;
@@ -201,7 +202,8 @@ ${decl(0, TB_RENDER.cam, 'var<uniform> cam: Camera')}
 ${decl(0, TB_RENDER.lane, 'var<uniform> lane: Lane')}
 ${decl(0, TB_RENDER.stripState, 'var<storage, read> stripState: StripStateR')}
 ${decl(0, TB_RENDER.stripPoints, 'var<storage, read> stripPoints: array<Ev>')}
-fn P(k: u32) -> f32 { return lane.vp[k / 4u][k % 4u]; }
+${decl(0, TB_RENDER.model, 'var<uniform> xf: LaneModel')}
+${LANE_MODEL_WGSL}fn P(k: u32) -> f32 { return lane.vp[k / 4u][k % 4u]; }
 struct VOut { @builtin(position) pos: vec4f, @location(0) color: vec4f };
 @fragment fn fs(i: VOut) -> @location(0) vec4f {
   return vec4f(i.color.rgb * i.color.a, i.color.a);
@@ -231,9 +233,9 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) color: vec4f };
   let t = clamp(select(ta, tb, atB), 0.0, 1.0);
   var p = pa;
   if (atB) { p = pb; }
-  let width = mix(${P('widthStart')}, ${P('widthEnd')}, pow(t, ${P('widthCurve')}));
-  let va = (cam.view * vec4f(pa.position.xyz, 1.0)).xyz;
-  let vb = (cam.view * vec4f(pb.position.xyz, 1.0)).xyz;
+  let width = mix(${P('widthStart')}, ${P('widthEnd')}, pow(t, ${P('widthCurve')})) * xf.sizeScale;
+  let va = (cam.view * vfxWorld(pa.position.xyz)).xyz;
+  let vb = (cam.view * vfxWorld(pb.position.xyz)).xyz;
   var dir = vb.xy - va.xy;
   if (dot(dir, dir) < 1e-12) { dir = vec2f(1.0, 0.0); }
   let perp = normalize(vec2f(-dir.y, dir.x));

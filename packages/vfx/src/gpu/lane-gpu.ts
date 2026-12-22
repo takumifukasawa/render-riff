@@ -33,6 +33,13 @@ import {
   writeLaneUniform,
 } from '../layout';
 import { locateKernelMessage } from '../custom-module';
+import {
+  createLaneModel,
+  LANE_MODEL_BYTES,
+  LANE_MODEL_FLOATS,
+  writeLaneModel,
+  type LaneModel,
+} from '../lane-model';
 import { positionSource, type ResolvedEffect } from '../schema';
 import {
   LaneTimer,
@@ -146,6 +153,8 @@ export type LaneGpu = {
    */
   laneStage: GPUBuffer;
   readonly laneData: ArrayBuffer;
+  /** The lane's world transform, read by the draws only (`writeModelLaneGpu`; starts identity). */
+  modelBuf: GPUBuffer;
   timer: LaneTimer;
   trails: TrailsGpu | null;
   sampler: GPUSampler;
@@ -563,6 +572,8 @@ function allocLaneGpu(
     LANE_UNIFORM_BYTES * MAX_SIM_STEPS,
     GPUBufferUsage.COPY_SRC | D,
   );
+  self.modelBuf = buf('model', LANE_MODEL_BYTES, GPUBufferUsage.UNIFORM | D);
+  writeModelLaneGpu(self, createLaneModel());
   self.timer = createLaneTimer(device, label);
   self.sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
   self.stats = {
@@ -621,6 +632,7 @@ function allocLaneGpu(
       uni(B.lane, V),
       sto(B.particles, true, V),
       sto(B.aliveCur, true, V),
+      uni(B.model, V),
     ]),
   };
   // G1b: an adopted pool brings its strip ring + event buffers (allocTrailsGpu checks the sizes)
@@ -631,6 +643,7 @@ function allocLaneGpu(
         self.shaders.trails,
         self.laneBuf,
         self.args,
+        self.modelBuf,
         adopt?.trails ?? null,
       )
     : null;
@@ -668,6 +681,17 @@ function allocLaneGpu(
  */
 export function resetLaneGpu(self: LaneGpu): void {
   self.resetPending = true;
+}
+
+/**
+ * Upload the lane's world transform. A queue write: it holds for every draw of the next submit,
+ * whichever view or queue encodes it.
+ */
+export function writeModelLaneGpu(self: LaneGpu, m: LaneModel): void {
+  if (self.dead_) return;
+  const data = new Float32Array(LANE_MODEL_FLOATS);
+  writeLaneModel(data, m);
+  self.device.queue.writeBuffer(self.modelBuf, 0, data);
 }
 
 export function getStatsLaneGpu(self: LaneGpu): LaneGpuStats {
@@ -724,6 +748,7 @@ function renderBindsLaneGpu(self: LaneGpu, camera: GPUBuffer): [GPUBindGroup, GP
           { binding: B.lane, resource: { buffer: self.laneBuf } },
           { binding: B.particles, resource: { buffer: self.particles } },
           { binding: B.aliveCur, resource: { buffer: cur } },
+          { binding: B.model, resource: { buffer: self.modelBuf } },
         ],
       });
     r = [make(self.alive[0]), make(self.alive[1])];
@@ -1250,6 +1275,7 @@ export function disposeLaneGpu(self: LaneGpu): void {
     self.countersRead,
     self.laneBuf,
     self.laneStage,
+    self.modelBuf,
     ...self.fallbacks.values(),
     ...(self.noCapture?.textures ?? []),
   ])

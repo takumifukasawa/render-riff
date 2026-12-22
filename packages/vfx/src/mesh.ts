@@ -145,7 +145,7 @@ export function lambert(normal: Vec3): number {
 // ---- per-instance data (CPU mirror of the vertex shader) ----------------------------------
 
 export interface MeshInstance {
-  /** World-space centre (snapped when `cell` > 0). */
+  /** Centre in the lane's local space (snapped when `cell` > 0). */
   center: [number, number, number];
   /** Mesh scale: particle size (attrib.x, metres) x sizeScale. */
   scale: number;
@@ -217,9 +217,9 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) color: vec4f, @locatio
   let center = vfxSnapToGrid(pt.position.xyz, P(${out.slots['snapCell']}u));
   let scale = pt.attrib.x * P(${out.slots['sizeScale']}u);
   var o: VOut;
-  o.pos = cam.viewProj * vec4f(center + MESH_POS[vi] * scale, 1.0);
+  o.pos = cam.viewProj * vfxWorld(center + MESH_POS[vi] * scale);
   o.color = vec4f(pt.color.rgb * P(${out.slots['emissive']}u), pt.color.a);
-  o.normal = MESH_NRM[vi / 3u];
+  o.normal = vfxNormal(MESH_NRM[vi / 3u]);
   return o;
 }
 // Placeholder lighting (stage-4 lit blocks replace it): one fixed key light + ambient.
@@ -238,7 +238,8 @@ export const LIT_MESH_METALLIC = 0;
 /**
  * T414: the G-buffer variant of `meshRenderShader` (same vertex placement; fragment = gpu-pass
  * `gbufferLit`). Albedo = the particle colour; `emissive` (default 1) above 1 adds
- * colour x (emissive - 1) as glow; velocity from the camera's previous viewProj.
+ * colour x (emissive - 1) as glow; velocity from the camera's previous viewProj and the
+ * lane's previous model. The grid snap runs in the lane's local space.
  */
 export function meshRenderShaderLit(base: string, out: ResolvedModule): string {
   const mesh = MESHES.get(String(out.raw['mesh'])) ?? CUBE_MESH;
@@ -258,13 +259,13 @@ struct VOut {
   let pt = particles[aliveList[ii]];
   let center = vfxSnapToGrid(pt.position.xyz, P(${out.slots['snapCell']}u));
   let scale = pt.attrib.x * P(${out.slots['sizeScale']}u);
-  let world = vec4f(center + MESH_POS[vi] * scale, 1.0);
+  let local = center + MESH_POS[vi] * scale;
   var o: VOut;
-  o.pos = cam.viewProj * world;
+  o.pos = cam.viewProj * vfxWorld(local);
   o.clip = o.pos;
-  o.prevClip = cam.prevViewProj * world;
+  o.prevClip = cam.prevViewProj * vfxPrevWorld(local);
   o.color = pt.color;
-  o.normal = MESH_NRM[vi / 3u];
+  o.normal = vfxNormal(MESH_NRM[vi / 3u]);
   o.glow = max(P(${out.slots['emissive']}u) - 1.0, 0.0);
   return o;
 }

@@ -61,6 +61,8 @@ export type TrailsGpu = {
   readonly shaders: TrailShaders;
   readonly laneBuf: GPUBuffer;
   readonly args: GPUBuffer;
+  /** The lane's world transform uniform (lane-model.ts), read by the ribbon draw. */
+  readonly modelBuf: GPUBuffer;
 };
 
 /** The compute kernels of the Trails part (pipeline fields of `TrailsGpu`). */
@@ -86,8 +88,9 @@ export function createTrailsGpu(
   shaders: TrailShaders,
   laneBuf: GPUBuffer,
   args: GPUBuffer,
+  modelBuf: GPUBuffer,
 ): TrailsGpu {
-  const self = allocTrailsGpu(device, label, shaders, laneBuf, args, null);
+  const self = allocTrailsGpu(device, label, shaders, laneBuf, args, modelBuf, null);
   for (const k of kernelsTrailsGpu(self)) {
     const module = device.createShaderModule({ label: `${label} trails ${k.name}`, code: k.code });
     setPipelineTrailsGpu(self, k.name, device.createComputePipeline(k.desc(module)));
@@ -108,6 +111,7 @@ export function allocTrailsGpu(
   shaders: TrailShaders,
   laneBuf: GPUBuffer,
   args: GPUBuffer,
+  modelBuf: GPUBuffer,
   adopt: TrailsGpu | null,
 ): TrailsGpu {
   const self = {
@@ -123,6 +127,7 @@ export function allocTrailsGpu(
     shaders,
     laneBuf,
     args,
+    modelBuf,
   } as TrailsGpu;
   const c = shaders.config;
   const S = GPUBufferUsage.STORAGE;
@@ -186,6 +191,7 @@ export function allocTrailsGpu(
       uni(TB_RENDER.lane, V),
       sto(TB_RENDER.stripState, V, true),
       sto(TB_RENDER.stripPoints, V, true),
+      uni(TB_RENDER.model, V),
     ],
   });
   const prepGroup = (w: GPUBuffer, r: GPUBuffer) =>
@@ -376,6 +382,7 @@ export function encodeDrawTrailsGpu(
           { binding: TB_RENDER.lane, resource: { buffer: self.laneBuf } },
           { binding: TB_RENDER.stripState, resource: { buffer: self.state } },
           { binding: TB_RENDER.stripPoints, resource: { buffer: self.points } },
+          { binding: TB_RENDER.model, resource: { buffer: self.modelBuf } },
         ],
       }),
     };
