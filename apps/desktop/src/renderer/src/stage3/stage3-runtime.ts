@@ -88,6 +88,7 @@ import {
   syncSceneLanes,
   type SceneLanes,
 } from './vfx/scene-lanes';
+import { syncLaneTransforms } from './vfx/lane-transforms';
 import { installVfxDevHook, VFX_FREE_ON, VFX_INITIAL_THROTTLE } from './vfx/dev';
 import { laneControlSpecs } from './vfx/lane-controls';
 import {
@@ -355,6 +356,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
       lanesRevision = rev;
       const want = runnableVfxInstances(sceneVfxInstances(src));
       const changed = syncSceneLanes(sceneLanes, layer, want);
+      syncLaneTransforms(layer, src); // VI3: every lane at its entity's world matrix
       // a lane added / removed: the MIDI targets bind again (they may name it)
       if (changed.added.length > 0 || changed.removed.length > 0) bindMidi(want);
     },

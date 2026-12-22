@@ -66,7 +66,7 @@ export interface VfxDevHook {
   /** G2a: the revision lane `id` runs (grows with every rebuild that swapped in; null: none yet). */
   revision(id: string): number | null;
   sampleMotion(id: string): ReturnType<typeof sampleMotionVfxLayer>;
-  /** Up to `max` alive particles (world position, velocity, age, lifetime, seed); T311 e2e. */
+  /** Up to `max` alive particles (position in the entity's local space, velocity, age, lifetime, seed); T311 e2e. */
   sampleParticles(id: string, max?: number): ReturnType<typeof sampleParticlesVfxLayer>;
 }
 

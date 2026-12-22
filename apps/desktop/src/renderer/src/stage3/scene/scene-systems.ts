@@ -11,9 +11,11 @@
  * `revision` changes.
  *
  * Wired today: presence + `enabled` of all three; the grid entity's world matrix places the grid
- * (one grid drawn per enabled entity). Not wired: the capture source's and the particles'
- * transforms (the capture pose is ARKit world; the particles have their own anchor params), and
- * the VfxLayer lanes (`pointcloud`, ...) are not gated by `particles` actors yet.
+ * (one grid drawn per enabled entity). Not wired: the capture source's transform (the capture pose
+ * is ARKit world) and the free particles' (they have their own `world.*` anchor params).
+ *
+ * The other `particles` entities are not a system: each runs a VFX lane of its own while it is
+ * enabled (`vfx/scene-lanes.ts`), drawn at its world matrix (`vfx/lane-transforms.ts`).
  */
 import {
   componentEnabled,
@@ -32,6 +34,8 @@ export interface SceneSystemsSource {
   scene: Scene;
   runtime: Scene;
   revision: number;
+  /** The scene's name (the mirror's; null / absent: none yet). */
+  name?: string | null;
   /** RF02: the last editor batch applied (null / absent: none yet). */
   seq?: number | null;
   /** `none` = no scene received yet (everything on). */
