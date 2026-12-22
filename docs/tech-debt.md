@@ -240,3 +240,7 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 
 ## 2026-12-22 G2c frame time compared only under load
 - free-particles moved to an ordinary effect lane (G2c). measure-budget row s (stage-1 view, 1M) frame span medians of 3: before 7.00 ms, after 6.20 ms, but at load 5.7-9.3 the runs spread 4.5-7.7 ms, so the +5% limit is not proven. Re-run `node scripts/measure-budget.mjs --rows s,e` at the G2c start commit and after it on a quiet machine (load < 4).
+
+## Export waits for shader compiles by polling (F6-11, 2026-12-22)
+
+`apps/desktop/src/renderer/src/export/export-view.ts` treats the compile record as complete when Stage 3 is open, nothing is compiling, and the shader table size is unchanged on 2 polls 250 ms apart (60 s timeout). A lane that starts compiling after a 500 ms quiet gap would be missed. Fix: an explicit "compiles settled" event from the engine service, then swap it in there.
