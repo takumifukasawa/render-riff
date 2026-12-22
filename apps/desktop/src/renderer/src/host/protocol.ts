@@ -17,7 +17,7 @@
  * window, live/test-hooks.ts).
  */
 import type { FieldStats } from '@render-riff/field';
-import type { ParamValue } from '@render-riff/params';
+import type { ParamDecl, ParamValue } from '@render-riff/params';
 import type { GraphCapture } from '@render-riff/render-graph';
 import type {
   Entity,
@@ -347,6 +347,13 @@ export interface EngineRequests {
    * the output's effect documents, answered by the same functions as the external API.
    */
   'vfx.call': { req: VfxCallRequest; res: VfxCallReply };
+  /**
+   * G3-7 (plan g3-vfx-stack-ui "エンティティごとの値とエフェクトファイル", Q-G33 (a)): the live
+   * values of effect `name`'s params on every lane (entity) running it now. The editor asks at
+   * 2 Hz only while the VFX panel or the Inspector's Particles section is shown with a particles
+   * entity selected. No stage-3 view / no lane: `lanes` is empty.
+   */
+  'vfx.live': { req: { name: string }; res: VfxLiveReply };
   /** Respawn the shader compiler (after it gave up). */
   'compiler.restart': { req: Record<string, never>; res: { ok: true } };
   /**
@@ -390,6 +397,20 @@ export interface EngineRequests {
    * Timeline panel's `+ Key` in Play takes the live value of a channel without keys from them.
    */
   'scene.liveEntities': { req: { ids: string[] }; res: { entities: (Entity | null)[] } };
+}
+
+/**
+ * G3-7: `vfx.live`. Entity id -> its lane's module params: the declarations (`<module>.<param>`,
+ * the lane param set's, without the lane's throttle) and the live values (the value under any
+ * timeline hold, `liveParamValue`: what "Write live value to file" writes).
+ */
+export interface VfxLiveReply {
+  lanes: Record<string, VfxLiveLane>;
+}
+
+export interface VfxLiveLane {
+  decls: ParamDecl[];
+  values: Record<string, ParamValue>;
 }
 
 /** TB7b: one declared param (`params.declared`). */

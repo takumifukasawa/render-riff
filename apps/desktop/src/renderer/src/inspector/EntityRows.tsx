@@ -118,7 +118,7 @@ import {
 } from './entity-sections';
 import type { SectionSpec } from './inspector-model';
 import { registerPostProcessSections } from './PostProcessRows';
-import { ParticlesEffectRow } from './ParticlesRows';
+import { PARTICLES_LIVE_ROW, ParticlesEffectRow, ParticlesLiveRows } from './ParticlesRows';
 
 export type EntityRowCtx = {
   /** SA04b: in Play with the scripts' effective values of its overridden fields. */
@@ -1362,6 +1362,13 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
         keywords: ['particles', 'vfx', 'lane', 'effect'],
         render: (ctx) => <ParticlesEffectRow ctx={ctx} />,
       },
+      {
+        // G3-7: the entity's live param values (ParticlesRows.tsx; drawn as their own rows)
+        key: PARTICLES_LIVE_ROW,
+        label: 'Live',
+        keywords: ['particles', 'vfx', 'live', 'param', 'midi'],
+        render: (ctx) => <ParticlesLiveRows ctx={ctx} />,
+      },
       enabledRow('particles'),
     ],
   });
@@ -1879,6 +1886,8 @@ export function EntityRow(p: {
   label: string;
   ctx: EntityRowCtx;
 }) {
+  // G3-7: the live rows are generated ParamRows with their own labels (no row around them)
+  if (p.rowKey === PARTICLES_LIVE_ROW) return <>{renderEntityRow(p.section, p.rowKey, p.ctx)}</>;
   const keepPath = p.ctx.keep ? keepPathOfRow(p.section.entity, p.rowKey, p.ctx.entity) : null;
   return (
     <Row label={p.label} rowKey={p.rowKey}>

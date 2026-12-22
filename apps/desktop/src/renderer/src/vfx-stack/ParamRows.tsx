@@ -10,10 +10,14 @@
  *
  * Invalid (states.md): only the ring, the reason in `aria-describedby` / the tip. A refused value
  * (stage validate) keeps the typed text in the field, invalid; Esc goes back to the file's value.
- * The panel edits file values only (Q-G33 (a): live values are G3-7).
+ * The panel edits file values only (Q-G33 (a)). G3-7: when the selected entity's live value of a
+ * param differs from the file's, a small dot fills the fixed column left of the field (`title`
+ * "live: 2.30"); its Menu's "Write live value to file" writes that value with one apply.
  */
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { DropdownMenu, FieldRow, NumberField, Select, TextField, Toggle } from '../kit';
+import type { VfxLiveLane } from '../host/protocol';
+import { liveDot, liveDotText, liveFileValue } from './live';
 import type { ModuleRowModel, ParamMode, ParamRowModel, StackParamValue } from './model';
 import {
   applyVfxEdit,
@@ -43,6 +47,8 @@ export type ParamRowsProps = {
   row: ModuleRowModel;
   /** `paramKey` -> the errors naming that param (strip-model `placeParamErrors`). */
   errors: ReadonlyMap<string, ParamErrors>;
+  /** G3-7: the selected entity's live values for the shown effect (null: none). */
+  live?: VfxLiveLane | null;
 };
 
 export function ParamRows(p: ParamRowsProps) {
@@ -58,6 +64,7 @@ export function ParamRows(p: ParamRowsProps) {
           row={p.row}
           param={param}
           errors={p.errors.get(paramKey(p.row.stage, p.row.id, param.name))}
+          live={p.live ?? null}
         />
       ))}
     </>
@@ -70,6 +77,7 @@ type FieldProps = {
   row: ModuleRowModel;
   param: ParamRowModel;
   errors: ParamErrors | undefined;
+  live: VfxLiveLane | null;
 };
 
 const literalOf = (v: StackParamValue | undefined): number | boolean | string | undefined =>
@@ -136,6 +144,12 @@ function ParamField(f: FieldProps) {
   };
 
   const label = `${row.id} ${param.name}`;
+  const dot = draft === null ? liveDot(param, row.id, held, f.live) : null;
+  const writeLive = () => {
+    if (!doc || dot === null) return;
+    const v = liveFileValue(param, dot);
+    void send(v, ops().setParam(doc, row.stage, row.id, param.name, v));
+  };
   let field;
   if (mode === 'expr') {
     field = (
@@ -253,6 +267,26 @@ function ParamField(f: FieldProps) {
         aria-describedby={described}
         onKeyDown={mode === 'expr' ? undefined : escape}
       >
+        <span className="rr-vfx-param-live">
+          {dot !== null && (
+            <DropdownMenu
+              variant="ghost"
+              className="rr-vfx-live"
+              data-testid="vfx-param-live"
+              aria-label={`${label}: ${liveDotText(dot)} (differs from the file)`}
+              tip={`${liveDotText(dot)} (the selected entity; the file has ${String(param.value)})`}
+              disabled={!doc}
+              menuLabel={`${param.name} live value`}
+              menuTestId="vfx-param-live-menu"
+              items={[
+                { id: 'write', label: 'Write live value to file', testId: 'vfx-param-live-write' },
+              ]}
+              onRun={writeLive}
+            >
+              <span className="rr-vfx-live-dot" aria-hidden />
+            </DropdownMenu>
+          )}
+        </span>
         <div className="rr-vfx-param-box" data-testid="vfx-param-box">
           {field}
         </div>

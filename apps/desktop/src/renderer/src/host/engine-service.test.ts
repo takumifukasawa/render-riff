@@ -649,6 +649,11 @@ describe('engine service (engine side of the protocol)', () => {
     });
   });
 
+  it('G3-7: vfx.live answers over the port; no stage-3 view = no lanes', async () => {
+    const s = setup();
+    expect(await s.client.request('vfx.live', { name: 'pointcloud' })).toEqual({ lanes: {} });
+  });
+
   it('R416: particles.reset re-seeds the free particles (the stage-3 view closed); the HUD carries reseeds', async () => {
     const s = setup();
     const info = vi.spyOn(console, 'info').mockImplementation(() => {});

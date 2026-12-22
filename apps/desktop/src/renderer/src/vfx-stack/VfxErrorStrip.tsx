@@ -8,7 +8,7 @@
  * an error (a refused op) shows in the same line.
  */
 import { Button, IconButton, Tooltip } from '../kit';
-import type { LocatedVfxError } from './model';
+import { effectErrorText, type LocatedVfxError } from './model';
 import type { ErrorStripModel } from './strip-model';
 
 export type VfxErrorStripProps = {
@@ -40,13 +40,13 @@ export function VfxErrorStrip({ model, canUndo, onGo, onNext, onUndo }: VfxError
           data-testid="vfx-stack-strip-error"
           onClick={() => onGo(shown)}
         >
-          {shown.text}
+          {effectErrorText(shown.text)}
         </Button>
       )}
       {!shown && model.notice !== null && (
         <Tooltip text={model.notice}>
           <span className="min-w-0 flex-1 truncate" data-testid="vfx-stack-strip-notice">
-            {model.notice}
+            {effectErrorText(model.notice)}
           </span>
         </Tooltip>
       )}
