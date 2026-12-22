@@ -176,6 +176,40 @@ describe('applyDocOps: rejected ops carry a path and change nothing', () => {
   });
 });
 
+describe('G-R1 F7 applyDocOps: test (precondition)', () => {
+  it('passes when the value at the path is deep-equal and changes nothing; the batch then applies', () => {
+    const d = base();
+    const r = applyDocOps(d, [
+      { op: 'test', path: ['items', 'i1'], value: JSON.parse(JSON.stringify(d.items[0])) },
+      { op: 'set', path: ['name'], value: 'b' },
+    ]);
+    expect(r).toMatchObject({ ok: true, ops: [{ op: 'set', path: ['name'], value: 'b' }] });
+    if (r.ok) {
+      expect((r.doc as Doc).name).toBe('b');
+      expect(r.inverse).toEqual([{ op: 'set', path: ['name'], value: 'a' }]);
+    }
+  });
+
+  it('fails the whole batch when the value differs', () => {
+    const d = base();
+    const r = applyDocOps(d, [
+      { op: 'set', path: ['name'], value: 'b' },
+      { op: 'test', path: ['meta', 'tags'], value: ['y'] },
+    ]);
+    expect(r).toMatchObject({ ok: false, error: { opIndex: 1, path: ['meta', 'tags'] } });
+  });
+
+  it('without a value: passes only when the path does not exist', () => {
+    const d = base();
+    expect(applyDocOps(d, [{ op: 'test', path: ['meta', 'nope'] }]).ok).toBe(true);
+    expect(applyDocOps(d, [{ op: 'test', path: ['items', 'zz', 'v'] }]).ok).toBe(true);
+    expect(applyDocOps(d, [{ op: 'test', path: ['meta', 'tags'] }])).toMatchObject({
+      ok: false,
+      error: { opIndex: 0, path: ['meta', 'tags'] },
+    });
+  });
+});
+
 describe('estimateJsonBytes', () => {
   it('grows with the content and is cached per object', () => {
     const small = estimateJsonBytes({ a: 1 });

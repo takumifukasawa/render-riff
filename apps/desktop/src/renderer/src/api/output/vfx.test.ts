@@ -152,3 +152,18 @@ describe('G3-1a vfx API', () => {
     },
   );
 });
+
+describe('G-R1 F7: vfx.apply takes test ops', () => {
+  it('parses test with and without a value', async () => {
+    const { parseVfxOps } = await import('./vfx');
+    expect(
+      parseVfxOps([
+        { op: 'test', path: ['update', 'drag'], value: { id: 'drag' } },
+        { op: 'test', path: ['update', 'drag', 'params'] },
+      ]),
+    ).toEqual([
+      { op: 'test', path: ['update', 'drag'], value: { id: 'drag' } },
+      { op: 'test', path: ['update', 'drag', 'params'] },
+    ]);
+  });
+});

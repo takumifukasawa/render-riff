@@ -195,6 +195,7 @@ describe('typed fields', () => {
     act(() => q('[role="switch"]', field('wind', 'on'))!.click());
     expect(applied()).toHaveBeenCalledTimes(1);
     expect(applied().mock.calls[0]![1]!.ops).toEqual([
+      { op: 'test', path: ['update', 'wind', 'params'] },
       { op: 'set', path: ['update', 'wind', 'params'], value: { on: true } },
     ]);
     expect(applied().mock.calls[0]![2]).toEqual({ key: 'update.wind.on', value: true });

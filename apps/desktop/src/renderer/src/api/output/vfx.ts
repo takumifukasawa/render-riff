@@ -59,8 +59,8 @@ export function parseVfxOps(raw: unknown): DocOp[] {
   return raw.map((o: unknown, i): DocOp => {
     if (!isRecord(o)) throw bad('an op must be an object {op, path, ...}', ['ops', i]);
     const kind = o['op'];
-    if (kind !== 'set' && kind !== 'insert' && kind !== 'remove')
-      throw bad('op must be "set", "insert" or "remove"', ['ops', i, 'op']);
+    if (kind !== 'set' && kind !== 'insert' && kind !== 'remove' && kind !== 'test')
+      throw bad('op must be "set", "insert", "remove" or "test"', ['ops', i, 'op']);
     const path = o['path'];
     if (
       !Array.isArray(path) ||
@@ -72,7 +72,7 @@ export function parseVfxOps(raw: unknown): DocOp[] {
         i,
         'path',
       ]);
-    if (kind !== 'remove' && !('value' in o))
+    if (kind !== 'remove' && kind !== 'test' && !('value' in o))
       throw bad(`${kind} needs a value`, ['ops', i, 'value']);
     return o as unknown as DocOp;
   });

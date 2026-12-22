@@ -19,7 +19,7 @@
  * Every function that changes the document returns the ops that reproduce the change on a mirror
  * (another window holding the same document): apply them to the mirror's previous state.
  */
-import { applyDocOps, estimateDocOpsBytes, type DocOp, type DocPath } from './doc-ops';
+import { applyDocOps, estimateDocOpsBytes, jsonEqual, type DocOp, type DocPath } from './doc-ops';
 
 export type DocProblem = { path: string; message: string };
 /** Checks a whole document: null when valid, else its problems. */
@@ -260,22 +260,6 @@ export function redoDoc(h: DocHistory): DocOp[] | null {
   replay(h, step.ops);
   h.undo.push(step);
   return step.ops;
-}
-
-/** Structural equality of two JSON values (objects by own keys, order ignored). */
-function jsonEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  if (Array.isArray(a)) {
-    const bb = b as unknown[];
-    return a.length === bb.length && a.every((v, i) => jsonEqual(v, bb[i]));
-  }
-  const ao = a as Record<string, unknown>;
-  const bo = b as Record<string, unknown>;
-  const ak = Object.keys(ao);
-  if (ak.length !== Object.keys(bo).length) return false;
-  return ak.every((k) => Object.prototype.hasOwnProperty.call(bo, k) && jsonEqual(ao[k], bo[k]));
 }
 
 /**
