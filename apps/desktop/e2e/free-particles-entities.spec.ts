@@ -145,7 +145,10 @@ test('two free-particles entities: two clouds, one apply for both, midi[] in the
       await hook.waitFrames(20);
       expect(await hook.particles(8)).toEqual(engine0);
       const alone = halves(await shot(client, 'default', 'RR_SHOT_DEFAULT'));
-      expect(alone.blueLeft + alone.blueRight, JSON.stringify(alone)).toBeGreaterThan(1000);
+      // one large cloud. Its colour follows the speed (blue at rest, orange when fast), so the share of
+      // blue depends on the moment (650 to 5300 px seen); blue + orange is 80,000 px and more
+      const cloud = Object.values(alone).reduce((sum, n) => sum + n, 0);
+      expect(cloud, JSON.stringify(alone)).toBeGreaterThan(20_000);
 
       // the scene: the first to the left, a red one with another seed and a quarter of the points
       const camera = () => page.evaluate(() => window.__renderRiffStage3!.gameCamera());
