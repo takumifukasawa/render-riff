@@ -5,8 +5,10 @@ import { API_INTERNAL } from '../../shared/api/methods-core';
 import type { ApiCall, ApiMethodSpec } from '../../shared/api/protocol';
 import { helloResult, readStatus, registerCoreHandlers } from './core-handlers';
 import {
+  apiMethodPolicyFromEnv,
   createApiRouter,
   methodList,
+  methodRefusal,
   registerMainApiHandler,
   routeApiCall,
   schemaHash,
@@ -239,5 +241,57 @@ describe('unknown params (R702 S5)', () => {
       const sch = m.params as { additionalProperties?: unknown; properties?: unknown };
       if (sch.additionalProperties === false) expect(typeof sch.properties).toBe('object');
     }
+  });
+});
+
+describe('method policy (F5-8, decision 0021 D / G for methods)', () => {
+  const writer: ApiMethodSpec = { ...spec('x.set', 'main'), effects: ['writesProject'] };
+
+  it('modules.set is marked writesProject; read methods are not', () => {
+    const set = API_METHODS.find((m) => m.name === 'modules.set');
+    expect(set?.effects).toEqual(['writesProject']);
+    expect(API_METHODS.find((m) => m.name === 'modules.list')?.effects ?? []).toEqual([]);
+  });
+
+  it('the default policy allows a project-writing method', async () => {
+    const r = createApiRouter({ methods: [writer], callWindow: vi.fn() });
+    registerMainApiHandler(r, 'x.set', () => 'ran');
+    expect(methodRefusal(writer, r.policy)).toBeNull();
+    await expect(routeApiCall(r, 'x.set', {})).resolves.toBe('ran');
+  });
+
+  it('a refusing policy blocks it with disabled (the handler never runs)', async () => {
+    const fn = vi.fn(() => 'ran');
+    const r = createApiRouter({
+      methods: [writer, spec('x.get', 'main')],
+      callWindow: vi.fn(),
+      policy: { refuse: ['writesProject'] },
+    });
+    registerMainApiHandler(r, 'x.set', fn);
+    registerMainApiHandler(r, 'x.get', () => 'read');
+    expect(await codeOf(routeApiCall(r, 'x.set', {}))).toBe('disabled');
+    expect(fn).not.toHaveBeenCalled();
+    await expect(routeApiCall(r, 'x.get', {})).resolves.toBe('read');
+  });
+
+  it('blocks the real modules.set the same way', async () => {
+    const r = createApiRouter({
+      methods: API_METHODS,
+      callWindow: vi.fn(),
+      policy: { refuse: ['writesProject'] },
+    });
+    const fn = vi.fn();
+    registerMainApiHandler(r, 'modules.set', fn);
+    expect(await codeOf(routeApiCall(r, 'modules.set', { name: 'a', enabled: true }))).toBe(
+      'disabled',
+    );
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it('reads the policy from RENDER_RIFF_API_REFUSE (unknown names ignored)', () => {
+    expect(apiMethodPolicyFromEnv({})).toEqual({ refuse: [] });
+    expect(apiMethodPolicyFromEnv({ RENDER_RIFF_API_REFUSE: 'writesProject, nope' })).toEqual({
+      refuse: ['writesProject'],
+    });
   });
 });

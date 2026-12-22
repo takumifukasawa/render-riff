@@ -238,6 +238,8 @@ describe('isReadOnlyMethod', () => {
         'diagnostics.get',
         'graph.get',
         'modules.list',
+        'params.list',
+        'remote.get',
         'rr.hello',
         'rr.status',
         'scene.get',

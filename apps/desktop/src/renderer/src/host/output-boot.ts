@@ -19,6 +19,7 @@ import { AUTOSHOW as CAPTURE_DEBUG_AUTOSHOW } from '../capture/view/shortcut';
 import { getCaptureHub } from '../capture/shared-sources';
 import { getDebugSource } from '../capture/view/source';
 import { audioUrl } from '../../../shared/audio-files';
+import type { CaptureStatus } from '../../../shared/capture';
 import { scriptUrl } from '../../../shared/scripts';
 import { getAppHost } from './app-host';
 import { setEngineClient } from './engine-client';
@@ -42,6 +43,9 @@ export function bootOutput(): void {
   const [ui, engineSide] = createInProcessPorts();
   const local = createEngineClient(ui);
   const capture = window.api?.capture;
+  // F5-8: `remote.get` answers the link this window last heard
+  let lastCapture: CaptureStatus | null = null;
+  capture?.onStatus((st) => (lastCapture = st));
   // F5-3b: the iPhone remote (passive until a phone opens it): the window's capture hub, main's layout
   const hub = getCaptureHub();
   const remoteLayout = window.api?.remoteLayout;
@@ -114,6 +118,9 @@ export function bootOutput(): void {
       timeline: () => service?.timeline ?? null, // TL10
       // G1c: the effect files (`vfx.*`)
       vfx: vfxDocs,
+      // F5-8: `params.*` over the remote's lookup, `remote.get`
+      params: () => service?.apiParams() ?? null,
+      remote: { remote: () => service?.remote() ?? null, capture: () => lastCapture },
     },
     // AI04: capture taps exist only while a capture is pending
     {

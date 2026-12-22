@@ -39,6 +39,14 @@ export function isApiErrorCode(v: unknown): v is ApiErrorCode {
 /** Which process answers a method (the routing table, 0021 A1). */
 export type ApiTarget = 'editor' | 'output' | 'main';
 
+/**
+ * What a method does beyond answering (decision 0021 D / G for methods, F5-8): main's method policy
+ * (main/api/router.ts) refuses the effects it lists. `writesProject` = rewrites the project's
+ * settings file (project.json).
+ */
+export const API_METHOD_EFFECTS = ['writesProject'] as const;
+export type ApiMethodEffect = (typeof API_METHOD_EFFECTS)[number];
+
 /** A JSON Schema object (descriptive: handlers validate their own params). */
 export type JsonSchema = { readonly [key: string]: unknown };
 
@@ -54,6 +62,8 @@ export type ApiMethodSpec = {
   readonly result: JsonSchema;
   /** How long main waits for the window's answer (default `API_CALL_TIMEOUT_MS`). */
   readonly timeoutMs?: number;
+  /** Effects the method policy may refuse (absent = none). */
+  readonly effects?: readonly ApiMethodEffect[];
 };
 
 /** Default wait for a window's answer to one call. */

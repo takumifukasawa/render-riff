@@ -31,6 +31,7 @@ import {
   applyControlSlots,
   resetParams,
   resolveParam,
+  type ParamRegistry,
 } from '@render-riff/params';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
 import { isPanicMode } from './panic';
@@ -382,6 +383,8 @@ export interface EngineService {
   playing(): boolean;
   /** F5-3b: the iPhone remote's state (null: no remote wired). */
   remote(): RemoteStatus | null;
+  /** F5-8: the registries `params.list` / `params.set` read (the remote's lookup) and the trigger poll. */
+  apiParams(): { registries: ParamRegistry[]; poll: () => void };
   /** G1c: the timeline files the output knows (their param tracks bind params). */
   timelineFiles(): Iterable<TimelineFileEntry>;
   /** SA03: the script runner's instances (test hooks, `scripts.status` later). */
@@ -1264,6 +1267,17 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     pollTriggers('MIDI');
   });
 
+  /**
+   * The params outside writers resolve against, in lookup order: the host post, the stage-3 view
+   * (while open), the trigger / panic registry (F5-3b remote, F5-8 `params.*`).
+   */
+  const paramRegistries = (): ParamRegistry[] => {
+    const view = ctx.runtime?.paramRegistry;
+    return view
+      ? [d.host.post.registry, view, panicRegistry]
+      : [d.host.post.registry, panicRegistry];
+  };
+
   // --- iPhone remote (F5-3b): params of the host post, the stage-3 view (while open) and the
   // trigger / panic registry; the same trigger poll as MIDI --------------------------------------
   const remote = d.remote
@@ -1271,12 +1285,11 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         hub: d.remote.hub,
         layout: d.remote.layout,
         resolve: (id) => {
-          const view = ctx.runtime?.paramRegistry;
-          return (
-            resolveParam(d.host.post.registry, id) ??
-            (view ? resolveParam(view, id) : null) ??
-            resolveParam(panicRegistry, id)
-          );
+          for (const r of paramRegistries()) {
+            const hit = resolveParam(r, id);
+            if (hit) return hit;
+          }
+          return null;
         },
         poll: () => pollTriggers('remote'),
         timeline: d.remote.timeline,
@@ -1629,6 +1642,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     },
     playing: () => ctx.playing,
     remote: () => remote?.status() ?? null,
+    apiParams: () => ({ registries: paramRegistries(), poll: () => pollTriggers('API') }),
     timelineFiles: () => timeline.core.files.values(),
     scripts: () => scripts.status(),
     scriptPatch: () => structuredClone(scripts.patch()),
