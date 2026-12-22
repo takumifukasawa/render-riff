@@ -244,3 +244,7 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 ## Export waits for shader compiles by polling (F6-11, 2026-12-22)
 
 `apps/desktop/src/renderer/src/export/export-view.ts` treats the compile record as complete when Stage 3 is open, nothing is compiling, and the shader table size is unchanged on 2 polls 250 ms apart (60 s timeout). A lane that starts compiling after a 500 ms quiet gap would be missed. Fix: an explicit "compiles settled" event from the engine service, then swap it in there.
+
+## Dock panels have no error boundary (G3-4a, 2026-12-22)
+
+An exception thrown while rendering one panel blanks the whole editor page (G3-4a hit it with a doc that had extra keys). Fix: wrap each panel in `shell/app-panels.tsx` with an error boundary that shows the error in that panel only, plus an RTL test that a throwing panel leaves the others drawn.
