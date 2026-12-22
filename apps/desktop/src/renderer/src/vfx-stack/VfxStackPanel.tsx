@@ -39,6 +39,7 @@ import { connectVfxEffectList, refreshVfxEffectList, useVfxEffectList } from './
 import { ModuleRow, type RowAction } from './ModuleRow';
 import { ParamRows } from './ParamRows';
 import { errorStrip, placeParamErrors, stackErrorTexts } from './strip-model';
+import { ThrottleRow } from './ThrottleRow';
 import { VfxErrorStrip } from './VfxErrorStrip';
 import {
   pageVfxEffectList,
@@ -59,6 +60,7 @@ import {
   effectUsers,
   headerMenuItems,
   placeErrors,
+  throttleTarget,
   type EffectUser,
 } from './panel-model';
 import {
@@ -94,6 +96,8 @@ export type VfxStackViewProps = {
   actions?: VfxPanelActions;
   /** G3-7: the selected entity's live values for the shown effect (dots on differing rows). */
   live?: VfxLiveLane | null;
+  /** The header's second line: the lane's Throttle (ThrottleRow.tsx). */
+  throttle?: ReactNode;
 };
 
 /** G3-6: the open name dialog. */
@@ -495,6 +499,7 @@ export function VfxStackView(p: VfxStackViewProps) {
       aria-busy={p.st.busy || undefined}
     >
       <Header {...p} ask={ask} onOpenFile={onOpenFile} />
+      {p.throttle}
       <div className="rr-vfx-body min-h-0 flex-1 overflow-auto">
         <Body {...p} goTo={goTo} ask={ask} onOpenFile={onOpenFile} fileNotice={fileNotice} />
       </div>
@@ -583,6 +588,7 @@ export function VfxStackPanel() {
       st={st}
       effects={effects}
       users={users}
+      throttle={<ThrottleRow target={throttleTarget(st.name, users, selected)} />}
       live={liveLaneOf(liveSt, st.name, liveTargetOf(scene, selected)?.entity ?? null)}
       onSelectEntity={(id) => setSelection(getAppSelection(), entityItems([id]))}
     />

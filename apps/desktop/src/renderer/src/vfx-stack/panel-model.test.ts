@@ -11,6 +11,7 @@ import {
   replaceChoices,
   rowHasMenu,
   rowMenuItems,
+  throttleTarget,
 } from './panel-model';
 import { createVfxEffectList, connectVfxEffectList, refreshVfxEffectList } from './effect-list';
 import type { VfxCallRequest } from '../host/protocol';
@@ -95,6 +96,25 @@ describe('header', () => {
         { kind: 'entity', id: 'c' },
       ]),
     ).toBeNull();
+  });
+  it('the free-particles lane is the effect freeParticles', () => {
+    const scene = {
+      ...SCENE,
+      entities: [particles('particles', 'Particles', 'free-particles')],
+    } as unknown as Scene;
+    expect(effectOfSelection(scene, [{ kind: 'entity', id: 'particles' }])).toBe('freeParticles');
+    expect(effectUsers(scene, 'freeParticles')).toEqual([{ id: 'particles', name: 'Particles' }]);
+  });
+  it('Throttle drives the selected user, else the only user', () => {
+    const a = { id: 'a', name: 'Cloud' };
+    const b = { id: 'b', name: 'Dust' };
+    const sel = (id: string) => [{ kind: 'entity', id }];
+    expect(throttleTarget('fx', [a, b], sel('b'))).toEqual({ lane: 'b' });
+    expect(throttleTarget('fx', [a], sel('cam'))).toEqual({ lane: 'a' });
+    expect(throttleTarget('fx', [a, b], sel('cam'))).toHaveProperty('why');
+    expect(throttleTarget('fx', [], [])).toHaveProperty('why');
+    expect(throttleTarget(null, [], [])).toHaveProperty('why');
+    expect(throttleTarget('freeParticles', [a], [])).toEqual({ lane: 'free-particles' });
   });
   it('⋯ menu: Undo / Redo carry the step label; Duplicate needs a valid file (G3-6)', () => {
     const items = headerMenuItems({

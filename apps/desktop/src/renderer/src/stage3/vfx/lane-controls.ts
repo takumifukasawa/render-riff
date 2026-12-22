@@ -12,6 +12,7 @@ import {
   type ParamValue,
 } from '@render-riff/params';
 import { FREE_PARTICLES_LANE_ID } from '@render-riff/features';
+import type { ParamAccess } from '../../param-access/use-param-access';
 import { FIELD_FUNCTION_ID, FREE_PARTICLES_FUNCTION_ID } from '../../functions/function-table';
 
 /** Below this the lane counts as off (the lanes' sleep threshold). */
@@ -53,15 +54,6 @@ export interface LaneState {
   /** null when the lane has no Throttle. */
   throttle: number | null;
   on: boolean;
-}
-
-/**
- * Get / set params by global id. A `ParamRegistry` (engine side, tests) or the UI's view of the
- * values from the `hud.tick` event, writing through `param.set` messages (VfxHud, T403).
- */
-export interface ParamAccess {
-  get(id: string): ParamValue | undefined;
-  set(id: string, v: ParamValue): void;
 }
 
 /** A registry as ParamAccess (setAny clamps to the param's range). */

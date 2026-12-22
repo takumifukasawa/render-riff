@@ -2,10 +2,13 @@
 // project effect like the built-ins: vfx.list lists them, the Inspector's Edit effect on the
 // Particles entity opens them in the VFX panel (the project copy vfx/freeParticles.vfx.json is
 // made then), a panel edit rebuilds the Engine's lane with its particles kept (no re-seed jump),
-// and the panel's Mod+Z puts the file and the lane back.
+// and the panel's Mod+Z puts the file and the lane back. The panel header's Throttle drives the
+// lane's param.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { ParamsListResult } from '../src/shared/api/methods-params';
 import type { VfxListResult } from '../src/shared/api/methods-vfx';
+import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import { launchApiApp } from './api-client';
 import { FLOATS, expect, test } from './fixtures';
 import { activateTab, expectSelected } from './ui';
@@ -97,6 +100,24 @@ test('FX-FP: Edit effect on the Particles entity opens freeParticles; a panel ed
     await expect
       .poll(async () => (await hook.stats()).computeRevision, { timeout: 20_000 })
       .not.toBe(rev1);
+
+    // the entity selected again keeps its effect; the header's Throttle needs the stage-3 view
+    await activateTab(editor, 'Hierarchy');
+    await editor.getByTestId('hierarchy-row-particles').click();
+    await expectSelected(editor, 'vfx-stack-effect', 'freeParticles');
+    await expect(editor.getByTestId('vfx-stack-throttle-why')).toContainText('Stage 3');
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    const throttle = editor.getByTestId('vfx-stack-throttle-slider');
+    await expect(throttle).toHaveAttribute('aria-valuenow', '0', { timeout: 30_000 });
+    await throttle.focus();
+    await throttle.press('End');
+    const value = async () =>
+      (await client.result<ParamsListResult>('params.list', {})).params.find(
+        (p) => p.id === 'vfx.free-particles.throttle',
+      )?.value;
+    await expect.poll(value, { timeout: 10_000 }).toBe(1);
+    await throttle.press('Home');
+    await expect.poll(value, { timeout: 10_000 }).toBe(0);
     expect(await hook.diagnostics()).toEqual([]);
   } finally {
     await app.close();

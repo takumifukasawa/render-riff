@@ -4,9 +4,8 @@
 // revision, and which function has compile errors (also when another is open in the editor).
 // Fed by the engine's 4 Hz `hud.tick` (T403: stats + param values arrive as data; writes go out
 // as `param.set` / `free.reanchor` messages). Present in release builds (an operator control).
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { Button, Slider, Tooltip } from '../../kit';
-import type { ParamValue } from '@render-riff/params';
 import { FREE_PARTICLES_LANE_ID } from '@render-riff/features';
 import type { EngineCommand, Stage3Hud } from '../../host/protocol';
 import type { VfxLaneStats } from './vfx-layer';
@@ -23,14 +22,8 @@ import {
   type FunctionError,
   type LaneControlSpec,
   type LaneState,
-  type ParamAccess,
 } from './lane-controls';
-import {
-  createParamOverlay,
-  readParamOverlay,
-  tickParamOverlay,
-  writeParamOverlay,
-} from './param-overlay';
+import { useParamAccess, type ParamAccess } from '../../param-access/use-param-access';
 
 export interface VfxHudSources {
   /** The VfxLayer's lanes. */
@@ -103,33 +96,6 @@ export function collectRows(src: VfxHudSources): Row[] {
           .find((e) => e !== undefined) ?? null,
     };
   });
-}
-
-/**
- * The HUD's params: the tick's values with this HUD's own writes laid over them until a tick
- * carries them (param-overlay.ts: a stale tick must not undo a click / key press); writes go to
- * the engine as `param.set`.
- */
-function useParamAccess(
-  values: Record<string, ParamValue>,
-  send: (c: EngineCommand) => void,
-): ParamAccess {
-  const [stored, setStored] = useState(() => createParamOverlay(values));
-  // a new tick: fold it in during render (React's "adjust state on a prop change" pattern)
-  let overlay = stored;
-  if (stored.base !== values) {
-    overlay = tickParamOverlay(stored, values);
-    setStored(overlay);
-  }
-  return {
-    get: (id) => readParamOverlay(overlay, id),
-    set: (id, value) => {
-      setStored((prev) =>
-        writeParamOverlay(prev.base === values ? prev : tickParamOverlay(prev, values), id, value),
-      );
-      send({ type: 'param.set', id, value });
-    },
-  };
 }
 
 export function VfxHud({

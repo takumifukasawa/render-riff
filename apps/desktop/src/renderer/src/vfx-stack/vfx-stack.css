@@ -17,6 +17,23 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* the header's second line: label | slider | value (or, over both, why there is no slider) */
+.rr-vfx-throttle {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--vj-space-1);
+  box-sizing: content-box;
+  height: var(--vj-control-h);
+  padding: 0 var(--vj-space-2) var(--vj-space-0);
+}
+.rr-vfx-throttle-why {
+  grid-column: 2 / -1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .rr-vfx-empty {
   display: flex;
   flex-direction: column;

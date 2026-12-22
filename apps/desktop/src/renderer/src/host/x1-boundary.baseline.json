@@ -84,7 +84,6 @@
       "renderer/src/stage3/stage3-shell.ts",
       "renderer/src/stage3/vfx/VfxHud.tsx",
       "renderer/src/stage3/vfx/lane-controls.ts",
-      "renderer/src/stage3/vfx/param-overlay.ts",
       "renderer/src/stage3/view/input.ts",
       "renderer/src/stage3/view/shortcut-table.ts"
     ]

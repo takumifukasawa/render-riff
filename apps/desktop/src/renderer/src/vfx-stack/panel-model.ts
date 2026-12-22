@@ -4,6 +4,11 @@
  * the module choices of `[+]` and of a single-module row's Select, the errors per module row, and
  * the `⋯` menu items. No React, no store.
  */
+import {
+  FREE_PARTICLES_EFFECT_ID,
+  FREE_PARTICLES_LANE_ID,
+  effectIdOfLane,
+} from '@render-riff/features';
 import type { Scene } from '@render-riff/scene';
 import type { VfxListEntry } from '../../../shared/api/methods-vfx';
 import type { MenuItem, SelectOption } from '../kit';
@@ -38,17 +43,19 @@ export function effectOptions(
 
 export type EffectUser = { id: string; name: string };
 
-/** The `lane` of an entity's particles component, if it has one. */
-function laneOf(entity: Scene['entities'][number]): string | null {
+/** The effect id an entity's particles component runs, if it has one (`effectIdOfLane`). */
+function effectOf(entity: Scene['entities'][number]): string | null {
   const c = entity.components.find((x) => x.type === 'particles');
   const lane = c?.data['lane'];
-  return typeof lane === 'string' ? lane : null;
+  return typeof lane === 'string' ? effectIdOfLane(lane) : null;
 }
 
-/** The scene entities running effect `name` (a particles component `{lane: name}`), in scene order. */
+/** The scene entities running effect `name` (its particles component's lane), in scene order. */
 export function effectUsers(scene: Scene | null | undefined, name: string | null): EffectUser[] {
   if (!scene || name === null) return [];
-  return scene.entities.filter((e) => laneOf(e) === name).map((e) => ({ id: e.id, name: e.name }));
+  return scene.entities
+    .filter((e) => effectOf(e) === name)
+    .map((e) => ({ id: e.id, name: e.name }));
 }
 
 /** The effect of the one selected particles entity (null: not exactly one such entity selected). */
@@ -58,7 +65,28 @@ export function effectOfSelection(
 ): string | null {
   if (!scene || selected.length !== 1 || selected[0]!.kind !== 'entity') return null;
   const e = scene.entities.find((x) => x.id === selected[0]!.id);
-  return e ? laneOf(e) : null;
+  return e ? effectOf(e) : null;
+}
+
+/** The lane the header's Throttle drives, or why there is none. */
+export type ThrottleTarget = { lane: string } | { why: string };
+
+/**
+ * The lane of effect `name` the Throttle drives: the selected entity's when it runs the effect,
+ * else the only user's. Lane id = entity id, except the free particles (one fixed lane whatever
+ * the entity).
+ */
+export function throttleTarget(
+  name: string | null,
+  users: readonly EffectUser[],
+  selected: readonly { kind: string; id: string }[],
+): ThrottleTarget {
+  if (name === null) return { why: 'No effect' };
+  if (users.length === 0) return { why: 'No entity uses this effect' };
+  if (name === FREE_PARTICLES_EFFECT_ID) return { lane: FREE_PARTICLES_LANE_ID };
+  const one = selected.length === 1 && selected[0]!.kind === 'entity' ? selected[0]!.id : null;
+  const user = users.find((u) => u.id === one) ?? (users.length === 1 ? users[0] : undefined);
+  return user ? { lane: user.id } : { why: `Select one of the ${users.length} entities` };
 }
 
 /**
