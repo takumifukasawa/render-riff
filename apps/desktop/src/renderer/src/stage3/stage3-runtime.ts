@@ -89,6 +89,7 @@ import {
   syncSceneLanes,
   restartLaneParams,
   warnDroppedOverrides,
+  writeLaneHosts,
   type SceneLanes,
 } from './vfx/scene-lanes';
 import { syncLaneTransforms } from './vfx/lane-transforms';
@@ -351,22 +352,31 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   const requestedEffects = new Set<string>();
   let lanesRevision: number | null = null;
   const unSeeded = onLaneEffectSeeded(() => (lanesRevision = null));
+  // FU2: what the free-particles module reads as resolution / midi[16] (audio[8]: 0, as in stage 1)
+  const hostValues = { width: 0, height: 0, midi: d.midiSlots() };
   // G1d: the lanes follow the scene (checked once per frame, on the scene mirror's revision)
+  function followScene(lanes: SceneLanes): void {
+    const src = d.scene?.() ?? null;
+    const rev = src ? src.revision : -1;
+    if (rev === lanesRevision) return;
+    lanesRevision = rev;
+    const want = runnableVfxInstances(sceneVfxInstances(src));
+    const changed = syncSceneLanes(lanes, layer, want);
+    syncLaneTransforms(layer, src); // VI3: every lane at its entity's world matrix
+    // a lane added / removed: the MIDI targets bind again (they may name it)
+    if (changed.added.length > 0 || changed.removed.length > 0) bindMidi(want);
+  }
   c.passes.add({
     name: 'vfx-scene-lanes',
     slot: 'opaque',
     prepare: () => {
       if (!sceneLanes) return;
       warnDroppedOverrides(sceneLanes, layer);
-      const src = d.scene?.() ?? null;
-      const rev = src ? src.revision : -1;
-      if (rev === lanesRevision) return;
-      lanesRevision = rev;
-      const want = runnableVfxInstances(sceneVfxInstances(src));
-      const changed = syncSceneLanes(sceneLanes, layer, want);
-      syncLaneTransforms(layer, src); // VI3: every lane at its entity's world matrix
-      // a lane added / removed: the MIDI targets bind again (they may name it)
-      if (changed.added.length > 0 || changed.removed.length > 0) bindMidi(want);
+      followScene(sceneLanes);
+      hostValues.width = c.renderSize_.width;
+      hostValues.height = c.renderSize_.height;
+      hostValues.midi = d.midiSlots();
+      writeLaneHosts(layer, hostValues); // after the sync: a new lane has them on its first step
     },
     // no encode: the graph writes no timer marker for it (an extra marker skews the Apple GPU
     // stamps: sdf.spec A5 read the SDF pass cost on other passes)

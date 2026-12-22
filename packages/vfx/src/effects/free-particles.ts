@@ -127,13 +127,20 @@ export interface FreeHostGlobals {
 
 const COMPS = ['x', 'y', 'z', 'w'] as const;
 
-/** The slot params of the module's `host*` params (`vec4 hostMidi0` = `hostMidi0_x` ...). */
+/** The slot params of `count` host vec4s (`vec4 hostMidi0` = `hostMidi0_x` ...), in value order. */
+const hostVec4Params = (name: string, count: number): readonly string[] =>
+  Array.from({ length: count * 4 }, (_, i) => `${name}${i >> 2}_${COMPS[i & 3]}`);
+
+// Made once: the host writes them every frame.
+const HOST_AUDIO = hostVec4Params('hostAudio', 2);
+const HOST_MIDI = hostVec4Params('hostMidi', 4);
+
+/** The slot params of the module's `host*` params. */
 const HOST_PARAMS: ReadonlySet<string> = new Set([
   'hostResolution_x',
   'hostResolution_y',
-  ...['hostAudio0', 'hostAudio1', 'hostMidi0', 'hostMidi1', 'hostMidi2', 'hostMidi3'].flatMap((n) =>
-    COMPS.map((c) => `${n}_${c}`),
-  ),
+  ...HOST_AUDIO,
+  ...HOST_MIDI,
 ]);
 
 /**
@@ -155,19 +162,22 @@ export function writeFreeHostGlobals(effect: ResolvedEffect, g: FreeHostGlobals)
 
 /** FU1: the same for every custom module of a lane's effect, whatever its entry id. */
 export function writeLaneHostParams(effect: ResolvedEffect, g: FreeHostGlobals): void {
-  for (const m of [...effect.initialize, ...effect.update])
-    if (m.block.custom) writeHostParams(effect, m, g);
+  for (const m of effect.initialize) if (m.block.custom) writeHostParams(effect, m, g);
+  for (const m of effect.update) if (m.block.custom) writeHostParams(effect, m, g);
+}
+
+function putHostParam(effect: ResolvedEffect, m: ResolvedModule, name: string, v: number): void {
+  const slot = m.slots[name];
+  if (slot !== undefined) effect.paramValues[slot] = v;
 }
 
 function writeHostParams(effect: ResolvedEffect, m: ResolvedModule, g: FreeHostGlobals): void {
-  const put = (name: string, v: number) => {
-    const slot = m.slots[name];
-    if (slot !== undefined) effect.paramValues[slot] = v;
-  };
-  put('hostResolution_x', g.width);
-  put('hostResolution_y', g.height);
-  for (let i = 0; i < 8; i++) put(`hostAudio${i >> 2}_${COMPS[i & 3]}`, g.audio?.[i] ?? 0);
-  for (let i = 0; i < 16; i++) put(`hostMidi${i >> 2}_${COMPS[i & 3]}`, g.midi?.[i] ?? 0);
+  putHostParam(effect, m, 'hostResolution_x', g.width);
+  putHostParam(effect, m, 'hostResolution_y', g.height);
+  for (let i = 0; i < HOST_AUDIO.length; i++)
+    putHostParam(effect, m, HOST_AUDIO[i]!, g.audio?.[i] ?? 0);
+  for (let i = 0; i < HOST_MIDI.length; i++)
+    putHostParam(effect, m, HOST_MIDI[i]!, g.midi?.[i] ?? 0);
 }
 
 /**

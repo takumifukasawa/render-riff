@@ -18,11 +18,13 @@ import {
   laneParamsId,
   paramsVfxLayer,
   removeLaneVfxLayer,
+  setLaneHostParamsVfxLayer,
   setLaneOverridesVfxLayer,
   THROTTLE_PARAM,
   type CustomModules,
   type DroppedLaneOverride,
   type EffectDef,
+  type FreeHostGlobals,
   type LaneOverrides,
   type VfxLaneInstance,
 } from '@render-riff/vfx';
@@ -198,6 +200,15 @@ export function warnDroppedOverrides(self: SceneLanes, layer: AppVfxLayer): void
     }
     self.dropped.set(id, { list, warned });
   }
+}
+
+/**
+ * FU2: write the frame's host values (`resolution`, `audio[8]`, `midi[16]`) to every lane with
+ * `host*` params: the lanes of `freeParticles` and of its copies. Call it once per frame before the
+ * lanes step. `values` may be one object reused by the caller (the lanes copy it).
+ */
+export function writeLaneHosts(layer: AppVfxLayer, values: FreeHostGlobals): void {
+  for (const l of layer.lanes) setLaneHostParamsVfxLayer(layer, l.ctl.id, values);
 }
 
 /**
