@@ -25,7 +25,9 @@ import {
   type ExportRunAnswer,
   type ExportWindowInfo,
 } from '../../shared/export/report';
+import type { ExportShaders } from '../../shared/export/shader-table';
 import type { ChooseStart } from '../../shared/folder-browse';
+import type { FunctionFiles } from '../../shared/function-files';
 import { checkOpenTarget, defaultPlaces } from '../folder-browse';
 import { guardedHandle } from '../ipc-guard';
 import { readProjectFunctionFiles } from '../project-function-files';
@@ -51,38 +53,79 @@ export function playerBuildDir(opts: {
   return join(opts.appPath, '..', 'player', 'dist');
 }
 
-export type ExportHost = {
-  run: (info: ExportWindowInfo, dir: string | null) => Promise<ExportReport>;
+export type ExportRunOptions = {
+  /** The output's shader table now (asked right before the write; ExportDeps.shadersNow). */
+  shadersNow?: () => Promise<ExportShaders>;
+  /** Report for `dir` without writing (the menu's confirm step). */
+  dryRun?: boolean;
 };
 
-export function createExportHost(projectRoot: () => string): ExportHost {
+export type ExportHost = {
+  run: (
+    info: ExportWindowInfo,
+    dir: string | null,
+    opts?: ExportRunOptions,
+  ) => Promise<ExportReport>;
+};
+
+/** What the host binds (defaults: the running app); tests inject. */
+export type ExportHostDeps = {
+  write: typeof exportWebPlayer;
+  userDataDir: () => string;
+  playerDir: () => string;
+  functionFiles: (projectDir: string) => Promise<FunctionFiles>;
+};
+
+const appHostDeps = (): ExportHostDeps => ({
+  write: exportWebPlayer,
+  userDataDir: () => app.getPath('userData'),
+  playerDir: () =>
+    playerBuildDir({
+      packaged: app.isPackaged,
+      appPath: app.getAppPath(),
+      resourcesPath: process.resourcesPath,
+      env: process.env,
+    }),
+  functionFiles: readProjectFunctionFiles,
+});
+
+export function createExportHost(
+  projectRoot: () => string,
+  over: Partial<ExportHostDeps> = {},
+): ExportHost {
+  const h = { ...appHostDeps(), ...over };
   let chain: Promise<unknown> = Promise.resolve();
-  const run = (info: ExportWindowInfo, dir: string | null) =>
-    exportWebPlayer(
-      {
-        fs: nodeExportFs,
-        projectDir: projectRoot(),
-        userDataDir: app.getPath('userData'),
-        playerDir: playerBuildDir({
-          packaged: app.isPackaged,
-          appPath: app.getAppPath(),
-          resourcesPath: process.resourcesPath,
-          env: process.env,
-        }),
-        registry: mainSceneRegistry,
-        functionFiles: () => readProjectFunctionFiles(projectRoot()),
-        modules: lastScriptModulesInfo,
-      },
-      info,
-      dir,
-    );
   return {
-    // one export at a time (two writes into one folder must not interleave)
-    run: (info, dir) => {
-      const next = chain.then(
-        () => run(info, dir),
-        () => run(info, dir),
-      );
+    // one export at a time (two writes into one folder must not interleave). The project and its
+    // function files are taken now, with the information the windows just gathered; a project
+    // switched while this run waited in the chain stops it (F6-R2).
+    run: (info, dir, opts = {}) => {
+      const projectDir = projectRoot();
+      const functionFiles = h.functionFiles(projectDir);
+      functionFiles.catch(() => {}); // read below; an early failure is not unhandled
+      const run = async (): Promise<ExportReport> => {
+        if (projectRoot() !== projectDir)
+          throw new Error('the project was switched while the export waited; export again');
+        const userDataDir = h.userDataDir();
+        return h.write(
+          {
+            fs: nodeExportFs,
+            projectDir,
+            userDataDir,
+            playerDir: h.playerDir(),
+            registry: mainSceneRegistry,
+            functionFiles: () => functionFiles,
+            modules: lastScriptModulesInfo,
+            // the picker's check for every folder, the API's too (real path, name, links)
+            checkDir: (d) => checkExportTarget(d, { projectDir, userDataDir }),
+            ...(opts.shadersNow ? { shadersNow: opts.shadersNow } : {}),
+            ...(opts.dryRun ? { dryRun: true } : {}),
+          },
+          info,
+          dir,
+        );
+      };
+      const next = chain.then(run, run);
       chain = next.catch(() => {});
       return next;
     },
@@ -146,12 +189,19 @@ export function registerExportIpc(host: ExportHost, projectRoot: () => string): 
   guardedHandle(
     ipcMain,
     CHANNELS.exportRun,
-    async (_e, info: unknown): Promise<ExportRunAnswer> => {
+    async (_e, info: unknown, opts: unknown): Promise<ExportRunAnswer> => {
       if (!isExportWindowInfo(info)) throw new Error('invalid export information');
+      // spec-4: `{write: false}` reports for the chosen folder and keeps it for the write
+      const write = !(
+        typeof opts === 'object' &&
+        opts !== null &&
+        'write' in opts &&
+        opts.write === false
+      );
       const dir = chosen;
-      chosen = null;
+      if (write) chosen = null;
       if (dir === null) return { status: 'cancelled' };
-      return { status: 'done', report: await host.run(info, dir) };
+      return { status: 'done', report: await host.run(info, dir, { dryRun: !write }) };
     },
     editor,
   );

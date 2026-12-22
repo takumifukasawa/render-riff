@@ -458,7 +458,8 @@ export interface PreloadApi {
 export interface ExportWebApi {
   choose(): Promise<ChooseStart>;
   confirmChoice(path: string): Promise<BrowseResult<{ path: string }>>;
-  run(info: ExportWindowInfo): Promise<ExportRunAnswer>;
+  /** `{write: false}`: the report for the recorded folder, nothing written, the folder kept (F6-R2). */
+  run(info: ExportWindowInfo, opts?: { write?: boolean }): Promise<ExportRunAnswer>;
 }
 
 /** SB02 (decision 0022 E): the output window's side of the project scripts loader. */

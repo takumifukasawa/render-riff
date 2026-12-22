@@ -9,9 +9,12 @@ import type { ApiMethodSpec } from './protocol';
 
 /** Internal editor method behind `export.check` / `export.run`. */
 export const EXPORT_INTERNAL = {
-  /** Params `{ open?: boolean }`: true opens the Stage 3 view when closed and waits for its compiles (F6-11). */
+  /**
+   * Params `{ open?: boolean, lease?: string }`: open = hold the Stage 3 view under `lease`,
+   * opening it when closed and waiting for its compiles (F6-11, F6-R2).
+   */
   gather: 'export.gather',
-  /** Closes the Stage 3 view again if `gather {open: true}` opened it. */
+  /** Params `{ lease }`: gives the lease back; the view closes when no lease is left (F6-R2). */
   release: 'export.release',
 } as const;
 

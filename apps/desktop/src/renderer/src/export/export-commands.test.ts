@@ -79,7 +79,12 @@ describe('gatherExportInfo', () => {
 describe('export.webPlayer', () => {
   const setup = (answer: ExportRunAnswer) => {
     const lines: string[] = [];
-    const run = vi.fn(async () => answer);
+    // the confirm step's check (write: false) answers the same report, not yet written
+    const run = vi.fn(async (_i: ExportWindowInfo, opts?: { write?: boolean }) =>
+      opts?.write === false && answer.status === 'done'
+        ? { status: 'done' as const, report: { ...answer.report, written: null } }
+        : answer,
+    );
     const confirmChoice = vi.fn(async (path: string) => ({ ok: true as const, path }));
     const state: { start: ChooseStart; picked: string | null } = {
       start: { mode: 'picker', start: '/home', places: [] },
@@ -93,8 +98,9 @@ describe('export.webPlayer', () => {
     );
     const deps = {
       pickFolder,
-      gather: async () => info,
-      release: vi.fn(async () => undefined),
+      gather: vi.fn<(lease: string) => Promise<ExportWindowInfo>>(async () => info),
+      release: vi.fn<(lease: string) => Promise<void>>(async () => undefined),
+      confirm: vi.fn<(r: ExportReport) => Promise<boolean>>(async () => true),
       api: () => ({ choose: async () => state.start, confirmChoice, run }),
       log: (level: string, message: string) => void lines.push(`${level}: ${message}`),
     };
@@ -105,6 +111,9 @@ describe('export.webPlayer', () => {
     const s = setup({ status: 'done', report: report() });
     await runExportCommand(s.deps);
     expect(s.deps.release).toHaveBeenCalledTimes(1);
+    // the lease it gathered under is the one it gives back (F6-R2)
+    expect(s.deps.release.mock.calls[0]![0]).toBe(s.deps.gather.mock.calls[0]![0]);
+    s.run.mockResolvedValueOnce({ status: 'done', report: report({ written: null }) });
     s.run.mockRejectedValueOnce(new Error('disk full'));
     await expect(runExportCommand(s.deps)).rejects.toThrow('disk full');
     expect(s.deps.release).toHaveBeenCalledTimes(2);
@@ -113,7 +122,7 @@ describe('export.webPlayer', () => {
   it('writes the report to the Console: the outcome first, then warnings', async () => {
     const s = setup({ status: 'done', report: report() });
     expect(await runExportCommand(s.deps)).toMatchObject({ status: 'done' });
-    expect(s.run).toHaveBeenCalledWith(info);
+    expect(s.run).toHaveBeenLastCalledWith(info);
     expect(s.lines).toEqual([
       'info: Exported scene "main" for the web player: 12 files, 3.0 MB -> /out. Serve the folder over http(s).',
       'warn: Export: entity Cam: no iPhone input',
@@ -164,6 +173,7 @@ describe('export.webPlayer', () => {
     const gather = vi.fn(async () => info);
     expect(await runExportCommand({ ...c.deps, gather })).toEqual({ status: 'cancelled' });
     expect(gather).not.toHaveBeenCalled();
+    expect(c.deps.release).not.toHaveBeenCalled(); // it held nothing
     expect(c.run).not.toHaveBeenCalled();
     expect(c.lines).toEqual([]);
   });
@@ -173,7 +183,7 @@ describe('export.webPlayer', () => {
     h.state.start = { mode: 'hook', path: '/out' };
     await runExportCommand(h.deps);
     expect(h.pickFolder).not.toHaveBeenCalled();
-    expect(h.run).toHaveBeenCalledWith(info);
+    expect(h.run).toHaveBeenLastCalledWith(info);
     const f = setup({ status: 'cancelled' });
     await expect(
       runExportCommand({
@@ -195,5 +205,42 @@ describe('export.webPlayer', () => {
     // the API names the folder itself: the command never opens the browser for it
     expect(() => cmd.run(undefined, 'api')).toThrow(/export\.run \{dir\}/);
     expect(s.pickFolder).toHaveBeenCalledTimes(1);
+  });
+
+  it('spec-4: the report is shown in the confirm step before anything is written', async () => {
+    const s = setup({ status: 'done', report: report() });
+    const order: string[] = [];
+    s.run.mockImplementation(async (_i, opts) => {
+      order.push(opts?.write === false ? 'check' : 'write');
+      return { status: 'done', report: report(opts?.write === false ? { written: null } : {}) };
+    });
+    s.deps.confirm.mockImplementation(async (r) => {
+      order.push(`confirm ${r.fit.length} fit`);
+      return true;
+    });
+    await runExportCommand(s.deps);
+    expect(order).toEqual(['check', 'confirm 1 fit', 'write']);
+    // gathered again for the write (the dialog may have stayed open while the user edited)
+    expect(s.deps.gather).toHaveBeenCalledTimes(2);
+  });
+
+  it('spec-4: Cancel in the confirm step writes nothing; a stopping report is logged, not written', async () => {
+    const s = setup({ status: 'done', report: report() });
+    s.deps.confirm.mockResolvedValue(false);
+    expect(await runExportCommand(s.deps)).toEqual({ status: 'cancelled' });
+    expect(s.run).toHaveBeenCalledTimes(1);
+    expect(s.deps.release).toHaveBeenCalledTimes(1);
+    const stop = setup({
+      status: 'done',
+      report: report({
+        ok: false,
+        written: null,
+        problems: { ...report().problems, folder: 'bad' },
+      }),
+    });
+    stop.deps.confirm.mockResolvedValue(false);
+    expect(await runExportCommand(stop.deps)).toMatchObject({ status: 'done' });
+    expect(stop.run).toHaveBeenCalledTimes(1);
+    expect(stop.lines).toContain('error: Export: bad');
   });
 });

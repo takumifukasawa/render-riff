@@ -27,20 +27,36 @@ export const EXPORT_VIEW_POLL_MS = 250;
 /** Polls in a row with nothing in flight and an unchanged table. */
 const STABLE_POLLS = 2;
 
-export type ExportView = { acquire: () => Promise<void>; release: () => Promise<void> };
+/**
+ * Every export holds the view under its own lease (F6-R2): the view this code opened is closed
+ * when the last lease is released, and a `release` of a lease never acquired does nothing (a
+ * cancelled picker or a run that failed before gathering cannot close it under another export).
+ * Acquires while the view is being opened wait for the same compiles.
+ */
+export type ExportView = {
+  acquire: (lease: string) => Promise<void>;
+  release: (lease: string) => Promise<void>;
+};
 
 export function createExportView(d: ExportViewDeps): ExportView {
   const pollMs = d.pollMs ?? EXPORT_VIEW_POLL_MS;
   const timeoutMs = d.timeoutMs ?? EXPORT_VIEW_TIMEOUT_MS;
+  const holders = new Set<string>();
   let openedByUs = false;
+  let opening: Promise<void> | null = null;
 
-  const release = async (): Promise<void> => {
+  const close = (): void => {
     if (!openedByUs) return;
     openedByUs = false;
     d.setOpen(false);
   };
 
-  const acquire = async (): Promise<void> => {
+  const release = async (lease: string): Promise<void> => {
+    if (!holders.delete(lease)) return;
+    if (holders.size === 0) close();
+  };
+
+  const open = async (): Promise<void> => {
     if ((await d.settings()).stage3) return; // already open: the user's, left as it is
     openedByUs = true;
     d.log('info', 'Export: opening the Stage 3 view to compile its shaders...');
@@ -56,11 +72,26 @@ export function createExportView(d: ExportViewDeps): ExportView {
       last = size;
       if (stable >= STABLE_POLLS) return;
       if (d.now() >= deadline) {
-        await release();
+        close();
         const message = `Export: the Stage 3 view did not finish compiling within ${Math.round(timeoutMs / 1000)} s (open: ${state.stage3}, compiles running: ${state.compiling}, shaders recorded: ${size}); Stage 3 was closed again`;
         d.log('error', message);
         throw new Error(message);
       }
+    }
+  };
+
+  const acquire = async (lease: string): Promise<void> => {
+    holders.add(lease);
+    try {
+      if (opening) return await opening;
+      if (openedByUs) return; // open and settled for another lease
+      opening = open().finally(() => {
+        opening = null;
+      });
+      await opening;
+    } catch (e) {
+      holders.delete(lease);
+      throw e;
     }
   };
 
