@@ -22,6 +22,7 @@ export const PANEL_IDS = {
   frameDebuggerView: 'frame-debugger-view',
   stage3: 'stage3',
   renderGraph: 'render-graph',
+  vfxStack: 'vfx-stack',
 } as const;
 
 export type PanelId = (typeof PANEL_IDS)[keyof typeof PANEL_IDS];
@@ -40,6 +41,8 @@ export const PANELS: readonly PanelInfo[] = [
   // decision 0042: the iPhone plugin's panel (id `source` kept: saved docks name it)
   { id: P.source, title: 'iPhone' },
   { id: P.inspector, title: 'Inspector' },
+  // G3-4a: an effect file's module stack, a tab beside the Inspector
+  { id: P.vfxStack, title: 'VFX' },
   { id: P.settings, title: 'Settings' },
   // the MIDI module's panel (device, mapping, learn, keyboard device): a tab beside Settings
   { id: P.midi, title: 'MIDI' },

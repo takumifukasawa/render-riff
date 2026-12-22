@@ -3,22 +3,26 @@
  * `vfx.call` / commands / `vfx.changed`, the dock's panel presence and the output link. Shared by
  * the panel (G3-4a) and the `vfx.*` commands (G3-5).
  */
+import { PANEL_IDS } from '../../../shared/panels';
 import { getEngineClient } from '../host/engine-client';
 import { onEngineLink } from '../host/editor-boot';
 import { panelPresence, subscribePanelPresence } from '../shell/panel-presence';
+import { getVfxEffectList, type VfxEffectList } from './effect-list';
 import { getVfxStack, type VfxStackDeps, type VfxStackStore } from './store';
 
-/**
- * The panel's dock id. G3-4a registers the panel (`shared/panels.ts`) and points this at its
- * `PANEL_IDS` entry.
- */
-export const VFX_STACK_PANEL_ID = 'vfx-stack';
+/** The panel's dock id (`shared/panels.ts`). */
+export const VFX_STACK_PANEL_ID = PANEL_IDS.vfxStack;
 
 export function pageVfxStack(): VfxStackStore {
   return getVfxStack({
     call: (req) => getEngineClient().request('vfx.call', req),
     send: (cmd) => getEngineClient().send(cmd),
   });
+}
+
+/** The header's effect list (`vfx.list`), on the same engine client. */
+export function pageVfxEffectList(): VfxEffectList {
+  return getVfxEffectList({ call: (req) => getEngineClient().request('vfx.call', req) });
 }
 
 /** The page's panel presence, output link and `vfx.changed`. */

@@ -1,0 +1,146 @@
+/**
+ * The VFX panel's pure helpers (G3-4a, plan g3-vfx-stack-ui.md "UI の置き場" / "ステージごとの
+ * レイアウト"): the header's effect options and share count, the effect a selection points at,
+ * the module choices of `[+]` and of a single-module row's Select, the errors per module row, and
+ * the `⋯` menu items. No React, no store.
+ */
+import type { Scene } from '@render-riff/scene';
+import type { VfxListEntry } from '../../../shared/api/methods-vfx';
+import type { MenuItem, SelectOption } from '../kit';
+import {
+  STACK_STAGES,
+  locateVfxError,
+  type ModuleRowModel,
+  type StackDoc,
+  type StackModuleInfo,
+  type StackStage,
+} from './model';
+
+/** The header Select: the project effects, then the built-ins not copied yet ("(built-in)"). */
+export function effectOptions(
+  effects: readonly VfxListEntry[],
+  current: string | null,
+): SelectOption[] {
+  const out: SelectOption[] = effects.map((e) => ({
+    value: e.name,
+    label:
+      e.status === 'builtin'
+        ? `${e.name} (built-in)`
+        : e.status === 'bad'
+          ? `${e.name} (bad)`
+          : e.name,
+  }));
+  // the shown effect stays choosable while the list catches up (just created / copied)
+  if (current !== null && !effects.some((e) => e.name === current))
+    out.unshift({ value: current, label: current });
+  return out;
+}
+
+export type EffectUser = { id: string; name: string };
+
+/** The `lane` of an entity's particles component, if it has one. */
+function laneOf(entity: Scene['entities'][number]): string | null {
+  const c = entity.components.find((x) => x.type === 'particles');
+  const lane = c?.data['lane'];
+  return typeof lane === 'string' ? lane : null;
+}
+
+/** The scene entities running effect `name` (a particles component `{lane: name}`), in scene order. */
+export function effectUsers(scene: Scene | null | undefined, name: string | null): EffectUser[] {
+  if (!scene || name === null) return [];
+  return scene.entities.filter((e) => laneOf(e) === name).map((e) => ({ id: e.id, name: e.name }));
+}
+
+/** The effect of the one selected particles entity (null: not exactly one such entity selected). */
+export function effectOfSelection(
+  scene: Scene | null | undefined,
+  selected: readonly { kind: string; id: string }[],
+): string | null {
+  if (!scene || selected.length !== 1 || selected[0]!.kind !== 'entity') return null;
+  const e = scene.entities.find((x) => x.id === selected[0]!.id);
+  return e ? laneOf(e) : null;
+}
+
+/** `[+]` of `stage`: its modules (the position sources are only swapped, never added). */
+export function addChoices(modules: readonly StackModuleInfo[], stage: StackStage): string[] {
+  return modules.filter((m) => m.stage === stage && !m.positionSource).map((m) => m.module);
+}
+
+/** A single-module row's Select (emitter / render / the position source of initialize). */
+export function replaceChoices(
+  modules: readonly StackModuleInfo[],
+  row: ModuleRowModel,
+): SelectOption[] {
+  const names = modules
+    .filter((m) => m.stage === row.stage && (row.stage !== 'initialize' || m.positionSource))
+    .map((m) => m.module);
+  if (!names.includes(row.module)) names.unshift(row.module);
+  return names.map((n) => ({ value: n, label: n }));
+}
+
+export type PlacedErrors = {
+  /** Module id -> its error texts (the row's dot). */
+  byModule: Map<string, string[]>;
+  /** Stage -> how many of its modules have errors (a closed Section's heading). */
+  byStage: Map<StackStage, number>;
+  /** Errors that name no module of the document (the panel strip, G3-4b). */
+  general: string[];
+};
+
+/** Place the errors of the last edit, the file's problems and the last rebuild on module rows. */
+export function placeErrors(texts: readonly string[], doc: StackDoc | null): PlacedErrors {
+  const byModule = new Map<string, string[]>();
+  const general: string[] = [];
+  for (const text of new Set(texts)) {
+    const at = locateVfxError(text, doc);
+    if (at.moduleId === undefined) {
+      general.push(text);
+      continue;
+    }
+    const list = byModule.get(at.moduleId) ?? [];
+    list.push(at.message);
+    byModule.set(at.moduleId, list);
+  }
+  const byStage = new Map<StackStage, number>();
+  if (doc)
+    // the four stages only: the document also carries capacity, trails, ...
+    for (const stage of STACK_STAGES)
+      for (const m of doc[stage])
+        if (byModule.has(m.id)) byStage.set(stage, (byStage.get(stage) ?? 0) + 1);
+  return { byModule, byStage, general };
+}
+
+/** The header's `⋯` menu (Duplicate as… / Open file are G3-6's: shown, not yet available). */
+export function headerMenuItems(
+  get: {
+    canUndo: boolean;
+    canRedo: boolean;
+    undoLabel?: string;
+    redoLabel?: string;
+  } | null,
+): MenuItem[] {
+  const undo = get?.canUndo ? `Undo ${get.undoLabel ?? ''}`.trim() : 'Undo';
+  const redo = get?.canRedo ? `Redo ${get.redoLabel ?? ''}`.trim() : 'Redo';
+  return [
+    { id: 'undo', label: undo, enabled: !!get?.canUndo, testId: 'vfx-stack-undo' },
+    { id: 'redo', label: redo, enabled: !!get?.canRedo, testId: 'vfx-stack-redo' },
+    { id: 'sep', label: '', separator: true },
+    { id: 'duplicate', label: 'Duplicate as…', enabled: false, reason: 'Not available yet' },
+    { id: 'open-file', label: 'Open file', enabled: false, reason: 'Not available yet' },
+  ];
+}
+
+/** A row's Menu: the four actions, each enabled only when the row allows it. */
+export function rowMenuItems(row: ModuleRowModel): MenuItem[] {
+  const a = row.allows;
+  return [
+    { id: 'moveUp', label: 'Move up', enabled: a.moveUp },
+    { id: 'moveDown', label: 'Move down', enabled: a.moveDown },
+    { id: 'duplicate', label: 'Duplicate', enabled: a.duplicate },
+    { id: 'remove', label: 'Remove', enabled: a.remove },
+  ];
+}
+
+/** Whether a row has any Menu action (single-module rows have none: the column stays empty). */
+export const rowHasMenu = (row: ModuleRowModel): boolean =>
+  row.allows.moveUp || row.allows.moveDown || row.allows.duplicate || row.allows.remove;

@@ -1,0 +1,102 @@
+/* G3-4a: the VFX panel (VfxStackPanel.tsx / ModuleRow.tsx). One column from 280 px; every module
+   row is one control height with fixed columns, whatever its state (layout.md "状態で箱の大きさを
+   変えない"): an off row only greys its text (ListRow inert), an error only fills the dot column. */
+
+.rr-vfx-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto var(--vj-control-h);
+  align-items: center;
+  gap: var(--vj-space-1);
+  padding: var(--vj-space-0) var(--vj-space-2);
+}
+.rr-vfx-effect {
+  min-width: 0;
+}
+.rr-vfx-users {
+  min-width: calc(var(--vj-control-h) * 2);
+  font-variant-numeric: tabular-nums;
+}
+
+.rr-vfx-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--vj-space-1);
+  padding: var(--vj-space-2);
+}
+.rr-vfx-problems {
+  margin: 0;
+  padding-left: var(--vj-space-2);
+  list-style: none;
+  color: var(--vj-state-danger-fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* a stage: the kit Section, `[+]` over the right end of its heading */
+.rr-vfx-stage {
+  position: relative;
+}
+.rr-vfx-stage-add {
+  position: absolute;
+  top: 0;
+  right: var(--vj-space-2);
+}
+.rr-vfx-add {
+  padding: var(--vj-space-0) var(--vj-space-2);
+}
+
+/* the module row: on / off | grip | name | error | code | menu */
+.rr-vfx-row {
+  display: grid;
+  /* the toggle column fits the kit switch (wider than one control height) */
+  grid-template-columns:
+    calc(var(--vj-control-h) + var(--vj-space-2)) var(--vj-size-icon-sm) minmax(0, 1fr)
+    var(--vj-size-icon-sm) var(--vj-control-h) var(--vj-control-h);
+  align-items: center;
+  column-gap: var(--vj-space-0);
+  box-sizing: border-box;
+  height: var(--vj-control-h);
+  padding: 0 var(--vj-space-1);
+}
+.rr-vfx-col {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 100%;
+}
+.rr-vfx-col-grip {
+  justify-content: center;
+  color: var(--vj-state-inert-fg);
+  cursor: grab;
+}
+.rr-vfx-col-grip:empty {
+  cursor: default;
+}
+.rr-vfx-col-name {
+  gap: var(--vj-space-0);
+}
+.rr-vfx-replace {
+  flex: 1;
+  min-width: 0;
+}
+.rr-vfx-col-error {
+  justify-content: center;
+}
+.rr-vfx-dot {
+  width: calc(var(--vj-space-1) + var(--vj-space-0));
+  height: calc(var(--vj-space-1) + var(--vj-space-0));
+  border-radius: 50%;
+  background: var(--vj-state-danger-border);
+}
+.rr-vfx-disclosure .rr-chevron[data-open='false'] {
+  transform: rotate(-90deg);
+}
+
+/* where a dragged row would land: a line, no box change */
+.rr-vfx-module[data-drop='before'] > .rr-vfx-row {
+  box-shadow: inset 0 var(--vj-space-0) 0 var(--vj-state-drop-ok);
+}
+.rr-vfx-module[data-drop='after'] > .rr-vfx-row {
+  box-shadow: inset 0 calc(-1 * var(--vj-space-0)) 0 var(--vj-state-drop-ok);
+}

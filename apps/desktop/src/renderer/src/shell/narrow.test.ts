@@ -27,6 +27,8 @@ describe('narrow window (U07)', () => {
       'hierarchy',
       'source',
       'inspector',
+      // G3-4a
+      'vfx-stack',
       'settings',
       'midi',
       'console',

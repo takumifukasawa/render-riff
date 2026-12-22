@@ -13,6 +13,7 @@ import { GameViewPanel } from '../game-view/GameViewPanel';
 import { SceneViewPanel } from '../scene-view/SceneViewPanel';
 import { Stage3Readouts } from '../stage3/Stage3Readouts';
 import { TimelinePanel } from '../timeline/TimelinePanel';
+import { VfxStackPanel } from '../vfx-stack/VfxStackPanel';
 import { PANELS, type PanelId } from '../../../shared/panels';
 import { PANEL_IDS } from './layouts';
 import { createPanelRegistry, registerPanel, type PanelRegistry } from './panels';
@@ -82,6 +83,8 @@ export function createAppPanels(): PanelRegistry {
     [P.stage3]: Stage3Panel,
     // F3: the output's render graph as a table (render-graph-view/), a centre tab (layouts.ts)
     [P.renderGraph]: RenderGraphPanel,
+    // G3-4a: the VFX stack of one effect file (vfx-stack/), a tab beside the Inspector
+    [P.vfxStack]: VfxStackPanel,
   };
   for (const { id, title } of PANELS) registerPanel(reg, { id, title, component: components[id] });
   return reg;

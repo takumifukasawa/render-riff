@@ -41,7 +41,8 @@ describe('default layouts (U02, decision 0013)', () => {
       // D401: the Frame Debugger with the other readouts; U10: Stage 3 (status + VFX HUD) after it
       ['console', 'timeline', 'developer', 'frame-debugger', 'stage3'],
       // S4: Settings; the MIDI module's panel beside it
-      ['inspector', 'settings', 'midi'],
+      // G3-4a: the VFX stack beside the Inspector (the Inspector stays in front)
+      ['inspector', 'vfx-stack', 'settings', 'midi'],
     ]);
     // every panel the registry has is reachable in Production, except the Show-only deck and the
     // on-demand centre tabs (D401: the Frame Debugger's "Open large")
@@ -198,7 +199,9 @@ describe('default layouts (U02, decision 0013)', () => {
       direction: 'left',
       initialWidth: 220,
     });
-    expect(reAddPosition(prod, 'inspector', minus('inspector', 'settings', 'midi'))).toEqual({
+    expect(
+      reAddPosition(prod, 'inspector', minus('inspector', 'vfx-stack', 'settings', 'midi')),
+    ).toEqual({
       direction: 'right',
       initialWidth: 360,
     });
@@ -274,7 +277,7 @@ describe('layouts saved before the Settings panel (S4)', () => {
       referencePanel: PANEL_IDS.inspector,
       direction: 'within',
     });
-    const noInspector = old.filter((id) => id !== PANEL_IDS.inspector);
+    const noInspector = old.filter((id) => id !== PANEL_IDS.inspector && id !== PANEL_IDS.vfxStack);
     expect(reAddPosition(prod, PANEL_IDS.settings, noInspector)).toMatchObject({
       direction: 'right',
     });
@@ -282,6 +285,27 @@ describe('layouts saved before the Settings panel (S4)', () => {
       referencePanel: PANEL_IDS.inspector,
       direction: 'within',
     });
+  });
+});
+
+describe('the VFX panel (G3-4a)', () => {
+  const prod = DEFAULT_LAYOUTS.production;
+  const known = (id: string) => (Object.values(PANEL_IDS) as string[]).includes(id);
+  const old = panelIdsOf(prod).filter((id) => id !== PANEL_IDS.vfxStack);
+
+  it('is a tab beside the Inspector, which stays in front', () => {
+    const right = tabsOf(prod).find((t) => t.panels.includes(PANEL_IDS.inspector))!;
+    expect(right.panels).toContain(PANEL_IDS.vfxStack);
+    expect(right.active).toBe(PANEL_IDS.inspector);
+  });
+  it('is added to a dock saved before it, beside the Inspector', () => {
+    expect(savedDockUsable(old, prod, known)).toBe(true);
+    expect(panelsToMigrate(prod, old)).toEqual([PANEL_IDS.vfxStack]);
+    expect(reAddPosition(prod, PANEL_IDS.vfxStack, old)).toEqual({
+      referencePanel: PANEL_IDS.inspector,
+      direction: 'within',
+    });
+    expect(panelsToMigrate(prod, old, [PANEL_IDS.vfxStack])).toEqual([]);
   });
 });
 
