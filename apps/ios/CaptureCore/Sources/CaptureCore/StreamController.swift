@@ -71,6 +71,9 @@ public struct StreamController: Sendable {
             return out
         case .pong, .status, .error:
             return []
+        case .remoteOpen, .remoteSurface, .remoteValues, .remoteInput:
+            // Not capture control; RcamCapturePlugin routes these to / from the WebView (F5-5a).
+            return []
         }
     }
 }

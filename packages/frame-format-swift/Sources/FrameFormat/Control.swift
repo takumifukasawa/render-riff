@@ -45,6 +45,14 @@ public enum ControlMessage: Equatable, Sendable {
     case config(StreamConfig)
     case status(StreamStatus)
     case error(code: String, message: String)
+    /// Device -> Mac: the remote screen was opened / closed (re-sent on every connection).
+    case remoteOpen(open: Bool)
+    /// Mac -> device.
+    case remoteSurface(RemoteSurface)
+    /// Mac -> device.
+    case remoteValues(RemoteValues)
+    /// Device -> Mac.
+    case remoteInput(RemoteInput)
 
     public var kind: MessageKind {
         switch self {
@@ -55,6 +63,10 @@ public enum ControlMessage: Equatable, Sendable {
         case .config: .config
         case .status: .status
         case .error: .error
+        case .remoteOpen: .remoteOpen
+        case .remoteSurface: .remoteSurface
+        case .remoteValues: .remoteValues
+        case .remoteInput: .remoteInput
         }
     }
 
@@ -78,6 +90,10 @@ public enum ControlMessage: Equatable, Sendable {
             o.setOptional("link", s.link)
             return .object(o)
         case .error(let code, let message): return .object(["code": .string(code), "message": .string(message)])
+        case .remoteOpen(let open): return .object(["open": .bool(open)])
+        case .remoteSurface(let s): return s.json
+        case .remoteValues(let v): return v.json
+        case .remoteInput(let i): return i.json
         }
     }
 
@@ -100,6 +116,10 @@ public enum ControlMessage: Equatable, Sendable {
                 framesDropped: try f.uint("framesDropped"), personMaskSupported: try f.bool("personMaskSupported"),
                 thermalState: try f.optionalString("thermalState"), link: try f.optionalString("link")))
         case .error: self = .error(code: try f.string("code"), message: try f.string("message"))
+        case .remoteOpen: self = .remoteOpen(open: try f.bool("open"))
+        case .remoteSurface: self = .remoteSurface(try RemoteSurface(f))
+        case .remoteValues: self = .remoteValues(try RemoteValues(f))
+        case .remoteInput: self = .remoteInput(try RemoteInput(f))
         }
     }
 }

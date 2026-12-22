@@ -324,12 +324,34 @@ struct Fields {
     }
 
     func optionalString(_ key: String) throws -> String? { has(key) ? try string(key) : nil }
+
+    func optionalNumber(_ key: String) throws -> Double? { has(key) ? try number(key) : nil }
+
+    /// `key` as an array of objects, each read through `read` (paths like `pages[2]`).
+    func objects<T>(_ key: String, _ read: (Fields) throws -> T) throws -> [T] {
+        try array(key).enumerated().map { i, x in try read(Fields(x, "\(path).\(key)[\(i)]", code)) }
+    }
+
+    func strings(_ key: String) throws -> [String] {
+        try array(key).map { x in
+            guard case .string(let s) = x else { throw fail(key, "must be an array of strings") }
+            return s
+        }
+    }
 }
 
 extension Dictionary where Key == String, Value == JSONValue {
     /// Sets `key` only when `value` is non-nil (absent optionals are omitted on the wire).
     mutating func setOptional(_ key: String, _ value: String?) {
         if let value { self[key] = .string(value) }
+    }
+
+    mutating func setOptional(_ key: String, _ value: Double?) {
+        if let value { self[key] = .number(value) }
+    }
+
+    mutating func setOptional(_ key: String, _ value: [String]?) {
+        if let value { self[key] = .array(value.map(JSONValue.string)) }
     }
 }
 

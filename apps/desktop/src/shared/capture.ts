@@ -3,7 +3,14 @@
  * utility and the renderer. Wire format: packages/frame-format/README.md. Architecture:
  * docs/architecture.md "Capture (stage 2)".
  */
-import type { ErrorMessage, StatusMessage } from '@render-riff/frame-format';
+import type {
+  ErrorMessage,
+  RemoteInputMessage,
+  RemoteOpenMessage,
+  RemoteSurfaceMessage,
+  RemoteValuesMessage,
+  StatusMessage,
+} from '@render-riff/frame-format';
 
 /** TCP port the iPhone app listens on (USB via usbmux and Wi-Fi). */
 export const CAPTURE_DEFAULT_PORT = 47800;
@@ -205,13 +212,30 @@ export interface ControlPortMessage {
   message: StatusMessage | ErrorMessage;
 }
 
-export type CapturePortOutbound = FramePortMessage | ControlPortMessage;
+/**
+ * utility -> renderer: a remote-control message from the device (F5, kinds 9 / 12). The utility only
+ * forwards input from a USB link with `render-riff/remote` on; the renderer still validates it.
+ */
+export interface RemotePortMessage {
+  type: 'remote';
+  message: RemoteOpenMessage | RemoteInputMessage;
+}
+
+export type CapturePortOutbound = FramePortMessage | ControlPortMessage | RemotePortMessage;
 
 /** renderer -> utility: the frame was consumed (credit for the next one). */
 export interface FrameAckMessage {
   type: 'ack';
   frameId: number;
 }
+
+/** renderer -> utility: send a remote-control message to the device (F5, kinds 10 / 11). */
+export interface RemoteSendPortMessage {
+  type: 'remote-send';
+  message: RemoteSurfaceMessage | RemoteValuesMessage;
+}
+
+export type CapturePortInbound = FrameAckMessage | RemoteSendPortMessage;
 
 /** window.postMessage tag used by the preload to hand the frame port to the main world. */
 export const CAPTURE_PORT_TAG = 'render-riff:capture-port';
