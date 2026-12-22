@@ -4,68 +4,19 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>render-riff player</title>
-    <style>
-      html,
-      body {
-        margin: 0;
-        height: 100%;
-        overflow: hidden;
-        background: #000;
-        color: #ddd;
-        font:
-          14px system-ui,
-          sans-serif;
-      }
-      #player {
-        position: relative;
-        width: 100%;
-        height: 100%;
-      }
-      .rr-player-start {
-        position: absolute;
-        inset: 0;
-        border: 0;
-        background: rgba(0, 0, 0, 0.6);
-        color: #fff;
-        font: inherit;
-        font-size: 20px;
-        cursor: pointer;
-      }
-      .rr-player-fullscreen {
-        position: absolute;
-        right: 8px;
-        bottom: 8px;
-        border: 0;
-        background: rgba(0, 0, 0, 0.4);
-        color: #fff;
-        font-size: 18px;
-        cursor: pointer;
-      }
-      .rr-player-lines {
-        position: absolute;
-        left: 8px;
-        bottom: 8px;
-        max-width: 70%;
-        font-size: 12px;
-        color: #fc6;
-        text-shadow: 0 0 2px #000;
-        pointer-events: none;
-      }
-      .rr-player-fatal {
-        position: absolute;
-        inset: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 2em;
-        background: #000;
-        text-align: center;
-        white-space: pre-wrap;
-      }
-    </style>
+    <!--
+      F6-7: the exported folder runs on whatever origin it is put on, with the project's scripts.
+      Nothing leaves the folder's origin: no inline script or style, no request / image / media
+      from elsewhere. Built files only (assets/, rr/api/ shims, scripts/, the export's data).
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; worker-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <link rel="stylesheet" href="./src/player.css" />
   </head>
   <body>
     <div id="player"></div>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

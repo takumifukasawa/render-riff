@@ -28,11 +28,8 @@ export const OUTPUT_CORE_ENTRIES = [
  * accepts; the second test fails when an entry no longer occurs.
  */
 const ALLOWED: Record<string, string> = {
-  // G2a's custom module compiler defaults to the output window's preload compiler
-  // (`defaultModuleCompiler`, `typeof window` guarded: null without it). Outside F6-4's files
-  // (stage3/vfx, changed in parallel by G2b); the web player passes its compiler there in F6-6.
-  'renderer/src/stage3/vfx/module-files.ts [window.api]':
-    'G2a module compiler default; threaded through in F6-6',
+  // (none: F6-7 dropped `stage3/vfx/module-files.ts`'s preload compiler default; the module
+  // compiler is the engine service's compile, `setModuleCompile`)
 };
 
 /** Packages the output core must not import (React and its renderers). */

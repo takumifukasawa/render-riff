@@ -27,6 +27,8 @@ export const STRUCTURAL_TESTS = [
   `${R}/host/x1-boundary.test.ts`,
   // F6-4: the output core's import walker (no React / editor / window.api on the player path)
   `${R}/host/output-core-boundary.test.ts`,
+  // F6-7: the web player's bundle walker (from apps/player/index.html's entry)
+  'apps/player/src/bundle-boundary.test.ts',
   `${R}/styles/no-backdrop-filter.test.ts`,
   `${R}/styles/raw-class-contrast.test.ts`,
   `${R}/commands/keymap.test.ts`,
@@ -40,7 +42,7 @@ export const STRUCTURAL_TESTS = [
   // TS08: the channels contract reads every main / preload source file
   'apps/desktop/src/shared/channels.contract.test.ts',
 ];
-const STRUCTURAL_PREFIXES = ['apps/desktop/src/', 'packages/', 'tools/'];
+const STRUCTURAL_PREFIXES = ['apps/desktop/src/', 'apps/player/', 'packages/', 'tools/'];
 /** Folders whose `<name>/src` hold the tests that vitest-related.test.mjs checks against the list. */
 export const STRUCTURAL_ROOTS = ['apps/', 'packages/', 'tools/'];
 

@@ -10,5 +10,6 @@
     "src/**/*",
     "../desktop/src/renderer/src/preload-check.ts",
     "../desktop/src/renderer/src/engine/vite-env.d.ts"
-  ]
+  ],
+  "exclude": ["src/**/*.test.ts"]
 }

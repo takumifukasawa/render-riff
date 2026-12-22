@@ -1,11 +1,13 @@
-// F6-6: the player's dev server (the build and its boundary are F6-7). Serves apps/player with the
-// fixture export under /fixture/. Record mode (`?record=1`, src/dev-record.ts): `/__dev/compile`
+// F6-6 / F6-7: the player's dev server and its static build. `vite build` writes apps/player/dist:
+// index.html (strict CSP, relative URLs: the folder may sit under any path), assets/ and the
+// script shims rr/api/<module>.js (src/script-shims.ts) — what the exporter (F6-8) copies next to
+// export.json. The dev server serves apps/player with the fixture export under /fixture/. Record mode (`?record=1`, src/dev-record.ts): `/__dev/compile`
 // runs the shader-compiler wasm in Node and keeps every success under its shaderKey;
 // `/__dev/save` writes them as shaders.json (GENERATED below, served as fixture/shaders.json) (`{table, problems}`, the export.shaders form).
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, runnerImport, type Plugin } from 'vite';
 import { loadShaderCompiler } from '../../packages/shader-compiler-wasm/src/index';
 import { createCompileService } from '../desktop/src/utility/compile-service';
 import type { CompileRequest, CompileResponse } from '../desktop/src/shared/compiler-protocol';
@@ -92,11 +94,59 @@ function recordMiddleware(): Plugin {
   };
 }
 
+type ShimModule = typeof import('./src/shim-files');
+
+/**
+ * The script shims (F6-7): written into the build output from the app's module registry, and in
+ * dev answered at any `…/rr/api/<module>.js` (an exported script's relative import).
+ */
+function scriptShims(): Plugin {
+  return {
+    name: 'player-script-shims',
+    async generateBundle() {
+      const { module } = await runnerImport<ShimModule>(resolve(__dirname, 'src/shim-files.ts'), {
+        configFile: false,
+        logLevel: 'warn',
+      });
+      for (const f of module.builtShimFiles())
+        this.emitFile({ type: 'asset', fileName: f.path, source: f.text });
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const at = (req.url ?? '').split('?')[0]!.indexOf('/rr/api/');
+        if (at < 0) return next();
+        const path = decodeURIComponent(req.url!.split('?')[0]!.slice(at + 1));
+        void server
+          .ssrLoadModule('/src/shim-files.ts')
+          .then((m) => {
+            const f = (m as ShimModule).builtShimFiles().find((x) => x.path === path);
+            if (!f) return next();
+            res.setHeader('content-type', 'text/javascript');
+            res.end(f.text);
+          })
+          .catch(next);
+      });
+    },
+  };
+}
+
 export default defineConfig({
   root: resolve(__dirname),
+  // the exported folder may be served under any path (GitHub Pages: /<repo>/)
+  base: './',
   // a missing file is a 404 (as on a static host), not index.html
   appType: 'mpa',
-  plugins: [recordMiddleware()],
+  plugins: [recordMiddleware(), scriptShims()],
+  build: {
+    outDir: resolve(__dirname, 'dist'),
+    emptyOutDir: true,
+    target: 'es2022',
+    // one entry, no lazy chunks to preload: keeps the polyfill out of the entry
+    modulePreload: { polyfill: false },
+    reportCompressedSize: true,
+    // the plan's budget (f6-export.md "容量と読み込み時間の目標"): 1.5 MB minified for the player's JS
+    chunkSizeWarningLimit: 1500,
+  },
   server: {
     port: 5198,
     strictPort: true,

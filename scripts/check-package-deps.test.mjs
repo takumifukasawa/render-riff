@@ -34,6 +34,23 @@ function repo(pkgs) {
   return root;
 }
 
+describe('apps are never a package dependency (F6-7: apps/player)', () => {
+  it('fails a package that imports or declares @render-riff/player', () => {
+    const root = repo({
+      sc: {
+        name: '@render-riff/scene',
+        dependencies: { '@render-riff/player': '*' },
+        src: "import { bootPlayer } from '@render-riff/player';\nexport { bootPlayer };\n",
+      },
+    });
+    const v = packageDepViolations(root);
+    expect(v.some((l) => l.includes('depends on app package @render-riff/player'))).toBe(true);
+    expect(v.some((l) => l.includes("import '@render-riff/player'") && l.includes('apps/*'))).toBe(
+      true,
+    );
+  });
+});
+
 describe('RUNTIME_ALLOWLIST (C7)', () => {
   it('declares the graph of decision 0030 §2 (0011 #22 amended)', () => {
     expect(RUNTIME_ALLOWLIST['@render-riff/features']).toEqual([

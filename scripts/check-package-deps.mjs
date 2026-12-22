@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Dependency direction of packages/* (docs/architecture.md "Dependency direction"):
-//  1. packages never import apps/* (no relative path out of the package, no @render-riff/desktop|ios);
+//  1. packages never import apps/* (no relative path out of the package, no @render-riff/desktop|ios|player);
 //  2. a package imports only what its package.json declares (dependencies / peerDependencies;
 //     devDependencies only from tests, examples and tools), plus `vitest` in tests;
 //  3. packages marked `"renderRiff": { "env": "browser" }` use no `node:` builtins outside
@@ -31,7 +31,8 @@ const SKIP_DIRS = new Set([
   'Tests',
   'fixtures',
 ]);
-const APP_PKGS = new Set(['@render-riff/desktop', '@render-riff/ios']);
+// F6-7: apps/player (the web player) is an app too: packages never depend on it
+const APP_PKGS = new Set(['@render-riff/desktop', '@render-riff/ios', '@render-riff/player']);
 const NODE_BUILTINS = new Set(builtinModules);
 // Packages whose runtime dependencies (dependencies + peerDependencies) are limited to a list.
 // The package graph (decision 0030 §2, check C7); a package not listed here is limited only by
