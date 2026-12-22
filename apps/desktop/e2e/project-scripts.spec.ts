@@ -158,10 +158,10 @@ test('project scripts: spin.ts runs in Play, a save applies on Restart, errors c
       'project.writeTypes',
       {},
     );
-    // SC01 / SC02: the iPhone and MIDI plugins ship enabled, so their .d.ts are written too
+    // SC01 / SC02: the iPhone, MIDI and Remote (F5-7) plugins ship enabled, so their .d.ts are written too
     expect(written).toMatchObject({
       tsconfig: 'kept',
-      modules: ['render-riff/iphone', 'render-riff/midi', 'render-riff/vfx'],
+      modules: ['render-riff/iphone', 'render-riff/midi', 'render-riff/remote', 'render-riff/vfx'],
     });
     expect(readFileSync(join(typesDir, 'modules', 'vfx.d.ts'), 'utf8')).toContain('export');
     expect(readFileSync(join(typesDir, 'modules', 'midi.d.ts'), 'utf8')).toContain('ccRaw');
@@ -930,7 +930,7 @@ test('SC04: project.json disables the midi module: types gone, import diagnostic
       .toBeGreaterThan(0);
     // the module list: midi disabled, iphone on; the project.json note-free
     expect(await midiModule()).toMatchObject({ state: 'disabled', alwaysOn: false });
-    expect(readdirSync(types).sort()).toEqual(['iphone.d.ts', 'vfx.d.ts']);
+    expect(readdirSync(types).sort()).toEqual(['iphone.d.ts', 'remote.d.ts', 'vfx.d.ts']);
     // decision 0042: no MIDI panel, no Window > Panels item, no header chip
     const midiMenuItem = () =>
       hook.app.evaluate(
@@ -970,7 +970,7 @@ test('SC04: project.json disables the midi module: types gone, import diagnostic
     await expect.poll(async () => (await midiModule())?.state, { timeout: 30_000 }).toBe('enabled');
     await expect
       .poll(() => readdirSync(types).sort(), { timeout: 15_000 })
-      .toEqual(['iphone.d.ts', 'midi.d.ts', 'vfx.d.ts']);
+      .toEqual(['iphone.d.ts', 'midi.d.ts', 'remote.d.ts', 'vfx.d.ts']);
     expect(await importDiagnostic()).toEqual([]);
     // decision 0042: the MIDI panel and its menu item are back
     await expect(dockTab(editor, 'MIDI')).toHaveCount(1, { timeout: 30_000 });

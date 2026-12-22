@@ -291,3 +291,6 @@ G2c (same day): the Engine's 1M `freeParticles` lane stepping in every stage-3 f
 ## 2026-12-22 Parallel implementers overwrite each other's `$TMPDIR` logs
 
 Worktrees on one machine share `$TMPDIR`. With a fixed name (`$TMPDIR/t.log`), one implementer read another task's vitest log (G3-0 read F5-3a's). Fix: log names carry the task id (`$TMPDIR/t-<ID>.log`, AGENTS.md project rules). If a log shows files the task never touched, look here first.
+
+## 2026-12-22 A new builtin plugin module breaks project-scripts.spec's module lists
+- Symptom: F5-7 registered `render-riff/remote` as a builtin plugin (`registerBuiltinModules` in `packages/scene/src/modules.ts`; plugins ship enabled) with a `modules/remote.d.ts`, and `project-scripts.spec.ts` failed 2 of 8 tests: `project.writeTypes` returned one more module and `.render-riff/types/modules/` held one more file. Unit tests of the module list were updated in that task, but this e2e spec was not selected by its changed files. If it recurs: a new or removed entry in `registerBuiltinModules` / `gen-script-types.mjs` `MODULE_TYPES` means the literal lists in `apps/desktop/e2e/project-scripts.spec.ts` (`written.modules`, the `readdirSync(types)` lists in SC04) change too; update them in the same task and run that spec alone.
