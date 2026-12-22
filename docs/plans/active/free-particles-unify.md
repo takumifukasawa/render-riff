@@ -56,3 +56,5 @@ FU2 と FU3 は続けて取り込む。FU2 だけの状態では見た目は変�
 ## 決定ログ
 
 - 2026-12-23: 下書き r1（Fable）→ 反証レビュー（Fable、高 4、中 8、低 4）→ r2。転送を別名に、alive の先頭 N 個を slot での間引きに変えた。「2 つ目以降だけ通常レーン」の中間状態は、最初の entity を切ると二重に描かれるので通らない。
+- 2026-12-23: FU1 を取り込んだ。`OutputFreePoint` の間引きは effect の複製にも効くので、複製でも Throttle が描く個数を決める。Throttle 0 の `burst` は何も描かない（Throttle の意味に合わせた）。
+- 2026-12-23: 以前の出荷値のままの `freeParticles.vfx.json` は、`vfx.get` と VFX パネルにも `OutputFreePoint` と見せ、最初の編集でそのまま書き出す（FU2）。落選: ファイルの `OutputPoint` を見せる（param を 1 つ変えると読み替えの条件から外れ、白い点に戻る）。
