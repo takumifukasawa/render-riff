@@ -11,6 +11,16 @@
   flex-wrap: wrap;
   gap: var(--vj-space-2);
 }
+/* Fixed minimum widths so a value that gains a digit (99 -> 120 fps, 9.99 -> 10.00 ms)
+   does not resize the band or the column every frame. */
+.rr-rg-fps {
+  display: inline-block;
+  min-width: 7ch;
+  text-align: right;
+}
+.rr-rg-dyn {
+  min-width: 28ch;
+}
 .rr-rg-main {
   display: grid;
   flex: 1;
@@ -44,6 +54,10 @@
   z-index: 1;
   background: var(--vj-panel-header);
   font-weight: var(--vj-type-weight-regular);
+}
+/* in an auto-layout table, width acts as the column's minimum */
+.rr-rg-table .rr-rg-ms {
+  width: 7ch;
 }
 .rr-rg-table .rr-rg-name {
   text-align: left;

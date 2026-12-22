@@ -60,10 +60,10 @@ function ViewBands(p: { model: GraphViewModel; st: RenderGraphState }) {
           <span>
             {v.renderSize} {v.scaleText}
           </span>
-          <span className="font-mono">
+          <span className="rr-rg-fps font-mono">
             {v.fps === null ? `${DASH} fps` : `${v.fps.toFixed(0)} fps`}
           </span>
-          <span className="text-vj-panel-fg-muted">
+          <span className={`text-vj-panel-fg-muted ${v.dynamic === 'on' ? 'rr-rg-dyn' : ''}`}>
             {v.dynamic === 'on'
               ? `dynamic ${v.activeText ?? ''}`
               : v.dynamic === 'off'
@@ -91,7 +91,7 @@ function ViewCell(p: { cell: PassViewCell; gpu: boolean }) {
   const text = c.state === 'ran' ? (p.gpu ? ms(c.gpuMs) : DASH) : DASH;
   const cell = (
     <td
-      className={`font-mono ${c.state === 'ran' ? '' : 'text-vj-panel-fg-muted'}`}
+      className={`rr-rg-ms font-mono ${c.state === 'ran' ? '' : 'text-vj-panel-fg-muted'}`}
       data-testid="render-graph-cell"
       data-view={c.view}
       data-state={c.state}
