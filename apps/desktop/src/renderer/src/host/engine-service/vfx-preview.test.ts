@@ -23,6 +23,7 @@ const laneSet = (lane: string, k = 1) =>
     defineParams(`vfx.${lane}`, [
       { id: 'drag.k', label: 'k', type: 'float', default: k, min: 0, max: 4, midi: true },
       { id: 'drag.m', label: 'm', type: 'float', default: 1, min: 0, max: 4, midi: true },
+      { id: 'throttle', label: 'Throttle', type: 'float', default: 0, min: 0, max: 1, midi: true },
     ]),
   );
 
@@ -193,6 +194,23 @@ describe('G3-1b vfx.preview / vfx.previewEnd', () => {
     previewVfx(p, s.deps, { ...drag(3.5), lane: 'a' });
     expect(endVfxPreview(p, s.deps, 'fx', true, { lane: 'a' })).toBe(1);
     expect(s.k('a')).toBe(2);
+  });
+
+  it('VI2: the Throttle (no module) is previewed with `lane` only, apart from the params', () => {
+    const s = setup({ fx: ['a', 'b'] });
+    const t = (lane: string) => getParam(s.sets.get(lane)!, 'throttle');
+    const p = createVfxPreview();
+    const throttle = { name: 'fx', param: 'throttle', value: 0.5 };
+    expect(previewVfx(p, s.deps, throttle)).toBe(0);
+    expect(previewVfx(p, s.deps, { ...throttle, lane: 'a' })).toBe(1);
+    expect(previewVfx(p, s.deps, { ...throttle, param: 'drag.k', lane: 'a' })).toBe(0);
+    previewVfx(p, s.deps, { ...drag(3), lane: 'a' });
+    expect([t('a'), t('b'), s.k('a')]).toEqual([0.5, 0, 3]);
+    // param alone ends the Throttle's preview, not the module param's
+    expect(endVfxPreview(p, s.deps, 'fx', true, { lane: 'a', param: 'throttle' })).toBe(1);
+    expect([t('a'), s.k('a')]).toEqual([0, 3]);
+    expect(endVfxPreview(p, s.deps, 'fx', true, { lane: 'a', module: 'drag', param: 'k' })).toBe(1);
+    expect(s.k('a')).toBe(1);
   });
 
   it('a value the param refuses writes nothing and keeps nothing', () => {

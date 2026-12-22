@@ -17,8 +17,11 @@
  * that lane only, overridden or not; its kept values are apart from the effect-wide ones. When a
  * param's default changed since its value was kept (the file or the override was edited, which
  * resets the param), restore goes to the new default instead of the outdated value.
+ *
+ * VI2: with `lane` and without `module` the param is the lane's own Throttle (the Inspector's
+ * Throttle row). It is not part of the effect, so there is no effect-wide preview of it.
  */
-import { laneParamsId } from '@render-riff/vfx';
+import { laneParamsId, THROTTLE_PARAM } from '@render-riff/vfx';
 import {
   liveParamValue,
   setParamAny,
@@ -42,8 +45,8 @@ type Kept = {
   lane: string | undefined;
   /** Global param id. */
   id: string;
-  /** The stack entry id and param name (`vfx.preview`'s `module` / `param`). */
-  module: string;
+  /** The stack entry id and param name (`vfx.preview`'s `module` / `param`; no module: Throttle). */
+  module: string | undefined;
   name: string;
   set: ParamSet;
   param: string;
@@ -76,7 +79,7 @@ export function previewVfx(
   deps: VfxPreviewDeps,
   cmd: {
     name: string;
-    module: string;
+    module?: string;
     param: string;
     value: number;
     client?: string;
@@ -84,15 +87,13 @@ export function previewVfx(
   },
 ): number {
   const client = cmd.client ?? '';
+  if (cmd.module === undefined && (cmd.lane === undefined || cmd.param !== THROTTLE_PARAM))
+    return 0;
+  const param = cmd.module === undefined ? cmd.param : `${cmd.module}.${cmd.param}`;
   let n = 0;
   for (const lane of deps.lanesOf(cmd.name)) {
-    if (
-      cmd.lane === undefined
-        ? deps.overrides(lane, `${cmd.module}.${cmd.param}`)
-        : lane !== cmd.lane
-    )
-      continue;
-    const id = `${laneParamsId(lane)}.${cmd.module}.${cmd.param}`;
+    if (cmd.lane === undefined ? deps.overrides(lane, param) : lane !== cmd.lane) continue;
+    const id = `${laneParamsId(lane)}.${param}`;
     const r = deps.resolve(id);
     if (!r) continue;
     let kept = p.kept.get(cmd.name);
@@ -125,7 +126,7 @@ export function previewVfx(
 
 /**
  * `vfx.previewEnd`: forget the kept values of effect `name` of caller `scope.client` (of param
- * `scope.module`.`scope.param` only, when given), of its previews of lane `scope.lane` or, without
+ * `scope.module`.`scope.param` only, when given; `param` alone = the Throttle), of its previews of lane `scope.lane` or, without
  * one, of its effect-wide previews; `restore` first writes them back to the lanes
  * that still have the same param set. Returns the lanes restored.
  */
@@ -142,7 +143,8 @@ export function endVfxPreview(
   let n = 0;
   for (const [key, k] of [...kept]) {
     if (k.client !== client || k.lane !== scope.lane) continue;
-    if (scope.module !== undefined && k.module !== scope.module) continue;
+    if ((scope.module !== undefined || scope.param !== undefined) && k.module !== scope.module)
+      continue;
     if (scope.param !== undefined && k.name !== scope.param) continue;
     kept.delete(key);
     if (!restore) continue;

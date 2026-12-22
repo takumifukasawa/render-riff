@@ -153,11 +153,12 @@ export type EngineCommand =
    * overrides the param or not. Each lane's value before the first
    * preview is kept per `client` (the editor window) and param until that client's
    * `vfx.previewEnd` (G-R1). No lane = nothing is written.
+   * VI2: without `module` it is the lane's own Throttle (`param: 'throttle'`), only with `lane`.
    */
   | {
       type: 'vfx.preview';
       name: string;
-      module: string;
+      module?: string;
       param: string;
       value: number;
       client?: string;
@@ -166,7 +167,8 @@ export type EngineCommand =
   /**
    * G3-1b: end the previews of effect `name` by `client` (of `module`.`param` only, when given);
    * `restore` writes the kept values back (Esc), else they are forgotten (the drag's apply done).
-   * With `lane` it ends that lane's own previews, without it the effect-wide ones.
+   * With `lane` it ends that lane's own previews, without it the effect-wide ones. VI2: `param`
+   * without `module` = the lane's Throttle.
    */
   | {
       type: 'vfx.previewEnd';
@@ -428,8 +430,10 @@ export interface EngineRequests {
 
 /**
  * G3-7: `vfx.live`. Entity id -> its lane's module params: the declarations (`<module>.<param>`,
- * the lane param set's, without the lane's throttle) and the live values (the value under any
- * timeline hold, `liveParamValue`: what "Write live value to file" writes).
+ * the lane param set's; `default` = the authored value: the entity's override, else the effect
+ * file's) and the live values (the value under any timeline hold, `liveParamValue`: what "Write
+ * live value to file" writes). VI2: `held` = the values a timeline shows over them now;
+ * `throttle` = the lane's own Throttle, apart because it is not part of the effect file.
  */
 export interface VfxLiveReply {
   lanes: Record<string, VfxLiveLane>;
@@ -438,7 +442,13 @@ export interface VfxLiveReply {
 export interface VfxLiveLane {
   decls: ParamDecl[];
   values: Record<string, ParamValue>;
+  /** Param id -> the value shown while a timeline holds it (absent: nothing is held). */
+  held?: Record<string, ParamValue>;
+  throttle?: VfxLiveThrottle;
 }
+
+/** `value` under any timeline hold, `default` = the entity's saved Throttle (0 without one). */
+export type VfxLiveThrottle = { value: number; default: number; held?: number };
 
 /** TB7b: one declared param (`params.declared`). */
 export interface DeclaredParam {
