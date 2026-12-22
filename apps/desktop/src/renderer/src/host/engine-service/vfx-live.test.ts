@@ -1,5 +1,5 @@
 // G3-7: `vfx.live` on the output: the live values of an effect's module params, per lane (entity),
-// taken under any timeline hold, without the lane's throttle.
+// taken under any timeline hold; VI2: the held values and the lane's throttle in their own fields.
 import { describe, expect, it } from 'vitest';
 import {
   createParamRegistry,
@@ -52,6 +52,27 @@ describe('vfxLiveValues', () => {
     holdParam(set, 'drag.k');
     writeHeldParam(set, 'drag.k', 0.5);
     expect(vfxLiveValues(deps, 'fx').lanes['e1']!.values['drag.k']).toBe(3);
+  });
+
+  it('VI2: what a timeline holds is in `held`; nothing held: no field', () => {
+    const { reg, deps } = setup({ fx: ['e1', 'e2'] });
+    const set = getParamSet(reg, 'vfx.e1')!;
+    holdParam(set, 'drag.k');
+    writeHeldParam(set, 'drag.k', 0.5);
+    const { lanes } = vfxLiveValues(deps, 'fx');
+    expect(lanes['e1']!.held).toEqual({ 'drag.k': 0.5 });
+    expect('held' in lanes['e2']!).toBe(false);
+  });
+
+  it('VI2: the throttle has its own field: value, default, and the held value', () => {
+    const { reg, deps } = setup({ fx: ['e1'] });
+    const set = getParamSet(reg, 'vfx.e1')!;
+    setParamAny(set, 'throttle', 0.75);
+    const throttle = () => vfxLiveValues(deps, 'fx').lanes['e1']!.throttle;
+    expect(throttle()).toEqual({ value: 0.75, default: 0 });
+    holdParam(set, 'throttle');
+    writeHeldParam(set, 'throttle', 0.25);
+    expect(throttle()).toEqual({ value: 0.75, default: 0, held: 0.25 });
   });
 
   it('no lane, or a lane whose set is not registered (view closed): nothing', () => {

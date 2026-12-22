@@ -1797,7 +1797,15 @@ export function renderEntityRow(section: SectionSpec, key: string, ctx0: EntityR
  * authored scene when Play stops (the command `scene.keepAfterStop`; the mark shows pressed). Not
  * an edit, so it is also there on a read-only row (a value a script drives is kept as it is at Stop).
  */
-function KeepButton({ ctx, path, rowKey }: { ctx: EntityRowCtx; path: ScenePath; rowKey: string }) {
+export function KeepButton({
+  ctx,
+  path,
+  rowKey,
+}: {
+  ctx: EntityRowCtx;
+  path: ScenePath;
+  rowKey: string;
+}) {
   const mark = { id: ctx.entity.id, path };
   const on = isKept(ctx.keep ?? [], mark);
   return (

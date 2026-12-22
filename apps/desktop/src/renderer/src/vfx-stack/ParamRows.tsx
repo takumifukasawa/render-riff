@@ -12,12 +12,12 @@
  * (stage validate) keeps the typed text in the field, invalid; Esc goes back to the file's value.
  * The panel edits file values only (Q-G33 (a)). G3-7: when the selected entity's live value of a
  * param differs from the file's, a small dot fills the fixed column left of the field (`title`
- * "live: 2.30"); its Menu's "Write live value to file" writes that value with one apply.
+ * "live: 2.30"; VI2: for an entity that overrides the param, from its override); its Menu's "Write live value to file" writes that value with one apply.
  */
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { DropdownMenu, FieldRow, NumberField, Select, TextField, Toggle } from '../kit';
 import type { VfxLiveLane } from '../host/protocol';
-import { liveDot, liveDotText, liveFileValue } from './live';
+import { authoredValue, liveDot, liveDotText, liveFileValue, sameLive } from './live';
 import type { ModuleRowModel, ParamMode, ParamRowModel, StackParamValue } from './model';
 import {
   applyVfxEdit,
@@ -145,6 +145,12 @@ function ParamField(f: FieldProps) {
 
   const label = `${row.id} ${param.name}`;
   const dot = draft === null ? liveDot(param, row.id, held, f.live) : null;
+  const authored = f.live
+    ? authoredValue(f.live, `${row.id}.${param.name}`, param.value)
+    : param.value;
+  const dotVs = sameLive(authored, param.value)
+    ? `the file has ${String(param.value)}`
+    : `it overrides the file with ${String(authored)}`;
   const writeLive = () => {
     if (!doc || dot === null) return;
     const v = liveFileValue(param, dot);
@@ -273,8 +279,8 @@ function ParamField(f: FieldProps) {
               variant="ghost"
               className="rr-vfx-live"
               data-testid="vfx-param-live"
-              aria-label={`${label}: ${liveDotText(dot)} (differs from the file)`}
-              tip={`${liveDotText(dot)} (the selected entity; the file has ${String(param.value)})`}
+              aria-label={`${label}: ${liveDotText(dot)} (${dotVs})`}
+              tip={`${liveDotText(dot)} (the selected entity; ${dotVs})`}
               disabled={!doc}
               menuLabel={`${param.name} live value`}
               menuTestId="vfx-param-live-menu"

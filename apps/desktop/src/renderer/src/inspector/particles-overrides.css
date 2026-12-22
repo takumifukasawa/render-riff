@@ -1,0 +1,30 @@
+/* VI2: a VFX override row: live dot | field | key marker | Keep (Play) | Menu. The dot's and the
+   Menu's columns are fixed, so a state never moves the field (layout.md). */
+.rr-override {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-1);
+  width: 100%;
+  min-width: 0;
+}
+.rr-override-live {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--vj-space-3);
+  height: var(--vj-control-h);
+}
+.rr-override-field {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+.rr-override-field > .rr-slider {
+  flex: 1;
+}
+.rr-override-menu {
+  flex: none;
+  width: var(--vj-control-h);
+}

@@ -111,7 +111,10 @@ export function paramModeItems(current: ParamMode, hasBinds: boolean): MenuItem[
 }
 
 /** A float / int field's drag step and decimals: a range divides into 400 steps (the Inspector's rule). */
-export function numberFieldSpec(p: ParamRowModel): { step: number; precision: number } {
+export function numberFieldSpec(p: Pick<ParamRowModel, 'type' | 'min' | 'max'>): {
+  step: number;
+  precision: number;
+} {
   if (p.type === 'int') return { step: 0.1, precision: 0 };
   if (p.min !== undefined && p.max !== undefined && p.max > p.min)
     return { step: (p.max - p.min) / 400, precision: 3 };

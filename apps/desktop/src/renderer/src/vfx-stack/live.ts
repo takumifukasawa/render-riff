@@ -9,7 +9,8 @@
  *
  * A finished change of the effect (`vfx.changed`: the file value became every lane's live value,
  * Q-G34 (a)) forgets its values and drops the answer of a request sent before it, so no dot flashes
- * from a stale answer. Plain data + functions.
+ * from a stale answer. The Inspector's rows keep the last answer meanwhile (`last`, VI2: a row must
+ * not go away under a drag), and the view asks again at once. Plain data + functions.
  */
 import { useSyncExternalStore } from 'react';
 import type { ParamValue } from '@render-riff/params';
@@ -20,7 +21,11 @@ import type { ParamRowModel, StackParamValue } from './model';
 export type VfxLiveIo = { request(name: string): Promise<VfxLiveReply> };
 
 /** Effect name -> entity id -> that lane's declarations and live values. */
-export type VfxLiveState = { readonly byName: Readonly<Record<string, VfxLiveReply['lanes']>> };
+export type VfxLiveState = {
+  readonly byName: Readonly<Record<string, VfxLiveReply['lanes']>>;
+  /** The last answer per effect: kept over `vfx.changed`, forgotten without an output. */
+  readonly last: Readonly<Record<string, VfxLiveReply['lanes']>>;
+};
 
 export type VfxLiveStore = {
   readonly io: VfxLiveIo;
@@ -39,7 +44,7 @@ export type VfxLiveStore = {
 export function createVfxLiveStore(io: VfxLiveIo): VfxLiveStore {
   return {
     io,
-    state: { byName: {} },
+    state: { byName: {}, last: {} },
     listeners: new Set(),
     inFlight: new Set(),
     gen: new Map(),
@@ -49,11 +54,20 @@ export function createVfxLiveStore(io: VfxLiveIo): VfxLiveStore {
   };
 }
 
-function setByName(s: VfxLiveStore, name: string, lanes: VfxLiveReply['lanes'] | null): void {
+function setByName(
+  s: VfxLiveStore,
+  name: string,
+  lanes: VfxLiveReply['lanes'] | null,
+  keepLast = false,
+): void {
   const byName = { ...s.state.byName };
-  if (lanes) byName[name] = lanes;
-  else delete byName[name];
-  s.state = { byName };
+  const last = { ...s.state.last };
+  if (lanes) byName[name] = last[name] = lanes;
+  else {
+    delete byName[name];
+    if (!keepLast) delete last[name];
+  }
+  s.state = { byName, last };
   for (const l of s.listeners) l();
 }
 
@@ -82,12 +96,15 @@ export async function fetchVfxLive(s: VfxLiveStore, name: string): Promise<void>
 /** Forget effect `name`'s values (`vfx.changed`); a request already sent is answered into nothing. */
 export function clearVfxLive(s: VfxLiveStore, name: string): void {
   s.gen.set(name, (s.gen.get(name) ?? 0) + 1);
-  if (name in s.state.byName) setByName(s, name, null);
+  if (name in s.state.byName) setByName(s, name, null, true);
 }
 
 /** Forget everything (the link went down). */
 export function clearAllVfxLive(s: VfxLiveStore): void {
-  for (const name of Object.keys(s.state.byName)) clearVfxLive(s, name);
+  for (const name of Object.keys(s.state.last)) {
+    clearVfxLive(s, name);
+    setByName(s, name, null);
+  }
 }
 
 /** What a view shows live values for: a selected particles entity and the effect it runs. */
@@ -148,7 +165,10 @@ export function connectVfxLive(s: VfxLiveStore, deps: VfxLiveDeps): () => void {
     }
   };
   const offShown = deps.subscribeShown(follow);
-  const offChanged = deps.subscribeChanged((e) => clearVfxLive(s, e.name));
+  const offChanged = deps.subscribeChanged((e) => {
+    clearVfxLive(s, e.name);
+    if (offHud && deps.target()?.name === e.name) ask();
+  });
   const offLink = deps.subscribeLink((up) => {
     if (!up) clearAllVfxLive(s);
   });
@@ -172,7 +192,16 @@ export function liveLaneOf(
   return st.byName[name]?.[entity] ?? null;
 }
 
-const sameLive = (a: ParamValue, b: number | boolean | string): boolean => {
+/** VI2: the Inspector's lane: as `liveLaneOf`, but the last answer while a new one is on its way. */
+export function lastLaneOf(
+  st: VfxLiveState,
+  name: string | null,
+  entity: string,
+): VfxLiveLane | null {
+  return name === null ? null : (st.last[name]?.[entity] ?? null);
+}
+
+export const sameLive = (a: ParamValue, b: ParamValue): boolean => {
   if (typeof a === 'number' && typeof b === 'number')
     // the lane keeps the value as written (MIDI 7-bit steps, f32 round trips): a tiny relative
     // difference is the same value
@@ -181,8 +210,22 @@ const sameLive = (a: ParamValue, b: number | boolean | string): boolean => {
 };
 
 /**
+ * The value the entity's lane starts at for a param (its declaration's default): the entity's
+ * override, else the file's value. `fileValue` when the lane does not declare it.
+ */
+export function authoredValue(
+  live: VfxLiveLane,
+  id: string,
+  fileValue: number | boolean | string,
+): number | boolean | string {
+  const v = live.decls.find((d) => d.id === id)?.default;
+  return v === undefined || typeof v === 'object' ? fileValue : v;
+}
+
+/**
  * The dot of a VFX panel param row (Q-G33 (a)): the selected entity's live value of `<module id>.
- * <param>` when it differs from the file's value; null = no dot. No dot while the field holds a
+ * <param>` when it differs from the file's value (VI2: from the entity's override when it has
+ * one: an override alone is no dot); null = no dot. No dot while the field holds a
  * sent / dragged value (`held`), for a bound / expression param (no live param), or without a
  * live value.
  */
@@ -193,9 +236,10 @@ export function liveDot(
   live: VfxLiveLane | null,
 ): ParamValue | null {
   if (!live || held !== undefined || param.mode !== 'value') return null;
-  const v = live.values[`${moduleId}.${param.name}`];
+  const id = `${moduleId}.${param.name}`;
+  const v = live.values[id];
   if (v === undefined || typeof v === 'object') return null;
-  return sameLive(v, param.value) ? null : v;
+  return sameLive(v, authoredValue(live, id, param.value)) ? null : v;
 }
 
 /** The dot's text (`title`): `live: 2.30`. */
