@@ -66,3 +66,4 @@ FU2 と FU3 は続けて取り込む。FU2 だけの状態では見た目は変�
   - Stage 3 を開いている間、stage 1 の canvas には粒子を描かない。`failure.spec.ts` の「開いたまま stage 1 も描く」の確認を、「開いている間は粒子が止まり、閉じると描かれて動く」に変えた（受け入れ条件どおり）。
   - free-particles の entity を動かしてある以前の scene は、Transform が効くようになり見た目が変わる（Console に 1 回だけ警告）。
   - 負荷の前後比較は未計測（FU4 で行う）。
+- 2026-12-23: FU4 を取り込んだ。書き出しは project に `vfx/freeParticles.vfx.json` があるときだけ含め、無ければ出荷値で再生する。書き出し形式のバージョンは変えていない。player が compile なしで編集済みの effect から始められるよう、`EngineServiceDeps.freeEffect` を足した。負荷の前後比較は、比較元（`82a622a6`）を計測したときの load が 7.6〜8.4 だったため結果なし（`docs/tech-debt.md`）。
