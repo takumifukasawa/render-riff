@@ -1,6 +1,6 @@
 # VFX の式を広げる（local の参照、公開 param、値の表、共通関数）
 
-状態: 設計確定（2026-12-23、下書き → Fable のレビュー → ユーザーの回答）。VX1a 済み、VX1b と VX3a を実装中（2026-12-24）。関連: 決定 [0043](../../decisions/0043-f4-effect-stacks.md) #3 / #4 / #5 / #11、[f4-node-graph.md](f4-node-graph.md) の G2b と G6。
+状態: 設計確定（2026-12-23、下書き → Fable のレビュー → ユーザーの回答）。VX1a と VX3a は済み、VX1b と VX3b-1 を実装中（2026-12-24）。関連: 決定 [0043](../../decisions/0043-f4-effect-stacks.md) #3 / #4 / #5 / #11、[f4-node-graph.md](f4-node-graph.md) の G2b と G6。
 
 ## 目的
 
@@ -105,8 +105,9 @@ VX3a の事前設計（2026-12-24、コードを読んで決めた。未計測�
 |---|---|---|---|---|
 | VX1a | `Value`、`range`、式と bind からの `local.*`、compile の順番、引数の別名、`vfx.blocks` の規則 | `packages/vfx/src/` の `param-expr.ts`・`custom-module.ts`・`schema.ts`・`codegen.ts`・`lane-params.ts`・`effect-api.ts` | なし | 済み（dc712ff8） |
 | VX1b | 画面: `Value` の追加と名前の入力、bind の候補に `local.*`、式のエラー表示。e2e と player への書き出しの確認 | `apps/desktop/src/renderer/src/vfx-stack/`、`apps/desktop/e2e/` | VX1a | 実装中 |
-| VX3a | spike: 粒子の選び方と死亡時の入れ替え、`Value` を書き出すカーネルの差し替え、ウィンドウ間の経路、1M 粒子での負荷 | `packages/vfx/src/`（`codegen.ts`・`layout.ts`・`vfx-layer.ts`・`gpu/`）、`apps/desktop/src/renderer/src/host/` の probe | VX1a | 実装中 |
-| VX3b | 値の表の画面と `vfx.sample` | 同上と `vfx-stack/` | VX3a、VX1b | 未着手 |
+| VX3a | spike: 粒子の選び方と死亡時の入れ替え、`Value` を書き出すカーネルの差し替え、ウィンドウ間の経路、1M 粒子での負荷 | `packages/vfx/src/`（`codegen.ts`・`layout.ts`・`vfx-layer.ts`・`gpu/`）、`apps/desktop/src/renderer/src/host/` の probe | VX1a | 済み（go） |
+| VX3b-1 | `vfx.sample`（API とパネル共通の関数、2 秒の期限） | `apps/desktop/src/shared/api/methods-vfx.ts`、`apps/desktop/src/renderer/src/` の `api/output/vfx.ts`・`stage3/vfx/active-layer.ts`・`host/protocol.ts` | VX3a | 実装中 |
+| VX3b-2 | 値の表の画面 | `vfx-stack/` | VX3b-1、VX1b | 未着手 |
 | VX4 | 共通関数 | VX1 の試用後に決める | VX1b | 保留 |
 
 VX1b と VX3a は触るファイルが重ならないので並列にできる。VX3b の後に最終レビューを 1 回行う。その後ユーザーが試し、VX2、VX4、G6（キャンバス）が要るかを決める。
@@ -134,3 +135,4 @@ VX1b と VX3a は触るファイルが重ならないので並列にできる。
 - 2026-12-23: r2。Fable のレビューで、数値の `Value` がそのまま live の値になると分かり、公開 param（VX2）を任意にした。引数名の衝突、無効な module の式、stack の項目ごとの BlockDef、id の変更を画面に入れないことを反映した。値の表は `Value` の結果を見られる形に変えた。
 - 2026-12-23: ユーザーの回答で設計を確定し、タスクに分けた。
 - 2026-12-24: VX1a を取り込んだ（検査 pass=21 fail=0 skipped=4）。書き出した player での `Value` とアプリでの MIDI の割り当ては未確認で、VX1b で確かめる。VX3a の事前設計を足し、VX1b と VX3a を並列で開始。
+- 2026-12-24: VX3a を取り込んだ（go）。1,048,576 粒子、5 run、load average 34〜139 で、post の GPU 時間の差は最大 +0.066 ms（タイムスタンプの刻み 1 つ分）、`cpuMs` の最大は 1.7 ms。フレームの間隔（`rafMs`）が 1 フレーム以上空いた区間は、開いている側が 25 区間中 4、閉じている側が 1 で、負荷によるものか表の影響かは決められない。負荷の低いときに測り直す。VX3b を API（VX3b-1）と画面（VX3b-2）に分けた。
