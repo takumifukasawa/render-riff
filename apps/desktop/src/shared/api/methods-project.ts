@@ -45,6 +45,7 @@ export const PROJECT_API_METHODS: readonly ApiMethodSpec[] = [
   {
     name: 'project.writeTypes',
     target: 'main',
+    traits: { access: 'write', undo: 'none', effects: ['file'] },
     summary:
       "Rewrite <project>/.render-riff/types/ (type definitions of 'render-riff' and the enabled 'render-riff/<module>'; a module that is off gets none) and create tsconfig.json when the project has none (an existing one is never touched). Run it after writing scripts that import a module the editor reports as not found.",
     params: { type: 'object', properties: {}, additionalProperties: false },
@@ -64,6 +65,7 @@ export const PROJECT_API_METHODS: readonly ApiMethodSpec[] = [
   {
     name: 'project.listAudio',
     target: 'main',
+    traits: { access: 'read' },
     summary: `List the audio files in <project>/audio/ (wav, flac, ogg, mp3, m4a; sub-folders too): each file is the project-relative path under ${AUDIO_DIR}/ (what a timeline's audio.file holds), its size in bytes and its modification time. Put a file there (copy it in or drop it on the Project panel) and it is listed within a moment. ${AUDIO_FORMAT_ADVICE}.`,
     params: { type: 'object', properties: {}, additionalProperties: false },
     result: {
