@@ -4,7 +4,8 @@
  * engine service's `apiParams()`: host post, the stage-3 view's while open, triggers / panic; the
  * first registry with an id wins, like the remote's `resolve`). `params.set` accepts only
  * `midi: true` params (`isMidiBindable`, the remote's check), writes as `'live'` and then runs the
- * trigger poll MIDI and the remote use, so a bool trigger set to true fires once.
+ * trigger poll MIDI and the remote use, so a bool trigger set to true fires once. Params that do
+ * what an `output` command does are refused like that command (0021 G); MIDI and the remote keep them.
  */
 import {
   getParamNormalized,
@@ -27,6 +28,7 @@ import type {
   ParamsListResult,
   ParamsSetResult,
 } from '../../../../shared/api/methods-params';
+import { API_REFUSED_OUTPUT } from '../../../../shared/api/methods-commands';
 import { createApiError } from '../../../../shared/api/protocol';
 import { registerApiHandler, type ApiHandlerRegistry } from '../registry';
 
@@ -104,6 +106,13 @@ function resolveIn(regs: readonly ParamRegistry[], id: string): ResolvedParam | 
   return null;
 }
 
+/**
+ * Bindable params that change the live output like a command with the `output` effect (panic,
+ * `play.standalone`): refused from the API as the command is (0021 G). A new param of that kind
+ * goes here.
+ */
+const OUTPUT_PARAMS: ReadonlySet<string> = new Set(['panic.mode', 'play.standalone']);
+
 export function setParamApi(src: ParamsApiSources, params: unknown): ParamsSetResult {
   if (!isRecord(params) || typeof params['id'] !== 'string')
     throw createApiError('invalid', 'params.set takes {id, value | normalized}', { path: ['id'] });
@@ -121,6 +130,11 @@ export function setParamApi(src: ParamsApiSources, params: unknown): ParamsSetRe
       `${id} is not midi: true (only bindable params are written from outside)`,
       { path: ['id'] },
     );
+  // the declared id, not the asked one: a second id (alias) must not get around it
+  if (OUTPUT_PARAMS.has(`${r.set.id}.${r.param}`))
+    throw createApiError('disabled', `${id}: ${API_REFUSED_OUTPUT}`, {
+      reason: API_REFUSED_OUTPUT,
+    });
   if (hasValue) {
     try {
       setParamAny(r.set, r.param, params['value'] as ParamValue, false, 'live');

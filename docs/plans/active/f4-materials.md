@@ -149,6 +149,18 @@ M1a ではシェーダーの材質（`MESH_FRAGMENT_WGSL`、`surface()`）と、
 - Inspector: `apps/desktop/src/renderer/src/inspector/EntityRows.tsx` の `registerComponentSection` の `mesh`。上書きの印と戻す操作の手本は `ParticlesOverrideRows.tsx`、色の行は `vfx-stack/ColorParam.tsx`。
 - 一緒に直す: 負の scale の法線（頂点側の `det < 0` と fragment 側の `front_facing` で二重に反転している疑い。再現テストから）、sphere / plane のアイコン（`apps/desktop/src/renderer/src/hierarchy/actor-icon-shapes.ts`）。
 
+### M2b の入口
+
+M2b は 2 つに分けた。M2b-1（ファイル形式、値の検査と計算、詰め込み。`packages/scene/src/material-*.ts`、GPU なし）は済み。M2b-2 が残り。
+
+- ファイル単位の pipeline: `apps/desktop/src/renderer/src/host/sdf-maps.ts` を一般化して使う（読み込み、last-good、再試行、上限、改名での解放）。入口は `host/engine-service.ts` の `createSdfMaps` / `syncSdfMaps` / `applySdfMaps`、`functions/function-table.ts`、`shared/function-files.ts`、`host/frame-capture.ts`。
+- 宣言: compile の結果の `material`（doc と params の offset / size）を renderer まで渡す。同じ宣言を `resolveMaterialValues` / `resolveMeshMaterial` / `packMaterialParams` に渡す（シェーダーが無い = 引数なし、まだ parse していない = `null`）。
+- 上限: `MAX_MATERIAL_FILES`（16）は `default` を数えないので、pipeline の枠は 17 要る。
+- ファイルの監視: `apps/desktop/src/main/sketch-watch-limits.ts` のフォルダごと 16 ファイルの上限から `materials/` を外す。
+- M2a の `fragmentMaterial` テンプレートは実際の WebGPU pipeline でまだ動かしていない。M2b-2 の e2e で確かめる。
+- CHANGELOG の `mesh.material` の行は、描画に使われる M2b-2 で書く。
+- `apps/desktop/e2e/design-ref.spec.ts` は変えた spec だけの検査では選ばれない。Inspector の行を変えるタスクは、マージ前にこの spec も回す。
+
 ## リスク
 
 - draw が 1 回から（pipeline × 形状）回に増える。普通の数（10 種類程度）なら問題ない見込みだが、未計測。
@@ -169,3 +181,4 @@ M1a ではシェーダーの材質（`MESH_FRAGMENT_WGSL`、`surface()`）と、
 - 2026-12-23: Fable のレビューを反映して r2。直した主な点: override の現状の記述、`color` の省略で壊れる所、kind の切り替えで値が消える件、移行の誤判定、picking、`sdf-maps.ts` の一般化、書き出し（D7、M2e）。
 - 2026-12-24: ユーザーが Q-M1〜Q-M3 に推奨の (a) で回答し、計画を確定した。M1a を開始。
 - 2026-12-24: M2a（e7a693f4）と M1a を `stage4` に取り込んだ。残り: `packages/vfx/src/mesh.ts` の cube を `gpu-pass` の表から作る（別セッションが `packages/vfx` を触っているため後回し）。M1b を開始。
+- 2026-12-24: M1b（4c4ac202）と M2b-1（8e5aebf3）を `stage4` に取り込んだ。M1a で漏れていた `design-ref` の基準画像（`screen-details-mesh`）は M1b で更新した。M1c は最後の検査中。M2b-2 は別セッションの VX1c が `stage4` に入った後に始める（どちらも `host/engine-service.ts` を変えるため）。

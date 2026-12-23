@@ -5,6 +5,7 @@
 // draws particles from the capture. vfx.check is a dry run (the file and the lane stay as they
 // are). A broken vfx.apply answers failed and the lane keeps its look. A file written from
 // outside rebuilds the lane (main's watcher). G3-1a: vfx.undo / vfx.redo move the effect's history.
+// VX3b: vfx.sample reads the particles and a `Value` result, changes nothing, and stops by itself.
 import { execFile } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,6 +17,7 @@ import type {
   VfxApplyApiResult,
   VfxCheckResult,
   VfxGetResult,
+  VfxSampleResult,
   VfxStepApiResult,
 } from '../src/shared/api/methods-vfx';
 import type { SceneApplyResult } from '../src/shared/api/methods-document';
@@ -217,6 +219,64 @@ test('G1c: an AI makes an effect over MCP (no file to start from) and it draws; 
     expect((await call<VfxGetResult>(dir, 'vfx.get', { name: NAME })).effect).toMatchObject({
       name: 'Edited outside',
     });
+
+    // VX3b: a `Value` that doubles the age, read back through vfx.sample
+    const valued = await call<VfxApplyApiResult>(dir, 'vfx.apply', {
+      name: NAME,
+      ops: [
+        {
+          op: 'insert',
+          path: ['update'],
+          value: {
+            id: 'twice',
+            module: 'Value',
+            params: { value: { expr: 'particle.age * 2.0' } },
+          },
+        },
+      ],
+      label: 'twice',
+    });
+    expect(valued.status, JSON.stringify(valued)).toBe('applied');
+    const probe = () => page.evaluate((id) => window.__renderRiffVfx!.probe(id), ENTITY);
+    const state = async () => ({
+      file: readFileSync(file, 'utf8'),
+      history: await call<VfxGetResult>(dir, 'vfx.get', { name: NAME }),
+      params: await call<unknown>(dir, 'params.list', { namespace: `vfx.${ENTITY}` }),
+      scene: await call<{ scene: unknown }>(dir, 'scene.get', { layer: 'authored' }).then(
+        (r) => r.scene,
+      ),
+    });
+    const untouched = await state();
+    expect(await probe()).toEqual({ on: false, copies: 0 });
+    await expect
+      .poll(async () => (await lane())?.alive ?? 0, { timeout: 10_000 })
+      .toBeGreaterThan(0);
+    const table = await call<VfxSampleResult>(dir, 'vfx.sample', { entity: ENTITY });
+    expect(table, JSON.stringify(table).slice(0, 500)).toMatchObject({
+      entity: ENTITY,
+      lane: ENTITY,
+      status: 'ok',
+      running: true,
+      capacity: 4096,
+      columns: [{ stage: 'update', id: 'twice' }],
+    });
+    const seen = table.rows.filter((r) => r.state === 'alive' && r.values[0] !== null);
+    expect(seen.length).toBeGreaterThan(0);
+    for (const r of seen) {
+      expect(r.values[0]).toBeCloseTo(2 * (r.age as number), 4);
+      expect(r.age as number).toBeLessThanOrEqual(r.lifetime as number);
+    }
+    // nobody asks any more: the probe closes by itself and copies no more, the lane runs on
+    await expect.poll(async () => (await probe())!.on, { timeout: 15_000 }).toBe(false);
+    const { copies } = (await probe())!;
+    expect(copies).toBeGreaterThan(0);
+    await page.waitForTimeout(1000); // four readbacks
+    expect(await probe()).toEqual({ on: false, copies });
+    expect(await state()).toEqual(untouched);
+
+    const noEntity = await bridge(dir, ['--call', 'vfx.sample', '{"entity":"nope"}']);
+    expect(noEntity.code).toBe(1);
+    expect(noEntity.stderr).toContain('no entity "nope"');
   } finally {
     await launched.close();
     rmSync(dir, { recursive: true, force: true });

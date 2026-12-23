@@ -46,6 +46,7 @@ export const MODULES_API_METHODS: readonly ApiMethodSpec[] = [
   {
     name: 'modules.list',
     target: 'main',
+    traits: { access: 'read' },
     summary:
       "List the modules the scripts can import ('render-riff', 'render-riff/<plugin>'): kind (built-in = always on, plugin = can be switched off), state as project.json settings.modules has it now (enabled / disabled / dependency-disabled with the reason), dependencies and the component types each defines.",
     params: { type: 'object', properties: {}, additionalProperties: false },
@@ -54,7 +55,7 @@ export const MODULES_API_METHODS: readonly ApiMethodSpec[] = [
   {
     name: 'modules.set',
     target: 'main',
-    effects: ['writesProject'],
+    traits: { access: 'write', undo: 'none', effects: ['writesProject'] },
     summary:
       "Switch a plugin module on or off for the open project (writes project.json settings.modules; on removes the entry). Its panel, header chip and services follow at once; the scripts see it at the next Play, or Restart while playing. Always-on modules and unknown names fail with 'invalid'. Answers the module list after the change.",
     params: {

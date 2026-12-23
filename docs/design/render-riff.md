@@ -38,6 +38,7 @@ ui-lab の Look bar の preset「Chosen 2026-12-15」（`apps/ui-lab/src/look/lo
 - **VFX パネルの param の行の左端の列**: 塗った点は「選んだ entity の live 値が保存値と違う」、輪だけの点は「選んだ entity がこの param を上書きしている（ここを変えてもその entity には効かない）」。どちらも同じ場所・同じ大きさで、両方に当たるときは塗った点だけを出す。理由は tip に書く（`apps/desktop/src/renderer/src/vfx-stack/ParamRows.tsx`）。
 - **Inspector の Particles の行の上書きの印**: VFX パネルと同じ列に同じ意味の点を出し（輪だけの点 = 上書き、塗った点 = live 値が保存値と違う）、上書きした行は左端に行の高さの縦の棒も出す。塗った点が出ている間も棒で上書きと分かる。棒は文字の色で、アクセントの色を使わない（塗った点の橙と区別するため）。色の行で一部の成分だけを上書きしているときは、棒と輪を破線にする。どれも行の高さと欄の位置を変えない（`apps/desktop/src/renderer/src/inspector/particles-overrides.css`）。
 - **VFX の色の param の行**: `ColorField` と強さの数値欄を 1 つの値としてつなげて並べ、R / G / B の行はラベルの前の ▸ で開く（`apps/desktop/src/renderer/src/vfx-stack/ColorParam.tsx`）。
+- **VFX の `Value` の行**: module 名の後ろに、後の module から読む名前（`local.<名前>`）を等幅の灰の文字で出す。範囲は param の行と同じ列の `range` の行に `VectorField`（MIN / MAX）で出し、行の右端の × で外す。範囲が無いときは同じ箱に「Add range」のボタンを置き、行の高さを変えない（`apps/desktop/src/renderer/src/vfx-stack/ParamRows.tsx`）。
 
 ## 見て確かめる場所
 

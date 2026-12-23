@@ -72,6 +72,7 @@ export const CAPTURE_API_METHODS: readonly ApiMethodSpec[] = [
   {
     name: 'capture',
     target: 'main',
+    traits: { access: 'read' },
     summary:
       'PNG of the game view, the Scene view tab (refused with disabled when it is not open) or the editor window, written under <temp>/render-riff/captures/; afterSeq waits for a frame drawn after that scene revision.',
     params: {

@@ -410,6 +410,7 @@
       ],
       "specs": [
         "hud.spec.ts",
+        "vfx-probe.spec.ts",
         "vfx-lane-swap.spec.ts",
         "vfx-custom-module.spec.ts",
         "vfx-entity-overrides.spec.ts",

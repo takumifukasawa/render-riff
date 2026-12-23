@@ -51,6 +51,24 @@ export const LANE_FLAG = { hasDepth: 1, hasConfidence: 2, hasMask: 4, reset: 8 }
 /** R416: a lane particle with |position.xyz| >= 2^20 m on any axis is killed (re-spawned). */
 export const LANE_RESEED_BOUND_EXP = 20;
 
+/**
+ * VX3 probe buffer (probe.ts; only while a lane's value table is open): `stride: u32` + padding,
+ * then PROBE_ROWS rows: the Particle, the lane frame + 1 of its last update and of its spawn (u32,
+ * 0 = never), padding, then one f32 per `Value` module (update, then initialize; padded to 16 B).
+ */
+export const PROBE_ROWS = 32;
+export const PROBE_HEADER_BYTES = 16;
+export const PROBE_AT = {
+  particle: 0,
+  updated: VFX_PARTICLE_BYTES,
+  spawned: VFX_PARTICLE_BYTES + 4,
+  values: VFX_PARTICLE_BYTES + 16,
+} as const;
+export const probeRowBytes = (values: number): number =>
+  PROBE_AT.values + Math.ceil(values / 4) * 16;
+export const probeBytes = (values: number): number =>
+  PROBE_HEADER_BYTES + PROBE_ROWS * probeRowBytes(values);
+
 export interface LaneUniform {
   time: number;
   dt: number;

@@ -26,6 +26,7 @@
  *                                     onSubmittedWorkDone wall ms), alternating blocks with the
  *                                     defaults (bloom + ACES) and with bloom off + tonemap none
  *   graph.vfxModuleProbe(spec)         G2a: a lane post kernel with / without a custom module (GPU)
+ *   graph.vfxValueProbe(spec)          VX3a: a VFX lane with its value table opened / closed (own device)
  *   graph.vfxLaneSwapProbe(spec)       G1a: a VFX lane rebuilt (rebuildLaneVfxLayer) under a rAF loop
  *   graph.gbufferTiming(o)            T414: GPU ms of a full-screen G-buffer write + lighting
  *                                     read per candidate layout (gbuffer-probe.ts)
@@ -33,6 +34,9 @@
  *                                     fixed post settings; a test pass writes a pattern (impulse
  *                                     block / patches / non-finite texels) into `scene`; reads
  *                                     back `tonemapped`, `graded`, `encoded` and the bloom mips
+ *                                     (`passes`: G5 user post passes from WGSL)
+ *   graph.addPostPass(spec)           G5: a user post pass from WGSL on the live host graph;
+ *   graph.removePostPasses()          takes all of them out again
  *   graph.stats()                     host stats (per-view executed frames: `viewFrames`)
  *   graph.diffViews(a, b)             at the next frame: both views' `encoded` (sRGB) targets read back,
  *                                     b resampled (nearest) to a's size, mean |a - b| (T421)
@@ -61,6 +65,7 @@ import {
   graphTimings,
 } from '@render-riff/render-graph';
 import {
+  addPostPass,
   bloomLevelCount,
   clearPass,
   POST_NAMES,
@@ -81,6 +86,7 @@ import {
   STANDALONE_EXCLUDE,
 } from './host-graph';
 import { fixedPostSettings } from './post-params';
+import { probePostPass, type PostPassProbeSpec } from './post-pass-probe';
 import { gbufferTiming, type GBufferTimingOptions, type GBufferTimingRow } from './gbuffer-probe';
 import {
   vfxModuleProbe,
@@ -89,12 +95,14 @@ import {
 } from './vfx-module-probe';
 import {
   vfxLaneSwapProbe,
+  vfxValueProbe,
   type VfxLaneSwapProbeResult,
   type VfxLaneSwapProbeSpec,
 } from './vfx-lane-swap-probe';
 import type { PanicMode } from './panic';
 import type { HostStats, RenderHost } from './render-host';
 import {
+  addPostPassRenderHost,
   afterNextGraphFrameRenderHost,
   graphJSONRenderHost,
   graphRenderHost,
@@ -182,6 +190,9 @@ export interface GraphTestHook {
   /** The host graph's timings (frame span + per-pass GPU / CPU ms). */
   timings(): GraphTimings | null;
   postProbe(spec: PostProbeSpec): Promise<PostProbeResult>;
+  /** G5: add a user post pass from WGSL to the live host graph. */
+  addPostPass(spec: PostPassProbeSpec): void;
+  removePostPasses(): void;
   /** T419c: 256x144 at activeScale 0.5 vs native 128x72 through the debug tap (dyn-res-probe.ts). */
   dynResProbe(spec?: DynResProbeSpec): Promise<DynResProbeResult>;
   /** T419c: `render.dynamicResolution` on / off (the function `param.set` calls). */
@@ -193,6 +204,8 @@ export interface GraphTestHook {
   gbufferTiming(o: GBufferTimingOptions): Promise<GBufferTimingRow[]>;
   /** G2a: a lane post kernel with a custom module vs without it on the GPU (vfx-module-probe.ts). */
   vfxModuleProbe(spec: VfxModuleProbeSpec): Promise<VfxModuleProbeResult>;
+  /** VX3a: a lane driven by ops with its value table opened and closed (vfx-lane-swap-probe.ts). */
+  vfxValueProbe: typeof vfxValueProbe;
   /** G1a: a lane rebuilt through rebuildLaneVfxLayer while frames run (vfx-lane-swap-probe.ts). */
   vfxLaneSwapProbe(spec: VfxLaneSwapProbeSpec): Promise<VfxLaneSwapProbeResult>;
   sample(
@@ -602,6 +615,8 @@ export interface PostProbeSpec {
   pattern: PostPattern;
   bloom?: Partial<BloomSettings>;
   tonemap?: Partial<TonemapSettings>;
+  /** G5: user post passes added to the chain. */
+  passes?: PostPassProbeSpec[];
 }
 
 export interface PostProbeResult {
@@ -852,6 +867,7 @@ async function postProbe(
   const settings = fixedPostSettings(spec.bloom, spec.tonemap);
   const g = createRenderGraph({ device, queues: HOST_QUEUES });
   declareHostGraph(g, canvasFormat, settings);
+  for (const p of spec.passes ?? []) addPostPass(g, probePostPass(p));
   const module = device.createShaderModule({ label: 'post probe', code: POST_PROBE_WGSL });
   let pipeline: GPURenderPipeline | null = null;
   let group: GPUBindGroup | null = null;
@@ -1007,6 +1023,7 @@ function read(
 
 export function graphTestHook(host: RenderHost): GraphTestHook {
   const broken = new Map<string, GraphPass['encode']>();
+  const postPasses: Array<() => void> = [];
   return {
     sample: (view, name, region) => sample(host, view, name, region),
     read: (view, name, region) => read(host, view, name, region),
@@ -1033,6 +1050,10 @@ export function graphTestHook(host: RenderHost): GraphTestHook {
       },
       setPanic: (mode) => host.panic.setMode(mode),
       postValues: () => host.post.values(),
+    },
+    addPostPass: (spec) => void postPasses.push(addPostPassRenderHost(host, probePostPass(spec))),
+    removePostPasses: () => {
+      for (const remove of postPasses.splice(0)) remove();
     },
     json: () => graphJSONRenderHost(host),
     setResolution: (p) => setRenderResolutionRenderHost(host, p),
@@ -1078,6 +1099,7 @@ export function graphTestHook(host: RenderHost): GraphTestHook {
       if (!device) return Promise.reject(new Error('no device'));
       return vfxModuleProbe(device, spec);
     },
+    vfxValueProbe,
     vfxLaneSwapProbe: (spec) => {
       const device = deviceRenderHost(host);
       if (!device) return Promise.reject(new Error('no device'));

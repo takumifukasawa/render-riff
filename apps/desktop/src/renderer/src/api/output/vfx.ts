@@ -11,11 +11,20 @@ import {
   type VfxCheckResult,
   type VfxGetResult,
   type VfxListResult,
+  type VfxSampleResult,
   type VfxStepApiResult,
 } from '../../../../shared/api/methods-vfx';
 import { createApiError, toApiErrorBody } from '../../../../shared/api/protocol';
 import type { VfxCallReply } from '../../host/protocol';
-import { PROJECT_SEEDED_EFFECT_IDS, vfxBlocksInfo, type VfxBlocksInfo } from '@render-riff/vfx';
+import {
+  PROJECT_SEEDED_EFFECT_IDS,
+  VALUE_STAGES,
+  lastLocalWriter,
+  stackWriters,
+  vfxBlocksInfo,
+  type CustomModules,
+  type VfxBlocksInfo,
+} from '@render-riff/vfx';
 import type { DocOp } from '@render-riff/timeline';
 import { canRedoDoc, canUndoDoc } from '@render-riff/timeline';
 import {
@@ -100,6 +109,30 @@ export async function vfxList(docs: VfxDocs): Promise<VfxListResult> {
   };
 }
 
+/**
+ * VX1: per initialize / update module, the float locals a `{bind}` of it can read there, by the
+ * engine's own rule (`stackWriters` + `lastLocalWriter`), in the order they are written.
+ */
+export function readableLocals(effect: unknown, modules: CustomModules): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  if (!isRecord(effect)) return out;
+  for (const stage of VALUE_STAGES) {
+    const list = effect[stage];
+    if (!Array.isArray(list)) continue;
+    const writers = stackWriters(list, stage, modules);
+    writers.forEach((w, i) => {
+      const earlier = writers.slice(0, i);
+      const names = new Set(earlier.flatMap((e) => (e.outputs ?? []).map((o) => o.name)));
+      const floats = [...names].filter((name) => {
+        const found = lastLocalWriter(earlier, name);
+        return found.kind === 'found' && found.output.type === 'float';
+      });
+      if (floats.length > 0) out[w.id] = floats;
+    });
+  }
+  return out;
+}
+
 export async function vfxGet(docs: VfxDocs, params: unknown): Promise<VfxGetResult> {
   const name = nameOf(params);
   await known(docs, name);
@@ -120,10 +153,12 @@ export async function vfxGet(docs: VfxDocs, params: unknown): Promise<VfxGetResu
   if (!h) return { ...base, status: 'bad', canUndo: false, canRedo: false };
   const canUndo = canUndoDoc(h);
   const canRedo = canRedoDoc(h);
+  const effect = shownVfxDoc(h);
   return {
     ...base,
     status: 'ok',
-    effect: shownVfxDoc(h),
+    effect,
+    locals: readableLocals(effect, d.modules),
     canUndo,
     canRedo,
     ...(canUndo ? { undoLabel: h.undo.at(-1)!.label } : {}),
@@ -186,6 +221,22 @@ export async function vfxCreate(
   return createVfxDoc(docs, name, from as string | undefined);
 }
 
+/** VX3b: the value table of an entity's lane (stage3/vfx/lane-sample.ts). */
+export async function vfxSample(docs: VfxDocs, params: unknown): Promise<VfxSampleResult> {
+  const p = isRecord(params) ? params : {};
+  const entity = p['entity'];
+  if (typeof entity !== 'string' || entity === '')
+    throw bad('expected {entity}: the id of a scene entity (vfx.list lanes)', ['entity']);
+  for (const k of ['reselect', 'wait'])
+    if (p[k] !== undefined && typeof p[k] !== 'boolean') throw bad(`${k} must be a boolean`, [k]);
+  if (!docs.deps.sample) throw createApiError('noOutput', 'no particles run in this window');
+  return docs.deps.sample({
+    entity,
+    reselect: p['reselect'] === true,
+    wait: p['wait'] !== false,
+  });
+}
+
 let blocksInfo: VfxBlocksInfo | null = null;
 
 /** The `vfx.*` methods by short name (`vfx.call` and the API handlers run the same functions). */
@@ -198,6 +249,7 @@ const VFX_METHODS: Readonly<Record<string, (docs: VfxDocs, params: unknown) => P
     undo: vfxUndo,
     redo: vfxRedo,
     check: vfxCheck,
+    sample: vfxSample,
     blocks: async () => (blocksInfo ??= vfxBlocksInfo()),
   };
 
@@ -222,7 +274,7 @@ export async function runVfxCall(
   }
 }
 
-/** Registers `vfx.list / get / create / apply / undo / redo / check / blocks`. Returns unregister. */
+/** Registers `vfx.list / get / create / apply / undo / redo / check / sample / blocks`. Returns unregister. */
 export function registerOutputVfxHandlers(
   api: ApiHandlerRegistry,
   src: OutputVfxSources,

@@ -69,6 +69,7 @@ export const REMOTE_API_METHODS: readonly ApiMethodSpec[] = [
   {
     name: 'remote.get',
     target: 'output',
+    traits: { access: 'read' },
     summary:
       "The iPhone remote's state as the Remote panel shows it: the capture link (state, usb / wifi; input is taken from USB only), whether a phone has the remote open (it works only while Stage 3 is open), the surface rev, input counts (run / dropped / stale / over the rate cap / Mac -> phone messages not sent), the layout's problems (remote.json; also while the remote is closed), its preset names, the last input and its touch -> output latency. The plugin's on / off is modules.list." +
       REMOTE_JSON_FORMAT,
@@ -121,6 +122,8 @@ export const REMOTE_API_METHODS: readonly ApiMethodSpec[] = [
   {
     name: 'remote.preset',
     target: 'output',
+    // writes whatever params the preset names
+    traits: { access: 'write', undo: 'none', effects: ['live'], dynamic: true },
     summary:
       "Recall a preset of the project's remote.json from the Mac (the same as the iPhone's preset buttons and the Remote panel's Presets): writes the preset's values of the layout's enabled fader / xy / toggle params as live writes (like the HUD and params.set: a param a timeline track holds keeps the track's value; the write lands in base). Values of params not in the layout, buttons and wrong types are skipped and listed in warnings. An unknown name fails with 'invalid' and lists the names (remote.get presets). Works whether or not a phone is connected." +
       REMOTE_JSON_FORMAT,

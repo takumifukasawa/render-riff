@@ -18,6 +18,7 @@ import {
   MAX_SCENE_NAME_LEN,
 } from './checks';
 import { sceneRegistry } from './core';
+import { materialFilesProblem } from './material-ref';
 import { migrateScene, type SceneMigrationInput } from './migrate';
 import { componentDataProblem, type SceneRegistry } from './registry';
 import { primaryComponent } from './role';
@@ -142,8 +143,10 @@ export function entitiesProblem(
     if (parentOf.has(e.id) || reserved?.(e.id)) return `duplicate entity id ${e.id}`;
     parentOf.set(e.id, e.parent);
   }
-  const maps = sdfMapFilesProblem(entities as readonly Entity[]);
-  if (maps) return maps;
+  const files =
+    sdfMapFilesProblem(entities as readonly Entity[]) ??
+    materialFilesProblem(entities as readonly Entity[]);
+  if (files) return files;
   for (const [id, parent] of parentOf) {
     if (parent !== null && !parentOf.has(parent))
       return `entity ${id}: parent ${parent} does not exist`;

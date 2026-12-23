@@ -184,9 +184,13 @@ const errText = (e: unknown): string => (e instanceof Error ? e.message : String
 
 /**
  * What an effect file's stacks name (every `module` string): built-in module types, and custom
- * module files (`<name>.glsl`, a file beside the effect in `vfx/`). Undefined: not JSON.
+ * module files (`<name>.glsl`, a file beside the effect in `vfx/`). Undefined: not JSON. `skip`:
+ * entries left out.
  */
-export function effectModuleRefs(text: string): { types: string[]; files: string[] } | undefined {
+export function effectModuleRefs(
+  text: string,
+  skip?: (entry: Record<string, unknown>) => boolean,
+): { types: string[]; files: string[] } | undefined {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -200,13 +204,17 @@ export function effectModuleRefs(text: string): { types: string[]; files: string
     else if (typeof v === 'object' && v !== null) {
       const o = v as Record<string, unknown>;
       const m = o['module'];
-      if (typeof m === 'string') (m.endsWith('.glsl') ? files : types).add(m);
+      if (typeof m === 'string' && !skip?.(o)) (m.endsWith('.glsl') ? files : types).add(m);
       Object.values(o).forEach(walk);
     }
   };
   walk(raw);
   return { types: [...types], files: [...files] };
 }
+
+/** VX1c: the free particles' entry that runs the `free-particles.acceleration` text, not a file. */
+const isFreeAcceleration = (e: Record<string, unknown>): boolean =>
+  e['id'] === 'acceleration' && e['module'] === 'freeParticlesAcceleration.glsl';
 
 /** The app modules (`known`) the scripts import. */
 export function importedModules(sources: readonly string[], known: readonly string[]): string[] {
@@ -402,15 +410,16 @@ export async function exportWebPlayer(
   }
 
   // the custom module files the exported effect files name (`vfx/<name>.glsl`, read by the player)
-  // (not the free particles': their acceleration module is the `free-particles.acceleration`
-  // function's text, the module file is never what runs)
   const freeEffectPath = `vfx/${FREE_PARTICLES_EFFECT_ID}.vfx.json`;
   const effectFiles = new Map<string, string>(effectTexts);
   for (const o of outs)
-    if (o.kind === 'effect' && 'data' in o && texts.has(o.path) && o.path !== freeEffectPath)
+    if (o.kind === 'effect' && 'data' in o && texts.has(o.path))
       effectFiles.set(o.path, texts.get(o.path)!);
   for (const [effect, text] of effectFiles)
-    for (const file of effectModuleRefs(text)?.files ?? []) {
+    for (const file of effectModuleRefs(
+      text,
+      effect === freeEffectPath ? isFreeAcceleration : undefined,
+    )?.files ?? []) {
       const path = `vfx/${file}`;
       if (taken.has(path) || relativePathProblem(path) !== null) continue;
       if (!project.has(path)) {

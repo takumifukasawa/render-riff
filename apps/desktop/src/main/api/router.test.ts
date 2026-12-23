@@ -25,6 +25,7 @@ import {
 const spec = (name: string, target: ApiMethodSpec['target']): ApiMethodSpec => ({
   name,
   target,
+  traits: { access: 'read' },
   summary: name,
   params: { type: 'object' },
   result: { type: 'object' },
@@ -245,12 +246,15 @@ describe('unknown params (R702 S5)', () => {
 });
 
 describe('method policy (F5-8, decision 0021 D / G for methods)', () => {
-  const writer: ApiMethodSpec = { ...spec('x.set', 'main'), effects: ['writesProject'] };
+  const writer: ApiMethodSpec = {
+    ...spec('x.set', 'main'),
+    traits: { access: 'write', undo: 'none', effects: ['writesProject'] },
+  };
 
   it('modules.set is marked writesProject; read methods are not', () => {
     const set = API_METHODS.find((m) => m.name === 'modules.set');
-    expect(set?.effects).toEqual(['writesProject']);
-    expect(API_METHODS.find((m) => m.name === 'modules.list')?.effects ?? []).toEqual([]);
+    expect(set?.traits.effects).toEqual(['writesProject']);
+    expect(API_METHODS.find((m) => m.name === 'modules.list')?.traits.effects ?? []).toEqual([]);
   });
 
   it('the default policy allows a project-writing method', async () => {
@@ -293,5 +297,33 @@ describe('method policy (F5-8, decision 0021 D / G for methods)', () => {
     expect(apiMethodPolicyFromEnv({ RENDER_RIFF_API_REFUSE: 'writesProject, nope' })).toEqual({
       refuse: ['writesProject'],
     });
+    expect(apiMethodPolicyFromEnv({ RENDER_RIFF_API_REFUSE: 'external,file, live' })).toEqual({
+      refuse: ['live', 'file', 'external'],
+    });
+  });
+
+  it('S1a: refusing live stops scene.apply and params.set, not scene.get', async () => {
+    const callWindow = vi.fn(async () => 'window');
+    const r = createApiRouter({ methods: API_METHODS, callWindow, policy: { refuse: ['live'] } });
+    registerMainApiHandler(r, 'scene.get', () => 'scene');
+    expect(await codeOf(routeApiCall(r, 'scene.apply', { ops: [] }))).toBe('disabled');
+    // dynamic: the worst case counts, whatever the param
+    expect(await codeOf(routeApiCall(r, 'params.set', { id: 'a', value: 1 }))).toBe('disabled');
+    expect(callWindow).not.toHaveBeenCalled();
+    await expect(routeApiCall(r, 'scene.get', { layer: 'authored' })).resolves.toBe('scene');
+  });
+
+  it('S1a: the default policy refuses no method of the catalogue', () => {
+    const r = createApiRouter({ methods: API_METHODS, callWindow: vi.fn() });
+    expect(API_METHODS.filter((m) => methodRefusal(m, r.policy) !== null)).toEqual([]);
+  });
+
+  it('S1a: traits are not part of the schema hash rr.hello lists', () => {
+    const read = spec('x', 'main');
+    const write: ApiMethodSpec = {
+      ...read,
+      traits: { access: 'write', undo: 'none', effects: ['live'] },
+    };
+    expect(schemaHash(write)).toBe(schemaHash(read));
   });
 });

@@ -4,6 +4,7 @@
  * Never launches the app.
  */
 import { discoveryDir, listApiInstances } from '../../../apps/desktop/src/main/api/discovery';
+import { API_METHODS } from '../../../apps/desktop/src/shared/api/methods';
 import {
   callRpc,
   closeRpc,
@@ -97,22 +98,15 @@ export async function bridgeHello(b: Bridge): Promise<HelloResult> {
 const RECOVER =
   'The app went away during the call (restarted?). Check it is running (`npm run dev:bg`) and retry the call.';
 
-const READ_ONLY_NAMES: ReadonlySet<string> = new Set([
-  'rr.hello',
-  'rr.status',
-  'console.read',
-  'diagnostics.get',
-  'scripts.status',
-  'timeline.state',
-  'capture',
-  // G1c: a dry run and the module catalogue (vfx.get / list match the pattern below)
-  'vfx.check',
-  'vfx.blocks',
-]);
+const READ_ONLY: ReadonlySet<string> = new Set(
+  API_METHODS.filter((m) => m.traits.access === 'read').map((m) => m.name),
+);
 
-/** Methods that only read: running one twice is harmless, so it may be resent after a drop. */
-export const isReadOnlyMethod = (method: string): boolean =>
-  READ_ONLY_NAMES.has(method) || /\.(get|list)$/.test(method);
+/**
+ * Methods the catalogue declares as reads (S1a `traits.access`): running one twice is harmless, so
+ * it may be resent after a drop. A method the catalogue does not know counts as a write.
+ */
+export const isReadOnlyMethod = (method: string): boolean => READ_ONLY.has(method);
 
 const maybeRan = (method: string) =>
   createRpcError(

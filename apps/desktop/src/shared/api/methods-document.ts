@@ -158,6 +158,7 @@ export const DOCUMENT_API_METHODS: readonly ApiMethodSpec[] = [
   {
     name: 'scene.get',
     target: 'main',
+    traits: { access: 'read' },
     summary:
       'The scene: layer authored (the editor document), runtime (the runtime layer: entities that are not saved with the scene, from the output) or live (the effective entities the output renders: authored + the script override patch, so a script-driven transform / component data value shows its current value; equals authored in Edit). runtime and live accept afterSeq: wait until the output applied that revision (scene.apply seq), as capture does; an afterSeq from before an editor reload fails at once (invalid, data.reason staleSeq); never reached: timeout.',
     params: {
@@ -184,6 +185,7 @@ export const DOCUMENT_API_METHODS: readonly ApiMethodSpec[] = [
   {
     name: 'scene.apply',
     target: 'editor',
+    traits: { access: 'write', undo: 'app', effects: ['live'] },
     summary:
       'Apply scene ops as ONE undo step (same validation as the inspector); refused with busy (a drag is open), invalid (+ data.path) or a cap. A set of a field the timeline holds (Play / Edit Preview) is refused (data.refusal timeline-driven, data.command timeline.keyField + data.commandArgs, data.hint timeline.apply): the API never records keys; key the field with commands.run timeline.keyField {entity, path, value?}, or edit the timeline with timeline.apply. Returns the scene revision seq.',
     params: {
@@ -204,6 +206,8 @@ export const DOCUMENT_API_METHODS: readonly ApiMethodSpec[] = [
   {
     name: 'scene.keep',
     target: 'editor',
+    // a mark; Stop writes the marked values as one undo step
+    traits: { access: 'write', undo: 'app', effects: [] },
     summary:
       'Play only: mark (default) or unmark (keep: false) a value to be written to the authored scene when Play stops, as one undo step "Keep after Stop"; other Play edits are dropped as always. A script-driven value is kept at its value at Stop. id + path as a scene.apply set op (e.g. ["transform","t"], ["components","<component id>","data","color"], ["components","<component id>","data"]). invalid (+ data.path) when not playing or the value does not exist. Returns every mark held.',
     params: {
@@ -237,6 +241,7 @@ export const DOCUMENT_API_METHODS: readonly ApiMethodSpec[] = [
   {
     name: 'selection.get',
     target: 'editor',
+    traits: { access: 'read' },
     summary: 'The editor selection (kind + entity id, in selection order).',
     params: { type: 'object', properties: {}, additionalProperties: false },
     result: {
@@ -257,6 +262,7 @@ export const DOCUMENT_API_METHODS: readonly ApiMethodSpec[] = [
   {
     name: 'console.read',
     target: 'editor',
+    traits: { access: 'read' },
     summary:
       'Console lines newer than the cursor `after` (a line id), at least `level`; `dropped` counts lines that fell out of the 500-line window.',
     params: {
@@ -290,6 +296,7 @@ export const DOCUMENT_API_METHODS: readonly ApiMethodSpec[] = [
   {
     name: 'diagnostics.get',
     target: 'editor',
+    traits: { access: 'read' },
     summary:
       'Structured GLSL errors per editable function (function, file, path, line, col, message, stage), then the script exceptions of the current run (stage Script: componentType, message, file / line when known, else empty file / null line).',
     params: { type: 'object', properties: {}, additionalProperties: false },

@@ -28,6 +28,7 @@ function setup() {
     rebuild: async () => [{ lane: 'a', revision: ++rev, status: 'applied' }],
     lanesOf: () => ['a'],
     bindings: () => [],
+    sample: async (req) => ({ entity: req.entity, req }) as never,
     log: () => {},
   });
   return { docs, disk };
@@ -56,6 +57,9 @@ describe('G3-1b vfx.call', () => {
       ['redo', { name: 'mine' }],
       ['list', {}],
       ['blocks', {}],
+      ['sample', { entity: 'a' }],
+      ['sample', { entity: 'a', wait: false, reselect: true }],
+      ['sample', {}],
       ['create', { name: 'other', from: 'mine' }],
       ['get', { name: 'other' }],
     ] as const) {
@@ -75,6 +79,26 @@ describe('G3-1b vfx.call', () => {
       ok: false,
       error: { code: 'invalid', message: expect.stringContaining('nothing to undo') },
     });
+  });
+
+  it('VX3b: sample waits and keeps the rows unless told otherwise; a wrong param names its path', async () => {
+    const { docs } = setup();
+    const call = (p: unknown) => runVfxCall(() => docs, 'sample', p);
+    expect(await call({ entity: 'a' })).toMatchObject({
+      result: { req: { entity: 'a', reselect: false, wait: true } },
+    });
+    expect(await call({ entity: 'a', wait: false, reselect: true })).toMatchObject({
+      result: { req: { reselect: true, wait: false } },
+    });
+    for (const [p, path] of [
+      [{}, 'entity'],
+      [{ entity: 'a', wait: 1 }, 'wait'],
+      [{ entity: 'a', reselect: 'yes' }, 'reselect'],
+    ] as const)
+      expect(await call(p)).toMatchObject({
+        ok: false,
+        error: { code: 'invalid', data: { path: [path] } },
+      });
   });
 
   it('an unknown method is invalid; no documents yet is noOutput', async () => {

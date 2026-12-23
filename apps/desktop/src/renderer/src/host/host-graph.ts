@@ -18,7 +18,8 @@
  *             -> [`fullPass.post`] -> `grade` -> `gradeUser` (T409: built-in grade, then the user
  *             `grade()` slot); textures `bloom` / `bloomCombine` (half size, mips), `tonemapped`,
  *             `gradeBuiltin`, `graded` (rgba16float, display-linear). Settings from `post`
- *             (post-params.ts), the user pipelines from `user` (`RenderHost.user`).
+ *             (post-params.ts), the user pipelines from `user` (`RenderHost.user`). User post passes
+ *             (`addPostPassRenderHost`) go between them at `POST_POINTS`, through `post.scratch`.
  * - `encoded` the canvas format, display-referred sRGB: `encode` (OETF only) of `graded`, then the `hud`
  *             queue (depth-less, after encode) draws into it.
  * - `output`  external: the view's canvas texture, written by `present` only.
@@ -40,6 +41,7 @@ import {
   createFxaaPass,
   declarePost,
   POST_NAMES,
+  POST_TARGET_USAGE,
   type PostSettingsSource,
   type PostUser,
 } from '@render-riff/render-graph/standard';
@@ -124,7 +126,12 @@ export function declareHostGraph(
   user?: PostUser,
   fallbackActive: () => boolean = () => false,
 ): void {
-  declareResource(g, { kind: 'texture', name: GRAPH_SCENE, format: GRAPH_SCENE_FORMAT });
+  declareResource(g, {
+    kind: 'texture',
+    name: GRAPH_SCENE,
+    format: GRAPH_SCENE_FORMAT,
+    usage: POST_TARGET_USAGE,
+  });
   declareResource(g, { kind: 'texture', name: GRAPH_DEPTH, format: DEFAULT_DEPTH_FORMAT });
   // T414 G-buffer (gpu-pass gbuffer.ts; allocated only in views whose passes use it)
   for (const name of GBUFFER_NAMES)

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { defaultScene, serializeSceneFile } from '@render-riff/scene';
-import { FREE_PARTICLES_VFX } from '@render-riff/vfx';
+import { FREE_PARTICLES_VFX, loadCustomModules, type CompiledVfxModule } from '@render-riff/vfx';
+import { loadShaderCompiler } from '@render-riff/shader-compiler-wasm';
+import { shaderKey } from '../../desktop/src/shared/export/shader-table';
 import type { FetchLike } from './export-folder';
 import { loadExport, loadManifest } from './load-export';
 
@@ -101,6 +103,54 @@ describe('loadExport', () => {
     expect(await load(withFile)).toEqual({
       ok: false,
       error: { failure: { kind: 'fetch', path, status: 404 } },
+    });
+  });
+  it('VX1c: its other module files and expressions come from the folder and the table', async () => {
+    const path = 'vfx/freeParticles.vfx.json';
+    const MARK = `/* rr-module
+{ "doc": "Mark.", "reads": ["particle.velocity"], "writes": ["particle.velocity"],
+  "params": { "amount": {"type": "float", "default": 1, "doc": "Mark."} } }
+*/
+void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime, float amount) {
+    particle.velocity.w = amount;
+}
+`;
+    const doc = structuredClone(FREE_PARTICLES_VFX) as unknown as { update: object[] };
+    doc.update.push(
+      { id: 'gain', module: 'Value', params: { value: 2 } },
+      { id: 'mark', module: 'mark.glsl', params: { amount: { expr: 'local.gain * 3.0' } } },
+    );
+    const sc = loadShaderCompiler();
+    const table: Record<string, unknown> = {};
+    const compile = async (id: string, code: string) => {
+      const vfxModule = sc.compileVfxModule(id, code);
+      const fragmentId = `vfxModule:${id}`;
+      table[await shaderKey({ fragmentId, code })] = { text: vfxModule.wgsl, map: [], vfxModule };
+      return vfxModule as unknown as CompiledVfxModule;
+    };
+    await loadCustomModules(
+      doc,
+      async (f) => (f === 'mark.glsl' ? MARK : ''),
+      async (id, code) =>
+        id === 'acceleration' ? ({ ok: false, diagnostics: [] } as never) : compile(id, code),
+    );
+    const freeOf = async (shaders: Record<string, unknown>) => {
+      const r = await load({
+        ...good,
+        'export.json': { ...manifest, files: [{ path, kind: 'effect', hash: 'h', bytes: 1 }] },
+        'shaders.json': { table: shaders, problems: [] },
+        'vfx/mark.glsl': MARK,
+        [path]: doc,
+      });
+      if (!r.ok || !('loaded' in r)) throw new Error('not loaded');
+      return r.loaded.freeEffect!;
+    };
+    const run = await freeOf(table);
+    if ('problem' in run) throw new Error(run.problem);
+    expect([...run.modules.keys()].sort()).toEqual(['acceleration', 'mark', 'mark.amount']);
+    expect(run.modules.get('acceleration')!.compiled.ok).toBe(true);
+    expect(await freeOf({})).toEqual({
+      problem: expect.stringContaining('vfxExpr/xp_mark_amount'),
     });
   });
   it('an invalid scene names its file', async () => {

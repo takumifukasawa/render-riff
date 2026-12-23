@@ -11,8 +11,13 @@
 //    Esc every lane's live values equal the values before the drag.
 // 5. A live value that differs from the file shows the dot; "Write live value to file" is one apply
 //    (one Mod+Z puts the file back).
-import { readFileSync, rmSync } from 'node:fs';
+// 6. VX1b (second test): a named `Value` with a range, read by an expression and a bind; its number
+//    moves the picture without a rebuild; turning it off, removing it or moving it below its readers
+//    is refused, with the error on the params that read it.
+import { copyFileSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { legacyVfxLaneEntity } from '../../../packages/scene/src/vfx-instances';
+import type { CaptureResult } from '../src/shared/api/methods-capture';
 import type { ParamsListResult } from '../src/shared/api/methods-params';
 import type { VfxApplyApiResult, VfxGetResult } from '../src/shared/api/methods-vfx';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
@@ -20,12 +25,18 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import type {} from '../src/renderer/src/stage3/vfx/dev';
 import { launchApiApp } from './api-client';
 import { expect, test } from './fixtures';
+import { decodePng } from './png-probe';
 import { chooseOption, menuShowPanel, toLayout } from './ui';
 
 const NAME = 'pointcloud';
 const UNDO = 'ControlOrMeta+z';
 
-type Module = { id: string; module: string; params?: Record<string, unknown> };
+type Module = {
+  id: string;
+  module: string;
+  range?: [number, number];
+  params?: Record<string, unknown>;
+};
 type Effect = Record<'emitter' | 'initialize' | 'update' | 'render', Module[]>;
 
 const ids = (ms: Module[]) => ms.map((m) => m.id);
@@ -201,6 +212,224 @@ test('G3-8: the VFX panel edits the effect through vfx.apply: lane revision, Mod
     await undo(); // one step: the file is the original again
     await expect.poll(async () => sizeOf(fileEffect()), { timeout: 20_000 }).toBe(0.004);
     expect(fileEffect()).toEqual(original);
+  } finally {
+    client.socket.destroy();
+    await app.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('VX1b: a named Value drives an expression and a bind from the panel; its readers show the error when it would go', async () => {
+  test.setTimeout(360_000);
+  const { app, client, dir } = await launchApiApp();
+  const { editor, page, sketchRoot } = app.hook;
+  // a copy of the free particles: it draws without a capture
+  const EFFECT = 'cloud';
+  const LANE = 'e-cloud';
+  const file = join(sketchRoot, 'vfx', `${EFFECT}.vfx.json`);
+  const fileEffect = () => JSON.parse(readFileSync(file, 'utf8')) as Effect;
+  const inFile = (id: string) => fileEffect().update.find((m) => m.id === id);
+  try {
+    await toLayout(editor, 'production');
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
+    const revision = () => page.evaluate((id) => window.__renderRiffVfx!.revision(id), LANE);
+    await client.result('vfx.create', { name: EFFECT, from: 'freeParticles' });
+    await expect
+      .poll(() => page.evaluate(() => window.__renderRiffStage3!.gameCamera() !== null))
+      .toBe(true);
+    const cam = (await page.evaluate(() => window.__renderRiffStage3!.gameCamera()))!;
+    const cloud = legacyVfxLaneEntity(LANE, EFFECT, 'Cloud');
+    Object.assign(cloud.components[0]!.data, { throttle: 0.5 });
+    cloud.transform.t = [0, 1, 2].map((k) => cam[12 + k]! - 3 * cam[8 + k]!) as [
+      number,
+      number,
+      number,
+    ];
+    cloud.transform.s = [0.2, 0.2, 0.2];
+    await client.result('scene.apply', { ops: [{ op: 'add', entities: [cloud] }], label: 'cloud' });
+    await expect
+      .poll(() => page.evaluate(() => window.__renderRiffVfx?.lanes() ?? []), { timeout: 30_000 })
+      .toContain(LANE);
+
+    await menuShowPanel(app.hook, 'vfx-stack');
+    const panel = editor.locator('[data-slot="vfx-stack"]');
+    await expect(editor.getByTestId('vfx-stack-effect')).toBeEnabled({ timeout: 30_000 });
+    await chooseOption(editor, 'vfx-stack-effect', EFFECT);
+    await expect(editor.getByTestId('vfx-stack-stages')).toBeVisible({ timeout: 30_000 });
+    const original = fileEffect();
+    const row = (id: string) => panel.locator(`[data-testid="vfx-module"][data-id="${id}"]`);
+    const param = (id: string, name: string) =>
+      row(id).locator(`.rr-vfx-param[data-param="${name}"]`);
+    const idle = () => expect(panel).not.toHaveAttribute('aria-busy', 'true', { timeout: 20_000 });
+    const undo = async () => {
+      await idle();
+      await row('acceleration').getByTestId('vfx-module-open').focus();
+      await editor.keyboard.press(UNDO);
+      await idle();
+    };
+    const typeNumber = async (testId: string, text: string) => {
+      await panel.getByTestId(testId).click();
+      await editor.keyboard.press('ControlOrMeta+a');
+      await editor.keyboard.type(text);
+      await editor.keyboard.press('Enter');
+      await idle();
+    };
+    const add = async (module: string) => {
+      await panel.getByTestId('vfx-stage-add-update').click();
+      await editor.getByTestId('vfx-add-update').fill(module);
+      await editor.getByTestId(`vfx-add-update-option-${module}`).click();
+    };
+    const shot = async (env: string) => {
+      const path = test.info().outputPath(`${env}.png`);
+      await panel.screenshot({ path });
+      if (process.env[env]) copyFileSync(path, process.env[env]);
+    };
+
+    // add: the name is asked and checked in the dialog; the row says how it is read
+    await add('Value');
+    await editor.getByTestId('vfx-new-value-name').fill('spawn');
+    await expect(editor.getByTestId('vfx-new-value-msg')).toHaveText(/already/);
+    await expect(editor.getByTestId('vfx-new-value-ok')).toBeDisabled();
+    await editor.getByTestId('vfx-new-value-name').fill('gain');
+    await editor.keyboard.press('Enter');
+    await expect(row('gain').getByTestId('vfx-module-local')).toHaveText('local.gain');
+    await expect(editor.getByTestId('vfx-new-value')).toHaveCount(0);
+
+    // an expression and a bind read it
+    await add('Accelerate');
+    await row('Accelerate').getByTestId('vfx-module-open').click();
+    await param('Accelerate', 'accelY').getByTestId('vfx-param-mode').click();
+    await editor.getByTestId('vfx-param-mode-expr').click();
+    const expr = param('Accelerate', 'accelY').getByTestId('vfx-param-expr');
+    await expect(expr).toBeVisible({ timeout: 20_000 });
+    await idle();
+    await expr.fill('2.0 * local.gain');
+    await expr.press('Enter');
+    await idle();
+    await add('Drag');
+    await row('Drag').getByTestId('vfx-module-open').click();
+    await param('Drag', 'coefficient').getByTestId('vfx-param-mode').click();
+    await editor.getByTestId('vfx-param-mode-bind').click();
+    await idle();
+    await param('Drag', 'coefficient').getByTestId('vfx-param-bind').click();
+    await editor.getByTestId('vfx-param-bind-option-local.gain').click();
+    await expect
+      .poll(() => inFile('Drag')?.params, { timeout: 20_000 })
+      .toEqual({ coefficient: { bind: 'local.gain' } });
+    expect(inFile('Accelerate')?.params).toEqual({ accelY: { expr: '2.0 * local.gain' } });
+
+    // the range: added, both ends edited, removed and undone; the rows keep their places
+    await row('gain').getByTestId('vfx-module-open').click();
+    /** How far the next row is under `gain`: the same in every state of its rows. */
+    const below = async () => (await row('gain').boundingBox())!.height;
+    const gap = await below();
+    await panel.getByTestId('vfx-range-add').click();
+    await expect.poll(() => inFile('gain')?.range, { timeout: 20_000 }).toEqual([0, 1]);
+    await typeNumber('vfx-range-max', '4');
+    await typeNumber('vfx-range-min', '-1');
+    await expect.poll(() => inFile('gain')?.range, { timeout: 20_000 }).toEqual([-1, 4]);
+    expect(await below()).toBe(gap);
+    await panel.getByTestId('vfx-range-remove').click();
+    await expect.poll(() => inFile('gain')?.range, { timeout: 20_000 }).toBeUndefined();
+    await undo();
+    await expect.poll(() => inFile('gain')?.range, { timeout: 20_000 }).toEqual([-1, 4]);
+    await expect(param('gain', 'value').getByRole('spinbutton')).toHaveAttribute(
+      'aria-valuemax',
+      '4',
+    );
+
+    // a drag of its number moves the picture (the cloud goes up) on the same build
+    const centre = async () => {
+      const img = decodePng(
+        (await client.result<CaptureResult>('capture', { target: 'game' })).path,
+      );
+      let n = 0;
+      let sum = 0;
+      for (let i = 0; i < img.rgba.length; i += 4) {
+        if (img.rgba[i]! + img.rgba[i + 1]! + img.rgba[i + 2]! < 90) continue;
+        n++;
+        sum += Math.floor(i / 4 / img.width) / img.height;
+      }
+      return n === 0 ? 1 : sum / n;
+    };
+    const build = async () =>
+      (await client.result<VfxGetResult>('vfx.get', { name: EFFECT })).build?.status;
+    expect(await build()).toBe('applied');
+    const still: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      still.push(await centre());
+      await app.hook.waitFrames(30);
+    }
+    const built = await revision();
+    const box = (await param('gain', 'value').getByRole('spinbutton').boundingBox())!;
+    const y = box.y + box.height / 2;
+    await editor.mouse.move(box.x + box.width * 0.4, y);
+    await editor.mouse.down();
+    for (let i = 1; i <= 10; i++) await editor.mouse.move(box.x + box.width * (0.4 + 0.055 * i), y);
+    // well above where it was, and it stays there
+    const high = Math.min(...still) - 0.05;
+    await expect.poll(centre, { timeout: 20_000 }).toBeLessThan(high);
+    await app.hook.waitFrames(60);
+    const up = await centre();
+    console.log(`[vx1b] centre ${still.map((v) => v.toFixed(3)).join(' ')} -> ${up.toFixed(3)}`);
+    expect(up).toBeLessThan(high);
+    expect(await revision()).toBe(built);
+    await editor.mouse.up();
+    await expect
+      .poll(() => Number(inFile('gain')?.params?.['value']), { timeout: 20_000 })
+      .toBeGreaterThan(1);
+    await idle();
+    expect(await build()).toBe('applied');
+    await expect(panel.locator('[data-invalid]')).toHaveCount(0);
+    await shot('RR_SHOT_VALUE');
+
+    // off / removed / below its readers: refused, the error is on both readers, nothing changes
+    const refused = async (act: () => Promise<void>, bindToo = true) => {
+      const bound = param('Drag', 'coefficient');
+      const at = param('Accelerate', 'accelY');
+      await idle();
+      await expect(at).not.toHaveAttribute('data-invalid', 'true');
+      const file0 = fileEffect();
+      const running = await revision();
+      await act();
+      await expect(at).toHaveAttribute('data-invalid', 'true', { timeout: 20_000 });
+      const why = await at.getAttribute('aria-describedby');
+      await expect(editor.locator(`[id="${why}"]`)).toHaveText(
+        /^column 7: reads local\.gain, but no earlier/,
+      );
+      if (bindToo) await expect(bound).toHaveAttribute('data-invalid', 'true');
+      await expect(bound.getByTestId('vfx-param-bind')).toHaveAttribute('data-value', 'local.gain');
+      await idle();
+      expect(fileEffect()).toEqual(file0);
+      expect(await revision()).toBe(running);
+      expect(await below()).toBe(gap);
+    };
+    const moveDown = async () => {
+      await row('gain').getByTestId('vfx-module-open').focus();
+      await editor.keyboard.press('Alt+ArrowDown');
+    };
+    await refused(() => row('gain').getByTestId('vfx-module-toggle').click());
+    await expect(row('gain')).toHaveAttribute('data-enabled', 'true');
+    await shot('RR_SHOT_MISSING');
+    await undo(); // the drag: an accepted step clears the error
+    await refused(async () => {
+      await row('gain').getByTestId('vfx-module-menu').click();
+      await editor.getByRole('menuitem', { name: 'Remove', exact: true }).click();
+    });
+    await moveDown(); // below `acceleration`, still above its readers
+    await expect.poll(() => ids(fileEffect().update)[1], { timeout: 20_000 }).toBe('gain');
+    await refused(moveDown, false); // below `Accelerate`, above `Drag`
+
+    // every step undone, the addition last: the file is the original again
+    for (let i = 0; i < 20; i++) {
+      if (!(await client.result<VfxGetResult>('vfx.get', { name: EFFECT })).canUndo) break;
+      await undo();
+    }
+    expect(fileEffect()).toEqual(original);
+    await expect(row('gain')).toHaveCount(0);
   } finally {
     client.socket.destroy();
     await app.close();

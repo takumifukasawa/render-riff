@@ -103,6 +103,7 @@ export const EXPORT_API_METHODS: readonly ApiMethodSpec[] = [
   {
     name: 'export.check',
     target: 'main',
+    traits: { access: 'read' },
     summary: `Dry run of exporting the open scene and its timelines as a static web player folder (WebGPU browsers): nothing is written. ${REPORT_TEXT} Save and apply edited shaders first: the export ships what the output runs.`,
     params: { type: 'object', properties: {}, additionalProperties: false },
     result: REPORT_SCHEMA,
@@ -110,6 +111,8 @@ export const EXPORT_API_METHODS: readonly ApiMethodSpec[] = [
   {
     name: 'export.run',
     target: 'main',
+    // live: opens the Stage 3 view for its compiles when it is closed
+    traits: { access: 'write', undo: 'none', effects: ['live', 'file'] },
     summary: `Export the open scene and its timelines as a static web player folder: index.html, the player's JS, the scene data, GLSL, the compiled shader table, scripts as JS, LUT and audio. \`dir\` is an absolute folder outside the project and the app data folder: missing, empty, or holding a previous export (only the files that export listed are replaced). A problem stops it before anything is written (\`ok\` false, \`written\` null). The folder must be served over http(s) to be opened. ${REPORT_TEXT}`,
     params: {
       type: 'object',

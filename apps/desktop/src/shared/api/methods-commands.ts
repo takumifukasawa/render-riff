@@ -84,6 +84,7 @@ export const COMMANDS_API_METHODS: readonly ApiMethodSpec[] = [
   {
     name: 'commands.list',
     target: 'main',
+    traits: { access: 'read' },
     summary:
       'Every command of both windows: id, title, window, enabled, disabledReason, effects, args schema, checked (the state of a toggle, null = not a toggle).',
     params: { type: 'object', properties: {}, additionalProperties: false },
@@ -131,6 +132,8 @@ export const COMMANDS_API_METHODS: readonly ApiMethodSpec[] = [
   {
     name: 'commands.run',
     target: 'main',
+    // worst case of every command; `apiRefusal` still refuses `output` / `relaunch` per command
+    traits: { access: 'write', undo: 'none', effects: ['live', 'file'], dynamic: true },
     summary:
       'Run a command by id with args (validated against its schema); returns its result. Effect output is refused; relaunch needs allowRelaunch.',
     params: {

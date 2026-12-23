@@ -8,6 +8,7 @@ export * from './grade';
 export * from './fxaa-math';
 export * from './fxaa';
 export * from './post';
+export * from './user-post';
 export * from './fragment-contract';
 export * from './user-fragment';
 export * from './grade-math';

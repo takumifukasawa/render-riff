@@ -12,6 +12,7 @@
  * Order: `scene.entities` order is the sibling order (the hierarchy shows children in array
  * order), so positions are final indices in `scene.entities`.
  */
+import { materialFilesProblem, meshMaterialRefOf } from './material-ref';
 import { sceneRegistry } from './core';
 import { KIND_KEY, type SceneRegistry } from './registry';
 import { primaryComponent } from './role';
@@ -312,6 +313,10 @@ function applySet(
   if (sdfMapOf(next) !== sdfMapOf(before)) {
     const maps = sdfMapFilesProblem(entities);
     if (maps) fail(`set ${path.join('.')}: ${maps}`);
+  }
+  if (meshMaterialRefOf(next) !== meshMaterialRefOf(before)) {
+    const materials = materialFilesProblem(entities);
+    if (materials) fail(`set ${path.join('.')}: ${materials}`);
   }
   // SA01: removing a list item by id is undone by putting the whole list back (the item in place)
   const parentPath = path.slice(0, -1);

@@ -236,9 +236,11 @@ describe('isReadOnlyMethod', () => {
         'commands.list',
         'console.read',
         'diagnostics.get',
+        'export.check',
         'graph.get',
         'modules.list',
         'params.list',
+        'project.listAudio',
         'remote.get',
         'rr.hello',
         'rr.status',
@@ -252,9 +254,12 @@ describe('isReadOnlyMethod', () => {
         'vfx.check',
         'vfx.get',
         'vfx.list',
+        'vfx.sample',
       ].sort(),
     );
     expect(isReadOnlyMethod('scene.apply')).toBe(false);
     expect(isReadOnlyMethod('commands.run')).toBe(false);
+    // not in the catalogue: never resent, whatever its name says
+    expect(isReadOnlyMethod('future.get')).toBe(false);
   });
 });

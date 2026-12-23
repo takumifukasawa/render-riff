@@ -25,6 +25,9 @@ import { runVfxCall } from '../api/output/vfx';
 import FREE_MODULE_JSON from '../fixtures/free-acceleration-default.json';
 import type { VfxModuleResult } from '@render-riff/shader-compiler-wasm/types';
 const FREE_MODULE = FREE_MODULE_JSON as unknown as VfxModuleResult;
+import { loadShaderCompiler } from '@render-riff/shader-compiler-wasm';
+import { effectModulesLoader } from '../stage3/vfx/module-files';
+import { applyModuleText, applyVfxOps, readVfxDoc } from '../stage3/vfx/vfx-docs';
 import type { CompileRequest } from '../../../shared/compiler-protocol';
 import type { LastGood } from '../../../shared/last-good';
 import type { PreloadApi } from '../../../shared/preload-api';
@@ -199,6 +202,8 @@ function fakeMidiSource() {
 function setup(
   o: {
     ok?: boolean;
+    /** Compile with this compiler (the real WASM one) instead of answering with a fixed module. */
+    compileModule?: (id: string, source: string) => VfxModuleResult;
     lastGood?: PreloadApi['lastGood'];
     sessionValues?: PreloadApi['sessionValues'];
     midi?: MidiSource;
@@ -224,7 +229,12 @@ function setup(
     fragmentId: req.fragmentId,
     revision: req.revision,
     result: (o.ok ? { wgsl: '/* wgsl */', diagnostics: [], map: [] } : null) as never,
-    ...(o.ok ? { vfxModule: FREE_MODULE } : {}),
+    ...(o.ok
+      ? {
+          vfxModule:
+            o.compileModule?.(req.fragmentId.slice('vfxModule:'.length), req.code) ?? FREE_MODULE,
+        }
+      : {}),
     hostError: o.ok ? null : 'utility crashed',
     timing: { convertMs: 1, utilityRoundTripMs: 2, ipcRoundTripMs: 3 },
     wasmLoads: 1,
@@ -2226,7 +2236,11 @@ describe('FU2: the acceleration apply reaches the stage-3 lanes of freeParticles
 
   it('FU4: a page with its own effect: lanes start from it without a compile, an apply keeps it', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const s = withLanes({ ok: true, acquireDevice: true, freeEffect: edited });
+    const s = withLanes({
+      ok: true,
+      acquireDevice: true,
+      freeEffect: { def: edited, modules: freeLaneRun().modules },
+    });
     expect(s.compile).not.toHaveBeenCalled();
     const names = () => ['f1', 'f2'].map((id) => laneDefVfxLayer(s.layer, id).name);
     expect(names()).toEqual(['Edited', 'Edited']);
@@ -2248,5 +2262,190 @@ describe('FU2: the acceleration apply reaches the stage-3 lanes of freeParticles
     expect(s.lanes()[0]).toBe(accelerationModuleSource(TEXT));
     s.service.dispose();
     warn.mockRestore();
+  });
+});
+
+describe('VX1c: expressions and other module files in the freeParticles effect itself', () => {
+  const ACCEL = 'free-particles.acceleration';
+  const T1 = 'vec3 acceleration(vec3 p, vec3 v, float t) { return -p; }\n';
+  const T2 = 'vec3 acceleration(vec3 p, vec3 v, float t) { return -2.0 * p; }\n';
+  const MARK = `/* rr-module
+{
+  "doc": "Mark.",
+  "reads": ["particle.velocity"],
+  "writes": ["particle.velocity"],
+  "params": { "amount": {"type": "float", "default": 1, "doc": "Mark."} }
+}
+*/
+void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime, float amount) {
+    particle.velocity.w = amount;
+}
+`;
+  const insert = (value: object) => ({ op: 'insert' as const, path: ['update'], value });
+  const GAIN = insert({ id: 'gain', module: 'Value', params: { value: 2 } });
+  const EXPR = insert({
+    id: 'mark',
+    module: 'mark.glsl',
+    params: { amount: { expr: 'local.gain * 3.0' } },
+  });
+  const sc = loadShaderCompiler();
+
+  /** The service with the real compiler, two lanes of the effect, and the project's documents. */
+  const project = (files = new Map([['mark.glsl', MARK]])) => {
+    const load = async (_d: string, file?: string, fallback?: string) => {
+      const text = files.get(file!) ?? fallback;
+      if (text === undefined) throw new Error('ENOENT');
+      files.set(file!, text);
+      return text;
+    };
+    const docs = createVfxDocs({
+      sketch: {
+        list: async () => [...files.keys()].sort(),
+        load,
+        save: async (_d, text, file) => void files.set(file!, text),
+      },
+      loadModules: effectModulesLoader(load),
+      rebuild: (_id, def, modules) => rebuildActiveFreeEffect(def, modules),
+      lanesOf: () => [],
+      bindings: () => [],
+      log: () => {},
+    });
+    const s = setup({
+      ok: true,
+      compileModule: (id, source) => sc.compileVfxModule(id, source),
+      vfx: { docs, call: async () => ({ ok: true, result: null }) as never },
+    });
+    const run = freeLaneRun();
+    const layer = createVfxLayer({
+      instances: ['f1', 'f2'].map((id) => ({ id, def: run.def, modules: run.modules })),
+      log: { info: () => {}, warn: () => {} },
+    });
+    setActiveVfxLayer(layer);
+    /** Per lane: the acceleration text's module source, and whether the expression is there. */
+    const lanes = () =>
+      layer.lanes.map((l) => [
+        l.source.modules.get('acceleration')!.source,
+        l.source.modules.has('mark.amount'),
+        l.source.modules.has('mark'),
+      ]);
+    const accel = (text: string) => s.client.request('function.apply', { id: ACCEL, text });
+    const vfx = (...ops: Parameters<typeof applyVfxOps>[2]) =>
+      applyVfxOps(docs, 'freeParticles', ops);
+    /** The post kernel the Engine got last. */
+    const engineKernel = () => (s.e.raw.applyCompute.mock.lastCall![0] as { post: string }).post;
+    const diagnostics = () =>
+      s.events.flatMap((e) =>
+        e.type === 'function.diagnostics' && e.id === ACCEL ? [e.diagnostics.length] : [],
+      );
+    return { ...s, docs, files, lanes, accel, vfx, engineKernel, diagnostics };
+  };
+  const both = (text: string, extra: boolean) => {
+    const lane = [accelerationModuleSource(text), extra, extra];
+    return [lane, lane];
+  };
+
+  it('an edit builds in the Engine and in every lane; an acceleration apply keeps it, and the reverse', async () => {
+    const s = project();
+    await readVfxDoc(s.docs, 'freeParticles');
+    await s.accel(T1);
+    const r = await s.vfx(GAIN, EXPR);
+    expect(r).toMatchObject({ status: 'applied', errors: [] });
+    expect(s.lanes()).toEqual(both(T1, true));
+    expect(s.engineKernel()).toContain('xp_mark_amount(');
+    expect(s.engineKernel()).toContain('vm_mark_module(');
+    expect((await s.accel(T2)).status).toBe('applied');
+    expect(s.lanes()).toEqual(both(T2, true));
+    expect(s.engineKernel()).toContain('xp_mark_amount(');
+    const before = s.engineKernel();
+    // the module file's own editor
+    const m = await applyModuleText(
+      s.docs,
+      'mark.glsl',
+      MARK.replace('= amount', '= amount + 1.0'),
+    );
+    expect(m).toMatchObject({ users: 1, errors: [] });
+    expect(s.engineKernel()).not.toBe(before);
+    expect(s.engineKernel()).toContain('xp_mark_amount(');
+    expect(s.lanes()).toEqual(both(T2, true));
+    s.service.dispose();
+  });
+
+  it('a start from the edited file runs it', async () => {
+    const a = project();
+    await readVfxDoc(a.docs, 'freeParticles');
+    await a.vfx(GAIN, EXPR);
+    a.service.dispose();
+    resetActiveVfxLayer();
+    const b = project(a.files);
+    await vi.waitFor(() => expect(b.lanes()[1]![1]).toBe(true));
+    expect(b.lanes().map((l) => l.slice(1))).toEqual([
+      [true, true],
+      [true, true],
+    ]);
+    b.service.dispose();
+  });
+
+  it('an error in one keeps both as they run, and is reported at its own place', async () => {
+    const s = project();
+    await readVfxDoc(s.docs, 'freeParticles');
+    await s.accel(T1);
+    await s.vfx(GAIN, EXPR);
+    await tick();
+    const seen = s.diagnostics().length;
+    // the expression: the edit's answer names the param, nothing in the function editor
+    const expr = { expr: 'local.gain * nope' };
+    const bad = await s.vfx({
+      op: 'set',
+      path: ['update', 'mark', 'params', 'amount'],
+      value: expr,
+    });
+    expect(bad).toMatchObject({ status: 'failed', stage: 'validate' });
+    expect(bad.errors.join()).toContain('mark.amount');
+    await tick();
+    expect(s.diagnostics()).toHaveLength(seen);
+    expect(s.lanes()).toEqual(both(T1, true));
+    // the function: its editor, and it stays there when the effect is edited next
+    const broken = await s.accel(T1.replace('-p', '-nope'));
+    expect(broken.status).toBe('compile-failed');
+    expect(s.lanes()).toEqual(both(T1, true));
+    await s.vfx({ op: 'set', path: ['update', 'gain', 'params', 'value'], value: 5 });
+    expect(s.lanes()).toEqual(both(T1, true));
+    await tick();
+    expect(s.diagnostics().at(-1)).toBeGreaterThan(0);
+    s.service.dispose();
+  });
+
+  it('both at once, in either order: neither is dropped', async () => {
+    const s = project();
+    await readVfxDoc(s.docs, 'freeParticles');
+    const [a, v] = await Promise.all([s.accel(T1), s.vfx(GAIN, EXPR)]);
+    expect([a.status, v.status]).toEqual(['applied', 'applied']);
+    expect(s.lanes()).toEqual(both(T1, true));
+    // the effect's rebuild is under way when the function's apply comes
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const applied = await s.e.raw.applyCompute({}, 0);
+    s.e.raw.applyCompute.mockImplementationOnce(async () => (await gate, applied));
+    const undo = s.vfx({ op: 'remove', path: ['update', 'mark'] });
+    await vi.waitFor(() => expect(s.e.raw.applyCompute.mock.results.length).toBeGreaterThan(3));
+    const later = s.accel(T2);
+    await tick();
+    release();
+    expect([(await undo).status, (await later).status]).toEqual(['applied', 'applied']);
+    expect(s.lanes()).toEqual(both(T2, false));
+    s.service.dispose();
+  });
+
+  it('the shipped effect: the same kernels, and an edit without expressions compiles the function only', async () => {
+    const s = project();
+    await readVfxDoc(s.docs, 'freeParticles');
+    await s.accel(T1);
+    const kernel = s.engineKernel();
+    s.compile.mockClear();
+    const { def } = freeLaneRun();
+    await rebuildActiveFreeEffect(def, s.docs.files.get('freeParticles')!.modules);
+    expect(s.engineKernel()).toBe(kernel);
+    expect(s.compile).toHaveBeenCalledTimes(1);
+    s.service.dispose();
   });
 });

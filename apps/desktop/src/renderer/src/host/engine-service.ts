@@ -82,16 +82,17 @@ import {
   type SdfMapsStats,
 } from './sdf-maps';
 import { FREE_PARTICLES_EFFECT_ID } from '@render-riff/features';
-import type { EffectDef } from '@render-riff/vfx';
+import type { CustomModules, EffectDef } from '@render-riff/vfx';
 import { createFreeApplyCompile } from './free-particles-apply';
 import {
+  applyFreeFunction,
   createFreeEffect,
   goLiveFreeEffect,
   loadProjectFreeEffect,
   rebuildFreeEffect,
   setFreeEffectRebuilder,
 } from './free-particles-effect';
-import { freeLaneRun, setFreeLaneRun } from './free-particles-source';
+import { freeLaneRun, setFreeLaneRun, type FreeLaneRun } from './free-particles-source';
 import {
   getStatusEngine,
   subscribeEngine,
@@ -319,9 +320,9 @@ export interface EngineServiceDeps {
   /**
    * FU4: the `freeParticles` effect the lanes and every acceleration apply start from (the web
    * player: the exported `vfx/freeParticles.vfx.json`). Absent = the shipped one; the app loads the
-   * project's file through `vfx.docs` instead.
+   * project's file through `vfx.docs` instead. VX1c: with its compiled modules.
    */
-  freeEffect?: EffectDef;
+  freeEffect?: FreeLaneRun;
   /** Capture debug view open at start (dev flag VITE_CAPTURE_DEBUG_AUTOSHOW). */
   captureDebugOpen?: boolean;
   /** Stage-3 view open at start (dev flag VITE_CAMERA_VIEW). */
@@ -503,10 +504,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   let readingFreeEffect = false;
   // G2c: the function is the `freeParticles` lane's acceleration module (free-particles-apply.ts)
   // FX-FP: built on the project's `vfx/freeParticles.vfx.json` (free-particles-effect.ts)
-  const freeEffect = createFreeEffect(d.freeEffect);
+  const freeEffect = createFreeEffect(d.freeEffect?.def, d.freeEffect?.modules);
   // no compile: the default acceleration's module is built in (free-particles-source.ts)
-  if (d.freeEffect) setFreeLaneRun({ def: d.freeEffect, modules: freeLaneRun().modules });
-  const freeApply = compile ? createFreeApplyCompile(compile, () => freeEffect.def) : null;
+  if (d.freeEffect) setFreeLaneRun(d.freeEffect);
+  const freeApply = compile ? createFreeApplyCompile(compile, () => freeEffect) : null;
   const controller: ApplyController | null = freeApply
     ? createApplyController({
         compile: freeApply.compile,
@@ -521,7 +522,11 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           return r;
         },
         supersede: (revision) => supersedeEngine(engine, 'compute', revision),
-        onDiagnostics: (list) => emitDiagnostics(FREE_PARTICLES_FUNCTION_ID, list),
+        // VX1c: not for a rebuild after an effect edit: its answer has the errors, and an error of
+        // the function's own text stays shown in its editor
+        onDiagnostics: (list) => {
+          if (!freeEffect.rebuilding) emitDiagnostics(FREE_PARTICLES_FUNCTION_ID, list);
+        },
         sketchPath: SKETCH,
         displayPath: SKETCH_PATH,
         metrics: createApplyMetrics(
@@ -532,10 +537,14 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     : null;
   // FX-FP: a change of the effect document rebuilds the lane (the running acceleration text on it)
   const rebuildFree = controller
-    ? (def: EffectDef) =>
-        rebuildFreeEffect(freeEffect, def, {
+    ? (def: EffectDef, modules: CustomModules) =>
+        rebuildFreeEffect(freeEffect, def, modules, {
           text: () => ctx.applied.get(FREE_PARTICLES_FUNCTION_ID) ?? null,
-          apply: (text) => controller.apply(text),
+          apply: (text) => {
+            const applying = controller.apply(text); // sends its compile at once
+            readingFreeEffect = false;
+            return applying;
+          },
         })
     : null;
   setFreeEffectRebuilder(rebuildFree);
@@ -548,7 +557,14 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   type Applied = Pick<ApplyOutcome, 'revision' | 'status' | 'diagnostics'>;
   const appliers = new Map<string, (text: string) => Promise<Applied | null>>();
   appliers.set(FREE_PARTICLES_FUNCTION_ID, async (text) =>
-    controller ? controller.apply(text) : null,
+    controller
+      ? applyFreeFunction(freeEffect, async () => {
+          const o = await controller.apply(text);
+          // known before a waiting rebuild of the effect takes the text
+          if (o.status === 'applied') ctx.applied.set(FREE_PARTICLES_FUNCTION_ID, text);
+          return o;
+        })
+      : null,
   );
   appliers.set(FIELD_FUNCTION_ID, (text) => applyFieldUpdate(text));
 
@@ -1728,13 +1744,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   if (rebuildFree && freeDocs) {
     readingFreeEffect = true;
     void restored
-      .then(() =>
-        loadProjectFreeEffect(freeDocs, (def) => {
-          const rebuilt = rebuildFree(def); // sends its compile at once
-          readingFreeEffect = false;
-          return rebuilt;
-        }),
-      )
+      .then(() => loadProjectFreeEffect(freeDocs, rebuildFree))
       .catch((e: unknown) => console.warn(`[vfx] freeParticles: ${String(e)}`))
       .finally(() => (readingFreeEffect = false));
   }

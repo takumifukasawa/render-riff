@@ -63,6 +63,7 @@ export const CORE_API_METHODS: readonly ApiMethodSpec[] = [
   {
     name: 'rr.hello',
     target: 'main',
+    traits: { access: 'read' },
     summary: 'Authenticate with the token of the discovery file; lists the methods.',
     params: {
       type: 'object',
@@ -97,6 +98,7 @@ export const CORE_API_METHODS: readonly ApiMethodSpec[] = [
   {
     name: 'rr.status',
     target: 'main',
+    traits: { access: 'read' },
     summary:
       'App / project / scene, engine status, playing, Console error count, panic state (read-only).',
     params: { type: 'object', properties: {}, additionalProperties: false },

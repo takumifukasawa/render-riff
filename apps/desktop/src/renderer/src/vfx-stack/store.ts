@@ -576,10 +576,7 @@ export function shownParamValue(
   if (held !== undefined) return held;
   const entry = s.state.doc?.[stage].find((m) => m.id === id);
   const v = entry?.params?.[param];
-  if (v !== undefined) return v;
-  return s.state.modules
-    .find((m) => m.module === entry?.module)
-    ?.params.find((p) => p.name === param)?.default;
+  return v !== undefined ? v : paramRow(s, stage, id, param)?.default;
 }
 
 // ---------------------------------------------------------------------------------- number drag

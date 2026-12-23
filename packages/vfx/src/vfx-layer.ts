@@ -32,7 +32,8 @@ import type {
   ShadowTargets,
 } from '@render-riff/gpu-pass';
 import { acquireSharedResource } from '@render-riff/gpu-pass';
-import { sharedSlots, type LaneShaders } from './codegen';
+import { probeUnsupportedReason, sharedSlots, type LaneShaders } from './codegen';
+import { probeStride, readProbeRows, type ProbeColumn, type ProbeRow } from './probe';
 import {
   capacityLaneGpu,
   type LaneGpu,
@@ -58,6 +59,8 @@ import {
   disposeLaneGpu,
   resetLaneGpu,
   writeModelLaneGpu,
+  setProbeStrideLaneGpu,
+  type LaneProbeOptions,
 } from './gpu/lane-gpu';
 import { writeLaneHostParams, type FreeHostGlobals } from './effects/free-particles';
 import { advanceLaneModel, createLaneModel, setLaneModel, type LaneModel } from './lane-model';
@@ -184,6 +187,12 @@ interface Lane {
   readonly model: LaneModel;
   /** FU1: the last `setLaneHostParamsVfxLayer` values (null = never); a rebuild writes them again. */
   host: LaneHostValues | null;
+  /** VX3: the value table is open (what was asked; the LaneGpu follows, `syncProbeVfxLayer`). */
+  probe: LaneProbeOptions | null;
+  /** The switch to / from the probe kernels failed; not tried again until something changes. */
+  probeError: string | null;
+  /** Rebuilds of this lane whose pipelines are being created. */
+  building: number;
 }
 
 /** `FreeHostGlobals` with own arrays. */
@@ -205,6 +214,8 @@ interface LaneBuild {
   overrides: LaneOverrides;
   resolved: ResolvedLane;
   shared: Map<string, SharedUse>;
+  /** VX3: same definition, only the kernels switch: a failed edit's error stays. */
+  probeOnly: boolean;
 }
 
 /** Result of `rebuildLaneVfxLayer`. */
@@ -321,6 +332,9 @@ function createLane(
     error: null,
     model: createLaneModel(),
     host: null,
+    probe: null,
+    probeError: null,
+    building: 0,
   };
 }
 
@@ -529,10 +543,22 @@ export async function rebuildLaneVfxLayer(
   def: EffectDef,
   opts: VfxRebuildOptions = {},
 ): Promise<VfxRebuildResult> {
-  const l = laneVfxLayer(self, laneId);
+  return buildLaneVfxLayer(self, laneVfxLayer(self, laneId), def, opts, false);
+}
+
+async function buildLaneVfxLayer(
+  self: VfxLayer,
+  l: Lane,
+  def: EffectDef,
+  opts: VfxRebuildOptions,
+  probeOnly: boolean,
+): Promise<VfxRebuildResult> {
   const revision = ++l.revision;
   const failed = (errors: string[]): VfxRebuildResult => {
-    if (revision === l.revision) l.error = { revision, errors };
+    if (revision === l.revision) {
+      if (probeOnly) l.probeError = errors.join('; ');
+      else l.error = { revision, errors };
+    }
     return { revision, status: 'failed', errors };
   };
   const effectId = l.ctl.effect.def.id;
@@ -547,6 +573,7 @@ export async function rebuildLaneVfxLayer(
       overrides: l.overrides,
       resolved,
       shared: acquireSharedVfxLayer(self, resolved.effect, l.ctl.id),
+      probeOnly,
     };
   } catch (e) {
     return failed(buildErrorsOf(e));
@@ -562,6 +589,7 @@ export async function rebuildLaneVfxLayer(
   }
   const from = l.gpu;
   const adopt = keep.keep ? from : null;
+  l.building++;
   const r = await requestLaneSwap(
     swap,
     revision,
@@ -573,6 +601,7 @@ export async function rebuildLaneVfxLayer(
           adopt,
           formats: self.formats,
           patchShaders: opts.patchShaders ?? null,
+          probe: wantedProbe(l, effect, device),
         });
       } catch (e) {
         releaseShared(b.shared);
@@ -589,7 +618,13 @@ export async function rebuildLaneVfxLayer(
     },
     (lane) => discardBuildVfxLayer(l, lane),
   );
-  if (r.status === 'failed') return failed(buildErrorsOf(r.error));
+  l.building--;
+  if (r.status === 'failed') {
+    // the GPU went away: the next attach builds the lane with what is asked then
+    if (probeOnly && l.swap !== swap)
+      return { revision, status: 'failed', errors: buildErrorsOf(r.error) };
+    return failed(buildErrorsOf(r.error));
+  }
   if (r.status === 'stale') return r;
   return {
     revision,
@@ -607,6 +642,116 @@ export function rebuildStateVfxLayer(
 ): { revision: number | null; error: { revision: number; errors: string[] } | null } {
   const l = laneVfxLayer(self, id);
   return { revision: l.liveRevision, error: l.error };
+}
+
+const storageLimit = (device: GPUDevice | null): number =>
+  device?.limits?.maxStorageBuffersPerShaderStage ?? 8;
+
+/** VX3: the probe a LaneGpu of `effect` gets now (null: table closed, or no buffer left for it). */
+function wantedProbe(l: Lane, effect: ResolvedEffect, device: GPUDevice): LaneProbeOptions | null {
+  if (!l.probe || probeUnsupportedReason(effect, storageLimit(device)) !== null) return null;
+  // a smaller pool than when the table opened: keep every row inside it
+  return { stride: Math.min(l.probe.stride, probeStride(Infinity, effect.def.capacity)) };
+}
+
+/**
+ * VX3: open / close the value table of lane `laneId`. The lane is rebuilt from the definition it
+ * runs with / without the probe kernels, off the frame path, and swaps in at a frame boundary
+ * with its particles; a rebuild in flight (an edit) goes first and keeps the state asked here.
+ * Kept across edits and a new device until closed. Without `stride` the rows are spread over the
+ * particles alive now; opening an open table keeps its rows (another `stride` moves them, no
+ * rebuild). Read it with `laneProbeVfxLayer`. Throws for an unknown lane.
+ */
+export function setLaneProbeVfxLayer(
+  self: VfxLayer,
+  laneId: string,
+  on: boolean,
+  o: { stride?: number } = {},
+): void {
+  const l = laneVfxLayer(self, laneId);
+  if (!on) {
+    if (l.probe) l.probeError = null;
+    l.probe = null;
+    return;
+  }
+  if (l.probe && o.stride === undefined) return;
+  if (!l.probe) l.probeError = null;
+  const stride =
+    o.stride ?? probeStride(l.gpu?.stats.alive ?? null, l.gpu?.cap ?? l.ctl.effect.def.capacity);
+  l.probe = { stride: Math.max(1, Math.floor(stride)) };
+}
+
+/**
+ * Frame boundary, after the swap: the running LaneGpu follows what the table asks for. It waits
+ * for an edit that is building or staged, so the edit is never superseded by a table.
+ */
+function syncProbeVfxLayer(self: VfxLayer, l: Lane): void {
+  const gpu = l.gpu;
+  if (!gpu || !self.device || (!l.probe && !gpu.probe)) return;
+  if (l.building > 0 || (l.swap && stagedLaneSwap(l.swap))) return;
+  const want = wantedProbe(l, l.ctl.effect, self.device);
+  if (want && gpu.probe) setProbeStrideLaneGpu(gpu, want.stride);
+  else if ((want || gpu.probe) && l.probeError === null)
+    void buildLaneVfxLayer(self, l, l.source.def, {}, true);
+}
+
+/** VX3: what the value table of a lane shows now. */
+export type LaneProbeResult =
+  | { status: 'off' }
+  /** The effect has no storage buffer left; it runs on without the probe. */
+  | { status: 'unsupported'; reason: string }
+  | { status: 'failed'; reason: string }
+  /** The probe kernels are not running yet. */
+  | { status: 'preparing' }
+  /** They run, nothing was read back yet (at once with the next step; none while time is stopped). */
+  | { status: 'waiting' }
+  | {
+      status: 'ok';
+      /** Of the definition the columns belong to (`rebuildStateVfxLayer`). */
+      revision: number | null;
+      /** Lane frame (step) the rows show; it stands still while the lane sleeps or time is stopped. */
+      frame: number;
+      alive: number | null;
+      capacity: number;
+      stride: number;
+      columns: readonly ProbeColumn[];
+      /** At most 32 (layout.ts PROBE_ROWS), by slot. */
+      rows: ProbeRow[];
+    };
+
+/** VX3: the latest rows of lane `laneId` (4 Hz, no GPU wait). Throws for an unknown lane. */
+export function laneProbeVfxLayer(self: VfxLayer, laneId: string): LaneProbeResult {
+  const l = laneVfxLayer(self, laneId);
+  if (!l.probe) return { status: 'off' };
+  const reason = probeUnsupportedReason(l.ctl.effect, storageLimit(self.device));
+  if (reason !== null) return { status: 'unsupported', reason };
+  if (l.probeError !== null) return { status: 'failed', reason: l.probeError };
+  const p = l.gpu?.probe;
+  if (!l.gpu || !p) return { status: 'preparing' };
+  if (!p.read) return { status: 'waiting' };
+  return {
+    status: 'ok',
+    revision: l.liveRevision,
+    frame: p.read.frame,
+    alive: l.gpu.stats.alive,
+    capacity: l.gpu.cap,
+    columns: p.columns,
+    ...readProbeRows(p.read.bytes, p.columns, p.read.frame, l.gpu.cap),
+  };
+}
+
+/** A lane counts as running this long after its last step (frames without a step are normal). */
+export const LANE_RUNNING_MS = 500;
+
+/**
+ * VX3: lane `laneId` is being simulated now: awake, and it ran a step within `LANE_RUNNING_MS`.
+ * False while time is stopped, the lane sleeps or no frame is drawn. Throws for an unknown lane.
+ */
+export function laneRunningVfxLayer(self: VfxLayer, laneId: string): boolean {
+  const l = laneVfxLayer(self, laneId);
+  return (
+    l.gpu !== null && !sleepingLaneController(l.ctl) && l.gpu.now() - l.gpu.ranAt <= LANE_RUNNING_MS
+  );
 }
 
 /** The overrides of `o` alone (a copy without its other keys). */
@@ -734,7 +879,8 @@ function commitLaneVfxLayer(l: Lane, b: LaneBuild): void {
   releaseShared(l.shared);
   l.shared = b.shared;
   l.liveRevision = b.revision;
-  l.error = null;
+  if (!b.probeOnly) l.error = null;
+  l.probeError = null;
 }
 
 /**
@@ -773,7 +919,13 @@ function attachVfxLayer(self: VfxLayer, device: GPUDevice): void {
 
 function attachLaneVfxLayer(self: VfxLayer, l: Lane, device: GPUDevice): void {
   {
-    const gpu = createLaneGpu(device, l.ctl.effect, undefined, l.shared);
+    const gpu = createLaneGpu(
+      device,
+      l.ctl.effect,
+      undefined,
+      l.shared,
+      wantedProbe(l, l.ctl.effect, device),
+    );
     l.gpu = gpu;
     writeModelLaneGpu(gpu, l.model);
     l.swap = createLaneSwap(gpu);
@@ -794,7 +946,10 @@ export function simulateVfxLayer(
     releaseGpuVfxLayer(self);
     attachVfxLayer(self, sim.device);
   }
-  for (const l of self.lanes) swapLaneVfxLayer(self, l); // G1a: frame boundary of rebuilt lanes
+  for (const l of self.lanes) {
+    swapLaneVfxLayer(self, l); // G1a: frame boundary of rebuilt lanes
+    syncProbeVfxLayer(self, l);
+  }
   self.o.beforeSteps?.(self);
   if (sim.steps <= 0) {
     // no simulated time: nothing advances, lanes keep drawing (`holdLaneGpu`)

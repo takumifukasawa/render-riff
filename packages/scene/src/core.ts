@@ -41,6 +41,7 @@ import {
   TIMELINE_DIRECTOR_PROPS,
   timelineDirectorProblem,
 } from './timeline-director';
+import { meshMaterialRefProblem } from './material-ref';
 import { meshParamsProblem } from './mesh-material';
 import { DEFAULT_SDF_MAP_FILE, isSdfMapFile, type JsonObject } from './types';
 import { vfxOverridesProblem } from './vfx-instances';
@@ -133,7 +134,10 @@ export function registerCoreTypes(r: SceneRegistry): void {
     ],
     // M1b: no stored colour or params = the material's values (mesh-material.ts)
     defaultData: () => ({}),
-    validate: (d) => (d['color'] === undefined ? null : color3(d)) ?? meshParamsProblem(d),
+    validate: (d) =>
+      (d['color'] === undefined ? null : color3(d)) ??
+      meshMaterialRefProblem(d) ??
+      meshParamsProblem(d),
   });
   registerComponentType(r, {
     primary: true,

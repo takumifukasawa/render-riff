@@ -27,6 +27,7 @@ export const SCRIPTS_API_METHODS: readonly ApiMethodSpec[] = [
   {
     name: 'scripts.status',
     target: 'editor',
+    traits: { access: 'read' },
     summary:
       'Where the project scripts (scripts/**/*.ts) stand: hasScripts, trust (allowed / denied / unasked / asking / env), gate (stopped + reason: a hang or crash loop stopped them), generation, loading, changed (saved since the load: Restart applies), components ({id, file}) and diagnostics counts ({load, runtime}; read them with diagnostics.get stage Script).',
     params: { type: 'object', properties: {}, additionalProperties: false },
