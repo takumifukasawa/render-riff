@@ -30,6 +30,17 @@ pub struct SpanEntry {
     pub kind: SpanKind,
 }
 
+/// A built-in call ([`naga::Expression::Math`]) written for an expression that
+/// has no source span in the IR (the GLSL frontend drops it). The writer has no
+/// evidence for it; the caller may find some from the arguments' spans.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnspannedCall {
+    pub out: Range<usize>,
+    /// The function whose expression arena holds `expr`; `None`: an entry point.
+    pub function: Option<naga::Handle<naga::Function>>,
+    pub expr: naga::Handle<naga::Expression>,
+}
+
 /// `fmt::Write` adapter that counts the UTF-8 bytes written so far.
 #[derive(Debug)]
 pub(crate) struct CountingWrite<W> {
@@ -54,6 +65,7 @@ impl<W: Write> Write for CountingWrite<W> {
 #[derive(Debug, Default)]
 pub(crate) struct SpanRecorder {
     pub(crate) entries: Vec<SpanEntry>,
+    pub(crate) unspanned_calls: Vec<UnspannedCall>,
 }
 
 impl SpanRecorder {
@@ -68,5 +80,6 @@ impl SpanRecorder {
 
     pub(crate) fn clear(&mut self) {
         self.entries.clear();
+        self.unspanned_calls.clear();
     }
 }
