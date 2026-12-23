@@ -27,9 +27,7 @@ const CASES = [
       linePos: 18,
     },
     wgslText: 'smoothstep(1f, 1f, 0.5f)',
-    // The call is a constant expression the WGSL writer inlines without its own
-    // map entry; the narrowest evidence is the enclosing `vec3(...)`.
-    glslText: 'vec3(smoothstep(1.0, 1.0, 0.5))',
+    glslText: 'smoothstep(1.0, 1.0, 0.5)',
   },
   {
     name: 'ldexp exponent overflow (const-eval)',
@@ -43,7 +41,7 @@ const CASES = [
       linePos: 18,
     },
     wgslText: 'ldexp(1f, 200i)',
-    glslText: 'vec3(ldexp(1.0, 200))',
+    glslText: 'ldexp(1.0, 200)',
   },
 ];
 

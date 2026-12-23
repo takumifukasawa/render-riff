@@ -1,5 +1,5 @@
 diff --git a/crates/shader-compiler/vendor/naga-wgsl-writer/src/lib.rs b/crates/shader-compiler/vendor/naga-wgsl-writer/src/lib.rs
-index 24684ea..ff7a429 100644
+index 24684ea..1c54f53 100644
 --- a/crates/shader-compiler/vendor/naga-wgsl-writer/src/lib.rs
 +++ b/crates/shader-compiler/vendor/naga-wgsl-writer/src/lib.rs
 @@ -7,6 +7,7 @@ Backend for [WGSL][wgsl] (WebGPU Shading Language).
@@ -14,22 +14,30 @@ index 24684ea..ff7a429 100644
  
  use thiserror::Error;
  
-+pub use span_map::{SpanEntry, SpanKind};
++pub use span_map::{SpanEntry, SpanKind, UnspannedCall};
  pub use writer::{Writer, WriterFlags};
  
  use naga::common::wgsl;
-@@ -75,6 +77,19 @@ pub fn write_string(
+@@ -75,6 +77,27 @@ pub fn write_string(
      Ok(output)
  }
  
 +/// render-riff patch: [`write_string`] plus the IR span -> WGSL output map.
 +///
-+/// `SpanEntry::out` ranges are UTF-8 byte offsets into the returned string.
++/// `out` ranges are UTF-8 byte offsets into the returned string. Built-in calls
++/// without a span in the IR are returned separately.
 +pub fn write_string_with_span_map(
 +    module: &naga::Module,
 +    info: &naga::valid::ModuleInfo,
 +    flags: WriterFlags,
-+) -> Result<(String, alloc::vec::Vec<SpanEntry>), Error> {
++) -> Result<
++    (
++        String,
++        alloc::vec::Vec<SpanEntry>,
++        alloc::vec::Vec<UnspannedCall>,
++    ),
++    Error,
++> {
 +    let mut w = Writer::new(String::new(), flags);
 +    w.write(module, info)?;
 +    Ok(w.finish_with_span_map())
@@ -40,10 +48,10 @@ index 24684ea..ff7a429 100644
      fn to_wgsl(self) -> &'static str;
 diff --git a/crates/shader-compiler/vendor/naga-wgsl-writer/src/span_map.rs b/crates/shader-compiler/vendor/naga-wgsl-writer/src/span_map.rs
 new file mode 100644
-index 0000000..99111ea
+index 0000000..0b81b9e
 --- /dev/null
 +++ b/crates/shader-compiler/vendor/naga-wgsl-writer/src/span_map.rs
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,85 @@
 +//! render-riff patch: record "IR span -> WGSL output range" while writing.
 +//!
 +//! Not part of upstream naga. See `UPSTREAM.md` for the list of touched
@@ -76,6 +84,17 @@ index 0000000..99111ea
 +    pub kind: SpanKind,
 +}
 +
++/// A built-in call ([`naga::Expression::Math`]) written for an expression that
++/// has no source span in the IR (the GLSL frontend drops it). The writer has no
++/// evidence for it; the caller may find some from the arguments' spans.
++#[derive(Clone, Debug, PartialEq)]
++pub struct UnspannedCall {
++    pub out: Range<usize>,
++    /// The function whose expression arena holds `expr`; `None`: an entry point.
++    pub function: Option<naga::Handle<naga::Function>>,
++    pub expr: naga::Handle<naga::Expression>,
++}
++
 +/// `fmt::Write` adapter that counts the UTF-8 bytes written so far.
 +#[derive(Debug)]
 +pub(crate) struct CountingWrite<W> {
@@ -100,6 +119,7 @@ index 0000000..99111ea
 +#[derive(Debug, Default)]
 +pub(crate) struct SpanRecorder {
 +    pub(crate) entries: Vec<SpanEntry>,
++    pub(crate) unspanned_calls: Vec<UnspannedCall>,
 +}
 +
 +impl SpanRecorder {
@@ -114,17 +134,18 @@ index 0000000..99111ea
 +
 +    pub(crate) fn clear(&mut self) {
 +        self.entries.clear();
++        self.unspanned_calls.clear();
 +    }
 +}
 diff --git a/crates/shader-compiler/vendor/naga-wgsl-writer/src/writer.rs b/crates/shader-compiler/vendor/naga-wgsl-writer/src/writer.rs
-index 4d02eb8..f433070 100644
+index 4d02eb8..a5c5d1c 100644
 --- a/crates/shader-compiler/vendor/naga-wgsl-writer/src/writer.rs
 +++ b/crates/shader-compiler/vendor/naga-wgsl-writer/src/writer.rs
 @@ -9,6 +9,7 @@ use core::fmt::Write;
  use super::Error;
  use super::ToWgslIfImplemented as _;
  use crate::polyfill::InversePolyfill;
-+use crate::span_map::{CountingWrite, SpanEntry, SpanKind, SpanRecorder};
++use crate::span_map::{CountingWrite, SpanEntry, SpanKind, SpanRecorder, UnspannedCall};
  use crate::{AtomicFunctionExt as _, Baked, NamedExpressions};
  use naga::common::wgsl::TypeContext;
  use naga::{
@@ -371,16 +392,27 @@ index 4d02eb8..f433070 100644
          match (requested, plain) {
              (Indirection::Ordinary, Indirection::Reference) => {
                  write!(self.out, "(&")?;
-@@ -1353,6 +1402,8 @@ impl<W: Write> Writer<W> {
+@@ -1353,6 +1402,19 @@ impl<W: Write> Writer<W> {
              }
              (_, _) => self.write_expr_plain_form(module, expr, func_ctx, plain)?,
          }
 +        let span = func_ctx.expressions.get_span(expr);
 +        self.spans.record(start..self.out.len, span, SpanKind::Expr);
++        if !span.is_defined() && matches!(func_ctx.expressions[expr], naga::Expression::Math { .. })
++        {
++            self.spans.unspanned_calls.push(UnspannedCall {
++                out: start..self.out.len,
++                function: match func_ctx.ty {
++                    back::FunctionType::Function(handle) => Some(handle),
++                    back::FunctionType::EntryPoint(_) => None,
++                },
++                expr,
++            });
++        }
  
          Ok(())
      }
-@@ -2096,7 +2147,14 @@ impl<W: Write> Writer<W> {
+@@ -2096,7 +2158,18 @@ impl<W: Write> Writer<W> {
  
      // See https://github.com/rust-lang/rust-clippy/issues/4979.
      pub fn finish(self) -> W {
@@ -391,8 +423,12 @@ index 4d02eb8..f433070 100644
 +    /// render-riff patch: like [`Self::finish`], also returning the recorded
 +    /// span map (output ranges are UTF-8 byte offsets into the returned `W`,
 +    /// counted from the moment this `Writer` was created).
-+    pub fn finish_with_span_map(self) -> (W, Vec<SpanEntry>) {
-+        (self.out.inner, self.spans.entries)
++    pub fn finish_with_span_map(self) -> (W, Vec<SpanEntry>, Vec<UnspannedCall>) {
++        (
++            self.out.inner,
++            self.spans.entries,
++            self.spans.unspanned_calls,
++        )
      }
  }
  

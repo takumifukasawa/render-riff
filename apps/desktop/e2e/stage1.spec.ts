@@ -151,10 +151,8 @@ test.describe('3. WebGPU-sourced positioned diagnostics map to the GLSL range', 
     const d = r.diagnostics![0]!;
     expect(d.stage).toBe('WebGPU');
     expect(d.range).not.toBeNull();
-    expect(SMOOTHSTEP_GLSL.slice(d.range!.from, d.range!.to)).toBe(
-      'vec3(smoothstep(1.0, 1.0, 0.5))',
-    );
-    await expect.poll(() => hook.underlines()).toContain('vec3(smoothstep(1.0, 1.0, 0.5))');
+    expect(SMOOTHSTEP_GLSL.slice(d.range!.from, d.range!.to)).toBe('smoothstep(1.0, 1.0, 0.5)');
+    await expect.poll(() => hook.underlines()).toContain('smoothstep(1.0, 1.0, 0.5)');
   });
 
   test('3b. SUBSTITUTION TEST (WGSL mutated by the test harness: undefined-identifier)', async ({

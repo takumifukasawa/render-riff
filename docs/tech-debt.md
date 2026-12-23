@@ -5,9 +5,10 @@
 
 Entries below use one heading per item (date + title).
 
-## 2026-11-25 Inlined constant expressions have no map entry of their own
-- WebGPU-only errors in constant-evaluated calls (`smoothstep` with equal edges, `ldexp` overflow) underline the enclosing `vec3(...)` instead of the call (T06), because the WGSL writer inlines constant expressions without a span entry.
-- Accepted for stage 1 as "narrowest available evidence". Fix: record spans for inlined const expressions in `crates/shader-compiler/patches/0002-record-span-map.patch`.
+## 2026-11-25 Inlined constant expressions have no map entry of their own — 返済済 (SC1)
+- Repaid 2026-12-24: the mapped range is the call itself, also inside constructors, other calls and arithmetic. The cause was not the writer's inlining: naga's GLSL frontend creates every built-in `Math` call with an undefined span. The writer now reports those calls and `crates/shader-compiler/src/call_spans.rs` locates them in the source from their arguments' spans.
+- Remaining: a call whose arguments are all named constants or variables read by their declaration (`smoothstep(EDGE, EDGE, EDGE)`) gives no position and still maps to the enclosing expression, and so do built-ins that naga does not lower to a `Math` expression (e.g. `mod`, `dFdx`, `any`). A full fix is `Span::default()` -> `meta` in naga's `front/glsl/builtins.rs` (upstream, or a vendored naga).
+- (Before) WebGPU-only errors in constant-evaluated calls (`smoothstep` with equal edges, `ldexp` overflow) underlined the enclosing `vec3(...)` instead of the call (T06), because the WGSL writer inlines constant expressions without a span entry.
 
 ## 2026-11-25 GPU device loss has no recovery — 返済済 (T410)
 - Recovered without a restart since T410 (see architecture.md "Failure modes"): new device, graph rebound, Engine pipelines rebuilt from the last-good WGSL, particles re-seeded.
