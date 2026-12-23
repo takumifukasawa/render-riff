@@ -142,6 +142,37 @@ describe('bindTimeline (0028 §4, A0-4)', () => {
     expect(b.warnings[1]).toContain('vfx.e1.throttle');
   });
 
+  it('M1c: a tuple curve on a mesh colour / emissive that is not stored has all 3 channels', () => {
+    const mesh: ComponentItem = { id: 'M', type: 'mesh', data: { kind: 'cube' } };
+    const track = (curves: object[]): TimelineTrack =>
+      ({
+        id: 'tr1',
+        kind: 'property',
+        binding: 'Box',
+        clips: [{ id: 'c1', start: 0, duration: 24_000, curves }],
+      }) as TimelineTrack;
+    const curve = (property: string, channel?: number) => ({
+      component: 'mesh',
+      property,
+      ...(channel === undefined ? {} : { channel }),
+      keys: [lin(0, 1)],
+    });
+    const s = scene(ent('e1', 'Box', [mesh]));
+    const b = bindTimeline(
+      asset([track([curve('color', 0), curve('params.emissive', 1), curve('params.roughness')])]),
+      s,
+    );
+    expect(b.warnings).toEqual([]);
+    expect(b.fields.map((f) => [f.field, f.tuple, f.size])).toEqual([
+      ['components.M.data.color', true, 3],
+      ['components.M.data.params.emissive', true, 3],
+      ['components.M.data.params.roughness', false, 1],
+    ]);
+    const bad = bindTimeline(asset([track([curve('params.emissive', 3)])]), s);
+    expect(bad.fields).toEqual([]);
+    expect(bad.warnings[0]).toContain('has 3 channels, channel 3 is out of range');
+  });
+
   it('a property track without clips (the empty entity row, 0036) binds without a warning', () => {
     const empty: TimelineTrack = { id: 'empty', kind: 'property', binding: 'Lamp', clips: [] };
     const s = scene(ent('e1', 'Lamp', [light('L1')]));
