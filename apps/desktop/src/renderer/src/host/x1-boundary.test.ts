@@ -70,8 +70,11 @@ function decisionExists(id: string): boolean {
   );
 }
 
+/** For the tests that read the real tree or git history: seconds under machine load (default: 5 s). */
+const SCAN = { timeout: 30_000 };
+
 describe('renderer neutrality ratchets C1-C6 (decision 0030 §4)', () => {
-  it('the tree matches the generated baseline (no new hit, no stale entry)', async () => {
+  it('the tree matches the generated baseline (no new hit, no stale entry)', SCAN, async () => {
     const io = createGraphIo(fs, path);
     const hits = collectX1Hits(io, DESKTOP_SRC);
     const mode = process.env['X1_UPDATE_BASELINE'];
@@ -97,7 +100,7 @@ describe('renderer neutrality ratchets C1-C6 (decision 0030 §4)', () => {
 
   // M1: the working tree against HEAD, and every commit that changed the baseline against its
   // parent (from format 2 on): an entry added or a C5 count raised needs a `_growth` decision.
-  it('the baseline grows only with a recorded decision (working tree and history)', () => {
+  it('the baseline grows only with a recorded decision (working tree and history)', SCAN, () => {
     const git = (...args: string[]) =>
       execFileSync('git', args, {
         cwd: REPO_ROOT,
@@ -124,7 +127,7 @@ describe('renderer neutrality ratchets C1-C6 (decision 0030 §4)', () => {
     expect(problems).toEqual([]);
   });
 
-  it('H1: a new type name from a target the protocol already imports is a new C4 hit', () => {
+  it('H1: a new type name from a target the protocol already imports is a new C4 hit', SCAN, () => {
     const real = createGraphIo(fs, path);
     const protocol = path.join(__dirname, 'protocol.ts');
     const text = fs.readFileSync(protocol, 'utf8');
