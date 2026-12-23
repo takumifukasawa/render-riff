@@ -2,11 +2,11 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-12-23 12:35
+最終更新: 2026-12-23 14:38
 
 ## いま何をしているか（1〜3 行）
 
-backlog sweep（docs/plans/active/backlog-sweep.md が正）。2026-12-22 に F4 の G 系列（G0〜G3、G3-8 の e2e）、F5（F5-1〜F5-9a）、F6（F6-0〜F6-14）を stage4 に merge し、最終レビュー（観点別 6 体 + 高コスト指摘の反証 2 体）の指摘を F6-R1 / F6-R2 / G-R1 / G-R2 / F5-R1 で直した（未 push）。`harness check --full` の失敗は 4 件とも片付いた: CaptureCore の swift test は古い `.build` のせい（FX-SW）、design-ref は基準画像の作り直し漏れ（FX-DR）、failure.spec と timeline の @timing は単独で通った（負荷）。完了した計画 f6-export.md / g3-vfx-stack-ui.md は completed/ へ、決定 0044。
+backlog sweep（docs/plans/active/backlog-sweep.md が正）。F4 の G 系列・F5・F6 の実装と最終レビューの修正（2026-12-22）、VFX を entity ごとに変える作業とその続き（2026-12-23）まで `stage4` に merge 済み、未 push。動いている実装役と worktree は無い。次はユーザーの試用（NEXT 0〜0a）と push の判断（0b）を待つ段階。
 
 ## 状態
 
@@ -16,18 +16,18 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。2026-12-22 に F4
 | 段階4 | 4a / 4b / 4c、試用後の作業、最終レビュー修正（RV / PF）、UI kit（0017、UI03-UI12）、応答性（RF01-RF04）、SV01 spike が `stage4` に merge 済み。残りは T408 と backlog（T419 / T420）。SV02 も完了 | 計画の Tasks 表と決定ログ、decisions/0011-0018 |
 | F7 | 完了・試用済み・push 済み（2026-12-06） | plans/completed/f7-ai-control.md |
 | F1 | slice A / B / C 完了・push 済み（slice C は b6a6887、2026-12-09）。slice C: `render-riff/iphone`・`render-riff/midi`（plugin、`project.json` の `settings.modules` で無効化、Inspector の Modules セクション）、`render-riff/vfx` の `burst`、MIDI の keyboard device（Inspector の MIDI、既定 off、keymap は localStorage）、デモ `sketches/scenes/f1-demo.scene.json` + e2e。最終レビュー 4 観点（high 0）→ RC01 / RC02。slice D（spawn）は A〜C の試用後に決める | plans/active/f1-scripts.md |
-| push | `stage4` は 09c14865 まで push 済み、その後の harness 2.14.0・CP1 などは未 push（2026-12-20。関門のセキュリティレビュー blocking 0、pre-push の leak-audit 通過） | `git log --oneline origin/stage4..HEAD`、.harness/state/reports/push-security-review.md |
+| push | `stage4` は 09c14865 まで push 済み、以後は未 push。push の前の作業は NEXT 0b | `git log --oneline origin/stage4..HEAD` |
 | SV02 | SV02a-i・SV02f・最終レビュー修正（SV02R / SV02R2）まで merge 済み（42f173b）。エンジンが Scene view のパーツを描く形だけになった（フラグと 2D の描画は削除）。ユーザー目視済み | plans/completed/sv02-engine-drawn-gizmo.md |
 | 検査の高速化 | 完了（CS01〜CS06、CSR01、2026-12-09）。タスクの `--since` は関係する e2e だけ（areas.json + smoke 5 本、docs だけなら 30 s）、`--full` は全部。e2e は機械全体で 1 本ずつ（`scripts/e2e-lock.sh`）なので worktree を並べてよい。人の作業: 本番の機材で `IDLE_FRONT=1` の idle spike（tech-debt RF01 "CS06"） | plans/completed/check-speed.md、decisions/0025・0026 |
 | テスト方法の見直し | 完了（TS01〜TS11、2026-12-20）。近傍 1 段・channels は型の規則（決定 0027 の追記）、T テストは perf の範囲だけ・`--full` は 2 段（決定 0040）。全体の秒は `node scripts/e2e-report.mjs` と `.reports/last-perf-report.json` | plans/completed/test-strategy.md |
-| harness | 2.14.0（2026-12-20。branch -D / reset --hard は ask。2.13.0 から: 既知の失敗を spec 単位で書ける: tech-debt に「既知の失敗: `e2e` `<spec>`」、rerun が `HARNESS_CHECK_KNOWN_UNITS` を見て exit 3。今は使っていない）。実装役の検査は `E2E_CHANGED_SPECS_ONLY=1 harness check --task <ID> --since <start>`（決定 0039）、統括は merge 後に `--since` で関係する e2e を 1 回、`--full` は最終レビューとリリースの前 | `bash .harness/bin/harness status` / `doctor`、決定 0039 |
+| harness | 2.15.0（2026-12-23。公開リポジトリへの push を止める pre-push の関門が入ったが、このリポジトリのフックからはまだ呼んでいない: NEXT 0b。2.14.0 で branch -D / reset --hard は ask。2.13.0 から: 既知の失敗を spec 単位で書ける: tech-debt に「既知の失敗: `e2e` `<spec>`」、rerun が `HARNESS_CHECK_KNOWN_UNITS` を見て exit 3。今は使っていない）。実装役の検査は `E2E_CHANGED_SPECS_ONLY=1 harness check --task <ID> --since <start>`（決定 0039）、統括は merge 後に `--since` で関係する e2e を 1 回、`--full` は最終レビューとリリースの前 | `bash .harness/bin/harness status` / `doctor`、決定 0039 |
 | Settings パネル | 済み（2026-12-21、同じブランチ）。選択なしの Inspector は空で案内 1 行、設定は全部 Settings パネル（Window > Panels > Settings）。R5〜R8 で Inspector の Toggle / Segmented / Slider も vernia-ui に。vernia-ui 0.3.5（NumberField の `typed={false}`・キー・`valueText`・`fixedPrecision`・`data-force`）は 0.3.5 に上げて Seek など 5 か所を戻した（V35、2026-12-21） | plans/completed/inspector-scene-settings.md、decisions/0013 の 2026-12-21 追記 |
-| デザインガイドライン / vernia-ui | DG0〜DG6 済み（ブランチ `takumifukasawa/ui-design-artifact-followup`、未 push、upstream なし、409ec039）。desktop の kit の入力部品は中身が npm の `vernia-ui@^0.4.0`（決定 0041 の追記）。高さ 18 px・Geist 11 px。ガイドラインは `docs/design/`、一覧は ui-lab の Guidelines ページ（`npm run dev -w @render-riff/ui-lab` → `http://localhost:5180/?page=guidelines`） | plans/completed/dg6-vernia-kit.md、docs/design/README.md |
+| デザインガイドライン / vernia-ui | DG0〜DG6 済み（`stage4` に merge 済み、未 push）。desktop の kit の入力部品は中身が npm の `vernia-ui@^0.4.0`（決定 0041 の追記）。高さ 18 px・Geist 11 px。ガイドラインは `docs/design/`、一覧は ui-lab の Guidelines ページ（`npm run dev -w @render-riff/ui-lab` → `http://localhost:5180/?page=guidelines`） | plans/completed/dg6-vernia-kit.md、docs/design/README.md |
 | プロジェクトのスキル | `worktree-task` / `dev-run`（`scripts/agent/`）。汎用版は agent-skills の PR #2（`parallel-worktree-task` / `skill-candidates-from-logs`、レビュー待ち） | `.agents/skills/`、docs/README.md |
 
 ## NEXT（依存順）
 
-- **いまの作業は docs/plans/active/backlog-sweep.md の表が正**（2026-12-21〜）。進行中のタスクと worktree は `.harness/state/stages.json` と `git worktree list`。
+- **いまの作業は docs/plans/active/backlog-sweep.md の表が正**（2026-12-21〜）。進行中の worktree は `git worktree list`。`.harness/state/stages.json` の status は取り込み後に更新していないものが多く、`todo` のままでも済んでいる。済みかどうかは計画の表と git log で見る。
 
 
 0. **VFX パネルの試用（ユーザー、2026-12-22 途中）** アプリを `npm run dev` で起動し直す（FX-FP の後のコード）→ Hierarchy > Particles > Inspector の Effect `free-particles` > 鉛筆（Edit effect）で右の列の VFX タブが開く。粒子を出すには View > Stage 3 camera view（Cmd+Shift+C）を開き、VFX パネルのヘッダーの Throttle を上げる（2026-12-22 に追加。Stage 3 パネルの Throttle と同じ param）。試す操作の一覧は plans/completed/g3-vfx-stack-ui.md の受け入れ条件。
@@ -35,11 +35,12 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。2026-12-22 に F4
 0-2. **VFX を entity ごとに変える（実装済み、試用待ち、2026-12-23）** 同じ effect を複数の entity に置き、色・位置・Throttle を entity ごとに保存できる。`free-particles` も同じ（Stage 3 では entity ごとに粒子を持ち、stage 1 の表示は Engine のまま）。計画と決定ログ: plans/completed/vfx-entity-instances.md、plans/completed/free-particles-unify.md。stage4 に merge 済み、未 push。
    - 試し方（ユーザー）: Hierarchy で Particles を複製 → Inspector の Transform で離す → Particles の `out slow` の色を変える → Throttle を上げる → View > Stage 3 camera view。
    - 決定（ユーザー 2026-12-23）と続きの実装: 複製しても `spawn seed` は変えない、動作中の seed の変更で粒子を置き直さない。色は色見本つきの 1 行、上書きした行は左端の棒と輪の点（VO1）。MIDI パネルで slot ごとに param を選び、`project.json` の `settings.midi.targets` に保存する（VM1）。plans/completed/vfx-instances-followup.md。その後 RX1（外部編集の見落とし、書き出しのシェーダー待ち）と vernia-ui 0.4.0 も入れ、`harness check --full` は da127479 で pass=25 fail=0。
+   - MIDI も試す: MIDI パネル → 空いている Slot の「unbound」ボタン → 複製した entity の Throttle を選ぶ → つまみを動かす。テストは仮想の MIDI 入力だけで、実機の MIDI では未確認。
    - 負荷（FU3 の前 → 後、1M 粒子 + 3 レーン、1080p）: 約 75 fps → 約 104 fps。2 つ置いたときは未計測。詳細は tech-debt の「Free particles as lanes: frame cost」。
 0a. **F5 の実機の手順（ユーザー）** F5-0（実機の spike）と F5-9b（実機の遅延: 撮影中 p50 35 / p95 60 ms、止めている間 p95 25 ms）。手順: iPhone を USB で接続 → 出力ウィンドウ（Stage 3）を開く → `render-riff/remote` を有効（`modules.set` か project.json の `settings.modules`）→ 左のドックの Remote タブ → iPhone でリモートを開き、撮影中と停止中に 1 分ずつ操作。画面の Latency は直前 1 回だけなので、p50 / p95 は統括が `remote.get` の `latencyMs` を 100 ms ごとに集めて出す。測った値は plans/active/f5-iphone-control.md の進捗に書く。済めば F5 の計画を completed/ へ。
-0b. **push の判断（ユーザー）** stage4 は未 push。指示があれば push の関門（leak-audit）を通して push する。
-0c. **残りの負債** docs/tech-debt.md の 2026-12-22 の項目: メニューからの書き出しの短い隙間、VFX のドラッグ中に別クライアントが同じ param を変えたとき、G2c の 1M 粒子 +5% の未証明、export の compile 待ちの poll。
-0. **デザインガイドライン / DG6（このブランチ、完了）** ユーザーが desktop を触って 18 px の見た目と操作を確かめる（`RENDER_RIFF_BACKGROUND=0 npm run dev`）。ui-lab の Guidelines ページの下の方と 240 px の列はまだ目視していない。後に回すもの（vernia-ui 0.4.0 の部品、18 px で窮屈な所）は plans/completed/dg6-vernia-kit.md の進捗の末尾。ブランチの push / main へのマージは指示待ち。
+0b. **push の判断（ユーザー）** stage4 は未 push。push の前に pre-push の関門（harness 2.15.0）を動かす: 今の `.githooks/pre-push` は leak-audit を呼ぶだけで、leak-audit が無い PC では警告だけ出して通す。`.githooks/pre-push` を消して `bash .harness/bin/harness install` で入口を作り直し、commit する（CHANGELOG 2.15.0 の手順 2。未実施）。続けて未登録の固有名詞の候補をユーザーに見せ、判断を受けてから `bash .harness/scripts/pre-push.sh --reviewed` で記録を付ける。既に公開した履歴の検査（手順 4）も 2.15.0 の後はまだしていない。
+0c. **残りの負債** docs/tech-debt.md の 2026-12-22 の項目: メニューからの書き出しの短い隙間、VFX のドラッグ中に別クライアントが同じ param を変えたとき、G2c の 1M 粒子 +5% の未証明。2026-12-23 の項目: free-particles を 2 つ置いたときの負荷は未計測、sdf.spec A5 が全検査で 1 回だけ基準を下回った。
+0. **デザインガイドライン / DG6（完了、目視待ち）** ユーザーが desktop を触って 18 px の見た目と操作を確かめる（`RENDER_RIFF_BACKGROUND=0 npm run dev`）。ui-lab の Guidelines ページの下の方と 240 px の列はまだ目視していない。後に回すもの（vernia-ui の Tooltip などの部品、18 px で窮屈な所）は plans/completed/dg6-vernia-kit.md の進捗の末尾。
 1. **slice C の試用（ユーザー、2026-12-20 開始）と次の slice の計画** 指摘（plans/active/f2-timeline.md の決定ログ 2026-12-20）: (1) Cmd+C / Cmd+V の clip の貼り付けが「select a track row first」で断られる → CP1 で直した（コピー元の track に貼る、断る文は「click a track row ... then paste」。未 push）。(2) keyframe のコピペがほしい → 次の slice に入れる（ユーザー了承）。(3) f1-demo の開き方 → Project パネルでダブルクリックか、パレットの Open Scene。その後の KC（key のコピー / 貼り付け / Duplicate）、EE（独自 easing の編集）、LS（clip のループ / 速度）は 2026-12-22 までに済み（backlog-sweep.md の表）。残りはアプリでの試用（ユーザー）。
    - 後回し（0029 / 0032 / 0033 / 0035 / 計画の "D (later)"）: Normalize、clip の入れ子、重み付き tangent、clip の blending、entity なしで param の key を打つ、Project パネルの rename と参照の書き換え。
    - 次の slice の実装役は 60 turn 前後に分け、指示に「Entry points」を書く（決定 0039）。同じ集計（`python3 scripts/agent/transcript-tokens.py <実装役の transcript>`）で CA5〜CA8b（93〜125 turn、2.1〜3.5M）と比べる。
@@ -49,6 +50,8 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。2026-12-22 に F4
 5. 後で決める: 見た目の調整（Storybook は入れず、0017 の design reference page + `vj-tokens.css`）、拡張の付け外し（F5 と一緒に設計）。native wgpu は別セッションで扱う。
 
 ## 未確定事項（人間の判断待ち）
+
+- VFX の数値の行で、ダブルクリック / Backspace / Delete で effect の値に戻す操作を入れるか（vernia-ui 0.4.0 の NumberField の `defaultValue` を使う。2026-12-23 に提案、返事待ち）。
 
 - `git branch -D` と `git reset --hard` は deny から ask に変わった（agent-harness 2.14.0、issue #27、2026-12-20）。実行のたびに確認のダイアログが出る。
 

@@ -260,6 +260,9 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 ## 2026-12-23 sdf.spec "T416 A5" early-out gain below its limit once
 - `apps/desktop/e2e/sdf.spec.ts` "T416 A5": the early-out gain was 4.33 (limit 5) once in the full run of f020b2c on 2026-12-23 at load about 25; it passed alone at load 20. The test compares GPU pass times. The cause was not established.
 
+## 2026-12-23 Saving Look / Modules / Rename drops unknown keys of project.json
+- `main/project-look.ts`, `main/project-modules.ts` and the Rename write in `main/project-function-files.ts` write the parsed project back through `serializeProjectFile`, so a key outside `settings` that this build does not know is lost. The MIDI targets write keeps them (`updateProjectSettings`, VM1). Fix: move the three writes to a raw-preserving update like it.
+
 ## 2026-12-23 VFX lane sync runs for the whole scene every frame while a script or the timeline writes it (FR1)
 - The gate is the scene's revision (`followScene`, `apps/desktop/src/renderer/src/stage3/stage3-runtime.ts`), and a script or timeline that writes any field raises it every frame: then the instance scan (`sceneVfxInstances`) and the world matrices of ALL entities of both layers (`laneWorldMatrices`, `stage3/vfx/lane-transforms.ts`) are computed again, so the cost grows with the entity count, not the lane count. Not measured. If it shows with some hundreds of entities: compute the matrices of the lane entities and their parents only.
 

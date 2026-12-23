@@ -305,3 +305,7 @@ G3-8's e2e failed about 1 run in 4: a panel Mod+Z did nothing because the effect
 - Symptom: `failure.spec.ts` "device lost with the stage-3 view open" failed only in full / task checks: 30 s after the Stage 3 toggle the views were still `["stage1"]`. Load was suspected first (slow lane rebuild), wrongly: the failing line was before the device loss.
 - Cause: `dyn-res.spec.ts` opened the view with the toggle key and never closed it. Specs on the `hook` fixture share one app, so the next toggle closed the view.
 - Fix / if it recurs: read the failing line first, then list the specs that ran before it in the same worker and run that pair (`E2E_ONLY_SPECS=1 bash apps/desktop/e2e/run-check.sh e2e/<before>.spec.ts e2e/<failed>.spec.ts`). A spec on the shared `hook` that toggles a view puts it back at the end.
+
+## 2026-12-23 `.harness/state/stages.json` was left with a second, cut-off tail after a harness write
+- Symptom: `stages.json` no longer parsed: valid JSON followed by a leftover piece of older text. Seen once while task start / done and hand edits followed each other; the cause was not established.
+- If it recurs: run `python3 -m json.tool .harness/state/stages.json > /dev/null` after `wt-new.sh` / `wt-merge.sh`. Copy the broken file away first, then cut the text after the end of the first JSON value.
