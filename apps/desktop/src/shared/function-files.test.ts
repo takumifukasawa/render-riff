@@ -21,6 +21,7 @@ describe('function file map (PB07, Q130)', () => {
         'post.grade': 'post/grade.txt', // not a shader
         'scene.surface': 7,
         'sdf.ball': 'sdf/ball.glsl', // an SDF map's file is its identity
+        'material.a': 'materials/a.glsl', // so is a material's
         'bad id!': 'post/x.glsl',
       }),
     ).toEqual({ 'vfx.pointcloud.update': 'vfx-pointcloud/mine.glsl' });

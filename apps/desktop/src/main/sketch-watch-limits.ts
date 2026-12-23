@@ -3,11 +3,14 @@
  * watcher + listener, and a hostile / buggy renderer could otherwise open them without bound.
  * Pure (no electron import) so it is unit-testable.
  */
+import { MATERIALS_DIR } from '@render-riff/scene';
 import { SKETCH_FILE } from './sketch-files';
 
 const EFFECT_FILE_SUFFIX = '.vfx.json';
 /** The project's effect folder (packages/vfx `VFX_EFFECTS_DIR`). */
 const VFX_DIR = 'vfx';
+/** Folders whose files count toward the per-renderer cap only. */
+const UNCAPPED_DIRS: ReadonlySet<string> = new Set([VFX_DIR, MATERIALS_DIR]);
 
 /** Max distinct watched (name, file) pairs per renderer. */
 export const MAX_WATCHED_PAIRS_PER_RENDERER = 64;
@@ -38,9 +41,10 @@ export function checkWatchLimits(self: WatchLimits, name: string, file: string):
   // G1c: effect files (`vfx/<id>.vfx.json`) count toward the per-renderer cap only: a project may
   // hold more effects than a sketch holds editable functions
   // G2a: so do the custom module files next to them (`vfx/<name>.glsl`)
+  // M2b: and the material files with their shaders (`materials/`: up to 17 + 17, the renderer's caps)
   if (
     !file.endsWith(EFFECT_FILE_SUFFIX) &&
-    name !== VFX_DIR &&
+    !UNCAPPED_DIRS.has(name) &&
     (self.perSketch.get(name) ?? 0) >= MAX_FILES_PER_SKETCH
   )
     throw new Error(`sketch ${name}: too many files (max ${MAX_FILES_PER_SKETCH})`);

@@ -1,0 +1,473 @@
+/**
+ * File-backed pipeline slots of the output window: one user pipeline per GLSL file the scene uses.
+ * Two families run on it: the SDF maps (sdf-maps.ts, T416) and the material shaders
+ * (material-files.ts, M2b). What differs between them is data (`FileSlotFamily`).
+ *
+ * A slot is a `UserFragment` (render-graph user-fragment.ts) behind its own apply controller, so
+ * every file has its own revisions, GLSL-line diagnostics and last good pipeline: a failing edit
+ * of one file keeps that file's last good pipeline and never touches another file's objects.
+ *
+ * `syncFileSlots(files)` (on a scene change) creates the slots of new files; once the start restore
+ * is done (`ready`), a file nobody applied yet (no saved last-good source, no editor apply) is
+ * loaded through the sketch files API and applied. `swapFileSlots` runs at every host frame
+ * boundary.
+ * R411 (review 4b A3 / F4): at most `limit` slots; a file over it gets one error diagnostic on its
+ * function id and no slot. An auto-load that could not read the file (diagnostic on the id), or
+ * whose apply failed for a reason other than the code (the device was lost / recovering, the
+ * compiler host was down), waits and is tried again at a frame boundary after a backoff (once the
+ * device is back), not on every scene change. A compile failure or a pipeline error on a live
+ * device is the code's: it waits for the user's edit.
+ * Plain data + functions.
+ */
+import { createUserFragment, type UserFragment } from '@render-riff/render-graph/standard';
+import type { CompileRequest, CompileResponse } from '../../../shared/compiler-protocol';
+import type { SketchApi } from '../../../shared/preload-api';
+import type { EditorDiagnostic } from '../editor/diagnostics';
+import {
+  createApplyController,
+  type ApplyController,
+  type ApplyOutcome,
+} from '../live/apply-controller';
+
+/** What a family of file-backed slots is. */
+export type FileSlotFamily = {
+  /** Console tag and pipeline label. */
+  readonly tag: string;
+  readonly label: string;
+  /** The project folder of the files. */
+  readonly folder: string;
+  readonly limit: number;
+  readonly isFile: (file: string) => boolean;
+  /** Function id of a file, and the file of a function id (null = another family's). */
+  readonly idOf: (file: string) => string;
+  readonly fileOf: (id: string) => string | null;
+  /** Compile fragment id (selects the template). */
+  readonly fragmentIdOf: (file: string) => string;
+  /** Path shown in diagnostics. */
+  readonly displayPath: (file: string) => string;
+  readonly overLimitMessage: (file: string) => string;
+  readonly build: (device: GPUDevice, fragment: GPUShaderModule) => Promise<GPURenderPipeline>;
+  /**
+   * A missing file is created with this text. Null: it is reported once and read again only when it
+   * is referenced anew or `retryMissingFileSlot` asks (nothing polls for it).
+   */
+  readonly fallback: string | null;
+  /**
+   * The file on disk is read even when a saved source was restored, and wins over it (the restored
+   * text stays when the file's fails). False: a saved source wins, the file is not read.
+   */
+  readonly fileFirst: boolean;
+  /**
+   * When every slot is taken, one that no referenced file uses is given up for a new file, and the
+   * over-limit diagnostic of a file goes when the scene stops using it.
+   */
+  readonly reuseSlots: boolean;
+};
+
+export type FileSlot = {
+  readonly file: string;
+  readonly id: string;
+  readonly fragment: UserFragment;
+  readonly controller: ApplyController;
+  /**
+   * `idle`: not loaded yet; `loading`: an auto-load is in flight; `done`: applied, or an apply /
+   * a saved source owns it, or its code failed (the user's edit comes next); `wait`: the
+   * auto-load failed for a reason that is not the code (retried after `retryAt`, R411);
+   * `missing`: no such file (`fallback: null` only).
+   */
+  state: 'idle' | 'loading' | 'done' | 'wait' | 'missing';
+  retryAt: number;
+  /** The wait is for the GPU device (a failed apply), not for the file (a failed read). */
+  needsDevice: boolean;
+  failures: number;
+  /** Bumped by every load / outside change / apply: an older one in flight stops. */
+  job: number;
+  /** A load of the file was started (`fileFirst`). */
+  asked: boolean;
+  /** The file changed outside the app: its text runs whatever `hasSource` says. */
+  changed: boolean;
+};
+
+/** First retry delay of a waiting auto-load (doubles per failure, up to the max). */
+export const FILE_SLOT_RETRY_MS = 1000;
+export const FILE_SLOT_RETRY_MAX_MS = 30_000;
+
+export interface FileSlotsDeps {
+  device: () => GPUDevice | null;
+  acquire: () => Promise<GPUDevice>;
+  compile: (req: CompileRequest) => Promise<CompileResponse>;
+  onDiagnostics: (id: string, list: readonly EditorDiagnostic[]) => void;
+  /** Sketch files (output side); absent = files are never auto-loaded. */
+  sketch?: SketchApi;
+  /** The start restore (auto-loads wait for it, so a saved source wins). */
+  ready: () => Promise<void>;
+  /** A source for `id` is live or being restored / applied (skip the auto-load). */
+  hasSource: (id: string) => boolean;
+  /** `fileFirst`: the text `id` runs now (a file with the same text is not applied again). */
+  appliedText?: (id: string) => string | undefined;
+  /** An auto-load applied `text` (the service records it for last-good). */
+  onAutoApplied?: (id: string, text: string) => void;
+  /** `reuseSlots`: the slot of `id` was given up (the service forgets its source). */
+  onReleased?: (id: string) => void;
+  /**
+   * R413 (R411 residual): wraps an auto-load's apply; the service puts the crash-loop marker (and
+   * the text) on disk before `run` and clears it after a run of good frames. Absent = plain run.
+   */
+  guardAutoApply?: (
+    id: string,
+    text: string,
+    run: () => Promise<ApplyOutcome['status']>,
+  ) => Promise<ApplyOutcome['status']>;
+  now?: () => number;
+}
+
+export type FileSlots = {
+  readonly family: FileSlotFamily;
+  readonly d: FileSlotsDeps;
+  readonly slots: Map<string, FileSlot>;
+  /** Auto-loads that failed to read the file (warned once per file). */
+  readonly loadErrors: Map<string, string>;
+  /** Files the scene references over the limit (no slot; reported once each). */
+  readonly overLimit: Set<string>;
+  /** The files of the last `sync` (only those are retried). */
+  referenced: ReadonlySet<string>;
+  /** Pipelines handed to the GPU to build since the start. */
+  builds: number;
+  disposed: boolean;
+};
+
+export function createFileSlots(family: FileSlotFamily, d: FileSlotsDeps): FileSlots {
+  return {
+    family,
+    d,
+    slots: new Map(),
+    loadErrors: new Map(),
+    overLimit: new Set(),
+    referenced: new Set(),
+    builds: 0,
+    disposed: false,
+  };
+}
+
+const hostDiagnostic = (self: FileSlots, file: string, message: string): EditorDiagnostic[] => [
+  { path: self.family.displayPath(file), stage: 'Host', message, range: null },
+];
+
+/**
+ * The slot of `file` (created on first use). Null for a bad file name, or for a new file while
+ * every slot is taken.
+ */
+export function fileSlot(self: FileSlots, file: string): FileSlot | null {
+  const { family, d } = self;
+  if (!family.isFile(file)) return null;
+  let s = self.slots.get(file);
+  if (s) return s;
+  if (self.slots.size >= family.limit && !freeUnusedSlot(self)) return null;
+  const id = family.idOf(file);
+  const fragment = createUserFragment({
+    label: `${family.label} ${file}`,
+    device: d.device,
+    acquire: d.acquire,
+    build: (device, module) => {
+      self.builds++;
+      return family.build(device, module);
+    },
+  });
+  const controller = createApplyController({
+    compile: d.compile,
+    applyCompute: (wgsl, rev) => fragment.apply(wgsl, rev),
+    supersede: (rev) => fragment.supersede(rev),
+    onDiagnostics: (list) => d.onDiagnostics(id, list),
+    sketchPath: `${family.folder}/${file}`,
+    displayPath: family.displayPath(file),
+    fragmentId: family.fragmentIdOf(file),
+  });
+  s = {
+    file,
+    id,
+    fragment,
+    controller,
+    state: 'idle',
+    retryAt: 0,
+    needsDevice: false,
+    failures: 0,
+    job: 0,
+    asked: false,
+    changed: false,
+  };
+  self.slots.set(file, s);
+  return s;
+}
+
+/** `reuseSlots`: give up one slot no referenced file uses. */
+function freeUnusedSlot(self: FileSlots): boolean {
+  if (!self.family.reuseSlots) return false;
+  for (const s of self.slots.values()) {
+    if (self.referenced.has(s.file) || s.state === 'loading') continue;
+    releaseFileSlot(self, s.file);
+    self.d.onReleased?.(s.id);
+    return true;
+  }
+  return false;
+}
+
+/** Compile + apply `text` to function `id`; undefined = not an id of this family. */
+export function applyFileSlot(
+  self: FileSlots,
+  id: string,
+  text: string,
+): Promise<ApplyOutcome> | undefined {
+  const file = self.family.fileOf(id);
+  if (!file || !self.family.isFile(file)) return undefined;
+  const s = fileSlot(self, file);
+  if (!s) throw new Error(self.family.overLimitMessage(file));
+  s.state = 'done';
+  s.changed = false;
+  s.job++;
+  return s.controller.apply(text);
+}
+
+/**
+ * PB07 (Q131 follow-up): the slot of `file` is no longer needed (the file was renamed away): its
+ * pipeline is disposed and the slot is freed, so a long session of renames never fills the slots
+ * with names nothing uses. An auto-load in flight for it stops (the state leaves `loading`).
+ * False when there was no slot.
+ */
+export function releaseFileSlot(self: FileSlots, file: string): boolean {
+  const s = self.slots.get(file);
+  if (!s) return false;
+  s.state = 'done';
+  s.fragment.dispose();
+  self.slots.delete(file);
+  self.loadErrors.delete(file);
+  self.overLimit.delete(file);
+  if (self.referenced.has(file)) {
+    const next = new Set(self.referenced);
+    next.delete(file);
+    self.referenced = next;
+  }
+  return true;
+}
+
+/** The scene references `files`: create their slots; auto-load the ones nobody applied. */
+export function syncFileSlots(self: FileSlots, files: Iterable<string>): void {
+  const { family, d } = self;
+  const referenced = new Set(files);
+  const before = self.referenced;
+  self.referenced = referenced;
+  if (family.reuseSlots)
+    for (const file of [...self.overLimit])
+      if (!referenced.has(file)) {
+        self.overLimit.delete(file);
+        d.onDiagnostics(family.idOf(file), []);
+      }
+  for (const file of referenced) {
+    const s = fileSlot(self, file);
+    if (!s) {
+      if (family.isFile(file) && !self.overLimit.has(file)) {
+        self.overLimit.add(file);
+        const message = family.overLimitMessage(file);
+        console.warn(`[${family.tag}] ${message}`);
+        d.onDiagnostics(family.idOf(file), hostDiagnostic(self, file, message));
+      }
+      continue;
+    }
+    self.overLimit.delete(file);
+    if (s.state === 'missing' && !before.has(file)) s.state = 'idle';
+    // `fileFirst`: a slot the start restore made has not read its file yet
+    if (s.state === 'idle' || (family.fileFirst && s.state === 'done' && !s.asked))
+      void autoLoad(self, s);
+  }
+}
+
+const now = (self: FileSlots) => (self.d.now ?? Date.now)();
+
+/** The auto-load failed for a reason that is not the code: try again after a backoff. */
+function waitSlot(self: FileSlots, s: FileSlot, needsDevice: boolean): void {
+  s.state = 'wait';
+  s.needsDevice = needsDevice;
+  s.retryAt = now(self) + Math.min(FILE_SLOT_RETRY_MS * 2 ** s.failures, FILE_SLOT_RETRY_MAX_MS);
+  s.failures++;
+}
+
+/** Whether the folder lists no `file` (a listing that fails says nothing: false). */
+async function isMissing(self: FileSlots, file: string): Promise<boolean> {
+  try {
+    return !(await self.d.sketch!.list(self.family.folder)).includes(file);
+  } catch {
+    return false;
+  }
+}
+
+async function autoLoad(self: FileSlots, s: FileSlot): Promise<void> {
+  const { family, d } = self;
+  s.asked = true;
+  s.state = 'loading';
+  const job = ++s.job;
+  const owned = () => !s.changed && d.hasSource(s.id);
+  await d.ready().catch(() => {});
+  // `fileFirst`: the restore applied its saved text meanwhile; the file is still read
+  const restored = family.fileFirst && self.slots.get(s.file) === s && !owned();
+  if (restored && (s.state as FileSlot['state']) === 'done') {
+    s.state = 'loading';
+    s.job = job;
+  }
+  const mine = () => s.state === 'loading' && s.job === job;
+  if (!mine()) return; // an apply came first
+  if (self.disposed || owned() || !d.sketch) {
+    s.state = 'done';
+    return;
+  }
+  let text: string;
+  try {
+    text = await (family.fallback === null
+      ? d.sketch.load(family.folder, s.file)
+      : d.sketch.load(family.folder, s.file, family.fallback));
+  } catch (e) {
+    const missing = family.fallback === null && (await isMissing(self, s.file));
+    const msg = missing ? 'no such file' : e instanceof Error ? e.message : String(e);
+    if (!mine()) return;
+    if (!self.loadErrors.has(s.file)) {
+      const path = family.displayPath(s.file);
+      console.warn(`[${family.tag}] cannot load ${s.file}: ${msg}`);
+      d.onDiagnostics(s.id, hostDiagnostic(self, s.file, `cannot load ${path}: ${msg}`));
+    }
+    self.loadErrors.set(s.file, msg);
+    if (missing) s.state = 'missing';
+    else waitSlot(self, s, false);
+    return;
+  }
+  // an editor apply may have arrived while the file was read: it wins
+  if (!mine()) return;
+  if (self.disposed || owned()) {
+    s.state = 'done';
+    return;
+  }
+  await applyFileText(self, s, text, job);
+}
+
+/** Apply the text of the slot's file (guarded: it runs without anybody having asked for it). */
+async function applyFileText(
+  self: FileSlots,
+  s: FileSlot,
+  text: string,
+  job: number,
+): Promise<void> {
+  const { d } = self;
+  const mine = () => s.state === 'loading' && s.job === job;
+  const unread = self.loadErrors.delete(s.file);
+  if (self.family.fileFirst && s.fragment.revision() !== null && d.appliedText?.(s.id) === text) {
+    s.state = 'done'; // runs already (the restored source)
+    if (unread) d.onDiagnostics(s.id, []);
+    return;
+  }
+  const before = d.device();
+  const run = async (): Promise<ApplyOutcome['status']> => {
+    // an editor apply that arrived while the guard saved: it wins (no older text over it)
+    if (!mine() || self.disposed) return 'stale';
+    try {
+      return (await s.controller.apply(text)).status;
+    } catch {
+      return 'host-error';
+    }
+  };
+  let status: ApplyOutcome['status'];
+  try {
+    status = d.guardAutoApply ? await d.guardAutoApply(s.id, text, run) : await run();
+  } catch {
+    status = 'host-error';
+  }
+  if (!mine()) return;
+  if (status === 'applied') {
+    s.state = 'done';
+    s.failures = 0;
+    d.onAutoApplied?.(s.id, text);
+    return;
+  }
+  // the code's own failure (or a newer apply / teardown owns the slot): no retry
+  const codeFailed =
+    status === 'compile-failed' ||
+    (status === 'gpu-failed' && before !== null && d.device() === before);
+  if (codeFailed || status === 'stale' || status === 'disposed') s.state = 'done';
+  else waitSlot(self, s, true); // device lost / recovering, compiler host down (F4)
+}
+
+/** The file changed outside the app: apply its text. False = no slot uses it. */
+export function changedFileSlot(self: FileSlots, file: string, text: string): boolean {
+  const s = self.slots.get(file);
+  if (!s || self.disposed) return false;
+  s.state = 'loading';
+  s.asked = true;
+  s.changed = true;
+  void applyFileText(self, s, text, ++s.job);
+  return true;
+}
+
+/** Look for a missing file again at the next `sync` (something that names it was read again). */
+export function retryMissingFileSlot(self: FileSlots, file: string): void {
+  const s = self.slots.get(file);
+  if (s?.state === 'missing') s.state = 'idle';
+}
+
+/** Frame boundary: swap staged pipelines in (every slot); start the retries that are due. */
+export function swapFileSlots(self: FileSlots): void {
+  for (const s of self.slots.values()) s.fragment.swap();
+  if (self.disposed) return;
+  let t: number | null = null;
+  for (const s of self.slots.values()) {
+    if (s.state !== 'wait' || !self.referenced.has(s.file)) continue;
+    if (s.needsDevice && self.d.device() === null) continue; // still recovering
+    t ??= now(self);
+    if (t >= s.retryAt) void autoLoad(self, s);
+  }
+}
+
+/**
+ * RX1: the files among `files` (the scene's references now) whose first compile has not ended: not
+ * looked at yet, or being loaded / applied. A file that failed (its code, its read, a retry
+ * waiting) or that has no slot (bad name, over the limit) is not pending.
+ */
+export function pendingFileSlots(self: FileSlots, files: Iterable<string>): string[] {
+  const out: string[] = [];
+  for (const file of new Set(files)) {
+    if (!self.family.isFile(file) || self.overLimit.has(file)) continue;
+    const state = self.slots.get(file)?.state ?? 'idle';
+    if (state === 'idle' || state === 'loading') out.push(file);
+  }
+  return out;
+}
+
+/** The last good pipeline of `file` on `device` (null = not compiled yet). */
+export function pipelineFileSlot(
+  self: FileSlots,
+  file: string,
+  device: GPUDevice,
+): GPURenderPipeline | null {
+  return self.slots.get(file)?.fragment.current(device) ?? null;
+}
+
+export interface FileSlotsStats {
+  files: { file: string; id: string; revision: number | null; state: FileSlot['state'] }[];
+  loadErrors: Record<string, string>;
+  /** Referenced files over the limit (not loaded). */
+  overLimit: string[];
+}
+
+export function statsFileSlots(self: FileSlots): FileSlotsStats {
+  return {
+    files: [...self.slots.values()].map((s) => ({
+      file: s.file,
+      id: s.id,
+      revision: s.fragment.revision(),
+      state: s.state,
+    })),
+    loadErrors: Object.fromEntries(self.loadErrors),
+    overLimit: [...self.overLimit],
+  };
+}
+
+export function disposeFileSlots(self: FileSlots): void {
+  self.disposed = true;
+  for (const s of self.slots.values()) s.fragment.dispose();
+  self.slots.clear();
+}

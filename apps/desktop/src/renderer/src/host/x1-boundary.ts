@@ -54,6 +54,8 @@ export const RENDERER_PATHS = [
     'graph-describe',
     'user-passes',
     'sdf-maps',
+    'file-slots',
+    'material-files',
     'gbuffer-probe',
     'graph-test-hook',
     'dyn-res-probe',

@@ -67,3 +67,31 @@ describe('custom VFX module files vs the per-sketch cap (G2a)', () => {
     expect(() => addWatchLimits(w, 'x', 'one-more.glsl')).toThrow(/too many files/);
   });
 });
+
+describe('material files vs the caps (M2b)', () => {
+  it('17 .material.json + 17 .glsl of materials/ are watched; the other folders keep their caps', () => {
+    const w = createWatchLimits();
+    for (let i = 0; i < 17; i++) {
+      expect(isWatchedSketchFile(`m${i}.material.json`)).toBe(true);
+      addWatchLimits(w, 'materials', `m${i}.material.json`);
+      addWatchLimits(w, 'materials', `m${i}.glsl`);
+    }
+    for (let i = 0; i < MAX_SDF_MAP_FILES; i++) addWatchLimits(w, 'sdf', `m${i}.glsl`);
+    expect(w.pairs.size).toBe(34 + MAX_SDF_MAP_FILES);
+    expect(() => addWatchLimits(w, 'sdf', 'extra.glsl')).toThrow(/too many files/);
+  });
+
+  it('when the pairs run out a material file is refused and the existing watches stay', () => {
+    const w = createWatchLimits();
+    for (let i = 0; i < MAX_SDF_MAP_FILES; i++) addWatchLimits(w, 'sdf', `m${i}.glsl`);
+    for (let i = MAX_SDF_MAP_FILES; i < MAX_WATCHED_PAIRS_PER_RENDERER; i++)
+      addWatchLimits(w, 'vfx', `m${i}.glsl`);
+    const before = [...w.pairs];
+    expect(() => checkWatchLimits(w, 'materials', 'a.material.json')).toThrow(
+      /too many watched files \(max 64\)/,
+    );
+    expect([...w.pairs]).toEqual(before);
+    // a reload of a file watched already still works
+    expect(addWatchLimits(w, 'sdf', 'm0.glsl')).toBe(false);
+  });
+});

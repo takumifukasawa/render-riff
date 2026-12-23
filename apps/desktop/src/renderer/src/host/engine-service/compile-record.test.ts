@@ -174,6 +174,7 @@ describe('not-applied functions (F6-3)', () => {
     'default/acceleration.glsl': 'applied text',
     'post/grade.glsl': 'edited on disk',
     'sdf/ball.glsl': 'ball',
+    'materials/a.glsl': 'a',
     'vfx/lift.glsl': 'lift',
   };
   const read = async (sketch: string, file: string) => {
@@ -187,6 +188,7 @@ describe('not-applied functions (F6-3)', () => {
       ['free-particles.acceleration', 'applied text'],
       ['post.grade', 'applied in the output only'],
       ['sdf.ball', 'ball'],
+      ['material.a', 'a'],
       ['vfxModule.lift', 'lift'],
       ['scene.surface', 'never saved'],
     ]);

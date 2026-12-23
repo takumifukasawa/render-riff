@@ -1,0 +1,441 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { MaterialDeclaration } from '@render-riff/scene';
+import type { CompileResult } from '@render-riff/shader-compiler-wasm/types';
+import type { CompileRequest, CompileResponse } from '../../../shared/compiler-protocol';
+import type { SketchApi } from '../../../shared/preload-api';
+import type { EditorDiagnostic } from '../editor/diagnostics';
+import {
+  applyMaterial,
+  changedMaterialFile,
+  createMaterials,
+  frameMaterials,
+  materialFunctionsOf,
+  MAX_MATERIAL_SLOTS,
+  pendingMaterials,
+  statsMaterials,
+  syncMaterials,
+} from './material-files';
+
+const DECLARED = /params: (\w+)=([\d.]+)/;
+
+/** A compiler: `broken` fails at that word; `params: name=default` declares one float. */
+function compileFake(req: CompileRequest): CompileResponse {
+  const at = req.code.indexOf('broken');
+  const p = DECLARED.exec(req.code);
+  const material: MaterialDeclaration = {
+    doc: null,
+    params: p
+      ? [
+          {
+            name: p[1]!,
+            type: 'float',
+            default: [Number(p[2])],
+            min: 0,
+            max: 10,
+            unit: null,
+            doc: '',
+            offset: 0,
+            size: 1,
+          },
+        ]
+      : [],
+  };
+  return {
+    sketchPath: req.sketchPath,
+    fragmentId: req.fragmentId,
+    revision: req.revision,
+    result: {
+      ok: at < 0,
+      wgsl: at < 0 ? '/* wgsl */' : null,
+      map: [],
+      diagnostics:
+        at < 0
+          ? []
+          : [
+              {
+                stage: 'parse',
+                message: 'nope',
+                location: { fragmentId: req.fragmentId, utf16: { start: at, end: at + 6 } },
+              },
+            ],
+      assembledGlsl: '',
+      fragments: [],
+      ...(at < 0 ? { material } : {}),
+    } as unknown as CompileResult,
+    hostError: null,
+    timing: { convertMs: 0, utilityRoundTripMs: 0, ipcRoundTripMs: 0 },
+    wasmLoads: 1,
+  };
+}
+
+vi.stubGlobal('GPUBufferUsage', { VERTEX: 32, COPY_DST: 8, UNIFORM: 64, STORAGE: 128 });
+
+const fakeDevice = () =>
+  ({
+    pushErrorScope: () => {},
+    popErrorScope: async () => null,
+    createShaderModule: () => ({ getCompilationInfo: async () => ({ messages: [] }) }),
+    createBindGroupLayout: () => ({}),
+    createPipelineLayout: () => ({}),
+    createRenderPipelineAsync: async () => ({}),
+  }) as unknown as GPUDevice;
+
+const json = (id: string, rest: Record<string, unknown> = {}) =>
+  JSON.stringify({ version: 1, id, ...rest });
+
+function setup(files: Record<string, string>, o: { restored?: Record<string, string> } = {}) {
+  const disk = new Map(Object.entries(files));
+  const gpu = { device: fakeDevice() as GPUDevice | null };
+  const compiled: CompileRequest[] = [];
+  const loads: string[] = [];
+  const diags = new Map<string, readonly EditorDiagnostic[]>();
+  const log: [string, string][] = [];
+  const applied = new Map(Object.entries(o.restored ?? {}));
+  const user = new Set<string>();
+  let clock = 0;
+  let restored!: () => void;
+  const ready = new Promise<void>((r) => (restored = r));
+  if (!o.restored) restored();
+  const sketch: SketchApi = {
+    list: async () => [...disk.keys()].sort(),
+    load: async (_dir, file) => {
+      loads.push(file!);
+      const t = disk.get(file!);
+      if (t === undefined) throw new Error('ENOENT');
+      return t;
+    },
+    functionFiles: async () => ({}),
+    save: async () => {},
+    onExternalChange: () => () => {},
+  };
+  const m = createMaterials({
+    device: () => gpu.device,
+    acquire: async () => gpu.device!,
+    compile: async (req) => {
+      compiled.push(req);
+      return compileFake(req);
+    },
+    onDiagnostics: (id, list) => {
+      diags.set(id, list);
+      for (const x of list) log.push([id, x.message]);
+    },
+    sketch,
+    ready: () => ready,
+    hasSource: (id) => user.has(id),
+    appliedText: (id) => applied.get(id),
+    onAutoApplied: (id, text) => void applied.set(id, text),
+    onReleased: (id) => void applied.delete(id),
+    now: () => clock,
+  });
+  /** Frames until nothing is in flight. */
+  const settle = async () => {
+    for (let i = 0; i < 12; i++) {
+      frameMaterials(m);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  };
+  return {
+    m,
+    disk,
+    gpu,
+    compiled,
+    loads,
+    diags,
+    log,
+    applied,
+    user,
+    settle,
+    restored,
+    advance: (ms: number) => void (clock += ms),
+    of: (id: string) => m.source.of(id),
+    change: (file: string, text: string) => {
+      disk.set(file, text);
+      return changedMaterialFile(m, file, text);
+    },
+    messages: (id: string) => (diags.get(id) ?? []).map((x) => x.message),
+  };
+}
+
+const STRIPES = '// params: width=0.5';
+
+describe('material files (M2b)', () => {
+  it('materials that name one GLSL file share a pipeline; no shader = none', async () => {
+    const t = setup({
+      'a.material.json': json('a', { shader: 's.glsl', values: { width: 2 } }),
+      'b.material.json': json('b', { shader: 's.glsl' }),
+      'plain.material.json': json('plain', { values: { roughness: 0.1 } }),
+      's.glsl': STRIPES,
+    });
+    const ids = ['a', 'b', 'plain'];
+    expect(pendingMaterials(t.m, ids)).toHaveLength(3);
+    syncMaterials(t.m, ids);
+    await t.settle();
+    expect(pendingMaterials(t.m, ids)).toEqual([]);
+    expect(statsMaterials(t.m)).toMatchObject({
+      builds: 1,
+      files: [{ id: 'material.s', state: 'done', revision: 1 }],
+    });
+    expect(t.compiled.map((c) => [c.sketchPath, c.fragmentId])).toEqual([
+      ['materials/s.glsl', 'material.s'],
+    ]);
+    expect(t.of('a').values?.user?.get('width')).toBe(2);
+    expect(t.of('b').values?.user?.get('width')).toBe(0.5);
+    expect(t.of('plain')).toEqual({
+      shader: null,
+      values: { roughness: 0.1 },
+      declaration: undefined,
+    });
+    expect(t.m.source.pipeline('s.glsl', t.gpu.device!)).not.toBeNull();
+    expect(materialFunctionsOf(t.m, ids)).toEqual(['material.s']);
+    expect(t.log).toEqual([]);
+  });
+
+  it('a missing default is silent; another missing file is reported once, and found when used anew', async () => {
+    const t = setup({});
+    syncMaterials(t.m, ['default', 'gone']);
+    await t.settle();
+    syncMaterials(t.m, ['default', 'gone']);
+    await t.settle();
+    expect(t.log).toEqual([
+      ['materials/gone.material.json', 'no such file: the built-in look is used'],
+    ]);
+    expect(t.of('default')).toEqual({ shader: null, values: null, declaration: undefined });
+    expect(t.of('gone').values).toBeNull();
+    expect(t.loads).toEqual([]);
+    t.disk.set('gone.material.json', json('gone', { values: { metallic: 1 } }));
+    syncMaterials(t.m, []);
+    t.advance(5000);
+    syncMaterials(t.m, ['gone']);
+    await t.settle();
+    expect(t.of('gone').values).toEqual({ metallic: 1 });
+    expect(t.messages('materials/gone.material.json')).toEqual([]);
+  });
+
+  it('a value edit moves the revision and builds no pipeline; nothing changed = the same revision', async () => {
+    const t = setup({
+      'a.material.json': json('a', { shader: 's.glsl', values: { width: 1 } }),
+      's.glsl': STRIPES,
+    });
+    syncMaterials(t.m, ['a']);
+    await t.settle();
+    const before = t.m.source.revision();
+    syncMaterials(t.m, ['a']); // a scene edit that changes no material
+    await t.settle();
+    expect(t.m.source.revision()).toBe(before);
+    expect(t.change('a.material.json', json('a', { shader: 's.glsl', values: { width: 3 } }))).toBe(
+      true,
+    );
+    await t.settle();
+    expect(t.m.source.revision()).toBeGreaterThan(before);
+    expect(t.of('a').values?.user?.get('width')).toBe(3);
+    expect(statsMaterials(t.m).builds).toBe(1);
+  });
+
+  it('a file that stops parsing keeps the last good version; its problem goes with the fix', async () => {
+    const t = setup({ 'a.material.json': json('a', { values: { roughness: 0.2 } }) });
+    syncMaterials(t.m, ['a']);
+    await t.settle();
+    t.change('a.material.json', '{');
+    await t.settle();
+    expect(t.of('a').values).toEqual({ roughness: 0.2 });
+    expect(t.log).toHaveLength(1);
+    expect(t.log[0]![1]).toMatch(/^not JSON/);
+    t.change('a.material.json', json('a', { values: { roughness: 0.3 } }));
+    await t.settle();
+    expect(t.of('a').values).toEqual({ roughness: 0.3 });
+    expect(t.messages('materials/a.material.json')).toEqual([]);
+  });
+
+  it('values the shader does not take are reported once it is known, by name', async () => {
+    const t = setup({
+      'a.material.json': json('a', { shader: 's.glsl', values: { width: 99, nope: 1 } }),
+      's.glsl': STRIPES,
+    });
+    syncMaterials(t.m, ['a']);
+    await t.settle();
+    expect(t.messages('materials/a.material.json')).toEqual([
+      'values.width: out of range [0, 10] (this value is ignored)',
+      'values.nope: the material has no such param (this value is ignored)',
+    ]);
+    expect(t.of('a').values?.user?.get('width')).toBe(0.5);
+  });
+
+  it('a GLSL edit that does not compile keeps pipeline and params; the message has the line', async () => {
+    const t = setup({ 'a.material.json': json('a', { shader: 's.glsl' }), 's.glsl': STRIPES });
+    syncMaterials(t.m, ['a']);
+    await t.settle();
+    const pipeline = t.m.source.pipeline('s.glsl', t.gpu.device!);
+    t.change('s.glsl', '// params: other=1\n\nbroken');
+    await t.settle();
+    expect(t.m.source.pipeline('s.glsl', t.gpu.device!)).toBe(pipeline);
+    expect(t.of('a').values?.user?.has('width')).toBe(true);
+    expect(t.diags.get('material.s')).toEqual([
+      expect.objectContaining({ path: 'materials/s.glsl', message: 'line 3: nope', range: null }),
+    ]);
+    // the fix: the new declaration comes with the new pipeline
+    t.change('s.glsl', '// params: other=1');
+    await t.settle();
+    expect(t.of('a').values?.user?.get('other')).toBe(1);
+    expect(t.of('a').values?.user?.has('width')).toBe(false);
+    expect(t.messages('material.s')).toEqual([]);
+    expect(t.applied.get('material.s')).toBe('// params: other=1');
+  });
+
+  it('a material switched to a shader that does not compile keeps the one it had', async () => {
+    const t = setup({
+      'a.material.json': json('a', { shader: 's.glsl', values: { width: 1 } }),
+      's.glsl': STRIPES,
+      'bad.glsl': 'broken',
+    });
+    syncMaterials(t.m, ['a']);
+    await t.settle();
+    t.change('a.material.json', json('a', { shader: 'bad.glsl', values: { roughness: 1 } }));
+    await t.settle();
+    expect(t.of('a')).toMatchObject({ shader: 's.glsl' });
+    expect(t.of('a').values?.user?.get('width')).toBe(1);
+    expect(t.messages('material.bad')).toEqual(['line 1: nope']);
+    t.change('bad.glsl', 'ok now');
+    await t.settle();
+    expect(t.of('a')).toMatchObject({ shader: 'bad.glsl', values: { roughness: 1 } });
+  });
+
+  it('a missing GLSL file is reported once and read again when a material names it anew', async () => {
+    const t = setup({ 'a.material.json': json('a', { shader: 's.glsl' }) });
+    syncMaterials(t.m, ['a']);
+    await t.settle();
+    t.advance(60_000);
+    await t.settle(); // nothing polls
+    expect(t.loads.filter((f) => f === 's.glsl')).toHaveLength(1);
+    expect(t.messages('material.s')).toEqual(['cannot load materials/s.glsl: no such file']);
+    t.disk.set('s.glsl', STRIPES);
+    t.change('a.material.json', json('a', { shader: 's.glsl', values: { width: 1 } }));
+    await t.settle();
+    expect(t.of('a').values?.user?.get('width')).toBe(1);
+    expect(t.messages('material.s')).toEqual([]);
+  });
+
+  it('the file wins over the restored source, which stays when the file does not compile', async () => {
+    const files = { 'a.material.json': json('a', { shader: 's.glsl' }), 's.glsl': 'broken' };
+    const t = setup(files, { restored: { 'material.s': STRIPES } });
+    syncMaterials(t.m, ['a']);
+    await t.settle();
+    expect(t.compiled).toEqual([]); // waits for the restore
+    const restoring = applyMaterial(t.m, 'material.s', STRIPES);
+    await t.settle();
+    expect((await restoring)?.status).toBe('applied');
+    t.restored();
+    await t.settle();
+    expect(t.compiled.map((c) => c.code)).toEqual([STRIPES, 'broken']);
+    expect(t.of('a').values?.user?.get('width')).toBe(0.5);
+    // the same text on disk: not compiled again
+    const same = setup({ ...files, 's.glsl': STRIPES }, { restored: { 'material.s': STRIPES } });
+    const again = applyMaterial(same.m, 'material.s', STRIPES);
+    await same.settle();
+    await again;
+    same.restored();
+    syncMaterials(same.m, ['a']);
+    await same.settle();
+    expect(same.compiled).toHaveLength(1);
+    expect(same.loads).toContain('s.glsl');
+  });
+
+  it('an apply of the user is not overwritten by the file, an outside edit after it is taken', async () => {
+    const t = setup({ 'a.material.json': json('a', { shader: 's.glsl' }), 's.glsl': STRIPES });
+    t.user.add('material.s');
+    const apply = applyMaterial(t.m, 'material.s', '// params: mine=1');
+    syncMaterials(t.m, ['a']);
+    await t.settle();
+    expect((await apply)?.status).toBe('applied');
+    expect(t.of('a').values?.user?.has('mine')).toBe(true);
+    t.change('s.glsl', '// params: theirs=1');
+    await t.settle();
+    expect(t.of('a').values?.user?.has('theirs')).toBe(true);
+  });
+
+  it('device lost: built-in until the source is applied again, then the material as before', async () => {
+    const t = setup({
+      'a.material.json': json('a', { shader: 's.glsl', values: { width: 2 } }),
+      's.glsl': STRIPES,
+    });
+    syncMaterials(t.m, ['a']);
+    await t.settle();
+    t.gpu.device = null;
+    const next = fakeDevice();
+    expect(t.m.source.pipeline('s.glsl', next)).toBeNull();
+    t.gpu.device = next;
+    void applyMaterial(t.m, 'material.s', t.applied.get('material.s')!); // what the service does
+    await t.settle();
+    expect(t.m.source.pipeline('s.glsl', next)).not.toBeNull();
+    expect(t.of('a').values?.user?.get('width')).toBe(2);
+  });
+
+  it('over the caps: one diagnostic each; slots of unused shaders are given to new ones', async () => {
+    const names = Array.from({ length: MAX_MATERIAL_SLOTS + 1 }, (_, i) => `m${i}`);
+    const files = Object.fromEntries(
+      [...names, 'default'].flatMap((n) => [
+        [`${n}.material.json`, json(n, { shader: `${n}.glsl` })],
+        [`${n}.glsl`, STRIPES],
+      ]),
+    );
+    const t = setup(files);
+    syncMaterials(t.m, [...names, 'default']);
+    await t.settle();
+    syncMaterials(t.m, [...names, 'default']);
+    await t.settle();
+    expect(t.log.map(([id]) => id)).toEqual([
+      'materials/m16.material.json',
+      'materials/m17.material.json',
+    ]);
+    expect(t.of('default').shader).toBe('default.glsl');
+    expect(statsMaterials(t.m).files).toHaveLength(MAX_MATERIAL_SLOTS);
+    // another scene: its two materials get slots, nothing is reported any more
+    syncMaterials(t.m, ['m16', 'm17']);
+    await t.settle();
+    expect(t.of('m17').values?.user?.get('width')).toBe(0.5);
+    expect(t.m.source.pipeline('m17.glsl', t.gpu.device!)).not.toBeNull();
+    expect(t.messages('materials/m17.material.json')).toEqual([]);
+    expect(statsMaterials(t.m).files).toHaveLength(MAX_MATERIAL_SLOTS);
+    expect(t.applied.size).toBe(MAX_MATERIAL_SLOTS);
+  });
+
+  it('with every slot in use, a material that names a new shader gets the slot of its old one', async () => {
+    const names = Array.from({ length: MAX_MATERIAL_SLOTS - 1 }, (_, i) => `m${i}`).concat(
+      'default',
+    );
+    const t = setup({
+      ...Object.fromEntries(
+        names.flatMap((n) => [
+          [`${n}.material.json`, json(n, { shader: `${n}.glsl` })],
+          [`${n}.glsl`, STRIPES],
+        ]),
+      ),
+      'x.glsl': STRIPES,
+    });
+    syncMaterials(t.m, names);
+    await t.settle();
+    t.change('m0.material.json', json('m0', { shader: 'x.glsl' }));
+    await t.settle();
+    expect(t.log).toEqual([]);
+    expect(t.of('m0').shader).toBe('x.glsl');
+    expect(t.m.source.pipeline('x.glsl', t.gpu.device!)).not.toBeNull();
+    expect(t.applied.has('material.m0')).toBe(false);
+  });
+
+  it('a file that cannot be read (the watch cap) is reported by name, and the rest goes on', async () => {
+    const t = setup({
+      'a.material.json': json('a'),
+      'b.material.json': json('b', { values: { metallic: 1 } }),
+    });
+    const load = t.m.d.sketch!.load;
+    t.m.d.sketch!.load = (dir, file) =>
+      file === 'a.material.json'
+        ? Promise.reject(new Error('sketch: too many watched files (max 64)'))
+        : load(dir, file);
+    syncMaterials(t.m, ['a', 'b']);
+    await t.settle();
+    expect(t.log).toEqual([
+      ['materials/a.material.json', 'cannot load: sketch: too many watched files (max 64)'],
+    ]);
+    expect(t.of('b').values).toEqual({ metallic: 1 });
+  });
+});

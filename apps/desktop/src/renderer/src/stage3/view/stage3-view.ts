@@ -167,6 +167,7 @@ import {
 } from './game-tab-view';
 import { gatePass } from '../pipeline/gate-pass';
 import { createMeshPass, type MeshPass } from '../scene/mesh-pass';
+import type { MeshMaterialSource } from '../scene/mesh-material-source';
 import { meshInstanceBounds, syncMeshInstances } from '../scene/mesh-instances';
 import { createShadowParams, shadowSettings, type ShadowParamSet } from '../scene/shadow-params';
 import { createSdfParams, sdfSettings, type SdfParamSet } from '../scene/sdf-params';
@@ -274,6 +275,8 @@ export interface Stage3ViewOptions {
   sceneEffective?: () => EffectiveValues | null;
   /** T414: the applied `surface()` pipeline on a device (null / absent = built-in material). */
   surface?: (device: GPUDevice) => GPURenderPipeline | null;
+  /** M2b: the project's material files (absent = the built-in material for every mesh). */
+  materials?: MeshMaterialSource | undefined;
   /** T414: a light intensity given as `{ param }` (absent / undefined = 1). */
   resolveParam?: (id: string) => number | undefined;
   /** T416: the applied `map(p)` pipeline of an SDF map file (null = not compiled: not drawn). */
@@ -449,6 +452,7 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
     meshPass: createMeshPass({
       scene: () => o.scene?.() ?? null,
       surface: (d) => o.surface?.(d) ?? null,
+      materials: o.materials,
       // panic bypass skips user code: the built-in material draws (decision 0011 #15)
       bypassUser: () => o.host.panic.mode() === 'bypass',
     }),
@@ -631,7 +635,7 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
  */
 function shadowCasterBoundsStage3View(self: Stage3View): ShadowCasterBounds {
   const src = self.o.scene?.() ?? null;
-  syncMeshInstances(self.meshPass.instances, src);
+  syncMeshInstances(self.meshPass.instances, src, self.o.materials);
   syncSdfObjects(self.sdfObjects, src);
   const meshes = meshInstanceBounds(self.meshPass.instances);
   // T416: the SDF objects' proxy boxes cast too (only while they cast and are drawn)

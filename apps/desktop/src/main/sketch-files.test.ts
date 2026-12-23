@@ -187,6 +187,23 @@ describe('SketchFiles', () => {
       expect(await readdir(join(root, 'vfx'))).toEqual(['trails.vfx.json']);
     });
 
+    it('M2b: a material file is listed, loaded and watched; a missing one is not created', async () => {
+      const file = 'stripes.material.json';
+      await expect(loadSketchFiles(files, 'materials', file)).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+      await mkdir(join(root, 'materials'), { recursive: true });
+      await writeFile(join(root, 'materials', file), '{"v": 1}');
+      expect(await listSketchFiles(files, 'materials')).toEqual([file]);
+      expect(await loadSketchFiles(files, 'materials', file)).toBe('{"v": 1}');
+      const got: SketchChange[] = [];
+      const dispose = await watchSketchFiles(files, 'materials', (c) => got.push(c), file);
+      await writeFile(join(root, 'materials', file), '{"v": 2}');
+      await waitFor(() => got.length > 0);
+      expect(got.at(-1)).toEqual({ name: 'materials', file, text: '{"v": 2}' });
+      dispose();
+    });
+
     it('throws ENOENT for a missing non-default file without a fallback', async () => {
       await expect(loadSketchFiles(files, FN, 'update.glsl')).rejects.toMatchObject({
         code: 'ENOENT',

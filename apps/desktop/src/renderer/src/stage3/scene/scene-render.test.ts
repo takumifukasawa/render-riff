@@ -32,6 +32,12 @@ import {
   prepareMeshPass,
   statsMeshPass,
 } from './mesh-pass';
+import {
+  BUILTIN_MATERIAL,
+  type MeshMaterial,
+  type MeshMaterialSource,
+} from './mesh-material-source';
+import { resolveMaterialValues, type MaterialDeclaration } from '@render-riff/scene';
 import { createSceneSystems, syncSceneSystems, type SceneSystemsSource } from './scene-systems';
 import {
   rolePathOf,
@@ -361,9 +367,10 @@ describe('mesh pass on a fake device (SC02)', () => {
     } as unknown as GPUDevice;
     const draws: number[] = [];
     const drawArgs: number[][] = [];
+    const pipelines: unknown[] = [];
     const encoder = {
       beginRenderPass: () => ({
-        setPipeline: () => {},
+        setPipeline: (p: GPURenderPipeline) => void pipelines.push(p),
         setBindGroup: () => {},
         setVertexBuffer: () => {},
         draw: (...a: number[]) => {
@@ -382,7 +389,7 @@ describe('mesh pass on a fake device (SC02)', () => {
       colorFormat: 'rgba16float',
       depthFormat: 'depth32float',
     } as unknown as FrameContext;
-    return { writes, created, draws, drawArgs, encoder, ctx };
+    return { writes, created, draws, drawArgs, pipelines, encoder, ctx };
   };
 
   it('uploads the instances only when the scene revision changes; one instanced draw', () => {
@@ -414,6 +421,8 @@ describe('mesh pass on a fake device (SC02)', () => {
       uploads: 1,
       capacity: 16,
       userSurface: false,
+      draws: 1,
+      pipelines: 1,
     });
     // T414: an applied surface() pipeline draws; the panic bypass falls back to the built-in
     user = {} as GPURenderPipeline;
@@ -469,4 +478,169 @@ describe('mesh pass on a fake device (SC02)', () => {
     expect(f.drawArgs).toEqual(want);
     expect(pass.shadowDraws).toBe(1);
   });
+
+  it('M2b: one draw per shape and shader; the shadow map one per shape; bypass = built-in only', () => {
+    const f = fake();
+    const pipe = { 'a.glsl': { name: 'a' }, 'b.glsl': { name: 'b' } } as Record<string, unknown>;
+    const surface = { name: 'surface' } as unknown as GPURenderPipeline;
+    let bypass = false;
+    const materials = fakeMaterials({
+      a: { shader: 'a.glsl', values: null, declaration: null },
+      a2: { shader: 'a.glsl', values: null, declaration: null },
+      b: { shader: 'b.glsl', values: null, declaration: null },
+      waiting: { shader: 'c.glsl', values: null, declaration: null },
+    });
+    materials.pipeline = (shader) => (pipe[shader] as GPURenderPipeline) ?? null;
+    const src = mirror(
+      scene(
+        withMaterial(cube('1'), 'b'),
+        withMaterial(cube('2'), 'a'),
+        cube('3'),
+        withMaterial(shaped('4', 'sphere'), 'a2'),
+        withMaterial(cube('5'), 'a2'),
+        withMaterial(cube('6'), 'waiting'),
+      ),
+    );
+    const pass = createMeshPass({
+      scene: () => src,
+      surface: () => surface,
+      materials,
+      bypassUser: () => bypass,
+    });
+    const targets = {
+      color: {},
+      depth: {},
+      gbuffer: { albedo: {}, normal: {}, velocity: {} },
+    } as unknown as FrameTargets;
+    prepareMeshPass(pass, f.ctx);
+    encodeMeshPass(pass, f.encoder, targets, f.ctx);
+    const { cube: c, sphere: s } = MESH_SHAPES;
+    expect(f.drawArgs.splice(0)).toEqual([
+      [c.count, 1, c.first, 0],
+      [c.count, 2, c.first, 1],
+      [c.count, 1, c.first, 3],
+      [c.count, 1, c.first, 4],
+      [s.count, 1, s.first, 5],
+    ]);
+    expect(f.pipelines.splice(0)).toEqual([
+      surface, // no shader: the surface() slot until M2c
+      pipe['a.glsl'],
+      pipe['b.glsl'],
+      pass.pipeline, // never compiled: the built-in look
+      pipe['a.glsl'],
+    ]);
+    drawShadowMeshPass(pass, f.encoder, { depth: {}, depthFormat: 'depth32float' } as never, f.ctx);
+    expect(f.drawArgs.splice(0)).toEqual([
+      [c.count, 5, c.first, 0],
+      [s.count, 1, s.first, 5],
+    ]);
+    bypass = true;
+    f.pipelines.length = 0;
+    encodeMeshPass(pass, f.encoder, targets, f.ctx);
+    expect(f.pipelines).toEqual([pass.pipeline]);
+    expect(pass.uploads).toBe(1);
+  });
 });
+
+const withMaterial = (e: Entity, material: string, params?: Record<string, unknown>): Entity =>
+  withRole(
+    e,
+    roleSpec('mesh', e.id === '4' ? 'sphere' : 'cube', { material, ...(params ? { params } : {}) }),
+  );
+
+function fakeMaterials(byId: Record<string, MeshMaterial>) {
+  const self = {
+    rev: 1,
+    byId,
+    revision: () => self.rev,
+    of: (id: string) => self.byId[id] ?? BUILTIN_MATERIAL,
+    pipeline: (() => null) as MeshMaterialSource['pipeline'],
+  };
+  return self;
+}
+
+describe('mesh instances with materials (M2b)', () => {
+  const declaration: MaterialDeclaration = {
+    doc: null,
+    params: [param('width', 'float', [0.5], 0), param('tint', 'vec3', [1, 1, 1], 1)],
+  };
+  const user = (m: ReturnType<typeof createMeshInstances>, i: number) =>
+    Array.from(m.materials.subarray(i * MESH_MATERIAL_FLOATS + 12, i * MESH_MATERIAL_FLOATS + 17));
+
+  it('declared default < the material < the entity, in the record', () => {
+    const m = createMeshInstances();
+    const mats = fakeMaterials({
+      s: {
+        shader: 's.glsl',
+        declaration,
+        values: resolveMaterialValues({ roughness: 0.25, tint: [0, 1, 0] }, declaration),
+      },
+    });
+    const src = mirror(
+      scene(withMaterial(cube('a'), 's'), withMaterial(cube('b'), 's', { width: 2, metallic: 1 })),
+    );
+    expect(syncMeshInstances(m, src, mats)).toBe(true);
+    expect(user(m, 0)).toEqual([0.5, 0, 1, 0, 0]);
+    expect(user(m, 1)).toEqual([2, 0, 1, 0, 0]);
+    expect(Array.from(m.materials.subarray(8, 10))).toEqual([0.25, 0]);
+    expect(
+      Array.from(m.materials.subarray(MESH_MATERIAL_FLOATS + 8, MESH_MATERIAL_FLOATS + 10)),
+    ).toEqual([0.25, 1]);
+  });
+
+  it('packs again on a scene or a material revision only, and a value does not stay behind', () => {
+    const m = createMeshInstances();
+    const values = (width: number) => ({
+      s: { shader: 's.glsl', declaration, values: resolveMaterialValues({ width }, declaration) },
+    });
+    const mats = fakeMaterials(values(1));
+    const src = mirror(scene(withMaterial(cube('a'), 's')));
+    syncMeshInstances(m, src, mats);
+    const { data, materials, draws } = m;
+    for (let i = 0; i < 5; i++) expect(syncMeshInstances(m, src, mats)).toBe(false);
+    expect([m.data, m.materials, m.draws]).toEqual([data, materials, draws]);
+    expect(m.draws).toBe(draws);
+    mats.byId = values(3);
+    mats.rev++;
+    expect(syncMeshInstances(m, src, mats)).toBe(true);
+    expect(user(m, 0)[0]).toBe(3);
+    mats.byId = {}; // the material is gone: no user floats
+    mats.rev++;
+    syncMeshInstances(m, src, mats);
+    expect(user(m, 0)).toEqual([0, 0, 0, 0, 0]);
+    expect(m.draws).toEqual([{ shape: 'cube', first: 0, count: 1, shader: null }]);
+  });
+
+  it('an unknown param is reported only once the shader is known', () => {
+    const warn = vi.fn();
+    const m = createMeshInstances(16, { warn });
+    const mats = fakeMaterials({ s: { shader: 's.glsl', values: null, declaration: null } });
+    const src = mirror(scene(withMaterial(cube('a'), 's', { nope: 1 })));
+    syncMeshInstances(m, src, mats);
+    expect(warn).not.toHaveBeenCalled();
+    mats.byId = { s: { shader: 's.glsl', values: null, declaration } };
+    mats.rev++;
+    syncMeshInstances(m, src, mats);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toMatch(/entity a: the value nope = 1 is ignored/);
+  });
+});
+
+function param(
+  name: string,
+  type: 'float' | 'vec3',
+  value: number[],
+  offset: number,
+): MaterialDeclaration['params'][number] {
+  return {
+    name,
+    type,
+    default: value,
+    min: null,
+    max: null,
+    unit: null,
+    doc: '',
+    offset,
+    size: value.length,
+  };
+}

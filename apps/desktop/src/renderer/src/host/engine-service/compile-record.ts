@@ -3,7 +3,7 @@
  * sends and its result, so the export can ship the WGSL of what the output actually runs (the
  * web player has no GLSL compiler). The engine service wraps the preload's `compile` once with
  * `recordingCompile` and hands the wrapped function to every caller (stage-1 apply controller,
- * SDF maps, user passes, the stage-3 runtime, VFX module / expression compiles via
+ * SDF maps, materials, user passes, the stage-3 runtime, VFX module / expression compiles via
  * `stage3/vfx/module-files.ts`).
  *
  * Cost: nothing per frame (only compiles are recorded). Per target (`sketchPath` + fragment id)
@@ -12,7 +12,7 @@
  * module / expression entries (whose fragment id is a stack entry id, shared by effects) are kept
  * per code, at most `MODULE_KEEP`. Hashing (sha256) runs only when the table is asked for.
  */
-import { SDF_MAP_SKETCH } from '@render-riff/scene';
+import { MATERIALS_DIR, SDF_MAP_SKETCH } from '@render-riff/scene';
 import { BUILTIN_EFFECT_FILES, VFX_EFFECTS_DIR } from '@render-riff/vfx';
 import defaultAcceleration from '../../fixtures/acceleration-default.glsl?raw';
 import type { CompileRequest, CompileResponse } from '../../../../shared/compiler-protocol';
@@ -30,6 +30,7 @@ import {
   VFX_MODULE_SKETCH,
   fieldFunction,
   freeParticlesFunction,
+  materialShaderFileOf,
   postFullPassFunction,
   postGradeFunction,
   sceneSurfaceFunction,
@@ -203,6 +204,8 @@ export function functionFileOf(
 ): string | null {
   const sdf = sdfMapFileOf(id);
   if (sdf) return `${SDF_MAP_SKETCH}/${sdf}`;
+  const material = materialShaderFileOf(id);
+  if (material) return `${MATERIALS_DIR}/${material}`;
   const module = vfxModuleFileOf(id);
   if (module) return `${VFX_MODULE_SKETCH}/${module}`;
   const fixed = FIXED_FUNCTIONS.find((f) => f.id === id);
