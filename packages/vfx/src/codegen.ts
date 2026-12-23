@@ -19,6 +19,7 @@ import { FREE_CORNERS_WGSL } from './free/render';
 import { FREE_COLOR } from './free/world';
 import { LANE_MODEL_WGSL } from './lane-model';
 import { LANE_FLAG, LANE_RESEED_BOUND_EXP } from './layout';
+import { probeColumns, probeDecl, probeWrite, type ProbeColumn } from './probe';
 import { meshRenderShader, meshRenderShaderLit, meshVertexCount } from './mesh';
 import {
   VFX_PARAM_SLOTS,
@@ -27,6 +28,7 @@ import {
   type ResolvedModule,
 } from './schema';
 import {
+  hasTrails,
   killExt,
   postExtDecls,
   spawnExtDecls,
@@ -51,6 +53,8 @@ export const B = {
   sampler: 12,
   /** The lane's world transform (render modules only, lane-model.ts). */
   model: 13,
+  /** VX3: the value table's rows (post / spawn of a lane built with `probe`, probe.ts). */
+  probe: 14,
 } as const;
 
 export type OutputKind = 'point' | 'quad' | 'mesh' | 'strip';
@@ -88,7 +92,14 @@ export interface LaneShaders {
   /** GPU events + strips (trails.ts); null when the effect has no strip output. */
   trails: TrailShaders | null;
   output: { kind: OutputKind; blend: BlendKind; vertsPerParticle: number };
+  /** VX3: the `Value` columns post / spawn write to `B.probe`; absent = kernels without it. */
+  probe?: ProbeColumn[];
 }
+
+export type LaneShaderOptions = {
+  /** VX3: post and spawn write the probe rows (probe.ts). Default: no such code or binding. */
+  probe?: boolean;
+};
 
 const COMMON = /* wgsl */ `
 struct Particle { position: vec4f, velocity: vec4f, color: vec4f, attrib: vec4f, user: vec4f };
@@ -312,7 +323,7 @@ const INTEGRATE =
   '  // G2a: the integration the removed update kernel did (same point of the frame, same f32 order).\n' +
   '  pt.position = vec4f(pt.position.xyz + pt.velocity.xyz * lane.dt, pt.position.w);\n';
 
-function postKernel(eff: ResolvedEffect): string {
+function postKernel(eff: ResolvedEffect, probe: boolean): string {
   const kill = `${killExt(eff)}    let d = atomicAdd(&counters.dead, 1u);\n    deadList[d] = slot;\n    return;\n`;
   const body = eff.update.map((n) => callBlock(n, eff, kill)).join('');
   // G2c: a slot-seeded source re-seeds a diverged / reset particle in place (the stage-1 rule:
@@ -335,7 +346,7 @@ ${bindings([
   [B.aliveNext, 'var<storage, read_write> aliveNext: array<u32>'],
   [B.aliveCur, 'var<storage, read_write> aliveCur: array<u32>'],
 ])}
-${sharedDecls(eff.update, sharedSlots(eff.update))}
+${probe ? probeDecl(eff, B.probe) : ''}${sharedDecls(eff.update, sharedSlots(eff.update))}
 ${CTX}
 ${postExtDecls(eff)}
 ${RESEED_WGSL}
@@ -355,14 +366,14 @@ ${inPlace ? '  // G2c: a slot-seeded source re-seeds in place, before the integr
   if (vfxReset || vfxNeedsReseed(pt.position.xyz, pt.velocity.xyz)) {
     if (!vfxReset) { atomicAdd(&counters.reseeded, 1u); }
 ${inPlace ? `  ${reseed}` : kill}  }
-${inPlace ? INTEGRATE : ''}${body}${after}  particles[slot] = pt;
+${inPlace ? INTEGRATE : ''}${body}${after}${probe ? probeWrite(eff, 'update') : ''}  particles[slot] = pt;
   let a = atomicAdd(&counters.aliveNext, 1u);
   aliveNext[a] = slot;
 }
 `;
 }
 
-function spawnKernel(eff: ResolvedEffect): string {
+function spawnKernel(eff: ResolvedEffect, probe: boolean): string {
   const nodes = eff.initialize;
   const body = nodes.map((n) => callBlock(n, eff, '    return;\n')).join('');
   // G2c: a slot-seeded source needs the slot first (validateEffect: no module rejects then).
@@ -384,7 +395,7 @@ ${bindings([
   [B.rgb, 'var rgbTex: texture_2d<f32>'],
   [B.sampler, 'var rgbSampler: sampler'],
 ])}
-${sharedDecls(nodes, sharedSlots(nodes))}
+${probe ? probeDecl(eff, B.probe) : ''}${sharedDecls(nodes, sharedSlots(nodes))}
 ${CTX}
 ${spawnExtDecls(eff)}
 ${blockFunctions(nodes)}
@@ -402,7 +413,7 @@ ${blockFunctions(nodes)}
   pt.color = vec4f(1.0);
   pt.attrib = vec4f(0.01, ctxRand(&ctx), -1.0, 0.0); // z = strip id (-1 none), w = event seq (trails.ts)
   pt.user = vec4f(0.0);
-${early ? take : ''}${body}${early ? '' : `  // Accepted: take a dead slot (budget <= dead, so this never underflows).\n${take}`}  particles[slot] = pt;
+${early ? take : ''}${body}${early ? '' : `  // Accepted: take a dead slot (budget <= dead, so this never underflows).\n${take}`}${probe ? probeWrite(eff, 'initialize') : ''}  particles[slot] = pt;
   let a = atomicAdd(&counters.aliveNext, 1u);
   aliveNext[a] = slot;
   atomicAdd(&counters.spawned, 1u);
@@ -517,19 +528,39 @@ ${FREE_CORNERS_WGSL}
   };
 }
 
+/**
+ * VX3: why `eff` cannot run with the probe buffer on a device with `limit` storage buffers per
+ * stage, or null. Counts what lane-gpu.ts binds: group 0, Trails, the shared storage buffers.
+ */
+export function probeUnsupportedReason(eff: ResolvedEffect, limit: number): string | null {
+  const trails = hasTrails(eff);
+  const shared = (nodes: readonly ResolvedModule[]) =>
+    sharedSlots(nodes).filter((s) => s.use.kind !== 'uniform').length;
+  const used = {
+    update: 5 + (trails ? 2 : 0) + shared(eff.update),
+    initialize: 4 + (trails ? 1 : 0) + shared(eff.initialize),
+  };
+  for (const stage of ['update', 'initialize'] as const)
+    if (used[stage] + 1 > limit)
+      return `the ${stage} stage of effect "${eff.def.id}" uses ${used[stage]} of ${limit} storage buffers; the value table needs one more`;
+  return null;
+}
+
 /** Generate every WGSL module of a lane from its resolved effect. */
-export function generateLaneShaders(eff: ResolvedEffect): LaneShaders {
+export function generateLaneShaders(eff: ResolvedEffect, o: LaneShaderOptions = {}): LaneShaders {
+  const probe = o.probe === true;
   const r = renderShader(eff);
   const trails = trailsShaders(eff, COMMON, CAMERA_WGSL);
   return {
     shared: { post: sharedSlots(eff.update), spawn: sharedSlots(eff.initialize) },
     prepare: PREPARE_WGSL,
-    post: postKernel(eff),
-    spawn: spawnKernel(eff),
+    post: postKernel(eff, probe),
+    spawn: spawnKernel(eff, probe),
     finalize: FINALIZE_WGSL,
     render: r.code,
     renderLit: trails ? null : (r.lit ?? null),
     trails,
     output: trails ? { kind: 'strip', blend: trails.blend, vertsPerParticle: 0 } : r.output,
+    ...(probe ? { probe: probeColumns(eff) } : {}),
   };
 }

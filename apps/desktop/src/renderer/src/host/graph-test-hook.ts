@@ -26,6 +26,7 @@
  *                                     onSubmittedWorkDone wall ms), alternating blocks with the
  *                                     defaults (bloom + ACES) and with bloom off + tonemap none
  *   graph.vfxModuleProbe(spec)         G2a: a lane post kernel with / without a custom module (GPU)
+ *   graph.vfxValueProbe(spec)          VX3a: a VFX lane with its value table opened / closed (own device)
  *   graph.vfxLaneSwapProbe(spec)       G1a: a VFX lane rebuilt (rebuildLaneVfxLayer) under a rAF loop
  *   graph.gbufferTiming(o)            T414: GPU ms of a full-screen G-buffer write + lighting
  *                                     read per candidate layout (gbuffer-probe.ts)
@@ -89,6 +90,7 @@ import {
 } from './vfx-module-probe';
 import {
   vfxLaneSwapProbe,
+  vfxValueProbe,
   type VfxLaneSwapProbeResult,
   type VfxLaneSwapProbeSpec,
 } from './vfx-lane-swap-probe';
@@ -193,6 +195,8 @@ export interface GraphTestHook {
   gbufferTiming(o: GBufferTimingOptions): Promise<GBufferTimingRow[]>;
   /** G2a: a lane post kernel with a custom module vs without it on the GPU (vfx-module-probe.ts). */
   vfxModuleProbe(spec: VfxModuleProbeSpec): Promise<VfxModuleProbeResult>;
+  /** VX3a: a lane driven by ops with its value table opened and closed (vfx-lane-swap-probe.ts). */
+  vfxValueProbe: typeof vfxValueProbe;
   /** G1a: a lane rebuilt through rebuildLaneVfxLayer while frames run (vfx-lane-swap-probe.ts). */
   vfxLaneSwapProbe(spec: VfxLaneSwapProbeSpec): Promise<VfxLaneSwapProbeResult>;
   sample(
@@ -1078,6 +1082,7 @@ export function graphTestHook(host: RenderHost): GraphTestHook {
       if (!device) return Promise.reject(new Error('no device'));
       return vfxModuleProbe(device, spec);
     },
+    vfxValueProbe,
     vfxLaneSwapProbe: (spec) => {
       const device = deviceRenderHost(host);
       if (!device) return Promise.reject(new Error('no device'));
