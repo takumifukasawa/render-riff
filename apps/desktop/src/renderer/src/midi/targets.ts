@@ -16,8 +16,9 @@
 //   slot 10 -> camera.orientationMode        (landscape / lock / 4-way; the knob picks its third)
 //   slot 11 -> panic.mode                    (T410: off / bypass / blackout in thirds; host-side)
 //   slots 12..15 unbound
-// `bindable` (targets.config.json, R404): the params that can be put on a slot by editing `slots`
-// but are on none by default: the post params (bloom / tonemap / grade / full-pass `rrParam`
+// VM1: a project puts slots on other params (project.json `settings.midi.targets`, picked in the MIDI
+// panel): what a slot drives now is targets-store.ts, not these defaults.
+// `bindable` (targets.config.json, R404): params the panel offers that are on no slot by default: the post params (bloom / tonemap / grade / full-pass `rrParam`
 // knobs; they resolve in the stage-3 view's registry, which registers the host post sets) and
 // R416's `particles.reset` (a trigger: off -> on re-seeds every particle system; bound by the
 // engine service like `panic.mode`, host/particles-reset.ts) and C403's `scene.restart` (a

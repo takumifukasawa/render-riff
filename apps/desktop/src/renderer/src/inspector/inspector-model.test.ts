@@ -101,11 +101,13 @@ describe('inspector sections', () => {
     expect(rows.find((r) => r.id === 'bloom.knee')?.midiSlot).toBeNull();
   });
 
-  it('MIDI: 16 slots + learn, device, reset and the bindable list', () => {
+  it('MIDI: 16 slots + learn, device and reset; a slot is found by the param it drives', () => {
     const midi = midiSections().find((s) => s.id === 'midi');
     const keys = rowKeys(midi);
     expect(keys.filter((k) => k.startsWith('midi-slot-'))).toHaveLength(16);
-    expect(keys).toEqual(expect.arrayContaining(['midi-device', 'midi-reset', 'midi-bindable']));
+    expect(keys).toEqual(expect.arrayContaining(['midi-device', 'midi-reset']));
+    const found = filterSections(midiSections(['vfx.e-dust.throttle', null]), 'e-dust');
+    expect(found.flatMap((s) => rowKeys(s))).toEqual(['midi-slot-0']);
   });
 
   it('no selection: no sections (the globals are in the Settings panel); a selection: no global sections', () => {

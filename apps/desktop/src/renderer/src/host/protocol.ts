@@ -462,6 +462,8 @@ export interface DeclaredParam {
   options?: string[];
   /** The current value (D2: the value a new key takes when the track has no key yet). */
   value: ParamValue;
+  /** VM1: a MIDI slot can drive it (absent: no). */
+  midi?: true;
   /** FU3: a second id of this param (kept for the tracks that name it; not offered to pick). */
   aliasOf?: string;
 }

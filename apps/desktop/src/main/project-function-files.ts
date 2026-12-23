@@ -18,7 +18,9 @@ import {
 import {
   MAX_PROJECT_FILE_BYTES,
   PROJECT_FILE,
+  newProject,
   parseProjectFile,
+  projectNameFromFolder,
   serializeProjectFile,
 } from '../shared/project';
 import { renamedPath, type RenamedItem } from '../shared/project-rename-refs';
@@ -56,6 +58,47 @@ export async function writeProjectFile(root: string, text: string): Promise<void
     await unlink(tmp).catch(() => {});
     throw e;
   }
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * VM1: rewrite `settings` of `<root>/project.json` under the file lock: `change` gets the settings
+ * as they are now and returns the new ones (the same object = nothing is written). Everything else
+ * in the file stays, also keys of the envelope and of `project` this build does not know. A project
+ * without the file gets one. Returns the settings the file has now and why it was not written.
+ */
+export function updateProjectSettings(
+  root: string,
+  change: (settings: Record<string, unknown>) => Record<string, unknown>,
+): Promise<{ settings: Record<string, unknown>; problem: string | null }> {
+  return withProjectFileLock(async () => {
+    let settings: Record<string, unknown> = {};
+    try {
+      let raw: Record<string, unknown>;
+      try {
+        const r = await readProject(root);
+        if (!r.ok) return { settings, problem: `project.json is unusable (${r.problem})` };
+        settings = r.project.settings;
+        raw = JSON.parse(await readFile(join(root, PROJECT_FILE), 'utf8')) as typeof raw;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException)?.code !== 'ENOENT') throw e;
+        const made = serializeProjectFile(newProject(projectNameFromFolder(root)));
+        raw = JSON.parse(made) as typeof raw;
+      }
+      const next = change(settings);
+      if (next === settings) return { settings, problem: null };
+      const project = isObject(raw['project']) ? raw['project'] : {};
+      const text = `${JSON.stringify({ ...raw, project: { ...project, settings: next } }, null, 2)}\n`;
+      if (Buffer.byteLength(text) > MAX_PROJECT_FILE_BYTES)
+        return { settings, problem: `project.json would be over ${MAX_PROJECT_FILE_BYTES} bytes` };
+      await writeProjectFile(root, text);
+      return { settings: next, problem: null };
+    } catch (e) {
+      return { settings, problem: e instanceof Error ? e.message : String(e) };
+    }
+  });
 }
 
 let chain: Promise<unknown> = Promise.resolve();

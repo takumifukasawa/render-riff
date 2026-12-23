@@ -51,6 +51,7 @@ import { registerTimelineIpc } from './timeline-ipc';
 import { createRemoteLayoutHost } from './remote-layout-file';
 import { pushRemoteLayout, registerRemoteLayoutIpc } from './remote-layout-ipc';
 import midiTargetsJson from '../renderer/src/midi/targets.config.json';
+import { registerMidiTargetsIpc } from './midi-targets-ipc';
 import { registerProjectFilesIpc } from './project-files-ipc';
 import { registerChromeIpc, watchMaximized } from './chrome-ipc';
 import {
@@ -132,6 +133,12 @@ const remoteLayout = createRemoteLayoutHost({
 });
 registerRemoteLayoutIpc(() => remoteLayout.get());
 app.on('will-quit', () => remoteLayout.dispose());
+// VM1: which param each MIDI slot drives in this project; the editor changes it, both windows follow
+registerMidiTargetsIpc({
+  root: projectRoot,
+  defaults: midiTargetsJson.slots,
+  windows: () => [live('editor'), live('output')],
+});
 const audioIpc = registerAudioIpc(projectRoot); // CA2
 registerPlaySettingsIpc(() => live('output')); // CA4: the output gets the A/V offset changes
 // PJ02: File > New / Open / Open Recent and the first-start picker (the menu is rebuilt when the recent list changes)

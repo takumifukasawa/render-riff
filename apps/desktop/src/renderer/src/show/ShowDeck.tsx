@@ -9,12 +9,16 @@
  * Show sizes: every target >= 32 px, text >= 12 px, borders / bars >= 3:1 (styles/contrast.test.ts).
  * The deck is its own dock panel (opaque `--vj-panel`), never drawn over the image.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button, Tooltip } from '../kit';
 import { outputChip } from '../header/header-model';
 import { usePlacement } from '../header/use-placement';
 import { getEngineClient, latestEvent, useEngineEvent } from '../host/engine-client';
+import { midiTargetMissing } from '../midi/target-view';
+import { useMidiTargets } from '../midi/use-midi-targets';
+import { useEditorScene } from '../scene/use-editor-scene';
 import { useTimelineDoc } from '../timeline/use-timeline-doc';
+import { laneNames } from '../vfx-stack/lane-names';
 import {
   DECK_BANKS,
   RESERVED_DECK_ITEMS,
@@ -40,20 +44,30 @@ function Group(p: { title: string; children: ReactNode; testId: string; classNam
   );
 }
 
-function Fader({ f, armed }: { f: FaderSpec; armed: boolean }) {
+function Fader({
+  f,
+  armed,
+  missing,
+}: {
+  f: FaderSpec;
+  armed: boolean;
+  /** VM1: why the slot drives nothing in this scene. */
+  missing: string | null;
+}) {
   const pct = Math.round(f.value * 100);
   return (
     <Tooltip
       text={
         armed
           ? `${f.slotLabel}: click, then move a knob or fader to bind it${f.learning ? ' (learning; click to cancel)' : ''}`
-          : `${f.slotLabel} -> ${f.param ?? 'unbound'} (${f.cc}). Press Learn to rebind.`
+          : `${f.slotLabel} -> ${f.param ?? 'unbound'} (${f.cc})${missing ? `. Drives nothing: ${missing}` : ''}. Press Learn to rebind.`
       }
     >
       <Button
         variant="card"
         data-testid={`deck-fader-${f.slot}`}
         data-param={f.param ?? ''}
+        data-missing={missing !== null || undefined}
         aria-pressed={f.learning}
         disabled={!armed}
         data-learning={f.learning || undefined}
@@ -66,7 +80,7 @@ function Fader({ f, armed }: { f: FaderSpec; armed: boolean }) {
           <span className="text-vj-panel-fg-muted shrink-0 font-mono" data-slot="fader-slot">
             {f.slot + 1}
           </span>
-          <Tooltip text={f.param ?? 'unbound'}>
+          <Tooltip text={missing ?? f.param ?? 'unbound'}>
             <span
               className="text-vj-control-fg min-w-0 truncate font-semibold"
               data-testid={`deck-fader-label-${f.slot}`}
@@ -157,7 +171,12 @@ export function ShowDeck({ active }: ShowDeckProps) {
   const placement = usePlacement();
   const [bank, setBank] = useState<DeckBank>('A');
   const [armed, setArmed] = useState(false);
-  const faders = faderBank(bank, midi);
+  const targets = useMidiTargets();
+  const scene = useEditorScene();
+  const names = useMemo(() => laneNames(scene?.scene), [scene?.scene]);
+  const faders = faderBank(bank, midi, targets.shown, names);
+  const missing = (slot: number) =>
+    midiTargetMissing(targets.targets[slot] ?? null, targets.custom[slot] ?? false, scene);
   const output = outputChip(placement, hud ? hud.fps : null);
   // V02: leaving Show disarms Learn and cancels the slot it was learning, so the next MIDI CC does
   // not rebind a fader while the user is in Production (adjusting state on the prop change)
@@ -218,7 +237,7 @@ export function ShowDeck({ active }: ShowDeckProps) {
         </div>
         <div className="rr-grid-faders">
           {faders.map((f) => (
-            <Fader key={f.slot} f={f} armed={armed} />
+            <Fader key={f.slot} f={f} armed={armed} missing={missing(f.slot)} />
           ))}
         </div>
       </Group>

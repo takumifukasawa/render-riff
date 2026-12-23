@@ -3,8 +3,8 @@
  * show/ShowDeck.tsx renders it.
  *
  * - Faders: the 16 MIDI slots in two banks of 8 (A = slots 1-8, B = 9-16), GENERATED from the
- *   params MIDI bindings: the slot's target param (midi/targets.config.json), that param's declared
- *   label, the slot's current value (`midi.state`) and the CC bound to it.
+ *   params MIDI bindings: the slot's target param (the defaults of midi/targets.config.json with the
+ *   project's own assignments, midi/use-midi-targets.ts), that param's declared label, the slot's current value (`midi.state`) and the CC bound to it.
  * - Elapsed (0037 §7, U8): the main director's time `mm:ss.ff` (`ff` = hundredths of a second),
  *   plus `bar.beat` when its timeline has a tempo, and the clock source (audio / accumulated /
  *   fallback); `--:--.--` while no director evaluates.
@@ -24,6 +24,7 @@ import type { MidiStateEvent, TimelineStateEvent } from '../host/protocol';
 import { playheadTick, type TimelineDirectorView } from '../timeline/state';
 import { PANIC_PARAMS } from '../host/panic';
 import { MIDI_SLOTS } from '../midi/mapping';
+import { midiTargetText } from '../midi/target-view';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
 
 export const BANK_SIZE = 8;
@@ -46,6 +47,16 @@ export function midiParamLabel(id: string): string {
   const lane = /^vfx\.(.+)\.([^.]+)$/.exec(id);
   if (lane && lane[2] === THROTTLE_PARAM) return `${lane[1]} Throttle`;
   return id;
+}
+
+/**
+ * A fader's label: `midiParamLabel`; VM1: a VFX param by its entity's name, unless it is a default
+ * target (`pointcloud Throttle`).
+ */
+function faderLabel(id: string, names: ReadonlyMap<string, string>): string {
+  if (!id.startsWith('vfx.') || DEFAULT_MIDI_TARGETS.includes(id)) return midiParamLabel(id);
+  const text = midiTargetText(id, names);
+  return text === id ? midiParamLabel(id) : text;
 }
 
 /** The declaration of global param `id` (a registered namespace), or undefined. */
@@ -92,6 +103,8 @@ export function faderBank(
   bank: DeckBank,
   midi: MidiStateEvent | null,
   targets: readonly (string | null)[] = DEFAULT_MIDI_TARGETS,
+  /** Particles entity id -> its name (vfx-stack/lane-names.ts). */
+  names: ReadonlyMap<string, string> = new Map(),
 ): FaderSpec[] {
   const first = DECK_BANKS.indexOf(bank) * BANK_SIZE;
   return Array.from({ length: Math.min(BANK_SIZE, MIDI_SLOTS - first) }, (_, k) => {
@@ -103,7 +116,7 @@ export function faderBank(
       slot,
       slotLabel: `Slot ${slot + 1}`,
       param,
-      label: param ? midiParamLabel(param) : 'unbound',
+      label: param ? faderLabel(param, names) : 'unbound',
       value,
       valueText: faderValueText(param, value),
       cc: b ? `ch${b.channel + 1} cc${b.cc}` : 'no CC',

@@ -1,11 +1,12 @@
 /**
  * Inspector MIDI section (U03; was midi/MidiPanel in the operator row): the device, one row per
- * slot (its target param: the default, rewritten for the running stage-3 lanes, G-R2; the CC bound to it, a level meter and Learn: click, then move a
- * knob), reset to the default mapping, and the params that can be put on a slot
- * (midi/targets.config.json `bindable`). The MIDI input is on the output side (T411): this shows
+ * slot (the CC bound to it, a level meter and Learn: click, then move a knob; VM1: the param it
+ * drives, picked here and saved in the project, midi/targets-store.ts), and reset to the default
+ * CC mapping. The MIDI input is on the output side (T411): this shows
  * its `midi.state` and sends `midi.learn` / `midi.resetMapping`.
  */
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import type { MidiTargetChange } from '../../../shared/project-midi';
 import { getEngineClient, useEngineEvent } from '../host/engine-client';
 import {
   DEFAULT_MIDI_KEYMAP,
@@ -14,10 +15,23 @@ import {
   summarizeMidiKeymap,
 } from '../midi/keymap';
 import { getKeymapPrefsStore, setKeymapPrefs, useKeymapPrefs } from '../midi/keymap-prefs';
-import { shownMidiTargets, type MidiLane } from '../midi/lane-targets';
-import { DEFAULT_MIDI_TARGETS, MIDI_BINDABLE_TARGETS } from '../midi/targets';
-import { Button, ScrollArea, TextField, Tooltip } from '../kit';
-import { PressButton, Toggle } from './controls';
+import {
+  midiCandidates,
+  midiTargetMissing,
+  midiTargetText,
+  targetLeafId,
+  targetOfLeaf,
+  targetPicker,
+} from '../midi/target-view';
+import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
+import { getMidiTargetsStore, setMidiTarget } from '../midi/targets-store';
+import { useMidiTargets, useMidiTargetsView } from '../midi/use-midi-targets';
+import { useEditorScene } from '../scene/use-editor-scene';
+import { useDeclaredParams } from '../timeline/use-declared-params';
+import { laneNames } from '../vfx-stack/lane-names';
+import { Button, DropdownMenu, rectOf, TextField, Tooltip, TreePicker } from '../kit';
+import type { Rect } from '../kit/position';
+import { Note, PressButton, Toggle } from './controls';
 
 export function MidiDeviceControl() {
   const state = useEngineEvent('midi.state');
@@ -37,30 +51,11 @@ export function MidiDeviceControl() {
   );
 }
 
-/**
- * G-R2 (plan f4-node-graph G1d): the slot targets as the output binds them: the defaults rewritten
- * for the stage-3 lanes of the HUD tick (lane id = entity id, so after "Duplicate as…" a
- * `vfx.<effect>.*` default names the entity's param). The defaults while stage 3 is closed.
- */
-function useShownMidiTargets(): readonly (string | null)[] {
-  const lanes = useEngineEvent('hud.tick')?.stage3?.lanes;
-  // the tick comes several times a second: rewrite only when the lanes change
-  const key = lanes ? JSON.stringify(lanes.map((l) => [l.id, l.effect])) : null;
-  return useMemo(() => {
-    const parsed: MidiLane[] | null =
-      key === null
-        ? null
-        : (JSON.parse(key) as [string, string][]).map(([id, effect]) => ({ id, effect }));
-    return shownMidiTargets(DEFAULT_MIDI_TARGETS, parsed);
-  }, [key]);
-}
-
 export function MidiSlotControl({ slot }: { slot: number }) {
   const state = useEngineEvent('midi.state');
   const v = state?.slots[slot] ?? 0;
   const learning = state?.learning === slot;
   const b = state?.mapping[slot];
-  const target = useShownMidiTargets()[slot] ?? null;
   return (
     <>
       <Tooltip text={`level ${v.toFixed(2)}`}>
@@ -79,14 +74,129 @@ export function MidiSlotControl({ slot }: { slot: number }) {
       >
         {learning ? 'learning' : 'learn'}
       </PressButton>
-      <Tooltip text={target ?? 'unbound'}>
-        <span
-          className="rr-readout rr-readout-muted rr-truncate rr-grow-line"
-          data-testid={`midi-target-${slot}`}
-        >
-          {target ?? 'unbound'}
-        </span>
-      </Tooltip>
+      <MidiTargetControl slot={slot} />
+      <MidiTargetNotes slot={slot} />
+    </>
+  );
+}
+
+/**
+ * VM1: what the slot drives: the button opens a search + tree picker of the params it can be put
+ * on (midi/target-view.ts `midiCandidates`); the menu puts the slot back on its default or on
+ * nothing (pressed: the project has an assignment of its own, as an overridden VFX param's menu).
+ * Saved in project.json, in effect at once; the param stays where it is until the knob moves.
+ */
+function MidiTargetControl({ slot }: { slot: number }) {
+  const m = useMidiTargets();
+  const scene = useEditorScene();
+  const names = useMemo(() => laneNames(scene?.scene), [scene?.scene]);
+  const declared = useDeclaredParams(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  const [anchor, setAnchor] = useState<Rect | null>(null);
+  const target = m.shown[slot] ?? null;
+  const custom = m.custom[slot] ?? false;
+  const missing = midiTargetMissing(m.targets[slot] ?? null, custom, scene);
+  const text = midiTargetText(target, names);
+  const change = (c: MidiTargetChange) => void setMidiTarget(getMidiTargetsStore(), slot, c);
+  const picker = useMemo(
+    () =>
+      anchor
+        ? targetPicker(
+            midiCandidates(scene, m.lanesRunning ? (declared.params?.list ?? null) : null),
+            names,
+            target,
+            m.lanesRunning,
+          )
+        : null,
+    [anchor, scene, declared.params, names, target, m.lanesRunning],
+  );
+  const open = () => {
+    if (!btn.current) return;
+    declared.refresh();
+    setAnchor(rectOf(btn.current));
+  };
+  const close = (refocus: boolean) => {
+    setAnchor(null);
+    if (refocus) btn.current?.focus({ preventScroll: true });
+  };
+  const usual = DEFAULT_MIDI_TARGETS[slot] ?? null;
+  const problem = m.problems.find((p) => p.slot === slot);
+  return (
+    <span className="rr-row rr-grow-line">
+      <Button
+        ref={btn}
+        truncate
+        className="rr-midi-target"
+        data-testid={`midi-target-${slot}`}
+        data-target={target ?? ''}
+        data-missing={missing !== null || undefined}
+        aria-haspopup="listbox"
+        aria-expanded={anchor !== null}
+        aria-label={`Slot ${slot + 1} drives ${text}${missing ? ' (not in this scene)' : ''}`}
+        tip={missing ? `Drives nothing: ${missing}` : (target ?? 'Drives nothing: pick a param')}
+        onClick={() => (anchor ? close(false) : open())}
+      >
+        {missing ? `Not in scene: ${text}` : text}
+      </Button>
+      <DropdownMenu
+        variant="ghost"
+        className="rr-midi-target-menu"
+        data-testid={`midi-target-${slot}-menu`}
+        aria-pressed={custom}
+        aria-label={`Slot ${slot + 1} target: ${custom ? "this project's own" : 'default'}`}
+        tip={custom ? "This project's own target (project.json)" : 'The default target'}
+        menuLabel={`Slot ${slot + 1} target`}
+        menuTestId={`midi-target-${slot}-menu-list`}
+        items={[
+          {
+            id: 'default',
+            label: `Default (${midiTargetText(usual, names)})`,
+            enabled: custom || problem !== undefined,
+          },
+          { id: 'none', label: 'Unbind', enabled: m.targets[slot] != null },
+        ]}
+        onRun={(id) => change(id === 'default' ? 'default' : { id: null })}
+      >
+        ⋯
+      </DropdownMenu>
+      {anchor && picker && (
+        <TreePicker
+          nodes={picker.nodes}
+          anchor={anchor}
+          ignoreRef={btn}
+          aria-label={`Param of slot ${slot + 1}`}
+          searchLabel="Search params"
+          preferredId={target === null ? null : targetLeafId(target)}
+          initial={{ expanded: picker.expanded }}
+          testId="midi-target-picker"
+          onPick={(leaf) => {
+            const id = targetOfLeaf(leaf);
+            close(true);
+            if (id !== null) change({ id });
+          }}
+          onClose={close}
+        />
+      )}
+    </span>
+  );
+}
+
+/** Why the slot's saved target is not used, or why the last change was not saved. */
+function MidiTargetNotes({ slot }: { slot: number }) {
+  const { problems, saveProblem } = useMidiTargetsView();
+  const bad = problems.find((p) => p.slot === slot);
+  return (
+    <>
+      {bad && (
+        <Note testId={`midi-target-${slot}-problem`}>
+          project.json: {bad.reason}; the default is used
+        </Note>
+      )}
+      {saveProblem?.slot === slot && (
+        <Note tone="error" testId={`midi-target-${slot}-save-problem`}>
+          project.json was not saved: {saveProblem.reason}
+        </Note>
+      )}
     </>
   );
 }
@@ -100,21 +210,6 @@ export function MidiResetControl() {
     >
       reset
     </Button>
-  );
-}
-
-/** Params that may be put on a slot (edit `slots` in midi/targets.config.json). */
-export function MidiBindableList() {
-  return (
-    <Tooltip text="Bindable: put one on a slot in midi/targets.config.json (slots)">
-      <ScrollArea className="rr-bindable" data-testid="midi-bindable">
-        <ul className="rr-readout">
-          {MIDI_BINDABLE_TARGETS.map((id) => (
-            <li key={id}>{id}</li>
-          ))}
-        </ul>
-      </ScrollArea>
-    </Tooltip>
   );
 }
 

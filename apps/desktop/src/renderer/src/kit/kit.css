@@ -907,9 +907,13 @@ textarea {
   inset: 0 auto 0 0;
   background: var(--vj-meter);
 }
-.rr-bindable {
-  max-height: 10rem;
-  width: 100%;
+/* VM1: the button that names a MIDI slot's param: the width does not follow the name */
+.rr-btn.rr-midi-target {
+  flex: 1 1 0;
+}
+.rr-midi-target-menu {
+  flex: none;
+  width: var(--vj-control-h);
 }
 
 /* an inline status note under a field (warn / error tone) */

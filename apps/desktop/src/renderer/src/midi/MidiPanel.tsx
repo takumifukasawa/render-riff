@@ -9,10 +9,12 @@ import { useMemo } from 'react';
 import { useEditorScene } from '../scene/use-editor-scene';
 import { SectionPanel, type InspectorProps } from '../inspector/Inspector';
 import { midiSections } from '../inspector/inspector-model';
+import { useMidiTargetsView } from './use-midi-targets';
 
 export function MidiPanel({ look }: Pick<InspectorProps, 'look'>) {
   const scene = useEditorScene();
-  const sections = useMemo(() => midiSections(), []);
+  const { targets } = useMidiTargetsView();
+  const sections = useMemo(() => midiSections(targets), [targets]);
   return (
     <SectionPanel
       sections={sections}

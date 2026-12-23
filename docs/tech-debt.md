@@ -262,9 +262,6 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 ## 2026-12-23 vfx-custom-module.spec "G2a: ... a broken one keeps the lane" timed out once
 - Seen once in a long run of FU3 (20 s without the compile warning after a second quick write of the module file); it passed 4 of 4 alone. The cause is not established. If it fails again, look first at whether the file watcher reported the second write.
 
-## 2026-12-23 A second free-particles entity cannot be put on a MIDI slot from the UI (review U7)
-- The slot table is fixed in the build (`apps/desktop/src/renderer/src/midi/targets.ts` `DEFAULT_MIDI_TARGETS`) and has only `vfx.free-particles.throttle`, which is the first entity's; the MIDI panel learns CC -> slot, not slot -> param. `params.set` and timeline tracks reach the others. Needs editable slot targets (a saved-data decision).
-
 ## 2026-12-23 OutputFreePoint's colours are number fields (review U13)
 - `slowR/G/B` and `fastR/G/B` (`packages/vfx/src/blocks-free.ts` `colorParams`) are six linear 0..16 floats, so the Inspector and the VFX panel show no swatch and one colour change is up to three undo steps; `docs/design/guidelines/inputs.md` asks for `ColorField`. `SetColor` has the same form. Needs a colour param type for modules (HDR above 1 included).
 

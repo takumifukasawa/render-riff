@@ -609,9 +609,15 @@
       "paths": [
         "apps/desktop/src/renderer/src/show/**",
         "apps/desktop/src/renderer/src/midi/**",
-        "apps/desktop/src/main/midi-permission.ts"
+        "apps/desktop/src/main/midi-permission.ts",
+        "apps/desktop/src/main/{project-midi,midi-targets-ipc}.ts",
+        "apps/desktop/src/preload/midi-targets.ts",
+        "apps/desktop/src/shared/project-midi.ts",
+        "apps/desktop/src/renderer/src/inspector/MidiRows.tsx",
+        "apps/desktop/src/renderer/src/host/engine-service/midi-targets.ts"
       ],
       "specs": [
+        "midi-targets.spec.ts",
         "show-deck.spec.ts",
         "midi-keymap.spec.ts",
         "f1-demo.spec.ts",
