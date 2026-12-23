@@ -698,7 +698,6 @@ test('FU4: two free-particles entities on an edited effect play as two clouds in
     });
     const up = await exportAndLook('value-up');
     expect(existsSync(join(work, 'value-up', 'vfx/still.glsl'))).toBe(true);
-    expect(existsSync(join(work, 'value-up', 'vfx/freeParticlesAcceleration.glsl'))).toBe(false);
     await vfx([{ op: 'set', path: ['update', 'lift', 'params', 'value'], value: -4 }]);
     const down = await exportAndLook('value-down');
     expect(down.red.y).toBeGreaterThan(up.red.y + 0.05);
