@@ -242,7 +242,9 @@ test('G1c: an AI makes an effect over MCP (no file to start from) and it draws; 
       file: readFileSync(file, 'utf8'),
       history: await call<VfxGetResult>(dir, 'vfx.get', { name: NAME }),
       params: await call<unknown>(dir, 'params.list', { namespace: `vfx.${ENTITY}` }),
-      scene: await call<{ scene: unknown }>(dir, 'scene.get').then((r) => r.scene),
+      scene: await call<{ scene: unknown }>(dir, 'scene.get', { layer: 'authored' }).then(
+        (r) => r.scene,
+      ),
     });
     const untouched = await state();
     expect(await probe()).toEqual({ on: false, copies: 0 });
