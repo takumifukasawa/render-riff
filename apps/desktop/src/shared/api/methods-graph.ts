@@ -107,6 +107,7 @@ export const GRAPH_API_METHODS: readonly ApiMethodSpec[] = [
   {
     name: 'graph.get',
     target: 'editor',
+    traits: { access: 'read' },
     summary:
       "The output's render graph, as the Render Graph panel shows it: {version, view, gpu, panic, postFallback, views, queues, passes, resources, errors, warnings}. " +
       'passes (graph order; the graph is linear, no reordering): {name, queue, reads, writes, enabled, failed, phases, views: [{view, state, reason, gpuMs}], computeGpuMs, error, warnings, source}. state is ran, not-targeted (pass.views), queue-off, exclude (view exclude list; bypass panic excludes the post passes), off, failed or not-run (not in the last frame); reason says why when it did not run. ' +

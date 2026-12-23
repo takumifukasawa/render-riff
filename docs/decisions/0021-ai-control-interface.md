@@ -67,6 +67,7 @@ Today:
 - Every external call is logged to the Console (source `api`). (A header chip "API connected": later.)
 - External edits are normal undo steps the user can undo.
 - Methods too (F5-8, 2026-12-22): adopted: a method declares effects (`writesProject` = rewrites project.json; `modules.set`), and main's router refuses the effects its policy lists with `disabled` before the handler runs (env `RENDER_RIFF_API_REFUSE=writesProject`; default: nothing refused, so `modules.set` runs as before). Rejected: refusing `modules.set` by default (the AI is meant to switch plugins, A10) and a per-handler check (each new writing method would have to remember it; the router sees every call). Why: the same "effects, not names" rule as commands (D), in one place.
+- Amended (S1a, 2026-12-24, plan shared-ai-access): every method declares required `traits` instead of optional effects: `access` read / write, `undo` app / own / none, effects `writesProject` / `live` / `file` / `external`, and `dynamic` (depends on the arguments: declared as the worst case, so refused as a whole). The default still refuses nothing.
 
 ### H. X2 layer 1: AI-friendly data formats (standing rule)
 - Every file format: text, `kind` + `version` at the top, stable ids (never array positions as identity), deterministic key order and formatting, no inline binary, errors name the file and the JSON path.

@@ -7,12 +7,22 @@
  */
 import { readFileSync } from 'node:fs';
 import { API_METHODS } from '../../../apps/desktop/src/shared/api/methods';
+import type { ApiMethodTraits } from '../../../apps/desktop/src/shared/api/protocol';
+
+/** The MCP tool annotations the bridge fills in (hints for the client, S1a). */
+export type ToolAnnotations = {
+  readOnlyHint: boolean;
+  destructiveHint: boolean;
+  openWorldHint: boolean;
+};
 
 export type ToolDef = {
   name: string;
   method: string;
   description: string;
   inputSchema: { type: 'object'; [key: string]: unknown };
+  /** Absent for a method the catalogue does not know. */
+  annotations?: ToolAnnotations;
 };
 
 export type ToolContent =
@@ -35,11 +45,22 @@ const TOOL_NOTES: Readonly<Record<string, string>> = {
 
 export const toolName = (method: string): string => method.replace(/\./g, '_');
 
+/**
+ * A method's traits as MCP hints. All three are always given: a missing `destructiveHint` or
+ * `openWorldHint` means true to an MCP client.
+ */
+export const annotationsOf = (t: ApiMethodTraits): ToolAnnotations => ({
+  readOnlyHint: t.access === 'read',
+  destructiveHint: t.access === 'write' && t.undo === 'none',
+  openWorldHint: t.effects?.includes('external') === true,
+});
+
 export function buildTools(
   methods: readonly string[],
   catalogue: readonly {
     name: string;
     summary: string;
+    traits: ApiMethodTraits;
     params: { readonly [key: string]: unknown };
   }[] = API_METHODS,
 ): ToolDef[] {
@@ -56,9 +77,18 @@ export function buildTools(
           ? `${method}: ${spec.summary}${TOOL_NOTES[method] ?? ''}`
           : `${method} (Render Riff API method)`,
         inputSchema: { ...schema, type: 'object' as const },
+        ...(spec ? { annotations: annotationsOf(spec.traits) } : {}),
       };
     });
 }
+
+/** A tool as `tools/list` returns it (`method` is the bridge's own). */
+export const listedTool = (t: ToolDef): Omit<ToolDef, 'method'> => ({
+  name: t.name,
+  description: t.description,
+  inputSchema: t.inputSchema,
+  ...(t.annotations ? { annotations: t.annotations } : {}),
+});
 
 /** The method behind a tool name (null when it is not one of `tools`). */
 export function methodOfTool(tools: readonly ToolDef[], name: string): string | null {
