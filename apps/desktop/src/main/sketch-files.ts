@@ -61,7 +61,8 @@ export const SKETCH_FILE_RE = /^[A-Za-z0-9_-]{1,64}\.(glsl|cube|vfx\.json)$/;
 interface WatchEntry {
   watcher: FSWatcher;
   listeners: Set<(change: SketchChange) => void>;
-  timer?: NodeJS.Timeout;
+  /** The pending check (undefined: none). */
+  timer?: NodeJS.Timeout | undefined;
 }
 
 export interface SketchChange {
@@ -74,7 +75,8 @@ export interface SketchChange {
  * Reads/writes `<root>/<name>/<file>` (default file `acceleration.glsl`; a sketch directory may hold
  * one file per editable function, e.g. `field/fieldUpdate.glsl` or a VFX module file `vfx/pointcloudUpdate.glsl`) and reports external edits.
  * Echo suppression: a change event is reported only if the file content differs from the
- * last content this service loaded or wrote.
+ * last content the listeners know (`lastKnown`): the last one reported, written by this service,
+ * or loaded while nobody watched the file.
  */
 export type SketchFiles = {
   readonly lastKnown: Map<string, string>;
@@ -122,6 +124,10 @@ function keySketchFiles(self: SketchFiles, name: string, file: string): string {
  * Load a sketch file. The default sketch is created with the template default when missing; any
  * other file is created from `fallback` when given (the renderer knows the function's default
  * text), else the ENOENT error is thrown.
+ *
+ * RX1: a load of a watched file that finds an unreported text does not record it (the check of the
+ * edit would then find nothing new and the other listeners would never hear of it): it asks for a
+ * check, which reports the text to every listener, or finds it is an own write.
  */
 export async function loadSketchFiles(
   self: SketchFiles,
@@ -129,6 +135,7 @@ export async function loadSketchFiles(
   file: string = SKETCH_FILE,
   fallback?: string,
 ): Promise<string> {
+  const key = keySketchFiles(self, name, file);
   let text: string;
   try {
     text = await readCapped(self.root, fileSketchFiles(self, name, file), file);
@@ -138,8 +145,13 @@ export async function loadSketchFiles(
     else if (fallback !== undefined) text = fallback;
     else throw e;
     await writeAtomicSketchFiles(self, name, file, text);
+    self.lastKnown.set(key, text); // an own write
+    return text;
   }
-  self.lastKnown.set(keySketchFiles(self, name, file), text);
+  const entry = self.watchers.get(key);
+  if (!entry || !self.lastKnown.has(key)) self.lastKnown.set(key, text);
+  else if (self.lastKnown.get(key) !== text && !entry.timer)
+    scheduleCheckSketchFiles(self, entry, name, file);
   return text;
 }
 
@@ -215,9 +227,24 @@ async function writeAtomicSketchFiles(
   }
 }
 
+/** Check the file once `debounceMs` passed without another call. */
+function scheduleCheckSketchFiles(
+  self: SketchFiles,
+  entry: WatchEntry,
+  name: string,
+  file: string,
+): void {
+  clearTimeout(entry.timer);
+  entry.timer = setTimeout(() => {
+    entry.timer = undefined;
+    void checkSketchFiles(self, name, file);
+  }, self.debounceMs);
+}
+
 /**
  * Watch a sketch file's directory (survives editors that save via rename). One OS watcher per
- * file; every listener is notified. Returns a disposer that removes only this listener.
+ * file; every listener is notified. Returns a disposer that removes only this listener. RX1: a new
+ * watcher starts with a check, for an edit made after the load and before the watcher ran.
  */
 export async function watchSketchFiles(
   self: SketchFiles,
@@ -234,11 +261,11 @@ export async function watchSketchFiles(
       listeners: new Set(),
       watcher: watch(dir, (_event, filename) => {
         if (filename && filename !== file) return;
-        clearTimeout(created.timer);
-        created.timer = setTimeout(() => void checkSketchFiles(self, name, file), self.debounceMs);
+        scheduleCheckSketchFiles(self, created, name, file);
       }),
     };
     self.watchers.set(key, created);
+    if (self.lastKnown.has(key)) scheduleCheckSketchFiles(self, created, name, file);
     entry = created;
   }
   entry.listeners.add(onChange);

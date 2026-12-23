@@ -617,10 +617,22 @@ async function rebuildAfterChange(
 /** A module file's text that replaces the saved one while checking (an editor apply, G2a-2). */
 export type ModuleOverride = { file: string; text: string };
 
+/** The JSON of effect `name`'s file as it is now (null: no such file, or not JSON). */
+async function fileDocOf(self: VfxDocs, name: string): Promise<unknown> {
+  try {
+    return JSON.parse(await self.deps.sketch.load(VFX_EFFECTS_DIR, fileOf(name)));
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Check every effect whose document names module file `file` again (with `override` as the file's
  * text when given) and rebuild its lanes. A module that does not compile is a warning with the
  * module file's line (`d.problems`) and the lanes keep running. `errors` = every problem found.
+ * RX1: an effect that never validated in this session (its module file was already broken when it
+ * was first read) is checked from its file, so the problem is reported and a fixed module makes it
+ * the document.
  */
 async function recheckModuleUsers(
   self: VfxDocs,
@@ -632,10 +644,11 @@ async function recheckModuleUsers(
   const errors: string[] = [];
   let users = 0;
   for (const d of [...self.files.values()]) {
-    if (!d.history || !effectUsesModuleFile(d.history.doc, file)) continue;
+    const unread = d.history ? null : await fileDocOf(self, d.name);
+    if (!effectUsesModuleFile(d.history?.doc ?? unread, file)) continue;
     users++;
     await serial(self, d.name, async () => {
-      const doc = d.history!.doc; // the document after the effect's earlier edits
+      const doc = d.history?.doc ?? unread; // the document after the effect's earlier edits
       const r = await checkWithModules(self, d.name, doc, override);
       if (!r.ok) {
         d.problems = r.errors;
@@ -649,6 +662,7 @@ async function recheckModuleUsers(
       }
       d.problems = [];
       d.modules = r.modules;
+      d.history ??= createDocHistory({ doc });
       const rebuilt = await rebuildAfterChange(self, d.name, file, r.def, r.modules);
       for (const f of rebuilt) if (f.status === 'failed') errors.push(...f.errors);
       out.push(...rebuilt);
