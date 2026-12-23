@@ -113,7 +113,7 @@ param の値は `定数 | {bind: "particle.age01"} | {expr: "<GLSL の式>"}`。
 | G0a-G3 | VFX スライス | 下の「VFX スライスのタスク」 |
 | G4a / G4b | マテリアル | 下の「マテリアル・ポスト（仮）」 |
 | G5 | ポスト | 同上 |
-| G6 | ノードのキャンバス | G3 の試用後に要るかを決める |
+| G6 | ノードのキャンバス | G3 と [vfx-expressions.md](vfx-expressions.md)（式からの local の参照、値の表）の試用後に要るかを決める |
 
 ### VFX スライスのタスク
 
@@ -156,6 +156,8 @@ spike の片付け:
 - G-S1 は G2a で消す: `vfx/spike/`（フォルダごと）、`host/vfx-module-probe.ts`、`e2e/gs1-custom-module.spec.ts`、`graph.vfxModuleProbe`（`graph-test-hook.ts:28,86,195,1076-1079`）、`x1-boundary.ts:59`、`areas.json:394,396` と spec の行、`crates/shader-compiler/src/vfx_module_spike.rs` と `tests/vfx_module_spike.rs`、wasm の `compileVfxModuleSpike`（`crates/shader-compiler-wasm/src/lib.rs:540-580`、`types.ts:221`）。`compile_glsl_edited` は G0c が使うので残す。atomics のテストは G0c で `tests/vfx_module.rs` へ移してある。
 
 ### マテリアル・ポスト（仮）
+
+マテリアル（G4a / G4b）の計画は [f4-materials.md](f4-materials.md)（2026-12-23〜）。
 
 VFX スライスが終わってから受け入れ条件とタスクを書く。
 
