@@ -34,6 +34,9 @@
  *                                     fixed post settings; a test pass writes a pattern (impulse
  *                                     block / patches / non-finite texels) into `scene`; reads
  *                                     back `tonemapped`, `graded`, `encoded` and the bloom mips
+ *                                     (`passes`: G5 user post passes from WGSL)
+ *   graph.addPostPass(spec)           G5: a user post pass from WGSL on the live host graph;
+ *   graph.removePostPasses()          takes all of them out again
  *   graph.stats()                     host stats (per-view executed frames: `viewFrames`)
  *   graph.diffViews(a, b)             at the next frame: both views' `encoded` (sRGB) targets read back,
  *                                     b resampled (nearest) to a's size, mean |a - b| (T421)
@@ -62,6 +65,7 @@ import {
   graphTimings,
 } from '@render-riff/render-graph';
 import {
+  addPostPass,
   bloomLevelCount,
   clearPass,
   POST_NAMES,
@@ -82,6 +86,7 @@ import {
   STANDALONE_EXCLUDE,
 } from './host-graph';
 import { fixedPostSettings } from './post-params';
+import { probePostPass, type PostPassProbeSpec } from './post-pass-probe';
 import { gbufferTiming, type GBufferTimingOptions, type GBufferTimingRow } from './gbuffer-probe';
 import {
   vfxModuleProbe,
@@ -97,6 +102,7 @@ import {
 import type { PanicMode } from './panic';
 import type { HostStats, RenderHost } from './render-host';
 import {
+  addPostPassRenderHost,
   afterNextGraphFrameRenderHost,
   graphJSONRenderHost,
   graphRenderHost,
@@ -184,6 +190,9 @@ export interface GraphTestHook {
   /** The host graph's timings (frame span + per-pass GPU / CPU ms). */
   timings(): GraphTimings | null;
   postProbe(spec: PostProbeSpec): Promise<PostProbeResult>;
+  /** G5: add a user post pass from WGSL to the live host graph. */
+  addPostPass(spec: PostPassProbeSpec): void;
+  removePostPasses(): void;
   /** T419c: 256x144 at activeScale 0.5 vs native 128x72 through the debug tap (dyn-res-probe.ts). */
   dynResProbe(spec?: DynResProbeSpec): Promise<DynResProbeResult>;
   /** T419c: `render.dynamicResolution` on / off (the function `param.set` calls). */
@@ -606,6 +615,8 @@ export interface PostProbeSpec {
   pattern: PostPattern;
   bloom?: Partial<BloomSettings>;
   tonemap?: Partial<TonemapSettings>;
+  /** G5: user post passes added to the chain. */
+  passes?: PostPassProbeSpec[];
 }
 
 export interface PostProbeResult {
@@ -856,6 +867,7 @@ async function postProbe(
   const settings = fixedPostSettings(spec.bloom, spec.tonemap);
   const g = createRenderGraph({ device, queues: HOST_QUEUES });
   declareHostGraph(g, canvasFormat, settings);
+  for (const p of spec.passes ?? []) addPostPass(g, probePostPass(p));
   const module = device.createShaderModule({ label: 'post probe', code: POST_PROBE_WGSL });
   let pipeline: GPURenderPipeline | null = null;
   let group: GPUBindGroup | null = null;
@@ -1011,6 +1023,7 @@ function read(
 
 export function graphTestHook(host: RenderHost): GraphTestHook {
   const broken = new Map<string, GraphPass['encode']>();
+  const postPasses: Array<() => void> = [];
   return {
     sample: (view, name, region) => sample(host, view, name, region),
     read: (view, name, region) => read(host, view, name, region),
@@ -1037,6 +1050,10 @@ export function graphTestHook(host: RenderHost): GraphTestHook {
       },
       setPanic: (mode) => host.panic.setMode(mode),
       postValues: () => host.post.values(),
+    },
+    addPostPass: (spec) => void postPasses.push(addPostPassRenderHost(host, probePostPass(spec))),
+    removePostPasses: () => {
+      for (const remove of postPasses.splice(0)) remove();
     },
     json: () => graphJSONRenderHost(host),
     setResolution: (p) => setRenderResolutionRenderHost(host, p),

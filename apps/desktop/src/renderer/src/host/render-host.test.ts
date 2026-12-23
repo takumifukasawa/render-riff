@@ -18,6 +18,7 @@ import {
   onUncapturedErrorRenderHost,
   disposeRenderHost,
   addPassRenderHost,
+  addPostPassRenderHost,
   afterNextGraphFrameRenderHost,
   graphJSONRenderHost,
   setRenderResolutionRenderHost,
@@ -759,5 +760,105 @@ describe('dynamic resolution (T419a)', () => {
     for (let i = 0; i < 40; i++) f.tick();
     expect(host.lastViews.map((v) => v.activeScale ?? 1)).toEqual([1, 1]);
     expect(statsRenderHost(host).render.dynRes.views).toEqual([]);
+  });
+});
+
+describe('user post passes (G5)', () => {
+  const start = async (add: (host: ReturnType<typeof setup>['host']) => void, early = false) => {
+    const { g, f, host } = setup();
+    if (early) add(host);
+    await acquireDeviceRenderHost(host);
+    if (!early) add(host);
+    const canvasTex = g.context.getCurrentTexture();
+    addClientRenderHost(host, { frame: () => {} });
+    addViewRenderHost(host, {
+      name: 'v',
+      canvasSize: () => ({ width: 320, height: 200 }),
+      output: () => canvasTex as unknown as GPUTexture,
+      camera: () => null,
+    });
+    f.tick();
+    const passes = () => graphJSONRenderHost(host)!.views[0]!.passes;
+    return { host, f, passes };
+  };
+  const code = (name: string, encode: () => void = () => {}) => ({ name, queue: 'post', encode });
+
+  it.each([true, false])(
+    'take their place whether added before the device or not (%s)',
+    async (early) => {
+      const { passes } = await start((host) => {
+        addPostPassRenderHost(host, { point: 'final', priority: 2, pass: code('f2') });
+        addPostPassRenderHost(host, { point: 'final', priority: 1, pass: code('f1') });
+        addPostPassRenderHost(host, { point: 'beforeBloom', priority: 0, pass: code('b') });
+        addPostPassRenderHost(host, { point: 'afterTonemap', priority: 0, pass: code('t') });
+        expect(() =>
+          addPostPassRenderHost(host, { point: 'final', priority: 0, pass: code('t') }),
+        ).toThrow(/duplicate/);
+      }, early);
+      expect(passes()).toEqual([
+        ...['fullPass.scene', 'b', 'bloom', 'tonemap', 'fullPass.post', 't', 'grade', 'gradeUser'],
+        ...['f1', 'f2', 'post-fallback', 'encode', 'present'],
+      ]);
+    },
+  );
+
+  it('one that throws is skipped alone; a failed built-in pass still brings the fallback', async () => {
+    let throws = true;
+    let ran = 0;
+    const { host, f, passes } = await start((h) => {
+      addPostPassRenderHost(h, {
+        point: 'beforeBloom',
+        priority: 0,
+        pass: code('bad', () => {
+          if (throws) throw new Error('boom');
+        }),
+      });
+      addPostPassRenderHost(h, {
+        point: 'final',
+        priority: 0,
+        pass: code('good', () => void ran++),
+      });
+    });
+    f.tick();
+    expect(statsRenderHost(host)).toMatchObject({ failedPasses: ['bad'], postFallback: false });
+    expect(passes()).toEqual([...POST_PASSES, ...['good', 'post-fallback', 'encode', 'present']]);
+    expect(ran).toBeGreaterThan(1);
+    // the next successful apply gives it another try
+    throws = false;
+    resetFailedPassesRenderHost(host);
+    f.tick();
+    expect(passes()).toContain('bad');
+    // an unmarked pass of the queue: as before
+    addPassRenderHost(
+      host,
+      code('unmarked', () => {
+        throw new Error('boom');
+      }),
+      { after: 'tonemap' },
+    );
+    f.tick();
+    f.tick();
+    expect(statsRenderHost(host)).toMatchObject({ failedPasses: ['unmarked'], postFallback: true });
+  });
+
+  it('panic bypass removes them; the remover takes one out (pending or not)', async () => {
+    let removePending = () => {};
+    let remove = () => {};
+    const { host, f, passes } = await start((h) => {
+      removePending = addPostPassRenderHost(h, { point: 'final', priority: 0, pass: code('p') });
+      removePending();
+      remove = addPostPassRenderHost(h, { point: 'final', priority: 0, pass: code('q') });
+    }, true);
+    expect(passes()).not.toContain('p');
+    expect(passes()).toContain('q');
+    host.panic.setMode('bypass');
+    f.tick();
+    expect(passes()).toEqual(['post-fallback', 'encode', 'present']);
+    host.panic.setMode('off');
+    f.tick();
+    expect(passes()).toContain('q');
+    remove();
+    f.tick();
+    expect(passes()).toEqual([...POST_PASSES, 'post-fallback', 'encode', 'present']);
   });
 });

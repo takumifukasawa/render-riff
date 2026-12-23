@@ -106,6 +106,9 @@ describe('user post passes: order', () => {
     const before = post(g);
     const bad: GraphPass = { name: 'x', queue: 'hud' };
     expect(() => addPostPass(g, { point: 'final', priority: 0, pass: bad })).toThrow(/queue/);
+    expect(() =>
+      addPostPass(g, { point: 'nope' as PostPoint, priority: 0, pass: user('n') }),
+    ).toThrow(/unknown point/);
     expect(() => addPostPass(g, { point: 'final', priority: NaN, pass: user('n') })).toThrow(
       /priority/,
     );

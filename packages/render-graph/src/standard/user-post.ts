@@ -66,10 +66,18 @@ export function comparePostPasses(a: Placed, b: Placed): number {
   );
 }
 
+/** Throws for a pass or place `addPostPass` / `movePostPass` would refuse (whatever the graph). */
+export function checkPostPass<V>(pass: GraphPass<V>, place: PostPlace): void {
+  if (pass.queue !== 'post')
+    throw new Error(`post pass ${pass.name}: queue must be post (got ${pass.queue})`);
+  if (!Object.hasOwn(POST_POINTS, place.point))
+    throw new Error(`post pass ${pass.name}: unknown point ${String(place.point)}`);
+  if (!Number.isFinite(place.priority))
+    throw new Error(`post pass ${pass.name}: priority must be a finite number`);
+}
+
 /** The pass that `name` goes right after at `place`. */
 function anchorOf<V>(g: RenderGraph<V>, name: string, place: PostPlace): { after: string } {
-  if (!Number.isFinite(place.priority))
-    throw new Error(`post pass ${name}: priority must be a finite number`);
   const me = { name, priority: place.priority };
   let after = POST_POINTS[place.point].after;
   // the passes of a point are already in order along the list
@@ -91,9 +99,8 @@ export function addPostPass<V = unknown>(
   o: PostPlace & { pass: GraphPass<V> },
 ): () => void {
   const { pass, point, priority } = o;
-  if (pass.queue !== 'post')
-    throw new Error(`post pass ${pass.name}: queue must be post (got ${pass.queue})`);
   const place = { point, priority };
+  checkPostPass(pass, place);
   const remove = addGraphPass(g, pass, anchorOf(g, pass.name, place));
   Object.assign(pass, { postPlace: place, user: true, optional: true });
   return remove;
@@ -103,6 +110,7 @@ export function addPostPass<V = unknown>(
 export function movePostPass<V = unknown>(g: RenderGraph<V>, name: string, place: PostPlace): void {
   const pass = getGraphPass(g, name) as PostPass<V> | undefined;
   if (!pass?.postPlace) throw new Error(`no post pass ${name}`);
+  checkPostPass(pass, place);
   moveGraphPass(g, name, anchorOf(g, name, place));
   pass.postPlace = { point: place.point, priority: place.priority };
 }

@@ -7,6 +7,7 @@
 //  - the controller: with `render.dynamicResolution` on and a forced GPU time far above the
 //    60 Hz budget, the Game view's scale drops below 1 and the debug tap reads the smaller active
 //    rect; off brings it back to 1 (the Scene view never takes part).
+import { postWgsl } from './post-wgsl';
 import { expect, test } from './fixtures';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook';
@@ -93,6 +94,29 @@ test('a user full-pass (scene + previous frame) at scale 0.5 equals the native r
     expect(r.encoded.max).toBeLessThanOrEqual(2);
     expect(r.output.mean).toBeLessThan(1);
   }
+});
+
+test('G5: user post passes at the three points at scale 0.5 equal the native render', async ({
+  hook,
+}) => {
+  // a position-dependent change at each point: a wrong rect or resolution shows up
+  const wgsl = postWgsl('r = c * (0.5 + 0.5 * uv.x) + vec3f(0.1 * fract(uv.y * 9.0));');
+  const passes = (['beforeBloom', 'afterTonemap', 'final'] as const).map((point) => ({
+    id: point,
+    point,
+    priority: 0,
+    wgsl,
+  }));
+  const run = (p: typeof passes) =>
+    hook.page.evaluate((x) => window.__renderRiffTest!.graph.dynResProbe({ passes: x }), p);
+  const plain = await run([]);
+  const r = await run(passes);
+  console.log(`[dyn-res] user post ${JSON.stringify(r)}`);
+  expect(r.active).toEqual({ width: 128, height: 72 });
+  expect(Math.abs(r.encodedMean - plain.encodedMean)).toBeGreaterThan(1); // they ran
+  expect(r.tonemapped.max).toBeLessThan(1e-3);
+  expect(r.graded.max).toBeLessThan(1e-3);
+  expect(r.encoded.max).toBeLessThanOrEqual(1);
 });
 
 test('the controller lowers the Game view scale under a forced low budget; off restores 1', async ({

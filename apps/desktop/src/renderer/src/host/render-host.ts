@@ -65,7 +65,13 @@ import {
   type DynRes,
   type GraphTimings,
 } from '@render-riff/render-graph';
-import { createPostUser, type PostUser } from '@render-riff/render-graph/standard';
+import {
+  addPostPass,
+  checkPostPass,
+  createPostUser,
+  type PostPlace,
+  type PostUser,
+} from '@render-riff/render-graph/standard';
 import {
   declareHostGraph,
   ENCODE_FXAA,
@@ -367,7 +373,7 @@ export type RenderHost = {
   frameInFlight: HostFrame | null;
   graph_: RenderGraph | null;
   /** Passes added before the device (and so the graph) exists, in order. */
-  readonly pendingPasses: Array<{ pass: GraphPass; at: InsertAt }>;
+  readonly pendingPasses: PlacedPass[];
   readonly views: HostView[];
   /** Per-view rate (TimeSkipper fed with the rendered frames' timestamps) + executed frames. */
   readonly viewRates: Map<HostView, { skipper: TimeSkipper; frames: number; lastRanIndex: number }>;
@@ -395,6 +401,9 @@ export type RenderHost = {
   readonly cancelFrame: (h: number) => void;
   readonly tick: (timestamp?: number) => void;
 };
+
+/** A pass and where it goes: an explicit position, or a post point (`addPostPassRenderHost`). */
+type PlacedPass = { pass: GraphPass; at: InsertAt | PostPlace };
 
 export function createRenderHost(o: RenderHostOptions = {}): RenderHost {
   const self: RenderHost = {
@@ -760,7 +769,7 @@ function createGraphRenderHost(
     self.user,
     () => fallbackActiveRenderHost(self),
   );
-  for (const { pass, at } of self.pendingPasses.splice(0)) addGraphPass(g, pass, at);
+  for (const p of self.pendingPasses.splice(0)) insertPass(g, p);
   self.graph_ = g;
 }
 
@@ -827,11 +836,36 @@ export function addPassRenderHost(
   pass: GraphPass,
   at: InsertAt = {},
 ): () => void {
-  if (self.graph_) addGraphPass(self.graph_, pass, at);
+  return placePassRenderHost(self, { pass, at });
+}
+
+/**
+ * Add a user post pass (G5; `createUserPostPass` or any pass of queue `post`) at an insertion
+ * point of the post chain, ordered by priority with the others there (render-graph user-post.ts).
+ * When it throws only it is skipped; the panic bypass removes it. Queued like `addPassRenderHost`;
+ * same remover.
+ */
+export function addPostPassRenderHost(
+  self: RenderHost,
+  o: PostPlace & { pass: GraphPass },
+): () => void {
+  const at = { point: o.point, priority: o.priority };
+  checkPostPass(o.pass, at); // now, not when the device arrives
+  return placePassRenderHost(self, { pass: o.pass, at });
+}
+
+function insertPass(g: RenderGraph, { pass, at }: PlacedPass): void {
+  if ('point' in at) addPostPass(g, { ...at, pass });
+  else addGraphPass(g, pass, at);
+}
+
+function placePassRenderHost(self: RenderHost, placed: PlacedPass): () => void {
+  const { pass } = placed;
+  if (self.graph_) insertPass(self.graph_, placed);
   else {
     if (self.pendingPasses.some((p) => p.pass.name === pass.name))
       throw new Error(`duplicate pass ${pass.name}`);
-    self.pendingPasses.push({ pass, at });
+    self.pendingPasses.push(placed);
   }
   return () => {
     const i = self.pendingPasses.findIndex((p) => p.pass === pass);
@@ -1007,12 +1041,13 @@ function renderGraphRenderHost(self: RenderHost, f: HostFrame): void {
   const mode = self.panic.mode();
   if (mode === 'off' && self.panicPrev !== 'off') resetFailedPassesRenderHost(self);
   self.panicPrev = mode;
-  // The post chain failed (a pass disabled by a throw): the fallback blit stands in for it.
+  // The post chain failed (a pass disabled by a throw): the fallback blit stands in for it. An
+  // `optional` pass (a user post pass) is only skipped: the chain is complete without it.
   self.postFailed = graphErrors(g)
-    .filter(
-      (e) =>
-        e.disabled && getGraphPass(g, e.pass)?.queue === 'post' && e.pass !== POST_FALLBACK_PASS,
-    )
+    .filter((e) => {
+      const p = getGraphPass(g, e.pass);
+      return e.disabled && p?.queue === 'post' && !p.optional && e.pass !== POST_FALLBACK_PASS;
+    })
     .map((e) => e.pass);
   if (mode === 'bypass') {
     // Skip the post chain and the user passes; the fallback blit then feeds `encode` the scene.

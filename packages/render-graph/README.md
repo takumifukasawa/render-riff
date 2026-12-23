@@ -10,7 +10,8 @@ the `@render-riff/gpu-pass` contract only. Design and contracts: `docs/architect
 - `@render-riff/render-graph/standard`: `clearPass`, `stage3Pass` (a stage-3 `Pass` on the graph),
   the post chain `declarePost(g, source, settings)` = `createBloomPass` -> `createTonemapPass` ->
   `createGradePass` (queue `post`, WGSL) and their CPU references (`post-math.ts`: tonemap curves,
-  bright pass, Karis weight, Gaussian / level weights, the NaN / Inf guard). See
+  bright pass, Karis weight, Gaussian / level weights, the NaN / Inf guard). User passes between
+  them: `addPostPass(g, { point, priority, pass: createUserPostPass({ id, pipeline }) })`. See
   `docs/architecture.md` "Post".
 
 ```ts

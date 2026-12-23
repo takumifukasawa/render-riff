@@ -29,7 +29,7 @@ import {
   activeSizeOf,
   type Size,
 } from '@render-riff/render-graph';
-import { createPostUser, setActiveViewport } from '@render-riff/render-graph/standard';
+import { addPostPass, createPostUser, setActiveViewport } from '@render-riff/render-graph/standard';
 import { DEFAULT_FULL_PASS_SETTINGS, type GradeSettings } from '@render-riff/features';
 import {
   declareHostGraph,
@@ -43,6 +43,7 @@ import {
   STANDALONE_EXCLUDE,
 } from './host-graph';
 import { fixedPostSettings } from './post-params';
+import { probePostPass, type PostPassProbeSpec } from './post-pass-probe';
 
 export interface DynResProbeSpec {
   /** Bloom on (default false: the post chain without the mip chain is texel-exact). */
@@ -53,6 +54,8 @@ export interface DynResProbeSpec {
   fxaa?: boolean;
   /** T419R2: a user full-pass (WGSL of the `fragmentFull` template) run for `frames` frames. */
   full?: { wgsl: string; frames?: number; scale?: number };
+  /** G5: user post passes added to the chain. */
+  passes?: PostPassProbeSpec[];
 }
 
 export interface DiffStat {
@@ -159,6 +162,7 @@ async function runOnce(
     }
   }
   declareHostGraph(g, format, post, user);
+  for (const p of spec.passes ?? []) addPostPass(g, probePostPass(p));
   const module = device.createShaderModule({ label: 'dyn-res probe', code: INPUT_WGSL });
   let pipeline: GPURenderPipeline | null = null;
   let group: GPUBindGroup | null = null;

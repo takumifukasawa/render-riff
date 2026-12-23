@@ -8,6 +8,9 @@ import { withDeveloper, withLayout, withSettings } from './ui';
 import type { Page } from '@playwright/test';
 import { linearToSrgb } from '@render-riff/gpu-pass';
 import { tonemap, TONEMAP_MODES } from '@render-riff/render-graph/standard';
+import { postWgsl } from './post-wgsl';
+import type { PostPassProbeSpec } from '../src/renderer/src/host/post-pass-probe';
+import type { HostStats } from '../src/renderer/src/host/render-host';
 import type { PostProbeResult, PostProbeSpec } from '../src/renderer/src/host/graph-test-hook';
 
 const W = 256;
@@ -272,5 +275,130 @@ test('HUD: the GPU timings section shows the frame span and the passes (R404)', 
     await expect(editor.getByTestId('timings-passes').locator('li').first()).toBeVisible({
       timeout: 20_000,
     });
+  });
+});
+
+// G5: user post passes. The probe graph checks the HDR path; the rest runs on the live graph's
+// stage-1 view (WGSL given directly: no compiler, no files).
+test('G5: 4.0 written at beforeBloom reaches bloom; the same pass at afterTonemap does not', async ({
+  hook,
+}) => {
+  // a 16x16 block of 4.0 in the middle of a black image
+  const wgsl = postWgsl(
+    'if (all(abs(uv * frame.resolution - frame.resolution * 0.5) < vec2f(8.0))) { r = vec3f(4.0); }',
+  );
+  const run = (point: PostPassProbeSpec['point']) =>
+    probe(hook.page, {
+      pattern: { kind: 'patches', values: [0] },
+      tonemap: { mode: 'none' },
+      passes: [{ id: 'block', point, priority: 0, wgsl }],
+    });
+  const before = await run('beforeBloom');
+  const after = await run('afterTonemap');
+  console.log(
+    `[post] G5 bloom before ${JSON.stringify(before.max)} after ${JSON.stringify(after.max)}`,
+  );
+  expect(before.max['bloom/0']).toBeGreaterThan(1);
+  expect(at(before, W / 2 + 14, H / 2)).toBeGreaterThan(0.01); // the glow outside the block
+  expect(at(before, W / 2, H / 2)).toBeCloseTo(1, 3); // tonemap `none` clamps
+  expect(after.max['bloom/0']).toBe(0);
+  expect(at(after, W / 2 + 14, H / 2)).toBe(0);
+  expect(at(after, W / 2, H / 2)).toBeCloseTo(4, 2); // after the tonemap nothing clamps
+});
+
+test.describe('G5: user post passes on the live graph (stage-1 view)', () => {
+  const add = (page: Page, ...specs: PostPassProbeSpec[]) =>
+    page.evaluate((all) => {
+      for (const s of all) window.__renderRiffTest!.graph.addPostPass(s);
+    }, specs);
+  const mean = async (page: Page, name: string) =>
+    (await page.evaluate((n) => window.__renderRiffTest!.graph.sample('stage1', n), name)).mean;
+  const passes = (page: Page) =>
+    page.evaluate(() => window.__renderRiffTest!.graph.json()!.views[0]!.passes);
+  const stats = (page: Page): Promise<HostStats> =>
+    page.evaluate(() => window.__renderRiffTest!.graph.stats());
+  const closeTo = (got: number[], want: number[]) =>
+    want.forEach((v, c) =>
+      expect(Math.abs(got[c]! - v), `ch ${c}: ${got[c]} vs ${v}`).toBeLessThan(2e-3),
+    );
+  const CONSTANT = postWgsl('r = vec3f(p(0u), p(1u), p(2u));');
+  const ADD = postWgsl('r = c + vec3f(p(0u), p(1u), p(2u));');
+  const TWICE = postWgsl('r = c * 2.0;');
+
+  test.afterEach(async ({ hook }) => {
+    await hook.page.evaluate(() => {
+      const g = window.__renderRiffTest!.graph;
+      g.failure.setPanic('off');
+      g.failure.repairPasses();
+      g.removePostPasses();
+    });
+  });
+
+  test('a known colour at each point; priority order; mix', async ({ hook }) => {
+    const { page } = hook;
+    const plain = await passes(page);
+    for (const [point, target] of [
+      ['beforeBloom', 'scene'],
+      ['afterTonemap', 'tonemapped'],
+      ['final', 'graded'],
+    ] as const) {
+      // added last, runs first: (colour) x 2, then half way to 0
+      await add(
+        page,
+        { id: 'half', point, priority: 2, wgsl: CONSTANT, params: [0, 0, 0], mix: 0.5 },
+        { id: 'twice', point, priority: 1, wgsl: TWICE },
+        { id: 'colour', point, priority: 0, wgsl: CONSTANT, params: [0.25, 0.5, 0.125] },
+      );
+      await hook.waitFrames(3);
+      const list = await passes(page);
+      const i = list.indexOf('post:colour');
+      expect(list.slice(i, i + 3)).toEqual(['post:colour', 'post:twice', 'post:half']);
+      closeTo(await mean(page, target), [0.25, 0.5, 0.125]);
+      await page.evaluate(() => window.__renderRiffTest!.graph.removePostPasses());
+    }
+    await add(page, {
+      id: 'c',
+      point: 'final',
+      priority: 0,
+      wgsl: CONSTANT,
+      params: [0.25, 0.5, 0.125],
+    });
+    await hook.waitFrames(3);
+    // the encode shows it (sRGB; the canvas format may be bgra)
+    const enc = (await mean(page, 'encoded')).slice(0, 3).sort();
+    const want = [0.125, 0.25, 0.5].map((v) => linearToSrgb(v));
+    enc.forEach((v, c) => expect(Math.abs(v - want[c]!)).toBeLessThan(1 / 255));
+    await page.evaluate(() => window.__renderRiffTest!.graph.removePostPasses());
+    await hook.waitFrames(3);
+    expect(await passes(page)).toEqual(plain);
+  });
+
+  test('one that throws is skipped alone; panic bypass removes all of them', async ({ hook }) => {
+    const { page } = hook;
+    await add(
+      page,
+      { id: 'bad', point: 'beforeBloom', priority: 0, wgsl: CONSTANT, params: [1, 1, 1] },
+      { id: 'black', point: 'final', priority: 0, wgsl: CONSTANT },
+      { id: 'good', point: 'final', priority: 1, wgsl: ADD, params: [0, 0.5, 0] },
+    );
+    await hook.waitFrames(3);
+    closeTo(await mean(page, 'scene'), [1, 1, 1]);
+    await page.evaluate(() => window.__renderRiffTest!.graph.failure.breakPass('post:bad'));
+    await expect.poll(async () => (await stats(page)).failedPasses).toEqual(['post:bad']);
+    await hook.waitFrames(5);
+    expect((await stats(page)).postFallback).toBe(false);
+    const list = await passes(page);
+    expect(list).not.toContain('post:bad');
+    expect(list).toEqual(
+      expect.arrayContaining(['bloom', 'tonemap', 'grade', 'post:black', 'post:good']),
+    );
+    closeTo(await mean(page, 'graded'), [0, 0.5, 0]); // not the fallback's scene
+    expect((await mean(page, 'scene'))[0]).toBeLessThan(0.99); // the bad pass no longer draws
+
+    await page.evaluate(() => window.__renderRiffTest!.graph.failure.setPanic('bypass'));
+    await expect.poll(async () => (await stats(page)).panic).toBe('bypass');
+    await hook.waitFrames(3);
+    expect((await passes(page)).filter((n) => n.startsWith('post:'))).toEqual([]);
+    expect(Math.abs((await mean(page, 'graded'))[1] - 0.5)).toBeGreaterThan(0.05); // the plain scene
   });
 });
