@@ -284,7 +284,12 @@ pub(crate) fn header_json(src: &str, tag_name: &str) -> Result<Range<usize>, Fil
     }
 }
 
-fn str_array(v: &Json, what: &str, errs: &mut Vec<FileError>) -> Vec<(String, Range<usize>)> {
+/// An array of different strings, each with its range.
+pub(crate) fn str_array(
+    v: &Json,
+    what: &str,
+    errs: &mut Vec<FileError>,
+) -> Vec<(String, Range<usize>)> {
     let JsonKind::Array(items) = &v.kind else {
         errs.push(ferr(
             format!("`{what}` must be an array of strings"),

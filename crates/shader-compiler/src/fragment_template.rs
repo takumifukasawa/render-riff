@@ -250,8 +250,10 @@ pub fn compile_fragment(kind: FragmentKind, src: &str) -> ParticleCompile {
     let assembly = splice(kind, src);
     if kind.is_slot() {
         let instead = match kind {
-            FragmentKind::Grade => "Use rrSceneLod(uv, lod) / rrSceneFetch(px) / rrPrevLod / rrPrevFetch / rrCaptureLod / rrCaptureFetch / rrDepthFetch instead",
-            FragmentKind::Sdf => "map(p) has no textures; compute the distance from p / time instead",
+            FragmentKind::Grade => POST_INSTEAD,
+            FragmentKind::Sdf => {
+                "map(p) has no textures; compute the distance from p / time instead"
+            }
             _ => SURFACE_INSTEAD,
         };
         let diagnostics = lint_slot(&assembly, kind.fragment_id(), src, instead);
@@ -267,6 +269,9 @@ pub fn compile_fragment(kind: FragmentKind, src: &str) -> ParticleCompile {
     }
     compile_assembly_stage(assembly, naga::ShaderStage::Fragment)
 }
+
+/// For the slots of full-screen passes ([`FRAGMENT_PRELUDE`]): `grade` and post files.
+pub(crate) const POST_INSTEAD: &str = "Use rrSceneLod(uv, lod) / rrSceneFetch(px) / rrPrevLod / rrPrevFetch / rrCaptureLod / rrCaptureFetch / rrDepthFetch instead";
 
 pub(crate) const SURFACE_INSTEAD: &str = "The surface slot has no textures yet; compute values from vWorldPos / vObjectPos / time instead";
 
@@ -712,7 +717,8 @@ void main() {{
     )
 }
 
-/// `main` of the `grade` slot: read the input, call the slot in uniform flow, clamp to finite.
+/// `main` of the `grade` slot: read the input, call the slot in uniform flow, clamp to finite
+/// (`rrFinite`: 0..65000, NaN = 0).
 const GRADE_MAIN: &str = "float rrFinite(float v) {
     return (v >= 0.0 && v <= 65000.0) ? v : (v > 65000.0 ? 65000.0 : 0.0);
 }
