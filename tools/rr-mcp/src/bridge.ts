@@ -108,6 +108,8 @@ const READ_ONLY_NAMES: ReadonlySet<string> = new Set([
   // G1c: a dry run and the module catalogue (vfx.get / list match the pattern below)
   'vfx.check',
   'vfx.blocks',
+  // VX3b: reads particle values (the probe it opens closes by itself)
+  'vfx.sample',
 ]);
 
 /** Methods that only read: running one twice is harmless, so it may be resent after a drop. */

@@ -39,6 +39,8 @@ import type {
   VfxCheckResult,
   VfxGetResult,
   VfxListResult,
+  VfxSampleParams,
+  VfxSampleResult,
   VfxStepApiResult,
 } from '../../../shared/api/methods-vfx';
 import type { EditorDiagnostic } from '../editor/diagnostics';
@@ -111,6 +113,8 @@ export type VfxCallMethods = {
   undo: { params: { name: string }; result: VfxStepApiResult };
   redo: { params: { name: string }; result: VfxStepApiResult };
   check: { params: { name: string; ops: DocOp[] }; result: VfxCheckResult };
+  /** VX3b: the value table; a panel that polls passes `wait: false` (answered at once). */
+  sample: { params: VfxSampleParams; result: VfxSampleResult };
   /**
    * `@render-riff/vfx` `VfxBlocksInfo` (plain JSON). Not named here: the protocol imports types
    * only from the neutral modules (decision 0030 §4 C4); the editor narrows it.

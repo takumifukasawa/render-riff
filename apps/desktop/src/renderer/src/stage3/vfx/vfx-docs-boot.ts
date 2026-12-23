@@ -9,7 +9,14 @@ import { FREE_PARTICLES_EFFECT_ID, VFX_EFFECTS_DIR, type VfxBinding } from '@ren
 import type { TimelineFileEntry } from '../../../../shared/timeline-files';
 import type { SketchApi } from '../../../../shared/preload-api';
 import { freeEffectLanes, rebuildActiveFreeEffect } from '../../host/free-particles-effect';
-import { effectLaneIds, rebuildEffectLanes, whenEffectLanesLive } from './active-layer';
+import type { SceneSystemsSource } from '../scene/scene-systems';
+import {
+  activeVfxLayer,
+  effectLaneIds,
+  rebuildEffectLanes,
+  whenEffectLanesLive,
+} from './active-layer';
+import { createLaneSampler, sampleLane } from './lane-sample';
 import { effectModulesLoader } from './module-files';
 import { createVfxDocs, vfxFileChanged, type VfxDocs } from './vfx-docs';
 
@@ -38,8 +45,11 @@ export function bootVfxDocs(
   timelines: () => Iterable<TimelineFileEntry>,
   /** What each MIDI slot drives now (midi/targets-store.ts). */
   midiTargets: () => readonly (string | null)[],
+  /** VX3b: the scene this window renders (`vfx.sample` resolves entities in it). */
+  scene: () => SceneSystemsSource | null,
 ): VfxDocs | null {
   if (docs || !sketch) return docs;
+  const sampler = createLaneSampler({ layer: activeVfxLayer, scene });
   const self = createVfxDocs({
     sketch,
     // FX-FP / FU2: the free particles go to the Engine's lane first, then to their stage-3 lanes
@@ -51,6 +61,7 @@ export function bootVfxDocs(
     whenLive: (lanes) => whenEffectLanesLive(lanes),
     loadModules: effectModulesLoader(sketch.load.bind(sketch)),
     lanesOf: (id) => (id === FREE_PARTICLES_EFFECT_ID ? freeEffectLanes() : effectLaneIds(id)),
+    sample: (req) => sampleLane(sampler, req),
     bindings: () => vfxBindingsOf(midiTargets(), timelines()),
     log: (level, msg) => (level === 'warn' ? console.warn(msg) : console.info(msg)),
   });

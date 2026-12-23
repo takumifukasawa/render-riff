@@ -79,6 +79,7 @@ export function bootOutput(): void {
     window.api?.sketch,
     () => service?.timelineFiles() ?? [],
     () => midiTargets.view.targets,
+    () => service?.scene ?? null,
   );
   service = startEngineService({
     endpoint,

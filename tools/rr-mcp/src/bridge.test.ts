@@ -252,6 +252,7 @@ describe('isReadOnlyMethod', () => {
         'vfx.check',
         'vfx.get',
         'vfx.list',
+        'vfx.sample',
       ].sort(),
     );
     expect(isReadOnlyMethod('scene.apply')).toBe(false);
