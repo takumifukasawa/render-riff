@@ -92,6 +92,24 @@ describe('G1c effect api', () => {
     expect(danglingVfxBindings(['e1'], effectTemplate('mine'), bindings)).toEqual([]);
   });
 
+  it('VO1: a colour is three float params that name it; ids and types stay', () => {
+    const colours = (module: string) =>
+      vfxBlocksInfo()
+        .modules.find((m) => m.module === module)!
+        .params.filter((p) => p.color)
+        .map((p) => [p.name, p.type, p.color!.name, p.color!.channel]);
+    expect(colours('SetColor')).toEqual([
+      ['r', 'float', 'rgb', 'r'],
+      ['g', 'float', 'rgb', 'g'],
+      ['b', 'float', 'rgb', 'b'],
+    ]);
+    expect(colours('OutputFreePoint')).toEqual(
+      ['slow', 'fast'].flatMap((n) =>
+        ['R', 'G', 'B'].map((c) => [n + c, 'float', n, c.toLowerCase()]),
+      ),
+    );
+  });
+
   it('vfxBlocksInfo lists modules, attributes, params with units / ranges, and the constraints', () => {
     const info = vfxBlocksInfo();
     const drag = info.modules.find((m) => m.module === 'Drag')!;

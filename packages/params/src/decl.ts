@@ -6,6 +6,12 @@
 export const PARAM_TYPES = ['float', 'int', 'bool', 'enum', 'color', 'vec2', 'vec3'] as const;
 export type ParamType = (typeof PARAM_TYPES)[number];
 
+/**
+ * This float is one channel of a linear RGB colour of its `group`: an editor shows the three
+ * channels that share `name` as one colour. Display only: each channel stays its own param.
+ */
+export type ColorChannel = { name: string; channel: 'r' | 'g' | 'b' };
+
 /** `[A-Za-z][A-Za-z0-9_]*` segments joined by `.` (e.g. `frontFill`, `spawn.minConfidence`). */
 export const PARAM_ID_RE = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*$/;
 
@@ -39,6 +45,7 @@ export interface FloatDecl extends DeclBase {
   max?: number;
   /** Snap to multiples of `step` (from `min`, or 0). */
   step?: number;
+  color?: ColorChannel;
 }
 
 export interface IntDecl extends DeclBase {

@@ -51,6 +51,7 @@ function toDecl(n: ResolvedModule, p: ParamDef): ParamDecl {
         ...(p.min !== undefined ? { min: p.min } : {}),
         ...(p.max !== undefined ? { max: p.max } : {}),
         midi: p.min !== undefined && p.max !== undefined,
+        ...(p.type === 'float' && p.color ? { color: p.color } : {}),
       };
     case 'bool':
       return { ...base, type: 'bool', default: raw as boolean, midi: true };
