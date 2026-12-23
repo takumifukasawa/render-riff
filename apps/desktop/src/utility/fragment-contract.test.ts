@@ -40,6 +40,7 @@ import {
   SDF_VERTEX_WGSL,
 } from '@render-riff/render-graph/standard';
 import { loadShaderCompiler } from '@render-riff/shader-compiler-wasm';
+import { compileOptionsFor } from '../shared/compiler-protocol';
 
 const sc = loadShaderCompiler();
 
@@ -107,6 +108,13 @@ describe('fragment template contract mirror (T409)', () => {
     const m = sc.compile(DEFAULT_SDF_MAP_GLSL, { template: 'fragmentSdf' });
     expect(m.diagnostics).toEqual([]);
     expect(m.wgsl).toContain('frag_depth');
+  });
+
+  it('M2a: the default surface() file is a material without params', () => {
+    const r = sc.compile(DEFAULT_SURFACE_GLSL, compileOptionsFor('material.default'));
+    expect(r.diagnostics).toEqual([]);
+    expect(r.material).toEqual({ doc: null, params: [] });
+    expect(r.fragments.map((f) => f.fragmentId)).toEqual(['material.default']);
   });
 
   it('T416: the SDF template main is generated around map(p) and the vertex stage links to it', () => {

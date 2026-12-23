@@ -222,6 +222,7 @@ fn splice(kind: FragmentKind, src: &str) -> Assembly {
         FragmentKind::Surface => {
             a.push(GBUFFER_ENCODE_GLSL);
             a.push(SURFACE_MAIN);
+            a.push(SURFACE_MAIN_ENCODE);
         }
         FragmentKind::Sdf => {
             if !defines_function(src, "Surface", "surface") {
@@ -248,23 +249,12 @@ pub fn assemble_fragment(kind: FragmentKind, src: &str) -> Assembly {
 pub fn compile_fragment(kind: FragmentKind, src: &str) -> ParticleCompile {
     let assembly = splice(kind, src);
     if kind.is_slot() {
-        let base = assembly.fragments[0].assembled_range.start;
-        let id = kind.fragment_id();
         let instead = match kind {
             FragmentKind::Grade => "Use rrSceneLod(uv, lod) / rrSceneFetch(px) / rrPrevLod / rrPrevFetch / rrCaptureLod / rrCaptureFetch / rrDepthFetch instead",
             FragmentKind::Sdf => "map(p) has no textures; compute the distance from p / time instead",
-            _ => "The surface slot has no textures yet; compute values from vWorldPos / vObjectPos / time instead",
+            _ => SURFACE_INSTEAD,
         };
-        let diagnostics: Vec<LocatedDiagnostic> = forbidden_calls(src)
-            .into_iter()
-            .map(|(name, r)| LocatedDiagnostic {
-                stage: Stage::Template,
-                message: format!(
-                    "`{name}` is not available in the `{id}` slot: implicit-LOD sampling and derivatives fail WebGPU's uniformity analysis outside uniform control flow. {instead}"
-                ),
-                location: Some(assembly.locate(base + r.start..base + r.end)),
-            })
-            .collect();
+        let diagnostics = lint_slot(&assembly, kind.fragment_id(), src, instead);
         if !diagnostics.is_empty() {
             return ParticleCompile {
                 assembled_glsl: assembly.glsl,
@@ -276,6 +266,28 @@ pub fn compile_fragment(kind: FragmentKind, src: &str) -> ParticleCompile {
         }
     }
     compile_assembly_stage(assembly, naga::ShaderStage::Fragment)
+}
+
+pub(crate) const SURFACE_INSTEAD: &str = "The surface slot has no textures yet; compute values from vWorldPos / vObjectPos / time instead";
+
+/// A located diagnostic for every [`forbidden_calls`] of the assembly's first fragment `src`.
+pub(crate) fn lint_slot(
+    assembly: &Assembly,
+    slot: &str,
+    src: &str,
+    instead: &str,
+) -> Vec<LocatedDiagnostic> {
+    let base = assembly.fragments[0].assembled_range.start;
+    forbidden_calls(src)
+        .into_iter()
+        .map(|(name, r)| LocatedDiagnostic {
+            stage: Stage::Template,
+            message: format!(
+                "`{name}` is not available in the `{slot}` slot: implicit-LOD sampling and derivatives fail WebGPU's uniformity analysis outside uniform control flow. {instead}"
+            ),
+            location: Some(assembly.locate(base + r.start..base + r.end)),
+        })
+        .collect()
 }
 
 /// Uses of [`SLOT_FORBIDDEN`] identifiers outside comments, as byte ranges of `src`.
@@ -473,7 +485,7 @@ struct Surface {{
 
 /// G-buffer encode helpers shared by the `surface` and SDF templates (same as gpu-pass
 /// `GBUFFER_WGSL` `gbufferLit`; the e2e compares the two).
-const GBUFFER_ENCODE_GLSL: &str = "float rrFinite(float v) {
+pub(crate) const GBUFFER_ENCODE_GLSL: &str = "float rrFinite(float v) {
     return (v >= 0.0 && v <= 65000.0) ? v : (v > 65000.0 ? 65000.0 : 0.0);
 }
 float rrUnit(float v) {
@@ -488,13 +500,17 @@ vec2 rrOctEncode(vec3 n) {
 }
 ";
 
-/// `main` of the `surface` slot: defaults, the slot, then the G-buffer encode.
+/// `main` of the `surface` slot: defaults, the slot, then [`SURFACE_MAIN_ENCODE`].
 const SURFACE_MAIN: &str = "
 void main() {
     vec3 n = normalize(gl_FrontFacing ? vNormal : -vNormal);
     Surface s = Surface(vColor, 0.5, 0.0, vec3(0.0), n);
     s = surface(s);
-    float l = length(s.normal);
+";
+
+/// The rest of a mesh surface `main` after the user's `surface()` (`s`, face normal `n`): guard
+/// and write the G-buffer. Shared by the `surface` slot and the material template.
+pub(crate) const SURFACE_MAIN_ENCODE: &str = "    float l = length(s.normal);
     vec3 nn = (l > 1e-6 && l < 1e6) ? s.normal / l : n;
     outScene = vec4(rrFinite(s.emissive.x), rrFinite(s.emissive.y), rrFinite(s.emissive.z), 1.0);
     outAlbedo = vec4(rrUnit(s.albedo.x), rrUnit(s.albedo.y), rrUnit(s.albedo.z), 1.0 / 255.0);

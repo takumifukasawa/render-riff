@@ -84,6 +84,12 @@ export const SURFACE_FRAGMENT_ID = 'surface';
 export const SDF_MAP_FRAGMENT_ID = 'map';
 
 /**
+ * M2a: fragment ids `material.<name>` compile a material file (`fragmentMaterial` template). The
+ * locations of the result carry the same id; `result.material` is the parsed declaration.
+ */
+export const MATERIAL_FRAGMENT_PREFIX = 'material.';
+
+/**
  * G2a: fragment ids `vfxModule:<stack entry id>` compile a custom VFX module file with
  * `compileVfxModule(<id>, code)` (no template). The response's `vfxModule` holds the full result.
  */
@@ -102,5 +108,7 @@ export function compileOptionsFor(fragmentId: string): CompileOptions | undefine
   if (fragmentId === FRAGMENT_PASS_FRAGMENT_ID) return { template: 'fragmentFull' };
   if (fragmentId === SURFACE_FRAGMENT_ID) return { template: 'fragmentSurface' };
   if (fragmentId === SDF_MAP_FRAGMENT_ID) return { template: 'fragmentSdf' };
+  if (fragmentId.startsWith(MATERIAL_FRAGMENT_PREFIX))
+    return { template: 'fragmentMaterial', fragmentId };
   return undefined;
 }

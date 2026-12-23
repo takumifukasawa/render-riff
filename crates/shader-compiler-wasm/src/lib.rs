@@ -8,6 +8,8 @@
 //!   `fieldTemplateLayout()` / `fragmentTemplateLayout()` those of the other kinds.
 //! - `compileVfxModule(id: string, src: string)` compiles a custom VFX module file (G0c), see
 //!   [`VfxModuleResult`].
+//! - `parseMaterial(src: string)` parses only the `rr-material` declaration of a material file
+//!   (M2a), see [`MaterialResult`]; `compile(src, { template: "fragmentMaterial" })` compiles it.
 //!
 //! Values cross the boundary via `serde-wasm-bindgen` with the JSON-compatible
 //! serializer: plain objects (no `Map`), `None` -> `null`, field names in
@@ -16,6 +18,7 @@
 use serde::{Deserialize, Serialize};
 use shader_compiler::field_template::{self as ft, FieldTemplateOptions};
 use shader_compiler::fragment_template::{self as fr, FragmentKind};
+use shader_compiler::material as mat;
 use shader_compiler::template::{self as t, TemplateOptions};
 use shader_compiler::vfx_module as vmod;
 use shader_compiler::{MapKind, Stage};
@@ -34,12 +37,19 @@ pub struct CompileOptions {
     /// but `"particle"`. (The stage-3 lane `"vfxUpdate"` template went away in G2a:
     /// lane code is custom modules, `compileVfxModule`.)
     pub template: Option<String>,
+    /// `"fragmentMaterial"` only: the fragment id of the file in locations (`material.<name>`;
+    /// default `"material"`).
+    pub fragment_id: Option<String>,
 }
 
 impl CompileOptions {
     /// JS keys accepted by `compile`'s `options`.
-    pub const KEYS: &'static [&'static str] =
-        &["particleCount", "injectTemplateDefect", "template"];
+    pub const KEYS: &'static [&'static str] = &[
+        "particleCount",
+        "injectTemplateDefect",
+        "template",
+        "fragmentId",
+    ];
 }
 
 /// `options.template` values.
@@ -52,6 +62,8 @@ pub const TEMPLATE_FRAGMENT_FULL: &str = "fragmentFull";
 pub const TEMPLATE_FRAGMENT_SURFACE: &str = "fragmentSurface";
 /// T416: `map(p)` of an SDF object (object-space raymarch writing the G-buffer).
 pub const TEMPLATE_FRAGMENT_SDF: &str = "fragmentSdf";
+/// M2a: a material file (`rr-material` declaration + `surface()` with the params as arguments).
+pub const TEMPLATE_FRAGMENT_MATERIAL: &str = "fragmentMaterial";
 
 impl From<&CompileOptions> for TemplateOptions {
     fn from(o: &CompileOptions) -> Self {
@@ -105,6 +117,9 @@ pub struct Diagnostic {
     pub stage: &'static str,
     pub message: String,
     pub location: Option<Location>,
+    /// M2a, material files only: 1-based line in the file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -115,7 +130,7 @@ pub struct Fragment {
     pub assembled_utf16: Span,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CompileResult {
     pub ok: bool,
@@ -124,6 +139,9 @@ pub struct CompileResult {
     pub diagnostics: Vec<Diagnostic>,
     pub assembled_glsl: String,
     pub fragments: Vec<Fragment>,
+    /// M2a, `fragmentMaterial` only: the declaration, once it parsed (even if the GLSL failed).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub material: Option<MaterialDeclaration>,
 }
 
 fn location(l: t::Location) -> Location {
@@ -132,6 +150,15 @@ fn location(l: t::Location) -> Location {
         bytes: l.bytes.into(),
         utf16: l.utf16.into(),
         assembled_bytes: l.assembled_bytes.into(),
+    }
+}
+
+fn diagnostic(d: t::LocatedDiagnostic) -> Diagnostic {
+    Diagnostic {
+        stage: stage_name(d.stage),
+        message: d.message,
+        location: d.location.map(location),
+        line: None,
     }
 }
 
@@ -155,6 +182,8 @@ fn stage_name(s: Stage) -> &'static str {
 
 /// Pure (non-JS) core of `compile`, testable natively.
 pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileResult {
+    let mut material = None;
+    let is_material = options.template.as_deref() == Some(TEMPLATE_FRAGMENT_MATERIAL);
     let c = match options.template.as_deref() {
         None | Some(TEMPLATE_PARTICLE) => t::compile_particle_fragment(fragment_src, &options.into()),
         Some(TEMPLATE_FIELD_UPDATE) => ft::compile_field_update(
@@ -169,6 +198,12 @@ pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileRe
             fr::compile_fragment(FragmentKind::Surface, fragment_src)
         }
         Some(TEMPLATE_FRAGMENT_SDF) => fr::compile_fragment(FragmentKind::Sdf, fragment_src),
+        Some(TEMPLATE_FRAGMENT_MATERIAL) => {
+            let id = options.fragment_id.as_deref();
+            let c = mat::compile_material(id.unwrap_or(mat::MATERIAL_FRAGMENT_ID), fragment_src);
+            material = c.declaration.map(material_declaration);
+            c.compile
+        }
         Some(other) => t::ParticleCompile {
             assembled_glsl: String::new(),
             fragments: Vec::new(),
@@ -177,7 +212,7 @@ pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileRe
             diagnostics: vec![t::LocatedDiagnostic {
                 stage: Stage::Template,
                 message: format!(
-                    "unknown template `{other}` (expected `{TEMPLATE_PARTICLE}`, `{TEMPLATE_FIELD_UPDATE}`, `{TEMPLATE_FRAGMENT_GRADE}`, `{TEMPLATE_FRAGMENT_FULL}`, `{TEMPLATE_FRAGMENT_SURFACE}` or `{TEMPLATE_FRAGMENT_SDF}`)"
+                    "unknown template `{other}` (expected `{TEMPLATE_PARTICLE}`, `{TEMPLATE_FIELD_UPDATE}`, `{TEMPLATE_FRAGMENT_GRADE}`, `{TEMPLATE_FRAGMENT_FULL}`, `{TEMPLATE_FRAGMENT_SURFACE}`, `{TEMPLATE_FRAGMENT_SDF}` or `{TEMPLATE_FRAGMENT_MATERIAL}`)"
                 ),
                 location: None,
             }],
@@ -209,13 +244,15 @@ pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileRe
             .diagnostics
             .into_iter()
             .map(|d| Diagnostic {
-                stage: stage_name(d.stage),
-                message: d.message,
-                location: d.location.map(location),
+                line: is_material
+                    .then(|| mat::diagnostic_line(fragment_src, &d))
+                    .flatten(),
+                ..diagnostic(d)
             })
             .collect(),
         assembled_glsl: c.assembled_glsl,
         fragments,
+        material,
     }
 }
 
@@ -350,6 +387,14 @@ pub struct FragmentLayout {
     pub sdf_sampler_binding: u32,
     pub sdf_object_size: u32,
     pub sdf_max_steps: u32,
+    /// M2a: the material template: group / binding of the `MeshMaterial` array, the location of
+    /// the instance index, the record, the float budget of the params, the names they may not use.
+    pub material_group: u32,
+    pub material_binding: u32,
+    pub material_instance_location: u32,
+    pub material: StructLayout,
+    pub material_param_floats: usize,
+    pub material_reserved: Vec<&'static str>,
     pub bind_group: u32,
     pub frame_binding: u32,
     pub prev_binding: u32,
@@ -386,6 +431,15 @@ pub fn fragment_layout() -> FragmentLayout {
         sdf_sampler_binding: fr::SDF_BINDING_SAMPLER,
         sdf_object_size: fr::SDF_OBJECT_SIZE,
         sdf_max_steps: fr::SDF_MAX_STEPS,
+        material_group: mat::MATERIAL_GROUP,
+        material_binding: mat::MATERIAL_BINDING,
+        material_instance_location: mat::MATERIAL_INSTANCE_LOCATION,
+        material: StructLayout {
+            size: mat::MATERIAL_SIZE,
+            fields: fields(mat::MATERIAL_FIELDS),
+        },
+        material_param_floats: mat::MATERIAL_PARAM_FLOATS,
+        material_reserved: mat::MATERIAL_RESERVED.to_vec(),
         bind_group: fr::FRAGMENT_BIND_GROUP,
         frame_binding: fr::FRAGMENT_BINDING_FRAME,
         prev_binding: fr::FRAGMENT_BINDING_PREV,
@@ -488,7 +542,7 @@ pub fn validate_wgsl(src: &str) -> Result<JsValue, JsError> {
 }
 
 /// G0c: a declared param of a custom VFX module (see `shader_compiler::vfx_module`).
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct VfxModuleParam {
     pub name: String,
@@ -551,6 +605,85 @@ pub struct VfxModuleResult {
     pub diagnostics: Vec<VfxModuleDiagnostic>,
 }
 
+fn module_param(p: vmod::ModuleParam) -> VfxModuleParam {
+    VfxModuleParam {
+        name: p.name,
+        ty: p.ty.name(),
+        default: p.default,
+        min: p.min,
+        max: p.max,
+        unit: p.unit,
+        doc: p.doc,
+    }
+}
+
+/// M2a: a declared param of a material and its place in the instance's 16 user floats.
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterialParam {
+    #[serde(flatten)]
+    pub param: VfxModuleParam,
+    pub offset: usize,
+    pub size: usize,
+}
+
+/// M2a: the `rr-material` declaration (empty for a file without one).
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterialDeclaration {
+    pub doc: Option<String>,
+    pub params: Vec<MaterialParam>,
+}
+
+fn material_declaration(d: mat::MaterialDeclaration) -> MaterialDeclaration {
+    MaterialDeclaration {
+        doc: d.doc,
+        params: d
+            .params
+            .into_iter()
+            .map(|p| MaterialParam {
+                param: module_param(p.param),
+                offset: p.offset,
+                size: p.size,
+            })
+            .collect(),
+    }
+}
+
+/// M2a: result of `parseMaterial`.
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterialResult {
+    /// `null` iff there are diagnostics.
+    pub declaration: Option<MaterialDeclaration>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+pub fn material_result(src: &str) -> MaterialResult {
+    match mat::parse_material(mat::MATERIAL_FRAGMENT_ID, src) {
+        Ok(d) => MaterialResult {
+            declaration: Some(material_declaration(d)),
+            diagnostics: Vec::new(),
+        },
+        Err(e) => MaterialResult {
+            declaration: None,
+            diagnostics: e
+                .into_iter()
+                .map(|d| Diagnostic {
+                    line: mat::diagnostic_line(src, &d),
+                    ..diagnostic(d)
+                })
+                .collect(),
+        },
+    }
+}
+
+/// M2a: parse the declaration of a material file without compiling its GLSL.
+#[wasm_bindgen(js_name = parseMaterial)]
+pub fn parse_material(src: &str) -> Result<JsValue, JsError> {
+    to_js(&material_result(src))
+}
+
 pub fn vfx_module_result(id: &str, src: &str) -> VfxModuleResult {
     let c = vmod::compile_vfx_module(id, src);
     VfxModuleResult {
@@ -561,19 +694,7 @@ pub fn vfx_module_result(id: &str, src: &str) -> VfxModuleResult {
             doc: d.doc,
             reads: d.reads,
             writes: d.writes,
-            params: d
-                .params
-                .into_iter()
-                .map(|p| VfxModuleParam {
-                    name: p.name,
-                    ty: p.ty.name(),
-                    default: p.default,
-                    min: p.min,
-                    max: p.max,
-                    unit: p.unit,
-                    doc: p.doc,
-                })
-                .collect(),
+            params: d.params.into_iter().map(module_param).collect(),
             user: d.user,
         }),
         args: c
@@ -678,6 +799,7 @@ mod tests {
             particle_count: Some(10),
             inject_template_defect: true,
             template: None,
+            fragment_id: None,
         };
         let t: TemplateOptions = (&o).into();
         assert_eq!(t.particle_count, 10);
