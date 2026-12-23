@@ -46,6 +46,7 @@
 | [0041](0041-vernia-ui-in-desktop.md) | vernia-ui (^0.3.3) in the desktop app: DG5 started with one field; since DG6 every kit input part (Button / IconButton, TextField, Checkbox, Toggle, Segmented pairs, NumberField, ColorField, VectorField) is a vernia-ui part inside; theme root = `<html>`, sizes and face from the desktop tokens | adopted | 2026-12-20 |
 | [0043](0043-f4-effect-stacks.md) | F4: text-first Niagara-like effect stacks (emitter / initialize / update / render, attributes instead of edges, param expressions, custom GLSL modules), per-entity pools, rebuild on edit, materials as GLSL + params, post passes at insertion points + priority (UE5), render graph stays code; node canvas after trial | adopted | 2026-12-21 |
 | [0045](0045-ai-chat-panel.md) | No AI chat panel for now: AI works through MCP from an outside client; when to reconsider, and a thin ACP client if so; `params.set` refuses `panic.mode` / `play.standalone` | adopted | 2026-12-24 |
+| [0046](0046-user-post-passes.md) | User post passes: every `post/*.post.json` of the project, three insertion points + priority; the two old slots stay; no per-scene override, no depth inputs in the first version | adopted | 2026-12-24 |
 
 ## テンプレート
 
