@@ -9,3 +9,4 @@ export * from './rolling-mean';
 export * from './color';
 export * from './gbuffer';
 export * from './timeline-clock';
+export * from './mesh-shapes';
