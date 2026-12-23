@@ -639,9 +639,9 @@ function TimelineViewBody({
   }, []);
   const [problem, setProblem] = useState<string | null>(null);
   /** A refused edit: shown in the panel and written to the Console. */
-  const report = useCallback((p: string | null) => {
+  const report = useCallback((p: string | null, log = true) => {
     setProblem(p);
-    if (p)
+    if (p && log)
       appendConsoleLog(getConsoleLog(), {
         level: 'warn',
         source: 'file',

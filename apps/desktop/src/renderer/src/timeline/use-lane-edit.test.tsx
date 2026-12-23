@@ -4,7 +4,7 @@
 // the session); Escape cancels a marquee too.
 import { act, useLayoutEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   applyTimelineSnapshot,
   createTimelineDocs,
@@ -58,13 +58,23 @@ const current: { lane: LaneEdit | null; number: NumberEdit | null; sel: PanelSel
 const setSel = (s: PanelSelection) => void (current.sel = s);
 const noReport = () => {};
 
-function Probe({ target }: { target: EditTarget | null }) {
+/** Console lines as the panel writes them: a problem, unless the hook asks to show it only. */
+const logged: string[] = [];
+const logReport = (p: string | null, log = true) => void (p && log && logged.push(p));
+
+function Probe({
+  target,
+  report = noReport,
+}: {
+  target: EditTarget | null;
+  report?: (p: string | null, log?: boolean) => void;
+}) {
   const asset = gestureAsset();
   const lane = useLaneEdit(
     target,
     { rows: [], viewport, rowH: 20, scrollTop: 0, asset, selection: EMPTY_SELECTION },
     setSel,
-    noReport,
+    report,
   );
   const number = useNumberEdit(target, noReport);
   useLayoutEffect(() => {
@@ -140,6 +150,50 @@ describe('useLaneEdit: the drag transaction follows its own file (RB1)', () => {
     expect(did).toBe(true);
     expect(current.lane!.marquee).toBeNull();
     expect(current.lane!.dragging).toBe(false);
+  });
+});
+
+describe('useLaneEdit: a refused drag move is logged once per drag and reason', () => {
+  let frame: FrameRequestCallback | null = null;
+  beforeEach(() => {
+    logged.length = 0;
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => ((frame = cb), 1));
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** One pointer move and the animation frame that applies it. */
+  const move = (x: number) => {
+    act(() => current.lane!.ruler.onPointerMove(ev(x)));
+    act(() => frame!(0));
+  };
+
+  it('logs again only for another reason or a new drag', () => {
+    let refusal: string | null = 'first reason';
+    const docs = twoFiles();
+    const target: EditTarget = { ...docsEditTarget(docs, 'a'), replace: () => refusal };
+    act(() => root.render(<Probe target={target} report={logReport} />));
+    const end = gestureAsset().duration * viewport.pxPerTick;
+    pressDuration();
+    move(end + 40);
+    move(end + 80);
+    move(end + 120);
+    expect(logged).toEqual(['first reason']);
+    refusal = 'second reason';
+    move(end + 160);
+    move(end + 200);
+    expect(logged).toEqual(['first reason', 'second reason']);
+    // back over an applied position, then refused again for a reason already logged
+    refusal = null;
+    move(end + 240);
+    refusal = 'first reason';
+    move(end + 280);
+    expect(logged).toEqual(['first reason', 'second reason']);
+    act(() => current.lane!.ruler.onPointerUp(ev(end + 280)));
+    pressDuration();
+    move(end + 40);
+    expect(logged).toEqual(['first reason', 'second reason', 'first reason']);
+    act(() => current.lane!.ruler.onPointerCancel(ev(end)));
   });
 });
 

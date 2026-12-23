@@ -10,6 +10,7 @@
 //! (`wgsl_range`). Conversion to UTF-16 code units (WebGPU
 //! `GPUCompilationMessage.offset`) is the caller's job.
 
+mod call_spans;
 pub mod field_template;
 pub mod fragment_template;
 pub mod material;
@@ -132,7 +133,7 @@ pub fn compile_glsl_edited(
         return Err(layout_errors);
     }
 
-    let (wgsl, entries) = naga_wgsl_writer::write_string_with_span_map(
+    let (wgsl, entries, unspanned_calls) = naga_wgsl_writer::write_string_with_span_map(
         &module,
         &info,
         naga_wgsl_writer::WriterFlags::empty(),
@@ -145,7 +146,7 @@ pub fn compile_glsl_edited(
         }]
     })?;
 
-    let map = entries
+    let mut map: Vec<MapEntry> = entries
         .into_iter()
         .filter_map(|e| {
             let glsl_range = span_range(e.span, src)?;
@@ -162,6 +163,14 @@ pub fn compile_glsl_edited(
             })
         })
         .collect();
+    let calls = call_spans::locate_calls(&module, src, &unspanned_calls);
+    map.extend(calls.into_iter().filter_map(|(out, glsl_range)| {
+        Some(MapEntry {
+            wgsl_range: trim_range(&wgsl, out)?,
+            glsl_range,
+            kind: MapKind::Expr,
+        })
+    }));
 
     Ok(CompileOutput { wgsl, map })
 }

@@ -1,6 +1,6 @@
 # VFX の式を広げる（local の参照、公開 param、値の表、共通関数）
 
-状態: 設計確定（2026-12-23、下書き → Fable のレビュー → ユーザーの回答）。実装は未着手。関連: 決定 [0043](../../decisions/0043-f4-effect-stacks.md) #3 / #4 / #5 / #11、[f4-node-graph.md](f4-node-graph.md) の G2b と G6。
+状態: 設計確定（2026-12-23、下書き → Fable のレビュー → ユーザーの回答）。VX1a 済み、VX1b と VX3a を実装中（2026-12-24）。関連: 決定 [0043](../../decisions/0043-f4-effect-stacks.md) #3 / #4 / #5 / #11、[f4-node-graph.md](f4-node-graph.md) の G2b と G6。
 
 ## 目的
 
@@ -82,6 +82,15 @@
 - 粒子の選び方と、死んだ粒子の行の入れ替え方、出力ウィンドウからパネルへ値を送る経路は、着手前の spike で決める。
 - AI からも `vfx.sample` で同じ値を読めるようにする。
 
+VX3a の事前設計（2026-12-24、コードを読んで決めた。未計測）:
+
+- 行は固定の slot（`行 × stride`、stride は開いたときの alive 数 / 32）。死んだ粒子の行は、同じ slot に次の粒子が入るまで薄く残す。
+- 上の「属性だけなら 80 B × 32 回のコピー」は使わない。kill は粒子を書き戻さずに `return` し、死んだ slot の age / lifetime が生きているときのまま残るので、属性だけでは死亡を判定できない。書き出し付きのカーネル（probe）が「粒子 80 B + 書いた frame + `Value`」を約 3.6 KB の storage buffer に書き、4 Hz の counters の読み出しと一緒に 1 回でコピーする。
+- 表を開く前に生まれた粒子の initialize の `Value` は「—」にする。
+- storage buffer は 1 stage に 8 個まで。probe を足して超える effect では値の列を出さず、理由を返す。
+- 経路は `VFX_METHODS` に `sample` を 1 つ足し、パネル（`vfx.call`）と AI が同じ関数を呼ぶ。2 秒間呼ばれなければ元のカーネルに戻す。
+- 不採用にする線（1M 粒子、既定で決めた）: post の GPU 時間の増加が中央値で 0.5 ms 超、または開いている間の `cpuMs` の最大が 2 ms 超。
+
 落選: `sampleParticlesLaneGpu` をそのまま使う（コピーが大きい）、module ごとのサムネイル（スタックの module は画像を出さない）。
 
 ### VX4: 共通関数
@@ -94,9 +103,9 @@
 
 | ID | 内容 | 主なファイル | 依存 | 状態 |
 |---|---|---|---|---|
-| VX1a | `Value`、`range`、式と bind からの `local.*`、compile の順番、引数の別名、`vfx.blocks` の規則 | `packages/vfx/src/` の `param-expr.ts`・`custom-module.ts`・`schema.ts`・`codegen.ts`・`lane-params.ts`・`effect-api.ts` | なし | 未着手 |
-| VX1b | 画面: `Value` の追加と名前の入力、bind の候補に `local.*`、式のエラー表示。e2e と player への書き出しの確認 | `apps/desktop/src/renderer/src/vfx-stack/`、`apps/desktop/e2e/` | VX1a | 未着手 |
-| VX3a | spike: 粒子の選び方と死亡時の入れ替え、`Value` を書き出すカーネルの差し替え、ウィンドウ間の経路、1M 粒子での負荷 | `packages/vfx/src/gpu/`、`apps/desktop/src/renderer/src/stage3/vfx/` | VX1a | 未着手 |
+| VX1a | `Value`、`range`、式と bind からの `local.*`、compile の順番、引数の別名、`vfx.blocks` の規則 | `packages/vfx/src/` の `param-expr.ts`・`custom-module.ts`・`schema.ts`・`codegen.ts`・`lane-params.ts`・`effect-api.ts` | なし | 済み（dc712ff8） |
+| VX1b | 画面: `Value` の追加と名前の入力、bind の候補に `local.*`、式のエラー表示。e2e と player への書き出しの確認 | `apps/desktop/src/renderer/src/vfx-stack/`、`apps/desktop/e2e/` | VX1a | 実装中 |
+| VX3a | spike: 粒子の選び方と死亡時の入れ替え、`Value` を書き出すカーネルの差し替え、ウィンドウ間の経路、1M 粒子での負荷 | `packages/vfx/src/`（`codegen.ts`・`layout.ts`・`vfx-layer.ts`・`gpu/`）、`apps/desktop/src/renderer/src/host/` の probe | VX1a | 実装中 |
 | VX3b | 値の表の画面と `vfx.sample` | 同上と `vfx-stack/` | VX3a、VX1b | 未着手 |
 | VX4 | 共通関数 | VX1 の試用後に決める | VX1b | 保留 |
 
@@ -124,3 +133,4 @@ VX1b と VX3a は触るファイルが重ならないので並列にできる。
 - 2026-12-23: 下書き r1。ユーザーが比較の調査と下書きを承認（実装はまだ）。
 - 2026-12-23: r2。Fable のレビューで、数値の `Value` がそのまま live の値になると分かり、公開 param（VX2）を任意にした。引数名の衝突、無効な module の式、stack の項目ごとの BlockDef、id の変更を画面に入れないことを反映した。値の表は `Value` の結果を見られる形に変えた。
 - 2026-12-23: ユーザーの回答で設計を確定し、タスクに分けた。
+- 2026-12-24: VX1a を取り込んだ（検査 pass=21 fail=0 skipped=4）。書き出した player での `Value` とアプリでの MIDI の割り当ては未確認で、VX1b で確かめる。VX3a の事前設計を足し、VX1b と VX3a を並列で開始。

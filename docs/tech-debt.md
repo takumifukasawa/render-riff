@@ -5,9 +5,10 @@
 
 Entries below use one heading per item (date + title).
 
-## 2026-11-25 Inlined constant expressions have no map entry of their own
-- WebGPU-only errors in constant-evaluated calls (`smoothstep` with equal edges, `ldexp` overflow) underline the enclosing `vec3(...)` instead of the call (T06), because the WGSL writer inlines constant expressions without a span entry.
-- Accepted for stage 1 as "narrowest available evidence". Fix: record spans for inlined const expressions in `crates/shader-compiler/patches/0002-record-span-map.patch`.
+## 2026-11-25 Inlined constant expressions have no map entry of their own — 返済済 (SC1)
+- Repaid 2026-12-24: the mapped range is the call itself, also inside constructors, other calls and arithmetic. The cause was not the writer's inlining: naga's GLSL frontend creates every built-in `Math` call with an undefined span. The writer now reports those calls and `crates/shader-compiler/src/call_spans.rs` locates them in the source from their arguments' spans.
+- Remaining: a call whose arguments are all named constants or variables read by their declaration (`smoothstep(EDGE, EDGE, EDGE)`) gives no position and still maps to the enclosing expression, and so do built-ins that naga does not lower to a `Math` expression (e.g. `mod`, `dFdx`, `any`). A full fix is `Span::default()` -> `meta` in naga's `front/glsl/builtins.rs` (upstream, or a vendored naga).
+- (Before) WebGPU-only errors in constant-evaluated calls (`smoothstep` with equal edges, `ldexp` overflow) underlined the enclosing `vec3(...)` instead of the call (T06), because the WGSL writer inlines constant expressions without a span entry.
 
 ## 2026-11-25 GPU device loss has no recovery — 返済済 (T410)
 - Recovered without a restart since T410 (see architecture.md "Failure modes"): new device, graph rebound, Engine pipelines rebuilt from the last-good WGSL, particles re-seeded.
@@ -167,6 +168,7 @@ Entries below use one heading per item (date + title).
 
 
 ## 2026-12-13 A refused timeline drag move logs once per changed frame
+- 返済済 (2026-12-24, DB1): a drag writes one Console line per refusal reason (`use-lane-edit.ts`); the panel still shows the problem while the drag sits on a refused position.
 `renderer/src/timeline/use-lane-edit.ts`: while a drag keeps landing on a refused position (the incremental check rejects it), the Console gets one line per changed frame, not one per drag. Harmless but noisy. Fix: remember the last refused reason per drag and log only when it changes. Found in the B1 final review follow-up (RB2).
 
 ## 2026-12-13 Main's crash guard cannot catch an ESM import-resolution failure of the bundle
@@ -215,6 +217,7 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 - Fix options: a per-screen pixel count limit instead of a ratio, or a lower ratio for the small `screen-details-*` frames.
 
 ## 2026-12-21 x1-boundary baseline test times out under machine load
+- 返済済 (2026-12-24, DB1): the three tests of `x1-boundary.test.ts` that scan the tree or the git history have a 30 s timeout of their own (no scan is shared: H1 walks a patched tree). The `record.test.ts` bench line below is not covered.
 - `apps/desktop/src/renderer/src/host/x1-boundary.test.ts` "the tree matches the generated baseline" scans the tree and takes about 6 s at load average 30-40 (12 cores), over vitest's 5 s default, so `harness check` classifies it as caused by whatever task runs then (LS2a, T419b, 2026-12-21). On stage4 alone it failed the same way; with `--testTimeout=30000` all 27 pass.
 - If it recurs: rerun that file alone with `--testTimeout=30000` before blaming the change. Fix option: give that test its own timeout (e.g. 30 s) or cache the scan.
 - Same day, same load: `apps/desktop/src/renderer/src/timeline/record.test.ts` TBR1 bench measured 1.30 ms against its 1 ms limit (passes alone).
@@ -243,6 +246,7 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 - 2026-12-22 Export from the menu: after the confirm dialog the editor gathers again and main reads the files, so an edit in that short gap can make `shaders.json` (from the gathered table) disagree with the GLSL files read later. `export.json` hashes always match the written bytes (read-once, F6-R2). The API path re-checks the shader table revision right before writing; the menu path cannot, because main has no request channel to the editor outside the external API. Close it by adding an IPC request for the table revision (`apps/desktop/src/main/export/export-host.ts`).
 
 - 2026-12-22 VFX drag preview: if another client (AI or a second window) applies the same param while a drag is running, Esc restores the value captured when the drag started, not the other client's value (G-R1 keeps previews per client and per param; the cross-client case is left). Fix in `apps/desktop/src/renderer/src/host/engine-service/vfx-preview.ts` by dropping the kept value when an apply from another client writes that param.
+  返済済 (2026-12-24, DB1): fixed by VI1c (a6a72707), no code change in DB1. The apply resets the param's default, and `endVfxPreview` then restores the new default; DB1 added the cross-client regression test (`vfx-preview.test.ts`, fails without that rule). Not covered: a write that resets the live value but leaves the default as it was at drag start (changed and changed back, or an override equal to the file's value) still restores the value from before the drag, which differs only when that value was not the default (MIDI-moved).
 
 ## 2026-12-23 Free particles as lanes: frame cost before / after FU3 (measured; one open question)
 - `npm run measure:budget -- --rows a,e --seconds 30 --no-doc --no-build`, 1080p, 82a622a6 and 728954ef alternating, twice each, 1-min load 3.7-6.6 (above the wished 4, but the two runs of each side agree within 3%). Row e = pointcloud + voxels + trails + the free particles (1M, Throttle 1), stage 3 open.

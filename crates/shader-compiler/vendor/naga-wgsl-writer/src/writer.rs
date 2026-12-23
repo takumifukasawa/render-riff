@@ -9,7 +9,7 @@ use core::fmt::Write;
 use super::Error;
 use super::ToWgslIfImplemented as _;
 use crate::polyfill::InversePolyfill;
-use crate::span_map::{CountingWrite, SpanEntry, SpanKind, SpanRecorder};
+use crate::span_map::{CountingWrite, SpanEntry, SpanKind, SpanRecorder, UnspannedCall};
 use crate::{AtomicFunctionExt as _, Baked, NamedExpressions};
 use naga::common::wgsl::TypeContext;
 use naga::{
@@ -1404,6 +1404,17 @@ impl<W: Write> Writer<W> {
         }
         let span = func_ctx.expressions.get_span(expr);
         self.spans.record(start..self.out.len, span, SpanKind::Expr);
+        if !span.is_defined() && matches!(func_ctx.expressions[expr], naga::Expression::Math { .. })
+        {
+            self.spans.unspanned_calls.push(UnspannedCall {
+                out: start..self.out.len,
+                function: match func_ctx.ty {
+                    back::FunctionType::Function(handle) => Some(handle),
+                    back::FunctionType::EntryPoint(_) => None,
+                },
+                expr,
+            });
+        }
 
         Ok(())
     }
@@ -2153,8 +2164,12 @@ impl<W: Write> Writer<W> {
     /// render-riff patch: like [`Self::finish`], also returning the recorded
     /// span map (output ranges are UTF-8 byte offsets into the returned `W`,
     /// counted from the moment this `Writer` was created).
-    pub fn finish_with_span_map(self) -> (W, Vec<SpanEntry>) {
-        (self.out.inner, self.spans.entries)
+    pub fn finish_with_span_map(self) -> (W, Vec<SpanEntry>, Vec<UnspannedCall>) {
+        (
+            self.out.inner,
+            self.spans.entries,
+            self.spans.unspanned_calls,
+        )
     }
 }
 

@@ -28,6 +28,8 @@
  * - `enabled` (G3-0, default true): a disabled module emits no call but keeps its validation,
  *   slots, live params and declarations; `local.*` writers, the kills module and the trails rules
  *   count enabled modules only; the emitter, render and first initialize module must be enabled.
+ * - `Value` (VX1, blocks-value.ts; initialize / update) writes its param `value` to
+ *   `local.<module id>`; its entry may have `range: [min, max]`, the range of that param.
  * - Custom modules (G2a, custom-module.ts): a `module` ending in `.glsl` names a GLSL module file
  *   next to the effect file; `validateEffect` takes the compiled files (by stack entry id).
  * - `userUpdate` (the separate GLSL `update` kernel before G2a) is no longer part of the format:
@@ -39,11 +41,19 @@
  * `local.*` of the output port's name).
  */
 import { disabledNote, trailsErrors } from './blocks-trails';
-import { customModuleBlock, isCustomModuleRef, type CustomModules } from './custom-module';
+import { VALUE_MODULE, isValueStage, parseValueRange, valueBlock } from './blocks-value';
+import {
+  customModuleBlock,
+  isCustomModuleRef,
+  stackWriters,
+  type CustomModules,
+} from './custom-module';
+import { lastLocalWriter, missingLocalReason, type StackWriter } from './locals';
 import {
   exprKey,
   isParamBinding,
   resolveBinding,
+  type BindingScope,
   type ParamBinding,
   type ResolvedBinding,
 } from './param-expr';
@@ -55,7 +65,6 @@ import {
   VFX_STAGES,
   type BlockDef,
   type ParamDef,
-  type PortType,
   type VfxStage,
 } from './blocks';
 
@@ -83,6 +92,8 @@ export interface EffectModule {
    * cannot be disabled.
    */
   enabled?: boolean;
+  /** VX1, `Value` only: [min, max] of its live param `value` (none = no range, no MIDI). */
+  range?: readonly [number, number];
 }
 
 export interface EffectDef {
@@ -133,6 +144,7 @@ export type ResolvedNode = ResolvedModule;
 /** Where a module's `local.<name>` read comes from: the latest earlier writer in its stack. */
 export interface LocalSource {
   module: string;
+  /** The field of the writer's result (`OutputPort.field`, default the local's name). */
   port: string;
 }
 
@@ -336,6 +348,8 @@ function resolveModule(
     modules: CustomModules;
     seen: Set<string>;
     slot: { next: number };
+    /** The entries before this one in its stage. */
+    earlier: readonly StackWriter[];
   },
   errors: string[],
 ): ResolvedModule | null {
@@ -356,6 +370,15 @@ function resolveModule(
     if (!c.ok) return (errors.push(...c.errors.map((e) => `${where}: ${e}`)), null);
     block = c.block;
   }
+  const range = m['range'];
+  if (m['module'] === VALUE_MODULE) {
+    if (!isValueStage(stage))
+      return (errors.push(`${where}: Value can be in initialize or update, not in ${stage}`), null);
+    const r = parseValueRange(range);
+    if (r === null)
+      errors.push(`${where}.range: expected [min, max] (two finite numbers, min < max)`);
+    block = valueBlock(id, stage, r ?? undefined);
+  } else if (range !== undefined) errors.push(`${where}.range: only a Value module has a range`);
   if (!block)
     return (errors.push(`${where}.module: unknown module ${JSON.stringify(m['module'])}`), null);
   if (block.stage !== stage)
@@ -380,10 +403,15 @@ function resolveModule(
   const slots: Record<string, number> = {};
   const bindings: Record<string, ResolvedBinding> = {};
   const bindingReads: BlockDef['reads'][number][] = [];
+  const scope: BindingScope = {
+    stage,
+    enabled: enabled !== false,
+    local: (name) => lastLocalWriter(ctx.earlier, name),
+  };
   for (const p of block.params) {
     const given = params[p.name];
     if (isParamBinding(given)) {
-      const b = bindParam(id, stage, p, given, ctx.modules, errors);
+      const b = bindParam(id, stage, p, given, ctx.modules, scope, errors);
       if (b) {
         bindings[p.name] = b.binding;
         bindingReads.push(...b.reads);
@@ -424,6 +452,7 @@ function bindParam(
   p: ParamDef,
   v: ParamBinding,
   modules: CustomModules,
+  scope: BindingScope,
   errors: string[],
 ): { binding: ResolvedBinding; reads: BlockDef['reads'][number][] } | null {
   const where = `${stage}.${id}.${p.name}`;
@@ -438,7 +467,7 @@ function bindParam(
       null
     );
   if (p.codegen) return (errors.push(`${where}: a codegen param cannot be {bind} / {expr}`), null);
-  const r = resolveBinding(id, p.name, v, modules.get(exprKey(id, p.name))?.compiled);
+  const r = resolveBinding(id, p.name, v, modules.get(exprKey(id, p.name))?.compiled, scope);
   if (!r.ok) {
     for (const e of r.errors)
       errors.push(`${where}${e.column !== null ? `:${e.column}` : ''}: ${e.message}`);
@@ -457,33 +486,25 @@ function resolveLocals(
 ): Map<string, LocalSource> {
   const locals = new Map<string, LocalSource>();
   for (const stage of ['initialize', 'update'] as const) {
-    const written = new Map<string, { module: string; type: PortType }>();
-    const disabledWriters = new Map<string, string[]>();
+    const earlier: StackWriter[] = [];
     for (const m of stacks[stage]) {
-      if (!m.enabled) {
-        for (const o of m.block.outputs)
-          disabledWriters.set(o.name, [...(disabledWriters.get(o.name) ?? []), `${stage}.${m.id}`]);
-        continue;
-      }
-      for (const p of m.block.inputs) {
-        const w = written.get(p.name);
-        if (!w) {
-          const off = disabledWriters.get(p.name);
+      for (const p of m.enabled ? m.block.inputs : []) {
+        const w = lastLocalWriter(earlier, p.name);
+        if (w.kind !== 'found') {
           if (p.fallback === undefined)
             errors.push(
-              off
-                ? `${stage}.${m.id}: ${m.block.id} reads local.${p.name}, but no earlier enabled ${stage} module writes it (${off.join(', ')} ${off.length > 1 ? 'are' : 'is'} disabled)`
-                : `${stage}.${m.id}: ${m.block.id} reads local.${p.name}, but no earlier ${stage} module writes it`,
+              `${stage}.${m.id}: ${m.block.id} reads local.${p.name}, but ${missingLocalReason(stage, w.kind === 'missing' ? w.disabled : [])}`,
             );
           continue;
         }
-        if (w.type !== p.type)
+        const { type, name, field } = w.output;
+        if (type !== p.type)
           errors.push(
-            `${stage}.${m.id}: local.${p.name} is ${w.type} (written by ${stage}.${w.module}), ${m.block.id} reads ${p.type}`,
+            `${stage}.${m.id}: local.${p.name} is ${type} (written by ${stage}.${w.module}), ${m.block.id} reads ${p.type}`,
           );
-        locals.set(`${m.id}.${p.name}`, { module: w.module, port: p.name });
+        locals.set(`${m.id}.${p.name}`, { module: w.module, port: field ?? name });
       }
-      for (const o of m.block.outputs) written.set(o.name, { module: m.id, type: o.type });
+      earlier.push({ id: m.id, enabled: m.enabled, outputs: m.block.outputs });
     }
   }
   return locals;
@@ -560,11 +581,14 @@ export function validateEffect(
 
   const ctx = { blocks, modules, seen: new Set<string>(), slot: { next: 0 } };
   const stacks = {} as Record<VfxStage, ResolvedModule[]>;
-  for (const stage of VFX_STAGES)
-    stacks[stage] = (input[stage] as unknown[]).flatMap((m, i) => {
-      const r = resolveModule(m, stage, i, ctx, errors);
+  for (const stage of VFX_STAGES) {
+    const list = input[stage] as unknown[];
+    const writers = stackWriters(list, stage, modules, blocks);
+    stacks[stage] = list.flatMap((m, i) => {
+      const r = resolveModule(m, stage, i, { ...ctx, earlier: writers.slice(0, i) }, errors);
       return r ? [r] : [];
     });
+  }
   if (ctx.slot.next > VFX_PARAM_SLOTS)
     errors.push(`params: ${ctx.slot.next} param slots used, at most ${VFX_PARAM_SLOTS}`);
   errors.push(...stackErrors(stacks, blocks));
