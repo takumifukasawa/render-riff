@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { legacyVfxLaneEntity } from '../../../packages/scene/src/vfx-instances';
 import type { SceneApplyResult } from '../src/shared/api/methods-document';
+import type { ParamsListResult } from '../src/shared/api/methods-params';
+import type { VfxApplyApiResult } from '../src/shared/api/methods-vfx';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/live/test-hooks';
 import type {} from '../src/renderer/src/stage3/test-hook';
@@ -83,6 +85,16 @@ test('a slot is put on the second free-particles entity in the MIDI panel, saved
         ops: [{ op: 'add', entities: [dust] }],
         label: 'dust',
       });
+      // VX1b: a named value of the effect with a range is a target too
+      const gain = await client.result<VfxApplyApiResult>('vfx.apply', {
+        name: 'freeParticles',
+        ops: [
+          { op: 'insert', path: ['update'], value: { id: 'gain', module: 'Value', range: [1, 3] } },
+          { op: 'insert', path: ['update'], value: { id: 'loose', module: 'Value' } },
+        ],
+        label: 'values',
+      });
+      expect(gain.errors).toEqual([]);
       const start = { pointcloud: 0, [FIRST]: 0, [SECOND]: 0.3 };
       await expect.poll(() => throttles(page), { timeout: 60_000 }).toEqual(start);
 
@@ -95,6 +107,22 @@ test('a slot is put on the second free-particles entity in the MIDI panel, saved
 
       await slot.click();
       const picker = editor.getByTestId('midi-target-picker');
+      const gains = async () =>
+        (await client.result<ParamsListResult>('params.list', {})).params
+          .filter((p) => p.id.endsWith('.gain.value'))
+          .map((p) => [p.id, Math.round(Number(p.value) * 100) / 100]);
+      const noGain = [`vfx.${FIRST}.gain.value`, 1];
+      await picker.getByRole('combobox').fill('loose');
+      await expect(picker.getByText(/loose/i)).toHaveCount(0); // no range: not offered
+      await picker.getByRole('combobox').fill('dust gain');
+      await editor.keyboard.press('Enter');
+      await expect(slot).toHaveAttribute('data-target', `vfx.${SECOND}.gain.value`);
+      await knob(editor, '5'); // 56 / 127 of 1..3
+      await expect.poll(gains).toEqual([noGain, [`vfx.${SECOND}.gain.value`, 1.88]]);
+      await knob(editor, '0');
+      await expect.poll(gains).toEqual([noGain, [`vfx.${SECOND}.gain.value`, 3]]);
+
+      await slot.click();
       await picker.getByRole('combobox').fill('dust throttle');
       if (process.env['RR_SHOT_PICKER'])
         await editor.screenshot({ path: process.env['RR_SHOT_PICKER'] });

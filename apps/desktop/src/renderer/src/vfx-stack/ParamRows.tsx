@@ -22,11 +22,29 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ColorInput, ColorLabel } from './ColorParam';
 import { groupColors, sameRgb, type ColorGroup, type Rgb } from './color-model';
-import { DropdownMenu, FieldRow, NumberField, Select, TextField, Toggle } from '../kit';
+import {
+  Button,
+  DropdownMenu,
+  FieldRow,
+  IconButton,
+  NumberField,
+  Select,
+  TextField,
+  Toggle,
+  VectorField,
+} from '../kit';
 import type { VfxLiveLane } from '../host/protocol';
 import { authoredValue, liveDot, liveDotText, liveFileValue, sameLive } from './live';
 import { overridingValue, type ShownOverrides } from './panel-model';
-import type { ModuleRowModel, ParamMode, ParamRowModel, StackParamValue } from './model';
+import {
+  effectErrorText,
+  firstRange,
+  type ModuleRowModel,
+  type ParamMode,
+  type ParamRowModel,
+  type StackParamValue,
+  type ValueRange,
+} from './model';
 import {
   applyVfxEdit,
   beginVfxDrag,
@@ -43,6 +61,7 @@ import {
 import {
   MODE_GLYPH,
   MODE_LABEL,
+  bindOptions,
   isShownText,
   modeOfShown,
   numberFieldSpec,
@@ -63,6 +82,7 @@ export type ParamRowsProps = {
 };
 
 export function ParamRows(p: ParamRowsProps) {
+  const locals = p.st.get?.locals?.[p.row.id] ?? [];
   if (p.row.params.length === 0)
     return <div className="rr-readout rr-readout-muted rr-vfx-noparams">No params</div>;
   const one = (param: ParamRowModel) => (
@@ -72,6 +92,7 @@ export function ParamRows(p: ParamRowsProps) {
       st={p.st}
       row={p.row}
       param={param}
+      locals={locals}
       errors={p.errors.get(paramKey(p.row.stage, p.row.id, param.name))}
       live={p.live ?? null}
       overrides={p.overrides ?? null}
@@ -88,10 +109,149 @@ export function ParamRows(p: ParamRowsProps) {
           </ColorRows>
         ),
       )}
+      {p.row.value && (
+        <RangeRow
+          s={p.s}
+          st={p.st}
+          row={p.row}
+          range={p.row.value.range}
+          errors={p.errors.get(paramKey(p.row.stage, p.row.id, 'range'))}
+        />
+      )}
     </>
   );
 }
 
+/**
+ * VX1: the range of a `Value` (`range: [min, max]` beside its params): min | max, `×` in the mode
+ * column removes it; without one the same box is an "Add range" button. A drag shows in the field
+ * and is one apply when released (the range is not a live value). A refused range keeps the typed
+ * numbers, invalid, until Esc or an accepted edit, as the number rows do.
+ */
+function RangeRow(p: {
+  s: VfxStackStore;
+  st: VfxStackState;
+  row: ModuleRowModel;
+  range: ValueRange | null;
+  errors: ParamErrors | undefined;
+}) {
+  const { s, st, row, range } = p;
+  const errId = `${useId()}-err`;
+  const [draft, setDraft] = useState<ValueRange | null>(null);
+  /** Why the newest edit was refused (null: it was not). */
+  const [refused, setRefused] = useState<string | null>(null);
+  const dragged = useRef<ValueRange | null>(null);
+  /** Bumped per edit: only the newest one's answer changes the field. */
+  const seq = useRef(0);
+  const reset = () => {
+    seq.current++;
+    dragged.current = null;
+    setDraft(null);
+    setRefused(null);
+  };
+  const send = (next: ValueRange | null) => {
+    if (!st.doc) return;
+    const n = ++seq.current;
+    setDraft(next);
+    setRefused(null);
+    void applyVfxEdit(s, vfxStackOps(s).setRange(st.doc, row.stage, row.id, next)).then((ok) => {
+      if (n !== seq.current) return;
+      if (ok) setDraft(null);
+      else setRefused(effectErrorText(s.state.notice ?? 'not applied'));
+    });
+  };
+  // an edit whose rebuild failed is in the file: the strip says so, this row shows the file's range
+  const kept = draft !== null && range?.[0] === draft[0] && range[1] === draft[1];
+  const why = kept ? null : refused;
+  const messages = [
+    ...(p.errors?.messages ?? []),
+    ...(why !== null && !p.errors ? [`Refused: ${why}`] : []),
+  ];
+  const invalid = messages.length > 0;
+  const shown = draft ?? range;
+  const label = `${row.id} range`;
+  return (
+    <FieldRow
+      label="range"
+      tip={[`The range of ${row.id}'s number; MIDI needs one. It does not clamp an expression.`]
+        .concat(messages)
+        .join('\n')}
+      testId="vfx-param-range"
+      rowKey="range"
+    >
+      <div
+        className="rr-vfx-param"
+        data-param="range"
+        data-invalid={invalid || undefined}
+        aria-describedby={invalid ? errId : undefined}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape' || refused === null) return;
+          e.preventDefault();
+          e.stopPropagation();
+          reset();
+        }}
+      >
+        <span className="rr-vfx-param-live" />
+        <div className="rr-vfx-param-box" data-testid="vfx-param-box">
+          {shown === null ? (
+            <Button
+              data-testid="vfx-range-add"
+              aria-label={`Add ${label}`}
+              disabled={!st.doc}
+              onClick={() => send(firstRange(row.params[0]?.value))}
+            >
+              Add range
+            </Button>
+          ) : (
+            <VectorField
+              testId="vfx-range"
+              label={label}
+              axes={RANGE_AXES}
+              value={shown}
+              step={0.01}
+              precision={3}
+              disabled={!st.doc}
+              invalid={invalid}
+              onDragStart={reset}
+              onDrag={(v) => {
+                dragged.current = [v[0]!, v[1]!];
+                setDraft(dragged.current);
+              }}
+              onDragEnd={() => {
+                const to = dragged.current;
+                dragged.current = null;
+                if (to && range && (to[0] !== range[0] || to[1] !== range[1])) send(to);
+                else reset();
+              }}
+              onDragCancel={reset}
+              onSubmit={(v) => send([v[0]!, v[1]!])}
+            />
+          )}
+        </div>
+        <span className="rr-vfx-param-mode">
+          {range !== null && (
+            <IconButton
+              variant="ghost"
+              label={`Remove ${label}`}
+              data-testid="vfx-range-remove"
+              disabled={!st.doc}
+              onClick={() => send(null)}
+            >
+              ×
+            </IconButton>
+          )}
+        </span>
+        {invalid && (
+          <span id={errId} hidden>
+            {messages.join('\n')}
+          </span>
+        )}
+      </div>
+    </FieldRow>
+  );
+}
+
+const RANGE_AXES = ['min', 'max'] as const;
 const LETTERS = ['R', 'G', 'B'] as const;
 
 /** VO1: a colour's row and, opened, the rows of its three params (`children`). */
@@ -269,6 +429,8 @@ type FieldProps = {
   st: VfxStackState;
   row: ModuleRowModel;
   param: ParamRowModel;
+  /** VX1: the float `local.<name>`s this module can read (`vfx.get` `locals`). */
+  locals: readonly string[];
   errors: ParamErrors | undefined;
   live: VfxLiveLane | null;
   overrides: ShownOverrides | null;
@@ -389,7 +551,7 @@ function ParamField(f: FieldProps) {
         aria-label={`${label} bind`}
         invalid={invalid}
         value={bind ?? null}
-        options={st.binds.map((b) => ({ value: b.name, label: b.name }))}
+        options={bindOptions(st.binds, f.locals, bind)}
         onChange={(v) => {
           if (doc && v !== bind)
             void send({ bind: v }, ops().setParamBind(doc, row.stage, row.id, param.name, v));

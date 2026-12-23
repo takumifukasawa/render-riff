@@ -5,7 +5,7 @@
  * number field's step / precision. No React, no store.
  */
 import type { VfxGetResult } from '../../../shared/api/methods-vfx';
-import type { MenuItem } from '../kit';
+import type { MenuItem, SelectOption } from '../kit';
 import {
   locateVfxError,
   type LocatedVfxError,
@@ -43,7 +43,8 @@ export function placeParamErrors(
     if (at.stage === undefined || at.moduleId === undefined || at.param === undefined) continue;
     const key = `${at.stage}.${at.moduleId}.${at.param}`;
     const e = out.get(key) ?? { messages: [] };
-    e.messages.push(at.message);
+    // the column is in the text too: an expression that names a missing local says where
+    e.messages.push(at.column === undefined ? at.message : `column ${at.column}: ${at.message}`);
     if (e.column === undefined && at.column !== undefined) e.column = at.column;
     out.set(key, e);
   }
@@ -98,6 +99,29 @@ export const MODE_LABEL: Record<ParamMode, string> = {
   bind: 'Bind',
   expr: 'Expression',
 };
+
+/**
+ * VX1: the bind Select's options: the binds of `vfx.blocks`, then the float locals the output says
+ * this module can read (`vfx.get` `locals`). The bind in use stays shown when it is none of them
+ * any more; it cannot be chosen again.
+ */
+export function bindOptions(
+  binds: readonly { name: string }[],
+  locals: readonly string[],
+  current: string | undefined,
+): SelectOption[] {
+  const out: SelectOption[] = binds.map((b) => ({ value: b.name, label: b.name }));
+  locals.forEach((name, i) =>
+    out.push({
+      value: `local.${name}`,
+      label: `local.${name}`,
+      ...(i === 0 ? { separatorBefore: true } : {}),
+    }),
+  );
+  if (current !== undefined && !out.some((o) => o.value === current))
+    out.push({ value: current, label: current, disabled: true, separatorBefore: true });
+  return out;
+}
 
 /** The mode button's Menu: value / bind / expression, the current one marked. */
 export function paramModeItems(current: ParamMode, hasBinds: boolean): MenuItem[] {
