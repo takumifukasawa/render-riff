@@ -121,10 +121,10 @@ M1b 以降の入口は、着手する前に埋める。
 
 | id | 内容 | 受け入れ条件の骨子 | 依存 |
 |---|---|---|---|
-| M1a | 形状の表と sphere / plane（scene の kind、追加メニュー、mesh pass、影、縁取り、ワイヤ） | cube の描画結果が変わらない。3 形状の影・縁取り・ワイヤが形に合う。床の plane の上の低い物を選べる。Shape を変えても色と `enabled` が残る（`switchedKindData` を直す） | なし |
+| M1a | **済み（2026-12-24）。** 形状の表と sphere / plane（scene の kind、追加メニュー、mesh pass、影、縁取り、ワイヤ） | cube の描画結果が変わらない。3 形状の影・縁取り・ワイヤが形に合う。床の plane の上の低い物を選べる。Shape を変えても色と `enabled` が残る（`switchedKindData` を直す） | なし |
 | M1b | 組み込みのマテリアルの値を entity が持つ（D2 の上書き、D3 の param の buffer）。Inspector の行 | roughness / metallic / emissive が違う 3 つが別々に描かれる。保存して開き直しても、Shape を変えても同じ。panic bypass でも値が効く。`color` の無いメッシュが黒にならない。1000 個で値を毎フレーム変えたときのフレーム時間を記録する | M1a |
 | M1c | script / timeline から上書きの無い param を書ける（`params` が無ければ空の group として扱う） | `params` の無いメッシュで timeline と script から roughness が動き、Stop で authored に戻る。`color` の無いメッシュの color track が 3 要素で動く | M1b |
-| M2a | コンパイラ: `rr-material` の宣言、param の引数、行の対応 | 宣言の誤りがファイルの行つきで返る。宣言なしの既存ファイルが通る | なし |
+| M2a | **済み（2026-12-24）。** コンパイラ: `rr-material` の宣言、param の引数、行の対応 | 宣言の誤りがファイルの行つきで返る。宣言なしの既存ファイルが通る | なし |
 | M2b | マテリアルのファイル、参照、pipeline の作成と差し替え | GLSL の違う 2 つが同時に描かれる。コンパイル失敗で前の表示が残る。device lost の後に戻る。値だけの変更で pipeline を作り直さない。ファイル数の上限を超えたら診断が 1 件出る | M1b、M2a |
 | M2c | `scene.surface` の移行と廃止 | 編集済みの `surface.glsl` を持つプロジェクトの見た目が開いた前後で同じ（`functionFiles` で改名済みの場合も）。同梱サンプルでは `default.material.json` が作られない | M2b |
 | M2d | `material.*` の API、rename / delete の参照 | API だけでマテリアルを作ってメッシュに付けられる。改名してもシーンの参照が切れない | M2b |
@@ -141,6 +141,13 @@ M1b 以降の入口は、着手する前に埋める。
 - e2e: `scene-render.spec.ts`、`shadow.spec.ts`、`viewmodes.spec.ts`、`scene-outline-engine.spec.ts`、`scene-gizmo.spec.ts`。
 
 M1a ではシェーダーの材質（`MESH_FRAGMENT_WGSL`、`surface()`）と、`color` が必須であることは変えない。
+
+### M1b の入口
+
+- データ: `packages/scene/src/types.ts` の `MeshData`、`core.ts` の `mesh` の `validate` / `defaultData`、`DEFAULT_CUBE_COLOR`。
+- 詰める側と描画: `apps/desktop/src/renderer/src/stage3/scene/mesh-instances.ts` の `packLayer`、`mesh-pass.ts` の `MESH_VERTEX_WGSL` / `MESH_FRAGMENT_WGSL` / `meshShared`。`MESH_VERTEX_WGSL` を共有する `stage3/view/mode-pass.ts`。手本は `packages/render-graph/src/standard/sdf.ts` の object の record。
+- Inspector: `apps/desktop/src/renderer/src/inspector/EntityRows.tsx` の `registerComponentSection` の `mesh`。上書きの印と戻す操作の手本は `ParticlesOverrideRows.tsx`、色の行は `vfx-stack/ColorParam.tsx`。
+- 一緒に直す: 負の scale の法線（頂点側の `det < 0` と fragment 側の `front_facing` で二重に反転している疑い。再現テストから）、sphere / plane のアイコン（`apps/desktop/src/renderer/src/hierarchy/actor-icon-shapes.ts`）。
 
 ## リスク
 
@@ -161,3 +168,4 @@ M1a ではシェーダーの材質（`MESH_FRAGMENT_WGSL`、`surface()`）と、
 - 2026-12-23: 上の「了承済み」5 点をユーザーが了承。下書き r1。
 - 2026-12-23: Fable のレビューを反映して r2。直した主な点: override の現状の記述、`color` の省略で壊れる所、kind の切り替えで値が消える件、移行の誤判定、picking、`sdf-maps.ts` の一般化、書き出し（D7、M2e）。
 - 2026-12-24: ユーザーが Q-M1〜Q-M3 に推奨の (a) で回答し、計画を確定した。M1a を開始。
+- 2026-12-24: M2a（e7a693f4）と M1a を `stage4` に取り込んだ。残り: `packages/vfx/src/mesh.ts` の cube を `gpu-pass` の表から作る（別セッションが `packages/vfx` を触っているため後回し）。M1b を開始。
