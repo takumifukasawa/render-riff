@@ -9,7 +9,7 @@ import type { Page } from '@playwright/test';
 import { linearToSrgb } from '@render-riff/gpu-pass';
 import { tonemap, TONEMAP_MODES } from '@render-riff/render-graph/standard';
 import { postWgsl } from './post-wgsl';
-import type { PostPassProbeSpec } from '../src/renderer/src/host/post-pass-probe';
+import type { PostHistoryStep, PostPassProbeSpec } from '../src/renderer/src/host/post-pass-probe';
 import type { HostStats } from '../src/renderer/src/host/render-host';
 import type { PostProbeResult, PostProbeSpec } from '../src/renderer/src/host/graph-test-hook';
 
@@ -306,6 +306,80 @@ test('G5: 4.0 written at beforeBloom reaches bloom; the same pass at afterTonema
   expect(at(after, W / 2, H / 2)).toBeCloseTo(4, 2); // after the tonemap nothing clamps
 });
 
+// G5P1b: a pass that reads its previous output, frame by frame on a graph of its own.
+test.describe('G5P1b: prev', () => {
+  // the left half of the input leaves a trail that halves every frame
+  const TRAIL = postWgsl('r = max(select(vec3f(0.0), c, uv.x < 0.5), prev(uv) * 0.5);');
+  const ON: PostHistoryStep = { input: [0.8, 0.4, 0] };
+  const DARK: PostHistoryStep = { input: [0, 0, 0] };
+  const run = (page: Page, steps: PostHistoryStep[], o: Partial<PostPassProbeSpec> = {}) =>
+    page.evaluate((a) => window.__renderRiffTest!.graph.postHistoryProbe(a.spec, a.steps), {
+      spec: { id: 't', point: 'final' as const, priority: 0, wgsl: TRAIL, ...o },
+      steps,
+    });
+  const red = (rows: number[][]) => rows.map((c) => c[0]!);
+  const near = (got: number[], want: number[]) => {
+    expect(got).toHaveLength(want.length);
+    want.forEach((v, i) =>
+      expect(Math.abs(got[i]! - v), `step ${i}: ${got.join(' ')}`).toBeLessThan(2e-3),
+    );
+  };
+
+  test('a trail decays as computed, through a move and scale changes', async ({ hook }) => {
+    const r = await run(hook.page, [
+      DARK, // the first frame of a history sees the input as prev
+      ON,
+      DARK,
+      { ...DARK, activeScale: 0.5 },
+      { ...DARK, activeScale: 0.75 },
+      { ...DARK, place: { point: 'beforeBloom', priority: 5 } },
+    ]);
+    console.log(`[post] G5P1b trail ${JSON.stringify(r)}`);
+    near(red(r.left), [0, 0.8, 0.4, 0.2, 0.1, 0.05]);
+    near(red(r.right), [0, 0, 0, 0, 0, 0]); // the edge stayed in the middle
+    near(
+      r.left.map((c) => c[1]!),
+      [0, 0.4, 0.2, 0.1, 0.05, 0.025],
+    );
+    expect(r.sizes.map((s) => s.width)).toEqual([256, 256, 256, 128, 192, 256]);
+    expect(r.bytes).toEqual(Array<number>(6).fill(256 * 144 * 8));
+  });
+
+  test('restarts from the input: a render-size change, and after it was off', async ({ hook }) => {
+    // first frame: prev is the input, so 0.6 * 0.5 on the right half
+    const GREY: PostHistoryStep = { input: [0.6, 0, 0] };
+    const size = { width: 200, height: 100 };
+    const r = await run(hook.page, [
+      GREY,
+      ON,
+      { ...DARK, size },
+      { ...GREY, size },
+      { ...DARK, size, off: true },
+      { ...DARK, size },
+    ]);
+    near(red(r.right), [0.3, 0.15, 0, 0, 0, 0]);
+    near(red(r.left), [0.6, 0.8, 0, 0.6, 0, 0]);
+    expect(r.bytes.slice(1, 3)).toEqual([256 * 144 * 8, 200 * 100 * 8]);
+  });
+
+  test('mix is in the history; NaN and Inf are not', async ({ hook }) => {
+    const add = postWgsl('r = prev(uv) + vec3f(0.25);');
+    const mixed = await run(hook.page, [DARK, DARK, DARK], { wgsl: add, mix: 0.5 });
+    near(red(mixed.left), [0.125, 0.1875, 0.21875]);
+    // bits computed at run time: WGSL refuses a constant NaN
+    const bad = postWgsl(`r = prev(uv) + vec3f(0.25);
+      if (c.r > 0.5) {
+        r = vec3f(bitcast<f32>(0x7fc00000u + u32(p(0u))), bitcast<f32>(0x7f800000u + u32(p(0u))), -1.0);
+      }`);
+    const r = await run(hook.page, [{ input: [1, 0, 0] }, DARK], { wgsl: bad });
+    console.log(`[post] G5P1b non-finite ${JSON.stringify(r.left)}`);
+    expect(r.left[1]![0]).toBeCloseTo(0.25, 3);
+    expect(Number.isFinite(r.left[1]![1])).toBe(true);
+    expect(r.left[1]![1]).toBeGreaterThan(1000);
+    expect(r.left[1]![2]).toBeCloseTo(-0.75, 3); // finite negatives stay
+  });
+});
+
 test.describe('G5: user post passes on the live graph (stage-1 view)', () => {
   const add = (page: Page, ...specs: PostPassProbeSpec[]) =>
     page.evaluate((all) => {
@@ -400,5 +474,42 @@ test.describe('G5: user post passes on the live graph (stage-1 view)', () => {
     await hook.waitFrames(3);
     expect((await passes(page)).filter((n) => n.startsWith('post:'))).toEqual([]);
     expect(Math.abs((await mean(page, 'graded'))[1] - 0.5)).toBeGreaterThan(0.05); // the plain scene
+  });
+
+  test('G5P1b: prev on the live graph: timed, starts again after a bypass and a device loss', async ({
+    hook,
+  }) => {
+    const { page } = hook;
+    // rises to 1 and stays; the first frame of a history is the input (0.25) + 0.004
+    const wgsl = postWgsl('r = min(prev(uv) + vec3f(0.004), vec3f(1.0));');
+    await add(
+      page,
+      { id: 'dark', point: 'final', priority: 0, wgsl: CONSTANT, params: [0.25, 0.25, 0.25] },
+      { id: 'rise', point: 'final', priority: 1, wgsl, prev: true },
+    );
+    const value = async () => (await mean(page, 'graded'))[0]!;
+    const bytes = () => page.evaluate(() => window.__renderRiffTest!.graph.postHistoryBytes());
+    await expect.poll(value, { timeout: 60_000 }).toBeGreaterThan(0.99);
+    expect(await bytes()).toBeGreaterThan(0);
+    const timings = await page.evaluate(() => window.__renderRiffTest!.graph.timings()!.passes);
+    expect(Object.keys(timings)).toContain('stage1/post:rise');
+
+    const setPanic = (mode: 'off' | 'bypass') =>
+      page.evaluate((m) => window.__renderRiffTest!.graph.failure.setPanic(m), mode);
+    await setPanic('bypass');
+    await hook.waitFrames(3);
+    await setPanic('off');
+    await hook.waitFrames(2);
+    expect(await value()).toBeLessThan(0.95);
+
+    await expect.poll(value, { timeout: 60_000 }).toBeGreaterThan(0.99);
+    const count = (await stats(page)).recovery.count;
+    await page.evaluate(() => window.__renderRiffTest!.graph.failure.loseDevice());
+    await expect
+      .poll(async () => (await stats(page)).recovery.count, { timeout: 30_000 })
+      .toBe(count + 1);
+    await hook.waitFrames(2);
+    expect(await value()).toBeLessThan(0.95);
+    expect((await stats(page)).failedPasses).toEqual([]);
   });
 });

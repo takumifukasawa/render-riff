@@ -230,6 +230,8 @@ export type RenderGraph<V = unknown> = {
     string,
     { active: ActiveRect; size: { width: number; height: number } }
   >;
+  /** `PassContext.viewRun` of each view's last frame. Outlives a released view, so it never repeats. */
+  readonly viewRuns: Map<string, number>;
   readonly opts: RenderGraphOptions;
   /** D401: a requested frame capture (null = none: the only per-frame cost of capturing). */
   capture_: PendingCapture | null;
@@ -251,6 +253,7 @@ export function createRenderGraph<V = unknown>(opts: RenderGraphOptions = {}): R
     frameSpan: createFrameSpan(opts.timerWindow ?? 16),
     lastHandles: new Map<string, Map<string, TextureHandle | BufferHandle>>(),
     lastActive: new Map(),
+    viewRuns: new Map(),
     opts,
     capture_: null,
     recording_: null,
@@ -545,6 +548,7 @@ export function executeGraph<V = unknown>(
       computes * 2,
   );
   const skipped = new Set<GraphPass<V>>();
+  let threw = false;
   for (const p of g.list) {
     if (!ran.has(p) || !p.prepareFrame) continue;
     try {
@@ -567,6 +571,7 @@ export function executeGraph<V = unknown>(
       p.compute(timedComputeEncoder(timers, inner, label), frame, device);
     } catch (err) {
       failGraphPass(g, p, 'compute', err);
+      threw = true;
       skipped.add(p);
       if (rec) rec.error = errorText(err);
     }
@@ -580,6 +585,8 @@ export function executeGraph<V = unknown>(
     const size = renderSize(v);
     const activeRect = viewActiveRect(v);
     g.lastActive?.set(v.name, { active: activeRect, size });
+    const viewRun = (g.viewRuns.get(v.name) ?? 0) + 1;
+    g.viewRuns.set(v.name, viewRun);
     const used = new Set<string>();
     for (const p of plan) for (const n of [...(p.reads ?? []), ...(p.writes ?? [])]) used.add(n);
     const handles = allocateHandles(g, v, size, used);
@@ -604,7 +611,7 @@ export function executeGraph<V = unknown>(
           return h;
         },
       };
-      return { device, view: v, renderSize: size, activeRect, frame, resources };
+      return { device, view: v, renderSize: size, activeRect, frame, viewRun, resources };
     };
     const ctxs = new Map<GraphPass<V>, PassContext<V>>();
     const ok: GraphPass<V>[] = [];
@@ -637,6 +644,7 @@ export function executeGraph<V = unknown>(
         encode(rec ? recordingEncoder(encoder, rec, cap!.viewNames) : encoder, ctxs.get(p)!);
       } catch (err) {
         failGraphPass(g, p, 'encode', err);
+        threw = true;
         if (rec) rec.error = errorText(err);
       }
       const label = `${v.name}/${p.name}`;
@@ -651,6 +659,7 @@ export function executeGraph<V = unknown>(
       }
     }
   });
+  if (threw) for (const v of views) g.viewRuns.set(v.name, g.viewRuns.get(v.name)! + 1);
   endTimersFrame(timers, encoder);
   if (cap) {
     cap.executeMs = nowMs() - cap.t0;
@@ -1115,6 +1124,7 @@ export function graphTimings<V>(g: RenderGraph<V>): GraphTimings {
 export function releaseGraphView<V>(g: RenderGraph<V>, name: string): void {
   if (g.pool_) releasePoolView(g.pool_, name);
   g.lastHandles.delete(name);
+  for (const p of g.list) p.releaseView?.(name);
 }
 
 export function destroyGraph<V>(g: RenderGraph<V>): void {

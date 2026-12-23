@@ -13,6 +13,9 @@
  *
  * Turn a pass off with `setGraphPassEnabled(g, name, false)`: an enabled pass without a pipeline
  * draws nothing but still allocates `post.scratch`.
+ *
+ * With `history` (post-history.ts) the pass reads its own last output as `rrPrevTex`: what it wrote,
+ * `mix` applied. That adds one draw per view; without it `rrPrevTex` is the 1x1 zero texture.
  */
 import { timelineClockOf } from '@render-riff/gpu-pass';
 import { addGraphPass, getGraphPass, moveGraphPass, type RenderGraph } from '../graph';
@@ -25,6 +28,13 @@ import {
   type FrameInputs,
 } from './fragment-contract';
 import { FULL_PASS_POST, FULL_PASS_SCENE, POST_NAMES } from './post';
+import {
+  beginPostHistory,
+  endPostHistory,
+  releasePostHistoryView,
+  type PostHistory,
+  type PostHistoryFrame,
+} from './post-history';
 import { drawUserFragment } from './user-fragment';
 
 const UNIFORM_COPY_DST = 0x0040 | 0x0008;
@@ -125,6 +135,8 @@ export interface UserPostPassOptions {
   /** 0 = the input, 1 (default) = the shader's result. */
   mix?: () => number;
   inputs?: FrameInputs;
+  /** The pass reads `prev`: its history (`addPostHistory`), the caller's; `destroy()` leaves it. */
+  history?: PostHistory;
 }
 
 /** The standard user post pass (add it with `addPostPass`, which gives it its point). */
@@ -194,14 +206,21 @@ export function createUserPostPass<V = unknown>(o: UserPostPassOptions): PostPas
           ...(o.inputs ? { inputs: o.inputs } : {}),
         }) as Float32Array<ArrayBuffer>,
       );
+      const input = target.mip(0);
+      const output = scratch.mip(0);
+      const past: PostHistoryFrame | null = o.history
+        ? { encoder, ctx, name, active, size: target, input, scratch: output }
+        : null;
+      const prev = o.history && past ? beginPostHistory(o.history, past) : null;
       drawUserFragment({
         device,
         encoder,
         label: name,
         pipeline,
         frame,
-        scene: target.mip(0),
-        target: scratch.mip(0),
+        scene: input,
+        prev,
+        target: output,
         viewport: active,
       });
       encoder.copyTextureToTexture(
@@ -209,6 +228,12 @@ export function createUserPostPass<V = unknown>(o: UserPostPassOptions): PostPas
         { texture: target.texture },
         { width: active.width, height: active.height },
       );
+      if (o.history && past) endPostHistory(o.history, past);
+    },
+    releaseView(view) {
+      s.frames.get(view)?.destroy();
+      s.frames.delete(view);
+      if (o.history) releasePostHistoryView(o.history, view);
     },
     destroy() {
       reset(null);
