@@ -40,12 +40,39 @@ export function isApiErrorCode(v: unknown): v is ApiErrorCode {
 export type ApiTarget = 'editor' | 'output' | 'main';
 
 /**
- * What a method does beyond answering (decision 0021 D / G for methods, F5-8): main's method policy
- * (main/api/router.ts) refuses the effects it lists. `writesProject` = rewrites the project's
- * settings file (project.json).
+ * What a method does beyond answering (decision 0021 D / G for methods, F5-8, S1a): main's method
+ * policy (main/api/router.ts) refuses the effects it lists.
+ * - `writesProject`: rewrites the project's settings file (project.json).
+ * - `live`: changes what the output shows, or its playback, at once.
+ * - `file`: the call writes or exports files other than project.json. Not temp files (capture
+ *   PNGs), and not the autosave that later stores an edited document (scene, timeline).
+ * - `external`: sends data to an outside service or costs money.
  */
-export const API_METHOD_EFFECTS = ['writesProject'] as const;
+export const API_METHOD_EFFECTS = ['writesProject', 'live', 'file', 'external'] as const;
 export type ApiMethodEffect = (typeof API_METHOD_EFFECTS)[number];
+
+/**
+ * What takes a write back: `app` = one step of the editor's own (scene) undo; `own` = a separate
+ * history with its own undo (`vfx.undo`, the command `timeline.undo`); `none` = nothing does.
+ */
+export type ApiMethodUndo = 'app' | 'own' | 'none';
+
+/**
+ * What a method does (S1a), declared from what its handler really does. `dynamic`: it depends on
+ * the arguments; the declaration is then the worst case, and the handler keeps its own refusals.
+ */
+export type ApiMethodTraits =
+  | {
+      readonly access: 'read';
+      /** Only `external` makes sense on a read. */
+      readonly effects?: readonly ApiMethodEffect[];
+    }
+  | {
+      readonly access: 'write';
+      readonly undo: ApiMethodUndo;
+      readonly effects: readonly ApiMethodEffect[];
+      readonly dynamic?: true;
+    };
 
 /** A JSON Schema object (descriptive: handlers validate their own params). */
 export type JsonSchema = { readonly [key: string]: unknown };
@@ -57,13 +84,13 @@ export type JsonSchema = { readonly [key: string]: unknown };
 export type ApiMethodSpec = {
   readonly name: string;
   readonly target: ApiTarget;
+  /** What it does (S1a): the method policy and the MCP annotations read it. */
+  readonly traits: ApiMethodTraits;
   readonly summary: string;
   readonly params: JsonSchema;
   readonly result: JsonSchema;
   /** How long main waits for the window's answer (default `API_CALL_TIMEOUT_MS`). */
   readonly timeoutMs?: number;
-  /** Effects the method policy may refuse (absent = none). */
-  readonly effects?: readonly ApiMethodEffect[];
 };
 
 /** Default wait for a window's answer to one call. */

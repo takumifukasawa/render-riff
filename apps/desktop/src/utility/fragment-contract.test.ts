@@ -27,6 +27,7 @@ import {
   FRAGMENT_VERTEX_WGSL,
   FULL_PASS_FRAGMENT,
   GRADE_FRAGMENT,
+  POST_USER_PARAMS,
   DEFAULT_SDF_MAP_GLSL,
   SDF_CAMERA_GROUP,
   SDF_DEPTH_BINDING,
@@ -115,6 +116,19 @@ describe('fragment template contract mirror (T409)', () => {
     expect(r.diagnostics).toEqual([]);
     expect(r.material).toEqual({ doc: null, params: [] });
     expect(r.fragments.map((f) => f.fragmentId)).toEqual(['material.default']);
+  });
+
+  it('G5P2: a post file compiles through its fragment id and leaves the last param to mix', () => {
+    const l = sc.fragmentTemplateLayout();
+    expect([l.postParamFloats, l.postMixParam]).toEqual([POST_USER_PARAMS, POST_USER_PARAMS]);
+    const r = sc.compile(
+      'vec3 post(vec3 color, vec2 uv) { return color * uv.x; }',
+      compileOptionsFor('post.plain'),
+    );
+    expect(r.diagnostics).toEqual([]);
+    expect(r.post).toEqual({ doc: null, params: [], reads: [] });
+    expect(r.fragments.map((f) => f.fragmentId)).toEqual(['post.plain']);
+    expect(r.wgsl).toMatch(new RegExp(`@fragment\\s+fn ${FRAGMENT_ENTRY}\\(`));
   });
 
   it('T416: the SDF template main is generated around map(p) and the vertex stage links to it', () => {

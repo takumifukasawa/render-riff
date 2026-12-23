@@ -14,6 +14,8 @@ mod call_spans;
 pub mod field_template;
 pub mod fragment_template;
 pub mod material;
+pub mod post;
+pub mod slot_file;
 pub mod span_json;
 pub mod template;
 pub mod vfx_module;

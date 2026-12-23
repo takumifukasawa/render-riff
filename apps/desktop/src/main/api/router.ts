@@ -24,7 +24,10 @@ export type ApiMethodPolicy = { readonly refuse: readonly ApiMethodEffect[] };
 
 export const DEFAULT_API_METHOD_POLICY: ApiMethodPolicy = { refuse: [] };
 
-/** `RENDER_RIFF_API_REFUSE=writesProject[,...]`: the effects to refuse (unknown names ignored). */
+/**
+ * `RENDER_RIFF_API_REFUSE=writesProject,live,file,external` (any of them): the effects to refuse
+ * (unknown names ignored).
+ */
 export function apiMethodPolicyFromEnv(
   env: Readonly<Record<string, string | undefined>>,
 ): ApiMethodPolicy {
@@ -32,9 +35,12 @@ export function apiMethodPolicyFromEnv(
   return { refuse: API_METHOD_EFFECTS.filter((e) => names.includes(e)) };
 }
 
-/** Why the policy refuses `spec` (the `disabled` reason), else null. */
+/**
+ * Why the policy refuses `spec` (the `disabled` reason), else null. A `dynamic` method declares its
+ * worst case, so it is refused as a whole.
+ */
 export function methodRefusal(spec: ApiMethodSpec, policy: ApiMethodPolicy): string | null {
-  const hit = spec.effects?.find((e) => policy.refuse.includes(e));
+  const hit = spec.traits.effects?.find((e) => policy.refuse.includes(e));
   return hit === undefined
     ? null
     : `refused from the API by the method policy (decision 0021 G): ${spec.name} has effect ${hit} (RENDER_RIFF_API_REFUSE)`;

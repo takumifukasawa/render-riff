@@ -5,7 +5,14 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import { API_METHODS } from '../../../apps/desktop/src/shared/api/methods';
 import { bridgeCall, bridgeHello, closeBridge, type Bridge } from './bridge';
 import { isRpcError } from './client';
-import { buildTools, formatError, formatResult, methodOfTool, type ToolDef } from './tools';
+import {
+  buildTools,
+  formatError,
+  formatResult,
+  listedTool,
+  methodOfTool,
+  type ToolDef,
+} from './tools';
 
 /** The live app's method list; the repo catalogue when no app is up (so the tools stay listed). */
 async function currentTools(b: Bridge): Promise<ToolDef[]> {
@@ -23,11 +30,7 @@ export async function serveMcp(b: Bridge): Promise<void> {
     { capabilities: { tools: {} } },
   );
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: (await currentTools(b)).map((t) => ({
-      name: t.name,
-      description: t.description,
-      inputSchema: t.inputSchema,
-    })),
+    tools: (await currentTools(b)).map(listedTool),
   }));
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const method = methodOfTool(await currentTools(b), req.params.name);

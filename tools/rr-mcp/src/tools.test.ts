@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { API_METHODS } from '../../../apps/desktop/src/shared/api/methods';
-import { buildTools, formatError, formatResult, methodOfTool, toolName } from './tools';
+import { buildTools, formatError, formatResult, listedTool, methodOfTool, toolName } from './tools';
 
 describe('buildTools', () => {
   it('one tool per method of the list, none for rr.hello', () => {
@@ -45,6 +45,36 @@ describe('buildTools', () => {
     const [t] = buildTools(['future.thing']);
     expect(t).toMatchObject({ name: 'future_thing', method: 'future.thing' });
     expect(t!.inputSchema).toMatchObject({ type: 'object', additionalProperties: true });
+    expect(t).not.toHaveProperty('annotations');
+  });
+
+  it('S1a: annotations come from the traits', () => {
+    const of = (method: string) => buildTools([method])[0]!.annotations;
+    const hints = (readOnlyHint: boolean, destructiveHint: boolean) => ({
+      readOnlyHint,
+      destructiveHint,
+      openWorldHint: false,
+    });
+    expect(of('scene.get')).toEqual(hints(true, false));
+    expect(of('scene.apply')).toEqual(hints(false, false)); // the editor's undo
+    expect(of('vfx.apply')).toEqual(hints(false, false)); // its own undo
+    expect(of('params.set')).toEqual(hints(false, true));
+    const spec = { name: 'x.send', summary: '', params: {} };
+    const [read] = buildTools(
+      ['x.send'],
+      [{ ...spec, traits: { access: 'read', effects: ['external'] } }],
+    );
+    expect(read!.annotations).toEqual({ ...hints(true, false), openWorldHint: true });
+  });
+
+  it('S1a: tools/list gets everything but the method', () => {
+    const [t] = buildTools(['scene.get']);
+    expect(Object.keys(listedTool(t!)).sort()).toEqual([
+      'annotations',
+      'description',
+      'inputSchema',
+      'name',
+    ]);
   });
 
   it('maps tool names back to methods', () => {
