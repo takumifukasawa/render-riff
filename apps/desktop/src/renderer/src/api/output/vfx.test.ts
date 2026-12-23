@@ -275,3 +275,33 @@ describe('FX-FP: the free particles are a project effect', () => {
     },
   );
 });
+
+describe('VX1b vfx.get locals', () => {
+  const file = (update: object[], initialize: object[] = []) => {
+    const e = effectTemplate('mine');
+    const doc = {
+      ...e,
+      initialize: [...e.initialize, ...initialize],
+      update: [...update, ...e.update],
+    };
+    return setup({ files: [['mine.vfx.json', JSON.stringify(doc)]] }).docs;
+  };
+  const drag = (id: string) => ({ id, module: 'Drag' });
+  const value = (id: string, more: object = {}) => ({ id, module: 'Value', ...more });
+
+  it('lists the float locals of earlier enabled modules of the same stage', async () => {
+    const docs = file(
+      [drag('first'), value('gain'), value('off', { enabled: false }), drag('d'), value('late')],
+      [value('k'), { id: 'life2', module: 'SetLifetime' }],
+    );
+    const { locals } = await vfxGet(docs, { name: 'mine' });
+    expect(locals!['first']).toBeUndefined();
+    expect(locals!['gain']).toBeUndefined();
+    expect(locals!['d']).toEqual(['gain']);
+    expect(locals!['late']).toEqual(['gain']);
+    // initialize: the depth source writes floats and vectors; only the floats, and `k`
+    expect(locals!['life2']).toContain('k');
+    expect(locals!['life2']).toContain('depth');
+    expect(locals!['life2']).not.toContain('uv');
+  });
+});

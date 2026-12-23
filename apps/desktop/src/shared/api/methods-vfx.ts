@@ -91,6 +91,11 @@ export type VfxGetResult = {
   build?: VfxBuildInfo;
   /** The custom module files (`<name>.glsl`) the effect names, described as vfx.blocks does. */
   modules: VfxApiModuleInfo[];
+  /**
+   * VX1: module id -> the float `local.<name>`s (names only) an initialize / update module can read
+   * where it stands (`{bind: "local.<name>"}`). A module that can read none is left out.
+   */
+  locals?: Record<string, string[]>;
 };
 
 export type VfxLaneResult =
@@ -321,7 +326,7 @@ export const VFX_API_METHODS: readonly ApiMethodSpec[] = [
     name: 'vfx.get',
     target: 'output',
     summary:
-      'One effect as JSON (the file; a built-in is copied into the project first): {schema, version, id, name, capacity, emitter [1], initialize [...], update [...], render [1]}; a module is {id, module, params?}. status bad = the file does not validate (problems; the lanes keep the last valid version); problems is also filled with status ok when a module file the effect names broke since. lanes = entities running it; canUndo / canRedo = vfx.undo / vfx.redo can move (undoLabel / redoLabel = the label of that step); build = the last rebuild of the lanes in this session {status applied / staged / stored / failed, revision, errors} (absent: none yet); modules = the custom module files (<name>.glsl) the effect names, described as vfx.blocks describes a module (module = the file name).' +
+      'One effect as JSON (the file; a built-in is copied into the project first): {schema, version, id, name, capacity, emitter [1], initialize [...], update [...], render [1]}; a module is {id, module, params?}. status bad = the file does not validate (problems; the lanes keep the last valid version); problems is also filled with status ok when a module file the effect names broke since. lanes = entities running it; canUndo / canRedo = vfx.undo / vfx.redo can move (undoLabel / redoLabel = the label of that step); build = the last rebuild of the lanes in this session {status applied / staged / stored / failed, revision, errors} (absent: none yet); modules = the custom module files (<name>.glsl) the effect names, described as vfx.blocks describes a module (module = the file name); locals = {<module id>: [names]}, the float local.<name> values an initialize / update module can {bind} where it stands (none: left out).' +
       FLOW,
     params: {
       type: 'object',
@@ -352,6 +357,7 @@ export const VFX_API_METHODS: readonly ApiMethodSpec[] = [
           },
         },
         modules: { type: 'array', items: { type: 'object' } },
+        locals: { type: 'object', additionalProperties: STRINGS },
       },
     },
   },

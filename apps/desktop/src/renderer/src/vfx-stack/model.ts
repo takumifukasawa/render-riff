@@ -26,7 +26,13 @@ export type StackModule = {
   params?: Record<string, StackParamValue>;
   /** G3-0. Absent = on. */
   enabled?: boolean;
+  /** VX1, `Value` only: [min, max] of its param `value`. */
+  range?: ValueRange;
 };
+
+/** VX1: a named value; it writes its param `value` to `local.<its id>`. */
+export const VALUE_MODULE = 'Value';
+export type ValueRange = readonly [min: number, max: number];
 
 export type StackDoc = {
   [S in StackStage]: readonly StackModule[];
@@ -112,6 +118,8 @@ export type ModuleRowModel = {
   /** The module file has no `params` object yet: the first param write sets the whole object. */
   hasParamsObject: boolean;
   params: ParamRowModel[];
+  /** VX1, a `Value` only: the name later modules read it by, and its range (null: none). */
+  value?: { local: string; range: ValueRange | null };
   allows: RowAllows;
 };
 
@@ -143,6 +151,29 @@ const isCustomRef = (module: string): boolean => module.endsWith('.glsl');
 
 const infoMap = (modules: readonly StackModuleInfo[]): Map<string, StackModuleInfo> =>
   new Map(modules.map((m) => [m.module, m]));
+
+/**
+ * VX1: a `Value`'s description for the entry `m`. `vfx.blocks` describes `Value` with the
+ * placeholder `<id>` and no range (both are the entry's), once per stage it can be in.
+ */
+function entryInfo(m: StackModule, info: StackModuleInfo | undefined): StackModuleInfo | undefined {
+  if (!info || m.module !== VALUE_MODULE) return info;
+  const named = (s: string) => s.replaceAll('<id>', m.id);
+  const r = m.range;
+  return {
+    ...info,
+    doc: info.doc.replace(" (<id> = this module's id)", '').replaceAll('<id>', m.id),
+    writes: info.writes.map(named),
+    params: info.params.map((p) => ({
+      ...p,
+      doc: named(p.doc),
+      // as the engine: the default is the range's nearest value
+      ...(r && typeof p.default === 'number'
+        ? { min: r[0], max: r[1], default: Math.min(Math.max(p.default, r[0]), r[1]) }
+        : {}),
+    })),
+  };
+}
 
 const isBinding = (v: unknown): v is StackParamBinding =>
   typeof v === 'object' &&
@@ -232,7 +263,7 @@ export function buildStackModel(doc: StackDoc, modules: readonly StackModuleInfo
     const single = stage === 'emitter' || stage === 'render';
     const first = stage === 'initialize' && isPositionSource(list[0], infos);
     const rows = list.map((m, index): ModuleRowModel => {
-      const info = infos.get(m.module);
+      const info = entryInfo(m, infos.get(m.module));
       return {
         stage,
         index,
@@ -246,6 +277,9 @@ export function buildStackModel(doc: StackDoc, modules: readonly StackModuleInfo
         writes: info?.writes ?? [],
         hasParamsObject: m.params !== undefined,
         params: (info?.params ?? []).map((p) => paramRow(stage, m, p)),
+        ...(m.module === VALUE_MODULE
+          ? { value: { local: `local.${m.id}`, range: m.range ?? null } }
+          : {}),
         allows: rowAllows(stage, list, index, info, infos),
       };
     });
@@ -286,6 +320,19 @@ export function uniqueId(doc: StackDoc, base: string, ignore?: string): string {
   }
 }
 
+/** VX1: why `name` cannot be the id of a new module (null: it can). */
+export function moduleIdProblem(name: string, doc: StackDoc): string | null {
+  if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(name) || name.length > ID_MAX)
+    return `A letter, then letters, digits or _ (${ID_MAX} at most)`;
+  return allIds(doc).has(name) ? `${name} is already a module of this effect` : null;
+}
+
+/** VX1: the range `Add range` gives a `Value`: 0 to 1, widened to hold its number. */
+export function firstRange(value: unknown): ValueRange {
+  const v = typeof value === 'number' ? value : 0;
+  return [Math.min(0, v), Math.max(1, v)];
+}
+
 // ---------------------------------------------------------------------------------- operations
 
 const find = (
@@ -315,6 +362,18 @@ const copyModule = (m: StackModule): StackModule => JSON.parse(JSON.stringify(m)
 export type StackOps = {
   toggleEnabled(doc: StackDoc, stage: StackStage, id: string, enabled?: boolean): StackEdit | null;
   addModule(doc: StackDoc, stage: StackStage, module: string, index?: number): StackEdit | null;
+  /**
+   * VX1: a `Value` named `id` at the head of the stage, after the values already there: it can
+   * read them, and every other module can read it.
+   */
+  addValue(doc: StackDoc, stage: StackStage, id: string): StackEdit | null;
+  /** VX1: the range of a `Value` (null: remove it). */
+  setRange(
+    doc: StackDoc,
+    stage: StackStage,
+    id: string,
+    range: ValueRange | null,
+  ): StackEdit | null;
   removeModule(doc: StackDoc, stage: StackStage, id: string): StackEdit | null;
   /** Reorder = `remove` + `insert` in one apply (never a `set [stage]` of the whole array). */
   moveModule(doc: StackDoc, stage: StackStage, id: string, toIndex: number): StackEdit | null;
@@ -387,6 +446,27 @@ export function createStackOps(modules: readonly StackModuleInfo[]): StackOps {
     };
   };
 
+  const addValue: StackOps['addValue'] = (doc, stage, id) => {
+    if (stage === 'emitter' || stage === 'render' || moduleIdProblem(id, doc) !== null) return null;
+    let at = minIndexOf(doc, stage, infos);
+    while (doc[stage][at]?.module === VALUE_MODULE) at++;
+    return {
+      label: `Add ${id}`,
+      ops: [{ op: 'insert', path: [stage], index: at, value: { id, module: VALUE_MODULE } }],
+    };
+  };
+
+  const setRange: StackOps['setRange'] = (doc, stage, id, range) => {
+    const m = find(doc, stage, id)?.m;
+    if (m?.module !== VALUE_MODULE) return null;
+    const path = [stage, id, 'range'];
+    if (range === null)
+      return m.range === undefined
+        ? null
+        : { label: `Remove ${id}.range`, ops: [{ op: 'remove', path }] };
+    return { label: `Set ${id}.range`, ops: [{ op: 'set', path, value: [...range] }] };
+  };
+
   const removeModule: StackOps['removeModule'] = (doc, stage, id) => {
     const f = find(doc, stage, id);
     if (!f || !allowsOf(doc, stage, f.index).remove) return null;
@@ -417,7 +497,8 @@ export function createStackOps(modules: readonly StackModuleInfo[]): StackOps {
     const f = find(doc, stage, id);
     if (!f || !allowsOf(doc, stage, f.index).duplicate) return null;
     const copy = copyModule(f.m);
-    copy.id = uniqueId(doc, f.m.module);
+    // VX1: a value's id is its name (gain -> gain2), not the module's
+    copy.id = uniqueId(doc, f.m.module === VALUE_MODULE ? id : f.m.module);
     return {
       label: `Duplicate ${id}`,
       ops: [{ op: 'insert', path: [stage], index: f.index + 1, value: copy }],
@@ -448,6 +529,8 @@ export function createStackOps(modules: readonly StackModuleInfo[]): StackOps {
   return {
     toggleEnabled,
     addModule,
+    addValue,
+    setRange,
     removeModule,
     moveModule,
     moveUp: (doc, stage, id) => {
