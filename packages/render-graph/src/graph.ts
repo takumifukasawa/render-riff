@@ -292,9 +292,37 @@ function queueRank<V>(g: RenderGraph<V>, queue: string): number {
   return r;
 }
 
-function passIndex<V>(g: RenderGraph<V>, name: string): number {
-  const i = g.list.findIndex((p) => p.name === name);
+function passIndex<V>(list: readonly GraphPass<V>[], name: string): number {
+  const i = list.findIndex((p) => p.name === name);
   if (i < 0) throw new Error(`no pass ${name}`);
+  return i;
+}
+
+/** Where `at` puts `pass` in `list` (which does not hold it); throws when the queue order breaks. */
+function insertIndex<V>(
+  g: RenderGraph<V>,
+  list: readonly GraphPass<V>[],
+  pass: GraphPass<V>,
+  at: InsertAt,
+): number {
+  const r = queueRank(g, pass.queue);
+  let i: number;
+  if (at.before !== undefined) i = passIndex(list, at.before);
+  else if (at.after !== undefined) i = passIndex(list, at.after) + 1;
+  else {
+    i = 0;
+    for (let k = 0; k < list.length; k++) if (queueRank(g, list[k]!.queue) <= r) i = k + 1;
+  }
+  const prev = list[i - 1];
+  const next = list[i];
+  if (prev && queueRank(g, prev.queue) > r)
+    throw new Error(
+      `pass ${pass.name} (queue ${pass.queue}) cannot go after ${prev.name} (queue ${prev.queue}): queue order is ${g.queues.join(' < ')}`,
+    );
+  if (next && queueRank(g, next.queue) < r)
+    throw new Error(
+      `pass ${pass.name} (queue ${pass.queue}) cannot go before ${next.name} (queue ${next.queue}): queue order is ${g.queues.join(' < ')}`,
+    );
   return i;
 }
 
@@ -308,26 +336,25 @@ export function addGraphPass<V = unknown>(
   at: InsertAt = {},
 ): () => void {
   if (g.list.some((p) => p.name === pass.name)) throw new Error(`duplicate pass ${pass.name}`);
-  const r = queueRank(g, pass.queue);
-  let i: number;
-  if (at.before !== undefined) i = passIndex(g, at.before);
-  else if (at.after !== undefined) i = passIndex(g, at.after) + 1;
-  else {
-    i = 0;
-    for (let k = 0; k < g.list.length; k++) if (queueRank(g, g.list[k]!.queue) <= r) i = k + 1;
-  }
-  const prev = g.list[i - 1];
-  const next = g.list[i];
-  if (prev && queueRank(g, prev.queue) > r)
-    throw new Error(
-      `pass ${pass.name} (queue ${pass.queue}) cannot go after ${prev.name} (queue ${prev.queue}): queue order is ${g.queues.join(' < ')}`,
-    );
-  if (next && queueRank(g, next.queue) < r)
-    throw new Error(
-      `pass ${pass.name} (queue ${pass.queue}) cannot go before ${next.name} (queue ${next.queue}): queue order is ${g.queues.join(' < ')}`,
-    );
-  g.list.splice(i, 0, pass);
+  g.list.splice(insertIndex(g, g.list, pass, at), 0, pass);
   return () => removeGraphPass(g, pass.name);
+}
+
+/**
+ * Change only a pass's place in the list: it is not destroyed, and its enabled and failure state
+ * stay. A position that breaks the queue order throws and leaves the list as it was.
+ */
+export function moveGraphPass<V = unknown>(g: RenderGraph<V>, name: string, at: InsertAt): void {
+  const from = passIndex(g.list, name);
+  const pass = g.list[from]!;
+  const to = insertIndex(
+    g,
+    g.list.filter((p) => p !== pass),
+    pass,
+    at,
+  );
+  g.list.splice(from, 1);
+  g.list.splice(to, 0, pass);
 }
 
 export function removeGraphPass<V>(g: RenderGraph<V>, name: string): void {
@@ -355,7 +382,7 @@ export function setGraphPassEnabled<V = unknown>(
   name: string,
   on: boolean,
 ): void {
-  passIndex(g, name);
+  passIndex(g.list, name);
   if (on) g.disabledByUser.delete(name);
   else g.disabledByUser.add(name);
 }

@@ -54,7 +54,7 @@ export interface TextureDecl {
   /** A count, or `'full'` = down to 1x1. Default 1. */
   mips?: number | 'full';
   /** Default `['render', 'sampled']`; `copy-src` is always added (debug tap). */
-  usage?: TextureUsageName[];
+  usage?: readonly TextureUsageName[];
   /** `'view'` (default): one per view. `'global'`: one shared (absolute size only). */
   scope?: 'view' | 'global';
   /** Provided by the view each frame (`View.external`), never allocated. */
