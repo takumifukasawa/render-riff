@@ -250,6 +250,32 @@ test('SV02e: engine-drawn selection outline follows the selected mesh, Scene vie
       `[sv02e] sdf: ${JSON.stringify(sphere)}, radius ${rpx}, corner ${JSON.stringify(atCorner)}`,
     );
     expect(atCorner.strong).toBe(0);
+
+    // --- M1a: a sphere mesh of the same size: its own outline, not the unit cube's ---------------
+    const ball = cubeEntity('m1a-ball', AT, 2.4, [0.2, 0.4, 0.9]);
+    for (const k of ball.components) k.data['kind'] = 'sphere';
+    await apply(editor, [
+      { op: 'remove', id: 'sv02e-sdf' },
+      { op: 'add', entities: [ball] },
+    ]);
+    await activateTab(editor, 'Hierarchy');
+    await editor.getByTestId('hierarchy-row-m1a-ball').click();
+    await activateTab(editor, 'Scene view');
+    let mesh = { strong: 0, tint: 0 };
+    await expect
+      .poll(
+        async () => {
+          mesh = (await orange(page, 'scene', c, r * 2))!;
+          return mesh.strong;
+        },
+        { timeout: 15_000 },
+      )
+      .toBeGreaterThan(40);
+    const ballCorner = (await orange(page, 'scene', corner, 2))!;
+    console.log(`[m1a] sphere: ${JSON.stringify(mesh)}, corner ${JSON.stringify(ballCorner)}`);
+    expect(ballCorner.strong).toBe(0);
+    // the same ring as the SDF sphere's (both follow the round silhouette)
+    expect(Math.abs(mesh.strong - sphere.strong)).toBeLessThan(0.25 * sphere.strong);
   } finally {
     await app.close();
   }

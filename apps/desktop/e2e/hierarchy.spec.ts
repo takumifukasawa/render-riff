@@ -15,9 +15,15 @@ import type { Entity } from '@render-riff/scene';
 import { defaultScene } from '../../../packages/scene/src/defaults';
 import { expect, launchApp, test } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
-import { activateTab, toLayout } from './ui';
+import { activateTab, chooseOption, expectSelected, toLayout } from './ui';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
-import { roleDataOf, roleSubOf, roleTypeOf, rot } from '../../../packages/scene/src/test-builders';
+import {
+  roleDataOf,
+  rolePathOf,
+  roleSubOf,
+  roleTypeOf,
+  rot,
+} from '../../../packages/scene/src/test-builders';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -66,6 +72,8 @@ test('hierarchy + inspector: add, edit, undo / redo, rename, reparent, duplicate
   const sketchRoot = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-sc03-sketches-')));
   let boxId = '';
   let cubeId = '';
+  let shapeId = '';
+  const TEAL = [0.1, 0.6, 0.5];
   try {
     const app = await launchApp({ userData, sketchRoot });
     try {
@@ -200,6 +208,30 @@ test('hierarchy + inspector: add, edit, undo / redo, rename, reparent, duplicate
       await expect.poll(async () => (await added(output)).length).toBe(2);
       await expectDefaultsKept(output);
 
+      // 7b) M1a: Add > Sphere; the inspector switches its shape in one undo step, colour kept
+      await tree.click({ position: { x: 10, y: (await tree.boundingBox())!.height - 10 } });
+      await editor.getByTestId('hierarchy-add').click();
+      await editor.getByTestId('hierarchy-add-sphere').click();
+      await expect.poll(async () => (await added(output)).length).toBe(3);
+      const shape = (await added(output)).find((x) => x.id !== boxId && x.id !== cubeId)!;
+      shapeId = shape.id;
+      expect(shape).toMatchObject({ name: 'Sphere', parent: null });
+      await editor.evaluate((op) => window.__renderRiffTest!.scene!.apply!([op]), {
+        op: 'set' as const,
+        id: shapeId,
+        path: rolePathOf('mesh', 'color'),
+        value: TEAL,
+      });
+      const mesh = async () => roleDataOf((await entity(output, shapeId))!);
+      await expect.poll(mesh).toEqual({ kind: 'sphere', color: TEAL });
+      await expectSelected(editor, 'inspector-actor-sub', 'sphere');
+      await chooseOption(editor, 'inspector-actor-sub', 'plane');
+      await expect.poll(mesh).toEqual({ kind: 'plane', color: TEAL });
+      await editor.evaluate(() => window.__renderRiffTest!.scene!.undo!());
+      await expect.poll(mesh).toEqual({ kind: 'sphere', color: TEAL });
+      await chooseOption(editor, 'inspector-actor-sub', 'plane');
+      await expect.poll(mesh).toEqual({ kind: 'plane', color: TEAL });
+
       // the output mirrors the editor exactly; the autosave wrote it
       const e = (await state(editor))!;
       await expect.poll(async () => (await state(output))?.scene).toEqual(e.scene);
@@ -217,7 +249,11 @@ test('hierarchy + inspector: add, edit, undo / redo, rename, reparent, duplicate
       expect(await entity(editor, boxId)).toMatchObject({ name: 'Box', parent: null });
       expect((await entity(editor, boxId))!.transform.t[0]).toBe(2.5);
       await expectDefaultsKept(editor);
-      expect((await added(editor)).map((x) => x.id).sort()).toEqual([boxId, cubeId].sort());
+      expect((await added(editor)).map((x) => x.id).sort()).toEqual(
+        [boxId, cubeId, shapeId].sort(),
+      );
+      const shape = (await entity(editor, shapeId))!; // M1a: the shape and its colour are saved
+      expect(roleDataOf(shape)).toEqual({ kind: 'plane', color: TEAL });
       await toLayout(editor, 'production');
       await activateTab(editor, 'Hierarchy');
       await expect(editor.getByTestId(`hierarchy-name-${boxId}`)).toHaveText('Box');
@@ -231,6 +267,8 @@ test('hierarchy + inspector: add, edit, undo / redo, rename, reparent, duplicate
       await editor.getByTestId('hierarchy-add').click();
       for (const slug of [
         'cube',
+        'sphere',
+        'plane',
         'sdf',
         'directional-light',
         'point-light',
