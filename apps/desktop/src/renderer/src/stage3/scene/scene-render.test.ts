@@ -1,13 +1,14 @@
 // SC02: the output renders the scene mirror: mesh instances (packing, revision-driven rebuild,
 // buffer reuse), the systems the scene switches (particles / grid / capture source), the draw
 // gate, and the mesh pass's uploads on a fake device.
-import { srgbToLinear } from '@render-riff/gpu-pass';
+import { MESH_SHAPE_IDS, MESH_SHAPES, srgbToLinear } from '@render-riff/gpu-pass';
 import { legacyDefaultScene } from '@render-riff/scene/src/fixtures-v1';
 import {
   applySceneOp,
   defaultScene,
   DEFAULT_ENTITY_IDS,
   emptyScene,
+  sceneRegistry,
   type Entity,
   type Scene,
 } from '@render-riff/scene';
@@ -16,11 +17,18 @@ import type { FrameContext, FrameTargets, Pass } from '../pipeline/pass';
 import { gatePass } from '../pipeline/gate-pass';
 import {
   createMeshInstances,
+  meshInstanceBounds,
   MESH_INSTANCE_FLOATS,
   syncMeshInstances,
   type MeshSceneSource,
 } from './mesh-instances';
-import { createMeshPass, encodeMeshPass, prepareMeshPass, statsMeshPass } from './mesh-pass';
+import {
+  createMeshPass,
+  drawShadowMeshPass,
+  encodeMeshPass,
+  prepareMeshPass,
+  statsMeshPass,
+} from './mesh-pass';
 import { createSceneSystems, syncSceneSystems, type SceneSystemsSource } from './scene-systems';
 import {
   rolePathOf,
@@ -48,6 +56,16 @@ const cube = (
     data: { color },
     components: [],
   });
+
+const shaped = (
+  id: string,
+  kind: string,
+  t: [number, number, number] = [0, 0, 0],
+  s: [number, number, number] = [1, 1, 1],
+): Entity => ({
+  ...withRole(cube(id), roleSpec('mesh', kind, { color: [1, 1, 1] })),
+  transform: { t, r: rot(), s },
+});
 
 type Mirror = SceneSystemsSource & MeshSceneSource;
 const mirror = (scene: Scene, runtime: Scene = emptyScene(), revision = 1): Mirror => ({
@@ -92,6 +110,42 @@ describe('mesh instances (SC02)', () => {
     );
     syncMeshInstances(m, mirror(scene(cube('a'), off, cube('b', [0, 1, 0]))));
     expect(m.count).toBe(2);
+  });
+
+  it('M1a: sorted by shape, one range per shape in use; authored before runtime inside a shape', () => {
+    // every kind the scene offers has a shape of its own
+    expect(sceneRegistry.components.get('mesh')!.kinds.map((k) => k.id)).toEqual(MESH_SHAPE_IDS);
+    const m = createMeshInstances();
+    const src = mirror(
+      scene(
+        shaped('p', 'plane', [1, 0, 0]),
+        shaped('s', 'sphere', [2, 0, 0]),
+        cube('c', [3, 0, 0]),
+      ),
+      scene(cube('rc', [4, 0, 0]), shaped('rp', 'plane', [5, 0, 0])),
+    );
+    syncMeshInstances(m, src);
+    expect(m.count).toBe(5);
+    expect(m.ranges).toEqual([
+      { shape: 'cube', first: 0, count: 2 },
+      { shape: 'sphere', first: 2, count: 1 },
+      { shape: 'plane', first: 3, count: 2 },
+    ]);
+    expect([0, 1, 2, 3, 4].map((i) => m.data[i * 20 + 12])).toEqual([3, 4, 2, 1, 5]);
+    // cubes only: one range, scene order
+    syncMeshInstances(m, mirror(scene(cube('a'), cube('b')), emptyScene(), 2));
+    expect(m.ranges).toEqual([{ shape: 'cube', first: 0, count: 2 }]);
+    syncMeshInstances(m, null);
+    expect(m.ranges).toEqual([]);
+  });
+
+  it('M1a: the shadow bounds take a plane as flat', () => {
+    const m = createMeshInstances();
+    syncMeshInstances(m, mirror(scene(shaped('p', 'plane', [0, 1, 0], [8, 8, 8]))));
+    expect(meshInstanceBounds(m)).toEqual({ min: [-4, 1, -4], max: [4, 1, 4] });
+    const s = shaped('s', 'sphere', [0, 2, 0], [2, 2, 2]);
+    syncMeshInstances(m, mirror(scene(s, cube('c', [5, 0, 0])), emptyScene(), 2));
+    expect(meshInstanceBounds(m)).toEqual({ min: [-1, -0.5, -1], max: [5.5, 3, 1] });
   });
 
   it('rebuilds only when the revision changes; reuses the array while it fits', () => {
@@ -228,12 +282,16 @@ describe('mesh pass on a fake device (SC02)', () => {
       queue: { writeBuffer: (b: GPUBuffer) => void writes.push(b.label) },
     } as unknown as GPUDevice;
     const draws: number[] = [];
+    const drawArgs: number[][] = [];
     const encoder = {
       beginRenderPass: () => ({
         setPipeline: () => {},
         setBindGroup: () => {},
         setVertexBuffer: () => {},
-        draw: (_v: number, n: number) => void draws.push(n),
+        draw: (...a: number[]) => {
+          draws.push(a[1]!);
+          drawArgs.push(a);
+        },
         end: () => {},
       }),
     } as unknown as GPUCommandEncoder;
@@ -246,7 +304,7 @@ describe('mesh pass on a fake device (SC02)', () => {
       colorFormat: 'rgba16float',
       depthFormat: 'depth32float',
     } as unknown as FrameContext;
-    return { writes, created, draws, encoder, ctx };
+    return { writes, created, draws, drawArgs, encoder, ctx };
   };
 
   it('uploads the instances only when the scene revision changes; one instanced draw', () => {
@@ -307,5 +365,29 @@ describe('mesh pass on a fake device (SC02)', () => {
     const before = f.draws.length;
     encodeMeshPass(pass, f.encoder, targets, f.ctx);
     expect(f.draws.length).toBe(before);
+  });
+
+  it('M1a: one draw per shape with its vertex range and firstInstance, the shadow map likewise', () => {
+    const f = fake();
+    const pass = createMeshPass({
+      scene: () => mirror(scene(shaped('p', 'plane'), cube('c'), shaped('s', 'sphere'), cube('d'))),
+    });
+    prepareMeshPass(pass, f.ctx);
+    const targets = {
+      color: {},
+      depth: {},
+      gbuffer: { albedo: {}, normal: {}, velocity: {} },
+    } as unknown as FrameTargets;
+    encodeMeshPass(pass, f.encoder, targets, f.ctx);
+    const { cube: c, sphere: s, plane: p } = MESH_SHAPES;
+    const want = [
+      [c.count, 2, c.first, 0],
+      [s.count, 1, s.first, 2],
+      [p.count, 1, p.first, 3],
+    ];
+    expect(f.drawArgs.splice(0)).toEqual(want);
+    drawShadowMeshPass(pass, f.encoder, { depth: {}, depthFormat: 'depth32float' } as never, f.ctx);
+    expect(f.drawArgs).toEqual(want);
+    expect(pass.shadowDraws).toBe(1);
   });
 });

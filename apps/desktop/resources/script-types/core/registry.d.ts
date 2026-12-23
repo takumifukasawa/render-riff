@@ -209,7 +209,9 @@ export declare function presetEntity(
  * The primary's data after switching to kind `kind` (inspector: one `set ['components', <id>,
  * 'data']` op, the entity id / transform / other components stay): the new kind's default data,
  * with the values of the keys both defaults have taken from the current data (Directional ->
- * Point keeps colour and intensity, drops `castShadows`; back again it is the default `true`).
+ * Point keeps colour and intensity, drops `castShadows`; back again it is the default `true`). A key
+ * that no kind of the type has a default for (an optional one) belongs to the type and is kept (M1a:
+ * a mesh's shape change loses nothing).
  * The kind is never written alone (decision 0024 A "Kinds").
  */
 export declare function switchedKindData(r: SceneRegistry, e: Entity, kind: string): JsonObject;

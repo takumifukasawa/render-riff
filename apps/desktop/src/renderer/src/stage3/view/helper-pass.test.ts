@@ -238,7 +238,7 @@ describe('the helper pass on a device change (SV02R)', () => {
         selected: ['a'],
       }),
       outline: {
-        shapes: () => ({ models: new Float32Array(16), meshes: 1, sdf: new Set() }),
+        shapes: () => ({ models: new Float32Array(16), meshes: 1, ranges: [], sdf: new Set() }),
         drawSdf: () => 0,
       },
     });
@@ -265,7 +265,7 @@ describe('the helper pass on a device change (SV02R)', () => {
 
     frameOn(fakeDevice('A', all));
     const onA = labels('A');
-    // lines, icons (buffer + atlas), gizmo (solids + lines + layer), outline (cube / params / models)
+    // lines, icons (buffer + atlas), gizmo (solids + lines + layer), outline (shapes / params / models)
     for (const l of [
       'scene helpers',
       'scene icons',
@@ -273,7 +273,7 @@ describe('the helper pass on a device change (SV02R)', () => {
       'scene gizmo',
       'scene gizmo lines',
       'scene gizmo msaa',
-      'selection outline cube',
+      'selection outline shapes',
       'selection outline params',
     ])
       expect(onA).toContain(l);

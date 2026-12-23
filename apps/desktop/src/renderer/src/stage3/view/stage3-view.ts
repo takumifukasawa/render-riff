@@ -592,7 +592,8 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
         wireSdf: () => self.scene_?.plan().wireSdf ?? false,
         meshes: () => ({
           inst: self.meshPass.inst,
-          count: Math.min(self.meshPass.instances.count, self.meshPass.capacity),
+          ranges: self.meshPass.instances.ranges,
+          capacity: self.meshPass.capacity,
         }),
         sdf: () => self.sdfObjects.list,
       }),

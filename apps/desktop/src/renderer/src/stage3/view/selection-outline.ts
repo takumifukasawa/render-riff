@@ -4,7 +4,8 @@
  * Drawn by the helper pass (helper-pass.ts) in the Scene view only, after the helper lines and
  * before the icons and the gizmo (so it sits under both):
  *
- * 1. mask: the selected meshes (the unit cube x world matrix, the mesh pass's own vertex math)
+ * 1. mask: the selected meshes (their shape x world matrix, the mesh pass's own vertices and
+ *    vertex math)
  *    and the selected SDF objects (their `map(p)` raymarch, depth-only, through the render-graph
  *    hook `drawDepthSdfPass`) are drawn with the Scene view's camera into a depth32float mask of
  *    their own (cleared to 1 = nothing selected there);
@@ -17,13 +18,18 @@
  * their icon / helper highlight marks the selection. Nothing selected (or Gizmos off) = no pass
  * recorded at all. Plain data + functions.
  */
-import { CAMERA_WGSL } from '@render-riff/gpu-pass';
-import type { TextureHandle } from '@render-riff/render-graph';
 import {
-  sdfProxyCubeVertices,
-  SDF_PROXY_VERTEX_COUNT,
-  type SdfObjectInput,
-} from '@render-riff/render-graph/standard';
+  CAMERA_WGSL,
+  drawMeshShapes,
+  MESH_SHAPE_IDS,
+  MESH_VERTEX_BYTES,
+  meshShapeOf,
+  meshShapeVertices,
+  type MeshShapeId,
+  type MeshShapeRange,
+} from '@render-riff/gpu-pass';
+import type { TextureHandle } from '@render-riff/render-graph';
+import type { SdfObjectInput } from '@render-riff/render-graph/standard';
 import { componentEnabled, findByPrimary, worldMatrices, type Scene } from '@render-riff/scene';
 import type { MeshSceneSource } from '../scene/mesh-instances';
 import { rgbaOf } from './editor-palette';
@@ -37,9 +43,11 @@ export const OUTLINE_FAINT = 0.3;
 
 /** What the mask draws this frame. */
 export type SelectionOutlineShapes = {
-  /** Selected meshes' world matrices (column-major, 16 floats each). */
+  /** Selected meshes' world matrices (column-major, 16 floats each), sorted by shape. */
   models: Float32Array<ArrayBuffer>;
   meshes: number;
+  /** M1a: the matrices of each shape. */
+  ranges: readonly MeshShapeRange[];
   /** The SDF pass inputs of the selected SDF objects (by identity). */
   sdf: Set<SdfObjectInput>;
 };
@@ -47,6 +55,7 @@ export type SelectionOutlineShapes = {
 export const EMPTY_OUTLINE_SHAPES: SelectionOutlineShapes = {
   models: new Float32Array(0),
   meshes: 0,
+  ranges: [],
   sdf: new Set(),
 };
 
@@ -85,7 +94,7 @@ export function selectionOutlineShapes(
 ): SelectionOutlineShapes {
   if (!src || selected.length === 0) return EMPTY_OUTLINE_SHAPES;
   const want = new Set(selected);
-  const models: number[] = [];
+  const byShape: Record<MeshShapeId, number[]> = { cube: [], sphere: [], plane: [] };
   for (const scene of [src.scene, src.runtime]) {
     const meshes = findByPrimary(scene, 'mesh');
     if (meshes.length === 0) continue;
@@ -95,7 +104,7 @@ export function selectionOutlineShapes(
       if (!want.has(entity.id) || !componentEnabled(data)) continue;
       world ??= worldMatrices(scene);
       const w = world.get(entity.id);
-      if (w) models.push(...w);
+      if (w) byShape[meshShapeOf(data.kind)].push(...w);
     }
   }
   const sdf = new Set<SdfObjectInput>();
@@ -106,11 +115,19 @@ export function selectionOutlineShapes(
         if (want.has(id)) sdf.add(sdfList[k]!);
       });
   }
+  const models: number[] = [];
+  const ranges: MeshShapeRange[] = [];
+  for (const shape of MESH_SHAPE_IDS) {
+    const m = byShape[shape];
+    if (m.length === 0) continue;
+    ranges.push({ shape, first: models.length / 16, count: m.length / 16 });
+    for (const x of m) models.push(x);
+  }
   if (models.length === 0 && sdf.size === 0) return EMPTY_OUTLINE_SHAPES;
-  return { models: new Float32Array(models), meshes: models.length / 16, sdf };
+  return { models: new Float32Array(models), meshes: models.length / 16, ranges, sdf };
 }
 
-/** The mask: the unit cube (-0.5..0.5) per selected mesh, depth only. */
+/** The mask: each selected mesh's shape, depth only. */
 export const OUTLINE_MASK_WGSL = /* wgsl */ `
 ${CAMERA_WGSL}
 @group(0) @binding(0) var<uniform> cam: Camera;
@@ -192,9 +209,9 @@ const BLEND: GPUBlendState = {
 /** GPU state of the outline on one device (owned by the helper pass). */
 export type OutlineGpu = {
   device: GPUDevice;
-  cube: GPUBuffer;
+  verts: GPUBuffer;
   models: GPUBuffer | null;
-  meshes: number;
+  ranges: readonly MeshShapeRange[];
   params: GPUBuffer;
   mask: GPUTexture | null;
   maskPipeline: GPURenderPipeline | null;
@@ -203,13 +220,13 @@ export type OutlineGpu = {
 };
 
 export function createOutlineGpu(device: GPUDevice): OutlineGpu {
-  const verts = sdfProxyCubeVertices();
-  const cube = device.createBuffer({
-    label: 'selection outline cube',
-    size: verts.byteLength,
+  const table = meshShapeVertices();
+  const verts = device.createBuffer({
+    label: 'selection outline shapes',
+    size: table.byteLength,
     usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
   });
-  device.queue.writeBuffer(cube, 0, verts);
+  device.queue.writeBuffer(verts, 0, table);
   const params = device.createBuffer({
     label: 'selection outline params',
     size: 32,
@@ -217,9 +234,9 @@ export function createOutlineGpu(device: GPUDevice): OutlineGpu {
   });
   return {
     device,
-    cube,
+    verts,
     models: null,
-    meshes: 0,
+    ranges: [],
     params,
     mask: null,
     maskPipeline: null,
@@ -229,7 +246,7 @@ export function createOutlineGpu(device: GPUDevice): OutlineGpu {
 }
 
 export function destroyOutlineGpu(g: OutlineGpu | null): void {
-  g?.cube.destroy();
+  g?.verts.destroy();
   g?.models?.destroy();
   g?.params.destroy();
   g?.mask?.destroy();
@@ -241,7 +258,7 @@ export function prepareOutlineGpu(
   shapes: SelectionOutlineShapes,
   pxPerCss: number,
 ): void {
-  g.meshes = shapes.meshes;
+  g.ranges = shapes.ranges;
   if (shapes.meshes > 0) {
     if (!g.models || g.models.size < shapes.models.byteLength) {
       g.models?.destroy();
@@ -271,7 +288,10 @@ function maskPipelineOf(g: OutlineGpu): GPURenderPipeline {
       module: mod,
       entryPoint: 'vs',
       buffers: [
-        { arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] },
+        {
+          arrayStride: MESH_VERTEX_BYTES,
+          attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }],
+        },
         {
           arrayStride: 64,
           stepMode: 'instance',
@@ -339,7 +359,7 @@ export function encodeOutlineGpu(
       depthStoreOp: 'store',
     },
   });
-  if (g.meshes > 0 && g.models) {
+  if (g.ranges.length > 0 && g.models) {
     const p = maskPipelineOf(g);
     if (!g.camBind || g.camBind.buf !== o.camera)
       g.camBind = {
@@ -352,9 +372,9 @@ export function encodeOutlineGpu(
       };
     rp.setPipeline(p);
     rp.setBindGroup(0, g.camBind.group);
-    rp.setVertexBuffer(0, g.cube);
+    rp.setVertexBuffer(0, g.verts);
     rp.setVertexBuffer(1, g.models);
-    rp.draw(SDF_PROXY_VERTEX_COUNT, g.meshes);
+    drawMeshShapes(rp, g.ranges);
   }
   o.drawSdf(rp);
   rp.end();

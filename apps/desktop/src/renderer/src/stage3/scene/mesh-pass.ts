@@ -1,7 +1,8 @@
 /**
- * Scene mesh pass (SC02 instancing, T414 G-buffer): draws every `mesh` entity (primitive `cube`)
- * of the scene the output window renders (the scene mirror, SC01) in ONE instanced draw, slot
- * `opaque`, into the stage-3 views' G-buffer (gpu-pass `gbuffer.ts`: `scene` = emissive,
+ * Scene mesh pass (SC02 instancing, T414 G-buffer): draws every `mesh` entity (kind `cube` /
+ * `sphere` / `plane`, M1a) of the scene the output window renders (the scene mirror, SC01) in one
+ * instanced draw per shape (gpu-pass `mesh-shapes.ts`: one vertex buffer, instances sorted by shape,
+ * `firstInstance`), slot `opaque`, into the stage-3 views' G-buffer (gpu-pass `gbuffer.ts`: `scene` = emissive,
  * albedo + shading id, oct normal + roughness + metallic, velocity) with depth `less` + write.
  * The full-screen deferred lighting (render-graph `standard/lighting.ts`) lights it later, so
  * the colour of a mesh pixel = emissive + lights + ambient. Game view and scene view
@@ -25,13 +26,15 @@
  * Plain data + functions.
  */
 import { CAMERA_WGSL } from '../camera/uniforms';
-import { cubeVertices, CUBE_VERTEX_COUNT, CUBE_VERTEX_FLOATS } from '../background/cube';
 import type { FrameContext, FrameTargets, Pass } from '../pipeline/pass';
 import {
   beginGBufferPass,
   beginShadowPass,
+  drawMeshShapes,
   GBUFFER_WGSL,
   gbufferColorTargets,
+  MESH_VERTEX_BYTES,
+  meshShapeVertices,
   timelineClockOf,
   type ShadowTargets,
 } from '@render-riff/gpu-pass';
@@ -58,7 +61,8 @@ export const MESH_SCENE_FORMAT: GPUTextureFormat = 'rgba16float';
 export const MESH_DEPTH_FORMAT: GPUTextureFormat = 'depth32float';
 
 /**
- * Vertex stage: @location(0) position, (1) normal (per vertex, unit cube -0.5..0.5); (2..5)
+ * Vertex stage: @location(0) position, (1) normal (per vertex, inside -0.5..0.5; the
+ * buffer's uv is not bound yet); (2..5)
  * model matrix columns, (6) linear colour (per instance). Outputs = the `surface` template's
  * varyings (crates/shader-compiler `surface_prelude`): 0 world position, 1 world normal,
  * 2 colour, 3 object position, 4 clip position, 5 clip position with the previous viewProj.
@@ -166,7 +170,7 @@ function meshPipelineDescriptor(
       entryPoint: 'vs',
       buffers: [
         {
-          arrayStride: CUBE_VERTEX_FLOATS * 4,
+          arrayStride: MESH_VERTEX_BYTES,
           attributes: [
             { shaderLocation: 0, offset: 0, format: 'float32x3' },
             { shaderLocation: 1, offset: 12, format: 'float32x3' },
@@ -302,9 +306,9 @@ export function prepareMeshPass(self: MeshPass, ctx: FrameContext): void {
   if (self.device !== device) {
     destroyMeshPass(self);
     self.device = device;
-    const v = cubeVertices();
+    const v = meshShapeVertices();
     self.verts = device.createBuffer({
-      label: 'scene meshes: cube',
+      label: 'scene meshes: shapes',
       size: v.byteLength,
       usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
     });
@@ -393,7 +397,7 @@ export function encodeMeshPass(
   rp.setBindGroup(1, self.frameBind);
   rp.setVertexBuffer(0, self.verts);
   rp.setVertexBuffer(1, self.inst);
-  rp.draw(CUBE_VERTEX_COUNT, n);
+  drawMeshShapes(rp, self.instances.ranges, self.capacity);
   rp.end();
 }
 
@@ -440,7 +444,7 @@ export function drawShadowMeshPass(
   rp.setBindGroup(1, self.frameBind);
   rp.setVertexBuffer(0, self.verts);
   rp.setVertexBuffer(1, self.inst);
-  rp.draw(CUBE_VERTEX_COUNT, n);
+  drawMeshShapes(rp, self.instances.ranges, self.capacity);
   rp.end();
   self.shadowDraws++;
 }

@@ -44,7 +44,7 @@ import {
 import { DEFAULT_SDF_MAP_FILE, isSdfMapFile, type JsonObject } from './types';
 import { vfxOverridesProblem } from './vfx-instances';
 
-/** Default colour of a new cube (sRGB-authored, light grey). */
+/** Default colour of a new mesh of any kind (sRGB-authored, light grey). */
 export const DEFAULT_CUBE_COLOR: [number, number, number] = [0.8, 0.8, 0.8];
 /** T416: a new SDF object's colour (sRGB-authored) and proxy half extents. */
 export const DEFAULT_SDF_COLOR: [number, number, number] = [0.85, 0.55, 0.3];
@@ -126,7 +126,12 @@ export function registerCoreTypes(r: SceneRegistry): void {
     label: 'Mesh',
     icon: 'mesh',
     owner: 'core',
-    kinds: [{ id: 'cube', label: 'Cube', icon: 'cube' }],
+    // M1a: every kind is a shape of gpu-pass `mesh-shapes.ts`, inside the unit cube
+    kinds: [
+      { id: 'cube', label: 'Cube', icon: 'cube' },
+      { id: 'sphere', label: 'Sphere', icon: 'mesh' },
+      { id: 'plane', label: 'Plane', icon: 'mesh' },
+    ],
     defaultData: () => ({ color: [...DEFAULT_CUBE_COLOR] }),
     validate: color3,
   });
@@ -333,6 +338,22 @@ export function registerCoreTypes(r: SceneRegistry): void {
     group: 'Mesh',
     component: 'mesh',
     kind: 'cube',
+  });
+  registerAddPreset(r, {
+    ...core,
+    id: 'sphere',
+    label: 'Sphere',
+    group: 'Mesh',
+    component: 'mesh',
+    kind: 'sphere',
+  });
+  registerAddPreset(r, {
+    ...core,
+    id: 'plane',
+    label: 'Plane',
+    group: 'Mesh',
+    component: 'mesh',
+    kind: 'plane',
   });
   registerAddPreset(r, {
     ...core,

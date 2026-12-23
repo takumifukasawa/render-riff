@@ -3,6 +3,7 @@
  * (ARKit world +Y is up) and turned to face that camera, then fixed in world space. Drawn as an
  * opaque, simply lit mesh before the background so real foreground occludes it (stage3-view.ts).
  */
+import { MESH_VERTEX_FLOATS, meshShapeVertices } from '@render-riff/gpu-pass';
 import { mat4, multiply, transformPoint, type Mat4 } from '../camera/mat4';
 
 export const DEFAULT_CUBE_DISTANCE = 1;
@@ -38,49 +39,18 @@ export function placeCubeInFront(
 export const CUBE_VERTEX_FLOATS = 6;
 export const CUBE_VERTEX_COUNT = 36;
 
-/** Unit cube (-0.5..0.5), 12 counter-clockwise triangles (front face = CCW seen from outside). */
+/**
+ * Unit cube (-0.5..0.5), 12 counter-clockwise triangles (front face = CCW seen from outside): the
+ * cube of the shared shape table (gpu-pass `mesh-shapes.ts`) without its uv.
+ */
 export function cubeVertices(): Float32Array<ArrayBuffer> {
-  const out: number[] = [];
-  // each face: normal, then two in-plane axes u, v with u x v = normal
-  const faces: [number[], number[], number[]][] = [
-    [
-      [1, 0, 0],
-      [0, 0, -1],
-      [0, 1, 0],
-    ],
-    [
-      [-1, 0, 0],
-      [0, 0, 1],
-      [0, 1, 0],
-    ],
-    [
-      [0, 1, 0],
-      [1, 0, 0],
-      [0, 0, -1],
-    ],
-    [
-      [0, -1, 0],
-      [1, 0, 0],
-      [0, 0, 1],
-    ],
-    [
-      [0, 0, 1],
-      [1, 0, 0],
-      [0, 1, 0],
-    ],
-    [
-      [0, 0, -1],
-      [-1, 0, 0],
-      [0, 1, 0],
-    ],
-  ];
-  for (const [n, u, v] of faces) {
-    const corner = (a: number, b: number) =>
-      [0, 1, 2].map((k) => 0.5 * (n[k]! + a * u[k]! + b * v[k]!));
-    const q = [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)];
-    for (const i of [0, 1, 2, 0, 2, 3]) out.push(...q[i]!, ...n);
+  const table = meshShapeVertices();
+  const out = new Float32Array(CUBE_VERTEX_COUNT * CUBE_VERTEX_FLOATS);
+  for (let i = 0; i < CUBE_VERTEX_COUNT; i++) {
+    const at = i * MESH_VERTEX_FLOATS;
+    out.set(table.subarray(at, at + CUBE_VERTEX_FLOATS), i * CUBE_VERTEX_FLOATS);
   }
-  return new Float32Array(out);
+  return out;
 }
 
 /** Uniform: model matrix (64 B; rotation part is orthogonal x uniform scale) + colour (16 B). */

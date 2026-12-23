@@ -106,6 +106,37 @@ describe('gizmo on the scene document (SC04)', () => {
     expect(gizmoTargetOf(sc, worlds, 's', 'world')!.box).toBe(true);
   });
 
+  it('M1a: a low object on a floor plane is picked, the floor beside it; a sphere by its shape', () => {
+    const mesh = (id: string, kind: string, t: V3, s: V3): Entity =>
+      withRole(
+        { ...cubeEntity(id, id, null), transform: { t, r: rot(), s } },
+        roleSpec('mesh', kind, { color: [1, 1, 1] }),
+      );
+    const store = createEditorScene(
+      'main',
+      scene(
+        mesh('floor', 'plane', [0, 0, 0], [10, 10, 10]),
+        mesh('low', 'cube', [0, 0.05, 0], [1, 0.1, 1]),
+        mesh('ball', 'sphere', [3, 0.5, 0], [1, 1, 1]),
+      ),
+    );
+    const { scene: sc, runtime } = store.doc;
+    const worlds = sceneWorlds(sc, runtime);
+    const items = pickablesOf(sc, runtime, worlds);
+    const slanted = (x: number): Ray => ({ o: [x, 3, 4], d: [0, -0.6, -0.8] }); // meets y = 0 at z 0
+    for (const ray of [down, slanted]) {
+      expect(pickEntity(ray(0.2, 0), items)?.id).toBe('low');
+      expect(pickEntity(ray(-2, 0), items)?.id).toBe('floor');
+      expect(pickEntity(ray(3, 0), items)?.id).toBe('ball');
+    }
+    // the corner of the ball's box is not the ball
+    expect(pickEntity(down(3.45, 0.45), items)?.id).toBe('floor');
+    // from below too (the plane is drawn from both sides); beside it nothing
+    expect(pickEntity({ o: [-2, -5, 0], d: [0, 1, 0] }, items)?.id).toBe('floor');
+    expect(pickEntity(down(6, 0), items)).toBeNull();
+    expect(gizmoTargetOf(sc, worlds, 'floor', 'world')!.box).toBe(true);
+  });
+
   it('X drag of a child under a rotated, scaled parent: world x moves, local t written; one undo step', () => {
     const { store } = setup();
     const worlds = sceneWorlds(store.doc.scene, store.doc.runtime);

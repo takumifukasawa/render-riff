@@ -71,7 +71,7 @@ describe('registry (A401, V604: one registry kind)', () => {
       'point',
       'spot',
     ]);
-    expect(r.components.get('mesh')!.kinds.map((s) => s.id)).toEqual(['cube']);
+    expect(r.components.get('mesh')!.kinds.map((s) => s.id)).toEqual(['cube', 'sphere', 'plane']);
     for (const a of r.components.values()) expect(a.owner).toBe('core');
     // the Empty is no type; the iPhone extension is not core
     expect(r.components.has('empty')).toBe(false);
@@ -227,6 +227,34 @@ describe('registry (A401, V604: one registry kind)', () => {
       roleSpec('light', 'directional', { ...roleDataOf(tuned), enabled: false }),
     );
     expect(switchedKindData(r, off, 'point')['enabled']).toBe(false);
+  });
+
+  it('M1a: switching a mesh shape keeps its colour, enabled and every optional key', () => {
+    const r = sceneRegistry;
+    const data = {
+      color: [1, 0, 0],
+      enabled: false,
+      material: 'stripes', // no kind has a default for it: it belongs to the mesh
+      params: { roughness: 0.2 },
+    };
+    const e = ent('m', roleSpec('mesh', 'cube', data));
+    const sphere = switchedKindData(r, e, 'sphere');
+    expect(sphere).toEqual({ kind: 'sphere', ...data });
+    expect(sphere['params']).not.toBe(roleDataOf(e)['params']); // a copy
+    expect(switchedKindData(r, withRole(e, roleSpec('mesh', undefined, sphere)), 'plane')).toEqual({
+      kind: 'plane',
+      ...data,
+    });
+    const res = applySceneOp(scene(e), { op: 'set', id: 'm', path: rolePathOf(e), value: sphere });
+    expect(validateScene(res.scene).ok).toBe(true);
+    // a light's key another kind has a default for is still dropped
+    const sun = defaultScene().entities.find((x) => x.id === 'sun')!;
+    const odd = withRole(
+      sun,
+      roleSpec('light', 'directional', { ...roleDataOf(sun), innerAngle: 0.1 }),
+    );
+    expect(switchedKindData(r, odd, 'point')).not.toHaveProperty('innerAngle');
+    expect(switchedKindData(r, odd, 'point')).not.toHaveProperty('castShadows');
   });
 
   it('V604: a write of the kind alone is refused (op); the whole data or item is the switch', () => {

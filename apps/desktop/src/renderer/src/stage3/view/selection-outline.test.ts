@@ -75,6 +75,29 @@ describe('selection outline shapes (SV02e)', () => {
     expect(s.meshes).toBe(2);
   });
 
+  it('M1a: the matrices are sorted by shape (the mask draws each selected shape as itself)', () => {
+    const mesh = (id: string, kind: string, x: number) =>
+      base(id, roleSpec('mesh', kind, { color: [1, 0, 1] }) as RoleSpec, {
+        transform: { t: [x, 0, 0], r: rot(), s: [1, 1, 1] },
+      });
+    const src = {
+      scene: scene([mesh('p', 'plane', 1), mesh('s', 'sphere', 2), mesh('c', 'cube', 3)]),
+      runtime: scene([mesh('s2', 'sphere', 4)]),
+      revision: 1,
+    };
+    const s = selectionOutlineShapes(src, ['p', 's', 'c', 's2'], []);
+    expect(s.meshes).toBe(4);
+    expect(s.ranges).toEqual([
+      { shape: 'cube', first: 0, count: 1 },
+      { shape: 'sphere', first: 1, count: 2 },
+      { shape: 'plane', first: 3, count: 1 },
+    ]);
+    expect([0, 1, 2, 3].map((i) => s.models[i * 16 + 12])).toEqual([3, 2, 4, 1]);
+    expect(selectionOutlineShapes(src, ['p'], []).ranges).toEqual([
+      { shape: 'plane', first: 0, count: 1 },
+    ]);
+  });
+
   it('selected SDF objects are picked by their record (the SDF pass list order)', () => {
     const o = createSdfObjects();
     syncSdfObjects(o, SRC);
@@ -161,7 +184,7 @@ function run(selected: string[], meshes: number) {
   const g = fakeGpu();
   const sdfDraws: number[] = [];
   const outline: HelperOutlineSource = {
-    shapes: () => ({ models: new Float32Array(16 * meshes), meshes, sdf: new Set() }),
+    shapes: () => ({ models: new Float32Array(16 * meshes), meshes, ranges: [], sdf: new Set() }),
     drawSdf: () => {
       sdfDraws.push(1);
       return 0;

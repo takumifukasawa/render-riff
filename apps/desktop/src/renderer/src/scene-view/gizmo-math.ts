@@ -17,7 +17,8 @@
  *   later ray (+ Cmd snapping: absolute grid in world axes, relative increments in local axes).
  * - `localPosition`: a world position -> the entity's local `transform.t` (inverse parent world).
  * - Picking: `pickEntity` = nearest hit of the ray against each entity's bounds (the unit cube
- *   -0.5..0.5 x its world matrix; slab test in the entity's local space).
+ *   -0.5..0.5 x its world matrix, or the sphere of radius 0.5 in it; tested in the entity's local
+ *   space).
  *
  * Plain data + functions.
  */
@@ -494,7 +495,8 @@ export function localPosition(parentWorld: M4 | null, world: V3): V3 | null {
 
 // --- picking ------------------------------------------------------------------------------------
 
-export type Pickable = { id: string; world: M4 };
+/** `round`: the unit cube's inscribed sphere instead of the cube (a sphere mesh, M1a). */
+export type Pickable = { id: string; world: M4; round?: boolean };
 
 /** Ray parameter (world units) where the ray enters the unit cube x `world`, or null. */
 export function rayBoxT(ray: Ray, world: M4): number | null {
@@ -524,11 +526,27 @@ export function rayBoxT(ray: Ray, world: M4): number | null {
   return t0;
 }
 
+/** Ray parameter (world units) where the ray enters the sphere of radius 0.5 x `world`, or null. */
+export function raySphereT(ray: Ray, world: M4): number | null {
+  const inv = inv4(world);
+  if (!inv) return null;
+  // local space, d not renormalised (as rayBoxT): |o + t d| = 0.5
+  const o = xform4(inv, ray.o[0], ray.o[1], ray.o[2], 1);
+  const d = xform4(inv, ray.d[0], ray.d[1], ray.d[2], 0);
+  const a = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+  const b = o[0] * d[0] + o[1] * d[1] + o[2] * d[2];
+  const c = o[0] * o[0] + o[1] * o[1] + o[2] * o[2] - 0.25;
+  if (c <= 0) return 0; // starts inside
+  const disc = b * b - a * c;
+  if (a <= 0 || b >= 0 || disc < 0) return null;
+  return (-b - Math.sqrt(disc)) / a;
+}
+
 /** The nearest entity the ray hits (null: none). */
 export function pickEntity(ray: Ray, items: readonly Pickable[]): { id: string; t: number } | null {
   let best: { id: string; t: number } | null = null;
   for (const it of items) {
-    const t = rayBoxT(ray, it.world);
+    const t = it.round ? raySphereT(ray, it.world) : rayBoxT(ray, it.world);
     if (t !== null && (!best || t < best.t)) best = { id: it.id, t };
   }
   return best;

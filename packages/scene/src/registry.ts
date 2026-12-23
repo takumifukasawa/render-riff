@@ -371,7 +371,9 @@ function kindedData(
  * The primary's data after switching to kind `kind` (inspector: one `set ['components', <id>,
  * 'data']` op, the entity id / transform / other components stay): the new kind's default data,
  * with the values of the keys both defaults have taken from the current data (Directional ->
- * Point keeps colour and intensity, drops `castShadows`; back again it is the default `true`).
+ * Point keeps colour and intensity, drops `castShadows`; back again it is the default `true`). A key
+ * that no kind of the type has a default for (an optional one) belongs to the type and is kept (M1a:
+ * a mesh's shape change loses nothing).
  * The kind is never written alone (decision 0024 A "Kinds").
  */
 export function switchedKindData(r: SceneRegistry, e: Entity, kind: string): JsonObject {
@@ -383,9 +385,13 @@ export function switchedKindData(r: SceneRegistry, e: Entity, kind: string): Jso
   const to = componentDefaultData(r, type, kind);
   const current = e.components.find((c) => c.id === role.id)?.data ?? {};
   const data: JsonObject = { ...to };
-  for (const k of Object.keys(to))
-    if (k !== KIND_KEY && k in from && k in current)
+  const kindKeys = new Set(
+    r.components.get(type)!.kinds.flatMap((k) => Object.keys(componentDefaultData(r, type, k.id))),
+  );
+  for (const k of Object.keys(current)) {
+    if (k === KIND_KEY) continue;
+    if (k === ENABLED_KEY || !kindKeys.has(k) || (k in from && k in to))
       data[k] = JSON.parse(JSON.stringify(current[k])) as unknown;
-  if (ENABLED_KEY in current) data[ENABLED_KEY] = current[ENABLED_KEY];
+  }
   return data;
 }

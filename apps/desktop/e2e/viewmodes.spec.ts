@@ -349,6 +349,22 @@ test('V402: View Mode + Show Flags change the scene view only', async () => {
     expect(await nearestWire(face, MESH_WIRE, 40)).toBeLessThan(0.05);
     // the SDF proxy box (0.8 wide: a corner of the box at y = 1.6)
     expect(await nearestWire([0.4, 1.6, 0.4], SDF_WIRE, 40)).toBeLessThan(0.05);
+    // M1a: as a sphere the same entity has a sphere's wire: nothing at the cube's corner, a vertex
+    // at the pole
+    const cubeCorner: Vec3 = [0.4, 0.4, 0.4];
+    const pole: Vec3 = [0, 0.4, 0];
+    expect(await nearestWire(cubeCorner, MESH_WIRE, 4)).toBeLessThan(0.05);
+    const setShape = async (kind: string) => {
+      await apply(editor, [
+        { op: 'set', id: 'vm-cube', path: rolePathOf('mesh'), value: { kind, color: CUBE_COLOR } },
+      ]);
+      await page.waitForTimeout(400);
+    };
+    await setShape('sphere');
+    await expect.poll(() => nearestWire(cubeCorner, MESH_WIRE, 4)).toBeGreaterThan(0.2);
+    expect(await nearestWire(pole, MESH_WIRE, 4)).toBeLessThan(0.05);
+    await setShape('cube');
+    await expect.poll(() => nearestWire(cubeCorner, MESH_WIRE, 4)).toBeLessThan(0.05);
     await gameSame('wireframe');
 
     // --- Show Flags --------------------------------------------------------------------------------------

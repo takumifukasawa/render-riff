@@ -240,6 +240,67 @@ test('T415 A4: directional shadow mask vs the CPU mask (IoU >= 0.9), castShadows
     ]);
     await expect.poll(async () => (await hook()).lightIndex).toBe(0);
 
+    // --- M1a: a sphere over a floor plane: the shadow on the plane is the sphere's ----------------
+    const reshape = (e: Entity, kind: string, transform: Entity['transform']): Entity => ({
+      ...e,
+      transform,
+      components: e.components.map((c) => ({ ...c, data: { ...c.data, kind } })),
+    });
+    await apply(editor, [
+      { op: 'remove', id: cubeE.id },
+      { op: 'remove', id: groundE.id },
+      {
+        op: 'add',
+        entities: [
+          reshape(cubeE, 'sphere', cubeE.transform),
+          reshape(groundE, 'plane', {
+            t: [centre[0], groundTop, centre[2]],
+            r: rot(),
+            s: [8, 8, 8],
+          }),
+        ],
+      },
+    ]);
+    await expect
+      .poll(
+        async () => (await page.evaluate(() => window.__renderRiffStage3!.meshBounds()))?.min[1],
+      )
+      .toBeCloseTo(groundTop, 4); // the flat plane is the lowest caster
+    await settle();
+    const lit2 = await read('scene');
+    const depth2 = await read('depth');
+    await setShadow({ enabled: false });
+    await expect.poll(async () => (await hook()).active).toBe(false);
+    await settle();
+    const unshadowed2 = await read('scene');
+    await setShadow({ enabled: true });
+    await expect.poll(async () => (await hook()).active).toBe(true);
+    valid.fill(0);
+    cpu.fill(0);
+    let floorPx = 0;
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        const d = depth2.data[i * depth2.channels]!;
+        if (!(d < 1)) continue;
+        const ndcX = ((x0 + x + 0.5) / size.width) * 2 - 1;
+        const ndcY = 1 - ((y0 + y + 0.5) / size.height) * 2;
+        const world = transformPoint4(inv, [ndcX, ndcY, d]);
+        if (Math.abs(world[1] - groundTop) > 0.01) continue; // the floor only
+        valid[i] = 1;
+        floorPx++;
+        // distance of the ray towards the light from the sphere's centre
+        const c = add(centre, world, -1);
+        const t = c[0] * toLight[0] + c[1] * toLight[1] + c[2] * toLight[2];
+        cpu[i] = t > 0 && Math.hypot(...add(c, toLight, -t)) < CUBE / 2 ? 1 : 0;
+      }
+    const ballGpu = new Uint8Array(n);
+    maskAgainst(lit2, unshadowed2, ballGpu);
+    const ball = shadowMaskIoU(ballGpu, cpu, W, H, 2, valid);
+    console.log(`[m1a] sphere on plane IoU ${ball.iou.toFixed(4)} (floor ${floorPx} px)`);
+    expect(cpu.reduce((a, b) => a + b, 0)).toBeGreaterThan(300);
+    expect(ball.iou).toBeGreaterThanOrEqual(0.9);
+
     // --- inspector: the generated Shadow section + the Light section's Cast shadows ---------------
     await toLayout(editor, 'production');
     await openSettings(editor);
