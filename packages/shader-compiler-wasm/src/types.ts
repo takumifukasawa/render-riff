@@ -36,6 +36,8 @@ export interface Diagnostic {
   stage: Stage;
   message: string;
   location: Location | null;
+  /** 1-based line in the user's file (material files and VFX modules; absent otherwise). */
+  line?: number | null;
 }
 
 export interface Fragment {
@@ -53,6 +55,8 @@ export interface CompileResult {
   /** Empty when the template itself could not be assembled (stage `template`). */
   assembledGlsl: string;
   fragments: Fragment[];
+  /** `fragmentMaterial` only: the declaration, once it parsed (even if the GLSL then failed). */
+  material?: MaterialDeclaration;
 }
 
 export interface CompileOptions {
@@ -66,6 +70,11 @@ export interface CompileOptions {
    * stage-3 lane `'vfxUpdate'` template: lane code is custom modules, `compileVfxModule`.)
    */
   template?: TemplateKind;
+  /**
+   * `fragmentMaterial` only: the `fragmentId` of the file in locations (`material.<name>`;
+   * default `'material'`).
+   */
+  fragmentId?: string;
 }
 
 /**
@@ -75,9 +84,17 @@ export interface CompileOptions {
  * fragment entry `main` whose `Frame` block is in group `surfaceFrameGroup`.
  * `fragmentSdf` (T416): `float map(vec3 p)` of an SDF object (fragment id `map`, optional
  * `surface()`): the object-space march writing the G-buffer + frag depth, groups `sdf*Group`.
+ * `fragmentMaterial` (M2a): a material file, `rr-material` declaration (optional) + `surface()`
+ * with the declared params as arguments; reads the instance's `MeshMaterial` (`material*`).
  */
 export type TemplateKind =
-  'particle' | 'fieldUpdate' | 'fragmentGrade' | 'fragmentFull' | 'fragmentSurface' | 'fragmentSdf';
+  | 'particle'
+  | 'fieldUpdate'
+  | 'fragmentGrade'
+  | 'fragmentFull'
+  | 'fragmentSurface'
+  | 'fragmentSdf'
+  | 'fragmentMaterial';
 
 export interface LayoutField {
   name: string;
@@ -155,6 +172,18 @@ export interface FragmentTemplateLayout {
   sdfSamplerBinding: number;
   sdfObjectSize: number;
   sdfMaxSteps: number;
+  /**
+   * M2a: the material template: groups 0 / 1 as the `surface` slot, `materialGroup` /
+   * `materialBinding` = read-only storage array of `material` records, indexed by the flat u32 at
+   * `materialInstanceLocation`. `materialParamFloats` = the budget of the declared params (the
+   * record's `user`), `materialReserved` = names a param may not have (the built-in values).
+   */
+  materialGroup: number;
+  materialBinding: number;
+  materialInstanceLocation: number;
+  material: StructLayout;
+  materialParamFloats: number;
+  materialReserved: string[];
   bindGroup: number;
   /** std140 `Frame` uniform (see `frame`). */
   frameBinding: number;
@@ -198,6 +227,8 @@ export interface ShaderCompiler {
    * declaration comment + GLSL) to WGSL functions for a lane kernel. Errors are diagnostics.
    */
   compileVfxModule(id: string, src: string): VfxModuleResult;
+  /** M2a: parse only the declaration of a material file (no GLSL compile). */
+  parseMaterial(src: string): MaterialResult;
 }
 
 export type VfxValueType = 'float' | 'vec2' | 'vec3' | 'vec4' | 'int' | 'bool';
@@ -212,6 +243,28 @@ export interface VfxModuleParam {
   max: number | null;
   unit: string | null;
   doc: string;
+}
+
+/**
+ * A declared param of a material file: floats `offset .. offset + size` of the instance's 16 user
+ * floats (`MeshMaterial.user`, tightly packed; `int` / `bool` are stored as floats, `bool` 0 / 1).
+ */
+export interface MaterialParam extends VfxModuleParam {
+  offset: number;
+  size: number;
+}
+
+/** The `rr-material` declaration (`{ doc: null, params: [] }` for a file without one). */
+export interface MaterialDeclaration {
+  doc: string | null;
+  /** In declaration order (= the argument order of `surface()`). */
+  params: MaterialParam[];
+}
+
+/** Result of `parseMaterial`; `declaration` is `null` iff there are diagnostics. */
+export interface MaterialResult {
+  declaration: MaterialDeclaration | null;
+  diagnostics: Diagnostic[];
 }
 
 /** The module file's `rr-module` declaration. */

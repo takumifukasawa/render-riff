@@ -170,6 +170,92 @@ describe('shader-compiler WASM', () => {
     expect(l.slotForbidden).toContain('texture');
   });
 
+  it('M2a: compiles a material file and returns its declaration, packing and file lines', () => {
+    const src = `/* rr-material
+{"doc": "Stripes 縞.",
+ "params": {
+  "width": {"type": "float", "default": 0.1, "unit": "m", "doc": "Width.", "min": 0.001},
+  "tint": {"type": "vec3", "default": [1, 0.5, 0], "doc": "Tint."},
+  "flip": {"type": "bool", "default": true, "doc": "Flip."}
+ }}
+*/
+Surface surface(Surface s, float width, vec3 tint, bool flip) {
+    s.albedo *= flip ? tint * width : tint;
+    return s;
+}
+`;
+    const options = { template: 'fragmentMaterial', fragmentId: 'material.stripes' } as const;
+    const r = sc.compile(src, options);
+    expect(r.diagnostics).toEqual([]);
+    expect(sc.validateWgsl(r.wgsl!).ok).toBe(true);
+    expect(r.material).toEqual({
+      doc: 'Stripes 縞.',
+      params: [
+        {
+          name: 'width',
+          type: 'float',
+          default: [0.1],
+          min: 0.001,
+          max: null,
+          unit: 'm',
+          doc: 'Width.',
+          offset: 0,
+          size: 1,
+        },
+        {
+          name: 'tint',
+          type: 'vec3',
+          default: [1, 0.5, 0],
+          min: null,
+          max: null,
+          unit: null,
+          doc: 'Tint.',
+          offset: 1,
+          size: 3,
+        },
+        {
+          name: 'flip',
+          type: 'bool',
+          default: [1],
+          min: null,
+          max: null,
+          unit: null,
+          doc: 'Flip.',
+          offset: 4,
+          size: 1,
+        },
+      ],
+    });
+    expect(sc.parseMaterial(src)).toEqual({ declaration: r.material, diagnostics: [] });
+
+    // a GLSL error: the file's line and id, the declaration still there
+    const bad = sc.compile(src.replace('return s;', 'return nope;'), options);
+    expect(bad.ok).toBe(false);
+    expect(bad.diagnostics[0]).toMatchObject({
+      line: 11,
+      location: { fragmentId: 'material.stripes' },
+    });
+    expect(bad.material).toEqual(r.material);
+
+    const reserved = src.replace('"tint"', '"color"');
+    const p = sc.parseMaterial(reserved);
+    expect(p.declaration).toBeNull();
+    expect(p.diagnostics[0]).toMatchObject({ stage: 'template', line: 5 });
+    expect(sc.compile(reserved, options).material).toBeUndefined();
+
+    const l = sc.fragmentTemplateLayout();
+    expect([l.materialGroup, l.materialBinding, l.materialInstanceLocation]).toEqual([2, 0, 6]);
+    expect(l.material.size).toBe(112);
+    expect(l.material.fields.map((f) => [f.name, f.offset])).toEqual([
+      ['color', 0],
+      ['emissive', 16],
+      ['rm', 32],
+      ['user', 48],
+    ]);
+    expect(l.materialParamFloats).toBe(16);
+    expect(l.materialReserved).toEqual(['color', 'roughness', 'metallic', 'emissive']);
+  });
+
   it('rejects std140 float / vec2 arrays in a user uniform block with the fragment line', () => {
     const src =
       'layout(std140, set = 1, binding = 0) uniform U {\n    float w[4];\n};\nvoid main() { outColor = vec4(w[1]); }\n';

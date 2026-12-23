@@ -556,8 +556,10 @@ fn parse_declaration(src: &str) -> Result<Declaration, Vec<FileError>> {
             errs.push(ferr(format!("unknown key `{key}` in the declaration (expected doc, reads, writes, params, user)"), r.clone()));
         }
     }
-    let mut d = Declaration::default();
-    d.doc = parse_doc(get("doc"), &mut errs);
+    let mut d = Declaration {
+        doc: parse_doc(get("doc"), &mut errs),
+        ..Declaration::default()
+    };
     if let Some(u) = get("user") {
         d.user = parse_user(u, &mut errs);
     }
