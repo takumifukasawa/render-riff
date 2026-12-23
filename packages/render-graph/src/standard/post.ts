@@ -6,10 +6,12 @@
  * Resources (per view): `bloom` + `bloomCombine` (rgba16float, half size, BLOOM_MAX_LEVELS mips),
  * `tonemapped` + `gradeBuiltin` + `graded` (rgba16float, render size, display-linear). The two
  * full-pass placements (T409) read and write `scene` / `tonemapped`; the grade stage is the
- * built-in operations then the user `grade()` slot (grade.ts).
+ * built-in operations then the user `grade()` slot (grade.ts). User post passes go between these
+ * passes at `POST_POINTS` (user-post.ts); `post.scratch` is theirs.
  */
 import type { RenderGraph } from '../graph';
 import { declareResource, addGraphPass } from '../graph';
+import type { TextureUsageName } from '../resources';
 import { bloomTextures, createBloomPass } from './bloom';
 import { DEFAULT_FULL_PASS_SETTINGS, createFullPass } from './full-pass';
 import type { FrameInputs } from './fragment-contract';
@@ -28,6 +30,8 @@ export interface PostNames {
   /** Output of the built-in grade operations (input of the user `grade()` slot). */
   gradeBuiltin: string;
   graded: string;
+  /** The user post passes draw here, then copy to their target (user-post.ts). */
+  scratch: string;
 }
 
 export const POST_NAMES: PostNames = {
@@ -36,7 +40,11 @@ export const POST_NAMES: PostNames = {
   tonemapped: 'tonemapped',
   gradeBuiltin: 'gradeBuiltin',
   graded: 'graded',
+  scratch: 'post.scratch',
 };
+
+/** Usage of the textures a user post pass copies its result into (`source` of `declarePost` too). */
+export const POST_TARGET_USAGE: readonly TextureUsageName[] = ['render', 'sampled', 'copy-dst'];
 
 /** What the host edits live: the two user pipelines, the LUT and the shader inputs. */
 export interface PostUser {
@@ -77,9 +85,11 @@ export function declarePost<V>(
 ): PostNames {
   for (const d of bloomTextures({ levels: names.bloom, combine: names.bloomCombine }))
     declareResource(g, d);
-  declareResource(g, { kind: 'texture', name: names.tonemapped, format: 'rgba16float' });
+  for (const name of [names.tonemapped, names.graded])
+    declareResource(g, { kind: 'texture', name, format: 'rgba16float', usage: POST_TARGET_USAGE });
   declareResource(g, { kind: 'texture', name: names.gradeBuiltin, format: 'rgba16float' });
-  declareResource(g, { kind: 'texture', name: names.graded, format: 'rgba16float' });
+  // allocated only in views that run a user post pass
+  declareResource(g, { kind: 'texture', name: names.scratch, format: 'rgba16float' });
   const full = () => settings.fullPass?.() ?? DEFAULT_FULL_PASS_SETTINGS;
   addGraphPass(
     g,
