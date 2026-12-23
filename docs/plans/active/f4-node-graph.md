@@ -159,6 +159,8 @@ spike の片付け:
 
 マテリアル（G4a / G4b）の計画は [f4-materials.md](f4-materials.md)（2026-12-23〜）。
 
+マテリアル（G4a / G4b）の計画は [f4-materials.md](f4-materials.md)（2026-12-23〜）。
+
 VFX スライスが終わってから受け入れ条件とタスクを書く。
 
 | id | 内容 | VFX スライスから使うもの |

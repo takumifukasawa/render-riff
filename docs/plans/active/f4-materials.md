@@ -1,0 +1,156 @@
+# F4 マテリアル（G4a / G4b）の計画
+
+状態: 確定（2026-12-24、r2 + ユーザーの回答）。M1a から実装する。
+元になる決定: [0043](../../decisions/0043-f4-effect-stacks.md) #10、[f4-node-graph.md](f4-node-graph.md) の P8。
+
+## 目的
+
+コードを書かずに質感の違うメッシュを並べられ、必要なら GLSL で独自の質感を書ける。値はファイル、AI API、Inspector、timeline のどれからでも変えられる。
+
+## ユーザーの了承済み（2026-12-23）
+
+1. GLSL が param を宣言し、`.material.json` が値を持ち、entity が上書きする。
+2. color / roughness / metallic / emissive を持つ組み込みのマテリアルを 1 つ用意する。
+3. `scene.surface`（全メッシュ共通のスロット）はマテリアル 1 つに移行して廃止する。
+4. 最初はメッシュだけ。SDF は次、VFX の Voxels は後。
+5. sphere / plane を同じ slice に入れる。glTF は別の slice。
+
+対象外: 透明、頂点の変形、glTF、ノードのキャンバス。テクスチャは M4。
+
+## 現状（2026-12-23 にコードで確認）
+
+- `mesh` の data は `color` だけ、kind は `cube` だけ（`packages/scene/src/core.ts:125`）。
+- 描画は pipeline 1 つ、instanced draw 1 回。instance は 80 B（行列 + 線形の色）で、scene の revision が変わると全部詰め直す（`apps/desktop/src/renderer/src/stage3/scene/mesh-pass.ts`、`mesh-instances.ts`）。
+- 影は同じ頂点を深度だけで描く（`mesh-pass.ts` の `drawShadowMeshPass`）。影の範囲は単位立方体の箱から求める（`mesh-instances.ts` の `meshInstanceBounds`）。
+- cube の形に依存する所はほかに: 選択の縁取り（`stage3/view/selection-outline.ts` の `OUTLINE_MASK_WGSL`）、ワイヤ表示（`stage3/view/mode-pass.ts` の `cubeWireIndices`、36 頂点が前提。SDF の proxy の箱も同じ instance の並びを使う）、picking と選択の箱（`scene-view/gizmo-target.ts` の `boundsOf`、`gizmo-math.ts` の `rayBoxT` / `boxCorners`）、影の e2e の CPU 参照（`shadow-fit.ts` の `shadowedByBoxes`）。
+- cube の頂点の表は既に 3 つある: `stage3/background/cube.ts`、`packages/vfx/src/mesh.ts` の `MESHES`、`sdf.ts` の `sdfProxyCubeVertices`。
+- kind の切り替え（`packages/scene/src/registry.ts` の `switchedKindData`）は、両方の kind の default に有るキーだけを残す。省略可のキーは消える。
+- `surface()` のテンプレートは `crates/shader-compiler/src/fragment_template.rs` の `surface_prelude`。既定は roughness 0.5 / metallic 0 / emissive 0。`rrParam(i)` は 16 個の枠があるが、メッシュでは空を渡している（`prepareMeshPass` の `params: []`）。
+- SDF は map ファイルの中の `surface()` を raymarch の fragment に組み込む（同ファイルの SDF テンプレート）。object ごとの record は storage buffer（`packages/render-graph/src/standard/sdf.ts`）。
+- 1 ファイル = 1 スロットの非同期の作成、差し替え、失敗の分離、device lost の後の再試行、ファイル数の上限は `apps/desktop/src/renderer/src/host/sdf-maps.ts` に既にある。
+- script / timeline の書き込みは override patch を通る（`packages/scene/src/override.ts`）。authored に無いキーは、最上位なら数値 / 真偽 / 文字列 / 数値配列を書ける。入れ子は親が authored に無いと拒まれるので、`params` の無いメッシュの `params.roughness` は今は書けない。VFX の `params` / `throttle` への書き込みは live param に誘導して拒む（`vfxOverrideWriteProblem`）。
+- timeline の tuple の curve は要素数を authored の配列長から取る（`packages/timeline/src/bind.ts`）。authored に無いと 1 になる。
+- web player のファイルの一覧は `apps/desktop/src/shared/export/manifest.ts` がシーンの component から集める。`shaders.json` は出力が実際に送ったコンパイル要求から作る（f6-export.md の F6-3）。
+
+## 設計
+
+### D1 ファイル
+
+`materials/<name>.material.json`（id = ファイル名）:
+
+```json
+{
+  "version": 1,
+  "id": "stripes",
+  "shader": "stripes.glsl",
+  "values": {"color": [1, 0.4, 0.1], "roughness": 0.2, "metallic": 0, "emissive": [0, 0, 0], "width": 0.1}
+}
+```
+
+`shader` は省略できる（省略 = 組み込みの質感だけ）。1 つの GLSL を複数のマテリアルから使える。`values` に無い param は宣言の既定値になる。
+
+`materials/<name>.glsl`:
+
+```glsl
+/* rr-material
+{"doc": "World-space stripes.",
+ "params": {"width": {"type": "float", "default": 0.1, "unit": "m", "doc": "Stripe width.", "min": 0.001}}}
+*/
+Surface surface(Surface s, float width) {
+    s.albedo *= step(0.5, fract(vWorldPos.y / width));
+    return s;
+}
+```
+
+- 宣言の書式は `rr-module` の `params` と同じ。`reads` / `writes` は無い。宣言の無いファイルは param 0 個として読むので、今の `surface.glsl` はそのまま通る。
+- 組み込みの 4 つ（`color` / `roughness` / `metallic` / `emissive`）は全マテリアルが持ち、`surface()` に入る `s` の初期値になる。宣言で同じ名前は使えない。
+
+### D2 メッシュからの参照と値の優先順
+
+- `mesh.data.material`: マテリアルの id。省略できる。
+- 省略時は `materials/default.material.json` が有ればそれ、無ければ組み込みの既定値。
+- `mesh.data.params: {"<param>": 値}`: entity の上書き。
+- 優先順: GLSL の宣言の既定 < `.material.json` の `values` < entity の上書き < script / timeline / MIDI。
+- 合わない上書き（無い param、型違い）は 1 件だけ捨てて Console に 1 回警告し、データは消さない（VFX と同じ）。
+- 値の検査: scene パッケージはマテリアルの宣言を知らないので値の形だけを見る。宣言との照合は instance を詰める側でする。
+- `mesh.data.color` は省略できる上書きとして残す（Q-M1 (a)）。`validate` で省略を許し、`defaultData` から `color` を外して `DEFAULT_CUBE_COLOR` を組み込みの既定の色にする（外さないと新しいメッシュが必ずマテリアルの色を上書きする）。`packLayer`、Inspector、timeline の base の値と要素数は、マテリアルまで見た値を使う。
+
+### D3 GPU
+
+- マテリアルの GLSL ごとに pipeline を 1 つ作る。値だけが違うマテリアルは pipeline を共有する。
+- スロットの作りは `sdf-maps.ts` を一般化して使う（写しを作らない）。function id は `material.<name>`。
+- param は instance ごとの storage buffer（固定長: 組み込み 4 つ + ユーザーの 16 float）に入れ、頂点シェーダーから instance の番号を flat で渡して fragment で読む。SDF の pass が同じ作り（`sdf.ts` の `instance_index` と `SdfObject`）。`vColor` は既存の GLSL が読むので残す。上限を超えた宣言は数つきのエラーにする。
+- draw は（形状、pipeline）で分ける。instance をその順に並べ、`firstInstance` で範囲を描く。形状が先なので、影とワイヤは形状ごとに 1 回で描ける。
+- 詰め直しの条件は scene の revision とマテリアルの値の revision。値だけの変更では pipeline を作り直さない。
+- pipeline は `createRenderPipelineAsync` で作り、フレームの境目で差し替える。失敗したら前の pipeline を残し、一度も成功していなければ組み込みで描く。panic bypass は全部を組み込みで描く（entity の値は使う）。
+
+### D4 形状
+
+`cube` / `sphere` / `plane`。どれも単位立方体（-0.5..0.5）に収め、今の影の範囲の計算をそのまま使う。sphere は UV sphere、plane は XZ 平面で法線 +Y、裏面も描く（今の mesh pass は cull なし）。頂点は position + normal + uv（uv は M4 のテクスチャ用）。形状の表は `packages/gpu-pass` に置き（vfx、render-graph、app が依存している）、今ある cube の頂点の表はそこから作る（4 つ目の cube を作らない）。VFX の `OutputMesh.mesh` の選択肢は cube のまま変えない。picking は形状ごとに変える（plane は薄い箱、sphere は球）。plane を単位の箱で判定すると、床の上の低い物を選べなくなるため。
+
+### D5 `scene.surface` の移行
+
+プロジェクトを開いたとき、`scene.surface` のファイル（`settings.functionFiles` を先に引く）の中身が、コメントと空白を除いて既定の文と違い、`default.material.json` が無ければ、そのファイルを `shader` にした `default.material.json` を作る。参照の無いメッシュは全部これを使うので、見た目は変わらない。中身が既定のままなら何も作らない。コメントを除くのは、同梱の `sketches/materials/surface.glsl` が今の既定の文とコメントだけ違うため。見るのはディスクのファイルだけで、last-good は見ない。移行の後 `functionFiles` の `scene.surface` の行を消す。作ったファイルは普通のマテリアルで、編集も削除もできる（消すと組み込みに戻る）。
+
+その後 `scene.surface` のスロットと関数の登録を消す（`slots.ts`、`function-files.ts`、`user-passes.ts`、`frame-capture.ts` の Frame debugger の対応、`engine-service.ts`）。
+
+### D6 AI API と UI
+
+- `material.list / get / create / apply / check`。`check` は出力に触れない。形と revision の返し方は `vfx.*` に合わせる。param の一覧は `get` が返す。
+- 編集の土台は `packages/doc-ops`。`vfx-docs.ts` から文書 1 種類に依らない部分を共通にするかは M2 の最初に決める（写しを作らない）。
+- Inspector の Mesh セクション: Shape、Material の選択、param の行。上書きした行には VFX と同じ印を付け、戻す操作を置く。
+- マテリアルのファイルの値の編集（M3）: Project パネルでファイルを選ぶと Inspector に出す（Q-M2 (a)）。
+
+### D7 web player への書き出し
+
+- `manifest.ts` が `material` → `.material.json` → `shader` の 2 段を集める。`material` の無いメッシュが有れば `default.material.json` も入れる。
+- 参照されたマテリアルは SDF と同じく自動で読み込んでコンパイルする。そうすれば `shaders.json` に載る。
+- player は最初のコンパイルが終わるまで開始画面で待つ（開始直後に質感が変わって見えるのを防ぐ）。
+- 0030 の feature id と `packages/features/src/coverage.ts` にマテリアルを足す。
+
+## slice とタスク
+
+M1b 以降の入口は、着手する前に埋める。
+
+| id | 内容 | 受け入れ条件の骨子 | 依存 |
+|---|---|---|---|
+| M1a | 形状の表と sphere / plane（scene の kind、追加メニュー、mesh pass、影、縁取り、ワイヤ） | cube の描画結果が変わらない。3 形状の影・縁取り・ワイヤが形に合う。床の plane の上の低い物を選べる。Shape を変えても色と `enabled` が残る（`switchedKindData` を直す） | なし |
+| M1b | 組み込みのマテリアルの値を entity が持つ（D2 の上書き、D3 の param の buffer）。Inspector の行 | roughness / metallic / emissive が違う 3 つが別々に描かれる。保存して開き直しても、Shape を変えても同じ。panic bypass でも値が効く。`color` の無いメッシュが黒にならない。1000 個で値を毎フレーム変えたときのフレーム時間を記録する | M1a |
+| M1c | script / timeline から上書きの無い param を書ける（`params` が無ければ空の group として扱う） | `params` の無いメッシュで timeline と script から roughness が動き、Stop で authored に戻る。`color` の無いメッシュの color track が 3 要素で動く | M1b |
+| M2a | コンパイラ: `rr-material` の宣言、param の引数、行の対応 | 宣言の誤りがファイルの行つきで返る。宣言なしの既存ファイルが通る | なし |
+| M2b | マテリアルのファイル、参照、pipeline の作成と差し替え | GLSL の違う 2 つが同時に描かれる。コンパイル失敗で前の表示が残る。device lost の後に戻る。値だけの変更で pipeline を作り直さない。ファイル数の上限を超えたら診断が 1 件出る | M1b、M2a |
+| M2c | `scene.surface` の移行と廃止 | 編集済みの `surface.glsl` を持つプロジェクトの見た目が開いた前後で同じ（`functionFiles` で改名済みの場合も）。同梱サンプルでは `default.material.json` が作られない | M2b |
+| M2d | `material.*` の API、rename / delete の参照 | API だけでマテリアルを作ってメッシュに付けられる。改名してもシーンの参照が切れない | M2b |
+| M2e | web player への書き出し（D7） | 書き出した player で同じに見える | M2c |
+| M3 | マテリアルのファイルの編集 UI、MIDI の割り当て | 計画は M2 の試用後に書く | M2 |
+| M4 | SDF への適用、テクスチャ（G4b） | 別に設計する | M2 |
+
+### M1a の入口
+
+- kind と追加メニュー: `packages/scene/src/core.ts` の `registerComponentType` の `mesh` と `registerAddPreset` の `cube`。kind の切り替え: `packages/scene/src/registry.ts` の `switchedKindData`。
+- 頂点の表: `packages/vfx/src/mesh.ts` の `buildCube`、`apps/desktop/src/renderer/src/stage3/background/cube.ts`、`packages/render-graph/src/standard/sdf.ts` の `sdfProxyCubeVertices`。
+- 描画と影: `apps/desktop/src/renderer/src/stage3/scene/mesh-pass.ts`、`mesh-instances.ts`。縁取り: `stage3/view/selection-outline.ts`。ワイヤ: `stage3/view/mode-pass.ts`。
+- picking: `apps/desktop/src/renderer/src/scene-view/gizmo-target.ts` の `boundsOf`、`gizmo-math.ts` の `rayBoxT` / `pickEntity`。
+- e2e: `scene-render.spec.ts`、`shadow.spec.ts`、`viewmodes.spec.ts`、`scene-outline-engine.spec.ts`、`scene-gizmo.spec.ts`。
+
+M1a ではシェーダーの材質（`MESH_FRAGMENT_WGSL`、`surface()`）と、`color` が必須であることは変えない。
+
+## リスク
+
+- draw が 1 回から（pipeline × 形状）回に増える。普通の数（10 種類程度）なら問題ない見込みだが、未計測。
+- 値を毎フレーム動かすと revision が変わり、全 instance を詰め直す。M1b で測り、必要なら param の buffer だけを更新する。
+- `scene.surface` を使う e2e（`lighting.spec.ts`、`frame-debugger.spec.ts`、`functions.spec.ts`）は M2c で書き換えが要る。
+- 大きい plane を置くと影の範囲が広がり、小さいシーンで影の解像度が下がる可能性がある（未計測）。plane の範囲を薄く計算して抑える。
+
+## 回答済みの質問（ユーザー 2026-12-24、3 つとも推奨の (a)）
+
+- **Q-M1** 今の `mesh.color`: (a) 省略できる上書きとしてそのまま残す（有れば `color` の上書き、無ければマテリアルの色。シーンも timeline も書き換え不要）/ (b) `params.color` に移す（形は揃うが、シーンと timeline の参照の移行が要る）。推奨 (a)。
+- **Q-M2** マテリアルのファイルの値を編集する場所: (a) Project パネルでファイルを選ぶと Inspector に出る（Unity 型）/ (b) VFX タブと並ぶ専用パネル。推奨 (a)。M3 まで決めなくてよい。
+
+- **Q-M3** マテリアルのファイルの値（それを使う全メッシュに効く）を MIDI / timeline で動かすか: (a) M3 で live param `material.<id>.<param>` として出す / (b) entity ごとの値だけにする。推奨 (a)。MIDI は live param しか動かせないので、(b) だと MIDI から質感を変えられない。
+
+## 決定ログ
+
+- 2026-12-23: 上の「了承済み」5 点をユーザーが了承。下書き r1。
+- 2026-12-23: Fable のレビューを反映して r2。直した主な点: override の現状の記述、`color` の省略で壊れる所、kind の切り替えで値が消える件、移行の誤判定、picking、`sdf-maps.ts` の一般化、書き出し（D7、M2e）。
+- 2026-12-24: ユーザーが Q-M1〜Q-M3 に推奨の (a) で回答し、計画を確定した。M1a を開始。
