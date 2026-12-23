@@ -59,7 +59,15 @@ export type ErrorStripModel = {
   buildFailed: boolean;
   /** A message that is not one of the entries (a refused op, a lost request). */
   notice: string | null;
+  /** VX3b2: what was not done (the shown text is the reason; null: the text is no refusal). */
+  refused: string | null;
 };
+
+const REFUSED = {
+  apply: 'Edit not applied',
+  undo: 'Undo not applied',
+  redo: 'Redo not applied',
+} as const;
 
 /** The bottom strip: the chosen error (else the first) of all the panel's errors, and their count. */
 export function errorStrip(
@@ -68,15 +76,20 @@ export function errorStrip(
     notice: string | null;
     get: VfxGetResult | null;
     doc: StackDoc | null;
+    refused?: keyof typeof REFUSED | null;
   },
   chosen: number,
 ): ErrorStripModel {
   const texts = stackErrorTexts(st);
   const entries = texts.map((t) => locateVfxError(t, st.doc));
   const n = entries.length;
+  const index = n === 0 ? 0 : ((chosen % n) + n) % n;
+  // the reason shown is the refusal's own, not another problem of the file
+  const isReason = n === 0 || st.errors.includes(texts[index]!);
   return {
     entries,
-    index: n === 0 ? 0 : ((chosen % n) + n) % n,
+    index,
+    refused: st.refused && isReason ? REFUSED[st.refused] : null,
     buildFailed: st.get?.build?.status === 'failed',
     notice: st.notice !== null && !texts.includes(st.notice) ? st.notice : null,
   };

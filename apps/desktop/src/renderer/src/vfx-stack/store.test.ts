@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { applyDoc, createDocHistory, type DocOp } from '@render-riff/timeline';
 import type { EngineCommand, VfxCallReply, VfxCallRequest } from '../host/protocol';
 import type { VfxGetResult } from '../../../shared/api/methods-vfx';
 import type { StackDoc, StackModuleInfo } from './model';
@@ -13,6 +14,7 @@ import {
   endVfxDrag,
   openVfxEffect,
   paramKey,
+  setLinkedVfxStack,
   shownParamValue,
   vfxStackOps,
   VFX_EXPR_DEBOUNCE_MS,
@@ -300,6 +302,119 @@ describe('vfx stack store: applies', () => {
     expect(await a).toBe(false);
     expect(await b).toBe(false);
     expect(t.calls.filter((c) => c.method === 'apply')).toHaveLength(1);
+  });
+});
+
+describe('VX3b2: edits made when they are sent; refusals', () => {
+  /** An output that holds the document, applies the ops as `vfx.apply` does and keeps a history. */
+  function output() {
+    const docs: Record<string, StackDoc> = { fx: bare(), other: doc() };
+    const history: string[] = [];
+    const held: (() => void)[] = [];
+    const call = async (req: VfxCallRequest): Promise<VfxCallReply> => {
+      if (req.method === 'blocks')
+        return { ok: true, result: { modules: MODULES, binds: [] } } as VfxCallReply;
+      if (req.method === 'get')
+        return {
+          ok: true,
+          result: { ...getResult(docs[req.params.name]!), name: req.params.name },
+        };
+      if (req.method !== 'apply') throw new Error(req.method);
+      await new Promise<void>((go) => held.push(go));
+      const { name, ops, label } = req.params;
+      const h = createDocHistory({ doc: structuredClone(docs[name]!) as unknown });
+      const r = applyDoc(h, ops as DocOp[], label ?? '');
+      if (!r.ok) return { ok: false, error: { code: 'invalid', message: JSON.stringify(r.error) } };
+      docs[name] = h.doc as StackDoc;
+      history.push(label!);
+      return {
+        ok: true,
+        result: { status: 'applied', revision: 1, lanes: [], errors: [], warnings: [], opCount: 1 },
+      };
+    };
+    const s = createVfxStackStore({ call, send: () => true });
+    s.shown = true;
+    setLinkedVfxStack(s, true);
+    openVfxEffect(s, 'fx');
+    const settle = async () => {
+      for (let i = 0; i < 40; i++) {
+        held.splice(0).forEach((go) => go());
+        await flush();
+      }
+    };
+    return { s, docs, history, settle };
+  }
+  const bare = (): StackDoc => ({ ...doc(), update: [{ id: 'drag', module: 'Drag' }] });
+  const set = (s: VfxStackStore, param: string, value: number) =>
+    applyVfxEdit(s, vfxStackOps(s).setParam(s.state.doc!, 'update', 'drag', param, value), {
+      key: paramKey('update', 'drag', param),
+      value,
+    });
+
+  it('two quick edits of a module without `params` both apply, one undo step each', async () => {
+    const t = output();
+    await flush();
+    const both = [set(t.s, 'k', 1), set(t.s, 'j', 2)];
+    await t.settle();
+    expect(await Promise.all(both)).toEqual([true, true]);
+    expect(t.docs.fx!.update[0]!.params).toEqual({ k: 1, j: 2 });
+    expect(t.history).toEqual(['Set drag.k', 'Set drag.j']);
+  });
+
+  it('also when the panel is hidden or shows another effect before the second is sent', async () => {
+    for (const leave of [
+      (s: VfxStackStore) => void (s.shown = false),
+      (s: VfxStackStore) => openVfxEffect(s, 'other'),
+    ]) {
+      const t = output();
+      await flush();
+      void set(t.s, 'k', 1);
+      void set(t.s, 'j', 2);
+      leave(t.s);
+      await t.settle();
+      expect(t.docs.fx!.update[0]!.params).toEqual({ k: 1, j: 2 });
+      expect(t.docs.other).toEqual(doc());
+    }
+  });
+
+  it('two quick toggles end where they began; a second removal has nothing to do', async () => {
+    const t = output();
+    await flush();
+    const o = vfxStackOps(t.s);
+    const d = t.s.state.doc!;
+    void applyVfxEdit(t.s, o.toggleEnabled(d, 'update', 'drag'));
+    void applyVfxEdit(t.s, o.toggleEnabled(d, 'update', 'drag'));
+    await t.settle();
+    expect(t.docs.fx!.update[0]!.enabled).toBe(true);
+    void applyVfxEdit(t.s, o.removeModule(d, 'update', 'drag'));
+    const again = applyVfxEdit(t.s, o.removeModule(d, 'update', 'drag'));
+    const late = set(t.s, 'k', 3);
+    await t.settle();
+    expect(await again).toBe(false);
+    expect(await late).toBe(false);
+    expect(t.docs.fx!.update).toEqual([]);
+    expect(t.s.state).toMatchObject({ refused: 'apply', held: {} });
+    expect(t.s.state.notice).toMatch(/no longer in the effect/);
+  });
+
+  it('a refused edit is marked as such until the next step; a failed rebuild is not', async () => {
+    const t = setup({ holdApply: true });
+    const s = await ready(t);
+    const edit = () => vfxStackOps(s).setParam(s.state.doc!, 'update', 'drag', 'k', 3);
+    const answer = async (r: VfxCallReply) => {
+      const done = applyVfxEdit(s, edit());
+      await flush();
+      t.pendingApplies.shift()!.resolve(r);
+      await done;
+    };
+    const step = { revision: 1, lanes: [], warnings: [], opCount: 1 };
+    await answer({ ok: false, error: { code: 'invalid', message: 'no' } });
+    expect(s.state.refused).toBe('apply');
+    await answer({ ok: true, result: { ...step, status: 'failed', errors: ['kernel'] } });
+    expect(s.state).toMatchObject({ refused: null, errors: ['kernel'] });
+    await answer({ ok: false, error: { code: 'invalid', message: 'no' } });
+    await answer({ ok: true, result: { ...step, status: 'applied', errors: [] } });
+    expect(s.state).toMatchObject({ refused: null, notice: null });
   });
 });
 

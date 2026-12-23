@@ -526,7 +526,7 @@ export function createStackOps(modules: readonly StackModuleInfo[]): StackOps {
   const setParam: StackOps['setParam'] = (doc, stage, id, name, value) =>
     setParams(doc, stage, id, { [name]: value }, name);
 
-  return {
+  return rememberEdits({
     toggleEnabled,
     addModule,
     addValue,
@@ -556,7 +556,35 @@ export function createStackOps(modules: readonly StackModuleInfo[]): StackOps {
         ops: [{ op: 'set', path: [stage, 0], value: { id, module } }],
       };
     },
-  };
+  });
+}
+
+/** How an edit was made: the same call for another document. */
+const madeBy = new WeakMap<StackEdit, (ops: StackOps, doc: StackDoc) => StackEdit | null>();
+
+/** Every edit an op returns can be made again (`remakeStackEdit`). */
+function rememberEdits(ops: StackOps): StackOps {
+  type Op = (doc: StackDoc, ...args: unknown[]) => StackEdit | null;
+  const wrap =
+    (name: keyof StackOps): Op =>
+    (doc, ...args) => {
+      const edit = (ops[name] as Op)(doc, ...args);
+      if (edit) madeBy.set(edit, (o, d) => (o[name] as Op)(d, ...args));
+      return edit;
+    };
+  return Object.fromEntries(
+    (Object.keys(ops) as (keyof StackOps)[]).map((name) => [name, wrap(name)]),
+  ) as unknown as StackOps;
+}
+
+/**
+ * VX3b2: `edit` for the document as it is now. An edit that waited behind another one was made for
+ * the document before that one: its ops can name what is no longer there, or test for what now is
+ * (a module's first `params`). Null: it has nothing to act on any more.
+ */
+export function remakeStackEdit(edit: StackEdit, ops: StackOps, doc: StackDoc): StackEdit | null {
+  const make = madeBy.get(edit);
+  return make ? make(ops, doc) : edit;
 }
 
 // ---------------------------------------------------------------------------------- errors

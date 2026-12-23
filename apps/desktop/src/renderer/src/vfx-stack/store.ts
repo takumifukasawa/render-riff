@@ -9,7 +9,8 @@
  *   Hidden / closed: no subscription, no request; shown again: one `vfx.get`.
  * - Link: down = the `unlinked` empty state (copy dropped, queued edits fail, the apply in flight
  *   fails when its request rejects); up = refetch.
- * - Applies: one at a time, in order. A queued (not yet sent) apply of the same field (`held.key`)
+ * - Applies: one at a time, in order. The ops are made when the job is sent, for the document as it
+ *   is after the jobs before it (`remakeStackEdit`), not when it is queued. A queued (not yet sent) apply of the same field (`held.key`)
  *   is replaced by the newer one. While an apply waits, the field shows the entered value (`held`,
  *   the idea of inspector/held-value.ts); it goes back to the file value when the apply fails, or
  *   once the copy is refetched after it succeeded.
@@ -36,6 +37,7 @@ import {
   STACK_STAGES,
   buildStackModel,
   createStackOps,
+  remakeStackEdit,
   type ParamRowModel,
   type StackDoc,
   type StackEdit,
@@ -87,6 +89,8 @@ export type VfxStackState = {
   notice: string | null;
   /** The last failed apply's / step's errors (`locateVfxError` places them). */
   errors: string[];
+  /** What the output refused last, so that nothing changed (`notice` / `errors` say why). */
+  refused: 'apply' | 'undo' | 'redo' | null;
   /** The last `vfx.check` of an expression being typed. */
   exprCheck: VfxExprCheck | null;
   /** `vfx.call` requests sent (tests / e2e check none while hidden). */
@@ -107,6 +111,8 @@ type Job = {
   name: string;
   edit?: StackEdit;
   held: readonly HeldParam[];
+  /** The store's epoch when it was queued (another one: `state.doc` may be another document). */
+  epoch: number;
   resolves: ((ok: boolean) => void)[];
 };
 
@@ -170,6 +176,7 @@ export function createVfxStackStore(io: VfxStackIo, client = newClientId()): Vfx
       busy: false,
       notice: null,
       errors: [],
+      refused: null,
       exprCheck: null,
       requests: 0,
     },
@@ -355,7 +362,12 @@ export function setLinkedVfxStack(s: VfxStackStore, up: boolean): void {
     });
     return;
   }
-  setState(s, { status: s.state.name === null ? 'idle' : 'loading', notice: null, errors: [] });
+  setState(s, {
+    status: s.state.name === null ? 'idle' : 'loading',
+    notice: null,
+    errors: [],
+    refused: null,
+  });
   void refreshVfxStack(s);
 }
 
@@ -407,6 +419,7 @@ export function openVfxEffect(s: VfxStackStore, name: string | null): void {
     held: {},
     notice: null,
     errors: [],
+    refused: null,
     exprCheck: null,
   });
   void refreshVfxStack(s);
@@ -460,46 +473,85 @@ const sameFields = (a: Pick<Job, 'held'>, b: Pick<Job, 'held'>): boolean =>
   a.held.length === b.held.length &&
   a.held.every((h, i) => h.key === b.held[i]!.key);
 
-function enqueue(s: VfxStackStore, job: Omit<Job, 'resolves'>): Promise<boolean> {
+function enqueue(s: VfxStackStore, job: Omit<Job, 'resolves' | 'epoch'>): Promise<boolean> {
   return new Promise((resolve) => {
     const same = s.queue.find((j) => j.kind === 'apply' && sameFields(j, job));
     if (same) {
       same.edit = job.edit;
       same.held = job.held;
+      same.epoch = s.epoch;
       same.resolves.push(resolve);
-    } else s.queue.push({ ...job, resolves: [resolve] });
+    } else s.queue.push({ ...job, epoch: s.epoch, resolves: [resolve] });
     setState(s, { busy: true });
     void pump(s);
   });
+}
+
+/**
+ * The job's edit for its effect's document as it is now: the panel's copy when that is current,
+ * else (the panel was hidden, or shows another effect since) one `vfx.get`.
+ */
+async function editToSend(s: VfxStackStore, job: Job): Promise<StackEdit | null> {
+  const edit = job.edit!;
+  if (s.shown && job.epoch === s.epoch && s.state.name === job.name && s.state.doc)
+    return remakeStackEdit(edit, vfxStackOps(s), s.state.doc);
+  const r = await request(s, { method: 'get', params: { name: job.name } });
+  const get = r.ok ? (r.result as VfxGetResult) : null;
+  const doc = get?.status === 'ok' ? narrowStackDoc(get.effect) : null;
+  // no document to make it for: the output says what is wrong with the edit as it is
+  if (!get || !doc) return edit;
+  const custom = Array.isArray(get.modules) ? (get.modules as StackModuleInfo[]) : [];
+  return remakeStackEdit(edit, createStackOps([...(s.blocks?.modules ?? []), ...custom]), doc);
 }
 
 async function runJob(s: VfxStackStore, job: Job): Promise<boolean> {
   const epoch = s.epoch;
   let reply: VfxCallReply;
   try {
-    reply =
-      job.kind === 'apply'
-        ? await request(s, {
-            method: 'apply',
-            params: { name: job.name, ops: job.edit!.ops, label: job.edit!.label },
-          })
-        : await request(s, { method: job.kind, params: { name: job.name } });
+    if (job.kind === 'apply') {
+      const edit = await editToSend(s, job);
+      if (epoch !== s.epoch && !s.linked) return false;
+      if (!edit) {
+        // a value typed for a module that went away meanwhile; a second Delete or move has just
+        // nothing left to do
+        if (job.held.length > 0 && epoch === s.epoch) {
+          const why = 'the module is no longer in the effect';
+          setState(s, { notice: why, errors: [], refused: 'apply' });
+        }
+        return false;
+      }
+      reply = await request(s, {
+        method: 'apply',
+        params: { name: job.name, ops: edit.ops, label: edit.label },
+      });
+    } else reply = await request(s, { method: job.kind, params: { name: job.name } });
   } catch (e) {
-    if (epoch === s.epoch) setState(s, { notice: errorText(e), errors: [] });
+    if (epoch === s.epoch) setState(s, { notice: errorText(e), errors: [], refused: null });
     return false;
   }
-  if (epoch !== s.epoch) return false;
+  if (epoch !== s.epoch) {
+    // shown again since (another effect and back): the copy may be from before this edit
+    if (s.state.name === job.name) await refreshVfxStack(s);
+    return false;
+  }
   if (!reply.ok) {
-    setState(s, { notice: reply.error.message, errors: [reply.error.message] });
+    const { message } = reply.error;
+    setState(s, { notice: message, errors: [message], refused: job.kind });
     await refreshVfxStack(s);
     return false;
   }
   const result = reply.result as VfxStepApiResult;
   if (result.status === 'failed') {
-    setState(s, { notice: result.errors[0] ?? `${job.kind} failed`, errors: result.errors });
+    setState(s, {
+      notice: result.errors[0] ?? `${job.kind} failed`,
+      errors: result.errors,
+      refused: null,
+    });
+    // the file holds the edit: the next job is made for it
+    await refreshVfxStack(s);
     return false;
   }
-  setState(s, { notice: null, errors: [] });
+  setState(s, { notice: null, errors: [], refused: null });
   await refreshVfxStack(s);
   return true;
 }

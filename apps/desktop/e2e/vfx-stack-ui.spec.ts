@@ -14,6 +14,9 @@
 // 6. VX1b (second test): a named `Value` with a range, read by an expression and a bind; its number
 //    moves the picture without a rebuild; turning it off, removing it or moving it below its readers
 //    is refused, with the error on the params that read it.
+// 7. VX3b2 (in the second test): the value table reads the selected entity's lane: the column of the
+//    `Value` shows its number; Freeze stops the requests (the output closes the probe) and keeps the
+//    rows; closing the table ends the probe. Neither is an edit: no undo step, nothing in the strip.
 import { copyFileSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { legacyVfxLaneEntity } from '../../../packages/scene/src/vfx-instances';
@@ -386,6 +389,55 @@ test('VX1b: a named Value drives an expression and a bind from the panel; its re
     await expect(panel.locator('[data-invalid]')).toHaveCount(0);
     await shot('RR_SHOT_VALUE');
 
+    // the value table: closed until opened; it asks to select an entity, then reads its lane
+    const probe = () => page.evaluate((id) => window.__renderRiffVfx!.probe(id)?.on ?? null, LANE);
+    const tableRows = panel.locator('[data-testid="vfx-table-row"][data-state="alive"]');
+    const tableStatus = panel.getByTestId('vfx-table-status');
+    const undoLabel = async () =>
+      (await client.result<VfxGetResult>('vfx.get', { name: EFFECT })).undoLabel;
+    const lastEdit = await undoLabel();
+    expect(await probe()).toBe(false);
+    await panel.getByTestId('vfx-stack-users').click();
+    await editor.getByTestId(`vfx-stack-users-menu-${LANE}`).click();
+    await menuShowPanel(app.hook, 'vfx-stack');
+    await row('gain').getByTestId('vfx-module-open').click(); // folded: room for the pictures
+    await panel.getByTestId('vfx-table-open').click();
+    const tableBox = async () => (await panel.getByTestId('vfx-table').boundingBox())!;
+    const box0 = await tableBox();
+    await expect(tableRows.first()).toBeVisible({ timeout: 20_000 });
+    expect(await probe()).toBe(true);
+    const gain = Number(inFile('gain')!.params!['value']).toFixed(3);
+    const column = tableRows.first().locator('[data-column="update.gain"]');
+    await expect(column).toHaveText(gain, { timeout: 10_000 });
+    const step = async () => Number(/Step (\d+)/.exec(await tableStatus.innerText())?.[1]);
+    const step0 = await step();
+    await expect.poll(step, { timeout: 10_000 }).toBeGreaterThan(step0);
+    await shot('RR_SHOT_TABLE_ALL');
+    // "Values" brings the column next to the slot, inside the panel's width
+    await panel.getByTestId('vfx-table-show-values').click();
+    await expect(tableRows.first().locator('td')).toHaveCount(1);
+    await expect(column).toBeInViewport({ ratio: 1 });
+    await shot('RR_SHOT_TABLE_VALUES');
+    await panel.getByTestId('vfx-table-show-all').click();
+    // Freeze: the output hears nothing more, so it closes the probe; the rows stay
+    await panel.getByTestId('vfx-table-freeze').click();
+    await expect(tableStatus).toContainText('Frozen');
+    const frozen = await panel.getByTestId('vfx-table-scroll').innerText();
+    await expect.poll(probe, { timeout: 20_000 }).toBe(false);
+    expect(await panel.getByTestId('vfx-table-scroll').innerText()).toBe(frozen);
+    await shot('RR_SHOT_FROZEN');
+    await panel.getByTestId('vfx-table-freeze').click();
+    await expect.poll(probe, { timeout: 20_000 }).toBe(true);
+    await expect(tableStatus).toContainText('Step', { timeout: 20_000 });
+    await panel.getByTestId('vfx-table-reselect').click();
+    await expect(tableRows.first()).toBeVisible({ timeout: 20_000 });
+    expect(await tableBox()).toEqual(box0);
+    await panel.getByTestId('vfx-table-open').click();
+    await expect.poll(probe, { timeout: 20_000 }).toBe(false);
+    expect(await undoLabel()).toBe(lastEdit);
+    await expect(panel.getByTestId('vfx-stack-strip')).toHaveAttribute('data-failing', 'false');
+    await row('gain').getByTestId('vfx-module-open').click();
+
     // off / removed / below its readers: refused, the error is on both readers, nothing changes
     const refused = async (act: () => Promise<void>, bindToo = true) => {
       const bound = param('Drag', 'coefficient');
@@ -419,6 +471,9 @@ test('VX1b: a named Value drives an expression and a bind from the panel; its re
       await row('gain').getByTestId('vfx-module-menu').click();
       await editor.getByRole('menuitem', { name: 'Remove', exact: true }).click();
     });
+    await expect(panel.getByTestId('vfx-stack-strip-refused')).toHaveText('Edit not applied:');
+    await expect(panel.getByTestId('vfx-stack-strip-error')).toContainText('reads local.gain');
+    await shot('RR_SHOT_REFUSED');
     await moveDown(); // below `acceleration`, still above its readers
     await expect.poll(() => ids(fileEffect().update)[1], { timeout: 20_000 }).toBe('gain');
     await refused(moveDown, false); // below `Accelerate`, above `Drag`
