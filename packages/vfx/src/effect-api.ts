@@ -272,7 +272,7 @@ export function vfxBlocksInfo(blocks: ReadonlyMap<string, BlockDef> = BLOCKS): V
       },
       {
         rule: 'params.local',
-        text: '{"expr"} and {"bind"} can read local.<name> when an earlier enabled module of the same stage writes it (the last writer wins): a Value module (local.<its id>), a module whose outputs list it, a custom module that writes it. {"bind": "local.<name>"} needs a float; {"expr"} takes a vecN by component (local.uv.x) and a bool as a condition (local.person ? 1.0 : 0.0). Locals do not go from initialize to update (store them in particle.user). Without such a writer it is an error, except in a disabled module',
+        text: '{"expr"} and {"bind"} can read local.<name> when an earlier enabled module of the same stage writes it (the last writer wins): a Value module (local.<its id>), a module whose outputs list it, a custom module that writes it. {"bind": "local.<name>"} needs a float; {"expr"} takes a vecN by component (local.uv.x; alone it gives x) and a bool as a condition (local.person ? 1.0 : 0.0). Locals do not go from initialize to update (store them in particle.user). Without such a writer it is an error, except in a disabled module',
       },
       {
         rule: 'value.module',

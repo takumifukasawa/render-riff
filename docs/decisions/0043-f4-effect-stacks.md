@@ -174,10 +174,11 @@ Plan: [free-particles-unify.md](../plans/completed/free-particles-unify.md). Cod
 
 **Accepted costs**: stage 3 has its own simulation, which starts from the spawn when the view opens; about 92 MB more GPU memory per entity at 1M particles; the 1M step and draw run once per awake entity. Frame cost before / after FU3, one entity at 1M with three other lanes: about 75 -> 104 fps (docs/tech-debt.md).
 
-## Expressions and values (2026-12-23, design; not implemented yet)
+## Expressions and values (2026-12-23)
 
 Plan: [vfx-expressions.md](../plans/active/vfx-expressions.md). User answers 2026-12-23, after a Fable review.
 
 - **Adopted**: a built-in `Value` module (initialize / update) writes the float `local.<its id>`; `{expr}` and `{bind}` read the `local.*` an earlier module of the same stage wrote. A `Value` holding a number is an ordinary live param (`vfx.<entity>.<id>.value`), so expressions can mix in live values; its optional `range` makes it MIDI-assignable. A particle value table, which also shows the `Value` results, follows.
 - **Rejected**: declaring live values inside an expression like Houdini's `ch()` (no place for a range; a mistyped name would read 0), effect-level public params for now (a number `Value` covers live use within one stage; revisit after the trial if one value must reach both initialize and update), a table of particle attributes only (it would not show intermediate results).
+- **Implemented by VX1a (2026-12-24)**: `Value`, `range` and `local.*` in `{expr}` / `{bind}` (`packages/vfx/src/blocks-value.ts`, `locals.ts`, `param-expr.ts`). `vfx.blocks` lists `Value` twice, once per stage, because an entry has one `stage`. Its WGSL field is always `value` (`OutputPort.field`), so all `Value` entries share one function and an id may be a WGSL keyword. A bare vecN in an expression gives its x (GLSL `float(vecN)`).
 - The node canvas (#11, G6) stays undecided until these have been tried. If it is built, the first candidate is a graph inside one module (Niagara Scratch Pad, Houdini VOP), not the whole stack.
