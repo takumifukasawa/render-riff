@@ -297,6 +297,21 @@ export function swapSdfMaps(self: SdfMaps): void {
   }
 }
 
+/**
+ * RX1: the files among `files` (the scene's references now) whose first compile has not ended: not
+ * looked at yet, or being loaded / applied. A file that failed (its code, its read, a retry
+ * waiting) or that has no slot (bad name, over the limit) is not pending.
+ */
+export function pendingSdfMaps(self: SdfMaps, files: Iterable<string>): string[] {
+  const out: string[] = [];
+  for (const file of new Set(files)) {
+    if (!isSdfMapFile(file) || self.overLimit.has(file)) continue;
+    const state = self.slots.get(file)?.state ?? 'idle';
+    if (state === 'idle' || state === 'loading') out.push(file);
+  }
+  return out;
+}
+
 /** The last good G-buffer pipeline of `file` on `device` (null = not compiled yet). */
 export function pipelineSdfMaps(
   self: SdfMaps,

@@ -95,6 +95,8 @@ export interface AppFieldOptions {
   /** Latest phone camera-to-world (column-major), for recentring. */
   pose: () => ArrayLike<number> | null;
   midiSlots?: () => ArrayLike<number>;
+  /** RX1: compile nothing until the saved `fieldUpdate` was read (`FieldPassOptions.holdUpdate`). */
+  holdUpdate?: boolean;
   /** Diagnostics of the current `fieldUpdate` revision (full list; empty clears). */
   onDiagnostics?: (list: readonly EditorDiagnostic[]) => void;
   log?: Pick<Console, 'info' | 'warn'>;
@@ -113,6 +115,7 @@ export function createAppField(o: AppFieldOptions): AppField {
     pose: o.pose,
     liveUpdate: o.compile ? compilerFieldUpdate(o.compile, o.log) : null,
     midiSlots: o.midiSlots,
+    holdUpdate: o.holdUpdate ?? false,
     ...(o.onDiagnostics ? { onDiagnostics: o.onDiagnostics } : {}),
     log: o.log,
   });

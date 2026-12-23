@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Scene } from '@render-riff/scene';
 import { createRenderHost } from '../host/render-host';
 import type { Engine } from '../engine/engine';
+import type { SketchApi } from '../../../shared/preload-api';
 import { createStage3Runtime, type Stage3RuntimeDeps } from './stage3-runtime';
 import { resetActiveField } from './field/active-field';
 import { resetActiveVfxLayer } from './vfx/active-layer';
@@ -104,4 +105,47 @@ it('an entity id that collides with the world params of the free particles: the 
   expect(r.readParam('vfx.other.throttle')).toBe(0.5);
   expect(warn.mock.calls.flat().join('\n')).toContain('vfx.free-particles.world.* are reserved');
   r.dispose();
+});
+
+describe('RX1 pendingShaders', () => {
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const sketchOf = (load: SketchApi['load']): SketchApi => ({
+    list: async () => [],
+    load,
+    functionFiles: async () => ({}),
+    save: async () => {},
+    onExternalChange: () => () => {},
+  });
+
+  it('names the files being read, and an effect no frame has asked for yet', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    const sketch = sketchOf(async (_name, _file, fallback) => {
+      await gate;
+      if (fallback === undefined) throw new Error('ENOENT');
+      return fallback;
+    });
+    const src = sceneWith(['a']);
+    const { d } = deps({ sketch, scene: () => src });
+    const r = createStage3Runtime(d);
+    expect(r.pendingShaders()).toEqual(['the effect files of the built-in lanes', 'fieldUpdate']);
+    open();
+    await tick();
+    await tick();
+    expect(r.pendingShaders()).toEqual([]);
+    src.scene.entities[0]!.components[0]!.data = { lane: 'mine', enabled: true };
+    expect(r.pendingShaders()).toEqual(['effect mine']);
+    r.dispose();
+  });
+
+  it('with a compiler, fieldUpdate is pending until the field runs on a device', async () => {
+    const compile = vi.fn();
+    const { d } = deps({ compile });
+    const r = createStage3Runtime(d);
+    await tick();
+    expect(compile).not.toHaveBeenCalled();
+    expect(r.pendingShaders()).toEqual(['fieldUpdate']);
+    r.dispose();
+  });
 });

@@ -132,7 +132,12 @@ import {
   getStateStage3View,
   stopStage3View,
 } from './view/stage3-view';
-import { statsFieldDebugPass, statsFieldPass } from '@render-riff/field';
+import {
+  statsFieldDebugPass,
+  statsFieldPass,
+  releaseUpdateFieldPass,
+  updateSentFieldPass,
+} from '@render-riff/field';
 import type { SceneSystemsSource } from './scene/scene-systems';
 
 /** Dev: VITE_CAMERA_VIEW=1 opens the view at startup (and connects to VITE_CAPTURE_TARGET if set). */
@@ -267,6 +272,12 @@ export interface Stage3Runtime {
    * (the one the Game view renders from; null: no pose yet) and the tracking state.
    */
   iphoneFeed(): IphoneFeed;
+  /**
+   * RX1: what this view still has to hand to the compiler (empty: every shader it needs was sent;
+   * the sent ones are counted by the compile record). A file that cannot be read or does not
+   * validate is not pending.
+   */
+  pendingShaders(): string[];
   snapshot(): Stage3Hud;
   dispose(): void;
 }
@@ -384,10 +395,17 @@ function buildStage3Runtime(
     pose: () => capturePoseCameraRig(c.rig),
     midiSlots: d.midiSlots,
     onDiagnostics: (list) => d.onDiagnostics(FIELD_FUNCTION_ID, list),
+    // RX1: the default is not compiled before the project's own file is known: an export's shader
+    // table holds only the file's text, so the web player would ask for a shader it does not have
+    holdUpdate: d.sketch !== undefined,
   });
   field = fieldCtl;
   setActiveFieldPass(fieldCtl.pass);
-  void loadFieldSource(d.sketch);
+  let readingField = true;
+  void loadFieldSource(d.sketch).finally(() => {
+    readingField = false;
+    releaseUpdateFieldPass(fieldCtl.pass);
+  });
   c.passes.add(fieldCtl.pass);
   c.passes.add(fieldCtl.debug, { scene: true });
   // VFX lanes: transparent slot, after the cube (opaque) and background filled the depth.
@@ -438,12 +456,27 @@ function buildStage3Runtime(
       missing: (effect) => {
         if (requestedEffects.has(effect) || !d.sketch) return;
         requestedEffects.add(effect);
-        void loadEffectFile(d.sketch.load.bind(d.sketch), effect, seedLaneEffect);
+        void loadEffectFile(d.sketch.load.bind(d.sketch), effect, seedLaneEffect).finally(() =>
+          readEffects.add(effect),
+        );
       },
     },
     (id) => paramsVfxLayer(layer, id),
   );
   const requestedEffects = new Set<string>();
+  /** The requested effects whose file was read and compiled, or failed. */
+  const readEffects = new Set<string>();
+  const pendingShaders = (): string[] => {
+    const out: string[] = [];
+    if (readingEffects) out.push('the effect files of the built-in lanes');
+    if (readingField || !updateSentFieldPass(fieldCtl.pass)) out.push('fieldUpdate');
+    // the scene's lanes as of now: a frame may not have asked for a new entity's effect yet
+    const wanted = d.sketch ? runnableVfxInstances(sceneVfxInstances(d.scene?.())) : [];
+    for (const effect of new Set(wanted.map((i) => i.effect)))
+      if (effectDefForLane(effect) === null && !readEffects.has(effect))
+        out.push(`effect ${effect}`);
+    return out;
+  };
   let lanesRevision: number | null = null;
   undo.push(onLaneEffectSeeded(() => (lanesRevision = null)));
   // FU3: `vfx.free-particles.*` = second ids of the first free-particles entity's params. Set again
@@ -665,6 +698,7 @@ function buildStage3Runtime(
     canonicalParamId: (id) => canonicalParamId(params, id),
     paramsKey: () => paramsKey,
     paramRegistry: params,
+    pendingShaders,
     iphoneFeed: () => {
       const now = performance.now();
       const pose = sampleCapturePoseCameraRig(c.rig, now);

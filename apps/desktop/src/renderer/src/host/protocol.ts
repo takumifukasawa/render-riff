@@ -343,6 +343,16 @@ export interface FunctionApplied {
   diagnostics: EditorDiagnostic[] | null;
 }
 
+/** The answer of `export.ready`. */
+export type ExportReady = {
+  /** The Stage 3 view is open. */
+  stage3: boolean;
+  /** Compiles sent and not answered yet. */
+  compiling: number;
+  /** What is still to be read or sent to the compiler, by name. */
+  pending: string[];
+};
+
 /** Request name -> { request payload, reply }. */
 export interface EngineRequests {
   /** Compile + apply GLSL to an editable function (ids: editor/functions/app-functions.ts). */
@@ -365,6 +375,11 @@ export interface EngineRequests {
    * functions' default paths and bodies, the shipped effect files (`shared/export/report.ts`).
    */
   'export.settings': { req: Record<string, never>; res: ExportSettings };
+  /**
+   * RX1: whether every shader the open Stage 3 view needs was compiled or failed (then
+   * `export.shaders` holds all of them): `stage3`, `pending` empty and `compiling` 0.
+   */
+  'export.ready': { req: Record<string, never>; res: ExportReady };
   /**
    * G3-1b: one `vfx.*` API method (list / get / create / apply / undo / redo / check / blocks) on
    * the output's effect documents, answered by the same functions as the external API.

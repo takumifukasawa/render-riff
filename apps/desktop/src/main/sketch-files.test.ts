@@ -249,6 +249,64 @@ describe('SketchFiles', () => {
       await waitFor(() => seen.length > 0);
       expect(seen).toEqual([{ name: FN, file: 'update.glsl', text: 'external' }]);
     });
+
+    describe('RX1: a load does not swallow an outside edit', () => {
+      const path = () => join(root, FN, 'update.glsl');
+      const edit = { name: FN, file: 'update.glsl', text: 'external' };
+
+      it('a load between the edit and its check: every listener still hears of it, once', async () => {
+        await loadSketchFiles(files, FN, 'update.glsl', 'a');
+        const a: SketchChange[] = [];
+        const b: SketchChange[] = [];
+        // a listener that loads the file again on each change (as the output window does)
+        await watchSketchFiles(
+          files,
+          FN,
+          (c) => {
+            a.push(c);
+            void loadSketchFiles(files, FN, 'update.glsl');
+          },
+          'update.glsl',
+        );
+        await watchSketchFiles(files, FN, (c) => b.push(c), 'update.glsl');
+        writeFileSync(path(), 'external', 'utf8');
+        expect(await loadSketchFiles(files, FN, 'update.glsl')).toBe('external');
+        await checkSketchFiles(files, FN, 'update.glsl');
+        expect(a).toEqual([edit]);
+        expect(b).toEqual([edit]);
+        await sleep(200);
+        expect(a).toHaveLength(1);
+        expect(b).toHaveLength(1);
+      });
+
+      it('an edit between the first load and the watch is reported', async () => {
+        await loadSketchFiles(files, FN, 'update.glsl', 'a');
+        writeFileSync(path(), 'external', 'utf8');
+        await sleep(100); // its file event is over before the watcher exists
+        const seen: SketchChange[] = [];
+        await watchSketchFiles(files, FN, (c) => seen.push(c), 'update.glsl');
+        await waitFor(() => seen.length > 0);
+        await sleep(100);
+        expect(seen).toEqual([edit]);
+      });
+
+      it('a load that reads an own save before it is recorded does not report it', async () => {
+        await loadSketchFiles(files, FN, 'update.glsl', 'a');
+        const seen: SketchChange[] = [];
+        await watchSketchFiles(files, FN, (c) => seen.push(c), 'update.glsl');
+        // the disk holds the own text while the save has not recorded it yet
+        writeFileSync(path(), 'own save', 'utf8');
+        let open = () => {};
+        files.writeQueue.set(`${FN}/update.glsl`, new Promise<void>((r) => (open = r)));
+        const saving = saveSketchFiles(files, FN, 'own save', 'update.glsl');
+        expect(await loadSketchFiles(files, FN, 'update.glsl')).toBe('own save');
+        await sleep(100);
+        open();
+        await saving;
+        await sleep(200);
+        expect(seen).toEqual([]);
+      });
+    });
   });
 });
 

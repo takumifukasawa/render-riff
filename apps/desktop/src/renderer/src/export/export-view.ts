@@ -4,16 +4,16 @@
  * closed and waits until the output's compile record is complete; `release` closes it again if
  * `acquire` was the one that opened it. Pure logic over injected deps (tested with fakes).
  *
- * "Complete" = the output reports the view open, no compile request is in flight, and the number
- * of shader table entries is the same on two polls in a row (the lanes and fields send their
- * compiles in a burst after the view opens; a quiet record with an unchanged table is the signal
- * that the burst is over). A timeout is an error with the last state in its message.
+ * "Complete" is the output's own answer (RX1, `export.ready`): the view is open, nothing it needs
+ * is still to be read or sent to the compiler, and no compile is in flight. A view that is already
+ * open is asked too: it may have been opened a moment ago. A shader that failed counts as done (the
+ * shader table reports it). A timeout is an error with the last state in its message.
  */
+import type { ExportReady } from '../host/protocol';
+
 export type ExportViewDeps = {
-  /** The output's `export.settings` (only `stage3` and `compiling` are read). */
-  settings: () => Promise<{ stage3: boolean; compiling: number }>;
-  /** Number of entries in the output's shader table now. */
-  tableSize: () => Promise<number>;
+  /** The output's `export.ready`. */
+  ready: () => Promise<ExportReady>;
   setOpen: (open: boolean) => void;
   sleep: (ms: number) => Promise<void>;
   now: () => number;
@@ -24,14 +24,12 @@ export type ExportViewDeps = {
 
 export const EXPORT_VIEW_TIMEOUT_MS = 60_000;
 export const EXPORT_VIEW_POLL_MS = 250;
-/** Polls in a row with nothing in flight and an unchanged table. */
-const STABLE_POLLS = 2;
 
 /**
  * Every export holds the view under its own lease (F6-R2): the view this code opened is closed
  * when the last lease is released, and a `release` of a lease never acquired does nothing (a
  * cancelled picker or a run that failed before gathering cannot close it under another export).
- * Acquires while the view is being opened wait for the same compiles.
+ * Acquires while another one waits share its wait.
  */
 export type ExportView = {
   acquire: (lease: string) => Promise<void>;
@@ -43,7 +41,7 @@ export function createExportView(d: ExportViewDeps): ExportView {
   const timeoutMs = d.timeoutMs ?? EXPORT_VIEW_TIMEOUT_MS;
   const holders = new Set<string>();
   let openedByUs = false;
-  let opening: Promise<void> | null = null;
+  let settling: Promise<void> | null = null;
 
   const close = (): void => {
     if (!openedByUs) return;
@@ -56,41 +54,37 @@ export function createExportView(d: ExportViewDeps): ExportView {
     if (holders.size === 0) close();
   };
 
-  const open = async (): Promise<void> => {
-    if ((await d.settings()).stage3) return; // already open: the user's, left as it is
-    openedByUs = true;
-    d.log('info', 'Export: opening the Stage 3 view to compile its shaders...');
-    d.setOpen(true);
+  const settle = async (): Promise<void> => {
+    let state = await d.ready();
+    const opens = !state.stage3; // already open: the user's, or held by another lease
+    if (opens) {
+      openedByUs = true;
+      d.log('info', 'Export: opening the Stage 3 view to compile its shaders...');
+      d.setOpen(true);
+    }
     const deadline = d.now() + timeoutMs;
-    let last = -1;
-    let stable = 0;
     for (;;) {
-      await d.sleep(pollMs);
-      const state = await d.settings();
-      const size = await d.tableSize();
-      stable = state.stage3 && state.compiling === 0 && size === last ? stable + 1 : 0;
-      last = size;
-      if (stable >= STABLE_POLLS) return;
+      if (state.stage3 && state.compiling === 0 && state.pending.length === 0) return;
       if (d.now() >= deadline) {
-        close();
-        const message = `Export: the Stage 3 view did not finish compiling within ${Math.round(timeoutMs / 1000)} s (open: ${state.stage3}, compiles running: ${state.compiling}, shaders recorded: ${size}); Stage 3 was closed again`;
+        if (opens) close();
+        const message = `Export: the Stage 3 view did not finish compiling within ${Math.round(timeoutMs / 1000)} s (open: ${state.stage3}, compiles running: ${state.compiling}, waiting for: ${state.pending.join(', ') || 'nothing'})${opens ? '; Stage 3 was closed again' : ''}`;
         d.log('error', message);
         throw new Error(message);
       }
+      await d.sleep(pollMs);
+      state = await d.ready();
     }
   };
 
   const acquire = async (lease: string): Promise<void> => {
     holders.add(lease);
     try {
-      if (opening) return await opening;
-      if (openedByUs) return; // open and settled for another lease
-      opening = open().finally(() => {
-        opening = null;
+      settling ??= settle().finally(() => {
+        settling = null;
       });
-      await opening;
+      await settling;
     } catch (e) {
-      holders.delete(lease);
+      await release(lease); // closes a view this code opened when nobody else holds it
       throw e;
     }
   };

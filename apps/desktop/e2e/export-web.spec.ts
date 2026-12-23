@@ -518,6 +518,11 @@ test('FU4: two free-particles entities on an edited effect play as two clouds in
           errors.push(m.text().slice(0, 300));
       });
       page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`.slice(0, 300)));
+      // RX1: the field's file arrives late: the player must not ask for the default's shader first
+      await page.route('**/field/fieldUpdate.glsl', async (r) => {
+        await new Promise((done) => setTimeout(done, 2000));
+        await r.continue();
+      });
       await page.goto(server.url);
       await page.locator('.rr-player-start').waitFor({ timeout: 30_000 });
       await page.click('.rr-player-start');

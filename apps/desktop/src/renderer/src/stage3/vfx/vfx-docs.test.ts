@@ -246,6 +246,33 @@ void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime)
   );
 
   it.skipIf(!existsSync(wasmEntryPath))(
+    'RX1: a module file that is broken when its effect is read for the first time is a warning; fixed, the lanes rebuild',
+    async () => {
+      const { docs, disk, rebuilds, logs } = setup({ compile: true });
+      const mod = (k: string) => `/* rr-module
+{ "reads": ["particle.velocity"], "writes": ["particle.velocity"] }
+*/
+void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime) {
+    particle.velocity.y += ${k} * deltaTime;
+}
+`;
+      const def = effectTemplate('mine');
+      def.update = [{ id: 'lift', module: 'lift.glsl' }, ...def.update];
+      disk.set('mine.vfx.json', serializeEffectFile(def));
+      disk.set('lift.glsl', mod('nope')); // no document was read before this change
+      expect(await vfxFileChanged(docs, 'lift.glsl', mod('nope'))).toEqual([]);
+      expect(rebuilds).toEqual([]);
+      expect(logs.filter((l) => /lift\.glsl:5:/.test(l) && /keep running/.test(l))).toHaveLength(1);
+      disk.set('lift.glsl', mod('1.0'));
+      expect(await vfxFileChanged(docs, 'lift.glsl', mod('1.0'))).toEqual([
+        { lane: 'a', revision: 1, status: 'applied' },
+      ]);
+      expect(docs.files.get('mine')!.problems).toEqual([]);
+      expect(docs.files.get('mine')!.history).not.toBeNull();
+    },
+  );
+
+  it.skipIf(!existsSync(wasmEntryPath))(
     'G2b: vfx.check / vfx.apply take {expr} / {bind} param values; a broken expression names <module>.<param>:<column>',
     async () => {
       const { docs, rebuilds, saves } = setup({ compile: true });

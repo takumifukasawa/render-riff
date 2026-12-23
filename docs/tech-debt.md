@@ -238,9 +238,7 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 ## 2026-12-22 G2c frame time compared only under load (open: G2c acceptance)
 - Open item: the G2c acceptance "1M particles within +5% of the old free-particles frame time" is NOT proven (plan `docs/plans/active/f4-node-graph.md` G2c row; G-R2 marked everything else done). free-particles moved to an ordinary effect lane (G2c). measure-budget row s (stage-1 view, 1M) frame span medians of 3: before 7.00 ms, after 6.20 ms, but at load 5.7-9.3 the runs spread 4.5-7.7 ms, so the +5% limit is not proven. Re-run `node scripts/measure-budget.mjs --rows s,e` at the G2c start commit and after it on a quiet machine (load < 4).
 
-## Export waits for shader compiles by polling (F6-11, 2026-12-22)
-
-`apps/desktop/src/renderer/src/export/export-view.ts` treats the compile record as complete when Stage 3 is open, nothing is compiling, and the shader table size is unchanged on 2 polls 250 ms apart (60 s timeout). A lane that starts compiling after a 500 ms quiet gap would be missed. Fix: an explicit "compiles settled" event from the engine service, then swap it in there.
+## Web player export and VFX preview: small gaps (2026-12-22)
 
 - 2026-12-22 Export from the menu: after the confirm dialog the editor gathers again and main reads the files, so an edit in that short gap can make `shaders.json` (from the gathered table) disagree with the GLSL files read later. `export.json` hashes always match the written bytes (read-once, F6-R2). The API path re-checks the shader table revision right before writing; the menu path cannot, because main has no request channel to the editor outside the external API. Close it by adding an IPC request for the table revision (`apps/desktop/src/main/export/export-host.ts`).
 
@@ -259,8 +257,8 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 ## 2026-12-23 vfx-two-colours.spec.ts: the name no longer matches the content
 - Rename it after what it tests now, together with its entries in `apps/desktop/e2e/areas.json`.
 
-## 2026-12-23 vfx-custom-module.spec "G2a: ... a broken one keeps the lane" timed out once
-- Seen once in a long run of FU3 (20 s without the compile warning after a second quick write of the module file); it passed 4 of 4 alone. The cause is not established. If it fails again, look first at whether the file watcher reported the second write.
+## 2026-12-23 sdf.spec "T416 A5" early-out gain below its limit once
+- `apps/desktop/e2e/sdf.spec.ts` "T416 A5": the early-out gain was 4.33 (limit 5) once in the full run of f020b2c on 2026-12-23 at load about 25; it passed alone at load 20. The test compares GPU pass times. The cause was not established.
 
 ## 2026-12-23 VFX lane sync runs for the whole scene every frame while a script or the timeline writes it (FR1)
 - The gate is the scene's revision (`followScene`, `apps/desktop/src/renderer/src/stage3/stage3-runtime.ts`), and a script or timeline that writes any field raises it every frame: then the instance scan (`sceneVfxInstances`) and the world matrices of ALL entities of both layers (`laneWorldMatrices`, `stage3/vfx/lane-transforms.ts`) are computed again, so the cost grows with the entity count, not the lane count. Not measured. If it shows with some hundreds of entities: compute the matrices of the lane entities and their parents only.
