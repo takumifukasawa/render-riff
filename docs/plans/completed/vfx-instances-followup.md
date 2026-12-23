@@ -1,6 +1,6 @@
 # VFX の複数 instance の続き: 色見本・上書きの印・MIDI の割り当て
 
-状態: 進行中（2026-12-23）。前の計画: `docs/plans/completed/vfx-entity-instances.md`、`docs/plans/completed/free-particles-unify.md`。push しない。
+状態: 完了（2026-12-23、VO1 / VM1 を stage4 に merge）。前の計画: `docs/plans/completed/vfx-entity-instances.md`、`docs/plans/completed/free-particles-unify.md`。push しない。
 
 ## 決定（ユーザー、2026-12-23「諸々ok」= 推奨案）
 
@@ -38,3 +38,5 @@
 
 - 2026-12-23 VO1: 強さは値から計算すると、強さ 4 で暗い色を選んだときに値に残らない（最大の成分が 1 に近いと強さ 1 の明るい色と同じ値になる）。値がユーザーの入力のままの間は入力した hex と強さを画面側で覚えて表示し、値が外から変わったら計算し直す。保存の形は変えない。落選: 強さを保存する（保存の形が変わる）。
 - 2026-12-23 VO1: Inspector では、エフェクトファイルで bind / 式の成分は live param でないので、色の行を作らず残りの成分を数値の行で出す。VFX パネルでは色の欄を使えない状態で出し、どの成分が原因かを示す。
+- 2026-12-23 VM1: 自分で割り当てた slot は、その entity だけを指す（同じ effect の別の entity には移らない）。既定の割り当ては今までどおり effect を動かす entity に付いていく。
+- 2026-12-23 VM1: VFX レーンの enum の param は宣言が `midi: false`（`packages/vfx/src/lane-params.ts`）なので候補に出さない。上の設計の「enum」はこの点だけ外した。iPhone リモートの既定のページ（`remote.json` が無いとき）は組み込みの既定の割り当てのまま。
