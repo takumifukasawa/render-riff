@@ -29,6 +29,7 @@ import {
   COUNTERS_BYTES,
   LANE_FLAG,
   LANE_UNIFORM_BYTES,
+  probeBytes,
   VFX_PARTICLE_BYTES,
   writeLaneUniform,
 } from '../layout';
@@ -40,6 +41,7 @@ import {
   writeLaneModel,
   type LaneModel,
 } from '../lane-model';
+import type { ProbeColumn } from '../probe';
 import { positionSource, type ResolvedEffect } from '../schema';
 import { SLEEP_THRESHOLD } from '../spawn';
 import { freeDrawCount } from '../free/world';
@@ -139,12 +141,30 @@ const C = 0x4; // COMPUTE
 const V = 0x1;
 // VERTEX
 
+/** VX3: build the lane with the probe kernels, its rows on slots 0, stride, 2 x stride, ... */
+export type LaneProbeOptions = { stride: number };
+
+/** The probe side of a lane built with `LaneProbeOptions` (probe.ts reads `read`). */
+export type LaneProbe = {
+  buffer: GPUBuffer;
+  bytes: number;
+  stride: number;
+  columns: readonly ProbeColumn[];
+  /** The last copy that arrived and the lane frame it shows; null = none yet. */
+  read: { frame: number; bytes: ArrayBuffer } | null;
+};
+
 export type LaneGpu = {
   shaders: LaneShaders;
   cap: number;
   particles: GPUBuffer;
   counters: GPUBuffer;
+  /** The 4 Hz readback: the counters, then the probe buffer when the lane has one. */
   countersRead: GPUBuffer;
+  /** VX3: only while the lane's value table is open. */
+  probe: LaneProbe | null;
+  /** VX3: probe buffer copies recorded so far, carried across rebuilds (e2e: 0 while closed). */
+  probeCopies: number;
   args: GPUBuffer;
   dead: GPUBuffer;
   alive: [GPUBuffer, GPUBuffer];
@@ -232,8 +252,9 @@ export function createLaneGpu(
   effect: ResolvedEffect,
   now: () => number = () => performance.now(),
   sharedUses: ReadonlyMap<string, SharedUse> = new Map(),
+  probe: LaneProbeOptions | null = null,
 ): LaneGpu {
-  const self = allocLaneGpu(device, effect, now, sharedUses, null, null);
+  const self = allocLaneGpu(device, effect, now, sharedUses, null, null, probe);
   const compute = (name: string, code: string, layout: GPUBindGroupLayout, ext: ExtKernel | null) =>
     device.createComputePipeline(
       computeDescLaneGpu(
@@ -340,6 +361,7 @@ export async function createLaneGpuAsync(
     formats?: LaneDrawFormats;
     /** Edit the generated kernels (tests: a kernel that does not compile). */
     patchShaders?: ((s: LaneShaders) => LaneShaders) | null;
+    probe?: LaneProbeOptions | null;
   } = {},
 ): Promise<LaneGpu> {
   const now = o.now ?? (() => performance.now());
@@ -350,6 +372,7 @@ export async function createLaneGpuAsync(
     o.sharedUses ?? new Map(),
     o.adopt ?? null,
     o.patchShaders ?? null,
+    o.probe ?? null,
   );
   type Built = { name: string; r: Awaited<ReturnType<typeof buildPipeline<GPUComputePipeline>>> };
   type BuiltR = {
@@ -501,6 +524,10 @@ export function takeOverLaneGpu(next: LaneGpu): boolean {
   next.drawTime = prev.drawTime;
   next.drawDt = prev.drawDt;
   next.resetPending = prev.resetPending;
+  next.probeCopies = prev.probeCopies;
+  // the pool's counts hold until the new lane's first readback
+  const { alive, spawned, requested, reseeded } = prev.stats;
+  next.stats = { ...next.stats, alive, spawned, requested, reseeded };
   if (next.trails) takeOverTrailsGpu(next.trails);
   return true;
 }
@@ -513,6 +540,7 @@ function allocLaneGpu(
   sharedUses: ReadonlyMap<string, SharedUse>,
   adopt: LaneGpu | null,
   patchShaders: ((s: LaneShaders) => LaneShaders) | null,
+  probe: LaneProbeOptions | null,
 ): LaneGpu {
   const self = {
     laneData: new ArrayBuffer(LANE_UNIFORM_BYTES),
@@ -537,6 +565,8 @@ function allocLaneGpu(
     mapping: false,
     dead_: false,
     resetPending: false,
+    probe: null,
+    probeCopies: 0,
     device,
     effect,
     now,
@@ -551,7 +581,7 @@ function allocLaneGpu(
       ? `lane ${effect.def.id}: capacity ${wanted} needs ${wanted * VFX_PARTICLE_BYTES} B but the device allows ${maxCap * VFX_PARTICLE_BYTES} B per storage binding; clamped to ${self.cap}`
       : null;
   if (self.capacityError) console.warn(`[vfx] ${self.capacityError}`);
-  self.shaders = generateLaneShaders(effect);
+  self.shaders = generateLaneShaders(effect, { probe: probe !== null });
   if (patchShaders) self.shaders = patchShaders(self.shaders);
   const buf = (name: string, size: number, usage: number) =>
     device.createBuffer({ label: `${label} ${name}`, size, usage });
@@ -580,7 +610,18 @@ function allocLaneGpu(
       buf('alive B', self.cap * 4, S | D | GPUBufferUsage.COPY_SRC),
     ];
   }
-  self.countersRead = buf('counters read', COUNTERS_BYTES, GPUBufferUsage.MAP_READ | D);
+  const columns = self.shaders.probe;
+  if (probe && columns) {
+    const bytes = probeBytes(columns.length);
+    const buffer = buf('probe', bytes, S | D | GPUBufferUsage.COPY_SRC);
+    self.probe = { buffer, bytes, stride: 0, columns, read: null };
+    setProbeStrideLaneGpu(self, probe.stride);
+  }
+  self.countersRead = buf(
+    'counters read',
+    COUNTERS_BYTES + (self.probe?.bytes ?? 0),
+    GPUBufferUsage.MAP_READ | D,
+  );
   self.laneBuf = buf('lane', LANE_UNIFORM_BYTES, GPUBufferUsage.UNIFORM | D);
   self.laneStage = buf(
     'lane stage',
@@ -622,7 +663,9 @@ function allocLaneGpu(
   });
   const bgl = (name: string, entries: GPUBindGroupLayoutEntry[]) =>
     device.createBindGroupLayout({ label: `${label} ${name}`, entries });
+  const probeEntries = self.probe ? [sto(B.probe)] : [];
   const poolEntries = [
+    ...probeEntries,
     uni(B.cam, C),
     uni(B.lane, C),
     sto(B.particles),
@@ -722,12 +765,30 @@ export function capacityLaneGpu(self: LaneGpu): number {
   return self.cap;
 }
 
+/**
+ * VX3: put the probe rows on slots 0, stride, 2 x stride, ... The rows start empty (what the old
+ * slots left would read as particles of the new ones).
+ */
+export function setProbeStrideLaneGpu(self: LaneGpu, stride: number): void {
+  const p = self.probe;
+  if (!p || self.dead_ || p.stride === stride) return;
+  p.stride = stride;
+  p.read = null;
+  const data = new Uint32Array(p.bytes / 4);
+  data[0] = stride;
+  self.device.queue.writeBuffer(p.buffer, 0, data);
+}
+
+const probeEntriesLaneGpu = (self: LaneGpu): GPUBindGroupEntry[] =>
+  self.probe ? [{ binding: B.probe, resource: { buffer: self.probe.buffer } }] : [];
+
 // --- frame ------------------------------------------------------------------
 
 function computeBindsLaneGpu(self: LaneGpu, camera: GPUBuffer) {
   if (self.computeCache?.camera === camera) return self.computeCache;
   const d = self.device;
   const pool = (next: GPUBuffer) => [
+    ...probeEntriesLaneGpu(self),
     { binding: B.cam, resource: { buffer: camera } },
     { binding: B.lane, resource: { buffer: self.laneBuf } },
     { binding: B.particles, resource: { buffer: self.particles } },
@@ -785,6 +846,7 @@ function spawnBindsLaneGpu(
     self.device.createBindGroup({
       layout: self.layouts.spawn,
       entries: [
+        ...probeEntriesLaneGpu(self),
         { binding: B.cam, resource: { buffer: camera } },
         { binding: B.lane, resource: { buffer: self.laneBuf } },
         { binding: B.particles, resource: { buffer: self.particles } },
@@ -1119,6 +1181,11 @@ export function simulateLaneGpu(self: LaneGpu, encoder: GPUCommandEncoder, f: La
   afterPassLaneTimer(self.timer, encoder, self.readbackDue);
   if (self.readbackDue && !self.mapping) {
     encoder.copyBufferToBuffer(self.counters, 0, self.countersRead, 0, COUNTERS_BYTES);
+    const p = self.probe;
+    if (p) {
+      encoder.copyBufferToBuffer(p.buffer, 0, self.countersRead, COUNTERS_BYTES, p.bytes);
+      self.probeCopies++;
+    }
     if (tr) copyStatsTrailsGpu(tr, encoder);
   } else self.readbackDue = false;
 }
@@ -1188,11 +1255,18 @@ export function afterSubmitLaneGpu(self: LaneGpu): void {
   self.readbackDue = false;
   self.mapping = true;
   const read = self.countersRead;
+  const probe = self.probe;
+  const stride = probe?.stride;
+  const frame = self.frame - 1; // the last step before the copy
   read.mapAsync(GPUMapMode.READ).then(
     () => {
       if (self.dead_) return;
-      const c = new Uint32Array(read.getMappedRange().slice(0));
+      const data = read.getMappedRange().slice(0);
+      const c = new Uint32Array(data, 0, COUNTERS_BYTES / 4);
       read.unmap();
+      // not a copy of the slots the rows were on before
+      if (probe && probe.stride === stride)
+        probe.read = { frame, bytes: data.slice(COUNTERS_BYTES) };
       self.stats.alive = c[COUNTER.alive] ?? null;
       self.stats.spawned = c[COUNTER.spawned] ?? null;
       self.stats.requested = c[COUNTER.requested] ?? null;
@@ -1326,6 +1400,7 @@ export function disposeLaneGpu(self: LaneGpu): void {
   for (const b of [
     ...pool,
     self.countersRead,
+    ...(self.probe ? [self.probe.buffer] : []),
     self.laneBuf,
     self.laneStage,
     self.modelBuf,

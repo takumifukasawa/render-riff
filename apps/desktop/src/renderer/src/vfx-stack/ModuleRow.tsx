@@ -117,6 +117,11 @@ export function ModuleRow(p: ModuleRowProps) {
           ) : (
             <span className="rr-truncate" data-testid="vfx-module-name">
               {r.module}
+              {r.value && (
+                <span className="rr-vfx-local font-mono" data-testid="vfx-module-local">
+                  {r.value.local}
+                </span>
+              )}
             </span>
           )}
         </span>

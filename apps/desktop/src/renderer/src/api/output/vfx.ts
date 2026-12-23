@@ -15,7 +15,15 @@ import {
 } from '../../../../shared/api/methods-vfx';
 import { createApiError, toApiErrorBody } from '../../../../shared/api/protocol';
 import type { VfxCallReply } from '../../host/protocol';
-import { PROJECT_SEEDED_EFFECT_IDS, vfxBlocksInfo, type VfxBlocksInfo } from '@render-riff/vfx';
+import {
+  PROJECT_SEEDED_EFFECT_IDS,
+  VALUE_STAGES,
+  lastLocalWriter,
+  stackWriters,
+  vfxBlocksInfo,
+  type CustomModules,
+  type VfxBlocksInfo,
+} from '@render-riff/vfx';
 import type { DocOp } from '@render-riff/timeline';
 import { canRedoDoc, canUndoDoc } from '@render-riff/timeline';
 import {
@@ -100,6 +108,30 @@ export async function vfxList(docs: VfxDocs): Promise<VfxListResult> {
   };
 }
 
+/**
+ * VX1: per initialize / update module, the float locals a `{bind}` of it can read there, by the
+ * engine's own rule (`stackWriters` + `lastLocalWriter`), in the order they are written.
+ */
+export function readableLocals(effect: unknown, modules: CustomModules): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  if (!isRecord(effect)) return out;
+  for (const stage of VALUE_STAGES) {
+    const list = effect[stage];
+    if (!Array.isArray(list)) continue;
+    const writers = stackWriters(list, stage, modules);
+    writers.forEach((w, i) => {
+      const earlier = writers.slice(0, i);
+      const names = new Set(earlier.flatMap((e) => (e.outputs ?? []).map((o) => o.name)));
+      const floats = [...names].filter((name) => {
+        const found = lastLocalWriter(earlier, name);
+        return found.kind === 'found' && found.output.type === 'float';
+      });
+      if (floats.length > 0) out[w.id] = floats;
+    });
+  }
+  return out;
+}
+
 export async function vfxGet(docs: VfxDocs, params: unknown): Promise<VfxGetResult> {
   const name = nameOf(params);
   await known(docs, name);
@@ -120,10 +152,12 @@ export async function vfxGet(docs: VfxDocs, params: unknown): Promise<VfxGetResu
   if (!h) return { ...base, status: 'bad', canUndo: false, canRedo: false };
   const canUndo = canUndoDoc(h);
   const canRedo = canRedoDoc(h);
+  const effect = shownVfxDoc(h);
   return {
     ...base,
     status: 'ok',
-    effect: shownVfxDoc(h),
+    effect,
+    locals: readableLocals(effect, d.modules),
     canUndo,
     canRedo,
     ...(canUndo ? { undoLabel: h.undo.at(-1)!.label } : {}),

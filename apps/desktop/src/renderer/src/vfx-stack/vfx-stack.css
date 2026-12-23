@@ -93,6 +93,11 @@
 .rr-vfx-col-name {
   gap: var(--vj-space-0);
 }
+/* VX1: what later modules call a `Value` */
+.rr-vfx-local {
+  margin-left: var(--vj-space-1);
+  color: var(--vj-panel-fg-muted);
+}
 .rr-vfx-replace {
   flex: 1;
   min-width: 0;

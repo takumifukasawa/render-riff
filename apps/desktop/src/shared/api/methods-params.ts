@@ -9,7 +9,8 @@
  *   a timeline track holds the param, the shown value is the track's and `base` is under it).
  * - `params.set {id, value | normalized}`: only `bindable` params; written as `'live'` (like the
  *   HUD: a held param keeps the track's value, the write lands in `base`, a `liveOverride` track is
- *   not paused). A trigger (bool) fires through the same poll as MIDI / the remote.
+ *   not paused). A trigger (bool) fires through the same poll as MIDI / the remote. `panic.mode` and
+ *   `play.standalone` are refused (`disabled`, 0021 G: the live output); MIDI / the remote keep them.
  */
 import type { ApiMethodSpec } from './protocol';
 
@@ -111,7 +112,7 @@ export const PARAMS_API_METHODS: readonly ApiMethodSpec[] = [
     name: 'params.set',
     target: 'output',
     summary:
-      "Set one bindable (midi: true) param, by value or by normalized 0..1 (exactly one of them), as a live write like the HUD: values are brought into the declared range; a param a timeline track holds keeps the track's value (the write lands in base, held: true in the answer). A bool trigger (play.toggle, particles.reset, ...) set to true fires once, as from MIDI (set it back to false before the next press). Not bindable / unknown id / wrong type fail with 'invalid'.",
+      "Set one bindable (midi: true) param, by value or by normalized 0..1 (exactly one of them), as a live write like the HUD: values are brought into the declared range; a param a timeline track holds keeps the track's value (the write lands in base, held: true in the answer). A bool trigger (play.toggle, particles.reset, ...) set to true fires once, as from MIDI (set it back to false before the next press). panic.mode and play.standalone change the live output and are refused with 'disabled' (decision 0021 G). Not bindable / unknown id / wrong type fail with 'invalid'.",
     params: {
       type: 'object',
       required: ['id'],

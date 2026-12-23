@@ -26,7 +26,8 @@
 //    black canvas.
 //    No installed Chrome: skipped with the reason.
 // 7. MD1: the same export from the File menu (folder from the e2e hook, the confirm step clicked).
-// 8. FU4 (second test): two free-particles entities on an edited vfx/freeParticles.vfx.json.
+// 8. FU4 (second test): two free-particles entities on an edited vfx/freeParticles.vfx.json. VX1b:
+//    then a copy of it with a `Value` that an expression reads, for two numbers of the value.
 import { execFileSync } from 'node:child_process';
 import {
   copyFileSync,
@@ -646,6 +647,40 @@ test('FU4: two free-particles entities on an edited effect play as two clouds in
     // one apply, both lanes
     expect(higher.green.y).toBeLessThan(shipped.green.y - 0.05);
     expect(higher.red.y).toBeLessThan(shipped.red.y - 0.05);
+
+    // VX1b: the red cloud on a copy of the effect with a `Value` that an expression reads: its number
+    // alone moves the cloud in the player (a copy is drawn where its entity stands, no anchor)
+    const FALL = 'fallingCloud';
+    await client.result('vfx.create', { name: FALL, from: 'freeParticles' });
+    const lift = (value: number) => ({
+      op: 'insert',
+      path: ['update'],
+      value: { id: 'lift', module: 'Value', range: [-10, 10], params: { value } },
+    });
+    const fall = { id: 'fall', module: 'Accelerate', params: { accelY: { expr: 'local.lift' } } };
+    const vfx = async (ops: object[]) => {
+      const r = await client.result<VfxApplyApiResult>('vfx.apply', { name: FALL, ops });
+      expect(r.errors).toEqual([]);
+    };
+    await vfx([lift(4), { op: 'insert', path: ['update'], value: fall }]);
+    const spot = [0, 1, 2].map((k) => cam[12 + k]! - 3 * cam[8 + k]! + 0.7 * cam[k]!);
+    await client.result('scene.apply', {
+      ops: [
+        {
+          op: 'set',
+          id: 'e-dust',
+          path: ['components', 'c-particles', 'data', 'lane'],
+          value: FALL,
+        },
+        { op: 'set', id: 'e-dust', path: ['transform', 't'], value: spot },
+        { op: 'set', id: 'e-dust', path: ['transform', 's'], value: [0.2, 0.2, 0.2] },
+      ],
+      label: 'a value',
+    });
+    const up = await exportAndLook('value-up');
+    await vfx([{ op: 'set', path: ['update', 'lift', 'params', 'value'], value: -4 }]);
+    const down = await exportAndLook('value-down');
+    expect(down.red.y).toBeGreaterThan(up.red.y + 0.05);
   } finally {
     await browser.close();
     client.socket.destroy();

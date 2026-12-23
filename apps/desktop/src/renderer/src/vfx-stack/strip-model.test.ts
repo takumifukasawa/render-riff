@@ -83,7 +83,7 @@ describe('placeParamErrors', () => {
     );
     expect([...m.keys()]).toEqual(['update.drag.coefficient']);
     expect(m.get('update.drag.coefficient')).toEqual({
-      messages: ['unknown name', 'must be >= 0'],
+      messages: ['column 7: unknown name', 'must be >= 0'],
       column: 7,
     });
   });

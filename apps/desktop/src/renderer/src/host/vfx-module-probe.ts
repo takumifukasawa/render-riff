@@ -44,6 +44,8 @@ export interface VfxModuleProbeSpec {
   lifetime?: number;
   /** G2b: draw the lane's (quad / point) render shader after the dispatch. */
   render?: { code: string; size: number; vertsPerParticle: number };
+  /** VX3a: `post` / `base` may be built with `probe`: the bytes of its buffer and the row stride. */
+  probe?: { bytes: number; stride: number };
 }
 
 export interface VfxModuleProbeSample {
@@ -104,6 +106,7 @@ export async function vfxModuleProbe(
       sto(B.dead),
       sto(B.aliveNext),
       sto(B.aliveCur),
+      ...(spec.probe ? [sto(B.probe)] : []),
     ],
   });
   const layout = device.createPipelineLayout({ bindGroupLayouts: [bgl] });
@@ -143,6 +146,11 @@ export async function vfxModuleProbe(
   const aliveNext = buf(n * 4);
   const aliveCur = buf(n * 4);
   const all = [cam, lane, particles, counters, dead, aliveNext, aliveCur];
+  if (spec.probe) {
+    const probe = buf(spec.probe.bytes);
+    device.queue.writeBuffer(probe, 0, new Uint32Array([spec.probe.stride]));
+    all.push(probe);
+  }
 
   const params = new Float32Array(spec.params);
   const laneData = new ArrayBuffer(LANE_UNIFORM_BYTES);
@@ -179,9 +187,9 @@ export async function vfxModuleProbe(
   };
   const group = device.createBindGroup({
     layout: bgl,
-    entries: [B.cam, B.lane, B.particles, B.counters, B.dead, B.aliveNext, B.aliveCur].map(
-      (binding, i) => ({ binding, resource: { buffer: all[i]! } }),
-    ),
+    entries: [B.cam, B.lane, B.particles, B.counters, B.dead, B.aliveNext, B.aliveCur, B.probe]
+      .slice(0, all.length)
+      .map((binding, i) => ({ binding, resource: { buffer: all[i]! } })),
   });
   const wg = Math.ceil(n / 64);
 

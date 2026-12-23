@@ -27,6 +27,7 @@ export * from './lanes';
 export * from './layout';
 export * from './mesh';
 export * from './pool-sim';
+export * from './probe';
 export * from './schema';
 export * from './spawn';
 export * from './trails';
