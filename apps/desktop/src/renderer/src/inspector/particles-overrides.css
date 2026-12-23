@@ -38,8 +38,8 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(-1 * (var(--vj-space-1) + var(--vj-space-0)));
-  width: var(--vj-space-0);
+  left: calc(-1 * (var(--vj-space-1) + var(--vj-border-w)));
+  width: calc(var(--vj-space-0) + var(--vj-border-w));
   border-radius: var(--vj-border-w);
   background: var(--vj-panel-fg);
 }

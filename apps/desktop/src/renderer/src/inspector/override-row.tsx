@@ -3,7 +3,14 @@
  * one overridable value, or of the three params of a colour together (`useOverrideEdit`), and the
  * columns around the field (`OverrideBox`): dot | field | key marker | Keep | Menu.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from 'react';
 import type { ParamDecl, ParamValue } from '@render-riff/params';
 import type { ScenePath } from '@render-riff/scene';
 import type { EngineCommand } from '../host/protocol';
@@ -121,10 +128,31 @@ export type OverrideEdit = {
 };
 
 type Values = readonly OverrideValue[];
-type Drag = { lock: SceneGestureLock; from: readonly ParamValue[]; values: Values | null };
+type Drag = {
+  lock: SceneGestureLock;
+  /** The values shown at its start, and the live ones below a timeline's hold. */
+  from: readonly ParamValue[];
+  live: readonly ParamValue[];
+  values: Values | null;
+};
 
 const sameAll = (a: readonly ParamValue[], b: readonly ParamValue[]): boolean =>
   a.every((v, i) => sameLive(v, b[i]!));
+
+/** Forget `state` at its `until` (null: not timed). */
+function useExpiry<T extends { until: number | null }>(
+  state: T | null,
+  set: Dispatch<SetStateAction<T | null>>,
+): void {
+  useEffect(() => {
+    if (!state || state.until === null) return;
+    const t = setTimeout(
+      () => set((now) => (now === state ? null : now)),
+      Math.max(0, state.until - Date.now()),
+    );
+    return () => clearTimeout(t);
+  }, [state, set]);
+}
 
 export function useOverrideEdit(p: {
   ctx: EntityRowCtx;
@@ -145,22 +173,25 @@ export function useOverrideEdit(p: {
   const readOnly = paths.some((path) => fieldReadOnly(ctx, path));
   const overrides = ats.map((at) => overrideOf(component, at));
   const saved = parts.map((x) => x.decl.default as ParamValue);
-  const live = parts.map((x) => x.value);
+  /**
+   * After Esc: the live values from before the drag, until the lane answers with them. Its last
+   * answer may be a previewed value, which the next edit must not start from.
+   */
+  const [restored, setRestored] = useState<{ values: readonly ParamValue[]; until: number } | null>(
+    null,
+  );
+  const answered = parts.map((x) => x.value);
+  if (restored && sameAll(answered, restored.values)) setRestored(null);
+  useExpiry(restored, setRestored);
+  const live = restored ? restored.values : answered;
 
   /** The user's values while dragging (`until` null) and until the lane answers with them. */
   const [hold, setHold] = useState<{ values: Values; until: number | null } | null>(null);
   if (hold && hold.until !== null && sameAll(live, hold.values) && sameAll(saved, hold.values))
     setHold(null);
-  useEffect(() => {
-    if (!hold || hold.until === null) return;
-    const t = setTimeout(
-      () => setHold((h) => (h === hold ? null : h)),
-      Math.max(0, hold.until - Date.now()),
-    );
-    return () => clearTimeout(t);
-  }, [hold]);
+  useExpiry(hold, setHold);
 
-  const shown = hold ? hold.values : parts.map((x) => x.timeline ?? x.value);
+  const shown = hold ? hold.values : parts.map((x, i) => x.timeline ?? live[i]!);
   const below = hold ? hold.values : live;
 
   const commit = (values: Values): boolean => {
@@ -193,7 +224,9 @@ export function useOverrideEdit(p: {
         client: io.client,
         restore: !ok,
       });
-    if (!ok) setHold(null);
+    if (ok) return;
+    setHold(null);
+    if (d.values) setRestored({ values: d.live, until: Date.now() + HOLD_MS });
   };
   // the row goes away under a drag (another selection, the output closed): as Esc
   const abandon = useRef(() => {});
@@ -240,7 +273,7 @@ export function useOverrideEdit(p: {
     commit,
     begin: () => {
       const lock = beginSceneGestureLock(store, `Drag ${label}`);
-      drag.current = lock && { lock, from: shown, values: null };
+      drag.current = lock && { lock, from: shown, live, values: null };
     },
     move: (values) => {
       const d = drag.current;

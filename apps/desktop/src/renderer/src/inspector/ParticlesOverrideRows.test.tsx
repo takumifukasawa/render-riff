@@ -148,6 +148,23 @@ describe('editing', () => {
     expect(s.steps()).toBe(0);
   });
 
+  it('Esc after the lane answered with a previewed value: the next edit starts from the old one', () => {
+    const s = setup();
+    s.draw();
+    dragTo();
+    const v = lastPreview().value;
+    s.draw({}, { 'color.r': v });
+    fire(escape());
+    fire(pointer('pointerup', 20));
+    expect([shown(), box().dataset['liveDiffers']]).toEqual(['1', undefined]);
+    dragTo();
+    expect(lastPreview().value).toBe(v); // the same drag from the same start
+    fire(escape());
+    s.draw();
+    s.draw({}, { 'color.r': 2 }); // the lane answered: its values are shown again
+    expect(shown()).toBe('2');
+  });
+
   it('Play started under a drag: nothing is written', () => {
     const s = setup();
     s.draw();
