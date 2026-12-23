@@ -31,3 +31,26 @@ describe('shownMidiTargets', () => {
     expect(t).toEqual(midiTargetsForLanes(DEFAULT_MIDI_TARGETS, lanes).targets);
   });
 });
+
+describe("VM1: a project's own assignment", () => {
+  const lanes = [
+    { id: 'sparks', effect: 'voxels' },
+    { id: 'particles', effect: 'freeParticles' },
+    { id: 'e-dust', effect: 'freeParticles' },
+  ];
+  it('names one entity: it never follows to another one that runs the effect', () => {
+    const targets = ['vfx.voxels.throttle', 'vfx.voxels.throttle', 'vfx.e-dust.throttle', 'a.b'];
+    const custom = [false, true, true, true];
+    expect(midiTargetsForLanes(targets, lanes, custom)).toEqual({
+      targets: ['vfx.sparks.throttle', null, 'vfx.e-dust.throttle', 'a.b'],
+      warnings: [expect.stringContaining('no entity "voxels" runs a VFX lane')],
+    });
+    // the editor still shows what is assigned
+    expect(shownMidiTargets(targets, lanes, custom)).toEqual([
+      'vfx.sparks.throttle',
+      'vfx.voxels.throttle',
+      'vfx.e-dust.throttle',
+      'a.b',
+    ]);
+  });
+});

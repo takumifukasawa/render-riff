@@ -39,7 +39,7 @@ export type ParamRowSpec = {
   /** Global param id (`bloom.intensity`): what `param.set` takes. */
   id: string;
   decl: ParamDecl;
-  /** The MIDI slot (0-based) the param is on by default, or null. */
+  /** The (first) MIDI slot (0-based) that drives the param, or null. */
   midiSlot: number | null;
 };
 
@@ -212,24 +212,27 @@ export const SECTION_PLACE: Readonly<Record<string, SectionPlace>> = {
   look: 'settings',
 };
 
+/** What each MIDI slot drives (VM1: midi/use-midi-targets.ts; absent = the built-in defaults). */
+export type MidiTargets = readonly (string | null)[];
+
 /** The global sections placed in the Scene's Inspector, in the global order. */
-export function sceneSections(): SectionSpec[] {
-  return allGlobalSections().filter((s) => SECTION_PLACE[s.id] === 'scene');
+export function sceneSections(targets?: MidiTargets): SectionSpec[] {
+  return allGlobalSections(targets).filter((s) => SECTION_PLACE[s.id] === 'scene');
 }
 
 /** The global sections placed in the Settings panel, in the global order. */
-export function settingsSections(): SectionSpec[] {
-  return allGlobalSections().filter((s) => SECTION_PLACE[s.id] === 'settings');
+export function settingsSections(targets?: MidiTargets): SectionSpec[] {
+  return allGlobalSections(targets).filter((s) => SECTION_PLACE[s.id] === 'settings');
 }
 
 /** The global sections placed in the MIDI panel (the MIDI module's), in the global order. */
-export function midiSections(): SectionSpec[] {
-  return allGlobalSections().filter((s) => SECTION_PLACE[s.id] === 'midi');
+export function midiSections(targets?: MidiTargets): SectionSpec[] {
+  return allGlobalSections(targets).filter((s) => SECTION_PLACE[s.id] === 'midi');
 }
 
 /** Every global section from one definition, in the order of decision 0013. */
-function allGlobalSections(): SectionSpec[] {
-  const rows = paramRows(GLOBAL_PARAM_SOURCES);
+function allGlobalSections(targets: MidiTargets = DEFAULT_MIDI_TARGETS): SectionSpec[] {
+  const rows = paramRows(GLOBAL_PARAM_SOURCES, targets);
   const section = (s: { group: string; id: string; title: string }): SectionSpec => ({
     id: s.id,
     title: s.title,
@@ -271,13 +274,9 @@ function allGlobalSections(): SectionSpec[] {
       rows: [
         custom('midi-device', 'Device'),
         ...Array.from({ length: MIDI_SLOTS }, (_, i) =>
-          custom(`midi-slot-${i}`, midiSlotLabel(i), [
-            'learn',
-            ...(DEFAULT_MIDI_TARGETS[i] ? [DEFAULT_MIDI_TARGETS[i]] : ['unbound']),
-          ]),
+          custom(`midi-slot-${i}`, midiSlotLabel(i), ['learn', 'target', targets[i] ?? 'unbound']),
         ),
         custom('midi-reset', 'Reset mapping'),
-        custom('midi-bindable', 'Bindable params', ['targets']),
         // SC03: the debug keymap (keyboard -> a virtual MIDI device in the Game view)
         custom('midi-keymap', 'Keyboard device', ['keymap', 'debug', 'virtual']),
         custom('midi-keymap-json', 'Keymap', ['json', 'keys']),
@@ -334,8 +333,9 @@ export function selectionSections(
 export function inspectorSections(
   items: readonly SelectionItem[],
   sectionsOf?: SelectionSectionsOf,
+  targets?: MidiTargets,
 ): SectionSpec[] {
-  return items.length > 0 ? selectionSections(items, sectionsOf) : sceneSections();
+  return items.length > 0 ? selectionSections(items, sectionsOf) : sceneSections(targets);
 }
 
 /** The line shown when no section is listed: a search with no hit, or a selection without sections. */

@@ -6,6 +6,7 @@
  */
 import {
   getParam,
+  isMidiBindable,
   listParams,
   resolveParam,
   type ParamDecl,
@@ -40,6 +41,7 @@ export function declaredParam(id: string, decl: ParamDecl, value: ParamValue): D
     type: decl.type,
     range,
     tuple: TUPLE[decl.type] ?? 0,
+    ...(isMidiBindable(decl) ? { midi: true as const } : {}),
     ...(decl.type === 'enum' ? { options: [...decl.options] } : {}),
     value: Array.isArray(value) ? [...(value as readonly number[])] : value,
   };

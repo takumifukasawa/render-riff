@@ -31,6 +31,7 @@ import { useEditorScene, type EditorSceneView } from '../scene/use-editor-scene'
 import { entitySectionSpecs } from './entity-sections';
 import { EntityRow, getComponentSections, type EntityRowCtx } from './EntityRows';
 import { appSceneRegistry } from '../scene/app-registry';
+import { useMidiTargetsView } from '../midi/use-midi-targets';
 import { MIDI_SLOTS } from '../midi/mapping';
 import { PostVolumeShortcut } from './PostProcessRows';
 import {
@@ -71,7 +72,6 @@ import {
   type LookProps,
 } from './LookRows';
 import {
-  MidiBindableList,
   MidiDeviceControl,
   MidiKeymapEditor,
   MidiKeymapToggle,
@@ -247,7 +247,6 @@ export const CUSTOM_ROWS: Readonly<Record<string, (ctx: Ctx) => ReactNode>> = {
     ]),
   ),
   'midi-reset': () => <MidiResetControl />,
-  'midi-bindable': () => <MidiBindableList />,
   'modules-list': () => <ModulesList />,
   'midi-keymap': () => <MidiKeymapToggle />,
   'midi-keymap-json': () => <MidiKeymapEditor />,
@@ -395,9 +394,10 @@ export function Inspector({ look, selection: own }: InspectorProps) {
   const overrides = useEngineEvent('script.overrides');
   // SB03: the project's component types come with `scripts.state` (editor-boot.ts registers them)
   const scripts = useEngineEvent('scripts.state');
+  const { targets } = useMidiTargetsView();
   const sections = useMemo(
-    () => inspectorSections(selection, entitySectionsOf(scene, overrides, scripts)),
-    [selection, scene, overrides, scripts],
+    () => inspectorSections(selection, entitySectionsOf(scene, overrides, scripts), targets),
+    [selection, scene, overrides, scripts, targets],
   );
   const record = useRecordView(selection);
   const ctx: Ctx = { look, scene, record };

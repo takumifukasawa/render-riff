@@ -16,6 +16,7 @@ import { runVfxCall } from '../api/output/vfx';
 import { recallRemotePreset, resolveInRegistries, type RemotePresetReply } from '../remote/preset';
 import { getEngine } from '../engine';
 import { getMidi } from '../midi';
+import { getMidiTargetsStore, subscribeMidiTargets } from '../midi/targets-store';
 import { AUTOSHOW as CAPTURE_DEBUG_AUTOSHOW } from '../capture/view/shortcut';
 import { getCaptureHub } from '../capture/shared-sources';
 import { getDebugSource } from '../capture/view/source';
@@ -60,7 +61,25 @@ export function bootOutput(): void {
     return r;
   };
   // G1c / G3-1b: the effect documents (the `vfx.*` API and the editor's `vfx.call` / `vfx.changed`)
-  const vfxDocs = bootVfxDocs(window.api?.sketch, () => service?.timelineFiles() ?? []);
+  // VM1: what each MIDI slot drives (the defaults + the project's own assignments)
+  const midiTargets = getMidiTargetsStore();
+  const logMidiTargets = () => {
+    for (const p of midiTargets.view.problems) {
+      const at = p.slot === null ? '' : ` slot ${p.slot} (its default is used)`;
+      console.warn(`[midi] project.json${at}: ${p.reason}`);
+    }
+  };
+  let midiProblems = midiTargets.view.problems;
+  subscribeMidiTargets(midiTargets, () => {
+    if (JSON.stringify(midiProblems) === JSON.stringify(midiTargets.view.problems)) return;
+    midiProblems = midiTargets.view.problems;
+    logMidiTargets();
+  });
+  const vfxDocs = bootVfxDocs(
+    window.api?.sketch,
+    () => service?.timelineFiles() ?? [],
+    () => midiTargets.view.targets,
+  );
   service = startEngineService({
     endpoint,
     host: getAppHost(),
@@ -83,6 +102,10 @@ export function bootOutput(): void {
     },
     versions: window.api?.versions,
     midi: getMidi(),
+    midiTargets: {
+      get: () => midiTargets.view,
+      subscribe: (cb) => subscribeMidiTargets(midiTargets, cb),
+    },
     vfx: { docs: vfxDocs, call: (method, params) => runVfxCall(() => vfxDocs, method, params) },
     ...(hub && remoteLayout
       ? {

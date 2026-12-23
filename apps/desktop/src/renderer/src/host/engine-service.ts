@@ -35,6 +35,7 @@ import {
   type ParamRegistry,
 } from '@render-riff/params';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
+import { retargetServiceSlots, serviceMidiTargets } from './engine-service/midi-targets';
 import { isPanicMode } from './panic';
 import {
   opsSceneMirror,
@@ -136,6 +137,7 @@ import {
   STAGE3_AUTOSHOW,
   type Stage3Capture,
   type Stage3Runtime,
+  type MidiTargetsSource,
   type Stage3RuntimeDeps,
 } from '../stage3/stage3-runtime';
 import { applyVfxModuleFunction } from '../stage3/function-apply';
@@ -329,6 +331,11 @@ export interface EngineServiceDeps {
    * the mirror the Engine reads; its state goes to the editor as `midi.state`.
    */
   midi?: MidiSource;
+  /**
+   * VM1: what each MIDI slot drives (the defaults + the project's own assignments,
+   * midi/targets-store.ts). Absent (the web player, tests) = the built-in defaults.
+   */
+  midiTargets?: MidiTargetsSource;
   /**
    * Register the `dev.measure` command (default: measure builds only, `VITE_RENDER_RIFF_MEASURE`
    * > 0). Off = the command does not exist on the port.
@@ -1194,6 +1201,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           ctx.midiListeners.add(cb);
           return () => void ctx.midiListeners.delete(cb);
         },
+        midiTargets: d.midiTargets,
         onDiagnostics: emitDiagnostics,
         sceneSettings: () => ctx.sceneSettings,
         // SC02: the stage-3 views render the mirror's entities; SA04: with the scripts' override
@@ -1318,16 +1326,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   registerParamSet(panicRegistry, playTriggers.set);
   // RV04: MIDI -> `camera.switch.*` (triggers, host/camera-triggers.ts), same registry
   registerParamSet(panicRegistry, cameraTriggers.set);
-  const panicTargets = DEFAULT_MIDI_TARGETS.map((t) =>
-    t?.startsWith('panic.') ||
-    t?.startsWith('particles.') ||
-    t?.startsWith('scene.') ||
-    t?.startsWith('play.') ||
-    t?.startsWith('camera.switch.')
-      ? t
-      : null,
-  );
-  const panicBindings = createControlBindings(panicRegistry, panicTargets, ctx.midi);
+  const panicTargets = () =>
+    serviceMidiTargets(d.midiTargets?.get().targets ?? DEFAULT_MIDI_TARGETS);
+  const panicBindings = createControlBindings(panicRegistry, panicTargets(), ctx.midi);
   /** The trigger edges since the last poll (MIDI after its slots, F5-3b the remote per press). */
   const pollTriggers = (from: string) => {
     if (pollParticlesResetTrigger(particlesReset)) resetParticles(from);
@@ -1342,6 +1343,14 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   ctx.midiListeners.add((slots) => {
     applyControlSlots(panicBindings, slots);
     pollTriggers('MIDI');
+  });
+  // VM1: other targets: no param moves until its slot does, and no trigger fires from it
+  d.midiTargets?.subscribe(() => {
+    if (!retargetServiceSlots(panicBindings, panicTargets(), ctx.midi)) return;
+    pollParticlesResetTrigger(particlesReset);
+    pollSceneRestartTrigger(sceneRestart);
+    pollPlayTriggers(playTriggers);
+    pollCameraTriggers(cameraTriggers);
   });
 
   /**

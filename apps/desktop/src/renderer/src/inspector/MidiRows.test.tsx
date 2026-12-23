@@ -4,17 +4,37 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { legacyVfxLaneEntity } from '@render-riff/scene';
+import type { ProjectMidiTargets } from '../../../shared/project-midi';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const events: Record<string, unknown> = {};
+const request = () => Promise.resolve({ params: [] });
 vi.mock('../host/engine-client', () => ({
   useEngineEvent: (type: string) => events[type] ?? null,
-  getEngineClient: () => ({ send: () => {} }),
+  getEngineClient: () => ({ send: () => {}, request }),
   subscribeLatest: () => () => {},
   getLatest: () => null,
 }));
+
+const editorScene: { view: unknown } = { view: null };
+vi.mock('../scene/use-editor-scene', () => ({ useEditorScene: () => editorScene.view }));
+const changes: [number, unknown][] = [];
+let push: (t: ProjectMidiTargets) => void = () => {};
+let answer: string | null = null;
+// before the page's store is made (its first render)
+window.api = {
+  midiTargets: {
+    get: () => Promise.resolve({ overrides: {}, problems: [] }),
+    set: (slot: number, change: unknown) => {
+      changes.push([slot, change]);
+      return Promise.resolve({ problem: answer });
+    },
+    onChanged: (cb: typeof push) => ((push = cb), () => {}),
+  },
+} as never;
 
 import { MidiSlotControl } from './MidiRows';
 
@@ -44,5 +64,99 @@ describe('MIDI slot row target (G-R2)', () => {
     events['hud.tick'] = { stage3: { lanes: [{ id: 'sparks', effect: 'pointcloud' }] } };
     act(() => root.render(<MidiSlotControl slot={0} />));
     expect(targetText()).toBe('vfx.sparks.throttle');
+  });
+});
+
+describe('VM1: the param of a slot is picked in its row', () => {
+  const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+  const click = (el: Element | null | undefined) =>
+    act(async () => {
+      el!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+  const state = (overrides: Record<number, string | null>, problems: never[] | object[] = []) =>
+    act(() => push({ overrides, problems } as ProjectMidiTargets));
+  const render = () => act(() => root.render(<MidiSlotControl slot={0} />));
+  beforeEach(() => {
+    editorScene.view = {
+      scene: {
+        entities: [
+          legacyVfxLaneEntity('particles', 'free-particles', 'Free Particles'),
+          legacyVfxLaneEntity('e-dust', 'free-particles', 'Dust'),
+        ],
+      },
+      runtime: { entities: [] },
+    };
+    changes.length = 0;
+    answer = null;
+  });
+  afterEach(() => {
+    state({});
+    editorScene.view = null;
+  });
+
+  it("lists the second entity's Throttle by name and asks main for it", async () => {
+    render();
+    await click(byId('midi-target-0'));
+    const search = document.querySelector<HTMLInputElement>('.rr-tpick input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+        search,
+        'dust throttle',
+      );
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const hit = [...document.querySelectorAll('.rr-tpick-row')];
+    expect(hit).toHaveLength(1);
+    expect(hit[0]!.textContent).toContain('Dust');
+    await click(hit[0]);
+    expect(changes).toEqual([[0, { id: 'vfx.e-dust.throttle' }]]);
+    expect(document.querySelector('.rr-tpick')).toBeNull();
+    state({ 0: 'vfx.e-dust.throttle' });
+    expect(targetText()).toBe('Dust Throttle');
+    expect(byId('midi-target-0-menu')!.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('the menu: back to the default, or nothing', async () => {
+    state({ 0: 'vfx.e-dust.throttle' });
+    render();
+    const run = async (label: string) => {
+      await click(byId('midi-target-0-menu'));
+      const items = [...byId('midi-target-0-menu-list')!.querySelectorAll('[role="menuitem"]')];
+      await click(items.find((e) => e.textContent!.startsWith(label)));
+    };
+    await run('Unbind');
+    await run('Default');
+    expect(changes).toEqual([
+      [0, { id: null }],
+      [0, 'default'],
+    ]);
+    state({ 0: null });
+    expect(targetText()).toBe('unbound');
+  });
+
+  it('an entity that is not in the scene is said and kept; back in the scene it is named', () => {
+    state({ 0: 'vfx.e-gone.throttle' });
+    render();
+    expect(targetText()).toBe('Not in scene: vfx.e-gone.throttle');
+    expect(byId('midi-target-0')!.dataset['missing']).toBe('true');
+    state({ 0: 'vfx.e-dust.throttle' });
+    expect(byId('midi-target-0')!.dataset['missing']).toBeUndefined();
+    expect(changes).toEqual([]);
+  });
+
+  it('a malformed slot shows its default and the reason; a failed save says why', async () => {
+    render();
+    state({}, [{ slot: 0, reason: 'expected a param id or null' }]);
+    expect(byId('midi-target-0')!.dataset['target']).toBe(DEFAULT_MIDI_TARGETS[0]);
+    expect(byId('midi-target-0-problem')!.textContent).toContain('expected a param id or null');
+    state({ 0: 'vfx.e-dust.throttle' });
+    expect(byId('midi-target-0-problem')).toBeNull();
+    answer = 'EACCES';
+    await click(byId('midi-target-0-menu'));
+    await click(byId('midi-target-0-menu-list')!.querySelector('[role="menuitem"]'));
+    expect(byId('midi-target-0-save-problem')!.textContent).toBe(
+      'project.json was not saved: EACCES',
+    );
+    expect(targetText()).toBe('Dust Throttle'); // not in effect
   });
 });

@@ -128,7 +128,7 @@ const byName = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
  */
 export function paramPickTree(
   params: readonly DeclaredParam[],
-  asset: TimelineAsset,
+  asset: Pick<TimelineAsset, 'tracks'>,
   names: ReadonlyMap<string, string> = new Map(),
 ): ParamPickNode[] {
   // FU3: a param with a second id is offered once, and taken by a track on either id

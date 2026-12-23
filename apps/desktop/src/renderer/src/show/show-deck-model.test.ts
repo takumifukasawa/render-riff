@@ -76,6 +76,20 @@ describe('show deck faders (U06, decision 0013: generated from the params MIDI b
     expect(midiParamLabel('no.such.param')).toBe('no.such.param');
   });
 
+  it("VM1: a slot's own target is named by its entity; a default keeps its label", () => {
+    const names = new Map([
+      ['e-dust', 'Dust'],
+      ['pointcloud', 'Point Cloud'],
+    ]);
+    const targets = ['vfx.pointcloud.throttle', 'vfx.e-dust.throttle', 'vfx.e-dust.out.opacity'];
+    expect(faderBank('A', state(), targets, names).slice(0, 4)).toMatchObject([
+      { label: 'pointcloud Throttle' },
+      { label: 'Dust Throttle', param: 'vfx.e-dust.throttle' },
+      { label: 'Dust out.opacity' },
+      { label: 'unbound', param: null },
+    ]);
+  });
+
   it('without MIDI state: no CC, value 0; a learning slot and an unbound CC show it', () => {
     expect(faderBank('A', null)[0]).toMatchObject({ value: 0, cc: 'no CC', learning: false });
     const mapping = defaultNanoKontrol2Mapping().map((m, i) => (i === 2 ? null : m));

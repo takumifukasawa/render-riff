@@ -20,6 +20,10 @@ export function apiForRole(role: AppRole, full: PreloadApi): PreloadApi {
     delete output.scriptTrust; // SB05: the editor shows the trust prompt
     delete output.scriptTools; // SB06: the editor's status / Open in editor
     delete output.exportWeb; // F6-8: the editor runs the export command
+    if (output.midiTargets) {
+      const { get, onChanged } = output.midiTargets; // VM1: only the editor changes them
+      output.midiTargets = { get, onChanged };
+    }
     return output;
   }
   const editor = { ...full };

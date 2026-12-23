@@ -8,7 +8,6 @@
 import { FREE_PARTICLES_EFFECT_ID, VFX_EFFECTS_DIR, type VfxBinding } from '@render-riff/vfx';
 import type { TimelineFileEntry } from '../../../../shared/timeline-files';
 import type { SketchApi } from '../../../../shared/preload-api';
-import { DEFAULT_MIDI_TARGETS } from '../../midi/targets';
 import { freeEffectLanes, rebuildActiveFreeEffect } from '../../host/free-particles-effect';
 import { effectLaneIds, rebuildEffectLanes, whenEffectLanesLive } from './active-layer';
 import { effectModulesLoader } from './module-files';
@@ -37,6 +36,8 @@ export function vfxBindingsOf(
 export function bootVfxDocs(
   sketch: SketchApi | undefined,
   timelines: () => Iterable<TimelineFileEntry>,
+  /** What each MIDI slot drives now (midi/targets-store.ts). */
+  midiTargets: () => readonly (string | null)[],
 ): VfxDocs | null {
   if (docs || !sketch) return docs;
   const self = createVfxDocs({
@@ -50,7 +51,7 @@ export function bootVfxDocs(
     whenLive: (lanes) => whenEffectLanesLive(lanes),
     loadModules: effectModulesLoader(sketch.load.bind(sketch)),
     lanesOf: (id) => (id === FREE_PARTICLES_EFFECT_ID ? freeEffectLanes() : effectLaneIds(id)),
-    bindings: () => vfxBindingsOf(DEFAULT_MIDI_TARGETS, timelines()),
+    bindings: () => vfxBindingsOf(midiTargets(), timelines()),
     log: (level, msg) => (level === 'warn' ? console.warn(msg) : console.info(msg)),
   });
   sketch.onExternalChange((c) => {

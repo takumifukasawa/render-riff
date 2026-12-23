@@ -77,12 +77,12 @@ const INSPECTOR_CONTROLS = [
 ];
 
 /** The MIDI panel's controls (the MIDI module's tab beside Settings): 16 meters that are the learn
- * buttons, reset, the bindable list, the keyboard device. */
+ * buttons, the param each slot drives, reset, the keyboard device. */
 const MIDI_CONTROLS = [
   ...Array.from({ length: MIDI_SLOTS }, (_, i) => `midi-learn-${i}`),
   ...Array.from({ length: MIDI_SLOTS }, (_, i) => `midi-meter-${i}`),
   'midi-reset',
-  'midi-bindable',
+  ...Array.from({ length: MIDI_SLOTS }, (_, i) => `midi-target-${i}`),
   'midi-keymap-toggle',
 ];
 const midiPanel = (p: Page) => p.locator('[data-slot="midi"]');

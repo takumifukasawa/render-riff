@@ -7,11 +7,13 @@
 import { useMemo } from 'react';
 import { useEditorScene } from '../scene/use-editor-scene';
 import { SectionPanel, type InspectorProps } from '../inspector/Inspector';
+import { useMidiTargetsView } from '../midi/use-midi-targets';
 import { settingsSections } from '../inspector/inspector-model';
 
 export function SettingsPanel({ look }: Pick<InspectorProps, 'look'>) {
   const scene = useEditorScene();
-  const sections = useMemo(() => settingsSections(), []);
+  const { targets } = useMidiTargetsView();
+  const sections = useMemo(() => settingsSections(targets), [targets]);
   return (
     <SectionPanel
       sections={sections}

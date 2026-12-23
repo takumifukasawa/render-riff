@@ -57,6 +57,7 @@ export const OUTPUT_POWERS = {
   playSettings: null,
   outputAudio: 'Read the project’s audio file list and the A/V offset setting',
   remoteLayout: 'Read the project’s iPhone remote layout (remote.json, read-only)',
+  midiTargets: 'Read which param each MIDI slot drives in this project (read-only)',
   project: null,
   chrome: null,
   control: 'Answer the external API’s calls routed to the output window',

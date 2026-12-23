@@ -90,5 +90,5 @@ export const chordOf = (s: ShortcutEntry): string =>
 /** The hint lines shown in the view (mouse + keys). */
 export function shortcutHint(): string {
   const keys = SHORTCUTS.map((s) => `${s.label} ${s.action}`).join(' · ');
-  return `drag orbit · wheel zoom (the live Orbit camera) · ${keys} · MIDI: learn in the MIDI panel (slots in midi/targets.config.json)`;
+  return `drag orbit · wheel zoom (the live Orbit camera) · ${keys} · MIDI: knobs and their params in the MIDI panel`;
 }

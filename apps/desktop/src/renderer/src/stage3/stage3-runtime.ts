@@ -68,6 +68,7 @@ import { setFreeParticlesPausedEngine } from '../engine/engine';
 import type { FramePatch, Stage3Hud, Stage3Input } from '../host/protocol';
 import type { RenderHost } from '../host/render-host';
 import { FREE_PARTICLES_LANE_ID } from '@render-riff/features';
+import type { EffectiveMidiTargets } from '../../../shared/project-midi';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
 import { BACKGROUND_DEBUG_MODES } from './background/params';
 import { bindCameraParams } from './camera/camera-params';
@@ -161,6 +162,12 @@ export type Stage3Capture = {
   source?: () => CaptureSource | null;
 };
 
+/** VM1: which param each MIDI slot drives (midi/targets-store.ts). */
+export type MidiTargetsSource = {
+  get: () => Pick<EffectiveMidiTargets, 'targets' | 'custom'>;
+  subscribe: (cb: () => void) => () => void;
+};
+
 export interface Stage3RuntimeDeps {
   canvas: HTMLCanvasElement;
   host: RenderHost;
@@ -172,6 +179,8 @@ export interface Stage3RuntimeDeps {
   /** The engine side's mirror of the 16 MIDI slots (fed by `midi.slots`). */
   midiSlots: () => Float32Array;
   onMidiSlots: (cb: (slots: Float32Array) => void) => () => void;
+  /** VM1: what each MIDI slot drives now, and its changes. Absent = the built-in defaults. */
+  midiTargets?: MidiTargetsSource | undefined;
   /** Diagnostics of an editable function (lane `update`, `fieldUpdate`) -> `function.diagnostics`. */
   onDiagnostics: (functionId: string, list: readonly EditorDiagnostic[]) => void;
   /** Scene view settings when the scene view opens (the engine service keeps them). */
@@ -530,8 +539,11 @@ function buildStage3Runtime(
   // scene adds / removes a lane. Each warning is logged once.
   const midiWarned = new Set<string>();
   let bindings: ReturnType<typeof createControlBindings>;
+  let boundLanes: readonly VfxInstance[] = wantLanes;
   function bindMidi(lanes: readonly VfxInstance[]): void {
-    const r = midiTargetsForLanes(DEFAULT_MIDI_TARGETS, lanes);
+    boundLanes = lanes;
+    const m = d.midiTargets?.get();
+    const r = midiTargetsForLanes(m?.targets ?? DEFAULT_MIDI_TARGETS, lanes, m?.custom);
     bindings = createControlBindings(params, r.targets, d.midiSlots());
     for (const e of [...r.warnings, ...checkControlBindings(bindings)]) {
       if (midiWarned.has(e)) continue;
@@ -541,6 +553,8 @@ function buildStage3Runtime(
   }
   bindMidi(wantLanes);
   undo.push(d.onMidiSlots((slots) => applyControlSlots(bindings, slots)));
+  // VM1: bound again with the live slot values as the baseline: no param moves until its knob does
+  if (d.midiTargets) undo.push(d.midiTargets.subscribe(() => bindMidi(boundLanes)));
   // C403: what Restart puts back: this view's own sets as created (the shared host post / panic /
   // trigger sets excluded: the engine service resets those)
   const serviceSets = new Set<ParamSet>([

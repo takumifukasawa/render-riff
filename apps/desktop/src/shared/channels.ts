@@ -207,4 +207,12 @@ export const CHANNELS = {
    */
   remoteLayoutGet: 'remote-layout:get',
   remoteLayoutChanged: 'remote-layout:changed',
+  /**
+   * VM1: the project's MIDI slot -> param assignments (project.json `settings.midi.targets`,
+   * shared/project-midi.ts). Both windows `project:midi-targets-get` (invoke: now) and
+   * `project:midi-targets-changed` (push); editor -> main `project:midi-targets-set` (one slot).
+   */
+  midiTargetsGet: 'project:midi-targets-get',
+  midiTargetsSet: 'project:midi-targets-set',
+  midiTargetsChanged: 'project:midi-targets-changed',
 } as const;

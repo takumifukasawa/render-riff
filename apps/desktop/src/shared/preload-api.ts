@@ -1,6 +1,7 @@
 import type { PanelId } from './panels';
 import type { FunctionFiles } from './function-files';
 import type { Look } from './project-look';
+import type { MidiTargetChange, ProjectMidiTargets } from './project-midi';
 import type { ProjectRenameResult } from './project-rename-refs';
 import type {
   CaptureCandidate,
@@ -160,6 +161,18 @@ export interface MenuApi {
 export interface ProjectLookApi {
   get(): Promise<Look>;
   set(look: Look): Promise<{ look: Look; problem: string | null }>;
+}
+
+/**
+ * VM1: which param each MIDI slot drives in this project (`settings.midi.targets` of
+ * project.json). Both windows read it and hear every change; the editor changes it.
+ */
+export interface MidiTargetsApi {
+  get(): Promise<ProjectMidiTargets>;
+  /** Returns unsubscribe. */
+  onChanged(cb: (t: ProjectMidiTargets) => void): () => void;
+  /** Editor window only: change one slot; `problem` says why project.json was not written. */
+  set?(slot: number, change: MidiTargetChange): Promise<{ problem: string | null }>;
 }
 
 export interface ProjectApi {
@@ -434,6 +447,8 @@ export interface PreloadApi {
   outputAudio?: OutputAudioApi;
   /** Output window only (F5-3b): the iPhone remote layout. */
   remoteLayout?: RemoteLayoutApi;
+  /** VM1: the project's MIDI slot -> param assignments. */
+  midiTargets?: MidiTargetsApi;
   /** Editor window only (PJ02). */
   project?: ProjectApi;
   /** Editor window only (UI04): the designed title bar's window buttons and menu. */
