@@ -12,7 +12,14 @@
  *   scene's (or the param's) current value.
  * Plain data + functions.
  */
-import type { ComponentItem, Entity, PropMeta, Scene, SceneRegistry } from '@render-riff/scene';
+import {
+  unstoredDataValue,
+  type ComponentItem,
+  type Entity,
+  type PropMeta,
+  type Scene,
+  type SceneRegistry,
+} from '@render-riff/scene';
 import {
   bindCurve,
   evalCurve,
@@ -170,9 +177,14 @@ export function entityCurveValue(e: Entity, curve: CurveSpec): KeyValue | null {
   if (!found) return null;
   let v: unknown = found.item.data;
   for (const part of cc.property.split('.')) {
-    if (v === null || typeof v !== 'object') return null;
+    if (v === null || typeof v !== 'object') {
+      v = undefined;
+      break;
+    }
     v = (v as Record<string, unknown>)[part];
   }
+  // M1c: a mesh value the entity does not store is the material's
+  v ??= unstoredDataValue(found.item.type, cc.property.split('.'));
   if (ch !== undefined) v = Array.isArray(v) ? v[ch] : undefined;
   return typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean' ? v : null;
 }

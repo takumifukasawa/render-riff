@@ -6,7 +6,8 @@
  *
  * Flow:
  * - `recordableField(entity, registry, path)`: is the scene path a recordable field (U8 a:
- *   numeric top-level props only; D11: never `enabled`; D3: no nested props)?
+ *   numeric top-level props only; D11: never `enabled`; D3: no nested props, except a mesh's
+ *   material values, M1c)?
  * - `beginRecord(input)` at the press: pins the target (`RecordTarget`, the contract with TBR3a):
  *   file, director, entity, binding (D15 / D22), the track / clip to key (the winning track of the
  *   field, D23; U7 extension; U5 / D3 new track), the key tick (D1) and the resolver. Refuses on a
@@ -37,6 +38,7 @@ import {
   type TransformCurve,
   type TransformProperty,
 } from '@render-riff/timeline';
+import { animatableProp } from './animatable-props';
 import { componentAddresses, newPropertyTrack } from './edit-tracks';
 import { keyInClipOps } from './gesture-keys';
 import {
@@ -51,7 +53,7 @@ import { keyFrameTick } from './view-model-time';
 
 // ---- fields -------------------------------------------------------------------------------------
 
-/** The curve spec of a field without its channel: a transform property or a top-level component prop. */
+/** The curve spec of a field without its channel: a transform property or a component prop (its data keys joined with dots). */
 export type RecordFieldBase =
   | { readonly property: TransformProperty }
   | { readonly component: string; readonly property: string };
@@ -78,7 +80,7 @@ const isChannel = (v: unknown, channels: number): v is number =>
 
 /**
  * The recordable field a scene path writes (`['transform', 't'|'r'|'s', i?]` or
- * `['components', <component id>, 'data', <prop>, i?]`), else why it is not recordable.
+ * `['components', <component id>, 'data', <prop>, i?]`; a mesh: also `'params', <param>`), else why it is not recordable.
  */
 export function recordableField(
   entity: Entity,
@@ -100,22 +102,25 @@ export function recordableField(
     return { problem: `${path.join('.')} is not a recordable field` };
   const found = componentAddresses(entity).find((c) => c.item.id === path[1]);
   if (!found) return { problem: `no component ${String(path[1])} on "${entity.name}"` };
-  const def = registry.components.get(found.item.type);
-  const key = path[3];
-  const meta = def?.props?.find((m) => m.key === key);
+  // M1c: a mesh's material values are the one nested group that records (`data.params.<param>`)
+  const nested = found.item.type === 'mesh' && path[3] === 'params' && typeof path[4] === 'string';
+  const keys = nested ? [path[3], path[4] as string] : [path[3]];
+  const key = keys.join('.');
+  const meta = animatableProp(registry, found.item.type, key);
   if (!meta) return { problem: `${found.item.type} has no prop "${key}" in its schema` };
   if (key === 'enabled') return { problem: '`enabled` is not recordable (use Activation)' };
   const channels =
     meta.kind === 'number' ? 0 : meta.kind === 'vec3' || meta.kind === 'color' ? 3 : null;
   if (channels === null) return { problem: `${meta.label} is not a number (only numbers record)` };
-  const rest = path.length - 4;
-  if (rest > 1 || (rest === 1 && !isChannel(path[4], channels)))
+  const at = 3 + keys.length;
+  const rest = path.length - at;
+  if (rest > 1 || (rest === 1 && !isChannel(path[at], channels)))
     return { problem: `${path.join('.')}: nested props do not record (add a track first)` };
   return {
     base: { component: found.address, property: key },
     channels,
-    ...(rest === 1 ? { channel: path[4] as number } : {}),
-    prop: key,
+    ...(rest === 1 ? { channel: path[at] as number } : {}),
+    prop: keys[keys.length - 1]!,
   };
 }
 

@@ -12,9 +12,10 @@ import {
   meshParamProblem,
   resolveMeshMaterial,
   type JsonObject,
+  type BuiltinMeshParam,
   type MeshMaterialValues,
 } from '@render-riff/scene';
-import { beginFieldDrag, setFieldValue, useFieldDrag } from '../edit/field-edit';
+import { beginFieldDrag, fieldEditRecords, setFieldValue, useFieldDrag } from '../edit/field-edit';
 import { setEntityValue } from '../scene/scene-edits';
 import { ColorInput } from '../vfx-stack/ColorParam';
 import type { Rgb } from '../vfx-stack/color-model';
@@ -27,6 +28,7 @@ import {
   VecRow,
   type EntityRowCtx,
   type EntityRowRender,
+  type FieldTarget,
 } from './EntityRows';
 import {
   clearMeshValueEdit,
@@ -44,6 +46,17 @@ const savedData = (ctx: EntityRowCtx): JsonObject => {
 
 const valuesOf = (ctx: EntityRowCtx): MeshMaterialValues => resolveMeshMaterial(roleData(ctx));
 
+/**
+ * M1c: where an edit of param `name` goes: while it records, the param itself (the key's field);
+ * else the scene, whose first param brings the `params` object (`meshParamEdit`).
+ */
+function paramTarget(ctx: EntityRowCtx, name: BuiltinMeshParam): FieldTarget {
+  const path = rolePath(ctx, 'params', name);
+  if (fieldEditRecords(ctx.store, ctx.entity.id, path)) return { path, wrap: (v) => v };
+  const edit = meshParamEdit(savedData(ctx), name);
+  return { path: rolePath(ctx, ...edit.keys), wrap: edit.wrap };
+}
+
 const LABELS: Readonly<Record<MeshValueKey, string>> = {
   color: 'Colour',
   roughness: 'Roughness',
@@ -54,7 +67,8 @@ const LABELS: Readonly<Record<MeshValueKey, string>> = {
 /** The marks and the Menu around a material value's field. */
 function MeshValueBox(p: { ctx: EntityRowCtx; name: MeshValueKey; children: ReactNode }) {
   const { ctx, name } = p;
-  const stored = storedMeshValue(roleData(ctx), name);
+  // the scene's own value: one a script or a timeline writes now is not stored (M1c)
+  const stored = storedMeshValue(savedData(ctx), name);
   const own = stored !== undefined;
   const problem = own && name !== 'color' ? meshParamProblem(name, stored) : null;
   const source =
@@ -138,15 +152,15 @@ function ColourRow({ ctx }: { ctx: EntityRowCtx }) {
 
 /** Roughness / Metallic: 0..1. */
 function UnitRow({ ctx, name }: { ctx: EntityRowCtx; name: 'roughness' | 'metallic' }) {
-  const edit = meshParamEdit(savedData(ctx), name);
   return (
     <MeshValueBox ctx={ctx} name={name}>
       <div className="rr-slider">
         <SceneNumber
           ctx={ctx}
-          path={rolePath(ctx, ...edit.keys)}
+          path={rolePath(ctx, 'params', name)}
           value={valuesOf(ctx)[name]}
-          encode={(v) => edit.wrap(Math.min(1, Math.max(0, v)))}
+          encode={(v) => Math.min(1, Math.max(0, v))}
+          target={() => paramTarget(ctx, name)}
           min={0}
           max={1}
           step={0.005}
@@ -162,10 +176,8 @@ function UnitRow({ ctx, name }: { ctx: EntityRowCtx; name: 'roughness' | 'metall
 function EmissiveRow({ ctx }: { ctx: EntityRowCtx }) {
   const drag = useFieldDrag();
   const { store, entity } = ctx;
-  const edit = meshParamEdit(savedData(ctx), 'emissive');
-  const path = rolePath(ctx, ...edit.keys);
-  /** How the drag's values are stored: the path it began with, whatever the row shows since. */
-  const wrapAtStart = useRef(edit.wrap);
+  /** Where the drag's values go: the target it began with, whatever the row shows since. */
+  const atStart = useRef<FieldTarget | null>(null);
   return (
     <MeshValueBox ctx={ctx} name="emissive">
       <ColorInput
@@ -173,19 +185,23 @@ function EmissiveRow({ ctx }: { ctx: EntityRowCtx }) {
         max={undefined}
         label={LABELS.emissive}
         testId="inspector-mesh-emissive"
-        disabled={fieldReadOnly(ctx, path)}
+        disabled={fieldReadOnly(ctx, rolePath(ctx, 'params', 'emissive'))}
         edit={{
           begin: () => {
-            wrapAtStart.current = edit.wrap;
-            drag.begin(beginFieldDrag(store, entity.id, path, 'Drag Emissive', { shown: entity }));
+            const t = (atStart.current = paramTarget(ctx, 'emissive'));
+            drag.begin(
+              beginFieldDrag(store, entity.id, t.path, 'Drag Emissive', { shown: entity }),
+            );
           },
-          move: (rgb: Rgb) => drag.update(wrapAtStart.current([...rgb])),
+          move: (rgb: Rgb) => drag.update(atStart.current?.wrap([...rgb])),
           end: () => drag.end(),
           cancel: () => drag.cancel(),
-          commit: (rgb: Rgb) =>
-            void setFieldValue(store, entity.id, path, edit.wrap([...rgb]), 'Set Emissive', {
+          commit: (rgb: Rgb) => {
+            const t = paramTarget(ctx, 'emissive');
+            setFieldValue(store, entity.id, t.path, t.wrap([...rgb]), 'Set Emissive', {
               shown: entity,
-            }),
+            });
+          },
         }}
       />
     </MeshValueBox>

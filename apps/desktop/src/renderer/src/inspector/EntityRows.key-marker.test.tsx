@@ -117,6 +117,19 @@ describe('key markers on entity rows (0032)', () => {
     expect(clicks[1]?.row.kind).toBe('path');
   });
 
+  it('M1c: a mesh value the entity does not store has a marker; the click sends the material value', () => {
+    render();
+    for (const [row, shown] of [
+      ['mesh-roughness', 0.5],
+      ['mesh-metallic', 0],
+      ['mesh-emissive', [0, 0, 0]],
+      ['mesh-color', [0.8, 0.8, 0.8]],
+    ] as const) {
+      press(marker(row)!);
+      expect(clicks.at(-1)).toMatchObject({ action: 'add', shown });
+    }
+  });
+
   it('a secondary button and a blocked marker send nothing', () => {
     render();
     press(marker('transform-position')!, 2);
