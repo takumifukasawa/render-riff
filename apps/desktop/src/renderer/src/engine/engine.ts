@@ -44,7 +44,7 @@ import {
   createFreeParticlesGpu,
   drawOrbitFreeParticlesGpu,
   writeParamsFreeParticlesGpu,
-  writeFreeHostGlobals,
+  writeLaneHostParams,
   type LaneGpu,
   type LaneBuildError,
   type ResolvedEffect,
@@ -991,10 +991,10 @@ function frameEngine(self: Engine, f: HostFrame): void {
   // The orbit projection's aspect = the render target's (render resolution, not the canvas).
   const size = viewRenderSizeRenderHost(self.host, { width: canvas.width, height: canvas.height });
   // the acceleration globals of stage 1 (resolution, audio[8] = 0 as before, midi[16]): the
-  // module's host* params, read by the next lane step
+  // module's host* params (and those of any other module file), read by the next lane step
   const midi = self.midiSource?.();
   const live = liveLaneEngine(self);
-  if (live) writeFreeHostGlobals(live.effect, { width: size.width, height: size.height, midi });
+  if (live) writeLaneHostParams(live.effect, { width: size.width, height: size.height, midi });
   if (gpu.free)
     writeParamsFreeParticlesGpu(gpu.free, {
       time: f.time,

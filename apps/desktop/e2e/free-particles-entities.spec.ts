@@ -2,8 +2,16 @@
 // Transform, Throttle, seed and look draw as two clouds, an `acceleration()` apply reaches both
 // running lanes and reads `midi[]` there, `vfx.free-particles.*` moves the FIRST entity's params
 // (one value, listed once), and the scene's values survive a restart of the app and a lost GPU
-// device.
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+// device. VX1c: so do a second module file and an expression that reads a `Value` in the effect
+// itself, next to the applied `acceleration()`.
+import {
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
@@ -11,6 +19,7 @@ import { legacyVfxLaneEntity } from '../../../packages/scene/src/vfx-instances';
 import type { CaptureResult } from '../src/shared/api/methods-capture';
 import type { SceneApplyResult, SceneGetResult } from '../src/shared/api/methods-document';
 import type { ParamsListResult } from '../src/shared/api/methods-params';
+import type { VfxApplyApiResult } from '../src/shared/api/methods-vfx';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/live/test-hooks';
 import type {} from '../src/renderer/src/stage3/test-hook';
@@ -38,6 +47,29 @@ const MIDI_PUSH = `vec3 acceleration(vec3 position, vec3 velocity, float time) {
   return vec3(0.0, push, 0.0) - velocity * 4.0;
 }
 `;
+
+/** VX1c: a second module file of the effect: it writes its param into every particle's lifetime. */
+const MARK = `/* rr-module
+{
+  "doc": "e2e: a mark in the lifetime (the free particles never die and are not drawn by it).",
+  "reads": ["particle.velocity"],
+  "writes": ["particle.velocity"],
+  "params": {"mark": {"type": "float", "default": 1, "doc": "The mark (s)."}}
+}
+*/
+void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime, float mark) {
+    particle.velocity.w = mark;
+}
+`;
+/** ... with a `Value` that its param's expression reads: the mark is 6. */
+const MARK_OPS = [
+  { op: 'insert', path: ['update'], value: { id: 'gain', module: 'Value', params: { value: 2 } } },
+  {
+    op: 'insert',
+    path: ['update'],
+    value: { id: 'mark', module: 'mark.glsl', params: { mark: { expr: 'local.gain * 3.0' } } },
+  },
+];
 
 const waitStage3 = (page: Page) =>
   page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, { timeout: 30_000 });
@@ -71,6 +103,19 @@ const bothMove = (page: Page, want: 0 | 1) => async () => {
   const m = [await motion(page, FIRST), await motion(page, SECOND)];
   return m.map((x) => !!x && Math.abs(x.speed - want) < 0.05 && Math.abs(x.vy - want) < 0.05);
 };
+
+/** The lifetimes in both lanes (VX1c: the mark). */
+const marks = async (page: Page) =>
+  page.evaluate(
+    async (ids) => {
+      const seen = new Set<number>();
+      for (const id of ids)
+        for (const p of (await window.__renderRiffVfx!.sampleParticles(id, 200))?.particles ?? [])
+          seen.add(p.lifetime);
+      return [...seen];
+    },
+    [FIRST, SECOND],
+  );
 
 async function shot(client: ApiClient, name: string, env: string, afterSeq?: number) {
   const r = await client.result<CaptureResult>('capture', {
@@ -223,6 +268,36 @@ test('two free-particles entities: two clouds, one apply for both, midi[] in the
       await editor.keyboard.press('5'); // 56 / 127
       await expect.poll(bothMove(page, 0), { timeout: 30_000 }).toEqual([true, true]);
 
+      // VX1c: a second module file and an expression, next to the applied acceleration: both lanes
+      writeFileSync(join(sketchRoot, 'vfx', 'mark.glsl'), MARK);
+      const effect = { name: 'freeParticles' };
+      const marked = await client.result<VfxApplyApiResult>('vfx.apply', {
+        ...effect,
+        ops: MARK_OPS,
+      });
+      expect(marked, JSON.stringify(marked)).toMatchObject({ status: 'applied', errors: [] });
+      await expect.poll(() => marks(page), { timeout: 30_000 }).toEqual([6]);
+      expect(await bothMove(page, 0)()).toEqual([true, true]);
+      // the function applied again keeps them; an expression that does not compile changes nothing
+      const again = await editor.evaluate(
+        ([id, text]) => window.__renderRiffTest!.functions!.apply(id!, text!),
+        [FREE_FN, MIDI_PUSH] as const,
+      );
+      expect(again.status).toBe('applied');
+      const bad = await client.result<VfxApplyApiResult>('vfx.apply', {
+        ...effect,
+        ops: [
+          {
+            op: 'set',
+            path: ['update', 'mark', 'params', 'mark'],
+            value: { expr: 'local.gain * nope' },
+          },
+        ],
+      });
+      expect(bad).toMatchObject({ status: 'failed', stage: 'validate' });
+      await hook.waitFrames(5);
+      expect(await marks(page)).toEqual([6]);
+
       expect(await hook.diagnostics()).toEqual([]);
       await editor.evaluate(() => window.__renderRiffTest!.scene!.flush!());
       const file = lastGoodFileOf(userData, sketchRoot);
@@ -248,6 +323,7 @@ test('two free-particles entities: two clouds, one apply for both, midi[] in the
       expect(await values(again.client)).toEqual([0.8, 0.5]);
       // the applied function came back too, in both: at rest without MIDI
       await expect.poll(bothMove(page, 0), { timeout: 30_000 }).toEqual([true, true]);
+      await expect.poll(() => marks(page), { timeout: 30_000 }).toEqual([6]); // from the file
       expectTwoClouds(await shot(again.client, 'again', 'RR_SHOT_AGAIN'), 'again');
 
       // FU4: a lost GPU device: the lanes are made again with the scene's Throttle and look
@@ -260,6 +336,7 @@ test('two free-particles entities: two clouds, one apply for both, midi[] in the
         .poll(() => freeLanes(page), { timeout: 60_000 })
         .toEqual([laneRow(FIRST, 0.8), laneRow(SECOND, 0.5)]);
       expect((await recovery()).state).toBe('ok');
+      await expect.poll(() => marks(page), { timeout: 30_000 }).toEqual([6]);
       expect(await values(again.client)).toEqual([0.8, 0.5]);
       const { params } = await again.client.result<ParamsListResult>('params.list', {});
       const look = (id: string) => params.find((p) => p.id === id)?.value;

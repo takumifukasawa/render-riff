@@ -3,12 +3,13 @@
 // Particles entity opens them in the VFX panel (the project copy vfx/freeParticles.vfx.json is
 // made then), a panel edit rebuilds the Engine's lane with its particles kept (no re-seed jump),
 // and the panel's Mod+Z puts the file and the lane back. The panel header's Throttle drives the
-// param of the selected entity's lane.
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+// param of the selected entity's lane. VX1c: a second module file and an expression that reads a
+// `Value` run in the Engine's lane too (the resting stage-1 view).
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ParamsListResult } from '../src/shared/api/methods-params';
-import type { VfxListResult } from '../src/shared/api/methods-vfx';
+import type { VfxApplyApiResult, VfxListResult } from '../src/shared/api/methods-vfx';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import { launchApiApp } from './api-client';
 import { FLOATS, expect, test } from './fixtures';
@@ -17,6 +18,29 @@ import { activateTab, expectSelected } from './ui';
 
 type Module = { id: string; module: string; params?: Record<string, unknown> };
 type Effect = Record<'emitter' | 'initialize' | 'update' | 'render', Module[]>;
+
+/** VX1c: a second module file of the effect: it writes its param into every particle's lifetime. */
+const MARK = `/* rr-module
+{
+  "doc": "e2e: a mark in the lifetime (the free particles never die and are not drawn by it).",
+  "reads": ["particle.velocity"],
+  "writes": ["particle.velocity"],
+  "params": {"mark": {"type": "float", "default": 1, "doc": "The mark (s)."}}
+}
+*/
+void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime, float mark) {
+    particle.velocity.w = mark;
+}
+`;
+/** ... with a `Value` that its param's expression reads: the mark is 6. */
+const MARK_OPS = [
+  { op: 'insert', path: ['update'], value: { id: 'gain', module: 'Value', params: { value: 2 } } },
+  {
+    op: 'insert',
+    path: ['update'],
+    value: { id: 'mark', module: 'mark.glsl', params: { mark: { expr: 'local.gain * 3.0' } } },
+  },
+];
 
 function maxPosDelta(a: number[], b: number[]): number {
   let m = 0;
@@ -105,6 +129,16 @@ test('FX-FP: Edit effect on the Particles entity opens freeParticles; a panel ed
     await expect
       .poll(async () => (await hook.stats()).computeRevision, { timeout: 20_000 })
       .not.toBe(rev1);
+
+    // VX1c: another module file and an expression, in the Engine's lane
+    writeFileSync(join(sketchRoot, 'vfx', 'mark.glsl'), MARK);
+    const marked = await client.result<VfxApplyApiResult>('vfx.apply', {
+      name: 'freeParticles',
+      ops: MARK_OPS,
+    });
+    expect(marked, JSON.stringify(marked)).toMatchObject({ status: 'applied', errors: [] });
+    const marks = async () => (await hook.particles(8)).filter((_, i) => i % FLOATS === 7);
+    await expect.poll(marks, { timeout: 10_000 }).toEqual(Array(8).fill(6));
 
     // the entity selected again keeps its effect; the header's Throttle needs the stage-3 view
     await activateTab(editor, 'Hierarchy');

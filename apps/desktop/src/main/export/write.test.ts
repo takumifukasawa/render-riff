@@ -473,7 +473,8 @@ describe('custom module files', () => {
   });
   it('FU4: the free particles: the effect file only, its module is the function text; a secret stops it', async () => {
     const path = 'vfx/freeParticles.vfx.json';
-    const text = '{"id":"freeParticles","update":[{"module":"freeParticlesAcceleration.glsl"}]}\n';
+    const text =
+      '{"id":"freeParticles","update":[{"id":"acceleration","module":"freeParticlesAcceleration.glsl"}]}\n';
     const s = setup({ ...projectFiles(), [`${PROJECT}/${path}`]: text });
     const r = await exportWebPlayer(s.deps, info(), OUT);
     expect(r.ok).toBe(true);
@@ -484,6 +485,30 @@ describe('custom module files', () => {
     s.data.set(`${PROJECT}/${path}`, `{"id":"freeParticles","name":"${key}"}`);
     const bad = await exportWebPlayer(s.deps, info(), null);
     expect(bad.problems.refused.map((p) => p.path)).toEqual([path]);
+  });
+});
+
+describe('VX1c: the free particles with other module files', () => {
+  const path = 'vfx/freeParticles.vfx.json';
+  const accel = { id: 'acceleration', module: 'freeParticlesAcceleration.glsl' };
+  const run = async (update: object[]) => {
+    const s = setup({
+      ...projectFiles(),
+      [`${PROJECT}/${path}`]: JSON.stringify({ id: 'freeParticles', update }),
+      [`${PROJECT}/vfx/mark.glsl`]: 'void mark() {}\n',
+      [`${PROJECT}/vfx/freeParticlesAcceleration.glsl`]: 'void accel() {}\n',
+    });
+    const r = await exportWebPlayer(s.deps, info(), OUT);
+    expect(r.ok).toBe(true);
+    return manifestOf(s)
+      .files.map((f) => f.path)
+      .filter((f) => f.startsWith('vfx/') && f.endsWith('.glsl'));
+  };
+  it('they are exported; the acceleration file only when another entry names it', async () => {
+    expect(await run([accel, { id: 'mark', module: 'mark.glsl' }])).toEqual(['vfx/mark.glsl']);
+    expect(await run([accel, { ...accel, id: 'again' }])).toEqual([
+      'vfx/freeParticlesAcceleration.glsl',
+    ]);
   });
 });
 

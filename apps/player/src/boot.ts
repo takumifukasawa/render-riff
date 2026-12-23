@@ -82,7 +82,12 @@ export async function bootPlayer(o: BootPlayerOptions): Promise<PlayerBoot> {
     else view.fail(fl);
     return { view, started: Promise.resolve(null) };
   }
-  const loaded = await loadExport(base, m.manifest, f, { withoutTable: !!o.compiler });
+  const loaded = await loadExport(
+    base,
+    m.manifest,
+    f,
+    o.compiler ? { compiler: o.compiler(createTableCompiler({}, () => {})) } : {},
+  );
   if (!loaded.ok) return stop(loaded.error);
   const ex = loaded.loaded;
   const started = new Promise<{ service: EngineService; editor: PlayerEditor }>((resolve) =>
@@ -143,7 +148,7 @@ export async function bootPlayer(o: BootPlayerOptions): Promise<PlayerBoot> {
       audioUrl: parts.audioUrl,
       scriptUrl: parts.scriptUrl,
       stage3Open: true,
-      ...(ex.freeEffect && 'def' in ex.freeEffect ? { freeEffect: ex.freeEffect.def } : {}),
+      ...(ex.freeEffect && 'def' in ex.freeEffect ? { freeEffect: ex.freeEffect } : {}),
       // no stage-1 canvas here: the service acquires the GPU device (F6-0, F6-4)
       acquireDevice: true,
     });

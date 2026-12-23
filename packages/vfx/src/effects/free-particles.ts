@@ -152,15 +152,9 @@ export const isHostParam = (m: ResolvedModule, name: string): boolean =>
   m.block.custom !== undefined && HOST_PARAMS.has(name);
 
 /**
- * Write the host globals into the acceleration module's `host*` params (`Lane.vp`, picked up by
- * the next lane step's `writeLaneUniform`). No-op for an effect without the module.
+ * Write the host globals into the `host*` params (`Lane.vp`, picked up by the next lane step's
+ * `writeLaneUniform`) of every custom module of a lane's effect, whatever its entry id.
  */
-export function writeFreeHostGlobals(effect: ResolvedEffect, g: FreeHostGlobals): void {
-  const m = effect.update.find((u) => u.id === FREE_ACCELERATION_ENTRY);
-  if (m) writeHostParams(effect, m, g);
-}
-
-/** FU1: the same for every custom module of a lane's effect, whatever its entry id. */
 export function writeLaneHostParams(effect: ResolvedEffect, g: FreeHostGlobals): void {
   for (const m of effect.initialize) if (m.block.custom) writeHostParams(effect, m, g);
   for (const m of effect.update) if (m.block.custom) writeHostParams(effect, m, g);

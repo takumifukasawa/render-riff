@@ -56,7 +56,7 @@ export function bootVfxDocs(
     // (host/free-particles-effect.ts)
     rebuild: (id, def, modules) =>
       id === FREE_PARTICLES_EFFECT_ID
-        ? rebuildActiveFreeEffect(def)
+        ? rebuildActiveFreeEffect(def, modules)
         : rebuildEffectLanes(id, def, modules),
     whenLive: (lanes) => whenEffectLanesLive(lanes),
     loadModules: effectModulesLoader(sketch.load.bind(sketch)),
