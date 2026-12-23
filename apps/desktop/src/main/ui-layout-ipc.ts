@@ -13,8 +13,12 @@ import { projectUiLayout, readUiLayout, uiLayoutPath, writeUiLayout } from './ui
  * Load: the project's override (`projectUiLayout`, null for now), else the app-wide file, read
  * after the queued writes (CS03: a reload flushes its save on pagehide and the new page loads at
  * once; reading before that write landed restored the previous layout).
+ * Quit (MD1): main/index.ts asks the editor for its pending save, then waits for `settled`.
  */
-export function registerUiLayoutIpc(projectFolder: () => string | null): void {
+export function registerUiLayoutIpc(projectFolder: () => string | null): {
+  /** Resolves when every save received so far was written (or failed). */
+  settled: () => Promise<unknown>;
+} {
   const path = () => uiLayoutPath(app.getPath('userData'));
   let queue: Promise<unknown> = Promise.resolve();
   guardedHandle(
@@ -35,4 +39,5 @@ export function registerUiLayoutIpc(projectFolder: () => string | null): void {
     },
     ['editor'],
   );
+  return { settled: () => queue };
 }

@@ -42,6 +42,7 @@ import type {
 import type { ModuleInfo, Scene } from '@render-riff/scene';
 import type { ModulesSetAnswer } from './api/methods-modules';
 import type { ExportRunAnswer, ExportWindowInfo } from './export/report';
+import type { ExportShaders } from './export/shader-table';
 import type { ApiCall, ApiReply } from './api/protocol';
 import type {
   TimelineCreateOptions,
@@ -345,6 +346,11 @@ export interface UiLayoutApi {
   load(): Promise<UiLayoutState>;
   /** Atomically replace the saved state. */
   save(state: UiLayoutState): Promise<void>;
+  /**
+   * MD1: main asks for the pending save before it quits: `flush` calls `save` at once when a
+   * change waits. Returns stop.
+   */
+  onFlush(flush: () => void): () => void;
 }
 
 /**
@@ -475,6 +481,11 @@ export interface ExportWebApi {
   confirmChoice(path: string): Promise<BrowseResult<{ path: string }>>;
   /** `{write: false}`: the report for the recorded folder, nothing written, the folder kept (F6-R2). */
   run(info: ExportWindowInfo, opts?: { write?: boolean }): Promise<ExportRunAnswer>;
+  /**
+   * MD1: during a writing `run` main asks for the output's shader table again right before it
+   * writes (a table that moved stops the export). Returns stop.
+   */
+  onShadersNow(get: () => Promise<ExportShaders>): () => void;
 }
 
 /** SB02 (decision 0022 E): the output window's side of the project scripts loader. */

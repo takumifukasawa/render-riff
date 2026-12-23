@@ -3,11 +3,13 @@ import { CHANNELS } from '../shared/channels';
 import type { AssetsApi, SceneApi, SceneLoadResult, UiLayoutApi } from '../shared/preload-api';
 import type { ProjectTreeListing } from '../shared/project-tree';
 import type { UiLayoutState } from '../shared/ui-layout';
+import type { EditorAsks } from './editor-ask';
 
-export function createUiLayoutApi(ipc: IpcRenderer): UiLayoutApi {
+export function createUiLayoutApi(ipc: IpcRenderer, asks: EditorAsks): UiLayoutApi {
   return {
     load: () => ipc.invoke(CHANNELS.uiLayoutLoad) as Promise<UiLayoutState>,
     save: (state) => ipc.invoke(CHANNELS.uiLayoutSave, state) as Promise<void>,
+    onFlush: (flush) => asks.handle('layout.flush', flush),
   };
 }
 

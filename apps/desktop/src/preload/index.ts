@@ -14,6 +14,7 @@ import { ENGINE_LINK_DOWN_TAG, ENGINE_PORT_TAG, roleFromSearch } from '../shared
 import { apiForRole } from './role-api';
 import { createCaptureApi } from './capture';
 import { createControlApi } from './control';
+import { createEditorAsks } from './editor-ask';
 import { createEnginePortApi } from './engine-port';
 import { createLastGoodApi } from './last-good';
 import { createSessionValuesApi } from './session-values';
@@ -77,6 +78,9 @@ function createPlacementApi(): PreloadApi['placement'] {
   };
 }
 
+/** MD1: main's questions to the editor page (nothing asks the output). */
+const editorAsks = createEditorAsks(ipcRenderer);
+
 const full: PreloadApi = {
   versions: {
     electron: process.versions.electron ?? '',
@@ -106,7 +110,7 @@ const full: PreloadApi = {
   lastGood: createLastGoodApi(ipcRenderer),
   sessionValues: createSessionValuesApi(ipcRenderer),
   placement: createPlacementApi(),
-  uiLayout: createUiLayoutApi(ipcRenderer),
+  uiLayout: createUiLayoutApi(ipcRenderer, editorAsks),
   assets: createAssetsApi(ipcRenderer),
   audioFiles: createAudioFilesApi(ipcRenderer),
   scene: createSceneApi(ipcRenderer),
@@ -154,6 +158,7 @@ const full: PreloadApi = {
       >,
     run: (info, opts) =>
       ipcRenderer.invoke(CHANNELS.exportRun, info, opts) as Promise<ExportRunAnswer>,
+    onShadersNow: (get) => editorAsks.handle('export.shadersNow', get),
   },
 };
 

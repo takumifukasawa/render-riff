@@ -86,6 +86,8 @@ describe('export.webPlayer', () => {
         : answer,
     );
     const confirmChoice = vi.fn(async (path: string) => ({ ok: true as const, path }));
+    /** What main can ask the page (null: nothing answers). */
+    const main: { ask: (() => Promise<unknown>) | null } = { ask: null };
     const state: { start: ChooseStart; picked: string | null } = {
       start: { mode: 'picker', start: '/home', places: [] },
       picked: '/out',
@@ -101,10 +103,19 @@ describe('export.webPlayer', () => {
       gather: vi.fn<(lease: string) => Promise<ExportWindowInfo>>(async () => info),
       release: vi.fn<(lease: string) => Promise<void>>(async () => undefined),
       confirm: vi.fn<(r: ExportReport) => Promise<boolean>>(async () => true),
-      api: () => ({ choose: async () => state.start, confirmChoice, run }),
+      shadersNow: vi.fn(async () => info.shaders),
+      api: () => ({
+        choose: async () => state.start,
+        confirmChoice,
+        run,
+        onShadersNow: (get: () => Promise<unknown>) => {
+          main.ask = get;
+          return () => (main.ask = null);
+        },
+      }),
       log: (level: string, message: string) => void lines.push(`${level}: ${message}`),
     };
-    return { lines, run, deps, state, pickFolder, confirmChoice };
+    return { lines, run, deps, state, main, pickFolder, confirmChoice };
   };
 
   it('closes the Stage 3 view again after the export, also when it failed (F6-11)', async () => {
@@ -222,6 +233,26 @@ describe('export.webPlayer', () => {
     expect(order).toEqual(['check', 'confirm 1 fit', 'write']);
     // gathered again for the write (the dialog may have stayed open while the user edited)
     expect(s.deps.gather).toHaveBeenCalledTimes(2);
+  });
+
+  it('MD1: while main writes, it can ask for the shader table of that moment; not after', async () => {
+    const s = setup({ status: 'done', report: report() });
+    const moved = { table: {}, problems: [{ message: 'moved' }] };
+    s.deps.shadersNow.mockResolvedValue(moved as never);
+    let asked: unknown;
+    s.run.mockImplementation(async (_i, opts) => {
+      if (opts?.write !== false) asked = await s.main.ask!();
+      return { status: 'done', report: report() };
+    });
+    await runExportCommand(s.deps);
+    expect(asked).toBe(moved);
+    expect(s.main.ask).toBeNull();
+    s.run.mockImplementation(async (_i, opts) => {
+      if (opts?.write !== false) throw new Error('disk full');
+      return { status: 'done', report: report() };
+    });
+    await expect(runExportCommand(s.deps)).rejects.toThrow('disk full');
+    expect(s.main.ask).toBeNull();
   });
 
   it('spec-4: Cancel in the confirm step writes nothing; a stopping report is logged, not written', async () => {

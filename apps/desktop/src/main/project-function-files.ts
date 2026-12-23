@@ -3,8 +3,9 @@
  * (`settings.functionFiles` of `<project>/project.json`, shared/function-files.ts). Read: fresh
  * from the file every time (it is small, and a Rename must see what an earlier one wrote); any
  * problem reads as "no map" (every function uses its default path). Write: only through a Rename
- * (`renameProjectFunctionFiles`), the other settings and the name are kept, the file is replaced
- * atomically (temp file + rename in the same folder).
+ * (`renameProjectFunctionFiles`), everything else in the file is kept (`updateProjectSettings`,
+ * the one read-modify-write of the settings), the file is replaced atomically (temp file + rename
+ * in the same folder).
  */
 import { readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -48,7 +49,7 @@ export async function readProjectFunctionFiles(root: string): Promise<FunctionFi
 let seq = 0;
 
 /** Replace `<root>/project.json` atomically (temp file + rename in the same folder). */
-export async function writeProjectFile(root: string, text: string): Promise<void> {
+async function writeProjectFile(root: string, text: string): Promise<void> {
   const dest = join(root, PROJECT_FILE);
   const tmp = `${dest}.${process.pid}.${++seq}.tmp`;
   await writeFile(tmp, text, 'utf8');
@@ -64,7 +65,7 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /**
- * VM1: rewrite `settings` of `<root>/project.json` under the file lock: `change` gets the settings
+ * VM1 / MD1 (Look, Modules, Rename): rewrite `settings` of `<root>/project.json` under the file lock: `change` gets the settings
  * as they are now and returns the new ones (the same object = nothing is written). Everything else
  * in the file stays, also keys of the envelope and of `project` this build does not know. A project
  * without the file gets one. Returns the settings the file has now and why it was not written.
@@ -107,7 +108,7 @@ let chain: Promise<unknown> = Promise.resolve();
  * Run `job` after every earlier project.json read-modify-write has finished (UI06: the Rename and
  * the Look edits both rewrite the file; a second one must not read before the first one wrote).
  */
-export function withProjectFileLock<T>(job: () => Promise<T>): Promise<T> {
+function withProjectFileLock<T>(job: () => Promise<T>): Promise<T> {
   const next = chain.then(job, job);
   chain = next.catch(() => {});
   return next;
@@ -128,20 +129,11 @@ export async function renameProjectFunctionFiles(
   // no function file moved: project.json is not even read
   if (!Object.values(cur).some((path) => renamedPath(path, item) !== null))
     return { moved: [], problem: null };
-  return withProjectFileLock(async () => {
-    try {
-      const r = await readProject(root);
-      if (!r.ok) return { moved: [], problem: `project.json is unusable (${r.problem})` };
-      const { files, moved } = renameFunctionFiles(cur, functionFilesOf(r.project.settings), item);
-      if (moved.length === 0) return { moved: [], problem: null };
-      const text = serializeProjectFile({
-        ...r.project,
-        settings: withFunctionFiles(r.project.settings, files),
-      });
-      await writeProjectFile(root, text);
-      return { moved, problem: null };
-    } catch (e) {
-      return { moved: [], problem: e instanceof Error ? e.message : String(e) };
-    }
+  let moved: string[] = [];
+  const { problem } = await updateProjectSettings(root, (settings) => {
+    const r = renameFunctionFiles(cur, functionFilesOf(settings), item);
+    moved = r.moved;
+    return moved.length === 0 ? settings : withFunctionFiles(settings, r.files);
   });
+  return problem === null ? { moved, problem } : { moved: [], problem };
 }
