@@ -252,7 +252,7 @@ test('VX1: two params reading one Value get the value computed on the CPU; the n
         module: 'two.glsl',
         params: { a: { expr: 'local.mix' }, b: { bind: 'local.mix' } },
       },
-    ] satisfies EffectModule[] as EffectModule[],
+    ] as EffectModule[],
   };
   const loaded = await vfx.loadCustomModules(
     def,
