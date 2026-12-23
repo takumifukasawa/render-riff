@@ -37,6 +37,7 @@
  *                                     (`passes`: G5 user post passes from WGSL)
  *   graph.addPostPass(spec)           G5: a user post pass from WGSL on the live host graph;
  *   graph.removePostPasses()          takes all of them out again
+ *   graph.postHistoryProbe(spec, steps)  G5P1b: a pass that reads `prev`, frame by frame
  *   graph.stats()                     host stats (per-view executed frames: `viewFrames`)
  *   graph.diffViews(a, b)             at the next frame: both views' `encoded` (sRGB) targets read back,
  *                                     b resampled (nearest) to a's size, mean |a - b| (T421)
@@ -86,7 +87,18 @@ import {
   STANDALONE_EXCLUDE,
 } from './host-graph';
 import { fixedPostSettings } from './post-params';
-import { probePostPass, type PostPassProbeSpec } from './post-pass-probe';
+import {
+  postHistoryProbe,
+  probePostPass,
+  type PostHistoryProbeResult,
+  type PostHistoryStep,
+  type PostPassProbeSpec,
+} from './post-pass-probe';
+import {
+  createPostHistories,
+  disposePostHistories,
+  postHistoryBytes,
+} from '@render-riff/render-graph/standard';
 import { gbufferTiming, type GBufferTimingOptions, type GBufferTimingRow } from './gbuffer-probe';
 import {
   vfxModuleProbe,
@@ -193,6 +205,12 @@ export interface GraphTestHook {
   /** G5: add a user post pass from WGSL to the live host graph. */
   addPostPass(spec: PostPassProbeSpec): void;
   removePostPasses(): void;
+  /** G5P1b: bytes of the histories of the passes `addPostPass` added with `prev`. */
+  postHistoryBytes(): number;
+  postHistoryProbe(
+    spec: PostPassProbeSpec,
+    steps: PostHistoryStep[],
+  ): Promise<PostHistoryProbeResult>;
   /** T419c: 256x144 at activeScale 0.5 vs native 128x72 through the debug tap (dyn-res-probe.ts). */
   dynResProbe(spec?: DynResProbeSpec): Promise<DynResProbeResult>;
   /** T419c: `render.dynamicResolution` on / off (the function `param.set` calls). */
@@ -1024,6 +1042,7 @@ function read(
 export function graphTestHook(host: RenderHost): GraphTestHook {
   const broken = new Map<string, GraphPass['encode']>();
   const postPasses: Array<() => void> = [];
+  const histories = createPostHistories();
   return {
     sample: (view, name, region) => sample(host, view, name, region),
     read: (view, name, region) => read(host, view, name, region),
@@ -1051,9 +1070,18 @@ export function graphTestHook(host: RenderHost): GraphTestHook {
       setPanic: (mode) => host.panic.setMode(mode),
       postValues: () => host.post.values(),
     },
-    addPostPass: (spec) => void postPasses.push(addPostPassRenderHost(host, probePostPass(spec))),
+    addPostPass: (spec) =>
+      void postPasses.push(addPostPassRenderHost(host, probePostPass(spec, histories))),
     removePostPasses: () => {
       for (const remove of postPasses.splice(0)) remove();
+      disposePostHistories(histories);
+    },
+    postHistoryBytes: () => postHistoryBytes(histories),
+    postHistoryProbe: (spec, steps) => {
+      const device = deviceRenderHost(host);
+      const format = formatRenderHost(host);
+      if (!device || !format) return Promise.reject(new Error('no device'));
+      return postHistoryProbe(device, format, spec, steps);
     },
     json: () => graphJSONRenderHost(host),
     setResolution: (p) => setRenderResolutionRenderHost(host, p),
