@@ -246,6 +246,35 @@ vec3 albedo; float roughness; float metallic; vec3 emissive; vec3 normal; }`, de
   colour / 0.5 / 0 / 0 / the face normal (`SURFACE_DEFAULT_*`). The template `main` guards
   non-finite values, normalises the normal (falls back to the face normal) and encodes exactly
   like the host's built-in WGSL (e2e `lighting.spec.ts` compares the two). Same lint as `grade`.
+- **Material file** (M2a, `src/material.rs`, `template: 'fragmentMaterial'`, option `fragmentId:
+'material.<name>'` = the id in locations): an optional leading declaration comment, then
+  `surface()` with the declared params as arguments, by value, in declaration order and under
+  their names:
+
+  ```glsl
+  /* rr-material
+  {"doc": "World-space stripes.",
+   "params": {"width": {"type": "float", "default": 0.1, "unit": "m", "doc": "Stripe width.", "min": 0.001}}}
+  */
+  Surface surface(Surface s, float width) {
+      s.albedo *= step(0.5, fract(vWorldPos.y / width));
+      return s;
+  }
+  ```
+
+  Keys: `doc`, `params` (param keys as in `rr-module`: `type` float / vec2-4 / int / bool,
+  `default`, `doc`, `unit`, `min`, `max`). No declaration = no params, so a `surface` slot file
+  compiles unchanged. `color` / `roughness` / `metallic` / `emissive` are not available as param
+  names: they are the instance's built-in values and arrive in `s`. Prelude = the `surface`
+  slot's plus `flat uint rrInstance` (location 6) and group 2 binding 0 `readonly buffer
+RrMaterials { MeshMaterial rrMaterials[]; }` (std430, 112 B: `vec4 color`, `vec4 emissive`,
+  `vec4 rm` = roughness, metallic, `vec4 user[4]`). The params fill the 16 floats of `user`
+  tightly in declaration order (vecN = N floats, no padding; `int` / `bool` stored as floats).
+  Same lint and G-buffer encode as the `surface` slot. The result carries `material` (`doc`,
+  `params` with `offset` / `size` in floats) as soon as the declaration parses, and `line`
+  (1-based, in the file) on every diagnostic located in the file; `parseMaterial(src)` returns
+  the declaration without compiling.
+
 - **SDF object** (T416, `template: 'fragmentSdf'`, fragment id `map`): `float map(vec3 p)` in
   object space, optionally `Surface surface(Surface s)` in the same text (`defines_function`
   finds it; absent = identity). Own prelude (`sdf_prelude()`): inputs `rrClip` (0, the proxy
@@ -267,7 +296,8 @@ vec3 albedo; float roughness; float metallic; vec3 emissive; vec3 normal; }`, de
 
 `fragmentTemplateLayout()` (WASM) returns the bindings, the `Frame` layout, the library
 vertex shader and the forbidden list (+ T414 the surface slot's id, frame group and
-defaults; + T416 the SDF template's id, groups, bindings, record size and step cap). The desktop utility routes fragment ids `grade`, `fragmentPass` and `surface` to
+defaults; + T416 the SDF template's id, groups, bindings, record size and step cap; + M2a the material
+record, its group / binding / location, the float budget and the reserved names). The desktop utility routes fragment ids `grade`, `fragmentPass`, `surface`, `map` and `material.<name>` to
 these templates (`compileOptionsFor`). The passes that use them are T409 (post) and T414 (scene
 meshes).
 
@@ -317,7 +347,9 @@ JS API (`packages/shader-compiler-wasm/src/index.ts` has the TS types and
   `undefined`; camelCase). Ranges are `{ start, end }`; locations are
   `{ fragmentId: string | null, bytes, utf16, assembledBytes }`. Shader errors
   never throw; malformed options (unknown key, wrong type) throw.
+  `template: 'fragmentMaterial'` adds `material` (the declaration) and `line` on diagnostics.
 - `templateLayout()` -> workgroup size, bindings, particle/params byte layout.
+- `parseMaterial(src)` -> `{ declaration | null, diagnostics }` (declaration only, no compile).
 
 Checks: `.harness/checks.sh` has `wasm build` (runs when `crates/`, the package,
 the script or Cargo files change) before `vitest`, and the vitest check builds
@@ -364,20 +396,21 @@ Every byte of every WGSL line in the user functions maps back into the
 corresponding GLSL statement (or the function signature), except one generated
 line. Specifics of naga's GLSL frontend:
 
-| IR construct                                                                   | Span evidence                                                                                                  | Map result                                                                                                                                       |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Binary ops, calls, constructors, literals, swizzles, member/index access       | own expression span                                                                                            | `Expr`, exact (`velocity * 0.1` -> `velocity * 0.1`)                                                                                             |
-| Decomposed expressions (`vec4(p, 1.0)` -> `vec4(_e43.x, _e43.y, _e43.z, 1f)`)  | components get the argument's span                                                                             | `Expr` -> `p` (not 1:1, but evidence-based)                                                                                                      |
-| Baked temporaries `let _eN = ...;`                                             | the baked expression's span                                                                                    | `Expr`                                                                                                                                           |
-| `Emit` statements                                                              | span of a _sub-range_ of the GLSL statement (e.g. `[index].position.xyz`)                                      | `Stmt` (inside the statement)                                                                                                                    |
-| Stores / compound assignment (`v += ...` -> `v = (_e27 + ...)`)                | statement span                                                                                                 | `Stmt`                                                                                                                                           |
-| Variable references (`LocalVariable`, `GlobalVariable`, uniform-block members) | span of the **declaration**                                                                                    | the lookup rule rejects them outside the enclosing statement; falls back to the statement or a narrower expression (`global_1.count` -> `count`) |
-| Function parameters                                                            | GLSL frontend copies them to locals (`var position_1`, `position_1 = position;`) spanned by the parameter name | `Stmt` -> parameter name in the signature                                                                                                        |
-| Functions                                                                      | span = **signature only** (`vec3 acceleration(...)`), not the body                                             | `Function`                                                                                                                                       |
-| Implicit `return;` at the end of a `void` function                             | none                                                                                                           | only `Function` (signature)                                                                                                                      |
-| GLSL `main`                                                                    | lowered to `main_1` + a generated `@compute fn main(@builtin ...)` wrapper with no spans                       | wrapper is **unmapped** (`None`)                                                                                                                 |
-| Struct / global / uniform / storage decls                                      | type span; global span = block name only (`Particles`)                                                         | `Global`                                                                                                                                         |
-| Global constant initialisers (`write_const_expression`)                        | not recorded                                                                                                   | only the enclosing `Global`                                                                                                                      |
+| IR construct                                                                   | Span evidence                                                                                                             | Map result                                                                                                                                       |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Binary ops, user calls, constructors, literals, swizzles, member/index access  | own expression span                                                                                                       | `Expr`, exact (`velocity * 0.1` -> `velocity * 0.1`)                                                                                             |
+| Built-in calls (`Math`: `smoothstep`, `ldexp`, `sin`, ...)                     | none (the frontend passes `Span::default()`); located by `src/call_spans.rs`: name + each argument's span in its position | `Expr`, exact; no entry when no argument has a position inside the call (`smoothstep(EDGE, EDGE, EDGE)`)                                         |
+| Decomposed expressions (`vec4(p, 1.0)` -> `vec4(_e43.x, _e43.y, _e43.z, 1f)`)  | components get the argument's span                                                                                        | `Expr` -> `p` (not 1:1, but evidence-based)                                                                                                      |
+| Baked temporaries `let _eN = ...;`                                             | the baked expression's span                                                                                               | `Expr`                                                                                                                                           |
+| `Emit` statements                                                              | span of a _sub-range_ of the GLSL statement (e.g. `[index].position.xyz`)                                                 | `Stmt` (inside the statement)                                                                                                                    |
+| Stores / compound assignment (`v += ...` -> `v = (_e27 + ...)`)                | statement span                                                                                                            | `Stmt`                                                                                                                                           |
+| Variable references (`LocalVariable`, `GlobalVariable`, uniform-block members) | span of the **declaration**                                                                                               | the lookup rule rejects them outside the enclosing statement; falls back to the statement or a narrower expression (`global_1.count` -> `count`) |
+| Function parameters                                                            | GLSL frontend copies them to locals (`var position_1`, `position_1 = position;`) spanned by the parameter name            | `Stmt` -> parameter name in the signature                                                                                                        |
+| Functions                                                                      | span = **signature only** (`vec3 acceleration(...)`), not the body                                                        | `Function`                                                                                                                                       |
+| Implicit `return;` at the end of a `void` function                             | none                                                                                                                      | only `Function` (signature)                                                                                                                      |
+| GLSL `main`                                                                    | lowered to `main_1` + a generated `@compute fn main(@builtin ...)` wrapper with no spans                                  | wrapper is **unmapped** (`None`)                                                                                                                 |
+| Struct / global / uniform / storage decls                                      | type span; global span = block name only (`Particles`)                                                                    | `Global`                                                                                                                                         |
+| Global constant initialisers (`write_const_expression`)                        | not recorded                                                                                                              | only the enclosing `Global`                                                                                                                      |
 
 Not exercised yet: loops, `switch`, atomics, textures, overrides. Their
 statement call sites are patched (`write_stmt_spanned`) but untested.

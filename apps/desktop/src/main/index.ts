@@ -1,5 +1,5 @@
 import './crash-guard-boot';
-import { app, BrowserWindow, Menu, MessageChannelMain, screen, session } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, MessageChannelMain, screen, session } from 'electron';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,7 +18,7 @@ import { installMidiPermission } from './midi-permission';
 import { buildMenuTemplate } from './menu';
 import { CHANNELS } from '../shared/channels';
 import { ROLE_TITLE, type AppRole } from '../shared/app-windows';
-import { registerSenderRole } from './ipc-guard';
+import { guardedOn, registerSenderRole } from './ipc-guard';
 import {
   createPortLinker,
   createReloadGuard,
@@ -44,6 +44,9 @@ import { createNavigationTracker } from './api/navigation';
 import { openProjectAtStart, projectRoot, sampleDir } from './project';
 import { checkSampleProjectDir } from './project-new';
 import { registerUiLayoutIpc } from './ui-layout-ipc';
+import { answerEditorAsk, askEditor, createEditorAsker, editorAskerGone } from './editor-ask';
+import { installQuitHold } from './quit-hold';
+import { EXPORT_GATHER_TIMEOUT_MS } from '../shared/api/methods-export';
 import { createExportHost, registerExportIpc } from './export/export-host';
 import { registerSceneIpc } from './scene-ipc';
 import { registerAudioIpc, registerAudioScheme } from './audio-ipc';
@@ -121,7 +124,28 @@ registerPlacementIpc(
 );
 registerLastGoodIpc(projectRoot); // RV01: one last-good file per project
 registerSessionValuesIpc();
-registerUiLayoutIpc(projectRoot);
+const uiLayoutIpc = registerUiLayoutIpc(projectRoot);
+// MD1: what main asks the editor page itself (the external API's bridge can be off)
+const editorAsker = createEditorAsker((ask) => {
+  const w = live('editor');
+  if (!w || w.webContents.isDestroyed() || w.webContents.isCrashed()) return false;
+  w.webContents.send(CHANNELS.editorAsk, ask);
+  return true;
+});
+guardedOn(ipcMain, CHANNELS.editorAnswer, (role, answer) => {
+  if (role === 'editor') answerEditorAsk(editorAsker, answer);
+});
+const LAYOUT_FLUSH_TIMEOUT_MS = 1000;
+// MD1: a layout change inside the save's debounce is written before the app quits; an editor that
+// is closed is not waited for, one that hangs for a second at most
+installQuitHold(
+  app,
+  () =>
+    askEditor(editorAsker, 'layout.flush', LAYOUT_FLUSH_TIMEOUT_MS)
+      .catch(() => undefined)
+      .then(() => uiLayoutIpc.settled()),
+  { timeoutMs: LAYOUT_FLUSH_TIMEOUT_MS },
+);
 const sceneIpc = registerSceneIpc(projectRoot);
 const timelineIpc = registerTimelineIpc(projectRoot); // TL07
 // F5-4: remote.json (iPhone layout); consumers (F5-3b / F5-7) read `.get()` and subscribe via onChange
@@ -145,7 +169,9 @@ registerPlaySettingsIpc(() => live('output')); // CA4: the output gets the A/V o
 registerProjectIpc(() => recentChanged());
 // F6-8: the web player export (File > Export Web Player..., API export.check / export.run)
 const exportHost = createExportHost(projectRoot);
-registerExportIpc(exportHost, projectRoot);
+registerExportIpc(exportHost, projectRoot, () =>
+  askEditor(editorAsker, 'export.shadersNow', EXPORT_GATHER_TIMEOUT_MS),
+);
 // PB02: the Project panel's file operations (New Folder / Shader, Rename, Delete to the trash, ...)
 // PB04: Rename / Delete refuse the scene the editor has open (also in main, not only the renderer)
 registerProjectFilesIpc(recordingsDir, (fn) => sceneIpc.sceneGuard(fn));
@@ -242,6 +268,7 @@ function createAppWindow(role: AppRole, extraQuery: Record<string, string> = {})
   const nav = createNavigationTracker({
     gone: () => {
       linker.gone(role);
+      if (!output) editorAskerGone(editorAsker);
       externalApi?.windowGone(role); // AI01: API calls get noEditor / noOutput until it is ready
     },
     restore: () => {
@@ -288,6 +315,7 @@ function createAppWindow(role: AppRole, extraQuery: Record<string, string> = {})
   const mayReload = createReloadGuard();
   win.webContents.on('render-process-gone', (_e, details) => {
     linker.gone(role);
+    if (!output) editorAskerGone(editorAsker);
     externalApi?.windowGone(role);
     console.log(`[windows] ${role} renderer gone (${details.reason})`);
     // SB05: the scripts' watchdog ended a hung output itself (and reloads it without scripts)
@@ -298,6 +326,7 @@ function createAppWindow(role: AppRole, extraQuery: Record<string, string> = {})
   });
   win.on('closed', () => {
     linker.gone(role);
+    if (!output) editorAskerGone(editorAsker);
     externalApi?.windowGone(role);
     if (wins[role] === win) wins[role] = null;
   });

@@ -29,7 +29,7 @@ changes are recorded as patches in `../../patches/` (see the crate README).
 2. `patches/0002-record-span-map.patch` — the span map.
    - New `src/span_map.rs`: `SpanKind`, `SpanEntry`, `CountingWrite`
      (byte-counting `fmt::Write` adapter), `SpanRecorder` (drops empty output
-     and undefined spans).
+     and undefined spans), `UnspannedCall` (a built-in call without a span).
    - `lib.rs`: `write_string_with_span_map`.
    - `writer.rs`, changed functions:
      - `Writer` struct / `Writer::new` / `Writer::reset`: `out` is
@@ -45,7 +45,8 @@ changes are recorded as patches in `../../patches/` (see the crate README).
      - `Writer::write_stmt` (`Statement::Emit`): records the whole
        `let _eN = ...;` line as `Expr` with the baked expression's span.
      - `Writer::write_expr_with_indirection`: records `Expr` for every
-       expression written (sub-expressions first, then the enclosing one).
+       expression written (sub-expressions first, then the enclosing one); a
+       `Math` expression with an undefined span goes to `unspanned_calls`.
      - `Writer::finish` returns the inner writer; new
        `Writer::finish_with_span_map`.
 

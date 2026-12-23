@@ -105,7 +105,14 @@ test('the layout survives a restart; a corrupt layout file starts on the default
       await expect(tab(editor, 'Timeline')).toBeVisible();
       await expect(tab(editor, 'Console')).toHaveCount(0);
       await expect.poll(savedActive).toBe('production');
+      // MD1: quit right after the switch, inside the save's debounce: main asks for the save (the
+      // page's own pagehide flush, which can be too late, is kept out)
+      await editor.evaluate(() =>
+        window.addEventListener('pagehide', (e) => e.stopImmediatePropagation(), true),
+      );
+      await editor.keyboard.press('F5');
     });
+    expect(await savedActive()).toBe('show');
     await writeFile(file, '{ not json');
     await run(async (editor) => {
       await expect.poll(() => uiLayout(editor)).toBe('production');

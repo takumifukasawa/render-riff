@@ -25,7 +25,8 @@
 //    fails after the adapter probe shows the adapter / device text after the start click, not a
 //    black canvas.
 //    No installed Chrome: skipped with the reason.
-// 7. FU4 (second test): two free-particles entities on an edited vfx/freeParticles.vfx.json.
+// 7. MD1: the same export from the File menu (folder from the e2e hook, the confirm step clicked).
+// 8. FU4 (second test): two free-particles entities on an edited vfx/freeParticles.vfx.json.
 import { execFileSync } from 'node:child_process';
 import {
   copyFileSync,
@@ -259,6 +260,23 @@ test('F6-9: export a project with a lit lane, a custom module and the free lane;
     // and Stage 3 is closed again afterwards
     const after = await client.result<Report>('export.check', {});
     expect(after.notes.join('\n')).toContain('will open it by itself');
+
+    // MD1: File > Export Web Player... writes the same table; main asks the editor for it again
+    // right before the write (without an answer the export fails)
+    const menuSite = join(work, 'menu-site');
+    await app.hook.app.evaluate(({ Menu }, out) => {
+      (globalThis as { __renderRiffExportDialog?: string }).__renderRiffExportDialog = out;
+      Menu.getApplicationMenu()!.getMenuItemById('export-web-player')!.click();
+    }, menuSite);
+    await app.hook.editor.getByTestId('export-confirm-go').click({ timeout: 90_000 });
+    await expect
+      .poll(() => existsSync(join(menuSite, 'index.html')), { timeout: 90_000 })
+      .toBe(true);
+    const tableKeys = (dir: string) =>
+      Object.keys(
+        (JSON.parse(readFileSync(join(dir, 'shaders.json'), 'utf8')) as { table: object }).table,
+      ).sort();
+    await expect.poll(() => tableKeys(menuSite)).toEqual(tableKeys(site));
 
     // ---- 3. the folder -------------------------------------------------------------------------
     const manifest = JSON.parse(readFileSync(join(site, 'export.json'), 'utf8')) as ExportJson;

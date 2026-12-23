@@ -16,8 +16,24 @@
  *   when the module also reads it).
  * - Runtime WGSL errors in a module's lines map back to the module file (`locateKernelMessage`).
  */
-import type { BlockDef, InputPort, OutputPort, ParamDef, PortType, VfxStage } from './blocks';
-import { exprCompileId, exprKey, exprModuleSource, paramExpressions } from './param-expr';
+import {
+  BLOCKS,
+  type BlockDef,
+  type InputPort,
+  type OutputPort,
+  type ParamDef,
+  type PortType,
+  type VfxStage,
+} from './blocks';
+import { VALUE_MODULE, isValueStage, valueBlock } from './blocks-value';
+import { lastLocalWriter, type StackWriter } from './locals';
+import {
+  exprCompileId,
+  exprKey,
+  exprLocals,
+  exprModuleSource,
+  paramExpressions,
+} from './param-expr';
 
 /** The `compileVfxModule` result fields this package uses (shader-compiler-wasm `VfxModuleResult`). */
 export interface CompiledVfxModule {
@@ -193,6 +209,36 @@ export function customModuleBlock(
   };
 }
 
+/**
+ * VX1: the entries of one stack of an effect document as writers of `local.*`, index for index
+ * (locals.ts). An entry that does not resolve has unknown outputs; `validateEffect` reports it.
+ */
+export function stackWriters(
+  list: readonly unknown[],
+  stage: VfxStage,
+  modules: CustomModules,
+  blocks: ReadonlyMap<string, BlockDef> = BLOCKS,
+): StackWriter[] {
+  return list.map((m): StackWriter => {
+    const { id, module, enabled } = (typeof m === 'object' && m !== null ? m : {}) as Record<
+      string,
+      unknown
+    >;
+    const w = { id: String(id), enabled: enabled !== false };
+    if (typeof id !== 'string' || typeof module !== 'string') return { ...w, outputs: null };
+    if (module === VALUE_MODULE)
+      return { ...w, outputs: isValueStage(stage) ? valueBlock(id, stage).outputs : null };
+    if (!isCustomModuleRef(module)) return { ...w, outputs: blocks.get(module)?.outputs ?? null };
+    const file = modules.get(id);
+    if (!file || file.path !== module) return { ...w, outputs: null };
+    const c = customModuleBlock(id, stage, file);
+    if (c.ok) return { ...w, outputs: c.block.outputs };
+    const writes = file.compiled.declaration?.writes;
+    const declared = writes?.flatMap((a) => (a.startsWith('local.') ? [a.slice(6)] : [])) ?? null;
+    return { ...w, outputs: null, declared };
+  });
+}
+
 /** The marker line codegen writes before a module's functions in a kernel. */
 export const customMarker = (blockId: string, path: string): string =>
   `// ---- custom module ${blockId} (${path}) ----`;
@@ -256,13 +302,16 @@ export const effectNeedsCompiler = (doc: unknown): boolean =>
  * and (G2b) every `{expr}` param value (`paramExpressions`, key `<module id>.<param>`, compile id
  * `xp_<module id>_<param>`, path `<module id>.<param>`).
  * `read(path)` returns the text of `vfx/<path>`; `compile(id, source)` is the shader compiler's
- * `compileVfxModule`. A file that cannot be read or compiled at the host level is left out (the
+ * `compileVfxModule`. The files are compiled first: an expression that reads `local.*` needs the
+ * type its writer gives it (VX1). It is left out, without an entry in `errors`, when it has no
+ * writer (`validateEffect` says so), its writer does not compile, or its module is disabled. A file that cannot be read or compiled at the host level is left out (the
  * effect then fails validation with "is not loaded") and reported in `errors`.
  */
 export async function loadCustomModules(
   doc: unknown,
   read: (path: string) => Promise<string>,
   compile: (id: string, source: string) => Promise<CompiledVfxModule>,
+  blocks: ReadonlyMap<string, BlockDef> = BLOCKS,
 ): Promise<{ modules: Map<string, CustomModuleInput>; errors: string[] }> {
   const modules = new Map<string, CustomModuleInput>();
   const errors: string[] = [];
@@ -282,10 +331,25 @@ export async function loadCustomModules(
       }
     }),
   );
+  const writers = new Map(
+    (['initialize', 'update'] as const).map((stage) => {
+      const list = (doc as Record<string, unknown> | null)?.[stage];
+      return [
+        stage as string,
+        stackWriters(Array.isArray(list) ? list : [], stage, modules, blocks),
+      ];
+    }),
+  );
   await Promise.all(
-    paramExpressions(doc).map(async ({ moduleId, param, expr }) => {
+    paramExpressions(doc).map(async ({ moduleId, param, expr, stage, index, enabled }) => {
       const key = exprKey(moduleId, param);
-      const source = exprModuleSource(expr);
+      const types = new Map<string, PortType>();
+      for (const name of exprLocals(expr)) {
+        const w = enabled && lastLocalWriter(writers.get(stage)?.slice(0, index) ?? [], name);
+        if (!w || w.kind !== 'found') return;
+        types.set(name, w.output.type);
+      }
+      const source = exprModuleSource(expr, types);
       try {
         modules.set(key, {
           path: key,

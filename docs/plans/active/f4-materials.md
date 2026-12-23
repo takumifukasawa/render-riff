@@ -84,6 +84,13 @@ Surface surface(Surface s, float width) {
 - 詰め直しの条件は scene の revision とマテリアルの値の revision。値だけの変更では pipeline を作り直さない。
 - pipeline は `createRenderPipelineAsync` で作り、フレームの境目で差し替える。失敗したら前の pipeline を残し、一度も成功していなければ組み込みで描く。panic bypass は全部を組み込みで描く（entity の値は使う）。
 
+**シェーダーとの取り決め**（M1b と M2a が別々に進むため、2026-12-24 に固定）:
+
+- group 0 = Camera、group 1 = Frame（どちらも今のまま）、group 2 binding 0 = `readonly` の storage buffer。instance ごとに 112 B の `MeshMaterial`: `vec4 color`（線形、w = 1）、`vec4 emissive`（線形、w = 0）、`vec4 rm`（x = roughness、y = metallic）、`vec4 user[4]`。
+- 頂点シェーダーは今の location 0〜5 に加えて location 6 に `flat uint`（instance の番号）を渡す。`vColor`（location 2）には `color` と同じ値を入れる。
+- ユーザーの param は宣言の順に `user` の 16 float へ隙間なく詰める（vecN は N 個。整列のための空きは作らない）。`int` / `bool` は float で入れて読む側で変換する。合計が 16 を超えたら個数つきのエラーにする。
+- テンプレートの名前は `fragmentMaterial`、fragment id は `material.<name>`。今の `fragmentSurface` は M2c まで残す。
+
 ### D4 形状
 
 `cube` / `sphere` / `plane`。どれも単位立方体（-0.5..0.5）に収め、今の影の範囲の計算をそのまま使う。sphere は UV sphere、plane は XZ 平面で法線 +Y、裏面も描く（今の mesh pass は cull なし）。頂点は position + normal + uv（uv は M4 のテクスチャ用）。形状の表は `packages/gpu-pass` に置き（vfx、render-graph、app が依存している）、今ある cube の頂点の表はそこから作る（4 つ目の cube を作らない）。VFX の `OutputMesh.mesh` の選択肢は cube のまま変えない。picking は形状ごとに変える（plane は薄い箱、sphere は球）。plane を単位の箱で判定すると、床の上の低い物を選べなくなるため。

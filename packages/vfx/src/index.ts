@@ -1,6 +1,7 @@
 export * from './blocks';
 export * from './blocks-field';
 export * from './blocks-trails';
+export * from './blocks-value';
 export * from './blocks-voxels';
 export * from './codegen';
 export * from './curve';
@@ -32,4 +33,5 @@ export * from './trails';
 export * from './trails-codegen';
 export * from './vfx-layer';
 export * from './custom-module';
+export * from './locals';
 export * from './param-expr';

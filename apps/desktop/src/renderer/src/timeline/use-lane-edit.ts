@@ -92,6 +92,8 @@ type Press =
       /** The document the drag began on (the panel's target may change mid-drag). */
       target: EditTarget;
       drag: Drag;
+      /** The refusals this drag has already written to the Console (one line per reason). */
+      refused: Set<string>;
       clips: PanelSelection['clips'];
       /** The newest pointer not applied yet (null: none). */
       next: number | GestureInput | null;
@@ -207,7 +209,8 @@ export function useLaneEdit(
   target: EditTarget | null,
   live: Live,
   setSelection: (s: PanelSelection) => void,
-  report: (problem: string | null) => void,
+  /** `log: false` shows the problem in the panel without another Console line. */
+  report: (problem: string | null, log?: boolean) => void,
 ): LaneEdit {
   const liveRef = useRef(live);
   useLayoutEffect(() => {
@@ -262,7 +265,9 @@ export function useLaneEdit(
         if (!changed) return;
         setInvalid(p.drag.invalid);
         select({ keys: p.drag.selection, clips: p.clips });
-        report(p.drag.invalid ? p.drag.problem : null);
+        const problem = p.drag.invalid ? p.drag.problem : null;
+        report(problem, problem !== null && !p.refused.has(problem));
+        if (problem !== null) p.refused.add(problem);
       } else if (p.kind === 'marquee') {
         const refs = keysInRect(l.asset, l.rows, l.viewport, l.rowH, p.rect);
         setSelection(marqueeSelection(p.base, refs, p.mods));
@@ -406,6 +411,7 @@ export function useLaneEdit(
       id: e.pointerId,
       target,
       drag,
+      refused: new Set(),
       clips: selection.clips,
       next: null,
       curves: curves && { ...curves, remod: false },

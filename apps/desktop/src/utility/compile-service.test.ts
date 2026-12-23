@@ -26,18 +26,23 @@ describe('createCompileService (fake compiler)', () => {
       compileVfxModule: () => {
         throw new Error('unused');
       },
+      parseMaterial: () => {
+        throw new Error('unused');
+      },
     }));
     svc.handle({ id: 1, fragmentId: 'acceleration', code: 'a' });
     svc.handle({ id: 2, fragmentId: 'update', code: 'b' }); // G2a: no lane template any more
     svc.handle({ id: 3, fragmentId: 'fieldUpdate', code: 'c' });
     svc.handle({ id: 4, fragmentId: 'grade', code: 'd' });
     svc.handle({ id: 5, fragmentId: 'fragmentPass', code: 'e' });
+    svc.handle({ id: 6, fragmentId: 'material.stripes', code: 'f' });
     expect(calls).toEqual([
       ['a'],
       ['b'],
       ['c', { template: 'fieldUpdate' }],
       ['d', { template: 'fragmentGrade' }],
       ['e', { template: 'fragmentFull' }],
+      ['f', { template: 'fragmentMaterial', fragmentId: 'material.stripes' }],
     ]);
   });
 
@@ -64,6 +69,9 @@ describe('createCompileService (fake compiler)', () => {
         throw new Error('unused');
       },
       compileVfxModule: () => {
+        throw new Error('unused');
+      },
+      parseMaterial: () => {
         throw new Error('unused');
       },
     }));
@@ -94,6 +102,9 @@ describe('createCompileService (fake compiler)', () => {
         throw new Error('unused');
       },
       compileVfxModule: () => {
+        throw new Error('unused');
+      },
+      parseMaterial: () => {
         throw new Error('unused');
       },
     }));

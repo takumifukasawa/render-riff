@@ -18,7 +18,7 @@
 //! The GPU-visible layout is documented by the `*_FIELDS` / `*_SIZE` /
 //! `BINDING_*` constants below; a test checks them against naga's IR.
 
-use crate::{compile_glsl, Diagnostic, MapKind, Stage};
+use crate::{compile_glsl, CompileOutput, Diagnostic, MapKind, Stage};
 use std::fmt::Write as _;
 use std::ops::Range;
 
@@ -283,7 +283,16 @@ pub(crate) fn compile_assembly_stage(
     assembly: Assembly,
     stage: naga::ShaderStage,
 ) -> ParticleCompile {
-    match compile_glsl(&assembly.glsl, stage) {
+    let out = compile_glsl(&assembly.glsl, stage);
+    locate_output(assembly, out)
+}
+
+/// The compile output of `assembly.glsl` with every range located in the assembly.
+pub(crate) fn locate_output(
+    assembly: Assembly,
+    out: Result<CompileOutput, Vec<Diagnostic>>,
+) -> ParticleCompile {
+    match out {
         Ok(out) => {
             let map = out
                 .map

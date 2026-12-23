@@ -70,6 +70,7 @@ async function mount(init: UiLayoutState): Promise<Mounted> {
       saved.push(s);
       return Promise.resolve();
     },
+    onFlush: () => () => {},
   };
   const el = document.createElement('div');
   document.body.appendChild(el);

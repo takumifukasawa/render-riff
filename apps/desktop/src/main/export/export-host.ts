@@ -20,6 +20,7 @@ import { dirname, join } from 'node:path';
 import { app, ipcMain } from 'electron';
 import { CHANNELS } from '../../shared/channels';
 import {
+  isExportShaders,
   isExportWindowInfo,
   type ExportReport,
   type ExportRunAnswer,
@@ -142,11 +143,25 @@ export function exportDialogHook(opts: {
   return typeof opts.hook === 'string' || opts.hook === null ? { path: opts.hook } : null;
 }
 
-export function registerExportIpc(host: ExportHost, projectRoot: () => string): void {
+/**
+ * `askShaders` (MD1): the output's shader table now, from the editor page. A writing `export:run`
+ * asks right before the write, like the API's `export.run`: a table that moved since the editor
+ * gathered stops the export.
+ */
+export function registerExportIpc(
+  host: ExportHost,
+  projectRoot: () => string,
+  askShaders: () => Promise<unknown>,
+): void {
   const editor = ['editor'] as const;
   /** The folder this flow's browser confirmed (what `export:run` writes to; used once). */
   let chosen: string | null = null;
   let lastParent: string | null = null;
+  const shadersNow = async (): Promise<ExportShaders> => {
+    const t = await askShaders();
+    if (!isExportShaders(t)) throw new Error('the editor answered no usable shader table');
+    return t;
+  };
   const ctx = () => ({ projectDir: projectRoot(), userDataDir: app.getPath('userData') });
   guardedHandle(
     ipcMain,
@@ -201,7 +216,8 @@ export function registerExportIpc(host: ExportHost, projectRoot: () => string): 
       const dir = chosen;
       if (write) chosen = null;
       if (dir === null) return { status: 'cancelled' };
-      return { status: 'done', report: await host.run(info, dir, { dryRun: !write }) };
+      const report = await host.run(info, dir, write ? { shadersNow } : { dryRun: true });
+      return { status: 'done', report };
     },
     editor,
   );

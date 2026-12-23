@@ -196,6 +196,18 @@ describe('G3-1b vfx.preview / vfx.previewEnd', () => {
     expect(s.k('a')).toBe(2);
   });
 
+  it('another client applies the dragged param mid-drag: Esc leaves that value', () => {
+    const s = setup({ fx: ['a', 'b'] });
+    const p = createVfxPreview();
+    previewVfx(p, s.deps, { ...drag(3), client: 'A' });
+    // the other client's `vfx.apply` rebuilds the lanes: the file's value is the new default
+    for (const id of ['a', 'b']) reschemaParamSet(s.sets.get(id)!, laneSet(id, 2).schema);
+    expect([s.k('a'), s.k('b')]).toEqual([2, 2]);
+    previewVfx(p, s.deps, { ...drag(3.5), client: 'A' }); // the drag goes on
+    expect(endVfxPreview(p, s.deps, 'fx', true, { client: 'A' })).toBe(2);
+    expect([s.k('a'), s.k('b')]).toEqual([2, 2]);
+  });
+
   it('VI2: the Throttle (no module) is previewed with `lane` only, apart from the params', () => {
     const s = setup({ fx: ['a', 'b'] });
     const t = (lane: string) => getParam(s.sets.get(lane)!, 'throttle');

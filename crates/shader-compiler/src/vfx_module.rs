@@ -152,7 +152,7 @@ impl ValueType {
             _ => 1,
         }
     }
-    fn of_ir(inner: &naga::TypeInner) -> Option<Self> {
+    pub(crate) fn of_ir(inner: &naga::TypeInner) -> Option<Self> {
         use naga::{Scalar, TypeInner, VectorSize};
         match *inner {
             TypeInner::Scalar(Scalar::F32) => Some(ValueType::Float),
@@ -251,33 +251,33 @@ fn is_ident(s: &str) -> bool {
 }
 
 /// A problem at a byte range of the module file.
-struct FileError {
-    message: String,
-    at: Range<usize>,
+pub(crate) struct FileError {
+    pub(crate) message: String,
+    pub(crate) at: Range<usize>,
 }
 
-fn ferr(message: impl Into<String>, at: Range<usize>) -> FileError {
+pub(crate) fn ferr(message: impl Into<String>, at: Range<usize>) -> FileError {
     FileError {
         message: message.into(),
         at,
     }
 }
 
-/// Range of the declaration's JSON text in `src`.
-fn header_json(src: &str) -> Result<Range<usize>, FileError> {
+/// Range of the JSON text of the declaration comment `/* <tag> {...} */` that starts `src`.
+pub(crate) fn header_json(src: &str, tag_name: &str) -> Result<Range<usize>, FileError> {
     let start = src.len() - src.trim_start().len();
     let first = start..(start + 1).min(src.len()).max(start);
     let usage =
-        format!("the file must start with the declaration comment `/* {HEADER_TAG} {{...}} */`");
+        format!("the file must start with the declaration comment `/* {tag_name} {{...}} */`");
     if !src[start..].starts_with("/*") {
         return Err(ferr(usage, first));
     }
     let after = start + 2;
     let tag = after + (src[after..].len() - src[after..].trim_start().len());
-    if !src[tag..].starts_with(HEADER_TAG) {
+    if !src[tag..].starts_with(tag_name) {
         return Err(ferr(usage, first));
     }
-    let json = tag + HEADER_TAG.len();
+    let json = tag + tag_name.len();
     match src[json..].find("*/") {
         Some(end) => Ok(json..json + end),
         None => Err(ferr("the declaration comment is not closed (`*/`)", first)),
@@ -504,11 +504,45 @@ fn parse_param(
     })
 }
 
+/// The JSON of the declaration comment `/* <tag> {...} */` that starts `src`.
+pub(crate) fn declaration_json(src: &str, tag: &str) -> Result<Json, Vec<FileError>> {
+    let range = header_json(src, tag).map_err(|e| vec![e])?;
+    parse_json(src, range).map_err(|e| vec![ferr(format!("declaration JSON: {}", e.message), e.at)])
+}
+
+/// The optional `doc` of a declaration.
+pub(crate) fn parse_doc(v: Option<&Json>, errs: &mut Vec<FileError>) -> Option<String> {
+    let v = v?;
+    if let JsonKind::String(s) = &v.kind {
+        return Some(s.clone());
+    }
+    errs.push(ferr("`doc` must be a string", v.span.clone()));
+    None
+}
+
+/// The optional `params` of a declaration in order, each with the range of its name.
+pub(crate) fn parse_params(
+    v: Option<&Json>,
+    errs: &mut Vec<FileError>,
+) -> Vec<(ModuleParam, Range<usize>)> {
+    let Some(v) = v else {
+        return Vec::new();
+    };
+    let JsonKind::Object(ps) = &v.kind else {
+        errs.push(ferr(
+            "`params` must be an object `name -> {type, default, doc, ...}`",
+            v.span.clone(),
+        ));
+        return Vec::new();
+    };
+    ps.iter()
+        .filter_map(|(name, kr, v)| Some((parse_param(name, kr, v, errs)?, kr.clone())))
+        .collect()
+}
+
 /// Parse the declaration in `src` (whole file). Errors are file ranges.
 fn parse_declaration(src: &str) -> Result<Declaration, Vec<FileError>> {
-    let range = header_json(src).map_err(|e| vec![e])?;
-    let root = parse_json(src, range)
-        .map_err(|e| vec![ferr(format!("declaration JSON: {}", e.message), e.at)])?;
+    let root = declaration_json(src, HEADER_TAG)?;
     let JsonKind::Object(items) = &root.kind else {
         return Err(vec![ferr(
             "the declaration must be a JSON object",
@@ -522,12 +556,10 @@ fn parse_declaration(src: &str) -> Result<Declaration, Vec<FileError>> {
             errs.push(ferr(format!("unknown key `{key}` in the declaration (expected doc, reads, writes, params, user)"), r.clone()));
         }
     }
-    let mut d = Declaration::default();
-    match get("doc").map(|v| (&v.kind, v)) {
-        None => {}
-        Some((JsonKind::String(s), _)) => d.doc = Some(s.clone()),
-        Some((_, v)) => errs.push(ferr("`doc` must be a string", v.span.clone())),
-    }
+    let mut d = Declaration {
+        doc: parse_doc(get("doc"), &mut errs),
+        ..Declaration::default()
+    };
     if let Some(u) = get("user") {
         d.user = parse_user(u, &mut errs);
     }
@@ -559,20 +591,10 @@ fn parse_declaration(src: &str) -> Result<Declaration, Vec<FileError>> {
     };
     d.reads = attrs("reads", &mut errs);
     d.writes = attrs("writes", &mut errs);
-    match get("params").map(|v| (&v.kind, v)) {
-        None => {}
-        Some((JsonKind::Object(ps), _)) => {
-            for (name, kr, v) in ps {
-                if let Some(p) = parse_param(name, kr, v, &mut errs) {
-                    d.params.push(p);
-                }
-            }
-        }
-        Some((_, v)) => errs.push(ferr(
-            "`params` must be an object `name -> {type, default, doc, ...}`",
-            v.span.clone(),
-        )),
-    }
+    d.params = parse_params(get("params"), &mut errs)
+        .into_iter()
+        .map(|(p, _)| p)
+        .collect();
     if errs.is_empty() {
         Ok(d)
     } else {

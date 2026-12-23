@@ -60,7 +60,11 @@ describe('useUiLayout (V01)', () => {
 
   it('a change is saved on pagehide without waiting for the debounce', async () => {
     const save = vi.fn<(s: UiLayoutState) => Promise<void>>(() => Promise.resolve());
-    const api: UiLayoutApi = { load: () => Promise.resolve(defaultUiLayoutState()), save };
+    const api: UiLayoutApi = {
+      load: () => Promise.resolve(defaultUiLayoutState()),
+      save,
+      onFlush: () => () => {},
+    };
     let toggle: () => void = () => {};
     function Probe() {
       const ui = useUiLayout(api);
@@ -80,9 +84,44 @@ describe('useUiLayout (V01)', () => {
     expect(save).toHaveBeenCalledTimes(1); // not saved twice
   });
 
+  it('MD1: main asks before it quits: a change made just now is saved at once, once', async () => {
+    const save = vi.fn<(s: UiLayoutState) => Promise<void>>(() => Promise.resolve());
+    let flush: (() => void) | null = null;
+    const api: UiLayoutApi = {
+      load: () => Promise.resolve(defaultUiLayoutState()),
+      save,
+      onFlush: (f) => {
+        flush = f;
+        return () => (flush = null);
+      },
+    };
+    let toggle: () => void = () => {};
+    function Probe() {
+      toggle = useUiLayout(api).toggle;
+      return null;
+    }
+    await act(async () => root.render(createElement(Probe)));
+    flush!(); // nothing changed: nothing written
+    expect(save).not.toHaveBeenCalled();
+    act(() => {
+      toggle();
+      flush!(); // before React rendered the change
+    });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0]![0].active).not.toBe(defaultUiLayoutState().active);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(save).toHaveBeenCalledTimes(1);
+    act(() => root.render(null));
+    expect(flush).toBeNull();
+  });
+
   it('WS01: command layout.set switches to the named layout (absolute: again = no change)', async () => {
     const save = vi.fn<(s: UiLayoutState) => Promise<void>>(() => Promise.resolve());
-    const api: UiLayoutApi = { load: () => Promise.resolve(defaultUiLayoutState()), save };
+    const api: UiLayoutApi = {
+      load: () => Promise.resolve(defaultUiLayoutState()),
+      save,
+      onFlush: () => () => {},
+    };
     let active = '';
     function Probe() {
       active = useUiLayout(api).state?.active ?? '';

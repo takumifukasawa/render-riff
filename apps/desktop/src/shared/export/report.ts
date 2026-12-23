@@ -38,14 +38,18 @@ const isObj = (v: unknown): v is Record<string, unknown> =>
 const isList = (v: unknown, keys: readonly string[]): boolean =>
   Array.isArray(v) && v.every((x) => isObj(x) && keys.every((k) => typeof x[k] === 'string'));
 
+/** Shape check of a shader table a window sent. */
+export const isExportShaders = (v: unknown): v is ExportShaders =>
+  isObj(v) &&
+  isObj(v['table']) &&
+  Object.values(v['table']).every((e) => isObj(e) && typeof e['text'] === 'string') &&
+  Array.isArray(v['problems']) &&
+  v['problems'].every((p) => isObj(p) && typeof p['message'] === 'string');
+
 /** Shape check of what a window sent (main never trusts the page's payload). */
 export function isExportWindowInfo(v: unknown): v is ExportWindowInfo {
   if (!isObj(v) || typeof v['scene'] !== 'string') return false;
-  const sh = v['shaders'];
-  if (!isObj(sh) || !isObj(sh['table']) || !Array.isArray(sh['problems'])) return false;
-  if (!Object.values(sh['table']).every((e) => isObj(e) && typeof e['text'] === 'string'))
-    return false;
-  if (!sh['problems'].every((p) => isObj(p) && typeof p['message'] === 'string')) return false;
+  if (!isExportShaders(v['shaders'])) return false;
   const st = v['settings'];
   return (
     isObj(st) &&

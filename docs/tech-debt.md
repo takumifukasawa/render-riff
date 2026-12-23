@@ -5,9 +5,10 @@
 
 Entries below use one heading per item (date + title).
 
-## 2026-11-25 Inlined constant expressions have no map entry of their own
-- WebGPU-only errors in constant-evaluated calls (`smoothstep` with equal edges, `ldexp` overflow) underline the enclosing `vec3(...)` instead of the call (T06), because the WGSL writer inlines constant expressions without a span entry.
-- Accepted for stage 1 as "narrowest available evidence". Fix: record spans for inlined const expressions in `crates/shader-compiler/patches/0002-record-span-map.patch`.
+## 2026-11-25 Inlined constant expressions have no map entry of their own — 返済済 (SC1)
+- Repaid 2026-12-24: the mapped range is the call itself, also inside constructors, other calls and arithmetic. The cause was not the writer's inlining: naga's GLSL frontend creates every built-in `Math` call with an undefined span. The writer now reports those calls and `crates/shader-compiler/src/call_spans.rs` locates them in the source from their arguments' spans.
+- Remaining: a call whose arguments are all named constants or variables read by their declaration (`smoothstep(EDGE, EDGE, EDGE)`) gives no position and still maps to the enclosing expression, and so do built-ins that naga does not lower to a `Math` expression (e.g. `mod`, `dFdx`, `any`). A full fix is `Span::default()` -> `meta` in naga's `front/glsl/builtins.rs` (upstream, or a vendored naga).
+- (Before) WebGPU-only errors in constant-evaluated calls (`smoothstep` with equal edges, `ldexp` overflow) underlined the enclosing `vec3(...)` instead of the call (T06), because the WGSL writer inlines constant expressions without a span entry.
 
 ## 2026-11-25 GPU device loss has no recovery — 返済済 (T410)
 - Recovered without a restart since T410 (see architecture.md "Failure modes"): new device, graph rebound, Engine pipelines rebuilt from the last-good WGSL, particles re-seeded.
@@ -39,7 +40,7 @@ Entries below use one heading per item (date + title).
 - Colour params declare their space only by convention (linear); decision 0011 #9 asks for a declared space. Add a `space` field when the first non-linear colour param appears. (4a review, 2026-11-28)
 - `packages/scene` (types, hierarchy, BehaviourRegistry/Runner) is not used by the host yet; 4b wires it (decision 0011 #21/#22 says types only; the package also holds behaviour helpers). (4a review, 2026-11-28)
 
-- **UI layout save on quit relies on `pagehide`** (2026-11-28, V01): the renderer flushes the debounced layout save on pagehide; main does not request a final flush before quitting. A crash or a forced quit within 250 ms of a layout change loses that change. Fix: main asks the editor to flush (IPC with a short timeout) in `before-quit`.
+- **UI layout save on quit relies on `pagehide`** (2026-11-28, V01) — 返済済 (MD1, 2026-12-24: main asks the editor for the pending save on `before-quit` and waits for the write, 1 s at most; `main/quit-hold.ts`, `main/editor-ask.ts`. A crash, a kill or an editor that hangs over that second still loses a change made within the 250 ms debounce): the renderer flushes the debounced layout save on pagehide; main does not request a final flush before quitting. A crash or a forced quit within 250 ms of a layout change loses that change. Fix: main asks the editor to flush (IPC with a short timeout) in `before-quit`.
 
 ## 2026-11-29 Deferred lighting first cut (T414)
 - Velocity is camera motion only: scene meshes and VFX lanes keep no previous world matrix / position, so moving objects read zero object motion (fine until motion blur / TAA use it). Fix: previous instance matrices in `mesh-instances.ts` (+64 B per instance) and the lanes' previous positions.
@@ -71,8 +72,9 @@ Entries below use one heading per item (date + title).
 - `FreeParticlesGpu.spawn` holds the seed uploaded at creation (32 MB for the default 1M particles) so `particles.reset` / Restart re-upload it in ~2 ms instead of seeding again (~27 ms, 3+ vsyncs at 120 Hz). If memory matters (a larger count, several systems), move the spawn to a GPU-side copy source buffer (0 CPU per reset, the same 32 MB in VRAM) or seed in a compute pass.
 - Repaid by CS06 (2026-12-09): the re-upload measured 3.1-7.0 ms of output main thread (27 ms once under load, a dropped frame inside Restart). The spawn is now a GPU buffer (`particle spawn`, uploaded once) copied with `copyBufferToBuffer` on reset; no CPU copy is kept (32 MB less JS heap). Still open if memory matters: seed in a compute pass (drops the 32 MB of VRAM too).
 
-## 2026-11-30 The e2e trash folder is left behind (PB02)
+## 2026-11-30 The e2e trash folder is left behind (PB02) — 返済済 (MD1, 2026-12-24)
 - e2e builds replace `shell.trashItem` with a move into `rr-e2e-trash-*` under the OS temp folder; the folder is not removed when the app quits. Small: remove it on quit in e2e builds (`main/project-files-ipc.ts`).
+- 2026-12-24 MD1: the process removes the folder it made itself on `will-quit`. A killed e2e app still leaves its folder, and folders from earlier runs are not cleaned up.
 
 ## 2026-12-01 e2e budgets that fail only while another GPU app renders (RF01)
 - `restart.spec.ts` (both host-tick tests) and the other vsync-count specs (grade A7, frame-debugger D401, window-split) assert "no host tick interval spanning more than 2 vsync". With a second e2e running at the same time (another worktree, a second `playwright test`), the output app's ticks drop from 8.3 ms to 16.6 ms (2 vsync) most of the time and 24 ms (3 vsync) now and then: 2 of 5 restart runs failed, the other 3 passed with 14..21 two-vsync intervals. Heavy CPU load alone (12 busy loops, load ~50) did NOT reproduce it (max 9.4 ms, 3 of 3 passes), so the budget is GPU / compositor contention, not CPU.
@@ -167,6 +169,7 @@ Entries below use one heading per item (date + title).
 
 
 ## 2026-12-13 A refused timeline drag move logs once per changed frame
+- 返済済 (2026-12-24, DB1): a drag writes one Console line per refusal reason (`use-lane-edit.ts`); the panel still shows the problem while the drag sits on a refused position.
 `renderer/src/timeline/use-lane-edit.ts`: while a drag keeps landing on a refused position (the incremental check rejects it), the Console gets one line per changed frame, not one per drag. Harmless but noisy. Fix: remember the last refused reason per drag and log only when it changes. Found in the B1 final review follow-up (RB2).
 
 ## 2026-12-13 Main's crash guard cannot catch an ESM import-resolution failure of the bundle
@@ -215,6 +218,7 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 - Fix options: a per-screen pixel count limit instead of a ratio, or a lower ratio for the small `screen-details-*` frames.
 
 ## 2026-12-21 x1-boundary baseline test times out under machine load
+- 返済済 (2026-12-24, DB1): the three tests of `x1-boundary.test.ts` that scan the tree or the git history have a 30 s timeout of their own (no scan is shared: H1 walks a patched tree). The `record.test.ts` bench line below is not covered.
 - `apps/desktop/src/renderer/src/host/x1-boundary.test.ts` "the tree matches the generated baseline" scans the tree and takes about 6 s at load average 30-40 (12 cores), over vitest's 5 s default, so `harness check` classifies it as caused by whatever task runs then (LS2a, T419b, 2026-12-21). On stage4 alone it failed the same way; with `--testTimeout=30000` all 27 pass.
 - If it recurs: rerun that file alone with `--testTimeout=30000` before blaming the change. Fix option: give that test its own timeout (e.g. 30 s) or cache the scan.
 - Same day, same load: `apps/desktop/src/renderer/src/timeline/record.test.ts` TBR1 bench measured 1.30 ms against its 1 ms limit (passes alone).
@@ -240,9 +244,10 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 
 ## Web player export and VFX preview: small gaps (2026-12-22)
 
-- 2026-12-22 Export from the menu: after the confirm dialog the editor gathers again and main reads the files, so an edit in that short gap can make `shaders.json` (from the gathered table) disagree with the GLSL files read later. `export.json` hashes always match the written bytes (read-once, F6-R2). The API path re-checks the shader table revision right before writing; the menu path cannot, because main has no request channel to the editor outside the external API. Close it by adding an IPC request for the table revision (`apps/desktop/src/main/export/export-host.ts`).
+- 返済済 (MD1, 2026-12-24: main asks the editor page for the table right before the write, `export.shadersNow` in `shared/editor-ask.ts`, and a moved table stops the export as in the API path. Both paths compare the table's keys only: an edit that changes no shader is not detected) 2026-12-22 Export from the menu: after the confirm dialog the editor gathers again and main reads the files, so an edit in that short gap can make `shaders.json` (from the gathered table) disagree with the GLSL files read later. `export.json` hashes always match the written bytes (read-once, F6-R2). The API path re-checks the shader table revision right before writing; the menu path cannot, because main has no request channel to the editor outside the external API. Close it by adding an IPC request for the table revision (`apps/desktop/src/main/export/export-host.ts`).
 
 - 2026-12-22 VFX drag preview: if another client (AI or a second window) applies the same param while a drag is running, Esc restores the value captured when the drag started, not the other client's value (G-R1 keeps previews per client and per param; the cross-client case is left). Fix in `apps/desktop/src/renderer/src/host/engine-service/vfx-preview.ts` by dropping the kept value when an apply from another client writes that param.
+  返済済 (2026-12-24, DB1): fixed by VI1c (a6a72707), no code change in DB1. The apply resets the param's default, and `endVfxPreview` then restores the new default; DB1 added the cross-client regression test (`vfx-preview.test.ts`, fails without that rule). Not covered: a write that resets the live value but leaves the default as it was at drag start (changed and changed back, or an override equal to the file's value) still restores the value from before the drag, which differs only when that value was not the default (MIDI-moved).
 
 ## 2026-12-23 Free particles as lanes: frame cost before / after FU3 (measured; one open question)
 - `npm run measure:budget -- --rows a,e --seconds 30 --no-doc --no-build`, 1080p, 82a622a6 and 728954ef alternating, twice each, 1-min load 3.7-6.6 (above the wished 4, but the two runs of each side agree within 3%). Row e = pointcloud + voxels + trails + the free particles (1M, Throttle 1), stage 3 open.
@@ -260,8 +265,9 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 ## 2026-12-23 sdf.spec "T416 A5" early-out gain below its limit once
 - `apps/desktop/e2e/sdf.spec.ts` "T416 A5": the early-out gain was 4.33 (limit 5) once in the full run of f020b2c on 2026-12-23 at load about 25; it passed alone at load 20. The test compares GPU pass times. The cause was not established.
 
-## 2026-12-23 Saving Look / Modules / Rename drops unknown keys of project.json
+## 2026-12-23 Saving Look / Modules / Rename drops unknown keys of project.json — 返済済 (MD1, 2026-12-24)
 - `main/project-look.ts`, `main/project-modules.ts` and the Rename write in `main/project-function-files.ts` write the parsed project back through `serializeProjectFile`, so a key outside `settings` that this build does not know is lost. The MIDI targets write keeps them (`updateProjectSettings`, VM1). Fix: move the three writes to a raw-preserving update like it.
+- 2026-12-24 MD1: the three writes go through `updateProjectSettings`; `main/project-unknown-keys.test.ts` covers the envelope, `project` and `settings`.
 
 ## 2026-12-23 VFX lane sync runs for the whole scene every frame while a script or the timeline writes it (FR1)
 - The gate is the scene's revision (`followScene`, `apps/desktop/src/renderer/src/stage3/stage3-runtime.ts`), and a script or timeline that writes any field raises it every frame: then the instance scan (`sceneVfxInstances`) and the world matrices of ALL entities of both layers (`laneWorldMatrices`, `stage3/vfx/lane-transforms.ts`) are computed again, so the cost grows with the entity count, not the lane count. Not measured. If it shows with some hundreds of entities: compute the matrices of the lane entities and their parents only.
