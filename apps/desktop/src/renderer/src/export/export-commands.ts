@@ -3,8 +3,8 @@
  * (File > Export Web Player..., the palette) asks for the folder in the editor's own folder
  * browser (UI04: no OS dialog; main checks and records the folder), gathers what only the windows
  * know, shows main's report for that folder in a confirm step (F6-R2: problems, fit lines, warnings
- * before anything is written), and on Export gathers again and main writes the folder; the report
- * goes to the Console (source `file`). The external API's `export.check` / `export.run` are
+ * before anything is written), and on Export gathers again and main writes the folder (asking for the
+ * shader table once more right before: one that moved stops the export, MD1); the report goes to the Console (source `file`). The external API's `export.check` / `export.run` are
  * answered by main, which calls this window's internal `export.gather` for the same information.
  *
  * Gathering first flushes the scene and timeline autosave (the export reads the files), then asks
@@ -57,6 +57,8 @@ export type ExportCommandDeps = {
   gather: (lease: string) => Promise<ExportWindowInfo>;
   /** Gives `lease` back (the view closes when this code opened it and no lease is left). */
   release: (lease: string) => Promise<void>;
+  /** The output's shader table now (main asks right before it writes; MD1). */
+  shadersNow: () => Promise<ExportShaders>;
   /** The confirm step: shows the check report; true = write (export-confirm.ts). */
   confirm: (report: ExportReport) => Promise<boolean>;
   api: () => ExportWebApi | undefined;
@@ -88,7 +90,13 @@ export async function runExportCommand(d: ExportCommandDeps): Promise<ExportRunA
       answer = checked;
     } else {
       // gathered again: the project may have changed while the dialog was open
-      answer = await api.run(await d.gather(lease));
+      const info = await d.gather(lease);
+      const stop = api.onShadersNow(() => d.shadersNow());
+      try {
+        answer = await api.run(info);
+      } finally {
+        stop();
+      }
     }
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);

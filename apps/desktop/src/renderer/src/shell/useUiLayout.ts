@@ -1,7 +1,8 @@
 /**
  * The editor's UI layout state (U02): which named layout is shown and each layout's docking state.
  * Loaded from main at start (app-wide, `window.api.uiLayout`), saved back (debounced) on every
- * change, and at once on pagehide (V01: quit / reload inside the debounce). Command
+ * change, and at once on pagehide (V01: reload inside the debounce) and when main asks before it
+ * quits (MD1). Command
  * `layout.toggleShowProduction` (F5, commands/keymap.ts) switches the layout; WS01: command
  * `layout.set {name}` (the header's layout tabs, the palette) shows a named one.
  * Without the preload API (plain browser / tests) it runs on the default and saves nothing.
@@ -28,24 +29,28 @@ export function useUiLayout(api: UiLayoutApi | undefined = window.api?.uiLayout)
   const [state, setState] = useState<UiLayoutState | null>(() =>
     api ? null : defaultUiLayoutState(),
   );
-  const dirty = useRef(false);
+  // the state the next change starts from: a change is handed to the saver at once, not after the
+  // render, so a flush (quit) right after it does not miss it (MD1)
+  const latest = useRef(state);
 
   useEffect(() => {
     if (!api) return;
     let live = true;
-    api.load().then(
-      (s) => live && setState((cur) => cur ?? s),
-      (e: unknown) => {
-        console.warn(`[ui-layout] could not load the layout, using the default: ${String(e)}`);
-        if (live) setState((cur) => cur ?? defaultUiLayoutState());
-      },
-    );
+    const loaded = (s: UiLayoutState) => {
+      if (!live || latest.current) return;
+      latest.current = s;
+      setState(s);
+    };
+    api.load().then(loaded, (e: unknown) => {
+      console.warn(`[ui-layout] could not load the layout, using the default: ${String(e)}`);
+      loaded(defaultUiLayoutState());
+    });
     return () => {
       live = false;
     };
   }, [api]);
 
-  // V01: debounced, and flushed on pagehide (quit / reload) and unmount so the last change stays
+  // V01: debounced, and flushed on pagehide, unmount and main's quit so the last change stays
   const [saver] = useState(() =>
     createLayoutSaver<UiLayoutState>((s) => {
       api
@@ -54,26 +59,28 @@ export function useUiLayout(api: UiLayoutApi | undefined = window.api?.uiLayout)
     }, SAVE_DEBOUNCE_MS),
   );
   useEffect(() => {
-    if (!api || !state || !dirty.current) return;
-    dirty.current = false;
-    scheduleLayoutSaver(saver, state);
-  }, [api, state, saver]);
-  useEffect(() => {
     const flush = () => flushLayoutSaver(saver);
     window.addEventListener('pagehide', flush);
+    const stop = api?.onFlush(flush);
     return () => {
+      stop?.();
       window.removeEventListener('pagehide', flush);
       flush();
     };
-  }, [saver]);
+  }, [api, saver]);
 
-  const update = useCallback((f: (s: UiLayoutState) => UiLayoutState) => {
-    setState((s) => {
-      if (!s) return s;
-      dirty.current = true;
-      return f(s);
-    });
-  }, []);
+  const update = useCallback(
+    (f: (s: UiLayoutState) => UiLayoutState) => {
+      const cur = latest.current;
+      if (!cur) return;
+      const next = f(cur);
+      if (next === cur) return;
+      latest.current = next;
+      setState(next);
+      if (api) scheduleLayoutSaver(saver, next);
+    },
+    [api, saver],
+  );
 
   const toggle = useCallback(
     () => update((s) => ({ ...s, active: nextUiLayoutName(s.active) })),

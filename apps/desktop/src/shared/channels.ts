@@ -63,6 +63,12 @@ export const CHANNELS = {
   /** U02: editor -> main, the docking layout state (`<userData>/ui-layout.json`). Editor only. */
   uiLayoutLoad: 'ui-layout:load',
   uiLayoutSave: 'ui-layout:save',
+  /**
+   * MD1: main asks the editor page (`editor:ask`, an EditorAsk) and the page answers
+   * (`editor:answer`, its EditorAnswer): shared/editor-ask.ts. Editor only.
+   */
+  editorAsk: 'editor:ask',
+  editorAnswer: 'editor:answer',
   /** U05: editor -> main, the `.cube` LUTs under the sketches root (Assets panel). Editor only. */
   /** PJ03: editor -> main, the project folder's tree (Project panel). Read-only. Editor only. */
   projectListTree: 'project:list-tree',

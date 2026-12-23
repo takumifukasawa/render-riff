@@ -501,7 +501,10 @@
         "apps/desktop/src/main/ui-layout-*.ts",
         "apps/desktop/src/shared/ui-layout.ts",
         "apps/desktop/src/shared/panels.ts",
-        "apps/desktop/src/preload/ui-layout.ts"
+        "apps/desktop/src/preload/ui-layout.ts",
+        "apps/desktop/src/main/{editor-ask,quit-hold}.ts",
+        "apps/desktop/src/shared/editor-ask.ts",
+        "apps/desktop/src/preload/editor-ask.ts"
       ],
       "specs": [
         "ui-layout.spec.ts",

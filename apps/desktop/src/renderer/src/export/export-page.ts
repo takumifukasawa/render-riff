@@ -44,6 +44,7 @@ export const pageExportDeps = (): ExportCommandDeps => ({
     requestFolder(pageProjectDialogs, { kind: 'export', start, places, confirm }),
   gather: (lease) => gatherPageExportInfo(lease),
   release: releasePageExportView,
+  shadersNow: async () => (await gatherPageExportInfo()).shaders,
   confirm: (report) => requestExportConfirm(pageExportConfirm, report),
   api: () => window.api?.exportWeb,
   log: (level, message) => appendConsoleLog(getConsoleLog(), { level, source: 'file', message }),
