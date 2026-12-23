@@ -740,6 +740,20 @@ export function laneProbeVfxLayer(self: VfxLayer, laneId: string): LaneProbeResu
   };
 }
 
+/** A lane counts as running this long after its last step (frames without a step are normal). */
+export const LANE_RUNNING_MS = 500;
+
+/**
+ * VX3: lane `laneId` is being simulated now: awake, and it ran a step within `LANE_RUNNING_MS`.
+ * False while time is stopped, the lane sleeps or no frame is drawn. Throws for an unknown lane.
+ */
+export function laneRunningVfxLayer(self: VfxLayer, laneId: string): boolean {
+  const l = laneVfxLayer(self, laneId);
+  return (
+    l.gpu !== null && !sleepingLaneController(l.ctl) && l.gpu.now() - l.gpu.ranAt <= LANE_RUNNING_MS
+  );
+}
+
 /** The overrides of `o` alone (a copy without its other keys). */
 const laneOverridesOf = (o: LaneOverrides): LaneOverrides => ({
   ...(o.params !== undefined ? { params: o.params } : {}),

@@ -233,6 +233,8 @@ export type LaneGpu = {
   drawDt: number;
   /** At least one step was recorded: the alive list / args hold a drawable state. */
   simulated: boolean;
+  /** `now()` when the lane last ran a step (-Infinity: never). */
+  ranAt: number;
   lastReadback: number;
   readbackDue: boolean;
   mapping: boolean;
@@ -521,6 +523,7 @@ export function takeOverLaneGpu(next: LaneGpu): boolean {
   next.frame = prev.frame;
   next.simulated = prev.simulated;
   next.running = prev.running;
+  next.ranAt = prev.ranAt;
   next.drawTime = prev.drawTime;
   next.drawDt = prev.drawDt;
   next.resetPending = prev.resetPending;
@@ -560,6 +563,7 @@ function allocLaneGpu(
     drawThrottle: NaN,
     drawTime: 0,
     drawDt: 0,
+    ranAt: -Infinity,
     lastReadback: -Infinity,
     readbackDue: false,
     mapping: false,
@@ -1133,6 +1137,7 @@ export function simulateLaneGpu(self: LaneGpu, encoder: GPUCommandEncoder, f: La
   self.drawTime = f.steps[ran[ran.length - 1]!]!.time;
   self.drawDt = f.fixedDt;
   const t = self.now();
+  self.ranAt = t;
   if (t - self.lastReadback >= READBACK_MS) {
     self.lastReadback = t;
     self.readbackDue = true;
