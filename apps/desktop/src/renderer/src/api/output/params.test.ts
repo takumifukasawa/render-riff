@@ -5,9 +5,12 @@ import {
   getParam,
   holdParam,
   registerParamSet,
+  setParamAliases,
   writeHeldParam,
 } from '@render-riff/params';
 import { describe, expect, it, vi } from 'vitest';
+import { createPanic } from '../../host/panic';
+import { createPlayTriggers } from '../../host/play-triggers';
 import { listParamsApi, setParamApi, type ParamsApiSources } from './params';
 
 const post = defineParams('grade', [
@@ -114,6 +117,29 @@ describe('params.set (F5-8)', () => {
     const { play, poll, src } = setup();
     setParamApi(src, { id: 'play.toggle', value: true });
     expect(getParam(play, 'toggle')).toBe(true);
+    expect(poll).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses params that change the live output, by any id (0021 G); play.stop still works', () => {
+    const panic = createPanic();
+    const play = createPlayTriggers();
+    const reg = createParamRegistry();
+    registerParamSet(reg, panic.set);
+    registerParamSet(reg, play.set);
+    setParamAliases(reg, new Map([['x.black', 'panic.mode']]));
+    const poll = vi.fn();
+    const src: ParamsApiSources = () => ({ registries: [reg], poll });
+    for (const p of [
+      { id: 'panic.mode', value: 'blackout' },
+      { id: 'panic.mode', normalized: 1 },
+      { id: 'x.black', value: 'blackout' },
+      { id: 'play.standalone', value: true },
+    ])
+      expect(codeOf(() => setParamApi(src, p))).toBe('disabled');
+    expect(panic.mode()).toBe('off');
+    expect(getParam(play.set, 'standalone')).toBe(false);
+    expect(poll).not.toHaveBeenCalled();
+    setParamApi(src, { id: 'play.stop', value: true });
     expect(poll).toHaveBeenCalledTimes(1);
   });
 
