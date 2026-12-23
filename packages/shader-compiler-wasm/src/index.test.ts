@@ -256,6 +256,73 @@ Surface surface(Surface s, float width, vec3 tint, bool flip) {
     expect(l.materialReserved).toEqual(['color', 'roughness', 'metallic', 'emissive']);
   });
 
+  it('G5P2: compiles a post file and returns its declaration, packing and file lines', () => {
+    const src = `/* rr-post
+{"doc": "Scanlines 走査線.", "reads": ["prev"],
+ "params": {
+  "density": {"type": "float", "default": 240, "min": 1, "max": 2000, "unit": "lines", "doc": "Density."},
+  "tint": {"type": "vec3", "default": [1, 1, 1], "doc": "Tint."}
+ }}
+*/
+vec3 post(vec3 color, vec2 uv, float density, vec3 tint) {
+    return mix(color * tint * sin(uv.y * density), rrPrevLod(uv, 0.0).rgb, 0.5);
+}
+`;
+    const options = { template: 'fragmentPost', fragmentId: 'post.scanlines' } as const;
+    const r = sc.compile(src, options);
+    expect(r.diagnostics).toEqual([]);
+    expect(sc.validateWgsl(r.wgsl!).ok).toBe(true);
+    expect(r.material).toBeUndefined();
+    expect(r.post).toEqual({
+      doc: 'Scanlines 走査線.',
+      params: [
+        {
+          name: 'density',
+          type: 'float',
+          default: [240],
+          min: 1,
+          max: 2000,
+          unit: 'lines',
+          doc: 'Density.',
+          offset: 0,
+          size: 1,
+        },
+        {
+          name: 'tint',
+          type: 'vec3',
+          default: [1, 1, 1],
+          min: null,
+          max: null,
+          unit: null,
+          doc: 'Tint.',
+          offset: 1,
+          size: 3,
+        },
+      ],
+      reads: ['prev'],
+    });
+    expect(sc.parsePost(src)).toEqual({ declaration: r.post, diagnostics: [] });
+
+    // a GLSL error: the file's line and id, the declaration still there
+    const bad = sc.compile(src.replace('return mix', 'return nope'), options);
+    expect(bad.diagnostics[0]).toMatchObject({
+      line: 9,
+      location: { fragmentId: 'post.scanlines' },
+    });
+    expect(bad.post).toEqual(r.post);
+
+    const depth = src.replace('"prev"', '"depth"');
+    const p = sc.parsePost(depth);
+    expect(p.declaration).toBeNull();
+    expect(p.diagnostics[0]).toMatchObject({ stage: 'template', line: 2 });
+    expect(p.diagnostics[0]!.message).toContain('not supported yet');
+    expect(sc.compile(depth, options).post).toBeUndefined();
+
+    const l = sc.fragmentTemplateLayout();
+    expect([l.postParamFloats, l.postMixParam]).toEqual([15, 15]);
+    expect(l.postReserved).toEqual(['mix', 'enabled', 'priority', 'point']);
+  });
+
   it('rejects std140 float / vec2 arrays in a user uniform block with the fragment line', () => {
     const src =
       'layout(std140, set = 1, binding = 0) uniform U {\n    float w[4];\n};\nvoid main() { outColor = vec4(w[1]); }\n';

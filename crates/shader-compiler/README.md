@@ -275,6 +275,28 @@ RrMaterials { MeshMaterial rrMaterials[]; }` (std430, 112 B: `vec4 color`, `vec4
   (1-based, in the file) on every diagnostic located in the file; `parseMaterial(src)` returns
   the declaration without compiling.
 
+- **Post file** (G5P2, `src/post.rs`, `template: 'fragmentPost'`, option `fragmentId:
+'post.<name>'`): as a material file (shared code: `src/slot_file.rs`), for a full-screen pass at a
+  post point (render-graph `standard/user-post.ts`):
+
+  ```glsl
+  /* rr-post
+  {"doc": "Horizontal scanlines.",
+   "params": {"density": {"type": "float", "default": 240, "doc": "Lines per screen height."}}}
+  */
+  vec3 post(vec3 color, vec2 uv, float density) {
+      return color * (0.5 + 0.5 * sin(uv.y * density * 6.2831853));
+  }
+  ```
+
+  Keys: `doc`, `params`, `reads` (only `"prev"`: the pass's previous output, `rrPrevLod` /
+  `rrPrevFetch`). `mix` / `enabled` / `priority` / `point` are not available as param names. Same
+  prelude, bindings (group 0) and lint as `grade`. The params fill `paramsPacked` tightly from
+  float 0, at most 15 floats; float 15 is the pass's `mix`. `main` reads the input texel, calls
+  `post()`, makes the result finite, mixes it with the input, makes that finite and keeps the
+  input's alpha (at `mix` 0 the input shows even if `post()` returned NaN). The result carries
+  `post` (`doc`, `params`, `reads`) and `line`; `parsePost(src)` returns the declaration only.
+
 - **SDF object** (T416, `template: 'fragmentSdf'`, fragment id `map`): `float map(vec3 p)` in
   object space, optionally `Surface surface(Surface s)` in the same text (`defines_function`
   finds it; absent = identity). Own prelude (`sdf_prelude()`): inputs `rrClip` (0, the proxy
@@ -297,7 +319,8 @@ RrMaterials { MeshMaterial rrMaterials[]; }` (std430, 112 B: `vec4 color`, `vec4
 `fragmentTemplateLayout()` (WASM) returns the bindings, the `Frame` layout, the library
 vertex shader and the forbidden list (+ T414 the surface slot's id, frame group and
 defaults; + T416 the SDF template's id, groups, bindings, record size and step cap; + M2a the material
-record, its group / binding / location, the float budget and the reserved names). The desktop utility routes fragment ids `grade`, `fragmentPass`, `surface`, `map` and `material.<name>` to
+record, its group / binding / location, the float budget and the reserved names; + G5P2 the post files' float
+budget, `mix` param and reserved names). The desktop utility routes fragment ids `grade`, `fragmentPass`, `surface`, `map`, `material.<name>` and `post.<name>` to
 these templates (`compileOptionsFor`). The passes that use them are T409 (post) and T414 (scene
 meshes).
 

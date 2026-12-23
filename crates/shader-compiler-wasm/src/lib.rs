@@ -10,6 +10,8 @@
 //!   [`VfxModuleResult`].
 //! - `parseMaterial(src: string)` parses only the `rr-material` declaration of a material file
 //!   (M2a), see [`MaterialResult`]; `compile(src, { template: "fragmentMaterial" })` compiles it.
+//! - `parsePost(src: string)`: the same for the `rr-post` declaration of a post file (G5P2), see
+//!   [`PostResult`]; `compile(src, { template: "fragmentPost" })` compiles it.
 //!
 //! Values cross the boundary via `serde-wasm-bindgen` with the JSON-compatible
 //! serializer: plain objects (no `Map`), `None` -> `null`, field names in
@@ -19,6 +21,8 @@ use serde::{Deserialize, Serialize};
 use shader_compiler::field_template::{self as ft, FieldTemplateOptions};
 use shader_compiler::fragment_template::{self as fr, FragmentKind};
 use shader_compiler::material as mat;
+use shader_compiler::post;
+use shader_compiler::slot_file::{diagnostic_line, PackedParam};
 use shader_compiler::template::{self as t, TemplateOptions};
 use shader_compiler::vfx_module as vmod;
 use shader_compiler::{MapKind, Stage};
@@ -37,8 +41,8 @@ pub struct CompileOptions {
     /// but `"particle"`. (The stage-3 lane `"vfxUpdate"` template went away in G2a:
     /// lane code is custom modules, `compileVfxModule`.)
     pub template: Option<String>,
-    /// `"fragmentMaterial"` only: the fragment id of the file in locations (`material.<name>`;
-    /// default `"material"`).
+    /// `"fragmentMaterial"` / `"fragmentPost"` only: the fragment id of the file in locations
+    /// (`material.<name>` / `post.<name>`; default `"material"` / `"post"`).
     pub fragment_id: Option<String>,
 }
 
@@ -64,6 +68,8 @@ pub const TEMPLATE_FRAGMENT_SURFACE: &str = "fragmentSurface";
 pub const TEMPLATE_FRAGMENT_SDF: &str = "fragmentSdf";
 /// M2a: a material file (`rr-material` declaration + `surface()` with the params as arguments).
 pub const TEMPLATE_FRAGMENT_MATERIAL: &str = "fragmentMaterial";
+/// G5P2: a post file (`rr-post` declaration + `post()` with the params as arguments).
+pub const TEMPLATE_FRAGMENT_POST: &str = "fragmentPost";
 
 impl From<&CompileOptions> for TemplateOptions {
     fn from(o: &CompileOptions) -> Self {
@@ -117,7 +123,7 @@ pub struct Diagnostic {
     pub stage: &'static str,
     pub message: String,
     pub location: Option<Location>,
-    /// M2a, material files only: 1-based line in the file.
+    /// Material and post files only: 1-based line in the file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line: Option<usize>,
 }
@@ -142,6 +148,9 @@ pub struct CompileResult {
     /// M2a, `fragmentMaterial` only: the declaration, once it parsed (even if the GLSL failed).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub material: Option<MaterialDeclaration>,
+    /// G5P2, `fragmentPost` only: as `material`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub post: Option<PostDeclaration>,
 }
 
 fn location(l: t::Location) -> Location {
@@ -183,7 +192,11 @@ fn stage_name(s: Stage) -> &'static str {
 /// Pure (non-JS) core of `compile`, testable natively.
 pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileResult {
     let mut material = None;
-    let is_material = options.template.as_deref() == Some(TEMPLATE_FRAGMENT_MATERIAL);
+    let mut post_decl = None;
+    let has_lines = matches!(
+        options.template.as_deref(),
+        Some(TEMPLATE_FRAGMENT_MATERIAL | TEMPLATE_FRAGMENT_POST)
+    );
     let c = match options.template.as_deref() {
         None | Some(TEMPLATE_PARTICLE) => t::compile_particle_fragment(fragment_src, &options.into()),
         Some(TEMPLATE_FIELD_UPDATE) => ft::compile_field_update(
@@ -204,6 +217,12 @@ pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileRe
             material = c.declaration.map(material_declaration);
             c.compile
         }
+        Some(TEMPLATE_FRAGMENT_POST) => {
+            let id = options.fragment_id.as_deref();
+            let c = post::compile_post(id.unwrap_or(post::POST_FRAGMENT_ID), fragment_src);
+            post_decl = c.declaration.map(post_declaration);
+            c.compile
+        }
         Some(other) => t::ParticleCompile {
             assembled_glsl: String::new(),
             fragments: Vec::new(),
@@ -212,7 +231,7 @@ pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileRe
             diagnostics: vec![t::LocatedDiagnostic {
                 stage: Stage::Template,
                 message: format!(
-                    "unknown template `{other}` (expected `{TEMPLATE_PARTICLE}`, `{TEMPLATE_FIELD_UPDATE}`, `{TEMPLATE_FRAGMENT_GRADE}`, `{TEMPLATE_FRAGMENT_FULL}`, `{TEMPLATE_FRAGMENT_SURFACE}`, `{TEMPLATE_FRAGMENT_SDF}` or `{TEMPLATE_FRAGMENT_MATERIAL}`)"
+                    "unknown template `{other}` (expected `{TEMPLATE_PARTICLE}`, `{TEMPLATE_FIELD_UPDATE}`, `{TEMPLATE_FRAGMENT_GRADE}`, `{TEMPLATE_FRAGMENT_FULL}`, `{TEMPLATE_FRAGMENT_SURFACE}`, `{TEMPLATE_FRAGMENT_SDF}`, `{TEMPLATE_FRAGMENT_MATERIAL}` or `{TEMPLATE_FRAGMENT_POST}`)"
                 ),
                 location: None,
             }],
@@ -244,8 +263,8 @@ pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileRe
             .diagnostics
             .into_iter()
             .map(|d| Diagnostic {
-                line: is_material
-                    .then(|| mat::diagnostic_line(fragment_src, &d))
+                line: has_lines
+                    .then(|| diagnostic_line(fragment_src, &d))
                     .flatten(),
                 ..diagnostic(d)
             })
@@ -253,6 +272,7 @@ pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileRe
         assembled_glsl: c.assembled_glsl,
         fragments,
         material,
+        post: post_decl,
     }
 }
 
@@ -395,6 +415,11 @@ pub struct FragmentLayout {
     pub material: StructLayout,
     pub material_param_floats: usize,
     pub material_reserved: Vec<&'static str>,
+    /// G5P2: post files: the float budget of the params (from param 0), the param that is `mix`,
+    /// the names they may not use.
+    pub post_param_floats: usize,
+    pub post_mix_param: usize,
+    pub post_reserved: Vec<&'static str>,
     pub bind_group: u32,
     pub frame_binding: u32,
     pub prev_binding: u32,
@@ -440,6 +465,9 @@ pub fn fragment_layout() -> FragmentLayout {
         },
         material_param_floats: mat::MATERIAL_PARAM_FLOATS,
         material_reserved: mat::MATERIAL_RESERVED.to_vec(),
+        post_param_floats: post::POST_PARAM_FLOATS,
+        post_mix_param: post::POST_MIX_PARAM,
+        post_reserved: post::POST_RESERVED.to_vec(),
         bind_group: fr::FRAGMENT_BIND_GROUP,
         frame_binding: fr::FRAGMENT_BINDING_FRAME,
         prev_binding: fr::FRAGMENT_BINDING_PREV,
@@ -617,7 +645,7 @@ fn module_param(p: vmod::ModuleParam) -> VfxModuleParam {
     }
 }
 
-/// M2a: a declared param of a material and its place in the instance's 16 user floats.
+/// M2a: a declared param of a material or post file and its place in the packed floats.
 #[derive(Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MaterialParam {
@@ -638,16 +666,19 @@ pub struct MaterialDeclaration {
 fn material_declaration(d: mat::MaterialDeclaration) -> MaterialDeclaration {
     MaterialDeclaration {
         doc: d.doc,
-        params: d
-            .params
-            .into_iter()
-            .map(|p| MaterialParam {
-                param: module_param(p.param),
-                offset: p.offset,
-                size: p.size,
-            })
-            .collect(),
+        params: packed_params(d.params),
     }
+}
+
+fn packed_params(params: Vec<PackedParam>) -> Vec<MaterialParam> {
+    params
+        .into_iter()
+        .map(|p| MaterialParam {
+            param: module_param(p.param),
+            offset: p.offset,
+            size: p.size,
+        })
+        .collect()
 }
 
 /// M2a: result of `parseMaterial`.
@@ -667,21 +698,69 @@ pub fn material_result(src: &str) -> MaterialResult {
         },
         Err(e) => MaterialResult {
             declaration: None,
-            diagnostics: e
-                .into_iter()
-                .map(|d| Diagnostic {
-                    line: mat::diagnostic_line(src, &d),
-                    ..diagnostic(d)
-                })
-                .collect(),
+            diagnostics: file_diagnostics(src, e),
         },
     }
+}
+
+fn file_diagnostics(src: &str, errs: Vec<t::LocatedDiagnostic>) -> Vec<Diagnostic> {
+    errs.into_iter()
+        .map(|d| Diagnostic {
+            line: diagnostic_line(src, &d),
+            ..diagnostic(d)
+        })
+        .collect()
 }
 
 /// M2a: parse the declaration of a material file without compiling its GLSL.
 #[wasm_bindgen(js_name = parseMaterial)]
 pub fn parse_material(src: &str) -> Result<JsValue, JsError> {
     to_js(&material_result(src))
+}
+
+/// G5P2: the `rr-post` declaration (empty for a file without one).
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PostDeclaration {
+    pub doc: Option<String>,
+    pub params: Vec<MaterialParam>,
+    pub reads: Vec<String>,
+}
+
+fn post_declaration(d: post::PostDeclaration) -> PostDeclaration {
+    PostDeclaration {
+        doc: d.doc,
+        params: packed_params(d.params),
+        reads: d.reads,
+    }
+}
+
+/// G5P2: result of `parsePost`.
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PostResult {
+    /// `null` iff there are diagnostics.
+    pub declaration: Option<PostDeclaration>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+pub fn post_result(src: &str) -> PostResult {
+    match post::parse_post(post::POST_FRAGMENT_ID, src) {
+        Ok(d) => PostResult {
+            declaration: Some(post_declaration(d)),
+            diagnostics: Vec::new(),
+        },
+        Err(e) => PostResult {
+            declaration: None,
+            diagnostics: file_diagnostics(src, e),
+        },
+    }
+}
+
+/// G5P2: parse the declaration of a post file without compiling its GLSL.
+#[wasm_bindgen(js_name = parsePost)]
+pub fn parse_post(src: &str) -> Result<JsValue, JsError> {
+    to_js(&post_result(src))
 }
 
 pub fn vfx_module_result(id: &str, src: &str) -> VfxModuleResult {
