@@ -167,6 +167,7 @@ Entries below use one heading per item (date + title).
 
 
 ## 2026-12-13 A refused timeline drag move logs once per changed frame
+- 返済済 (2026-12-24, DB1): a drag writes one Console line per refusal reason (`use-lane-edit.ts`); the panel still shows the problem while the drag sits on a refused position.
 `renderer/src/timeline/use-lane-edit.ts`: while a drag keeps landing on a refused position (the incremental check rejects it), the Console gets one line per changed frame, not one per drag. Harmless but noisy. Fix: remember the last refused reason per drag and log only when it changes. Found in the B1 final review follow-up (RB2).
 
 ## 2026-12-13 Main's crash guard cannot catch an ESM import-resolution failure of the bundle
