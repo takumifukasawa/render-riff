@@ -36,7 +36,7 @@ export interface Diagnostic {
   stage: Stage;
   message: string;
   location: Location | null;
-  /** 1-based line in the user's file (material files and VFX modules; absent otherwise). */
+  /** 1-based line in the user's file (material files, post files and VFX modules; absent otherwise). */
   line?: number | null;
 }
 
@@ -57,6 +57,8 @@ export interface CompileResult {
   fragments: Fragment[];
   /** `fragmentMaterial` only: the declaration, once it parsed (even if the GLSL then failed). */
   material?: MaterialDeclaration;
+  /** `fragmentPost` only: the declaration, once it parsed (even if the GLSL then failed). */
+  post?: PostDeclaration;
 }
 
 export interface CompileOptions {
@@ -71,8 +73,8 @@ export interface CompileOptions {
    */
   template?: TemplateKind;
   /**
-   * `fragmentMaterial` only: the `fragmentId` of the file in locations (`material.<name>`;
-   * default `'material'`).
+   * `fragmentMaterial` / `fragmentPost` only: the `fragmentId` of the file in locations
+   * (`material.<name>` / `post.<name>`; default `'material'` / `'post'`).
    */
   fragmentId?: string;
 }
@@ -86,6 +88,9 @@ export interface CompileOptions {
  * `surface()`): the object-space march writing the G-buffer + frag depth, groups `sdf*Group`.
  * `fragmentMaterial` (M2a): a material file, `rr-material` declaration (optional) + `surface()`
  * with the declared params as arguments; reads the instance's `MeshMaterial` (`material*`).
+ * `fragmentPost` (G5P2): a post file, `rr-post` declaration (optional) + `vec3 post(vec3 color,
+ * vec2 uv, <params>)`; bind group 0 as `fragmentGrade`, params from `rrParam(0)`, `mix` last
+ * (`postMixParam`).
  */
 export type TemplateKind =
   | 'particle'
@@ -94,7 +99,8 @@ export type TemplateKind =
   | 'fragmentFull'
   | 'fragmentSurface'
   | 'fragmentSdf'
-  | 'fragmentMaterial';
+  | 'fragmentMaterial'
+  | 'fragmentPost';
 
 export interface LayoutField {
   name: string;
@@ -184,6 +190,13 @@ export interface FragmentTemplateLayout {
   material: StructLayout;
   materialParamFloats: number;
   materialReserved: string[];
+  /**
+   * G5P2: post files: the declared params are floats `0 .. postParamFloats` of `paramsPacked`,
+   * float `postMixParam` is the pass's `mix`; `postReserved` = names a param may not have.
+   */
+  postParamFloats: number;
+  postMixParam: number;
+  postReserved: string[];
   bindGroup: number;
   /** std140 `Frame` uniform (see `frame`). */
   frameBinding: number;
@@ -229,6 +242,8 @@ export interface ShaderCompiler {
   compileVfxModule(id: string, src: string): VfxModuleResult;
   /** M2a: parse only the declaration of a material file (no GLSL compile). */
   parseMaterial(src: string): MaterialResult;
+  /** G5P2: parse only the declaration of a post file (no GLSL compile). */
+  parsePost(src: string): PostResult;
 }
 
 export type VfxValueType = 'float' | 'vec2' | 'vec3' | 'vec4' | 'int' | 'bool';
@@ -264,6 +279,21 @@ export interface MaterialDeclaration {
 /** Result of `parseMaterial`; `declaration` is `null` iff there are diagnostics. */
 export interface MaterialResult {
   declaration: MaterialDeclaration | null;
+  diagnostics: Diagnostic[];
+}
+
+/** The `rr-post` declaration (`{ doc: null, params: [], reads: [] }` for a file without one). */
+export interface PostDeclaration {
+  doc: string | null;
+  /** In declaration order; `offset` / `size` in floats of `paramsPacked` (at most 15 in all). */
+  params: MaterialParam[];
+  /** `'prev'`: the pass reads its previous output (`rrPrevLod` / `rrPrevFetch`). */
+  reads: 'prev'[];
+}
+
+/** Result of `parsePost`; `declaration` is `null` iff there are diagnostics. */
+export interface PostResult {
+  declaration: PostDeclaration | null;
   diagnostics: Diagnostic[];
 }
 

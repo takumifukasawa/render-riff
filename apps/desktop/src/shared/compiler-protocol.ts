@@ -90,6 +90,12 @@ export const SDF_MAP_FRAGMENT_ID = 'map';
 export const MATERIAL_FRAGMENT_PREFIX = 'material.';
 
 /**
+ * G5P2: fragment ids `post.<shader name>` compile a post file (`fragmentPost` template), as
+ * materials; `result.post` is the parsed declaration.
+ */
+export const POST_FRAGMENT_PREFIX = 'post.';
+
+/**
  * G2a: fragment ids `vfxModule:<stack entry id>` compile a custom VFX module file with
  * `compileVfxModule(<id>, code)` (no template). The response's `vfxModule` holds the full result.
  */
@@ -110,5 +116,6 @@ export function compileOptionsFor(fragmentId: string): CompileOptions | undefine
   if (fragmentId === SDF_MAP_FRAGMENT_ID) return { template: 'fragmentSdf' };
   if (fragmentId.startsWith(MATERIAL_FRAGMENT_PREFIX))
     return { template: 'fragmentMaterial', fragmentId };
+  if (fragmentId.startsWith(POST_FRAGMENT_PREFIX)) return { template: 'fragmentPost', fragmentId };
   return undefined;
 }
