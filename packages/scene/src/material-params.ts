@@ -1,0 +1,90 @@
+/**
+ * M2b-1 (plan f4-materials.md D2 / D3): the params a material's GLSL file declares: is a value one
+ * of a param's, the declared defaults, and the 16 floats the shader reads (`MeshMaterial.user`).
+ *
+ * The declaration comes from the shader compiler. This package depends on no other, so its type
+ * is written here with the fields of `MaterialDeclaration` in shader-compiler-wasm `types.ts`.
+ */
+import { finiteTuple } from './checks';
+
+/** Floats per instance for user params (`vec4 user[4]`); the compiler refuses more. */
+export const MATERIAL_USER_FLOATS = 16;
+
+export type MaterialParamType = 'float' | 'vec2' | 'vec3' | 'vec4' | 'int' | 'bool';
+
+export type MaterialParam = {
+  readonly name: string;
+  readonly type: MaterialParamType;
+  /** One number per component; `bool` is 0 / 1. */
+  readonly default: readonly number[];
+  readonly min: number | null;
+  readonly max: number | null;
+  readonly unit: string | null;
+  readonly doc: string;
+  /** Floats `offset .. offset + size` of the user floats, tightly packed. */
+  readonly offset: number;
+  readonly size: number;
+};
+
+export type MaterialDeclaration = {
+  readonly doc: string | null;
+  readonly params: readonly MaterialParam[];
+};
+
+export type MaterialParamValue = number | boolean | readonly number[];
+/** Values of declared params by name (a Map: a param may be called `toString`). */
+export type MaterialUserValues = ReadonlyMap<string, MaterialParamValue>;
+
+const inRange = (p: MaterialParam, v: number): boolean =>
+  (p.min === null || v >= p.min) && (p.max === null || v <= p.max);
+
+const rangeProblem = (p: MaterialParam): string =>
+  `out of range [${p.min ?? '-inf'}, ${p.max ?? 'inf'}]`;
+
+/** Why `value` is no value of the declared param `p`, or null. Never clamps. */
+export function materialParamProblem(p: MaterialParam, value: unknown): string | null {
+  switch (p.type) {
+    case 'bool':
+      return typeof value === 'boolean' ? null : 'expected a boolean';
+    case 'float':
+    case 'int':
+      if (typeof value !== 'number' || !Number.isFinite(value)) return 'expected a number';
+      if (p.type === 'int' && !Number.isInteger(value)) return 'expected an integer';
+      return inRange(p, value) ? null : rangeProblem(p);
+    default:
+      if (!finiteTuple(value, p.size)) return `expected ${p.size} numbers`;
+      return (value as number[]).every((x) => inRange(p, x)) ? null : rangeProblem(p);
+  }
+}
+
+/** The declared default of every param. */
+export function materialParamDefaults(d: MaterialDeclaration): Map<string, MaterialParamValue> {
+  return new Map(
+    d.params.map((p) => [
+      p.name,
+      p.type === 'bool' ? p.default[0] !== 0 : p.size === 1 ? p.default[0]! : p.default,
+    ]),
+  );
+}
+
+/**
+ * Write the 16 user floats of one instance to `out` at `at`: `values` (checked against the same
+ * declaration), the declared default for a missing one, 0 where no param is. Allocates nothing.
+ */
+export function packMaterialParams(
+  declaration: MaterialDeclaration | null,
+  values: MaterialUserValues | undefined,
+  out: Float32Array,
+  at: number,
+): void {
+  out.fill(0, at, at + MATERIAL_USER_FLOATS);
+  if (declaration === null) return;
+  const { params } = declaration;
+  for (let i = 0; i < params.length; i++) {
+    const p = params[i]!;
+    const v = values?.get(p.name) ?? p.default;
+    const o = at + p.offset;
+    if (typeof v === 'object') for (let k = 0; k < p.size; k++) out[o + k] = v[k]!;
+    else out[o] = Number(v);
+  }
+}

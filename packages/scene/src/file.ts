@@ -17,6 +17,7 @@
  * newer envelope / scene version, a foreign / corrupt file or a scene that does not validate is a
  * `problem` (the caller keeps a `.bad` copy and starts from last-good / empty). Pure: no fs.
  */
+import { BUILTIN_MATERIAL_VALUES } from './material-values';
 import type { SceneMigrationInput } from './migrate';
 import type { Scene } from './types';
 import { isPlainObject, readScene } from './validate';
@@ -57,6 +58,9 @@ const KEY_ORDER: Record<string, readonly string[]> = {
   component: ['id', 'type', 'data'],
   // V604: a component's kind and on / off flag first (the rest of its data sorted)
   data: ['kind', 'enabled'],
+  // M2b-1: a material file (material-file.ts)
+  material: ['version', 'id', 'shader', 'values'],
+  materialValues: BUILTIN_MATERIAL_VALUES,
 };
 /** The layout role of a child, by parent role + key (`[]` = every element of the array). */
 const CHILD_ROLE: Record<string, Record<string, string>> = {
@@ -64,6 +68,7 @@ const CHILD_ROLE: Record<string, Record<string, string>> = {
   scene: { entities: 'entity' },
   entity: { transform: 'transform', components: 'component' },
   component: { data: 'data' },
+  material: { values: 'materialValues' },
 };
 
 const isNumberArray = (v: unknown[]): v is number[] => v.every((x) => typeof x === 'number');
@@ -71,9 +76,9 @@ const isNumberArray = (v: unknown[]): v is number[] => v.every((x) => typeof x =
 /**
  * JSON text in the scene file layout: 2-space indent, an array of numbers (transform t / r / s,
  * colours, vectors) on one line, object keys in the fixed order of `KEY_ORDER` (the rest sorted),
- * so the same scene is always the same bytes.
+ * so the same scene is always the same bytes. Material files use it too.
  */
-function layoutJson(value: unknown, role: string | undefined, pad: string): string {
+export function layoutJson(value: unknown, role: string | undefined, pad: string): string {
   if (Array.isArray(value)) {
     if (value.length === 0) return '[]';
     if (isNumberArray(value)) return `[${value.map((n) => JSON.stringify(n)).join(', ')}]`;

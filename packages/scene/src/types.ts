@@ -87,6 +87,11 @@ export interface MeshData {
    */
   color?: [number, number, number];
   /**
+   * The material it is drawn with: the id of a project file `materials/<id>.material.json`. Absent
+   * = `materials/default.material.json` when the project has one, else the built-in material.
+   */
+  material?: string;
+  /**
    * This entity's values of the material's params (absent = the material's). Built-in: `roughness`
    * and `metallic` 0..1, `emissive` = linear HDR `[r, g, b]` (may be above 1). A value that does
    * not fit is ignored with a warning in the Console.
@@ -268,6 +273,17 @@ export const isSdfMapFile = (v: unknown): v is string =>
  * engine also caps its slots at this number (host/sdf-maps.ts).
  */
 export const MAX_SDF_MAP_FILES = 16;
+
+/** A material id: the stem of `materials/<id>.material.json` (letters, digits, `_`, `-`). */
+export const MATERIAL_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+/** The material of a mesh that names none. Its file is optional (absent = the built-in material). */
+export const DEFAULT_MATERIAL_ID = 'default';
+/**
+ * M2b-1: most distinct material files the meshes of a scene layer may name. `default` is not
+ * counted: adding a plain mesh or clearing a reference is never refused, so a host needs room for
+ * this many + 1.
+ */
+export const MAX_MATERIAL_FILES = 16;
 
 export interface Entity {
   id: string;
