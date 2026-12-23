@@ -81,9 +81,22 @@ export interface Transform {
 export interface MeshData {
   kind?: string;
   enabled?: boolean;
-  /** sRGB-authored 0..1 (like a colour picker); renderers linearise it. */
-  color: [number, number, number];
+  /**
+   * sRGB-authored 0..1 (like a colour picker); renderers linearise it. Absent = the material's
+   * colour (built-in: light grey).
+   */
+  color?: [number, number, number];
+  /**
+   * This entity's values of the material's params (absent = the material's). Built-in: `roughness`
+   * and `metallic` 0..1, `emissive` = linear HDR `[r, g, b]` (may be above 1). A value that does
+   * not fit is ignored with a warning in the Console.
+   */
+  params?: MeshParamOverrides;
 }
+/** `MeshData.params`: `{"<param>": value}`. */
+export type MeshParamOverrides = {
+  [param: string]: number | boolean | number[];
+};
 /** `light` (kind `directional` / `point` / `spot`). Shines along its local -Z. Off = no light. */
 export interface LightData {
   kind?: LightKind;

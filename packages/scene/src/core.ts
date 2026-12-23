@@ -41,11 +41,10 @@ import {
   TIMELINE_DIRECTOR_PROPS,
   timelineDirectorProblem,
 } from './timeline-director';
+import { meshParamsProblem } from './mesh-material';
 import { DEFAULT_SDF_MAP_FILE, isSdfMapFile, type JsonObject } from './types';
 import { vfxOverridesProblem } from './vfx-instances';
 
-/** Default colour of a new mesh of any kind (sRGB-authored, light grey). */
-export const DEFAULT_CUBE_COLOR: [number, number, number] = [0.8, 0.8, 0.8];
 /** T416: a new SDF object's colour (sRGB-authored) and proxy half extents. */
 export const DEFAULT_SDF_COLOR: [number, number, number] = [0.85, 0.55, 0.3];
 export const DEFAULT_SDF_SIZE: [number, number, number] = [0.5, 0.5, 0.5];
@@ -129,11 +128,12 @@ export function registerCoreTypes(r: SceneRegistry): void {
     // M1a: every kind is a shape of gpu-pass `mesh-shapes.ts`, inside the unit cube
     kinds: [
       { id: 'cube', label: 'Cube', icon: 'cube' },
-      { id: 'sphere', label: 'Sphere', icon: 'mesh' },
-      { id: 'plane', label: 'Plane', icon: 'mesh' },
+      { id: 'sphere', label: 'Sphere', icon: 'sphere' },
+      { id: 'plane', label: 'Plane', icon: 'plane' },
     ],
-    defaultData: () => ({ color: [...DEFAULT_CUBE_COLOR] }),
-    validate: color3,
+    // M1b: no stored colour or params = the material's values (mesh-material.ts)
+    defaultData: () => ({}),
+    validate: (d) => (d['color'] === undefined ? null : color3(d)) ?? meshParamsProblem(d),
   });
   registerComponentType(r, {
     primary: true,

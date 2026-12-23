@@ -1,4 +1,4 @@
-/* VI2: a VFX override row: dot | field | key marker | Keep (Play) | Menu. The dot's and the
+/* VI2: a VFX override row (M1b: and a mesh material row): dot | field | key marker | Keep (Play) | Menu. The dot's and the
    Menu's columns are fixed, so a state never moves the field (layout.md). */
 .rr-override {
   display: flex;
@@ -21,8 +21,10 @@
   align-items: center;
   min-width: 0;
 }
-.rr-override-field > .rr-slider {
+.rr-override-field > .rr-slider,
+.rr-override-field > .rr-row {
   flex: 1;
+  min-width: 0;
 }
 .rr-override-menu {
   flex: none;

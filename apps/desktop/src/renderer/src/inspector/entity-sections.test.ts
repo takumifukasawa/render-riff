@@ -62,9 +62,15 @@ describe('component section registry', () => {
     expect(findComponentSection(r, 'grid')).toBeUndefined();
   });
 
-  it("the app's registry has the mesh section (colour)", () => {
+  it("the app's registry has the mesh section (material values)", () => {
     const mesh = findComponentSection(getComponentSections(), 'mesh');
-    expect(mesh?.rows.map((x) => x.key)).toEqual(['mesh-enabled', 'mesh-color']); // V604: Mesh off = not drawn
+    expect(mesh?.rows.map((x) => x.key)).toEqual([
+      'mesh-enabled', // V604: Mesh off = not drawn
+      'mesh-color',
+      'mesh-roughness', // M1b: the built-in material's values
+      'mesh-metallic',
+      'mesh-emissive',
+    ]);
   });
 
   it("the app's registry has on / off sections for the default entities' actors (SC05)", () => {

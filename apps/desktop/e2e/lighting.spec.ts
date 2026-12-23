@@ -7,9 +7,13 @@
 //   ambient off the lit value matches the CPU BRDF reference (render-graph `brdf.ts`);
 // - light colour / intensity edits (scene ops on the default `sun` entity) reach the pixels;
 // - the `surface()` slot: the default text reproduces the built-in material, an edit changes
-//   the G-buffer, a failing edit reports its GLSL line and keeps the last good material.
+//   the G-buffer, a failing edit reports its GLSL line and keeps the last good material;
+// - M1b: each mesh's own roughness / metallic / emissive, kept by panic bypass, a shape change and a
+//   reopen; a mirrored mesh's normal.
 import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, connect as netConnect } from 'node:net';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
@@ -22,6 +26,7 @@ import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
+import { seedSketchRoot } from './sketch-root';
 import { activateTab, chooseOption, expectSelected, toLayout } from './ui';
 import { rolePathOf, roleSpecOf, rot, testEntity } from '../../../packages/scene/src/test-builders';
 
@@ -282,6 +287,166 @@ test('T414: deferred lighting of scene cubes (G-buffer, light direction / colour
     await expect.poll(async () => (await sunActor())?.sub).toBe('directional');
   } finally {
     await app.close();
+  }
+});
+
+test('M1b: roughness / metallic / emissive per mesh; panic bypass, a mirrored mesh, shape change, reopen', async () => {
+  test.setTimeout(300_000);
+  const userData = mkdtempSync(join(tmpdir(), 'rr-m1b-user-'));
+  const sketchRoot = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-m1b-sketch-')));
+  type App = Awaited<ReturnType<typeof launchApp>>;
+  const openStage3 = async (app: App, meshes: number | null) => {
+    const { editor, page } = app.hook;
+    await expect.poll(async () => (await state(page))?.source, { timeout: 30_000 }).toBe('editor');
+    // R413: a restart opens the view again by itself
+    if (meshes === null) await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
+    if (meshes !== null)
+      await expect
+        .poll(async () => (await page.evaluate(() => window.__renderRiffStage3!.meshes())).count)
+        .toBe(meshes);
+  };
+  /** Mean of a 5x5 box of `name` in the game view at the projection of `w`. */
+  const sampleAt = (page: Page, name: string, w: Vec3): Promise<Rgba> =>
+    page.evaluate(
+      async ([name, w]) => {
+        const t = window.__renderRiffTest!;
+        const p = window.__renderRiffStage3!.project(w, 'game')!;
+        const size = t.graph.json()!.views.find((v) => v.name === 'game')!.renderSize;
+        const x = Math.round(p.u * size.width) - 2;
+        const y = Math.round(p.v * size.height) - 2;
+        return (await t.graph.sample('game', name, { x, y, width: 5, height: 5 })).mean;
+      },
+      [name, w] as const,
+    );
+  const rm = async (page: Page, w: Vec3) => (await sampleAt(page, 'gbuffer.normal', w)).slice(2);
+  const at: Record<string, Vec3> = {};
+
+  try {
+    const app = await launchApp({ userData, sketchRoot });
+    try {
+      const { editor, page } = app.hook;
+      await openStage3(app, null);
+      const c2w = (await page.evaluate(() => window.__renderRiffStage3!.gameCamera()))!;
+      const right: Vec3 = [c2w[0]!, c2w[1]!, c2w[2]!];
+      const up: Vec3 = [c2w[4]!, c2w[5]!, c2w[6]!];
+      const back: Vec3 = [c2w[8]!, c2w[9]!, c2w[10]!];
+      const place = (x: number, y: number): Vec3 =>
+        [0, 1, 2].map((i) => c2w[12 + i]! - 3 * back[i]! + x * right[i]! + y * up[i]!) as Vec3;
+      const mesh = (id: string, x: number, y: number, data: Record<string, unknown>, sx = 0.35) => {
+        at[id] = place(x, y);
+        return testEntity({
+          id,
+          name: id,
+          parent: null,
+          transform: { t: at[id], r: rot(), s: [sx, 0.35, 0.35] },
+          role: 'mesh',
+          sub: 'cube',
+          data,
+          components: [],
+        });
+      };
+      await apply(editor, [
+        { op: 'set', id: 'sun', path: ['transform', 'r'], value: rotationFromZ(back) },
+        {
+          op: 'add',
+          entities: [
+            mesh('m1b-shiny', -0.6, 0.3, { params: { roughness: 0.1 } }),
+            mesh('m1b-metal', 0, 0.3, { params: { roughness: 0.9, metallic: 1 } }),
+            mesh('m1b-glow', 0.6, 0.3, { params: { emissive: [4, 0, 0] } }),
+            // as a scene saved before M1b: a colour, no params
+            mesh('m1b-old', -0.6, -0.3, { color: CUBE_COLOR }),
+            mesh('m1b-plain', 0, -0.3, {}),
+            mesh('m1b-mirror', 0.6, -0.3, { color: CUBE_COLOR }, -0.35),
+          ],
+        },
+      ]);
+      await expect
+        .poll(async () => (await page.evaluate(() => window.__renderRiffStage3!.meshes())).count)
+        .toBe(6);
+      await page.waitForTimeout(300);
+
+      const close = (got: readonly number[], want: readonly number[], digits = 2) =>
+        want.forEach((v, i) => expect(got[i], `${got} vs ${want}`).toBeCloseTo(v, digits));
+      const checkValues = async () => {
+        close(await rm(page, at['m1b-shiny']!), [0.1, 0]);
+        close(await rm(page, at['m1b-metal']!), [0.9, 1]);
+        close(await rm(page, at['m1b-glow']!), [0.5, 0]);
+        close(await rm(page, at['m1b-old']!), [0.5, 0], 3);
+        const lit = await Promise.all(
+          ['m1b-shiny', 'm1b-metal', 'm1b-glow'].map((id) => sampleAt(page, 'scene', at[id]!)),
+        );
+        expect(lit[2]![0], `glow ${lit[2]}`).toBeGreaterThan(4); // emissive is added to the light
+        expect(lit[2]![1]).toBeLessThan(4);
+        // the same grey: the rough metal has no diffuse light
+        expect(
+          Math.abs(lit[0]![1] - lit[1]![1]),
+          `shiny ${lit[0]} metal ${lit[1]}`,
+        ).toBeGreaterThan(0.02);
+      };
+      await checkValues();
+      close(await sampleAt(page, 'gbuffer.albedo', at['m1b-old']!), CUBE_COLOR);
+      // no stored colour: the default grey, not black
+      close(await sampleAt(page, 'gbuffer.albedo', at['m1b-plain']!), [0.8, 0.8, 0.8]);
+
+      // a mirrored mesh (negative scale): its visible face's normal is the unmirrored one's
+      const normalOf = async (id: string) => {
+        const n = await sampleAt(page, 'gbuffer.normal', at[id]!);
+        return octDecode([n[0], n[1]]);
+      };
+      const facing = (n: readonly number[]) => n.reduce((d, x, i) => d + x * back[i]!, 0);
+      expect(facing(await normalOf('m1b-old')), 'normal of the plain mesh').toBeGreaterThan(0.5);
+      expect(facing(await normalOf('m1b-mirror')), 'normal of the mirrored mesh').toBeGreaterThan(
+        0.5,
+      );
+
+      // panic bypass skips user code, not the entities' values
+      const panic = (mode: 'bypass' | 'off') =>
+        page.evaluate((m) => window.__renderRiffTest!.graph.failure.setPanic(m), mode);
+      await panic('bypass');
+      await page.waitForTimeout(300);
+      await checkValues();
+      await panic('off');
+
+      // the inspector edits the entity's value; a shape change keeps it
+      await toLayout(editor, 'production');
+      await activateTab(editor, 'Hierarchy');
+      await editor.getByTestId('hierarchy-row-m1b-shiny').click();
+      await editor.getByTestId('inspector-mesh-roughness').click();
+      await editor.keyboard.type('0.25');
+      await editor.keyboard.press('Enter');
+      await expect.poll(async () => (await rm(page, at['m1b-shiny']!))[0]).toBeCloseTo(0.25, 2);
+      await chooseOption(editor, 'inspector-actor-sub', 'sphere');
+      const shiny = async () =>
+        roleSpecOf((await state(page))?.scene.entities.find((e) => e.id === 'm1b-shiny'));
+      await expect.poll(async () => (await shiny())?.sub).toBe('sphere');
+      await expect.poll(async () => (await rm(page, at['m1b-shiny']!))[0]).toBeCloseTo(0.25, 2);
+      await editor.evaluate(() => window.__renderRiffTest!.scene!.flush!());
+    } finally {
+      await app.close();
+    }
+
+    const again = await launchApp({ userData, sketchRoot });
+    try {
+      const { page } = again.hook;
+      await openStage3(again, 6);
+      const saved = (await state(page))!.scene.entities;
+      expect(roleSpecOf(saved.find((e) => e.id === 'm1b-shiny'))).toMatchObject({
+        sub: 'sphere',
+        data: { params: { roughness: 0.25 } },
+      });
+      await expect.poll(async () => (await rm(page, at['m1b-shiny']!))[0]).toBeCloseTo(0.25, 2);
+      const metal = await rm(page, at['m1b-metal']!);
+      expect(metal[0]).toBeCloseTo(0.9, 2);
+      expect(metal[1]).toBeCloseTo(1, 2);
+    } finally {
+      await again.close();
+    }
+  } finally {
+    rmSync(userData, { recursive: true, force: true });
+    rmSync(sketchRoot, { recursive: true, force: true });
   }
 });
 

@@ -14,7 +14,6 @@ import {
 import { quatToEulerDeg, eulerDegToQuat } from '@render-riff/scene';
 import {
   cubeEntity,
-  DEFAULT_CUBE_COLOR,
   duplicateOp,
   moveOp,
   nameBase,
@@ -25,13 +24,7 @@ import {
   treeRows,
   uniqueName,
 } from './scene-tree';
-import {
-  roleDataOf,
-  roleSpec,
-  roleSpecOf,
-  rot,
-  withRole,
-} from '@render-riff/scene/src/test-builders';
+import { roleSpec, roleSpecOf, rot, withRole } from '@render-riff/scene/src/test-builders';
 
 const e = (id: string, parent: string | null = null, name = id): Entity => ({
   ...cubeEntity(id, name, parent),
@@ -140,11 +133,10 @@ describe('names and ids', () => {
       for (let i = 0; i < 200; i++) expect(reserved.has(newEntityId(() => false, r))).toBe(false);
   });
 
-  it('a new cube: unit transform, mesh cube with the default colour, a valid entity', () => {
+  it('a new cube: unit transform, mesh cube without a colour of its own (M1b), a valid entity', () => {
     const c = cubeEntity('c', 'Cube', null);
     expect(c.transform).toEqual({ t: [0, 0, 0], r: rot(), s: [1, 1, 1] });
-    expect(roleSpecOf(c)).toEqual(roleSpec('mesh', 'cube', { color: DEFAULT_CUBE_COLOR }));
-    expect(roleDataOf(c)['color']).not.toBe(DEFAULT_CUBE_COLOR); // not shared
+    expect(roleSpecOf(c)).toEqual(roleSpec('mesh', 'cube', {}));
     expect(c.components.map((x) => x.type)).toEqual(['mesh']); // V604: only the primary
     expect(entitiesProblem([c])).toBeNull();
   });

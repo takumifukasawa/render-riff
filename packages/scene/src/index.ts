@@ -24,6 +24,7 @@ export * from './file';
 export * from './defaults';
 export * from './registry';
 export * from './project-types';
+export * from './mesh-material';
 export * from './core';
 export * from './migrate';
 export * from './checks';

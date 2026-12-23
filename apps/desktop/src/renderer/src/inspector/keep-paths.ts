@@ -45,6 +45,13 @@ const POST_KEYS: ReadonlyMap<string, ScenePath> = new Map(
   POST_VOLUME_DECLS.map(({ id }) => [`post-${paramKey(id)}`, postFieldPath(id)]),
 );
 
+/** M1b: rows of a mesh's material params (`data.params.<name>`). */
+const MESH_PARAM_ROWS: Readonly<Record<string, string>> = {
+  'mesh-roughness': 'roughness',
+  'mesh-metallic': 'metallic',
+  'mesh-emissive': 'emissive',
+};
+
 /** The data key a row of this section edits, or null. */
 function dataKeyOf(b: EntitySectionBinding, key: string): string | null {
   const known = DATA_KEYS[key];
@@ -82,6 +89,8 @@ export function keepPathOfRow(
     const p = POST_KEYS.get(key);
     return p ? [...base, ...p] : null;
   }
+  const param = MESH_PARAM_ROWS[key];
+  if (param) return [...base, 'params', param];
   const k = dataKeyOf(b, key);
   return k ? [...base, k] : null;
 }

@@ -195,9 +195,7 @@ describe('scene edits (SC03)', () => {
       ['Cube 1', a],
       ['Cube 2', null],
     ]);
-    expect(roleSpecOf(byId(store.doc.scene, b))).toEqual(
-      roleSpec('mesh', 'cube', { color: [0.8, 0.8, 0.8] }),
-    );
+    expect(roleSpecOf(byId(store.doc.scene, b))).toEqual(roleSpec('mesh', 'cube', {}));
     expect(store.doc.undo).toHaveLength(3);
     undoEditorScene(store);
     expect(ids(store.doc.scene)).toEqual([a, b]);

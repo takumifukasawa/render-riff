@@ -6,6 +6,8 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Changed
 
+- Mesh material values (M1b): a `mesh` component may have `params: {roughness?, metallic?, emissive?}` (roughness / metallic 0..1, emissive = linear HDR `[r, g, b]`), edited in the Inspector's Mesh section, where a value stored on the entity is marked and the row's menu has "Revert to material value". A value that does not fit is ignored with a Console warning. `mesh.color` is optional now: a new mesh has none and is drawn in the default grey, so scripts and API clients that read it must expect `undefined`. The scene version is unchanged and older scenes look the same, except the next line. While an edited `surface.glsl` is applied, only the colour reaches it.
+- Meshes with a mirrored transform (an odd number of negative scale axes) are lit on the correct side; their normals pointed inward before.
 - API `params.set` (AP1): `panic.mode` and `play.standalone` are refused with `disabled`, like the commands that change the live output (decision 0021 G); before, an API / MCP client could black out the output through them. MIDI and the iPhone remote are unchanged.
 - project.json (MD1): saving the Editor look, switching a module (`modules.set` too) and renaming a function's file keep the keys this build does not know, at the top level, in `project` and in `settings`; before, those outside `settings` were dropped.
 - Web player export (MD1): File > Export Web Player... stops with "the project changed during the export" when the shader table moved between the confirm step and the write, as `export.run` does.
