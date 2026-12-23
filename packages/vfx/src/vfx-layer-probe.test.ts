@@ -25,6 +25,7 @@ import {
   createVfxLayer,
   laneDefVfxLayer,
   laneProbeVfxLayer,
+  laneRunningVfxLayer,
   rebuildLaneVfxLayer,
   rebuildStateVfxLayer,
   removeLaneVfxLayer,
@@ -173,6 +174,23 @@ describe('setLaneProbeVfxLayer', () => {
     await t.frame(0);
     expect(t.status()).toBe('waiting');
     expect(t.copies()).toBe(0);
+  });
+
+  it('laneRunningVfxLayer: true while steps run, false once time stops; kept through the switch', async () => {
+    const t = setup();
+    expect(laneRunningVfxLayer(t.l, 'a')).toBe(false);
+    await t.frame();
+    expect(laneRunningVfxLayer(t.l, 'a')).toBe(true);
+    const old = t.lane().gpu!;
+    setLaneProbeVfxLayer(t.l, 'a', true);
+    await t.frame(0);
+    await t.frame(0); // the probe kernels swapped in without a step of their own
+    expect(t.lane().gpu).not.toBe(old);
+    expect(laneRunningVfxLayer(t.l, 'a')).toBe(true);
+    t.lane().gpu!.ranAt -= 501;
+    expect(laneRunningVfxLayer(t.l, 'a')).toBe(false);
+    await t.frame();
+    expect(laneRunningVfxLayer(t.l, 'a')).toBe(true);
   });
 
   it('opened while an edit builds: the edit goes in first (not stale), then the probe', async () => {

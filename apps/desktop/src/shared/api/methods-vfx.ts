@@ -13,6 +13,11 @@ export const VFX_APPLY_MAX_LABEL = 200;
 /** How long main waits for `vfx.apply` / `create` (the lanes' pipelines are built async). */
 export const VFX_APPLY_TIMEOUT_MS = 20_000;
 
+/** VX3b: how long `vfx.sample` waits for rows before it answers without them. */
+export const VFX_SAMPLE_WAIT_MS = 5_000;
+/** VX3b: the lane goes back to its normal kernels this long after its last `vfx.sample` answer. */
+export const VFX_SAMPLE_EXPIRE_MS = 2_000;
+
 /**
  * One generic document op (doc-ops: set / insert / remove, test = a precondition; a string segment
  * is a module id).
@@ -112,6 +117,55 @@ export type VfxStepApiResult = Omit<VfxApplyApiResult, 'opCount'>;
 
 export type VfxCheckResult = { ok: boolean; errors: string[]; warnings: string[] };
 
+export type VfxSampleParams = {
+  /** A scene entity id. */
+  entity: string;
+  /** Spread the rows over the particles alive now (default false: the rows keep their slots). */
+  reselect?: boolean;
+  /** false: answer at once with what there is (a client that polls). Default true. */
+  wait?: boolean;
+};
+
+/** JSON has no NaN / Infinity: they come as these strings (null = no value). */
+export type VfxSampleNumber = number | 'NaN' | 'Infinity' | '-Infinity';
+type Vec3 = [VfxSampleNumber, VfxSampleNumber, VfxSampleNumber];
+type Vec4 = [VfxSampleNumber, VfxSampleNumber, VfxSampleNumber, VfxSampleNumber];
+
+/** `@render-riff/vfx` `ProbeRow` as JSON. */
+export type VfxSampleRow = {
+  slot: number;
+  state: 'alive' | 'dead' | 'empty';
+  born: number | null;
+  position: Vec3;
+  velocity: Vec3;
+  age: VfxSampleNumber;
+  lifetime: VfxSampleNumber;
+  color: Vec4;
+  size: VfxSampleNumber;
+  random: VfxSampleNumber;
+  user: Vec4;
+  /** One per column; null = no value. */
+  values: (VfxSampleNumber | null)[];
+};
+
+export type VfxSampleResult = {
+  entity: string;
+  lane: string;
+  /** Rows only with ok; `reason` with unsupported / failed. */
+  status: 'ok' | 'waiting' | 'preparing' | 'unsupported' | 'failed';
+  reason?: string;
+  /** The lane is being simulated now. */
+  running: boolean;
+  revision: number | null;
+  /** The lane step the rows show (null without rows). */
+  frame: number | null;
+  alive: number | null;
+  capacity: number;
+  stride: number | null;
+  columns: { stage: 'initialize' | 'update'; id: string }[];
+  rows: VfxSampleRow[];
+};
+
 const NAME = {
   type: 'string',
   minLength: 1,
@@ -179,6 +233,62 @@ const NAME_ONLY = {
   required: ['name'],
   properties: { name: NAME },
   additionalProperties: false,
+} as const;
+
+const SAMPLE_NUMBER = {
+  anyOf: [{ type: 'number' }, { enum: ['NaN', 'Infinity', '-Infinity'] }],
+} as const;
+const sampleVec = (n: number, description?: string) => ({
+  type: 'array',
+  minItems: n,
+  maxItems: n,
+  items: SAMPLE_NUMBER,
+  ...(description ? { description } : {}),
+});
+
+const SAMPLE_ROW = {
+  type: 'object',
+  required: [
+    'slot',
+    'state',
+    'born',
+    'position',
+    'velocity',
+    'age',
+    'lifetime',
+    'color',
+    'size',
+    'random',
+    'user',
+    'values',
+  ],
+  properties: {
+    slot: { type: 'integer', description: 'Index in the particle pool; a row keeps its slot.' },
+    state: {
+      enum: ['alive', 'dead', 'empty'],
+      description:
+        'alive; dead = the last values of a particle that is gone, until the next one takes the slot; empty = nothing ran in this slot since the table opened (ignore its numbers).',
+    },
+    born: {
+      type: ['integer', 'null'],
+      description:
+        'Lane step of the spawn; another value = another particle. null = it spawned before the table opened.',
+    },
+    position: sampleVec(3, "Metres, in the entity's local space."),
+    velocity: sampleVec(3, "Metres per second, in the entity's local space."),
+    age: { ...SAMPLE_NUMBER, description: 'Seconds.' },
+    lifetime: { ...SAMPLE_NUMBER, description: 'Seconds.' },
+    color: sampleVec(4, 'Linear RGBA.'),
+    size: SAMPLE_NUMBER,
+    random: { ...SAMPLE_NUMBER, description: 'The per-particle random number, 0..1.' },
+    user: sampleVec(4, 'particle.user (free for custom modules).'),
+    values: {
+      type: 'array',
+      items: { anyOf: [{ type: 'null' }, ...SAMPLE_NUMBER.anyOf] },
+      description:
+        'The Value results in the order of columns. null = no value: this particle has not run that stage since the table opened (initialize: it spawned earlier; update: it spawned on the last step). A computed NaN / Infinity is the string "NaN" / "Infinity" / "-Infinity", never null.',
+    },
+  },
 } as const;
 
 const FLOW =
@@ -329,6 +439,74 @@ export const VFX_API_METHODS: readonly ApiMethodSpec[] = [
       type: 'object',
       required: ['ok', 'errors', 'warnings'],
       properties: { ok: { type: 'boolean' }, errors: STRINGS, warnings: STRINGS },
+    },
+  },
+  {
+    name: 'vfx.sample',
+    target: 'output',
+    summary: `Read up to 32 particles of one entity's effect as numbers, with the results of its Value modules (local.<id>): to check an expression or see why particles behave as they do. Reads only: scene, effect file, history and params stay as they are. rows = particles on fixed slots (0, stride, 2 x stride, ...); columns = the enabled Value modules {stage, id}, their results in values. status: ok = rows (as of lane step frame, refreshed 4 times a second); waiting = no rows yet, see running; preparing = the lane is still switching to the kernels that write the rows, call again; unsupported = the effect uses too many storage buffers to be read (reason), it runs on; failed = those kernels did not build (reason), the lane runs on without them. running false = the simulation of this entity stands still, so no (newer) rows come: its Throttle is 0 (raise vfx.<entity id>.throttle with params.set) or the output draws no frames. Row state: alive, dead (the last values of a particle that is gone), empty (nothing ran in this slot since the table opened). In values null = no value (that particle has not run the stage since the table opened: call again within 2 s for newer particles); NaN and Infinity come as the strings "NaN", "Infinity", "-Infinity". The first call opens the table and waits for its first rows, at most ${VFX_SAMPLE_WAIT_MS / 1000} s, then answers with the status it has; the table closes by itself ${VFX_SAMPLE_EXPIRE_MS / 1000} s after the last call for the entity. wait: false answers at once (for polling). An unknown entity, one without a particles component or one whose particles are switched off is refused with invalid; Stage 3 closed with disabled (data.reason stage3Closed).`,
+    params: {
+      type: 'object',
+      required: ['entity'],
+      properties: {
+        entity: {
+          type: 'string',
+          minLength: 1,
+          description: 'Id of a scene entity with a particles component (vfx.list lanes).',
+        },
+        reselect: {
+          type: 'boolean',
+          description:
+            'true: spread the rows over the particles alive now (stride = alive / 32) instead of keeping the slots of the open table. Use it when most rows are dead or empty.',
+        },
+        wait: {
+          type: 'boolean',
+          description:
+            'Default true: wait for the first rows. false: answer at once, with status preparing / waiting and no rows until they are there.',
+        },
+      },
+      additionalProperties: false,
+    },
+    result: {
+      type: 'object',
+      required: [
+        'entity',
+        'lane',
+        'status',
+        'running',
+        'revision',
+        'frame',
+        'alive',
+        'capacity',
+        'stride',
+        'columns',
+        'rows',
+      ],
+      properties: {
+        entity: { type: 'string' },
+        lane: { type: 'string', description: 'The lane the entity runs (its id).' },
+        status: { enum: ['ok', 'waiting', 'preparing', 'unsupported', 'failed'] },
+        reason: { type: 'string', description: 'With unsupported / failed.' },
+        running: { type: 'boolean', description: 'The lane is being simulated now.' },
+        revision: {
+          type: ['integer', 'null'],
+          description:
+            'Lane revision the columns belong to (opening the table is one too); null = none yet.',
+        },
+        frame: { type: ['integer', 'null'], description: 'Lane step the rows show.' },
+        alive: { type: ['integer', 'null'], description: 'Particles alive; null = not known yet.' },
+        capacity: { type: 'integer' },
+        stride: { type: ['integer', 'null'], description: 'Slots between two rows.' },
+        columns: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['stage', 'id'],
+            properties: { stage: { enum: ['initialize', 'update'] }, id: { type: 'string' } },
+          },
+        },
+        rows: { type: 'array', maxItems: 32, items: SAMPLE_ROW },
+      },
     },
   },
   {

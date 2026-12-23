@@ -11,6 +11,7 @@ import {
   type VfxCheckResult,
   type VfxGetResult,
   type VfxListResult,
+  type VfxSampleResult,
   type VfxStepApiResult,
 } from '../../../../shared/api/methods-vfx';
 import { createApiError, toApiErrorBody } from '../../../../shared/api/protocol';
@@ -220,6 +221,22 @@ export async function vfxCreate(
   return createVfxDoc(docs, name, from as string | undefined);
 }
 
+/** VX3b: the value table of an entity's lane (stage3/vfx/lane-sample.ts). */
+export async function vfxSample(docs: VfxDocs, params: unknown): Promise<VfxSampleResult> {
+  const p = isRecord(params) ? params : {};
+  const entity = p['entity'];
+  if (typeof entity !== 'string' || entity === '')
+    throw bad('expected {entity}: the id of a scene entity (vfx.list lanes)', ['entity']);
+  for (const k of ['reselect', 'wait'])
+    if (p[k] !== undefined && typeof p[k] !== 'boolean') throw bad(`${k} must be a boolean`, [k]);
+  if (!docs.deps.sample) throw createApiError('noOutput', 'no particles run in this window');
+  return docs.deps.sample({
+    entity,
+    reselect: p['reselect'] === true,
+    wait: p['wait'] !== false,
+  });
+}
+
 let blocksInfo: VfxBlocksInfo | null = null;
 
 /** The `vfx.*` methods by short name (`vfx.call` and the API handlers run the same functions). */
@@ -232,6 +249,7 @@ const VFX_METHODS: Readonly<Record<string, (docs: VfxDocs, params: unknown) => P
     undo: vfxUndo,
     redo: vfxRedo,
     check: vfxCheck,
+    sample: vfxSample,
     blocks: async () => (blocksInfo ??= vfxBlocksInfo()),
   };
 
@@ -256,7 +274,7 @@ export async function runVfxCall(
   }
 }
 
-/** Registers `vfx.list / get / create / apply / undo / redo / check / blocks`. Returns unregister. */
+/** Registers `vfx.list / get / create / apply / undo / redo / check / sample / blocks`. Returns unregister. */
 export function registerOutputVfxHandlers(
   api: ApiHandlerRegistry,
   src: OutputVfxSources,

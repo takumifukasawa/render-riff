@@ -6,7 +6,7 @@
  * - VITE_VFX_FREE_ON=1: the free-particles lanes start at Throttle 1 instead of 0.
  * - window.__renderRiffVfx (installed when any flag or the test hooks are on):
  *   { lanes(), stats(), setThrottle(id, v), setParam(id, param, v), effect(id), rebuild(id, def),
- *     sampleMotion(id), sampleParticles(id, max), revision(id) }. G2a: the live `update` edit (source / apply /
+ *     probe(id), sampleMotion(id), sampleParticles(id, max), revision(id) }. G2a: the live `update` edit (source / apply /
  *   diagnostics, the dev edit timer flag) is gone with the update kernel; an effect edit is a rebuild.
  */
 import type { AppVfxLayer as VfxLayer } from './vfx-layer';
@@ -70,6 +70,8 @@ export interface VfxDevHook {
   rebuild(id: string, def: EffectDef): ReturnType<typeof rebuildLaneVfxLayer>;
   /** G2a: the revision lane `id` runs (grows with every rebuild that swapped in; null: none yet). */
   revision(id: string): number | null;
+  /** VX3b: the lane runs the value table's kernels now, and the probe copies recorded so far. */
+  probe(id: string): { on: boolean; copies: number } | null;
   sampleMotion(id: string): ReturnType<typeof sampleMotionVfxLayer>;
   /** Up to `max` alive particles (position in the entity's local space, velocity, age, lifetime, seed); T311 e2e. */
   sampleParticles(id: string, max?: number): ReturnType<typeof sampleParticlesVfxLayer>;
@@ -91,6 +93,10 @@ export function installVfxDevHook(layer: VfxLayer): () => void {
     effect: (id) => laneDefVfxLayer(layer, id),
     rebuild: (id, def) => rebuildLaneVfxLayer(layer, id, def),
     revision: (id) => rebuildStateVfxLayer(layer, id).revision,
+    probe: (id) => {
+      const g = layer.lanes.find((l) => l.ctl.id === id)?.gpu;
+      return g ? { on: g.probe !== null, copies: g.probeCopies } : null;
+    },
     sampleMotion: (id) => sampleMotionVfxLayer(layer, id),
     sampleParticles: (id, max) => sampleParticlesVfxLayer(layer, id, max),
   };

@@ -219,6 +219,11 @@ export function whenEffectLanesLive(
   );
 }
 
+/** VX3b: the running layer (null: the stage-3 view is closed). */
+export function activeVfxLayer(): AppVfxLayer | null {
+  return layer;
+}
+
 /** Publish (or retract with null) the running layer; known effect files are handed to it. */
 export function setActiveVfxLayer(next: AppVfxLayer | null): void {
   layer = next;

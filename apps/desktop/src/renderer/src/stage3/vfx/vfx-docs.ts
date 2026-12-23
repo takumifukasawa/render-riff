@@ -46,7 +46,9 @@ import {
   type DocHistory,
   type DocOp,
 } from '@render-riff/timeline';
+import type { VfxSampleResult } from '../../../../shared/api/methods-vfx';
 import { createApiError } from '../../../../shared/api/protocol';
+import type { LaneSampleRequest } from './lane-sample';
 import type { SketchApi } from '../../../../shared/preload-api';
 import { effectUsesModuleFile, type EffectModulesLoader } from './module-files';
 
@@ -75,6 +77,8 @@ export type VfxDocsDeps = {
   loadModules?: EffectModulesLoader;
   /** The lane (entity) ids that run effect `effectId` in the scene now. */
   lanesOf: (effectId: string) => string[];
+  /** VX3b: the value table of an entity's lane (`vfx.sample`, lane-sample.ts). Reads only. */
+  sample?: (req: LaneSampleRequest) => Promise<VfxSampleResult>;
   /** The timeline / MIDI bindings of params (for dangling-binding warnings). */
   bindings: () => VfxBinding[];
   log: (level: 'info' | 'warn', msg: string) => void;
