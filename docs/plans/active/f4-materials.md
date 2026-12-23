@@ -151,7 +151,7 @@ M1a ではシェーダーの材質（`MESH_FRAGMENT_WGSL`、`surface()`）と、
 
 ### M2b の入口
 
-M2b は 2 つに分けた。M2b-1（ファイル形式、値の検査と計算、詰め込み。`packages/scene/src/material-*.ts`、GPU なし）は済み。M2b-2 が残り。
+M2b は 2 つに分け、どちらも済み（2026-12-24）。M2b-1: ファイル形式、値の検査と計算、詰め込み（`packages/scene/src/material-*.ts`、GPU なし）。M2b-2: 読み込み、pipeline、描画（`host/file-slots.ts`、`host/material-files.ts`、`mesh-instances.ts`、`mesh-pass.ts`）。以下は M2b-2 の着手時の入口。
 
 - ファイル単位の pipeline: `apps/desktop/src/renderer/src/host/sdf-maps.ts` を一般化して使う（読み込み、last-good、再試行、上限、改名での解放）。入口は `host/engine-service.ts` の `createSdfMaps` / `syncSdfMaps` / `applySdfMaps`、`functions/function-table.ts`、`shared/function-files.ts`、`host/frame-capture.ts`。
 - 宣言: compile の結果の `material`（doc と params の offset / size）を renderer まで渡す。同じ宣言を `resolveMaterialValues` / `resolveMeshMaterial` / `packMaterialParams` に渡す（シェーダーが無い = 引数なし、まだ parse していない = `null`）。

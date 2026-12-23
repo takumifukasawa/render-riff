@@ -31,6 +31,7 @@
 // protocol (host/protocol.ts): the output one reaches the engine side directly
 // (host/output-boot.ts getEngineService) so the e2e can race applies (`afterEngineCall`) and
 // read particles.
+import type { MaterialsStats } from '../host/material-files';
 import type { ProbeRecord } from '../scripts/test-probe';
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import type { EngineStats } from '../engine';
@@ -170,6 +171,8 @@ export interface RenderRiffTestHook {
   sceneTab?: { stats(): SceneTabOutputStats };
   /** P404, OUTPUT window: the Game view tab stream (the editor's half: `__renderRiffGameTab`). */
   gameTab?: { stats(): GameTabOutputStats };
+  /** M2b, OUTPUT window: the material files, their shaders' slots and the pipelines built so far. */
+  materials?: { stats(): MaterialsStats | null };
   /** P404, OUTPUT window: the Play state it runs in (mirrored from the editor). */
   play?: { playing(): boolean };
   /**
