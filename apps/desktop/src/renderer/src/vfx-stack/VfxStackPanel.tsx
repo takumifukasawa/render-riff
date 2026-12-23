@@ -30,7 +30,10 @@ import { useEditorScene } from '../scene/use-editor-scene';
 import { getAppSelection, setSelection, useSelection } from '../selection/selection';
 import { StartOutputButton } from '../ui/StartOutputButton';
 import {
+  VALUE_MODULE,
   buildStackModel,
+  effectErrorText,
+  moduleIdProblem,
   type LocatedVfxError,
   type ModuleRowModel,
   type StackStage,
@@ -106,7 +109,12 @@ export type VfxStackViewProps = {
 };
 
 /** G3-6: the open name dialog. */
-type Asking = { kind: 'module'; stage: StackStage } | { kind: 'duplicate' } | null;
+type Asking =
+  | { kind: 'module'; stage: StackStage }
+  /** VX1: a new `Value`'s name (= its id: what expressions call it). */
+  | { kind: 'value'; stage: StackStage }
+  | { kind: 'duplicate' }
+  | null;
 type Ask = (a: Asking) => void;
 
 /** G3-4b: the strip's way into Stages (which owns the open rows): show an error's row. */
@@ -337,6 +345,7 @@ function Stages(p: VfxStackViewProps & { goTo: GoTo; ask: Ask }) {
                       openAdd(null);
                       if (v === NEW_MODULE_CHOICE && p.actions)
                         p.ask({ kind: 'module', stage: stage.stage });
+                      else if (v === VALUE_MODULE) p.ask({ kind: 'value', stage: stage.stage });
                       else if (choices.includes(v)) edit(ops().addModule(doc, stage.stage, v));
                     }}
                   />
@@ -528,6 +537,24 @@ export function VfxStackView(p: VfxStackViewProps) {
           testId="vfx-new-module"
           problem={(n) => moduleNameProblem(n, p.actions?.moduleFiles() ?? [])}
           submit={(n) => p.actions!.newModule(n, asking.stage)}
+          onClose={() => ask(null)}
+        />
+      )}
+      {asking?.kind === 'value' && st.doc && (
+        <NameDialog
+          title={`New value (${STAGE_TITLE[asking.stage]})`}
+          label="Value name"
+          initial=""
+          action="Add"
+          testId="vfx-new-value"
+          problem={(n) => moduleIdProblem(n, st.doc!)}
+          submit={async (n) => {
+            const doc = s.state.doc;
+            const edit = doc && vfxStackOps(s).addValue(doc, asking.stage, n);
+            return (await applyVfxEdit(s, edit))
+              ? { ok: true, name: n }
+              : { ok: false, reason: effectErrorText(s.state.notice ?? 'The value was not added') };
+          }}
           onClose={() => ask(null)}
         />
       )}

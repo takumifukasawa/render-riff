@@ -29,6 +29,8 @@ export type VectorFieldProps = {
   label: string;
   testId: string;
   disabled?: boolean;
+  /** An error ring on the fields (states.md; the reason is the owner's aria-describedby / tip). */
+  invalid?: boolean;
   /** Ratio lock (vernia-ui's chain button shows when `onLockChange` is given). */
   lock?: boolean;
   onLockChange?: (lock: boolean) => void;
@@ -85,6 +87,7 @@ export function VectorField(p: VectorFieldProps) {
         axes={p.axes.map((a) => a.toUpperCase())}
         spec={spec}
         disabled={p.disabled}
+        invalid={p.invalid}
         lock={p.lock}
         onLockChange={p.onLockChange}
         onChange={(next, index) => {
