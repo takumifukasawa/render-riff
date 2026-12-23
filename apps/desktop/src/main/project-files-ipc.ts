@@ -8,11 +8,12 @@
  *
  * e2e builds only (unpackaged + RENDER_RIFF_E2E=1, like `__renderRiffProjectDialogs`): the OS side
  * is recorded on main's globals instead of touching the user's trash, Finder and clipboard:
- * `__renderRiffTrashed` ({from, to}: the item is moved into a temp folder, not the trash),
+ * `__renderRiffTrashed` ({from, to}: the item is moved into a temp folder, not the trash; MD1:
+ * the folder is removed when the app quits),
  * `__renderRiffRevealed` (paths), `__renderRiffClipboard` (texts).
  */
 import { app, clipboard, ipcMain, shell } from 'electron';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -43,6 +44,22 @@ const e2e = () => !app.isPackaged && process.env['RENDER_RIFF_E2E'] === '1';
 let e2eTrashDir: string | null = null;
 let e2eTrashSeq = 0;
 
+/**
+ * MD1: this process's own trash folder, removed on quit. Only the path `mkdtempSync` returned here
+ * is ever removed (no argument, no search for others), and only the e2e host below calls this.
+ */
+function makeE2eTrashDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'rr-e2e-trash-'));
+  app.once('will-quit', () => {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch (e) {
+      console.warn(`[e2e] could not remove ${dir}: ${String(e)}`);
+    }
+  });
+  return dir;
+}
+
 /** The OS side: the real trash / Finder / clipboard, or (e2e builds) a record of each call. */
 export function fileOpsHost(
   recordingsDir: string,
@@ -65,7 +82,7 @@ export function fileOpsHost(
   return {
     ...base,
     trash: async (abs) => {
-      e2eTrashDir ??= mkdtempSync(join(tmpdir(), 'rr-e2e-trash-'));
+      e2eTrashDir ??= makeE2eTrashDir();
       const to = join(e2eTrashDir, String(++e2eTrashSeq));
       mkdirSync(to);
       await rename(abs, join(to, basename(abs)));
