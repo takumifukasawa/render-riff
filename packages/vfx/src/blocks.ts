@@ -19,6 +19,7 @@
  * - Available in every kernel: `cam: Camera`, `lane: Lane`, `ctxRand(ctx) -> f32` (0..1).
  *   Initialize modules may read the capture textures (`depthTex`, `confTex`, `maskTex`,
  *   `rgbTex`, `rgbSampler`).
+ * - `Value` (VX1) is not in `BLOCKS`: its BlockDef is made per stack entry (blocks-value.ts).
  * - Emitter modules run on the CPU (lanes.ts) and have no WGSL; render modules have no function
  *   either: codegen emits the vertex / fragment shader for them.
  */
@@ -65,6 +66,8 @@ export interface InputPort {
 export interface OutputPort {
   name: string;
   type: PortType;
+  /** The field in `Out_<Id>`; default `name` (VX1: `Value` names its output after its stack id). */
+  field?: string;
 }
 
 interface ParamDefBase {

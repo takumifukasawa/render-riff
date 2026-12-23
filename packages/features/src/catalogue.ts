@@ -52,6 +52,7 @@ export const VFX_MODULES = [
   'OutputStrip',
   'SplatDensity',
   'AvoidDensity',
+  'Value',
 ] as const;
 
 /** The feature id of VFX module type `module` (`vfx.module.<Module>`). */

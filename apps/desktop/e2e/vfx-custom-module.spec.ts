@@ -12,6 +12,8 @@
 //    file's line and the lane keeps running the previous build.
 // 3. G2b: a module param given as {expr} (size by life) compiles into the post kernel; the
 //    probe draws the lane's quads after one dispatch and old particles cover more pixels.
+// 4. VX1: two params that read the same `Value` get the same number, the one computed on the CPU;
+//    another value in the uniform changes it with the same kernel.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
@@ -208,6 +210,87 @@ test('G2b: an {expr} param (size by life) is compiled into the post kernel and s
   console.log(`[g2b] covered px: age 0.1 -> ${young.covered}, age 0.8 -> ${old.covered}`);
   expect(young.covered!).toBeGreaterThan(100);
   expect(old.covered!).toBeGreaterThan(4 * young.covered!);
+});
+
+const TWO = `/* rr-module
+{
+  "doc": "VX1 e2e: store both params.",
+  "reads": [],
+  "writes": ["particle.attrib"],
+  "params": {
+    "a": {"type": "float", "default": 0, "doc": "To attrib.x."},
+    "b": {"type": "float", "default": 0, "doc": "To attrib.y."}
+  }
+}
+*/
+void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime, float a, float b) {
+    particle.attrib.xy = vec2(a, b);
+}
+`;
+
+test('VX1: two params reading one Value get the value computed on the CPU; the number is live', async ({
+  hook,
+}) => {
+  test.setTimeout(120_000);
+  const { loadShaderCompiler } = await import('@render-riff/shader-compiler-wasm');
+  const vfx = await import('../../../packages/vfx/src/index');
+  const sc = loadShaderCompiler();
+  const def = {
+    ...structuredClone(vfx.BUILTIN_EFFECTS.get('pointcloud')!),
+    update: [
+      { id: 'age', module: 'AgeAndKill' },
+      { id: 'gain', module: 'Value', params: { value: 0.75 } },
+      {
+        id: 'mix',
+        module: 'Value',
+        params: {
+          value: { expr: 'local.gain * (1.0 - particle.age01) + particle.position.x' },
+        },
+      },
+      {
+        id: 'two',
+        module: 'two.glsl',
+        params: { a: { expr: 'local.mix' }, b: { bind: 'local.mix' } },
+      },
+    ] as EffectModule[],
+  };
+  const loaded = await vfx.loadCustomModules(
+    def,
+    async () => TWO,
+    async (id, src) => sc.compileVfxModule(id, src),
+  );
+  expect(loaded.errors).toEqual([]);
+  const eff = vfx.resolveEffect(def, loaded.modules);
+  const { post } = vfx.generateLaneShaders(eff);
+  const f = Math.fround;
+  const age = 0.25;
+  for (const gain of [0.75, -1.5]) {
+    expect(vfx.applyLaneParam(eff, 'gain.value', gain)).toBe(true);
+    const r = await hook.page.evaluate(
+      (spec) => window.__renderRiffTest!.graph.vfxModuleProbe(spec),
+      {
+        post,
+        base: post,
+        params: [...eff.paramValues],
+        particles: 2048,
+        frames: 1,
+        time: TIME,
+        dt: DT,
+        age,
+        lifetime: 1,
+      },
+    );
+    expect(r.sample.length).toBeGreaterThan(1000);
+    let max = 0;
+    for (const s of r.sample) {
+      const init = vfxProbeInitialParticle(s.index);
+      const x = f(f(init.position[0]!) + f(f(init.velocity[0]!) * f(DT)));
+      const want = f(f(gain * f(1 - f(age + f(DT)))) + x);
+      expect(s.attrib[0]).toBe(s.attrib[1]);
+      max = Math.max(max, Math.abs(s.attrib[0]! - want));
+    }
+    expect(max, `Value vs the CPU (gain ${gain})`).toBeLessThan(1e-6);
+  }
 });
 
 const LIFT = (k: string) => `/* rr-module

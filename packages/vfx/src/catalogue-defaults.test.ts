@@ -10,6 +10,7 @@ import {
 } from '@render-riff/features';
 import { describe, expect, it } from 'vitest';
 import { BLOCKS } from './blocks';
+import { VALUE_MODULE } from './blocks-value';
 import { BUILTIN_EFFECT_LIST } from './effects';
 import { effectForLane, parseLaneConfig } from './lanes';
 
@@ -21,7 +22,8 @@ const appJson = (): unknown => ({
 
 describe('built-in effects vs the catalogue', () => {
   it('every module type of the block registry has its catalogue feature (0030 C8, G0d)', () => {
-    expect([...BLOCKS.keys()].sort()).toEqual([...VFX_MODULES].sort());
+    // Value's BlockDef is made per stack entry (VX1), so it is not in the registry
+    expect([...BLOCKS.keys(), VALUE_MODULE].sort()).toEqual([...VFX_MODULES].sort());
   });
 
   it('the built-in effects are the catalogue lane effects, with its names', () => {
