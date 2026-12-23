@@ -1,4 +1,4 @@
-/* VI2: a VFX override row: live dot | field | key marker | Keep (Play) | Menu. The dot's and the
+/* VI2: a VFX override row: dot | field | key marker | Keep (Play) | Menu. The dot's and the
    Menu's columns are fixed, so a state never moves the field (layout.md). */
 .rr-override {
   display: flex;
@@ -27,4 +27,33 @@
 .rr-override-menu {
   flex: none;
   width: var(--vj-control-h);
+}
+/* VO1: the mark of an overridden row: a bar at the row's left edge, over its height, beside the
+   hollow dot (override-row.tsx). A shape, not only a colour, and absolute: it moves nothing. */
+.rr-field:has(> .rr-field-control > .rr-override) {
+  position: relative;
+}
+.rr-field:has(> .rr-field-control > .rr-override[data-overridden])::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(-1 * (var(--vj-space-1) + var(--vj-border-w)));
+  width: calc(var(--vj-space-0) + var(--vj-border-w));
+  border-radius: var(--vj-border-w);
+  background: var(--vj-panel-fg);
+}
+/* a colour with only some channels overridden: a broken bar and a broken ring */
+.rr-field:has(> .rr-field-control > .rr-override[data-overridden='partial'])::before {
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--vj-panel-fg) 0 var(--vj-space-1),
+    transparent var(--vj-space-1) calc(var(--vj-space-1) + var(--vj-space-0))
+  );
+}
+.rr-override .rr-vfx-own-dot {
+  border-color: var(--vj-panel-fg);
+}
+.rr-override[data-overridden='partial'] .rr-vfx-own-dot {
+  border-style: dashed;
 }

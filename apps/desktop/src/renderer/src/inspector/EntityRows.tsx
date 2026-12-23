@@ -1801,13 +1801,17 @@ export function KeepButton({
   ctx,
   path,
   rowKey,
+  also = [],
 }: {
   ctx: EntityRowCtx;
   path: ScenePath;
   rowKey: string;
+  /** VO1: the row's other values (a colour of three params), marked together with `path`. */
+  also?: readonly ScenePath[];
 }) {
-  const mark = { id: ctx.entity.id, path };
-  const on = isKept(ctx.keep ?? [], mark);
+  const id = ctx.entity.id;
+  const paths = [path, ...also];
+  const on = paths.every((x) => isKept(ctx.keep ?? [], { id, path: x }));
   return (
     <PressButton
       on={on}
@@ -1817,13 +1821,10 @@ export function KeepButton({
           ? 'Kept: written to the scene when Play stops. Click to drop it'
           : 'Keep after Stop: write this value to the scene when Play stops (otherwise it is dropped)'
       }
-      onClick={() =>
-        execCommand(getWindowCommands(), 'scene.keepAfterStop', {
-          id: mark.id,
-          path: [...path],
-          keep: !on,
-        })
-      }
+      onClick={() => {
+        for (const x of paths)
+          execCommand(getWindowCommands(), 'scene.keepAfterStop', { id, path: [...x], keep: !on });
+      }}
     >
       Keep
     </PressButton>

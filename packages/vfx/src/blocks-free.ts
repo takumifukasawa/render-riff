@@ -83,13 +83,14 @@ fn blk_FreeSpawn(pt: ptr<function, Particle>, ctx: ptr<function, Ctx>, slot: u32
 
 /** `<name>R/G/B`: one linear colour as three live floats, default = the sRGB-authored `srgb`. */
 const colorParams = (name: 'slow' | 'fast', at: string, srgb: readonly number[]): ParamDef[] =>
-  (['Red', 'Green', 'Blue'] as const).map((c, i) => ({
+  (['Red', 'Green', 'Blue'] as const).map((c, i): ParamDef => ({
     name: `${name}${c[0]}`,
     doc: `${c} (linear, HDR above 1) of a particle ${at}.`,
     type: 'float',
     default: srgbToLinear(srgb[i]!),
     min: 0,
     max: 16,
+    color: { name, channel: (['r', 'g', 'b'] as const)[i]! },
   }));
 
 const OUTPUT_FREE_POINT: BlockDef = {

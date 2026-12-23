@@ -36,6 +36,8 @@ ui-lab の Look bar の preset「Chosen 2026-12-15」（`apps/ui-lab/src/look/lo
 - これにより修飾キーは vernia-ui 0.1.0 の意味（Ctrl / Alt が最大 / 最小の刻み、Shift で今の速さに固定）にした（[guidelines/keys.md](guidelines/keys.md)）。ui-design-research.md の 2026-12-16 の決定ログ（Shift ×10 / Alt ×0.1、Control で倍率を固定）は置き換わった。
 - **VFX パネルの param の行は値 / bind / 式を `Segmented` でなく行の右端の固定幅のボタン + `Menu` で切り替える**（Q-G32 (a)、ユーザー 2026-12-22、決定 [0043](../decisions/0043-f4-effect-stacks.md)、`apps/desktop/src/renderer/src/vfx-stack/ParamRows.tsx`）。[guidelines/inputs.md](guidelines/inputs.md) の「2〜4 択は Segmented」の例外。理由: パネルは幅 280 px から使い、`Segmented` を並べると値の欄が 3 割狭くなる。
 - **VFX パネルの param の行の左端の列**: 塗った点は「選んだ entity の live 値が保存値と違う」、輪だけの点は「選んだ entity がこの param を上書きしている（ここを変えてもその entity には効かない）」。どちらも同じ場所・同じ大きさで、両方に当たるときは塗った点だけを出す。理由は tip に書く（`apps/desktop/src/renderer/src/vfx-stack/ParamRows.tsx`）。
+- **Inspector の Particles の行の上書きの印**: VFX パネルと同じ列に同じ意味の点を出し（輪だけの点 = 上書き、塗った点 = live 値が保存値と違う）、上書きした行は左端に行の高さの縦の棒も出す。塗った点が出ている間も棒で上書きと分かる。棒は文字の色で、アクセントの色を使わない（塗った点の橙と区別するため）。色の行で一部の成分だけを上書きしているときは、棒と輪を破線にする。どれも行の高さと欄の位置を変えない（`apps/desktop/src/renderer/src/inspector/particles-overrides.css`）。
+- **VFX の色の param の行**: `ColorField` と強さの数値欄を 1 つの値としてつなげて並べ、R / G / B の行はラベルの前の ▸ で開く（`apps/desktop/src/renderer/src/vfx-stack/ColorParam.tsx`）。
 
 ## 見て確かめる場所
 

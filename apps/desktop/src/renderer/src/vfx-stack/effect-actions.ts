@@ -10,7 +10,8 @@
  *   selected entity's `particles.lane` moved to the copy (one scene undo step), the copy shown.
  * - "Open file": the effect file shown in the OS file manager through the Project panel's reveal
  *   (main's `shell.showItemInFolder`; no OS dialog).
- * VI2: also `writeEffectParam`, the Inspector's "Write to effect file" of one entity's param.
+ * VI2: also `writeEffectParams`, the Inspector's "Write to effect file" of one entity's param (or
+ * the three of a colour, VO1).
  */
 import type { Scene } from '@render-riff/scene';
 import type { ProjectFileResult, ProjectFileTarget } from '../../../shared/project-files';
@@ -142,15 +143,17 @@ export function laneToRetarget(
 }
 
 /**
- * Set param `at` of effect file `name` to `value`: one `vfx.apply` (one step of the effect's own
- * history). Works without the VFX panel. Returns why it was not written (null: written). A param
- * bound in the file meanwhile is left alone (it has no literal value to set).
+ * Set the params `values` of module `module` in effect file `name` (`what`: their name in the
+ * history label): one `vfx.apply` (one step of the effect's own
+ * history). Works without the VFX panel. Returns why it was not written (null: written). Params
+ * of which one is bound in the file meanwhile are left alone (it has no literal value to set).
  */
-export async function writeEffectParam(
+export async function writeEffectParams(
   call: (req: VfxCallRequest) => Promise<VfxCallReply>,
   name: string,
-  at: { module: string; param: string },
-  value: number | boolean | string,
+  module: string,
+  values: Readonly<Record<string, number | boolean | string>>,
+  what: string,
 ): Promise<string | null> {
   try {
     const got = await call({ method: 'get', params: { name } });
@@ -158,11 +161,12 @@ export async function writeEffectParam(
     const get = got.result as VfxGetResult;
     const doc = get.status === 'ok' ? narrowStackDoc(get.effect) : null;
     if (!doc) return 'the effect file does not validate';
-    const stage = STACK_STAGES.find((s) => doc[s].some((m) => m.id === at.module));
-    if (!stage) return `the effect has no module ${at.module}`;
-    if (typeof doc[stage].find((m) => m.id === at.module)!.params?.[at.param] === 'object')
-      return `${at.module}.${at.param} is bound in the effect file`;
-    const edit = createStackOps([]).setParam(doc, stage, at.module, at.param, value)!;
+    const stage = STACK_STAGES.find((s) => doc[s].some((m) => m.id === module));
+    if (!stage) return `the effect has no module ${module}`;
+    const inFile = doc[stage].find((m) => m.id === module)!.params;
+    const bound = Object.keys(values).find((param) => typeof inFile?.[param] === 'object');
+    if (bound !== undefined) return `${module}.${bound} is bound in the effect file`;
+    const edit = createStackOps([]).setParams(doc, stage, module, values, what)!;
     const r = await call({
       method: 'apply',
       params: { name, ops: edit.ops, label: edit.label },

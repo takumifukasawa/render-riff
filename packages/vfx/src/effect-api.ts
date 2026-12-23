@@ -6,6 +6,7 @@
  * catalogue of modules, attributes, params and the stack constraints.
  */
 import { FREE_PARTICLES_LANE_ID } from '@render-riff/features';
+import type { ColorChannel } from '@render-riff/params';
 import {
   BLOCKS,
   PARTICLE_MEMBERS,
@@ -147,6 +148,8 @@ export type VfxParamInfo = {
   options?: readonly string[];
   /** Baked into the kernels: not a live lane param (changing it rebuilds the lane). */
   codegen?: true;
+  /** One channel of a linear RGB colour: the module's params with this `name` are one colour. */
+  color?: ColorChannel;
 };
 
 export type VfxModuleInfo = {
@@ -188,6 +191,7 @@ function paramInfo(p: ParamDef): VfxParamInfo {
     ...('max' in p && p.max !== undefined ? { max: p.max } : {}),
     ...(p.type === 'enum' ? { options: p.options } : {}),
     ...(p.codegen ? { codegen: true as const } : {}),
+    ...(p.type === 'float' && p.color ? { color: p.color } : {}),
   };
 }
 

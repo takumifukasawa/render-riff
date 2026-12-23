@@ -46,6 +46,11 @@ describe('OutputFreePoint', () => {
     const e = resolveEffect(withRender({ slowR: 2 }));
     const ids = laneParamSchema(e, 'x').params.map((p) => p.id);
     for (const p of block.params) expect(ids).toContain(`out.${p.name}`);
+    expect(laneParamSchema(e, 'x').get('out.fastG')).toMatchObject({
+      type: 'float',
+      group: 'out',
+      color: { name: 'fast', channel: 'g' },
+    });
     expect(e.paramValues[e.render.slots['slowR']!]).toBe(2);
   });
 

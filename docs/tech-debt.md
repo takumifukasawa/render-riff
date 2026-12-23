@@ -262,9 +262,6 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 ## 2026-12-23 vfx-custom-module.spec "G2a: ... a broken one keeps the lane" timed out once
 - Seen once in a long run of FU3 (20 s without the compile warning after a second quick write of the module file); it passed 4 of 4 alone. The cause is not established. If it fails again, look first at whether the file watcher reported the second write.
 
-## 2026-12-23 OutputFreePoint's colours are number fields (review U13)
-- `slowR/G/B` and `fastR/G/B` (`packages/vfx/src/blocks-free.ts` `colorParams`) are six linear 0..16 floats, so the Inspector and the VFX panel show no swatch and one colour change is up to three undo steps; `docs/design/guidelines/inputs.md` asks for `ColorField`. `SetColor` has the same form. Needs a colour param type for modules (HDR above 1 included).
-
 ## 2026-12-23 VFX lane sync runs for the whole scene every frame while a script or the timeline writes it (FR1)
 - The gate is the scene's revision (`followScene`, `apps/desktop/src/renderer/src/stage3/stage3-runtime.ts`), and a script or timeline that writes any field raises it every frame: then the instance scan (`sceneVfxInstances`) and the world matrices of ALL entities of both layers (`laneWorldMatrices`, `stage3/vfx/lane-transforms.ts`) are computed again, so the cost grows with the entity count, not the lane count. Not measured. If it shows with some hundreds of entities: compute the matrices of the lane entities and their parents only.
 

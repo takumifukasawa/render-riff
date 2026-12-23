@@ -56,6 +56,7 @@ export type VfxApiModuleInfo = {
     max?: number;
     options?: readonly string[];
     codegen?: true;
+    color?: { name: string; channel: 'r' | 'g' | 'b' };
   }[];
   positionSource?: true;
   kills?: true;

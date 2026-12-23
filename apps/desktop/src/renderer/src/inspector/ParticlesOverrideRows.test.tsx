@@ -48,7 +48,7 @@ const DECLS: ParamDecl[] = [
   { id: 'wind.shape', label: 'wind shape', type: 'enum', default: 'a', options: ['a', 'b'] },
 ];
 
-function setup(data: object = {}, over: Partial<EntityRowCtx> = {}) {
+function setup(data: object = {}, over: Partial<EntityRowCtx> = {}, all = DECLS) {
   const entity = testEntity({
     id: 'p',
     name: 'p',
@@ -65,7 +65,7 @@ function setup(data: object = {}, over: Partial<EntityRowCtx> = {}) {
     live: Record<string, number | boolean | string> = saved,
     more: Partial<VfxLiveLane> = {},
   ) => {
-    const decls = DECLS.map((d) => ({ ...d, default: saved[d.id] ?? d.default }) as ParamDecl);
+    const decls = all.map((d) => ({ ...d, default: saved[d.id] ?? d.default }) as ParamDecl);
     const values = Object.fromEntries(decls.map((d) => [d.id, live[d.id] ?? d.default])) as never;
     const ctx: EntityRowCtx = { entity: now(), store, readOnly: false, ...over };
     act(() =>
@@ -146,6 +146,23 @@ describe('editing', () => {
     expect(sent.at(-1)).toMatchObject({ type: 'vfx.previewEnd', restore: true });
     expect(editorSceneBusy(s.store)).toBe(false);
     expect(s.steps()).toBe(0);
+  });
+
+  it('Esc after the lane answered with a previewed value: the next edit starts from the old one', () => {
+    const s = setup();
+    s.draw();
+    dragTo();
+    const v = lastPreview().value;
+    s.draw({}, { 'color.r': v });
+    fire(escape());
+    fire(pointer('pointerup', 20));
+    expect([shown(), box().dataset['liveDiffers']]).toEqual(['1', undefined]);
+    dragTo();
+    expect(lastPreview().value).toBe(v); // the same drag from the same start
+    fire(escape());
+    s.draw();
+    s.draw({}, { 'color.r': 2 }); // the lane answered: its values are shown again
+    expect(shown()).toBe('2');
   });
 
   it('Play started under a drag: nothing is written', () => {
@@ -244,7 +261,7 @@ describe('the row Menu', () => {
     s.draw({ 'color.r': 3 });
     menu();
     await act(async () => item('write').click());
-    expect(writeEffect).toHaveBeenCalledWith('fx', { module: 'color', param: 'r' }, 3);
+    expect(writeEffect).toHaveBeenCalledWith('fx', 'color', { r: 3 }, 'r');
     expect(s.data()).toEqual({ lane: 'fx' });
     expect(s.steps()).toBe(1);
     expect(report).not.toHaveBeenCalled();
@@ -310,5 +327,224 @@ describe('Throttle, read-only, Play', () => {
     setKeepEditorScene(s.store, { id: 'p', path: overridePath(c, overrideAt('wind.on')) }, true);
     endPlayEditorScene(s.store);
     expect(s.data()['params']).toEqual({ wind: { on: true } });
+  });
+});
+
+// ------------------------------------------------------------------ VO1: a colour of three params
+
+const COLOR_DECLS: ParamDecl[] = [
+  ...(['r', 'g', 'b'] as const).map((channel): ParamDecl => ({
+    id: `out.slow${channel.toUpperCase()}`,
+    label: `out slow${channel.toUpperCase()}`,
+    type: 'float',
+    default: 0.5,
+    min: 0,
+    max: 16,
+    color: { name: 'slow', channel },
+  })),
+  { id: 'out.size', label: 'out size', type: 'float', default: 1, min: 0, max: 4 },
+];
+const SLOW = 'param-vfx-p-out-slow';
+const LIN = 0.215861; // #80 in linear, as written
+const saved = (r: number, g: number, b: number) => ({
+  'out.slowR': r,
+  'out.slowG': g,
+  'out.slowB': b,
+});
+const hexField = () => q(`${SLOW}-hex`) as HTMLInputElement;
+const typeHex = (text: string, k = 'Enter') => {
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+      hexField(),
+      text,
+    );
+    hexField().dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  act(
+    () =>
+      void hexField().dispatchEvent(
+        new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }),
+      ),
+  );
+};
+const slowBox = () => hexField().closest<HTMLElement>('.rr-override')!;
+const intensity = () => q(`${SLOW}-intensity`)!;
+const fireAt = (el: () => HTMLElement, e: Event) => act(() => void el().dispatchEvent(e));
+
+describe('VO1: a colour row', () => {
+  const colour = (data: object = {}, over: Partial<EntityRowCtx> = {}) =>
+    setup(data, over, COLOR_DECLS);
+
+  it('is one row at the place of its params; R / G / B open under it', () => {
+    const s = colour();
+    s.draw();
+    expect(hexField().value).toBe('#bcbcbc');
+    expect(intensity().getAttribute('aria-valuenow')).toBe('1');
+    expect(q(`${SLOW}R-slider`)).toBeNull();
+    act(() => q(`${SLOW}-open`)!.click());
+    expect(q(`${SLOW}-open`)!.getAttribute('aria-expanded')).toBe('true');
+    for (const c of ['R', 'G', 'B']) expect(q(`${SLOW}${c}-slider`)).not.toBeNull();
+    // the row of a channel still overrides that channel alone
+    dragTo(`${SLOW}G`);
+    fire(pointer('pointerup', 20), `${SLOW}G`);
+    expect(s.data()['params']).toEqual({ out: { slowG: lastPreview().value } });
+  });
+
+  it('a typed hex writes the three params in one undo step, beside the other overrides', () => {
+    const s = colour({ params: { out: { size: 2 } } });
+    s.draw();
+    typeHex('#ff8000');
+    expect(s.data()['params']).toEqual({ out: { size: 2, slowR: 1, slowG: LIN, slowB: 0 } });
+    expect(s.steps()).toBe(1);
+    undoEditorScene(s.store);
+    expect(s.data()['params']).toEqual({ out: { size: 2 } });
+  });
+
+  it('a value above 1 keeps its intensity when the hex changes, and its hue when the intensity does', () => {
+    const v = { slowR: 4, slowG: 0, slowB: 0 };
+    const s = colour({ params: { out: v } });
+    s.draw(saved(4, 0, 0));
+    expect([hexField().value, intensity().getAttribute('aria-valuenow')]).toEqual(['#ff0000', '4']);
+    typeHex('#008000');
+    const dark = { slowR: 0, slowG: Math.round(LIN * 4 * 1e4) / 1e4, slowB: 0 };
+    const out = () => (s.data()['params'] as { out: Record<string, number> }).out;
+    expect(out()['slowG']).toBeCloseTo(dark.slowG, 3);
+    // the lane answers: still the user's hex and intensity
+    s.draw(saved(0, out()['slowG']!, 0));
+    expect([hexField().value, intensity().getAttribute('aria-valuenow')]).toEqual(['#008000', '4']);
+    fireAt(
+      intensity,
+      new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }),
+    );
+    expect(out()['slowG']).toBeGreaterThan(dark.slowG);
+    expect(hexField().value).toBe('#008000');
+  });
+
+  it('opened and committed without a change: nothing is written', () => {
+    const s = colour();
+    s.draw();
+    typeHex('#bcbcbc');
+    typeHex('#bcbcbc', 'Escape');
+    typeHex('no colour');
+    expect(s.steps()).toBe(0);
+    expect(s.data()).toEqual({ lane: 'fx' });
+    expect(sent).toEqual([]);
+  });
+
+  it('back to the hex the field came with: the exact values, not the rounded colour', () => {
+    const s = colour();
+    s.draw();
+    typeHex('#ff0000');
+    typeHex('#bcbcbc');
+    expect(s.data()['params']).toEqual({ out: { slowR: 0.5, slowG: 0.5, slowB: 0.5 } });
+  });
+
+  it('a drag previews the three params and is one undo step; Esc writes nothing', () => {
+    const s = colour();
+    s.draw();
+    const drag = () => {
+      fireAt(intensity, pointer('pointerdown', 0));
+      fireAt(intensity, pointer('pointermove', 10));
+      fireAt(intensity, pointer('pointermove', 20));
+    };
+    drag();
+    const previews = sent.filter((c) => c.type === 'vfx.preview').slice(-3);
+    expect(previews.map((c) => (c as { param: string }).param)).toEqual([
+      'slowR',
+      'slowG',
+      'slowB',
+    ]);
+    expect(editorSceneBusy(s.store)).toBe(true);
+    fireAt(intensity, escape());
+    const ends = () => sent.filter((c) => c.type === 'vfx.previewEnd').slice(-3);
+    expect(ends().map((c) => (c as { restore: boolean }).restore)).toEqual([true, true, true]);
+    fireAt(intensity, pointer('pointerup', 20));
+    expect([s.steps(), hexField().value]).toEqual([0, '#bcbcbc']);
+
+    drag();
+    fireAt(intensity, pointer('pointerup', 20));
+    expect(s.steps()).toBe(1);
+    const out = (s.data()['params'] as { out: Record<string, number> }).out;
+    expect(Object.keys(out)).toEqual(['slowR', 'slowG', 'slowB']);
+    expect(out['slowR']).toBe(lastPreview().value);
+    expect(ends().map((c) => (c as { restore: boolean }).restore)).toEqual([false, false, false]);
+  });
+
+  it('the mark: none, all three, and a part of them named; no mark moves the columns', () => {
+    const s = colour();
+    s.draw();
+    const columns = () => slowBox().children.length;
+    const n = columns();
+    expect(slowBox().dataset['overridden']).toBeUndefined();
+    expect(q(`${SLOW}-own`)).toBeNull();
+
+    const all = colour({ params: { out: { slowR: 1, slowG: 0, slowB: 0 } } });
+    all.draw(saved(1, 0, 0));
+    expect(slowBox().dataset['overridden']).toBe('true');
+    expect(q(`${SLOW}-own`)!.getAttribute('aria-label')).toBe('overridden on this entity');
+    expect(columns()).toBe(n);
+
+    const part = colour({ params: { out: { slowG: 1 } } });
+    part.draw(saved(0.5, 1, 0.5));
+    expect(slowBox().dataset['overridden']).toBe('partial');
+    expect(q(`${SLOW}-own`)!.getAttribute('aria-label')).toBe('only G overridden on this entity');
+    expect(columns()).toBe(n);
+    // the live value differs: the filled dot takes the place, the row stays marked
+    part.draw(saved(0.5, 1, 0.5), saved(0.5, 0, 0.5));
+    expect(q(`${SLOW}-own`)).toBeNull();
+    expect(q(`${SLOW}-live`)!.getAttribute('aria-label')).toMatch(/^live: #bc00bc x 1 \(saved: /);
+    expect(slowBox().dataset['overridden']).toBe('partial');
+  });
+
+  it('Revert takes the overridden channels in one step; Write moves the three to the file', async () => {
+    const s = colour({ params: { out: { slowG: 1, size: 2 } } });
+    s.draw({ ...saved(0.5, 1, 0.5), 'out.size': 2 });
+    menu(SLOW);
+    act(() => item('revert').click());
+    expect(s.data()['params']).toEqual({ out: { size: 2 } });
+    expect(s.steps()).toBe(1);
+    undoEditorScene(s.store);
+    s.draw({ ...saved(0.5, 1, 0.5), 'out.size': 2 });
+    menu(SLOW);
+    await act(async () => item('write').click());
+    const values = { slowR: 0.5, slowG: 1, slowB: 0.5 };
+    expect(writeEffect.mock.calls).toEqual([['fx', 'out', values, 'slow']]);
+    expect(s.data()['params']).toEqual({ out: { size: 2 } });
+  });
+
+  it('a colour with a channel that is not live (bound in the file): the others are number rows', () => {
+    const s = setup({}, {}, COLOR_DECLS.slice(0, 2));
+    s.draw();
+    expect(hexField()).toBeNull();
+    expect(q(`${SLOW}R-slider`)).not.toBeNull();
+  });
+
+  it('read-only: the fields are disabled; Play: one Keep marks the three', () => {
+    colour({}, { readOnly: true }).draw();
+    expect(hexField().disabled).toBe(true);
+    expect(intensity().getAttribute('aria-disabled')).toBe('true');
+
+    const s = colour({}, { keep: [] });
+    beginPlayEditorScene(s.store);
+    s.draw();
+    typeHex('#ff0000');
+    expect(q('inspector-keep-vfx-p-out-slow')).not.toBeNull();
+    const c = particlesOf(s.store.doc.scene.entities[0])!;
+    for (const p of ['out.slowR', 'out.slowG', 'out.slowB'])
+      setKeepEditorScene(s.store, { id: 'p', path: overridePath(c, overrideAt(p)) }, true);
+    endPlayEditorScene(s.store);
+    expect(s.data()['params']).toEqual({ out: { slowR: 1, slowG: 0, slowB: 0 } });
+  });
+
+  it('a value typed again on a channel row is not rounded', () => {
+    const s = colour();
+    s.draw(saved(0.123456789, 0, 0));
+    act(() => q(`${SLOW}-open`)!.click());
+    const red = () => q(`${SLOW}R-slider`)!;
+    fireAt(red, new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(red().tagName).toBe('INPUT');
+    fireAt(red, new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(red().tagName).not.toBe('INPUT');
+    expect(s.steps()).toBe(0);
   });
 });

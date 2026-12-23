@@ -24,6 +24,7 @@
  */
 
 import type { SharedBufferExpect } from '@render-riff/gpu-pass';
+import type { ColorChannel } from '@render-riff/params';
 import type { CustomCall } from './custom-module';
 import { BUILTIN_EFFECT_BLOCKS } from './effects';
 import { FREE_BLOCKS } from './blocks-free';
@@ -82,7 +83,7 @@ interface ParamDefBase {
 /** Constraints are machine-readable: `min` / `max` (inclusive), `int` = integer, `options`. */
 export type ParamDef = ParamDefBase &
   (
-    | { type: 'float'; default: number; min?: number; max?: number }
+    | { type: 'float'; default: number; min?: number; max?: number; color?: ColorChannel }
     | { type: 'int'; default: number; min?: number; max?: number }
     | { type: 'bool'; default: boolean }
     | { type: 'enum'; default: string; options: readonly string[] }
@@ -389,9 +390,33 @@ const SET_COLOR: BlockDef = {
   inputs: [],
   outputs: [],
   params: [
-    { name: 'r', doc: 'Red (linear, HDR above 1).', type: 'float', default: 1, min: 0, max: 16 },
-    { name: 'g', doc: 'Green (linear, HDR above 1).', type: 'float', default: 1, min: 0, max: 16 },
-    { name: 'b', doc: 'Blue (linear, HDR above 1).', type: 'float', default: 1, min: 0, max: 16 },
+    {
+      name: 'r',
+      doc: 'Red (linear, HDR above 1).',
+      type: 'float',
+      default: 1,
+      min: 0,
+      max: 16,
+      color: { name: 'rgb', channel: 'r' },
+    },
+    {
+      name: 'g',
+      doc: 'Green (linear, HDR above 1).',
+      type: 'float',
+      default: 1,
+      min: 0,
+      max: 16,
+      color: { name: 'rgb', channel: 'g' },
+    },
+    {
+      name: 'b',
+      doc: 'Blue (linear, HDR above 1).',
+      type: 'float',
+      default: 1,
+      min: 0,
+      max: 16,
+      color: { name: 'rgb', channel: 'b' },
+    },
     { name: 'a', doc: 'Alpha.', type: 'float', default: 1, min: 0, max: 1 },
   ],
   wgsl: /* wgsl */ `
