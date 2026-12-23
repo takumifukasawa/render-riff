@@ -9,6 +9,7 @@ import {
   applySdfMaps,
   createSdfMaps,
   disposeSdfMaps,
+  pendingSdfMaps,
   releaseSdfMap,
   statsSdfMaps,
   swapSdfMaps,
@@ -103,6 +104,26 @@ function setup(
 }
 
 describe('engine-side SDF map files (T416)', () => {
+  it('RX1: a referenced file is pending until its first compile ended, also when it failed', async () => {
+    let done!: () => void;
+    const t = setup({ ready: new Promise<void>((r) => (done = r)) });
+    const files = ['sphere.glsl', 'bad name.glsl'];
+    expect(pendingSdfMaps(t.maps, files)).toEqual(['sphere.glsl']); // before the frame's sync
+    syncSdfMaps(t.maps, files);
+    expect(pendingSdfMaps(t.maps, files)).toEqual(['sphere.glsl']);
+    done();
+    await tick();
+    expect(t.compiled).toHaveLength(1);
+    expect(pendingSdfMaps(t.maps, files)).toEqual([]);
+  });
+
+  it('RX1: a file that cannot be read is not pending', async () => {
+    const t = setup({ loadError: () => new Error('EACCES') });
+    syncSdfMaps(t.maps, ['sphere.glsl']);
+    await tick();
+    expect(pendingSdfMaps(t.maps, ['sphere.glsl'])).toEqual([]);
+  });
+
   it('a referenced file gets a slot and is loaded (default sphere if missing) once the restore is done', async () => {
     let done!: () => void;
     const ready = new Promise<void>((r) => (done = r));

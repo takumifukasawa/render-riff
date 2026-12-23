@@ -102,6 +102,11 @@ export interface FieldPassOptions<
   /** Recentre in front of the phone on the first frame that has a pose. Default true. */
   autoRecenter?: boolean;
   liveUpdate?: FieldLiveUpdateFactory<O, D> | null;
+  /**
+   * RX1: the saved `fieldUpdate` is still being read: nothing is compiled until a text is applied
+   * or `releaseUpdateFieldPass` is called (the built-in WGSL runs meanwhile). Default false.
+   */
+  holdUpdate?: boolean;
   midiSlots?: () => ArrayLike<number>;
   onDiagnostics?: (list: readonly D[]) => void;
   log?: Pick<Console, 'info' | 'warn'>;
@@ -176,6 +181,8 @@ export type FieldPass<
   lastFrameId: number | null;
   source_: string;
   apply: { apply(glsl: string): Promise<O> } | null;
+  /** `holdUpdate`, until the first apply / release. */
+  held: boolean;
   diagnostics_: readonly D[];
   slotU: RevisionSlot<GPUComputePipeline>;
   error_: string | null;
@@ -210,6 +217,7 @@ export function createFieldPass<
     lastFrameId: null,
     source_: DEFAULT_FIELD_UPDATE,
     apply: null,
+    held: o.holdUpdate ?? false,
     diagnostics_: [],
     slotU: createRevisionSlot<GPUComputePipeline>(),
     error_: null,
@@ -322,6 +330,16 @@ export function sourceFieldPass<O extends FieldApplyOutcome, D extends FieldDiag
   return self.source_;
 }
 
+/**
+ * RX1: the running `fieldUpdate` was handed to the compiler: the pass is attached to a GPU device
+ * (it hands its source over on the first frame), or has no compiler to hand it to.
+ */
+export function updateSentFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+): boolean {
+  return !self.o.liveUpdate || (self.apply !== null && !self.held);
+}
+
 export function diagnosticsFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
   self: FieldPass<O, D>,
 ): readonly D[] {
@@ -334,6 +352,7 @@ export async function applyUpdateFieldPass<O extends FieldApplyOutcome, D extend
   glsl: string,
 ): Promise<O | null> {
   self.source_ = glsl;
+  self.held = false;
   return self.apply ? self.apply.apply(glsl) : null;
 }
 
@@ -550,10 +569,25 @@ function attachFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>
         self.o.onDiagnostics?.(list);
       },
     );
-    void self.apply.apply(self.source_).then((r) => {
-      (self.o.log ?? console).info(`[field] fieldUpdate rev ${r.revision}: ${r.status}`);
-    });
+    if (!self.held) sendSourceFieldPass(self);
   }
+}
+
+function sendSourceFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+): void {
+  void self.apply?.apply(self.source_).then((r) => {
+    (self.o.log ?? console).info(`[field] fieldUpdate rev ${r.revision}: ${r.status}`);
+  });
+}
+
+/** `holdUpdate`: the saved text is known (or cannot be read): compile the pass's source now. */
+export function releaseUpdateFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+): void {
+  if (!self.held) return;
+  self.held = false;
+  sendSourceFieldPass(self); // not attached yet: the attach sends it
 }
 
 function provideFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(

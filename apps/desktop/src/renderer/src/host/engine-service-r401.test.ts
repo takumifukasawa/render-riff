@@ -32,6 +32,7 @@ vi.mock('../stage3/stage3-runtime', () => ({
     runtimes.push({ params, set, restart });
     return {
       input: () => {},
+      pendingShaders: () => [],
       setGameMonitor: () => {},
       setSceneSurfaces: () => {},
       setGameTabSurface: () => {},

@@ -495,6 +495,43 @@ describe('engine service (engine side of the protocol)', () => {
     expect(JSON.parse(r.effects[0]!.text)).toMatchObject({ id: r.effects[0]!.id });
   });
 
+  it('RX1: export.ready waits for what the view still has to send, then for the compiles, failed ones too', async () => {
+    const s = setup();
+    const ready = () => s.client.request('export.ready', {});
+    await tick();
+    expect(await ready()).toEqual({ stage3: false, compiling: 0, pending: [] });
+    attachOutputSurfaces(s.surfaces, 'stage3', { width: 16, height: 9 } as HTMLCanvasElement);
+    s.client.send({ type: 'stage3.setOpen', open: true });
+    await tick();
+    // no GPU here: the field never runs, so its shader was never sent
+    expect(await ready()).toEqual({ stage3: true, compiling: 0, pending: ['fieldUpdate'] });
+    let fail!: (e: Error) => void;
+    s.compile.mockImplementationOnce(() => new Promise((_r, reject) => (fail = reject)));
+    const applied = s.client.request('function.apply', {
+      id: 'free-particles.acceleration',
+      text: 'x',
+    });
+    await tick();
+    expect((await ready()).compiling).toBe(1);
+    fail(new Error('compiler gone'));
+    expect((await applied).status).toBe('host-error');
+    expect((await ready()).compiling).toBe(0);
+  });
+
+  it('RX1: export.ready names the start restore while it runs', async () => {
+    let loaded!: (v: null) => void;
+    const lastGood = {
+      load: () => new Promise<null>((r) => (loaded = r)),
+      save: async () => {},
+    } as unknown as PreloadApi['lastGood'];
+    const s = setup({ lastGood });
+    const ready = () => s.client.request('export.ready', {});
+    expect((await ready()).pending).toEqual(['the saved sources']);
+    loaded(null);
+    await tick();
+    expect((await ready()).pending).toEqual([]);
+  });
+
   it('the output-side MIDI slots fill the mirror the Engine reads', async () => {
     const s = setup();
     const slots = Array.from({ length: 16 }, (_, i) => i / 15);

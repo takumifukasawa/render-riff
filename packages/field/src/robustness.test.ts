@@ -13,6 +13,8 @@ vi.stubGlobal('GPUBufferUsage', {
 import {
   FieldPass,
   simulateFieldPass,
+  releaseUpdateFieldPass,
+  updateSentFieldPass,
   createFieldPass,
   gridFieldPass,
   statsFieldPass,
@@ -309,5 +311,57 @@ describe('PassTimers dispose guard (F301-5)', () => {
     process.off('unhandledRejection', unhandled);
     expect(read.getMappedRange).not.toHaveBeenCalled();
     expect(unhandled).not.toHaveBeenCalled();
+  });
+});
+
+describe('RX1 updateSentFieldPass', () => {
+  it('is false until the first frame hands fieldUpdate to the compiler, and again after destroy', () => {
+    const { device } = fakeDevice();
+    const apply = vi.fn(async () => ({ revision: 1, status: 'compile-failed' }));
+    const shared = createSharedResourceRegistry();
+    const pass = createFieldPass({ shared, log: quiet, liveUpdate: () => ({ apply }) });
+    expect(updateSentFieldPass(pass)).toBe(false);
+    simulate(pass, device);
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(updateSentFieldPass(pass)).toBe(true);
+    destroyFieldPass(pass);
+    expect(updateSentFieldPass(pass)).toBe(false);
+  });
+  it('is true without a compiler', () => {
+    const pass = createFieldPass({ shared: createSharedResourceRegistry(), log: quiet });
+    expect(updateSentFieldPass(pass)).toBe(true);
+  });
+
+  it('holdUpdate: the default is never compiled when the saved text comes; released without one, it is', () => {
+    const { device } = fakeDevice();
+    const setupHeld = () => {
+      const apply = vi.fn<(glsl: string) => Promise<{ revision: number; status: string }>>(
+        async () => ({
+          revision: 1,
+          status: 'compile-failed',
+        }),
+      );
+      const shared = createSharedResourceRegistry();
+      const o = { shared, log: quiet, liveUpdate: () => ({ apply }), holdUpdate: true };
+      return { apply, pass: createFieldPass(o) };
+    };
+    const a = setupHeld();
+    simulate(a.pass, device);
+    expect(a.apply).not.toHaveBeenCalled();
+    expect(updateSentFieldPass(a.pass)).toBe(false);
+    void applyUpdateFieldPass(a.pass, '// saved');
+    releaseUpdateFieldPass(a.pass);
+    expect(a.apply.mock.calls).toEqual([['// saved']]);
+    expect(updateSentFieldPass(a.pass)).toBe(true);
+
+    const b = setupHeld();
+    simulate(b.pass, device);
+    releaseUpdateFieldPass(b.pass);
+    expect(b.apply).toHaveBeenCalledTimes(1);
+
+    const c = setupHeld(); // the text is known before the first frame
+    void applyUpdateFieldPass(c.pass, '// saved');
+    simulate(c.pass, device);
+    expect(c.apply.mock.calls).toEqual([['// saved']]);
   });
 });

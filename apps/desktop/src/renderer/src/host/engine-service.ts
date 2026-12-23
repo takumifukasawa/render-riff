@@ -73,6 +73,7 @@ import { SCRIPT_CLIENT_ORDER } from './script-output';
 import {
   applySdfMaps,
   createSdfMaps,
+  pendingSdfMaps,
   pipelineSdfMaps,
   releaseSdfMap,
   statsSdfMaps,
@@ -497,6 +498,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const compileRecord = createCompileRecord();
   const compile = compiler ? recordingCompile(compileRecord, (req) => compiler.compile(req)) : null;
   setModuleCompile(compile);
+  /** RX1: the start restore runs / the project's own free-particles effect is still to be sent. */
+  let restoring = true;
+  let readingFreeEffect = false;
   // G2c: the function is the `freeParticles` lane's acceleration module (free-particles-apply.ts)
   // FX-FP: built on the project's `vfx/freeParticles.vfx.json` (free-particles-effect.ts)
   const freeEffect = createFreeEffect(d.freeEffect);
@@ -945,6 +949,21 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       storageBytes: d.host.storageBytes,
     }),
   );
+  // RX1: the shaders the output runs are all compiled or failed (the export waits for it)
+  endpoint.handle('export.ready', async () => ({
+    stage3: ctx.runtime !== null,
+    compiling: compileRecord.inFlight,
+    pending: [
+      ...(restoring ? ['the saved sources'] : []),
+      ...(readingFreeEffect ? [`effect ${FREE_PARTICLES_EFFECT_ID}`] : []),
+      ...[...(d.vfx?.docs?.queues.keys() ?? [])].map((name) => `an edit of effect ${name}`),
+      ...(sdfMaps
+        ? pendingSdfMaps(sdfMaps, sdfMapFiles([ctx.sceneMirror.scene, ctx.sceneMirror.runtime]))
+        : []
+      ).map((file) => `SDF map ${file}`),
+      ...(ctx.runtime?.pendingShaders() ?? []),
+    ],
+  }));
   endpoint.handle('compiler.restart', async () => {
     await compiler?.restart();
     return { ok: true };
@@ -1706,10 +1725,21 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // FX-FP: a project with its own (edited) `vfx/freeParticles.vfx.json` runs it once the start
   // restore is done (the restored acceleration text is applied again on it)
   const freeDocs = d.vfx?.docs ?? null;
-  if (rebuildFree && freeDocs)
+  if (rebuildFree && freeDocs) {
+    readingFreeEffect = true;
     void restored
-      .then(() => loadProjectFreeEffect(freeDocs, rebuildFree))
-      .catch((e: unknown) => console.warn(`[vfx] freeParticles: ${String(e)}`));
+      .then(() =>
+        loadProjectFreeEffect(freeDocs, (def) => {
+          const rebuilt = rebuildFree(def); // sends its compile at once
+          readingFreeEffect = false;
+          return rebuilt;
+        }),
+      )
+      .catch((e: unknown) => console.warn(`[vfx] freeParticles: ${String(e)}`))
+      .finally(() => (readingFreeEffect = false));
+  }
+  const restoreEnded = () => void (restoring = false);
+  void restored.then(restoreEnded, restoreEnded);
 
   // F6-4: no stage-1 canvas on this page (the web player): the service asks for the device itself
   if (d.acquireDevice)

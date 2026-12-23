@@ -14,9 +14,7 @@ import { createExportView } from './export-view';
 import type { ExportWindowInfo } from '../../../shared/export/report';
 
 const exportView = createExportView({
-  settings: () => getEngineClient().request('export.settings', {}),
-  tableSize: async () =>
-    Object.keys((await getEngineClient().request('export.shaders', {})).table).length,
+  ready: () => getEngineClient().request('export.ready', {}),
   setOpen: (open) => getEngineClient().send({ type: 'stage3.setOpen', open }),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   now: () => Date.now(),
