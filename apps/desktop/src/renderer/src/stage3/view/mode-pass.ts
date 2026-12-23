@@ -12,24 +12,29 @@
  *   (r, g), b = 0.5. Roughness / Metallic = grey. Pixels that are not lit (empty / forward) are
  *   black (Depth: white, Velocity: 0.5).
  * - Wireframe: `encoded` is cleared and the triangle edges of the scene meshes (the mesh pass'
- *   own instance buffer) and the proxy boxes of the SDF objects are drawn as lines, no depth test.
+ *   own instance buffer, each in its shape) and the proxy boxes of the SDF objects are drawn as lines, no depth test.
  *   SDF surfaces themselves are not drawn (their raymarch is excluded): the proxy wire stands for
  *   them.
  * Mode 0 (Lit) records nothing. Plain data + functions.
  */
 import {
   CAMERA_WGSL,
+  drawMeshShapeWires,
   GBUFFER_ALBEDO,
   GBUFFER_NORMAL,
   GBUFFER_VELOCITY,
   GBUFFER_WGSL,
+  MESH_VERTEX_BYTES,
+  MESH_VERTEX_COUNT,
+  meshShapeVertices,
   SRGB_WGSL,
+  triangleWireIndices,
+  type MeshShapeRange,
 } from '@render-riff/gpu-pass';
 import type { GraphPass, PassContext } from '@render-riff/render-graph';
 import type { SdfObjectInput, Stage3Inputs } from '@render-riff/render-graph/standard';
 import { GRAPH_DEPTH, GRAPH_ENCODED } from '../../host/host-graph';
 import type { CameraFrame } from '../camera/camera-rig';
-import { CUBE_VERTEX_COUNT, CUBE_VERTEX_FLOATS, cubeVertices } from '../background/cube';
 import { MESH_INSTANCE_BYTES, MESH_INSTANCE_FLOATS } from '../scene/mesh-instances';
 import { MESH_VERTEX_WGSL } from '../scene/mesh-pass';
 import { MODE_PASS_INDEX } from './view-mode';
@@ -109,24 +114,6 @@ const WIRE_FRAGMENT_WGSL = /* wgsl */ `
 `;
 
 /**
- * Line-list indices over the mesh pass' 36 triangle-list cube vertices: the three edges of each
- * triangle (a, a+1), (a+1, a+2), (a+2, a). Includes the face diagonals (they are triangle edges).
- */
-export function cubeWireIndices(): Uint16Array<ArrayBuffer> {
-  const out = new Uint16Array(CUBE_VERTEX_COUNT * 2);
-  let k = 0;
-  for (let a = 0; a < CUBE_VERTEX_COUNT; a += 3) {
-    out[k++] = a;
-    out[k++] = a + 1;
-    out[k++] = a + 1;
-    out[k++] = a + 2;
-    out[k++] = a + 2;
-    out[k++] = a;
-  }
-  return out;
-}
-
-/**
  * The SDF objects' proxy boxes as mesh-pass instances (unit cube -0.5..0.5 x model x 2 x
  * halfSize; colour = the wire colour). Same layout as `MESH_INSTANCE_FLOATS`.
  */
@@ -154,8 +141,8 @@ export type ModePassInputs = {
   mode(): number;
   /** Wireframe also draws the SDF proxy boxes. */
   wireSdf(): boolean;
-  /** The mesh pass' instance buffer (null before the first upload) and instance count. */
-  meshes(): { inst: GPUBuffer | null; count: number };
+  /** The mesh pass' instance buffer (null before the first upload), its capacity and shape ranges. */
+  meshes(): { inst: GPUBuffer | null; ranges: readonly MeshShapeRange[]; capacity: number };
   /** The scene's SDF objects. */
   sdf(): readonly SdfObjectInput[];
 };
@@ -196,14 +183,14 @@ export function createModePass(o: ModePassInputs): GraphPass<Stage3Inputs<Camera
 
   const prepareWire = (device: GPUDevice) => {
     if (!s.verts) {
-      const v = cubeVertices();
+      const v = meshShapeVertices();
       s.verts = device.createBuffer({
-        label: 'mode wire cube',
+        label: 'mode wire shapes',
         size: v.byteLength,
         usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
       });
       device.queue.writeBuffer(s.verts, 0, v);
-      const idx = cubeWireIndices();
+      const idx = triangleWireIndices(MESH_VERTEX_COUNT);
       s.indices = device.createBuffer({
         label: 'mode wire indices',
         size: idx.byteLength,
@@ -244,7 +231,7 @@ export function createModePass(o: ModePassInputs): GraphPass<Stage3Inputs<Camera
         entryPoint: 'vs',
         buffers: [
           {
-            arrayStride: CUBE_VERTEX_FLOATS * 4,
+            arrayStride: MESH_VERTEX_BYTES,
             attributes: [
               { shaderLocation: 0, offset: 0, format: 'float32x3' },
               { shaderLocation: 1, offset: 12, format: 'float32x3' },
@@ -282,8 +269,13 @@ export function createModePass(o: ModePassInputs): GraphPass<Stage3Inputs<Camera
       label: 'scene view wireframe',
       colorAttachments: [{ view, loadOp: 'clear', clearValue: WIRE_BACKGROUND, storeOp: 'store' }],
     });
-    const draw = (entry: string, inst: GPUBuffer, count: number) => {
-      if (count <= 0) return;
+    const draw = (
+      entry: string,
+      inst: GPUBuffer,
+      ranges: readonly MeshShapeRange[],
+      capacity: number,
+    ) => {
+      if (ranges.length === 0) return;
       const pipeline = wirePipeline(device, format, entry);
       let g = s.wireGroups.get(entry);
       if (!g || g.cam !== cam) {
@@ -301,11 +293,13 @@ export function createModePass(o: ModePassInputs): GraphPass<Stage3Inputs<Camera
       rp.setVertexBuffer(0, s.verts!);
       rp.setVertexBuffer(1, inst);
       rp.setIndexBuffer(s.indices!, 'uint16');
-      rp.drawIndexed(CUBE_VERTEX_COUNT * 2, count);
+      drawMeshShapeWires(rp, ranges, capacity);
     };
     const m = o.meshes();
-    if (m.inst) draw('fs_mesh', m.inst, m.count);
-    if (s.sdfInst) draw('fs_sdf', s.sdfInst, s.sdfCount);
+    if (m.inst) draw('fs_mesh', m.inst, m.ranges, m.capacity);
+    // the proxies are boxes: the cube of the shape table
+    if (s.sdfInst && s.sdfCount > 0)
+      draw('fs_sdf', s.sdfInst, [{ shape: 'cube', first: 0, count: s.sdfCount }], s.sdfCap);
     rp.end();
   };
 

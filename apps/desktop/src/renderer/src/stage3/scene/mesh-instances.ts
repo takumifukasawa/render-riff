@@ -1,6 +1,7 @@
 /**
  * Mesh instances of the rendered scene (SC02): every entity with a `mesh` component, in both
- * layers (authored scene + runtime), packed for one instanced draw. Pure (no GPU): the mesh pass
+ * layers (authored scene + runtime), sorted by shape (M1a: `cube` / `sphere` / `plane`, gpu-pass
+ * `mesh-shapes.ts`) for one instanced draw per shape (`ranges`). Pure (no GPU): the mesh pass
  * (mesh-pass.ts) uploads `data[0 .. count * MESH_INSTANCE_FLOATS]`.
  *
  * Per instance (80 B, `MESH_INSTANCE_FLOATS` f32): the world matrix (column-major, 16 f32, from
@@ -12,7 +13,14 @@
  * Animatable values: the mesh component has none yet (primitive + literal colour; the transform
  * is literal), so there is no param resolution here.
  */
-import { srgbToLinear } from '@render-riff/gpu-pass';
+import {
+  MESH_SHAPE_IDS,
+  MESH_SHAPES,
+  meshShapeOf,
+  srgbToLinear,
+  type MeshShapeId,
+  type MeshShapeRange,
+} from '@render-riff/gpu-pass';
 import { componentEnabled, findByPrimary, worldMatrices, type Scene } from '@render-riff/scene';
 
 /** f32 per instance: mat4 (16) + colour rgba (4). */
@@ -30,6 +38,8 @@ export type MeshInstances = {
   /** Packed instances (only the first `count` are valid). */
   data: Float32Array<ArrayBuffer>;
   count: number;
+  /** The instances of each shape in use, in `MESH_SHAPE_IDS` order (contiguous from 0). */
+  ranges: MeshShapeRange[];
   /** Revision the data was built from (-1: never built). */
   revision: number;
   /** Times the data was rebuilt (tests: no rebuild without a change). */
@@ -42,19 +52,32 @@ export function createMeshInstances(capacity = 16): MeshInstances {
   return {
     data: new Float32Array(Math.max(1, capacity) * MESH_INSTANCE_FLOATS),
     count: 0,
+    ranges: [],
     revision: -1,
     rebuilds: 0,
     version: 0,
   };
 }
 
-/** Instances in one layer, packed at `at` (grows `m.data` when needed). Returns the next index. */
-function packLayer(m: MeshInstances, scene: Scene, at: number): number {
+type MeshLayer = {
+  meshes: ReturnType<typeof findByPrimary<'mesh'>>;
+  world: ReturnType<typeof worldMatrices>;
+};
+
+function layerOf(scene: Scene): MeshLayer | null {
   const meshes = findByPrimary(scene, 'mesh');
-  if (meshes.length === 0) return at;
-  const world = worldMatrices(scene);
+  return meshes.length === 0 ? null : { meshes, world: worldMatrices(scene) };
+}
+
+/**
+ * One layer's instances of `shape`, packed at `at` (grows `m.data` when needed). Returns the next
+ * index.
+ */
+function packLayer(m: MeshInstances, layer: MeshLayer, shape: MeshShapeId, at: number): number {
+  const { meshes, world } = layer;
   let i = at;
   for (const { entity, data } of meshes) {
+    if (meshShapeOf(data.kind) !== shape) continue;
     if (!componentEnabled(data)) continue; // V604: a Mesh switched off is not drawn
     const w = world.get(entity.id);
     if (!w) continue; // in a parent cycle (refused by validation; never drawn)
@@ -83,10 +106,17 @@ function ensureCapacity(m: MeshInstances, n: number): void {
   m.data = next;
 }
 
-/** Repack all instances from `src` (both layers, authored first). */
+/** Repack all instances from `src`: by shape, then both layers (authored first). */
 export function packMeshInstances(m: MeshInstances, src: MeshSceneSource): void {
-  const n = packLayer(m, src.scene, 0);
-  m.count = packLayer(m, src.runtime, n);
+  const layers = [layerOf(src.scene), layerOf(src.runtime)];
+  m.ranges = [];
+  let n = 0;
+  for (const shape of MESH_SHAPE_IDS) {
+    const first = n;
+    for (const layer of layers) if (layer) n = packLayer(m, layer, shape, n);
+    if (n > first) m.ranges.push({ shape, first, count: n - first });
+  }
+  m.count = n;
   m.revision = src.revision;
   m.rebuilds++;
   m.version++;
@@ -97,6 +127,7 @@ export function syncMeshInstances(m: MeshInstances, src: MeshSceneSource | null)
   if (!src) {
     if (m.count === 0 && m.revision === -2) return false;
     m.count = 0;
+    m.ranges = [];
     m.revision = -2; // "no source": rebuilt once when one appears
     m.version++;
     return true;
@@ -106,7 +137,7 @@ export function syncMeshInstances(m: MeshInstances, src: MeshSceneSource | null)
   return true;
 }
 
-/** World AABB of the scene's mesh instances (unit cubes -0.5..0.5 under their world matrices). */
+/** World AABB of the scene's mesh instances (their shapes' local boxes under the world matrices). */
 export type MeshBounds = {
   min: [number, number, number];
   max: [number, number, number];
@@ -114,22 +145,26 @@ export type MeshBounds = {
 
 /**
  * T415: the union of every mesh instance's world box (both layers), null = no mesh. What the
- * shadow fit reads as the bounded casters (render-graph `shadow-fit.ts`). Exact for the unit
- * cube: |M3x3| x 0.5 per axis around the translation.
+ * shadow fit reads as the bounded casters (render-graph `shadow-fit.ts`): |M3x3| x the shape's
+ * half extents around the translation (exact for the cube and the flat plane, the box for a sphere).
  */
 export function meshInstanceBounds(m: MeshInstances): MeshBounds | null {
   if (m.count === 0) return null;
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-  for (let i = 0; i < m.count; i++) {
-    const o = i * MESH_INSTANCE_FLOATS;
-    const d = m.data;
-    for (let k = 0; k < 3; k++) {
-      const e = 0.5 * (Math.abs(d[o + k]!) + Math.abs(d[o + 4 + k]!) + Math.abs(d[o + 8 + k]!));
-      const c = d[o + 12 + k]!;
-      if (!Number.isFinite(e) || !Number.isFinite(c)) continue;
-      min[k] = Math.min(min[k]!, c - e);
-      max[k] = Math.max(max[k]!, c + e);
+  const d = m.data;
+  for (const r of m.ranges) {
+    const [hx, hy, hz] = MESH_SHAPES[r.shape].half;
+    for (let i = r.first; i < r.first + r.count; i++) {
+      const o = i * MESH_INSTANCE_FLOATS;
+      for (let k = 0; k < 3; k++) {
+        const e =
+          hx * Math.abs(d[o + k]!) + hy * Math.abs(d[o + 4 + k]!) + hz * Math.abs(d[o + 8 + k]!);
+        const c = d[o + 12 + k]!;
+        if (!Number.isFinite(e) || !Number.isFinite(c)) continue;
+        min[k] = Math.min(min[k]!, c - e);
+        max[k] = Math.max(max[k]!, c + e);
+      }
     }
   }
   return min.every(Number.isFinite) && max.every(Number.isFinite) ? { min, max } : null;

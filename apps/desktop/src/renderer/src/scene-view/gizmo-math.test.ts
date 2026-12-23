@@ -20,6 +20,7 @@ import {
   pickEntity,
   projectPoint,
   rayBoxT,
+  raySphereT,
   rayPlane,
   screenRay,
   worldPerPixel,
@@ -288,6 +289,19 @@ describe('gizmo math: parent space + picking', () => {
     expect(
       rayBoxT({ o: [0.6, 0, 0], d: [0, 0, -1] }, composeTRS([0, 0, -5], [0, 0, 0, 1], [1, 1, 1])),
     ).toBeNull();
+  });
+
+  it('M1a: raySphereT: the inscribed sphere, scaled with the matrix; corners of the box miss', () => {
+    const m = composeTRS([0, 0, -5], [0, 0, 0, 1], [2, 2, 2]); // radius 1
+    expect(raySphereT({ o: [0, 0, 0], d: [0, 0, -1] }, m)).toBeCloseTo(4);
+    expect(raySphereT({ o: [0.6, 0, 0], d: [0, 0, -1] }, m)).toBeCloseTo(4.2);
+    expect(raySphereT({ o: [0.9, 0.9, 0], d: [0, 0, -1] }, m)).toBeNull(); // inside the box only
+    expect(raySphereT({ o: [0, 0, 0], d: [0, 0, 1] }, m)).toBeNull(); // behind
+    expect(raySphereT({ o: [0, 0, -5], d: [0, 0, -1] }, m)).toBe(0); // from inside
+    // an ellipsoid: 4 m wide, 1 m high
+    const e = composeTRS([0, 0, -5], [0, 0, 0, 1], [4, 1, 1]);
+    expect(raySphereT({ o: [1.8, 0, 0], d: [0, 0, -1] }, e)).not.toBeNull();
+    expect(raySphereT({ o: [0, 0.6, 0], d: [0, 0, -1] }, e)).toBeNull();
   });
 
   it('picks the nearest entity under the cursor through the frame camera; empty -> null', () => {

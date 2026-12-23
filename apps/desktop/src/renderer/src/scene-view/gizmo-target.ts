@@ -34,12 +34,31 @@ export function sceneWorlds(scene: Scene, runtime: Scene): Map<string, Mat4> {
 }
 
 /**
+ * M1a: a plane mesh's box thickness, as a part of its local unit cube (a flat box has no inverse to
+ * pick with). Thin, so that a low object standing on a floor plane is hit before the floor.
+ */
+export const PLANE_BOX_THICKNESS = 1e-3;
+
+/**
+ * The shape (kind) of a mesh entity, null: not a mesh. Read as a plain string: the editor window must
+ * not import the renderer's shape table (gpu-pass `mesh-shapes.ts`).
+ */
+const meshShape = (e: Entity): string | null =>
+  primaryType(e) === 'mesh' ? (primaryData(e, 'mesh')?.kind ?? 'cube') : null;
+
+/**
  * The box an entity is drawn in, as unit cube (-0.5..0.5) x matrix: a mesh = its world matrix
- * (as the mesh pass draws it); an SDF object (R412) = its proxy box, world x scale(2 x half
+ * (as the mesh pass draws it; a plane = a thin box around it); an SDF object (R412) = its proxy box, world x scale(2 x half
  * extents) (as the SDF pass marches it; not drawn when `enabled: false` = no box). Else null.
  */
 export function boundsOf(e: Entity, world: Mat4): Mat4 | null {
-  if (primaryType(e) === 'mesh') return world;
+  const shape = meshShape(e);
+  if (shape === 'plane') {
+    const thin: Mat4 = new Float32Array(world);
+    for (let r = 4; r < 8; r++) thin[r] = world[r]! * PLANE_BOX_THICKNESS;
+    return thin;
+  }
+  if (shape) return world;
   const sdf = primaryData(e, 'sdf');
   if (!sdf || !componentEnabled(sdf)) return null;
   const out: Mat4 = new Float32Array(world);
@@ -48,13 +67,16 @@ export function boundsOf(e: Entity, world: Mat4): Mat4 | null {
   return out;
 }
 
-/** What a click in the picture can select: meshes and SDF objects (both layers), by their box. */
+/**
+ * What a click in the picture can select: meshes and SDF objects (both layers), by their box (a
+ * sphere mesh by its sphere).
+ */
 export function pickablesOf(scene: Scene, runtime: Scene, worlds: Map<string, Mat4>): Pickable[] {
   const out: Pickable[] = [];
   for (const e of [...scene.entities, ...runtime.entities]) {
     const world = worlds.get(e.id);
     const box = world && boundsOf(e, world);
-    if (box) out.push({ id: e.id, world: box });
+    if (box) out.push({ id: e.id, world: box, ...(meshShape(e) === 'sphere' && { round: true }) });
   }
   return out;
 }
