@@ -1,5 +1,6 @@
 /**
- * VI2 / VO1: what the Inspector's override rows share (ParticlesOverrideRows.tsx): the editing of
+ * VI2 / VO1: what the Inspector's override rows share (ParticlesOverrideRows.tsx; the columns also
+ * MeshRows.tsx): the editing of
  * one overridable value, or of the three params of a colour together (`useOverrideEdit`), and the
  * columns around the field (`OverrideBox`): dot | field | key marker | Keep | Menu.
  */
@@ -305,7 +306,7 @@ export function useOverrideEdit(p: {
  */
 export function OverrideBox(p: {
   ctx: EntityRowCtx;
-  edit: OverrideEdit;
+  edit: Pick<OverrideEdit, 'overridden' | 'differs' | 'readOnly' | 'paths' | 'run'>;
   label: string;
   /** What the row's value is ("overridden on this entity"): the Menu's and the dot's text. */
   source: string;

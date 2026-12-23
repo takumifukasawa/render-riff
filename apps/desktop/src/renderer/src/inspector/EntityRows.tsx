@@ -117,6 +117,7 @@ import {
   type ComponentSectionRegistry,
 } from './entity-sections';
 import type { SectionSpec } from './inspector-model';
+import { MESH_MATERIAL_ROWS } from './MeshRows';
 import { registerPostProcessSections } from './PostProcessRows';
 import { PARTICLES_LIVE_ROW, ParticlesEffectRow, ParticlesLiveRows } from './ParticlesRows';
 
@@ -181,7 +182,7 @@ export const rolePath = (ctx: EntityRowCtx, ...keys: string[]): ScenePath =>
   primaryDataPath(ctx.entity, ...keys);
 
 /** One number of an entity at `path`, stored as `encode(v)` (default: the number itself). */
-function SceneNumber(p: {
+export function SceneNumber(p: {
   ctx: EntityRowCtx;
   path: ScenePath;
   value: number;
@@ -189,6 +190,8 @@ function SceneNumber(p: {
   encode?: (v: number) => unknown;
   step: number;
   precision: number;
+  min?: number;
+  max?: number;
   label: string;
   testId: string;
 }) {
@@ -202,6 +205,8 @@ function SceneNumber(p: {
       value={p.value}
       step={p.step}
       precision={p.precision}
+      min={p.min}
+      max={p.max}
       label={p.label}
       testId={p.testId}
       disabled={readOnly}
@@ -245,7 +250,7 @@ function Axis(p: { name: string; children: ReactNode }) {
   );
 }
 
-function VecRow(p: {
+export function VecRow(p: {
   ctx: EntityRowCtx;
   base: ScenePath;
   values: readonly number[];
@@ -254,6 +259,8 @@ function VecRow(p: {
   testId: string;
   step: number;
   precision: number;
+  /** An edit of one axis stores the whole vector (`base` holds none yet). */
+  whole?: boolean;
 }) {
   return (
     <Axes>
@@ -261,8 +268,9 @@ function VecRow(p: {
         <Axis key={n} name={n}>
           <SceneNumber
             ctx={p.ctx}
-            path={[...p.base, i]}
+            path={p.whole ? p.base : [...p.base, i]}
             value={p.values[i] ?? 0}
+            encode={p.whole ? (v) => p.values.map((x, k) => (k === i ? v : x)) : undefined}
             step={p.step}
             precision={p.precision}
             label={`${p.label} ${n}`}
@@ -501,7 +509,7 @@ function SdfMapRow({ ctx }: { ctx: EntityRowCtx }) {
   );
 }
 
-function colorCss(c: readonly number[]): string {
+export function colorCss(c: readonly number[]): string {
   // linear -> sRGB for the swatch
   const enc = (v: number) => {
     const x = Math.min(1, Math.max(0, v));
@@ -1142,37 +1150,7 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
   registerComponentSection(appSections, {
     type: 'mesh',
     title: 'Mesh',
-    rows: [
-      enabledRow('mesh'),
-      {
-        key: 'mesh-color',
-        label: 'Colour',
-        keywords: ['color', 'albedo', 'rgb'],
-        render: (ctx) => {
-          const color = (roleData(ctx)['color'] ?? [0, 0, 0]) as readonly number[];
-          return (
-            <div className="rr-row">
-              <VecRow
-                ctx={ctx}
-                base={rolePath(ctx, 'color')}
-                values={color}
-                names={['r', 'g', 'b']}
-                label="Colour"
-                testId="inspector-mesh-color"
-                step={0.005}
-                precision={3}
-              />
-              <span
-                className="rr-swatch"
-                style={{ background: colorCss(color) }}
-                data-testid="inspector-mesh-swatch"
-                aria-hidden
-              />
-            </div>
-          );
-        },
-      },
-    ],
+    rows: [enabledRow('mesh'), ...MESH_MATERIAL_ROWS],
   });
   // T414: the deferred lighting reads light entities (kind, sRGB colour, intensity)
   registerComponentSection(appSections, {
