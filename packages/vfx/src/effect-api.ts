@@ -15,6 +15,7 @@ import {
   type ParamDef,
   type VfxStage,
 } from './blocks';
+import { VALUE_STAGES, valueBlock } from './blocks-value';
 import { generateLaneShaders } from './codegen';
 import type { CustomModules } from './custom-module';
 import { BUILTIN_EFFECTS } from './effects';
@@ -170,8 +171,12 @@ export type VfxBlocksInfo = {
   schema: { id: string; version: number };
   stages: readonly VfxStage[];
   attributes: string[];
-  /** G2b: the names a `{bind}` param value takes (also usable inside `{expr}`). */
+  /**
+   * G2b: the names a `{bind}` param value takes (also usable inside `{expr}`). VX1: `local.<name>`
+   * is one too, see the constraint `params.local`.
+   */
   binds: { name: string; doc: string }[];
+  /** One entry per module, except `Value` (VX1): one per stage it can be in. */
   modules: VfxModuleInfo[];
   limits: { paramSlots: number; maxCapacity: number };
   /** Machine-readable stack rules (`rule` is a stable key; `text` says it in words). */
@@ -224,7 +229,9 @@ export function vfxBlocksInfo(blocks: ReadonlyMap<string, BlockDef> = BLOCKS): V
     stages: VFX_STAGES,
     attributes: PARTICLE_MEMBERS.map((m) => `particle.${m}`),
     binds: Object.entries(PARAM_BINDS).map(([name, b]) => ({ name, doc: b.doc })),
-    modules: [...blocks.values()].map(moduleInfo),
+    modules: [...blocks.values(), ...VALUE_STAGES.map((s) => valueBlock('<id>', s))].map(
+      moduleInfo,
+    ),
     limits: { paramSlots: VFX_PARAM_SLOTS, maxCapacity: VFX_MAX_CAPACITY },
     constraints: [
       { rule: 'emitter.count', text: 'emitter: exactly one module' },
@@ -236,13 +243,16 @@ export function vfxBlocksInfo(blocks: ReadonlyMap<string, BlockDef> = BLOCKS): V
       { rule: 'update.kills', text: `update: exactly one kills module (${kills.join(' | ')})` },
       {
         rule: 'local.writtenBefore',
-        text: 'a module that reads local.<name> needs an earlier module of the same stage that writes it (same type), unless the input is optional',
+        text: 'a module that reads local.<name> needs an earlier enabled module of the same stage that writes it (same type), unless the input is optional; the last writer wins',
       },
       {
         rule: 'module.idUnique',
         text: 'module ids are unique in the effect ([A-Za-z][A-Za-z0-9_]{0,31})',
       },
-      { rule: 'module.stage', text: 'a module sits in the stage its catalogue entry names' },
+      {
+        rule: 'module.stage',
+        text: 'a module sits in the stage its catalogue entry names (Value has two entries: initialize and update)',
+      },
       {
         rule: 'module.enabled',
         text: 'a module may have "enabled": false (default true): it emits no call but keeps its param validation, slots and live params; local.<name> writers, the kills module and the trails rules (AllocStrip / EmitTrailEvents) count enabled modules only; the emitter, render and first initialize module cannot be disabled',
@@ -258,7 +268,19 @@ export function vfxBlocksInfo(blocks: ReadonlyMap<string, BlockDef> = BLOCKS): V
       },
       {
         rule: 'params.binding',
-        text: 'a float / int param of an initialize / update module may be {"bind": <name of binds>} or {"expr": "<GLSL float expression over particle.<member>, the particle.* binds, time, deltaTime>"}; errors name <stage>.<module>.<param>:<column>',
+        text: 'a float / int param of an initialize / update module may be {"bind": <name of binds>} or {"expr": "<GLSL float expression over particle.<member>, the particle.* binds, local.<name>, time, deltaTime>"}; errors name <stage>.<module>.<param>:<column>',
+      },
+      {
+        rule: 'params.local',
+        text: '{"expr"} and {"bind"} can read local.<name> when an earlier enabled module of the same stage writes it (the last writer wins): a Value module (local.<its id>), a module whose outputs list it, a custom module that writes it. {"bind": "local.<name>"} needs a float; {"expr"} takes a vecN by component (local.uv.x) and a bool as a condition (local.person ? 1.0 : 0.0). Locals do not go from initialize to update (store them in particle.user). Without such a writer it is an error, except in a disabled module',
+      },
+      {
+        rule: 'value.module',
+        text: 'Value (initialize / update) writes its float param "value" to local.<its own id>. A number is a live param vfx.<entity>.<id>.value (changing it compiles nothing), usable inside expressions, e.g. {"id": "gain", "module": "Value", "range": [0, 4], "params": {"value": 1}} then {"id": "fade", "module": "Value", "params": {"value": {"expr": "local.gain * (1.0 - particle.age01)"}}} then "strength": {"expr": "2.0 * local.fade"}',
+      },
+      {
+        rule: 'value.range',
+        text: '"range": [min, max] (min < max) on a Value entry, beside "params", is the range of its number: values outside are refused, and MIDI can drive it; without it the param has no range and is no MIDI target. It does not clamp an expression. No other module takes "range"',
       },
       { rule: 'id.fileName', text: 'id equals the file name: vfx/<id>.vfx.json' },
     ],
