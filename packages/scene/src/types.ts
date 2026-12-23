@@ -77,7 +77,7 @@ export interface Transform {
 // V604: every component's data may carry `enabled` (absent = on; decision 0024 Open 3), and a type
 // with kinds carries its `kind`.
 
-/** `mesh` (kind `cube`; more primitives later). Off = not drawn. */
+/** `mesh` (kind `cube` / `sphere` / `plane`, inside the unit cube). Off = not drawn. */
 export interface MeshData {
   kind?: string;
   enabled?: boolean;
