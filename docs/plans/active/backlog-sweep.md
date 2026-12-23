@@ -18,7 +18,7 @@
 | W1 | UI: 18 px で窮屈な所（ヘッダーのタブ名の切れ、Inspector の行間、dock タブ 26 px / ヘッダー 40 px） | dg6-vernia-kit.md の後回し | 未着手（見た目の判断があるので案を見せてから） |
 | W2 | F2: 独自 easing の編集（EE） | f2-w2-draft.md（r2、回答済み） | 済み: EE1〜EE4、最終レビュー、EER（b0c1fe8b） |
 | W2 | F2: clip のループ / 速度（LS） | f2-w2-draft.md（r2、回答済み） | 済み: LS1〜LS3、最終レビュー、LSR（274177a7） |
-| W2 | UI: vernia-ui 0.4.0 の部品（Tooltip / Popover / Select / Menu）への置き換え | vernia-ui 0.4.0 の公開待ち | 未確認 |
+| W2 | UI: vernia-ui の Tooltip / Popover / Select / Menu への置き換え | それらの部品の公開待ち（2026-12-23 に公開された 0.4.0 は NumberField の `track` / `scale: 'log'` / `defaultValue` だけで、この部品は入っていない。0.4.0 への更新は済み） | 未確認 |
 | W3 | F1 slice D（spawn / destroy / prefab） | f1-scripts.md | F1 の試用後にやるか決める（ユーザー） |
 | W3 | F3 Render graph view | f3-render-graph-view.md（r2、回答済み） | 済み: F3-1〜F3-7、最終レビュー、F3R、UIF1（ボードの #8 / #9）。compute の計測コストの再計測は tech-debt |
 | W3 | F5 iPhone からの操作（拡張の付け外しと一緒に設計） | f5-iphone-control.md | 2026-12-22: F5-1〜F5-9a、最終レビューの修正 F5-R1 済み。残り: F5-0 / F5-9b（実機、ユーザー） |
