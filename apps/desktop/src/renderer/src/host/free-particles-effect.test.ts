@@ -9,6 +9,8 @@ import {
   FREE_PARTICLES_VFX,
   addLaneVfxLayer,
   createVfxLayer,
+  generateLaneShaders,
+  resolveEffect,
   type EffectDef,
 } from '@render-riff/vfx';
 import {
@@ -38,7 +40,7 @@ describe('FX-FP free-particles effect -> Engine lane', () => {
   it('applies the running acceleration text on the new definition', async () => {
     const fe = createFreeEffect();
     const seen: [string, EffectDef][] = [];
-    const r = await rebuildFreeEffect(fe, edited, {
+    const r = await rebuildFreeEffect(fe, edited, new Map(), {
       text: () => 'vec3 acceleration(vec3 p, vec3 v, float t) { return -p; }',
       apply: async (text): Promise<FreeApplyOutcome> => {
         seen.push([text, fe.def]);
@@ -53,7 +55,7 @@ describe('FX-FP free-particles effect -> Engine lane', () => {
   it('nothing applied yet: the built-in default acceleration', async () => {
     const fe = createFreeEffect();
     let got = '';
-    await rebuildFreeEffect(fe, edited, {
+    await rebuildFreeEffect(fe, edited, new Map(), {
       text: () => null,
       apply: async (text) => {
         got = text;
@@ -65,7 +67,7 @@ describe('FX-FP free-particles effect -> Engine lane', () => {
 
   it('a failed build answers failed with the messages and keeps the previous definition', async () => {
     const fe = createFreeEffect();
-    const r = await rebuildFreeEffect(fe, edited, {
+    const r = await rebuildFreeEffect(fe, edited, new Map(), {
       text: () => 'x',
       apply: async () => ({
         revision: 2,
@@ -77,7 +79,7 @@ describe('FX-FP free-particles effect -> Engine lane', () => {
       { lane: 'free-particles', revision: 2, status: 'failed', errors: ['post: 3:1 nope'] },
     ]);
     expect(fe.def).toBe(FREE_PARTICLES_VFX);
-    const thrown = await rebuildFreeEffect(fe, edited, {
+    const thrown = await rebuildFreeEffect(fe, edited, new Map(), {
       text: () => 'x',
       apply: async () => {
         throw new Error('boom');
@@ -85,6 +87,26 @@ describe('FX-FP free-particles effect -> Engine lane', () => {
     });
     expect(thrown[0]!.status).toBe('failed');
     expect(fe.def).toBe(FREE_PARTICLES_VFX);
+  });
+
+  it('VX1c: a WebGPU error inside a module file names the file and the line', async () => {
+    const fe = createFreeEffect();
+    const run = freeLaneRun();
+    const kernel = generateLaneShaders(resolveEffect(run.def, run.modules)).post;
+    const line = kernel.split('\n').findIndex((l) => l.includes('fn vm_acceleration_acceleration'));
+    expect(line).toBeGreaterThan(0);
+    const wgsl = { text: kernel, position: { line: line + 1, column: 1 } };
+    const r = await rebuildFreeEffect(fe, edited, run.modules, {
+      text: () => null,
+      apply: async () => ({
+        revision: 2,
+        status: 'gpu-failed',
+        diagnostics: [{ message: 'nope', wgsl }],
+      }),
+    });
+    expect(r[0]).toMatchObject({
+      errors: [expect.stringMatching(/^freeParticlesAcceleration\.glsl:\d+: nope$/)],
+    });
   });
 
   it('the page rebuilder: no Engine apply = no lane, nothing rebuilt', async () => {

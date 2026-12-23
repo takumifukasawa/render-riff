@@ -2,7 +2,7 @@
 // G2c: the stage-1 acceleration apply on the freeParticles lane, with the real WASM compiler.
 import { describe, expect, it } from 'vitest';
 import { loadShaderCompiler } from '@render-riff/shader-compiler-wasm';
-import { accelerationModuleSource } from '@render-riff/vfx';
+import { FREE_PARTICLES_VFX, accelerationModuleSource } from '@render-riff/vfx';
 import { backmapWebGpuMessage } from '../live/wgsl-backmap';
 import { substituteWgsl } from '../live/wgsl-substitution';
 import { FREE_FRAGMENT_ID, freeKernelCompile } from './free-particles-apply';
@@ -72,5 +72,19 @@ describe('freeKernelCompile (G2c)', () => {
     expect(r.result.diagnostics.every((d) => d.location?.fragmentId !== FREE_FRAGMENT_ID)).toBe(
       true,
     );
+  });
+
+  it('VX1c: an effect without the acceleration entry builds; nothing maps into the text', () => {
+    const def = {
+      ...FREE_PARTICLES_VFX,
+      update: [{ id: 'push', module: 'Accelerate', params: { accelX: 1 } }],
+    };
+    const r = freeKernelCompile(
+      BASE,
+      sc.compileVfxModule('acceleration', accelerationModuleSource(BASE)),
+      def,
+    );
+    expect(r.effect?.update.map((m) => m.id)).toEqual(['push']);
+    expect(r.result).toMatchObject({ ok: true, map: [], diagnostics: [] });
   });
 });

@@ -28,6 +28,7 @@
 // 7. MD1: the same export from the File menu (folder from the e2e hook, the confirm step clicked).
 // 8. FU4 (second test): two free-particles entities on an edited vfx/freeParticles.vfx.json. VX1b:
 //    then a copy of it with a `Value` that an expression reads, for two numbers of the value.
+//    VX1c: the effect itself has the same `Value` and expression then, and a second module file.
 import { execFileSync } from 'node:child_process';
 import {
   copyFileSync,
@@ -39,6 +40,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { homedir, tmpdir, userInfo } from 'node:os';
@@ -480,6 +482,15 @@ const HIGHER = `vec3 acceleration(vec3 position, vec3 velocity, float time) {
 }
 `;
 
+/** VX1c: a module file that changes nothing to see. */
+const STILL = `/* rr-module
+{"doc": "e2e: x stays.", "reads": ["particle.velocity"], "writes": ["particle.velocity"], "params": {}}
+*/
+void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime) {
+    particle.velocity.x *= 1.0;
+}
+`;
+
 type Cloud = { left: number; right: number; y: number };
 /** Pixels that are clearly green / clearly red: count per half, mean height (0 = top, 1 = bottom). */
 async function cloudsOf(decoder: Page, png: Buffer): Promise<{ green: Cloud; red: Cloud }> {
@@ -658,11 +669,19 @@ test('FU4: two free-particles entities on an edited effect play as two clouds in
       value: { id: 'lift', module: 'Value', range: [-10, 10], params: { value } },
     });
     const fall = { id: 'fall', module: 'Accelerate', params: { accelY: { expr: 'local.lift' } } };
-    const vfx = async (ops: object[]) => {
-      const r = await client.result<VfxApplyApiResult>('vfx.apply', { name: FALL, ops });
-      expect(r.errors).toEqual([]);
+    // VX1c: the green cloud's effect, `freeParticles` itself, gets the same (and a module file)
+    writeFileSync(join(app.hook.sketchRoot, 'vfx', 'still.glsl'), STILL);
+    const still = { op: 'insert', path: ['update'], value: { id: 'still', module: 'still.glsl' } };
+    const vfx = async (ops: object[], own: object[] = []) => {
+      for (const [name, all] of [
+        [FALL, ops],
+        ['freeParticles', [...ops, ...own]],
+      ] as const) {
+        const r = await client.result<VfxApplyApiResult>('vfx.apply', { name, ops: all });
+        expect(r.errors).toEqual([]);
+      }
     };
-    await vfx([lift(4), { op: 'insert', path: ['update'], value: fall }]);
+    await vfx([lift(4), { op: 'insert', path: ['update'], value: fall }], [still]);
     const spot = [0, 1, 2].map((k) => cam[12 + k]! - 3 * cam[8 + k]! + 0.7 * cam[k]!);
     await client.result('scene.apply', {
       ops: [
@@ -678,9 +697,12 @@ test('FU4: two free-particles entities on an edited effect play as two clouds in
       label: 'a value',
     });
     const up = await exportAndLook('value-up');
+    expect(existsSync(join(work, 'value-up', 'vfx/still.glsl'))).toBe(true);
+    expect(existsSync(join(work, 'value-up', 'vfx/freeParticlesAcceleration.glsl'))).toBe(false);
     await vfx([{ op: 'set', path: ['update', 'lift', 'params', 'value'], value: -4 }]);
     const down = await exportAndLook('value-down');
     expect(down.red.y).toBeGreaterThan(up.red.y + 0.05);
+    expect(down.green.y).toBeGreaterThan(up.green.y + 0.05);
   } finally {
     await browser.close();
     client.socket.destroy();

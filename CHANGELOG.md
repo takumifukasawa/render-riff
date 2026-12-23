@@ -6,6 +6,7 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Changed
 
+- VFX effect `freeParticles` (VX1c): `{expr}` params, a `Value` they read and further module files (`vfx/<name>.glsl`) build in the effect itself, in Stage 1, in every Stage 3 entity and in the web player export; before, such an edit was written and its rebuild failed (only a copy of the effect worked). An effect edit and an Apply of `acceleration()` made at the same time both take effect.
 - API `params.set` (AP1): `panic.mode` and `play.standalone` are refused with `disabled`, like the commands that change the live output (decision 0021 G); before, an API / MCP client could black out the output through them. MIDI and the iPhone remote are unchanged.
 - project.json (MD1): saving the Editor look, switching a module (`modules.set` too) and renaming a function's file keep the keys this build does not know, at the top level, in `project` and in `settings`; before, those outside `settings` were dropped.
 - Web player export (MD1): File > Export Web Player... stops with "the project changed during the export" when the shader table moved between the confirm step and the write, as `export.run` does.
