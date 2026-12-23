@@ -410,8 +410,16 @@ describe('VX3b2: edits made when they are sent; refusals', () => {
     const step = { revision: 1, lanes: [], warnings: [], opCount: 1 };
     await answer({ ok: false, error: { code: 'invalid', message: 'no' } });
     expect(s.state.refused).toBe('apply');
-    await answer({ ok: true, result: { ...step, status: 'failed', errors: ['kernel'] } });
+    await answer({
+      ok: true,
+      result: { ...step, status: 'failed', stage: 'build', errors: ['kernel'] },
+    });
     expect(s.state).toMatchObject({ refused: null, errors: ['kernel'] });
+    await answer({
+      ok: true,
+      result: { ...step, status: 'failed', stage: 'validate', errors: ['a', 'b'] },
+    });
+    expect(s.state).toMatchObject({ refused: 'apply', errors: ['a', 'b'] });
     await answer({ ok: false, error: { code: 'invalid', message: 'no' } });
     await answer({ ok: true, result: { ...step, status: 'applied', errors: [] } });
     expect(s.state).toMatchObject({ refused: null, notice: null });

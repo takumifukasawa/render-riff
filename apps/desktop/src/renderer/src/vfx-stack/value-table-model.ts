@@ -124,7 +124,7 @@ export type ValueTableStatus = {
 const firstClause = (message: string): string => message.split(/: |; /, 1)[0]!;
 
 const rowsText = (t: VfxSampleResult): string =>
-  `Step ${t.frame ?? '—'}, ${t.alive ?? '—'} of ${t.capacity} alive, every ${t.stride ?? '—'}. slot`;
+  `Step ${t.frame ?? '—'}, ${t.alive ?? '—'} / ${t.capacity} alive, 1 in ${t.stride ?? '—'} shown`;
 
 /** The table's one line. `target` = the selected entity now; `users` = how many run the effect. */
 export function valueTableStatus(

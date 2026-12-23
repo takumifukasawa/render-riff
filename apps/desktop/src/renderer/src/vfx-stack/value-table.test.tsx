@@ -285,7 +285,7 @@ describe('texts', () => {
     expect(await after(noRows({ status: 'preparing' }))).toMatch(/Preparing/);
     expect(await after(noRows({ status: 'waiting' }))).toMatch(/Waiting/);
     expect(await after(noRows({ status: 'waiting', running: false }))).toMatch(/Throttle is 0/);
-    expect(await after(sample())).toBe('Step 120, 640 of 1000 alive, every 20. slot');
+    expect(await after(sample())).toBe('Step 120, 640 / 1000 alive, 1 in 20 shown');
     expect(await after(sample({ running: false }))).toMatch(/Not running/);
     expect(await after(noRows({ status: 'unsupported', reason: 'why' }))).toMatch(/read: why/);
     expect(await after(noRows({ status: 'failed', running: false, reason: 'why' }))).toMatch(

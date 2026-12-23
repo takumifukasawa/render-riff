@@ -32,7 +32,7 @@ const row = (i: number): VfxSampleRow => ({
   slot: i * 128,
   state: i === 2 ? 'dead' : i === 4 ? 'empty' : 'alive',
   born: i,
-  position: [0.125 * i, -1.5 + i, 12.25],
+  position: [0.125 * i, i === 3 ? 'NaN' : -1.5 + i, 12.25],
   velocity: [0.00004 * i, 1234.5, -0.25],
   age: 0.25 * i,
   lifetime: 4,

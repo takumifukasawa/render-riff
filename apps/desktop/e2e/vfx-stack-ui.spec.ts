@@ -404,6 +404,8 @@ test('VX1b: a named Value drives an expression and a bind from the panel; its re
     await panel.getByTestId('vfx-table-open').click();
     const tableBox = async () => (await panel.getByTestId('vfx-table').boundingBox())!;
     const box0 = await tableBox();
+    const reselectAt = async () => (await panel.getByTestId('vfx-table-reselect').boundingBox())!.x;
+    const reselect0 = await reselectAt();
     await expect(tableRows.first()).toBeVisible({ timeout: 20_000 });
     expect(await probe()).toBe(true);
     const gain = Number(inFile('gain')!.params!['value']).toFixed(3);
@@ -422,6 +424,7 @@ test('VX1b: a named Value drives an expression and a bind from the panel; its re
     // Freeze: the output hears nothing more, so it closes the probe; the rows stay
     await panel.getByTestId('vfx-table-freeze').click();
     await expect(tableStatus).toContainText('Frozen');
+    expect(await reselectAt()).toBe(reselect0);
     const frozen = await panel.getByTestId('vfx-table-scroll').innerText();
     await expect.poll(probe, { timeout: 20_000 }).toBe(false);
     expect(await panel.getByTestId('vfx-table-scroll').innerText()).toBe(frozen);

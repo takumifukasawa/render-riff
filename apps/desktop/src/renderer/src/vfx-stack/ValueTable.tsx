@@ -107,15 +107,17 @@ export function ValueTable({ t, target, effect, users }: ValueTableProps) {
               >
                 Freeze
               </Toggle>
-              <Button
-                className="rr-vfx-table-reselect"
-                data-testid="vfx-table-reselect"
-                tip="Spread the rows over the particles alive now"
-                disabled={!table || st.frozen || !st.linked}
-                onClick={() => reselectValueTable(t)}
-              >
-                Reselect
-              </Button>
+              {/* a box of its own: a disabled button is wrapped by its tooltip */}
+              <span className="rr-vfx-table-reselect">
+                <Button
+                  data-testid="vfx-table-reselect"
+                  tip="Spread the rows over the particles alive now"
+                  disabled={!table || st.frozen || !st.linked}
+                  onClick={() => reselectValueTable(t)}
+                >
+                  Reselect
+                </Button>
+              </span>
             </div>
             <div
               className="rr-vfx-table-status"

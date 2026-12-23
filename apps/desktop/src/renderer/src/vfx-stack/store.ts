@@ -545,9 +545,10 @@ async function runJob(s: VfxStackStore, job: Job): Promise<boolean> {
     setState(s, {
       notice: result.errors[0] ?? `${job.kind} failed`,
       errors: result.errors,
-      refused: null,
+      // `build`: the file holds the edit; `validate`: nothing was applied
+      refused: result.stage === 'validate' ? job.kind : null,
     });
-    // the file holds the edit: the next job is made for it
+    // the next job is made for what the file holds now
     await refreshVfxStack(s);
     return false;
   }
