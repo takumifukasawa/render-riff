@@ -19,6 +19,9 @@ import {
   createMeshInstances,
   meshInstanceBounds,
   MESH_INSTANCE_FLOATS,
+  MESH_MATERIAL_BYTES,
+  MESH_MATERIAL_FLOATS,
+  packMeshInstances,
   syncMeshInstances,
   type MeshSceneSource,
 } from './mesh-instances';
@@ -38,7 +41,7 @@ import {
   withRole,
 } from '@render-riff/scene/src/test-builders';
 
-vi.stubGlobal('GPUBufferUsage', { VERTEX: 32, COPY_DST: 8, UNIFORM: 64 });
+vi.stubGlobal('GPUBufferUsage', { VERTEX: 32, COPY_DST: 8, UNIFORM: 64, STORAGE: 128 });
 
 const cube = (
   id: string,
@@ -178,6 +181,81 @@ describe('mesh instances (SC02)', () => {
     expect(syncMeshInstances(m, null)).toBe(true);
     expect(m.count).toBe(0);
     expect(syncMeshInstances(m, null)).toBe(false);
+  });
+});
+
+describe('material records (M1b)', () => {
+  const values = (id: string, data: Record<string, unknown>, kind = 'cube'): Entity =>
+    withRole(cube(id), roleSpec('mesh', kind, data));
+  const record = (m: ReturnType<typeof createMeshInstances>, i: number) =>
+    Array.from(m.materials.subarray(i * MESH_MATERIAL_FLOATS, (i + 1) * MESH_MATERIAL_FLOATS));
+
+  it('112 B per instance: colour, emissive, roughness / metallic, 16 user floats; the vertex colour is the same', () => {
+    expect(MESH_MATERIAL_BYTES).toBe(112);
+    const m = createMeshInstances(1);
+    syncMeshInstances(
+      m,
+      mirror(
+        scene(
+          values('s', { params: { roughness: 0.25, metallic: 1, emissive: [4, 0, 2] } }, 'sphere'),
+          values('c', { color: [1, 0, 0] }),
+        ),
+      ),
+    );
+    const grey = Math.fround(srgbToLinear(0.8));
+    const user = new Array<number>(16).fill(0);
+    // sorted by shape: the records follow the instances
+    expect(record(m, 0)).toEqual([1, 0, 0, 1, 0, 0, 0, 0, 0.5, 0, 0, 0, ...user]);
+    expect(record(m, 1)).toEqual([grey, grey, grey, 1, 4, 0, 2, 0, 0.25, 1, 0, 0, ...user]);
+    for (const i of [0, 1])
+      expect(Array.from(m.data.subarray(i * 20 + 16, i * 20 + 20))).toEqual(
+        record(m, i).slice(0, 4),
+      );
+    // the slot's next owner starts from its own values
+    syncMeshInstances(m, mirror(scene(cube('x'), values('y', {})), emptyScene(), 2));
+    expect(record(m, 1)).toEqual([grey, grey, grey, 1, 0, 0, 0, 0, 0.5, 0, 0, 0, ...user]);
+  });
+
+  it('a value that does not fit is skipped with one warning; again only after it fitted', () => {
+    const warn = vi.fn();
+    const m = createMeshInstances(4, { warn });
+    let rev = 0;
+    const show = (params: Record<string, unknown>) =>
+      syncMeshInstances(m, mirror(scene(values('a', { params })), emptyScene(), ++rev));
+    show({ roughness: 3, metallic: 1 });
+    show({ roughness: 4, metallic: 1 });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toMatch(/entity a: .*roughness = 3 .*\[0, 1\]/);
+    expect(record(m, 0).slice(8, 10)).toEqual([0.5, 1]);
+    show({ roughness: 4, glow: 1 });
+    expect(warn).toHaveBeenCalledTimes(2);
+    show({ roughness: 1 });
+    show({ roughness: 4 });
+    expect(warn).toHaveBeenCalledTimes(3);
+  });
+
+  it('cost of repacking 1000 meshes with changing values (logged, no limit)', () => {
+    const many = Array.from({ length: 1000 }, (_, i) =>
+      values(`m${i}`, { color: [1, 0.5, 0], params: { roughness: 0, emissive: [0, 0, 0] } }),
+    );
+    const m = createMeshInstances(1024);
+    const src = mirror(scene(...many));
+    const ms: number[] = [];
+    for (let f = 0; f < 200; f++) {
+      for (const e of many) {
+        const p = e.components[0]!.data['params'] as Record<string, unknown>;
+        p['roughness'] = (f % 100) / 100;
+      }
+      const t = performance.now();
+      packMeshInstances(m, src);
+      ms.push(performance.now() - t);
+    }
+    expect(m.count).toBe(1000);
+    expect(record(m, 999)[8]).toBeCloseTo(0.99);
+    ms.sort((a, b) => a - b);
+    console.log(
+      `[m1b] repack 1000 meshes: median ${ms[100]!.toFixed(3)} ms, p95 ${ms[190]!.toFixed(3)} ms`,
+    );
   });
 });
 
@@ -328,6 +406,7 @@ describe('mesh pass on a fake device (SC02)', () => {
     }
     const instWrites = () => f.writes.filter((w) => w === 'scene meshes: instances').length;
     expect(instWrites()).toBe(1);
+    expect(f.writes.filter((w) => w === 'scene meshes: materials')).toHaveLength(1);
     expect(f.draws).toEqual([2, 2, 2, 2, 2]);
     expect(statsMeshPass(pass)).toEqual({
       count: 2,

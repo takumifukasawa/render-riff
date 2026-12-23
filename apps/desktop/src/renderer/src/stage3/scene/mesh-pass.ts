@@ -12,15 +12,21 @@
  * Instances (mesh-instances.ts): world matrix + linear colour, repacked only when the mirror's
  * revision changes and uploaded only then; the GPU buffer is reused and grows by doubling.
  *
- * Material: the built-in fragment (`MESH_FRAGMENT_WGSL`) writes the mesh colour as albedo,
- * roughness 0.5, metallic 0, no emissive. The `surface()` live-coding slot (T414, template
+ * Material (M1b): one 112 B `MeshMaterial` record per instance (colour, emissive, roughness /
+ * metallic, 16 user floats; mesh-instances.ts packs it) in a read-only storage buffer, group 2
+ * binding 0. The vertex stage hands the instance index on as `flat u32` (location 6), the built-in
+ * fragment (`MESH_FRAGMENT_WGSL`) reads its record. This is the contract of the shader-compiler's
+ * `fragmentMaterial` template (material.rs) too. The `surface()` live-coding slot (T414, template
  * `fragmentSurface`, decision 0011 #8) replaces only the fragment stage: its pipeline is built by
  * `buildSurfacePipeline` (same vertex module, layout and targets) through the user-fragment
  * revision protocol and handed in as `surface()`; it is used unless `bypassUser()` (panic
- * bypass skips user code: the built-in material draws). Velocity = camera motion only
+ * bypass skips user code: the built-in material draws, with the entity's values). That template
+ * does not read the record: only the colour (`vColor`) reaches it, roughness / metallic / emissive
+ * start from its defaults (it goes away in M2c). Velocity = camera motion only
  * (`prevViewProj`; per-instance previous matrices are not kept yet).
  * Bindings: group 0 = the Camera block (vertex + fragment), group 1 = the fragment `Frame`
- * uniform (render-graph `fragment-contract.ts`, `FRAGMENT_FRAME_BYTES` = 192 B: resolution, time, dt, ...).
+ * uniform (render-graph `fragment-contract.ts`, `FRAGMENT_FRAME_BYTES` = 192 B: resolution, time, dt, ...),
+ * group 2 = the material records (fragment).
  * T415 shadow caster: `drawShadow` draws the same instances depth-only (the vertex stage, no
  * fragment) into the shadow map with the light's Camera block (bind group cached per buffer).
  * Plain data + functions.
@@ -42,13 +48,12 @@ import {
   FRAGMENT_ENTRY,
   FRAGMENT_FRAME_BYTES,
   FRAME_FLOAT_COUNT,
-  SURFACE_DEFAULT_METALLIC,
-  SURFACE_DEFAULT_ROUGHNESS,
   writeFrameUniform,
 } from '@render-riff/render-graph/standard';
 import {
   createMeshInstances,
   MESH_INSTANCE_BYTES,
+  MESH_MATERIAL_BYTES,
   syncMeshInstances,
   type MeshInstances,
   type MeshSceneSource,
@@ -65,7 +70,8 @@ export const MESH_DEPTH_FORMAT: GPUTextureFormat = 'depth32float';
  * buffer's uv is not bound yet); (2..5)
  * model matrix columns, (6) linear colour (per instance). Outputs = the `surface` template's
  * varyings (crates/shader-compiler `surface_prelude`): 0 world position, 1 world normal,
- * 2 colour, 3 object position, 4 clip position, 5 clip position with the previous viewProj.
+ * 2 colour, 3 object position, 4 clip position, 5 clip position with the previous viewProj,
+ * 6 (flat) the instance index = the instance's material record.
  */
 export const MESH_VERTEX_WGSL = /* wgsl */ `
 ${CAMERA_WGSL}
@@ -79,12 +85,14 @@ struct Out {
   @location(3) object: vec3f,
   @location(4) clip: vec4f,
   @location(5) prevClip: vec4f,
+  @location(6) @interpolate(flat) instance: u32,
 };
 
 @vertex fn vs(
   @location(0) p: vec3f, @location(1) n: vec3f,
   @location(2) m0: vec4f, @location(3) m1: vec4f, @location(4) m2: vec4f, @location(5) m3: vec4f,
   @location(6) color: vec4f,
+  @builtin(instance_index) instance: u32,
 ) -> Out {
   let model = mat4x4f(m0, m1, m2, m3);
   let world = model * vec4f(p, 1.0);
@@ -94,28 +102,41 @@ struct Out {
   o.prevClip = cam.prevViewProj * world;
   o.world = world.xyz;
   o.object = p;
-  // inverse transpose of the 3x3 part, up to 1 / det (only the direction matters)
+  // det x the inverse transpose of the 3x3 part (only the direction matters). A mirrored mesh
+  // (det < 0) gets the inward normal here on purpose: its winding is flipped too, so its outside is
+  // back-facing and every fragment (built-in and templates) negates the normal once.
   let c0 = m0.xyz;
   let c1 = m1.xyz;
   let c2 = m2.xyz;
-  let det = dot(c0, cross(c1, c2));
-  o.n = mat3x3f(cross(c1, c2), cross(c2, c0), cross(c0, c1)) * n * select(1.0, -1.0, det < 0.0);
+  o.n = mat3x3f(cross(c1, c2), cross(c2, c0), cross(c0, c1)) * n;
   o.color = color.rgb;
+  o.instance = instance; // counts from the draw's firstInstance
   return o;
 }
 `;
 
-/** The built-in material (what the default `surface()` text compiles to; e2e compares them). */
+/**
+ * The built-in material: the instance's record as it is. With the default values it equals what the
+ * default `surface()` text compiles to (e2e compares them).
+ */
 export const MESH_FRAGMENT_WGSL = /* wgsl */ `
 ${GBUFFER_WGSL}
+struct MeshMaterial {
+  color: vec4f,    // linear, w = 1
+  emissive: vec4f, // linear, w = 0
+  rm: vec4f,       // x = roughness, y = metallic
+  user: array<vec4f, 4>,
+};
+@group(2) @binding(0) var<storage, read> materials: array<MeshMaterial>;
 @fragment fn ${FRAGMENT_ENTRY}(
   @location(0) world: vec3f, @location(1) n: vec3f, @location(2) color: vec3f,
   @location(3) object: vec3f, @location(4) clip: vec4f, @location(5) prevClip: vec4f,
+  @location(6) @interpolate(flat) instance: u32,
   @builtin(front_facing) front: bool,
 ) -> GBufferOut {
   let nn = normalize(select(-n, n, front));
-  return gbufferLit(color, nn, ${SURFACE_DEFAULT_ROUGHNESS.toFixed(1)}, ${SURFACE_DEFAULT_METALLIC.toFixed(1)},
-    vec3f(0.0), gbufferVelocity(clip, prevClip));
+  let m = materials[instance];
+  return gbufferLit(m.color.rgb, nn, m.rm.x, m.rm.y, m.emissive.rgb, gbufferVelocity(clip, prevClip));
 }
 `;
 
@@ -125,6 +146,7 @@ const FRAGMENT = 2;
 interface MeshShared {
   camLayout: GPUBindGroupLayout;
   frameLayout: GPUBindGroupLayout;
+  materialLayout: GPUBindGroupLayout;
   layout: GPUPipelineLayout;
   vertex: GPUShaderModule;
 }
@@ -143,12 +165,17 @@ export function meshShared(device: GPUDevice): MeshShared {
     label: 'scene meshes: frame',
     entries: [{ binding: 0, visibility: FRAGMENT, buffer: { type: 'uniform' } }],
   });
+  const materialLayout = device.createBindGroupLayout({
+    label: 'scene meshes: materials',
+    entries: [{ binding: 0, visibility: FRAGMENT, buffer: { type: 'read-only-storage' } }],
+  });
   s = {
     camLayout,
     frameLayout,
+    materialLayout,
     layout: device.createPipelineLayout({
       label: 'scene meshes',
-      bindGroupLayouts: [camLayout, frameLayout],
+      bindGroupLayouts: [camLayout, frameLayout, materialLayout],
     }),
     vertex: device.createShaderModule({ label: 'scene meshes vs', code: MESH_VERTEX_WGSL }),
   };
@@ -238,10 +265,13 @@ export type MeshPass = Pass & {
   pipeline: GPURenderPipeline | null;
   verts: GPUBuffer | null;
   inst: GPUBuffer | null;
+  /** The material records, one per instance, and their bind group (replaced with the buffer). */
+  materials: GPUBuffer | null;
+  materialBind: GPUBindGroup | null;
   frameBuf: GPUBuffer | null;
   frameBind: GPUBindGroup | null;
   readonly frameData: Float32Array<ArrayBuffer>;
-  /** Instances the GPU buffer holds. */
+  /** Instances the GPU buffers hold. */
   capacity: number;
   /** `instances.version` last uploaded (-1: nothing). */
   uploaded: number;
@@ -270,6 +300,8 @@ export function createMeshPass(o: MeshPassOptions): MeshPass {
     pipeline: null,
     verts: null,
     inst: null,
+    materials: null,
+    materialBind: null,
     frameBuf: null,
     frameBind: null,
     frameData: new Float32Array(FRAME_FLOAT_COUNT),
@@ -358,7 +390,7 @@ export function prepareMeshPass(self: MeshPass, ctx: FrameContext): void {
   uploadMeshPass(self, device);
 }
 
-/** Write the instances when they changed (grow the buffer by doubling when they do not fit). */
+/** Write the instances when they changed (grow the buffers by doubling when they do not fit). */
 function uploadMeshPass(self: MeshPass, device: GPUDevice): void {
   const m = self.instances;
   if (self.uploaded === m.version) return;
@@ -371,10 +403,28 @@ function uploadMeshPass(self: MeshPass, device: GPUDevice): void {
       size: cap * MESH_INSTANCE_BYTES,
       usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
     });
+    self.materials?.destroy();
+    self.materials = device.createBuffer({
+      label: 'scene meshes: materials',
+      size: cap * MESH_MATERIAL_BYTES,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+    });
+    self.materialBind = device.createBindGroup({
+      label: 'scene meshes: materials',
+      layout: meshShared(device).materialLayout,
+      entries: [{ binding: 0, resource: { buffer: self.materials } }],
+    });
     self.capacity = cap;
   }
   if (m.count > 0) {
     device.queue.writeBuffer(self.inst, 0, m.data, 0, m.count * (MESH_INSTANCE_BYTES / 4));
+    device.queue.writeBuffer(
+      self.materials!,
+      0,
+      m.materials,
+      0,
+      m.count * (MESH_MATERIAL_BYTES / 4),
+    );
     self.uploads++;
   }
   self.uploaded = m.version;
@@ -395,6 +445,7 @@ export function encodeMeshPass(
   rp.setPipeline(user ?? self.pipeline);
   rp.setBindGroup(0, self.bind);
   rp.setBindGroup(1, self.frameBind);
+  rp.setBindGroup(2, self.materialBind);
   rp.setVertexBuffer(0, self.verts);
   rp.setVertexBuffer(1, self.inst);
   drawMeshShapes(rp, self.instances.ranges, self.capacity);
@@ -442,6 +493,7 @@ export function drawShadowMeshPass(
   rp.setPipeline(self.shadowPipeline.pipeline);
   rp.setBindGroup(0, self.shadowBind.group);
   rp.setBindGroup(1, self.frameBind);
+  rp.setBindGroup(2, self.materialBind);
   rp.setVertexBuffer(0, self.verts);
   rp.setVertexBuffer(1, self.inst);
   drawMeshShapes(rp, self.instances.ranges, self.capacity);
@@ -452,9 +504,12 @@ export function drawShadowMeshPass(
 export function destroyMeshPass(self: MeshPass): void {
   self.verts?.destroy();
   self.inst?.destroy();
+  self.materials?.destroy();
   self.frameBuf?.destroy();
   self.verts = null;
   self.inst = null;
+  self.materials = null;
+  self.materialBind = null;
   self.frameBuf = null;
   self.frameBind = null;
   self.capacity = 0;
