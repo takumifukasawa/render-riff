@@ -1,0 +1,109 @@
+/**
+ * M1b (plan f4-materials.md D2): the material values of a mesh entity. The built-in material's four
+ * values are `color` (stored as `mesh.data.color`), `roughness`, `metallic` and `emissive` (stored
+ * in `mesh.data.params`). `resolveMeshMaterial` is the one place that decides what a mesh is drawn
+ * with: built-in default < the material's values (material files: M2b) < the entity's own values. The
+ * instance packer, the Inspector and the timeline read it.
+ *
+ * An entity value that does not fit (unknown name, wrong type, out of range) is skipped and
+ * reported, never removed from the scene. The scene's own check (`meshParamsProblem`) looks at the
+ * shape only: a material may declare more params, which this package does not know.
+ */
+import { finiteTuple, isId, isPlainObject } from './checks';
+import type { MeshData } from './types';
+
+type Rgb = [number, number, number];
+
+/** What a mesh is drawn with. */
+export type MeshMaterialValues = {
+  /** sRGB-authored 0..1 (as `MeshData.color`); renderers linearise it. */
+  color: Rgb;
+  /** 0..1. */
+  roughness: number;
+  /** 0..1. */
+  metallic: number;
+  /** Linear HDR colour (>= 0, may be above 1), added to the lit colour. */
+  emissive: Rgb;
+};
+
+/** Colour of a mesh that has none of its own (sRGB-authored, light grey). */
+export const DEFAULT_CUBE_COLOR: Rgb = [0.8, 0.8, 0.8];
+
+/** The built-in material (the same numbers as the `surface()` template's defaults). */
+export const BUILTIN_MESH_MATERIAL: Readonly<MeshMaterialValues> = {
+  color: DEFAULT_CUBE_COLOR,
+  roughness: 0.5,
+  metallic: 0,
+  emissive: [0, 0, 0],
+};
+
+/** The built-in values an entity overrides in `mesh.data.params`. */
+export type BuiltinMeshParam = 'roughness' | 'metallic' | 'emissive';
+
+/** An entity value the material does not take. `reason` never holds the value (it may animate). */
+export type DroppedMeshParam = { id: string; value: unknown; reason: string };
+
+const unitProblem = (v: unknown): string | null =>
+  typeof v !== 'number' || !Number.isFinite(v)
+    ? 'expected a number'
+    : v < 0 || v > 1
+      ? 'out of range [0, 1]'
+      : null;
+
+/** Why `value` is no value of the param `name`, or null. */
+export function meshParamProblem(name: string, value: unknown): string | null {
+  switch (name) {
+    case 'roughness':
+    case 'metallic':
+      return unitProblem(value);
+    case 'emissive':
+      if (!finiteTuple(value, 3)) return 'expected 3 numbers (linear r, g, b)';
+      return (value as number[]).some((x) => x < 0) ? 'out of range (each channel >= 0)' : null;
+    case 'color':
+      return "the colour is the mesh's own field `color`, not a param";
+    default:
+      return 'the material has no such param';
+  }
+}
+
+/**
+ * The values `data` (a `mesh` component's) is drawn with. `material` = its material's values (absent:
+ * the built-in ones). `dropped` collects the entity's values that do not fit. The result may
+ * share arrays with its inputs: read it, do not write it.
+ */
+export function resolveMeshMaterial(
+  data: Pick<MeshData, 'color' | 'params'>,
+  material?: Partial<MeshMaterialValues> | null,
+  dropped?: DroppedMeshParam[],
+): MeshMaterialValues {
+  const out: MeshMaterialValues = { ...BUILTIN_MESH_MATERIAL, ...material };
+  if (finiteTuple(data.color, 3)) out.color = data.color as Rgb;
+  const params: unknown = data.params;
+  if (!isPlainObject(params)) return out;
+  for (const id in params) {
+    const value = params[id];
+    const reason = meshParamProblem(id, value);
+    if (reason === null) (out as Record<string, unknown>)[id] = value;
+    else dropped?.push({ id, value, reason });
+  }
+  return out;
+}
+
+/** Why `d.params` of a `mesh` component is malformed (shape only), or null. */
+export function meshParamsProblem(d: Record<string, unknown>): string | null {
+  const params = d['params'];
+  if (params === undefined) return null;
+  if (!isPlainObject(params)) return 'params must be an object {"<param>": value}';
+  for (const [name, v] of Object.entries(params)) {
+    // a key becomes one segment of a dotted scene path
+    if (!isId(name) || name.includes('.'))
+      return `params: key ${JSON.stringify(name)} is not a param name`;
+    const ok =
+      typeof v === 'boolean' ||
+      Number.isFinite(v) ||
+      (Array.isArray(v) && v.length > 0 && v.every((x) => Number.isFinite(x)));
+    if (!ok)
+      return `params.${name} must be a finite number, an array of finite numbers or a boolean`;
+  }
+  return null;
+}

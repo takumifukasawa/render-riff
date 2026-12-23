@@ -30,6 +30,13 @@ export const ACTOR_ICON_SHAPES: Readonly<Record<string, readonly IconShape[]>> =
   empty: [{ path: 'M3 3h3M10 3h3M3 13h3M10 13h3M3 3v3M3 10v3M13 3v3M13 10v3' }],
   mesh: CUBE,
   cube: CUBE,
+  // M1b: a ball with its equator and a meridian; a flat square seen from above its edge
+  sphere: [
+    { circle: [8, 8, 5.5] },
+    { path: 'M2.5 8a5.5 2 0 0 0 11 0' },
+    { path: 'M8 2.5a2.5 5.5 0 0 0 0 11' },
+  ],
+  plane: [{ path: 'M5 5h9.5L11 11.5H1.5Z' }],
   sdf: [{ circle: [8, 8, 5.5] }, { path: 'M4.5 9.5c1.5 1 5.5 1 7 0' }],
   light: SUN,
   'light-directional': SUN,
