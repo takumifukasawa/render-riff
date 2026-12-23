@@ -99,22 +99,33 @@ export type VfxStackIo = {
   send: (cmd: EngineCommand) => boolean;
 };
 
+/** A field that shows `value` until its edit finished. */
+export type HeldParam = { key: string; value: StackParamValue };
+
 type Job = {
   kind: 'apply' | 'undo' | 'redo';
   name: string;
   edit?: StackEdit;
-  held?: { key: string; value: StackParamValue };
+  held: readonly HeldParam[];
   resolves: ((ok: boolean) => void)[];
 };
 
-type Drag = {
+/** One param of a drag. */
+type DragPart = {
   key: string;
-  stage: StackStage;
-  id: string;
   param: string;
   /** The file's value when the drag began. */
   from: number;
   value: number;
+};
+
+type Drag = {
+  stage: StackStage;
+  id: string;
+  /** One param, or the three channels of a colour (VO1). */
+  parts: readonly DragPart[];
+  /** The history label's name for them. */
+  what: string;
   /** Not codegen: moves are previewed on the output's live params. */
   live: boolean;
   previewed: boolean;
@@ -127,7 +138,7 @@ export type VfxStackStore = {
   /** G-R1 F3: this window's id in `vfx.preview` / `vfx.previewEnd`. */
   readonly client: string;
   /** G-R1 F10: a restore the link refused (sent on the next link). */
-  pendingRestore: { name: string; module: string; param: string } | null;
+  pendingRestore: { name: string; module: string; params: string[] } | null;
   shown: boolean;
   linked: boolean;
   /** Bumped when the link or the effect changes: answers of an older epoch are dropped. */
@@ -329,8 +340,8 @@ export function setLinkedVfxStack(s: VfxStackStore, up: boolean): void {
   const d = s.drag;
   s.drag = null;
   if (d?.previewed && s.state.name !== null)
-    s.pendingRestore = { name: s.state.name, module: d.id, param: d.param };
-  if (d) setHeld(s, d.key, undefined);
+    s.pendingRestore = { name: s.state.name, module: d.id, params: d.parts.map((p) => p.param) };
+  if (d) releaseParts(s, d);
   if (s.pendingRestore && sendPreviewEnd(s, s.pendingRestore, true)) s.pendingRestore = null;
   if (!up) {
     failQueued(s);
@@ -410,25 +421,48 @@ export function vfxStackOps(s: VfxStackStore): StackOps {
   return s.opsCache.ops;
 }
 
-function setHeld(s: VfxStackStore, key: string, value: StackParamValue | undefined): void {
+function setHeld(
+  s: VfxStackStore,
+  items: readonly { key: string; value: StackParamValue | undefined }[],
+): void {
+  if (items.length === 0) return;
   const held = { ...s.state.held };
-  if (value === undefined) delete held[key];
-  else held[key] = value;
+  for (const { key, value } of items) {
+    if (value === undefined) delete held[key];
+    else held[key] = value;
+  }
   setState(s, { held });
 }
 
+const releaseParts = (s: VfxStackStore, d: Drag): void =>
+  setHeld(
+    s,
+    d.parts.map((p) => ({ key: p.key, value: undefined })),
+  );
+
 /** Drop the held value of a finished job unless a newer edit / drag of the field holds it. */
 function releaseHeld(s: VfxStackStore, job: Job): void {
-  const h = job.held;
-  if (!h || s.state.held[h.key] !== h.value) return;
-  if (s.drag?.key === h.key || s.queue.some((j) => j.held?.key === h.key)) return;
-  setHeld(s, h.key, undefined);
+  const free = job.held.filter(
+    (h) =>
+      s.state.held[h.key] === h.value &&
+      !s.drag?.parts.some((p) => p.key === h.key) &&
+      !s.queue.some((j) => j.held.some((x) => x.key === h.key)),
+  );
+  setHeld(
+    s,
+    free.map((h) => ({ key: h.key, value: undefined })),
+  );
 }
+
+/** Both jobs set the same field(s): the newer one replaces the queued one. */
+const sameFields = (a: Pick<Job, 'held'>, b: Pick<Job, 'held'>): boolean =>
+  a.held.length > 0 &&
+  a.held.length === b.held.length &&
+  a.held.every((h, i) => h.key === b.held[i]!.key);
 
 function enqueue(s: VfxStackStore, job: Omit<Job, 'resolves'>): Promise<boolean> {
   return new Promise((resolve) => {
-    const same =
-      job.held && s.queue.find((j) => j.kind === 'apply' && j.held?.key === job.held!.key);
+    const same = s.queue.find((j) => j.kind === 'apply' && sameFields(j, job));
     if (same) {
       same.edit = job.edit;
       same.held = job.held;
@@ -486,33 +520,34 @@ async function pump(s: VfxStackStore): Promise<void> {
 }
 
 /**
- * Send one edit (= one `vfx.apply` = one undo step) after the ones before it. `held`: the field
- * shows `value` until the apply finished. Resolves true when applied; false when refused, failed,
+ * Send one edit (= one `vfx.apply` = one undo step) after the ones before it. `held`: the field(s)
+ * show `value` until the apply finished. Resolves true when applied; false when refused, failed,
  * or the link dropped (nothing is sent while unlinked or for a null edit).
  */
 export function applyVfxEdit(
   s: VfxStackStore,
   edit: StackEdit | null,
-  held?: { key: string; value: StackParamValue },
+  held: HeldParam | readonly HeldParam[] = [],
 ): Promise<boolean> {
   const name = s.state.name;
   if (!edit || !s.linked || name === null) return Promise.resolve(false);
-  if (held) setHeld(s, held.key, held.value);
-  return enqueue(s, { kind: 'apply', name, edit, held });
+  const items = 'key' in held ? [held] : held;
+  setHeld(s, items);
+  return enqueue(s, { kind: 'apply', name, edit, held: items });
 }
 
 /** `vfx.undo` of the shown effect, in order with the applies. */
 export function undoVfxStack(s: VfxStackStore): Promise<boolean> {
   const name = s.state.name;
   if (!s.linked || name === null) return Promise.resolve(false);
-  return enqueue(s, { kind: 'undo', name });
+  return enqueue(s, { kind: 'undo', name, held: [] });
 }
 
 /** `vfx.redo` of the shown effect, in order with the applies. */
 export function redoVfxStack(s: VfxStackStore): Promise<boolean> {
   const name = s.state.name;
   if (!s.linked || name === null) return Promise.resolve(false);
-  return enqueue(s, { kind: 'redo', name });
+  return enqueue(s, { kind: 'redo', name, held: [] });
 }
 
 // ---------------------------------------------------------------------------------- what a field shows
@@ -550,67 +585,82 @@ export function shownParamValue(
 // ---------------------------------------------------------------------------------- number drag
 
 /**
- * Pointer down on a float / int field in value mode. False (no drag) when the param is unknown, a
- * bind / expr, or not a number.
+ * Pointer down on a float / int field in value mode (`param`), or on a colour field (VO1: its three
+ * params, `what` = the colour's name). False (no drag) when a param is unknown, a bind / expr, or
+ * not a number.
  */
 export function beginVfxDrag(
   s: VfxStackStore,
   stage: StackStage,
   id: string,
-  param: string,
+  param: string | readonly string[],
+  what = String(param),
 ): boolean {
   if (!s.linked || s.state.name === null) return false;
-  const row = paramRow(s, stage, id, param);
-  if (!row || row.mode !== 'value' || (row.type !== 'float' && row.type !== 'int')) return false;
-  if (typeof row.value !== 'number') return false;
+  const parts: DragPart[] = [];
+  let live = true;
+  for (const name of typeof param === 'string' ? [param] : param) {
+    const row = paramRow(s, stage, id, name);
+    if (!row || row.mode !== 'value' || (row.type !== 'float' && row.type !== 'int')) return false;
+    if (typeof row.value !== 'number') return false;
+    if (row.codegen) live = false;
+    parts.push({ key: paramKey(stage, id, name), param: name, from: row.value, value: row.value });
+  }
   if (s.drag) cancelVfxDrag(s);
-  s.drag = {
-    key: paramKey(stage, id, param),
-    stage,
-    id,
-    param,
-    from: row.value,
-    value: row.value,
-    live: !row.codegen,
-    previewed: false,
-  };
+  s.drag = { stage, id, parts, what, live, previewed: false };
   return true;
 }
 
-/** A move: the field shows `value`; a live param is previewed on every lane (no apply). */
-export function dragVfx(s: VfxStackStore, value: number): void {
+/** A move: the field shows `value` (one per param); live params are previewed on every lane (no apply). */
+export function dragVfx(s: VfxStackStore, value: number | readonly number[]): void {
   const d = s.drag;
-  if (!d || !Number.isFinite(value) || s.state.name === null) return;
-  d.value = value;
-  setHeld(s, d.key, value);
-  if (
-    d.live &&
-    s.io.send({
-      type: 'vfx.preview',
-      name: s.state.name,
-      module: d.id,
-      param: d.param,
-      value,
-      client: s.client,
-    })
-  )
-    d.previewed = true;
+  const name = s.state.name;
+  const values = typeof value === 'number' ? [value] : value;
+  if (!d || values.length !== d.parts.length || !values.every(Number.isFinite) || name === null)
+    return;
+  d.parts.forEach((p, i) => (p.value = values[i]!));
+  setHeld(s, d.parts);
+  if (!d.live) return;
+  for (const p of d.parts)
+    if (
+      s.io.send({
+        type: 'vfx.preview',
+        name,
+        module: d.id,
+        param: p.param,
+        value: p.value,
+        client: s.client,
+      })
+    )
+      d.previewed = true;
 }
 
 function sendPreviewEnd(
   s: VfxStackStore,
-  at: { name: string; module: string; param: string },
+  at: { name: string; module: string; params: readonly string[] },
   restore: boolean,
 ): boolean {
-  return s.io.send({ type: 'vfx.previewEnd', ...at, restore, client: s.client });
+  let sent = true;
+  for (const param of at.params)
+    sent =
+      s.io.send({
+        type: 'vfx.previewEnd',
+        name: at.name,
+        module: at.module,
+        param,
+        restore,
+        client: s.client,
+      }) && sent;
+  return sent;
 }
 
-function restorePreview(s: VfxStackStore, d: Drag, name: string | null): void {
-  if (d.previewed && name !== null) sendPreviewEnd(s, { name, module: d.id, param: d.param }, true);
+function endPreview(s: VfxStackStore, d: Drag, name: string | null, restore: boolean): void {
+  if (d.previewed && name !== null)
+    sendPreviewEnd(s, { name, module: d.id, params: d.parts.map((p) => p.param) }, restore);
 }
 
 /**
- * Pointer up: one apply when the value differs from the file's (the output drops the kept preview
+ * Pointer up: one apply when a value differs from the file's (the output drops the kept preview
  * values when the change finishes); else restore the previewed lanes. Resolves true when applied.
  */
 export async function endVfxDrag(s: VfxStackStore): Promise<boolean> {
@@ -618,18 +668,23 @@ export async function endVfxDrag(s: VfxStackStore): Promise<boolean> {
   if (!d) return false;
   s.drag = null;
   const name = s.state.name;
-  if (d.value === d.from || !s.state.doc) {
-    restorePreview(s, d, name);
-    setHeld(s, d.key, undefined);
+  if (d.parts.every((p) => p.value === p.from) || !s.state.doc) {
+    endPreview(s, d, name, true);
+    releaseParts(s, d);
     return false;
   }
-  const edit = vfxStackOps(s).setParam(s.state.doc, d.stage, d.id, d.param, d.value);
-  const ok = await applyVfxEdit(s, edit, { key: d.key, value: d.value });
+  const values = Object.fromEntries(d.parts.map((p) => [p.param, p.value]));
+  const edit = vfxStackOps(s).setParams(s.state.doc, d.stage, d.id, values, d.what);
+  const ok = await applyVfxEdit(s, edit, d.parts);
   if (!ok) {
-    restorePreview(s, d, name);
-    if (s.state.held[d.key] === d.value) setHeld(s, d.key, undefined);
-  } else if (d.previewed && name !== null)
-    sendPreviewEnd(s, { name, module: d.id, param: d.param }, false); // G-R1 F2: applied
+    endPreview(s, d, name, true);
+    setHeld(
+      s,
+      d.parts
+        .filter((p) => s.state.held[p.key] === p.value)
+        .map((p) => ({ key: p.key, value: undefined })),
+    );
+  } else endPreview(s, d, name, false); // G-R1 F2: applied
   return ok;
 }
 
@@ -638,8 +693,8 @@ export function cancelVfxDrag(s: VfxStackStore): void {
   const d = s.drag;
   if (!d) return;
   s.drag = null;
-  restorePreview(s, d, s.state.name);
-  setHeld(s, d.key, undefined);
+  endPreview(s, d, s.state.name, true);
+  releaseParts(s, d);
 }
 
 // ---------------------------------------------------------------------------------- expressions

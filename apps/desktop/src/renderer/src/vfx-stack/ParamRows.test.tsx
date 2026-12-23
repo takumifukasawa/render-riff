@@ -259,7 +259,7 @@ describe('mode button (Q-G32 (a))', () => {
     act(() => q('[data-testid="vfx-param-bind"]', field('drag', 'coefficient'))!.click());
     act(() => q('[data-testid="vfx-param-bind-option-random"]', document.body)!.click());
     expect(applied()).toHaveBeenCalledTimes(1);
-    expect(applied().mock.calls[0]![2]!.value).toEqual({ bind: 'random' });
+    expect(applied().mock.calls[0]![2]).toMatchObject({ value: { bind: 'random' } });
   });
 });
 
@@ -457,5 +457,134 @@ describe('a param the selected entity overrides (U6)', () => {
     view({ decls: [{ id: 'drag.coefficient', default: 0.25 }], values: { 'drag.coefficient': 2 } });
     expect(mark('coefficient')).toBeNull();
     expect(q('[data-testid="vfx-param-live"]', field('drag', 'coefficient'))).not.toBeNull();
+  });
+});
+
+describe('VO1: three params that are one colour', () => {
+  const ch = (name: string, channel: string) =>
+    P(name, 'float', { min: 0, max: 16, color: { name: 'rgb', channel } });
+  const modules = [
+    ...MODULES,
+    {
+      module: 'SetColor',
+      stage: 'initialize',
+      doc: '',
+      reads: [],
+      writes: [],
+      params: [ch('r', 'r'), ch('g', 'g'), ch('b', 'b'), P('a', 'float')],
+    },
+  ] as unknown as StackModuleInfo[];
+  const docOf = (params: object): StackDoc => ({
+    ...DOC,
+    initialize: [{ id: 'tint', module: 'SetColor', params: params as never }],
+  });
+  const colour = () => q('[data-color="rgb"]', row('tint'))!;
+  const hex = () => q('[data-testid="vfx-param-color-hex"]', colour()) as HTMLInputElement;
+  const typeHex = (text: string) => {
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(hex(), text);
+      hex().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => void hex().dispatchEvent(key('Enter')));
+  };
+  const open = (params: object, patch: Partial<store.VfxStackState> = {}) => {
+    const s = makeStore({ doc: docOf(params), modules, ...patch });
+    draw(s);
+    openRow('tint');
+    return s;
+  };
+
+  it('one row for r g b, the rest as before; the R G B rows open under it', () => {
+    open({ r: 2, g: 0 });
+    expect(hex().value).toBe('#ff00bc');
+    expect(
+      q('[data-testid="vfx-param-color-intensity"]', colour())!.getAttribute('aria-valuenow'),
+    ).toBe('2');
+    const rows = () => qa('[data-param]', row('tint')).map((e) => e.dataset.param);
+    expect(rows()).toEqual(['a']);
+    act(() => q('[data-testid="vfx-param-color-open"]', row('tint'))!.click());
+    expect(rows()).toEqual(['r', 'g', 'b', 'a']);
+  });
+
+  it('a typed hex is one apply of the three; the same hex is none', () => {
+    open({ r: 1, g: 1, b: 1 });
+    typeHex('#ffffff');
+    expect(applied()).not.toHaveBeenCalled();
+    typeHex('#ff0000');
+    expect(applied()).toHaveBeenCalledTimes(1);
+    expect(applied().mock.calls[0]![1]).toEqual({
+      label: 'Set tint.rgb',
+      ops: (
+        [
+          ['r', 1],
+          ['g', 0],
+          ['b', 0],
+        ] as const
+      ).map(([p, value]) => ({ op: 'set', path: ['initialize', 'tint', 'params', p], value })),
+    });
+  });
+
+  it('a drag is the store drag of the three params', () => {
+    const s = open({ r: 1, g: 1, b: 1 });
+    const el = () => q('[data-testid="vfx-param-color-intensity"]', colour())!;
+    act(() => void el().dispatchEvent(pointer('pointerdown', 0)));
+    act(() => void el().dispatchEvent(pointer('pointermove', 10)));
+    act(() => void el().dispatchEvent(pointer('pointermove', 20)));
+    expect(store.beginVfxDrag).toHaveBeenCalledWith(
+      s,
+      'initialize',
+      'tint',
+      ['r', 'g', 'b'],
+      'rgb',
+    );
+    expect(vi.mocked(store.dragVfx).mock.lastCall![1]).toHaveLength(3);
+    act(() => void el().dispatchEvent(key('Escape')));
+    expect(store.cancelVfxDrag).toHaveBeenCalledTimes(1);
+    expect(applied()).not.toHaveBeenCalled();
+  });
+
+  it('a bound / expression channel: no colour to edit, the channel named, its rows open', () => {
+    open({ r: 1, g: { bind: 'age01' }, b: { expr: 'age01' } });
+    expect(hex()).toBeNull();
+    const why = q('[data-testid="vfx-param-color-bound"]', colour()) as HTMLInputElement;
+    expect(why.disabled).toBe(true);
+    expect(why.value).toBe('G ⇄  B ƒ');
+    expect(why.getAttribute('aria-label')).toMatch(/set it to a value in the R G B rows/);
+    expect(field('tint', 'g')).not.toBeNull();
+  });
+
+  it('an error of a channel, the own mark and the live dot show on the colour row', () => {
+    const s = open({ r: 1, g: 1, b: 1 }, { errors: ['initialize.tint.params.g: must be <= 16'] });
+    expect(colour().dataset.invalid).toBe('true');
+    expect(document.getElementById(colour().getAttribute('aria-describedby')!)!.textContent).toBe(
+      'G: must be <= 16',
+    );
+    const view = (live: object | null) =>
+      act(() =>
+        root.render(
+          <VfxStackView
+            s={s}
+            st={s.state}
+            effects={[]}
+            users={[]}
+            onSelectEntity={() => {}}
+            overrides={{ name: 'Dust', params: { tint: { r: 0.5 } } }}
+            live={live as never}
+          />,
+        ),
+      );
+    view(null);
+    expect(q('[data-testid="vfx-param-own"]', colour())!.getAttribute('aria-label')).toMatch(
+      /^Dust has its own R 0\.5/,
+    );
+    const values = { 'tint.r': 0.5, 'tint.g': 3, 'tint.b': 1 };
+    view({ decls: [{ id: 'tint.r', default: 0.5 }], values });
+    expect(q('[data-testid="vfx-param-own"]', colour())).toBeNull();
+    act(() => q('[data-testid="vfx-param-live"]', colour())!.click());
+    act(() => q('[data-testid="vfx-param-live-write"]', document.body)!.click());
+    expect(applied()).toHaveBeenCalledTimes(1);
+    expect(applied().mock.calls[0]![1]!.ops.map((o) => (o as { value: unknown }).value)).toEqual([
+      1, 3, 1,
+    ]);
   });
 });

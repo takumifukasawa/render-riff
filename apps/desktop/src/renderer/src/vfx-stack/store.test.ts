@@ -386,6 +386,43 @@ describe('vfx stack store: drag preview', () => {
     expect(shownParamValue(s, 'update', 'drag', 'k')).toBe(0.5);
   });
 
+  it('VO1: a drag of several params (a colour): each previewed, one apply, Esc restores all', async () => {
+    const t = setup();
+    const s = await ready(t);
+    const drag = () => {
+      expect(beginVfxDrag(s, 'update', 'drag', ['k', 'steps'], 'pair')).toBe(true);
+      s.drag!.live = true; // `steps` is codegen: only its values matter here
+      dragVfx(s, [0.6, 3]);
+      dragVfx(s, [0.7, 4]);
+    };
+    drag();
+    expect(t.sent.map((c) => [c.type, (c as { param: string }).param])).toEqual([
+      ['vfx.preview', 'k'],
+      ['vfx.preview', 'steps'],
+      ['vfx.preview', 'k'],
+      ['vfx.preview', 'steps'],
+    ]);
+    cancelVfxDrag(s);
+    expect(t.sent.slice(-2)).toEqual([endOf('k'), endOf('steps')]);
+    expect(s.state.held).toEqual({});
+    drag();
+    await endVfxDrag(s);
+    const applies = t.calls.filter((c) => c.method === 'apply');
+    expect(applies).toHaveLength(1);
+    expect(applies[0]!.params).toMatchObject({
+      label: 'Set drag.pair',
+      ops: [
+        { op: 'set', path: ['update', 'drag', 'params', 'k'], value: 0.7 },
+        { op: 'set', path: ['update', 'drag', 'params', 'steps'], value: 4 },
+      ],
+    });
+    expect(t.sent.slice(-2)).toEqual([
+      { ...endOf('k'), restore: false },
+      { ...endOf('steps'), restore: false },
+    ]);
+    expect(s.state.held).toEqual({});
+  });
+
   it('a codegen param: no preview while dragging, one apply on release', async () => {
     const t = setup();
     const s = await ready(t);

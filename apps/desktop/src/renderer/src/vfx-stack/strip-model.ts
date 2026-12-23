@@ -120,3 +120,10 @@ export function numberFieldSpec(p: Pick<ParamRowModel, 'type' | 'min' | 'max'>):
     return { step: (p.max - p.min) / 400, precision: 3 };
   return { step: 0.01, precision: 3 };
 }
+
+/**
+ * VO1: a number field opened and committed as it was: it sends the decimals it shows, which is not
+ * an edit of the value `shown` behind them.
+ */
+export const isShownText = (v: number, shown: number, precision: number): boolean =>
+  v === Number(shown.toFixed(precision));

@@ -15,8 +15,13 @@
  * "live: 2.30"; VI2: for an entity that overrides the param, from its override); its Menu's "Write live value to file" writes that value with one apply.
  * U6: without that dot, a param the selected entity overrides has a hollow dot in the same column:
  * the entity's own value wins, so an edit here does not show on it.
+ * VO1: three params that are one colour (`color`) are one row, a ColorField + intensity (one apply
+ * for the three); the R / G / B rows open under it. With one of them bound / an expression the
+ * colour has no value to show: the field is disabled and says which one.
  */
-import { useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { ColorInput, ColorLabel } from './ColorParam';
+import { groupColors, sameRgb, type ColorGroup, type Rgb } from './color-model';
 import { DropdownMenu, FieldRow, NumberField, Select, TextField, Toggle } from '../kit';
 import type { VfxLiveLane } from '../host/protocol';
 import { authoredValue, liveDot, liveDotText, liveFileValue, sameLive } from './live';
@@ -38,6 +43,7 @@ import {
 import {
   MODE_GLYPH,
   MODE_LABEL,
+  isShownText,
   modeOfShown,
   numberFieldSpec,
   paramModeItems,
@@ -59,21 +65,202 @@ export type ParamRowsProps = {
 export function ParamRows(p: ParamRowsProps) {
   if (p.row.params.length === 0)
     return <div className="rr-readout rr-readout-muted rr-vfx-noparams">No params</div>;
+  const one = (param: ParamRowModel) => (
+    <ParamField
+      key={param.name}
+      s={p.s}
+      st={p.st}
+      row={p.row}
+      param={param}
+      errors={p.errors.get(paramKey(p.row.stage, p.row.id, param.name))}
+      live={p.live ?? null}
+      overrides={p.overrides ?? null}
+    />
+  );
   return (
     <>
-      {p.row.params.map((param) => (
-        <ParamField
-          key={param.name}
-          s={p.s}
-          st={p.st}
-          row={p.row}
-          param={param}
-          errors={p.errors.get(paramKey(p.row.stage, p.row.id, param.name))}
-          live={p.live ?? null}
-          overrides={p.overrides ?? null}
-        />
-      ))}
+      {groupColors(p.row.params, (param) => param.color).map((x) =>
+        'one' in x ? (
+          one(x.one)
+        ) : (
+          <ColorRows key={`color ${x.color.name}`} {...p} color={x.color}>
+            {x.color.rgb.map(one)}
+          </ColorRows>
+        ),
+      )}
     </>
+  );
+}
+
+const LETTERS = ['R', 'G', 'B'] as const;
+
+/** VO1: a colour's row and, opened, the rows of its three params (`children`). */
+function ColorRows(p: ParamRowsProps & { color: ColorGroup<ParamRowModel>; children: ReactNode }) {
+  const { s, st, row, color } = p;
+  const live = p.live ?? null;
+  const channelsId = useId();
+  const errId = `${channelsId}-err`;
+  const names = color.rgb.map((c) => c.name);
+  const keys = names.map((name) => paramKey(row.stage, row.id, name));
+  const held = keys.map((key) => st.held[key]);
+  const modes = color.rgb.map((c, i) => modeOfShown(c, held[i]));
+  const bound = LETTERS.flatMap((l, i) =>
+    modes[i] === 'value' ? [] : [`${l} ${MODE_GLYPH[modes[i]!]}`],
+  );
+  const [open, setOpen] = useState(bound.length > 0);
+
+  const fileRgb = color.rgb.map((c) => Number(c.value)) as unknown as Rgb;
+  const rgb = color.rgb.map((c, i) => Number(literalOf(held[i]) ?? c.value)) as unknown as Rgb;
+  const label = `${row.id} ${color.name}`;
+
+  const messages = LETTERS.flatMap((l, i) =>
+    (p.errors.get(keys[i]!)?.messages ?? []).map((m) => `${l}: ${m}`),
+  );
+  const invalid = messages.length > 0;
+  const own = LETTERS.flatMap((l, i) => {
+    const v = overridingValue(p.overrides ?? null, row.id, color.rgb[i]!);
+    return v === null ? [] : [`${l} ${String(v)}`];
+  });
+  const ownText =
+    own.length === 0
+      ? null
+      : `${p.overrides!.name} has its own ${own.join(', ')}: it wins over the value here`;
+  const boundText =
+    bound.length === 0
+      ? null
+      : `${bound.join(', ')}: a bound channel has no colour to edit here; set it to a value in the R G B rows`;
+
+  const dots = color.rgb.map((c, i) => liveDot(c, row.id, held[i], live));
+  const differs = bound.length === 0 && dots.some((d) => d !== null);
+  const liveText = LETTERS.flatMap((l, i) =>
+    dots[i] === null ? [] : [`${l} ${liveDotText(dots[i]!)}`],
+  ).join(', ');
+
+  const apply = (next: Rgb) => {
+    if (!st.doc) return;
+    const values = Object.fromEntries(names.map((name, i) => [name, next[i]!]));
+    void applyVfxEdit(
+      s,
+      vfxStackOps(s).setParams(st.doc, row.stage, row.id, values, color.name),
+      keys.map((key, i) => ({ key, value: next[i]! })),
+    );
+  };
+  const writeLive = () => {
+    const next = dots.map((d, i) => (d === null ? fileRgb[i]! : Number(d))) as unknown as Rgb;
+    if (!sameRgb(next, fileRgb)) apply(next);
+  };
+  const maxes = color.rgb.map((c) => c.max ?? Infinity);
+  const max = Math.min(...maxes);
+  return (
+    <>
+      <FieldRow
+        label={
+          <ColorLabel
+            text={color.name}
+            open={open}
+            onToggle={() => setOpen(!open)}
+            controls={channelsId}
+            testId="vfx-param-color-open"
+          />
+        }
+        tip={
+          [`${color.name}: linear colour x intensity`, boundText, ownText, ...messages]
+            .filter(Boolean)
+            .join('\n') || undefined
+        }
+        testId="vfx-param-color"
+        rowKey={color.name}
+      >
+        <div
+          className="rr-vfx-param"
+          data-color={color.name}
+          data-invalid={invalid || undefined}
+          aria-describedby={invalid ? errId : undefined}
+        >
+          <span className="rr-vfx-param-live">
+            {differs && (
+              <LiveDot
+                label={`${label}: ${liveText}`}
+                tip={`${liveText} (the selected entity)`}
+                name={color.name}
+                disabled={!st.doc}
+                onWrite={writeLive}
+              />
+            )}
+            {!differs && ownText !== null && <OwnDot text={ownText} />}
+          </span>
+          <div className="rr-vfx-param-box" data-testid="vfx-param-box">
+            {boundText !== null ? (
+              <TextField
+                disabled
+                readOnly
+                aria-label={`${label}: ${boundText}`}
+                data-testid="vfx-param-color-bound"
+                value={bound.join('  ')}
+              />
+            ) : (
+              <ColorInput
+                rgb={rgb}
+                max={Number.isFinite(max) ? max : undefined}
+                label={label}
+                testId="vfx-param-color"
+                disabled={!st.doc}
+                invalid={invalid}
+                edit={{
+                  begin: () => void beginVfxDrag(s, row.stage, row.id, names, color.name),
+                  move: (next) => dragVfx(s, next),
+                  end: () => void endVfxDrag(s),
+                  cancel: () => cancelVfxDrag(s),
+                  commit: apply,
+                }}
+              />
+            )}
+          </div>
+          <span className="rr-vfx-param-mode" />
+          {invalid && (
+            <span id={errId} hidden>
+              {messages.join('\n')}
+            </span>
+          )}
+        </div>
+      </FieldRow>
+      <div id={channelsId} className="rr-color-channels" hidden={!open}>
+        {open ? p.children : null}
+      </div>
+    </>
+  );
+}
+
+/** G3-7: the filled dot; its Menu writes the live value to the file. */
+function LiveDot(p: {
+  label: string;
+  tip: string;
+  name: string;
+  disabled: boolean;
+  onWrite: () => void;
+}) {
+  return (
+    <DropdownMenu
+      variant="ghost"
+      className="rr-vfx-live"
+      data-testid="vfx-param-live"
+      aria-label={p.label}
+      tip={p.tip}
+      disabled={p.disabled}
+      menuLabel={`${p.name} live value`}
+      menuTestId="vfx-param-live-menu"
+      items={[{ id: 'write', label: 'Write live value to file', testId: 'vfx-param-live-write' }]}
+      onRun={p.onWrite}
+    >
+      <span className="rr-vfx-live-dot" aria-hidden />
+    </DropdownMenu>
+  );
+}
+
+/** U6: the hollow dot. No Tooltip of its own: the row's tip, which has the text, opens over it. */
+function OwnDot({ text }: { text: string }) {
+  return (
+    <span className="rr-vfx-own-dot" role="img" aria-label={text} data-testid="vfx-param-own" />
   );
 }
 
@@ -258,14 +445,14 @@ function ParamField(f: FieldProps) {
         }}
         onDrag={(v) => dragVfx(s, fit(v))}
         onDragEnd={() => {
-          const value = s.drag?.value;
+          const value = s.drag?.parts[0]?.value;
           void endVfxDrag(s).then((ok) => {
             if (!ok && value !== undefined && value !== param.value) setDraft(String(value));
           });
         }}
         onDragCancel={() => cancelVfxDrag(s)}
         onSubmit={(raw) => {
-          if (!doc) return;
+          if (!doc || (draft === null && isShownText(raw, Number(shown), spec.precision))) return;
           const v = fit(raw);
           setDraft(null);
           void send(v, ops().setParam(doc, row.stage, row.id, param.name, v)).then((ok) => {
@@ -288,32 +475,15 @@ function ParamField(f: FieldProps) {
       >
         <span className="rr-vfx-param-live">
           {dot !== null && (
-            <DropdownMenu
-              variant="ghost"
-              className="rr-vfx-live"
-              data-testid="vfx-param-live"
-              aria-label={`${label}: ${liveDotText(dot)} (${dotVs})`}
+            <LiveDot
+              label={`${label}: ${liveDotText(dot)} (${dotVs})`}
               tip={`${liveDotText(dot)} (the selected entity; ${dotVs})`}
+              name={param.name}
               disabled={!doc}
-              menuLabel={`${param.name} live value`}
-              menuTestId="vfx-param-live-menu"
-              items={[
-                { id: 'write', label: 'Write live value to file', testId: 'vfx-param-live-write' },
-              ]}
-              onRun={writeLive}
-            >
-              <span className="rr-vfx-live-dot" aria-hidden />
-            </DropdownMenu>
-          )}
-          {dot === null && ownText !== null && (
-            // no Tooltip of its own: the row's tip, which has the text, opens over it
-            <span
-              className="rr-vfx-own-dot"
-              role="img"
-              aria-label={ownText}
-              data-testid="vfx-param-own"
+              onWrite={writeLive}
             />
           )}
+          {dot === null && ownText !== null && <OwnDot text={ownText} />}
         </span>
         <div className="rr-vfx-param-box" data-testid="vfx-param-box">
           {field}

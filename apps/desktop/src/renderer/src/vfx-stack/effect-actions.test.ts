@@ -14,7 +14,7 @@ import {
   laneToRetarget,
   moduleNameProblem,
   revealEffectFile,
-  writeEffectParam,
+  writeEffectParams,
 } from './effect-actions';
 import { createVfxStackStore, type VfxStackIo } from './store';
 
@@ -196,8 +196,7 @@ describe('laneToRetarget', () => {
   });
 });
 
-describe('writeEffectParam (VI2)', () => {
-  const at = { module: 'drag', param: 'k' };
+describe('writeEffectParams (VI2)', () => {
   const effect = (params?: object) => ({
     emitter: [],
     initialize: [],
@@ -211,7 +210,7 @@ describe('writeEffectParam (VI2)', () => {
 
   it('sets the param in the module that has the id with one apply', async () => {
     const call = io({ status: 'ok', effect: effect({ k: 1 }) });
-    expect(await writeEffectParam(call, 'fx', at, 3)).toBeNull();
+    expect(await writeEffectParams(call, 'fx', 'drag', { k: 3 }, 'k')).toBeNull();
     expect(call).toHaveBeenCalledTimes(2);
     expect(call.mock.calls[1]![0]).toEqual({
       method: 'apply',
@@ -223,15 +222,32 @@ describe('writeEffectParam (VI2)', () => {
     });
   });
 
+  it('VO1: the three params of a colour are one apply', async () => {
+    const call = io({ status: 'ok', effect: effect({ r: 1 }) });
+    const rgb = { r: 0.5, g: 2, b: 0 };
+    expect(await writeEffectParams(call, 'fx', 'drag', rgb, 'rgb')).toBeNull();
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(call.mock.calls[1]![0].params).toMatchObject({
+      ops: Object.entries(rgb).map(([p, value]) => ({
+        op: 'set',
+        path: ['update', 'drag', 'params', p],
+        value,
+      })),
+      label: 'Set drag.rgb',
+    });
+  });
+
   it('says why nothing was written: refused, bad file, no module, a bound param, no output', async () => {
     const failed = io({ status: 'ok', effect: effect() }, { status: 'failed', errors: ['no'] });
-    expect(await writeEffectParam(failed, 'fx', at, 3)).toBe('no');
-    expect(await writeEffectParam(io({ status: 'bad' }), 'fx', at, 3)).toMatch(/validate/);
+    expect(await writeEffectParams(failed, 'fx', 'drag', { k: 3 }, 'k')).toBe('no');
+    expect(await writeEffectParams(io({ status: 'bad' }), 'fx', 'drag', { k: 3 }, 'k')).toMatch(
+      /validate/,
+    );
     const ok = io({ status: 'ok', effect: effect({ k: { bind: 'age01' } }) });
-    expect(await writeEffectParam(ok, 'fx', { ...at, module: 'gone' }, 3)).toMatch(/no module/);
-    expect(await writeEffectParam(ok, 'fx', at, 3)).toMatch(/bound/);
+    expect(await writeEffectParams(ok, 'fx', 'gone', { k: 3 }, 'k')).toMatch(/no module/);
+    expect(await writeEffectParams(ok, 'fx', 'drag', { k: 3 }, 'k')).toMatch(/bound/);
     expect(ok.mock.calls.every(([r]) => r.method === 'get')).toBe(true);
     const down = () => Promise.reject(new Error('link down'));
-    expect(await writeEffectParam(down, 'fx', at, 3)).toBe('link down');
+    expect(await writeEffectParams(down, 'fx', 'drag', { k: 3 }, 'k')).toBe('link down');
   });
 });

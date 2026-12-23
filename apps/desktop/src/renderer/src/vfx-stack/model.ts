@@ -43,6 +43,8 @@ export type StackParamInfo = {
   max?: number;
   options?: readonly string[];
   codegen?: true;
+  /** VO1: one channel of a linear RGB colour (the module's params with this `name`). */
+  color?: { name: string; channel: 'r' | 'g' | 'b' };
 };
 
 /** `VfxModuleInfo`; custom module files (`<name>.glsl`) are described the same way. */
@@ -80,6 +82,7 @@ export type ParamRowModel = {
   min?: number;
   max?: number;
   options?: readonly string[];
+  color?: StackParamInfo['color'];
   codegen: boolean;
   default: number | boolean | string;
   mode: ParamMode;
@@ -170,6 +173,7 @@ function paramRow(stage: StackStage, m: StackModule, p: StackParamInfo): ParamRo
     ...(p.min !== undefined ? { min: p.min } : {}),
     ...(p.max !== undefined ? { max: p.max } : {}),
     ...(p.options !== undefined ? { options: p.options } : {}),
+    ...(p.color !== undefined ? { color: p.color } : {}),
   };
   if (isBinding(stored)) {
     if ('bind' in stored) {
@@ -324,6 +328,14 @@ export type StackOps = {
     name: string,
     value: StackParamValue,
   ): StackEdit | null;
+  /** VO1: several params of one module in one apply (`what`: the label's name for them). */
+  setParams(
+    doc: StackDoc,
+    stage: StackStage,
+    id: string,
+    values: Readonly<Record<string, StackParamValue>>,
+    what: string,
+  ): StackEdit | null;
   setParamBind(
     doc: StackDoc,
     stage: StackStage,
@@ -412,7 +424,7 @@ export function createStackOps(modules: readonly StackModuleInfo[]): StackOps {
     };
   };
 
-  const setParam: StackOps['setParam'] = (doc, stage, id, name, value) => {
+  const setParams: StackOps['setParams'] = (doc, stage, id, values, what) => {
     const f = find(doc, stage, id);
     if (!f) return null;
     // doc-ops creates no intermediate keys: a module without `params` needs the whole object,
@@ -421,11 +433,17 @@ export function createStackOps(modules: readonly StackModuleInfo[]): StackOps {
       f.m.params === undefined
         ? [
             { op: 'test', path: [stage, id, 'params'] },
-            { op: 'set', path: [stage, id, 'params'], value: { [name]: value } },
+            { op: 'set', path: [stage, id, 'params'], value: { ...values } },
           ]
-        : [{ op: 'set', path: [stage, id, 'params', name], value }];
-    return { label: `Set ${id}.${name}`, ops };
+        : Object.entries(values).map(([name, value]) => ({
+            op: 'set',
+            path: [stage, id, 'params', name],
+            value,
+          }));
+    return { label: `Set ${id}.${what}`, ops };
   };
+  const setParam: StackOps['setParam'] = (doc, stage, id, name, value) =>
+    setParams(doc, stage, id, { [name]: value }, name);
 
   return {
     toggleEnabled,
@@ -442,6 +460,7 @@ export function createStackOps(modules: readonly StackModuleInfo[]): StackOps {
     },
     duplicateModule,
     setParam,
+    setParams,
     setParamBind: (doc, stage, id, name, bind) => setParam(doc, stage, id, name, { bind }),
     setParamExpr: (doc, stage, id, name, expr) => setParam(doc, stage, id, name, { expr }),
     setSingleModule: (doc, stage, module) => {

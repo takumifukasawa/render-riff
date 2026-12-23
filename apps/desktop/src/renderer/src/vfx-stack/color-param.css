@@ -1,0 +1,40 @@
+/* VO1: a colour row (ColorParam.tsx): hex field | intensity, joined like the parts of one value
+   (layout.md), and the ▸ before its label. Nothing here depends on a state. */
+.rr-color-param {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: center;
+  gap: var(--vj-space-0);
+  min-width: 0;
+}
+.rr-color-param > * {
+  min-width: 0;
+}
+.rr-color-label {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.rr-color-open {
+  flex: none;
+  width: var(--vj-space-3);
+  min-width: 0;
+  padding: 0;
+  justify-content: center;
+}
+.rr-color-open .rr-chevron[data-open='false'] {
+  transform: rotate(-90deg);
+}
+/* the R / G / B rows: their labels start under the colour's label */
+.rr-color-channels {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+}
+.rr-color-channels[hidden] {
+  display: none;
+}
+.rr-color-channels .rr-field-label {
+  padding-left: var(--vj-space-3);
+}

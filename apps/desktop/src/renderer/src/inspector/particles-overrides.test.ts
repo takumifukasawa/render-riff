@@ -31,11 +31,11 @@ const apply = (e: Entity, op: { path: readonly (string | number)[]; value?: unkn
   )!.data;
 const write = (data: object, at: OverrideAt, v: OverrideValue) => {
   const e = entity(data);
-  return apply(e, writeOverrideEdit(particlesOf(e)!, at, v));
+  return apply(e, writeOverrideEdit(particlesOf(e)!, [at], [v]));
 };
 const clear = (data: object, at: OverrideAt) => {
   const e = entity(data);
-  return apply(e, clearOverrideEdit(particlesOf(e)!, at));
+  return apply(e, clearOverrideEdit(particlesOf(e)!, [at]));
 };
 
 describe('VFX override edits', () => {
@@ -53,7 +53,7 @@ describe('VFX override edits', () => {
 
   it('a value whose objects exist is set at its own path', () => {
     const c = particlesOf(entity({ params: { color: { r: 1 } } }))!;
-    expect(writeOverrideEdit(c, R, 4)).toEqual({ path: overridePath(c, R), value: 4 });
+    expect(writeOverrideEdit(c, [R], [4])).toEqual({ path: overridePath(c, R), value: 4 });
     expect(overridePath(c, R)).toEqual(['components', c.id, 'data', 'params', 'color', 'r']);
     expect(overridePath(c, THROTTLE_AT)).toEqual(['components', c.id, 'data', 'throttle']);
   });
@@ -65,6 +65,31 @@ describe('VFX override edits', () => {
     });
     expect(clear({ params: { color: { r: 4 } } }, R)).toEqual({ lane: 'fx' });
     expect(clear({ throttle: 1 }, THROTTLE_AT)).toEqual({ lane: 'fx' });
+  });
+
+  it('VO1: the three params of a colour are one edit; the module keeps its other overrides', () => {
+    const RGB = [R, G, overrideAt('color.b')];
+    const writeAll = (data: object) => {
+      const e = entity(data);
+      return apply(e, writeOverrideEdit(particlesOf(e)!, RGB, [1, 2, 3]))['params'];
+    };
+    const color = { r: 1, g: 2, b: 3 };
+    expect(writeAll({})).toEqual({ color });
+    expect(writeAll({ params: { drag: { k: 1 } } })).toEqual({ drag: { k: 1 }, color });
+    expect(writeAll({ params: { color: { g: 9, a: 0.5 } } })).toEqual({
+      color: { a: 0.5, ...color },
+    });
+    const clearAll = (data: object) => {
+      const e = entity(data);
+      return apply(e, clearOverrideEdit(particlesOf(e)!, RGB));
+    };
+    expect(clearAll({ params: { color } })).toEqual({ lane: 'fx' });
+    expect(clearAll({ params: { color: { g: 1 }, drag: { k: 1 } } })['params']).toEqual({
+      drag: { k: 1 },
+    });
+    expect(clearAll({ params: { color: { ...color, a: 0.5 } } })['params']).toEqual({
+      color: { a: 0.5 },
+    });
   });
 
   it('overrideOf reads the saved value only', () => {
