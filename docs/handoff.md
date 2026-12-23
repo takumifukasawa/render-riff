@@ -2,7 +2,7 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-12-23 10:50
+最終更新: 2026-12-23 12:35
 
 ## いま何をしているか（1〜3 行）
 
@@ -34,7 +34,7 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。2026-12-22 に F4
 0-. **free-particles の既定は Throttle 0 のまま**（ユーザー 2026-12-22、spec lidar-livecoding.md:98「既定オフ」）。見つけにくい問題は VFX パネルのヘッダーの Throttle（`vfx-stack/ThrottleRow.tsx`）で対応済み。選択した entity（1 つだけが使う effect ならその entity）のレーンを動かし、effect ファイルと undo には入らない。
 0-2. **VFX を entity ごとに変える（実装済み、試用待ち、2026-12-23）** 同じ effect を複数の entity に置き、色・位置・Throttle を entity ごとに保存できる。`free-particles` も同じ（Stage 3 では entity ごとに粒子を持ち、stage 1 の表示は Engine のまま）。計画と決定ログ: plans/completed/vfx-entity-instances.md、plans/completed/free-particles-unify.md。stage4 に merge 済み、未 push。
    - 試し方（ユーザー）: Hierarchy で Particles を複製 → Inspector の Transform で離す → Particles の `out slow` の色を変える → Throttle を上げる → View > Stage 3 camera view。
-   - 決定（ユーザー 2026-12-23）と続きの実装: 複製しても `spawn seed` は変えない、動作中の seed の変更で粒子を置き直さない。色は色見本つきの 1 行、上書きした行は左端の棒と輪の点（VO1）。MIDI パネルで slot ごとに param を選び、`project.json` の `settings.midi.targets` に保存する（VM1）。plans/completed/vfx-instances-followup.md。
+   - 決定（ユーザー 2026-12-23）と続きの実装: 複製しても `spawn seed` は変えない、動作中の seed の変更で粒子を置き直さない。色は色見本つきの 1 行、上書きした行は左端の棒と輪の点（VO1）。MIDI パネルで slot ごとに param を選び、`project.json` の `settings.midi.targets` に保存する（VM1）。plans/completed/vfx-instances-followup.md。その後 RX1（外部編集の見落とし、書き出しのシェーダー待ち）と vernia-ui 0.4.0 も入れ、`harness check --full` は da127479 で pass=25 fail=0。
    - 負荷（FU3 の前 → 後、1M 粒子 + 3 レーン、1080p）: 約 75 fps → 約 104 fps。2 つ置いたときは未計測。詳細は tech-debt の「Free particles as lanes: frame cost」。
 0a. **F5 の実機の手順（ユーザー）** F5-0（実機の spike）と F5-9b（実機の遅延: 撮影中 p50 35 / p95 60 ms、止めている間 p95 25 ms）。手順: iPhone を USB で接続 → 出力ウィンドウ（Stage 3）を開く → `render-riff/remote` を有効（`modules.set` か project.json の `settings.modules`）→ 左のドックの Remote タブ → iPhone でリモートを開き、撮影中と停止中に 1 分ずつ操作。画面の Latency は直前 1 回だけなので、p50 / p95 は統括が `remote.get` の `latencyMs` を 100 ms ごとに集めて出す。測った値は plans/active/f5-iphone-control.md の進捗に書く。済めば F5 の計画を completed/ へ。
 0b. **push の判断（ユーザー）** stage4 は未 push。指示があれば push の関門（leak-audit）を通して push する。
@@ -58,7 +58,7 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。2026-12-22 に F4
 
 
 - タスク管理を GitHub issue と `.harness/state/stages.json` のどちらを正にするか（Orca のワークフローに載せる案。ユーザー検討中、2026-12-05）。決めたら decision に書く。公開文の検査は必須: leak-audit の `gh` 投稿 hook を `~/.claude-personal/settings.json` の PreToolUse に接続済み（2026-12-06）。
-- `.task-board/tasks.json`（Orca のタスクボードのデータ）は追跡したままにする（ユーザー 2026-12-07。SA07 の commit 89d9da9 で入り、push 済み）。中身はコミット時と push 時の leak-audit が見る。ルートの `tasks.json`（未追跡）は `.git/info/exclude` でローカルに無視したまま。
+- Task Board のタスクは 2026-12-23 からリポジトリの外（`~/.task-board/tasks/`）にある。`.task-board/` はリポジトリから外した（ユーザー 2026-12-23。2026-12-07 の「追跡したままにする」を置き換える。push 済みの履歴には残る）。ルートの `tasks.json`（未追跡）は `.git/info/exclude` でローカルに無視したまま。
 
 - native wgpu（Q155 / Q157）は別セッションで扱うので、このリポジトリの handoff では追わない（2026-12-04 ユーザー）。
 
