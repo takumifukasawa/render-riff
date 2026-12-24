@@ -16,7 +16,14 @@ import type { SketchReplaceResult } from '../shared/preload-api';
 import type { RenamedItem } from '../shared/project-rename-refs';
 import { assertRealInside, projectPath } from './project-root';
 import { textAfterRename } from './rename-queued';
-import { changeMark, createWriteGate, goneSince, runWrite, type WriteGate } from './write-gate';
+import {
+  changeMark,
+  createWriteGate,
+  goneSince,
+  recentRenames,
+  runWrite,
+  type WriteGate,
+} from './write-gate';
 
 export const SKETCH_FILE = 'acceleration.glsl';
 
@@ -232,7 +239,8 @@ export function saveSketchFiles(
  * runs in the file's write queue, right before the atomic rename; a new file is linked into place,
  * so one that appeared meanwhile is never overwritten.
  *
- * RQ1: a call that waited for a rename compares with `expected` as the rename rewrote it.
+ * RQ1: a call that waited for a rename compares with `expected` as the rename rewrote it. MS1: so
+ * does one whose window has not heard of a rename that ended a moment ago (`lateReplace`).
  */
 export async function replaceSketchFiles(
   self: SketchFiles,
@@ -258,7 +266,11 @@ export async function replaceSketchFiles(
           ? textAfterRename(`${name}/${file}`, expected, renamed)
           : expected;
       current = await read(w);
-      if (current !== was) return false;
+      if (current !== was) {
+        const late = lateReplace(self, `${name}/${file}`, text, expected, current);
+        if (late === null) return false;
+        w.text = late;
+      }
       if (await writeAtomicSketchFiles(self, w.name, w.file, w.text, was === null)) return true;
       current = await read(w);
       return false;
@@ -272,6 +284,32 @@ export async function replaceSketchFiles(
   return { ok: false, current };
 }
 
+/**
+ * MS1: `text` with the references that recent renames changed in the file, when these alone make
+ * `current` of `expected`; else null (another text: an outside edit).
+ */
+function lateReplace(
+  self: SketchFiles,
+  path: string,
+  text: string,
+  expected: string | null,
+  current: string | null,
+): string | null {
+  if (expected === null || current === null) return null;
+  const renames = recentRenames(self.gate);
+  const after = (t: string, from: number) =>
+    renames.slice(from).reduce((now, item) => textAfterRename(path, now, item), t);
+  for (let i = 0; i < renames.length; i++) {
+    try {
+      if (after(expected, i) === current) return after(text, i);
+    } catch {
+      // a reference that cannot follow this rename: not what it made of the file
+    }
+  }
+  return null;
+}
+
+/** `text` is what the write writes in the end. */
 type SketchWrite = { name: string; file: string; text: string };
 
 /**
@@ -295,9 +333,9 @@ function enqueueWrite<R extends boolean | void>(
     self.gate,
     path,
     ({ path: now, renamed }) => {
-      const w = renamed ? renamedWrite(asked, now, renamed) : asked;
+      const w = renamed ? renamedWrite(asked, now, renamed) : { ...asked };
       // Not what the caller knows it wrote: told to the listeners like an outside edit
-      const altered = now !== path || w.text !== asked.text;
+      const altered = () => now !== path || w.text !== asked.text;
       return queueWrite(self, w, altered, () => write(w, renamed));
     },
     follow,
@@ -318,7 +356,8 @@ function renamedWrite(asked: SketchWrite, now: string, item: RenamedItem): Sketc
 function queueWrite<R extends boolean | void>(
   self: SketchFiles,
   { name, file, text }: SketchWrite,
-  altered: boolean,
+  /** Asked after the write. */
+  altered: () => boolean,
   write: () => Promise<R>,
 ): Promise<R> {
   const key = keySketchFiles(self, name, file);
@@ -329,7 +368,7 @@ function queueWrite<R extends boolean | void>(
     .then(async () => {
       const done = await write();
       if (done === false) return done;
-      if (altered) {
+      if (altered()) {
         const entry = self.watchers.get(key);
         if (entry) scheduleCheckSketchFiles(self, entry, name, file);
         return done;

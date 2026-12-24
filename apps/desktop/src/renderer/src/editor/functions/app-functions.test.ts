@@ -125,6 +125,7 @@ describe('app editable functions', () => {
     });
     docs.files.set('fx', {
       name: 'fx',
+      text: null,
       history: createDocHistory({ doc: effect }),
       problems: [],
       modules: new Map(),

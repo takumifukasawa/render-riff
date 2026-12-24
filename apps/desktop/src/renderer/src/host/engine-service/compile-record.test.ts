@@ -233,7 +233,14 @@ describe('compile record: the bound on module entries (RD1 M3)', () => {
     seedLaneEffect('mine', { id: 'mine' } as EffectDef, seeded);
     setFreeLaneRun({ def: { id: 'free' } as EffectDef, modules: free! });
     const docs = createVfxDocs({} as VfxDocsDeps);
-    docs.files.set('d', { name: 'd', history: null, problems: [], modules: doc!, build: null });
+    docs.files.set('d', {
+      name: 'd',
+      text: null,
+      history: null,
+      problems: [],
+      modules: doc!,
+      build: null,
+    });
     expect(modulesInUse(docs)).toEqual([seeded, free, doc]);
     expect(modulesInUse(null)).toEqual([seeded, free]);
     setFreeLaneRun(null);

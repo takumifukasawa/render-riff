@@ -187,6 +187,12 @@ describe('FX-FP start: the project copy of freeParticles', () => {
         list: async () => [...files.keys()].sort(),
         load,
         save: async (_d, text, file) => void files.set(file!, text),
+        replace: async (_d, file, text, expected) => {
+          const current = files.get(file) ?? null;
+          if (current !== expected) return { ok: false, current };
+          files.set(file, text);
+          return { ok: true };
+        },
       },
       ...(sc
         ? {

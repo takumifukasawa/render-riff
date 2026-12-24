@@ -63,6 +63,14 @@ function setup(
         saves.push([file!, text]);
         disk.set(file!, text);
       },
+      replace: async (_dir, file, text, expected) => {
+        if (ctl.saveFails) throw new Error('EROFS: read-only file system');
+        const current = disk.get(file) ?? null;
+        if (current !== expected) return { ok: false, current };
+        saves.push([file, text]);
+        disk.set(file, text);
+        return { ok: true };
+      },
     },
     rebuild: async (id, def, modules): Promise<VfxLaneRebuild[]> => {
       rebuilds.push([id, def, modules.size]);
@@ -402,7 +410,7 @@ describe('G3-1a vfx docs: serial edits, redo, change notices, last build', () =>
   });
 
   it('one change notice per change (with the effect name); none for a refused or failed edit', async () => {
-    const { docs } = setup();
+    const { docs, disk } = setup();
     await loadVfxDocs(docs);
     const seen: VfxDocChange[] = [];
     const off = subscribeVfxDocs(docs, (c) => seen.push(c));
@@ -418,6 +426,7 @@ describe('G3-1a vfx docs: serial edits, redo, change notices, last build', () =>
     const next = effectTemplate('mine');
     next.capacity = 1234;
     await vfxFileChanged(docs, 'mine.vfx.json', serializeEffectFile(next));
+    disk.set('mine.vfx.json', '{ nope');
     await vfxFileChanged(docs, 'mine.vfx.json', '{ nope'); // problems change: a notice too
     expect(seen.map((c) => c.name)).toEqual(['mine', 'mine', 'mine', 'mine', 'mine']);
     expect(seen.map((c) => c.rev)).toEqual([...seen.map((c) => c.rev)].sort((x, y) => x - y));
@@ -541,8 +550,9 @@ describe('G-R1 vfx docs: review fixes', () => {
   });
 
   it('F4: a successful write clears the problems of an invalid outside edit', async () => {
-    const { docs } = setup();
+    const { docs, disk } = setup();
     await loadVfxDocs(docs);
+    disk.set('mine.vfx.json', '{ nope');
     await vfxFileChanged(docs, 'mine.vfx.json', '{ nope');
     expect(docs.files.get('mine')!.problems.length).toBeGreaterThan(0);
     const r = await applyVfxOps(docs, 'mine', [setLifeMax]);
@@ -593,5 +603,105 @@ describe('G-R1 F6: a staged rebuild does not hold the effect queue', () => {
     expect(await second).toMatchObject({ status: 'applied', revision: 2 });
     expect(docs.files.get('mine')!.build).toMatchObject({ status: 'applied', revision: 2 });
     expect(seen.length).toBe(3);
+  });
+});
+
+describe('MS1: an effect is saved with a compare', () => {
+  const outside = (capacity: number) =>
+    serializeEffectFile({ ...effectTemplate('mine'), capacity });
+  const docNow = (docs: ReturnType<typeof setup>['docs']) =>
+    docs.files.get('mine')!.history!.doc as EffectDef;
+
+  it('apply over an outside change nobody reported: refused, the outside text taken over; the repeat goes on top of it', async () => {
+    const { docs, disk, rebuilds } = setup();
+    await loadVfxDocs(docs);
+    disk.set('mine.vfx.json', outside(1234));
+    await expect(applyVfxOps(docs, 'mine', [setLifeMax])).rejects.toMatchObject({
+      message: expect.stringMatching(/^vfx\/mine\.vfx\.json changed outside the app/),
+      apiError: { code: 'busy', data: { reason: 'conflict' } },
+    });
+    expect(disk.get('mine.vfx.json')).toBe(outside(1234));
+    expect(docNow(docs).capacity).toBe(1234);
+    expect(docs.files.get('mine')!.history!.undo.map((s) => s.kind)).toEqual(['takeover']);
+    expect(rebuilds.map((r) => r[1].capacity)).toEqual([1234]);
+    // main's report of the same text comes later: nothing new
+    const rev = docs.rev;
+    await vfxFileChanged(docs, 'mine.vfx.json', outside(1234));
+    expect(docs.rev).toBe(rev);
+    expect(rebuilds).toHaveLength(1);
+    expect((await applyVfxOps(docs, 'mine', [setLifeMax])).status).toBe('applied');
+    expect(JSON.parse(disk.get('mine.vfx.json')!)).toMatchObject({ capacity: 1234 });
+    expect(docNow(docs).initialize.find((m) => m.id === 'life')!.params!['max']).toBe(0.5);
+  });
+
+  it('undo and redo are refused the same way', async () => {
+    for (const dir of ['undo', 'redo'] as const) {
+      const { docs, disk } = setup();
+      await loadVfxDocs(docs);
+      await applyVfxOps(docs, 'mine', [setLifeMax]);
+      if (dir === 'redo') await undoVfxDoc(docs, 'mine');
+      disk.set('mine.vfx.json', outside(1234));
+      const step = dir === 'undo' ? undoVfxDoc : redoVfxDoc;
+      await expect(step(docs, 'mine')).rejects.toMatchObject({
+        apiError: { code: 'busy' },
+      });
+      expect(disk.get('mine.vfx.json')).toBe(outside(1234));
+      expect(docNow(docs).capacity).toBe(1234);
+    }
+  });
+
+  it('an outside text that is no valid effect: refused, its problems shown, the lanes keep running', async () => {
+    const { docs, disk, rebuilds } = setup();
+    await loadVfxDocs(docs);
+    disk.set('mine.vfx.json', '{ nope');
+    await expect(applyVfxOps(docs, 'mine', [setLifeMax])).rejects.toMatchObject({
+      apiError: { code: 'busy' },
+    });
+    expect(disk.get('mine.vfx.json')).toBe('{ nope');
+    expect(docs.files.get('mine')!.problems[0]).toMatch(/not JSON/);
+    expect(rebuilds).toEqual([]);
+  });
+
+  it('a file deleted outside: refused, and the effect is gone until its file is back', async () => {
+    const { docs, disk } = setup();
+    await loadVfxDocs(docs);
+    disk.delete('mine.vfx.json');
+    await expect(applyVfxOps(docs, 'mine', [setLifeMax])).rejects.toMatchObject({
+      apiError: { code: 'busy' },
+      message: expect.stringContaining('was deleted outside the app'),
+    });
+    expect(disk.has('mine.vfx.json')).toBe(false);
+    expect(docs.files.has('mine')).toBe(false);
+    disk.set('mine.vfx.json', outside(1234));
+    await loadVfxDocs(docs);
+    expect(docNow(docs).capacity).toBe(1234);
+  });
+
+  it('quick edits and undos in a row never refuse each other', async () => {
+    const { docs, disk } = setup();
+    await loadVfxDocs(docs);
+    const original = disk.get('mine.vfx.json');
+    await Promise.all([
+      applyVfxOps(docs, 'mine', [setLifeMax]),
+      applyVfxOps(docs, 'mine', [{ ...setLifeMax, value: 0.25 }]),
+      undoVfxDoc(docs, 'mine'),
+      redoVfxDoc(docs, 'mine'),
+      undoVfxDoc(docs, 'mine'),
+      undoVfxDoc(docs, 'mine'),
+    ]);
+    expect(disk.get('mine.vfx.json')).toBe(original);
+  });
+
+  it('a report that waited behind an edit does not put its older text back', async () => {
+    const { docs, disk } = setup();
+    await loadVfxDocs(docs);
+    disk.set('mine.vfx.json', outside(1234));
+    await expect(applyVfxOps(docs, 'mine', [setLifeMax])).rejects.toThrow();
+    const again = applyVfxOps(docs, 'mine', [setLifeMax]);
+    const report = vfxFileChanged(docs, 'mine.vfx.json', outside(1234));
+    await again;
+    await report;
+    expect(docNow(docs)).toEqual(JSON.parse(disk.get('mine.vfx.json')!));
+    expect(docNow(docs).initialize.find((m) => m.id === 'life')!.params!['max']).toBe(0.5);
   });
 });
