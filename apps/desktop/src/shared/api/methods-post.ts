@@ -4,24 +4,22 @@
  * file of the same folder; the output window answers (it runs the passes). Values during a show go
  * through `params.set`, the GLSL through its file (function `post.<shader name>`). Pure TS.
  */
+import {
+  CHECK_RESULT,
+  DOC_APPLY_TIMEOUT_MS,
+  DOC_LABEL,
+  DOC_OPS,
+  STEP_PROPERTIES,
+  STEP_REQUIRED,
+  STEP_RESULT,
+  STEPS_INFO_PROPERTIES,
+  STRINGS,
+  type DocApplyResult,
+  type DocStepResult,
+  type DocStepsInfo,
+  type ShaderApiParam,
+} from './doc-schemas';
 import type { ApiMethodSpec } from './protocol';
-
-export const POST_APPLY_MAX_OPS = 200;
-export const POST_APPLY_MAX_LABEL = 200;
-/** How long an edit's answer waits for the output to run it. */
-export const POST_SETTLE_WAIT_MS = 8_000;
-export const POST_APPLY_TIMEOUT_MS = 20_000;
-
-/** A param as the shader declares it (`post.get` `params`). */
-export type PostApiParam = {
-  name: string;
-  type: 'float' | 'int' | 'bool' | 'vec2' | 'vec3' | 'vec4';
-  default: number | boolean | readonly number[];
-  doc: string;
-  unit?: string;
-  min?: number;
-  max?: number;
-};
 
 type PostEntryState = {
   /** ok: the file is valid; bad: it is not (`problems`). */
@@ -43,33 +41,21 @@ export type PostListEntry = PostEntryState & {
 };
 export type PostListResult = { snapshot: number; passes: PostListEntry[] };
 
-export type PostBuildInfo = {
-  status: 'applied' | 'staged' | 'stored' | 'failed';
-  revision: number | null;
-  errors: string[];
-};
+export type PostGetResult = PostEntryState &
+  DocStepsInfo & {
+    name: string;
+    pass?: unknown;
+    problems: string[];
+    /** The declaration of the shader that runs (null: it never compiled). */
+    params: ShaderApiParam[] | null;
+    reads: string[];
+    /** The live params by id (`post.<name>.mix`), as params.list / params.set name them. */
+    live: Record<string, unknown>;
+    revision: number | null;
+  };
 
-export type PostGetResult = PostEntryState & {
-  name: string;
-  pass?: unknown;
-  problems: string[];
-  /** The declaration of the shader that runs (null: it never compiled). */
-  params: PostApiParam[] | null;
-  reads: string[];
-  /** The live params by id (`post.<name>.mix`), as params.list / params.set name them. */
-  live: Record<string, unknown>;
-  revision: number | null;
-  canUndo: boolean;
-  canRedo: boolean;
-  undoLabel?: string;
-  redoLabel?: string;
-  build?: PostBuildInfo;
-};
-
-export type PostStepResult = PostBuildInfo & { stage?: 'validate' | 'build'; warnings: string[] };
-export type PostApplyResult = PostStepResult & { opCount: number };
-export type PostCreateResult = PostStepResult & { name: string; pass: unknown };
-export type PostCheckResult = { ok: boolean; errors: string[]; warnings: string[] };
+export type PostApplyResult = DocApplyResult;
+export type PostCreateResult = DocStepResult & { name: string; pass: unknown };
 
 const NAME = {
   type: 'string',
@@ -82,42 +68,7 @@ const NAME_ONLY = {
   properties: { name: NAME },
   additionalProperties: false,
 } as const;
-const STRINGS = { type: 'array', items: { type: 'string' } } as const;
 const POINT = { enum: ['beforeBloom', 'afterTonemap', 'final'] } as const;
-
-const OPS = {
-  type: 'array',
-  minItems: 1,
-  maxItems: POST_APPLY_MAX_OPS,
-  items: {
-    type: 'object',
-    required: ['op', 'path'],
-    properties: {
-      op: { enum: ['set', 'insert', 'remove', 'test'] },
-      path: { type: 'array', minItems: 1, items: { type: ['string', 'integer'] } },
-      index: { type: 'integer', minimum: 0, description: 'insert only (default: append).' },
-      value: {
-        description:
-          'set / insert; test: the value the path must hold (absent: the path must not exist).',
-      },
-    },
-    additionalProperties: false,
-  },
-} as const;
-
-const STEP_PROPERTIES = {
-  status: { enum: ['applied', 'staged', 'stored', 'failed'] },
-  stage: { enum: ['validate', 'build'] },
-  revision: { type: ['integer', 'null'], description: "Of the shader's live pipeline." },
-  errors: STRINGS,
-  warnings: STRINGS,
-} as const;
-const STEP_REQUIRED = ['status', 'revision', 'errors', 'warnings'] as const;
-const STEP_RESULT = {
-  type: 'object',
-  required: STEP_REQUIRED,
-  properties: STEP_PROPERTIES,
-} as const;
 
 const FLOW =
   ' Flow: post.blocks (points, shader contract, limits) -> post.create {name, point, glsl} -> params.set {id: "post.<name>.enabled", value: true} to try it, post.apply to keep it -> capture.';
@@ -191,19 +142,7 @@ export const POST_API_METHODS: readonly ApiMethodSpec[] = [
         reads: STRINGS,
         live: { type: 'object' },
         revision: { type: ['integer', 'null'] },
-        canUndo: { type: 'boolean' },
-        canRedo: { type: 'boolean' },
-        undoLabel: { type: 'string' },
-        redoLabel: { type: 'string' },
-        build: {
-          type: 'object',
-          required: ['status', 'revision', 'errors'],
-          properties: {
-            status: STEP_PROPERTIES.status,
-            revision: STEP_PROPERTIES.revision,
-            errors: STRINGS,
-          },
-        },
+        ...STEPS_INFO_PROPERTIES,
       },
     },
   },
@@ -237,7 +176,7 @@ export const POST_API_METHODS: readonly ApiMethodSpec[] = [
       required: ['name', 'pass', ...STEP_REQUIRED],
       properties: { name: { type: 'string' }, pass: { type: 'object' }, ...STEP_PROPERTIES },
     },
-    timeoutMs: POST_APPLY_TIMEOUT_MS,
+    timeoutMs: DOC_APPLY_TIMEOUT_MS,
   },
   {
     name: 'post.apply',
@@ -251,13 +190,8 @@ export const POST_API_METHODS: readonly ApiMethodSpec[] = [
       required: ['name', 'ops'],
       properties: {
         name: NAME,
-        ops: OPS,
-        label: {
-          type: 'string',
-          minLength: 1,
-          maxLength: POST_APPLY_MAX_LABEL,
-          description: 'The undo step name.',
-        },
+        ops: DOC_OPS,
+        label: DOC_LABEL,
       },
       additionalProperties: false,
     },
@@ -266,7 +200,7 @@ export const POST_API_METHODS: readonly ApiMethodSpec[] = [
       required: [...STEP_REQUIRED, 'opCount'],
       properties: { ...STEP_PROPERTIES, opCount: { type: 'integer' } },
     },
-    timeoutMs: POST_APPLY_TIMEOUT_MS,
+    timeoutMs: DOC_APPLY_TIMEOUT_MS,
   },
   {
     name: 'post.undo',
@@ -277,7 +211,7 @@ export const POST_API_METHODS: readonly ApiMethodSpec[] = [
       CONFLICT,
     params: NAME_ONLY,
     result: STEP_RESULT,
-    timeoutMs: POST_APPLY_TIMEOUT_MS,
+    timeoutMs: DOC_APPLY_TIMEOUT_MS,
   },
   {
     name: 'post.redo',
@@ -288,7 +222,7 @@ export const POST_API_METHODS: readonly ApiMethodSpec[] = [
       CONFLICT,
     params: NAME_ONLY,
     result: STEP_RESULT,
-    timeoutMs: POST_APPLY_TIMEOUT_MS,
+    timeoutMs: DOC_APPLY_TIMEOUT_MS,
   },
   {
     name: 'post.check',
@@ -299,14 +233,10 @@ export const POST_API_METHODS: readonly ApiMethodSpec[] = [
     params: {
       type: 'object',
       required: ['name', 'ops'],
-      properties: { name: NAME, ops: OPS },
+      properties: { name: NAME, ops: DOC_OPS },
       additionalProperties: false,
     },
-    result: {
-      type: 'object',
-      required: ['ok', 'errors', 'warnings'],
-      properties: { ok: { type: 'boolean' }, errors: STRINGS, warnings: STRINGS },
-    },
+    result: CHECK_RESULT,
   },
   {
     name: 'post.blocks',
