@@ -39,6 +39,7 @@ import {
   trashItems,
   type FileOpsHost,
 } from './project-files';
+import type { WriteGate } from './write-gate';
 
 type E2eGlobals = {
   __renderRiffTrashed?: { from: string; to: string }[];
@@ -77,6 +78,7 @@ export const SHADER_TEMPLATES: ReadonlyMap<string, string> = new Map([
 export function fileOpsHost(
   recordingsDir: string,
   sceneGuard: FileOpsHost['sceneGuard'],
+  gate: WriteGate,
 ): FileOpsHost {
   const base = {
     root: projectRoot(),
@@ -84,6 +86,7 @@ export function fileOpsHost(
     shaderTemplate: DEFAULT_SDF_MAP_GLSL,
     shaderTemplates: SHADER_TEMPLATES,
     sceneGuard,
+    gate,
   };
   if (!e2e())
     return {
@@ -109,16 +112,19 @@ export function fileOpsHost(
 
 /**
  * `sceneGuard` (PB04 / PF01, scene-ipc.ts): runs Rename / Delete with the open scenes, which they
- * refuse, in the queue scene loads use.
+ * refuse, in the queue scene loads use. `gate` (RQ1): the one the sketch, scene and timeline IPC
+ * save through.
  */
 export function registerProjectFilesIpc(
   recordingsDir: () => string,
   sceneGuard: FileOpsHost['sceneGuard'],
   midiTargetsChanged: NonNullable<FileOpsHost['midiTargetsChanged']>,
+  gate: WriteGate,
 ): void {
   const editor = ['editor'] as const;
   let host: FileOpsHost | null = null;
-  const h = () => (host ??= { ...fileOpsHost(recordingsDir(), sceneGuard), midiTargetsChanged });
+  const h = () =>
+    (host ??= { ...fileOpsHost(recordingsDir(), sceneGuard, gate), midiTargetsChanged });
   guardedHandle(
     ipcMain,
     CHANNELS.projectFilesNewFolder,

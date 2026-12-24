@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TIMELINE_FILE_SUFFIX } from '@render-riff/timeline';
 import { CHANNELS } from '../shared/channels';
 import type { TimelineSnapshot } from '../shared/timeline-files';
+import { createWriteGate } from './write-gate';
 
 const watchCbs: ((e: string, filename: string | null) => void)[] = [];
 
@@ -49,7 +50,7 @@ describe('timeline IPC watch (A1-4)', () => {
     const { registerTimelineIpc } = await import('./timeline-ipc');
     const output = fakeWindow();
     const editor = fakeWindow();
-    const ipc = registerTimelineIpc(() => root);
+    const ipc = registerTimelineIpc(() => root, createWriteGate());
     ipc.watchFor(output.win as never);
     ipc.watchFor(editor.win as never);
     await sleep(300); // the initial (forced) scan

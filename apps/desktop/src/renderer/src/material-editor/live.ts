@@ -30,6 +30,11 @@ export type MaterialLive = {
   readonly settling: Map<string, { value: ParamValue; until: number }>;
   /** What each source last said a material's file holds (`noteFileValues`). */
   readonly files: Map<string, Readonly<Record<string, unknown>>>;
+  /**
+   * Material -> the live ids two of its declared params ask for (`foo_x`: a float of that name and
+   * the first number of a vec4 `foo`) -> the one that has it (`noteLiveParams`).
+   */
+  readonly owners: Map<string, ReadonlyMap<string, string>>;
   /** Moves when an answer of `liveMaterialValue` / `isTimelineHeld` may have changed. */
   revision: number;
   readonly listeners: Set<() => void>;
@@ -46,6 +51,7 @@ export const createMaterialLive = (): MaterialLive => ({
   stale: new Set(),
   settling: new Map(),
   files: new Map(),
+  owners: new Map(),
   revision: 0,
   listeners: new Set(),
 });
@@ -86,11 +92,43 @@ export function tickMaterialLive(s: MaterialLive, tick: MaterialTick | null, now
   changed(s);
 }
 
-/** The live params of a field, each with how to read its part of the field's value. */
-const partsOf = (material: string, f: LiveField): { id: string; at?: number }[] =>
+type LivePart = { id: string; at?: number };
+
+/** The live ids a field asks for, each with how to read its part of the field's value. */
+const idsOf = (material: string, f: LiveField): LivePart[] =>
   f.vec4
     ? AXES.map((axis, at) => ({ id: `${PREFIX}${material}.${f.name}_${axis}`, at }))
     : [{ id: `${PREFIX}${material}.${f.name}` }];
+
+/** The live params of a field: the ids it asks for that are not another declared param's. */
+function partsOf(s: MaterialLive, material: string, f: LiveField): LivePart[] {
+  const ids = idsOf(material, f);
+  const owners = s.owners.get(material);
+  return owners ? ids.filter(({ id }) => (owners.get(id) ?? f.name) === f.name) : ids;
+}
+
+const NO_OWNERS: ReadonlyMap<string, string> = new Map();
+
+/** What the shader of `material` declares, in its order: the first to ask for a live id has it. */
+export function noteLiveParams(
+  s: MaterialLive,
+  material: string,
+  params: readonly { name: string; type: string }[],
+): void {
+  const first = new Map<string, string>();
+  const owners = new Map<string, string>();
+  for (const { name, type } of params)
+    for (const { id } of idsOf(material, { name, vec4: type === 'vec4' })) {
+      const owner = first.get(id);
+      if (owner === undefined) first.set(id, name);
+      else owners.set(id, owner);
+    }
+  const before = s.owners.get(material) ?? NO_OWNERS;
+  if (before.size === owners.size && [...owners].every(([id, o]) => before.get(id) === o)) return;
+  if (owners.size > 0) s.owners.set(material, owners);
+  else s.owners.delete(material);
+  changed(s);
+}
 
 const partOf = (value: LiveNumberOrVector, at: number | undefined): ParamValue =>
   (at === undefined ? value : (value as readonly number[])[at]!) as ParamValue;
@@ -101,7 +139,9 @@ export function liveMaterialValue(
   material: string,
   f: LiveField,
 ): LiveNumberOrVector | null {
-  const parts = partsOf(material, f).map(
+  const own = partsOf(s, material, f);
+  if (own.length < (f.vec4 ? AXES.length : 1)) return null; // (some of) it is not live
+  const parts = own.map(
     ({ id }) => s.settling.get(id)?.value ?? (s.stale.has(id) ? undefined : s.values.get(id)),
   );
   if (parts.some((v) => v === undefined)) return null;
@@ -110,17 +150,21 @@ export function liveMaterialValue(
 
 /** A timeline holds the field, or one of its numbers. */
 export const isTimelineHeld = (s: MaterialLive, material: string, f: LiveField): boolean =>
-  partsOf(material, f).some(({ id }) => s.held.has(id));
+  partsOf(s, material, f).some(({ id }) => s.held.has(id));
 
-/** The writes that show `value` on every mesh of the material: only of params the output has. */
+/**
+ * The writes that show `value` on every mesh of the material: only of params the output has, and of
+ * `also` (known to it before: after a reload its values are not known until the first tick).
+ */
 export const liveWrites = (
   s: MaterialLive,
   material: string,
   f: LiveField,
   value: LiveNumberOrVector,
+  also?: ReadonlySet<string>,
 ): { id: string; value: ParamValue }[] =>
-  partsOf(material, f)
-    .filter(({ id }) => s.values.has(id))
+  partsOf(s, material, f)
+    .filter(({ id }) => s.values.has(id) || also?.has(id))
     .map(({ id, at }) => ({ id, value: partOf(value, at) }));
 
 /** This window wrote `value`: it is the live value, whatever a tick on its way says. */
@@ -130,8 +174,9 @@ export function settleMaterialLive(
   f: LiveField,
   value: LiveNumberOrVector,
   now: number,
+  also?: ReadonlySet<string>,
 ): void {
-  const writes = liveWrites(s, material, f, value);
+  const writes = liveWrites(s, material, f, value, also);
   if (writes.length === 0) return;
   for (const w of writes) s.settling.set(w.id, { value: w.value, until: now + SETTLE_MS });
   changed(s);
@@ -156,7 +201,7 @@ export function noteFileValues(
     if (!Object.hasOwn(before, name) || sameMaterialValue(before[name], v)) continue;
     any = true;
     for (const vec4 of [false, true])
-      for (const { id, at } of partsOf(material, { name, vec4 })) {
+      for (const { id, at } of partsOf(s, material, { name, vec4 })) {
         if (!s.values.has(id)) continue;
         s.stale.add(id);
         // written before this change of the file (an undo right after an edit)

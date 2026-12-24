@@ -14,6 +14,8 @@ export type MaterialInfo = {
   values: Record<string, MaterialParamValue>;
   /** The params its shader declares: absent = it has no shader, null = not known (yet). */
   declaration?: MaterialDeclaration | null;
+  /** What is wrong with the GLSL file its file names, as it is now (absent: nothing). */
+  shaderProblems?: readonly string[];
 };
 
 export type MaterialsReport = {

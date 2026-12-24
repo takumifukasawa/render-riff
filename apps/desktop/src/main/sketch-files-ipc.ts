@@ -37,6 +37,7 @@ import {
   removeFolderWatchLimits,
   isWatchedSketchFile,
 } from './sketch-watch-limits';
+import type { WriteGate } from './write-gate';
 
 /** What one window watches. */
 type WindowWatches = {
@@ -47,12 +48,12 @@ type WindowWatches = {
 };
 
 /** Register sketch IPC once at startup; call `watchFor` per window. */
-export function registerSketchIpc(): {
+export function registerSketchIpc(gate: WriteGate): {
   watchFor(win: BrowserWindow): void;
   load(name: string): Promise<string>;
 } {
   // PJ01: sketch folders (`<project>/<sketch>/<file>`) and LUTs live in the project folder
-  const files = createSketchFiles(projectRoot());
+  const files = createSketchFiles(projectRoot(), undefined, gate);
   // Non-default files (the editable functions of T309) are watched from their first load, per
   // sending window; the default file is watched by `watchFor` (window creation).
   const watched = new WeakMap<object, WindowWatches>();

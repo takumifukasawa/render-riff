@@ -363,7 +363,8 @@ export function installFixtures(): Promise<Fixtures> {
     await bootEditorScene({
       api: {
         load: async (name: string) => ({ name, scene, origin: 'file' as const }),
-        save: async () => {},
+        save: async () => ({}),
+        onFlush: () => () => {},
         list: async () => ['main', 'second'],
         openName: async () => ({ name: 'main' }),
         remember: async () => {},

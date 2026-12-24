@@ -29,6 +29,7 @@ import {
   testEntity,
   withRole,
 } from '@render-riff/scene/src/test-builders';
+import { createWriteGate } from './write-gate';
 
 /** PB06 (Q124 rewrite): Rename rewrites the references in the saved scenes (temp project). */
 let tmp: string;
@@ -85,6 +86,7 @@ beforeEach(() => {
     reveal: () => undefined,
     copy: () => undefined,
     sceneGuard: (fn) => fn(open),
+    gate: createWriteGate(),
   };
 });
 afterEach(() => rmSync(tmp, { recursive: true, force: true }));

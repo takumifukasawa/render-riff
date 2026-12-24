@@ -3,6 +3,7 @@ import { isSceneName, validateScene, type Scene } from '@render-riff/scene';
 import './scene-registry'; // V6R01: the built-in extensions' scene types
 import { CHANNELS } from '../shared/channels';
 import type { SceneLoadResult } from '../shared/preload-api';
+import { SCENE_SAVE_MODES, type SceneSaveMode } from '../shared/scene-save';
 import { guardedHandle } from './ipc-guard';
 import { lastGoodFile, readLastGood } from './last-good-file';
 import {
@@ -12,18 +13,20 @@ import {
   rememberOpenSceneGuard,
 } from './project-files-open-scene';
 import { assertRealInside } from './project-root';
-import {
-  createSceneFile,
-  listSceneNames,
-  readSceneFile,
-  resolveOpenScene,
-  scenePath,
-  writeSceneFile,
-} from './scene-file';
+import { createSceneFile, listSceneNames, resolveOpenScene, scenePath } from './scene-file';
+import { createSceneSaves, loadScene, saveScene, scenesSettled } from './scene-save';
 import { projectStatePath, readProjectViewState, writeProjectViewState } from './scene-state';
+import type { WriteGate } from './write-gate';
 
 function assertSceneName(name: unknown): asserts name is string {
   if (!isSceneName(name)) throw new Error('invalid scene name');
+}
+
+function sceneSaveMode(mode: unknown): SceneSaveMode {
+  if (mode === undefined) return 'save';
+  const m = SCENE_SAVE_MODES.find((x) => x === mode);
+  if (m === undefined) throw new Error('invalid scene save mode');
+  return m;
 }
 
 /**
@@ -31,7 +34,8 @@ function assertSceneName(name: unknown): asserts name is string {
  * writes `<project folder>/scenes/<name>.scene.json` (PJ01: `root` = main/project.ts
  * `projectRoot()`; the e2e fixtures move it with the override variable). Editor role only (role-checked per channel:
  * main/editor-ipc-roles.test.ts). A save validates the scene before the disk is touched and writes
- * the serialized envelope, never the raw payload; saves to one file are serialized.
+ * the serialized envelope, never the raw payload; saves to one file are serialized. SV1: a save
+ * finds a file changed outside the app and answers `conflict` (scene-save.ts).
  */
 export type SceneIpc = {
   /**
@@ -41,10 +45,13 @@ export type SceneIpc = {
    * (project-files-open-scene.ts), so it cannot interleave with a scene open.
    */
   sceneGuard<T>(fn: (openScenes: readonly string[]) => Promise<T>): Promise<T>;
+  /** SV1: whether a save has not ended, and the end of those (a quit waits for it). */
+  saving(): boolean;
+  settled(): Promise<void>;
 };
 
-export function registerSceneIpc(root: () => string): SceneIpc {
-  const queues = new Map<string, Promise<unknown>>();
+export function registerSceneIpc(root: () => string, gate: WriteGate): SceneIpc {
+  const saves = createSceneSaves(root, gate);
   const guard = createOpenSceneGuard();
   // RV01: this project's last-good only (another project's scene is never a fallback here)
   const lastGood = async () => readLastGood(await lastGoodFile(app.getPath('userData'), root()));
@@ -57,41 +64,26 @@ export function registerSceneIpc(root: () => string): SceneIpc {
     CHANNELS.sceneLoad,
     async (_e, name: unknown): Promise<SceneLoadResult> => {
       assertSceneName(name);
-      const path = scenePath(root(), name);
       // PF01: in the open-scene queue (never interleaved with a Rename / Delete); `name` is the
       // scene main served once the read resolves
-      return loadOpenSceneGuard(guard, name, async () => {
-        // a load waits for the saves already queued for that file
-        await (queues.get(path) ?? Promise.resolve()).catch(() => {});
-        await assertRealInside(root(), path); // RV01: a linked scenes/ may not lead out
+      return loadOpenSceneGuard(guard, name, () =>
         // P401: a v3 file gets a Post Process Volume holding the post values the app had
-        return readSceneFile(path, name, lastGoodScene(name), undefined, async () => ({
+        loadScene(saves, name, lastGoodScene(name), async () => ({
           postValues: (await lastGood())?.params ?? {},
-        }));
-      });
+        })),
+      );
     },
     ['editor'],
   );
   guardedHandle(
     ipcMain,
     CHANNELS.sceneSave,
-    (_e, name: unknown, scene: unknown) => {
+    (_e, name: unknown, scene: unknown, mode: unknown) => {
       assertSceneName(name);
+      const how = sceneSaveMode(mode);
       const v = validateScene(scene); // before the disk is touched
       if (!v.ok) throw new Error(`invalid scene: ${v.problem}`);
-      const path = scenePath(root(), name);
-      const next = (queues.get(path) ?? Promise.resolve())
-        .catch(() => {})
-        .then(async () => {
-          await assertRealInside(root(), path); // RV01: a linked scenes/ may not lead out
-          await writeSceneFile(path, v.scene);
-        });
-      queues.set(path, next);
-      void next.then(
-        () => queues.get(path) === next && queues.delete(path),
-        () => queues.get(path) === next && queues.delete(path),
-      );
-      return next;
+      return saveScene(saves, name, v.scene, how);
     },
     ['editor'],
   );
@@ -145,5 +137,7 @@ export function registerSceneIpc(root: () => string): SceneIpc {
   );
   return {
     sceneGuard: (fn) => exclusiveOpenSceneGuard(guard, async () => (await resolveOpen()).name, fn),
+    saving: () => saves.pending.size > 0,
+    settled: () => scenesSettled(saves),
   };
 }

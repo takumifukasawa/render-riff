@@ -1,5 +1,6 @@
 import './crash-guard-boot';
 import { app, BrowserWindow, ipcMain, Menu, MessageChannelMain, screen, session } from 'electron';
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -42,6 +43,7 @@ import { registerSessionValuesIpc } from './session-values-ipc';
 import { registerSketchIpc } from './sketch-files-ipc';
 import { apiEndpointEnabled, createNavigationTracker } from 'app-mcp-bridge/host';
 import { openProjectAtStart, projectRoot, sampleDir } from './project';
+import { projectPath } from './project-root';
 import { checkSampleProjectDir } from './project-new';
 import { registerUiLayoutIpc } from './ui-layout-ipc';
 import { answerEditorAsk, askEditor, createEditorAsker, editorAskerGone } from './editor-ask';
@@ -56,6 +58,7 @@ import { pushRemoteLayout, registerRemoteLayoutIpc } from './remote-layout-ipc';
 import midiTargetsJson from '../renderer/src/midi/targets.config.json';
 import { pushMidiTargets, registerMidiTargetsIpc } from './midi-targets-ipc';
 import { registerProjectFilesIpc } from './project-files-ipc';
+import { createWriteGate } from './write-gate';
 import { registerChromeIpc, watchMaximized } from './chrome-ipc';
 import {
   readRecentProjects,
@@ -113,7 +116,12 @@ registerScriptScheme();
 registerAudioScheme();
 // PJ01: every project-file IPC below is rooted at projectRoot() (main/project.ts)
 const projectOpened = openProjectAtStart();
-const sketchIpc = registerSketchIpc();
+// RQ1: one gate for every IPC that saves project files and for the Project panel's Rename / Delete
+// (SV1: it looks whether a name is on disk when a save comes right after that name was renamed)
+const writeGate = createWriteGate((path) =>
+  existsSync(projectPath(projectRoot(), ...path.split('/'))),
+);
+const sketchIpc = registerSketchIpc(writeGate);
 registerPlacementIpc(
   () => placer,
   // OUT2: Start output / Play Standalone / a placement show re-create a closed output window
@@ -146,8 +154,24 @@ installQuitHold(
       .then(() => uiLayoutIpc.settled()),
   { timeoutMs: LAYOUT_FLUSH_TIMEOUT_MS },
 );
-const sceneIpc = registerSceneIpc(projectRoot);
-const timelineIpc = registerTimelineIpc(projectRoot); // TL07
+const sceneIpc = registerSceneIpc(projectRoot, writeGate);
+// SV1: the scene's last edit is written before the app quits, the save's debounce included; what the
+// page sends while it closes is waited for once more
+const SCENE_QUIT_WAIT_MS = 5000;
+installQuitHold(
+  app,
+  () =>
+    askEditor(editorAsker, 'scene.flush', LAYOUT_FLUSH_TIMEOUT_MS)
+      .catch(() => undefined)
+      .then(() => sceneIpc.settled()),
+  { timeoutMs: SCENE_QUIT_WAIT_MS },
+);
+installQuitHold(app, () => sceneIpc.settled(), {
+  event: 'will-quit',
+  when: () => sceneIpc.saving(),
+  timeoutMs: SCENE_QUIT_WAIT_MS,
+});
+const timelineIpc = registerTimelineIpc(projectRoot, writeGate); // TL07
 // F5-4: remote.json (iPhone layout); consumers (F5-3b / F5-7) read `.get()` and subscribe via onChange
 // F5-3b: the output window reads it over IPC and gets every change
 const remoteLayout = createRemoteLayoutHost({
@@ -178,6 +202,7 @@ registerProjectFilesIpc(
   recordingsDir,
   (fn) => sceneIpc.sceneGuard(fn),
   (targets) => pushMidiTargets([live('editor'), live('output')], targets),
+  writeGate,
 );
 // UI04: the editor's designed title bar (caption buttons, in-window menu) on Windows / Linux
 registerChromeIpc();

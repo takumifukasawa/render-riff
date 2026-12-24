@@ -5,7 +5,9 @@
  * No React, no store.
  */
 import {
+  DEFAULT_MATERIAL_ID,
   MAX_EMISSIVE_INTENSITY,
+  MAX_MATERIAL_FILES,
   type MaterialParam,
   type MaterialParamType,
 } from '@render-riff/scene';
@@ -13,6 +15,7 @@ import type { DocOp } from '@render-riff/timeline';
 import type { ShaderApiParam } from '../../../shared/api/doc-schemas';
 import type { MaterialGetResult } from '../../../shared/api/methods-material';
 import type { DocEdit, DocEditState, DocKind, DocValue } from '../doc-edit/store';
+import type { MaterialsReport } from '../host/protocol/material-report';
 import { EMISSIVE_INTENSITY_TIP, EMISSIVE_TIP } from '../inspector/mesh-values';
 import { liveDotText } from '../vfx-stack/live';
 import {
@@ -185,3 +188,18 @@ export const liveTip = (v: RowView): string =>
   `${typeof v.shown === 'object' ? `live: ${valueText(v.shown)}` : liveDotText(v.shown!)} (${
     v.inFile ? 'file' : 'default'
   }: ${valueText(v.file)})`;
+
+/**
+ * The material is over the scene's limit: the output draws no mesh with it, whatever its file says.
+ * (By the output's report: `state` of the document's copy is as old as its last read.)
+ */
+export const overMaterialLimit = (
+  id: string,
+  users: number,
+  report: MaterialsReport | null,
+): boolean =>
+  users > 0 &&
+  id !== DEFAULT_MATERIAL_ID &&
+  report !== null &&
+  !report.materials.some((m) => m.id === id) &&
+  report.materials.filter((m) => m.id !== DEFAULT_MATERIAL_ID).length >= MAX_MATERIAL_FILES;

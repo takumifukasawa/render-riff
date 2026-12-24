@@ -1,9 +1,11 @@
 // M3a: the live params of a material (`material.<id>.<param>`) on the real GPU, read in the G-buffer:
+// - a slot is put on a material value in the MIDI panel's picker (M3R1), and then
 // - a MIDI slot moves the roughness of every mesh that has none of its own, builds no pipeline and
 //   does not change what the editor knows of the file; one on `emissiveIntensity` (M3d) makes them
 //   glow;
 // - a param track drives it in Play, Stop gives the value back;
-// - a reload of the output keeps the live value, Restart goes back to the file.
+// - a reload of the output keeps the live value, a file edited while the output is away is drawn with
+//   its new values (M3R2), Restart goes back to the file.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -48,7 +50,7 @@ test('M3a: MIDI and a param track drive a material; a mesh with its own value st
         settings: {
           surfaceMigrated: true,
           midi: {
-            targets: { '0': 'material.live.roughness', '1': 'material.live.emissiveIntensity' },
+            targets: { '1': 'material.live.emissiveIntensity' },
           },
         },
       },
@@ -151,6 +153,21 @@ test('M3a: MIDI and a param track drive a material; a mesh with its own value st
     const toggle = editor.getByTestId('midi-keymap-toggle');
     if ((await toggle.getAttribute('aria-checked')) !== 'true') await toggle.click();
     await expect(toggle).toHaveAttribute('aria-checked', 'true');
+    // M3R1: slot 1 is put on the roughness in the picker, not in project.json
+    const slot = editor.getByTestId('midi-target-0');
+    await slot.click();
+    const picker = editor.getByTestId('midi-target-picker');
+    await picker.getByRole('combobox').fill('material live');
+    await expect(picker.getByText('roughness', { exact: true })).toBeVisible();
+    await expect(picker.getByText('shine', { exact: true })).toBeVisible();
+    await expect(picker.getByText('color', { exact: true })).toHaveCount(0); // MIDI takes no colour
+    if (process.env['RR_SHOT_PICKER'])
+      await editor.screenshot({ path: process.env['RR_SHOT_PICKER'] });
+    await picker.getByRole('combobox').fill('material live roughness');
+    await editor.keyboard.press('Enter');
+    await expect(slot).toHaveAttribute('data-target', 'material.live.roughness');
+    await expect(slot).not.toHaveAttribute('data-missing');
+    await shows([0.2, 0], [0.7, 0]); // nothing jumps until the knob moves
     const knob = async (key: string) => {
       await editor.getByTestId('game-view').focus();
       await editor.keyboard.press(key);
@@ -182,11 +199,21 @@ test('M3a: MIDI and a param track drive a material; a mesh with its own value st
     await page.reload();
     await cameraReady();
     await shows([1, 0], [0.7, 0]);
+    // the file is edited while the output page is away: only the roughness was a live value
+    const url = page.url();
+    await page.waitForTimeout(800);
+    await page.goto('about:blank');
+    const { values, ...rest } = JSON.parse(text) as { values: object };
+    const edited = JSON.stringify({ ...rest, values: { ...values, shine: 0.5 } });
+    writeFileSync(file, edited);
+    await page.goto(url);
+    await cameraReady();
+    await shows([1, 0.5], [0.7, 0.5]);
     // (Restart = Stop + Play: the track drives again)
     await client.result('commands.run', { id: 'scene.restart' });
     await shows([0.2, 1], [0.7, 1]);
     await expect.poll(builds).toBe(1);
-    expect(readFileSync(file, 'utf8')).toBe(text);
+    expect(readFileSync(file, 'utf8')).toBe(edited);
   } finally {
     await app.close();
     for (const d of [dir, apiDir]) rmSync(d, { recursive: true, force: true });

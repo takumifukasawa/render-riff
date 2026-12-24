@@ -2,6 +2,7 @@ import type { IpcRenderer } from 'electron';
 import { CHANNELS } from '../shared/channels';
 import type { AssetsApi, SceneApi, SceneLoadResult, UiLayoutApi } from '../shared/preload-api';
 import type { ProjectTreeListing } from '../shared/project-tree';
+import type { SceneSaveAnswer } from '../shared/scene-save';
 import type { UiLayoutState } from '../shared/ui-layout';
 import type { EditorAsks } from './editor-ask';
 
@@ -21,10 +22,12 @@ export function createAssetsApi(ipc: IpcRenderer): AssetsApi {
 }
 
 /** SC01: the authored scene files (editor only; main checks the role and validates the scene). */
-export function createSceneApi(ipc: IpcRenderer): SceneApi {
+export function createSceneApi(ipc: IpcRenderer, asks: EditorAsks): SceneApi {
   return {
     load: (name) => ipc.invoke(CHANNELS.sceneLoad, name) as Promise<SceneLoadResult>,
-    save: (name, scene) => ipc.invoke(CHANNELS.sceneSave, name, scene) as Promise<void>,
+    save: (name, scene, mode) =>
+      ipc.invoke(CHANNELS.sceneSave, name, scene, mode) as Promise<SceneSaveAnswer>,
+    onFlush: (flush) => asks.handle('scene.flush', flush),
     list: () => ipc.invoke(CHANNELS.sceneList) as Promise<string[]>,
     openName: () =>
       ipc.invoke(CHANNELS.sceneOpenName) as Promise<{ name: string; problem?: string }>,

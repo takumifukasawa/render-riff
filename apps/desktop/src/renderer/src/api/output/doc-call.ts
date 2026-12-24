@@ -75,7 +75,7 @@ export function serveDocCalls(d: DocCallDeps): () => void {
   };
   follow('material', d.docs.material);
   const { material } = d.docs;
-  if (material) offs.push(followDeclarations(d.events, material));
+  if (material) offs.push(followShaders(d.events, material));
   return () => {
     for (const off of offs) off();
   };
@@ -108,14 +108,19 @@ function followDocs<T>(
   return offs;
 }
 
-/** A material in use is drawn with another declaration: its shader was applied (saved or not). */
-function followDeclarations(events: Pick<EngineClient, 'on'>, docs: MaterialDocs): () => void {
+/**
+ * The shader of a material in use was applied (saved or not), and `get` answers something else: the
+ * declaration is another one, or what is wrong with the shader.
+ */
+function followShaders(events: Pick<EngineClient, 'on'>, docs: MaterialDocs): () => void {
   let last = new Map<string, string>();
   return events.on('material.files', ({ materials }: MaterialsReport) => {
-    const now = new Map(materials.map((m) => [m.id, JSON.stringify(m.declaration) ?? '']));
+    const now = new Map(
+      materials.map((m) => [m.id, JSON.stringify([m.declaration, m.shaderProblems])]),
+    );
     const before = last;
     last = now;
-    for (const [id, declaration] of now)
-      if (before.has(id) && before.get(id) !== declaration) touchFolderDoc(docs, id);
+    for (const [id, shader] of now)
+      if (before.has(id) && before.get(id) !== shader) touchFolderDoc(docs, id);
   });
 }

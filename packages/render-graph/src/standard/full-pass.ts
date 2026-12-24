@@ -18,7 +18,8 @@
  * step of the active size keeps the history: last frame's part is resampled into the new one.
  *
  * Per view the pass owns two textures: `cur` (the shader's output) and `prev` (its guarded copy
- * from the last frame: `rrPrevTex` next frame; ping-pong in effect). The guard (`finite3`, NaN /
+ * from the last frame: `rrPrevTex` next frame; ping-pong in effect). They go with the view when it
+ * is removed or rests (`releaseView`); its next frame starts without a history. The guard (`finite3`, NaN /
  * Inf -> 0, clamp) sits between the shader and everything that reads it, so a NaN never feeds
  * back. No pipeline yet or the pass disabled = nothing is recorded; after a failed edit the last
  * good pipeline keeps drawing. Capture RGB / depth are 1x1 zero textures unless `capture()` gives
@@ -115,15 +116,18 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
     frameData: new Float32Array(FRAME_FLOAT_COUNT),
     sizeData: new Float32Array(4),
   };
+  const dropView = (view: string) => {
+    const v = s.views.get(view);
+    if (!v) return;
+    s.views.delete(view);
+    v.cur.destroy();
+    v.prev.destroy();
+    v.frame.destroy();
+    v.size.destroy();
+    v.resize.destroy();
+  };
   const dropViews = () => {
-    for (const v of s.views.values()) {
-      v.cur.destroy();
-      v.prev.destroy();
-      v.frame.destroy();
-      v.size.destroy();
-      v.resize.destroy();
-    }
-    s.views.clear();
+    for (const view of [...s.views.keys()]) dropView(view);
   };
   const reset = (device: GPUDevice | null) => {
     dropViews();
@@ -177,13 +181,7 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
   const viewState = (device: GPUDevice, view: string, w: number, h: number): ViewState => {
     const have = s.views.get(view);
     if (have && have.width === w && have.height === h) return have;
-    if (have) {
-      have.cur.destroy();
-      have.prev.destroy();
-      have.frame.destroy();
-      have.size.destroy();
-      have.resize.destroy();
-    }
+    dropView(view);
     const tex = (label: string) =>
       device.createTexture({
         label: `${o.name} ${view} ${label}`,
@@ -351,6 +349,8 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
         active,
       );
     },
+    // between frames (`releaseGraphView`): what was submitted with the textures still completes
+    releaseView: dropView,
     destroy() {
       reset(null);
     },

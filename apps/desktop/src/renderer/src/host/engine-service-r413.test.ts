@@ -2,6 +2,7 @@
 // its reopen at start runs under the crash-loop marker, and what the editor asks for while the
 // view is closed (Lighting / Shadow / SDF params, a monitor window) waits for the view
 // instead of being dropped. A fake stage-3 runtime (no GPU) records what it was given.
+import { createParamSet, defineParams, reschemaParamSet, setParamAny } from '@render-riff/params';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CompileRequest } from '../../../shared/compiler-protocol';
 import type { LastGood } from '../../../shared/last-good';
@@ -9,6 +10,7 @@ import type { MonitorName } from '../../../shared/monitors';
 import type { Engine, EngineStatus } from '../engine/engine';
 import type { Stage3Runtime } from '../stage3/stage3-runtime';
 import { startEngineService } from './engine-service';
+import { addFileParamSet } from './file-param-sets';
 import type { EngineEvent } from './protocol';
 import { createRenderHost } from './render-host';
 import { attachOutputSurfaces, createOutputSurfaces } from './surfaces';
@@ -111,9 +113,10 @@ function setup(o: { lastGood?: ReturnType<typeof lastGoodApi>['api'] } = {}) {
   }));
   const opened: MonitorName[] = [];
   let hud: (() => void) | null = null;
+  const host = createRenderHost({ gpu: undefined });
   const service = startEngineService({
     endpoint,
-    host: createRenderHost({ gpu: undefined }),
+    host,
     engine: {} as Engine,
     surfaces,
     compiler: { compile, restart: vi.fn(async () => {}) },
@@ -142,7 +145,7 @@ function setup(o: { lastGood?: ReturnType<typeof lastGoodApi>['api'] } = {}) {
       events.filter((e) => e.type === 'monitor.state').at(-1) as
         Extract<EngineEvent, { type: 'monitor.state' }> | undefined
     )?.open;
-  return { client, service, warn, opened, lastOpen, monitorsOpen, hud: () => hud?.() };
+  return { client, service, host, warn, opened, lastOpen, monitorsOpen, hud: () => hud?.() };
 }
 
 describe('stage-3 view open state in last-good (R413, review 4b F1)', () => {
@@ -232,6 +235,25 @@ describe('edits while the stage-3 view is closed (R413, review 4b F1)', () => {
     expect(set).toHaveBeenCalledWith('shadow.bias', 0.004);
     expect(set).toHaveBeenCalledWith('sdf.maxSteps', 32);
     expect(lg.saved.at(-1)!.params).not.toHaveProperty('lighting.ambient'); // live (P402)
+  });
+
+  it('M3R2 C8: opening the view writes back no live value of a project file (the last HUD tick`s)', async () => {
+    const s = setup();
+    for (const id of ['material.a', 'post.glow']) {
+      const schema = (v: number) =>
+        defineParams(id, [{ id: 'level', label: 'level', type: 'float', default: v }]);
+      const set = createParamSet(schema(0.2));
+      addFileParamSet(s.host.post, set);
+      setParamAny(set, 'level', 0.5);
+      s.hud();
+      reschemaParamSet(set, schema(0.7)); // the file is edited between two ticks
+    }
+    s.client.send({ type: 'param.set', id: 'lighting.ambient', value: 0.75 });
+    s.client.send({ type: 'stage3.setOpen', open: true });
+    await tick();
+    const ids = runtimes[0]!.set.mock.calls.map((c) => c[0] as string);
+    expect(ids).toContain('lighting.ambient');
+    expect(ids.filter((id) => /^(material|post)\./.test(id))).toEqual([]);
   });
 
   it('a closed-view param is checked against its declaration (clamped; wrong type / unknown id refused)', async () => {

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { createRenderGraph, declareResource, addGraphPass, runGraphFrame } from '../graph';
+import {
+  createRenderGraph,
+  declareResource,
+  addGraphPass,
+  releaseGraphView,
+  runGraphFrame,
+} from '../graph';
 import { fakeDevice } from '../testing/fake-gpu';
 import { DEFAULT_BLOOM_SETTINGS } from './bloom';
 import { clearPass } from './clear';
@@ -42,10 +48,10 @@ function setup(full: Partial<FullPassSettings>, live = true, activeScale?: numbe
     undefined,
     user,
   );
-  const frame = (scale = activeScale) => {
+  const frame = (scale = activeScale, name = 'v') => {
     device.log.calls.length = 0;
     writesOf(device).length = 0;
-    const view = { name: 'v', camera: null, resolution: { width: 256, height: 144 } };
+    const view = { name, camera: null, resolution: { width: 256, height: 144 } };
     runGraphFrame(g, [scale ? { ...view, activeScale: scale } : view], {
       time: 1,
       dt: 0.016,
@@ -53,7 +59,7 @@ function setup(full: Partial<FullPassSettings>, live = true, activeScale?: numbe
     });
     return device.log.calls.filter((c) => c.startsWith('render '));
   };
-  return { frame, device, settings };
+  return { frame, device, settings, g };
 }
 
 describe('full fragment pass (T409)', () => {
@@ -155,6 +161,22 @@ describe('full fragment pass (T409)', () => {
     const resize = writesOf(device).find(([l]) => l === 'fullPass.scene v resize');
     expect([...new Float32Array(resize![1])]).toEqual([192, 108, 128, 72]);
     frame(1);
+    expect(device.log.calls.some((c) => c.startsWith('createTexture fullPass'))).toBe(false);
+  });
+
+  it('RD1 M1: a released view gives its feedback textures back and starts over; others keep theirs', () => {
+    const { frame, device, g } = setup({ enabled: true });
+    frame();
+    frame(undefined, 'other');
+    device.log.calls.length = 0;
+    releaseGraphView(g, 'v');
+    const gone = device.log.calls.filter((c) => c.startsWith('destroy fullPass.scene'));
+    expect(gone).toContain('destroy fullPass.scene v cur');
+    expect(gone).toContain('destroy fullPass.scene v prev');
+    expect(gone.some((c) => c.includes(' other '))).toBe(false);
+    frame();
+    expect(device.log.calls).toContain('createTexture fullPass.scene v prev 256x144 rgba16float');
+    frame(undefined, 'other');
     expect(device.log.calls.some((c) => c.startsWith('createTexture fullPass'))).toBe(false);
   });
 });

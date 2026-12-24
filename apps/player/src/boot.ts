@@ -28,13 +28,13 @@ import {
   createEngineEndpoint,
   createInProcessPorts,
 } from '../../desktop/src/renderer/src/host/transport';
+import { applyAppliedFunctions } from './applied-functions';
 import { playerCanvasLayout } from './display';
 import { createPlayerEditor, type PlayerEditor } from './editor-port';
 import type { FetchLike } from './export-folder';
 import { probeGpu, type GpuLike } from './failures';
 import { wirePlayerFailures } from './failure-wiring';
 import { waitFirstCompile } from './first-compile';
-import { applyFreeLane } from './free-lane';
 import { loadExport, loadManifest, type LoadFailure } from './load-export';
 import { showNoWebGpu } from './no-webgpu';
 import { createTableCompiler, type TableCompiler } from './shader-compiler';
@@ -43,8 +43,8 @@ import { createStatusView, type StatusView } from './status-view';
 import { createWebParts } from './web-parts';
 import type { SketchApi } from '../../desktop/src/shared/preload-api';
 
-/** How long play waits for the free lane's apply (F6-13) before it starts anyway. */
-const FREE_APPLY_WAIT_MS = 5000;
+/** How long play waits for the applied functions (F6-13, PL1) before it starts anyway. */
+const APPLY_WAIT_MS = 5000;
 
 export type BootPlayerOptions = {
   root: HTMLElement;
@@ -186,23 +186,24 @@ export async function bootPlayer(o: BootPlayerOptions): Promise<PlayerBoot> {
       resolution: ex.manifest.resolution,
     });
     editor.start();
-    // F6-13: the project's acceleration before play (as the app's restore applies it), bounded
-    // so a stuck apply never keeps the scene from playing
-    const freeLane = Promise.race([
-      applyFreeLane({
+    // F6-13, PL1: the project's acceleration, grade and full pass before play (as the app's restore
+    // applies them), bounded so a stuck apply never keeps the scene from playing
+    const applied = Promise.race([
+      applyAppliedFunctions({
         table: ex.table,
         functionFiles: ex.manifest.functionFiles,
         sketch,
         apply: (id, text) => client.request('function.apply', { id, text }),
-      }).catch(() => null),
-      new Promise((ok) => setTimeout(ok, FREE_APPLY_WAIT_MS)),
+        onFailed: (id, message) => view.fail({ kind: 'diagnostics', id, message }),
+      }),
+      new Promise((ok) => setTimeout(ok, APPLY_WAIT_MS)),
     ]);
     // M2e: the start screen covers the picture until the scene's shaders are there; then play
     const firstCompile = waitFirstCompile({
       ready: () => client.request('export.ready', {}),
       device: acquireDeviceRenderHost(host),
     });
-    const loaded = Promise.all([freeLane, firstCompile]).then(async () => {
+    const loaded = Promise.all([applied, firstCompile]).then(async () => {
       editor.play();
       // the pipelines swap in at a frame boundary
       for (let i = 0; i < 2; i++) await new Promise((ok) => win.requestAnimationFrame(ok));

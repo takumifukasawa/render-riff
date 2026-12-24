@@ -113,7 +113,7 @@ const full: PreloadApi = {
   uiLayout: createUiLayoutApi(ipcRenderer, editorAsks),
   assets: createAssetsApi(ipcRenderer),
   audioFiles: createAudioFilesApi(ipcRenderer),
-  scene: createSceneApi(ipcRenderer),
+  scene: createSceneApi(ipcRenderer, editorAsks),
   project: createProjectApi(ipcRenderer),
   chrome: createChromeApi(ipcRenderer),
   playSettings: {

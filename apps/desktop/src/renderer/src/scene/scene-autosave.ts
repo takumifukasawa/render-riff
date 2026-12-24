@@ -6,8 +6,14 @@
  * main serialises the writes per file in arrival order (main/scene-ipc.ts), so the last one sent
  * wins. `chain` settles when every save sent so far has. Runtime-layer changes never save, nor
  * do Play-time edits (P404: the authored scene is saved, a pending Edit-time change included).
+ *
+ * SV1: a failed save is retried with the timelines' backoff. A save main refused because the file
+ * was changed outside the app sets `conflict`: nothing is sent until it is resolved
+ * (scene-conflict.ts), except when the page lets go of the scene (`leaveSceneAutosave`).
  */
 import type { Scene } from '@render-riff/scene';
+import type { SceneConflict, SceneSaveAnswer, SceneSaveMode } from '../../../shared/scene-save';
+import { timelineSaveRetryMs } from '../timeline/docs';
 import {
   authoredEditorScene,
   playingEditorScene,
@@ -18,11 +24,16 @@ import {
 export const SCENE_AUTOSAVE_MS = 400;
 
 export interface SceneAutosaveDeps {
-  save(name: string, scene: Scene): Promise<void>;
+  save(name: string, scene: Scene, mode: SceneSaveMode): Promise<SceneSaveAnswer | void>;
   debounceMs?: number;
   setTimer?: (cb: () => void, ms: number) => unknown;
   clearTimer?: (t: unknown) => void;
-  onError?: (e: unknown) => void;
+  /** `retryMs`: when it is tried again without a new edit (null: with the next save). */
+  onError?: (e: unknown, retryMs: number | null) => void;
+  /** The file was changed outside the app (once per conflict). */
+  onConflict?: (c: SceneConflict) => void;
+  /** Main made a copy next to the file (project-relative path). */
+  onKept?: (path: string, mode: SceneSaveMode) => void;
 }
 
 export type SceneAutosave = {
@@ -40,6 +51,15 @@ export type SceneAutosave = {
    */
   failedSave: number;
   okSave: number;
+  /** Saves main has not answered yet. */
+  inFlight: number;
+  /** Failures in a row (the backoff's step). */
+  failures: number;
+  /** The outside change the user is asked about; nothing is saved meanwhile. */
+  conflict: SceneConflict | null;
+  /** Takes the open question away. */
+  withdraw: (() => void) | null;
+  disposed: boolean;
   unsubscribe: () => void;
 };
 
@@ -53,6 +73,11 @@ export function createSceneAutosave(store: EditorScene, deps: SceneAutosaveDeps)
     saves: 0,
     failedSave: 0,
     okSave: 0,
+    inFlight: 0,
+    failures: 0,
+    conflict: null,
+    withdraw: null,
+    disposed: false,
     unsubscribe: () => {},
   };
   a.unsubscribe = subscribeEditorScene(store, (c) => {
@@ -76,41 +101,104 @@ function cancelTimer(a: SceneAutosave): void {
   a.timer = null;
 }
 
-function schedule(a: SceneAutosave): void {
+function schedule(a: SceneAutosave, ms = a.deps.debounceMs ?? SCENE_AUTOSAVE_MS): void {
   cancelTimer(a);
+  if (a.conflict || a.disposed) return;
   const set = a.deps.setTimer ?? ((cb, ms) => setTimeout(cb, ms));
   a.timer = set(() => {
     a.timer = null;
     void flushSceneAutosave(a);
-  }, a.deps.debounceMs ?? SCENE_AUTOSAVE_MS);
+  }, ms);
 }
 
 /** Save now if anything is pending (also mid-transaction: the page is going away). */
 export function flushSceneAutosave(a: SceneAutosave): Promise<void> {
   cancelTimer(a);
-  if (!a.pending) return a.chain;
+  if (a.pending && !a.conflict) void send(a, 'save');
+  return a.chain;
+}
+
+/** "Keep mine": write the scene over the outside version that was asked about. */
+export function overwriteSceneAutosave(a: SceneAutosave): Promise<void> {
+  cancelTimer(a);
+  a.conflict = null;
+  void send(a, 'overwrite');
+  return a.chain;
+}
+
+/**
+ * The page lets go of the scene (quit, another scene or project, a reload of the window): the last
+ * save, sent at once. An outside change stays in the file and main keeps this scene in a copy next
+ * to it; so a save on its way is sent again, its answer may be a conflict nobody hears. True when
+ * the scene is on disk, in the file or in the copy.
+ */
+export async function leaveSceneAutosave(a: SceneAutosave): Promise<boolean> {
+  cancelTimer(a);
+  if (a.pending || a.conflict || a.inFlight > 0) return send(a, 'leave');
+  await a.chain;
+  return !sceneAutosaveFailed(a);
+}
+
+/** Send the scene to main now; true when it was written (or kept in a copy). */
+function send(a: SceneAutosave, mode: SceneSaveMode): Promise<boolean> {
   a.pending = false;
-  const name = a.store.name;
-  const scene = authoredEditorScene(a.store); // P404: never the Play override
+  a.inFlight++;
   const seq = ++a.saves;
-  let sent: Promise<void>;
+  let sent: Promise<SceneSaveAnswer | void>;
   try {
-    sent = a.deps.save(name, scene); // now, not after the previous save answered
+    // now, not after the previous save answered; P404: never the Play override
+    sent = a.deps.save(a.store.name, authoredEditorScene(a.store), mode);
   } catch (e) {
     sent = Promise.reject(e);
   }
   const settled = sent.then(
-    () => {
+    (r) => {
+      a.inFlight--;
       a.okSave = Math.max(a.okSave, seq);
+      a.failures = 0;
+      if (r?.kept !== undefined) a.deps.onKept?.(r.kept, mode);
+      if (r?.conflict) conflicted(a, r.conflict);
+      return !r?.conflict || r.kept !== undefined;
     },
     (e: unknown) => {
+      a.inFlight--;
       a.failedSave = Math.max(a.failedSave, seq);
-      a.pending = true; // try again with the next change / flush
-      (a.deps.onError ?? ((x) => console.warn('[scene] autosave failed', x)))(e);
+      a.failures++;
+      a.pending = true;
+      // a newer save on its way, an armed one or the end of a drag tries it anyway
+      const idle = a.inFlight === 0 && a.timer === null && !a.conflict && !a.disposed;
+      const dragging = a.store.doc.open !== null && !playingEditorScene(a.store);
+      const retryMs = idle && !dragging ? timelineSaveRetryMs(a.failures) : null;
+      if (retryMs !== null) schedule(a, retryMs);
+      (a.deps.onError ?? ((x) => console.warn('[scene] autosave failed', x)))(e, retryMs);
+      return false;
     },
   );
   a.chain = Promise.all([a.chain, settled]).then(() => {});
-  return a.chain;
+  return settled;
+}
+
+function conflicted(a: SceneAutosave, c: SceneConflict): void {
+  a.pending = true;
+  cancelTimer(a);
+  if (a.conflict || a.disposed) return;
+  a.conflict = c;
+  a.deps.onConflict?.(c);
+}
+
+/** The conflict is over and the store still has something to save. */
+export function releaseSceneAutosave(a: SceneAutosave): void {
+  a.conflict = null;
+  a.pending = true;
+}
+
+/** The store now holds what is in the file. */
+export function settleSceneAutosave(a: SceneAutosave): void {
+  a.conflict = null;
+  a.pending = false;
+  a.failures = 0;
+  a.okSave = a.saves;
+  cancelTimer(a);
 }
 
 /**
@@ -121,5 +209,7 @@ export const sceneAutosaveFailed = (a: SceneAutosave): boolean => a.failedSave >
 
 export function disposeSceneAutosave(a: SceneAutosave): void {
   cancelTimer(a);
+  a.disposed = true;
+  a.withdraw?.();
   a.unsubscribe();
 }

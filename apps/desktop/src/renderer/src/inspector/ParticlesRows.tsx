@@ -37,6 +37,7 @@ import {
   pageVfxStack,
 } from '../vfx-stack/page';
 import { openVfxEffect } from '../vfx-stack/store';
+import { useEffectValues, type EffectValues } from '../vfx-stack/effect-values';
 import { connectVfxLive, lastLaneOf, useVfxLive } from '../vfx-stack/live';
 import { Readout, Row } from './controls';
 import { ParticlesOverrideRows, type OverrideIo } from './ParticlesOverrideRows';
@@ -146,6 +147,7 @@ export function ParticlesLiveField(p: {
   ctx: EntityRowCtx;
   lane: VfxLiveLane | null;
   why?: NotRunning;
+  effectValues?: EffectValues;
   io?: OverrideIo;
 }) {
   if (!p.lane || (p.lane.decls.length === 0 && !p.lane.throttle))
@@ -163,7 +165,7 @@ export function ParticlesLiveField(p: {
     );
   return (
     <div data-testid="inspector-particles-live">
-      <ParticlesOverrideRows ctx={p.ctx} lane={p.lane} io={p.io} />
+      <ParticlesOverrideRows ctx={p.ctx} lane={p.lane} effectValues={p.effectValues} io={p.io} />
     </div>
   );
 }
@@ -212,5 +214,14 @@ export function ParticlesLiveRows({ ctx }: { ctx: EntityRowCtx }) {
   const why = useNotRunning(ctx);
   const c = ctx.entity.components.find((x) => x.type === 'particles');
   const name = typeof c?.data['lane'] === 'string' ? effectIdOfLane(c.data['lane']) : null;
-  return <ParticlesLiveField ctx={ctx} lane={lastLaneOf(st, name, id)} why={why} />;
+  // VR1: read only for an entity with overrides
+  const effectValues = useEffectValues(c?.data['params'] === undefined ? null : name);
+  return (
+    <ParticlesLiveField
+      ctx={ctx}
+      lane={lastLaneOf(st, name, id)}
+      why={why}
+      effectValues={effectValues}
+    />
+  );
 }

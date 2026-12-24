@@ -99,7 +99,13 @@ import {
   type Materials,
   type MaterialsStats,
 } from './material-files';
-import { isMaterialLiveParam, restartMaterials, resumeMaterialValue } from './material-live';
+import {
+  isMaterialLiveParam,
+  keepEarlyMaterialValue,
+  restartMaterials,
+  resumeMaterialValue,
+} from './material-live';
+import { isFileParamId, liveFileValues } from './file-param-sets';
 import { renameFileSlot } from './file-slot-rename';
 import { createDrawnMaterials, scanDrawnMaterials } from './material-drawn';
 import type { MaterialsReport } from './protocol/material-report';
@@ -261,6 +267,7 @@ import {
   forgetCompiles,
   shaderTableOf,
 } from './engine-service/compile-record';
+import { modulesInUse } from './engine-service/compile-record-in-use';
 import { setModuleCompile } from '../stage3/vfx/module-files';
 import { captureFrameRenderHost, captureTransferList, passUserFunctions } from './frame-capture';
 import { describeGraphRenderHost, graphDescribeOf } from './graph-describe';
@@ -562,7 +569,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // --- stage-1 apply controller ------------------------------------------------------------
   const compiler = d.compiler;
   // F6-3: every compile the output sends goes through one recording wrapper (export.shaders)
-  const compileRecord = createCompileRecord();
+  const compileRecord = createCompileRecord(() => modulesInUse(getVfxDocs()));
   const compile = compiler ? recordingCompile(compileRecord, (req) => compiler.compile(req)) : null;
   setModuleCompile(compile);
   /** RX1: the start restore runs / the project's own free-particles effect is still to be sent. */
@@ -874,6 +881,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         if ((view.canonicalParamId?.(id) ?? id) === id) ctx.paramState[id] = v as LastGoodParam;
     // TL18: a param a timeline track holds is saved with its base, never the timeline's value
     timelineParamBases(ctx.timelineParams, ctx.paramState);
+    liveFileValues(d.host.post, ctx.paramState); // after the bases: only what is not the file's
     ctx.paramState[LAST_GOOD_LUT_ID] = ctx.lut.path;
     ctx.paramState[LAST_GOOD_RESOLUTION_ID] = renderResolutionRenderHost(d.host);
     ctx.paramState[LAST_GOOD_DYNAMIC_RESOLUTION_ID] = dynamicResolutionRenderHost(d.host);
@@ -1456,8 +1464,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         for (const id of staleThrottleIds(closedVfx, vfxInstances())) delete ctx.paramState[id];
       // A new runtime starts from its defaults: bring back the saved / last known values.
       for (const [id, v] of Object.entries(ctx.paramState)) {
-        if (!id.startsWith('bloom.') && !id.startsWith('tonemap.') && !RESERVED_PARAM_IDS.has(id))
-          ctx.runtime.setParam(id, v as ParamValue);
+        if (id.startsWith('bloom.') || id.startsWith('tonemap.') || RESERVED_PARAM_IDS.has(id))
+          continue;
+        // the host has them; these are of the last HUD tick, a file may have changed since
+        if (!isFileParamId(id)) ctx.runtime.setParam(id, v as ParamValue);
       }
       syncMonitors();
     } else if (ctx.runtime && (!ctx.stage3Open || !canvas)) {
@@ -1497,7 +1507,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // P404: Restart = Stop + Play, owned by the editor's Play state (a local restart without one)
   endpoint.onCommand('scene.restart', () => requestPlay('restart', 'command'));
   // param.set, grade.lut, render.resolution (engine-service/params.ts)
-  const { setLut } = createParams(ctx, { host: d.host, sketch: d.sketch });
+  const { setLut } = createParams(ctx, {
+    host: d.host,
+    sketch: d.sketch,
+    keepEarly: (id, v) =>
+      materials !== null && isMaterialLiveParam(id) && keepEarlyMaterialValue(materials, id, v),
+  });
 
   subscribeOutputSurfaces(d.surfaces, (name, canvas) => {
     if (name === 'stage1') attachStage1(canvas);

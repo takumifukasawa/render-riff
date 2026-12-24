@@ -49,6 +49,7 @@ import {
 import { assertRealInside, projectPath } from './project-root';
 import { listDocFiles, readDocFile } from './project-doc-files';
 import { MAX_SCANNED_SCENES, SCAN_DEADLINE_MS } from './project-files-refs';
+import { renamedDocText } from './rename-queued';
 import { listSceneNames } from './scene-file';
 
 export type RenameScanOptions = {
@@ -221,7 +222,7 @@ async function planEffectRewrites(
     if (r.count === 0) continue;
     try {
       const tmp = `${path}.${process.pid}.${++seq}.rename.tmp`;
-      await writeFile(tmp, `${JSON.stringify(r.doc, null, 2)}\n`, 'utf8');
+      await writeFile(tmp, renamedDocText(r.doc), 'utf8');
       staged.push({ scene: file, count: r.count, tmp, suffix: tmp.slice(path.length), file });
     } catch (e) {
       await discard(staged);
@@ -268,7 +269,7 @@ export async function planDocRewrites(
     const entry = { scene: file, count: r.count, tmp, suffix: tmp.slice(path.length), file, was };
     staged.push(entry);
     try {
-      await writeFile(tmp, `${JSON.stringify(r.doc, null, 2)}\n`, 'utf8');
+      await writeFile(tmp, renamedDocText(r.doc), 'utf8');
     } catch (e) {
       return refuse(`${file} could not be prepared for ${item.to}: ${errText(e)}`);
     }

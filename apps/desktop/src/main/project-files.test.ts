@@ -20,6 +20,7 @@ import {
   trashItems,
   type FileOpsHost,
 } from './project-files';
+import { createWriteGate } from './write-gate';
 
 /** PB02: the Project panel's file operations against a temp project (the OS side recorded). */
 let tmp: string;
@@ -52,6 +53,7 @@ beforeEach(() => {
     reveal: (abs) => void revealed.push(abs),
     copy: (t) => void copied.push(t),
     sceneGuard: (fn) => fn([]),
+    gate: createWriteGate(),
     trashed,
     revealed,
     copied,

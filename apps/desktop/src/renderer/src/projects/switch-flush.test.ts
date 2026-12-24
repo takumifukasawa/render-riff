@@ -35,14 +35,15 @@ async function boot(failing = false) {
   const api: SceneApi = {
     load: async (name) => ({ name, scene: scene('m'), origin: 'file' }),
     save: (name, s) =>
-      new Promise<void>((resolve, reject) => {
+      new Promise((resolve, reject) => {
         saves.push({ name, scene: s });
-        releases.push(failing ? () => reject(new Error('disk full')) : resolve);
+        releases.push(failing ? () => reject(new Error('disk full')) : () => resolve({}));
       }),
     list: async () => ['main'],
     openName: async () => ({ name: 'main' }),
     remember: async () => {},
     create: async () => {},
+    onFlush: () => () => {},
   };
   const client = {
     send: (): boolean => true,

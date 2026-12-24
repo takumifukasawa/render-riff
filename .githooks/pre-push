@@ -1,2 +1,7 @@
 #!/bin/sh
-exec sh "$(git rev-parse --show-toplevel)/.githooks/leak-audit.sh" pre-push "$@"
+# git gives the refs on stdin once: keep them for both checks. The harness gate (public repo: secrets, private
+# terms, the record that a person looked at the names) runs first, then this repo's own leak-audit hook.
+root="$(git rev-parse --show-toplevel)" || exit 1
+refs="$(cat)"
+printf '%s\n' "$refs" | bash "$root/.harness/scripts/pre-push.sh" "$@" || exit 1
+printf '%s\n' "$refs" | sh "$root/.githooks/leak-audit.sh" pre-push "$@"

@@ -1,6 +1,6 @@
 # F4 M3 マテリアルのファイルの編集画面と MIDI
 
-状態: 確定（2026-12-24、下書き → Fable のレビュー → ユーザーの回答）。M3a と M3b から実装する。
+状態: 実装と最終レビューの修正は済み（2026-12-25、`stage4` の 9d9d1c93、未 push）。残りは修正後の `harness check --full` とユーザーの試用。
 
 親の計画: [f4-materials.md](f4-materials.md)（D1〜D7、Q-M1〜Q-M3 は回答済み）。
 
@@ -93,3 +93,8 @@
 - 2026-12-24: M3c と M3d を並列にする。`emissiveIntensity` の行（mesh とマテリアルの画面）は M3e-2 に移し、M3c と M3d が `inspector/` で重ならないようにした。`doc.call` の実機の e2e は M3c で確かめる。
 - 2026-12-24: M3d（bc96166d）と M3c（686adb8c）をマージ。M3c の行は「欄 = live の値、違うときだけ横にファイルの値」にした（D9 の文の逆。ドラッグは欄の値から始まるので、live の値から始めるには欄が live を持つ必要がある）。timeline が持つ param の id を `hud.tick` の `held` で editor に送る。
 - 2026-12-24: M3e-2 を開始。その後に最終レビューと `harness check --full`。
+- 2026-12-24: M3e-2（dce5274a）をマージ。最終レビューは 2 本（仕様、並行性）。重大 0、高 1（MIDI パネルの割り当て先の一覧にマテリアルの値が出ず、`project.json` を手で書くしかなかった）、ほかは中と低。
+- 2026-12-25: 指摘の修正 M3R1（bd3527cc、画面と MIDI）と M3R2（9d9d1c93、live の値と保存）をマージ。決めたこと: (1) 行の「⋯」に「Save the live value to the file」と「Back to the file's value」を足した。つまみで決めた値をそのままファイルに書く方法が無かったため。(2) session に残すのは、ファイルの値と違う live の値だけ。同じ値も残すと、出力を閉じている間のファイルの変更が隠れる。`post.<id>.*` も同じにした。(3) ドラッグ中にファイルの値が変わったら、Esc はその新しい値に戻す。始めから live の値がファイルと違うドラッグは、始めの live の値に戻す。(4) `material.files` に `shaderProblems` を足し、宣言が同じままのシェーダーのエラーも editor に伝える。
+- 2026-12-25: 直さずに残したものは `docs/tech-debt.md` の「Materials: what the M3 review left open」。検査: M3R2 と `stage4`（M3R1、PL1 を含む）を合わせた a23fd1c8 で `--since bd3527cc` が pass=21 fail=0 skipped=4。マージ後の中身はこれと同じ。
+- 途中の `--full`（2026-12-24、実行中に `stage4` が b782a660 の前後から 1f91296b へ動いた）は pass=24 fail=1。落ちたのは `project-picker.spec.ts` で、一覧の読み込みを待たないテストの書き方が原因。M3R2 で直した。
+- 未確認: 実機の MIDI 機器と iPhone remote からの操作、マテリアルの画面の design-ref の画像（無い）、矢印キーと Tab で選択が変わらないことのテスト（無い）。

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  exportBase,
   fetchFolderJson,
   fetchFolderText,
   folderUrl,
@@ -16,6 +17,15 @@ const base = {
   files: [{ path: 'audio/a b.wav', kind: 'audio', hash: 'h', bytes: 3 }],
   report: { notes: [] },
 };
+
+describe('exportBase', () => {
+  it('PL1: only the dev server page takes the folder from ?export=', () => {
+    const query = new URLSearchParams('?export=fixture/');
+    expect(exportBase(query, true)).toBe('fixture/');
+    expect(exportBase(new URLSearchParams(''), true)).toBe('./');
+    expect(exportBase(query, false)).toBe('./');
+  });
+});
 
 describe('parsePlayerManifest', () => {
   it('reads F6-2 export.json with defaults for the player fields', () => {

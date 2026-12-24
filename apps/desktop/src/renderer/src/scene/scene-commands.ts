@@ -15,7 +15,7 @@ import { getAppSelection, setSelection } from '../selection/selection';
 import { openPalette, subscribePalette, getPaletteState } from '../palette/palette-host';
 import { SCENE_MENU_COMMANDS } from '../../../shared/project-switch';
 import {
-  flushEditorScene,
+  leaveEditorScene,
   getEditorScene,
   onEditorSceneReady,
   openLoadedEditorScene,
@@ -65,7 +65,7 @@ export function pageSceneOpenDeps(): SceneOpenDeps {
     playing: () => isPlaying(getPlayController().state),
     // C4: the snapshot of the other scene restarts the output (once)
     stop: () => void runPlayController(getPlayController(), 'stop', { restartOutput: false }),
-    flushScene: flushEditorScene,
+    flushScene: leaveEditorScene,
     confirm: askScene, // F3: in the editor, never window.confirm
     list: () => api().list(),
     load: (name) => api().load(name),

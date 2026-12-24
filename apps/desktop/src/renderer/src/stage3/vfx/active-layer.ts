@@ -117,6 +117,9 @@ export function effectModulesForLane(effectId: string): CustomModules {
   return BUILTIN_EFFECTS.has(effectId) ? new Map() : (effects.get(effectId)?.modules ?? new Map());
 }
 
+/** RD1: the compiled modules of every effect file the lanes run (or start from). */
+export const laneEffectModules = (): CustomModules[] => [...effects.values()].map((e) => e.modules);
+
 /** G1d: called with an effect id each time an effect file is read (a lane may wait for it). */
 export function onLaneEffectSeeded(f: (effectId: string) => void): () => void {
   effectListeners.add(f);

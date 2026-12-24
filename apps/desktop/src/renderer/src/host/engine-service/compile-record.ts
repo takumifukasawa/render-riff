@@ -10,13 +10,22 @@
  * the record holds the latest attempt and the newest success: references to the request's code and
  * the response's WGSL / map / module result, no copies. Template slots keep one success each; VFX
  * module / expression entries (whose fragment id is a stack entry id, shared by effects) are kept
- * per code, at most `MODULE_KEEP`. Hashing (sha256) runs only when the table is asked for.
+ * per code: those of the effects that run (`inUse`) always, and at most `MODULE_KEEP` others. Hashing (sha256) runs only when the table is asked for.
  */
 import { MATERIALS_DIR, SDF_MAP_SKETCH } from '@render-riff/scene';
 import { POST_DIR } from '@render-riff/features';
-import { BUILTIN_EFFECT_FILES, VFX_EFFECTS_DIR } from '@render-riff/vfx';
+import {
+  BUILTIN_EFFECT_FILES,
+  VFX_EFFECTS_DIR,
+  exprCompileId,
+  type CustomModules,
+} from '@render-riff/vfx';
 import defaultAcceleration from '../../fixtures/acceleration-default.glsl?raw';
-import type { CompileRequest, CompileResponse } from '../../../../shared/compiler-protocol';
+import {
+  VFX_MODULE_FRAGMENT_PREFIX,
+  type CompileRequest,
+  type CompileResponse,
+} from '../../../../shared/compiler-protocol';
 import {
   shaderKey,
   shaderTargetOf,
@@ -41,7 +50,11 @@ import {
 
 export type CompileFn = (req: CompileRequest) => Promise<CompileResponse>;
 
-/** Module / expression successes kept (distinct code); the oldest is dropped past this. */
+/**
+ * Module / expression successes kept (distinct code) that no running effect uses; the oldest of
+ * them is dropped past this. One in use is compiled only when its effect is built, so a dropped one
+ * would be missing in the export until then.
+ */
 export const MODULE_KEEP = 256;
 
 type Success = { seq: number; req: CompileRequest; entry: Omit<ShaderTableEntry, 'kind' | 'id'> };
@@ -62,10 +75,12 @@ export type CompileRecord = {
   readonly slots: Map<string, Success>;
   /** module target + code -> success (insertion order = age). */
   readonly modules: Map<string, Success>;
+  /** The compiled modules of the effects that run; asked when a compile finds the record full. */
+  readonly inUse: () => Iterable<CustomModules>;
 };
 
-export function createCompileRecord(): CompileRecord {
-  return { seq: 0, inFlight: 0, attempts: new Map(), slots: new Map(), modules: new Map() };
+export function createCompileRecord(inUse: CompileRecord['inUse'] = () => []): CompileRecord {
+  return { seq: 0, inFlight: 0, attempts: new Map(), slots: new Map(), modules: new Map(), inUse };
 }
 
 const targetOf = (req: CompileRequest) => `${req.sketchPath}\u0000${req.fragmentId}`;
@@ -134,10 +149,31 @@ function noteResponse(rec: CompileRecord, seq: number, req: CompileRequest, res:
   const key = `${target}\u0000${req.code}`;
   rec.modules.delete(key);
   rec.modules.set(key, success);
-  if (rec.modules.size > MODULE_KEEP) {
-    const oldest = rec.modules.keys().next().value;
-    if (oldest !== undefined) rec.modules.delete(oldest);
-  }
+  if (rec.modules.size > MODULE_KEEP) dropOldModules(rec);
+}
+
+const moduleKey = (fragmentId: string, code: string) => `${fragmentId}\u0000${code}`;
+
+/** The `moduleKey`s of compiled modules: an expression's entry is `<module id>.<param>` (`exprKey`). */
+function moduleKeysOf(lists: Iterable<CustomModules>): Set<string> {
+  const out = new Set<string>();
+  for (const modules of lists)
+    for (const [key, { source }] of modules) {
+      const dot = key.indexOf('.');
+      const id = dot < 0 ? key : exprCompileId(key.slice(0, dot), key.slice(dot + 1));
+      out.add(moduleKey(`${VFX_MODULE_FRAGMENT_PREFIX}${id}`, source));
+    }
+  return out;
+}
+
+/** Drop the oldest entries no running effect uses until `MODULE_KEEP` of those are left. */
+function dropOldModules(rec: CompileRecord): void {
+  const used = moduleKeysOf(rec.inUse());
+  const spare = [...rec.modules].filter(
+    ([, { req }]) => !used.has(moduleKey(req.fragmentId, req.code)),
+  );
+  for (const [key] of spare.slice(0, Math.max(0, spare.length - MODULE_KEEP)))
+    rec.modules.delete(key);
 }
 
 /** Which function a compile was for. The path alone does not say: a project can map a fixed one. */

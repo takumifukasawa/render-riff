@@ -15,6 +15,7 @@ import { outputChip } from '../header/header-model';
 import { usePlacement } from '../header/use-placement';
 import { getEngineClient, latestEvent, useEngineEvent } from '../host/engine-client';
 import { midiTargetMissing } from '../midi/target-view';
+import { useFileTargets } from '../midi/use-file-targets';
 import { useMidiTargets } from '../midi/use-midi-targets';
 import { useEditorScene } from '../scene/use-editor-scene';
 import { useTimelineDoc } from '../timeline/use-timeline-doc';
@@ -172,11 +173,12 @@ export function ShowDeck({ active }: ShowDeckProps) {
   const [bank, setBank] = useState<DeckBank>('A');
   const [armed, setArmed] = useState(false);
   const targets = useMidiTargets();
+  const files = useFileTargets();
   const scene = useEditorScene();
   const names = useMemo(() => laneNames(scene?.scene), [scene?.scene]);
   const faders = faderBank(bank, midi, targets.shown, names);
   const missing = (slot: number) =>
-    midiTargetMissing(targets.targets[slot] ?? null, targets.custom[slot] ?? false, scene);
+    midiTargetMissing(targets.targets[slot] ?? null, targets.custom[slot] ?? false, scene, files);
   const output = outputChip(placement, hud ? hud.fps : null);
   // V02: leaving Show disarms Learn and cancels the slot it was learning, so the next MIDI CC does
   // not rebind a fader while the user is in Production (adjusting state on the prop change)

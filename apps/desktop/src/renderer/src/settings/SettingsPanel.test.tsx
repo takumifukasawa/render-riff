@@ -13,6 +13,7 @@ import type { LookProps } from '../inspector/LookRows';
 vi.mock('../host/engine-client', () => ({
   useEngineEvent: () => null,
   subscribeLatest: () => () => {},
+  latestEvent: () => null,
   getLatest: () => null,
 }));
 

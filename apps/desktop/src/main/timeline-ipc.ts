@@ -1,6 +1,11 @@
 import { watch, type FSWatcher } from 'node:fs';
 import { app, ipcMain, type BrowserWindow } from 'electron';
-import { TIMELINES_DIR, isTimelineName } from '@render-riff/timeline';
+import {
+  TIMELINES_DIR,
+  TIMELINE_FILE_SUFFIX,
+  isTimelineName,
+  timelineFileName,
+} from '@render-riff/timeline';
 import { CHANNELS } from '../shared/channels';
 import type {
   TimelineCreateOptions,
@@ -9,6 +14,7 @@ import type {
 } from '../shared/timeline-files';
 import { guardedHandle } from './ipc-guard';
 import { projectPath } from './project-root';
+import { installQuitHold } from './quit-hold';
 import {
   cacheChanged,
   createTimelineFile,
@@ -19,10 +25,18 @@ import {
   type TimelineCache,
   type TimelineCacheEntry,
 } from './timeline-files';
+import { runWrite, type WriteGate } from './write-gate';
 
 const DEBOUNCE_MS = 100;
 /** RB3: how long a quit waits for saves still queued (behind a folder scan). */
 const QUIT_WAIT_MS = 5000;
+
+/** The timeline whose file is `path` (project-relative), or null. */
+function timelineNameOfPath(path: string): string | null {
+  if (!path.startsWith(`${TIMELINES_DIR}/`) || !path.endsWith(TIMELINE_FILE_SUFFIX)) return null;
+  const name = path.slice(TIMELINES_DIR.length + 1, -TIMELINE_FILE_SUFFIX.length);
+  return isTimelineName(name) ? name : null;
+}
 
 /**
  * F2 timeline files IPC (decision 0028 §11, TL07). Main watches `<project>/timelines/` and pushes
@@ -42,7 +56,10 @@ const QUIT_WAIT_MS = 5000;
  * RB3: a save that arrives while quitting (the editor's pagehide flush) may wait behind a folder
  * scan; `will-quit` is held once until the queued writes finished (bounded), then quits again.
  */
-export function registerTimelineIpc(root: () => string): {
+export function registerTimelineIpc(
+  root: () => string,
+  gate: WriteGate,
+): {
   watchFor(win: BrowserWindow): void;
 } {
   const windows = new Set<BrowserWindow>();
@@ -56,7 +73,6 @@ export function registerTimelineIpc(root: () => string): {
   let watchingFolder = false;
   let disposed = false;
   const writes = new Set<Promise<unknown>>();
-  let quitHeld = false;
 
   /** Scans are serialized; the snapshot is pushed only when something changed (or `force`). */
   const refresh = (force = false): Promise<TimelineSnapshot> => {
@@ -80,7 +96,7 @@ export function registerTimelineIpc(root: () => string): {
   };
 
   /** Run a write in the scan queue and record what it wrote as the cache's entry. */
-  const write = (
+  const queueWrite = (
     run: () => Promise<TimelineCacheEntry>,
     except: unknown,
   ): Promise<TimelineWriteResult> => {
@@ -99,6 +115,32 @@ export function registerTimelineIpc(root: () => string): {
     scanning = done.then(
       () => {},
       () => {},
+    );
+    return done;
+  };
+
+  /**
+   * RQ1: not inside a Rename / Delete of the Project panel. A save that waited for the rename of its
+   * file goes to the new name, and its window is told (it knows the old one).
+   */
+  const write = (
+    name: string,
+    run: (name: string) => Promise<TimelineCacheEntry>,
+    except: unknown,
+    follow = true,
+  ): Promise<TimelineWriteResult> => {
+    const path = timelineFileName(name);
+    const done = runWrite(
+      gate,
+      path,
+      (target) => {
+        if (target.path === path) return queueWrite(() => run(name), except);
+        const now = timelineNameOfPath(target.path);
+        if (now === null)
+          throw new Error(`${path} was renamed to ${target.path} meanwhile: not saved`);
+        return queueWrite(() => run(now), undefined);
+      },
+      follow,
     );
     writes.add(done);
     void done.then(
@@ -167,7 +209,7 @@ export function registerTimelineIpc(root: () => string): {
       if (!isTimelineName(name)) throw new Error('invalid timeline name');
       if (typeof text !== 'string') throw new Error('invalid timeline text');
       start();
-      return write(() => writeTimelineFile(root(), name, text), e.sender);
+      return write(name, (n) => writeTimelineFile(root(), n, text), e.sender);
     },
     ['editor'],
   );
@@ -182,25 +224,19 @@ export function registerTimelineIpc(root: () => string): {
       if (!isTimelineName(name)) throw new Error('invalid timeline name');
       const opts = { duration, displayRate } as TimelineCreateOptions;
       start();
-      return write(() => createTimelineFile(root(), name, opts), undefined);
+      return write(name, (n) => createTimelineFile(root(), n, opts), undefined, false);
     },
     ['editor'],
   );
-  app.on('will-quit', (e) => {
-    if (writes.size > 0 && !quitHeld) {
-      quitHeld = true;
-      e.preventDefault();
-      let timer: NodeJS.Timeout | undefined;
-      const timeout = new Promise<void>((r) => (timer = setTimeout(r, QUIT_WAIT_MS)));
-      void Promise.race([Promise.allSettled([...writes]), timeout]).then(() => {
-        clearTimeout(timer);
-        app.quit();
-      });
-      return;
-    }
-    disposed = true;
-    clearTimeout(timer);
-    watcher?.close();
+  installQuitHold(app, () => Promise.allSettled([...writes]), {
+    event: 'will-quit',
+    when: () => writes.size > 0,
+    timeoutMs: QUIT_WAIT_MS,
+    onPass: () => {
+      disposed = true;
+      clearTimeout(timer);
+      watcher?.close();
+    },
   });
 
   return {

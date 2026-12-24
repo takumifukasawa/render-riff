@@ -19,6 +19,7 @@ import {
   laneDefVfxLayer,
   serializeEffectFile,
 } from '@render-riff/vfx';
+import { createParamSet, defineParams, holdParam, writeHeldParam } from '@render-riff/params';
 import { createStage3Runtime } from '../stage3/stage3-runtime';
 import { createVfxDocs } from '../stage3/vfx/vfx-docs';
 import { runVfxCall } from '../api/output/vfx';
@@ -42,6 +43,7 @@ import { rebuildActiveFreeEffect } from './free-particles-effect';
 import { freeLaneRun } from './free-particles-source';
 import type { MonitorName } from '../../../shared/monitors';
 import type { EngineEvent } from './protocol';
+import { addFileParamSet } from './file-param-sets';
 import { createRenderHost, statsRenderHost } from './render-host';
 import { describeGraphRenderHost } from './graph-describe';
 import {
@@ -2299,6 +2301,90 @@ describe('engine service session values (P403)', () => {
     s.client.send(snap());
     await tick();
     expect(s.host.post.values()['bloom.intensity']).toBe(2);
+  });
+});
+
+// M3R2: the live params of the project's files (materials, post passes)
+describe('engine service session values: material.* / post.<id>.* (M3R2)', () => {
+  const snap = (entities: unknown[] = []) =>
+    ({
+      type: 'sceneDoc.snapshot',
+      name: 'main',
+      seq: 0,
+      scene: { version: 8, entities },
+      runtime: { version: 8, entities: [] },
+    }) as never;
+
+  /** A material or post pass of the project whose file asks for `level` = 0.2. */
+  const fileParams = (id: string, level = 0.2) =>
+    createParamSet(
+      defineParams(id, [{ id: 'level', label: 'level', type: 'float', default: level }]),
+    );
+
+  it('C2: only what is not the file`s value is saved; of a param a timeline holds, its base', async () => {
+    const save = vi.fn(async (...a: [Record<string, unknown>]) => void a);
+    const s = setup({ sessionValues: { load: async () => ({}), save } as never });
+    const sets = ['material.a', 'material.held', 'post.glow', 'post.held'].map((id) => {
+      const set = fileParams(id);
+      addFileParamSet(s.host.post, set);
+      return set;
+    });
+    s.client.send(snap());
+    await tick();
+    let clock = Date.now();
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    const saved = () => {
+      clock += 1000; // past the session sender's 250 ms gap
+      s.hud();
+      const last = save.mock.calls.at(-1)![0];
+      return Object.fromEntries(
+        Object.entries(last).filter(([id]) => /^(material|post)\./.test(id)),
+      );
+    };
+    const hold = (set: (typeof sets)[number]) => {
+      holdParam(set, 'level');
+      writeHeldParam(set, 'level', 0.9);
+    };
+    hold(sets[1]!);
+    hold(sets[3]!);
+    expect(saved()).toEqual({});
+    for (const { id } of sets) s.host.post.set(`${id}.level`, 0.5);
+    expect(saved()).toEqual(Object.fromEntries(sets.map(({ id }) => [`${id}.level`, 0.5])));
+    for (const { id } of sets) s.host.post.set(`${id}.level`, 0.2); // back to the file's
+    expect(saved()).toEqual({});
+    now.mockRestore();
+  });
+
+  it('C1: a value set before the material is read (the end of a drag a reload cut) wins over the session', async () => {
+    const disk: Record<string, string> = {
+      'a.material.json': JSON.stringify({ version: 1, id: 'a', values: { roughness: 0.3 } }),
+    };
+    const sketch = {
+      list: async () => Object.keys(disk),
+      load: async (_n: string, file: string) => disk[file],
+      save: async () => {},
+      watchFolder: (_folder: string, on: FolderWatchHandlers) => (on.onFiles([]), () => {}),
+    } as unknown as PreloadApi['sketch'];
+    const load = async () => ({ 'material.a.roughness': 0.9, 'material.a.metallic': 0.8 });
+    const s = setup({ ok: true, sketch, sessionValues: { load, save: async () => {} } as never });
+    s.client.send({ type: 'param.set', id: 'material.a.roughness', value: 0.5 });
+    const mesh = testEntity({ id: 'm1', role: 'mesh', sub: 'cube', data: { material: 'a' } });
+    s.client.send(snap([mesh]));
+    await tick();
+    for (let i = 0; i < 8; i++) {
+      for (const c of s.host.clients) if ((c.order ?? 0) < 0) c.frame({} as never);
+      await tick();
+    }
+    expect(s.host.post.values()).toMatchObject({
+      ...{ 'material.a.roughness': 0.5, 'material.a.metallic': 0.8 },
+    });
+    // a material no mesh uses, and a param it does not have: refused as before
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    s.client.send({ type: 'param.set', id: 'material.b.roughness', value: 0.5 });
+    s.client.send({ type: 'param.set', id: 'material.a.nope', value: 0.5 });
+    await tick();
+    expect(warn).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
   });
 });
 
