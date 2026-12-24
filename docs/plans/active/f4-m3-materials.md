@@ -1,6 +1,6 @@
 # F4 M3 マテリアルのファイルの編集画面と MIDI
 
-状態: 実装と最終レビューの修正は済み（2026-12-25、`stage4` の 9d9d1c93、未 push）。残りは修正後の `harness check --full` とユーザーの試用。
+状態: 実装と最終レビューの修正は済み（2026-12-25、`stage4` の 9d9d1c93、未 push）。残りはユーザーの試用（修正後の `harness check --full` は決定ログの最後の行）。
 
 親の計画: [f4-materials.md](f4-materials.md)（D1〜D7、Q-M1〜Q-M3 は回答済み）。
 
@@ -98,3 +98,4 @@
 - 2026-12-25: 直さずに残したものは `docs/tech-debt.md` の「Materials: what the M3 review left open」。検査: M3R2 と `stage4`（M3R1、PL1 を含む）を合わせた a23fd1c8 で `--since bd3527cc` が pass=21 fail=0 skipped=4。マージ後の中身はこれと同じ。
 - 途中の `--full`（2026-12-24、実行中に `stage4` が b782a660 の前後から 1f91296b へ動いた）は pass=24 fail=1。落ちたのは `project-picker.spec.ts` で、一覧の読み込みを待たないテストの書き方が原因。M3R2 で直した。
 - 未確認: 実機の MIDI 機器と iPhone remote からの操作、マテリアルの画面の design-ref の画像（無い）、矢印キーと Tab で選択が変わらないことのテスト（無い）。
+- 2026-12-25: 修正後の `--full`（4e328a41 で開始）は pass=24 fail=1。e2e は全部通った。落ちたのは vitest の 4 件で、どれも RD1 のテスト。検査の途中で RD1（f97493a9）が `stage4` に入り、新しいテストと古いコードが混ざったため。f97493a9 で該当の 3 ファイルを回し直すと 33 件とも通った。途中で中身が変わったので、1 つの commit に対する全部の検査としては、次の `--full`（SV1、RD1、MS1、UD1、FP1 の後に別セッションが回す）で確かめる。

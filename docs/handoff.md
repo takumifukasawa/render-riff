@@ -27,7 +27,7 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` �
 
 ## NEXT（依存順）
 
-- **`harness check --full` は cfc09b92 で pass=24 fail=1**（2026-12-24、F4R・S2c・S1H を含む）。落ちたのは e2e の `vfx-api.spec.ts` G1c の 1 本で、単独では通った。原因は未確定（tech-debt 2026-12-24）。全部通った記録は無いので、次の最終レビューかリリースの前にもう一度回す。
+- **最後の `harness check --full` は 4e328a41 で開始して pass=24 fail=1**（2026-12-25、M3 の後）。途中で RD1 が入って混ざった RD1 のテスト 4 件だけが落ち、f97493a9 で単独では通った。e2e は全部通った。その前は cfc09b92 で pass=24 fail=1（2026-12-24）で、落ちたのは e2e の `vfx-api.spec.ts` G1c の 1 本で、単独では通った。原因は未確定（tech-debt 2026-12-24）。全部通った記録は無いので、次の最終レビューかリリースの前にもう一度回す。
 - **いまの作業は docs/plans/active/backlog-sweep.md の表が正**（2026-12-21〜）。進行中の worktree は `git worktree list`。`.harness/state/stages.json` の status は取り込み後に更新していないものが多く、`todo` のままでも済んでいる。済みかどうかは計画の表と git log で見る。
 
 
