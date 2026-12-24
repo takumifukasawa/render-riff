@@ -66,6 +66,8 @@ const EXPECTED_EFFECTS: Record<string, string> = {
   'editor:layout.set': '',
   'editor:layout.toggle': '',
   'editor:layout.toggleShowProduction': '',
+  'editor:material.redo': '',
+  'editor:material.undo': '',
   'editor:palette.toggle': '',
   'editor:output.start': 'output',
   'editor:panel.show': '',

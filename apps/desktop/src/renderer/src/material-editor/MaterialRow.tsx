@@ -107,27 +107,28 @@ function NumberPart(
   );
 }
 
+const fileWords = (view: RowView): string =>
+  `${view.inFile ? 'File' : 'Default'}: ${valueText(view.file)}`;
+
 /** The file's value beside a live one that differs (else its place, empty). */
 function FileValue({ view, testId, swatch }: { view: RowView; testId: string; swatch?: boolean }) {
-  const text = valueText(view.file);
-  const words = `In the file: ${text}${view.inFile ? '' : ' (default)'}`;
+  const words = fileWords(view);
   return (
-    <span className="rr-material-file" data-testid={`${testId}-file`}>
-      {view.differs &&
-        (swatch ? (
-          <Tooltip text={words}>
+    <span className="rr-material-file" data-swatch={swatch} data-testid={`${testId}-file`}>
+      {view.differs && (
+        <Tooltip text={words}>
+          {swatch ? (
             <span
               className="rr-swatch"
               role="img"
               aria-label={words}
               style={{ background: colorCss(view.file as readonly number[]) }}
             />
-          </Tooltip>
-        ) : (
-          <Tooltip text={words}>
-            <span className="rr-truncate">{text}</span>
-          </Tooltip>
-        ))}
+          ) : (
+            <span className="rr-truncate">{valueText(view.file)}</span>
+          )}
+        </Tooltip>
+      )}
     </span>
   );
 }
@@ -212,7 +213,10 @@ function Field(p: FieldProps): ReactNode {
     return (
       <div className="rr-material-vector">
         <VectorPart {...p} names={AXIS_NAMES.slice(0, shown.length)} />
-        <FileValue view={view} testId={testId} />
+        {/* the axes leave no room beside them: always here, so nothing moves when it differs */}
+        <Readout muted truncate testId={`${testId}-file`} tip={fileWords(view)}>
+          {fileWords(view)}
+        </Readout>
       </div>
     );
   return (

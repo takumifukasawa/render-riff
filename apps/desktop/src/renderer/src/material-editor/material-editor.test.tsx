@@ -145,7 +145,7 @@ describe('what the screen shows', () => {
     expect(el('material-roughness-live').getAttribute('aria-label')).toBe('live: 0.75 (file: 0.3)');
     setLive('tint_y', 0.5);
     expect(now('material-param-tint-y')).toBe(0.5);
-    expect(el('material-param-tint-file').textContent).toBe('1, 1, 1, 1');
+    expect(el('material-param-tint-file').textContent).toBe('Default: 1, 1, 1, 1');
   });
 
   it('a shader no mesh uses cannot be opened, and says so', () => {

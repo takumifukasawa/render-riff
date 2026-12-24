@@ -10,16 +10,18 @@
   color: var(--vj-panel-fg-muted);
   font-variant-numeric: tabular-nums;
 }
-/* the numbers of a vector: a line of its own below the axes */
+.rr-material-file[data-swatch] {
+  width: 1.2em;
+}
+/* a vector: the axes, and the file's value on a line of its own */
 .rr-material-vector {
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-width: 0;
 }
-.rr-material-vector > .rr-material-file {
-  width: 100%;
-}
 /* the file has no value: the default is shown, dimmed */
-.rr-material-value[data-default] {
+.rr-material-value[data-default] > .rr-override-field {
   --vn-text: var(--vj-panel-fg-inert);
 }
 .rr-material-name {
