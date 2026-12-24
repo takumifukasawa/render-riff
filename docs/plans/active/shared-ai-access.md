@@ -1,7 +1,7 @@
 # AI からの操作とチャットの共通化（render-riff / silverbox）
 
 - 作成: 2026-12-24
-- 状態: 確定（ユーザー、2026-12-24）。S1 完了、次は S2
+- 状態: 確定（ユーザー、2026-12-24）。S1・S2 完了、次は S3
 - 関連: 決定 [0021](../../decisions/0021-ai-control-interface.md)、[0045](../../decisions/0045-ai-chat-panel.md)、silverbox の決定 0008（AI からの操作は MCP から始める）
 - 置き場: 共通パッケージのリポジトリができたら、仕様はそちらへ移し、ここには render-riff の作業だけを残す
 
