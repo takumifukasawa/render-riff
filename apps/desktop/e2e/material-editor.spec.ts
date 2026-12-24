@@ -99,9 +99,18 @@ test('M3c: a drag on a material moves every mesh of it, is saved once, and undon
     });
     await drawnWith(0.5, 30_000);
 
-    // choose the file: the Inspector shows it
+    // before any material was shown: a mesh row has the live value, not the file's
     await toLayout(editor, 'production');
     await openInspector(editor);
+    await activateTab(editor, 'Hierarchy');
+    await editor.getByTestId('hierarchy-row-left').click();
+    const meshLevel = editor.getByTestId('inspector-mesh-param-level');
+    await client.result('params.set', { id: 'material.wash.level', value: 0.25 });
+    await expect(meshLevel).toHaveAttribute('aria-valuenow', '0.25');
+    await client.result('params.set', { id: 'material.wash.level', value: 0.5 });
+    await expect(meshLevel).toHaveAttribute('aria-valuenow', '0.5');
+
+    // choose the file: the Inspector shows it
     await activateTab(editor, 'Project');
     const panel = editor.locator('[data-slot="project-panel"]');
     await panel.getByRole('button', { name: 'Refresh' }).click();

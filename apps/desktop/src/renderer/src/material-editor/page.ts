@@ -104,7 +104,7 @@ export function connectMaterialEdit(
 
 let page: MaterialEditStore | null = null;
 
-/** The page's store, connected on the first use. */
+/** The page's store. editor-main.tsx makes it at boot: it also feeds the live values. */
 export function pageMaterialEdit(): MaterialEditStore {
   if (page) return page;
   const client = getEngineClient();
