@@ -34,7 +34,7 @@
 //    the start screen.
 // 9. G5P7: post passes: two at different points (one reads `prev`), values from the file, one that is
 //    off: the colours of the app and of the arithmetic in Chrome; an edit of a pass's shader that
-//    was applied and not saved stops the export.
+//    was applied and not saved stops the export; one before bloom, and a shader file that was renamed.
 import { execFileSync } from 'node:child_process';
 import {
   copyFileSync,
@@ -45,6 +45,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -960,7 +961,7 @@ test('M2e: material files have the same colours in Chrome as in the app', async 
   }
 });
 
-/** G5P7: two colours side by side, from the pass's params. */
+/** G5P7: two colours side by side, from the pass's params; the picture before it at the top and bottom. */
 const PAINT = `/* rr-post
 {"doc": "Two colours.",
  "params": {
@@ -968,6 +969,7 @@ const PAINT = `/* rr-post
    "right": {"type": "vec3", "default": [0.2, 0.1, 0.6], "doc": "Linear RGB of the right half."}}}
 */
 vec3 post(vec3 color, vec2 uv, vec3 left, vec3 right) {
+    if (abs(uv.y - 0.5) > 0.35) return color;
     return uv.x < 0.5 ? left : right;
 }
 `;
@@ -979,6 +981,8 @@ vec3 post(vec3 color, vec2 uv) {
     return vec3(min(rrPrevLod(uv, 0.0).r + 0.02, 1.0), color.gb);
 }
 `;
+/** Before bloom: what the chain makes of it is seen where `PAINT` lets the picture through. */
+const GREEN = 'vec3 post(vec3 color, vec2 uv) { return vec3(0.0, 0.5, 0.0); }\n';
 const BLACK = 'vec3 post(vec3 color, vec2 uv) { return vec3(0.0); }\n';
 
 test('G5P7: post passes have the same colours in Chrome as in the app; an unsaved shader stops the export', async () => {
@@ -1000,7 +1004,9 @@ test('G5P7: post passes have the same colours in Chrome as in the app; an unsave
     write(`${id}.post.json`, JSON.stringify({ version: 1, id, shader: `${id}.glsl`, ...rest }));
   write('paint.glsl', PAINT);
   write('rise.glsl', RISE);
+  write('green.glsl', GREEN);
   write('black.glsl', BLACK);
+  pass('green', { point: 'beforeBloom' });
   pass('paint', { point: 'afterTonemap', values: { left: [0.1, 0.5, 0.2] } });
   pass('rise', { point: 'final', priority: 2 });
   pass('black', { point: 'final', priority: 9, enabled: false });
@@ -1024,6 +1030,7 @@ test('G5P7: post passes have the same colours in Chrome as in the app; an unsave
     const at = [
       { u: 0.25, v: 0.5 },
       { u: 0.75, v: 0.5 },
+      { u: 0.5, v: 0.1 }, // green, through bloom and the tone curve
     ];
     const srgb = (x: number) => (x <= 0.0031308 ? x * 12.92 : 1.055 * x ** (1 / 2.4) - 0.055);
     const want = [
@@ -1031,7 +1038,9 @@ test('G5P7: post passes have the same colours in Chrome as in the app; an unsave
       [1, 0.1, 0.6],
     ].map((c) => c.map(srgb) as Rgb);
     const near = (seen: readonly Rgb[]) =>
-      seen.every((c, i) => c.every((x, k) => Math.abs(x - want[i]![k]!) < 0.04));
+      want.every((c, i) => c.every((x, k) => Math.abs(x - seen[i]![k]!) < 0.04)) &&
+      seen[2]![0] > 0.96 &&
+      seen[2]![1] - seen[2]![2] > 0.3;
     await expect.poll(async () => near(await appColours(page, at)), { timeout: 60_000 }).toBe(true);
     // what the Render Graph panel shows too
     const graph = await client.result<GraphGetResult>('graph.get', {});
@@ -1059,6 +1068,16 @@ test('G5P7: post passes have the same colours in Chrome as in the app; an unsave
     expect(existsSync(site)).toBe(false);
     await apply(PAINT);
 
+    // G5R: a shader renamed on disk leaves nothing behind that stops the export
+    renameSync(join(sketchRoot, 'post/rise.glsl'), join(sketchRoot, 'post/lift.glsl'));
+    pass('rise', { point: 'final', priority: 2, shader: 'lift.glsl' });
+    await expect
+      .poll(async () => {
+        const g = await client.result<GraphGetResult>('graph.get', {});
+        return g.passes.find((p) => p.name === 'post:rise')?.source;
+      })
+      .toMatchObject({ functions: ['post.lift'] });
+
     const report = await client.result<Report>('export.run', { dir: site });
     expect(report.ok, JSON.stringify(report.problems)).toBe(true);
     await expect.poll(async () => near(await appColours(page, at))).toBe(true);
@@ -1068,9 +1087,11 @@ test('G5P7: post passes have the same colours in Chrome as in the app; an unsave
     expect(exported.map((f) => f.path)).toEqual([
       'post/black.glsl',
       'post/black.post.json',
+      'post/green.glsl',
+      'post/green.post.json',
+      'post/lift.glsl',
       'post/paint.glsl',
       'post/paint.post.json',
-      'post/rise.glsl',
       'post/rise.post.json',
     ]);
 
@@ -1080,7 +1101,7 @@ test('G5P7: post passes have the same colours in Chrome as in the app; an unsave
     });
     const text = `app ${JSON.stringify(inApp)} player ${JSON.stringify(seen)}`;
     console.log(`[g5p7] ${text}`);
-    expectNear(seen, want, text);
+    expectNear(seen.slice(0, 2), want, text);
     expectNear(seen, inApp, text);
   } finally {
     await browser.close();
