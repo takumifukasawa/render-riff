@@ -132,6 +132,10 @@ test('two entities on one effect: a colour dragged in the Inspector is saved on 
     // VR1: a double-click on the number is the same Revert, one undo step (the effect's value is
     // read from the output: the field's title names it)
     await expect(field).toHaveAttribute('title', /double-click resets to 1\b/, { timeout: 10_000 });
+    // the row shows the redone value (`vfx.live`, 2 Hz): a number that still reads 1 has no reset
+    await expect(field).toHaveAttribute('aria-valuenow', String(saved), { timeout: 10_000 });
+    // vernia-ui ignores a double-click within 0.5 s of a drag's release (the drag above)
+    await editor.waitForTimeout(600);
     await field.dblclick();
     await expect.poll(() => data('e-one'), { timeout: 10_000 }).toEqual(clean);
     await expect.poll(() => live('color.r'), { timeout: 10_000 }).toEqual([1, 1]);
