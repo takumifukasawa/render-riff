@@ -4,7 +4,8 @@
  *
  * Such a file says its own name inside (`id`) and names a shader of the same folder (`shader`), so
  * - `<a>.post.json` -> `<b>.post.json` changes the `id` in it, and the param ids `post.<a>.*` that
- *   other places keep (MIDI slots, timeline tracks) become `post.<b>.*`;
+ *   other places keep (MIDI slots, timeline tracks) become `post.<b>.*`; a material's
+ *   `material.<a>.*` likewise (M3a);
  * - `<a>.glsl` -> `<b>.glsl` changes `shader` in EVERY file of the folder that names it.
  * The edit is on the JSON as it is, so a file with another mistake in it follows too.
  */
@@ -44,14 +45,15 @@ export const DOC_FOLDERS: readonly DocFolder[] = [
     shaderNote: " and not a built-in slot's file",
     params: 'post',
   },
-  // M2d. No `params`: a track or script on `params.<x>` belongs to the entity, not to the material;
-  // the meshes that name a material follow with the scene's references (project-rename-refs.ts)
+  // M2d. The meshes that name a material follow with the scene's references
+  // (project-rename-refs.ts); a track on `params.<x>` of a mesh is the entity's and stays
   {
     folder: MATERIALS_DIR,
     suffix: MATERIAL_FILE_SUFFIX,
     what: 'material',
     idOf: materialIdOfFile,
     isShader: isMaterialShaderFile,
+    params: 'material',
   },
 ];
 

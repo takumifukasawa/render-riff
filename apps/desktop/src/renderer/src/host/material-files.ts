@@ -20,6 +20,7 @@
  * have the built-in look: a deleted one whose version is still drawn is reported like the others.
  * The app's own saves are not outside edits: the Code tab applies the text it saved (App.tsx), the
  * API tells what it wrote (`savedMaterialFile`, material-state.ts).
+ * The values also have live params (`material.<id>.<param>`, material-live.ts).
  * Plain data + functions.
  */
 import {
@@ -37,6 +38,7 @@ import {
   type MaterialFile,
   type MaterialLookup,
 } from '@render-riff/scene';
+import type { ParamValue } from '@render-riff/params';
 import type { SketchApi } from '../../../shared/preload-api';
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import { lineColAt } from '../../../shared/line-col';
@@ -75,7 +77,16 @@ import {
   isWaitingMaterial,
   noteLeavingMaterials,
 } from './material-waiting';
+import {
+  createLiveMaterial,
+  drawnMaterial,
+  dropMaterialParams,
+  followMaterialFile,
+  resumeFirstMaterials,
+  type LiveMaterial,
+} from './material-live';
 import { reportMisnamed } from './misnamed-files';
+import type { PostParams } from './post-params';
 import type { MaterialInfo, MaterialsReport } from './protocol/material-report';
 
 /** `MAX_MATERIAL_FILES` named ones + `default` (the scene's cap does not count it). */
@@ -104,7 +115,7 @@ const MATERIAL_SHADERS: FileSlotFamily = {
   reuseSlots: true,
 };
 
-type MaterialEntry = {
+export type MaterialEntry = {
   readonly id: string;
   readonly fileName: string;
   /** `ok` / `failed` = the last text parsed or not; `missing` = no such file. */
@@ -113,7 +124,10 @@ type MaterialEntry = {
   file: MaterialFile | null;
   /** The version the meshes are drawn with (behind `file` while its shader never compiled). */
   live: MaterialFile | null;
+  /** That version as its file says. The meshes are drawn with `drawnMaterial` (material-live.ts). */
   now: MeshMaterial;
+  /** Its live params `material.<id>.<param>`: they stay as long as the entry. */
+  readonly liveSet: LiveMaterial;
   /** The version `now` was made from. */
   nowOf: MaterialFile | null;
   problem: string | null;
@@ -169,13 +183,24 @@ export type Materials = {
   watching: Promise<void>;
   /** Something `refresh` looks at changed. */
   dirty: boolean;
+  /** Moves with everything the meshes are drawn with, the live values included. */
   revision: number;
+  /** Moves with the files' values and declarations only: what the editor is told. */
+  fileRevision: number;
+  /** The ids of the first sync (null: none yet): they take the previous page's live values. */
+  resumed: ReadonlySet<string> | null;
+  /** Live values of the previous page whose params are not declared yet. */
+  readonly saved: Map<string, ParamValue>;
   /** Bumped with `revision` when a declaration changed. */
   declarations: number;
   readonly source: MeshMaterialSource & Pick<MaterialLookup, 'declarations'>;
 };
 
 export type MaterialsDeps = FileSlotsDeps & {
+  /** Where the live params are registered (absent: the materials have none). */
+  params?: PostParams;
+  /** These live params do not exist any more. */
+  onParamsGone?: (ids: readonly string[]) => void;
   /** What the editor is told (`material.files`), when any of it changed. */
   onChange?: (now: MaterialsReport) => void;
 };
@@ -224,11 +249,17 @@ export function createMaterials(d: MaterialsDeps): Materials {
     watching: Promise.resolve(),
     dirty: false,
     revision: 0,
+    fileRevision: 0,
+    resumed: null,
+    saved: new Map(),
     declarations: 0,
     source: {
       revision: () => self.revision,
       declarations: () => self.declarations,
-      of: (id) => self.entries.get(id)?.now ?? UNKNOWN_MATERIAL,
+      of: (id) => {
+        const e = self.entries.get(id);
+        return e ? drawnMaterial(e) : UNKNOWN_MATERIAL;
+      },
       waiting: (id) => isWaitingMaterial(self, id),
       pipeline: (shader, device) => pipelineFileSlot(slots, shader, device),
     },
@@ -277,6 +308,7 @@ export function syncMaterials(self: Materials, ids: Iterable<string>): void {
   const before = self.referenced;
   self.referenced = referenced;
   self.unasked.clear();
+  resumeFirstMaterials(self, referenced);
   noteOverLimit(self, over);
   const read: MaterialEntry[] = [];
   for (const id of referenced) {
@@ -296,6 +328,7 @@ export function syncMaterials(self: Materials, ids: Iterable<string>): void {
     for (const e of [...self.entries.values()])
       if (!referenced.has(e.id) && !self.leaving.has(e.id)) {
         showProblems(self, e, []);
+        dropMaterialParams(self, e);
         self.entries.delete(e.id);
       }
   self.dirty = true;
@@ -333,6 +366,7 @@ function entryOf(self: Materials, id: string): MaterialEntry {
       file: null,
       live: null,
       now: UNKNOWN_MATERIAL,
+      liveSet: createLiveMaterial(),
       nowOf: null,
       problem: null,
       ignored: [],
@@ -585,11 +619,11 @@ function tellChange(self: Materials): void {
   const files = [...namedShaders(self)].sort();
   const project = [...self.folder].sort();
   const used = [...self.referenced].map((id) => entryOf(self, id));
-  // `revision` stands for every value and declaration
+  // `fileRevision` stands for every value and declaration; a live value is not told
   const key = [
     files.join(),
     project.join(),
-    self.revision,
+    self.fileRevision,
     ...used.map((e) => `${e.id} ${e.state} ${e.problem ?? ''}`),
   ].join('\n');
   if (key === self.told) return;
@@ -643,7 +677,11 @@ function refresh(self: Materials): void {
     // a new version whose shader never compiled waits while the drawn one still works
     if (e.file && (!e.live || compiledOnce(self, e.file) || !compiledOnce(self, e.live)))
       e.live = e.file;
-    if (updateNow(self, e)) self.revision++;
+    if (updateNow(self, e)) {
+      self.revision++;
+      self.fileRevision++;
+      followMaterialFile(self, e);
+    }
     showProblems(self, e, e.problem !== null ? [e.problem] : e.ignored);
   }
 }
@@ -727,4 +765,7 @@ export function statsMaterials(self: Materials): MaterialsStats {
   };
 }
 
-export const disposeMaterials = (self: Materials): void => disposeFileSlots(self.slots);
+export function disposeMaterials(self: Materials): void {
+  for (const e of self.entries.values()) dropMaterialParams(self, e);
+  disposeFileSlots(self.slots);
+}

@@ -387,6 +387,23 @@ describe('Rename in post/ (G5P4)', () => {
     expect(temps()).toEqual([]);
   });
 
+  it('M3a: a material file: the MIDI slots on its live params follow', async () => {
+    slots({ 1: 'material.a.roughness', 2: 'material.ab.roughness', 4: 'post.a.mix' });
+    mkdirSync(join(root, 'materials'), { recursive: true });
+    writeFileSync(
+      join(root, 'materials/a.material.json'),
+      JSON.stringify({ version: 1, id: 'a', values: {} }),
+    );
+    const r = await renameItem(host, 'materials/a.material.json', 'b.material.json');
+    expect(r).toMatchObject({ ok: true, refs: { midi: { slots: [1], problem: null } } });
+    const p = parseProjectFile(readFileSync(join(root, 'project.json'), 'utf8'));
+    expect(p.ok && p.project.settings).toEqual({
+      midi: {
+        targets: { 1: 'material.b.roughness', 2: 'material.ab.roughness', 4: 'post.a.mix' },
+      },
+    });
+  });
+
   it('refused up front: a taken or unusable name, a broken post file, the folder', async () => {
     write('bad.post.json', '{');
     for (const [from, to] of [

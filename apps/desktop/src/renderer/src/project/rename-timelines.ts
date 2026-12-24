@@ -1,6 +1,6 @@
 /**
  * G5P4: the timelines in a Rename / Delete of the Project panel. A track on a live param of a post
- * file (`post.<name>.*`) keeps the param's id. The editor owns the timeline documents (unsaved
+ * or material file (`post.<name>.*`, `material.<name>.*`) keeps the param's id. The editor owns the timeline documents (unsaved
  * edits, undo), so the panel edits them here, one undo step a timeline, instead of main.
  */
 import { docOfParam, renamedParams, renameTrackOps } from '../../../shared/project-doc-folders';
@@ -13,7 +13,7 @@ import {
 } from '../timeline/docs';
 import type { FileRef, TimelineRename } from './file-ops-model';
 
-/** The post files the timelines' param tracks use. */
+/** The post and material files the timelines' param tracks use. */
 export function timelineRefs(docs: TimelineDocs | null): FileRef[] {
   const out: FileRef[] = [];
   for (const name of docs?.files.keys() ?? [])

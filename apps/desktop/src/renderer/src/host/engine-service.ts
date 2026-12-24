@@ -99,6 +99,7 @@ import {
   type Materials,
   type MaterialsStats,
 } from './material-files';
+import { isMaterialLiveParam, restartMaterials, resumeMaterialValue } from './material-live';
 import { renameFileSlot } from './file-slot-rename';
 import { createDrawnMaterials, scanDrawnMaterials } from './material-drawn';
 import type { MaterialsReport } from './protocol/material-report';
@@ -690,6 +691,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         },
       })
     : null;
+  /** Live params that went with their project file. */
+  const forgetParams = (ids: readonly string[]) => {
+    for (const id of ids) delete ctx.paramState[id];
+  };
   // M2b: the material files the scene's meshes name, and one pipeline per GLSL file those name
   // (function ids `material.<name>`). The file on disk wins over the restored last-good text, which
   // stays when the file's does not compile.
@@ -704,6 +709,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           materialsNow = now;
           emitMaterials();
         },
+        params: d.host.post,
+        onParamsGone: forgetParams,
       })
     : null;
   const unwatchMaterials = materials && watchMaterials(materials);
@@ -760,9 +767,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         },
         params: d.host.post,
         graph: () => graphRenderHost(d.host),
-        onParamsGone: (ids) => {
-          for (const id of ids) delete ctx.paramState[id];
-        },
+        onParamsGone: forgetParams,
       })
     : null;
   const unwatchPost = postPasses && watchPostPasses(postPasses);
@@ -935,6 +940,11 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       if (Object.hasOwn(moved, id) || id.startsWith('panic.')) continue;
       if (id === LAST_GOOD_LUT_ID) {
         if (typeof v === 'string' && v !== ctx.lut.path) void setLut(v);
+        continue;
+      }
+      // M3a: only those in use at the first sync of this page
+      if (materials && isMaterialLiveParam(id)) {
+        if (resumeMaterialValue(materials, id, v as ParamValue)) ctx.paramState[id] = v;
         continue;
       }
       try {
@@ -1295,7 +1305,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     timeline.restart(); // TL08: the director's clock back to 0 (0028 §6)
     resetParticles('restart');
     for (const set of d.host.post.sets) resetParams(set);
-    if (postPasses) restartPostPasses(postPasses); // back to the values of their files
+    // back to the values of their files
+    if (postPasses) restartPostPasses(postPasses);
+    if (materials) restartMaterials(materials);
     ctx.runtime?.restart();
     for (const id of Object.keys(ctx.paramState))
       if (!LAST_GOOD_SETTING_PARAM_IDS.has(id) && !RESERVED_PARAM_IDS.has(id))

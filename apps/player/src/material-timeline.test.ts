@@ -1,6 +1,7 @@
 // M2b-3: a timeline over an exported material file. The player's own start (startEngineService with
 // the web parts and the table compiler, the exported scene and timeline sent by the player editor):
 // a key on ONE channel of a declared vec3 keeps the other two of the file.
+// M3a: a param track drives the material itself (`material.teal.<param>`), as in the app.
 import { expect, it, vi } from 'vitest';
 import { resolveMeshMaterial, type Scene } from '@render-riff/scene';
 import { rot, roleDataOf, testEntity } from '@render-riff/scene/src/test-builders';
@@ -95,20 +96,41 @@ const gpu = {
   }),
 } as unknown as GPU;
 
-function timeline(): TimelineAsset {
-  const asset = createTimelineAsset(24_000);
-  const keys = [{ tick: 0, value: 1, interpolation: 'linear' as const }];
-  const curves = [{ component: 'mesh', property: 'params.tint', channel: 1, keys }];
-  asset.tracks = [
-    {
-      id: 'tint',
-      kind: 'property',
-      binding: 'Teal',
-      clips: [{ id: 'c', start: 0, duration: 24_000, curves }],
-    },
-  ];
-  return asset;
+const keys = (value: number) => [{ tick: 0, value, interpolation: 'linear' as const }];
+
+function timeline(...tracks: TimelineAsset['tracks']): TimelineAsset {
+  return { ...createTimelineAsset(24_000), tracks };
 }
+const PROPERTY_TRACK: TimelineAsset['tracks'][number] = {
+  id: 'tint',
+  kind: 'property',
+  binding: 'Teal',
+  clips: [
+    {
+      id: 'c',
+      start: 0,
+      duration: 24_000,
+      curves: [{ component: 'mesh', property: 'params.tint', channel: 1, keys: keys(1) }],
+    },
+  ],
+};
+const paramTrack = (
+  param: string,
+  value: number,
+  channel?: number,
+): TimelineAsset['tracks'][number] => ({
+  id: param,
+  kind: 'param',
+  param,
+  clips: [
+    {
+      id: 'c',
+      start: 0,
+      duration: 24_000,
+      curves: [{ ...(channel === undefined ? {} : { channel }), keys: keys(value) }],
+    },
+  ],
+});
 
 const scene = {
   version: 8,
@@ -135,7 +157,8 @@ const scene = {
   ],
 } as Scene;
 
-it("a key on one channel of a declared vec3 keeps the exported file's other two", async () => {
+/** Plays `asset` over the exported scene until the mesh looks like `want`. */
+async function playUntil(asset: TimelineAsset, want: object): Promise<void> {
   const parts = createWebParts(
     './',
     {
@@ -174,7 +197,7 @@ it("a key on one channel of a declared vec3 keeps the exported file's other two"
     client: createEngineClient(editorPort),
     name: 'main',
     scene,
-    timelines: [{ name: 'tints', status: 'ok', timeline: timeline() }],
+    timelines: [{ name: 'tints', status: 'ok', timeline: asset }],
     resolution: '1080p',
   });
   editor.start();
@@ -192,11 +215,20 @@ it("a key on one channel of a declared vec3 keeps the exported file's other two"
     const m = appSceneRegistry.materials?.of('teal');
     if (!mesh || !m?.values || !m.declaration) return null;
     const v = resolveMeshMaterial(roleDataOf(mesh), m.values, [], m.declaration);
-    return { tint: v.user?.get('tint'), roughness: v.roughness };
+    return { tint: v.user?.get('tint'), roughness: Math.round(v.roughness * 1e6) / 1e6 };
   };
   await vi.waitFor(async () => {
     await frame();
-    expect(look()).toEqual({ tint: [0.2, 1, 0.6], roughness: 0.3 });
+    expect(look()).toEqual(want);
   });
   editor.dispose();
-});
+}
+
+it("a key on one channel of a declared vec3 keeps the exported file's other two", () =>
+  playUntil(timeline(PROPERTY_TRACK), { tint: [0.2, 1, 0.6], roughness: 0.3 }));
+
+it('M3a: param tracks drive a built-in and a declared value of the exported material', () =>
+  playUntil(
+    timeline(paramTrack('material.teal.roughness', 0.9), paramTrack('material.teal.tint', 1, 2)),
+    { tint: [0.2, 0.4, 1], roughness: 0.9 },
+  ));

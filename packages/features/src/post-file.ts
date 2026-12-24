@@ -12,7 +12,7 @@
  * the file asks for (else the declared one), so "back to the default" is "back to the file". A
  * `vec4` param has no live type and becomes 4 floats `<name>_x` .. `_w`, as a VFX module's does.
  */
-import { declErrors, type ParamDecl, type ParamValue } from '@render-riff/params';
+import type { ParamDecl } from '@render-riff/params';
 import {
   isPlainObject,
   MATERIAL_ID_RE,
@@ -20,9 +20,9 @@ import {
   materialParamProblem,
   meshParamsProblem,
   type MaterialDeclaration,
-  type MaterialParam,
   type MaterialParamValue,
 } from '@render-riff/scene';
+import { addDeclaredParam, type LiveParamDecls } from './declared-param-decls';
 
 /** The project folder of post files and their shaders. */
 export const POST_DIR = 'post';
@@ -184,29 +184,13 @@ export function resolvePostValues(
 }
 
 /**
- * A live param and the float (floats, for a vector) of `paramsPacked` it feeds. `fixed`: the param
- * cannot be live (see `problems`), the shader gets this value.
+ * The live params of a pass: `enabled`, `mix`, then the declared ones in order. `declaration` null =
+ * its shader never compiled (`enabled`, `mix` only).
  */
-export type PostParamSlot = {
-  readonly id: string;
-  readonly offset: number;
-  readonly fixed?: ParamValue;
-};
-
-export type PostParamDecls = {
-  /** `enabled`, `mix`, then the declared params in order. */
-  readonly decls: ParamDecl[];
-  readonly slots: PostParamSlot[];
-  readonly problems: string[];
-};
-
-const VEC4_PARTS = ['x', 'y', 'z', 'w'];
-
-/** The live params of a pass; `declaration` null = its shader never compiled (`enabled`, `mix`). */
 export function postParamDecls(
   file: PostFile,
   declaration: PostFileDeclaration | null,
-): PostParamDecls {
+): LiveParamDecls {
   const group = `post ${file.id}`;
   const decls: ParamDecl[] = [
     {
@@ -229,71 +213,18 @@ export function postParamDecls(
       description: "0 = the pass's input, 1 = its result",
     },
   ];
-  const slots: PostParamSlot[] = [];
-  if (declaration === null) return { decls, slots, problems: [] };
+  if (declaration === null) return { decls, slots: [], problems: [] };
   const { values, problems } = resolvePostValues(file.values ?? {}, declaration);
-  const add = (id: string, offset: number, decl: ParamDecl) => {
-    const why = decls.some((d) => d.id === id)
-      ? 'another param of the shader has this live id; rename one'
-      : declErrors(decl)[0]?.replace(/^param "[^"]*": /, '');
-    if (why === undefined) {
-      decls.push(decl);
-      slots.push({ id, offset });
-      return;
-    }
-    problems.push(`param ${id}: ${why} (it keeps the file's value)`);
-    slots.push({ id, offset, fixed: decl.default });
-  };
+  const out: LiveParamDecls = { decls, slots: [], problems };
   const declared = materialParamDefaults(declaration);
   for (const p of declaration.params) {
-    const value = values.get(p.name)!;
     const outside = p.min !== null && p.max !== null && p.min > p.max;
     const why = outside ? null : materialParamProblem(p, declared.get(p.name));
     if (why !== null)
       problems.push(`param ${p.name}: declared default: ${why} (the nearest value is used)`);
-    if (p.type !== 'vec4') add(p.name, p.offset, declOf(p, p.name, group, value));
-    else
-      VEC4_PARTS.forEach((part, i) => {
-        const id = `${p.name}_${part}`;
-        const one = (value as readonly number[])[i]!;
-        add(id, p.offset + i, declOf({ ...p, type: 'float' }, id, group, one, false));
-      });
+    addDeclaredParam(out, p, group, values.get(p.name)!);
   }
-  return { decls, slots, problems };
-}
-
-/** MIDI: a float / int with both ends of its range (a channel of a vector is not offered). */
-function declOf(
-  p: MaterialParam,
-  id: string,
-  group: string,
-  value: MaterialParamValue,
-  bindable = true,
-): ParamDecl {
-  const base = {
-    id,
-    label: id,
-    group,
-    description: p.doc,
-    ...(p.unit !== null ? { unit: p.unit } : {}),
-  };
-  const range = {
-    ...(p.min !== null ? { min: p.min } : {}),
-    ...(p.max !== null ? { max: p.max } : {}),
-  };
-  const midi = bindable && p.min !== null && p.max !== null ? { midi: true } : {};
-  switch (p.type) {
-    case 'bool':
-      return { ...base, type: 'bool', default: value as boolean };
-    case 'vec2':
-      return { ...base, ...range, type: 'vec2', default: value as [number, number] };
-    case 'vec3':
-      return { ...base, ...range, type: 'vec3', default: value as [number, number, number] };
-    case 'int':
-      return { ...base, ...range, ...midi, type: 'int', default: value as number };
-    default:
-      return { ...base, ...range, ...midi, type: 'float', default: value as number };
-  }
+  return out;
 }
 
 /**

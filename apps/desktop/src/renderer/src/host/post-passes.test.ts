@@ -237,7 +237,7 @@ describe('post passes (G5P3)', () => {
     const before = t.order();
     await t.settle();
     expect(t.order()).toEqual(before);
-    expect(t.params.passes.revision).toBe(0);
+    expect(t.params.files.revision).toBe(0);
     expect(pendingPostPasses(t.p)).toEqual([]);
     expect(t.log).toEqual([]);
   });
@@ -404,7 +404,7 @@ describe('post passes (G5P3)', () => {
     await t.settle();
     const port = createTimelineParamPort(
       (id) => resolveParam(t.params.registry, id),
-      () => t.params.passes.revision, // as engine-service/timeline.ts
+      () => t.params.files.revision, // as engine-service/timeline.ts
     );
     const bound = {
       fields: [{ target: 'param', field: 'post.a.amount', tuple: false, liveOverride: false }],
@@ -760,6 +760,6 @@ describe('post passes (G5P3)', () => {
     await t.settle();
     disposePostPasses(t.p);
     expect(t.order()).toEqual(['fullPass.scene', 'fullPass.post', 'gradeUser']);
-    expect(t.params.passes.sets.size).toBe(0);
+    expect(t.params.files.sets.size).toBe(0);
   });
 });
