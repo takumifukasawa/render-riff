@@ -140,6 +140,21 @@ describe('recordable fields (U8 a, D3, D11)', () => {
     });
   });
 
+  it('M1c: the material values of a mesh, stored or not; other nested data does not record', () => {
+    const cube = entity('m', 'Cube', [{ id: 'm1', type: 'mesh', data: { kind: 'cube' } }]);
+    const mesh = (...path: (string | number)[]) =>
+      recordableField(cube, registry, ['components', 'm1', 'data', ...path]);
+    expect(mesh('params', 'roughness')).toEqual({
+      base: { component: 'mesh', property: 'params.roughness' },
+      channels: 0,
+      prop: 'roughness',
+    });
+    expect(mesh('params', 'emissive', 2)).toMatchObject({ channels: 3, channel: 2 });
+    expect(mesh('color')).toMatchObject({ channels: 3, prop: 'color' });
+    for (const p of [['params'], ['params', 'nope'], ['params', 'roughness', 0], ['kind']])
+      expect(mesh(...p)).toHaveProperty('problem');
+  });
+
   it('refuses enabled, non-numbers, nested props, unknown components and other paths', () => {
     for (const p of [
       ['components', 'a', 'data', 'enabled'],

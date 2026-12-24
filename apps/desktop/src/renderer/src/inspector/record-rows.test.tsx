@@ -28,7 +28,13 @@ import {
   timelineDoc,
   type TimelineDocs,
 } from '../timeline/docs';
-import { createRecorder, setAppRecorder, type Recorder } from '../timeline/record-session';
+import {
+  createRecorder,
+  keyFieldAtPlayhead,
+  setAppRecorder,
+  shownFieldValue,
+  type Recorder,
+} from '../timeline/record-session';
 import {
   createRecordState,
   setAppRecordEnv,
@@ -285,5 +291,125 @@ describe('inspector with Record (TBR3a)', () => {
     expect(rec.active).toBeNull();
     expect(timelineDoc(docs, 'main')!.tracks).toHaveLength(0); // nothing keyed
     expect(editorSceneBusy(store)).toBe(false);
+  });
+
+  describe('M1c: material values the mesh does not store', () => {
+    const VALUES = ['color', 'params.roughness', 'params.metallic', 'params.emissive'];
+    function renderMesh(recording = true, fields: string[] = []): void {
+      const timeline = [{ id: 'cube', fields }];
+      const ctx = entityCtx(view(), 'cube', { entities: [], timeline } as never, null, {
+        active: recording,
+        entity: 'cube',
+        echoes: rec.echoes,
+      })!;
+      const s = entitySectionSpecs(ctx.entity, getComponentSections(), appSceneRegistry).find((x) =>
+        x.rows.some((r) => r.key === 'mesh-roughness'),
+      )!;
+      act(() =>
+        root.render(
+          <>
+            {s.rows.map((r) => (
+              <EntityRow key={r.key} section={s} rowKey={r.key} label={r.label} ctx={ctx} />
+            ))}
+          </>,
+        ),
+      );
+    }
+    const curves = () =>
+      timelineDoc(docs, 'main')!.tracks.flatMap((t) =>
+        (t as PropertyTrack).clips[0]!.curves.map((c) => [
+          t.id,
+          (c as { property: string }).property,
+          c.channel,
+          c.keys.map((k) => k.value),
+        ]),
+      );
+    const meshData = () => {
+      const e = store.doc.scene.entities.find((x) => x.id === 'cube')!;
+      return e.components.find((c) => c.type === 'mesh')!.data;
+    };
+
+    it('typed values become keys of the changed channels; the scene is not written', () => {
+      expect(setRecord(state, env, true)).toBeNull();
+      renderMesh();
+      typeInto('inspector-mesh-roughness', '0.2');
+      renderMesh();
+      expect(field('inspector-mesh-roughness').getAttribute('aria-valuenow')).toBe('0.2');
+      typeInto('inspector-mesh-metallic', '1');
+      renderMesh();
+      typeInto('inspector-mesh-color-g', '0.1');
+      expect(curves()).toEqual([
+        ['Cube.roughness', 'params.roughness', undefined, [0.2]],
+        ['Cube.metallic', 'params.metallic', undefined, [1]],
+        ['Cube.color', 'color', 1, [0.1]],
+      ]);
+      expect(sceneOps).toEqual([]);
+      expect(meshData()).not.toHaveProperty('params');
+      renderMesh();
+      expect(field('inspector-mesh-color-r').getAttribute('aria-valuenow')).toBe('0.8');
+      // the shown key value is not one the entity stores
+      expect(
+        field('inspector-mesh-roughness-menu')
+          .closest('.rr-override')!
+          .getAttribute('data-overridden'),
+      ).toBeNull();
+    });
+
+    it('stored values stay what the keys start from', () => {
+      Object.assign(meshData(), { color: [0.1, 0.2, 0.3], params: { emissive: [1, 2, 3] } });
+      expect(setRecord(state, env, true)).toBeNull();
+      renderMesh();
+      typeInto('inspector-mesh-color-g', '0.9');
+      expect(curves()).toEqual([['Cube.color', 'color', 1, [0.9]]]);
+      renderMesh();
+      const shown = ['r', 'g', 'b'].map((c) =>
+        field(`inspector-mesh-color-${c}`).getAttribute('aria-valuenow'),
+      );
+      expect(shown).toEqual(['0.1', '0.9', '0.3']);
+      const path = ['components', meshId(), 'data', 'params', 'emissive'];
+      const cube = store.doc.scene.entities.find((x) => x.id === 'cube')!;
+      expect(shownFieldValue(cube, path)).toEqual([1, 2, 3]);
+      expect(shownFieldValue(cube, [...path, 2])).toBe(3);
+    });
+
+    it('a held value is read-only without Record; a drag records', () => {
+      renderMesh(
+        false,
+        VALUES.map((v) => `components.${meshId()}.data.${v}`),
+      );
+      expect(disabled('inspector-mesh-roughness')).toBe(true);
+      expect(setRecord(state, env, true)).toBeNull();
+      renderMesh();
+      const el = field('inspector-mesh-roughness');
+      fire(el, pointer('pointerdown', 0));
+      fire(el, pointer('pointermove', 30));
+      fire(el, pointer('pointerup', 30));
+      expect(curves().map((c) => c[1])).toEqual(['params.roughness']);
+      expect(sceneOps).toEqual([]);
+    });
+    const meshId = () =>
+      store.doc.scene.entities
+        .find((x) => x.id === 'cube')!
+        .components.find((c) => c.type === 'mesh')!.id;
+
+    it('a marker click keys the material value (all channels of a colour)', () => {
+      const key = (path: string[], shown: number | number[] | null) =>
+        keyFieldAtPlayhead(rec, {
+          store,
+          entity: 'cube',
+          row: { kind: 'path', path: ['components', meshId(), 'data', ...path] },
+          action: 'add',
+          label: path.at(-1)!,
+          shown,
+        });
+      expect(key(['params', 'roughness'], 0.5)).toMatchObject({ ok: true });
+      expect(key(['params', 'emissive'], [0, 0, 0])).toMatchObject({ ok: true });
+      expect(curves()).toEqual([
+        ['Cube.roughness', 'params.roughness', undefined, [0.5]],
+        ['Cube.emissive', 'params.emissive', 0, [0]],
+        ['Cube.emissive', 'params.emissive', 1, [0]],
+        ['Cube.emissive', 'params.emissive', 2, [0]],
+      ]);
+    });
   });
 });

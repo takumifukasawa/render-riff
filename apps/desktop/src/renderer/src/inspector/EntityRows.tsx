@@ -52,7 +52,7 @@ import { fieldPathOfRow, keepPathOfRow } from './keep-paths';
 import type { MarkerField } from '../timeline/key-field';
 import { markerFieldOfRow } from './key-marker-rows';
 import { EmptyKeySlot, RowKeyMarker } from './key-marker-wiring';
-import { valueAtPath } from '../timeline/record-session';
+import { shownFieldValue } from '../timeline/record-session';
 import { PANEL_IDS } from '../../../shared/panels';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
@@ -145,6 +145,8 @@ export type EntityRowCtx = {
   keep?: readonly KeepMark[];
   /** SA01: the component item a component section's rows edit (its stable id). */
   componentId?: string;
+  /** M1c: the row's key marker, for a row that places it in its own columns (`OverrideBox`). */
+  marker?: ReactNode;
 };
 
 /**
@@ -181,6 +183,9 @@ export const roleData = (ctx: EntityRowCtx): JsonObject => primaryData(ctx.entit
 export const rolePath = (ctx: EntityRowCtx, ...keys: string[]): ScenePath =>
   primaryDataPath(ctx.entity, ...keys);
 
+/** The path an edit writes and what it writes there for a value of the field. */
+export type FieldTarget = { path: ScenePath; wrap: (value: unknown) => unknown };
+
 /** One number of an entity at `path`, stored as `encode(v)` (default: the number itself). */
 export function SceneNumber(p: {
   ctx: EntityRowCtx;
@@ -188,6 +193,8 @@ export function SceneNumber(p: {
   value: number;
   /** The stored value for a shown value (captured when a drag starts). */
   encode?: (v: number) => unknown;
+  /** Where an edit goes, asked when it starts (default: `path`, the encoded value as is). */
+  target?: () => FieldTarget;
   step: number;
   precision: number;
   min?: number;
@@ -200,6 +207,7 @@ export function SceneNumber(p: {
   const { store, entity } = p.ctx;
   const readOnly = fieldReadOnly(p.ctx, p.path);
   const encode = p.encode ?? ((v: number) => v);
+  const target = p.target ?? ((): FieldTarget => ({ path: p.path, wrap: (v) => v }));
   return (
     <NumberField
       value={p.value}
@@ -211,25 +219,27 @@ export function SceneNumber(p: {
       testId={p.testId}
       disabled={readOnly}
       onDragStart={() => {
-        encodeAtStart.current = encode;
+        const t = target();
+        encodeAtStart.current = (v) => t.wrap(encode(v));
         drag.begin(
-          beginFieldDrag(store, entity.id, p.path, `Drag ${p.label}`, fieldOpts(p.ctx, p.step)),
+          beginFieldDrag(store, entity.id, t.path, `Drag ${p.label}`, fieldOpts(p.ctx, p.step)),
         );
       }}
       onDrag={(v) => drag.update(encodeAtStart.current(v))}
       onDragEnd={() => drag.end()}
       onDragCancel={() => drag.cancel()}
       onDragLost={() => drag.lost()}
-      onSubmit={(v) =>
-        void setFieldValue(
+      onSubmit={(v) => {
+        const t = target();
+        setFieldValue(
           store,
           entity.id,
-          p.path,
-          encode(v),
+          t.path,
+          t.wrap(encode(v)),
           `Set ${p.label}`,
           fieldOpts(p.ctx, p.step),
-        )
-      }
+        );
+      }}
     />
   );
 }
@@ -1811,7 +1821,7 @@ export function KeepButton({
 
 /** The numbers a row shows at `path` (null: not a number / numeric tuple). */
 function shownAt(entity: Entity, path: ScenePath): number | readonly number[] | null {
-  const v = valueAtPath(entity, path);
+  const v = shownFieldValue(entity, path);
   if (typeof v === 'number') return v;
   return Array.isArray(v) && v.every((x) => typeof x === 'number') ? (v as number[]) : null;
 }
@@ -1876,10 +1886,21 @@ export function EntityRow(p: {
   // G3-7: the live rows are generated ParamRows with their own labels (no row around them)
   if (p.rowKey === PARTICLES_LIVE_ROW) return <>{renderEntityRow(p.section, p.rowKey, p.ctx)}</>;
   const keepPath = p.ctx.keep ? keepPathOfRow(p.section.entity, p.rowKey, p.ctx.entity) : null;
+  const marker = (
+    <EntityKeyMarker section={p.section} rowKey={p.rowKey} label={p.label} ctx={p.ctx} />
+  );
+  // M1c: a material row has its own columns over the whole width (`OverrideBox`: the marker and
+  // Keep stand before its Menu); outside it they would wrap to a second line
+  if (p.section.entity?.actor === 'mesh' && MESH_MATERIAL_ROWS.some((r) => r.key === p.rowKey))
+    return (
+      <Row label={p.label} rowKey={p.rowKey}>
+        {renderEntityRow(p.section, p.rowKey, { ...p.ctx, marker })}
+      </Row>
+    );
   return (
     <Row label={p.label} rowKey={p.rowKey}>
       {renderEntityRow(p.section, p.rowKey, p.ctx)}
-      <EntityKeyMarker section={p.section} rowKey={p.rowKey} label={p.label} ctx={p.ctx} />
+      {marker}
       {keepPath && <KeepButton ctx={p.ctx} path={keepPath} rowKey={p.rowKey} />}
     </Row>
   );

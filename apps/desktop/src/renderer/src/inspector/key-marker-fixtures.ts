@@ -198,14 +198,14 @@ export function markerPage(
     },
   });
   const store: KeyMarkerStore = createKeyMarkerStore(source);
-  /** The marker fields of the Cube's rows in Inspector order (Position, Rotation, Scale, V...). */
+  /** The marker fields of the Cube's rows in Inspector order (Position, Rotation, Scale, V...), without its Mesh values. */
   const entity = () => page.scene.entities.find((e) => e.id === 'cube')!;
   const fields: MarkerField[] = [];
   const e = entity();
   for (const s of entitySectionSpecs(e, getComponentSections(), appSceneRegistry))
     for (const r of s.rows) {
       const f = markerFieldOfRow(s.entity, r.key, e, appSceneRegistry);
-      if (f) fields.push(f);
+      if (f && !r.key.startsWith('mesh-')) fields.push(f);
     }
   /** A new `timeline.state` (a new director object, as the output pushes it). */
   const push = (patch: Partial<TimelineDirectorState>) => {

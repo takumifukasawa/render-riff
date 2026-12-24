@@ -28,6 +28,7 @@
  * Plain data + functions; `getAppRecorder()` is the page's (record-boot.ts), tests make their own.
  */
 import {
+  unstoredDataValue,
   componentEnabled,
   TIMELINE_DIRECTOR_COMPONENT,
   type Entity,
@@ -361,12 +362,15 @@ function directorResolver(scene: Scene, d: StampDirector): BindingResolver | nul
   return resolverCache.resolver;
 }
 
-/** Read `path` inside `v` (undefined when absent). */
+/** Read `path` inside `v` (undefined when absent; a string key into an array = the item's id). */
 export function valueAtPath(v: unknown, path: ScenePath): unknown {
   let cur = v;
   for (const k of path) {
     if (cur === null || typeof cur !== 'object') return undefined;
-    cur = (cur as Record<string | number, unknown>)[k];
+    cur =
+      Array.isArray(cur) && typeof k === 'string'
+        ? cur.find((x) => (x as { id?: unknown } | null)?.id === k)
+        : (cur as Record<string | number, unknown>)[k];
   }
   return cur;
 }
@@ -494,7 +498,7 @@ function press(rec: Recorder, p: RecordPress, kind: RecordGestureKind): Pinned |
     director,
     start,
     edit: docsEditTarget(docs, file),
-    startValue: valueAtPath(startEntityOf(rec, p, entity, director), p.path),
+    startValue: shownFieldValue(startEntityOf(rec, p, entity, director), p.path),
     exact,
   };
 }
@@ -722,7 +726,7 @@ export function keyFieldAt(rec: Recorder, req: KeyFieldRequest, at: KeyFieldAt):
     at.value ??
     req.shown ??
     (at.source === 'api' && req.row.kind === 'path'
-      ? numericValue(valueAtPath(apiShownEntity(rec, t.entity, director), req.row.path))
+      ? numericValue(shownFieldValue(apiShownEntity(rec, t.entity, director), req.row.path))
       : null);
   const r = keyFieldOps({
     index: {
@@ -964,7 +968,7 @@ export function echoLive(
   const eff = values.effective;
   const at = eff ? stampTickOf(eff.stamp, e.director) : null;
   if (!eff || at === null || !keyFrameShown(e.target, at, e.exact)) return true;
-  const shown = valueAtPath(heldEntityOf(entity, eff.held), e.path);
+  const shown = shownFieldValue(heldEntityOf(entity, eff.held), e.path);
   if (sameValue(shown, e.value)) return false;
   // paused Play off the key tick (review spec M1): the picture shows the curve between frames,
   // not the key value; a value that moved from the one shown before is the output's answer
@@ -978,18 +982,36 @@ function sameValue(a: unknown, b: unknown): boolean {
   return a === b;
 }
 
+/**
+ * M1c: the value the field at `path` of `entity` shows: the stored one, else the material's for a
+ * mesh value the entity does not store (undefined: none).
+ */
+export function shownFieldValue(entity: Entity, path: ScenePath): unknown {
+  const stored = valueAtPath(entity, path);
+  if (stored !== undefined || path[0] !== 'components' || path[2] !== 'data') return stored;
+  const item = entity.components.find((c) => c.id === path[1]);
+  if (!item) return undefined;
+  const last = path[path.length - 1];
+  const keys = path.slice(3, typeof last === 'number' ? -1 : undefined).map(String);
+  const v = unstoredDataValue(item.type, keys);
+  return typeof last === 'number' ? valueAtPath(v, [last]) : v;
+}
+
 /** A copy of `v` with `value` at `path` (objects / arrays copied on the way). */
 function withValueAt(v: unknown, path: ScenePath, value: unknown): unknown {
   const [head, ...rest] = path;
   if (head === undefined) return value;
+  if (Array.isArray(v)) {
+    // a component is addressed by its id (as `valueAtPath` reads it)
+    const at = typeof head === 'number' ? head : v.findIndex((x) => x?.id === head);
+    if (at < 0) return v;
+    const out = v.slice();
+    out[at] = withValueAt(v[at], rest, value);
+    return out;
+  }
   const inner =
     v !== null && typeof v === 'object' ? (v as Record<string | number, unknown>)[head] : undefined;
   const next = withValueAt(inner, rest, value);
-  if (Array.isArray(v)) {
-    const out = v.slice();
-    out[head as number] = next;
-    return out;
-  }
   return { ...(v !== null && typeof v === 'object' ? v : {}), [head]: next };
 }
 

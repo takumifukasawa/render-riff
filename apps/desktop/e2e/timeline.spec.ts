@@ -5,7 +5,8 @@
 // `timeline.seek {frame: 120}` -> `scene.get {layer: 'live', afterSeq}` shows the curve values and
 // the game view's pixel at the cube's old place is no longer red; Stop restores the authored
 // values; Edit + `timeline.preview on` + seek gives the same values; `scene.apply` on a held
-// field is refused (`timeline-driven`).
+// field is refused (`timeline-driven`). M1c: a roughness key on a mesh that stores no `params` moves
+// the G-buffer's roughness; Stop returns the material value.
 // A1-9: at the A0-6 scale (50 tracks / 10 000 keys / 100 fields) the output's frame intervals stay
 // inside the 0026 budget while the clock runs, and hold / paused frames do not rebuild the view.
 import { mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
@@ -46,6 +47,15 @@ const cube: Entity = testEntity({
   role: 'mesh',
   sub: 'cube',
   data: { color: [1, 0, 0] },
+});
+/** M1c: no colour, no params: drawn with the material's values. */
+const bare: Entity = testEntity({
+  id: 'm1c-bare',
+  name: 'Bare',
+  transform: { t: [0, 1, 0], r: rot(), s: [0.5, 0.5, 0.5] },
+  role: 'mesh',
+  sub: 'cube',
+  data: {},
 });
 const lamp: Entity = testEntity({
   id: 'tl12-lamp',
@@ -100,10 +110,63 @@ test('timeline: Play + seek shows the curve values and pixels; Stop restores; Ed
       timeout: 30_000,
     });
     const applied = await client.result<SceneApplyResult>('scene.apply', {
-      ops: [{ op: 'add', entities: [cube, lamp, director('e2e-sample')] }],
+      ops: [{ op: 'add', entities: [cube, bare, lamp, director('e2e-sample')] }],
       label: 'TL12 scene',
     });
     await live(applied.seq);
+
+    // M1c: the roughness of the mesh that stores none, 0.1 -> 0.9 over frames 0..120
+    await client.result('timeline.apply', {
+      name: 'e2e-sample',
+      ops: [
+        {
+          op: 'insert',
+          path: ['tracks'],
+          index: 0,
+          value: {
+            id: 'm1c',
+            kind: 'property',
+            binding: 'Bare',
+            clips: [
+              {
+                id: 'm1c.clip',
+                start: 0,
+                duration: 48_000,
+                curves: [
+                  {
+                    component: 'mesh',
+                    property: 'params.roughness',
+                    keys: [
+                      { tick: 0, value: 0.1, interpolation: 'linear' },
+                      { tick: 48_000, value: 0.9, interpolation: 'linear' },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+      label: 'M1c roughness',
+    });
+    /** The G-buffer's roughness at the bare mesh (polled: the sample is a later frame's). */
+    const expectRoughness = (want: number) =>
+      expect
+        .poll(
+          () =>
+            output.evaluate(async (w) => {
+              const t = window.__renderRiffTest!;
+              const p = window.__renderRiffStage3!.project(w, 'game')!;
+              const size = t.graph.json()!.views.find((v) => v.name === 'game')!.renderSize;
+              const x = Math.round(p.u * size.width) - 2;
+              const y = Math.round(p.v * size.height) - 2;
+              const box = { x, y, width: 5, height: 5 };
+              return (await t.graph.sample('game', 'gbuffer.normal', box)).mean[2];
+            }, bare.transform.t),
+          { timeout: 30_000 },
+        )
+        .toBeCloseTo(want, 2);
+    await expectRoughness(0.5);
 
     // authored: the cube's x and the lamp's intensity before any timeline
     const edit0 = await live(applied.seq);
@@ -145,10 +208,14 @@ test('timeline: Play + seek shows the curve values and pixels; Stop restores; Ed
     const s120 = await state('timeline.seek', { frame: 120 });
     expect(s120).toMatchObject({ tick: 48_000, playing: false });
     await liveAt(s120.seq, 40, 5);
+    await expectRoughness(0.9);
     expect(isRed(await pixelAfter(s120.seq))).toBe(false);
     // halfway
     const s60 = await state('timeline.seek', { frame: 60 });
     await liveAt(s60.seq, 20, 3);
+    await expectRoughness(0.5);
+    await state('timeline.seek', { frame: 0 });
+    await expectRoughness(0.1);
 
     // Stop (leave Play): live == authored again
     await client.result('commands.run', { id: 'play.toggle' });
@@ -157,6 +224,10 @@ test('timeline: Play + seek shows the curve values and pixels; Stop restores; Ed
     const afterStop = await live(stopped.seq);
     expect(find(afterStop, 'tl12-cube').transform.t[0]).toBe(0.5);
     expect(intensityOf(find(afterStop, 'tl12-lamp'))).toBe(2);
+    await expectRoughness(0.5);
+    expect(find(stopped, 'm1c-bare').components.find((c) => c.type === 'mesh')!.data).toEqual({
+      kind: 'cube',
+    });
 
     // Edit + preview on + seek: the same values
     const on = await state('timeline.preview', { on: true });

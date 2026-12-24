@@ -674,3 +674,88 @@ describe('nested data fields (SB07)', () => {
     expect(patchFields(p)).toEqual([{ id: 'v', fields: [`${VF}.bloom.intensity`] }]);
   });
 });
+
+describe('M1c: material values a mesh does not store', () => {
+  const bare = (data: Entity['components'][number]['data'] = {}): Entity =>
+    testEntity({
+      id: 'b',
+      name: 'b',
+      parent: null,
+      transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+      role: 'mesh',
+      sub: 'cube',
+      data,
+      components: [],
+    });
+  const w = (o: ReturnType<typeof createOverrides>, e: Entity, keys: string[], value: unknown) =>
+    writeOverride(o, 'i1', e, rolePathOf(e, ...keys) as never, value);
+
+  it('a param is written on a mesh without params; the authored scene stays, the owner gone = back', () => {
+    const e = bare();
+    const s = scene(e);
+    const o = createOverrides();
+    w(o, e, ['params', 'roughness'], 0.2);
+    w(o, e, ['params', 'emissive'], [1, 2, 3]);
+    w(o, e, ['color'], [1, 0, 0]);
+    expect(roleDataOf(effective(s, o.patch).entities[0]!)).toMatchObject({
+      color: [1, 0, 0],
+      params: { roughness: 0.2, emissive: [1, 2, 3] },
+    });
+    expect(roleDataOf(e)).not.toHaveProperty('params');
+    dropOwnerOverrides(o, 'i1');
+    expect(o.patch).toEqual({});
+    expect(effective(s, o.patch)).toBe(s);
+    // Stop
+    w(o, e, ['params', 'metallic'], 1);
+    clearOverrides(o);
+    expect(effective(s, o.patch)).toBe(s);
+  });
+
+  it('an object at params writes each key it gives', () => {
+    const e = bare();
+    const o = createOverrides();
+    w(o, e, ['params'], { roughness: 0.1, metallic: 1 });
+    expect(overrideFields(o)).toEqual([
+      {
+        id: 'b',
+        fields: [
+          'components.c-mesh.data.params.metallic',
+          'components.c-mesh.data.params.roughness',
+        ],
+      },
+    ]);
+  });
+
+  it('a value of the wrong shape is refused against the material value; nothing changes', () => {
+    const o = createOverrides();
+    for (const e of [bare(), bare({ params: { metallic: 1 } })]) {
+      expect(() => w(o, e, ['params', 'roughness'], [1, 2, 3])).toThrow(
+        /data\.params\.roughness: must be a finite number/,
+      );
+      expect(() => w(o, e, ['params', 'emissive'], 1)).toThrow(
+        /data\.params\.emissive: must be 3 finite numbers/,
+      );
+      expect(() => w(o, e, ['color'], [1, 2])).toThrow(/data\.color: must be 3 finite numbers/);
+      expect(() => w(o, e, ['params'], 3)).toThrow(/data\.params: must be an object/);
+      expect(() => w(o, e, ['params', 'roughness', 'x'], 1)).toThrow(/roughness is not an object/);
+    }
+    expect(o.patch).toEqual({});
+  });
+
+  it('a param name the built-in material does not have is accepted by shape (M2b declares more)', () => {
+    const e = bare();
+    const o = createOverrides();
+    w(o, e, ['params', 'tint'], [1, 2]);
+    expect(roleDataOf(effective(scene(e), o.patch).entities[0]!)['params']).toEqual({
+      tint: [1, 2],
+    });
+    expect(() => w(o, e, ['params', 'name'], 'x')).toThrow(/params\.name/);
+  });
+
+  it('another component type keeps its rule: an absent group is no object', () => {
+    const e = light('l');
+    expect(() => w(createOverrides(), e, ['params', 'roughness'], 1)).toThrow(
+      /params is not an object/,
+    );
+  });
+});

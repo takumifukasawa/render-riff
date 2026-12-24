@@ -43,6 +43,7 @@ import {
 } from './checks';
 import { componentDataProblem, KIND_KEY, type SceneRegistry } from './registry';
 import { ACTOR_GONE } from './validate';
+import { writableData } from './mesh-material';
 import { rotationProblem } from './rotation';
 import { vfxOverrideWriteProblem } from './vfx-instances';
 import type { ComponentItem, Entity, JsonObject, Scene, Transform, Vec3 } from './types';
@@ -251,7 +252,7 @@ export function writeOverride(
     const leaves =
       check && keys.length === 1
         ? [{ keys, value: check(keys[0]!, value, item) }]
-        : dataLeaves(base, item.data, keys, value);
+        : dataLeaves(base, writableData(item), keys, value);
     const current = o.patch[id]?.components?.[cid]?.data ?? {};
     if (!check && def) {
       const merged = mergeOverrideData(item.data, withLeaves(current, leaves));
@@ -292,7 +293,8 @@ type Leaf = { keys: string[]; value: unknown };
  * SB07: the leaves a write of `value` at `keys` under `authored` (a data object; `base` names it
  * in errors) stores. Every key above the last must be a group in the authored data; at a group
  * the value must be an object whose keys are written one by one (recursively); at a leaf the
- * value is checked against the authored value's shape.
+ * value is checked against the authored value's shape (M1c: `writableData`, so a mesh's material
+ * values have a shape when the entity stores none).
  */
 function dataLeaves(base: string, authored: JsonObject, keys: string[], value: unknown): Leaf[] {
   let cur: JsonObject = authored;

@@ -18,7 +18,7 @@ import {
   type MaterialParamValue,
   type MaterialUserValues,
 } from './material-params';
-import type { MeshData } from './types';
+import type { ComponentItem, JsonObject, MeshData } from './types';
 
 type Rgb = [number, number, number];
 
@@ -116,6 +116,42 @@ export function resolveMeshMaterial(
       out.user = (own ??= new Map(out.user)).set(id, value as MaterialParamValue);
   }
   return out;
+}
+
+const hasKey = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
+
+/**
+ * M1c: the value the data field `keys` (`['color']`, `['params', '<param>']`) of a component has
+ * when the entity stores none: the material's, for a `mesh`; undefined for any other component or
+ * an unknown param. The timeline composes over it and the editor shows it. Read it, do not write it.
+ */
+export function unstoredDataValue(type: string, keys: readonly string[]): number | Rgb | undefined {
+  if (type !== 'mesh') return undefined;
+  const name =
+    keys.length === 1 && keys[0] === 'color'
+      ? 'color'
+      : keys.length === 2 && keys[0] === 'params' && keys[1] !== 'color'
+        ? keys[1]!
+        : null;
+  if (name === null || !hasKey(BUILTIN_MESH_MATERIAL, name)) return undefined;
+  return BUILTIN_MESH_MATERIAL[name as 'color' | BuiltinMeshParam];
+}
+
+/**
+ * M1c: the data a script write to `item` is checked against. A `mesh` has every material value
+ * here, stored or not, so an unstored one takes a value of the material value's shape and an
+ * absent `params` is an empty group. For the check only: never written to a scene or a patch.
+ */
+export function writableData(item: Pick<ComponentItem, 'type' | 'data'>): JsonObject {
+  const { data } = item;
+  if (item.type !== 'mesh' || (data['params'] !== undefined && !isPlainObject(data['params'])))
+    return data;
+  const { color, ...params } = BUILTIN_MESH_MATERIAL;
+  return {
+    color,
+    ...data,
+    params: { ...params, ...(data['params'] as JsonObject | undefined) },
+  } as JsonObject;
 }
 
 /** Why `d[key]` (the `params` of a `mesh` component) is malformed (shape only), or null. */
