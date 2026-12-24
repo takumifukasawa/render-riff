@@ -5,6 +5,11 @@
 
 Entries below use one heading per item (date + title).
 
+## 2026-12-24 stage3.spec T315 failed once in a full run (cause unknown)
+- `harness check --full` on cf72ae55: 337 e2e passed, T315 failed: at least the first five frames after stop -> play of `rotlock.rrclip` were `landscapeLeft` / `pose` (the old clip's orientation). The same commit passed 3/3 with `stage3.spec.ts` alone.
+- docs/learnings.md 2026-11-29 (F407) describes one late frame of the old clip; the test waits for that since (`stopAndDrain`). Five frames in a row do not fit that cause.
+- If it recurs: check which clip the capture status says is playing and whether the frame ids continue the old clip, before touching the test.
+
 ## 2026-11-25 Inlined constant expressions have no map entry of their own — 返済済 (SC1)
 - Repaid 2026-12-24: the mapped range is the call itself, also inside constructors, other calls and arithmetic. The cause was not the writer's inlining: naga's GLSL frontend creates every built-in `Math` call with an undefined span. The writer now reports those calls and `crates/shader-compiler/src/call_spans.rs` locates them in the source from their arguments' spans.
 - Remaining: a call whose arguments are all named constants or variables read by their declaration (`smoothstep(EDGE, EDGE, EDGE)`) gives no position and still maps to the enclosing expression, and so do built-ins that naga does not lower to a `Math` expression (e.g. `mod`, `dFdx`, `any`). A full fix is `Span::default()` -> `meta` in naga's `front/glsl/builtins.rs` (upstream, or a vendored naga).
