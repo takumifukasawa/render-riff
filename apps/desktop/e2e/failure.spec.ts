@@ -344,8 +344,9 @@ test('last-good persistence: an applied edit + params + the open stage-3 view co
       .poll(() =>
         h.page.evaluate(
           () =>
-            window.__renderRiffTest!.graph.json()!.views.find((v) => v.name === 'stage1')!
-              .renderSize.width,
+            // S1H: the reopened stage-3 view is what is drawn (the stage-1 view rests under it)
+            window.__renderRiffTest!.graph.json()!.views.find((v) => v.name === 'game')?.renderSize
+              .width,
         ),
       )
       .toBe(1280);
@@ -398,8 +399,9 @@ test('P402 / P403: app start begins from the scene authored values; an output re
       .poll(() =>
         h.page.evaluate(
           () =>
-            window.__renderRiffTest!.graph.json()!.views.find((v) => v.name === 'stage1')!
-              .renderSize.width,
+            // S1H: the reopened stage-3 view is what is drawn (the stage-1 view rests under it)
+            window.__renderRiffTest!.graph.json()!.views.find((v) => v.name === 'game')?.renderSize
+              .width,
         ),
       )
       .toBe(1280);
