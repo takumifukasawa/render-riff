@@ -20,8 +20,6 @@ export type AnimatableProp = {
   readonly channels: number | null;
   /** Its channels are r g b (else x y z w). */
   readonly color: boolean;
-  /** M3d: the Inspector has no row for it yet, so `+ Track` does not offer it (M3e-2 adds the row). */
-  readonly noRow?: true;
 };
 
 const BUILTIN: readonly AnimatableProp[] = [
@@ -29,10 +27,7 @@ const BUILTIN: readonly AnimatableProp[] = [
   { key: 'params.roughness', label: 'Roughness', channels: 0, color: false },
   { key: 'params.metallic', label: 'Metallic', channels: 0, color: false },
   { key: 'params.emissive', label: 'Emissive', channels: 3, color: true },
-  {
-    ...{ key: 'params.emissiveIntensity', label: 'Emissive Intensity' },
-    ...{ channels: 0, color: false, noRow: true },
-  },
+  { key: 'params.emissiveIntensity', label: 'Emissive Intensity', channels: 0, color: false },
 ];
 
 const ofMeta = (m: PropMeta): AnimatableProp => ({

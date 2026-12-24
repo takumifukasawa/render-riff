@@ -123,6 +123,7 @@ describe('key markers on entity rows (0032)', () => {
       ['mesh-roughness', 0.5],
       ['mesh-metallic', 0],
       ['mesh-emissive', [0, 0, 0]],
+      ['mesh-emissiveIntensity', 1],
       ['mesh-color', [0.8, 0.8, 0.8]],
     ] as const) {
       // in the row's columns, before the Menu: beside them it would wrap to a second line

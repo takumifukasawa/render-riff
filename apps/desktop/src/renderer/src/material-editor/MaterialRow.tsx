@@ -18,10 +18,10 @@ import {
 } from '../doc-edit/store';
 import { Readout, Row, Toggle } from '../inspector/controls';
 import { Axes, Axis, colorCss } from '../inspector/EntityRows';
-import { meshParamTip } from '../inspector/mesh-values';
+import { EMISSIVE_SCALE, fitColour, isColourParam, meshParamTip } from '../inspector/mesh-values';
 import { DropdownMenu, NumberField, Tooltip } from '../kit';
 import { ColorInput } from '../vfx-stack/ColorParam';
-import type { Rgb } from '../vfx-stack/color-model';
+import { colorView, type Rgb } from '../vfx-stack/color-model';
 import { numberFieldSpec } from '../vfx-stack/strip-model';
 import type { MaterialLive } from './live';
 import { liveTip, resetEdit, rowView, valueText, type MaterialRow, type RowView } from './model';
@@ -65,7 +65,10 @@ type NumberSpec = {
 };
 
 function specOf(row: MaterialRow): NumberSpec {
-  if (row.field !== 'param') return { min: 0, max: 1, step: 0.005, precision: 3 };
+  if (row.field !== 'param') {
+    const max = row.max ?? 1;
+    return { min: 0, max, step: 0.005 * max, precision: 3 };
+  }
   const p = row.param!;
   const min = p.min ?? undefined;
   const max = p.max ?? undefined;
@@ -110,11 +113,23 @@ function NumberPart(
 const fileWords = (view: RowView): string =>
   `${view.inFile ? 'File' : 'Default'}: ${valueText(view.file)}`;
 
-/** The file's value beside a live one that differs (else its place, empty). */
-function FileValue({ view, testId, swatch }: { view: RowView; testId: string; swatch?: boolean }) {
+/** The file's value beside a live one that differs (else its place, empty); `swatch`: a colour's CSS. */
+function FileValue({
+  view,
+  testId,
+  swatch,
+}: {
+  view: RowView;
+  testId: string;
+  swatch?: (rgb: Rgb) => string;
+}) {
   const words = fileWords(view);
   return (
-    <span className="rr-material-file" data-swatch={swatch} data-testid={`${testId}-file`}>
+    <span
+      className="rr-material-file"
+      data-swatch={swatch !== undefined || undefined}
+      data-testid={`${testId}-file`}
+    >
       {view.differs && (
         <Tooltip text={words}>
           {swatch ? (
@@ -122,7 +137,7 @@ function FileValue({ view, testId, swatch }: { view: RowView; testId: string; sw
               className="rr-swatch"
               role="img"
               aria-label={words}
-              style={{ background: colorCss(view.file as readonly number[]) }}
+              style={{ background: swatch(view.file as unknown as Rgb) }}
             />
           ) : (
             <span className="rr-truncate">{valueText(view.file)}</span>
@@ -186,27 +201,29 @@ function Field(p: FieldProps): ReactNode {
             aria-hidden
           />
         </div>
-        <FileValue view={view} testId={testId} swatch />
+        <FileValue view={view} testId={testId} swatch={colorCss} />
       </>
     );
-  if (row.field === 'hdr')
+  if (row.field === 'hdr' || (row.param && isColourParam(row.param)))
     return (
       <>
         <div className="rr-row">
           <ColorInput
             rgb={shown as unknown as Rgb}
-            max={undefined}
+            max={row.param?.max ?? undefined}
             label={row.label}
+            intensity={row.param ? undefined : EMISSIVE_SCALE}
             testId={testId}
             disabled={disabled}
             edit={{
               ...edit,
-              move: (rgb) => edit.move([...rgb]),
-              commit: (rgb) => edit.commit([...rgb]),
+              move: (rgb) => edit.move(fitColour(row.param, rgb)),
+              commit: (rgb) => edit.commit(fitColour(row.param, rgb)),
             }}
           />
         </div>
-        <FileValue view={view} testId={testId} swatch />
+        {/* the hue of its hex, as the field shows it */}
+        <FileValue view={view} testId={testId} swatch={(rgb) => colorView(rgb).hex} />
       </>
     );
   if (typeof shown === 'object')

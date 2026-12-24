@@ -42,7 +42,7 @@ describe('keepPathOfRow (SA07)', () => {
     expect(p['entity/entity-name']).toBeNull();
     expect(p['entity-a-mesh/mesh-color']).toEqual(rolePathOf(e, 'color'));
     // M1b: the material params are one object deeper
-    for (const k of ['roughness', 'metallic', 'emissive'])
+    for (const k of ['roughness', 'metallic', 'emissive', 'emissiveIntensity'])
       expect(p[`entity-a-mesh/mesh-${k}`]).toEqual(rolePathOf(e, 'params', k));
   });
 

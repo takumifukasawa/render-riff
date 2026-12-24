@@ -264,7 +264,8 @@ vec3 albedo; float roughness; float metallic; vec3 emissive; vec3 normal; }`, de
 
   Keys: `doc`, `params` (param keys as in `rr-module`: `type` float / vec2-4 / int / bool,
   `default`, `doc`, `unit`, `min`, `max`; and `ui`: only `"color"`, only on a vec3 = an editor
-  shows the value as a colour. The value is linear RGB, as the shader receives it; the WGSL and
+  shows the value as a colour (hex + scale; a range with a `min` other than 0 or a `max` below 1
+  does not fit one and keeps three number fields). The value is linear RGB, as the shader receives it; the WGSL and
   the packing do not change). No declaration = no params, so a `surface` slot file
   compiles unchanged. `color` / `roughness` / `metallic` / `emissive` /
   `emissiveIntensity` are not available as param names: they are the instance's built-in values and

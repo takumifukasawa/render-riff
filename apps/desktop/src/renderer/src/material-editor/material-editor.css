@@ -13,6 +13,10 @@
 .rr-material-file[data-swatch] {
   width: 1.2em;
 }
+/* the file's value is apart from the field: it must not read as a part of it */
+.rr-material-value > .rr-override-field {
+  gap: var(--vj-space-1);
+}
 /* a vector: the axes, and the file's value on a line of its own */
 .rr-material-vector {
   display: flex;

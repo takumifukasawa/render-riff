@@ -34,6 +34,8 @@ export function ColorInput(p: {
   max: number | undefined;
   /** Accessible name of the hex field; the intensity's is `<label> intensity`. */
   label: string;
+  /** Other words for the intensity (a row beside it may be called the same). */
+  intensity?: { label: string; tip: string };
   testId: string;
   disabled?: boolean;
   invalid?: boolean;
@@ -86,8 +88,8 @@ export function ColorInput(p: {
         {...drag}
       />
       <NumberField
-        label={`${p.label} intensity`}
-        tip="Intensity: the colour is multiplied by it (above 1 = HDR)"
+        label={p.intensity?.label ?? `${p.label} intensity`}
+        tip={p.intensity?.tip ?? 'Intensity: the colour is multiplied by it (above 1 = HDR)'}
         testId={`${p.testId}-intensity`}
         value={view.intensity}
         step={spec.step}

@@ -337,10 +337,13 @@ describe('inspector with Record (TBR3a)', () => {
       expect(field('inspector-mesh-roughness').getAttribute('aria-valuenow')).toBe('0.2');
       typeInto('inspector-mesh-metallic', '1');
       renderMesh();
+      typeInto('inspector-mesh-emissiveIntensity', '4');
+      renderMesh();
       typeInto('inspector-mesh-color-g', '0.1');
       expect(curves()).toEqual([
         ['Cube.roughness', 'params.roughness', undefined, [0.2]],
         ['Cube.metallic', 'params.metallic', undefined, [1]],
+        ['Cube.emissiveIntensity', 'params.emissiveIntensity', undefined, [4]],
         ['Cube.color', 'color', 1, [0.1]],
       ]);
       expect(sceneOps).toEqual([]);

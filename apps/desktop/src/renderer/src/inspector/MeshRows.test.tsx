@@ -10,7 +10,7 @@ import { appSceneRegistry } from '../scene/app-registry';
 import { createEditorScene, undoEditorScene, type EditorScene } from '../scene/scene-store';
 import { entitySectionSpecs } from './entity-sections';
 import { EntityRow, getComponentSections } from './EntityRows';
-import { clearMeshValueEdit, meshParamEdit } from './mesh-values';
+import { clearMeshValueEdit, isColourParam, meshParamEdit } from './mesh-values';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -108,7 +108,9 @@ describe('Mesh material rows (M1b)', () => {
     expect(shown('inspector-mesh-roughness')).toBe(0.5);
     expect(shown('inspector-mesh-metallic')).toBe(0);
     expect(hex('inspector-mesh-emissive-hex').value.toLowerCase()).toContain('000000');
-    for (const n of ['color', 'roughness', 'metallic', 'emissive']) expect(marked(n)).toBeNull();
+    expect(shown('inspector-mesh-emissiveIntensity')).toBe(1);
+    for (const n of ['color', 'roughness', 'metallic', 'emissive', 'emissiveIntensity'])
+      expect(marked(n)).toBeNull();
   });
 
   it('typed values are stored on the entity, one undo step each, and marked', () => {
@@ -141,6 +143,26 @@ describe('Mesh material rows (M1b)', () => {
     expect(store.doc.undo).toHaveLength(2);
   });
 
+  it('M3e2: Emissive Intensity is a number of its own, 0 to 10, with Revert', () => {
+    open({ params: { emissive: [2, 0, 0] } });
+    type('inspector-mesh-emissiveIntensity', '3');
+    expect(data()['params']).toEqual({ emissive: [2, 0, 0], emissiveIntensity: 3 });
+    type('inspector-mesh-emissiveIntensity', '99');
+    expect(data()['params']).toEqual({ emissive: [2, 0, 0], emissiveIntensity: 10 });
+    expect(marked('emissiveIntensity')).toBe('true');
+    // the scale of the stored colour is another number, with another name
+    expect(shown('inspector-mesh-emissive-intensity')).toBe(2);
+    expect(el('inspector-mesh-emissive-intensity').getAttribute('aria-label')).toBe(
+      'Emissive colour scale',
+    );
+    act(() => el('inspector-mesh-emissiveIntensity-menu').click());
+    act(() => document.querySelector<HTMLElement>('[data-testid="mesh-value-revert"]')!.click());
+    render();
+    expect(data()['params']).toEqual({ emissive: [2, 0, 0] });
+    expect(shown('inspector-mesh-emissiveIntensity')).toBe(1);
+    expect(store.doc.undo).toHaveLength(3);
+  });
+
   it('Revert to material value removes the own value (one undo step)', () => {
     open({ color: [1, 0, 0], params: { roughness: 0.2 } });
     const revert = (name: string) => {
@@ -167,6 +189,21 @@ describe('Mesh material rows (M1b)', () => {
 });
 
 describe('mesh-values', () => {
+  it('isColourParam: the mark, and a range a hex + scale cannot leave', () => {
+    const p = (min: number | null, max: number | null, ui?: 'color') =>
+      isColourParam({
+        ...{ name: 'tint', type: 'vec3', default: [1, 1, 1], unit: null, doc: '', offset: 0 },
+        ...{ size: 3, min, max, ...(ui ? { ui } : {}) },
+      });
+    expect([p(null, null), p(0, 1)]).toEqual([false, false]);
+    expect([p(null, null, 'color'), p(0, 1, 'color'), p(0, 4, 'color')]).toEqual([
+      ...[true, true, true],
+    ]);
+    expect([p(-1, 1, 'color'), p(0.1, 1, 'color'), p(0, 0.5, 'color')]).toEqual([
+      ...[false, false, false],
+    ]);
+  });
+
   it('the first param brings its object, the last one takes it away', () => {
     expect(meshParamEdit({}, 'metallic').keys).toEqual(['params']);
     expect(meshParamEdit({}, 'metallic').wrap(1)).toEqual({ metallic: 1 });

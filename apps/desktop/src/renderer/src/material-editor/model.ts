@@ -4,11 +4,16 @@
  * document store reads and writes one (`MATERIAL_KIND_IO`); the file's value beside the live one.
  * No React, no store.
  */
-import type { MaterialParam, MaterialParamType } from '@render-riff/scene';
+import {
+  MAX_EMISSIVE_INTENSITY,
+  type MaterialParam,
+  type MaterialParamType,
+} from '@render-riff/scene';
 import type { DocOp } from '@render-riff/timeline';
 import type { ShaderApiParam } from '../../../shared/api/doc-schemas';
 import type { MaterialGetResult } from '../../../shared/api/methods-material';
 import type { DocEdit, DocEditState, DocKind, DocValue } from '../doc-edit/store';
+import { EMISSIVE_INTENSITY_TIP, EMISSIVE_TIP } from '../inspector/mesh-values';
 import { liveDotText } from '../vfx-stack/live';
 import {
   isTimelineHeld,
@@ -18,14 +23,16 @@ import {
   type MaterialLive,
 } from './live';
 
-/** The field of a row: `unit` 0..1, `rgb` three 0..1 channels and a swatch, `hdr` hex + intensity. */
-export type RowField = 'unit' | 'rgb' | 'hdr' | 'param' | 'undeclared';
+/** The field of a row: `number` 0..`max`, `rgb` three 0..1 channels and a swatch, `hdr` hex + intensity. */
+export type RowField = 'number' | 'rgb' | 'hdr' | 'param' | 'undeclared';
 
 export type MaterialRow = {
   /** The key in the file's `values`. */
   name: string;
   label: string;
   field: RowField;
+  /** `number` rows. */
+  max?: number;
   /** `param` rows: the declaration. */
   param?: MaterialParam;
   /** What it is (built-in values; a declared param has its own doc). */
@@ -35,13 +42,12 @@ export type MaterialRow = {
 /** The built-in values, in the order and with the names of the mesh's rows. */
 export const BUILTIN_ROWS: readonly MaterialRow[] = [
   { name: 'color', label: 'Colour', field: 'rgb', tip: 'Surface colour (sRGB)' },
-  { name: 'roughness', label: 'Roughness', field: 'unit', tip: 'Roughness, 0 to 1' },
-  { name: 'metallic', label: 'Metallic', field: 'unit', tip: 'Metalness, 0 to 1' },
+  { name: 'roughness', label: 'Roughness', field: 'number', max: 1, tip: 'Roughness, 0 to 1' },
+  { name: 'metallic', label: 'Metallic', field: 'number', max: 1, tip: 'Metalness, 0 to 1' },
+  { name: 'emissive', label: 'Emissive', field: 'hdr', tip: EMISSIVE_TIP },
   {
-    name: 'emissive',
-    label: 'Emissive',
-    field: 'hdr',
-    tip: 'Light the surface gives off (linear)',
+    ...{ name: 'emissiveIntensity', label: 'Emissive Intensity', field: 'number' as const },
+    ...{ max: MAX_EMISSIVE_INTENSITY, tip: EMISSIVE_INTENSITY_TIP },
   },
 ];
 const BUILTIN = new Set(BUILTIN_ROWS.map((r) => r.name));

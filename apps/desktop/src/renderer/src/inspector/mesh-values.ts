@@ -1,6 +1,7 @@
 /**
  * M1b: where a mesh's own material values live in its component data (`color`, `params.<name>`), the
- * edits that write or remove one, and (M2b-3) which rows its material's declared params get. A scene `set` creates no objects, so the first param is
+ * edits that write or remove one, (M2b-3) which rows its material's declared params get, and (M3e2)
+ * which of those are colours, for the material screen too. A scene `set` creates no objects, so the first param is
  * written with its `params` object, and removing the last one removes the object. Pure.
  */
 import {
@@ -49,6 +50,28 @@ export function meshParamTip(p: MaterialParam): string {
     .filter(Boolean)
     .join('\n');
 }
+
+/**
+ * M3e2: a declared param edited as a colour (hex + scale, linear values): the vec3 marked
+ * `"ui": "color"`. The field writes channels from 0 to 1 at scale 1, so a range that begins above or
+ * below 0, or ends below 1, keeps the three number fields.
+ */
+export const isColourParam = (p: MaterialParam): boolean =>
+  p.ui === 'color' && (p.min ?? 0) === 0 && (p.max ?? 1) >= 1;
+
+/** The colour the field gives, inside the param's range (the field rounds to 6 decimals). */
+export const fitColour = (p: MaterialParam | undefined, rgb: readonly number[]): number[] =>
+  rgb.map((v) => Math.min(p?.max ?? Infinity, v));
+
+/** M3e2: the words that tell Emissive's own scale and the value Emissive Intensity apart. */
+export const EMISSIVE_TIP =
+  'Light the surface gives off (linear). The number beside the hex is part of this colour';
+export const EMISSIVE_INTENSITY_TIP =
+  'Multiplies Emissive, 0 to 10. A value of its own: a MIDI knob or a curve can drive it';
+export const EMISSIVE_SCALE = {
+  label: 'Emissive colour scale',
+  tip: 'Scale of the Emissive colour, stored in its r g b (above 1 = HDR). The Emissive Intensity row multiplies the result',
+};
 
 /** The entity's own value (undefined: the material's is used). */
 export function storedMeshValue(data: JsonObject, name: string): unknown {

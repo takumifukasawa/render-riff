@@ -26,6 +26,10 @@
   flex: 1;
   min-width: 0;
 }
+/* M3e2: a vector in these columns: its names stand close, so that three decimals fit a field */
+.rr-override-field .rr-axes > .rr-row {
+  gap: 0;
+}
 .rr-override-menu {
   flex: none;
   width: var(--vj-control-h);

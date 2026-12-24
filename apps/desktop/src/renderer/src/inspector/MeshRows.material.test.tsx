@@ -167,6 +167,70 @@ describe('the rows of a mesh with a material file', () => {
     expect(shown('inspector-mesh-param-tint-y')).toBe(3);
   });
 
+  describe('M3e2: a vec3 marked `"ui": "color"`', () => {
+    const colour = (p: Partial<MaterialParam>, glow: number[]): Partial<MaterialsReport> => ({
+      materials: [
+        {
+          ...stripes,
+          values: { glow },
+          declaration: {
+            doc: null,
+            params: [
+              param({ name: 'glow', type: 'vec3', default: [0, 0, 0], size: 3, ui: 'color', ...p }),
+            ],
+          },
+        },
+      ],
+    });
+    const hex = () => el('inspector-mesh-param-glow-hex') as HTMLInputElement;
+    function typeHex(text: string) {
+      act(() => {
+        hex().focus();
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+          hex(),
+          text,
+        );
+        hex().dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      act(
+        () =>
+          void hex().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })),
+      );
+      render();
+    }
+
+    it('is a hex over linear values and its scale up to the max; Revert as for Emissive', () => {
+      open({ material: 'stripes' }, colour({ min: 0, max: 4 }, [2, 0, 0]));
+      expect(hex().value.toLowerCase()).toContain('ff0000');
+      expect(shown('inspector-mesh-param-glow-intensity')).toBe(2);
+      typeHex('#808080');
+      // linear, times the scale
+      const grey = (data()['params'] as { glow: number[] }).glow;
+      for (const v of grey) expect(v).toBeCloseTo(2 * 0.21586, 4);
+      expect(source('param-glow')).toBe('glow: set on this entity');
+      type('inspector-mesh-param-glow-intensity', '9');
+      expect((data()['params'] as { glow: number[] }).glow[0]).toBeCloseTo(4 * 0.21586, 4);
+      expect(store.doc.undo).toHaveLength(2);
+      act(() => el('inspector-mesh-param-glow-menu').click());
+      click('mesh-value-revert');
+      expect(data()).toEqual({ kind: 'cube', material: 'stripes' });
+      expect(shown('inspector-mesh-param-glow-intensity')).toBe(2);
+    });
+
+    it('is never written past a max with more decimals than the field keeps', () => {
+      const max = 1.2345678;
+      open({ material: 'stripes' }, colour({ min: 0, max }, [1, 0, 0]));
+      type('inspector-mesh-param-glow-intensity', '9');
+      expect(data()['params']).toEqual({ glow: [max, 0, 0] });
+    });
+
+    it('keeps the three numbers when its range does not fit a colour', () => {
+      open({ material: 'stripes' }, colour({ min: -1, max: 1 }, [-0.5, 0, 0]));
+      expect(hex()).toBeNull();
+      expect(shown('inspector-mesh-param-glow-x')).toBe(-0.5);
+    });
+  });
+
   it('a value the material does not take is kept and marked with the reason', () => {
     open({ material: 'stripes', params: { width: 7, old: 2 } });
     expect(shown('inspector-mesh-param-width')).toBe(0.1);
