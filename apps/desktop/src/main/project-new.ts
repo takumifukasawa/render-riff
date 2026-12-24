@@ -13,6 +13,7 @@ import {
   serializeProjectFile,
 } from '../shared/project';
 import { SAMPLE_PROJECT_ENTRIES } from '../shared/project-switch';
+import { SURFACE_MIGRATED_KEY } from './surface-migration';
 
 /** What `createProjectFromSample` made (RV01: so a failed later step can undo exactly that). */
 export type CreatedProject = {
@@ -60,8 +61,9 @@ export async function createProjectFromSample(
       made.entries.push(entry);
       await cp(from, join(target, entry), { recursive: true, errorOnExist: true, force: false });
     }
+    const project = { ...newProject(name), settings: { [SURFACE_MIGRATED_KEY]: true } };
     // `wx`: a project.json somebody else wrote meanwhile is neither replaced nor removed on undo
-    await writeFile(join(target, PROJECT_FILE), serializeProjectFile(newProject(name)), {
+    await writeFile(join(target, PROJECT_FILE), serializeProjectFile(project), {
       encoding: 'utf8',
       flag: 'wx',
     });

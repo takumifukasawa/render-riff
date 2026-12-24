@@ -14,6 +14,11 @@
  *   who deletes `default.material.json` keeps the built-in look at the next open.
  * - All or nothing: when a write fails, what this run wrote is removed again and the reason is
  *   reported.
+ * - F4R: a project with nothing to convert gets the mark too, in one write at its first open, and so
+ *   does a new one (project-new.ts): a `materials/surface.glsl` made later is a shader like any
+ *   other. That write is silent, also when it fails (the next open looks again).
+ * - F4R: a run that was stopped part way is finished by the next one: a copy of the shader that is
+ *   there is used, and a `default.material.json` of the slot's shader only needs the mark.
  * - A project with any `*.material.json` in `materials/` uses materials already and is left alone (its
  *   `surface.glsl` may be the shader of a named material; no release had both files and the slot).
  * Plain data + functions.
@@ -28,6 +33,7 @@ import {
   MATERIAL_FILE_VERSION,
   materialFileName,
   MATERIALS_DIR,
+  parseMaterialFile,
   serializeMaterialFile,
 } from '@render-riff/scene';
 import { FUNCTION_FILES_KEY, functionFilesOf } from '../shared/function-files';
@@ -38,7 +44,7 @@ import { assertRealInside, projectPath } from './project-root';
 
 const SURFACE_ID = 'scene.surface';
 const SURFACE_PATH = `${MATERIALS_DIR}/surface.glsl`;
-/** `project.json` `settings`: the slot of this project became a material. */
+/** `project.json` `settings`: this project has no `scene.surface` to convert (any more). */
 export const SURFACE_MIGRATED_KEY = 'surfaceMigrated';
 
 /**
@@ -80,6 +86,11 @@ function migratedSettings(settings: Record<string, unknown>): Record<string, unk
   return next;
 }
 
+const markedSettings = (settings: Record<string, unknown>): Record<string, unknown> => ({
+  ...settings,
+  [SURFACE_MIGRATED_KEY]: true,
+});
+
 /** The text of the project file `path`, null = there is none. */
 async function readSurface(root: string, path: string): Promise<string | null> {
   const abs = projectPath(root, ...path.split('/'));
@@ -94,8 +105,15 @@ async function readSurface(root: string, path: string): Promise<string | null> {
   }
 }
 
-/** Write `text` to a new file `materials/<stem>.glsl` (`-2`, `-3`, ... when taken): its name. */
-async function writeShaderCopy(dir: string, path: string, text: string): Promise<string> {
+/**
+ * `text` as a file `materials/<stem>.glsl` (`-2`, `-3`, ... when taken by another text): its name.
+ * `made`: it was not there (a run that was stopped may have left it).
+ */
+async function shaderCopy(
+  dir: string,
+  path: string,
+  text: string,
+): Promise<{ file: string; made: boolean }> {
   const stem = path.slice(path.lastIndexOf('/') + 1).replace(/\.glsl$/, '');
   for (let n = 1; ; n++) {
     const suffix = n === 1 ? '' : `-${n}`;
@@ -103,11 +121,29 @@ async function writeShaderCopy(dir: string, path: string, text: string): Promise
     const file = `${stem.slice(0, 64 - suffix.length)}${suffix}.glsl`;
     try {
       await writeFile(join(dir, file), text, { encoding: 'utf8', flag: 'wx' });
-      return file;
+      return { file, made: true };
     } catch (e) {
-      if (!isCode(e, 'EEXIST') || n >= 1000) throw e;
+      if (!isCode(e, 'EEXIST')) throw e;
+      if ((await readFile(join(dir, file), 'utf8').catch(() => null)) === text)
+        return { file, made: false };
+      if (n >= 1000) throw e;
     }
   }
+}
+
+/** Whether `materials/default.material.json` is the one a run made for the slot's file `path`. */
+async function madeBefore(root: string, path: string, text: string): Promise<boolean> {
+  const file = materialFileName(DEFAULT_MATERIAL_ID);
+  const json = await readSurface(root, `${MATERIALS_DIR}/${file}`).catch(() => null);
+  const r = json === null ? null : parseMaterialFile(file, json);
+  const shader = r?.ok ? r.file.shader : undefined;
+  if (shader === undefined) return false;
+  const made = `${MATERIALS_DIR}/${shader}`;
+  if (made === path) return true;
+  return (
+    !path.startsWith(`${MATERIALS_DIR}/`) &&
+    (await readSurface(root, made).catch(() => null)) === text
+  );
 }
 
 /** Run once per app start, before a window reads the project. Returns what the Console says. */
@@ -124,7 +160,12 @@ export async function migrateSceneSurface(root: string): Promise<ProjectNote[]> 
     if (settings[SURFACE_MIGRATED_KEY] === true) return [];
     path = functionFilesOf(settings)[SURFACE_ID] ?? SURFACE_PATH;
     const text = await readSurface(root, path);
-    if (text === null || !isEditedSurface(text)) return [];
+    // `updateProjectSettings` answers with a problem instead of failing: nobody is told
+    const mark = async (change: typeof markedSettings): Promise<ProjectNote[]> => {
+      if (project?.ok) await updateProjectSettings(root, change);
+      return [];
+    };
+    if (text === null || !isEditedSurface(text)) return await mark(markedSettings);
 
     const dir = projectPath(root, MATERIALS_DIR);
     const target = join(dir, materialFileName(DEFAULT_MATERIAL_ID));
@@ -133,14 +174,16 @@ export async function migrateSceneSurface(root: string): Promise<ProjectNote[]> 
       if (isCode(e, 'ENOENT')) return [];
       throw e;
     });
-    if (entries.some((f) => f.endsWith(MATERIAL_FILE_SUFFIX))) return [];
+    if (entries.some((f) => f.endsWith(MATERIAL_FILE_SUFFIX)))
+      return await mark((await madeBefore(root, path, text)) ? migratedSettings : markedSettings);
     if ((await mkdir(dir, { recursive: true })) !== undefined) undo.push(() => rmdir(dir));
 
     const [folder, name] = path.split('/') as [string, string];
     let shader = name;
     if (folder !== MATERIALS_DIR || !isMaterialShaderFile(name)) {
-      shader = await writeShaderCopy(dir, path, text);
-      undo.push(() => unlink(join(dir, shader)));
+      const copy = await shaderCopy(dir, path, text);
+      shader = copy.file;
+      if (copy.made) undo.push(() => unlink(join(dir, copy.file)));
     }
     const tmp = `${target}.${process.pid}.tmp`;
     undo.push(() => unlink(tmp));
