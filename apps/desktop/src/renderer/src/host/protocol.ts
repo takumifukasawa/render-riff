@@ -700,6 +700,8 @@ export interface EngineHud {
   host: HostStats;
   /** Post chain params by global id (`bloom.*`, `tonemap.*`, `grade.*`, `fullpass.*`) + `grade.lut.path` / `grade.lut.error`. */
   post: Record<string, ParamValue>;
+  /** M3c: the params a timeline track holds now, by global id (absent: none). */
+  held?: string[];
   lastGood: { state: LastGoodRestoreState; skipped: string[] };
   /**
    * R416: re-seed readbacks of the free particles that found particles re-seeded (non-finite or

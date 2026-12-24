@@ -10,7 +10,7 @@
  * not take stays in the scene; its row says why it is ignored.
  *
  * M2b-3: `MeshMaterialRow` chooses the material: the files of `materials/` the output lists, or
- * Default (the mesh names none).
+ * Default (the mesh names none). M3c: Edit shows that material in the Inspector.
  */
 import { useRef, type ReactNode } from 'react';
 import {
@@ -23,10 +23,13 @@ import {
   type MeshMaterialValues,
 } from '@render-riff/scene';
 import { beginFieldDrag, fieldEditRecords, setFieldValue, useFieldDrag } from '../edit/field-edit';
-import { Select, type SelectOption } from '../kit';
+import { Button, Select, type SelectOption } from '../kit';
+import { cannotEditMaterial } from '../material-editor/open-material';
 import { appSceneRegistry } from '../scene/app-registry';
 import { useMaterialsReport } from '../scene/editor-materials';
 import { setEntityValue } from '../scene/scene-edits';
+import { selectMaterial } from '../selection/material-selection';
+import { getAppSelection } from '../selection/selection';
 import { ColorInput } from '../vfx-stack/ColorParam';
 import type { Rgb } from '../vfx-stack/color-model';
 import { numberFieldSpec } from '../vfx-stack/strip-model';
@@ -372,7 +375,8 @@ export function MeshMaterialRow({ ctx }: { ctx: EntityRowCtx }) {
     ? `materials/${id}.material.json: ${info?.problem ?? 'no such file: the built-in look is used'}`
     : info?.problem;
   const path = rolePath(ctx, 'material');
-  return (
+  const noEdit = cannotEditMaterial(report, id);
+  const select = (
     <Select
       testId="inspector-mesh-material"
       aria-label="Material"
@@ -392,6 +396,19 @@ export function MeshMaterialRow({ ctx }: { ctx: EntityRowCtx }) {
           );
       }}
     />
+  );
+  return (
+    <div className="rr-row">
+      {select}
+      <Button
+        data-testid="inspector-mesh-material-edit"
+        tip={noEdit ?? `Edit materials/${id}.material.json: every mesh that uses it changes`}
+        disabled={noEdit !== null}
+        onClick={() => selectMaterial(getAppSelection(), id)}
+      >
+        Edit
+      </Button>
+    </div>
   );
 }
 

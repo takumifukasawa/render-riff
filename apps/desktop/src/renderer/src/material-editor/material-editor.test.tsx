@@ -1,0 +1,338 @@
+// @vitest-environment jsdom
+// M3c: the material screen over a fake output: what a row shows, a drag, Esc, reset, a value a
+// timeline holds, the states, outside changes, and whose Mod+Z it is.
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ShaderApiParam } from '../../../shared/api/doc-schemas';
+import { parseChord } from '../commands/chord';
+import { createCommandRegistry } from '../commands/registry';
+import { dispatchKey } from '../commands/window-commands';
+import { keymapFor } from '../commands/keymap';
+import { engineDocChanges } from '../doc-edit/engine-io';
+import { startSceneEditCommands } from '../hierarchy/scene-edit-commands';
+import { entityItems } from '../hierarchy/hierarchy-state';
+import type { MaterialsReport } from '../host/protocol/material-report';
+import { followRenamedMaterial, selectMaterial } from '../selection/material-selection';
+import { getAppSelection, setSelection } from '../selection/selection';
+import { registerMaterialCommands } from './commands';
+import { createFakeOutput } from './fake-output';
+import { createMaterialLive, tickMaterialLive, type MaterialLive } from './live';
+import { MaterialView } from './MaterialInspector';
+import { connectMaterialEdit, createMaterialEdit, type MaterialEditStore } from './page';
+
+vi.mock('../scene/scene-boot', async (orig) => ({
+  ...(await orig<typeof import('../scene/scene-boot')>()),
+  getEditorScene: () => ({ store: {} }),
+}));
+vi.mock('../scene/scene-store', async (orig) => ({
+  ...(await orig<typeof import('../scene/scene-store')>()),
+  canUndoEditorScene: () => true,
+  canRedoEditorScene: () => true,
+  editorSceneBusy: () => false,
+  playingEditorScene: () => false,
+  undoEditorScene: vi.fn(),
+  redoEditorScene: vi.fn(),
+}));
+vi.mock('../host/engine-client', async (orig) => ({
+  ...(await orig<typeof import('../host/engine-client')>()),
+  getEngineClient: () => ({ send: () => true, on: () => () => {} }),
+}));
+const { undoEditorScene } = await import('../scene/scene-store');
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const PARAMS: ShaderApiParam[] = [
+  { name: 'width', type: 'float', default: 0.1, min: 0, max: 1, doc: 'Stripe width.', unit: 'm' },
+  { name: 'tint', type: 'vec4', default: [1, 1, 1, 1], doc: '' },
+  { name: 'flip', type: 'bool', default: false, doc: '' },
+];
+const REPORT: MaterialsReport = { files: ['wash.glsl'], materials: [], project: ['wash', 'veil'] };
+
+let fake: ReturnType<typeof createFakeOutput>;
+let live: MaterialLive;
+let store: MaterialEditStore;
+let link: (up: boolean) => void;
+let host: HTMLDivElement;
+let root: Root;
+let off: () => void;
+let clock = 0;
+
+const el = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+const now = (id: string) => Number(el(id).getAttribute('aria-valuenow'));
+const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+const tick = () => act(() => tickMaterialLive(live, fake.out.tick(), (clock += 250)));
+const render = (id = 'wash', report: MaterialsReport | null = REPORT) =>
+  act(() => root.render(<MaterialView {...{ id, store, live, report }} users={2} />));
+
+beforeEach(async () => {
+  fake = createFakeOutput(
+    {
+      wash: { version: 1, id: 'wash', shader: 'wash.glsl', values: { roughness: 0.3, old: 4 } },
+      veil: { version: 1, id: 'veil' },
+    },
+    PARAMS,
+  );
+  live = createMaterialLive();
+  store = createMaterialEdit(
+    fake.client,
+    live,
+    () => {},
+    () => clock,
+  );
+  selectMaterial(getAppSelection(), 'wash');
+  off = connectMaterialEdit(store, getAppSelection(), {
+    isShown: () => true,
+    subscribeShown: () => () => {},
+    subscribeLink: (cb) => ((link = cb), cb(true), () => {}),
+    subscribeChanged: engineDocChanges(fake.client, 'material'),
+  });
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  await settle();
+  tick();
+  render();
+});
+afterEach(() => {
+  act(() => root.unmount());
+  off();
+  host.remove();
+  setSelection(getAppSelection(), []);
+  vi.clearAllMocks();
+});
+
+const pointer = (type: string, y: number) =>
+  Object.assign(new MouseEvent(type, { bubbles: true, clientX: -y, clientY: y, button: 0 }), {
+    pointerId: 1,
+  });
+const fire = (id: string, e: Event) => act(() => void el(id).dispatchEvent(e));
+function drag(id: string, to = -40) {
+  fire(id, pointer('pointerdown', 0));
+  fire(id, pointer('pointermove', to / 2));
+  fire(id, pointer('pointermove', to));
+}
+const setLive = (name: string, v: unknown) => {
+  fake.out.live[`material.wash.${name}`] = v;
+  tick();
+};
+
+describe('what the screen shows', () => {
+  it('the file, its shader and users, then the built-in, declared and undeclared values', () => {
+    expect(el('material-file').textContent).toBe('wash.material.json');
+    expect(el('material-shader').textContent).toBe('wash.glsl');
+    expect(el('material-users').textContent).toBe('2 meshes');
+    const rows = [
+      ...host.querySelectorAll('[data-testid="inspector-section-material-values"] [data-row]'),
+    ];
+    expect(rows.map((r) => r.getAttribute('data-row'))).toEqual(
+      ['color', 'roughness', 'metallic', 'emissive', 'width', 'tint', 'flip', 'old'].map(
+        (n) => `material-${n}`,
+      ),
+    );
+    expect(now('material-roughness')).toBe(0.3);
+    expect(now('material-param-width')).toBe(0.1);
+    // dimmed = not in the file
+    const dim = (n: string) =>
+      host.querySelector(`[data-row="material-${n}"] [data-default]`) !== null;
+    expect([dim('roughness'), dim('width')]).toEqual([false, true]);
+  });
+
+  it('a live value that differs is what the field shows, with the file value beside it', () => {
+    setLive('roughness', 0.75);
+    expect(now('material-roughness')).toBe(0.75);
+    expect(el('material-roughness-file').textContent).toBe('0.3');
+    expect(el('material-roughness-live').getAttribute('aria-label')).toBe('live: 0.75 (file: 0.3)');
+    setLive('tint_y', 0.5);
+    expect(now('material-param-tint-y')).toBe(0.5);
+    expect(el('material-param-tint-file').textContent).toBe('1, 1, 1, 1');
+  });
+
+  it('a shader no mesh uses cannot be opened, and says so', () => {
+    expect((el('material-shader-open') as HTMLButtonElement).disabled).toBe(false);
+    render('wash', { ...REPORT, files: [] });
+    expect((el('material-shader-open') as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('edits', () => {
+  it('a drag starts at the live value, moves the meshes, and saves once on release', async () => {
+    setLive('roughness', 0.75);
+    drag('material-roughness');
+    const { sent, labels } = fake.out;
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent.at(-1)!.id).toBe('material.wash.roughness');
+    const value = sent.at(-1)!.value as number;
+    expect(value).toBeGreaterThan(0.75);
+    expect(labels).toEqual([]);
+    fire('material-roughness', pointer('pointerup', -40));
+    await settle();
+    expect(labels).toEqual(['Set roughness']);
+    expect(fake.out.files['wash']!.values).toEqual({ roughness: value, old: 4 });
+    // no flash of the value before: neither before nor after the next tick
+    expect(now('material-roughness')).toBe(value);
+    tick();
+    expect(now('material-roughness')).toBe(value);
+    expect(el('material-roughness-file').textContent).toBe('');
+  });
+
+  it('Esc gives back the live value from before the drag, and saves nothing', async () => {
+    setLive('roughness', 0.75);
+    drag('material-roughness');
+    fire('material-roughness', new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle();
+    expect(fake.out.sent.at(-1)).toEqual({ id: 'material.wash.roughness', value: 0.75 });
+    expect(fake.out.labels).toEqual([]);
+    expect(now('material-roughness')).toBe(0.75);
+  });
+
+  it('one axis of a vec4 writes its live param and stores the whole vector', async () => {
+    fire('material-param-tint-z', new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    await settle();
+    const tint = fake.out.files['wash']!.values!['tint'] as number[];
+    expect(tint).toHaveLength(4);
+    expect(tint[2]).toBeGreaterThan(1);
+    expect(fake.out.live['material.wash.tint_z']).toBe(tint[2]);
+  });
+
+  it('the first value of a file without `values`; a bool', async () => {
+    act(() => selectMaterial(getAppSelection(), 'veil'));
+    await settle();
+    render('veil');
+    act(() => el('material-param-flip').click());
+    await settle();
+    expect(fake.out.files['veil']!.values).toEqual({ flip: true });
+  });
+
+  it('Reset to default removes the key; off when the file has none', async () => {
+    const reset = (row: string) => {
+      act(() => el(`material-${row}-menu`).click());
+      return el('material-value-reset');
+    };
+    const item = reset('roughness');
+    act(() => item.click());
+    await settle();
+    expect(fake.out.files['wash']!.values).toEqual({ old: 4 });
+    expect(fake.out.labels).toEqual(['Reset roughness']);
+    expect(now('material-roughness')).toBe(0.5);
+    expect(reset('metallic').getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('a value a timeline holds is named and cannot be edited', async () => {
+    fake.out.held = ['material.wash.roughness', 'material.wash.tint_x'];
+    setLive('roughness', 0.9);
+    expect(el('material-driven').textContent).toBe('Roughness, tint');
+    expect(now('material-roughness')).toBe(0.9);
+    drag('material-roughness');
+    fire('material-roughness', pointer('pointerup', -40));
+    await settle();
+    expect(fake.out.sent).toEqual([]);
+    expect((el('material-roughness-menu') as HTMLButtonElement).disabled).toBe(true);
+    expect((el('material-metallic-menu') as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe('states', () => {
+  it('no output, then back; loading', async () => {
+    act(() => link(false));
+    expect(el('material-unlinked').textContent).toMatch(/Output not running/);
+    expect(el('material-roughness')).toBeNull();
+    act(() => link(true));
+    expect(el('material-loading')).not.toBeNull();
+    await settle();
+    expect(el('material-roughness')).not.toBeNull();
+  });
+
+  it('a broken file lists its problems; a file that is gone says so', async () => {
+    fake.out.bad = 'materials/wash.material.json: not JSON';
+    act(() => fake.out.put('wash', fake.out.files['wash']!));
+    await settle();
+    expect(el('material-problems').textContent).toMatch(/not valid.*not JSON/);
+    expect(el('material-roughness')).toBeNull();
+    fake.out.bad = null;
+    act(() => fake.out.remove('wash'));
+    await settle();
+    expect(el('material-error').textContent).toMatch(/no material "wash"/);
+  });
+
+  it('a refused edit says why and shows the file value again', async () => {
+    fake.out.refuse = 'the file changed on disk';
+    drag('material-roughness');
+    fire('material-roughness', pointer('pointerup', -40));
+    await settle();
+    expect(el('material-notice').textContent).toMatch(
+      /^Edit not applied: the file changed on disk/,
+    );
+    expect(now('material-roughness')).toBe(0.3);
+    expect(fake.out.live['material.wash.roughness']).toBe(0.3);
+  });
+
+  it('follows a change made elsewhere, before the next tick too', async () => {
+    act(() => fake.out.put('wash', { version: 1, id: 'wash', values: { roughness: 0.6 } }));
+    await settle();
+    expect(now('material-roughness')).toBe(0.6);
+    expect(el('material-roughness-live')).toBeNull();
+  });
+
+  it('follows the rename of its file', async () => {
+    fake.out.files['foam'] = { version: 1, id: 'foam', values: { roughness: 0.9 } };
+    act(() =>
+      followRenamedMaterial(getAppSelection(), {
+        from: 'materials/wash.material.json',
+        to: 'materials/foam.material.json',
+      }),
+    );
+    await settle();
+    render('foam');
+    expect(now('material-roughness')).toBe(0.9);
+  });
+});
+
+describe('Mod+Z', () => {
+  const entries = keymapFor('editor').map((entry) => ({ entry, chord: parseChord(entry.key) }));
+  const press = (shiftKey = false) =>
+    dispatchKey(
+      reg,
+      entries,
+      {
+        ...{ key: 'z', code: 'KeyZ', metaKey: true, ctrlKey: false, altKey: false, shiftKey },
+        ...{ repeat: false, preventDefault: () => {}, stopPropagation: () => {} },
+      },
+      'mac',
+    );
+  let reg: ReturnType<typeof createCommandRegistry>;
+  beforeEach(async () => {
+    reg = createCommandRegistry();
+    startSceneEditCommands(reg);
+    registerMaterialCommands(reg, () => store);
+    fire('material-roughness', new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    await settle();
+  });
+  const run = (id: string) => reg.commands.get(id)!.enabled!();
+
+  it('is the material history with the focus in the Inspector, the scene one elsewhere', async () => {
+    el('material-roughness').focus();
+    expect([run('material.undo'), run('scene.undo')]).toEqual([true, false]);
+    press();
+    await settle();
+    expect(fake.out.steps).toEqual(['undo']);
+    expect(now('material-roughness')).toBe(0.3);
+    press(true);
+    await settle();
+    expect(fake.out.steps).toEqual(['undo', 'redo']);
+    expect(undoEditorScene).not.toHaveBeenCalled();
+    act(() => el('material-roughness').blur());
+    expect([run('material.undo'), run('scene.undo')]).toEqual([false, true]);
+  });
+
+  it('is the scene one with an entity selected, and never the scene one when it has no step', async () => {
+    el('material-roughness').focus();
+    act(() => setSelection(getAppSelection(), entityItems(['box'])));
+    expect([run('material.undo'), run('scene.undo')]).toEqual([false, true]);
+    act(() => selectMaterial(getAppSelection(), 'veil'));
+    await settle();
+    render('veil');
+    el('material-roughness').focus();
+    expect([run('material.undo'), run('scene.undo')]).toEqual([false, false]);
+  });
+});

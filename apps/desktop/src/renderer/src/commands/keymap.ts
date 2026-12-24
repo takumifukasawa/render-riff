@@ -33,11 +33,11 @@ export type KeymapEntry = {
   /** Only while the code editor has focus (bound inside CodeMirror). Default: the whole window. */
   when?: 'editorFocus';
   /**
-   * TB5 / G3-5: the command is enabled only while that panel has the focus. Such a row may share its
+   * TB5 / G3-5 / M3c: the command is enabled only while that panel has the focus. Such a row may share its
    * chord with a later row (`timeline.undo` before `scene.undo`): the dispatcher runs the first
    * enabled one, and the scene command is disabled inside the panel.
    */
-  scope?: 'timeline' | 'vfx';
+  scope?: 'timeline' | 'vfx' | 'material';
 };
 
 const up = (k: string) => k.toUpperCase();
@@ -151,6 +151,9 @@ export const KEYMAP: readonly KeymapEntry[] = [
   { key: 'Backspace', command: 'vfx.remove', windows: ['editor'], scope: 'vfx' },
   { key: 'Mod+D', command: 'vfx.duplicate', windows: ['editor'], scope: 'vfx' },
   { key: 'Space', command: 'vfx.toggleEnabled', windows: ['editor'], scope: 'vfx' },
+  // M3c: the material file the Inspector shows, while the focus is there (material-editor/)
+  { key: 'Mod+Z', command: 'material.undo', windows: ['editor'], scope: 'material' },
+  { key: 'Mod+Shift+Z', command: 'material.redo', windows: ['editor'], scope: 'material' },
   { key: 'Mod+Z', command: 'scene.undo', windows: ['editor'] },
   { key: 'Mod+Shift+Z', command: 'scene.redo', windows: ['editor'] },
   { key: 'Delete', command: 'scene.delete', windows: ['editor'] },

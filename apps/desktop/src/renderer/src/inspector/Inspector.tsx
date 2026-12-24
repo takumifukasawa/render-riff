@@ -12,6 +12,8 @@ import { useEngineEvent } from '../host/engine-client';
 import type { ScriptOverridesEvent, ScriptsStateEvent, ScriptValuesEvent } from '../host/protocol';
 import { scriptFieldsOf, timelineFieldsOf } from '../scripts/script-overrides';
 import { shownEntityOf } from '../scene-view/shown-doc';
+import { MaterialInspector } from '../material-editor/MaterialInspector';
+import { selectedMaterialId } from '../selection/material-selection';
 import { useSelection, type Selection, type SelectionItem } from '../selection/selection';
 import {
   echoedEntity,
@@ -390,7 +392,13 @@ export function SectionPanel(p: {
   );
 }
 
-export function Inspector({ look, selection: own }: InspectorProps) {
+/** M3c: a selected material file has a screen of its own; else the sections of the selection. */
+export function Inspector(p: InspectorProps) {
+  const material = selectedMaterialId(useSelection(p.selection));
+  return material === null ? <SelectionInspector {...p} /> : <MaterialInspector id={material} />;
+}
+
+function SelectionInspector({ look, selection: own }: InspectorProps) {
   const selection = useSelection(own);
   const scene = useEditorScene();
   const overrides = useEngineEvent('script.overrides');

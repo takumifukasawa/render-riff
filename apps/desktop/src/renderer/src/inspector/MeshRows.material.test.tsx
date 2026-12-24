@@ -11,6 +11,7 @@ import type { MaterialInfo, MaterialsReport } from '../host/protocol/material-re
 import type { EngineClient } from '../host/transport';
 import { appSceneRegistry } from '../scene/app-registry';
 import { createMaterialAnswers, editorMaterials } from '../scene/editor-materials';
+import { getAppSelection } from '../selection/selection';
 import { createEditorScene, undoEditorScene, type EditorScene } from '../scene/scene-store';
 import { entitySectionSpecs } from './entity-sections';
 import { EntityRow, getComponentSections } from './EntityRows';
@@ -205,6 +206,21 @@ describe('the Material row', () => {
     expect(store.doc.undo).toHaveLength(2);
     act(() => void undoEditorScene(store));
     expect(data()['material']).toBe('stripes');
+  });
+
+  it('M3c: Edit selects the material; off with the reason when there is no file', () => {
+    const edit = () => el('inspector-mesh-material-edit') as HTMLButtonElement;
+    const tip = () => edit().closest('[data-tip]')?.getAttribute('data-tip');
+    open({ material: 'stripes' });
+    act(() => edit().click());
+    expect(getAppSelection().items).toEqual([{ kind: 'material', id: 'stripes' }]);
+    open({});
+    expect(edit().disabled).toBe(true);
+    expect(tip()).toMatch(/built-in look has no file/);
+    open({}, { project: ['default'] });
+    expect(edit().disabled).toBe(false);
+    open({ material: 'gone' });
+    expect(edit().disabled).toBe(true);
   });
 
   it('a named file that is not there is shown as missing', () => {

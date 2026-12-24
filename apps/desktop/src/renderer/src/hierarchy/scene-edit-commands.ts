@@ -40,6 +40,7 @@ import { enumArgSchema, objectArgSchema } from '../commands/args-schema';
 import { appSceneRegistry } from '../scene/app-registry';
 import { startCameraCommands } from './camera-commands';
 import { getEngineClient } from '../host/engine-client';
+import { materialHasFocus } from '../material-editor/focus';
 import { timelinePanelHasFocus } from '../timeline/commands-panel';
 import { vfxPanelHasFocus } from '../vfx-stack/commands-panel';
 import { getEditorScene } from '../scene/scene-boot';
@@ -84,6 +85,7 @@ const outsideText = (source?: CommandSource) => {
   if (source === 'api') return true;
   if (timelinePanelHasFocus()) return false; // TB5: the Timeline panel has its own undo / redo
   if (vfxPanelHasFocus()) return false; // G3-5: so does the VFX panel
+  if (materialHasFocus()) return false; // M3c: so does a material shown in the Inspector
   const s = scope();
   return s !== 'code' && s !== 'text';
 };

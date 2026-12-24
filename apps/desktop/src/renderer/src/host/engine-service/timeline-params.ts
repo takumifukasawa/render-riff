@@ -315,6 +315,10 @@ export function timelineParamBases(port: TimelineParamPort, into: Record<string,
   }
 }
 
+/** M3c: the ids of the params the timeline holds now (the editor marks their rows). */
+export const timelineHeldParams = (port: TimelineParamPort): string[] =>
+  port.list.filter((e) => e.held !== null).map((e) => e.id);
+
 /** The base of `id` when the timeline holds it, else undefined. */
 export function timelineParamBase(port: TimelineParamPort, id: string): ParamValue | undefined {
   const e = port.entries.get(id);
