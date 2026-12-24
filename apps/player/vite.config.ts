@@ -54,6 +54,7 @@ function recordMiddleware(): Plugin {
                 text: m.result.wgsl,
                 map: m.result.map,
                 ...(m.vfxModule ? { vfxModule: m.vfxModule } : {}),
+                ...(m.result.material ? { material: m.result.material } : {}),
               };
             }
           }

@@ -25,6 +25,11 @@ body {
   font-size: 20px;
   cursor: pointer;
 }
+/* loading (M2e): covers the frames drawn before the shaders are there */
+.rr-player-start:disabled {
+  background: #000;
+  cursor: default;
+}
 .rr-player-fullscreen {
   position: absolute;
   right: 8px;
@@ -47,6 +52,7 @@ body {
 }
 .rr-player-fatal {
   position: absolute;
+  z-index: 1; /* above the start screen while it is loading */
   inset: 0;
   display: flex;
   flex-direction: column;

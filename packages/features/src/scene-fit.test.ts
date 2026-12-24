@@ -77,6 +77,22 @@ describe('sceneFit', () => {
     expect(sceneFit(s, WEBGPU_PLAYER_PROFILE, ctx)).toEqual([]);
   });
 
+  it('M2e: a mesh that names a material file needs mesh.material; a plain mesh nothing', () => {
+    const s = scene(
+      entity('Plain', [comp('mesh')]),
+      entity('Red', [comp('mesh', { material: 'red' })]),
+    );
+    expect(sceneFit(s, WEBGPU_PLAYER_PROFILE, ctx)).toEqual([]);
+    const out = sceneFit(s, targetProfile('webgl2-palegl')!, ctx);
+    expect(out.map((p) => [p.element, p.feature, p.degrade])).toEqual([
+      [
+        { kind: 'component', entityId: 'Red', componentId: 'c-mesh' },
+        'mesh.material',
+        'unsupported',
+      ],
+    ]);
+  });
+
   it('reports an iPhone component (plugin + capture feature) as running without input', () => {
     const s = scene(entity('Cam', [comp('iphoneSource')]));
     const out = sceneFit(s, WEBGPU_PLAYER_PROFILE, ctx);

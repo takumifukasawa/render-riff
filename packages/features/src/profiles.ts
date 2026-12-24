@@ -56,6 +56,7 @@ export const WEBGPU_PROFILE: TargetProfile = {
     'lighting.deferred',
     'shadows.directional',
     'sdf',
+    'mesh.material',
     'post.bloom',
     'post.tonemap',
     'post.grade',
@@ -164,6 +165,7 @@ export const WEBGL2_PALEGL_PROFILE: TargetProfile = {
     'shadows.directional': NOT_MAPPED,
     sdf: NOT_MAPPED,
     'slot:sdf.map': NOT_MAPPED,
+    'mesh.material': NOT_MAPPED,
     'post.tonemap': NOT_MAPPED,
     'post.lut': NOT_MAPPED,
   },
@@ -190,6 +192,7 @@ export const THREE_PROFILE: TargetProfile = {
     'lighting.deferred': 'three.js renders forward (lights are still drawn)',
     sdf: NOT_MAPPED,
     'slot:sdf.map': NOT_MAPPED,
+    'mesh.material': NOT_MAPPED,
     'post.lut': NOT_MAPPED,
   },
 };

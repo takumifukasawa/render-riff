@@ -512,6 +512,57 @@ describe('VX1c: the free particles with other module files', () => {
   });
 });
 
+describe('M2e: material files', () => {
+  const withMaterials = (files: Record<string, string>) => {
+    const scene = defaultScene();
+    const mesh = (id: string, material: string) => ({
+      id,
+      name: id,
+      parent: null,
+      transform: { t: [0, 0, 0], r: [0, 0, 0], s: [1, 1, 1] },
+      components: [{ id: 'c-mesh', type: 'mesh', data: { kind: 'cube', material } }],
+    });
+    scene.entities.push(mesh('box', 'red') as unknown as (typeof scene.entities)[number]);
+    return setup({
+      ...projectFiles(),
+      [`${PROJECT}/scenes/main.scene.json`]: serializeSceneFile(scene),
+      ...Object.fromEntries(
+        Object.entries(files).map(([f, text]) => [`${PROJECT}/materials/${f}`, text]),
+      ),
+    });
+  };
+  const RED = '{"version": 1, "id": "red", "shader": "tint.glsl", "values": {"tint": [1, 0, 0]}}\n';
+  const TINT = 'Surface surface(Surface s) { return s; }\n';
+
+  it('writes the material and its GLSL file as they are', async () => {
+    const s = withMaterials({ 'red.material.json': RED, 'tint.glsl': TINT, 'other.glsl': TINT });
+    const r = await exportWebPlayer(s.deps, info(), OUT);
+    expect(r.problems.missing).toEqual([]);
+    expect(r.ok).toBe(true);
+    expect(s.data.get(`${OUT}/materials/red.material.json`)).toBe(RED);
+    expect(s.data.get(`${OUT}/materials/tint.glsl`)).toBe(TINT);
+    expect(s.tree(`${OUT}/materials`)).toEqual(['red.material.json', 'tint.glsl']);
+    expect(manifestOf(s).files.find((f) => f.path === 'materials/red.material.json')?.kind).toBe(
+      'material',
+    );
+  });
+
+  it('a material that does not parse stops the export with its reason; so does a secret', async () => {
+    const bad = withMaterials({ 'red.material.json': '{"version": 1}' });
+    const r = await exportWebPlayer(bad.deps, info(), OUT);
+    expect(r.ok).toBe(false);
+    expect(r.problems.missing).toHaveLength(1);
+    expect(r.problems.missing[0]).toMatchObject({ path: 'materials/red.material.json' });
+    expect(r.problems.missing[0]!.message).toContain('materials/red.material.json: ');
+    expect(bad.log).toEqual([]);
+
+    const key = ['sk', 'abcdefghijklmnopqrstuvwxyz0123'].join('-');
+    const secret = withMaterials({ 'red.material.json': RED, 'tint.glsl': `// ${key}\n${TINT}` });
+    const r2 = await exportWebPlayer(secret.deps, info(), OUT);
+    expect(r2.problems.refused.map((p) => p.path)).toEqual(['materials/tint.glsl']);
+  });
+});
+
 describe('helpers', () => {
   it('effectModuleRefs lists the module types and the custom module files of an effect file', () => {
     expect(

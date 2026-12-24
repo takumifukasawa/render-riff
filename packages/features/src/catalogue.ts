@@ -97,6 +97,7 @@ export const FEATURES: readonly FeatureDef[] = [
   { id: 'lighting.deferred', label: 'Deferred lighting' },
   { id: 'shadows.directional', label: 'Directional shadow' },
   { id: 'sdf', label: 'SDF objects' },
+  { id: 'mesh.material', label: 'Mesh material files' },
   { id: 'post.bloom', label: 'Bloom' },
   { id: 'post.tonemap', label: 'Tone mapping' },
   { id: 'post.grade', label: 'Colour grade' },
