@@ -15,7 +15,7 @@
 |---|---|---|---|
 | W1 | F2 slice KC（key のコピー / 貼り付け / Duplicate） | f2-timeline.md「Slice KC」 | 済み（KC1 dd1f738c、KC2 a04fd01c、最終レビュー → KCR 5e0f9523）。アプリでの試用はまだ |
 | W1 | 段階 4 backlog T419（動的解像度）・T420（FXAA の param） | stage4-render-pipeline.md | T420 済み（bf921894、FXAA は encode と同じパス）。T419 は T419a / b / c に分割（Game view と出力ウィンドウだけ、ユーザー 2026-12-21）。済み: T419a〜c、最終レビュー、T419R / T419R2。Scene view の GPU 時間は後回し（tech-debt） |
-| W1 | UI: 18 px で窮屈な所（ヘッダーのタブ名の切れ、Inspector の行間、dock タブ 26 px / ヘッダー 40 px） | dg6-vernia-kit.md の後回し | 未着手（見た目の判断があるので案を見せてから） |
+| W1 | UI: 18 px で窮屈な所（ヘッダーのタブ名の切れ、Inspector の行間、dock タブ 26 px / ヘッダー 40 px） | dg6-vernia-kit.md の後回し | 済み（UD1、2026-12-25。ヘッダー 32 px と `Sample / main`、Inspector の行間 2 px、dock タブ 22 px。決定 0013 の同日の追記）。前面のウィンドウでの macOS のボタンの位置は目視待ち |
 | W2 | F2: 独自 easing の編集（EE） | f2-w2-draft.md（r2、回答済み） | 済み: EE1〜EE4、最終レビュー、EER（b0c1fe8b） |
 | W2 | F2: clip のループ / 速度（LS） | f2-w2-draft.md（r2、回答済み） | 済み: LS1〜LS3、最終レビュー、LSR（274177a7） |
 | W2 | UI: vernia-ui の Tooltip / Popover / Select / Menu への置き換え | それらの部品の公開待ち（2026-12-23 に公開された 0.4.0 は NumberField の `track` / `scale: 'log'` / `defaultValue` だけで、この部品は入っていない。0.4.0 への更新は済み） | 未確認 |
