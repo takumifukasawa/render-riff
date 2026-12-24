@@ -7,7 +7,8 @@
  *
  * What a mesh is drawn with never gets worse than what it was: a file that is missing, does not
  * parse or names a GLSL file that does not compile keeps the material's last good version, else
- * the built-in look. A missing `default` is silent (the built-in look is the default).
+ * the built-in look. A missing `default` is silent (the built-in look is the default). A mesh that
+ * gets a material still being read or compiled keeps the look it had (material-waiting.ts).
  *
  * Problems of a material file (its text, or values its shader does not take) are the diagnostics
  * of id `materials/<id>.material.json`; those of a GLSL file, of its function id. The editor may not
@@ -62,6 +63,14 @@ import {
   type FileSlotsDeps,
   type FileSlotsStats,
 } from './file-slots';
+import {
+  addLeavingShaders,
+  compiledOnce,
+  followWaitingMaterials,
+  isWaitingMaterial,
+  noteLeavingMaterials,
+} from './material-waiting';
+import { reportMisnamed } from './misnamed-files';
 import type { MaterialInfo, MaterialsReport } from './protocol/material-report';
 
 /** `MAX_MATERIAL_FILES` named ones + `default` (the scene's cap does not count it). */
@@ -131,6 +140,10 @@ export type Materials = {
   /** The material ids of the last `sync` that are within the cap. */
   referenced: ReadonlySet<string>;
   overLimit: ReadonlySet<string>;
+  /** No longer named, but maybe still drawn: a material in use is on its way (material-waiting.ts). */
+  readonly leaving: Set<string>;
+  /** The materials in use that were on their way at the last frame. */
+  readonly waited: Set<string>;
   /** What was last told to `onChange` (a key of it). */
   told: string;
   /** The `*.material.json` ids in `materials/`. */
@@ -185,6 +198,8 @@ export function createMaterials(d: MaterialsDeps): Materials {
     params,
     referenced: new Set(),
     overLimit: new Set(),
+    leaving: new Set(),
+    waited: new Set(),
     told: '',
     folder: new Set(),
     folderChanges: 0,
@@ -195,6 +210,7 @@ export function createMaterials(d: MaterialsDeps): Materials {
     source: {
       revision: () => self.revision,
       of: (id) => self.entries.get(id)?.now ?? UNKNOWN_MATERIAL,
+      waiting: (id) => isWaitingMaterial(self, id),
       pipeline: (shader, device) => pipelineFileSlot(slots, shader, device),
     },
   };
@@ -248,9 +264,10 @@ export function syncMaterials(self: Materials, ids: Iterable<string>): void {
       read.push(e);
     }
   }
+  noteLeavingMaterials(self, before);
   if (self.entries.size > KEEP_ENTRIES)
     for (const e of [...self.entries.values()])
-      if (!referenced.has(e.id)) {
+      if (!referenced.has(e.id) && !self.leaving.has(e.id)) {
         showProblems(self, e, []);
         self.entries.delete(e.id);
       }
@@ -461,6 +478,7 @@ export function watchMaterials(self: Materials): () => void {
         else if (c.kind === 'added') addedMaterialFile(self, c.file, c.text);
         else changedMaterialFile(self, c.file, c.text);
       },
+      onMisnamed: reportMisnamed(MATERIALS_DIR, self.d.onDiagnostics),
       onError: (message) => {
         console.warn(`[material] ${MATERIALS_DIR}/ is not watched: ${message}`);
         ready();
@@ -499,10 +517,14 @@ export function frameMaterials(self: Materials): void {
     for (const r of p.compiled.keys()) if (r <= rev) p.compiled.delete(r);
     self.dirty = true;
   }
-  if (!self.dirty) return;
+  if (!self.dirty) {
+    if (self.waited.size > 0) followWaitingMaterials(self);
+    return;
+  }
   self.dirty = false;
   refresh(self);
   syncFileSlots(self.slots, shadersInUse(self));
+  followWaitingMaterials(self);
   tellChange(self);
 }
 
@@ -548,7 +570,8 @@ function namedShaders(self: Materials): Set<string> {
 
 /**
  * Every GLSL file the materials in use need: those their files name and, while there are slots for
- * them, those still drawn by a material whose new shader has not compiled yet.
+ * them, those still drawn: by a material whose new shader has not compiled yet, or by a mesh whose
+ * new material is on its way.
  */
 function shadersInUse(self: Materials): Set<string> {
   const named = namedShaders(self);
@@ -557,11 +580,10 @@ function shadersInUse(self: Materials): Set<string> {
     const shader = self.entries.get(id)?.live?.shader;
     if (shader !== undefined) all.add(shader);
   }
-  return all.size > MAX_MATERIAL_SLOTS ? named : all;
+  const inUse = all.size > MAX_MATERIAL_SLOTS ? named : all;
+  addLeavingShaders(self, inUse, MAX_MATERIAL_SLOTS);
+  return inUse;
 }
-
-const compiledOnce = (self: Materials, f: MaterialFile): boolean =>
-  f.shader === undefined || (self.params.get(f.shader)?.live ?? null) !== null;
 
 /** Bring every material's `now` up to date; `revision` moves only when one changed. */
 function refresh(self: Materials): void {

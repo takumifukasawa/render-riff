@@ -18,7 +18,13 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { DEFAULT_POST_GLSL, DEFAULT_SDF_MAP_GLSL, POST_DIR } from '@render-riff/features';
+import {
+  DEFAULT_POST_GLSL,
+  DEFAULT_SDF_MAP_GLSL,
+  DEFAULT_SURFACE_GLSL,
+  POST_DIR,
+} from '@render-riff/features';
+import { MATERIALS_DIR } from '@render-riff/scene';
 import { CHANNELS } from '../shared/channels';
 import { isProjectFileTarget } from '../shared/project-files';
 import { guardedHandle } from './ipc-guard';
@@ -64,6 +70,7 @@ function makeE2eTrashDir(): string {
 /** New Shader in these folders: a file of the kind the folder is for. */
 export const SHADER_TEMPLATES: ReadonlyMap<string, string> = new Map([
   [POST_DIR, DEFAULT_POST_GLSL],
+  [MATERIALS_DIR, DEFAULT_SURFACE_GLSL],
 ]);
 
 /** The OS side: the real trash / Finder / clipboard, or (e2e builds) a record of each call. */

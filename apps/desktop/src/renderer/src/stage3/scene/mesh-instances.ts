@@ -14,6 +14,11 @@
  * its material's shader declares (M2b). The values are `resolveMeshMaterial`'s; an entity value that does not fit is not
  * used, and the Console says so once per entity, param and reason (again only after it fitted).
  *
+ * M2F: while a mesh's new material is still being read or compiled (`waiting`) the mesh keeps the
+ * look it had: the material it was drawn with and the values the entity stored then, never the new
+ * ones in the old shader's record. Its transform and shape follow the scene. A mesh without a look
+ * yet is drawn with what the new material answers meanwhile (the built-in look).
+ *
  * Rebuilt only when the scene mirror's or the materials' `revision` changes (`syncMeshInstances`);
  * the array is reused and grows by doubling, so a frame without a scene change allocates nothing.
  * The mesh component has no `{ param }` values, so there is no param resolution here.
@@ -85,7 +90,18 @@ export type MeshInstances = {
   version: number;
   /** The warnings about ignored values that hold now (`<entity>\n<param>\n<reason>`). */
   warned: Set<string>;
+  /** What each mesh of the last build is drawn with, by entity id. */
+  readonly looks: Map<string, MeshLook>;
   readonly log: Pick<Console, 'warn'>;
+};
+
+/** Changed in place: a build allocates one for a new mesh only. */
+type MeshLook = {
+  /** The last material that was there (not `waiting`), and the mesh data it was drawn with. */
+  material: string;
+  data: MeshData;
+  /** The build that saw the mesh last. */
+  build: number;
 };
 
 export function createMeshInstances(
@@ -103,20 +119,41 @@ export function createMeshInstances(
     rebuilds: 0,
     version: 0,
     warned: new Set(),
+    looks: new Map(),
     log,
   };
 }
 
 type MeshItem = {
   entity: Entity;
+  /** Whose `color` and `params` count (the shape is the scene's). */
   data: MeshData;
   world: ArrayLike<number>;
   shape: number;
   material: MeshMaterial;
 };
 
+/** The look mesh `id` keeps because its new material is on its way, else null (`data` is its look). */
+function keptLook(
+  m: MeshInstances,
+  id: string,
+  data: MeshData,
+  materials: MeshMaterialSource,
+): MeshLook | null {
+  const material = meshMaterialId(data);
+  const look = m.looks.get(id);
+  if (look) look.build = m.rebuilds;
+  if (materials.waiting(material)) return look && look.material !== material ? look : null;
+  if (look) {
+    look.material = material;
+    look.data = data;
+  } else m.looks.set(id, { material, data, build: m.rebuilds });
+  return null;
+}
+
 /** The meshes of one layer that are drawn, in entity order. */
 function collectLayer(
+  m: MeshInstances,
   scene: Scene,
   materials: MeshMaterialSource | undefined,
   out: MeshItem[],
@@ -128,12 +165,13 @@ function collectLayer(
     if (!componentEnabled(data)) continue; // V604: a Mesh switched off is not drawn
     const w = world.get(entity.id);
     if (!w) continue; // in a parent cycle (refused by validation; never drawn)
+    const kept = materials ? keptLook(m, entity.id, data, materials) : null;
     out.push({
       entity,
-      data,
+      data: kept?.data ?? data,
       world: w,
       shape: MESH_SHAPE_IDS.indexOf(meshShapeOf(data.kind)),
-      material: materials ? materials.of(meshMaterialId(data)) : BUILTIN_MATERIAL,
+      material: materials ? materials.of(kept?.material ?? meshMaterialId(data)) : BUILTIN_MATERIAL,
     });
   }
 }
@@ -214,8 +252,9 @@ export function packMeshInstances(
   materials?: MeshMaterialSource,
 ): void {
   const items: MeshItem[] = [];
-  collectLayer(src.scene, materials, items);
-  collectLayer(src.runtime, materials, items);
+  collectLayer(m, src.scene, materials, items);
+  collectLayer(m, src.runtime, materials, items);
+  for (const [id, look] of m.looks) if (look.build !== m.rebuilds) m.looks.delete(id);
   items.sort(byDraw);
   ensureCapacity(m, items.length);
   const warned = new Set<string>();
@@ -254,6 +293,7 @@ export function syncMeshInstances(
     m.count = 0;
     m.ranges = [];
     m.draws = [];
+    m.looks.clear();
     m.revision = -2; // "no source": rebuilt once when one appears
     m.version++;
     return true;

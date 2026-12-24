@@ -727,6 +727,23 @@ describe('the watch of materials/ (G5P3a)', () => {
   });
 });
 
+describe('files whose name is not allowed (M2F)', () => {
+  it('one diagnostic that says the rule, until the file is gone', () => {
+    const t = setup({});
+    watchMaterials(t.m);
+    t.watching()!.onMisnamed!(['my skin.material.json', 'skin.json']);
+    t.watching()!.onMisnamed!(['my skin.material.json', 'skin.json']);
+    expect(t.log.map(([id]) => id)).toEqual([
+      'materials/my skin.material.json',
+      'materials/skin.json',
+    ]);
+    expect(t.log[0]![1]).toMatch(/is <name>\.glsl or <name>\.material\.json/);
+    t.watching()!.onMisnamed!(['skin.json']);
+    expect(t.messages('materials/my skin.material.json')).toEqual([]);
+    expect(t.messages('materials/skin.json')).toHaveLength(1);
+  });
+});
+
 describe('files the app wrote itself (M2d)', () => {
   it('read at once and listed at the next frame, whatever a listing under way says', async () => {
     const t = setup({ 's.glsl': STRIPES });

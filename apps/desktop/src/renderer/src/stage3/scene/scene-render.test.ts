@@ -536,6 +536,7 @@ function fakeMaterials(byId: Record<string, MeshMaterial>) {
     byId,
     revision: () => self.rev,
     of: (id: string) => self.byId[id] ?? BUILTIN_MATERIAL,
+    waiting: () => false,
     pipeline: (() => null) as MeshMaterialSource['pipeline'],
   };
   return self;

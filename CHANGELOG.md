@@ -167,6 +167,8 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Fixed
 
+- Mesh materials (M2F): a mesh whose `material` changes to one that is not loaded yet (chosen in the Inspector or with `scene.apply`, or a renamed `materials/<id>.material.json`) keeps the look it had until the new file is read and its shader compiled; before, it was drawn with the built-in look for some frames. A material that is missing or does not compile still shows the built-in look.
+- `materials/` (M2F): a `.glsl` / `.json` file whose name is not allowed gets a diagnostic that says the rule, as in `post/`; New Shader in `materials/` writes a `surface()` text instead of an SDF map.
 - Materials, post passes and SDF maps (G5R): a GLSL file that was renamed, deleted or is no longer used does not stop the web player export any more; an edit made while the GPU device was lost is used after the recovery (the picture went back to the text before it); the message of a shader that no file uses any more goes away, and a shader skipped after a crash says so.
 - `rr-mcp --call` (S2a): a result over 64 KB arrives whole when stdout is a pipe (`| jq`, `| python3`); before, macOS cut it at about 64 KB. A reader that closes early (`| head`) ends the command without a stack trace.
 - GLSL errors that only WebGPU reports in a built-in call (`smoothstep` with equal edges, `ldexp` overflow) underline the call itself instead of the enclosing `vec3(...)` (SC1).
