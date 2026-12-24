@@ -55,6 +55,13 @@ export type NumberFieldProps = {
    */
   onDragLost?: () => void;
   onSubmit: (v: number) => void;
+  /**
+   * The value a double-click, or Backspace / Delete while the field is focused and not typing,
+   * goes back to; nothing happens when the value is already it. Absent: no reset.
+   */
+  defaultValue?: number;
+  /** The reset itself, for an owner that removes a stored value. Absent: `onSubmit(defaultValue)`. */
+  onReset?: () => void;
 };
 
 /** Snap (Q while dragging, Shift + ↑ ↓) = 10 key steps (Position: step 0.01 → ↑ 0.1, snap 1). */
@@ -64,6 +71,9 @@ export const snapFor = (step: number, precision: number): number =>
 export function NumberField(p: NumberFieldProps) {
   const root = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
+  // vernia-ui reports a reset as a plain onChange, from inside its double-click / key handler:
+  // true while such an event passes through the field tells it from a typed or stepped value
+  const resetting = useRef(false);
   // vernia-ui switches to typing on its own state; a render of this wrapper after each
   // interaction re-tags the element it shows (the spinbutton / slider or the typing input)
   const [, touched] = useReducer((n: number) => n + 1, 0);
@@ -92,7 +102,16 @@ export function NumberField(p: NumberFieldProps) {
       ref={root}
       className="rr-vernia"
       onPointerUp={touched}
-      onKeyDown={touched}
+      onDoubleClickCapture={() => (resetting.current = true)}
+      onDoubleClick={() => {
+        resetting.current = false;
+        touched();
+      }}
+      onKeyDownCapture={(e) => (resetting.current = e.key === 'Backspace' || e.key === 'Delete')}
+      onKeyDown={() => {
+        resetting.current = false;
+        touched();
+      }}
       onBlur={touched}
     >
       <VnNumberField
@@ -110,9 +129,12 @@ export function NumberField(p: NumberFieldProps) {
         invalid={p.invalid}
         typed={p.typed}
         valueText={p.valueText}
+        defaultValue={p.defaultValue}
         onChange={(v) => {
           if (dragging.current) p.onDrag(v);
-          else if (v !== p.value) p.onSubmit(v);
+          else if (v === p.value) return;
+          else if (resetting.current && p.onReset) p.onReset();
+          else p.onSubmit(v);
         }}
         onDragStart={() => {
           dragging.current = true;

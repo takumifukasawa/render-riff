@@ -19,6 +19,7 @@ vi.mock('../host/engine-client', () => ({
   useEngineEvent: (type: string) => events[type] ?? null,
   getEngineClient: () => ({ send: () => {}, request, on }),
   subscribeLatest: () => () => {},
+  latestEvent: (type: string) => events[type] ?? null,
   getLatest: () => null,
 }));
 
@@ -158,6 +159,37 @@ describe('VM1: the param of a slot is picked in its row', () => {
     await act(async () => heard['vfx.changed']!());
     expect(targetText()).toBe('Dust g.value');
     expect(byId('midi-target-0')!.dataset['missing']).toBeUndefined();
+    declared = [];
+  });
+
+  it('M3R1 (S1): a material value is picked without the stage-3 view; one that is gone is marked', async () => {
+    const id = 'material.wash.roughness';
+    const param = { id, type: 'float', range: { min: 0, max: 1 }, tuple: 0, value: 1, midi: true };
+    declared = [param];
+    const tell = (...materials: string[]) => {
+      events['hud.tick'] = { engine: { post: { [id]: 0.5 } }, stage3: null };
+      events['material.files'] = { materials: materials.map((m) => ({ id: m })) };
+    };
+    tell('wash');
+    render();
+    await click(byId('midi-target-0'));
+    const search = document.querySelector<HTMLInputElement>('.rr-tpick input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+        search,
+        'material wash rough',
+      );
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click(document.querySelector('.rr-tpick-row'));
+    expect(changes).toEqual([[0, { id }]]);
+    state({ 0: id });
+    await act(async () => {});
+    expect(targetText()).toBe(id);
+    expect(byId('midi-target-0')!.dataset['missing']).toBeUndefined();
+    tell('foam');
+    await act(async () => root.render(<MidiSlotControl key="again" slot={0} />));
+    expect(targetText()).toBe(`Not in use: ${id}`);
     declared = [];
   });
 

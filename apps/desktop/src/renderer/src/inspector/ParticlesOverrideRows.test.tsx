@@ -16,6 +16,7 @@ import {
   undoEditorScene,
   type EditorScene,
 } from '../scene/scene-store';
+import type { EffectValues } from '../vfx-stack/effect-values';
 import type { EntityRowCtx } from './EntityRows';
 import { ParticlesOverrideRows, type OverrideIo } from './ParticlesOverrideRows';
 import { overrideAt, overridePath, particlesOf } from './particles-overrides';
@@ -64,6 +65,7 @@ function setup(data: object = {}, over: Partial<EntityRowCtx> = {}, all = DECLS)
     saved: Record<string, number | boolean | string> = {},
     live: Record<string, number | boolean | string> = saved,
     more: Partial<VfxLiveLane> = {},
+    effectValues?: EffectValues,
   ) => {
     const decls = all.map((d) => ({ ...d, default: saved[d.id] ?? d.default }) as ParamDecl);
     const values = Object.fromEntries(decls.map((d) => [d.id, live[d.id] ?? d.default])) as never;
@@ -73,6 +75,7 @@ function setup(data: object = {}, over: Partial<EntityRowCtx> = {}, all = DECLS)
         <ParticlesOverrideRows
           ctx={ctx}
           lane={{ decls, values, ...more }}
+          effectValues={effectValues}
           io={{ send: (c) => void sent.push(c), client: 'w', writeEffect, report }}
         />,
       ),
@@ -285,6 +288,87 @@ describe('the row Menu', () => {
     const edited = s.data()['params'];
     await act(async () => done(null));
     expect(s.data()['params']).toBe(edited);
+  });
+});
+
+describe('VR1: reset from the number field', () => {
+  const press = (k: string, id = RED) =>
+    fire(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }), id);
+  const doubleClick = () => {
+    fire(pointer('pointerdown', 0));
+    fire(pointer('pointerup', 0));
+    fire(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+  };
+  const EFFECT = { 'color.r': 1 };
+
+  it.each([
+    ['double-click', doubleClick],
+    ['Backspace', () => press('Backspace')],
+    ['Delete', () => press('Delete')],
+  ])('%s removes the override in one undo step; undo brings it back', (_, reset) => {
+    const s = setup({ params: { color: { r: 3 } } });
+    s.draw({ 'color.r': 3 }, undefined, {}, EFFECT);
+    reset();
+    expect(s.data()).toEqual({ lane: 'fx' });
+    expect(s.steps()).toBe(1);
+    expect(sent).toEqual([]);
+    s.draw({}, {}, {}, EFFECT);
+    expect([box().dataset['overridden'], shown()]).toEqual([undefined, '1']);
+    undoEditorScene(s.store);
+    expect(s.data()['params']).toEqual({ color: { r: 3 } });
+  });
+
+  it('a single click opens typing, and a typed effect value is still an override', () => {
+    const s = setup({ params: { color: { r: 3 } } });
+    s.draw({ 'color.r': 3 }, undefined, {}, EFFECT);
+    fire(pointer('pointerdown', 0));
+    fire(pointer('pointerup', 0));
+    const input = q(`${RED}-slider`) as HTMLInputElement;
+    expect(input.tagName).toBe('INPUT');
+    press('Backspace');
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '1');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    press('Enter');
+    expect(s.data()['params']).toEqual({ color: { r: 1 } });
+  });
+
+  it('does nothing without an override (a live value that differs too) and when read-only', () => {
+    const s = setup();
+    s.draw({}, { 'color.r': 2 }, {}, EFFECT);
+    press('Backspace');
+    expect([s.steps(), sent, shown()]).toEqual([0, [], '2']);
+    const r = setup({ params: { color: { r: 3 } } }, { readOnly: true });
+    r.draw({ 'color.r': 3 }, undefined, {}, EFFECT);
+    press('Backspace');
+    fire(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+    expect(r.data()['params']).toEqual({ color: { r: 3 } });
+  });
+
+  it('an override equal to the effect value, or an unknown effect value: left to the Menu', () => {
+    const s = setup({ params: { color: { r: 1 } } });
+    s.draw({ 'color.r': 1 }, undefined, {}, EFFECT);
+    press('Backspace');
+    s.draw({ 'color.r': 1 });
+    press('Backspace');
+    expect(s.data()['params']).toEqual({ color: { r: 1 } });
+  });
+
+  it('the Throttle goes back to 0, its value without a saved one', () => {
+    const s = setup({ throttle: 0.5 });
+    s.draw({}, {}, { throttle: { value: 0.5, default: 0.5 } });
+    press('Delete', 'param-vfx-p-throttle');
+    expect(s.data()).toEqual({ lane: 'fx' });
+    expect(s.steps()).toBe(1);
+  });
+
+  it('a channel of a colour resets alone: the other channels keep their overrides', () => {
+    const s = setup({ params: { out: { slowR: 1, slowG: 2 } } }, {}, COLOR_DECLS);
+    s.draw(saved(1, 2, 0.5), undefined, {}, { 'out.slowR': 0.5, 'out.slowG': 0.5 });
+    act(() => q(`${SLOW}-open`)!.click());
+    press('Backspace', `${SLOW}R`);
+    expect(s.data()['params']).toEqual({ out: { slowG: 2 } });
   });
 });
 

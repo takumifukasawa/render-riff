@@ -4,7 +4,7 @@
  * the page's document store (page.ts); the file and its history are the output window's.
  */
 import { useMemo, useSyncExternalStore, type ReactNode } from 'react';
-import { MATERIALS_DIR, meshesOfMaterial } from '@render-riff/scene';
+import { MATERIALS_DIR, MAX_MATERIAL_FILES, meshesOfMaterial } from '@render-riff/scene';
 import type { MaterialGetResult } from '../../../shared/api/methods-material';
 import { subscribeDocEdit, type DocEditState } from '../doc-edit/store';
 import type { MaterialsReport } from '../host/protocol/material-report';
@@ -16,7 +16,7 @@ import { useEditorScene } from '../scene/use-editor-scene';
 import { StartOutputButton } from '../ui/StartOutputButton';
 import { isTimelineHeld, pageMaterialLive, subscribeMaterialLive, type MaterialLive } from './live';
 import { MaterialValueRow } from './MaterialRow';
-import { liveFieldOf, materialRows } from './model';
+import { liveFieldOf, materialRows, overMaterialLimit } from './model';
 import { openMaterialShader } from './open-material';
 import { pageMaterialEdit, type MaterialEditStore } from './page';
 import './material-editor.css';
@@ -176,6 +176,12 @@ export function MaterialView(p: {
             {driven.join(', ') || 'None'}
           </Readout>
         </Row>
+        {overMaterialLimit(id, p.users, p.report) && (
+          <Note tone="error" testId="material-over-limit">
+            Not drawn: the scene uses more than {MAX_MATERIAL_FILES} material files. An edit is
+            saved but does not show until the scene uses fewer.
+          </Note>
+        )}
         <Problems st={st} />
       </ScreenSection>
       {copy === null ? (

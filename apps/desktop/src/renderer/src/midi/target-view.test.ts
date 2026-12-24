@@ -131,3 +131,61 @@ it('targetPicker: a tree by entity name, open at the current target', () => {
   expect(nodes.at(-1)).toMatchObject({ id: 'status', disabled: true });
   expect(targetPicker(ids, names, null, true).expanded).toEqual([]);
 });
+
+describe('M3R1 (S1): params of materials and post passes', () => {
+  const declared = [
+    decl('material.wash.roughness'),
+    decl('material.wash.color', { type: 'vec3', midi: undefined } as never),
+    decl('post.fade.mix'),
+    decl('vfx.e-dust.out.opacity'),
+  ];
+  const files = {
+    params: new Set(['material.wash.roughness', 'material.old.roughness', 'post.fade.mix']),
+    materials: new Set(['wash']),
+  };
+
+  it('are offered when MIDI can drive them, without the stage-3 lanes too', () => {
+    const running = midiCandidates(two, declared);
+    expect(running).toEqual(
+      expect.arrayContaining([
+        'material.wash.roughness',
+        'post.fade.mix',
+        'vfx.e-dust.out.opacity',
+      ]),
+    );
+    expect(running).not.toContain('material.wash.color');
+    const closed = midiCandidates(two, declared, false);
+    expect(closed).toEqual(expect.arrayContaining(['material.wash.roughness', 'post.fade.mix']));
+    expect(closed).not.toContain('vfx.e-dust.out.opacity');
+  });
+
+  it('stand under Material > id > param and Post > id > param, open at the current one', () => {
+    const ids = ['bloom.knee', 'post.fade.mix', 'material.wash.roughness', 'material.wash.a.b'];
+    const p = targetPicker(ids, names, 'material.wash.roughness', true);
+    expect(p.nodes.map((n) => n.label)).toEqual(['Material', 'Post', 'bloom.knee']);
+    const wash = p.nodes[0]!.children![0]!;
+    expect(wash.label).toBe('wash');
+    expect(wash.children!.map((n) => [n.label, n.rawId])).toEqual([
+      ['roughness', 'material.wash.roughness'],
+      ['a.b', 'material.wash.a.b'],
+    ]);
+    expect(p.nodes[1]!.children![0]).toMatchObject({ label: 'fade', children: [{ label: 'mix' }] });
+    expect(p.expanded).toEqual([p.nodes[0]!.id, wash.id]);
+  });
+
+  it('a target that leads nowhere says why; nothing is said before the output told', () => {
+    const why = (id: string) => midiTargetMissing(id, true, two, files);
+    expect(why('material.wash.roughness')).toBeNull();
+    expect(why('post.fade.mix')).toBeNull();
+    expect(why('material.gone.roughness')).toMatch(/no mesh of this scene uses a material "gone"/);
+    expect(why('material.old.roughness')).toMatch(/no mesh/); // its params are still there
+    expect(why('material.wash.nope')).toMatch(/material "wash" has no param "nope"/);
+    expect(why('post.gone.mix')).toMatch(/no post pass "gone"/);
+    expect(midiTargetMissing('material.gone.roughness', true, two)).toBeNull();
+  });
+
+  it('a param without a range is deaf', () => {
+    const loose = [decl('material.wash.width', { range: null, midi: undefined } as never)];
+    expect(midiTargetDeaf('material.wash.width', loose)).toMatch(/no range.*"min" and "max"/);
+  });
+});

@@ -8,6 +8,7 @@ import { createSelection, setSelection } from '../selection/selection';
 import { selectMaterial } from '../selection/material-selection';
 import { createFakeOutput } from './fake-output';
 import { createMaterialLive, liveMaterialValue, tickMaterialLive } from './live';
+import { backToFileValue } from './live-actions';
 import { rowView } from './model';
 import { connectMaterialEdit, createMaterialEdit } from './page';
 
@@ -155,6 +156,21 @@ it('C6: a refused edit of a vec4 comes back whole with another material selected
   const tint = ['x', 'y', 'z', 'w'].map((a) => t.out.live[`material.wash.tint_${a}`]);
   expect(tint).toEqual([1, 1, 1, 1]);
   setSelection(t.selection, []);
+});
+
+// (the menu itself, a float and saving: material-editor.test.tsx, S8)
+it('back to the file`s value: all four numbers of a vec4, shown before the next tick', async () => {
+  const t = await setup();
+  for (const a of ['x', 'y', 'z', 'w']) t.out.live[`material.wash.tint_${a}`] = 0.5;
+  t.tick();
+  const shown = () => liveMaterialValue(t.live, 'wash', { name: 'tint', vec4: true });
+  expect(shown()).toEqual([0.5, 0.5, 0.5, 0.5]);
+  backToFileValue(t.s, 'tint', [1, 1, 1, 1]);
+  expect(t.out.sent.map((w) => w.value)).toEqual([1, 1, 1, 1]);
+  expect(shown()).toEqual([1, 1, 1, 1]);
+  t.tick();
+  expect(shown()).toEqual([1, 1, 1, 1]);
+  expect(t.out.labels).toEqual([]);
 });
 
 describe('S9: a vec4 `tint` and a float `tint_x`', () => {

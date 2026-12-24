@@ -15,8 +15,9 @@ import {
   summarizeMidiKeymap,
 } from '../midi/keymap';
 import { getKeymapPrefsStore, setKeymapPrefs, useKeymapPrefs } from '../midi/keymap-prefs';
+import { isFileParam } from '../midi/lane-targets';
 import {
-  isVfxModuleTarget,
+  isDeclaredTarget,
   midiCandidates,
   midiTargetDeaf,
   midiTargetMissing,
@@ -27,6 +28,7 @@ import {
 } from '../midi/target-view';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
 import { getMidiTargetsStore, setMidiTarget } from '../midi/targets-store';
+import { useFileTargets } from '../midi/use-file-targets';
 import { useMidiTargets, useMidiTargetsView } from '../midi/use-midi-targets';
 import { useEditorScene } from '../scene/use-editor-scene';
 import { useDeclaredParams } from '../timeline/use-declared-params';
@@ -95,26 +97,28 @@ function MidiTargetControl({ slot }: { slot: number }) {
   const btn = useRef<HTMLButtonElement>(null);
   const [anchor, setAnchor] = useState<Rect | null>(null);
   const target = m.shown[slot] ?? null;
-  // only a VFX module's param can lose its range: such a row asks, and again on every effect edit
-  const watch = isVfxModuleTarget(target);
-  const declared = useDeclaredParams(watch);
+  // a param of an effect, a material or a post pass can lose its range: such a row asks, and again
+  // when a material changes and on every effect edit; an open picker follows what comes and goes
+  const watch = isDeclaredTarget(target);
+  const files = useFileTargets();
+  const declared = useDeclaredParams(watch || anchor !== null);
   const { refresh } = declared;
   useEffect(
     () => (watch ? getEngineClient().on('vfx.changed', refresh) : undefined),
     [watch, refresh],
   );
   const custom = m.custom[slot] ?? false;
-  const missing = midiTargetMissing(m.targets[slot] ?? null, custom, scene);
+  const missing = midiTargetMissing(m.targets[slot] ?? null, custom, scene, files);
   const deaf = missing ? null : midiTargetDeaf(target, declared.params?.list ?? null);
   const nothing = missing ?? deaf;
-  const where = missing ? 'Not in scene' : 'No MIDI';
+  const where = !missing ? 'No MIDI' : isFileParam(target ?? '') ? 'Not in use' : 'Not in scene';
   const text = midiTargetText(target, names);
   const change = (c: MidiTargetChange) => void setMidiTarget(getMidiTargetsStore(), slot, c);
   const picker = useMemo(
     () =>
       anchor
         ? targetPicker(
-            midiCandidates(scene, m.lanesRunning ? (declared.params?.list ?? null) : null),
+            midiCandidates(scene, declared.params?.list ?? null, m.lanesRunning),
             names,
             target,
             m.lanesRunning,
@@ -124,7 +128,7 @@ function MidiTargetControl({ slot }: { slot: number }) {
   );
   const open = () => {
     if (!btn.current) return;
-    declared.refresh();
+    if (watch) refresh(); // (else opening asks)
     setAnchor(rectOf(btn.current));
   };
   const close = (refocus: boolean) => {

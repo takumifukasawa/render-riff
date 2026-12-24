@@ -1,4 +1,5 @@
 // M3a: the live params of a material (`material.<id>.<param>`) on the real GPU, read in the G-buffer:
+// - a slot is put on a material value in the MIDI panel's picker (M3R1), and then
 // - a MIDI slot moves the roughness of every mesh that has none of its own, builds no pipeline and
 //   does not change what the editor knows of the file; one on `emissiveIntensity` (M3d) makes them
 //   glow;
@@ -49,7 +50,7 @@ test('M3a: MIDI and a param track drive a material; a mesh with its own value st
         settings: {
           surfaceMigrated: true,
           midi: {
-            targets: { '0': 'material.live.roughness', '1': 'material.live.emissiveIntensity' },
+            targets: { '1': 'material.live.emissiveIntensity' },
           },
         },
       },
@@ -152,6 +153,21 @@ test('M3a: MIDI and a param track drive a material; a mesh with its own value st
     const toggle = editor.getByTestId('midi-keymap-toggle');
     if ((await toggle.getAttribute('aria-checked')) !== 'true') await toggle.click();
     await expect(toggle).toHaveAttribute('aria-checked', 'true');
+    // M3R1: slot 1 is put on the roughness in the picker, not in project.json
+    const slot = editor.getByTestId('midi-target-0');
+    await slot.click();
+    const picker = editor.getByTestId('midi-target-picker');
+    await picker.getByRole('combobox').fill('material live');
+    await expect(picker.getByText('roughness', { exact: true })).toBeVisible();
+    await expect(picker.getByText('shine', { exact: true })).toBeVisible();
+    await expect(picker.getByText('color', { exact: true })).toHaveCount(0); // MIDI takes no colour
+    if (process.env['RR_SHOT_PICKER'])
+      await editor.screenshot({ path: process.env['RR_SHOT_PICKER'] });
+    await picker.getByRole('combobox').fill('material live roughness');
+    await editor.keyboard.press('Enter');
+    await expect(slot).toHaveAttribute('data-target', 'material.live.roughness');
+    await expect(slot).not.toHaveAttribute('data-missing');
+    await shows([0.2, 0], [0.7, 0]); // nothing jumps until the knob moves
     const knob = async (key: string) => {
       await editor.getByTestId('game-view').focus();
       await editor.keyboard.press(key);
