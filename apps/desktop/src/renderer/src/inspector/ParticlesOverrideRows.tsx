@@ -11,6 +11,9 @@
  *   scene set). Three states: an overridden param has a bar at the row's left edge, the VFX
  *   panel's hollow dot and a pressed Menu button, and the filled dot shows that the live value is not the saved one (the lane's default: the override,
  *   else the effect's value; both from one `vfx.live` answer, so a late answer shows no dot).
+ * - VR1: a double-click on an overridden number, or Backspace / Delete on it, is the Menu's Revert.
+ *   vernia-ui resets only a number that is not the default already: an override shown with the
+ *   effect's own value is removed by the Menu.
  */
 import { useId, useState, type ReactNode } from 'react';
 import { effectIdOfLane } from '@render-riff/features';
@@ -22,6 +25,7 @@ import { NumberField, Select } from '../kit';
 import { ColorInput, ColorLabel } from '../vfx-stack/ColorParam';
 import { colorView, groupColors, type ColorGroup, type Rgb } from '../vfx-stack/color-model';
 import { writeEffectParams } from '../vfx-stack/effect-actions';
+import type { EffectValues } from '../vfx-stack/effect-values';
 import { pageVfxStack } from '../vfx-stack/page';
 import { isShownText, numberFieldSpec } from '../vfx-stack/strip-model';
 import { Row, Segmented, Toggle } from './controls';
@@ -60,7 +64,12 @@ function pageIo(): OverrideIo {
   };
 }
 
-type RowProps = { ctx: EntityRowCtx; effect: string; io: OverrideIo };
+type RowProps = {
+  ctx: EntityRowCtx;
+  effect: string;
+  io: OverrideIo;
+  effectValues: EffectValues;
+};
 
 function OverrideRow(p: RowProps & { part: OverridePart }) {
   const { ctx, effect, io, part } = p;
@@ -75,6 +84,7 @@ function OverrideRow(p: RowProps & { part: OverridePart }) {
     parts: [part],
   });
   const shown = edit.shown[0]!;
+  const overridden = edit.overridden === 'all';
 
   const testId = `param-${paramKey(id)}`;
   let field: ReactNode;
@@ -115,6 +125,8 @@ function OverrideRow(p: RowProps & { part: OverridePart }) {
     const spec = numberFieldSpec({ type: decl.type, min: decl.min, max: decl.max });
     const fit = (v: number) => (decl.type === 'int' ? Math.round(v) : v);
     const number = typeof shown === 'number' ? shown : 0;
+    // what the row shows without its override (a Throttle that is not saved starts at 0)
+    const without = at.module === undefined ? 0 : p.effectValues[decl.id];
     field = (
       <div className="rr-slider" data-testid={testId}>
         <NumberField
@@ -134,12 +146,13 @@ function OverrideRow(p: RowProps & { part: OverridePart }) {
           onSubmit={(v) => {
             if (!isShownText(v, number, spec.precision)) edit.commit([fit(v)]);
           }}
+          defaultValue={overridden && typeof without === 'number' ? without : undefined}
+          onReset={() => edit.run('revert')}
         />
       </div>
     );
   }
 
-  const overridden = edit.overridden === 'all';
   const source =
     at.module === undefined
       ? overridden
@@ -260,7 +273,14 @@ function ColorOverrideRows(p: RowProps & { color: ColorGroup<OverridePart> }) {
       <div id={channelsId} className="rr-color-channels" hidden={!open}>
         {open
           ? color.rgb.map((part) => (
-              <OverrideRow key={part.decl.id} ctx={ctx} effect={effect} io={io} part={part} />
+              <OverrideRow
+                key={part.decl.id}
+                ctx={ctx}
+                effect={effect}
+                io={io}
+                effectValues={p.effectValues}
+                part={part}
+              />
             ))
           : null}
       </div>
@@ -282,13 +302,15 @@ const throttleDecl = (saved: number): ParamDecl => ({
 export function ParticlesOverrideRows(p: {
   ctx: EntityRowCtx;
   lane: VfxLiveLane;
+  /** The effect's own values (absent / not known yet: no reset from the field). */
+  effectValues?: EffectValues;
   io?: OverrideIo;
 }) {
   const { ctx, lane } = p;
   const io = p.io ?? pageIo();
   const name = particlesOf(ctx.entity)?.data['lane'];
   if (typeof name !== 'string') return null;
-  const base = { ctx, io, effect: effectIdOfLane(name) };
+  const base = { ctx, io, effect: effectIdOfLane(name), effectValues: p.effectValues ?? {} };
   const key = (id: string) => `${ctx.entity.id}.${id}`;
   const parts = lane.decls.map((decl): OverridePart => ({
     at: overrideAt(decl.id),

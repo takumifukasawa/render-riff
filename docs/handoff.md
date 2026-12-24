@@ -57,8 +57,6 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` �
 
 - harness の統括の雛形への更新（必須）と Stop hook の時期は決定済み（ユーザーから一任、2026-12-24）。tech-debt の 2026-12-24 の項目を見る。
 
-- VFX の数値の行で、ダブルクリック / Backspace / Delete で effect の値に戻す操作を入れるか（vernia-ui 0.4.0 の NumberField の `defaultValue` を使う。2026-12-23 に提案、返事待ち）。
-
 - `git branch -D` と `git reset --hard` は deny から ask に変わった（agent-harness 2.14.0、issue #27、2026-12-20）。実行のたびに確認のダイアログが出る。
 
 - 同梱のサンプルに `scripts/`（F1 デモ）を入れるか。今は入っておらず、packaged の smoke（PK1、2026-12-19）は自前のスクリプト 2 つを足して確かめている。
