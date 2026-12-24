@@ -67,7 +67,8 @@ test('a slot is put on the second free-particles entity in the MIDI panel, saved
     JSON.stringify({
       kind: 'render-riff.project',
       version: 1,
-      project: { name: 'vm1', later: 1, settings: { mine: { a: 1 } } },
+      // surfaceMigrated: without it the app marks the project at its start (F4R)
+      project: { name: 'vm1', later: 1, settings: { surfaceMigrated: true, mine: { a: 1 } } },
     }),
   );
   const untouched = readFileSync(projectFile, 'utf8');
@@ -192,7 +193,7 @@ test('a slot is put on the second free-particles entity in the MIDI panel, saved
         'data-target',
         'vfx.pointcloud.throttle',
       );
-      expect(project().project.settings).toEqual({ mine: { a: 1 } });
+      expect(project().project.settings).toEqual({ surfaceMigrated: true, mine: { a: 1 } });
     } finally {
       await again.app.close();
     }

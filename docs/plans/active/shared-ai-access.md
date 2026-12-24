@@ -105,13 +105,16 @@ S1 は render-riff だけでも価値がある（権限の宣言が無い問題�
 
 - 2026-12-24: 計画 r2 で確定し、S1 を始める（ユーザー）。
 - 2026-12-24: 公開先は推奨（公開リポジトリ + npm）を前提に進め、S2 で公開する直前にユーザーへ確かめる。
+- 2026-12-24: 公開リポジトリ + npm で公開する（ユーザー）。
 - 2026-12-24（S1c）: AI からは `panic.mode` と `play.standalone` をプリセットでも Timeline の編集でも変えられないようにした。人が作ったトラックの再生は許可する（決定 0021 G）。
 
-## S2 で決めること・直すこと
+## S2 で決めたこと
 
-- `writesProject`（project.json を書く）と、起動情報の `projectRoot` / `worktreeRoot` は render-riff の考え方。silverbox に合う名前と、任意の項目にするかを決める。
-- Electron の配線（IPC の channel、送信元の確認、終了時の片付け）はアプリごとに約 30 行書く必要がある。共通の補助関数を置くかを決める。
-- `rr-mcp --call` の出力をパイプに流すと 64 KB で切れる（`tools/rr-mcp/src/run-cli.ts` の `process.exit` が書き込みの完了を待たない。S1 より前からある）。MCP としての動作には影響しない。移す前に再現テストを書いて直す。
+- `writesProject`（project.json を書く）は render-riff だけの性質とし、パッケージには入れない。パッケージの性質は `live` / `file` / `external` で、アプリは自分の性質を足せる。
+- 起動情報の `projectRoot` / `worktreeRoot` は任意の項目にした。
+- `rr-mcp --call` の出力がパイプで 64 KB で切れる不具合は、パッケージへ移す前に直した（S2a）。
+- 2 回目以降の公開は `vernia-ui` と同じにする。CI が npm に承認待ちで置き、ユーザーがパスキーで承認する（ユーザー、2026-12-24。手順はパッケージの `docs/releasing.md`）。
+- Electron の配線（IPC の channel、送信元の確認、終了時の片付け）の共通の補助関数は、S3 で silverbox に入れるときに要るかを決める。
 
 ## 進捗
 
@@ -120,3 +123,6 @@ S1 は render-riff だけでも価値がある（権限の宣言が無い問題�
 - 2026-12-24: S1a（`c4fde328`）: 全 42 メソッドに性質を宣言し、MCP の annotations と再送の判定もそこから作る。
 - 2026-12-24: S1b（`1bc0e6cf`）: 移すファイルの一覧は `apps/desktop/src/main/api/boundary.test.ts` の `REUSABLE_FILES`（22 ファイル）。ウィンドウ 1 つの仮のアプリが共通部分だけで動くことを `tools/rr-mcp/src/second-app.test.ts` で確かめる。受け口を閉じていても振り分けは動く。
 - 2026-12-24: S1c（`7083e725`）: 実機（使い捨てのプロジェクト）でプリセットと `timeline.apply` の拒否、ほかのトラックの編集と undo を確かめた。`panic.*` のトラックは以前から再生の対象外（RA2）で、Timeline から実際に届くのは `play.standalone` だけだった。
+- 2026-12-24: S2a（`c30e7438`）: `--call` の出力を最後まで書いてから終了する。実際のアプリで `commands.list` の 93,448 バイトがパイプ経由で最後まで届くことを確かめた。
+- 2026-12-24: S2b: `app-mcp-bridge`（https://github.com/takumifukasawa/app-mcp-bridge ）を作り、0.1.0 を npm に公開した。CI は Linux の Node 22 / 24 で通過。
+- 2026-12-24: S2c（`368c5e15`）: render-riff をパッケージに載せ替えた（決定 0047）。API の e2e 7 本とパッケージした .app の smoke が通過。未確認: Claude Desktop の画面からの操作、Windows。次は S3。

@@ -302,8 +302,3 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 - `main/project-files.ts` `renameUnguarded` and `main/project-files-rename.ts` `commitSceneRewrites` rename and rewrite files with `fs` directly, while an API or editor save goes through `main/sketch-files.ts` `enqueueWrite`. A save that lands in the few milliseconds between the rename's read and its write can create the old file again, or be lost under the rename's own text. Found by reading, not seen.
 - Affects every folder whose files the app also writes: `post/`, `materials/`, `vfx/`, `scenes/`.
 - To repay: run the whole rename (check, rename, rewrites) inside that queue, with a test that saves from inside the rename.
-
-## 2026-12-24 midi-targets.spec fails since the surface() migration marks every project (stage4, not from S2c)
-- `apps/desktop/e2e/midi-targets.spec.ts:106` (`project.json` must stay byte for byte what the test wrote until a target is picked) fails every time: 2 of 2 runs alone on 204e9eae, and on the S2c branch in the full run and alone. The file comes back reformatted with `settings.surfaceMigrated: true`.
-- Likely commit: 6fd74ae5 (F4R): `main/surface-migration.ts` also marks a project that has nothing to convert, at app start. It changed the expectations of `project-folder.spec.ts` and `project-open.spec.ts`, not of this spec. The MIDI panel is not the writer; the rest of the spec after line 106 has not run since.
-- To fix on stage4: start the test from a project that already has `surfaceMigrated: true` (the assertion keeps its meaning), or decide that opening a project must not write the mark.
