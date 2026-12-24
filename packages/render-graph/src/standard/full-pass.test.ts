@@ -181,16 +181,16 @@ describe('full fragment pass (T409)', () => {
   });
 
   it('FP1: a view released while the pass is switched off starts over when it is on again', () => {
-    const full = { enabled: true };
-    const { frame, device, g } = setup(full);
-    frame();
-    full.enabled = false; // the volume's switch
-    frame();
+    const { frame, device, settings, g } = setup({ enabled: true });
+    const drawn = () => frame().some((c) => c.startsWith('render fullPass'));
+    expect(drawn()).toBe(true);
+    settings.enabled = false; // the volume's switch
+    expect(drawn()).toBe(false);
     device.log.calls.length = 0;
     releaseGraphView(g, 'v');
     expect(device.log.calls).toContain('destroy fullPass.scene v prev');
-    full.enabled = true;
-    frame();
+    settings.enabled = true;
+    expect(drawn()).toBe(true);
     expect(device.log.calls).toContain('createTexture fullPass.scene v prev 256x144 rgba16float');
   });
 });
