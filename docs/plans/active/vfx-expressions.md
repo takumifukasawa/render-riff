@@ -1,6 +1,6 @@
 # VFX の式を広げる（local の参照、公開 param、値の表、共通関数）
 
-状態: 設計確定（2026-12-23、下書き → Fable のレビュー → ユーザーの回答）。VX1a、VX1b、VX1c、VX3a、VX3b-1 は済み、VX3b-2 を実装中（2026-12-24）。関連: 決定 [0043](../../decisions/0043-f4-effect-stacks.md) #3 / #4 / #5 / #11、[f4-node-graph.md](f4-node-graph.md) の G2b と G6。
+状態: 設計確定（2026-12-23、下書き → Fable のレビュー → ユーザーの回答）。VX1a〜VX1c、VX3a、VX3b は実装済み、最終レビュー中（2026-12-24）。関連: 決定 [0043](../../decisions/0043-f4-effect-stacks.md) #3 / #4 / #5 / #11、[f4-node-graph.md](f4-node-graph.md) の G2b と G6。
 
 ## 目的
 
@@ -108,7 +108,7 @@ VX3a の事前設計（2026-12-24、コードを読んで決めた。未計測�
 | VX1c | `freeParticles` 自体でも `{expr}` と追加の module ファイルを build する（VX1b で見つけた不具合） | `apps/desktop/src/renderer/src/` の `host/free-particles*`・`host/engine-service.ts`・`stage3/vfx/vfx-docs-boot.ts` | VX1b | 済み |
 | VX3a | spike: 粒子の選び方と死亡時の入れ替え、`Value` を書き出すカーネルの差し替え、ウィンドウ間の経路、1M 粒子での負荷 | `packages/vfx/src/`（`codegen.ts`・`layout.ts`・`vfx-layer.ts`・`gpu/`）、`apps/desktop/src/renderer/src/host/` の probe | VX1a | 済み（go） |
 | VX3b-1 | `vfx.sample`（API とパネル共通の関数、2 秒の期限） | `apps/desktop/src/shared/api/methods-vfx.ts`、`apps/desktop/src/renderer/src/` の `api/output/vfx.ts`・`stage3/vfx/active-layer.ts`・`host/protocol.ts` | VX3a | 済み |
-| VX3b-2 | 値の表の画面 | `vfx-stack/` | VX3b-1、VX1b | 実装中 |
+| VX3b-2 | 値の表の画面 | `vfx-stack/` | VX3b-1、VX1b | 済み |
 | VX4 | 共通関数 | VX1 の試用後に決める | VX1b | 保留 |
 
 VX1b と VX3a は触るファイルが重ならないので並列にできる。VX3b の後に最終レビューを 1 回行う。その後ユーザーが試し、VX2、VX4、G6（キャンバス）が要るかを決める。
@@ -139,3 +139,4 @@ VX1b と VX3a は触るファイルが重ならないので並列にできる。
 - 2026-12-24: VX3a を取り込んだ（go）。1,048,576 粒子、5 run、load average 34〜139 で、post の GPU 時間の差は最大 +0.066 ms（タイムスタンプの刻み 1 つ分）、`cpuMs` の最大は 1.7 ms。フレームの間隔（`rafMs`）が 1 フレーム以上空いた区間は、開いている側が 25 区間中 4、閉じている側が 1 で、負荷によるものか表の影響かは決められない。負荷の低いときに測り直す。VX3b を API（VX3b-1）と画面（VX3b-2）に分けた。
 - 2026-12-24: VX1b を取り込んだ（`e467cff3`）。MIDI の割り当てと、書き出した player での `Value` を e2e で確かめた。統合後の検査は pass=20 fail=1 skipped=4。落ちたのは `design-ref.spec.ts` の Mesh の Inspector で、M1a の形の選択欄が基準画像に入っていないため（M1b で更新する）。VX3b-2 で、編集が拒否されたことの表示と、`params` の無い module を続けて編集すると 2 回目が拒否される件も直す。
 - 2026-12-24: VX3b-1（`3ac322f9`）と VX1c（`aa6ad64b`）を取り込んだ。VX1c の後の検査は pass=20 fail=1 skipped=4。落ちたのは `vfx-lane-swap.spec.ts` の時間の上限で、値の表を入れる前のコードと交互に 5 回ずつ回して、遅くなっていないことを確かめた（docs/tech-debt.md）。
+- 2026-12-24: VX3b-2 を取り込んだ（`c852ccbf`）。タスクの検査は pass=21 fail=0 skipped=4。死んだ粒子の行、NaN、`unsupported` / `failed`、Stage 3 を閉じた状態、リンク切れ、続けた 2 回の編集は unit test だけで、実際の lane では確かめていない。表を開いたときの `rafMs` は、負荷の低いときに測り直す。
