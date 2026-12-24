@@ -78,6 +78,7 @@ import {
   removeMissingRecent,
   updateProjects,
 } from './project-ipc';
+import { createRecentRefresh } from './project-recent';
 import { clearRecentProjects } from './projects-file';
 import type { RecentProject } from '../shared/project-switch';
 import { loadPlaySettings, registerPlaySettingsIpc } from './play-settings-ipc';
@@ -531,17 +532,18 @@ function createWindows(): void {
 let recentCache: RecentProject[] = [];
 
 /** RV01: the recent list changed: probe it again, rebuild the menu, push it to the editor. */
+const refreshRecent = createRecentRefresh(
+  () => readRecentProjects(),
+  (list) => {
+    recentCache = list;
+    installMenu();
+    const w = live('editor');
+    if (w && !w.webContents.isDestroyed()) w.webContents.send(CHANNELS.projectRecentChanged, list);
+  },
+  (e) => console.log(`[project] recent list: ${String(e)}`),
+);
 function recentChanged(): void {
-  void readRecentProjects().then(
-    (list) => {
-      recentCache = list;
-      installMenu();
-      const w = live('editor');
-      if (w && !w.webContents.isDestroyed())
-        w.webContents.send(CHANNELS.projectRecentChanged, list);
-    },
-    (e: unknown) => console.log(`[project] recent list: ${String(e)}`),
-  );
+  void refreshRecent();
 }
 
 /** View > Reload / Force Reload of the focused window; the editor asks about unsaved text first. */

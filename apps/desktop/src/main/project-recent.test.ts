@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { goneFolders, listRecent, probeDir } from './project-recent';
+import { createRecentRefresh, goneFolders, listRecent, probeDir } from './project-recent';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -73,5 +73,40 @@ describe('a folder that never answers (RV01: a hung mount cannot freeze main)', 
       timedOut: false,
     });
     expect(Date.now() - t0).toBeLessThan(1000);
+  });
+});
+
+describe('createRecentRefresh', () => {
+  it('a slow earlier read does not bring back the list a later one replaced', async () => {
+    const answers: ((list: string[]) => void)[] = [];
+    const shown: string[][] = [];
+    const refresh = createRecentRefresh(
+      () => new Promise<string[]>((r) => answers.push(r)),
+      (list) => shown.push(list),
+      () => {},
+    );
+    const removeMissing = refresh();
+    const clear = refresh();
+    answers[1]!([]);
+    await clear;
+    answers[0]!(['/a', '/b']);
+    await removeMissing;
+    expect(shown).toEqual([[]]);
+  });
+
+  it('a failed read is reported and the next one still applies', async () => {
+    const errors: unknown[] = [];
+    const shown: string[] = [];
+    let fail = true;
+    const refresh = createRecentRefresh(
+      () => (fail ? Promise.reject(new Error('no')) : Promise.resolve('ok')),
+      (v) => shown.push(v),
+      (e) => errors.push(e),
+    );
+    await refresh();
+    fail = false;
+    await refresh();
+    expect(errors).toHaveLength(1);
+    expect(shown).toEqual(['ok']);
   });
 });

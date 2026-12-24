@@ -93,3 +93,24 @@ export async function goneFolders(
   const r = await Promise.all(paths.map(async (x) => [x, await probe(x)] as const));
   return new Set(r.filter(([, v]) => !v.exists && !v.timedOut).map(([x]) => x));
 }
+
+/**
+ * Reads the list on each call and hands it to `apply`, but only the read that started last: an
+ * earlier one that answers later (a slow folder probe) would bring removed entries back.
+ */
+export function createRecentRefresh<T>(
+  read: () => Promise<T>,
+  apply: (list: T) => void,
+  onError: (e: unknown) => void,
+): () => Promise<void> {
+  let last = 0;
+  return async () => {
+    const id = ++last;
+    try {
+      const list = await read();
+      if (id === last) apply(list);
+    } catch (e) {
+      onError(e);
+    }
+  };
+}
