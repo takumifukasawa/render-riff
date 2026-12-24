@@ -18,6 +18,7 @@ import {
 } from './active-layer';
 import { createLaneSampler, sampleLane } from './lane-sample';
 import { effectModulesLoader } from './module-files';
+import { sceneVfxInstances } from './scene-lanes';
 import { createVfxDocs, vfxFileChanged, type VfxDocs } from './vfx-docs';
 
 let docs: VfxDocs | null = null;
@@ -29,7 +30,7 @@ export function vfxBindingsOf(
 ): VfxBinding[] {
   const out: VfxBinding[] = [];
   midi.forEach((id, slot) => {
-    if (id !== null) out.push({ source: `MIDI slot ${slot}`, id });
+    if (id !== null) out.push({ source: `MIDI slot ${slot}`, id, midi: true });
   });
   for (const f of timelines) {
     if (f.status !== 'ok') continue;
@@ -45,7 +46,7 @@ export function bootVfxDocs(
   timelines: () => Iterable<TimelineFileEntry>,
   /** What each MIDI slot drives now (midi/targets-store.ts). */
   midiTargets: () => readonly (string | null)[],
-  /** VX3b: the scene this window renders (`vfx.sample` resolves entities in it). */
+  /** VX3b: the scene this window renders (`vfx.sample` and the edit warnings read its entities). */
   scene: () => SceneSystemsSource | null,
 ): VfxDocs | null {
   if (docs || !sketch) return docs;
@@ -61,6 +62,12 @@ export function bootVfxDocs(
     whenLive: (lanes) => whenEffectLanesLive(lanes),
     loadModules: effectModulesLoader(sketch.load.bind(sketch)),
     lanesOf: (id) => (id === FREE_PARTICLES_EFFECT_ID ? freeEffectLanes() : effectLaneIds(id)),
+    entitiesOf: (id) => {
+      const src = scene();
+      return src && src.source !== 'none'
+        ? sceneVfxInstances(src).filter((i) => i.effect === id)
+        : [];
+    },
     sample: (req) => sampleLane(sampler, req),
     bindings: () => vfxBindingsOf(midiTargets(), timelines()),
     log: (level, msg) => (level === 'warn' ? console.warn(msg) : console.info(msg)),

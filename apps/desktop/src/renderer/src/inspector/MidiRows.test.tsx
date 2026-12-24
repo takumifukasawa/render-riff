@@ -11,10 +11,13 @@ import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const events: Record<string, unknown> = {};
-const request = () => Promise.resolve({ params: [] });
+let declared: object[] = [];
+const request = () => Promise.resolve({ params: declared });
+const heard: Record<string, () => void> = {};
+const on = (type: string, cb: () => void) => ((heard[type] = cb), () => void delete heard[type]);
 vi.mock('../host/engine-client', () => ({
   useEngineEvent: (type: string) => events[type] ?? null,
-  getEngineClient: () => ({ send: () => {}, request }),
+  getEngineClient: () => ({ send: () => {}, request, on }),
   subscribeLatest: () => () => {},
   getLatest: () => null,
 }));
@@ -142,6 +145,20 @@ describe('VM1: the param of a slot is picked in its row', () => {
     state({ 0: 'vfx.e-dust.throttle' });
     expect(byId('midi-target-0')!.dataset['missing']).toBeUndefined();
     expect(changes).toEqual([]);
+  });
+
+  it('S1: a param that lost its range says so, and stops saying it when the range is back', async () => {
+    const param = { id: 'vfx.e-dust.g.value', type: 'float', range: null, tuple: 0, value: 1 };
+    declared = [param];
+    state({ 0: param.id });
+    await act(async () => root.render(<MidiSlotControl slot={0} />));
+    expect(targetText()).toBe('No MIDI: Dust g.value');
+    expect(byId('midi-target-0')!.dataset['missing']).toBe('true');
+    declared = [{ ...param, range: { min: 0, max: 1 }, midi: true }];
+    await act(async () => heard['vfx.changed']!());
+    expect(targetText()).toBe('Dust g.value');
+    expect(byId('midi-target-0')!.dataset['missing']).toBeUndefined();
+    declared = [];
   });
 
   it('a malformed slot shows its default and the reason; a failed save says why', async () => {

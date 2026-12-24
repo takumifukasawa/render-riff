@@ -11,6 +11,7 @@
  */
 import type { LaneConfigEntry } from '@render-riff/features';
 import type { ParamDecl } from '@render-riff/params';
+import { blockName } from './custom-module';
 import { isHostParam } from './effects/free-particles';
 import { laneParamSchema, THROTTLE_PARAM } from './lane-params';
 import { effectModules, type ParamLiteral, type ResolvedEffect } from './schema';
@@ -86,7 +87,7 @@ function notLiveReason(effect: ResolvedEffect, id: string): string {
   const m = effectModules(effect).find((x) => x.id === module);
   if (!m) return `effect ${effect.def.id} has no module "${module}"`;
   const p = m.block.params.find((x) => x.name === name);
-  if (!p) return `${m.block.id} has no param "${name}"`;
+  if (!p) return `${blockName(m.block)} has no param "${name}"`;
   if (isHostParam(m, name)) return 'the param is written by the host every frame';
   return p.codegen
     ? 'the param is compiled into the shader (change it in the effect file)'

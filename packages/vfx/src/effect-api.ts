@@ -6,7 +6,7 @@
  * catalogue of modules, attributes, params and the stack constraints.
  */
 import { FREE_PARTICLES_LANE_ID } from '@render-riff/features';
-import type { ColorChannel } from '@render-riff/params';
+import { isMidiBindable, type ColorChannel, type ParamDecl } from '@render-riff/params';
 import {
   BLOCKS,
   PARTICLE_MEMBERS,
@@ -27,6 +27,7 @@ import {
   effectFileName,
   parseEffectFile,
 } from './effect-file';
+import { filterLaneOverrides, type LaneOverrides } from './lane-overrides';
 import { laneParamSchema, laneParamsId } from './lane-params';
 import { PARAM_BINDS } from './param-expr';
 import {
@@ -36,6 +37,7 @@ import {
   VFX_SCHEMA_VERSION,
   resolveEffect,
   type EffectDef,
+  type ResolvedEffect,
 } from './schema';
 
 /** The text of an effect file (2-space JSON + newline, as the built-in files). */
@@ -90,8 +92,11 @@ export function effectParamIds(def: EffectDef, modules: CustomModules = new Map(
   return laneParamSchema(resolveEffect(def, modules), def.id).params.map((p) => p.id);
 }
 
-/** A timeline / MIDI binding of a param id (`vfx.<lane>.<module>.<param>`). */
-export type VfxBinding = { source: string; id: string };
+/**
+ * A timeline / MIDI binding of a param id (`vfx.<lane>.<module>.<param>`). `midi`: a MIDI slot,
+ * which only moves a MIDI-bindable param (a timeline track writes any).
+ */
+export type VfxBinding = { source: string; id: string; midi?: true };
 
 /**
  * The bindings that name a param of lane `lanes[i]` that effect `def` does not have (a module
@@ -136,6 +141,54 @@ export function danglingVfxBindings(
     }
   }
   return out;
+}
+
+/** An entity that runs the effect, with the values its scene component saves. */
+export type VfxEffectEntity = LaneOverrides & { id: string };
+
+/**
+ * The MIDI slots an edit disconnects from a param that stays: `after` has it, but MIDI can no longer
+ * drive it (a `Value` whose `range` was removed). `before`: null = not known, every such slot counts.
+ */
+export function midiLostByEdit(
+  lanes: readonly string[],
+  before: ResolvedEffect | null,
+  after: ResolvedEffect,
+  bindings: readonly VfxBinding[],
+): string[] {
+  const out: string[] = [];
+  const was = before && laneParamSchema(before);
+  const is = laneParamSchema(after);
+  const deaf = (d: ParamDecl | undefined): boolean => d !== undefined && !isMidiBindable(d);
+  for (const lane of lanes) {
+    const prefix = `${laneParamsId(lane)}.`;
+    for (const b of bindings) {
+      if (!b.midi || !b.id.startsWith(prefix)) continue;
+      const rel = b.id.slice(prefix.length);
+      if (!deaf(is.get(rel)) || deaf(was?.get(rel))) continue;
+      out.push(
+        `${b.source}: ${b.id} has no range now, so MIDI cannot drive it; the slot does nothing until "${rel.split('.')[0]}" has a range again ("range": [min, max]) or the slot is put on another param`,
+      );
+    }
+  }
+  return out;
+}
+
+/** The saved overrides of `entities` that fit `before` (null: not known) and not `after`. */
+export function overridesLostByEdit(
+  entities: readonly VfxEffectEntity[],
+  before: ResolvedEffect | null,
+  after: ResolvedEffect,
+): string[] {
+  return entities.flatMap((e) => {
+    const had = before && filterLaneOverrides(before, e).applied;
+    return filterLaneOverrides(after, e)
+      .dropped.filter((d) => !had || had.has(d.id))
+      .map(
+        (d) =>
+          `entity ${e.id}: its own value ${d.id} = ${JSON.stringify(d.value)} is ignored now: ${d.reason}; the entity uses the effect's value`,
+      );
+  });
 }
 
 export type VfxParamInfo = {

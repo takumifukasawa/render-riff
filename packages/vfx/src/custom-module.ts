@@ -94,6 +94,9 @@ export interface CustomCall {
 export const isCustomModuleRef = (module: unknown): module is string =>
   typeof module === 'string' && module.endsWith('.glsl');
 
+/** What a module is called in a message: a module file by its file (`block.id` is `vm_<entry id>`). */
+export const blockName = (b: BlockDef): string => b.custom?.path ?? b.id;
+
 const STACKS = ['emitter', 'initialize', 'update', 'render'] as const;
 
 /** Every custom module entry of an effect file (`{id, path}`), for the app to read and compile. */

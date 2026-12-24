@@ -23,7 +23,15 @@ void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime,
     ${body}
 }
 `;
+const READER = `/* rr-module
+{ "reads": ["local.wind"], "writes": ["particle.velocity"] }
+*/
+void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime, vec3 wind) {
+    particle.velocity.xyz += wind * deltaTime;
+}
+`;
 const FILES: Record<string, string> = {
+  'reader.glsl': READER,
   'wind.glsl': writes('wind', 'vec3', 'wind = vec3(1.0, 2.0, 3.0);'),
   'gain.glsl': writes('gain', 'float', 'gain = 7.0;'),
   'broken.glsl': writes('wind', 'vec3', 'wind = nope;'),
@@ -228,6 +236,21 @@ describe('Value and local.* in params', () => {
     expect(
       await errors(effect([file('w', 'gone.glsl'), drag({ expr: 'local.wind.x' })])),
     ).toHaveLength(1);
+  });
+
+  it('S3: nor is it reported again by a module file that reads its local', async () => {
+    const r = file('r', 'reader.glsl');
+    const e = await errors(effect([file('w', 'broken.glsl'), r]));
+    expect(e, e.join('\n')).toHaveLength(1);
+    expect(e[0]).toMatch(/^update\.w: broken\.glsl:\d+: /);
+    expect(await errors(effect([file('w', 'wind.glsl'), r]))).toEqual([]);
+    // really missing: said with the file's name
+    expect(await errors(effect([r]))).toEqual([
+      'update.r: reader.glsl reads local.wind, but no earlier update module writes it',
+    ]);
+    expect(await errors(effect([value('wind', 1), r]))).toEqual([
+      'update.r: local.wind is float (written by update.wind), reader.glsl reads vec3',
+    ]);
   });
 
   it('a disabled module that reads a local is not compiled, checked or emitted', async () => {
