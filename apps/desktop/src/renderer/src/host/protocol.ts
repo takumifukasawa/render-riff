@@ -43,6 +43,16 @@ import type {
   VfxSampleResult,
   VfxStepApiResult,
 } from '../../../shared/api/methods-vfx';
+import type {
+  DocApplyResult,
+  DocCheckResult,
+  DocStepResult,
+} from '../../../shared/api/doc-schemas';
+import type {
+  MaterialCreateResult,
+  MaterialGetResult,
+  MaterialListResult,
+} from '../../../shared/api/methods-material';
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import type { EngineStatus } from '../engine/status';
 import type { ApplySample } from '../live/apply-metrics';
@@ -132,6 +142,49 @@ export type VfxCallRequest = {
  */
 export type VfxCallReply<M extends VfxCallMethod = VfxCallMethod> =
   { ok: true; result: VfxCallMethods[M]['result'] } | { ok: false; error: ApiErrorBody };
+
+/**
+ * M3b: the project documents the editor edits over the engine port (`doc.call`): API prefix ->
+ * its methods, with the same params and results as the external API (`<api>.<method>`; the output
+ * answers both with the same functions, `api/output/doc-call.ts`).
+ */
+export type DocCallApis = {
+  material: {
+    list: { params: Record<string, never>; result: MaterialListResult };
+    get: { params: { name: string }; result: MaterialGetResult };
+    create: {
+      params: {
+        name: string;
+        shader?: string;
+        glsl?: string;
+        values?: Record<string, unknown>;
+      };
+      result: MaterialCreateResult;
+    };
+    apply: { params: { name: string; ops: DocOp[]; label?: string }; result: DocApplyResult };
+    undo: { params: { name: string }; result: DocStepResult };
+    redo: { params: { name: string }; result: DocStepResult };
+    check: { params: { name: string; ops?: DocOp[]; glsl?: string }; result: DocCheckResult };
+  };
+};
+export type DocApi = keyof DocCallApis;
+export type DocCallMethod<A extends DocApi = DocApi> = { [K in A]: keyof DocCallApis[K] }[A];
+type DocCallTypes = {
+  [A in DocApi]: {
+    [M in keyof DocCallApis[A]]: DocCallApis[A][M] extends { params: infer P; result: infer R }
+      ? { req: { api: A; method: M; params: P }; result: R }
+      : never;
+  };
+};
+export type DocCallRequest = {
+  [A in DocApi]: DocCallTypes[A][keyof DocCallTypes[A]]['req'];
+}[DocApi];
+/** The method's result, or its API error as data (see `VfxCallReply`). */
+export type DocCallReply<R = DocCallResult> =
+  { ok: true; result: R } | { ok: false; error: ApiErrorBody };
+export type DocCallResult = {
+  [A in DocApi]: DocCallTypes[A][keyof DocCallTypes[A]]['result'];
+}[DocApi];
 
 export type EngineCommand =
   /** Set a registry param (`<namespace>.<id>`), e.g. the HUD's lane Throttle / on-off. */
@@ -391,6 +444,8 @@ export interface EngineRequests {
    * the output's effect documents, answered by the same functions as the external API.
    */
   'vfx.call': { req: VfxCallRequest; res: VfxCallReply };
+  /** M3b: one method of a document API (`material.*`), see `DocCallApis`. */
+  'doc.call': { req: DocCallRequest; res: DocCallReply };
   /**
    * G3-7 (plan g3-vfx-stack-ui "エンティティごとの値とエフェクトファイル", Q-G33 (a)): the live
    * values of effect `name`'s params on every lane (entity) running it now. The editor asks at
@@ -885,6 +940,12 @@ export type EngineEvent =
    * documents' change counter.
    */
   | { type: 'vfx.changed'; name: string; rev: number }
+  /**
+   * M3b: document `name` of `api` changed: an apply / undo / redo / create that finished (so
+   * `<api>.get` has its `build`), its file changed, created, deleted or renamed (the old and the new
+   * name) outside the app, or the GLSL file it names. Read it again. `rev` = the change counter of the api.
+   */
+  | { type: 'doc.changed'; api: DocApi; name: string; rev: number }
   /** The capture debug view is shown in the output window. */
   | { type: 'captureDebug.open'; open: boolean }
   /** SC01: the output's scene mirror lost the sequence (`seq` = its last batch): send a snapshot. */
