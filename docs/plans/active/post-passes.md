@@ -1,6 +1,6 @@
 # G5 ユーザーのポストパス（`post/*.post.json`）
 
-状態: 設計確定（2026-12-24、下書き → レビュー → ユーザーの回答）。P1、P1b、P2、P3a は済み、P3 を実装中。関連: 決定 [0046](../../decisions/0046-user-post-passes.md)、[0043](../../decisions/0043-f4-effect-stacks.md) #1 / #9 / #12 / #14、[f4-node-graph.md](f4-node-graph.md) の P8 と G5 の行。
+状態: 設計確定（2026-12-24、下書き → レビュー → ユーザーの回答）。P1、P1b、P2、P3a、P3 は済み、P4 を実装中。関連: 決定 [0046](../../decisions/0046-user-post-passes.md)、[0043](../../decisions/0043-f4-effect-stacks.md) #1 / #9 / #12 / #14、[f4-node-graph.md](f4-node-graph.md) の P8 と G5 の行。
 
 目的: プロジェクトの `post/` に GLSL と JSON を置くだけで、自作のポストパスを決まった 3 か所に足せるようにする。値は MIDI、timeline、API から動かす。
 
@@ -195,3 +195,10 @@ P6（移行）はほかのタスクから独立しているので、後で決め
   - 1 フォルダで追うのは 34 ではなく 256 ファイルまでにした。34 で切ると、上限を超えたファイルを診断で名指しできないため。
   - アプリ自身の保存は、新しいファイルも含めて通知しない。P4 の `post.create` / `post.apply` は、書いた後に出力へ自分で伝える。
 - 2026-12-24: P3 を始めた。P7（書き出しと player）は、マテリアルの書き出し（M2e）の後に始める。
+- 2026-12-24: P3 を取り込んだ（`0702df06`、検査 pass=21 fail=0 skipped=4、`e2e/post-passes.spec.ts` は実際の WebGPU で通過）。`post/` に JSON と GLSL を置くと動く。Code タブにも「Post · <名前>」で出る。
+  - §4 の未確認だった点: live の値はシーンの切り替えと再スタートでファイルの値へ戻る。直前の状態は残らない。
+  - ファイルが消えた id: MIDI は警告を 1 回出して無視し、ファイルが戻ると次に動かしたときから効く。timeline も警告を 1 回出し、戻ると再び効く。
+  - `enabled` と `mix` も MIDI に割り当てられる。MIDI が届くのは `bloom.*` と同じく Stage 3 の view が開いている間だけ。
+  - GPU 時間（1080p、frame span、4 回の中央値、load average 11〜17）: 単純なパスが 1 つ約 0.07 ms、`prev` を読むパスが約 0.19 ms。8 パスと 4 パスの差から求めた値で、1 パスだけの差は計測の揺れ（約 0.4 ms）に埋もれる。
+  - Stage 3 の後ろで描かれ続ける Stage 1 の view は、view 全体で 1〜2 ms かかる（ポストだけの値ではない）。今は止めていない。止めるかは未決定。
+- 2026-12-24: P4 を始めた。P7 は M2e の後。P7 で要るもの: `compile-record.ts` の `functionFileOf` と `passUserFunctions` が `post.<名前>` を知らないので、書き出し前の「未適用」の検査がこのシェーダーを見ていない。
