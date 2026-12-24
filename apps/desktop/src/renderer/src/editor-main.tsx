@@ -12,7 +12,8 @@ import { bootTimelinePreview } from './timeline/preview-boot';
 import { bootRecord } from './timeline/record-boot';
 import { bootSelectionLink } from './selection/selection-link-boot';
 import { bootSceneTab } from './scene-view/scene-tab-boot';
-import { bootPlay, onPlayLink, preparePlayStore } from './play/play-boot';
+import { bootPlay, getPlayController, onPlayLink, preparePlayStore } from './play/play-boot';
+import { runPlayController } from './play/play-controller';
 import { pageMaterialEdit } from './material-editor/page';
 import { bootGameTab } from './game-view/game-tab-boot';
 import { startEditorDocumentCommands } from './editor-commands';
@@ -25,6 +26,8 @@ void bootEditorScene({
   // RV02: linked after the Play handshake (an adopted Play's override is the first snapshot)
   onLink: onPlayLink,
   prepare: preparePlayStore,
+  // SV1: a Reload of the scene file while Play runs
+  stopPlay: () => void runPlayController(getPlayController(), 'stop'),
 });
 // TB2 (decision 0029 §2): the editor owns the timeline documents (undo per file, autosave)
 bootTimelineDocs();

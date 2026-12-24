@@ -54,3 +54,27 @@ describe('installQuitHold (MD1)', () => {
     expect(r.s.passed).toBe(1);
   });
 });
+
+describe('a hold after the windows closed (SV1)', () => {
+  it('waits only when there is something to wait for, also while another hold ends first', async () => {
+    const r = rig();
+    let saving = false;
+    let end!: () => void;
+    const idle = vi.fn(() => Promise.resolve());
+    installQuitHold(r.app, idle, { event: 'will-quit', when: () => false, timeoutMs: 1000 });
+    installQuitHold(r.app, () => new Promise<void>((res) => (end = res)), {
+      event: 'will-quit',
+      when: () => saving,
+      timeoutMs: 1000,
+    });
+    installQuitHold(r.app, () => Promise.resolve(), { event: 'will-quit', timeoutMs: 1000 });
+    saving = true;
+    r.app.quit();
+    await vi.advanceTimersByTimeAsync(10); // the third one quits again
+    expect(r.s.passed).toBe(0);
+    end();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.s.passed).toBe(1);
+    expect(idle).not.toHaveBeenCalled();
+  });
+});

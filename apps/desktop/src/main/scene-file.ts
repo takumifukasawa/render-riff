@@ -55,6 +55,8 @@ export async function readSceneFile(
   log: (msg: string) => void = (m) => console.log(m),
   /** P401: what migrating an older file needs (the last-good post values). */
   migration: () => Promise<SceneMigrationInput> = () => Promise.resolve({}),
+  /** SV1: the text the file holds, once it was read (or created). */
+  seen: (text: string) => void = () => {},
 ): Promise<SceneLoadResult> {
   /** `readable`: the content was read and is bad (a `.bad` copy is made); else it was not read. */
   const fallback = async (problem: string, readable: boolean): Promise<SceneLoadResult> => {
@@ -85,10 +87,11 @@ export async function readSceneFile(
     if (size > MAX_SCENE_FILE_BYTES)
       return await fallback(`is too large (${size} bytes, limit ${MAX_SCENE_FILE_BYTES})`, true);
     text = await readFile(path, 'utf8');
+    seen(text);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
       const scene = defaultScene();
-      await writeSceneFile(path, scene);
+      seen(await writeSceneFile(path, scene));
       return { name, scene, origin: 'created' };
     }
     return fallback(`could not be read (${String(e)})`, false);
@@ -112,10 +115,22 @@ export async function readSceneFile(
 
 let tmpSeq = 0;
 
-export async function writeSceneFile(path: string, scene: Scene): Promise<void> {
+/** The text of a scene's file; throws when it would be too large to be read again. */
+export function sceneFileText(scene: Scene): string {
   const text = serializeSceneFile(scene);
   if (Buffer.byteLength(text, 'utf8') > MAX_SCENE_FILE_BYTES)
     throw new Error(`scene too large to save (limit ${MAX_SCENE_FILE_BYTES} bytes)`);
+  return text;
+}
+
+/** Resolves to the text written. */
+export async function writeSceneFile(path: string, scene: Scene): Promise<string> {
+  const text = sceneFileText(scene);
+  await writeSceneText(path, text);
+  return text;
+}
+
+export async function writeSceneText(path: string, text: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   const tmp = `${path}.${process.pid}.${++tmpSeq}.tmp`;
   try {

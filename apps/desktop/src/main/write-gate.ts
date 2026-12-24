@@ -10,6 +10,8 @@
  *   it deletes: the OS trash can take longer.
  * - A save that waited follows the rename: it gets the path its file has now and `renamed`, for the
  *   references in its text (rename-queued.ts). One whose file went to the trash is refused.
+ * - SV1: so does a save that comes up to `LATE_SAVE_MS` after the rename under the old name, while no
+ *   file has that name: its window had not handled the rename's answer yet.
  *
  * Lock order: the open-scene queue (project-files-open-scene.ts), then this gate, then a file's own
  * queue / the project.json lock. Nothing under the gate may take the open-scene queue or save.
@@ -33,16 +35,26 @@ export type WriteGate = {
   waiting: (() => void)[];
   /** What the operations of this run did, oldest first (one entry a rename / deleted item). */
   readonly changes: ProjectChange[];
+  /** When the operation of each of `changes` ended (its window heard of it then). */
+  readonly endedAt: number[];
+  /** Whether a project-relative path is on disk now. */
+  readonly exists: (path: string) => boolean;
   /** The operations, one after the other. */
   chain: Promise<unknown>;
 };
 
-export const createWriteGate = (): WriteGate => ({
+/** How long after a rename a save under the old name is taken for a late one. */
+export const LATE_SAVE_MS = 5000;
+
+/** Without `exists` every name counts as taken: a late save keeps its path. */
+export const createWriteGate = (exists: (path: string) => boolean = () => true): WriteGate => ({
   running: new Set(),
   hold: null,
   holdMark: 0,
   waiting: [],
   changes: [],
+  endedAt: [],
+  exists,
   chain: Promise.resolve(),
 });
 
@@ -78,6 +90,20 @@ function targetAfter(path: string, changes: readonly ProjectChange[]): WriteTarg
   return target;
 }
 
+/** Where the changes a save to `path` does not know of begin. */
+function unknownSince(gate: WriteGate, path: string): number {
+  const mark = changeMark(gate);
+  const after = Date.now() - LATE_SAVE_MS;
+  const i = gate.changes.findIndex(
+    (c, n) =>
+      n < mark &&
+      (gate.endedAt[n] ?? 0) >= after &&
+      c.kind === 'renamed' &&
+      renamedPath(path, c.item) !== null,
+  );
+  return i < 0 || gate.exists(path) ? mark : i;
+}
+
 /**
  * Run a save of the project-relative `path`: at once (`start` is called before this returns), or
  * after the operation that holds the path. `follow: false` is for a save that only ever makes a new
@@ -89,7 +115,7 @@ export function runWrite<T>(
   start: (target: WriteTarget) => Promise<T>,
   follow = true,
 ): Promise<T> {
-  const since = changeMark(gate);
+  const since = follow ? unknownSince(gate, path) : changeMark(gate);
   return new Promise<T>((resolve, reject) => {
     const go = () => {
       try {
@@ -128,6 +154,7 @@ export function holdWrites<T>(
       return await operation((c) => gate.changes.push(c));
     } finally {
       gate.hold = null;
+      while (gate.endedAt.length < gate.changes.length) gate.endedAt.push(Date.now());
       for (const go of gate.waiting.splice(0)) go();
     }
   });

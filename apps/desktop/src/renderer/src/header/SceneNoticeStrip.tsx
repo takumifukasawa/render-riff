@@ -17,6 +17,22 @@ import {
 export function SceneNoticeStrip({ notices = getSceneNotices() }: { notices?: SceneNotices }) {
   const notice = useSceneNotice(notices);
   if (!notice) return null;
+  if (notice.kind === 'choose')
+    return (
+      <Notice
+        slot="scene-notice"
+        kind={notice.kind}
+        tone="ask"
+        label="Scene file"
+        message={notice.message}
+        focusKey={notice}
+        actions={notice.choices.map((c) => ({
+          label: c.label,
+          testId: `scene-notice-${c.value}`,
+          onClick: () => notice.answer(c.value),
+        }))}
+      />
+    );
   const ask = notice.kind === 'ask' ? notice : null;
   return (
     <Notice

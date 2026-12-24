@@ -220,6 +220,7 @@
         "scene-doc.spec.ts",
         "scene-render.spec.ts",
         "scene-open.spec.ts",
+        "scene-outside-change.spec.ts",
         "scene-refused.spec.ts",
         "actors.spec.ts",
         "cameras.spec.ts",

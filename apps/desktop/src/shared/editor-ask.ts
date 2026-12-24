@@ -6,6 +6,8 @@
 export const EDITOR_ASKS = [
   /** Send the pending UI layout save now (main asks before it quits). */
   'layout.flush',
+  /** SV1: save the scene's pending edits now (main asks before it quits). */
+  'scene.flush',
   /** The output's shader table now (a menu export, right before main writes). */
   'export.shadersNow',
 ] as const;

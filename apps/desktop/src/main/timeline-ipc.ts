@@ -14,6 +14,7 @@ import type {
 } from '../shared/timeline-files';
 import { guardedHandle } from './ipc-guard';
 import { projectPath } from './project-root';
+import { installQuitHold } from './quit-hold';
 import {
   cacheChanged,
   createTimelineFile,
@@ -72,7 +73,6 @@ export function registerTimelineIpc(
   let watchingFolder = false;
   let disposed = false;
   const writes = new Set<Promise<unknown>>();
-  let quitHeld = false;
 
   /** Scans are serialized; the snapshot is pushed only when something changed (or `force`). */
   const refresh = (force = false): Promise<TimelineSnapshot> => {
@@ -228,21 +228,15 @@ export function registerTimelineIpc(
     },
     ['editor'],
   );
-  app.on('will-quit', (e) => {
-    if (writes.size > 0 && !quitHeld) {
-      quitHeld = true;
-      e.preventDefault();
-      let timer: NodeJS.Timeout | undefined;
-      const timeout = new Promise<void>((r) => (timer = setTimeout(r, QUIT_WAIT_MS)));
-      void Promise.race([Promise.allSettled([...writes]), timeout]).then(() => {
-        clearTimeout(timer);
-        app.quit();
-      });
-      return;
-    }
-    disposed = true;
-    clearTimeout(timer);
-    watcher?.close();
+  installQuitHold(app, () => Promise.allSettled([...writes]), {
+    event: 'will-quit',
+    when: () => writes.size > 0,
+    timeoutMs: QUIT_WAIT_MS,
+    onPass: () => {
+      disposed = true;
+      clearTimeout(timer);
+      watcher?.close();
+    },
   });
 
   return {

@@ -30,15 +30,21 @@ async function boot(open: { name: string; problem?: string }, files: Record<stri
   const autosave = await import('./scene-autosave');
   const consoleLog = await import('../console/console-log');
   const saves: { name: string; scene: Scene }[] = [];
+  let flush: () => unknown = () => {};
   const api: SceneApi = {
     load: async (name) => ({ name, scene: files[name] ?? scene(), origin: 'file' }),
     save: async (name, s) => {
       saves.push({ name, scene: s });
+      return {};
     },
     list: async () => Object.keys(files),
     openName: async () => open,
     remember: async () => {},
     create: async () => {},
+    onFlush: (f) => {
+      flush = f;
+      return () => {};
+    },
   };
   const sent: EngineCommand[] = [];
   const client = {
@@ -49,7 +55,7 @@ async function boot(open: { name: string; problem?: string }, files: Record<stri
     on: () => () => {},
   } as unknown as EngineClient;
   const rt = await mod.bootEditorScene({ api, client, onLink: (cb) => cb(true) });
-  return { mod, store, autosave, consoleLog, rt: rt!, saves, sent, api };
+  return { mod, store, autosave, consoleLog, rt: rt!, saves, sent, api, flush };
 }
 
 describe('scene boot + open (PB03)', () => {
@@ -156,9 +162,9 @@ describe('scene boot + open (PB03)', () => {
     const b = await boot({ name: 'main' }, { main: scene('m'), two: scene('t') });
     const releases: (() => void)[] = [];
     b.api.save = (name, s) =>
-      new Promise<void>((r) => {
+      new Promise((r) => {
         b.saves.push({ name, scene: s });
-        releases.push(r);
+        releases.push(() => r({}));
       });
     b.store.applyEditorScene(b.rt.store, [{ op: 'add', entities: scene('a').entities }]);
     const { open, d, asked } = await flowDeps(b, {});
@@ -196,5 +202,27 @@ describe('scene boot + open (PB03)', () => {
     await vi.waitFor(() => expect(b.rt.store.name).toBe('two'));
     await new Promise((r) => setTimeout(r, 0));
     expect(savedIds(b.saves, 'main')).not.toContain('half');
+  });
+
+  it('SV1 M4: a failed save is an error in the Console, with the time of the retry', async () => {
+    const b = await boot({ name: 'main' }, { main: scene('m') });
+    b.api.save = async () => {
+      throw new Error("Error invoking remote method 'scene:save': Error: disk full");
+    };
+    b.store.applyEditorScene(b.rt.store, [{ op: 'add', entities: scene('a').entities }]);
+    expect(await b.mod.flushEditorScene()).toBe(false);
+    expect(b.consoleLog.getConsoleLog().lines.at(-1)).toMatchObject({
+      level: 'error',
+      message: 'Could not save scenes/main.scene.json: disk full; retrying in 1 s',
+    });
+    b.autosave.disposeSceneAutosave(b.rt.autosave!);
+  });
+
+  it('SV1 M3: main can ask for the edit that is still in the debounce', async () => {
+    const b = await boot({ name: 'main' }, { main: scene('m') });
+    b.store.applyEditorScene(b.rt.store, [{ op: 'add', entities: scene('a').entities }]);
+    expect(b.saves).toEqual([]);
+    await b.flush();
+    expect(savedIds(b.saves, 'main')).toContain('a');
   });
 });
