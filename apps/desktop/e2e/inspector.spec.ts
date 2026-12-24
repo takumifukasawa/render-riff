@@ -26,7 +26,6 @@ const section = (p: Page, id: string) => p.getByTestId(`inspector-section-${id}`
 
 const GLOBAL_SECTIONS = [
   'post-volume', // P401: Post / Grade are the Post Process Volume's (a scene actor; p401.spec.ts)
-  'fullpass',
   'render',
   'output',
   'modules', // SC04: the read-only module list
@@ -39,18 +38,11 @@ const RESERVED: string[] = [];
 
 /** The old Controls panel's controls, by their place now (inspector test ids). */
 const INSPECTOR_CONTROLS = [
-  // Post / Grade (P401): the Post Process Volume's section (its controls: p401.spec.ts); the
+  // Post / Grade / Full pass (P401, FP1): the Post Process Volume's section (its controls: p401.spec.ts,
+  // post.spec.ts); the
   // global section names the winning volume and selects it
   'inspector-post-volume-name',
   'inspector-post-volume-select',
-  // Full pass (was GradeControl; the x1 / x0.5 / x0.25 buttons are the declared scale slider)
-  'param-fullpass-enabled',
-  'param-fullpass-mode-scene',
-  'param-fullpass-mode-post',
-  'param-fullpass-blend-replace',
-  'param-fullpass-blend-add',
-  'param-fullpass-scale',
-  ...Array.from({ length: 8 }, (_, i) => `param-fullpass-p${i}`),
   // Render (was RenderResolutionControl + MonitorControl)
   ...['720p', '1080p', '4k', 'native'].map((p) => `render-resolution-${p}`),
   'monitor-game',
@@ -252,36 +244,36 @@ test("a section's open state is remembered and survives F5 (layout switch)", asy
   await toLayout(editor, 'show');
   await toLayout(editor, 'production'); // U06: the Inspector is in Production
   await openSettings(editor);
-  const post = section(editor, 'fullpass');
-  const toggle = editor.getByTestId('inspector-toggle-fullpass');
+  const shadow = section(editor, 'shadow');
+  const toggle = editor.getByTestId('inspector-toggle-shadow');
   const stored = () =>
     editor.evaluate(() => JSON.parse(localStorage.getItem('rr.inspector') ?? 'null') as unknown);
-  await expect(post).toHaveAttribute('data-open', 'true');
+  await expect(shadow).toHaveAttribute('data-open', 'true');
   try {
     await toggle.click();
-    await expect(post).toHaveAttribute('data-open', 'false');
+    await expect(shadow).toHaveAttribute('data-open', 'false');
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await expect(editor.getByTestId('param-fullpass-enabled')).toHaveCount(0);
-    await expect.poll(stored).toEqual({ version: 1, closed: ['fullpass'] });
+    await expect(editor.getByTestId('param-shadow-enabled')).toHaveCount(0);
+    await expect.poll(stored).toEqual({ version: 1, closed: ['shadow'] });
 
     // through Show (the inspector is kept alive, not shown) and back
     await toLayout(editor, 'show');
     await expect(inspector(editor)).toBeHidden();
     await toLayout(editor, 'production');
     await openSettings(editor);
-    await expect(post).toHaveAttribute('data-open', 'false');
-    await expect(editor.getByTestId('param-fullpass-enabled')).toHaveCount(0);
+    await expect(shadow).toHaveAttribute('data-open', 'false');
+    await expect(editor.getByTestId('param-shadow-enabled')).toHaveCount(0);
     await expect(section(editor, 'output')).toHaveAttribute('data-open', 'true');
 
     // a search shows the matching rows of a closed section without changing the remembered state
-    await editor.getByTestId('settings-search').fill('full pass');
-    await expect(editor.getByTestId('param-fullpass-enabled')).toBeVisible();
+    await editor.getByTestId('settings-search').fill('shadow');
+    await expect(editor.getByTestId('param-shadow-enabled')).toBeVisible();
     await editor.getByTestId('settings-search').fill('');
-    await expect(post).toHaveAttribute('data-open', 'false');
+    await expect(shadow).toHaveAttribute('data-open', 'false');
   } finally {
-    if ((await post.getAttribute('data-open')) === 'false') await toggle.click();
+    if ((await shadow.getAttribute('data-open')) === 'false') await toggle.click();
   }
-  await expect(post).toHaveAttribute('data-open', 'true');
+  await expect(shadow).toHaveAttribute('data-open', 'true');
   await expect.poll(stored).toEqual({ version: 1, closed: [] });
   await openInspector(editor);
   await toLayout(editor, 'show');

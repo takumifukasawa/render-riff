@@ -310,7 +310,7 @@ export const SCREENS: Screen[] = [
   {
     id: 'details-post',
     title: 'Details: Post Process Volume',
-    note: 'Post / Grade rows with sliders and the LUT field.',
+    note: 'Post / Grade / full pass rows with sliders and the LUT field.',
     size: 'panel',
     render: (f) => <Details id={f.ids.post} />,
   },
@@ -331,7 +331,7 @@ export const SCREENS: Screen[] = [
   {
     id: 'settings',
     title: 'Settings',
-    note: 'Every settings section, folded: Post Process, Full pass, Output, Render, Modules, Editor look, Lighting, Shadow, SDF.',
+    note: 'Every settings section, folded: Post Process, Output, Render, Modules, Editor look, Lighting, Shadow, SDF.',
     size: 'tall',
     render: () => <SettingsFolded />,
   },

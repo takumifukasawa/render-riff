@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defineParams, listParams } from '@render-riff/params';
+import { defineParams } from '@render-riff/params';
 import { createPostParams } from '../host/post-params';
 import {
   filterSections,
@@ -26,7 +26,6 @@ describe('inspector sections', () => {
   it('global sections in the order of decision 0013: T415 Lighting / Shadow replace the reserved Lights 4b, T416 SDF (generated) last', () => {
     expect(ids(settingsSections())).toEqual([
       'post-volume', // P401: Post / Grade are the Post Process Volume's
-      'fullpass',
       'output',
       'render',
       'modules',
@@ -60,16 +59,12 @@ describe('inspector sections', () => {
     ]);
   });
 
-  it('every global param (full pass, stage 3) is a generated row, exactly once, in the section of its declared group', () => {
-    const post = createPostParams();
+  it('every global param (stage 3) is a generated row, exactly once, in the section of its declared group', () => {
     const params = settingsSections()
       .flatMap((s) => s.rows.map((r) => ({ s: s.id, r })))
       .filter((x) => x.r.kind === 'param');
     const declared = [
-      // P401: bloom / tonemap / grade are the Post Process Volume's rows (PostProcessRows.tsx)
-      ...listParams(post.registry)
-        .map((p) => p.id)
-        .filter((id) => id.startsWith('fullpass.')),
+      // P401 / FP1: the post params are the Post Process Volume's rows (PostProcessRows.tsx)
       ...STAGE3_PARAM_SOURCES.flatMap(([ns, s]) => s.params.map((p) => `${ns}.${p.id}`)),
     ];
     expect(params.map((x) => x.r.key).sort()).toEqual(declared.sort());
@@ -136,10 +131,10 @@ describe('inspector search', () => {
   });
 
   it('a section title keeps all its rows', () => {
-    const r = filterSections(all, 'full pass');
-    expect(ids(r)).toContain('fullpass');
-    expect(r.find((s) => s.id === 'fullpass')?.rows).toEqual(
-      all.find((s) => s.id === 'fullpass')?.rows,
+    const r = filterSections(all, 'shadow');
+    expect(ids(r)).toContain('shadow');
+    expect(r.find((s) => s.id === 'shadow')?.rows).toEqual(
+      all.find((s) => s.id === 'shadow')?.rows,
     );
   });
 
@@ -215,7 +210,6 @@ describe('row value helpers', () => {
 describe('S2: every global section is in the Settings panel, except MIDI (its own panel)', () => {
   const EXPECTED = [
     'post-volume',
-    'fullpass',
     'output',
     'render',
     'modules',

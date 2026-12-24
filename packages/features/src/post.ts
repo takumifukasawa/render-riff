@@ -394,7 +394,7 @@ export const FULL_PASS_PARAM_DECLS = defineParams('fullpass', [
   },
   {
     id: 'mode',
-    label: 'placement',
+    label: 'full pass placement',
     group: 'fullpass',
     type: 'enum',
     default: F.mode,
@@ -404,7 +404,7 @@ export const FULL_PASS_PARAM_DECLS = defineParams('fullpass', [
   },
   {
     id: 'blend',
-    label: 'blend',
+    label: 'full pass blend',
     group: 'fullpass',
     type: 'enum',
     default: F.blend,
@@ -413,7 +413,7 @@ export const FULL_PASS_PARAM_DECLS = defineParams('fullpass', [
   },
   {
     id: 'scale',
-    label: 'scale',
+    label: 'full pass scale',
     group: 'fullpass',
     type: 'float',
     default: F.scale,

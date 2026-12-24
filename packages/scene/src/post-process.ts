@@ -2,7 +2,7 @@
  * P401 (decision 0015 addendum Q68): the **Post Process Volume** actor (`postProcess`, core,
  * infinite extent only). Its data holds the Post (bloom, tonemap, exposure) and Grade (recolor,
  * blackout, vignette, chromatic aberration, LUT, user values) settings that were global params
- * before scene version 4. Pure: no params package, no GPU.
+ * before scene version 4, and (FP1) the full fragment pass's (`fullpass.*`). Pure: no params package, no GPU.
  *
  * Data: nested by the param id's dot path (`bloom.intensity` -> `data.bloom.intensity`,
  * `grade.recolor.amount` -> `data.grade.recolor.amount`), plus `enabled` (absent = on) and the LUT
@@ -11,8 +11,8 @@
  * no authored value: the live param is the only value, as before P401). An absent field is the
  * default.
  *
- * **Live vs authored (the param-ref rule)**: the params `bloom.*`, `tonemap.*`, `grade.*` stay
- * the output's live values (MIDI, the command palette's `param.set`, the test hooks move them;
+ * **Live vs authored (the param-ref rule)**: the params `bloom.*`, `tonemap.*`, `grade.*`,
+ * `fullpass.*` stay the output's live values (MIDI, the command palette's `param.set`, the test hooks move them;
  * never an undo step, never written into the scene). The output pushes the winning volume's
  * authored values into those params only when an authored value CHANGES (an inspector edit, undo /
  * redo, a scene load) or the winning volume changes (`stepPostVolumeSync`); a live move then stays
@@ -21,7 +21,7 @@
  *
  * **Which volume**: the first enabled, registered `postProcess` actor in hierarchy order wins
  * (no blending yet, no bounded volumes); none = the neutral post (`NEUTRAL_POST_VALUES`: bloom
- * off, tonemap / grade at their defaults, no LUT).
+ * off, the rest at the defaults, no LUT).
  */
 import { isPlainObject } from './checks';
 import { buildIndex, componentEnabled, traverse } from './hierarchy';
@@ -53,10 +53,20 @@ export type PostFieldDef = {
 
 const f = (id: string, value: number): PostFieldDef => ({ id, kind: 'float', default: value });
 const b = (id: string, value: boolean): PostFieldDef => ({ id, kind: 'bool', default: value });
+const e = (id: string, value: string, options: readonly string[]): PostFieldDef => ({
+  id,
+  kind: 'enum',
+  default: value,
+  options,
+});
 const c = (id: string, value: number[]): PostFieldDef => ({ id, kind: 'color', default: value });
 
 /** Tonemap curves (= render-graph `TONEMAP_MODES`; an app test keeps both lists equal). */
 export const POST_TONEMAP_MODES = ['aces', 'narkowicz', 'neutral', 'none'] as const;
+
+/** The full pass's placement and blend (= features `FULL_PASS_MODES` / `FULL_PASS_BLENDS`; tested equal). */
+export const POST_FULL_PASS_MODES = ['scene', 'post'] as const;
+export const POST_FULL_PASS_BLENDS = ['replace', 'add'] as const;
 
 /**
  * Every authored field in inspector order. Ids, kinds, defaults and enum options equal the host
@@ -70,7 +80,7 @@ export const POST_PROCESS_FIELDS: readonly PostFieldDef[] = [
   f('bloom.spread', 0.7),
   c('bloom.tint', [1, 1, 1]),
   { id: 'bloom.levels', kind: 'int', default: 7 },
-  { id: 'tonemap.mode', kind: 'enum', default: 'aces', options: POST_TONEMAP_MODES },
+  e('tonemap.mode', 'aces', POST_TONEMAP_MODES),
   f('tonemap.exposure', 0),
   b('grade.recolor.enabled', false),
   f('grade.recolor.amount', 1),
@@ -87,6 +97,18 @@ export const POST_PROCESS_FIELDS: readonly PostFieldDef[] = [
   f('grade.user1', 0),
   f('grade.user2', 0),
   f('grade.user3', 0),
+  b('fullpass.enabled', false),
+  e('fullpass.mode', 'scene', POST_FULL_PASS_MODES),
+  e('fullpass.blend', 'replace', POST_FULL_PASS_BLENDS),
+  f('fullpass.scale', 1),
+  f('fullpass.p0', 0),
+  f('fullpass.p1', 0),
+  f('fullpass.p2', 0),
+  f('fullpass.p3', 0),
+  f('fullpass.p4', 0),
+  f('fullpass.p5', 0),
+  f('fullpass.p6', 0),
+  f('fullpass.p7', 0),
   b('aa.fxaa', false),
 ];
 

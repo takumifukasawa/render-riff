@@ -1463,10 +1463,11 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       if (closedVfx)
         for (const id of staleThrottleIds(closedVfx, vfxInstances())) delete ctx.paramState[id];
       // A new runtime starts from its defaults: bring back the saved / last known values.
+      // Not the post params: the host has them, and these are of the last HUD tick (the volume or a
+      // file may have changed since).
+      const hostPost = d.host.post.values();
       for (const [id, v] of Object.entries(ctx.paramState)) {
-        if (id.startsWith('bloom.') || id.startsWith('tonemap.') || RESERVED_PARAM_IDS.has(id))
-          continue;
-        // the host has them; these are of the last HUD tick, a file may have changed since
+        if (Object.hasOwn(hostPost, id) || RESERVED_PARAM_IDS.has(id)) continue;
         if (!isFileParamId(id)) ctx.runtime.setParam(id, v as ParamValue);
       }
       syncMonitors();

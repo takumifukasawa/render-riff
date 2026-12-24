@@ -3,7 +3,7 @@
  * section, and the global "Post Process" shortcut that replaced the global Post / Grade sections.
  *
  * Section rows are generated from the host post param declarations (host/post-params.ts: bloom,
- * tonemap, grade; label, range, description) for the volume's fields (packages/scene
+ * tonemap, grade, the full pass (FP1), anti-aliasing; label, range, description) for the volume's fields (packages/scene
  * post-process.ts), plus Enabled and the LUT file. Every change is a scene edit (one undo step
  * per typed entry / click, one coalesced step per drag-scrub; saved with the scene), never
  * `param.set`. A field that references its param (`{ param }`) shows `param <id>` (the live value
@@ -30,7 +30,13 @@ import {
   type ScenePath,
 } from '@render-riff/scene';
 import { useEngineEvent } from '../host/engine-client';
-import { AA_PARAMS, BLOOM_PARAMS, GRADE_PARAMS, TONEMAP_PARAMS } from '../host/post-params';
+import {
+  AA_PARAMS,
+  BLOOM_PARAMS,
+  FULL_PASS_PARAM_DECLS,
+  GRADE_PARAMS,
+  TONEMAP_PARAMS,
+} from '../host/post-params';
 import { appSceneRegistry } from '../scene/app-registry';
 import { beginFieldDrag, setFieldValue, useFieldDrag } from '../edit/field-edit';
 import { addEntity, setActorEnabled, setEntityValue } from '../scene/scene-edits';
@@ -64,6 +70,7 @@ export const POST_VOLUME_DECLS: readonly { id: string; decl: ParamDecl }[] = [
   ...BLOOM_PARAMS.params.map((decl) => ({ id: `bloom.${decl.id}`, decl })),
   ...TONEMAP_PARAMS.params.map((decl) => ({ id: `tonemap.${decl.id}`, decl })),
   ...GRADE_PARAMS.params.map((decl) => ({ id: `grade.${decl.id}`, decl })),
+  ...FULL_PASS_PARAM_DECLS.params.map((decl) => ({ id: `fullpass.${decl.id}`, decl })),
   ...AA_PARAMS.params.map((decl) => ({ id: `aa.${decl.id}`, decl })),
 ];
 
@@ -75,9 +82,12 @@ const sameValue = (a: unknown, b: unknown): boolean =>
     ? a.length === b.length && a.every((x, i) => x === b[i])
     : a === b;
 
-function digits(d: ParamDecl): number {
+/** Decimals a value is shown with (a step of 0.25 needs two). */
+export function digits(d: ParamDecl): number {
   const { step } = sliderRange(d);
-  return d.type === 'int' ? 0 : step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3;
+  if (d.type === 'int' || step >= 1) return 0;
+  if (step >= 0.1) return Number.isInteger(step * 10) ? 1 : 2;
+  return step >= 0.01 ? 2 : 3;
 }
 
 const clampTo = (d: ParamDecl, v: number): number => {

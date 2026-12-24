@@ -4,7 +4,7 @@
 // `tonemapped` (display-linear), `encoded` (sRGB) and the bloom mips. CPU references:
 // @render-riff/render-graph/standard post-math (also covered by vitest).
 import { expect, test } from './fixtures';
-import { withDeveloper, withLayout, withSettings } from './ui';
+import { openSettings, withDeveloper, withLayout } from './ui';
 import type { Page } from '@playwright/test';
 import { linearToSrgb } from '@render-riff/gpu-pass';
 import { tonemap, TONEMAP_MODES } from '@render-riff/render-graph/standard';
@@ -216,31 +216,50 @@ test('timing: the post chain alone at 1080p and 4K, defaults vs bloom off + tone
   }
 });
 
-// P401: bloom / tonemap / grade are the Post Process Volume's fields (scene edits: p401.spec.ts);
-// the full pass stays a global section of param rows.
-test('HUD: every full pass param is an inspector row (R404; U03: generated from the declarations)', async ({
+// P401 / FP1: every post param is a field of the Post Process Volume (scene edits: p401.spec.ts).
+test('HUD: every full pass param is a row of the Post Process Volume that authors it (R404, FP1)', async ({
   hook,
 }) => {
-  const { editor } = hook;
+  const { editor, page } = hook;
+  const live = (id: string) =>
+    page.evaluate((k) => window.__renderRiffTest!.graph.failure.postValues()[k], id);
   // U06: the Inspector is in Production
-  await withLayout(editor, 'production', () =>
-    withSettings(editor, async () => {
-      // UI02: the kit Slider's typed value field
-      const p7 = editor.getByTestId('param-fullpass-p7-slider');
-      const typeP7 = async (text: string) => {
-        await p7.click();
-        await editor.keyboard.press('ControlOrMeta+a');
-        await editor.keyboard.type(text);
-        await editor.keyboard.press('Enter');
-      };
-      await typeP7('0.8');
-      await expect(p7).toHaveAttribute('aria-valuenow', '0.8');
-      await expect(p7).toHaveAttribute('aria-valuetext', '0.800'); // the step's precision
-      await typeP7('0');
-      await expect(p7).toHaveAttribute('aria-valuenow', '0');
-      await expect(p7).toHaveAttribute('aria-valuetext', '0.000');
-    }),
-  );
+  await withLayout(editor, 'production', async () => {
+    await openSettings(editor);
+    await expect(editor.getByTestId('inspector-section-fullpass')).toHaveCount(0);
+    await editor.getByTestId('inspector-post-volume-select').click();
+    const row = (key: string) => editor.getByTestId(`inspector-post-fullpass-${key}`);
+    for (const key of ['enabled', 'mode-scene', 'mode-post', 'blend-replace', 'blend-add'])
+      await expect(row(key), key).toBeVisible();
+    for (const key of ['scale', ...Array.from({ length: 8 }, (_, i) => `p${i}`)])
+      await expect(row(key), key).toBeVisible();
+    const type = async (key: string, text: string) => {
+      await row(key).click();
+      await editor.keyboard.press('ControlOrMeta+a');
+      await editor.keyboard.type(text);
+      await editor.keyboard.press('Enter');
+    };
+    const steps: [string, () => Promise<void>, () => Promise<void>, unknown, unknown][] = [
+      ['p7', () => type('p7', '0.8'), () => type('p7', '0'), 0.8, 0],
+      ['scale', () => type('scale', '0.25'), () => type('scale', '1'), 0.25, 1],
+      ['mode', () => row('mode-post').click(), () => row('mode-scene').click(), 'post', 'scene'],
+      [
+        'blend',
+        () => row('blend-add').click(),
+        () => row('blend-replace').click(),
+        'add',
+        'replace',
+      ],
+      ['enabled', () => row('enabled').click(), () => row('enabled').click(), true, false],
+    ];
+    for (const [key, there, back, on, off] of steps) {
+      await there();
+      await expect.poll(() => live(`fullpass.${key}`), key).toBe(on);
+      if (key === 'scale') await expect(row('scale')).toHaveAttribute('aria-valuetext', '0.25');
+      await back();
+      await expect.poll(() => live(`fullpass.${key}`), key).toBe(off);
+    }
+  });
 });
 
 test('per-pass GPU timings are measured, not all 0 ms (P02)', async ({ hook }) => {

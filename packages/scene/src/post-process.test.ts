@@ -110,6 +110,53 @@ describe('Post Process Volume type (P401)', () => {
   });
 });
 
+describe('the full fragment pass in the volume (FP1)', () => {
+  const FULL = {
+    'fullpass.enabled': false,
+    'fullpass.mode': 'scene',
+    'fullpass.blend': 'replace',
+    'fullpass.scale': 1,
+    ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`fullpass.p${i}`, 0])),
+  };
+  const fullOf = (values: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(values).filter(([id]) => id.startsWith('fullpass.')));
+
+  it('a volume without the fields (a file of before) and the neutral post have the defaults', () => {
+    const old = vol('v');
+    delete (roleDataOf(old) as Record<string, unknown>)['fullpass'];
+    expect(fullOf(postVolumeValues(old).values)).toEqual(FULL);
+    expect(fullOf(NEUTRAL_POST_VALUES)).toEqual(FULL);
+    expect(fullOf(postVolumeValues(vol('v')).values)).toEqual(FULL);
+    expect(stepPostVolumeSync(createPostVolumeSync(), scene(old), r).set).toEqual([]);
+  });
+
+  it('a file of before is read as it is: no migration, no field added', () => {
+    const old = scene(vol('v'));
+    delete (roleDataOf(old.entities[0]!) as Record<string, unknown>)['fullpass'];
+    const text = JSON.stringify({ kind: 'render-riff.scene', version: 2, scene: old });
+    const p = parseSceneFile(text);
+    expect(p).toMatchObject({ ok: true });
+    if (!p.ok) return;
+    expect(p.migratedFrom).toBeUndefined();
+    expect(p.scene).toEqual(old);
+  });
+
+  it('validates the fields: a literal of the kind, an option, or the own {param}', () => {
+    const problem = (fullpass: object) => {
+      const v = validateScene(scene(vol('v', { fullpass })), r);
+      return v.ok ? null : v.problem;
+    };
+    expect(problem({})).toBeNull();
+    expect(problem({ enabled: true, mode: 'post', blend: 'add', scale: 0.5, p7: 0.25 })).toBeNull();
+    expect(problem({ p0: { param: 'fullpass.p0' } })).toBeNull();
+    expect(problem({ enabled: 1 })).toContain('fullpass.enabled');
+    expect(problem({ mode: 'final' })).toContain('fullpass.mode must be one of scene, post');
+    expect(problem({ blend: 'mix' })).toContain('fullpass.blend must be one of replace, add');
+    expect(problem({ scale: '1' })).toContain('fullpass.scale');
+    expect(problem({ p3: { param: 'fullpass.p4' } })).toContain('fullpass.p3');
+  });
+});
+
 describe('migration v3 -> v4 (P401)', () => {
   it('the v3 default scene migrates exactly to the current default scene', () => {
     const m = migrateScene(defaultSceneV3());
@@ -123,6 +170,8 @@ describe('migration v3 -> v4 (P401)', () => {
         'tonemap.mode': 'neutral',
         'grade.recolor.dark': [0.1, 0.2, 0.3],
         'grade.lut.path': 'looks/warm.cube',
+        'fullpass.mode': 'post',
+        'fullpass.blend': 'aces', // an option of another field: the default
         'bloom.levels': 'many', // ill-typed: the default
         'lighting.ambient': 0.4, // not a post field: ignored
       },
@@ -136,6 +185,8 @@ describe('migration v3 -> v4 (P401)', () => {
     expect(got.values['tonemap.mode']).toBe('neutral');
     expect(got.values['grade.recolor.dark']).toEqual([0.1, 0.2, 0.3]);
     expect(got.values['bloom.levels']).toBe(7);
+    expect(got.values['fullpass.mode']).toBe('post');
+    expect(got.values['fullpass.blend']).toBe('replace');
     expect(got.lutPath).toBe('looks/warm.cube');
     expect(JSON.stringify(v)).not.toContain('lighting');
   });

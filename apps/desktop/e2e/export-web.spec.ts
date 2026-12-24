@@ -57,7 +57,7 @@ import { homedir, tmpdir, userInfo } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium, type Browser, type Page } from '@playwright/test';
-import { rot, testEntity } from '../../../packages/scene/src/test-builders';
+import { rolePathOf, rot, testEntity } from '../../../packages/scene/src/test-builders';
 import { legacyVfxLaneEntity } from '../../../packages/scene/src/vfx-instances';
 import type { SceneGetResult } from '../src/shared/api/methods-document';
 import type { GraphGetResult } from '../src/shared/api/methods-graph';
@@ -1108,43 +1108,12 @@ test('G5P7: post passes have the same colours in Chrome as in the app; an unsave
     };
     await apply('post.grade', GRADE);
     await apply('post.fullpass', FULL_PASS);
-    // the full pass is on in the app now, and in the player from the timeline's first tick
-    const on = { 'fullpass.enabled': true, 'fullpass.mode': 'post' };
-    await page.evaluate((v) => window.__renderRiffTest!.graph.setPost(v as never), on);
-    await client.result('timeline.create', { name: 'full', duration: 60 });
-    await client.result('timeline.apply', {
-      name: 'full',
-      ops: Object.entries(on).map(([param, value]) => ({
-        op: 'insert',
-        path: ['tracks'],
-        value: {
-          id: param.replace('.', '-'),
-          kind: 'param',
-          param,
-          clips: [
-            {
-              id: `${param}-clip`.replace('.', '-'),
-              start: 0,
-              duration: 24_000,
-              curves: [{ keys: [{ tick: 0, value, interpolation: 'constant' }] }],
-            },
-          ],
-        },
-      })),
-    });
-    const data = { timeline: 'full', playOnAwake: true, wrap: 'hold' };
+    // FP1: the full pass is switched on in the volume, so the scene file and the export have it
+    const role = (key: string) => rolePathOf('postProcess', 'fullpass', key);
     await client.result('scene.apply', {
       ops: [
-        {
-          op: 'add',
-          entities: [
-            testEntity({
-              id: 'pl1-director',
-              name: 'Director',
-              components: [{ id: 'dir', type: 'timelineDirector', data }],
-            }),
-          ],
-        },
+        { op: 'set', id: 'post-process', path: role('enabled'), value: true },
+        { op: 'set', id: 'post-process', path: role('mode'), value: 'post' },
       ],
     });
     await expect.poll(async () => near(await appColours(page, at)), { timeout: 60_000 }).toBe(true);
