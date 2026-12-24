@@ -103,8 +103,9 @@ const BLOCKS = {
     types: ['float', 'int', 'bool', 'vec2', 'vec3', 'vec4'],
     values: 'number, true / false, or an array of 2 to 4 numbers, in `values` of the file',
     range: 'min / max are one number for every component of a vector',
-    live: 'post.<name>.<param> (params.set); a vec4 is four floats <param>_x .. _w',
-    midi: 'enabled, mix, and float / int params with both min and max can drive a MIDI slot',
+    live: 'post.<name>.<param> (params.list, timeline tracks); a vec4 is four floats <param>_x .. _w',
+    settable:
+      'params.set and MIDI slots move enabled, mix and the float / int params with both min and max; the others change with post.apply or a timeline track',
     reservedNames: ['mix', 'enabled', 'priority', 'point'],
   },
   limits: {

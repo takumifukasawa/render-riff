@@ -100,10 +100,11 @@ export function fileOpsHost(
 export function registerProjectFilesIpc(
   recordingsDir: () => string,
   sceneGuard: FileOpsHost['sceneGuard'],
+  midiTargetsChanged: NonNullable<FileOpsHost['midiTargetsChanged']>,
 ): void {
   const editor = ['editor'] as const;
   let host: FileOpsHost | null = null;
-  const h = () => (host ??= fileOpsHost(recordingsDir(), sceneGuard));
+  const h = () => (host ??= { ...fileOpsHost(recordingsDir(), sceneGuard), midiTargetsChanged });
   guardedHandle(
     ipcMain,
     CHANNELS.projectFilesNewFolder,

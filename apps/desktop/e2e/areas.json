@@ -283,6 +283,8 @@
       "paths": [
         "packages/render-graph/src/standard/{bloom,fxaa,fxaa-math,grade,grade-math,lut,post,post-math,tonemap}.ts",
         "apps/desktop/src/renderer/src/host/post-*.ts",
+        "apps/desktop/src/renderer/src/api/output/{post*,folder-docs}.ts",
+        "apps/desktop/src/shared/project-doc-folders.ts",
         "apps/desktop/src/renderer/src/host/engine-service/params.ts",
         "apps/desktop/src/renderer/src/inspector/PostProcessRows.tsx",
         "packages/scene/src/post-process.ts"
@@ -290,6 +292,7 @@
       "specs": [
         "post.spec.ts",
         "post-passes.spec.ts",
+        "post-api.spec.ts",
         "grade.spec.ts",
         "p401.spec.ts",
         "restart.spec.ts",

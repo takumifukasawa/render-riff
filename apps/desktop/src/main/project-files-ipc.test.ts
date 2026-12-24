@@ -62,6 +62,7 @@ beforeAll(async () => {
   registerProjectFilesIpc(
     () => join(userData, 'recordings'),
     (fn) => sceneIpc.sceneGuard(fn),
+    () => {},
   );
 });
 afterAll(() => rmSync(userData, { recursive: true, force: true }));

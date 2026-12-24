@@ -120,7 +120,7 @@ const STEP_RESULT = {
 } as const;
 
 const FLOW =
-  ' Flow: post.blocks (points, shader contract, limits) -> post.create {name, point, glsl} -> params.set {"post.<name>.enabled": true} to try it, post.apply to keep it -> capture.';
+  ' Flow: post.blocks (points, shader contract, limits) -> post.create {name, point, glsl} -> params.set {id: "post.<name>.enabled", value: true} to try it, post.apply to keep it -> capture.';
 const CONFLICT =
   ' A file that changed on disk during the call is never written over: refused with busy + data.reason conflict (read post.get, repeat).';
 
@@ -164,7 +164,7 @@ export const POST_API_METHODS: readonly ApiMethodSpec[] = [
     target: 'output',
     traits: { access: 'read' },
     summary:
-      "One post pass. pass = the file as JSON: {version, id, shader, point, priority?, enabled?, mix?, values?} (absent: priority 0, enabled true, mix 1, a param without a value has its declared default). params = what its shader declares {name, type, default, doc, unit?, min?, max?} (null: the shader never compiled); reads = ['prev'] when it reads its own last output. live = its live params by id (post.<name>.enabled, .mix, .<param>): params.set changes them at once without the file, a scene switch or restart puts them back to the file's values. status bad = the file is not valid (problems; the output keeps the last valid version); problems is also filled with status ok (a shader that does not compile, a value it does not take). canUndo / canRedo / undoLabel / redoLabel = the steps post.undo / post.redo would move; build = the outcome of the last edit in this session (absent: none).",
+      "One post pass. pass = the file as JSON: {version, id, shader, point, priority?, enabled?, mix?, values?} (absent: priority 0, enabled true, mix 1, a param without a value has its declared default). params = what its shader declares {name, type, default, doc, unit?, min?, max?} (null: the shader never compiled); reads = ['prev'] when it reads its own last output. live = its live params by id (post.<name>.enabled, .mix, .<param>): params.set changes enabled, mix and the float / int params with both min and max at once, without the file (the others change with post.apply); a scene switch or restart puts them back to the file's values. status bad = the file is not valid (problems; the output keeps the last valid version); problems is also filled with status ok (a shader that does not compile, a value it does not take). canUndo / canRedo / undoLabel / redoLabel = the steps post.undo / post.redo would move; build = the outcome of the last edit in this session (absent: none).",
     params: NAME_ONLY,
     result: {
       type: 'object',

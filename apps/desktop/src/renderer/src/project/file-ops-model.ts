@@ -28,7 +28,11 @@ import {
   type ProjectFileTarget,
   type ProjectRefsResult,
 } from '../../../shared/project-files';
-import type { RenameRefsReport } from '../../../shared/project-rename-refs';
+import {
+  materialShaderOfPath,
+  postShaderOfPath,
+  type RenameRefsReport,
+} from '../../../shared/project-rename-refs';
 import type { ProjectTreeEntry } from '../../../shared/project-tree';
 import type { Platform } from '../commands/chord';
 import type { EditableFunction } from '../editor/functions/registry';
@@ -245,12 +249,16 @@ export function mergeFileRefs(
  * the item is moved to the trash (a Rename follows its references instead, PB06): a shader
  * (`.glsl`: SDF maps, lanes) is written again under the old name with the default text the next
  * time it is loaded (sketch-files' fallback), so the code in the trash goes unused; anything else
- * (a LUT) is simply missing.
+ * (a LUT, the shader of a post pass or a material, a post file) is simply missing.
  */
 function consequence(path: string, refs: readonly FileRef[]): string {
   const files = [...new Set(refs.filter((r) => isWithin(r.path, path)).map((r) => r.path))];
-  const glsl = files.filter((f) => f.toLowerCase().endsWith('.glsl'));
-  const other = files.filter((f) => !f.toLowerCase().endsWith('.glsl'));
+  const again = (f: string) =>
+    f.toLowerCase().endsWith('.glsl') &&
+    postShaderOfPath(f) === null &&
+    materialShaderOfPath(f) === null;
+  const glsl = files.filter(again);
+  const other = files.filter((f) => !again(f));
   const one = (list: string[]) => list.length === 1;
   const parts: string[] = [];
   if (glsl.length > 0)
@@ -311,6 +319,9 @@ export function renameWarning(
   return parts.join(' ');
 }
 
+/** G5P4: what a Rename did to the editor's timelines (project/rename-timelines.ts). */
+export type TimelineRename = { updated: { name: string; count: number }[]; problems: string[] };
+
 /** What a finished Rename did, for the panel's status line (`status`) and error line (`problems`). */
 export function renameOutcome(i: {
   from: string;
@@ -323,17 +334,34 @@ export function renameOutcome(i: {
   refs: RenameRefsReport | null;
   /** The scene the editor has open. */
   sceneName: string | null;
+  /** G5P4: the timelines whose tracks follow a renamed post file, and those that could not. */
+  timelines?: TimelineRename;
 }): { status: string; problems: string[] } {
   const r = i.refs;
-  const scenes = [
-    ...(i.openCount > 0 && i.sceneName !== null ? [i.sceneName] : []),
-    ...(r?.updated.map((u) => u.scene) ?? []),
+  const updated = r?.updated.map((u) => u.scene) ?? [];
+  const isPath = (name: string) => name.includes('/'); // an effect / post file, else a scene
+  const midi = r?.midi?.problem === null ? r.midi.slots.map((s) => s + 1) : [];
+  const timelines = i.timelines?.updated ?? [];
+  const group = (one: string, list: readonly (string | number)[]) =>
+    list.length === 0 ? [] : [`${one}${list.length === 1 ? '' : 's'} ${list.join(', ')}`];
+  const where = [
+    ...group('scene', [
+      ...(i.openCount > 0 && i.sceneName !== null ? [i.sceneName] : []),
+      ...updated.filter((n) => !isPath(n)),
+    ]),
+    ...updated.filter(isPath),
+    ...group('MIDI slot', midi),
+    ...group(
+      'timeline',
+      timelines.map((t) => t.name),
+    ),
   ];
-  const total = i.openCount + (r?.updated.reduce((n, u) => n + u.count, 0) ?? 0);
+  const sum = (list: readonly { count: number }[]) => list.reduce((n, u) => n + u.count, 0);
+  const total = i.openCount + sum(r?.updated ?? []) + midi.length + sum(timelines);
   const status =
     total === 0
       ? `Renamed ${i.from} to ${i.to}`
-      : `Renamed ${i.from} to ${i.to}: ${total} reference${total === 1 ? '' : 's'} updated (scene${scenes.length === 1 ? '' : 's'} ${scenes.join(', ')})`;
+      : `Renamed ${i.from} to ${i.to}: ${total} reference${total === 1 ? '' : 's'} updated (${where.join('; ')})`;
   const problems: string[] = [];
   if (i.openProblem !== null)
     problems.push(
@@ -341,7 +369,7 @@ export function renameOutcome(i: {
     );
   for (const f of r?.failed ?? [])
     problems.push(
-      `scenes/${f.scene}.scene.json was not updated (${f.reason}): it still uses ${i.from}, which was renamed to ${i.to}.`,
+      `${isPath(f.scene) ? f.scene : `scenes/${f.scene}.scene.json`} was not updated (${f.reason}): it still uses ${i.from}, which was renamed to ${i.to}.`,
     );
   const sceneLc = i.sceneName?.toLowerCase();
   for (const n of r?.openReferrers ?? [])
@@ -349,6 +377,11 @@ export function renameOutcome(i: {
       problems.push(
         `scene "${n}" uses ${i.from} but is not the scene this editor has open: it was not updated.`,
       );
+  if (r?.midi?.problem)
+    problems.push(
+      `The MIDI slots on the params of ${i.from} could not be moved to the new name (${r.midi.problem}): assign them again.`,
+    );
+  problems.push(...(i.timelines?.problems ?? []));
   if (r?.functionFiles.problem)
     problems.push(
       `The project's function file map could not be written (${r.functionFiles.problem}): the renamed function file follows the new name for this session only.`,

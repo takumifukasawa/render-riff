@@ -9,6 +9,7 @@ import {
   type Entity,
   type Scene,
 } from '@render-riff/scene';
+import { serializeProjectFile } from '../shared/project';
 import { scanSceneRefs } from './project-files-refs';
 import { roleSpec, rot, testEntity, withRole } from '@render-riff/scene/src/test-builders';
 
@@ -89,5 +90,27 @@ describe('scanSceneRefs', () => {
     symlinkSync(join(outside, 'x.scene.json'), join(root, 'scenes', 'x.scene.json'));
     const r = await scanSceneRefs(root);
     expect(r.refs).toEqual([]);
+  });
+});
+
+describe('who uses the files of post/ (G5P4)', () => {
+  it('the post files of a shader and the MIDI slots of a post file', async () => {
+    mkdirSync(join(root, 'post'));
+    const doc = JSON.stringify({ version: 1, id: 'a', shader: 'lines.glsl', point: 'final' });
+    writeFileSync(join(root, 'post', 'a.post.json'), doc);
+    writeFileSync(join(root, 'post', 'bad.post.json'), '{');
+    writeFileSync(
+      join(root, 'project.json'),
+      serializeProjectFile({
+        name: 'P',
+        settings: { midi: { targets: { 2: 'post.a.mix', 3: 'post.exposure' } } },
+      }),
+    );
+    const r = await scanSceneRefs(root);
+    expect(r.refs).toEqual([
+      { path: 'post/lines.glsl', by: 'post pass "a"', scene: '' },
+      { path: 'post/a.post.json', by: 'MIDI slot 3 (post.a.mix)', scene: '' },
+    ]);
+    expect(r.incomplete).toMatch(/post\/bad\.post\.json/);
   });
 });

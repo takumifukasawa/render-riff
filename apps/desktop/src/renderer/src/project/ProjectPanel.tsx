@@ -67,6 +67,7 @@ import type { ProjectTreeListing } from '../../../shared/project-tree';
 import { getSourceStore, refreshRecordingsSourceStore, useSource } from '../capture/source-store';
 import { getEngineClient } from '../host/engine-client';
 import { appendConsoleLog, getConsoleLog } from '../console/console-log';
+import { getTimelineDocs } from '../timeline/docs-boot';
 import {
   fixedFunctionFiles,
   followRenamedFunctions,
@@ -93,6 +94,7 @@ import { selectedEntityIds } from '../hierarchy/hierarchy-state';
 import { appSceneRegistry } from '../scene/app-registry';
 import { SCENE_COMMANDS, openScene } from '../scene/scene-commands';
 import { newSceneNameProblem } from '../scene/scene-open';
+import { renameTimelines, timelineRefs } from './rename-timelines';
 import { renameFileRefs, renameFileRefsProblem, setEntityValue } from '../scene/scene-edits';
 import { flushEditorScene } from '../scene/scene-boot';
 import { getAppSelection, getSelection } from '../selection/selection';
@@ -537,7 +539,7 @@ export function ProjectPanel({
   /** PF01: the open scene + functions (in memory) and every other saved scene (main's scan). */
   const allRefs = async () => {
     const scanned = files?.references ? await files.references().catch(() => null) : null;
-    return mergeFileRefs(refs, scanned, sceneName);
+    return mergeFileRefs([...refs, ...timelineRefs(getTimelineDocs())], scanned, sceneName);
   };
   /** PF01: tell the Code tabs whose file `path` took away (their next Save says so): Delete only. */
   const markGoneFunctions = (path: string, to: string | null) => {
@@ -682,7 +684,10 @@ export function ProjectPanel({
                 }),
               );
         }
+        // G5P4: the params of a renamed post file have new ids: the timelines' tracks follow
+        const timelines = await renameTimelines(getTimelineDocs(), to);
         const out = renameOutcome({
+          timelines,
           from: to.from,
           to: to.to,
           openCount: open.ok ? open.count : 0,
