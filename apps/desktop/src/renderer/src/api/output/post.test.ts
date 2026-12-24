@@ -53,7 +53,8 @@ type Reply = { result?: Record<string, unknown>; error?: { code: string; message
 function setup(files: Record<string, string> = {}, o: { frames?: boolean } = {}) {
   const disk = new Map(Object.entries(files));
   /** Called inside `replace`, before it compares: an edit from outside at the worst moment. */
-  const race: { edit: (() => void) | null } = { edit: null };
+  const race: { edit: (() => void) | null; after?: () => void } = { edit: null };
+  const unreadable = new Set<string>();
   const compile = async (req: CompileRequest): Promise<CompileResponse> => ({
     sketchPath: req.sketchPath,
     fragmentId: req.fragmentId,
@@ -66,6 +67,7 @@ function setup(files: Record<string, string> = {}, o: { frames?: boolean } = {})
   const sketch: SketchApi = {
     list: async () => [...disk.keys()].sort(),
     load: async (_dir, file) => {
+      if (unreadable.has(file!)) throw new Error('too large');
       const t = disk.get(file!);
       if (t === undefined) throw new Error('ENOENT');
       return t;
@@ -77,6 +79,7 @@ function setup(files: Record<string, string> = {}, o: { frames?: boolean } = {})
       const current = disk.get(file) ?? null;
       if (current !== expected) return { ok: false, current };
       disk.set(file, text);
+      race.after?.();
       return { ok: true };
     },
     onExternalChange: () => () => {},
@@ -125,6 +128,7 @@ function setup(files: Record<string, string> = {}, o: { frames?: boolean } = {})
   return {
     disk,
     race,
+    unreadable,
     raw,
     call,
     params,
@@ -143,6 +147,65 @@ function setup(files: Record<string, string> = {}, o: { frames?: boolean } = {})
 }
 
 const set = (path: string[], value: unknown) => ({ op: 'set', path, value });
+
+describe('G5R: files that fail, change or stay behind', () => {
+  it('C5: one file that cannot be read does not hide the others, and is not edited', async () => {
+    const t = setup({ 'a.post.json': pass('a'), 'big.post.json': pass('big'), 'lines.glsl': HALF });
+    await t.call('get', { name: 'big' });
+    t.unreadable.add('big.post.json');
+    const problem = 'post/big.post.json: cannot read: too large';
+    expect(await t.call('list')).toMatchObject({
+      passes: [
+        { name: 'a', status: 'ok' },
+        { name: 'big', status: 'bad', problems: [problem] },
+      ],
+    });
+    expect(await t.call('get', { name: 'big' })).toMatchObject({
+      status: 'bad',
+      problems: [problem],
+      canUndo: false,
+    });
+    const r = await t.raw('apply', { name: 'big', ops: [set(['mix'], 0.5)] });
+    expect(r.error).toMatchObject({ code: 'invalid', message: expect.stringContaining(problem) });
+    t.unreadable.clear();
+    expect(await t.call('get', { name: 'big' })).toMatchObject({ status: 'ok', canUndo: false });
+  });
+
+  it('C6: a create that failed between its two files can be repeated', async () => {
+    const t = setup();
+    let n = 0;
+    t.race.edit = () => {
+      if (++n === 2) throw new Error('ENOSPC');
+    };
+    const args = { name: 'l', point: 'final', glsl: HALF };
+    expect((await t.raw('create', args)).error).toBeDefined();
+    expect([...t.disk.keys()]).toEqual(['l.glsl']);
+    t.race.edit = null;
+    expect(await t.call('create', args)).toMatchObject({ status: 'applied' });
+    // another text is still never written over
+    const other = await t.raw('create', {
+      ...args,
+      name: 'm',
+      shader: 'l.glsl',
+      glsl: `${HALF}\n`,
+    });
+    expect(other.error).toMatchObject({ message: expect.stringMatching(/l\.glsl already exists/) });
+    expect(t.disk.get('l.glsl')).toBe(HALF);
+  });
+
+  it('C7: an edit from outside right after the save is not answered as the outcome of the call', async () => {
+    const t = setup({ 'a.post.json': pass('a'), 'lines.glsl': HALF });
+    await t.call('list');
+    t.race.after = () => void setTimeout(() => t.outside('a.post.json', 'not json'), 0);
+    const r = await t.call('apply', { name: 'a', ops: [set(['mix'], 0.5)] });
+    expect(r).toMatchObject({
+      status: 'stored',
+      errors: [],
+      warnings: [expect.stringMatching(/a\.post\.json was changed again after this edit/)],
+    });
+    expect((await t.call('get', { name: 'a' }))['build']).toBeUndefined();
+  });
+});
 
 describe('post.create (G5P4)', () => {
   it('the example of post.blocks: two files, off, running after enabled is set', async () => {

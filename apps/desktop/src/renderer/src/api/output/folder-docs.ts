@@ -125,6 +125,8 @@ const refused = (message: string, path: (string | number)[], data: Record<string
 const pathOf = (self: { family: { folder: string } }, file: string) =>
   `${self.family.folder}/${file}`;
 
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
 function conflict(
   self: { family: { api: string; folder: string } },
   file: string,
@@ -166,11 +168,21 @@ export async function readFolderFile(
   }
 }
 
-/** Bring document `name` up to the file (null: no such file). Runs inside the queue. */
+/**
+ * Bring document `name` up to the file (null: no such file). A file that cannot be read (too large,
+ * a link out of the project) is a document with a `problem`; the one known before is kept for when
+ * it can. Runs inside the queue.
+ */
 async function refresh<T>(self: FolderDocs<T>, name: string): Promise<FolderDoc<T> | null> {
   const { family, deps, docs } = self;
   const file = family.fileOf(name);
-  const text = await readFolderFile(deps.sketch, family.folder, file);
+  let text: string | null;
+  try {
+    text = await readFolderFile(deps.sketch, family.folder, file);
+  } catch (e) {
+    const problem = `${pathOf(self, file)}: cannot read: ${errorText(e)}`;
+    return { name, text: '', file: null, problem, history: null, build: null };
+  }
   let d = docs.get(name);
   if (text === null) {
     if (docs.delete(name)) self.rev++;
@@ -328,7 +340,11 @@ async function save<T>(
   deps.saved(name, text);
 }
 
-/** Wait for the output (outside the queue) and keep the outcome while the document is the same. */
+/**
+ * Wait for the output (outside the queue) and keep the outcome while the document is the same. When
+ * the file has another text by then, what the output says may be about that one: the answer says so
+ * instead (`stored`).
+ */
 async function outcome<T>(
   self: FolderDocs<T>,
   d: FolderDoc<T>,
@@ -336,8 +352,15 @@ async function outcome<T>(
   text: string,
   warnings: string[],
 ): Promise<FolderDocStep> {
-  const b = await self.deps.settle(d.name, file);
-  if (d.text === text) d.build = b;
+  let b = await self.deps.settle(d.name, file);
+  const { folder, fileOf, api } = self.family;
+  const now = await readFolderFile(self.deps.sketch, folder, fileOf(d.name)).catch(() => text);
+  if (now === text) d.build = b;
+  else {
+    const what = now === null ? 'was deleted' : 'was changed again';
+    const later = `${pathOf(self, fileOf(d.name))} ${what} after this edit was written: the output follows the later state (${api}.get)`;
+    b = { status: 'stored', revision: b.revision, errors: [], warnings: [later] };
+  }
   return {
     status: b.status,
     ...(b.status === 'failed' ? { stage: 'build' as const } : {}),
@@ -417,6 +440,8 @@ export async function stepFolderDoc<T>(
 /**
  * `<api>.create`: a new file from `doc`, with its `companions` written before it. Everything is
  * checked first; no existing file is ever written over (refused, also one that appears meanwhile).
+ * A companion that is there with the same text is used as it is, so a `create` that failed between
+ * its files can be repeated.
  */
 export async function createFolderDoc<T>(
   self: FolderDocs<T>,
@@ -431,7 +456,8 @@ export async function createFolderDoc<T>(
     refused(`${pathOf(self, f)} already exists; nothing was written over it`, [path]);
   const r = await serial(self, name, async (): Promise<Saved<T>> => {
     // names are compared as the disks of macOS and Windows do
-    const have = (await deps.sketch.list(family.folder)).map((f) => f.toLowerCase());
+    const names = await deps.sketch.list(family.folder);
+    const have = names.map((f) => f.toLowerCase());
     if (have.includes(file.toLowerCase())) throw taken(file, 'name');
     const count = have.filter((f) => family.nameOf(f) !== null).length;
     if (family.maxFiles !== undefined && count >= family.maxFiles)
@@ -439,12 +465,16 @@ export async function createFolderDoc<T>(
         `${family.folder}/ has ${count} ${family.what} files, the most that run is ${family.maxFiles}; delete one first`,
         ['name'],
       );
-    for (const f of companions.keys()) if (have.includes(f.toLowerCase())) throw taken(f, 'glsl');
+    for (const [f, text] of companions) {
+      if (!have.includes(f.toLowerCase())) continue;
+      const same = names.includes(f) && (await deps.sketch.load(family.folder, f)) === text;
+      if (!same) throw taken(f, 'glsl');
+    }
     const c = await checkDoc(self, name, doc, null, companions);
     if (!c.ok) throw refused(c.errors.join('; '), [], { problems: c.errors });
     for (const [f, text] of companions) {
       const w = await deps.sketch.replace(family.folder, f, text, null);
-      if (!w.ok) throw taken(f, 'glsl');
+      if (!w.ok && w.current !== text) throw taken(f, 'glsl');
       deps.saved(f, text);
     }
     const text = family.serialize(c.file);
