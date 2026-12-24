@@ -1,40 +1,37 @@
-/** The MCP stdio server: tools from the catalogue / `rr.hello`, calls forwarded to the app. */
+/** The MCP server: tools from the catalogue / the app's hello, calls forwarded to the app. */
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { API_METHODS } from '../../../apps/desktop/src/shared/api/methods';
-import { bridgeCall, bridgeHello, closeBridge, type Bridge } from './bridge';
-import { isRpcError } from './client';
-import {
-  buildTools,
-  formatError,
-  formatResult,
-  listedTool,
-  methodOfTool,
-  type ToolDef,
-} from './tools';
+import type { McpApp, McpConnection } from './mcp-app';
+import { isRpcError } from './rpc-error';
+import { buildTools, findTool, formatError, formatResult, listedTool, type ToolDef } from './tools';
 
-/** The live app's method list; the repo catalogue when no app is up (so the tools stay listed). */
-async function currentTools(b: Bridge): Promise<ToolDef[]> {
+/** The live app's method list; the known catalogue when no app is up (so the tools stay listed). */
+async function currentTools(app: McpApp, conn: McpConnection): Promise<ToolDef[]> {
+  let methods: readonly { name: string }[];
   try {
-    const hello = await bridgeHello(b);
-    return buildTools(hello.methods.map((m) => m.name));
+    methods = (await conn.hello()).methods;
   } catch {
-    return buildTools(API_METHODS.map((m) => m.name));
+    methods = app.catalogue;
   }
+  return buildTools(
+    app,
+    methods.map((m) => m.name),
+  );
 }
 
-export async function serveMcp(b: Bridge): Promise<void> {
+/** The server without a transport (`serveMcp` connects it to stdio). */
+export function createMcpServer(app: McpApp, conn: McpConnection): Server {
   const server = new Server(
-    { name: 'render-riff', version: '0.0.0' },
+    { name: app.serverName, version: app.serverVersion },
     { capabilities: { tools: {} } },
   );
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: (await currentTools(b)).map(listedTool),
+    tools: (await currentTools(app, conn)).map(listedTool),
   }));
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
-    const method = methodOfTool(await currentTools(b), req.params.name);
-    if (method === null)
+    const tool = findTool(await currentTools(app, conn), req.params.name);
+    if (tool === null)
       return {
         isError: true,
         content: [
@@ -42,16 +39,21 @@ export async function serveMcp(b: Bridge): Promise<void> {
         ],
       };
     try {
-      const result = await bridgeCall(b, method, req.params.arguments ?? {});
-      return { content: formatResult(method, result) };
+      const result = await conn.call(tool.method, req.params.arguments ?? {});
+      return { content: formatResult(tool.resultKind, result) };
     } catch (e) {
       const text = isRpcError(e)
-        ? formatError(e.code, e.message, e.data)
+        ? formatError(e.code, e.message, e.data, app.refusalHint)
         : formatError('internal', (e as Error).message, {});
       return { isError: true, content: [{ type: 'text' as const, text }] };
     }
   });
+  return server;
+}
+
+/** Serve MCP over stdio until stdin closes. */
+export async function serveMcp(app: McpApp, conn: McpConnection): Promise<void> {
   const transport = new StdioServerTransport();
-  transport.onclose = () => closeBridge(b);
-  await server.connect(transport);
+  transport.onclose = () => conn.close();
+  await createMcpServer(app, conn).connect(transport);
 }

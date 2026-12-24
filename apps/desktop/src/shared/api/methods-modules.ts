@@ -55,7 +55,8 @@ export const MODULES_API_METHODS: readonly ApiMethodSpec[] = [
   {
     name: 'modules.set',
     target: 'main',
-    traits: { access: 'write', undo: 'none', effects: ['writesProject'] },
+    // live: switching the iPhone module off stops the capture host at once
+    traits: { access: 'write', undo: 'none', effects: ['writesProject', 'live'] },
     summary:
       "Switch a plugin module on or off for the open project (writes project.json settings.modules; on removes the entry). Its panel, header chip and services follow at once; the scripts see it at the next Play, or Restart while playing. Always-on modules and unknown names fail with 'invalid'. Answers the module list after the change.",
     params: {

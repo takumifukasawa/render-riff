@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { connect, type Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApiError } from '../../shared/api/protocol';
+import { RENDER_RIFF_API_IDENTITY as APP } from './app-identity';
 import { apiSocketPath } from './discovery';
 import { apiEndpointEnabled } from './enable';
 import { startApiEndpoint, stopApiEndpoint, type ApiEndpoint } from './endpoint';
@@ -54,10 +55,11 @@ const pid = process.pid;
 
 describe('API endpoint over a real local socket (AI01)', () => {
   it('hello with the token, then routed calls; socket file is user-only and removed on stop', async () => {
-    const path = apiSocketPath(pid);
+    const path = apiSocketPath(APP, pid);
     ep = await startApiEndpoint({
       path,
       token: 'tok',
+      helloMethod: 'rr.hello',
       hello: () => ({ hello: 1 }),
       dispatch: async (m) => {
         if (m === 'busy.thing') throw createApiError('busy', 'drag in progress');
@@ -88,8 +90,14 @@ describe('API endpoint over a real local socket (AI01)', () => {
   });
 
   it('a wrong token closes the connection', async () => {
-    const path = apiSocketPath(pid);
-    ep = await startApiEndpoint({ path, token: 'tok', hello: () => 1, dispatch: async () => 1 });
+    const path = apiSocketPath(APP, pid);
+    ep = await startApiEndpoint({
+      path,
+      token: 'tok',
+      helloMethod: 'rr.hello',
+      hello: () => 1,
+      dispatch: async () => 1,
+    });
     const c = await client(path);
     expect(await c.call({ id: 1, method: 'rr.hello', params: { token: 'bad' } })).toMatchObject({
       error: { data: { code: 'unauthorized' } },
@@ -100,10 +108,11 @@ describe('API endpoint over a real local socket (AI01)', () => {
 
 describe('API endpoint limits (R702 C7 / A4 / A1)', () => {
   it('refuses connections beyond the cap', async () => {
-    const path = apiSocketPath(pid);
+    const path = apiSocketPath(APP, pid);
     ep = await startApiEndpoint({
       path,
       token: 'tok',
+      helloMethod: 'rr.hello',
       hello: () => 1,
       dispatch: async () => 1,
       maxConnections: 2,
@@ -119,10 +128,11 @@ describe('API endpoint limits (R702 C7 / A4 / A1)', () => {
   });
 
   it('closes an unauthenticated connection after the hello deadline, keeps an authenticated one', async () => {
-    const path = apiSocketPath(pid);
+    const path = apiSocketPath(APP, pid);
     ep = await startApiEndpoint({
       path,
       token: 'tok',
+      helloMethod: 'rr.hello',
       hello: () => 1,
       dispatch: async () => 1,
       helloTimeoutMs: 80,
@@ -137,8 +147,14 @@ describe('API endpoint limits (R702 C7 / A4 / A1)', () => {
   });
 
   it('closes an unauthenticated connection that sends a line over the small pre-auth limit', async () => {
-    const path = apiSocketPath(pid);
-    ep = await startApiEndpoint({ path, token: 'tok', hello: () => 1, dispatch: async () => 1 });
+    const path = apiSocketPath(APP, pid);
+    ep = await startApiEndpoint({
+      path,
+      token: 'tok',
+      helloMethod: 'rr.hello',
+      hello: () => 1,
+      dispatch: async () => 1,
+    });
     const c = await client(path);
     c.socket.write('x'.repeat(5000));
     await c.closed;
@@ -152,7 +168,13 @@ describe('API endpoint limits (R702 C7 / A4 / A1)', () => {
       mkdirSync(path);
       writeFileSync(join(path, 'f'), '');
       await expect(
-        startApiEndpoint({ path, token: 'tok', hello: () => 1, dispatch: async () => 1 }),
+        startApiEndpoint({
+          path,
+          token: 'tok',
+          helloMethod: 'rr.hello',
+          hello: () => 1,
+          dispatch: async () => 1,
+        }),
       ).rejects.toBeInstanceOf(Error);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -163,15 +185,17 @@ describe('API endpoint limits (R702 C7 / A4 / A1)', () => {
 describe('when the endpoint opens (AI01, decision 0021 G)', () => {
   it('on in dev runs, off in packaged / e2e unless the env / switch asks', () => {
     const dev = { ELECTRON_RENDERER_URL: 'http://localhost:5173' };
-    expect(apiEndpointEnabled(dev, [], false)).toBe(true);
-    expect(apiEndpointEnabled({}, [], false)).toBe(false); // built pages (e2e / measure)
-    expect(apiEndpointEnabled({}, [], true)).toBe(false); // packaged
-    expect(apiEndpointEnabled({ ...dev, RENDER_RIFF_E2E: '1' }, [], false)).toBe(false);
+    expect(apiEndpointEnabled(APP, dev, [], false)).toBe(true);
+    expect(apiEndpointEnabled(APP, {}, [], false)).toBe(false); // built pages (e2e / measure)
+    expect(apiEndpointEnabled(APP, {}, [], true)).toBe(false); // packaged
+    expect(apiEndpointEnabled(APP, { ...dev, RENDER_RIFF_E2E: '1' }, [], false)).toBe(false);
     expect(
-      apiEndpointEnabled({ RENDER_RIFF_E2E: '1', RENDER_RIFF_API_ENDPOINT: '1' }, [], false),
+      apiEndpointEnabled(APP, { RENDER_RIFF_E2E: '1', RENDER_RIFF_API_ENDPOINT: '1' }, [], false),
     ).toBe(true);
-    expect(apiEndpointEnabled({ RENDER_RIFF_API_ENDPOINT: '1' }, [], true)).toBe(true);
-    expect(apiEndpointEnabled({}, ['--render-riff-api'], true)).toBe(true);
-    expect(apiEndpointEnabled({ ...dev, RENDER_RIFF_API_ENDPOINT: '0' }, [], false)).toBe(false);
+    expect(apiEndpointEnabled(APP, { RENDER_RIFF_API_ENDPOINT: '1' }, [], true)).toBe(true);
+    expect(apiEndpointEnabled(APP, {}, ['--render-riff-api'], true)).toBe(true);
+    expect(apiEndpointEnabled(APP, { ...dev, RENDER_RIFF_API_ENDPOINT: '0' }, [], false)).toBe(
+      false,
+    );
   });
 });

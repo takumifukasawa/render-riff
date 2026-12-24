@@ -1,37 +1,20 @@
 /**
- * NDJSON JSON-RPC 2.0 client of the app's socket (decision 0021 B): connect, `rr.hello {token}`,
+ * NDJSON JSON-RPC 2.0 client of the app's socket (decision 0021 B): connect, the app's hello with the token,
  * then calls. Plain functions over a small data record; one connection serves many calls.
  */
 import { connect, type Socket } from 'node:net';
 import type { ApiInstance } from '../../../apps/desktop/src/main/api/discovery';
+import type { ApiHello } from '../../../apps/desktop/src/shared/api/contract';
+import { createRpcError } from './rpc-error';
 
-export type RpcError = Error & { code: string; data: Record<string, unknown> };
-
-export function createRpcError(code: string, message: string, data: Record<string, unknown> = {}) {
-  return Object.assign(new Error(message), { code, data }) as RpcError;
-}
-
-export function isRpcError(e: unknown): e is RpcError {
-  // Node system errors also carry a string `code` (ENOENT, ECONNREFUSED): RPC errors carry `data`
-  return (
-    e instanceof Error &&
-    typeof (e as { code?: unknown }).code === 'string' &&
-    typeof (e as { data?: unknown }).data === 'object'
-  );
-}
-
-export type HelloResult = {
-  app: { name: string; version: string; mode: string };
-  apiVersion: number;
-  methods: { name: string; hash: string }[];
-};
+export { createRpcError, isRpcError } from './rpc-error';
 
 export type RpcClient = {
   readonly socket: Socket;
   readonly pending: Map<number, { resolve(v: unknown): void; reject(e: Error): void }>;
   next: number;
   closed: boolean;
-  hello: HelloResult | null;
+  hello: ApiHello | null;
 };
 
 function onData(c: RpcClient, chunks: { buf: string }, text: string): void {
@@ -100,10 +83,10 @@ export function closeRpc(c: RpcClient): void {
 }
 
 /** Connect to a discovered instance and authenticate with its token. */
-export async function connectInstance(inst: ApiInstance): Promise<RpcClient> {
+export async function connectInstance(inst: ApiInstance, helloMethod: string): Promise<RpcClient> {
   const c = await openRpc(inst.socket);
   try {
-    c.hello = (await callRpc(c, 'rr.hello', { token: inst.token })) as HelloResult;
+    c.hello = (await callRpc(c, helloMethod, { token: inst.token })) as ApiHello;
   } catch (e) {
     closeRpc(c);
     throw e;

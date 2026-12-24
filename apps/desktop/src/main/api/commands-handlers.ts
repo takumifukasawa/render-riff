@@ -17,7 +17,8 @@ import {
   type WindowCommandRunResult,
 } from '../../shared/api/methods-commands';
 import { createApiError, isApiError, type ApiError } from '../../shared/api/protocol';
-import { registerMainApiHandler, type ApiRouter } from './router';
+import type { ApiRouter } from './app-router';
+import { registerMainApiHandler } from './router';
 
 /** How long `commands.list` waits for each window's list. */
 export const COMMANDS_LIST_TIMEOUT_MS = 3000;

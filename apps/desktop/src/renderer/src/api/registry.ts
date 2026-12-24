@@ -1,31 +1,29 @@
 /**
  * A window's handler registry of the external API (AI01, decision 0021 A1): main routes a public
- * method to the window its catalogue entry names (shared/api/methods.ts); the window runs the
- * handler registered here under that name. One registry per page (editor/boot.ts,
- * output/boot.ts). Plain data + functions; used by both pages (no engine / editor imports).
+ * method to the window its catalogue entry names; the window runs the handler registered here
+ * under that name. One registry per page. Reusable (S1b): plain data + functions, nothing of the
+ * app imported.
  *
- * Modules add methods by registering on the page's registry (`registerApiHandler(
- * getEditorApiRegistry(), 'commands.list', fn)`); a call that arrives before its module registered
+ * Modules add methods by registering on the page's registry (`registerApiHandler`); a call that arrives before its module registered
  * is answered `unknownMethod`.
  */
-import type { AppRole } from '../../../shared/app-windows';
 import {
   createApiError,
   toApiErrorBody,
   type ApiCall,
   type ApiReply,
-} from '../../../shared/api/protocol';
-import type { ControlApi } from '../../../shared/preload-api';
+} from '../../../shared/api/contract';
 
 /** Throws ApiErrors (`createApiError`) for refusals; may be async. */
 export type ApiHandler = (params: unknown) => unknown;
 
 export type ApiHandlerRegistry = {
-  readonly role: AppRole;
+  /** The window's role (named in messages). */
+  readonly role: string;
   readonly handlers: Map<string, ApiHandler>;
 };
 
-export function createApiHandlerRegistry(role: AppRole): ApiHandlerRegistry {
+export function createApiHandlerRegistry(role: string): ApiHandlerRegistry {
   return { role, handlers: new Map() };
 }
 
@@ -55,10 +53,18 @@ export async function dispatchApiCall(reg: ApiHandlerRegistry, call: ApiCall): P
   }
 }
 
+/** The page's line to main (the preload exposes it). */
+export type ApiWindowControl = {
+  /** Calls from main (only well-formed ones arrive). Returns unsubscribe. */
+  onCall(cb: (call: ApiCall) => void): () => void;
+  reply(reply: ApiReply): void;
+  ready(): void;
+};
+
 /** Answer main's calls with this registry and tell main the page is ready. Returns disconnect. */
 export function connectApiHandlerRegistry(
   reg: ApiHandlerRegistry,
-  control: ControlApi | undefined,
+  control: ApiWindowControl | undefined,
 ): () => void {
   if (!control) return () => {};
   const off = control.onCall((call) => {

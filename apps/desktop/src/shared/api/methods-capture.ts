@@ -98,6 +98,7 @@ export const CAPTURE_API_METHODS: readonly ApiMethodSpec[] = [
         png: { type: 'string', contentEncoding: 'base64' },
       },
     },
+    resultKind: 'image',
     timeoutMs: CAPTURE_WAIT_MS + 12_000,
   },
 ];
