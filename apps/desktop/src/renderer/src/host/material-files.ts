@@ -33,7 +33,8 @@ import {
   type MaterialFile,
 } from '@render-riff/scene';
 import type { SketchApi } from '../../../shared/preload-api';
-import { lineColAt, type EditorDiagnostic } from '../editor/diagnostics';
+import type { EditorDiagnostic } from '../editor/diagnostics';
+import { lineColAt } from '../functions/diagnostics';
 import { materialFunctionId, materialShaderFileOf } from '../functions/function-table';
 import type { ApplyOutcome } from '../live/apply-controller';
 import {

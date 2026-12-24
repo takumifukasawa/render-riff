@@ -35,18 +35,6 @@ export function isCompilerUnavailable(list: readonly EditorDiagnostic[]): boolea
   return list.some((d) => d.stage === 'Host' && d.message.includes('compiler unavailable'));
 }
 
-/** 1-based line / column of UTF-16 offset `at` in `text` (clamped to the text). */
-export function lineColAt(text: string, at: number): { line: number; col: number } {
-  const end = Math.max(0, Math.min(at, text.length));
-  let line = 1;
-  let lineStart = 0;
-  for (let i = text.indexOf('\n'); i >= 0 && i < end; i = text.indexOf('\n', i + 1)) {
-    line++;
-    lineStart = i + 1;
-  }
-  return { line, col: end - lineStart + 1 };
-}
-
 /** Clamp to the document; an empty range is widened to one character so it stays visible. */
 export function clampRange(r: Utf16Range, docLength: number): Utf16Range | null {
   if (!Number.isFinite(r.from) || !Number.isFinite(r.to)) return null;

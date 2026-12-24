@@ -16,6 +16,7 @@ import type {} from '../src/renderer/src/preload-check'; // Window.api typing
 import type {} from '../src/renderer/src/stage3/test-hook';
 import type { SceneOp } from '@render-riff/scene';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
+import { launchApiApp } from './api-client';
 import { expect, launchApp, test } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
 import { activateTab, toLayout } from './ui';
@@ -202,8 +203,10 @@ test('M2c: an edited scene.surface file is the default material after the open; 
   const FN = 'material.skin';
 
   /** Launch, open the stage-3 view and put a coloured cube without a material before the camera. */
+  const apiDirs: string[] = [];
   const start = async (again = false) => {
-    const app = await launchApp({ userData, sketchRoot });
+    const { app, client, dir: apiDir } = await launchApiApp({ userData, sketchRoot });
+    apiDirs.push(apiDir);
     const { editor, page } = app.hook;
     await expect
       .poll(async () => page.evaluate(() => window.__renderRiffTest!.scene?.state()?.source), {
@@ -249,6 +252,7 @@ test('M2c: an edited scene.surface file is the default material after the open; 
     const round = (v: number[]) => v.map((x) => Math.round(x * 100) / 100);
     return {
       app,
+      client,
       editor,
       albedo: async () => round((await sample('gbuffer.albedo')).slice(0, 3)),
       roughMetal: async () => round((await sample('gbuffer.normal')).slice(2)),
@@ -318,8 +322,11 @@ test('M2c: an edited scene.surface file is the default material after the open; 
     );
     expect(readFileSync(file('project.json'), 'utf8')).toBe(before);
     expect(existsSync(file('materials/skin-2.glsl'))).toBe(false);
+    // the web player export does not take materials yet (M2e), and does not fail on them
+    const check = await run.client.result<{ ok: boolean; problems: unknown[] }>('export.check', {});
+    expect(check.ok, JSON.stringify(check.problems)).toBe(true);
   } finally {
     await run.app.close().catch(() => {});
-    rmSync(dir, { recursive: true, force: true });
+    for (const d of [dir, ...apiDirs]) rmSync(d, { recursive: true, force: true });
   }
 });

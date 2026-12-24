@@ -5,7 +5,8 @@
  * editor text when none); null when the compiler gave no position in the user's code.
  */
 import type { DiagnosticsGetResult, GlslDiagnostic } from '../../../../shared/api/methods-document';
-import { lineColAt, type EditorDiagnostic } from '../../editor/diagnostics';
+import type { EditorDiagnostic } from '../../editor/diagnostics';
+import { lineColAt } from '../../functions/diagnostics';
 import type { FunctionRegistry } from '../../editor/functions/registry';
 import { absoluteFile } from '../../functions/function-table';
 import {
