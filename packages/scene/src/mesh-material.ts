@@ -192,6 +192,43 @@ export function unstoredDataValue(
   return p && (material!.values?.user?.get(name) ?? materialParamDefault(p));
 }
 
+/** The value at `keys` under a component's data (undefined: none). */
+function dataAt(data: JsonObject, keys: readonly string[]): unknown {
+  let cur: unknown = data;
+  for (const k of keys) {
+    if (!isPlainObject(cur) || !Object.prototype.hasOwnProperty.call(cur, k)) return undefined;
+    cur = cur[k];
+  }
+  return cur;
+}
+
+/**
+ * F4R: the value the data field `keys` of a component shows without a timeline: the one in its data,
+ * else `unstoredDataValue`. A mesh may still store a value for a material it had before: one that
+ * its material does not take now is not drawn, so it is no base or shape for a curve either.
+ */
+export function shownDataValue(
+  item: Item,
+  keys: readonly string[],
+  registry: Materials = sceneRegistry,
+): unknown {
+  const stored = dataAt(item.data, keys);
+  if (stored === undefined || stored === null) return unstoredDataValue(item, keys, registry);
+  const name = valueNameOf(item.type, keys);
+  if (name === null) return stored;
+  const fits =
+    name === 'color'
+      ? finiteTuple(stored, 3)
+      : meshParamProblem(name, stored, declarationOf(item.data, registry)) === null;
+  return fits ? stored : unstoredDataValue(item, keys, registry);
+}
+
+/** As in `meshParamProblem`: a window without materials knows no declaration. */
+const declarationOf = (data: JsonObject, r: Materials): MaterialAnswer['declaration'] => {
+  const a = answerOf(data, r);
+  return a ? a.declaration : null;
+};
+
 /**
  * F4R: what a value a timeline or a script writes to the data field `keys` becomes: every number in
  * the range the mesh's material takes there now, each channel by itself (`int`: the nearest whole

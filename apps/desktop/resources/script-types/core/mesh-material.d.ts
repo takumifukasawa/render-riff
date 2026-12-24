@@ -93,6 +93,16 @@ export declare function unstoredDataValue(
   registry?: Materials,
 ): MaterialParamValue | undefined;
 /**
+ * F4R: the value the data field `keys` of a component shows without a timeline: the one in its data,
+ * else `unstoredDataValue`. A mesh may still store a value for a material it had before: one that
+ * its material does not take now is not drawn, so it is no base or shape for a curve either.
+ */
+export declare function shownDataValue(
+  item: Item,
+  keys: readonly string[],
+  registry?: Materials,
+): unknown;
+/**
  * F4R: what a value a timeline or a script writes to the data field `keys` becomes: every number in
  * the range the mesh's material takes there now, each channel by itself (`int`: the nearest whole
  * one). A stored value out of range is refused (the mesh shows the material's own), which in a

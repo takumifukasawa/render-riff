@@ -29,6 +29,7 @@ import {
   rowKeyTargets,
   type TrackChoice,
 } from './edit-tracks';
+import { shownFieldValue } from './record-session';
 import { applyValid, gestureAsset, TPF, retimedAsset } from './gesture-fixtures';
 import type { CurveSpec } from './gesture-refs';
 import { removeTracksOps } from './gesture';
@@ -395,6 +396,30 @@ describe('timeline add key at the playhead (D2)', () => {
     expect(entityCurveValue(cam, spec({ component: 'light', property: 'intensity' }))).toBeNull();
     expect(paramChannelValue(tint, 2)).toBe(0);
     expect(paramChannelValue(bloom, undefined)).toBe(0.5);
+  });
+
+  it('F4R: a value stored for another material is not the current one', () => {
+    const registry = createSceneRegistry();
+    const declaration = {
+      doc: null,
+      params: [
+        {
+          ...{ name: 'tint', type: 'vec3' as const, size: 3, offset: 0, default: [1, 2, 3] },
+          ...{ min: null, max: null, unit: null, doc: '' },
+        },
+      ],
+    };
+    registry.materials = { revision: () => 0, of: () => ({ values: null, declaration }) };
+    const e = { id: 'm', name: 'm', transform: { t: [0, 0, 0], r: [0, 0, 0], s: [1, 1, 1] } };
+    const data = { kind: 'cube', params: { tint: 7 } };
+    const box = { ...e, components: [{ id: 'M', type: 'mesh', data }] } as never as Entity;
+    const curve = { component: 'mesh', property: 'params.tint', channel: 1 } as never;
+    expect(entityCurveValue(box, curve, registry)).toBe(2);
+    const at = (...path: (string | number)[]) =>
+      shownFieldValue(box, ['components', 'M', 'data', ...path] as never, registry);
+    expect(at('params', 'tint')).toEqual([1, 2, 3]);
+    expect(at('params', 'tint', 2)).toBe(3);
+    expect(at('kind')).toBe('cube');
   });
 });
 

@@ -15,6 +15,7 @@ import {
   effectiveTimeline,
   resolveMaterialValues,
   setTimelineStackLayers,
+  shownDataValue,
   timelineStackRevision,
   unstoredDataValue,
   writableData,
@@ -102,6 +103,26 @@ describe('unstoredDataValue', () => {
     const bare = createSceneRegistry();
     expect(unstoredDataValue(mesh({ material: 'a' }), ['params', 'roughness'], bare)).toBe(0.5);
     expect(unstoredDataValue({ type: 'light', data: {} }, ['color'], registry)).toBeUndefined();
+  });
+
+  it('F4R: shownDataValue: the stored value if the material takes it', () => {
+    const shown = (params: Record<string, unknown>, name: string, id = 'a') =>
+      shownDataValue(mesh({ material: id, params }), ['params', name], registry);
+    expect(shown({ tint: [1, 1, 1] }, 'tint')).toEqual([1, 1, 1]);
+    // stored for another material: another type, out of range, not declared
+    expect(shown({ tint: [1, 1, 1, 1] }, 'tint')).toEqual([2, 3, 4]);
+    expect(shown({ width: [1, 2] }, 'width')).toBe(0.1);
+    expect(shown({ roughness: 7 }, 'roughness')).toBe(0.3);
+    expect(shown({ nope: 1 }, 'nope')).toBeUndefined();
+    expect(shown({ toString: 1 }, 'valueOf')).toBeUndefined();
+    // not judged while the material is not known
+    expect(shown({ tint: 1 }, 'tint', 'x')).toBe(1);
+    expect(shownDataValue(mesh({ material: 'a', color: 'red' }), ['color'], registry)).toEqual([
+      1, 0, 0,
+    ]);
+    const light = { type: 'light', data: { a: { b: 2 } } } as never;
+    expect(shownDataValue(light, ['a', 'b'], registry)).toBe(2);
+    expect(shownDataValue(light, ['a', 'c'], registry)).toBeUndefined();
   });
 
   it('declaredMeshParam: the declaration of a param, not of a built-in value', () => {
@@ -288,6 +309,48 @@ describe('the timeline layer', () => {
     change('a', answer({ tint: [7, 7, 7] }));
     expect(timelineStackRevision(stack, registry)).not.toBe(before);
     expect(params()).toEqual({ tint: [7, 9, 7], count: 4 });
+  });
+
+  it('F4R: a stored value of another type does not shape what a curve writes', () => {
+    const { registry } = setup({ a: answer({ tint: [2, 3, 4] }) });
+    const e = testEntity({
+      id: 'e',
+      name: 'e',
+      parent: null,
+      transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+      role: 'empty',
+      data: {},
+      components: [mesh({ material: 'a', params: { tint: [1, 1, 1, 1] } })],
+    });
+    const layer = createTimelineLayer();
+    const path = ['components', 'm1', 'data', 'params', 'tint'];
+    bindTimelineLayer(layer, {
+      fields: [
+        {
+          target: 'entity' as const,
+          entity: 'e',
+          field: path.join('.'),
+          path,
+          tuple: true,
+          size: 3,
+        },
+      ],
+      activations: [],
+    });
+    applyTimelineOutput(layer, {
+      fields: [
+        { numbers: [9, 0, 0], written: [1, 0, 0], weights: [1, 1, 1], values: [null, null, null] },
+      ],
+      activations: [],
+      changedFields: [0],
+      changedFieldCount: 1,
+      changedActivations: [],
+      changedActivationCount: 0,
+    });
+    const out = effectiveTimeline({ version: 8, entities: [e] } as never, layer, registry);
+    expect(out.entities[0]!.components.find((c) => c.id === 'm1')!.data['params']).toEqual({
+      tint: [9, 3, 4],
+    });
   });
 
   it('F4R: a curve past the range stops at it', () => {

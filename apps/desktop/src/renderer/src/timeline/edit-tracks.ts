@@ -14,7 +14,7 @@
  */
 import {
   sceneRegistry,
-  unstoredDataValue,
+  shownDataValue,
   type ComponentItem,
   type Entity,
   type Scene,
@@ -176,16 +176,8 @@ export function entityCurveValue(
   const cc = curve as { component: string; property: string };
   const found = componentAddresses(e).find((c) => c.address === cc.component);
   if (!found) return null;
-  let v: unknown = found.item.data;
-  for (const part of cc.property.split('.')) {
-    if (v === null || typeof v !== 'object') {
-      v = undefined;
-      break;
-    }
-    v = (v as Record<string, unknown>)[part];
-  }
   // M1c: a mesh value the entity does not store is the material's
-  v ??= unstoredDataValue(found.item, cc.property.split('.'), registry);
+  let v = shownDataValue(found.item, cc.property.split('.'), registry);
   if (ch !== undefined) v = Array.isArray(v) ? v[ch] : undefined;
   return typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean' ? v : null;
 }
